@@ -1,0 +1,186 @@
+name: Original complete Timefmt package
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/gojq-timefmt-original-suite.yml'
+      - '.github/actions/toolchain/**'
+      - 'scripts/verify/verify-stock-closed-fixed-location.py'
+      - 'audits/gojq-original/verify-timefmt-original-suite.py'
+      - 'audits/gojq-original/verify-baseline.py'
+      - 'scripts/verify/verify-stock-slices-index.py'
+      - 'scripts/verify/verify-zero-channel.py'
+      - 'scripts/verify/verify-gbe-original-builtins.py'
+      - 'internal/compiler/**'
+      - 'cli.go'
+      - 'go.mod'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: timefmt-original-suite-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  stock:
+    name: Optional / original complete Timefmt package
+    if: >-
+      ${{
+        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'pull_request' &&
+         github.event.pull_request.head.repo.full_name == github.repository &&
+         (github.event.pull_request.head.ref == 'coverage/timefmt-original-suite' ||
+          github.event.pull_request.head.ref == 'coverage/timefmt-review-followup'))
+      }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOTOOLCHAIN: local
+      GOFLAGS: ''
+      GOEXPERIMENT: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      GOTELEMETRY: 'off'
+      GOMAXPROCS: '2'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Check out the pinned complete Timefmt module
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: itchyny/timefmt-go
+          ref: 4a9e7d87eb34077aae0d4c6bfff48bb591f37425
+          path: .ci-inputs/timefmt-v0.1.6
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Build this checkout's translator
+        id: compiler
+        shell: bash
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/timefmt-original-suite-go2rust"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$bin" .
+          digest="$(sha256sum "$bin" | cut -d ' ' -f 1)"
+          printf 'sha256=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+      - name: Qualify all unchanged Timefmt roots in native Go and Go-free Rust
+        id: timefmt
+        shell: bash
+        timeout-minutes: 12
+        env:
+          COMPILER_SHA256: ${{ steps.compiler.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          rust_bin="$(dirname "$(rustup which --toolchain 1.93.1 rustc)")"
+          python3 -IB audits/gojq-original/verify-timefmt-original-suite.py \
+            --donor "$GITHUB_WORKSPACE/.ci-inputs/timefmt-v0.1.6" \
+            --compiler "$RUNNER_TEMP/timefmt-original-suite-go2rust" \
+            --compiler-sha256 "$COMPILER_SHA256" \
+            --rust-bin "$rust_bin" \
+            --evidence "$RUNNER_TEMP/timefmt-original-suite-evidence"
+      - name: Archive bounded exact source, direct streams and linkage
+        if: >-
+          ${{
+            !cancelled() &&
+            (steps.timefmt.outcome == 'success' || steps.timefmt.outcome == 'failure')
+          }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: timefmt-original-suite-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/timefmt-original-suite-evidence/status.json
+            ${{ runner.temp }}/timefmt-original-suite-evidence/source-pins.json
+            ${{ runner.temp }}/timefmt-original-suite-evidence/native-child-names.json
+            ${{ runner.temp }}/timefmt-original-suite-evidence/generated-files.json
+            ${{ runner.temp }}/timefmt-original-suite-evidence/commands/*.stdout
+            ${{ runner.temp }}/timefmt-original-suite-evidence/commands/*.stderr
+            ${{ runner.temp }}/timefmt-original-suite-evidence/commands/*.receipt.json
+            ${{ runner.temp }}/timefmt-original-suite-evidence/*.d
+            ${{ runner.temp }}/timefmt-original-suite-evidence/original/*.go
+            ${{ runner.temp }}/timefmt-original-suite-evidence/original/LICENSE
+            ${{ runner.temp }}/timefmt-original-suite-evidence/original/go.mod
+            ${{ runner.temp }}/timefmt-original-suite-evidence/original/go.sum
+            ${{ runner.temp }}/timefmt-original-suite-evidence/generated/Cargo.toml
+            ${{ runner.temp }}/timefmt-original-suite-evidence/generated/Cargo.lock
+            ${{ runner.temp }}/timefmt-original-suite-evidence/generated/LICENSE-Go
+            ${{ runner.temp }}/timefmt-original-suite-evidence/generated/PATENTS-Go
+            ${{ runner.temp }}/timefmt-original-suite-evidence/generated/go2rust-*.json
+            ${{ runner.temp }}/timefmt-original-suite-evidence/generated/src/**/*.rs
+          if-no-files-found: error
+          retention-days: 10
+
+      - name: Verify the separately tagged original Timefmt initializer probe
+        id: tagged_probe
+        if: >-
+          ${{
+            !cancelled() && steps.timefmt.outcome == 'success' &&
+            github.event_name == 'pull_request' &&
+            github.event.pull_request.head.ref == 'coverage/timefmt-review-followup'
+          }}
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          python3 -IB - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import runpy
+          from tempfile import TemporaryDirectory
+
+          root = Path(os.environ["GITHUB_WORKSPACE"])
+          temp = Path(os.environ["RUNNER_TEMP"])
+          donor = root / ".ci-inputs/timefmt-v0.1.6"
+          state = json.loads((temp / "timefmt-original-suite-evidence/status.json").read_bytes())
+          assert state["compiler_commit"] == os.environ["GITHUB_SHA"]
+          assert state["commit"] == "4a9e7d87eb34077aae0d4c6bfff48bb591f37425"
+          assert state["phase"] == "all-original-roots-pass-both-go-free-rust-profiles"
+          helpers = runpy.run_path(str(root / "audits/gojq-original/verify-baseline.py"))
+          keep = temp / "timefmt-tagged-initializer-evidence"
+          keep.mkdir(mode=0o700)
+          qualifier = "TestOriginalTimefmtWallCalendarInitializers"
+          helpers["record"](keep, "scope.json", {
+              "scope": "separate authored compiler probe of original Timefmt initializers",
+              "compiler_commit": state["compiler_commit"],
+              "compiler_tree": state["compiler_tree"],
+              "source_commit": state["commit"],
+              "root": qualifier,
+          })
+          env = dict(os.environ, GO2RUST_PINNED_TIMEFMT_SOURCE=str(donor), TZ="UTC")
+          with TemporaryDirectory(prefix="rg-timefmt-initializers-") as work:
+              rc, out, err = helpers["command"]("tagged-initializer", [
+                  "go", "test", "-p=2", "-mod=readonly", "-count=1", "-json",
+                  "-tags=timefmt_original_qualification", "-run", "^" + qualifier + "$",
+                  "./internal/compiler",
+              ], root, env, Path(work), keep, limit=96 * 1024, timeout=240)
+          assert rc == 0 and not err, ("tagged-initializer", rc)
+          events = [json.loads(line) for line in out.splitlines()]
+          assert all(x["Action"] not in ("skip", "fail", "build-fail") for x in events)
+          expected = {qualifier, qualifier + "/examples", qualifier + "/unit-examples"}
+          for action in ("run", "pass"):
+              names = [x["Test"] for x in events if x["Action"] == action and "Test" in x]
+              assert len(names) == len(expected) and set(names) == expected, (action, names)
+          PY
+      - name: Archive bounded tagged Timefmt initializer receipts
+        if: >-
+          ${{
+            !cancelled() &&
+            (steps.tagged_probe.outcome == 'success' || steps.tagged_probe.outcome == 'failure')
+          }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: timefmt-tagged-initializer-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/timefmt-tagged-initializer-evidence/scope.json
+            ${{ runner.temp }}/timefmt-tagged-initializer-evidence/tagged-initializer.receipt.json
+            ${{ runner.temp }}/timefmt-tagged-initializer-evidence/tagged-initializer.stdout
+            ${{ runner.temp }}/timefmt-tagged-initializer-evidence/tagged-initializer.stderr
+          if-no-files-found: error
+          retention-days: 10

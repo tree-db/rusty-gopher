@@ -185,10 +185,14 @@ func (e Emitter) borrowedProcessIOExpr(x ast.Expr, want types.Type) string {
 }
 
 func (c *Compiler) borrowedProcessFileSource() []byte {
-	if !c.usesBorrowedProcessOutput() {
-		return jsonV1LiveInputFile
+	file := jsonV1LiveInputFile
+	if c.processInput != nil && len(c.processInput.readFileText) != 0 {
+		file = append(append([]byte(nil), file...), processReadFileTextRuntime...)
 	}
-	source := replaceJSONV1Live(string(jsonV1LiveInputFile),
+	if !c.usesBorrowedProcessOutput() {
+		return file
+	}
+	source := replaceJSONV1Live(string(file),
 		"pub(crate) enum Cause {\n    Closed,",
 		"pub(crate) enum Cause {\n    Closed,\n    UnexpectedEof,")
 	source = replaceJSONV1Live(source,

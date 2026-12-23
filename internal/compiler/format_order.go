@@ -415,6 +415,17 @@ func (e Emitter) formatOrderCall(call *ast.CallExpr) formatOrder {
 		if f[i] != '%' {
 			continue
 		}
+		if dynamicRuneWidthAt(f, i) {
+			if diagnostics {
+				return legacyFormat
+			}
+			if _, _, ok := e.dynamicRuneFormatTypes(call, arg); !ok {
+				return legacyFormat
+			}
+			arg += 2
+			i += 2
+			continue
+		}
 		d, issue := readFormatDirective(f, i+1, diagnostics)
 		if issue != "" {
 			return legacyFormat

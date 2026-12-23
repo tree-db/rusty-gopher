@@ -89,6 +89,21 @@ func (c *Compiler) prepareOrdinaryJSONFloat64Sites(payload *ordinaryAnyPayloadIn
 	return sites
 }
 
+// These packages already carry the ordinary recursive data ABI. Discover
+// their closed numeric sites without granting that ABI to any new package.
+// Closed-init commands have a separate, atomic prepare/commit boundary.
+func (c *Compiler) collectOrdinaryJSONFloat64Calls() {
+	if c.closedPackageInit != nil || c.stdlibCallAudit != nil || c.rustLayout != nil {
+		return
+	}
+	for _, path := range c.keys() {
+		p := c.pkgs[path]
+		if c.hasOrdinaryAnyDataRole(p) {
+			c.commitOrdinaryJSONFloat64Sites(c.prepareOrdinaryJSONFloat64Sites(c.prepareOrdinaryAnyPayloads(p, nil, false)))
+		}
+	}
+}
+
 func (c *Compiler) commitOrdinaryJSONFloat64Sites(sites map[*ast.CallExpr]bool) {
 	if len(sites) == 0 {
 		return

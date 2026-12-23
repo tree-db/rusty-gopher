@@ -9,6 +9,7 @@ type ordinaryAnyPayloadRoles struct {
 	binary32  bool
 	bigInt    types.Type
 	vmCallArm *ast.CaseClause
+	pull      *ordinaryOwnedPullProtocol
 }
 
 func (c *Compiler) eligibleOrdinaryAnyDataPackage(p *Package) bool {

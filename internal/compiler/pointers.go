@@ -32,6 +32,9 @@ func (e Emitter) ptrElem(t types.Type) *types.Named {
 	if e.nominalSlice(v) != nil {
 		return v
 	}
+	if q := e.ownedLexicalRecords; q != nil && q.ptrType == v {
+		return v
+	}
 	o := v.Obj()
 	if _, ok := v.Underlying().(*types.Struct); !ok || o.Pkg() == nil || o.Parent() != o.Pkg().Scope() || e.c.pkgs[o.Pkg().Path()] == nil {
 		return nil
@@ -135,6 +138,12 @@ func (e Emitter) slotAddressOperand(n ast.Node) ast.Expr {
 			return a.X
 		}
 	case *ast.CallExpr:
+		if e.closedEmbeddedBuilderBorrow(a) {
+			// Its owner is already materialized as the exact Builder.
+			// This certified lexical borrow neither creates a generic
+			// record pointer slot nor changes the call's order/effects.
+			return nil
+		}
 		if x, ok := ast.Unparen(a.Fun).(*ast.SelectorExpr); ok {
 			if sel := info.Selections[x]; sel != nil && sel.Kind() == types.MethodVal && len(sel.Index()) == 1 {
 				rs := sel.Obj().(*types.Func).Type().(*types.Signature).Recv().Type()

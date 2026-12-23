@@ -212,9 +212,14 @@ pub(crate) fn fresh_rem(lhs: &Handle, rhs: &Handle) -> Handle {
 
 const nativeBigIntDecimalAppendRuntime = `
 pub(crate) fn append_decimal(value: &Handle, dst: crate::go_slice::Slice<u8>) -> crate::go_slice::Slice<u8> {
+    // This is the actual selected encoder header, not a temporary Vec
+    // header. Check the declared profile before touching its backing.
+    if dst.len() != 0 || !(0..=4096).contains(&dst.cap()) {
+        panic!("unsupported native math/big.Int decimal destination (need len=0, cap <= 4096)");
+    }
     // The signed representation is one append. In particular growth cannot
     // leave a sign byte written to the caller's old shared backing storage.
-    let data = decimal(value).into_bytes();
+    let data = native_bounded_decimal(value).into_bytes();
     dst.append_values(data, 1, false)
 }
 `

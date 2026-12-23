@@ -105,6 +105,7 @@ func (c *Compiler) planClosedPackageInitializationWithProfile(tests string, lite
 	}
 	var explicitImport checkedStartupImportRefusal
 	process := c.prepareClosedProcessCommand(tests)
+	c.checkWholeNativeCommandFirstGate(order, command, tests, literalProfile, process)
 	if plan := c.planExplicitScalarInitWithProcess(order, tests, literalProfile, &explicitImport, process); plan != nil {
 		c.closedPackageInit = plan
 		for _, unit := range plan.units {

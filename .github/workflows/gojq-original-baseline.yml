@@ -101,7 +101,7 @@ jobs:
           rustup toolchain install 1.93.1 --profile minimal --no-self-update
           rust_bin="$(dirname "$(rustup which --toolchain 1.93.1 rustc)")"
           printf 'bin=%s\n' "$rust_bin" >> "$GITHUB_OUTPUT"
-      - name: Run untouched native CLI suite and first real translation attempts
+      - name: Replay untouched native CLI suite before the original translator or owner gate
         id: baseline
         shell: bash
         timeout-minutes: 12
@@ -117,7 +117,7 @@ jobs:
           set -euo pipefail
           extra=()
           if [[ "$SCOPED_OWNER_PR" == "true" ]]; then
-            extra=(--closed-package-frontier --prove-native-process-binding --typed-owner-frontier)
+            extra=(--closed-package-frontier --prove-native-process-binding --typed-owner-frontier --try-whole-command-on-owner-hold)
           elif [[ "$INTEGRATED" == "true" ]]; then
             test -n "$INTEGRATED_RUST_BIN"
             extra=(--closed-package-frontier --prove-native-process-binding --rust-bin "$INTEGRATED_RUST_BIN")
@@ -140,12 +140,33 @@ jobs:
           assert len(raw) <= 64 * 1024
           row = json.loads(raw)
           assert row["phase"] == "exact-heap-command-typed-owner-frontier"
+          suite = row["native_original_cli"]
+          assert suite["complete_cli_suite"] is True and suite["children"] == 816
+          assert len(suite["roots"]) == 3 and set(suite["roots"]) == {
+              "TestCliRun", "TestGetLineByOffset", "TestGetLineByLine"
+          }
           ready = row["native_trial_ready"]
           assert type(ready) is bool and row["milestone_runtime_qualified"] is False
           print("native_ready=" + ("true" if ready else "false"))
           print("owner_receipt_sha256=" + sha256(raw).hexdigest())
           PY
           fi
+      - name: Archive the untouched Go CLI suite even if the owner gate rejects
+        if: >-
+          ${{ !cancelled() && (steps.baseline.outcome == 'success' || steps.baseline.outcome == 'failure') &&
+             github.event_name == 'pull_request' &&
+             github.event.pull_request.head.repo.full_name == github.repository &&
+             github.event.pull_request.head.ref == 'coverage/gojq-integrated-closed-init' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-gojq-native-cli-suite-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/gojq-original-baseline/proof/native-cli-suite/native-original-cli.json
+            ${{ runner.temp }}/gojq-original-baseline/proof/native-cli-suite/go-cli-tests.stdout
+            ${{ runner.temp }}/gojq-original-baseline/proof/native-cli-suite/go-cli-tests.stderr
+            ${{ runner.temp }}/gojq-original-baseline/proof/native-cli-suite/go-cli-tests.receipt.json
+          if-no-files-found: warn
+          retention-days: 10
       - name: Archive bounded baseline receipts, never executable or module cache
         if: ${{ !cancelled() && (steps.compiler.outcome == 'success' || steps.compiler.outcome == 'failure') }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -347,5 +368,61 @@ jobs:
             ${{ runner.temp }}/gojq-authored-live-process/LAUNCH.txt
             ${{ runner.temp }}/gojq-authored-live-process/exit-status
             ${{ runner.temp }}/gojq-authored-live-process/proof/
+          if-no-files-found: error
+          retention-days: 10
+
+      - name: Replay separate authored stock Float64 and builtin extrema
+        id: authored_float64
+        if: >-
+          ${{ 
+            !cancelled() && steps.compiler.outcome == 'success' &&
+            (steps.native_backend.outcome == 'success' || steps.authored_native_rust.outcome == 'success') &&
+            github.event_name == 'pull_request' &&
+            github.event.pull_request.head.repo.full_name == github.repository &&
+            github.event.pull_request.head.ref == 'coverage/gojq-integrated-closed-init'
+          }}
+        timeout-minutes: 4
+        shell: bash
+        env:
+          COMPILER_SHA256: ${{ steps.compiler.outputs.sha256 }}
+          RUST_BIN: ${{ steps.native_backend.outputs.bin || steps.authored_native_rust.outputs.bin }}
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/gojq-baseline-compiler"
+          root="$RUNNER_TEMP/gojq-authored-float64"
+          [[ -f "$bin" && ! -L "$bin" && -x "$bin" && -n "$RUST_BIN" ]]
+          [[ "$(sha256sum -- "$bin" | cut -d ' ' -f 1)" == "$COMPILER_SHA256" ]]
+          mkdir -m 700 -- "$root"
+          printf 'compiler_commit=%s\ncompiler_tree=%s\ncompiler_sha256=%s\n' \
+            "$(git --no-replace-objects rev-parse --verify HEAD)" \
+            "$(git --no-replace-objects rev-parse --verify 'HEAD^{tree}')" "$COMPILER_SHA256" >"$root/LAUNCH.txt"
+          rc=0
+          timeout --signal=TERM --kill-after=5s 190s python3 -IB scripts/verify/verify-gojq-float64-builtins.py \
+            "$bin" "$root/proof" --compiler-sha256 "$COMPILER_SHA256" --rust-bin "$RUST_BIN" || rc=$?
+          printf '%d\n' "$rc" >"$root/exit-status"
+          safe_receipt=true
+          if [[ -e "$root/proof" || -L "$root/proof" ]]; then
+            if [[ ! -d "$root/proof" || -L "$root/proof" ]] ||
+               ! extra="$(find -P "$root/proof" -xdev ! -type d ! -type f -print -quit)" ||
+               [[ -n "$extra" ]]; then
+              safe_receipt=false
+            fi
+          fi
+          if [[ "$safe_receipt" == true && ! -L "$root/LAUNCH.txt" && ! -L "$root/exit-status" &&
+                "$(sha256sum -- "$bin" | cut -d ' ' -f 1)" == "$COMPILER_SHA256" ]]; then
+            printf 'safe_receipt=true\n' >>"$GITHUB_OUTPUT"
+          elif (( rc == 0 )); then
+            rc=1
+          fi
+          exit "$rc"
+      - name: Archive only the separate authored Float64 runtime evidence
+        if: ${{ !cancelled() && steps.authored_float64.outputs.safe_receipt == 'true' && (steps.authored_float64.outcome == 'success' || steps.authored_float64.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: authored-gojq-float64-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/gojq-authored-float64/LAUNCH.txt
+            ${{ runner.temp }}/gojq-authored-float64/exit-status
+            ${{ runner.temp }}/gojq-authored-float64/proof/
           if-no-files-found: error
           retention-days: 10

@@ -10,8 +10,9 @@ import (
 // a whole-program admission. In particular the Writer role still has to
 // account for each possible concrete receiver and its real return/cleanup.
 type nativeBigIntScratchConsumer struct {
-	appendSite    *nativeBigIntSite
-	call          *ast.CallExpr
+	appendSite    *nativeBigIntSite // non-nil only for a checked math/big Append
+	value         *ast.CallExpr     // original inner decimal Append
+	call          *ast.CallExpr     // actual outer invocation
 	selector      *ast.SelectorExpr
 	method        *types.Func
 	owner         *types.Var
@@ -21,10 +22,22 @@ type nativeBigIntScratchConsumer struct {
 }
 
 func planNativeBigIntScratchConsumer(p *Package, site *nativeBigIntSite, parents map[ast.Node]ast.Node) *nativeBigIntScratchConsumer {
-	if p == nil || p.Info == nil || site == nil || site.op != nativeBigIntDecimalAppend || site.call == nil || site.window == nil {
+	if site == nil || site.op != nativeBigIntDecimalAppend {
 		return nil
 	}
-	field, _ := ast.Unparen(site.window.X).(*ast.SelectorExpr)
+	plan := planNativeDecimalScratchConsumer(p, site.call, site.window, parents)
+	if plan != nil {
+		plan.appendSite = site
+	}
+	return plan
+}
+
+func planNativeDecimalScratchConsumer(p *Package, appendCall *ast.CallExpr, window *ast.SliceExpr,
+	parents map[ast.Node]ast.Node) *nativeBigIntScratchConsumer {
+	if p == nil || p.Info == nil || appendCall == nil || window == nil {
+		return nil
+	}
+	field, _ := ast.Unparen(window.X).(*ast.SelectorExpr)
 	if field == nil {
 		return nil
 	}
@@ -37,7 +50,7 @@ func planNativeBigIntScratchConsumer(p *Package, site *nativeBigIntSite, parents
 	if scratch == nil || owner == nil {
 		return nil
 	}
-	value := fixtureOuter(site.call, parents)
+	value := fixtureOuter(appendCall, parents)
 	call, _ := parents[value].(*ast.CallExpr)
 	if call == nil || call.Ellipsis.IsValid() || len(call.Args) == 0 || call.Args[0] != value {
 		return nil
@@ -62,7 +75,7 @@ func planNativeBigIntScratchConsumer(p *Package, site *nativeBigIntSite, parents
 	}
 	bytes := types.NewSlice(types.Typ[types.Uint8])
 	plan := &nativeBigIntScratchConsumer{
-		appendSite: site, call: call, selector: sel, method: method,
+		value: appendCall, call: call, selector: sel, method: method,
 		owner: owner, scratch: scratch,
 	}
 	if nativeBigIntLocal(p, sel.X, owner.Type()) == owner {

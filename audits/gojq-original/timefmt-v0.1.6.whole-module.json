@@ -1,0 +1,79 @@
+{
+  "app_go_mod_sha256": "568a908f2d2d1a37c4869c37d5f32e65b86cbea5490404d95f966732ca71a144",
+  "app_go_sum_sha256": "37c9d29cb971356add5513dbf2dbeaa7101846b40c65cf6f3a401d65c4b19282",
+  "dependency": {
+    "schema": "go2rust-whole-external-module/v1",
+    "module": "github.com/itchyny/timefmt-go",
+    "version": "v0.1.6",
+    "module_sum": "h1:ia3s54iciXDdzWzwaVKXZPbiXzxxnv1SPGFfM/myJ5Q=",
+    "go_mod_sum": "h1:RRDZYC5s9ErkjQvTvvU7keJjxUYzIISJGxm9/mAERQg=",
+    "go_version": "1.20",
+    "files": [
+      {
+        "path": ".github/workflows/ci.yaml",
+        "sha256": "b78d34ad04641321c642fe36fe5b49c3c580cd4bd875c9e637a10fc6cbae33c8",
+        "role": "inert"
+      },
+      {
+        "path": "CHANGELOG.md",
+        "sha256": "ee03a0ecd5b4e4da68f9db4e37f2ff112005c9792bc747d634061b15a5c8c233",
+        "role": "inert"
+      },
+      {
+        "path": "LICENSE",
+        "sha256": "ed76be872cfa9127de7290be8aaf7d2400790e69d684bc655b020481eba0c95a",
+        "role": "inert"
+      },
+      {
+        "path": "Makefile",
+        "sha256": "b798e13a01b7516b7119201cc710fd8be49bad1a0cd99a1a150f7f88080415c1",
+        "role": "inert"
+      },
+      {
+        "path": "README.md",
+        "sha256": "4b7fa8c183c697d0a0aac99b47161a22a78296880ca2706ffa34b110299c7966",
+        "role": "inert"
+      },
+      {
+        "path": "diff_test.go",
+        "sha256": "d24d9e54dc80c1a1d12b17daa542752458994e5f78cc50f10083859a208622a1",
+        "role": "inactive-test"
+      },
+      {
+        "path": "format.go",
+        "sha256": "8c20b5a28bc053770e8da0eda23e6400ed001a509ed99ceff1aa27537a907304",
+        "role": "production"
+      },
+      {
+        "path": "format_test.go",
+        "sha256": "b6913f91ae9f98cd699cec8acd9e7de4151a8be2d4b46904d1bf60aeff3661ac",
+        "role": "inactive-test"
+      },
+      {
+        "path": "go.mod",
+        "sha256": "e21189c35ee9127b2439fa5ff4dc5aac75d45db85df138d131a6fadc8d5da96c",
+        "role": "inert"
+      },
+      {
+        "path": "go.sum",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "role": "inert"
+      },
+      {
+        "path": "parse.go",
+        "sha256": "5f617d964cd90e882f4d7377c1c6b73f027914e3da7ea53174e20e0305fce5e0",
+        "role": "production"
+      },
+      {
+        "path": "parse_test.go",
+        "sha256": "26c4c975521f7016ea929dfaf12cb88bae73b48db0d344b905c53751ffd286a6",
+        "role": "inactive-test"
+      },
+      {
+        "path": "timefmt.go",
+        "sha256": "98f01623f68be096565e07e20246cb64ce7ab5bba75a071e7f5def09e584f434",
+        "role": "production"
+      }
+    ]
+  }
+}

@@ -17,6 +17,8 @@ WANT = b"128\n"
 HEAP_PROFILE = "go1.26.3-linux-amd64-v1-heap"
 HEAP_GO_FLAG = "-gcflags=all=-d=variablemakethreshold=0"
 CASES = (("command", "./cmd/gojq", "omit"), ("cli-suite", "./cli", "unit-examples"))
+TIMEFMT_PIN_SHA256 = "07684d1b29c80bac2299479acdc5b1118329044004ddd6ed1310e30178423028"
+TIMEFMT_PIN = Path(__file__).with_name("timefmt-v0.1.6.whole-module.json")
 
 
 def native_oracle(run, binary, work, direct, success):
@@ -83,6 +85,45 @@ def replay_operational_alpha(run, binary, work, mode, direct, api):
     return executions
 
 
+def physical_whole_timefmt(frozen, manifest, sha):
+    raw = TIMEFMT_PIN.read_bytes()
+    assert sha(raw) == TIMEFMT_PIN_SHA256
+    pin = json.loads(raw)["dependency"]
+    package, version = "github.com/itchyny/timefmt-go", "v0.1.6"
+    assert (pin["module"], pin["version"]) == (package, version)
+    dep = json.loads(frozen["go2rust-external-source.json"])
+    assert dep["schema"] == "go2rust-external-source/v2" and dep["dependency"] == pin
+    assert dep["scope"] == "whole ordinary module-root production source; no runtime claim"
+    production = {x["path"]: x["sha256"] for x in pin["files"] if x["role"] == "production"}
+    assert set(production) == {"format.go", "parse.go", "timefmt.go"}
+    inactive = {x["path"] for x in pin["files"] if x["role"] == "inactive-test"}
+    assert sorted(dep["selected_production_files"]) == sorted(production)
+    assert sorted(dep["inactive_original_dependency_tests"]) == sorted(inactive)
+    calls = dep["direct_resolved_calls"]
+    assert calls and all(type(n) is int and n > 0 for n in calls.values())
+    assert any(key.endswith("::Format") for key in calls) and any(key.endswith("::Parse") for key in calls)
+    identities = {f"@modules/{package}@{version}/{path}": h for path, h in production.items()}
+    rows = [row for row in manifest["files"] if row["package"] == package]
+    assert len(rows) == len(identities) and {row["go"] for row in rows} == set(identities)
+    tag = "p_" + sha(package.encode())[:16]
+    group = "src/groups/" + tag + "/mod.rs"
+    [mod] = [line for line in frozen["src/main.rs"].decode().splitlines()
+             if line == f'#[path="groups/{tag}/mod.rs"] pub mod {tag};']
+    assert mod and group in frozen
+    out = {group}
+    for row in rows:
+        go = row["go"]
+        leaf = "src/ported/" + go.removesuffix(".go") + ".rs"
+        name = "f_" + sha(go.encode())[:16]
+        assert row["role"] == "production" and row["sha256"] == identities[go] and row["rust"] == leaf
+        assert leaf in frozen
+        [declaration] = [line for line in frozen[group].decode().splitlines()
+                         if line == f'#[path="../../{leaf.removeprefix("src/")}"] mod {name};']
+        assert declaration
+        out.add(leaf)
+    return out, dep
+
+
 def compile_operational(run, output, work, job, evidence, direct, rust_bin, original, expected, api, provider_seed,
                         *, exact_heap_command=False):
     helper = runpy.run_path(str(Path(__file__).with_name("verify-raw-base64.py")))
@@ -145,6 +186,10 @@ def compile_operational(run, output, work, job, evidence, direct, rust_bin, orig
 
     result = {}
     required = {"src/main.rs", group, *(r["rust"] for r in rows)}
+    if exact_heap_command:
+        whole_linked, whole = physical_whole_timefmt(frozen, m, sha)
+        required |= whole_linked
+        record(evidence, "closed-init-timefmt-source.json", whole)
     vendor_destination = work / "closed-init-sealed-rust-vendor"
     vendor = None
     config = b""
@@ -204,6 +249,37 @@ def compile_operational(run, output, work, job, evidence, direct, rust_bin, orig
     return result
 
 
+def whole_command_flags(api):
+    assert api["digest"](TIMEFMT_PIN) == TIMEFMT_PIN_SHA256
+    return ["--append-profile", HEAP_PROFILE, "--closed-wall-calendar-utc",
+            "--whole-external-source-pin", TIMEFMT_PIN.resolve(strict=True)]
+
+
+def probe_whole_native_command(run, compiler, donor, work, evidence, api):
+    output = work / "whole-native-owner-frontier-rust"
+    assert not os.path.lexists(output)
+    flags = whole_command_flags(api)
+    label = "translate-whole-native-owner-frontier"
+    raw = run(label, [compiler, "translate", "--source", donor, "--package", "./cmd/gojq",
+                      "--tests", "omit", "--rust-layout", "legacy", "--postprocess", "none",
+                      "--closed-package-init", *flags, "--out", output],
+              timeout=120, limit=512 * 1024, measure_rss=True)
+    row = api["translation_result"](label, raw, output)
+    if row["exit_status"] == 0:
+        # Record real output without mislabelling a translation as an
+        # executed app. The existing qualified launch path still owns it.
+        helper = runpy.run_path(str(Path(__file__).with_name("verify-raw-base64.py")))
+        frozen = helper["snapshot"](output)
+        helper["restore"](evidence / "closed-init-command-generated", frozen)
+        inventory = {k: api["sha"](v) for k, v in sorted(frozen.items())}
+        api["record"](evidence, "whole-native-owner-generated.json", inventory)
+        row["generated_files"] = len(inventory)
+    row["runtime_qualified"] = False
+    row["whole_auxiliary_source"] = "authenticated original Timefmt v0.1.6"
+    api["record"](evidence, "whole-native-owner-frontier.json", row)
+    return row
+
+
 def frontier(run, compiler, donor, work, evidence, direct, rust_bin, original, expected, api, provider_seed=None,
              *, exact_heap_command=False):
     attempts, state, results = {}, {"complete_original_rust_cli_suite": False,
@@ -213,7 +289,7 @@ def frontier(run, compiler, donor, work, evidence, direct, rust_bin, original, e
     cases = CASES
     if exact_heap_command:
         assert provider_seed is not None
-        flags = ["--append-profile", HEAP_PROFILE]
+        flags = whole_command_flags(api)
         cases = CASES[:1]
         state["scope"] = "one actual unchanged GoJQ command with matched heap Go/Rust alpha and .foo"
         state["expected_append_profile"] = HEAP_PROFILE

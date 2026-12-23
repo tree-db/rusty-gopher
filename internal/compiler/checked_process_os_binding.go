@@ -11,12 +11,14 @@ import (
 type processOSRole string
 
 const (
-	processOSArgs   processOSRole = "Args"
-	processOSExit   processOSRole = "Exit"
-	processOSGetenv processOSRole = "Getenv"
-	processOSStdin  processOSRole = "Stdin"
-	processOSStdout processOSRole = "Stdout"
-	processOSStderr processOSRole = "Stderr"
+	processOSArgs     processOSRole = "Args"
+	processOSExit     processOSRole = "Exit"
+	processOSGetenv   processOSRole = "Getenv"
+	processOSEnviron  processOSRole = "Environ"
+	processOSReadFile processOSRole = "ReadFile"
+	processOSStdin    processOSRole = "Stdin"
+	processOSStdout   processOSRole = "Stdout"
+	processOSStderr   processOSRole = "Stderr"
 )
 
 // A claim is supplied only after its owner proves expression, context, alias
@@ -41,6 +43,12 @@ func processOSRoleMatches(stock *types.Package, obj types.Object, role processOS
 	case processOSExit, processOSGetenv:
 		_, ok := obj.(*types.Func)
 		return ok
+	case processOSEnviron:
+		f, ok := obj.(*types.Func)
+		return ok && nativeEnvironSignature(f.Type())
+	case processOSReadFile:
+		f, ok := obj.(*types.Func)
+		return ok && nativeReadFileSignature(f.Type())
 	case processOSArgs:
 		v, ok := obj.(*types.Var)
 		return ok && processStringSliceType(v.Type())

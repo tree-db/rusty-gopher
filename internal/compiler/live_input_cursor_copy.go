@@ -16,6 +16,7 @@ type liveInputBoundedCopies struct {
 	reset        *ast.CallExpr
 	limitChoice  *ast.IfStmt
 	contentLimit *ast.CallExpr
+	unlimited    *ast.SelectorExpr
 	fullCopy     *ast.CallExpr
 	reader       *types.Var
 }
@@ -110,9 +111,9 @@ func inputCursorLocalAssign(info *types.Info, s ast.Stmt, left *types.Var) ast.E
 	return a.Rhs[0]
 }
 
-// Proof of the two original bounded file views over the same fresh Buffer.
-// Caller status/offset/line assignment, original unbounded File.WriteTo
-// fallback, and the complete original method renderer remain independent.
+// Proof of the original two bounded file views and exact direct File
+// alternative over the same Buffer. The entire original method must still
+// preserve its caller's status, offset and line interactions.
 func proveLiveInputBoundedCopies(p *Package, cursor *liveInputCursorPlan) *liveInputBoundedCopies {
 	if p == nil || p.Info == nil || cursor == nil || cursor.body == nil || cursor.method == nil ||
 		len(cursor.body.List) != 10 {
@@ -219,46 +220,64 @@ func proveLiveInputBoundedCopies(p *Package, cursor *liveInputCursorPlan) *liveI
 		return nil
 	}
 	return &liveInputBoundedCopies{cursor: cursor, buffer: buf, prime: prime, chunkLimit: chunk,
-		chunkCopy: copyOne, reset: reset, limitChoice: branch, contentLimit: limited, fullCopy: copyOut, reader: reader}
+		chunkCopy: copyOne, reset: reset, limitChoice: branch, contentLimit: limited, unlimited: unlimited, fullCopy: copyOut, reader: reader}
 }
 
 // Append only in the completed native File cursor/heap ABI as a private
-// go_io tail. No generic ReaderFrom, Go Buffer change, or special handling
-// of an authored fixture. The outer original branch and status stay live.
+// go_io tail, after authentic stock Linux File.WriteTo and Buffer.ReadFrom
+// have been pinned. Keep the exact caller's branch and status live; this
+// is not a generic ReaderFrom adapter.
 const liveInputBoundedCopyRuntime = `
 impl BytesBuffer {
     pub(crate) fn read_bounded_live_file(
         &self, file: &crate::go_live_input_file::LiveInputFile, limit: i64
     ) -> (i64, GError) {
         debug_assert!(limit == 16 * 1024 || limit == 32 * 1024);
+        self.read_live_file_window(file, Some(limit))
+    }
+
+    pub(crate) fn read_unbounded_live_file(
+        &self, file: &crate::go_live_input_file::LiveInputFile
+    ) -> (i64, GError) {
+        // The exact Linux File and Buffer do not use sendfile here.
+        // File.WriteTo hides itself and io.Copy reaches Buffer.ReadFrom.
+        self.read_live_file_window(file, None)
+    }
+
+    fn read_live_file_window(
+        &self, file: &crate::go_live_input_file::LiveInputFile, mut remaining: Option<i64>
+    ) -> (i64, GError) {
         let reader = Reader::from_live_input(file.clone());
-        let mut remaining = limit;
-        let mut total = 0;
+        let mut total = 0i64;
         loop {
-            // The stock Buffer.ReadFrom grows by MinRead and leaves the
-            // existing prefix published even on a terminal reader status.
-            // Its call receives that exact spare view, clipped by N.
+            // Buffer.ReadFrom uses grow, not the initial reslice in Write.
+            // For a fully consumed buffer grow resets before reslicing.
             let (start, spare) = self.0.with_mut(|b| {
+                if b.off != 0 && b.off == b.data.len() as usize {
+                    b.reset();
+                }
                 let start = b.reserve_write(512);
                 let cap = b.data.cap() as usize;
                 b.data = b.data.view(None, Some(start), None);
                 let spare = b.data.view(Some(start), Some(cap), None);
                 (start, spare)
             });
-            if remaining == 0 {
-                return (total, None); // LimitedReader produces EOF without touching the descriptor.
+            // The final grow above is observable even when this precise
+            // LimitedReader returns EOF without another File.Read call.
+            if remaining == Some(0) {
+                return (total, None);
             }
-            let request = spare.len().min(remaining);
+            let request = remaining.map_or(spare.len(), |left| spare.len().min(left));
             let window = spare.view(None, Some(request as usize), None);
+            // No buffer-state borrow is held across the live Reader.
             let (n, status) = reader.read(window);
-            // Only the exact regular/seekable LiveInputFile role supplies
-            // this callback. Nonempty native reads return bytes, EOF or OS
-            // error; they do not invent a zero-progress success.
             debug_assert!(n >= 0 && n <= request);
             self.0.with_mut(|b| {
                 b.data = b.data.view(None, Some(start + n as usize), None);
             });
-            remaining -= n;
+            if let Some(left) = &mut remaining {
+                *left -= n;
+            }
             total += n;
             if is_eof(&status) {
                 return (total, None);

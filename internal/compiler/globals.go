@@ -32,6 +32,9 @@ func globalTableType(t types.Type) bool {
 	return false
 }
 func (e Emitter) globalRead(v *types.Var) string {
+	if p := e.c.wallCalendarFixtures[e.p]; e.test && p != nil && p.tables[v] != nil {
+		return e.wallFixtureTableName(v) + ".with(|rows| rows.clone())"
+	}
 	if e.c.closedCommandBool(v) {
 		return e.object(v, v.Name()) + ".with(|_rg_slot| _rg_slot.get())"
 	}
@@ -265,6 +268,9 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 		leaf := "_rg_init_global_" + name(v.Name())
 		return fmt.Sprintf("std::thread_local! { pub(crate) static %s: std::cell::RefCell<%s> = std::cell::RefCell::new(%s); }\n",
 			leaf, e.valueType(t, s), e.zero(t, s)), leaf + " as " + name(v.Name()), true
+	}
+	if out, leaf, ok := e.wallFixtureDeclaration(v, s); ok {
+		return out, leaf, true
 	}
 	if q := e.c.projectedPointerTables[v]; q != nil {
 		return e.projectedPointerTableDecl(v, q)

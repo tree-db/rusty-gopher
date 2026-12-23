@@ -64,6 +64,10 @@ func planOrdinaryAnySwitchPayloads(info *types.Info, s *ast.TypeSwitchStmt, allo
 				continue
 			}
 			tag := recursiveAnyScalarTag(info.TypeOf(x))
+			if allowCollections && roles.pull != nil && roles.pull.cases[clause] && roles.pull.typeIs(info.TypeOf(x)) {
+				tag = "OwnedPull"
+				plan.collections = true
+			}
 			if allowCollections && roles.vmCallArm == clause && ordinaryVMCallArray(info.TypeOf(x)) {
 				tag = "VMCall"
 				plan.collections = true
@@ -190,6 +194,7 @@ func (e Emitter) ordinaryAnyTypeSwitch(s *ast.TypeSwitchStmt, ret types.Type) st
 		plan = p.switches[s]
 	} else {
 		roles := e.c.ordinaryAnyPayloadRoles(e.p.Type)
+		roles.pull = e.ownedPullPlan()
 		if q := e.ordinaryVMCallSitePlan(); q != nil {
 			roles.vmCallArm = q.proof.arm
 		}

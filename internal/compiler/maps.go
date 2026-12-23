@@ -22,6 +22,10 @@ func (e Emitter) mapType(t types.Type, n ast.Node) *types.Map {
 		return m
 	}
 	e.validateMapKey(m.Key(), n)
+	if e.retainedCallbackMap(m) {
+		e.c.usesMap = true
+		return m
+	}
 	if e.ordinaryAnyCollections() && ordinaryAnyCollectionTag(m) == "Object" {
 		e.c.usesMap = true
 		return m
@@ -600,6 +604,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "numeric uintptr graph mixes calls with potentially trapping operands")
 			case e.c.integerExtremumOrder:
 				e.checkSiblingTrapOrder(group, "integer min/max graph mixes calls with potentially trapping operands")
+			case e.c.floatExtremumOrder:
+				e.checkSiblingTrapOrder(group, "floating min/max or binary64 bits graph mixes calls with potentially trapping operands")
 			case len(e.c.localUnsignedUpdates) != 0 || len(e.c.slicedUnsignedUpdates) != 0:
 				e.checkSiblingTrapOrder(group, "local unsigned array update graph mixes calls with potentially trapping operands")
 			case e.c.bitsRotateOrder:

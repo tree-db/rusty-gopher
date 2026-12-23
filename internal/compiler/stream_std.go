@@ -112,6 +112,14 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 			e.c.usesBufferedReadRune = true
 			method = "read_rune"
 		}
+		if sig.Name() == "ReadString" {
+			if !e.exactBufferedReadString(call, sig) || e.c.heapProfileName != heapMode ||
+				e.c.heapClasses == "" || !e.c.literalNumericProfile() {
+				e.reject(call, bufferedReadStringFeature+" requires the exact stock method and pinned Go heap profile")
+			}
+			e.c.usesBufferedReadString = true
+			method = "read_string"
+		}
 	case bufferedWriter:
 		pkg="bufio"
 		method=map[string]string{"Write":"write","WriteByte":"write_byte","Flush":"flush","Buffered":"buffered","Available":"available","Size":"size"}[sig.Name()]
@@ -140,15 +148,15 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 			}
 		}
 		if method == "write_byte" {
-			// The concrete local is already an addressable buffer handle.
-			// Do not admit writes through arbitrary pointers or aliased
-			// byte views, where the allocation and growth are observable.
+			// The same addressable zero-local proof applies in both
+			// layouts. Shared views require the heap-backed WriteByte
+			// method, not the private Vec append used by other crates.
 			t := sig.Type().(*types.Signature)
-			if e.localByteBuffer(receiver) == nil || e.c.usesByteBufferViews ||
+			if e.localByteBuffer(receiver) == nil ||
 				t.Recv() == nil || e.readerKind(t.Recv().Type()) != byteBuffer || t.Variadic() ||
 				t.Params().Len() != 1 || !types.Identical(t.Params().At(0).Type(), types.Typ[types.Byte]) ||
 				t.Results().Len() != 1 || !goError(t.Results().At(0).Type()) {
-				e.reject(call, "bytes.Buffer.WriteByte requires an addressable zero local without aliased byte views")
+				e.reject(call, "bytes.Buffer.WriteByte requires an addressable zero local")
 			}
 		}
 		// An implicit value-local Bytes call otherwise needs the
@@ -220,7 +228,7 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 
 func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []string) {
 	readFrom := c.bufioReadFrom
-	if readFrom != nil && readFrom.usedAt.IsValid() && !c.bufioReadFromCapacityPrivate() {
+	if readFrom != nil && readFrom.usedAt.IsValid() && !c.bufioReadFromCapacityPrivate() && !c.bufioReadFromPinnedViews() {
 		c.bad(readFrom.usedAt, "unsupported", bufioReadFromFeature+" requires the capacity-private bytes.Buffer runtime")
 	}
 	if c.usesByteBuffer {
@@ -274,7 +282,11 @@ func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []st
 			buffer += bufioReadFromSinkRuntime
 		}
 		if readFrom != nil && readFrom.usedAt.IsValid() {
-			buffer += bufioReadFromAppendRuntime
+			if c.bufioReadFromPinnedViews() {
+				buffer += bufioReadFromViewedRuntime
+			} else {
+				buffer += bufioReadFromAppendRuntime
+			}
 		}
 		rt = append(rt, []byte(buffer+extra)...)
 	}

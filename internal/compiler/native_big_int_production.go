@@ -84,7 +84,7 @@ func (e Emitter) renderNativeBigIntProgramCall(q *nativeBigIntProgram, shapes *n
 	case "Sign":
 		return qual + "sign(" + ref(selector.X) + ")"
 	case "String":
-		return "crate::go_string::Str::new(" + qual + "decimal(" + ref(selector.X) + ").as_bytes())"
+		return "crate::go_string::Str::new(" + qual + "native_bounded_decimal(" + ref(selector.X) + ").as_bytes())"
 	}
 	return ""
 }
@@ -145,9 +145,29 @@ func nativeBigIntProductionCargo(base []byte) ([]byte, []byte, bool) {
 // Compose only after the atomic checked production role is installed. The
 // append adapter is selected only when its real slice runtime is available.
 func nativeBigIntProductionRuntime(usesScratch bool) string {
-	out := stockBigIntRuntime + nativeBigIntOrdinaryMathRuntime + nativeBigIntFreshDivisionRuntime
+	out := stockBigIntRuntime + nativeBigIntOrdinaryMathRuntime + nativeBigIntFreshDivisionRuntime + nativeBigIntBoundedDecimalRuntime
 	if usesScratch {
 		out += nativeBigIntDecimalAppendRuntime
 	}
 	return out
 }
+
+const nativeBigIntBoundedDecimalRuntime = `
+// Native decimal profile (not a limit on the stock/example implementation):
+// up to eight 64-bit magnitude limbs. The pinned Go base-10 path has no
+// recursive divisor/scratch at these sizes; even with sign, at most 156
+// ASCII bytes. Unsupported extreme inputs are NOT a Go panic payload.
+const NATIVE_DECIMAL_MAX_BITS: u64 = 512;
+
+pub(crate) fn native_bounded_decimal(value: &Handle) -> String {
+    if value.is_nil() {
+        return "<nil>".into();
+    }
+    value.with(|n| {
+        if n.bits() > NATIVE_DECIMAL_MAX_BITS {
+            panic!("unsupported native math/big.Int decimal magnitude (maximum 512 bits)");
+        }
+        n.to_str_radix(10)
+    })
+}
+`

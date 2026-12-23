@@ -169,8 +169,16 @@ func main() { println(rows["row"].N, predicate(0)) }
 	const supported = `package main
 import stock "math"
 func predicate(x float64) bool { return stock.IsNaN(x) || stock.IsInf(x, -1) || stock.IsNaN(stock.NaN()) }
+func clip(x float64) float64 { return min(max(stock.Abs(x), -stock.MaxFloat64), stock.MaxFloat64) }
+func finiteMantissa(x float64) float64 {
+	return stock.Float64frombits((stock.Float64bits(x) & 0x800fffffffffffff) | 0x3ff0000000000000)
+}
+func signedRange(n int64) float64 {
+	if stock.MinInt <= n && n <= stock.MaxInt { return 0 }
+	return stock.Inf(-1)
+}
 `
-	t.Run("pinned exact typed predicates", func(t *testing.T) {
+	t.Run("pinned exact typed scalar math", func(t *testing.T) {
 		c, p := testExplicitInitPackage(t, registry, supported)
 		c.standardMathPredicates = true // Real Go importer above; mirror the pinned loader's stock metadata.
 		var first checkedStartupImportRefusal
@@ -179,13 +187,20 @@ func predicate(x float64) bool { return stock.IsNaN(x) || stock.IsInf(x, -1) || 
 			t.Fatalf("stateless actual stock predicates prevented ordinary initialization: %#v %#v", got, first)
 		}
 	})
-	t.Run("unproved qualifier still refuses", func(t *testing.T) {
-		c, p := testExplicitInitPackage(t, registry, supported+"func other(x float64) float64 { return stock.Abs(x) }\n")
-		c.standardMathPredicates = true
-		var first checkedStartupImportRefusal
-		got := c.planExplicitScalarInitObserving([]*Package{p}, "omit", func() bool { return true }, &first)
-		if got != nil || first.pos != p.Files[1].Imports[0].Pos() || first.path != "math" {
-			t.Fatalf("the typed import with a different operation was mislabeled: %#v %#v", got, first)
-		}
-	})
+	for name, extra := range map[string]string{
+		"unproved direct math":       "func other(x float64) float64 { return stock.Pow(x, 2) }\n",
+		"retained math function":     "func other() func(float64) float64 { return stock.Abs }\n",
+		"unproved bitcast exponent": "func other(x uint64) float64 { return stock.Float64frombits(x) }\n",
+		"other stock constant":      "func other() float64 { return stock.Pi }\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, p := testExplicitInitPackage(t, registry, supported+extra)
+			c.standardMathPredicates = true
+			var first checkedStartupImportRefusal
+			got := c.planExplicitScalarInitObserving([]*Package{p}, "omit", func() bool { return true }, &first)
+			if got != nil || first.pos != p.Files[1].Imports[0].Pos() || first.path != "math" {
+				t.Fatalf("incomplete typed import was mislabeled: %#v %#v", got, first)
+			}
+		})
+	}
 }

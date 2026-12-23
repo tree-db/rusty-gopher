@@ -110,6 +110,11 @@ func initBuffer(active bool) string {
 	return v.String()
 }
 `
+	switchDefault := func(head, next string) string {
+		method := strings.Replace(body, "active bool)", "active bool, ready <-chan bool)", 1)
+		method = strings.Replace(method, "if active {", head+"\n default:", 1)
+		return strings.Replace(method, "v.Grow(block)\n\t}", "v.Grow(block)\n "+next+"\n\t}", 1)
+	}
 	for _, row := range []struct {
 		name string
 		src  string
@@ -118,6 +123,11 @@ func initBuffer(active bool) string {
 		{"ordinary conditional initial reserve", body, true},
 		{"ordinary earlier buffer read", strings.Replace(body, "if active {", "_ = v.Len()\n if active {", 1), false},
 		{"small repeated reserve", strings.Replace(body, "if active {", "for active {\n active = false", 1), false},
+		// These valid competing clauses are typechecked only. Their
+		// selectors are ordinary and never alter the buffer.
+		{"value switch default before matching case", switchDefault("switch {", "case active:"), false},
+		{"type switch default before matching case", switchDefault("switch any(active).(type) {", "case bool:"), false},
+		{"select default before communication clause", switchDefault("select {", "case <-ready:"), false},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			src, info, _, _ := typecheckInitialBufferGrow(t, row.src)

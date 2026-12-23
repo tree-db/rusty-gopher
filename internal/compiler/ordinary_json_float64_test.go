@@ -59,6 +59,10 @@ func unrelated(v separate) float64 {
 	p := &Package{GoPackage: GoPackage{ImportPath: path, Name: pkg.Name()},
 		Type: pkg, Info: info, Files: []*ast.File{file}}
 	c := &Compiler{fs: fs, pkgs: map[string]*Package{path: p}}
+	c.collectOrdinaryJSONFloat64Calls()
+	if len(c.ordinaryJSONFloat64Calls) != 0 {
+		t.Fatal("ordinary Float64 census activated without an admitted data ABI")
+	}
 	prepared := c.prepareOrdinaryAnyPayloads(p, nil, false)
 	sites := c.prepareOrdinaryJSONFloat64Sites(prepared)
 	if len(sites) != 2 || len(c.ordinaryJSONFloat64Calls) != 0 || c.hasOrdinaryAnyDataRole(p) {
@@ -81,12 +85,14 @@ func unrelated(v separate) float64 {
 			t.Fatalf("wrong closed Float64 selection for %s", d.Name.Name)
 		}
 	}
-	// Activation happens only after the intentionally separate data role
-	// check; this unit constructs its successful metadata, not an app run.
+	// Construct the already checked ordinary data role and exercise the real
+	// collector. The pending whole-command/closed-init coordinator is separate.
 	c.ordinaryAnyPackages = map[*types.Package]bool{pkg: true}
 	c.ordinaryAnyCollectionPackages = map[*types.Package]bool{pkg: true}
-	c.commitOrdinaryAnyPayloads(prepared)
-	c.commitOrdinaryJSONFloat64Sites(sites)
+	c.collectOrdinaryJSONFloat64Calls()
+	if len(c.ordinaryJSONFloat64Calls) != len(sites) {
+		t.Fatal("ordinary Float64 census did not preserve closed-site selection")
+	}
 	for call := range sites {
 		receiver := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 		e := Emitter{c: c, p: p}

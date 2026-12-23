@@ -309,6 +309,9 @@ func (c *Compiler) ordinaryAnyRuntime() []byte {
 			if c.usesOrdinaryIteratorErrors {
 				dataVariants += "Error(crate::go_error::Value),\n"
 			}
+			if c.ordinaryOwnedPull != nil {
+				dataVariants += "OwnedPull(crate::go_owned_pull::Pull),\n"
+			}
 			if c.ordinaryWordRecordWidths&(1<<2) != 0 {
 				dataVariants += "WordPacket2([i64; 2]),\n"
 			}

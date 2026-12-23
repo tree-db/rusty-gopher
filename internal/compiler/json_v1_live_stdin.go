@@ -111,7 +111,7 @@ func (c *Compiler) jsonV1LiveReaderRuntime(rt []byte) []byte {
 }
 
 func (c *Compiler) jsonV1LiveErrorRuntime(s string) string {
-	if len(c.jsonV1StdinImports) == 0 {
+	if len(c.jsonV1StdinImports) == 0 && c.liveLogicalInput == nil {
 		if c.borrowedProcessIO != nil {
 			return c.borrowedProcessPathErrorRuntime(s)
 		}

@@ -118,7 +118,12 @@ func (c *Compiler) collectTaggedErrors() {
 				sig := fn.Type().(*types.Signature)
 				recv := sig.Recv()
 				n := e.nominalScalar(recv.Type())
-				if n == nil || !types.Identical(n.Underlying(), types.Typ[types.Int64]) && !types.Identical(n.Underlying(), types.Typ[types.String]) && !types.Identical(n.Underlying(), types.Typ[types.Byte]) {
+				if n == nil {
+					continue
+				}
+				boundedSuffix := c.wallCalendarUTCProfile && types.Identical(n.Underlying(), types.Typ[types.Int])
+				if !boundedSuffix && !types.Identical(n.Underlying(), types.Typ[types.Int64]) &&
+					!types.Identical(n.Underlying(), types.Typ[types.String]) && !types.Identical(n.Underlying(), types.Typ[types.Byte]) {
 					continue
 				}
 				iface := types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
@@ -133,7 +138,8 @@ func (c *Compiler) collectTaggedErrors() {
 				isByte := types.Identical(n.Underlying(), types.Typ[types.Byte])
 				if isString && !directStringErrorText(p, ret.Results[0], recv) ||
 					isByte && (n.NumMethods() != 1 || !totalByteErrorText(c, p, ret.Results[0], recv)) ||
-					!isString && !isByte && !totalErrorText(c, p, ret.Results[0], recv) {
+					boundedSuffix && !closedSuffixErrorText(p, d, n, recv, ret.Results[0]) ||
+					!boundedSuffix && !isString && !isByte && !totalErrorText(c, p, ret.Results[0], recv) {
 					continue
 				}
 				file := c.fs.File(f.Pos()).Name()
@@ -424,7 +430,11 @@ func (c *Compiler) emitTaggedErrorRuntime(top *strings.Builder) {
 		rt = withWrappedErrorRuntime(rt)
 	}
 	rt = c.withClosedRecordErrors(rt)
-	c.files["src/go_error.rs"] = []byte(c.jsonV1LiveErrorRuntime(rt) + method.String() + tags.String())
+	rt = c.jsonV1LiveErrorRuntime(rt)
+	if c.usesNativeObservedAtoi {
+		rt = nativeAtoiTaggedRuntime(rt)
+	}
+	c.files["src/go_error.rs"] = []byte(rt + method.String() + tags.String())
 }
 
 func (c *Compiler) taggedIORuntime(base []byte) []byte {

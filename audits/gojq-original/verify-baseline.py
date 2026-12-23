@@ -257,23 +257,36 @@ def infrastructure(opt):
     return donor, compiler, evidence, repo, proc_env, rev, tree
 
 
-def read_native_owner_receipt(path, want, state):
+def read_bounded_receipt(path, want, limit):
     absolute = path.absolute()
     assert absolute.resolve(strict=True) == absolute and re.fullmatch(r"[a-f0-9]{64}", want)
     with os.fdopen(os.open(absolute, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
         before = os.fstat(stream.fileno())
-        assert stat.S_ISREG(before.st_mode) and before.st_nlink == 1 and before.st_size <= 64 * 1024
-        raw = stream.read(64 * 1024 + 1)
+        assert stat.S_ISREG(before.st_mode) and before.st_nlink == 1 and before.st_size <= limit
+        raw = stream.read(limit + 1)
         after = os.fstat(stream.fileno())
     def identity(st):
         return st.st_dev, st.st_ino, st.st_mode, st.st_nlink, st.st_size, st.st_mtime_ns, st.st_ctime_ns
 
     assert len(raw) == before.st_size and identity(before) == identity(after) and sha(raw) == want
-    receipt = json.loads(raw)
-    for key in ("compiler_commit", "compiler_tree", "compiler_sha256", "donor_commit", "donor_tree"):
+    return json.loads(raw)
+
+
+def read_native_owner_receipt(path, want, state):
+    receipt = read_bounded_receipt(path, want, 64 * 1024)
+    identities = ("compiler_commit", "compiler_tree", "compiler_sha256", "donor_commit", "donor_tree")
+    for key in identities:
         assert receipt[key] == state[key]
     assert receipt["phase"] == "exact-heap-command-typed-owner-frontier"
     assert receipt["milestone_runtime_qualified"] is False and receipt["native_trial_ready"] is True
+    original_cli = receipt["native_original_cli"]
+    assert original_cli["complete_cli_suite"] is True and original_cli["children"] == 816
+    assert set(original_cli["roots"]) == ROOTS and len(original_cli["roots"]) == 3
+    suite = read_bounded_receipt(path.absolute().parent / "native-cli-suite" / "native-original-cli.json",
+                                 original_cli["receipt_sha256"], 256 * 1024)
+    assert all(suite[key] == state[key] for key in identities)
+    assert suite["complete_cli_suite"] is True and sorted(suite["roots"]) == original_cli["roots"]
+    assert len(set(suite["authentic_children_run_and_pass"])) == len(suite["authentic_children_run_and_pass"]) == 816
     binding = receipt["typed_process_binding"]
     assert binding["native_math_big_owned_frontier"]["state"] == "typed-owner-ledger"
     assert binding["native_phase_preflight"] == NATIVE_READY
@@ -287,6 +300,7 @@ def run_baseline(opt):
     assert (opt.typed_owner_receipt is None) == (opt.typed_owner_receipt_sha256 is None)
     assert opt.typed_owner_receipt is None or opt.exact_heap_command
     assert not (opt.typed_owner_frontier and opt.exact_heap_command)
+    assert not opt.try_whole_command_on_owner_hold or opt.typed_owner_frontier
     if opt.typed_owner_frontier:
         assert opt.closed_package_frontier and opt.prove_native_process_binding and opt.compiler_sha256
         assert opt.rust_bin is None and opt.rust_vendor_seed is None
@@ -323,9 +337,9 @@ def run_baseline(opt):
             direct = dict(PATH="", HOME=str(work / "home"), TMPDIR=str(work / "tmp"),
                           LC_ALL="C", TERM="dumb", TZ="UTC", NO_COLOR="1")
 
-            def run(label, argv, *, cwd=donor, runner=None, **kwargs):
+            def run(label, argv, *, cwd=donor, runner=None, archive=None, **kwargs):
                 return command(label, argv, cwd, go_env if runner is None else runner,
-                               work, evidence, **kwargs)
+                               work, evidence if archive is None else archive, **kwargs)
 
             go_env = env | dict(HOME=str(work / "home"), TMPDIR=str(work / "tmp"),
                                 GOTMPDIR=str(work / "tmp"), GOCACHE=str(work / "cache"),
@@ -361,7 +375,7 @@ def run_baseline(opt):
             success(run("module-verify", ["go", "mod", "verify"]), "module-verify")
 
             state["phase"] = "offline-metadata"
-            test_metadata = [] if opt.exact_heap_command or opt.typed_owner_frontier else ["-test"]
+            test_metadata = [] if opt.exact_heap_command else ["-test"]
             graph, err = success(run("go-deps", ["go", "list", "-deps", *test_metadata, "-json", "-mod=readonly",
                                              ".", "./cli", "./cmd/gojq"], timeout=120), "go-deps")
             assert not err
@@ -473,22 +487,16 @@ def run_baseline(opt):
                 state["typed_process_binding"] = summary
                 return summary
 
-            if opt.exact_heap_command or opt.typed_owner_frontier:
-                binding = native_ready if native_ready is not None else check_original_process_binding()
-                owner_frontier = binding["native_math_big_owned_frontier"]
-                state["native_trial_ready"] = (owner_frontier["state"] == "typed-owner-ledger" and
-                                               binding["native_phase_preflight"] == NATIVE_READY)
-                if opt.typed_owner_frontier or not state["native_trial_ready"]:
-                    assert authentic_inputs(donor, env) == original and digest(compiler) == state["compiler_sha256"]
-                    state["phase"] = "exact-heap-command-typed-owner-frontier"
-                    print(json.dumps({"phase": state["phase"], "owner": owner_frontier,
-                                      "native_trial_ready": state["native_trial_ready"]}, sort_keys=True))
-                    return
-
+            # Keep the authentic original Go baseline before the owner
+            # gate. Its separate evidence survives an owner failure or hold.
             if not opt.exact_heap_command:
                 state["phase"] = "native-original-cli"
+                suite = evidence
+                if opt.typed_owner_frontier:
+                    suite = evidence / "native-cli-suite"
+                    suite.mkdir(mode=0o700)
                 log, err = success(run("go-cli-tests", ["go", "test", "-mod=readonly", "-p=2", "-json", "-count=1", "./cli"],
-                                       timeout=180), "go-cli-tests")
+                                       timeout=180, archive=suite), "go-cli-tests")
                 assert not err
                 rows = list(json_records(log))
                 events = [r for r in rows if r.get("Package") == PKG + "/cli"]
@@ -499,8 +507,32 @@ def run_baseline(opt):
                 child_passes = [x["Test"] for x in events if x["Action"] == "pass" and x.get("Test", "").startswith("TestCliRun/")]
                 assert len(top_runs) == len(top_passes) == 3 and set(top_runs) == set(top_passes) == ROOTS
                 assert len(child_runs) == 816 and len(set(child_runs)) == 816 and sorted(child_runs) == sorted(child_passes)
-                record(evidence, "native-original-cli.json", {"complete_cli_suite": True, "roots": top_runs,
-                       "authentic_children_run_and_pass": child_runs, "scope": "./cli only, no root evaluator tests"})
+                report = {key: state[key] for key in
+                          ("compiler_commit", "compiler_tree", "compiler_sha256", "donor_commit", "donor_tree")}
+                report.update(complete_cli_suite=True, roots=top_runs, authentic_children_run_and_pass=child_runs,
+                              scope="./cli only, no root evaluator tests",
+                              stdout_sha256=sha(log), stderr_sha256=sha(err))
+                record(suite, "native-original-cli.json", report)
+                state["native_original_cli"] = {"complete_cli_suite": True, "roots": sorted(top_runs),
+                                                "children": len(child_runs),
+                                                "receipt_sha256": digest(suite / "native-original-cli.json")}
+                assert authentic_inputs(donor, env) == original and digest(compiler) == state["compiler_sha256"]
+
+            if opt.exact_heap_command or opt.typed_owner_frontier:
+                binding = native_ready if native_ready is not None else check_original_process_binding()
+                owner_frontier = binding["native_math_big_owned_frontier"]
+                state["native_trial_ready"] = (owner_frontier["state"] == "typed-owner-ledger" and
+                                               binding["native_phase_preflight"] == NATIVE_READY)
+                if opt.try_whole_command_on_owner_hold and not state["native_trial_ready"]:
+                    state["phase"] = "actual-whole-command-owner-frontier"
+                    state["whole_native_translation"] = closed["probe_whole_native_command"](
+                        run, compiler, donor, work, evidence, globals())
+                if opt.typed_owner_frontier or not state["native_trial_ready"]:
+                    assert authentic_inputs(donor, env) == original and digest(compiler) == state["compiler_sha256"]
+                    state["phase"] = "exact-heap-command-typed-owner-frontier"
+                    print(json.dumps({"phase": state["phase"], "owner": owner_frontier,
+                                      "native_trial_ready": state["native_trial_ready"]}, sort_keys=True))
+                    return
 
             state["phase"] = "native-operational-cli"
             native = work / "gojq-native"
@@ -587,6 +619,7 @@ def main():
                    help="run one actual original-CLI app frontier with a matching heap-built native reference")
     p.add_argument("--typed-owner-frontier", action="store_true",
                    help="one authenticated original compiler load; stop before any native or Rust command runtime")
+    p.add_argument("--try-whole-command-on-owner-hold", action="store_true")
     p.add_argument("--typed-owner-receipt", type=Path)
     p.add_argument("--typed-owner-receipt-sha256")
     p.add_argument("--rust-bin", type=Path)

@@ -15,7 +15,9 @@ import (
 // process-exit adapter. In particular, we may not unwind a Go defer following
 // log.Fatal, and may not skip effects by hiding a call in a nested literal.
 func (c *Compiler) collectExampleFatalCalls() {
-	if !c.stdoutExampleSelection && len(c.exampleStreamCloses) == 0 {
+	legacyScope := c.stdoutExampleSelection || len(c.exampleStreamCloses) != 0
+	mixedScope := c.unitExamplesSelection && c.stockClassicLog
+	if !legacyScope && !mixedScope {
 		return
 	}
 	for _, k := range c.keys() {
@@ -54,10 +56,16 @@ func (c *Compiler) collectExampleFatalCalls() {
 						return true
 					}
 					if hasDefer {
-						c.bad(call.Pos(), "example", "log.Fatal example failure cannot unwind a Go defer")
+						if legacyScope {
+							c.bad(call.Pos(), "example", "log.Fatal example failure cannot unwind a Go defer")
+						}
+						return true
 					}
 					if call.Ellipsis.IsValid() || len(call.Args) != 1 || !goError(p.Info.TypeOf(call.Args[0])) {
-						c.bad(call.Pos(), "example", "log.Fatal example failure requires exactly one builtin error")
+						if legacyScope {
+							c.bad(call.Pos(), "example", "log.Fatal example failure requires exactly one builtin error")
+						}
+						return true
 					}
 					if c.exampleFatalCalls == nil {
 						c.exampleFatalCalls = make(map[*ast.CallExpr]bool)
@@ -82,8 +90,12 @@ func testImportObject(p *Package, im *ast.ImportSpec) *types.PkgName {
 }
 
 func (e Emitter) stdoutExampleImport(file *ast.File, im *ast.ImportSpec, path string) bool {
-	if !e.test || !e.c.stdoutExampleSelection && len(e.c.exampleStreamCloses) == 0 {
+	if !e.test {
 		return false
+	}
+	if !e.c.stdoutExampleSelection && len(e.c.exampleStreamCloses) == 0 {
+		return path == "log" && e.c.unitExamplesSelection && e.c.stockClassicLog &&
+			e.closedMixedExampleFatalImport(file, im)
 	}
 	switch path {
 	case base64Path:
@@ -126,6 +138,39 @@ func (e Emitter) stdoutExampleImport(file *ast.File, im *ast.ImportSpec, path st
 		}
 	}
 	return false
+}
+
+// A unit in a mixed external test build must not gain log methods merely
+// because a separate Example has a fatal branch. Admit only the exact
+// import identifier uses of already proved direct Example statements.
+func (e Emitter) closedMixedExampleFatalImport(file *ast.File, im *ast.ImportSpec) bool {
+	o := testImportObject(e.p, im)
+	if o == nil || o.Name() == "_" || o.Name() == "." || o.Imported().Path() != "log" {
+		return false
+	}
+	checked := map[*ast.Ident]bool{}
+	for call := range e.c.exampleFatalCalls {
+		if call.Pos() < file.Pos() || call.End() > file.End() {
+			continue
+		}
+		sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+		if !ok {
+			continue
+		}
+		id, ok := ast.Unparen(sel.X).(*ast.Ident)
+		if ok && e.p.Info.Uses[id] == o {
+			checked[id] = true
+		}
+	}
+	if len(checked) == 0 {
+		return false
+	}
+	for id, obj := range e.p.Info.Uses {
+		if obj == o && !checked[id] {
+			return false
+		}
+	}
+	return true
 }
 
 func (e Emitter) exampleFatal(s *ast.ExprStmt) string {

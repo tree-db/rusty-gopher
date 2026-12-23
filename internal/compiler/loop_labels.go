@@ -65,6 +65,14 @@ func (e Emitter) labeledLoop(n *ast.LabeledStmt, ret types.Type) string {
 }
 
 func (e Emitter) loopBranch(n *ast.BranchStmt) string {
+	if n.Tok == token.GOTO && e.activeSwitchRestart && e.localSwitchRestart != nil && e.localSwitchRestart.jumps[n] {
+		return "continue " + e.localSwitchRestart.rustLabel() + ";\n"
+	}
+	if n.Tok == token.GOTO && e.activeForwardLocalLabels && e.forwardLocalLabels != nil {
+		if target := e.forwardLocalLabels.jumps[n]; target != nil {
+			return "break " + forwardLocalRustLabel(target) + ";\n"
+		}
+	}
 	if n.Tok == token.GOTO && n.Label != nil {
 		want, _ := e.p.Info.Uses[n.Label].(*types.Label)
 		for target := e.loopLabels; want != nil && target != nil; target = target.outer {

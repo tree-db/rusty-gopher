@@ -34,6 +34,11 @@ type GoPackage struct {
 	Module                                 *struct {
 		Main bool
 		Dir  string
+		Path string
+		Version string
+		Sum string
+		GoModSum string
+		Replace *json.RawMessage
 		GoVersion string
 	}
 	DepOnly, Standard, Goroot                                            bool
@@ -55,6 +60,8 @@ type Package struct {
 }
 type Compiler struct {
 	closedEncoderWriterEmission *closedEncoderWriterEmission
+	liveLogicalInput *liveLogicalInputRuntime
+	externalSource *externalSourcePlan
 	closedProjectedMethods *closedMethodSites
 	usesFixedStableUnique bool
 	concreteIntDeepEqual *concreteIntDeepEqual
@@ -92,6 +99,7 @@ type Compiler struct {
 	nativeSignalContext *nativeSignalContextPlan
 	stockSignalContext, stockSignalOS, stockSignalSyscall bool
 	localContext                                           *localContextPlan
+	nativeCommandContext *nativeCommandContextPlan
 	stockClassicLog, stockJSONLog bool
 	stockBigInt, usesStockBigInt bool
 	stockBigIntExample *stockBigIntExample
@@ -102,6 +110,12 @@ type Compiler struct {
 	stockDirectoryFS bool
 	utcClock bool
 	nativeEpoch *nativeEpochPlan
+	wallCalendarFixtures wallFixturePlan
+	wallCalendarUTCProfile bool
+	wallStockFlow *wallStockFlowPlan
+	closedEmbeddedBuilders []*closedEmbeddedBuilder
+	usesPlainByteRuneQuote bool
+	usesWallCalendarFixtures, usesScopedLocalControl bool
 	closedUTCCalendar *utcCalendarPlan
 	localSwitchClock *localSwitchClockPlan
 	nativeRandom *nativeRandomPlan
@@ -201,6 +215,8 @@ type Compiler struct {
 	sealedNominal *sealedNominalPlan
 	ordinaryAnyPackages map[*types.Package]bool
 	ordinaryAnyCollectionPackages map[*types.Package]bool
+	ordinaryRetainedOptions map[*types.Package]*ordinaryRetainedOptionGraph
+	ordinaryRetainedEnvOptions map[*types.Package]*ordinaryRetainedEnvOption
 	ordinaryBinaryAnyPlans map[*types.Package]*ordinaryBinaryAnyPlan
 	ordinaryAnyBigIntPayloads map[*types.Package]types.Type
 	ordinaryAnyBinary32Payloads map[*types.Package]bool
@@ -209,6 +225,7 @@ type Compiler struct {
 	usesOrdinaryAnyNilComparison bool
 	ordinaryIteratorErrors map[*types.Package]*ordinaryIteratorErrorPlan
 	usesOrdinaryIteratorErrors bool
+	ordinaryOwnedPull *ordinaryOwnedPullProtocol
 	ordinaryWordRecords map[*types.Package]*ordinaryWordRecordPlan
 	ordinaryWordRecordWidths uint8
 	ordinaryAnyScratch map[*types.Package]*ordinaryAnyScratchPlan
@@ -264,6 +281,7 @@ type Compiler struct {
 	numericWordRecordOrder   bool
 	groupedZeroGlobalOrder   bool
 	integerExtremumOrder     bool
+	floatExtremumOrder       bool
 	bitsRotateOrder          bool
 	hasNativeRotate32Graph   bool
 	proveClosedByteWindows   bool
@@ -322,6 +340,8 @@ type Compiler struct {
 	literalNumericCalls     map[*ast.CallExpr]literalNumericPlan
 	dynamicDecimalAtoiCalls  map[*ast.CallExpr]bool
 	usesDynamicDecimalAtoi   bool
+	nativeObservedAtoi *preparedNativeObservedAtoi
+	usesNativeObservedAtoi bool
 	standardErrorQueries     bool
 	usesLegacyParseError     bool
 	usesParseUintDecimal64    bool
@@ -526,6 +546,7 @@ type Compiler struct {
 	readAtLeastCallees   map[*types.Func]bool
 	usesNativeBufio      bool
 	usesBufferedReadRune bool
+	usesBufferedReadString bool
 	usesBufferedAvailableBuffer bool
 	usesBufferedScanner  bool
 	scannerExampleStderr map[*ast.CallExpr]bool
@@ -599,6 +620,7 @@ type Compiler struct {
 	usesFloat32          bool
 	binary32Order        bool
 	usesFloat, usesFloor bool
+	usesFloatExtrema     bool
 	floatProduction      bool
 
 	liveRecordTables       map[*types.Var]bool
@@ -884,6 +906,8 @@ func Run() (exit int) {
 	mode := f.String("postprocess", "fix", "fix (default), check, fmt, or none")
 	hostTrig := f.Bool("allow-host-trig", false, "opt into Rust host transcendental math (not Go bit-identical)")
 	utcClock := f.Bool("utc-clock", false, "opt into the checked real-clock profile with a Go TZ=UTC reference")
+	wallCalendarUTC := f.Bool("closed-wall-calendar-utc", false, "opt into ordinary wall dates and immutable fixed locations under pinned Linux/amd64 Go and TZ=UTC")
+	wholeExternalPin := f.String("whole-external-source-pin", "", "authenticated whole dependency root for one offline selected command")
 	layout := f.String("rust-layout", "legacy", "legacy (default), or readable for ordinary builtin scalar packages")
 	http1Profile := f.String("http1-profile", "", "opt into http1-static-hyper-v1 for bounded static net/http commands (pinned native Rust crates)")
 	stdlibCalls := f.Bool("stdlib-calls", false, "record the emitted source sites for audited standard library adapters")
@@ -904,6 +928,12 @@ func Run() (exit int) {
 		}
 	}
 	if *layout != "legacy" && *layout != "readable" { fail("rust-layout","expected legacy or readable") }
+	if *wallCalendarUTC && (*selector == "" || *stockStdlib || *layout != "legacy" ||
+		entryFile != "" || *utcClock || *stdlibCalls || *bench != 0 ||
+		(*tests != "omit" && *tests != unitExamplesMode) ||
+		len(omittedUnits)+len(omittedExamples) != 0) {
+		fail("closed-wall-calendar-utc", "requires a closed local package in the legacy layout with --tests omit or the full unit-examples graph")
+	}
 	if *http1Profile != "" && (*http1Profile != staticHTTP1Profile || *selector == "" || *tests != "omit" || *layout != "legacy" || *appendProfile != "" || *stockStdlib) {
 		fail("http1-profile", "http1-static-hyper-v1 requires an explicit command package, --tests omit, legacy layout and no append or stock-stdlib profile")
 	}
@@ -977,6 +1007,12 @@ func Run() (exit int) {
 	if *closedWindows && (*selector == "" || *stockStdlib || *appendProfile != heapPureGoMode) {
 		fail("closed-byte-windows", "requires an explicit module package and the pinned purego heap profile")
 	}
+	if *wholeExternalPin != "" && (*selector == "" || *tests != "omit" || *layout != "legacy" ||
+		*officialRundir != "" || entryFile != "" || *stockStdlib || *appendProfile != heapMode ||
+		!*wallCalendarUTC || *bench != 0 || *testByteCap || *closedWindows || *testFixtures != "" ||
+		*http1Profile != "" || *hostTrig || *utcClock || *stdlibCalls) {
+		fail(externalSourceFeature, "whole dependency root requires one selected offline legacy command with pinned heap and wall calendar")
+	}
 	var c *Compiler
 	if *officialRundir != "" {
 		if *selector != "" || entryFile != "" || *tests != "include" || len(testFiles)+len(exampleNames)+len(omittedUnits)+len(omittedExamples) != 0 || *stockStdlib || len(stockDependencies) != 0 || *appendProfile != "" || *bench > 0 || *testFixtures != "" || *testByteCap || *closedWindows || *layout != "legacy" || *hostTrig || *utcClock || *closedInit {
@@ -984,13 +1020,14 @@ func Run() (exit int) {
 		}
 		c = loadOfficialRundir(*src, *officialRundir)
 	} else {
-		c = load(*src, *appendProfile, *selector, entryFile, *tests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits, omittedExamples, testFiles)
+		c = load(*src, *appendProfile, *selector, entryFile, *tests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits, omittedExamples, testFiles, *wholeExternalPin)
 	}
 	c.traceSubtestCompletions = *traceSubtestCompletions
 	c.http1Profile = *http1Profile
 	c.proveClosedByteWindows = *closedWindows
 	c.allowHostTrig = *hostTrig
 	c.utcClock = *utcClock
+	c.wallCalendarUTCProfile = *wallCalendarUTC
 	if *testByteCap {
 		if stockCapacity {
 			c.collectStockTestByteCapacity(*selector)
@@ -1066,7 +1103,7 @@ func in(root, p string) bool {
 	r, e := filepath.Rel(root, p)
 	return e == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator))
 }
-func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bool, stockDependencies []string, externalBenchmarks, pinTestByteInputs bool, exampleNames, omittedUnits, omittedExamples, testFiles []string) *Compiler {
+func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bool, stockDependencies []string, externalBenchmarks, pinTestByteInputs bool, exampleNames, omittedUnits, omittedExamples, testFiles []string, wholeExternalPins ...string) *Compiler {
 	includeTests := tests != "omit"
 	root, e := filepath.Abs(src)
 	if e != nil {
@@ -1108,6 +1145,12 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		standard = newStockSelection(root, selector, stockDependencies)
 	}
 	c := &Compiler{root: root, entryFile: entry, workspaceOff: explicit, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}}
+	if len(wholeExternalPins) > 1 {
+		fail(externalSourceFeature, "at most one authenticated whole dependency root")
+	}
+	if len(wholeExternalPins) == 1 && wholeExternalPins[0] != "" {
+		c.externalSource = newWholeExternalSourcePlan(root, wholeExternalPins[0])
+	}
 	if standard != nil {
 		c.stockArithmetic = standard.arithmetic()
 		c.stockPathReturnReuse = standard.want["path"]
@@ -1129,6 +1172,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	// One explicit supported semantics: Go machine ints are 64-bit.
 	arch := exec.Command("go", "env", "GOARCH")
 	arch.Dir = root
+	if c.externalSource != nil {
+		arch.Env = c.externalSource.env
+	}
 	aa, e := arch.Output()
 	if e != nil || strings.TrimSpace(string(aa)) != "amd64" {
 		fail("platform", "initial target requires Go amd64")
@@ -1166,7 +1212,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	cmd := exec.Command("go", args...)
 	cmd.Dir = root
 	if named != nil { cmd.Dir = selectedDir }
-	if c.workspaceOff {
+	if c.externalSource != nil {
+		cmd.Env = c.externalSource.env
+	} else if c.workspaceOff {
 		cmd.Env = append(os.Environ(), "GOWORK=off")
 	}
 	var errBuf bytes.Buffer
@@ -1190,6 +1238,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		}
 		if e != nil {
 			fail("go-list", e.Error())
+		}
+		if c.externalSource != nil {
+			c.externalSource.note(p)
 		}
 		c.notePushSeqStockPackage(p)
 		if isHexDecodeListRow(p) {
@@ -1390,8 +1441,14 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		fail("module", "no Go packages selected")
 	}
 	external := c.addExternalTests(primary, variants, ordinary, listed, standard != nil)
+	if c.externalSource != nil {
+		c.externalSource.materialize(c, primary)
+	}
 	c.requireMaterializedAliases()
 	c.ext = importer.ForCompiler(c.fs, "gc", func(path string) (io.ReadCloser, error) {
+		if c.externalSource != nil && c.pkgs[path] != nil {
+			return nil, fmt.Errorf("selected source package cannot use Go export data")
+		}
 		if f := exports[path]; f != "" {
 			return os.Open(f)
 		}
@@ -1401,6 +1458,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		if _, e := c.Import(k); e != nil {
 			fail("go-types", e.Error())
 		}
+	}
+	if c.externalSource != nil {
+		c.externalSource.retain(c)
 	}
 	if entry != nil {
 		if _, ok := primary.Type.Scope().Lookup("main").(*types.Func); !ok {
@@ -1487,6 +1547,10 @@ func (c *Compiler) Import(path string) (*types.Package, error) {
 	p.State = 1
 	p.Info = &types.Info{Instances: map[*ast.Ident]types.Instance{}, Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}, Implicits: map[ast.Node]types.Object{}}
 	cfg := types.Config{Importer: c.sourceImporter(p), Sizes: types.SizesFor("gc", "amd64")}
+	if s := c.externalSource; s != nil && s.whole != nil {
+		cfg.GoVersion = s.wholeSourceLanguage(p)
+		p.Info.FileVersions = map[*ast.File]string{}
+	}
 	t, e := cfg.Check(path, c.fs, p.Files, p.Info)
 	if e != nil {
 		return nil, e
@@ -1633,6 +1697,12 @@ type Emitter struct {
 	loopExit         string
 	loopNext         string
 	loopLabels       *loopLabelTarget
+	localSwitchRestart *localSwitchRestart
+	activeSwitchRestart bool
+	forwardLocalLabels *forwardLocalLabels
+	activeForwardLocalLabels bool
+	namedErrorDefer *namedErrorDeferPlan
+	namedErrorResultSlots map[*types.Var]string
 	lexicalGoto      *lexicalGotoBinding
 	forLabelUses     *forLabelUse
 	naked            string
@@ -1679,7 +1749,7 @@ func scalarMethodName(v *types.Named, s string) string {
 	return "_g_scalar_" + hex.EncodeToString([]byte(v.Obj().Name())) + "_" + hex.EncodeToString([]byte(s))
 }
 func (e Emitter) basic(t types.Type, n ast.Node) string {
-	t = e.actualType(t)
+	t = e.wallStockInteger(e.actualType(t))
 	// The joined ordinary binary32 payload accepts exact aliases, not
 	// defined numeric types. Keep native reads on its existing f32 path.
 	if alias, ok := t.(*types.Alias); ok && e.c != nil && e.p != nil && e.ordinaryAnyCollections() &&
@@ -1741,6 +1811,11 @@ func (e Emitter) basic(t types.Type, n ast.Node) string {
 	return ""
 }
 func (e Emitter) object(o types.Object, s string) string {
+	if v, ok := o.(*types.Var); ok {
+		if slot := e.namedErrorResultSlots[v]; slot != "" {
+			return slot
+		}
+	}
 	if e.pureCursor != nil && e.pureCursor.v == o {
 		return "_g_byte_cursor"
 	}
@@ -1788,6 +1863,8 @@ func (e Emitter) sliceType(t types.Type, n ast.Node) *types.Slice {
 		// Preflight restricts these value arrays to unaliased literal test tables.
 	} else if e.ordinaryAnyCollections() && ordinaryAnyCollectionTag(q) == "Array" {
 		// The element is the checked recursive value, not a Go basic.
+	} else if e.retainedOption(q.Elem()) != nil {
+		// A slice copy retains the existing option handles; it does not invoke them.
 	} else if record := e.sliceRecord(q.Elem(), n); record != nil {
 		for i := 0; i < record.NumFields() && !e.c.usesByteSliceRecords; i++ {
 			e.c.usesByteSliceRecords = goBytes(types.Unalias(record.Field(i).Type()))
@@ -1898,8 +1975,17 @@ func goBytes(t types.Type) bool {
 }
 func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	t = e.actualType(t)
+	if native := e.liveLogicalValueType(t); native != "" {
+		return native
+	}
 	if value := e.closedUTCValueType(t); value != "" {
 		return value
+	}
+	if code := e.wallStockValueType(t); code != "" {
+		return code
+	}
+	if code := e.wallFixtureValueType(t); code != "" {
+		return code
 	}
 	if t := e.closedEncoderWriterRustType(t); t != "" {
 		return t
@@ -1911,6 +1997,9 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 				return native
 			}
 		}
+		if e.c.nativeCommandContext.kind(t) {
+			return "crate::go_native_context::Context"
+		}
 		if k := e.c.localContext.kind(t); k != "" {
 			return "crate::go_context::" + k
 		}
@@ -1921,6 +2010,9 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	if e.ordinaryAnyType(t) {
 		return ordinaryAnyRustType
 	}
+	if e.ownedPullType(t) {
+		return ordinaryOwnedPullRustType
+	}
 	if e.ordinaryJSONNumber(t) {
 		return ordinaryJSONNumberRustType
 	}
@@ -1929,6 +2021,15 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	}
 	if r := e.concreteMutableRecord(t, n); r != nil {
 		return "crate::" + packageName(r.Package) + "::" + r.Symbol
+	}
+	if q := e.retainedOption(t); q != nil {
+		return e.object(q.option.Obj(), q.option.Obj().Name())
+	}
+	if e.retainedCallback(t) {
+		return ordinaryRetainedCallbackRustType
+	}
+	if e.ownedEnvCallbackType(t) {
+		return ordinaryRetainedStringsRustType
 	}
 	if f, _ := e.functionHandle(t); f != nil {
 		path := e.object(f.Obj(), f.Obj().Name())
@@ -2020,6 +2121,12 @@ func (e Emitter) field(n *ast.SelectorExpr) {
 	}
 }
 func (e Emitter) structDecl(a *ast.TypeSpec) string {
+	if code := e.embeddedBuilderDecl(a); code != "" {
+		return code
+	}
+	if out := e.ownedPullDecl(a); out != "" {
+		return out
+	}
 	if n := e.c.eagerStartupRecordDecl(e.p.Info.Defs[a.Name]); n != nil {
 		if e.recursiveRecord(n) != nil {
 			e.reject(a, "checked eager record conflicts with an existing recursive representation")
@@ -2040,6 +2147,9 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 		}
 	}
 	if r:=e.recursiveRecord(e.p.Info.Defs[a.Name].Type());r!=nil{return e.recursiveRecordRust(a,r)}
+	if decl := e.retainedOptionTypeDecl(e.p.Info.Defs[a.Name].Type(), a); decl != "" {
+		return decl
+	}
 	if f, sig := e.functionHandle(e.p.Info.Defs[a.Name].Type()); f != nil {
 		return fmt.Sprintf("#[allow(non_camel_case_types)]\npub type %s = Option<fn(%s) -> %s>;\n", name(a.Name.Name), e.valueType(sig.Params().At(0).Type(), a), e.valueType(sig.Results().At(0).Type(), a))
 	}
@@ -2081,10 +2191,11 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 		e.c.usesNumericWordRecord = true
 	}
 	hasIO := e.recordHasIO(record)
-	if hasIO {
+	if hasIO || e.retainedCallbackRecord(record) {
 		de = "Clone, Default"
 	}
-	if types.Comparable(record) && !containsErrorField(record) && !hasIO && !e.ordinaryWordRecordOwner(record) {
+	if types.Comparable(record) && !containsErrorField(record) && !hasIO &&
+		!e.ordinaryWordRecordOwner(record) && !e.ownedPullPlan().recordCarriesPull(record) {
 		de += ", PartialEq"
 		if !hasFloatField(e.p.Info.Defs[a.Name].Type()) {
 			de += ", Eq"
@@ -2092,6 +2203,10 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 	}
 	fmt.Fprintf(&b, "#[derive(%s)]\n%s struct %s {\n", de, vis, name(a.Name.Name))
 	for _, f := range node.Fields.List {
+		if e.liveLogicalLineField(f) {
+			fmt.Fprintf(&b, "pub %s: crate::go_ptr::Ptr<i64>,\n", name(f.Names[0].Name))
+			continue
+		}
 		if e.jsonV1OwnedPullField(f) {
 			fmt.Fprintf(&b, "pub %s: %s,\n", name(f.Names[0].Name), jsonV1AnyErrorPullRust)
 			continue
@@ -2164,6 +2279,7 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 		}
 	}
 	b.WriteString("}\n")
+	b.WriteString(e.retainedCallbackRecordDebug(a))
 	return b.String()
 }
 func (e Emitter) constant(tv types.TypeAndValue, n ast.Node, want types.Type) string {
@@ -2240,6 +2356,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 	return e.evalAt(x, want, rustConditionStyle{})
 }
 func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) string {
+	if code := e.liveLogicalInputExpr(x, want); code != "" { return code }
 	if code := e.localClockExpr(x); code != "" { return code }
 	if code := e.processInputExpr(x, want); code != "" { return code }
 	if code := e.jsonV1OwnedPullValue(x); code != "" { return code }
@@ -2253,6 +2370,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if cursor := e.pureCursor.expr[x]; cursor != "" {
 			return cursor
 		}
+	}
+	if code := e.emitRetainedCallbackValue(x, want); code != "" {
+		return code
 	}
 	if out, ok := e.staticFunctionHandle(x, want); ok {
 		return out
@@ -2282,6 +2402,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 	}
 	want = e.actualType(want)
+	if code := e.ownedPullValue(x, want); code != "" {
+		return code
+	}
 	if code := e.ordinaryAnyBox(x, want); code != "" {
 		return code
 	}
@@ -2580,6 +2703,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		return e.viewWithBounds(e.eval(n.X, nil), n, false)
 	case *ast.CompositeLit:
+		if p := e.c.wallStockFlow; p != nil && p.zeroes[n] {
+			return "crate::go_wall_calendar::Wall::default()"
+		}
 		if e.localEmptyRecords != nil && e.localEmptyRecords.units[n] {
 			return "()"
 		}
@@ -2671,6 +2797,10 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			}
 		}
 		if len(fields) < st.NumFields() {
+			line := e.liveLogicalLineOnLiteral(n)
+			if line != nil {
+				fields = append(fields, name(line.Name())+": crate::go_ptr::Ptr::new(0i64)")
+			}
 			var missing []*types.Var
 			if rec, ok := t.(*types.Named); ok && !e.test && e.genericName == "" {
 				// Prove the direct local type first. Asking object to name an
@@ -2684,12 +2814,17 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 				fields = append(fields, "..Default::default()")
 			} else {
 				for _, f := range missing {
-					fields = append(fields, name(f.Name())+": Default::default()")
+					if f != line {
+						fields = append(fields, name(f.Name())+": Default::default()")
+					}
 				}
 			}
 		}
 		return typ + " { " + strings.Join(fields, ", ") + " }"
 	case *ast.SelectorExpr:
+		if code := e.emitWallStockSelector(n); code != "" {
+			return code
+		}
 		if out := e.emitClosedRecordFieldRead(n); out != "" {
 			return out
 		}
@@ -2796,6 +2931,13 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		e.reject(n, "unsupported unary "+n.Op.String())
 	case *ast.BinaryExpr:
+		if code := e.c.nativeCommandContext.emitComparison(e, n); code != "" { return code }
+		if code := e.emitOwnedEnvNilTest(n); code != "" {
+			return code
+		}
+		if code := e.retainedCallbackNilTest(n); code != "" {
+			return code
+		}
 		if code := e.emitReceiverRemainingRead(n); code != "" {
 			return code
 		}
@@ -2803,10 +2945,19 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if e.recursiveCallComparison(n) {
 			return "{ let _g_called_edge = " + e.eval(n.X, lt) + "; let _g_loaded_edge = " + e.eval(n.Y, rt) + "; _g_called_edge " + n.Op.String() + " _g_loaded_edge }"
 		}
+		if code := e.emitWallStockComparison(n); code != "" {
+			return code
+		}
 		// Error comparisons already have their exact boxed-error guard;
 		// && and || explicitly sequence the first operand.
+		if (n.Op == token.EQL || n.Op == token.NEQ) && (e.wallFixtureValueType(lt) != "" || e.wallFixtureValueType(rt) != "") {
+			e.reject(n, "wall time value equality requires location identity; use the supported Time.Equal shape")
+		}
 		if n.Op != token.LAND && n.Op != token.LOR && !goError(lt) && !goError(rt) {
 			e.checkNamedPanicOperands([]ast.Expr{n.X, n.Y}, "binary operands mix calls with potentially trapping operands")
+		}
+		if code := e.ownedPullNilComparison(n); code != "" {
+			return code
 		}
 		if code := e.ordinaryJSONNumberBinary(n); code != "" {
 			return code
@@ -3116,9 +3267,19 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if out := e.closedUTCCalendarCall(n); out != "" {
 			return out
 		}
+		if code := e.embeddedBuilderCall(n); code != "" {
+			return code
+		}
+		if code := e.emitWallStockValueCall(n); code != "" {
+			return code
+		}
+		if code := e.wallFixtureCall(n); code != "" {
+			return code
+		}
 		if code := e.emitClosedEncoderFallbackPanic(n); code != "" { return code }
 		if code := e.emitNativeBigIntScratchConsumer(n); code != "" { return code }
 		if code := e.emitClosedEncoderWriterCall(n); code != "" { return code }
+		if code := e.c.nativeCommandContext.emitCall(e, n); code != "" { return code }
 		if code := e.localContextCall(n); code != "" {
 			return code
 		}
@@ -3168,6 +3329,12 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			if q := p.calls[n]; q != nil {
 				return e.object(q.binding, q.binding.Name()) + "()"
 			}
+		}
+		if code := e.emitOwnedEnvInvocation(n); code != "" {
+			return code
+		}
+		if code := e.invokeRetainedCallback(n); code != "" {
+			return code
 		}
 		if out, ok := e.callFunctionHandle(n); ok {
 			return out
@@ -3226,7 +3393,13 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if sliceClearCall(e.p, n) {
 			return e.emitSliceClear(n)
 		}
+		if bits := e.stockFloat64BitCast(n); bits != "" {
+			return e.emitStockFloat64BitCast(n, bits)
+		}
 		if builtin := extremumBuiltin(e.p, n); builtin != "" {
+			if t := floatExtremumType(e.p, n); t != nil {
+				return e.floatExtremum(n, builtin, t)
+			}
 			return e.integerExtremum(n, builtin)
 		}
 		if code := e.emitBytealgCall(n); code != "" {
@@ -3331,6 +3504,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if code := e.mapsEqualCall(n); code != "" {
 			return code
 		}
+		if code := e.emitNativeObservedAtoiCall(n); code != "" { return code }
 		if code := e.emitDynamicDecimalAtoiCall(n); code != "" {
 			return code
 		}
@@ -4991,10 +5165,14 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 }
 
 func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
+	if n, ok := s.(*ast.SelectStmt); ok {
+		if code := e.c.nativeCommandContext.emitSelect(e, n, ret); code != "" { return code }
+	}
 	if code := e.emitClosedScalarSwitch(s); code != "" {
 		return code
 	}
 	if s, ok := s.(*ast.AssignStmt); ok {
+		if code := e.emitNativeCLIFileBinding(s); code != "" { return code }
 		if clock := e.c.localSwitchClock; clock != nil {
 			if stamp := clock.decls[s]; stamp != nil { return "let " + e.object(stamp, stamp.Name()) + " = crate::go_local_switch_clock::Stamp::now();\n" }
 		}
@@ -5042,6 +5220,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 	case *ast.BlockStmt:
 		return "{\n" + e.seq(n.List, ret) + "}\n"
 	case *ast.ReturnStmt:
+		if e.namedErrorDefer != nil {
+			return e.emitNamedErrorDeferReturn(n)
+		}
 		if e.recursiveResume != "" {
 			return "continue " + e.recursiveResume + ";\n"
 		}
@@ -5181,6 +5362,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if out := e.recursiveAnyPrintln(n); out != "" {
 			return out
 		}
+		if code := e.emitWallStockExamplePrint(n); code != "" {
+			return code
+		}
 		if out := e.examplePrintOneString(n); out != "" {
 			return out
 		}
@@ -5189,6 +5373,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if out := e.liveLogicalInputBind(n); out != "" { return out }
 		if out := e.emitJSONV1OwnedPullInit(n); out != "" { return out }
 		if out := e.emitJSONV1NumberedInit(n); out != "" { return out }
 		if p := e.closedLocalCallableSlots; p != nil {
@@ -5504,6 +5689,10 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 				b.WriteString(code)
 				continue
 			}
+			if code := e.embeddedBuilderLocals(v); code != "" {
+				b.WriteString(code)
+				continue
+			}
 			if code, ok := e.declareLocalStringBuilders(v); ok {
 				b.WriteString(code)
 				continue
@@ -5550,6 +5739,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return b.String()
 	case *ast.IfStmt:
+		if code := e.emitNativeCLIFileClose(n); code != "" { return code }
 		if out := e.emitJSONV2DynamicIf(n); out != "" {
 			return out
 		}
@@ -5710,11 +5900,18 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 	return ""
 }
 func (e Emitter) seq(stmts []ast.Stmt, ret types.Type) string {
+	if p := e.forwardLocalLabels; p != nil && p.matchesBody(stmts) {
+		return e.emitForwardLocalLabels(p, ret)
+	}
 	if code, ok := e.lexicalGotoSequence(stmts, ret); ok {
 		return code
 	}
 	var b strings.Builder
 	for i, s := range stmts {
+		if plan := e.localSwitchRestart; plan != nil && plan.starts(stmts[i:]) {
+			b.WriteString(e.emitLocalSwitchRestart(plan, ret))
+			break
+		}
 		if branch, ok := s.(*ast.SwitchStmt); ok && i != 0 {
 			if plan := e.planEffectfulByteCase(stmts[i-1], branch); plan != nil {
 				child := e
@@ -5754,6 +5951,9 @@ func (e Emitter) receiverType(t types.Type, where ast.Node) string {
 	return e.valueType(t, where)
 }
 func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Selection) string {
+	if code := e.ownedPullCall(n, sel); code != "" {
+		return code
+	}
 	if code := e.ordinaryJSONNumberMethod(n, sel, m); code != "" {
 		return code
 	}
@@ -5850,6 +6050,17 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 	return decl + call + joinArgs(args) + ") }"
 }
 func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
+	if code := e.embeddedBuilderMethod(f); code != "" {
+		return code, false
+	}
+	if ready := e.liveLogicalFrontend(); ready != nil {
+		if code := ready.renderHolderFactory(e, f); code != "" {
+			return code, true
+		}
+		if f == ready.contents {
+			return "", false
+		}
+	}
 	if code := e.emitOrdinaryVMFactory(f); code != "" {
 		return code, true
 	}
@@ -5910,15 +6121,15 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	}
 	if q := e.c.jsonV1RecordExamples[fn]; e.test && q != nil {
 		name := e.c.readableName(fn, f.Name.Name)
-		return "#[test]\nfn " + name + "() {\n" + e.emitJSONV1RecordExample(q, e.c.testExamples[fn]) + "}\n", false
+		return "#[test]\nfn " + name + "() {\n" + e.wallFixturePrelude() + e.emitJSONV1RecordExample(q, e.c.testExamples[fn]) + "}\n", false
 	}
 	if q := e.c.exampleOncePlans[fn]; e.test && q != nil {
 		name := e.c.readableName(fn, f.Name.Name)
-		return "#[test]\nfn " + name + "() {\n" + wrapGoExampleBody(q.rust(), e.c.testExamples[fn]) + "}\n", false
+		return "#[test]\nfn " + name + "() {\n" + e.wallFixturePrelude() + wrapGoExampleBody(q.rust(), e.c.testExamples[fn]) + "}\n", false
 	}
 	if q := e.c.examplePipes[fn]; e.test && q != nil {
 		name := e.c.readableName(fn, f.Name.Name)
-		return "#[test]\nfn " + name + "() {\n" + e.emitExamplePipe(q, e.c.testExamples[fn]) + "}\n", false
+		return "#[test]\nfn " + name + "() {\n" + e.wallFixturePrelude() + e.emitExamplePipe(q, e.c.testExamples[fn]) + "}\n", false
 	}
 	sig := fn.Type().(*types.Signature)
 	if e.production() && e.genericName == "" && sig.Recv() != nil {
@@ -5992,9 +6203,22 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.ownedBuffers, e.ownedBufferCalls = e.planOwnedBuffers(f)
 	e.exampleStreamClosePlan = e.c.exampleStreamCloses[fn]
 	namedResultDefer := e.planNamedResultDefer(f, sig)
+	e.namedErrorResultSlots = nil
+	if e.c.wallCalendarUTCProfile {
+		e.namedErrorDefer = e.planNamedErrorDefer(f, sig)
+		if e.namedErrorDefer != nil && e.c.rustLayout == nil {
+			// A return can commit into a named result while an ordinary
+			// local of the same Go spelling is in scope. Keep the live
+			// slots keyed by object, including in the prefix and cleanup.
+			// Readable layout already assigns unique names by object.
+			e.namedErrorResultSlots = make(map[*types.Var]string, len(e.namedErrorDefer.results))
+			for i, result := range e.namedErrorDefer.results {
+				e.namedErrorResultSlots[result] = fmt.Sprintf("_rg_named_error_slot_%d", i)
+			}
+		}
+	}
 	liveReceiverDefer := e.liveReceiverDeferPlan(f)
-	if namedResultDefer == nil && liveReceiverDefer == nil && e.exampleStreamClosePlan == nil &&
-		(e.c.plainStringRecover == nil || e.c.plainStringRecover.main != f) {
+	if namedResultDefer == nil && e.namedErrorDefer == nil && liveReceiverDefer == nil && e.exampleStreamClosePlan == nil && (e.c.plainStringRecover == nil || e.c.plainStringRecover.main != f) {
 		e.staticDefers = e.planStaticDefers(f, sig)
 		if !e.staticDefers {
 			e.typedRecover = e.planTypedRecover(f, sig)
@@ -6009,6 +6233,11 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.planEndianPrefixProof(f.Body)
 	e.planEndianProof(f.Body)
 	e.recursiveLocal = e.planRecursiveLocal(f)
+	if e.c.wallStockFlow != nil && e.typedRecover == nil && !e.staticDefers && namedResultDefer == nil && e.namedErrorDefer == nil &&
+		(e.c.plainStringRecover == nil || e.c.plainStringRecover.main != f) {
+		e.localSwitchRestart = planLocalSwitchRestart(e.p.Info, f)
+		e.forwardLocalLabels = planForwardLocalLabels(e.p.Info, f)
+	}
 	e.scannerDelimiters = e.planScannerDelimiters(f.Body)
 	e.closedLocalCallableSlots = nil
 	if namedResultDefer == nil {
@@ -6194,6 +6423,8 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	var code string
 	if namedResultDefer != nil {
 		code = e.emitNamedResultDefer(namedResultDefer)
+	} else if e.namedErrorDefer != nil {
+		code = e.emitNamedErrorDefer(f, e.namedErrorDefer, rt)
 	} else if liveReceiverDefer != nil {
 		code = e.emitLiveReceiverDefer(f.Body, liveReceiverDefer, rt)
 	} else if p := e.c.nativeTestTemp; isTest && p != nil && p.bodies[f] != "" {
@@ -6255,6 +6486,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		}
 		code = state + "\n" + run + "\nassert!(!" + failed + ", \"Go test reported one or more errors\");\n"
 	}
+	if isHarness {
+		code = e.wallFixturePrelude() + code
+	}
 	if isTest && e.c.closedPackageInit != nil {
 		code = "crate::__rg_init_closed_package();\n" + code
 	}
@@ -6284,8 +6518,10 @@ func (c *Compiler) emit() {
 	c.collectRecursiveRecords()
 	c.sealedNominal = c.planSealedNominalSwitches()
 	c.collectOrdinaryAnyPackages()
+	c.collectOrdinaryRetainedOptions()
 	c.collectJSONV1NumberedClosedSources()
 	c.collectOrdinaryJSONInt64Calls()
+	c.collectOrdinaryJSONFloat64Calls()
 	c.collectJSONV2Buffers()
 	c.collectNativeBufioGraph()
 	c.collectNativeBufioReadFrom()
@@ -6310,6 +6546,7 @@ func (c *Compiler) emit() {
 	c.collectStockLocalSwitchClock()
 	if c.localSwitchClock == nil { c.collectNativeEpoch() }
 	c.collectClosedUTCCalendar()
+	c.collectWallCalendarFixtures()
 	c.collectNativeLogging()
 	c.collectNativeSignalContext()
 	c.collectNativeRegularRead()
@@ -6348,6 +6585,7 @@ func (c *Compiler) emit() {
 	c.collectItoaOrder()
 	c.collectBinary32Order()
 	c.collectIntegerExtremumOrder()
+	c.collectFloatExtremumOrder()
 	c.collectBitsRotateOrder()
 	c.collectNativeRotate32Source()
 	c.collectFixedFieldBitwiseOrder()
@@ -6452,6 +6690,7 @@ func (c *Compiler) emit() {
 	c.collectClosedRecordErrors()
 	c.collectBase64Calls()
 	c.collectClosedLiteralStringTables()
+	c.verifyWholeExternalLiteralStartup()
 	c.collectIndexedByteReads()
 	c.collectPrivateByteAppends()
 	c.collectDefaultByteSpreads()
@@ -6463,6 +6702,8 @@ func (c *Compiler) emit() {
 	c.collectLexicalTestByteRecords()
 	c.collectBenchmarks()
 	c.collectTestExamples()
+	c.collectWallStockFlow()
+	c.collectClosedEmbeddedBuilders()
 	c.collectInitialByteBufferGrow(true)
 	c.collectStockBigIntExample()
 	c.collectNativeAppendFloat()
@@ -6537,6 +6778,7 @@ func (c *Compiler) emit() {
 	top.WriteString("#![allow(dead_code, unused_parens, unused_labels, non_snake_case, non_upper_case_globals, unreachable_code)]\npub mod go_string;\n")
 	c.files["src/go_string.rs"] = []byte(goStringRuntime + goQuoteRuntime + printTable())
 	top.WriteString(c.emitLocalContext())
+	top.WriteString(c.nativeCommandContext.emitRuntime(c))
 	c.emitStaticEmbed(&top)
 	c.emitNativeFlagCommand(&top)
 	if c.pushSeqGraph() {
@@ -6570,8 +6812,10 @@ func (c *Compiler) emit() {
 		top.WriteString("pub mod go_closed_any;\n")
 		c.files["src/go_closed_any.rs"] = c.ordinaryAnyRuntime()
 	}
+	c.emitOrdinaryOwnedPull(&top)
 	c.emitNativeEpoch(&top)
 	c.emitClosedUTCCalendar(&top)
+	c.emitWallCalendarFixtures(&top)
 	c.emitLocalSwitchClock(&top)
 	c.emitNativeLogging(&top)
 	c.emitTCPLine(&top)
@@ -6804,6 +7048,7 @@ func (c *Compiler) emit() {
 							if p := c.staticEmbed; p != nil && p.imports[im] { continue }
 							if p := c.nativeFlag; p != nil && p.imports[im] { continue }
 							if p := c.nativeEpoch; p != nil && p.imports[im] { continue }
+							if e.wallFixtureImport(im) || c.wallStockFlow != nil && c.wallStockFlow.imports[im] { continue }
 							if p := c.closedUTCCalendar; p != nil && p.imports[im] {
 								continue
 							}
@@ -6825,6 +7070,8 @@ func (c *Compiler) emit() {
 							if p := c.nativeMutex; p != nil && p.imports[im] { continue }
 							if p := c.terminalExit; p != nil && p.imports[im] { continue }
 							if c.jsonV1StdinImports[im] || c.borrowedProcessImport(im) { continue }
+							if !test && (c.nativeCommandContext.ownsImport(c, p, f, im) ||
+								c.liveLogicalInput.ownsJSONBinding(p, f, im) || c.liveLogicalInput.ownsRawBufioBinding(p, f, im)) { continue }
 							if p := c.stockOSExpand; p != nil && p.imports[im] { continue }
 							if p := c.terminalStringPanic; p != nil && p.imports[im] { continue }
 							if c.stockDurationImports[im] { continue }
@@ -7083,6 +7330,11 @@ func (c *Compiler) emit() {
 			if !captured && c.stockArithmetic != nil {
 				raw, captured = c.stockArithmetic.packageSource[abs]
 			}
+			if s := c.externalSource; s != nil {
+				if bytes, present := s.raw[abs]; present {
+					raw, captured = bytes, true
+				}
+			}
 			if !captured {
 				var err error
 				raw, err = os.ReadFile(abs)
@@ -7262,6 +7514,7 @@ func (c *Compiler) emit() {
 	c.emitBorrowedProcessModule(&top)
 	c.emitClosedEncoderRuntime(&top)
 	c.emitTaggedErrorRuntime(&top)
+	c.emitRetainedCallbackModule(&top)
 	c.emitBase64Runtime(&top)
 	c.emitStockArithmetic(&top)
 	if c.usesTypedPanic || c.typedPanicTests {
@@ -7319,6 +7572,9 @@ func (c *Compiler) emit() {
 	}
 	if c.usesScalarRuneQuote {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], scalarRuneQuoteRuntime()...)
+	}
+	if c.usesPlainByteRuneQuote {
+		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], plainByteRuneQuoteRuntime()...)
 	}
 	if c.usesOwnedRuneVectors {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], ownedLocalRuneRuntime()...)
@@ -7651,6 +7907,11 @@ func (c *Compiler) emit() {
 		fail("manifest", err.Error())
 	}
 	c.files["go2rust-manifest.json"] = append(data, '\n')
+	if s := c.externalSource; s != nil {
+		s.checkExtracted()
+		externalCheckApp(c.root, s.pin)
+		c.files["go2rust-external-source.json"] = s.receipt
+	}
 	c.writeReadableLayout()
 }
 func (c *Compiler) publish(out, mode string) error {

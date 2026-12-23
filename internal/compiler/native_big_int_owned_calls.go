@@ -322,7 +322,7 @@ func (e Emitter) emitNativeBigIntScratchConsumer(n *ast.CallExpr) string {
 	}
 	receiver := "{ let _g_bigint_writer_ptr = " + base +
 		"; _g_bigint_writer_ptr.with(|_g_bigint_owner| _g_bigint_owner" + slot + ".clone()) }"
-	appendRust := e.eval(site.appendSite.call, types.NewSlice(types.Typ[types.Uint8]))
+	appendRust := e.eval(site.value, types.NewSlice(types.Typ[types.Uint8]))
 	code := renderNativeBigIntScratchConsumption(site, receiver, appendRust, "",
 		func(receiver, bytes, trailing string) string {
 			return e.renderClosedEncoderWriterInvocation(n, receiver, bytes, trailing)

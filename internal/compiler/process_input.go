@@ -10,9 +10,14 @@ import (
 const processInputFeature = "closed Unix process input"
 
 type processInputPlan struct {
-	args    map[*ast.SelectorExpr]bool
-	getenv  map[*ast.CallExpr]bool
-	imports map[*ast.ImportSpec]bool
+	args          map[*ast.SelectorExpr]bool
+	getenv        map[*ast.CallExpr]bool
+	environ       map[*ast.SelectorExpr]*preparedProcessEnvironValue
+	readFileText  map[*ast.AssignStmt]*preparedTextFileRead
+	readFileCasts map[*ast.CallExpr]*preparedTextFileRead
+	nativeFiles   *preparedNativeCommandFiles
+	discardCloses *preparedNativeCommandCloses
+	imports       map[*ast.ImportSpec]bool
 }
 
 func (c *Compiler) processInputGraph() bool { return c.processInput != nil }
@@ -192,13 +197,29 @@ func (e Emitter) processInputExpr(x ast.Expr, want types.Type) string {
 	if p == nil || !e.production() || e.genericName != "" {
 		return ""
 	}
+	if code := e.preparedNativeOpenedReader(p.nativeFiles, x, want); code != "" {
+		return code
+	}
 	switch n := ast.Unparen(x).(type) {
 	case *ast.SelectorExpr:
+		if out := e.preparedProcessEnvironExpr(n); out != "" {
+			return out
+		}
 		if p.args[n] {
 			e.c.usesSlice = true
 			return "crate::go_process_input::args()"
 		}
 	case *ast.CallExpr:
+		if site := p.readFileCasts[n]; site != nil && site.contents.Pkg() == e.p.Type {
+			want = e.actualType(want)
+			if code := e.ordinaryAnyBox(x, want); code != "" {
+				return code
+			}
+			if code := e.recursiveAnyBox(x, want); code != "" {
+				return code
+			}
+			return e.renderPreparedTextReadConversion(site, n)
+		}
 		if p.getenv[n] {
 			// This adapter supplies a Go string. For a supported interface
 			// destination, the existing boxing helpers evaluate it once with
@@ -217,10 +238,14 @@ func (e Emitter) processInputExpr(x ast.Expr, want types.Type) string {
 }
 
 func (p *processInputPlan) runtime() string {
-	if len(p.getenv) == 0 {
-		return processInputRuntime
+	out := processInputRuntime
+	if len(p.getenv) != 0 {
+		out += processInputGetenvRuntime
 	}
-	return processInputRuntime + processInputGetenvRuntime
+	if len(p.environ) != 0 {
+		out += processInputEnvironRuntime
+	}
+	return out
 }
 
 const processInputGetenvRuntime = `
