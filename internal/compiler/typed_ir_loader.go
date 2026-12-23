@@ -1,0 +1,195 @@
+package compiler
+
+// Issue #802: generic loader. Go remains the authoritative parser,
+// build-selection and type checker. No legacy application recognizers run
+// on this route. The standard library uses typed export data; all other
+// selected packages have ordinary source IR.
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"go/ast"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+type typedIRLoader struct {
+	c *Compiler
+	external types.Importer
+	sizes types.Sizes
+	captured map[*ast.File][]byte
+}
+
+type typedIRPackageImporter struct {
+	loader *typedIRLoader
+	owner *Package
+}
+func (i typedIRPackageImporter) Import(path string)(*types.Package,error){
+	if q:=i.owner.ImportMap[path];q!=""{path=q}
+	return i.loader.check(path)
+}
+
+func(l *typedIRLoader) check(path string)(*types.Package,error){
+	p:=l.c.pkgs[path]
+	if p==nil{return l.external.Import(path)}
+	if p.State==2{return p.Type,nil}
+	if p.State!=0{return nil,fmt.Errorf("source import cycle: %s",path)}
+	p.State=1
+	p.Info=&types.Info{
+		Types:map[ast.Expr]types.TypeAndValue{},
+		Defs:map[*ast.Ident]types.Object{},
+		Uses:map[*ast.Ident]types.Object{},
+		Implicits:map[ast.Node]types.Object{},
+		Selections:map[*ast.SelectorExpr]*types.Selection{},
+		Scopes:map[ast.Node]*types.Scope{},
+		Instances:map[*ast.Ident]types.Instance{},
+		FileVersions:map[*ast.File]string{},
+	}
+	cfg:=types.Config{Importer:typedIRPackageImporter{l,p},Sizes:l.sizes}
+	if p.Module!=nil&&p.Module.GoVersion!=""{cfg.GoVersion="go"+p.Module.GoVersion}
+	checked,err:=cfg.Check(path,l.c.fs,p.Files,p.Info)
+	if err!=nil{return nil,err}
+	p.Type,p.State=checked,2
+	return checked,nil
+}
+
+func typedIRGoCommand(root string,args ...string)*exec.Cmd{
+	cmd:=exec.Command("go",args...)
+	cmd.Dir=root
+	// An existing module/cache is the input; translating does not fetch
+	// missing packages or modify go.mod/go.sum.
+	var env []string
+	for _,x:=range os.Environ(){
+		if strings.HasPrefix(x,"GOPROXY=")||strings.HasPrefix(x,"GOWORK="){continue}
+		env=append(env,x)
+	}
+	cmd.Env=append(env,"GOPROXY=off","GOWORK=off")
+	return cmd
+}
+func typedIRGoOutput(root string,args ...string)([]byte,error){
+	raw,err:=typedIRGoCommand(root,args...).Output()
+	if e,ok:=err.(*exec.ExitError);ok{return nil,fmt.Errorf("go %s: %s",args[0],strings.TrimSpace(string(e.Stderr)))}
+	return raw,err
+}
+
+func loadTypedIR(src,selector string)(*IRProgram,error){
+	root,err:=filepath.Abs(src)
+	if err!=nil{return nil,err}
+	root,err=filepath.EvalSymlinks(root)
+	if err!=nil{return nil,err}
+	if _,err=os.Stat(filepath.Join(root,"go.mod"));err!=nil{return nil,fmt.Errorf("expected go.mod at source root")}
+	if selector==""{selector="."}
+	if selector!="."&&(!strings.HasPrefix(selector,"./")||strings.Contains(selector,"...")||
+		"./"+filepath.ToSlash(filepath.Clean(selector))!=selector){
+		return nil,fmt.Errorf("typed-ir requires one clean module-relative package directory")
+	}
+	dir,err:=filepath.EvalSymlinks(filepath.Join(root,selector))
+	if err!=nil||!in(root,dir){return nil,fmt.Errorf("selected package directory is outside the module")}
+	raw,err:=typedIRGoOutput(root,"env","-json","GOARCH")
+	if err!=nil{return nil,err}
+	var environment struct{GOARCH string}
+	if err=json.Unmarshal(raw,&environment);err!=nil{return nil,err}
+	sizes:=types.SizesFor("gc",environment.GOARCH)
+	if sizes==nil{return nil,fmt.Errorf("unknown Go target architecture %s",environment.GOARCH)}
+	intBits:=int(sizes.Sizeof(types.Typ[types.Int])*8)
+	if intBits!=32&&intBits!=64{return nil,fmt.Errorf("unsupported Go int width %d",intBits)}
+
+	raw,err=typedIRGoOutput(root,"list","-mod=readonly","-deps","-export","-json",selector)
+	if err!=nil{return nil,err}
+	c:=&Compiler{root:root,workspaceOff:true,fs:token.NewFileSet(),pkgs:map[string]*Package{},files:map[string][]byte{}}
+	l:=&typedIRLoader{c:c,sizes:sizes,captured:map[*ast.File][]byte{}}
+	exports:=map[string]string{}
+	listed:=map[string]bool{}
+	stockPaths:=map[string]bool{}
+	selected:=0
+	dec:=json.NewDecoder(bytes.NewReader(raw))
+	for {
+		var q GoPackage
+		if err=dec.Decode(&q);err==io.EOF{break}else if err!=nil{return nil,err}
+		if q.ImportPath==""||listed[q.ImportPath]{return nil,fmt.Errorf("invalid or duplicate Go package metadata")}
+		listed[q.ImportPath]=true
+		if q.Export!=""{exports[q.ImportPath]=q.Export}
+		if q.Standard&&q.Goroot{stockPaths[q.ImportPath]=true;continue}
+		if q.ForTest!=""{return nil,fmt.Errorf("typed-ir initial route requires production packages")}
+		if len(q.EmbedFiles)+len(q.EmbedPatterns)!=0{return nil,fmt.Errorf("typed-ir embedded source data not yet lowered: %s",q.ImportPath)}
+		if len(q.CgoFiles)+len(q.SFiles)+len(q.CFiles)+len(q.CXXFiles)+len(q.MFiles)+len(q.FFiles)+len(q.SwigFiles)+len(q.SwigCXXFiles)+len(q.SysoFiles)!=0 {
+			return nil,fmt.Errorf("typed-ir source package has foreign code: %s",q.ImportPath)
+		}
+		if len(q.GoFiles)==0||!filepath.IsAbs(q.Dir){return nil,fmt.Errorf("missing ordinary Go source: %s",q.ImportPath)}
+		p:=&Package{GoPackage:q}
+		for _,name:=range q.GoFiles{
+			physical:=filepath.Join(q.Dir,name)
+			if filepath.IsAbs(name)||!in(q.Dir,physical){return nil,fmt.Errorf("invalid Go source filename")}
+			content,err:=os.ReadFile(physical)
+			if err!=nil{return nil,err}
+			source,err:=parser.ParseFile(c.fs,physical,content,parser.ParseComments|parser.SkipObjectResolution)
+			if err!=nil{return nil,err}
+			p.Files=append(p.Files,source)
+			l.captured[source]=content
+		}
+		c.pkgs[q.ImportPath]=p
+		if !q.DepOnly&&filepath.Clean(q.Dir)==filepath.Clean(dir){selected++}
+	}
+	if selected!=1{return nil,fmt.Errorf("expected exactly one ordinary selected source package")}
+	l.external=importer.ForCompiler(c.fs,"gc",func(path string)(io.ReadCloser,error){
+		if exports[path]==""{return nil,fmt.Errorf("missing selected stock package export: %s",path)}
+		return os.Open(exports[path])
+	})
+	c.ext=l.external
+	for _,key:=range c.keys(){if _,err=l.check(key);err!=nil{return nil,err}}
+	p,err:=newTypedIRProgram(c,l.captured)
+	if err!=nil{return nil,err}
+	p.IntBits=intBits
+	p.StockPaths=stockPaths
+	return p,nil
+}
+
+func(p *IRProgram) checkSourceSnapshot()error{
+	if p==nil{return fmt.Errorf("missing source snapshot")}
+	for _,f:=range p.Files[1:]{
+		if f.Source==nil{return fmt.Errorf("missing physical parser bytes: %s",f.Path)}
+		live,err:=os.ReadFile(f.Physical)
+		if err!=nil{return err}
+		if !bytes.Equal(live,f.Source){return fmt.Errorf("source changed during translation: %s",f.Path)}
+	}
+	return nil
+}
+
+func runTypedIR(src,selector,out,mode string)int{
+	switch mode{case "none","fmt","check","fix":default:fail("typed-ir","expected postprocess none, fmt, check, or fix")}
+	program,err:=loadTypedIR(src,selector)
+	if err!=nil{fail("typed-ir-source",err.Error())}
+	if err=lowerTypedIR(program);err!=nil{typedIRReport(program,err)}
+	if err=verifyTypedIR(program);err!=nil{typedIRReport(program,err)}
+	if err=emitTypedIR(program);err!=nil{typedIRReport(program,err)}
+	if err=program.checkSourceSnapshot();err!=nil{fail("typed-ir-source",err.Error())}
+	if err=program.Compiler.publishFiles(out,mode);err!=nil{fail("typed-ir-publication",err.Error())}
+	fmt.Printf("typed-ir: generated %d Go source counterparts\n",len(program.Files)-1)
+	return 0
+}
+
+func typedIRReport(p *IRProgram,err error){
+	if x,ok:=err.(irLowerFailure);ok{
+		pos:=x.source
+		path:=pos.Filename
+		if rel,e:=filepath.Rel(p.Compiler.root,path);e==nil&&in(p.Compiler.root,path){path=filepath.ToSlash(rel)}
+		panic(Reject{"typed-ir-unsupported",path,pos.Line,pos.Column,x.reason})
+	}
+	if x,ok:=err.(*irRustError);ok&&x.span.File!=0&&int(x.span.File)<len(p.Files){
+		file:=p.Files[x.span.File]
+		f:=p.Compiler.fs.File(file.AST.Pos())
+		if f!=nil&&x.span.Start>=0&&x.span.Start<=f.Size(){
+			pos:=f.PositionFor(f.Pos(x.span.Start),false)
+			panic(Reject{"typed-ir-unsupported",file.Path,pos.Line,pos.Column,x.message})
+		}
+	}
+	fail("typed-ir-unsupported",err.Error())
+}

@@ -1,0 +1,162 @@
+package compiler
+
+// Issue #802: validate the common semantic representation before any
+// backend lowers it. Value definitions dominate uses; a place's evaluated
+// base/index have exactly the same obligation as a normal value operand.
+
+import (
+	"fmt"
+	"go/types"
+)
+
+type irDefinition struct{ block IRBlockID; index int }
+
+func verifyTypedIR(p *IRProgram) error {
+	if p==nil||p.Compiler==nil||len(p.Packages)<2||len(p.Files)<2||len(p.Types)==0||len(p.Symbols)==0{return fmt.Errorf("missing typed IR program tables")}
+	if p.IntBits!=32&&p.IntBits!=64{return fmt.Errorf("invalid target integer width")}
+	hasType:=func(t IRTypeID)bool{return t!=0&&int(t)<len(p.Types)&&p.Types[t].ID==t&&p.Types[t].Kind!=IRTypeInvalid}
+	hasSymbol:=func(s IRSymbolID)bool{return s!=0&&int(s)<len(p.Symbols)&&p.Symbols[s].ID==s}
+	hasFile:=func(f IRFileID)bool{return f!=0&&int(f)<len(p.Files)&&p.Files[f].ID==f}
+	hasPackage:=func(k IRPackageID)bool{return k!=0&&int(k)<len(p.Packages)&&p.Packages[k].ID==k}
+	paths:=map[string]bool{}
+	for n:=1;n<len(p.Files);n++{
+		f:=p.Files[n]
+		if f.ID!=IRFileID(n)||!hasPackage(f.Package)||f.Path==""||paths[f.Path]{return fmt.Errorf("invalid or duplicate physical source counterpart")}
+		paths[f.Path]=true
+	}
+	for n:=1;n<len(p.Packages);n++{
+		k:=p.Packages[n];if k.ID!=IRPackageID(n){return fmt.Errorf("invalid package identity")}
+		for _,f:=range k.Files{if !hasFile(f)||p.Files[f].Package!=k.ID{return fmt.Errorf("file ownership mismatch")}}
+		for _,s:=range k.Globals{if !hasSymbol(s)||p.Symbols[s].Package!=k.ID{return fmt.Errorf("global ownership mismatch")}}
+	}
+	seen:=map[IRSymbolID]bool{}
+	for _,fn:=range p.Functions{
+		if fn==nil||!hasSymbol(fn.Symbol)||!hasFile(fn.File)||!hasPackage(fn.Package)||p.Files[fn.File].Package!=fn.Package||!hasType(fn.Signature)||seen[fn.Symbol]||p.Function(fn.Symbol)!=fn{return fmt.Errorf("invalid function identity")}
+		seen[fn.Symbol]=true
+		for _,s:=range append(append(append([]IRSymbolID(nil),fn.Params...),fn.Results...),fn.Locals...){
+			if !hasSymbol(s)||!hasType(p.Symbols[s].Type){return fmt.Errorf("invalid function storage")}
+		}
+		if fn.Receiver!=0&&(!hasSymbol(fn.Receiver)||!hasType(p.Symbols[fn.Receiver].Type)){return fmt.Errorf("invalid receiver")}
+		if err:=verifyTypedIRFunction(p,fn);err!=nil{return err}
+	}
+	if p.Entry!=0&&!seen[p.Entry]{return fmt.Errorf("entry has no IR body")}
+	return nil
+}
+
+func verifyTypedIRFunction(p *IRProgram,f *IRFunction) error {
+	fail:=func(span IRSpan,msg string,args ...any)error{return irUnsupported(span,"invalid typed IR: "+msg,args...)}
+	hasBlock:=func(b IRBlockID)bool{return b!=0&&int(b)<len(f.Blocks)&&f.Blocks[b].ID==b}
+	hasValue:=func(v IRValueID)bool{return v!=0&&int(v)<len(f.Values)&&f.Values[v].ID==v}
+	hasPlace:=func(v IRPlaceID)bool{return v!=0&&int(v)<len(f.Places)&&f.Places[v].ID==v}
+	hasType:=func(v IRTypeID)bool{return v!=0&&int(v)<len(p.Types)&&p.Types[v].ID==v}
+	hasSymbol:=func(v IRSymbolID)bool{return v!=0&&int(v)<len(p.Symbols)&&p.Symbols[v].ID==v}
+	same:=func(a,b IRTypeID)bool{if a==b{return hasType(a)};return hasType(a)&&hasType(b)&&p.Types[a].Go!=nil&&p.Types[b].Go!=nil&&types.Identical(p.Types[a].Go,p.Types[b].Go)}
+	if !hasBlock(f.Entry){return fail(IRSpan{File:f.File},"invalid entry")}
+	defs:=map[IRValueID]irDefinition{}
+	pred:=map[IRBlockID][]IRBlockID{}
+	for n:=1;n<len(f.Values);n++{v:=f.Values[n];if v.ID!=IRValueID(n)||!hasType(v.Type){return fail(v.Span,"invalid typed value")}}
+	for n:=1;n<len(f.Places);n++{
+		x:=f.Places[n];if x.ID!=IRPlaceID(n)||!hasType(x.Type){return fail(x.Span,"invalid typed place")}
+		if x.Parent!=0&&(!hasPlace(x.Parent)||x.Parent>=x.ID){return fail(x.Span,"invalid place parent")}
+		if x.Base!=0&&!hasValue(x.Base)||x.Index!=0&&!hasValue(x.Index){return fail(x.Span,"invalid place operands")}
+		switch x.Kind{
+		case IRPlaceSymbol:
+			if !hasSymbol(x.Symbol)||p.Symbols[x.Symbol].Kind!=IRSymbolVar||!same(x.Type,p.Symbols[x.Symbol].Type){return fail(x.Span,"place does not own typed variable")}
+		case IRPlaceBlank:
+		case IRPlaceField:
+			if len(x.Field)==0||x.Parent==0&&x.Base==0{return fail(x.Span,"missing field storage")}
+		case IRPlaceIndex:
+			if x.Index==0||x.Parent==0&&x.Base==0{return fail(x.Span,"missing index storage")}
+		case IRPlaceDeref:
+			if x.Base==0{return fail(x.Span,"missing pointer value")}
+		default:return fail(x.Span,"unknown place kind")
+		}
+	}
+	for n:=1;n<len(f.Blocks);n++{
+		b:=f.Blocks[n];if b.ID!=IRBlockID(n){return fail(b.Term.Span,"block identity")}
+		for i,x:=range b.Instrs{
+			if x.Op==IRInvalid||x.Op>IRClear{return fail(x.Span,"invalid operation")}
+			for _,v:=range x.Results{
+				if !hasValue(v){return fail(x.Span,"invalid result")}
+				if _,ok:=defs[v];ok{return fail(x.Span,"duplicate value definition %d",v)}
+				defs[v]=irDefinition{b.ID,i}
+			}
+			if x.Symbol!=0&&!hasSymbol(x.Symbol){return fail(x.Span,"invalid operation symbol")}
+			if x.Type!=0&&!hasType(x.Type){return fail(x.Span,"invalid operation type")}
+		}
+		for _,to:=range b.Term.Targets{
+			if !hasBlock(to){return fail(b.Term.Span,"unknown branch target")}
+			pred[to]=append(pred[to],b.ID)
+		}
+	}
+	reach:=map[IRBlockID]bool{}
+	work:=[]IRBlockID{f.Entry}
+	for len(work)!=0{b:=work[len(work)-1];work=work[:len(work)-1];if reach[b]{continue};reach[b]=true;work=append(work,f.Blocks[b].Term.Targets...)}
+	dom:=map[IRBlockID]map[IRBlockID]bool{}
+	for b:=range reach{dom[b]=map[IRBlockID]bool{b:true};if b!=f.Entry{for x:=range reach{dom[b][x]=true}}}
+	changed:=true
+	for changed{
+		changed=false
+		for b:=range reach{
+			if b==f.Entry{continue}
+			next:=map[IRBlockID]bool{b:true}
+			for x:=range reach{
+				if x==b{continue}
+				all:=true
+				for _,q:=range pred[b]{if reach[q]&&!dom[q][x]{all=false;break}}
+				if all{next[x]=true}
+			}
+			if len(next)!=len(dom[b]){dom[b]=next;changed=true}
+		}
+	}
+	use:=func(b IRBlockID,index int,v IRValueID,span IRSpan)error{
+		d,ok:=defs[v];if !hasValue(v)||!ok{return fail(span,"value %d lacks a definition",v)}
+		if d.block==b{
+			if d.index>=index{return fail(span,"value %d used before definition",v)}
+		}else if reach[b]&&!dom[b][d.block]{return fail(span,"value %d definition does not dominate its use",v)}
+		return nil
+	}
+	var placeUse func(IRBlockID,int,IRPlaceID,IRSpan)error
+	placeUse=func(b IRBlockID,index int,id IRPlaceID,span IRSpan)error{
+		if !hasPlace(id){return fail(span,"invalid place operand")}
+		x:=f.Places[id]
+		if x.Parent!=0{if err:=placeUse(b,index,x.Parent,span);err!=nil{return err}}
+		if x.Base!=0{if err:=use(b,index,x.Base,span);err!=nil{return err}}
+		if x.Index!=0{return use(b,index,x.Index,span)}
+		return nil
+	}
+	for n:=1;n<len(f.Blocks);n++{
+		b:=f.Blocks[n]
+		for index,x:=range b.Instrs{
+			for _,v:=range x.Inputs{if err:=use(b.ID,index,v,x.Span);err!=nil{return err}}
+			if x.Callee!=0{if err:=use(b.ID,index,x.Callee,x.Span);err!=nil{return err}}
+			for _,v:=range x.Places{if err:=placeUse(b.ID,index,v,x.Span);err!=nil{return err}}
+			switch x.Op{
+			case IRLoad:
+				if len(x.Places)!=1||len(x.Results)==0||!same(f.Places[x.Places[0]].Type,f.Values[x.Results[0]].Type){return fail(x.Span,"load type/arity mismatch")}
+			case IRStore:
+				if len(x.Places)!=len(x.Inputs){return fail(x.Span,"store arity mismatch")}
+				for j,v:=range x.Places{if f.Places[v].Kind!=IRPlaceBlank&&!same(f.Places[v].Type,f.Values[x.Inputs[j]].Type){return fail(x.Span,"store type mismatch")}}
+			}
+		}
+		t:=b.Term
+		for _,v:=range t.Inputs{if err:=use(b.ID,len(b.Instrs),v,t.Span);err!=nil{return err}}
+		switch t.Kind{
+		case IRJump:
+			if len(t.Targets)!=1||len(t.Inputs)!=0{return fail(t.Span,"jump arity")}
+		case IRBranch:
+			if len(t.Targets)!=2||len(t.Inputs)!=1{return fail(t.Span,"branch arity")}
+			g:=p.Types[f.Values[t.Inputs[0]].Type].Go
+			if g==nil{return fail(t.Span,"branch without Go type")}
+			v,ok:=g.Underlying().(*types.Basic);if !ok||v.Info()&types.IsBoolean==0{return fail(t.Span,"branch condition is not boolean")}
+		case IRReturn:
+			if len(t.Targets)!=0||len(t.Inputs)!=len(f.Results){return fail(t.Span,"return arity")}
+			for j,v:=range t.Inputs{if !same(f.Values[v].Type,p.Symbols[f.Results[j]].Type){return fail(t.Span,"return type mismatch")}}
+		case IRUnreachable:
+			if len(t.Inputs)!=0||len(t.Targets)!=0{return fail(t.Span,"unreachable arity")}
+		default:return fail(t.Span,"missing terminator")
+		}
+	}
+	if len(defs)!=len(f.Values)-1{return fail(IRSpan{File:f.File},"value table contains undefined slots")}
+	return nil
+}

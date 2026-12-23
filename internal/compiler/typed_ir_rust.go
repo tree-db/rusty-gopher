@@ -1,0 +1,548 @@
+package compiler
+
+// Issue #802: the first generic CFG -> Rust lowering. All decisions use
+// semantic IR operations and Go types, not a source package's spelling
+// or an AST shape. Unsupported operations report a diagnostic; no
+// legacy emitter fallback exists on this route.
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"go/constant"
+	"go/token"
+	"go/types"
+	"math"
+	"sort"
+	"strings"
+)
+
+type irRustEmitter struct {
+	p *IRProgram
+	fn *IRFunction
+}
+type irRustError struct{span IRSpan; message string}
+func (e *irRustError) Error()string{return e.message}
+func irUnsupported(span IRSpan,format string,args ...any)error{
+	return &irRustError{span,fmt.Sprintf(format,args...)}
+}
+func(e irRustEmitter) typ(id IRTypeID) (IRType,error){
+	if id==0||int(id)>=len(e.p.Types){return IRType{},fmt.Errorf("invalid IR type %d",id)}
+	return e.p.Types[id],nil
+}
+func(e irRustEmitter) base(id IRTypeID)(IRType,error){
+	t,err:=e.typ(id);if err!=nil{return t,err}
+	for t.Kind==IRTypeNamed {t,err=e.typ(t.Underlying);if err!=nil{return t,err}}
+	return t,nil
+}
+func(e irRustEmitter) symbolRow(id IRSymbolID)(IRSymbol,error){
+	if id==0||int(id)>=len(e.p.Symbols){return IRSymbol{},fmt.Errorf("invalid IR symbol %d",id)}
+	return e.p.Symbols[id],nil
+}
+func(e irRustEmitter) valueType(id IRValueID)(IRTypeID,error){
+	if e.fn==nil||id==0||int(id)>=len(e.fn.Values){return 0,fmt.Errorf("invalid IR value %d",id)}
+	return e.fn.Values[id].Type,nil
+}
+func (e irRustEmitter) rustType(id IRTypeID)(string,error){
+	t,err:=e.base(id);if err!=nil{return "",err}
+	switch t.Kind{
+	case IRTypeBasic:
+		switch t.Basic {
+		case types.Bool,types.UntypedBool:return "bool",nil
+		case types.Int,types.UntypedInt:return fmt.Sprintf("i%d",e.p.IntBits),nil
+		case types.Uint,types.Uintptr:return fmt.Sprintf("u%d",e.p.IntBits),nil
+		case types.Int8:return "i8",nil
+		case types.Int16:return "i16",nil
+		case types.Int32,types.UntypedRune:return "i32",nil
+		case types.Int64:return "i64",nil
+		case types.Uint8:return "u8",nil
+		case types.Uint16:return "u16",nil
+		case types.Uint32:return "u32",nil
+		case types.Uint64:return "u64",nil
+		case types.Float32:return "f32",nil
+		case types.Float64,types.UntypedFloat:return "f64",nil
+		case types.String,types.UntypedString:return "Vec<u8>",nil
+		}
+	case IRTypeTuple:
+		parts:=[]string{}
+		for _,field:=range t.Fields {x,err:=e.rustType(field.Type);if err!=nil{return "",err};parts=append(parts,x)}
+		return irTuple(parts),nil
+	case IRTypeSignature:
+		if t.Variadic||t.Receiver!=0{return "",fmt.Errorf("typed-ir callable type not yet lowered: %s",t.Go)}
+		var args,rets []string
+		for _,x:=range t.Params{y,err:=e.rustType(x);if err!=nil{return "",err};args=append(args,y)}
+		for _,x:=range t.Results{y,err:=e.rustType(x);if err!=nil{return "",err};rets=append(rets,y)}
+		result:=irResultType(rets)
+		return "Option<fn("+strings.Join(args,", ")+") -> "+result+">",nil
+	}
+	return "",fmt.Errorf("typed-ir type not yet lowered: %s",t.Go)
+}
+func irTuple(parts []string)string{
+	if len(parts)==0{return "()"}
+	if len(parts)==1{return "("+parts[0]+",)"}
+	return "("+strings.Join(parts,", ")+")"
+}
+func irResultType(parts []string)string{
+	if len(parts)==1{return parts[0]}
+	return irTuple(parts)
+}
+func(e irRustEmitter) zero(id IRTypeID)(string,error){
+	t,err:=e.base(id);if err!=nil{return "",err}
+	switch t.Kind{
+	case IRTypeBasic:
+		switch t.Basic {
+		case types.Bool,types.UntypedBool:return "false",nil
+		case types.String,types.UntypedString:return "Vec::new()",nil
+		case types.Float32,types.Float64,types.UntypedFloat:return "0.0",nil
+		}
+		if b,ok:=t.Go.(*types.Basic);ok&&b.Info()&types.IsInteger!=0{return "0",nil}
+	case IRTypeSignature:
+		return "None",nil
+	case IRTypeTuple:
+		parts:=[]string{}
+		for _,x:=range t.Fields{s,err:=e.zero(x.Type);if err!=nil{return "",err};parts=append(parts,s)}
+		return irTuple(parts),nil
+	}
+	return "",fmt.Errorf("typed-ir zero value not yet lowered: %s",t.Go)
+}
+func (e irRustEmitter) value(id IRValueID)string{return fmt.Sprintf("t_%d",id)}
+func (e irRustEmitter) local(id IRSymbolID)string{
+	if id==0||int(id)>=len(e.p.Symbols){return fmt.Sprintf("v_invalid_%d",id)}
+	return fmt.Sprintf("v_%d_%s",id,name(e.p.Symbols[id].Name))
+}
+func (e irRustEmitter) packageName(id IRPackageID)string{
+	if id==0||int(id)>=len(e.p.Packages){return fmt.Sprintf("ir_pkg_invalid_%d",id)}
+	return fmt.Sprintf("ir_pkg_%d_%s",id,name(e.p.Packages[id].Name))
+}
+func (e irRustEmitter) unqualified(id IRSymbolID)string{
+	if id==0||int(id)>=len(e.p.Symbols){return fmt.Sprintf("g_invalid_%d",id)}
+	s:=e.p.Symbols[id]
+	return fmt.Sprintf("s_%d_%s",id,name(s.Name))
+}
+func(e irRustEmitter) symbol(id IRSymbolID)string{
+	if id==0||int(id)>=len(e.p.Symbols){return fmt.Sprintf("g_invalid_%d",id)}
+	s:=e.p.Symbols[id]
+	return "crate::"+e.packageName(s.Package)+"::"+e.unqualified(id)
+}
+
+func(e irRustEmitter) place(id IRPlaceID)(IRPlace,error){
+	if e.fn==nil||id==0||int(id)>=len(e.fn.Places){return IRPlace{},fmt.Errorf("invalid IR place %d",id)}
+	return e.fn.Places[id],nil
+}
+func(e irRustEmitter) load(id IRPlaceID)(string,error){
+	p,err:=e.place(id);if err!=nil{return "",err}
+	if p.Kind!=IRPlaceSymbol{return "",irUnsupported(p.Span,"place kind %d is not yet lowered",p.Kind)}
+	s,err:=e.symbolRow(p.Symbol);if err!=nil{return "",err}
+	if s.Kind!=IRSymbolVar{return "",irUnsupported(p.Span,"load requires a variable place")}
+	if s.Global{return e.symbol(p.Symbol)+".with(|v| v.borrow().clone())",nil}
+	return e.local(p.Symbol)+".clone()",nil
+}
+func(e irRustEmitter) store(id IRPlaceID,value string)(string,error){
+	p,err:=e.place(id);if err!=nil{return "",err}
+	if p.Kind==IRPlaceBlank{return "",nil}
+	if p.Kind!=IRPlaceSymbol{return "",irUnsupported(p.Span,"assignment place kind %d is not yet lowered",p.Kind)}
+	s,err:=e.symbolRow(p.Symbol);if err!=nil{return "",err}
+	if s.Kind!=IRSymbolVar{return "",irUnsupported(p.Span,"store requires a variable place")}
+	if s.Global{return e.symbol(p.Symbol)+".with(|v| { *v.borrow_mut() = "+value+"; });\n",nil}
+	return e.local(p.Symbol)+" = "+value+";\n",nil
+}
+
+func irByteString(raw string)string{
+	var b strings.Builder
+	b.WriteString("b\"")
+	for i:=0;i<len(raw);i++{
+		x:=raw[i]
+		switch x{
+		case '"','\\':b.WriteByte('\\');b.WriteByte(x)
+		case '\n':b.WriteString("\\n")
+		case '\r':b.WriteString("\\r")
+		case '\t':b.WriteString("\\t")
+		default:
+			if x>=32&&x<=126{b.WriteByte(x)}else{fmt.Fprintf(&b,"\\x%02x",x)}
+		}
+	}
+	b.WriteString("\".to_vec()")
+	return b.String()
+}
+func(e irRustEmitter) constantExpr(t IRTypeID,v constant.Value)(string,error){
+	if v==nil{return "",fmt.Errorf("IR constant without typed value")}
+	x,err:=e.base(t);if err!=nil{return "",err}
+	if x.Kind!=IRTypeBasic{return "",fmt.Errorf("nonbasic constant")}
+	rt,err:=e.rustType(t);if err!=nil{return "",err}
+	if v.Kind()==constant.Float&&e.isInteger(t){v=constant.ToInt(v)}
+	switch v.Kind(){
+	case constant.Bool:
+		if constant.BoolVal(v){return "true",nil};return "false",nil
+	case constant.String:return irByteString(constant.StringVal(v)),nil
+	case constant.Int:
+		if strings.HasPrefix(rt,"i"){
+			n,ok:=constant.Int64Val(v);if !ok{return "",fmt.Errorf("constant does not fit selected signed int")}
+			return fmt.Sprintf("(%d%s)",n,rt),nil
+		}
+		if strings.HasPrefix(rt,"u"){
+			n,ok:=constant.Uint64Val(v);if !ok{return "",fmt.Errorf("constant does not fit selected unsigned int")}
+			return fmt.Sprintf("(%d%s)",n,rt),nil
+		}
+		if rt=="f32"{n,_:=constant.Float32Val(v);return fmt.Sprintf("f32::from_bits(0x%08xu32)",math.Float32bits(n)),nil}
+		if rt=="f64"{n,_:=constant.Float64Val(v);return fmt.Sprintf("f64::from_bits(0x%016xu64)",math.Float64bits(n)),nil}
+	case constant.Float:
+		if rt=="f32"{n,_:=constant.Float32Val(v);return fmt.Sprintf("f32::from_bits(0x%08xu32)",math.Float32bits(n)),nil}
+		if rt=="f64"{n,_:=constant.Float64Val(v);return fmt.Sprintf("f64::from_bits(0x%016xu64)",math.Float64bits(n)),nil}
+	}
+	return "",fmt.Errorf("typed-ir constant kind %s with type %s not yet lowered",v.Kind(),x.Go)
+}
+func(e irRustEmitter) isInteger(id IRTypeID)bool{
+	t,err:=e.base(id);if err!=nil{return false}
+	b,ok:=t.Go.(*types.Basic);return ok&&b.Info()&types.IsInteger!=0
+}
+func(e irRustEmitter) isSigned(id IRTypeID)bool{
+	t,err:=e.base(id);if err!=nil{return false}
+	b,ok:=t.Go.(*types.Basic);return ok&&b.Info()&types.IsInteger!=0&&b.Info()&types.IsUnsigned==0
+}
+func(e irRustEmitter) isFloat(id IRTypeID)bool{
+	t,err:=e.base(id);if err!=nil{return false}
+	b,ok:=t.Go.(*types.Basic);return ok&&b.Info()&types.IsFloat!=0
+}
+func(e irRustEmitter) isString(id IRTypeID)bool{
+	t,err:=e.base(id);if err!=nil{return false}
+	b,ok:=t.Go.(*types.Basic);return ok&&b.Info()&types.IsString!=0
+}
+func(e irRustEmitter) unary(op token.Token,t IRTypeID,x string)(string,error){
+	switch op{
+	case token.ADD:return x+".clone()",nil
+	case token.SUB:if e.isInteger(t){return x+".wrapping_neg()",nil};if e.isFloat(t){return "-"+x,nil}
+	case token.NOT,token.XOR:return "!"+x,nil
+	}
+	return "",fmt.Errorf("typed-ir unary operator %s not yet lowered",op)
+}
+func(e irRustEmitter) binary(op token.Token,left,right IRValueID)(string,error){
+	lt,err:=e.valueType(left);if err!=nil{return "",err}
+	rt,err:=e.valueType(right);if err!=nil{return "",err}
+	a,b:=e.value(left),e.value(right)
+	switch op{
+	case token.LSS,token.LEQ,token.GTR,token.GEQ,token.EQL,token.NEQ:
+		if lt!=rt && !types.Identical(e.p.Types[lt].Go,e.p.Types[rt].Go) { return "",fmt.Errorf("comparison operands were not converted to a common Go type") }
+		return "("+a+" "+op.String()+" "+b+")",nil
+	case token.LAND,token.LOR:return "("+a+" "+op.String()+" "+b+")",nil
+	}
+	if e.isString(lt)&&op==token.ADD{
+		return "{ let mut s = "+a+".clone(); s.extend_from_slice(&"+b+"); s }",nil
+	}
+	if e.isInteger(lt){
+		method:=map[token.Token]string{token.ADD:"wrapping_add",token.SUB:"wrapping_sub",token.MUL:"wrapping_mul",token.QUO:"wrapping_div",token.REM:"wrapping_rem"}[op]
+		if method!=""{return a+"."+method+"("+b+")",nil}
+		switch op{
+		case token.AND,token.OR,token.XOR:return "("+a+" "+op.String()+" "+b+")",nil
+		case token.AND_NOT:return "("+a+" & !"+b+")",nil
+		case token.SHL,token.SHR:
+			rtName,err:=e.rustType(lt);if err!=nil{return "",err}
+			check:=""
+			if e.isSigned(rt){check="if "+b+" < 0 { panic!(\"negative Go shift count\"); } "}
+			large:="0"
+			if op==token.SHR&&e.isSigned(lt){large="if "+a+" < 0 { -1 } else { 0 }"}
+			return "{ "+check+"if ("+b+" as u128) >= ("+rtName+"::BITS as u128) { "+large+" } else { "+
+				a+" "+op.String()+" ("+b+" as u32) } }",nil
+		}
+	}
+	if e.isFloat(lt){
+		switch op{case token.ADD,token.SUB,token.MUL,token.QUO:return "("+a+" "+op.String()+" "+b+")",nil}
+	}
+	return "",fmt.Errorf("typed-ir binary operator %s on this type not yet lowered",op)
+}
+func(e irRustEmitter) convert(from,to IRTypeID,x string)(string,error){
+	a,err:=e.rustType(from);if err!=nil{return "",err}
+	b,err:=e.rustType(to);if err!=nil{return "",err}
+	if a==b{return x+".clone()",nil}
+	if e.isInteger(from)&&(e.isInteger(to)||e.isFloat(to))||e.isFloat(from)&&e.isFloat(to){
+		return "("+x+" as "+b+")",nil
+	}
+	if e.isInteger(from)&&e.isString(to){
+		return "{ let n = "+x+" as i128; let ch = if n < 0 || n > 0x10ffff { '\\u{fffd}' } else { char::from_u32(n as u32).unwrap_or('\\u{fffd}') }; ch.to_string().into_bytes() }",nil
+	}
+	// Float->integer outside exactly represented values is target
+	// dependent in Go. Do not silently use Rust's saturating cast.
+	return "",fmt.Errorf("typed-ir conversion %s -> %s not yet lowered",a,b)
+}
+func(e irRustEmitter) printOperand(id IRValueID)(string,error){
+	ty,err:=e.valueType(id);if err!=nil{return "",err}
+	v:=e.value(id)
+	if e.isString(ty){return v+".as_slice()",nil}
+	base,err:=e.base(ty);if err!=nil{return "",err}
+	if e.isInteger(ty)||base.Kind==IRTypeBasic&&(base.Basic==types.Bool||base.Basic==types.UntypedBool){
+		return v+".to_string().as_bytes()",nil
+	}
+	return "",fmt.Errorf("scalar print formatting not yet lowered for %s",base.Go)
+}
+func(e irRustEmitter) printCall(i IRInstr,newline bool)(string,error){
+	if len(i.Results)!=0{return "",irUnsupported(i.Span,"invalid builtin print result")}
+	var b strings.Builder
+	b.WriteString("{ let mut output = Vec::<u8>::new();\n")
+	for j,arg:=range i.Inputs{
+		expr,err:=e.printOperand(arg);if err!=nil{return "",irUnsupported(i.Span,"%s",err)}
+		if j!=0&&newline{b.WriteString("output.push(b' ');\n")}
+		b.WriteString("output.extend_from_slice("+expr+");\n")
+	}
+	if newline{b.WriteString("output.push(b'\\n');\n")}
+	b.WriteString("crate::typed_ir_runtime::write_bytes(&output);\n}\n")
+	return b.String(),nil
+}
+func(e irRustEmitter) call(i IRInstr)(string,error){
+	s,err:=e.symbolRow(i.Symbol)
+	if i.Symbol!=0&&err!=nil{return "",err}
+	if i.Symbol!=0&&s.Kind==IRSymbolBuiltin {
+		switch s.Name {
+		case "print","println":return e.printCall(i,s.Name=="println")
+		case "len":
+			if len(i.Inputs)!=1||len(i.Results)!=1{return "",irUnsupported(i.Span,"invalid len call")}
+			t,_:=e.valueType(i.Inputs[0]);if !e.isString(t){return "",irUnsupported(i.Span,"len of this value needs generic memory")}
+			rt,err:=e.rustType(e.fn.Values[i.Results[0]].Type);if err!=nil{return "",err}
+			return e.value(i.Results[0])+" = ("+e.value(i.Inputs[0])+".len() as "+rt+");\n",nil
+		}
+		return "",irUnsupported(i.Span,"builtin %s not yet lowered",s.Name)
+	}
+	if i.Symbol!=0&&s.External {
+		return "",irUnsupported(i.Span,"external call %s needs a generic standard-library adapter",s.Name)
+	}
+	var callee string
+	if i.Symbol!=0 {
+		if e.p.Function(i.Symbol)==nil{return "",irUnsupported(i.Span,"call has no source IR function")}
+		callee=e.symbol(i.Symbol)
+	} else {
+		if i.Callee==0{return "",irUnsupported(i.Span,"missing evaluated callable")}
+		callee="("+e.value(i.Callee)+".expect(\"nil Go function\"))"
+	}
+	args:=[]string{}
+	for _,v:=range i.Inputs{args=append(args,e.value(v)+".clone()")}
+	call:=callee+"("+strings.Join(args,", ")+")"
+	switch len(i.Results){
+	case 0:return "let _ = "+call+";\n",nil
+	case 1:return e.value(i.Results[0])+" = "+call+";\n",nil
+	default:
+		var b strings.Builder
+		names:=[]string{}
+		for j:=range i.Results{names=append(names,fmt.Sprintf("call_result_%d",j))}
+		b.WriteString("{ let "+irTuple(names)+" = "+call+";\n")
+		for j,v:=range i.Results{b.WriteString(e.value(v)+" = "+names[j]+";\n")}
+		return b.String()+"}\n",nil
+	}
+}
+
+func(e irRustEmitter) instruction(i IRInstr)(string,error){
+	value:=func(n int)string{return e.value(i.Inputs[n])}
+	result:=func(n int)string{return e.value(i.Results[n])}
+	single:=func(expr string)(string,error){
+		if len(i.Results)!=1{return "",irUnsupported(i.Span,"operation %d requires one result",i.Op)}
+		return result(0)+" = "+expr+";\n",nil
+	}
+	switch i.Op{
+	case IRConst:
+		if len(i.Results)!=1{return "",irUnsupported(i.Span,"constant result count")}
+		t,err:=e.valueType(i.Results[0]);if err!=nil{return "",err}
+		x,err:=e.constantExpr(t,i.Constant);if err!=nil{return "",irUnsupported(i.Span,"%s",err)}
+		return single(x)
+	case IRDeclare,IRZero:
+		if len(i.Places)==1{
+			place,err:=e.place(i.Places[0]);if err!=nil{return "",err}
+			z,err:=e.zero(place.Type);if err!=nil{return "",irUnsupported(i.Span,"%s",err)}
+			return e.store(i.Places[0],z)
+		}
+		if i.Symbol!=0{
+			s,err:=e.symbolRow(i.Symbol);if err!=nil{return "",err}
+			z,err:=e.zero(s.Type);if err!=nil{return "",irUnsupported(i.Span,"%s",err)}
+			if s.Global{return e.symbol(s.ID)+".with(|v| { *v.borrow_mut() = "+z+"; });\n",nil}
+			return e.local(s.ID)+" = "+z+";\n",nil
+		}
+		if len(i.Results)==1{t,_:=e.valueType(i.Results[0]);z,err:=e.zero(t);if err!=nil{return "",err};return single(z)}
+		return "",irUnsupported(i.Span,"zero/declare requires typed storage or value")
+	case IRLoad:
+		if len(i.Places)!=1{return "",irUnsupported(i.Span,"load place count")}
+		x,err:=e.load(i.Places[0]);if err!=nil{return "",err}
+		return single(x)
+	case IRStore:
+		if len(i.Places)!=len(i.Inputs){return "",irUnsupported(i.Span,"store places/values mismatch")}
+		var b strings.Builder
+		for j,p:=range i.Places{x,err:=e.store(p,value(j)+".clone()");if err!=nil{return "",err};b.WriteString(x)}
+		return b.String(),nil
+	case IRUnary:
+		if len(i.Inputs)!=1{return "",irUnsupported(i.Span,"unary operand count")}
+		t,err:=e.valueType(i.Inputs[0]);if err!=nil{return "",err};x,err:=e.unary(i.Token,t,value(0));if err!=nil{return "",irUnsupported(i.Span,"%s",err)};return single(x)
+	case IRBinary:
+		if len(i.Inputs)!=2{return "",irUnsupported(i.Span,"binary operand count")}
+		x,err:=e.binary(i.Token,i.Inputs[0],i.Inputs[1]);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};return single(x)
+	case IRConvert:
+		if len(i.Inputs)!=1||len(i.Results)!=1{return "",irUnsupported(i.Span,"conversion operands/results")}
+		from,err:=e.valueType(i.Inputs[0]);if err!=nil{return "",err};to,err:=e.valueType(i.Results[0]);if err!=nil{return "",err}
+		x,err:=e.convert(from,to,value(0));if err!=nil{return "",irUnsupported(i.Span,"%s",err)};return single(x)
+	case IRFuncRef:
+		if e.p.Function(i.Symbol)==nil{return "",irUnsupported(i.Span,"function value has no translated source body")}
+		return single("Some("+e.symbol(i.Symbol)+")")
+	case IRCall:return e.call(i)
+	case IRTuple:
+		v:=[]string{};for _,x:=range i.Inputs{v=append(v,e.value(x)+".clone()")}
+		return single(irTuple(v))
+	case IRExtract:
+		if len(i.Inputs)!=1||i.Index<0{return "",irUnsupported(i.Span,"tuple extraction")}
+		return single(fmt.Sprintf("%s.%d.clone()",value(0),i.Index))
+	case IRLen:
+		if len(i.Inputs)!=1||len(i.Results)!=1{return "",irUnsupported(i.Span,"len arguments")}
+		ty,_:=e.valueType(i.Inputs[0]);if !e.isString(ty){return "",irUnsupported(i.Span,"len needs aggregate memory")}
+		rt,err:=e.rustType(e.fn.Values[i.Results[0]].Type);if err!=nil{return "",err}
+		return single("("+value(0)+".len() as "+rt+")")
+	}
+	return "",irUnsupported(i.Span,"semantic IR operation %d not yet lowered",i.Op)
+}
+
+func(e irRustEmitter) terminator(t IRTerminator)(string,error){
+	valid:=func(id IRBlockID)bool{return id!=0&&int(id)<len(e.fn.Blocks)}
+	switch t.Kind{
+	case IRJump:
+		if len(t.Targets)!=1||!valid(t.Targets[0]){return "",irUnsupported(t.Span,"invalid jump")}
+		return fmt.Sprintf("pc = %d;\n",t.Targets[0]),nil
+	case IRBranch:
+		if len(t.Inputs)!=1||len(t.Targets)!=2||!valid(t.Targets[0])||!valid(t.Targets[1]){return "",irUnsupported(t.Span,"invalid branch")}
+		return fmt.Sprintf("pc = if %s { %d } else { %d };\n",e.value(t.Inputs[0]),t.Targets[0],t.Targets[1]),nil
+	case IRReturn:
+		if len(t.Inputs)!=len(e.fn.Results){return "",irUnsupported(t.Span,"return/result arity mismatch")}
+		v:=[]string{};for _,x:=range t.Inputs{v=append(v,e.value(x)+".clone()")}
+		return "return "+irResultType(v)+";\n",nil
+	case IRUnreachable:return "unreachable!(\"unreachable Go IR block\");\n",nil
+	}
+	return "",irUnsupported(t.Span,"missing block terminator")
+}
+
+func(e irRustEmitter) function(fn *IRFunction)(string,error){
+	e.fn=fn
+	var b strings.Builder
+	params:=[]string{}
+	seen:=map[IRSymbolID]bool{}
+	args:=append([]IRSymbolID(nil),fn.Params...)
+	if fn.Receiver!=0{args=append([]IRSymbolID{fn.Receiver},args...)}
+	for _,id:=range args{
+		s,err:=e.symbolRow(id);if err!=nil{return "",err}
+		rt,err:=e.rustType(s.Type);if err!=nil{return "",irUnsupported(s.Span,"%s",err)}
+		params=append(params,"mut "+e.local(id)+": "+rt);seen[id]=true
+	}
+	rets:=[]string{}
+	for _,id:=range fn.Results{
+		s,err:=e.symbolRow(id);if err!=nil{return "",err}
+		rt,err:=e.rustType(s.Type);if err!=nil{return "",irUnsupported(s.Span,"%s",err)};rets=append(rets,rt)
+	}
+	fmt.Fprintf(&b,"pub fn %s(%s) -> %s {\n",e.unqualified(fn.Symbol),strings.Join(params,", "),irResultType(rets))
+	for _,id:=range append(append([]IRSymbolID(nil),fn.Results...),fn.Locals...){
+		if seen[id]{continue};seen[id]=true
+		s,err:=e.symbolRow(id);if err!=nil{return "",err}
+		if s.Global{return "",irUnsupported(s.Span,"global in local declaration table")}
+		rt,err:=e.rustType(s.Type);if err!=nil{return "",irUnsupported(s.Span,"%s",err)}
+		z,err:=e.zero(s.Type);if err!=nil{return "",irUnsupported(s.Span,"%s",err)}
+		fmt.Fprintf(&b,"let mut %s: %s = %s;\n",e.local(id),rt,z)
+	}
+	for _,v:=range fn.Values[1:]{
+		rt,err:=e.rustType(v.Type);if err!=nil{return "",irUnsupported(v.Span,"%s",err)}
+		z,err:=e.zero(v.Type);if err!=nil{return "",irUnsupported(v.Span,"%s",err)}
+		fmt.Fprintf(&b,"let mut %s: %s = %s;\n",e.value(v.ID),rt,z)
+	}
+	if fn.Entry==0||int(fn.Entry)>=len(fn.Blocks){return "",fmt.Errorf("invalid IR entry")}
+	fmt.Fprintf(&b,"let mut pc: u32 = %d;\nloop {\nmatch pc {\n",fn.Entry)
+	for _,block:=range fn.Blocks[1:]{
+		fmt.Fprintf(&b,"%d => {\n",block.ID)
+		for _,i:=range block.Instrs{x,err:=e.instruction(i);if err!=nil{return "",err};b.WriteString(x)}
+		x,err:=e.terminator(block.Term);if err!=nil{return "",err};b.WriteString(x);b.WriteString("}\n")
+	}
+	b.WriteString("_ => unreachable!(\"invalid Go IR program counter\"),\n}\n}\n}\n")
+	return b.String(),nil
+}
+
+const typedIRRustRuntime = `
+// Generic baseline output operations. Go strings are raw bytes; no
+// lossy Unicode conversion is permitted.
+pub(crate) fn write_bytes(bytes: &[u8]) {
+    use std::io::{self, Write};
+    let mut w = io::stderr().lock();
+    let _ = w.write_all(bytes);
+    let _ = w.flush();
+}
+`
+
+func emitTypedIR(p *IRProgram)error{
+	if p==nil||p.Compiler==nil{return fmt.Errorf("missing typed IR source")}
+	e:=irRustEmitter{p:p}
+	c:=p.Compiler
+	out:=map[string][]byte{}
+	var root strings.Builder
+	root.WriteString("#![allow(non_snake_case, non_camel_case_types, unused_mut, unused_variables, unused_assignments, dead_code, unused_imports)]\nmod typed_ir_runtime;\n")
+	out["src/typed_ir_runtime.rs"]=[]byte(typedIRRustRuntime)
+	for _,pkg:=range p.Packages[1:]{
+		// Even a type-only/blank import initializes the imported package.
+		// Until the generic stock-provider registry owns that initialization,
+		// do not silently omit it merely because no IR call references it.
+		for _,dep:=range pkg.Source.Type.Imports(){
+			if p.packageIDs[dep]==0{return fmt.Errorf("typed-ir external package initialization not yet lowered: %s",dep.Path())}
+		}
+		if len(pkg.InitOrder)!=0||len(pkg.InitFuncs)!=0{return fmt.Errorf("typed-ir package initialization not yet lowered: %s",pkg.Path)}
+		pn:=e.packageName(pkg.ID)
+		fmt.Fprintf(&root,"pub mod %s;\n",pn)
+		var module strings.Builder
+		for _,fid:=range pkg.Files{
+			file:=p.Files[fid]
+			rel:=strings.TrimSuffix(file.Path,".go")+".rs"
+			rustPath:="src/go/"+rel
+			if _,exists:=out[rustPath];exists{return fmt.Errorf("duplicate Rust source counterpart: %s",rustPath)}
+			moduleName:=fmt.Sprintf("source_%d",fid)
+			fmt.Fprintf(&module,"#[path = %s]\nmod %s;\n",quote("go/"+rel),moduleName)
+			var code strings.Builder
+			code.WriteString("// Typed Go source counterpart: "+file.Path+"\n")
+			for _,id:=range pkg.Globals{
+				s:=p.Symbols[id];if s.Name=="_"||s.Span.File!=fid{continue}
+				rt,err:=e.rustType(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
+				z,err:=e.zero(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
+				fmt.Fprintf(&code,"thread_local! { pub static %s: std::cell::RefCell<%s> = std::cell::RefCell::new(%s); }\n",e.unqualified(id),rt,z)
+				fmt.Fprintf(&module,"pub use self::%s::%s;\n",moduleName,e.unqualified(id))
+			}
+			for _,fn:=range p.Functions{
+				if fn.File!=fid{continue}
+				x,err:=e.function(fn);if err!=nil{return err}
+				code.WriteString(x)
+				fmt.Fprintf(&module,"pub use self::%s::%s;\n",moduleName,e.unqualified(fn.Symbol))
+			}
+			out[rustPath]=[]byte(code.String())
+			if file.Source==nil{return fmt.Errorf("missing source bytes for %s",file.Path)}
+			c.manifest=append(c.manifest,Entry{Go:file.Path,Rust:rustPath,Package:pkg.Path,Role:"production",
+				SHA256:fmt.Sprintf("%x",sha256.Sum256(file.Source))})
+		}
+		out["src/"+pn+".rs"]=[]byte(module.String())
+	}
+	rootPath:="src/lib.rs"
+	if p.Entry!=0{
+		fn:=p.Function(p.Entry);if fn==nil||len(fn.Params)!=0||len(fn.Results)!=0||fn.Receiver!=0{return fmt.Errorf("invalid command entry signature")}
+		fmt.Fprintf(&root,"fn main() { %s(); }\n",e.symbol(p.Entry))
+		rootPath="src/main.rs"
+	}
+	out[rootPath]=[]byte(root.String())
+	out["Cargo.toml"]=[]byte("[package]\nname = \"go2rust-output\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n")
+	out["Cargo.lock"]=[]byte("# Generated by go2rust.\nversion = 4\n\n[[package]]\nname = \"go2rust-output\"\nversion = \"0.0.0\"\n")
+	sort.Slice(c.manifest,func(i,j int)bool{return c.manifest[i].Go<c.manifest[j].Go})
+	manifest,err:=json.MarshalIndent(struct{
+		Schema string `json:"schema"`
+		Backend string `json:"backend"`
+		Files []Entry `json:"files"`
+		NotSelected []string `json:"not_selected"`
+	}{"go2rust-manifest/v1","typed-ir",c.manifest,[]string{}},"","  ")
+	if err!=nil{return err}
+	out["go2rust-manifest.json"]=append(manifest,'\n')
+	blocks,ops:=0,0
+	for _,fn:=range p.Functions{blocks+=len(fn.Blocks)-1;for _,b:=range fn.Blocks[1:]{ops+=len(b.Instrs)}}
+	receipt,err:=json.MarshalIndent(struct{
+		Schema string `json:"schema"`
+		Backend string `json:"backend"`
+		Packages int `json:"packages"`
+		Files int `json:"files"`
+		Functions int `json:"functions"`
+		Blocks int `json:"blocks"`
+		Operations int `json:"operations"`
+		LegacyFallback bool `json:"legacy_fallback"`
+	}{"go2rust-typed-ir/v1","typed-ir",len(p.Packages)-1,len(p.Files)-1,len(p.Functions),blocks,ops,false},"","  ")
+	if err!=nil{return err}
+	out["go2rust-typed-ir.json"]=append(receipt,'\n')
+	c.files=out
+	return nil
+}
