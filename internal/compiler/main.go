@@ -900,11 +900,12 @@ func Run() (exit int) {
 		}
 	}()
 	if len(os.Args) < 2 || os.Args[1] != "translate" {
-		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--package ./relative/package | --entry-file ./relative/command.go] [--tests include|omit|unit|named-unit|unit-examples|examples|stock-external-unit] [--test-file NAME_test.go] [--example-root ExampleName] [--stock-external-root TestName] [--omit-unit-root TestName] [--omit-example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--postprocess fix|check|fmt|none]")
+		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--backend legacy|typed-ir] [--package ./relative/package | --entry-file ./relative/command.go] [--tests include|omit|unit|named-unit|unit-examples|examples|stock-external-unit] [--test-file NAME_test.go] [--example-root ExampleName] [--stock-external-root TestName] [--omit-unit-root TestName] [--omit-example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--postprocess fix|check|fmt|none]")
 		return 2
 	}
 	f := flag.NewFlagSet("translate", flag.ContinueOnError)
 	src := f.String("source", ".", "Go module root")
+	backend := f.String("backend", "legacy", "legacy compiler or experimental generic typed-ir compiler")
 	markerPackagePin := f.String("closed-marker-map-source", "", "authenticate one cached external marker-map package for a selected original Example and optional closed unit")
 	tests := f.String("tests", "include", "include all selected tests (default), omit, explicitly select unit test files, named-unit, unit-examples, examples, or one stock external unit")
 	stockExternalRoot := f.String("stock-external-root", "", "one original external test root under --tests stock-external-unit")
@@ -960,6 +961,17 @@ func Run() (exit int) {
 	if f.Parse(os.Args[2:]) != nil || *out == "" || f.NArg() != 0 {
 		return 2
 	}
+	if *backend == "typed-ir" {
+		if *tests != "omit" { fail("typed-ir", "initial typed-ir route requires --tests omit") }
+		f.Visit(func(option *flag.Flag) {
+			switch option.Name {
+			case "source", "out", "package", "tests", "postprocess", "backend":
+			default: fail("typed-ir", "legacy-only option --"+option.Name+" is not available on this backend")
+			}
+		})
+		return runTypedIR(*src,*selector,*out,*mode)
+	}
+	if *backend != "legacy" { fail("backend", "expected legacy or typed-ir") }
 	if entryFile != "" {
 		testsSpecified, packageSpecified := false, false
 		f.Visit(func(option *flag.Flag) {
@@ -8665,6 +8677,12 @@ func (c *Compiler) publish(out, mode string) error {
 	if err := c.carryPinnedOrdinaryZyedidiaNotice(); err != nil {
 		return err
 	}
+	return c.publishFiles(out,mode)
+}
+
+// A shared output transaction; each compiler backend verifies its own
+// source snapshot before entering this publication step.
+func (c *Compiler) publishFiles(out, mode string) error {
 	dst, e := filepath.Abs(out)
 	if e != nil {
 		return e

@@ -1,0 +1,468 @@
+package compiler
+
+// Issue #802: one semantic, typed representation shared by the generic
+// Go front end and the Rust back end. Source identity is retained for
+// diagnostics and deterministic symbol names, never for admission.
+
+import (
+	"fmt"
+	"go/ast"
+	"go/constant"
+	"go/token"
+	"go/types"
+	"path/filepath"
+	"sort"
+)
+
+// Zero is invalid for every ID. IDs index an owning table.
+type IRPackageID uint32
+type IRFileID uint32
+type IRTypeID uint32
+type IRSymbolID uint32
+type IRValueID uint32
+type IRPlaceID uint32
+type IRBlockID uint32
+type IRInstanceID uint32
+type IRClosureID uint32
+
+type IRSpan struct {
+	File IRFileID
+	Start, End int // zero-based byte offsets in the original source
+}
+
+type IRTypeKind uint8
+const (
+	IRTypeInvalid IRTypeKind = iota
+	IRTypeBasic
+	IRTypeNamed
+	IRTypePointer
+	IRTypeSlice
+	IRTypeArray
+	IRTypeMap
+	IRTypeStruct
+	IRTypeTuple
+	IRTypeSignature
+	IRTypeInterface
+	IRTypeChan
+	IRTypeParam
+	IRTypeUnion
+	IRTypeRangeState // synthetic language iterator state; no Go type alias
+)
+type IRField struct {
+	Name string
+	Go *types.Var
+	Type IRTypeID
+	Embedded bool
+	Tag string
+}
+type IRType struct {
+	ID IRTypeID
+	Go types.Type
+	Kind IRTypeKind
+	Basic types.BasicKind
+	Underlying, Elem, Key IRTypeID
+	Len int64
+	Fields []IRField
+	Params, Results []IRTypeID
+	Receiver IRTypeID // always zero for canonical signatures; receiver lives in function/method binding
+	RangeSource, RangeKey, RangeValue IRTypeID
+	Variadic bool
+}
+
+type IRSymbolKind uint8
+const (
+	IRSymbolInvalid IRSymbolKind = iota
+	IRSymbolVar
+	IRSymbolFunc
+	IRSymbolConst
+	IRSymbolType
+	IRSymbolBuiltin
+	IRSymbolLabel
+	IRSymbolPackage
+	IRSymbolNil
+	IRSymbolOther
+)
+type IRSymbol struct {
+	ID IRSymbolID
+	Name string
+	Object types.Object // nil for compiler temporaries
+	Type IRTypeID
+	Package IRPackageID
+	Kind IRSymbolKind
+	Span IRSpan
+	Global bool
+	External bool
+}
+
+type IRPlaceKind uint8
+const (
+	IRPlaceInvalid IRPlaceKind = iota
+	IRPlaceSymbol
+	IRPlaceBlank
+	IRPlaceIndex
+	IRPlaceField
+	IRPlaceDeref
+)
+// A Place denotes storage, not the current value stored there. Base and
+// Index are already evaluated SSA-like temporary values. A backend must
+// not evaluate the Go operand again when a Load, Store or Address uses it.
+type IRPlace struct {
+	ID IRPlaceID
+	Kind IRPlaceKind
+	Type IRTypeID
+	Symbol IRSymbolID
+	Parent IRPlaceID // addressable aggregate slot; distinct from a loaded value
+	Base, Index IRValueID
+	Field []int
+	Span IRSpan
+}
+
+type IRValue struct {
+	ID IRValueID
+	Type IRTypeID
+	Span IRSpan
+}
+
+type IROp uint8
+const (
+	IRInvalid IROp = iota
+	IRConst
+	IRDeclare
+	IRZero
+	IRLoad
+	IRStore
+	IRFuncRef
+	IRUnary
+	IRBinary
+	IRConvert
+	IRCall
+	IRTuple
+	IRExtract
+	IRAddress
+	IRDefer
+	IRSliceView
+	IRAppend
+	IRCopy
+	IRLen
+	IRCap
+	IRMake
+	IRNew
+	IRBox
+	IRTypeAssert
+	IRMethodRef
+	IRCallInterface
+	IRRangeInit
+	IRRangeNext
+	IRComposite
+	IRMakeClosure
+	IRMapLookup
+	IRDelete
+	IRClear
+)
+type IRReceiverMode uint8
+const (
+	IRReceiverNone IRReceiverMode = iota
+	IRReceiverCopy
+	IRReceiverPointer
+	IRReceiverInterface
+	IRReceiverExplicit
+)
+
+type IRInstr struct {
+	Op IROp
+	Results []IRValueID
+	Inputs []IRValueID
+	Places []IRPlaceID
+	Type IRTypeID
+	Symbol IRSymbolID  // direct function, builtin, or named operation
+	Callee IRValueID   // evaluated callable for an indirect call
+	Instance IRInstanceID
+	Closure IRClosureID
+	Receiver IRReceiverMode
+	FieldPath []int // typed selection, promoted embedding path
+	Spread, Ellipsis bool
+	BoundMask uint8 // bit 0 low, bit 1 high, bit 2 max supplied
+	CompositeKeys [][]int // typed field/index positions in input evaluation order
+	Token token.Token  // language operator, never source spelling dispatch
+	Constant constant.Value
+	Index int         // tuple extraction or fixed field index
+	Span IRSpan
+}
+
+type IRTermKind uint8
+const (
+	IRTermInvalid IRTermKind = iota
+	IRJump
+	IRBranch
+	IRReturn
+	IRUnreachable
+)
+type IRTerminator struct {
+	Kind IRTermKind
+	Inputs []IRValueID
+	Targets []IRBlockID
+	Span IRSpan
+}
+type IRBlock struct {
+	ID IRBlockID
+	Instrs []IRInstr
+	Term IRTerminator
+}
+
+type IRFunction struct {
+	Symbol IRSymbolID
+	Instance IRInstanceID
+	Package IRPackageID
+	File IRFileID
+	Decl *ast.FuncDecl // front-end source only; never used in lowering decisions by the Rust backend
+	Signature IRTypeID
+	Receiver IRSymbolID
+	Params, Results, Locals []IRSymbolID
+	Values []IRValue
+	Places []IRPlace
+	Blocks []IRBlock
+	Entry IRBlockID
+}
+
+func (f *IRFunction) NewValue(t IRTypeID, span IRSpan) IRValueID {
+	id := IRValueID(len(f.Values))
+	f.Values = append(f.Values, IRValue{ID: id, Type: t, Span: span})
+	return id
+}
+func (f *IRFunction) NewPlace(p IRPlace) IRPlaceID {
+	p.ID = IRPlaceID(len(f.Places))
+	f.Places = append(f.Places, p)
+	return p.ID
+}
+func (f *IRFunction) NewBlock() IRBlockID {
+	id := IRBlockID(len(f.Blocks))
+	f.Blocks = append(f.Blocks, IRBlock{ID:id})
+	return id
+}
+func (f *IRFunction) Emit(b IRBlockID, i IRInstr) {
+	if b==0||int(b)>=len(f.Blocks)||f.Blocks[b].Term.Kind!=IRTermInvalid {
+		panic("typed IR: instruction after terminator or in invalid block")
+	}
+	f.Blocks[b].Instrs=append(f.Blocks[b].Instrs,i)
+}
+func (f *IRFunction) Terminate(b IRBlockID,t IRTerminator) {
+	if b==0||int(b)>=len(f.Blocks)||f.Blocks[b].Term.Kind!=IRTermInvalid||t.Kind==IRTermInvalid {
+		panic("typed IR: invalid or duplicate terminator")
+	}
+	f.Blocks[b].Term=t
+}
+
+type IRFile struct {
+	ID IRFileID
+	Package IRPackageID
+	Path string // physical module-relative source identity
+	Physical string
+	Source []byte // exact parser input; nil only for in-memory IR unit tests
+	AST *ast.File
+}
+type IRPackage struct {
+	ID IRPackageID
+	Path,Name string
+	Source *Package
+	Files []IRFileID
+	Globals []IRSymbolID
+	InitOrder []*types.Initializer
+	InitFuncs []IRSymbolID
+	InitFunction IRSymbolID // generated generic package initializer, when lowered
+}
+type IRProgram struct {
+	Compiler *Compiler
+	Packages []IRPackage
+	Files []IRFile
+	Types []IRType
+	Symbols []IRSymbol
+	Functions []*IRFunction
+	Entry IRSymbolID
+	IntBits int // effective Go target int width
+	InitPackages []IRPackageID // dependency-first source initialization order
+	StockPaths map[string]bool // authoritative go list Standard/Goroot export identities
+	packageIDs map[*types.Package]IRPackageID
+	fileIDs map[*ast.File]IRFileID
+	symbolIDs map[types.Object]IRSymbolID
+	funcBySymbol map[IRSymbolID]*IRFunction
+}
+
+func (p *IRProgram) SourcePackage(id IRPackageID) *Package {
+	if id==0||int(id)>=len(p.Packages){return nil}
+	return p.Packages[id].Source
+}
+func (p *IRProgram) Span(file IRFileID,n ast.Node) IRSpan {
+	if n==nil||!n.Pos().IsValid(){return IRSpan{File:file}}
+	t:=p.Compiler.fs.File(n.Pos())
+	if t==nil{return IRSpan{File:file}}
+	return IRSpan{File:file,Start:t.Offset(n.Pos()),End:t.Offset(n.End())}
+}
+func(p *IRProgram) objectSpan(o types.Object)IRSpan {
+	if o==nil||!o.Pos().IsValid(){return IRSpan{}}
+	t:=p.Compiler.fs.File(o.Pos())
+	if t==nil{return IRSpan{}}
+	for i:=1;i<len(p.Files);i++{
+		f:=p.Files[i]
+		if p.Compiler.fs.File(f.AST.Pos())==t{
+			start:=t.Offset(o.Pos())
+			return IRSpan{File:f.ID,Start:start,End:start+len(o.Name())}
+		}
+	}
+	return IRSpan{}
+}
+func (p *IRProgram) TypeID(t types.Type) IRTypeID {
+	if t==nil{return 0}
+	t=types.Unalias(t)
+	// Go identity (including nominal types and type arguments) is the
+	// contract, not fmt's textual type spelling or source file name.
+	for i:=1;i<len(p.Types);i++{if p.Types[i].Go!=nil&&types.Identical(p.Types[i].Go,t){return IRTypeID(i)}}
+	id:=IRTypeID(len(p.Types))
+	p.Types=append(p.Types,IRType{ID:id,Go:t}) // intern before recursion
+	r:=IRType{ID:id,Go:t}
+	switch v:=t.(type){
+	case *types.Basic:r.Kind=IRTypeBasic;r.Basic=v.Kind()
+	case *types.Named:r.Kind=IRTypeNamed;r.Underlying=p.TypeID(v.Underlying())
+	case *types.Pointer:r.Kind=IRTypePointer;r.Elem=p.TypeID(v.Elem())
+	case *types.Slice:r.Kind=IRTypeSlice;r.Elem=p.TypeID(v.Elem())
+	case *types.Array:r.Kind=IRTypeArray;r.Elem=p.TypeID(v.Elem());r.Len=v.Len()
+	case *types.Map:r.Kind=IRTypeMap;r.Key=p.TypeID(v.Key());r.Elem=p.TypeID(v.Elem())
+	case *types.Struct:r.Kind=IRTypeStruct
+		for i:=0;i<v.NumFields();i++{x:=v.Field(i);r.Fields=append(r.Fields,IRField{x.Name(),x,p.TypeID(x.Type()),x.Embedded(),v.Tag(i)})}
+	case *types.Tuple:r.Kind=IRTypeTuple
+		for i:=0;i<v.Len();i++{r.Fields=append(r.Fields,IRField{v.At(i).Name(),v.At(i),p.TypeID(v.At(i).Type()),false,""})}
+	case *types.Signature:r.Kind=IRTypeSignature;r.Variadic=v.Variadic()
+		// Go signature identity ignores receivers. Preserve them on the
+		// actual IRFunction and method selection, not this canonical type.
+		for i:=0;i<v.Params().Len();i++{r.Params=append(r.Params,p.TypeID(v.Params().At(i).Type()))}
+		for i:=0;i<v.Results().Len();i++{r.Results=append(r.Results,p.TypeID(v.Results().At(i).Type()))}
+	case *types.Interface:r.Kind=IRTypeInterface
+	case *types.Chan:r.Kind=IRTypeChan;r.Elem=p.TypeID(v.Elem())
+	case *types.TypeParam:r.Kind=IRTypeParam
+	case *types.Union:r.Kind=IRTypeUnion
+	default:panic(fmt.Sprintf("typed IR: unexpected Go type %T",t))
+	}
+	p.Types[id]=r
+	return id
+}
+func(p *IRProgram) RangeStateType(source,key,value IRTypeID)IRTypeID{
+	if source==0||int(source)>=len(p.Types)||key==0||int(key)>=len(p.Types)||int(value)>=len(p.Types){return 0}
+	for i:=1;i<len(p.Types);i++{t:=p.Types[i];if t.Kind==IRTypeRangeState&&t.RangeSource==source&&t.RangeKey==key&&t.RangeValue==value{return t.ID}}
+	id:=IRTypeID(len(p.Types));p.Types=append(p.Types,IRType{ID:id,Kind:IRTypeRangeState,RangeSource:source,RangeKey:key,RangeValue:value});return id
+}
+func(p *IRProgram) SymbolID(o types.Object)IRSymbolID {
+	if o==nil{return 0}
+	if id:=p.symbolIDs[o];id!=0{return id}
+	id:=IRSymbolID(len(p.Symbols))
+	p.symbolIDs[o]=id
+	pkg:=p.packageIDs[o.Pkg()]
+	r:=IRSymbol{ID:id,Name:o.Name(),Object:o,Type:p.TypeID(o.Type()),Package:pkg,
+		Span:p.objectSpan(o),External:o.Pkg()!=nil&&pkg==0}
+	switch o.(type){
+	case *types.Var:r.Kind=IRSymbolVar
+	case *types.Func:r.Kind=IRSymbolFunc
+	case *types.Const:r.Kind=IRSymbolConst
+	case *types.TypeName:r.Kind=IRSymbolType
+	case *types.Builtin:r.Kind=IRSymbolBuiltin
+	case *types.Label:r.Kind=IRSymbolLabel
+	case *types.PkgName:r.Kind=IRSymbolPackage
+	case *types.Nil:r.Kind=IRSymbolNil
+	default:r.Kind=IRSymbolOther
+	}
+	r.Global=o.Pkg()!=nil&&o.Parent()==o.Pkg().Scope()
+	p.Symbols=append(p.Symbols,r)
+	return id
+}
+func(p *IRProgram) NewTemp(f *IRFunction,t IRTypeID,span IRSpan)IRSymbolID {
+	id:=IRSymbolID(len(p.Symbols))
+	p.Symbols=append(p.Symbols,IRSymbol{ID:id,Name:fmt.Sprintf("tmp_%d",id),Type:t,
+		Package:f.Package,Kind:IRSymbolVar,Span:span})
+	f.Locals=append(f.Locals,id)
+	return id
+}
+func(p *IRProgram) Function(id IRSymbolID)*IRFunction{return p.funcBySymbol[id]}
+
+func newTypedIRProgram(c *Compiler,captured ...map[*ast.File][]byte)(*IRProgram,error) {
+	if c==nil||c.fs==nil{return nil,fmt.Errorf("missing typed Go source")}
+	p:=&IRProgram{Compiler:c,Packages:make([]IRPackage,1),Files:make([]IRFile,1),Types:make([]IRType,1),
+		Symbols:make([]IRSymbol,1),IntBits:64,packageIDs:map[*types.Package]IRPackageID{},fileIDs:map[*ast.File]IRFileID{},
+		symbolIDs:map[types.Object]IRSymbolID{},funcBySymbol:map[IRSymbolID]*IRFunction{}}
+	// Pass one: register all typed packages and physical files in stable
+	// metadata order, before interning any object that crosses imports.
+	for _,key:=range c.keys(){
+		q:=c.pkgs[key]
+		if q==nil||q.Info==nil||q.Type==nil{return nil,fmt.Errorf("package %s was not type checked",key)}
+		id:=IRPackageID(len(p.Packages))
+		p.packageIDs[q.Type]=id
+		p.Packages=append(p.Packages,IRPackage{ID:id,Path:q.ImportPath,Name:q.Name,Source:q,InitOrder:q.Info.InitOrder})
+		for _,a:=range q.Files{
+			name:=c.fs.PositionFor(a.Pos(),false).Filename
+			rel,err:=filepath.Rel(c.root,name)
+			if err!=nil{return nil,err}
+			if !in(c.root,name){return nil,fmt.Errorf("typed IR source file outside selected module: %s",name)}
+			if filepath.IsAbs(rel)||!in(".",rel){return nil,fmt.Errorf("invalid module source path: %s",name)}
+			var source []byte
+			if len(captured)!=0 {raw,ok:=captured[0][a];if !ok{return nil,fmt.Errorf("missing exact parser source for %s",name)};source=append([]byte(nil),raw...)}
+			fid:=IRFileID(len(p.Files))
+			p.fileIDs[a]=fid
+			p.Files=append(p.Files,IRFile{ID:fid,Package:id,Path:filepath.ToSlash(rel),Physical:name,Source:source,AST:a})
+			p.Packages[id].Files=append(p.Packages[id].Files,fid)
+		}
+	}
+	// Pass two: intern original declarations and function signatures;
+	// bodies belong to the common CFG front end, not this registry.
+	for i:=1;i<len(p.Files);i++{
+		file:=p.Files[i];pkg:=p.Packages[file.Package].Source
+		for _,decl:=range file.AST.Decls{
+			switch d:=decl.(type){
+			case *ast.FuncDecl:
+				obj,_:=pkg.Info.Defs[d.Name].(*types.Func)
+				if obj==nil||d.Body==nil{return nil,fmt.Errorf("untyped or external body in %s",file.Path)}
+				id:=p.SymbolID(obj);sig:=obj.Type().(*types.Signature)
+				fn:=&IRFunction{Symbol:id,Package:file.Package,File:file.ID,Decl:d,Signature:p.TypeID(sig),
+					Values:make([]IRValue,1),Places:make([]IRPlace,1),Blocks:make([]IRBlock,1)}
+				if sig.Recv()!=nil{fn.Receiver=p.SymbolID(sig.Recv())}
+				for j:=0;j<sig.Params().Len();j++{fn.Params=append(fn.Params,p.SymbolID(sig.Params().At(j)))}
+				for j:=0;j<sig.Results().Len();j++{fn.Results=append(fn.Results,p.SymbolID(sig.Results().At(j)))}
+				fn.Entry=fn.NewBlock()
+				p.Functions=append(p.Functions,fn);p.funcBySymbol[id]=fn
+				if d.Recv==nil&&obj.Name()=="init"{p.Packages[file.Package].InitFuncs=append(p.Packages[file.Package].InitFuncs,id)}
+				if d.Recv==nil&&pkg.Name=="main"&&!pkg.DepOnly&&obj.Name()=="main"{
+					if p.Entry!=0{return nil,fmt.Errorf("multiple entry commands")}
+					p.Entry=id
+				}
+			case *ast.GenDecl:
+				for _,spec:=range d.Specs{
+					switch v:=spec.(type){
+					case *ast.ValueSpec:
+						for _,n:=range v.Names{
+							o:=pkg.Info.Defs[n];if o==nil{if n.Name=="_"{continue};return nil,fmt.Errorf("missing object %s",n.Name)}
+							id:=p.SymbolID(o)
+							if _,ok:=o.(*types.Var);ok{p.Packages[file.Package].Globals=append(p.Packages[file.Package].Globals,id)}
+						}
+					case *ast.TypeSpec:p.SymbolID(pkg.Info.Defs[v.Name])
+					}
+				}
+			}
+		}
+	}
+	// Go's package initialization order is dependency first, with source
+	// package import-path ordering independent of the Rust output layout.
+	seen:=map[IRPackageID]bool{}
+	order:=make([]IRPackageID,0,len(p.Packages)-1)
+	for i:=1;i<len(p.Packages);i++{order=append(order,IRPackageID(i))}
+	sort.Slice(order,func(i,j int)bool{return p.Packages[order[i]].Path<p.Packages[order[j]].Path})
+	for len(p.InitPackages)<len(order){
+		found:=false
+		for _,id:=range order {
+			if seen[id]{continue}
+			ready:=true
+			for _,dep:=range p.Packages[id].Source.Type.Imports(){
+				if x:=p.packageIDs[dep];x!=0&&!seen[x]{ready=false;break}
+			}
+			if !ready{continue}
+			seen[id]=true;p.InitPackages=append(p.InitPackages,id);found=true;break
+		}
+		if !found{return nil,fmt.Errorf("typed source package initialization cycle")}
+	}
+	return p,nil
+}
