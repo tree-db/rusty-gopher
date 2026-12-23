@@ -6164,9 +6164,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		name := e.c.readableName(fn, f.Name.Name)
 		return "#[test]\nfn " + name + "() {\n" + e.wallFixturePrelude() + wrapGoExampleBody(q.rust(), e.c.testExamples[fn]) + "}\n", false
 	}
-	if q := e.c.recursiveIntExample; e.test && q != nil && q.root == f && q.p == e.p {
+	if q := e.c.recursiveIntExample; e.test && q.ownsRoot(e.p, f) {
 		return "#[test]\nfn " + e.c.readableName(fn, f.Name.Name) + "() {\n" +
-			q.emitRoot(e, e.c.testExamples[fn]) + "}\n", false
+			q.emitRoot(e, f, e.c.testExamples[fn]) + "}\n", false
 	}
 	if q := e.c.examplePipes[fn]; e.test && q != nil {
 		name := e.c.readableName(fn, f.Name.Name)
@@ -6980,6 +6980,24 @@ func (c *Compiler) emit() {
 					if c.scopedIntYield != nil && c.scopedIntYield.declarations[d] != nil {
 						continue
 					}
+					if q := c.recursiveIntExample; q != nil && q.p == p && q.outer != nil {
+						if code := q.outer.producer.bodies[d]; code != "" {
+							body.WriteString("#[cfg(test)]\n" + code)
+							var args []string
+							if d == q.outer.roles.ctor {
+								args = []string{"int"}
+							} else if d == q.outer.roles.of {
+								args = []string{"[]int", "int"}
+							}
+							if len(args) != 0 {
+								symbol := name(d.Name.Name) + "_int"
+								testInternalNames = append(testInternalNames, symbol)
+								specLedger = append(specLedger, &genericSpec{Package: p.ImportPath, Function: d.Name.Name,
+									TypeArgs: args, Symbol: symbol, TestOnly: true})
+							}
+							continue
+						}
+					}
 					if q := c.recursiveIntExample; q != nil && q.impl == p {
 						if code := q.bodies[d]; code != "" {
 							body.WriteString("#[cfg(test)]\n" + code)
@@ -7222,6 +7240,14 @@ func (c *Compiler) emit() {
 							if c.nativeStatefulTypes[a] || c.stockExternalCopyProjection(p, a) { continue }
 							if plan := c.boundedSignalFieldPlan; plan != nil && a == plan.record {
 								body.WriteString(plan.recordRust())
+								continue
+							}
+							if q := c.recursiveIntExample; q != nil && q.p == p && q.outer != nil && q.outer.producer.decl == a {
+								owner := q.outer.producer.layout
+								body.WriteString("#[cfg(test)]\n" + q.outer.producer.rustRecord)
+								testInternalNames = append(testInternalNames, owner.symbol)
+								recordLedger = append(recordLedger, &recordInstance{p.ImportPath, a.Name.Name, []string{"int"},
+									owner.symbol, true, owner.named.Underlying().(*types.Struct)})
 								continue
 							}
 							if q := c.recursiveIntExample; q != nil && q.impl == p {
@@ -7660,7 +7686,7 @@ func (c *Compiler) emit() {
 		}
 		top.WriteString("pub mod go_typed_panic;\n")
 		runtime := typedPanicRuntime
-		if c.plainStringRecover != nil {
+		if c.plainStringRecover != nil || c.recursiveIntExample != nil && c.recursiveIntExample.outer != nil {
 			runtime += plainStringRecoverRuntime
 		}
 		if c.typedPanicTests {
@@ -8051,6 +8077,11 @@ func (c *Compiler) emit() {
 func (c *Compiler) publish(out, mode string) error {
 	if err := c.checkParsedOriginalSources(); err != nil {
 		return err
+	}
+	if q := c.recursiveIntExample; q != nil && q.outer != nil {
+		if err := c.carryPinnedZyedidiaNotice(q.p); err != nil {
+			return err
+		}
 	}
 	if m := c.markerSource; m != nil {
 		if err := m.recheck(); err != nil {
