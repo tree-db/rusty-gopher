@@ -118,7 +118,7 @@ func (q *nativeVMAppendScopeAllocator) matchScope(f *types.Func) bool {
 }
 
 func (q *nativeVMAppendScopeAllocator) matchNewVariable(f *types.Func) bool {
-	p, info := q.p, q.p.Info
+	info := q.p.Info
 	sig, d := q.method(f)
 	if sig == nil || sig.Params().Len() != 0 || sig.Results().Len() != 1 ||
 		ordinaryWordArraySize(sig.Results().At(0).Type()) != 2 || len(d.Body.List) != 1 {

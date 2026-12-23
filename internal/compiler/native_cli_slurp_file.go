@@ -41,7 +41,11 @@ func prepareNativeCLISlurpFile(src *nativeCLIInputIterSource, live *liveLogicalI
 		live.ingress.pkg != src.cli || live.ingress.next == nil ||
 		files == nil || files.src != src || files.factory == nil || files.factory.fn == nil || files.io == nil ||
 		live.files.binding != files.io || slurp == nil || slurp.source != src ||
-		slurp.factory == nil || slurp.factory.fn == nil || slurp.raw != nil || fn == nil || fn.Pkg() != src.cli.Type {
+		slurp.factory == nil || slurp.factory.fn == nil || slurp.factory.owner == nil || slurp.factory.address == nil ||
+		src.roster.factories[slurp.factory.fn] != slurp.factory || src.box[slurp.factory.address] != slurp.factory ||
+		slurp.port.owner != slurp.factory.owner || slurp.append == nil || slurp.finish == nil ||
+		slurp.slice == nil || !types.Identical(slurp.slice, types.NewSlice(types.Universe.Lookup("any").Type())) ||
+		fn == nil || fn.Pkg() != src.cli.Type {
 		return nil
 	}
 	p := src.cli
