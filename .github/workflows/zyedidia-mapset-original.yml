@@ -1,0 +1,114 @@
+name: Original Zyedidia Mapset Example
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/zyedidia-mapset-original.yml'
+      - '.github/actions/toolchain/**'
+      - 'audits/zyedidia-mapset-exp-maps-v1.json'
+      - 'internal/compiler/**'
+      - 'scripts/verify/verify-zyedidia-mapset-original.py'
+      - 'scripts/verify/private-replay-sessions.py'
+      - 'scripts/verify/read-carried-source-notices.py'
+      - 'scripts/verify/verify-mds-original-value.py'
+      - 'scripts/verify/verify-stock-slices-index.py'
+      - 'scripts/verify/verify-gbe-original-builtins.py'
+      - 'scripts/verify/verify-zero-channel.py'
+      - 'licenses/**'
+      - '*.go'
+      - 'go.mod'
+      - 'go.sum'
+  workflow_dispatch:
+    inputs:
+      original_mapset:
+        description: Qualify one original Mapset stdout Example with real x/exp maps
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: original-mapset-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  qualify:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.original_mapset) ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'coverage/qualify-original-zyedidia-mapset')
+    name: Optional / original Mapset Example
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    env:
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOEXPERIMENT: ''
+      GOTOOLCHAIN: local
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      CGO_ENABLED: '0'
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Build the exact compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          go build -mod=readonly -trimpath -buildvcs=false -o "$RUNNER_TEMP/go2rust-mapset" .
+      - name: Checkout immutable Mapset donor
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: zyedidia/generic
+          ref: fa8e3265198be8ef21f42badd2a087cb042f82f9
+          path: mapset-original-input
+          persist-credentials: false
+      - name: Replay unchanged source and original Example
+        id: replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          required="$RUNNER_TEMP/mapset-proof-pins.sha256"
+          cat >"$required" <<'PINS'
+          3e7539fc83b0cbd7afeaf48d7f2833dd4352b290cc9797a45eea7ed200ba9a3c  scripts/verify/verify-zyedidia-mapset-original.py
+          0cf781e365f150e21041df4d26b0a03fe5e69e60ebdc88434f0c99e6b911110c  scripts/verify/read-carried-source-notices.py
+          90589a16701b003d5325701d1a5f8d5533c8ca418546964d96735fa36ef00aa6  scripts/verify/private-replay-sessions.py
+          6bc011790e76c7c3366a65999813c5d4acb1525c226da7f093356b635b4be569  audits/zyedidia-mapset-exp-maps-v1.json
+          10d1bad5d57f49367f135a15769515482c74a0ddf3f94ab1f7c3f4c9899a888f  scripts/verify/verify-mds-original-value.py
+          74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
+          7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
+          e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
+          PINS
+          sha256sum --strict --check "$required"
+          archive="$RUNNER_TEMP/original-mapset-artifact"
+          mkdir -- "$archive"
+          actual="$(git --no-replace-objects rev-parse --verify HEAD)"
+          tree="$(git --no-replace-objects rev-parse --verify 'HEAD^{tree}')"
+          [[ "$actual" == "$GITHUB_SHA" ]]
+          digest="$(sha256sum -- "$RUNNER_TEMP/go2rust-mapset" | cut -d' ' -f1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun=%s\nattempt=%s\n' \
+            "$actual" "$tree" "$digest" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$archive/PROVENANCE.txt"
+          git --no-replace-objects cat-file commit "$actual" | awk 'BEGIN { header=1 } /^$/ { header=0 } header && /^parent /' >"$archive/PARENTS.txt"
+          cp -- "$required" "$archive/source-pins.sha256"
+          status=0
+          python3 -IB scripts/verify/verify-zyedidia-mapset-original.py "$RUNNER_TEMP/go2rust-mapset" \
+            "$GITHUB_WORKSPACE/mapset-original-input" "$archive/proof" || status=$?
+          if [[ -f "$archive/proof/safe-to-retain" && ! -L "$archive/proof/safe-to-retain" ]] \
+            && [[ "$(cat -- "$archive/proof/safe-to-retain")" == confirmed ]]; then
+            printf 'ready=true\n' >>"$GITHUB_OUTPUT"
+          fi
+          exit "$status"
+      - name: Retain bounded original package and runtime evidence
+        if: always() && steps.replay.outputs.ready == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-mapset-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/original-mapset-artifact/
+          if-no-files-found: error
+          retention-days: 14
