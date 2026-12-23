@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import selectors
 import signal
 import stat
 import subprocess
@@ -55,48 +56,88 @@ class ProcessSessions:
                 raise TimeoutError("owned replay child session did not disappear after cleanup")
             time.sleep(min(0.025, left))
 
-    def command(self, label, argv, cwd, env, work, evidence, *, limit, timeout):
+    def command(self, label, argv, cwd, env, evidence, *, limit, timeout):
         assert not self.active, "owned replay commands must be sequential"
+        assert isinstance(limit, int) and limit >= 0
         started = time.monotonic_ns()
         deadline = min(self.deadline, time.monotonic() + timeout)
         if self.interrupted or deadline <= time.monotonic():
             raise TimeoutError("owned replay session deadline before " + label)
-        stdout_path, stderr_path = work / (label + ".out"), work / (label + ".err")
-        with stdout_path.open("xb") as stdout, stderr_path.open("xb") as stderr:
-            self.active = True
-            child = subprocess.Popen([os.fspath(a) for a in argv], cwd=cwd, env=env,
-                                     stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr,
-                                     start_new_session=True)
-            finished = False
-            try:
-                while not self.interrupted:
+        names = ("stdout", "stderr")
+        buffers = {name: bytearray() for name in names}
+        eof = set()
+        overflow = None
+        finished = False
+        self.active = True
+        child = subprocess.Popen([os.fspath(a) for a in argv], cwd=cwd, env=env, bufsize=0,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                 start_new_session=True)
+        try:
+            with selectors.DefaultSelector() as read:
+                for stream_name, pipe in zip(names, (child.stdout, child.stderr)):
+                    os.set_blocking(pipe.fileno(), False)
+                    read.register(pipe, selectors.EVENT_READ, stream_name)
+                while not self.interrupted and overflow is None:
                     left = deadline - time.monotonic()
                     if left <= 0:
                         break
-                    if os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None:
-                        finished = True
-                        break
-                    time.sleep(min(0.025, left))
-            finally:
+                    tick = min(0.025, left)
+                    if not read.get_map():
+                        # Drain both pipes before accepting the leader's
+                        # status. Leave it waitable until group cleanup.
+                        if os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None:
+                            finished = True
+                            break
+                        time.sleep(tick)
+                        continue
+                    for key, _ in read.select(tick):
+                        if self.interrupted or time.monotonic() >= deadline:
+                            break
+                        stream_name = key.data
+                        buf = buffers[stream_name]
+                        room = limit - len(buf)
+                        try:
+                            # One extra byte distinguishes exact cap + EOF
+                            # from overrun, without capturing the tail.
+                            raw = os.read(key.fd, min(65536, room + 1))
+                        except BlockingIOError:
+                            continue
+                        if not raw:
+                            eof.add(stream_name)
+                            read.unregister(key.fileobj)
+                            continue
+                        buf.extend(raw[:room])
+                        if len(raw) > room:
+                            overflow = stream_name
+                            break
+        finally:
+            try:
                 self.stop_group(child)
                 self.active = False
+            finally:
+                child.stdout.close()
+                child.stderr.close()
         elapsed = time.monotonic_ns() - started
-        status = child.returncode if finished and not self.interrupted else 124
-        captured = []
-        sizes = []
-        for extension, path in (("stdout", stdout_path), ("stderr", stderr_path)):
-            sizes.append(path.stat().st_size)
-            with path.open("rb") as fd:
-                data = fd.read(limit)
-            put(evidence, label + "." + extension, data)
-            captured.append(data)
-        record(evidence, label + ".receipt.json", {
+        status = child.returncode if finished and not self.interrupted else (125 if overflow is not None else 124)
+        captured = [bytes(buffers[name]) for name in names]
+        sizes = [len(raw) + (name == overflow) for name, raw in zip(names, captured)]
+        receipt = {
             "exit_status": status, "stdout_bytes": sizes[0], "stderr_bytes": sizes[1],
             "elapsed_nanoseconds": elapsed, "peak_rss_kib": None,
             "captured_stdout_sha256": sha(captured[0]), "captured_stderr_sha256": sha(captured[1]),
-            "truncated": max(sizes) > limit,
-        })
-        assert max(sizes) <= limit, label + ": exceeds raw stream limit"
+            "truncated": overflow is not None,
+        }
+        if overflow is not None or len(eof) != len(names):
+            # Report observed lower bounds, not unknowable full stream
+            # lengths, when the verifier stopped before EOF.
+            receipt.update(stdout_bytes_exact="stdout" in eof, stderr_bytes_exact="stderr" in eof)
+        if overflow is not None:
+            receipt.update(overflowed_stream=overflow, output_limit_bytes=limit, child_exit_status=child.returncode)
+        for name, raw in zip(names, captured):
+            put(evidence, label + "." + name, raw)
+        record(evidence, label + ".receipt.json", receipt)
+        if overflow is not None:
+            raise RuntimeError(label + ": " + overflow + " exceeds raw stream limit")
         return status, *captured
 
 

@@ -30,7 +30,7 @@ PINS = {
 }
 PROCESS = "scripts/verify/private-replay-sessions.py"
 HELPERS = {
-    PROCESS: "b818f1bfc7bf7d87242da2e4529bf442264a8b18f40aad0ddb74db7bb8ecfa84",
+    PROCESS: "d2a6a7604523e7e16b829f5f85089acefb7f21fef19683d9cedcd0e0d101591e",
     "scripts/verify/verify-gbe-original-builtins.py": "7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c",
     "scripts/verify/verify-mds-original-value.py": "10d1bad5d57f49367f135a15769515482c74a0ddf3f94ab1f7c3f4c9899a888f",
     "scripts/verify/verify-stock-slices-index.py": "74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4",
@@ -156,10 +156,10 @@ def qualify(opt, sessions):
         assert comp == opt.compiler.absolute() and sha(comp.read_bytes()) == opt.compiler_sha256
         with tempfile.TemporaryDirectory(prefix="rg-list-original-") as tmp:
             work = Path(tmp).resolve()
-            source, clean, tools, go_cache, modcache, process = (work / x for x in (
-                "source", "clean", "tools", "go-cache", "module-cache", "process"))
+            source, clean, tools, go_cache, modcache = (work / x for x in (
+                "source", "clean", "tools", "go-cache", "module-cache"))
             stream = out / "commands"
-            for p in (source, clean, tools, go_cache, modcache, process, stream, work / "home", work / "tmp"):
+            for p in (source, clean, tools, go_cache, modcache, stream, work / "home", work / "tmp"):
                 p.mkdir(mode=0o700)
             host = dict(HOME=str(work/"home"), TMPDIR=str(work/"tmp"), TZ="UTC", LC_ALL="C")
             go = host | dict(PATH=os.environ["PATH"], GOENV="off", GOFLAGS="", GOEXPERIMENT="", GOWORK="off",
@@ -168,7 +168,7 @@ def qualify(opt, sessions):
                              GOCACHE=str(go_cache), GOMODCACHE=str(modcache))
             direct = host | {"PATH": ""}
             def run(name, argv, cwd=source, env=go, timeout=90, quiet=True):
-                status, raw, err = sessions.command(name, argv, cwd, env, process, stream,
+                status, raw, err = sessions.command(name, argv, cwd, env, stream,
                                                      timeout=timeout, limit=512*1024)
                 assert status == 0 and (not quiet or not err), (name, status)
                 return raw

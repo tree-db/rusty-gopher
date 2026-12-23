@@ -98,6 +98,9 @@ func (e Emitter) stdoutExampleImport(file *ast.File, im *ast.ImportSpec, path st
 			e.closedMixedExampleFatalImport(file, im)
 	}
 	switch path {
+	case "unsafe":
+		q := e.c.stockByteReplacerExample
+		return q != nil && q.pkg == e.p && q.file == file && q.dormant == im
 	case base64Path:
 		return e.c.dormantExampleBase64Imports[im]
 	case "sync":
