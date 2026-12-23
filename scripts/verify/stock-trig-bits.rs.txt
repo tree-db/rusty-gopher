@@ -1,0 +1,13 @@
+#[path = "go_native_trig.rs"]
+mod go_native_trig;
+
+fn main() {
+    let n = std::env::args_os().nth(1).expect("one local input file");
+    for line in std::fs::read_to_string(n).expect("read input bits").lines() {
+        let input = u64::from_str_radix(line, 16).expect("hexadecimal input bits");
+        let x = f64::from_bits(input);
+        println!("{:016x} {:016x} {:016x} {:016x}",
+            input, go_native_trig::sin(x).to_bits(), go_native_trig::cos(x).to_bits(),
+            go_native_trig::tan(x).to_bits());
+    }
+}

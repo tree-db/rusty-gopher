@@ -1,0 +1,37 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"math"
+	"os"
+	"strconv"
+)
+
+func main() {
+	if len(os.Args) != 2 {
+		panic("one local input file required")
+	}
+	f, err := os.Open(os.Args[1])
+	if err != nil {
+		panic(err)
+	}
+	defer f.Close()
+	in := bufio.NewScanner(f)
+	out := bufio.NewWriter(os.Stdout)
+	for in.Scan() {
+		i, err := strconv.ParseUint(in.Text(), 16, 64)
+		if err != nil {
+			panic(err)
+		}
+		x := math.Float64frombits(i)
+		fmt.Fprintf(out, "%016x %016x %016x %016x\n", i,
+			math.Float64bits(math.Sin(x)), math.Float64bits(math.Cos(x)), math.Float64bits(math.Tan(x)))
+	}
+	if err := in.Err(); err != nil {
+		panic(err)
+	}
+	if err := out.Flush(); err != nil {
+		panic(err)
+	}
+}
