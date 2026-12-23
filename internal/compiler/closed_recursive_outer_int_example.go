@@ -3,6 +3,7 @@ package compiler
 import (
 	"fmt"
 	"go/ast"
+	"go/doc"
 	"go/token"
 	"go/types"
 	"strings"
@@ -160,7 +161,14 @@ func directRecursivePlanSource(f *ast.File) bool {
 	return true
 }
 
-func (c *Compiler) retainedRecursiveOuterExamples(p *Package, file *ast.File, inner *Package) []*ast.FuncDecl {
+type recursiveOuterTestInventory struct {
+	stdout  []*ast.FuncDecl
+	docs    []*ast.FuncDecl
+	helpers []*ast.FuncDecl
+	unit    *ast.FuncDecl
+}
+
+func (c *Compiler) retainedRecursiveOuterExamples(p *Package, file *ast.File, inner *Package) *recursiveOuterTestInventory {
 	if !directRecursivePlanSource(file) {
 		return nil
 	}
@@ -180,7 +188,15 @@ func (c *Compiler) retainedRecursiveOuterExamples(p *Package, file *ast.File, in
 	if !have["fmt"] {
 		return nil
 	}
-	var roots []*ast.FuncDecl
+	q := &recursiveOuterTestInventory{}
+	docOnly := map[string]bool{}
+	if c.unitExamplesSelection {
+		for _, sample := range doc.Examples(file) {
+			if sample.Output == "" && !sample.EmptyOutput {
+				docOnly["Example"+sample.Name] = true
+			}
+		}
+	}
 	for _, raw := range file.Decls {
 		switch d := raw.(type) {
 		case *ast.GenDecl:
@@ -193,8 +209,24 @@ func (c *Compiler) retainedRecursiveOuterExamples(p *Package, file *ast.File, in
 				return nil
 			}
 			if _, example := c.testExamples[f]; example {
-				roots = append(roots, d)
+				q.stdout = append(q.stdout, d)
 				continue
+			}
+			if c.unitExamplesSelection {
+				switch {
+				case c.testRoots[f]:
+					if q.unit != nil {
+						return nil
+					}
+					q.unit = d
+					continue
+				case docOnly[f.Name()]:
+					q.docs = append(q.docs, d)
+					continue
+				case d.Type.TypeParams == nil && !d.Name.IsExported() && d.Body != nil:
+					q.helpers = append(q.helpers, d)
+					continue
+				}
 			}
 			// The standard selector already records dropped private
 			// ordinary helpers and doc-only roots. An unused generic
@@ -212,7 +244,7 @@ func (c *Compiler) retainedRecursiveOuterExamples(p *Package, file *ast.File, in
 			return nil
 		}
 	}
-	return roots
+	return q
 }
 
 func recursiveOuterInnerTypes(n *types.Named) (owner, node *types.Named) {
@@ -282,10 +314,11 @@ func (c *Compiler) prepareRecursiveOuterIntExample() *recursiveIntExample {
 				len(ip.Files[0].Imports) != 0 {
 				continue
 			}
-			roots := c.retainedRecursiveOuterExamples(p, test, ip)
-			if len(roots) == 0 || len(roots) != len(c.testExamples) {
+			inventory := c.retainedRecursiveOuterExamples(p, test, ip)
+			if inventory == nil || len(inventory.stdout) == 0 || len(inventory.stdout) != len(c.testExamples) {
 				continue
 			}
+			roots := inventory.stdout
 			root := roots[0]
 			holder, factory, outer := samePackageRecursiveExampleCtor(p, root)
 			if holder == nil {
@@ -375,6 +408,27 @@ func (c *Compiler) prepareRecursiveOuterIntExample() *recursiveIntExample {
 				q.outerRoots[originalRoot] = entry
 			}
 			q.outer = q.outerRoots[q.root]
+			if c.unitExamplesSelection {
+				group := "crate::" + packageName(p.ImportPath) + "::"
+				q.unit = prepareRecursiveOuterReadPairUnit(p, test, inventory.unit, ownerPlan, roles, family,
+					group+name(roles.ctor.Name.Name)+"_int", group+outerLayout.symbol, ns+family.nodeSymbol)
+				if q.unit == nil || len(inventory.helpers) != 2 {
+					return nil
+				}
+				for _, f := range inventory.helpers {
+					if f != q.unit.empty && f != q.unit.seeded {
+						return nil
+					}
+				}
+				q.unitDocs = map[*ast.FuncDecl]*recursiveOuterIntExample{}
+				for _, f := range inventory.docs {
+					entry := prepareRecursiveOuterDocExample(p, f, ownerPlan, roles)
+					if entry == nil {
+						return nil
+					}
+					q.unitDocs[f] = entry
+				}
+			}
 			return q
 		}
 	}
@@ -395,8 +449,49 @@ func (q *recursiveOuterIntExample) render(e Emitter) string {
 		out.WriteString("let _g_line = crate::go_string::display(_g_observed); crate::go_example::append(_g_line.bytes()); crate::go_example::append(b\"\\n\"); }\n")
 		return out.String()
 	}
+	if q.printer == nil {
+		return out.String() // ordinary documentation-only declaration; not a test
+	}
 	param := e.object(q.formal, q.formal.Name())
 	fmt.Fprintf(&out, "{ let mut _g_outer_cb = |%s: i64| {\n%s};\n%s::%s(%s.clone(), Some(&mut _g_outer_cb)); }\n",
 		param, e.seq(q.printer.Body.List, nil), sym, name(q.roles.each.Name.Name), holder)
 	return out.String()
+}
+
+func prepareRecursiveOuterDocExample(p *Package, f *ast.FuncDecl, prod *recursiveOuterProducer,
+	roles recursiveOuterProducerRoles) *recursiveOuterIntExample {
+	slot, ctor, typed := samePackageRecursiveExampleCtor(p, f)
+	if slot == nil || prod == nil || prod.layout == nil || roles.ctor == nil || roles.enqueue == nil ||
+		ctor != p.Info.Defs[roles.ctor.Name] || !types.Identical(typed, prod.layout.named) {
+		return nil
+	}
+	newFn, _ := p.Info.Defs[f.Name].(*types.Func)
+	if newFn == nil || newFn.Pkg() != p.Type {
+		return nil
+	}
+	sig := newFn.Type().(*types.Signature)
+	if sig.Params().Len() != 0 || sig.Results().Len() != 0 || sig.TypeParams().Len() != 0 || sig.Variadic() {
+		return nil
+	}
+	push, _ := p.Info.Defs[roles.enqueue.Name].(*types.Func)
+	if push == nil {
+		return nil
+	}
+	kind, prepared := prod.budget[push.Origin()]
+	if !prepared || kind != recursiveOuterFixedAllocations {
+		return nil
+	}
+	q := &recursiveOuterIntExample{producer: prod, holder: slot, roles: roles}
+	for _, stmt := range f.Body.List[1:] {
+		call := recursiveOuterExprCall(stmt)
+		if !recursiveOuterOwnCall(p, call, push, slot, 1) {
+			return nil
+		}
+		value := p.Info.Types[ast.Unparen(call.Args[0])]
+		if value.Value == nil || (value.Type != types.Typ[types.Int] && value.Type != types.Typ[types.UntypedInt]) {
+			return nil
+		}
+		q.appends = append(q.appends, call.Args[0])
+	}
+	return q
 }
