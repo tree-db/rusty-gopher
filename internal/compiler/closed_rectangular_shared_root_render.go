@@ -425,6 +425,13 @@ func rectangularIndex(raw ast.Expr) *ast.IndexExpr {
 	return x
 }
 
+// Both index reads must observe the prior range row before any short-declared
+// names become visible. In particular a dimension may shadow the row spelling.
+func rectangularDimensionBindings(row, width, height *types.Var) string {
+	r := name(row.Name())
+	return "let ("+name(width.Name())+", "+name(height.Name())+") = ("+r+"[0], "+r+"[1]);\n"
+}
+
 // Emit from the actual finite table and original child statements, not
 // expected fixtures. A caller must activate existing go_subtest, go_slice
 // plain int/ragged printing, Go string and original producer modules.
@@ -463,7 +470,7 @@ func renderPreparedRectangularRoot(q *preparedRectangularSharedChecker, root *as
 	}
 	return "#[test]\nfn "+name(root.Name.Name)+"() {\nlet mut _g_failed = false;\nfor "+name(d.row.Name())+
 		" in ["+strings.Join(table,",")+"] {\nlet _g_case_name = "+caseName+
-		"; let _g_ok = crate::go_subtest::run(_g_case_name, |_g_child| {\nlet "+name(d.width.Name())+
-		" = "+name(d.row.Name())+"[0]; let "+name(d.height.Name())+" = "+name(d.row.Name())+"[1];\n"+
+		"; let _g_ok = crate::go_subtest::run(_g_case_name, |_g_child| {\n"+
+		rectangularDimensionBindings(d.row,d.width,d.height)+
 		seed+suffix+"}); if !_g_ok { _g_failed = true; }\n}\nassert!(!_g_failed, \"Go test reported one or more errors\");\n}\n"
 }

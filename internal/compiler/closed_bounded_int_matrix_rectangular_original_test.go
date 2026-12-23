@@ -65,6 +65,14 @@ func TestPinnedOriginalRectangularUsesCorrelatedLiveRows(t *testing.T) {
 	if domain == nil || fmt.Sprint(domain.pairs) != "[[4 2] [2 4] [1 3] [3 1]]" {
 		t.Fatal("the real four dimension pairs must stay correlated in their original order")
 	}
+	// Distinct typed objects may legally share a source spelling across this
+	// nested short declaration. Both operands belong to the outer array.
+	row := types.NewVar(token.NoPos,nil,"pair",types.NewArray(types.Typ[types.Int],2))
+	width := types.NewVar(token.NoPos,nil,"pair",types.Typ[types.Int])
+	height := types.NewVar(token.NoPos,nil,"h",types.Typ[types.Int])
+	if got := rectangularDimensionBindings(row,width,height); got != "let (g_pair, g_h) = (g_pair[0], g_pair[1]);\n" {
+		t.Fatal("both dimensions must read the outer row before the inner names bind",got)
+	}
 	seed := prepareBoundedIntMatrixSeed(p, domain)
 	if seed == nil || seed.owner.Name() != "rows" {
 		t.Fatal("expected the original fresh rank-two live slice initializer")
@@ -179,6 +187,7 @@ func TestPinnedOriginalRectangularUsesCorrelatedLiveRows(t *testing.T) {
 			for _, fragment := range []string{
 				"#[test]", "fn g_TestRectangularArray()", "crate::go_subtest::run(_g_case_name",
 				"[[4i64,2i64],[2i64,4i64],[1i64,3i64],[3i64,1i64]]",
+				rectangularDimensionBindings(d.row,d.width,d.height),
 				"let g_rows = crate::go_slice::Slice::<crate::go_slice::Slice<i64>>::make(",
 				"::ProbePlane::g_Row(", "::ProbePlane::g_RowSpan(", "::ProbePlane::g_Get(",
 				"::ProbePlane::g_Set(", "::ProbePlane::g_Copy(", "::ProbePlane::g_Fill(",
