@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""Prove the unchanged GoJQ command's exact Runewidth binding, not its Rust runtime."""
+
+import argparse
+import hashlib
+import heapq
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+BASELINE = "069786af55b002329106df8167549e49af479523342a00e6e89aa4364f784dfb"
+ROOT = "github.com/itchyny/gojq/cmd/gojq"
+WIDTH = "github.com/mattn/go-runewidth"
+GRAPHEME = "github.com/rivo/uniseg"
+SELECTOR = "TestOriginalGoJQRunewidthBinding"
+ORIGINAL_ROOT = "TestGetLineByOffset"
+SHAPE = {
+    "internal/compiler/native_runewidth_source.go",
+    "internal/compiler/prepared_native_runewidth.go",
+    "internal/compiler/prepared_native_runewidth_test.go",
+    "internal/compiler/prepared_native_runewidth_original_qualification_test.go",
+    "internal/compiler/runtime/native_runewidth_source.json",
+    "internal/compiler/runtime/go_runewidth.rs",
+    "internal/compiler/runtime/go_runewidth_data.rs",
+    "licenses/runewidth.go",
+    "licenses/gojq-runewidth/go-runewidth-MIT",
+    "licenses/gojq-runewidth/uniseg-MIT",
+    "licenses/gojq-runewidth/Unicode-13-notice",
+    "licenses/gojq-runewidth/Unicode-15-notice",
+    "licenses/go-1.26.3/LICENSE",
+    "licenses/go-1.26.3/PATENTS",
+    "audits/gojq-original/acquire-runewidth-inputs.py",
+    "audits/gojq-original/verify-baseline.py",
+    "audits/gojq-original/verify-runewidth-binding.py",
+    ".github/workflows/gojq-runewidth-binding.yml",
+}
+
+
+def sha(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
+def load_runner():
+    helper = HERE / "verify-baseline.py"
+    assert sha(helper.read_bytes()) == BASELINE
+    spec = importlib.util.spec_from_file_location("verified_gojq_baseline_helpers", helper)
+    runner = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runner)
+    return runner
+
+
+def exact_live_leaf(root, name, bound):
+    relative = Path(name)
+    assert relative.parts and not relative.is_absolute() and ".." not in relative.parts
+    path = root / relative
+    assert path.resolve(strict=True) == path and path.is_file()
+    stat = path.stat()
+    assert stat.st_nlink == 1 and stat.st_size <= bound
+    raw = path.read_bytes()
+    assert len(raw) == stat.st_size
+    return raw
+
+
+def checkout(runner, env):
+    commit, tree = runner.git(REPO, env, "rev-parse", "HEAD", "HEAD^{tree}").decode().splitlines()
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        assert commit == os.environ["GITHUB_SHA"]
+    assert all(re.fullmatch(r"[a-f0-9]{40}", v) for v in (commit, tree))
+    hashes = {}
+    for name in sorted(SHAPE):
+        raw = exact_live_leaf(REPO, name, 384 * 1024)
+        blob = runner.blob(raw)
+        assert runner.git(REPO, env, "ls-tree", "HEAD", "--", name) == f"100644 blob {blob}\t{name}\n".encode()
+        hashes[name] = {"git_blob": blob, "sha256": sha(raw), "bytes": len(raw)}
+    return {"compiler_commit": commit, "compiler_tree": tree, "paths": hashes}
+
+
+def ordered_graph(rows, provider_pin):
+    # Independent min-heap topological pass: Go picks the first lexically
+    # ordered package with no unsatisfied dependencies.
+    importers = {name: [] for name in rows}
+    requirements = {name: len(edges) for name, edges in rows.items()}
+    ready = [name for name, edges in rows.items() if not edges]
+    heapq.heapify(ready)
+    for name, edges in rows.items():
+        for dep in edges:
+            assert dep in rows and name != dep
+            importers[dep].append(name)
+    order = []
+    while ready:
+        n = heapq.heappop(ready)
+        order.append(n)
+        for user in importers[n]:
+            requirements[user] -= 1
+            if requirements[user] == 0:
+                heapq.heappush(ready, user)
+    assert len(order) == provider_pin["command_production_packages"] and order[-1] == ROOT
+    assert all(order[rank - 1] == name for rank, name in provider_pin["spec_order_projection"])
+    return order
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("gojq", "mod-cache", "go", "work", "evidence"):
+        parser.add_argument("--" + name, type=Path, required=True)
+    a = parser.parse_args()
+    assert __debug__
+    donor, cache, go = (x.resolve(strict=True) for x in (a.gojq, a.mod_cache, a.go))
+    work, ev = (x.absolute() for x in (a.work, a.evidence))
+    owned = (REPO, donor, cache, work, ev)
+    assert len(set(owned)) == len(owned)
+    assert all(not x.is_relative_to(y) for x in owned for y in owned if x != y)
+    assert go.is_file() and go.name == "go"
+    for d in (work, ev):
+        d.mkdir(mode=0o700)
+        assert d.resolve(strict=True) == d
+    for name in ("home", "tmp", "gocache", "gopath"):
+        (work / name).mkdir(mode=0o700)
+    env = {"PATH": str(go.parent) + ":/usr/bin:/bin", "HOME": str(work / "home"),
+           "TMPDIR": str(work / "tmp"), "GOTMPDIR": str(work / "tmp"),
+           "GOCACHE": str(work / "gocache"), "GOMODCACHE": str(cache), "GOPATH": str(work / "gopath"),
+           "GOENV": "off", "GOWORK": "off", "GOTOOLCHAIN": "local", "GOFLAGS": "-mod=readonly",
+           "GOEXPERIMENT": "", "GOOS": "linux", "GOARCH": "amd64", "GOAMD64": "v1", "CGO_ENABLED": "0",
+           "GOPROXY": "off", "GOSUMDB": "off", "GOTELEMETRY": "off", "GOVCS": "*:off",
+           "LC_ALL": "C", "TZ": "UTC", "GOMAXPROCS": "2",
+           "GO2RUST_PINNED_GOJQ_SOURCE": str(donor),
+           "GO2RUST_PINNED_GOJQ_RUNES": str(work / "graph.json"),
+           "GO2RUST_PINNED_GOJQ_RUNES_ORDER": str(work / "retained.json")}
+
+    runner = load_runner()
+    inputs = checkout(runner, env)
+    original = runner.authentic_inputs(donor, env)
+    pin = json.loads(exact_live_leaf(REPO, "internal/compiler/runtime/native_runewidth_source.json", 32 * 1024))
+    provider_pin = pin["verified_native_graph"]
+    assert provider_pin["original_commit"] == runner.DONOR and provider_pin["original_tree"] == runner.TREE
+    assert [p["path"] for p in pin["roles"]] == [WIDTH, GRAPHEME]
+    tool_sha = runner.digest(go)
+    runner.record(ev, "binding-inputs.json", {"compiler": inputs, "original_commit": runner.DONOR,
+        "original_tree": runner.TREE, "original_files": original, "physical_go_sha256": tool_sha})
+
+    def run(label, argv, *, cwd=donor, timeout=45, limit=12 * 1024, keep=ev):
+        return runner.success(runner.command(label, argv, cwd, env, work, keep,
+                                             timeout=timeout, limit=limit), label)
+
+    assert run("go-version", [go, "version"]) == (b"go version go1.26.3 linux/amd64\n", b"")
+    assert run("offline-verified-modules", [go, "mod", "verify"]) == (b"all modules verified\n", b"")
+    scratch = work / "raw-list"
+    scratch.mkdir(mode=0o700)
+    raw, err = run("go-production-graph", [go, "list", "-buildvcs=false", "-deps", "-json", "./cmd/gojq"],
+                   timeout=60, limit=384 * 1024, keep=scratch)
+    assert not err
+    records = list(runner.json_records(raw))
+    assert len(records) == 89 and records[-1]["ImportPath"] == ROOT
+    rows = {}
+    roles = {}
+    for record in records:
+        name = record["ImportPath"]
+        assert name not in rows and len(name) <= 128 and not record.get("ForTest") and not record.get("ImportMap")
+        dependencies = record.get("Imports", [])
+        assert len(set(dependencies)) == len(dependencies)
+        rows[name] = sorted(dependencies)
+        if name not in (WIDTH, GRAPHEME):
+            continue
+        role, = (r for r in pin["roles"] if r["path"] == name)
+        m = record["Module"]
+        directory = cache / (name + "@" + role["version"])
+        assert record["Dir"] == m["Dir"] == str(directory) and not m.get("Replace") and record["DepOnly"]
+        assert [m[key] for key in ("Path", "Version", "GoVersion", "Sum", "GoModSum")] == [
+            name, role["version"], role["go_language"], role["module_sum"], role["go_mod_sum"]]
+        assert record["GoFiles"] == [f["path"] for f in role["files"] if f["role"] == "production"]
+        roles[name] = {"module": {k: m[k] for k in ("Path", "Version", "GoVersion", "Sum", "GoModSum")},
+                       "role_sha": {f["path"]: f["sha256"] for f in role["files"]}}
+    assert set(roles) == {WIDTH, GRAPHEME}
+    normalized = json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()
+    assert sha(normalized) == provider_pin["production_graph_sha256"]
+    order = ordered_graph(rows, provider_pin)
+    retained = [n for n in order if n not in roles]
+    assert len(retained) == 87
+    at = order.index(WIDTH)
+    assert at == 78 and order[at - 1] == "github.com/itchyny/timefmt-go" and order[at + 1] == "gopkg.in/yaml.v3"
+    (work / "graph.json").write_bytes(raw)
+    (work / "retained.json").write_text(json.dumps(retained))
+    runner.record(ev, "graph.json", {"canonical_production_graph": rows, "normalized_sha256": sha(normalized),
+                                    "go_spec_init_order": order, "retained_hypothetical_order": retained,
+                                    "external_roles_awaiting_other_gates": roles})
+
+    def checked_roles():
+        return {p["path"]: {
+            f["path"]: sha(exact_live_leaf(cache / (p["path"] + "@" + p["version"]), f["path"], f["bytes"]))
+            for f in p["files"]} for p in pin["roles"]}
+
+    observed = checked_roles()
+    assert observed == {name: r["role_sha"] for name, r in roles.items()}
+    # The pinned original caller remains a native comparator, separate from
+    # the compiler's prospective binding and from any future Rust test run.
+    native, err = run("native-original-cli-offset", [go, "test", "-json", "-count=1", "-timeout=2m",
+                      "-run", "^" + ORIGINAL_ROOT + "$", "./cli"], timeout=135, limit=96 * 1024)
+    assert not err
+    native_events = list(runner.json_records(native))
+    started = [r["Test"] for r in native_events if r["Action"] == "run" and "Test" in r]
+    passed = [r["Test"] for r in native_events if r["Action"] == "pass" and "Test" in r]
+    assert len(started) == 33 and len(set(started)) == 33 and sorted(started) == sorted(passed)
+    assert started[0] == ORIGINAL_ROOT and all(n.startswith(ORIGINAL_ROOT + "/") for n in started[1:])
+    assert not any(r["Action"] in ("fail", "skip") for r in native_events)
+
+    stdout, err = run("original-typed-binding", [go, "test", "-json", "-count=1", "-timeout=5m",
+                "-tags=gojq_runewidth_binding_probe", "-run", "^" + SELECTOR + "$", "./internal/compiler"],
+                cwd=REPO, timeout=330, limit=64 * 1024)
+    assert not err
+    events = list(runner.json_records(stdout))
+    for action in ("run", "pass"):
+        assert [event["Test"] for event in events if event["Action"] == action and "Test" in event] == [SELECTOR]
+    assert not any(r["Action"] in ("fail", "skip") for r in events)
+    assert b"verified original cli/error.go:165, Go graph=89, Runewidth=79" in stdout
+    assert runner.authentic_inputs(donor, env) == original and checkout(runner, env) == inputs
+    assert checked_roles() == observed and (work / "graph.json").read_bytes() == raw
+    assert runner.digest(go) == tool_sha
+    runner.record(ev, "recognized-binding.json", {
+        "original_caller": "cli/error.go:165 direct exact runewidth.StringWidth",
+        "compiler": inputs, "real_original_provider_file_hashes": observed, "physical_go_sha256": tool_sha,
+        "original_go_package_initialization_rank": 79,
+        "native_original_cli_root": ORIGINAL_ROOT, "native_original_cli_children": started[1:],
+        "native_original_cli_test_input": original["cli/error_test.go"],
+        "generated_rust_original_test_or_command_executed": False,
+        "emission_status": "prepared provider and checked exact expression, not compiler phase installation",
+    })
+
+
+if __name__ == "__main__":
+    main()

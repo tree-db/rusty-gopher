@@ -1,0 +1,113 @@
+name: GoJQ original Runewidth binding
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/gojq-runewidth-binding.yml'
+      - '.github/actions/toolchain/**'
+      - 'audits/gojq-original/*runewidth*.py'
+      - 'audits/gojq-original/verify-baseline.py'
+      - 'internal/compiler/*native_runewidth*.go'
+      - 'internal/compiler/runtime/*runewidth*'
+      - 'licenses/runewidth.go'
+      - 'licenses/gojq-runewidth/**'
+      - 'licenses/go-1.26.3/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: gojq-runewidth-binding-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  binding:
+    name: Optional / original GoJQ Runewidth type and startup binding
+    if: >-
+      ${{
+        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'pull_request' &&
+         github.event.pull_request.head.repo.full_name == github.repository &&
+         github.event.pull_request.head.ref == 'coverage/gojq-original-runewidth-binding')
+      }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Check out unchanged GoJQ v0.12.17
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: itchyny/gojq
+          ref: f4c2cfe4c7ef54436cc791250bc66cf33dc44c7b
+          path: .ci-inputs/gojq-runewidth-binding
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Verify complete typed command and the exact Runewidth edge
+        id: replay
+        shell: bash
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          umask 077
+          out="$RUNNER_TEMP/gojq-runewidth-binding-evidence"
+          work="$RUNNER_TEMP/gojq-runewidth-binding-work"
+          donor="$RUNNER_TEMP/gojq-runewidth-binding-donor"
+          cache="$RUNNER_TEMP/gojq-runewidth-binding-modcache"
+          scratch="$RUNNER_TEMP/gojq-runewidth-binding-outer"
+          test ! -e "$donor" && test ! -L "$donor"
+          mkdir -- "$out" "$scratch"
+          mv -T -- "$GITHUB_WORKSPACE/.ci-inputs/gojq-runewidth-binding" "$donor"
+          go_bin="$(command -v go)"
+
+          capture() {
+            local label="$1" rc=0 stream file links size
+            shift
+            "$@" >"$scratch/$label.stdout" 2>"$scratch/$label.stderr" || rc=$?
+            printf '%s\n' "$rc" >"$out/$label.exit-status" || { if (( rc == 0 )); then rc=1; fi; }
+            for stream in stdout stderr; do
+              file="$scratch/$label.$stream"
+              if [[ -f "$file" && ! -L "$file" ]] &&
+                 links="$(stat -c '%h' -- "$file")" && [[ "$links" == 1 ]] &&
+                 size="$(stat -c '%s' -- "$file")" && [[ "$size" -le 65536 ]]; then
+                cp -- "$file" "$out/$label.$stream" || { if (( rc == 0 )); then rc=1; fi; }
+              else
+                printf 'Excluded out-of-bound %s %s\n' "$label" "$stream" >>"$out/omissions.txt" || true
+                if (( rc == 0 )); then rc=1; fi
+              fi
+            done
+            return "$rc"
+          }
+
+          rc=0
+          capture acquire python3 -IB audits/gojq-original/acquire-runewidth-inputs.py \
+            --donor "$donor" --go "$go_bin" --cache "$cache" \
+            --work "${work}-acquisition" --evidence "$out/acquisition" || rc=$?
+          if (( rc == 0 )); then
+            capture binding python3 -IB audits/gojq-original/verify-runewidth-binding.py \
+              --gojq "$donor" --mod-cache "$cache" --go "$go_bin" \
+              --work "$work" --evidence "$out/binding" || rc=$?
+          fi
+          [[ -d "$out" && ! -L "$out" ]]
+          other="$(find "$out" -xdev ! -type f ! -type d -print -quit)"
+          hard="$(find "$out" -xdev -type f ! -links 1 -print -quit)"
+          large="$(find "$out" -xdev -type f -size +1M -print -quit)"
+          bytes="$(du -sb "$out" | cut -f1)"
+          files="$(find "$out" -xdev -type f | wc -l)"
+          [[ -z "$other" && -z "$hard" && -z "$large" && "$bytes" -le 2097152 && "$files" -le 48 ]]
+          printf 'retained=1\n' >>"$GITHUB_OUTPUT"
+          exit "$rc"
+      - name: Archive bounded original Runewidth binding evidence
+        if: >-
+          ${{
+            !cancelled() &&
+            (steps.replay.outcome == 'success' || steps.replay.outcome == 'failure') &&
+            steps.replay.outputs.retained == '1'
+          }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gojq-runewidth-binding-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/gojq-runewidth-binding-evidence/
+          if-no-files-found: error
+          retention-days: 10

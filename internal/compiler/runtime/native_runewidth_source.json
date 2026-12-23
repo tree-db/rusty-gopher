@@ -1,0 +1,275 @@
+{
+  "schema": "go2rust-native-runewidth-source/v1",
+  "go_version": "go1.26.3",
+  "goos": "linux",
+  "goarch": "amd64",
+  "goamd64": "v1",
+  "cgo": false,
+  "roles": [
+    {
+      "path": "github.com/mattn/go-runewidth",
+      "name": "runewidth",
+      "version": "v0.0.15",
+      "go_language": "1.9",
+      "module_sum": "h1:UNAjwbU9l54TA3KzvqLGxwWjHmMgBUVhBiTjelZgg3U=",
+      "go_mod_sum": "h1:Jdepj2loyihRzMpdS35Xk/zdY8IAYHsh153qUoGf23w=",
+      "source_commit": "44b7c5b4d67df8ca22917b6800c158a6d3be3560",
+      "source_tree": "a0a84ea98f690af4d2d11724f24fa75c24439872",
+      "imports": [
+        "github.com/rivo/uniseg",
+        "os",
+        "regexp",
+        "strings"
+      ],
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "88a2379b3ca34bf5c57127aff9dcb802bbb60ece0805cdbda65b3bd115f971d9",
+          "bytes": 1085,
+          "blob": "91b5cef30ebdf08cb6efe669497a96f58c66035d",
+          "role": "license"
+        },
+        {
+          "path": "go.mod",
+          "sha256": "216c93d19310612c81d5c741024989f83897d2333c3a9f967b58b1317587f519",
+          "bytes": 84,
+          "blob": "62dba1bfc88c2891730dbf6f9e07095b5d24b37f",
+          "role": "module"
+        },
+        {
+          "path": "runewidth.go",
+          "sha256": "56b9750f0e57f712eceb7fa648143c7cec7554098d5270088bed0dcf96d260f7",
+          "bytes": 7712,
+          "blob": "7dfbb3be91d5f55ed48c4338816e99da1e220597",
+          "role": "production"
+        },
+        {
+          "path": "runewidth_posix.go",
+          "sha256": "b12863c62429bf672f85e334546c33aac4dcc7cea2cac3c59cb754d1e9e37d5a",
+          "bytes": 1481,
+          "blob": "5a31d738ecce4075526c2a96608c5c5e1e041369",
+          "role": "production"
+        },
+        {
+          "path": "runewidth_table.go",
+          "sha256": "5fae7ddef6ae1a7ee23a01223767c2966d571b47fbb75b028be05d8f18f48622",
+          "bytes": 23990,
+          "blob": "e5d890c266fc222e5cc1c1659862016a396c1558",
+          "role": "production"
+        }
+      ]
+    },
+    {
+      "path": "github.com/rivo/uniseg",
+      "name": "uniseg",
+      "version": "v0.4.7",
+      "go_language": "1.18",
+      "module_sum": "h1:WUdvkW8uEhrYfLC4ZzdpI2ztxP1I582+49Oc5Mq64VQ=",
+      "go_mod_sum": "h1:FN3SvrM+Zdj16jyLfmOkMNblXMcoc8DfTHruCPUcx88=",
+      "source_commit": "03509a98a092b522b2ff0de13e53513d18b3b837",
+      "source_tree": "b147e4336741a3a62586bb1b7a295a80403cfe48",
+      "imports": [
+        "unicode/utf8"
+      ],
+      "files": [
+        {
+          "path": "LICENSE.txt",
+          "sha256": "a59885f5f0f3b3c07cf9444db5fe399b6f0791eac82055f7b85cc65500551039",
+          "bytes": 1072,
+          "blob": "5040f1ef808d9c013fb352bf8ae67a242d9a5208",
+          "role": "license"
+        },
+        {
+          "path": "doc.go",
+          "sha256": "7df403cb9db73831ebcc70fd14c546b71dca153b0b5fe49d25a614d3439b4e91",
+          "bytes": 5465,
+          "blob": "11224ae22d45d88fd4caaacccf431a63b0ec2f26",
+          "role": "production"
+        },
+        {
+          "path": "eastasianwidth.go",
+          "sha256": "1cd2368ddedc56182d2f64576f2a713a2ad6234265d940575285f61006527c5b",
+          "bytes": 215729,
+          "blob": "5fc54d9915aea1b17381cbee269d8df814b5b232",
+          "role": "production"
+        },
+        {
+          "path": "emojipresentation.go",
+          "sha256": "c4e1921aafedd787a29a0a6e329b85c6833eb1cfad0cfaf00450783f99e33b9c",
+          "bytes": 26466,
+          "blob": "9b5f499c4a0466d11635c1261af5ce0c726fdaad",
+          "role": "production"
+        },
+        {
+          "path": "go.mod",
+          "sha256": "a1e174890fc9f252450211fadeb53756f9cf5ab7b19697765f9fb255f81ea898",
+          "bytes": 39,
+          "blob": "b2dc25cb5d67a2c7b1f85ce18d7cdd1f00a85d1b",
+          "role": "module"
+        },
+        {
+          "path": "grapheme.go",
+          "sha256": "9b19b4dab5926971b5da48e77d33c66bb4f8ffc795b0c61fe52f06ebd08d90ac",
+          "bytes": 9910,
+          "blob": "b12403d43c2e48cb681a42f1d08ac61d097d3638",
+          "role": "production"
+        },
+        {
+          "path": "graphemeproperties.go",
+          "sha256": "321483625d9a4aa92e4a5730df51c59d5b49725cd20e3879749488e5628b3da8",
+          "bytes": 179629,
+          "blob": "0aff4a619a7dc3cc967f06541264f8b171773de7",
+          "role": "production"
+        },
+        {
+          "path": "graphemerules.go",
+          "sha256": "5a4414dfc0402ab1f2b415c0faf89166270f7201a584aee503da69ce6a65d738",
+          "bytes": 5152,
+          "blob": "5d399d29c8fb2428e29e6ee641a5908f2c8a73bc",
+          "role": "production"
+        },
+        {
+          "path": "line.go",
+          "sha256": "c71b13b940922b440da48b4f1f48c6df1446aabaa4b96003385983bdb8a2d528",
+          "bytes": 4923,
+          "blob": "7a46318d93d26f8309dfb00596b3ff932d9b2bcf",
+          "role": "production"
+        },
+        {
+          "path": "lineproperties.go",
+          "sha256": "d73432ab989195312fdaa4f4dcea34c7bfb478160b98ad26fbc31df94f898b45",
+          "bytes": 298992,
+          "blob": "ac7fac4c053a9ae5e351e611d019dc4e6c07fc85",
+          "role": "production"
+        },
+        {
+          "path": "linerules.go",
+          "sha256": "08ad2a2fb188a2349ba76774d0e973711a7ab15d2a865c56e12438a63a433c67",
+          "bytes": 16008,
+          "blob": "7708ae0fbe15468b2c30936965ff3f82dd243f17",
+          "role": "production"
+        },
+        {
+          "path": "properties.go",
+          "sha256": "ff66c81730c902cac9d8d7bfaa4a1d4e914ef5f9a04f9b525aad4e1cb507b94f",
+          "bytes": 3509,
+          "blob": "6290e6810f2b365bb80748a4c0c1907155945f9b",
+          "role": "production"
+        },
+        {
+          "path": "sentence.go",
+          "sha256": "9883efae40e69051fcf1f1a8c2927f32fbe67e42aba344707a8aaf308fa1b0d7",
+          "bytes": 2735,
+          "blob": "adc2a3577363500214ded01498e09141c68161cf",
+          "role": "production"
+        },
+        {
+          "path": "sentenceproperties.go",
+          "sha256": "272502600803b8e99721cb9d76002a6546ea2350056bf66bb7860c39a2032bd9",
+          "bytes": 241800,
+          "blob": "67717ec1f3b44ad6297443d87ddd9892f76272e8",
+          "role": "production"
+        },
+        {
+          "path": "sentencerules.go",
+          "sha256": "12ff3986697a1e31c9029c885c39662a267c6bd40e2df88b0466eb7ff34ebf56",
+          "bytes": 7887,
+          "blob": "0b29c7bdb8af39268c703456361474b571d46270",
+          "role": "production"
+        },
+        {
+          "path": "step.go",
+          "sha256": "93c8f1f8b5eac3e00393eeb49a616fa08d3fdf5b20e0e29a069c73c4bffeb7e7",
+          "bytes": 9698,
+          "blob": "9b72c5e5969d5c7a266428a39d01f1c5132d6ca6",
+          "role": "production"
+        },
+        {
+          "path": "width.go",
+          "sha256": "9a76bbb3ef247b33e00a3d5d7b98380d8d3ea46e793b50ab13fbbc8b246008ee",
+          "bytes": 1631,
+          "blob": "975a9f134398717a29ad52284b463d59b0f24424",
+          "role": "production"
+        },
+        {
+          "path": "word.go",
+          "sha256": "3b0856f8e6bc473e8129c2611dea482201acdef4e62c6f9ea2073c59fa77808e",
+          "bytes": 2656,
+          "blob": "34fba7f2918c1c9453b973031b87a326d3ca4632",
+          "role": "production"
+        },
+        {
+          "path": "wordproperties.go",
+          "sha256": "10136e6c3c8ea619276428d59278e312aa4ce33b2e50d98f3a618f162b3a5864",
+          "bytes": 187876,
+          "blob": "277ca100686a1665c1664f0401bc1c5a8be35601",
+          "role": "production"
+        },
+        {
+          "path": "wordrules.go",
+          "sha256": "7c3ebaf4ed47c37a3e2aa14402b4233ca8d15f3114b48ea0bda183adab268729",
+          "bytes": 8395,
+          "blob": "57a8c683116d59e7b484b51b61e390aa11a716b9",
+          "role": "production"
+        }
+      ]
+    }
+  ],
+  "verified_native_graph": {
+    "proof_artifact": 17626940233,
+    "proof_sha256": "b71441ad88bf44d6d8031cb9460a84f70c1e24afa87dbd419011925afe73f6e2",
+    "original_commit": "f4c2cfe4c7ef54436cc791250bc66cf33dc44c7b",
+    "original_tree": "3b476c5550aa956cbf63fcdca58a849c01fa45bb",
+    "command_production_packages": 89,
+    "without_exact_native_provider": 87,
+    "only_removed": [
+      "github.com/mattn/go-runewidth",
+      "github.com/rivo/uniseg"
+    ],
+    "root_package": "github.com/itchyny/gojq/cmd/gojq",
+    "production_graph_sha256": "c7cb6877b29f7f86765a128ef820b2438a84b98845e99b600abd8fea4b22c30b",
+    "runewidth_eager_position": 79,
+    "spec_order_projection": [
+      [
+        17,
+        "github.com/rivo/uniseg"
+      ],
+      [
+        71,
+        "github.com/mattn/go-isatty"
+      ],
+      [
+        78,
+        "github.com/itchyny/timefmt-go"
+      ],
+      [
+        79,
+        "github.com/mattn/go-runewidth"
+      ],
+      [
+        80,
+        "gopkg.in/yaml.v3"
+      ],
+      [
+        87,
+        "github.com/itchyny/gojq"
+      ],
+      [
+        88,
+        "github.com/itchyny/gojq/cli"
+      ],
+      [
+        89,
+        "github.com/itchyny/gojq/cmd/gojq"
+      ]
+    ]
+  },
+  "runtime_pins": {
+    "runtime_sha256": "70755788243c6c199c7dffb9a98450211a83d3c7998bdc3e37c4448bd68123a3",
+    "data_sha256": "686bd3a8143c4f95172d068c52efd666c2b84e56824583d43fc801fb50bfcc19",
+    "unicode_notice_sha256": {
+      "Unicode-13-notice": "0efaca9742a27a3f5a7f6f2b5c40a1d227295246e2483308bf83e05871fa202a",
+      "Unicode-15-notice": "f7830d126f59d83842565d3dddedc79db4ca978ed52aee0ebcc040ea76a85519"
+    }
+  }
+}
