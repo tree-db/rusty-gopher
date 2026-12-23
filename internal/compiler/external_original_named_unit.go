@@ -18,11 +18,12 @@ type externalOriginalTestGraph struct {
 }
 
 type externalOriginalUnitSelection struct {
-	name        string
-	decl        *ast.FuncDecl
-	primary     *Package
-	external    *Package
-	typedGraphs map[*Package]externalOriginalTestGraph
+	name                  string
+	decl                  *ast.FuncDecl
+	primary               *Package
+	external              *Package
+	typedGraphs           map[*Package]externalOriginalTestGraph
+	coveredDormantImports map[*ast.ImportSpec]*types.PkgName
 }
 
 func (c *Compiler) preserveExternalOriginalTypeGraph(p *Package) {
@@ -85,6 +86,13 @@ func (c *Compiler) planClosedExternalOriginalUnit(tests string, profileOK func()
 			}
 		}
 	}
+	order := c.closedInitPackageOrder(q.external)
+	if len(order) < 2 || order[len(order)-1] != q.external {
+		fail(closedPackageInitFeature, "unable to prove the original external test dependency order")
+	}
+	production := order[:len(order)-1]
+	covered := externalUnitProductionImports(production)
+	shared := map[*ast.ImportSpec]*types.PkgName{}
 	knownHarness := c.omittedUnitHarness
 	retained := 0
 	for _, f := range q.external.Files {
@@ -95,6 +103,10 @@ func (c *Compiler) planClosedExternalOriginalUnit(tests string, profileOK func()
 			}
 			binding := checkedInitImport(q.external, im)
 			if binding != nil && e.omittedUnitHarnessImport(im, binding.Imported().Path()) {
+				continue
+			}
+			if inherited := externalUnitDormantImport(q.external, im, covered); inherited != nil {
+				shared[im] = inherited
 				continue
 			}
 			if binding == nil || !knownHarness[binding.Imported().Path()] ||
@@ -138,19 +150,16 @@ func (c *Compiler) planClosedExternalOriginalUnit(tests string, profileOK func()
 	if retained != 1 {
 		fail(closedPackageInitFeature, "exactly one original external test root must own this startup")
 	}
-	order := c.closedInitPackageOrder(q.external)
-	if len(order) < 2 || order[len(order)-1] != q.external {
-		fail(closedPackageInitFeature, "unable to prove the original external test dependency order")
-	}
-	// The produced package graph runs the established local production
-	// startup proof verbatim. The separate external test package was just
-	// checked to have no unrepresented eager effects.
-	p := c.planExplicitScalarInit(order[:len(order)-1], "omit", profileOK)
+	// The imports above reserve no runtime permission. A repeated exact
+	// package load contributes its original initializer through production,
+	// and only that independently admitted complete plan can authorize it.
+	p := c.planExplicitScalarInit(production, "omit", profileOK)
 	if p == nil {
 		c.bad(q.decl.Pos(), closedPackageInitFeature, "full library initializer graph is not admitted for the selected external unit")
 	}
 	p.externalTestOnly = true
 	c.closedPackageInit = p
+	q.coveredDormantImports = shared
 	for _, item := range p.units {
 		e := Emitter{c: c, p: item.pkg}
 		for _, f := range item.pkg.Files {
@@ -160,4 +169,53 @@ func (c *Compiler) planClosedExternalOriginalUnit(tests string, profileOK func()
 	for _, f := range q.external.Files {
 		(Emitter{c: c, p: q.external, test: true}).checkClosedInitSiblingOrder(f)
 	}
+}
+
+// Use physical production import bindings, not path text or a transitive
+// importer assumption. The production startup checker still validates each
+// actual declaration before any of these external aliases can reach emission.
+func externalUnitProductionImports(production []*Package) map[*types.Package]bool {
+	covered := map[*types.Package]bool{}
+	for _, p := range production {
+		imported := map[*types.Package]bool{}
+		for _, dep := range p.Type.Imports() {
+			imported[dep] = true
+		}
+		for _, f := range p.Files {
+			for _, im := range f.Imports {
+				if binding := checkedInitImport(p, im); binding != nil && binding.Pkg() == p.Type &&
+					imported[binding.Imported()] {
+					covered[binding.Imported()] = true
+				}
+			}
+		}
+	}
+	return covered
+}
+
+func externalUnitDormantImport(p *Package, im *ast.ImportSpec, covered map[*types.Package]bool) *types.PkgName {
+	binding := checkedInitImport(p, im)
+	if binding == nil || im.Name != nil && (im.Name.Name == "_" || im.Name.Name == ".") ||
+		binding.Pkg() != p.Type || !covered[binding.Imported()] {
+		return nil
+	}
+	for _, o := range p.Info.Uses {
+		if o == binding {
+			return nil
+		}
+	}
+	return binding
+}
+
+// The source import and the full Go type graph remain intact. This is a
+// no-Rust-use edge only for the selected external test, after a real startup
+// plan covered the same package load exactly once.
+func (e Emitter) coveredExternalUnitImport(im *ast.ImportSpec, path string) bool {
+	q, init := e.c.externalOriginalUnit, e.c.closedPackageInit
+	if q == nil || init == nil || !init.externalTestOnly || !e.test || e.p != q.external {
+		return false
+	}
+	binding := q.coveredDormantImports[im]
+	return binding != nil && binding == checkedInitImport(e.p, im) &&
+		binding.Imported().Path() == path
 }

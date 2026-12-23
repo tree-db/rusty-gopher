@@ -72,3 +72,44 @@ func TestOther(t *testing.T) { if helper() < 0 { t.Error("value") } }
 		t.Fatalf("dishonest selected root receipt: %#v", manifest)
 	}
 }
+
+// The same string path is not an initialization witness. These objects are
+// checked-binding metadata only; no refused Go program is translated or run.
+func TestExternalUnitSharesOnlyDormantOwnedPhysicalImport(t *testing.T) {
+	primary := types.NewPackage("example.invalid/library", "library")
+	testPkg := types.NewPackage("example.invalid/library_test", "library_test")
+	first := types.NewPackage("example.invalid/shared", "shared")
+	lookalike := types.NewPackage("example.invalid/shared", "shared")
+	prodSpec, testSpec := &ast.ImportSpec{}, &ast.ImportSpec{}
+	prodBind := types.NewPkgName(token.NoPos, primary, "shared", first)
+	testBind := types.NewPkgName(token.NoPos, testPkg, "shared", first)
+	primary.SetImports([]*types.Package{first})
+	prod := &Package{Type: primary, Info: &types.Info{
+		Implicits: map[ast.Node]types.Object{prodSpec: prodBind},
+	}, Files: []*ast.File{{Imports: []*ast.ImportSpec{prodSpec}}}}
+	test := &Package{Type: testPkg, Info: &types.Info{
+		Implicits: map[ast.Node]types.Object{testSpec: testBind},
+		Uses: map[*ast.Ident]types.Object{},
+	}}
+	covered := externalUnitProductionImports([]*Package{prod})
+	if got := externalUnitDormantImport(test, testSpec, covered); got != testBind {
+		t.Fatalf("exact repeated dormant import was not inherited: %v", got)
+	}
+	test.Info.Implicits[testSpec] = types.NewPkgName(token.NoPos, testPkg, "shared", lookalike)
+	if got := externalUnitDormantImport(test, testSpec, covered); got != nil {
+		t.Fatal("equal import path must not substitute an unproven checked package")
+	}
+	test.Info.Implicits[testSpec] = testBind
+	test.Info.Uses[ast.NewIdent("shared")] = testBind
+	if got := externalUnitDormantImport(test, testSpec, covered); got != nil {
+		t.Fatal("live alias needs its own runtime operations")
+	}
+	test.Info.Uses = nil
+	for _, alias := range []string{"_", "."} {
+		testSpec.Name = ast.NewIdent(alias)
+		test.Info.Defs = map[*ast.Ident]types.Object{testSpec.Name: types.NewPkgName(token.NoPos, testPkg, alias, first)}
+		if got := externalUnitDormantImport(test, testSpec, covered); got != nil {
+			t.Fatal("blank and dot imports are outside this inherited-use role")
+		}
+	}
+}
