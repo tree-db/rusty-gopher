@@ -28,6 +28,22 @@ type stockExternalOriginalFMAInputs struct {
 	tableCalls map[*ast.CallExpr]*types.Func
 }
 
+// Keep one table owner through collection and emission. The legacy rune
+// table collector accepts only literal leaves; this exact selected slot
+// instead has a checked eager math initializer and a private range-only
+// use in the original retained root.
+func (q *stockExternalMathPlan) ownsOriginalFMATable(p *Package, v *types.Var, spec *ast.ValueSpec) bool {
+	if q == nil || q.pkg != p || p == nil || p.Type == nil || p.Info == nil || q.fma == nil ||
+		v == nil || spec == nil || len(spec.Names) != 1 || len(spec.Values) != 1 ||
+		p.Info.Defs[spec.Names[0]] != v || v.Pkg() != p.Type || v.Parent() != p.Type.Scope() {
+		return false
+	}
+	f, t := q.fma, q.tables[v]
+	return t != nil && f.table == t && t.variable == v && t.spec == spec && t.literal == ast.Unparen(spec.Values[0]) &&
+		f.root == q.root && q.functions[f.root] && f.loop != nil && q.ranges[f.loop] == t &&
+		len(q.order) == 1 && q.order[0] == t
+}
+
 func externalFMAUse(info *types.Info, expr ast.Expr, v *types.Var) bool {
 	id, _ := ast.Unparen(expr).(*ast.Ident)
 	return id != nil && v != nil && info.Uses[id] == v

@@ -40,7 +40,7 @@ func TestNeutral(t *testing.T) {
 	plan := func(src string) *stockExternalMathPlan {
 		t.Helper()
 		fs := token.NewFileSet()
-		file, err := parser.ParseFile(fs, "table.go", src, parser.ParseComments|parser.SkipObjectResolution)
+		file, err := parser.ParseFile(fs, "table_test.go", src, parser.ParseComments|parser.SkipObjectResolution)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -69,12 +69,42 @@ func TestNeutral(t *testing.T) {
 		}
 		c := &Compiler{heapProfileName: heapMode, standardMathPredicates: true, fs: fs}
 		got, _ := c.planStockExternalMath(p, math, root)
+		if got != nil && got.fma != nil {
+			c.pkgs = map[string]*Package{pkg.Path(): p}
+			old := *c
+			func() {
+				defer func() {
+					r, ok := recover().(Reject)
+					if !ok || r.Code != "test-rune-table" {
+						t.Fatalf("unowned call-valued fixture must still reach legacy refusal: %#v", r)
+					}
+				}()
+				old.collectTestRuneRows()
+			}()
+			c.stockExternalMath = got
+			c.collectTestRuneRows()
+			if c.testRuneTables[got.fma.table.variable] || c.floatTestRows {
+				t.Fatal("selected external fixture also entered the legacy binary64 table ABI")
+			}
+		}
 		return got
 	}
 	q := plan(source)
 	if q == nil || q.fma == nil || q.fma.direct == q.fma.portable || !q.fma.aliasFirst ||
 		q.fma.used || len(q.order) != 1 || len(q.order[0].literal.Elts) != 2 || len(q.ranges) != 1 {
 		t.Fatal("original-shaped numerical comparator did not keep a separate pure function slot and range")
+	}
+	table := q.fma.table
+	if !q.ownsOriginalFMATable(q.pkg, table.variable, table.spec) {
+		t.Fatal("selected stock FMA table was not given its sole external renderer")
+	}
+	copySpec := *table.spec
+	copyPackage := *q.pkg
+	if q.ownsOriginalFMATable(q.pkg, table.variable, &copySpec) ||
+		q.ownsOriginalFMATable(&copyPackage, table.variable, table.spec) ||
+		q.ownsOriginalFMATable(q.pkg, q.fma.alias, table.spec) ||
+		((*stockExternalMathPlan)(nil)).ownsOriginalFMATable(q.pkg, table.variable, table.spec) {
+		t.Fatal("unowned table, package, alias, or inactive plan gained the external handoff")
 	}
 	for _, bad := range []string{
 		strings.Replace(source, "retained(c.x,c.y,c.z)", "retained(c.y,c.x,c.z)", 1),

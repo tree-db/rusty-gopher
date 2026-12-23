@@ -1,4 +1,4 @@
-name: Original stock byte Replacer
+name: Original stock string replacements
 on:
   pull_request:
     paths:
@@ -17,7 +17,11 @@ on:
   workflow_dispatch:
     inputs:
       original_stock_byte_replacer:
-        description: Replay one unchanged Go strings Example and two distinct byte controls
+        description: Replay unchanged ExampleNewReplacer and two distinct byte controls
+        default: false
+        type: boolean
+      original_stock_string_replace:
+        description: Replay unchanged ExampleReplace, ExampleReplaceAll and ExampleMap with separate controls
         default: false
         type: boolean
 
@@ -29,8 +33,8 @@ concurrency:
 
 jobs:
   original-stock-byte-replacer:
-    name: Optional / original strings.ExampleNewReplacer
-    if: ${{ (github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-byte-replacer' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.original_stock_byte_replacer) }}
+    name: Optional / selected original strings replacement roots
+    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'coverage/qualify-original-stock-byte-replacer' || github.head_ref == 'coverage/qualify-original-stock-string-replace') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (inputs.original_stock_byte_replacer || inputs.original_stock_string_replace)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 24
     env:
@@ -68,6 +72,9 @@ jobs:
         shell: bash
         env:
           COMPILER_SHA256: ${{ steps.compiler.outputs.sha256 }}
+          PROOF_BRANCH: ${{ github.head_ref }}
+          MANUAL_BYTE_REPLACER: ${{ inputs.original_stock_byte_replacer }}
+          MANUAL_STRING_REPLACE: ${{ inputs.original_stock_string_replace }}
         run: |
           set -euo pipefail
           cd "$GITHUB_WORKSPACE"
@@ -90,7 +97,7 @@ jobs:
           9507669c772c0201b00a08506b61579b58c9701664a4c416ebbed833394a5889  scripts/verify/verify-stock-immediate-fresh-receiver.py
           74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
           e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
-          0f7492c8df9b82b6f38b5cbda6ead95d4f6eba5852297471003c0b60a33d2271  scripts/verify/verify-stock-byte-replacer.py
+          7198b824972da303ff54ee709386a417ba28b045f9b94e9121a73d67e0940d3c  scripts/verify/verify-stock-byte-replacer.py
           PINS
           while read -r hash path; do
             [[ "$hash" =~ ^[a-f0-9]{64}$ && -f "$path" && ! -L "$path" && "$(stat -c '%h' -- "$path")" == 1 ]]
@@ -99,9 +106,26 @@ jobs:
             printf 'script_blob=%s %s\n' "$blob" "$path" >>"$archive/PROVENANCE.txt"
           done <"$archive/HELPERS.sha256"
           sha256sum --strict --check "$archive/HELPERS.sha256"
+          family=byte-replacer
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              case "$PROOF_BRANCH" in
+                coverage/qualify-original-stock-byte-replacer) ;;
+                coverage/qualify-original-stock-string-replace) family=replace ;;
+                *) exit 64 ;;
+              esac ;;
+            workflow_dispatch)
+              case "$MANUAL_BYTE_REPLACER:$MANUAL_STRING_REPLACE" in
+                true:false) ;;
+                false:true) family=replace ;;
+                *) printf '%s\n' 'Select exactly one original strings scope.' >&2; exit 64 ;;
+              esac ;;
+            *) exit 64 ;;
+          esac
+          printf 'strings_family=%s\n' "$family" >>"$archive/PROVENANCE.txt"
           status=0
           timeout --signal=TERM --kill-after=5s 640s python3 -IB scripts/verify/verify-stock-byte-replacer.py \
-            --binary "$compiler" --evidence "$archive/proof" \
+            --family "$family" --binary "$compiler" --evidence "$archive/proof" \
             >"$capture/driver.stdout" 2>"$capture/driver.stderr" || status=$?
           printf '%s\n' "$status" >"$archive/driver.exit-status"
           python3 -IB - "$capture" "$archive" <<'PY'
