@@ -944,6 +944,7 @@ func Run() (exit int) {
 	})
 	testFixtures := f.String("test-fixtures", "", "snapshot one flat fixture directory under the selected test package")
 	closedSharedValueUnits := f.Bool("closed-shared-scalar-slice-tests", false, "qualify selected unit files for a closed shared scalar slice record")
+	closedSharedExternal := f.Bool("closed-shared-scalar-slice-external-example", false, "also select the complete closed external Example of the same value-record family")
 	out := f.String("out", "", "new output directory")
 	appendProfile := f.String("append-profile", "", "explicit Go heap-capacity profile (go1.26.3-linux-amd64-v1-heap; -noinline opts into returned rune-byte capacities; -purego selects original pure-Go build variants)")
 	mode := f.String("postprocess", "fix", "fix (default), check, fmt, or none")
@@ -1082,6 +1083,9 @@ func Run() (exit int) {
 	}
 	var c *Compiler
 	loadTests := *tests
+	if *closedSharedExternal&&!*closedSharedValueUnits {
+		fail(closedSharedValueUnitLoadMode,"external Example selection requires the explicit shared scalar slice unit profile")
+	}
 	if *closedSharedValueUnits {
 		if *tests != "unit" || *selector == "" || len(testFiles) == 0 || *layout != "legacy" ||
 			len(stockDependencies)+len(exampleNames)+len(omittedUnits)+len(omittedExamples) != 0 || entryFile != "" || *stockStdlib || *appendProfile != "" || *testFixtures != "" ||
@@ -1125,7 +1129,7 @@ func Run() (exit int) {
 	}
 	c.benchmarkN = *bench
 	if *closedSharedValueUnits {
-		c.selectClosedSharedValueUnitFiles(*selector, testFiles)
+		c.selectClosedSharedValueUnitFiles(*selector, testFiles, *closedSharedExternal)
 	} else if *tests == "unit" {
 		c.selectUnitFiles(*selector, testFiles)
 	}
@@ -7392,9 +7396,19 @@ func (c *Compiler) emit() {
 				case *ast.FuncDecl:
 					if q := c.closedSharedValueUnit; q != nil {
 						if ready := q.leaves[d]; ready.code != "" {
-							body.WriteString(ready.code)
+							if d==q.externalRoot {
+								fn,_:=p.Info.Defs[d.Name].(*types.Func)
+								ex,ok:=c.testExamples[fn]
+								if !ok {c.bad(d.Pos(),closedSharedValueUnitLoadMode,"selected external source lost its ordinary runnable Example expectation")}
+								body.WriteString("#[test]\nfn "+name(d.Name.Name)+"() {\n"+wrapGoExampleBody(ready.code,ex)+"}\n")
+							} else {
+								body.WriteString(ready.code)
+							}
 							if ready.privateSymbol != "" {
 								internalNames = append(internalNames, ready.privateSymbol)
+							}
+							if ready.extraPrivateSymbol!="" {
+								internalNames = append(internalNames,ready.extraPrivateSymbol)
 							}
 							continue
 						}
@@ -7701,10 +7715,20 @@ func (c *Compiler) emit() {
 						if c.isNativeXMLFile(f) || c.isNativeMutexFile(f) { continue }
 						for _, raw := range d.Specs {
 							a := raw.(*ast.TypeSpec)
-							if q := c.closedSharedValueUnit; q != nil && q.decl == a {
-								body.WriteString(q.layout.rustDecl(q.symbol))
-								internalNames = append(internalNames, q.symbol)
-								continue
+							if q := c.closedSharedValueUnit; q != nil {
+								if q.decl == a {
+									body.WriteString(q.layout.rustDecl(q.symbol))
+									internalNames = append(internalNames, q.symbol)
+									if q.byteLayout!=nil {
+										body.WriteString(q.byteLayout.rustDecl(q.byteSymbol))
+										internalNames=append(internalNames,q.byteSymbol)
+									}
+									continue
+								}
+								if q.externalRecordSpec==a {
+									body.WriteString(q.externalRecordCode)
+									continue
+								}
 							}
 							if p := c.fixedCPUPool; p != nil && a == p.recordSpec { continue }
 							if code := e.stockWriterToObserverDeclaration(a); code != "" {

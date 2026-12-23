@@ -416,6 +416,7 @@ def qualify(opt, sessions):
                 put(out, "author/" + profile + ".rustc-dep-info", depinfo)
                 author_out = run("author-run-"+profile, [awbin], clean, direct)
                 assert author_out == expected_witness
+                assert frozen_project(crate) == frozen_project(archive) == frozen and not source.exists()
                 state["author"][profile] = {"stdout_sha256": sha(author_out), "binary_sha256": sha(awbin.read_bytes()),
                                             "dependency_sha256": sha(depinfo), "physical_rust_leaves": 4}
         state["phase"] = "whole-original-list-pass"
