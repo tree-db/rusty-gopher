@@ -692,7 +692,19 @@ func(l *irASTLower) builtin(n *ast.CallExpr,b *types.Builtin,want int,op IROp)[]
     first:=0
     if b.Name()=="make"||b.Name()=="new"{first=1}
     if len(n.Args)<first{l.bad(n,"builtin type operand missing")}
-    for _,a:=range n.Args[first:]{args=append(args,l.single(a))}
+    for _,a:=range n.Args[first:]{
+        // The Go checker permits print/println(f()) when f returns
+        // multiple values. Evaluate the sole tuple once and forward
+        // the actual values exactly as an ordinary multi-result call.
+        if len(n.Args)==1&&(b.Name()=="print"||b.Name()=="println"){
+            if tuple,ok:=l.p.Info.TypeOf(a).(*types.Tuple);ok{
+                values:=l.expr(a,tuple.Len())
+                if len(values)!=tuple.Len(){l.bad(a,"checked print tuple arity changed")}
+                args=append(args,values...);continue
+            }
+        }
+        args=append(args,l.single(a))
+    }
     if op==IRCall{
         switch b.Name(){
         case "len":op=IRLen

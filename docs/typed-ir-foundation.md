@@ -27,7 +27,8 @@ general CFG dispatch; structured readable reconstruction is a future
 backend transformation, not an admission rule.
 
 Initial restrictions are intentionally explicit: one canonical local main module
-(uncompiled external source dependencies and local overlays refuse, rather than
+(uncompiled external source dependencies, local overlays and alternate module
+files refuse, rather than
 reading a different module or disk snapshot); no translated tests,
 nonzero package initializers or init functions, foreign code, embedded
 data, concurrency, general pointer/slice/map/struct memory, interfaces,

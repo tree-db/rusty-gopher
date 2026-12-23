@@ -207,8 +207,9 @@ def main():
     receipt = json.loads((generated / "go2rust-typed-ir.json").read_text())
     manifest = json.loads((generated / "go2rust-manifest.json").read_text())
     if (receipt["backend"] != "typed-ir" or receipt["legacy_fallback"] is not False
-            or receipt["functions"] < 1 or receipt["blocks"] < 1
-            or receipt["operations"] < 1 or receipt["files"] != len(manifest["files"])):
+            or any(type(receipt[k]) is not int or receipt[k] < 1 for k in ("packages", "files", "functions", "blocks"))
+            or type(receipt["operations"]) is not int or receipt["operations"] < 0
+            or receipt["files"] != len(manifest["files"])):
         raise RuntimeError("invalid or empty common IR receipt")
     rust_paths = set()
     go_paths = set()

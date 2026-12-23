@@ -85,14 +85,33 @@ func typedIRGoCommandOutput(cmd *exec.Cmd,operation string)([]byte,error){
 
 // GOFLAGS is the effective Go setting (including a persisted GOENV).
 // Go's quoted flag values can contain spaces; recognize a leading
-// overlay flag even when its whole argument is quoted. Reject rather
-// than parse physical bytes selected by a different source layer.
-func typedIRHasOverlay(flags string)bool{
-	for _,field:=range strings.Fields(flags){
-		x:=strings.Trim(field,"'\"")
-		if x=="-overlay"||x=="--overlay"||strings.HasPrefix(x,"-overlay=")||strings.HasPrefix(x,"--overlay="){return true}
+// source-overlay or alternate-manifest flag even when its argument is
+// quoted. Reject rather than parse bytes selected by different metadata.
+func typedIRHasAlternateSourceMetadata(flags string)(bool,error){
+	// Same word boundaries as Go's cmd/internal/quoted.Split:
+	// ASCII whitespace, a quoted whole word only at its start, no
+	// backslash interpretation. This is a flag-name check, not a
+	// general shell lexer.
+	space:=func(c byte)bool{return c==' '||c=='\t'||c=='\r'||c=='\n'}
+	for i:=0;i<len(flags);{
+		for i<len(flags)&&space(flags[i]){i++}
+		if i==len(flags){break}
+		var word string
+		if flags[i]=='\''||flags[i]=='"'{
+			quote:=flags[i];i++;start:=i
+			for i<len(flags)&&flags[i]!=quote{i++}
+			if i==len(flags){return false,fmt.Errorf("malformed quoted effective GOFLAGS")}
+			word=flags[start:i];i++
+		}else{
+			start:=i
+			for i<len(flags)&&!space(flags[i]){i++}
+			word=flags[start:i]
+		}
+		name:=word
+		if eq:=strings.IndexByte(name,'=');eq>=0{name=name[:eq]}
+		switch name{case "-overlay","--overlay","-modfile","--modfile":return true,nil}
 	}
-	return false
+	return false,nil
 }
 func typedIRListOutput(root,flags string,args ...string)([]byte,error){
 	cmd:=typedIRGoCommand(root,args...)
@@ -126,7 +145,9 @@ func loadTypedIR(src,selector string)(*IRProgram,error){
 	if err!=nil{return nil,err}
 	var environment struct{GOARCH,GOFLAGS string}
 	if err=json.Unmarshal(raw,&environment);err!=nil{return nil,err}
-	if typedIRHasOverlay(environment.GOFLAGS){return nil,fmt.Errorf("typed-ir source overlays are not yet supported")}
+	alternate,err:=typedIRHasAlternateSourceMetadata(environment.GOFLAGS)
+	if err!=nil{return nil,err}
+	if alternate{return nil,fmt.Errorf("typed-ir source overlays and alternate module files are not yet supported")}
 	sizes:=types.SizesFor("gc",environment.GOARCH)
 	if sizes==nil{return nil,fmt.Errorf("unknown Go target architecture %s",environment.GOARCH)}
 	intBits:=int(sizes.Sizeof(types.Typ[types.Int])*8)
