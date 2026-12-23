@@ -14,6 +14,8 @@ type nativeOriginalStringsBindings struct {
 	effects  *nativeOriginalStringsEffects
 	trim     *nativeStockTrimUnit
 	trimInit *nativeOriginalStringsInit
+	split    *nativeStockSplitUnit
+	splitInit *nativeOriginalStringsInit
 	physical map[*ast.ImportSpec]*types.PkgName
 	live     map[*ast.Ident]types.Object
 	repeats  map[*ast.CallExpr]*types.Func

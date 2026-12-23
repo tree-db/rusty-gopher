@@ -26,17 +26,21 @@ on:
         description: Replay unchanged stock strings.TestTrim
         default: false
         type: boolean
+      original_stock_strings_split:
+        description: Replay unchanged stock strings.TestSplit and TestSplitAfter
+        default: false
+        type: boolean
 
 permissions:
   contents: read
 concurrency:
-  group: original-stock-strings-replacer-${{ github.event.pull_request.number || github.ref }}${{ github.event_name == 'workflow_dispatch' && ((inputs.original_stock_strings_replacer != inputs.original_stock_strings_trim) && (inputs.original_stock_strings_trim && '-trim' || '-replacer') || '-invalid') || '' }}
+  group: original-stock-strings-replacer-${{ github.event.pull_request.number || github.ref }}${{ github.event_name == 'workflow_dispatch' && ((inputs.original_stock_strings_replacer && !inputs.original_stock_strings_trim && !inputs.original_stock_strings_split) && '-replacer' || (!inputs.original_stock_strings_replacer && inputs.original_stock_strings_trim && !inputs.original_stock_strings_split) && '-trim' || (!inputs.original_stock_strings_replacer && !inputs.original_stock_strings_trim && inputs.original_stock_strings_split) && '-split' || '-invalid') || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   original-stock-strings-replacer:
     name: Optional / original stock strings selected unit
-    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'coverage/qualify-original-stock-strings-replacer' || github.head_ref == 'coverage/qualify-original-stock-strings-trim') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.original_stock_strings_replacer != inputs.original_stock_strings_trim)) }}
+    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'coverage/qualify-original-stock-strings-replacer' || github.head_ref == 'coverage/qualify-original-stock-strings-trim' || github.head_ref == 'coverage/qualify-original-stock-strings-split') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && ((inputs.original_stock_strings_replacer && !inputs.original_stock_strings_trim && !inputs.original_stock_strings_split) || (!inputs.original_stock_strings_replacer && inputs.original_stock_strings_trim && !inputs.original_stock_strings_split) || (!inputs.original_stock_strings_replacer && !inputs.original_stock_strings_trim && inputs.original_stock_strings_split))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -55,7 +59,8 @@ jobs:
       GOSUMDB: 'off'
       RUSTUP_TOOLCHAIN: '1.93.1'
       STOCK_TRIM: ${{ github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-strings-trim' || github.event_name == 'workflow_dispatch' && inputs.original_stock_strings_trim }}
-      STOCK_SCOPE: ${{ (github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-strings-trim' || github.event_name == 'workflow_dispatch' && inputs.original_stock_strings_trim) && 'original-stock-strings-trim' || 'original-stock-strings-replacer' }}
+      STOCK_SPLIT: ${{ github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-strings-split' || github.event_name == 'workflow_dispatch' && inputs.original_stock_strings_split }}
+      STOCK_SCOPE: ${{ (github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-strings-split' || github.event_name == 'workflow_dispatch' && inputs.original_stock_strings_split) && 'original-stock-strings-split' || ((github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-strings-trim' || github.event_name == 'workflow_dispatch' && inputs.original_stock_strings_trim) && 'original-stock-strings-trim' || 'original-stock-strings-replacer') }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -97,7 +102,7 @@ jobs:
           7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
           0f793f3d2867053edefdf8c53ea47433a4529fba08a519a8bbf409d470be99fa  scripts/verify/verify-stock-append-float.py
           90589a16701b003d5325701d1a5f8d5533c8ca418546964d96735fa36ef00aa6  scripts/verify/private-replay-sessions.py
-          a888125b342e9df5e1a041744647da3c95b65875d4d75aa4bb184974bd7cac45  scripts/verify/verify-stock-external-strings.py
+          bea1610c591dbcd8927a44ef46f9d1ed79deb8b47bacc707e5f253192aa50ae9  scripts/verify/verify-stock-external-strings.py
           9507669c772c0201b00a08506b61579b58c9701664a4c416ebbed833394a5889  scripts/verify/verify-stock-immediate-fresh-receiver.py
           ec19de213d741d5e1052b7b800b52144d2a6cf287bf1d8f68c3c87789dffab3c  scripts/verify/verify-stock-native-exp-examples.py
           74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
@@ -110,28 +115,73 @@ jobs:
             printf 'script_blob=%s %s\n' "$blob" "$path" >>"$archive/PROVENANCE.txt"
           done <"$archive/HELPERS.sha256"
           sha256sum --strict --check "$archive/HELPERS.sha256"
-          case "$STOCK_TRIM" in
-            true) selected_root=TestTrim ;;
-            false) selected_root=TestReplacer ;;
+          case "$STOCK_SPLIT" in
+            true|false) ;;
             *) exit 2 ;;
           esac
-          status=0
-          timeout --signal=TERM --kill-after=5s 390s python3 -IB scripts/verify/verify-stock-external-strings.py \
-            --binary "$compiler" --compiler-sha "$COMPILER_SHA256" --evidence "$archive/proof" \
-            --cleanup-marker "$capture/children-reaped" --root "$selected_root" \
-            >"$capture/driver.stdout" 2>"$capture/driver.stderr" || status=$?
-          printf '%s\n' "$status" >"$archive/driver.exit-status"
-          [[ -f "$capture/children-reaped" && ! -L "$capture/children-reaped" ]]
-          printf '%s\n' 'private-replay-child-sessions-reaped-v1' | cmp -s -- "$capture/children-reaped" -
-          cp -- "$capture/children-reaped" "$archive/CHILDREN-REAPED"
-          python3 -IB - "$capture" "$archive" <<'PY'
+          if [[ "$STOCK_SPLIT" == true ]]; then
+            status=0
+            printf 'root\texit\tcustody\n' >"$archive/ROOTS.tsv"
+            # Two real roots, one compiler, with time reserved for final
+            # archive sealing. Never publish an unreaped child's tree.
+            for selected_root in TestSplit TestSplitAfter; do
+              active="$capture/$selected_root"
+              kept="$archive/$selected_root"
+              mkdir -- "$active" "$kept"
+              child=0
+              timeout --signal=TERM --kill-after=5s 199s python3 -IB scripts/verify/verify-stock-external-strings.py \
+                --binary "$compiler" --compiler-sha "$COMPILER_SHA256" --evidence "$active/proof" \
+                --cleanup-marker "$active/children-reaped" --root "$selected_root" \
+                >"$active/driver.stdout" 2>"$active/driver.stderr" || child=$?
+              if [[ -f "$active/children-reaped" && ! -L "$active/children-reaped" &&
+                    "$(stat -c '%h' -- "$active/children-reaped")" == 1 ]] &&
+                 printf '%s\n' 'private-replay-child-sessions-reaped-v1' | cmp -s -- "$active/children-reaped" -; then
+                cp -- "$active/children-reaped" "$kept/CHILDREN-REAPED"
+                if [[ -d "$active/proof" && ! -L "$active/proof" ]]; then
+                  mv -T -- "$active/proof" "$kept/proof"
+                fi
+                for stream in driver.stdout driver.stderr; do
+                  file="$active/$stream"
+                  [[ -f "$file" && ! -L "$file" && "$(stat -c '%h' -- "$file")" == 1 ]]
+                  if [[ "$(stat -c '%s' -- "$file")" -le 131072 ]]; then
+                    cp -- "$file" "$kept/$stream"
+                  else
+                    printf '%s\n' 'outer stream exceeds 128 KiB' >"$kept/$stream.omitted"
+                  fi
+                done
+                custody=reaped
+              else
+                custody=not-reaped
+                if [[ "$child" == 0 ]]; then child=125; fi
+              fi
+              printf '%s\t%s\t%s\n' "$selected_root" "$child" "$custody" >>"$archive/ROOTS.tsv"
+              if [[ "$status" == 0 && "$child" != 0 ]]; then status="$child"; fi
+            done
+          else
+            case "$STOCK_TRIM" in
+              true) selected_root=TestTrim ;;
+              false) selected_root=TestReplacer ;;
+              *) exit 2 ;;
+            esac
+            status=0
+            timeout --signal=TERM --kill-after=5s 390s python3 -IB scripts/verify/verify-stock-external-strings.py \
+              --binary "$compiler" --compiler-sha "$COMPILER_SHA256" --evidence "$archive/proof" \
+              --cleanup-marker "$capture/children-reaped" --root "$selected_root" \
+              >"$capture/driver.stdout" 2>"$capture/driver.stderr" || status=$?
+            printf '%s\n' "$status" >"$archive/driver.exit-status"
+            [[ -f "$capture/children-reaped" && ! -L "$capture/children-reaped" ]]
+            printf '%s\n' 'private-replay-child-sessions-reaped-v1' | cmp -s -- "$capture/children-reaped" -
+            cp -- "$capture/children-reaped" "$archive/CHILDREN-REAPED"
+          fi
+          python3 -IB - "$capture" "$archive" "$STOCK_SPLIT" <<'PY'
           import os
           from pathlib import Path
           import stat
           import sys
 
-          capture, archive = map(Path, sys.argv[1:])
-          for name in ("driver.stdout", "driver.stderr"):
+          capture, archive = map(Path, sys.argv[1:3])
+          streams = () if sys.argv[3] == "true" else ("driver.stdout", "driver.stderr")
+          for name in streams:
               with os.fdopen(os.open(capture / name, os.O_RDONLY | os.O_NOFOLLOW), "rb") as file:
                   before = os.fstat(file.fileno())
                   assert stat.S_ISREG(before.st_mode) and before.st_nlink == 1
