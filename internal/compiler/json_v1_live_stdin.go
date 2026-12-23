@@ -98,6 +98,9 @@ func (c *Compiler) jsonV1LiveReaderRuntime(rt []byte) []byte {
 	if len(c.jsonV1StdinImports) == 0 {
 		return rt
 	}
+	if c.nativeBufioLiveJSONIdentity() {
+		return jsonV1LiveSharedBufioReader(rt)
+	}
 	s := replaceJSONV1Live(string(rt),
 		"pub struct Reader(Option<Rc<dyn Fn(Slice<u8>) -> ReadResult>>);",
 		"pub struct Reader(Option<Rc<dyn Fn(Slice<u8>) -> ReadResult>>, Option<crate::go_live_input_file::LiveInputFile>);")
@@ -131,4 +134,18 @@ func (c *Compiler) jsonV1NumberedRuntimeForSource(top *strings.Builder, r []byte
 	s := replaceJSONV1Live(string(r), "    window: RecordDecoder,", "    window: NumberedWindow,")
 	s = replaceJSONV1Live(s, "window: RecordDecoder::new(input),", "window: NumberedWindow::Closed(RecordDecoder::new(input)),")
 	return append([]byte(s), jsonV1LiveInputWindow...)
+}
+
+func jsonV1LiveSharedBufioReader(rt []byte) []byte {
+	s := replaceJSONV1Live(string(rt), "fn is_eof(err: &GError)", "pub(crate) fn is_eof(err: &GError)")
+	// A Go Reader has only one concrete identity. The File or Bufio object
+	// fits the same downcastable slot; wrapping in Bufio doesn't make the
+	// outer reader a File even though its underlying input is one.
+	bridge := replaceJSONV1Live(string(jsonV1LiveInputIO),
+		"Self(Some(std::rc::Rc::new(move |dst: Slice<u8>| {",
+		"Self::from_fn(move |dst: Slice<u8>| {")
+	bridge = replaceJSONV1Live(bridge, "})), Some(file))", "}).with_identity(file)")
+	bridge = replaceJSONV1Live(bridge, "self.1.clone()",
+		"self.identity::<crate::go_live_input_file::LiveInputFile>().cloned()")
+	return append([]byte(s), bridge...)
 }
