@@ -27,6 +27,7 @@ SHAPE = {
     "internal/compiler/runtime/native_runewidth_source.json",
     "internal/compiler/runtime/go_runewidth.rs",
     "internal/compiler/runtime/go_runewidth_data.rs",
+    "internal/compiler/string_runtime.go",
     "licenses/runewidth.go",
     "licenses/gojq-runewidth/go-runewidth-MIT",
     "licenses/gojq-runewidth/uniseg-MIT",
@@ -157,13 +158,131 @@ def ordered_graph(rows, provider_pin):
     return order
 
 
+BRIDGE_RUST = {"bridge_main.rs", "go_string.rs", "go_native_runewidth.rs",
+               "go_runewidth_core.rs", "go_runewidth_data.rs"}
+BRIDGE_OTHER = {"go2rust-native-runewidth.json", "LICENSE-Go", "PATENTS-Go",
+                *("licenses/native-runewidth/" + n for n in (
+                    "go-runewidth-MIT", "uniseg-MIT", "Unicode-13-notice", "Unicode-15-notice"))}
+BRIDGE_GO = """package main
+
+import (
+    "fmt"
+    "os"
+    "github.com/mattn/go-runewidth"
+)
+
+func main() {
+    if err := os.Setenv("LC_ALL", os.Args[1]); err != nil {
+        panic(err)
+    }
+    input := "■㈱の世界①界"
+    for _, offset := range []int{0, 18, 19, 20, 21} {
+        fmt.Printf("%d %d\\n", offset, runewidth.StringWidth(input[:offset]))
+    }
+}
+"""
+
+
+def verify_prepared_bridge(runner, go, rustc, donor, env, work, ev, prepared):
+    # Disjoint from original GoJQ native test results. The compiler produced
+    # this bridge, including the original cli/error.go:165 expression; only
+    # the bounded direct launcher and the comparison cases are authored.
+    names = {"src/" + n for n in BRIDGE_RUST} | BRIDGE_OTHER
+    assert prepared.resolve(strict=True) == prepared
+    tree = tuple(prepared.rglob("*"))
+    assert all(not p.is_symlink() for p in tree)
+    assert {p.relative_to(prepared).as_posix() for p in tree if not p.is_dir()} == names
+    files = {p: exact_live_leaf(prepared, p, 32 * 1024) for p in names}
+    source = json.loads(files["go2rust-native-runewidth.json"])
+    assert source["direct_checked_calls"] == 1 and source["full_go_package_ordinal"] == 79
+    archived = ev / "prepared-bridge"
+    archived.mkdir(mode=0o700)
+    for name, body in sorted(files.items()):
+        (archived / name).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        runner.put(archived, name, body)
+
+    (work / "neutral").mkdir(mode=0o700)
+    native_src = work / "bridge-native.go"
+    native_src.write_text(BRIDGE_GO, encoding="utf-8")
+    runner.put(ev, "bridge-native.go.source", native_src.read_bytes())
+    native = work / "go-bridge"
+    compiler_env = {"PATH": "/usr/bin:/bin", "HOME": env["HOME"], "TMPDIR": env["TMPDIR"],
+                    "LC_ALL": "C", "TZ": "UTC"}
+
+    def run(label, argv, cwd, child_env):
+        return runner.success(runner.command(label, argv, cwd, child_env, work, ev,
+                                             timeout=55, limit=32 * 1024), label)
+
+    assert run("bridge-go-build", [go, "build", "-buildvcs=false", "-o", native, native_src],
+               donor, env) == (b"", b"")
+    version, err = run("bridge-rustc-version", [rustc, "-vV"], work / "neutral", compiler_env)
+    assert not err and b"\nrelease: 1.93.1\n" in version and b"\nhost: x86_64-unknown-linux-gnu\n" in version
+    sysroot, err = run("bridge-rustc-sysroot", [rustc, "--print", "sysroot"], work / "neutral", compiler_env)
+    assert not err and Path(sysroot.decode().strip()).resolve(strict=True) / "bin" / "rustc" == rustc
+    rustc_sha = runner.digest(rustc)
+    modes = {"go": native}
+    rust_src = {n: files["src/" + n] for n in BRIDGE_RUST}
+    for profile, opts in [
+        ("debug", ["-Copt-level=0", "-Cdebug-assertions=yes", "-Coverflow-checks=yes"]),
+        ("release", ["-Copt-level=3", "-Cdebug-assertions=no", "-Coverflow-checks=no"]),
+    ]:
+        root = work / ("bridge-" + profile)
+        root.mkdir(mode=0o700)
+        for name, body in rust_src.items():
+            runner.put(root, name, body)
+        assert all(exact_live_leaf(root, n, 32 * 1024) == b for n, b in rust_src.items())
+        # Keep any compiler warnings in the build receipt. The direct
+        # executions below, not rustc diagnostics, require empty stderr.
+        run("bridge-" + profile + "-compile", [rustc, "--edition=2021", "--crate-name", "prepared_width",
+                                             "--emit=link=width,dep-info=width.d", *opts, "bridge_main.rs"],
+            root, compiler_env)
+        deps = exact_live_leaf(root, "width.d", 8192)
+        linked, = [line.removeprefix(b"width: ").split() for line in deps.splitlines() if line.startswith(b"width: ")]
+        assert len(linked) == len(rust_src) and set(linked) == {x.encode() for x in rust_src}
+        assert all(exact_live_leaf(root, n, 32 * 1024) == b for n, b in rust_src.items())
+        modes[profile] = root / "width"
+        runner.put(ev, "bridge-" + profile + ".d", deps)
+
+    results = {}
+    for start, next_locale, baseline in [("C", "ja_JP.UTF-8", 10), ("ja_JP.UTF-8", "C", 12)]:
+        label = "narrow" if start == "C" else "wide"
+        # Direct execution has no Go/toolchain on PATH and no source/module
+        # tree in cwd. The Rust driver changes its locale in its single main thread.
+        direct = {"PATH": "", "HOME": env["HOME"], "TZ": "UTC", "LC_ALL": start}
+        stdout, stderr = run("bridge-" + label + "-go", [native, next_locale], work / "neutral", direct)
+        assert not stderr
+        measured = [tuple(map(int, row.split())) for row in stdout.splitlines()]
+        assert [n for n, _ in measured] == [0, 18, 19, 20, 21]
+        assert measured[0][1] == 0 and measured[1][1] == baseline and measured[2][1] > baseline
+        for profile in ("debug", "release"):
+            assert run("bridge-" + label + "-" + profile, [modes[profile], next_locale],
+                       work / "neutral", direct) == (stdout, b"")
+        results[label] = {"startup_lc_all": start, "lc_all_changed_before_first_use": next_locale,
+                          "rows": measured, "matched_stdout_sha256": sha(stdout)}
+    for profile in ("debug", "release"):
+        assert all(exact_live_leaf(modes[profile].parent, n, 32 * 1024) == b for n, b in rust_src.items())
+    assert all(exact_live_leaf(prepared, n, 32 * 1024) == b and
+               exact_live_leaf(archived, n, 32 * 1024) == b for n, b in files.items())
+    assert runner.digest(rustc) == rustc_sha
+    assert native_src.read_text(encoding="utf-8") == BRIDGE_GO
+    runner.record(ev, "prepared-bridge-result.json", {
+        "scope": "authored direct driver of exact generated Runewidth bridge and typed original cli/error.go:165 expression",
+        "files": {n: {"bytes": len(b), "sha256": sha(b)} for n, b in sorted(files.items())},
+        "physical_rustc_sha256": rustc_sha, "native_driver_sha256": sha(BRIDGE_GO.encode()),
+        "profiles": ["debug", "release"], "results": results,
+        "original_rust_test_or_complete_gojq_executed": False,
+    })
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("gojq", "mod-cache", "go", "work", "evidence"):
+    for name in ("gojq", "mod-cache", "go", "rustc", "work", "evidence"):
         parser.add_argument("--" + name, type=Path, required=True)
     a = parser.parse_args()
     assert __debug__
     donor, cache, go = (x.resolve(strict=True) for x in (a.gojq, a.mod_cache, a.go))
+    rustc = a.rustc.absolute()
+    assert rustc.resolve(strict=True) == rustc and rustc.is_file() and rustc.name == "rustc"
     work, ev = (x.absolute() for x in (a.work, a.evidence))
     owned = (REPO, donor, cache, work, ev)
     assert len(set(owned)) == len(owned)
@@ -183,7 +302,8 @@ def main():
            "LC_ALL": "C", "TZ": "UTC", "GOMAXPROCS": "2",
            "GO2RUST_PINNED_GOJQ_SOURCE": str(donor),
            "GO2RUST_PINNED_GOJQ_RUNES": str(work / "graph.json"),
-           "GO2RUST_PINNED_GOJQ_RUNES_ORDER": str(work / "retained.json")}
+           "GO2RUST_PINNED_GOJQ_RUNES_ORDER": str(work / "retained.json"),
+           "GO2RUST_PINNED_GOJQ_RUNES_BRIDGE": str(work / "prepared")}
 
     runner = load_runner()
     inputs = checkout(runner, env)
@@ -277,6 +397,7 @@ def main():
         assert [event["Test"] for event in events if event["Action"] == action and "Test" in event] == [SELECTOR]
     assert not any(r["Action"] in ("fail", "skip") for r in events)
     assert b"verified original cli/error.go:165, Go graph=89, Runewidth=79" in stdout
+    verify_prepared_bridge(runner, go, rustc, donor, env, work, ev, work / "prepared")
     assert runner.authentic_inputs(donor, env) == original and checkout(runner, env) == inputs
     assert checked_roles() == observed and (work / "graph.json").read_bytes() == raw
     assert runner.digest(go) == tool_sha
@@ -289,6 +410,7 @@ def main():
         "native_original_cli_root": ORIGINAL_ROOT, "native_original_cli_children": started[1:],
         "native_original_cli_test_input": original["cli/error_test.go"],
         "generated_rust_original_test_or_command_executed": False,
+        "separate_prepared_bridge_result_sha256": runner.digest(ev / "prepared-bridge-result.json"),
         "emission_status": "prepared provider and checked exact expression, not compiler phase installation",
     })
 

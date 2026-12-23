@@ -51,6 +51,8 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
+          # Five exact Rust leaves and separate native/debug/release stdout receipts.
+          # Only bounded evidence, never compiler snapshots, Rust binaries or caches, is uploaded.
           out="$RUNNER_TEMP/gojq-runewidth-binding-evidence"
           work="$RUNNER_TEMP/gojq-runewidth-binding-work"
           donor="$RUNNER_TEMP/gojq-runewidth-binding-donor"
@@ -60,6 +62,7 @@ jobs:
           mkdir -- "$out" "$scratch"
           mv -T -- "$GITHUB_WORKSPACE/.ci-inputs/gojq-runewidth-binding" "$donor"
           go_bin="$(command -v go)"
+          rust_bin="$(rustup which --toolchain 1.93.1 rustc)"
 
           capture() {
             local label="$1" rc=0 stream file links size
@@ -86,7 +89,7 @@ jobs:
             --work "${work}-acquisition" --evidence "$out/acquisition" || rc=$?
           if (( rc == 0 )); then
             capture binding python3 -IB audits/gojq-original/verify-runewidth-binding.py \
-              --gojq "$donor" --mod-cache "$cache" --go "$go_bin" \
+              --gojq "$donor" --mod-cache "$cache" --go "$go_bin" --rustc "$rust_bin" \
               --work "$work" --evidence "$out/binding" || rc=$?
           fi
           [[ -d "$out" && ! -L "$out" ]]
@@ -95,7 +98,7 @@ jobs:
           large="$(find "$out" -xdev -type f -size +1M -print -quit)"
           bytes="$(du -sb "$out" | cut -f1)"
           files="$(find "$out" -xdev -type f | wc -l)"
-          [[ -z "$other" && -z "$hard" && -z "$large" && "$bytes" -le 2097152 && "$files" -le 48 ]]
+          [[ -z "$other" && -z "$hard" && -z "$large" && "$bytes" -le 2097152 && "$files" -le 96 ]]
           printf 'retained=1\n' >>"$GITHUB_OUTPUT"
           exit "$rc"
       - name: Archive bounded original Runewidth binding evidence

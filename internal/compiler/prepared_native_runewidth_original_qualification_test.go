@@ -181,8 +181,58 @@ func TestOriginalGoJQRunewidthBinding(t *testing.T) {
 			strings.Count(text, "g_linestr") != 1 || strings.Count(text, "g_offset") != 1 {
 			t.Fatalf("did not render one correctly bounded string argument: %s", text)
 		}
+		if out := os.Getenv("GO2RUST_PINNED_GOJQ_RUNES_BRIDGE"); out != "" {
+			escrowOriginalRunewidthBridge(t, out, emission, text)
+		}
 		t.Logf("verified original cli/error.go:%d, Go graph=%d, Runewidth=%d, %s -> %s",
 			position.Line, len(graph), phase.ordinal, phase.after, phase.before)
 	}
 	t.Logf("prepared only, no GoJQ Rust runtime or original-test claim: %s", emission.rustFiles["go2rust-native-runewidth.json"])
+}
+
+func escrowOriginalRunewidthBridge(t *testing.T, out string, emission *nativeRunewidthEmission, expr string) {
+	t.Helper()
+	if !filepath.IsAbs(out) || filepath.Clean(out) != out {
+		t.Fatal("bridge proof requires its own fresh absolute directory")
+	}
+	if err := os.Mkdir(out, 0700); err != nil {
+		t.Fatal(err)
+	}
+	files := make(map[string][]byte)
+	// These are the actual prepared startup dependency artifacts, not a
+	// parallel handwritten copy of the native adapter or its lifetime.
+	for path, data := range emission.rustFiles {
+		files[path] = data
+	}
+	files["src/go_string.rs"] = []byte(goStringRuntime)
+	files["src/bridge_main.rs"] = []byte("mod go_string;\n" + emission.module +
+		"fn measure(g_linestr: go_string::Str, g_offset: i64) -> i64 {\n" + expr + "\n}\n" +
+		"fn main() {\n" + emission.initStatement + "\n" +
+		// One authored, single-threaded launcher. The GoJQ expression
+		// above is original, but this launcher is not the CLI or its test.
+		"let next = std::env::args_os().nth(1).expect(\"comparison locale\");\n" +
+		"std::env::set_var(\"LC_ALL\", next);\n" +
+		"let input = go_string::Str::new(\"■㈱の世界①界\".as_bytes());\n" +
+		"for offset in [0_i64, 18, 19, 20, 21] {\n" +
+		"    println!(\"{} {}\", offset, measure(input.clone(), offset));\n" +
+		"}\n}\n")
+	for name, data := range files {
+		if name == "" || filepath.IsAbs(name) || filepath.Clean(name) != name ||
+			strings.HasPrefix(name, "../") || name == ".." || len(data) > 32*1024 {
+			t.Fatalf("bridge proof refuses unbounded output %q", name)
+		}
+		destination := filepath.Join(out, name)
+		if err := os.MkdirAll(filepath.Dir(destination), 0700); err != nil {
+			t.Fatal(err)
+		}
+		fd, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = fd.Write(data)
+		cerr := fd.Close()
+		if err != nil || cerr != nil {
+			t.Fatalf("escrow %q: %v %v", name, err, cerr)
+		}
+	}
 }
