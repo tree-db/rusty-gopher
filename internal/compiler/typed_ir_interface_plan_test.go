@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"reflect"
 	"slices"
 	"testing"
 )
@@ -319,4 +320,50 @@ func f(){ _=Wrap.Add; _=(*Wrap).Add }
     p.Functions=[]*IRFunction{f}
     q,err:=prepareTypedIRInterfaces(p);if err!=nil{t.Fatal(err)}
     if len(q.demanded)!=1{t.Fatalf("outer record method expressions must demand the same reached embedded interface method: %v",q.demanded)}
+}
+
+func TestTypedIRFmtCanonicalReflectionTypeSpelling(t *testing.T){
+    // Real checked source aliases can occur inside unnamed composites,
+    // not just as a top-level alias. The native reflection oracle uses
+    // ordinary values and the exact same Go type structure.
+    pkg,_:=typedIRInterfaceCheck(t,"example/reflection_spelling",`package compiler
+type Octet = byte
+type Codepoint = rune
+type reflectionSpellingNamed int
+type NamedAlias = reflectionSpellingNamed
+var PlainByte Octet
+var PlainRune Codepoint
+var ByteSlice []Octet
+var RuneArray [2]Codepoint
+var BytePointer *Octet
+var Nested map[Octet]*[2]Codepoint
+var Canonical map[uint8]*[2]int32
+var Named NamedAlias
+var NamedSlice []NamedAlias
+`)
+    type reflectionSpellingNamed int
+    rows:=[]struct{varName string;native reflect.Type}{
+        {"PlainByte",reflect.TypeOf(byte(0))},
+        {"PlainRune",reflect.TypeOf(rune(0))},
+        {"ByteSlice",reflect.TypeOf([]byte{})},
+        {"RuneArray",reflect.TypeOf([2]rune{})},
+        {"BytePointer",reflect.TypeOf(new(byte))},
+        {"Nested",reflect.TypeOf(map[byte]*[2]rune{})},
+        {"Canonical",reflect.TypeOf(map[uint8]*[2]int32{})},
+        {"Named",reflect.TypeOf(reflectionSpellingNamed(0))},
+        {"NamedSlice",reflect.TypeOf([]reflectionSpellingNamed{})},
+    }
+    q:=newTypedIRInterfacePlanner(&IRProgram{Types:make([]IRType,1)})
+    var nested *typedIRDynamicType
+    for _,row:=range rows{
+        typ:=pkg.Scope().Lookup(row.varName).Type()
+        want:=row.native.String()
+        spelled,ok:=typedIRFmtTypeSpelling(typ)
+        if !ok||spelled!=want{t.Fatalf("%s: canonical type spelling %q, want %q",row.varName,spelled,want)}
+        desc,err:=q.concrete(typ)
+        if err!=nil{t.Fatal(err)}
+        if desc.Name!=want{t.Fatalf("%s: descriptor type spelling %q, want %q",row.varName,desc.Name,want)}
+        if row.varName=="Nested"{nested=desc}
+        if row.varName=="Canonical"&&desc!=nested{t.Fatal("nested aliases must reuse the same canonical dynamic type descriptor")}
+    }
 }

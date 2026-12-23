@@ -152,16 +152,35 @@ func (d *typedIRFmtDomain) methodTextFmt()bool{
 // Named ordinary types, basic types and compositions of these have the
 // matching Go reflection spelling; anonymous struct/signature and
 // complex instantiated-name rendering require a later exact provider.
-func typedIRFmtTypeSpelling(t types.Type)bool{
+// The runtime descriptor's spelling and the %T admission check must use
+// the same canonical Go reflection spelling. TypeString is a source
+// spelling and can retain aliases inside an unnamed composite type.
+func typedIRFmtTypeSpelling(t types.Type)(string,bool){
+    if t==nil{return "",false}
     switch a:=types.Unalias(t).(type){
-    case *types.Basic:return a.Info()&types.IsUntyped==0
-    case *types.Named:return a.TypeArgs().Len()==0
-    case *types.Pointer:return typedIRFmtTypeSpelling(a.Elem())
-    case *types.Slice:return typedIRFmtTypeSpelling(a.Elem())
-    case *types.Array:return typedIRFmtTypeSpelling(a.Elem())
-    case *types.Map:return typedIRFmtTypeSpelling(a.Key())&&typedIRFmtTypeSpelling(a.Elem())
+    case *types.Basic:
+        if a.Info()&types.IsUntyped!=0||a.Kind()==types.Invalid{return "",false}
+        switch a.Kind(){
+        case types.Uint8:return "uint8",true // byte is an alias
+        case types.Int32:return "int32",true // rune is an alias
+        case types.UnsafePointer:return "unsafe.Pointer",true
+        default:return a.Name(),true
+        }
+    case *types.Named:
+        if a.TypeArgs().Len()!=0||a.TypeParams().Len()!=0||a.Obj()==nil{return "",false}
+        if pkg:=a.Obj().Pkg();pkg!=nil{return pkg.Name()+"."+a.Obj().Name(),true}
+        return a.Obj().Name(),true
+    case *types.Pointer:
+        elem,ok:=typedIRFmtTypeSpelling(a.Elem());if ok{return "*"+elem,true}
+    case *types.Slice:
+        elem,ok:=typedIRFmtTypeSpelling(a.Elem());if ok{return "[]"+elem,true}
+    case *types.Array:
+        elem,ok:=typedIRFmtTypeSpelling(a.Elem());if ok{return fmt.Sprintf("[%d]%s",a.Len(),elem),true}
+    case *types.Map:
+        key,ok:=typedIRFmtTypeSpelling(a.Key());if !ok{return "",false}
+        elem,ok:=typedIRFmtTypeSpelling(a.Elem());if ok{return "map["+key+"]"+elem,true}
     }
-    return false
+    return "",false
 }
 
 func (d *typedIRFmtDomain) nativeErrorFmt()error{
@@ -171,7 +190,7 @@ func (d *typedIRFmtDomain) nativeErrorFmt()error{
 func (d *typedIRFmtDomain) concreteFormatted(t types.Type,origin IRValueID)error{
     actual,err:=d.q.concrete(t);if err!=nil{return err}
     if d.spec!=nil&&d.spec.verb=='T'{
-        if typedIRFmtTypeSpelling(actual.Go){return nil}
+        if _,ok:=typedIRFmtTypeSpelling(actual.Go);ok{return nil}
         return fmt.Errorf("typed fmt dynamic Go type spelling for %s is not yet implemented",t)
     }
     methods:=map[typedIRMethodID]bool{}

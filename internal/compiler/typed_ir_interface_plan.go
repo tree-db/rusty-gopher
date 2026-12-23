@@ -179,9 +179,14 @@ func (q *typedIRInterfacePlanner) concrete(t types.Type) (*typedIRDynamicType,er
 			return d,nil
 		}
 	}
+	// For the current %T domain use its canonical runtime type spelling,
+	// not the source spelling of nested aliases. Other shapes retain their
+	// diagnostic name and are still refused by the formatter's domain.
+	display,ok:=typedIRFmtTypeSpelling(t)
+	if !ok {display=types.TypeString(t,func(p *types.Package)string{return p.Name()})}
 	d:=&typedIRDynamicType{
 		ID:id,Go:t,
-		Name:types.TypeString(t,func(p *types.Package)string{return p.Name()}),
+		Name:display,
 		Comparable:types.Comparable(t),
 	}
 	set:=types.NewMethodSet(t)
