@@ -286,6 +286,7 @@ type Compiler struct {
 	sharpDiagnosticOrder     bool
 	literalTestByteOrder     bool
 	standardMathPredicates   bool
+	nativeStockTrig          *preparedNativeStockTrig
 	wrappedErrorOrder        bool
 	usesWrappedFloat32, usesWrappedFloat64 bool
 	recordErrorCalls map[*ast.CallExpr]*types.Named
@@ -6418,6 +6419,7 @@ func (c *Compiler) emit() {
 	c.collectNativeRotate32Source()
 	c.collectFixedFieldBitwiseOrder()
 	c.collectClosedEndianEntryBounds()
+	c.collectNativeStockTrig()
 	c.collectAnonymousTestScalarTableOrder()
 	c.collectBitsTrailingZeros8Order()
 	c.collectNativeBitCountOrder()
@@ -7340,6 +7342,7 @@ func (c *Compiler) emit() {
 	c.emitTaggedErrorRuntime(&top)
 	c.emitRetainedCallbackModule(&top)
 	c.emitBase64Runtime(&top)
+	c.nativeStockTrig.emitRuntime(c, &top)
 	c.emitStockArithmetic(&top)
 	if c.usesTypedPanic || c.typedPanicTests {
 		if !c.typedPanicProduction {
