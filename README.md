@@ -108,9 +108,28 @@ cargo test --locked --offline --manifest-path /path/to/new-rust-crate/Cargo.toml
 ```
 
 For an offline builder, run `cargo vendor --locked` from the emitted crate
-on a connected machine and use its reported Cargo source configuration
-with the vendored directory. A configured cache or vendored source also
-lets a subsequent translation to a fresh destination use `--postprocess fix`.
+on a connected machine. Copy the vendor directory to the offline machine
+and merge the printed source replacement into `$CARGO_HOME/config.toml`
+(normally `~/.cargo/config.toml` on Unix), keeping any existing settings.
+Set the vendor directory to its absolute path on the offline machine:
+
+```toml
+[source.crates-io]
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "/absolute/path/to/vendor"
+```
+
+If your Cargo home already uses the legacy `config` file without
+`.toml`, update that file instead. Use this Cargo home configuration
+with `go2rust translate` in `--postprocess check` or `--postprocess fix`
+mode. Use an absolute `CARGO_HOME` if you set it yourself. The
+postprocessor runs Cargo from a temporary directory, not the emitted
+crate. For standalone builds, you can put the same settings in the
+crate's `.cargo/config.toml` and run `cargo test --locked --offline` from
+the crate root. `--manifest-path` by itself does not load that local
+configuration. For a new translation, choose a fresh output directory.
 
 [Original EWMA replay](docs/qualification/EWMA-REPLAY.md): two original Go files translated file for file, with all five unit tests.
 

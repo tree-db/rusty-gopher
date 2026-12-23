@@ -577,6 +577,10 @@ type Compiler struct {
 	usesJSONV1Records               bool
 	jsonV1NumberedSites              map[*ast.CallExpr]jsonV1NumberedSite
 	jsonV1StdinImports               map[*ast.ImportSpec]bool
+	jsonV1PullNodes                  map[*ast.FuncLit]*jsonV1OwnedPull
+	jsonV1PullVars                   map[*types.Var]bool
+	jsonV1PullFields                 map[*types.Var]bool
+	usesLiveBufferTee                bool
 	jsonV1RecordExamples            map[*types.Func]*jsonV1RecordExample
 	usesSearch, usesJoin            bool
 	usesStockSearchInts             bool
@@ -2010,6 +2014,10 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 	}
 	fmt.Fprintf(&b, "#[derive(%s)]\n%s struct %s {\n", de, vis, name(a.Name.Name))
 	for _, f := range node.Fields.List {
+		if e.jsonV1OwnedPullField(f) {
+			fmt.Fprintf(&b, "pub %s: %s,\n", name(f.Names[0].Name), jsonV1AnyErrorPullRust)
+			continue
+		}
 		if len(f.Names) == 0 && f.Tag == nil && e.c.closedValueIfaceOrder && e.production() &&
 			e.genericName == "" && e.closedValueRecord(record) != nil {
 			if id, ok := f.Type.(*ast.Ident); ok {
@@ -2154,6 +2162,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) string {
 	if code := e.localClockExpr(x); code != "" { return code }
 	if code := e.processInputExpr(x); code != "" { return code }
+	if code := e.jsonV1OwnedPullValue(x); code != "" { return code }
 	if leaf, ok := x.(*ast.IndexExpr); ok {
 		if read := e.privateAdjacentReads[leaf]; read != "" {
 			return read
@@ -2970,6 +2979,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if code := e.emitJSONV1OwnedPullCall(n); code != "" { return code }
 		if code := e.emitJSONV1NumberedCall(n); code != "" { return code }
 		if code := e.localContextCall(n); code != "" {
 			return code
@@ -4987,6 +4997,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if out := e.emitJSONV1OwnedPullInit(n); out != "" { return out }
 		if out := e.emitJSONV1NumberedInit(n); out != "" { return out }
 		if out := e.ordinaryJSONNumberCompound(n); out != "" {
 			return out
