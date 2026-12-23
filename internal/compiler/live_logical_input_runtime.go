@@ -42,6 +42,7 @@ type liveLogicalInputRuntime struct {
 	offsetUpdate *ast.AssignStmt
 	jsonBindings *liveLogicalJSONBindings
 	rawBufio *liveLogicalRawBufioBinding
+	stringJSON *nativeStringJSONPlan
 }
 
 func (c *Compiler) prepareLiveLogicalInput(
@@ -208,6 +209,9 @@ func (r *liveLogicalInputRuntime) matchesStartup(c *Compiler, init *closedPackag
 		r.argv.entry == nil || r.argv.entry.launcher != r.pkg || !r.argv.entry.exclusiveInvocation(c) ||
 		r.jsonBindings == nil || len(r.jsonBindings.imports) == 0 ||
 		r.inputs == nil || r.inputs.files != files.origins {
+		return false
+	}
+	if q := r.stringJSON; q != nil && (!q.bindingsStillExact() || !c.eligibleOrdinaryAnyDataPackage(q.pkg)) {
 		return false
 	}
 	for spec, proof := range r.jsonBindings.imports {
@@ -489,6 +493,9 @@ func (c *Compiler) commitLiveLogicalInput(ready *liveLogicalInputRuntime) {
 	c.usesReaderIO, c.usesWriterIO, c.usesSlice, c.usesPtr = true, true, true, true
 	c.usesByteBuffer, c.usesByteBufferViews, c.usesInitialByteBufferGrow = true, true, true
 	c.usesLiveBufferTee, c.usesByteBufferLen = true, true
+	if ready.stringJSON != nil {
+		c.usesStringReader, c.usesMap = true, true
+	}
 	c.bufferMutation |= bufferReset
 	if c.nativeStatefulTypes == nil {
 		c.nativeStatefulTypes = make(map[*ast.TypeSpec]bool)
@@ -508,6 +515,9 @@ func (c *Compiler) commitLiveLogicalInput(ready *liveLogicalInputRuntime) {
 }
 
 func (e Emitter) liveLogicalValueType(t types.Type) string {
+	if q := e.nativeStringJSONFrontend(); q != nil && t != nil && types.Identical(t, q.decoder.Type()) {
+		return liveLogicalDecoderRustType
+	}
 	r := e.liveLogicalFrontend()
 	if r == nil {
 		return ""
@@ -549,6 +559,9 @@ func (e Emitter) liveLogicalLineOnLiteral(n *ast.CompositeLit) *types.Var {
 }
 
 func (e Emitter) liveLogicalInputBind(n *ast.AssignStmt) string {
+	if code := e.emitNativeStringJSONBind(n); code != "" {
+		return code
+	}
 	r := e.liveLogicalFrontend()
 	if r == nil {
 		return ""
@@ -579,6 +592,9 @@ func (e Emitter) liveLogicalInputBind(n *ast.AssignStmt) string {
 }
 
 func (e Emitter) liveLogicalInputExpr(x ast.Expr, want types.Type) string {
+	if code := e.emitNativeStringJSONValue(x); code != "" {
+		return code
+	}
 	r := e.liveLogicalFrontend()
 	if r == nil {
 		return ""
@@ -658,7 +674,11 @@ func (r *liveLogicalInputRuntime) jsonRuntime() []byte {
 	window := makeJSONV1TokenWindow(jsonV1LiveInputWindow, false)
 	base = append(base, extendLiveLogicalDecoderWindow(window)...)
 	base = append(base, jsonV1NumberedOwnedPullRuntime...)
-	return append(base, liveLogicalCapturedMethodRuntime...)
+	base = append(base, liveLogicalCapturedMethodRuntime...)
+	if r.stringJSON != nil {
+		base = append(base, nativeStringJSONRuntime...)
+	}
+	return base
 }
 
 const liveLogicalCapturedMethodRuntime = `

@@ -221,6 +221,7 @@ jobs:
             ${{ runner.temp }}/gojq-original-baseline/proof/upstream-LICENSE
             ${{ runner.temp }}/gojq-original-baseline/proof/upstream.go.mod
             ${{ runner.temp }}/gojq-original-baseline/proof/upstream.go.sum
+            ${{ runner.temp }}/gojq-original-baseline/proof/line-only-position.go.source
           if-no-files-found: error
           retention-days: 10
       - name: Prepare pinned Rust only after the full original owner preflight

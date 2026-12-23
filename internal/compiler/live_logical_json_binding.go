@@ -22,6 +22,9 @@ type liveLogicalJSONBindings struct {
 }
 
 func (r *liveLogicalInputRuntime) ownsJSONBinding(p *Package, file *ast.File, spec *ast.ImportSpec) bool {
+	if r != nil && r.stringJSON.ownsImport(p, file, spec) {
+		return true
+	}
 	if r == nil || r.pkg != p || r.jsonBindings == nil {
 		return false
 	}

@@ -70,6 +70,7 @@ func makeJSONV1TokenWindow(merged []byte, includeFD bool) []byte {
     }
 `
 	window = replaceJSONV1Live(window, nativeRefillAndCursor, sharedRefillUse)
+	window = accountJSONV1TokenScanBytes(window)
 	const tail = "\n}\n\npub(crate) use live_window::SyntaxError;"
 	window = replaceJSONV1Live(window, tail,
 		sharedRefillInside(sharedRefill, string(jsonV1TokenMethods))+tail+"\npub(crate) use live_window::TokenDecoder;")
@@ -80,3 +81,28 @@ func sharedRefillInside(refill, token string) string {
 	return "\nimpl FrameReader {"+refill+"}\n\n"+token
 }
 
+
+// The Go Scanner count is independent of the Decoder input offset after
+// Token/More. Keep the old plain-only snapshots unchanged; in the shared
+// Token window, a sticky scanner error retains its scanner-relative count
+// while Token grammar errors still report the physical InputOffset.
+func accountJSONV1TokenScanBytes(window string) string {
+	window = replaceJSONV1Live(window, `    discarded: i64,
+    go_capacity: usize,`, `    discarded: i64,
+    scanner_bytes: i64,
+    go_capacity: usize,`)
+	window = replaceJSONV1Live(window, `            go_capacity: 0, sticky: None,`, `            scanner_bytes: 0, go_capacity: 0, sticky: None,`)
+	window = replaceJSONV1Live(window, `                // The looks-ahead byte on EndBeforeByte is not consumed.
+                // Any real syntax fault reports the currently examined
+                // byte's one-based absolute offset, not the read-ahead end.
+                match scan.feed(byte) {`, `                // Go scanner.bytes survives reset. The input cursor also
+                // counts Token's separators and peeked whitespace, but
+                // those bytes are not candidates for scanner SyntaxError.Offset.
+                let step = scan.feed(byte);
+                if !matches!(&step, Step::EndBeforeByte) {
+                    self.scanner_bytes = self.scanner_bytes.wrapping_add(1);
+                }
+                match step {`)
+	window = replaceJSONV1Live(window, `                        let offset = self.discarded + (i as i64) + 1;`, `                        let offset = self.scanner_bytes;`)
+	return window
+}

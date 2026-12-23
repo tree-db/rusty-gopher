@@ -239,6 +239,50 @@ def verify_line_only_diagnostic(run, compiler, work, evidence):
     return report
 
 
+
+def replay_native_command_baseline(run, work, evidence, direct, repo, closed, *, exact_heap_command=False):
+    native = work / "gojq-native"
+    profile_flags = [closed["HEAP_GO_FLAG"]] if exact_heap_command else []
+    success(run("go-cli-build", ["go", "build", "-mod=readonly", "-p=2", "-trimpath", "-buildvcs=false",
+                                 *profile_flags, "-o", native, "./cmd/gojq"],
+                timeout=150, measure_rss=True), "go-cli-build")
+    assert native.is_file() and not native.is_symlink()
+    if exact_heap_command:
+        info, err = success(run("go-heap-command-build-info", ["go", "version", "-m", native], cwd=repo),
+                            "matched Go heap reference build")
+        want = ("\tbuild\t" + closed["HEAP_GO_FLAG"]).encode()
+        assert info.splitlines().count(want) == 1 and not err
+    file_data, stdin_data = ALPHA_INPUT["file"], ALPHA_INPUT["stdin"]
+    job = work / "job"
+    local = job / "fresh-file.json"
+    with local.open("xb") as f:
+        assert f.write(file_data) == len(file_data)
+    cases = {}
+    for key, input_bytes, extra, expected in (
+        ("file", None, [local], ALPHA_OUTPUT["file"]),
+        ("stdin", stdin_data, [], ALPHA_OUTPUT["stdin"]),
+    ):
+        label = "go-cli-" + key
+        out, err = success(run(label, [native, "-c", "-L", work / "empty-modules", QUERY, *extra],
+                               cwd=job, runner=direct, input_bytes=input_bytes, timeout=15, limit=16 * 1024,
+                               measure_rss=True), label)
+        assert not err and out == expected
+        cases[key] = {"exit_status": 0, "stdout_sha256": sha(out), "stderr_sha256": sha(err),
+                      "raw_capture": label}
+    if closed is not None:
+        closed["native_oracle"](run, native, work, direct, success)
+    assert not local.is_symlink() and local.read_bytes() == file_data
+    native.unlink()
+    local.unlink()
+    report = {"query": QUERY, "file_input_sha256": sha(file_data), "stdin_input_sha256": sha(stdin_data),
+              "cli_inputs_will_be_new_in_rust_qualification": True, "native_build_flags": profile_flags,
+              "timing_is_native_baseline_only": True, "cases": cases, "selector": "./cmd/gojq",
+              "profile": closed["HEAP_PROFILE"] if exact_heap_command else "ordinary-native-go",
+              "runtime_qualifies_rust": False}
+    record(evidence, "native-jobs.json", report)
+    return report
+
+
 def git(root, env, *argv):
     p = subprocess.run(["git", "--no-replace-objects", *argv], cwd=root, env=env,
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=12, check=False)
@@ -590,6 +634,12 @@ def run_baseline(opt):
                 assert authentic_inputs(donor, env) == original and digest(compiler) == state["compiler_sha256"]
 
             if opt.typed_owner_frontier:
+                # Real ordinary Go main is independent of native-owner and
+                # matched-heap Rust qualification, just like the 816 CLI tests.
+                state["phase"] = "native-original-command"
+                state["native_original_command"] = replay_native_command_baseline(
+                    run, work, evidence, direct, repo, None)
+                assert authentic_inputs(donor, env) == original and digest(compiler) == state["compiler_sha256"]
                 # These are ordinary compiler attempts, not explicit-profile
                 # or runtime evidence, even if a default invocation emits.
                 state["phase"] = "actual-default-translator-results"
@@ -636,37 +686,10 @@ def run_baseline(opt):
                     return
 
             state["phase"] = "native-operational-cli"
-            native = work / "gojq-native"
-            profile_flags = [closed["HEAP_GO_FLAG"]] if opt.exact_heap_command else []
-            success(run("go-cli-build", ["go", "build", "-mod=readonly", "-p=2", "-trimpath", "-buildvcs=false",
-                                         *profile_flags, "-o", native, "./cmd/gojq"],
-                        timeout=150, measure_rss=True), "go-cli-build")
-            assert native.is_file() and not native.is_symlink()
+            native_report = replay_native_command_baseline(
+                run, work, evidence, direct, repo, closed, exact_heap_command=opt.exact_heap_command)
             if opt.exact_heap_command:
-                info, err = success(run("go-heap-command-build-info", ["go", "version", "-m", native], cwd=repo),
-                                    "matched Go heap reference build")
-                want = ("\tbuild\t" + closed["HEAP_GO_FLAG"]).encode()
-                assert info.splitlines().count(want) == 1 and not err
-                state["native_reference_heap_profile"] = closed["HEAP_PROFILE"]
-            file_data, stdin_data = ALPHA_INPUT["file"], ALPHA_INPUT["stdin"]
-            job = work / "job"
-            local = job / "fresh-file.json"
-            local.write_bytes(file_data)
-            for key, input_bytes, extra, expected in (
-                ("file", None, [local], ALPHA_OUTPUT["file"]),
-                ("stdin", stdin_data, [], ALPHA_OUTPUT["stdin"]),
-            ):
-                out, err = success(run("go-cli-" + key, [native, "-c", "-L", work / "empty-modules", QUERY, *extra],
-                                       cwd=job, runner=direct, input_bytes=input_bytes, timeout=15, limit=16 * 1024,
-                                       measure_rss=True), "go-cli-" + key)
-                assert not err and out == expected
-            if closed is not None:
-                closed["native_oracle"](run, native, work, direct, success)
-            native.unlink()
-            local.unlink()
-            record(evidence, "native-jobs.json", {"query": QUERY, "file_input_sha256": sha(file_data),
-                   "stdin_input_sha256": sha(stdin_data), "cli_inputs_will_be_new_in_rust_qualification": True,
-                   "native_build_flags": profile_flags, "timing_is_native_baseline_only": True})
+                state["native_reference_heap_profile"] = native_report["profile"]
 
             state["phase"] = "actual-translator-results"
             attempts = {} if opt.exact_heap_command else default_translation_attempts(run, compiler, donor, work)
