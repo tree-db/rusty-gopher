@@ -595,6 +595,7 @@ type Compiler struct {
 	binary32Order        bool
 	usesFloat, usesFloor bool
 	floatProduction      bool
+	nativeStockRound     *preparedNativeStockRounding
 	nativeStockModFMA     *preparedNativeStockModFMA
 
 	liveRecordTables       map[*types.Var]bool
@@ -3263,6 +3264,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if name := e.floatPredicate(n); name != "" {
 			return e.emitFloatPredicate(n, name)
+		}
+		if code := e.emitNativeStockRounding(n); code != "" {
+			return code
 		}
 		if code := e.emitNativeStockModFMA(n); code != "" {
 			return code
@@ -6494,6 +6498,7 @@ func (c *Compiler) emit() {
 	c.collectClosedValueInterfaces()
 	c.collectScalarPointerOrder()
 	c.collectFloatFieldOrder()
+	c.collectNativeStockRounding()
 	c.collectNativeStockModFMA()
 	c.collectStoredStringBytes()
 	c.collectReturnedFormatBytes()
@@ -7412,6 +7417,7 @@ func (c *Compiler) emit() {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], ownedLocalRuneRuntime()...)
 	}
 	c.emitExamples(&top)
+	c.emitNativeStockRounding(&top)
 	c.recordNativeBits()
 	c.emitNativeStockModFMA(&top)
 	c.emitNativePCG()
