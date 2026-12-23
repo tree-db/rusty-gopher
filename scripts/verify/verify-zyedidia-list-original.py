@@ -38,6 +38,39 @@ HELPERS = {
 }
 
 
+NATIVE_CAPTURE_TEST = "TestRustyGopherObserveOriginalListExample"
+NATIVE_CAPTURE_PATH = "GO2RUST_NATIVE_LIST_PRETRIM_PATH"
+NATIVE_CAPTURE_GO = b"""package list_test
+
+import (
+	"os"
+	"testing"
+)
+
+// This authored test-only observer calls the original Example from
+// list_test.go directly, without the Example harness trimming its output.
+func TestRustyGopherObserveOriginalListExample(t *testing.T) {
+	path := os.Getenv("GO2RUST_NATIVE_LIST_PRETRIM_PATH")
+	if path == "" {
+		t.Fatal("a fresh private capture path is required")
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdout
+	os.Stdout = f
+	defer func() {
+		os.Stdout = old
+		if err := f.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	Example()
+}
+"""
+
+
 AUTHOR_GO = b"package main\n\nimport (\n    \"fmt\"\n    \"github.com/zyedidia/generic/list\"\n)\n\nfunc main() {\n    l := list.New[int]()\n    l.PushBack(10)\n    l.PushBack(20)\n    l.PushBack(30)\n    a, b, c := l.Front, l.Front.Next, l.Back\n    var seen []int\n    a.EachNode(func(node *list.Node[int]) {\n        seen = append(seen, node.Value)\n        if node == a { node.Next = c }\n    })\n    fmt.Println(seen[0], seen[1], len(seen))\n    a.Next = b\n    l.Remove(b)\n    fmt.Println(b.Prev == a, b.Next == c, a.Next == c, c.Prev == a)\n    l.InsertAfter(a, b)\n    fmt.Println(a.Next == b, c.Prev == b, b.Next.Value)\n    l.PushFront(5)\n    var reverse []int\n    c.EachReverse(func(x int) { reverse = append(reverse, x) })\n    fmt.Println(reverse[0], reverse[len(reverse)-1], len(reverse))\n}\n"
 AUTHOR_RUST = b"#![allow(dead_code, unused_mut, non_snake_case, non_camel_case_types)]\n#[path = \"../PROFILE-crate/src/go_ptr.rs\"] mod go_ptr;\n#[path = \"../PROFILE-crate/src/go_recursive_record.rs\"] mod go_recursive_record;\n#[path = \"../PROFILE-crate/src/ported/list/list.rs\"] mod actual;\nuse actual::{g_List_int as List, g_Node_int as Node};\nuse go_recursive_record::RecursivePtr as Ptr;\n\nfn main() {\n    let l = actual::g_New_int();\n    List::g_PushBack(l.clone(), 10);\n    List::g_PushBack(l.clone(), 20);\n    List::g_PushBack(l.clone(), 30);\n    let a = l.with(|v| v.g_Front.clone());\n    let b = a.load_edge(|v| &v.g_Next);\n    let c = l.with(|v| v.g_Back.clone());\n    let mut seen = Vec::new();\n    Node::g_EachNode(a.clone(), Some(&mut |n: Ptr<Node>| {\n        seen.push(n.with(|v| v.g_Value));\n        if n == a { n.update_edge(|v| &mut v.g_Next, c.clone()); }\n    }));\n    println!(\"{} {} {}\", seen[0], seen[1], seen.len());\n    a.update_edge(|v| &mut v.g_Next, b.clone());\n    List::g_Remove(l.clone(), b.clone());\n    println!(\"{} {} {} {}\", b.load_edge(|v| &v.g_Prev) == a,\n        b.load_edge(|v| &v.g_Next) == c, a.load_edge(|v| &v.g_Next) == c,\n        c.load_edge(|v| &v.g_Prev) == a);\n    List::g_InsertAfter(l.clone(), a.clone(), b.clone());\n    println!(\"{} {} {}\", a.load_edge(|v| &v.g_Next) == b, c.load_edge(|v| &v.g_Prev) == b,\n        b.load_edge(|v| &v.g_Next).with(|v| v.g_Value));\n    List::g_PushFront(l.clone(), 5);\n    let mut reverse = Vec::new();\n    Node::g_EachReverse(c, Some(&mut |v: i64| reverse.push(v)));\n    println!(\"{} {} {}\", reverse[0], reverse[reverse.len()-1], reverse.len());\n}\n"
 AUTHOR_EXPECTED = b"10 30 2\ntrue true true true\ntrue true 30\n30 5 4\n"
@@ -142,6 +175,16 @@ def bind_test_project(frozen, golden):
     return [Path("src/lib.rs")] + sorted(required - {Path("src/lib.rs")}), aliases, symbol, mapped
 
 
+def exact_pretrim_bytes(path, expected):
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as fd:
+        st = os.fstat(fd.fileno())
+        assert stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and st.st_size == len(expected)
+        actual = fd.read(len(expected) + 1)
+        after = os.fstat(fd.fileno())
+    assert actual == expected and (st.st_ino, st.st_size, st.st_mtime_ns) == (after.st_ino, after.st_size, after.st_mtime_ns)
+    return actual
+
+
 def qualify(opt, sessions):
     out = opt.evidence.absolute()
     out.mkdir(mode=0o700)
@@ -207,6 +250,46 @@ def qualify(opt, sessions):
             state["native"] = {"passed": ["Example"], "binary_sha256": sha(native.read_bytes()),
                                "assertion": "normal stock Go Example trimmed-output assertion; raw golden is pinned source, not stdout from the test driver"}
             native.unlink()
+            unchanged()
+
+            state["phase"] = "separate-native-pretrim-observation"
+            native_observer = work / "native-observer-source"
+            native_observer.mkdir(mode=0o700)
+            witness_path = "list/zz_rustygopher_native_pretrim_test.go"
+            assert witness_path not in sealed
+            observer_files = sealed | {witness_path: NATIVE_CAPTURE_GO}
+            for path, contents in observer_files.items():
+                put(native_observer, path, contents)
+            put(out, "author/native-pretrim-wrapper.go.source", NATIVE_CAPTURE_GO)
+
+            def observer_unchanged():
+                assert {str(x.relative_to(native_observer)): x.read_bytes() for x in native_observer.rglob("*")
+                        if x.is_file()} == observer_files
+
+            observer_unchanged()
+            rawbin, rawpath = work / "go-list-native-observer", work / "native-example-pretrim"
+            run("go-native-pretrim-build", ["go", "test", "-c", "-mod=readonly", "-buildvcs=false",
+                                          "-o", rawbin, TARGET], native_observer, timeout=150)
+            assert sorted(run("go-native-pretrim-list", [rawbin, "-test.list", "."], clean, direct).splitlines()) == sorted(
+                [b"Example", NATIVE_CAPTURE_TEST.encode()])
+            binary_digest = sha(rawbin.read_bytes())
+            probe = run("go-native-pretrim-observe", [rawbin, "-test.v", "-test.count=1", "-test.parallel=1",
+                        "-test.run=^" + NATIVE_CAPTURE_TEST + "$"], clean, direct | {NATIVE_CAPTURE_PATH: str(rawpath)})
+            assert re.findall(rb"(?m)^=== RUN   (\S+)$", probe) == [NATIVE_CAPTURE_TEST.encode()]
+            assert re.findall(rb"(?m)^--- PASS: (\S+) \(", probe) == [NATIVE_CAPTURE_TEST.encode()]
+            assert probe.splitlines()[-1] == b"PASS" and b"SKIP:" not in probe
+            native_pretrim = exact_pretrim_bytes(rawpath, golden)
+            assert sha(rawbin.read_bytes()) == binary_digest
+            observer_unchanged()
+            put(out, "golden/native.actual-pretrim.stdout", native_pretrim)
+            state["native_pretrim_observation"] = {
+                "scope": "separate authored wrapper calls the unchanged native Example without trimming; not a new upstream result",
+                "observer": NATIVE_CAPTURE_TEST, "source_sha256": sha(NATIVE_CAPTURE_GO), "binary_sha256": binary_digest,
+                "bytes": len(native_pretrim), "sha256": sha(native_pretrim),
+            }
+            rawbin.unlink()
+            rawpath.unlink()
+            shutil.rmtree(native_observer)
             unchanged()
 
             state["phase"] = "typed-complete-producer-and-separate-alias-control"
@@ -287,11 +370,8 @@ def qualify(opt, sessions):
                     clean, direct | {"GO2RUST_EXAMPLE_PRETRIM_PATH": str(capture_path)})
                 assert re.findall(rb"(?m)^test (\S+) \.\.\. ok$", observed) == [root.encode()]
                 assert b"1 passed; 0 failed; 0 ignored" in observed
-                with os.fdopen(os.open(capture_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as fd:
-                    st = os.fstat(fd.fileno())
-                    assert stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and st.st_size == len(golden)
-                    actual = fd.read(len(golden) + 1)
-                assert actual == golden and sha(binary.read_bytes()) == binary_sha
+                actual = exact_pretrim_bytes(capture_path, golden)
+                assert actual == native_pretrim and sha(binary.read_bytes()) == binary_sha
                 put(out, "golden/" + profile + ".actual-pretrim.stdout", actual)
                 capture_path.unlink()
                 assert read_project(crate) == read_project(archive) == frozen and not source.exists()
