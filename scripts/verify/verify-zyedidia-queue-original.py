@@ -253,8 +253,14 @@ def bind_rust(frozen, golden):
             assert original.count(b".to_edge()") == 1 and original.count(b".update_edge(") == 1
             assert original.count(b".load_edge(") == 1
             assert b"fn g_ExampleQueue_Enqueue()" in original
-            assert frozen[group.parts].splitlines().count(
-                f"#[cfg(test)] pub(crate) use {leaf}::{{g_emptyQueue,g_nonEmptyQueue}};".encode()) == 1
+            # Both typed helpers belong to the physical original test
+            # leaf. Their local calls must never borrow a facade symbol
+            # that could collide with a specialized production name.
+            for factory in (b"g_emptyQueue", b"g_nonEmptyQueue"):
+                assert original.count(b"\nfn " + factory + b"()") == 1
+                assert original.count(b" = " + factory + b"(); ") == 1
+                assert b"pub(crate) fn " + factory + b"()" not in original
+                assert factory not in frozen[group.parts]
             names[UNIT] = pkg + "::" + leaf + "::g_" + UNIT
             assert all(("::g_" + op + "(").encode() in original for op in ("Peek", "Dequeue", "Empty", "Each", "Enqueue"))
             for t in EXAMPLES:

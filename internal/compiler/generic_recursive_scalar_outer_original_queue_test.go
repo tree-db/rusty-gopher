@@ -309,7 +309,8 @@ func TestPinnedZyedidiaQueueRetainsListOwnerAndCountOrder(t *testing.T) {
 		read := ast.Unparen(tuple.Rhs[0]).(*ast.CallExpr)
 		got := unitEmitter.liveRecursiveOuterReadPair(read)
 		which := unit.calls[read]
-		if which == nil || !strings.Contains(got, ns+name(which.Name())+"()") ||
+		if which == nil || !strings.Contains(got, " = "+name(which.Name())+"()") ||
+			strings.Contains(got, ns+name(which.Name())+"()") ||
 			!strings.Contains(got, ns+unitProducer.layout.symbol+"::g_TryPeek(_g_held_queue)") {
 			t.Fatal("the live method must use the exact retained original factory and checked tuple provider")
 		}
@@ -323,6 +324,52 @@ func TestPinnedZyedidiaQueueRetainsListOwnerAndCountOrder(t *testing.T) {
 			otherSource.liveRecursiveOuterReadPair(read) != "" {
 			t.Fatal("the original unit ticket escaped its bound call, test role, or typed owner")
 		}
+	}
+	// A private source factory may validly have the same spelling as
+	// a specialized producer's Rust name. This separate authored typed
+	// fixture keeps identical allocation/receiver bodies, but exercises
+	// the distinct physical test-leaf namespace.
+	collisionProducer := strings.NewReplacer("func New[", "func newQueue[", ":= New[", ":= newQueue[").Replace(queueRaw)
+	collisionTests := strings.NewReplacer("New[int]", "newQueue[int]", "emptyQueue", "newQueue_int").Replace(queueTests)
+	if collisionProducer == queueRaw || collisionTests == queueTests {
+		t.Fatal("the authored collision control must choose distinct matching Go identifiers")
+	}
+	qpCollision, collisionLayout, collisionMethods := loadQueue(collisionProducer, collisionTests)
+	collision, collisionRoles := collisionLayout.discoverRecursiveOuterProducer(qpCollision, qpCollision.Files[0],
+		collisionMethods["newQueue"], lp, family, listNew, supplier, "crate::actual_list::ProbeOwner")
+	collisionUnit := prepareRecursiveOuterReadPairUnit(qpCollision, qpCollision.Files[1], selectedUnit(qpCollision),
+		collision, collisionRoles, family, "crate::actual_queue::g_newQueue_int", "crate::actual_queue::ProbeQueue", "crate::actual_list::ProbeNode")
+	if collisionUnit == nil || collisionUnit.empty.Name.Name != "newQueue_int" {
+		t.Fatal("the exact renamed typed producer and test should be admitted")
+	}
+	collisionPlan := &recursiveIntExample{p: qpCollision, unit: collisionUnit,
+		outer: &recursiveOuterIntExample{producer: collision, roles: collisionRoles}}
+	collisionNS := "crate::" + packageName(qpCollision.ImportPath) + "::"
+	private := collisionPlan.unitFactory(qpCollision, qpCollision.Files[1], collisionUnit.empty)
+	if !strings.HasPrefix(private, "fn g_newQueue_int()") ||
+		!strings.Contains(private, collisionNS+"g_newQueue_int()") ||
+		strings.Contains(private, "pub(crate)") ||
+		collisionPlan.unitFactory(qpCollision, qpCollision.Files[0], collisionUnit.empty) != "" {
+		t.Fatalf("test leaf must call its qualified producer, not re-export a duplicate or lend it to another file: %q", private)
+	}
+	if !strings.HasPrefix(collisionPlan.unitFactory(qpCollision, qpCollision.Files[1], collisionUnit.seeded), "fn ") {
+		t.Fatal("both exact factories remain private to their physical test file")
+	}
+	ce := Emitter{c: &Compiler{recursiveIntExample: collisionPlan}, p: qpCollision, test: true}
+	collisionCalls := 0
+	for read, factory := range collisionUnit.calls {
+		if factory.Name() != "newQueue_int" {
+			continue
+		}
+		got := ce.liveRecursiveOuterReadPair(read)
+		if !strings.Contains(got, " = g_newQueue_int()") ||
+			strings.Contains(got, collisionNS+"g_newQueue_int()") {
+			t.Fatalf("the unit call must resolve its private test leaf factory: %q", got)
+		}
+		collisionCalls++
+	}
+	if collisionCalls != 1 {
+		t.Fatal("the actual empty child uses the exact renamed factory once")
 	}
 	brokenSeed := strings.Replace(queueTests, "q.list.Back = q.list.Front.Next", "q.list.Back = q.list.Front", 1)
 	if brokenSeed == queueTests {

@@ -13,6 +13,7 @@ import (
 // and the selected call of the checked original two-result method.
 type preparedRecursiveOuterReadPairUnit struct {
 	root   *ast.FuncDecl
+	file   *ast.File
 	calls  map[*ast.CallExpr]*types.Func
 	empty  *ast.FuncDecl
 	seeded *ast.FuncDecl
@@ -104,15 +105,20 @@ func prepareRecursiveOuterReadPairUnit(p *Package, test *ast.File, root *ast.Fun
 	}
 	outer := rootFn.Type().(*types.Signature).Params().At(0)
 	declarations := map[*types.Func]*ast.FuncDecl{}
+	rootInFile := false
 	for _, d := range test.Decls {
 		if f, ok := d.(*ast.FuncDecl); ok {
+			rootInFile = rootInFile || f == root
 			obj, _ := p.Info.Defs[f.Name].(*types.Func)
 			if obj != nil {
 				declarations[obj] = f
 			}
 		}
 	}
-	q := &preparedRecursiveOuterReadPairUnit{root: root, calls: make(map[*ast.CallExpr]*types.Func), uses: map[*ast.Ident]bool{}}
+	if !rootInFile {
+		return nil
+	}
+	q := &preparedRecursiveOuterReadPairUnit{root: root, file: test, calls: make(map[*ast.CallExpr]*types.Func), uses: map[*ast.Ident]bool{}}
 	labels := map[string]bool{}
 	for _, stmt := range root.Body.List {
 		n := recursiveOuterExprCall(stmt)
@@ -247,30 +253,30 @@ func prepareRecursiveOuterReadPairUnit(p *Package, test *ast.File, root *ast.Fun
 	return q
 }
 
-func (q *recursiveIntExample) unitFactory(p *Package, f *ast.FuncDecl) (string, string) {
-	if q == nil || q.p != p || q.unit == nil {
-		return "", ""
+func (q *recursiveIntExample) unitFactory(p *Package, file *ast.File, f *ast.FuncDecl) string {
+	if q == nil || q.p != p || q.unit == nil || q.unit.file != file {
+		return ""
 	}
 	ns := "crate::" + packageName(p.ImportPath) + "::"
 	switch f {
 	case q.unit.empty:
 		symbol := name(f.Name.Name)
-		code := "pub(crate) fn " + symbol + "() -> " + recursiveScalarOuterPtr(ns+q.outer.producer.layout.symbol) +
+		return "fn " + symbol + "() -> " + recursiveScalarOuterPtr(ns+q.outer.producer.layout.symbol) +
 			" { " + ns + name(q.outer.roles.ctor.Name.Name) + "_int() }\n"
-		return code, symbol
 	case q.unit.seeded:
-		return q.unit.seed.code, name(f.Name.Name)
+		return q.unit.seed.code
 	}
-	return "", ""
+	return ""
 }
 
 func (e Emitter) liveRecursiveOuterReadPair(call *ast.CallExpr) string {
 	q := e.c.recursiveIntExample
-	if q == nil || q.unit == nil || !e.test || q.p != e.p || q.unit.calls[call] == nil {
+	if q == nil || q.unit == nil || !e.test || q.p != e.p || q.unit.calls[call] == nil ||
+		q.unit.file == nil || call.Pos() < q.unit.file.Pos() || call.End() > q.unit.file.End() {
 		return ""
 	}
 	fn := q.unit.calls[call]
 	ns := "crate::" + packageName(q.p.ImportPath) + "::"
-	return "{ let _g_held_queue = " + ns + name(fn.Name()) + "(); " +
+	return "{ let _g_held_queue = " + name(fn.Name()) + "(); " +
 		ns + q.outer.producer.layout.symbol + "::" + name(q.outer.roles.tryPeek.Name.Name) + "(_g_held_queue) }"
 }

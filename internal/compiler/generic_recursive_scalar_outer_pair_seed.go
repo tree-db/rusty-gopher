@@ -182,7 +182,7 @@ func prepareRecursiveOuterPairSeed(p *Package, d *ast.FuncDecl, prod *recursiveO
 	// into the endpoint, and no RefCell borrow spans another live update.
 	listField, head, tail, payload, successor, previous := name(list.Name()), name(first.Name()), name(back.Name()),
 		name(firstField.Name()), name(next.Name()), name(prev.Name())
-	rust := fmt.Sprintf("pub(crate) fn %s() -> %s {\n", symbol, recursiveScalarOuterPtr(ownerRust))
+	rust := fmt.Sprintf("fn %s() -> %s {\n", symbol, recursiveScalarOuterPtr(ownerRust))
 	rust += fmt.Sprintf("let _g_owner = %s();\nlet _g_list = _g_owner.with(|v| v.%s.clone());\n", factoryRust, listField)
 	rust += fmt.Sprintf("let _g_first = crate::go_recursive_record::RecursivePtr::new_with(|| %s { %s: %di64, ..Default::default() });\n", nodeRust, payload, a)
 	rust += fmt.Sprintf("_g_list.with_mut(|v| v.%s = _g_first);\n", head)

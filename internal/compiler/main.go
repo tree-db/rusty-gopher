@@ -2049,6 +2049,9 @@ func goBytes(t types.Type) bool {
 }
 func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	t = e.actualType(t)
+	if code := e.stockBufioLineFixtureType(t); code != "" {
+		return code
+	}
 	if value := e.closedUTCValueType(t); value != "" {
 		return value
 	}
@@ -5002,6 +5005,19 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 		fmt.Fprintf(&b, "%s: for (_gri,_grvalue) in _g_callback_rows {\n", label)
 		bind(n.Key, types.Typ[types.String], "_gri")
 		bind(n.Value, cb.sig, "_grvalue")
+	} else if q := e.stockBufioLineFixture(); q != nil && (n == q.outer || n == q.inner) {
+		from := q.wants
+		var data string
+		if n == q.outer {
+			data, from = e.globalRead(q.binding), q.table
+		} else {
+			data = e.eval(n.X, nil)
+		}
+		// Retain a copy of the same original header; no borrow of
+		// the fixture backing is held over the row observation.
+		fmt.Fprintf(&b, "let _grange = %s;\n%s: for _gri in 0.._grange.len() {\nlet _grvalue = _grange.get(_gri as usize);\n", data, label)
+		bind(n.Key, types.Typ[types.Int], "_gri")
+		bind(n.Value, from.Elem(), "_grvalue")
 	} else if tab := e.externalMathRangeTable(n); tab != nil {
 		table := e.object(tab.variable, tab.variable.Name())
 		copyRow := "rows[_gri as usize]"
@@ -6984,9 +7000,10 @@ func (c *Compiler) emit() {
 						continue
 					}
 					if q := c.recursiveIntExample; q != nil && q.p == p && q.outer != nil {
-						if code, symbol := q.unitFactory(p, d); code != "" {
+						if code := q.unitFactory(p, f, d); code != "" {
+							// These exact checked helpers and their calls belong
+							// to this physical test leaf, not the package facade.
 							body.WriteString("#[cfg(test)]\n" + code)
-							testInternalNames = append(testInternalNames, symbol)
 							continue
 						}
 						if doc := q.unitDocs[d]; doc != nil {
