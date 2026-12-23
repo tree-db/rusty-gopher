@@ -23,6 +23,7 @@ type lexicalPathKind string
 const (
 	lexJoin lexicalPathKind = "join"
 	lexDir  lexicalPathKind = "dir"
+	lexBase lexicalPathKind = "base"
 	lexAbs  lexicalPathKind = "is_abs"
 	lexExt  lexicalPathKind = "ext"
 	lexRel  lexicalPathKind = "rel"
@@ -55,6 +56,8 @@ func (c *Compiler) lexicalPathKind(p *Package, call *ast.CallExpr) lexicalPathKi
 			kind = lexJoin
 		case "Dir":
 			kind = lexDir
+		case "Base":
+			kind = lexBase
 		case "IsAbs":
 			kind = lexAbs
 		case "Ext":
@@ -302,9 +305,13 @@ func (c *Compiler) emitLexicalPaths(top *strings.Builder) {
 		errType, errNew = "crate::go_error::GoError", "crate::go_error::new_text(msg)"
 	}
 	top.WriteString("mod go_lexical_paths;\n")
-	c.files["src/go_lexical_paths.rs"] = []byte(strings.NewReplacer("LEXICAL_ERROR_TYPE", errType, "LEXICAL_NEW_ERROR", errNew).Replace(lexicalPathRuntime))
+	runtime := strings.NewReplacer("LEXICAL_ERROR_TYPE", errType, "LEXICAL_NEW_ERROR", errNew).Replace(lexicalPathRuntime)
+	if p.used[lexBase] {
+		runtime += lexicalBaseRuntime
+	}
+	c.files["src/go_lexical_paths.rs"] = []byte(runtime)
 	ops := []string{}
-	for _, op := range []lexicalPathKind{lexJoin, lexDir, lexAbs, lexExt, lexRel, lexTrim} {
+	for _, op := range []lexicalPathKind{lexJoin, lexDir, lexBase, lexAbs, lexExt, lexRel, lexTrim} {
 		if p.used[op] {
 			ops = append(ops, string(op))
 		}
@@ -321,6 +328,17 @@ func (c *Compiler) emitLexicalPaths(top *strings.Builder) {
 	}
 	c.files["go2rust-lexical-filepath.json"] = append(raw, '\n')
 }
+
+const lexicalBaseRuntime = `
+pub(crate) fn base(p: Str) -> Str {
+    let b = p.bytes();
+    if b.is_empty() { return Str::new(b"."); }
+    let Some(last) = b.iter().rposition(|&c| c != b'/') else { return Str::new(b"/"); };
+    let head = &b[..=last];
+    let start = head.iter().rposition(|&c| c == b'/').map_or(0, |i| i + 1);
+    Str::new(&head[start..])
+}
+`
 
 const lexicalPathRuntime = `
 use crate::go_string::Str;

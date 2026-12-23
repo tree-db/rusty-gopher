@@ -78,13 +78,12 @@ func TestPinnedOriginalCaptureUsesSelectedModuleIdentity(t *testing.T) {
 	// different comments or unrelated checksums without changing the
 	// selected typed package identity.
 	row := func(path, packageDir, moduleRoot, source string, main, dep bool) []byte {
-		p := GoPackage{ImportPath: path, Dir: packageDir, DepOnly: dep, GoFiles: []string{source}}
-		p.Module = &struct {
-			Main      bool
-			Dir       string
-			GoVersion string
-		}{Main: main, Dir: moduleRoot, GoVersion: "1.26.0"}
-		data, err := json.Marshal(p)
+		// Exercise the input's ordinary go list JSON shape, without
+		// coupling this source-identity test to a duplicate anonymous module struct.
+		data, err := json.Marshal(map[string]any{
+			"ImportPath": path, "Dir": packageDir, "DepOnly": dep, "GoFiles": []string{source},
+			"Module": map[string]any{"Main": main, "Dir": moduleRoot, "GoVersion": "1.26.0"},
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -163,6 +162,17 @@ func TestPinnedOriginalCaptureUsesMatchingSeedBytes(t *testing.T) {
 		t.Fatal("an ordinary sibling keeps the actual parser bytes without becoming a strict producer")
 	}
 	if err:=c.checkParsedOriginalSources();err!=nil {t.Fatal(err)}
+	// A benign ordinary matching producer also belongs to the active
+	// explicit byte-capacity capture. Both proof maps must retain the
+	// exact same bytes given to the parser, not a second physical read.
+	dual:=&Compiler{root:root,fs:token.NewFileSet(),parsedOriginalInputs:seed,
+		parsedOrdinaryOriginalInputs:map[string][]byte{},parsedByteCapInputs:map[string][]byte{}}
+	f,err=dual.parseGoFile(path)
+	original,capacity:=dual.parsedOriginalInputs[path],dual.parsedByteCapInputs[path]
+	if err!=nil||f==nil||f.Name.Name!="source"||len(original)!=len(data)||len(capacity)!=len(data)||
+		!bytes.Equal(original,data)||!bytes.Equal(capacity,data)||&original[0]!=&capacity[0] {
+		t.Fatal("both active parser captures must use a single exact source byte slice",err)
+	}
 	// A different ordinary expected source of the same size does not
 	// qualify; this is an in-memory comparison, not a change to a live parse.
 	other:=[]byte("package source\nfunc value() int { return 8 }\n")

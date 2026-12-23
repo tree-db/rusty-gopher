@@ -168,7 +168,13 @@ func (e Emitter) unevaluatedOrderExpr(x ast.Expr) bool {
 // Keep other built-ins conservative: they may have effects without an
 // actual invocation guaranteeing the order of their prerequisites.
 func (e Emitter) orderCallKind(c *ast.CallExpr) (lexical, effect bool) {
-	if e.c.freshLiteralTestAppends[c] || e.p.Info.Types[c.Fun].IsType() || integerExtremumType(e.p, c) != nil || e.decimalItoaArg(c) != nil {
+	if e.c.privateByteBufferOrderReads[c] {
+		// Exact stock Bytes/Len in the certified same-owner sink.
+		// The caller still records this call's potential nil trap.
+		return true, false
+	}
+	if e.c.freshLiteralTestAppends[c] || e.p.Info.Types[c.Fun].IsType() || integerExtremumType(e.p, c) != nil ||
+		floatExtremumType(e.p, c) != nil || e.stockFloat64BitCast(c) != "" || e.decimalItoaArg(c) != nil {
 		return false, false
 	}
 	if id, ok := ast.Unparen(c.Fun).(*ast.Ident); ok {
@@ -249,6 +255,9 @@ func (e Emitter) goOperandOrder(x ast.Expr) operandOrder {
 				if e.c.pointerZeroTailMakes[v] {
 					record(v, required)
 					break
+				}
+				if e.c.privateByteBufferOrderReads[v] {
+					record(v, required)
 				}
 				lexical, effect := e.orderCallKind(v)
 				out.call = out.call || effect

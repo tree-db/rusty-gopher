@@ -404,12 +404,16 @@ func (e Emitter) emitJSONV1RecordExample(plan *jsonV1RecordExample, ex testExamp
 }
 
 func (c *Compiler) emitJSONV1RecordRuntime(top *strings.Builder) {
+	logical := c.liveLogicalInput
 	numbered := len(c.jsonV1NumberedSites) != 0
-	if !c.usesJSONV1Records && !numbered {
+	if !c.usesJSONV1Records && !numbered && logical == nil {
 		return
 	}
 	feature := jsonV1RecordFeature
 	if numbered { feature = jsonV1NumberedFeature }
+	if logical != nil {
+		feature = "encoding/json v1 UseNumber, Decode and Token/More (closed live File/Tee)"
+	}
 	if !c.literalNumericProfile() {
 		fail("stdlib-profile", feature+" requires stock Go1.26.3 linux/amd64 v1 without GOEXPERIMENT or GOFLAGS")
 	}
@@ -433,6 +437,11 @@ func (c *Compiler) emitJSONV1RecordRuntime(top *strings.Builder) {
 	}{feature, pins})
 	if err != nil { fail("stdlib-profile", err.Error()) }
 	c.files["go2rust-json-v1-records-profile.json"] = append(stamp, '\n')
+	if logical != nil {
+		top.WriteString("mod go_json_v1_stream;\n")
+		c.files["src/go_json_v1_stream.rs"] = logical.jsonRuntime()
+		return
+	}
 	if numbered {
 		top.WriteString("mod go_json_v1_stream;\n")
 		runtime := c.jsonV1NumberedRuntimeForSource(top, append(append([]byte(nil), jsonV1RecordRuntime...), jsonV1NumberedRuntime...))

@@ -192,6 +192,13 @@ func (c *Compiler) checkClosedRecordErrorGraph() {
 }
 
 func (e Emitter) boxRecordError(x ast.Expr, want types.Type) string {
+	if e.p != nil {
+		if d := e.c.ordinaryVMCalls[e.p.Type]; d != nil && d.breakError != nil {
+			if made := d.breakError.failureRust(e, x, want); made != "" {
+				return made
+			}
+		}
+	}
 	if len(e.c.recordErrorCalls) == 0 || !goError(want) || !e.production() || e.genericName != "" {
 		return ""
 	}
@@ -223,10 +230,14 @@ func (c *Compiler) withClosedRecordErrors(runtime string) string {
 	if len(c.recordErrorCalls) == 0 {
 		return runtime
 	}
+	return c.withClosedRecordErrorVariants(runtime, c.recordErrorVariants)
+}
+
+func (c *Compiler) withClosedRecordErrorVariants(runtime string, records map[*types.Named]string) string {
 	c.usesPtr, c.usesScalarPointerIdentity = true, true
 	var variants, render, nilText, noInt, eq, functions strings.Builder
-	for _, t := range closedValueNames(c.recordErrorVariants) {
-		name := c.recordErrorVariants[t]
+	for _, t := range closedValueNames(records) {
+		name := records[t]
 		e := Emitter{c: c, p: c.pkgs[t.Obj().Pkg().Path()]}
 		ty := "crate::go_ptr::Ptr<" + e.object(t.Obj(), t.Obj().Name()) + ">"
 		fmt.Fprintf(&variants, "\n    %s(%s),", name, ty)
