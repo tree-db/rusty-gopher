@@ -29,8 +29,17 @@ func checkedEagerRegistryReaders(p *Package, init *ast.FuncDecl, plan *eagerLite
 	if owner == nil || p.Info.ObjectOf(owner) != plan.destination {
 		return nil
 	}
+	return checkedEagerRegistryHeader(p, plan, owner)
+}
+
+// A var declaration defines its binder (Info.Defs); it has no runtime
+// header Use to exempt. Explicit init exempts only its proved owning LHS.
+func checkedEagerRegistryHeader(p *Package, plan *eagerLiteralAssignment, owner *ast.Ident) *eagerRegistryReaders {
 	out := &eagerRegistryReaders{binding: plan.destination, lookup: map[*ast.IndexExpr]bool{}, ranges: map[*ast.RangeStmt]bool{}}
-	uses := map[*ast.Ident]bool{owner: true}
+	uses := map[*ast.Ident]bool{}
+	if owner != nil {
+		uses[owner] = true
+	}
 	ref := func(x ast.Expr) *ast.Ident {
 		id, _ := ast.Unparen(x).(*ast.Ident)
 		if id != nil && p.Info.ObjectOf(id) == plan.destination {
@@ -72,7 +81,7 @@ func checkedEagerRegistryReaders(p *Package, init *ast.FuncDecl, plan *eagerLite
 
 func eagerRegistryIndexRead(x *ast.IndexExpr, parents []ast.Node) bool {
 	var expr ast.Expr = x
-	for i := len(parents)-1; i >= 0; i-- {
+	for i := len(parents) - 1; i >= 0; i-- {
 		switch parent := parents[i].(type) {
 		case *ast.ParenExpr:
 			expr = parent
