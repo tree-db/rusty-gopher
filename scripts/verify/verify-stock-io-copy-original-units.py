@@ -37,6 +37,7 @@ LIMITED_CASES = {
 }
 PRIORITY_CASES = {"TestCopyPriority": ("writer-to-priority", (b".g_WriteTo(",))}
 VALUE_ERROR_CASES = {"TestCopyReadErrWriteErr": ("value-error-precedence", (b"crate::go_io::copy_buffer(",))}
+INVALID_COUNT_CASES = {"TestCopyLargeWriter": ("value-invalid-write-count", (b"crate::go_io::copy_buffer(",) * 2)}
 COPY_ERROR_PROVIDER = "errors/errors.go"
 COPY_ERROR_SOURCE = "errors.go.source"
 COPY_ERROR_GIT = "8b926cfe148c448696750baa12b4ce175d4dc033"
@@ -52,7 +53,8 @@ SUITES = {"section-seek-size": (SECTION_SEEK_SIZE_CASES, "two original stock io.
           "copy": (CASES, "five original stock external io Copy tests only"),
           "limited": (LIMITED_CASES, "four original stock external io CopyN and LimitedReader tests only"),
           "priority": (PRIORITY_CASES, "one original stock io.Copy WriterTo priority test only"),
-          "value-error": (VALUE_ERROR_CASES, "one original stock io.Copy value Reader and Writer error precedence test only")}
+          "value-error": (VALUE_ERROR_CASES, "one original stock io.Copy value Reader and Writer error precedence test only"),
+          "invalid-count": (INVALID_COUNT_CASES, "one original stock io.Copy invalid write count and original error precedence test only")}
 ALL_COPY_CALLS = re.compile(b"|".join(re.escape(x) for x in sorted({
     token for table in (CASES, LIMITED_CASES, PRIORITY_CASES, VALUE_ERROR_CASES) for _, dispatches in table.values() for token in dispatches
 })))
@@ -120,6 +122,31 @@ def assert_value_error_chain(code, test_header, runtime, dispatches):
                                     b"if read_err.is_some() {")]
     require(edges[0] >= 0 and all(x < y for x, y in zip(edges, edges[1:])),
             "the native dispatcher failed to resolve a positive read before either original error")
+
+
+def assert_invalid_count_chain(code, test_header, runtime, dispatches):
+    methods, selected, body = code.partition(test_header)
+    _, write_found, write = methods.partition(b"fn g_Write(")
+    require(methods.startswith(HEADER) and bool(selected) and bool(write_found) and
+            methods.count(b"fn g_Write(") == 1 and b"return (" in write and
+            b".len()" in write and write.count(b".g_err") == 1,
+            "the original live count expression and writer error field were not both retained")
+    require(tuple(ALL_COPY_CALLS.findall(body)) == dispatches and
+            body.count(b"crate::go_io::Writer::from_fn(") ==
+            body.count(b"::g_Write(_g_writer_value.clone(), p)") == 2 and
+            body.count(b"crate::go_io::BytesBuffer::new()") == body.count(b".write_copy_text(") == 2 and
+            body.count(b"crate::go_io::stock_external_copy_invalid_write()") ==
+            body.count(b"Some(std::rc::Rc::new(") == 1 and
+            body.count(b"std::rc::Rc::ptr_eq(") == body.count(b"_g_error_line.push(67);") == 2,
+            "one of the original buffer instances, Writer calls, sentinel comparisons or diagnostics disappeared")
+    _, copy, loop = runtime.partition(b"pub fn copy_buffer(")
+    proc, getter, sentinel = loop.partition(b"pub(crate) fn stock_external_copy_invalid_write(")
+    edges = [proc.find(k) for k in (b"dst.write(buf.view(", b"if nw < 0 || nr < nw {",
+                                    b"if write_err.is_none() {", b"write_err = INVALID_WRITE.with(",
+                                    b"if write_err.is_some() {", b"return (written, write_err);")]
+    require(bool(copy) and bool(getter) and edges[0] >= 0 and all(x < y for x, y in zip(edges, edges[1:])) and
+            b"INVALID_WRITE.with(|e| Some(e.clone()))" in sentinel,
+            "native Copy lost invalid-count status precedence or singleton identity")
 
 
 def assert_original_section_seek(code, root, runtime):
@@ -193,7 +220,8 @@ def active_chain(frozen, root, cases=CASES):
             sorted(plan["omitted_private_inert_initializers"]) == ["pipeTests", "rSink", "wSink"] and
             re.fullmatch(r"[a-f0-9]{64}", plan["ordinary_stock_dependency_sources_sha256"]),
             f"{root}: concrete native dispatch selection or full original census differs")
-    require(plan.get("native_copy_value_endpoints", 0) == (2 if mode == "value-error-precedence" else 0),
+    expected_values = {"value-error-precedence": 2, "value-invalid-write-count": 1}.get(mode, 0)
+    require(plan.get("native_copy_value_endpoints", 0) == expected_values,
             "wrong original value receiver ownership census")
     manifest = json.loads(frozen[("go2rust-manifest.json",)])
     mapped = {m["go"]: m for m in manifest["files"]}
@@ -257,6 +285,10 @@ def active_chain(frozen, root, cases=CASES):
             require(code.count(b"#[test]") == 1, "alternative original Copy test was emitted")
             assert_value_error_chain(code, test_header, frozen[("src", "go_io.rs")], dispatches)
             continue
+        if mode == "value-invalid-write-count":
+            require(code.count(b"#[test]") == 1, "alternative original Copy test was emitted")
+            assert_invalid_count_chain(code, test_header, frozen[("src", "go_io.rs")], dispatches)
+            continue
         if mode == "writer-to-priority":
             methods, delimiter, body = code.partition(test_header)
             write = methods.find(b".write_to_private_copy_dest(w)")
@@ -273,14 +305,15 @@ def active_chain(frozen, root, cases=CASES):
                 body.count(b".write_copy_text(") == 1 and body.count(b".string()") == len(dispatches) and
                 body.count(b"if ") >= len(dispatches) and body.count(b"_g_error_line.push(67);") == len(dispatches),
                 f"{root}: original root, failing assertion or selected physical dispatcher disappeared")
-    if mode == "value-error-precedence":
+    if mode in {"value-error-precedence", "value-invalid-write-count"}:
+        exports = "g_zeroErrReader,g_errWriter" if mode == "value-error-precedence" else "g_largeWriter"
         expected_group = []
         for name in sorted(FILES):
             nick = "f_" + sha(name.encode())[:16]
             rel = "ported/" + name.removesuffix(".go") + ".rs"
             expected_group.append(f'#[cfg(test)] #[path="../../{rel}"] mod {nick};'.encode())
             if name == INPUT:
-                expected_group.append(f"#[cfg(test)] pub use {nick}::{{g_zeroErrReader,g_errWriter}};".encode())
+                expected_group.append(f"#[cfg(test)] pub use {nick}::{{{exports}}};".encode())
         require(group_lines == expected_group, "wrong original Read/Write type re-export or executable group")
     else:
         require(all(line.startswith((b'#[cfg(test)] #[path=', b'#[cfg(test)] pub(crate) use ')) for line in group_lines),
@@ -353,6 +386,10 @@ def replay_one(root, source, cli, work, proof, go, rust, runner, compiler, cases
                "dispatch": cases[root][0], "source_git_blob": BLOB, "rust": statuses})
 
 
+def needs_writer_error_source(cases):
+    return cases is VALUE_ERROR_CASES or cases is INVALID_COUNT_CASES
+
+
 def replay(cli, work, proof, cases, scope):
     require(cli == cli.resolve(strict=True) and cli.is_file() and not cli.is_symlink(),
             "the translator is not the exact physical selected binary")
@@ -378,7 +415,7 @@ def replay(cli, work, proof, cases, scope):
     require(versions["cargo"].startswith("cargo 1.93.1 "), "wrong Cargo provider")
     goroot = Path(run(["go", "env", "GOROOT"], work, go).stdout.decode().strip())
     source, original, notice = pinned_source_files(goroot)
-    value_error_source = copy_error_provider(source) if cases is VALUE_ERROR_CASES else None
+    value_error_source = copy_error_provider(source) if needs_writer_error_source(cases) else None
     if value_error_source is not None:
         (proof / COPY_ERROR_SOURCE).write_bytes(value_error_source)
     (proof / "LICENSE-Go-Website").write_bytes(notice)
@@ -433,7 +470,7 @@ def freeze(proof, driver, destination, compiler, cases, scope, retain_root=None)
     driver_status = kept["driver", "verifier.exit-status"]
     need(re.fullmatch(rb"[0-9]{1,3}\n", driver_status), "invalid driver exit status")
     complete = driver_status == b"0\n"
-    originals = SOURCES | ({COPY_ERROR_SOURCE: COPY_ERROR_SHA} if cases is VALUE_ERROR_CASES else {})
+    originals = SOURCES | ({COPY_ERROR_SOURCE: COPY_ERROR_SHA} if needs_writer_error_source(cases) else {})
     top = set(originals) | {"LICENSE-Go-Website", "receipt.json"} | NATIVE
     found = set()
     if os.path.lexists(proof):
@@ -490,7 +527,7 @@ def freeze(proof, driver, destination, compiler, cases, scope, retain_root=None)
         need(found == top | set(cases) and set(snapshots) == set(cases) and
              kept["replay", "go-compile.exit-status"] == b"0\n", "missing successful original scope")
         receipt = json.loads(kept["replay", "receipt.json"])
-        if cases is VALUE_ERROR_CASES:
+        if needs_writer_error_source(cases):
             need(receipt.get("value_endpoint_error_provider") == {COPY_ERROR_PROVIDER: COPY_ERROR_SHA},
                  "value endpoint errors.New provider missing from the executed receipt")
         need(receipt["selected"] == {k: v[0] for k, v in cases.items()} and
