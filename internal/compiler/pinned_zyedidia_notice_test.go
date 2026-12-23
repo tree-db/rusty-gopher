@@ -137,10 +137,20 @@ func TestPinnedOriginalCaptureUsesMatchingSeedBytes(t *testing.T) {
 	if len(seed)!=1||!bytes.Equal(seed[path],data) {
 		t.Fatal("only exact expected source bytes can enable strict capture")
 	}
-	c:=&Compiler{root:root,fs:token.NewFileSet(),parsedOriginalInputs:seed}
+	c:=&Compiler{root:root,fs:token.NewFileSet(),parsedOriginalInputs:seed,
+		parsedOrdinaryOriginalInputs:map[string][]byte{}}
 	f,err:=c.parseGoFile(path)
 	if err!=nil||f==nil||f.Name.Name!="source"||!bytes.Equal(c.parsedOriginalInputs[path],data) {
 		t.Fatal("the actual parser has the same exact matched seed bytes",err)
+	}
+	otherPath:=filepath.Join(root,"ordinary.go")
+	ordinary:=[]byte("package source\nfunc ordinary() int { return 9 }\n")
+	if err:=os.WriteFile(otherPath,ordinary,0600);err!=nil {t.Fatal(err)}
+	if _,err:=c.parseGoFile(otherPath);err!=nil {t.Fatal(err)}
+	parsed,found:=c.capturedOriginalSource(otherPath)
+	if !found||!bytes.Equal(parsed,ordinary)||c.requiresStrictOriginalInput(otherPath)||
+		len(c.parsedOriginalInputs)!=1 {
+		t.Fatal("an ordinary sibling keeps the actual parser bytes without becoming a strict producer")
 	}
 	if err:=c.checkParsedOriginalSources();err!=nil {t.Fatal(err)}
 	// A different ordinary expected source of the same size does not
@@ -149,5 +159,23 @@ func TestPinnedOriginalCaptureUsesMatchingSeedBytes(t *testing.T) {
 	row.sha=fmt.Sprintf("%x",sha256.Sum256(other))
 	if got:=pinnedZyedidiaCaptureSeeds(root,[]pinnedZyedidiaFile{row});got!=nil {
 		t.Fatal("a matching path and byte count are not a donor identity")
+	}
+}
+
+func TestPinnedOriginalSourceCapturePoliciesSeparateOrdinaryFromExplicit(t *testing.T) {
+	const seed = "/checked/seed.go"
+	const other = "/checked/other.go"
+	c := &Compiler{}
+	if c.requiresStrictOriginalInput(seed) {
+		t.Fatal("no selected donor means ordinary parser behavior")
+	}
+	c.parsedOriginalInputs = map[string][]byte{}
+	if !c.requiresStrictOriginalInput(seed) || !c.requiresStrictOriginalInput(other) {
+		t.Fatal("explicit closed graph still requires its whole parser snapshot")
+	}
+	c.parsedOriginalInputs[seed] = []byte("package source\n")
+	c.parsedOrdinaryOriginalInputs = map[string][]byte{}
+	if !c.requiresStrictOriginalInput(seed) || c.requiresStrictOriginalInput(other) {
+		t.Fatal("ordinary selected donor only makes its canonical producer seeds strict")
 	}
 }

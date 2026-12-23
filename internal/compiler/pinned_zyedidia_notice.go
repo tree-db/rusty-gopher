@@ -184,7 +184,11 @@ func pinnedZyedidiaCaptureSeeds(root string, candidates []pinnedZyedidiaFile) ma
 		path := filepath.Join(root, want.path)
 		// This is a filter, not ordinary source validation. A different
 		// file is left to the same original parser path as before.
-		st, err := os.Stat(path)
+		physical, err := filepath.EvalSymlinks(path)
+		if err != nil || physical != path || !in(root, path) {
+			continue
+		}
+		st, err := os.Lstat(path)
 		if err != nil || !st.Mode().IsRegular() || st.Size() != want.size {
 			continue
 		}
@@ -206,10 +210,35 @@ func pinnedZyedidiaCaptureSeeds(root string, candidates []pinnedZyedidiaFile) ma
 }
 
 func (c *Compiler) preparePinnedZyedidiaCapture(dir string, listing []byte) {
-	// captureParsedOriginalSource compares each pre-seeded producer with
-	// the exact physical bytes actually supplied to parser.ParseFile.
-	// Only an identified donor can turn on the stricter graph-wide capture.
+	// Only canonical, matched producer seeds require the strict reader
+	// and publication recheck. Other ordinary local sources retain exactly
+	// ordinary read/parse semantics (including symlinked files); their
+	// parser input bytes are still available for the source manifest.
 	c.parsedOriginalInputs = pinnedZyedidiaCaptureSeeds(c.root, c.pinnedZyedidiaCandidates(dir, listing))
+	if len(c.parsedOriginalInputs) != 0 {
+		c.parsedOrdinaryOriginalInputs = map[string][]byte{}
+	}
+}
+
+// Explicit closed profiles keep their prior whole-graph strict capture.
+// Ordinary known-donor selection never makes an unseeded source strict.
+func (c *Compiler) requiresStrictOriginalInput(path string) bool {
+	if c.parsedOriginalInputs == nil {
+		return false
+	}
+	if c.parsedOrdinaryOriginalInputs == nil {
+		return true
+	}
+	_, seeded := c.parsedOriginalInputs[path]
+	return seeded
+}
+
+func (c *Compiler) capturedOriginalSource(path string) ([]byte, bool) {
+	if raw, found := c.parsedOriginalInputs[path]; found {
+		return raw, true
+	}
+	raw, found := c.parsedOrdinaryOriginalInputs[path]
+	return raw, found
 }
 
 func readParsedOriginalSource(root, path string) ([]byte, error) {
