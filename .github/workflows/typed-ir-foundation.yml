@@ -21,7 +21,7 @@ concurrency:
 jobs:
   generic:
     name: Optional / generic typed-IR ordinary commands and tests
-    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'generic/typed-ir-foundation' || github.head_ref == 'generic/typed-ir-semantics' || github.head_ref == 'generic/typed-ir-original-tests') && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch' }}
+    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'generic/typed-ir-foundation' || github.head_ref == 'generic/typed-ir-semantics' || github.head_ref == 'generic/typed-ir-original-tests' || github.head_ref == 'generic/typed-ir-stock-providers') && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -94,6 +94,10 @@ jobs:
           run_case defer-loop-go122 testdata/typed_ir/defer_loop_go122 .
           run_case scalar-native-fmt-directives testdata/typed_ir/scalar_native_fmt .
           run_case original-test-variants testdata/typed_ir/test_variants . tests unit
+          run_case stock-endian testdata/typed_ir/stock_endian .
+          run_case stock-math-bits testdata/typed_ir/math_bits .
+          run_case stock-slices-equal testdata/typed_ir/stock_slices_equal .
+          run_case stock-string-reader testdata/typed_ir/stock_string_reader .
           exit "$failed"
       - if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

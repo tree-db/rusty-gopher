@@ -1,0 +1,199 @@
+package compiler
+
+// Generic math/bits native provider for the two total integer counting
+// operations and their predeclared width variants. No application, source
+// shape, function-name-at-call-site, or fixture admission. This descriptor
+// is held independently of the generic standard-provider registry.
+
+import (
+    "crypto/sha256"
+    "fmt"
+    "go/types"
+    "os"
+    "path/filepath"
+)
+
+type typedIRBitsSourceProfile struct {
+    dir string
+}
+
+// Select the actual stock Go package from the same go list metadata that
+// supplies the checker's authoritative export. Both the function bodies
+// and the private constant/startup tables must be the pinned stock ones.
+func authenticateTypedIRBitsSource(goVersion,goRoot string,m GoPackage)(*typedIRBitsSourceProfile,error){
+    if goVersion!="go1.26.3"||!m.Standard||!m.Goroot||m.ImportPath!="math/bits"||!filepath.IsAbs(goRoot)||!filepath.IsAbs(m.Dir){
+        return nil,fmt.Errorf("math/bits requires the selected stock Go 1.26.3 package")
+    }
+    root,err:=filepath.EvalSymlinks(goRoot)
+    if err!=nil{return nil,err}
+    dir:=filepath.Join(root,"src","math","bits")
+    selected,err:=filepath.EvalSymlinks(m.Dir)
+    if err!=nil{return nil,err}
+    if selected!=dir||len(m.GoFiles)!=3||len(m.CgoFiles)+len(m.SFiles)+len(m.CFiles)+len(m.CXXFiles)+len(m.MFiles)+len(m.FFiles)+len(m.SwigFiles)+len(m.SwigCXXFiles)+len(m.SysoFiles)+len(m.EmbedFiles)+len(m.EmbedPatterns)!=0{
+        return nil,fmt.Errorf("math/bits selected source layout differs from pinned stock")
+    }
+    pins:=map[string]string{
+        "bits.go":"694e0114bda396589e8c993a3d7880a0b461da23ee64c272929a3a5b69c2acf2",
+        "bits_tables.go":"c4cb4a05dab6d395d9d51720893a42f0a9d1cdf8a0c2383d87268e49acb73f7f",
+        "bits_errors.go":"1341283973609b16798176456337e3a0cbff9bfb32f79673a45197223471d7c6",
+    }
+    for _,name:=range m.GoFiles{
+        digest,ok:=pins[name]
+        if !ok{return nil,fmt.Errorf("math/bits unexpected selected Go source: %s",name)}
+        path:=filepath.Join(dir,name)
+        info,err:=os.Lstat(path)
+        if err!=nil{return nil,err}
+        if !info.Mode().IsRegular(){return nil,fmt.Errorf("math/bits source is not a regular file: %s",name)}
+        data,err:=os.ReadFile(path)
+        if err!=nil{return nil,err}
+        if fmt.Sprintf("%x",sha256.Sum256(data))!=digest{return nil,fmt.Errorf("math/bits source digest mismatch: %s",name)}
+        delete(pins,name)
+    }
+    if len(pins)!=0{return nil,fmt.Errorf("math/bits incomplete stock source")}
+    return &typedIRBitsSourceProfile{dir:dir},nil
+}
+
+type typedIRBitsIntrinsic struct {
+    method string
+    kind types.BasicKind
+}
+
+func typedIRBitsSignature(fn *types.Func)(typedIRBitsIntrinsic,bool,error){
+    if fn==nil||fn.Pkg()==nil||fn.Pkg().Path()!="math/bits"||fn.Origin()!=fn||fn.Pkg().Scope().Lookup(fn.Name())!=fn{
+        return typedIRBitsIntrinsic{},false,nil
+    }
+    var intrinsic typedIRBitsIntrinsic
+    switch fn.Name(){
+    case "OnesCount":intrinsic=typedIRBitsIntrinsic{"count_ones",types.Uint}
+    case "OnesCount8":intrinsic=typedIRBitsIntrinsic{"count_ones",types.Uint8}
+    case "OnesCount16":intrinsic=typedIRBitsIntrinsic{"count_ones",types.Uint16}
+    case "OnesCount32":intrinsic=typedIRBitsIntrinsic{"count_ones",types.Uint32}
+    case "OnesCount64":intrinsic=typedIRBitsIntrinsic{"count_ones",types.Uint64}
+    case "TrailingZeros":intrinsic=typedIRBitsIntrinsic{"trailing_zeros",types.Uint}
+    case "TrailingZeros8":intrinsic=typedIRBitsIntrinsic{"trailing_zeros",types.Uint8}
+    case "TrailingZeros16":intrinsic=typedIRBitsIntrinsic{"trailing_zeros",types.Uint16}
+    case "TrailingZeros32":intrinsic=typedIRBitsIntrinsic{"trailing_zeros",types.Uint32}
+    case "TrailingZeros64":intrinsic=typedIRBitsIntrinsic{"trailing_zeros",types.Uint64}
+    default:return typedIRBitsIntrinsic{},false,nil
+    }
+    sig,ok:=fn.Type().(*types.Signature)
+    if !ok||sig.Recv()!=nil||sig.Variadic()||sig.Params().Len()!=1||sig.Results().Len()!=1||
+        sig.TypeParams()!=nil&&sig.TypeParams().Len()!=0||
+        !types.Identical(sig.Params().At(0).Type(),types.Typ[intrinsic.kind])||
+        !types.Identical(sig.Results().At(0).Type(),types.Typ[types.Int]){
+        return typedIRBitsIntrinsic{},true,fmt.Errorf("math/bits canonical signature differs: %s",fn.Name())
+    }
+    return intrinsic,true,nil
+}
+
+type typedIRBitsProvider struct {
+    program *IRProgram
+    stock *types.Package
+    owners map[*types.Package]bool // only direct actual import owners with supported IR uses
+    profile *typedIRBitsSourceProfile
+}
+
+func (q *typedIRBitsProvider) symbol(id IRSymbolID)types.Object{
+    if id==0||int(id)>=len(q.program.Symbols){return nil}
+    return q.program.Symbols[id].Object
+}
+
+func(q *typedIRBitsProvider) matchesValue(f *IRFunction,id IRValueID,want types.Type)bool{
+    if id==0||int(id)>=len(f.Values){return false}
+    t:=f.Values[id].Type
+    return t!=0&&int(t)<len(q.program.Types)&&q.program.Types[t].Go!=nil&&types.Identical(q.program.Types[t].Go,want)
+}
+
+func(q *typedIRBitsProvider) checkCall(f *IRFunction,i IRInstr)(typedIRBitsIntrinsic,error){
+    obj,_:=q.symbol(i.Symbol).(*types.Func)
+    intrinsic,ok,err:=typedIRBitsSignature(obj)
+    if err!=nil{return intrinsic,err}
+    if !ok||obj.Pkg()!=q.stock||i.Op!=IRCall||i.Callee!=0||i.Receiver!=IRReceiverNone||
+        i.Closure!=0||i.Spread||i.Ellipsis||len(i.FieldPath)!=0||len(i.Places)!=0||
+        len(i.Inputs)!=1||len(i.Results)>1||i.Type==0||int(i.Type)>=len(q.program.Types)||
+        !types.Identical(q.program.Types[i.Type].Go,obj.Type())||
+        !q.matchesValue(f,i.Inputs[0],types.Typ[intrinsic.kind]){
+        return intrinsic,irUnsupported(i.Span,"unsupported or mismatched canonical math/bits operation")
+    }
+    if len(i.Results)==1&&!q.matchesValue(f,i.Results[0],types.Typ[types.Int]){
+        return intrinsic,irUnsupported(i.Span,"canonical math/bits result must be Go int")
+    }
+    return intrinsic,nil
+}
+
+// Prepare after complete concrete reachability and before publishing
+// Rust. Only actual direct supported calls may claim this stock package's
+// initialization; unknown functions, retained values and state uses
+// explicitly fail rather than being hidden by an import-level permission.
+func prepareTypedIRBitsProvider(p *IRProgram,profile *typedIRBitsSourceProfile)(*typedIRBitsProvider,error){
+    if p==nil||len(p.Packages)==0{return nil,fmt.Errorf("missing typed IR program")}
+    q:=&typedIRBitsProvider{program:p,owners:map[*types.Package]bool{},profile:profile}
+    imported:=map[*types.Package]bool{}
+    for _,pkg:=range p.Packages[1:]{
+        if pkg.Source==nil||pkg.Source.Type==nil{return nil,fmt.Errorf("missing actual typed source package")}
+        for _,dep:=range pkg.Source.Type.Imports(){
+            if dep.Path()!="math/bits"||!p.StockPaths[dep.Path()]||p.packageIDs[dep]!=0{continue}
+            if q.stock!=nil&&q.stock!=dep{return nil,fmt.Errorf("duplicate actual stock math/bits identities")}
+            q.stock=dep
+            imported[pkg.Source.Type]=true
+        }
+    }
+    if q.stock==nil{return q,nil}
+    if profile==nil||profile.dir==""||(p.IntBits!=32&&p.IntBits!=64){
+        return nil,fmt.Errorf("math/bits needs verified stock source and Go word width")
+    }
+    for _,f:=range p.Functions{
+        source:=p.SourcePackage(f.Package)
+        if source==nil||source.Type==nil{return nil,fmt.Errorf("math/bits use lacks source owner")}
+        for _,place:=range f.Places[1:]{
+            if obj:=q.symbol(place.Symbol);obj!=nil&&obj.Pkg()==q.stock{
+                return nil,irUnsupported(place.Span,"math/bits state use is not a supported direct counting call")
+            }
+        }
+        for _,b:=range f.Blocks[1:]{for _,i:=range b.Instrs{
+            obj:=q.symbol(i.Symbol)
+            if obj==nil||obj.Pkg()!=q.stock{continue}
+            if !imported[source.Type]{return nil,irUnsupported(i.Span,"math/bits call lacks actual stock source import")}
+            if _,err:=q.checkCall(f,i);err!=nil{return nil,err}
+            q.owners[source.Type]=true
+        }}
+    }
+    return q,nil
+}
+
+func(q *typedIRBitsProvider) ownsStandardImport(source,dep *types.Package)bool{
+    return q!=nil&&q.profile!=nil&&q.stock!=nil&&dep==q.stock&&q.owners[source]
+}
+
+// Both Rust primitives count within the *actual input type width* and
+// return u32. In Go both results are int, including the zero case for
+// TrailingZeros. Conversion is exact (all possible results are 0..64).
+func(q *typedIRBitsProvider) instruction(e irRustEmitter,i IRInstr)(string,bool,error){
+    if q==nil||q.program!=e.p||q.stock==nil||e.fn==nil{return "",false,nil}
+    obj:=q.symbol(i.Symbol)
+    if obj==nil||obj.Pkg()!=q.stock{return "",false,nil}
+    source:=q.program.SourcePackage(e.fn.Package)
+    if source==nil||!q.ownsStandardImport(source.Type,obj.Pkg()){
+        return "",true,irUnsupported(i.Span,"math/bits call has no actual initialized provider owner")
+    }
+    intrinsic,err:=q.checkCall(e.fn,i)
+    if err!=nil{return "",true,err}
+    width:=q.program.IntBits
+    switch intrinsic.kind{
+    case types.Uint8:width=8
+    case types.Uint16:width=16
+    case types.Uint32:width=32
+    case types.Uint64:width=64
+    }
+    actual,err:=e.valueType(i.Inputs[0]);if err!=nil{return "",true,err}
+    inputRust,err:=e.rustType(actual);if err!=nil{return "",true,err}
+    if inputRust!=fmt.Sprintf("u%d",width){return "",true,irUnsupported(i.Span,"math/bits input Rust width differs from checked Go width")}
+    if len(i.Results)==1{
+        result,err:=e.valueType(i.Results[0]);if err!=nil{return "",true,err}
+        resultRust,err:=e.rustType(result);if err!=nil{return "",true,err}
+        if resultRust!=fmt.Sprintf("i%d",q.program.IntBits){return "",true,irUnsupported(i.Span,"math/bits result Rust width differs from Go int")}
+    }
+    expression:=fmt.Sprintf("(%s.%s() as i%d)",e.value(i.Inputs[0]),intrinsic.method,q.program.IntBits)
+    if len(i.Results)==0{return "let _ = "+expression+";\n",true,nil}
+    return e.value(i.Results[0])+" = "+expression+";\n",true,nil
+}

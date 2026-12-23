@@ -337,7 +337,7 @@ func(e irRustEmitter) call(i IRInstr)(string,error){
 
 func(e irRustEmitter) instruction(i IRInstr)(string,error){
 	if i.Op==IRDefer{return e.normalDeferredCall(i)}
-	for _,lower:=range []func(IRInstr)(string,bool,error){e.testingInstruction,e.interfaceInstruction,e.callableInstruction,e.memoryInstruction}{
+	for _,lower:=range []func(IRInstr)(string,bool,error){e.stockInstruction,e.testingInstruction,e.interfaceInstruction,e.callableInstruction,e.memoryInstruction}{
 		code,handled,err:=lower(i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
 	}
 	value:=func(n int)string{return e.value(i.Inputs[n])}
@@ -502,6 +502,9 @@ pub(crate) fn write_bytes(bytes: &[u8]) {
 func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 	if p==nil||p.Compiler==nil{return fmt.Errorf("missing typed IR source")}
 	if interfaces==nil{return fmt.Errorf("missing bound typed interface graph")}
+	if p.StockProfile!=nil&&(interfaces.stock==nil||!interfaces.stock.matches(p,interfaces)){
+		return fmt.Errorf("missing bound typed stock provider transaction")
+	}
 	e:=irRustEmitter{p:p,interfaces:interfaces}
 	c:=p.Compiler
 	out:=map[string][]byte{}
@@ -516,6 +519,7 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 	fmtAsset,err:=typedIRFmtRuntimeAssets(c);if err!=nil{return err}
 	out["src/go_fmt_scalar.rs"]=fmtAsset
 	license,patents:=licenses.Go1263();out["LICENSE-Go"],out["PATENTS-Go"]=license,patents
+	if interfaces.stock!=nil{if err:=interfaces.stock.appendAssets(p,interfaces,&root,out);err!=nil{return err}}
 	out["src/go_string_range.rs"]=[]byte(genericStringRangeRuntime())
 	out["src/go_exit.rs"]=typedIRGoexitRuntime
 	testMode:=len(p.TestRoots)!=0

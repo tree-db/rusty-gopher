@@ -78,6 +78,10 @@ type typedIRInterfacePlanner struct {
     boxed map[IRTypeID]bool
     demanded map[typedIRMethodID]bool
     methodSymbols map[*types.Selection]IRSymbolID
+    nativeStringReader *typedIRStringReaderOwner
+    nativeStringReaderError typedIRMethodID
+    nativeStringReaderMethods map[*types.Selection]*typedIRStringReaderMethod
+    stock *preparedTypedIRStock
     fmtPieces map[typedIRFmtSite][]typedIRFmtPiece
 }
 
@@ -349,6 +353,9 @@ func (q *typedIRInterfacePlanner) dynamicMethodRoots() ([]typedIRRoot,error){
                 continue
             }
             if root.Func==nil||root.Func.Pkg()==nil||q.program.packageIDs[root.Func.Pkg()]==0{
+                native,err:=q.stringReaderDynamicMethod(d,*m,declaring)
+                if err!=nil{return nil,err}
+                if native!=nil{continue}
                 return nil,fmt.Errorf("demanded external concrete method %s needs a native typed method adapter",m.Method.FullName())
             }
             seen:=false
@@ -370,6 +377,7 @@ func (q *typedIRInterfacePlanner) bindDynamicMethods(b *typedIRInstanceBindings)
     }
     if _,err:=q.dynamicMethodRoots();err!=nil{return err}
     q.methodSymbols=make(map[*types.Selection]IRSymbolID)
+    q.nativeStringReaderMethods=make(map[*types.Selection]*typedIRStringReaderMethod)
     for _,d:=range q.dynamic{
         if !q.boxed[d.ID]{continue}
         for _,m:=range d.Methods{
@@ -377,6 +385,10 @@ func (q *typedIRInterfacePlanner) bindDynamicMethods(b *typedIRInstanceBindings)
             root,declaring,_,dynamic,err:=typedIRRootForSelection(m.Selection)
             if err!=nil{return err}
             if dynamic{continue}
+            if native,err:=q.stringReaderDynamicMethod(d,m,declaring);err!=nil{return err}else if native!=nil{
+                q.nativeStringReaderMethods[m.Selection]=native
+                continue
+            }
             id,ok:=b.Graph.concreteOrigin(root.Func,root.TypeArgs)
             if !ok{return fmt.Errorf("missing demanded concrete method instance %s",m.Method.FullName())}
             instance:=b.Graph.Instance(id)

@@ -179,6 +179,7 @@ func loadTypedIR(src,selector,tests string)(*IRProgram,error){
 	exports:=map[string]string{}
 	listed:=map[string]bool{}
 	stockPaths:=map[string]bool{}
+	stockMetadata:=map[string]GoPackage{}
 	var list []GoPackage
 	dec:=json.NewDecoder(bytes.NewReader(raw))
 	for{
@@ -187,7 +188,7 @@ func loadTypedIR(src,selector,tests string)(*IRProgram,error){
 		if q.ImportPath==""||listed[q.ImportPath]{return nil,fmt.Errorf("invalid or duplicate Go package metadata")}
 		listed[q.ImportPath]=true
 		if q.Export!=""{exports[q.ImportPath]=q.Export}
-		if q.Standard&&q.Goroot{stockPaths[q.ImportPath]=true}
+		if q.Standard&&q.Goroot{stockPaths[q.ImportPath]=true;stockMetadata[q.ImportPath]=q}
 		list=append(list,q)
 	}
 	var selection *typedIRTestSelection
@@ -244,6 +245,8 @@ func loadTypedIR(src,selector,tests string)(*IRProgram,error){
 	if err!=nil{return nil,err}
 	p.IntBits=intBits
 	p.StockPaths=stockPaths
+	p.StockProfile=&typedIRStockProfile{GoRoot:environment.GOROOT,GoVersion:environment.GOVERSION,
+		GoOS:environment.GOOS,GoArch:environment.GOARCH,GoFlags:environment.GOFLAGS,packages:stockMetadata}
 	if selection!=nil{
 		p.TestingGoVersion,p.TestingGoRoot,p.TestingProfile=environment.GOVERSION,environment.GOROOT,testingReceipt
 		testing,err:=l.external.Import("testing");if err!=nil{return nil,err}
@@ -287,6 +290,7 @@ func runTypedIR(src,selector,out,mode,appendProfile,tests string)int{
 		if err=lowerTypedIRInstances(program,bindings);err!=nil{typedIRReport(program,err)}
 		interfaces,err=prepareTypedIRInterfaces(program)
 		if err!=nil{typedIRReport(program,err)}
+		if _,err=prepareTypedIRStock(interfaces,bindings);err!=nil{typedIRReport(program,err)}
 		if len(program.TestRoots)!=0{
 			// The actual opaque testing provider shares D's typed scalar
 			// formatter proof and must contribute demanded methods before
