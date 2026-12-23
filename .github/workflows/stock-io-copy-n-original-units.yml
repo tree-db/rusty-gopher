@@ -9,6 +9,7 @@ on:
       - 'go.mod'
       - 'oracle/entry-file/LICENSE-Go-Website'
       - 'scripts/verify/verify-stock-io-copy-original-units.py'
+      - 'scripts/verify/verify-stock-io-copy-n-results.py'
       - 'scripts/verify/verify-stock-io-original-read-at-least-unit.py'
       - 'scripts/verify/verify-stock-io-string-reader-seek.py'
       - 'scripts/verify/retain-stock-io-string-reader-seek.py'
@@ -37,7 +38,7 @@ jobs:
     name: Optional / four original stock io CopyN and LimitedReader tests
     if: ${{ (github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-io-copy-n-units' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.original_stock_io_copy_n_units) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 29
+    timeout-minutes: 35
     env:
       GOTOOLCHAIN: local
       GOWORK: 'off'
@@ -152,5 +153,66 @@ jobs:
         with:
           name: stock-io-copy-n-original-units-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/stock-io-copy-n-original-evidence
+          if-no-files-found: error
+          retention-days: 14
+      - name: Observe CopyN counts and live EOF on both actual dispatch paths
+        id: result-witness
+        timeout-minutes: 4
+        shell: bash
+        env:
+          COMPILER_SHA256: ${{ steps.compiler.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          umask 077
+          verifier=scripts/verify/verify-stock-io-copy-n-results.py
+          anchor="$RUNNER_TEMP/stock-io-copy-n-original-proof/TestCopyNReadFrom"
+          previous="$RUNNER_TEMP/stock-io-copy-n-original-evidence"
+          capture="$RUNNER_TEMP/stock-io-copy-n-result-driver"
+          evidence="$RUNNER_TEMP/stock-io-copy-n-result-evidence"
+          mkdir -- "$capture" "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" && "$COMPILER_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          [[ -f "$verifier" && ! -L "$verifier" && "$(stat -c '%h' -- "$verifier")" == 1 ]]
+          [[ -f "$previous/HELPERS.sha256" && ! -L "$previous/HELPERS.sha256" ]]
+          cat -- "$previous/HELPERS.sha256" >"$evidence/HELPERS.sha256"
+          printf '%s  %s\n' '619b5aad2ecffcfe1d5a9005e454e5b4aa61f3948bd5fa8741373dc1aed08c36' "$verifier" >>"$evidence/HELPERS.sha256"
+          sha256sum --strict --check "$evidence/HELPERS.sha256"
+          [[ "$(git hash-object --no-filters -- "$verifier")" == "$(git --no-replace-objects rev-parse --verify "$revision:$verifier")" ]]
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\nscope=separately authored CopyN results; zero additional original tests\n' \
+            "$revision" "$tree" "$COMPILER_SHA256" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/PROVENANCE.txt"
+          rc=0
+          timeout --signal=TERM --kill-after=5s 210s python3 -IB "$verifier" replay "$anchor" \
+            "$RUNNER_TEMP/stock-io-copy-n-result-work" "$RUNNER_TEMP/stock-io-copy-n-result-proof" "$COMPILER_SHA256" \
+            >"$capture/verifier.stdout" 2>"$capture/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$capture/verifier.exit-status"
+          printf 'ready=true\n' >>"$GITHUB_OUTPUT"
+          tail -c 8192 -- "$capture/verifier.stdout"
+          tail -c 8192 -- "$capture/verifier.stderr" >&2
+          exit "$rc"
+      - name: Preserve independent CopyN result evidence
+        id: freeze-results
+        if: ${{ !cancelled() && steps.result-witness.outputs.ready == 'true' }}
+        timeout-minutes: 2
+        shell: bash
+        env:
+          COMPILER_SHA256: ${{ steps.compiler.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          evidence="$RUNNER_TEMP/stock-io-copy-n-result-evidence"
+          sha256sum --strict --check "$evidence/HELPERS.sha256"
+          python3 -IB scripts/verify/verify-stock-io-copy-n-results.py freeze "$RUNNER_TEMP/stock-io-copy-n-result-proof" \
+            "$RUNNER_TEMP/stock-io-copy-n-result-driver" "$evidence" "$COMPILER_SHA256" >"$evidence/RETENTION.json"
+          cd "$evidence"
+          LC_ALL=C find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum -- >SHA256SUMS
+          sha256sum --strict --check SHA256SUMS
+      - name: Archive bounded authored CopyN result evidence
+        if: ${{ !cancelled() && steps.freeze-results.outcome == 'success' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: stock-io-copy-n-result-witness-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/stock-io-copy-n-result-evidence
           if-no-files-found: error
           retention-days: 14
