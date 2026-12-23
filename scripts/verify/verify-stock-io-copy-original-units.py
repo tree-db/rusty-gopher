@@ -35,13 +35,15 @@ LIMITED_CASES = {
     "TestCopyNReadFrom": ("reader-from-limited", (b".copy_n_from_private_limited_reader(",)),
     "TestCopyNWriteTo": ("plain-limited", (b"crate::go_io::copy_n_from_private_limited_reader(",)),
 }
+PRIORITY_CASES = {"TestCopyPriority": ("writer-to-priority", (b".g_WriteTo(",))}
 SECTION_OUTER_CASES = {"TestSectionReader_Max": ("section-outer", (b"::StockStringSectionOuter::new(",)),
                        "TestCopyWriteTo": CASES["TestCopyWriteTo"]}
 SUITES = {"section-outer": (SECTION_OUTER_CASES, "original stock SectionReader Max and historical direct WriteTo requalification"),
           "copy": (CASES, "five original stock external io Copy tests only"),
-          "limited": (LIMITED_CASES, "four original stock external io CopyN and LimitedReader tests only")}
+          "limited": (LIMITED_CASES, "four original stock external io CopyN and LimitedReader tests only"),
+          "priority": (PRIORITY_CASES, "one original stock io.Copy WriterTo priority test only")}
 ALL_COPY_CALLS = re.compile(b"|".join(re.escape(x) for x in sorted({
-    token for table in (CASES, LIMITED_CASES) for _, dispatches in table.values() for token in dispatches
+    token for table in (CASES, LIMITED_CASES, PRIORITY_CASES) for _, dispatches in table.values() for token in dispatches
 })))
 SOURCES = {Path(path).name + ".source": PINS[path] for path in FILES}
 SUFFIX = ("stdout", "stderr", "exit-status")
@@ -129,11 +131,22 @@ def active_chain(frozen, root, cases=CASES):
                     code.count(b"_g_error_line.push(82);") >= 2 and b"_g_error_line.push(79);" in code,
                     "the original live ReaderAt identity, unclamped original length, reads or diagnostics vanished")
             continue
-        header = HEADER + f"#[test]\nfn g_{root}() {{\n".encode()
-        require(code.startswith(header) and code.count(b"#[test]") == 1 and
-                tuple(ALL_COPY_CALLS.findall(code)) == dispatches and code.count(b".write_copy_text(") == 1 and
-                code.count(b".string()") == len(dispatches) and code.count(b"if ") >= len(dispatches) and
-                code.count(b"_g_error_line.push(67);") == len(dispatches),
+        test_header = f"#[test]\nfn g_{root}() {{\n".encode()
+        if mode == "writer-to-priority":
+            methods, delimiter, body = code.partition(test_header)
+            write = methods.find(b".write_to_private_copy_dest(w)")
+            observed = methods.find(b".set(true);")
+            require(methods.startswith(HEADER) and bool(delimiter) and
+                    methods.count(b".set(true);") == methods.count(b".write_to_private_copy_dest(w)") == 1 and
+                    0 <= observed < write and body.count(b".get()") == 1 and
+                    body.count(b"_g_error_line.push(87);") == 1 and body.count(b"if ") >= 2,
+                    "the original promoted source method, live dispatch flag or its failure branch disappeared")
+        else:
+            require(code.startswith(HEADER + test_header), f"{root}: selected original root moved")
+            body = code
+        require(code.count(b"#[test]") == 1 and tuple(ALL_COPY_CALLS.findall(body)) == dispatches and
+                body.count(b".write_copy_text(") == 1 and body.count(b".string()") == len(dispatches) and
+                body.count(b"if ") >= len(dispatches) and body.count(b"_g_error_line.push(67);") == len(dispatches),
                 f"{root}: original root, failing assertion or selected physical dispatcher disappeared")
     require(all(line.startswith((b'#[cfg(test)] #[path=', b'#[cfg(test)] pub(crate) use ')) for line in group_lines),
             "alternative executable group declaration")
