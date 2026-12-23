@@ -623,8 +623,8 @@ func (c *Compiler) collectGenericCalls() {
 				if !ok || f.Type.TypeParams == nil {
 					continue
 				}
-				if q := c.recursiveIntExample; q != nil && q.impl == p && f == q.ctor {
-					continue // exact selected original constructor already lowered
+				if c.recursiveIntExample.ownsFunction(p, f) {
+					continue // an exact selected original generic factory already lowered
 				}
 				def := c.initGenericDecl(p, f)
 				hasCallableFactory = hasCallableFactory || def.callableFactory != nil
@@ -640,8 +640,7 @@ func (c *Compiler) collectGenericCalls() {
 			testFile := strings.HasSuffix(c.fs.File(file.Pos()).Name(), "_test.go") || c.testOnly[k]
 			for _, d := range file.Decls {
 				if f, ok := d.(*ast.FuncDecl); ok {
-					if q := c.recursiveIntExample; q != nil &&
-						(q.impl == p && q.bodies[f] != "" || q.p == p && q.root == f) {
+					if c.recursiveIntExample.ownsFunction(p, f) {
 						// The closed plan validated every original body and
 						// use, including the direct generic factory selector.
 						continue
