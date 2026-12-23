@@ -20,6 +20,8 @@ on:
       - 'internal/compiler/base64_adapter.go'
       - 'internal/compiler/base64_adapter_raw_test.go'
       - 'internal/compiler/runtime/base64_raw_standard.rs'
+      - 'internal/compiler/runtime/base64_core.rs'
+      - 'internal/compiler/runtime/base64_decode.rs'
       - 'internal/compiler/search_primitives.go'
   workflow_dispatch:
 permissions:

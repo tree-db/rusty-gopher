@@ -18,7 +18,7 @@ import (
 	"strings"
 )
 
-// These are bytes from Go 1.26.3 test/typeparam, not ordinary module source.
+// These are bytes from Go 1.26.3 test/typeparam or test/fixedbugs, not ordinary module source.
 // The rundir harness gives each non-command archive the path test/<first-file-stem>.
 var officialRundirCases = map[string][][]rundirFile{
 	"issue31636": {
@@ -30,6 +30,11 @@ var officialRundirCases = map[string][][]rundirFile{
 	"aliasimp": {
 		{{"a.go", "a", "test/a", "878bcdec77ad9dae724c04493a73c4b2e1a3d822629e1194be223d488e7f52f8"}},
 		{{"main.go", "main", "main", "e3739692b703baa6bdadbce1d7a7da4583de32ce633ced44a959edf9810de5b6"}},
+	},
+	"bug191": {
+		{{"a.go", "a", "test/a", "9468ebeb8a4e42535757e4e695176e4976c4a7c55556bfb7506245be60b858e9"}},
+		{{"b.go", "b", "test/b", "4740039940b00a0974a0e4aaec82eb56a9065317bda30a1d9f2f9a00ea50ff41"}},
+		{{"main.go", "main", "main", "fe9aeebf92f0c47ad73a0f77ddd1f733b5b4fe86610f54284e148d96bc1d48af"}},
 	},
 	"dedup": {
 		{{"a.go", "a", "test/a", "e0bcb2bb375c61c0d851249500f5b651fa6dde55bdab212feb28f800e1d25e8d"}},
@@ -134,7 +139,7 @@ func requireAbsentRundirOutput(root, name string) {
 func loadOfficialRundir(src, name string) *Compiler {
 	groups, ok := officialRundirCases[name]
 	if !ok {
-		fail("official-rundir", "select aliasimp, dedup, factimp, issue31636, issue48094, issue48462, issue49524, issue50121b, issue50552, issue50598, issue51250a, issue51423, mapimp, minimp, valimp, or structinit")
+		fail("official-rundir", "select aliasimp, bug191, dedup, factimp, issue31636, issue48094, issue48462, issue49524, issue50121b, issue50552, issue50598, issue51250a, issue51423, mapimp, minimp, valimp, or structinit")
 	}
 	root, err := filepath.Abs(src)
 	if err != nil {
@@ -162,7 +167,7 @@ func loadOfficialRundir(src, name string) *Compiler {
 	}
 	goRoot := strings.TrimSpace(string(goCmd("env", "GOROOT")))
 	subdir := "typeparam"
-	if name == "issue31636" {
+	if name == "issue31636" || name == "bug191" {
 		subdir = "fixedbugs"
 	}
 	original, err := filepath.EvalSymlinks(filepath.Join(goRoot, "test", subdir))
@@ -180,6 +185,9 @@ func loadOfficialRundir(src, name string) *Compiler {
 	}
 	if name == "issue50598" || name == "issue51250a" {
 		driver = "c367e24723070d9d4b38599e0b89ab697cd10cc4f07b3d5afacc0c182e789a89"
+	}
+	if name == "bug191" {
+		driver = "e41e66b44921703a6a1c6ab9a5ba4866ecae90062c867ce2413c52351218e9c0"
 	}
 	if name == "issue31636" {
 		driver = "981d96ffeca48c0c85e4b8356b06256841f4ec0419c25c3c28226dd3f95742af"
@@ -301,7 +309,7 @@ func loadOfficialRundir(src, name string) *Compiler {
 	} else if entry.Name == "main" {
 		fail("official-rundir", "original compiledir library changed its package kind")
 	}
-	if name == "issue31636" {
+	if name == "issue31636" || name == "bug191" {
 		c.planClosedPackageInitializationWithProfile("omit", func() bool {
 			return literalNumericProfileWithDriver(pinnedGoCommand)
 		})

@@ -488,8 +488,7 @@ func (e Emitter) closedLiteralTableOrderOperands(operands []ast.Expr) bool {
 			case *ast.CallExpr:
 				found = order.calls[n]
 			case *ast.IndexExpr:
-				_, v := literalTableIdent(e.p.Info, n.X)
-				found = e.closedLiteralStringRead(n) != nil || order.formals[v]
+				found = e.closedLiteralStringRead(n) != nil || e.closedLiteralStringFormalIndex(n)
 			}
 			return !found
 		})
@@ -570,15 +569,25 @@ func (e Emitter) closedLiteralStringRead(n *ast.IndexExpr) *types.Var {
 	return nil
 }
 
+func (e Emitter) closedLiteralStringFormalIndex(n *ast.IndexExpr) bool {
+	order := e.c.closedLiteralTableOrder
+	if order == nil {
+		return false
+	}
+	_, v := literalTableIdent(e.p.Info, n.X)
+	return order.formals[v]
+}
+
 func (e Emitter) closedLiteralStringIndex(n *ast.IndexExpr) string {
 	v := e.closedLiteralStringRead(n)
-	if v == nil {
-		return ""
-	}
-	// The surrounding groups see the checked lookup as a whole. Also
-	// check siblings within its key before lowering the native access.
-	if !e.skipPanicOrder {
+	// The caller's surrounding groups can see the whole IndexExpr. This
+	// hook sees the receiver and key even when their enclosing checked
+	// receiver is a read-only formal, not a direct package-table access.
+	if !e.skipPanicOrder && (v != nil || e.closedLiteralStringFormalIndex(n)) {
 		e.checkSiblingTrapOrder([]ast.Expr{n.X, n.Index}, "indexed read mixes calls with potentially trapping operands")
+	}
+	if v == nil {
+		return "" // preserve the ordinary local slice access and its bounds
 	}
 	table := e.literalStringTableName(v)
 	if m, ok := v.Type().(*types.Map); ok {

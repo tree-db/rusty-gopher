@@ -437,7 +437,7 @@ func (c *Compiler) emitJSONV1RecordRuntime(top *strings.Builder) {
 		top.WriteString("mod go_json_v1_stream;\n")
 		runtime := c.jsonV1NumberedRuntimeForSource(top, append(append([]byte(nil), jsonV1RecordRuntime...), jsonV1NumberedRuntime...))
 		if len(c.jsonV1PullNodes) != 0 { runtime = append(runtime, jsonV1NumberedOwnedPullRuntime...) }
-		c.files["src/go_json_v1_stream.rs"] = runtime
+		c.files["src/go_json_v1_stream.rs"] = c.jsonV1LiveRefillRuntime(runtime)
 	} else {
 		top.WriteString("#[cfg(test)] mod go_json_v1_stream;\n")
 		c.files["src/go_json_v1_stream.rs"] = jsonV1RecordRuntime

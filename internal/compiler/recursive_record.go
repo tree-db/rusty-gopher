@@ -40,33 +40,7 @@ func (c *Compiler) collectRecursiveRecords() {
 					if !ok {
 						continue
 					}
-					st, ok := named.Underlying().(*types.Struct)
-					if !ok {
-						continue
-					}
-					v := &recursiveRecordShape{named: named, edge: map[*types.Var]bool{}}
-					valid, scalarAny := true, false
-					for j := 0; j < st.NumFields(); j++ {
-						field := st.Field(j)
-						t := types.Unalias(field.Type())
-						if field.Embedded() || st.Tag(j) != "" || field.Name() == "_" {
-							valid = false
-							break
-						}
-						if ptr, ok := t.(*types.Pointer); ok && types.Unalias(ptr.Elem()) == named {
-							v.edge[field] = true
-							continue
-						}
-						if exactRecursiveEmptyInterface(t) {
-							scalarAny = true
-							continue
-						}
-						if !genericScalar(t) {
-							valid = false
-							break
-						}
-					}
-					if valid && len(v.edge) != 0 {
+					if v, scalarAny := checkedRecursiveRecordLayout(named); v != nil {
 						c.recursiveRecords[named] = v
 						c.recursiveScalarAny = c.recursiveScalarAny || scalarAny
 					}
@@ -74,6 +48,39 @@ func (c *Compiler) collectRecursiveRecords() {
 			}
 		}
 	}
+}
+
+// Used by both the legacy collector and startup admission. A nominal record
+// must never silently acquire two incompatible pointer representations.
+func checkedRecursiveRecordLayout(named *types.Named) (*recursiveRecordShape, bool) {
+	st, ok := named.Underlying().(*types.Struct)
+	if !ok {
+		return nil, false
+	}
+	v := &recursiveRecordShape{named: named, edge: map[*types.Var]bool{}}
+	scalarAny := false
+	for j := 0; j < st.NumFields(); j++ {
+		field := st.Field(j)
+		t := types.Unalias(field.Type())
+		if field.Embedded() || st.Tag(j) != "" || field.Name() == "_" {
+			return nil, false
+		}
+		if ptr, ok := t.(*types.Pointer); ok && types.Unalias(ptr.Elem()) == named {
+			v.edge[field] = true
+			continue
+		}
+		if exactRecursiveEmptyInterface(t) {
+			scalarAny = true
+			continue
+		}
+		if !genericScalar(t) {
+			return nil, false
+		}
+	}
+	if len(v.edge) == 0 {
+		return nil, false
+	}
+	return v, scalarAny
 }
 
 // Rust closure lifetimes must not silently change which Go graph handle an

@@ -295,6 +295,55 @@ func related() string { return copyText(through(3)) }
 	}
 	checkClosedLiteralMapOperandOrders(t)
 	checkClosedLiteralEscapedOrder(t)
+	checkClosedLiteralFormalIndexOrder(t)
+}
+
+// Run the actual IndexExpr emitter with no broad fence trigger. The only
+// source here divides by a nonzero constant and indexes an ordinary
+// in-bounds row, and no emitted code is executed by this unit.
+func checkClosedLiteralFormalIndexOrder(t *testing.T) {
+	t.Helper()
+	fs,p := checkedLiteralTablePackage(t, `package example
+var rows=[]string{"Jan", "Feb", "Mar", "Apr"}
+func successor() int { return 1 }
+func scan(choices []string) string { return choices[(6/3)+successor()] }
+func lookup() string { return scan(rows) }
+`)
+	c := &Compiler{fs:fs, pkgs:map[string]*Package{p.ImportPath:p}}
+	c.collectClosedLiteralStringTables()
+	e := Emitter{c:c,p:p}
+	scan:=p.Files[0].Decls[2].(*ast.FuncDecl)
+	read:=scan.Body.List[0].(*ast.ReturnStmt).Results[0].(*ast.IndexExpr)
+	if e.needsNativeOrderFence() || e.closedLiteralStringRead(read)!=nil || !e.closedLiteralStringFormalIndex(read) {
+		t.Fatal("expected only the checked read-only formal site, not a crate-wide fence or package read")
+	}
+	if code:=e.eval(read,types.Typ[types.String]); !strings.Contains(code,".get(") {
+		t.Fatalf("ordinary checked formal did not retain its actual slice read: %q",code)
+	}
+	key:=read.Index.(*ast.BinaryExpr)
+	div:=ast.Unparen(key.X).(*ast.BinaryExpr)
+	// Vary only checked facts to exercise the conservative compiler
+	// guard. The positive source bytes and its denominator never change.
+	for _,x:=range []ast.Expr{key.X,div,div.Y} {
+		tv:=p.Info.Types[x]
+		tv.Value=nil
+		p.Info.Types[x]=tv
+	}
+	if facts:=e.goOperandOrder(key); !facts.call || facts.freeTrap!=div {
+		t.Fatal("the formal key did not keep its checked call/trap facts")
+	}
+	var failure any
+	func(){
+		defer func(){ failure=recover() }()
+		_ = e.eval(read,types.Typ[types.String])
+	}()
+	if rejected,ok:=failure.(Reject); !ok || !strings.Contains(fmt.Sprint(rejected),"indexed read mixes calls with potentially trapping operands") {
+		t.Fatalf("actual formal read did not report its scoped sibling fence: %v",failure)
+	}
+	e.skipPanicOrder=true
+	if code:=e.eval(read,types.Typ[types.String]); !strings.Contains(code,".get(") {
+		t.Fatalf("the inherited skip policy altered the ordinary read: %q",code)
+	}
 }
 
 func checkClosedLiteralEscapedOrder(t *testing.T) {
