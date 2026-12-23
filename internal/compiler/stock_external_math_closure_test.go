@@ -39,7 +39,7 @@ func TestRoot(t *testing.T) {
 	}
 }
 `
-	check := func(t *testing.T, source string, positive bool) {
+	check := func(t *testing.T, source string, positive, rangeRows bool) {
 		t.Helper()
 		fs := token.NewFileSet()
 		file, err := parser.ParseFile(fs, "all_test.go", source, parser.ParseComments|parser.SkipObjectResolution)
@@ -80,22 +80,42 @@ func TestRoot(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		powers, indexes, ranges := 1, 4, 0
+		if rangeRows {
+			powers, indexes, ranges = 2, 4, 1
+		}
 		if len(ready.functions) != 2 || len(ready.tables) != 2 || len(ready.order) != 2 ||
-			len(ready.powers) != 1 || len(ready.signbits) != 2 || len(ready.indexes) != 4 || len(ready.lengths) != 1 {
-			t.Fatalf("wrong selected graph sizes: functions=%d tables=%d order=%d power=%d sign=%d read=%d len=%d",
-				len(ready.functions),len(ready.tables),len(ready.order),len(ready.powers),len(ready.signbits),len(ready.indexes),len(ready.lengths))
+			len(ready.powers) != powers || len(ready.signbits) != 2 || len(ready.indexes) != indexes ||
+			len(ready.lengths) != 1 || len(ready.ranges) != ranges {
+			t.Fatalf("wrong selected graph sizes: functions=%d tables=%d order=%d power=%d sign=%d read=%d len=%d range=%d",
+				len(ready.functions), len(ready.tables), len(ready.order), len(ready.powers), len(ready.signbits), len(ready.indexes), len(ready.lengths), len(ready.ranges))
 		}
 		if ready.order[0].variable.Name() != "bases" || ready.order[1].variable.Name() != "expected" {
 			t.Fatal("retained table initialization did not use Go's checked order")
 		}
 	}
-	check(t, original, true)
+	check(t, original, true, false)
+	rowSource := strings.TrimSuffix(original, "}\n") + `	for _, row := range bases {
+		if got := Pow(row[0], row[1]); !alike(got, row[0]) {
+			t.Errorf("got %g, want %g", got, row[0])
+		}
+	}
+}
+`
+	t.Run("immutable fixed rows", func(t *testing.T) {
+		check(t, rowSource, true, true)
+	})
+	t.Run("unowned range destination", func(t *testing.T) {
+		check(t, strings.Replace(rowSource, "for _, row := range bases", "var row [2]float64; for _, row = range bases", 1), false, false)
+	})
+
 	for _, change := range []struct {
 		name, before, after string
 	}{
 		{"write", "for i:=0;", "bases[0][0]=5; for i:=0;"},
 		{"row-alias", "for i:=0;", "_=bases[0][:]; for i:=0;"},
 		{"unproved-sign", "return false", "return Signbit(x)"},
+		{"unproved-gamma-startup", "Pow(bases[i][0], bases[i][1])", "Gamma(bases[i][0])"},
 		{"unprepared-logarithm", "Pow(bases[i][0], bases[i][1])", "Log2(bases[i][0])"},
 		{"orphan-logarithm-peer", "if got:=Pow", "x := Ldexp(1, 2); _=x; if got:=Pow"},
 		{"unprepared-hyperbolic", "Pow(bases[i][0], bases[i][1])", "Cosh(bases[i][0])"},
@@ -105,7 +125,7 @@ func TestRoot(t *testing.T) {
 		{"eager-external-call", "var unusedItem = Pow", "var unusedItem = hidden()\nfunc hidden() int { return 1 }"},
 	} {
 		t.Run(change.name, func(t *testing.T) {
-			check(t, strings.Replace(original, change.before, change.after, 1), false)
+			check(t, strings.Replace(original, change.before, change.after, 1), false, false)
 		})
 	}
 }

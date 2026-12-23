@@ -4874,6 +4874,11 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 		fmt.Fprintf(&b, "%s: for (_gri,_grvalue) in _g_callback_rows {\n", label)
 		bind(n.Key, types.Typ[types.String], "_gri")
 		bind(n.Value, cb.sig, "_grvalue")
+	} else if tab := e.externalMathRangeTable(n); tab != nil {
+		table := e.object(tab.variable, tab.variable.Name())
+		fmt.Fprintf(&b, "let _g_table_len = %s.with(|rows| rows.len()) as i64;\n%s: for _gri in 0i64.._g_table_len {\nlet _grvalue = %s.with(|rows| rows[_gri as usize]);\n", table, label, table)
+		bind(n.Key, types.Typ[types.Int], "_gri")
+		bind(n.Value, tab.elem, "_grvalue")
 	} else if q := e.c.projectedPointerTables[e.globalVar(n.X)]; q != nil {
 		v := e.globalVar(n.X)
 		table := e.object(v, v.Name())
@@ -7482,6 +7487,7 @@ func (c *Compiler) emit() {
 	c.emitGoShortestFloatRuntime()
 	c.nativeStockIEEE.emitRuntime(c, &top)
 	c.emitNativeStockExpRuntime(&top)
+	c.emitExternalMathGammaRuntime(&top)
 	if c.usesDefaultFloatPrint32 || c.usesDefaultFloatPrint64 {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], defaultFloatPrintRuntime...)
 	}
