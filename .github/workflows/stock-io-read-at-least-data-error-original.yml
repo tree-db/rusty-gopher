@@ -10,6 +10,7 @@ on:
       - 'internal/compiler/tagged_errors.go'
       - 'internal/compiler/read_at_least.go'
       - 'internal/compiler/reader_io.go'
+      - 'internal/compiler/writer_io.go'
       - 'internal/compiler/stream_std.go'
       - 'internal/compiler/mixed_stock_archive.go'
       - 'internal/compiler/stock_external_io_unit.go'
@@ -84,6 +85,7 @@ jobs:
           import subprocess
           
           MAIN = "internal/compiler/main.go"
+          WORKFLOW = ".github/workflows/stock-io-read-at-least-data-error-original.yml"
           IDENTITY = "scripts/verify/verify-stock-io-read-at-least-error-identity.py"
           GIT = ["git", "--no-replace-objects"]
           HOOK = re.compile(rb"\bstockReadData(?:Type|Record|Expr|Statement|Receiver)\b")
@@ -105,18 +107,44 @@ jobs:
               return rc == 1
           
           
-          def hooks(commit):
-              spec = f"{commit}:{MAIN}"
-              row = capture("ls-tree", commit, "--", MAIN)
-              if not re.fullmatch(rb"100644 blob [0-9a-f]{40}\tinternal/compiler/main\.go\n", row):
-                  raise SystemExit("missing physical Main source in exact comparison")
+          def physical_source(commit, path, limit):
+              spec = f"{commit}:{path}"
+              row = capture("ls-tree", commit, "--", path)
+              if not re.fullmatch(rb"100644 blob [0-9a-f]{40}\t" + re.escape(path.encode("ascii")) + rb"\n", row):
+                  raise SystemExit("missing physical checked comparison source")
               size = int(capture("cat-file", "-s", spec))
-              if not 0 < size <= 2 * 1024 * 1024:
-                  raise SystemExit("Main source is outside the bounded comparison")
+              if not 0 < size <= limit:
+                  raise SystemExit("source is outside the bounded comparison")
               raw = capture("cat-file", "blob", spec)
               if len(raw) != size:
-                  raise SystemExit("incomplete Main source")
-              lines = raw.splitlines()
+                  raise SystemExit("incomplete comparison source")
+              return raw
+          
+          
+          def identity_steps(commit):
+              # The two directly owned authored steps include the exact
+              # verifier hash pin, invocation and custody. Do not schedule
+              # this control for unrelated edits elsewhere in the workflow.
+              source = physical_source(commit, WORKFLOW, 128 * 1024)
+              lines = source.splitlines()
+              steps = []
+              for i, line in enumerate(lines):
+                  if not line.startswith(b"      - "):
+                      continue
+                  end = i + 1
+                  while end < len(lines) and (not lines[end].strip() or lines[end].startswith(b"        ")):
+                      end += 1
+                  steps.append(b"\n".join(lines[i:end]).rstrip())
+              proof = [step for step in steps if re.search(rb"(?m)^        id: diagnostics$", step)]
+              archive = [step for step in steps if re.search(
+                  rb"(?m)^        if: .*steps\.diagnostics\.outputs\.retained\b", step)]
+              if len(proof) != 1 or len(archive) != 1 or proof[0] == archive[0]:
+                  raise SystemExit("expected exact authored diagnostic and archive steps")
+              return proof[0], archive[0]
+          
+          
+          def hooks(commit):
+              lines = physical_source(commit, MAIN, 2 * 1024 * 1024).splitlines()
               owner = b""
               result, comparisons = [], []
               for i, line in enumerate(lines):
@@ -172,16 +200,19 @@ jobs:
               # distinct same-message identity failure as well as the
               # unchanged originals. Ordinary emitter changes still
               # select the existing positives only.
-              identity = comparison_changed or changed(base, head, IDENTITY)
+              identity_workflow_changed = changed(base, head, WORKFLOW) and \
+                  identity_steps(base) != identity_steps(head)
+              identity = comparison_changed or identity_workflow_changed or changed(base, head, IDENTITY)
               positive = identity or changed(
                   base, head,
-                  ".github/workflows/stock-io-read-at-least-data-error-original.yml",
+                  WORKFLOW,
                   ":(glob).github/actions/toolchain/**",
                   "internal/compiler/pointers.go",
                   "internal/compiler/test_format.go",
                   "internal/compiler/tagged_errors.go",
                   "internal/compiler/read_at_least.go",
                   "internal/compiler/reader_io.go",
+                  "internal/compiler/writer_io.go",
                   "internal/compiler/stream_std.go",
                   "internal/compiler/mixed_stock_archive.go",
                   "internal/compiler/stock_external_io_unit.go",
