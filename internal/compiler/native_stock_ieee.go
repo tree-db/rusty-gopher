@@ -22,6 +22,7 @@ type preparedNativeStockIEEE struct {
 	used       bool
 	production bool
 	orderCalls map[*ast.CallExpr]bool
+	signProofs map[*Package]*nativeIEEESignProof
 }
 
 func (c *Compiler) prepareNativeStockIEEE(stock *types.Package) *preparedNativeStockIEEE {
@@ -184,7 +185,7 @@ func (q *preparedNativeStockIEEE) direct(c *Compiler, p *Package, call *ast.Call
 	fn := c.standardImportedFunc(p, call)
 	op := q.operation(c, fn)
 	if op == "" || len(call.Args) != fn.Type().(*types.Signature).Params().Len() ||
-		op == "copysign" && !nativeCopysignSecondOperand(Emitter{c: c, p: p}, call) {
+		op == "copysign" && !q.copysignSecondOperand(p, call) {
 		return nil, ""
 	}
 	return fn, op

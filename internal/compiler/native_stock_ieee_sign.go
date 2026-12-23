@@ -17,6 +17,7 @@ type nativeIEEESignProof struct {
 	parent map[ast.Node]ast.Node
 	bindings map[*types.Var]nativeIEEEFloatBinding
 	unstable map[*types.Var]bool
+	hasGoto  map[*ast.FuncDecl]bool
 }
 
 func buildNativeIEEESignProof(e Emitter) *nativeIEEESignProof {
@@ -24,7 +25,8 @@ func buildNativeIEEESignProof(e Emitter) *nativeIEEESignProof {
 		return nil
 	}
 	q := &nativeIEEESignProof{e: e, parent: map[ast.Node]ast.Node{},
-		bindings: map[*types.Var]nativeIEEEFloatBinding{}, unstable: map[*types.Var]bool{}}
+		bindings: map[*types.Var]nativeIEEEFloatBinding{}, unstable: map[*types.Var]bool{},
+		hasGoto: map[*ast.FuncDecl]bool{}}
 	for _, f := range e.p.Files {
 		var stack []ast.Node
 		ast.Inspect(f, func(n ast.Node) bool {
@@ -34,6 +36,17 @@ func buildNativeIEEESignProof(e Emitter) *nativeIEEESignProof {
 			}
 			if len(stack) != 0 {
 				q.parent[n] = stack[len(stack)-1]
+			}
+			if jump, ok := n.(*ast.BranchStmt); ok && jump.Tok == token.GOTO {
+				// Preserve the prior whole-body check, which also
+				// visited nested literals. Do not rescan this owner
+				// separately for each potential sign observation.
+				for _, ancestor := range stack {
+					if owner, ok := ancestor.(*ast.FuncDecl); ok {
+						q.hasGoto[owner] = true
+						break
+					}
+				}
 			}
 			stack = append(stack, n)
 			q.note(n)
@@ -151,17 +164,7 @@ func (q *nativeIEEESignProof) guarded(x ast.Expr, v *types.Var) bool {
 			break
 		}
 	}
-	if owner == nil {
-		return false
-	}
-	noGoto := true
-	ast.Inspect(owner.Body, func(n ast.Node) bool {
-		if a, ok := n.(*ast.BranchStmt); ok && a.Tok == token.GOTO {
-			noGoto = false
-		}
-		return noGoto
-	})
-	if !noGoto {
+	if owner == nil || q.hasGoto[owner] {
 		return false
 	}
 	var stmt ast.Node = x
@@ -203,8 +206,18 @@ func (q *nativeIEEESignProof) exitsOnNaN(x ast.Expr, v *types.Var, budget int) b
 // value. The binary64 profile does not promise the sign of an arbitrary
 // computed NaN. The separate Float64bits masked-exponent exception is not
 // a proof for this operation.
-func nativeCopysignSecondOperand(e Emitter, call *ast.CallExpr) bool {
-	q := buildNativeIEEESignProof(e)
+func (provider *preparedNativeStockIEEE) copysignSecondOperand(p *Package, call *ast.CallExpr) bool {
+	if provider.signProofs == nil {
+		provider.signProofs = make(map[*Package]*nativeIEEESignProof)
+	}
+	q, indexed := provider.signProofs[p]
+	e := Emitter{c: provider.compiler, p: p}
+	if !indexed {
+		// c.load has already selected and type-checked these files.
+		// Both discovery and emission reuse this read-only lexical index.
+		q = buildNativeIEEESignProof(e)
+		provider.signProofs[p] = q
+	}
 	if q == nil || len(call.Args) != 2 || q.parent[call] == nil {
 		return false
 	}
@@ -260,16 +273,6 @@ func nativeCopysignSecondOperand(e Emitter, call *ast.CallExpr) bool {
 			}
 		}
 	}
-	if owner == nil || !zeroGuard {
-		return false
-	}
-	noGoto := true
-	ast.Inspect(owner.Body, func(n ast.Node) bool {
-		if a, ok := n.(*ast.BranchStmt); ok && a.Tok == token.GOTO {
-			noGoto = false
-		}
-		return noGoto
-	})
-	return noGoto
+	return owner != nil && zeroGuard && !q.hasGoto[owner]
 }
 
