@@ -171,6 +171,7 @@ import stock "math"
 func predicate(x float64) bool { return stock.IsNaN(x) || stock.IsInf(x, -1) || stock.IsNaN(stock.NaN()) }
 func clip(x float64) float64 { return min(max(stock.Abs(x), -stock.MaxFloat64), stock.MaxFloat64) }
 func finiteMantissa(x float64) float64 {
+	if stock.IsNaN(x) { return x }
 	return stock.Float64frombits((stock.Float64bits(x) & 0x800fffffffffffff) | 0x3ff0000000000000)
 }
 func signedRange(n int64) float64 {
@@ -191,6 +192,7 @@ func signedRange(n int64) float64 {
 		"unproved direct math":       "func other(x float64) float64 { return stock.Pow(x, 2) }\n",
 		"retained math function":     "func other() func(float64) float64 { return stock.Abs }\n",
 		"unproved bitcast exponent": "func other(x uint64) float64 { return stock.Float64frombits(x) }\n",
+		"unproved NaN payload":      "func other(x float64) float64 { return stock.Float64frombits((stock.Float64bits(x) & 0x800fffffffffffff) | 0x3ff0000000000000) }\n",
 		"other stock constant":      "func other() float64 { return stock.Pi }\n",
 	} {
 		t.Run(name, func(t *testing.T) {
