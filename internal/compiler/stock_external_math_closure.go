@@ -160,7 +160,9 @@ func (c *Compiler) planStockExternalMath(p *Package, stock *types.Package, root 
 				problem = externalMathError(node, "scalar external test does not model asynchronous or escaped effects")
 			case *ast.CallExpr:
 				if f := externalCanonicalMathCall(p, stock, x); f != nil {
-					if operation := nativeExpExternalOp(stock, f, x); operation != "" {
+					// The selected external unit pins Exp/Pow, not the
+					// additional transcendental Example providers.
+					if operation := nativeExpExternalOp(stock, f, x); operation == "exp" || operation == "pow" {
 						if fn != root {
 							problem = externalMathError(x, "only the startup-owned test root may call Exp/Pow")
 							return false
