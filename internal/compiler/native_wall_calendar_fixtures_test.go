@@ -71,6 +71,7 @@ func TestOriginalTimefmtWallCalendarInitializers(t *testing.T) {
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			c := load(root, "", ".", "", tc.mode, false, nil, false, false, tc.roots, nil, nil, nil)
+			c.wallCalendarUTCProfile = true // load does not apply the CLI profile.
 			c.collectWallCalendarFixtures()
 			if len(c.wallCalendarFixtures) != 1 {
 				t.Fatalf("did not certify both unchanged table declarations in the intact original graph: %d", len(c.wallCalendarFixtures))

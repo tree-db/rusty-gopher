@@ -54,7 +54,7 @@ func closedSuffixErrorText(p *Package, method *ast.FuncDecl, n *types.Named, rec
 		call, ok := q.parents[child].(*ast.CallExpr)
 		if !ok || child != call.Fun || len(call.Args) != 1 || call.Ellipsis.IsValid() ||
 			!p.Info.Types[call.Fun].IsType() || !types.Identical(p.Info.TypeOf(call), n) ||
-			!q.inBounds(call.Args[0], call) {
+			!q.inBounds(call.Args[0], call) || !q.directErrorConsumer(call) {
 			return false
 		}
 		count++
@@ -67,6 +67,47 @@ func closedSuffixErrorText(p *Package, method *ast.FuncDecl, n *types.Named, rec
 		}
 	}
 	return count > 0
+}
+
+// The renderer is total only over the final boxed value. In particular,
+// a checked conversion cannot serve as one operand of a new named value.
+func (q *boundedSuffixConstructors) directErrorConsumer(call *ast.CallExpr) bool {
+	errorType := types.Universe.Lookup("error").Type()
+	child := q.outer(call)
+	switch use := q.parents[child].(type) {
+	case *ast.AssignStmt:
+		if use.Tok != token.ASSIGN || len(use.Lhs) != 1 || len(use.Rhs) != 1 || use.Rhs[0] != child {
+			return false
+		}
+		v := q.local(use.Lhs[0])
+		return v != nil && types.Identical(v.Type(), errorType)
+	case *ast.ReturnStmt:
+		// Locate the nearest active signature, including a nested literal.
+		// The outer function's result is not evidence for a literal's return.
+		var signature *types.Signature
+		for host := q.parents[use]; host != nil; host = q.parents[host] {
+			switch f := host.(type) {
+			case *ast.FuncLit:
+				signature, _ = q.info.TypeOf(f).(*types.Signature)
+			case *ast.FuncDecl:
+				if fn, ok := q.info.Defs[f.Name].(*types.Func); ok {
+					signature, _ = fn.Type().(*types.Signature)
+				}
+			default:
+				continue
+			}
+			break
+		}
+		if signature == nil || len(use.Results) != signature.Results().Len() {
+			return false
+		}
+		for i, value := range use.Results {
+			if value == child {
+				return types.Identical(signature.Results().At(i).Type(), errorType)
+			}
+		}
+	}
+	return false
 }
 
 type boundedSuffixConstructors struct {
