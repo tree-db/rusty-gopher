@@ -5,6 +5,7 @@ on:
       - '.github/workflows/stock-io-read-at-least-data-error-original.yml'
       - '.github/actions/toolchain/**'
       - 'internal/compiler/main.go'
+      - 'internal/compiler/pointers.go'
       - 'internal/compiler/read_at_least.go'
       - 'internal/compiler/reader_io.go'
       - 'internal/compiler/stream_std.go'
@@ -84,6 +85,7 @@ jobs:
           IDENTITY = "scripts/verify/verify-stock-io-read-at-least-error-identity.py"
           GIT = ["git", "--no-replace-objects"]
           HOOK = re.compile(rb"\bstockReadData(?:Type|Record|Expr|Statement|Receiver)\b")
+          PLAIN_ERROR_IDENTITY = re.compile(rb"\blet _g_err_l = .*; let _g_err_r = ")
           
           
           def capture(*args):
@@ -116,6 +118,11 @@ jobs:
               for i, line in enumerate(lines):
                   if line.startswith(b"func "):
                       owner = line
+                  if PLAIN_ERROR_IDENTITY.search(line):
+                      # Keep the exact plain optional-error comparison's
+                      # two-operand fence and both ==/!= result branches.
+                      result.append((owner, tuple(lines[max(0, i - 3):i + 5])))
+                      continue
                   if not HOOK.search(line):
                       continue
                   indent = re.match(rb"[ \t]*", line).group()
@@ -144,6 +151,7 @@ jobs:
                   base, head,
                   ".github/workflows/stock-io-read-at-least-data-error-original.yml",
                   ":(glob).github/actions/toolchain/**",
+                  "internal/compiler/pointers.go",
                   "internal/compiler/read_at_least.go",
                   "internal/compiler/reader_io.go",
                   "internal/compiler/stream_std.go",
