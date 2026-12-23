@@ -177,6 +177,11 @@ func (e Emitter) emitNativeStockExpExample(n *ast.CallExpr) string {
 		return "crate::go_native_hyperbolic::" + op + "(" + args +
 			", |_g_stock_exp_argument| _g_stock_exp_startup.exp(_g_stock_exp_argument))"
 	}
+	if name := nativeStockErfName(op); name != "" {
+		e.c.exactFloatMath[name] = true
+		return "crate::go_native_erf::" + op + "(" + args +
+			", |_g_stock_exp_argument| _g_stock_exp_startup.exp(_g_stock_exp_argument))"
+	}
 	if op == "exp" {
 		e.c.exactFloatMath["Exp"] = true
 		return "_g_stock_exp_startup.exp(" + args + ")"
@@ -197,7 +202,8 @@ func (e Emitter) nativeStockExpExamplePrelude(fn *types.Func) string {
 func (c *Compiler) emitNativeStockExpRuntime(out *strings.Builder) {
 	q := c.nativeStockExpExample
 	hyperbolic := c.nativeStockHyperbolicUsed()
-	if q == nil || !c.exactFloatMath["Exp"] && !c.exactFloatMath["Pow"] && !hyperbolic {
+	erf := c.exactFloatMath["Erf"] || c.exactFloatMath["Erfc"]
+	if q == nil || !c.exactFloatMath["Exp"] && !c.exactFloatMath["Pow"] && !hyperbolic && !erf {
 		return
 	}
 	for _, module := range []struct {
@@ -218,6 +224,11 @@ func (c *Compiler) emitNativeStockExpRuntime(out *strings.Builder) {
 		c.files["src/go_native_hyperbolic.rs"] = nativeStockHyperbolicRuntime
 		c.files["licenses/GO-STOCK-HYPERBOLIC.txt"] = nativeStockHyperbolicNotice
 		out.WriteString("#[cfg(test)] mod go_native_hyperbolic;\n")
+	}
+	if erf {
+		c.files["src/go_native_erf.rs"] = nativeStockErfRuntime
+		c.files["licenses/GO-STOCK-ERF.txt"] = nativeStockErfNotice
+		out.WriteString("#[cfg(test)] mod go_native_erf;\n")
 	}
 }
 
