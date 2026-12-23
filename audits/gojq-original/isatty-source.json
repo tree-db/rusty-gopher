@@ -1,0 +1,494 @@
+{
+  "scope": "GoJQ v0.12.17 Linux x86_64 GNU ordinary inherited stdout only. No raw descriptors, owned File or broad platform claim.",
+  "selectedNativeRoots": [
+    "TestCygwinPipeName",
+    "TestTerminal"
+  ],
+  "docOnly": [
+    "Example"
+  ],
+  "isatty": {
+    "repo": "mattn/go-isatty",
+    "commit": "a7c02353c47bc4ec6b30dc9628154ae4fe760c11",
+    "tree": "2756716ddaf2debb335a38b359075db5b440a333",
+    "go_module": "github.com/mattn/go-isatty",
+    "version": "v0.0.20",
+    "sum": "h1:xfD0iDuEKnDkl03q4limB+vH+GxLEtL/jb4xVJSWWEY=",
+    "go_mod_sum": "h1:W+V8PltTTMOvKvAeJH7IuucS94S2C6jfK/D7dTCTo3Y=",
+    "production": [
+      "doc.go",
+      "isatty_tcgets.go"
+    ],
+    "files": [
+      {
+        "path": "LICENSE",
+        "git_blob": "65dc692b6b171e95c7e7698674ebaf8524dcd0d6",
+        "sha256": "08eab1118c80885fa1fa6a6dd7303f65a379fcb3733e063d20d1bbc2c76e6fa1",
+        "bytes": 1099
+      },
+      {
+        "path": "doc.go",
+        "git_blob": "17d4f90ebcc7ee53452303f1c86d41eca5e13fc5",
+        "sha256": "06182cb1a7113cae6fdef9be492893298610bfc63cf565a23f86203c3074a861",
+        "bytes": 64
+      },
+      {
+        "path": "isatty_tcgets.go",
+        "git_blob": "0337d8cf6dea79e947b8dad03414a63d685bd1f8",
+        "sha256": "7175e851e6fa993e24c2c2ace329e57df2856c5a37c060a7d91793f17feb9e5e",
+        "bytes": 536
+      },
+      {
+        "path": "isatty_others_test.go",
+        "git_blob": "5ea708f2d7d8bd6745f670faddb6e16182221cc7",
+        "sha256": "82d8bccca4bb6fa6e52faa8e499632d487fee5dd04c661389ae531c342602ac2",
+        "bytes": 314
+      },
+      {
+        "path": "example_test.go",
+        "git_blob": "fa8f7e7455e2e09c17a30dff9480abfdb6252ba9",
+        "sha256": "e00652682010d7f6f2d559d7bd63d446bdc90ead80efc53709aa77b8faa5ef76",
+        "bytes": 306
+      },
+      {
+        "path": "go.mod",
+        "git_blob": "057d69d8221dcfe2aa0e1596c63dba86cb216e5c",
+        "sha256": "1eeabef1b4d98db73c6c2073289163649bc9a044552aca86b9d592fe84eaa1c8",
+        "bytes": 76
+      }
+    ]
+  },
+  "xsys": {
+    "repo": "golang/sys",
+    "commit": "7d69d983c4522784860c781a0d7b80408fdc0cd1",
+    "tree": "4ad528f00f9f12712783b7e939d3a87ce5070f79",
+    "go_module": "golang.org/x/sys",
+    "version": "v0.20.0",
+    "sum": "h1:Od9JTbYCk261bKm4M/mw7AklTlFYIa0bIp9BgSm1S8Y=",
+    "go_mod_sum": "h1:/VUhepiaJMQUp4+oa/7Zr1D23ma6VTLIYjOOTFZPUcA=",
+    "files": [
+      {
+        "path": "go.mod",
+        "git_blob": "9e1e4d59be61d77247c78d5497737ae58109951d",
+        "sha256": "d227b325f621f4ebe28d39ba773ea99b870f393b7c09c34592c365b16dd560de",
+        "bytes": 33
+      },
+      {
+        "path": "unix/affinity_linux.go",
+        "git_blob": "6e5c81acd049166a0f310011ffb742f7ee2c9192",
+        "sha256": "fec0be0ae3217f48c812af387e8763f915ed129745f9d12711a95eeba505e1be",
+        "bytes": 1927
+      },
+      {
+        "path": "unix/aliases.go",
+        "git_blob": "b0e41985750285ef58a64c1a48325f288be2ce74",
+        "sha256": "53e7eeba0503ad62ec18cdf2ca51a1785249a8646354439c854148dc57c06fb5",
+        "bytes": 385
+      },
+      {
+        "path": "unix/bluetooth_linux.go",
+        "git_blob": "a178a6149bb218e20113b628874803522d7c8538",
+        "sha256": "72ce84a68d3647cd34f04e9040861333ac9e9f9ac5b00008d41514c79da664d8",
+        "bytes": 680
+      },
+      {
+        "path": "unix/constants.go",
+        "git_blob": "6fb7cb77d0a3eb9b8b5d057771724860e51eefa2",
+        "sha256": "f3405abc7484992964143eac589b951132d8e3a90f8359fc1a6e9ddcc201aa8a",
+        "bytes": 318
+      },
+      {
+        "path": "unix/dev_linux.go",
+        "git_blob": "d165d6f3085ffd1b2fbd5db9b741d01f06c18fdd",
+        "sha256": "eec381cf025f58965728544dae5df9394d6bebc7e68572e429814c87ee6dd284",
+        "bytes": 1579
+      },
+      {
+        "path": "unix/dirent.go",
+        "git_blob": "1ebf1178269f29931571853e1ed38147b941de5f",
+        "sha256": "03e3b15a8428e2f1520386291052fd30e5d74ecb4d78c724bae7953d71425be1",
+        "bytes": 3085
+      },
+      {
+        "path": "unix/endian_little.go",
+        "git_blob": "b9f0e277b149323bb46c4fb0a3a6ae3b5e0e7622",
+        "sha256": "bc06276262c57cf21e35c13ff2f5fdc96c18feb32a055c6201edfa76e95c967f",
+        "bytes": 358
+      },
+      {
+        "path": "unix/env_unix.go",
+        "git_blob": "a96da71f473673d0e9218f0c6934ce5215c32a57",
+        "sha256": "bcb73ccfc5a8dae1f59e4debba69e0f600155b947f358c939bc753443a7a8007",
+        "bytes": 645
+      },
+      {
+        "path": "unix/fcntl.go",
+        "git_blob": "6200876fb28cc49c25e68739d8aac01b5df40a34",
+        "sha256": "e8d84df0c6ed38a56014cc73d431aa973f1d298169735eaf9f7d42cbb26f7768",
+        "bytes": 1075
+      },
+      {
+        "path": "unix/fdset.go",
+        "git_blob": "9e83d18cd0421525a28e1bdbe1a24890ebb33602",
+        "sha256": "730a0d9937b101605965406f3671cbf2b812210f5681b829ef80ba04e85675cb",
+        "bytes": 781
+      },
+      {
+        "path": "unix/ifreq_linux.go",
+        "git_blob": "848840ae4c75866920d139a896f17270c19464aa",
+        "sha256": "732132edefa39962b6329286afcf187b8c25cfcd8140691079776922804320dc",
+        "bytes": 4371
+      },
+      {
+        "path": "unix/ioctl_linux.go",
+        "git_blob": "dbe680eab88a9e281759b0b9db9cf1ff708b31d8",
+        "sha256": "92077ae06dab77329e5d7d6ed876e745497cce67554ad5e86145d7471eaa9a9b",
+        "bytes": 8263
+      },
+      {
+        "path": "unix/ioctl_unsigned.go",
+        "git_blob": "20f470b9d09ef1d2417f5d5ddac5806ac14a4e1a",
+        "sha256": "ff4db0e00a889cab526a1fd70694f8063d72f885b0a8ae3b3ff5483a63ae8df8",
+        "bytes": 2312
+      },
+      {
+        "path": "unix/mremap.go",
+        "git_blob": "fd45fe529da517e2ebd898a823534034936687bb",
+        "sha256": "d625f8710f0cec15eac4558e6a4fc3bff85bb0dd7718195d72a476c4e0b12638",
+        "bytes": 1389
+      },
+      {
+        "path": "unix/pagesize_unix.go",
+        "git_blob": "0482408d7c6c1b87d40d63ec4beae305b9c804ca",
+        "sha256": "5fea300c32898efe55341abb39489aeac76f81ea9df513f68d1b2556be7b48a3",
+        "bytes": 396
+      },
+      {
+        "path": "unix/race0.go",
+        "git_blob": "4a9f6634c980ca95d7eee9481bddb7af4be30c1a",
+        "sha256": "8a78192af2b20cd177f78e3761e10d66567373cef3b7671aa3c7912d65de4c90",
+        "bytes": 553
+      },
+      {
+        "path": "unix/readdirent_getdents.go",
+        "git_blob": "dbd2b6ccb1b381a33e78070a237db33ee53f9e5f",
+        "sha256": "50e29bed47a256b79cb3754f43d0f8c1a5ea762e400bf809d0eb44d16ddd4714",
+        "bytes": 401
+      },
+      {
+        "path": "unix/sockcmsg_linux.go",
+        "git_blob": "5f63147e06c184cb02a89c3e74eff166c4cc80ee",
+        "sha256": "51d948aa226aa043c2760288aa883f9dbd53b9d65cf8bc20215146fc016dde6f",
+        "bytes": 2658
+      },
+      {
+        "path": "unix/sockcmsg_unix.go",
+        "git_blob": "c3a62dbb1b6c00308aee4cc141bd7d4e1ad5b7cc",
+        "sha256": "7863093bfa7ec9e564c36992fbf2b7c97244c84d406e5fdc60b72c56a23af396",
+        "bytes": 3214
+      },
+      {
+        "path": "unix/sockcmsg_unix_other.go",
+        "git_blob": "4a1eab37ec08526ceec522cf4bfca531704e1f04",
+        "sha256": "73f23d4f0c002e24160530515a45f46bb6fbe8728cc79b135a8c6956d5c8458c",
+        "bytes": 1233
+      },
+      {
+        "path": "unix/syscall.go",
+        "git_blob": "5ea74da98204f32ba5fa8191f801e3d26524ef8a",
+        "sha256": "41abaa37d079eee890fb7803dde876a19ba3acdbadf41f269ae8ed0d73ca0e37",
+        "bytes": 2882
+      },
+      {
+        "path": "unix/syscall_linux.go",
+        "git_blob": "5682e2628ad01725e83c46e02d2b84547f29e815",
+        "sha256": "22f4a488088931fe9dc223d5b8c430b137a792ccdb3bd3f110d3c85d0e126647",
+        "bytes": 79401
+      },
+      {
+        "path": "unix/syscall_linux_alarm.go",
+        "git_blob": "38d55641b52b771d01c232fe8f6bc070134e069c",
+        "sha256": "eede15c54c7c4dfc0691ae0e646fd31aca15bfd72f53783081e829cd150b19e0",
+        "bytes": 440
+      },
+      {
+        "path": "unix/syscall_linux_amd64.go",
+        "git_blob": "d557cf8de3f2362f718e16217df775674af81180",
+        "sha256": "726898c3fc94154dfb2e0d1f96ff112821fe748bff1c3ed5b55f58aefc404729",
+        "bytes": 5411
+      },
+      {
+        "path": "unix/syscall_linux_amd64_gc.go",
+        "git_blob": "facdb83b23b70ca86f1400a338d810cb868be3dd",
+        "sha256": "6c5b86f3c4aa3dcf8619c5d444491414f72e014767e57fd9ad62f57653f4d837",
+        "bytes": 290
+      },
+      {
+        "path": "unix/syscall_linux_gc.go",
+        "git_blob": "ffc4c2b635d0b92bed1280613fac3427d297e2e4",
+        "sha256": "41a54001d221205e9f1538066105b46c08cd329e85d4529426063961daa86235",
+        "bytes": 495
+      },
+      {
+        "path": "unix/syscall_unix.go",
+        "git_blob": "77081de8c7de75ac729814dff15aee9a64760c3a",
+        "sha256": "52f58b3668985f333ae02c677b460963db74f68ceb5d43af6567fbdd79b5ccaf",
+        "bytes": 16846
+      },
+      {
+        "path": "unix/syscall_unix_gc.go",
+        "git_blob": "05c95bccfab4310a04f8f104bccd3ffd31b09ff1",
+        "sha256": "8b7592bca0fff629f9bb6f2c78c4ec8810f989e04b29d76ebd1ff81efd34db5b",
+        "bytes": 640
+      },
+      {
+        "path": "unix/sysvshm_linux.go",
+        "git_blob": "4fcd38de276255ab286c13ca70070ec192d0ba5a",
+        "sha256": "8f932aac3521059ca3b4156c78b1ec45f1976972d1f70dee14375a1b7a507e44",
+        "bytes": 521
+      },
+      {
+        "path": "unix/sysvshm_unix.go",
+        "git_blob": "672d6b0a8805d8ec9fc42fcf7a1cdca2d9b0b280",
+        "sha256": "e9e5031e048cf7c58692650ea14887158c3bedaaba506be63cbd8190cea2c066",
+        "bytes": 1456
+      },
+      {
+        "path": "unix/timestruct.go",
+        "git_blob": "7997b19022691427099950975fb1477f7fc435fa",
+        "sha256": "d0d07c2481ce2692f4e5728d65ccab1d105ecf64f52ac6b9a923ef106088a249",
+        "bytes": 2254
+      },
+      {
+        "path": "unix/zerrors_linux.go",
+        "git_blob": "93a38a97d9ca44ad719e4575d35e68ad68b5429e",
+        "sha256": "2096f318c0dbfb7bc4213a768f1efd8016bf00388df2af816eaa656b1b410af4",
+        "bytes": 189392
+      },
+      {
+        "path": "unix/zerrors_linux_amd64.go",
+        "git_blob": "dca436004fa4d9d624680a1d3f05e2ba8d6606e4",
+        "sha256": "936bece89ab23dac161963f936a79dfc00b2353e047eaa5d4f1ab7c18e2ab803",
+        "bytes": 34953
+      },
+      {
+        "path": "unix/zptrace_x86_linux.go",
+        "git_blob": "5adc79fb5eab765c0e1fede5d2304ed6cbfafbfe",
+        "sha256": "dc4b1c692caaaab1e50e386776a08ce44e3a4d2def73513bb4fa8d04332ac631",
+        "bytes": 1849
+      },
+      {
+        "path": "unix/zsyscall_linux.go",
+        "git_blob": "87d8612a1dc7c94fb14788cd2b430e9cf73c5cf0",
+        "sha256": "c936e7c89a3c506c64d73cfc4a8a3cddcd4414def5fbf545245337f716622438",
+        "bytes": 55929
+      },
+      {
+        "path": "unix/zsyscall_linux_amd64.go",
+        "git_blob": "fef2bc8ba9c9006239c3d895ba621a9ff164b271",
+        "sha256": "eb26e476e74bffd32e69b33f8c2bb9e692820a073f92570085af78916f33b30a",
+        "bytes": 16895
+      },
+      {
+        "path": "unix/zsysnum_linux_amd64.go",
+        "git_blob": "71d524763d343c219079be9adefe912bfa3d328c",
+        "sha256": "f0318543125bc3eb846596bebf0f8d672046140c0ad811234abed0212d23f104",
+        "bytes": 13173
+      },
+      {
+        "path": "unix/ztypes_linux.go",
+        "git_blob": "0036746ea197e15affc21453316dd6678cda9f5d",
+        "sha256": "16f84f90d5678f5a481ebd009d9e9293b9cc8a159687d361bf1d3630727e92c3",
+        "bytes": 256027
+      },
+      {
+        "path": "unix/ztypes_linux_amd64.go",
+        "git_blob": "eb7a5e1864adae057314f1a4007adcabe376a202",
+        "sha256": "5c6bff56e2f9a687032fb6d7d343a8dbcc416de05226a5ed25889cfa4599504c",
+        "bytes": 12726
+      },
+      {
+        "path": "LICENSE",
+        "git_blob": "6a66aea5eafe0ca6a688840c47219556c552488e",
+        "sha256": "2d36597f7117c38b006835ae7f537487207d8ec407aa9d9980794b2030cbc067",
+        "bytes": 1479
+      },
+      {
+        "path": "PATENTS",
+        "git_blob": "733099041f84fa1e58611ab2e11af51c1f26d1d2",
+        "sha256": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc",
+        "bytes": 1303
+      },
+      {
+        "path": "unix/asm_linux_amd64.s",
+        "git_blob": "67e29f3178b039578fb2c60ecd215a89e9f689ed",
+        "sha256": "14c826e5d2db337e49c32e0b5a66317b58da198874a0eb950c33aac571e9573c",
+        "bytes": 1204
+      }
+    ],
+    "selected_go_files": [
+      "affinity_linux.go",
+      "aliases.go",
+      "bluetooth_linux.go",
+      "constants.go",
+      "dev_linux.go",
+      "dirent.go",
+      "endian_little.go",
+      "env_unix.go",
+      "fcntl.go",
+      "fdset.go",
+      "ifreq_linux.go",
+      "ioctl_linux.go",
+      "ioctl_unsigned.go",
+      "mremap.go",
+      "pagesize_unix.go",
+      "race0.go",
+      "readdirent_getdents.go",
+      "sockcmsg_linux.go",
+      "sockcmsg_unix.go",
+      "sockcmsg_unix_other.go",
+      "syscall.go",
+      "syscall_linux.go",
+      "syscall_linux_alarm.go",
+      "syscall_linux_amd64.go",
+      "syscall_linux_amd64_gc.go",
+      "syscall_linux_gc.go",
+      "syscall_unix.go",
+      "syscall_unix_gc.go",
+      "sysvshm_linux.go",
+      "sysvshm_unix.go",
+      "timestruct.go",
+      "zerrors_linux.go",
+      "zerrors_linux_amd64.go",
+      "zptrace_x86_linux.go",
+      "zsyscall_linux.go",
+      "zsyscall_linux_amd64.go",
+      "zsysnum_linux_amd64.go",
+      "ztypes_linux.go",
+      "ztypes_linux_amd64.go"
+    ],
+    "selected_assembly": [
+      "asm_linux_amd64.s"
+    ]
+  },
+  "app": {
+    "commit": "f4c2cfe4c7ef54436cc791250bc66cf33dc44c7b",
+    "tree": "3b476c5550aa956cbf63fcdca58a849c01fa45bb",
+    "files": [
+      {
+        "path": "cli/cli.go",
+        "git_blob": "25d67b5651adf2ce83e062f2f75ba6c3751791f6",
+        "sha256": "b77b9de212c27586b2643be7f2b9b8fd34bb57fbe3df8d758224026b698e4383",
+        "bytes": 12251
+      },
+      {
+        "path": "cli/run.go",
+        "git_blob": "242a4dea4047655877aebb06ff56f04ba03eef0d",
+        "sha256": "246306b41eafb4fec41951a6c37c31df0feb762539161d895744dd71e1b4f1f4",
+        "bytes": 165
+      },
+      {
+        "path": "cli/cli_test.go",
+        "git_blob": "ee104ec8816608858310301bc3119d038798a493",
+        "sha256": "9488f720a8c4219eee9947ba56ffb1252335affbe6de8f0446cada76ba86a1b6",
+        "bytes": 3491
+      }
+    ]
+  },
+  "stockGo": {
+    "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+    "toolchain": "go1.26.3",
+    "files": [
+      {
+        "path": "src/os/file.go",
+        "git_blob": "80857240f5c7bbb12ca58ca9035469da66a5360e",
+        "sha256": "85a4adcd383c9947d6133b65ccd01e95b68ce1d07b8474b7b7aad8ca9f3b8139",
+        "bytes": 30167
+      },
+      {
+        "path": "src/os/file_unix.go",
+        "git_blob": "6f9cab788b556005ff4ced5e62b9dd6ac5c5ce14",
+        "sha256": "877dd004355c475e8805b5700061604558422da057037556e0cf6edeb36ab7ec",
+        "bytes": 14265
+      }
+    ]
+  },
+  "stockRust": {
+    "commit": "01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf",
+    "toolchain": "1.93.1",
+    "files": [
+      {
+        "path": "library/std/src/sys/io/is_terminal/isatty.rs",
+        "git_blob": "6e0b46211b9077a8a3dde10ac5f7db9c3415d91a",
+        "sha256": "f3898cc824d938d839335c5d4a28faf7384b9a3e4c86f45a8367f987a94a63e3",
+        "bytes": 158
+      }
+    ]
+  },
+  "stockLibc": {
+    "commit": "ef321e23c20eebc6d6fb4044425c00e6df27b05f",
+    "toolchain": "glibc 2.39",
+    "files": [
+      {
+        "path": "sysdeps/posix/isatty.c",
+        "git_blob": "d5e6caae57946493a4eb5ec933b17f4c73697fe8",
+        "sha256": "a4dece33cd2f56a9106f6352631e95a30e3f728eda039e5dfd6785ecf6229483",
+        "bytes": 999
+      },
+      {
+        "path": "sysdeps/unix/sysv/linux/tcgetattr.c",
+        "git_blob": "68e0637857b652b2c4ee0b4351d8a901b0229879",
+        "sha256": "4ef0fcc47b381d61c004b64ef0f34ea526981452f4ef1a670686ad4fdb73a6e7",
+        "bytes": 2562
+      }
+    ]
+  },
+  "goJqExistingRustWriter": {
+    "scope": "d107 command-state candidate only, not installed production adapter on main. Do not introduce a duplicate app terminal runtime.",
+    "origin_path": "internal/compiler/runtime/borrowed_process_output.rs",
+    "origin_blob": "ffb6ebb8b45d8a8690d8b77e270b5e703453ef70",
+    "origin_sha256": "2fdd4285621118fcdfb881de45329c7fb2f2895d7c995a7c98422a1b0431d93e",
+    "writer_brand": "Writer::checked_borrowed_output() returns the real optional OutputFile; OutputFile::is_terminal() observes its authenticated inherited File lease. Positive Rust replay makes the same safe lease without exposing a raw descriptor."
+  },
+  "stockBinary": {
+    "import_path": "encoding/binary",
+    "selected_go_files": [
+      "binary.go",
+      "native_endian_little.go",
+      "varint.go"
+    ],
+    "files": [
+      {
+        "path": "src/encoding/binary/binary.go",
+        "git_blob": "c92dfded272798f69e26cd137a361fde6ad581b8",
+        "sha256": "fc4fab16ee184c5eaafb75c2e2b8728c9dd04228f96ec8d394c9d3110f9c91df",
+        "bytes": 24909
+      },
+      {
+        "path": "src/encoding/binary/native_endian_little.go",
+        "git_blob": "38d3e9b695eec32b7a52318983f52d9b541558b8",
+        "sha256": "b031ac2a0198ad9091aba55eaea935b258fac69e2025502aa3d50f194c12918f",
+        "bytes": 504
+      },
+      {
+        "path": "src/encoding/binary/varint.go",
+        "git_blob": "c92ef82e823f2bb4f61c36d18f0b8a94cd0eabc6",
+        "sha256": "8dfcb2f0eb8b854d275a0f8facff7ce68b206a56e7d3a3bde0a379c2433f5726",
+        "bytes": 4966
+      }
+    ]
+  },
+  "nativeCensus": {
+    "artifact_id": 17626940233,
+    "artifact_sha256": "b71441ad88bf44d6d8031cb9460a84f70c1e24afa87dbd419011925afe73f6e2",
+    "root": "github.com/itchyny/gojq/cmd/gojq",
+    "full_packages": 89,
+    "retaining_all_but_tty_provider": 86,
+    "cut_only": [
+      "encoding/binary",
+      "github.com/mattn/go-isatty",
+      "golang.org/x/sys/unix"
+    ],
+    "note": "No x/sys or binary function body is translated based on this receipt. Scoped read-only terminal predicate preserves its native effect and no other consumer loses initialization."
+  }
+}
