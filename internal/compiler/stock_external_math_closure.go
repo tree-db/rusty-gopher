@@ -147,6 +147,7 @@ func (c *Compiler) planStockExternalMath(p *Package, stock *types.Package, root 
 	}
 	ordered := []*ast.FuncDecl{root}
 	out.functions[root] = true
+	var erfOperation string
 	for i := 0; i < len(ordered); i++ {
 		fn := ordered[i]
 		if fn.Recv != nil || sp.hasGoto[fn] || externalMathFunctionDirective(fn) {
@@ -177,12 +178,16 @@ func (c *Compiler) planStockExternalMath(p *Package, stock *types.Package, root 
 						}
 						out.powers[x] = operation
 					} else if operation := nativeStockErfOperation(stock, f); operation != "" {
-						if fn != root || root.Name.Name != "Test"+nativeStockErfName(operation) ||
-							x.Ellipsis.IsValid() || len(x.Args) != 1 ||
-							(len(out.erfs) == 0 && !pinnedNativeStockMathLeaves(c.heapGoRoot, nativeStockErfPins)) {
+						if fn != root || x.Ellipsis.IsValid() || len(x.Args) != 1 ||
+							(erfOperation == "" && !pinnedNativeStockMathLeaves(c.heapGoRoot, nativeStockErfPins)) {
 							problem = externalMathError(x, "Erf or Erfc requires its exact selected root and pinned portable source")
 							return false
 						}
+						if erfOperation != "" && erfOperation != operation {
+							problem = externalMathError(x, "selected root mixes distinct stock Erf and Erfc operations")
+							return false
+						}
+						erfOperation = operation
 						out.erfs[x] = operation
 					} else if f.Name() == "Gamma" && fn == root && out.noteGamma(c, x, f) {
 						// Only the exact tested root consumes native Gamma's early Exp/Pow mode.
