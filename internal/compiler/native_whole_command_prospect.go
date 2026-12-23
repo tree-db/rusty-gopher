@@ -148,6 +148,7 @@ func (c *Compiler) checkWholeNativeCommandFirstGate(order []*Package, command *P
 		strconvProspect: c.prepareNativeStartupStrconvProspect(order, numbers.native, nil, c.prepareNativeObservedAtoi(order)),
 		bytesProspect:   c.prepareNativeStartupBufferMarshal(numbers.corePkg, numbers.native.writerShape),
 		encoderFmtProspect: c.prepareNativeEncoderFallbackFmtProspect(order, numbers.native.writerShape),
+		encoderIOProspect:  c.prepareNativeEncoderIOProspect(numbers.corePkg, numbers.native.writerShape),
 	}
 	var refused checkedStartupImportRefusal
 	checked := c.planExplicitScalarInitWithNativeCommandIO(order, tests, profileOK, &refused, process, numbers.native, own)
