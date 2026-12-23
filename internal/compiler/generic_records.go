@@ -104,6 +104,9 @@ func (c *Compiler) collectRecords() {
 					if c.closedBinaryNamed != nil && c.closedBinaryNamed.decls[t] != nil {
 						continue
 					}
+					if q := c.markerExample; q != nil && q.owner == p && q.record == t {
+						continue
+					}
 					if c.mutableRecordNodes[t] != nil || c.linkedIntList != nil && c.linkedIntList.decls[t] {
 						continue
 					}

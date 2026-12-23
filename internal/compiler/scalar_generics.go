@@ -623,6 +623,9 @@ func (c *Compiler) collectGenericCalls() {
 				if !ok || f.Type.TypeParams == nil {
 					continue
 				}
+				if c.markerExample.ownsFunction(p, f) {
+					continue
+				}
 				def := c.initGenericDecl(p, f)
 				hasCallableFactory = hasCallableFactory || def.callableFactory != nil
 				c.genericDecls[f] = def
@@ -637,6 +640,9 @@ func (c *Compiler) collectGenericCalls() {
 			testFile := strings.HasSuffix(c.fs.File(file.Pos()).Name(), "_test.go") || c.testOnly[k]
 			for _, d := range file.Decls {
 				if f, ok := d.(*ast.FuncDecl); ok {
+					if c.markerExample.ownsFunction(p, f) {
+						continue
+					}
 					if c.genericDecls[f] != nil {
 						continue
 					}
