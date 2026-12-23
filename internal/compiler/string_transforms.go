@@ -20,9 +20,10 @@ type stringTransform uint8
 const (
 	stringReplace stringTransform = 1 << iota
 	stringUpper
+	stringReplaceAll
 )
 
-const stringTransformFeature = "stock string Replace or ToUpper"
+const stringTransformFeature = "stock string Replace, ReplaceAll, or ToUpper"
 
 func (c *Compiler) stringTransformCall(p *Package, n *ast.CallExpr) stringTransform {
 	if !c.stockStringByte || n.Ellipsis.IsValid() {
@@ -38,6 +39,8 @@ func (c *Compiler) stringTransformCall(p *Package, n *ast.CallExpr) stringTransf
 	switch f.Name() {
 	case "Replace":
 		op, parameters = stringReplace, []*types.Basic{str, str, str, types.Typ[types.Int]}
+	case "ReplaceAll":
+		op, parameters = stringReplaceAll, []*types.Basic{str, str, str}
 	case "ToUpper":
 		op, parameters = stringUpper, []*types.Basic{str}
 	default:
@@ -103,6 +106,12 @@ func (e Emitter) emitStringTransform(n *ast.CallExpr, op stringTransform) string
 	if !e.production() || e.genericName != "" || e.example {
 		e.reject(n, stringTransformFeature+" requires ordinary production code")
 	}
+	return e.renderStringTransform(n, op)
+}
+
+// Both the selected original Example and ordinary production call the same
+// byte runtime. ReplaceAll is exactly stock Replace with a fixed -1 limit.
+func (e Emitter) renderStringTransform(n *ast.CallExpr, op stringTransform) string {
 	e.checkSiblingTrapOrder(n.Args, stringTransformFeature+" operands mix calls with potentially trapping operands")
 	e.c.usesStd, e.c.usesSlice = true, true
 	e.c.stringTransforms |= op
@@ -110,8 +119,15 @@ func (e Emitter) emitStringTransform(n *ast.CallExpr, op stringTransform) string
 	if op == stringUpper {
 		return "crate::go_std::strings_to_upper(" + e.eval(n.Args[0], str) + ")"
 	}
-	return "{ let _g_sr_source = " + e.eval(n.Args[0], str) + "; let _g_sr_old = " + e.eval(n.Args[1], str) + "; let _g_sr_new = " + e.eval(n.Args[2], str) +
-		"; let _g_sr_limit = " + e.eval(n.Args[3], types.Typ[types.Int]) + "; crate::go_std::strings_replace(_g_sr_source, _g_sr_old, _g_sr_new, _g_sr_limit) }"
+	source := e.eval(n.Args[0], str)
+	old := e.eval(n.Args[1], str)
+	newText := e.eval(n.Args[2], str)
+	limit := "-1i64"
+	if op == stringReplace {
+		limit = e.eval(n.Args[3], types.Typ[types.Int])
+	}
+	return "{ let _g_sr_source = " + source + "; let _g_sr_old = " + old + "; let _g_sr_new = " + newText +
+		"; let _g_sr_limit = " + limit + "; crate::go_std::strings_replace(_g_sr_source, _g_sr_old, _g_sr_new, _g_sr_limit) }"
 }
 
 // Admit only the imported, typed standard primitive without a callback.
@@ -237,6 +253,11 @@ func (c *Compiler) emitStringTransforms(features []string) []string {
 	}
 	if c.stringTransforms&stringReplace != 0 {
 		features = append(features, quote("strings.Replace (raw bytes; empty old at Go rune boundaries)"))
+	}
+	if c.stringTransforms&stringReplaceAll != 0 {
+		features = append(features, quote("strings.ReplaceAll (raw bytes; empty old at Go rune boundaries)"))
+	}
+	if c.stringTransforms&(stringReplace|stringReplaceAll) != 0 {
 		c.appendByteWindowIndex()
 		c.files["src/go_std.rs"] = append(c.files["src/go_std.rs"], stringReplaceRuntime...)
 	}
