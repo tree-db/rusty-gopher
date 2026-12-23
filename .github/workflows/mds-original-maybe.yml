@@ -21,9 +21,74 @@ concurrency:
   group: mds-original-maybe-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  scope:
+    name: Scope / historical MDS TestMaybe selection only
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    defaults:
+      run:
+        shell: bash
+    env:
+      GIT_OPTIONAL_LOCKS: '0'
+    outputs:
+      replay: ${{ steps.scope.outputs.replay }}
+      commit: ${{ steps.scope.outputs.commit }}
+      tree: ${{ steps.scope.outputs.tree }}
+    steps:
+      - name: Check out the exact candidate in its own worktree
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          path: rg-maybe-candidate
+          persist-credentials: false
+      - name: Decide opt-in to original TestMaybe replay
+        id: scope
+        working-directory: rg-maybe-candidate
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -euo pipefail
+          commit=$(git --no-replace-objects rev-parse HEAD)
+          tree=$(git --no-replace-objects rev-parse 'HEAD^{tree}')
+          parents=$(git --no-replace-objects cat-file commit HEAD | awk 'NF == 0 { ended = 1 } !ended && $1 == "parent" { print $2 }')
+          test "$commit" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain --untracked-files=normal)"
+          replay=true
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            [[ "$PR_BASE" =~ ^[0-9a-f]{40}$ && "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]
+            test "$parents" = "$(printf '%s\n%s' "$PR_BASE" "$PR_HEAD")"
+            case "$PR_HEAD_REF" in
+              coverage/mds-original-testmaybe|coverage/mds-semver-and-stock-io|coverage/qualify-mds-testmaybe-dependencies)
+                ;;
+              *)
+                # Preserve the prior automatic replay for effective verifier or
+                # workflow edits; broader input paths are explicit opt-in only.
+                rc=0
+                git --no-replace-objects diff --no-ext-diff --quiet "$PR_BASE" "$commit" -- \
+                  .github/workflows/mds-original-maybe.yml scripts/verify/verify-mds-original-maybe.py || rc=$?
+                case "$rc" in
+                  0) replay=false ;;
+                  1) ;;
+                  *) exit "$rc" ;;
+                esac
+                ;;
+            esac
+          fi
+          [[ "$commit" =~ ^[0-9a-f]{40}$ && "$tree" =~ ^[0-9a-f]{40}$ ]]
+          printf 'replay=%s\ncommit=%s\ntree=%s\n' "$replay" "$commit" "$tree" >> "$GITHUB_OUTPUT"
+          if [[ "$replay" == true ]]; then
+            printf '### Historical MDS TestMaybe scope\n\nSelected for the separate Optional replay job. This scope check did not run tests.\n' >> "$GITHUB_STEP_SUMMARY"
+          else
+            printf '### Historical MDS TestMaybe scope\n\nNot run. The broader path change was not opted into the separate replay job.\n' >> "$GITHUB_STEP_SUMMARY"
+          fi
   proof:
     name: Optional / historical MDS TestMaybe
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: scope
+    if: needs.scope.outputs.replay == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     defaults:
@@ -63,13 +128,14 @@ jobs:
           fetch-depth: 2
           path: rg-maybe-candidate
           persist-credentials: false
-      - name: Bind checkout and select the optional replay
+      - name: Rebind the exact authorized replay checkout
         id: scope
         working-directory: rg-maybe-candidate
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          SCOPE_COMMIT: ${{ needs.scope.outputs.commit }}
+          SCOPE_TREE: ${{ needs.scope.outputs.tree }}
         run: |
           set -euo pipefail
           evidence="$RUNNER_TEMP/rg-mds-maybe-evidence"
@@ -80,29 +146,14 @@ jobs:
             "$commit" "$tree" "${PR_BASE:-}" "${PR_HEAD:-}" > "$evidence/hosted-checkout.tsv"
           printf '%s\n' "$parents" > "$evidence/hosted-parents.tsv"
           test "$commit" = "$GITHUB_SHA"
+          test "$commit" = "$SCOPE_COMMIT"
+          test "$tree" = "$SCOPE_TREE"
           test -z "$(git status --porcelain --untracked-files=normal)"
-          replay=true
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             [[ "$PR_BASE" =~ ^[0-9a-f]{40}$ && "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]
             test "$parents" = "$(printf '%s\n%s' "$PR_BASE" "$PR_HEAD")"
-            case "$PR_HEAD_REF" in
-              coverage/mds-original-testmaybe|coverage/mds-semver-and-stock-io|coverage/qualify-mds-testmaybe-dependencies)
-                ;;
-              *)
-                # Preserve the prior automatic replay for effective verifier or
-                # workflow edits; broader input paths are explicit opt-in only.
-                rc=0
-                git --no-replace-objects diff --no-ext-diff --quiet "$PR_BASE" "$commit" -- \
-                  .github/workflows/mds-original-maybe.yml scripts/verify/verify-mds-original-maybe.py || rc=$?
-                case "$rc" in
-                  0) replay=false ;;
-                  1) ;;
-                  *) exit "$rc" ;;
-                esac
-                ;;
-            esac
           fi
-          printf 'replay=%s\n' "$replay" >> "$GITHUB_OUTPUT"
+          printf 'replay=true\n' >> "$GITHUB_OUTPUT"
       - name: Check out the pinned first MDS Maybe revision
         if: ${{ steps.scope.outputs.replay == 'true' }}
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6

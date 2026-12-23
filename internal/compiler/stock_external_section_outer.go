@@ -19,6 +19,8 @@ type stockSectionOuterUnit struct {
 	newReader, newSection *ast.CallExpr
 	newReaderDecl, newSectionDecl, outerDecl *ast.AssignStmt
 	read map[*ast.CallExpr]bool
+	readAt *ast.CallExpr
+	table *stockSectionTable
 	same *ast.BinaryExpr
 	outerReport *ast.CallExpr
 	readerReport map[ast.Expr]*types.Var
@@ -336,8 +338,14 @@ func (e Emitter) defineStockSectionOuter(st *ast.AssignStmt) string {
 
 func (e Emitter) emitStockSectionRead(call *ast.CallExpr) string {
 	q := e.stockSectionOuter()
-	if q == nil || !q.read[call] {
+	if q == nil || !q.read[call] && q.readAt != call {
 		return ""
+	}
+	if q.readAt == call {
+		e.markStreamIO(sectionReader)
+		return e.object(q.section, q.section.Name()) + ".read_at(" +
+			e.eval(call.Args[0], types.NewSlice(types.Typ[types.Uint8])) + ", " +
+			e.eval(call.Args[1], types.Typ[types.Int64]) + ")"
 	}
 	e.markStreamIO(sectionReader)
 	return e.object(q.section, q.section.Name()) + ".read(" +
@@ -396,7 +404,13 @@ func (c *Compiler) appendStockExternalSectionOuter(rt []byte, provided []string)
 			fail(stockExternalUnitMode, "unapproved original section reader source: "+file.path)
 		}
 	}
-	return append(rt, stockExternalSectionOuterRuntime...), append(provided, "stock external io.SectionReader.Outer (retained StringReader, original offsets)")
+	rt = append(rt, stockExternalSectionOuterRuntime...)
+	provided = append(provided, "stock external io.SectionReader.Outer (retained StringReader, original offsets)")
+	if s.sectionOuter.readAt != nil {
+		rt = append(rt, stockExternalSectionTableRuntime...)
+		provided = append(provided, "stock external io.SectionReader.ReadAt (immutable typed local range)")
+	}
+	return rt, provided
 }
 
 const stockExternalSectionOuterRuntime = `
@@ -443,6 +457,14 @@ impl StringReader {
             // prevRune=-1 is never mutated by these physical calls.
             out.extend_from_slice(b" -1}");
         });
+    }
+}
+`
+
+const stockExternalSectionTableRuntime = `
+impl StockStringSectionOuter {
+    pub(crate) fn read_at(&self, p: Slice<u8>, at: i64) -> ReadResult {
+        self.actual.read_at(p, at)
     }
 }
 `
