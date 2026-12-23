@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       original_stock_byte_replacer:
-        description: Replay one unchanged Go strings Example and the distinct byte control
+        description: Replay one unchanged Go strings Example and two distinct byte controls
         default: false
         type: boolean
 
@@ -90,7 +90,7 @@ jobs:
           9507669c772c0201b00a08506b61579b58c9701664a4c416ebbed833394a5889  scripts/verify/verify-stock-immediate-fresh-receiver.py
           74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
           e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
-          27310de1b4dac3a13c975a8535d84d704183a1c6cb333af99d4f1500cbd4a4f3  scripts/verify/verify-stock-byte-replacer.py
+          0f7492c8df9b82b6f38b5cbda6ead95d4f6eba5852297471003c0b60a33d2271  scripts/verify/verify-stock-byte-replacer.py
           PINS
           while read -r hash path; do
             [[ "$hash" =~ ^[a-f0-9]{64}$ && -f "$path" && ! -L "$path" && "$(stat -c '%h' -- "$path")" == 1 ]]

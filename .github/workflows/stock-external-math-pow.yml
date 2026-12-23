@@ -38,6 +38,10 @@ on:
         default: 'none'
         type: choice
         options: ['none', 'TestJ0', 'TestJ1', 'TestJn', 'TestY0', 'TestY1', 'TestYn']
+      original_stock_math_lgamma:
+        description: Replay the unchanged original stock math.TestLgamma tuple outcomes
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -48,7 +52,7 @@ concurrency:
 jobs:
   original-stock-math-pow:
     name: Optional / original stock math.TestPow
-    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'coverage/qualify-original-stock-math-pow' || github.head_ref == 'coverage/qualify-original-stock-math-log-variants' || github.head_ref == 'coverage/qualify-original-stock-math-gamma' || github.head_ref == 'coverage/qualify-original-stock-math-erf-erfc' || github.head_ref == 'coverage/qualify-original-stock-math-bessel') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (inputs.original_stock_math_pow || inputs.original_stock_math_log_variants || inputs.original_stock_math_gamma || inputs.original_stock_math_erf_erfc || inputs.original_stock_math_bessel != 'none')) }}
+    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'coverage/qualify-original-stock-math-pow' || github.head_ref == 'coverage/qualify-original-stock-math-log-variants' || github.head_ref == 'coverage/qualify-original-stock-math-gamma' || github.head_ref == 'coverage/qualify-original-stock-math-erf-erfc' || github.head_ref == 'coverage/qualify-original-stock-math-bessel' || github.head_ref == 'coverage/qualify-original-stock-math-lgamma') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (inputs.original_stock_math_pow || inputs.original_stock_math_log_variants || inputs.original_stock_math_gamma || inputs.original_stock_math_erf_erfc || inputs.original_stock_math_bessel != 'none' || inputs.original_stock_math_lgamma)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -66,8 +70,8 @@ jobs:
       GOPROXY: 'off'
       GOSUMDB: 'off'
       RUSTUP_TOOLCHAIN: '1.93.1'
-      EXTERNAL_MATH_SCOPE: ${{ (github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-math-bessel') && 'bessel-family' || (github.event_name == 'workflow_dispatch' && inputs.original_stock_math_bessel != 'none') && 'bessel' || ((github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-math-erf-erfc') || (github.event_name == 'workflow_dispatch' && inputs.original_stock_math_erf_erfc)) && 'erf-erfc' || ((github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-math-gamma') || (github.event_name == 'workflow_dispatch' && inputs.original_stock_math_gamma)) && 'gamma' || ((github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-math-log-variants') || (github.event_name == 'workflow_dispatch' && inputs.original_stock_math_log_variants)) && 'log-variants' || 'pow' }}
-      EXTERNAL_MATH_AMBIGUOUS: ${{ github.event_name == 'workflow_dispatch' && ((inputs.original_stock_math_pow && inputs.original_stock_math_log_variants) || (inputs.original_stock_math_gamma && (inputs.original_stock_math_pow || inputs.original_stock_math_log_variants)) || (inputs.original_stock_math_erf_erfc && (inputs.original_stock_math_pow || inputs.original_stock_math_gamma || inputs.original_stock_math_log_variants)) || (inputs.original_stock_math_bessel != 'none' && (inputs.original_stock_math_pow || inputs.original_stock_math_gamma || inputs.original_stock_math_log_variants || inputs.original_stock_math_erf_erfc))) }}
+      EXTERNAL_MATH_SCOPE: ${{ ((github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-math-lgamma') || (github.event_name == 'workflow_dispatch' && inputs.original_stock_math_lgamma)) && 'lgamma' || (github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-math-bessel') && 'bessel-family' || (github.event_name == 'workflow_dispatch' && inputs.original_stock_math_bessel != 'none') && 'bessel' || ((github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-math-erf-erfc') || (github.event_name == 'workflow_dispatch' && inputs.original_stock_math_erf_erfc)) && 'erf-erfc' || ((github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-math-gamma') || (github.event_name == 'workflow_dispatch' && inputs.original_stock_math_gamma)) && 'gamma' || ((github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-math-log-variants') || (github.event_name == 'workflow_dispatch' && inputs.original_stock_math_log_variants)) && 'log-variants' || 'pow' }}
+      EXTERNAL_MATH_AMBIGUOUS: ${{ github.event_name == 'workflow_dispatch' && ((inputs.original_stock_math_pow && inputs.original_stock_math_log_variants) || (inputs.original_stock_math_gamma && (inputs.original_stock_math_pow || inputs.original_stock_math_log_variants)) || (inputs.original_stock_math_erf_erfc && (inputs.original_stock_math_pow || inputs.original_stock_math_gamma || inputs.original_stock_math_log_variants)) || (inputs.original_stock_math_bessel != 'none' && (inputs.original_stock_math_pow || inputs.original_stock_math_gamma || inputs.original_stock_math_log_variants || inputs.original_stock_math_erf_erfc)) || (inputs.original_stock_math_lgamma && (inputs.original_stock_math_pow || inputs.original_stock_math_gamma || inputs.original_stock_math_log_variants || inputs.original_stock_math_erf_erfc || inputs.original_stock_math_bessel != 'none'))) }}
       EXTERNAL_BESSEL_ROOT: ${{ github.event_name == 'workflow_dispatch' && inputs.original_stock_math_bessel || 'TestJ0' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -111,7 +115,7 @@ jobs:
           0f793f3d2867053edefdf8c53ea47433a4529fba08a519a8bbf409d470be99fa  scripts/verify/verify-stock-append-float.py
           9507669c772c0201b00a08506b61579b58c9701664a4c416ebbed833394a5889  scripts/verify/verify-stock-immediate-fresh-receiver.py
           ec19de213d741d5e1052b7b800b52144d2a6cf287bf1d8f68c3c87789dffab3c  scripts/verify/verify-stock-native-exp-examples.py
-          895c5c902b69a6ae7f040df3e7b9fd76193269ea65fba40a10693973f1638b55  scripts/verify/verify-stock-external-math-pow.py
+          5a105603897a2a6bb189f97c87ddea5a695cb4165b0a9d7b9084f3bfac32957f  scripts/verify/verify-stock-external-math-pow.py
           74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
           e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
           PINS
@@ -124,10 +128,11 @@ jobs:
           sha256sum --strict --check "$archive/HELPERS.sha256"
           status=0
           case "$EXTERNAL_MATH_SCOPE" in
-            pow|gamma|bessel)
+            pow|gamma|bessel|lgamma)
               case "$EXTERNAL_MATH_SCOPE" in
                 pow) root=TestPow ;;
                 gamma) root=TestGamma ;;
+                lgamma) root=TestLgamma ;;
                 bessel)
                   case "$EXTERNAL_BESSEL_ROOT" in
                     TestJ0|TestJ1|TestJn|TestY0|TestY1|TestYn) root="$EXTERNAL_BESSEL_ROOT" ;;
