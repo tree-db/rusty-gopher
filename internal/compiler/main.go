@@ -5735,6 +5735,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			if code:=q.unit.emitBinding(e,n);code!="" {return code}
 		}
 		if out := e.liveLogicalInputBind(n); out != "" { return out }
+		if code := e.c.stockExternalStrings.emitStringAssign(e, n); code != "" {
+			return code
+		}
 		if code := e.defineStockSectionOuter(n); code != "" {
 			return code
 		}
@@ -6030,6 +6033,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		e.reject(n, "unsupported assignment "+n.Tok.String())
 	case *ast.DeclStmt:
+		if code := e.c.stockExternalStrings.emitStringDecl(e, n); code != "" {
+			return code
+		}
 		if out := e.emitJSONV2DynamicDecl(n); out != "" {
 			return out
 		}
@@ -7935,8 +7941,8 @@ func (c *Compiler) emit() {
 					c.bad(f.Pos(), stockExternalUnitMode, "selected math output lacks its original frozen source")
 				}
 			}
-			if plan := c.stockExternalStrings; plan != nil && plan.effects.init.original.pkg == p {
-				raw, captured = plan.effects.init.original.frozen[abs]
+			if original := c.stockExternalStrings.stockOriginal(); original != nil && original.pkg == p {
+				raw, captured = original.frozen[abs]
 				if !captured {
 					c.bad(f.Pos(), stockExternalUnitMode, "selected strings output lacks its original frozen source")
 				}
@@ -8166,6 +8172,7 @@ func (c *Compiler) emit() {
 	c.emitScopedChecksums()
 	c.emitIOAndStringAdapters(&top)
 	sharedStringStorage := c.stringScans&(stringFields|stringIndex|stringIndexAny) != 0 || c.usesUnicodeLower || c.usesStringCut || c.searchPrimitives&(stringSplitAfter|stringTrimSpace|stringSplit) != 0 || c.usesRuneSliceText || c.stringCursors&decodeRuneFromString != 0 || c.utf8RuneOps&utf8SuffixDecode != 0 || len(c.localRuneSlices) != 0 || c.stringTransforms != 0
+	sharedStringStorage = sharedStringStorage || c.stockExternalStrings != nil && c.stockExternalStrings.trim != nil
 	if sharedStringStorage || len(c.closedSuffixScanSlots) != 0 {
 		c.useSharedStringStorage()
 		if !sharedStringStorage {
@@ -8232,7 +8239,11 @@ func (c *Compiler) emit() {
 	c.emitNativeStockExpRuntime(&top)
 	c.emitStockByteReplacerRuntime(&top)
 	if plan := c.stockExternalStrings; plan != nil {
-		plan.effects.init.values.emitRuntime(c, &top)
+		if trim := plan.trim; trim != nil {
+			trim.provider.emitRuntime(c, &top, true, sharedStringStorage)
+		} else {
+			plan.effects.init.values.emitRuntime(c, &top)
+		}
 	}
 	c.emitExternalMathGammaRuntime(&top)
 	c.emitExternalMathBesselRuntime(&top)
