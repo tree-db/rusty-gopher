@@ -28,6 +28,7 @@ type stockExternalMathPlan struct {
 	mathCalls map[*ast.CallExpr]*types.Func
 	signbits  map[*ast.CallExpr]bool
 	powers    map[*ast.CallExpr]string
+	erfs      map[*ast.CallExpr]string
 	inputs    map[string][]byte
 	initOrdinals map[ast.Expr]int // held only during the full eager-effect census
 	gamma *stockExternalMathGamma
@@ -58,7 +59,7 @@ func (c *Compiler) planStockExternalMath(p *Package, stock *types.Package, root 
 		functions: map[*ast.FuncDecl]bool{}, tables: map[*types.Var]*externalMathTable{},
 		indexes: map[*ast.IndexExpr]*externalMathTable{}, lengths: map[*ast.CallExpr]*externalMathTable{},
 		mathCalls: map[*ast.CallExpr]*types.Func{}, signbits: map[*ast.CallExpr]bool{}, powers: map[*ast.CallExpr]string{},
-		ranges: map[*ast.RangeStmt]*externalMathTable{},
+		ranges: map[*ast.RangeStmt]*externalMathTable{}, erfs: map[*ast.CallExpr]string{},
 		logCalls: map[*ast.CallExpr]*types.Func{}, logPeers: map[*ast.CallExpr]*types.Func{},
 	}
 	vars := map[*types.Var]*ast.ValueSpec{}
@@ -175,6 +176,14 @@ func (c *Compiler) planStockExternalMath(p *Package, stock *types.Package, root 
 							return false
 						}
 						out.powers[x] = operation
+					} else if operation := nativeStockErfOperation(stock, f); operation != "" {
+						if fn != root || root.Name.Name != "Test"+nativeStockErfName(operation) ||
+							x.Ellipsis.IsValid() || len(x.Args) != 1 ||
+							(len(out.erfs) == 0 && !pinnedNativeStockMathLeaves(c.heapGoRoot, nativeStockErfPins)) {
+							problem = externalMathError(x, "Erf or Erfc requires its exact selected root and pinned portable source")
+							return false
+						}
+						out.erfs[x] = operation
 					} else if f.Name() == "Gamma" && fn == root && out.noteGamma(c, x, f) {
 						// Only the exact tested root consumes native Gamma's early Exp/Pow mode.
 					} else if fn == root && out.noteStockExternalLogCall(c, x, f) {
