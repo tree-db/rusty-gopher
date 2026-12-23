@@ -28,6 +28,11 @@ func parse(input string, useNamed bool) (answer int, err error) {
 		err = errors.New("ordinary")
 		return
 	}
+	if input != "" {
+		answer := n + 4
+		err := errors.New("shadowed")
+		return answer, err
+	}
 	return n, errors.New("separate")
 }
 `
@@ -48,18 +53,36 @@ func parse(input string, useNamed bool) (answer int, err error) {
 	f:=a.Decls[1].(*ast.FuncDecl)
 	fn:=i.Defs[f.Name].(*types.Func)
 	plan:=e.planNamedErrorDefer(f,fn.Type().(*types.Signature))
-	if plan==nil || len(plan.before)!=1 || len(plan.body)!=2 || len(plan.results)!=2 {
+	if plan==nil || len(plan.before)!=1 || len(plan.body)!=3 || len(plan.results)!=2 {
 		t.Fatal("source did not select its one live named-error epilogue")
+	}
+	shadow := plan.body[1].(*ast.IfStmt).Body.List
+	ret := shadow[2].(*ast.ReturnStmt)
+	for idx, expr := range ret.Results {
+		decl := shadow[idx].(*ast.AssignStmt).Lhs[0]
+		local := namedResultDeferVar(p, decl)
+		if local == nil || local == plan.results[idx] || local.Name() != plan.results[idx].Name() ||
+			namedResultDeferVar(p, expr) != local {
+			t.Fatal("shadowed return must read a distinct local with the named result's spelling")
+		}
 	}
 	code,_:=e.fun(f)
 	shape:=[]string{
+		"let mut _rg_named_error_slot_0: i64",
+		"let mut _rg_named_error_slot_1: crate::go_error::GoError",
 		"let mut g_n: i64",
 		"std::panic::catch_unwind",
-		"let (_rg_defer_result_0, _rg_defer_result_1)",
-		"g_answer = _rg_defer_result_0;",
-		"g_err = _rg_defer_result_1;",
+		"_rg_named_error_slot_0 = g_n;",
+		"_rg_named_error_slot_1 = ",
+		"let mut g_answer: i64",
+		"let mut g_err: crate::go_error::GoError",
+		"let (_rg_defer_result_0, _rg_defer_result_1) = (g_answer, (g_err).clone());\n" +
+			"_rg_named_error_slot_0 = _rg_defer_result_0;\n" +
+			"_rg_named_error_slot_1 = _rg_defer_result_1;\nreturn;\n",
+		"}));\n{\n",
+		"_rg_named_error_slot_1 = ",
 		"std::panic::resume_unwind(_rg_deferred_payload);",
-		"return (g_answer, g_err);",
+		"return (_rg_named_error_slot_0, _rg_named_error_slot_1);",
 	}
 	for _, fragment:=range shape {
 		x:=strings.Index(code,fragment)

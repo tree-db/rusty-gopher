@@ -1634,6 +1634,7 @@ type Emitter struct {
 	forwardLocalLabels *forwardLocalLabels
 	activeForwardLocalLabels bool
 	namedErrorDefer *namedErrorDeferPlan
+	namedErrorResultSlots map[*types.Var]string
 	forLabelUses     *forLabelUse
 	naked            string
 	genericActual    map[*types.TypeParam]types.Type
@@ -1735,6 +1736,11 @@ func (e Emitter) basic(t types.Type, n ast.Node) string {
 	return ""
 }
 func (e Emitter) object(o types.Object, s string) string {
+	if v, ok := o.(*types.Var); ok {
+		if slot := e.namedErrorResultSlots[v]; slot != "" {
+			return slot
+		}
+	}
 	if e.pureCursor != nil && e.pureCursor.v == o {
 		return "_g_byte_cursor"
 	}
@@ -5957,8 +5963,19 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.ownedBuffers, e.ownedBufferCalls = e.planOwnedBuffers(f)
 	e.exampleStreamClosePlan = e.c.exampleStreamCloses[fn]
 	namedResultDefer := e.planNamedResultDefer(f, sig)
+	e.namedErrorResultSlots = nil
 	if e.c.wallCalendarUTCProfile {
 		e.namedErrorDefer = e.planNamedErrorDefer(f, sig)
+		if e.namedErrorDefer != nil && e.c.rustLayout == nil {
+			// A return can commit into a named result while an ordinary
+			// local of the same Go spelling is in scope. Keep the live
+			// slots keyed by object, including in the prefix and cleanup.
+			// Readable layout already assigns unique names by object.
+			e.namedErrorResultSlots = make(map[*types.Var]string, len(e.namedErrorDefer.results))
+			for i, result := range e.namedErrorDefer.results {
+				e.namedErrorResultSlots[result] = fmt.Sprintf("_rg_named_error_slot_%d", i)
+			}
+		}
 	}
 	if namedResultDefer == nil && e.namedErrorDefer == nil && e.exampleStreamClosePlan == nil && (e.c.plainStringRecover == nil || e.c.plainStringRecover.main != f) {
 		e.staticDefers = e.planStaticDefers(f, sig)
