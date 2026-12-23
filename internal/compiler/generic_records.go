@@ -107,6 +107,9 @@ func (c *Compiler) collectRecords() {
 					if c.recursiveIntExample.ownsRecord(p, t) {
 						continue // these exact declarations have a native representation
 					}
+					if q := c.markerExample; q != nil && q.owner == p && q.record == t {
+						continue
+					}
 					if c.mutableRecordNodes[t] != nil || c.linkedIntList != nil && c.linkedIntList.decls[t] {
 						continue
 					}

@@ -1,0 +1,19 @@
+{
+  "schema": "go2rust-closed-marker-map-external/v1",
+  "module": "golang.org/x/exp",
+  "version": "v0.0.0-20220218215828-6cf2b201936e",
+  "package": "golang.org/x/exp/maps",
+  "go_version": "1.18",
+  "module_sum": "h1:iWVPgObh6F4UDtjBLK51zsy5UHTPLQwCmsNjCsbKhQ0=",
+  "go_mod_sum": "h1:lgLbSvA5ygNOMpwM/9anMpWVlVJ7Z+cHWq/eFuinpGE=",
+  "consumer_go_mod_sha256": "08a5a6cbb1299c07ddce8ce9cb1ae50891f72417b8f92de8c1a5ed1c65cdb84b",
+  "consumer_go_sum_sha256": "dc74f2a574491d878697be8589178fa73ca62132797c0bff632b607259966560",
+  "package_files_sha256": {
+    "maps.go": "a15cec05616ae6578aa173a18f0553222756ed7be7267abd4e07eaac9ad13b30",
+    "maps_test.go": "c514ab6db33451338a124c950c0bb2baca6c40db7da06d0e1443516e91f8e10f"
+  },
+  "notice_files_sha256": {
+    "LICENSE": "2d36597f7117c38b006835ae7f537487207d8ec407aa9d9980794b2030cbc067",
+    "PATENTS": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc"
+  }
+}
