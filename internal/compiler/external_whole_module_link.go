@@ -224,6 +224,13 @@ func (s *externalSourcePlan) retainWhole(c *Compiler) {
 		externalReject("cannot encode whole external source receipt")
 	}
 	s.receipt = append(info, '\n')
+	// Keep verbatim authenticated dependency notices with the mapped
+	// production source, not just digests in the provenance manifest.
+	for _, name := range wholeExternalLicenseNames {
+		if raw := s.whole.files[name]; len(raw) != 0 {
+			c.files["licenses/external/"+name] = bytes.Clone(raw)
+		}
+	}
 }
 
 func (c *Compiler) ownsWholeExternalLiteralStartup(p *Package) bool {

@@ -19,6 +19,28 @@ HEAP_GO_FLAG = "-gcflags=all=-d=variablemakethreshold=0"
 CASES = (("command", "./cmd/gojq", "omit"), ("cli-suite", "./cli", "unit-examples"))
 TIMEFMT_PIN_SHA256 = "07684d1b29c80bac2299479acdc5b1118329044004ddd6ed1310e30178423028"
 TIMEFMT_PIN = Path(__file__).with_name("timefmt-v0.1.6.whole-module.json")
+TIMEFMT_PACKAGE = "github.com/itchyny/timefmt-go"
+TIMEFMT_VERSION = "v0.1.6"
+TIMEFMT_PRODUCTION = ("format.go", "parse.go", "timefmt.go")
+TIMEFMT_NOTICE = "licenses/external/LICENSE"
+TIMEFMT_NOTICE_SHA256 = "ed76be872cfa9127de7290be8aaf7d2400790e69d684bc655b020481eba0c95a"
+WHOLE_MODULE_SOURCE_ROOT = ("src", "ported", "@modules")
+TIMEFMT_LOGICAL_ROOT = f"@modules/{TIMEFMT_PACKAGE}@{TIMEFMT_VERSION}"
+WHOLE_EXTRA_FILES = frozenset(tuple(x.split("/")) for x in (
+    TIMEFMT_NOTICE,
+    *(f"src/ported/{TIMEFMT_LOGICAL_ROOT}/{x.removesuffix('.go')}.rs" for x in TIMEFMT_PRODUCTION),
+))
+WHOLE_EXTRA_DIRS = frozenset(
+    leaf[:depth] for leaf in WHOLE_EXTRA_FILES for depth in range(1, len(leaf))
+)
+
+
+def whole_project_path(path, directory):
+    # The app's physical module namespace is a closed subtree: no extra
+    # regular file, alternate dependency, or similarly named directory.
+    if path[:3] == WHOLE_MODULE_SOURCE_ROOT or path[:1] == ("licenses",):
+        return path in (WHOLE_EXTRA_DIRS if directory else WHOLE_EXTRA_FILES)
+    return None
 
 
 def native_oracle(run, binary, work, direct, success):
@@ -89,20 +111,22 @@ def physical_whole_timefmt(frozen, manifest, sha):
     raw = TIMEFMT_PIN.read_bytes()
     assert sha(raw) == TIMEFMT_PIN_SHA256
     pin = json.loads(raw)["dependency"]
-    package, version = "github.com/itchyny/timefmt-go", "v0.1.6"
-    assert (pin["module"], pin["version"]) == (package, version)
+    package = TIMEFMT_PACKAGE
+    assert (pin["module"], pin["version"]) == (package, TIMEFMT_VERSION)
+    [notice] = [x["sha256"] for x in pin["files"] if x["path"] == "LICENSE" and x["role"] == "inert"]
+    assert notice == TIMEFMT_NOTICE_SHA256 == sha(frozen[TIMEFMT_NOTICE])
     dep = json.loads(frozen["go2rust-external-source.json"])
     assert dep["schema"] == "go2rust-external-source/v2" and dep["dependency"] == pin
     assert dep["scope"] == "whole ordinary module-root production source; no runtime claim"
     production = {x["path"]: x["sha256"] for x in pin["files"] if x["role"] == "production"}
-    assert set(production) == {"format.go", "parse.go", "timefmt.go"}
+    assert set(production) == set(TIMEFMT_PRODUCTION)
     inactive = {x["path"] for x in pin["files"] if x["role"] == "inactive-test"}
     assert sorted(dep["selected_production_files"]) == sorted(production)
     assert sorted(dep["inactive_original_dependency_tests"]) == sorted(inactive)
     calls = dep["direct_resolved_calls"]
-    assert calls and all(type(n) is int and n > 0 for n in calls.values())
-    assert any(key.endswith("::Format") for key in calls) and any(key.endswith("::Parse") for key in calls)
-    identities = {f"@modules/{package}@{version}/{path}": h for path, h in production.items()}
+    assert all(type(n) is int for n in calls.values())
+    assert calls == {"github.com/itchyny/gojq::Format": 2, "github.com/itchyny/gojq::Parse": 1}
+    identities = {f"{TIMEFMT_LOGICAL_ROOT}/{path}": h for path, h in production.items()}
     rows = [row for row in manifest["files"] if row["package"] == package]
     assert len(rows) == len(identities) and {row["go"] for row in rows} == set(identities)
     tag = "p_" + sha(package.encode())[:16]
@@ -127,7 +151,12 @@ def physical_whole_timefmt(frozen, manifest, sha):
 def compile_operational(run, output, work, job, evidence, direct, rust_bin, original, expected, api, provider_seed,
                         *, exact_heap_command=False):
     helper = runpy.run_path(str(Path(__file__).with_name("verify-raw-base64.py")))
-    snap, restore = helper["snapshot"], helper["restore"]
+    def snap(root):
+        return helper["snapshot"](root, path_policy=whole_project_path if exact_heap_command else None)
+
+    def restore(root, values):
+        helper["restore"](root, values, path_policy=whole_project_path if exact_heap_command else None)
+
     record, put, sha, digest, success = (api[k] for k in ("record", "put", "sha", "digest", "success"))
     frozen = snap(output)
     archive = evidence / "closed-init-command-generated"
@@ -269,11 +298,14 @@ def probe_whole_native_command(run, compiler, donor, work, evidence, api):
         # Record real output without mislabelling a translation as an
         # executed app. The existing qualified launch path still owns it.
         helper = runpy.run_path(str(Path(__file__).with_name("verify-raw-base64.py")))
-        frozen = helper["snapshot"](output)
-        helper["restore"](evidence / "closed-init-command-generated", frozen)
+        frozen = helper["snapshot"](output, path_policy=whole_project_path)
+        mapped, _ = physical_whole_timefmt(frozen, json.loads(frozen["go2rust-manifest.json"]), api["sha"])
+        helper["restore"](evidence / "closed-init-command-generated", frozen, path_policy=whole_project_path)
         inventory = {k: api["sha"](v) for k, v in sorted(frozen.items())}
         api["record"](evidence, "whole-native-owner-generated.json", inventory)
         row["generated_files"] = len(inventory)
+        row["mapped_timefmt_provider_files"] = sorted(mapped)
+        row["timefmt_notice_sha256"] = inventory[TIMEFMT_NOTICE]
     row["runtime_qualified"] = False
     row["whole_auxiliary_source"] = "authenticated original Timefmt v0.1.6"
     api["record"](evidence, "whole-native-owner-frontier.json", row)

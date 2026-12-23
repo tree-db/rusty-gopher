@@ -63,31 +63,41 @@ def regular(fd, name, first):
     return raw
 
 
-def snapshot(root):
+def snapshot(root, *, path_policy=None):
+    # An internal replay can supply a closed alternate layout. None from
+    # its policy preserves the ordinary no-special-components rule below.
     values = {}
 
     def walk(fd, parts):
         names = sorted(os.listdir(fd))
         assert names and len(names) <= 120 and len(parts) <= 6
         for name in names:
-            assert re.fullmatch(r"[A-Za-z0-9_.-]+", name) and name not in (".", "..")
+            assert name not in (".", "..")
+            entry = (*parts, name)
+            rel = "/".join(entry)
             first = os.stat(name, dir_fd=fd, follow_symlinks=False)
-            if stat.S_ISDIR(first.st_mode):
-                assert parts or name == "src"
+            directory = stat.S_ISDIR(first.st_mode)
+            admitted = path_policy(entry, directory) if path_policy is not None else None
+            if admitted is not None:
+                assert admitted is True, rel
+            else:
+                assert re.fullmatch(r"[A-Za-z0-9_.-]+", name), rel
+                if directory:
+                    assert parts or name == "src"
+                elif parts:
+                    assert parts[0] == "src" and name.endswith(".rs")
+                else:
+                    assert name in {"Cargo.toml", "Cargo.lock", "LICENSE-Go", "PATENTS-Go"} or \
+                        name.startswith("go2rust-") and name.endswith(".json")
+            if directory:
                 child = os.open(name, DIR_FLAGS, dir_fd=fd)
                 try:
                     live = os.fstat(child)
                     assert (live.st_dev, live.st_ino) == (first.st_dev, first.st_ino)
-                    walk(child, (*parts, name))
+                    walk(child, entry)
                 finally:
                     os.close(child)
                 continue
-            if parts:
-                assert parts[0] == "src" and name.endswith(".rs")
-            else:
-                assert name in {"Cargo.toml", "Cargo.lock", "LICENSE-Go", "PATENTS-Go"} or \
-                    name.startswith("go2rust-") and name.endswith(".json")
-            rel = "/".join((*parts, name))
             assert len(values) < 100
             values[rel] = regular(fd, name, first)
 
@@ -100,13 +110,13 @@ def snapshot(root):
     return values
 
 
-def restore(root, values):
+def restore(root, values, *, path_policy=None):
     root.mkdir(mode=0o700)
     for name, raw in sorted(values.items()):
         leaf = root / name
         leaf.parent.mkdir(parents=True, exist_ok=True)
         put(root, name, raw)
-    assert snapshot(root) == values
+    assert snapshot(root, path_policy=path_policy) == values
 
 
 def link_map(dep, exe, clone, mapped, frozen):

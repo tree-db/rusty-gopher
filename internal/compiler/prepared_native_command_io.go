@@ -21,6 +21,7 @@ type preparedNativeCommandIO struct {
 	bytesProspect   *nativeStartupBufferMarshal
 	encoderFmtProspect *nativeEncoderFallbackFmtProspect
 	encoderIOProspect  *nativeEncoderIOProspect
+	encoderSortProspect *nativeEncoderSortProspect
 }
 
 func (c *Compiler) prepareNativeCommandIO(argv *preparedBorrowedProcessArgv,
@@ -59,6 +60,7 @@ func (q *preparedNativeCommandIO) ownsImport(p *Package, f *ast.File, spec *ast.
 	if q.aux.ownsImport(p, f, spec) || q.context.ownsImport(q.compiler, p, f, spec) || q.strconv.owns(q.compiler, p, f, spec) ||
 		q.strconvProspect.owns(q.compiler, p, f, spec) || q.bytesProspect.owns(q.compiler, p, f, spec) ||
 		q.encoderFmtProspect.owns(q.compiler, p, f, spec) || q.encoderIOProspect.owns(q.compiler, p, f, spec) ||
+		q.encoderSortProspect.owns(q.compiler, p, f, spec) ||
 		q.decoder.ownsJSONBinding(p, f, spec) || q.decoder.ownsRawBufioBinding(p, f, spec) {
 		return true
 	}
@@ -81,7 +83,8 @@ func (c *Compiler) finishPreparedNativeCommandIO(q *preparedNativeCommandIO, ini
 	retained *ordinaryRetainedOptionGraph,
 ) *preparedNativeCommandIOCommit {
 	if c == nil || q == nil || q.compiler != c || q.strconvProspect != nil || q.bytesProspect != nil ||
-		q.encoderFmtProspect != nil || q.encoderIOProspect != nil || init == nil || init.stockTestOnly ||
+		q.encoderFmtProspect != nil || q.encoderIOProspect != nil || q.encoderSortProspect != nil ||
+		init == nil || init.stockTestOnly ||
 		q.aux == nil || q.aux.observer == nil || retained == nil ||
 		retained.env == nil || retained.env != q.aux.observer.option || retained.pkg != retained.env.pkg ||
 		c.processInput != nil || c.borrowedProcessIO != nil || c.liveLogicalInput != nil ||

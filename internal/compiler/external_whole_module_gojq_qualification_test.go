@@ -33,6 +33,9 @@ func TestOriginalGoJQWholeTimefmtMaterialization(t *testing.T) {
 		!s.wholeInitDone || s.wholeInit == nil || len(s.wholeInit.decls) != 5 {
 		t.Fatal("the three authenticated provider files and five actual pure table initializers were not retained")
 	}
+	if got := wholeExternalDigest(c.files["licenses/external/LICENSE"]); got != "ed76be872cfa9127de7290be8aaf7d2400790e69d684bc655b020481eba0c95a" {
+		t.Fatalf("the exact original MIT notice is not escrowed: %s", got)
+	}
 	var proof struct {
 		Selected []string       `json:"selected_production_files"`
 		Inactive []string       `json:"inactive_original_dependency_tests"`

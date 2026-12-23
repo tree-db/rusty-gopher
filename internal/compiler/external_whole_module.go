@@ -67,6 +67,8 @@ var wholeExternalLanguage = regexp.MustCompile(`^1\.[0-9]+(\.[0-9]+)?$`)
 var wholeExternalGoFile = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9]*(_test)?\.go$`)
 var wholeExternalInertFile = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9_-]*\.md|LICENSE(\.txt)?|COPYING(\.txt)?|go\.mod|go\.sum|Makefile|\.github/workflows/[A-Za-z0-9][A-Za-z0-9_-]*\.ya?ml)$`)
 
+var wholeExternalLicenseNames = [...]string{"LICENSE", "COPYING", "LICENSE.txt", "COPYING.txt"}
+
 func wholeExternalDigest(b []byte) string {
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
@@ -177,7 +179,7 @@ func verifyWholeExternalModule(pin wholeExternalModulePin, archive map[string][]
 	}
 	rawMod, haveMod := m.files["go.mod"]
 	haveLicense := false
-	for _, name := range []string{"LICENSE", "COPYING", "LICENSE.txt", "COPYING.txt"} {
+	for _, name := range wholeExternalLicenseNames {
 		haveLicense = haveLicense || len(m.files[name]) != 0
 	}
 	if len(m.goFiles) == 0 || !haveMod || !haveLicense ||
