@@ -196,6 +196,9 @@ func (c *Compiler) loadStockExternalIOUnit(primary *Package, tested map[string]G
 		c.stockExternalUnit = planStockExternalCopyValueErrors(q, ioPkg, root, rootFile)
 	}
 	if c.stockExternalUnit == nil {
+		c.stockExternalUnit = planStockExternalCopyInvalidCount(q, ioPkg, bytesPkg, root, rootFile)
+	}
+	if c.stockExternalUnit == nil {
 		c.stockExternalUnit = planStockExternalSectionOuter(q, ioPkg, root, rootFile)
 	}
 	if c.stockExternalUnit == nil {
@@ -246,6 +249,9 @@ func (c *Compiler) retainStockExternalUnit(p *Package, roots []testRootSelection
 	if s := plan.copyUnit; s != nil && s.valuePair != nil {
 		retainedFunctions = append(retainedFunctions, s.valuePair.src.method, s.valuePair.dst.method)
 	}
+	if s := plan.copyUnit; s != nil && s.invalidCount != nil {
+		retainedFunctions = append(retainedFunctions, s.invalidCount.endpoint.method)
+	}
 	for _, d := range retainedFunctions {
 		if d == nil {
 			continue
@@ -293,7 +299,7 @@ func (c *Compiler) retainStockExternalUnit(p *Package, roots []testRootSelection
 				// mapping. The existing buffer projection owns its proved
 				// unobservable slots; a value endpoint keeps its real struct.
 				if plan.copyUnit != nil && x.Tok == token.TYPE && len(x.Specs) == 1 {
-					if t, ok := x.Specs[0].(*ast.TypeSpec); ok && (plan.copyUnit.projections[t] || plan.copyUnit.valuePair.retainsType(t)) {
+					if t, ok := x.Specs[0].(*ast.TypeSpec); ok && (plan.copyUnit.projections[t] || plan.copyUnit.valuePair.retainsType(t) || plan.copyUnit.invalidCount.retainsType(t)) {
 						kept = append(kept, x)
 						continue
 					}
@@ -341,6 +347,8 @@ func (c *Compiler) retainStockExternalUnit(p *Package, roots []testRootSelection
 		copyDispatch = plan.copyUnit.mode.String()
 		if plan.copyUnit.valuePair != nil {
 			valueEndpoints = 2
+		} else if plan.copyUnit.invalidCount != nil {
+			valueEndpoints = 1
 		}
 	}
 	reads, sectionTable, sectionSeeks := len(plan.readSites), 0, 0

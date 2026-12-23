@@ -160,6 +160,7 @@ def recursive_list_capsule(cli, go_env, rust_env, cargo, work):
     # the collector, specialization, package mapping and native Rust
     # linkage in normal Core without fetching the upstream List donor.
     package = "example.invalid/recursive-list-capsule/chain"
+    external = package + "_test [" + package + ".test]"
     original = ROOT / "tooling/ci/testdata/recursive-list-capsule"
     paths = {"go.mod", "chain/chain.go", "chain/chain_test.go"}
 
@@ -198,11 +199,11 @@ def recursive_list_capsule(cli, go_env, rust_env, cargo, work):
     manifest = json.loads((crate / "go2rust-manifest.json").read_text())
     selection = json.loads((crate / "go2rust-test-selection.json").read_text())
     expected_map = {"chain/chain.go": (package, "production"),
-                    "chain/chain_test.go": (package + "_test", "test")}
+                    "chain/chain_test.go": (external, "test")}
     expected_leaves = {}
     aliases = {}
     check(manifest["schema"] == "go2rust-manifest/v1" and len(manifest["files"]) == 2 and
-          manifest["test_only_packages"] == [package + "_test"], "wrong List capsule manifest graph")
+          manifest["test_only_packages"] == [external], "wrong List capsule manifest graph")
     for item in manifest["files"]:
         go = item["go"]
         path = Path("src/ported", go.removesuffix(".go") + ".rs")
@@ -214,8 +215,12 @@ def recursive_list_capsule(cli, go_env, rust_env, cargo, work):
         facade = Path("src/groups", group, "mod.rs")
         alias = "../../" + path.relative_to("src").as_posix()
         leaf = "f_" + hashlib.sha256(go.encode()).hexdigest()[:16]
-        check(f'#[path="{alias}"] mod {leaf};'.encode() in (crate / facade).read_bytes(),
-              "wrong physical List capsule facade")
+        attr = "#[cfg(test)] " if item["role"] == "test" else ""
+        check((crate / "src/lib.rs").read_bytes().splitlines().count(
+              f'{attr}#[path="groups/{group}/mod.rs"] pub mod {group};'.encode()) == 1 and
+              (crate / facade).read_bytes().splitlines().count(
+              f'{attr}#[path="{alias}"] mod {leaf};'.encode()) == 1,
+              "wrong physical List capsule module and test facade")
         aliases[(facade.parent / alias).as_posix()] = path
         expected_leaves[go] = path
         if item["role"] == "test":
@@ -223,8 +228,8 @@ def recursive_list_capsule(cli, go_env, rust_env, cargo, work):
     check(selection["schema"] == "go2rust-test-selection/v1" and selection["mode"] == "examples" and
           selection["package"] == package and
           [(r["package"], r["go"], r["kind"], r["name"], r["selected"]) for r in selection["roots"]]
-          == [(package + "_test", "chain/chain_test.go", "example", "Example", True),
-              (package + "_test", "chain/chain_test.go", "example", "ExampleHolder_Add", False)],
+          == [(external, "chain/chain_test.go", "example", "Example", True),
+              (external, "chain/chain_test.go", "example", "ExampleHolder_Add", False)],
           "List capsule must preserve selection of the real external root")
     rust_sources = {p.relative_to(crate): p.read_bytes() for p in sorted((crate / "src").rglob("*.rs"))
                     if p.is_file() and not p.is_symlink()}
