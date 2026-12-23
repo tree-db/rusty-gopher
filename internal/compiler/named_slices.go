@@ -311,6 +311,11 @@ func (e Emitter) goOperandOrder(x ast.Expr) operandOrder {
 					// Still visit the receiver and key, retaining their effects.
 					return true
 				}
+				if e.rectangularOrder != nil && e.rectangularOrder.safeRowRead(e, v) {
+					// This one typed index is in a range over the same fixed
+					// live outer header. Still inspect both operands.
+					return true
+				}
 				if !e.constantValueArrayIndex(v) && !e.safeLocalUnsignedIndex(v) && !e.c.countedIntSliceReads[v] && !e.guardedEndianIndexes[v] {
 					record(v, required)
 				}
