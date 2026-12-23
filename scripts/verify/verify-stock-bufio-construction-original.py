@@ -185,6 +185,38 @@ def assert_rust(out, err, listing, name):
             and b"1 passed; 0 failed" in out, "the sole physical Go-free Rust root did not pass")
 
 
+def diagnostic_literal_prefix(raw):
+    # The formatter emits ordinary text as real byte pushes. A raw
+    # Rust string/token search cannot attest this diagnostic.
+    return b"".join(f"_g_error_line.push({byte}); ".encode("ascii") for byte in raw)
+
+
+def check_read_slice_diagnostics(data):
+    lines = data.splitlines()
+    prefixes = [diagnostic_literal_prefix(raw) for raw in
+                (b"first ReadSlice(,) = ", b"second ReadSlice(,) = ")]
+    indexes = []
+    for prefix in prefixes:
+        found = [i for i, line in enumerate(lines) if prefix in line]
+        require(len(found) == 1 and found[0] > 0, "missing faithful ReadSlice diagnostic prefix")
+        indexes.append(found[0])
+        line = lines[found[0]]
+        require(all(part in line for part in (
+            b"let _g_format_arg_2 = (g_line).clone();",
+            b"let _g_format_arg_3 = (g_err).clone();",
+            b"crate::go_string::go_quote(&crate::go_string::Str::new(&(_g_format_arg_2).to_vec()))",
+            b"match &_g_format_arg_3 { Some(e)=>_g_error_line.extend_from_slice(e.bytes())",
+            b"_g_failed = true;",
+        )), "the ReadSlice report no longer formats its actual byte window and error")
+    first, second = indexes
+    require(first < second and data.count(b".read_slice((33u8))") == 2
+            and data.count(b"crate::go_native_bufio::buffer_full()") == 1
+            and b"crate::go_native_bufio::buffer_full()" in lines[first - 1]
+            and b"std::rc::Rc::ptr_eq(l,r)" in lines[first - 1]
+            and b"((g_err).clone()).is_some()" in lines[second - 1],
+            "both original ReadSlice status/diagnostic branches must remain")
+
+
 def active_chain(frozen, root, roots):
     plan = json.loads(frozen[("go2rust-stock-external-bufio.json",)])
     selected = plan["roots"]
@@ -258,9 +290,7 @@ def active_chain(frozen, root, roots):
                 and data.count(b"_g_failed = true;") == diagnostics,
                 "real selected method construction or original live predicates lost")
         if read_slices:
-            require(data.count(b"crate::go_native_bufio::buffer_full()") == 1
-                    and b"first ReadSlice" in data and b"second ReadSlice" in data,
-                    "both original ReadSlice status/diagnostic branches must remain")
+            check_read_slice_diagnostics(data)
         if peeks:
             require(data.count(b"crate::go_native_bufio::stock_negative_count()") == 1
                     and data.count(b"crate::go_native_bufio::buffer_full()") == 1
