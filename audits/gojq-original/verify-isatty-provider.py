@@ -226,11 +226,11 @@ def main():
     results = {}
     for kind in ("pipe", "regular", "pty"):
         traces = {}
-        for family, binary in binaries.items():
+        for family, probe_binary in binaries.items():
             prefix = f"{kind}-{family}"
             slot = work / prefix
             slot.mkdir()
-            traces[family] = direct_probe(binary, kind, slot, ev / prefix, runner)
+            traces[family] = direct_probe(probe_binary, kind, slot, ev / prefix, runner)
         assert traces["go"] == traces["debug"] == traces["release"]
         results[kind] = traces["go"].decode().strip()
     assert (work / "oracle.go").read_bytes() == go_src

@@ -157,6 +157,9 @@ func (e Emitter) emitTestHelperArgs(n *ast.CallExpr, sig *types.Signature, h *te
 	for i, x := range n.Args {
 		param := original.Params().At(i)
 		t := sig.Params().At(i).Type()
+		if plan := e.c.stockExternalUnit; plan != nil && plan.pkg == e.p && plan.call == n && plan.formal == param {
+			t = plan.concrete
+		}
 		if param == h.handle {
 			if !e.testHandle(x) {
 				e.reject(x, "test helper can only receive the active testing.T handle")
