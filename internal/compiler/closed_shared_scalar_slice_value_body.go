@@ -511,7 +511,7 @@ func (b *sharedValueLeaf) countedLoop(n *ast.ForStmt) string {
 	}
 	i := name(v.Name())
 	return "{ let mut " + i + " = " + first.code + "; while " + sharedValueCondition(c.code) +
-		" {\n" + seq + i + " = " + i + ".wrapping_add(" + stride + ");\n}\n}\n"
+		" {\n{\n" + seq + "}\n" + i + " = " + i + ".wrapping_add(" + stride + ");\n}\n}\n"
 }
 
 func (b *sharedValueLeaf) stmt(n ast.Stmt) string {

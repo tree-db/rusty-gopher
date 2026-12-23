@@ -88,3 +88,63 @@ func selectFields(p Plane[byte], other Similar[byte], pr *Plane[byte], ints Plan
 		t.Fatal("admitted named scalar element or unspecialized family")
 	}
 }
+
+func TestConcreteSharedScalarSliceCountedLoopKeepsPostOutsideShadow(t *testing.T) {
+	const src = `package source
+func loop[E any](storage []E, limit, step int) {
+	for i := 0; i < limit; i += step {
+		i := storage[:]
+		step := i[:]
+		if len(i) < len(step) {
+			return
+		}
+	}
+}
+`
+	fs := token.NewFileSet()
+	file, err := parser.ParseFile(fs, "shadow.go", src, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := &types.Info{
+		Types: map[ast.Expr]types.TypeAndValue{},
+		Defs:  map[*ast.Ident]types.Object{},
+		Uses:  map[*ast.Ident]types.Object{},
+	}
+	pkg, err := (&types.Config{GoVersion: "go1.18"}).Check("example.invalid/shadow", fs, []*ast.File{file}, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := file.Decls[0].(*ast.FuncDecl)
+	loop := f.Body.List[0].(*ast.ForStmt)
+	sig := info.Defs[f.Name].(*types.Func).Type().(*types.Signature)
+	init := loop.Init.(*ast.AssignStmt)
+	post := loop.Post.(*ast.AssignStmt)
+	i := info.Defs[init.Lhs[0].(*ast.Ident)]
+	if info.Uses[post.Lhs[0].(*ast.Ident)] != i ||
+		info.Uses[post.Rhs[0].(*ast.Ident)] != sig.Params().At(2) ||
+		info.Defs[loop.Body.List[0].(*ast.AssignStmt).Lhs[0].(*ast.Ident)] == i ||
+		info.Defs[loop.Body.List[1].(*ast.AssignStmt).Lhs[0].(*ast.Ident)] == sig.Params().At(2) {
+		t.Fatal("the typed control must have distinct inner bindings and original post variables")
+	}
+	leaf := &sharedValueLeaf{
+		e:      Emitter{p: &Package{Type: pkg, Info: info}},
+		formal: sig.TypeParams().At(0),
+		locals: map[*types.Var]sharedValueKind{
+			sig.Params().At(0): sharedValueSlice,
+			sig.Params().At(1): sharedValueInt,
+			sig.Params().At(2): sharedValueInt,
+		},
+	}
+	out := leaf.countedLoop(loop)
+	at := strings.Index(out, "while ")
+	if at < 0 {
+		t.Fatalf("an ordinary typed counted loop refused: %q", out)
+	}
+	scope := strings.Index(out[at:], "{")
+	if scope < 0 || !strings.HasPrefix(out[at+scope+1:], "\n{\nlet g_i = ") ||
+		!strings.Contains(out, "\nlet g_step = ") ||
+		!strings.HasSuffix(out, "}\ng_i = g_i.wrapping_add(g_step);\n}\n}\n") {
+		t.Fatalf("the iteration post must use the outer bindings after the body block, got:\n%s", out)
+	}
+}
