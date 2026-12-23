@@ -68,10 +68,24 @@ class ProcessSessions:
         eof = set()
         overflow = None
         finished = False
+        command = [os.fspath(a) for a in argv]
+        cwd = os.fspath(cwd)
         self.active = True
-        child = subprocess.Popen([os.fspath(a) for a in argv], cwd=cwd, env=env, bufsize=0,
-                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                 start_new_session=True)
+        try:
+            child = subprocess.Popen(command, cwd=cwd, env=env, bufsize=0,
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     start_new_session=True)
+        except OSError as error:
+            # On CPython's Linux start_new_session path, the exec/chdir
+            # error names the requested path only after the failed child
+            # has been waited on. Keep uncertainty fail-closed otherwise.
+            if error.filename in (command[0], cwd) and error.errno is not None:
+                self.active = False
+                record(evidence, label + ".receipt.json", {
+                    "launched": False, "launch_errno": error.errno, "exit_status": None,
+                    "elapsed_nanoseconds": time.monotonic_ns() - started,
+                })
+            raise
         try:
             with selectors.DefaultSelector() as read:
                 for stream_name, pipe in zip(names, (child.stdout, child.stderr)):

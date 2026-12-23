@@ -30,7 +30,7 @@ PINS = {
 }
 PROCESS = "scripts/verify/private-replay-sessions.py"
 HELPERS = {
-    PROCESS: "d2a6a7604523e7e16b829f5f85089acefb7f21fef19683d9cedcd0e0d101591e",
+    PROCESS: "90589a16701b003d5325701d1a5f8d5533c8ca418546964d96735fa36ef00aa6",
     "scripts/verify/verify-gbe-original-builtins.py": "7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c",
     "scripts/verify/verify-mds-original-value.py": "10d1bad5d57f49367f135a15769515482c74a0ddf3f94ab1f7c3f4c9899a888f",
     "scripts/verify/verify-stock-slices-index.py": "74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4",
