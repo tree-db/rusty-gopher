@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::os::fd::AsFd;
+use std::os::unix::fs::FileTypeExt;
 use std::rc::Rc;
 
 use crate::go_string::Str;
@@ -81,6 +82,17 @@ impl LiveInputFile {
                 Ok(0) => return FileRead::Eof,
                 Ok(n) => return FileRead::Count(n),
                 Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+                Err(err) if err.kind() == io::ErrorKind::WouldBlock &&
+                    self.0.owner == Ownership::ProcessStdinLease &&
+                    file.metadata().is_ok_and(|m| m.file_type().is_fifo()) =>
+                {
+                    if let Err(status) = inherited_fifo_ready::wait_readable(file.as_fd()) {
+                        let raw = status.raw_os_error().expect("Linux FIFO wait errno");
+                        return FileRead::Error(self.status(b"read", Cause::System(raw)));
+                    }
+                    // Preserve the same inherited file description for retries.
+                    continue;
+                }
                 Err(err) => {
                     // std::fs::File::read on this pinned Linux native fd
                     // returns an OS errno; refusing a foreign host error
@@ -135,3 +147,61 @@ pub(crate) fn numbered_stdin() -> crate::go_io::Reader {
     }
     STDIN_LEASE.with(|file| crate::go_io::Reader::from_live_input(file.clone()))
 }
+
+// This native profile is checked as Linux amd64 before emission. Keep
+// readiness local to the single inherited FIFO lease; polling does not
+// change flags on the shared open-file description.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod inherited_fifo_ready {
+    use std::ffi::{c_int, c_short, c_ulong};
+    use std::io;
+    use std::os::fd::{AsRawFd, BorrowedFd};
+
+    #[repr(C)]
+    struct PollFd {
+        fd: c_int,
+        events: c_short,
+        revents: c_short,
+    }
+
+    unsafe extern "C" {
+        fn poll(fds: *mut PollFd, nfds: c_ulong, timeout: c_int) -> c_int;
+    }
+
+    pub(super) fn wait_readable(fd: BorrowedFd<'_>) -> io::Result<()> {
+        const POLLIN: c_short = 0x001;
+        const POLLERR: c_short = 0x008;
+        const POLLHUP: c_short = 0x010;
+        const POLLNVAL: c_short = 0x020;
+        const EBADF: c_int = 9;
+        const EIO: c_int = 5;
+        loop {
+            let mut entry = PollFd { fd: fd.as_raw_fd(), events: POLLIN, revents: 0 };
+            // SAFETY: one initialized writable C pollfd is borrowed for
+            // the synchronous call, and the BorrowedFd keeps its File
+            // live; Linux amd64 uses c_ulong for nfds_t. The C API
+            // neither retains the pointer nor takes ownership of the fd.
+            let result = unsafe { poll(&mut entry, 1, -1) };
+            if result == 1 {
+                if entry.revents & POLLNVAL != 0 {
+                    return Err(io::Error::from_raw_os_error(EBADF));
+                }
+                if entry.revents & (POLLIN | POLLHUP | POLLERR) != 0 {
+                    // Read again to obtain real data, EOF, or an OS errno.
+                    return Ok(());
+                }
+                return Err(io::Error::from_raw_os_error(EIO));
+            }
+            if result == 0 {
+                continue;
+            }
+            let status = io::Error::last_os_error();
+            if status.kind() != io::ErrorKind::Interrupted {
+                return Err(status);
+            }
+        }
+    }
+}
+
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+compile_error!("live JSON v1 inherited FIFO readiness requires Linux amd64");

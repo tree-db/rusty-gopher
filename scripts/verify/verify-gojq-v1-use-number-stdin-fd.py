@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""Compare a real stdin pipe and private redirected regular file. No Go os.Open/GoJQ claim."""
+"""Compare real blocking/delayed nonblocking stdin pipes and a redirected regular file."""
 
 import argparse
+import fcntl
 import json
 import os
 from pathlib import Path
 import re
 import runpy
+import select
 import shutil
 import subprocess
+import time
 
 BASE = runpy.run_path(str(Path(__file__).resolve().with_name("verify-stock-io-string-reader-seek.py")))
 require, run, sha, capture = (BASE[k] for k in ("require", "run", "sha", "capture"))
@@ -179,6 +182,84 @@ def direct(exe, env, work, proof, role, kind):
     return {"status": 0, "stderr_bytes": 0, "stdout_sha256": sha(result.stdout), "regular_fd_end": cursor}
 
 
+def run_delayed_pipe(exe, env, work, proof, label):
+    payload, expected = STREAMS["pipe"]
+    first, marker, rest = payload.partition(b"\n")
+    first += marker
+    lines = expected.splitlines(keepends=True)
+    prefix = b"".join(lines[:2])
+    require(marker == b"\n" and first and rest and len(rest) < 512, "wrong staged JSON input boundary")
+    read_fd, writer_fd = os.pipe()
+    prefix_stdout = bytearray()
+    tail_stdout, stderr = b"", b""
+    child = None
+    issue = None
+    flags = None
+    pause = 0.15
+    state = {"prefix_observed": False, "held_open_without_output": False}
+
+    def flags_unchanged(label):
+        current = fcntl.fcntl(read_fd, fcntl.F_GETFL)
+        state[label] = current
+        require(flags == current and current & os.O_NONBLOCK, "inherited stdin flags changed")
+
+    try:
+        os.set_blocking(read_fd, False)
+        flags = fcntl.fcntl(read_fd, fcntl.F_GETFL)
+        state["initial_flags"] = flags
+        require(flags & os.O_NONBLOCK, "private pipe is not nonblocking")
+        require(os.write(writer_fd, first) == len(first), "initial private frame was not fully written")
+        child = subprocess.Popen([str(exe)], cwd=work / "run", env=env, stdin=read_fd,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        until = time.monotonic() + 8.0
+        while len(prefix_stdout) < len(prefix):
+            left = until - time.monotonic()
+            require(left > 0 and select.select([child.stdout], [], [], left)[0],
+                    "missing initial decoded frame before delayed input")
+            chunk = os.read(child.stdout.fileno(), 4096)
+            require(chunk, "program exited before the initial frame completed")
+            prefix_stdout.extend(chunk)
+        require(bytes(prefix_stdout) == prefix, "emitted an extra result before the delayed input")
+        state["prefix_observed"] = True
+        flags_unchanged("warm_flags")
+        # A real frame was decoded, the reader has no buffered following
+        # data, and the writer stays open. No generated fallback or EOF
+        # is acceptable while the next value has not arrived.
+        events = select.select([child.stdout, child.stderr], [], [], pause)[0]
+        require(not events and child.poll() is None, "decoder did not wait for the next private frame")
+        state["held_open_without_output"] = True
+        flags_unchanged("waiting_flags")
+        require(os.write(writer_fd, rest) == len(rest), "delayed private frame was not fully written")
+        os.close(writer_fd)
+        writer_fd = None
+        tail_stdout, stderr = child.communicate(timeout=12.0)
+        flags_unchanged("terminal_flags")
+    except (OSError, ValueError, AssertionError, subprocess.TimeoutExpired) as exc:
+        issue = str(exc)
+    finally:
+        if writer_fd is not None:
+            os.close(writer_fd)
+        if child is not None and issue is not None:
+            if child.poll() is None:
+                child.kill()
+            tail_stdout, stderr = child.communicate(timeout=3.0)
+        os.close(read_fd)
+    recorded = bytes(prefix_stdout) + tail_stdout
+    status = child.returncode if child is not None else 1
+    state["hold_seconds"] = pause
+    state["attempt_status"] = status
+    if issue is not None:
+        state["issue"] = issue
+    (proof / (label + ".stdout")).write_bytes(recorded)
+    (proof / (label + ".stderr")).write_bytes(stderr)
+    (proof / (label + ".exit-status")).write_text(str(status) + "\n", encoding="ascii")
+    jwrite(proof / (label + ".readiness.json"), state)
+    require(issue is None and status == 0 and stderr == b"" and recorded == expected,
+            label + ": delayed nonblocking process descriptor observation differs")
+    return {"status": 0, "stderr_bytes": 0, "stdout_sha256": sha(recorded),
+            "regular_fd_end": None, "readiness": state}
+
+
 def typed_status_identity(cargo, rust, runner, clone, work, proof, frozen, chain, aliases):
     # A compiler-owned data-only Rust unit, not an adverse JSON/file run.
     # It exercises the pointer stored by the shared status ledger directly.
@@ -274,6 +355,7 @@ def main():
     file.write_bytes(STREAMS["regular"][0])
     require(file.is_file() and not file.is_symlink(), "real regular descriptor required")
     go_rows = {k: direct(exe, go, work, proof, "go-direct", k) for k in STREAMS}
+    delayed = {"go": run_delayed_pipe(exe, go, work, proof, "go-direct-delayed-pipe")}
     exe.unlink()
     rows = {}
     identity = None
@@ -289,6 +371,7 @@ def main():
             (proof / f"{profile}.rustc-dep-info").write_bytes(dep)
             rows[profile] = {"dep_info_sha256": sha(dep), "streams": {
                 k: direct(out_exe, runner, work, proof, profile + "-direct", k) for k in STREAMS}}
+            delayed[profile] = run_delayed_pipe(out_exe, runner, work, proof, profile + "-direct-delayed-pipe")
             if profile == "debug":
                 identity = typed_status_identity(cargo, rust, runner, clone, work, proof, frozen, chain, aliases)
         finally:
@@ -296,10 +379,11 @@ def main():
                     "linked Rust source changed")
             shutil.rmtree(clone)
     require(sha(cli.read_bytes()) == digest, "translator changed during qualification")
-    receipt = {"scope": "authored real process stdin pipe and redirected regular fd; no Go os.Open or unchanged GoJQ",
+    receipt = {"scope": "authored real blocking and delayed nonblocking stdin pipes and redirected regular fd; no Go os.Open or unchanged GoJQ",
                "compiler_sha256": digest, "source_sha256": SRC_SHA, "go_flags": GO_HEAP,
                "go": go_rows, "rust": rows, "input_pins": STREAM_PINS,
-               "typed_status_identity": identity}
+               "typed_status_identity": identity, "nonblocking_delayed_pipe": delayed,
+               "nonblocking_delayed_input_pins": STREAM_PINS["pipe"]}
     jwrite(proof / "receipt.json", receipt)
     print(json.dumps(receipt, sort_keys=True))
 

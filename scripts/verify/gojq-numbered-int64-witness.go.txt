@@ -1,0 +1,75 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+const input = "[{\"count\":9007199254740993},{\"count\":-9007199254740984}]\n-0\n5.25\n9223372036854775816\n-9223372036854775816"
+
+func normalizedSum(x any) (int64, int) {
+	switch v := x.(type) {
+	case json.Number:
+		if i, err := v.Int64(); err == nil {
+			return i, 1
+		}
+	case []any:
+		var sum int64
+		var count int
+		for _, entry := range v {
+			i, n := normalizedSum(entry)
+			sum += i
+			count += n
+		}
+		return sum, count
+	case map[string]any:
+		child := v["count"]
+		return normalizedSum(child)
+	}
+	return 0, 0
+}
+
+// The Go API returns a useful value even when the valid JSON token does
+// not fit an int64 or is not an integer. Only the nil status is observed.
+func numericResult(x any) (int64, bool) {
+	switch n := x.(type) {
+	case json.Number:
+		v, err := n.Int64()
+		return v, err == nil
+	}
+	return 0, false
+}
+
+func main() {
+	d := json.NewDecoder(strings.NewReader(input))
+	d.UseNumber()
+	var raw any
+	err := d.Decode(&raw)
+	sum, count := normalizedSum(raw)
+	fmt.Println(err == nil)
+	fmt.Println(sum, count)
+	err = d.Decode(&raw)
+	sum, count = normalizedSum(raw)
+	fmt.Println(err == nil)
+	fmt.Println(sum, count)
+
+	err = d.Decode(&raw)
+	value, okay := numericResult(raw)
+	fmt.Println(err == nil, value, okay)
+	err = d.Decode(&raw)
+	value, okay = numericResult(raw)
+	fmt.Println(err == nil, value, okay)
+	err = d.Decode(&raw)
+	value, okay = numericResult(raw)
+	fmt.Println(err == nil, value, okay)
+
+	n := json.Number("16")
+	first := n[0]
+	suffix := n[1:]
+	joined := suffix + "0"
+	earlier := n < json.Number("2")
+	value, okay = numericResult(any(joined))
+	last, whole := string(suffix), string(joined)
+	fmt.Println(first == '1', last, whole, earlier, value, okay)
+}
