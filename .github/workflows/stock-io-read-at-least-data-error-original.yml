@@ -158,6 +158,18 @@ jobs:
               for i, line in enumerate(lines):
                   if line.startswith(b"func "):
                       owner = line
+                  if owner.startswith(b"func (e Emitter) evalAt(") and line == b"\t\tif goError(lt) || goError(rt) {":
+                      # Original Read substitutes its configured status only
+                      # after the actual nil-error predicate. Keep this entire
+                      # one directly owned comparison block in positives;
+                      # the two-error identity projection below stays separate.
+                      end = i + 1
+                      while end < len(lines) and (not lines[end].strip() or lines[end].startswith(b"\t\t\t")):
+                          end += 1
+                      if end >= len(lines) or lines[end] != b"\t\t}":
+                          raise SystemExit("incomplete direct Go-error comparison block")
+                      result.append((owner, tuple(lines[i:end + 1])))
+                      continue
                   if PLAIN_ERROR_IDENTITY.search(line):
                       # Keep the exact plain optional-error comparison's
                       # two-operand fence and both ==/!= result branches.

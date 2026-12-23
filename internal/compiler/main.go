@@ -900,7 +900,7 @@ func Run() (exit int) {
 	markerPackagePin := f.String("closed-marker-map-source", "", "authenticate one cached external marker-map package for a selected original Example and optional closed unit")
 	tests := f.String("tests", "include", "include all selected tests (default), omit, explicitly select unit test files, named-unit, unit-examples, examples, or one stock external unit")
 	stockExternalRoot := f.String("stock-external-root", "", "one original external test root under --tests stock-external-unit")
-	traceSubtestCompletions := f.Bool("test-subtest-completion-trace", false, "enable opt-in successful-subtest receipts with --tests unit-examples")
+	traceSubtestCompletions := f.Bool("test-subtest-completion-trace", false, "enable opt-in successful-subtest receipts with --tests unit-examples or selected closed shared-slice unit tests")
 	var testFiles, exampleNames, omittedUnits, omittedExamples []string
 	f.Func("example-root", "select a registered stdout Example, repeat with --tests examples (default: all)", func(s string) error {
 		exampleNames = append(exampleNames, s)
@@ -1032,8 +1032,8 @@ func Run() (exit int) {
 	default:
 		fail("tests-mode", "expected include, omit, unit, named-unit, unit-examples, examples, or stock-external-unit")
 	}
-	if *traceSubtestCompletions && *tests != unitExamplesMode {
-		fail("test-subtest-completion-trace", "requires --tests unit-examples")
+	if *traceSubtestCompletions && *tests != unitExamplesMode && !(*closedSharedValueUnits && *tests == "unit") {
+		fail("test-subtest-completion-trace", "requires --tests unit-examples or the explicit closed shared-slice unit profile")
 	}
 	if len(omittedUnits) != 0 && *tests != unitExamplesMode && *tests != namedStockUnitMode {
 		fail("test-selection", "--omit-unit-root requires --tests unit-examples or named-unit")
@@ -1882,6 +1882,7 @@ type Emitter struct {
 	callbackRangeUnit bool
 	localConstStringRows bool
 	testHandles      map[*types.Var]bool
+	rectangularOrder *preparedRectangularSharedChecker // local ordered-root preflight only
 	testContext      string
 	useTestCell      bool
 	readableTestRoot *readableTestRoot
@@ -8573,6 +8574,11 @@ func (c *Compiler) publish(out, mode string) error {
 	}
 	if q := c.recursiveIntExample; q != nil && q.outer != nil {
 		if err := c.carryPinnedZyedidiaNotice(q.p); err != nil {
+			return err
+		}
+	}
+	if q := c.closedSharedValueUnit; q != nil {
+		if err := c.carryPinnedZyedidiaNotice(q.owner); err != nil {
 			return err
 		}
 	}
