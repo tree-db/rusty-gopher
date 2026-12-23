@@ -6,6 +6,8 @@ on:
       - '.github/actions/toolchain/**'
       - 'internal/compiler/main.go'
       - 'internal/compiler/pointers.go'
+      - 'internal/compiler/test_format.go'
+      - 'internal/compiler/tagged_errors.go'
       - 'internal/compiler/read_at_least.go'
       - 'internal/compiler/reader_io.go'
       - 'internal/compiler/stream_std.go'
@@ -87,6 +89,7 @@ jobs:
           HOOK = re.compile(rb"\bstockReadData(?:Type|Record|Expr|Statement|Receiver)\b")
           NAKED_RESULT = re.compile(rb"\be\.naked\b")
           PLAIN_ERROR_IDENTITY = re.compile(rb"\blet _g_err_l = .*; let _g_err_r = ")
+          STOCK_ERRORF_DISPATCH = re.compile(rb'obj\.Imported\(\)\.Path\(\) == "fmt" && sel\.Sel\.Name == "Errorf"')
           
           
           def capture(*args):
@@ -131,7 +134,8 @@ jobs:
                       # not every Main.go return or result expression.
                       result.append((owner, tuple(lines[max(0, i - 2):i + 5])))
                       continue
-                  if not HOOK.search(line):
+                  errorf = STOCK_ERRORF_DISPATCH.search(line)
+                  if not HOOK.search(line) and not errorf:
                       continue
                   indent = re.match(rb"[ \t]*", line).group()
                   end = i + 1
@@ -139,7 +143,11 @@ jobs:
                       end += 1
                   # Include the complete directly owned branch and its immediate
                   # fallback. This is not a proof about every indirect Main effect.
-                  result.append((owner, tuple(lines[i:end + 1])))
+                  # The actual stock fmt.Errorf initializer uses this
+                  # dispatch (formatBytes -> newTextError). Keep its
+                  # immediate qualifier guard with the owned branch.
+                  start = max(0, i - 1) if errorf else i
+                  result.append((owner, tuple(lines[start:end + 1])))
               return result, comparisons
           
           
@@ -170,6 +178,8 @@ jobs:
                   ".github/workflows/stock-io-read-at-least-data-error-original.yml",
                   ":(glob).github/actions/toolchain/**",
                   "internal/compiler/pointers.go",
+                  "internal/compiler/test_format.go",
+                  "internal/compiler/tagged_errors.go",
                   "internal/compiler/read_at_least.go",
                   "internal/compiler/reader_io.go",
                   "internal/compiler/stream_std.go",
