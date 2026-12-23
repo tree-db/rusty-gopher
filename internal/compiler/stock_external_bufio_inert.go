@@ -22,7 +22,8 @@ type stockBufioInactiveState struct {
 
 func planStockBufioInactiveState(q *stockBufioConstructionUnit) *stockBufioInactiveState {
 	if q == nil || q.p == nil || q.p.Info == nil || q.root == nil || q.root.Body == nil ||
-		q.p.Type == nil || q.owner == nil || q.owner.Path() != "bufio" || len(q.ctors) < 2 {
+		q.p.Type == nil || q.owner == nil || q.owner.Path() != "bufio" ||
+		(len(q.ctors) < 2 && (len(q.ctors) != 1 || q.readSlicePair == nil)) {
 		return nil
 	}
 	p := q.p
@@ -64,7 +65,7 @@ func planStockBufioInactiveState(q *stockBufioConstructionUnit) *stockBufioInact
 						}
 					case *ast.TypeSpec:
 						o, _ := p.Info.Defs[item.Name].(*types.TypeName)
-						if o == nil || observed[o] {
+						if o == nil || observed[o] && (q.peek == nil || q.peek.projected != item) {
 							return nil
 						}
 					case *ast.ValueSpec:
