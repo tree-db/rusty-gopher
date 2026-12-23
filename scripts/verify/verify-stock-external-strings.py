@@ -167,6 +167,88 @@ def check_generated(project, originals):
     return chain, aliases, selected
 
 
+def pinned_trim_rows(source):
+    # Only the exact pinned original trim table is in this scope. Parse
+    # its four literal byte fields; never use Unicode unescaping on
+    # \xNN (which represents one possibly malformed Go string byte).
+    assert sha(source) == STOCK["strings_test.go"]
+    marker = b"var trimTests = []struct {\n"
+    assert source.count(marker) == 1
+    decl = source.split(marker, 1)[1].split(b"\n}\n", 1)[0]
+    layout, rows = decl.split(b"\n}{\n", 1)
+    assert re.fullmatch(rb"\tf[ \t]+string\n\tin, arg, out string", layout)
+    literal = rb'("(?:[^"\\\r\n]|\\[^\r\n])*"|' + b"\x60[^\x60\r\n]*\x60)"
+    row_pattern = rb"\t\{" + b", ".join([literal] * 4) + rb"\},"
+
+    def value(token):
+        if token[0] == 96:
+            # A raw Go string in this pinned table contains no CR.
+            assert token[-1] == 96 and b"\r" not in token
+            return token[1:-1]
+        assert token[0] == token[-1] == 34
+        raw = token[1:-1]
+        out = bytearray()
+        i = 0
+        while i < len(raw):
+            if raw[i] != 92:
+                out.append(raw[i])
+                i += 1
+                continue
+            i += 1
+            assert i < len(raw)
+            escape = raw[i]
+            i += 1
+            if escape == ord("x"):
+                code = raw[i:i+2]
+                assert re.fullmatch(rb"[0-9a-fA-F]{2}", code)
+                out.append(int(code, 16))
+                i += 2
+            elif escape == ord("u"):
+                code = raw[i:i+4]
+                assert re.fullmatch(rb"[0-9a-fA-F]{4}", code)
+                scalar = int(code, 16)
+                assert not 0xD800 <= scalar <= 0xDFFF
+                out.extend(chr(scalar).encode("utf-8"))
+                i += 4
+            else:
+                assert escape in (34, 92)
+                out.append(escape)
+        return bytes(out)
+
+    selected = []
+    for line in rows.splitlines():
+        if line == b"\t//empty string tests":
+            continue
+        row = re.fullmatch(row_pattern, line)
+        assert row is not None, "unexpected original trim table literal"
+        selected.append(tuple(value(x) for x in row.groups()))
+    assert len(selected) == 29
+    assert {row[0] for row in selected} == {b"Trim", b"TrimLeft", b"TrimRight", b"TrimPrefix", b"TrimSuffix"}
+    return selected
+
+
+def check_trim_row_values(code, record_type, source):
+    # The scoped translation uses --rust-layout legacy. Its canonical
+    # Str::new(&[...]) representation is a decimal list of exact bytes
+    # (including an empty list and every trailing comma).
+    def legacy_str(raw):
+        return b"crate::go_string::Str::new(&[" + b"".join(str(b).encode() + b"," for b in raw) + b"])"
+
+    fields = (b"g_f", b"g_in", b"g_arg", b"g_out")
+    rows = [
+        record_type + b" { " + b", ".join(field + b": " + legacy_str(v) for field, v in zip(fields, row)) + b" }"
+        for row in pinned_trim_rows(source)
+    ]
+    typ = b"crate::go_slice::Slice<" + record_type + b">"
+    prefix = b"std::thread_local! { pub(crate) static _g_anon_test_table_g_trimTests: " + typ + b" = "
+    [actual] = [line for line in code.splitlines() if line.startswith(prefix)]
+    expected = prefix + b"<" + typ + b">::literal(vec![" + b", ".join(rows) + b"]); }"
+    # Whole actual physical initializer, in source order. A duplicated
+    # or dropped row of the same total length, any changed field or a
+    # reordered row cannot satisfy this equality.
+    assert actual == expected, "original Trim rows differ from pinned source bytes/order"
+
+
 def check_trim_generated(project, originals):
     manifest = json.loads(project[("go2rust-manifest.json",)])
     assert manifest["schema"] == "go2rust-manifest/v1" and manifest["test_only_packages"] == [PACKAGE]
@@ -220,6 +302,7 @@ def check_trim_generated(project, originals):
             code,
         )
         assert len(table)==1 and code.count(table[0]+b" { ")==29
+        check_trim_row_values(code,table[0],source)
         assert body.count(b"::g_trimTests.with(|_| ());")==1
         material=body.index(b"::g_trimTests.with(|_| ());")
         [use] = re.findall(rb"(?m)^let _grange = [^\n]*::g_trimTests\.with\([^\n]+\);\n[^\n]+: for _gri in 0\.\._grange\.len\(\) \{\nlet _grvalue = _grange\.get\(_gri as usize\);\n",body)
