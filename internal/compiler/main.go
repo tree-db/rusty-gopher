@@ -54,6 +54,8 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	markerSource *markerModuleSource
+	markerExample *markerMapExample
 	stockExternalUnit *stockExternalReadWriterPlan
 	stockExternalMath *stockExternalMathPlan
 	closedProjectedMethods *closedMethodSites
@@ -856,6 +858,7 @@ func Run() (exit int) {
 	}
 	f := flag.NewFlagSet("translate", flag.ContinueOnError)
 	src := f.String("source", ".", "Go module root")
+	markerPackagePin := f.String("closed-marker-map-source", "", "authenticate one cached external marker-map package for a selected original stdout Example")
 	tests := f.String("tests", "include", "include all selected tests (default), omit, explicitly select unit test files, named-unit, unit-examples, examples, or one stock external unit")
 	stockExternalRoot := f.String("stock-external-root", "", "one original external test root under --tests stock-external-unit")
 	traceSubtestCompletions := f.Bool("test-subtest-completion-trace", false, "enable opt-in successful-subtest receipts with --tests unit-examples")
@@ -921,6 +924,12 @@ func Run() (exit int) {
 		}
 	}
 	if *layout != "legacy" && *layout != "readable" { fail("rust-layout","expected legacy or readable") }
+	if *markerPackagePin != "" && (*selector == "" || *tests != stdoutExamplesMode || len(exampleNames) != 1 ||
+		*layout != "legacy" || *mode != "none" || *stockStdlib || *appendProfile != "" || entryFile != "" ||
+		*closedInit || *closedWindows || *testByteCap || *testFixtures != "" || *hostTrig || *utcClock || *wallCalendarUTC || *stdlibCalls ||
+		*http1Profile != "" || *officialRundir != "" || *bench != 0) {
+		fail("closed-marker-map-source", "requires one explicit legacy package stdout Example, offline pinned Go, no postprocess or other profiles")
+	}
 	if *wallCalendarUTC && (*selector == "" || *stockStdlib || *layout != "legacy" ||
 		entryFile != "" || *utcClock || *stdlibCalls || *bench != 0 ||
 		(*tests != "omit" && *tests != unitExamplesMode) ||
@@ -1032,7 +1041,7 @@ func Run() (exit int) {
 		}
 		c = loadOfficialRundir(*src, *officialRundir)
 	} else {
-		c = load(*src, *appendProfile, *selector, entryFile, loadTests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits, omittedExamples, testFiles)
+		c = load(*src, *appendProfile, *selector, entryFile, loadTests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits, omittedExamples, testFiles, *markerPackagePin)
 	}
 	c.traceSubtestCompletions = *traceSubtestCompletions
 	c.http1Profile = *http1Profile
@@ -1117,7 +1126,7 @@ func in(root, p string) bool {
 	r, e := filepath.Rel(root, p)
 	return e == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator))
 }
-func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bool, stockDependencies []string, externalBenchmarks, pinTestByteInputs bool, exampleNames, omittedUnits, omittedExamples, testFiles []string) *Compiler {
+func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bool, stockDependencies []string, externalBenchmarks, pinTestByteInputs bool, exampleNames, omittedUnits, omittedExamples, testFiles []string, markerPin ...string) *Compiler {
 	includeTests := tests != "omit"
 	root, e := filepath.Abs(src)
 	if e != nil {
@@ -1155,6 +1164,16 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	}
 	explicit := selector != "" || entry != nil
 	c := &Compiler{root: root, entryFile: entry, workspaceOff: explicit, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}}
+	if len(markerPin) > 1 {
+		fail("closed-marker-map-source", "expected one external package pin")
+	}
+	if len(markerPin) == 1 && markerPin[0] != "" {
+		var err error
+		c.markerSource, err = prepareMarkerModuleSource(root, markerPin[0])
+		if err != nil {
+			fail("closed-marker-map-source", err.Error())
+		}
+	}
 	var externalCache string
 	var opaqueExternalInput map[string][]byte
 	if tests == stockExternalUnitMode {
@@ -1179,6 +1198,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 			c.stockStringliteBytes = readBytealgPinnedSource(root, stockStringlitePath, stockStringliteSHA)
 		}
 	}
+	if c.markerSource != nil {
+		c.parsedOriginalInputs = map[string][]byte{}
+	}
 	if pinTestByteInputs {
 		c.parsedByteCapInputs = map[string][]byte{}
 		for _, name := range []string{"go.mod", "go.sum"} {
@@ -1190,8 +1212,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 			c.parsedByteCapInputs[path] = raw
 		}
 	}
-	// The stock external profile already checked amd64 with its exact offline driver.
-	if tests != stockExternalUnitMode {
+	// The stock external and marker-source profiles already checked amd64
+	// with their pinned offline Go drivers.
+	if tests != stockExternalUnitMode && c.markerSource == nil {
 		// One explicit supported semantics: Go machine ints are 64-bit.
 		arch := exec.Command("go", "env", "GOARCH")
 		arch.Dir = root
@@ -1201,6 +1224,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		}
 	}
 	args := []string{"list", "-buildvcs=false", "-deps", "-export", "-json"}
+	if c.markerSource != nil {
+		args = append(args, "-mod=readonly")
+	}
 	if appendProfile != "" {
 		var receipt []byte
 		var goFlag string
@@ -1236,7 +1262,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	cmd := exec.Command("go", args...)
 	cmd.Dir = root
 	if named != nil { cmd.Dir = selectedDir }
-	if c.workspaceOff {
+	if c.markerSource != nil {
+		cmd.Env = markerModuleOfflineEnv()
+	} else if c.workspaceOff {
 		cmd.Env = append(os.Environ(), "GOWORK=off")
 	}
 	if tests == stockExternalUnitMode {
@@ -1248,7 +1276,10 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	if e != nil {
 		fail("go-build", strings.TrimSpace(errBuf.String()))
 	}
-	if explicit && rootSelectionMode(tests) && c.pinnedZyedidiaSelection(selectedDir, data) {
+	if c.parsedOriginalInputs == nil && explicit && rootSelectionMode(tests) && c.pinnedZyedidiaSelection(selectedDir, data) {
+		c.parsedOriginalInputs = map[string][]byte{}
+	}
+	if tests == closedSharedValueUnitLoadMode {
 		c.parsedOriginalInputs = map[string][]byte{}
 	}
 	exports := map[string]string{}
@@ -1426,6 +1457,14 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		if p.Export != "" {
 			exports[p.ImportPath] = p.Export
 		}
+		if m := c.markerSource; m != nil && p.ImportPath == m.pin.Package {
+			q, err := m.materialize(c.fs, p)
+			if inside || err != nil {
+				fail("closed-marker-map-source", fmt.Sprintf("external package not authentically materialized: %v", err))
+			}
+			c.pkgs[p.ImportPath] = q
+			continue
+		}
 		if inside {
 			// In selected-package mode Go loads only the selected package's
 			// tests. A dependency's own test imports aren't in that graph.
@@ -1487,6 +1526,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		return c.loadStockExternalIOUnit(primary, listed, exampleNames[0], externalCache)
 	}
 	external := c.addExternalTests(primary, variants, ordinary, listed, standard != nil)
+	if c.markerSource != nil && (c.markerSource.owned == nil || external == nil) {
+		fail("closed-marker-map-source", "expected one authentic ordinary dependency and external Example package")
+	}
 	c.requireMaterializedAliases()
 	c.ext = importer.ForCompiler(c.fs, "gc", func(path string) (io.ReadCloser, error) {
 		if f := exports[path]; f != "" {
@@ -1594,6 +1636,15 @@ func (c *Compiler) Import(path string) (*types.Package, error) {
 	p.State = 1
 	p.Info = &types.Info{Instances: map[*ast.Ident]types.Instance{}, Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}, Implicits: map[ast.Node]types.Object{}}
 	cfg := types.Config{Importer: c.sourceImporter(p), Sizes: types.SizesFor("gc", "amd64")}
+	if c.markerSource != nil {
+		lang := p.Module
+		if (lang == nil || lang.GoVersion == "") && p.externalOwner != nil {
+			lang = p.externalOwner.Module
+		}
+		if lang != nil && lang.GoVersion != "" {
+			cfg.GoVersion = "go" + lang.GoVersion
+		}
+	}
 	t, e := cfg.Check(path, c.fs, p.Files, p.Info)
 	if e != nil {
 		return nil, e
@@ -6129,6 +6180,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		e.reject(f, "generic functions, external bodies and package init not emitted")
 	}
 	fn := e.p.Info.Defs[f.Name].(*types.Func)
+	if q := e.c.markerExample; e.test && q != nil && q.external == e.p && q.root == f {
+		return "#[test]\nfn " + e.c.readableName(fn, f.Name.Name) + "() {\n" +
+			q.render(e, e.c.testExamples[fn]) + "}\n", false
+	}
 	if code := e.emitStockBigIntExample(f, fn); code != "" {
 		return code, false
 	}
@@ -6736,6 +6791,7 @@ func (c *Compiler) emit() {
 	c.collectBenchmarks()
 	c.collectTestExamples()
 	c.collectRecursiveIntExamples()
+	c.collectMarkerMapExample()
 	c.collectNativeStockExpExample()
 	c.collectWallStockFlow()
 	c.collectClosedEmbeddedBuilders()
@@ -6993,6 +7049,29 @@ func (c *Compiler) emit() {
 							continue
 						}
 					}
+					if q := c.markerExample; q != nil {
+						if q.dep == p && q.depFns[d] {
+							if d == q.deleteRange.decl {
+								body.WriteString("#[cfg(test)]\n" + q.deleteRange.rust())
+								testInternalNames = append(testInternalNames, q.deleteRange.rustName)
+								m := q.deleteRange.mapType
+								specLedger = append(specLedger, &genericSpec{Package: p.ImportPath, Function: d.Name.Name,
+									TypeArgs: []string{types.TypeString(m, nil), m.Key().String(), m.Elem().String()},
+									Symbol: q.deleteRange.rustName, TestOnly: true})
+							}
+							continue // Go-checked generic, not instantiated by the admitted consumer
+						}
+						if q.owner == p && q.bodies[d] != "" {
+							body.WriteString("#[cfg(test)]\n" + q.bodies[d])
+							if d == q.ctor || d == q.of {
+								symbol := name(d.Name.Name) + "_closed"
+								testInternalNames = append(testInternalNames, symbol)
+								specLedger = append(specLedger, &genericSpec{Package: p.ImportPath, Function: d.Name.Name,
+									TypeArgs: []string{q.layout.key.Name()}, Symbol: symbol, TestOnly: true})
+							}
+							continue
+						}
+					}
 					if c.linkedIntList != nil && c.linkedIntList.methods[d] {
 						continue
 					}
@@ -7121,6 +7200,9 @@ func (c *Compiler) emit() {
 					if d.Tok == token.IMPORT {
 						for _, a := range d.Specs {
 							im := a.(*ast.ImportSpec)
+							if q := c.markerExample; q != nil && q.external == p && q.dormant[im] {
+								continue
+							}
 							if p := c.fixedCPUPool; p != nil && im == p.importSpec { continue }
 							if p := c.intPipeline; p != nil && p.imports[im] { continue }
 							if p := c.staticEmbed; p != nil && p.imports[im] { continue }
@@ -7229,6 +7311,14 @@ func (c *Compiler) emit() {
 									recordLedger = append(recordLedger, &recordInstance{p.ImportPath, a.Name.Name, []string{"int"}, symbol, true, record.Underlying().(*types.Struct)})
 									continue
 								}
+							}
+							if q := c.markerExample; q != nil && q.owner == p && q.record == a {
+								r := q.layout
+								body.WriteString("#[cfg(test)]\n" + r.rustDecl())
+								testInternalNames = append(testInternalNames, r.symbol)
+								recordLedger = append(recordLedger, &recordInstance{p.ImportPath, a.Name.Name, []string{r.key.Name()},
+									r.symbol, true, r.record.Underlying().(*types.Struct)})
+								continue
 							}
 							if c.linkedIntList != nil && c.linkedIntList.decls[a] {
 								continue
@@ -7447,6 +7537,9 @@ func (c *Compiler) emit() {
 			}
 			if !captured && c.stockArithmetic != nil {
 				raw, captured = c.stockArithmetic.packageSource[abs]
+			}
+			if !captured && c.markerSource != nil {
+				raw, captured = c.markerSource.logical[abs]
 			}
 			if !captured && c.parsedOriginalInputs != nil {
 				fail("original-source", "missing captured Go input: "+abs)
@@ -8033,6 +8126,20 @@ func (c *Compiler) publish(out, mode string) error {
 	if q := c.recursiveIntExample; q != nil && q.outer != nil {
 		if err := c.carryPinnedZyedidiaNotice(q.p); err != nil {
 			return err
+		}
+	}
+	if m := c.markerSource; m != nil {
+		if err := m.recheck(); err != nil {
+			return err
+		}
+		for name, raw := range m.notices {
+			prefix := "licenses/external/" + m.pin.Module + "@" + m.pin.Version + "/"
+			c.files[prefix+name] = raw
+		}
+		if c.markerExample != nil {
+			if err := c.carryPinnedZyedidiaNotice(c.markerExample.owner); err != nil {
+				return err
+			}
 		}
 	}
 	dst, e := filepath.Abs(out)

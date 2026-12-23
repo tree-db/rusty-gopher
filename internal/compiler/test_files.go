@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"go/ast"
 	"go/doc"
 	"go/token"
@@ -115,6 +116,19 @@ func pureOmittedTestValue(info *types.Info, x ast.Expr) bool {
 	return true
 }
 func selectedTestImport(im *ast.ImportSpec) string { s, _ := strconv.Unquote(im.Path.Value); return s }
+// A receipt generated for a closed captured graph must describe the parser's
+// exact input. Non-captured ordinary file selection keeps its prior behavior.
+func (c *Compiler) selectedOriginalTestBytes(path string) ([]byte, error) {
+	if c.parsedOriginalInputs != nil {
+		raw, ok := c.parsedOriginalInputs[path]
+		if !ok {
+			return nil, fmt.Errorf("missing captured original test source: %s", path)
+		}
+		return raw, nil
+	}
+	return os.ReadFile(path)
+}
+
 func (c *Compiler) selectUnitFiles(selector string, names []string, approved ...map[*ast.ImportSpec]bool) {
 	var alreadyInitialized map[*ast.ImportSpec]bool
 	if len(approved) == 1 {
@@ -185,7 +199,7 @@ func (c *Compiler) selectUnitFiles(selector string, names []string, approved ...
 				units++
 			}
 		}
-		raw, err := os.ReadFile(path)
+		raw, err := c.selectedOriginalTestBytes(path)
 		if err != nil {
 			fail("test-file", err.Error())
 		}

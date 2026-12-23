@@ -54,6 +54,35 @@ func sharedValueImportObject(p *Package, n *ast.ImportSpec) *types.PkgName {
 	return v
 }
 
+
+// This checks declarations and imports in the already typed, omitted
+// physical test file. A positive result never authorizes executing them.
+func (c *Compiler) checkSharedValueOmittedDeclarations(owner, primary, external *Package, f *ast.File, std map[string]bool, approved map[*ast.ImportSpec]bool) {
+	for _, decl := range f.Decls {
+		switch d := decl.(type) {
+		case *ast.FuncDecl:
+			if d.Body == nil || d.Recv == nil && d.Name.Name == "init" {
+				c.bad(d.Pos(), closedSharedValueUnitLoadMode, "omitted test declaration could have an unproved effect")
+			}
+		case *ast.GenDecl:
+			if d.Tok != token.IMPORT && d.Tok != token.TYPE && d.Tok != token.CONST {
+				c.bad(d.Pos(), closedSharedValueUnitLoadMode, "omitted test declaration may initialize a variable")
+			}
+		default:
+			c.bad(decl.Pos(), closedSharedValueUnitLoadMode, "unproved omitted test declaration")
+		}
+	}
+	for _, im := range f.Imports {
+		obj := sharedValueImportObject(owner, im)
+		path := selectedTestImport(im)
+		if obj == nil || obj.Imported().Path() != path ||
+			!std[path] && !(owner == external && obj.Imported() == primary.Type) {
+			c.bad(im.Pos(), closedSharedValueUnitLoadMode, "omitted-only import may initialize an unselected package")
+		}
+		approved[im] = true
+	}
+}
+
 func (c *Compiler) sharedValueUnitFileScope(selector string, names []string) *sharedValueUnitFiles {
 	dir, err := filepath.EvalSymlinks(filepath.Join(c.root, selector))
 	if err != nil {
@@ -131,32 +160,10 @@ func (c *Compiler) sharedValueUnitFileScope(selector string, names []string) *sh
 
 	omit := func(owner *Package, f *ast.File) {
 		safeDirective(f)
-		for _, decl := range f.Decls {
-			switch d := decl.(type) {
-			case *ast.FuncDecl:
-				if d.Body == nil || d.Recv == nil && d.Name.Name == "init" {
-					c.bad(d.Pos(), closedSharedValueUnitLoadMode, "omitted test declaration could have an unproved effect")
-				}
-			case *ast.GenDecl:
-				if d.Tok != token.IMPORT && d.Tok != token.TYPE && d.Tok != token.CONST {
-					c.bad(d.Pos(), closedSharedValueUnitLoadMode, "omitted test declaration may initialize a variable")
-				}
-			default:
-				c.bad(decl.Pos(), closedSharedValueUnitLoadMode, "unproved omitted test declaration")
-			}
-		}
-		for _, im := range f.Imports {
-			obj := sharedValueImportObject(owner, im)
-			path := selectedTestImport(im)
-			if obj == nil || obj.Imported().Path() != path ||
-				!std[path] && !(owner == external && obj.Imported() == p.Type) {
-				c.bad(im.Pos(), closedSharedValueUnitLoadMode, "omitted-only import may initialize an unselected package")
-			}
-			g.approvedOmissions[im] = true
-		}
+		c.checkSharedValueOmittedDeclarations(owner, p, external, f, std, g.approvedOmissions)
 		name := c.fs.File(f.Pos()).Name()
 		rel, err := filepath.Rel(c.root, name)
-		raw, readErr := os.ReadFile(name)
+		raw, readErr := c.selectedOriginalTestBytes(name)
 		if err != nil || readErr != nil || !in(c.root, name) {
 			c.bad(f.Pos(), closedSharedValueUnitLoadMode, "could not pin the checked omitted source")
 		}

@@ -626,6 +626,9 @@ func (c *Compiler) collectGenericCalls() {
 				if c.recursiveIntExample.ownsFunction(p, f) {
 					continue // an exact selected original generic factory already lowered
 				}
+				if c.markerExample.ownsFunction(p, f) {
+					continue
+				}
 				if q := c.closedSharedValueUnit; q != nil && q.leaves[f].code != "" {
 					continue
 				}
@@ -646,6 +649,9 @@ func (c *Compiler) collectGenericCalls() {
 					if c.recursiveIntExample.ownsFunction(p, f) {
 						// The closed plan validated every original body and
 						// use, including the direct generic factory selector.
+						continue
+					}
+					if c.markerExample.ownsFunction(p, f) {
 						continue
 					}
 					if c.genericDecls[f] != nil {
