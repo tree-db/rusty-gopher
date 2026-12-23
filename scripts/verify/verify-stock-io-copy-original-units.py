@@ -36,7 +36,10 @@ LIMITED_CASES = {
     "TestCopyNWriteTo": ("plain-limited", (b"crate::go_io::copy_n_from_private_limited_reader(",)),
 }
 PRIORITY_CASES = {"TestCopyPriority": ("writer-to-priority", (b".g_WriteTo(",))}
-SUITES = {"copy": (CASES, "five original stock external io Copy tests only"),
+SECTION_OUTER_CASES = {"TestSectionReader_Max": ("section-outer", (b"::StockStringSectionOuter::new(",)),
+                       "TestCopyWriteTo": CASES["TestCopyWriteTo"]}
+SUITES = {"section-outer": (SECTION_OUTER_CASES, "original stock SectionReader Max and historical direct WriteTo requalification"),
+          "copy": (CASES, "five original stock external io Copy tests only"),
           "limited": (LIMITED_CASES, "four original stock external io CopyN and LimitedReader tests only"),
           "priority": (PRIORITY_CASES, "one original stock io.Copy WriterTo priority test only")}
 ALL_COPY_CALLS = re.compile(b"|".join(re.escape(x) for x in sorted({
@@ -69,6 +72,7 @@ def pinned_source_files(goroot):
 
 def active_chain(frozen, root, cases=CASES):
     mode, dispatches = cases[root]
+    section_outer = mode == "section-outer"
     cargo = b'[package]\nname = "go2rust-output"\nversion = "0.0.0"\nedition = "2021"\npublish = false\n'
     if mode in {"reader-from", "writer-to"}:
         cargo += b"\n[features]\nstock-copy-fast-path-witness = []\n"
@@ -76,13 +80,16 @@ def active_chain(frozen, root, cases=CASES):
             "expected one genuine generated Rust library crate")
     plan = json.loads(frozen[("go2rust-stock-external-unit.json",)])
     roots = plan["roots"]
+    selected_adapter = (plan.get("native_section_outer") is True and "native_copy_dispatch" not in plan
+                        if section_outer else plan["native_copy_dispatch"] == mode)
     require(len(roots) == 74 and
             {k: sum(x["kind"] == k for x in roots) for k in ("unit", "example", "benchmark")}
             == {"unit": 54, "example": 18, "benchmark": 2} and
             [(x["kind"], x["name"], x["go"], x["package"]) for x in roots if x["selected"]]
             == [("unit", root, INPUT, EXTERNAL)] and
-            plan["schema"] == "go2rust-stock-external-unit/v1" and plan["native_copy_dispatch"] == mode and
-            plan["native_read_sites"] == plan["native_write_sites"] == plan["nonmatching_assertion_line"] == 0 and
+            plan["schema"] == "go2rust-stock-external-unit/v1" and selected_adapter and
+            plan["native_read_sites"] == (2 if section_outer else 0) and
+            plan["native_write_sites"] == plan["nonmatching_assertion_line"] == 0 and
             sorted(plan["omitted_private_inert_initializers"]) == ["pipeTests", "rSink", "wSink"] and
             re.fullmatch(r"[a-f0-9]{64}", plan["ordinary_stock_dependency_sources_sha256"]),
             f"{root}: concrete native dispatch selection or full original census differs")
@@ -114,6 +121,16 @@ def active_chain(frozen, root, cases=CASES):
             require(code == HEADER, "unselected original counterpart is not inert")
             continue
         qualified = f"{suffix}::{ident}::g_{root}"
+        if section_outer:
+            require(code.startswith(HEADER + f"#[test]\nfn g_{root}() {{\n".encode()) and
+                    code.count(b"#[test]") == 1 and all(code.count(marker) == 1 for marker in dispatches) and
+                    code.count(b".read(") == 2 and code.count(b".outer()") == 1 and
+                    code.count(b".same_stock_section_reader(") == 1 and
+                    code.count(b".append_stock_section_test_value(") == 2 and
+                    b"9223372036854775807" in code and code.count(b"if ") >= 3 and
+                    code.count(b"_g_error_line.push(82);") >= 2 and b"_g_error_line.push(79);" in code,
+                    "the original live ReaderAt identity, unclamped original length, reads or diagnostics vanished")
+            continue
         test_header = f"#[test]\nfn g_{root}() {{\n".encode()
         if mode == "writer-to-priority":
             methods, delimiter, body = code.partition(test_header)
@@ -252,7 +269,7 @@ def replay(cli, work, proof, cases, scope):
                "excluded": {"other_units": 54 - len(cases), "examples": 18, "benchmarks": 2}})
 
 
-def freeze(proof, driver, destination, compiler, cases, scope):
+def freeze(proof, driver, destination, compiler, cases, scope, retain_root=None):
     need(re.fullmatch(r"[a-f0-9]{64}", compiler), "wrong compiler checksum")
     kept = {}
     snapshots = {}
@@ -332,6 +349,12 @@ def freeze(proof, driver, destination, compiler, cases, scope):
              receipt["scope"] == scope and receipt["source_pins"] == PINS and
              receipt["excluded"] == {"other_units": 54 - len(cases), "examples": 18, "benchmarks": 2},
              "wrong exact selected-scope custody")
+    archive_scope = {} if retain_root is None else {"independently_retained_original_root": retain_root}
+    if retain_root is not None:
+        need(retain_root in cases, "unknown restricted archive root")
+        kept = {parts: data for parts, data in kept.items()
+                if parts[0] != "replay" or parts[1] not in cases or parts[1] == retain_root}
+        total = sum(map(len, kept.values()))
     archive = destination / "proof"
     archive.mkdir(mode=0o700)
     for parts, data in sorted(kept.items()):
@@ -339,7 +362,7 @@ def freeze(proof, driver, destination, compiler, cases, scope):
         dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with dest.open("xb") as stream:
             need(stream.write(data) == len(data), "incomplete evidence write")
-    print(json.dumps({"complete": complete, "bytes": total, "partial": partial,
+    print(json.dumps({"complete": complete, "bytes": total, "partial": partial, **archive_scope,
                       "files": [{"path": "proof/" + "/".join(parts), "bytes": len(data), "sha256": sha(data)}
                                 for parts, data in sorted(kept.items())]}, sort_keys=True, indent=2))
 
@@ -354,6 +377,7 @@ def main():
     for arg in ("proof", "driver", "destination"):
         keep_cmd.add_argument(arg, type=Path)
     keep_cmd.add_argument("compiler")
+    keep_cmd.add_argument("--retain-root")
     for stage in (run_cmd, keep_cmd):
         stage.add_argument("--suite", choices=sorted(SUITES), default="copy")
     a = parser.parse_args()
@@ -361,7 +385,7 @@ def main():
     if a.action == "replay":
         replay(a.compiler.absolute(), a.work.absolute(), a.proof.absolute(), cases, scope)
     else:
-        freeze(a.proof.absolute(), a.driver.absolute(), a.destination.absolute(), a.compiler, cases, scope)
+        freeze(a.proof.absolute(), a.driver.absolute(), a.destination.absolute(), a.compiler, cases, scope, a.retain_root)
 
 
 if __name__ == "__main__":
