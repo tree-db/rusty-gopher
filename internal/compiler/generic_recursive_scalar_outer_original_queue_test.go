@@ -1,0 +1,465 @@
+//go:build rg_original_recursive_scalar_queue
+
+package compiler
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"go/ast"
+	"go/constant"
+	"go/doc"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+type exactRecursiveQueueTestImport struct {
+	list *types.Package
+	stock types.Importer
+}
+
+func (i exactRecursiveQueueTestImport) Import(path string) (*types.Package, error) {
+	if i.list != nil && path == i.list.Path() {
+		return i.list, nil
+	}
+	if i.stock != nil && (path == "fmt" || path == "testing") {
+		return i.stock.Import(path)
+	}
+	return nil, fmt.Errorf("unplanned original Queue dependency %s", path)
+}
+
+func TestPinnedZyedidiaQueueRetainsListOwnerAndCountOrder(t *testing.T) {
+	const donor = "fa8e3265198be8ef21f42badd2a087cb042f82f9"
+	read := func(env string, size int, expected string) string {
+		t.Helper()
+		file := os.Getenv(env)
+		if file == "" {
+			t.Fatalf("%s must point to the immutable producer at %s", env, donor)
+		}
+		raw, err := os.ReadFile(file)
+		if err != nil { t.Fatal(err) }
+		if len(raw) != size || fmt.Sprintf("%x", sha256.Sum256(raw)) != expected {
+			t.Fatalf("%s does not identify the pinned original", env)
+		}
+		return string(raw)
+	}
+	listRaw := read("GO2RUST_PINNED_ZYEDIDIA_LIST_SOURCE", 2777, "8ac7acb0840c86d6d85158b170c3c3df5473a1a491d37270ca297b5715ae7aa4")
+	queueRaw := read("GO2RUST_PINNED_ZYEDIDIA_QUEUE_SOURCE", 3126, "efd96c302e131f27e4261635ccb08551816ba93de6f6d56b46e452bab187dfd4")
+	lp, family, listNew := recursiveBodyTestPackage(t, "github.com/zyedidia/generic/list", "Node", "List", "New", listRaw)
+	var push, remove, each *types.Func
+	for _, xs := range lp.Files {
+		for _, d := range xs.Decls {
+			if f, ok := d.(*ast.FuncDecl); ok && f.Recv != nil {
+				switch f.Name.Name {
+				case "PushBack":
+					push, _ = lp.Info.Defs[f.Name].(*types.Func)
+				case "Remove":
+					remove, _ = lp.Info.Defs[f.Name].(*types.Func)
+				case "Each":
+					each, _ = lp.Info.Defs[f.Name].(*types.Func)
+				}
+			}
+		}
+	}
+	supplier := preparedRecursiveScalarFactory(lp, family, listNew, "g_New_int", "crate::actual_list::g_New_int")
+	forward := preparedRecursiveOuterDirectMethod(lp, family, listNew, "g_New_int", push, "crate::actual_list::ProbeOwner")
+	take := preparedRecursiveOuterNodeMethod(lp, family, listNew, "g_New_int", remove, "crate::actual_list::ProbeOwner")
+
+	walk := preparedRecursiveScalarCallableMethod(lp, family, listNew, "g_New_int", each, "crate::actual_list::ProbeNode")
+	if supplier == nil || forward == nil || take == nil || walk == nil {
+		t.Fatal("original List provider must be checked before Queue can retain it")
+	}
+	loadQueue := func(src string, test ...string) (*Package, *recursiveScalarOuterLayout, map[string]*ast.FuncDecl) {
+		fs := token.NewFileSet()
+		astFile, err := parser.ParseFile(fs, "queue.go", src, parser.SkipObjectResolution)
+		if err != nil { t.Fatal(err) }
+		files := []*ast.File{astFile}
+		for _, text := range test {
+			tf, err := parser.ParseFile(fs, "queue_test.go", text, parser.ParseComments|parser.SkipObjectResolution)
+			if err != nil {
+				t.Fatal(err)
+			}
+			files = append(files, tf)
+		}
+		info := &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{},
+			Types: map[ast.Expr]types.TypeAndValue{}, Instances: map[*ast.Ident]types.Instance{},
+			Selections: map[*ast.SelectorExpr]*types.Selection{}, Implicits: map[ast.Node]types.Object{}}
+		cfg := types.Config{Importer: exactRecursiveQueueTestImport{list: lp.Type, stock: importer.Default()}, GoVersion: "go1.18"}
+		p, err := cfg.Check("github.com/zyedidia/generic/queue", fs, files, info)
+		if err != nil { t.Fatal(err) }
+		n, err := types.Instantiate(nil, p.Scope().Lookup("Queue").Type(), []types.Type{types.Typ[types.Int]}, true)
+		if err != nil { t.Fatal(err) }
+		outer := checkedRecursiveScalarOuterLayout(n.(*types.Named), family.owner, "ProbeQueue")
+		if outer == nil { t.Fatal("the original Queue privately retains one exact List pointer and an independent int") }
+		decls := map[string]*ast.FuncDecl{}
+		for _, d := range files[0].Decls {
+			if f, ok := d.(*ast.FuncDecl); ok {
+				decls[f.Name.Name] = f
+			}
+		}
+		return &Package{GoPackage: GoPackage{ImportPath: p.Path(), Name: p.Name()}, Type: p, Info: info, Files: files}, outer, decls
+	}
+	queueTests := read("GO2RUST_PINNED_ZYEDIDIA_QUEUE_TEST_SOURCE", 7397,
+		"a4000d207fe9688c7e4ed72b8ad716542e18f9ddccd9e7bf29b9b77be4582d98")
+	qp, layout, methods := loadQueue(queueRaw, queueTests)
+	assertRecursiveBodyOrder(t, layout.rustDecl("crate::actual_list::ProbeOwner"),
+		"struct ProbeQueue", "g_list: crate::go_ptr::Ptr<crate::actual_list::ProbeOwner>", "g_length: i64")
+	assertRecursiveBodyOrder(t, layout.rustConstructor(qp, methods["New"], "g_New_int", supplier),
+		"fn g_New_int", "crate::go_ptr::Ptr<ProbeQueue>", "::new(ProbeQueue", "g_list: crate::actual_list::g_New_int()")
+	assertRecursiveBodyOrder(t, layout.rustCounterGetter(qp, methods["Len"]), "fn g_Len", "_g_owner.with", "v.g_length")
+	assertRecursiveBodyOrder(t, layout.rustForwardThenCount(qp, methods["Enqueue"], forward),
+		"g_list.clone()", "crate::actual_list::ProbeOwner::g_PushBack", "_g_owner.with_mut", "g_length.wrapping_add(1)")
+	assertRecursiveBodyOrder(t, layout.rustNodeNilGetter(qp, family, methods["Empty"]),
+		"g_Empty", "g_list.clone()", "g_Front.clone()", ".is_nil()")
+	assertRecursiveBodyOrder(t, layout.rustTryReadPair(qp, family, methods["TryPeek"], methods["Empty"]),
+		"g_TryPeek", " -> (i64, bool)", "g_Empty", "return (0, false)", "g_list.clone()",
+		"g_Front.clone()", "g_Value", ", true)")
+	assertRecursiveBodyOrder(t, layout.rustTryTakePair(qp, family, methods["TryDequeue"], methods["Empty"], take),
+		"g_TryDequeue", "g_Empty", "return (0, false)", "let _g_contents", "g_Value", "let _g_inner", "g_list.clone()",
+		"let _g_arg", "g_list.clone()", "g_Front.clone()", "ProbeOwner::g_Remove(_g_inner, _g_arg)", "g_length.wrapping_sub(1)", "(_g_contents, true)")
+
+	assertRecursiveBodyOrder(t, layout.rustResetCounterThenFactory(qp, methods["Clear"], supplier),
+		"fn g_Clear", "_g_owner.with_mut", "v.g_length = 0i64", "crate::actual_list::g_New_int()",
+		"_g_owner.with_mut", "v.g_list = _g_replacement")
+	assertRecursiveBodyOrder(t, layout.rustDirectCallableForward(qp, family, methods["Each"], walk),
+		"fn g_Each", "Option<&mut dyn FnMut(i64)>", "let _g_receiver",
+		"g_list.clone()", "g_Front.clone()", "crate::actual_list::ProbeNode::g_Each(_g_receiver, _g_fn)")
+	assertPinnedQueueExampleCalls(t, qp, layout.named, methods)
+
+	{
+		// Separately translate an authored comment-only variants of the
+		// module file and original test file in a fresh private clone. This is not another
+		// upstream test result: it proves production license retention.
+		donorRoot := filepath.Dir(filepath.Dir(os.Getenv("GO2RUST_PINNED_ZYEDIDIA_QUEUE_SOURCE")))
+		copyRoot, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{
+			"go.mod", "go.sum", "LICENSE", "queue/queue.go", "queue/queue_test.go", "queue/README.md",
+			"list/list.go", "list/list_test.go", "list/README.md",
+		} {
+			rel := filepath.FromSlash(name)
+			raw, err := os.ReadFile(filepath.Join(donorRoot, rel))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if name == "go.mod" {
+				raw = append(raw, []byte("\n// Separate module metadata control.\n")...)
+			}
+			if name == "queue/queue_test.go" {
+				raw = append(raw, []byte("\n// Separate notice-retention control.\n")...)
+			}
+			dst := filepath.Join(copyRoot, rel)
+			if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(dst, raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		clone := load(copyRoot, "", "./queue", "", "examples", false, nil, false, false,
+			[]string{"Example", "ExampleQueue_Peek", "ExampleQueue_Dequeue", "ExampleQueue_Empty_empty", "ExampleQueue_Empty_nonempty"},
+			nil, nil, nil)
+		clone.emit()
+		out := filepath.Join(t.TempDir(), "generated")
+		if err := clone.publish(out, "none"); err != nil {
+			t.Fatal(err)
+		}
+		carried, err := os.ReadFile(filepath.Join(out, filepath.FromSlash(pinnedZyedidiaNoticePath)))
+		if err != nil || fmt.Sprintf("%x", sha256.Sum256(carried)) != "86fd50a69f26f949b9bf0a840c0c60f167a0aa8c8b8d27fa37724d47f0413d70" {
+			t.Fatal("the exact MIT notice must survive unrelated module and test comments", err)
+		}
+		actualTest := clone.parsedOriginalInputs[filepath.Join(clone.root, "queue", "queue_test.go")]
+		if !strings.HasSuffix(string(actualTest), "// Separate notice-retention control.\n") ||
+			fmt.Sprintf("%x", sha256.Sum256(actualTest)) == "a4000d207fe9688c7e4ed72b8ad716542e18f9ddccd9e7bf29b9b77be4582d98" {
+			t.Fatal("the control must have translated the separate authored test input")
+		}
+	}
+
+
+	prepare := func(p *Package, x *recursiveScalarOuterLayout, ds map[string]*ast.FuncDecl) *recursiveOuterProducer {
+		return x.prepareRecursiveOuterProducer(p, p.Files[0], family, recursiveOuterProducerRoles{
+			ctor: ds["New"], of: ds["Of"], len: ds["Len"], enqueue: ds["Enqueue"], empty: ds["Empty"],
+			clear: ds["Clear"], each: ds["Each"], tryPeek: ds["TryPeek"], tryDequeue: ds["TryDequeue"],
+			peek: ds["Peek"], dequeue: ds["Dequeue"], peekAll: ds["PeekAll"], dequeueAll: ds["DequeueAll"],
+			copy: ds["Copy"],
+		}, "crate::actual_list::ProbeOwner", supplier, forward, take, walk)
+	}
+	full := prepare(qp, layout, methods)
+	if full == nil || len(full.bodies) != 14 || len(full.stringPanics) != 2 {
+		t.Fatal("all fourteen actual producer functions/receiver methods and both typed panic sites must remain")
+	}
+	findExample := func(p *Package) *ast.FuncDecl {
+		for _, d := range p.Files[1].Decls {
+			if f, ok := d.(*ast.FuncDecl); ok && f.Recv == nil && f.Name.Name == "Example" {
+				return f
+			}
+		}
+		return nil
+	}
+	discover := func(p *Package, outer *recursiveScalarOuterLayout, ds map[string]*ast.FuncDecl) (*recursiveOuterProducer, recursiveOuterProducerRoles) {
+		return outer.discoverRecursiveOuterProducer(p, p.Files[0], ds["New"], lp, family, listNew,
+			supplier, "crate::actual_list::ProbeOwner")
+	}
+	discovered, chosen := discover(qp, layout, methods)
+	if discovered == nil || len(discovered.bodies) != len(full.bodies) ||
+		chosen.enqueue != methods["Enqueue"] || chosen.each != methods["Each"] ||
+		chosen.copy != methods["Copy"] {
+		t.Fatal("the independent caller binding must discover the same complete source without naming production methods")
+	}
+	selected := findExample(qp)
+	holder, _, _ := samePackageRecursiveExampleCtor(qp, selected)
+	c := &Compiler{pkgs: map[string]*Package{qp.ImportPath: qp, lp.ImportPath: lp}}
+	root := c.checkOuterExampleRoot(qp, selected, holder, discovered, chosen)
+	if root == nil || len(root.appends) != 2 || root.printer == nil || root.holder != holder {
+		t.Fatal("original selected same-package Example must bind both exact insertions and its sole live reader")
+	}
+	model := map[string]struct{ method string; inserts int }{
+		"ExampleQueue_Peek": {"Peek", 1}, "ExampleQueue_Dequeue": {"Dequeue", 1},
+		"ExampleQueue_Empty_empty": {"Empty", 0}, "ExampleQueue_Empty_nonempty": {"Empty", 1},
+	}
+	for _, decl := range qp.Files[1].Decls {
+		f, _ := decl.(*ast.FuncDecl)
+		if f == nil {
+			continue
+		}
+		want, ok := model[f.Name.Name]
+		if !ok {
+			continue
+		}
+		owner, _, _ := samePackageRecursiveExampleCtor(qp, f)
+		entry := c.checkOuterExampleRoot(qp, f, owner, discovered, chosen)
+		if entry == nil || entry.observe == nil || entry.printer != nil || len(entry.appends) != want.inserts ||
+			entry.observe.Origin() != qp.Info.Defs[methods[want.method].Name].(*types.Func).Origin() {
+			t.Fatalf("ordinary original scalar observation %s lost its exact live receiver", f.Name.Name)
+		}
+		delete(model, f.Name.Name)
+	}
+	if len(model) != 0 {
+		t.Fatal("missing untouched scalar stdout Examples")
+	}
+	changedTest := strings.Replace(queueTests, "fmt.Println(i)", "fmt.Println(q.Len())", 1)
+	if changedTest == queueTests {
+		t.Fatal("changed typed callback did not alter the selected source variant")
+	}
+	pCaptured, layCaptured, methodsCaptured := loadQueue(queueRaw, changedTest)
+	pProducer, pRoles := discover(pCaptured, layCaptured, methodsCaptured)
+	rootCaptured := findExample(pCaptured)
+	slotCaptured, _, _ := samePackageRecursiveExampleCtor(pCaptured, rootCaptured)
+	if pProducer == nil || rootCaptured == nil || slotCaptured == nil ||
+		c.checkOuterExampleRoot(pCaptured, rootCaptured, slotCaptured, pProducer, pRoles) != nil {
+		t.Fatal("even the same return type and stdout API cannot bypass the exact free-variable bound")
+	}
+	method := func(label string) *types.Func {
+		t.Helper()
+		return qp.Info.Defs[methods[label].Name].(*types.Func).Origin()
+	}
+	if full.budget[method("Of")] != recursiveOuterBySliceLength ||
+		full.budget[method("Each")] != recursiveOuterForwardedCallback ||
+		full.budget[method("Copy")] != recursiveOuterByNodeTraversal ||
+		!full.stringPanics[method("Peek")] || !full.stringPanics[method("Dequeue")] {
+		t.Fatal("the original provider's bound and string panic effects must be kept distinct")
+	}
+	assertRecursiveBodyOrder(t, full.bodies[methods["Of"]],
+		"fn g_Of_int(_g_source: crate::go_slice::Slice<i64>)", "let _g_owner = g_New_int()",
+		"let _g_range_end = _g_source.len()", "_g_source.get(", "ProbeQueue::g_Enqueue(_g_owner.clone(), _g_value)")
+	if strings.Contains(full.bodies[methods["Of"]], ".to_vec()") {
+		t.Fatal("range must sample its original slice header and backing")
+	}
+	assertRecursiveBodyOrder(t, full.bodies[methods["Peek"]],
+		"ProbeQueue::g_Empty(_g_owner.clone())", "panic_builtin_str",
+		rustByteLiteral("queue: tried to peek an empty queue"), "g_Front.clone()", "v.g_Value")
+	assertRecursiveBodyOrder(t, full.bodies[methods["Dequeue"]],
+		"let (_g_value, _g_ok) = ProbeQueue::g_TryDequeue(_g_owner)", "if !_g_ok", "panic_builtin_str",
+		rustByteLiteral("queue: tried to dequeue from an empty queue"), "} _g_value")
+	assertRecursiveBodyOrder(t, full.bodies[methods["DequeueAll"]],
+		"crate::go_slice::Slice::<i64>::make", "v.g_length", "None)", "0.._g_slice.len()",
+		"ProbeQueue::g_Dequeue(_g_owner.clone())", "_g_slice.set(", "_g_value", "} _g_slice")
+	assertRecursiveBodyOrder(t, full.bodies[methods["PeekAll"]],
+		"crate::go_slice::Slice::<i64>::make", "v.g_length", "None)", "let mut _g_index = 0i64",
+		"g_Front.clone()", "crate::actual_list::ProbeNode::g_Each", "_g_slice.set(", "_g_index.wrapping_add(1)", "_g_slice }")
+	assertRecursiveBodyOrder(t, full.bodies[methods["Copy"]],
+		"let _g_new = g_New_int()", "ProbeQueue::g_Each(_g_owner", "Some(&mut |_g_value|",
+		"ProbeQueue::g_Enqueue(_g_new.clone(), _g_value)", "_g_new }")
+
+	// Each benign variant is fully type-checked and only exercises
+	// the planner. None changes or replaces the retained upstream files.
+	refuse := func(before, after, why string) {
+		t.Helper()
+		changed := strings.Replace(queueRaw, before, after, 1)
+		if changed == queueRaw {
+			t.Fatal("refusal variant did not modify the intended ordinary Go expression")
+		}
+		p, x, ds := loadQueue(changed)
+		if prepare(p, x, ds) != nil {
+			t.Fatalf("a caller/producer must not inherit the old contract: %s", why)
+		}
+	}
+	refuse("queue.Enqueue(value)\n\t}", "queue.Enqueue(value)\n\t\tqueue.Enqueue(value)\n\t}", "second range allocation")
+	refuse("i < len(slice); i++", "i <= len(slice); i++", "counted destination bound")
+	refuse("slice[index] = val\n\t\tindex++", "index++\n\t\tslice[index] = val", "store then increment")
+	refuse("return newQ", "return q", "fresh vs original owner identity")
+	refuse("if !ok {", "if ok {", "true- vs false-tuple branch")
+	appended := queueRaw + "\nfunc (q *Queue[T]) AdditionalLen() int { return q.length }\n"
+	pExtra, xExtra, dsExtra := loadQueue(appended)
+	if prepare(pExtra, xExtra, dsExtra) != nil {
+		t.Fatal("the all-producer plan silently ignored a genuine additional method")
+	}
+
+	// This independently authored typed variant is not the original. Even
+	// with the same result type, an additional supplier must not silently
+	// inherit the exact direct factory permission.
+	other := strings.Replace(queueRaw, "list: list.New[T](),", "list: intermediate[T](),", 1) +
+		"\nfunc intermediate[T any]() *list.List[T] { return list.New[T]() }\n"
+	p, x, ds := loadQueue(other)
+	if x.rustConstructor(p, ds["New"], "g_New_int", supplier) != "" {
+		t.Fatal("a genuine but unplanned distinct constructor was accepted")
+	}
+	other = strings.Replace(queueRaw, "q.list.PushBack(value)\n\tq.length++", "q.length++\n\tq.list.PushBack(value)", 1)
+	p, x, ds = loadQueue(other)
+	if x.rustForwardThenCount(p, ds["Enqueue"], forward) != "" {
+		t.Fatal("an earlier increment must not silently receive the later-increment sequence")
+	}
+	start := strings.Index(queueRaw, "func (q *Queue[T]) TryPeek")
+	other = queueRaw[:start] + strings.Replace(queueRaw[start:], "return zero, false", "return zero, true", 1)
+	p, x, ds = loadQueue(other)
+	if x.rustTryReadPair(p, family, ds["TryPeek"], ds["Empty"]) != "" {
+		t.Fatal("the changed branch outcome cannot retain the original tuple contract")
+	}
+	other = strings.Replace(queueRaw, "q.list.Remove(q.list.Front)", "q.list.PushBackNode(q.list.Front)", 1)
+	p, x, ds = loadQueue(other)
+	if x.rustTryTakePair(p, family, ds["TryDequeue"], ds["Empty"], take) != "" {
+		t.Fatal("a different same-signature pointer method cannot inherit exact removal authority")
+	}
+	other = strings.Replace(queueRaw, "q.length = 0\n\tq.list = list.New[T]()", "q.list = list.New[T]()\n\tq.length = 0", 1)
+	p, x, ds = loadQueue(other)
+	if x.rustResetCounterThenFactory(p, ds["Clear"], supplier) != "" {
+		t.Fatal("earlier replacement must not silently receive later-replacement semantics")
+	}
+	other = strings.Replace(queueRaw, "q.list.Front.Each(fn)", "q.list.Back.EachReverse(fn)", 1)
+	p, x, ds = loadQueue(other)
+	if x.rustDirectCallableForward(p, family, ds["Each"], walk) != "" {
+		t.Fatal("a different same-signature traversal cannot inherit forward-call authority")
+	}
+
+}
+
+// This validates the unchanged same-package Go root and its concrete
+// original declaration bindings. It deliberately does not claim that
+// either this root or the package was emitted, linked, or run.
+func assertPinnedQueueExampleCalls(t *testing.T, p *Package, q *types.Named, producer map[string]*ast.FuncDecl) {
+	t.Helper()
+	if len(p.Files) != 2 {
+		t.Fatal("the full original test file must remain in the package")
+	}
+	testFile := p.Files[1]
+	var selected *ast.FuncDecl
+	nativeExamples := 0
+	docOnly := false
+	for _, ex := range doc.Examples(testFile) {
+		if ex.Output != "" || ex.EmptyOutput {
+			nativeExamples++
+		}
+		if ex.Name == "Queue_Enqueue" && ex.Output == "" && !ex.EmptyOutput {
+			docOnly = true
+		}
+		if ex.Name == "" && (strings.TrimSpace(ex.Output) != "1\n2" || ex.Unordered) {
+			t.Fatal("the original root requires ordered one-then-two stdout")
+		}
+	}
+	for _, d := range testFile.Decls {
+		if f, ok := d.(*ast.FuncDecl); ok && f.Recv == nil && f.Name.Name == "Example" {
+			selected = f
+		}
+	}
+	if nativeExamples != 5 || !docOnly || selected == nil || selected.Body == nil || len(selected.Body.List) != 4 {
+		t.Fatal("unexpected original Queue examples or selected root shape")
+	}
+	first := selected.Body.List[0]
+	local, rhs := listAssign(first, token.DEFINE)
+	ident, ok := ast.Unparen(local).(*ast.Ident)
+	factory, good := ast.Unparen(rhs).(*ast.CallExpr)
+	if !ok || !good || len(factory.Args) != 0 || factory.Ellipsis.IsValid() {
+		t.Fatal("original Example must bind one ordinary local from its real generic constructor")
+	}
+	holder, known := p.Info.Defs[ident].(*types.Var)
+	index, indexed := ast.Unparen(factory.Fun).(*ast.IndexExpr)
+	if !known || !indexed || !types.Identical(holder.Type(), types.NewPointer(q)) {
+		t.Fatal("original Example lost its exact Queue[int] pointer")
+	}
+	newName, simple := ast.Unparen(index.X).(*ast.Ident)
+	if !simple || p.Info.Uses[newName] != p.Info.Defs[producer["New"].Name] {
+		t.Fatal("Example.New is not the original provider")
+	}
+	inst, found := p.Info.Instances[newName]
+	if !found || inst.TypeArgs.Len() != 1 || inst.TypeArgs.At(0) != types.Typ[types.Int] {
+		t.Fatal("Example.New uses a different specialization")
+	}
+	methods := []string{"Enqueue", "Enqueue", "Each"}
+	for i, want := range methods {
+		line, ok := selected.Body.List[i+1].(*ast.ExprStmt)
+		if !ok {
+			t.Fatal("unexpected original non-call statement")
+		}
+		call, ok := ast.Unparen(line.X).(*ast.CallExpr)
+		if !ok || len(call.Args) != 1 || call.Ellipsis.IsValid() {
+			t.Fatal("unexpected original call arity")
+		}
+		sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+		if !ok || listIdent(p.Info, sel.X) != holder {
+			t.Fatal("original methods must share the same concrete Queue pointer")
+		}
+		choice := p.Info.Selections[sel]
+		if choice == nil || choice.Kind() != types.MethodVal || len(choice.Index()) != 1 ||
+			!types.Identical(choice.Recv(), holder.Type()) {
+			t.Fatal("unexpected promoted, value, or detached method")
+		}
+		fn, ok := choice.Obj().(*types.Func)
+		if !ok || fn.Origin() != p.Info.Defs[producer[want].Name] {
+			t.Fatal("call is not the correct original Queue method")
+		}
+		if i < 2 {
+			value := p.Info.Types[call.Args[0]].Value
+			if value == nil || value.Kind() != constant.Int {
+				t.Fatal("ordinary original enqueue payload was not an integer constant")
+			}
+			n, ok := constant.Int64Val(value)
+			if !ok || n != int64(i+1) {
+				t.Fatal("unexpected original enqueue order")
+			}
+			continue
+		}
+		lit, ok := ast.Unparen(call.Args[0]).(*ast.FuncLit)
+		if !ok || len(lit.Body.List) != 1 {
+			t.Fatal("expected actual direct no-capture stdout callback")
+		}
+		sig, ok := p.Info.TypeOf(lit).(*types.Signature)
+		if !ok || sig.Variadic() || sig.Params().Len() != 1 || sig.Results().Len() != 0 ||
+			sig.Params().At(0).Type() != types.Typ[types.Int] {
+			t.Fatal("unexpected actual callback signature")
+		}
+		stmt, ok := lit.Body.List[0].(*ast.ExprStmt)
+		if !ok {
+			t.Fatal("unexpected actual callback body")
+		}
+		print, ok := ast.Unparen(stmt.X).(*ast.CallExpr)
+		if !ok || len(print.Args) != 1 || print.Ellipsis.IsValid() ||
+			listIdent(p.Info, print.Args[0]) != sig.Params().At(0) {
+			t.Fatal("callback does not send its actual parameter to stdout")
+		}
+		selPrint, ok := ast.Unparen(print.Fun).(*ast.SelectorExpr)
+		if !ok {
+			t.Fatal("missing canonical fmt selector")
+		}
+		std, _ := p.Info.Uses[selPrint.Sel].(*types.Func)
+		if !plainPrintlnIdentity(std) {
+			t.Fatal("callback is not canonical fmt.Println")
+		}
+	}
+}
