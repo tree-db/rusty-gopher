@@ -399,22 +399,22 @@ func TestPinnedZyedidiaQueueRetainsListOwnerAndCountOrder(t *testing.T) {
 	if readPair == nil || closesRecursiveOuterUnitFactoryUses(both, readPair, nil) {
 		t.Fatal("the isolated read pair cannot lend its seed factory to an unchecked second root")
 	}
-	each := prepareRecursiveOuterEachUnit(both, both.Files[1], eachRoot, bothProducer, bothRoles, readPair.seed)
-	if each == nil || !closesRecursiveOuterUnitFactoryUses(both, readPair, each) ||
-		each.counter.Name() != "i" || each.item.Name() != "item" || each.each.Name() != "Each" {
+	eachPlan := prepareRecursiveOuterEachUnit(both, both.Files[1], eachRoot, bothProducer, bothRoles, readPair.seed)
+	if eachPlan == nil || !closesRecursiveOuterUnitFactoryUses(both, readPair, eachPlan) ||
+		eachPlan.counter.Name() != "i" || eachPlan.item.Name() != "item" || eachPlan.each.Name() != "Each" {
 		t.Fatal("the actual original synchronous callback must justify the second exact seed use and live scalar counter")
 	}
-	installed := &recursiveIntExample{p: both, unit: readPair, eachUnit: each,
+	installed := &recursiveIntExample{p: both, unit: readPair, eachUnit: eachPlan,
 		outer: &recursiveOuterIntExample{producer: bothProducer, roles: bothRoles}}
 	checkedEmitter := Emitter{c: &Compiler{fs: probeFileSets[both], pkgs: map[string]*Package{
 		both.ImportPath: both, lp.ImportPath: lp}, recursiveIntExample: installed}, p: both,
-		test: true, useTestCell: true, testHandles: map[*types.Var]bool{each.handle: true}}
-	visit := each.render(checkedEmitter)
+		test: true, useTestCell: true, testHandles: map[*types.Var]bool{eachPlan.handle: true}}
+	visit := eachPlan.render(checkedEmitter)
 	assertRecursiveBodyOrder(t, visit, "g_nonEmptyQueue()", "let mut g_i", "|g_item: i64|",
 		"g_item", "g_i", "_g_failed.set(true)", "g_i.wrapping_add(", "::g_Each(", "Some(&mut _g_each_cb)")
 	detached := checkedEmitter
 	detached.c = &Compiler{}
-	if each.render(detached) != "" {
+	if eachPlan.render(detached) != "" {
 		t.Fatal("a detached callback cannot borrow the original factory or testing handle")
 	}
 	brokenSeed := strings.Replace(queueTests, "q.list.Back = q.list.Front.Next", "q.list.Back = q.list.Front", 1)
