@@ -93,7 +93,7 @@ func (e Emitter) emitFloatPredicate(n *ast.CallExpr, name string) string {
 	if name == "NaN" {
 		// The stock Go constructor specifies a payload, unlike Rust's
 		// portable f64::NAN. Match pinned Go math/bits.go's uvnan.
-		return "f64::from_bits(0x7ff8000000000001u64)"
+		return canonicalGoNaNFloat64Expr
 	}
 	f := e.eval(n.Args[0], types.Typ[types.Float64])
 	if name == "IsNaN" {
