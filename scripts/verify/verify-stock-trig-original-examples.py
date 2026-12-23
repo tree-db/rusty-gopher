@@ -155,7 +155,10 @@ def mapped(frozen, original, all_roots):
         if declared:
             required.add(Path("src", declared[1].decode() + ".rs"))
     assert all(p.parts in frozen for p in required)
-    return tuple(sorted(required)), ((pgroup, pl), (tgroup, tl)), {n: f"{test_p}::{test_f}::g_{n}" for n in ROOTS}
+    # The shared executable binder takes the physical crate entry first.
+    # Sorting the dependency set alone puts a runtime file before lib.rs.
+    chain = (entry, *sorted(required - {entry}))
+    return chain, ((pgroup, pl), (tgroup, tl)), {n: f"{test_p}::{test_f}::g_{n}" for n in ROOTS}
 
 
 def bits_grid():
@@ -316,7 +319,8 @@ def main():
                          tools | {"CARGO_TARGET_DIR": str(target)}, f"rust-{mode}-build")
             assert read_project(project) == frozen and read_project(archive) == frozen
             expected_dep = lexical_deps(log, mode, target, project, frozen, chain, aliases)
-            exe, dep = exact_binary(log, mode, target, project, frozen, chain, True)
+            runtime = (Path("src/go_example.rs"), Path("src/go_string.rs"), Path("src/go_native_trig.rs"))
+            exe, dep = exact_binary(log, mode, target, project, frozen, chain, True, required_runtime=runtime)
             assert dep == expected_dep
             capture.keep(out / f"rust-{mode}.d", dep)
             listing, err = run([exe, "--list", "--format", "terse"], work, direct, f"rust-{mode}-list")

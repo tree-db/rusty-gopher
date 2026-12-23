@@ -186,7 +186,7 @@ jobs:
           9507669c772c0201b00a08506b61579b58c9701664a4c416ebbed833394a5889  scripts/verify/verify-stock-immediate-fresh-receiver.py
           74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
           081928903d81bf018e879a05122fb844a7ae60fa6f9607bf1502afd515385fc8  scripts/verify/verify-stock-sort-ints-example.py
-          3fd98e8873c2bbcfb5e7bbe5e5f47d65bdfc832bbe6ddc691258136a745327f5  scripts/verify/verify-stock-trig-original-examples.py
+          0c0db51d770fee56896d0651048b105d700d768b50d71da7553eb074891e1321  scripts/verify/verify-stock-trig-original-examples.py
           e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
           PINS
           while read -r hash path; do
