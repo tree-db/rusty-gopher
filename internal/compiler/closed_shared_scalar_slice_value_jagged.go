@@ -176,7 +176,7 @@ func (e Emitter) prepareSharedValueJagged(row *concreteSharedScalarSliceValue, d
 			break
 		}
 	}
-	if !proved {
+	if !proved || !e.preparedSharedSliceOrder(d.Body) {
 		return nil
 	}
 	rustElement := "i64"

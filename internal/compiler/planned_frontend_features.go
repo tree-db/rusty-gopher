@@ -245,7 +245,7 @@ var plannedFrontendFeatures = [...]plannedFrontendFeature{
 	},
 	{
 		label:        closedSharedValueUnitLoadMode,
-		checks:       plannedNativeOrder | plannedByteCapacity,
+		checks:       plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
 		capacityRank: 41,
 		active: func(c *Compiler, _ plannedFrontendCheck, _ *Package) bool {
 			return c.closedSharedValueUnit != nil

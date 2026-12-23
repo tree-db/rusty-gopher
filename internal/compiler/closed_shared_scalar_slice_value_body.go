@@ -616,6 +616,40 @@ func (b *sharedValueLeaf) block(n *ast.BlockStmt) (string, bool) {
 	return body.String(), true
 }
 
+// These bodies use a dedicated renderer after a typed shape proof. Check
+// the same operand groups as ordinary emission before installing that
+// body. Statement staging omits the final destination bounds check,
+// which still occurs in the store phase after RHS evaluation.
+func (e Emitter) preparedSharedSliceOrder(body *ast.BlockStmt) bool {
+	memo := map[ast.Expr]operandOrder{}
+	order := true
+	check := func(group []ast.Expr) {
+		if order && len(group) > 1 && e.immediateSiblingTrap(group, memo) != nil {
+			order = false
+		}
+	}
+	ast.Inspect(body, func(n ast.Node) bool {
+		if !order {
+			return false
+		}
+		switch x := n.(type) {
+		case *ast.AssignStmt:
+			var operands []ast.Expr
+			for _, lhs := range x.Lhs {
+				if dst, ok := ast.Unparen(lhs).(*ast.IndexExpr); ok {
+					operands = append(operands, dst.X, dst.Index)
+				}
+			}
+			check(append(operands, x.Rhs...))
+		case ast.Expr:
+			e.walkSiblingTrapGroups([]ast.Expr{x}, nil, check)
+			return false
+		}
+		return order
+	})
+	return order
+}
+
 // Render a whole original leaf body or no code. A selected caller must still
 // own the layout and install the slice/optional string panic runtime. This
 // helper does not register a method, claim the whole type, or admit recover.
@@ -680,7 +714,7 @@ func (e Emitter) prepareSharedValueSliceLeaf(row *concreteSharedScalarSliceValue
 		ret = " -> " + body.rust(body.result)
 	}
 	rust, ok := body.block(n.Body)
-	if !ok {
+	if !ok || !concrete.preparedSharedSliceOrder(n.Body) {
 		return preparedSharedValueSliceBody{}
 	}
 	vis := "pub"
@@ -727,7 +761,7 @@ func (e Emitter) prepareSharedValueSliceHelpers(row *concreteSharedScalarSliceVa
 			}
 			b.locals[left], b.locals[cell] = sharedValueSlice, sharedValueItem
 			rust, ok := b.block(n.Body)
-			if !ok {
+			if !ok || !e.preparedSharedSliceOrder(n.Body) {
 				continue
 			}
 			s := "__rg_shared_value_" + name(f.Name()) + "_" + symbol

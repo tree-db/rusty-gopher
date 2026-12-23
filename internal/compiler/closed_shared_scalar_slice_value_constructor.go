@@ -131,7 +131,7 @@ func (e Emitter) prepareSharedValueSliceConstructors(row *concreteSharedScalarSl
 			}
 			b.smallMake = size
 			rust, ok := b.block(d.Body)
-			if !ok {
+			if !ok || !e.preparedSharedSliceOrder(d.Body) {
 				continue
 			}
 			target := "__rg_shared_constructor_" + name(f.Name()) + "_" + symbol
