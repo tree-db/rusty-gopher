@@ -604,7 +604,7 @@ func (q *recursiveScalarBodyFamily) prepareRecursiveScalarBodies(p *Package, cto
 			return nil, at
 		}
 	}
-	if offending := family.unboundedArenaAllocation(p, bodies); offending != nil {
+	if offending := family.unboundedRecursiveScalarResource(p, bodies); offending != nil {
 		return nil, offending
 	}
 	return out, nil
@@ -615,14 +615,14 @@ func (q *recursiveScalarBodyFamily) prepareRecursiveScalarBodies(p *Package, cto
 // transitively through another prepared method) would retain scratch
 // nodes that Go could collect while that walk is still running.
 //
-// This is not a general Go loop restriction. It only applies to this
-// new arena representation. Our pointer-conditioned loop grammar has
-// no general numeric proof, but an unconditional final return admits
-// at most one iteration. Nonallocating traversals remain unrestricted
-// by this guard. The consumer census separately permits only exact
-// allocation-free external callbacks; method bodies may invoke their
-// callable formal, but may not store or forward other callable values.
-func (q *recursiveScalarBodyFamily) unboundedArenaAllocation(p *Package, bodies []*ast.FuncDecl) ast.Node {
+// These checks are specific to this representation. A pointer-conditioned
+// loop has no general numeric bound, but an unconditional final return
+// admits at most one iteration. Nonallocating iterative traversals remain
+// supported. Separately, a direct method call consumes a Rust stack frame;
+// without a depth proof even nonallocating method cycles are out of scope.
+// The caller census permits only exact allocation-free external callbacks;
+// method bodies cannot store or forward their callable formals.
+func (q *recursiveScalarBodyFamily) unboundedRecursiveScalarResource(p *Package, bodies []*ast.FuncDecl) ast.Node {
 	type effects struct {
 		nodeAllocation bool
 		calls          map[*types.Func]bool
@@ -702,8 +702,8 @@ func (q *recursiveScalarBodyFamily) unboundedArenaAllocation(p *Package, bodies 
 		}
 		return false
 	}
-	// Recursive cycles are another unbounded repetition of allocating
-	// bodies. Keep the rejection scoped to the new retained arena effect.
+	// The same typed graph also bounds nesting of ordinary Rust calls.
+	// Check every origin, not just allocating methods.
 	var reaches func(*types.Func, *types.Func, map[*types.Func]bool) bool
 	reaches = func(from, want *types.Func, seen map[*types.Func]bool) bool {
 		if from == want {
@@ -722,11 +722,9 @@ func (q *recursiveScalarBodyFamily) unboundedArenaAllocation(p *Package, bodies 
 	}
 	for _, d := range bodies {
 		f := p.Info.Defs[d.Name].(*types.Func).Origin()
-		if mayAllocate[f] {
-			for next := range graph[f].calls {
-				if reaches(next, f, map[*types.Func]bool{}) {
-					return d
-				}
+		for next := range graph[f].calls {
+			if reaches(next, f, map[*types.Func]bool{}) {
+				return d
 			}
 		}
 		for n := range ast.Preorder(d.Body) {

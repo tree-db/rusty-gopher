@@ -143,11 +143,49 @@ func (n *Cell[V]) WalkValue(cb func(V)) {
 				bodies = append(bodies, fn)
 			}
 		}
-		effect := q.unboundedArenaAllocation(p, bodies)
+		effect := q.unboundedRecursiveScalarResource(p, bodies)
 		compiled, rejected := q.prepareRecursiveScalarBodies(p, ctor, "g_start_probe")
 		if effect == nil || compiled != nil || rejected != effect {
 			t.Fatalf("expected the actual arena-effect refusal, not unrelated shape rejection: %s (%T vs %T)", negative, rejected, effect)
 		}
 	}
 
+}
+
+func TestConcreteRecursiveScalarBodyRequiresAcyclicMethodCalls(t *testing.T) {
+	const acyclic = `package probe
+type Cell[V any] struct { Entry V; Prior, Later *Cell[V] }
+type Owner[V any] struct { Start, End *Cell[V] }
+func Start[V any]() *Owner[V] { return &Owner[V]{} }
+func (n *Cell[V]) Walk(cb func(V)) {
+    n.CheckNext()
+    if n != nil { cb(n.Entry) }
+}
+func (n *Cell[V]) CheckNext() {
+    if n != nil { n.Later.Right() }
+}
+func (n *Cell[V]) Right() {}
+`
+	check := func(s string) (map[*ast.FuncDecl]string, ast.Node) {
+		p, q, ctor := recursiveBodyTestPackage(t, "example.invalid/component", "Cell", "Owner", "Start", s)
+		return q.prepareRecursiveScalarBodies(p, ctor, "g_start_probe")
+	}
+	got, at := check(acyclic)
+	if at != nil || len(got) != 4 {
+		t.Fatalf("finite call nesting should preserve the complete typed family: bodies=%d, rejection=%T", len(got), at)
+	}
+	assertRecursiveBodyOrder(t, bodyForRecursiveTest(t, got, "Walk"), "ProbeNode::g_CheckNext", "as_deref_mut()")
+	assertRecursiveBodyOrder(t, bodyForRecursiveTest(t, got, "CheckNext"), "load_edge", "ProbeNode::g_Right")
+	for _, test := range []struct{ name, source string }{
+		{"direct", strings.Replace(acyclic, "n.Later.Right()", "n.Later.CheckNext()", 1)},
+		{"mutual", strings.Replace(acyclic, "Right() {}", "Right() { n.CheckNext() }", 1)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, at := check(test.source)
+			d, ok := at.(*ast.FuncDecl)
+			if got != nil || !ok || d.Name.Name != "CheckNext" {
+				t.Fatalf("expected nonallocating method cycle refused at CheckNext, got %T (%v)", at, got)
+			}
+		})
+	}
 }
