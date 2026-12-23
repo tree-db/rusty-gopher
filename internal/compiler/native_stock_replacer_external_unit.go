@@ -44,7 +44,7 @@ func (c *Compiler) loadStockExternalStringsUnit(primary *Package, tested map[str
 	if err != nil {
 		c.rejectStockExternalStrings(err)
 	}
-	if !c.prepareOriginalStringsDependencyBoundary(tested, bindings) {
+	if !c.prepareOriginalStringsDependencyBoundary(bindings) {
 		c.bad(src.root.Pos(), stockExternalUnitMode, "original selected strings scope lacks its exact stock startup boundary")
 	}
 	for path, before := range src.frozen {
@@ -153,9 +153,16 @@ func (c *Compiler) rejectStockExternalStrings(err error) {
 // stock Replacer/Buffer/assertion path. The Go oracle must still run the
 // authentic selected root with its original initialization and no extra
 // flags, never a manufactured or rewritten test package.
-func (c *Compiler) prepareOriginalStringsDependencyBoundary(tested map[string]GoPackage, q *nativeOriginalStringsBindings) bool {
+func (c *Compiler) prepareOriginalStringsDependencyBoundary(q *nativeOriginalStringsBindings) bool {
 	if q == nil || q.effects == nil || q.effects.init == nil || q.effects.init.original == nil ||
-		q.effects.init.original.archiveHash == "" || c.heapProfileName != heapMode || c.heapClasses == "" {
+		c.heapProfileName != heapMode || c.heapClasses == "" {
+		return false
+	}
+	src := q.effects.init.original
+	archives := src.archivePlan
+	if src.archiveHash == "" || src.pkg == nil || archives == nil ||
+		archives.owner.ImportPath != "strings [strings.test]" || archives.owner.ForTest != "strings" ||
+		archives.external.ImportPath != src.pkg.ImportPath || archives.external.ForTest != "strings" {
 		return false
 	}
 	for _, object := range q.live {
@@ -172,20 +179,39 @@ func (c *Compiler) prepareOriginalStringsDependencyBoundary(tested map[string]Go
 			return false
 		}
 	}
-	for path, files := range map[string][]string{
-		"internal/testenv": {"exec.go", "opt.go", "testenv.go", "testenv_notwin.go", "testenv_unix.go"},
-		"internal/asan":    {"doc.go", "noasan.go"},
-	} {
-		row := tested[path]
-		got := slices.Clone(row.GoFiles)
-		slices.Sort(got)
-		if row.ImportPath != path || !row.Standard || !row.Goroot || row.ForTest != "" ||
-			row.Dir != filepath.Join(c.root, filepath.FromSlash(path)) ||
-			len(row.CgoFiles)+len(row.SFiles) != 0 || !slices.Equal(got, files) {
+	// These are the canonical-name rows from the same import plan that
+	// type-checked the original external source, not an ordinary-name
+	// lookup in go list -test results. testenv directly imports the tested
+	// strings package, so its checked export is the augmented variant.
+	for _, path := range []string{"internal/testenv", "internal/asan"} {
+		row, ok := archives.archives[path]
+		if !ok || !checkedOriginalStringsProjectedDependency(c.root, path, row) {
 			return false
 		}
 	}
 	return pinnedNativeStockMathFiles(filepath.Join(c.heapGoRoot, "src"), nativeOriginalStringsProjectionPins)
+}
+
+func checkedOriginalStringsProjectedDependency(root, path string, row GoPackage) bool {
+	if !row.Standard || !row.Goroot || row.Module != nil ||
+		row.Dir != filepath.Join(root, filepath.FromSlash(path)) ||
+		len(row.CgoFiles)+len(row.SFiles) != 0 {
+		return false
+	}
+	got := slices.Clone(row.GoFiles)
+	slices.Sort(got)
+	switch path {
+	case "internal/testenv":
+		const chosenStrings = "strings [strings.test]"
+		return row.ImportPath == "internal/testenv [strings.test]" && row.ForTest == "strings" &&
+			row.Name == "testenv" && row.ImportMap["strings"] == chosenStrings &&
+			slices.Contains(row.Imports, chosenStrings) &&
+			slices.Equal(got, []string{"exec.go", "opt.go", "testenv.go", "testenv_notwin.go", "testenv_unix.go"})
+	case "internal/asan":
+		return row.ImportPath == path && row.ForTest == "" && row.Name == "asan" &&
+			len(row.ImportMap) == 0 && slices.Equal(got, []string{"doc.go", "noasan.go"})
+	}
+	return false
 }
 
 var nativeOriginalStringsProjectionPins = map[string]nativeStockMathSourcePin{

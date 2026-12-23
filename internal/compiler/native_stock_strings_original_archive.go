@@ -31,6 +31,7 @@ type nativeStockStringsOriginal struct {
 	pkg          *Package
 	stock        *types.Package
 	imports      types.Importer
+	archivePlan  *mixedStockArchiveSet
 	root         *ast.FuncDecl
 	file         *ast.File
 	roots        []testRootSelection
@@ -101,7 +102,7 @@ func (c *Compiler) prepareNativeStockStringsOriginal(primary *Package, tested ma
 		return nil, fmt.Errorf("cannot open exact augmented strings export")
 	}
 	q := &Package{GoPackage: archives.external}
-	result := &nativeStockStringsOriginal{pkg: q, stock: stock, imports: imports,
+	result := &nativeStockStringsOriginal{pkg: q, stock: stock, imports: imports, archivePlan: archives,
 		frozen: make(map[string][]byte), archiveHash: deps}
 	if source, err := freezeNativeExternalStringInput(q.Dir, "export_test.go"); err != nil {
 		return nil, err
