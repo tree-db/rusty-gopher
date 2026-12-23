@@ -93,7 +93,7 @@ jobs:
           printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\nscope=five unchanged external stock io Copy tests; no production io or full-suite claim\n' \
              "$revision" "$tree" "$COMPILER_SHA256" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$archive/PROVENANCE.txt"
           cat >"$archive/HELPERS.sha256" <<'PINS'
-          781f8f07ff990dacf6e51e0bcb726d183d14665f205cb3758ac474e94c03f948  scripts/verify/verify-stock-io-copy-original-units.py
+          598df05919f335ee4e80f66081b7acc31383ca46316422f2d507dc0ef4787ec7  scripts/verify/verify-stock-io-copy-original-units.py
           a2d09a3f64637c75aee3599a1c0b7d5d379bd961a509c47bdeb21a663e72c3f5  scripts/verify/verify-stock-io-original-read-at-least-unit.py
           3abee2af602852d862bf9a3ec31268668741b43a7e3d47ae48130b89b3612d68  scripts/verify/verify-stock-io-string-reader-seek.py
           c3b72524e9668ea43839bb025afbdd0552ed1c7e9fa42a88a5d97e3d5a3c3b52  scripts/verify/retain-stock-io-string-reader-seek.py

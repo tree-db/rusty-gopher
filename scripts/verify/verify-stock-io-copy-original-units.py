@@ -38,7 +38,9 @@ LIMITED_CASES = {
 PRIORITY_CASES = {"TestCopyPriority": ("writer-to-priority", (b".g_WriteTo(",))}
 SECTION_OUTER_CASES = {"TestSectionReader_Max": ("section-outer", (b"::StockStringSectionOuter::new(",)),
                        "TestCopyWriteTo": CASES["TestCopyWriteTo"]}
-SUITES = {"section-outer": (SECTION_OUTER_CASES, "original stock SectionReader Max and historical direct WriteTo requalification"),
+SECTION_READ_AT_CASES = {"TestSectionReader_ReadAt": ("section-read-at", (b"::StockStringSectionOuter::new(",))}
+SUITES = {"section-read-at": (SECTION_READ_AT_CASES, "one original stock io.SectionReader.ReadAt table test only"),
+          "section-outer": (SECTION_OUTER_CASES, "original stock SectionReader Max and historical direct WriteTo requalification"),
           "copy": (CASES, "five original stock external io Copy tests only"),
           "limited": (LIMITED_CASES, "four original stock external io CopyN and LimitedReader tests only"),
           "priority": (PRIORITY_CASES, "one original stock io.Copy WriterTo priority test only")}
@@ -72,7 +74,8 @@ def pinned_source_files(goroot):
 
 def active_chain(frozen, root, cases=CASES):
     mode, dispatches = cases[root]
-    section_outer = mode == "section-outer"
+    section_outer = mode in {"section-outer", "section-read-at"}
+    section_read_at = mode == "section-read-at"
     cargo = b'[package]\nname = "go2rust-output"\nversion = "0.0.0"\nedition = "2021"\npublish = false\n'
     if mode in {"reader-from", "writer-to"}:
         cargo += b"\n[features]\nstock-copy-fast-path-witness = []\n"
@@ -88,7 +91,8 @@ def active_chain(frozen, root, cases=CASES):
             [(x["kind"], x["name"], x["go"], x["package"]) for x in roots if x["selected"]]
             == [("unit", root, INPUT, EXTERNAL)] and
             plan["schema"] == "go2rust-stock-external-unit/v1" and selected_adapter and
-            plan["native_read_sites"] == (2 if section_outer else 0) and
+            plan["native_read_sites"] == (1 if section_read_at else (2 if section_outer else 0)) and
+            (not section_read_at or plan.get("native_section_read_at_table_rows") == 12) and
             plan["native_write_sites"] == plan["nonmatching_assertion_line"] == 0 and
             sorted(plan["omitted_private_inert_initializers"]) == ["pipeTests", "rSink", "wSink"] and
             re.fullmatch(r"[a-f0-9]{64}", plan["ordinary_stock_dependency_sources_sha256"]),
@@ -124,12 +128,25 @@ def active_chain(frozen, root, cases=CASES):
         if section_outer:
             require(code.startswith(HEADER + f"#[test]\nfn g_{root}() {{\n".encode()) and
                     code.count(b"#[test]") == 1 and all(code.count(marker) == 1 for marker in dispatches) and
-                    code.count(b".read(") == 2 and code.count(b".outer()") == 1 and
+                    code.count(b".outer()") == 1 and
                     code.count(b".same_stock_section_reader(") == 1 and
                     code.count(b".append_stock_section_test_value(") == 2 and
-                    b"9223372036854775807" in code and code.count(b"if ") >= 3 and
-                    code.count(b"_g_error_line.push(82);") >= 2 and b"_g_error_line.push(79);" in code,
-                    "the original live ReaderAt identity, unclamped original length, reads or diagnostics vanished")
+                    b"_g_error_line.push(79);" in code,
+                    "the original live ReaderAt identity, requested constructor data or diagnostic vanished")
+            if section_read_at:
+                rows = re.findall(rb"crate::go_records::(Anon_[a-f0-9]{64}) \x7b", code)
+                require(code.count(b".read_at(") == 1 and code.count(b"if ") >= 2 and
+                        code.count(b"for _gri in 0.._grange.len()") == 1 and
+                        code.count(b"_grange.get(_gri as usize)") == 1 and
+                        code.count(b"::literal(vec![") == 1 and len(rows) == 12 and len(set(rows)) == 1 and
+                        b"_g_error_line.push(82);" in code and
+                        entry_lines.count(b"pub mod go_records;") == 1 and
+                        b"pub struct " + rows[0] + b" {" in frozen[("src", "go_records.rs")],
+                        "the original 12 live ReadAt table rows, range or retained failure branch vanished")
+            else:
+                require(code.count(b".read(") == 2 and b"9223372036854775807" in code and
+                        code.count(b"if ") >= 3 and code.count(b"_g_error_line.push(82);") >= 2,
+                        "the original MaxInt64 window, two reads or diagnostics vanished")
             continue
         test_header = f"#[test]\nfn g_{root}() {{\n".encode()
         if mode == "writer-to-priority":
@@ -151,6 +168,8 @@ def active_chain(frozen, root, cases=CASES):
     require(all(line.startswith((b'#[cfg(test)] #[path=', b'#[cfg(test)] pub(crate) use ')) for line in group_lines),
             "alternative executable group declaration")
     chain.extend(Path(n) for n in ("src/go_io.rs", "src/go_slice.rs", "src/go_string.rs"))
+    if section_read_at:
+        chain.append(Path("src/go_records.rs"))
     return tuple(chain), qualified, aliases
 
 
