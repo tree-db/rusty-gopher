@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Qualify the original Zyedidia Array2D package and its selected five Rust units."""
+"""Qualify the original Zyedidia Array2D package and its selected six Rust units."""
 
 import argparse
 import hashlib
@@ -30,13 +30,21 @@ PINS = {
     "LICENSE": ("356e2699305191964d1989bacd5dce66c0680398", 1074, "86fd50a69f26f949b9bf0a840c0c60f167a0aa8c8b8d27fa37724d47f0413d70"),
     "array2d/README.md": ("a86d909d34e028b2b07c7a1c0abb90832e1e741d", 5967, "52c9311f8c2ca67274095e6ed78ee35070213616ac8710a059833c23e305a87c"),
 }
-RUST_ROOTS = frozenset("TestArray2D_" + x for x in ("stringEmpty", "stringValues", "fill", "rowSpan", "row"))
-NATIVE_ROOTS = RUST_ROOTS | {"TestRectangularArray", "ExampleArray2D"}
-NATIVE_CHILDREN = {"TestRectangularArray/" + s for s in ("[4_2]", "[2_4]", "[1_3]", "[3_1]")}
+BASE_RUST_ROOTS = frozenset("TestArray2D_" + x for x in ("stringEmpty", "stringValues", "fill", "rowSpan", "row"))
+RECT_ROOT = "TestRectangularArray"
+RUST_ROOTS = BASE_RUST_ROOTS | {RECT_ROOT}
+NATIVE_ROOTS = RUST_ROOTS | {"ExampleArray2D"}
+RECT_CHILDREN = ("[4 2]", "[2 4]", "[1 3]", "[3 1]")
+NATIVE_CHILDREN = {RECT_ROOT + "/" + s.replace(" ", "_") for s in RECT_CHILDREN}
 BODY_PROBE = "TestPinnedZyedidiaArray2DOriginalSharedValueBodies"
+RECT_PROBE = "TestPinnedOriginalRectangularUsesCorrelatedLiveRows"
 PROCESS = "scripts/verify/private-replay-sessions.py"
 PROJECT = "scripts/verify/verify-mds-original-value.py"
+NOTICE_READER = "scripts/verify/read-carried-source-notices.py"
+NOTICE_PATH = ("licenses", "external", "github.com", "zyedidia", "generic@fa8e3265198be8ef21f42badd2a087cb042f82f9", "LICENSE")
+NOTICE_SHA256 = "86fd50a69f26f949b9bf0a840c0c60f167a0aa8c8b8d27fa37724d47f0413d70"
 HELPERS = {
+    NOTICE_READER: "0cf781e365f150e21041df4d26b0a03fe5e69e60ebdc88434f0c99e6b911110c",
     PROCESS: "90589a16701b003d5325701d1a5f8d5533c8ca418546964d96735fa36ef00aa6",
     PROJECT: "10d1bad5d57f49367f135a15769515482c74a0ddf3f94ab1f7c3f4c9899a888f",
     "scripts/verify/verify-gbe-original-builtins.py": "7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c",
@@ -132,28 +140,28 @@ def bind_rust(frozen):
     files = json.loads(frozen[("go2rust-test-files.json",)])
     proof = json.loads(frozen[("go2rust-closed-shared-value-unit-files.json",)])
     assert manifest["schema"] == "go2rust-manifest/v1"
-    assert manifest["not_selected"] == [RECT] and manifest["test_only_packages"] == [EXTERNAL]
+    assert not manifest.get("not_selected") and manifest["test_only_packages"] == [EXTERNAL]
     assert (files["schema"], files["package"]) == ("go2rust-test-files/v1", PACKAGE)
     internal = {r["go"]: r for r in files["files"]}
     assert len(files["files"]) == len(internal) == 2 and set(internal) == {UNITS, RECT}
     assert all(r["sha256"] == PINS[k][2] for k, r in internal.items())
     assert internal[UNITS]["selected"] and all(r["kind"] == "unit" for r in internal[UNITS]["roots"])
-    assert sorted(r["name"] for r in internal[UNITS]["roots"]) == sorted(RUST_ROOTS)
-    assert not internal[RECT]["selected"] and [r["name"] for r in internal[RECT]["roots"]] == ["TestRectangularArray"]
+    assert sorted(r["name"] for r in internal[UNITS]["roots"]) == sorted(BASE_RUST_ROOTS)
+    assert internal[RECT]["selected"] and [(r["kind"],r["name"]) for r in internal[RECT]["roots"]] == [("unit",RECT_ROOT)]
     assert (proof["schema"], proof["package"]) == ("go2rust-closed-shared-value-unit-files/v1", PACKAGE)
-    assert len(proof["omitted"]) == 2
+    assert len(proof["omitted"]) == 1
     omitted = {r["go"]: r for r in proof["omitted"]}
-    assert set(omitted) == {RECT, EXAMPLE} and not any(r["selected"] for r in omitted.values())
+    assert set(omitted) == {EXAMPLE} and not any(r["selected"] for r in omitted.values())
     assert all(r["sha256"] == PINS[k][2] for k, r in omitted.items())
     assert [(r["kind"], r["name"]) for r in omitted[EXAMPLE]["roots"]] == [("example", "ExampleArray2D")]
 
-    assert len(manifest["files"]) == 3
+    assert len(manifest["files"]) == 4
     mapped = {r["go"]: r for r in manifest["files"]}
-    assert set(mapped) == {PROD, UNITS, EXAMPLE}
+    assert set(mapped) == {PROD, UNITS, RECT, EXAMPLE}
     chain = [Path("src/lib.rs")] + [
-        Path("src", n + ".rs") for n in ("go_slice", "go_string", "go_io", "go_typed_panic")]
+        Path("src", n + ".rs") for n in ("go_slice", "go_string", "go_io", "go_typed_panic", "go_subtest")]
     aliases, names, linked = {}, [], {}
-    for name in (PROD, UNITS, EXAMPLE):
+    for name in (PROD, UNITS, RECT, EXAMPLE):
         is_test = name != PROD
         owner = EXTERNAL if name == EXAMPLE else PACKAGE
         pkg = "p_" + sha(owner.encode())[:16]
@@ -178,11 +186,24 @@ def bind_rust(frozen):
         original = frozen[rust.parts]
         tests = re.findall(rb"(?m)^#\[test\]\nfn (\w+)\(\)", original)
         if name == UNITS:
-            assert sorted(tests) == sorted(("g_" + test).encode() for test in RUST_ROOTS)
+            assert sorted(tests) == sorted(("g_" + test).encode() for test in BASE_RUST_ROOTS)
             assert b"::__rg_shared_constructor_g_New_" in original
             assert all(("::g_" + method + "(").encode() in original for method in ("Get", "Fill", "RowSpan", "Row", "String"))
-            names = [pkg + "::" + leaf + "::" + symbol.decode() for symbol in tests]
-            linked[name]["qualified_roots"] = sorted(RUST_ROOTS)
+            names.extend(pkg + "::" + leaf + "::" + symbol.decode() for symbol in tests)
+            linked[name]["qualified_roots"] = sorted(BASE_RUST_ROOTS)
+        elif name == RECT:
+            assert tests == [("g_" + RECT_ROOT).encode()]
+            assert b"crate::go_subtest::run(_g_case_name" in original
+            assert b"crate::go_slice::Slice::<crate::go_slice::Slice<i64>>::make(" in original
+            assert original.count(b"g_check(_g_checked_owner)") == 3
+            assert original.count(b"_g_deq_a.is_nil() == _g_deq_b.is_nil()") == 2
+            assert all(("::g_" + method + "(").encode() in original for method in
+                       ("Copy", "Get", "Set", "Fill", "RowSpan", "Row", "String"))
+            assert all(re.search(rb"::__rg_shared_\w*_g_" + constructor + rb"_", original) for constructor in
+                       (b"New", b"NewFilled", b"OfJagged"))
+            assert b"append_print_ragged_ints(" in original and b"append_print_ints(" in original
+            names.extend(pkg + "::" + leaf + "::" + symbol.decode() for symbol in tests)
+            linked[name]["qualified_roots"] = [RECT_ROOT]
         else:
             assert not tests
             if not is_test:
@@ -197,12 +218,22 @@ def qualify(opt, sessions):
     state = {"schema": "original-zyedidia-array2d-v1", "phase": "provenance", "upstream": DONOR,
              "upstream_tree": TREE, "whole_package_native": sorted(NATIVE_ROOTS),
              "selected_rust_only": sorted(RUST_ROOTS),
-             "not_selected_for_rust": ["TestRectangularArray and its four cases", "ExampleArray2D"]}
+             "selected_original_rectangular_cases": list(RECT_CHILDREN),
+             "not_selected_for_rust": ["ExampleArray2D"]}
     try:
         for path, expected in HELPERS.items():
             assert sha((ROOT / path).read_bytes()) == expected, path
         helper = runpy.run_path(str(ROOT / PROJECT))
         read_project, archive_project, linked_test = (helper[k] for k in ("read_project", "archive_project", "linked_test"))
+        notice_reader = ROOT / NOTICE_READER
+        assert notice_reader.resolve(strict=True) == notice_reader and notice_reader.is_file()
+        read_carried_notices = runpy.run_path(str(notice_reader))["read_carried_notices"]
+
+        def frozen_project(crate):
+            files = read_project(crate)
+            notices = read_carried_notices(crate, {NOTICE_PATH: NOTICE_SHA256})
+            assert not files.keys() & notices.keys()
+            return files | notices
         comp, donor = (p.resolve(strict=True) for p in (opt.compiler, opt.donor))
         assert comp == opt.compiler.absolute() and sha(comp.read_bytes()) == opt.compiler_sha256
         rustup_home = Path(os.environ.get("RUSTUP_HOME") or (Path(os.environ["HOME"]) / ".rustup")).resolve(strict=True)
@@ -249,27 +280,36 @@ def qualify(opt, sessions):
             state["original_graph"] = bind_native_graph(graph, source)
             events = run("go-whole-original", ["go", "test", "-mod=readonly", "-buildvcs=false", "-json", "-count=1", SELECTOR], timeout=140)
             passed_go(events, PACKAGE, NATIVE_ROOTS | NATIVE_CHILDREN)
+            expected_native_order = [RECT_ROOT + "/" + s.replace(" ", "_") for s in RECT_CHILDREN]
+            assert [r["Test"] for r in json_sequence(events) if r["Action"] == "pass" and
+                    r.get("Test") in NATIVE_CHILDREN] == expected_native_order
             state["native"] = {"roots_passed": sorted(NATIVE_ROOTS), "children_passed": sorted(NATIVE_CHILDREN)}
             unchanged()
 
             state["phase"] = "separate-typed-producer-probe"
-            body = run("typed-original-source-probe", ["go", "test", "-count=1", "-mod=readonly", "-buildvcs=false", "-json", "-tags", "rg_original_shared_scalar_slice",
-                       "-run", "^" + BODY_PROBE + "$", "./internal/compiler"], ROOT,
-                       native | {"GO2RUST_PINNED_ZYEDIDIA_ARRAY2D_GO": str(source / PROD)}, timeout=165)
-            passed_go(body, "example.invalid/go2rust/internal/compiler", {BODY_PROBE})
-            state["separate_typed_probe"] = BODY_PROBE
+            body = run("typed-original-source-probe", ["go", "test", "-count=1", "-mod=readonly", "-buildvcs=false", "-json",
+                       "-tags", "rg_original_shared_scalar_slice,rg_original_shared_scalar_rectangular",
+                       "-run", "^(" + BODY_PROBE + "|" + RECT_PROBE + ")$", "./internal/compiler"], ROOT,
+                       native | {"GO2RUST_PINNED_ZYEDIDIA_ARRAY2D_GO": str(source / PROD),
+                                 "GO2RUST_PINNED_ZYEDIDIA_ARRAY2D_RECTANGULAR_GO": str(source / RECT)}, timeout=165)
+            passed_go(body, "example.invalid/go2rust/internal/compiler", {BODY_PROBE, RECT_PROBE})
+            state["separate_typed_probes"] = sorted((BODY_PROBE, RECT_PROBE))
 
             state["phase"] = "translate-original-selected-test-file"
             generated = work / "generated"
             run("translate", [comp, "translate", "--source", source, "--package", SELECTOR, "--tests", "unit",
-                              "--test-file", Path(UNITS).name, "--closed-shared-scalar-slice-tests",
+                              "--test-file", Path(UNITS).name, "--test-file", Path(RECT).name,
+                              "--closed-shared-scalar-slice-tests", "--test-subtest-completion-trace",
                               "--rust-layout", "legacy", "--postprocess", "none", "--out", generated], timeout=120)
             unchanged()
-            frozen = read_project(generated)
+            frozen = frozen_project(generated)
             assert 0 < sum(map(len, frozen.values())) < 1024*1024
+            assert frozen[NOTICE_PATH] == sealed["LICENSE"]
+            put(out, "donor-notices/LICENSE", frozen[NOTICE_PATH])
+            state["frozen_crate_notices"] = {"/".join(NOTICE_PATH): NOTICE_SHA256}
             archive = out / "generated"
             archive_project(archive, frozen)
-            assert read_project(archive) == frozen
+            assert frozen_project(archive) == frozen
             chain, aliases, tests, mapped = bind_rust(frozen)
             state["mapped"] = mapped
             for path in (source, generated, go_cache, modcache):
@@ -294,17 +334,26 @@ def qualify(opt, sessions):
                 archive_project(crate, frozen)
                 mode = rust | {"CARGO_TARGET_DIR": str(target), "CARGO_HOME": str(home)}
                 flags = ["--release"] if profile == "release" else []
-                assert not os.path.lexists(target) and read_project(crate) == frozen
+                assert not os.path.lexists(target) and frozen_project(crate) == frozen
                 build = run("compile-" + profile, [tools/"cargo", "test", "--lib", "--no-run", "--offline", "--locked",
                             "--message-format=json", *flags], crate, mode, timeout=135, quiet=False)
                 exe, dep = linked_test(build, target, crate, profile, chain, aliases, frozen)
                 put(out, profile + ".rustc-dep-info", dep)
                 listing = run("list-" + profile, [exe, "--list", "--format", "terse"], clean, direct)
                 assert sorted(listing.decode().splitlines()) == [t + ": test" for t in tests]
-                raw = run("run-" + profile, [exe, "--test-threads", "1", "--nocapture"], clean, direct)
+                status, raw, child_trace = sessions.command("run-" + profile,
+                    [exe, "--test-threads", "1", "--nocapture"], clean,
+                    direct | {"GO2RUST_TEST_SUBTEST_TRACE":"completion-v1"}, stream, timeout=90, limit=768*1024)
+                assert status == 0
                 assert sorted(s.decode() for s in re.findall(rb"(?m)^test (\S+) \.\.\. ok$", raw)) == tests
-                assert b"5 passed; 0 failed; 0 ignored" in raw
-                assert read_project(crate) == read_project(archive) == frozen
+                assert b"6 passed; 0 failed; 0 ignored" in raw
+                # Only the four successful original child completions may
+                # write this opt-in sidecar protocol; no other stderr.
+                expected_trace = b"".join(b"GO2RUST_SUBTEST_PASS_V1\t" +
+                    s.encode().hex().encode() + b"\n" for s in RECT_CHILDREN)
+                assert child_trace == expected_trace
+                state["rust_child_trace_" + profile] = {"names": list(RECT_CHILDREN), "sha256": sha(child_trace)}
+                assert frozen_project(crate) == frozen_project(archive) == frozen
                 assert all(not os.path.lexists(p) for p in (source, generated, go_cache, modcache))
                 state["rust"][profile] = {"passed": tests, "binary_sha256": sha(exe.read_bytes()),
                     "dependency_sha256": sha(dep), "required_linked_files": [p.as_posix() for p in chain]}

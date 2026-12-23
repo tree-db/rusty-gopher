@@ -320,6 +320,11 @@ func (e Emitter) goOperandOrder(x ast.Expr) operandOrder {
 					// Still visit the receiver and key, retaining their effects.
 					return true
 				}
+				if e.rectangularOrder != nil && e.rectangularOrder.safeRowRead(e, v) {
+					// This one typed index is in a range over the same fixed
+					// live outer header. Still inspect both operands.
+					return true
+				}
 				if !e.constantValueArrayIndex(v) && !e.safeLocalUnsignedIndex(v) && !e.c.countedIntSliceReads[v] && !e.guardedEndianIndexes[v] {
 					record(v, required)
 				}
@@ -330,6 +335,11 @@ func (e Emitter) goOperandOrder(x ast.Expr) operandOrder {
 			case *ast.StarExpr, *ast.TypeAssertExpr:
 				record(v, required)
 			case *ast.SelectorExpr:
+				if e.rectangularOrder != nil && e.rectangularOrder.safeTestSelector(e, v) {
+					// Keep visiting the receiver expression. The exact live
+					// testing handle owns this one promoted method path.
+					return true
+				}
 				if sel := e.p.Info.Selections[v]; sel != nil && sel.Indirect() {
 					// Binding a direct pointer receiver of the same type
 					// does not dereference it. A nil access in the method
