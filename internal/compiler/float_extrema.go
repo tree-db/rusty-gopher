@@ -136,6 +136,9 @@ func (e Emitter) stockFloat64BitCast(n *ast.CallExpr) string {
 	var in, out types.BasicKind
 	switch fn.Name() {
 	case "Float64bits":
+		if !e.proveFloat64BitObservation(n) {
+			return ""
+		}
 		in, out = types.Float64, types.Uint64
 	case "Float64frombits":
 		// Do not newly admit creation of an arbitrary NaN payload. An

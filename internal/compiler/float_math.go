@@ -73,7 +73,9 @@ func (e Emitter) exactFloatMath(call *ast.CallExpr, fn *types.Func) string {
 		return "(" + a + ")." + strings.ToLower(fn.Name()) + "()"
 	case "Nextafter":
 		b := e.eval(call.Args[1], sig.Params().At(1).Type())
-		return fmt.Sprintf("{let x:f64=%s; let y:f64=%s; if x.is_nan() || y.is_nan() { f64::NAN } else if x == y { x } else if x < y { x.next_up() } else { x.next_down() }}", a, b)
+		// Pinned Go math.Nextafter returns math.NaN(), not either input
+		// payload or the host canonical NaN. Keep that observable pattern.
+		return fmt.Sprintf("{let x:f64=%s; let y:f64=%s; if x.is_nan() || y.is_nan() { f64::from_bits(0x7ff8000000000001u64) } else if x == y { x } else if x < y { x.next_up() } else { x.next_down() }}", a, b)
 	case "Remainder":
 		// Reduce with Rust's truncated remainder before choosing the
 		// nearest-even multiple. Scale the comparator, not a tiny divisor,
