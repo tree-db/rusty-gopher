@@ -178,6 +178,9 @@ func (c *Compiler) loadStockExternalMathUnit(primary *Package, tested map[string
 	for _, t := range m.order {
 		kept[t.spec] = true
 	}
+	if m.fma != nil {
+		kept[m.fma.aliasSpec] = true
+	}
 	for _, file := range q.Files {
 		all := make([]ast.Decl, 0, len(file.Decls))
 		for _, d := range file.Decls {
@@ -223,6 +226,12 @@ func (c *Compiler) loadStockExternalMathUnit(primary *Package, tested map[string
 	c.ext = imports
 	c.pkgs = map[string]*Package{q.ImportPath: q}
 	c.testOnly = map[string]bool{q.ImportPath: true}
+	if m.fma != nil {
+		c.nativeStockModFMA = c.prepareNativeStockModFMA(stock)
+		if c.nativeStockModFMA == nil {
+			fail(stockExternalUnitMode, "selected FMA needs the exact pinned native numerical source")
+		}
+	}
 	if !c.prepareExternalMathGamma(m) {
 		fail(stockExternalUnitMode, "cannot install the same checked native Gamma dependencies")
 	}
@@ -245,6 +254,8 @@ func (c *Compiler) loadStockExternalMathUnit(primary *Package, tested map[string
 		LgammaCalls int `json:"native_lgamma_calls,omitempty"`
 		ScaleOperation string `json:"stock_ieee_scale_operation,omitempty"`
 		ScaleCalls int `json:"stock_ieee_scale_calls,omitempty"`
+		FMADirect int `json:"native_fma_direct_calls,omitempty"`
+		FMAPortable int `json:"native_fma_portable_value_calls,omitempty"`
 		Ranges int `json:"read_only_table_ranges,omitempty"`
 		LogVariant string `json:"stock_log_variant,omitempty"`
 		LogCalls int `json:"stock_log_variant_calls,omitempty"`
@@ -252,13 +263,13 @@ func (c *Compiler) loadStockExternalMathUnit(primary *Package, tested map[string
 		Signbits int `json:"non_nan_signbit_calls"`
 		ImportDigest string `json:"ordinary_stock_dependency_sources_sha256"`
 	}{"go2rust-stock-external-math/v1", "one unchanged original external selected unit over an opaque native math owner; not a production or complete Go package qualification",
-		rootsSelection, nil, len(m.mathCalls), len(m.powers), len(m.erfs), m.gammaCallCount(), m.besselOp, len(m.besselCalls), len(m.lgammaCalls), m.scaleOperation, len(m.scaleCalls), len(m.ranges), m.logVariant, len(m.logCalls), len(m.logPeers), len(m.signbits), deps}
+		rootsSelection, nil, len(m.mathCalls), len(m.powers), len(m.erfs), m.gammaCallCount(), m.besselOp, len(m.besselCalls), len(m.lgammaCalls), m.scaleOperation, len(m.scaleCalls), m.fmaCallCount(), m.fmaCallCount(), len(m.ranges), m.logVariant, len(m.logCalls), len(m.logPeers), len(m.signbits), deps}
 	for _, table := range m.order {
 		width := 1
 		if a, ok := table.elem.(*types.Array); ok {
 			width = int(a.Len())
-		} else if table.record != nil {
-			width = table.elem.Underlying().(*types.Struct).NumFields()
+		} else if row, ok := table.elem.Underlying().(*types.Struct); ok {
+			width = row.NumFields()
 		}
 		receipt.Tables = append(receipt.Tables, tableReceipt{table.variable.Name(), len(table.literal.Elts), width})
 	}
@@ -272,7 +283,13 @@ func (c *Compiler) loadStockExternalMathUnit(primary *Package, tested map[string
 
 func (e Emitter) externalMathTableDeclaration(v *types.Var, s *ast.ValueSpec) (string, string) {
 	q := e.c.stockExternalMath
-	if q == nil || q.pkg != e.p || q.tables[v] == nil || q.tables[v].spec != s {
+	if q == nil || q.pkg != e.p {
+		return "", ""
+	}
+	if f := q.fma; f != nil && f.alias == v && f.aliasSpec == s {
+		return e.externalMathFMASlot(f)
+	}
+	if q.tables[v] == nil || q.tables[v].spec != s {
 		return "", ""
 	}
 	t := q.tables[v]
@@ -294,8 +311,16 @@ func (e Emitter) externalMathTablePrelude(fn *types.Func) string {
 		return ""
 	}
 	var s strings.Builder
+	if q.fma != nil && q.fma.aliasFirst {
+		v := q.fma.alias
+		fmt.Fprintf(&s, "%s.with(|_| ());\n", e.object(v, v.Name()))
+	}
 	for _, table := range q.order {
 		v := table.variable
+		fmt.Fprintf(&s, "%s.with(|_| ());\n", e.object(v, v.Name()))
+	}
+	if q.fma != nil && !q.fma.aliasFirst {
+		v := q.fma.alias
 		fmt.Fprintf(&s, "%s.with(|_| ());\n", e.object(v, v.Name()))
 	}
 	return s.String()
@@ -323,6 +348,9 @@ func (e Emitter) externalMathUnitCall(n *ast.CallExpr) string {
 	}
 	if table := q.lengths[n]; table != nil {
 		return fmt.Sprintf("%di64", len(table.literal.Elts))
+	}
+	if q.fma != nil && (n == q.fma.direct || n == q.fma.portable) {
+		return e.externalMathFMACall(q.fma, n)
 	}
 	f := q.mathCalls[n]
 	if f == nil {
