@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Qualify the whole native Zyedidia Queue suite and nine linked Rust original roots."""
+"""Qualify the whole native Zyedidia Queue suite and eleven linked Rust original roots."""
 
 import argparse
 import hashlib
@@ -45,7 +45,7 @@ NATIVE_CHILDREN = {
 }
 UNIT = "TestQueueTryPeek"
 EACH_UNIT = "TestQueueEach"
-TABLE_UNITS = ("TestQueueEmpty", "TestQueueClear")
+TABLE_UNITS = ("TestQueueEmpty", "TestQueueClear", "TestQueueDequeueAll", "TestQueuePeekAll")
 RUST_UNITS = {UNIT, EACH_UNIT, *TABLE_UNITS}
 RAW_TABLE_CHILDREN = ("empty queue", "non-empty queue")
 RAW_UNIT_CHILDREN = ("panics on empty queue", "non-empty queue")
@@ -254,7 +254,7 @@ def bind_rust(frozen, golden):
         if is_test:
             assert sorted(tests) == sorted(("g_" + t).encode() for t in EXAMPLES | RUST_UNITS)
             assert b"crate::go_example::run(" in original
-            assert original.count(b"crate::go_subtest::run(") == 4
+            assert original.count(b"crate::go_subtest::run(") == 6
             assert original.count(b"::g_TryPeek(") == 2
             assert original.count(b".to_edge()") == 1 and original.count(b".update_edge(") == 1
             assert original.count(b".load_edge(") == 1
@@ -264,7 +264,7 @@ def bind_rust(frozen, golden):
             # that could collide with a specialized production name.
             for factory in (b"g_emptyQueue", b"g_nonEmptyQueue"):
                 assert original.count(b"\nfn " + factory + b"()") == 1
-                assert original.count(b" = " + factory + b"(); ") == 3
+                assert original.count(b" = " + factory + b"(); ") == 5
                 assert b"pub(crate) fn " + factory + b"()" not in original
                 assert factory not in frozen[group.parts]
             for unit in RUST_UNITS:
@@ -274,22 +274,45 @@ def bind_rust(frozen, golden):
             assert original.count(b"::g_Each(") == 2
             assert b"let mut g_i" in original and b"|g_item: i64|" in original
             assert b"g_i.wrapping_add(" in original and b"Some(&mut _g_each_cb)" in original
-            # Opposite row predicates are source-driven. In both real table
-            # roots the factory results are installed before entering the
-            # range; the same owner pointer is lent to each live child.
+            # All four real table roots construct their actual factory
+            # results before entering the range. Both slice-valued tables
+            # retain their actual non-nil empty and two-element literals,
+            # original provider result, and the same private typed helper.
             for table in TABLE_UNITS:
                 marker = ("#[test]\nfn g_" + table + "()").encode()
                 assert original.count(marker) == 1
                 body = original.split(marker, 1)[1].split(b"#[test]", 1)[0]
                 markers = [b"let _g_cases = [", b"g_emptyQueue()", b"g_nonEmptyQueue()",
                            b" in _g_cases", b"crate::go_subtest::run("]
-                markers += ([b"::g_Empty(_g_row_owner.clone())", b"g_got != _g_row_want"]
-                            if table == "TestQueueEmpty" else
-                            [b"::g_Clear(_g_row_owner.clone())", b"::g_Len(_g_row_owner.clone())",
-                             b"::g_Empty(_g_row_owner.clone())", b"g_length != 0i64", b"g_empty != true"])
+                if table == "TestQueueEmpty":
+                    markers += [b"::g_Empty(_g_row_owner.clone())", b"g_got != _g_row_want"]
+                elif table == "TestQueueClear":
+                    markers += [b"::g_Clear(_g_row_owner.clone())", b"::g_Len(_g_row_owner.clone())",
+                                b"::g_Empty(_g_row_owner.clone())", b"g_length != 0i64", b"g_empty != true"]
+                elif table == "TestQueueDequeueAll":
+                    markers += [b"::g_DequeueAll(_g_row_owner.clone())", b"::g_Len(_g_row_owner.clone())",
+                                b"g_assertSlices_int(_g_child, g_got.clone(), _g_row_want.clone())", b"g_lenAfter != 0i64"]
+                else:
+                    assert table == "TestQueuePeekAll"
+                    markers += [b"::g_Len(_g_row_owner.clone())", b"::g_PeekAll(_g_row_owner.clone())",
+                                b"::g_Len(_g_row_owner.clone())", b"g_assertSlices_int(_g_child, g_got.clone(), _g_row_want.clone())",
+                                b"g_lenBefore != g_lenAfter"]
+                if table.endswith("All"):
+                    assert body.index(b"g_emptyQueue()") < body.index(b"Slice::<i64>::literal(vec![])") < body.index(b"g_nonEmptyQueue()") < body.index(b"Slice::<i64>::literal(vec![1i64,2i64])") < body.index(b" in _g_cases")
                 cursor = 0
                 for token in markers + [b"_g_child.set(true)", b"_g_failed.set(true)"]:
                     cursor = body.index(token, cursor) + len(token)
+            assert original.count(b"\nfn g_assertSlices_int(") == 1
+            assert original.count(b"g_assertSlices_int(_g_child, ") == 2
+            assert b"g_assertSlices_int" not in frozen[group.parts]
+            helper_body = original.split(b"\nfn g_assertSlices_int(", 1)[1]
+            markers = [b"_g_got.len() != _g_want.len()", b"append_print_ints(&mut _g_text, &_g_got)",
+                       b"append_print_ints(&mut _g_text, &_g_want)", b"return;", b"_g_got.get(_g_index)",
+                       b"_g_value != _g_want.get(_g_index)", b"append_print_ints(&mut _g_text, &_g_got)",
+                       b"append_print_ints(&mut _g_text, &_g_want)", b"return;"]
+            cursor = 0
+            for token in markers:
+                cursor = helper_body.index(token, cursor) + len(token)
             assert all(("::g_" + op + "(").encode() in original for op in ("Peek", "Dequeue", "Empty", "Each", "Enqueue"))
             for t in EXAMPLES:
                 encoded = ("&[" + "".join(f"{v}," for v in golden[t].removesuffix(b"\n")) + "]").encode()
@@ -472,7 +495,7 @@ def qualify(opt, sessions):
                 assert run(name + "-version", [tools/name, "--version"], clean, rust).split()[1] == b"1.93.1"
             state["rust"] = {}
             for profile in ("debug", "release"):
-                state["phase"] = "five-original-examples-and-four-original-units-" + profile
+                state["phase"] = "five-original-examples-and-six-original-units-" + profile
                 crate, target, home = (work / (profile + "-" + d) for d in ("crate", "target", "cargo-home"))
                 home.mkdir(mode=0o700)
                 archive_project(crate, frozen)
@@ -488,7 +511,7 @@ def qualify(opt, sessions):
                 assert sorted(listing.decode().splitlines()) == [t + ": test" for t in tests]
                 raw = run("run-" + profile, [exe, "--test-threads", "1", "--nocapture"], clean, direct)
                 assert sorted(s.decode() for s in re.findall(rb"(?m)^test (\S+) \.\.\. ok$", raw)) == tests
-                assert b"9 passed; 0 failed; 0 ignored" in raw
+                assert b"11 passed; 0 failed; 0 ignored" in raw
                 status, unit_stdout, unit_stderr = sessions.command(
                     "unit-completion-" + profile, [exe, "--exact", named[UNIT], "--test-threads", "1", "--nocapture"],
                     clean, direct | {"GO2RUST_TEST_SUBTEST_TRACE": "completion-v1"}, stream, timeout=20, limit=32768)
@@ -531,7 +554,7 @@ def qualify(opt, sessions):
                     "unit_children_rust_raw_names": list(RAW_UNIT_CHILDREN),
                     "unit_completion_stderr_sha256": sha(unit_stderr),
                     "pointer_table_completions": table_completion}
-        state["phase"] = "five-original-queue-examples-and-original-trypeek-each-empty-clear-complete"
+        state["phase"] = "five-original-queue-examples-and-six-original-units-complete"
         print(json.dumps(state, sort_keys=True))
     finally:
         record(out, "status.json", state)
