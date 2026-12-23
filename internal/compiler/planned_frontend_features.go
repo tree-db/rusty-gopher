@@ -243,6 +243,13 @@ var plannedFrontendFeatures = [...]plannedFrontendFeature{
 			return len(c.nativeAppendFloatCalls) != 0
 		},
 	},
+	{
+		label:  nativeSHA256Feature,
+		checks: plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
+		active: func(c *Compiler, _ plannedFrontendCheck, _ *Package) bool {
+			return c.nativeSHA256 != nil
+		},
+	},
 }
 
 func (c *Compiler) plannedFrontendFeatureFor(check plannedFrontendCheck, p *Package) *plannedFrontendFeature {
