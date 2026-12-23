@@ -1,0 +1,306 @@
+#!/usr/bin/env python3
+"""Replay the one unchanged original stock strings.TestReplacer in Go and Go-free Rust."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import shutil
+import signal
+import tempfile
+import time
+
+if not __debug__:
+    raise SystemExit("external stock strings proof requires assertions")
+
+HERE = Path(__file__).resolve().parent
+BASE = runpy.run_path(str(HERE / "verify-stock-native-exp-examples.py"))
+PriorCapture, pin = BASE["Capture"], BASE["pin"]
+snapshot, restore, linked_test = BASE["snapshot"], BASE["restore"], BASE["linked_test"]
+PROFILE = BASE["PROFILE"]
+STOCK = {
+    "builder_test.go": "b325ecb13a03f946eee2c2e46990758bc3697f7a2a1310e00971ffbefb0ebdd2",
+    "clone_test.go": "974930c61c00da0896a3fe4b563e09150f5c22ddd70d76abb0d39e19a1e71298",
+    "compare_test.go": "8a5cc3d3a670760bda2b47e821aab253c72da8462478c7371f56c85452c4c78d",
+    "example_test.go": "75d45bef64d130ec3a784997b8cfbb641a6e59724a62ab5a1cde98ee578419d5",
+    "export_test.go": "d3474203bb67151bdb8de2295ea4a62be740060230cff9461719911d7e904ecd",
+    "iter_test.go": "6f9ea520a69cd1f0dba8f740a3f2261066911f2347b0cdc2e9cb903e24716f09",
+    "reader_test.go": "3f98462cae0c77b47d3d1fe0a17a5437ad05246e41f904af935adc5f9ca0a070",
+    "replace_test.go": "704176ae713bedeffd0ee6082baf75066a4170b32a6f96694b48a2ec8fdb6e35",
+    "search_test.go": "7107333dfa89c3be8ab7ad2f76d6542aecff25b745e326a7a44c82f7cea0b9c8",
+    "strings_test.go": "809f0f0981453e4c10a187a8147ced2182aab375e60cb39a03379f3d9657c6af",
+}
+PROVIDERS = {
+    "bytes/buffer.go": "4457385c174f963728d57902c5b474dacf5c2b7226f103045371a2b4cde7f119",
+    "fmt/format.go": "a668c0d6bb23f6ac929b73ef661a65be2225a9f665052a2ce02c4c58339c3335",
+    "fmt/print.go": "57250462a0d06d61f124b4530493bcdd150e9de29600bd60347e1c74457ac8a1",
+    "internal/asan/doc.go": "dfd59da21a8923944fe984eb6d64ae87ccc9eb3b9bc895240c20ec7db6115e81",
+    "internal/asan/noasan.go": "7de9002b9b667f10f43cab22616ad65348a8e35d0a1c29ef871f817c27211143",
+    "internal/testenv/exec.go": "2a28104799ef67877aed3e920c7603cc91745e556a11fd023720789e7b55192e",
+    "internal/testenv/opt.go": "20bdac693b9960c00e972f1b85b9e770c6158f194d44e396df05b2d62e314268",
+    "internal/testenv/testenv.go": "724ba6bc973d0ff254091960d5a741d970b2388b33b03f6617e4a457243ff41a",
+    "internal/testenv/testenv_notwin.go": "d01bb51ccc0613200303308fcbc6653b363731b4b17f3517d6e4ed0cace24bdd",
+    "internal/testenv/testenv_unix.go": "f96204a1c588770736dbea71cd8b9e62d6c8bf4e997859f732a9ca84d982670d",
+    "io/io.go": "3945d328a9072e4f5970b7d4bc0eb834eec29fd22889a1ed9f3fb76ad41c3274",
+    "math/rand/rand.go": "a57f58bcc4baa4ac71fb09a6f2a8ce525f6f097d7b9c7ea61f206bcfd910aa39",
+    "math/rand/rng.go": "e301d938fe5dbe4ef5ff52f31de68d2547c3ab50da5c95bb21c49ea983a817ab",
+    "strings/replace.go": "fbe8467c532ea7e5cdb848577423c4f218cbe2776907fb5c8c091006c786cdba",
+    "testing/testing.go": "bb48f8fd36ad46a7d67dfe720dd367a25cdac91739f568830d1b0863ae0255ce",
+}
+RUNTIME_HASH = "c34a4cb343019bb8f1129fcedf7bee07f5b2226c5125bd21503ac8b6704bc201"
+ROOT = "TestReplacer"
+PACKAGE = "strings_test [strings.test]"
+
+
+class ScopedCapture(PriorCapture):
+    """Inherit only the stable file receipt budget, never legacy child capture."""
+
+    def __init__(self, scratch, sessions):
+        super().__init__(scratch)
+        self.sessions = sessions
+
+    def run(self, argv, cwd, env, stem):
+        assert not stem.suffix and stem.parent.is_dir()
+        # Both streams have a strict live-byte cap. Budget for two streams,
+        # and retain space for the existing exact per-stage receipt.
+        limit = min(256 * 1024, max(0, self.remaining - 2048) // 2)
+        status, out, err = self.sessions.command(stem.name, argv, cwd, env, stem.parent,
+                                                 limit=limit, timeout=90)
+        spent = len(out) + len(err) + (stem.with_suffix(".receipt.json")).stat().st_size
+        assert spent <= self.remaining
+        self.remaining -= spent
+        self.keep(stem.with_suffix(".exit-status"), (str(status) + "\n").encode())
+        if status:
+            raise SystemExit(status if status > 0 else 128 - status)
+        return out, err
+
+
+
+def sha(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
+def record(cap, path, data):
+    cap.keep(path, (json.dumps(data, indent=2, sort_keys=True) + "\n").encode())
+
+
+def check_generated(project, originals):
+    manifest = json.loads(project[("go2rust-manifest.json",)])
+    assert manifest["schema"] == "go2rust-manifest/v1"
+    assert manifest["test_only_packages"] == [PACKAGE]
+    external = {n:r for n,r in originals.items() if n != "export_test.go"}
+    files = {r["go"]:r for r in manifest["files"]}
+    assert len(files) == len(manifest["files"]) == 9
+    assert set(files) == {"strings/" + n for n in external}
+    typed = json.loads(project[("go2rust-stock-external-strings.json",)])
+    assert typed["schema"] == "go2rust-stock-external-strings/v1"
+    assert tuple((r["go"], r["name"], r["package"], r["kind"]) for r in typed["roots"] if r["selected"]) == (
+        ("strings/replace_test.go", ROOT, PACKAGE, "unit"),
+    )
+    assert typed["checked_external_initializers"] == 53
+    assert typed["retained_eager_replacers"] == ["htmlEscaper", "htmlUnescaper", "capitalLetters"]
+    assert typed["live_table_rows"] == 75
+    assert typed["checked_variadic_copy_sites"] == 2 and typed["original_report_calls"] == 4
+    assert re.fullmatch(r"[0-9a-f]{64}", typed["ordinary_stock_dependency_sources_sha256"])
+    assert project[("Cargo.toml",)] == (b'[package]\nname = "go2rust-output"\nversion = "0.0.0"\n'
+                                        b'edition = "2021"\npublish = false\n')
+    top = project[("src","lib.rs")]
+    group = "p_" + sha(PACKAGE.encode())[:16]
+    glue = Path("src", "groups", group, "mod.rs")
+    chain = {Path("src/lib.rs"), glue} | {
+        Path(*p) for p in project if len(p)==2 and p[0]=="src" and p[1].endswith(".rs")
+    }
+    assert {Path("src/go_native_replacer_general.rs"),Path("src/go_io.rs"),
+            Path("src/go_slice.rs"),Path("src/go_string.rs")} <= chain
+    assert sha(project[("src","go_native_replacer_general.rs")]) == RUNTIME_HASH
+    assert b"#[cfg(test)]\nmod go_native_replacer_general;\n" in top
+    assert project[("src","go_string.rs")].count(b"pub(crate) fn from_vec(") == 1
+    assert top.count(f'#[cfg(test)] #[path="groups/{group}/mod.rs"] pub mod {group};'.encode()) == 1
+    aliases = {}
+    for n, original in external.items():
+        rel = "strings/" + n
+        target = Path("src", "ported", Path(rel).with_suffix(".rs"))
+        assert files[rel] == dict(go=rel, rust=target.as_posix(), package=PACKAGE, role="test", sha256=sha(original))
+        leaf = "f_" + sha(rel.encode())[:16]
+        directive = f'#[cfg(test)] #[path="../../{target.relative_to("src").as_posix()}"] mod {leaf};\n'
+        assert project[glue.parts].count(directive.encode()) == 1
+        chain.add(target)
+        aliases[glue.parent/"../.."/target.relative_to("src")] = target
+        raw = project[target.parts]
+        if n != "replace_test.go":
+            assert raw == b"// Generated by go2rust. Do not edit.\n"
+            continue
+        marker = b"#[test]\nfn g_TestReplacer() {\n"
+        assert raw.count(marker) == 1 and raw.count(b"#[test]") == 1
+        prefix, body = raw.split(marker, 1)
+        eager = re.findall(rb"pub\(crate\) static _g_stock_external_replacer_(g_\w+):", prefix)
+        assert eager == [b"g_htmlEscaper", b"g_htmlUnescaper", b"g_capitalLetters"]
+        [layout] = re.findall(rb"(?m)^struct (_g_test_record_\d+) \{", body)
+        assert len(re.findall(rb"\b" + layout + rb"\s*\{", body)) == 76
+        physical_ctor = b"crate::go_native_replacer_general::ReplacerHandle::new"
+        assert raw.count(physical_ctor) == typed["native_constructors"]
+        assert body.count(b".with_values(" + physical_ctor) == 2
+        assert body.count(b"crate::go_string::repeat(") == typed["native_repeat_calls"]
+        init_refs = [b"::" + name + b".with(|_| ());" for name in eager]
+        assert all(body.count(n)==1 for n in init_refs)
+        table_range = re.search(rb"(?m)^let _grange = \(?g_testCases\)?\.clone\(\);\n[^\n]+: for _gri in 0\.\._grange\.len\(\) \{\nlet _grvalue = _grange\.get\(_gri as usize\);\n", body)
+        assert table_range is not None
+        assert [body.index(n) for n in init_refs] == sorted(body.index(n) for n in init_refs)
+        assert all(body.index(n) < table_range.start() for n in init_refs)
+        loop = body[table_range.end():]
+        for op in (b"_g_replacer_owner.replace(_g_replacer_input)",
+                   b"crate::go_io::BytesBuffer::new();",
+                   b"_g_replacer_owner.write_string(&_g_replacer_input",
+                   b"g_buf.string()"):
+            assert loop.count(op)==1
+        assert loop.count(b".write_all(&_g_error_line)") == typed["original_report_calls"]
+        selected = group + "::" + leaf + "::g_" + ROOT
+    return chain, aliases, selected
+
+
+def qualify(args, sessions):
+    evidence = args.evidence.absolute()
+    compiler = args.binary.resolve(strict=True)
+    assert compiler.is_file() and re.fullmatch(r"[0-9a-f]{64}", args.compiler_sha)
+    with compiler.open("rb") as saved:
+        assert args.compiler_sha == hashlib.file_digest(saved,"sha256").hexdigest()
+    evidence.mkdir(mode=0o700)
+    with tempfile.TemporaryDirectory(prefix="rg-stock-strings-external-") as tmp:
+        work = Path(tmp).resolve()
+        cap = ScopedCapture(work, sessions)
+        for name in ("home","tmp","empty","tools"):
+            (work/name).mkdir(mode=0o700)
+        clean = dict(HOME=str(work/"home"), TMPDIR=str(work/"tmp"), LC_ALL="C")
+        host = clean | {"PATH":os.environ["PATH"]}
+        go, git = (shutil.which(n, path=host["PATH"]) for n in ("go","git"))
+        assert go and git
+        isolated = clean | {"PATH":str(work/"empty")}
+        go_env = host | dict(GOENV="off", GOWORK="off", GOTOOLCHAIN="local", GOPROXY="off",
+            GOSUMDB="off", GOVCS="*:off", GOOS="linux", GOARCH="amd64", GOAMD64="v1", CGO_ENABLED="0",
+            GOFLAGS="", GOEXPERIMENT="", GOMAXPROCS="2", GOTELEMETRY="off",
+            GOCACHE=str(work/"go-cache"), GOMODCACHE=str(work/"go-modcache"))
+        version, err = cap.run([go,"version"],work,go_env,evidence/"go-version")
+        assert version == b"go version go1.26.3 linux/amd64\n" and not err
+        goroot, err = cap.run([go,"env","GOROOT"],work,go_env,evidence/"go-root")
+        assert not err and goroot.endswith(b"\n")
+        original = Path(os.fsdecode(goroot[:-1])).resolve(strict=True)
+        assert original.is_dir() and not original.is_relative_to(work)
+        sources = {n:pin(original/"src"/"strings"/n,d) for n,d in STOCK.items()}
+        providers = {n:pin(original/"src"/n,d) for n,d in PROVIDERS.items()}
+        for n, data in sources.items():
+            cap.keep(evidence/(n+".source"),data)
+        for n, data in providers.items():
+            cap.keep(evidence/(n.replace("/","-")+".provider"),data)
+        sdk = work/"go-sdk"
+        shutil.copytree(original,sdk,symlinks=True)
+        go_env |= {"GOROOT":str(sdk), "PATH":str(sdk/"bin")+os.pathsep+host["PATH"]}
+        go = sdk/"bin"/"go"
+        assert go.resolve(strict=True) == go and os.access(go,os.X_OK)
+        def check_sdk():
+            for n,h in STOCK.items():
+                assert pin(sdk/"src"/"strings"/n,h) == sources[n]
+            for n,h in PROVIDERS.items():
+                assert pin(sdk/"src"/n,h) == providers[n]
+        check_sdk()
+        repo = HERE.parents[1]
+        head,tree = [cap.run([git,"--no-replace-objects","rev-parse",r],repo,host,evidence/k)[0].decode().strip()
+                     for r,k in (("HEAD","commit"),("HEAD^{tree}","tree"))]
+        assert head == os.environ.get("GITHUB_SHA",head)
+        assert all(re.fullmatch(r"[0-9a-f]{40}", x) for x in (head,tree))
+        record(cap,evidence/"provenance.json",dict(head=head,tree=tree,compiler_sha256=args.compiler_sha,
+            original_test_inputs=STOCK, provider_inputs=PROVIDERS, Go_profile=PROFILE))
+        native, emitted = work/"strings-native-test",work/"translated"
+        cap.run([go,"test","-p=1","-pgo=off","-gcflags=all=-d=variablemakethreshold=0","-c","-o",native,"strings"],
+                work,go_env,evidence/"native-build")
+        out,err = cap.run([native,"-test.run","^"+ROOT+"$","-test.v","-test.count=1"],work,isolated,evidence/"go-run")
+        assert not err and re.findall(rb"(?m)^=== RUN   (\w+)$",out) == [ROOT.encode()]
+        assert re.findall(rb"(?m)^--- PASS: (\w+) ",out) == [ROOT.encode()]
+        cap.run([compiler,"translate","--source",sdk/"src","--stock-stdlib","--package","./strings",
+                 "--tests","stock-external-unit","--stock-external-root",ROOT,"--append-profile",PROFILE,
+                 "--rust-layout","legacy","--postprocess","none","--out",emitted],work,go_env,evidence/"translate")
+        frozen = snapshot(emitted)
+        checked = evidence/"generated"
+        restore(checked,frozen)
+        assert snapshot(checked) == frozen
+        chain, aliases, test = check_generated(frozen,sources)
+        check_sdk()
+        for name in ("go-sdk","go-cache","go-modcache","translated"):
+            path = work/name
+            if path.exists():
+                shutil.rmtree(path)
+            assert not path.exists()
+        native.unlink()
+        assert not native.exists()
+        home = Path(os.environ.get("RUSTUP_HOME",str(Path(os.environ["HOME"])/".rustup")))
+        assert home.is_absolute()
+        sysroot = (home/"toolchains"/"1.93.1-x86_64-unknown-linux-gnu").resolve(strict=True)
+        sysbin = (sysroot/"bin").resolve(strict=True)
+        tools = work/"tools"
+        for name in ("cargo","rustc","rustdoc"):
+            real = (sysbin/name).resolve(strict=True)
+            assert real == sysbin/name and real.is_file() and os.access(real,os.X_OK)
+            (tools/name).symlink_to(real)
+        for name in ("cc","gcc","ar","as","ld"):
+            tool = shutil.which(name,path=host["PATH"])
+            assert tool
+            (tools/name).symlink_to(Path(tool).resolve(strict=True))
+        rust = clean | dict(PATH=str(tools), CARGO_NET_OFFLINE="true", CARGO_BUILD_JOBS="2", CARGO_INCREMENTAL="0")
+        assert not shutil.which("go",path=rust["PATH"]) and not shutil.which("go",path=isolated["PATH"])
+        out,err = cap.run([tools/"rustc","--print","sysroot"],work,rust,evidence/"rust-sysroot")
+        assert not err and Path(out.decode().strip()).resolve(strict=True) == sysroot
+        for n in ("cargo","rustc"):
+            out,err = cap.run([tools/n,"--version"],work,rust,evidence/(n+"-version"))
+            assert not err and out.startswith((n+" 1.93.1 ").encode())
+        for level in ("debug","release"):
+            crate,target,cargo_home = (work/(level+"-"+n) for n in ("crate","target","cargo"))
+            cargo_home.mkdir(mode=0o700)
+            restore(crate,frozen)
+            proof = evidence/level
+            proof.mkdir(mode=0o700)
+            flags = ["--release"] if level == "release" else []
+            out,_ = cap.run([tools/"cargo","test","--no-run","--lib","--offline","--locked",
+                              "--message-format=json",*flags],crate,rust | {
+                                 "CARGO_HOME":str(cargo_home),"CARGO_TARGET_DIR":str(target),
+                              },proof/"build")
+            binary,deps,linked = linked_test(out,target,level,crate,frozen,chain,aliases)
+            cap.keep(proof/"rustc-dep-info.txt",deps)
+            out,err = cap.run([binary,"--list","--format","terse"],work,isolated,proof/"list")
+            assert not err and out == (test+": test\n").encode()
+            out,err = cap.run([binary,"--exact",test,"--test-threads","1","--nocapture"],work,isolated,proof/"run")
+            assert not err and b"1 passed; 0 failed" in out
+            assert re.findall(rb"(?m)^test (.+) \.\.\. ok$",out)==[test.encode()]
+            assert snapshot(crate) == snapshot(checked) == frozen
+            record(cap,proof/"receipt.json",dict(exact_root=test,linked=linked,dep_sha256=sha(deps),
+                private_GOROOT_and_Go_cache_retired=True, direct_path_has_no_Go=True))
+        record(cap,evidence/"result.json",dict(unchanged_original=[ROOT], table_rows=75,
+            native_debug_release_pass=True, original_package_whole=False,
+            authored_coverage_credit=0, fixed_go_testdir_credit=0))
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--binary", required=True, type=Path)
+    cli.add_argument("--compiler-sha", required=True)
+    cli.add_argument("--evidence", required=True, type=Path)
+    cli.add_argument("--cleanup-marker", required=True, type=Path)
+    args = cli.parse_args()
+    marker = args.cleanup_marker.absolute()
+    assert marker.parent.resolve(strict=True) == marker.parent
+    assert marker.parent != args.evidence.absolute() and args.evidence.absolute() not in marker.parents
+    assert not marker.exists() and not marker.is_symlink()
+    custody = runpy.run_path(str(HERE/"private-replay-sessions.py"))
+    sessions = custody["ProcessSessions"]()
+    sessions.deadline = min(sessions.deadline, time.monotonic()+330)
+    previous = signal.signal(signal.SIGTERM,sessions.request_stop)
+    try:
+        qualify(args,sessions)
+    finally:
+        signal.signal(signal.SIGTERM,previous)
+        if not sessions.active and not sessions.interrupted:
+            custody["put"](marker.parent,marker.name,custody["CHILD_SESSIONS_REAPED"])
+
+
+if __name__ == "__main__":
+    main()
