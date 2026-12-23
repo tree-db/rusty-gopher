@@ -96,6 +96,8 @@ func TestRoot(t *testing.T) {
 		{"write", "for i:=0;", "bases[0][0]=5; for i:=0;"},
 		{"row-alias", "for i:=0;", "_=bases[0][:]; for i:=0;"},
 		{"unproved-sign", "return false", "return Signbit(x)"},
+		{"unprepared-logarithm", "Pow(bases[i][0], bases[i][1])", "Log2(bases[i][0])"},
+		{"orphan-logarithm-peer", "if got:=Pow", "x := Ldexp(1, 2); _=x; if got:=Pow"},
 		{"unprepared-hyperbolic", "Pow(bases[i][0], bases[i][1])", "Cosh(bases[i][0])"},
 		{"live-bitcast-global-read", "bases = [][2]float64{{1, 2}", "bases = [][2]float64{{omittedFloatBits, 2}"},
 		{"unproved-global-read", "var omittedFloatBits = Float64frombits(0xfff8000000000000)", "var omittedFloatBits = warm()\nfunc warm() float64 { return 1 }"},
