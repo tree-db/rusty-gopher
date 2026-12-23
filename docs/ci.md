@@ -8,6 +8,15 @@ Core uses three concurrent jobs. The first runs first-party Go build, vet and te
 
 For how to attribute and handle an existing finding without waiving a required check, see [Review triage](review-triage.md).
 
+### Official originals
+
+`Official Go originals and generated Rust` remains the check name for the existing path-filtered Official workflow. One job preserves the fixed manifests and archive; a second runs the required original and supplemental replays. A third runs only when a prior same-repository branch selector or manual opt-in selects at least one stock scope. That separation gives the optional original suites their own job budget without changing any existing test, proof predicate, archive name, or retention rule. The standalone probe-only manual mode is unchanged.
+
+The final check verifies that the expected jobs succeeded on the exact event commit and tree and independently built identical compiler bytes. It treats a selected-but-skipped, failed, cancelled, missing, or stale job as a failure. It accepts an optional skip only if no existing stock selector requested it. The checker and its reviewed step ledger are explicit workflow inputs; `python3 -IB tooling/ci/check_official_shard_topology.py self-test` validates the topology and rejects invalid gate outcomes without running a compiler or original workload. Review and update the exact step ledger alongside any later deliberate replay or archive edit.
+
+For CI timing, compare workflow creation-to-final success, each job’s creation-to-start queue and start-to-finish time, and total eligible runner seconds. The split adds a concurrent translator build on ordinary changed-source pull requests and another only on selected scopes. No runtime test or review is waived based on timing.
+
+
 On Ubuntu/Linux AMD64, `actions/setup-go` installs Go **1.26.3** and restores the Go build/module cache; rustup installs **1.93.1** with its actual Cargo and rustfmt. A cache miss is valid. Official actions are pinned to full commits and run with a read-only contents token. Checkout credentials are not persisted. There are no publish steps, deployment credentials, or `pull_request_target` jobs. The review, source checkout and dependencies are separate from execution.
 
 ## Fast feedback
