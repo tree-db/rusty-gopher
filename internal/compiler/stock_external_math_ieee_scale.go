@@ -2,7 +2,9 @@ package compiler
 
 import (
 	"go/ast"
+	"go/constant"
 	"go/types"
+	"math"
 )
 
 // Admit the same canonical binary64 scaling functions as the direct native
@@ -17,15 +19,40 @@ func (q *stockExternalMathPlan) noteStockExternalScaleCall(c *Compiler, call *as
 		len(call.Args) != sig.Params().Len() {
 		return false
 	}
-	if f.Name() == "Ldexp" {
+	if f.Name() == "Copysign" {
+		if !externalMathGoSignature(f, []types.BasicKind{types.Float64, types.Float64}, types.Float64) {
+			return false
+		}
+		// Only a proved numeric constant sign is needed by the unchanged
+		// selected unit. Do not widen arbitrary retained NaN bit exposure.
+		v := q.pkg.Info.Types[ast.Unparen(call.Args[1])].Value
+		if v == nil || (v.Kind() != constant.Int && v.Kind() != constant.Float) {
+			return false
+		}
+		sign, _ := constant.Float64Val(v)
+		if math.IsNaN(sign) || math.IsInf(sign, 0) {
+			return false
+		}
+	} else if f.Name() == "Ldexp" {
 		if !externalMathGoSignature(f, []types.BasicKind{types.Float64, types.Int}, types.Float64) {
 			return false
 		}
-	} else if f.Name() != "Frexp" || sig.Params().Len() != 1 || sig.Results().Len() != 2 ||
-		!types.Identical(sig.Params().At(0).Type(), types.Typ[types.Float64]) ||
-		!types.Identical(sig.Results().At(0).Type(), types.Typ[types.Float64]) ||
-		!types.Identical(sig.Results().At(1).Type(), types.Typ[types.Int]) {
-		return false
+	} else {
+		var second types.Type
+		switch f.Name() {
+		case "Frexp":
+			second = types.Typ[types.Int]
+		case "Modf":
+			second = types.Typ[types.Float64]
+		default:
+			return false
+		}
+		if sig.Params().Len() != 1 || sig.Results().Len() != 2 ||
+			!types.Identical(sig.Params().At(0).Type(), types.Typ[types.Float64]) ||
+			!types.Identical(sig.Results().At(0).Type(), types.Typ[types.Float64]) ||
+			!types.Identical(sig.Results().At(1).Type(), second) {
+			return false
+		}
 	}
 	q.scaleCalls[call] = f
 	return true

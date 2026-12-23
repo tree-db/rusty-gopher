@@ -8,8 +8,10 @@ from pathlib import Path
 import re
 import runpy
 import shutil
+import signal
 import stat
 import tempfile
+import time
 
 if not __debug__:
     raise SystemExit("external stock math proof requires assertions")
@@ -130,6 +132,20 @@ SCOPES = {
         "adapters":{"math.Copysign"},
         "helpers":("g_alike","g_tolerance","g_veryclose"),"leaves":SCALE_RUNTIME_LEAVES,
     },
+    "TestCopysign": {
+        "tables": [("vf",10,1),("copysign",10,1),("vfcopysignSC",3,1),("copysignSC",3,1)],
+        "rows": {"ordinary":20,"special":3},
+        "operation":"Copysign","calls":3,"peers":0,"float_formats":9,
+        "adapters":set(),
+        "helpers":("g_alike",),"leaves":SCALE_RUNTIME_LEAVES,
+    },
+    "TestModf": {
+        "tables": [("vf",10,1),("modf",10,2),("vfmodfSC",4,1),("modfSC",4,2)],
+        "rows": {"ordinary":10,"special":4,"result_columns":2},
+        "operation":"Modf","calls":2,"peers":0,"float_formats":10,
+        "adapters":{"math.Copysign"},
+        "helpers":("g_alike","g_tolerance","g_veryclose"),"leaves":SCALE_RUNTIME_LEAVES,
+    },
     "TestLgamma": {
         "tables": [("vf",10,1),("lgamma",10,2),("vflgammaSC",7,1),("lgammaSC",7,2)],
         "rows": {"ordinary":10,"special":7,"result_columns":2},
@@ -180,7 +196,7 @@ def original_selection(data, stock, root):
     gamma = root == "TestGamma"
     lgamma = root == "TestLgamma"
     bessel = scope.get("bessel", False)
-    scale = root in ("TestFrexp", "TestLdexp")
+    scale = root in ("TestFrexp", "TestLdexp", "TestModf", "TestCopysign")
     erf_family = root in ("TestErf", "TestErfc")
     cpu_owned = power or gamma or erf_family
     log_variant = not (cpu_owned or lgamma or bessel or scale)
@@ -272,9 +288,15 @@ def original_selection(data, stock, root):
             assert leaf_source.count(b"pub struct g_fi {") == 1
         elif scale:
             call = b"crate::go_ieee_scalar::" + scope["operation"].lower().encode() + b"("
-            assert body.count(b".g_f") == body.count(b".g_i") == scope["calls"] * 2
-            assert leaf_source.count(b"pub struct g_fi {") == 1
-            assert body.count(b"let _g_ieee_second = ") == (scope["calls"] if root == "TestLdexp" else 0)
+            if root in ("TestModf", "TestCopysign"):
+                assert b"pub struct g_fi {" not in leaf_source
+            else:
+                assert body.count(b".g_f") == body.count(b".g_i") == scope["calls"] * 2
+                assert leaf_source.count(b"pub struct g_fi {") == 1
+            assert body.count(b"let _g_ieee_second = ") == (scope["calls"] if root in ("TestLdexp", "TestCopysign") else 0)
+            if root == "TestCopysign":
+                assert body.count(b"let _g_ieee_second = f64::from_bits(0xbff0000000000000_u64);") == 2
+                assert body.count(b"let _g_ieee_second = f64::from_bits(0x3ff0000000000000_u64);") == 1
         else:
             call = b"crate::go_native_log_variants::" + scope["operation"].lower().encode() + b"("
         assert body.count(call) == scope["calls"]
@@ -317,12 +339,31 @@ def snapshot_for_root(project, root):
     return frozen | {("licenses",ERF_NOTICE):raw}
 
 
-def main():
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--binary", type=Path, required=True)
-    p.add_argument("--evidence", type=Path, required=True)
-    p.add_argument("--root", choices=tuple(SCOPES), default="TestPow")
-    args = p.parse_args()
+class OwnedScaleCapture(Capture):
+    """Inherit only the stable file receipt budget, never legacy child capture."""
+
+    def __init__(self, scratch, sessions):
+        super().__init__(scratch)
+        self.sessions = sessions
+
+    def run(self, argv, cwd, env, stem):
+        assert not stem.suffix and stem.parent.is_dir()
+        # Both streams have a strict live-byte cap. Budget for two streams,
+        # and retain space for the existing exact per-stage receipt.
+        limit = min(256 * 1024, max(0, self.remaining - 2048) // 2)
+        status, out, err = self.sessions.command(stem.name, argv, cwd, env, stem.parent,
+                                                 limit=limit, timeout=90)
+        spent = len(out) + len(err) + (stem.with_suffix(".receipt.json")).stat().st_size
+        assert spent <= self.remaining
+        self.remaining -= spent
+        self.keep(stem.with_suffix(".exit-status"), (str(status) + "\n").encode())
+        if status:
+            raise SystemExit(status if status > 0 else 128 - status)
+        return out, err
+
+
+
+def qualify(args, capture):
     evidence, compiler = args.evidence.resolve(), args.binary.resolve(strict=True)
     root = args.root
     scope = SCOPES[root]
@@ -330,7 +371,7 @@ def main():
     evidence.mkdir(mode=0o700)
     with tempfile.TemporaryDirectory(prefix="rg-stock-unit-math-") as tmp:
         work = Path(tmp).resolve()
-        cap = Capture(work)
+        cap = capture(work)
         for n in ("home","tmp","empty","tools"):
             (work/n).mkdir(mode=0o700)
         clean = dict(HOME=str(work/"home"),TMPDIR=str(work/"tmp"),LC_ALL="C")
@@ -352,7 +393,9 @@ def main():
         for n, body in inputs.items():
             cap.keep(evidence/(n+".source"),body)
         provider_pins = (LGAMMA_PROVIDER if root == "TestLgamma" else BESSEL_PINS if scope.get("bessel")
-                         else SCALE_PINS if root in ("TestFrexp", "TestLdexp") else {})
+                         else SCALE_PINS if root in ("TestFrexp", "TestLdexp", "TestCopysign") else {})
+        if root == "TestModf":
+            provider_pins = SCALE_PINS | {"modf.go": "03f1cdef8c6a368d60a88a90edf5e0b1720f3789a068a6b74b840c28c9bb037d"}
         provider_inputs = {n:pin(original/"src"/"math"/n,h) for n,h in provider_pins.items()}
         for n, raw in provider_inputs.items():
             cap.keep(evidence/(n+".provider"),raw)
@@ -458,6 +501,41 @@ def main():
         else:
             result["scope_rows"] = scope["rows"]
         receipt(cap,evidence/"result.json",result)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--binary", type=Path, required=True)
+    p.add_argument("--evidence", type=Path, required=True)
+    p.add_argument("--root", choices=tuple(SCOPES), default="TestPow")
+    p.add_argument("--cleanup-marker", type=Path)
+    args = p.parse_args()
+    # Old external unit invocations retain their existing path. The two
+    # newly qualified roots require live private output and group custody.
+    if args.root not in ("TestModf", "TestCopysign"):
+        if args.cleanup_marker is not None:
+            p.error("cleanup-marker is only for selected Modf/Copysign")
+        qualify(args, Capture)
+        return
+    if args.cleanup_marker is None:
+        p.error("Modf/Copysign requires a private cleanup-marker")
+    marker = args.cleanup_marker.absolute()
+    assert marker.parent.resolve(strict=True) == marker.parent
+    assert marker.parent != args.evidence.absolute() and args.evidence.absolute() not in marker.parents
+    assert not marker.exists() and not marker.is_symlink()
+    helper = HERE / "private-replay-sessions.py"
+    pin(helper, "90589a16701b003d5325701d1a5f8d5533c8ca418546964d96735fa36ef00aa6")
+    custody = runpy.run_path(str(helper))
+    sessions = custody["ProcessSessions"]()
+    # External workflow allows 390s including group cleanup and receipt.
+    sessions.deadline = min(sessions.deadline, time.monotonic() + 330)
+    previous = signal.signal(signal.SIGTERM, sessions.request_stop)
+    try:
+        qualify(args, lambda work: OwnedScaleCapture(work, sessions))
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+        if not sessions.active and not sessions.interrupted:
+            custody["put"](marker.parent, marker.name, custody["CHILD_SESSIONS_REAPED"])
 
 
 if __name__ == "__main__":
