@@ -41,6 +41,8 @@ type stockExternalMathPlan struct {
 	keptRowTypes map[*ast.TypeSpec]bool
 	lgammaCalls map[*ast.CallExpr]*types.Func
 	lgamma *stockExternalMathLgamma
+	scaleOperation string
+	scaleCalls map[*ast.CallExpr]*types.Func
 	logCalls map[*ast.CallExpr]*types.Func
 	logPeers map[*ast.CallExpr]*types.Func
 }
@@ -71,6 +73,7 @@ func (c *Compiler) planStockExternalMath(p *Package, stock *types.Package, root 
 		besselCalls: map[*ast.CallExpr]*types.Func{},
 		scalarRecords: map[*types.Named]*ast.TypeSpec{}, keptRowTypes: map[*ast.TypeSpec]bool{},
 		lgammaCalls: map[*ast.CallExpr]*types.Func{},
+		scaleCalls: map[*ast.CallExpr]*types.Func{},
 		logCalls: map[*ast.CallExpr]*types.Func{}, logPeers: map[*ast.CallExpr]*types.Func{},
 	}
 	vars := map[*types.Var]*ast.ValueSpec{}
@@ -218,6 +221,9 @@ func (c *Compiler) planStockExternalMath(p *Package, stock *types.Package, root 
 					} else if fn == root && out.besselOp != "" && f.Name() == "Inf" &&
 						externalMathGoSignature(f, []types.BasicKind{types.Int}, types.Float64) {
 						// Stock scalar comparison peer of an already checked family.
+					} else if fn == root && out.noteStockExternalScaleCall(c, x, f) {
+						// Retain the actual typed binary64 scaling call. The
+						// complete census distinguishes Ldexp-only from a Log2 peer.
 					} else if fn == root && out.noteStockExternalLogCall(c, x, f) {
 						// Checked stateless logarithms and their exact scalar peers.
 					} else if f.Name() == "Signbit" && externalMathGoSignature(f, []types.BasicKind{types.Float64}, types.Bool) &&
@@ -314,7 +320,7 @@ func (c *Compiler) planStockExternalMath(p *Package, stock *types.Package, root 
 			}
 		}
 	}
-	if len(out.order) != len(out.tables) || !out.completeStockExternalMathFamily() {
+	if len(out.order) != len(out.tables) || !out.classifyStockExternalScale() || !out.completeStockExternalMathFamily() {
 		return nil, externalMathError(root, "incomplete initialized binary64 operation and table graph")
 	}
 	return out, nil

@@ -8,6 +8,7 @@ import (
 )
 
 type stockASCIIRuneMapExample struct {
+	root  *ast.FuncDecl
 	decl  *ast.AssignStmt
 	local *types.Var
 	call  *ast.CallExpr
@@ -56,5 +57,21 @@ func (c *Compiler) planStockASCIIRuneMapExample(p *Package, root *ast.FuncDecl, 
 	if !ok || !pinnedNativeASCIIRuneMapUTF8(c.heapGoRoot) {
 		return nil
 	}
-	return &stockASCIIRuneMapExample{decl: decl, local: local, call: call, table: table}
+	return &stockASCIIRuneMapExample{root: root, decl: decl, local: local, call: call, table: table}
+}
+
+// The base string layout needs the owned-byte constructor only if a
+// selected Map site was emitted. Shared storage already defines it.
+func (c *Compiler) usedStockASCIIRuneMap() bool {
+	q := c.stockByteReplacerExample
+	return q != nil && q.ascii != nil && q.ascii.used
+}
+
+// This single declaration is the previously proved immutable byte table,
+// not an ordinary local closure. No other use gets the exception: the
+// same selected root's plan has already checked the sole typed Map use.
+func (e Emitter) stockASCIIRuneMapDeclaration(root *ast.FuncDecl, decl *ast.AssignStmt) bool {
+	q := e.c.stockByteReplacerExample
+	return e.example && root != nil && decl != nil && q != nil && q.pkg == e.p &&
+		q.ascii != nil && q.ascii.root == root && q.ascii.decl == decl
 }

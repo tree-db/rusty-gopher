@@ -20,11 +20,6 @@ func (q *stockExternalMathPlan) noteStockExternalLogCall(c *Compiler, n *ast.Cal
 			q.logPeers[n] = f
 			return true
 		}
-	case "Ldexp":
-		if externalMathGoSignature(f, []types.BasicKind{types.Float64, types.Int}, types.Float64) {
-			q.logPeers[n] = f
-			return true
-		}
 	case "Log10", "Log2", "Logb":
 		if !externalMathGoSignature(f, []types.BasicKind{types.Float64}, types.Float64) ||
 			c == nil || !c.standardMathPredicates || c.heapProfileName != heapMode {
@@ -48,6 +43,11 @@ func (q *stockExternalMathPlan) noteStockExternalLogCall(c *Compiler, n *ast.Cal
 }
 
 func (q *stockExternalMathPlan) completeStockExternalMathFamily() bool {
+	if len(q.scaleCalls) != 0 {
+		return q.scaleOperation != "" && q.gamma == nil && len(q.erfs) == 0 &&
+			len(q.besselCalls) == 0 && len(q.powers) == 0 && len(q.lgammaCalls) == 0 &&
+			len(q.logCalls) == 0 && len(q.logPeers) == 0
+	}
 	if len(q.lgammaCalls) != 0 {
 		return q.gamma == nil && len(q.erfs) == 0 && len(q.besselCalls) == 0 && len(q.powers) == 0 && len(q.logCalls) == 0 && len(q.logPeers) == 0
 	}

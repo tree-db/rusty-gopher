@@ -227,6 +227,10 @@ def selected_project(files, module, source, name, expected, sites, family, label
             assert top.count(b"#[cfg(test)]\nmod go_native_ascii_rune_map;\n") == 1
             stock = HERE.parents[1] / "internal/compiler/runtime"
             assert files[("src","go_native_ascii_rune_map.rs")] == pin(stock/"go_native_ascii_rune_map.rs")
+            string_source = files[("src", "go_string.rs")]
+            assert string_source.count(b"pub(crate) fn from_vec(") == 1
+            if label == "map":
+                assert b"pub struct Str(Rc<Vec<u8>>);" in string_source
             assert sha(files[("LICENSE-Go",)]) == PINS["LICENSE"]
         else:
             check_scalar_runtime(files, top)
