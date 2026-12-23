@@ -57,6 +57,62 @@ func (c *Compiler) collectLocalBuilderFormats() {
 }
 
 func (e Emitter) planLocalBuilderFormats(fn *ast.FuncDecl) {
+	for stmt, plan := range e.checkedLocalBuilderFormats(fn, false) {
+		if e.c.localBuilderFormats == nil {
+			e.c.localBuilderFormats = make(map[*ast.ExprStmt]localBuilderFormat)
+		}
+		e.c.localBuilderFormats[stmt] = plan
+	}
+}
+
+// The numeric extension is prepared per exact concrete emitter so one typed
+// generic AST may use different scalar carriers in separately emitted bodies.
+// Preparing it does not install a global site or activate the stock runtime.
+func (e Emitter) prepareConcreteLocalBuilderFormats(fn *ast.FuncDecl) map[*ast.ExprStmt]localBuilderFormat {
+	if fn == nil || fn.Body == nil || e.c == nil || e.p == nil || e.p.Info == nil ||
+		!e.c.standardFmtErrors || e.p.rebuiltFmt != nil ||
+		e.c.pkgs["fmt"] != nil || e.c.pkgs["strings"] != nil || e.c.pkgs["io"] != nil {
+		return nil
+	}
+	return e.checkedLocalBuilderFormats(fn, true)
+}
+
+func (e Emitter) localBuilderScalarFormatType(x ast.Expr) *types.Basic {
+	t := e.actualType(e.p.Info.TypeOf(x))
+	if t == nil {
+		return nil
+	}
+	b, _ := types.Unalias(types.Default(t)).(*types.Basic)
+	if b == nil {
+		return nil
+	}
+	switch b.Kind() {
+	case types.String, types.Int, types.Uint8:
+		return types.Typ[b.Kind()]
+	}
+	return nil
+}
+
+func localBuilderDirectWrite(call *ast.CallExpr, method string, sig *types.Signature, parents map[ast.Node]ast.Node) bool {
+	if sig.Variadic() || call.Ellipsis.IsValid() || len(call.Args) != 1 || sig.Params().Len() != 1 {
+		return false
+	}
+	stmt, _ := lexicalOwnedOuter(parents, call).(*ast.ExprStmt)
+	if stmt == nil || ast.Unparen(stmt.X) != call {
+		return false
+	}
+	p, r := sig.Params().At(0).Type(), sig.Results()
+	switch method {
+	case "WriteByte":
+		return types.Identical(p, types.Typ[types.Byte]) && r.Len() == 1 && goError(r.At(0).Type())
+	case "WriteString":
+		return types.Identical(p, types.Typ[types.String]) && r.Len() == 2 &&
+			types.Identical(r.At(0).Type(), types.Typ[types.Int]) && goError(r.At(1).Type())
+	}
+	return false
+}
+
+func (e Emitter) checkedLocalBuilderFormats(fn *ast.FuncDecl, concreteScalars bool) map[*ast.ExprStmt]localBuilderFormat {
 	owners := map[*types.Var]bool{}
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		switch x := n.(type) {
@@ -82,7 +138,11 @@ func (e Emitter) planLocalBuilderFormats(fn *ast.FuncDecl) {
 		return true
 	})
 	if len(owners) == 0 {
-		return
+		return nil
+	}
+	var parents map[ast.Node]ast.Node
+	if concreteScalars {
+		parents = lexicalOwnedNodes(fn.Body)
 	}
 	local := func(x ast.Expr) (*ast.Ident, *types.Var) {
 		id, _ := ast.Unparen(x).(*ast.Ident)
@@ -119,8 +179,11 @@ func (e Emitter) planLocalBuilderFormats(fn *ast.FuncDecl) {
 			var value ast.Expr
 			switch {
 			case len(call.Args) == 2 && stockLocalBuilderFprint(f):
-				plan.typ = types.Typ[types.String]
 				value = call.Args[1]
+				plan.typ = types.Typ[types.String]
+				if concreteScalars {
+					plan.typ = e.localBuilderScalarFormatType(value)
+				}
 			case len(call.Args) == 3 && freshBufferFprintfIdentity(f):
 				format := e.p.Info.Types[ast.Unparen(call.Args[1])].Value
 				if format == nil || format.Kind() != constant.String {
@@ -144,6 +207,9 @@ func (e Emitter) planLocalBuilderFormats(fn *ast.FuncDecl) {
 				break
 			}
 			t := e.p.Info.TypeOf(value)
+			if concreteScalars {
+				t = e.actualType(t)
+			}
 			if t == nil || !types.Identical(types.Default(t), plan.typ) {
 				break
 			}
@@ -151,8 +217,8 @@ func (e Emitter) planLocalBuilderFormats(fn *ast.FuncDecl) {
 			allowed[id], sites[x] = true, plan
 		case *ast.CallExpr:
 			s, ok := ast.Unparen(x.Fun).(*ast.SelectorExpr)
-			if !ok || x.Ellipsis.IsValid() || len(x.Args) != 0 ||
-				s.Sel.Name != "String" && s.Sel.Name != "Len" {
+			if !ok || x.Ellipsis.IsValid() ||
+				!concreteScalars && (len(x.Args) != 0 || s.Sel.Name != "String" && s.Sel.Name != "Len") {
 				break
 			}
 			id, v := local(s.X)
@@ -162,14 +228,27 @@ func (e Emitter) planLocalBuilderFormats(fn *ast.FuncDecl) {
 				break
 			}
 			sig := sel.Obj().Type().(*types.Signature)
-			if sig.Recv() != nil && e.readerKind(sig.Recv().Type()) == stringBuilder {
+			if sig.Recv() == nil || e.readerKind(sig.Recv().Type()) != stringBuilder {
+				break
+			}
+			if !concreteScalars {
+				allowed[id] = true
+				break
+			}
+			recv, direct := types.Unalias(sig.Recv().Type()).(*types.Pointer)
+			if !direct || !types.Identical(recv.Elem(), v.Type()) || !types.Identical(sel.Recv(), v.Type()) {
+				break
+			}
+			method := sel.Obj().Name()
+			if len(x.Args) == 0 && (method == "String" || method == "Len") ||
+				localBuilderDirectWrite(x, method, sig, parents) {
 				allowed[id] = true
 			}
 		}
 		return true
 	})
 	if len(sites) == 0 {
-		return
+		return nil
 	}
 	// Every read of the owner must be one of the proven direct calls.
 	// This also sees uses skipped in deferred work and closures, so no
@@ -185,13 +264,11 @@ func (e Emitter) planLocalBuilderFormats(fn *ast.FuncDecl) {
 		return true
 	})
 	for stmt, plan := range sites {
-		if !escaped[plan.owner] {
-			if e.c.localBuilderFormats == nil {
-				e.c.localBuilderFormats = make(map[*ast.ExprStmt]localBuilderFormat)
-			}
-			e.c.localBuilderFormats[stmt] = plan
+		if escaped[plan.owner] {
+			delete(sites, stmt)
 		}
 	}
+	return sites
 }
 
 func (e Emitter) emitLocalBuilderFormat(s *ast.ExprStmt) string {
@@ -199,6 +276,10 @@ func (e Emitter) emitLocalBuilderFormat(s *ast.ExprStmt) string {
 	if !ok {
 		return ""
 	}
+	return e.emitCheckedLocalBuilderFormat(s, p)
+}
+
+func (e Emitter) emitCheckedLocalBuilderFormat(s *ast.ExprStmt, p localBuilderFormat) string {
 	if e.c.stdlibCallAudit != nil {
 		e.reject(s, "local strings.Builder fmt write has no full stdlib adapter catalog entry")
 	}
@@ -206,7 +287,7 @@ func (e Emitter) emitLocalBuilderFormat(s *ast.ExprStmt) string {
 	e.markStreamIO(stringBuilder)
 	e.c.usesStringBuilderText = true
 	value := e.eval(p.value, p.typ)
-	if p.typ.Kind() == types.Int {
+	if p.typ.Kind() == types.Int || p.typ.Kind() == types.Uint8 {
 		value = "crate::go_string::display(" + value + ")"
 	}
 	// The exact receiver reference and constant format have no effects.

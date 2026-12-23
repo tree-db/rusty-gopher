@@ -101,6 +101,9 @@ func (c *Compiler) collectRecords() {
 					if !ok || t.TypeParams == nil || t.Name.Name == "_" {
 						continue
 					}
+					if q := c.closedSharedValueUnit; q != nil && q.decl == t {
+						continue
+					}
 					if c.closedBinaryNamed != nil && c.closedBinaryNamed.decls[t] != nil {
 						continue
 					}
