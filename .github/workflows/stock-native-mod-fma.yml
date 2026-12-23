@@ -88,7 +88,7 @@ jobs:
           7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
           0f793f3d2867053edefdf8c53ea47433a4529fba08a519a8bbf409d470be99fa  scripts/verify/verify-stock-append-float.py
           9507669c772c0201b00a08506b61579b58c9701664a4c416ebbed833394a5889  scripts/verify/verify-stock-immediate-fresh-receiver.py
-          0a7de395d5728bcb33fcb0186f2d04c8b42498f4398f6c7e474b680f302d1796  scripts/verify/verify-stock-native-mod-fma.py
+          e6db41166c03619a2f80b42d3fa8f90dde35967fc531d87c1ffbe2c4defce5f3  scripts/verify/verify-stock-native-mod-fma.py
           74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
           e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
           PINS

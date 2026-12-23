@@ -261,8 +261,14 @@ def main():
         assert not err
         root = Path(out.decode().strip()).resolve(strict=True)
         inputs = {n: pin(root / n, h) for n, h in PINS.items()}
+        # Keep the authenticated path, not its basename: math and math/bits
+        # both contain a distinct bits.go in this real provider graph.
         for n, raw in inputs.items():
-            cap.keep(evidence / ("stock-" + Path(n).name + ".source"), raw)
+            relative = Path(n)
+            assert not relative.is_absolute() and ".." not in relative.parts and relative.parts
+            target = evidence / "stock-sources" / relative
+            target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            cap.keep(target, raw)
         # Use only the provider already installed by the repository toolchain
         # action. Invoking a rustup proxy can install into the private HOME.
         configured = os.environ.get("RUSTUP_HOME")
