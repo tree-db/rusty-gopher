@@ -16,10 +16,10 @@ import (
 	"testing"
 )
 
-func typecheckInitialBufferGrow(t *testing.T, source string) (*ast.File, *types.Info) {
+func typecheckInitialBufferGrow(t *testing.T, source string) (*ast.File, *types.Info, *token.FileSet, *types.Package) {
 	t.Helper()
 	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, "example_test.go", source, 0)
+	f, err := parser.ParseFile(fset, "example_test.go", source, parser.ParseComments)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,10 +30,11 @@ func typecheckInitialBufferGrow(t *testing.T, source string) (*ast.File, *types.
 		Selections: make(map[*ast.SelectorExpr]*types.Selection),
 	}
 	cfg := &types.Config{Importer: importer.Default()}
-	if _, err := cfg.Check("example.local/buffergrow", fset, []*ast.File{f}, meta); err != nil {
+	pkg, err := cfg.Check("example.local/buffergrow", fset, []*ast.File{f}, meta)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return f, meta
+	return f, meta, fset, pkg
 }
 
 func TestInitialByteBufferGrowPinnedStockShape(t *testing.T) {
@@ -51,7 +52,7 @@ func TestInitialByteBufferGrowPinnedStockShape(t *testing.T) {
 	if err != nil || len(data) != size || fmt.Sprintf("%x", sha256.Sum256(data)) != want {
 		t.Fatalf("wrong exact Go bytes example file: %d bytes, %v", len(data), err)
 	}
-	src, info := typecheckInitialBufferGrow(t, string(data))
+	src, info, fset, pkg := typecheckInitialBufferGrow(t, string(data))
 	for _, d := range src.Decls {
 		f, _ := d.(*ast.FuncDecl)
 		if f == nil || f.Name.Name != "ExampleBuffer_Grow" {
@@ -61,10 +62,35 @@ func TestInitialByteBufferGrowPinnedStockShape(t *testing.T) {
 		if len(growth) != 1 {
 			t.Fatalf("wrong stock growth site: %d", len(growth))
 		}
+		// Use the original declaration's objects and exact body within
+		// the selected compiler metadata view, without running the Example.
+		selected := *src
+		selected.Decls = []ast.Decl{f}
+		p := &Package{GoPackage: GoPackage{ImportPath: pkg.Path()}, Type: pkg, Info: info, Files: []*ast.File{&selected}}
+		c := &Compiler{fs: fset, pkgs: map[string]*Package{pkg.Path(): p},
+			heapProfileName: heapMode, heapClasses: "checked metadata only"}
+		c.collectInitialByteBufferGrow(false)
+		if len(c.initialByteBufferGrowCalls) != 0 {
+			t.Fatal("production pass claimed a test declaration")
+		}
+		c.collectTestExamples()
+		if len(c.testExamples) != 1 {
+			t.Fatal("the selected original must be registered before its Grow pass")
+		}
+		c.collectInitialByteBufferGrow(true)
 		for site, proof := range growth {
 			view := initialByteBufferGrowExampleView(info, f, site, proof)
 			if proof.count != 64 || view == nil || len(view.formats) != 1 {
 				t.Fatal("original needs one retained header observed through its sole quote")
+			}
+			if c.initialByteBufferGrowCalls[site].owner != proof.owner || !c.localTestBufferReads[view.view] ||
+				!c.initialByteBufferGrowQuotes[view.formats[0]] {
+				t.Fatal("selected Example did not register its real addressable Grow, Bytes and quote sites")
+			}
+			e := Emitter{c: c, p: p, test: true, example: true}
+			owned, _ := e.planOwnedBuffers(f)
+			if owned[proof.owner] {
+				t.Fatal("proved shared view must never use the terminal owned Bytes transfer")
 			}
 		}
 		return
@@ -94,7 +120,7 @@ func initBuffer(active bool) string {
 		{"small repeated reserve", strings.Replace(body, "if active {", "for active {\n active = false", 1), false},
 	} {
 		t.Run(row.name, func(t *testing.T) {
-			src, info := typecheckInitialBufferGrow(t, row.src)
+			src, info, _, _ := typecheckInitialBufferGrow(t, row.src)
 			f := src.Decls[len(src.Decls)-1].(*ast.FuncDecl)
 			result := planInitialByteBufferGrow(info, f)
 			if (len(result) == 1) != row.want {

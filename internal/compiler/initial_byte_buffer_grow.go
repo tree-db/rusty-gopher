@@ -287,7 +287,10 @@ func initialByteBufferGrowExampleView(info *types.Info, f *ast.FuncDecl, grow *a
 	return &initialBufferQuotedView{view: view, formats: formats}
 }
 
-func (c *Compiler) collectInitialByteBufferGrow() {
+func (c *Compiler) collectInitialByteBufferGrow(examples bool) {
+	// Ordinary production is planned with the existing buffer passes.
+	// External Examples have a separate pass after collectTestExamples
+	// has registered their selected typed roots and output harness.
 	// The aliased buffer runtime carries Go 1.26.3 heap-rounded spare
 	// capacity. It is not the plain capacity-private Vec buffer model.
 	if c.heapProfileName != heapMode || c.heapClasses == "" || c.pkgs["bytes"] != nil {
@@ -297,6 +300,9 @@ func (c *Compiler) collectInitialByteBufferGrow() {
 		p := c.pkgs[key]
 		for _, file := range p.Files {
 			test := strings.HasSuffix(c.fs.PositionFor(file.Pos(), false).Filename, "_test.go")
+			if test != examples {
+				continue
+			}
 			for _, d := range file.Decls {
 				f, _ := d.(*ast.FuncDecl)
 				if f == nil {
@@ -304,7 +310,7 @@ func (c *Compiler) collectInitialByteBufferGrow() {
 				}
 				fn, _ := p.Info.Defs[f.Name].(*types.Func)
 				_, example := c.testExamples[fn]
-				if test && !example {
+				if examples && !example {
 					continue
 				}
 				for call, plan := range planInitialByteBufferGrow(p.Info, f) {
@@ -313,7 +319,7 @@ func (c *Compiler) collectInitialByteBufferGrow() {
 					}
 					c.initialByteBufferGrowCalls[call] = plan
 					c.usesByteBufferViews = true
-					if example {
+					if examples {
 						if view := initialByteBufferGrowExampleView(p.Info, f, call, plan); view != nil {
 							if c.localTestBufferReads == nil {
 								c.localTestBufferReads = make(map[*ast.CallExpr]bool)
