@@ -13,6 +13,9 @@ func (e Emitter) exactMathOrderCall(call *ast.CallExpr) bool {
 	if e.c.nativeStockTrig.orders(call) {
 		return true
 	}
+	if q := e.c.stockExternalMath; q != nil && q.pkg == e.p && q.mathCalls[call] != nil {
+		return true
+	}
 	if e.c.floatPredicateOrder && e.floatPredicate(call) != "" {
 		return true
 	}

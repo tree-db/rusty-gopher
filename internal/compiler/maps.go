@@ -759,7 +759,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		if len(group) > 1 && e.c.nativeStockRound != nil && old.featureGraphEffect {
 			checkFeatureOrder(group, nativeStockRoundOrder)
 		}
-		if len(group) > 1 && e.c.nativeStockModFMA != nil && old.featureGraphEffect {
+		if len(group) > 1 && old.featureGraphEffect && e.nativeStockModFMAOrderOperands(group) {
 			checkFeatureOrder(group, nativeStockModFMAOrder)
 		}
 		if len(group) > 1 && e.c.floatTestRows && old.featureGraphEffect {

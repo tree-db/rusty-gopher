@@ -31,6 +31,7 @@ type preparedNativeStockModFMA struct {
 	goRoot           string
 	stock            *types.Package
 	calls            map[*ast.CallExpr]nativeModFMASite
+	orderCallees     map[*types.Func]bool
 	used, production bool
 }
 
@@ -79,6 +80,18 @@ func (q *preparedNativeStockModFMA) direct(c *Compiler, p *Package, call *ast.Ca
 	}
 	op, ok := q.operation(c, site.function)
 	return op, ok && len(call.Args) == op.arity
+}
+
+// Seed the existing typed call-graph closure at only actual collected
+// direct sites. Unknown dynamic dispatch keeps the conservative boundary.
+func (q *preparedNativeStockModFMA) unknownMayReachOrder(e Emitter, call *ast.CallExpr, fn *types.Func) bool {
+	_, direct := q.direct(e.c, e.p, call)
+	return direct || !e.stockCallCannotReenterGo(call, fn)
+}
+
+func (e Emitter) nativeStockModFMAOrderOperands(group []ast.Expr) bool {
+	q := e.c.nativeStockModFMA
+	return q != nil && e.checkedOrderOperands(group, q.orderCallees, q.unknownMayReachOrder)
 }
 
 func (e Emitter) emitNativeStockModFMA(call *ast.CallExpr) string {
@@ -196,6 +209,7 @@ func (c *Compiler) collectNativeStockModFMA() {
 	}
 	if q := c.prepareNativeStockModFMA(stock); q != nil {
 		q.calls = calls
+		q.orderCallees = c.checkedOrderCallees(q.unknownMayReachOrder)
 		c.nativeStockModFMA = q
 	}
 }
