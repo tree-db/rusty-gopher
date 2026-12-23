@@ -20,6 +20,9 @@ type ordinaryRetainedOptionGraph struct {
 	table      *ordinaryRetainedCallbackTable
 	env        *ordinaryRetainedEnvOption
 	input      *nativeCLIInputOptionReady
+	iter       *nativeRetainedIterABI
+	module     *nativeModuleLoaderTransport
+	moduleEmission *nativeModuleLoaderEmission
 	arity      *ordinaryRetainedArity
 	numeric    *ordinaryRetainedNumericReady
 	literals   map[*ast.FuncLit]*ordinaryRetainedLiteral
@@ -61,10 +64,23 @@ func prepareOrdinaryRetainedOptionsWithNumeric(p *Package, env *ordinaryRetained
 func prepareOrdinaryRetainedOptionsWithInputAndNumeric(p *Package, env *ordinaryRetainedEnvOption,
 	input *nativeCLIInputOptionReady, ready *ordinaryRetainedNumericReady,
 ) *ordinaryRetainedOptionGraph {
+	return prepareOrdinaryRetainedOptionsWithCommandCaptures(p,env,input,ready,nil,nil)
+}
+
+func prepareOrdinaryRetainedOptionsWithNativeInputAndIterator(p *Package, env *ordinaryRetainedEnvOption,
+	ready *ordinaryRetainedNumericReady, input *nativeCLIInputOptionReady, iter *nativeRetainedIterABI,
+) *ordinaryRetainedOptionGraph {
+	return prepareOrdinaryRetainedOptionsWithCommandCaptures(p,env,input,ready,iter,nil)
+}
+
+func prepareOrdinaryRetainedOptionsWithCommandCaptures(p *Package, env *ordinaryRetainedEnvOption,
+	input *nativeCLIInputOptionReady, ready *ordinaryRetainedNumericReady, iter *nativeRetainedIterABI,
+	module *nativeModuleLoaderTransport,
+) *ordinaryRetainedOptionGraph {
 	if ready == nil || ready.source == nil || ready.source.pkg != p {
 		return nil
 	}
-	q := prepareOrdinaryRetainedOptionsWithInputAndArity(p, env, input, ready.source.arityExtra())
+	q := prepareOrdinaryRetainedOptionsWithArityInputIterAndModule(p,env,ready.source.arityExtra(),input,iter,module)
 	if q == nil || q.arity == nil {
 		return nil
 	}
@@ -84,7 +100,20 @@ func prepareOrdinaryRetainedOptionsWithArity(p *Package, env *ordinaryRetainedEn
 func prepareOrdinaryRetainedOptionsWithInputAndArity(p *Package, env *ordinaryRetainedEnvOption,
 	input *nativeCLIInputOptionReady, extra *ordinaryRetainedArityExtra,
 ) *ordinaryRetainedOptionGraph {
-	if env != nil && env.pkg != p || input != nil && (input.source == nil || input.source.core.pkg != p) {
+	return prepareOrdinaryRetainedOptionsWithArityInputIterAndModule(p,env,extra,input,nil,nil)
+}
+
+func prepareOrdinaryRetainedOptionsWithArityInputAndIterator(p *Package,env *ordinaryRetainedEnvOption,
+	extra *ordinaryRetainedArityExtra,input *nativeCLIInputOptionReady,iter *nativeRetainedIterABI,
+) *ordinaryRetainedOptionGraph {
+	return prepareOrdinaryRetainedOptionsWithArityInputIterAndModule(p,env,extra,input,iter,nil)
+}
+
+func prepareOrdinaryRetainedOptionsWithArityInputIterAndModule(p *Package,env *ordinaryRetainedEnvOption,
+	extra *ordinaryRetainedArityExtra,input *nativeCLIInputOptionReady,iter *nativeRetainedIterABI,
+	module *nativeModuleLoaderTransport,
+) *ordinaryRetainedOptionGraph {
+	if p==nil || p.Info==nil || env != nil && env.pkg != p || input != nil && (input.source == nil || input.source.core.pkg != p) {
 		return nil
 	}
 	info := p.Info
@@ -182,6 +211,22 @@ func prepareOrdinaryRetainedOptionsWithInputAndArity(p *Package, env *ordinaryRe
 		}
 		result.input = input
 		result.literals[core.apply] = input.source.capture
+	}
+	if iter!=nil {
+		if !iter.matches(result){return nil}
+		source:=iter.source.owner
+		if source==nil || source.inner==nil || source.capture==nil || result.literals[source.inner]!=nil{return nil}
+		result.iter=iter
+		result.literals[source.inner]=source.capture
+	}
+	if module!=nil {
+		if module.core!=p || module.bind.option!=result.option || module.bind.compiler!=result.owner ||
+			module.capture==nil || module.capture.lit==nil || module.with==nil || module.storage==nil ||
+			result.literals[module.capture.lit]!=nil || len(module.options)==0 {
+			return nil
+		}
+		result.module=module
+		result.literals[module.capture.lit]=module.capture
 	}
 	if !result.collectLiteralUses() {
 		return nil
@@ -459,6 +504,9 @@ func (e Emitter) emitRetainedCallbackValue(x ast.Expr, want types.Type) string {
 		if plan == nil {
 			e.reject(v, "retained option/callback capture has no checked ownership plan")
 		}
+		if isCallback && q.iter!=nil {
+			if code:=q.iter.wrapperRust(e,v);code!=""{return code}
+		}
 		if isCallback && q.table != nil && q.table.merge != nil && q.table.merge.dispatch == plan {
 			m := q.table.merge
 			for _, v := range plan.captures {
@@ -604,10 +652,17 @@ func (c *Compiler) emitRetainedCallbackModule(top *strings.Builder) {
 	if len(c.ordinaryRetainedEnvOptions) != 0 {
 		rt += "pub type Strings = Option<std::rc::Rc<dyn Fn() -> crate::go_slice::Slice<crate::go_string::Str>>>;\n"
 	}
-	var arity, numeric bool
+	var arity, numeric, iter bool
 	for _, q := range c.ordinaryRetainedOptions {
 		arity = arity || q.arity != nil
 		numeric = numeric || q.numeric != nil
+		if q.iter!=nil {
+			if q.iter.pull!=c.ordinaryOwnedPull { fail("closed-pull","retained iterator function lost its exact installed Pull protocol") }
+			iter=true
+		}
+	}
+	if iter {
+		rt += "pub type IterLeaf = Option<Rc<dyn Fn(Value, Args) -> crate::go_owned_pull::Pull>>;\n"
 	}
 	if arity {
 		rt += ordinaryRetainedArityRuntime()

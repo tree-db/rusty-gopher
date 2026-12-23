@@ -171,3 +171,21 @@ func (q *preparedNativeProcessOutputFields) sameInstalled(c *Compiler, init *clo
 		c.closedPackageInit == init && !init.stockTestOnly && c.borrowedProcessIO == q.process.io &&
 		c.processInput == q.process.argv.input && c.pkgs[q.pkg.ImportPath] == q.pkg
 }
+
+// Pure counterpart for the single no-fail command transaction. The
+// private output field plan and the actual IO commit must carry the same
+// process pointer, prepared decoder/file owner, and checked init. This
+// never enables an installed Writer or a different physical stream.
+func (q *preparedNativeProcessOutputFields) samePrepared(c *Compiler, init *closedPackageInitPlan,
+	io *preparedNativeCommandIOCommit,
+) bool {
+	return q != nil && c != nil && init != nil && !init.stockTestOnly &&
+		q.compiler == c && q.init == init && q.pkg != nil && c.pkgs[q.pkg.ImportPath] == q.pkg &&
+		q.process != nil && q.process.argv != nil && q.process.argv.entry != nil &&
+		q.process.argv.compiler == c && q.process.argv.entry.launcher == q.pkg &&
+		q.process.argv.entry.exclusiveInvocation(c) && q.process.io != nil && q.process.io.hasOutput &&
+		io != nil && io.init == init && io.process == q.process && io.prepare != nil &&
+		io.prepare.compiler == c && io.prepare.argv == q.process.argv && io.prepare.files != nil &&
+		io.decoder.matchesStartup(c, init, io.prepare.files) &&
+		c.closedPackageInit == nil && c.borrowedProcessIO == nil && c.processInput == nil && c.liveLogicalInput == nil
+}

@@ -158,6 +158,10 @@ func (c *Compiler) collectNativeStockRounding() {
 	calls := make(map[*ast.CallExpr]nativeStockRoundSite)
 	var stock *types.Package
 	var mixed bool
+	command := c.installedNativeCommandMathScalars()
+	if command != nil {
+		stock = command.exp.stock
+	}
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
 		if p == nil || p.Info == nil {
@@ -181,7 +185,17 @@ func (c *Compiler) collectNativeStockRounding() {
 			})
 		}
 	}
-	if mixed || len(calls) == 0 {
+	if mixed {
+		if command != nil {
+			fail(closedPackageInitFeature, "native command rounding owner changed")
+		}
+		return
+	}
+	if command != nil {
+		command.round.calls = calls
+		return
+	}
+	if len(calls) == 0 {
 		return
 	}
 	if plan := c.prepareNativeStockRounding(stock); plan != nil {

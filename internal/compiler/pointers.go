@@ -135,6 +135,9 @@ func (e Emitter) slotAddressOperand(n ast.Node) ast.Expr {
 	switch a := n.(type) {
 	case *ast.UnaryExpr:
 		if a.Op == token.AND {
+			if e.c != nil && e.c.nativeOriginalAppCore.consumesAddress(e, a) {
+				return nil
+			}
 			return a.X
 		}
 	case *ast.CallExpr:

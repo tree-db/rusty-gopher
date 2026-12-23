@@ -312,7 +312,17 @@ func (q *nativeCLIMarshalWriterLender) rawContentsAfterInstalled(
 	bodies func(*Package, *types.Named, *types.Func) bool,
 	yaml func(*Package, *types.Func, *types.Var, *ast.CallExpr) bool,
 ) *ast.CallExpr {
-	if q == nil || !q.process.sameInstalled(c, init) || !q.marshal.readyForEmission(c, roles, bodies) ||
+	if q == nil || q.process == nil || !q.process.sameInstalled(c, init) { return nil }
+	return q.rawContentsAfterReady(c, buffer, roles, bodies, yaml)
+}
+
+func (q *nativeCLIMarshalWriterLender) rawContentsAfterReady(
+	c *Compiler, buffer *privateByteBufferFieldPlan,
+	roles func(*Package, *types.Named, *types.Func) bool,
+	bodies func(*Package, *types.Named, *types.Func) bool,
+	yaml func(*Package, *types.Func, *types.Var, *ast.CallExpr) bool,
+) *ast.CallExpr {
+	if q == nil || q.marshal == nil || !q.marshal.readyForEmission(c, roles, bodies) ||
 		yaml == nil || !yaml(q.pkg, q.yamlMethod, q.yamlFormal, q.yamlCtor) {
 		return nil
 	}
@@ -338,6 +348,7 @@ type installedNativeCLIMarshalWriterOrigins struct {
 	print *nativeCLIPrintSource
 	raw *nativeCLIRawMarshalSource
 	create *nativeCLICreateMarshalSource
+	pending *preparedPrivateByteBufferCollection
 }
 
 // The actual native inherited OutputFile::write_go copies the supplied
@@ -357,42 +368,72 @@ func (q *nativeCLIMarshalWriterLender) bindInstalledOrigins(
 	buffer *preparedPrivateBufferBinding, print *nativeCLIPrintSource,
 	raw *nativeCLIRawMarshalSource, create *nativeCLICreateMarshalSource,
 ) *installedNativeCLIMarshalWriterOrigins {
+	return q.bindOrigins(c, init, io, buffer, nil, print, raw, create)
+}
+
+// The real precommit origin is the concrete F process/IO ticket plus
+// exactly the collection rederived by the ordinary compiler. Do not
+// set installed flags or accept a Boolean promise for either lender.
+func (q *nativeCLIMarshalWriterLender) bindPreparedOrigins(
+	c *Compiler, init *closedPackageInitPlan, io *preparedNativeCommandIOCommit,
+	buffer *preparedPrivateBufferBinding, pending *preparedPrivateByteBufferCollection,
+	print *nativeCLIPrintSource, raw *nativeCLIRawMarshalSource, create *nativeCLICreateMarshalSource,
+) *installedNativeCLIMarshalWriterOrigins {
+	if pending == nil { return nil }
+	return q.bindOrigins(c, init, io, buffer, pending, print, raw, create)
+}
+
+func (q *nativeCLIMarshalWriterLender) bindOrigins(
+	c *Compiler, init *closedPackageInitPlan, io *preparedNativeCommandIOCommit,
+	buffer *preparedPrivateBufferBinding, pending *preparedPrivateByteBufferCollection,
+	print *nativeCLIPrintSource, raw *nativeCLIRawMarshalSource, create *nativeCLICreateMarshalSource,
+) *installedNativeCLIMarshalWriterOrigins {
 	if q == nil || q.pkg == nil || q.drain == nil || q.drain.bufferPlan == nil ||
 		q.marshal == nil || q.out == nil || len(q.out.Args) != 2 || q.forward == nil ||
-		q.marshal.calls[q.forward] == nil || c == nil || init == nil ||
-		init.stockTestOnly || c.closedPackageInit != init ||
-		io == nil || io.init != init || io.prepare == nil || io.prepare.compiler != c ||
-		io.prepare.aux == nil || io.prepare.aux.pkg != q.pkg || io.process == nil ||
-		io.decoder == nil || io.decoder != c.liveLogicalInput ||
-		q.process == nil || io.process != q.process.process || !q.process.sameInstalled(c, init) ||
+		q.marshal.calls[q.forward] == nil || c == nil || init == nil || init.stockTestOnly ||
+		c.pkgs[q.pkg.ImportPath] != q.pkg || io == nil || io.init != init || io.prepare == nil ||
+		io.prepare.compiler != c || io.prepare.aux == nil || io.prepare.aux.pkg != q.pkg || io.process == nil ||
+		io.decoder == nil || q.process == nil || io.process != q.process.process ||
 		buffer == nil || buffer.c != c || buffer.p != q.pkg || buffer.field != q.drain.buffer ||
-		buffer.plan != q.drain.bufferPlan || !c.usesByteBufferViews ||
-		!c.usesBorrowedProcessOutput() || !nativeCLIMarshalBorrowedViewProvider() {
+		buffer.plan != q.drain.bufferPlan || !nativeCLIMarshalBorrowedViewProvider() {
 		return nil
 	}
-	collected := c.privateByteBufferFields[buffer.field]
-	// The ordinary collector reconstructs the physical plan. Require its
-	// exact same field, call nodes/method objects and every read-order fact;
-	// neither substituting another prepared pointer nor map-name matching
-	// alone permits a real output lend.
-	if collected == nil || !maps.Equal(buffer.plan.writes, collected.writes) ||
-		!maps.Equal(buffer.plan.orderReads, collected.orderReads) ||
-		!collected.orderReads[q.drain.bytes] || !c.privateByteBufferOrderReads[q.drain.bytes] {
-		return nil
-	}
-	for call, method := range collected.writes {
-		if c.privateByteBufferWrites[call] != method {
+	var collected *privateByteBufferFieldPlan
+	if pending != nil {
+		if !q.process.samePrepared(c,init,io) || !buffer.matchesPreparedCollection(c,q.pkg,pending) {
 			return nil
 		}
-	}
-	for call := range collected.orderReads {
-		if !c.privateByteBufferOrderReads[call] {
+		collected = pending.fields[buffer.field]
+		if collected == nil || !collected.orderReads[q.drain.bytes] || !pending.orderReads[q.drain.bytes] {
 			return nil
 		}
-	}
-	for call := range buffer.helperWrites {
-		if !buffer.ownsCollectedWrite(c, q.pkg, call) {
+	} else {
+		if c.closedPackageInit != init || io.decoder != c.liveLogicalInput || !q.process.sameInstalled(c,init) ||
+			!c.usesByteBufferViews || !c.usesBorrowedProcessOutput() { return nil }
+		collected = c.privateByteBufferFields[buffer.field]
+		// The ordinary collector reconstructs the physical plan. Require its
+		// exact same field, call nodes/method objects and every read-order fact;
+		// neither substituting another prepared pointer nor map-name matching
+		// alone permits a real output lend.
+		if collected == nil || !maps.Equal(buffer.plan.writes, collected.writes) ||
+			!maps.Equal(buffer.plan.orderReads, collected.orderReads) ||
+			!collected.orderReads[q.drain.bytes] || !c.privateByteBufferOrderReads[q.drain.bytes] {
 			return nil
+		}
+		for call, method := range collected.writes {
+			if c.privateByteBufferWrites[call] != method {
+				return nil
+			}
+		}
+		for call := range collected.orderReads {
+			if !c.privateByteBufferOrderReads[call] {
+				return nil
+			}
+		}
+		for call := range buffer.helperWrites {
+			if !buffer.ownsCollectedWrite(c, q.pkg, call) {
+				return nil
+			}
 		}
 	}
 	if print == nil || print.pkg != q.pkg || print.plan != q.marshal || print.dispatch != q.out ||
@@ -403,7 +444,8 @@ func (q *nativeCLIMarshalWriterLender) bindInstalledOrigins(
 		create.body != print.ops.create || create.decl != q.marshal.factories[print.ops.create] {
 		return nil
 	}
-	r := &installedNativeCLIMarshalWriterOrigins{q, c, init, io, buffer, collected, print, raw, create}
+	r := &installedNativeCLIMarshalWriterOrigins{source:q, compiler:c, init:init, io:io,
+		buffer:buffer, collected:collected, print:print, raw:raw, create:create, pending:pending}
 	if !r.ownsDispatch(q.pkg, q.marshal, print.create, print.dispatch) ||
 		!r.ownsWrite(q.pkg, raw.writer, raw.write) ||
 		!r.ownsFallback(q.pkg, q.marshal, raw.fallback, raw.forward, raw.writer) ||
@@ -419,6 +461,20 @@ func (q *nativeCLIMarshalWriterLender) bindInstalledOrigins(
 }
 
 func (r *installedNativeCLIMarshalWriterOrigins) matches(p *Package) bool {
+	return r.matchesPrepared(p) || r.matchesInstalled(p)
+}
+
+func (r *installedNativeCLIMarshalWriterOrigins) matchesPrepared(p *Package) bool {
+	return r != nil && r.source != nil && r.source.process != nil && r.source.drain != nil && p != nil && p == r.source.pkg &&
+		r.compiler != nil && r.init != nil && r.io != nil && r.pending != nil && r.buffer != nil &&
+		r.collected != nil && r.pending.fields[r.buffer.field] == r.collected &&
+		r.io.init == r.init && r.io.process == r.source.process.process &&
+		r.source.process.samePrepared(r.compiler,r.init,r.io) &&
+		r.buffer.matchesPreparedCollection(r.compiler,p,r.pending) &&
+		r.pending.orderReads[r.source.drain.bytes] && r.collected.orderReads[r.source.drain.bytes]
+}
+
+func (r *installedNativeCLIMarshalWriterOrigins) matchesInstalled(p *Package) bool {
 	if r == nil || r.source == nil || r.source.process == nil || p == nil ||
 		p != r.source.pkg || r.buffer == nil || r.buffer.plan == nil || r.collected == nil ||
 		r.io == nil || r.compiler == nil || r.init == nil ||
@@ -509,6 +565,8 @@ func (r *installedNativeCLIMarshalWriterOrigins) ownsYAMLWriter(p *Package,
 type preparedNativeCLIMarshalWriterBodies struct {
 	origin *installedNativeCLIMarshalWriterOrigins
 	rawContents *ast.CallExpr
+	mapSnapshot *preparedNativeCLIEncoderMapRender
+	fallback *preparedNativeCLIEncoderFallbackRender
 }
 
 func (r *installedNativeCLIMarshalWriterOrigins) finishBodies(
@@ -526,7 +584,7 @@ func (r *installedNativeCLIMarshalWriterOrigins) finishBodies(
 	if bodies == nil {
 		return nil
 	}
-	raw := r.source.rawContentsAfterInstalled(r.compiler, r.init, r.buffer.plan, roles,
+	raw := r.source.rawContentsAfterReady(r.compiler, r.buffer.plan, roles,
 		func(p *Package, owner *types.Named, method *types.Func) bool {
 			if p == r.source.pkg && owner == r.raw.owner && method == r.raw.method {
 				// The exact original Raw body has just been validated
@@ -542,14 +600,19 @@ func (r *installedNativeCLIMarshalWriterOrigins) finishBodies(
 	if raw == nil || raw != r.source.rawBytes || r.raw.write != r.source.rawWrite {
 		return nil
 	}
-	return &preparedNativeCLIMarshalWriterBodies{r, raw}
+	return &preparedNativeCLIMarshalWriterBodies{origin:r, rawContents:raw}
 }
 
 func (b *preparedNativeCLIMarshalWriterBodies) matches(
 	c *Compiler, init *closedPackageInitPlan, p *Package,
 ) bool {
 	return b != nil && b.origin != nil && c == b.origin.compiler && init == b.origin.init &&
-		b.origin.matches(p) && b.rawContents != nil && b.rawContents == b.origin.source.rawBytes
+		b.origin.matchesInstalled(p) && b.rawContents != nil && b.rawContents == b.origin.source.rawBytes
+}
+
+func (b *preparedNativeCLIMarshalWriterBodies) matchesPrepared(c *Compiler, init *closedPackageInitPlan, p *Package) bool {
+	return b != nil && b.origin != nil && c == b.origin.compiler && init == b.origin.init &&
+		b.origin.matchesPrepared(p) && b.rawContents != nil && b.rawContents == b.origin.source.rawBytes
 }
 
 func (b *preparedNativeCLIMarshalWriterBodies) checkedRawContents(e Emitter, p *Package, call *ast.CallExpr) bool {

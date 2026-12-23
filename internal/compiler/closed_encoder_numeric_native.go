@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/types"
+	"maps"
 	"os"
 	"path/filepath"
 )
@@ -147,6 +148,10 @@ type preparedNativeCommandNumbers struct {
 	corePkg  *Package
 	native   *preparedNativeBigIntProgram
 	numbers  *closedEncoderNumericScratch
+	// Preserve the exact pending carriers and binary dispatcher used by
+	// the numeric ownership proof. These are not producer authorization.
+	payloads map[*Package]*ordinaryAnyPayloadInstall
+	binary map[*types.Func]*ordinaryBinaryAnyPlan
 }
 
 func (c *Compiler) prepareNativeCommandNumbers(order []*Package, deps nativeBigIntOwners,
@@ -193,7 +198,8 @@ func (c *Compiler) prepareNativeCommandNumbers(order []*Package, deps nativeBigI
 	if len(concrete) != 0 {
 		return nil, &nativeBigIntOwnershipRejection{detail: "a native concrete scratch caller was omitted from the selected graph"}
 	}
-	return &preparedNativeCommandNumbers{c, core, native, numbers}, nil
+	return &preparedNativeCommandNumbers{compiler:c, corePkg:core, native:native, numbers:numbers,
+		payloads:maps.Clone(deps.payloads), binary:maps.Clone(deps.binary)}, nil
 }
 
 // Give D only the exact small signed-decimal and binary64 operation and
@@ -269,4 +275,39 @@ func (p *preparedNativeCommandNumbers) matchesFinalWriter(c *Compiler, w *closed
 	}
 	d := p.encoderDomainWithNumbers(w.panics)
 	return d != nil && d.complete()
+}
+
+// Provide only the same original prepared carrier/dispatcher identities
+// to the later E/D/C checks. Their full dynamic producer and emission
+// ownership validation still belongs to the final command transaction.
+func (p *preparedNativeCommandNumbers) pendingPayload(pkg *Package) *ordinaryAnyPayloadInstall {
+	if p == nil || p.compiler == nil || pkg == nil || pkg.Type == nil ||
+		p.compiler.pkgs[pkg.ImportPath] != pkg || !p.compiler.eligibleOrdinaryAnyDataPackage(pkg) {
+		return nil
+	}
+	x := p.payloads[pkg]
+	if x == nil || x.pkg != pkg {
+		return nil
+	}
+	return x
+}
+
+func (p *preparedNativeCommandNumbers) pendingCoreBinary() *ordinaryBinaryAnyPlan {
+	if p == nil || p.pendingPayload(p.corePkg) == nil {
+		return nil
+	}
+	var out *ordinaryBinaryAnyPlan
+	for fn, plan := range p.binary {
+		if fn == nil || plan == nil || plan.fn != fn || plan.pkg == nil ||
+			fn.Pkg() != plan.pkg.Type {
+			return nil
+		}
+		if plan.pkg == p.corePkg {
+			if out != nil {
+				return nil
+			}
+			out = plan
+		}
+	}
+	return out
 }

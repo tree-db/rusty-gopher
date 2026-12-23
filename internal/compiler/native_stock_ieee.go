@@ -65,6 +65,10 @@ func (c *Compiler) collectNativeStockIEEE() {
 	}
 	var all []ownedCall
 	var stock *types.Package
+	command := c.installedNativeCommandMathScalars()
+	if command != nil {
+		stock = command.exp.stock
+	}
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
 		for _, f := range p.Files {
@@ -84,6 +88,8 @@ func (c *Compiler) collectNativeStockIEEE() {
 						case "Copysign", "Exp2", "Frexp", "Ldexp", "Log", "Log10", "Log2", "Logb", "Modf":
 							if stock == nil {
 								stock = fn.Pkg()
+							} else if command != nil && fn.Pkg() != stock {
+								fail(closedPackageInitFeature, "native command math IEEE owner changed")
 							}
 						}
 					}
@@ -92,7 +98,12 @@ func (c *Compiler) collectNativeStockIEEE() {
 			}
 		}
 	}
-	q := c.prepareNativeStockIEEE(stock)
+	var q *preparedNativeStockIEEE
+	if command != nil {
+		q = command.ieee
+	} else {
+		q = c.prepareNativeStockIEEE(stock)
+	}
 	if q == nil {
 		return
 	}

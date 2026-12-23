@@ -145,7 +145,7 @@ func encoderFallbackValueRow(t types.Type) encoderFallbackRow {
 	if b == nil || b.Info()&types.IsUntyped != 0 || b.Kind() == types.Invalid {
 		return out // no arbitrary Stringer, Error, composite, or function rendering
 	}
-	out.goName = b.Name()
+	out.goName = types.Typ[b.Kind()].Name() // aliases byte/rune have canonical dynamic uint8/int32 names
 	switch {
 	case b.Info()&types.IsInteger != 0 && b.Info()&types.IsUnsigned == 0:
 		out.value = encoderFallbackBuiltinSigned
@@ -165,23 +165,30 @@ func encoderFallbackValueRow(t types.Type) encoderFallbackRow {
 
 func planClosedEncoderFallback(p *Package, d *closedEncoderGoPanicDomain, possibles []types.Type,
 	possibleNil bool) *closedEncoderFallback {
-	if p == nil || p.Info == nil || d == nil || d.fallback == nil || d.statusSlot == nil ||
-		!exactRecursiveEmptyInterface(d.statusSlot.Type()) {
-		return nil
-	}
+	if d==nil { return nil }
+	return planEncoderFallbackAt(p,d.fallback,d.statusSlot,possibles,possibleNil)
+}
+
+// Pure physical default-arm partition. The CLI encoder has no Preview
+// frame; reuse this exact parser/type partition without constructing
+// or inferring a recoverable core panic domain for it.
+func planEncoderFallbackAt(p *Package,panicCall *ast.CallExpr,statusSlot *types.Var,
+	possibles []types.Type,possibleNil bool) *closedEncoderFallback {
+	if p==nil || p.Info==nil || panicCall==nil || statusSlot==nil ||
+		!exactRecursiveEmptyInterface(statusSlot.Type()) { return nil }
 	info := p.Info
 	var parents map[ast.Node]ast.Node
 	for _, f := range p.Files {
 		candidate := parentNodes(f)
-		if candidate[d.fallback] != nil {
+		if candidate[panicCall] != nil {
 			parents = candidate
 			break
 		}
 	}
-	if parents == nil || encoderDefaultPanic(p, d.fallback, parents) != d.statusSlot {
+	if parents == nil || encoderDefaultPanic(p, panicCall, parents) != statusSlot {
 		return nil
 	}
-	expr, _ := parents[fixtureOuter(d.fallback, parents)].(*ast.ExprStmt)
+	expr, _ := parents[fixtureOuter(panicCall, parents)].(*ast.ExprStmt)
 	if expr == nil {
 		return nil
 	}
@@ -209,7 +216,7 @@ func planClosedEncoderFallback(p *Package, d *closedEncoderGoPanicDomain, possib
 	if source == nil || !exactRecursiveEmptyInterface(source.Type()) {
 		return nil
 	}
-	call := logicalCall(d.fallback.Args[0])
+	call := logicalCall(panicCall.Args[0])
 	lit := info.Types[call.Args[0]].Value
 	if lit == nil || lit.Kind() != constant.String {
 		return nil
@@ -218,8 +225,8 @@ func planClosedEncoderFallback(p *Package, d *closedEncoderGoPanicDomain, possib
 	if format == nil {
 		return nil
 	}
-	out := &closedEncoderFallback{switchSite: sw, argument: source, status: d.statusSlot, formatCall: call,
-		panicCall: d.fallback, format: format, cases: make(map[types.Type]bool), mayNil: possibleNil}
+	out := &closedEncoderFallback{switchSite: sw, argument: source, status: statusSlot, formatCall: call,
+		panicCall: panicCall, format: format, cases: make(map[types.Type]bool), mayNil: possibleNil}
 	for _, n := range sw.Body.List {
 		cs, _ := n.(*ast.CaseClause)
 		if cs == nil {

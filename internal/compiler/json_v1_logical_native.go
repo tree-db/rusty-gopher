@@ -149,6 +149,12 @@ impl LiveLogicalDecoder {
     pub(crate) fn set_use_number(&self) {
         self.0.as_ref().expect("nil proved logical Go JSON decoder").set_use_number();
     }
+    // The separately prepared, direct core module Decode has a fresh
+    // File-backed Reader and owns this same live whole-value scanner.
+    // No Token/More site or alternate writer is authorized by this method.
+    pub(crate) fn decode_owned_module_value(&self) -> (crate::go_closed_any::ScalarAny, GError) {
+        self.0.as_ref().expect("nil proved logical Go JSON decoder").owned_whole_value()
+    }
     pub(crate) fn token(&self) -> (crate::go_closed_any::ScalarAny, GError) {
         self.0.as_ref().expect("nil proved logical Go JSON decoder").token()
     }

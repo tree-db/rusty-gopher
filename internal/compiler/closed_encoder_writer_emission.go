@@ -17,6 +17,11 @@ type closedEncoderWriterEmission struct {
 	panics        *closedEncoderGoPanicDomain
 	init          *closedPackageInitPlan
 	marshalBuffer *nativeStartupBufferMarshal
+	encoderIOBinding *nativeEncoderIOProspect
+	encoderFmtBinding *nativeEncoderFallbackFmtProspect
+	encoderSortBinding *nativeEncoderSortProspect
+	pendingData *ordinaryAnyPayloadInstall
+	pendingAuthority nativeEncoderOrdinaryDataAuthority
 }
 
 // The separate panic audit constructs this with every required syntax
@@ -31,6 +36,8 @@ type closedEncoderGoPanicDomain struct {
 	required    map[ast.Node]closedEncoderEdgeKind
 	confirmed   map[ast.Node]closedEncoderEdgeKind
 	terminalABI bool
+	fallbackRender *preparedClosedEncoderFallbackRender
+	mapRender *preparedClosedEncoderMapRender
 }
 
 type closedEncoderEdgeKind uint8
@@ -67,21 +74,91 @@ func (c *Compiler) prepareClosedEncoderWriter(p *Package, owners *closedEncoderW
 // Stage final native Writer readiness against the prospective initializer.
 // The complete panic domain and actual ordinary Any ABI are still
 // indispensable; a typed Writer shape is not an activation by itself.
-func (c *Compiler) prepareClosedEncoderWriterForInit(p *Package, owners *closedEncoderWriterPlan,
+// The selected E whole ordinary-data graph implements this private
+// contract only after closing every producer/consumer, recursive
+// Array/Object child and nominal error/value role in the same actual
+// startup. No implementation or default is supplied by the Writer.
+// Carrier metadata, switch shape, or a numeric prospect is not this
+// contract. The exact fallback plan also binds the certified dynamic set.
+type nativeEncoderOrdinaryDataAuthority interface {
+	ownsEncoderOrdinaryData(*Compiler,*Package,*closedPackageInitPlan,*ordinaryAnyPayloadInstall,*closedEncoderFallback) bool
+}
+
+func (c *Compiler) prepareClosedEncoderWriterCommon(p *Package, owners *closedEncoderWriterPlan,
 	preview *encoderPreviewPlan, panicDomain *closedEncoderGoPanicDomain, init *closedPackageInitPlan) *closedEncoderWriterEmission {
-	if c == nil || c.closedEncoderWriterEmission != nil || p == nil || owners == nil || preview == nil ||
+	if c == nil || c.closedEncoderWriterEmission != nil || p == nil || p.Type == nil ||
+		owners == nil || owners.owner == nil || preview == nil ||
 		owners.owner.Obj().Pkg() != p.Type || !panicDomain.complete() ||
 		panicDomain.owners != owners || panicDomain.preview != preview ||
 		init == nil || init.stockTestOnly ||
 		c.heapProfileName != heapMode || c.heapClasses == "" ||
-		!c.ordinaryAnyPackages[p.Type] || !c.ordinaryAnyCollectionPackages[p.Type] ||
 		c.pkgs["bytes"] != nil || c.pkgs["strings"] != nil {
 		return nil
 	}
 	return &closedEncoderWriterEmission{p: p, owners: owners, preview: preview, panics: panicDomain, init: init}
 }
 
+// Preserve the previously installed standalone ordinary-data path.
+func (c *Compiler) prepareClosedEncoderWriterForInit(p *Package, owners *closedEncoderWriterPlan,
+	preview *encoderPreviewPlan, panicDomain *closedEncoderGoPanicDomain, init *closedPackageInitPlan) *closedEncoderWriterEmission {
+	ready := c.prepareClosedEncoderWriterCommon(p,owners,preview,panicDomain,init)
+	if ready == nil || !c.ordinaryAnyPackages[p.Type] || !c.ordinaryAnyCollectionPackages[p.Type] {
+		return nil
+	}
+	return ready
+}
+
+// The composed command can prepare D before mutating any ordinary ABI
+// flag only by borrowing the actual E whole-graph authority and its
+// exact prepared payload. Both the actual formatter and this writer
+// must use that same pending source receipt.
+func (c *Compiler) prepareClosedEncoderWriterForData(p *Package, owners *closedEncoderWriterPlan,
+	preview *encoderPreviewPlan, domain *closedEncoderGoPanicDomain, init *closedPackageInitPlan,
+	data *ordinaryAnyPayloadInstall, authority nativeEncoderOrdinaryDataAuthority,
+) *closedEncoderWriterEmission {
+	out := c.prepareClosedEncoderWriterCommon(p,owners,preview,domain,init)
+	if out == nil || data == nil || data.pkg != p || authority == nil ||
+		!c.eligibleOrdinaryAnyDataPackage(p) || c.closedPackageInit != nil ||
+		domain.fallbackRender == nil || domain.fallbackRender.data != data || domain.fallbackRender.plan == nil ||
+		!authority.ownsEncoderOrdinaryData(c,p,init,data,domain.fallbackRender.plan) {
+		return nil
+	}
+	out.pendingData,out.pendingAuthority = data,authority
+	return out
+}
+
+// Recheck the same pending graph before the final coordinator's commit.
+// The ordinary flags are still unmodified; no package-wide grant here.
+func (w *closedEncoderWriterEmission) matchesPendingOrdinaryData(c *Compiler,init *closedPackageInitPlan,
+	data *ordinaryAnyPayloadInstall) bool {
+	return w != nil && c != nil && w.p != nil && w.init == init && init != nil && !init.stockTestOnly &&
+		w.pendingData == data && data != nil && data.pkg == w.p && w.pendingAuthority != nil &&
+		w.panics.complete() && w.panics.fallbackRender != nil && w.panics.fallbackRender.data == data &&
+		w.panics.fallbackRender.plan != nil &&
+		w.pendingAuthority.ownsEncoderOrdinaryData(c,w.p,init,data,w.panics.fallbackRender.plan)
+}
+
+// After the last fallible check, the composed coordinator commits E's
+// ordinary package, collection, and exact payload first. Do not install
+// the writer on a different or incomplete ABI. This check performs no
+// admission, allocation, or external work at commit time.
+func (w *closedEncoderWriterEmission) ordinaryDataCommitted(c *Compiler) bool {
+	if w == nil || c == nil || w.p == nil || !c.ordinaryAnyPackages[w.p.Type] ||
+		!c.ordinaryAnyCollectionPackages[w.p.Type] { return false }
+	if w.pendingData == nil { return w.pendingAuthority == nil }
+	roles := c.ordinaryAnyPayloadRoles(w.p.Type)
+	want := w.pendingData.roles
+	return w.pendingAuthority != nil && w.pendingData.pkg == w.p &&
+		w.panics.fallbackRender != nil && w.panics.fallbackRender.data == w.pendingData &&
+		roles.binary32 == want.binary32 &&
+		(roles.bigInt == nil && want.bigInt == nil ||
+		roles.bigInt != nil && want.bigInt != nil && types.Identical(roles.bigInt,want.bigInt))
+}
+
 func (c *Compiler) commitClosedEncoderWriter(ready *closedEncoderWriterEmission) {
+	if ready != nil && ready.pendingData != nil && !ready.ordinaryDataCommitted(c) {
+		panic("closed encoder Writer commit lost the proved ordinary Any ABI")
+	}
 	c.closedEncoderWriterEmission = ready
 	// The checked domain's terminal ABI and its Preview recover now
 	// recognize the same private Go text payload.
@@ -202,8 +279,29 @@ func (e Emitter) emitClosedEncoderWriterCall(n *ast.CallExpr) string {
 
 func (e Emitter) emitClosedEncoderFallbackPanic(n *ast.CallExpr) string {
 	p := e.closedEncoderWriterPlan()
-	if p == nil || p.panics.fallback != n {
+	if p == nil {
+		if r:=e.nativeCLIEncoderFallbackInstalled(); r!=nil && r.text.plan.panicCall==n {
+			// This is the original CLI panic outside Preview, not
+			// its private recoverable tag. The same real command
+			// terminal authority independently owns this edge.
+			plan:=r.text.plan
+			text:=e.renderNativeEncoderFallbackText(plan.format,r.text.rows,e.eval(plan.formatCall.Args[1],nil))
+			e.c.usesTerminalTextPanic=true
+			return "crate::go_terminal_text_panic::raise(("+text+").bytes())"
+		}
 		return ""
+	}
+	if p.panics.fallback != n {
+		return ""
+	}
+	if r := p.panics.fallbackRender; r != nil {
+		if p.encoderFmtBinding != r.source || !r.source.matchesRenderedDomain(e.c,p.panics) {
+			e.reject(n, "closed encoder fallback lost the same checked native formatter")
+		}
+		// Exactly one evaluation of the original default-arm alias. The
+		// separate Go panic payload is identical to the Preview observer.
+		text := e.renderNativeEncoderFallbackText(r.plan.format,r.rows,e.eval(r.plan.formatCall.Args[1],nil))
+		return "crate::go_encoder_writer::panic_with_encoder_message(" + text + ")"
 	}
 	// Evaluate the original proved formatter with its actual format and
 	// payload. The type check alone never substitutes an error message.

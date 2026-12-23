@@ -7,6 +7,9 @@ import (
 )
 
 type preparedBinaryOperatorStrings struct {
+	compiler *Compiler
+	root string
+	binding *types.PkgName
 	pkg *Package
 	file *ast.File
 	spec *ast.ImportSpec
@@ -128,5 +131,7 @@ func (c *Compiler) prepareBinaryOperatorStrings(p *Package, file *ast.File, inde
 		!pinnedStartupScalarStringSources(c.heapGoRoot) {
 		return nil
 	}
-	return c.planBinaryOperatorStrings(p,file,im,binary)
+	q:=c.planBinaryOperatorStrings(p,file,im,binary)
+	if q!=nil{q.compiler,q.root,q.binding=c,c.heapGoRoot,checkedInitImport(p,im)}
+	return q
 }

@@ -245,6 +245,10 @@ func (q *preparedNativeStockTrig) orders(call *ast.CallExpr) bool {
 }
 
 func (c *Compiler) collectNativeStockTrig() {
+	if command := c.installedNativeCommandMathScalars(); command != nil {
+		command.trig.collectDirectOrder(c)
+		return
+	}
 	if c.heapProfileName != heapMode || !c.standardMathPredicates || c.pkgs["math"] != nil || c.nativeStockTrig != nil {
 		return
 	}

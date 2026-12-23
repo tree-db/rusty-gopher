@@ -12,6 +12,8 @@ type checkedBoundedStringRepeat struct {
 	callee *types.Func
 	bytes int64
 	builder *types.Var
+	guard *ast.CallExpr // exact float-bound IsNaN; nil for proved Builder padding
+	count *types.Var
 }
 
 // These are source proofs for reuse of the existing raw-byte Repeat
@@ -166,7 +168,7 @@ func (e Emitter) proveBoundedFloatStringRepeat(d *ast.FuncDecl, call *ast.CallEx
 	if !ok || ceiling<=0 || ceiling>1<<28 {
 		return nil
 	}
-	return &checkedBoundedStringRepeat{call:call,callee:f,bytes:ceiling}
+	return &checkedBoundedStringRepeat{call:call,callee:f,bytes:ceiling,guard:nan,count:n}
 }
 
 type repeatPadWalk struct {
