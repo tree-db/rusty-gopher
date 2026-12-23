@@ -59,11 +59,27 @@ def main():
                            source, env, proof).stdout.decode().strip()).resolve()
     cargo = Path(successful("cargo-path", ["rustup", "which", "cargo"],
                             source, env, proof).stdout.decode().strip()).resolve()
-    # Direct pinned Rust binaries, with no Go toolchain on PATH.
+    # Direct pinned Rust executables and an allowlist of the ordinary
+    # linker tools, as in the repository's existing Go-free proof drivers.
+    # The hosted image may also have Go installed under /usr/bin.
+    rust_tools, empty_path = proof / "rust-tools", proof / "empty-path"
+    rust_tools.mkdir()
+    empty_path.mkdir()
+    selected_tools = {}
+    for name in ("cargo", "rustc", "rustdoc", "cc", "gcc", "ar", "as", "ld"):
+        candidate = rust.parent / name if name in ("cargo", "rustc", "rustdoc") else shutil.which(name)
+        if not candidate:
+            raise RuntimeError(f"missing Rust build tool: {name}")
+        real = Path(candidate).resolve(strict=True)
+        if not real.is_file() or not os.access(real, os.X_OK):
+            raise RuntimeError(f"invalid Rust build tool: {name}")
+        (rust_tools / name).symlink_to(real)
+        selected_tools[name] = str(real)
     clean = env.copy()
-    clean.update(PATH=str(rust.parent) + ":/usr/bin:/bin", RUSTC=str(rust),
+    clean.update(PATH=str(rust_tools), RUSTC=str(rust),
                  CARGO_NET_OFFLINE="true")
-    if shutil.which("go", path=clean["PATH"]):
+    clean_run = clean | {"PATH": str(empty_path)}
+    if shutil.which("go", path=clean["PATH"]) or shutil.which("go", path=clean_run["PATH"]):
         raise RuntimeError("Go must not be on the Rust build/run PATH")
     check = successful("rustc-version", [rust, "--version"], source, clean, proof)
     if not check.stdout.startswith(b"rustc 1.93.1 "):
@@ -71,7 +87,8 @@ def main():
     successful("cargo-version", [cargo, "--version"], source, clean, proof)
     (proof / "tool-custody.json").write_text(json.dumps({
         "compiler_sha256": sha(binary), "go": str(go), "rustc": str(rust),
-        "cargo": str(cargo), "rust_path": clean["PATH"], "go_on_rust_path": False,
+        "cargo": str(cargo), "rust_path": clean["PATH"], "rust_run_path": clean_run["PATH"],
+        "rust_tools": selected_tools, "go_on_rust_path": False,
         "commit": os.environ.get("GITHUB_SHA", ""),
         "run": os.environ.get("GITHUB_RUN_ID", "")
     }, indent=2) + "\n")
@@ -127,7 +144,7 @@ def main():
         for relative in rust_paths:
             if str(generated / relative).encode() not in dep:
                 raise RuntimeError(f"{mode}: source counterpart not linked: {relative}")
-        result = run(mode + "-run", [exe], source, clean, proof)
+        result = run(mode + "-run", [exe], source, clean_run, proof)
         if (result.returncode, result.stdout, result.stderr) != (
                 original.returncode, original.stdout, original.stderr):
             raise RuntimeError(f"{mode}: native and Rust process results differ")
