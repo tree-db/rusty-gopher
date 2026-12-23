@@ -1,0 +1,187 @@
+{
+  "R": {
+    "commit": "44b7c5b4d67df8ca22917b6800c158a6d3be3560",
+    "tree": "a0a84ea98f690af4d2d11724f24fa75c24439872",
+    "files": [
+      {
+        "path": "LICENSE",
+        "sha256": "88a2379b3ca34bf5c57127aff9dcb802bbb60ece0805cdbda65b3bd115f971d9",
+        "git_blob": "91b5cef30ebdf08cb6efe669497a96f58c66035d",
+        "bytes": 1085
+      },
+      {
+        "path": "go.mod",
+        "sha256": "216c93d19310612c81d5c741024989f83897d2333c3a9f967b58b1317587f519",
+        "git_blob": "62dba1bfc88c2891730dbf6f9e07095b5d24b37f",
+        "bytes": 84
+      },
+      {
+        "path": "runewidth.go",
+        "sha256": "56b9750f0e57f712eceb7fa648143c7cec7554098d5270088bed0dcf96d260f7",
+        "git_blob": "7dfbb3be91d5f55ed48c4338816e99da1e220597",
+        "bytes": 7712
+      },
+      {
+        "path": "runewidth_posix.go",
+        "sha256": "b12863c62429bf672f85e334546c33aac4dcc7cea2cac3c59cb754d1e9e37d5a",
+        "git_blob": "5a31d738ecce4075526c2a96608c5c5e1e041369",
+        "bytes": 1481
+      },
+      {
+        "path": "runewidth_table.go",
+        "sha256": "5fae7ddef6ae1a7ee23a01223767c2966d571b47fbb75b028be05d8f18f48622",
+        "git_blob": "e5d890c266fc222e5cc1c1659862016a396c1558",
+        "bytes": 23990
+      },
+      {
+        "path": "runewidth_test.go",
+        "sha256": "3633a246af32782bbb9727422d75b5b6b79ee2838468c5802ee2f0ab3b2670c9",
+        "git_blob": "c3d0fc9b235147c831523e37463f92d0a0d5f821",
+        "bytes": 12833
+      }
+    ],
+    "module": "github.com/mattn/go-runewidth",
+    "version": "v0.0.15",
+    "sum": "h1:UNAjwbU9l54TA3KzvqLGxwWjHmMgBUVhBiTjelZgg3U=",
+    "go_mod_sum": "h1:Jdepj2loyihRzMpdS35Xk/zdY8IAYHsh153qUoGf23w="
+  },
+  "U": {
+    "commit": "03509a98a092b522b2ff0de13e53513d18b3b837",
+    "tree": "b147e4336741a3a62586bb1b7a295a80403cfe48",
+    "files": [
+      {
+        "path": "LICENSE.txt",
+        "sha256": "a59885f5f0f3b3c07cf9444db5fe399b6f0791eac82055f7b85cc65500551039",
+        "git_blob": "5040f1ef808d9c013fb352bf8ae67a242d9a5208",
+        "bytes": 1072
+      },
+      {
+        "path": "go.mod",
+        "sha256": "a1e174890fc9f252450211fadeb53756f9cf5ab7b19697765f9fb255f81ea898",
+        "git_blob": "b2dc25cb5d67a2c7b1f85ce18d7cdd1f00a85d1b",
+        "bytes": 39
+      },
+      {
+        "path": "grapheme.go",
+        "sha256": "9b19b4dab5926971b5da48e77d33c66bb4f8ffc795b0c61fe52f06ebd08d90ac",
+        "git_blob": "b12403d43c2e48cb681a42f1d08ac61d097d3638",
+        "bytes": 9910
+      },
+      {
+        "path": "graphemerules.go",
+        "sha256": "5a4414dfc0402ab1f2b415c0faf89166270f7201a584aee503da69ce6a65d738",
+        "git_blob": "5d399d29c8fb2428e29e6ee641a5908f2c8a73bc",
+        "bytes": 5152
+      },
+      {
+        "path": "graphemeproperties.go",
+        "sha256": "321483625d9a4aa92e4a5730df51c59d5b49725cd20e3879749488e5628b3da8",
+        "git_blob": "0aff4a619a7dc3cc967f06541264f8b171773de7",
+        "bytes": 179629
+      },
+      {
+        "path": "grapheme_test.go",
+        "sha256": "8cb104f820f049973b3372f08513d2fde46cfbaec13b58d2aec70f5b16a375cb",
+        "git_blob": "988aebe86c9df1b40cebfb6fb273576dd7ec9368",
+        "bytes": 15603
+      },
+      {
+        "path": "graphemebreak_test.go",
+        "sha256": "aecab421fdd529f691386f4015914c542b2f68c6a16301160644e1ad4d6caa2f",
+        "git_blob": "0a8d3f235a4f4b2fc4d2fe88a4a24eb89e37f30f",
+        "bytes": 158649
+      },
+      {
+        "path": "properties.go",
+        "sha256": "ff66c81730c902cac9d8d7bfaa4a1d4e914ef5f9a04f9b525aad4e1cb507b94f",
+        "git_blob": "6290e6810f2b365bb80748a4c0c1907155945f9b",
+        "bytes": 3509
+      },
+      {
+        "path": "step.go",
+        "sha256": "93c8f1f8b5eac3e00393eeb49a616fa08d3fdf5b20e0e29a069c73c4bffeb7e7",
+        "git_blob": "9b72c5e5969d5c7a266428a39d01f1c5132d6ca6",
+        "bytes": 9698
+      }
+    ],
+    "module": "github.com/rivo/uniseg",
+    "version": "v0.4.7",
+    "sum": "h1:WUdvkW8uEhrYfLC4ZzdpI2ztxP1I582+49Oc5Mq64VQ=",
+    "go_mod_sum": "h1:FN3SvrM+Zdj16jyLfmOkMNblXMcoc8DfTHruCPUcx88="
+  },
+  "G": {
+    "commit": "f4c2cfe4c7ef54436cc791250bc66cf33dc44c7b",
+    "tree": "3b476c5550aa956cbf63fcdca58a849c01fa45bb",
+    "files": [
+      {
+        "path": "go.mod",
+        "sha256": "568a908f2d2d1a37c4869c37d5f32e65b86cbea5490404d95f966732ca71a144",
+        "git_blob": "1f8fb609e8a5cdca6539f348b9ad6509df70f8e1",
+        "bytes": 318
+      },
+      {
+        "path": "go.sum",
+        "sha256": "37c9d29cb971356add5513dbf2dbeaa7101846b40c65cf6f3a401d65c4b19282",
+        "git_blob": "011a7fd5d25d3852eb2170e66c2db8ed64faab0e",
+        "bytes": 1751
+      },
+      {
+        "path": "cli/error.go",
+        "sha256": "bd3dcc9f614e30eccbf8293da416693d603b4cb504a57304ab5ededa59da5ac1",
+        "git_blob": "bb6d4aa0749859531d6d9c1f18ac37d9586573af",
+        "bytes": 5209
+      },
+      {
+        "path": "cli/error_test.go",
+        "sha256": "ec18a873c1d0d794c0e7863f6c5d4bba044ff019175e90a7a5e94f02d59d6924",
+        "git_blob": "a7d5adb92ff2f8f6c3bcb4aaf7a7be16341f91c5",
+        "bytes": 3450
+      }
+    ]
+  },
+  "goStock": {
+    "version": "go1.26.3",
+    "goos": "linux",
+    "goarch": "amd64",
+    "unicode": "15.0.0",
+    "path": "src/unicode/tables.go",
+    "sha256": "6a88d48746c4b2c471cc04ae40559694b734770212e6f5ea5f1962adb0c0bdb1",
+    "git_blob": "f66d553c5da652f2a1e2b8efe1458328de698d0c",
+    "bytes": 243953
+  },
+  "unicodeNotice": {
+    "release13": {
+      "repo": "unicode-org/icu",
+      "commit": "125e29d54990e74845e1546851b5afa3efab06ce",
+      "path": "icu4c/LICENSE",
+      "git_blob": "e7f98ed18391b8f715d86c0da9e8c727fdc5125b",
+      "source_sha256": "25e21013a7bc2fad735e28c5278a120e4c7f1c327c8c8b9b4df1751748cddbb2",
+      "notice_sha256": "0efaca9742a27a3f5a7f6f2b5c40a1d227295246e2483308bf83e05871fa202a",
+      "notice_bytes": 1763
+    },
+    "release15": {
+      "repo": "unicode-org/icu",
+      "commit": "680f521746a3bd6a86f25f25ee50a62d88b489cf",
+      "path": "icu4c/LICENSE",
+      "git_blob": "22472dc2ec219cd7d4d97a66e9a3cce6e2a4acc1",
+      "source_sha256": "f3005e195ff74d8812cc1f182a1c446fab678d70a10e3dada497585befee5416",
+      "notice_sha256": "f7830d126f59d83842565d3dddedc79db4ca978ed52aee0ebcc040ea76a85519",
+      "notice_bytes": 2315
+    }
+  },
+  "nativeProvider": {
+    "path": "internal/compiler/runtime/go_runewidth.rs",
+    "table_path": "internal/compiler/runtime/go_runewidth_data.rs",
+    "grapheme_rows": 1902,
+    "compact_grapheme_rows": 651,
+    "packed_transitions": 176,
+    "conformance_rows": 602,
+    "original_case_scope": "native positive three go-runewidth roots and one uniseg root; Rust provider witness is separately authored",
+    "table_sha256": "686bd3a8143c4f95172d068c52efd666c2b84e56824583d43fc801fb50bfcc19",
+    "runtime_sha256": "70755788243c6c199c7dffb9a98450211a83d3c7998bdc3e37c4448bd68123a3",
+    "probe_rows": 3214,
+    "probe_envs": 13,
+    "language_scope": "linux/amd64 Go int, startup-default POSIX width, default StrictEmojiNeutral, direct string bytes; no mutable Condition/LUT API",
+    "implementation_note": "No foreign Rust crate; Uint8 transition matrix extracted from exact uniseg role, width priority from exact go-runewidth. Go1.26.3 simple lower aliases used only to decide ASCII locale predicates."
+  }
+}
