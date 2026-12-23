@@ -25,6 +25,23 @@ type checkedScalarInitTasks struct {
 	ranges     map[*ast.RangeStmt]*eagerRegistryReaders
 }
 
+func (q *checkedScalarInitTasks) registerRegistry(owned *eagerLiteralAssignment, reads *eagerRegistryReaders) bool {
+	if reads == nil || q.registries[owned.destination] != nil {
+		return false
+	}
+	q.registries[owned.destination] = owned
+	for _, n := range owned.records {
+		q.layouts[n] = true
+	}
+	for x := range reads.lookup {
+		q.lookups[x] = reads
+	}
+	for x := range reads.ranges {
+		q.ranges[x] = reads
+	}
+	return true
+}
+
 // This startup slice runs the original declarations and each explicit init
 // body, not a precomputed final value. Closed, single-threaded command
 // graphs may select scalar slots and finitely constructed map registries
@@ -45,6 +62,19 @@ func (c *Compiler) planExplicitScalarInit(order []*Package, tests string, profil
 		if pkg.ForTest != "" || c.testOnly[pkg.ImportPath] || len(pkg.Files) == 0 || len(pkg.GoFiles) != len(pkg.Files) {
 			return nil
 		}
+		rows, err := checkedPackageInitialization(pkg.Type, pkg.Info)
+		if err != nil {
+			return nil
+		}
+		// Use the exact type-checker event, not an independently ordered
+		// declaration list. Tuple/blank rows are not aggregate store sites.
+		varRows := map[*types.Var]*checkedPackageInitializer{}
+		for i := range rows {
+			row := &rows[i]
+			if len(row.destinations) == 1 {
+				varRows[row.destinations[0]] = row
+			}
+		}
 		pending := map[*ast.FuncDecl]*eagerLiteralAssignment{}
 		for _, file := range pkg.Files {
 			for _, raw := range file.Decls {
@@ -53,20 +83,10 @@ func (c *Compiler) planExplicitScalarInit(order []*Package, tests string, profil
 				if owned == nil {
 					continue
 				}
-				reads := checkedEagerRegistryReaders(pkg, d, owned)
-				if reads == nil || q.registries[owned.destination] != nil {
+				if !q.registerRegistry(owned, checkedEagerRegistryReaders(pkg, d, owned)) {
 					return nil
 				}
-				pending[d], q.registries[owned.destination] = owned, owned
-				for _, n := range owned.records {
-					q.layouts[n] = true
-				}
-				for x := range reads.lookup {
-					q.lookups[x] = reads
-				}
-				for x := range reads.ranges {
-					q.ranges[x] = reads
-				}
+				pending[d] = owned
 			}
 		}
 		for i, file := range pkg.Files {
@@ -108,22 +128,33 @@ func (c *Compiler) planExplicitScalarInit(order []*Package, tests string, profil
 						if id.Name == "_" || slot == nil || slot.Pkg() != pkg.Type || slot.Parent() != pkg.Type.Scope() {
 							return nil
 						}
-						if !explicitInitBuiltinScalar(slot.Type()) &&
-							(q.registries[slot] == nil || len(spec.Values) != 0) {
-							return nil
+						if !explicitInitBuiltinScalar(slot.Type()) {
+							if len(spec.Values) == 0 {
+								if q.registries[slot] == nil {
+									return nil // no proved explicit-init store owns the zero slot
+								}
+							} else {
+								row := varRows[slot]
+								if len(spec.Names) != 1 || len(spec.Values) != 1 ||
+									row == nil || row.expression != spec.Values[0] {
+									return nil
+								}
+								owned := planEagerLiteralStore(pkg, slot, row.expression)
+								if owned == nil || !q.registerRegistry(owned, checkedEagerRegistryHeader(pkg, owned, nil)) {
+									return nil
+								}
+								row.eagerLiteral = owned
+								nstores++
+							}
 						}
 						p.globals[slot] = true
 					}
 				}
 			}
 		}
-		rows, err := checkedPackageInitialization(pkg.Type, pkg.Info)
-		if err != nil {
-			return nil
-		}
 		for _, row := range rows {
 			if len(row.destinations) != 1 || !p.globals[row.destinations[0]] ||
-				!explicitInitScalarValue(pkg, row.expression, p.globals) {
+				row.eagerLiteral == nil && !explicitInitScalarValue(pkg, row.expression, p.globals) {
 				return nil
 			}
 		}

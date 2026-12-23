@@ -16,6 +16,7 @@ import (
 type checkedPackageInitializer struct {
 	destinations []*types.Var
 	expression   ast.Expr
+	eagerLiteral *eagerLiteralAssignment
 }
 
 func checkedPackageInitialization(pkg *types.Package, info *types.Info) ([]checkedPackageInitializer, error) {
@@ -205,10 +206,10 @@ func (c *Compiler) planClosedPackageInitializationWithProfile(tests string, lite
 							continue
 						}
 						if methodReceivers[v] {
-						plan.globals[v] = true
-						continue
-					}
-					if e.closedInitRecordPointer(t) != nil {
+							plan.globals[v] = true
+							continue
+						}
+						if e.closedInitRecordPointer(t) != nil {
 							plan.globals[v] = true
 							pointerGlobals++
 							continue
@@ -643,6 +644,13 @@ func (e Emitter) checkClosedInitializerFeatureOrder(expr ast.Expr) {
 
 func (e Emitter) emitClosedPackageInitializer(top *strings.Builder, row checkedPackageInitializer) {
 	e.checkClosedInitializerFeatureOrder(row.expression)
+	if owned := row.eagerLiteral; owned != nil {
+		if len(row.destinations) != 1 || row.destinations[0] != owned.destination || row.expression != owned.root.source {
+			e.reject(row.expression, closedPackageInitFeature+" aggregate initializer lost its checked Go row")
+		}
+		top.WriteString(e.emitEagerLiteralStore(owned))
+		return
+	}
 	top.WriteString("{\n")
 	names := make([]string, len(row.destinations))
 	for i, dst := range row.destinations {

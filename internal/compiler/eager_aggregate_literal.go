@@ -55,10 +55,10 @@ type eagerLiteralAssignment struct {
 }
 
 type eagerLiteralPlanner struct {
-	p       *Package
-	record  map[*types.Named]bool
-	order   []*types.Named
-	nodes   int
+	p      *Package
+	record map[*types.Named]bool
+	order  []*types.Named
+	nodes  int
 }
 
 func planEagerLiteralAssignment(p *Package, d *ast.FuncDecl) *eagerLiteralAssignment {
@@ -75,7 +75,15 @@ func planEagerLiteralAssignment(p *Package, d *ast.FuncDecl) *eagerLiteralAssign
 		return nil
 	}
 	slot, _ := p.Info.ObjectOf(id).(*types.Var)
-	if slot == nil || slot.Pkg() != p.Type || slot.Parent() != p.Type.Scope() || slot.Exported() {
+	return planEagerLiteralStore(p, slot, a.Rhs[0])
+}
+
+// The caller proves the original owner and phase (an explicit assignment or
+// a go/types InitOrder row). The reusable value lowerer only proves storage
+// and construction for the same private typed map family.
+func planEagerLiteralStore(p *Package, slot *types.Var, rhs ast.Expr) *eagerLiteralAssignment {
+	if p == nil || p.Type == nil || p.Info == nil || rhs == nil ||
+		slot == nil || slot.Pkg() != p.Type || slot.Parent() != p.Type.Scope() || slot.Exported() {
 		return nil
 	}
 	m, _ := types.Unalias(slot.Type()).(*types.Map)
@@ -86,7 +94,7 @@ func planEagerLiteralAssignment(p *Package, d *ast.FuncDecl) *eagerLiteralAssign
 	if !planner.layout(slot.Type(), 0) {
 		return nil
 	}
-	got := planner.value(a.Rhs[0], slot.Type(), 0)
+	got := planner.value(rhs, slot.Type(), 0)
 	if got == nil || got.kind != eagerLiteralStringMap {
 		return nil
 	}
