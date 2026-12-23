@@ -25,24 +25,42 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  required:
-    name: Compiler and generated Rust
+  core_a:
+    name: Core qualification shard A
     runs-on: ubuntu-24.04
     timeout-minutes: >-
       ${{ ((github.event_name == 'workflow_dispatch' && inputs.verify_readable_gbe_flags_and_sorting)
           || (github.event_name == 'pull_request'
               && github.event.pull_request.head.repo.full_name == github.repository
               && (github.event.pull_request.head.ref == 'coverage/readable-gbe-flags-and-sorting' || github.event.pull_request.head.ref == 'coverage/qualify-original-natsort-and-higherorder'))) && 40 || 25 }}
+    outputs:
+      commit: ${{ steps.core_identity.outputs.commit }}
+      tree: ${{ steps.core_identity.outputs.tree }}
+      compiler_sha256: ${{ steps.core_identity.outputs.compiler_sha256 }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Check exact sharded Core test and archive inventory
+        run: python3 -IB tooling/ci/check_core_shard_topology.py installed
       - name: Check repository layout and verifier entrypoints
         run: python3 -IB tooling/ci/test_layout.py
       - uses: ./.github/actions/toolchain
       - name: Build, vet and test first-party Go packages
         id: build_go_compiler
         run: python3 -IB tooling/ci/check.py go "$RUNNER_TEMP/go2rust"
+      - name: Record exact Core shard identity
+        id: core_identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit="$(git --no-replace-objects rev-parse --verify HEAD)"
+          tree="$(git --no-replace-objects rev-parse --verify 'HEAD^{tree}')"
+          test "$commit" = "$GITHUB_SHA"
+          bin="$RUNNER_TEMP/go2rust"
+          [[ -f "$bin" && ! -L "$bin" && -x "$bin" ]]
+          digest="$(sha256sum -- "$bin" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\n' "$commit" "$tree" "$digest" >> "$GITHUB_OUTPUT"
       - name: Execute Go and the actual default-postprocessed Rust (both layouts, debug and release)
         run: python3 -IB tooling/ci/check.py parity "$RUNNER_TEMP/go2rust"
       - name: Verify ordinary any existing-variable range assignments
@@ -766,6 +784,58 @@ jobs:
           path: ${{ steps.verify-sqdone-cascade.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Verify Core source and compiler did not change during replay
+        shell: bash
+        env:
+          EXPECTED_COMMIT: ${{ steps.core_identity.outputs.commit }}
+          EXPECTED_TREE: ${{ steps.core_identity.outputs.tree }}
+          EXPECTED_COMPILER: ${{ steps.core_identity.outputs.compiler_sha256 }}
+        run: |
+          set -euo pipefail
+          test "$(git --no-replace-objects rev-parse --verify HEAD)" = "$EXPECTED_COMMIT"
+          test "$(git --no-replace-objects rev-parse --verify 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          bin="$RUNNER_TEMP/go2rust"
+          [[ -f "$bin" && ! -L "$bin" && -x "$bin" ]]
+          test "$(sha256sum -- "$bin" | cut -d ' ' -f 1)" = "$EXPECTED_COMPILER"
+  core_b:
+    name: Core qualification shard B
+    runs-on: ubuntu-24.04
+    timeout-minutes: >-
+      ${{ ((github.event_name == 'workflow_dispatch' && inputs.verify_readable_gbe_flags_and_sorting)
+          || (github.event_name == 'pull_request'
+              && github.event.pull_request.head.repo.full_name == github.repository
+              && (github.event.pull_request.head.ref == 'coverage/readable-gbe-flags-and-sorting' || github.event.pull_request.head.ref == 'coverage/qualify-original-natsort-and-higherorder'))) && 40 || 25 }}
+    outputs:
+      commit: ${{ steps.core_identity.outputs.commit }}
+      tree: ${{ steps.core_identity.outputs.tree }}
+      compiler_sha256: ${{ steps.core_identity.outputs.compiler_sha256 }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Build the exact Core shard compiler
+        id: build_go_compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GOENV=off GOWORK=off GOFLAGS= GOEXPERIMENT= GOTOOLCHAIN=local GOTELEMETRY=off
+          export GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOPROXY=off GOSUMDB=off
+          export CARGO_NET_OFFLINE=true CARGO_INCREMENTAL=0 CARGO_TERM_COLOR=never
+          test "$(go version)" = 'go version go1.26.3 linux/amd64'
+          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/go2rust" .
+      - name: Record exact Core shard identity
+        id: core_identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit="$(git --no-replace-objects rev-parse --verify HEAD)"
+          tree="$(git --no-replace-objects rev-parse --verify 'HEAD^{tree}')"
+          test "$commit" = "$GITHUB_SHA"
+          bin="$RUNNER_TEMP/go2rust"
+          [[ -f "$bin" && ! -L "$bin" && -x "$bin" ]]
+          digest="$(sha256sum -- "$bin" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\n' "$commit" "$tree" "$digest" >> "$GITHUB_OUTPUT"
       - name: Check out original CamelCase
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -1587,6 +1657,66 @@ jobs:
           path: ${{ runner.temp }}/original-binary-varints/
           retention-days: 14
           if-no-files-found: error
+      - name: Verify Core source and compiler did not change during replay
+        shell: bash
+        env:
+          EXPECTED_COMMIT: ${{ steps.core_identity.outputs.commit }}
+          EXPECTED_TREE: ${{ steps.core_identity.outputs.tree }}
+          EXPECTED_COMPILER: ${{ steps.core_identity.outputs.compiler_sha256 }}
+        run: |
+          set -euo pipefail
+          test "$(git --no-replace-objects rev-parse --verify HEAD)" = "$EXPECTED_COMMIT"
+          test "$(git --no-replace-objects rev-parse --verify 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          bin="$RUNNER_TEMP/go2rust"
+          [[ -f "$bin" && ! -L "$bin" && -x "$bin" ]]
+          test "$(sha256sum -- "$bin" | cut -d ' ' -f 1)" = "$EXPECTED_COMPILER"
+  core_c:
+    name: Core qualification shard C
+    runs-on: ubuntu-24.04
+    timeout-minutes: >-
+      ${{ ((github.event_name == 'workflow_dispatch' && inputs.verify_readable_gbe_flags_and_sorting)
+          || (github.event_name == 'pull_request'
+              && github.event.pull_request.head.repo.full_name == github.repository
+              && (github.event.pull_request.head.ref == 'coverage/readable-gbe-flags-and-sorting' || github.event.pull_request.head.ref == 'coverage/qualify-original-natsort-and-higherorder'))) && 40 || 25 }}
+    outputs:
+      commit: ${{ steps.core_identity.outputs.commit }}
+      tree: ${{ steps.core_identity.outputs.tree }}
+      compiler_sha256: ${{ steps.core_identity.outputs.compiler_sha256 }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Build the exact Core shard compiler
+        id: build_go_compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GOENV=off GOWORK=off GOFLAGS= GOEXPERIMENT= GOTOOLCHAIN=local GOTELEMETRY=off
+          export GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOPROXY=off GOSUMDB=off
+          export CARGO_NET_OFFLINE=true CARGO_INCREMENTAL=0 CARGO_TERM_COLOR=never
+          test "$(go version)" = 'go version go1.26.3 linux/amd64'
+          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/go2rust" .
+      - name: Record exact Core shard identity
+        id: core_identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit="$(git --no-replace-objects rev-parse --verify HEAD)"
+          tree="$(git --no-replace-objects rev-parse --verify 'HEAD^{tree}')"
+          test "$commit" = "$GITHUB_SHA"
+          bin="$RUNNER_TEMP/go2rust"
+          [[ -f "$bin" && ! -L "$bin" && -x "$bin" ]]
+          digest="$(sha256sum -- "$bin" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\n' "$commit" "$tree" "$digest" >> "$GITHUB_OUTPUT"
+      - name: Check out original JSON tutorial for record projection
+        id: checkout_json_record_tutorial
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: mmcgrana/gobyexample
+          ref: 0383d41ee84bd75e07cd5603944af1613477f421
+          path: .ci-inputs/json-record-tutorial
+          persist-credentials: false
       - name: Replay unchanged stock bufio Writer.ReadFrom example
         id: verify_original_bufio_read_from
         if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
@@ -5599,6 +5729,44 @@ jobs:
             ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/*/generated/
           retention-days: 14
           if-no-files-found: error
+      - name: Verify Core source and compiler did not change during replay
+        shell: bash
+        env:
+          EXPECTED_COMMIT: ${{ steps.core_identity.outputs.commit }}
+          EXPECTED_TREE: ${{ steps.core_identity.outputs.tree }}
+          EXPECTED_COMPILER: ${{ steps.core_identity.outputs.compiler_sha256 }}
+        run: |
+          set -euo pipefail
+          test "$(git --no-replace-objects rev-parse --verify HEAD)" = "$EXPECTED_COMMIT"
+          test "$(git --no-replace-objects rev-parse --verify 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          bin="$RUNNER_TEMP/go2rust"
+          [[ -f "$bin" && ! -L "$bin" && -x "$bin" ]]
+          test "$(sha256sum -- "$bin" | cut -d ' ' -f 1)" = "$EXPECTED_COMPILER"
+  required:
+    name: Compiler and generated Rust
+    if: ${{ always() }}
+    needs: [core_a, core_b, core_c]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Require all exact Core qualification shards
+        env:
+          CORE_A_RESULT: ${{ needs.core_a.result }}
+          CORE_A_COMMIT: ${{ needs.core_a.outputs.commit }}
+          CORE_A_TREE: ${{ needs.core_a.outputs.tree }}
+          CORE_A_COMPILER_SHA256: ${{ needs.core_a.outputs.compiler_sha256 }}
+          CORE_B_RESULT: ${{ needs.core_b.result }}
+          CORE_B_COMMIT: ${{ needs.core_b.outputs.commit }}
+          CORE_B_TREE: ${{ needs.core_b.outputs.tree }}
+          CORE_B_COMPILER_SHA256: ${{ needs.core_b.outputs.compiler_sha256 }}
+          CORE_C_RESULT: ${{ needs.core_c.result }}
+          CORE_C_COMMIT: ${{ needs.core_c.outputs.commit }}
+          CORE_C_TREE: ${{ needs.core_c.outputs.tree }}
+          CORE_C_COMPILER_SHA256: ${{ needs.core_c.outputs.compiler_sha256 }}
+        run: python3 -IB tooling/ci/check_core_shard_topology.py gate
       - name: Summarize
         if: always()
         env:

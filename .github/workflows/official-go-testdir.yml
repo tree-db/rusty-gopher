@@ -1816,7 +1816,7 @@ jobs:
             "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" >"$evidence/provenance.txt"
           rc=0
           if [[ "$compiler_sha" != unavailable ]]; then
-            printf '%s  %s\n' '913237572eae41e9d843b5b8b2c54742de1cb06a09e9e5f2ffbfc2079300c5ae' 'scripts/verify/verify-stock-append-float.py' | sha256sum --strict --check || rc=$?
+            printf '%s  %s\n' 'f18e16e5928959d4a4825a7929206891c46452fb70e6d90438390bd0f23c2943' 'scripts/verify/verify-stock-append-float.py' | sha256sum --strict --check || rc=$?
             if (( rc == 0 )); then
               timeout --signal=TERM --kill-after=5s 240s python3 -IB 'scripts/verify/verify-stock-append-float.py' \
                 --binary "$compiler" --evidence "$evidence/replay" || rc=$?
