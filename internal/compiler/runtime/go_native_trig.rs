@@ -1,6 +1,6 @@
 // Binary64 Sin, Cos and Tan from the pinned Go 1.26.3 non-s390x kernels.
 // Derived from Go's math/sin.go, math/tan.go and math/trig_reduce.go.
-// Copyright 2011, 2018 The Go Authors. See licenses/GO-STOCK-TRIG.txt.
+// Copyright 2010, 2011, 2018 The Go Authors. See licenses/GO-STOCK-TRIG.txt.
 // The original Cephes coefficients are by Stephen L. Moshier:
 // Copyright 1984, 1987, 1989, 1992, 2000. See the accompanying notices.
 // Do not substitute the host libm or fuse multiply/add rounding steps.
@@ -184,4 +184,160 @@ pub(crate) fn tan(x: f64) -> f64 {
         result = -1.0 / result;
     }
     if x.is_sign_negative() { -result } else { result }
+}
+
+// Sincos intentionally does not call Sin and Cos separately. In particular
+// the paired Go entry canonicalizes both NaN results, unlike Sin's input
+// payload propagation; finite inputs reduce once before the quadrant swap.
+pub(crate) fn sincos(x: f64) -> (f64, f64) {
+    if x == 0.0 {
+        return (x, 1.0);
+    }
+    if !x.is_finite() {
+        let nan = f64::from_bits(GO_NAN);
+        return (nan, nan);
+    }
+    let magnitude = f64::from_bits(x.to_bits() & 0x7fff_ffff_ffff_ffff);
+    let (octant, residual) = reduced(magnitude);
+    let phase = octant & 3;
+    let sin_negative = x.is_sign_negative() ^ (octant > 3);
+    let cos_negative = (octant > 3) ^ (phase > 1);
+    let rr = residual * residual;
+    let mut c = on_cosine(rr);
+    let mut s = on_sine(residual, rr);
+    if phase == 1 || phase == 2 {
+        (s, c) = (c, s);
+    }
+    if cos_negative {
+        c = -c;
+    }
+    if sin_negative {
+        s = -s;
+    }
+    (s, c)
+}
+
+// Inverse kernels from the same pinned Go stock math implementation,
+// math/asin.go, math/atan.go and math/atan2.go (Copyright 2009 The Go
+// Authors; Cephes atan coefficients by Stephen L. Moshier).
+const PI2: f64 = f64::from_bits(0x3ff9_21fb_5444_2d18);
+const PI: f64 = f64::from_bits(0x4009_21fb_5444_2d18);
+const PI3_OVER_4: f64 = f64::from_bits(0x4002_d97c_7f33_21d2);
+
+const ATAN_NUM: [f64; 5] = [
+    f64::from_bits(0xbfec_007f_a1f7_2594),
+    f64::from_bits(0xc030_2854_5b6b_807a),
+    f64::from_bits(0xc052_c08c_3688_0273),
+    f64::from_bits(0xc05e_b8bf_2d05_ba25),
+    f64::from_bits(0xc050_3669_fd28_ec8e),
+];
+const ATAN_DEN: [f64; 5] = [
+    f64::from_bits(0x4038_dbc4_5b14_603c),
+    f64::from_bits(0x4064_a0dd_43b8_fa25),
+    f64::from_bits(0x407b_0e18_d2e2_be3b),
+    f64::from_bits(0x407e_563f_13b0_49ea),
+    f64::from_bits(0x4068_519e_fbbd_62ec),
+];
+const PI2_TRAIL: f64 = f64::from_bits(0x3c91_a626_3314_5c07);
+const TAN_3PI8: f64 = f64::from_bits(0x4003_504f_333f_9de6);
+
+fn quiet_same_payload(x: f64) -> f64 {
+    // The pinned AMD64 arithmetic on a single input NaN quiets its
+    // payload. Preserve its sign rather than using the host NaN literal.
+    f64::from_bits(x.to_bits() | 0x0008_0000_0000_0000)
+}
+
+fn copy_sign(magnitude: f64, sign: f64) -> f64 {
+    f64::from_bits((magnitude.to_bits() & 0x7fff_ffff_ffff_ffff) | (sign.to_bits() & 0x8000_0000_0000_0000))
+}
+
+fn small_atan(x: f64) -> f64 {
+    let xx = x * x;
+    let num = xx * poly(xx, ATAN_NUM);
+    let q = ATAN_DEN;
+    let den = ((((xx + q[0]) * xx + q[1]) * xx + q[2]) * xx + q[3]) * xx + q[4];
+    let ratio = num / den;
+    x * ratio + x
+}
+
+fn reduce_atan(x: f64) -> f64 {
+    if x <= 0.66 {
+        return small_atan(x);
+    }
+    if x > TAN_3PI8 {
+        return (PI2 - small_atan(1.0 / x)) + PI2_TRAIL;
+    }
+    (PI4 + small_atan((x - 1.0) / (x + 1.0))) + 0.5 * PI2_TRAIL
+}
+
+pub(crate) fn atan(x: f64) -> f64 {
+    if x == 0.0 {
+        return x;
+    }
+    if x.is_nan() {
+        return quiet_same_payload(x);
+    }
+    if x > 0.0 { reduce_atan(x) } else { -reduce_atan(-x) }
+}
+
+pub(crate) fn asin(x: f64) -> f64 {
+    if x == 0.0 {
+        return x;
+    }
+    if x.is_nan() {
+        return quiet_same_payload(x);
+    }
+    let ax = f64::from_bits(x.to_bits() & 0x7fff_ffff_ffff_ffff);
+    if ax > 1.0 {
+        return f64::from_bits(GO_NAN);
+    }
+    // The Go AMD64-v1 *finite nonnegative* Sqrt here is the
+    // IEEE binary64 square-root instruction, not an imported libm asin.
+    let term = (1.0 - ax * ax).sqrt();
+    let result = if ax > 0.7 { PI2 - reduce_atan(term / ax) } else { reduce_atan(ax / term) };
+    if x.is_sign_negative() { -result } else { result }
+}
+
+pub(crate) fn acos(x: f64) -> f64 {
+    if x.is_nan() {
+        return quiet_same_payload(x);
+    }
+    if x > 1.0 || x < -1.0 {
+        return f64::from_bits(GO_NAN);
+    }
+    PI2 - asin(x)
+}
+
+pub(crate) fn atan2(y: f64, x: f64) -> f64 {
+    if y.is_nan() || x.is_nan() {
+        return f64::from_bits(GO_NAN);
+    }
+    if y == 0.0 {
+        return copy_sign(if x >= 0.0 && !x.is_sign_negative() { 0.0 } else { PI }, y);
+    }
+    if x == 0.0 {
+        return copy_sign(PI2, y);
+    }
+    if x.is_infinite() {
+        let result = if x > 0.0 {
+            if y.is_infinite() { PI4 } else { 0.0 }
+        } else if y.is_infinite() {
+            PI3_OVER_4
+        } else {
+            PI
+        };
+        return copy_sign(result, y);
+    }
+    if y.is_infinite() {
+        return copy_sign(PI2, y);
+    }
+
+    // Use Go's quotient and its comparison, not y's sign. They can
+    // differ when the quotient has rounded to a signed zero.
+    let q = atan(y / x);
+    if x < 0.0 {
+        if q <= 0.0 { q + PI } else { q - PI }
+    } else {
+        q
+    }
 }
