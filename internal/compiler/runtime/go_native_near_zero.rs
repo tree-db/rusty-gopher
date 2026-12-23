@@ -238,3 +238,33 @@ pub(crate) fn acosh(x: f64, log: impl Fn(f64) -> f64) -> f64 {
     let t = x - 1.0;
     log1p(t + (2.0 * t + t * t).sqrt())
 }
+
+// Cbrt uses the stock integer-bit seed and one rounded Newton
+// correction. No f64::cbrt or platform libm choice is substituted.
+pub(crate) fn cbrt(x: f64) -> f64 {
+    if x == 0.0 || !x.is_finite() {
+        return x;
+    }
+    let negative = x < 0.0;
+    let x = if negative { -x } else { x };
+    let mut t = if x < f64::MIN_POSITIVE {
+        let scaled = f64::from_bits(0x4350_0000_0000_0000) * x; // 2^54
+        f64::from_bits(scaled.to_bits() / 3 + (696_219_795u64 << 32))
+    } else {
+        f64::from_bits(x.to_bits() / 3 + (715_094_163u64 << 32))
+    };
+    let r = t * t / x;
+    let s = f64::from_bits(0x3fe1_5f15_f15f_15f1) + r * t;
+    let correction = f64::from_bits(0x3fd6_db6d_b6db_6db7)
+        + f64::from_bits(0x3ff9_b6db_6db6_db6e)
+            / (s + f64::from_bits(0x3ff6_a0ea_0ea0_ea0f)
+                + f64::from_bits(0xbfe6_91de_2532_c834) / s);
+    t *= correction;
+    t = f64::from_bits((t.to_bits() & (0x0f_ffff_fffc_u64 << 28)) + (1u64 << 30));
+    let s = t * t;
+    let r = x / s;
+    let w = t + t;
+    let r = (r - t) / (w + r);
+    let result = t + t * r;
+    if negative { -result } else { result }
+}
