@@ -161,6 +161,7 @@ type Compiler struct {
 	counterFactories *counterPlans
 	stockBase64 bool
 	base64Calls map[*ast.CallExpr]base64Site
+	base64StdPadding bool
 	base64Error *taggedErrorPlan
 	scopedRecordSlots *scopedRecordSlots
 	copyBufferCalls map[*ast.CallExpr]*copyBufferPlan
@@ -326,6 +327,8 @@ type Compiler struct {
 	closedSuffixScanSlots      map[*types.Var]bool
 	staticNominalStringReads    map[*ast.IndexExpr]staticNominalStringMapRead
 	staticNominalStringTables   map[*types.Var]bool
+	closedLiteralStringTables  map[*Package]*closedLiteralStringTables
+	closedLiteralTableOrder    *closedLiteralTableOrder
 	closedTestTBOrder          bool
 
 	standardOrderedSlices  bool
@@ -375,6 +378,7 @@ type Compiler struct {
 	runeUnicodeOps                        unicodeRuneOperation
 
 	searchPrimitives       searchPrimitives
+	asciiIndexRuneGraph    bool
 	emittedByteWindowIndex bool
 	stringPartitionOrder   bool
 	usesTypedPanic         bool
@@ -2240,6 +2244,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 	if code, ok := e.zeroStreamPointer(x); ok {
 		return code
 	}
+	if code := e.closedLiteralStringArgument(x); code != "" {
+		return code
+	}
 	if g := e.globalVar(x); g != nil {
 		if e.c.projectedTestBytes[g] != nil {
 			return e.globalRead(g)
@@ -2380,6 +2387,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			return e.arrayPointerIndexFrom(n, star.X, nil)
 		}
 		e.checkNamedPanicOperands([]ast.Expr{n.X, n.Index}, "indexed read mixes calls with potentially trapping operands")
+		if code := e.closedLiteralStringIndex(n); code != "" {
+			return code
+		}
 		if v := e.arraySlotVar(n.X); v != nil {
 			return e.object(v, v.Name()) + ".get(" + e.index(n.Index) + ")"
 		}
@@ -3702,6 +3712,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 					case "strings.Index":
 						adapter = "strings_index"
 						e.c.stringScans |= stringIndex
+					case "strings.IndexRune":
+						return e.emitASCIIIndexRune(n, sel, pkg.Imported())
 					case "strings.IndexAny":
 						adapter = "strings_index_any"
 						e.c.stringScans |= stringIndexAny
@@ -4177,6 +4189,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		// binding. Keep newly admitted graphs fail-closed without rejecting
 		// genuine shadowed functions or changing folded builtin expressions.
 		guardedBuiltinGraph := ""
+		stockByteBuiltinGraph := e.c.stockByteBuiltinGraph()
 		switch {
 		case e.c.canonicalNaNOrder:
 			guardedBuiltinGraph = "canonical math.NaN"
@@ -4274,8 +4287,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = "native default floating stdout formatting"
 		case e.c.testOnlyCommand != nil:
 			guardedBuiltinGraph = "test-only Go commands"
-		case e.c.base64Graph():
-			guardedBuiltinGraph = base64Feature
+		case stockByteBuiltinGraph != "":
+			guardedBuiltinGraph = stockByteBuiltinGraph
 		case len(e.c.plainSlicePrints) != 0:
 			guardedBuiltinGraph = plainSlicePrintGraph
 		case len(e.c.closedPrintlnCalls) != 0:
@@ -5766,6 +5779,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 			e.typedRecover = e.planTypedRecover(f, sig)
 		}
 	}
+	if at := e.closedLiteralStringRecoveryRead(f); at != nil {
+		e.reject(at, "closed literal string table reads are not lowered in a recovering function")
+	}
 	e.recordArrayReads = e.planDirectRecordArrayReads(f.Body, sig)
 	e.safeByteRangeReads = e.planSafeByteRangeReads(f.Body, sig)
 	e.guardedByteSuffixes = e.planGuardedByteSuffixes(f.Body)
@@ -6024,6 +6040,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectASCIIIndexRuneGraph()
 	c.collectLocalContext()
 	// JSON record Marshal admits only the ordinary Ptr ABI, not RecursivePtr.
 	c.collectRecursiveRecords()
@@ -6191,6 +6208,7 @@ func (c *Compiler) emit() {
 	c.collectTaggedErrors()
 	c.collectClosedRecordErrors()
 	c.collectBase64Calls()
+	c.collectClosedLiteralStringTables()
 	c.collectIndexedByteReads()
 	c.collectPrivateByteAppends()
 	c.collectDefaultByteSpreads()

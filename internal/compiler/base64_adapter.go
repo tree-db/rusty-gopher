@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/types"
 	"os"
 	"os/exec"
@@ -23,8 +24,64 @@ var base64CoreRuntime string
 //go:embed runtime/base64_decode.rs
 var base64DecodeRuntime string
 
+//go:embed runtime/base64_raw_standard.rs
+var base64RawStandardRuntime string
+
 type base64Site struct {
-	decode, url bool
+	decode, url, rawStandard bool
+}
+
+func base64PackageQualifier(p *Package, sel *ast.SelectorExpr) (*ast.Ident, *types.Package) {
+	if p.Info.Selections[sel] != nil {
+		return nil, nil
+	}
+	id, ok := ast.Unparen(sel.X).(*ast.Ident)
+	if !ok {
+		return nil, nil
+	}
+	imp, ok := p.Info.Uses[id].(*types.PkgName)
+	if !ok || imp.Imported().Path() != base64Path {
+		return nil, nil
+	}
+	return id, imp.Imported()
+}
+
+func base64StdPaddingQualifier(p *Package, sel *ast.SelectorExpr) *ast.Ident {
+	id, lib := base64PackageQualifier(p, sel)
+	if id == nil {
+		return nil
+	}
+	c, ok := p.Info.Uses[sel.Sel].(*types.Const)
+	if !ok || c.Pkg() != lib || c != lib.Scope().Lookup("StdPadding") || !types.Identical(c.Type(), types.Typ[types.Rune]) {
+		return nil
+	}
+	if v, ok := constant.Int64Val(c.Val()); ok && v == '=' {
+		return id
+	}
+	return nil
+}
+
+func collectBase64StdPadding(p *Package, f *ast.File, allowed map[*ast.Ident]bool) bool {
+	// Exact stock aliases are admitted; direct calls are still required for
+	// the mutable Encoding variables. Skip files without a named import.
+	for _, spec := range f.Imports {
+		imp := p.Info.PkgNameOf(spec)
+		if imp == nil || imp.Imported().Path() != base64Path || imp.Name() == "." || imp.Name() == "_" {
+			continue
+		}
+		found := false
+		ast.Inspect(f, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok {
+				if id := base64StdPaddingQualifier(p, sel); id != nil {
+					allowed[id] = true
+					found = true
+				}
+			}
+			return true
+		})
+		return found
+	}
+	return false
 }
 
 func fixedBase64Site(p *Package, call *ast.CallExpr) (*ast.SelectorExpr, base64Site) {
@@ -37,20 +94,19 @@ func fixedBase64Site(p *Package, call *ast.CallExpr) (*ast.SelectorExpr, base64S
 		return nil, base64Site{}
 	}
 	receiver, ok := ast.Unparen(sel.X).(*ast.SelectorExpr)
-	if !ok || p.Info.Selections[receiver] != nil {
-		return nil, base64Site{}
-	}
-	id, ok := ast.Unparen(receiver.X).(*ast.Ident)
 	if !ok {
 		return nil, base64Site{}
 	}
-	imp, ok := p.Info.ObjectOf(id).(*types.PkgName)
-	if !ok || imp.Imported().Path() != base64Path {
+	_, lib := base64PackageQualifier(p, receiver)
+	if lib == nil {
 		return nil, base64Site{}
 	}
-	lib := imp.Imported()
-	v, ok := p.Info.ObjectOf(receiver.Sel).(*types.Var)
-	if !ok || v.Pkg() != lib || v != lib.Scope().Lookup(v.Name()) || v.Name() != "StdEncoding" && v.Name() != "URLEncoding" {
+	v, ok := p.Info.Uses[receiver.Sel].(*types.Var)
+	if !ok || v.Pkg() != lib || v != lib.Scope().Lookup(v.Name()) {
+		return nil, base64Site{}
+	}
+	raw := v.Name() == "RawStdEncoding"
+	if !raw && v.Name() != "StdEncoding" && v.Name() != "URLEncoding" {
 		return nil, base64Site{}
 	}
 	typ := lib.Scope().Lookup("Encoding")
@@ -69,18 +125,18 @@ func fixedBase64Site(p *Package, call *ast.CallExpr) (*ast.SelectorExpr, base64S
 	str := types.Typ[types.String]
 	switch fn.Name() {
 	case "EncodeToString":
-		if types.Identical(arg, param) && goBytes(param) && out.Len() == 1 && types.Identical(out.At(0).Type(), str) {
+		if !raw && types.Identical(arg, param) && goBytes(param) && out.Len() == 1 && types.Identical(out.At(0).Type(), str) {
 			return receiver, base64Site{url: v.Name() == "URLEncoding"}
 		}
 	case "DecodeString":
 		if goStr(arg) && types.Identical(param, str) && out.Len() == 2 && goBytes(out.At(0).Type()) && goError(out.At(1).Type()) {
-			return receiver, base64Site{decode: true, url: v.Name() == "URLEncoding"}
+			return receiver, base64Site{decode: true, url: v.Name() == "URLEncoding", rawStandard: raw}
 		}
 	}
 	return nil, base64Site{}
 }
 
-func (c *Compiler) base64Graph() bool { return len(c.base64Calls) != 0 }
+func (c *Compiler) base64Graph() bool { return len(c.base64Calls) != 0 || c.base64StdPadding }
 
 func (c *Compiler) collectBase64Calls() {
 	if !c.stockBase64 || c.pkgs[base64Path] != nil {
@@ -88,9 +144,15 @@ func (c *Compiler) collectBase64Calls() {
 	}
 	c.base64Calls = make(map[*ast.CallExpr]base64Site)
 	allowed := map[*ast.Ident]bool{}
+	c.base64StdPadding = false
 	var corruptType *types.Named
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
+		for _, file := range p.Files {
+			if collectBase64StdPadding(p, file, allowed) {
+				c.base64StdPadding = true
+			}
+		}
 		if p.ForTest != "" || c.testOnly[k] {
 			continue
 		}
@@ -148,8 +210,8 @@ func (c *Compiler) collectBase64Calls() {
 	}
 	// Go exports mutable package variables. Resolve every package use in
 	// the selected graph, not merely the direct method calls, before using
-	// a Rust alphabet symbol. Rebinding, aliasing, escapes, function values,
-	// alternate alphabets, and streaming cannot change these two receivers.
+	// a Rust alphabet symbol. Disallow rebinding, aliasing, escapes, function
+	// values, alternate alphabets and streaming; StdPadding alone is constant.
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
 		for _, file := range p.Files {
@@ -164,7 +226,13 @@ func (c *Compiler) collectBase64Calls() {
 			ast.Inspect(file, func(n ast.Node) bool {
 				if id, ok := n.(*ast.Ident); ok {
 					if imp, ok := p.Info.Uses[id].(*types.PkgName); ok && imp.Imported().Path() == base64Path && !allowed[id] {
-						c.bad(id.Pos(), "unsupported", "stock padded base64 requires unchanged direct StdEncoding or URLEncoding method calls")
+						detail := "stock padded base64 requires unchanged direct StdEncoding or URLEncoding method calls"
+						// Keep the old typed receiver guard and its diagnostic
+						// for existing padded-only programs.
+						if c.base64StdPadding || c.usesBase64RawStandard() {
+							detail += "; only RawStdEncoding.DecodeString and the StdPadding constant are additionally admitted"
+						}
+						c.bad(id.Pos(), "unsupported", detail)
 					}
 				}
 				return true
@@ -185,8 +253,20 @@ func (c *Compiler) collectBase64Calls() {
 	}
 }
 
+func (c *Compiler) usesBase64RawStandard() bool {
+	for _, site := range c.base64Calls {
+		if site.rawStandard {
+			return true
+		}
+	}
+	return false
+}
+
 func (e Emitter) emitBase64Call(n *ast.CallExpr, plan base64Site) string {
 	e.c.usesSlice = true
+	if plan.rawStandard {
+		return "crate::go_base64::decode_raw_standard(" + e.eval(n.Args[0], types.Typ[types.String]) + ")"
+	}
 	if plan.decode {
 		return fmt.Sprintf("crate::go_base64::decode(%s, %t)", e.eval(n.Args[0], types.Typ[types.String]), plan.url)
 	}
@@ -217,29 +297,51 @@ func (c *Compiler) emitBase64Runtime(top *strings.Builder) {
 	if err != nil || fmt.Sprintf("%x", sha256.Sum256(src)) != base64SourceSHA {
 		fail("base64-profile", "toolchain source differs: "+rel)
 	}
-	top.WriteString("mod go_base64;\n")
-	rt := base64CoreRuntime
-	if c.base64Error != nil {
-		rt += strings.ReplaceAll(base64DecodeRuntime, "GO_BASE64_ERROR_TAG", fmt.Sprint(c.base64Error.id))
-	}
-	c.files["src/go_base64.rs"] = []byte(rt)
-	c.emitGo1263Licenses()
-	var provides []string
-	for _, p := range c.base64Calls {
-		if !p.decode {
-			provides = append(provides, "EncodeToString")
-			break
+	rawStandard := c.usesBase64RawStandard()
+	if len(c.base64Calls) != 0 {
+		top.WriteString("mod go_base64;\n")
+		rt := base64CoreRuntime
+		if c.base64Error != nil {
+			rt += strings.ReplaceAll(base64DecodeRuntime, "GO_BASE64_ERROR_TAG", fmt.Sprint(c.base64Error.id))
 		}
+		if rawStandard {
+			rt += strings.ReplaceAll(base64RawStandardRuntime, "GO_BASE64_ERROR_TAG", fmt.Sprint(c.base64Error.id))
+		}
+		c.files["src/go_base64.rs"] = []byte(rt)
 	}
-	if c.base64Error != nil {
+	c.emitGo1263Licenses()
+	encode, decode := false, false
+	for _, p := range c.base64Calls {
+		encode = encode || !p.decode
+		decode = decode || (p.decode && !p.rawStandard)
+	}
+	scope := "stock Go 1.26.3 padded StdEncoding/URLEncoding direct calls only"
+	var provides, constants []string
+	if encode {
+		provides = append(provides, "EncodeToString")
+	}
+	if decode {
 		provides = append(provides, "DecodeString")
 	}
+	if rawStandard {
+		scope = "stock Go 1.26.3 direct RawStdEncoding.DecodeString and selected padded calls"
+		provides = append(provides, "RawStdEncoding.DecodeString")
+	}
+	if c.base64StdPadding {
+		if len(c.base64Calls) == 0 {
+			scope = "stock Go 1.26.3 typed immutable StdPadding only"
+		} else {
+			scope += "; typed immutable StdPadding"
+		}
+		constants = append(constants, "StdPadding")
+	}
 	data, err := json.MarshalIndent(struct {
-		Source string   `json:"go_source"`
-		SHA    string   `json:"go_source_sha256"`
-		Scope  string   `json:"scope"`
-		Calls  []string `json:"calls"`
-	}{rel, base64SourceSHA, "stock Go 1.26.3 padded StdEncoding/URLEncoding direct calls only", provides}, "", "  ")
+		Source    string   `json:"go_source"`
+		SHA       string   `json:"go_source_sha256"`
+		Scope     string   `json:"scope"`
+		Calls     []string `json:"calls"`
+		Constants []string `json:"constants,omitempty"`
+	}{rel, base64SourceSHA, scope, provides, constants}, "", "  ")
 	if err != nil {
 		fail("base64-profile", err.Error())
 	}

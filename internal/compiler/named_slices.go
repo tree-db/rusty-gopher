@@ -306,6 +306,11 @@ func (e Emitter) goOperandOrder(x ast.Expr) operandOrder {
 						return false
 					}
 				}
+				if slot := e.closedLiteralStringRead(v); slot != nil && literalByteStringMap(slot.Type()) {
+					// The sealed byte map returns a string zero on a miss.
+					// Still visit the receiver and key, retaining their effects.
+					return true
+				}
 				if !e.constantValueArrayIndex(v) && !e.safeLocalUnsignedIndex(v) && !e.c.countedIntSliceReads[v] && !e.guardedEndianIndexes[v] {
 					record(v, required)
 				}

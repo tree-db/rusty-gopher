@@ -1,0 +1,150 @@
+name: GoJQ native and translator baseline
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/gojq-original-baseline.yml'
+      - '.github/actions/toolchain/**'
+      - 'audits/gojq-original/verify-baseline.py'
+      - 'audits/gojq-original/verify-raw-base64.py'
+      - 'audits/gojq-original/raw-base64-positive.go.txt'
+      - 'internal/compiler/**'
+      - 'cli.go'
+      - 'go.mod'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/gojq-original-baseline.yml'
+      - 'audits/gojq-original/verify-baseline.py'
+      - 'audits/gojq-original/verify-raw-base64.py'
+      - 'audits/gojq-original/raw-base64-positive.go.txt'
+      - 'internal/compiler/base64_adapter.go'
+      - 'internal/compiler/base64_adapter_raw_test.go'
+      - 'internal/compiler/runtime/base64_raw_standard.rs'
+      - 'internal/compiler/search_primitives.go'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gojq-native-baseline-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  app:
+    name: Optional / unchanged GoJQ native and translator baseline
+    if: >-
+      ${{
+        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+        (github.event_name == 'pull_request' &&
+         github.event.pull_request.head.repo.full_name == github.repository &&
+         (github.event.pull_request.head.ref == 'coverage/gojq-original-baseline' ||
+          github.event.pull_request.head.ref == 'coverage/gojq-raw-base64' ||
+          github.event.pull_request.head.ref == 'coverage/gojq-base64-and-closed-tables'))
+      }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: '1.26.3'
+          cache: false
+      - name: Check out the whole exact public GoJQ source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: itchyny/gojq
+          ref: f4c2cfe4c7ef54436cc791250bc66cf33dc44c7b
+          path: .ci-inputs/gojq-v0.12.17
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Build this checkout's deterministic translator
+        id: compiler
+        shell: bash
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          mkdir -m 700 -- "$RUNNER_TEMP/gojq-original-baseline"
+          bin="$RUNNER_TEMP/gojq-baseline-compiler"
+          timing=()
+          metrics="$RUNNER_TEMP/gojq-original-baseline/compiler-build.timing"
+          if [[ -x /usr/bin/time ]]; then
+            timing=(/usr/bin/time -f 'elapsed_seconds=%e\npeak_rss_kib=%M' -o "$metrics")
+          else
+            printf 'native GNU time unavailable\n' > "$metrics"
+          fi
+          "${timing[@]}" go build -p=2 -trimpath -buildvcs=false -o "$bin" .
+          sum="$(sha256sum "$bin" | cut -d ' ' -f 1)"
+          printf 'sha256=%s\n' "$sum" >> "$GITHUB_OUTPUT"
+      - name: Run untouched native CLI suite and first real translation attempts
+        id: baseline
+        shell: bash
+        timeout-minutes: 12
+        env:
+          COMPILER_SHA256: ${{ steps.compiler.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          python3 -IB audits/gojq-original/verify-baseline.py \
+            --donor "$GITHUB_WORKSPACE/.ci-inputs/gojq-v0.12.17" \
+            --compiler "$RUNNER_TEMP/gojq-baseline-compiler" \
+            --compiler-sha256 "$COMPILER_SHA256" \
+            --evidence "$RUNNER_TEMP/gojq-original-baseline/proof"
+      - name: Archive bounded baseline receipts, never executable or module cache
+        if: ${{ !cancelled() && (steps.compiler.outcome == 'success' || steps.compiler.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-gojq-baseline-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/gojq-original-baseline/compiler-build.timing
+            ${{ runner.temp }}/gojq-original-baseline/proof/*.json
+            ${{ runner.temp }}/gojq-original-baseline/proof/*.stdout
+            ${{ runner.temp }}/gojq-original-baseline/proof/*.stderr
+            ${{ runner.temp }}/gojq-original-baseline/proof/upstream-LICENSE
+            ${{ runner.temp }}/gojq-original-baseline/proof/upstream.go.mod
+            ${{ runner.temp }}/gojq-original-baseline/proof/upstream.go.sum
+          if-no-files-found: error
+          retention-days: 10
+      - name: Install Rust only for the separate direct Base64 witness
+        id: base64_rust
+        if: >-
+          ${{
+            !cancelled() && steps.baseline.outcome == 'success' &&
+            (github.event_name == 'workflow_dispatch' ||
+             (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+             (github.event_name == 'pull_request' &&
+              github.event.pull_request.head.repo.full_name == github.repository &&
+              (github.event.pull_request.head.ref == 'coverage/gojq-raw-base64' ||
+               github.event.pull_request.head.ref == 'coverage/gojq-base64-and-closed-tables')))
+          }}
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.93.1 --profile minimal --no-self-update
+          rust_bin="$(dirname "$(rustup which --toolchain 1.93.1 rustc)")"
+          printf 'bin=%s\n' "$rust_bin" >> "$GITHUB_OUTPUT"
+      - name: Match the separate authored raw Base64 witness in actual Go and Go-free Rust
+        id: base64_witness
+        if: ${{ !cancelled() && steps.base64_rust.outcome == 'success' }}
+        timeout-minutes: 7
+        shell: bash
+        env:
+          COMPILER_SHA256: ${{ steps.compiler.outputs.sha256 }}
+          RUST_BIN: ${{ steps.base64_rust.outputs.bin }}
+        run: |
+          set -euo pipefail
+          python3 -IB audits/gojq-original/verify-raw-base64.py \
+            --compiler "$RUNNER_TEMP/gojq-baseline-compiler" \
+            --compiler-sha256 "$COMPILER_SHA256" \
+            --baseline "$RUNNER_TEMP/gojq-original-baseline/proof/baseline.json" \
+            --rust-bin "$RUST_BIN" \
+            --evidence "$RUNNER_TEMP/gojq-raw-base64-witness"
+      - name: Archive only the separate Base64 witness receipts and frozen mapped Rust
+        if: ${{ !cancelled() && (steps.base64_witness.outcome == 'success' || steps.base64_witness.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: authored-raw-base64-witness-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/gojq-raw-base64-witness/
+          if-no-files-found: error
+          retention-days: 10
