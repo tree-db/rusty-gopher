@@ -18,6 +18,12 @@ on:
       - 'cli.go'
       - 'go.mod'
   workflow_dispatch:
+    inputs:
+      wall_timestamp_witness:
+        description: Replay the separate stock wall timestamp witness
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -198,15 +204,21 @@ jobs:
         if: >-
           ${{
             !cancelled() && steps.timefmt.outcome == 'success' &&
-            github.event_name == 'pull_request' &&
-            (github.event.pull_request.head.ref == 'coverage/timefmt-explicit-suffix-error' ||
-             github.event.pull_request.head.ref == 'coverage/gojq-wall-timestamp-layouts')
+            ((github.event_name == 'workflow_dispatch' && inputs.wall_timestamp_witness) ||
+             (github.event_name == 'pull_request' &&
+              (github.event.pull_request.head.ref == 'coverage/timefmt-explicit-suffix-error' ||
+               github.event.pull_request.head.ref == 'coverage/gojq-wall-timestamp-layouts')))
           }}
         shell: bash
         timeout-minutes: 5
         env:
           COMPILER_SHA256: ${{ steps.compiler.outputs.sha256 }}
-          TIMESTAMP_WITNESS: ${{ github.event.pull_request.head.ref == 'coverage/gojq-wall-timestamp-layouts' }}
+          TIMESTAMP_WITNESS: >-
+            ${{
+              (github.event_name == 'workflow_dispatch' && inputs.wall_timestamp_witness) ||
+              (github.event_name == 'pull_request' &&
+               github.event.pull_request.head.ref == 'coverage/gojq-wall-timestamp-layouts')
+            }}
         run: |
           set -euo pipefail
           umask 077
@@ -266,7 +278,9 @@ jobs:
             !cancelled() &&
             (steps.suffix_box.outcome == 'success' || steps.suffix_box.outcome == 'failure') &&
             steps.suffix_box.outputs.retained == '1' &&
-            github.event.pull_request.head.ref == 'coverage/gojq-wall-timestamp-layouts'
+            ((github.event_name == 'workflow_dispatch' && inputs.wall_timestamp_witness) ||
+             (github.event_name == 'pull_request' &&
+              github.event.pull_request.head.ref == 'coverage/gojq-wall-timestamp-layouts'))
           }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
