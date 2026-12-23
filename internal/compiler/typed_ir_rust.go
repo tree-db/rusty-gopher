@@ -20,6 +20,7 @@ import (
 type irRustEmitter struct {
 	p *IRProgram
 	fn *IRFunction
+	typePath map[IRTypeID]bool // active recursive type-rendering path
 }
 type irRustError struct{span IRSpan; message string}
 func (e *irRustError) Error()string{return e.message}
@@ -44,6 +45,12 @@ func(e irRustEmitter) valueType(id IRValueID)(IRTypeID,error){
 	return e.fn.Values[id].Type,nil
 }
 func (e irRustEmitter) rustType(id IRTypeID)(string,error){
+	// Reject unsupported recursive type expansion without rejecting
+	// repeated concrete types on separate branches of the type graph.
+	if e.typePath==nil{e.typePath=map[IRTypeID]bool{}}
+	if e.typePath[id]{return "",fmt.Errorf("recursive typed-ir Rust type expansion: %d",id)}
+	e.typePath[id]=true
+	defer delete(e.typePath,id)
 	t,err:=e.base(id);if err!=nil{return "",err}
 	switch t.Kind{
 	case IRTypeBasic:

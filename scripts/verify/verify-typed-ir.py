@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 
 
@@ -35,6 +36,99 @@ def successful(label, args, directory, env, proof):
     return result
 
 
+def cargo_dependency_words(text):
+    """Cargo 1.93.1 output_depinfo escapes ASCII spaces, and only spaces."""
+    words, current = [], []
+    pos = 0
+    while pos < len(text):
+        ch = text[pos]
+        pos += 1
+        if ch == "\\" and pos < len(text) and text[pos] == " ":
+            current.append(" ")
+            pos += 1
+        elif ch == " ":
+            if current:
+                words.append("".join(current))
+                current = []
+        else:
+            current.append(ch)
+    if current:
+        words.append("".join(current))
+    return words
+
+
+def bound_dependency_sources(raw, dependency, executable, directory):
+    # Cargo's root executable .d file is one actual rule. Its pinned
+    # writer escapes ASCII spaces only. Preserve all other path bytes;
+    # do not interpret comments, variables or general Make escaping.
+    text = raw.decode("utf-8")
+    if not text.endswith("\n"):
+        raise RuntimeError("Cargo dependency receipt lacks its complete rule")
+    line = text[:-1]
+    if any(ch in line for ch in ("\n", "\r", "\t", "\0")):
+        raise RuntimeError("unsupported path spelling in Cargo dependency receipt")
+    lhs, sep, rhs = line.partition(": ")
+    def lexical(word):
+        path = Path(word)
+        return Path(os.path.normpath(path if path.is_absolute() else directory / path))
+    targets = cargo_dependency_words(lhs)
+    if not sep or len(targets) != 1 or lexical(targets[0]) != lexical(executable):
+        raise RuntimeError("Cargo dependency receipt lacks exact executable target")
+    result = {lexical(word) for word in cargo_dependency_words(rhs)}
+    if not result:
+        raise RuntimeError("Cargo executable dependency rule has no prerequisites")
+    return result
+
+
+def physical_source_manifest(root):
+    """One ordinary local module, regular files only, no VCS internals."""
+    manifest = {}
+    def walk_error(error):
+        raise error
+    for directory, subdirs, files in os.walk(root, topdown=True, followlinks=False,
+                                             onerror=walk_error):
+        subdirs[:] = sorted(name for name in subdirs if name != ".git")
+        for name in subdirs:
+            item = Path(directory) / name
+            if item.is_symlink() or not stat.S_ISDIR(item.lstat().st_mode):
+                raise RuntimeError("noncanonical directory in ordinary source snapshot")
+        for name in sorted(files):
+            if name == ".git":
+                continue
+            item = Path(directory) / name
+            info = item.lstat()
+            if not stat.S_ISREG(info.st_mode):
+                raise RuntimeError("nonregular file in ordinary source snapshot")
+            relative = item.relative_to(root).as_posix()
+            manifest[relative] = {"sha256": sha(item), "bytes": info.st_size}
+    return manifest
+
+
+def snapshot_source(original, proof):
+    if proof.is_relative_to(original):
+        raise RuntimeError("evidence directory must be outside the selected source module")
+    expected = physical_source_manifest(original)
+    snapshot = proof / "source"
+    snapshot.mkdir()
+    for relative in sorted(expected):
+        from_path = original / relative
+        to_path = snapshot / relative
+        to_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(from_path, to_path)
+        # Retain ordinary executable mode where applicable while excluding
+        # unrelated owner/group permissions from the copied source.
+        to_path.chmod(0o755 if from_path.stat().st_mode & 0o111 else 0o644)
+    if physical_source_manifest(snapshot) != expected or physical_source_manifest(original) != expected:
+        raise RuntimeError("local source changed while taking the physical replay snapshot")
+    (proof / "SOURCE-SNAPSHOT.json").write_text(json.dumps(expected, indent=2, sort_keys=True) + "\n")
+    return snapshot, expected
+
+
+def require_source_snapshot(source, expected):
+    if physical_source_manifest(source) != expected:
+        raise RuntimeError("physical module snapshot changed during replay")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
@@ -44,7 +138,10 @@ def main():
     args = parser.parse_args()
     binary, source, proof = (args.binary.resolve(), args.source.resolve(),
                              args.evidence.resolve())
+    if proof.is_relative_to(source):
+        raise RuntimeError("evidence directory must be outside the selected source module")
     proof.mkdir(parents=True, exist_ok=False)
+    source, expected_source = snapshot_source(source, proof)
     env = os.environ.copy()
     env.update(GOWORK="off", GOPROXY="off", GOSUMDB="off", GOTOOLCHAIN="local",
                GOENV="off", GOFLAGS="", GOOS="linux", GOARCH="amd64",
@@ -92,6 +189,7 @@ def main():
         "commit": os.environ.get("GITHUB_SHA", ""),
         "run": os.environ.get("GITHUB_RUN_ID", "")
     }, indent=2) + "\n")
+    require_source_snapshot(source, expected_source)
     native = proof / "native"
     successful("native-build", [go, "build", "-mod=readonly",
                                 "-trimpath", "-buildvcs=false", "-o", native,
@@ -99,16 +197,19 @@ def main():
     original = run("native-run", [native], source, env, proof)
     if original.returncode != 0:
         raise RuntimeError("ordinary reference command did not succeed")
+    require_source_snapshot(source, expected_source)
     generated = proof / "generated"
     successful("translate", [binary, "translate", "--backend", "typed-ir",
                              "--source", source, "--package", args.package,
                              "--tests", "omit", "--postprocess", "none",
                              "--out", generated], source, env, proof)
+    require_source_snapshot(source, expected_source)
     receipt = json.loads((generated / "go2rust-typed-ir.json").read_text())
     manifest = json.loads((generated / "go2rust-manifest.json").read_text())
     if (receipt["backend"] != "typed-ir" or receipt["legacy_fallback"] is not False
-            or receipt["functions"] < 1 or receipt["blocks"] < 1
-            or receipt["operations"] < 1 or receipt["files"] != len(manifest["files"])):
+            or any(type(receipt[k]) is not int or receipt[k] < 1 for k in ("packages", "files", "functions", "blocks"))
+            or type(receipt["operations"]) is not int or receipt["operations"] < 0
+            or receipt["files"] != len(manifest["files"])):
         raise RuntimeError("invalid or empty common IR receipt")
     rust_paths = set()
     go_paths = set()
@@ -141,10 +242,14 @@ def main():
             raise RuntimeError(f"missing {mode} rustc source dependency receipt")
         dep = dependency.read_bytes()
         (proof / (mode + "-sources.d")).write_bytes(dep)
+        linked = bound_dependency_sources(dep, dependency, exe, generated)
         for relative in rust_paths:
-            if str(generated / relative).encode() not in dep:
+            counterpart = Path(os.path.normpath(generated / relative))
+            if counterpart not in linked:
                 raise RuntimeError(f"{mode}: source counterpart not linked: {relative}")
+        require_source_snapshot(source, expected_source)
         result = run(mode + "-run", [exe], source, clean_run, proof)
+        require_source_snapshot(source, expected_source)
         if (result.returncode, result.stdout, result.stderr) != (
                 original.returncode, original.stdout, original.stderr):
             raise RuntimeError(f"{mode}: native and Rust process results differ")

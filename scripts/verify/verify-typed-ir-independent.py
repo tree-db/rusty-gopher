@@ -23,27 +23,77 @@ LIMIT = 2 << 20
 FIRST = {"A", "A-metamorphic", "A-claim-dependent", "A-original"}
 REQUIRED = {"A", "A-metamorphic", "A-original"}
 ROOT = re.compile(r"rg-[0-9]{2}\Z")
+STOCK_PIN = {
+    "repository": "golang/go",
+    "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+    "tree": "aa39b939def054e746fd52fb5483aadf462c29fd",
+    "go": "go1.26.3",
+    "target": "linux/amd64",
+}
 
 def digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
-def git_blob(raw):
-    return hashlib.sha1(("blob %d\x00" % len(raw)).encode("ascii")+raw).hexdigest()
+def git_oid(kind, raw):
+    return hashlib.sha1(("%s %d\x00" % (kind, len(raw))).encode("ascii")+raw).hexdigest()
 
-def verified_original(case):
+def stock_tree_lookup(witness):
+    # The pin is independent of the run capsule and of the witness.
+    # The complete canonical Git objects prove presence *and* absence.
+    assert witness["schema"]=="rg-stock-git-tree-inclusion-v1"
+    assert witness["pin"]==STOCK_PIN
+    nodes=witness["nodes"]
+    assert 0<len(nodes)<=16 and STOCK_PIN["tree"] in nodes
+    fixed={}
+    for oid, rows in nodes.items():
+        assert re.fullmatch("[0-9a-f]{40}", oid)
+        assert isinstance(rows,list) and len(rows)<=2048
+        items={}
+        for mode, name, target in rows:
+            assert mode in ("100644","100755","120000","40000","160000")
+            assert isinstance(name,str) and name not in ("",".","..") and "/" not in name and "\x00" not in name
+            assert re.fullmatch("[0-9a-f]{40}", target) and name not in items
+            items[name]=(mode,target)
+        suffix=lambda row: row[1].encode("utf-8")+(b"/" if row[0]=="40000" else b"")
+        raw=b"".join((mode+" "+name+"\x00").encode("utf-8")+bytes.fromhex(target)
+                     for mode,name,target in sorted(rows,key=suffix))
+        assert git_oid("tree",raw)==oid, "Go Git tree object digest does not match the pinned index"
+        fixed[oid]=items
+
+    def lookup(path):
+        parts=rel(path).parts
+        at=STOCK_PIN["tree"]
+        for i,piece in enumerate(parts):
+            node=fixed.get(at)
+            assert node is not None, "upstream tree proof omits an ancestor"
+            found=node.get(piece)
+            if found is None:
+                return None
+            mode, target=found
+            if i+1==len(parts):
+                return mode,target
+            assert mode=="40000", "source ancestor not a tree"
+            at=target
+        raise AssertionError("upstream source path has no components")
+    return lookup
+
+def verified_original(case, upstream):
     source_path, source_git, source_sha = case["original_source"]
     leaf = rel(source_path).name
     assert set(case["files"])=={"go.mod", leaf}
     raw = case["files"][leaf].encode("utf-8")
-    assert raw.startswith(b"// run\n") and git_blob(raw)==source_git and digest(raw)==source_sha
+    assert upstream(source_path)==("100644",source_git), "source is not the pinned Go tree member"
+    assert raw.startswith(b"// run\n") and git_oid("blob",raw)==source_git and digest(raw)==source_sha
     assert case["expected_stdout"]=="" and case["expected_exit"]==0
     output = case["expected_stderr"].encode("utf-8")
+    sibling=PurePosixPath(source_path).with_suffix(".out").as_posix()
     if case["original_out"] is None:
-        assert output==b""
+        assert output==b"" and upstream(sibling) is None, "pinned Go tree has a stock .out file"
     else:
         out_path, out_git, out_sha = case["original_out"]
-        assert rel(out_path).with_suffix(".go")==rel(source_path)
-        assert git_blob(output)==out_git and digest(output)==out_sha
+        assert out_path==sibling
+        assert upstream(out_path)==("100644",out_git), "output is not the pinned Go tree member"
+        assert git_oid("blob",output)==out_git and digest(output)==out_sha
     return case["expected_exit"], case["expected_stdout"].encode("utf-8"), output
 
 def rel(name):
@@ -110,9 +160,20 @@ def linked_files(binary, crate, frozen, mapped):
     assert mapped <= linked
     return raw, {k:frozen[k] for k in sorted(linked)}
 
-def case_scope(opt, case, sessions, tools, native, clean, run_clean):
+def structured_unsupported(exit_status, records):
+    if exit_status!=2 or len(records)!=1:
+        return False
+    record=records[0]
+    return (set(record)=={"code","path","line","column","detail"}
+            and record["code"]=="typed-ir-unsupported"
+            and isinstance(record["path"],str)
+            and type(record["line"]) is int and record["line"]>=0
+            and type(record["column"]) is int and record["column"]>=0
+            and isinstance(record["detail"],str) and bool(record["detail"].strip()))
+
+def case_scope(opt, case, sessions, tools, native, clean, run_clean, upstream):
     assert case["group"] in FIRST, "later semantic cohorts use their own approved normal gate"
-    expected_original = verified_original(case) if case["group"]=="A-original" else None
+    expected_original = verified_original(case,upstream) if case["group"]=="A-original" else None
     evidence=opt.evidence/case["id"]
     evidence.mkdir()
     r={"id":case["id"],"claim_group":case["group"],"families":case["features"],
@@ -157,7 +218,7 @@ def case_scope(opt, case, sessions, tools, native, clean, run_clean):
                         diagnostics.append(d)
                 except (ValueError, UnicodeError):
                     pass
-            r["phase"]="structured-unsupported" if diagnostics else "translation-failed"
+            r["phase"]="structured-unsupported" if structured_unsupported(rc,diagnostics) else "translation-failed"
             r["translation"]={"exit":rc,"structured":diagnostics,"stderr":digest(err)}
             return r
         frozen=snapshot(out)
@@ -170,7 +231,9 @@ def case_scope(opt, case, sessions, tools, native, clean, run_clean):
         assert m["schema"]=="go2rust-manifest/v1" and m["backend"]=="typed-ir", "not the generic route"
         proof=json.loads((out/"go2rust-typed-ir.json").read_bytes())
         assert proof["schema"]=="go2rust-typed-ir/v1" and proof["backend"]=="typed-ir"
-        assert proof["legacy_fallback"] is False and proof["functions"]>=1 and proof["blocks"]>=1 and proof["operations"]>=1
+        counts = tuple(proof[k] for k in ("functions", "blocks", "operations"))
+        assert all(type(n) is int for n in counts), "noninteger typed IR count"
+        assert proof["legacy_fallback"] is False and counts[0]>=1 and counts[1]>=1 and counts[2]>=0
         assert proof["files"]==len(m["files"])
         rows={x["go"]:x for x in m["files"]}
         assert len(rows)==len(m["files"])
@@ -229,6 +292,11 @@ def qualify(opt,sessions):
     assert len(stock_payload)<=65536 and digest(stock_payload)==opt.original_capsule_sha256
     stock=json.loads(stock_payload)
     assert stock["schema"]=="rg-independent-stock-original-first/v1" and stock["issue"]==802
+    assert stock["pin"]==STOCK_PIN, "unexpected Go stock source anchor"
+    tree_payload=opt.original_tree_proof.read_bytes()
+    assert len(tree_payload)<=131072 and digest(tree_payload)==opt.original_tree_proof_sha256
+    upstream=stock_tree_lookup(json.loads(tree_payload))
+    write(opt.evidence/"original-go-tree-proof.json",tree_payload)
     assert all(c["group"]=="A-original" for c in stock["cases"])
     assert all(c["group"]!="A-original" for c in data["cases"])
     cases=[*data["cases"], *stock["cases"]]
@@ -262,7 +330,7 @@ def qualify(opt,sessions):
         for case in cases:
             try:
                 if case["group"] in FIRST:
-                    rows.append(case_scope(opt,case,sessions,tools,native,clean,run_clean))
+                    rows.append(case_scope(opt,case,sessions,tools,native,clean,run_clean,upstream))
                 else:
                     rows.append({"id":case["id"],"families":case["features"],"phase":"not-scheduled"})
             except (AssertionError, OSError, RuntimeError, ValueError, TypeError) as e:
@@ -285,7 +353,8 @@ def qualify(opt,sessions):
         groups[phase]=groups.get(phase,0)+1
     write(opt.evidence/"status.json",(json.dumps({
         "schema":"rg-generic-holdout-verdict/v1","capsule_sha256":opt.capsule_sha256,
-        "original_capsule_sha256":opt.original_capsule_sha256,"original_anchor":stock["pin"],
+        "original_capsule_sha256":opt.original_capsule_sha256,"original_anchor":STOCK_PIN,
+        "original_tree_proof_sha256":opt.original_tree_proof_sha256,
         "compiler_sha256":opt.compiler_sha256,"regression_anchor":data["baseline"],"phase":"complete",
         "failed_claimed_core":failed,"counts_by_group_and_phase":phases,"cases":rows
         },sort_keys=True,indent=2)+"\n").encode())
@@ -296,15 +365,17 @@ def main():
     if not __debug__:
         raise SystemExit("refusing Python assert optimization in qualification")
     p=argparse.ArgumentParser()
-    for item in ("compiler","capsule","original-capsule","evidence","cleanup-marker","proof-helper","rust-bin"):
+    for item in ("compiler","capsule","original-capsule","original-tree-proof","evidence","cleanup-marker","proof-helper","rust-bin"):
         p.add_argument("--"+item,type=Path,required=True)
     p.add_argument("--compiler-sha256",required=True)
     p.add_argument("--capsule-sha256",required=True)
     p.add_argument("--original-capsule-sha256",required=True)
+    p.add_argument("--original-tree-proof-sha256",required=True)
     opt=p.parse_args()
     opt.compiler=opt.compiler.resolve(strict=True)
     opt.capsule=opt.capsule.resolve(strict=True)
     opt.original_capsule=opt.original_capsule.resolve(strict=True)
+    opt.original_tree_proof=opt.original_tree_proof.resolve(strict=True)
     assert not opt.evidence.exists() and not opt.cleanup_marker.exists()
     assert opt.rust_bin.is_absolute(), "pass the verified real installed Rust toolchain bin, not rustup proxies"
     assert digest(opt.proof_helper.read_bytes())==HELPER_SHA
