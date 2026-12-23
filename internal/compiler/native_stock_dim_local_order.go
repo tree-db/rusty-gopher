@@ -57,28 +57,34 @@ func findNativeDimClosedLocalCalls(out map[*ast.CallExpr]*Package, p *Package, b
 		calls  []*ast.CallExpr
 	}
 	locals := make(map[*types.Var]*local)
-	for _, stmt := range body.List {
-		assign, _ := stmt.(*ast.AssignStmt)
+	// Definitions can be in nested lexical blocks of the same function.
+	// Discover no candidates inside a new callable; the separate use pass
+	// below still visits nested callables to detect captured outer values.
+	ast.Inspect(body, func(n ast.Node) bool {
+		if _, nested := n.(*ast.FuncLit); nested {
+			return false
+		}
+		assign, _ := n.(*ast.AssignStmt)
 		if assign == nil || assign.Tok != token.DEFINE || len(assign.Lhs) != 1 || len(assign.Rhs) != 1 {
-			continue
+			return true
 		}
 		id, _ := assign.Lhs[0].(*ast.Ident)
 		lit, _ := ast.Unparen(assign.Rhs[0]).(*ast.FuncLit)
 		if id == nil || id.Name == "_" || lit == nil || lit.Body == nil || len(lit.Body.List) != 1 {
-			continue
+			return true
 		}
 		v, _ := p.Info.Defs[id].(*types.Var)
 		ret, _ := lit.Body.List[0].(*ast.ReturnStmt)
 		if v == nil || v.Pkg() != p.Type || v.Parent() == p.Type.Scope() ||
 			ret == nil || len(ret.Results) != 1 {
-			continue
+			return true
 		}
 		sig, _ := v.Type().(*types.Signature)
 		if sig == nil || sig.Recv() != nil || sig.TypeParams().Len() != 0 || sig.Variadic() ||
 			sig.Params().Len() != 0 || sig.Results().Len() != 1 ||
 			!types.Identical(sig.Results().At(0).Type(), types.Typ[types.Int]) ||
 			!types.Identical(p.Info.TypeOf(lit), v.Type()) {
-			continue
+			return true
 		}
 		stable := true
 		ast.Inspect(ret.Results[0], func(n ast.Node) bool {
@@ -95,7 +101,8 @@ func findNativeDimClosedLocalCalls(out map[*ast.CallExpr]*Package, p *Package, b
 		if stable {
 			locals[v] = &local{stable: true}
 		}
-	}
+		return true
+	})
 	if len(locals) == 0 {
 		return
 	}

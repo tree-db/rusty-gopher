@@ -213,6 +213,37 @@ func isolated(v []int, d int) int {
 	_ = f()
 	return ((f))() + 10/d
 }
+func nested(v []int, d int) int {
+	{
+		f := func() int { return v[0] }
+		return ((f))() + 10/d
+	}
+}
+func nestedRebound(v []int, callback func() int, d int) int {
+	{
+		f := func() int { return v[0] }
+		f = callback
+		return f() + 10/d
+	}
+}
+func nestedEscaped(v []int, d int) int {
+	{
+		f := func() int { return v[0] }
+		alias := f
+		return alias() + 10/d
+	}
+}
+func nestedLiteral(v []int, d int) func() int {
+	return func() int {
+		f := func() int { return v[0] }
+		return f() + 10/d
+	}
+}
+func captured(v []int, d int) int {
+	f := func() int { return v[0] }
+	_ = func() int { return f() }
+	return f() + 10/d
+}
 func rebound(v []int, callback func() int, d int) int {
 	f := func() int { return v[0] }
 	f = callback
@@ -294,9 +325,9 @@ func unresolved(callback func() int, d int) int { return callback() + 10/d }
 			c.pkgs[prod.ImportPath], c.pkgs[tests.ImportPath] = prod, tests
 			c.collectNativeStockModFMA()
 			q := c.nativeStockModFMA
-			if q == nil || len(q.calls) != wantSites || len(q.closedProductionLocals) != 2 ||
+			if q == nil || len(q.calls) != wantSites || len(q.closedProductionLocals) != 3 ||
 				!nativeDimTestOnlyFile(c, tests, testFile) || nativeDimTestOnlyFile(c, prod, prodFile) {
-				t.Fatal("expected exact physical Mod/FMA sites and one immutable production call")
+				t.Fatal("expected exact physical Mod/FMA sites and three immutable production calls")
 			}
 			run := func(f func()) (detail any) {
 				defer func() { detail = recover() }()
@@ -334,14 +365,29 @@ func unresolved(callback func() int, d int) int { return callback() + 10/d }
 				q.closedProductionLocals[plain] != prod || q.closedProductionLocals[call] != prod {
 				t.Fatal("both plain and parenthesized local invocations and the division trap must be found")
 			}
+			nested := bodyOf(prod, prodFile, "nested")
+			block := nested.List[0].(*ast.BlockStmt)
+			nestedBinary := block.List[1].(*ast.ReturnStmt).Results[0].(*ast.BinaryExpr)
+			nestedCall := nestedBinary.X.(*ast.CallExpr)
+			if q.closedProductionLocals[nestedCall] != prod || e.goOperandOrder(nestedBinary.Y).trap == nil {
+				t.Fatal("nested lexical call and exact division trap must both be retained")
+			}
+			literal := bodyOf(prod, prodFile, "nestedLiteral").List[0].(*ast.ReturnStmt).Results[0].(*ast.FuncLit)
+			literalCall := literal.Body.List[1].(*ast.ReturnStmt).Results[0].(*ast.BinaryExpr).X.(*ast.CallExpr)
+			if q.closedProductionLocals[literalCall] != nil {
+				t.Fatal("a nested callable must not inherit the enclosing function's proof")
+			}
 			leaves := q.closedProductionLocals
 			q.closedProductionLocals = nil
 			expectModFMAReject(run(func() { e.checkMapOrder(isolated) }))
+			expectModFMAReject(run(func() { e.checkMapOrder(nested) }))
 			q.closedProductionLocals = leaves
-			if detail := run(func() { e.checkMapOrder(isolated) }); detail != nil {
-				t.Fatalf("disconnected Mod/FMA changed an immutable production local call: %#v", detail)
+			for _, owner := range []*ast.BlockStmt{isolated, nested} {
+				if detail := run(func() { e.checkMapOrder(owner) }); detail != nil {
+					t.Fatalf("disconnected Mod/FMA changed an immutable production local call: %#v", detail)
+				}
 			}
-			for _, name := range []string{"rebound", "opaque", "escaped"} {
+			for _, name := range []string{"rebound", "opaque", "escaped", "nestedRebound", "nestedEscaped", "captured"} {
 				body := bodyOf(prod, prodFile, name)
 				expectModFMAReject(run(func() { e.checkMapOrder(body) }))
 			}
