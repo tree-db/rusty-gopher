@@ -272,6 +272,15 @@ func (e Emitter) checkNamedPanicCall(n *ast.CallExpr) {
 	if operands == nil {
 		operands = append([]ast.Expr{n.Fun}, n.Args...)
 	}
+	if sel, ok := fun.(*ast.SelectorExpr); ok && nativeFence && e.testHandle(sel.X) {
+		method := e.p.Info.Selections[sel]
+		if method != nil && method.Kind() == types.MethodVal && standardTestT(method.Recv()) &&
+			method.Obj().Pkg() != nil && method.Obj().Pkg().Path() == "testing" && method.Obj().Name() == "Error" {
+			// This receiver is the active harness cell, not an indirect
+			// Go pointer load. Keep every real argument in the order check.
+			operands = n.Args
+		}
+	}
 	e.checkSiblingTrapOrder(operands, "ordinary call mixes calls with potentially trapping operands")
 }
 
