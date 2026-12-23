@@ -69,6 +69,7 @@ func (c *Compiler) nativeStockMathBindingUses(p *Package, file *ast.File, im *as
 	hyper := prepareNativeCommandHyperbolicSource(c, exp)
 	newProvider := c.prepareNativeStockIEEE(stock)
 	var retained *ordinaryRetainedStockFileSites
+	var copysign *retainedCopysignSource
 	trig := c.prepareNativeStockTrig(stock)
 	bessel := c.prepareNativeCommandBesselSource(p, stock, trig, newProvider)
 	gamma := prepareNativeCommandGammaSource(c, exp, trig)
@@ -76,6 +77,7 @@ func (c *Compiler) nativeStockMathBindingUses(p *Package, file *ast.File, im *as
 	round := c.prepareNativeStockRounding(stock)
 	unary := c.prepareNativeRetainedStockUnaryMath(stock)
 	if family := c.prepareNativeCommandRetainedNumericSource(p, stock); family != nil {
+		copysign = family.inspectRetainedCopysignSource(p, file, im)
 		retained = family.prepareRetainedStockFileSites(c, p, file, im,
 			func(fn *types.Func, arity int) *ordinaryRetainedNativeFloat {
 				if provider := trig.retainedFloat(c, fn, arity); provider != nil {
@@ -203,7 +205,11 @@ func (c *Compiler) nativeStockMathBindingUses(p *Package, file *ast.File, im *as
 				return true
 			}
 			if newProvider.operation(c, fn) == "copysign" {
-				note(sel, "no verified retained consumer with a proven sign input", false)
+				if copysign.describeStockCopysignKernel(c, newProvider, p, file, im, sel, fn, "left", "right") != "" {
+					note(sel, "exact retained bit-mask kernel preview only; signed input custody is not installed", false)
+				} else {
+					note(sel, "no verified retained consumer with a proven sign input", false)
+				}
 			} else if newProvider.operation(c, fn) != "" || nativeStockMathExistingDirect(fn) {
 				note(sel, "no verified retained consumer for this numerical producer", false)
 			} else {

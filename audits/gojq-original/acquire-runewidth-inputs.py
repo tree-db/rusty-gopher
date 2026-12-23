@@ -11,7 +11,7 @@ import re
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-HELPER_SHA256 = "2399cfbf8e39bdf81ecbcccafe43657140028bd672f4c4304deac51e498fc83c"
+HELPER_SHA256 = "3aa796313d3f1d427a34706dba8b02bcf7817bf35a276be9ef69c3b459691f93"
 
 
 def main():

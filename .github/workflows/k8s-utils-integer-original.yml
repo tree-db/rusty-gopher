@@ -93,10 +93,10 @@ jobs:
           printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun=%s\nattempt=%s\n' \
             "$revision" "$tree" "$COMPILER_SHA256" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$archive/PROVENANCE.txt"
           cat >"$archive/HELPERS.sha256" <<'PINS'
-          2399cfbf8e39bdf81ecbcccafe43657140028bd672f4c4304deac51e498fc83c  audits/gojq-original/verify-baseline.py
+          3aa796313d3f1d427a34706dba8b02bcf7817bf35a276be9ef69c3b459691f93  audits/gojq-original/verify-baseline.py
           7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
           10d1bad5d57f49367f135a15769515482c74a0ddf3f94ab1f7c3f4c9899a888f  scripts/verify/verify-mds-original-value.py
-          b869f63d41c3c3b04b5b30e1dca00524d3d52c4bc419b330426e51cacd626fa3  scripts/verify/verify-k8s-utils-integer-original.py
+          ace7c49e1877c5518e4d9c72333346e904378cc6d558b58497bca7dd7068d09f  scripts/verify/verify-k8s-utils-integer-original.py
           74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
           e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
           PINS

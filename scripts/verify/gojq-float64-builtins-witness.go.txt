@@ -89,6 +89,18 @@ func main() {
 	f0 := math.Float64bits(float64(min(x, y)))
 	f1 := math.Float64bits(float64(max(x, y)))
 	fmt.Println("binary32", f0, f1)
+
+	// Separate signed-bit controls. The negative quiet NaN is observable
+	// when its sign is copied onto a finite magnitude.
+	positiveNaNSign := math.Copysign(1, nan)
+	negativeNaNSign := math.Copysign(1, -nan)
+	copiedNaN := math.Copysign(nan, -1)
+	copiedNaNSign := math.Copysign(1, copiedNaN)
+	fmt.Println("copysign-nan-signs", positiveNaNSign, negativeNaNSign, copiedNaNSign)
+	negativeZero := math.Copysign(0, -1)
+	positiveZero := math.Copysign(negativeZero, 1)
+	negativeZeroSign := math.Copysign(1, negativeZero)
+	fmt.Println("copysign-zero-signs", negativeZero, positiveZero, negativeZeroSign)
 }
 
 func zeroWithSign() float64 {

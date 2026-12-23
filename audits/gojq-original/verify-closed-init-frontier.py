@@ -44,6 +44,41 @@ def whole_project_path(path, directory):
     return None
 
 
+# Authored filters on the same native binary as the untouched CLI replay.
+# The original TestCliRun rows and matched Rust application are separate.
+NATIVE_SIGNED_COPYSIGN = (
+    ("decimal-and-integer-custody", "map(copysign(1; .))", b"[-0,-0.0,0,0.0,2,-2,9223372036854775808,-9223372036854775809,1e500,-1e500]\n", b"[1,-1,1,1,1,-1,1,-1,1,-1]\n"),
+    ("constructed-opposite-quiet-nan", "nan as $p | (-(nan)) as $n |\n[copysign(1; $p), copysign(1; $n),\n copysign(copysign(1; $p); $n),\n copysign(1; copysign($p; $n)), copysign(1; copysign($n; $p))]", None, b"[1,-1,-1,-1,1]\n"),
+    ("fromjson-retains-original-number-routes", "map(fromjson | copysign(1; .))", b"[\"-0\",\"-0.0\",\"1e500\",\"-1e500\"]\n", b"[1,-1,1,-1]\n"),
+)
+
+
+def native_signed_copysign(run, binary, work, evidence, direct, api):
+    before = api["digest"](binary)
+    signed = []
+    for name, query, input_bytes, want in NATIVE_SIGNED_COPYSIGN:
+        label = "go-authored-copysign-" + name
+        argv = [binary, "-c", "-L", work / "empty-modules"]
+        if input_bytes is None:
+            argv.append("-n")
+        argv.append(query)
+        out, err = api["success"](run(label, argv, cwd=work / "job", runner=direct,
+                                            input_bytes=input_bytes, limit=16 * 1024, timeout=10), label)
+        assert out == want and not err, label
+        signed.append(dict(case=name, filter=query, input_sha256=api["sha"](input_bytes)
+                           if input_bytes is not None else None,
+                           null_input=input_bytes is None, raw_capture=label,
+                           stdout_sha256=api["sha"](out), stderr_sha256=api["sha"](err), exit_status=0))
+    assert api["digest"](binary) == before
+    receipt = "native-go-authored-copysign-signs.json"
+    api["record"](evidence, receipt, dict(
+        scope="three authored GoJQ filters on the same unchanged native CLI binary",
+        selector="./cmd/gojq", donor_commit=api["DONOR"], donor_tree=api["TREE"],
+        original_suite_credit=0, runtime_qualified_rust=False, native_binary_sha256=before, cases=signed,
+    ))
+    return api["digest"](evidence / receipt)
+
+
 def native_oracle(run, binary, work, direct, success):
     out, err = success(run("go-closed-init-command-foo", [binary, "-c", "-L", work / "empty-modules", QUERY],
                            cwd=work / "job", runner=direct, input_bytes=INPUT, timeout=15,

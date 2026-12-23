@@ -240,7 +240,8 @@ def verify_line_only_diagnostic(run, compiler, work, evidence):
 
 
 
-def replay_native_command_baseline(run, work, evidence, direct, repo, closed, *, exact_heap_command=False):
+def replay_native_command_baseline(run, work, evidence, direct, repo, closed, *,
+                                   exact_heap_command=False, signed_oracle=None):
     native = work / "gojq-native"
     profile_flags = [closed["HEAP_GO_FLAG"]] if exact_heap_command else []
     success(run("go-cli-build", ["go", "build", "-mod=readonly", "-p=2", "-trimpath", "-buildvcs=false",
@@ -271,6 +272,9 @@ def replay_native_command_baseline(run, work, evidence, direct, repo, closed, *,
                       "raw_capture": label}
     if closed is not None:
         closed["native_oracle"](run, native, work, direct, success)
+    signed = None
+    if signed_oracle is not None:
+        signed = signed_oracle(run, native, work, evidence, direct, globals())
     assert not local.is_symlink() and local.read_bytes() == file_data
     native.unlink()
     local.unlink()
@@ -279,6 +283,8 @@ def replay_native_command_baseline(run, work, evidence, direct, repo, closed, *,
               "timing_is_native_baseline_only": True, "cases": cases, "selector": "./cmd/gojq",
               "profile": closed["HEAP_PROFILE"] if exact_heap_command else "ordinary-native-go",
               "runtime_qualifies_rust": False}
+    if signed is not None:
+        report["authored_copysign_receipt_sha256"] = signed
     record(evidence, "native-jobs.json", report)
     return report
 
@@ -638,7 +644,8 @@ def run_baseline(opt):
                 # matched-heap Rust qualification, just like the 816 CLI tests.
                 state["phase"] = "native-original-command"
                 state["native_original_command"] = replay_native_command_baseline(
-                    run, work, evidence, direct, repo, None)
+                    run, work, evidence, direct, repo, None,
+                    signed_oracle=closed["native_signed_copysign"])
                 assert authentic_inputs(donor, env) == original and digest(compiler) == state["compiler_sha256"]
                 # These are ordinary compiler attempts, not explicit-profile
                 # or runtime evidence, even if a default invocation emits.

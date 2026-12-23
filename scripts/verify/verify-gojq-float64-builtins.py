@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay a separate authored Number.Float64 and builtin min/max command."""
+"""Replay authored Number.Float64, builtin min/max and separate signed Copysign controls."""
 import argparse
 import hashlib
 import json
@@ -46,6 +46,8 @@ third
 variadic 4611686018427387904
 binary32 9223372036854775808 0
 """, b"")
+COPYSIGN_STDOUT = b"copysign-nan-signs 1 -1 -1\ncopysign-zero-signs -0 0 -1\n"
+COPYSIGN_RUST_SHA = "9f8ea5f164df71a8ea36023a7590691272152de4f5fe4f0d84e82c9b97a9fe55"
 
 
 def source_chain(frozen, source):
@@ -74,8 +76,10 @@ def source_chain(frozen, source):
         assert m, line
         modules.append("src/" + m[1] + ".rs")
     assert len(set(modules)) == len(modules)
-    assert {"src/go_closed_any.rs", "src/go_string.rs"} <= set(modules)
+    assert {"src/go_closed_any.rs", "src/go_string.rs", "src/go_ieee_scalar.rs"} <= set(modules)
+    assert sha(snapshot["src/go_ieee_scalar.rs"]) == COPYSIGN_RUST_SHA
     body = snapshot[leaf]
+    assert body.count(b"crate::go_ieee_scalar::copysign(") == 7
     assert body.count(b"pub fn g_main()") == 1
     assert body.count(b".float64_result()") == 2
     assert body.count(b"let _g_fmm_pair = ") == 9 and b"let _g_fmm_arg2: f64" in body
@@ -85,7 +89,8 @@ def source_chain(frozen, source):
     float_profile = json.loads(snapshot["go2rust-float-profile.json"])
     assert float_profile["go_profile"] == "go1.26.3-linux-amd64-v1"
     assert not float_profile.get("test_only") and not float_profile.get("host_trig_not_go_bit_identical")
-    assert {"math.Float64bits", "Go builtin floating min/max (binary32/binary64, signed zero and NaN classification)"} <= set(
+    assert {"math.Copysign", "math.Float64bits",
+            "Go builtin floating min/max (binary32/binary64, signed zero and NaN classification)"} <= set(
         float_profile["adapters"])
     number_profile = json.loads(snapshot["go2rust-json-number-float64-profile.json"])
     assert "encoding/json.Number.Float64" in number_profile["scope"]
@@ -120,7 +125,7 @@ def main():
             "GOPROXY": "off", "GOSUMDB": "off", "GOVCS": "*:off", "GOTELEMETRY": "off", "GOMAXPROCS": "2"}
     go = shutil.which("go", path=host["PATH"])
     assert go
-    source = pin_input(HERE / "gojq-float64-builtins-witness.go.txt", "a7379c5107802634acbcc5c03df7086806a0ce21d5f2f53e5b0b5af6d038cceb")
+    source = pin_input(HERE / "gojq-float64-builtins-witness.go.txt", "e3950abbcbadf45f5937e3e7c38e905ef496757d45509d71963f25bd6cb37047")
     with tempfile.TemporaryDirectory(prefix="rg-gojq-float64-builtins-") as tmp:
         work = Path(tmp).resolve(strict=True)
         cap = Capture(work)
@@ -135,7 +140,7 @@ def main():
         assert compiler == op.compiler_sha256
         record(out / "provenance.json", {"compiler_commit": rev.decode().strip(), "compiler_tree": tree.decode().strip(),
                "compiler_sha256": compiler, "native": "go1.26.3/linux/amd64/v1", "rust": "1.93.1", "heap": HEAP,
-               "scope": "authored Number.Float64 and builtin min/max; no original GoJQ or stock coverage credit",
+               "scope": "authored Number.Float64 and min/max plus signed Copysign; no original GoJQ or stock coverage credit",
                "witness": sha(source)})
         assert cap.run([go, "version"], work, host, out / "go-version") == (b"go version go1.26.3 linux/amd64\n", b"")
         goroot, err = cap.run([go, "env", "GOROOT"], work, host, out / "go-root")
@@ -175,7 +180,9 @@ def main():
         cap.run([go, "build", "-p", "1", "-buildvcs=false", GO_GC, "-o", native, "."],
                 source_dir, host, lab / "go-build")
         measured_go = cap.run([native], work, direct, lab / "go-runtime")
-        assert measured_go == EXPECTED
+        assert measured_go == (EXPECTED[0] + COPYSIGN_STDOUT, EXPECTED[1])
+        assert EXPECTED[0].count(b"\n") == 22 and COPYSIGN_STDOUT.count(b"\n") == 2
+        cap.keep(lab / "copysign-go.stdout", measured_go[0][len(EXPECTED[0]):])
         native.unlink()
         live = work / "live-generated"
         cap.run([cli, "translate", "--source", source_dir, "--package", ".", "--tests", "omit", "--rust-layout",
@@ -206,15 +213,18 @@ def main():
                                  crate, rust | {"CARGO_TARGET_DIR": str(target)}, r / "cargo")
                 actual, deps = linked(log, target, mode, crate, chain, entry, aliases)
                 cap.keep(r / "rustc-dep-info.txt", deps)
-                assert cap.run([actual], work, direct, r / "rust-runtime") == measured_go
+                measured_rust = cap.run([actual], work, direct, r / "rust-runtime")
+                assert measured_rust == measured_go
+                cap.keep(r / "copysign-rust.stdout", measured_rust[0][len(EXPECTED[0]):])
             finally:
                 stable()
             record(r / "receipt.json", {"profile": mode, "exit_status": 0, "exact_native_streams": True,
-                   "go_absent": True, "dep_info_sha256": sha(deps),
+                   "go_absent": True, "dep_info_sha256": sha(deps), "previous_numeric_rows": 22,
+                   "authored_signed_copysign_rows": 2, "signed_copysign_stdout_sha256": sha(COPYSIGN_STDOUT),
                    "physical_inputs": {name: sha(frozen[tuple(name.split("/"))]) for name in sorted(chain)}})
     with cli.open("rb") as handle:
         assert hashlib.file_digest(handle, "sha256").hexdigest() == compiler
-    print("Authored Number.Float64 and builtin min/max matched native Go and Go-free Rust debug/release.")
+    print("22 preserved numeric rows and 2 authored signed Copysign rows matched Go and Go-free Rust debug/release.")
 
 if __name__ == "__main__":
     main()
