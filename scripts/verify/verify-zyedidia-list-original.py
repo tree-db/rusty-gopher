@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import runpy
 import shutil
+import stat
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -203,7 +204,8 @@ def qualify(opt, sessions):
             assert re.findall(rb"(?m)^=== RUN   (\S+)$", raw) == [b"Example"]
             assert re.findall(rb"(?m)^--- PASS: (\S+) \(", raw) == [b"Example"]
             assert raw.splitlines()[-1] == b"PASS" and b"SKIP:" not in raw
-            state["native"] = {"passed": ["Example"], "binary_sha256": sha(native.read_bytes())}
+            state["native"] = {"passed": ["Example"], "binary_sha256": sha(native.read_bytes()),
+                               "assertion": "normal stock Go Example trimmed-output assertion; raw golden is pinned source, not stdout from the test driver"}
             native.unlink()
             unchanged()
 
@@ -278,8 +280,25 @@ def qualify(opt, sessions):
                 raw = run("run-"+profile, [binary, "--exact", root, "--test-threads", "1", "--nocapture"], clean, direct)
                 assert re.findall(rb"(?m)^test (\S+) \.\.\. ok$", raw) == [root.encode()] and b"1 passed; 0 failed; 0 ignored" in raw
                 assert read_project(crate) == read_project(archive) == frozen and not source.exists()
+                binary_sha = sha(binary.read_bytes())
+                capture_path = work / (profile + "-original-example-pretrim")
+                assert not capture_path.exists() and not capture_path.is_symlink()
+                observed = run("observe-pretrim-"+profile, [binary, "--exact", root, "--test-threads", "1", "--nocapture"],
+                    clean, direct | {"GO2RUST_EXAMPLE_PRETRIM_PATH": str(capture_path)})
+                assert re.findall(rb"(?m)^test (\S+) \.\.\. ok$", observed) == [root.encode()]
+                assert b"1 passed; 0 failed; 0 ignored" in observed
+                with os.fdopen(os.open(capture_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as fd:
+                    st = os.fstat(fd.fileno())
+                    assert stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and st.st_size == len(golden)
+                    actual = fd.read(len(golden) + 1)
+                assert actual == golden and sha(binary.read_bytes()) == binary_sha
+                put(out, "golden/" + profile + ".actual-pretrim.stdout", actual)
+                capture_path.unlink()
+                assert read_project(crate) == read_project(archive) == frozen and not source.exists()
                 state["rust"][profile] = {"passed": [root], "linked_source_sha256": {p.as_posix(): sha(frozen[p.parts]) for p in required},
-                                          "dependency_sha256": sha(dep), "binary_sha256": sha(binary.read_bytes())}
+                    "dependency_sha256": sha(dep), "binary_sha256": binary_sha,
+                    "assertion": "normal trimmed Example from same original binary",
+                    "separate_pretrim_capture": {"bytes": len(actual), "sha256": sha(actual)}}
                 state["phase"] = "separate-authored-alias-" + profile
                 author_dir = work / (profile + "-witness")
                 author_dir.mkdir(mode=0o700)
