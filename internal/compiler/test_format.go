@@ -33,6 +33,10 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 }
 
 func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) string {
+	return e.formatOutputChecked(n, diagnostics, wrapping, false)
+}
+
+func (e Emitter) formatOutputChecked(n *ast.CallExpr, diagnostics, wrapping, logf bool) string {
 	if n.Ellipsis.IsValid() {
 		e.reject(n, "formatted spread not lowered")
 	}
@@ -106,6 +110,9 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 		x := n.Args[arg]
 		arg++
 		typ := e.p.Info.TypeOf(x)
+		if logf && testLogfBinary64(typ) && d.verb != 'f' {
+			e.reject(x, "Logf binary64 requires a fixed decimal %f directive")
+		}
 		y := fmt.Sprintf("_g_format_arg_%d", arg)
 		if diagnostics && !wrapping && d.bareValue {
 			if code := e.emitStockSectionReaderFormat(n, x); code != "" {
@@ -113,6 +120,16 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 				fmt.Fprintf(&b, "%s.append_stock_section_test_value(&mut _g_error_line); ", y)
 				continue
 			}
+		}
+		if d.verb == 'g' {
+			if !diagnostics || wrapping || stdout || !e.stockTestGeneralFloat64(n, d, typ) {
+				e.reject(x, "bare %g requires a checked builtin binary64 testing diagnostic")
+			}
+			e.c.usesGoShortestFloat = true
+			e.markFloat()
+			fmt.Fprintf(&pre, "let %s: f64 = %s; ", y, e.eval(x, types.Typ[types.Float64]))
+			fmt.Fprintf(&b, "crate::go_string::append_go_shortest_f64(&mut _g_error_line, %s); ", y)
+			continue
 		}
 		if p := e.c.wallStockFlow; p != nil && diagnostics && !wrapping && d.bareValue &&
 			p.formatValue[n][ast.Unparen(x)] {
@@ -663,8 +680,14 @@ func (e Emitter) testFatalError(x ast.Expr) string {
 
 func (e Emitter) testErrorf(n *ast.CallExpr) string { return e.testFormatted(n, false) }
 
+func testLogfBinary64(t types.Type) bool {
+	return t != nil && types.Identical(types.Unalias(types.Default(t)), types.Typ[types.Float64])
+}
+
 func testLogfArg(t types.Type) bool {
-	return testPrintScalar(t) != nil || goError(t) || goBytes(t) || testStringSlice(t)
+	// Unlike scalar display, binary64 is only a candidate here: the
+	// formatter must pair it with its own checked fixed decimal directive.
+	return testPrintScalar(t) != nil || goError(t) || goBytes(t) || testStringSlice(t) || testLogfBinary64(t)
 }
 
 // Use the Rust harness's capture for ordinary text. An invalid-UTF-8 Go
@@ -678,7 +701,7 @@ func (e Emitter) testLogf(n *ast.CallExpr) string {
 		}
 	}
 	e.checkTestPrintOrder(n)
-	return e.testLogLine(e.formatBytes(n, true))
+	return e.testLogLine(e.formatOutputChecked(n, true, false, true))
 }
 
 func (e Emitter) testLogLine(line string) string {

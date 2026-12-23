@@ -55,6 +55,7 @@ type Package struct {
 }
 type Compiler struct {
 	stockExternalUnit *stockExternalReadWriterPlan
+	stockExternalMath *stockExternalMathPlan
 	closedProjectedMethods *closedMethodSites
 	usesFixedStableUnique bool
 	concreteIntDeepEqual *concreteIntDeepEqual
@@ -946,12 +947,14 @@ func Run() (exit int) {
 			fail("tests-mode", "omit requires --package or --entry-file and no --test-file")
 		}
 	case stockExternalUnitMode:
-		if !*stockStdlib || *selector != "./io" || !looksLikeGoTest(*stockExternalRoot, "Test") ||
+		ioProfile := *selector == "./io" && *appendProfile == ""
+		mathProfile := *selector == "./math" && *appendProfile == heapMode
+		if !*stockStdlib || !ioProfile && !mathProfile || !looksLikeGoTest(*stockExternalRoot, "Test") ||
 			len(testFiles)+len(exampleNames)+len(omittedUnits)+len(omittedExamples)+len(stockDependencies) != 0 ||
-			*layout != "legacy" || *appendProfile != "" || *testFixtures != "" || *closedInit || *testByteCap ||
+			*layout != "legacy" || *testFixtures != "" || *closedInit || *testByteCap ||
 			*closedWindows || *hostTrig || *utcClock || *wallCalendarUTC || *http1Profile != "" ||
 			*traceSubtestCompletions || *stdlibCalls || *officialRundir != "" || *bench != 0 {
-			fail(stockExternalUnitMode, "select one original external io unit with --stock-stdlib --package ./io --stock-external-root TestName")
+			fail(stockExternalUnitMode, "select one original external unit with --stock-stdlib --stock-external-root TestName and --package ./io or ./math (stock heap profile required for math)")
 		}
 		exampleNames = []string{*stockExternalRoot}
 	case namedStockUnitMode:
@@ -1403,6 +1406,16 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 				p.IgnoredGoFiles = append(p.IgnoredGoFiles, p.XTestGoFiles...)
 				p.TestGoFiles, p.XTestGoFiles = nil, nil
 			}
+			if tests == stockExternalUnitMode && selector == "./math" && p.ImportPath == "math" {
+				// The checked opaque archive owns original math assembly.
+				// Do not parse or admit assembly into source translation.
+				if p.Dir != selectedDir || p.DepOnly || !p.Standard || !p.Goroot {
+					fail(stockExternalUnitMode, "expected the original stock math archive owner")
+				}
+				primary = &Package{GoPackage: p}
+				c.pkgs[p.ImportPath] = primary
+				continue
+			}
 			if len(p.CgoFiles)+len(p.SFiles) > 0 {
 				fail("package-surface", p.ImportPath+": cgo and assembly are outside this slice")
 			}
@@ -1437,6 +1450,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		fail("module", "no Go packages selected")
 	}
 	if tests == stockExternalUnitMode {
+		if selector == "./math" {
+			return c.loadStockExternalMathUnit(primary, listed, exampleNames[0], externalCache)
+		}
 		return c.loadStockExternalIOUnit(primary, listed, exampleNames[0], externalCache)
 	}
 	external := c.addExternalTests(primary, variants, ordinary, listed, standard != nil)
@@ -2510,6 +2526,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		return e.errorAssertion(n)
 	case *ast.IndexExpr:
+		if code := e.externalMathTableIndex(n); code != "" {
+			return code
+		}
 		if p := e.c.checkedEagerRegistryStartup(); p != nil {
 			if code := e.emitEagerRegistryLookup(p.lookups[n], n); code != "" {
 				return code
@@ -3290,6 +3309,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if out := e.emitPCGMethod(n); out != "" {
 			return out
+		}
+		if code := e.externalMathUnitCall(n); code != "" {
+			return code
 		}
 		if code := e.emitNativeStockExpExample(n); code != "" {
 			return code
@@ -6414,6 +6436,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		code = state + "\n" + run + "\nassert!(!" + failed + ", \"Go test reported one or more errors\");\n"
 	}
 	if isHarness {
+		if !hasExample {
+			code = e.nativeStockExpExamplePrelude(fn) + e.externalMathTablePrelude(fn) + code
+		}
 		code = e.wallFixturePrelude() + code
 	}
 	if isTest && e.c.closedPackageInit != nil {
@@ -7260,6 +7285,12 @@ func (c *Compiler) emit() {
 				raw, captured = plan.inputs[abs]
 				if !captured {
 					c.bad(f.Pos(), stockExternalUnitMode, "selected output lacks its original frozen source")
+				}
+			}
+			if plan := c.stockExternalMath; plan != nil && plan.pkg == p {
+				raw, captured = plan.inputs[abs]
+				if !captured {
+					c.bad(f.Pos(), stockExternalUnitMode, "selected math output lacks its original frozen source")
 				}
 			}
 			if !captured && c.stockArithmetic != nil {
