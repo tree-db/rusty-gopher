@@ -4,7 +4,14 @@ on:
     paths:
       - '.github/workflows/stock-io-read-at-least-data-error-original.yml'
       - '.github/actions/toolchain/**'
-      - 'internal/compiler/**'
+      - 'internal/compiler/read_at_least.go'
+      - 'internal/compiler/reader_io.go'
+      - 'internal/compiler/stream_std.go'
+      - 'internal/compiler/mixed_stock_archive.go'
+      - 'internal/compiler/stock_external_io_unit.go'
+      - 'internal/compiler/stock_external_read_writer.go'
+      - 'internal/compiler/stock_external_read_data_error.go'
+      - 'internal/compiler/stock_external_read_data_error_emit.go'
       - 'cli.go'
       - 'go.mod'
       - 'oracle/entry-file/LICENSE-Go-Website'
@@ -36,7 +43,7 @@ concurrency:
 jobs:
   original-data-error:
     name: Optional / original stock io.TestReadAtLeastWithDataAndEOF and io.TestReadAtLeastWithDataAndError
-    if: ${{ (github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-io-read-at-least-data-error' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.original_stock_io_read_at_least_data_error) }}
+    if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.original_stock_io_read_at_least_data_error) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 27
     env:
@@ -157,7 +164,7 @@ jobs:
           retention-days: 14
       - name: Compare one authored same-message error identity failure in Go and Rust debug/release
         id: diagnostics
-        if: ${{ !cancelled() && steps.replay.outcome == 'success' && steps.freeze.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.replay.outcome == 'success' && steps.freeze.outcome == 'success' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'coverage/qualify-original-stock-io-read-at-least-data-error') || (github.event_name == 'workflow_dispatch' && inputs.original_stock_io_read_at_least_data_error)) }}
         timeout-minutes: 10
         shell: bash
         env:
