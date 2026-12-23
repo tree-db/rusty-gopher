@@ -265,7 +265,30 @@ func TestPinnedZyedidiaQueueRetainsListOwnerAndCountOrder(t *testing.T) {
 	}
 	qpUnit, unitLayout, unitMethods := loadQueue(queueRaw, queueTests)
 	unitProducer, unitRoles := discover(qpUnit, unitLayout, unitMethods)
-	unit := prepareRecursiveOuterReadPairUnit(qpUnit, qpUnit.Files[1], selectedUnit(qpUnit), unitProducer, unitRoles, family,
+	unitRoot := selectedUnit(qpUnit)
+	if unitRoot == nil {
+		t.Fatal("missing actual selected unit")
+	}
+	diagnostics := 0
+	ast.Inspect(unitRoot.Body, func(node ast.Node) bool {
+		s, ok := node.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		pick := qpUnit.Info.Selections[s]
+		if pick == nil || pick.Obj().Name() != "Errorf" {
+			return true
+		}
+		if len(pick.Index()) != 2 || !recursiveOuterReadPairTestDiagnostic(pick) {
+			t.Fatalf("the original child diagnostics must use the canonical promoted testing.T method: %v", pick)
+		}
+		diagnostics++
+		return true
+	})
+	if diagnostics != 3 {
+		t.Fatalf("expected the three actual TryPeek child diagnostic calls; found %d", diagnostics)
+	}
+	unit := prepareRecursiveOuterReadPairUnit(qpUnit, qpUnit.Files[1], unitRoot, unitProducer, unitRoles, family,
 		"crate::actual_queue::g_New_int", "crate::actual_queue::ProbeQueue", "crate::actual_list::ProbeNode")
 	if unit == nil || unit.seed == nil || len(unit.calls) != 2 || unit.empty.Name.Name != "emptyQueue" ||
 		unit.seeded.Name.Name != "nonEmptyQueue" {

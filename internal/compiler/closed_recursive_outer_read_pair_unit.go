@@ -39,6 +39,49 @@ func recursiveOuterReadPairEmpty(p *Package, d, ctor *ast.FuncDecl, owner *types
 		types.Identical(i.TypeArgs.At(0), types.Typ[types.Int])
 }
 
+// On the stock testing.T, Error and Errorf are promoted methods from
+// its embedded testing.common. Accept that exact typed path in addition
+// to a direct method; arbitrary user promotion cannot acquire the
+// private live test handle.
+func recursiveOuterReadPairTestDiagnostic(pick *types.Selection) bool {
+	if pick == nil || pick.Kind() != types.MethodVal || !standardTestT(pick.Recv()) {
+		return false
+	}
+	method, _ := pick.Obj().(*types.Func)
+	if method == nil || method.Pkg() == nil || method.Pkg().Path() != "testing" ||
+		(method.Name() != "Error" && method.Name() != "Errorf") {
+		return false
+	}
+	sig, _ := method.Type().(*types.Signature)
+	if sig == nil || sig.Recv() == nil {
+		return false
+	}
+	index := pick.Index()
+	if len(index) == 1 {
+		return types.Identical(sig.Recv().Type(), pick.Recv())
+	}
+	if len(index) != 2 {
+		return false
+	}
+	ptr, _ := types.Unalias(pick.Recv()).(*types.Pointer)
+	if ptr == nil {
+		return false
+	}
+	outer, _ := types.Unalias(ptr.Elem()).(*types.Named)
+	if outer == nil || outer.Obj().Pkg() != method.Pkg() {
+		return false
+	}
+	row, _ := outer.Underlying().(*types.Struct)
+	if row == nil || index[0] < 0 || index[0] >= row.NumFields() {
+		return false
+	}
+	field := row.Field(index[0])
+	common, _ := types.Unalias(field.Type()).(*types.Named)
+	return field.Embedded() && field.Name() == "common" && common != nil &&
+		common.Obj().Pkg() == method.Pkg() && common.Obj().Name() == "common" &&
+		types.Identical(sig.Recv().Type(), types.NewPointer(common))
+}
+
 func prepareRecursiveOuterReadPairUnit(p *Package, test *ast.File, root *ast.FuncDecl,
 	prod *recursiveOuterProducer, roles recursiveOuterProducerRoles, family *recursiveScalarBodyFamily,
 	factoryRust, ownerRust, nodeRust string) *preparedRecursiveOuterReadPairUnit {
@@ -174,10 +217,7 @@ func prepareRecursiveOuterReadPairUnit(p *Package, test *ast.File, root *ast.Fun
 				}
 				s, _ := ast.Unparen(x.Fun).(*ast.SelectorExpr)
 				m := p.Info.Selections[s]
-				if s == nil || m == nil || listIdent(p.Info, s.X) != handle ||
-					m.Kind() != types.MethodVal || len(m.Index()) != 1 || !standardTestT(m.Recv()) ||
-					m.Obj().Pkg() == nil || m.Obj().Pkg().Path() != "testing" ||
-					(m.Obj().Name() != "Error" && m.Obj().Name() != "Errorf") {
+				if s == nil || listIdent(p.Info, s.X) != handle || !recursiveOuterReadPairTestDiagnostic(m) {
 					ok = false
 					break
 				}
