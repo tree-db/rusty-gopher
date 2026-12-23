@@ -347,6 +347,20 @@ func (e Emitter) examplePrintOneString(s *ast.ExprStmt) string {
 		"; crate::go_example::append(_g_example_print_string.bytes()); }\n"
 }
 
+// Literal precision goes through the very same parser and typed renderer
+// as the final bytes. A recognized dot alone is not a format permission.
+func (e Emitter) exampleFixedFloatPrecision(f string, at int, t types.Type) (int, bool) {
+	if at >= len(f) || f[at] != '.' {
+		return at, false
+	}
+	d, issue := readFormatDirective(f, at, false)
+	if issue != "" || d.verb != 'f' || d.end <= at {
+		return at, false
+	}
+	k, _ := e.formatExtension(d, t, false)
+	return d.end, k == fixedBinary64Format
+}
+
 func (e Emitter) examplePrintf(s *ast.ExprStmt) string {
 	if !e.example {
 		return ""
@@ -393,6 +407,11 @@ func (e Emitter) examplePrintf(s *ast.ExprStmt) string {
 		i++
 		if i < len(f) && arg < len(n.Args) {
 			t := e.p.Info.TypeOf(n.Args[arg])
+			if end, ok := e.exampleFixedFloatPrecision(f, i, t); ok {
+				i = end
+				arg++
+				continue
+			}
 			if f[i] == ' ' && i+1 < len(f) && f[i+1] == 'x' && goBytes(t) {
 				i++
 				arg++
