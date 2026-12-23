@@ -191,7 +191,7 @@ jobs:
             "$revision" "$tree" "$COMPILER_SHA256" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
             "$(sha256sum -- "$positive/SHA256SUMS" | cut -d' ' -f1)" >"$archive/PROVENANCE.txt"
           cp -- "$positive/HELPERS.sha256" "$archive/HELPERS.sha256"
-          printf '%s  %s\n' bc1a1b7d8364741ef913831a2afbfe08b17390f8954180c089d7671389da5270 "$driver" >>"$archive/HELPERS.sha256"
+          printf '%s  %s\n' 98b7b2083696798dead742c30cb485ec55d11f7600bad82b31a2831ae584fdf3 "$driver" >>"$archive/HELPERS.sha256"
           while read -r hash checked; do
             [[ "$hash" =~ ^[a-f0-9]{64}$ && -f "$checked" && ! -L "$checked" && "$(stat -c '%h' -- "$checked")" == 1 ]]
             blob="$(git --no-replace-objects rev-parse --verify "$revision:$checked")"

@@ -29,20 +29,20 @@ PREFIX = (
 ROOT_SHA = "239f578a21799cc34030fdd7b5fb7f0f6654b63f30187abecf2ee5df3898bcd3"
 CONTROLS = {
     "read-at": {
-        "go_old": b"\t\t{data: \"\", off: 0, n: 10, bufLen: 2, at: 0, exp: \"\", err: EOF},",
-        "go_new": b"\t\t{data: \"\", off: 0, n: 10, bufLen: 2, at: 0, exp: \"#\", err: EOF},",
-        "go_sha": "c82b1369f9d64ebff2d7b6152c85ab26205f46ab2ef4bb84d149e3f80913ed87",
-        "rust_old": b"crate::go_records::Anon_43defcc96d78fb616ffb3bdcf0b9e0a13bb3421502c41467105a2914a6b21a61 { g_data: crate::go_string::Str::new(&[]), g_off: (0i64), g_n: (10i64), g_bufLen: (2i64), g_at: (0i64), g_exp: crate::go_string::Str::new(&[]), g_err: crate::go_io::eof() }",
-        "rust_new": b"crate::go_records::Anon_43defcc96d78fb616ffb3bdcf0b9e0a13bb3421502c41467105a2914a6b21a61 { g_data: crate::go_string::Str::new(&[]), g_off: (0i64), g_n: (10i64), g_bufLen: (2i64), g_at: (0i64), g_exp: crate::go_string::Str::new(b\"#\"), g_err: crate::go_io::eof() }",
-        "want": b"0: ReadAt(0) = \"\", EOF; expected \"#\", EOF\n",
+        "go_old": b"\t\t{data: dat, off: 3, n: len(dat) / 2, bufLen: len(dat)/2 + 2, at: 2, exp: dat[5 : 5+len(dat)/2-2], err: EOF},",
+        "go_new": b"\t\t{data: dat, off: 3, n: len(dat) / 2, bufLen: len(dat)/2 + 2, at: 2, exp: \"# sample data\", err: EOF},",
+        "go_sha": "215d5648a07790d313d3612e6951e9a331254ffb7481663ddc04a3a1d1ae67e6",
+        "rust_old": b"crate::go_records::Anon_43defcc96d78fb616ffb3bdcf0b9e0a13bb3421502c41467105a2914a6b21a61 { g_data: (g_dat).clone(), g_off: (3i64), g_n: (((g_dat).clone()).len() as i64).wrapping_div((2i64)), g_bufLen: ((((g_dat).clone()).len() as i64).wrapping_div((2i64))).wrapping_add((2i64)), g_at: (2i64), g_exp: {let _g_view_host = &((g_dat).clone()); let _g_view_bound0 = (5i64); let _g_view_bound1 = (((5i64)).wrapping_add((((g_dat).clone()).len() as i64).wrapping_div((2i64)))).wrapping_sub((2i64)); _g_view_host.view(Some(usize::try_from(_g_view_bound0).expect(\"slice bound out of range\")), Some(usize::try_from(_g_view_bound1).expect(\"slice bound out of range\")))}, g_err: crate::go_io::eof() }",
+        "rust_new": b"crate::go_records::Anon_43defcc96d78fb616ffb3bdcf0b9e0a13bb3421502c41467105a2914a6b21a61 { g_data: (g_dat).clone(), g_off: (3i64), g_n: (((g_dat).clone()).len() as i64).wrapping_div((2i64)), g_bufLen: ((((g_dat).clone()).len() as i64).wrapping_div((2i64))).wrapping_add((2i64)), g_at: (2i64), g_exp: crate::go_string::Str::new(b\"# sample data\"), g_err: crate::go_io::eof() }",
+        "want": b"9: ReadAt(2) = \"g sample data\", EOF; expected \"# sample data\", EOF\n",
     },
     "outer": {
         "go_old": b"\t\ts := NewSectionReader(r, int64(tt.off), int64(tt.n))",
-        "go_new": b"\t\ts := NewSectionReader(r, int64(tt.off), int64(tt.n)+1)",
-        "go_sha": "cc6cc21a920925e6e780ce0943d68aaa00e70b958e223bd3530ab740e60d59c1",
+        "go_new": b"\t\ts := NewSectionReader(r, int64(tt.off), func() int64 {\n\t\t\tif i == 7 {\n\t\t\t\treturn int64(tt.n) + 1\n\t\t\t}\n\t\t\treturn int64(tt.n)\n\t\t}())",
+        "go_sha": "f78788be35ed5e4165e11d95dc76a4b55cbd3778001c0a47be5f5fd7d60d78ad",
         "rust_old": b"crate::go_io::StockStringSectionOuter::new(g_r.clone(), (((g_tt).clone()).g_off as i64), (((g_tt).clone()).g_n as i64))",
-        "rust_new": b"crate::go_io::StockStringSectionOuter::new(g_r.clone(), (((g_tt).clone()).g_off as i64), (((g_tt).clone()).g_n as i64).wrapping_add(1))",
-        "want": b"0: Outer() = &{ 0 -1}, 0, 11; expected &{ 0 -1}, 0, 10\n",
+        "rust_new": b"crate::go_io::StockStringSectionOuter::new(g_r.clone(), (((g_tt).clone()).g_off as i64), if g_i == 7 { (((g_tt).clone()).g_n as i64).wrapping_add(1) } else { (((g_tt).clone()).g_n as i64) })",
+        "want": b"7: Outer() = &{a long sample data, 1234567890 0 -1}, 3, 31; expected &{a long sample data, 1234567890 0 -1}, 3, 30\n",
     },
     "outer-identity": {
         "go_old": b"\t\ts := NewSectionReader(r, int64(tt.off), int64(tt.n))",
