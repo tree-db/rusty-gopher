@@ -215,6 +215,7 @@ func ordinaryRetainedNumericFactory(p *Package, d *ast.FuncDecl, fn *types.Func,
 	}
 	lower := make([]*types.Var, count)
 	fails := make([]*ast.ReturnStmt, count)
+	var previousOK *types.Var
 	for i := range lower {
 		arg := plan.sig.Params().At(i + offset)
 		a, _ := lit.Body.List[2*i].(*ast.AssignStmt)
@@ -235,13 +236,19 @@ func ordinaryRetainedNumericFactory(p *Package, d *ast.FuncDecl, fn *types.Func,
 		}
 		lower[i], _ = info.Defs[v].(*types.Var)
 		okVar, _ := info.Defs[ok].(*types.Var)
+		// In r, ok := toFloat(y), r is newly declared while ok can
+		// be the same typed binding already written and checked above.
+		if okVar == nil && previousOK != nil && info.Uses[ok] == previousOK {
+			okVar = previousOK
+		}
 		test, _ := ast.Unparen(stop.Cond).(*ast.UnaryExpr)
 		fail, _ := stop.Body.List[0].(*ast.ReturnStmt)
-		if lower[i] == nil || okVar == nil || test == nil || test.Op != token.NOT ||
+		if lower[i] == nil || !types.Identical(lower[i].Type(), types.Typ[types.Float64]) ||
+			okVar == nil || !types.Identical(okVar.Type(), types.Typ[types.Bool]) || test == nil || test.Op != token.NOT ||
 			!ordinaryRetainedBinding(info, test.X, okVar) || !ordinaryNumericErrorOperand(info, fail, typeError, name, arg) {
 			return nil
 		}
-		fails[i] = fail
+		previousOK, fails[i] = okVar, fail
 	}
 	invoke := ordinaryRetainedReturnCall(lit.Body.List[len(lit.Body.List)-1])
 	if invoke == nil || invoke.Ellipsis.IsValid() || len(invoke.Args) != count ||

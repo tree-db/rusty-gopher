@@ -18,6 +18,7 @@ type typeErr struct { name string; datum any }
 func (e *typeErr) Error() string { return e.name }
 func unary(f func(any)any) record { return record{1,false,func(v any,_ []any)any{return f(v)}} }
 func binary(f func(any,any,any)any) record { return record{4,false,func(v any,xs []any)any{return f(v,xs[0],xs[1])}} }
+func ternary(f func(any,any,any,any)any) record { return record{8,false,func(v any,xs []any)any{return f(v,xs[0],xs[1],xs[2])}} }
 func toFloat(x any) (float64,bool) { y,ok := x.(float64); return y,ok }
 func one(name string, f func(float64)float64) record {
 	return unary(func(v any) any {
@@ -35,8 +36,19 @@ func two(name string, f func(float64,float64)float64) record {
 		return f(l,r)
 	})
 }
+func three(name string, f func(_,_,_ float64)float64) record {
+	return ternary(func(_, x, y, z any) any {
+		l, ok := toFloat(x)
+		if !ok { return &typeErr{name,x} }
+		m, ok := toFloat(y)
+		if !ok { return &typeErr{name,y} }
+		r, ok := toFloat(z)
+		if !ok { return &typeErr{name,z} }
+		return f(l,m,r)
+	})
+}
 func local(x float64) float64 { return x }
-func options() []record { return []record{one("abs",math.Abs),two("copy",math.Copysign),one("local",local)} }
+func options() []record { return []record{one("abs",math.Abs),two("copy",math.Copysign),three("fma",math.FMA),one("local",local)} }
 `
 	plan := func(src string) *ordinaryRetainedNumeric {
 		t.Helper()
@@ -60,8 +72,12 @@ func options() []record { return []record{one("abs",math.Abs),two("copy",math.Co
 			st.Lookup("toFloat").(*types.Func), st.Lookup("typeErr").Type().(*types.Named), pkg.Imports()[0])
 	}
 	q := plan(src)
-	if q == nil || len(q.wrappers) != 2 || len(q.arguments) != 3 || len(q.invokes) != 2 {
-		t.Fatalf("expected original-shaped wrappers, two canonical stock items, and one local function: %#v", q)
+	if q == nil || len(q.wrappers) != 3 || len(q.arguments) != 4 || len(q.invokes) != 3 {
+		t.Fatalf("expected unary, binary and ternary wrappers, three canonical stock items, and one local function: %#v", q)
+	}
+	fresh := strings.Replace(src, "r, ok := toFloat(y)\n\t\tif !ok", "r, secondOK := toFloat(y)\n\t\tif !secondOK", 1)
+	if fresh == src || plan(fresh) == nil {
+		t.Fatal("a distinct fresh guard for the current conversion should remain admissible")
 	}
 	stock := 0
 	for expr, arg := range q.arguments {
@@ -69,8 +85,8 @@ func options() []record { return []record{one("abs",math.Abs),two("copy",math.Co
 			stock++
 		}
 	}
-	if stock != 2 {
-		t.Fatalf("matched %d stock sites instead of two independently typed selectors", stock)
+	if stock != 3 {
+		t.Fatalf("matched %d stock sites instead of three independently typed selectors", stock)
 	}
 	if q.withVerifiedNumericalProviders(func(*types.Func, int) *ordinaryRetainedNativeFloat { return nil },
 		func(*Package, *types.Func) bool { return true },
@@ -116,6 +132,7 @@ func options() []record { return []record{one("abs",math.Abs),two("copy",math.Co
 		strings.Replace(src, "return f(l,r)", "return f(r,l)", 1),
 		strings.Replace(src, "&typeErr{name,y}", "&typeErr{name,x}", 1),
 		strings.Replace(src, "l, ok := toFloat(x)", "l, ok := toFloat(y)", 1),
+		strings.Replace(src, "r, ok := toFloat(y)", "r, _ := toFloat(y)", 1), // old ok does not observe this conversion
 		src + "\nvar _ = two\n",
 	} {
 		if plan(s) != nil {
