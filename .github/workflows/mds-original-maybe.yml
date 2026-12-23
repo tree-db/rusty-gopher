@@ -6,6 +6,7 @@ on:
       - '.github/workflows/mds-original-maybe.yml'
       - 'scripts/verify/verify-mds-original-maybe.py'
       - 'internal/compiler/**'
+      - 'licenses/**'
       - 'cli.go'
       - 'go.mod'
       - 'go.sum'

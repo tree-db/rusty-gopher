@@ -33,6 +33,10 @@ func (e Emitter) formatBytes(n *ast.CallExpr, diagnostics bool) string {
 }
 
 func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) string {
+	return e.formatOutputChecked(n, diagnostics, wrapping, false)
+}
+
+func (e Emitter) formatOutputChecked(n *ast.CallExpr, diagnostics, wrapping, logf bool) string {
 	if n.Ellipsis.IsValid() {
 		e.reject(n, "formatted spread not lowered")
 	}
@@ -106,6 +110,9 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 		x := n.Args[arg]
 		arg++
 		typ := e.p.Info.TypeOf(x)
+		if logf && testLogfBinary64(typ) && d.verb != 'f' {
+			e.reject(x, "Logf binary64 requires a fixed decimal %f directive")
+		}
 		y := fmt.Sprintf("_g_format_arg_%d", arg)
 		if diagnostics && !wrapping && d.bareValue {
 			if code := e.emitStockSectionReaderFormat(n, x); code != "" {
@@ -673,8 +680,18 @@ func (e Emitter) testFatalError(x ast.Expr) string {
 
 func (e Emitter) testErrorf(n *ast.CallExpr) string { return e.testFormatted(n, false) }
 
+func testLogfBinary64(t types.Type) bool {
+	// The established scalar reader can lower an actual builtin value.
+	// Keep aliases (like defined types) out until their own value lowering
+	// is supported; identical Go types are not enough to prove emission.
+	b, ok := t.(*types.Basic)
+	return ok && goFloat64(b)
+}
+
 func testLogfArg(t types.Type) bool {
-	return testPrintScalar(t) != nil || goError(t) || goBytes(t) || testStringSlice(t)
+	// Unlike scalar display, binary64 is only a candidate here: the
+	// formatter must pair it with its own checked fixed decimal directive.
+	return testPrintScalar(t) != nil || goError(t) || goBytes(t) || testStringSlice(t) || testLogfBinary64(t)
 }
 
 // Use the Rust harness's capture for ordinary text. An invalid-UTF-8 Go
@@ -688,7 +705,7 @@ func (e Emitter) testLogf(n *ast.CallExpr) string {
 		}
 	}
 	e.checkTestPrintOrder(n)
-	return e.testLogLine(e.formatBytes(n, true))
+	return e.testLogLine(e.formatOutputChecked(n, true, false, true))
 }
 
 func (e Emitter) testLogLine(line string) string {
