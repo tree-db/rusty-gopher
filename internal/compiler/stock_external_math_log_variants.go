@@ -1,0 +1,72 @@
+package compiler
+
+import (
+	"go/ast"
+	"go/types"
+)
+
+// A stateless logarithm test is not a second startup owner. It may use
+// the exact native float64 logarithm body and the two scalar peers used
+// in its selected root; the complete source graph still has to pass
+// the existing inert-initializer and closed-test census.
+func (q *stockExternalMathPlan) noteStockExternalLogCall(c *Compiler, n *ast.CallExpr, f *types.Func) bool {
+	if q == nil || q.logCalls == nil || q.logPeers == nil ||
+		externalCanonicalMathCall(q.pkg, q.stock, n) != f || f == nil {
+		return false
+	}
+	switch f.Name() {
+	case "Abs":
+		if externalMathGoSignature(f, []types.BasicKind{types.Float64}, types.Float64) {
+			q.logPeers[n] = f
+			return true
+		}
+	case "Ldexp":
+		if externalMathGoSignature(f, []types.BasicKind{types.Float64, types.Int}, types.Float64) {
+			q.logPeers[n] = f
+			return true
+		}
+	case "Log10", "Log2", "Logb":
+		if !externalMathGoSignature(f, []types.BasicKind{types.Float64}, types.Float64) ||
+			c == nil || !c.standardMathPredicates || c.heapProfileName != heapMode {
+			return false
+		}
+		if q.logVariant == "" {
+			if !pinnedNativeStockMathLeaves(c.heapGoRoot, nativeStockIEEESourcePins) ||
+				!pinnedNativeStockMathLeaves(c.heapGoRoot, nativeStockLogSourcePins) ||
+				!pinnedNativeStockMathLeaves(c.heapGoRoot, nativeStockLogVariantSources) {
+				return false
+			}
+			q.logVariant = f.Name()
+		}
+		if q.logVariant != f.Name() {
+			return false
+		}
+		q.logCalls[n] = f
+		return true
+	}
+	return false
+}
+
+func (q *stockExternalMathPlan) completeStockExternalMathFamily() bool {
+	if len(q.logCalls) == 0 {
+		return len(q.powers) != 0 && len(q.logPeers) == 0
+	}
+	if len(q.powers) != 0 {
+		return false
+	}
+	for _, f := range q.logPeers {
+		switch f.Name() {
+		case "Ldexp":
+			if q.logVariant != "Log2" {
+				return false
+			}
+		case "Abs":
+			if q.logVariant == "Logb" {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return q.logVariant != ""
+}
