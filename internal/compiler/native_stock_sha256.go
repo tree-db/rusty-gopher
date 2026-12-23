@@ -266,12 +266,15 @@ func (e Emitter) nativeSHA256Call(n *ast.CallExpr) string {
 	}
 	if stage, ok := q.writes[n]; ok {
 		e.c.usesNativeSHA256, e.c.usesSlice = true, true
+		// The checked synchronous Write reads only the logical bytes.
+		// In the string route the source conversion no longer appears
+		// in emitted Rust, but later source guards still see that AST.
+		e.c.noteByteContentsArgument(n.Args[0])
 		op := ".write_slice("
 		var input string
 		if stage.stringInput {
 			op, input = ".write_string(", e.eval(stage.input, types.Typ[types.String])
 		} else {
-			e.c.noteByteContentsArgument(stage.input)
 			input = e.evalReadOnlySlice(stage.input, types.NewSlice(types.Typ[types.Byte]))
 		}
 		return e.object(stage.slot, stage.slot.Name()) + op + input + ")"
