@@ -58,6 +58,7 @@ type Compiler struct {
 	markerExample *markerMapExample
 	stockExternalUnit *stockExternalReadWriterPlan
 	stockExternalMath *stockExternalMathPlan
+	stockExternalStrings *nativeOriginalStringsBindings
 	closedProjectedMethods *closedMethodSites
 	usesFixedStableUnique bool
 	concreteIntDeepEqual *concreteIntDeepEqual
@@ -965,12 +966,13 @@ func Run() (exit int) {
 	case stockExternalUnitMode:
 		streamProfile := (*selector == "./io" || *selector == "./bufio") && *appendProfile == ""
 		mathProfile := *selector == "./math" && *appendProfile == heapMode
-		if !*stockStdlib || !streamProfile && !mathProfile || !looksLikeGoTest(*stockExternalRoot, "Test") ||
+		stringsProfile := *selector == "./strings" && *appendProfile == heapMode
+		if !*stockStdlib || !streamProfile && !mathProfile && !stringsProfile || !looksLikeGoTest(*stockExternalRoot, "Test") ||
 			len(testFiles)+len(exampleNames)+len(omittedUnits)+len(omittedExamples)+len(stockDependencies) != 0 ||
 			*layout != "legacy" || *testFixtures != "" || *closedInit || *testByteCap ||
 			*closedWindows || *hostTrig || *utcClock || *wallCalendarUTC || *http1Profile != "" ||
 			*traceSubtestCompletions || *stdlibCalls || *officialRundir != "" || *bench != 0 {
-			fail(stockExternalUnitMode, "select one original external unit with --stock-stdlib --stock-external-root TestName and --package ./io, ./bufio, or ./math (stock heap profile required for math)")
+			fail(stockExternalUnitMode, "select one original external unit with --stock-stdlib --stock-external-root TestName and --package ./io, ./bufio, ./math, or ./strings (stock heap profile required for math or strings)")
 		}
 		exampleNames = []string{*stockExternalRoot}
 	case namedStockUnitMode:
@@ -1483,6 +1485,14 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 				c.pkgs[p.ImportPath] = primary
 				continue
 			}
+			if tests == stockExternalUnitMode && selector == "./strings" && p.ImportPath == "strings" {
+				if p.Dir != selectedDir || p.DepOnly || !p.Standard || !p.Goroot {
+					fail(stockExternalUnitMode, "expected the original stock strings archive owner")
+				}
+				primary = &Package{GoPackage: p}
+				c.pkgs[p.ImportPath] = primary
+				continue
+			}
 			if len(p.CgoFiles)+len(p.SFiles) > 0 {
 				fail("package-surface", p.ImportPath+": cgo and assembly are outside this slice")
 			}
@@ -1519,6 +1529,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	if tests == stockExternalUnitMode {
 		if selector == "./math" {
 			return c.loadStockExternalMathUnit(primary, listed, exampleNames[0], externalCache)
+		}
+		if selector == "./strings" {
+			return c.loadStockExternalStringsUnit(primary, listed, exampleNames[0], externalCache)
 		}
 		if selector == "./bufio" {
 			return c.loadStockExternalBufioUnit(primary, listed, exampleNames[0], externalCache, opaqueExternalInput)
@@ -2075,6 +2088,9 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 		return code
 	}
 	if code := e.sharedSliceRecordType(t); code != "" {
+		return code
+	}
+	if code := e.c.stockExternalStrings.rustValueType(e, t); code != "" {
 		return code
 	}
 	if value := e.closedUTCValueType(t); value != "" {
@@ -3412,6 +3428,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			return out
 		}
 		if code := e.externalMathUnitCall(n); code != "" {
+			return code
+		}
+		if code := e.c.stockExternalStrings.renderCall(e, n); code != "" {
 			return code
 		}
 		if code := e.emitStockByteReplacerExample(n); code != "" {
@@ -6584,7 +6603,8 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	}
 	if isHarness {
 		if !hasExample {
-			code = e.nativeStockExpExamplePrelude(fn) + e.externalMathTablePrelude(fn) + code
+			code = e.nativeStockExpExamplePrelude(fn) + e.externalMathTablePrelude(fn) +
+				e.c.stockExternalStrings.emitPrelude(e, fn) + code
 		}
 		code = e.wallFixturePrelude() + code
 	}
@@ -7551,6 +7571,12 @@ func (c *Compiler) emit() {
 					c.bad(f.Pos(), stockExternalUnitMode, "selected math output lacks its original frozen source")
 				}
 			}
+			if plan := c.stockExternalStrings; plan != nil && plan.effects.init.original.pkg == p {
+				raw, captured = plan.effects.init.original.frozen[abs]
+				if !captured {
+					c.bad(f.Pos(), stockExternalUnitMode, "selected strings output lacks its original frozen source")
+				}
+			}
 			if !captured && c.stockArithmetic != nil {
 				raw, captured = c.stockArithmetic.packageSource[abs]
 			}
@@ -7775,7 +7801,7 @@ func (c *Compiler) emit() {
 		}
 		sharedStringStorage = true
 	} else if c.usesJoin || c.stringCursors&stringToValidUTF8 != 0 || c.usesShortestFixedFloatString ||
-		c.usedRegexpQuoteMeta() || c.usedStockASCIIRuneMap() {
+		c.usedRegexpQuoteMeta() || c.usedStockASCIIRuneMap() || c.stockExternalStrings != nil {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], ownedStringBytesRuntime...)
 	}
 	c.emitRegexpQuoteMeta()
@@ -7832,6 +7858,9 @@ func (c *Compiler) emit() {
 	c.nativeStockIEEE.emitRuntime(c, &top)
 	c.emitNativeStockExpRuntime(&top)
 	c.emitStockByteReplacerRuntime(&top)
+	if plan := c.stockExternalStrings; plan != nil {
+		plan.effects.init.values.emitRuntime(c, &top)
+	}
 	c.emitExternalMathGammaRuntime(&top)
 	c.emitExternalMathBesselRuntime(&top)
 	c.emitExternalMathLgammaRuntime(&top)
