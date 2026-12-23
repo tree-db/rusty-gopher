@@ -142,6 +142,10 @@ func (c *Compiler) checkWholeNativeCommandFirstGate(order []*Package, command *P
 	}
 	own := &preparedNativeCommandIO{
 		compiler: c, argv: process, context: c.prepareNativeCommandContext(command, order, tests),
+		// The native numeric prospect already owns the real scratch sinks.
+		// A direct ParseFloat still needs its separate E ticket; nil does not
+		// certify that call. An unchecked peer file must remain a refusal.
+		strconvProspect: c.prepareNativeStartupStrconvProspect(order, numbers.native, nil, c.prepareNativeObservedAtoi(order)),
 	}
 	var refused checkedStartupImportRefusal
 	checked := c.planExplicitScalarInitWithNativeCommandIO(order, tests, profileOK, &refused, process, numbers.native, own)

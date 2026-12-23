@@ -171,7 +171,12 @@ func (c *Compiler) nativeStartupStrconvItoa(p *Package, site nativeStartupStrcon
 	if e.decimalItoaArg(site.call) != nil {
 		return true
 	}
-	e.ownedLexicalRecords = planClosedLexicalPointerSort(c, p, site.decl)
+	e.ownedLexicalRecords = planLexicalOwnedRecords(p, site.decl)
+	if e.ownedLexicalRecords == nil {
+		if pick := planClosedLexicalPointerSort(c, p, site.decl); pick != nil && c.indexedSortSlices[pick.sortCall] == nil {
+			e.ownedLexicalRecords = pick
+		}
+	}
 	// The actual emitter revalidates the same named-record operand only
 	// after this checked explicit scalar startup phase has committed.
 	return e.closedStartupItoaOperand(site.call.Args[0])
@@ -239,6 +244,21 @@ func nativeStartupStrconvOuterCall(site nativeStartupStrconvSite) ast.Expr {
 	return nil
 }
 
+func (c *Compiler) checkNativeStartupStrconvBinding(p *Package, file *ast.File, spec *ast.ImportSpec,
+	pending *preparedNativeBigIntProgram, parse64 map[*ast.CallExpr]bool,
+	atoi *preparedNativeObservedAtoi) (*nativeStartupStrconvImport, *nativeStartupStrconvHold) {
+	row, hold := nativeStartupStrconvSites(p, file, spec)
+	if hold != nil {
+		return nil, hold
+	}
+	for _, site := range row.calls {
+		if detail := c.nativeStartupStrconvCallWithObserved(p, site, pending, parse64, atoi); detail != "" {
+			return nil, &nativeStartupStrconvHold{site.call.Pos(), detail}
+		}
+	}
+	return row, nil
+}
+
 // The phase owner supplies the already sealed C scratch envelope and the
 // exact E Float64 sites. No flags are changed. A single unowned call holds
 // the entire request, including otherwise supported imports in other files.
@@ -249,6 +269,32 @@ func (c *Compiler) prepareNativeStartupStrconv(order []*Package, pending *prepar
 
 func (c *Compiler) prepareNativeStartupStrconvWithObserved(order []*Package, pending *preparedNativeBigIntProgram,
 	parse64 map[*ast.CallExpr]bool, atoi *preparedNativeObservedAtoi) (*preparedNativeStartupStrconv, *nativeStartupStrconvHold) {
+	return c.collectNativeStartupStrconvBindings(order, pending, parse64, atoi, false)
+}
+
+// Diagnostic coverage must not become the final numeric startup commit.
+// This separate type can describe a set of completely certified physical
+// bindings while the unchanged whole program still has unproved ones.
+type nativeStartupStrconvProspect struct {
+	checked *preparedNativeStartupStrconv
+}
+
+func (q *nativeStartupStrconvProspect) owns(c *Compiler, p *Package, file *ast.File, spec *ast.ImportSpec) bool {
+	return q != nil && q.checked.owns(c, p, file, spec)
+}
+
+func (c *Compiler) prepareNativeStartupStrconvProspect(order []*Package, pending *preparedNativeBigIntProgram,
+	parse64 map[*ast.CallExpr]bool, atoi *preparedNativeObservedAtoi) *nativeStartupStrconvProspect {
+	checked, _ := c.collectNativeStartupStrconvBindings(order, pending, parse64, atoi, true)
+	if checked == nil {
+		return nil
+	}
+	return &nativeStartupStrconvProspect{checked: checked}
+}
+
+func (c *Compiler) collectNativeStartupStrconvBindings(order []*Package, pending *preparedNativeBigIntProgram,
+	parse64 map[*ast.CallExpr]bool, atoi *preparedNativeObservedAtoi,
+	prospect bool) (*preparedNativeStartupStrconv, *nativeStartupStrconvHold) {
 	if c == nil || c.closedPackageInit != nil || !c.standardLiteralStrconv || c.pkgs["strconv"] != nil ||
 		c.heapProfileName != heapMode || c.heapClasses == "" || !filepath.IsAbs(c.heapGoRoot) ||
 		c.rustLayout != nil || c.stdlibCallAudit != nil ||
@@ -283,16 +329,17 @@ func (c *Compiler) prepareNativeStartupStrconvWithObserved(order []*Package, pen
 					return nil, &nativeStartupStrconvHold{spec.Pos(), "strconv binding and literal import disagree"}
 				}
 				if !c.explicitInitSelectedFile(pkg, i, file) {
+					if prospect {
+						continue // an unproved physical binding grants nothing
+					}
 					return nil, &nativeStartupStrconvHold{spec.Pos(), "strconv binding lost its physical selected file"}
 				}
-				row, unproved := nativeStartupStrconvSites(pkg, file, spec)
+				row, unproved := c.checkNativeStartupStrconvBinding(pkg, file, spec, pending, parse64, atoi)
 				if unproved != nil {
-					return nil, unproved
-				}
-				for _, site := range row.calls {
-					if detail := c.nativeStartupStrconvCallWithObserved(pkg, site, pending, parse64, atoi); detail != "" {
-						return nil, &nativeStartupStrconvHold{site.call.Pos(), detail}
+					if prospect {
+						continue // the scheduler still refuses this exact import
 					}
+					return nil, unproved
 				}
 				plan.imports[spec] = *row
 			}

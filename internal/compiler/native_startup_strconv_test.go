@@ -109,3 +109,30 @@ import _ "strconv"
 		})
 	}
 }
+
+// An independently proved file may be diagnosed past its binding. The
+// very same valid Itoa must not let an unsupported peer use of that
+// physical import through, and does not certify another file's alias.
+func TestNativeStartupStrconvBindingDoesNotHideLivePeer(t *testing.T) {
+	p := startupStrconvTestPackage(t,
+		`package ordinary
+import cvs "strconv"
+func number(x int) string { return cvs.Itoa(x) }
+`,
+		`package ordinary
+import cvs "strconv"
+func render(x int) string { return cvs.Itoa(x) }
+func other(text string) error { _, err := cvs.Atoi(text); return err }
+`)
+	c := &Compiler{pkgs: map[string]*Package{p.Type.Path(): p}}
+	first, second := p.Files[0], p.Files[1]
+	row, hold := c.checkNativeStartupStrconvBinding(p, first, first.Imports[0], nil, nil, nil)
+	if row == nil || hold != nil || row.file != first || len(row.calls) != 1 {
+		t.Fatalf("the independent closed binding lost its native Itoa: %#v, %#v", row, hold)
+	}
+	row, hold = c.checkNativeStartupStrconvBinding(p, second, second.Imports[0], nil, nil, nil)
+	if row != nil || hold == nil || !hold.pos.IsValid() ||
+		hold.detail != "strconv.Atoi requires a separately checked error-carrying route" {
+		t.Fatalf("a supported call hid the live peer on the same binding: %#v, %#v", row, hold)
+	}
+}
