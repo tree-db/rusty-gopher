@@ -110,8 +110,27 @@ scanTests wordScanTests testError
 PROFILES = ("debug", "release")
 SUFFIX = ("stdout", "stderr", "exit-status")
 DRIVER = {f"verifier.{s}" for s in SUFFIX}
+HEAP_MODE = "go1.26.3-linux-amd64-v1-heap"
+HEAP_FLAG = "-gcflags=all=-d=variablemakethreshold=0"
+HEAP_PINS = {
+    "runtime/slice.go": (18967, "2a44297754288815bdee82cf3db6f533937f403a",
+        "90e3cf05f3c055780fe5b8b9b1cdda27dbc5a4956c49c152fd8935b0c96375e0"),
+    "runtime/msize.go": (1383, "09da7459b24745d02bb52cb6f0a1e41d415f3d24",
+        "0164d15295726608812842b429e241f553a314985a7c6aa48cb1ad24346a52dd"),
+    "runtime/malloc.go": (90694, "6a4ee5bd42007cfcf377901be3dc69d61b27c611",
+        "67e74184452cc6cb5bedee04fbbd6f395822e1cffbb4f91ad4a484796d7f021f"),
+    "internal/runtime/gc/sizeclasses.go": (9532, "befba425cc3bd52048b7997f78f4e5292c77add7",
+        "7626b00bbb416c25c5279b29aa73a072d74ace3444e58b178a6ff855a2deec2c"),
+    "internal/runtime/gc/malloc.go": (2397, "7c36a6bfbe942aaac1bbcba19223f330ce78fa79",
+        "889e4ee48345fd246b261a9352a0f8b9deb2c595ab59629c0ca70f7eaf06462c"),
+    "cmd/compile/internal/ssagen/ssa.go": (269878, "3da43e715e7df6116c3b0df898b6283b8f2bdefa",
+        "d83c6e8be402c91de44bd628edf3246478d4dc67ac08a11593c034e39355adbe"),
+    "cmd/compile/internal/base/flag.go": (22262, "4a2b7c5434f210dcae99603c606c58fb8dce0c21",
+        "796554ec94a3b6eae434ba0cacb4b5cf74c15b6323c593e71e4c818b44015c73"),
+}
+
 def suite_pins(suite):
-    return PINS | LINE_PINS
+    return PINS | LINE_PINS | (HEAP_PINS if suite == "read-line-after-all" else {})
 
 
 def named_sources(pins):
@@ -340,11 +359,18 @@ def check_live_observations(data, source, root):
                 "the returned-byte/status guard no longer reaches the selected original diagnostic")
 
 
-def active_chain(frozen, root, roots, source):
+def active_chain(frozen, root, roots, source, heap_inputs=None):
     plan = json.loads(frozen[("go2rust-stock-external-bufio.json",)])
     selected = plan["roots"]
     read_lines = fixture_rows = fixture_observations = 0
     read_all_before = int(root in AFTER_ALL)
+    heap_receipt = ("go2rust-append-profile.json",)
+    require((heap_receipt in frozen) == bool(read_all_before), "unexpected append profile in original Bufio scope")
+    if read_all_before:
+        require(json.loads(frozen[heap_receipt]) == {"profile": HEAP_MODE, "oracle_go_flag": HEAP_FLAG,
+                "go_source_sha256": {path: pin[2] for path, pin in HEAP_PINS.items()}} and
+                heap_inputs is not None and all(sha(heap_inputs[path]) == pin[2] for path, pin in HEAP_PINS.items()),
+                "ReadAll must retain the exact native oracle heap profile and source authority")
     if root in CASES:
         native, default_count, sized_count, sizes, identities = CASES[root]
         read_slices = peeks = reads = readers = 0
@@ -649,7 +675,9 @@ def replay(compiler, work, proof, suite, sessions=None):
         (proof / name).write_bytes(original)
     sha_compiler = sha(compiler.read_bytes())
     binary = work / "run" / "direct-bufio.test"
-    command(["go", "test", "-c", "-p", "2", "-o", binary, "bufio"], work, go, proof, "go-compile", 150)
+    heap_flags = [HEAP_FLAG] if suite == "read-line-after-all" else []
+    command(["go", "test", "-c", "-p", "2", "-o", binary, *heap_flags, "bufio"], work, go, proof, "go-compile",
+            180 if heap_flags else 150)
     require(binary.resolve(strict=True) == binary and binary.is_file() and not binary.is_symlink(),
             "missing physical original Go test binary")
     listed, err = command([binary, "-test.list=."], work / "run", go, proof, "go-census", 10)
@@ -668,9 +696,10 @@ def replay(compiler, work, proof, suite, sessions=None):
             assert_go_unit(go_out, err, root)
             phase = "translate"
             emitted = scratch / "emitted"
+            append_profile = ["--append-profile", HEAP_MODE] if root in AFTER_ALL else []
             command([compiler, "translate", "--source", source, "--package", "./bufio", "--stock-stdlib",
                      "--tests", "stock-external-unit", "--stock-external-root", root, "--rust-layout", "legacy",
-                     "--postprocess", "none", "--out", emitted], work, go, case, phase, 48)
+                     *append_profile, "--postprocess", "none", "--out", emitted], work, go, case, phase, 48)
             frozen = read_project(emitted)
             if sessions is not None:
                 require(len(frozen) <= 48 and sum(map(len, frozen.values())) <= 2 * 1024 * 1024
@@ -680,7 +709,7 @@ def replay(compiler, work, proof, suite, sessions=None):
             archive_project(snapshot, frozen)
             require(read_project(snapshot) == frozen, "frozen source changed")
             write_json(case / "generated.json", stamp(frozen))
-            chain, qualified, aliases = active_chain(frozen, root, roots, inputs[INPUT])
+            chain, qualified, aliases = active_chain(frozen, root, roots, inputs[INPUT], inputs)
             write_json(case / "physical.json", physical(frozen, chain, qualified))
             shutil.rmtree(emitted)
             for profile in PROFILES:
@@ -870,7 +899,7 @@ def freeze(proof, driver, destination, compiler_sha, suite):
                 continue
             need(len(frozen_inputs) == len(pins) and snapshot is not None and leaf == case_files | {"generated"},
                  "claimed original success without complete raw scope")
-            chain, qualified, _ = active_chain(snapshot, root, census(frozen_inputs), frozen_inputs[INPUT])
+            chain, qualified, _ = active_chain(snapshot, root, census(frozen_inputs), frozen_inputs[INPUT], frozen_inputs)
             need(json.loads(raw("physical.json")) == physical(snapshot, chain, qualified)
                  and all(raw(n + ".exit-status") == b"0\n" for n in CASE_STAGES),
                  "stale physical source or failed stage of selected Bufio root")

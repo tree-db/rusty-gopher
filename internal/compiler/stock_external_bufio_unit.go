@@ -87,7 +87,13 @@ func (c *Compiler) loadOpaqueStockExternalCorpus(
 	roots := append([]string{corpus.owner}, p.TestImports...)
 	roots = append(roots, p.XTestImports...)
 	slices.Sort(roots)
-	cmd := c.stockExternalUnitDriver(append([]string{"list", "-buildvcs=false", "-pgo=off", "-deps", "-export", "-json"}, slices.Compact(roots)...)...)
+	args := []string{"list", "-buildvcs=false", "-pgo=off", "-deps", "-export", "-json"}
+	if corpus.owner == "bufio" && c.heapProfileName == heapMode {
+		// Both the augmented selected archive and its ordinary
+		// dependencies need this same authenticated Go build profile.
+		args = append(args, heapBuildFlag)
+	}
+	cmd := c.stockExternalUnitDriver(append(args, slices.Compact(roots)...)...)
 	raw, err := cmd.Output()
 	if err != nil {
 		fail(stockExternalUnitMode, "cannot obtain ordinary stock export metadata")
@@ -240,6 +246,10 @@ func (c *Compiler) loadStockExternalBufioUnit(primary *Package, tested map[strin
 		(selected == "TestPeek") != (q.peek != nil) || (q.readLine != nil) == legacy ||
 		filepath.Base(c.fs.Position(source.Pos()).Filename) != "bufio_test.go" {
 		fail(stockExternalUnitMode, "selected Bufio root is outside the proved original reader/writer slice")
+	}
+	needsHeap := q.readLine != nil && q.readLine.readAll != nil
+	if needsHeap && (c.heapProfileName != heapMode || c.heapClasses == "") || !needsHeap && c.heapProfileName != "" {
+		fail(stockExternalUnitMode, "the exact typed Bufio ReadAll path alone requires the explicit stock heap profile")
 	}
 	// Authenticated whole test bodies and outputs remain unchanged. Only
 	// the selected root and exact constant groups may survive as active
