@@ -209,6 +209,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 	featureGraphOrder = featureGraphOrder || e.c.liveUnitStringFixtures != nil
 	featureGraphOrder = featureGraphOrder || len(e.c.ordinaryAnyCollectionPackages) != 0
 	featureGraphOrder = featureGraphOrder || len(e.c.nativeAppendFloatCalls) != 0
+	featureGraphOrder = featureGraphOrder || e.c.nativeStockModFMA != nil
 	get := func(x ast.Expr) flags {
 		if f, ok := memo[x]; ok {
 			return f
@@ -750,6 +751,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		}
 		if len(group) > 1 && e.c.floatPredicateOrder && old.featureGraphEffect {
 			checkFeatureOrder(group, "math classification graph mixes calls with potentially trapping operands")
+		}
+		if len(group) > 1 && e.c.nativeStockModFMA != nil && old.featureGraphEffect {
+			checkFeatureOrder(group, nativeStockModFMAOrder)
 		}
 		if len(group) > 1 && e.c.floatTestRows && old.featureGraphEffect {
 			checkFeatureOrder(group, "flat binary64 test table graph mixes calls with potentially trapping operands")

@@ -86,6 +86,12 @@ func (c *Compiler) recordFloatProfile() {
 		}
 	}
 
+	for _, op := range nativeModFMAOperations {
+		if c.exactFloatMath[op.goName] {
+			adapters = append(adapters, "math."+op.goName)
+		}
+	}
+
 	var hostTrig []string
 	for _, name := range []string{"Asin", "Atan", "Cos", "Sin", "Tan"} {
 		if c.exactFloatMath[name] {
