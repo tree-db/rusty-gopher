@@ -1,0 +1,163 @@
+{
+  "schema": "rusty-gopher-generic-blind-inputs/v1",
+  "issue": 802,
+  "selectedBeforeImplementation": true,
+  "baseline": {
+    "head": "0aaccd31e35da56e27e4be4ca1d690b4a6a98d12",
+    "tree": "d5f995764244caa8f5a3f9cf4932573c53a073ea",
+    "go": "go1.26.3",
+    "rust": "1.93.1",
+    "target": "linux/amd64",
+    "mode": "same runner, default Go semantics"
+  },
+  "blindNote": "First-wave authored records retained byte for byte from the prelocked independent capsule. Later cases not released.",
+  "cases": [
+    {
+      "group": "A",
+      "features": [
+        "assignment.snapshot",
+        "assignment.commit-order",
+        "calls.argument-order",
+        "locals.short-redeclare",
+        "integer.add"
+      ],
+      "files": {
+        "record.go": "package main\n\nfunc sample811(x int) int {\n\tprintln(x)\n\treturn x\n}\n\nfunc main() {\n\track, slot := 31, 47\n\track, slot = slot + sample811(2), rack + sample811(5)\n\tprintln(rack)\n\tprintln(slot)\n\track, aside := sample811(8), rack\n\tprintln(rack)\n\tprintln(aside)\n\track, rack = sample811(13), sample811(21)\n\tprintln(rack)\n}\n",
+        "go.mod": "module example.org/loft/p724\n\ngo 1.26.3\n"
+      },
+      "id": "rg-01",
+      "module": "example.org/loft/p724"
+    },
+    {
+      "group": "A",
+      "features": [
+        "conditions.shortcircuit",
+        "conditions.nesting",
+        "scope.if-init",
+        "scopes.shadow",
+        "booleans"
+      ],
+      "files": {
+        "pause.go": "package main\n\nfunc answer613(mark int, yes bool) bool {\n\tprintln(mark)\n\treturn yes\n}\n\nfunc main() {\n\tpin := 17\n\tif pin := 23; answer613(pin, false) && answer613(37, true) {\n\t\tprintln(41)\n\t} else if answer613(pin+1, true) || answer613(43, false) {\n\t\tprintln(pin)\n\t}\n\tif answer613(53, true) && (answer613(59, false) || answer613(61, true)) {\n\t\tprintln(67)\n\t}\n\tprintln(pin)\n}\n",
+        "go.mod": "module example.org/loft/p741\n\ngo 1.26.3\n"
+      },
+      "id": "rg-02",
+      "module": "example.org/loft/p741"
+    },
+    {
+      "group": "A",
+      "features": [
+        "loop.pretest",
+        "loop.post",
+        "loop.continue",
+        "loop.break",
+        "loop.nested",
+        "binary.mul"
+      ],
+      "files": {
+        "spokes.go": "package main\n\nfunc main() {\n\tlaps := 0\n\tfor q := 0; q < 7; q++ {\n\t\tif q == 2 {\n\t\t\tcontinue\n\t\t}\n\t\tfor r := 0; r < 4; r++ {\n\t\t\tif r == 1 {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif r == 3 {\n\t\t\t\tbreak\n\t\t\t}\n\t\t\tlaps = laps*2 + q + r\n\t\t}\n\t\tif q == 4 {\n\t\t\tbreak\n\t\t}\n\t}\n\tprintln(laps)\n}\n",
+        "go.mod": "module example.org/loft/p758\n\ngo 1.26.3\n"
+      },
+      "id": "rg-03",
+      "module": "example.org/loft/p758"
+    },
+    {
+      "group": "A",
+      "features": [
+        "strings.raw-bytes",
+        "strings.concat",
+        "strings.equality",
+        "call.returns-string",
+        "println.stderr"
+      ],
+      "files": {
+        "pipe.go": "package main\n\nfunc ribbon492(left string, right string) string {\n\treturn left + right\n}\n\nfunc main() {\n\ta := ribbon492(\"café:\", \"\\x00\\xff\")\n\tb := \"caf\\xc3\\xa9:\\000\\377\"\n\tprintln(a == b)\n\tprintln(a != \"café:\")\n\tprintln(ribbon492(\"[\", a+\"]\"))\n}\n",
+        "go.mod": "module example.org/loft/p775\n\ngo 1.26.3\n"
+      },
+      "id": "rg-04",
+      "module": "example.org/loft/p775"
+    },
+    {
+      "group": "A",
+      "features": [
+        "int.width",
+        "int.signed-wrap",
+        "int.unsigned-wrap",
+        "int.truncated-div-rem",
+        "float32.rounding"
+      ],
+      "files": {
+        "spoon.go": "package main\n\nfunc main() {\n\tvar weight int8 = 121\n\tvar drift int8 = 14\n\tvar token uint8 = 253\n\tvar extra uint8 = 9\n\tvar down int = -29\n\tvar part int = 6\n\tvar span float32 = 0.75\n\tprintln(weight + drift)\n\tprintln(token + extra)\n\tprintln(down / part)\n\tprintln(down % part)\n\tprintln(span + 0.25 == 1)\n}\n",
+        "go.mod": "module example.org/loft/p792\n\ngo 1.26.3\n"
+      },
+      "id": "rg-05",
+      "module": "example.org/loft/p792"
+    },
+    {
+      "group": "A",
+      "features": [
+        "call.direct",
+        "call.recursion",
+        "return.conditional",
+        "locals.incdec"
+      ],
+      "files": {
+        "notch.go": "package main\n\nfunc rise781(steps int) int {\n\tif steps < 2 {\n\t\treturn 3\n\t}\n\tsteps--\n\treturn rise781(steps) + rise781(steps - 1)\n}\n\nfunc main() {\n\tprintln(rise781(6))\n}\n",
+        "go.mod": "module example.org/loft/p809\n\ngo 1.26.3\n"
+      },
+      "id": "rg-06",
+      "module": "example.org/loft/p809"
+    },
+    {
+      "group": "A",
+      "features": [
+        "physical.multi-file",
+        "call.forward-reference",
+        "scope.shadow",
+        "statement.block",
+        "binary.add"
+      ],
+      "files": {
+        "pulse.go": "package main\n\nfunc main() {\n\tvolume := level247(3)\n\t{\n\t\tvolume := level247(volume + 1)\n\t\tprintln(volume)\n\t}\n\tprintln(volume)\n}\n",
+        "relay.go": "package main\n\nfunc level247(rate int) int {\n\tif rate < 9 {\n\t\treturn rate*2 + 1\n\t}\n\treturn rate - 4\n}\n",
+        "go.mod": "module example.org/loft/p826\n\ngo 1.26.3\n"
+      },
+      "id": "rg-07",
+      "module": "example.org/loft/p826"
+    },
+    {
+      "group": "A-metamorphic",
+      "relationTo": 6,
+      "features": [
+        "physical.multi-file",
+        "call.forward-reference",
+        "scope.shadow",
+        "statement.block",
+        "binary.add",
+        "alpha-renaming"
+      ],
+      "files": {
+        "gate.go": "package main\n\nfunc upslope502(tick int) int {\n\tif tick < 9 {\n\t\treturn tick*2 + 1\n\t}\n\treturn tick - 4\n}\n",
+        "meter.go": "package main\n\nfunc main() {\n\tparcel := upslope502(3)\n\t{\n\t\tparcel := upslope502(parcel + 1)\n\t\tprintln(parcel)\n\t}\n\tprintln(parcel)\n}\n",
+        "go.mod": "module example.org/loft/p843\n\ngo 1.26.3\n"
+      },
+      "id": "rg-08",
+      "module": "example.org/loft/p843"
+    },
+    {
+      "group": "A-claim-dependent",
+      "features": [
+        "multi-return",
+        "assignment.tuple-init",
+        "assignment.tuple-store",
+        "parameters.multi"
+      ],
+      "files": {
+        "crank.go": "package main\n\nfunc swing394(first, second int) (front, back int) {\n\tfront, back = second+3, first-1\n\treturn\n}\n\nfunc main() {\n\tflag, nut := swing394(14, 26)\n\tflag, nut = swing394(nut, flag)\n\tprintln(flag)\n\tprintln(nut)\n}\n",
+        "go.mod": "module example.org/loft/p860\n\ngo 1.26.3\n"
+      },
+      "id": "rg-09",
+      "module": "example.org/loft/p860"
+    }
+  ]
+}
