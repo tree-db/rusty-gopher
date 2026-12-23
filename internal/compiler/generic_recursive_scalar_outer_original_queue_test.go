@@ -565,6 +565,82 @@ func TestPinnedZyedidiaQueueRetainsListOwnerAndCountOrder(t *testing.T) {
 			"::g_Len(_g_row_owner.clone())","g_assertSlices_int(_g_child, g_got.clone(), _g_row_want.clone())",
 			"g_lenBefore != g_lenAfter","_g_failed.set(true)")
 	}
+	// Next two ordinary live-owner roots. This source-only probe keeps
+	// their factories and actual node identity/tuple operations, but
+	// does not install or run a new selected original root.
+	{
+		pLive,pLayout,pMethods:=loadQueue(queueRaw,queueTests)
+		producer,roles:=discover(pLive,pLayout,pMethods)
+		file:=pLive.Files[1]
+		roots:=map[string]*ast.FuncDecl{}
+		var helper *preparedRecursiveOuterSliceAssertion
+		for _,raw:=range file.Decls{
+			d,_:=raw.(*ast.FuncDecl)
+			if d==nil{continue}
+			if plan:=prepareRecursiveOuterSliceAssertion(pLive,file,d);plan!=nil{helper=plan}
+			if !looksLikeGoTest(d.Name.Name,"Test"){continue}
+			switch d.Name.Name {
+			case "TestQueueTryPeek","TestQueueEach","TestQueueEmpty","TestQueueClear","TestQueueDequeueAll","TestQueuePeekAll","TestQueueEnqueue","TestQueueTryDequeue":
+				roots[d.Name.Name]=d
+			default:dropTestRootFacts(pLive.Info,d)
+			}
+		}
+		if len(roots)!=8||helper==nil{t.Fatal("actual finite root and prior helper census changed")}
+		read:=prepareRecursiveOuterReadPairBody(pLive,file,roots["TestQueueTryPeek"],producer,roles,family,
+			"crate::actual_queue::g_New_int","crate::actual_queue::ProbeQueue","crate::actual_list::ProbeNode")
+		if read==nil{t.Fatal("the actual existing seed and private factories are required")}
+		each:=prepareRecursiveOuterEachUnit(pLive,file,roots["TestQueueEach"],producer,roles,read.seed)
+		if each==nil{t.Fatal("prior actual live callback missing")}
+		uses:=map[*ast.Ident]bool{}
+		for id:=range read.uses{uses[id]=true}
+		uses[each.seedUse]=true
+		var tables []*preparedRecursiveOuterPointerTableUnit
+		for _,name:=range []string{"TestQueueEmpty","TestQueueClear","TestQueueDequeueAll","TestQueuePeekAll"}{
+			table:=prepareRecursiveOuterPointerTableUnit(pLive,file,roots[name],producer,roles,read,helper)
+			if table==nil{t.Fatal("prior genuine selected table no longer prepares",name)}
+			tables=append(tables,table)
+			for id:=range table.factoryUses{if uses[id]{t.Fatal("duplicate actual factory site")};uses[id]=true}
+		}
+		if !closesRecursiveOuterSliceHelperUses(pLive,helper,tables...){t.Fatal("prior true slice helper census must remain exact")}
+		// Positive static continuation/failure bridge proof, not an
+		// intentionally failing fixture or claim of adverse parity.
+		for _,table:=range tables[:2]{
+			body:=table.renderBody()
+			bridge:="}); if !_g_ok { _g_failed.set(true); }\n}\n"
+			if !strings.HasSuffix(body,bridge)||strings.Contains(body,"break;")||strings.Contains(body,"return;")||
+				strings.Count(body,"crate::go_subtest::run(")!=1{t.Fatal("the prior actual table must check the child Cell and continue its source loop")}
+		}
+		enq:=prepareRecursiveOuterLiveUnit(pLive,file,roots["TestQueueEnqueue"],producer,roles,family,read)
+		deq:=prepareRecursiveOuterLiveUnit(pLive,file,roots["TestQueueTryDequeue"],producer,roles,family,read)
+		if enq==nil||deq==nil{t.Fatal("both actual ordinary direct owner/tuple units must prepare")}
+		for _,plan:=range []*preparedRecursiveOuterLiveUnit{enq,deq}{
+			if len(plan.children)!=2||len(plan.factoryUses)!=2{t.Fatal("actual two source child frames required")}
+			for id:=range plan.factoryUses{if uses[id]{t.Fatal("duplicate actual live factory site")};uses[id]=true}
+			body:=plan.body()
+			if strings.Count(body,"crate::go_subtest::run(")!=2||strings.Count(body,"if !_g_ok { _g_failed.set(true); }")!=2||
+				strings.Contains(body,"return;")||strings.Contains(body,"break;"){
+				t.Fatal("the actual root must retain both child calls and the ordinary parent failure latch")
+			}
+		}
+		empty,seed:=pLive.Info.Defs[read.empty.Name],pLive.Info.Defs[read.seeded.Name]
+		if !closesRecursiveOuterUnitFactoryUsesWithLive(pLive,read,each,tables,[]*preparedRecursiveOuterLiveUnit{enq,deq}){t.Fatal("the complete live selected caller census must close")}
+		if len(uses)!=15{t.Fatal("all fifteen actual private factory references must be retained")}
+		for id,obj:=range pLive.Info.Uses{if (obj==empty||obj==seed)&&!uses[id]{t.Fatal("unprepared original private factory reference")}}
+		if enq.children[0].label!="empty queue"||enq.children[1].label!="non-empty queue"||
+			deq.children[0].label!="false on empty queue"||deq.children[1].label!="non-empty queue"{
+			t.Fatal("the exact original child names and order must remain")
+		}
+		assertRecursiveBodyOrder(t,enq.children[0].body,"g_emptyQueue()","::g_Enqueue(","::g_Len(",
+			"g_Front.clone()",".is_nil()","g_Front.clone()","g_Value","g_Back.clone()",".is_nil()",
+			"g_Front.clone()"," != ","g_Back.clone()")
+		assertRecursiveBodyOrder(t,enq.children[1].body,"g_nonEmptyQueue()","::g_Enqueue(","::g_Len(",
+			"g_Front.clone()","g_Value","g_Back.clone()",".is_nil()","g_Back.clone()","g_Value")
+		assertRecursiveBodyOrder(t,deq.children[0].body,"g_emptyQueue()","::g_TryDequeue(",
+			"let mut g_value =","let mut g_got =","let mut g_want =","g_got != g_want","_g_child.set(true)")
+		assertRecursiveBodyOrder(t,deq.children[1].body,"g_nonEmptyQueue()","::g_TryDequeue(",
+			"let mut g_gotValue =","let mut g_gotOk =","g_Front.clone()","g_Value","::g_Len(","::g_Empty(",
+			"::g_TryDequeue(","g_gotValue =","g_gotOk =","::g_Empty(","::g_Len(")
+	}
 	brokenSeed := strings.Replace(queueTests, "q.list.Back = q.list.Front.Next", "q.list.Back = q.list.Front", 1)
 	if brokenSeed == queueTests {
 		t.Fatal("the authored topology-only negative control must change the final Go alias")
