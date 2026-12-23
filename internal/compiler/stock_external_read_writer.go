@@ -28,6 +28,7 @@ type stockExternalReadWriterPlan struct {
 	sectionOuter *stockSectionOuterUnit
 	sectionSeek *stockExternalSectionSeekUnit
 	sectionSize *stockExternalSectionSizeUnit
+	bufioConstruction *stockBufioConstructionUnit
 	readDataError *stockReadDataErrorOwner
 }
 
