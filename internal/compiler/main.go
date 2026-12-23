@@ -6551,6 +6551,7 @@ func (c *Compiler) emit() {
 	c.collectFixedFieldBitwiseOrder()
 	c.collectClosedEndianEntryBounds()
 	c.collectNativeStockTrig()
+	c.prepareStockExternalBessel()
 	c.collectAnonymousTestScalarTableOrder()
 	c.collectBitsTrailingZeros8Order()
 	c.collectNativeBitCountOrder()
@@ -7574,6 +7575,7 @@ func (c *Compiler) emit() {
 	c.nativeStockIEEE.emitRuntime(c, &top)
 	c.emitNativeStockExpRuntime(&top)
 	c.emitExternalMathGammaRuntime(&top)
+	c.emitExternalMathBesselRuntime(&top)
 	if c.usesDefaultFloatPrint32 || c.usesDefaultFloatPrint64 {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], defaultFloatPrintRuntime...)
 	}
