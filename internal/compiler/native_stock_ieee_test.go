@@ -32,6 +32,12 @@ func wrongRemainder(x, y float64) float64 {
 	return z
 }
 func unownedNaNSign(x, y float64) float64 { return stock.Copysign(x, y/y) }
+func gotoSign(x, y float64) float64 {
+	if x == 0 { goto use }
+	if stock.IsNaN(y) { return x }
+use:
+	return stock.Copysign(x, y)
+}
 func relay(x float64) (float64, int) { return a(x) }
 func unrelated(x float64) float64 { return stock.Floor(x) }
 func indirect(x float64) (float64, int) { op := stock.Frexp; return op(x) }
@@ -62,6 +68,7 @@ func indirect(x float64) (float64, int) { op := stock.Frexp; return op(x) }
 		}
 		checked = c.nativeStockIEEE
 	}
+	initialIndex := checked.signProofs[p]
 	expected := map[string]string{"a": "frexp", "b": "modf", "c": "ldexp", "d": "copysign", "fromRemainder": "copysign"}
 	seen := 0
 	for _, node := range file.Decls {
@@ -107,7 +114,11 @@ func indirect(x float64) (float64, int) { op := stock.Frexp; return op(x) }
 		}
 		seen++
 	}
-	if seen != 10 {
-		t.Fatalf("checked %d functions or indirect cases, want 10", seen)
+	if seen != 11 {
+		t.Fatalf("checked %d functions or indirect cases, want 11", seen)
+	}
+	if len(checked.signProofs) != 1 || checked.signProofs[p] == nil ||
+		initialIndex != nil && initialIndex != checked.signProofs[p] {
+		t.Fatal("typed discovery and repeated emission did not reuse the same package sign index")
 	}
 }

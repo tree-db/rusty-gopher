@@ -5729,6 +5729,14 @@ jobs:
             ${{ steps.verify_readable_gbe_flags_sorting.outputs.evidence }}/strings-and-runes/proof/*/generated/
           retention-days: 14
           if-no-files-found: error
+      - name: Smoke both stock io.CopyN dispatches and short-source EOF
+        if: ${{ !cancelled() && steps.core_identity.outcome == 'success' }}
+        timeout-minutes: 2
+        env:
+          COMPILER_SHA256: ${{ steps.core_identity.outputs.compiler_sha256 }}
+        run: |
+          timeout --signal=TERM --kill-after=5s 100s python3 -IB scripts/verify/verify-stock-io-copy-n-smoke.py \
+            "$RUNNER_TEMP/go2rust" "$COMPILER_SHA256"
       - name: Verify Core source and compiler did not change during replay
         shell: bash
         env:

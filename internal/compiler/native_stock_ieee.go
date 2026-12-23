@@ -5,8 +5,6 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"go/ast"
-	"go/constant"
-	"go/token"
 	"go/types"
 	"io"
 	"os"
@@ -24,6 +22,7 @@ type preparedNativeStockIEEE struct {
 	used       bool
 	production bool
 	orderCalls map[*ast.CallExpr]bool
+	signProofs map[*Package]*nativeIEEESignProof
 }
 
 func (c *Compiler) prepareNativeStockIEEE(stock *types.Package) *preparedNativeStockIEEE {
@@ -186,84 +185,10 @@ func (q *preparedNativeStockIEEE) direct(c *Compiler, p *Package, call *ast.Call
 	fn := c.standardImportedFunc(p, call)
 	op := q.operation(c, fn)
 	if op == "" || len(call.Args) != fn.Type().(*types.Signature).Params().Len() ||
-		op == "copysign" && !nativeCopysignSecondOperand(Emitter{c: c, p: p}, call) {
+		op == "copysign" && !q.copysignSecondOperand(p, call) {
 		return nil, ""
 	}
 	return fn, op
-}
-
-// A NaN sign copied to a finite magnitude becomes an ordinary observable
-// value. The binary64 profile does not promise the sign of an arbitrary
-// computed NaN. The separate Float64bits masked-exponent exception is not
-// a proof for this operation.
-func nativeCopysignSecondOperand(e Emitter, call *ast.CallExpr) bool {
-	q := e.buildFloatBitProof()
-	if q == nil || len(call.Args) != 2 || q.parent[call] == nil {
-		return false
-	}
-	sign := call.Args[1]
-	if q.class(sign, nil, 20) != floatBitsUnknown {
-		return true
-	}
-	v := q.variable(sign, false)
-	if v == nil || q.unstable[v] {
-		return false
-	}
-	// Remainder with a NaN argument returns NaN, so a true x == 0
-	// branch after x := math.Remainder(sign, divisor) proves sign non-NaN.
-	// A free-standing comparison elsewhere or a false/else path proves nothing.
-	var zeroGuard bool
-	var owner *ast.FuncDecl
-	for n, parent := ast.Node(call), q.parent[call]; parent != nil; n, parent = parent, q.parent[parent] {
-		switch d := parent.(type) {
-		case *ast.FuncLit:
-			return false
-		case *ast.FuncDecl:
-			owner = d
-		case *ast.IfStmt:
-			if d.Body != n || d.Init != nil {
-				continue
-			}
-			eq, _ := ast.Unparen(d.Cond).(*ast.BinaryExpr)
-			if eq == nil || eq.Op != token.EQL {
-				continue
-			}
-			zero := eq.Y
-			result := q.variable(eq.X, false)
-			if result == nil {
-				result, zero = q.variable(eq.Y, false), eq.X
-			}
-			value := e.p.Info.Types[ast.Unparen(zero)].Value
-			if result == nil || q.unstable[result] || value == nil || value.Kind() != constant.Int && value.Kind() != constant.Float || constant.Sign(value) != 0 {
-				continue
-			}
-			init, ok := q.bindings[result]
-			if !ok || init.tuple != -1 {
-				continue
-			}
-			call, _ := ast.Unparen(init.expr).(*ast.CallExpr)
-			if call == nil || call.Ellipsis.IsValid() || len(call.Args) != 2 {
-				continue
-			}
-			f := e.c.standardImportedFunc(e.p, call)
-			if f != nil && f.Pkg().Path() == "math" && f.Name() == "Remainder" &&
-				f.Pkg().Scope().Lookup("Remainder") == f && nativeStockMathExistingDirect(f) &&
-				q.variable(call.Args[0], false) == v {
-				zeroGuard = true
-			}
-		}
-	}
-	if owner == nil || !zeroGuard {
-		return false
-	}
-	noGoto := true
-	ast.Inspect(owner.Body, func(n ast.Node) bool {
-		if a, ok := n.(*ast.BranchStmt); ok && a.Tok == token.GOTO {
-			noGoto = false
-		}
-		return noGoto
-	})
-	return noGoto
 }
 
 // A retained function may receive completely different values later. The

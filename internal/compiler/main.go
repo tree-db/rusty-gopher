@@ -313,6 +313,7 @@ type Compiler struct {
 	sharpDiagnosticOrder     bool
 	literalTestByteOrder     bool
 	standardMathPredicates   bool
+	nativeStockTrig          *preparedNativeStockTrig
 	wrappedErrorOrder        bool
 	usesWrappedFloat32, usesWrappedFloat64 bool
 	recordErrorCalls map[*ast.CallExpr]*types.Named
@@ -2068,6 +2069,12 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	if e.retainedCallback(t) {
 		return ordinaryRetainedCallbackRustType
 	}
+	if rt := e.retainedNumericType(t); rt != "" {
+		return rt
+	}
+	if rt := e.retainedArityType(t); rt != "" {
+		return rt
+	}
 	if e.ownedEnvCallbackType(t) {
 		return ordinaryRetainedStringsRustType
 	}
@@ -2414,6 +2421,12 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			return cursor
 		}
 	}
+	if code := e.retainedNumericValue(x, want); code != "" {
+		return code
+	}
+	if code := e.retainedArityValue(x, want); code != "" {
+		return code
+	}
 	if code := e.emitRetainedCallbackValue(x, want); code != "" {
 		return code
 	}
@@ -2515,6 +2528,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		return "{ " + a.prepare + a.using(".value()") + " }"
 	}
 	if s, ok := ast.Unparen(x).(*ast.SelectorExpr); ok {
+		if code := e.stockWriterToObserverRead(s); code != "" {
+			return code
+		}
 		if id, ok := ast.Unparen(s.X).(*ast.Ident); ok {
 			if v, ok := info.ObjectOf(id).(*types.Var); ok && e.c.projectedPointerBindings[v] {
 				return e.readValue(info.TypeOf(x), x, e.object(v, v.Name())+"."+name(s.Sel.Name))
@@ -3374,6 +3390,12 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			}
 		}
 		if code := e.emitOwnedEnvInvocation(n); code != "" {
+			return code
+		}
+		if code := e.invokeRetainedNumeric(n); code != "" {
+			return code
+		}
+		if code := e.invokeRetainedArity(n); code != "" {
 			return code
 		}
 		if code := e.invokeRetainedCallback(n); code != "" {
@@ -6370,6 +6392,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		for i := 0; i < sig.Params().Len(); i++ {
 			v := sig.Params().At(i)
 			if v.Name() == "" || v.Name() == "_" {
+				if arg := e.retainedArityDiscardedParameter(fn, v, f); arg != "" {
+					args = append(args, arg)
+					continue
+				}
 				if arg := e.ordinaryVMCallDeclaration(fn, v, f); arg != "" {
 					args = append(args, arg)
 					continue
@@ -6659,6 +6685,7 @@ func (c *Compiler) emit() {
 	c.collectNativeRotate32Source()
 	c.collectFixedFieldBitwiseOrder()
 	c.collectClosedEndianEntryBounds()
+	c.collectNativeStockTrig()
 	c.collectAnonymousTestScalarTableOrder()
 	c.collectBitsTrailingZeros8Order()
 	c.collectNativeBitCountOrder()
@@ -6964,6 +6991,10 @@ func (c *Compiler) emit() {
 			for _, decl := range f.Decls {
 				switch d := decl.(type) {
 				case *ast.FuncDecl:
+					if code := e.stockWriterToObserverMethod(d); code != "" {
+						body.WriteString(code)
+						continue
+					}
 					if code := e.literalInitBody(d); code != "" {
 						body.WriteString(code)
 						internalNames = append(internalNames, "__rg_literal_init")
@@ -7188,6 +7219,10 @@ func (c *Compiler) emit() {
 						for _, raw := range d.Specs {
 							a := raw.(*ast.TypeSpec)
 							if p := c.fixedCPUPool; p != nil && a == p.recordSpec { continue }
+							if code := e.stockWriterToObserverDeclaration(a); code != "" {
+								body.WriteString(code)
+								continue
+							}
 							if c.nativeStatefulTypes[a] || c.stockExternalCopyProjection(p, a) { continue }
 							if plan := c.boundedSignalFieldPlan; plan != nil && a == plan.record {
 								body.WriteString(plan.recordRust())
@@ -7592,6 +7627,7 @@ func (c *Compiler) emit() {
 	c.emitTaggedErrorRuntime(&top)
 	c.emitRetainedCallbackModule(&top)
 	c.emitBase64Runtime(&top)
+	c.nativeStockTrig.emitRuntime(c, &top)
 	c.emitStockArithmetic(&top)
 	if c.usesTypedPanic || c.typedPanicTests {
 		if !c.typedPanicProduction {
@@ -7966,6 +8002,7 @@ func (c *Compiler) emit() {
 		fail("unsupported", "the selected SHA-256 provider cannot replace the pinned native Int Cargo provider")
 	}
 	c.emitNativeSHA256Cargo()
+	c.emitStockCopyFastPathWitnessCargo()
 	sort.Slice(c.manifest, func(i, j int) bool { return c.manifest[i].Go < c.manifest[j].Go })
 	var ignored, testOnly []string
 	for _, k := range c.keys() {

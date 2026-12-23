@@ -343,13 +343,16 @@ func (c *Compiler) appendCopyBuffer(rt []byte, provided []string) ([]byte, []str
 	if c.usesShortWrite || c.usesExampleSectionReaderCopy || c.usesExamplePipe {
 		rt = append(rt, shortWriteRuntime...)
 	}
-	if !c.usesCopyBuffer && !c.usesPlainCopy && !c.usesExampleSectionReaderCopy && !c.usesExamplePipe {
+	limited := c.stockLimitedCopyNeeded()
+	if !c.usesCopyBuffer && !c.usesPlainCopy && !c.usesExampleSectionReaderCopy && !c.usesExamplePipe && !limited {
 		return rt, provided
 	}
 	rt = append(rt, copyBufferRuntime...)
 	api := "io.Copy"
 	if c.usesCopyBuffer {
 		api = "io.CopyBuffer"
+	} else if limited {
+		api = "io.CopyN/LimitedReader"
 	}
 	path := c.pinnedIOPath(api)
 	source, err := os.ReadFile(path)

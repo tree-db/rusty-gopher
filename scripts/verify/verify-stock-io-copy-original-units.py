@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay five unchanged stock external io.Copy units, with separate native case evidence."""
+"""Replay a selected set of unchanged stock external io copy units, never a full-suite claim."""
 
 import argparse
 import hashlib
@@ -22,12 +22,26 @@ PINS, FILES, INPUT = (SHARED[k] for k in ("PINS", "FILES", "INPUT"))
 EXTERNAL, BSD, HEADER = (SHARED[k] for k in ("EXTERNAL", "BSD", "HEADER"))
 BLOB = "38bec8243e7baa5e76a6fb128ba204785b082cab"
 CASES = {
-    "TestCopy": ("plain", b"crate::go_io::copy_buffer("),
-    "TestCopyBuffer": ("plain", b"crate::go_io::copy_buffer("),
-    "TestCopyBufferNil": ("plain", b"crate::go_io::copy_buffer("),
-    "TestCopyReadFrom": ("reader-from", b".read_from_private_copy_source("),
-    "TestCopyWriteTo": ("writer-to", b".write_to_private_copy_dest("),
+    "TestCopy": ("plain", (b"crate::go_io::copy_buffer(",)),
+    "TestCopyBuffer": ("plain", (b"crate::go_io::copy_buffer(",)),
+    "TestCopyBufferNil": ("plain", (b"crate::go_io::copy_buffer(",)),
+    "TestCopyReadFrom": ("reader-from", (b".read_from_private_copy_source(",)),
+    "TestCopyWriteTo": ("writer-to", (b".write_to_private_copy_dest(",)),
 }
+LIMITED_CASES = {
+    "TestCopyNegative": ("plain-limited", (b"crate::go_io::copy_from_private_limited_reader(",
+                                            b"crate::go_io::copy_n_from_private_limited_reader(")),
+    "TestCopyN": ("plain-limited", (b"crate::go_io::copy_n_from_private_limited_reader(",)),
+    "TestCopyNReadFrom": ("reader-from-limited", (b".copy_n_from_private_limited_reader(",)),
+    "TestCopyNWriteTo": ("plain-limited", (b"crate::go_io::copy_n_from_private_limited_reader(",)),
+}
+PRIORITY_CASES = {"TestCopyPriority": ("writer-to-priority", (b".g_WriteTo(",))}
+SUITES = {"copy": (CASES, "five original stock external io Copy tests only"),
+          "limited": (LIMITED_CASES, "four original stock external io CopyN and LimitedReader tests only"),
+          "priority": (PRIORITY_CASES, "one original stock io.Copy WriterTo priority test only")}
+ALL_COPY_CALLS = re.compile(b"|".join(re.escape(x) for x in sorted({
+    token for table in (CASES, LIMITED_CASES, PRIORITY_CASES) for _, dispatches in table.values() for token in dispatches
+})))
 SOURCES = {Path(path).name + ".source": PINS[path] for path in FILES}
 SUFFIX = ("stdout", "stderr", "exit-status")
 DRIVER = {f"verifier.{suffix}" for suffix in SUFFIX}
@@ -53,10 +67,12 @@ def pinned_source_files(goroot):
     return source, data, notice
 
 
-def active_chain(frozen, root):
-    mode, dispatch = CASES[root]
-    require(("src", "main.rs") not in frozen and frozen[("Cargo.toml",)] ==
-            b'[package]\nname = "go2rust-output"\nversion = "0.0.0"\nedition = "2021"\npublish = false\n',
+def active_chain(frozen, root, cases=CASES):
+    mode, dispatches = cases[root]
+    cargo = b'[package]\nname = "go2rust-output"\nversion = "0.0.0"\nedition = "2021"\npublish = false\n'
+    if mode in {"reader-from", "writer-to"}:
+        cargo += b"\n[features]\nstock-copy-fast-path-witness = []\n"
+    require(("src", "main.rs") not in frozen and frozen[("Cargo.toml",)] == cargo,
             "expected one genuine generated Rust library crate")
     plan = json.loads(frozen[("go2rust-stock-external-unit.json",)])
     roots = plan["roots"]
@@ -98,11 +114,22 @@ def active_chain(frozen, root):
             require(code == HEADER, "unselected original counterpart is not inert")
             continue
         qualified = f"{suffix}::{ident}::g_{root}"
-        header = HEADER + f"#[test]\nfn g_{root}() {{\n".encode()
-        require(code.startswith(header) and code.count(b"#[test]") == 1 and
-                sum(code.count(mark) for mark in {entry[1] for entry in CASES.values()}) == 1 and
-                code.count(dispatch) == 1 and code.count(b".write_copy_text(") == 1 and
-                code.count(b".string()") == 1 and b"if " in code and b"_g_error_line.push(67);" in code,
+        test_header = f"#[test]\nfn g_{root}() {{\n".encode()
+        if mode == "writer-to-priority":
+            methods, delimiter, body = code.partition(test_header)
+            write = methods.find(b".write_to_private_copy_dest(w)")
+            observed = methods.find(b".set(true);")
+            require(methods.startswith(HEADER) and bool(delimiter) and
+                    methods.count(b".set(true);") == methods.count(b".write_to_private_copy_dest(w)") == 1 and
+                    0 <= observed < write and body.count(b".get()") == 1 and
+                    body.count(b"_g_error_line.push(87);") == 1 and body.count(b"if ") >= 2,
+                    "the original promoted source method, live dispatch flag or its failure branch disappeared")
+        else:
+            require(code.startswith(HEADER + test_header), f"{root}: selected original root moved")
+            body = code
+        require(code.count(b"#[test]") == 1 and tuple(ALL_COPY_CALLS.findall(body)) == dispatches and
+                body.count(b".write_copy_text(") == 1 and body.count(b".string()") == len(dispatches) and
+                body.count(b"if ") >= len(dispatches) and body.count(b"_g_error_line.push(67);") == len(dispatches),
                 f"{root}: original root, failing assertion or selected physical dispatcher disappeared")
     require(all(line.startswith((b'#[cfg(test)] #[path=', b'#[cfg(test)] pub(crate) use ')) for line in group_lines),
             "alternative executable group declaration")
@@ -128,7 +155,7 @@ def assert_rust(report, listing, stderr, qualified):
             "the sole linked Go-free Rust test did not pass")
 
 
-def replay_one(root, source, cli, work, proof, go, rust, runner, compiler):
+def replay_one(root, source, cli, work, proof, go, rust, runner, compiler, cases):
     local = work / root
     local.mkdir()
     out = local / "emitted"
@@ -141,7 +168,7 @@ def replay_one(root, source, cli, work, proof, go, rust, runner, compiler):
     archive_project(snapshot, frozen)
     require(read_project(snapshot) == frozen, "frozen generated source differs")
     write_json(cap_root / "generated.json", snapshot_rows(frozen))
-    chain, qualified, aliases = active_chain(frozen, root)
+    chain, qualified, aliases = active_chain(frozen, root, cases)
     write_json(cap_root / "physical.json", {"root": qualified, "source": INPUT,
                "chain": {p.as_posix(): sha(frozen[p.parts]) for p in chain}})
     shutil.rmtree(out)
@@ -169,10 +196,10 @@ def replay_one(root, source, cli, work, proof, go, rust, runner, compiler):
             require(read_project(crate) == frozen and read_project(snapshot) == frozen,
                     "linked generated source changed")
     write_json(cap_root / "receipt.json", {"compiler_sha256": compiler, "original_root": root,
-               "dispatch": CASES[root][0], "source_git_blob": BLOB, "rust": statuses})
+               "dispatch": cases[root][0], "source_git_blob": BLOB, "rust": statuses})
 
 
-def replay(cli, work, proof):
+def replay(cli, work, proof, cases, scope):
     require(cli == cli.resolve(strict=True) and cli.is_file() and not cli.is_symlink(),
             "the translator is not the exact physical selected binary")
     require(work.parent == proof.parent and work != proof, "scratch/evidence roots must be separate siblings")
@@ -200,7 +227,7 @@ def replay(cli, work, proof):
     (proof / "LICENSE-Go-Website").write_bytes(notice)
     for file in sorted(FILES):
         (proof / (Path(file).name + ".source")).write_bytes(original[file])
-    for root in CASES:
+    for root in cases:
         (proof / root).mkdir()
     compiler = sha(cli.read_bytes())
     binary = work / "run" / "original-io-copy.test"
@@ -208,24 +235,24 @@ def replay(cli, work, proof):
     require(binary == binary.resolve(strict=True) and binary.is_file() and not binary.is_symlink(),
             "native Go executable missing")
     try:
-        for root in CASES:
+        for root in cases:
             cap_root = proof / root
             output = capture([binary, "-test.count=1", f"-test.run=^{root}$", "-test.v"],
                              work / "run", go, cap_root, "go-direct", direct=True)
             assert_native(output, root, (cap_root / "go-direct.stderr").read_bytes())
     finally:
         binary.unlink()
-    for root in CASES:
-        replay_one(root, source, cli, work, proof, go, rust, runner, compiler)
+    for root in cases:
+        replay_one(root, source, cli, work, proof, go, rust, runner, compiler, cases)
     require(pinned_source_files(goroot)[1:] == (original, notice) and sha(cli.read_bytes()) == compiler,
             "original input or compiler used for proof changed")
-    write_json(proof / "receipt.json", {"scope": "five original stock external io Copy tests only",
-               "selected": {k: v[0] for k, v in CASES.items()}, "compiler_sha256": compiler,
+    write_json(proof / "receipt.json", {"scope": scope,
+               "selected": {k: v[0] for k, v in cases.items()}, "compiler_sha256": compiler,
                "source_git_blob": BLOB, "source_pins": PINS, "versions": versions,
-               "excluded": {"other_units": 49, "examples": 18, "benchmarks": 2}})
+               "excluded": {"other_units": 54 - len(cases), "examples": 18, "benchmarks": 2}})
 
 
-def freeze(proof, driver, destination, compiler):
+def freeze(proof, driver, destination, compiler, cases, scope):
     need(re.fullmatch(r"[a-f0-9]{64}", compiler), "wrong compiler checksum")
     kept = {}
     snapshots = {}
@@ -251,11 +278,11 @@ def freeze(proof, driver, destination, compiler):
     if os.path.lexists(proof):
         with directory(proof) as fd:
             found = names(fd)
-            need(found <= top | set(CASES), "unexpected copy archive root member")
+            need(found <= top | set(cases), "unexpected copy archive root member")
             for name in sorted(found & top):
                 take(("replay", name), exact_read(fd, name))
 
-        for root in sorted(found & set(CASES)):
+        for root in sorted(found & set(cases)):
             path = proof / root
             with directory(path) as fd:
                 leaf = names(fd)
@@ -276,14 +303,14 @@ def freeze(proof, driver, destination, compiler):
                 need(leaf == CASE_OUTPUT | {"generated"} and root in snapshots,
                      "missing successful case evidence")
                 raw = lambda label: kept["replay", root, label]
-                chain, qualified, _ = active_chain(snapshots[root], root)
+                chain, qualified, _ = active_chain(snapshots[root], root, cases)
                 need(json.loads(raw("physical.json")) ==
                      {"root": qualified, "source": INPUT,
                       "chain": {p.as_posix(): sha(snapshots[root][p.parts]) for p in chain}},
                      "lost linked physical original source")
                 case = json.loads(raw("receipt.json"))
                 need(case["compiler_sha256"] == compiler and case["original_root"] == root and
-                     case["dispatch"] == CASES[root][0] and case["source_git_blob"] == BLOB,
+                     case["dispatch"] == cases[root][0] and case["source_git_blob"] == BLOB,
                      "wrong exact native copy case receipt")
                 need(all(raw(f"{n}.exit-status") == b"0\n" for n in CASE_STAGES), "nonzero successful case status")
                 assert_native(raw("go-direct.stdout"), root, raw("go-direct.stderr"))
@@ -297,12 +324,14 @@ def freeze(proof, driver, destination, compiler):
         if key in kept:
             need(sha(kept[key]) == digest, "original provider input differs")
     if complete:
-        need(found == top | set(CASES) and set(snapshots) == set(CASES) and
+        need(found == top | set(cases) and set(snapshots) == set(cases) and
              kept["replay", "go-compile.exit-status"] == b"0\n", "missing successful original scope")
         receipt = json.loads(kept["replay", "receipt.json"])
-        need(receipt["selected"] == {k: v[0] for k, v in CASES.items()} and
+        need(receipt["selected"] == {k: v[0] for k, v in cases.items()} and
              receipt["compiler_sha256"] == compiler and receipt["source_git_blob"] == BLOB and
-             receipt["source_pins"] == PINS, "wrong combined five-root custody")
+             receipt["scope"] == scope and receipt["source_pins"] == PINS and
+             receipt["excluded"] == {"other_units": 54 - len(cases), "examples": 18, "benchmarks": 2},
+             "wrong exact selected-scope custody")
     archive = destination / "proof"
     archive.mkdir(mode=0o700)
     for parts, data in sorted(kept.items()):
@@ -325,11 +354,14 @@ def main():
     for arg in ("proof", "driver", "destination"):
         keep_cmd.add_argument(arg, type=Path)
     keep_cmd.add_argument("compiler")
+    for stage in (run_cmd, keep_cmd):
+        stage.add_argument("--suite", choices=sorted(SUITES), default="copy")
     a = parser.parse_args()
+    cases, scope = SUITES[a.suite]
     if a.action == "replay":
-        replay(a.compiler.absolute(), a.work.absolute(), a.proof.absolute())
+        replay(a.compiler.absolute(), a.work.absolute(), a.proof.absolute(), cases, scope)
     else:
-        freeze(a.proof.absolute(), a.driver.absolute(), a.destination.absolute(), a.compiler)
+        freeze(a.proof.absolute(), a.driver.absolute(), a.destination.absolute(), a.compiler, cases, scope)
 
 
 if __name__ == "__main__":

@@ -13,6 +13,7 @@ type nativeStockMathBindingCensus struct {
 	direct, retained      int
 	constants             int
 	nativeDirect          int
+	nativeRetained        int
 	first                 *ast.SelectorExpr
 	firstWhy              string
 	missing               []string
@@ -37,8 +38,8 @@ func (c *Compiler) describeNativeStockMathRefusal(order []*Package, at checkedSt
 					return ""
 				}
 				position := c.fs.PositionFor(q.first.Sel.Pos(), false)
-				return fmt.Sprintf("; exact math binding has %d uses (%d direct, %d function arguments, %d constants), %d direct native sites; first missing owner at %d:%d: math.%s (%s); unresolved numerical providers: %s",
-					q.seen, q.direct, q.retained, q.constants, q.nativeDirect, position.Line, position.Column,
+				return fmt.Sprintf("; exact math binding has %d uses (%d direct, %d function arguments, %d constants), %d direct native sites and %d prepared retained sites (not emitted); first missing owner at %d:%d: math.%s (%s); unresolved numerical providers: %s",
+					q.seen, q.direct, q.retained, q.constants, q.nativeDirect, q.nativeRetained, position.Line, position.Column,
 					q.first.Sel.Name, q.firstWhy, strings.Join(q.missing, ", "))
 			}
 		}
@@ -57,6 +58,13 @@ func (c *Compiler) nativeStockMathBindingUses(p *Package, file *ast.File, im *as
 	}
 	stock := binding.Imported()
 	newProvider := c.prepareNativeStockIEEE(stock)
+	var retained *ordinaryRetainedStockFileSites
+	if trig := c.prepareNativeStockTrig(stock); trig != nil {
+		if family := c.prepareNativeCommandRetainedNumericSource(p, stock); family != nil {
+			retained = family.prepareRetainedStockFileSites(c, p, file, im,
+				func(fn *types.Func, arity int) *ordinaryRetainedNativeFloat { return trig.retainedFloat(c, fn, arity) })
+		}
+	}
 	e := Emitter{c: c, p: p}
 	direct := map[*ast.SelectorExpr]*ast.CallExpr{}
 	argument := map[*ast.SelectorExpr]bool{}
@@ -133,6 +141,10 @@ func (c *Compiler) nativeStockMathBindingUses(p *Package, file *ast.File, im *as
 		}
 		if argument[sel] {
 			out.retained++
+			if retained.owns(c, p, file, im, sel, fn) {
+				out.nativeRetained++
+				return true
+			}
 			if newProvider.operation(c, fn) == "copysign" {
 				note(sel, "no verified retained consumer with a proven sign input", false)
 			} else if newProvider.operation(c, fn) != "" || nativeStockMathExistingDirect(fn) {

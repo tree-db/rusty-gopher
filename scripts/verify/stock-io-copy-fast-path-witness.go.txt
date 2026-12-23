@@ -1,0 +1,94 @@
+// Separately authored finite observations of stock bytes.Buffer fast paths.
+// This is not any of the five unchanged external io tests.
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+)
+
+type event struct {
+	requested int
+	n         int
+	err       error
+}
+
+type observedReader struct {
+	src    *bytes.Buffer
+	events []event
+}
+
+func (r *observedReader) Read(p []byte) (int, error) {
+	n, err := r.src.Read(p)
+	if len(r.events) >= 8 {
+		panic("unexpected unbounded read")
+	}
+	r.events = append(r.events, event{len(p), n, err})
+	return n, err
+}
+
+type observedWriter struct {
+	dst    *bytes.Buffer
+	events []event
+}
+
+func (w *observedWriter) Write(p []byte) (int, error) {
+	n, err := w.dst.Write(p)
+	if len(w.events) >= 8 {
+		panic("unexpected unbounded write")
+	}
+	w.events = append(w.events, event{len(p), n, err})
+	return n, err
+}
+
+func expect(ok bool, detail string) {
+	if !ok {
+		panic(detail)
+	}
+}
+
+func checkEmptyAndReuse(src, alias *bytes.Buffer) {
+	expect(alias.Len() == 0, "live alias did not see drained source")
+	n, err := alias.Read(make([]byte, 1))
+	expect(n == 0 && err == io.EOF, "drained source lost stock EOF identity")
+	n, err = src.WriteString("again")
+	expect(n == 5 && err == nil && alias.String() == "again", "source alias lost subsequent write")
+}
+
+func main() {
+	src := bytes.NewBufferString("skipnext-data!")
+	srcAlias := src
+	expect(string(src.Next(4)) == "skip", "initial ReadFrom offset")
+	var dst bytes.Buffer
+	dstAlias := &dst
+	rd := &observedReader{src: src}
+	n, err := dst.ReadFrom(rd)
+	expect(n == 10 && err == nil && dstAlias.String() == "next-data!", "ReadFrom payload or result")
+	expect(len(rd.events) == 2 && rd.events[0].n == 10 && rd.events[0].err == nil &&
+		rd.events[1].n == 0 && rd.events[1].err == io.EOF, "ReadFrom count/status trace")
+	for _, e := range rd.events {
+		expect(e.requested >= bytes.MinRead && e.requested < 32*1024, "unexpected ReadFrom read window")
+	}
+	checkEmptyAndReuse(src, srcAlias)
+	fmt.Println("copy-observation/read-from 10 nil 2 small:10:nil small:0:eof drained,reused")
+	fmt.Printf("copy-requests/read-from %d %d\n", rd.events[0].requested, rd.events[1].requested)
+
+	data := bytes.Repeat([]byte("z"), 32*1024+17)
+	src = new(bytes.Buffer)
+	srcAlias = src
+	src.WriteString("skip")
+	src.Write(data)
+	expect(string(src.Next(4)) == "skip", "initial WriteTo offset")
+	writeDst := bytes.NewBufferString("prior:")
+	writeAlias := writeDst
+	wr := &observedWriter{dst: writeDst}
+	n, err = src.WriteTo(wr)
+	expect(n == int64(len(data)) && err == nil, "WriteTo result")
+	expect(len(wr.events) == 1 && wr.events[0] == (event{32785, 32785, nil}), "WriteTo single live write")
+	expect(bytes.Equal(writeAlias.Bytes()[:6], []byte("prior:")) &&
+		bytes.Equal(writeAlias.Bytes()[6:], data), "WriteTo destination bytes")
+	checkEmptyAndReuse(src, srcAlias)
+	fmt.Println("copy-observation/write-to 32785 nil 1 large:32785:nil drained,reused")
+	fmt.Printf("copy-requests/write-to %d\n", wr.events[0].requested)
+}

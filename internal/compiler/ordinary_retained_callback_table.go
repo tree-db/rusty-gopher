@@ -534,6 +534,14 @@ func ordinaryRetainedTableFields(info *types.Info, rec *types.Struct, lit *ast.C
 // normal emitter. Re-cloning inside the Fn invocation keeps the stored
 // option callable reusable and does not give it FnOnce move-out semantics.
 func (e Emitter) emitOrdinaryRetainedLiteral(plan *ordinaryRetainedLiteral, rustType string, option bool) string {
+	constructor, close := "crate::go_retained_callback::callback", ")"
+	if option {
+		constructor, close = "Some(crate::go_retained_callback::OptionHandle::new", "))"
+	}
+	return e.emitOrdinaryRetainedLiteralAs(plan, rustType, constructor, close)
+}
+
+func (e Emitter) emitOrdinaryRetainedLiteralAs(plan *ordinaryRetainedLiteral, rustType, constructor, close string) string {
 	if plan == nil || rustType == "" || e.genericName != "" {
 		return ""
 	}
@@ -567,10 +575,6 @@ func (e Emitter) emitOrdinaryRetainedLiteral(plan *ordinaryRetainedLiteral, rust
 	}
 	inside.WriteString(child.seq(plan.lit.Body.List, result))
 	inside.WriteString(terminalSwitchTail(plan.lit.Body, result != nil))
-	constructor, close := "crate::go_retained_callback::callback", ")"
-	if option {
-		constructor, close = "Some(crate::go_retained_callback::OptionHandle::new", "))"
-	}
 	return "{ " + outside.String() + "let _g_retained_literal: " + rustType +
 		" = " + constructor + "(move |" + strings.Join(parameters, ", ") +
 		"| {\n" + inside.String() + "}" + close + "; _g_retained_literal }"

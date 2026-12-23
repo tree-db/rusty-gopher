@@ -19,6 +19,8 @@ type ordinaryRetainedOptionGraph struct {
 	callback   *types.Var
 	table      *ordinaryRetainedCallbackTable
 	env        *ordinaryRetainedEnvOption
+	arity      *ordinaryRetainedArity
+	numeric    *ordinaryRetainedNumericReady
 	literals   map[*ast.FuncLit]*ordinaryRetainedLiteral
 }
 
@@ -46,6 +48,29 @@ func prepareOrdinaryRetainedOptions(p *Package) *ordinaryRetainedOptionGraph {
 }
 
 func prepareOrdinaryRetainedOptionsWithEnv(p *Package, env *ordinaryRetainedEnvOption) *ordinaryRetainedOptionGraph {
+	return prepareOrdinaryRetainedOptionsWithArity(p, env, nil)
+}
+
+func prepareOrdinaryRetainedOptionsWithNumeric(p *Package, env *ordinaryRetainedEnvOption,
+	ready *ordinaryRetainedNumericReady,
+) *ordinaryRetainedOptionGraph {
+	if ready == nil || ready.source == nil || ready.source.pkg != p {
+		return nil
+	}
+	q := prepareOrdinaryRetainedOptionsWithArity(p, env, ready.source.arityExtra())
+	if q == nil || q.arity == nil {
+		return nil
+	}
+	for lit, w := range ready.source.literals {
+		if q.record != w.layout || q.arity.leaves[lit] != w.literal {
+			return nil
+		}
+	}
+	q.numeric = ready
+	return q
+}
+
+func prepareOrdinaryRetainedOptionsWithArity(p *Package, env *ordinaryRetainedEnvOption, extra *ordinaryRetainedArityExtra) *ordinaryRetainedOptionGraph {
 	if env != nil && env.pkg != p {
 		return nil
 	}
@@ -123,6 +148,19 @@ func prepareOrdinaryRetainedOptionsWithEnv(p *Package, env *ordinaryRetainedEnvO
 		result.env = env
 		result.literals[env.wrapper.lit] = env.wrapper
 	}
+	if extra != nil {
+		q := prepareOrdinaryRetainedArity(p, result.record, result.callback, extra)
+		if q == nil {
+			return nil
+		}
+		result.arity = q
+		for lit, plan := range q.outer {
+			if result.literals[lit] != nil {
+				return nil
+			}
+			result.literals[lit] = plan
+		}
+	}
 	if !result.collectLiteralUses() {
 		return nil
 	}
@@ -136,6 +174,9 @@ func (c *Compiler) commitOrdinaryRetainedOptions(q *ordinaryRetainedOptionGraph)
 		c.ordinaryRetainedOptions = make(map[*types.Package]*ordinaryRetainedOptionGraph)
 	}
 	c.ordinaryRetainedOptions[q.pkg.Type] = q
+	if q.arity != nil {
+		c.usesTerminalTextPanic = true
+	}
 	if q.env != nil {
 		c.commitOrdinaryRetainedEnvOption(q.env)
 	}
@@ -540,6 +581,17 @@ func (c *Compiler) emitRetainedCallbackModule(top *strings.Builder) {
 	rt := ordinaryRetainedCallbackRuntime
 	if len(c.ordinaryRetainedEnvOptions) != 0 {
 		rt += "pub type Strings = Option<std::rc::Rc<dyn Fn() -> crate::go_slice::Slice<crate::go_string::Str>>>;\n"
+	}
+	var arity, numeric bool
+	for _, q := range c.ordinaryRetainedOptions {
+		arity = arity || q.arity != nil
+		numeric = numeric || q.numeric != nil
+	}
+	if arity {
+		rt += ordinaryRetainedArityRuntime()
+	}
+	if numeric {
+		rt += ordinaryRetainedNumericRuntime()
 	}
 	c.files["src/go_retained_callback.rs"] = []byte(rt)
 }
