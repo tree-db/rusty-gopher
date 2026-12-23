@@ -247,6 +247,13 @@ func (q *addressableReflectFaultPlan) exactlyFieldCall(n *ast.CallExpr, typ bool
 		return false
 	}
 	i,fixed,ok:=checkedReflectCountIndex(q.pkg(),n,n.Args[0],owner,recv,q.parents)
+	if typ && !ok {
+		// The one proved Type descriptor came directly from this same
+		// unchanged root Value. Its concrete struct's field count is
+		// therefore also the root Value's NumField. Keep the identical
+		// counted index proof; do not admit another descriptor or bound.
+		i,fixed,ok=checkedReflectCountIndex(q.pkg(),n,n.Args[0],root,q.values.types.value,q.parents)
+	}
 	return ok && (!fixed || i<int64(len(q.values.root.fields)))
 }
 
