@@ -95,7 +95,7 @@ func replaceJSONV1Live(rt, old, next string) string {
 }
 
 func (c *Compiler) jsonV1LiveReaderRuntime(rt []byte) []byte {
-	if len(c.jsonV1StdinImports) == 0 {
+	if len(c.jsonV1StdinImports) == 0 && c.borrowedProcessIO == nil {
 		return rt
 	}
 	if c.nativeBufioLiveJSONIdentity() {
@@ -111,7 +111,10 @@ func (c *Compiler) jsonV1LiveReaderRuntime(rt []byte) []byte {
 }
 
 func (c *Compiler) jsonV1LiveErrorRuntime(s string) string {
-	if len(c.jsonV1StdinImports) == 0 {
+	if len(c.jsonV1StdinImports) == 0 && c.liveLogicalInput == nil {
+		if c.borrowedProcessIO != nil {
+			return c.borrowedProcessPathErrorRuntime(s)
+		}
 		return s
 	}
 	s = replaceJSONV1Live(s, "    Text(Rc<Str>),\n",
@@ -122,7 +125,7 @@ func (c *Compiler) jsonV1LiveErrorRuntime(s string) string {
 		"pub fn int_payload(&self) -> Option<(&'static str, i64)> {\n        match self {\n            Self::JsonV1Syntax(_) | Self::OsPath(_) => None,")
 	s = replaceJSONV1Live(s, "            (Self::Text(l), Self::Text(r)) => Rc::ptr_eq(l, r),",
 		"            (Self::Text(l), Self::Text(r)) => Rc::ptr_eq(l, r),\n            (Self::JsonV1Syntax(l), Self::JsonV1Syntax(r)) => l.same(r),\n            (Self::OsPath(l), Self::OsPath(r)) => l.same(r),")
-	return s + exactLiveFileErrnoTable(c.heapGoRoot) + string(jsonV1LiveInputStatus)
+	return s + exactLiveFileErrnoTable(c.heapGoRoot) + c.borrowedProcessStatusSource()
 }
 
 func (c *Compiler) jsonV1NumberedRuntimeForSource(top *strings.Builder, r []byte) []byte {
@@ -130,7 +133,7 @@ func (c *Compiler) jsonV1NumberedRuntimeForSource(top *strings.Builder, r []byte
 		return r
 	}
 	top.WriteString("mod go_live_input_file;\n")
-	c.files["src/go_live_input_file.rs"] = jsonV1LiveInputFile
+	c.files["src/go_live_input_file.rs"] = c.borrowedProcessFileSource()
 	s := replaceJSONV1Live(string(r), "    window: RecordDecoder,", "    window: NumberedWindow,")
 	s = replaceJSONV1Live(s, "window: RecordDecoder::new(input),", "window: NumberedWindow::Closed(RecordDecoder::new(input)),")
 	return append([]byte(s), jsonV1LiveInputWindow...)

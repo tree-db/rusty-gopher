@@ -34,6 +34,11 @@ type GoPackage struct {
 	Module                                 *struct {
 		Main bool
 		Dir  string
+		Path string
+		Version string
+		Sum string
+		GoModSum string
+		Replace *json.RawMessage
 		GoVersion string
 	}
 	DepOnly, Standard, Goroot                                            bool
@@ -56,6 +61,9 @@ type Package struct {
 type Compiler struct {
 	markerSource *markerModuleSource
 	markerExample *markerMapExample
+	closedEncoderWriterEmission *closedEncoderWriterEmission
+	liveLogicalInput *liveLogicalInputRuntime
+	externalSource *externalSourcePlan
 	stockExternalUnit *stockExternalReadWriterPlan
 	stockExternalMath *stockExternalMathPlan
 	stockExternalStrings *nativeOriginalStringsBindings
@@ -74,6 +82,10 @@ type Compiler struct {
 	closedBinaryNamed *closedBinaryNamedPlan
 	officialRundirInputs map[string][]byte
 	closedPackageInit *closedPackageInitPlan
+	nativeBigInt      *nativeBigIntProgram
+	nativeBigIntShapes *nativeBigIntShapes
+	nativeBigIntGoRoot string
+	usesNativeBigInt, usesNativeBigIntScratch bool
 	eagerScalarPrintlnSites map[*ast.CallExpr]bool
 	defaultIntPackageSlots map[*types.Var]bool
 	defaultIntPackagePanics map[*ast.CallExpr]string
@@ -92,6 +104,7 @@ type Compiler struct {
 	nativeSignalContext *nativeSignalContextPlan
 	stockSignalContext, stockSignalOS, stockSignalSyscall bool
 	localContext                                           *localContextPlan
+	nativeCommandContext *nativeCommandContextPlan
 	stockClassicLog, stockJSONLog bool
 	stockBigInt, usesStockBigInt bool
 	stockSHA256, usesNativeSHA256 bool
@@ -213,8 +226,21 @@ type Compiler struct {
 	ordinaryAnyPackages map[*types.Package]bool
 	ordinaryAnyCollectionPackages map[*types.Package]bool
 	ordinaryRetainedOptions map[*types.Package]*ordinaryRetainedOptionGraph
+	ordinaryRetainedEnvOptions map[*types.Package]*ordinaryRetainedEnvOption
+	ordinaryBinaryAnyPlans map[*types.Package]*ordinaryBinaryAnyPlan
+	ordinaryAnyBigIntPayloads map[*types.Package]types.Type
+	ordinaryAnyBinary32Payloads map[*types.Package]bool
 	ordinaryJSONInt64Calls map[*ast.CallExpr]bool
+	ordinaryJSONFloat64Calls map[*ast.CallExpr]bool
 	usesOrdinaryAnyNilComparison bool
+	ordinaryIteratorErrors map[*types.Package]*ordinaryIteratorErrorPlan
+	usesOrdinaryIteratorErrors bool
+	ordinaryOwnedPull *ordinaryOwnedPullProtocol
+	ordinaryWordRecords map[*types.Package]*ordinaryWordRecordPlan
+	ordinaryWordRecordWidths uint8
+	ordinaryAnyScratch map[*types.Package]*ordinaryAnyScratchPlan
+	ordinaryVMCalls map[*types.Package]*ordinaryVMCallEmission
+	usesOrdinaryVMCalls bool
 	recursiveAnyCallbacks map[*types.Func]*types.Var
 	recursiveAnyCallbackParams map[*types.Var]bool
 	usesBorrowedParseHex bool
@@ -265,6 +291,7 @@ type Compiler struct {
 	numericWordRecordOrder   bool
 	groupedZeroGlobalOrder   bool
 	integerExtremumOrder     bool
+	floatExtremumOrder       bool
 	bitsRotateOrder          bool
 	hasNativeRotate32Graph   bool
 	proveClosedByteWindows   bool
@@ -324,6 +351,7 @@ type Compiler struct {
 	processInput *processInputPlan
 	stockOSExpand *stockOSExpandPlan
 	usesStockOSExpand bool
+	borrowedProcessIO *borrowedProcessIOPlan
 	literalRegexp *literalRegexpPlan
 	regexpASCIIRuns *regexpASCIIRunPlan
 	regexpQuoteMeta *regexpQuoteMetaPlan
@@ -331,6 +359,8 @@ type Compiler struct {
 	literalNumericCalls     map[*ast.CallExpr]literalNumericPlan
 	dynamicDecimalAtoiCalls  map[*ast.CallExpr]bool
 	usesDynamicDecimalAtoi   bool
+	nativeObservedAtoi *preparedNativeObservedAtoi
+	usesNativeObservedAtoi bool
 	standardErrorQueries     bool
 	usesLegacyParseError     bool
 	usesParseUintDecimal64    bool
@@ -512,6 +542,9 @@ type Compiler struct {
 	usesByteBufferViews  bool
 	usesByteBufferLen    bool
 	bufferMutation       bufferMutation
+	privateByteBufferFields map[*types.Var]*privateByteBufferFieldPlan
+	privateByteBufferWrites map[*ast.CallExpr]*types.Func
+	privateByteBufferOrderReads map[*ast.CallExpr]bool
 	localByteBuffers     map[*types.Var]bool
 	initialByteBufferGrowCalls map[*ast.CallExpr]initialByteBufferGrow
 	initialByteBufferGrowQuotes map[*ast.CallExpr]bool
@@ -535,6 +568,7 @@ type Compiler struct {
 	readAtLeastCallees   map[*types.Func]bool
 	usesNativeBufio      bool
 	usesBufferedReadRune bool
+	usesBufferedReadString bool
 	usesBufferedAvailableBuffer bool
 	usesBufferedScanner  bool
 	scannerExampleStderr map[*ast.CallExpr]bool
@@ -613,9 +647,11 @@ type Compiler struct {
 	usesFloat32          bool
 	binary32Order        bool
 	usesFloat, usesFloor bool
+	usesFloatExtrema     bool
 	floatProduction      bool
 	nativeStockRound     *preparedNativeStockRounding
 	nativeStockModFMA     *preparedNativeStockModFMA
+	nativeRetainedStockUnaryMath *preparedNativeRetainedStockUnaryMath
 
 	liveRecordTables       map[*types.Var]bool
 	closedRecordFieldTables map[*types.Var]bool
@@ -809,6 +845,7 @@ type Compiler struct {
 	terminalIntegerPanicSites map[*ast.CallExpr]string
 	unprovedTextPanicSites map[*ast.CallExpr]bool
 	usesTerminalTextPanic bool
+	usesStartupFmtNominalPanic bool
 
 	usesOverlapByteCopy       bool
 	usesIndexedStringAppend   bool
@@ -905,6 +942,7 @@ func Run() (exit int) {
 	hostTrig := f.Bool("allow-host-trig", false, "opt into Rust host transcendental math (not Go bit-identical)")
 	utcClock := f.Bool("utc-clock", false, "opt into the checked real-clock profile with a Go TZ=UTC reference")
 	wallCalendarUTC := f.Bool("closed-wall-calendar-utc", false, "opt into ordinary wall dates and immutable fixed locations under pinned Linux/amd64 Go and TZ=UTC")
+	wholeExternalPin := f.String("whole-external-source-pin", "", "authenticated whole dependency root for one offline selected command")
 	layout := f.String("rust-layout", "legacy", "legacy (default), or readable for ordinary builtin scalar packages")
 	http1Profile := f.String("http1-profile", "", "opt into http1-static-hyper-v1 for bounded static net/http commands (pinned native Rust crates)")
 	stdlibCalls := f.Bool("stdlib-calls", false, "record the emitted source sites for audited standard library adapters")
@@ -1028,13 +1066,19 @@ func Run() (exit int) {
 	if *closedWindows && (*selector == "" || *stockStdlib || *appendProfile != heapPureGoMode) {
 		fail("closed-byte-windows", "requires an explicit module package and the pinned purego heap profile")
 	}
+	if *wholeExternalPin != "" && (*selector == "" || *tests != "omit" || *layout != "legacy" ||
+		*officialRundir != "" || entryFile != "" || *stockStdlib || *appendProfile != heapMode ||
+		!*wallCalendarUTC || *bench != 0 || *testByteCap || *closedWindows || *testFixtures != "" ||
+		*http1Profile != "" || *hostTrig || *utcClock || *stdlibCalls) {
+		fail(externalSourceFeature, "whole dependency root requires one selected offline legacy command with pinned heap and wall calendar")
+	}
 	var c *Compiler
 	loadTests := *tests
 	if *closedSharedValueUnits {
 		if *tests != "unit" || *selector == "" || len(testFiles) == 0 || *layout != "legacy" ||
 			len(stockDependencies)+len(exampleNames)+len(omittedUnits)+len(omittedExamples) != 0 || entryFile != "" || *stockStdlib || *appendProfile != "" || *testFixtures != "" ||
 			*testByteCap || *closedInit || *closedWindows || *hostTrig || *utcClock || *wallCalendarUTC ||
-			*http1Profile != "" || *stdlibCalls || *officialRundir != "" || *bench != 0 {
+			*http1Profile != "" || *markerPackagePin != "" || *wholeExternalPin != "" || *stdlibCalls || *officialRundir != "" || *bench != 0 {
 			fail(closedSharedValueUnitLoadMode, "requires explicit local legacy unit-file selection without another compiler profile")
 		}
 		checkSharedValueUnitOfflineGo()
@@ -1046,7 +1090,14 @@ func Run() (exit int) {
 		}
 		c = loadOfficialRundir(*src, *officialRundir)
 	} else {
-		c = load(*src, *appendProfile, *selector, entryFile, loadTests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits, omittedExamples, testFiles, *markerPackagePin)
+		pin := *wholeExternalPin
+		if *markerPackagePin != "" {
+			if pin != "" {
+				fail(externalSourceFeature, "external source pins are mutually exclusive")
+			}
+			pin = *markerPackagePin
+		}
+		c = load(*src, *appendProfile, *selector, entryFile, loadTests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits, omittedExamples, testFiles, pin)
 	}
 	c.traceSubtestCompletions = *traceSubtestCompletions
 	c.http1Profile = *http1Profile
@@ -1131,7 +1182,7 @@ func in(root, p string) bool {
 	r, e := filepath.Rel(root, p)
 	return e == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator))
 }
-func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bool, stockDependencies []string, externalBenchmarks, pinTestByteInputs bool, exampleNames, omittedUnits, omittedExamples, testFiles []string, markerPin ...string) *Compiler {
+func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bool, stockDependencies []string, externalBenchmarks, pinTestByteInputs bool, exampleNames, omittedUnits, omittedExamples, testFiles []string, sourcePins ...string) *Compiler {
 	includeTests := tests != "omit"
 	root, e := filepath.Abs(src)
 	if e != nil {
@@ -1169,12 +1220,14 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	}
 	explicit := selector != "" || entry != nil
 	c := &Compiler{root: root, entryFile: entry, workspaceOff: explicit, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}}
-	if len(markerPin) > 1 {
-		fail("closed-marker-map-source", "expected one external package pin")
+	if len(sourcePins) > 1 {
+		fail(externalSourceFeature, "at most one explicitly selected external source pin")
 	}
-	if len(markerPin) == 1 && markerPin[0] != "" {
+	// These two checked source graphs have disjoint existing translation
+	// modes. Do not infer the provider from the pin filename or content.
+	if len(sourcePins) == 1 && sourcePins[0] != "" && tests == stdoutExamplesMode {
 		var err error
-		c.markerSource, err = prepareMarkerModuleSource(root, markerPin[0])
+		c.markerSource, err = prepareMarkerModuleSource(root, sourcePins[0])
 		if err != nil {
 			fail("closed-marker-map-source", err.Error())
 		}
@@ -1195,6 +1248,12 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		} else {
 			standard = newStockSelection(root, selector, stockDependencies)
 		}
+	}
+	if len(sourcePins) == 1 && sourcePins[0] != "" && tests != stdoutExamplesMode {
+		if tests != "omit" {
+			fail(externalSourceFeature, "whole dependency pin requires omitted tests")
+		}
+		c.externalSource = newWholeExternalSourcePlan(root, sourcePins[0])
 	}
 	if standard != nil {
 		c.stockArithmetic = standard.arithmetic()
@@ -1223,6 +1282,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		// One explicit supported semantics: Go machine ints are 64-bit.
 		arch := exec.Command("go", "env", "GOARCH")
 		arch.Dir = root
+		if c.externalSource != nil {
+			arch.Env = c.externalSource.env
+		}
 		aa, e := arch.Output()
 		if e != nil || strings.TrimSpace(string(aa)) != "amd64" {
 			fail("platform", "initial target requires Go amd64")
@@ -1269,6 +1331,8 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	if named != nil { cmd.Dir = selectedDir }
 	if c.markerSource != nil {
 		cmd.Env = markerModuleOfflineEnv()
+	} else if c.externalSource != nil {
+		cmd.Env = c.externalSource.env
 	} else if c.workspaceOff {
 		cmd.Env = append(os.Environ(), "GOWORK=off")
 	}
@@ -1302,6 +1366,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		}
 		if e != nil {
 			fail("go-list", e.Error())
+		}
+		if c.externalSource != nil {
+			c.externalSource.note(p)
 		}
 		c.notePushSeqStockPackage(p)
 		if isHexDecodeListRow(p) {
@@ -1545,8 +1612,14 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	if c.markerSource != nil && (c.markerSource.owned == nil || external == nil) {
 		fail("closed-marker-map-source", "expected one authentic ordinary dependency and external Example package")
 	}
+	if c.externalSource != nil {
+		c.externalSource.materialize(c, primary)
+	}
 	c.requireMaterializedAliases()
 	c.ext = importer.ForCompiler(c.fs, "gc", func(path string) (io.ReadCloser, error) {
+		if c.externalSource != nil && c.pkgs[path] != nil {
+			return nil, fmt.Errorf("selected source package cannot use Go export data")
+		}
 		if f := exports[path]; f != "" {
 			return os.Open(f)
 		}
@@ -1556,6 +1629,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		if _, e := c.Import(k); e != nil {
 			fail("go-types", e.Error())
 		}
+	}
+	if c.externalSource != nil {
+		c.externalSource.retain(c)
 	}
 	if entry != nil {
 		if _, ok := primary.Type.Scope().Lookup("main").(*types.Func); !ok {
@@ -1660,6 +1736,9 @@ func (c *Compiler) Import(path string) (*types.Package, error) {
 		if lang != nil && lang.GoVersion != "" {
 			cfg.GoVersion = "go" + lang.GoVersion
 		}
+	} else if s := c.externalSource; s != nil && s.whole != nil {
+		cfg.GoVersion = s.wholeSourceLanguage(p)
+		p.Info.FileVersions = map[*ast.File]string{}
 	}
 	t, e := cfg.Check(path, c.fs, p.Files, p.Info)
 	if e != nil {
@@ -1723,6 +1802,7 @@ func quote(s string) string {
 }
 
 type Emitter struct {
+	closedEncoderPreviewWriter *types.Var
 	scannerDelimiters *scannerDelimiterPlan
 	valueArrayNewHandles map[*types.Var]bool
 	valueArrayNewSites map[*ast.CallExpr]bool
@@ -1815,6 +1895,7 @@ type Emitter struct {
 	activeForwardLocalLabels bool
 	namedErrorDefer *namedErrorDeferPlan
 	namedErrorResultSlots map[*types.Var]string
+	lexicalGoto      *lexicalGotoBinding
 	forLabelUses     *forLabelUse
 	naked            string
 	genericActual    map[*types.TypeParam]types.Type
@@ -1829,6 +1910,7 @@ type Emitter struct {
 	guardedEndianIndexes  map[*ast.IndexExpr]bool
 	guardedEndianCalls    map[*ast.CallExpr]bool
 	countedIntScalarCalls map[*ast.CallExpr]bool
+	reflectMetadataBody   *readOnlyReflectFunction
 }
 
 func (e Emitter) production() bool {
@@ -1861,6 +1943,12 @@ func scalarMethodName(v *types.Named, s string) string {
 }
 func (e Emitter) basic(t types.Type, n ast.Node) string {
 	t = e.wallStockInteger(e.actualType(t))
+	// The joined ordinary binary32 payload accepts exact aliases, not
+	// defined numeric types. Keep native reads on its existing f32 path.
+	if alias, ok := t.(*types.Alias); ok && e.c != nil && e.p != nil && e.ordinaryAnyCollections() &&
+		e.c.ordinaryAnyPayloadRoles(e.p.Type).tag(alias) == "Float32" {
+		t = types.Unalias(alias)
+	}
 	if b := e.directFixedIntegerAlias(t); b != nil {
 		t = b
 	}
@@ -2096,6 +2184,12 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	if code := e.c.stockExternalStrings.rustValueType(e, t); code != "" {
 		return code
 	}
+	if metadata := e.readOnlyReflectValueType(t); metadata != "" {
+		return metadata
+	}
+	if native := e.liveLogicalValueType(t); native != "" {
+		return native
+	}
 	if value := e.closedUTCValueType(t); value != "" {
 		return value
 	}
@@ -2105,7 +2199,19 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	if code := e.wallFixtureValueType(t); code != "" {
 		return code
 	}
+	if t := e.closedEncoderWriterRustType(t); t != "" {
+		return t
+	}
 	if e.c != nil {
+		if !e.test && e.c.closedPackageInit != nil {
+			if native := e.c.nativeBigInt.rustPointer(e.p, t); native != "" {
+				e.c.usesPtr, e.c.usesNativeBigInt = true, true
+				return native
+			}
+		}
+		if e.c.nativeCommandContext.kind(t) {
+			return "crate::go_native_context::Context"
+		}
 		if k := e.c.localContext.kind(t); k != "" {
 			return "crate::go_context::" + k
 		}
@@ -2115,6 +2221,9 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	}
 	if e.ordinaryAnyType(t) {
 		return ordinaryAnyRustType
+	}
+	if e.ownedPullType(t) {
+		return ordinaryOwnedPullRustType
 	}
 	if e.ordinaryJSONNumber(t) {
 		return ordinaryJSONNumberRustType
@@ -2130,6 +2239,15 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	}
 	if e.retainedCallback(t) {
 		return ordinaryRetainedCallbackRustType
+	}
+	if rt := e.retainedNumericType(t); rt != "" {
+		return rt
+	}
+	if rt := e.retainedArityType(t); rt != "" {
+		return rt
+	}
+	if e.ownedEnvCallbackType(t) {
+		return ordinaryRetainedStringsRustType
 	}
 	if f, _ := e.functionHandle(t); f != nil {
 		path := e.object(f.Obj(), f.Obj().Name())
@@ -2224,6 +2342,9 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 	if code := e.embeddedBuilderDecl(a); code != "" {
 		return code
 	}
+	if out := e.ownedPullDecl(a); out != "" {
+		return out
+	}
 	if n := e.c.eagerStartupRecordDecl(e.p.Info.Defs[a.Name]); n != nil {
 		if e.recursiveRecord(n) != nil {
 			e.reject(a, "checked eager record conflicts with an existing recursive representation")
@@ -2291,7 +2412,8 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 	if hasIO || e.retainedCallbackRecord(record) {
 		de = "Clone, Default"
 	}
-	if types.Comparable(record) && !containsErrorField(record) && !hasIO {
+	if types.Comparable(record) && !containsErrorField(record) && !hasIO &&
+		!e.ordinaryWordRecordOwner(record) && !e.ownedPullPlan().recordCarriesPull(record) {
 		de += ", PartialEq"
 		if !hasFloatField(e.p.Info.Defs[a.Name].Type()) {
 			de += ", Eq"
@@ -2299,6 +2421,10 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 	}
 	fmt.Fprintf(&b, "#[derive(%s)]\n%s struct %s {\n", de, vis, name(a.Name.Name))
 	for _, f := range node.Fields.List {
+		if e.liveLogicalLineField(f) {
+			fmt.Fprintf(&b, "pub %s: crate::go_ptr::Ptr<i64>,\n", name(f.Names[0].Name))
+			continue
+		}
 		if e.jsonV1OwnedPullField(f) {
 			fmt.Fprintf(&b, "pub %s: %s,\n", name(f.Names[0].Name), jsonV1AnyErrorPullRust)
 			continue
@@ -2335,14 +2461,15 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 		}
 		kind := e.readerKind(e.p.Info.TypeOf(f.Type))
 		buffered := kind == bufferedReader || kind == bufferedWriter
-		if !buffered && !(e.c.byteReaderCapability && kind == streamByteReader) && kind != noReader && kind != streamReader && kind != offsetReader && kind != streamWriter && kind != streamWriteCloser {
+		ownedBuffer := kind == byteBuffer && e.privateByteBufferField(f)
+		if !buffered && !ownedBuffer && !(e.c.byteReaderCapability && kind == streamByteReader) && kind != noReader && kind != streamReader && kind != offsetReader && kind != streamWriter && kind != streamWriteCloser {
 			e.reject(f, "only exact Stream Reader, ReaderAt, Writer and WriteCloser fields are lowered")
 		}
-		if _, ok := e.p.Info.TypeOf(f.Type).(*types.Pointer); ok && !buffered {
+		if _, ok := e.p.Info.TypeOf(f.Type).(*types.Pointer); ok && !buffered && !ownedBuffer {
 			e.reject(f.Type, "pointer fields are not lowered")
 		}
 		ft := e.p.Info.TypeOf(f.Type)
-		if e.ordinaryAnyType(ft) {
+		if e.ordinaryAnyType(ft) && !e.ordinaryWordRecordField(f) {
 			e.reject(f.Type, "retaining ordinary closed any in a record field is not lowered")
 		}
 		if e.scalarIface(ft) != nil {
@@ -2351,18 +2478,20 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 		if hasArrayFields(ft) {
 			e.reject(f.Type, "embedding records with array fields is not lowered")
 		}
-		t := ""
-		if a := e.arrayType(ft, f.Type); a != nil {
-			e.c.usesSlice, e.c.usesArrayFields = true, true
-			var elem string
-			if _, row := fixedFloatMatrix(a); row != nil {
-				elem = e.valueType(row, f.Type)
+		t := e.ordinaryAnyScratchField(f)
+		if t == "" {
+			if a := e.arrayType(ft, f.Type); a != nil {
+				e.c.usesSlice, e.c.usesArrayFields = true, true
+				var elem string
+				if _, row := fixedFloatMatrix(a); row != nil {
+					elem = e.valueType(row, f.Type)
+				} else {
+					elem = e.basic(a.Elem(), f.Type)
+				}
+				t = fmt.Sprintf("crate::go_slice::ArrayField<%s, %d>", elem, a.Len())
 			} else {
-				elem = e.basic(a.Elem(), f.Type)
+				t = e.valueType(ft, f.Type)
 			}
-			t = fmt.Sprintf("crate::go_slice::ArrayField<%s, %d>", elem, a.Len())
-		} else {
-			t = e.valueType(ft, f.Type)
 		}
 		for _, id := range f.Names {
 			if id.Name == "_" {
@@ -2455,9 +2584,11 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 	if out := e.stockExternalUnitSentinel(x); out != "" {
 		return out
 	}
+	if code := e.liveLogicalInputExpr(x, want); code != "" { return code }
 	if code := e.localClockExpr(x); code != "" { return code }
 	if code := e.processInputExpr(x, want); code != "" { return code }
 	if code := e.jsonV1OwnedPullValue(x); code != "" { return code }
+	if code := e.borrowedProcessIOExpr(x, want); code != "" { return code }
 	if leaf, ok := x.(*ast.IndexExpr); ok {
 		if read := e.privateAdjacentReads[leaf]; read != "" {
 			return read
@@ -2467,6 +2598,12 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if cursor := e.pureCursor.expr[x]; cursor != "" {
 			return cursor
 		}
+	}
+	if code := e.retainedNumericValue(x, want); code != "" {
+		return code
+	}
+	if code := e.retainedArityValue(x, want); code != "" {
+		return code
 	}
 	if code := e.emitRetainedCallbackValue(x, want); code != "" {
 		return code
@@ -2499,6 +2636,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 	}
 	want = e.actualType(want)
+	if code := e.ownedPullValue(x, want); code != "" {
+		return code
+	}
 	if code := e.ordinaryAnyBox(x, want); code != "" {
 		return code
 	}
@@ -2506,6 +2646,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		return code
 	}
 	if code := e.recursiveAnyBox(x, want); code != "" {
+		return code
+	}
+	if code := e.emitReadOnlyReflectMetadata(x); code != "" {
 		return code
 	}
 	if e.testHandle(x) {
@@ -2598,6 +2741,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			if goError(want) {
 				return "<" + e.errorType() + ">::default()"
 			}
+			if !e.test && e.c.closedPackageInit != nil && e.c.nativeBigInt.rustPointer(e.p, want) != "" {
+				return "<" + e.valueType(want, n) + ">::default()"
+			}
 			if e.slotPointerElem(want) != nil || fixedArrayPointer(want) != nil {
 				return "<" + e.valueType(want, n) + ">::default()"
 			}
@@ -2620,10 +2766,19 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 	case *ast.ParenExpr:
 		return "(" + e.eval(n.X, want) + ")"
 	case *ast.TypeAssertExpr:
+		if code := e.ordinaryVMCallPacketAccess(n); code != "" {
+			return code
+		}
 		if code := e.emitJSONV2DynamicAssert(n); code != "" {
 			return code
 		}
 		if code := e.ordinaryCollectionAssertion(n); code != "" {
+			return code
+		}
+		if code := e.ordinaryBinaryAnyAssert(n); code != "" {
+			return code
+		}
+		if code := e.ordinaryWordRecordAssert(n); code != "" {
 			return code
 		}
 		if e.ordinaryAnyType(e.p.Info.TypeOf(n.X)) {
@@ -2874,7 +3029,11 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			if kv, ok := el.(*ast.KeyValueExpr); ok {
 				id := kv.Key.(*ast.Ident)
 				f := info.Uses[id].(*types.Var)
-				fields = append(fields, name(id.Name)+": "+e.arrayLiteralField(kv.Value, f.Type()))
+				if box := e.closedEncoderWriterLiteral(n, f, kv.Value); box != "" {
+					fields = append(fields, name(id.Name)+": "+box)
+				} else {
+					fields = append(fields, name(id.Name)+": "+e.arrayLiteralField(kv.Value, f.Type()))
+				}
 			} else {
 				f := st.Field(ix)
 				if f.Name() == "_" {
@@ -2884,6 +3043,10 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			}
 		}
 		if len(fields) < st.NumFields() {
+			line := e.liveLogicalLineOnLiteral(n)
+			if line != nil {
+				fields = append(fields, name(line.Name())+": crate::go_ptr::Ptr::new(0i64)")
+			}
 			var missing []*types.Var
 			if rec, ok := t.(*types.Named); ok && !e.test && e.genericName == "" {
 				// Prove the direct local type first. Asking object to name an
@@ -2897,7 +3060,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 				fields = append(fields, "..Default::default()")
 			} else {
 				for _, f := range missing {
-					fields = append(fields, name(f.Name())+": Default::default()")
+					if f != line {
+						fields = append(fields, name(f.Name())+": Default::default()")
+					}
 				}
 			}
 		}
@@ -3012,6 +3177,10 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		e.reject(n, "unsupported unary "+n.Op.String())
 	case *ast.BinaryExpr:
+		if code := e.c.nativeCommandContext.emitComparison(e, n); code != "" { return code }
+		if code := e.emitOwnedEnvNilTest(n); code != "" {
+			return code
+		}
 		if code := e.emitStockSectionIdentity(n); code != "" {
 			return code
 		}
@@ -3035,6 +3204,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if n.Op != token.LAND && n.Op != token.LOR && !goError(lt) && !goError(rt) {
 			e.checkNamedPanicOperands([]ast.Expr{n.X, n.Y}, "binary operands mix calls with potentially trapping operands")
+		}
+		if code := e.ownedPullNilComparison(n); code != "" {
+			return code
 		}
 		if code := e.ordinaryJSONNumberBinary(n); code != "" {
 			return code
@@ -3318,6 +3490,21 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if q := e.c.nativeBigInt; !e.test && q != nil && q.calls[n].pkg == e.p {
+			shapes := e.c.nativeBigIntShapes
+			code := e.renderNativeBigIntProgramCall(q, shapes, n)
+			if code == "" {
+				e.reject(n, "admitted native Int operation has no lowering in this production profile")
+			}
+			e.c.usesPtr, e.c.usesNativeBigInt = true, true
+			if shapes.scratch[n] != nil {
+				e.c.usesSlice, e.c.usesNativeBigIntScratch = true, true
+			}
+			return code
+		}
+		if code := e.ordinaryVMCallPacketInvoke(n); code != "" {
+			return code
+		}
 		if code := e.sharedSliceCtor(n); code != "" {
 			return code
 		}
@@ -3332,6 +3519,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			return code
 		}
 		if code := e.emitJSONV1NumberedCall(n); code != "" { return code }
+		if out := e.emitBorrowedProcessSprintf(n); out != "" {
+			return out
+		}
 		if out := e.closedUTCCalendarCall(n); out != "" {
 			return out
 		}
@@ -3344,6 +3534,10 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if code := e.wallFixtureCall(n); code != "" {
 			return code
 		}
+		if code := e.emitClosedEncoderFallbackPanic(n); code != "" { return code }
+		if code := e.emitNativeBigIntScratchConsumer(n); code != "" { return code }
+		if code := e.emitClosedEncoderWriterCall(n); code != "" { return code }
+		if code := e.c.nativeCommandContext.emitCall(e, n); code != "" { return code }
 		if code := e.localContextCall(n); code != "" {
 			return code
 		}
@@ -3386,10 +3580,22 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if code := e.recursiveAnyCallbackCall(n); code != "" {
 			return code
 		}
+		if code := e.ordinaryBinaryAnyCall(n); code != "" {
+			return code
+		}
 		if p := e.c.closedLiteralCallables; p != nil {
 			if q := p.calls[n]; q != nil {
 				return e.object(q.binding, q.binding.Name()) + "()"
 			}
+		}
+		if code := e.emitOwnedEnvInvocation(n); code != "" {
+			return code
+		}
+		if code := e.invokeRetainedNumeric(n); code != "" {
+			return code
+		}
+		if code := e.invokeRetainedArity(n); code != "" {
+			return code
 		}
 		if code := e.invokeRetainedCallback(n); code != "" {
 			return code
@@ -3406,6 +3612,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			}
 		}
 		e.checkNamedPanicCall(n)
+		if out := e.emitClosedEncoderSnapshot(n); out != "" {
+			return out
+		}
 		if site := e.c.indexedSortSlices[n]; site != nil {
 			return e.emitIndexedSortSlice(n, site)
 		}
@@ -3436,24 +3645,6 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if out := e.emitPCGMethod(n); out != "" {
 			return out
 		}
-		if code := e.externalMathUnitCall(n); code != "" {
-			return code
-		}
-		if code := e.c.stockExternalStrings.renderCall(e, n); code != "" {
-			return code
-		}
-		if code := e.emitStockByteReplacerExample(n); code != "" {
-			return code
-		}
-		if code := e.emitNativeStockExpExample(n); code != "" {
-			return code
-		}
-		if code := e.c.nativeStockTrig.renderDirect(e, n); code != "" {
-			return code
-		}
-		if code := e.c.nativeStockIEEE.renderDirect(e, n); code != "" {
-			return code
-		}
 		if name := e.floatPredicate(n); name != "" {
 			return e.emitFloatPredicate(n, name)
 		}
@@ -3472,7 +3663,31 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if sliceClearCall(e.p, n) {
 			return e.emitSliceClear(n)
 		}
+		if code := e.externalMathUnitCall(n); code != "" {
+			return code
+		}
+		if code := e.c.stockExternalStrings.renderCall(e, n); code != "" {
+			return code
+		}
+		if code := e.emitStockByteReplacerExample(n); code != "" {
+			return code
+		}
+		if code := e.emitNativeStockExpExample(n); code != "" {
+			return code
+		}
+		if code := e.c.nativeStockTrig.renderDirect(e, n); code != "" {
+			return code
+		}
+		if code := e.c.nativeStockIEEE.renderDirect(e, n); code != "" {
+			return code
+		}
+		if bits := e.stockFloat64BitCast(n); bits != "" {
+			return e.emitStockFloat64BitCast(n, bits)
+		}
 		if builtin := extremumBuiltin(e.p, n); builtin != "" {
+			if t := floatExtremumType(e.p, n); t != nil {
+				return e.floatExtremum(n, builtin, t)
+			}
 			return e.integerExtremum(n, builtin)
 		}
 		if code := e.emitBytealgCall(n); code != "" {
@@ -3580,6 +3795,13 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if code := e.mapsEqualCall(n); code != "" {
 			return code
 		}
+		if code := e.emitClosedStartupUTF8(n); code != "" {
+			return code
+		}
+		if code := e.emitClosedStartupTrimPrefix(n); code != "" {
+			return code
+		}
+		if code := e.emitNativeObservedAtoiCall(n); code != "" { return code }
 		if code := e.emitDynamicDecimalAtoiCall(n); code != "" {
 			return code
 		}
@@ -3736,7 +3958,11 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						// header alive for the duration of the copy, after evaluating
 						// the destination once and before mutating its backing.
 						e.c.usesStringAppend = true
-						return "(" + host + ").append_borrowed_values((" + e.eval(n.Args[1], nil) + ").bytes()" + params + ")"
+						tail := e.eval(n.Args[1], nil)
+						if e.ordinaryJSONNumber(info.TypeOf(n.Args[1])) {
+							tail = "(" + tail + ").into_text()"
+						}
+						return "(" + host + ").append_borrowed_values((" + tail + ").bytes()" + params + ")"
 					}
 					tail := e.sliceType(info.TypeOf(n.Args[1]), n)
 					if tail == nil || !types.Identical(q.Elem(), tail.Elem()) {
@@ -4008,7 +4234,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						e.checkSiblingTrapOrder(n.Args, "math.Floor arguments mix calls with potentially trapping operands")
 						e.markFloat()
 						e.c.usesFloor = true
-						return "{ let _g_floor = " + e.eval(n.Args[0], types.Typ[types.Float64]) + "; if _g_floor == 0.0 || !_g_floor.is_finite() { _g_floor } else { _g_floor.floor() } }"
+						return exactStockUnaryFloatValue("Floor", e.eval(n.Args[0], types.Typ[types.Float64]))
 					case "strconv.FormatFloat":
 						return e.emitFixedFloatString(n)
 					case "reflect.DeepEqual":
@@ -4458,6 +4684,12 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						return "<" + e.valueType(info.TypeOf(n), n) + ">::new(" + initializer + ")"
 					}
 				case "panic":
+					if out := e.startupFmtNominalPanic(n); out != "" {
+						return out
+					}
+					if len(n.Args) == 1 && e.ordinaryJSONNumber(info.TypeOf(n.Args[0])) {
+						e.reject(n, "panic with a nominal json.Number payload is not lowered")
+					}
 					if out := e.immediateScalarStringPanic(n); out != "" {
 						return out
 					}
@@ -5275,10 +5507,14 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 }
 
 func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
+	if n, ok := s.(*ast.SelectStmt); ok {
+		if code := e.c.nativeCommandContext.emitSelect(e, n, ret); code != "" { return code }
+	}
 	if code := e.emitClosedScalarSwitch(s); code != "" {
 		return code
 	}
 	if s, ok := s.(*ast.AssignStmt); ok {
+		if code := e.emitNativeCLIFileBinding(s); code != "" { return code }
 		if clock := e.c.localSwitchClock; clock != nil {
 			if stamp := clock.decls[s]; stamp != nil { return "let " + e.object(stamp, stamp.Name()) + " = crate::go_local_switch_clock::Stamp::now();\n" }
 		}
@@ -5361,6 +5597,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return "return " + e.eval(n.Results[0], ret) + ";\n"
 	case *ast.ExprStmt:
+		if out := e.emitBorrowedProcessPrintf(n); out != "" {
+			return out
+		}
 		if code := e.emitStockTestShuffleStatement(n); code != "" {
 			return code
 		}
@@ -5482,6 +5721,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if q:=e.c.markerExample;q!=nil&&q.unit!=nil {
 			if code:=q.unit.emitBinding(e,n);code!="" {return code}
 		}
+		if out := e.liveLogicalInputBind(n); out != "" { return out }
 		if code := e.defineStockSectionOuter(n); code != "" {
 			return code
 		}
@@ -5792,7 +6032,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if ok && g.Tok == token.TYPE && (e.closedLocalTypeDefs(g) || e.lexicalIntegerTypeDecl(g)) {
 			return ""
 		}
-		if ok && g.Tok == token.TYPE && (e.test || e.sortLocalTypeDecl(g)) {
+		if ok && g.Tok == token.TYPE && (e.test || e.sortLocalTypeDecl(g) || e.closedEncoderSnapshotDecl(g)) {
 			return e.localTestRecords(g)
 		}
 		if !ok || g.Tok != token.VAR {
@@ -5873,6 +6113,7 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return b.String()
 	case *ast.IfStmt:
+		if code := e.emitNativeCLIFileClose(n); code != "" { return code }
 		if out := e.emitJSONV2DynamicIf(n); out != "" {
 			return out
 		}
@@ -6020,6 +6261,11 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		a := e.lhs(n.X)
 		return a + " = " + a + "." + m + "(1" + t + ");\n"
 	case *ast.BranchStmt:
+		if n.Tok == token.GOTO {
+			if code := e.lexicalGotoBranch(n); code != "" {
+				return code
+			}
+		}
 		return e.loopBranch(n)
 	case *ast.EmptyStmt:
 		return ""
@@ -6030,6 +6276,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 func (e Emitter) seq(stmts []ast.Stmt, ret types.Type) string {
 	if p := e.forwardLocalLabels; p != nil && p.matchesBody(stmts) {
 		return e.emitForwardLocalLabels(p, ret)
+	}
+	if code, ok := e.lexicalGotoSequence(stmts, ret); ok {
+		return code
 	}
 	var b strings.Builder
 	for i, s := range stmts {
@@ -6077,6 +6326,9 @@ func (e Emitter) receiverType(t types.Type, where ast.Node) string {
 }
 func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Selection) string {
 	if code := e.sharedSliceMethod(n, sel); code != "" {
+		return code
+	}
+	if code := e.ownedPullCall(n, sel); code != "" {
 		return code
 	}
 	if code := e.ordinaryJSONNumberMethod(n, sel, m); code != "" {
@@ -6178,6 +6430,20 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	if code := e.embeddedBuilderMethod(f); code != "" {
 		return code, false
 	}
+	if ready := e.liveLogicalFrontend(); ready != nil {
+		if code := ready.renderHolderFactory(e, f); code != "" {
+			return code, true
+		}
+		if f == ready.contents {
+			return "", false
+		}
+	}
+	if code := e.emitOrdinaryVMFactory(f); code != "" {
+		return code, true
+	}
+	if code, ok := e.closedEncoderPreviewBody(f); ok {
+		return code, f.Recv == nil
+	}
 	if code,ok:=e.renderHTTP1Function(f);ok { return code,true }
 	if p := e.c.fixedCPUPool; p != nil {
 		if f == p.runDecl { return p.render(e.c), true }
@@ -6230,6 +6496,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	if q := e.c.markerExample; e.test && q != nil && q.external == e.p && q.root == f {
 		return "#[test]\nfn " + e.c.readableName(fn, f.Name.Name) + "() {\n" +
 			q.render(e, e.c.testExamples[fn]) + "}\n", false
+	}
+	e.reflectMetadataBody = nil
+	if q := e.readOnlyReflectPackage(); q != nil {
+		e.reflectMetadataBody = q.bodies[f]
 	}
 	if code := e.emitStockBigIntExample(f, fn); code != "" {
 		return code, false
@@ -6336,7 +6606,8 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 			}
 		}
 	}
-	if namedResultDefer == nil && e.namedErrorDefer == nil && e.exampleStreamClosePlan == nil && (e.c.plainStringRecover == nil || e.c.plainStringRecover.main != f) {
+	liveReceiverDefer := e.liveReceiverDeferPlan(f)
+	if namedResultDefer == nil && e.namedErrorDefer == nil && liveReceiverDefer == nil && e.exampleStreamClosePlan == nil && (e.c.plainStringRecover == nil || e.c.plainStringRecover.main != f) {
 		e.staticDefers = e.planStaticDefers(f, sig)
 		if !e.staticDefers {
 			e.typedRecover = e.planTypedRecover(f, sig)
@@ -6424,6 +6695,14 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		for i := 0; i < sig.Params().Len(); i++ {
 			v := sig.Params().At(i)
 			if v.Name() == "" || v.Name() == "_" {
+				if arg := e.retainedArityDiscardedParameter(fn, v, f); arg != "" {
+					args = append(args, arg)
+					continue
+				}
+				if arg := e.ordinaryVMCallDeclaration(fn, v, f); arg != "" {
+					args = append(args, arg)
+					continue
+				}
 				if e.stockCopyValueUnusedParameter(f, v) {
 					args = append(args, fmt.Sprintf("_g_copy_unused_arg_%d: %s", i, e.valueType(v.Type(), f)))
 					continue
@@ -6446,6 +6725,14 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 					args = append(args, name(v.Name())+": "+rust)
 					continue
 				}
+			}
+			if q := e.reflectMetadataBody; q != nil && q.param == v {
+				args = append(args, e.object(v, v.Name())+": crate::go_reflect_metadata::Record")
+				continue
+			}
+			if rust := e.ordinaryBinaryAnyParam(v, f); rust != "" {
+				args = append(args, e.object(v, v.Name())+": "+rust)
+				continue
 			}
 			if e.c.recursiveAnyCallbackParams[v] {
 				args = append(args, "mut "+name(v.Name())+": "+recursiveAnyCallbackRustType)
@@ -6556,10 +6843,15 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		code = e.emitNamedResultDefer(namedResultDefer)
 	} else if e.namedErrorDefer != nil {
 		code = e.emitNamedErrorDefer(f, e.namedErrorDefer, rt)
+	} else if liveReceiverDefer != nil {
+		code = e.emitLiveReceiverDefer(f.Body, liveReceiverDefer, rt)
 	} else if p := e.c.nativeTestTemp; isTest && p != nil && p.bodies[f] != "" {
 		code = p.bodies[f]
 	} else {
-		code = e.seq(f.Body.List, rt) + terminalSwitchTail(f.Body, rt != nil)
+		code = e.emitLexicalLoopRestart(f.Body, rt)
+		if code == "" {
+			code = e.seq(f.Body.List, rt) + terminalSwitchTail(f.Body, rt != nil)
+		}
 	}
 	if p := e.c.plainStringRecover; p != nil && p.main == f {
 		code = e.plainStringRecoverBody(code, p)
@@ -6653,6 +6945,7 @@ func (c *Compiler) emit() {
 	c.collectOrdinaryRetainedOptions()
 	c.collectJSONV1NumberedClosedSources()
 	c.collectOrdinaryJSONInt64Calls()
+	c.collectOrdinaryJSONFloat64Calls()
 	c.collectJSONV2Buffers()
 	c.collectNativeBufioGraph()
 	c.collectNativeBufioReadFrom()
@@ -6716,6 +7009,7 @@ func (c *Compiler) emit() {
 	c.collectItoaOrder()
 	c.collectBinary32Order()
 	c.collectIntegerExtremumOrder()
+	c.collectFloatExtremumOrder()
 	c.collectBitsRotateOrder()
 	c.collectNativeRotate32Source()
 	c.collectFixedFieldBitwiseOrder()
@@ -6799,6 +7093,7 @@ func (c *Compiler) emit() {
 	c.collectStoredStringBytes()
 	c.collectReturnedFormatBytes()
 	c.collectByteBufferViews()
+	c.collectPrivateByteBufferFields()
 	c.collectLocalTestBufferContents()
 	c.collectInitialByteBufferGrow(false)
 	c.collectCopyBuffer()
@@ -6827,6 +7122,7 @@ func (c *Compiler) emit() {
 	c.collectClosedRecordErrors()
 	c.collectBase64Calls()
 	c.collectClosedLiteralStringTables()
+	c.verifyWholeExternalLiteralStartup()
 	c.collectIndexedByteReads()
 	c.collectPrivateByteAppends()
 	c.collectDefaultByteSpreads()
@@ -6918,6 +7214,7 @@ func (c *Compiler) emit() {
 	top.WriteString("#![allow(dead_code, unused_parens, unused_labels, non_snake_case, non_upper_case_globals, unreachable_code)]\npub mod go_string;\n")
 	c.files["src/go_string.rs"] = []byte(goStringRuntime + goQuoteRuntime + printTable())
 	top.WriteString(c.emitLocalContext())
+	top.WriteString(c.nativeCommandContext.emitRuntime(c))
 	c.emitStaticEmbed(&top)
 	c.emitNativeFlagCommand(&top)
 	if c.pushSeqGraph() {
@@ -6951,6 +7248,7 @@ func (c *Compiler) emit() {
 		top.WriteString("pub mod go_closed_any;\n")
 		c.files["src/go_closed_any.rs"] = c.ordinaryAnyRuntime()
 	}
+	c.emitOrdinaryOwnedPull(&top)
 	c.emitNativeEpoch(&top)
 	c.emitClosedUTCCalendar(&top)
 	c.emitWallCalendarFixtures(&top)
@@ -7288,11 +7586,19 @@ func (c *Compiler) emit() {
 							if p := c.http1Static; p != nil && p.imports[im] { continue }
 							if p := c.nativeMutex; p != nil && p.imports[im] { continue }
 							if p := c.terminalExit; p != nil && p.imports[im] { continue }
-							if c.jsonV1StdinImports[im] { continue }
+							if c.jsonV1StdinImports[im] || c.borrowedProcessImport(im) { continue }
+							if !test && (c.nativeCommandContext.ownsImport(c, p, f, im) ||
+								c.liveLogicalInput.ownsJSONBinding(p, f, im) || c.liveLogicalInput.ownsRawBufioBinding(p, f, im)) { continue }
 							if p := c.stockOSExpand; p != nil && p.imports[im] { continue }
 							if p := c.terminalStringPanic; p != nil && p.imports[im] { continue }
 							if c.stockDurationImports[im] { continue }
 							if p := c.stockBigIntExample; p != nil && p.imports[im] { continue }
+							if metadata := e.readOnlyReflectPackage(); metadata != nil && metadata.imports[im] == f {
+								continue
+							}
+							if !test && c.closedPackageInit != nil && c.nativeBigInt.checkedImport(p, f, im) {
+								continue
+							}
 							if p := c.hexDecodeString; p != nil && p.imports[im] { continue }
 							if p := c.regexpQuoteMeta; p != nil && p.imports[im] { continue }
 							if p := c.jsonV2Buffer; p != nil && p.imports[im] { continue }
@@ -7421,6 +7727,10 @@ func (c *Compiler) emit() {
 									body.WriteString("pub(crate) use crate::go_public_generic::Ordered as "+name(a.Name.Name)+";\n")
 									internalNames = append(internalNames, name(a.Name.Name))
 								}
+								continue
+							}
+							if e.hasClosedEncoderPreviewType(p.Info.Defs[a.Name].Type()) {
+								body.WriteString("// Closed original Preview writer is represented by the checked native adapter.\n")
 								continue
 							}
 							body.WriteString(e.structDecl(a))
@@ -7606,6 +7916,11 @@ func (c *Compiler) emit() {
 			if !captured && c.markerSource != nil {
 				raw, captured = c.markerSource.logical[abs]
 			}
+			if s := c.externalSource; s != nil {
+				if bytes, present := s.raw[abs]; present {
+					raw, captured = bytes, true
+				}
+			}
 			if !captured && c.parsedOriginalInputs != nil {
 				fail("original-source", "missing captured Go input: "+abs)
 			}
@@ -7667,7 +7982,7 @@ func (c *Compiler) emit() {
 		if c.usesTerminalTextPanic {
 			top.WriteString("mod go_terminal_text_panic;\n")
 			fmt.Fprintf(&top, "fn main() { crate::go_terminal_text_panic::run(%s); }\n", commandEntry)
-			c.files["src/go_terminal_text_panic.rs"] = []byte(terminalTextPanicRuntime)
+			c.files["src/go_terminal_text_panic.rs"] = c.terminalTextPanicForProgram()
 		} else if commandEntry != "" {
 			fmt.Fprintf(&top, "fn main() { %s(); }\n", commandEntry)
 		}
@@ -7785,6 +8100,9 @@ func (c *Compiler) emit() {
 	c.emitJSONV2Buffer(&top)
 	c.emitJSONV1RecordRuntime(&top)
 	c.emitStockOSExpand(&top)
+	c.emitBorrowedProcessModule(&top)
+	c.emitClosedEncoderRuntime(&top)
+	c.emitReadOnlyReflectMetadataRuntime(&top)
 	c.emitTaggedErrorRuntime(&top)
 	c.emitRetainedCallbackModule(&top)
 	c.emitBase64Runtime(&top)
@@ -7920,7 +8238,15 @@ func (c *Compiler) emit() {
 		top.WriteString("mod go_fixed_output;\n")
 		c.files["src/go_fixed_output.rs"] = []byte(advancedNativeFormatRuntime)
 	}
-	if c.usesStockBigInt {
+	if c.usesNativeBigInt {
+		if c.nativeBigIntGoRoot == "" {
+			fail("native-big-int", "production Int provider has no authenticated Go source root")
+		}
+		c.sealWriterSpareProfile("native ordinary math/big.Int", c.nativeBigIntGoRoot,
+			"go2rust-native-big-int.json", nativeBigIntGoSources)
+		top.WriteString("mod go_big_int;\n")
+		c.files["src/go_big_int.rs"] = []byte(nativeBigIntProductionRuntime(c.usesNativeBigIntScratch))
+	} else if c.usesStockBigInt {
 		top.WriteString("#[cfg(test)] mod go_big_int;\n")
 		c.files["src/go_big_int.rs"] = []byte(stockBigIntRuntime)
 	}
@@ -8157,8 +8483,17 @@ func (c *Compiler) emit() {
 	if c.http1Static != nil {
 		c.files["Cargo.toml"],c.files["Cargo.lock"]=http1StaticCargo,http1StaticLock
 	}
-	if c.usesStockBigInt {
+	if c.usesNativeBigInt {
+		manifest, lock, ok := nativeBigIntProductionCargo(c.files["Cargo.toml"])
+		if !ok {
+			fail("native-big-int", "production Int dependencies require the ordinary locked package manifest")
+		}
+		c.files["Cargo.toml"], c.files["Cargo.lock"] = manifest, lock
+	} else if c.usesStockBigInt {
 		c.files["Cargo.toml"], c.files["Cargo.lock"] = []byte(stockBigIntCargo), []byte(stockBigIntLock)
+	}
+	if c.usesNativeSHA256 && c.usesNativeBigInt {
+		fail("unsupported", "the selected SHA-256 provider cannot replace the pinned native Int Cargo provider")
 	}
 	c.emitNativeSHA256Cargo()
 	c.emitStockCopyFastPathWitnessCargo()
@@ -8185,6 +8520,11 @@ func (c *Compiler) emit() {
 		fail("manifest", err.Error())
 	}
 	c.files["go2rust-manifest.json"] = append(data, '\n')
+	if s := c.externalSource; s != nil {
+		s.checkExtracted()
+		externalCheckApp(c.root, s.pin)
+		c.files["go2rust-external-source.json"] = s.receipt
+	}
 	c.writeReadableLayout()
 }
 func (c *Compiler) publish(out, mode string) error {

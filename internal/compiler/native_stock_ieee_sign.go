@@ -73,16 +73,35 @@ func (q *nativeIEEESignProof) hasKnownSign(x ast.Expr, budget int) bool {
 			return q.hasKnownSign(d.expr, budget-1)
 		}
 	}
+	if u, ok := x.(*ast.UnaryExpr); ok && (u.Op == token.ADD || u.Op == token.SUB) &&
+		types.Identical(p.Info.TypeOf(u), types.Typ[types.Float64]) &&
+		types.Identical(p.Info.TypeOf(u.X), types.Typ[types.Float64]) {
+		// For the selected Go amd64 binary64 path, unary minus is a
+		// sign-bit XOR. Rust's unary minus is also a bitwise operation.
+		// This does not prove the result of a binary arithmetic operand.
+		return q.hasKnownSign(u.X, budget-1)
+	}
 	call, _ := x.(*ast.CallExpr)
-	if call == nil {
+	if call == nil || call.Ellipsis.IsValid() {
 		return false
 	}
 	if q.e.floatPredicate(call) == "NaN" {
 		return true
 	}
 	f := q.e.c.standardImportedFunc(p, call)
-	return f != nil && f.Pkg().Path() == "math" && f.Name() == "Inf" && f.Pkg().Scope().Lookup("Inf") == f &&
-		!call.Ellipsis.IsValid() && len(call.Args) == 1 && nativeStockMathExistingDirect(f)
+	if f == nil || f.Pkg().Path() != "math" || f.Pkg().Scope().Lookup(f.Name()) != f {
+		return false
+	}
+	switch f.Name() {
+	case "Inf":
+		return len(call.Args) == 1 && nativeStockMathExistingDirect(f)
+	case "Copysign":
+		_, arity := ordinaryFloat64Callable(f.Type())
+		// This exact native operation copies only the second sign, not
+		// the first sign or any bits from a prior arithmetic expression.
+		return arity == 2 && len(call.Args) == 2 && q.hasKnownSign(call.Args[1], budget-1)
+	}
+	return false
 }
 
 func (q *nativeIEEESignProof) variable(x ast.Expr, definition bool) *types.Var {

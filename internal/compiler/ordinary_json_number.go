@@ -77,6 +77,9 @@ func (e Emitter) ordinaryJSONNumberMethod(n *ast.CallExpr, sel *ast.SelectorExpr
 	if f.Name() == "Int64" {
 		return e.emitOrdinaryJSONInt64(n, sel)
 	}
+	if f.Name() == "Float64" && e.c.ordinaryJSONFloat64Calls[n] {
+		return e.emitOrdinaryJSONFloat64(n, sel)
+	}
 	if f.Name() != "String" {
 		e.reject(n, "only exact json.Number.String and checked Int64 are lowered for recursive data")
 	}

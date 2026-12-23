@@ -57,13 +57,12 @@ func TestPinnedOriginalCaptureUsesSelectedModuleIdentity(t *testing.T) {
 	// different comments or unrelated checksums without changing the
 	// selected typed package identity.
 	row := func(path, moduleRoot string, main, dep bool) []byte {
-		p := GoPackage{ImportPath: path, Dir: dir, DepOnly: dep}
-		p.Module = &struct {
-			Main      bool
-			Dir       string
-			GoVersion string
-		}{Main: main, Dir: moduleRoot, GoVersion: "1.26.0"}
-		data, err := json.Marshal(p)
+		// Exercise the input's ordinary go list JSON shape, without
+		// coupling this source-identity test to a duplicate anonymous module struct.
+		data, err := json.Marshal(map[string]any{
+			"ImportPath": path, "Dir": dir, "DepOnly": dep,
+			"Module": map[string]any{"Main": main, "Dir": moduleRoot, "GoVersion": "1.26.0"},
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
