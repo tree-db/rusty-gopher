@@ -39,6 +39,10 @@ TRACKED_HELPERS = (
 )
 CAP = 2 * 1024 * 1024
 RUST_TOOLCHAIN = "1.93.1-x86_64-unknown-linux-gnu"
+TYPED_PROBES = (
+    "TestPinnedZyedidiaMapsetSharesTheOriginalExpMapBacking",
+    "TestPinnedMapsetOriginalExampleLoaderAndPhysicalDependency",
+)
 
 
 def sha(data):
@@ -333,6 +337,26 @@ def replay(comp, donor, evidence):
             put(evidence / "external-notices", leaf, raw)
         assert all((source / name).read_bytes() == raw for name, raw in src.items())
         archive_project(evidence/"generated", frozen)
+        # These are separate tagged compiler/type checks, not additional
+        # original upstream tests. Reuse the exact authenticated Go inputs
+        # and private offline cache before removing them.
+        maps_source = dependency_dir / "maps" / "maps.go"
+        probe_env = env | {
+            "GO2RUST_PINNED_ZYEDIDIA_MAPSET_GO": str(source/"mapset/set.go"),
+            "GO2RUST_PINNED_ZYEDIDIA_MAPSET_TEST": str(source/"mapset/set_test.go"),
+            "GO2RUST_PINNED_EXP_MAPS_GO": str(maps_source),
+            "GO2RUST_PINNED_ZYEDIDIA_GENERIC_ROOT": str(source),
+            "GO2RUST_PINNED_EXP_MAPS_MODULE_RECEIPT": str(PIN),
+        }
+        probes, err = command("tagged-compiler-probes", ["go", "test", "-mod=readonly", "-count=1",
+                              "-tags=rg_original_marker_mapset", "-run", "^(" + "|".join(TYPED_PROBES) + ")$",
+                              "-json", "./internal/compiler"], ROOT, probe_env, timeout=120)
+        events = [json.loads(line) for line in probes.splitlines()]
+        assert not err and not any(e["Action"] in ("fail", "skip") for e in events)
+        for action in ("run", "pass"):
+            assert sorted(e["Test"] for e in events if e["Action"] == action and "Test" in e) == sorted(TYPED_PROBES)
+        assert all((source/name).read_bytes() == raw for name, raw in src.items())
+        assert sha(maps_source.read_bytes()) == pin["package_files_sha256"]["maps.go"]
         # Go extracts modules into read-only directories. The pinned Go
         # clean command knows how to remove those; scope it to this private
         # cache without altering the real checkout or the module inputs.
@@ -365,6 +389,7 @@ def replay(comp, donor, evidence):
                                   "physically_linked": [x.as_posix() for x in paths]}
         dump(evidence, "receipt.json", {"scope": "native normalized original Mapset Example and linked Go-free Rust; no other roots",
              "original": ["Example"], "other_original_tests_not_run": ["TestCrossCheck", "TestOf"],
+             "tagged_compiler_checks": list(TYPED_PROBES),
              "rust": rust_rows, "external_maps_source_emitted": True})
 
 
