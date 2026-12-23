@@ -108,6 +108,10 @@ func floorOnly(values []int) int { return int(stock.Floor(float64(values[0]))) }
 func floorIsolated(values []int, d int) int { return floorOnly(values) + 10/d }
 func floorOverMod(values []int) int { return int(stock.Floor(stock.Mod(float64(values[0]), 2))) }
 func floorConnected(values []int, d int) int { return floorOverMod(values) + 10/d }
+func absOnly(values []int) int { return int(stock.Abs(float64(values[0]))) }
+func absIsolated(values []int, d int) int { return absOnly(values) + 10/d }
+func absOverFMA(values []int) int { return int(stock.Abs(stock.FMA(float64(values[0]), 2, 3))) }
+func absConnected(values []int, d int) int { return absOverFMA(values) + 10/d }
 func connected(values []int, d int) int { return relay(values) + 10/d }
 func unresolved(callback func() int, d int) int { return callback() + 10/d }
 func direct(values []int, d int) float64 {
@@ -133,20 +137,12 @@ func direct(values []int, d int) float64 {
 	c := &Compiler{fs: fs, pkgs: map[string]*Package{path: owner}, standardMathPredicates: true,
 		heapProfileName: heapMode, heapGoRoot: runtime.GOROOT()}
 	c.collectNativeStockModFMA()
-	if c.nativeStockModFMA == nil || len(c.nativeStockModFMA.calls) != 3 {
+	if c.nativeStockModFMA == nil || len(c.nativeStockModFMA.calls) != 4 {
 		t.Fatal("real collected FMA/Mod starting sites were not present")
 	}
 	e := Emitter{c: c, p: owner}
 	q := c.nativeStockModFMA
 	stock := pkg.Imports()[0]
-	floor := stock.Scope().Lookup("Floor").(*types.Func)
-	floorBody := file.Decls[5].(*ast.FuncDecl).Body
-	floorCall := floorBody.List[0].(*ast.ReturnStmt).Results[0].(*ast.CallExpr).Args[0].(*ast.CallExpr)
-	if !q.exactStockFloorLeaf(e, floorCall, floor) ||
-		q.exactStockFloorLeaf(e, floorCall, types.NewFunc(floor.Pos(), stock, "Floor", floor.Type().(*types.Signature))) ||
-		q.exactStockFloorLeaf(e, &ast.CallExpr{Fun: floorCall.Fun, Args: floorCall.Args, Ellipsis: floorCall.Pos()}, floor) {
-		t.Fatal("the no-reentry proof must bind the existing scalar stock Floor only")
-	}
 	run := func(f func()) (detail any) {
 		defer func() { detail = recover() }()
 		f()
@@ -158,7 +154,20 @@ func direct(values []int, d int) float64 {
 			continue
 		}
 		switch d.Name.Name {
-		case "isolated", "floorIsolated":
+		case "floorOnly", "absOnly":
+			name := "Floor"
+			if d.Name.Name == "absOnly" {
+				name = "Abs"
+			}
+			fn := stock.Scope().Lookup(name).(*types.Func)
+			body := d.Body.List[0].(*ast.ReturnStmt).Results[0].(*ast.CallExpr)
+			call := body.Args[0].(*ast.CallExpr)
+			if !q.exactStockFloatLeaf(e, call, fn) ||
+				q.exactStockFloatLeaf(e, call, types.NewFunc(fn.Pos(), stock, name, fn.Type().(*types.Signature))) ||
+				q.exactStockFloatLeaf(e, &ast.CallExpr{Fun: call.Fun, Args: call.Args, Ellipsis: call.Pos()}, fn) {
+				t.Fatalf("wrong typed no-reentry proof for %s", name)
+			}
+		case "isolated", "floorIsolated", "absIsolated":
 			// This old graph-wide gate used to reject even these inputs.
 			expr := d.Body.List[0].(*ast.ReturnStmt).Results[0].(*ast.BinaryExpr)
 			_, effect := e.orderCallKind(expr.X.(*ast.CallExpr))
@@ -168,7 +177,7 @@ func direct(values []int, d int) float64 {
 			if v := run(func() { e.checkMapOrder(d.Body) }); v != nil {
 				t.Fatalf("disjoint sibling rejected: %#v", v)
 			}
-		case "connected", "floorConnected", "unresolved", "direct":
+		case "connected", "floorConnected", "absConnected", "unresolved", "direct":
 			reject, ok := run(func() {
 				if d.Name.Name == "direct" {
 					call := d.Body.List[0].(*ast.ReturnStmt).Results[0].(*ast.CallExpr)

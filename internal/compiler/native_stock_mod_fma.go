@@ -89,7 +89,7 @@ func (q *preparedNativeStockModFMA) unknownMayReachOrder(e Emitter, call *ast.Ca
 	if _, direct := q.direct(e.c, e.p, call); direct {
 		return true
 	}
-	if q.exactStockFloorLeaf(e, call, fn) {
+	if q.exactStockFloatLeaf(e, call, fn) {
 		return false // this exact Rust lowering executes no Go code; still walk the argument
 	}
 	if q != nil && e.p != nil && e.production() && q.closedProductionLocals[call] == e.p {
@@ -98,14 +98,18 @@ func (q *preparedNativeStockModFMA) unknownMayReachOrder(e Emitter, call *ast.Ca
 	return !e.stockCallCannotReenterGo(call, fn)
 }
 
-// Only the existing direct scalar Floor lowering is proved non-reentrant.
-// Unlike a general "math" exception, this cannot weaken the checked
-// direct adapter or clear any nested call in Floor's operand.
-func (q *preparedNativeStockModFMA) exactStockFloorLeaf(e Emitter, call *ast.CallExpr, fn *types.Func) bool {
+// Only these existing direct scalar Rust lowerings are proved non-reentrant.
+// Do not infer a whole math-package exception or clear calls in their operands.
+func (q *preparedNativeStockModFMA) exactStockFloatLeaf(e Emitter, call *ast.CallExpr, fn *types.Func) bool {
 	if q == nil || e.c == nil || e.p == nil || q.compiler != e.c || q.stock == nil ||
-		e.c.pkgs["math"] != nil || fn == nil || fn.Pkg() != q.stock || fn.Name() != "Floor" ||
-		q.stock.Scope().Lookup("Floor") != fn || call == nil || call.Ellipsis.IsValid() ||
+		e.c.pkgs["math"] != nil || fn == nil || fn.Pkg() != q.stock ||
+		q.stock.Scope().Lookup(fn.Name()) != fn || call == nil || call.Ellipsis.IsValid() ||
 		len(call.Args) != 1 || e.c.standardImportedFunc(e.p, call) != fn {
+		return false
+	}
+	switch fn.Name() {
+	case "Floor", "Abs":
+	default:
 		return false
 	}
 	sig, _ := fn.Type().(*types.Signature)
