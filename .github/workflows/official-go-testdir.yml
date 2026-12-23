@@ -20,6 +20,7 @@ on:
       - 'scripts/verify/verify-immediate-scalar-closure-custody.py'
       - 'scripts/verify/verify-stock-immediate-fresh-receiver.py'
       - 'scripts/verify/check-official-closure2-receipt.py'
+      - 'scripts/verify/verify-official-bug191-rundir.py'
       - 'scripts/verify/verify-stock-effectful-byte-case-iife.py'
       - 'scripts/verify/verify-stock-deferprint.py'
       - 'scripts/verify/verify-facette-natsort-original.py'
@@ -121,6 +122,10 @@ on:
         default: false
       stock_json_v1_record_stream:
         description: Replay unchanged encoding/json.ExampleDecoder and separate live refill/Unicode witness
+        type: boolean
+        default: false
+      stock_bug191_init:
+        description: Replay unchanged Bug191 startup and a separate eager aggregate witness
         type: boolean
         default: false
 permissions:
@@ -1437,7 +1442,7 @@ jobs:
           if-no-files-found: error
       - name: Qualify unchanged encoding/json.ExampleDecoder and separate live refill/Unicode witness
         id: qualify_stock_json_v1_record_stream
-        if: ${{ !cancelled() && ((github.event_name == 'pull_request' && (github.head_ref == 'coverage/stock-json-v1-record-stream' || github.head_ref == 'coverage/gojq-v1-use-number-live') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_json_v1_record_stream)) }}
+        if: ${{ !cancelled() && ((github.event_name == 'pull_request' && (github.head_ref == 'coverage/stock-json-v1-record-stream' || github.head_ref == 'coverage/gojq-v1-use-number-live' || github.head_ref == 'coverage/gojq-v1-use-number-int64') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_json_v1_record_stream)) }}
         timeout-minutes: 6
         shell: bash
         run: |
@@ -1646,6 +1651,45 @@ jobs:
         with:
           name: official-stock-bug355-callable-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/official-stock-bug355-callable/
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Qualify unchanged Bug191 startup and a separate eager aggregate witness
+        id: qualify_official_bug191_rundir
+        if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.stock_bug191_init) || (github.event_name == 'pull_request' && (github.head_ref == 'coverage/official-bug191-explicit-scalar-init' || github.head_ref == 'coverage/qualify-original-natsort-and-higherorder') && github.event.pull_request.head.repo.full_name == github.repository)) }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/official-stock-bug191-rundir"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -m 700 -- "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" ]]
+          compiler_sha=unavailable
+          if [[ -f "$compiler" && -x "$compiler" && ! -L "$compiler" ]]; then
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d' ' -f1)"
+          fi
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" >"$evidence/provenance.txt"
+          printf '%s  %s\n' 'eead9ef00df295e6c84719d577393a6cdaaba7504a83bf9eee358d2b22f027e7' 'scripts/verify/verify-official-bug191-rundir.py' | sha256sum --strict --check
+          rc=0
+          if [[ "$compiler_sha" != unavailable ]]; then
+            timeout --signal=TERM --kill-after=5s 240s python3 -IB \
+              scripts/verify/verify-official-bug191-rundir.py "$compiler" "$evidence/replay" || rc=$?
+          else
+            printf '%s\n' 'Official compiler unavailable; no bug191 replay attempted.' >"$evidence/blocked.txt"
+            rc=1
+          fi
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          exit "$rc"
+      - name: Archive bounded original Bug191 startup receipts
+        if: ${{ !cancelled() && (steps.qualify_official_bug191_rundir.outcome == 'success' || steps.qualify_official_bug191_rundir.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-bug191-rundir-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-stock-bug191-rundir/
           retention-days: 14
           if-no-files-found: error
 

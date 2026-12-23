@@ -3,6 +3,7 @@ package compiler
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 	"strings"
 )
@@ -54,10 +55,67 @@ func (e Emitter) ordinaryAnyGuardedReturn(plan *ordinaryAnySwitch, arm *ordinary
 	return found
 }
 
+// A mixed graph shares one runtime enum. Prove a locally boxed argument
+// cannot have come from a recursive collection (including via a captured
+// binding or an address-taken alias). This does not infer a restriction
+// from a package name or from that package's other switches.
+func (e Emitter) ordinaryAnyFmtScalarLocal(expr ast.Expr) bool {
+	id, ok := ast.Unparen(expr).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	v, ok := e.p.Info.ObjectOf(id).(*types.Var)
+	if !ok || v.Pkg() != e.p.Type || v.Parent() == nil || v.Parent() == e.p.Type.Scope() || e.slots[v] {
+		return false
+	}
+	definedAt := e.c.fs.File(v.Pos())
+	if definedAt == nil {
+		return false
+	}
+	checked := e.p.Info
+	isUse := func(x ast.Expr) bool {
+		id, _ := ast.Unparen(x).(*ast.Ident)
+		return id != nil && checked.ObjectOf(id) == v
+	}
+	var scalar, otherWrite bool
+	for _, file := range e.p.Files {
+		if e.c.fs.File(file.Pos()) != definedAt {
+			continue
+		}
+		ast.Inspect(file, func(node ast.Node) bool {
+			switch n := node.(type) {
+			case *ast.ValueSpec:
+				if len(n.Names) != 1 || checked.Defs[n.Names[0]] != v || len(n.Values) > 1 {
+					break
+				}
+				if len(n.Values) == 0 || e.nilLiteral(n.Values[0]) {
+					scalar = true
+				} else if t := checked.TypeOf(n.Values[0]); t != nil {
+					scalar = recursiveAnyScalarTag(types.Default(t)) != ""
+				}
+			case *ast.AssignStmt:
+				for _, place := range n.Lhs {
+					otherWrite = otherWrite || isUse(place)
+				}
+			case *ast.RangeStmt:
+				if n.Tok == token.ASSIGN {
+					otherWrite = otherWrite || isUse(n.Key) || isUse(n.Value)
+				}
+			case *ast.UnaryExpr:
+				if n.Op == token.AND {
+					otherWrite = otherWrite || isUse(n.X)
+				}
+			}
+			return !otherWrite
+		})
+	}
+	return scalar && !otherWrite
+}
+
 func (e Emitter) ordinaryAnyFmtCall(n *ast.CallExpr, operation string) bool {
-	// The existing renderer has only scalar tags and cannot safely print
-	// recursively boxed backing (including cyclic Go values).
-	if e.c.recursiveScalarAny || len(e.c.ordinaryAnyCollectionPackages) != 0 || !e.c.ordinaryAnyPackages[e.p.Type] ||
+	// Match only the exact typed call; argument proof is done at emission.
+	// A guarded scalar assertion must be recognized even in a mixed graph.
+	if e.c.recursiveScalarAny || !e.c.ordinaryAnyPackages[e.p.Type] ||
 		n.Ellipsis.IsValid() || len(n.Args) == 0 || len(n.Args) > 32 {
 		return false
 	}
@@ -85,10 +143,14 @@ func (e Emitter) ordinaryAnyFmt(n *ast.CallExpr, operation string) string {
 	if !e.ordinaryAnyFmtCall(n, operation) {
 		return ""
 	}
+	mixed := len(e.c.ordinaryAnyCollectionPackages) != 0
 	tagged := false
 	for _, a := range n.Args {
 		t := e.p.Info.TypeOf(a)
 		if e.ordinaryAnyType(t) {
+			if mixed && !e.ordinaryAnyFmtScalarLocal(a) {
+				return ""
+			}
 			tagged = true
 		} else if !e.nilLiteral(a) && (t == nil || recursiveAnyScalarTag(types.Default(t)) == "") {
 			return ""
@@ -121,6 +183,9 @@ func (e Emitter) ordinaryAnyFmt(n *ast.CallExpr, operation string) string {
 				render = "false, { let mut bytes=Vec::new(); crate::go_string::append_go_shortest_f64(&mut bytes,value); crate::go_string::Str::new(&bytes) }"
 			}
 			fmt.Fprintf(&out, "%s::%s(value) => (%s),", ordinaryAnyRustType, v.name, render)
+		}
+		if mixed {
+			out.WriteString("_ => unreachable!(\"checked scalar formatting value\"),")
 		}
 		out.WriteString("}; ")
 	}

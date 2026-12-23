@@ -17,6 +17,7 @@ type jsonV1NumberedSource struct {
 	mode         *ast.CallExpr
 	decode       map[*ast.CallExpr]*types.Var
 	pullClosures map[*ast.FuncLit]*types.Var
+	stdin        bool
 }
 
 func jsonV1NumberedPackageCall(info *types.Info, call *ast.CallExpr, path, name string) *types.Func {
@@ -376,6 +377,7 @@ func (c *Compiler) collectJSONV1NumberedClosedSources() {
 			if strings.HasSuffix(c.fs.PositionFor(file.Pos(), false).Filename, "_test.go") {
 				continue
 			}
+			var livePlans []*jsonV1NumberedSource
 			for _, decl := range file.Decls {
 				f, _ := decl.(*ast.FuncDecl)
 				if f == nil || f.Body == nil || f.Recv != nil || f.Type.TypeParams != nil || f.Name.Name == "init" {
@@ -383,23 +385,32 @@ func (c *Compiler) collectJSONV1NumberedClosedSources() {
 				}
 				for i := range f.Body.List {
 					plan := planJSONV1NumberedSource(p.Info, f.Body, i)
-					if !jsonV1NumberedClosedMemory(p.Info, plan) || len(plan.pullClosures) != 0 {
+					if plan == nil || len(plan.pullClosures) != 0 {
 						continue
 					}
-					if c.jsonV1NumberedSites == nil {
-						c.jsonV1NumberedSites = make(map[*ast.CallExpr]jsonV1NumberedSite)
-					}
-					c.jsonV1NumberedSites[plan.constructor] = jsonV1NumberedSite{plan, jsonV1NumberConstructor}
-					c.jsonV1NumberedSites[plan.mode] = jsonV1NumberedSite{plan, jsonV1NumberMode}
-					for call := range plan.decode {
-						c.jsonV1NumberedSites[call] = jsonV1NumberedSite{plan, jsonV1NumberDecode}
+					if jsonV1NumberedClosedMemory(p.Info, plan) {
+						c.installJSONV1NumberedSource(plan)
+					} else if jsonV1ExactStdin(p.Info, plan) != nil {
+						livePlans = append(livePlans, plan)
 					}
 				}
 			}
+			c.registerJSONV1StdinFile(p, file, livePlans)
 		}
 	}
 	if len(c.jsonV1NumberedSites) != 0 {
 		c.usesPtr, c.usesSlice, c.usesMap, c.usesReaderIO = true, true, true, true
+	}
+}
+
+func (c *Compiler) installJSONV1NumberedSource(plan *jsonV1NumberedSource) {
+	if c.jsonV1NumberedSites == nil {
+		c.jsonV1NumberedSites = make(map[*ast.CallExpr]jsonV1NumberedSite)
+	}
+	c.jsonV1NumberedSites[plan.constructor] = jsonV1NumberedSite{plan, jsonV1NumberConstructor}
+	c.jsonV1NumberedSites[plan.mode] = jsonV1NumberedSite{plan, jsonV1NumberMode}
+	for call := range plan.decode {
+		c.jsonV1NumberedSites[call] = jsonV1NumberedSite{plan, jsonV1NumberDecode}
 	}
 }
 
@@ -414,6 +425,10 @@ func (e Emitter) emitJSONV1NumberedInit(a *ast.AssignStmt) string {
 	}
 	if !e.production() || e.genericName != "" {
 		e.reject(a, "planned v1 numbered decoder requires an ordinary local")
+	}
+	if s.source.stdin {
+		return "let " + e.object(s.source.decoder, s.source.decoder.Name()) +
+			" = crate::go_json_v1_stream::NumberedDecoder::new_stdio_numbered();\n"
 	}
 	arg := e.eval(s.source.reader, nil)
 	return "let " + e.object(s.source.decoder, s.source.decoder.Name()) +

@@ -190,6 +190,7 @@ type Compiler struct {
 	sealedNominal *sealedNominalPlan
 	ordinaryAnyPackages map[*types.Package]bool
 	ordinaryAnyCollectionPackages map[*types.Package]bool
+	ordinaryJSONInt64Calls map[*ast.CallExpr]bool
 	usesOrdinaryAnyNilComparison bool
 	recursiveAnyCallbacks map[*types.Func]*types.Var
 	recursiveAnyCallbackParams map[*types.Var]bool
@@ -580,6 +581,7 @@ type Compiler struct {
 	usesJSON                        bool
 	usesJSONV1Records               bool
 	jsonV1NumberedSites              map[*ast.CallExpr]jsonV1NumberedSite
+	jsonV1StdinImports               map[*ast.ImportSpec]bool
 	jsonV1RecordExamples            map[*types.Func]*jsonV1RecordExample
 	usesSearch, usesJoin            bool
 	usesStockSearchInts             bool
@@ -1730,6 +1732,9 @@ func (e Emitter) sliceType(t types.Type, n ast.Node) *types.Slice {
 	}
 	if _, nested := q.Elem().(*types.Slice); nested {
 		e.sliceType(q.Elem(), n)
+	} else if e.eagerStartupSlice(q) {
+		// Each element is an existing Ptr handle of a checked startup
+		// record. The ordinary Slice header still owns the visible view.
 	} else if e.localConstStringRows && constStringArrayRows(q) != nil {
 		// Preflight restricts these value arrays to unaliased literal test tables.
 	} else if e.ordinaryAnyCollections() && ordinaryAnyCollectionTag(q) == "Array" {
@@ -1954,6 +1959,12 @@ func (e Emitter) field(n *ast.SelectorExpr) {
 	}
 }
 func (e Emitter) structDecl(a *ast.TypeSpec) string {
+	if n := e.c.eagerStartupRecordDecl(e.p.Info.Defs[a.Name]); n != nil {
+		if e.recursiveRecord(n) != nil {
+			e.reject(a, "checked eager record conflicts with an existing recursive representation")
+		}
+		return e.emitEagerLiteralRecordType(n, a)
+	}
 	if decl := e.closedBinaryNamedDecl(a); decl != "" {
 		return decl
 	}
@@ -2163,7 +2174,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 }
 func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) string {
 	if code := e.localClockExpr(x); code != "" { return code }
-	if code := e.processInputExpr(x); code != "" { return code }
+	if code := e.processInputExpr(x, want); code != "" { return code }
 	if leaf, ok := x.(*ast.IndexExpr); ok {
 		if read := e.privateAdjacentReads[leaf]; read != "" {
 			return read
@@ -2340,6 +2351,11 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		return e.errorAssertion(n)
 	case *ast.IndexExpr:
+		if p := e.c.checkedEagerRegistryStartup(); p != nil {
+			if code := e.emitEagerRegistryLookup(p.lookups[n], n); code != "" {
+				return code
+			}
+		}
 		if b := e.borrowedByteRead; b != nil && b.index == n {
 			return "(" + e.object(b.view, b.view.Name()) + ").get(" + e.index(n.Index) + ")"
 		}
@@ -2403,6 +2419,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if goStr(info.TypeOf(n.X)) {
 			host := e.eval(n.X, nil)
+			if e.ordinaryJSONNumber(info.TypeOf(n.X)) {
+				return "(" + host + ").into_text().get(" + e.index(n.Index) + ")"
+			}
 			if e.p.Info.Types[n.Index].Value != nil {
 				if borrowed, ok := e.suffixScanBorrow(n.X, host); ok {
 					return borrowed + ".get(" + e.index(n.Index) + ")"
@@ -2457,6 +2476,14 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if fixedArrayPointer(info.TypeOf(n.X)) != nil {
 			return e.arrayView(e.eval(n.X, nil), n)
+		}
+		if e.ordinaryJSONNumber(info.TypeOf(n.X)) {
+			base := "(" + e.eval(n.X, nil) + ").into_text()"
+			view := e.viewWithBounds(base, n, true)
+			if e.ordinaryJSONNumber(info.TypeOf(n)) {
+				return ordinaryJSONNumberRustType + "(" + view + ")"
+			}
+			return view
 		}
 		if goStr(info.TypeOf(n.X)) {
 			return e.viewWithBounds(e.eval(n.X, nil), n, true)
@@ -2689,6 +2716,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		// && and || explicitly sequence the first operand.
 		if n.Op != token.LAND && n.Op != token.LOR && !goError(lt) && !goError(rt) {
 			e.checkNamedPanicOperands([]ast.Expr{n.X, n.Y}, "binary operands mix calls with potentially trapping operands")
+		}
+		if code := e.ordinaryJSONNumberBinary(n); code != "" {
+			return code
 		}
 		if n.Op == token.SHL || n.Op == token.SHR {
 			typ := info.TypeOf(n)
@@ -4173,6 +4203,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 				}
 				if b.Name() == "len" && len(n.Args) == 1 && goStr(info.TypeOf(n.Args[0])) {
 					host := e.eval(n.Args[0], nil)
+					if e.ordinaryJSONNumber(info.TypeOf(n.Args[0])) {
+						return "(" + host + ").into_text().len() as i64"
+					}
 					if borrowed, ok := e.suffixScanBorrow(n.Args[0], host); ok {
 						return "(" + borrowed + ".len() as i64)"
 					}
@@ -4677,6 +4710,12 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 			bind(n.Key, types.Typ[types.Int], "_gri")
 		}
 		bind(at, direct.slice.Elem(), "_grvalue")
+	} else if p := e.c.checkedEagerRegistryStartup(); p != nil && p.ranges[n] != nil {
+		r := p.ranges[n]
+		m := types.Unalias(r.binding.Type()).(*types.Map)
+		b.WriteString(e.emitEagerRegistryRangeHead(r, n, label))
+		bind(n.Key, m.Key(), "_gri")
+		bind(n.Value, m.Elem(), "_grvalue")
 	} else if m, ordered := e.c.sortedMapKeyRange(e.p, n.X); ordered {
 		key, builtin := m.Key().(*types.Basic)
 		if !builtin || !genericScalar(key) || key.Info()&(types.IsInteger|types.IsString) == 0 {
@@ -5015,6 +5054,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			if q := p.stores[n]; q.slot != nil {
 				return e.emitLocalCallableStore(n, q)
 			}
+		}
+		if out := e.ordinaryJSONNumberCompound(n); out != "" {
+			return out
 		}
 		if out := e.emitJSONV2DynamicBinding(n); out != "" {
 			return out
@@ -6066,6 +6108,7 @@ func (c *Compiler) emit() {
 	c.sealedNominal = c.planSealedNominalSwitches()
 	c.collectOrdinaryAnyPackages()
 	c.collectJSONV1NumberedClosedSources()
+	c.collectOrdinaryJSONInt64Calls()
 	c.collectJSONV2Buffers()
 	c.collectNativeBufioGraph()
 	c.collectNativeBufioReadFrom()
@@ -6427,6 +6470,11 @@ func (c *Compiler) emit() {
 						internalNames = append(internalNames, "__rg_literal_init")
 						continue
 					}
+					if code, symbol := e.explicitScalarInitBody(d); code != "" {
+						body.WriteString(code)
+						internalNames = append(internalNames, symbol)
+						continue
+					}
 					if plan := c.boundedSignalFieldPlan; plan != nil && d == plan.method {
 						body.WriteString(plan.methodRust(e))
 						continue
@@ -6588,6 +6636,7 @@ func (c *Compiler) emit() {
 							if p := c.http1Static; p != nil && p.imports[im] { continue }
 							if p := c.nativeMutex; p != nil && p.imports[im] { continue }
 							if p := c.terminalExit; p != nil && p.imports[im] { continue }
+							if c.jsonV1StdinImports[im] { continue }
 							if p := c.terminalStringPanic; p != nil && p.imports[im] { continue }
 							if c.stockDurationImports[im] { continue }
 							if p := c.hexDecodeString; p != nil && p.imports[im] { continue }
@@ -6610,6 +6659,9 @@ func (c *Compiler) emit() {
 							    continue
 							}
 							if im.Name != nil && (im.Name.Name == "." || im.Name.Name == "_") {
+								if init := c.closedPackageInit; init != nil && init.scalarInitTasks != nil && init.scalarInitTasks.dotImports[im] {
+									continue
+								}
 								if test && p.externalSelfDotImport(im) {
 									continue
 								}
@@ -6680,7 +6732,7 @@ func (c *Compiler) emit() {
 							switch {
 							case !a.Name.IsExported() && e.stringBuilderAlias(t):
 								privateNames = append(privateNames, name(a.Name.Name))
-							case c.privateRecordType(t):
+							case c.privateRecordType(t) || !a.Name.IsExported() && c.eagerStartupRecordDecl(p.Info.Defs[a.Name]) != nil:
 								internalNames = append(internalNames, name(a.Name.Name))
 							default:
 								names = append(names, name(a.Name.Name))
@@ -7195,7 +7247,7 @@ func (c *Compiler) emit() {
 	if c.processInputGraph() {
 		c.usesSlice = true
 		top.WriteString("mod go_process_input;\n")
-		c.files["src/go_process_input.rs"] = []byte(processInputRuntime)
+		c.files["src/go_process_input.rs"] = []byte(c.processInput.runtime())
 	}
 	if c.usesSlice {
 		top.WriteString("pub mod go_slice;\n")

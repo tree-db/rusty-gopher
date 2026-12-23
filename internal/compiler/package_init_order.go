@@ -62,6 +62,7 @@ type closedPackageInitPlan struct {
 	globals             map[*types.Var]bool
 	methodInitializers  map[*ast.CallExpr]*directScalarMethodExpression
 	effectInitializers  map[*ast.CallExpr]*boundedScalarEffectIIFE
+	scalarInitTasks     *checkedScalarInitTasks
 }
 
 const closedPackageInitFeature = "closed-package-init"
@@ -100,6 +101,16 @@ func (c *Compiler) planClosedPackageInitializationWithProfile(tests string, lite
 	order := c.closedInitPackageOrder(command)
 	if plan := c.literalInitSequence(order, command, tests, literalProfile); plan != nil {
 		c.closedPackageInit = plan
+		return
+	}
+	if plan := c.planExplicitScalarInit(order, tests, literalProfile); plan != nil {
+		c.closedPackageInit = plan
+		for _, unit := range plan.units {
+			e := Emitter{c: c, p: unit.pkg}
+			for _, f := range unit.pkg.Files {
+				e.checkClosedInitSiblingOrder(f)
+			}
+		}
 		return
 	}
 	plan := &closedPackageInitPlan{stockTestOnly: stockUnit, globals: map[*types.Var]bool{}, testFixtures: map[*types.Var]bool{}}
@@ -532,8 +543,14 @@ func (e Emitter) closedInitFixedByteRecord(named *types.Named) bool {
 // promise distinct addresses for separate zero-sized values.
 func (e Emitter) closedInitPointerIdentity(n *ast.BinaryExpr, left, right types.Type) string {
 	if e.c.closedPackageInit == nil || n.Op != token.EQL && n.Op != token.NEQ ||
-		e.closedInitRecordPointer(left) == nil || !types.Identical(left, right) {
+		left == nil || right == nil || !types.Identical(left, right) {
 		return ""
+	}
+	if e.closedInitRecordPointer(left) == nil {
+		pointer, _ := types.Unalias(left).(*types.Pointer)
+		if pointer == nil || e.c.eagerStartupRecord(pointer.Elem()) == nil || e.slotPointerElem(left) == nil {
+			return ""
+		}
 	}
 	e.checkSiblingTrapOrder([]ast.Expr{n.X, n.Y}, "package-init pointer comparison mixes calls with potentially trapping operands")
 	e.checkStableScalarSnapshots([]ast.Expr{n.X, n.Y}, "package-init pointer comparison requires separate statements for calls and pointer snapshots")
@@ -588,6 +605,11 @@ func (c *Compiler) emitClosedPackageInitialization(top *strings.Builder) {
 		for _, row := range unit.initializers {
 			if len(row.destinations) != 1 || !c.closedPackageInit.testFixtures[row.destinations[0]] {
 				e.emitClosedPackageInitializer(top, row)
+			}
+		}
+		if p := c.closedPackageInit.scalarInitTasks; p != nil {
+			for _, symbol := range p.packageFns[unit.pkg] {
+				fmt.Fprintf(top, "crate::%s::%s();\n", packageName(unit.pkg.ImportPath), symbol)
 			}
 		}
 	}

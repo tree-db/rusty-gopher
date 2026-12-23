@@ -432,7 +432,7 @@ func (c *Compiler) emitJSONV1RecordRuntime(top *strings.Builder) {
 	c.files["go2rust-json-v1-records-profile.json"] = append(stamp, '\n')
 	if numbered {
 		top.WriteString("mod go_json_v1_stream;\n")
-		c.files["src/go_json_v1_stream.rs"] = append(append([]byte(nil), jsonV1RecordRuntime...), jsonV1NumberedRuntime...)
+		c.files["src/go_json_v1_stream.rs"] = c.jsonV1NumberedRuntimeForSource(top, append(append([]byte(nil), jsonV1RecordRuntime...), jsonV1NumberedRuntime...))
 	} else {
 		top.WriteString("#[cfg(test)] mod go_json_v1_stream;\n")
 		c.files["src/go_json_v1_stream.rs"] = jsonV1RecordRuntime
