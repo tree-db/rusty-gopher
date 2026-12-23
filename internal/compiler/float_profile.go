@@ -91,6 +91,12 @@ func (c *Compiler) recordFloatProfile() {
 		}
 	}
 
+	for _, op := range nativeModFMAOperations {
+		if c.exactFloatMath[op.goName] {
+			adapters = append(adapters, "math."+op.goName)
+		}
+	}
+
 	for _, op := range []string{"sinh", "cosh", "tanh"} {
 		if name := nativeStockHyperbolicName(op); c.exactFloatMath[name] {
 			adapters = append(adapters, "math."+name+" (pinned Go kernel with startup-selected Exp)")
