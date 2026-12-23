@@ -94,7 +94,7 @@ jobs:
              "$revision" "$tree" "$COMPILER_SHA256" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$archive/PROVENANCE.txt"
           cat >"$archive/HELPERS.sha256" <<'PINS'
           bbee464ebdbd8db1f6f0b0be2fd8698e7b736cd8d4045ef0f07f70f1d877c685  scripts/verify/verify-stock-io-copy-original-units.py
-          165534bd8826d1f40029a92f1a9b42fdd995e9f5903ed9455876eca4facccc80  scripts/verify/verify-stock-io-original-read-at-least-unit.py
+          a2d09a3f64637c75aee3599a1c0b7d5d379bd961a509c47bdeb21a663e72c3f5  scripts/verify/verify-stock-io-original-read-at-least-unit.py
           3abee2af602852d862bf9a3ec31268668741b43a7e3d47ae48130b89b3612d68  scripts/verify/verify-stock-io-string-reader-seek.py
           c3b72524e9668ea43839bb025afbdd0552ed1c7e9fa42a88a5d97e3d5a3c3b52  scripts/verify/retain-stock-io-string-reader-seek.py
           f1e2a05bf4e51c435fd1d7aa19facecc642a32a1d5c0b8484e72e139e6d0a430  scripts/verify/verify-buffruneio-original.py

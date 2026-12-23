@@ -151,10 +151,18 @@ def main():
     go_selected(work, go, work, proof, "go-stock-unit", "io", ROOT, "go-stock-unit")
     require((proof / "go-stock-unit.stderr").read_bytes() == b"", "native selected test stderr is not empty")
 
+    # Only translation receives the conflicting inherited toolchain. The
+    # native oracle runs under the real pinned Go as before; unavailable
+    # toolchain/module downloads are impossible in this fresh offline env.
+    conflict = "go1.999.0"
+    require(shutil.which(conflict, path=go["PATH"]) is None, "unexpected poison toolchain is installed")
+    module_cache = work / "translation-go-mod-cache"
+    module_cache.mkdir()
+    translation_go = go | {"GOTOOLCHAIN": conflict, "GOMODCACHE": str(module_cache)}
     emitted = work / "emitted"
     capture([cli, "translate", "--source", source, "--package", "./io", "--stock-stdlib",
              "--tests", "stock-external-unit", "--stock-external-root", ROOT, "--rust-layout", "legacy",
-             "--postprocess", "none", "--out", emitted], work, go, proof, "translate")
+             "--postprocess", "none", "--out", emitted], work, translation_go, proof, "translate")
     frozen = read_project(emitted)
     snapshot = proof / "generated"
     archive_project(snapshot, frozen)
@@ -201,6 +209,7 @@ def main():
         "scope": "only the unchanged stock external io.TestReadAtLeast; no production io or full suite claim",
         "source_blob": blob, "source_sha256": sha(original), "compiler_sha256": compiler_sha,
         "original_active_source_pins": PINS, "stock_bsd_notice": BSD, "versions": versions,
+        "translator_inherited_gotoolchain": conflict,
         "rust": profiles, "other_original_roots": "53 units, 18 examples and 2 benchmarks excluded",
     })
 

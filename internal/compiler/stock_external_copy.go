@@ -5,6 +5,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"slices"
 )
 
 type stockCopyDispatch uint8
@@ -42,6 +43,31 @@ type stockCopyUnit struct {
 	projections map[*ast.TypeSpec]bool
 }
 
+func stockCopyIdent(info *types.Info, expr ast.Expr, define bool) types.Object {
+	id, _ := ast.Unparen(expr).(*ast.Ident)
+	if id == nil {
+		return nil
+	}
+	if define {
+		return info.Defs[id]
+	}
+	return info.Uses[id]
+}
+
+func stockCopyCall(expr ast.Expr) *ast.CallExpr {
+	call, _ := ast.Unparen(expr).(*ast.CallExpr)
+	return call
+}
+
+func stockCopyInit(info *types.Info, stmt ast.Stmt) (*types.Var, *ast.CallExpr) {
+	a, _ := stmt.(*ast.AssignStmt)
+	if a == nil || a.Tok != token.DEFINE || len(a.Lhs) != 1 || len(a.Rhs) != 1 {
+		return nil, nil
+	}
+	local, _ := stockCopyIdent(info, a.Lhs[0], true).(*types.Var)
+	return local, stockCopyCall(a.Rhs[0])
+}
+
 func stockCopyIface(pkg *types.Package, name string) *types.Interface {
 	t, _ := pkg.Scope().Lookup(name).(*types.TypeName)
 	if t == nil || t.IsAlias() {
@@ -60,9 +86,9 @@ func stockCopyBufferOwner(p *Package, f *ast.File, stmt ast.Stmt,
 ) stockCopyOwner {
 	var miss stockCopyOwner
 	decl, _ := stmt.(*ast.AssignStmt)
-	v, call := logicalInitCall(p.Info, stmt)
+	v, call := stockCopyInit(p.Info, stmt)
 	if decl == nil || v == nil || call == nil || call.Ellipsis.IsValid() ||
-		len(call.Args) != 1 || logicalID(p.Info, call.Fun, false) != types.Universe.Lookup("new") ||
+		len(call.Args) != 1 || stockCopyIdent(p.Info, call.Fun, false) != types.Universe.Lookup("new") ||
 		!p.Info.Types[call.Args[0]].IsType() || !types.Identical(p.Info.TypeOf(call), v.Type()) {
 		return miss
 	}
@@ -83,6 +109,11 @@ func stockCopyBufferOwner(p *Package, f *ast.File, stmt ast.Stmt,
 		s == nil || s.NumFields() != 3 {
 		return miss
 	}
+	stockReaderFrom := ioPkg.Scope().Lookup("ReaderFrom")
+	stockWriterTo := ioPkg.Scope().Lookup("WriterTo")
+	if stockReaderFrom == nil || stockWriterTo == nil {
+		return miss
+	}
 	at := -1
 	count := map[string]int{}
 	for i := 0; i < s.NumFields(); i++ {
@@ -94,11 +125,9 @@ func stockCopyBufferOwner(p *Package, f *ast.File, stmt ast.Stmt,
 		case types.Identical(field.Type(), buffer):
 			count["Buffer"]++
 			at = i
-		case logicalNominal(field.Type(), "io", "ReaderFrom") != nil &&
-			field.Type() == ioPkg.Scope().Lookup("ReaderFrom").Type():
+		case types.Identical(field.Type(), stockReaderFrom.Type()):
 			count["ReaderFrom"]++
-		case logicalNominal(field.Type(), "io", "WriterTo") != nil &&
-			field.Type() == ioPkg.Scope().Lookup("WriterTo").Type():
+		case types.Identical(field.Type(), stockWriterTo.Type()):
 			count["WriterTo"]++
 		default:
 			return miss
@@ -138,7 +167,7 @@ func stockCopyMethod(info *types.Info, n *ast.CallExpr, local *types.Var, buffer
 		return nil
 	}
 	s, _ := ast.Unparen(n.Fun).(*ast.SelectorExpr)
-	if s == nil || logicalID(info, s.X, false) != local {
+	if s == nil || stockCopyIdent(info, s.X, false) != local {
 		return nil
 	}
 	m := info.Selections[s]
@@ -154,19 +183,19 @@ func stockCopyExpression(s ast.Stmt) *ast.CallExpr {
 	if stmt == nil {
 		return nil
 	}
-	return logicalCall(stmt.X)
+	return stockCopyCall(stmt.X)
 }
 
 func stockCopyScratch(info *types.Info, expr ast.Expr) bool {
-	if logicalID(info, expr, false) == types.Universe.Lookup("nil") {
+	if stockCopyIdent(info, expr, false) == types.Universe.Lookup("nil") {
 		return true
 	}
 	if !goBytes(info.TypeOf(expr)) {
 		return false
 	}
-	m := logicalCall(expr)
+	m := stockCopyCall(expr)
 	if m == nil || len(m.Args) != 2 || m.Ellipsis.IsValid() ||
-		logicalID(info, m.Fun, false) != types.Universe.Lookup("make") ||
+		stockCopyIdent(info, m.Fun, false) != types.Universe.Lookup("make") ||
 		!info.Types[m.Args[0]].IsType() {
 		return false
 	}
@@ -227,10 +256,10 @@ func planStockExternalCopy(p *Package, ioPkg, bytesPkg *types.Package, root *ast
 	}
 	move := stockCopyExpression(b[3])
 	if move == nil || move.Ellipsis.IsValid() || len(move.Args) < 2 ||
-		logicalID(i, move.Args[0], false) != dest.local || logicalID(i, move.Args[1], false) != source.local {
+		stockCopyIdent(i, move.Args[0], false) != dest.local || stockCopyIdent(i, move.Args[1], false) != source.local {
 		return nil
 	}
-	copyFn, _ := logicalID(i, move.Fun, false).(*types.Func)
+	copyFn, _ := stockCopyIdent(i, move.Fun, false).(*types.Func)
 	if copyFn == nil || copyFn.Pkg() != ioPkg {
 		return nil
 	}
@@ -250,7 +279,7 @@ func planStockExternalCopy(p *Package, ioPkg, bytesPkg *types.Package, root *ast
 	if cmp == nil || cmp.Op != token.NEQ {
 		return nil
 	}
-	read := logicalCall(cmp.X)
+	read := stockCopyCall(cmp.X)
 	readSel := stockCopyMethod(i, read, dest.local, buffer, "String")
 	want := i.Types[cmp.Y].Value
 	if readSel == nil || len(read.Args) != 0 || want == nil || want.Kind() != constant.String ||
@@ -261,9 +290,14 @@ func planStockExternalCopy(p *Package, ioPkg, bytesPkg *types.Package, root *ast
 	if diagnostic == nil || diagnostic.Ellipsis.IsValid() || len(diagnostic.Args) != 1 {
 		return nil
 	}
-	sel, selection := logicalSelector(i, diagnostic.Fun, types.MethodVal, sig.Params().At(0))
-	if sel == nil || selection.Obj().Pkg() == nil || selection.Obj().Pkg().Path() != "testing" ||
-		selection.Obj().Name() != "Errorf" {
+	sel, _ := ast.Unparen(diagnostic.Fun).(*ast.SelectorExpr)
+	if sel == nil || stockCopyIdent(i, sel.X, false) != sig.Params().At(0) {
+		return nil
+	}
+	selection := i.Selections[sel]
+	errorf := types.NewMethodSet(sig.Params().At(0).Type()).Lookup(nil, "Errorf")
+	if selection == nil || errorf == nil || selection.Kind() != types.MethodVal ||
+		!slices.Equal(selection.Index(), errorf.Index()) || selection.Obj() != errorf.Obj() {
 		return nil
 	}
 	msg := i.Types[diagnostic.Args[0]].Value
@@ -334,7 +368,7 @@ func (e Emitter) stockExternalCopyCall(n *ast.CallExpr, q *stockCopyUnit) (strin
 		e.markStreamIO(byteBuffer)
 		return dst + ".string()", true
 	case q.call:
-		if logicalID(e.p.Info, n.Fun, false) != q.operation {
+		if stockCopyIdent(e.p.Info, n.Fun, false) != q.operation {
 			e.reject(n, "checked native Copy lost the exact dot-import object")
 		}
 		e.markStreamIO(byteBuffer)
