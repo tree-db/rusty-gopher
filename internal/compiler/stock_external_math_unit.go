@@ -159,6 +159,9 @@ func (c *Compiler) loadStockExternalMathUnit(primary *Package, tested map[string
 	if err != nil {
 		fail(stockExternalUnitMode, err.Error())
 	}
+	if m.scaleOperation != "" && !pinnedNativeStockMathLeaves(c.heapGoRoot, stockExternalScaleExtraPins) {
+		fail(stockExternalUnitMode, "selected IEEE scaling source constants or comparison leaves differ from stock")
+	}
 	m.inputs = frozen
 	for path, before := range frozen {
 		if !bytes.Equal(before, c.freezeExternalMathInput(q.Dir, filepath.Base(path))) {
@@ -240,6 +243,8 @@ func (c *Compiler) loadStockExternalMathUnit(primary *Package, tested map[string
 		BesselOp string `json:"stock_bessel_operation,omitempty"`
 		BesselCalls int `json:"native_bessel_calls,omitempty"`
 		LgammaCalls int `json:"native_lgamma_calls,omitempty"`
+		ScaleOperation string `json:"stock_ieee_scale_operation,omitempty"`
+		ScaleCalls int `json:"stock_ieee_scale_calls,omitempty"`
 		Ranges int `json:"read_only_table_ranges,omitempty"`
 		LogVariant string `json:"stock_log_variant,omitempty"`
 		LogCalls int `json:"stock_log_variant_calls,omitempty"`
@@ -247,7 +252,7 @@ func (c *Compiler) loadStockExternalMathUnit(primary *Package, tested map[string
 		Signbits int `json:"non_nan_signbit_calls"`
 		ImportDigest string `json:"ordinary_stock_dependency_sources_sha256"`
 	}{"go2rust-stock-external-math/v1", "one unchanged original external selected unit over an opaque native math owner; not a production or complete Go package qualification",
-		rootsSelection, nil, len(m.mathCalls), len(m.powers), len(m.erfs), m.gammaCallCount(), m.besselOp, len(m.besselCalls), len(m.lgammaCalls), len(m.ranges), m.logVariant, len(m.logCalls), len(m.logPeers), len(m.signbits), deps}
+		rootsSelection, nil, len(m.mathCalls), len(m.powers), len(m.erfs), m.gammaCallCount(), m.besselOp, len(m.besselCalls), len(m.lgammaCalls), m.scaleOperation, len(m.scaleCalls), len(m.ranges), m.logVariant, len(m.logCalls), len(m.logPeers), len(m.signbits), deps}
 	for _, table := range m.order {
 		width := 1
 		if a, ok := table.elem.(*types.Array); ok {
@@ -325,6 +330,12 @@ func (e Emitter) externalMathUnitCall(n *ast.CallExpr) string {
 	}
 	if q.lgammaCalls[n] == f {
 		return e.externalMathLgamma(n, f)
+	}
+	if q.scaleCalls[n] == f {
+		if code := e.c.nativeStockIEEE.renderDirect(e, n); code != "" {
+			return code
+		}
+		e.reject(n, "selected stock IEEE scaling lost its exact typed native provider")
 	}
 	if q.besselCalls[n] == f {
 		return e.externalMathBessel(n, f)

@@ -27,6 +27,17 @@ PINS = {
 }
 PACKAGE = "math_test [math.test]"
 LGAMMA_PROVIDER = {"lgamma.go": "c07c6b7b6d57e97f47531abca86accbd23e0a0d49d8d5cb60c226e87df9c6804"}
+SCALE_PINS = {
+    "bits.go": "eaf5a27831d55da48238beb6a86b08e8ce209cd36a535a24a457f7546ca031f7",
+    "const.go": "859fedd369b0359b356ee4c54345a8d528e8a19f69c2eb93e7256a073689fe5c",
+    "copysign.go": "9d7e6179f8bf2df156b1bd054de7ef12afe26205c1b786e3ec059b1a80284bda",
+    "frexp.go": "5f11ebcb154799d67e2d15c13673c8812557994be6141500edf0358550cffab7",
+    "ldexp.go": "d928bbad23be48527ee0c7255fd9ce5f35b60dc958d60289b5fcdfa8066524b4",
+    "nextafter.go": "f52cd1442fadfca48ff5f3ea8620293655180486e3ad1f88288568c797f29e15",
+    "signbit.go": "4680ea79d079fdf40773678c72027558ba6af61d649fe51e73d1214bb905783f",
+    "unsafe.go": "dfe6fe17844c02c370d06d7d7ca824ce167f8dc010ef79b692f4a14fa1ffa896",
+}
+SCALE_RUNTIME_LEAVES = {"go_ieee_scalar": BASE["RUNTIMES"]["go_ieee_scalar"]}
 LOG_VARIANT_LEAVES = {
     name: BASE["RUNTIMES"][name] for name in ("go_ieee_scalar", "go_native_log")
 }
@@ -103,6 +114,22 @@ SCOPES = {
             "go_native_trig": "6bd19116067f7ce4a23f91c2977178fcd6b9087a921992b9d7ffe856aef01501",
         },
     },
+    "TestFrexp": {
+        "tables": [("vf",10,1),("frexp",10,2),("vffrexpSC",5,1),("frexpSC",5,2),
+                   ("vffrexpBC",8,1),("frexpBC",8,2)],
+        "rows": {"ordinary":10,"special":5,"boundary":8,"result_columns":2},
+        "operation":"Frexp","calls":3,"peers":0,"float_formats":9,
+        "adapters":{"math.Copysign"},
+        "helpers":("g_alike","g_tolerance","g_veryclose"),"leaves":SCALE_RUNTIME_LEAVES,
+    },
+    "TestLdexp": {
+        "tables": [("vf",10,1),("frexp",10,2),("vffrexpSC",5,1),("frexpSC",5,2),("vfldexpSC",13,2),
+                   ("ldexpSC",13,1),("vffrexpBC",8,1),("frexpBC",8,2),("vfldexpBC",10,2),("ldexpBC",10,1)],
+        "rows": {"ordinary":10,"special":18,"boundary":18},
+        "operation":"Ldexp","calls":5,"peers":0,"float_formats":15,
+        "adapters":{"math.Copysign"},
+        "helpers":("g_alike","g_tolerance","g_veryclose"),"leaves":SCALE_RUNTIME_LEAVES,
+    },
     "TestLgamma": {
         "tables": [("vf",10,1),("lgamma",10,2),("vflgammaSC",7,1),("lgammaSC",7,2)],
         "rows": {"ordinary":10,"special":7,"result_columns":2},
@@ -153,9 +180,10 @@ def original_selection(data, stock, root):
     gamma = root == "TestGamma"
     lgamma = root == "TestLgamma"
     bessel = scope.get("bessel", False)
+    scale = root in ("TestFrexp", "TestLdexp")
     erf_family = root in ("TestErf", "TestErfc")
     cpu_owned = power or gamma or erf_family
-    log_variant = not (cpu_owned or lgamma or bessel)
+    log_variant = not (cpu_owned or lgamma or bessel or scale)
     m = json.loads(data[("go2rust-manifest.json",)])
     assert m["schema"] == "go2rust-manifest/v1" and m["test_only_packages"] == [PACKAGE]
     rows = {r["go"]: r for r in m["files"]}
@@ -170,6 +198,8 @@ def original_selection(data, stock, root):
     assert proof.get("stock_bessel_operation", "") == (scope["operation"] if bessel else "")
     assert proof.get("native_bessel_calls", 0) == (scope["calls"] if bessel else 0)
     assert proof.get("native_lgamma_calls", 0) == (scope["calls"] if lgamma else 0)
+    assert proof.get("stock_ieee_scale_operation", "") == (scope["operation"] if scale else "")
+    assert proof.get("stock_ieee_scale_calls", 0) == (scope["calls"] if scale else 0)
     assert proof.get("stock_log_peer_calls", 0) == scope["peers"]
     assert proof.get("startup_owned_gamma_calls", 0) == (scope["calls"] if gamma else 0)
     assert proof.get("startup_owned_erf_calls", 0) == (scope["calls"] if erf_family else 0)
@@ -240,6 +270,11 @@ def original_selection(data, stock, root):
             assert body.count(b"crate::go_native_trig::sin, crate::go_native_trig::cos)") == scope["calls"]
             assert body.count(b".g_f") == 4 and body.count(b".g_i") == 4
             assert leaf_source.count(b"pub struct g_fi {") == 1
+        elif scale:
+            call = b"crate::go_ieee_scalar::" + scope["operation"].lower().encode() + b"("
+            assert body.count(b".g_f") == body.count(b".g_i") == scope["calls"] * 2
+            assert leaf_source.count(b"pub struct g_fi {") == 1
+            assert body.count(b"let _g_ieee_second = ") == (scope["calls"] if root == "TestLdexp" else 0)
         else:
             call = b"crate::go_native_log_variants::" + scope["operation"].lower().encode() + b"("
         assert body.count(call) == scope["calls"]
@@ -252,7 +287,7 @@ def original_selection(data, stock, root):
             assert start_mark not in body
             if root == "TestLog2":
                 assert body.count(b"crate::go_ieee_scalar::ldexp(") == 1
-            else:
+            elif root != "TestLdexp":
                 assert b"crate::go_ieee_scalar::ldexp(" not in body
         for helper in scope["helpers"]:
             assert leaf_source.count(b"fn " + helper.encode() + b"(") == 1
@@ -316,7 +351,8 @@ def main():
         inputs = {n:pin(original/"src"/"math"/n,h) for n,h in PINS.items()}
         for n, body in inputs.items():
             cap.keep(evidence/(n+".source"),body)
-        provider_pins = LGAMMA_PROVIDER if root == "TestLgamma" else BESSEL_PINS if scope.get("bessel") else {}
+        provider_pins = (LGAMMA_PROVIDER if root == "TestLgamma" else BESSEL_PINS if scope.get("bessel")
+                         else SCALE_PINS if root in ("TestFrexp", "TestLdexp") else {})
         provider_inputs = {n:pin(original/"src"/"math"/n,h) for n,h in provider_pins.items()}
         for n, raw in provider_inputs.items():
             cap.keep(evidence/(n+".provider"),raw)
