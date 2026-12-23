@@ -98,7 +98,7 @@ func (c *Compiler) collectNativeStockExpExample() {
 		return
 	}
 	out := &nativeStockExpExamplePlan{pkg: p, root: f, calls: map[*ast.CallExpr]string{}}
-	valid := true
+	valid, hyperbolic := true, false
 	ast.Inspect(root.Body, func(n ast.Node) bool {
 		switch a := n.(type) {
 		case *ast.GoStmt, *ast.FuncLit:
@@ -114,11 +114,13 @@ func (c *Compiler) collectNativeStockExpExample() {
 			}
 			if op := nativeExpExternalOp(stock, fn, a); op != "" {
 				out.calls[a] = op
+				hyperbolic = hyperbolic || nativeStockHyperbolicName(op) != ""
 			}
 		}
 		return valid
 	})
-	if valid && len(out.calls) != 0 {
+	if valid && len(out.calls) != 0 &&
+		(!hyperbolic || pinnedNativeStockMathLeaves(c.heapGoRoot, nativeStockHyperbolicPins)) {
 		c.nativeStockExpExample = out
 	}
 }
@@ -135,6 +137,12 @@ func nativeExpExternalOp(stock *types.Package, fn *types.Func, n *ast.CallExpr) 
 		operation = "exp"
 	case "Pow":
 		operation, arity = "pow", 2
+	case "Sinh":
+		operation = "sinh"
+	case "Cosh":
+		operation = "cosh"
+	case "Tanh":
+		operation = "tanh"
 	default:
 		return ""
 	}
@@ -157,13 +165,19 @@ func (e Emitter) emitNativeStockExpExample(n *ast.CallExpr) string {
 	if q == nil || !e.test || e.p != q.pkg || q.calls[n] == "" {
 		return ""
 	}
+	op := q.calls[n]
 	e.checkSiblingTrapOrder(n.Args, nativeStockExpExampleOrder)
 	e.markFloat()
 	if e.c.exactFloatMath == nil {
 		e.c.exactFloatMath = make(map[string]bool)
 	}
 	args := e.eval(n.Args[0], types.Typ[types.Float64])
-	if q.calls[n] == "exp" {
+	if name := nativeStockHyperbolicName(op); name != "" {
+		e.c.exactFloatMath[name] = true
+		return "crate::go_native_hyperbolic::" + op + "(" + args +
+			", |_g_stock_exp_argument| _g_stock_exp_startup.exp(_g_stock_exp_argument))"
+	}
+	if op == "exp" {
 		e.c.exactFloatMath["Exp"] = true
 		return "_g_stock_exp_startup.exp(" + args + ")"
 	}
@@ -182,7 +196,8 @@ func (e Emitter) nativeStockExpExamplePrelude(fn *types.Func) string {
 
 func (c *Compiler) emitNativeStockExpRuntime(out *strings.Builder) {
 	q := c.nativeStockExpExample
-	if q == nil || !c.exactFloatMath["Exp"] && !c.exactFloatMath["Pow"] {
+	hyperbolic := c.nativeStockHyperbolicUsed()
+	if q == nil || !c.exactFloatMath["Exp"] && !c.exactFloatMath["Pow"] && !hyperbolic {
 		return
 	}
 	for _, module := range []struct {
@@ -199,7 +214,44 @@ func (c *Compiler) emitNativeStockExpRuntime(out *strings.Builder) {
 			out.WriteString("#[cfg(test)] mod " + module.name + ";\n")
 		}
 	}
+	if hyperbolic {
+		c.files["src/go_native_hyperbolic.rs"] = nativeStockHyperbolicRuntime
+		c.files["licenses/GO-STOCK-HYPERBOLIC.txt"] = nativeStockHyperbolicNotice
+		out.WriteString("#[cfg(test)] mod go_native_hyperbolic;\n")
+	}
 }
+
+func nativeStockHyperbolicName(operation string) string {
+	switch operation {
+	case "sinh":
+		return "Sinh"
+	case "cosh":
+		return "Cosh"
+	case "tanh":
+		return "Tanh"
+	}
+	return ""
+}
+
+func (c *Compiler) nativeStockHyperbolicUsed() bool {
+	for _, operation := range []string{"sinh", "cosh", "tanh"} {
+		if c.exactFloatMath[nativeStockHyperbolicName(operation)] {
+			return true
+		}
+	}
+	return false
+}
+
+var nativeStockHyperbolicPins = map[string]nativeStockMathSourcePin{
+	"sinh.go": {1733, "325a233cb3a9f01b214a82a47ad438795122cf88f2f9e04e9fdf6819f394acda"},
+	"tanh.go": {2721, "a80f128fa85ddc9e94983b53f4a928f6811b96174e7920032e3e1a4367b96591"},
+}
+
+//go:embed runtime/go_native_hyperbolic.rs
+var nativeStockHyperbolicRuntime []byte
+
+//go:embed runtime/go_native_hyperbolic.LICENSE
+var nativeStockHyperbolicNotice []byte
 
 var nativeStockExpMathPins = map[string]nativeStockMathSourcePin{
 	"exp.go": {5541, "75d415ac8eca1afc796cd621b393153ff82d342c24f5b391dfdd6a6e70303f2b"},
