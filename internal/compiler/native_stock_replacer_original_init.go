@@ -230,6 +230,10 @@ func (w *nativeOriginalStringsInitWalk) value(x ast.Expr, depth int) (nativeOrig
 		return z, p.Info.Uses[n] == types.Universe.Lookup("nil") || w.canonicalFunction(n) != nil
 	case *ast.SelectorExpr:
 		return z, w.canonicalFunction(n) != nil
+	case *ast.SliceExpr:
+		var ok bool
+		z.bytes, ok = nativeOriginalStringsConstantWindow(p, n)
+		return z, ok
 	case *ast.FuncLit:
 		_, ok := tv.Type.(*types.Signature)
 		z.literal = n
@@ -303,6 +307,45 @@ func (w *nativeOriginalStringsInitWalk) value(x ast.Expr, depth int) (nativeOrig
 		return w.call(n, depth-1)
 	}
 	return z, false
+}
+
+// A Go string slice expression is not itself a Go constant, even when
+// slicing a constant string with constant indices. A proved byte window can
+// be discarded with the rest of an unobserved initializer: it performs no
+// calls or writes and its bounds cannot panic. A size upper bound on a local
+// string is not enough to prove the same thing for that string.
+func nativeOriginalStringsConstantWindow(p *Package, n *ast.SliceExpr) (int64, bool) {
+	if p == nil || p.Info == nil || n == nil || n.Slice3 || n.Max != nil ||
+		!types.Identical(p.Info.TypeOf(n), types.Typ[types.String]) {
+		return 0, false
+	}
+	source := p.Info.Types[ast.Unparen(n.X)].Value
+	if source == nil || source.Kind() != constant.String {
+		return 0, false
+	}
+	end := int64(len(constant.StringVal(source)))
+	if end > 1<<20 {
+		return 0, false
+	}
+	lo, hi := int64(0), end
+	if n.Low != nil {
+		bound, ok := nativeReplacerFixtureInteger(p, ast.Unparen(n.Low))
+		if !ok {
+			return 0, false
+		}
+		lo = bound
+	}
+	if n.High != nil {
+		bound, ok := nativeReplacerFixtureInteger(p, ast.Unparen(n.High))
+		if !ok {
+			return 0, false
+		}
+		hi = bound
+	}
+	if lo < 0 || lo > hi || hi > end {
+		return 0, false
+	}
+	return hi - lo, true
 }
 
 func (w *nativeOriginalStringsInitWalk) canonicalFunction(x ast.Expr) *types.Func {
