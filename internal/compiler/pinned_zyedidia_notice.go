@@ -56,8 +56,8 @@ func (c *Compiler) carryPinnedZyedidiaNotice(owner *Package) error {
 		}
 		// The manifest must describe the same captured bytes supplied to
 		// the parser, not a later read of a merely similarly named file.
-		raw := c.parsedOriginalInputs[filepath.Join(c.root, want.path)]
-		if int64(len(raw)) == want.size && fmt.Sprintf("%x", sha256.Sum256(raw)) == want.sha {
+		raw, captured := c.capturedOriginalSource(filepath.Join(c.root, want.path))
+		if captured && int64(len(raw)) == want.size && fmt.Sprintf("%x", sha256.Sum256(raw)) == want.sha {
 			matches = true
 		}
 	}
@@ -211,13 +211,31 @@ func pinnedZyedidiaCaptureSeeds(root string, candidates []pinnedZyedidiaFile) ma
 
 func (c *Compiler) preparePinnedZyedidiaCapture(dir string, listing []byte) {
 	// Only canonical, matched producer seeds require the strict reader
-	// and publication recheck. Other ordinary local sources retain exactly
-	// ordinary read/parse semantics (including symlinked files); their
-	// parser input bytes are still available for the source manifest.
-	c.parsedOriginalInputs = pinnedZyedidiaCaptureSeeds(c.root, c.pinnedZyedidiaCandidates(dir, listing))
-	if len(c.parsedOriginalInputs) != 0 {
-		c.parsedOrdinaryOriginalInputs = map[string][]byte{}
+	// and publication recheck. Ordinary local sources retain the same
+	// read/parse semantics, and notice identity comes from actual parser
+	// bytes even if no listed producer qualified as a canonical seed.
+	candidates := c.pinnedZyedidiaCandidates(dir, listing)
+	c.parsedOriginalInputs = pinnedZyedidiaCaptureSeeds(c.root, candidates)
+	if len(candidates) == 0 {
+		return
 	}
+	c.parsedOrdinaryOriginalInputs = map[string][]byte{}
+	if len(c.parsedOriginalInputs) == 0 {
+		// Mere metadata does not change an unrelated ordinary source's
+		// parser path. Record only the potential producer inputs.
+		c.parsedOrdinaryOriginalCandidates = map[string]bool{}
+		for _, want := range candidates {
+			c.parsedOrdinaryOriginalCandidates[filepath.Join(c.root, want.path)] = true
+		}
+	}
+}
+
+// A canonical seed retains the prior graph-wide ordinary byte snapshot.
+// Without one, only individually listed producer paths need ordinary byte
+// custody for their exact notice; nothing becomes strict on that account.
+func (c *Compiler) wantsOrdinaryOriginalCapture(path string) bool {
+	return c.parsedOrdinaryOriginalInputs != nil &&
+		(c.parsedOrdinaryOriginalCandidates == nil || c.parsedOrdinaryOriginalCandidates[path])
 }
 
 // Explicit closed profiles keep their prior whole-graph strict capture.

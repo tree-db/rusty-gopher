@@ -244,6 +244,143 @@ func TestPinnedZyedidiaQueueRetainsListOwnerAndCountOrder(t *testing.T) {
 	if len(model) != 0 {
 		t.Fatal("missing untouched scalar stdout Examples")
 	}
+	// The real loader already checks the whole test file before selecting
+	// roots. Here separately inspect the resulting typed-use census for
+	// the new unit, without running or modifying the untouched donor.
+	selectedUnit := func(p *Package) *ast.FuncDecl {
+		t.Helper()
+		var target *ast.FuncDecl
+		for _, d := range p.Files[1].Decls {
+			f, _ := d.(*ast.FuncDecl)
+			if f == nil || !looksLikeGoTest(f.Name.Name, "Test") {
+				continue
+			}
+			if f.Name.Name == "TestQueueTryPeek" {
+				target = f
+				continue
+			}
+			dropTestRootFacts(p.Info, f)
+		}
+		return target
+	}
+	qpUnit, unitLayout, unitMethods := loadQueue(queueRaw, queueTests)
+	unitProducer, unitRoles := discover(qpUnit, unitLayout, unitMethods)
+	unitRoot := selectedUnit(qpUnit)
+	if unitRoot == nil {
+		t.Fatal("missing actual selected unit")
+	}
+	diagnostics := 0
+	ast.Inspect(unitRoot.Body, func(node ast.Node) bool {
+		s, ok := node.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		pick := qpUnit.Info.Selections[s]
+		if pick == nil || pick.Obj().Name() != "Errorf" {
+			return true
+		}
+		if len(pick.Index()) != 2 || !recursiveOuterReadPairTestDiagnostic(pick) {
+			t.Fatalf("the original child diagnostics must use the canonical promoted testing.T method: %v", pick)
+		}
+		diagnostics++
+		return true
+	})
+	if diagnostics != 3 {
+		t.Fatalf("expected the three actual TryPeek child diagnostic calls; found %d", diagnostics)
+	}
+	unit := prepareRecursiveOuterReadPairUnit(qpUnit, qpUnit.Files[1], unitRoot, unitProducer, unitRoles, family,
+		"crate::actual_queue::g_New_int", "crate::actual_queue::ProbeQueue", "crate::actual_list::ProbeNode")
+	if unit == nil || unit.seed == nil || len(unit.calls) != 2 || unit.empty.Name.Name != "emptyQueue" ||
+		unit.seeded.Name.Name != "nonEmptyQueue" {
+		t.Fatal("real TryPeek children should use the original empty and directly linked Queue factories")
+	}
+	assertRecursiveBodyOrder(t, unit.seed.code,
+		"g_New_int()", "g_list.clone()", "g_Value: 1i64", "v.g_Front = _g_first",
+		"g_Value: 2i64", "g_Prev: _g_front.to_edge()", "update_edge(|v| &mut v.g_Next",
+		"load_edge(|v| &v.g_Next)", "v.g_Back = _g_back", "v.g_length = 2i64")
+	outer := &recursiveOuterIntExample{producer: unitProducer, roles: unitRoles}
+	ticket := &recursiveIntExample{p: qpUnit, outer: outer, unit: unit}
+	unitEmitter := Emitter{c: &Compiler{recursiveIntExample: ticket}, p: qpUnit, test: true}
+	ns := "crate::" + packageName(qpUnit.ImportPath) + "::"
+	for _, stmt := range unit.root.Body.List {
+		run := recursiveOuterExprCall(stmt)
+		child := ast.Unparen(run.Args[1]).(*ast.FuncLit)
+		tuple := child.Body.List[0].(*ast.AssignStmt)
+		read := ast.Unparen(tuple.Rhs[0]).(*ast.CallExpr)
+		got := unitEmitter.liveRecursiveOuterReadPair(read)
+		which := unit.calls[read]
+		if which == nil || !strings.Contains(got, " = "+name(which.Name())+"()") ||
+			strings.Contains(got, ns+name(which.Name())+"()") ||
+			!strings.Contains(got, ns+unitProducer.layout.symbol+"::g_TryPeek(_g_held_queue)") {
+			t.Fatal("the live method must use the exact retained original factory and checked tuple provider")
+		}
+		copied := *read
+		productionOnly := unitEmitter
+		productionOnly.test = false
+		otherSource := unitEmitter
+		otherSource.p = qp
+		if unitEmitter.liveRecursiveOuterReadPair(&copied) != "" ||
+			productionOnly.liveRecursiveOuterReadPair(read) != "" ||
+			otherSource.liveRecursiveOuterReadPair(read) != "" {
+			t.Fatal("the original unit ticket escaped its bound call, test role, or typed owner")
+		}
+	}
+	// A private source factory may validly have the same spelling as
+	// a specialized producer's Rust name. This separate authored typed
+	// fixture keeps identical allocation/receiver bodies, but exercises
+	// the distinct physical test-leaf namespace.
+	collisionProducer := strings.NewReplacer("func New[", "func newQueue[", ":= New[", ":= newQueue[").Replace(queueRaw)
+	collisionTests := strings.NewReplacer("New[int]", "newQueue[int]", "emptyQueue", "newQueue_int").Replace(queueTests)
+	if collisionProducer == queueRaw || collisionTests == queueTests {
+		t.Fatal("the authored collision control must choose distinct matching Go identifiers")
+	}
+	qpCollision, collisionLayout, collisionMethods := loadQueue(collisionProducer, collisionTests)
+	collision, collisionRoles := collisionLayout.discoverRecursiveOuterProducer(qpCollision, qpCollision.Files[0],
+		collisionMethods["newQueue"], lp, family, listNew, supplier, "crate::actual_list::ProbeOwner")
+	collisionUnit := prepareRecursiveOuterReadPairUnit(qpCollision, qpCollision.Files[1], selectedUnit(qpCollision),
+		collision, collisionRoles, family, "crate::actual_queue::g_newQueue_int", "crate::actual_queue::ProbeQueue", "crate::actual_list::ProbeNode")
+	if collisionUnit == nil || collisionUnit.empty.Name.Name != "newQueue_int" {
+		t.Fatal("the exact renamed typed producer and test should be admitted")
+	}
+	collisionPlan := &recursiveIntExample{p: qpCollision, unit: collisionUnit,
+		outer: &recursiveOuterIntExample{producer: collision, roles: collisionRoles}}
+	collisionNS := "crate::" + packageName(qpCollision.ImportPath) + "::"
+	private := collisionPlan.unitFactory(qpCollision, qpCollision.Files[1], collisionUnit.empty)
+	if !strings.HasPrefix(private, "fn g_newQueue_int()") ||
+		!strings.Contains(private, collisionNS+"g_newQueue_int()") ||
+		strings.Contains(private, "pub(crate)") ||
+		collisionPlan.unitFactory(qpCollision, qpCollision.Files[0], collisionUnit.empty) != "" {
+		t.Fatalf("test leaf must call its qualified producer, not re-export a duplicate or lend it to another file: %q", private)
+	}
+	if !strings.HasPrefix(collisionPlan.unitFactory(qpCollision, qpCollision.Files[1], collisionUnit.seeded), "fn ") {
+		t.Fatal("both exact factories remain private to their physical test file")
+	}
+	ce := Emitter{c: &Compiler{recursiveIntExample: collisionPlan}, p: qpCollision, test: true}
+	collisionCalls := 0
+	for read, factory := range collisionUnit.calls {
+		if factory.Name() != "newQueue_int" {
+			continue
+		}
+		got := ce.liveRecursiveOuterReadPair(read)
+		if !strings.Contains(got, " = g_newQueue_int()") ||
+			strings.Contains(got, collisionNS+"g_newQueue_int()") {
+			t.Fatalf("the unit call must resolve its private test leaf factory: %q", got)
+		}
+		collisionCalls++
+	}
+	if collisionCalls != 1 {
+		t.Fatal("the actual empty child uses the exact renamed factory once")
+	}
+	brokenSeed := strings.Replace(queueTests, "q.list.Back = q.list.Front.Next", "q.list.Back = q.list.Front", 1)
+	if brokenSeed == queueTests {
+		t.Fatal("the authored topology-only negative control must change the final Go alias")
+	}
+	qpBroken, brokenLayout, brokenMethods := loadQueue(queueRaw, brokenSeed)
+	brokenProducer, brokenRoles := discover(qpBroken, brokenLayout, brokenMethods)
+	if prepareRecursiveOuterReadPairUnit(qpBroken, qpBroken.Files[1], selectedUnit(qpBroken), brokenProducer, brokenRoles, family,
+		"crate::actual_queue::g_New_int", "crate::actual_queue::ProbeQueue", "crate::actual_list::ProbeNode") != nil {
+		t.Fatal("same nominal types cannot certify Back from the wrong existing node")
+	}
 	changedTest := strings.Replace(queueTests, "fmt.Println(i)", "fmt.Println(q.Len())", 1)
 	if changedTest == queueTests {
 		t.Fatal("changed typed callback did not alter the selected source variant")

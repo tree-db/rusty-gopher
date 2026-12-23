@@ -118,10 +118,20 @@ func TestPinnedOriginalCaptureUsesSelectedModuleIdentity(t *testing.T) {
 	if c.parsedOriginalInputs!=nil {
 		t.Fatal("module and import names alone cannot enable strict capture")
 	}
+	if !c.wantsOrdinaryOriginalCapture(path) ||
+		c.wantsOrdinaryOriginalCapture(filepath.Join(dir,"ordinary.go")) ||
+		c.requiresStrictOriginalInput(path) {
+		t.Fatal("without a canonical seed only the listed producer needs ordinary parser byte custody")
+	}
 	c.fs=token.NewFileSet()
 	f,err:=c.parseGoFile(path)
 	if err!=nil||f==nil||f.Name.Name!="queue"||c.parsedOriginalInputs!=nil {
 		t.Fatal("ordinary same-import translation retains its ordinary parser behavior",err)
+	}
+	parsed,found:=c.capturedOriginalSource(path)
+	if !found||!bytes.Equal(parsed,raw)||c.requiresStrictOriginalInput(path) ||
+		len(c.parsedOrdinaryOriginalInputs)!=1 {
+		t.Fatal("the ordinary candidate receipt must identify actual parser bytes without strict rechecks")
 	}
 }
 
