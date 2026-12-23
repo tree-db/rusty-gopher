@@ -159,9 +159,11 @@ def authored_chain(frozen, source):
     body = snapshot[file]
     assert body.count(b"crate::go_retained_callback::merge(") == 1
     assert body.count(b"crate::go_retained_callback::OptionHandle::new(") == 7
-    assert b"#[derive(Clone, Debug, Default)]\npub struct g_holder {" in body
-    assert b"pub g_run: crate::go_retained_callback::Callback," in body
-    assert b"pub g_opt: g_option," in body
+    holder = ("#[derive(Clone, Debug, Default)]\npub struct g_holder {\n"
+              "pub g_run: crate::go_retained_callback::Callback,\n"
+              f"pub g_opt: crate::{group}::g_option,\n"
+              "}\n").encode()
+    assert body.count(holder) == 1
     runtime = snapshot["src/go_retained_callback.rs"]
     assert b"Option<Box<[Leaf; 64]>>" in runtime and b"otherwise: pick(previous, 64)" in runtime
     return Path(entry), {Path(s) for s in actual}, {Path(f"src/groups/{group}/../../ported/main.rs"): Path(file)}
