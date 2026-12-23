@@ -504,6 +504,9 @@ type Compiler struct {
 	usesByteBufferLen    bool
 	bufferMutation       bufferMutation
 	localByteBuffers     map[*types.Var]bool
+	initialByteBufferGrowCalls map[*ast.CallExpr]initialByteBufferGrow
+	initialByteBufferGrowQuotes map[*ast.CallExpr]bool
+	usesInitialByteBufferGrow bool
 	newBufferHandleOrder bool
 	ownedBufferSeeds     map[*ast.AssignStmt]ownedBufferSeed
 	ownedBufferConsumes  map[*ast.CallExpr]*types.Var
@@ -6405,6 +6408,7 @@ func (c *Compiler) emit() {
 	c.collectReturnedFormatBytes()
 	c.collectByteBufferViews()
 	c.collectLocalTestBufferContents()
+	c.collectInitialByteBufferGrow(false)
 	c.collectCopyBuffer()
 	c.collectOwnedBufferSeeds()
 	c.collectReadAtLeastOrder()
@@ -6442,6 +6446,7 @@ func (c *Compiler) emit() {
 	c.collectLexicalTestByteRecords()
 	c.collectBenchmarks()
 	c.collectTestExamples()
+	c.collectInitialByteBufferGrow(true)
 	c.collectStockBigIntExample()
 	c.collectStockOSExpand()
 	c.collectExampleMapsEqual()

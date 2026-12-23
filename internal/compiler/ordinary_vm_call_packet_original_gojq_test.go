@@ -16,7 +16,7 @@ import (
 func auditOriginalGoJQCallPackets(t *testing.T, c *Compiler, words *ordinaryWordRecordPlan, scratch *ordinaryAnyScratchPlan) {
 	t.Helper()
 	p := c.prepareOrdinaryVMCallPackets(words, scratch)
-	if p == nil || len(p.literals) != 16 || len(p.factories) != 1 || len(p.fields) != 1 || len(p.fieldCalls) != 1 {
+	if p == nil || len(p.literals) != 16 || len(p.factories) != 1 || len(p.fields) != 1 || len(p.fieldCalls) != 2 {
 		t.Fatalf("unchanged VM packet producer and consumer census is incomplete: %#v", p)
 	}
 	site := func(node ast.Node) string {
@@ -69,13 +69,24 @@ func auditOriginalGoJQCallPackets(t *testing.T, c *Compiler, words *ordinaryWord
 		site(p.label) != "execute.go:193" {
 		t.Fatalf("original call branch, arity/handle/name or producer census changed: %v", typesAtSite)
 	}
-	for call := range p.fieldCalls {
-		if site(call) != "func.go:864" {
-			t.Fatalf("unexpected direct retained callback read: %s", site(call))
+	direct := map[string]bool{"func.go:864": true, "option.go:78": true}
+	for call, selector := range p.fieldCalls {
+		at := site(call)
+		sel := p.pkg.Info.Selections[selector]
+		if !direct[at] || sel == nil || sel.Kind() != types.FieldVal {
+			t.Fatalf("unexpected direct retained callback read: %s", at)
 		}
+		field, _ := sel.Obj().(*types.Var)
+		if p.fields[field] == nil {
+			t.Fatalf("direct callback at %s is not the same typed retained field", at)
+		}
+		delete(direct, at)
+	}
+	if len(direct) != 0 {
+		t.Fatalf("missing authentic direct retained callback sites: %v", direct)
 	}
 	if c.prepareOrdinaryVMCallEmission(p) != nil || len(c.ordinaryVMCalls) != 0 {
 		t.Fatal("shape census cannot activate the nominal error/registry callback production domain")
 	}
-	t.Log("checked unchanged GoJQ opcall: sixteen producers, actual immutable label capture and pointer methods, separate field call and PC, original scratch alias; registry and nominal error emission held")
+	t.Log("checked unchanged GoJQ opcall: sixteen producers, actual immutable label capture and pointer methods, two direct field calls and separate PC, original scratch alias; registry and nominal error emission held")
 }

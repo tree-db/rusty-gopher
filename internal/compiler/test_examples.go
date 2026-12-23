@@ -435,8 +435,10 @@ func (e Emitter) examplePrintf(s *ast.ExprStmt) string {
 			continue
 		}
 		if f[i] == 'q' && arg < len(n.Args) {
-			t, basic := types.Unalias(e.p.Info.TypeOf(n.Args[arg])).(*types.Basic)
-			if !basic || (t.Kind() != types.String && t.Kind() != types.UntypedString) {
+			typ := types.Unalias(e.p.Info.TypeOf(n.Args[arg]))
+			t, basic := typ.(*types.Basic)
+			if (!basic || (t.Kind() != types.String && t.Kind() != types.UntypedString)) &&
+				!(e.c.initialByteBufferGrowQuotes[n] && goBytes(typ)) {
 				e.reject(n.Args[arg], "Example fmt.Printf %q requires a builtin string")
 			}
 		}
