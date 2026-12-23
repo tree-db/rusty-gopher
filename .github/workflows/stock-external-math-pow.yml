@@ -8,6 +8,7 @@ on:
       - 'cli.go'
       - 'go.mod'
       - 'go.sum'
+      - 'scripts/verify/private-replay-sessions.py'
       - 'scripts/verify/verify-gbe-original-builtins.py'
       - 'scripts/verify/verify-stock-append-float.py'
       - 'scripts/verify/verify-stock-immediate-fresh-receiver.py'
