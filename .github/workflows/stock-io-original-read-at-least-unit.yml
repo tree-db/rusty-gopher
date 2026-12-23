@@ -37,7 +37,7 @@ jobs:
     name: Optional / original stock io.TestReadAtLeast
     if: ${{ (github.event_name == 'pull_request' && github.head_ref == 'coverage/verify-stock-io-original-read-at-least-unit' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_original_read_at_least_unit) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 16
+    timeout-minutes: 23
     env:
       GOENV: 'off'
       GOWORK: 'off'
@@ -67,9 +67,63 @@ jobs:
           bin="$RUNNER_TEMP/stock-io-original-read-at-least-unit-go2rust"
           go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$bin" .
           printf 'sha256=%s\n' "$(sha256sum -- "$bin" | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
+      - name: Verify the original mixed stock archive identity
+        id: archive_preflight
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          umask 077
+          preflight="$RUNNER_TEMP/stock-io-original-read-at-least-unit-preflight"
+          mkdir -- "$preflight"
+          tagged=internal/compiler/mixed_stock_archive_original_test.go
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          blob="$(git --no-replace-objects rev-parse --verify "$revision:$tagged")"
+          [[ "$revision" == "$GITHUB_SHA" && -f "$tagged" && ! -L "$tagged" &&
+             "$(stat -c '%h' -- "$tagged")" == 1 && "$(git hash-object --no-filters -- "$tagged")" == "$blob" ]]
+          rc=0
+          timeout --signal=TERM --kill-after=5s 525s go test -mod=readonly -p=2 -count=1 -timeout=8m -json \
+            -tags=go2rust_stock_io_archive_preflight -run '^TestPinnedStockIOExternalArchiveIdentity$' ./internal/compiler \
+            >"$preflight/go-test.jsonl" 2>"$preflight/go-test.stderr" || rc=$?
+          tail -c 12000 -- "$preflight/go-test.jsonl"
+          tail -c 12000 -- "$preflight/go-test.stderr" >&2
+          if (( rc != 0 )); then exit "$rc"; fi
+          python3 -IB - "$preflight" "$revision" "$blob" <<'PY'
+          import hashlib
+          import json
+          import sys
+          from pathlib import Path
+
+          directory = Path(sys.argv[1])
+          with (directory / "go-test.jsonl").open("rb") as stream:
+              raw = stream.read(64 * 1024 + 1)
+          if not raw or len(raw) > 64 * 1024:
+              raise SystemExit("missing or oversized authentic archive preflight")
+          rows = [json.loads(line) for line in raw.splitlines()]
+          package = "example.invalid/go2rust/internal/compiler"
+          root = "TestPinnedStockIOExternalArchiveIdentity"
+          events = {action: [r["Test"] for r in rows if r.get("Package") == package and
+                            r.get("Action") == action and "Test" in r]
+                    for action in ("run", "pass", "fail", "skip")}
+          packages = [r.get("Package") for r in rows if r.get("Action") == "pass" and "Test" not in r]
+          if events != {"run": [root], "pass": [root], "fail": [], "skip": []} or packages != [package]:
+              raise SystemExit("the one real tagged archive identity test did not run and pass")
+          receipt = {
+              "commit": sys.argv[2], "tagged_source_git_blob": sys.argv[3],
+              "tag": "go2rust_stock_io_archive_preflight", "root": root, "package": package,
+              "events": events, "status": 0, "raw_bytes": len(raw),
+              "raw_sha256": hashlib.sha256(raw).hexdigest(),
+          }
+          with (directory / "receipt.json").open("x", encoding="utf-8") as stream:
+              json.dump(receipt, stream, sort_keys=True)
+              stream.write("\n")
+          PY
+          printf 'receipt=ready\n' >>"$GITHUB_OUTPUT"
       - name: Qualify unchanged stock io.TestReadAtLeast
         id: qualify_stock_io_original_read_at_least_unit
-        if: ${{ !cancelled() && steps.compiler.outcome == 'success' && ((github.event_name == 'pull_request' && github.head_ref == 'coverage/verify-stock-io-original-read-at-least-unit' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_original_read_at_least_unit)) }}
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' && steps.archive_preflight.outcome == 'success' && steps.archive_preflight.outputs.receipt == 'ready' && ((github.event_name == 'pull_request' && github.head_ref == 'coverage/verify-stock-io-original-read-at-least-unit' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_original_read_at_least_unit)) }}
         timeout-minutes: 7
         shell: bash
         env:
@@ -86,6 +140,10 @@ jobs:
           evidence="$RUNNER_TEMP/official-stock-io-original-read-at-least-unit-evidence"
           umask 077
           mkdir -- "$evidence" "$driver"
+          preflight="$RUNNER_TEMP/stock-io-original-read-at-least-unit-preflight/receipt.json"
+          [[ -f "$preflight" && ! -L "$preflight" && "$(stat -c '%h' -- "$preflight")" == 1 &&
+             "$(wc -c <"$preflight")" -le 4096 ]]
+          (set -o noclobber; cat -- "$preflight" >"$evidence/ARCHIVE_PREFLIGHT.json")
           revision="$(git --no-replace-objects rev-parse HEAD)"
           tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
           [[ "$revision" == "$GITHUB_SHA" && -f "$compiler" && -x "$compiler" && ! -L "$compiler" ]]
