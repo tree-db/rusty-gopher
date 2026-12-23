@@ -949,14 +949,14 @@ func Run() (exit int) {
 			fail("tests-mode", "omit requires --package or --entry-file and no --test-file")
 		}
 	case stockExternalUnitMode:
-		ioProfile := *selector == "./io" && *appendProfile == ""
+		streamProfile := (*selector == "./io" || *selector == "./bufio") && *appendProfile == ""
 		mathProfile := *selector == "./math" && *appendProfile == heapMode
-		if !*stockStdlib || !ioProfile && !mathProfile || !looksLikeGoTest(*stockExternalRoot, "Test") ||
+		if !*stockStdlib || !streamProfile && !mathProfile || !looksLikeGoTest(*stockExternalRoot, "Test") ||
 			len(testFiles)+len(exampleNames)+len(omittedUnits)+len(omittedExamples)+len(stockDependencies) != 0 ||
 			*layout != "legacy" || *testFixtures != "" || *closedInit || *testByteCap ||
 			*closedWindows || *hostTrig || *utcClock || *wallCalendarUTC || *http1Profile != "" ||
 			*traceSubtestCompletions || *stdlibCalls || *officialRundir != "" || *bench != 0 {
-			fail(stockExternalUnitMode, "select one original external unit with --stock-stdlib --stock-external-root TestName and --package ./io or ./math (stock heap profile required for math)")
+			fail(stockExternalUnitMode, "select one original external unit with --stock-stdlib --stock-external-root TestName and --package ./io, ./bufio, or ./math (stock heap profile required for math)")
 		}
 		exampleNames = []string{*stockExternalRoot}
 	case namedStockUnitMode:
@@ -1138,8 +1138,13 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	explicit := selector != "" || entry != nil
 	c := &Compiler{root: root, entryFile: entry, workspaceOff: explicit, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}}
 	var externalCache string
+	var opaqueExternalInput map[string][]byte
 	if tests == stockExternalUnitMode {
 		externalCache = c.prepareStockExternalIOUnit()
+		if selector == "./bufio" {
+			// Freeze original Bufio and adapter inputs before any export build.
+			opaqueExternalInput = c.checkedOpaqueStockBytes(stockOpaqueBufioCorpus)
+		}
 	}
 	var standard *stockSelection
 	if stockStdlib {
@@ -1454,6 +1459,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	if tests == stockExternalUnitMode {
 		if selector == "./math" {
 			return c.loadStockExternalMathUnit(primary, listed, exampleNames[0], externalCache)
+		}
+		if selector == "./bufio" {
+			return c.loadStockExternalBufioUnit(primary, listed, exampleNames[0], externalCache, opaqueExternalInput)
 		}
 		return c.loadStockExternalIOUnit(primary, listed, exampleNames[0], externalCache)
 	}
