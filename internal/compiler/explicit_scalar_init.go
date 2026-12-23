@@ -20,6 +20,7 @@ type checkedScalarInitTasks struct {
 	bodies     map[*ast.FuncDecl]checkedScalarInitBody
 	packageFns map[*Package][]string
 	dotImports map[*ast.ImportSpec]bool
+	stringTrims map[*ast.CallExpr]startupStringTrim
 	registries map[*types.Var]*eagerLiteralAssignment
 	layouts    map[*types.Named]bool
 	lookups    map[*ast.IndexExpr]*eagerRegistryReaders
@@ -135,6 +136,15 @@ func (c *Compiler) planExplicitScalarInitWithNativeCommandIO(order []*Package, t
 			for _, im := range file.Imports {
 				if !c.closedInitLocalImport(pkg, im) && !c.checkedStartupFloatPredicateImport(pkg, file, im) &&
 					!c.checkedStartupTextErrorImport(pkg, file, im) && !c.checkedStartupLexicalSortImport(pkg, file, im) {
+					if trims := c.prepareStartupScalarStrings(pkg, file, i, im); trims != nil {
+						for call, site := range trims {
+							if q.stringTrims == nil {
+								q.stringTrims = map[*ast.CallExpr]startupStringTrim{}
+							}
+							q.stringTrims[call] = site
+						}
+						continue // a complete physical byte-string binding
+					}
 					if c.preparedProcessStartupImport(process, pkg, file, im) {
 						processImports++
 						continue // one exact F or D import; nothing has installed yet
