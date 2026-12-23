@@ -107,10 +107,8 @@ func (c *Compiler) collectRecords() {
 					if c.closedBinaryNamed != nil && c.closedBinaryNamed.decls[t] != nil {
 						continue
 					}
-					if q := c.recursiveIntExample; q != nil && q.impl == p {
-						if _, owned := q.records[t]; owned {
-							continue // these exact declarations have a native representation
-						}
+					if c.recursiveIntExample.ownsRecord(p, t) {
+						continue // these exact declarations have a native representation
 					}
 					if c.mutableRecordNodes[t] != nil || c.linkedIntList != nil && c.linkedIntList.decls[t] {
 						continue

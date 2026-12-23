@@ -153,88 +153,113 @@ def parity(cli):
                 print(f"{name}/{profile}: matched Go program and both named Go tests", flush=True)
 
         recursive_list_capsule(cli, env, native, tools/"cargo", w)
+        recursive_list_capsule(cli, env, native, tools/"cargo", w, outer=True)
 
 
-def recursive_list_capsule(cli, go_env, rust_env, cargo, work):
-    # Authored, dependency-free producer + external Example. This keeps
-    # the collector, specialization, package mapping and native Rust
-    # linkage in normal Core without fetching the upstream List donor.
-    package = "example.invalid/recursive-list-capsule/chain"
-    external = package + "_test [" + package + ".test]"
-    original = ROOT / "tooling/ci/testdata/recursive-list-capsule"
-    paths = {"go.mod", "chain/chain.go", "chain/chain_test.go"}
+def recursive_list_capsule(cli, go_env, rust_env, cargo, work, *, outer=False):
+    # Authored dependency-free fixtures. One external List Example and
+    # one same-package Queue-shaped Example cover the complete prepared
+    # outer-owner/List linkage without fetching either upstream donor.
+    # The separate optional jobs still own the authentic donor results.
+    fixture = "recursive-queue-capsule" if outer else "recursive-list-capsule"
+    module = "example.invalid/" + fixture
+    selected = "bucket" if outer else "chain"
+    package = module + "/" + selected
+    external = package if outer else package + "_test [" + package + ".test]"
+    test_go = selected + "/" + selected + "_test.go"
+    original = ROOT / "tooling/ci/testdata" / fixture
+    expected_map = {"chain/chain.go": (module + "/chain", "production"),
+                    test_go: (external, "test")}
+    if outer:
+        expected_map["bucket/bucket.go"] = (package, "production")
+    paths = {"go.mod"} | set(expected_map)
+    display = "Queue" if outer else "List"
+    roots = [(external, test_go, "example", "Example", True)]
+    if not outer:
+        roots.append((external, test_go, "example", "ExampleHolder_Add", False))
 
     def sources(where):
         found = {p.relative_to(where).as_posix() for p in where.rglob("*") if p.is_file()}
-        check(found == paths, "unexpected recursive List capsule source inventory")
+        check(found == paths, "unexpected recursive owner capsule source inventory")
         return {rel: (where / rel).read_bytes() for rel in sorted(found)}
 
     def captured(args, cwd, env):
         result = subprocess.run([str(x) for x in args], cwd=cwd, env=env,
                                 capture_output=True, timeout=90)
         if result.returncode:
-            raise RuntimeError(f"recursive List capsule command failed: {args!r}: "
+            raise RuntimeError(f"recursive owner capsule command failed: {args!r}: "
                                f"{result.stdout[-8192:]!r} {result.stderr[-8192:]!r}")
         return result
 
-    where = work / "recursive-list-capsule"
+    where = work / fixture
     where.mkdir()
     source, crate, clean, target = (where / name for name in ("go-source", "crate", "clean", "target"))
     original_bytes = sources(original)
     shutil.copytree(original, source)
-    check(sources(source) == original_bytes, "recursive List capsule snapshot changed bytes")
-    native = captured(["go", "test", "-mod=readonly", "-json", "-count=1", "-run", "^Example$", "./chain"],
+    check(sources(source) == original_bytes, "recursive owner capsule snapshot changed bytes")
+    native = captured(["go", "test", "-mod=readonly", "-json", "-count=1", "-run", "^Example$", "./" + selected],
                       source, go_env)
     events = [json.loads(line) for line in native.stdout.splitlines()]
     for action in ("run", "pass"):
         check([(e["Package"], e["Test"]) for e in events if e["Action"] == action and "Test" in e]
-              == [(package, "Example")], f"wrong native List capsule roots: {action}")
+              == [(package, "Example")], f"wrong native recursive owner capsule roots: {action}")
     check(not native.stderr and not any(e["Action"] == "skip" and "Test" in e for e in events),
-          "unexpected native List capsule stderr or skipped root")
+          "unexpected native recursive owner capsule stderr or skipped root")
 
-    captured([cli, "translate", "--source", source, "--package", "./chain", "--tests", "examples",
+    captured([cli, "translate", "--source", source, "--package", "./" + selected, "--tests", "examples",
               "--example-root", "Example", "--rust-layout", "legacy", "--postprocess", "none", "--out", crate],
              source, go_env)
     check(sources(source) == original_bytes, "original authored capsule source changed during translation")
     manifest = json.loads((crate / "go2rust-manifest.json").read_text())
     selection = json.loads((crate / "go2rust-test-selection.json").read_text())
-    expected_map = {"chain/chain.go": (package, "production"),
-                    "chain/chain_test.go": (external, "test")}
     expected_leaves = {}
     aliases = {}
-    check(manifest["schema"] == "go2rust-manifest/v1" and len(manifest["files"]) == 2 and
-          manifest["test_only_packages"] == [external], "wrong List capsule manifest graph")
+    facades = set()
+    check(manifest["schema"] == "go2rust-manifest/v1" and len(manifest["files"]) == len(expected_map) and
+          (not manifest.get("test_only_packages") if outer else manifest["test_only_packages"] == [external]), "wrong recursive owner capsule manifest graph")
     for item in manifest["files"]:
         go = item["go"]
         path = Path("src/ported", go.removesuffix(".go") + ".rs")
         check(go in expected_map and go not in expected_leaves and
               (item["package"], item["role"]) == expected_map[go] and
               item["sha256"] == hashlib.sha256(original_bytes[go]).hexdigest() and item["rust"] == path.as_posix(),
-              "wrong physical List capsule producer/test mapping")
+              "wrong physical recursive owner capsule producer/test mapping")
         group = "p_" + hashlib.sha256(item["package"].encode()).hexdigest()[:16]
         facade = Path("src/groups", group, "mod.rs")
         alias = "../../" + path.relative_to("src").as_posix()
         leaf = "f_" + hashlib.sha256(go.encode()).hexdigest()[:16]
         attr = "#[cfg(test)] " if item["role"] == "test" else ""
+        group_attr = attr if not outer else ""
+        facades.add(facade)
         check((crate / "src/lib.rs").read_bytes().splitlines().count(
-              f'{attr}#[path="groups/{group}/mod.rs"] pub mod {group};'.encode()) == 1 and
+              f'{group_attr}#[path="groups/{group}/mod.rs"] pub mod {group};'.encode()) == 1 and
               (crate / facade).read_bytes().splitlines().count(
               f'{attr}#[path="{alias}"] mod {leaf};'.encode()) == 1,
-              "wrong physical List capsule module and test facade")
+              "wrong physical recursive owner capsule module and test facade")
         aliases[(facade.parent / alias).as_posix()] = path
         expected_leaves[go] = path
         if item["role"] == "test":
             test_symbol = f"{group}::{leaf}::g_Example"
+            if outer:
+                raw = (crate / path).read_bytes()
+                check(all(("::g_" + op + "(").encode() in raw for op in ("Add", "Visit")) and
+                      b"crate::go_example::run(" in raw, "the Queue capsule did not invoke the actual translated owner")
     check(selection["schema"] == "go2rust-test-selection/v1" and selection["mode"] == "examples" and
           selection["package"] == package and
           [(r["package"], r["go"], r["kind"], r["name"], r["selected"]) for r in selection["roots"]]
-          == [(external, "chain/chain_test.go", "example", "Example", True),
-              (external, "chain/chain_test.go", "example", "ExampleHolder_Add", False)],
-          "List capsule must preserve selection of the real external root")
+          == roots,
+          "recursive owner capsule must preserve selection of the authored root")
     rust_sources = {p.relative_to(crate): p.read_bytes() for p in sorted((crate / "src").rglob("*.rs"))
                     if p.is_file() and not p.is_symlink()}
     required = set(expected_leaves.values()) | {Path("src", name + ".rs") for name in
                                                 ("lib", "go_example", "go_recursive_record", "go_ptr", "go_string")}
+    if outer:
+        required |= facades | {Path("src", name + ".rs") for name in ("go_slice", "go_typed_panic")}
+        raw = rust_sources[expected_leaves["bucket/bucket.go"]]
+        check(raw.count(b"pub fn g_") == 14 and b"g_size: i64" in raw and
+              b"::go_ptr::Ptr<crate::p_" in raw and
+              b".wrapping_add(1)" in raw and b".wrapping_sub(1)" in raw,
+              "the Queue capsule has no complete translated retained-owner/count producer")
     # The independent Optional donor replay still runs both profiles and
     # observes exact pretrim bytes. This small authored required smoke
     # runs one fresh debug binary under normal Example semantics.
@@ -245,45 +270,45 @@ def recursive_list_capsule(cli, go_env, rust_env, cargo, work):
     rust = {**rust_env, "CARGO_TARGET_DIR": str(target), "CARGO_HOME": str(cargo_home)}
     for k in ("GO2RUST_EXAMPLE_PRETRIM_PATH", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER"):
         rust.pop(k, None)
-    check(not shutil.which("go", path=rust["PATH"]), "Go is visible in List capsule Rust tool PATH")
+    check(not shutil.which("go", path=rust["PATH"]), "Go is visible in recursive owner capsule Rust tool PATH")
     built = captured([cargo, "test", "--lib", "--no-run", "--locked", "--offline", "--message-format=json"],
                      crate, rust)
     records = [json.loads(line) for line in built.stdout.splitlines()]
     check([r["success"] for r in records if r["reason"] == "build-finished"] == [True],
-          "List capsule built no fresh successful target")
+          "recursive owner capsule built no fresh successful target")
     [artifact] = [r for r in records if r["reason"] == "compiler-artifact" and r.get("executable")
                   and r["profile"]["test"] and r["target"]["kind"] == ["lib"]]
     exe = Path(artifact["executable"])
     check(not artifact["fresh"] and Path(artifact["manifest_path"]) == crate / "Cargo.toml" and
           Path(artifact["target"]["src_path"]) == crate / "src/lib.rs" and exe.parent == target / "debug/deps" and
           exe.is_file() and not exe.is_symlink() and exe.resolve(strict=True) == exe,
-          "wrong actual linked List capsule test executable")
+          "wrong actual linked recursive owner capsule test executable")
     dep = exe.with_suffix(".d")
-    check(dep.is_file() and not dep.is_symlink() and dep.stat().st_size < 65536, "bad List capsule dep-info")
+    check(dep.is_file() and not dep.is_symlink() and dep.stat().st_size < 65536, "bad recursive owner capsule dep-info")
     rule = str(exe).replace(chr(92), chr(92) * 2).replace(" ", chr(92) + " ") + ": "
     [words] = [line[len(rule):] for line in dep.read_text().splitlines() if line.startswith(rule)]
     spellings = {p.as_posix(): p for p in rust_sources} | aliases
     deps, end = set(), 0
     for match in re.finditer(r"(?:\\[ \\]|[^\\\s])+", words):
         gap = words[end:match.start()]
-        check(not gap.strip(" \t") and (end == 0 or gap), "bad List capsule dep-info token")
+        check(not gap.strip(" \t") and (end == 0 or gap), "bad recursive owner capsule dep-info token")
         end = match.end()
         word = re.sub(r"\\([ \\])", r"\1", match.group()).removeprefix(crate.as_posix() + "/")
-        check(word in spellings, "List capsule Rust binary depended on an unknown source")
+        check(word in spellings, "recursive owner capsule Rust binary depended on an unknown source")
         deps.add(spellings[word])
     check(not words[end:].strip(" \t") and required <= deps <= set(rust_sources),
-          "List capsule physical producer and test are not both linked")
+          "recursive owner capsule physical producer and test are not both linked")
     no_go = {"HOME": str(clean), "PATH": "", "LC_ALL": "C", "TZ": "UTC"}
     listing = captured([exe, "--list", "--format", "terse"], clean, no_go)
     check(not listing.stderr and listing.stdout == (test_symbol + ": test\n").encode(),
-          "unexpected List capsule Rust test roster")
+          "unexpected recursive owner capsule Rust test roster")
     run = captured([exe, "--exact", test_symbol, "--test-threads", "1", "--nocapture"], clean, no_go)
     check(not run.stderr and rust_names(run.stdout) == {"example"} and
-          b"1 passed; 0 failed; 0 ignored" in run.stdout, "original authored List capsule did not pass")
+          b"1 passed; 0 failed; 0 ignored" in run.stdout, "original authored recursive owner capsule did not pass")
     check(sources(original) == original_bytes and not source.exists() and
           all((crate / p).read_bytes() == data for p, data in rust_sources.items()),
-          "List capsule source custody changed")
-    print("Authored recursive List capsule: native normalized + one linked Go-free Rust debug Example", flush=True)
+          "recursive owner capsule source custody changed")
+    print(f"Authored recursive {display} capsule: native normalized + one linked Go-free Rust debug Example", flush=True)
 
 
 def main():
