@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -34,11 +35,10 @@ func TestExplicitInitPhysicalComments(t *testing.T) {
 				t.Fatal(err)
 			}
 			input := GoPackage{Dir: dir, ImportPath: typed.Path(), GoFiles: []string{"compiled.go"}}
-			input.Module = &struct {
-				Main      bool
-				Dir       string
-				GoVersion string
-			}{Main: true, Dir: dir}
+			if err := json.Unmarshal([]byte(`{"Module":{"Main":true}}`), &input); err != nil {
+				t.Fatal(err)
+			}
+			input.Module.Dir = dir
 			p := &Package{GoPackage: input, Type: typed, State: 2, Files: []*ast.File{f}}
 			c := &Compiler{fs: fs, root: dir, pkgs: map[string]*Package{typed.Path(): p}}
 			if got := c.checkExplicitInitComments(p, 0, f); got != test.accept {
