@@ -151,7 +151,7 @@ def cold_default_preflight(capture, compiler, src, work, evidence, host, toolbin
     capture.keep(evidence / "cold-default.stderr", e)
     capture.keep(evidence / "cold-default.exit-status", (str(p.returncode) + "\n").encode())
     assert p.returncode == 2 and not o and not list(destination.iterdir())
-    for want in (b"postprocess resolve locked SHA-256 dependencies", b"no matching package named ",
+    for want in (b"postprocess ", b"no matching package named ",
                  b"sha2", b"offline mode", b"prefilled Cargo cache or vendor configuration",
                  b"--postprocess none", b"cargo fetch --locked", b"cargo vendor --locked"):
         assert want in e, e
@@ -159,8 +159,62 @@ def cold_default_preflight(capture, compiler, src, work, evidence, host, toolbin
         path = cargo_home / "registry" / part
         assert not path.exists() or (not path.is_symlink() and path.is_dir() and not list(path.iterdir()))
     record(evidence / "cold-default.json", {"mode": "implicit fix", "exit_status": p.returncode,
-           "offline_dependency_preflight": True, "cargo_home_initially_empty": True,
+           "offline_dependency_diagnostic": True, "cargo_home_initially_empty": True,
            "output_and_staging_absent": True, "stdout_sha256": sha(o), "stderr_sha256": sha(e)})
+
+
+
+def target_only_postprocess(capture, compiler, src, emitted, work, evidence, host, toolbin, source):
+    """Use the exact native target's cache, not a full all-target vendor tree."""
+    target = "x86_64-unknown-linux-gnu"
+    home = work / "target-only-cargo-home"
+    home.mkdir(mode=0o700)
+    with (home / "config.toml").open("xb") as cfg:
+        assert cfg.write(f'[build]\ntarget = "{target}"\n'.encode()) > 0
+    env = host | {"PATH": str(toolbin) + os.pathsep + host["PATH"], "CARGO_HOME": str(home),
+                  "CARGO_REGISTRIES_CRATES_IO_PROTOCOL": "sparse", "CARGO_NET_RETRY": "1",
+                  "CARGO_HTTP_TIMEOUT": "20"}
+    capture.run([toolbin / "cargo", "fetch", "--locked", "--target", target, "--manifest-path",
+                 emitted / "Cargo.toml"], emitted, env, evidence / "target-only-fetch")
+    # Verify that this really is an exact target-only cache: Cargo.lock
+    # also names libc, but a source archive for it must be unavailable.
+    expected = {f"{n}-{v}.crate" for n, (v, _) in CRATES.items() if n != "libc"}
+    archives = list((home / "registry" / "cache").glob("*/*.crate"))
+    assert {p.name for p in archives} == expected and len(archives) == len(expected)
+    for archive in archives:
+        [checksum] = [s for n, (v, s) in CRATES.items() if f"{n}-{v}.crate" == archive.name]
+        # Source crates are regular bounded registry artifacts in this witness.
+        info = archive.lstat()
+        assert not archive.is_symlink() and archive.is_file() and 0 < info.st_size < 4 * 1024 * 1024
+        assert sha(archive.read_bytes()) == checksum
+    offline = env | {"CARGO_HTTP_PROXY": "http://127.0.0.1:9", "CARGO_NET_RETRY": "0",
+                     "CARGO_HTTP_TIMEOUT": "5"}
+    results = {}
+    for mode, flags in (("default", []), ("check", ["--postprocess", "check"])):
+        label = "target-only-" + mode
+        output = work / (label + "-generated")
+        assert not os.path.lexists(output)
+        out, err = capture.run([compiler, "translate", "--source", src, "--package", ".", "--tests", "omit",
+                                "--rust-layout", "legacy", *flags, "--out", output],
+                               src, offline, evidence / label)
+        assert out == b"generated 1 Rust counterparts\n" and not err
+        snap = read_project(output)
+        assert sha(snap[("Cargo.toml",)]) == CARGO_SHA and sha(snap[("Cargo.lock",)]) == LOCK_SHA
+        [row] = json.loads(snap[("go2rust-manifest.json",)])["files"]
+        assert row["go"] == NAME and row["sha256"] == sha(source) and row["role"] == "production"
+        receipt = snap[("go2rust-postprocess.json",)]
+        expected_mode = "fix" if mode == "default" else mode
+        step = json.loads(receipt)
+        assert step["schema"] == "go2rust-postprocess/v1" and step["mode"] == expected_mode
+        capture.keep(evidence / (label + ".postprocess.json"), receipt)
+        results[mode] = {"actual_postprocess": expected_mode, "receipt_sha256": sha(receipt), "exit_status": 0}
+        assert not any(p.name.startswith(".go2rust-stage-") for p in output.parent.iterdir())
+        shutil.rmtree(output)
+    assert {p.name for p in (home / "registry" / "cache").glob("*/*.crate")} == expected
+    record(evidence / "target-only-cache.json", {
+        "target": target, "downloaded_locked_archives": sorted(expected), "libc_absent": True,
+        "default_compiler_network": "offline", "verified_mode_receipts": results,
+    })
 
 
 def main():
@@ -199,7 +253,7 @@ def main():
         head, tree = rev.decode().splitlines()
         assert not err and all(re.fullmatch(r"[0-9a-f]{40}", x) for x in (head, tree))
         assert os.environ.get("GITHUB_SHA", head) == head
-        for n in ("cargo", "rustc", "rustdoc", "cc", "gcc", "as", "ar", "ld"):
+        for n in ("cargo", "cargo-fmt", "rustc", "rustdoc", "rustfmt", "cc", "gcc", "as", "ar", "ld"):
             src = sysbin / n if n.startswith(("rust", "cargo")) else Path(shutil.which(n, path=env["PATH"]))
             (bins / n).symlink_to(src.resolve(strict=True))
         assert shutil.which("go", path=str(bins)) is None and shutil.which("go", path=str(empty)) is None
@@ -229,6 +283,8 @@ def main():
                     src, env, lab / "translate")
             frozen = read_project(emitted)
             entry, sources, aliases = chain(frozen, name, raw)
+            if label == "original":
+                target_only_postprocess(cap, compiler, src, emitted, work, lab, env, bins, raw)
             archive = lab / "generated"
             archive_project(archive, frozen)
             assert read_project(archive) == frozen and pin_input(src / name) == raw and pin_input(src / "go.mod") == module
