@@ -23,16 +23,22 @@ type stockBufioInactiveState struct {
 func planStockBufioInactiveState(q *stockBufioConstructionUnit) *stockBufioInactiveState {
 	if q == nil || q.p == nil || q.p.Info == nil || q.root == nil || q.root.Body == nil ||
 		q.p.Type == nil || q.owner == nil || q.owner.Path() != "bufio" ||
-		(len(q.ctors) < 2 && (len(q.ctors) != 1 || q.readSlicePair == nil)) {
+		(len(q.ctors) < 2 && (len(q.ctors) != 1 || (q.readSlicePair == nil && q.readLine == nil))) {
 		return nil
 	}
 	p := q.p
 	out := &stockBufioInactiveState{usedConstantGroups: map[*ast.GenDecl]bool{}}
 	observed := make(map[types.Object]bool)
-	for n := range ast.Preorder(q.root) {
-		if id, ok := n.(*ast.Ident); ok {
-			if o := p.Info.ObjectOf(id); o != nil {
-				observed[o] = true
+	active := []ast.Node{q.root}
+	if q.lineFixture != nil {
+		active = append(active, q.lineFixture.helper, q.lineFixture.decl)
+	}
+	for _, decl := range active {
+		for n := range ast.Preorder(decl) {
+			if id, ok := n.(*ast.Ident); ok {
+				if o := p.Info.ObjectOf(id); o != nil {
+					observed[o] = true
+				}
 			}
 		}
 	}
@@ -47,7 +53,7 @@ func planStockBufioInactiveState(q *stockBufioConstructionUnit) *stockBufioInact
 		for _, original := range file.Decls {
 			switch d := original.(type) {
 			case *ast.FuncDecl:
-				if d == q.root {
+				if d == q.root || q.lineFixture != nil && d == q.lineFixture.helper {
 					continue
 				}
 				f, _ := p.Info.Defs[d.Name].(*types.Func)
@@ -55,6 +61,9 @@ func planStockBufioInactiveState(q *stockBufioConstructionUnit) *stockBufioInact
 					return nil
 				}
 			case *ast.GenDecl:
+				if q.lineFixture != nil && d == q.lineFixture.decl {
+					continue // one real observed initializer was already checked
+				}
 				for _, spec := range d.Specs {
 					switch item := spec.(type) {
 					case *ast.ImportSpec:
@@ -65,7 +74,8 @@ func planStockBufioInactiveState(q *stockBufioConstructionUnit) *stockBufioInact
 						}
 					case *ast.TypeSpec:
 						o, _ := p.Info.Defs[item.Name].(*types.TypeName)
-						if o == nil || observed[o] && (q.peek == nil || q.peek.projected != item) {
+						projected := q.peek != nil && q.peek.projected == item || q.lineFixture != nil && q.lineFixture.projected == item
+						if o == nil || observed[o] && !projected {
 							return nil
 						}
 					case *ast.ValueSpec:
