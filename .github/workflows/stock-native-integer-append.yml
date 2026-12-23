@@ -89,7 +89,7 @@ jobs:
           cat >"$archive/HELPERS.sha256" <<'PINS'
           7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
           90589a16701b003d5325701d1a5f8d5533c8ca418546964d96735fa36ef00aa6  scripts/verify/private-replay-sessions.py
-          a7eb95d406a89bf4b549729cad41a92d5c1fc62ec3f4b7b3d1a195e0a5f6f30d  scripts/verify/verify-stock-native-integer-append.py
+          ffd43d6d21dac9ee686bce34eb98212bd80efd710fc2626cd2f3cfdf0ebf2df7  scripts/verify/verify-stock-native-integer-append.py
           9507669c772c0201b00a08506b61579b58c9701664a4c416ebbed833394a5889  scripts/verify/verify-stock-immediate-fresh-receiver.py
           74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
           e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py

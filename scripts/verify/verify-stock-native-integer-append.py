@@ -78,6 +78,12 @@ func Example() {
 	fmt.Println(string(unsigned))
 	fmt.Println(string(unsignedBacking))
 
+	unsignedFitBacking := []byte("Cwxyz")
+	unsignedFit := unsignedFitBacking[:1:5]
+	unsignedFit = strconv.AppendUint(unsignedFit, 48879, 16)
+	fmt.Println(string(unsignedFit))
+	fmt.Println(string(unsignedFitBacking))
+
 	wide := []byte("")
 	wide = strconv.AppendInt(wide, -9223372036854775808, 2)
 	fmt.Println(string(wide))
@@ -91,6 +97,8 @@ func Example() {
 	// A-
 	// Bbeef
 	// Bxy
+	// Cbeef
+	// Cbeef
 	// -1000000000000000000000000000000000000000000000000000000000000000
 	// 3w5e11264sgsf
 }
@@ -98,8 +106,8 @@ func Example() {
 ROOT = {"stock-signed": "ExampleAppendInt", "stock-unsigned": "ExampleAppendUint", "authored": "Example"}
 EXPECT = {"stock-signed": b"int (base 10):-42\nint (base 16):-2a\n",
           "stock-unsigned": b"uint (base 10):42\nuint (base 16):2a\n",
-          "authored": b"A-2a\nA-\nBbeef\nBxy\n-" + b"1" + b"0"*63 + b"\n3w5e11264sgsf\n"}
-SITES = {"stock-signed": (1, 1, 0), "stock-unsigned": (0, 0, 2), "authored": (0, 2, 2)}
+          "authored": b"A-2a\nA-\nBbeef\nBxy\nCbeef\nCbeef\n-" + b"1" + b"0"*63 + b"\n3w5e11264sgsf\n"}
+SITES = {"stock-signed": (1, 1, 0), "stock-unsigned": (0, 0, 2), "authored": (0, 2, 3)}
 RUNTIME_SHA = "a8d3e698ee8a0c81e93f0d8ee74448696e36f059775838c03176fca38b8c5d73"
 
 def sha(raw):
@@ -337,7 +345,7 @@ def qualify(a, sessions):
         receipt(cap, evidence / "result.json", {
             "native_and_direct_rust_profiles": "pass",
             "originals": [ROOT["stock-signed"], ROOT["stock-unsigned"]],
-            "original_rows": 4, "authored": ROOT["authored"], "authored_rows": 6,
+            "original_rows": 4, "authored": ROOT["authored"], "authored_rows": 8,
             "fixed_cohort_credit": 0, "whole_strconv": False})
 
 def main():
