@@ -24,11 +24,13 @@ type stockExternalMathPlan struct {
 	order     []*externalMathTable
 	indexes   map[*ast.IndexExpr]*externalMathTable
 	lengths   map[*ast.CallExpr]*externalMathTable
+	ranges map[*ast.RangeStmt]*externalMathTable
 	mathCalls map[*ast.CallExpr]*types.Func
 	signbits  map[*ast.CallExpr]bool
 	powers    map[*ast.CallExpr]string
 	inputs    map[string][]byte
 	initOrdinals map[ast.Expr]int // held only during the full eager-effect census
+	gamma *stockExternalMathGamma
 	logVariant string
 	logCalls map[*ast.CallExpr]*types.Func
 	logPeers map[*ast.CallExpr]*types.Func
@@ -56,6 +58,7 @@ func (c *Compiler) planStockExternalMath(p *Package, stock *types.Package, root 
 		functions: map[*ast.FuncDecl]bool{}, tables: map[*types.Var]*externalMathTable{},
 		indexes: map[*ast.IndexExpr]*externalMathTable{}, lengths: map[*ast.CallExpr]*externalMathTable{},
 		mathCalls: map[*ast.CallExpr]*types.Func{}, signbits: map[*ast.CallExpr]bool{}, powers: map[*ast.CallExpr]string{},
+		ranges: map[*ast.RangeStmt]*externalMathTable{},
 		logCalls: map[*ast.CallExpr]*types.Func{}, logPeers: map[*ast.CallExpr]*types.Func{},
 	}
 	vars := map[*types.Var]*ast.ValueSpec{}
@@ -172,11 +175,16 @@ func (c *Compiler) planStockExternalMath(p *Package, stock *types.Package, root 
 							return false
 						}
 						out.powers[x] = operation
+					} else if f.Name() == "Gamma" && fn == root && out.noteGamma(c, x, f) {
+						// Only the exact tested root consumes native Gamma's early Exp/Pow mode.
 					} else if fn == root && out.noteStockExternalLogCall(c, x, f) {
 						// Checked stateless logarithms and their exact scalar peers.
 					} else if f.Name() == "Signbit" && externalMathGoSignature(f, []types.BasicKind{types.Float64}, types.Bool) &&
 						externalMathStableSignbit(sp, x) {
 						out.signbits[x] = true
+					} else if out.gamma != nil && f.Name() == "IsInf" &&
+						externalMathGoSignature(f, []types.BasicKind{types.Float64, types.Int}, types.Bool) {
+						// Only the proved Gamma closure needs infinity classification here.
 					} else if f.Name() != "IsNaN" || !externalMathGoSignature(f, []types.BasicKind{types.Float64}, types.Bool) {
 						problem = externalMathError(x, "unproved selected stock math operation")
 						return false
@@ -620,6 +628,9 @@ func (q *stockExternalMathPlan) noteTableRead(sp *nativeIEEESignProof, id *ast.I
 			return true
 		}
 	}
+	if r, ok := parent.(*ast.RangeStmt); ok && r.X == child && q.noteTableRange(r, table) {
+		return true
+	}
 	index, _ := parent.(*ast.IndexExpr)
 	if index == nil || index.X != child {
 		return false
@@ -650,3 +661,30 @@ func (q *stockExternalMathPlan) noteTableRead(sp *nativeIEEESignProof, id *ast.I
 	return true
 }
 
+
+// Only local per-iteration identifiers acquire scalar or fixed-array copies.
+// The retained call closure proves that no alias can mutate the source table
+// or its header. Sampling one copied row per iteration preserves the original
+// Go reads, with no Rust borrow spanning the body.
+func (q *stockExternalMathPlan) noteTableRange(st *ast.RangeStmt, table *externalMathTable) bool {
+	if st.Tok != token.DEFINE || st.Key == nil || st.Value == nil {
+		return false
+	}
+	id, keyOK := st.Key.(*ast.Ident)
+	value, valueOK := st.Value.(*ast.Ident)
+	if !keyOK || !valueOK || value.Name == "_" {
+		return false
+	}
+	if id.Name != "_" {
+		v, _ := q.pkg.Info.Defs[id].(*types.Var)
+		if v == nil || !types.Identical(v.Type(), types.Typ[types.Int]) {
+			return false
+		}
+	}
+	v, _ := q.pkg.Info.Defs[value].(*types.Var)
+	if v == nil || !types.Identical(v.Type(), table.elem) {
+		return false
+	}
+	q.ranges[st] = table
+	return true
+}

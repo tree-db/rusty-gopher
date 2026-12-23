@@ -17,7 +17,10 @@ import (
 
 const goLegacyRandPath = "math/rand"
 
-const legacyRandWideFeature = "seeded legacy Rand.Read or Uint64"
+const (
+	legacyRandWideFeature  = "seeded legacy Rand.Read or Uint64"
+	legacyRandInt31Feature = "seeded legacy Rand.Int31"
+)
 
 type legacyRandLocal struct {
 	seed ast.Expr
@@ -32,6 +35,9 @@ func (e Emitter) nativeLegacyRandFunction(call *ast.CallExpr, name string) bool 
 }
 
 func (e Emitter) nativeLegacyRandDecl(n *ast.AssignStmt) (*types.Var, *legacyRandLocal) {
+	if q := e.c.legacyRandSourceDecls[n]; q != nil {
+		return q.local, &legacyRandLocal{}
+	}
 	if n.Tok != token.DEFINE || len(n.Lhs) != 1 || len(n.Rhs) != 1 {
 		return nil, nil
 	}
@@ -82,6 +88,12 @@ func (e Emitter) legacyRandMethod(call *ast.CallExpr) (string, *ast.Ident) {
 		if len(call.Args) == 0 {
 			return "uint32", id
 		}
+	case "Int31":
+		s, _ := f.Type().(*types.Signature)
+		if s != nil && len(call.Args) == 0 && !s.Variadic() && s.Params().Len() == 0 &&
+			s.Results().Len() == 1 && types.Identical(s.Results().At(0).Type(), types.Typ[types.Int32]) {
+			return "int31", id
+		}
 	case "Intn":
 		if len(call.Args) == 1 {
 			return "intn", id
@@ -108,6 +120,7 @@ func (c *Compiler) collectNativeLegacyRand() {
 	if !c.standardLegacyRand || c.pkgs[goLegacyRandPath] != nil {
 		return
 	}
+	c.collectLegacyRandSourceForwarding()
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
 		e := Emitter{c: c, p: p}
@@ -142,6 +155,7 @@ func (c *Compiler) collectNativeLegacyRand() {
 						allowed[id] = true
 						c.legacyRandReadOrder = c.legacyRandReadOrder || method == "read"
 						c.legacyRandUint64Order = c.legacyRandUint64Order || method == "uint64"
+						c.legacyRandInt31Order = c.legacyRandInt31Order || method == "int31"
 					}
 				}
 				return true
@@ -164,6 +178,14 @@ func (e Emitter) emitLegacyRandDecl(n *ast.AssignStmt) string {
 		return ""
 	}
 	e.c.usedLegacyRand = true
+	if q := e.c.legacyRandSourceDecls[n]; q != nil {
+		e.c.usedLegacyRandSource = true
+		source := e.object(q.formal, q.formal.Name())
+		if e.c.legacyRandReadOrder {
+			source = "crate::go_legacy_rand::SeededWithRead::from_source(" + source + ")"
+		}
+		return "let " + e.object(v, v.Name()) + " = " + source + ";\n"
+	}
 	seed := e.eval(plan.seed, types.Typ[types.Int64])
 	runtime := "Seeded"
 	if e.c.legacyRandReadOrder {
@@ -185,6 +207,12 @@ func (e Emitter) emitLegacyRandMethod(call *ast.CallExpr) string {
 		args = e.eval(call.Args[0], types.Typ[types.Int])
 	case "uint64":
 		e.c.usedLegacyRandUint64 = true
+	case "int31":
+		// Go Int31 and Uint32 each consume one Int63 sample. Dropping the
+		// low bit of the latter keeps the same high 31 bits and live state.
+		// Both seeded runtime forms already expose the same uint32 draw.
+		e.c.usedLegacyRandInt31 = true
+		return "((" + e.object(v, v.Name()) + ".uint32() >> 1u32) as i32)"
 	case "read":
 		e.checkNamedPanicOperands(call.Args, "seeded Rand.Read window mixes calls with potentially trapping operands")
 		e.c.usesSlice = true
@@ -200,6 +228,11 @@ func (e Emitter) emitLegacyRandMethod(call *ast.CallExpr) string {
 func (e Emitter) importLegacyRand(f *ast.File, path string) bool {
 	if path != goLegacyRandPath || !e.c.standardLegacyRand || e.c.pkgs[path] != nil {
 		return false
+	}
+	for call := range e.c.legacyRandSourceCalls {
+		if f.Pos() <= call.Pos() && call.End() <= f.End() {
+			return true
+		}
 	}
 	for obj := range e.c.legacyRandLocals {
 		if obj.Pkg() == e.p.Type && f.Pos() <= obj.Pos() && obj.Pos() < f.End() {
@@ -289,6 +322,18 @@ func (c *Compiler) emitNativeLegacyRand(top *strings.Builder) {
 		trailing += nativeLegacyRandReadRuntime
 		scope = "explicitly seeded local Uint32, Uint64, Intn and buffered Read; no global RNG"
 	}
+	if c.usedLegacyRandSource {
+		if c.legacyRandReadOrder {
+			trailing += nativeLegacyRandReadSourceRuntime
+		}
+		scope = strings.Replace(scope, "; no global RNG", "; direct fresh stock Source to one local Rand, crate-private ABI; no global RNG", 1)
+	}
+	if c.usedLegacyRandInt31 {
+		scope = strings.Replace(scope, "; no global RNG", "; Int31 uses one seeded draw; no global RNG", 1)
+	}
+	// Every generated seeded runtime copies Go's pinned seed table,
+	// regardless of whether its source was forwarded or constructed locally.
+	c.emitGo1263Licenses()
 	c.files["src/go_legacy_rand.rs"] = []byte("const COOKED: [u64; 607] = [" + strings.Join(cooked, ",") + "];\n" + nativeLegacyRandRuntimePrefix + runtime + trailing)
 	receipt := struct {
 		Source       string            `json:"source"`
@@ -408,6 +453,16 @@ impl SeededWithRead {
         }
         self.1.set((word, left));
         target.len()
+    }
+}
+`
+
+// Only the proved fresh Source bridge needs to move an existing state into
+// a Rand-local Read cache. This does not alter SeededWithRead::new.
+const nativeLegacyRandReadSourceRuntime = `
+impl SeededWithRead {
+    pub(crate) fn from_source(source: Seeded) -> Self {
+        Self(source, std::cell::Cell::new((0, 0)))
     }
 }
 `
