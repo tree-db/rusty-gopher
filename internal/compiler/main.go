@@ -1001,7 +1001,8 @@ func Run() (exit int) {
 		}
 		c = loadOfficialRundir(*src, *officialRundir)
 	} else {
-		c = load(*src, *appendProfile, *selector, entryFile, *tests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits, omittedExamples, testFiles)
+		c = load(*src, *appendProfile, *selector, entryFile, *tests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits, omittedExamples, testFiles,
+			compilerLoadIntent{stdlibCalls: *stdlibCalls})
 	}
 	c.traceSubtestCompletions = *traceSubtestCompletions
 	c.http1Profile = *http1Profile
@@ -1016,7 +1017,9 @@ func Run() (exit int) {
 			c.collectTestByteCapacity(*selector)
 		}
 	}
-	if *stdlibCalls {
+	// The ordinary loader installed the parsed audit intent before planning.
+	// Preserve the existing audit setup for the separate official loader.
+	if *stdlibCalls && c.stdlibCallAudit == nil {
 		c.stdlibCallAudit = &stdlibCallSiteAudit{candidates: map[token.Pos]stdlibCallSite{}}
 	}
 	c.benchmarkN = *bench
@@ -1084,7 +1087,13 @@ func in(root, p string) bool {
 	r, e := filepath.Rel(root, p)
 	return e == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator))
 }
-func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bool, stockDependencies []string, externalBenchmarks, pinTestByteInputs bool, exampleNames, omittedUnits, omittedExamples, testFiles []string) *Compiler {
+// Most in-process loaders use ordinary defaults. The CLI supplies parsed
+// intent explicitly so load-time planners see the same audit as emission.
+type compilerLoadIntent struct {
+	stdlibCalls bool
+}
+
+func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bool, stockDependencies []string, externalBenchmarks, pinTestByteInputs bool, exampleNames, omittedUnits, omittedExamples, testFiles []string, intent ...compilerLoadIntent) *Compiler {
 	includeTests := tests != "omit"
 	root, e := filepath.Abs(src)
 	if e != nil {
@@ -1122,6 +1131,12 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	}
 	explicit := selector != "" || entry != nil
 	c := &Compiler{root: root, entryFile: entry, workspaceOff: explicit, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}}
+	for _, option := range intent {
+		if option.stdlibCalls {
+			c.stdlibCallAudit = &stdlibCallSiteAudit{candidates: map[token.Pos]stdlibCallSite{}}
+			break
+		}
+	}
 	var externalCache string
 	if tests == stockExternalUnitMode {
 		externalCache = c.prepareStockExternalIOUnit()
