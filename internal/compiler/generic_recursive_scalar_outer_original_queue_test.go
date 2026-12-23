@@ -79,7 +79,7 @@ func TestPinnedZyedidiaQueueRetainsListOwnerAndCountOrder(t *testing.T) {
 		if err != nil { t.Fatal(err) }
 		files := []*ast.File{astFile}
 		for _, text := range test {
-			tf, err := parser.ParseFile(fs, "queue_test.go", text, parser.SkipObjectResolution)
+			tf, err := parser.ParseFile(fs, "queue_test.go", text, parser.ParseComments|parser.SkipObjectResolution)
 			if err != nil {
 				t.Fatal(err)
 			}
