@@ -70,6 +70,7 @@ func (c *Compiler) nativeStockMathBindingUses(p *Package, file *ast.File, im *as
 	newProvider := c.prepareNativeStockIEEE(stock)
 	var retained *ordinaryRetainedStockFileSites
 	trig := c.prepareNativeStockTrig(stock)
+	bessel := c.prepareNativeCommandBesselSource(p, stock, trig, newProvider)
 	gamma := prepareNativeCommandGammaSource(c, exp, trig)
 	erf := prepareNativeCommandErfSource(c, exp)
 	round := c.prepareNativeStockRounding(stock)
@@ -78,6 +79,10 @@ func (c *Compiler) nativeStockMathBindingUses(p *Package, file *ast.File, im *as
 		retained = family.prepareRetainedStockFileSites(c, p, file, im,
 			func(fn *types.Func, arity int) *ordinaryRetainedNativeFloat {
 				if provider := trig.retainedFloat(c, fn, arity); provider != nil {
+					return provider
+				}
+				if provider := bessel.retainedFloat(c, fn, arity,
+					func(*Compiler) *emittedNativeCommandBessel { return nil }); provider != nil {
 					return provider
 				}
 				if provider := round.retainedFloat(c, fn, arity); provider != nil {
@@ -182,7 +187,7 @@ func (c *Compiler) nativeStockMathBindingUses(p *Package, file *ast.File, im *as
 				return true
 			}
 			if newOp != "" || e.floatPredicate(call) != "" || e.stockFloat64BitCast(call) != "" ||
-				nativeStockMathExistingDirect(fn) {
+				nativeStockMathExistingDirect(fn) || bessel.ownsDirect(p, call, fn) {
 				out.nativeDirect++
 			} else if newProvider.operation(c, fn) == "copysign" {
 				note(sel, "no proof for the second operand's observable sign", false)

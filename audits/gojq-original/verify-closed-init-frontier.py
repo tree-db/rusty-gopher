@@ -9,6 +9,7 @@ import runpy
 import shlex
 import shutil
 import stat
+import tempfile
 
 BRANCH = "coverage/gojq-integrated-closed-init"
 QUERY = ".foo"
@@ -284,6 +285,28 @@ def whole_command_flags(api):
             "--whole-external-source-pin", TIMEFMT_PIN.resolve(strict=True)]
 
 
+def archive_closed_init_only_translation(output, evidence, api):
+    # Custody only. This profile admits no external source/module policy,
+    # Cargo vendor or build outputs. Publish only a fully checked snapshot.
+    helper = runpy.run_path(str(Path(__file__).with_name("verify-raw-base64.py")))
+    frozen = helper["snapshot"](output)
+    assert "Cargo.toml" in frozen and "go2rust-manifest.json" in frozen
+    assert all(not part.startswith(".") for path in frozen for part in path.split("/"))
+    name = "closed-init-only-command-generated"
+    final = evidence / name
+    with tempfile.TemporaryDirectory(prefix=".closed-init-only-", dir=evidence) as temp:
+        staged = Path(temp) / "crate"
+        helper["restore"](staged, frozen)
+        assert not os.path.lexists(final)
+        staged.rename(final)
+    inventory = {path: {"sha256": api["sha"](raw), "bytes": len(raw)}
+                 for path, raw in sorted(frozen.items())}
+    receipt = name + ".json"
+    api["record"](evidence, receipt, inventory)
+    return {"generated_file_count": len(inventory), "generated_evidence_dir": name,
+            "generated_inventory_receipt_sha256": api["digest"](evidence / receipt)}
+
+
 def compare_closed_init_only_command(run, compiler, donor, work, evidence, api):
     # Same unchanged command as the matched-profile attempt, with only the
     # closed-init feature flag. This is a separate translator observation,
@@ -299,6 +322,8 @@ def compare_closed_init_only_command(run, compiler, donor, work, evidence, api):
     ], timeout=120, limit=512 * 1024, measure_rss=True)
     row = api["translation_result"](label, result, output)
     assert api["digest"](compiler) == binary
+    if row["exit_status"] == 0:
+        row.update(archive_closed_init_only_translation(output, evidence, api))
     name = "closed-init-only-command.json"
     api["record"](evidence, name, dict(
         row, profile="explicit-closed-init-only-command", selector="./cmd/gojq", test_mode="omit",

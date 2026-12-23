@@ -218,6 +218,7 @@ jobs:
             ${{ runner.temp }}/gojq-original-baseline/proof/*.stderr
             ${{ runner.temp }}/gojq-original-baseline/proof/*.rustc-dep-info
             ${{ runner.temp }}/gojq-original-baseline/proof/closed-init-command-generated/**
+            ${{ runner.temp }}/gojq-original-baseline/proof/closed-init-only-command-generated/**
             ${{ runner.temp }}/gojq-original-baseline/proof/upstream-LICENSE
             ${{ runner.temp }}/gojq-original-baseline/proof/upstream.go.mod
             ${{ runner.temp }}/gojq-original-baseline/proof/upstream.go.sum
@@ -290,6 +291,7 @@ jobs:
             ${{ runner.temp }}/gojq-original-baseline/native-proof/*.stderr
             ${{ runner.temp }}/gojq-original-baseline/native-proof/*.rustc-dep-info
             ${{ runner.temp }}/gojq-original-baseline/native-proof/closed-init-command-generated/**
+            ${{ runner.temp }}/gojq-original-baseline/native-proof/closed-init-only-command-generated/**
             ${{ runner.temp }}/gojq-original-baseline/native-proof/upstream-LICENSE
             ${{ runner.temp }}/gojq-original-baseline/native-proof/upstream.go.mod
             ${{ runner.temp }}/gojq-original-baseline/native-proof/upstream.go.sum
