@@ -46,7 +46,7 @@ func TestCoreRegexpFmtProspectRequiresEveryOriginalTypedOperand(t *testing.T) {
 		q:=c.checkStartupRegexpErrorfBinding(p,f,fmtSpec)
 		if (q!=nil)!=(row.before=="") { t.Fatalf("wrong diagnostic-only admission: %q %#v",row.after,q) }
 		if q!=nil {
-			if len(q.pairs)!=1 { t.Fatal("old scalar %q sibling gained a different role") }
+			if len(q.pairs)!=1 { t.Fatal("quoted string sibling gained a different role") }
 			for _,site:=range q.pairs {
 				if site.leading!="regexp % " || site.middle!=": " || site.trailing!="" ||
 					!c.checkedRegexpCompileProducer(p,site.producer) {
