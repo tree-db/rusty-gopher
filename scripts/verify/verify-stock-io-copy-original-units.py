@@ -184,8 +184,18 @@ def active_chain(frozen, root, cases=CASES):
                 body.count(b".write_copy_text(") == 1 and body.count(b".string()") == len(dispatches) and
                 body.count(b"if ") >= len(dispatches) and body.count(b"_g_error_line.push(67);") == len(dispatches),
                 f"{root}: original root, failing assertion or selected physical dispatcher disappeared")
-    require(all(line.startswith((b'#[cfg(test)] #[path=', b'#[cfg(test)] pub(crate) use ')) for line in group_lines),
-            "alternative executable group declaration")
+    if mode == "value-error-precedence":
+        expected_group = []
+        for name in sorted(FILES):
+            nick = "f_" + sha(name.encode())[:16]
+            rel = "ported/" + name.removesuffix(".go") + ".rs"
+            expected_group.append(f'#[cfg(test)] #[path="../../{rel}"] mod {nick};'.encode())
+            if name == INPUT:
+                expected_group.append(f"#[cfg(test)] pub use {nick}::{{g_zeroErrReader,g_errWriter}};".encode())
+        require(group_lines == expected_group, "wrong original Read/Write type re-export or executable group")
+    else:
+        require(all(line.startswith((b'#[cfg(test)] #[path=', b'#[cfg(test)] pub(crate) use ')) for line in group_lines),
+                "alternative executable group declaration")
     chain.extend(Path(n) for n in ("src/go_io.rs", "src/go_slice.rs", "src/go_string.rs"))
     return tuple(chain), qualified, aliases
 
