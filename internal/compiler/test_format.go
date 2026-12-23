@@ -107,6 +107,13 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 		arg++
 		typ := e.p.Info.TypeOf(x)
 		y := fmt.Sprintf("_g_format_arg_%d", arg)
+		if diagnostics && !wrapping && d.bareValue {
+			if code := e.emitStockSectionReaderFormat(n, x); code != "" {
+				fmt.Fprintf(&pre, "let %s = %s; ", y, code)
+				fmt.Fprintf(&b, "%s.append_stock_section_test_value(&mut _g_error_line); ", y)
+				continue
+			}
+		}
 		if p := e.c.wallStockFlow; p != nil && diagnostics && !wrapping && d.bareValue &&
 			p.formatValue[n][ast.Unparen(x)] {
 			fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, p.abi.stamp))
