@@ -97,7 +97,7 @@ jobs:
           9507669c772c0201b00a08506b61579b58c9701664a4c416ebbed833394a5889  scripts/verify/verify-stock-immediate-fresh-receiver.py
           74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
           e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
-          0372ef351299ddd787035532654fb70efef7f4f16bce712bf0beb1d0dba11e18  scripts/verify/verify-stock-byte-replacer.py
+          7198b824972da303ff54ee709386a417ba28b045f9b94e9121a73d67e0940d3c  scripts/verify/verify-stock-byte-replacer.py
           PINS
           while read -r hash path; do
             [[ "$hash" =~ ^[a-f0-9]{64}$ && -f "$path" && ! -L "$path" && "$(stat -c '%h' -- "$path")" == 1 ]]

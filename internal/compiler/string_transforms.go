@@ -239,6 +239,14 @@ func (c *Compiler) emitStringTransforms(features []string) []string {
 		fail("string-transform-profile", "requires stock Go 1.26.3 linux/amd64 v1 for translation and compiler construction")
 	}
 	paths := []struct{ name, sha string }{{"strings/strings.go", "ba9478be775d11b6956c828ebf870a8f8e7b7318ee382834f1e741f02d1336ef"}}
+	if c.stringTransforms&(stringReplace|stringReplaceAll) != 0 {
+		paths = append(paths,
+			struct{ name, sha string }{"strings/builder.go", "02370c56ffbd50bbe8e8ab02f8cc0a0ecf934f02981aeb9a85b025daffdb428b"},
+			struct{ name, sha string }{"internal/stringslite/strings.go", "764f3227e30300d0227b8c971aa718032232aa16370535476dd8e7e830fa4985"},
+			struct{ name, sha string }{"unicode/utf8/utf8.go", "3c145ee25fd7631ebbc670fd1236e8c163ca30ae8913c796489efbf3f267ad54"},
+			struct{ name, sha string }{"runtime/malloc.go", "67e74184452cc6cb5bedee04fbbd6f395822e1cffbb4f91ad4a484796d7f021f"},
+			struct{ name, sha string }{"runtime/slice.go", "90e3cf05f3c055780fe5b8b9b1cdda27dbc5a4956c49c152fd8935b0c96375e0"})
+	}
 	if c.stringTransforms&stringUpper != 0 {
 		paths = append(paths, struct{ name, sha string }{"unicode/letter.go", "b35a6d259313cef88d07e9e4027b8bd72c60ae140418f5be2c41a2ecea6074fe"},
 			struct{ name, sha string }{"unicode/tables.go", "6a88d48746c4b2c471cc04ae40559694b734770212e6f5ea5f1962adb0c0bdb1"})
@@ -278,35 +286,93 @@ func (c *Compiler) emitStringTransforms(features []string) []string {
 
 const stringReplaceRuntime = `
 // Compatible with Go 1.26.3 strings.Replace. See LICENSE-Go.
-pub fn strings_replace(src: Str, old: Str, new: Str, mut limit: i64) -> Str {
+// Builder.Grow starts with an empty byte buffer. On the pinned linux/amd64
+// Go profile, MakeNoZero rejects any positive size above runtime.maxAlloc.
+const GO_STRING_REPLACE_MAX: u64 = 1u64 << 48;
+
+const fn strings_replace_output_len(source: u64, old: u64, new: u64, count: u64) -> Option<u64> {
+    let size = if new >= old {
+        match (new - old).checked_mul(count) {
+            Some(extra) => source.checked_add(extra),
+            None => None,
+        }
+    } else {
+        match (old - new).checked_mul(count) {
+            Some(removed) => source.checked_sub(removed),
+            None => None,
+        }
+    };
+    match size {
+        Some(n) if n <= GO_STRING_REPLACE_MAX => Some(n),
+        _ => None,
+    }
+}
+
+// These pure boundary controls allocate nothing in any generated build.
+const _: () = {
+    assert!(matches!(strings_replace_output_len(10, 3, 1, 2), Some(6)));
+    assert!(matches!(strings_replace_output_len(6, 3, 0, 2), Some(0)));
+    assert!(matches!(strings_replace_output_len(GO_STRING_REPLACE_MAX - 2, 0, 1, 2),
+        Some(GO_STRING_REPLACE_MAX)));
+    assert!(strings_replace_output_len(GO_STRING_REPLACE_MAX - 2, 0, 1, 3).is_none());
+    assert!(strings_replace_output_len(1, 0, 1, u64::MAX).is_none());
+    assert!(strings_replace_output_len(0, 0, u64::MAX, 2).is_none());
+};
+
+pub fn strings_replace(src: Str, old: Str, new: Str, limit: i64) -> Str {
     let raw = src.bytes();
     let from = old.bytes();
     let to = new.bytes();
     if limit == 0 || from == to { return src; }
-    let mut out;
+    let max_count = usize::try_from(limit).unwrap_or(usize::MAX);
+    let mut count = 0;
     let mut at = 0;
     if from.is_empty() {
-        out = Vec::with_capacity(raw.len().saturating_add(to.len()));
+        count = 1; // The initial boundary, including for an empty source.
+        while count < max_count && at < raw.len() {
+            let (_, width) = crate::go_string::raw_rune(&raw[at..]);
+            at += width;
+            count += 1;
+        }
+    } else {
+        while count < max_count {
+            let Some(rel) = byte_window_index(&raw[at..], from) else { break; };
+            at += rel + from.len();
+            count += 1;
+        }
+    }
+    if count == 0 { return src; }
+
+    let Some(size) = strings_replace_output_len(raw.len() as u64, from.len() as u64,
+        to.len() as u64, count as u64) else {
+        let requested = (raw.len() as i64).wrapping_add((count as i64)
+            .wrapping_mul((to.len() as i64).wrapping_sub(from.len() as i64)));
+        if requested < 0 {
+            panic!("strings.Builder.Grow: negative count");
+        }
+        if requested as u64 > GO_STRING_REPLACE_MAX {
+            panic!("runtime error: makeslice: len out of range");
+        }
+        // If stock int arithmetic wrapped to an in-range count, refuse the
+        // oversized eventual result without attempting intermediate allocation.
+        panic!("runtime error: growslice: len out of range");
+    };
+    let mut out = Vec::with_capacity(usize::try_from(size).expect("Go string size fits the target profile"));
+    at = 0;
+    if from.is_empty() {
         out.extend_from_slice(to);
-        if limit > 0 { limit -= 1; }
-        while at < raw.len() && limit != 0 {
+        for _ in 1..count {
             let (_, width) = crate::go_string::raw_rune(&raw[at..]);
             out.extend_from_slice(&raw[at..at + width]);
             out.extend_from_slice(to);
             at += width;
-            if limit > 0 { limit -= 1; }
         }
     } else {
-        let Some(mut rel) = byte_window_index(raw, from) else { return src; };
-        out = Vec::with_capacity(raw.len());
-        loop {
-            out.extend_from_slice(&raw[at..at+rel]);
+        for _ in 0..count {
+            let rel = byte_window_index(&raw[at..], from).expect("counted non-overlapping match");
+            out.extend_from_slice(&raw[at..at + rel]);
             out.extend_from_slice(to);
             at += rel + from.len();
-            if limit > 0 { limit -= 1; }
-            if limit == 0 { break; }
-            let Some(next) = byte_window_index(&raw[at..], from) else { break; };
-            rel = next;
         }
     }
     out.extend_from_slice(&raw[at..]);

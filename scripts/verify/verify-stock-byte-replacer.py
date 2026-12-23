@@ -93,6 +93,10 @@ func Example() {
 """.encode("utf-8")
 ASCII_MAP_EXPECT = "�N�α��\n".encode("utf-8")
 ASCII_MAP_UTF8_PIN = {"src/unicode/utf8/utf8.go": "3c145ee25fd7631ebbc670fd1236e8c163ca30ae8913c796489efbf3f267ad54"}
+REPLACE_SIZE_PINS = {
+    "src/strings/builder.go": "02370c56ffbd50bbe8e8ab02f8cc0a0ecf934f02981aeb9a85b025daffdb428b",
+    "src/internal/stringslite/strings.go": "764f3227e30300d0227b8c971aa718032232aa16370535476dd8e7e830fa4985",
+}
 PRODUCTION = br"""package main
 
 import (
@@ -104,6 +108,10 @@ func rewrite(input, old, newText string) string {
     return strings.ReplaceAll(input, old, newText)
 }
 
+func rewriteFirst(input, old, newText string, count int) string {
+    return strings.Replace(input, old, newText, count)
+}
+
 func main() {
     fmt.Println(rewrite("banana", "ana", "X"))
     fmt.Println(rewrite("\xff\xe7\x95\x8c", "", "\x00"))
@@ -112,10 +120,15 @@ func main() {
     fmt.Println(rewrite("", "", "-"))
     fmt.Println(rewrite("unchanged", "xx", "X"))
     fmt.Println(rewrite("aba", "a", "aaa"))
+    fmt.Println(rewriteFirst("aaaaa", "aa", "b", 1))
+    fmt.Println(rewriteFirst("\xff\xe7\x95\x8c\xfe", "", "/", 3))
+    fmt.Println(rewriteFirst("abc", "", "-", 0))
+    fmt.Println("[" + rewrite("aaaa", "aa", "") + "]")
 }
 """
 PRODUCTION_EXPECT = (b"bXna\n\x00\xff\x00" + "界".encode() +
-                     b"\x00\nx C x\naaa\n-\nunchanged\naaabaaa\n")
+                     b"\x00\nx C x\naaa\n-\nunchanged\naaabaaa\nbaaa\n/\xff/" + "界".encode() +
+                     b"/\xfe\nabc\n[]\n")
 
 
 def snapshot(root, family="byte-replacer"):
@@ -244,7 +257,19 @@ def check_scalar_runtime(files, top):
     assert files[("LICENSE-Go",)] and sha(files[("LICENSE-Go",)]) == PINS["LICENSE"]
     std = files[("src", "go_std.rs")]
     assert std.count(b"pub fn strings_replace(") == 1
+    assert std.count(b"const fn strings_replace_output_len(") == 1
+    assert std.count(b"const GO_STRING_REPLACE_MAX: u64 = 1u64 << 48;") == 1
+    assert std.count(b"let Some(size) = strings_replace_output_len(") == 1
+    assert std.count(b"Vec::with_capacity(usize::try_from(size)") == 1
+    assert std.index(b"let Some(size) = strings_replace_output_len(") < std.index(b"Vec::with_capacity(usize::try_from(size)")
     assert b"crate::go_string::raw_rune(&raw[at..])" in std
+    pins = (PINS | ASCII_MAP_UTF8_PIN | REPLACE_SIZE_PINS)
+    source_names = (
+        "strings/strings.go", "strings/builder.go", "internal/stringslite/strings.go",
+        "unicode/utf8/utf8.go", "runtime/malloc.go", "runtime/slice.go",
+    )
+    assert json.loads(files[("go2rust-string-transforms.json",)]) == (
+        {"go_profile": "go1.26.3-linux-amd64-v1"} | {n:pins["src/" + n] for n in source_names})
 
 
 def production_project(files, module):
@@ -265,7 +290,7 @@ def production_project(files, module):
     assert b"fn main()" in top and b"#[cfg(test)]" not in files[port.parts]
     check_scalar_runtime(files, top)
     raw = files[port.parts]
-    assert raw.count(b"crate::go_std::strings_replace(") == 1
+    assert raw.count(b"crate::go_std::strings_replace(") == 2
     assert raw.count(b"let _g_sr_limit = -1i64;") == 1
     assert files[("Cargo.toml",)] == (b'[package]\nname = "go2rust-output"\nversion = "0.0.0"\n'
                                      b'edition = "2021"\npublish = false\n')
@@ -339,7 +364,7 @@ def main():
         assert not err
         root = Path(os.fsdecode(out.strip())).resolve(strict=True)
         assert not root.is_relative_to(work)
-        pins = PINS | ASCII_MAP_UTF8_PIN if family == "replace" else PINS
+        pins = PINS | ASCII_MAP_UTF8_PIN | REPLACE_SIZE_PINS if family == "replace" else PINS
         inputs = {n:pin(root/n, check) for n, check in pins.items()}
         sdk = work/"go-sdk"
         shutil.copytree(root, sdk, symlinks=True)
@@ -348,7 +373,8 @@ def main():
         gover |= {"GOROOT":str(sdk), "PATH":str(sdk/"bin") + os.pathsep + host["PATH"]}
         for n, check in pins.items():
             assert pin(sdk/n, check) == inputs[n]
-            cap.keep(evidence/("stock-"+Path(n).name+".source"), inputs[n])
+            stock_name = "stringslite-strings.go" if n == "src/internal/stringslite/strings.go" else Path(n).name
+            cap.keep(evidence/("stock-"+stock_name+".source"), inputs[n])
         commit, tree = [cap.run([git, "--no-replace-objects", "rev-parse", rev], HERE.parents[1], host,
                      evidence/tag)[0].decode().strip() for rev, tag in (("HEAD", "commit"), ("HEAD^{tree}", "tree"))]
         assert commit == os.environ.get("GITHUB_SHA", commit)
@@ -505,7 +531,7 @@ def main():
                        "authored_byte_to_byte_rows":COUNTS["authored-byte-to-byte"]}
         else:
             result |= {"original_examples":[{"name":n, "rows":c} for n, _, c in REPLACE.values()],
-                       "authored_production_rows":7, "authored_ascii_map_malformed_rows":1}
+                       "authored_production_rows":11, "authored_ascii_map_malformed_rows":1}
         json_receipt(cap, evidence/"result.json", result)
 
 
