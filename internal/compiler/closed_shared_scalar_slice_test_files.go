@@ -40,6 +40,8 @@ type sharedValueUnitFiles struct {
 	primary, external *Package
 	approvedOmissions map[*ast.ImportSpec]bool
 	receipt           []testFileRecord
+	includeExternal bool
+	externalReceipt []testFileRecord
 }
 
 func sharedValueImportObject(p *Package, n *ast.ImportSpec) *types.PkgName {
@@ -83,7 +85,9 @@ func (c *Compiler) checkSharedValueOmittedDeclarations(owner, primary, external 
 	}
 }
 
-func (c *Compiler) sharedValueUnitFileScope(selector string, names []string) *sharedValueUnitFiles {
+func (c *Compiler) sharedValueUnitFileScope(selector string, names []string, includeExternal ...bool) *sharedValueUnitFiles {
+	if len(includeExternal)>1 {fail(closedSharedValueUnitLoadMode,"one optional external Example selection")}
+	externalWanted:=len(includeExternal)==1&&includeExternal[0]
 	dir, err := filepath.EvalSymlinks(filepath.Join(c.root, selector))
 	if err != nil {
 		fail(closedSharedValueUnitLoadMode, err.Error())
@@ -133,7 +137,7 @@ func (c *Compiler) sharedValueUnitFileScope(selector string, names []string) *sh
 			addStock(dep)
 		}
 	}
-	g := &sharedValueUnitFiles{primary: p, external: external, approvedOmissions: map[*ast.ImportSpec]bool{}}
+	g := &sharedValueUnitFiles{primary: p, external: external, approvedOmissions: map[*ast.ImportSpec]bool{}, includeExternal:externalWanted}
 	safeDirective := func(f *ast.File) {
 		for _, block := range f.Comments {
 			for _, comment := range block.List {
@@ -185,7 +189,34 @@ func (c *Compiler) sharedValueUnitFileScope(selector string, names []string) *sh
 			omit(p, f)
 		}
 	}
-	if external != nil {
+	if externalWanted {
+		if external==nil||len(external.Files)!=1||len(p.XTestGoFiles)!=1 {
+			fail(closedSharedValueUnitLoadMode,"the closed external Example must have one complete active Go test file")
+		}
+		f:=external.Files[0]
+		safeDirective(f)
+		for _,im:=range f.Imports {
+			obj:=sharedValueImportObject(external,im)
+			path:=selectedTestImport(im)
+			if obj==nil||obj.Imported()==nil||
+				!(obj.Imported()==p.Type&&path==p.ImportPath) && !(obj.Imported().Path()==path&&std[path]) {
+				c.bad(im.Pos(),closedSharedValueUnitLoadMode,"the selected external Example has an unproved owner or initialization dependency")
+			}
+		}
+		roots:=c.testFileRoots(external,f)
+		if len(roots)!=1||roots[0].Kind!="example" {
+			c.bad(f.Pos(),closedSharedValueUnitLoadMode,"the selected complete external file must contain exactly one runnable Example")
+		}
+		filename:=c.fs.File(f.Pos()).Name()
+		rel,err:=filepath.Rel(c.root,filename)
+		raw,readErr:=c.selectedOriginalTestBytes(filename)
+		if err!=nil||readErr!=nil||!in(c.root,filename) {
+			c.bad(f.Pos(),closedSharedValueUnitLoadMode,"could not pin the selected external file")
+		}
+		sum:=sha256.Sum256(raw)
+		g.externalReceipt=append(g.externalReceipt,testFileRecord{Go:filepath.ToSlash(rel),SHA256:hex.EncodeToString(sum[:]),
+			Selected:true,Reason:"explicit closed external Example",Roots:roots})
+	} else if external != nil {
 		for _, f := range external.Files {
 			omit(external, f)
 		}
@@ -194,10 +225,10 @@ func (c *Compiler) sharedValueUnitFileScope(selector string, names []string) *sh
 	return g
 }
 
-func (c *Compiler) selectClosedSharedValueUnitFiles(selector string, names []string) {
-	graph := c.sharedValueUnitFileScope(selector, names)
+func (c *Compiler) selectClosedSharedValueUnitFiles(selector string, names []string, includeExternal ...bool) {
+	graph := c.sharedValueUnitFileScope(selector, names, includeExternal...)
 	c.selectUnitFiles(selector, names, graph.approvedOmissions)
-	if p := graph.external; p != nil {
+	if p := graph.external; p != nil && !graph.includeExternal {
 		// Keep the Go input and physical Rust test leaf in the manifest.
 		// Only the already-proved inactive external declarations are removed.
 		for _, f := range p.Files {
@@ -211,13 +242,17 @@ func (c *Compiler) selectClosedSharedValueUnitFiles(selector string, names []str
 		Schema  string           `json:"schema"`
 		Package string           `json:"package"`
 		Omitted []testFileRecord `json:"omitted"`
-	}{"go2rust-closed-shared-value-unit-files/v1", graph.primary.ImportPath, graph.receipt}, "", "  ")
+		External []testFileRecord `json:"external_examples,omitempty"`
+	}{"go2rust-closed-shared-value-unit-files/v1", graph.primary.ImportPath, graph.receipt,graph.externalReceipt}, "", "  ")
 	if err != nil {
 		fail(closedSharedValueUnitLoadMode, err.Error())
 	}
 	c.files["go2rust-closed-shared-value-unit-files.json"] = append(raw, '\n')
 	c.sharedValueUnitGoList = nil
 	q := c.prepareClosedSharedValueUnitKernel(graph.primary)
+	if graph.includeExternal&&!q.prepareExternalSharedByteUnit(c,graph.external) {
+		fail(closedSharedValueUnitLoadMode,"the selected external Example or its complete second scalar specialization lacks a checked body")
+	}
 	c.closedSharedValueUnit = q
 	c.usesSlice = true
 	if q.rectangularRoots != 0 {

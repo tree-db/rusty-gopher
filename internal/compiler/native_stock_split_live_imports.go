@@ -163,6 +163,55 @@ func (q *nativeOriginalStringsBindings) ownsOriginalSplitTable(c *Compiler, p *P
 		t.tableLit == ast.Unparen(s.Values[0])
 }
 
+// Generic selectors of only the already checked original Split call
+// graph have no retained function-value representation. Reconfirm exact
+// physical identity, canonical generic instantiation and result/argument
+// types; leave every other generic use to the normal collector.
+func (q *nativeOriginalStringsBindings) originalSplitGenericSelector(c *Compiler, p *Package, fn *ast.FuncDecl, call *ast.CallExpr) *ast.Ident {
+	if q == nil || q.split == nil || q.splitInit == nil || c == nil || p == nil || p.Info == nil || fn == nil || call == nil {
+		return nil
+	}
+	t := q.split
+	if t.original == nil || t.original.pkg != p || t.original.root != fn ||
+		!q.ownsOriginalSplitTable(c, p, t.table, t.source) {
+		return nil
+	}
+	site, ok := t.sites[call]
+	if !ok {
+		return nil
+	}
+	str := types.Typ[types.String]
+	ss := types.NewSlice(str)
+	var name string
+	var args []types.Type
+	switch site.target {
+	case "collect":
+		name, args = "Collect", []types.Type{str}
+		if site.seq == nil || len(call.Args) != 1 || ast.Unparen(call.Args[0]) != site.seq {
+			return nil
+		}
+	case "equal":
+		name, args = "Equal", []types.Type{ss, str}
+	default:
+		return nil
+	}
+	id := c.exactImportedGenericArity(p, call, "slices", name, site.arity)
+	canonical := nativeSplitUnitCalled(p, call)
+	if id == nil || canonical == nil || q.live[id] != canonical || canonical.Pkg().Path() != "slices" {
+		return nil
+	}
+	inst, ok := p.Info.Instances[id]
+	if !ok || inst.TypeArgs.Len() != len(args) || !types.Identical(inst.Type, p.Info.TypeOf(call.Fun)) {
+		return nil
+	}
+	for i, want := range args {
+		if !types.Identical(inst.TypeArgs.At(i), want) {
+			return nil
+		}
+	}
+	return id
+}
+
 func (q *nativeStockSplitUnit) globalDecl(e Emitter, init *nativeOriginalStringsInit, v *types.Var, s *ast.ValueSpec) (string, string) {
 	if q == nil || init == nil || init.split != q || q.original.pkg != e.p ||
 		q.provider.compiler != e.c || !e.test || e.example ||
