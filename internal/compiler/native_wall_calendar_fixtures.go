@@ -482,7 +482,7 @@ func (c *Compiler) inspectWallFixturePackage(pkg *Package) *wallFixturePackage {
 			}
 		}
 	}
-	if len(p.tables)==0 || !c.wallFixtureCanonicalUTC(stock) || !p.tableUsesClose(pkg) {return nil}
+	if len(p.tables)==0 || !wallFixtureCanonicalUTC(c, stock) || !p.tableUsesClose(pkg) {return nil}
 	// Run these exact fields in Go's declaration-independent InitOrder.
 	// Decline a package with other init rows rather than move work across them.
 	order,err:=checkedPackageInitialization(pkg.Type,pkg.Info)
