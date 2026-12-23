@@ -202,6 +202,7 @@ type Compiler struct {
 	sealedNominal *sealedNominalPlan
 	ordinaryAnyPackages map[*types.Package]bool
 	ordinaryAnyCollectionPackages map[*types.Package]bool
+	ordinaryRetainedOptions map[*types.Package]*ordinaryRetainedOptionGraph
 	ordinaryJSONInt64Calls map[*ast.CallExpr]bool
 	usesOrdinaryAnyNilComparison bool
 	recursiveAnyCallbacks map[*types.Func]*types.Var
@@ -1788,6 +1789,8 @@ func (e Emitter) sliceType(t types.Type, n ast.Node) *types.Slice {
 		// Preflight restricts these value arrays to unaliased literal test tables.
 	} else if e.ordinaryAnyCollections() && ordinaryAnyCollectionTag(q) == "Array" {
 		// The element is the checked recursive value, not a Go basic.
+	} else if e.retainedOption(q.Elem()) != nil {
+		// A slice copy retains the existing option handles; it does not invoke them.
 	} else if record := e.sliceRecord(q.Elem(), n); record != nil {
 		for i := 0; i < record.NumFields() && !e.c.usesByteSliceRecords; i++ {
 			e.c.usesByteSliceRecords = goBytes(types.Unalias(record.Field(i).Type()))
@@ -1927,6 +1930,12 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	if r := e.concreteMutableRecord(t, n); r != nil {
 		return "crate::" + packageName(r.Package) + "::" + r.Symbol
 	}
+	if q := e.retainedOption(t); q != nil {
+		return e.object(q.option.Obj(), q.option.Obj().Name())
+	}
+	if e.retainedCallback(t) {
+		return ordinaryRetainedCallbackRustType
+	}
 	if f, _ := e.functionHandle(t); f != nil {
 		path := e.object(f.Obj(), f.Obj().Name())
 		if f.TypeArgs().Len() == 1 {
@@ -2040,6 +2049,9 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 		}
 	}
 	if r:=e.recursiveRecord(e.p.Info.Defs[a.Name].Type());r!=nil{return e.recursiveRecordRust(a,r)}
+	if decl := e.retainedOptionTypeDecl(e.p.Info.Defs[a.Name].Type(), a); decl != "" {
+		return decl
+	}
 	if f, sig := e.functionHandle(e.p.Info.Defs[a.Name].Type()); f != nil {
 		return fmt.Sprintf("#[allow(non_camel_case_types)]\npub type %s = Option<fn(%s) -> %s>;\n", name(a.Name.Name), e.valueType(sig.Params().At(0).Type(), a), e.valueType(sig.Results().At(0).Type(), a))
 	}
@@ -2081,7 +2093,7 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 		e.c.usesNumericWordRecord = true
 	}
 	hasIO := e.recordHasIO(record)
-	if hasIO {
+	if hasIO || e.retainedCallbackRecord(record) {
 		de = "Clone, Default"
 	}
 	if types.Comparable(record) && !containsErrorField(record) && !hasIO {
@@ -2162,6 +2174,7 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 		}
 	}
 	b.WriteString("}\n")
+	b.WriteString(e.retainedCallbackRecordDebug(a))
 	return b.String()
 }
 func (e Emitter) constant(tv types.TypeAndValue, n ast.Node, want types.Type) string {
@@ -2250,6 +2263,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if cursor := e.pureCursor.expr[x]; cursor != "" {
 			return cursor
 		}
+	}
+	if code := e.emitRetainedCallbackValue(x, want); code != "" {
+		return code
 	}
 	if out, ok := e.staticFunctionHandle(x, want); ok {
 		return out
@@ -2783,6 +2799,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		e.reject(n, "unsupported unary "+n.Op.String())
 	case *ast.BinaryExpr:
+		if code := e.retainedCallbackNilTest(n); code != "" {
+			return code
+		}
 		if code := e.emitReceiverRemainingRead(n); code != "" {
 			return code
 		}
@@ -3146,6 +3165,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			if q := p.calls[n]; q != nil {
 				return e.object(q.binding, q.binding.Name()) + "()"
 			}
+		}
+		if code := e.invokeRetainedCallback(n); code != "" {
+			return code
 		}
 		if out, ok := e.callFunctionHandle(n); ok {
 			return out
@@ -6264,6 +6286,7 @@ func (c *Compiler) emit() {
 	c.collectRecursiveRecords()
 	c.sealedNominal = c.planSealedNominalSwitches()
 	c.collectOrdinaryAnyPackages()
+	c.collectOrdinaryRetainedOptions()
 	c.collectJSONV1NumberedClosedSources()
 	c.collectOrdinaryJSONInt64Calls()
 	c.collectJSONV2Buffers()
@@ -7238,6 +7261,7 @@ func (c *Compiler) emit() {
 	c.emitJSONV1RecordRuntime(&top)
 	c.emitStockOSExpand(&top)
 	c.emitTaggedErrorRuntime(&top)
+	c.emitRetainedCallbackModule(&top)
 	c.emitBase64Runtime(&top)
 	c.emitStockArithmetic(&top)
 	if c.usesTypedPanic || c.typedPanicTests {
