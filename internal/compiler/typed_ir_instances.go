@@ -370,7 +370,7 @@ func(s *typedIRSubstitution) substitute(t types.Type)(types.Type,error) {
 			embedded[i]=v;same=same&&v==x.EmbeddedType(i)
 		}
 		if same {return x,nil}
-		return types.NewInterfaceType(methods,embedded).Complete()
+		return types.NewInterfaceType(methods,embedded).Complete(),nil
 	case *types.Union:
 		terms:=make([]*types.Term,x.Len())
 		same:=true
