@@ -9,7 +9,6 @@ import re
 import runpy
 import selectors
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -36,7 +35,9 @@ PINS = {
 TRACKED_HELPERS = (
     "verify-mds-original-value.py", "verify-stock-slices-index.py",
     "verify-gbe-original-builtins.py", "verify-zero-channel.py",
+    "private-replay-sessions.py",
 )
+PRIVATE_REPLAY_SHA256 = "90589a16701b003d5325701d1a5f8d5533c8ca418546964d96735fa36ef00aa6"
 CAP = 2 * 1024 * 1024
 RUST_TOOLCHAIN = "1.93.1-x86_64-unknown-linux-gnu"
 TYPED_PROBES = (
@@ -71,37 +72,31 @@ class UnconfirmedCleanup(Exception):
     pass
 
 
-def private_session_stopped(proc):
-    try:
-        os.killpg(proc.pid, 0)
-    except ProcessLookupError:
-        return True
-    except OSError:
-        pass  # An ambiguous observation cannot authorize evidence retention.
-    return False
+def checked_private_stop():
+    path = ROOT / "scripts/verify/private-replay-sessions.py"
+    assert path.is_file() and path.resolve(strict=True) == path
+    assert sha(path.read_bytes()) == PRIVATE_REPLAY_SHA256
+    return runpy.run_path(str(path))["ProcessSessions"]().stop_group
 
 
-def reap_private_session(proc, name):
-    # Do not drain or collect the pipes here: the failure may be exactly
-    # that a child has exceeded its output budget.
-    deadline = time.monotonic() + 5
-    try:
-        os.killpg(proc.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    proc.wait(timeout=max(0, deadline - time.monotonic()))
-    while not private_session_stopped(proc):
-        left = deadline - time.monotonic()
-        if left <= 0:
-            raise UnconfirmedCleanup(f"{name}: process group not confirmed stopped")
-        time.sleep(min(left, 0.05))
+stop_private_group = checked_private_stop()
 
 
 def execute(evidence, name, args, cwd, env, timeout=90):
     args = list(map(str, args))
     deadline = time.monotonic() + timeout
-    proc = subprocess.Popen(args, cwd=cwd, env=env, start_new_session=True, bufsize=0,
-                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    cwd = os.fspath(cwd)
+    try:
+        proc = subprocess.Popen(args, cwd=cwd, env=env, start_new_session=True, bufsize=0,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except Exception as launch:
+        # CPython's POSIX start_new_session path reports an exact
+        # exec/chdir error with its path only after the failed child
+        # has been waited on. A parent-side ambiguity is not evidence.
+        if (isinstance(launch, OSError) and launch.errno is not None
+                and launch.filename in (args[0], cwd)):
+            raise
+        raise UnconfirmedCleanup(f"{name}: launch custody not confirmed") from launch
     buffers = {"stdout": bytearray(), "stderr": bytearray()}
 
     def remaining():
@@ -131,20 +126,31 @@ def execute(evidence, name, args, cwd, env, timeout=90):
                         raise RuntimeError(f"{name}: {key.data} exceeded {CAP} bytes")
                     else:
                         buf.extend(raw)
-        proc.wait(timeout=remaining())
-    except BaseException:
+        # Drain both ordinary streams, then observe the leader without
+        # reaping it. A descendant may still have closed or redirected
+        # its pipes; the group ID remains ours until the checked wait.
+        while True:
+            left = remaining()
+            if os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None:
+                remaining()
+                break
+            time.sleep(min(0.025, left))
+    finally:
         try:
-            reap_private_session(proc, name)
+            # A waitable leader cannot have had its ID recycled. If
+            # Linux cannot confirm our original child, do not signal.
+            os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+            stop_private_group(proc)
         except BaseException as cleanup:
             raise UnconfirmedCleanup(f"{name}: process group not confirmed stopped") from cleanup
-        raise
-    finally:
-        proc.stdout.close()
-        proc.stderr.close()
-    # Both pipes may be closed even while a same-group child is still
-    # working. No evidence is safe until the already-reaped session is gone.
-    if not private_session_stopped(proc):
-        raise UnconfirmedCleanup(f"{name}: process group not confirmed stopped")
+        finally:
+            try:
+                try:
+                    proc.stdout.close()
+                finally:
+                    proc.stderr.close()
+            except BaseException as close_error:
+                raise UnconfirmedCleanup(f"{name}: capture pipe closure not confirmed") from close_error
     out, err = bytes(buffers["stdout"]), bytes(buffers["stderr"])
     if evidence is not None:
         put(evidence, name + ".exit-status", (str(proc.returncode) + "\n").encode())

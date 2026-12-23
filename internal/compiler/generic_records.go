@@ -104,6 +104,11 @@ func (c *Compiler) collectRecords() {
 					if c.closedBinaryNamed != nil && c.closedBinaryNamed.decls[t] != nil {
 						continue
 					}
+					if q := c.recursiveIntExample; q != nil && q.impl == p {
+						if _, owned := q.records[t]; owned {
+							continue // these exact declarations have a native representation
+						}
+					}
 					if q := c.markerExample; q != nil && q.owner == p && q.record == t {
 						continue
 					}
