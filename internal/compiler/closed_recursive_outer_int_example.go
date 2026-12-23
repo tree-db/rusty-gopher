@@ -166,6 +166,7 @@ type recursiveOuterTestInventory struct {
 	docs    []*ast.FuncDecl
 	helpers []*ast.FuncDecl
 	units   []*ast.FuncDecl
+	sliceAssert *preparedRecursiveOuterSliceAssertion
 }
 
 func (c *Compiler) retainedRecursiveOuterExamples(p *Package, file *ast.File, inner *Package) *recursiveOuterTestInventory {
@@ -215,7 +216,7 @@ func (c *Compiler) retainedRecursiveOuterExamples(p *Package, file *ast.File, in
 			if c.unitExamplesSelection {
 				switch {
 				case c.testRoots[f]:
-					if len(q.units) == 4 {
+					if len(q.units) == 6 {
 						return nil
 					}
 					q.units = append(q.units, d)
@@ -230,13 +231,22 @@ func (c *Compiler) retainedRecursiveOuterExamples(p *Package, file *ast.File, in
 			}
 			// The standard selector already records dropped private
 			// ordinary helpers and doc-only roots. An unused generic
-			// testing helper stays in the authentic Go type census, but
-			// must have neither a reified call nor a Rust symbol here.
+			// testing helper stays only in the authentic Go type census.
+			// A live one requires its own complete exact typed source
+			// body and a later closed concrete child-call census.
 			if d.Body == nil || d.Type.TypeParams == nil || d.Name.IsExported() || c.testHelpers[f] == nil {
 				return nil
 			}
+			live := false
 			for _, use := range p.Info.Uses {
-				if use == f {
+				live = live || use == f
+			}
+			if live {
+				if !c.unitExamplesSelection || q.sliceAssert != nil {
+					return nil
+				}
+				q.sliceAssert = prepareRecursiveOuterSliceAssertion(p, file, d)
+				if q.sliceAssert == nil {
 					return nil
 				}
 			}
@@ -428,6 +438,7 @@ func (c *Compiler) prepareRecursiveOuterIntExample() *recursiveIntExample {
 				}
 				var tables []*preparedRecursiveOuterPointerTableUnit
 				q.tableUnits = make(map[*ast.FuncDecl]*preparedRecursiveOuterPointerTableUnit)
+				q.sliceAssert = inventory.sliceAssert
 				for _, unit := range otherRoots {
 					if entry := prepareRecursiveOuterEachUnit(p, test, unit, ownerPlan, roles, q.unit.seed); entry != nil {
 						if q.eachUnit != nil {
@@ -436,17 +447,18 @@ func (c *Compiler) prepareRecursiveOuterIntExample() *recursiveIntExample {
 						q.eachUnit = entry
 						continue
 					}
-					if len(tables) == 2 {
+					if len(tables) == 4 {
 						return nil
 					}
-					entry := prepareRecursiveOuterPointerTableUnit(p, test, unit, ownerPlan, roles, q.unit)
+					entry := prepareRecursiveOuterPointerTableUnit(p, test, unit, ownerPlan, roles, q.unit, q.sliceAssert)
 					if entry == nil {
 						return nil
 					}
 					q.tableUnits[unit] = entry
 					tables = append(tables, entry)
 				}
-				if !closesRecursiveOuterUnitFactoryUses(p, q.unit, q.eachUnit, tables...) {
+				if !closesRecursiveOuterUnitFactoryUses(p, q.unit, q.eachUnit, tables...) ||
+					!closesRecursiveOuterSliceHelperUses(p, q.sliceAssert, tables...) {
 					return nil
 				}
 				for _, f := range inventory.helpers {
