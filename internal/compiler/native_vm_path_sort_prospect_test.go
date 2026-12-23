@@ -75,7 +75,7 @@ func (w *worker) each(input any) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		p := &Package{ImportPath: path, Type: pkg, Info: info, Files: files}
+		p := &Package{GoPackage: GoPackage{ImportPath: path}, Type: pkg, Info: info, Files: files}
 		c := &Compiler{pkgs: map[string]*Package{path:p}}
 		return c.selectNativeVMSortProspect(p, func(int, *ast.File) bool { return true })
 	}
