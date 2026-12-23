@@ -1,0 +1,114 @@
+name: Pinned GoJQ inherited stdout terminal provider
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/gojq-isatty-stdout.yml'
+      - '.github/actions/toolchain/**'
+      - 'audits/gojq-original/*isatty*'
+      - 'audits/gojq-original/acquire-runewidth-inputs.py'
+      - 'audits/gojq-original/verify-runewidth-provider.py'
+      - 'audits/gojq-original/verify-baseline.py'
+      - 'internal/compiler/prepared_inherited_terminal_assertion*.go'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: gojq-isatty-stdout-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  isatty:
+    name: Optional / native Isatty originals and live inherited terminal provider
+    if: >-
+      ${{
+        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'pull_request' &&
+         github.event.pull_request.head.repo.full_name == github.repository &&
+         github.event.pull_request.head.ref == 'coverage/gojq-isatty-stdout')
+      }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Check out unchanged GoJQ v0.12.17 for its real dependency graph
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: itchyny/gojq
+          ref: f4c2cfe4c7ef54436cc791250bc66cf33dc44c7b
+          path: .ci-inputs/gojq-isatty
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Run original native tests and compare live pipe, regular file and PTY
+        id: replay
+        shell: bash
+        timeout-minutes: 13
+        run: |
+          set -euo pipefail
+          umask 077
+          out="$RUNNER_TEMP/gojq-isatty-stdout-evidence"
+          work="$RUNNER_TEMP/gojq-isatty-stdout-work"
+          scratch="$RUNNER_TEMP/gojq-isatty-stdout-outer"
+          donor="$RUNNER_TEMP/gojq-isatty-stdout-donor"
+          cache="$RUNNER_TEMP/gojq-isatty-stdout-modcache"
+          test ! -e "$donor" && test ! -L "$donor"
+          mkdir -- "$out" "$scratch"
+          export GOENV=off GOWORK=off GOTOOLCHAIN=local
+          go_bin="$(command -v go)"
+          rust_bin="$(rustup which --toolchain 1.93.1 rustc)"
+          mv -T -- "$GITHUB_WORKSPACE/.ci-inputs/gojq-isatty" "$donor"
+
+          capture() {
+            local label="$1" rc=0 stream file links size
+            shift
+            "$@" >"$scratch/$label.stdout" 2>"$scratch/$label.stderr" || rc=$?
+            printf '%s\n' "$rc" >"$out/$label.exit-status" || { if (( rc == 0 )); then rc=1; fi; }
+            for stream in stdout stderr; do
+              file="$scratch/$label.$stream"
+              if [[ -f "$file" && ! -L "$file" ]] &&
+                 links="$(stat -c '%h' -- "$file")" && [[ "$links" == 1 ]] &&
+                 size="$(stat -c '%s' -- "$file")" && [[ "$size" -le 65536 ]]; then
+                cp -- "$file" "$out/$label.$stream" || { if (( rc == 0 )); then rc=1; fi; }
+              else
+                printf 'Excluded out-of-bound %s %s\n' "$label" "$stream" >>"$out/omissions.txt" || true
+                if (( rc == 0 )); then rc=1; fi
+              fi
+            done
+            return "$rc"
+          }
+
+          rc=0
+          capture acquire python3 -IB audits/gojq-original/acquire-runewidth-inputs.py \
+            --donor "$donor" --go "$go_bin" --cache "$cache" \
+            --work "${work}-acquisition" --evidence "$out/acquisition" || rc=$?
+          if (( rc == 0 )); then
+            capture provider python3 -IB audits/gojq-original/verify-isatty-provider.py \
+              --gojq "$donor" --mod-cache "$cache" --go "$go_bin" --rustc "$rust_bin" \
+              --work "$work" --evidence "$out/provider" || rc=$?
+          fi
+
+          [[ -d "$out" && ! -L "$out" ]]
+          other="$(find "$out" -xdev ! -type f ! -type d -print -quit)"
+          hard="$(find "$out" -xdev -type f ! -links 1 -print -quit)"
+          large="$(find "$out" -xdev -type f -size +1M -print -quit)"
+          bytes="$(du -sb "$out" | cut -f1)"
+          files="$(find "$out" -xdev -type f | wc -l)"
+          [[ -z "$other" && -z "$hard" && -z "$large" && "$bytes" -le 8388608 && "$files" -le 192 ]]
+          printf 'retained=1\n' >>"$GITHUB_OUTPUT"
+          exit "$rc"
+      - name: Archive bounded native and live terminal evidence
+        if: >-
+          ${{
+            !cancelled() &&
+            (steps.replay.outcome == 'success' || steps.replay.outcome == 'failure') &&
+            steps.replay.outputs.retained == '1'
+          }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gojq-isatty-stdout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/gojq-isatty-stdout-evidence/
+          if-no-files-found: error
+          retention-days: 10
