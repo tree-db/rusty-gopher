@@ -302,6 +302,12 @@ func (e Emitter) stockExternalUnitSentinel(x ast.Expr) string {
 	if s := e.c.stockExternalUnit; s != nil && s.pkg == e.p {
 		if id, ok := ast.Unparen(x).(*ast.Ident); ok {
 			if v := s.sentinels[id]; v != nil {
+				if s.copyUnit != nil && s.copyUnit.invalidCount != nil && v == s.owner.Scope().Lookup("ErrInvalidWrite") {
+					if e.p.Info.Uses[id] != v || !e.test || e.genericName != "" {
+						e.reject(x, "stock invalid-write error lost its exact test binding")
+					}
+					return "crate::go_io::stock_external_copy_invalid_write()"
+				}
 				return e.ioSentinelValue(x, v)
 			}
 		}
