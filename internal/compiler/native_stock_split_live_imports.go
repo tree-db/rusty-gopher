@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/constant"
+	"go/token"
 	"go/types"
 	"strings"
 )
@@ -210,6 +211,24 @@ func (q *nativeOriginalStringsBindings) originalSplitGenericSelector(c *Compiler
 		}
 	}
 	return id
+}
+
+// Copy the actual checked immutable Split table header only at its sole
+// original range, using the same TLS storage as its completed initializer.
+// Other global expressions still pass the ordinary read-only operation
+// guard; no generic table value/address/escape is admitted.
+func (q *nativeOriginalStringsBindings) originalSplitRangeRead(e Emitter, n *ast.RangeStmt) string {
+	if q == nil || q.split == nil || n == nil || !e.test || e.example || e.genericName != "" ||
+		e.c == nil || e.p == nil || e.c.stockExternalStrings != q {
+		return ""
+	}
+	t := q.split
+	if t.rangeUse != n || n.Tok != token.DEFINE ||
+		!q.ownsOriginalSplitTable(e.c, e.p, t.table, t.source) ||
+		e.globalVar(n.X) != t.table || !types.Identical(e.p.Info.TypeOf(n.X), t.table.Type()) {
+		return ""
+	}
+	return e.globalRead(t.table)
 }
 
 func (q *nativeStockSplitUnit) globalDecl(e Emitter, init *nativeOriginalStringsInit, v *types.Var, s *ast.ValueSpec) (string, string) {

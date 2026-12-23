@@ -178,8 +178,8 @@ func TestPinnedZyedidiaQueueRetainsListOwnerAndCountOrder(t *testing.T) {
 		if err != nil || fmt.Sprintf("%x", sha256.Sum256(carried)) != "86fd50a69f26f949b9bf0a840c0c60f167a0aa8c8b8d27fa37724d47f0413d70" {
 			t.Fatal("the exact MIT notice must survive unrelated module and test comments", err)
 		}
-		actualTest := clone.parsedOriginalInputs[filepath.Join(clone.root, "queue", "queue_test.go")]
-		if !strings.HasSuffix(string(actualTest), "// Separate notice-retention control.\n") ||
+		actualTest, captured := clone.capturedOriginalSource(filepath.Join(clone.root, "queue", "queue_test.go"))
+		if !captured || !strings.HasSuffix(string(actualTest), "// Separate notice-retention control.\n") ||
 			fmt.Sprintf("%x", sha256.Sum256(actualTest)) == "a4000d207fe9688c7e4ed72b8ad716542e18f9ddccd9e7bf29b9b77be4582d98" {
 			t.Fatal("the control must have translated the separate authored test input")
 		}
