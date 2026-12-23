@@ -35,8 +35,11 @@ func (e Emitter) ordinaryCollectionAssertion(n *ast.TypeAssertExpr) string {
 	if tuple, ok := e.p.Info.TypeOf(n).(*types.Tuple); !ok || tuple.Len() != 2 {
 		return "" // the existing exact singleton witness, or a refusal
 	}
+	if code := e.ordinaryIteratorErrorUnbox(n); code != "" {
+		return code
+	}
 	t := e.p.Info.TypeOf(n.Type)
-	tag := ordinaryAnyDataTag(t)
+	tag := e.ordinaryAnyDataPayloadTag(t)
 	if tag == "" {
 		tag = recursiveAnyScalarTag(t)
 	}

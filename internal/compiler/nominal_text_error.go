@@ -215,3 +215,25 @@ pub(crate) fn run(main: fn()) {
     }
 }
 `
+
+func (c *Compiler) terminalTextPanicForProgram() []byte {
+	runtime := terminalTextPanicRuntime
+	if c.usesStartupFmtNominalPanic {
+		runtime = strings.Replace(runtime, "        match payload.downcast::<TerminalTextError>() {",
+			"        if let Some(value) = payload.downcast_ref::<FmtSelfPanic>() { terminal_fmt_self_panic(value); }\n"+
+				"        match payload.downcast::<TerminalTextError>() {", 1)
+		runtime += startupFmtNominalPanicRuntime
+	}
+	if c.closedEncoderWriterEmission != nil {
+		runtime += encoderTerminalTextProbe
+	}
+	return []byte(runtime)
+}
+
+// A proved Preview frame recognizes the same private Go text value as the
+// existing command boundary. Foreign Rust panic payloads remain opaque.
+const encoderTerminalTextProbe = `
+pub(crate) fn is_terminal_text(value: &(dyn std::any::Any + Send)) -> bool {
+    value.is::<TerminalTextError>()
+}
+`

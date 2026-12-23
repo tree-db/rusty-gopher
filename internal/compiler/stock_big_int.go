@@ -25,6 +25,15 @@ type stockBigIntOp uint8
 const (
 	stockBigIntNew stockBigIntOp = iota + 1
 	stockBigIntNewInt
+	stockBigIntNewUnsignedWord
+	stockBigIntSetUnsignedWord
+	stockBigIntIsSignedWord
+	stockBigIntReadSignedWord
+	stockBigIntSign
+	stockBigIntText
+	stockBigIntGuardedSignedPrint
+	stockBigIntStringInput
+	stockBigIntFreshDecimalPrint
 	stockBigIntAlias
 	stockBigIntSetString
 	stockBigIntCmp
@@ -37,7 +46,8 @@ type stockBigIntStmt struct {
 	digits        string
 	base          int64
 	value         int64
-	intComparison bool
+	word          uint64
+	scalarPrint   bool
 }
 
 func stockBigIntPointer(pkg *types.Package) types.Type {
@@ -137,6 +147,17 @@ func planStockBigIntExample(c *Compiler, p *Package, d *ast.FuncDecl, big *types
 	}
 	isPtr := func(v *types.Var) bool { return v != nil && types.Identical(v.Type(), ptr) }
 	isInt := func(v *types.Var) bool { return v != nil && types.Identical(v.Type(), types.Typ[types.Int]) }
+	isPrintScalar := func(v *types.Var) bool {
+		if v == nil {
+			return false
+		}
+		for _, k := range []types.BasicKind{types.Int, types.Int64, types.Bool, types.String} {
+			if types.Identical(v.Type(), types.Typ[k]) {
+				return true
+			}
+		}
+		return false
+	}
 	for _, stmt := range d.Body.List {
 		switch n := stmt.(type) {
 		case *ast.AssignStmt:
@@ -147,6 +168,18 @@ func planStockBigIntExample(c *Compiler, p *Package, d *ast.FuncDecl, big *types
 			if dst == nil {
 				return nil
 			}
+			if types.Identical(dst.Type(), types.Typ[types.String]) {
+				x := p.Info.Types[n.Rhs[0]].Value
+				if x != nil && x.Kind() == constant.String {
+					raw := constant.StringVal(x)
+					if len(raw) > 4096 {
+						return nil
+					}
+					out.body = append(out.body, stockBigIntStmt{op: stockBigIntStringInput, dst: dst, digits: raw})
+					locals[dst] = true
+					continue
+				}
+			}
 			if rhs := varOf(n.Rhs[0], false); isPtr(dst) && isPtr(rhs) {
 				out.body = append(out.body, stockBigIntStmt{op: stockBigIntAlias, dst: dst, lhs: rhs})
 				locals[dst] = true
@@ -156,21 +189,8 @@ func planStockBigIntExample(c *Compiler, p *Package, d *ast.FuncDecl, big *types
 			if call == nil || call.Ellipsis.IsValid() {
 				return nil
 			}
-			if id, ok := ast.Unparen(call.Fun).(*ast.Ident); ok && p.Info.Uses[id] == types.Universe.Lookup("new") {
-				if !isPtr(dst) || len(call.Args) != 1 || !types.Identical(p.Info.TypeOf(call), ptr) {
-					return nil
-				}
-				arg, ok := ast.Unparen(call.Args[0]).(*ast.SelectorExpr)
-				if !ok {
-					return nil
-				}
-				id, ok := arg.X.(*ast.Ident)
-				if !ok {
-					return nil
-				}
-				q, _ := p.Info.Uses[id].(*types.PkgName)
-				if q == nil || q.Imported() != big || p.Info.Uses[arg.Sel] != big.Scope().Lookup("Int") ||
-					!p.Info.Types[call.Args[0]].IsType() {
+			if stockBigIntNewExpr(p, call, big) {
+				if !isPtr(dst) {
 					return nil
 				}
 				out.body = append(out.body, stockBigIntStmt{op: stockBigIntNew, dst: dst})
@@ -197,6 +217,29 @@ func planStockBigIntExample(c *Compiler, p *Package, d *ast.FuncDecl, big *types
 				locals[dst], allocation = true, true
 				continue
 			}
+			if op := stockBigIntWordMethod(p, call, big); op != 0 {
+				sel := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+				lhs := varOf(sel.X, false)
+				switch op {
+				case stockBigIntSetUnsignedWord:
+					fresh, _ := ast.Unparen(sel.X).(*ast.CallExpr)
+					v, ok := stockBigIntWordConstant(p, call.Args[0])
+					if !ok || !isPtr(dst) || !stockBigIntNewExpr(p, fresh, big) {
+						return nil
+					}
+					out.body = append(out.body, stockBigIntStmt{op: stockBigIntNewUnsignedWord, dst: dst, word: v})
+					locals[dst], allocation = true, true
+				case stockBigIntIsSignedWord, stockBigIntSign, stockBigIntText:
+					if !isPtr(lhs) || !isPrintScalar(dst) {
+						return nil
+					}
+					out.body = append(out.body, stockBigIntStmt{op: op, dst: dst, lhs: lhs})
+					locals[dst] = true
+				default:
+					return nil // A free Int64 call has no proven value range.
+				}
+				continue
+			}
 			sig := stockBigIntSelected(p, call, big, "Cmp")
 			if !isInt(dst) || sig == nil || sig.Params().Len() != 1 || sig.Results().Len() != 1 ||
 				!types.Identical(sig.Params().At(0).Type(), ptr) ||
@@ -214,6 +257,15 @@ func planStockBigIntExample(c *Compiler, p *Package, d *ast.FuncDecl, big *types
 			call, _ := ast.Unparen(n.X).(*ast.CallExpr)
 			if call == nil || call.Ellipsis.IsValid() {
 				return nil
+			}
+			if stockBigIntWordMethod(p, call, big) == stockBigIntSetUnsignedWord {
+				owner := stockBigIntReceiver(p, call)
+				v, ok := stockBigIntWordConstant(p, call.Args[0])
+				if !ok || !isPtr(owner) || !locals[owner] {
+					return nil
+				}
+				out.body = append(out.body, stockBigIntStmt{op: stockBigIntSetUnsignedWord, lhs: owner, word: v})
+				continue
 			}
 			s := stockBigIntSelected(p, call, big, "SetString")
 			if s != nil {
@@ -237,10 +289,43 @@ func planStockBigIntExample(c *Compiler, p *Package, d *ast.FuncDecl, big *types
 				return nil
 			}
 			v := varOf(call.Args[0], false)
-			if !isPtr(v) && !isInt(v) {
+			if !isPtr(v) && !isPrintScalar(v) {
 				return nil
 			}
-			out.body = append(out.body, stockBigIntStmt{op: stockBigIntPrint, lhs: v, intComparison: isInt(v)})
+			out.body = append(out.body, stockBigIntStmt{op: stockBigIntPrint, lhs: v, scalarPrint: isPrintScalar(v)})
+			print = true
+		case *ast.IfStmt:
+			if clause := planStockBigIntFreshDecimalExample(c, p, big, n); clause != nil {
+				if !locals[clause.lhs] {
+					return nil
+				}
+				out.body = append(out.body, *clause)
+				allocation, print = true, true
+				continue
+			}
+			// For the selected Example, use a deliberately closed observable
+			// arm. The exact typed guard checker is separately reusable by
+			// typed Go callers with their own ownership/admission plans.
+			if n.Else != nil || n.Body == nil || len(n.Body.List) != 2 {
+				return nil
+			}
+			owner, first := stockBigIntInt64Guard(p, big, n)
+			bind, _ := n.Body.List[0].(*ast.AssignStmt)
+			sink, _ := n.Body.List[1].(*ast.ExprStmt)
+			if !isPtr(owner) || !locals[owner] || first == nil || bind == nil || sink == nil {
+				return nil
+			}
+			v := varOf(bind.Lhs[0], true)
+			c0, _ := ast.Unparen(sink.X).(*ast.CallExpr)
+			if v == nil || c0 == nil || c0.Ellipsis.IsValid() || len(c0.Args) != 1 ||
+				!plainPrintlnIdentity(c.standardImportedFunc(p, c0)) {
+				return nil
+			}
+			id, _ := ast.Unparen(c0.Args[0]).(*ast.Ident)
+			if id == nil || p.Info.Uses[id] != v {
+				return nil
+			}
+			out.body = append(out.body, stockBigIntStmt{op: stockBigIntGuardedSignedPrint, lhs: owner, dst: v})
 			print = true
 		default:
 			return nil
@@ -383,6 +468,27 @@ func (e Emitter) emitStockBigIntExample(d *ast.FuncDecl, fn *types.Func) string 
 				value = "i64::MIN"
 			}
 			fmt.Fprintf(&b, "let %s = crate::go_big_int::new_i64(%s);\n", local(stmt.dst), value)
+		case stockBigIntNewUnsignedWord:
+			fmt.Fprintf(&b, "let %s = crate::go_big_int::new_u64(%du64);\n", local(stmt.dst), stmt.word)
+		case stockBigIntSetUnsignedWord:
+			fmt.Fprintf(&b, "crate::go_big_int::set_u64(&%s, %du64);\n", local(stmt.lhs), stmt.word)
+		case stockBigIntIsSignedWord:
+			fmt.Fprintf(&b, "let %s = crate::go_big_int::is_i64(&%s);\n", local(stmt.dst), local(stmt.lhs))
+		case stockBigIntSign:
+			fmt.Fprintf(&b, "let %s = crate::go_big_int::sign(&%s);\n", local(stmt.dst), local(stmt.lhs))
+		case stockBigIntText:
+			fmt.Fprintf(&b, "let %s = crate::go_string::Str::new(crate::go_big_int::decimal(&%s).as_bytes());\n", local(stmt.dst), local(stmt.lhs))
+		case stockBigIntStringInput:
+			fmt.Fprintf(&b, "let %s = crate::go_string::Str::new(%s);\n", local(stmt.dst), rustLiteralByteString(stmt.digits))
+		case stockBigIntFreshDecimalPrint:
+			fmt.Fprintf(&b, "{ let (%s, %s) = crate::go_big_int::fresh_decimal(%s.bytes());\n", local(stmt.dst), local(stmt.rhs), local(stmt.lhs))
+			fmt.Fprintf(&b, "let line = if %s { crate::go_big_int::decimal(&%s) } else { %s.to_string() };\n",
+				local(stmt.rhs), local(stmt.dst), local(stmt.rhs))
+			b.WriteString("crate::go_example::append(line.as_bytes());\ncrate::go_example::append(b\"\\n\"); }\n")
+		case stockBigIntGuardedSignedPrint:
+			fmt.Fprintf(&b, "if crate::go_big_int::is_i64(&%s) { let %s = crate::go_big_int::checked_i64(&%s);\n", local(stmt.lhs), local(stmt.dst), local(stmt.lhs))
+			fmt.Fprintf(&b, "let line = %s.to_string();\n", local(stmt.dst))
+			b.WriteString("crate::go_example::append(line.as_bytes());\ncrate::go_example::append(b\"\\n\"); }\n")
 		case stockBigIntAlias:
 			fmt.Fprintf(&b, "let %s = %s.clone();\n", local(stmt.dst), local(stmt.lhs))
 		case stockBigIntSetString:
@@ -390,7 +496,11 @@ func (e Emitter) emitStockBigIntExample(d *ast.FuncDecl, fn *types.Func) string 
 		case stockBigIntCmp:
 			fmt.Fprintf(&b, "let %s = crate::go_big_int::cmp(&%s, &%s);\n", local(stmt.dst), local(stmt.lhs), local(stmt.rhs))
 		case stockBigIntPrint:
-			if stmt.intComparison {
+			if types.Identical(stmt.lhs.Type(), types.Typ[types.String]) {
+				fmt.Fprintf(&b, "crate::go_example::append(%s.bytes());\ncrate::go_example::append(b\"\\n\");\n", local(stmt.lhs))
+				continue
+			}
+			if stmt.scalarPrint {
 				fmt.Fprintf(&b, "{ let line = %s.to_string();\n", local(stmt.lhs))
 			} else {
 				fmt.Fprintf(&b, "{ let line = crate::go_big_int::decimal(&%s);\n", local(stmt.lhs))
@@ -405,7 +515,7 @@ func (e Emitter) emitStockBigIntExample(d *ast.FuncDecl, fn *types.Func) string 
 
 const stockBigIntRuntime = `
 use crate::go_ptr::Ptr;
-use num_bigint::BigInt;
+use num_bigint::{BigInt, Sign};
 use std::cmp::Ordering;
 
 // Copying this value copies a Go pointer, not the integer it points at.
@@ -417,6 +527,43 @@ pub(crate) fn new_zero() -> Handle {
 
 pub(crate) fn new_i64(n: i64) -> Handle {
     Ptr::new(BigInt::from(n))
+}
+
+pub(crate) fn new_u64(n: u64) -> Handle {
+    Ptr::new(BigInt::from(n))
+}
+
+pub(crate) fn set_u64(v: &Handle, n: u64) -> Handle {
+    v.with_mut(|dst| *dst = BigInt::from(n));
+    v.clone()
+}
+
+pub(crate) fn is_i64(v: &Handle) -> bool {
+    v.with(|n| i64::try_from(n).is_ok())
+}
+
+pub(crate) fn checked_i64(v: &Handle) -> i64 {
+    v.with(|n| i64::try_from(n).expect("proved stock Int64 range"))
+}
+
+pub(crate) fn sign(v: &Handle) -> i64 {
+    v.with(|n| match n.sign() {
+        Sign::Minus => -1,
+        Sign::NoSign => 0,
+        Sign::Plus => 1,
+    })
+}
+
+pub(crate) fn fresh_decimal(text: &[u8]) -> (Handle, bool) {
+    let digits = text.strip_prefix(b"+").or_else(|| text.strip_prefix(b"-")).unwrap_or(text);
+    if digits.is_empty() || !digits.iter().all(|digit| digit.is_ascii_digit()) {
+        return (Ptr::default(), false);
+    }
+    let raw = text.strip_prefix(b"+").unwrap_or(text);
+    match BigInt::parse_bytes(raw, 10) {
+        Some(value) => (Ptr::new(value), true),
+        None => (Ptr::default(), false),
+    }
 }
 
 pub(crate) fn set_string(v: &Handle, digits: &[u8], radix: u32) {
@@ -436,7 +583,7 @@ pub(crate) fn cmp(lhs: &Handle, rhs: &Handle) -> i64 {
 }
 
 pub(crate) fn decimal(v: &Handle) -> String {
-    v.with(|n| n.to_str_radix(10))
+    if v.is_nil() { "<nil>".into() } else { v.with(|n| n.to_str_radix(10)) }
 }
 `
 
