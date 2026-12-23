@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay three unchanged stock math Examples and a separate raw bit grid."""
+"""Replay eight unchanged stock math Examples and a separate raw bit grid."""
 
 import argparse
 import hashlib
@@ -18,7 +18,8 @@ if not __debug__:
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-ROOTS = ("ExampleCos", "ExampleSin", "ExampleTan")
+ROOTS = ("ExampleAcos", "ExampleAsin", "ExampleAtan", "ExampleAtan2", "ExampleCos", "ExampleSin", "ExampleSincos", "ExampleTan")
+INVERSE = {"Acos", "Asin", "Atan", "Atan2"}
 MODULE = "example.invalid/stock-go-trig"
 PROFILE = "go1.26.3-linux-amd64-v1-heap"
 SOURCE = "example_test.go"
@@ -33,8 +34,16 @@ HELPER_PINS = {
     "verify-gbe-original-builtins.py": "7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c",
 }
 STOCK = {
+    "src/math/asin.go": "846e55289485807288cf67f40a20c7f16c246dd831a784fec3e88e7af9c96a4c",
+    "src/math/atan.go": "777b61ebf72d42b754004fe6a5e9a4ac7fb85fb95cd5e6fef396540ce6c42ee1",
+    "src/math/atan2.go": "5a928623ed08c894f79463e5941671cf889b925c1d44eb69842f4cb5fa65406e",
+    "src/math/sqrt.go": "c7e036d1511bea94992014f9b8c9259e5737c385cdd5135db9092369250d4a94",
+    "src/math/copysign.go": "9d7e6179f8bf2df156b1bd054de7ef12afe26205c1b786e3ec059b1a80284bda",
+    "src/cmd/compile/internal/ssagen/intrinsics.go": "009eb448d5738f4c3bd8e7de927563f4c2c848d9d969f11c23b08c3905aae99e",
+    "src/cmd/compile/internal/ssa/_gen/AMD64.rules": "ec81165464b683213b377da1c6b9be24abc630c463894b10196a77de8d970571",
     "src/math/example_test.go": "7ffe540ede6a96ce2ad442b87eeee1179730893abde72ff2b05c5d2effdbd95b",
     "src/math/sin.go": "913640c10f5093e8cdaafa1ebebbf5175b5a156bdc0fa89d77350dd4dad3be9b",
+    "src/math/sincos.go": "d1a9614979455110d808aa194fa6e2451cbfe837b11584311fbb356a664a52e5",
     "src/math/tan.go": "b1a549f6d267acf37399b29827ecc4cc152cfb655d8a2ed6dfe56a67e58f8e60",
     "src/math/trig_reduce.go": "fa54b4e9e792707630cd402f19e742ba23c574dc6255867a395e737494a61595",
     "src/math/stubs.go": "191ed067c7368ec75c25d1f7298720e14bbe7280230aa4d6ae5f791a77452015",
@@ -47,8 +56,8 @@ STOCK = {
 GO_WITNESS = "stock-trig-bits.go.txt"
 RS_WITNESS = "stock-trig-bits.rs.txt"
 WITNESS_PINS = {
-    GO_WITNESS: "c10b003569207c3f3d2046dc7b4f98d569380c64bec3e6c281e863209d90f845",
-    RS_WITNESS: "dc93fae64fab5127975a26b8b17e704d33d80e0ded0eb517b563b7f97c797ad9",
+    GO_WITNESS: "d92c5d293e29d934b8a6131a0544af643a1399abd5503e697a32259aa1486510",
+    RS_WITNESS: "cade0952b47ccfa7d97926987959bb15ab0a28317f7bebdf1aa9e40e81fe9c18",
 }
 
 
@@ -103,7 +112,8 @@ def check_examples(original):
     for name in ROOTS:
         [body] = re.findall(rb"(?ms)^func " + name.encode() + rb"\(\) \{\n(.*?)^\}$", original)
         assert body.count(b"fmt.Printf(") == 1 and b"math." + name[7:].encode() + b"(" in body
-        assert body.endswith(b"\t// Output: 0.00\n")
+        expected = b"0.00, 1.00" if name == "ExampleSincos" else b"0.00"
+        assert body.endswith(b"\t// Output: " + expected + b"\n")
     return names
 
 
@@ -146,7 +156,8 @@ def mapped(frozen, original, all_roots):
     for name in ROOTS:
         n = name[7:]
         assert leaf.count(b"crate::go_native_trig::" + n.lower().encode() + b"(") == 1
-        assert profile["adapters"].count(f"math.{n} (pinned Go split/large argument reduction)") == 1
+        kind = "inverse trigonometric kernel" if n in INVERSE else "split/large argument reduction"
+        assert profile["adapters"].count(f"math.{n} (pinned Go {kind})") == 1
     notice = frozen[("licenses", "GO-STOCK-TRIG.txt")]
     assert notice.startswith(b"Copyright 2009 The Go Authors.") and b"Stephen L. Moshier" in notice
     required = {entry, pgroup, tgroup, pl, tl, runtime, Path("src/go_string.rs"), Path("src/go_example.rs")}
@@ -176,10 +187,22 @@ def bits_grid():
     for e in range(3, 967, 64):  # exponent + 61 divisible by 64
         x = (e + 1075) << 52
         words.update((x - 1, x, x | 0x123456789abc0, x + 1))
+    for x in (0x3fe51eb851eb851f, 0x3fe6666666666666, 0x3ff0000000000000, 0x4003504f333f9de6):
+        words.update((x - 1, x, x + 1))
     rng = random.Random(326003)
     words.update(rng.getrandbits(63) for _ in range(96))
-    rows = sorted(words | {w | (1 << 63) for w in words})
-    return b"".join(f"{x:016x}\n".encode() for x in rows)
+    sign = 1 << 63
+    rows = sorted(words | {w | sign for w in words})
+    pairs = {(x, rows[(i * 73 + 19) % len(rows)]) for i, x in enumerate(rows)}
+    # Atan2 is not a unary value with a synthetic constant second input.
+    # Exercise both go-origin operand orders, zero normalization and finite
+    # quotients that round to signed zero on a negative x side.
+    special = (0, sign, 1, 1 | sign, 0x3ff0000000000000, 0xbff0000000000000,
+               0x7fefffffffffffff, 0xffefffffffffffff, 0x7ff0000000000000, 0xfff0000000000000,
+               0x7ff0000000000001, 0xfff8000000001234)
+    pairs.update((x, y) for x in special for y in special)
+    assert len(pairs) < 1024
+    return b"".join(f"{x:016x} {y:016x}\n".encode() for x, y in sorted(pairs))
 
 
 def direct_raw(capture, scratch, out, tools, direct, native_module, witness, rows, expected, mode):
@@ -306,8 +329,8 @@ def main():
         assert not err
         assert len(expected.splitlines()) == len(bits.splitlines())
         for input_line, output_line in zip(bits.splitlines(), expected.splitlines(), strict=True):
-            assert re.fullmatch(rb"[0-9a-f]{16}(?: [0-9a-f]{16}){3}", output_line)
-            assert output_line.split(b" ")[0] == input_line
+            assert re.fullmatch(rb"[0-9a-f]{16}(?: [0-9a-f]{16}){10}", output_line)
+            assert b" ".join(output_line.split(b" ")[:2]) == input_line
 
         for mode in ("debug", "release"):
             project, target = work / f"original-{mode}-project", work / f"original-{mode}-target"
@@ -342,7 +365,7 @@ def main():
             assert pin_input(out / "original" / file, sha(data)) == data
         write_json(out / "qualified.json", {"unchanged_stock_examples": ROOTS, "rust_profiles": ["debug", "release"],
                    "separate_authored_exact_bit_rows_per_profile": len(bits.splitlines()), "gojq": "not run"})
-    print("PASS: three unchanged stock trig examples and separate bit grid in native Go and Go-free Rust")
+    print("PASS: eight unchanged stock trig examples and separate bit grid in native Go and Go-free Rust")
 
 
 if __name__ == "__main__":
