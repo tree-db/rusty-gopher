@@ -43,7 +43,7 @@ on:
         default: false
         type: boolean
       original_stock_math_frexp_ldexp:
-        description: Replay unchanged original TestFrexp and TestLdexp byte-for-byte sources
+        description: Replay original TestFrexp and TestLdexp plus existing TestLog2 regression
         default: false
         type: boolean
 
@@ -157,7 +157,8 @@ jobs:
               elif [[ "$EXTERNAL_MATH_SCOPE" == erf-erfc ]]; then
                 roots=(TestErf TestErfc)
               elif [[ "$EXTERNAL_MATH_SCOPE" == ieee-scale ]]; then
-                roots=(TestFrexp TestLdexp)
+                # Existing TestLog2 keeps its native Ldexp peer in this regression.
+                roots=(TestFrexp TestLdexp TestLog2)
               else
                 roots=(TestLog10 TestLog2 TestLogb)
               fi
