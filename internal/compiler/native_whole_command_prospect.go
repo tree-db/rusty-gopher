@@ -157,6 +157,7 @@ func (c *Compiler) checkWholeNativeCommandFirstGate(order []*Package, command *P
 	own.reflectProspect = c.prepareNativePathReflectProspect(numbers.corePkg)
 	own.vmSortProspect = c.prepareNativeVMSortProspect(numbers.corePkg)
 	own.coreJSONProspect = c.prepareNativeCoreJSONProspect(numbers.corePkg)
+	own.coreRegexpFmtProspect = c.prepareNativeCoreRegexpFmtProspect(numbers.corePkg)
 	var refused checkedStartupImportRefusal
 	checked := c.planExplicitScalarInitWithNativeCommandIO(order, tests, profileOK, &refused, process, numbers.native, own)
 	if refused.pos.IsValid() {

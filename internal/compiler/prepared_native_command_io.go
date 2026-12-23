@@ -26,6 +26,7 @@ type preparedNativeCommandIO struct {
 	reflectProspect     *nativePathReflectProspect
 	vmSortProspect      *nativeVMSortProspect
 	coreJSONProspect    *nativeCoreJSONProspect
+	coreRegexpFmtProspect *nativeCoreRegexpFmtProspect
 }
 
 func (c *Compiler) prepareNativeCommandIO(argv *preparedBorrowedProcessArgv,
@@ -66,7 +67,7 @@ func (q *preparedNativeCommandIO) ownsImport(p *Package, f *ast.File, spec *ast.
 		q.encoderFmtProspect.owns(q.compiler, p, f, spec) || q.encoderIOProspect.owns(q.compiler, p, f, spec) ||
 		q.encoderSortProspect.owns(q.compiler, p, f, spec) || q.builderProspect.owns(q.compiler, p, f, spec) ||
 		q.reflectProspect.owns(q.compiler, p, f, spec) || q.vmSortProspect.owns(q.compiler, p, f, spec) ||
-		q.coreJSONProspect.owns(q.compiler, p, f, spec) ||
+		q.coreJSONProspect.owns(q.compiler, p, f, spec) || q.coreRegexpFmtProspect.owns(q.compiler, p, f, spec) ||
 		q.decoder.ownsJSONBinding(p, f, spec) || q.decoder.ownsRawBufioBinding(p, f, spec) {
 		return true
 	}
@@ -91,6 +92,7 @@ func (c *Compiler) finishPreparedNativeCommandIO(q *preparedNativeCommandIO, ini
 	if c == nil || q == nil || q.compiler != c || q.strconvProspect != nil || q.bytesProspect != nil ||
 		q.encoderFmtProspect != nil || q.encoderIOProspect != nil || q.encoderSortProspect != nil || q.builderProspect != nil ||
 		q.reflectProspect != nil || q.vmSortProspect != nil || q.coreJSONProspect != nil ||
+		q.coreRegexpFmtProspect != nil ||
 		init == nil || init.stockTestOnly ||
 		q.aux == nil || q.aux.observer == nil || retained == nil ||
 		retained.env == nil || retained.env != q.aux.observer.option || retained.pkg != retained.env.pkg ||
