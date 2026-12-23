@@ -21,6 +21,7 @@ type preparedNativeStockDim struct {
 	goRoot           string
 	stock            *types.Package
 	calls            map[*ast.CallExpr]nativeDimSite
+	orderCallees     map[*types.Func]bool
 	used, production bool
 }
 
@@ -63,6 +64,17 @@ func (q *preparedNativeStockDim) markUsed(e Emitter) {
 	e.c.exactFloatMath["Dim"] = true
 	q.used = true
 	q.production = q.production || e.production()
+}
+
+// Use the same typed direct and transitive order graph as other native
+// adapters. A test-only collected site cannot turn on a disjoint check.
+func (q *preparedNativeStockDim) unknownMayReachOrder(e Emitter, call *ast.CallExpr, fn *types.Func) bool {
+	return q.direct(e.c, e.p, call) || !e.stockCallCannotReenterGo(call, fn)
+}
+
+func (e Emitter) nativeStockDimOrderOperands(group []ast.Expr) bool {
+	q := e.c.nativeStockDim
+	return q != nil && e.checkedOrderOperands(group, q.orderCallees, q.unknownMayReachOrder)
 }
 
 func (e Emitter) emitNativeStockDim(call *ast.CallExpr) string {
@@ -159,6 +171,7 @@ func (c *Compiler) collectNativeStockDim() {
 	}
 	if q := c.prepareNativeStockDim(stock); q != nil {
 		q.calls = calls
+		q.orderCallees = c.checkedOrderCallees(q.unknownMayReachOrder)
 		c.nativeStockDim = q
 	}
 }

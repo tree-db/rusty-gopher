@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay thirteen unchanged stock math Examples and a separate raw bit grid."""
+"""Replay fourteen unchanged stock math Examples and a separate raw bit grid."""
 
 import argparse
 import hashlib
@@ -11,6 +11,7 @@ import re
 import runpy
 import shutil
 import stat
+import struct
 import tempfile
 
 if not __debug__:
@@ -19,8 +20,8 @@ if not __debug__:
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 ROOTS = ("ExampleAcos", "ExampleAcosh", "ExampleAsin", "ExampleAsinh", "ExampleAtan", "ExampleAtan2",
-         "ExampleAtanh", "ExampleCbrt", "ExampleCos", "ExampleExpm1", "ExampleSin", "ExampleSincos", "ExampleTan")
-NATIVE_ONLY = ("TestAcosh", "TestAsinh", "TestAtanh", "TestCbrt", "TestExpm1", "TestLog1p")
+         "ExampleAtanh", "ExampleCbrt", "ExampleCos", "ExampleExp2", "ExampleExpm1", "ExampleSin", "ExampleSincos", "ExampleTan")
+NATIVE_ONLY = ("TestAcosh", "TestAsinh", "TestAtanh", "TestCbrt", "TestExp2", "TestExpm1", "TestLog1p")
 INVERSE = {"Acos", "Asin", "Atan", "Atan2"}
 LOG_NEAR = {"Acosh", "Asinh"}
 NEAR = {"Atanh", "Cbrt", "Expm1", "Log1p"} | LOG_NEAR
@@ -46,6 +47,9 @@ STOCK = {
     "src/math/asinh.go": "7bd3753d8bb94eb86682c9215c6266efccd75a66701aad16fc94d9fbfb89ccb1",
     "src/math/acosh.go": "e1b20885bef3ccb7763ae868d23120194cf38faef70f1af45d2870ccb1a00140",
     "src/math/cbrt.go": "de08f8225477bd143bd5318c5f46b7e26bdb008db8e4d174c6130e751e66e335",
+    "src/math/exp.go": "75d415ac8eca1afc796cd621b393153ff82d342c24f5b391dfdd6a6e70303f2b",
+    "src/math/exp2_noasm.go": "199345cbae2f94fed9a9a2160d8e1a15389daa958ae92621c6adab22208e114a",
+    "src/math/ldexp.go": "d928bbad23be48527ee0c7255fd9ce5f35b60dc958d60289b5fcdfa8066524b4",
     "src/math/log.go": "d8675d3d9c665ec0db5cc15478c03efb244301bfa1268d02ae1861bf6f2812ab",
     "src/math/log_asm.go": "92751cae986507de5d497b53d6d5459e84b4afc22e83cdd504e13d99997dfb74",
     "src/math/log_amd64.s": "5764160fdc45d72cc258a67034fefda930857a34d68d667dbb0bf73fd0e0e88b",
@@ -71,8 +75,8 @@ STOCK = {
 GO_WITNESS = "stock-trig-bits.go.txt"
 RS_WITNESS = "stock-trig-bits.rs.txt"
 WITNESS_PINS = {
-    GO_WITNESS: "19b7abf264a9419490b20b75b3c47f8cd1bcee63dbfd42418590f747a73e5c72",
-    RS_WITNESS: "a254565a77c8ea6b6e7b59ec72ef5c708d6c078858fb79b6053bca2f05d0d6fc",
+    GO_WITNESS: "232215baa76bbf99cc7861cb14d03af35f3a5c35d8166fad64656ece944e972e",
+    RS_WITNESS: "4583a8f4629d4e68468c0e8d1b380206083407fb455bc0145b8571236e94ac77",
 }
 
 
@@ -101,6 +105,7 @@ def read_project(crate):
     assert stat.S_ISDIR(directory.lstat().st_mode) and directory.resolve(strict=True) == directory
     notices = {
         "GO-STOCK-TRIG.txt": "c0a2e4830caa8fef514b3f10507248c81ae863435acde2e6ac1e114ba328ea9e",
+        "GO-STOCK-EXP2.txt": "75de0e314024e3008ad5c1725f6b99dfce9fb748433d00d4574a625d31c8cbad",
         "GO-STOCK-NEAR-ZERO.txt": "649d080af4d4563055d9daabe9ed7fe0b72e5bb8650835d6131fb6c02fa48f65",
     }
     assert {entry.name for entry in directory.iterdir()} == set(notices)
@@ -132,12 +137,14 @@ def check_examples(original):
     assert len(names) == len(set(names)) and set(ROOTS) < set(names)
     for name in ROOTS:
         [body] = re.findall(rb"(?ms)^func " + name.encode() + rb"\(\) \{\n(.*?)^\}$", original)
-        assert body.count(b"fmt.Printf(") == (2 if name in {"ExampleCbrt", "ExampleExpm1"} else 1)
+        assert body.count(b"fmt.Printf(") == (2 if name in {"ExampleCbrt", "ExampleExp2", "ExampleExpm1"} else 1)
         assert b"math." + name[7:].encode() + b"(" in body
         if name == "ExampleExpm1":
             assert body.endswith(b"\t// Output:\n\t// 0.010050\n\t// -0.632121\n")
         elif name == "ExampleCbrt":
             assert body.endswith(b"\t// Output:\n\t// 2.00\n\t// 3.00\n")
+        elif name == "ExampleExp2":
+            assert body.endswith(b"\t// Output:\n\t// 2.00\n\t// 0.12\n")
         else:
             expected = {"ExampleSincos": b"0.00, 1.00"}.get(name, b"0.00")
             assert body.endswith(b"\t// Output: " + expected + b"\n")
@@ -171,7 +178,7 @@ def mapped(frozen, original, all_roots):
     lines = frozen[entry.parts].splitlines()
     assert f'#[path="groups/{top_p}/mod.rs"] pub mod {top_p};'.encode() in lines
     assert f'#[cfg(test)] #[path="groups/{test_p}/mod.rs"] pub mod {test_p};'.encode() in lines
-    for runtime_name in ("go_native_trig", "go_native_near_zero", "go_native_log"):
+    for runtime_name in ("go_native_trig", "go_native_near_zero", "go_native_log", "go_ieee_scalar", "go_native_exp2"):
         i = lines.index(f"mod {runtime_name};".encode())
         assert lines[i - 1] == b"#[cfg(test)]"
     assert frozen[pgroup.parts] == f'#[path="../../ported/stock.rs"] mod {top_f};\n'.encode()
@@ -185,10 +192,12 @@ def mapped(frozen, original, all_roots):
     assert not profile.get("host_trig_not_go_bit_identical")
     for name in ROOTS:
         n = name[7:]
-        module_name = b"go_native_near_zero" if n in NEAR else b"go_native_trig"
-        count = 2 if n in {"Cbrt", "Expm1"} else 1
+        module_name = (b"go_native_exp2" if n == "Exp2" else
+                       b"go_native_near_zero" if n in NEAR else b"go_native_trig")
+        count = 2 if n in {"Cbrt", "Exp2", "Expm1"} else 1
         assert leaf.count(b"crate::" + module_name + b"::" + n.lower().encode() + b"(") == count
-        kind = ("bit-seeded cube-root refinement" if n == "Cbrt" else
+        kind = ("kernel with stock Ldexp" if n == "Exp2" else
+                "bit-seeded cube-root refinement" if n == "Cbrt" else
                 "inverse hyperbolic kernel with Log and Log1p" if n in LOG_NEAR else
                 "cancellation-stable kernel" if n in NEAR else
                 "inverse trigonometric kernel" if n in INVERSE else "split/large argument reduction")
@@ -248,14 +257,23 @@ def bits_grid():
                0x7fefffffffffffff, 0xffefffffffffffff, 0x7ff0000000000000, 0xfff0000000000000,
                0x7ff0000000000001, 0xfff8000000001234)
     pairs.update((x, y) for x in special for y in special)
-    assert len(pairs) < 1024
+    # Redirect only these extra Exp2 words to a constant second operand.
+    # Preserve every pre-existing trig/binary pair, the exact Go boundary
+    # neighbors and both sides of the half-integer reduction.
+    for a in (-1076.0, -1075.0, -1074.0, -1073.0, -1022.0, -1021.0,
+              -1020.5, -533.5, -1.5, -0.5, 0.5, 1.5, 2.5, 16.5, 511.5,
+              1021.5, 1022.0, 1023.0, 1023.5, 1024.0, 1025.0):
+        anchor = int.from_bytes(struct.pack(">d", a), "big")
+        pairs.update((x, 0) for x in (anchor - 1, anchor, anchor + 1))
+    assert len(pairs) * 18 * 17 <= 256 * 1024
     return b"".join(f"{x:016x} {y:016x}\n".encode() for x, y in sorted(pairs))
 
 
 def direct_raw(capture, scratch, out, tools, direct, frozen, witness, rows, expected, mode):
     stage = scratch / f"separate-bit-grid-{mode}"
     stage.mkdir()
-    paths = {Path(n): frozen[("src", n)] for n in ("go_native_trig.rs", "go_native_near_zero.rs", "go_native_log.rs")}
+    paths = {Path(n): frozen[("src", n)] for n in ("go_native_trig.rs", "go_native_near_zero.rs", "go_native_log.rs",
+                                                          "go_ieee_scalar.rs", "go_native_exp2.rs")}
     paths[Path("probe.rs")] = witness
     for p, raw in paths.items():
         (stage / p).write_bytes(raw)
@@ -367,6 +385,7 @@ def main():
         chain, aliases, roots = mapped(frozen, text, names)
         assert frozen[("licenses", "GO-STOCK-TRIG.txt")].startswith(original["LICENSE"])
         assert frozen[("licenses", "GO-STOCK-NEAR-ZERO.txt")].startswith(original["LICENSE"])
+        assert frozen[("licenses", "GO-STOCK-EXP2.txt")].startswith(original["LICENSE"])
         write_json(out / "frozen-files.json", {"/".join(p): sha(x) for p, x in frozen.items()})
         shutil.rmtree(source)
         shutil.rmtree(generated)
@@ -385,7 +404,7 @@ def main():
         assert not err
         assert len(expected.splitlines()) == len(bits.splitlines())
         for input_line, output_line in zip(bits.splitlines(), expected.splitlines(), strict=True):
-            assert re.fullmatch(rb"[0-9a-f]{16}(?: [0-9a-f]{16}){16}", output_line)
+            assert re.fullmatch(rb"[0-9a-f]{16}(?: [0-9a-f]{16}){17}", output_line)
             assert b" ".join(output_line.split(b" ")[:2]) == input_line
 
         for mode in ("debug", "release"):
@@ -399,7 +418,8 @@ def main():
             assert read_project(project) == frozen and read_project(archive) == frozen
             expected_dep = lexical_deps(log, mode, target, project, frozen, chain, aliases)
             runtime = (Path("src/go_example.rs"), Path("src/go_string.rs"), Path("src/go_native_trig.rs"),
-                       Path("src/go_native_near_zero.rs"), Path("src/go_native_log.rs"))
+                       Path("src/go_native_near_zero.rs"), Path("src/go_native_log.rs"),
+                       Path("src/go_ieee_scalar.rs"), Path("src/go_native_exp2.rs"))
             exe, dep = exact_binary(log, mode, target, project, frozen, chain, True, required_runtime=runtime)
             assert dep == expected_dep
             capture.keep(out / f"rust-{mode}.d", dep)
@@ -422,7 +442,7 @@ def main():
             assert pin_input(out / "original" / file, sha(data)) == data
         write_json(out / "qualified.json", {"unchanged_stock_examples": ROOTS, "rust_profiles": ["debug", "release"],
                    "separate_authored_exact_bit_rows_per_profile": len(bits.splitlines()), "gojq": "not run"})
-    print("PASS: thirteen unchanged stock math examples and separate bit grid in native Go and Go-free Rust")
+    print("PASS: fourteen unchanged stock math examples and separate bit grid in native Go and Go-free Rust")
 
 
 if __name__ == "__main__":

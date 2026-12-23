@@ -56,3 +56,90 @@ func value() func(float64, float64) float64 { return m.Dim }
 		}
 	}
 }
+
+func TestNativeStockDimOrderKeepsTestOnlyAdapterOutOfDisjointProduction(t *testing.T) {
+	if runtime.Version() != "go1.26.3" || runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("uses the pinned stock Dim backend")
+	}
+	const prodSrc = `package store
+func ordinary(values []int) int { return values[0] }
+func isolated(values []int, d int) int { return ordinary(values) + 10/d }
+`
+	const testSrc = `package store_test
+import stock "math"
+func selected(values []int) int { return int(stock.Dim(float64(values[0]), 2)) }
+func relay(values []int) int { return selected(values) }
+func connected(values []int, d int) int { return relay(values) + 10/d }
+func unresolved(callback func() int, d int) int { return callback() + 10/d }
+func ordinary(values []int) int { return values[0] }
+func direct(values []int, d int) float64 {
+	return stock.Dim(float64(10/d), float64(ordinary(values)))
+}
+`
+	fs := token.NewFileSet()
+	check := func(path, name, src string) *Package {
+		t.Helper()
+		f, err := parser.ParseFile(fs, name, src, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{},
+			Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
+		conf := types.Config{Importer: importer.Default()}
+		pkg, err := conf.Check(path, fs, []*ast.File{f}, info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &Package{GoPackage: GoPackage{ImportPath: path, Name: pkg.Name()}, Type: pkg,
+			Info: info, Files: []*ast.File{f}}
+	}
+	prod := check("example.invalid/store", "store.go", prodSrc)
+	tests := check("example.invalid/store_test", "store_test.go", testSrc)
+	tests.ForTest = prod.ImportPath
+	c := &Compiler{fs: fs, heapProfileName: heapMode, heapGoRoot: runtime.GOROOT(), standardMathPredicates: true,
+		pkgs: map[string]*Package{prod.ImportPath: prod, tests.ImportPath: tests},
+		testOnly: map[string]bool{tests.ImportPath: true}}
+	c.collectNativeStockDim()
+	if c.nativeStockDim == nil || len(c.nativeStockDim.calls) != 2 {
+		t.Fatal("expected exactly the two real test-only Dim sites")
+	}
+	run := func(f func()) (detail any) {
+		defer func() { detail = recover() }()
+		f()
+		return nil
+	}
+	e := Emitter{c: c, p: prod}
+	body := prod.Files[0].Decls[1].(*ast.FuncDecl).Body
+	expr := body.List[0].(*ast.ReturnStmt).Results[0].(*ast.BinaryExpr)
+	_, effect := e.orderCallKind(expr.X.(*ast.CallExpr))
+	if !effect || e.goOperandOrder(expr.Y).trap == nil {
+		t.Fatal("disconnected production case lacks an actual effect and possible panic")
+	}
+	if v := run(func() { e.checkMapOrder(body) }); v != nil {
+		t.Fatalf("test-only Dim changed unrelated production: %#v", v)
+	}
+	e = Emitter{c: c, p: tests, test: true}
+	for _, decl := range tests.Files[0].Decls {
+		d, ok := decl.(*ast.FuncDecl)
+		if !ok {
+			continue
+		}
+		switch d.Name.Name {
+		case "connected", "unresolved", "direct":
+			result := run(func() {
+				if d.Name.Name == "direct" {
+					call := d.Body.List[0].(*ast.ReturnStmt).Results[0].(*ast.CallExpr)
+					if out := e.emitNativeStockDim(call); out == "" {
+						t.Fatal("the direct control did not reach the native Dim lowering")
+					}
+				} else {
+					e.checkMapOrder(d.Body)
+				}
+			})
+			reject, ok := result.(Reject)
+			if !ok || reject.Detail != nativeStockDimOrder {
+				t.Fatalf("%s lost its Dim order check: %#v", d.Name.Name, result)
+			}
+		}
+	}
+}
