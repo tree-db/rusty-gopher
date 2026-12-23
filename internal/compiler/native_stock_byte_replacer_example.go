@@ -27,8 +27,10 @@ type stockByteReplacerExample struct {
 	decl    *ast.AssignStmt
 	local   *types.Var
 	rules   []stockByteReplacerRule
-	reads   map[*ast.CallExpr]bool
-	used    bool
+	reads      map[*ast.CallExpr]bool
+	transforms map[*ast.CallExpr]stringTransform
+	ascii      *stockASCIIRuneMapExample
+	used       bool
 }
 
 // Admit only the selected closed stdout root and its original checked
@@ -125,7 +127,16 @@ func (c *Compiler) planStockByteReplacerExample(p *Package, file *ast.File, root
 			return nil
 		}
 	}
-	if impStrings == nil || impFmt == nil || len(root.Body.List) < 2 || len(root.Body.List) > 9 {
+	if impStrings == nil || impFmt == nil || len(root.Body.List) == 0 || len(root.Body.List) > 9 {
+		return nil
+	}
+	if calls := c.planStockStringReplaceExample(p, root, impStrings, impFmt); calls != nil {
+		return &stockByteReplacerExample{pkg: p, file: file, dormant: dormant, transforms: calls}
+	}
+	if ascii := c.planStockASCIIRuneMapExample(p, root, impStrings, impFmt); ascii != nil {
+		return &stockByteReplacerExample{pkg: p, file: file, dormant: dormant, ascii: ascii}
+	}
+	if len(root.Body.List) < 2 {
 		return nil
 	}
 	a, _ := root.Body.List[0].(*ast.AssignStmt)
@@ -256,7 +267,14 @@ func (c *Compiler) stockByteReplacerLiteral(rules []stockByteReplacerRule) strin
 
 func (e Emitter) defineStockByteReplacerExample(n *ast.AssignStmt) string {
 	q := e.c.stockByteReplacerExample
-	if q == nil || q.pkg != e.p || !e.example || q.decl != n {
+	if q == nil || q.pkg != e.p || !e.example {
+		return ""
+	}
+	if a := q.ascii; a != nil && a.decl == n {
+		return "let " + e.object(a.local, a.local.Name()) + ": &[u8; 128] = " +
+			e.c.sourceByteLiteral(string(a.table[:])) + ";\n"
+	}
+	if q.decl != n {
 		return ""
 	}
 	q.used = true
@@ -265,7 +283,17 @@ func (e Emitter) defineStockByteReplacerExample(n *ast.AssignStmt) string {
 
 func (e Emitter) emitStockByteReplacerExample(n *ast.CallExpr) string {
 	q := e.c.stockByteReplacerExample
-	if q == nil || q.pkg != e.p || !e.example || !q.reads[n] {
+	if q == nil || q.pkg != e.p || !e.example {
+		return ""
+	}
+	if op := q.transforms[n]; op != 0 {
+		return e.renderStringTransform(n, op)
+	}
+	if a := q.ascii; a != nil && a.call == n {
+		a.used = true
+		return renderNativeASCIIRuneMapCall(e.eval(n.Args[1], types.Typ[types.String]), e.object(a.local, a.local.Name()))
+	}
+	if !q.reads[n] {
 		return ""
 	}
 	q.used = true
@@ -277,7 +305,13 @@ func (e Emitter) emitStockByteReplacerExample(n *ast.CallExpr) string {
 
 func (c *Compiler) emitStockByteReplacerRuntime(top *strings.Builder) {
 	q := c.stockByteReplacerExample
-	if q == nil || !q.used {
+	if q == nil {
+		return
+	}
+	if a := q.ascii; a != nil && a.used {
+		c.emitNativeASCIIRuneMapModule(top, true)
+	}
+	if !q.used {
 		return
 	}
 	top.WriteString("#[cfg(test)]\nmod go_native_string_replacer;\n")

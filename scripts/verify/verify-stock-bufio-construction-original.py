@@ -217,7 +217,105 @@ def check_read_slice_diagnostics(data):
             "both original ReadSlice status/diagnostic branches must remain")
 
 
-def active_chain(frozen, root, roots):
+
+def original_live_observations(source, root):
+    name = root.encode("ascii")
+    block = re.search(rb"(?ms)^func " + name + rb"\(t \*testing.T\) \{\n(.*?)^\}\n", source)
+    require(block is not None, "missing pinned original live Bufio root")
+    body = block.group(1)
+    if root == "TestBufferFull":
+        rows = re.findall(
+            rb"(?m)^\tline, err :?= buf\.(ReadSlice)\('(!)'\)\n"
+            rb"\tif string\((line)\) != \"([^\"\\\n]*)\" \|\| err != (\w+) \{\n"
+            rb"\t\tt\.(Errorf)\(", body)
+        require(len(rows) == 2, "missing original live ReadSlice byte comparisons")
+    else:
+        rows = re.findall(
+            rb"(?m)^\tif [s_n], err := buf\.(Read|Peek)\((-?\d+|p\[0:\d*\])\); "
+            rb"(?:string\((s|p\[0:(?:\d+|n)?\])\) != \"([^\"\\\n]*)\" \|\| )?"
+            rb"err != (nil|ErrNegativeCount|ErrBufferFull|io\.EOF) \{\n"
+            rb"\t\tt\.(Fatalf|Errorf)\(", body)
+        require(len(rows) == 16 and sum(bool(view) for _, _, view, _, _, _ in rows) == 14,
+                "missing original Peek/Read returned-byte or status-only comparison")
+    return rows
+
+
+def live_window(bound):
+    start = b'{let _g_view_host = &((g_p).clone()); let _g_view_bound0 = (0i64); '
+    check = b'Some(usize::try_from(_g_view_bound0).expect("slice bound out of range"))'
+    if not bound:
+        return start + b'_g_view_host.view(' + check + b', None, None)}'
+    value = b'g_n' if bound == b'n' else b'(' + bound + b'i64)'
+    start += b'let _g_view_bound1 = ' + value + b'; '
+    end = b'Some(usize::try_from(_g_view_bound1).expect("slice bound out of range"))'
+    return start + b'_g_view_host.view(' + check + b', ' + end + b', None)}'
+
+
+def live_error_guard(want):
+    if want == b'nil':
+        return b'((g_err).clone()).is_some()'
+    singleton = {
+        b'ErrBufferFull': b'crate::go_native_bufio::buffer_full()',
+        b'ErrNegativeCount': b'crate::go_native_bufio::stock_negative_count()',
+        b'io.EOF': b'crate::go_io::eof()',
+    }
+    require(want in singleton, "unknown original live Bufio error identity")
+    return (b'!{ let _g_err_l = (g_err).clone(); let _g_err_r = ' + singleton[want] +
+            b'; match (&_g_err_l,&_g_err_r) { (None,None)=>true, '
+            b'(Some(l),Some(r))=>std::rc::Rc::ptr_eq(l,r), _=>false } }')
+
+
+def check_live_observations(data, source, root):
+    rows = original_live_observations(source, root)
+    lines = data.splitlines()
+    calls = [i for i, text in enumerate(lines) if b'let (_gr0, _gr1)' in text
+             and any(op in text for op in (b'.read_slice(', b'.stock_peek_no_unread(', b'.read('))]
+    require(len(calls) == len(rows), "live Bufio call to original comparison count mismatch")
+    for i, (operation, argument, observed, expected, error, report) in enumerate(rows):
+        at = calls[i]
+        after = calls[i + 1] if i + 1 < len(calls) else len(lines)
+        if operation == b'ReadSlice':
+            call = b'((g_buf).clone()).read_slice((' + str(argument[0]).encode("ascii") + b'u8))'
+        elif operation == b'Peek':
+            call = b'(g_buf).stock_peek_no_unread((' + argument + b'i64))'
+        else:
+            require(re.fullmatch(rb'p\[0:\d*\]', argument) is not None, "unknown original Read destination")
+            call = b'((g_buf).clone()).read(' + live_window(argument[4:-1]) + b')'
+        require(lines[at].strip() == b'let (_gr0, _gr1) = ' + call + b';',
+                "emitted live Bufio call lost its original receiver/request window")
+        condition = live_error_guard(error)
+        if observed:
+            if observed in (b's', b'line'):
+                view = b'((g_' + observed + b').clone())'
+            else:
+                require(re.fullmatch(rb'p\[0:(?:\d+|n)?\]', observed) is not None,
+                        "unknown live read returned byte view")
+                view = b'(' + live_window(observed[4:-1]) + b')'
+            literal = b''.join(str(k).encode("ascii") + b',' for k in expected)
+            condition = (b'((' + view + b'.with_values(crate::go_string::Str::new) != '
+                         b'crate::go_string::Str::new(&[' + literal + b'])) || ' + condition + b')')
+        guards = [j for j in range(at + 1, after) if lines[j].lstrip().startswith(b'if ')]
+        require(len(guards) == 1 and lines[guards[0]].strip() == b'if ' + condition + b' {',
+                "a live Bufio failure branch lost its original actual byte view, expected bytes, or status")
+        before_guard = [line.strip() for line in lines[at + 1:guards[0]]]
+        err_slots = (b'let mut g_err: Option<std::rc::Rc<crate::go_string::Str>> = _gr1;', b'g_err = _gr1;')
+        require(sum(before_guard.count(slot) for slot in err_slots) == 1,
+                "Bufio guard must observe the actual returned error slot")
+        if observed in (b's', b'line'):
+            field = b'g_' + observed
+            slots = (b'let mut ' + field + b': crate::go_slice::Slice<u8> = _gr0;', field + b' = _gr0;')
+            require(sum(before_guard.count(slot) for slot in slots) == 1,
+                    "Bufio guard must observe the actual returned byte slot")
+        if observed == b'p[0:n]':
+            require(before_guard.count(b'let mut g_n: i64 = _gr0;') == 1,
+                    "Bufio guard must use the actual returned read count")
+        report_body = b'\n'.join(lines[guards[0] + 1:after])
+        require(report_body.count(b'_g_failed = true;') == 1 and
+                ((b'"Go test Fatalf"' in report_body) == (report == b'Fatalf')),
+                "the returned-byte/status guard no longer reaches the selected original diagnostic")
+
+
+def active_chain(frozen, root, roots, source):
     plan = json.loads(frozen[("go2rust-stock-external-bufio.json",)])
     selected = plan["roots"]
     if root in CASES:
@@ -289,6 +387,8 @@ def active_chain(frozen, root, roots):
                 and data.count(b".read(") == reads and data.count(b"::stock_data_and_eof_reader(") == readers
                 and data.count(b"_g_failed = true;") == diagnostics,
                 "real selected method construction or original live predicates lost")
+        if read_slices or peeks:
+            check_live_observations(data, source, root)
         if read_slices:
             check_read_slice_diagnostics(data)
         if peeks:
@@ -464,7 +564,7 @@ def replay(compiler, work, proof, suite, sessions=None):
             archive_project(snapshot, frozen)
             require(read_project(snapshot) == frozen, "frozen source changed")
             write_json(case / "generated.json", stamp(frozen))
-            chain, qualified, aliases = active_chain(frozen, root, roots)
+            chain, qualified, aliases = active_chain(frozen, root, roots, inputs[INPUT])
             write_json(case / "physical.json", physical(frozen, chain, qualified))
             shutil.rmtree(emitted)
             for profile in PROFILES:
@@ -652,7 +752,7 @@ def freeze(proof, driver, destination, compiler_sha, suite):
                 continue
             need(len(frozen_inputs) == len(PINS) and snapshot is not None and leaf == case_files | {"generated"},
                  "claimed original success without complete raw scope")
-            chain, qualified, _ = active_chain(snapshot, root, census(frozen_inputs))
+            chain, qualified, _ = active_chain(snapshot, root, census(frozen_inputs), frozen_inputs[INPUT])
             need(json.loads(raw("physical.json")) == physical(snapshot, chain, qualified)
                  and all(raw(n + ".exit-status") == b"0\n" for n in CASE_STAGES),
                  "stale physical source or failed stage of selected Bufio root")
