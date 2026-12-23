@@ -1,0 +1,96 @@
+name: Original Go by Example SHA256
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/gbe-stock-sha256.yml'
+      - '.github/actions/toolchain/**'
+      - 'scripts/verify/verify-gbe-stock-sha256.py'
+      - 'scripts/verify/verify-stock-immediate-fresh-receiver.py'
+      - 'scripts/verify/verify-gojq-numbered-int64.py'
+      - 'scripts/verify/verify-stock-slices-index.py'
+      - 'scripts/verify/verify-zero-channel.py'
+      - 'scripts/verify/verify-gbe-original-builtins.py'
+      - 'internal/compiler/**'
+      - 'cli.go'
+      - 'go.mod'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: gbe-stock-sha256-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  original:
+    name: Optional / unchanged SHA256 tutorial
+    if: >-
+      ${{
+        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'pull_request' &&
+         github.event.pull_request.head.repo.full_name == github.repository &&
+         github.event.pull_request.head.ref == 'coverage/gbe-stock-sha256')
+      }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 13
+    env:
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOTOOLCHAIN: local
+      GOFLAGS: ''
+      GOEXPERIMENT: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      GOTELEMETRY: 'off'
+      GOMAXPROCS: '2'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Check out the exact original tutorial
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: mmcgrana/gobyexample
+          ref: 0383d41ee84bd75e07cd5603944af1613477f421
+          path: .ci-inputs/gbe-stock-sha256
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Build this checkout's translator
+        id: compiler
+        shell: bash
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/gbe-stock-sha256-go2rust"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$bin" .
+          digest="$(sha256sum "$bin" | cut -d ' ' -f 1)"
+          printf 'sha256=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+      - name: Compare the unchanged tutorial and separate streaming state witness
+        id: proof
+        shell: bash
+        timeout-minutes: 8
+        env:
+          COMPILER_SHA256: ${{ steps.compiler.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          rust_bin="$(dirname "$(rustup which --toolchain 1.93.1 rustc)")"
+          python3 -IB scripts/verify/verify-gbe-stock-sha256.py \
+            --compiler "$RUNNER_TEMP/gbe-stock-sha256-go2rust" \
+            --compiler-sha256 "$COMPILER_SHA256" \
+            --checkout "$GITHUB_WORKSPACE/.ci-inputs/gbe-stock-sha256" \
+            --rust-bin "$rust_bin" \
+            --evidence "$RUNNER_TEMP/gbe-stock-sha256-evidence"
+      - name: Archive bounded source, exact streams and linked Rust
+        if: >-
+          ${{ !cancelled() && (steps.proof.outcome == 'success' || steps.proof.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gbe-stock-sha256-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/gbe-stock-sha256-evidence/
+          if-no-files-found: error
+          retention-days: 10

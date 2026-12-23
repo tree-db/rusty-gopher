@@ -89,6 +89,8 @@ type Compiler struct {
 	localContext                                           *localContextPlan
 	stockClassicLog, stockJSONLog bool
 	stockBigInt, usesStockBigInt bool
+	stockSHA256, usesNativeSHA256 bool
+	nativeSHA256 *nativeSHA256Plan
 	stockBigIntExample *stockBigIntExample
 	stockBigIntRoot *types.Func
 	nativeRegularRead *nativeRegularReadPlan
@@ -1297,6 +1299,8 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 				c.stockNativeFlag = true
 			case "bytes":
 				c.stockFreshFormatBytes = true
+			case "crypto/sha256":
+				c.stockSHA256 = true
 			case "hash/crc32":
 				c.standardChecksumIEEE = true
 			case "sort":
@@ -3250,6 +3254,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if code := e.utf8RuneCodecCall(n); code != "" {
 			return code
 		}
+		if code := e.nativeSHA256Call(n); code != "" {
+			return code
+		}
 		if code := e.scopedChecksumCall(n); code != "" {
 			return code
 		}
@@ -4996,6 +5003,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if p := e.c.copyBufferDecls[s]; p != nil {
 			return "let " + e.object(p.local, p.local.Name()) + " = " + e.eval(p.value, p.target) + ";\n"
 		}
+		if code := e.nativeSHA256Declaration(s); code != "" {
+			return code
+		}
 		if code := e.scopedHashDecl(s); code != "" {
 			return code
 		}
@@ -6369,6 +6379,7 @@ func (c *Compiler) emit() {
 	c.collectClosedPrintlnAliases()
 	c.collectStringTransformCalls()
 	c.collectVariadicIntStdout()
+	c.collectNativeSHA256()
 	c.collectAdvancedStdout()
 	c.collectFreshBufferFormats()
 	c.collectPrivateIntSnapshots()
@@ -6865,7 +6876,7 @@ func (c *Compiler) emit() {
 								}
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && !allowedImport(v) && !(c.timedWorker != nil && c.timedWorker.imports[im]) && !c.boundedAtomicImports[im] && !(c.processInputGraph() && c.processInput.imports[im]) && !(v == "regexp" && (c.literalRegexpGraph() || c.regexpASCIIRuns != nil && c.regexpASCIIRuns.imports[im])) && !(v == base64Path && c.base64Graph()) && !c.scopedIterImport(p, im, v) && !c.pushIterImport(p, im, v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(c.concreteIntDeepEqual != nil && c.concreteIntDeepEqual.imports[im]) && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !c.onlyAdvancedStderrImport(p, im) && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
+							if c.pkgs[v] == nil && !allowedImport(v) && !(c.timedWorker != nil && c.timedWorker.imports[im]) && !c.boundedAtomicImports[im] && !(c.processInputGraph() && c.processInput.imports[im]) && !(v == "regexp" && (c.literalRegexpGraph() || c.regexpASCIIRuns != nil && c.regexpASCIIRuns.imports[im])) && !(v == base64Path && c.base64Graph()) && !c.scopedIterImport(p, im, v) && !c.pushIterImport(p, im, v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(c.concreteIntDeepEqual != nil && c.concreteIntDeepEqual.imports[im]) && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !c.onlyAdvancedStderrImport(p, im) && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(c.nativeSHA256 != nil && c.nativeSHA256.imports[im]) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
 								e.reject(im, "unsupported import "+v)
 							}
 						}
@@ -7376,6 +7387,7 @@ func (c *Compiler) emit() {
 		top.WriteString("mod go_split_seq;\n")
 		c.files["src/go_split_seq.rs"] = []byte(stringSplitSeqRuntime)
 	}
+	c.emitNativeSHA256(&top)
 	if c.usesAdvancedStdout {
 		top.WriteString("mod go_fixed_output;\n")
 		c.files["src/go_fixed_output.rs"] = []byte(advancedNativeFormatRuntime)
@@ -7617,6 +7629,7 @@ func (c *Compiler) emit() {
 	if c.usesStockBigInt {
 		c.files["Cargo.toml"], c.files["Cargo.lock"] = []byte(stockBigIntCargo), []byte(stockBigIntLock)
 	}
+	c.emitNativeSHA256Cargo()
 	sort.Slice(c.manifest, func(i, j int) bool { return c.manifest[i].Go < c.manifest[j].Go })
 	var ignored, testOnly []string
 	for _, k := range c.keys() {
