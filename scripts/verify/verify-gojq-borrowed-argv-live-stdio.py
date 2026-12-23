@@ -18,11 +18,11 @@ read_project, archive_project, rust_env, linked_binary = (FD[k] for k in (
 
 MODULE = "module example.invalid/borrowed-process-streams\n\ngo 1.26.3\n".encode()
 ENTRY = "package main\n\nimport (\n\t\"os\"\n\n\t\"example.invalid/borrowed-process-streams/launch\"\n)\n\nfunc main() { os.Exit(launch.Run()) }\n".encode()
-LAUNCH = "package launch\n\nimport (\n\t\"io\"\n\t\"os\"\n)\n\ntype endpoint struct {\n\tinput io.Reader\n\toutput io.Writer\n\tdiagnostic io.Writer\n}\n\nvar prefix string\n\nfunc init() {\n\tprefix = \"out:\"\n}\n\nfunc Run() int {\n\treturn (&endpoint{input: os.Stdin, output: os.Stdout, diagnostic: os.Stderr}).run(os.Args[1:])\n}\n\nfunc (e *endpoint) run(args []string) int {\n\tif len(args) != 1 {\n\t\treturn 2\n\t}\n\tif args[0] != \"check\" {\n\t\treturn 2\n\t}\n\theader := []byte(prefix)\n\tn, err := e.output.Write(header)\n\tif err != nil || n != len(header) {\n\t\treturn 3\n\t}\n\tdiag := []byte(\"err:\")\n\tn, err = e.diagnostic.Write(diag)\n\tif err != nil || n != len(diag) {\n\t\treturn 4\n\t}\n\tbody := make([]byte, 4)\n\tdone := 0\n\tfor done < len(body) {\n\t\tdst := body[done:]\n\t\tn, err = e.input.Read(dst)\n\t\tif err != nil || n <= 0 {\n\t\t\treturn 5\n\t\t}\n\t\tdone += n\n\t}\n\tn, err = e.output.Write(body)\n\tif err != nil || n != len(body) {\n\t\treturn 6\n\t}\n\treturn 0\n}\n".encode()
-PINS = ("0c9315b33139c91f21011cd39c8d48db85b2ef062b54aed541e8708a94655553", "22ac72d46457b9dc16dce928345093ade528b144e0484ec4cad45fcd5c8f1670", "c1baf0b7116c7340cfeebc5f99bd5cc53d2974c606650917d07819d30fbabd9e")
+LAUNCH = "package launch\n\nimport (\n\t\"fmt\"\n\t\"io\"\n\t\"os\"\n)\n\ntype endpoint struct {\n\tinput io.Reader\n\toutput io.Writer\n\tdiagnostic io.Writer\n}\n\nvar prefix string\n\nfunc init() {\n\tprefix = \"out:\"\n}\n\nfunc Run() int {\n\treturn (&endpoint{input: os.Stdin, output: os.Stdout, diagnostic: os.Stderr}).run(os.Args[1:])\n}\n\nfunc (e *endpoint) run(args []string) int {\n\tif len(args) != 1 {\n\t\treturn 2\n\t}\n\tif args[0] != \"check\" {\n\t\treturn 2\n\t}\n\theader := []byte(prefix)\n\tn, err := e.output.Write(header)\n\tif err != nil || n != len(header) {\n\t\treturn 3\n\t}\n\tpart := fmt.Sprintf(\"%v\", 17)\n\tfmt.Printf(\"|%s=%v|\", args[0], part)\n\tdiag := []byte(\"err:\")\n\tn, err = e.diagnostic.Write(diag)\n\tif err != nil || n != len(diag) {\n\t\treturn 4\n\t}\n\tbody := make([]byte, 4)\n\tdone := 0\n\tfor done < len(body) {\n\t\tdst := body[done:]\n\t\tn, err = e.input.Read(dst)\n\t\tif err != nil || n <= 0 {\n\t\t\treturn 5\n\t\t}\n\t\tdone += n\n\t}\n\tn, err = e.output.Write(body)\n\tif err != nil || n != len(body) {\n\t\treturn 6\n\t}\n\treturn 0\n}\n".encode()
+PINS = ("0c9315b33139c91f21011cd39c8d48db85b2ef062b54aed541e8708a94655553", "22ac72d46457b9dc16dce928345093ade528b144e0484ec4cad45fcd5c8f1670", "a13eafa7b440a28ae6256d821d77d6bb73e1c0392ea19c18767242abc86c74ef")
 ROOT = "example.invalid/borrowed-process-streams"
 COMMAND = "cmd/live-stream"
-PREFIX = {"stdout": b"out:", "stderr": b"err:"}
+PREFIX = {"stdout": b"out:|check=17|", "stderr": b"err:"}
 INPUT = b"data"
 
 
@@ -118,6 +118,9 @@ def physical(frozen):
     for marker in (b"go_live_input_file::numbered_stdin()", b"go_borrowed_process_output::stdout()",
                    b"go_borrowed_process_output::stderr()", b"go_process_input::args()", b".read(", b".write("):
         require(marker in implementation, "native live typed slot missing: " + repr(marker))
+    require(implementation.count(b"go_borrowed_process_output::stdout().write_go(") == 1 and
+            b"std::io::stdout().lock()" not in implementation,
+            "the direct implicit formatter must write through the same native stdout File")
     require(b"std::process::exit" in generated[COMMAND + "/main.go"] or b"std::process::exit" in entry_text,
             "native terminal status missing")
     required.update(("src", fn) for fn in ("go_io.rs", "go_live_input_file.rs",
@@ -198,7 +201,7 @@ def main():
                     "compiled or archived project changed")
             shutil.rmtree(src)
     require(sha(cli.read_bytes()) == digest, "compiler changed during qualification")
-    receipt = {"scope": "one authored same-process two-package exact native borrowed stdin/out/err and argv example",
+    receipt = {"scope": "one authored same-process two-package native borrowed stdin/out/err/argv and interleaved implicit fmt example",
                "compiler": digest, "go_flags": FD["GO_HEAP"], "pins": PINS, "go": baseline, "rust": tested}
     jwrite(proof / "receipt.json", receipt)
     print(json.dumps(receipt, sort_keys=True))

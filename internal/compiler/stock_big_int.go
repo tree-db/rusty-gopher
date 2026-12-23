@@ -1,15 +1,11 @@
 package compiler
 
 import (
-	"crypto/sha256"
 	"fmt"
 	"go/ast"
 	"go/constant"
 	"go/token"
 	"go/types"
-	"io"
-	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -445,23 +441,7 @@ func (c *Compiler) collectStockBigIntExample() {
 	if dormantLog != nil {
 		b, err := c.literalNumericDriver("env", "GOROOT").Output()
 		root := strings.TrimSpace(string(b))
-		if err != nil || !filepath.IsAbs(root) {
-			return
-		}
-		logfile := filepath.Join(root, "src", "log", "log.go")
-		info, err := os.Lstat(logfile)
-		if err != nil || !info.Mode().IsRegular() || info.Size() != 13840 {
-			return
-		}
-		input, err := os.Open(logfile)
-		if err != nil {
-			return
-		}
-		before, statErr := input.Stat()
-		raw, readErr := io.ReadAll(io.LimitReader(input, 13840+1))
-		closeErr := input.Close()
-		if statErr != nil || !os.SameFile(info, before) || readErr != nil || closeErr != nil ||
-			fmt.Sprintf("%x", sha256.Sum256(raw)) != "57ac96bed54d29c3ed472f6af3001a6258021d123363068d3630875b7704ecf0" {
+		if err != nil || !pinnedDormantStdLog(root) {
 			return
 		}
 		imports[dormantLog] = true

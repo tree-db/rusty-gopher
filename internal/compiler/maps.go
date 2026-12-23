@@ -203,6 +203,7 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 	featureGraphOrder = featureGraphOrder || len(e.c.dynamicDecimalAtoiCalls) != 0
 	featureGraphOrder = featureGraphOrder || e.c.liveUnitStringFixtures != nil
 	featureGraphOrder = featureGraphOrder || len(e.c.ordinaryAnyCollectionPackages) != 0
+	featureGraphOrder = featureGraphOrder || len(e.c.nativeAppendFloatCalls) != 0
 	get := func(x ast.Expr) flags {
 		if f, ok := memo[x]; ok {
 			return f
@@ -715,6 +716,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 		}
 		if len(group) > 1 && len(e.c.ordinaryAnyCollectionPackages) != 0 && old.featureGraphEffect {
 			checkFeatureOrder(group, "closed recursive data mixes calls with potentially trapping operands")
+		}
+		if len(group) > 1 && len(e.c.nativeAppendFloatCalls) != 0 && old.featureGraphEffect {
+			checkFeatureOrder(group, nativeAppendFloatFeature+" mixes calls with potentially trapping operands")
 		}
 		if len(group) > 1 && e.c.constStringArrayRowsOrder && old.featureGraphEffect {
 			checkFeatureOrder(group, "constant string array row graph mixes calls with potentially trapping operands")

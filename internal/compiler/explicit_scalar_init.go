@@ -69,6 +69,11 @@ func (c *Compiler) planExplicitScalarInitWithNative(order []*Package, tests stri
 	}
 	p := &closedPackageInitPlan{globals: map[*types.Var]bool{}, scalarInitTasks: q}
 	nstores, processImports, bigImports := 0, 0, 0
+	var borrowedFormat *borrowedProcessConsolePlan
+	if process != nil && process.pinned && process.compiler == c && c.heapProfileName == heapMode {
+		borrowedFormat = process.checkedProcessConsole()
+	}
+	fmtPinned := false
 	for _, pkg := range order {
 		if pkg.ForTest != "" || c.testOnly[pkg.ImportPath] || len(pkg.Files) == 0 || len(pkg.GoFiles) != len(pkg.Files) {
 			return nil
@@ -118,6 +123,15 @@ func (c *Compiler) planExplicitScalarInitWithNative(order []*Package, tests stri
 					}
 					if c.preparedProcessIOTypeImport(process, pkg, file, im) {
 						continue // exact typed io declarations; no process role or call permission
+					}
+					if borrowedFormat.ownsFormatImport(pkg, file, im) {
+						if !fmtPinned {
+							fmtPinned = pinnedBorrowedFormatSources(c.heapGoRoot)
+						}
+						if !fmtPinned {
+							return nil
+						}
+						continue // exact scalar Format and shared stdout, no further fmt use
 					}
 					if big != nil && big.program.checkedImport(pkg, file, im) {
 						bigImports++

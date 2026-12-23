@@ -166,38 +166,54 @@ fn go_short_dbox_write(out: &mut Vec<u8>, neg: bool, mantissa: u64, power: i32, 
     }
 }
 
-pub(crate) fn append_go_shortest_f32(out: &mut Vec<u8>, x: f32) {
+// Keep raw significant digits and decimal place separate from layout.
+// Native AppendFloat needs them to preserve the original append boundaries.
+enum GoShortestDecimal {
+    Special(&'static [u8]),
+    Finite { neg: bool, digits: u64, power: i32 },
+}
+
+fn go_shortest_decimal_f32(x: f32) -> GoShortestDecimal {
     let bits = x.to_bits();
     let neg = bits >> 31 != 0;
     let biased = ((bits >> 23) & 0xff) as i32;
     let frac = bits & ((1 << 23) - 1);
     if biased == 0xff {
-        out.extend_from_slice(if frac != 0 { b"NaN" } else if neg { b"-Inf" } else { b"+Inf" });
-        return;
+        return GoShortestDecimal::Special(if frac != 0 { b"NaN" } else if neg { b"-Inf" } else { b"+Inf" });
     }
-    let (mantissa, power) = if biased == 0 && frac == 0 { (0, 0) }
+    let (digits, power) = if biased == 0 && frac == 0 { (0, 0) }
         else { go_short_dbox_short32(frac | if biased == 0 {0} else {1 << 23}, biased.max(1) - 127 - 23, biased == 0) };
-    go_short_dbox_write(out, neg, mantissa, power, GoShortestLayout::General);
+    GoShortestDecimal::Finite { neg, digits, power }
 }
 
-pub(crate) fn append_go_shortest_f64(out: &mut Vec<u8>, x: f64) {
-    append_go_shortest_f64_layout(out, x, GoShortestLayout::General);
-}
-
-pub(crate) fn append_go_shortest_fixed_f64(out: &mut Vec<u8>, x: f64) {
-    append_go_shortest_f64_layout(out, x, GoShortestLayout::Fixed);
-}
-
-fn append_go_shortest_f64_layout(out: &mut Vec<u8>, x: f64, layout: GoShortestLayout) {
+fn go_shortest_decimal_f64(x: f64) -> GoShortestDecimal {
     let bits = x.to_bits();
     let neg = bits >> 63 != 0;
     let biased = ((bits >> 52) & 0x7ff) as i32;
     let frac = bits & ((1 << 52) - 1);
     if biased == 0x7ff {
-        out.extend_from_slice(if frac != 0 { b"NaN" } else if neg { b"-Inf" } else { b"+Inf" });
-        return;
+        return GoShortestDecimal::Special(if frac != 0 { b"NaN" } else if neg { b"-Inf" } else { b"+Inf" });
     }
-    let (mantissa, power) = if biased == 0 && frac == 0 { (0, 0) }
+    let (digits, power) = if biased == 0 && frac == 0 { (0, 0) }
         else { go_short_dbox_short64(frac | if biased == 0 {0} else {1 << 52}, biased.max(1) - 1023 - 52, biased == 0) };
-    go_short_dbox_write(out, neg, mantissa, power, layout);
+    GoShortestDecimal::Finite { neg, digits, power }
+}
+
+fn append_go_shortest_layout(out: &mut Vec<u8>, value: GoShortestDecimal, layout: GoShortestLayout) {
+    match value {
+        GoShortestDecimal::Special(bytes) => out.extend_from_slice(bytes),
+        GoShortestDecimal::Finite { neg, digits, power } => go_short_dbox_write(out, neg, digits, power, layout),
+    }
+}
+
+pub(crate) fn append_go_shortest_f32(out: &mut Vec<u8>, x: f32) {
+    append_go_shortest_layout(out, go_shortest_decimal_f32(x), GoShortestLayout::General);
+}
+
+pub(crate) fn append_go_shortest_f64(out: &mut Vec<u8>, x: f64) {
+    append_go_shortest_layout(out, go_shortest_decimal_f64(x), GoShortestLayout::General);
+}
+
+pub(crate) fn append_go_shortest_fixed_f64(out: &mut Vec<u8>, x: f64) {
+    append_go_shortest_layout(out, go_shortest_decimal_f64(x), GoShortestLayout::Fixed);
 }

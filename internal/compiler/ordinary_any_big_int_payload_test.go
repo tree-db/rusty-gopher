@@ -30,6 +30,7 @@ func collection(v any) int {
 func kind(v any) int {
 	switch v := v.(type) {
 	case *alias:
+		_ = v // retain and check the typed switch binding
 		return 1
 	case nil:
 		return 2
@@ -82,7 +83,8 @@ func kind(v any) int {
 	e := Emitter{c: c, p: p}
 	got := planOrdinaryAnySwitchPayloads(info, sw, true, c.ordinaryAnyPayloadRoles(pkg))
 	if got == nil || len(got.arms) != 3 ||
-		!got.arms[0].unbox || len(got.arms[0].patterns) != 1 ||
+		!got.arms[0].unbox || got.arms[0].binding == nil ||
+		!types.Identical(got.arms[0].binding.Type(), pointer) || len(got.arms[0].patterns) != 1 ||
 		got.arms[0].patterns[0] != ordinaryAnyRustType+"::BigInt(_g_case_value)" ||
 		len(got.arms[1].patterns) != 1 || got.arms[1].patterns[0] != ordinaryAnyRustType+"::Nil" {
 		t.Fatalf("the pointer payload must be unboxed and distinct from nil interface: %#v", got)

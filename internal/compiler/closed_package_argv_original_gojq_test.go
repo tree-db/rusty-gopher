@@ -63,6 +63,7 @@ func TestClosedArgvOriginalGoJQRole(t *testing.T) {
 			"encoder.go":       "518904d71caf845816a6147957f3e2bb31040f1a",
 			"preview.go":       "e082eb5619a493f42bf63bfb921a772c88c56178",
 			"execute.go":       "344d8a3c574b6cad83261d62287a2b9a764df20c",
+			"parser.go":        "5a0dfdc776f078f8eeeb7c48d4e565d70cca5b12",
 		} {
 			src, err := os.ReadFile(filepath.Join(root, n))
 			if err != nil {
@@ -160,8 +161,35 @@ func TestClosedArgvOriginalGoJQRole(t *testing.T) {
 	if len(wantFields) != 0 {
 		t.Fatalf("unqualified original borrowed fields: %v", wantFields)
 	}
-	if !ready.isolatedProcessConsole() {
-		t.Fatal("original default GoJQ selected source uses a separate implicit console adapter")
+	console := ready.checkedProcessConsole()
+	if console == nil {
+		t.Fatal("unchanged original graph has an unowned implicit console sink")
+	}
+	wantConsole := map[int]bool{576: true, 615: true, 685: true, 686: true, 705: true, 714: true, 727: true}
+	for call, pkg := range console.printfs {
+		at := c.fs.PositionFor(call.Pos(), false)
+		if filepath.Clean(at.Filename) != filepath.Join(root, "parser.go") || !wantConsole[at.Line] ||
+			pkg != c.pkgs["github.com/itchyny/gojq"] {
+			t.Fatalf("unchanged original implicit stdout site has no native owner: %s", at)
+		}
+		delete(wantConsole, at.Line)
+	}
+	core := c.pkgs["github.com/itchyny/gojq"]
+	var parserFormatImports int
+	for _, file := range core.Files {
+		if path := c.fs.PositionFor(file.Pos(), false).Filename; filepath.Clean(path) == filepath.Join(root, "parser.go") {
+			for _, im := range file.Imports {
+				if console.ownsFormatImport(core, file, im) {
+					parserFormatImports++
+				}
+			}
+		}
+	}
+	if parserFormatImports != 1 {
+		t.Fatal("unaltered parser fmt binding must retain both scalar Sprintf helpers and all seven Printf calls")
+	}
+	if len(wantConsole) != 0 {
+		t.Fatalf("unchanged original lacks an exact native stdout route for every parser Printf: %v", wantConsole)
 	}
 	var nstart int
 	for _, pkg := range c.pkgs {
@@ -180,9 +208,16 @@ func TestClosedArgvOriginalGoJQRole(t *testing.T) {
 		t.Fatalf("source-only startup evidence must cover only the two exact entry and launcher imports, got %d", nstart)
 	}
 	native := c.planBorrowedProcessIO([]*borrowedProcessBindingPlan{mixed}, ready.readyOther)
-	if native == nil || len(native.fields) != 3 || !native.hasOutput || !native.imports[bindingSpec] {
+	if native == nil || len(native.fields) != 3 || !native.hasOutput || !native.imports[bindingSpec] ||
+		native.console == nil || len(native.console.printfs) != len(console.printfs) {
 		t.Fatal("the native installer did not prepare the exact unchanged production stream roles")
 	}
+	for call, pkg := range console.printfs {
+		if native.console.printfs[call] != pkg {
+			t.Fatal("the native console installer lost an exact original output site")
+		}
+	}
+	t.Log("ORIGINAL_GOJQ_BORROWED_CONSOLE=seven physical parser Printf calls through the native shared stdout owner; original arguments retained")
 	// Inspect Rust expressions only at the actual original fields/calls.
 	// The trial owns an in-memory source plan, not a runtime permission.
 	trial := *c
@@ -223,6 +258,7 @@ func TestClosedArgvOriginalGoJQRole(t *testing.T) {
 		e.preparedNativeOpenDecl(nativeFiles, nativeFiles.binding.open.store) != "" {
 		t.Fatal("native Open can publish only its single exact Reader use, not at another assignment")
 	}
+	reportOriginalGoJQDecoderRole(t, c, p, root, ready, nativeFiles)
 	bridge := map[borrowedProcessFileRole]string{
 		borrowedProcessStdin:  "crate::go_live_input_file::numbered_stdin()",
 		borrowedProcessStdout: "crate::go_io::Writer::from_borrowed_output(crate::go_borrowed_process_output::stdout())",

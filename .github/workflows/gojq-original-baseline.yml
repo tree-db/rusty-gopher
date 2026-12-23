@@ -278,14 +278,36 @@ jobs:
           if-no-files-found: error
           retention-days: 10
 
+      - name: Install pinned Rust for the distinct authored native stdout probe
+        id: authored_native_rust
+        if: >-
+          ${{
+            !cancelled() && steps.compiler.outcome == 'success' &&
+            steps.native_backend.outcome == 'skipped' &&
+            github.event_name == 'pull_request' &&
+            github.event.pull_request.head.repo.full_name == github.repository &&
+            github.event.pull_request.head.ref == 'coverage/gojq-integrated-closed-init'
+          }}
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.93.1 --profile minimal --no-self-update
+          rust_bin="$(dirname "$(rustup which --toolchain 1.93.1 rustc)")"
+          printf 'bin=%s\n' "$rust_bin" >> "$GITHUB_OUTPUT"
       - name: Qualify separate authored native borrowed stdio and argv
         id: authored_live_process
-        if: ${{ !cancelled() && steps.baseline.outcome == 'success' && steps.integrated_rust.outcome == 'success' }}
+        if: >-
+          ${{
+            !cancelled() && steps.compiler.outcome == 'success' &&
+            ((steps.baseline.outcome == 'success' && steps.integrated_rust.outcome == 'success') ||
+             steps.native_backend.outcome == 'success' || steps.authored_native_rust.outcome == 'success')
+          }}
         timeout-minutes: 4
         shell: bash
         env:
           COMPILER_SHA256: ${{ steps.compiler.outputs.sha256 }}
-          RUST_BIN: ${{ steps.integrated_rust.outputs.bin }}
+          RUST_BIN: ${{ steps.integrated_rust.outputs.bin || steps.native_backend.outputs.bin || steps.authored_native_rust.outputs.bin }}
         run: |
           set -euo pipefail
           bin="$RUNNER_TEMP/gojq-baseline-compiler"

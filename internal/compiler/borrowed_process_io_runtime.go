@@ -15,6 +15,7 @@ type borrowedProcessIOPlan struct {
 	imports   map[*ast.ImportSpec]bool
 	fields    map[*ast.SelectorExpr]borrowedProcessFieldUse
 	hasOutput bool
+	console   *borrowedProcessConsolePlan
 }
 
 // Only the combined process-role coordinator may call this after building
@@ -133,6 +134,20 @@ func (c *Compiler) planBorrowedProcessIO(bindings []*borrowedProcessBindingPlan,
 	}
 	if len(validatedOther) != len(readyOther) {
 		return nil
+	}
+	if p.hasOutput {
+		known := make(map[*ast.Ident]bool)
+		hasStdout := false
+		for sel, field := range p.fields {
+			if field.role == borrowedProcessStdout || field.role == borrowedProcessStderr {
+				known[sel.Sel] = true
+				hasStdout = hasStdout || field.role == borrowedProcessStdout
+			}
+		}
+		p.console = c.planBorrowedProcessConsole(known, hasStdout)
+		if p.console == nil {
+			return nil
+		}
 	}
 	return p
 }

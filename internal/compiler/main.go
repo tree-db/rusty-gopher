@@ -584,6 +584,9 @@ type Compiler struct {
 	usesByteSliceRecords bool
 	usesFormatInt10      bool
 	usesDecimalAppendInt bool
+	nativeAppendFloatCalls map[*ast.CallExpr]*nativeAppendFloatSite
+	nativeAppendFloatDormantLog *ast.ImportSpec
+	usesNativeAppendFloat, usesNativeAppendFloat32 bool
 	usesItoa, itoaOrder  bool
 	usesStd              bool
 	usesByteIndexByte    bool
@@ -1677,6 +1680,12 @@ func scalarMethodName(v *types.Named, s string) string {
 }
 func (e Emitter) basic(t types.Type, n ast.Node) string {
 	t = e.actualType(t)
+	// The joined ordinary binary32 payload accepts exact aliases, not
+	// defined numeric types. Keep native reads on its existing f32 path.
+	if alias, ok := t.(*types.Alias); ok && e.c != nil && e.p != nil && e.ordinaryAnyCollections() &&
+		e.c.ordinaryAnyPayloadRoles(e.p.Type).tag(alias) == "Float32" {
+		t = types.Unalias(alias)
+	}
 	if b := e.directFixedIntegerAlias(t); b != nil {
 		t = b
 	}
@@ -3101,6 +3110,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			return code
 		}
 		if code := e.emitJSONV1NumberedCall(n); code != "" { return code }
+		if out := e.emitBorrowedProcessSprintf(n); out != "" {
+			return out
+		}
 		if out := e.closedUTCCalendarCall(n); out != "" {
 			return out
 		}
@@ -3922,6 +3934,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						e.c.usesJSON = true
 					case "strconv.AppendInt":
 						return e.emitDecimalAppendInt(n)
+					case "strconv.AppendFloat":
+						return e.emitNativeAppendFloat(n)
 					case "strconv.FormatInt":
 						return e.formatInt10(n, sel, pkg.Imported())
 					case "strconv.Itoa":
@@ -5057,6 +5071,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return "return " + e.eval(n.Results[0], ret) + ";\n"
 	case *ast.ExprStmt:
+		if out := e.emitBorrowedProcessPrintf(n); out != "" {
+			return out
+		}
 		if code := e.emitStockTestShuffleStatement(n); code != "" {
 			return code
 		}
@@ -6448,6 +6465,7 @@ func (c *Compiler) emit() {
 	c.collectTestExamples()
 	c.collectInitialByteBufferGrow(true)
 	c.collectStockBigIntExample()
+	c.collectNativeAppendFloat()
 	c.collectStockOSExpand()
 	c.collectExampleMapsEqual()
 	c.collectScalarPointerTestRows()

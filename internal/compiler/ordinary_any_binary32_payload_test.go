@@ -81,6 +81,9 @@ func box(v alias) any { return v }
 	}
 	e := Emitter{c: c, p: p}
 	x := f.Decls[4].(*ast.FuncDecl).Body.List[0].(*ast.ReturnStmt).Results[0]
+	if got := e.valueType(alias, x); got != "f32" {
+		t.Fatalf("ordinary binary32 alias read must be native f32, got %s", got)
+	}
 	if code := e.ordinaryAnyBox(x, types.Universe.Lookup("any").Type()); !strings.HasPrefix(code, ordinaryAnyRustType+"::Float32(") {
 		t.Fatalf("ordinary Float32 boxing must not pre-promote the value: %s", code)
 	}

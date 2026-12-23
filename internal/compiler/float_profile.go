@@ -118,6 +118,10 @@ func (c *Compiler) recordFloatProfile() {
 		adapters = append(adapters, "strconv.FormatFloat fixed binary64 (constant precision -1, shortest decimal digits)")
 		excludes = "NaN payloads, " + castExclusion + ", production float formatting outside the explicitly listed adapters"
 	}
+	if c.usesNativeAppendFloat {
+		adapters = append(adapters, "strconv.AppendFloat shortest fixed/scientific decimal on a live heap byte slice")
+		excludes = "NaN payloads, " + castExclusion + ", production float formatting outside the explicitly listed adapters"
+	}
 	if c.usesShortFloatDiag {
 		adapters = append(adapters, "shortest binary64 diagnostics for selected tests")
 	}
@@ -160,7 +164,7 @@ func (c *Compiler) recordFloatProfile() {
 	}
 	if c.usesFloat32 {
 		adapters = append(adapters, "binary32 storage, comparison and explicit binary32/binary64 conversion")
-		if c.usesDefaultFloatPrint32 || c.usesWrappedFloat32 {
+		if c.usesDefaultFloatPrint32 || c.usesWrappedFloat32 || c.usesNativeAppendFloat32 {
 			excludes += "; binary32 arithmetic, other formats"
 		} else {
 			excludes += "; binary32 arithmetic, formatting"

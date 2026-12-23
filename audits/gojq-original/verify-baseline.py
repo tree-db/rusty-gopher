@@ -429,7 +429,8 @@ def run_baseline(opt):
                                "checked original GoJQ heterogeneous callback inventory: seven call sites and 19 tail invocations",
                                "fixed-word boxes and six guarded reads, separate retained stack/callback/Iter sites",
                                "checked original GoJQ private [32]any callback window",
-                               "checked unchanged GoJQ opcall: sixteen producers, actual immutable label capture"):
+                               "checked unchanged GoJQ opcall: sixteen producers, actual immutable label capture",
+                               "ORIGINAL_GOJQ_BORROWED_CONSOLE=seven physical parser Printf calls"):
                     assert sum(marker in output for output in typed_outputs) == 1, marker
                 marker = "ORIGINAL_GOJQ_MATH_BIG_OWNED_FRONTIER="
                 [owner_json] = [output.split(marker, 1)[1].strip() for output in typed_outputs if marker in output]

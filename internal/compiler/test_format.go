@@ -45,7 +45,9 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 	}
 	e.checkSiblingTrapOrder(n.Args[1:], "formatted arguments mix calls with potentially trapping operands")
 	f := constant.StringVal(tv.Value)
-	stdout := e.c.nativePrintfs[n] != nil
+	borrowedStdout := e.borrowedProcessFmt(n, true)
+	borrowedScalar := borrowedStdout || e.borrowedProcessFmt(n, false)
+	stdout := e.c.nativePrintfs[n] != nil || borrowedStdout
 	stringSliceSprintf := !diagnostics && !wrapping && !stdout && e.production() &&
 		!e.example && e.genericName == "" && e.c.stringSliceSprintfCalls[n]
 	intSliceSprintf := !diagnostics && !wrapping && !stdout && e.production() &&
@@ -79,7 +81,7 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 			e.reject(n, issue)
 		}
 		i = d.end
-		if stdout && (d.decimalPadding != 0 || (!strings.ContainsRune("%cdxUsqt", rune(d.verb)) && !(d.verb == 'v' && e.c.closedValueIfaceOrder))) {
+		if stdout && (d.decimalPadding != 0 || (!strings.ContainsRune("%cdxUsqt", rune(d.verb)) && !(d.verb == 'v' && (e.c.closedValueIfaceOrder || borrowedStdout)))) {
 			e.reject(n, nativePrintfFeature+" supports bare %c, %d, %x, %#U, %s, %q, %t and %%")
 		}
 		testPaddedHex := d.verb == 'x' && d.decimalPadding != 0 && diagnostics && e.typedTestNumericDiagnostic(n)
@@ -106,6 +108,13 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 		x := n.Args[arg]
 		arg++
 		typ := e.p.Info.TypeOf(x)
+		if borrowedScalar {
+			typ = types.Unalias(types.Default(typ))
+			if d.verb == 'v' {
+				// No flags, indexing, width, precision or method dispatch.
+				d.verb = borrowedPrintfScalarVerb(typ)
+			}
+		}
 		y := fmt.Sprintf("_g_format_arg_%d", arg)
 		if diagnostics && e.example && e.p.rebuiltFmt == nil && !d.sharp && d.verb == 'v' && exactIntSlice(typ) {
 			// Read the staged header only after every Go argument has run.
