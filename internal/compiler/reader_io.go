@@ -560,7 +560,7 @@ func (c *Compiler) emitIOAndStringAdapters(top *strings.Builder) {
 				stamp.Provided = append(stamp.Provided, scannerDelimiterStopFeature)
 			}
 		}
-		c.files["src/go_io.rs"] = c.taggedIORuntime(rt)
+		c.files["src/go_io.rs"] = c.jsonV1LiveReaderRuntime(c.taggedIORuntime(rt))
  if c.usesNativeBufio {stamp.Provided=append(stamp.Provided,"bufio.Reader/Writer (typed buffered byte subset)")}
 	}
 	if c.usesStringRepeat {
