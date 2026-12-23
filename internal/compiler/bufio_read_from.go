@@ -36,8 +36,8 @@ func (b bufioReadFromBindingFacts) resolveStableArgument(x ast.Expr, v *types.Va
 	return b.initializers[v]
 }
 
-// Only these exact concrete endpoints can use the adapter: neither exposes
-// buffer capacity, nor can delegate to a user callback or change dispatch.
+// Only exact concrete endpoints can use the adapter. They cannot call
+// back into translated Go or change the stock ReaderFrom dispatch.
 func (c *Compiler) collectNativeBufioReadFrom() {
 	if !c.nativeBufioGraph || c.pkgs["bytes"] != nil || c.pkgs["strings"] != nil || c.pkgs["io"] != nil {
 		return
@@ -186,8 +186,16 @@ func (c *Compiler) bufioReadFromCapacityPrivate() bool {
 	return !c.usesByteBufferViews && !c.usesSeededByteBuffer && !c.usesOwnedBufferSeed
 }
 
+// The shared profile has its own stock ReadFrom growth loop. Do not
+// silently replace the private fast append on an observable byte view, or
+// broaden the previously out-of-scope seeded buffer graphs.
+func (c *Compiler) bufioReadFromPinnedViews() bool {
+	return c.usesByteBufferViews && c.heapProfileName == heapMode && c.heapClasses != "" &&
+		!c.usesSeededByteBuffer && !c.usesOwnedBufferSeed
+}
+
 // isConcreteBufioReadFromSink checks the argument's static type. The caller
-// must still prove the local allocation and capacity-private runtime.
+// must still prove the local allocation and supported storage runtime.
 func (e Emitter) isConcreteBufioReadFromSink(t types.Type) bool {
 	return e.matchesBufioReadFromEndpointType(t, byteBuffer)
 }
@@ -289,6 +297,41 @@ mod read_from_buffer_controls {
                 // A small reserve already accommodates this steady live set.
                 assert_eq!(state.data.capacity(), capacity);
             });
+        }
+    }
+}
+`
+
+// bytes.Buffer.ReadFrom gives its concrete strings.Reader the full spare
+// view after grow(MinRead), including an allocation before the final EOF
+// probe. Shared/observable storage cannot use the private one-shot append.
+const bufioReadFromViewedRuntime = `
+impl BytesBuffer {
+    pub(crate) fn append_from_string_reader(&self, reader: &StringReader) -> i64 {
+        let mut total = 0i64;
+        loop {
+            let (start, window) = self.0.with_mut(|dst| {
+                // ReadFrom calls grow directly; unlike WriteByte, a
+                // fully consumed prefix resets even when reslicing fits.
+                if dst.off != 0 && dst.off == dst.data.len() as usize {
+                    dst.reset();
+                }
+                let start = dst.reserve_write(512);
+                let end = dst.data.cap() as usize;
+                let window = dst.data.view(Some(start), Some(end), None);
+                dst.data = dst.data.view(None, Some(start), None);
+                (start, window)
+            });
+            // The exact native StringReader returns only success or EOF.
+            // Its read advances the same signed cursor observed by callers.
+            let (read, err) = reader.read(window);
+            self.0.with_mut(|dst| {
+                dst.data = dst.data.view(None, Some(start + read as usize), None);
+            });
+            total += read;
+            if err.is_some() {
+                return total;
+            }
         }
     }
 }

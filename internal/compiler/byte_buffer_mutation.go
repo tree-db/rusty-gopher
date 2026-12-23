@@ -17,8 +17,13 @@ func (c *Compiler) emitBufferMutation() (string, []string) {
 		rt += bufferAppendBorrowed
 	}
 	if c.bufferMutation&bufferByte != 0 {
-		rt += bufferWriteByteRuntime
-		methods = append(methods, "bytes.Buffer.WriteByte (capacity-private zero local)")
+		if c.usesByteBufferViews {
+			rt += viewedBufferWriteByteRuntime
+			methods = append(methods, "bytes.Buffer.WriteByte (pinned heap zero local)")
+		} else {
+			rt += bufferWriteByteRuntime
+			methods = append(methods, "bytes.Buffer.WriteByte (capacity-private zero local)")
+		}
 	}
 	if c.bufferMutation&bufferRune != 0 {
 		if c.usesByteBufferViews {
@@ -67,6 +72,18 @@ const bufferWriteByteRuntime = `
 impl BytesBuffer {
     pub fn write_byte(&self, value: u8) -> GError {
         self.0.with_mut(|b| append_buffer_bytes(b, &[value]));
+        None
+    }
+}
+`
+
+const viewedBufferWriteByteRuntime = `
+impl BytesBuffer {
+    pub fn write_byte(&self, value: u8) -> GError {
+        self.0.with_mut(|b| {
+            let start = b.reserve_write(1);
+            b.data.set(start, value);
+        });
         None
     }
 }
