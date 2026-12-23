@@ -275,6 +275,7 @@ func planStockBufioConstructionUnit(
 			planStockBufioReadSlicePair(p, s.Params().At(0), root.Body.List, f, q) ||
 			(root.Name.Name == "TestPeek" && planStockBufioPeekUnit(p, file, s.Params().At(0), root.Body.List, f, q)) ||
 			planStockBufioReadLineUnit(p, s.Params().At(0), root, f, q) ||
+			planStockBufioReadLinesAfterAll(p, s.Params().At(0), root, f, q) ||
 			planStockBufioReadLineFixture(p, s.Params().At(0), root, f, q) {
 			return q
 		}

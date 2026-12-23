@@ -185,6 +185,8 @@ var stockOpaqueBufioCorpus = stockOpaqueExternalCorpus{
 		"bufio/scan.go": {14585, "67ad04ac41a859798cb26e112d52ac15ec2fb11b4948293e20c0f7983d029c0b"},
 		"bufio/scan_test.go": {14597, "1999905bcc900211a79ecdcfc401eecc4135a37a015b8d73a87c68834307b639"},
 		"bytes/bytes.go": {36356, "2228844174e0f9b5e751bade463cb9ad5f0cd8ef209f5cabcb3cc18d8844438c"},
+		"bytes/reader.go": {3977, "5b42a3100971836c10b1e0d3699b46cffd41c8be23d09e1642ee42ff795dc6ab"},
+		"io/io.go": {23003, "3945d328a9072e4f5970b7d4bc0eb834eec29fd22889a1ed9f3fb76ad41c3274"},
 		"bytes/buffer.go": {16922, "4457385c174f963728d57902c5b474dacf5c2b7226f103045371a2b4cde7f119"},
 		"errors/errors.go": {3091, "865b9cce008bf68d4d2cc4146455a9c5692756bbe57be29ee1ef0de345dafe1e"},
 		"strings/reader.go": {3940, "cceec92b1c65a8b3b2b5fc2991ea0a54b1bf6c5fb75981de5fa91c7b2dadbb6d"},
@@ -283,9 +285,10 @@ func (c *Compiler) loadStockExternalBufioUnit(primary *Package, tested map[strin
 	if q.peek != nil {
 		peeks, reads, eofLeaves = len(q.peek.receivers), q.peek.nativeReads, 1
 	}
-	readLines := 0
+	readLines, allBeforeLines := 0, 0
 	if q.readLine != nil {
 		readLines = 1 // original physical call, not its dynamic loop count
+		if q.readLine.readAll != nil { allBeforeLines = 1 }
 	}
 	lineFixtureRows, lineFixtureObservations := 0, 0
 	if q.lineFixture != nil {
@@ -308,8 +311,9 @@ func (c *Compiler) loadStockExternalBufioUnit(primary *Package, tested map[strin
 		ReadLines    int                 `json:"native_live_read_line_sites,omitempty"`
 		LineRows     int                 `json:"native_read_line_fixture_rows,omitempty"`
 		LineReads    int                 `json:"native_read_line_fixture_observations,omitempty"`
+		ReadAllBeforeLine int            `json:"native_read_all_before_line_sites,omitempty"`
 	}{"go2rust-stock-external-bufio/v1", scope,
-		rows, inactive.zeroAndInertInitializers, loaded.sourceDigest, len(q.ctors), len(q.sizes), len(q.checks), loaded.vendor, readSlices, peeks, reads, eofLeaves, readLines, lineFixtureRows, lineFixtureObservations}
+		rows, inactive.zeroAndInertInitializers, loaded.sourceDigest, len(q.ctors), len(q.sizes), len(q.checks), loaded.vendor, readSlices, peeks, reads, eofLeaves, readLines, lineFixtureRows, lineFixtureObservations, allBeforeLines}
 	out, err := json.MarshalIndent(receipt, "", "  ")
 	if err != nil {
 		fail("stdlib-manifest", err.Error())
@@ -323,6 +327,9 @@ func (e Emitter) stockExternalBufioCall(call *ast.CallExpr) string {
 		return out
 	}
 	if out := e.stockExternalBufioReadLine(call); out != "" {
+		return out
+	}
+	if out := e.stockExternalBufioReadAllBeforeLine(call); out != "" {
 		return out
 	}
 	active := e.c.stockExternalUnit
