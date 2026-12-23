@@ -15,7 +15,6 @@ import (
 )
 type typeFault struct{}
 func normalize(v any) any { return v }
-func number(v j.Number) any { return v }
 func cast(v string) any { return number(j.Number(v)) }
 func read(v any) any {
 	s, ok := v.(string)
@@ -29,8 +28,12 @@ func read(v any) any {
 }
 `
 	const peer = `package ordinary
-import input "io"
+import (
+	input "io"
+	j "encoding/json"
+)
 var peer = input.Copy
+func number(v j.Number) any { return v }
 `
 	for _, extra := range []string{"", "var extra = input.Copy\n"} {
 		p := startupStrconvTestPackage(t, primary+extra, peer)

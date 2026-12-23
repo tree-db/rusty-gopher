@@ -29,7 +29,8 @@ jobs:
         github.event_name == 'workflow_dispatch' ||
         (github.event_name == 'pull_request' &&
          github.event.pull_request.head.repo.full_name == github.repository &&
-         github.event.pull_request.head.ref == 'coverage/gbe-stock-sha256')
+         (github.event.pull_request.head.ref == 'coverage/gbe-stock-sha256' ||
+          github.event.pull_request.head.ref == 'fix/gbe-sha256-offline-preflight'))
       }}
     runs-on: ubuntu-24.04
     timeout-minutes: 13
@@ -70,7 +71,7 @@ jobs:
           go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$bin" .
           digest="$(sha256sum "$bin" | cut -d ' ' -f 1)"
           printf 'sha256=%s\n' "$digest" >> "$GITHUB_OUTPUT"
-      - name: Compare the unchanged tutorial and separate streaming state witness
+      - name: Verify cold default and compare unchanged tutorial and streaming witness
         id: proof
         shell: bash
         timeout-minutes: 8

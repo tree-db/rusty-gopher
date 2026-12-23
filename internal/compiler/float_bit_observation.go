@@ -21,7 +21,8 @@ type floatBitBinding struct {
 	tuple int // -1 is an ordinary single value, not a result slot
 }
 
-// This proof only governs observable bitcasts. An ordinary float can still
+// This proof governs observable float bits, including using a sign as data.
+// An ordinary float can still
 // be used without promising its NaN sign or payload. In particular, do not
 // infer bit identity from its Go type, or from arbitrary arithmetic.
 type floatBitProof struct {
@@ -34,9 +35,9 @@ type floatBitProof struct {
 	remaining int
 }
 
-func (e Emitter) proveFloat64BitObservation(call *ast.CallExpr) bool {
+func (e Emitter) buildFloatBitProof() *floatBitProof {
 	if e.p == nil || e.p.Type == nil || e.p.Info == nil {
-		return false
+		return nil
 	}
 	q := &floatBitProof{e: e, parent: map[ast.Node]ast.Node{}, decls: map[*types.Func]*ast.FuncDecl{},
 		bindings: map[*types.Var]floatBitBinding{}, unstable: map[*types.Var]bool{},
@@ -56,7 +57,12 @@ func (e Emitter) proveFloat64BitObservation(call *ast.CallExpr) bool {
 			return true
 		})
 	}
-	if q.parent[call] == nil {
+	return q
+}
+
+func (e Emitter) proveFloat64BitObservation(call *ast.CallExpr) bool {
+	q := e.buildFloatBitProof()
+	if q == nil || q.parent[call] == nil {
 		return false
 	}
 	// A literal mask can erase all bits on which two NaNs can differ.

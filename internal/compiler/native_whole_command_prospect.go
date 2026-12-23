@@ -162,7 +162,8 @@ func (c *Compiler) checkWholeNativeCommandFirstGate(order []*Package, command *P
 	checked := c.planExplicitScalarInitWithNativeCommandIO(order, tests, profileOK, &refused, process, numbers.native, own)
 	if refused.pos.IsValid() {
 		c.bad(refused.pos, closedPackageInitFeature,
-			"after the prospective native Int writer, checked startup in "+refused.pkg+" still lacks the exact binding contract for "+refused.path)
+			"after the prospective native Int writer, checked startup in "+refused.pkg+" still lacks the exact binding contract for "+refused.path+
+				c.describeNativeStockMathRefusal(order, refused))
 	}
 	if checked == nil {
 		c.bad(process.entry.call.Pos(), closedPackageInitFeature, "after the prospective native Int writer, the unchanged whole command still lacks a complete checked initializer/effect graph")

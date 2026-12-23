@@ -86,7 +86,7 @@ func (c *Compiler) recordFloatProfile() {
 	if c.exactFloatMath["Float64frombits"] {
 		adapters = append(adapters, "math.Float64frombits (finite exponent only)")
 	}
-	for _, name := range []string{"Abs", "Float64bits", "Hypot", "Inf", "IsInf", "IsNaN", "Max", "Min", "NaN", "Nextafter", "Remainder", "Sqrt"} {
+	for _, name := range []string{"Abs", "Copysign", "Float64bits", "Frexp", "Hypot", "Inf", "IsInf", "IsNaN", "Ldexp", "Max", "Min", "Modf", "NaN", "Nextafter", "Remainder", "Sqrt"} {
 		if c.exactFloatMath[name] {
 			adapters = append(adapters, "math."+name)
 		}
