@@ -21,6 +21,8 @@ type recursiveIntExample struct {
 	ctorSymbol string
 	owner      *types.Var
 	calls      []recursiveIntExampleCall
+	outer      *recursiveOuterIntExample
+	outerRoots map[*ast.FuncDecl]*recursiveOuterIntExample
 }
 
 type recursiveIntExampleCall struct {
@@ -32,8 +34,16 @@ type recursiveIntExampleCall struct {
 }
 
 func (c *Compiler) collectRecursiveIntExamples() {
-	if !c.stdoutExampleSelection || !c.standardFmtErrors || c.rustLayout != nil || len(c.pkgs) != 2 || len(c.testExamples) != 1 {
+	if !c.stdoutExampleSelection || !c.standardFmtErrors || c.rustLayout != nil || len(c.pkgs) != 2 || len(c.testExamples) == 0 || len(c.testExamples) > 16 {
 		return
+	}
+	if q := c.prepareRecursiveOuterIntExample(); q != nil {
+		c.recursiveIntExample = q
+		c.usesPtr, c.usesSlice, c.usesTypedPanic = true, true, true
+		return
+	}
+	if len(c.testExamples) != 1 {
+		return // the ordinary external producer path is still exactly one root
 	}
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
@@ -275,8 +285,15 @@ func (q *recursiveIntExample) checkedCall(c *Compiler, stmt ast.Stmt) (recursive
 	return out, true
 }
 
-func (q *recursiveIntExample) emitRoot(e Emitter, ex testExample) string {
+func (q *recursiveIntExample) ownsRoot(p *Package, f *ast.FuncDecl) bool {
+	return q != nil && q.p == p && (q.root == f || q.outerRoots[f] != nil)
+}
+
+func (q *recursiveIntExample) emitRoot(e Emitter, f *ast.FuncDecl, ex testExample) string {
 	e.example = true
+	if entry := q.outerRoots[f]; entry != nil {
+		return wrapGoExampleBody(entry.render(e), ex)
+	}
 	holder := e.object(q.owner, q.owner.Name())
 	ns := "crate::" + packageName(q.impl.ImportPath) + "::"
 	var body strings.Builder
@@ -299,4 +316,21 @@ func (q *recursiveIntExample) emitRoot(e Emitter, ex testExample) string {
 		fmt.Fprintf(&body, "%s%s::%s(_g_graph_receiver, Some(&mut _g_graph_cb)); }\n", ns, q.family.nodeSymbol, m)
 	}
 	return wrapGoExampleBody(body.String(), ex)
+}
+
+// Keep the ordinary generic planners outside these exact prepared declarations.
+func (q *recursiveIntExample) ownsFunction(p *Package, f *ast.FuncDecl) bool {
+	return q != nil && (q.impl == p && q.bodies[f] != "" ||
+		q.ownsRoot(p, f) || q.p == p && q.outer != nil && q.outer.producer.bodies[f] != "")
+}
+
+func (q *recursiveIntExample) ownsRecord(p *Package, n *ast.TypeSpec) bool {
+	if q == nil {
+		return false
+	}
+	if q.impl == p {
+		_, ok := q.records[n]
+		return ok
+	}
+	return q.p == p && q.outer != nil && q.outer.producer.decl == n
 }
