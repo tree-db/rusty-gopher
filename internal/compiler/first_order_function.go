@@ -142,11 +142,17 @@ func (e Emitter) callFunctionHandle(call *ast.CallExpr) (string, bool) {
 		// This checked syntax is a conversion, not a call of the type alias.
 		// All admitted byte-window types share the same nullable Rust ABI.
 		arg := call.Args[0]
+		// A conversion is typed even with no expected Rust type, for
+		// example Hash(nil) == nil. Type the temporary so None has its
+		// payload and a function item coerces to the declared pointer.
+		typed := func(value string) string {
+			return "{ let _g_byte_window_handle: " + e.valueType(named, call) + " = " + value + "; _g_byte_window_handle }"
+		}
 		if fn, ok := e.staticFunctionHandle(arg, named); ok {
-			return fn, true
+			return typed(fn), true
 		}
 		if e.nilLiteral(arg) {
-			return "None", true
+			return typed("None"), true
 		}
 		if _, src := e.functionHandle(e.p.Info.TypeOf(arg)); ordinaryByteWindowSignature(src) {
 			return e.eval(arg, nil), true

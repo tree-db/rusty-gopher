@@ -69,6 +69,9 @@ func run(data []byte, old Alias) uint32 {
 	}
 	return f(data) + g(data)
 }
+func testBare() bool {
+	return Hash(nil) == nil && nil != Alias(take)
+}
 `
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, "convert.go", code, parser.SkipObjectResolution)
@@ -113,12 +116,17 @@ func run(data []byte, old Alias) uint32 {
 		}
 		switch i {
 		case 0:
-			if want := "Some(" + e.object(pkg.Scope().Lookup("take"), "take") + ")"; got != want {
+			named := e.valueType(info.TypeOf(call.Fun), call)
+			want := "{ let _g_byte_window_handle: " + named + " = Some(" +
+				e.object(pkg.Scope().Lookup("take"), "take") + "); _g_byte_window_handle }"
+			if got != want {
 				t.Errorf("direct conversion: got %q, want %q", got, want)
 			}
 		case 1:
-			if got != "None" {
-				t.Errorf("nil conversion: got %q, want None", got)
+			named := e.valueType(info.TypeOf(call.Fun), call)
+			want := "{ let _g_byte_window_handle: " + named + " = None; _g_byte_window_handle }"
+			if got != want {
+				t.Errorf("nil conversion: got %q, want %q", got, want)
 			}
 		case 2:
 			if want := e.eval(call.Args[0], nil); got != want {
@@ -129,5 +137,28 @@ func run(data []byte, old Alias) uint32 {
 				t.Errorf("runtime invocation %d used the conversion path: %q", i, got)
 			}
 		}
+	}
+	wantNilTests := map[token.Token]string{
+		token.EQL: " = None; _g_byte_window_handle }).is_none()",
+		token.NEQ: " = Some(" + e.object(pkg.Scope().Lookup("take"), "take") + "); _g_byte_window_handle }).is_some()",
+	}
+	for _, d := range file.Decls {
+		fn, ok := d.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != "testBare" {
+			continue
+		}
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			if expr, ok := n.(*ast.BinaryExpr); ok && wantNilTests[expr.Op] != "" {
+				got, handled := e.ordinaryByteWindowNilTest(expr)
+				if !handled || !strings.HasSuffix(got, wantNilTests[expr.Op]) {
+					t.Errorf("bare conversion nil test %s lost its target type: %q", expr.Op, got)
+				}
+				delete(wantNilTests, expr.Op)
+			}
+			return true
+		})
+	}
+	if len(wantNilTests) != 0 {
+		t.Fatal("fixture did not exercise both bare named conversions")
 	}
 }
