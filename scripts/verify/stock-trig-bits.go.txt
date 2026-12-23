@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"strconv"
+	"strings"
 )
 
 func main() {
@@ -20,13 +21,24 @@ func main() {
 	in := bufio.NewScanner(f)
 	out := bufio.NewWriter(os.Stdout)
 	for in.Scan() {
-		i, err := strconv.ParseUint(in.Text(), 16, 64)
+		xword, yword, ok := strings.Cut(in.Text(), " ")
+		if !ok {
+			panic("expected two words")
+		}
+		i, err := strconv.ParseUint(xword, 16, 64)
 		if err != nil {
 			panic(err)
 		}
-		x := math.Float64frombits(i)
-		fmt.Fprintf(out, "%016x %016x %016x %016x\n", i,
-			math.Float64bits(math.Sin(x)), math.Float64bits(math.Cos(x)), math.Float64bits(math.Tan(x)))
+		j, err := strconv.ParseUint(yword, 16, 64)
+		if err != nil {
+			panic(err)
+		}
+		x, y := math.Float64frombits(i), math.Float64frombits(j)
+		s, c := math.Sincos(x)
+		fmt.Fprintf(out, "%016x %016x %016x %016x %016x %016x %016x %016x %016x %016x %016x\n", i, j,
+			math.Float64bits(math.Sin(x)), math.Float64bits(math.Cos(x)), math.Float64bits(math.Tan(x)),
+			math.Float64bits(s), math.Float64bits(c), math.Float64bits(math.Asin(x)), math.Float64bits(math.Acos(x)),
+			math.Float64bits(math.Atan(x)), math.Float64bits(math.Atan2(y, x)))
 	}
 	if err := in.Err(); err != nil {
 		panic(err)

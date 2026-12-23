@@ -41,7 +41,16 @@ func (q *preparedNativeStockTrig) operation(c *Compiler, f *types.Func) string {
 		return ""
 	}
 	s, width := ordinaryNativeTrigSig(f.Type())
-	if s == nil || width != 1 {
+	if s == nil {
+		return ""
+	}
+	if f.Name() == "Sincos" && width == 1 && s.Results().Len() == 2 {
+		return "sincos"
+	}
+	if f.Name() == "Atan2" && width == 2 && s.Results().Len() == 1 {
+		return "atan2"
+	}
+	if width != 1 || s.Results().Len() != 1 {
 		return ""
 	}
 	switch f.Name() {
@@ -51,6 +60,12 @@ func (q *preparedNativeStockTrig) operation(c *Compiler, f *types.Func) string {
 		return "cos"
 	case "Tan":
 		return "tan"
+	case "Asin":
+		return "asin"
+	case "Acos":
+		return "acos"
+	case "Atan":
+		return "atan"
 	}
 	return ""
 }
@@ -58,30 +73,39 @@ func (q *preparedNativeStockTrig) operation(c *Compiler, f *types.Func) string {
 func ordinaryNativeTrigSig(t types.Type) (*types.Signature, int) {
 	s, _ := t.(*types.Signature)
 	if s == nil || s.Recv() != nil || s.Variadic() || s.TypeParams().Len() != 0 ||
-		s.Params().Len() != 1 || s.Results().Len() != 1 ||
-		!types.Identical(s.Params().At(0).Type(), types.Typ[types.Float64]) ||
-		!types.Identical(s.Results().At(0).Type(), types.Typ[types.Float64]) {
+		s.Params().Len() < 1 || s.Params().Len() > 2 || s.Results().Len() < 1 || s.Results().Len() > 2 {
 		return nil, 0
 	}
-	return s, 1
+	for _, row := range []*types.Tuple{s.Params(), s.Results()} {
+		for i := 0; i < row.Len(); i++ {
+			if !types.Identical(row.At(i).Type(), types.Typ[types.Float64]) {
+				return nil, 0
+			}
+		}
+	}
+	return s, s.Params().Len()
 }
 
 func (q *preparedNativeStockTrig) direct(c *Compiler, p *Package, n *ast.CallExpr) (*types.Func, string) {
-	if q == nil || p == nil || n == nil || n.Ellipsis.IsValid() || len(n.Args) != 1 {
+	if q == nil || p == nil || n == nil || n.Ellipsis.IsValid() {
 		return nil, ""
 	}
 	f := c.standardImportedFunc(p, n)
-	return f, q.operation(c, f)
+	op := q.operation(c, f)
+	if op == "" || len(n.Args) != f.Type().(*types.Signature).Params().Len() {
+		return nil, ""
+	}
+	return f, op
 }
 
 // The immutable expression description is suitable for a same-load
 // retained callback proof. Usage is recorded only at actual emission.
 func (q *preparedNativeStockTrig) expression(c *Compiler, f *types.Func, args []string) string {
 	o := q.operation(c, f)
-	if o == "" || len(args) != 1 {
+	if o == "" || len(args) != f.Type().(*types.Signature).Params().Len() {
 		return ""
 	}
-	return "crate::go_native_trig::" + o + "(" + args[0] + ")"
+	return "crate::go_native_trig::" + o + "(" + strings.Join(args, ", ") + ")"
 }
 
 func (q *preparedNativeStockTrig) markUse(e Emitter, f *types.Func) bool {
@@ -103,8 +127,11 @@ func (q *preparedNativeStockTrig) renderDirect(e Emitter, n *ast.CallExpr) strin
 	if !q.markUse(e, f) {
 		return ""
 	}
-	x := e.eval(n.Args[0], types.Typ[types.Float64])
-	return q.expression(e.c, f, []string{x})
+	args := make([]string, len(n.Args))
+	for i, x := range n.Args {
+		args[i] = e.eval(x, types.Typ[types.Float64])
+	}
+	return q.expression(e.c, f, args)
 }
 
 // Close only the exact native trig direct calls backwards through ordinary
@@ -182,8 +209,8 @@ func (c *Compiler) collectNativeStockTrig() {
 				continue
 			}
 			switch f.Name() {
-			case "Sin", "Cos", "Tan":
-				if _, n := ordinaryNativeTrigSig(f.Type()); n != 1 || f.Pkg().Scope().Lookup(f.Name()) != f {
+			case "Sin", "Cos", "Tan", "Sincos", "Asin", "Acos", "Atan", "Atan2":
+				if _, n := ordinaryNativeTrigSig(f.Type()); n == 0 || f.Pkg().Scope().Lookup(f.Name()) != f {
 					continue
 				}
 				if q := c.prepareNativeStockTrig(f.Pkg()); q != nil {
@@ -218,6 +245,14 @@ var nativeStockTrigSourcePins = map[string]struct {
 	size int64
 	sha  string
 }{
+	"src/math/asin.go": {1115, "846e55289485807288cf67f40a20c7f16c246dd831a784fec3e88e7af9c96a4c"},
+	"src/math/atan.go": {3099, "777b61ebf72d42b754004fe6a5e9a4ac7fb85fb95cd5e6fef396540ce6c42ee1"},
+	"src/math/atan2.go": {1560, "5a928623ed08c894f79463e5941671cf889b925c1d44eb69842f4cb5fa65406e"},
+	"src/math/sqrt.go": {4865, "c7e036d1511bea94992014f9b8c9259e5737c385cdd5135db9092369250d4a94"},
+	"src/math/copysign.go": {396, "9d7e6179f8bf2df156b1bd054de7ef12afe26205c1b786e3ec059b1a80284bda"},
+	"src/cmd/compile/internal/ssagen/intrinsics.go": {92492, "009eb448d5738f4c3bd8e7de927563f4c2c848d9d969f11c23b08c3905aae99e"},
+	"src/cmd/compile/internal/ssa/_gen/AMD64.rules": {107708, "ec81165464b683213b377da1c6b9be24abc630c463894b10196a77de8d970571"},
+	"src/math/sincos.go": {1800, "d1a9614979455110d808aa194fa6e2451cbfe837b11584311fbb356a664a52e5"},
 	"src/math/sin.go": {6505, "913640c10f5093e8cdaafa1ebebbf5175b5a156bdc0fa89d77350dd4dad3be9b"},
 	"src/math/tan.go": {3768, "b1a549f6d267acf37399b29827ecc4cc152cfb655d8a2ed6dfe56a67e58f8e60"},
 	"src/math/trig_reduce.go": {3419, "fa54b4e9e792707630cd402f19e742ba23c574dc6255867a395e737494a61595"},
