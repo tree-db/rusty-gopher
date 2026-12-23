@@ -341,6 +341,16 @@ func (e Emitter) embeddedBuilderMethod(f *ast.FuncDecl) string {
 	return ""
 }
 
+func (e Emitter) closedEmbeddedBuilderBorrow(n *ast.CallExpr) bool {
+	for _, proof := range e.c.closedEmbeddedBuilders {
+		if site, ok := proof.calls[n]; ok && site.helper != nil &&
+			!site.pointer && proof.locals[site.receiver] {
+			return true
+		}
+	}
+	return false
+}
+
 func (e Emitter) embeddedBuilderCall(n *ast.CallExpr) string {
 	for _, q := range e.c.closedEmbeddedBuilders {
 		site, ok := q.calls[n]
