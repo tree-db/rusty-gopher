@@ -18,6 +18,7 @@ type recursiveOuterPointerTableRow struct {
 	factory *types.Func
 	seedUse *ast.Ident
 	want ast.Expr
+	wantSlice string
 	fields []*types.Var
 }
 type preparedRecursiveOuterPointerTableUnit struct {
@@ -33,6 +34,9 @@ type preparedRecursiveOuterPointerTableUnit struct {
 	factoryUses map[*ast.Ident]*types.Func
 	methods map[*ast.CallExpr]*types.Func
 	diagnostics map[*ast.CallExpr]bool
+	wantIsSlice bool
+	helper *preparedRecursiveOuterSliceAssertion
+	helperUse *ast.Ident
 	body string
 }
 func recursivePointerTableIdent(n ast.Expr) *ast.Ident {
@@ -81,11 +85,12 @@ type recursivePointerTableBody struct {
 	q *preparedRecursiveOuterPointerTableUnit
 	roles recursiveOuterProducerRoles
 	locals map[*types.Var]bool
+	slices map[*types.Var]bool
 }
 func (b *recursivePointerTableBody) scalar(n ast.Expr) string {
 	if n==nil{return ""}
 	if value:=recursivePointerTableConstant(b.q.p,n);value!=""{return value}
-	if b.q.wantField!=nil&&b.q.field(n)==b.q.wantField{return "_g_row_want"}
+	if b.q.wantField!=nil&&!b.q.wantIsSlice&&b.q.field(n)==b.q.wantField{return "_g_row_want"}
 	id:=recursivePointerTableIdent(n)
 	v,_:=b.q.p.Info.Uses[id].(*types.Var)
 	if v==nil||!b.locals[v]{return ""}
@@ -113,7 +118,16 @@ func (b *recursivePointerTableBody) method(call *ast.CallExpr,want types.Type) s
 	case nil:decl=b.roles.clear
 	case types.Typ[types.Int]:decl=b.roles.len
 	case types.Typ[types.Bool]:decl=b.roles.empty
-	default:return ""
+	default:
+		if !q.wantIsSlice||!types.Identical(want,types.NewSlice(types.Typ[types.Int])){return ""}
+		for _, candidate:=range []*ast.FuncDecl{b.roles.peekAll,b.roles.dequeueAll} {
+			if candidate==nil {continue}
+			f,_:=p.Info.Defs[candidate.Name].(*types.Func)
+			if recursiveOuterSelectedCall(p,call,f,0)!=nil {
+				if decl!=nil{return ""}
+				decl=candidate
+			}
+		}
 	}
 	if decl==nil||q.producer.bodies[decl]==""{return ""}
 	fn,_:=p.Info.Defs[decl.Name].(*types.Func)
@@ -130,6 +144,36 @@ func (b *recursivePointerTableBody) method(call *ast.CallExpr,want types.Type) s
 	q.methods[call]=fn
 	return "crate::"+packageName(p.ImportPath)+"::"+q.producer.layout.symbol+"::"+name(fn.Name())+"(_g_row_owner.clone())"
 }
+func recursivePointerTableSliceLiteral(p *Package, raw ast.Expr) string {
+	lit,_:=ast.Unparen(raw).(*ast.CompositeLit)
+	if lit==nil||!types.Identical(p.Info.TypeOf(lit),types.NewSlice(types.Typ[types.Int]))||
+		len(lit.Elts)>64{return ""}
+	var cells []string
+	for _,item:=range lit.Elts {
+		if types.Default(p.Info.TypeOf(item))!=types.Typ[types.Int]{return ""}
+		code:=recursivePointerTableConstant(p,item)
+		if code==""{return ""}
+		cells=append(cells,code)
+	}
+	// The ordinary Slice literal representation retains a real fresh
+	// backing header, including an empty non-nil value.
+	return "crate::go_slice::Slice::<i64>::literal(vec!["+strings.Join(cells,",")+"])"
+}
+
+func (b *recursivePointerTableBody) helperCall(call *ast.CallExpr) string {
+	q,p:=b.q,b.q.p
+	if !q.wantIsSlice||q.helper==nil||q.helperUse!=nil{return ""}
+	id:=q.helper.concreteCaller(call)
+	if id==nil||p.Info.Uses[recursivePointerTableIdent(call.Args[0])]!=q.handle||
+		q.field(call.Args[2])!=q.wantField{return ""}
+	got,_:=p.Info.Uses[recursivePointerTableIdent(call.Args[1])].(*types.Var)
+	if got==nil||!b.slices[got]{return ""}
+	q.helperUse=id
+	// Go passes both source headers by value. The actual helper reads
+	// both backing stores and returns only from its own current call.
+	return name(q.helper.fn.Name())+"_int(_g_child, "+name(got.Name())+".clone(), _g_row_want.clone())"
+}
+
 func (b *recursivePointerTableBody) diagnostic(call *ast.CallExpr) string {
 	q,p:=b.q,b.q.p
 	if call==nil||call.Ellipsis.IsValid()||len(call.Args)==0{return ""}
@@ -177,17 +221,21 @@ func (b *recursivePointerTableBody) render() string {
 	for _,raw:=range stmts {
 		switch s:=raw.(type) {
 		case *ast.ExprStmt:
-			code:=b.method(recursiveOuterExprCall(s),nil)
+			call:=recursiveOuterExprCall(s)
+			code:=b.method(call,nil)
+			if code==""{code=b.helperCall(call)}
 			if code==""{return ""}
 			out.WriteString(code+";\n")
 		case *ast.AssignStmt:
 			if s.Tok!=token.DEFINE||len(s.Lhs)!=1||len(s.Rhs)!=1{return ""}
 			v,_:=p.Info.Defs[recursivePointerTableIdent(s.Lhs[0])].(*types.Var)
-			if v==nil||v.Name()=="_"||b.locals[v]||
-				v.Type()!=types.Typ[types.Int]&&v.Type()!=types.Typ[types.Bool]{return ""}
+			if v==nil||v.Name()=="_"||b.locals[v]||b.slices[v]{return ""}
+			isSlice:=types.Identical(v.Type(),types.NewSlice(types.Typ[types.Int]))
+			if v.Type()!=types.Typ[types.Int]&&v.Type()!=types.Typ[types.Bool]&&
+				!(b.q.wantIsSlice&&isSlice){return ""}
 			code:=b.method(recursivePointerTableCall(s.Rhs[0]),v.Type())
 			if code==""{return ""}
-			b.locals[v]=true
+			if isSlice{b.slices[v]=true}else{b.locals[v]=true}
 			fmt.Fprintf(&out,"let %s = %s;\n",name(v.Name()),code)
 		case *ast.IfStmt:
 			if s.Init!=nil||s.Else!=nil||s.Body==nil||len(s.Body.List)!=1{return ""}
@@ -198,11 +246,14 @@ func (b *recursivePointerTableBody) render() string {
 		default:return ""
 		}
 	}
-	if len(b.q.methods)==0||len(b.q.diagnostics)==0{return ""}
+	if len(b.q.methods)==0||len(b.q.diagnostics)==0||
+		b.q.wantIsSlice&&(len(b.slices)==0||b.q.helperUse==nil){return ""}
 	return out.String()
 }
 func prepareRecursiveOuterPointerTableUnit(p *Package,test *ast.File,root *ast.FuncDecl,
-	prod *recursiveOuterProducer,roles recursiveOuterProducerRoles,read *preparedRecursiveOuterReadPairUnit) *preparedRecursiveOuterPointerTableUnit {
+	prod *recursiveOuterProducer,roles recursiveOuterProducerRoles,read *preparedRecursiveOuterReadPairUnit,
+	helpers ...*preparedRecursiveOuterSliceAssertion) *preparedRecursiveOuterPointerTableUnit {
+	if len(helpers)>1{return nil}
 	if p==nil||p.Type==nil||p.Info==nil||test==nil||root==nil||root.Body==nil||len(root.Body.List)!=2||
 		!looksLikeGoTest(root.Name.Name,"Test")||!testingParam(p,root,"T")||prod==nil||prod.layout==nil||
 		read==nil||read.file!=test||read.root==root||read.empty==nil||read.seeded==nil||read.seed==nil{return nil}
@@ -230,11 +281,18 @@ func prepareRecursiveOuterPointerTableUnit(p *Package,test *ast.File,root *ast.F
 		switch{
 		case f.Type()==types.Typ[types.String]&&q.labelField==nil:q.labelField=f
 		case f.Type()==types.Typ[types.Bool]&&q.wantField==nil:q.wantField=f
+		case types.Identical(f.Type(),types.NewSlice(types.Typ[types.Int]))&&q.wantField==nil:
+			q.wantField=f;q.wantIsSlice=true
 		case types.Identical(f.Type(),types.NewPointer(prod.layout.named))&&q.ownerField==nil:q.ownerField=f
 		default:return nil
 		}
 	}
 	if q.labelField==nil||q.ownerField==nil{return nil}
+	if q.wantIsSlice {
+		if len(helpers)!=1||helpers[0]==nil||helpers[0].p!=p||helpers[0].file!=test||
+			helpers[0].decl==root||helpers[0].intBody()==""{return nil}
+		q.helper=helpers[0]
+	}
 	empty,_:=p.Info.Defs[read.empty.Name].(*types.Func)
 	seeded,_:=p.Info.Defs[read.seeded.Name].(*types.Func)
 	if empty==nil||seeded==nil||seeded!=read.seed.function||read.seed.code==""||
@@ -273,7 +331,11 @@ func prepareRecursiveOuterPointerTableUnit(p *Package,test *ast.File,root *ast.F
 				c.seedUse=id
 				q.factoryUses[id]=c.factory
 			case q.wantField:
-				if types.Default(p.Info.TypeOf(kv.Value))!=types.Typ[types.Bool]||recursivePointerTableConstant(p,kv.Value)==""{return nil}
+				if q.wantIsSlice {
+					c.wantSlice=recursivePointerTableSliceLiteral(p,kv.Value)
+					if c.wantSlice==""{return nil}
+				} else if types.Default(p.Info.TypeOf(kv.Value))!=types.Typ[types.Bool]||
+					recursivePointerTableConstant(p,kv.Value)==""{return nil}
 				c.want=kv.Value
 			default:return nil
 			}
@@ -300,7 +362,7 @@ func prepareRecursiveOuterPointerTableUnit(p *Package,test *ast.File,root *ast.F
 	sig:=(Emitter{p:p}).subtestCallbackSignature(q.child)
 	if sig==nil{return nil}
 	q.handle=sig.Params().At(0)
-	b:=&recursivePointerTableBody{q:q,roles:roles,locals:map[*types.Var]bool{}}
+	b:=&recursivePointerTableBody{q:q,roles:roles,locals:map[*types.Var]bool{},slices:map[*types.Var]bool{}}
 	q.body=b.render()
 	if q.body==""{return nil}
 	return q
@@ -318,7 +380,11 @@ func (q *preparedRecursiveOuterPointerTableUnit) renderBody() string {
 			switch field{
 			case q.labelField:out.WriteString("let _g_label = crate::go_string::Str::new("+rustByteLiteral(r.label)+"); ")
 			case q.ownerField:out.WriteString("let _g_owner = "+name(r.factory.Name())+"(); ")
-			case q.wantField:out.WriteString("let _g_want = "+recursivePointerTableConstant(q.p,r.want)+"; ")
+			case q.wantField:
+				code:=recursivePointerTableConstant(q.p,r.want)
+				if q.wantIsSlice{code=r.wantSlice}
+				if code==""{return ""}
+				out.WriteString("let _g_want = "+code+"; ")
 			default:return ""
 			}
 		}
@@ -341,7 +407,8 @@ func (q *preparedRecursiveOuterPointerTableUnit) render(e Emitter) string {
 	installed:=e.c.recursiveIntExample
 	if installed==nil||installed.p!=q.p||installed.tableUnits[q.root]!=q||
 		installed.unit!=q.factories||installed.unit.file!=q.file||
-		installed.outer==nil||installed.outer.producer!=q.producer {
+		installed.outer==nil||installed.outer.producer!=q.producer||
+		q.wantIsSlice&&installed.sliceAssert!=q.helper {
 		return ""
 	}
 	return q.renderBody()

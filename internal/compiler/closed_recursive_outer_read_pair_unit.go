@@ -277,7 +277,7 @@ func closesRecursiveOuterUnitFactoryUses(p *Package, q *preparedRecursiveOuterRe
 		extra[each.seedUse] = true
 		roots[each.root] = true
 	}
-	if len(tables) > 2 {
+	if len(tables) > 4 {
 		return false
 	}
 	for _, table := range tables {
@@ -314,6 +314,9 @@ func (q *recursiveIntExample) unitFactory(p *Package, file *ast.File, f *ast.Fun
 			" { " + ns + name(q.outer.roles.ctor.Name.Name) + "_int() }\n"
 	case q.unit.seeded:
 		return q.unit.seed.code
+	}
+	if q.sliceAssert != nil && q.sliceAssert.p == p && q.sliceAssert.file == file && q.sliceAssert.decl == f {
+		return q.sliceAssert.intBody()
 	}
 	return ""
 }
