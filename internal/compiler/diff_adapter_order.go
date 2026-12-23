@@ -8,6 +8,11 @@ import (
 // Resolve the real qualified function, including aliased imports, not an
 // identically spelled field/method or a package this module defines itself.
 func (c *Compiler) standardImportedFunc(p *Package, n *ast.CallExpr) *types.Func {
+	if q := c.stockExternalMath; q != nil && q.pkg == p {
+		if f := q.mathCalls[n]; f != nil && externalCanonicalMathCall(p, q.stock, n) == f {
+			return f
+		}
+	}
 	sel, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr)
 	if !ok {
 		return nil
