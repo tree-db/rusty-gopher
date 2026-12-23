@@ -180,7 +180,7 @@
     "table_sha256": "686bd3a8143c4f95172d068c52efd666c2b84e56824583d43fc801fb50bfcc19",
     "runtime_sha256": "70755788243c6c199c7dffb9a98450211a83d3c7998bdc3e37c4448bd68123a3",
     "probe_rows": 3214,
-    "probe_envs": 11,
+    "probe_envs": 13,
     "language_scope": "linux/amd64 Go int, startup-default POSIX width, default StrictEmojiNeutral, direct string bytes; no mutable Condition/LUT API",
     "implementation_note": "No foreign Rust crate; Uint8 transition matrix extracted from exact uniseg role, width priority from exact go-runewidth. Go1.26.3 simple lower aliases used only to decide ASCII locale predicates."
   }

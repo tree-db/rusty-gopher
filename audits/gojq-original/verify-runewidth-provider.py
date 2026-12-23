@@ -29,6 +29,8 @@ LOCALES = (
     {"LC_ALL": "pl_PL.JİS"},
     {"LC_ALL": "C.UTF-8", "LANG": "ja_JP.UTF-8"},
     {"LC_ALL": "en_US.GBK\nnot-part-of-the-charset"},
+    {"LC_CTYPE": "ja_JP.UTF-8", "LANG": "C"},
+    {"LANG": "ja_JP.UTF-8"},
 )
 AUTHORED = (
     b"", b"ASCII\t\r\nlines", "❤\ufe0e❤\ufe0f".encode(),
@@ -419,7 +421,7 @@ def main():
         for mode, bin_path in rust_bins.items():
             assert execute(mode, bin_path) == oracle_out
         results[label] = {"env": fields, "rows": count, "stdout_sha256": sha(oracle_out)}
-    assert marker == [10, 12, 10, 12, 10, 10, 12, 12, 12, 10, 12]
+    assert marker == [10, 12, 10, 12, 10, 10, 12, 12, 12, 10, 12, 12, 12]
     for profile in rust_bins:
         assert all((work / profile / n).read_bytes() == raw for n, raw in source_bytes.items())
     assert (work / "oracle.go").read_bytes() == oracle
