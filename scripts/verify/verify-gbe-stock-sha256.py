@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import runpy
 import shutil
+import subprocess
 import tempfile
 import tomllib
 
@@ -117,6 +118,51 @@ def registry_vendor(capture, output, vendor, crate, host, toolbin, cargohome):
     record(output / "registry-receipt.json", {"locked_package_checksums": CRATES, "offline_builds": True})
 
 
+
+def cold_default_preflight(capture, compiler, src, work, evidence, host, toolbin):
+    """Exercise the unchanged command's real default against an empty Cargo home."""
+    cargo_home, destination = (work / name for name in ("cold-cargo-home", "cold-destination"))
+    for path in (cargo_home, destination):
+        path.mkdir(mode=0o700)
+    assert not list(cargo_home.iterdir()) and not list(destination.iterdir())
+    out = destination / "generated"
+    # Do not set CARGO_NET_OFFLINE here: this checks the CLI's own offline
+    # policy. As a test backstop, any accidental online client sees only
+    # an isolated loopback proxy address, never the real registry.
+    env = host | {"PATH": str(toolbin) + os.pathsep + host["PATH"], "CARGO_HOME": str(cargo_home),
+                  "CARGO_HTTP_PROXY": "http://127.0.0.1:9", "CARGO_NET_RETRY": "0", "CARGO_HTTP_TIMEOUT": "5"}
+    assert "CARGO_NET_OFFLINE" not in env
+    argv = [compiler, "translate", "--source", src, "--package", ".", "--tests", "omit",
+            "--rust-layout", "legacy", "--out", out]
+    assert "--postprocess" not in argv
+    with tempfile.TemporaryFile(dir=work) as stdout, tempfile.TemporaryFile(dir=work) as stderr:
+        p = subprocess.run(argv, cwd=src, env=env, stdin=subprocess.DEVNULL,
+                           stdout=stdout, stderr=stderr, timeout=40, check=False)
+        captured = []
+        for f in (stdout, stderr):
+            size = os.fstat(f.fileno()).st_size
+            assert 0 <= size <= 16 * 1024
+            f.seek(0)
+            raw = f.read(size + 1)
+            assert len(raw) == size
+            captured.append(raw)
+    o, e = captured
+    capture.keep(evidence / "cold-default.stdout", o)
+    capture.keep(evidence / "cold-default.stderr", e)
+    capture.keep(evidence / "cold-default.exit-status", (str(p.returncode) + "\n").encode())
+    assert p.returncode == 2 and not o and not list(destination.iterdir())
+    for want in (b"postprocess resolve locked SHA-256 dependencies", b"no matching package named ",
+                 b"sha2", b"offline mode", b"prefilled Cargo cache or vendor configuration",
+                 b"--postprocess none", b"cargo fetch --locked", b"cargo vendor --locked"):
+        assert want in e, e
+    for part in ("cache", "src"):
+        path = cargo_home / "registry" / part
+        assert not path.exists() or (not path.is_symlink() and path.is_dir() and not list(path.iterdir()))
+    record(evidence / "cold-default.json", {"mode": "implicit fix", "exit_status": p.returncode,
+           "offline_dependency_preflight": True, "cargo_home_initially_empty": True,
+           "output_and_staging_absent": True, "stdout_sha256": sha(o), "stderr_sha256": sha(e)})
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     for name in ("compiler", "checkout", "evidence", "rust-bin"):
@@ -176,6 +222,8 @@ def main():
             cap.run(["go", "build", "-p=1", "-trimpath", "-buildvcs=false", "-o", native, "."],
                     src, env, lab / "go-build")
             assert cap.run([native], work, direct, lab / "go-run") == (expected, b"")
+            if label == "original":
+                cold_default_preflight(cap, compiler, src, work, lab, env, bins)
             cap.run([compiler, "translate", "--source", src, "--package", ".", "--tests", "omit",
                      "--rust-layout", "legacy", "--postprocess", "none", "--out", emitted],
                     src, env, lab / "translate")

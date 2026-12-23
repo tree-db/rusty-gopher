@@ -61,15 +61,20 @@ func (c *Compiler) postprocess(stage, mode string) error {
 		}
 		return stdout, nil
 	}
-	if c.usesStockBigInt && (mode == "check" || mode == "fix") {
+	if (c.usesStockBigInt || c.usesNativeSHA256) && (mode == "check" || mode == "fix") {
 		// Resolve the exact lock offline before compiling or formatting. Do
 		// not fetch from behind the CLI user's back or publish a half-fixed
 		// crate. A configured Cargo cache or vendored source works as usual.
+		step := "resolve locked BigInt dependencies"
+		why := "stock math/big examples use num-bigint 0.4.6 and its locked dependencies"
+		if c.usesNativeSHA256 {
+			step = "resolve locked SHA-256 dependencies"
+			why = "native SHA-256 uses sha2 0.10.9 and its locked dependencies"
+		}
 		args := []string{"metadata", "--format-version=1", "--locked", "--offline", "--manifest-path", manifest}
-		if _, err := run("resolve locked BigInt dependencies", "cargo", args...); err != nil {
-			return fmt.Errorf("%w\nstock math/big examples use num-bigint 0.4.6 and its locked dependencies; "+
-				"use a prefilled Cargo cache or vendor configuration, or emit with --postprocess none and "+
-				"provision the generated Cargo.toml separately with cargo fetch --locked or cargo vendor --locked", err)
+		if _, err := run(step, "cargo", args...); err != nil {
+			return fmt.Errorf("%w\n%s; use a prefilled Cargo cache or vendor configuration, or emit with --postprocess none and "+
+				"provision the generated Cargo.toml separately with cargo fetch --locked or cargo vendor --locked", err, why)
 		}
 	}
 	receipt := struct {
