@@ -5,6 +5,7 @@ on:
       - '.github/workflows/typed-ir-foundation.yml'
       - '.github/actions/toolchain/**'
       - 'internal/compiler/**'
+      - 'testdata/typed_ir/**'
       - 'scripts/verify/verify-typed-ir.py'
       - 'go.mod'
       - 'go.sum'

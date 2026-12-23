@@ -1049,6 +1049,15 @@ func(l *irASTLower) builtin(n *ast.CallExpr,b *types.Builtin,want int,op IROp)[]
     first:=0
     if b.Name()=="make"||b.Name()=="new"{first=1}
     if len(n.Args)<first{l.bad(n,"builtin type operand missing")}
+    // Go 1.26 new can also take a value expression; that form must
+    // evaluate the initializer and allocate the initialized value.
+    // The current IRNew only implements the type/zero-value form.
+    if b.Name()=="new"{
+        if len(n.Args)!=1{l.bad(n,"new requires one checked operand")}
+        if !l.p.Info.Types[ast.Unparen(n.Args[0])].IsType(){
+            l.bad(n.Args[0],"new with a value initializer is not yet lowered")
+        }
+    }
     for i,a:=range n.Args[first:]{
         // The Go checker permits print/println(f()) when f returns
         // multiple values. Evaluate the sole concrete tuple once and

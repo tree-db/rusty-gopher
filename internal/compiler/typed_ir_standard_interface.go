@@ -350,7 +350,7 @@ func (d *typedIRFmtDomain) concrete(t types.Type,origin IRValueID)error{
             !d.pointerNonNil(origin,map[IRValueID]bool{}){
             return fmt.Errorf("typed-ir native fmt possibly nil dynamic pointer method receiver %s is not yet proved",actual.Go)
         }
-        return nil
+        return d.proveFormatterCallback(actual)
     }
     if b,ok:=actual.Go.Underlying().(*types.Basic);ok{
         switch b.Kind(){
