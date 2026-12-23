@@ -12,6 +12,12 @@ import (
 const readAllGoSHA = "3945d328a9072e4f5970b7d4bc0eb834eec29fd22889a1ed9f3fb76ad41c3274"
 
 func (c *Compiler) pinnedIOPath(method string) string {
+	if c.stockExternalUnit != nil {
+		// The external-test loader already matched this physical GOROOT/src
+		// and pinned the source. Do not consult the caller's toolchain or
+		// run another Go process while emitting its native adapters.
+		return filepath.Join(c.root, "io", "io.go")
+	}
 	cmd := exec.Command("go", "env", "GOROOT")
 	cmd.Dir = c.root
 	root, err := cmd.Output()

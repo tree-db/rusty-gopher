@@ -35,7 +35,7 @@ concurrency:
 jobs:
   stock:
     name: Optional / original stock io.TestReadAtLeast
-    if: ${{ (github.event_name == 'pull_request' && github.head_ref == 'coverage/verify-stock-io-original-read-at-least-unit' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_original_read_at_least_unit) }}
+    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'coverage/verify-stock-io-original-read-at-least-unit' || github.head_ref == 'coverage/verify-stock-external-io-toolchain-custody') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_original_read_at_least_unit) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 23
     env:
@@ -123,7 +123,7 @@ jobs:
           printf 'receipt=ready\n' >>"$GITHUB_OUTPUT"
       - name: Qualify unchanged stock io.TestReadAtLeast
         id: qualify_stock_io_original_read_at_least_unit
-        if: ${{ !cancelled() && steps.compiler.outcome == 'success' && steps.archive_preflight.outcome == 'success' && steps.archive_preflight.outputs.receipt == 'ready' && ((github.event_name == 'pull_request' && github.head_ref == 'coverage/verify-stock-io-original-read-at-least-unit' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_original_read_at_least_unit)) }}
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' && steps.archive_preflight.outcome == 'success' && steps.archive_preflight.outputs.receipt == 'ready' && ((github.event_name == 'pull_request' && (github.head_ref == 'coverage/verify-stock-io-original-read-at-least-unit' || github.head_ref == 'coverage/verify-stock-external-io-toolchain-custody') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_original_read_at_least_unit)) }}
         timeout-minutes: 7
         shell: bash
         env:
@@ -153,7 +153,7 @@ jobs:
             "$revision" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/PROVENANCE.txt"
           [[ -d scripts/verify/scanner && ! -L scripts && ! -L scripts/verify && ! -L scripts/verify/scanner ]]
           cat >"$evidence/HELPERS.sha256" <<'PINS'
-          165534bd8826d1f40029a92f1a9b42fdd995e9f5903ed9455876eca4facccc80  scripts/verify/verify-stock-io-original-read-at-least-unit.py
+          a2d09a3f64637c75aee3599a1c0b7d5d379bd961a509c47bdeb21a663e72c3f5  scripts/verify/verify-stock-io-original-read-at-least-unit.py
           0a5fdf5cc0ac7a04d7150faa5c5cc1388a31456a8af373679841dfcc3be9553f  scripts/verify/retain-stock-io-original-read-at-least-unit.py
           3abee2af602852d862bf9a3ec31268668741b43a7e3d47ae48130b89b3612d68  scripts/verify/verify-stock-io-string-reader-seek.py
           c3b72524e9668ea43839bb025afbdd0552ed1c7e9fa42a88a5d97e3d5a3c3b52  scripts/verify/retain-stock-io-string-reader-seek.py
