@@ -20,6 +20,8 @@ type wallStockFlowPlan struct {
 	compare map[*ast.BinaryExpr]bool
 	formatValue map[*ast.CallExpr]map[ast.Expr]bool
 	imports map[*ast.ImportSpec]bool
+	timestampParsing bool
+	timestampFormatting bool
 }
 
 type wallFlowAnalysis struct {
@@ -333,12 +335,24 @@ func (a *wallFlowAnalysis) ordinaryUse(p *Package, x ast.Expr) bool {
 // Check single-result arguments, tuple output boundaries and closed
 // format observations before the individual Time/Location use census.
 func (a *wallFlowAnalysis) checkCall(p *Package, call *ast.CallExpr) bool {
-	if site, ok := a.plan.calls[call]; ok && site.op == "mst" {
-		if !a.c.closedWallMSTErrorUse(p, call, a.parents) {
-			return false
+	if site, ok := a.plan.calls[call]; ok {
+		switch site.op {
+		case "mst":
+			if !a.c.closedWallMSTErrorUse(p, call, a.parents) {
+				return false
+			}
+			site.sealedMST = true
+			a.plan.calls[call] = site
+		case "parse_short_timestamp":
+			if !a.closedWallTimestampLayout(p, call) || !a.closedWallTimestampErrorUse(p, call) {
+				return false
+			}
+			a.plan.timestampParsing = true
+			site.sealedTimestamp = true
+			a.plan.calls[call] = site
+		case "format_rfc3339", "format_rfc3339_nano":
+			a.plan.timestampFormatting = true
 		}
-		site.sealedMST = true
-		a.plan.calls[call] = site
 	}
 	if f, id := wallDirectFunc(p.Info, call.Fun); a.functions[f] {
 		a.directUses[id] = true
@@ -647,7 +661,8 @@ func (a *wallFlowAnalysis) approvedStockSelector(p *Package, x *ast.SelectorExpr
 			return true
 		}
 	case *types.Const:
-		return types.Identical(q.Type(), a.plan.abi.month) || types.Identical(q.Type(), a.plan.abi.weekday)
+		return types.Identical(q.Type(), a.plan.abi.month) || types.Identical(q.Type(), a.plan.abi.weekday) ||
+			a.closedWallTimestampFormatSelector(x, q)
 	}
 	return false
 }
@@ -853,6 +868,13 @@ func (c *Compiler) collectWallStockFlow() {
 	c.wallStockFlow = c.planWallStockFlow()
 	if c.wallStockFlow == nil {
 		fail("closed-wall-calendar-utc", "the selected package graph has a wall time or location use outside this exact representation")
+	}
+	if c.wallStockFlow.timestampFormatting {
+		const goRFC3339Source = "14b2a58fa295cca1a4f99467f5a5059418ed266a2298316124af97ffa014f271"
+		raw, err := os.ReadFile(filepath.Join(root, "src", "time", "format_rfc3339.go"))
+		if err != nil || fmt.Sprintf("%x", sha256.Sum256(raw)) != goRFC3339Source {
+			fail("closed-wall-calendar-utc", "stock source differs: time/format_rfc3339.go")
+		}
 	}
 }
 

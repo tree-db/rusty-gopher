@@ -25,6 +25,7 @@ type wallStockCall struct {
 	args []ast.Expr
 	argTypes []types.Type
 	sealedMST bool
+	sealedTimestamp bool
 }
 
 func newWallStockABI(stock *types.Package) *wallStockABI {
@@ -74,6 +75,9 @@ func (p *wallStockABI) directStockCall(info *types.Info, n *ast.CallExpr) (wallS
 		op, params, results = "unix_local", []types.Type{v, v}, []types.Type{p.stamp}
 	case "FixedZone":
 		op, params, results = "fixed", []types.Type{t, i}, []types.Type{p.location}
+	case "Parse":
+		op = "parse_short_timestamp"
+		params, results = []types.Type{t, t}, []types.Type{p.stamp, types.Universe.Lookup("error").Type()}
 	case "ParseInLocation":
 		if len(n.Args) != 3 {
 			return wallStockCall{}, false
@@ -172,6 +176,23 @@ func (p *wallStockABI) stockMethod(info *types.Info, n *ast.CallExpr) (wallStock
 		op, results = "is_zero", []types.Type{types.Typ[types.Bool]}
 	case "String":
 		op, results = "go_text", []types.Type{t}
+	case "Format":
+		if len(n.Args) != 1 {
+			return wallStockCall{}, false
+		}
+		layout := info.Types[ast.Unparen(n.Args[0])].Value
+		if layout == nil || layout.Kind() != constant.String {
+			return wallStockCall{}, false
+		}
+		switch constant.StringVal(layout) {
+		case "2006-01-02T15:04:05Z07:00":
+			op = "format_rfc3339"
+		case "2006-01-02T15:04:05.999999999Z07:00":
+			op = "format_rfc3339_nano"
+		default:
+			return wallStockCall{}, false
+		}
+		params, results = []types.Type{t}, []types.Type{t}
 	default:
 		return wallStockCall{}, false
 	}
@@ -190,7 +211,7 @@ func (p *wallStockABI) stockMethod(info *types.Info, n *ast.CallExpr) (wallStock
 }
 
 func (e Emitter) renderWallStockCall(p *wallStockABI, site wallStockCall) string {
-	if site.op == "mst" && !site.sealedMST {
+	if site.op == "mst" && !site.sealedMST || site.op == "parse_short_timestamp" && !site.sealedTimestamp {
 		return ""
 	}
 	var text strings.Builder
@@ -216,6 +237,11 @@ func (e Emitter) renderWallStockCall(p *wallStockABI, site wallStockCall) string
 	case "mst":
 		fmt.Fprintf(&text, "let (_rg_wall_result, _rg_wall_mst_detail) = crate::go_wall_calendar::parse_zone_mst(&%s, %s); ", args[1], args[2])
 		fmt.Fprintf(&text, "(_rg_wall_result, match _rg_wall_mst_detail { Some(v) => %s, None => None })", e.newTextError("v"))
+	case "parse_short_timestamp":
+		fmt.Fprintf(&text, "let (_rg_wall_result, _rg_wall_parse_detail) = crate::go_wall_calendar::parse_short_timestamp(&%s, &%s); ", args[0], args[1])
+		fmt.Fprintf(&text, "(_rg_wall_result, match _rg_wall_parse_detail { Some(v) => %s, None => None })", e.newTextError("v"))
+	case "format_rfc3339", "format_rfc3339_nano":
+		fmt.Fprintf(&text, "_rg_wall_recv.format_rfc3339(%t)", site.op == "format_rfc3339_nano")
 	case "utc":
 		text.WriteString("_rg_wall_recv.in_location(crate::go_wall_calendar::Location::utc())")
 	case "equal":
