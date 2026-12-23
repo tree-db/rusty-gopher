@@ -16,6 +16,7 @@ import (
 type nativeOriginalStringsInit struct {
 	original *nativeStockStringsOriginal
 	values   *nativeReplacerCaseValues
+	trim     *nativeStockTrimUnit
 	order    []nativeOriginalStringsInitRow
 	kept     map[*types.Var]*ast.ValueSpec
 	usesRand bool
@@ -47,15 +48,33 @@ type nativeOriginalStringsInitWalk struct {
 }
 
 func (c *Compiler) prepareNativeOriginalStringsInit(src *nativeStockStringsOriginal, values *nativeReplacerCaseValues) (*nativeOriginalStringsInit, error) {
+	return c.prepareNativeOriginalStringsInitRole(src, values, nil)
+}
+
+func (c *Compiler) prepareNativeOriginalStringsTrimInit(q *nativeStockTrimUnit) (*nativeOriginalStringsInit, error) {
+	if q == nil {
+		return nil, fmt.Errorf("requires the exact selected stock trim table")
+	}
+	return c.prepareNativeOriginalStringsInitRole(q.original, nil, q)
+}
+
+func (c *Compiler) prepareNativeOriginalStringsInitRole(src *nativeStockStringsOriginal, values *nativeReplacerCaseValues, trim *nativeStockTrimUnit) (*nativeOriginalStringsInit, error) {
 	if c == nil || src == nil || src.pkg == nil || src.pkg.Info == nil || src.pkg.Type == nil ||
 		src.pkg.ForTest != "strings" || src.stock == nil || src.stock.Path() != "strings" ||
 		src.root == nil || src.root.Body == nil || src.file == nil || len(src.frozen) == 0 ||
-		values == nil || values.pkg != src.pkg || values.table == nil || values.binding == nil ||
-		values.binding.Imported() != src.stock {
+		(values == nil) == (trim == nil) {
 		return nil, fmt.Errorf("requires one authentic external strings initializer schedule")
 	}
+	if values != nil && (values.pkg != src.pkg || values.table == nil || values.binding == nil ||
+		values.binding.Imported() != src.stock) {
+		return nil, fmt.Errorf("requires the original typed Replacer initialization graph")
+	}
+	if trim != nil && (trim.original != src || trim.table == nil || trim.tableLit == nil ||
+		trim.provider == nil || trim.provider.compiler != c || trim.provider.stock != src.stock) {
+		return nil, fmt.Errorf("requires the original typed stock trim initialization graph")
+	}
 	p := src.pkg
-	plan := &nativeOriginalStringsInit{original: src, values: values, kept: make(map[*types.Var]*ast.ValueSpec)}
+	plan := &nativeOriginalStringsInit{original: src, values: values, trim: trim, kept: make(map[*types.Var]*ast.ValueSpec)}
 	w := nativeOriginalStringsInitWalk{plan: plan, pkg: p, stock: src.stock,
 		funcs: make(map[*types.Func]*ast.FuncDecl), sizes: types.SizesFor("gc", "amd64"),
 		ready: make(map[*types.Var]nativeOriginalStringsValue)}
@@ -108,17 +127,26 @@ func (c *Compiler) prepareNativeOriginalStringsInit(src *nativeStockStringsOrigi
 		return nil, fmt.Errorf("incomplete external strings package initializer schedule")
 	}
 	live := make(map[*types.Var]*nativeReplacerConstructedValue)
-	for _, n := range values.constructs {
-		if n == nil {
-			return nil, fmt.Errorf("invalid stock strings constructor ledger")
+	wantLive := make(map[*types.Var]bool)
+	if values != nil {
+		for _, n := range values.constructs {
+			if n == nil {
+				return nil, fmt.Errorf("invalid stock strings constructor ledger")
+			}
+			if n.init == nil {
+				continue
+			}
+			if n.first == nil || scheduled[n.first] == nil || live[n.first] != nil {
+				return nil, fmt.Errorf("ambiguous retained external strings initializer")
+			}
+			live[n.first], wantLive[n.first] = n, true
 		}
-		if n.init == nil {
-			continue
+	} else {
+		s := scheduled[trim.table]
+		if s == nil || len(s.Values) != 1 || trim.tableLit != ast.Unparen(s.Values[0]) {
+			return nil, fmt.Errorf("unproved true ordered initialization of the stock trim table")
 		}
-		if n.first == nil || scheduled[n.first] == nil || live[n.first] != nil {
-			return nil, fmt.Errorf("ambiguous retained external strings initializer")
-		}
-		live[n.first] = n
+		wantLive[trim.table] = true
 	}
 	var leak ast.Node
 	ast.Inspect(src.root.Body, func(n ast.Node) bool {
@@ -129,7 +157,7 @@ func (c *Compiler) prepareNativeOriginalStringsInit(src *nativeStockStringsOrigi
 		if id != nil {
 			switch v := p.Info.Uses[id].(type) {
 			case *types.Var:
-				if vars[v] != nil && live[v] == nil {
+				if vars[v] != nil && !wantLive[v] {
 					leak = id
 				}
 			case *types.Func:
@@ -173,12 +201,16 @@ func (c *Compiler) prepareNativeOriginalStringsInit(src *nativeStockStringsOrigi
 					return nil, externalMathError(arg, "unretained dependency of live Replacer initialization")
 				}
 			}
+		} else if trim != nil && v == trim.table && trim.tableLit != ast.Unparen(i.Rhs) {
+			return nil, externalMathError(i.Rhs, "live stock trim table lost its exact typed literal")
+		}
+		if wantLive[v] {
 			plan.kept[v] = s
 		}
 		w.ready[v] = result
-		plan.order = append(plan.order, nativeOriginalStringsInitRow{v, s, i, n != nil})
+		plan.order = append(plan.order, nativeOriginalStringsInitRow{v, s, i, wantLive[v]})
 	}
-	if len(scheduled) != 0 || len(plan.kept) != len(live) || len(plan.kept) == 0 {
+	if len(scheduled) != 0 || len(plan.kept) != len(wantLive) || len(plan.kept) == 0 {
 		return nil, fmt.Errorf("incomplete retained external strings initializer order")
 	}
 	if plan.usesRand && !pinnedNativeStockMathLeaves(c.heapGoRoot, map[string]nativeStockMathSourcePin{
