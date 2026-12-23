@@ -139,7 +139,11 @@ func (e Emitter) prepareSharedValueJagged(row *concreteSharedScalarSliceValue, d
 	}
 	index, _ := p.Info.Defs[sharedValueIdent(loop.Key)].(*types.Var)
 	element, _ := p.Info.Defs[sharedValueIdent(loop.Value)].(*types.Var)
-	cp := closedMarkerMapExprCall(loop.Body.List[0])
+	stmt, _ := loop.Body.List[0].(*ast.ExprStmt)
+	if stmt == nil {
+		return nil
+	}
+	cp := sharedValueSliceConstructorCall(stmt.X)
 	if index == nil || !types.Identical(index.Type(), types.Typ[types.Int]) || element == nil ||
 		!types.Identical(element.Type(), inner) || cp == nil || cp.Ellipsis.IsValid() ||
 		len(cp.Args) != 2 || listIdent(p.Info, cp.Fun) != types.Universe.Lookup("copy") ||
