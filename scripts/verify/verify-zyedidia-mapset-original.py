@@ -7,11 +7,13 @@ import os
 from pathlib import Path
 import re
 import runpy
+import selectors
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import time
 
 if not __debug__:
     raise SystemExit("qualification requires assertions")
@@ -65,27 +67,85 @@ class UnconfirmedCleanup(Exception):
     pass
 
 
-def execute(evidence, name, args, cwd, env, timeout=90):
-    proc = subprocess.Popen(list(map(str, args)), cwd=cwd, env=env, start_new_session=True,
-                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+def private_session_stopped(proc):
     try:
-        out, err = proc.communicate(timeout=timeout)
+        os.killpg(proc.pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        pass  # An ambiguous observation cannot authorize evidence retention.
+    return False
+
+
+def reap_private_session(proc, name):
+    # Do not drain or collect the pipes here: the failure may be exactly
+    # that a child has exceeded its output budget.
+    deadline = time.monotonic() + 5
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    proc.wait(timeout=max(0, deadline - time.monotonic()))
+    while not private_session_stopped(proc):
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise UnconfirmedCleanup(f"{name}: process group not confirmed stopped")
+        time.sleep(min(left, 0.05))
+
+
+def execute(evidence, name, args, cwd, env, timeout=90):
+    args = list(map(str, args))
+    deadline = time.monotonic() + timeout
+    proc = subprocess.Popen(args, cwd=cwd, env=env, start_new_session=True, bufsize=0,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    buffers = {"stdout": bytearray(), "stderr": bytearray()}
+
+    def remaining():
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise subprocess.TimeoutExpired(args, timeout)
+        return left
+
+    try:
+        with selectors.DefaultSelector() as ready:
+            for label, stream in (("stdout", proc.stdout), ("stderr", proc.stderr)):
+                os.set_blocking(stream.fileno(), False)
+                ready.register(stream, selectors.EVENT_READ, label)
+            while ready.get_map():
+                for key, _ in ready.select(timeout=remaining()):
+                    remaining()
+                    buf = buffers[key.data]
+                    try:
+                        # A one-byte read at the cap distinguishes exact
+                        # cap followed by EOF from an oversized stream.
+                        raw = os.read(key.fd, min(65536, CAP - len(buf) + 1))
+                    except BlockingIOError:
+                        continue
+                    if not raw:
+                        ready.unregister(key.fileobj)
+                    elif len(buf) + len(raw) > CAP:
+                        raise RuntimeError(f"{name}: {key.data} exceeded {CAP} bytes")
+                    else:
+                        buf.extend(raw)
+        proc.wait(timeout=remaining())
     except BaseException:
         try:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            proc.communicate(timeout=5)
+            reap_private_session(proc, name)
         except BaseException as cleanup:
             raise UnconfirmedCleanup(f"{name}: process group not confirmed stopped") from cleanup
         raise
+    finally:
+        proc.stdout.close()
+        proc.stderr.close()
+    # Both pipes may be closed even while a same-group child is still
+    # working. No evidence is safe until the already-reaped session is gone.
+    if not private_session_stopped(proc):
+        raise UnconfirmedCleanup(f"{name}: process group not confirmed stopped")
+    out, err = bytes(buffers["stdout"]), bytes(buffers["stderr"])
     if evidence is not None:
         put(evidence, name + ".exit-status", (str(proc.returncode) + "\n").encode())
-        if len(out) <= CAP and len(err) <= CAP:
-            put(evidence, name + ".stdout", out)
-            put(evidence, name + ".stderr", err)
-    assert len(out) <= CAP and len(err) <= CAP, f"{name}: unexpectedly oversized stream"
+        put(evidence, name + ".stdout", out)
+        put(evidence, name + ".stderr", err)
     if proc.returncode:
         raise RuntimeError(f"{name}: exit {proc.returncode}, {err.decode(errors='replace')[:1500]}")
     return out, err
