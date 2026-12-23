@@ -351,6 +351,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("compiler", type=Path)
     p.add_argument("evidence", type=Path)
+    p.add_argument("--authored-only", action="store_true",
+                   help="replay the authored registry differential without loading or claiming original Bug191")
     opts = p.parse_args()
     cli, evidence = opts.compiler.resolve(strict=True), opts.evidence.absolute()
     assert cli.is_file() and os.access(cli, os.X_OK)
@@ -373,27 +375,32 @@ def main():
         assert os.environ.get("GITHUB_SHA", rev) == rev
         with cli.open("rb") as handle:
             compiler = hashlib.file_digest(handle, "sha256").hexdigest()
-        record(evidence / "provenance.json", {"commit": rev, "tree": tree, "compiler_sha256": compiler,
-               "go_source_revision": REVISION, "go": "go1.26.3/linux/amd64/v1", "rust": "1.93.1",
-               "stock_sources": STOCK, "stock_stderr_bytes": 0, "testdir_harness_sha256": HARNESS_SHA,
-               "fixed_cohort_credit": False})
+        provenance = {"commit": rev, "tree": tree, "compiler_sha256": compiler,
+                      "go_source_revision": REVISION, "go": "go1.26.3/linux/amd64/v1", "rust": "1.93.1",
+                      "fixed_cohort_credit": False,
+                      "scope": "authored eager registry only" if opts.authored_only else
+                               "unchanged Bug191 and separate authored eager registry"}
+        if not opts.authored_only:
+            provenance.update(stock_sources=STOCK, stock_stderr_bytes=0, testdir_harness_sha256=HARNESS_SHA)
+        record(evidence / "provenance.json", provenance)
         assert cap.run([go, "version"], work, host, evidence / "go-version") == (b"go version go1.26.3 linux/amd64\n", b"")
-        goroot, err = cap.run([go, "env", "GOROOT"], work, host, evidence / "go-root")
-        assert not err
-        root = Path(goroot.decode().strip()).resolve(strict=True)
-        assert pin_input(root / HARNESS, HARNESS_SHA)
-        raw = frozen_inputs(cap, root, evidence)
-        for name in ("LICENSE", "PATENTS"):
-            cap.keep(evidence / (name + "-Go"), pin_input(root / name, support["PINS"][name]))
+        if not opts.authored_only:
+            goroot, err = cap.run([go, "env", "GOROOT"], work, host, evidence / "go-root")
+            assert not err
+            root = Path(goroot.decode().strip()).resolve(strict=True)
+            assert pin_input(root / HARNESS, HARNESS_SHA)
+            raw = frozen_inputs(cap, root, evidence)
+            for name in ("LICENSE", "PATENTS"):
+                cap.keep(evidence / (name + "-Go"), pin_input(root / name, support["PINS"][name]))
 
-        native, err = cap.run([go, "test", "-p", "1", "-count=1", "-json", "cmd/internal/testdir",
-                               "-run", r"^Test$/^fixedbugs$/^bug191\.go$"],
-                              root / "src", host, evidence / "official")
-        case = "Test/fixedbugs/bug191.go"
-        events = [json.loads(row) for row in native.splitlines()]
-        assert not err and all(x["Package"] == "cmd/internal/testdir" and x["Action"] not in ("fail", "skip") for x in events)
-        assert [x.get("Test") for x in events if x["Action"] == "run"] == ["Test", case]
-        assert [x.get("Test") for x in events if x["Action"] == "pass"] == [case, "Test", None]
+            native, err = cap.run([go, "test", "-p", "1", "-count=1", "-json", "cmd/internal/testdir",
+                                   "-run", r"^Test$/^fixedbugs$/^bug191\.go$"],
+                                  root / "src", host, evidence / "official")
+            case = "Test/fixedbugs/bug191.go"
+            events = [json.loads(row) for row in native.splitlines()]
+            assert not err and all(x["Package"] == "cmd/internal/testdir" and x["Action"] not in ("fail", "skip") for x in events)
+            assert [x.get("Test") for x in events if x["Action"] == "run"] == ["Test", case]
+            assert [x.get("Test") for x in events if x["Action"] == "pass"] == [case, "Test", None]
 
         provider = host | {k: os.environ[k] for k in ("RUSTUP_HOME", "RUSTUP_TOOLCHAIN") if k in os.environ}
         provider.setdefault("RUSTUP_TOOLCHAIN", "1.93.1")
@@ -415,7 +422,8 @@ def main():
         for tool in ("cargo", "rustc"):
             ver, err = cap.run([tool, "--version"], work, rust, evidence / f"{tool}-version")
             assert not err and ver.split()[1] == b"1.93.1"
-        qualify(cap, work, evidence, cli, go, root, host | {"GO111MODULE": "off"}, rust, direct, raw)
+        if not opts.authored_only:
+            qualify(cap, work, evidence, cli, go, root, host | {"GO111MODULE": "off"}, rust, direct, raw)
         qualify_aggregate_control(cap, work, evidence, cli, go, host, rust, direct)
 
 

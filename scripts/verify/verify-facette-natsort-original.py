@@ -307,6 +307,144 @@ def verify_authored(proof, cli, go, work, host, rust, direct, evidence):
         })
 
 
+# Authored native oracle and private Rust observer only. The latter links
+# exactly the two generated files already used by the unchanged package.
+# Hex argv lets both binaries receive identical runtime bytes, including FF.
+ATOI_CASES = (
+    (b"+00000042", 42, b""),
+    (b"-9223372036854775808", -(1 << 63), b""),
+    (b"9223372036854775807", (1 << 63) - 1, b""),
+    (b"0" * 70 + b"42", 42, b""),
+    (b"9223372036854775808", (1 << 63) - 1, b"value out of range"),
+    (b"-9223372036854775809", -(1 << 63), b"value out of range"),
+    (b"9223372036854775808x", 0, b"invalid syntax"),
+    (b"18446744073709551616x", (1 << 63) - 1, b"value out of range"),
+    (b"1844674407370955161x", 0, b"invalid syntax"),
+    (b"-", 0, b"invalid syntax"),
+    (b"12\xff", 0, b"invalid syntax"),
+)
+ATOI_GO = br'''package main
+
+import (
+	"encoding/hex"
+	"fmt"
+	"os"
+	"strconv"
+)
+
+func main() {
+	for _, h := range os.Args[1:] {
+		raw, decodeError := hex.DecodeString(h)
+		if decodeError != nil {
+			os.Exit(2)
+		}
+		n, err := strconv.Atoi(string(raw))
+		var message string
+		if err != nil {
+			message = err.Error()
+		}
+		fmt.Printf("%d %t %x\n", n, err != nil, message)
+	}
+}
+'''
+ATOI_RUST = br'''mod go_atoi;
+mod go_string;
+
+fn main() {
+    for arg in std::env::args().skip(1) {
+        let raw = arg.as_bytes().chunks_exact(2).map(|p| {
+            let a = char::from(p[0]).to_digit(16).expect("hex proof argument");
+            let b = char::from(p[1]).to_digit(16).expect("hex proof argument");
+            ((a << 4) | b) as u8
+        }).collect::<Vec<_>>();
+        let (value, error) = go_atoi::parse(go_string::Str::new(&raw));
+        print!("{value} {} ", error.is_some());
+        if let Some(message) = error {
+            for byte in message.bytes() {
+                print!("{byte:02x}");
+            }
+        }
+        println!();
+    }
+}
+'''
+
+
+def verify_atoi(proof, go, work, host, rust, direct, evidence, stock_archive, stock):
+    evidence.mkdir(mode=0o700)
+    headers = {("src", n + ".rs") for n in ("go_atoi", "go_string")}
+    source = {name: stock[name] for name in headers}
+    assert b"pub(crate) fn parse(" in source[("src", "go_atoi.rs")]
+    assert all(len(data) <= 64 * 1024 for data in source.values())
+    source[("src", "probe.rs")] = ATOI_RUST
+    archive = evidence / "linked-inputs"
+    archive_project(archive, source)
+    args = [raw.hex() for raw, _, _ in ATOI_CASES]
+    record(evidence / "provenance.json", {
+        "scope": "authored Atoi parser observer; no change to public error admission or original test credit",
+        "input_hex_argv": args, "native_source_sha256": sha(ATOI_GO),
+        "rust_inputs": {"/".join(name): sha(data) for name, data in sorted(source.items())},
+        "emitted_stock_inputs": ["/".join(name) for name in sorted(headers)],
+    })
+    go_source, native = work / "atoi-oracle.go", work / "atoi-oracle"
+    proof.keep(evidence / "oracle.go.source", ATOI_GO)
+    proof.keep(go_source, ATOI_GO)
+    proof.run([go, "build", "-p", "2", GO_GC, "-buildvcs=false", "-o", native, go_source],
+              work, host, evidence / "go-build")
+    go_out, go_err = proof.run([native, *args], work, direct, evidence / "go-runtime")
+    assert not go_err and pin_input(go_source) == ATOI_GO
+    lines = go_out.splitlines()
+    assert len(lines) == len(ATOI_CASES) and go_out.endswith(b"\n")
+    for line, (_, value, kind) in zip(lines, ATOI_CASES):
+        number, present, message = line.decode("ascii").split(" ", 2)
+        assert int(number) == value and present == str(bool(kind)).lower()
+        raw_message = bytes.fromhex(message)
+        if kind:
+            assert raw_message.startswith(b"strconv.Atoi: parsing ") and raw_message.endswith(b": " + kind)
+        else:
+            assert raw_message == b""
+    native.unlink()
+
+    def escape(p):
+        return str(p).replace("\\", "\\\\").replace(" ", "\\ ")
+
+    for mode, opt in (("debug", "0"), ("release", "3")):
+        result = evidence / mode
+        result.mkdir(mode=0o700)
+        crate, exe, dep = (work / f"atoi-{mode}{suffix}" for suffix in ("-inputs", "-probe", ".d"))
+        archive_project(crate, source)
+        assert not os.path.lexists(exe) and not os.path.lexists(dep)
+
+        def stable():
+            assert read_project(archive) == read_project(crate) == source
+            current = read_project(stock_archive)
+            assert all(current[name] == stock[name] for name in headers)
+
+        stable()
+        try:
+            debug = "yes" if mode == "debug" else "no"
+            proof.run(["rustc", "--edition=2021", "--crate-name", "atoi_probe",
+                       "-C", "opt-level=" + opt, "-C", "debug-assertions=" + debug,
+                       f"--emit=link={exe},dep-info={dep}", "src/probe.rs"],
+                      crate, rust, result / "rustc")
+            assert exe.is_file() and exe.resolve(strict=True) == exe and os.access(exe, os.X_OK)
+            raw = read_deps(dep)
+            proof.keep(result / "rustc-dep-info.txt", raw)
+            prefix = escape(exe) + ": "
+            [items] = [line[len(prefix):] for line in raw.decode().splitlines() if line.startswith(prefix)]
+            tokens = re.findall(r"(?:\\[^\r\n]|[^\\\s])+", items)
+            expected = {escape(p): parts for parts in source for p in (Path(*parts), crate.joinpath(*parts))}
+            assert " ".join(tokens) == items and len(tokens) == len(source) and all(t in expected for t in tokens)
+            assert {expected[t] for t in tokens} == set(source)
+            assert proof.run([exe, *args], work, direct, result / "rust-runtime") == (go_out, go_err)
+        finally:
+            stable()
+        record(result / "receipt.json", {
+            "profile": mode, "actual_rustc_dep_info_sha256": sha(raw), "byte_rows": len(args),
+            "exact_native_streams": True, "go_absent": True, "exit_status": 0,
+        })
+
+
 def rust_tools(capture, work, evidence, env):
     provider = env | {k: os.environ[k] for k in ("RUSTUP_HOME", "RUSTUP_TOOLCHAIN") if k in os.environ}
     provider.setdefault("RUSTUP_TOOLCHAIN", "1.93.1")
@@ -447,6 +585,7 @@ def main():
 
 
         verify_authored(proof, cli, go, work, host, rust, direct, evidence / "authored-regexp-runs")
+        verify_atoi(proof, go, work, host, rust, direct, evidence / "authored-atoi", archive, snapshot)
 
 
 if __name__ == "__main__":

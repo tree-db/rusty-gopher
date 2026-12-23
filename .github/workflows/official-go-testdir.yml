@@ -2,8 +2,9 @@ name: Official Go testdir coverage
 on:
   pull_request:
     paths:
-      - '.github/actions/toolchain/action.yml'
+      - '.github/actions/toolchain/**'
       - 'go.mod'
+      - 'go.sum'
       - 'cli.go'
       - 'audits/go-testdir-run/**'
       - 'audits/official-go/cohorts/value-semantics.*'
@@ -142,6 +143,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
+          fetch-depth: 2 # compare the authenticated PR merge with its first parent for the eager scope
           persist-credentials: false
       - uses: ./.github/actions/toolchain
       - name: Replay the fixed Go source manifests
@@ -1654,41 +1656,65 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-      - name: Qualify unchanged Bug191 startup and a separate eager aggregate witness
+      - name: Qualify authored eager startup and opt-in unchanged Bug191
         id: qualify_official_bug191_rundir
-        if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.stock_bug191_init) || (github.event_name == 'pull_request' && (github.head_ref == 'coverage/official-bug191-explicit-scalar-init' || github.head_ref == 'coverage/qualify-original-natsort-and-higherorder') && github.event.pull_request.head.repo.full_name == github.repository)) }}
+        if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.stock_bug191_init)) }}
+        env:
+          INCLUDE_STOCK_BUG191: ${{ (github.event_name == 'workflow_dispatch' && inputs.stock_bug191_init) || (github.event_name == 'pull_request' && (github.head_ref == 'coverage/official-bug191-explicit-scalar-init' || github.head_ref == 'coverage/qualify-original-natsort-and-higherorder') && github.event.pull_request.head.repo.full_name == github.repository) }}
         timeout-minutes: 5
         shell: bash
         run: |
           set -euo pipefail
           evidence="$RUNNER_TEMP/official-stock-bug191-rundir"
           compiler="$RUNNER_TEMP/go2rust"
-          mkdir -m 700 -- "$evidence"
           revision="$(git --no-replace-objects rev-parse HEAD)"
           tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
           [[ "$revision" == "$GITHUB_SHA" ]]
+          scope=(--authored-only)
+          archive_name=official-eager-registry-authored
+          if [[ "$INCLUDE_STOCK_BUG191" == true ]]; then
+            scope=()
+            archive_name=official-stock-bug191-rundir
+          else
+            # Check the actual PR merge's runtime delta, not its branch
+            # name or a guessed diff. An unrelated edit needs no replay.
+            base="$(git --no-replace-objects rev-parse --verify 'HEAD^1')"
+            changed=0
+            git --no-replace-objects diff --quiet --no-ext-diff --no-textconv "$base" HEAD -- \
+              internal/compiler cli.go go.mod go.sum .github/actions/toolchain \
+              .github/workflows/official-go-testdir.yml scripts/verify/verify-official-bug191-rundir.py \
+              scripts/verify/verify-stock-immediate-fresh-receiver.py scripts/verify/verify-gbe-original-builtins.py \
+              scripts/verify/verify-stock-slices-index.py scripts/verify/verify-zero-channel.py || changed=$?
+            if (( changed == 0 )); then
+              printf '%s\n' 'No change to the compiler, runtime, toolchain, or this proof.'
+              exit 0
+            fi
+            if (( changed != 1 )); then exit "$changed"; fi
+          fi
+          printf 'archive_name=%s\n' "$archive_name" >>"$GITHUB_OUTPUT"
+          mkdir -m 700 -- "$evidence"
           compiler_sha=unavailable
           if [[ -f "$compiler" && -x "$compiler" && ! -L "$compiler" ]]; then
             compiler_sha="$(sha256sum -- "$compiler" | cut -d' ' -f1)"
           fi
-          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\n' \
-            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" >"$evidence/provenance.txt"
-          printf '%s  %s\n' 'eead9ef00df295e6c84719d577393a6cdaaba7504a83bf9eee358d2b22f027e7' 'scripts/verify/verify-official-bug191-rundir.py' | sha256sum --strict --check
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\ninclude_stock_bug191=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" "$INCLUDE_STOCK_BUG191" >"$evidence/provenance.txt"
+          printf '%s  %s\n' '03ab52e824408f8a7b6ac9b1e96583c4408b9b914e6586c284a7f234340fc78b' 'scripts/verify/verify-official-bug191-rundir.py' | sha256sum --strict --check
           rc=0
           if [[ "$compiler_sha" != unavailable ]]; then
             timeout --signal=TERM --kill-after=5s 240s python3 -IB \
-              scripts/verify/verify-official-bug191-rundir.py "$compiler" "$evidence/replay" || rc=$?
+              scripts/verify/verify-official-bug191-rundir.py "$compiler" "$evidence/replay" "${scope[@]}" || rc=$?
           else
-            printf '%s\n' 'Official compiler unavailable; no bug191 replay attempted.' >"$evidence/blocked.txt"
+            printf '%s\n' 'Official compiler unavailable; no eager startup replay attempted.' >"$evidence/blocked.txt"
             rc=1
           fi
           printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
           exit "$rc"
-      - name: Archive bounded original Bug191 startup receipts
-        if: ${{ !cancelled() && (steps.qualify_official_bug191_rundir.outcome == 'success' || steps.qualify_official_bug191_rundir.outcome == 'failure') }}
+      - name: Archive bounded eager startup receipts and any original Bug191
+        if: ${{ !cancelled() && steps.qualify_official_bug191_rundir.outputs.archive_name != '' && (steps.qualify_official_bug191_rundir.outcome == 'success' || steps.qualify_official_bug191_rundir.outcome == 'failure') }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: official-stock-bug191-rundir-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          name: ${{ steps.qualify_official_bug191_rundir.outputs.archive_name }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/official-stock-bug191-rundir/
           retention-days: 14
           if-no-files-found: error
