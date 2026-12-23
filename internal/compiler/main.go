@@ -202,6 +202,7 @@ type Compiler struct {
 	pushSeqListedPackages map[string][]GoPackage
 	openScalarUnstable map[*types.Var]bool
 	recursiveRecords map[*types.Named]*recursiveRecordShape
+	recursiveIntExample *recursiveIntExample
 	recursiveScalarAny bool
 	sealedNominal *sealedNominalPlan
 	ordinaryAnyPackages map[*types.Package]bool
@@ -6111,6 +6112,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		name := e.c.readableName(fn, f.Name.Name)
 		return "#[test]\nfn " + name + "() {\n" + e.wallFixturePrelude() + wrapGoExampleBody(q.rust(), e.c.testExamples[fn]) + "}\n", false
 	}
+	if q := e.c.recursiveIntExample; e.test && q != nil && q.root == f && q.p == e.p {
+		return "#[test]\nfn " + e.c.readableName(fn, f.Name.Name) + "() {\n" +
+			q.emitRoot(e, e.c.testExamples[fn]) + "}\n", false
+	}
 	if q := e.c.examplePipes[fn]; e.test && q != nil {
 		name := e.c.readableName(fn, f.Name.Name)
 		return "#[test]\nfn " + name + "() {\n" + e.wallFixturePrelude() + e.emitExamplePipe(q, e.c.testExamples[fn]) + "}\n", false
@@ -6705,6 +6710,7 @@ func (c *Compiler) emit() {
 	c.collectLexicalTestByteRecords()
 	c.collectBenchmarks()
 	c.collectTestExamples()
+	c.collectRecursiveIntExamples()
 	c.collectNativeStockExpExample()
 	c.collectWallStockFlow()
 	c.collectClosedEmbeddedBuilders()
@@ -6804,7 +6810,7 @@ func (c *Compiler) emit() {
 		top.WriteString("pub mod go_public_generic;\n")
 		c.files["src/go_public_generic.rs"] = []byte(goOpenScalarGenericRuntime)
 	}
-	if len(c.recursiveRecords) != 0 {
+	if len(c.recursiveRecords) != 0 || c.recursiveIntExample != nil {
 		top.WriteString("pub mod go_recursive_record;\n")
 		c.files["src/go_recursive_record.rs"] = recursiveRecordRuntime
 		if c.recursiveScalarAny {
@@ -6923,6 +6929,17 @@ func (c *Compiler) emit() {
 					}
 					if c.scopedIntYield != nil && c.scopedIntYield.declarations[d] != nil {
 						continue
+					}
+					if q := c.recursiveIntExample; q != nil && q.impl == p {
+						if code := q.bodies[d]; code != "" {
+							body.WriteString("#[cfg(test)]\n" + code)
+							if d == q.ctor {
+								testInternalNames = append(testInternalNames, q.ctorSymbol)
+								specLedger = append(specLedger, &genericSpec{Package: p.ImportPath, Function: d.Name.Name,
+									TypeArgs: []string{"int"}, Symbol: q.ctorSymbol, TestOnly: true})
+							}
+							continue
+						}
 					}
 					if c.linkedIntList != nil && c.linkedIntList.methods[d] {
 						continue
@@ -7130,6 +7147,23 @@ func (c *Compiler) emit() {
 							if plan := c.boundedSignalFieldPlan; plan != nil && a == plan.record {
 								body.WriteString(plan.recordRust())
 								continue
+							}
+							if q := c.recursiveIntExample; q != nil && q.impl == p {
+								if node, owned := q.records[a]; owned {
+									family := q.family
+									symbol, record := family.ownerSymbol, family.owner.named
+									var code string
+									if node {
+										symbol, record = family.nodeSymbol, family.node.runtime.named
+										code = e.recursiveRecordRustSymbol(a, family.node.runtime, symbol)
+									} else {
+										code = e.recursiveScalarOwnerDecl(a, family.owner, symbol, family.nodeSymbol)
+									}
+									body.WriteString("#[cfg(test)]\n" + code)
+									testInternalNames = append(testInternalNames, symbol)
+									recordLedger = append(recordLedger, &recordInstance{p.ImportPath, a.Name.Name, []string{"int"}, symbol, true, record.Underlying().(*types.Struct)})
+									continue
+								}
 							}
 							if c.linkedIntList != nil && c.linkedIntList.decls[a] {
 								continue

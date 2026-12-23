@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/stock-io-read-at-least-data-error-original.yml'
       - '.github/actions/toolchain/**'
+      - 'internal/compiler/main.go'
       - 'internal/compiler/read_at_least.go'
       - 'internal/compiler/reader_io.go'
       - 'internal/compiler/stream_std.go'
@@ -65,9 +66,113 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Select relevant original and authored verification
+        id: scope
+        timeout-minutes: 1
+        shell: bash
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          python3 -IB - <<'PY'
+          import os
+          import re
+          import subprocess
+          
+          MAIN = "internal/compiler/main.go"
+          IDENTITY = "scripts/verify/verify-stock-io-read-at-least-error-identity.py"
+          GIT = ["git", "--no-replace-objects"]
+          HOOK = re.compile(rb"\bstockReadData(?:Type|Record|Expr|Statement|Receiver)\b")
+          
+          
+          def capture(*args):
+              return subprocess.check_output(GIT + list(args), timeout=10)
+          
+          
+          def changed(base, head, *paths):
+              rc = subprocess.run(GIT + [
+                  "diff", "--no-ext-diff", "--no-textconv", "--quiet", base, head, "--", *paths,
+              ], timeout=10).returncode
+              if rc not in (0, 1):
+                  raise SystemExit("cannot compare exact scoped proof paths")
+              return rc == 1
+          
+          
+          def hooks(commit):
+              spec = f"{commit}:{MAIN}"
+              row = capture("ls-tree", commit, "--", MAIN)
+              if not re.fullmatch(rb"100644 blob [0-9a-f]{40}\tinternal/compiler/main\.go\n", row):
+                  raise SystemExit("missing physical Main source in exact comparison")
+              size = int(capture("cat-file", "-s", spec))
+              if not 0 < size <= 2 * 1024 * 1024:
+                  raise SystemExit("Main source is outside the bounded comparison")
+              raw = capture("cat-file", "blob", spec)
+              if len(raw) != size:
+                  raise SystemExit("incomplete Main source")
+              lines = raw.splitlines()
+              owner = b""
+              result = []
+              for i, line in enumerate(lines):
+                  if line.startswith(b"func "):
+                      owner = line
+                  if not HOOK.search(line):
+                      continue
+                  indent = re.match(rb"[ \t]*", line).group()
+                  end = i + 1
+                  while end < len(lines) and lines[end].startswith((indent + b"\t", indent + b" ")):
+                      end += 1
+                  # Include the complete directly owned branch and its immediate
+                  # fallback. This is not a proof about every indirect Main effect.
+                  result.append((owner, tuple(lines[i:end + 1])))
+              return result
+          
+          
+          event = os.environ["GITHUB_EVENT_NAME"]
+          branch = os.environ.get("GITHUB_HEAD_REF", "")
+          if event == "workflow_dispatch" or branch == "coverage/qualify-original-stock-io-read-at-least-data-error":
+              positive = identity = True
+          else:
+              base, head = os.environ["PR_BASE_SHA"], os.environ["GITHUB_SHA"]
+              if event != "pull_request" or not all(re.fullmatch(r"[a-f0-9]{40}", c) for c in (base, head)):
+                  raise SystemExit("expected the exact same-repo pull-request merge inputs")
+              if capture("rev-parse", "HEAD").strip().decode("ascii") != head or \
+                 capture("rev-parse", "HEAD^1").strip().decode("ascii") != base:
+                  raise SystemExit("checkout or first parent differs from the event")
+              identity = changed(base, head, IDENTITY)
+              positive = identity or changed(
+                  base, head,
+                  ".github/workflows/stock-io-read-at-least-data-error-original.yml",
+                  ":(glob).github/actions/toolchain/**",
+                  "internal/compiler/read_at_least.go",
+                  "internal/compiler/reader_io.go",
+                  "internal/compiler/stream_std.go",
+                  "internal/compiler/mixed_stock_archive.go",
+                  "internal/compiler/stock_external_io_unit.go",
+                  "internal/compiler/stock_external_read_writer.go",
+                  "internal/compiler/stock_external_read_data_error.go",
+                  "internal/compiler/stock_external_read_data_error_emit.go",
+                  "cli.go", "go.mod", "oracle/entry-file/LICENSE-Go-Website",
+                  "scripts/verify/verify-stock-io-copy-original-units.py",
+                  "scripts/verify/verify-stock-io-original-read-at-least-unit.py",
+                  "scripts/verify/verify-stock-io-string-reader-seek.py",
+                  "scripts/verify/retain-stock-io-string-reader-seek.py",
+                  "scripts/verify/verify-buffruneio-original.py",
+                  "scripts/verify/verify-stock-io-tee-reader.py",
+                  "scripts/verify/verify-stock-io-section-reader-copy.py",
+                  "scripts/verify/verify-stock-slices-index.py",
+                  "scripts/verify/verify-gbe-original-builtins.py",
+                  "scripts/verify/scanner/verify.py",
+                  "scripts/verify/verify-zero-channel.py",
+              ) or (changed(base, head, MAIN) and hooks(base) != hooks(head))
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as out:
+              out.write(f"positive={str(positive).lower()}\nidentity={str(identity).lower()}\n")
+          PY
       - uses: ./.github/actions/toolchain
+        if: ${{ steps.scope.outputs.positive == 'true' }}
       - name: Build this checkout's translator once
         id: compiler
+        if: ${{ steps.scope.outputs.positive == 'true' }}
         timeout-minutes: 4
         shell: bash
         run: |
@@ -77,6 +182,7 @@ jobs:
           printf 'sha256=%s\n' "$(sha256sum -- "$output" | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
       - name: Qualify the unchanged stock io.TestReadAtLeastWithDataAndEOF and io.TestReadAtLeastWithDataAndError
         id: replay
+        if: ${{ steps.scope.outputs.positive == 'true' && steps.compiler.outcome == 'success' }}
         timeout-minutes: 8
         shell: bash
         env:
@@ -164,7 +270,7 @@ jobs:
           retention-days: 14
       - name: Compare one authored same-message error identity failure in Go and Rust debug/release
         id: diagnostics
-        if: ${{ !cancelled() && steps.replay.outcome == 'success' && steps.freeze.outcome == 'success' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'coverage/qualify-original-stock-io-read-at-least-data-error') || (github.event_name == 'workflow_dispatch' && inputs.original_stock_io_read_at_least_data_error)) }}
+        if: ${{ !cancelled() && steps.replay.outcome == 'success' && steps.freeze.outcome == 'success' && steps.scope.outputs.identity == 'true' }}
         timeout-minutes: 10
         shell: bash
         env:
