@@ -703,6 +703,7 @@ type Compiler struct {
 	usesMapEqual, usesMapDisplay    bool
 	mapsEqualCalls, mapPrints       map[*ast.CallExpr]*plainSlicePrintScope
 	exampleMapsEqualCalls           map[*ast.CallExpr]*plainSlicePrintScope
+	exampleSortedMapSequences, exampleSortedMapSequencePrints map[*ast.CallExpr]*nativeExampleSortedMapSequence
 	mapsDeleteFuncCalls            map[*ast.CallExpr]*mapDeleteFuncPlan
 	mapsDeleteExamplePrints        map[*ast.CallExpr]bool
 	usesMapsDeleteFunc             bool
@@ -3810,6 +3811,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if code := e.emitDynamicDecimalAtoiCall(n); code != "" {
 			return code
 		}
+		if code := e.emitExampleSortedMapSequence(n); code != "" {
+			return code
+		}
 		if code, ok := e.emitClosedGenericMapKeysCall(n); ok {
 			return code
 		}
@@ -4491,6 +4495,10 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 					var args []string
 					for _, arg := range n.Args {
 						t := info.TypeOf(arg)
+						if code := e.exampleSortedMapStringPrint(n, arg); code != "" {
+							args = append(args, code)
+							continue
+						}
 						if e.example && e.c.pkgs["fmt"] == nil && types.Identical(t, types.NewSlice(types.Typ[types.Int])) {
 							if len(n.Args) != 1 {
 								e.reject(arg, "Example stdout integer slice requires a single fmt.Println argument")
@@ -7167,6 +7175,7 @@ func (c *Compiler) emit() {
 	c.collectStockByteReplacerExample()
 	c.collectStockOSExpand()
 	c.collectExampleMapsEqual()
+	c.collectExampleSortedMapSequences()
 	c.collectScalarPointerTestRows()
 	c.collectOrderedIntSliceIndexCalls()
 	c.collectOrderedIntSliceExtremeCalls()
