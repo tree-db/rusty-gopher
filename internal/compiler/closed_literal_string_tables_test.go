@@ -296,6 +296,7 @@ func related() string { return copyText(through(3)) }
 	checkClosedLiteralMapOperandOrders(t)
 	checkClosedLiteralEscapedOrder(t)
 	checkClosedLiteralFormalIndexOrder(t)
+	checkClosedLiteralByteCapacity(t)
 }
 
 // Run the actual IndexExpr emitter with no broad fence trigger. The only
@@ -456,3 +457,49 @@ func siblings(k byte) string { return combine(codes[k], label()) }
 		t.Fatal("an inactive closed ABI must not obtain the map exception")
 	}
 }
+
+func checkClosedLiteralByteCapacity(t *testing.T) {
+	t.Helper()
+	// All operations in the input are ordinary and in bounds. The
+	// returned view retains a header, while len consumes bytes only.
+	fs,p:=checkedLiteralTablePackage(t, `package example
+var rows=[]string{"Jan","Feb"}
+func scan(choices []string) string { return choices[0] }
+func lookup() string { return scan(rows) }
+func count(s string) int { return len([]byte(s)) }
+func window() []byte { return []byte("ordinary")[:2] }
+`)
+	c:=&Compiler{fs:fs,pkgs:map[string]*Package{p.ImportPath:p}}
+	window:=p.Files[0].Decls[4].(*ast.FuncDecl).Body.List[0].(*ast.ReturnStmt).Results[0].(*ast.SliceExpr)
+	call:=window.X.(*ast.CallExpr)
+	arg:=call.Args[0]
+	actual:=p.Info.Types[arg]
+	if actual.Value==nil || c.unmodeledStringByteCapacity(p,call) {
+		t.Fatal("literal-byte conversion must have exact capacity before varying metadata")
+	}
+	// Vary only the known-value fact, not source, slice bounds or
+	// helper outputs. Do not render or run this synthetic control.
+	dynamic:=actual
+	dynamic.Value=nil
+	p.Info.Types[arg]=dynamic
+	if !c.unmodeledStringByteCapacity(p,call) || c.plannedFrontendFeatureFor(plannedByteCapacity,nil)!=nil {
+		t.Fatal("expected an unmodeled conversion and no graph-wide capacity guard before table admission")
+	}
+	c.checkDynamicByteCapacity() // preexisting fallback: no explicit cap()
+	c.collectClosedLiteralStringTables()
+	plan:=c.closedLiteralStringTables[p]
+	if plan==nil || len(plan.arguments)!=1 {
+		t.Fatal("the new readonly table forwarding site was not actually admitted")
+	}
+	var failure any
+	func(){
+		defer func(){failure=recover()}()
+		c.checkDynamicByteCapacity()
+	}()
+	if rejected,ok:=failure.(Reject); !ok || !strings.Contains(fmt.Sprint(rejected),"unmodeled slice capacity in a graph using closed package string tables") {
+		t.Fatalf("admitted table graph failed to select the existing byte-capacity fence: %v",failure)
+	}
+	p.Info.Types[arg]=actual
+	c.checkDynamicByteCapacity() // exact literal plus the contents-only length call
+}
+

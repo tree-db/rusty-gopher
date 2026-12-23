@@ -200,6 +200,14 @@ var plannedFrontendFeatures = [...]plannedFrontendFeature{
 			return len(c.ordinaryAnyCollectionPackages) != 0
 		},
 	},
+	{
+		label:        "closed package string tables",
+		checks:       plannedByteCapacity,
+		capacityRank: 25,
+		active: func(c *Compiler, _ plannedFrontendCheck, _ *Package) bool {
+			return len(c.closedLiteralStringTables) != 0
+		},
+	},
 }
 
 func (c *Compiler) plannedFrontendFeatureFor(check plannedFrontendCheck, p *Package) *plannedFrontendFeature {
