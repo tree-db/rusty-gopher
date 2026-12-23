@@ -273,9 +273,15 @@ def replay(comp, donor, evidence):
             put(evidence / "external-notices", leaf, raw)
         assert all((source / name).read_bytes() == raw for name, raw in src.items())
         archive_project(evidence/"generated", frozen)
-        # Remove only verifier-owned scratch copies, never the original
-        # checkout. Go was needed for metadata/translation only.
-        for directory in (source, generated, modcache, wrk/"go-cache"):
+        # Go extracts modules into read-only directories. The pinned Go
+        # clean command knows how to remove those; scope it to this private
+        # cache without altering the real checkout or the module inputs.
+        assert modcache.is_dir() and modcache.resolve(strict=True) == wrk/"module-cache"
+        assert env["GOMODCACHE"] == str(modcache)
+        cleaned, err = command("clear-private-module-cache", ["go", "clean", "-modcache"], clean, env, timeout=25)
+        assert not cleaned and not err and not os.path.lexists(modcache)
+        # Remove the remaining verifier-owned Go inputs before either Rust build.
+        for directory in (source, generated, wrk/"go-cache"):
             shutil.rmtree(directory)
         rust_rows = {}
         for profile in ("debug", "release"):
