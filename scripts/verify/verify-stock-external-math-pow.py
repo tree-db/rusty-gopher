@@ -37,6 +37,17 @@ SCOPES = {
         "adapters":{"math.Copysign","math.Nextafter"},
         "helpers":("g_alike","g_close","g_tolerance"),"leaves":BASE["RUNTIMES"],
     },
+    "TestGamma": {
+        "tables": [("vf",10,1),("gamma",10,1),("vfgamma",71,2)],
+        "rows": {"ordinary":10,"special":71},
+        "operation":"Gamma","calls":2,"peers":0,"float_formats":6,
+        "adapters":{"math.Copysign","math.IsInf"},
+        "helpers":("g_alike","g_close","g_tolerance","g_veryclose"),
+        "leaves": BASE["RUNTIMES"] | {
+            "go_native_gamma": "be7beebc76abbff90679a702531183b4fb411fe954c41b2d19e9a01746fd7655",
+            "go_native_trig": "6bd19116067f7ce4a23f91c2977178fcd6b9087a921992b9d7ffe856aef01501",
+        },
+    },
     "TestLog10": {
         "tables": [("vf",10,1),("log10",10,1),("vflogSC",7,1),("logSC",7,1)],
         "rows":{"ordinary":10,"exact_E":1,"special":7},
@@ -73,6 +84,8 @@ def receipt(cap, path, data):
 def original_selection(data, stock, root):
     scope = SCOPES[root]
     power = root == "TestPow"
+    gamma = root == "TestGamma"
+    cpu_owned = power or gamma
     m = json.loads(data[("go2rust-manifest.json",)])
     assert m["schema"] == "go2rust-manifest/v1" and m["test_only_packages"] == [PACKAGE]
     rows = {r["go"]: r for r in m["files"]}
@@ -82,9 +95,11 @@ def original_selection(data, stock, root):
     assert proof["schema"] == "go2rust-stock-external-math/v1"
     assert proof["non_nan_signbit_calls"] == 2
     assert proof["startup_owned_power_calls"] == (scope["calls"] if power else 0)
-    assert proof.get("stock_log_variant", "") == ("" if power else scope["operation"])
-    assert proof.get("stock_log_variant_calls", 0) == (0 if power else scope["calls"])
+    assert proof.get("stock_log_variant", "") == ("" if cpu_owned else scope["operation"])
+    assert proof.get("stock_log_variant_calls", 0) == (0 if cpu_owned else scope["calls"])
     assert proof.get("stock_log_peer_calls", 0) == scope["peers"]
+    assert proof.get("startup_owned_gamma_calls", 0) == (scope["calls"] if gamma else 0)
+    assert proof.get("read_only_table_ranges", 0) == int(gamma)
     assert [(r["name"],r["go"],r["kind"],r["package"]) for r in proof["roots"] if r["selected"]] == [
         (root, "math/all_test.go", "unit", PACKAGE)
     ]
@@ -105,7 +120,7 @@ def original_selection(data, stock, root):
     glue = data[group.parts]
     chain = {Path("src","lib.rs"),group} | {Path(*p) for p in data if p[0] == "src" and len(p)==2 and p[1].endswith(".rs")}
     assert {Path("src", name+".rs") for name in scope["leaves"]} <= chain
-    if not power:
+    if not cpu_owned:
         assert Path("src", "go_native_exponential.rs") not in chain
     for name, h in scope["leaves"].items():
         assert sha(data[("src",name+".rs")]) == h
@@ -127,12 +142,20 @@ def original_selection(data, stock, root):
         assert body.count(b"append_go_shortest_f64(") == scope["float_formats"]
         assert leaf_source.count(b".is_sign_negative()") == 2
         start_mark = b"ExpStartupMode::capture_example_start()"
-        call = (b"_g_stock_exp_startup.pow(" if power else
-                b"crate::go_native_log_variants::" + scope["operation"].lower().encode() + b"(")
+        if power:
+            call = b"_g_stock_exp_startup.pow("
+        elif gamma:
+            call = b"crate::go_native_gamma::gamma("
+            assert body.count(b"crate::go_native_trig::sin)") == scope["calls"]
+            assert body.count(b"_g_stock_exp_startup.exp(_gx)") == scope["calls"]
+            assert body.count(b"_g_stock_exp_startup.pow(_gx, _gy)") == scope["calls"]
+        else:
+            call = b"crate::go_native_log_variants::" + scope["operation"].lower().encode() + b"("
         assert body.count(call) == scope["calls"]
+        assert body.count(b"let _g_table_len = ") == int(gamma)
         init = [x.start() for x in re.finditer(rb"\.with\(\|_\| \(\)\);", body)]
         assert len(init) == len(scope["tables"]) and max(init) < body.index(call)
-        if power:
+        if cpu_owned:
             assert body.index(start_mark) < min(init)
         else:
             assert start_mark not in body
@@ -155,7 +178,7 @@ def main():
     evidence, compiler = args.evidence.resolve(), args.binary.resolve(strict=True)
     root = args.root
     scope = SCOPES[root]
-    modes = MODES if root == "TestPow" else {"host": ""}
+    modes = MODES if root in ("TestPow","TestGamma") else {"host": ""}
     evidence.mkdir(mode=0o700)
     with tempfile.TemporaryDirectory(prefix="rg-stock-unit-math-") as tmp:
         work = Path(tmp).resolve()
