@@ -188,8 +188,11 @@ func (c *Compiler) prepareClosedSubtestIntPairDomain(p *Package, root *ast.FuncD
 				break
 			}
 			pick := p.Info.Selections[sel]
-			if pick == nil || pick.Kind() != types.MethodVal || len(pick.Index()) != 1 ||
-				!standardTestT(pick.Recv()) || pick.Obj().Pkg() == nil || pick.Obj().Pkg().Path() != "testing" {
+			// The original testing.T methods (for example Helper and Errorf)
+			// are promoted through testing.common. Keep the exact selected
+			// stock receiver and live handle, rather than requiring a direct
+			// one-component selection path for these admitted calls.
+			if pick == nil || !exactMatrixTestMethod(p, x, pick.Obj().Name(), childHandle) {
 				ok = false
 				break
 			}
