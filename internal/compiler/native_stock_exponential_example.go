@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"strings"
 )
 
 const nativeStockExpExampleOrder = "native stock Exp/Pow operands mix calls with potentially trapping operands"
