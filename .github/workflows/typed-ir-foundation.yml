@@ -52,7 +52,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          printf '%s  %s\n' 'bb30ea91fe0c40950122bcd07bb517d7b2c0fd7514df71ad020cfc8c018ed5eb' scripts/verify/verify-typed-ir.py | sha256sum --strict --check
+          printf '%s  %s\n' '90bdee411ebbb9d1c18b4e32e6de62656e8137b2175122a4ea2b108d443de119' scripts/verify/verify-typed-ir.py | sha256sum --strict --check
           python3 -IB scripts/verify/verify-typed-ir.py \
             --binary "$RUNNER_TEMP/typed-ir-compiler" \
             --source internal/compiler/testdata/typed_ir_control \

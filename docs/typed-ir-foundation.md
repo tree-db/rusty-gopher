@@ -26,20 +26,29 @@ integer range, switch and builtin print/println. Rust emission uses a
 general CFG dispatch; structured readable reconstruction is a future
 backend transformation, not an admission rule.
 
-Initial restrictions are intentionally explicit: no translated tests,
+Initial restrictions are intentionally explicit: one canonical local main module
+(uncompiled external source dependencies and local overlays refuse, rather than
+reading a different module or disk snapshot); no translated tests,
 nonzero package initializers or init functions, foreign code, embedded
 data, concurrency, general pointer/slice/map/struct memory, interfaces,
 generic instantiation, captures, defer/recover, or direct external standard library imports (even a blank
 import can execute package initialization). Floating-point conversions/formatting and logical panic handling are
 not yet complete. The first differential gate checks successful ordinary
-commands only. An unsupported semantic operation fails before publication;
+commands only. Go leaves some plain operand-read ordering unspecified;
+byte-for-byte process comparisons exercise the pinned Go implementation,
+not a claim that unspecified evaluation choices are universally identical. An unsupported semantic operation fails before publication;
 there is no silent substitution, alternate AST-specific emitter or fallback.
 
 Generated `go2rust-manifest.json` records each selected physical source hash
 and its Rust counterpart. Each source file is rendered separately.
 `go2rust-typed-ir.json` records the backend, selected files/functions,
 blocks/operations and an explicit no-legacy-fallback receipt. The generic
-differential runner compares actual Go and Go-free Rust debug/release
+differential runner copies all regular files in the selected local module
+(excluding VCS metadata), records their paths and hashes in the supplied
+evidence directory, and checks that one isolated physical snapshot throughout
+the replay. The standard CI artifact retains only proof receipts and generated
+counterparts, not the copied source directory. Select a module directory that
+contains the intended replay inputs. It then compares actual Go and Go-free Rust debug/release
 stdout, stderr and exit status and checks direct Rust source dependency
 receipts. It accepts arbitrary local command module paths, with no
 compiler-side fixture matching:
