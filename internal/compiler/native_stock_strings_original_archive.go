@@ -14,6 +14,11 @@ import (
 	"slices"
 )
 
+// Normalized exact stock Go 1.26.3 linux/amd64-v1 dependency source
+// closure for the selected external strings archive. The same clean
+// archive profile yields this digest independently of the SDK root.
+const originalExternalStringsDependencyDigest = "39dd74a51e2c8849478b761adbb6c002881f90fd81c56ab57fd8ce1954c31d85"
+
 var originalExternalStringsInputs = map[string]string{
 	"builder_test.go": "b325ecb13a03f946eee2c2e46990758bc3697f7a2a1310e00971ffbefb0ebdd2",
 	"clone_test.go": "974930c61c00da0896a3fe4b563e09150f5c22ddd70d76abb0d39e19a1e71298",
@@ -85,6 +90,9 @@ func (c *Compiler) prepareNativeStockStringsOriginal(primary *Package, tested ma
 	deps, ok := fmtStockInputsDigest(c.root, all)
 	if !ok {
 		return nil, fmt.Errorf("cannot bind original stock strings archive dependency sources")
+	}
+	if deps != originalExternalStringsDependencyDigest {
+		return nil, fmt.Errorf("original stock strings archive dependency sources differ from the pinned Go 1.26.3 profile")
 	}
 	imports := archives.importer(c.fs, func(row GoPackage) (io.ReadCloser, error) {
 		rel, err := filepath.Rel(cache, row.Export)

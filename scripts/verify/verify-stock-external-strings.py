@@ -103,7 +103,7 @@ def check_generated(project, originals):
     assert typed["retained_eager_replacers"] == ["htmlEscaper", "htmlUnescaper", "capitalLetters"]
     assert typed["live_table_rows"] == 75
     assert typed["checked_variadic_copy_sites"] == 2 and typed["original_report_calls"] == 4
-    assert re.fullmatch(r"[0-9a-f]{64}", typed["ordinary_stock_dependency_sources_sha256"])
+    assert typed["ordinary_stock_dependency_sources_sha256"] == "39dd74a51e2c8849478b761adbb6c002881f90fd81c56ab57fd8ce1954c31d85"
     assert project[("Cargo.toml",)] == (b'[package]\nname = "go2rust-output"\nversion = "0.0.0"\n'
                                         b'edition = "2021"\npublish = false\n')
     top = project[("src","lib.rs")]
