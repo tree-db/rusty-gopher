@@ -98,24 +98,17 @@ func (q *preparedNativeStockModFMA) unknownMayReachOrder(e Emitter, call *ast.Ca
 	return !e.stockCallCannotReenterGo(call, fn)
 }
 
-// Only these existing direct scalar Rust lowerings are proved non-reentrant.
-// Do not infer a whole math-package exception or clear calls in their operands.
+// The same typed inventory used by the native math profile identifies the
+// existing stateless scalar Rust lowerings. It excludes host trig and other
+// unproved calls. Each operand is still visited for reachable Mod/FMA.
 func (q *preparedNativeStockModFMA) exactStockFloatLeaf(e Emitter, call *ast.CallExpr, fn *types.Func) bool {
-	if q == nil || e.c == nil || e.p == nil || q.compiler != e.c || q.stock == nil ||
+	if q == nil || e.c == nil || e.p == nil || e.p.Info == nil || q.compiler != e.c || q.stock == nil ||
 		e.c.pkgs["math"] != nil || fn == nil || fn.Pkg() != q.stock ||
 		q.stock.Scope().Lookup(fn.Name()) != fn || call == nil || call.Ellipsis.IsValid() ||
-		len(call.Args) != 1 || e.c.standardImportedFunc(e.p, call) != fn {
+		e.c.standardImportedFunc(e.p, call) != fn || !nativeStockMathExistingDirect(fn) {
 		return false
 	}
-	switch fn.Name() {
-	case "Floor", "Abs":
-	default:
-		return false
-	}
-	sig, _ := fn.Type().(*types.Signature)
-	f64 := types.Typ[types.Float64]
-	return sig != nil && sig.Recv() == nil &&
-		exactCallSignatureTypes(sig, []types.Type{f64}, []types.Type{f64})
+	return len(call.Args) == fn.Type().(*types.Signature).Params().Len()
 }
 
 func (e Emitter) nativeStockModFMAOrderOperands(group []ast.Expr) bool {
@@ -210,7 +203,6 @@ func (c *Compiler) collectNativeStockModFMA() {
 	calls := make(map[*ast.CallExpr]nativeModFMASite)
 	var stock *types.Package
 	var mixed bool
-	allSitesTestOnly := true
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
 		if p == nil || p.Info == nil {
@@ -228,7 +220,6 @@ func (c *Compiler) collectNativeStockModFMA() {
 						stock = fn.Pkg()
 					}
 					mixed = mixed || fn.Pkg() != stock
-					allSitesTestOnly = allSitesTestOnly && nativeDimTestOnlyFile(c, p, f)
 					calls[call] = nativeModFMASite{pkg: p, function: fn}
 				}
 				return true
@@ -240,9 +231,9 @@ func (c *Compiler) collectNativeStockModFMA() {
 	}
 	if q := c.prepareNativeStockModFMA(stock); q != nil {
 		q.calls = calls
-		if allSitesTestOnly {
-			q.closedProductionLocals = c.nativeDimClosedProductionLocalCalls()
-		}
+		// This per-call proof depends on the immutable local body, not on
+		// which physical files contain otherwise unrelated Mod/FMA calls.
+		q.closedProductionLocals = c.nativeDimClosedProductionLocalCalls()
 		q.orderCallees = c.checkedOrderCallees(q.unknownMayReachOrder)
 		c.nativeStockModFMA = q
 	}

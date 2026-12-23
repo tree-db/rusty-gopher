@@ -48,6 +48,9 @@ func (q *stockExternalMathPlan) noteStockExternalLogCall(c *Compiler, n *ast.Cal
 }
 
 func (q *stockExternalMathPlan) completeStockExternalMathFamily() bool {
+	if len(q.erfs) != 0 {
+		return q.gamma == nil && len(q.powers) == 0 && len(q.logCalls) == 0 && len(q.logPeers) == 0
+	}
 	if q.gamma != nil {
 		return len(q.powers) == 0 && len(q.logCalls) == 0 && len(q.logPeers) == 0
 	}

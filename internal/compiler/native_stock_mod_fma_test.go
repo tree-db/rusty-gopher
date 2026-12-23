@@ -112,6 +112,17 @@ func absOnly(values []int) int { return int(stock.Abs(float64(values[0]))) }
 func absIsolated(values []int, d int) int { return absOnly(values) + 10/d }
 func absOverFMA(values []int) int { return int(stock.Abs(stock.FMA(float64(values[0]), 2, 3))) }
 func absConnected(values []int, d int) int { return absOverFMA(values) + 10/d }
+func sqrtOnly(values []int) int { return int(stock.Sqrt(float64(values[0]))) }
+func sqrtIsolated(values []int, d int) int { return sqrtOnly(values) + 10/d }
+func sqrtOverMod(values []int) int { return int(stock.Sqrt(stock.Mod(float64(values[0]), 2))) }
+func sqrtConnected(values []int, d int) int { return sqrtOverMod(values) + 10/d }
+func otherNativeLeaves(values []int) int {
+	v := float64(values[0])
+	return int(stock.Inf(1) + stock.Min(v,v) + stock.Max(v,v) + stock.Hypot(v,v) + stock.Nextafter(v,v) + stock.Remainder(v,v))
+}
+func otherIsolated(values []int, d int) int { return otherNativeLeaves(values) + 10/d }
+func unprovedHostMath(values []int) int { return int(stock.Sin(float64(values[0]))) }
+func hostConnected(values []int, d int) int { return unprovedHostMath(values) + 10/d }
 func connected(values []int, d int) int { return relay(values) + 10/d }
 func unresolved(callback func() int, d int) int { return callback() + 10/d }
 func direct(values []int, d int) float64 {
@@ -137,7 +148,7 @@ func direct(values []int, d int) float64 {
 	c := &Compiler{fs: fs, pkgs: map[string]*Package{path: owner}, standardMathPredicates: true,
 		heapProfileName: heapMode, heapGoRoot: runtime.GOROOT()}
 	c.collectNativeStockModFMA()
-	if c.nativeStockModFMA == nil || len(c.nativeStockModFMA.calls) != 4 {
+	if c.nativeStockModFMA == nil || len(c.nativeStockModFMA.calls) != 5 {
 		t.Fatal("real collected FMA/Mod starting sites were not present")
 	}
 	e := Emitter{c: c, p: owner}
@@ -154,11 +165,8 @@ func direct(values []int, d int) float64 {
 			continue
 		}
 		switch d.Name.Name {
-		case "floorOnly", "absOnly":
-			name := "Floor"
-			if d.Name.Name == "absOnly" {
-				name = "Abs"
-			}
+		case "floorOnly", "absOnly", "sqrtOnly":
+			name := map[string]string{"floorOnly": "Floor", "absOnly": "Abs", "sqrtOnly": "Sqrt"}[d.Name.Name]
 			fn := stock.Scope().Lookup(name).(*types.Func)
 			body := d.Body.List[0].(*ast.ReturnStmt).Results[0].(*ast.CallExpr)
 			call := body.Args[0].(*ast.CallExpr)
@@ -167,7 +175,7 @@ func direct(values []int, d int) float64 {
 				q.exactStockFloatLeaf(e, &ast.CallExpr{Fun: call.Fun, Args: call.Args, Ellipsis: call.Pos()}, fn) {
 				t.Fatalf("wrong typed no-reentry proof for %s", name)
 			}
-		case "isolated", "floorIsolated", "absIsolated":
+		case "isolated", "floorIsolated", "absIsolated", "sqrtIsolated", "otherIsolated":
 			// This old graph-wide gate used to reject even these inputs.
 			expr := d.Body.List[0].(*ast.ReturnStmt).Results[0].(*ast.BinaryExpr)
 			_, effect := e.orderCallKind(expr.X.(*ast.CallExpr))
@@ -177,7 +185,7 @@ func direct(values []int, d int) float64 {
 			if v := run(func() { e.checkMapOrder(d.Body) }); v != nil {
 				t.Fatalf("disjoint sibling rejected: %#v", v)
 			}
-		case "connected", "floorConnected", "absConnected", "unresolved", "direct":
+		case "connected", "floorConnected", "absConnected", "sqrtConnected", "hostConnected", "unresolved", "direct":
 			reject, ok := run(func() {
 				if d.Name.Name == "direct" {
 					call := d.Body.List[0].(*ast.ReturnStmt).Results[0].(*ast.CallExpr)
@@ -195,14 +203,15 @@ func direct(values []int, d int) float64 {
 	}
 }
 
-func TestNativeStockModFMATestOnlyLeavesClosedProductionLocalCallable(t *testing.T) {
+func TestNativeStockModFMAKeepsClosedProductionLocalCallable(t *testing.T) {
 	if runtime.Version() != "go1.26.3" || runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("uses the pinned stock Mod/FMA backend")
 	}
 	const production = `package store
 func isolated(v []int, d int) int {
 	f := func() int { return v[0] }
-	return f() + 10/d
+	_ = f()
+	return ((f))() + 10/d
 }
 func rebound(v []int, callback func() int, d int) int {
 	f := func() int { return v[0] }
@@ -212,6 +221,11 @@ func rebound(v []int, callback func() int, d int) int {
 func opaque(callback func() int, d int) int {
 	return callback() + 10/d
 }
+func escaped(v []int, d int) int {
+	f := func() int { return v[0] }
+	alias := (f)
+	return alias() + 10/d
+}
 `
 	const testBody = `
 import stock "math"
@@ -220,13 +234,18 @@ func first(v float64) float64 { return stock.Mod(v, 2) }
 func second(v float64) float64 { return stock.FMA(2, v, 3) }
 func unresolved(callback func() int, d int) int { return callback() + 10/d }
 `
-	for _, same := range []bool{false, true} {
-		name := "external"
+	for _, scope := range []struct {
+		name string
+		samePackage, productionSite bool
+	}{
+		{"external/test-only", false, false}, {"internal/test-only", true, false},
+		{"external/mixed", false, true}, {"internal/mixed", true, true},
+	} {
 		testPackage := "store_test"
-		if same {
-			name, testPackage = "internal", "store"
+		if scope.samePackage {
+			testPackage = "store"
 		}
-		t.Run(name, func(t *testing.T) {
+		t.Run(scope.name, func(t *testing.T) {
 			fs := token.NewFileSet()
 			parse := func(name, src string) *ast.File {
 				t.Helper()
@@ -236,13 +255,14 @@ func unresolved(callback func() int, d int) int { return callback() + 10/d }
 				}
 				return f
 			}
+			stockImports := importer.Default()
 			check := func(path string, files ...*ast.File) *Package {
 				t.Helper()
 				info := &types.Info{
 					Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{},
 					Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{},
 				}
-				tc := types.Config{Importer: importer.Default()}
+				tc := types.Config{Importer: stockImports}
 				p, err := tc.Check(path, fs, files, info)
 				if err != nil {
 					t.Fatal(err)
@@ -251,12 +271,19 @@ func unresolved(callback func() int, d int) int { return callback() + 10/d }
 					Type: p, Info: info, Files: files}
 			}
 			const pkg = "example.invalid/store"
-			prodFile := parse("store.go", production)
+			prodCode := production
+			wantSites := 2
+			if scope.productionSite {
+				prodCode = strings.Replace(prodCode, "package store\n", "package store\nimport stock \"math\"\n", 1)
+				prodCode += "func unrelatedProductionSite(x float64) float64 { return stock.Mod(x, 2) }\n"
+				wantSites++
+			}
+			prodFile := parse("store.go", prodCode)
 			testFile := parse("store_test.go", "package "+testPackage+"\n"+testBody)
 			var prod, tests *Package
 			c := &Compiler{fs: fs, heapProfileName: heapMode, heapGoRoot: runtime.GOROOT(),
 				standardMathPredicates: true, testOnly: map[string]bool{}, pkgs: map[string]*Package{}}
-			if same {
+			if scope.samePackage {
 				prod = check(pkg, prodFile, testFile)
 				tests = prod
 			} else {
@@ -267,9 +294,9 @@ func unresolved(callback func() int, d int) int { return callback() + 10/d }
 			c.pkgs[prod.ImportPath], c.pkgs[tests.ImportPath] = prod, tests
 			c.collectNativeStockModFMA()
 			q := c.nativeStockModFMA
-			if q == nil || len(q.calls) != 2 || len(q.closedProductionLocals) != 1 ||
+			if q == nil || len(q.calls) != wantSites || len(q.closedProductionLocals) != 2 ||
 				!nativeDimTestOnlyFile(c, tests, testFile) || nativeDimTestOnlyFile(c, prod, prodFile) {
-				t.Fatal("expected two physical test-only Mod/FMA sites and one immutable production call")
+				t.Fatal("expected exact physical Mod/FMA sites and one immutable production call")
 			}
 			run := func(f func()) (detail any) {
 				defer func() { detail = recover() }()
@@ -285,20 +312,22 @@ func unresolved(callback func() int, d int) int { return callback() + 10/d }
 			}
 			e := Emitter{c: c, p: prod}
 			isolated := prodFile.Decls[0].(*ast.FuncDecl).Body
-			binary := isolated.List[1].(*ast.ReturnStmt).Results[0].(*ast.BinaryExpr)
+			plain := isolated.List[1].(*ast.AssignStmt).Rhs[0].(*ast.CallExpr)
+			binary := isolated.List[2].(*ast.ReturnStmt).Results[0].(*ast.BinaryExpr)
 			call := binary.X.(*ast.CallExpr)
 			_, effect := e.orderCallKind(call)
-			if !effect || e.goOperandOrder(binary.Y).trap == nil || q.closedProductionLocals[call] != prod {
-				t.Fatal("the original local invocation and possible division trap were not found")
+			if !effect || e.goOperandOrder(binary.Y).trap == nil ||
+				q.closedProductionLocals[plain] != prod || q.closedProductionLocals[call] != prod {
+				t.Fatal("both plain and parenthesized local invocations and the division trap must be found")
 			}
 			leaves := q.closedProductionLocals
 			q.closedProductionLocals = nil
 			expectModFMAReject(run(func() { e.checkMapOrder(isolated) }))
 			q.closedProductionLocals = leaves
 			if detail := run(func() { e.checkMapOrder(isolated) }); detail != nil {
-				t.Fatalf("test-only Mod/FMA changed an immutable production local call: %#v", detail)
+				t.Fatalf("disconnected Mod/FMA changed an immutable production local call: %#v", detail)
 			}
-			for _, i := range []int{1, 2} {
+			for _, i := range []int{1, 2, 3} {
 				body := prodFile.Decls[i].(*ast.FuncDecl).Body
 				expectModFMAReject(run(func() { e.checkMapOrder(body) }))
 			}

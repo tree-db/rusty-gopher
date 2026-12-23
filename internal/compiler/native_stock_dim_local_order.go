@@ -108,11 +108,25 @@ func findNativeDimClosedLocalCalls(out map[*ast.CallExpr]*Package, p *Package, b
 		if id, ok := n.(*ast.Ident); ok && len(parents) != 0 {
 			if v, _ := p.Info.Uses[id].(*types.Var); locals[v] != nil {
 				m := locals[v]
-				call, _ := parents[len(parents)-1].(*ast.CallExpr)
-				if call == nil || call.Fun != id || len(call.Args) != 0 || call.Ellipsis.IsValid() {
+				i := len(parents) - 1
+				var callee ast.Expr = id
+				for i >= 0 {
+					paren, ok := parents[i].(*ast.ParenExpr)
+					if !ok || paren.X != callee {
+						break
+					}
+					callee = paren
+					i--
+				}
+				var call *ast.CallExpr
+				if i >= 0 {
+					call, _ = parents[i].(*ast.CallExpr)
+				}
+				if call == nil || call.Fun != callee || ast.Unparen(call.Fun) != id ||
+					len(call.Args) != 0 || call.Ellipsis.IsValid() {
 					m.stable = false // alias, reassign, address, pass, or any other use
 				} else {
-					for _, parent := range parents[:len(parents)-1] {
+					for _, parent := range parents[:i] {
 						switch parent.(type) {
 						case *ast.FuncLit, *ast.GoStmt, *ast.DeferStmt:
 							m.stable = false
