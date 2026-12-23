@@ -495,17 +495,7 @@ impl Stamp {
 
 // Gregorian days from Unix epoch, using March-based 400-year cycles.
 // Positive day-of-era arithmetic also covers dates before the epoch.
-fn civil(days: i64) -> (i64, i64, i64) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let d = z.rem_euclid(146_097);
-    let y = (d - d / 1_460 + d / 36_524 - d / 146_096) / 365;
-    let doy = d - (365 * y + y / 4 - y / 100);
-    let march_month = (5 * doy + 2) / 153;
-    let m = march_month + if march_month < 10 { 3 } else { -9 };
-    (era * 400 + y + if m <= 2 { 1 } else { 0 }, m, doy - (153 * march_month + 2) / 5 + 1)
-}
-
+` + wallFixtureCivilRuntime + `
 impl fmt::Display for Stamp {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let sec = self.unix();

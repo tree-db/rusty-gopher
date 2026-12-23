@@ -10,9 +10,15 @@ type registration struct {
 
 type registry struct {
 	table map[string]registration
+	visits int
 }
 
 type option func(*registry)
+
+type holder struct {
+	run func(any, []any) any
+	opt option
+}
 
 func install(key string, width int, iterative bool, incoming func(any, []any) any) option {
 	mask := 1 << width
@@ -40,6 +46,13 @@ func install(key string, width int, iterative bool, incoming func(any, []any) an
 
 func apply(r *registry, options ...option) {
 	for _, entry := range options {
+		entry(r)
+	}
+}
+
+func applyFixed(r *registry, fixed option, rest ...option) {
+	fixed(r)
+	for _, entry := range rest {
 		entry(r)
 	}
 }
@@ -99,4 +112,32 @@ func main() {
 	vacant := install("vacant", 0, false, nil)
 	apply(b, vacant)
 	fmt.Println(missing == nil, vacant != nil, b.table["vacant"].invoke == nil)
+
+	edges := &registry{table: nil}
+	base := install("edge", 0, false, twice)
+	high := install("edge", 63, false, func(any, []any) any { return 9 })
+	apply(edges, base, high)
+	savedEdge := edges.table["edge"].invoke
+	replacement := install("edge", 0, false, func(any, []any) any { return 11 })
+	apply(edges, replacement)
+	x63 := make([]any, 63)
+	x64 := make([]any, 64)
+	signBit := integer(edges.table["edge"].invoke(1, x63))
+	longFallback := integer(edges.table["edge"].invoke(1, x64))
+	older := integer(savedEdge(1, nil))
+	newer := integer(edges.table["edge"].invoke(1, nil))
+	var boxed holder
+	fmt.Println(signBit, longFallback, older, newer, boxed.run == nil, boxed.opt == nil)
+
+	dest := &registry{table: nil}
+	var local option = func(r *registry) { r.visits = r.visits + 1 }
+	apply(dest, local)
+	local = func(r *registry) { r.visits = r.visits + 2 }
+	apply(dest, local)
+	list := []option{func(r *registry) { r.visits = r.visits + 4 }}
+	apply(dest, list...)
+	applyFixed(dest, func(r *registry) { r.visits = r.visits + 8 }, func(r *registry) { r.visits = r.visits + 16 })
+	applyFixed(dest, func(r *registry) { r.visits = r.visits + 32 }, list...)
+	total := dest.visits
+	fmt.Println(total)
 }

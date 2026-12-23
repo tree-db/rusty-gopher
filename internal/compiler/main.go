@@ -97,6 +97,12 @@ type Compiler struct {
 	stockDirectoryFS bool
 	utcClock bool
 	nativeEpoch *nativeEpochPlan
+	wallCalendarFixtures wallFixturePlan
+	wallCalendarUTCProfile bool
+	wallStockFlow *wallStockFlowPlan
+	closedEmbeddedBuilders []*closedEmbeddedBuilder
+	usesPlainByteRuneQuote bool
+	usesWallCalendarFixtures, usesScopedLocalControl bool
 	closedUTCCalendar *utcCalendarPlan
 	localSwitchClock *localSwitchClockPlan
 	nativeRandom *nativeRandomPlan
@@ -868,6 +874,7 @@ func Run() (exit int) {
 	mode := f.String("postprocess", "fix", "fix (default), check, fmt, or none")
 	hostTrig := f.Bool("allow-host-trig", false, "opt into Rust host transcendental math (not Go bit-identical)")
 	utcClock := f.Bool("utc-clock", false, "opt into the checked real-clock profile with a Go TZ=UTC reference")
+	wallCalendarUTC := f.Bool("closed-wall-calendar-utc", false, "opt into ordinary wall dates and immutable fixed locations under pinned Linux/amd64 Go and TZ=UTC")
 	layout := f.String("rust-layout", "legacy", "legacy (default), or readable for ordinary builtin scalar packages")
 	http1Profile := f.String("http1-profile", "", "opt into http1-static-hyper-v1 for bounded static net/http commands (pinned native Rust crates)")
 	stdlibCalls := f.Bool("stdlib-calls", false, "record the emitted source sites for audited standard library adapters")
@@ -888,6 +895,12 @@ func Run() (exit int) {
 		}
 	}
 	if *layout != "legacy" && *layout != "readable" { fail("rust-layout","expected legacy or readable") }
+	if *wallCalendarUTC && (*selector == "" || *stockStdlib || *layout != "legacy" ||
+		entryFile != "" || *utcClock || *stdlibCalls || *bench != 0 ||
+		(*tests != "omit" && *tests != unitExamplesMode) ||
+		len(omittedUnits)+len(omittedExamples) != 0) {
+		fail("closed-wall-calendar-utc", "requires a closed local package in the legacy layout with --tests omit or the full unit-examples graph")
+	}
 	if *http1Profile != "" && (*http1Profile != staticHTTP1Profile || *selector == "" || *tests != "omit" || *layout != "legacy" || *appendProfile != "" || *stockStdlib) {
 		fail("http1-profile", "http1-static-hyper-v1 requires an explicit command package, --tests omit, legacy layout and no append or stock-stdlib profile")
 	}
@@ -975,6 +988,7 @@ func Run() (exit int) {
 	c.proveClosedByteWindows = *closedWindows
 	c.allowHostTrig = *hostTrig
 	c.utcClock = *utcClock
+	c.wallCalendarUTCProfile = *wallCalendarUTC
 	if *testByteCap {
 		if stockCapacity {
 			c.collectStockTestByteCapacity(*selector)
@@ -1616,6 +1630,12 @@ type Emitter struct {
 	loopExit         string
 	loopNext         string
 	loopLabels       *loopLabelTarget
+	localSwitchRestart *localSwitchRestart
+	activeSwitchRestart bool
+	forwardLocalLabels *forwardLocalLabels
+	activeForwardLocalLabels bool
+	namedErrorDefer *namedErrorDeferPlan
+	namedErrorResultSlots map[*types.Var]string
 	forLabelUses     *forLabelUse
 	naked            string
 	genericActual    map[*types.TypeParam]types.Type
@@ -1661,7 +1681,7 @@ func scalarMethodName(v *types.Named, s string) string {
 	return "_g_scalar_" + hex.EncodeToString([]byte(v.Obj().Name())) + "_" + hex.EncodeToString([]byte(s))
 }
 func (e Emitter) basic(t types.Type, n ast.Node) string {
-	t = e.actualType(t)
+	t = e.wallStockInteger(e.actualType(t))
 	if b := e.directFixedIntegerAlias(t); b != nil {
 		t = b
 	}
@@ -1717,6 +1737,11 @@ func (e Emitter) basic(t types.Type, n ast.Node) string {
 	return ""
 }
 func (e Emitter) object(o types.Object, s string) string {
+	if v, ok := o.(*types.Var); ok {
+		if slot := e.namedErrorResultSlots[v]; slot != "" {
+			return slot
+		}
+	}
 	if e.pureCursor != nil && e.pureCursor.v == o {
 		return "_g_byte_cursor"
 	}
@@ -1879,6 +1904,12 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	if value := e.closedUTCValueType(t); value != "" {
 		return value
 	}
+	if code := e.wallStockValueType(t); code != "" {
+		return code
+	}
+	if code := e.wallFixtureValueType(t); code != "" {
+		return code
+	}
 	if e.c != nil {
 		if k := e.c.localContext.kind(t); k != "" {
 			return "crate::go_context::" + k
@@ -1995,6 +2026,9 @@ func (e Emitter) field(n *ast.SelectorExpr) {
 	}
 }
 func (e Emitter) structDecl(a *ast.TypeSpec) string {
+	if code := e.embeddedBuilderDecl(a); code != "" {
+		return code
+	}
 	if n := e.c.eagerStartupRecordDecl(e.p.Info.Defs[a.Name]); n != nil {
 		if e.recursiveRecord(n) != nil {
 			e.reject(a, "checked eager record conflicts with an existing recursive representation")
@@ -2547,6 +2581,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		return e.viewWithBounds(e.eval(n.X, nil), n, false)
 	case *ast.CompositeLit:
+		if p := e.c.wallStockFlow; p != nil && p.zeroes[n] {
+			return "crate::go_wall_calendar::Wall::default()"
+		}
 		if e.localEmptyRecords != nil && e.localEmptyRecords.units[n] {
 			return "()"
 		}
@@ -2653,6 +2690,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		return typ + " { " + strings.Join(fields, ", ") + " }"
 	case *ast.SelectorExpr:
+		if code := e.emitWallStockSelector(n); code != "" {
+			return code
+		}
 		if out := e.emitClosedRecordFieldRead(n); out != "" {
 			return out
 		}
@@ -2769,8 +2809,14 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if e.recursiveCallComparison(n) {
 			return "{ let _g_called_edge = " + e.eval(n.X, lt) + "; let _g_loaded_edge = " + e.eval(n.Y, rt) + "; _g_called_edge " + n.Op.String() + " _g_loaded_edge }"
 		}
+		if code := e.emitWallStockComparison(n); code != "" {
+			return code
+		}
 		// Error comparisons already have their exact boxed-error guard;
 		// && and || explicitly sequence the first operand.
+		if (n.Op == token.EQL || n.Op == token.NEQ) && (e.wallFixtureValueType(lt) != "" || e.wallFixtureValueType(rt) != "") {
+			e.reject(n, "wall time value equality requires location identity; use the supported Time.Equal shape")
+		}
 		if n.Op != token.LAND && n.Op != token.LOR && !goError(lt) && !goError(rt) {
 			e.checkNamedPanicOperands([]ast.Expr{n.X, n.Y}, "binary operands mix calls with potentially trapping operands")
 		}
@@ -3063,6 +3109,15 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if code := e.emitJSONV1NumberedCall(n); code != "" { return code }
 		if out := e.closedUTCCalendarCall(n); out != "" {
 			return out
+		}
+		if code := e.embeddedBuilderCall(n); code != "" {
+			return code
+		}
+		if code := e.emitWallStockValueCall(n); code != "" {
+			return code
+		}
+		if code := e.wallFixtureCall(n); code != "" {
+			return code
 		}
 		if code := e.localContextCall(n); code != "" {
 			return code
@@ -4977,6 +5032,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 	case *ast.BlockStmt:
 		return "{\n" + e.seq(n.List, ret) + "}\n"
 	case *ast.ReturnStmt:
+		if e.namedErrorDefer != nil {
+			return e.emitNamedErrorDeferReturn(n)
+		}
 		if e.recursiveResume != "" {
 			return "continue " + e.recursiveResume + ";\n"
 		}
@@ -5112,6 +5170,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		if out := e.recursiveAnyPrintln(n); out != "" {
 			return out
+		}
+		if code := e.emitWallStockExamplePrint(n); code != "" {
+			return code
 		}
 		if out := e.examplePrintOneString(n); out != "" {
 			return out
@@ -5436,6 +5497,10 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 				b.WriteString(code)
 				continue
 			}
+			if code := e.embeddedBuilderLocals(v); code != "" {
+				b.WriteString(code)
+				continue
+			}
 			if code, ok := e.declareLocalStringBuilders(v); ok {
 				b.WriteString(code)
 				continue
@@ -5637,8 +5702,15 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 	return ""
 }
 func (e Emitter) seq(stmts []ast.Stmt, ret types.Type) string {
+	if p := e.forwardLocalLabels; p != nil && p.matchesBody(stmts) {
+		return e.emitForwardLocalLabels(p, ret)
+	}
 	var b strings.Builder
 	for i, s := range stmts {
+		if plan := e.localSwitchRestart; plan != nil && plan.starts(stmts[i:]) {
+			b.WriteString(e.emitLocalSwitchRestart(plan, ret))
+			break
+		}
 		if branch, ok := s.(*ast.SwitchStmt); ok && i != 0 {
 			if plan := e.planEffectfulByteCase(stmts[i-1], branch); plan != nil {
 				child := e
@@ -5774,6 +5846,9 @@ func (e Emitter) methodCall(n *ast.CallExpr, sel *ast.SelectorExpr, m *types.Sel
 	return decl + call + joinArgs(args) + ") }"
 }
 func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
+	if code := e.embeddedBuilderMethod(f); code != "" {
+		return code, false
+	}
 	if code,ok:=e.renderHTTP1Function(f);ok { return code,true }
 	if p := e.c.fixedCPUPool; p != nil {
 		if f == p.runDecl { return p.render(e.c), true }
@@ -5828,15 +5903,15 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	}
 	if q := e.c.jsonV1RecordExamples[fn]; e.test && q != nil {
 		name := e.c.readableName(fn, f.Name.Name)
-		return "#[test]\nfn " + name + "() {\n" + e.emitJSONV1RecordExample(q, e.c.testExamples[fn]) + "}\n", false
+		return "#[test]\nfn " + name + "() {\n" + e.wallFixturePrelude() + e.emitJSONV1RecordExample(q, e.c.testExamples[fn]) + "}\n", false
 	}
 	if q := e.c.exampleOncePlans[fn]; e.test && q != nil {
 		name := e.c.readableName(fn, f.Name.Name)
-		return "#[test]\nfn " + name + "() {\n" + wrapGoExampleBody(q.rust(), e.c.testExamples[fn]) + "}\n", false
+		return "#[test]\nfn " + name + "() {\n" + e.wallFixturePrelude() + wrapGoExampleBody(q.rust(), e.c.testExamples[fn]) + "}\n", false
 	}
 	if q := e.c.examplePipes[fn]; e.test && q != nil {
 		name := e.c.readableName(fn, f.Name.Name)
-		return "#[test]\nfn " + name + "() {\n" + e.emitExamplePipe(q, e.c.testExamples[fn]) + "}\n", false
+		return "#[test]\nfn " + name + "() {\n" + e.wallFixturePrelude() + e.emitExamplePipe(q, e.c.testExamples[fn]) + "}\n", false
 	}
 	sig := fn.Type().(*types.Signature)
 	if e.production() && e.genericName == "" && sig.Recv() != nil {
@@ -5910,7 +5985,21 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.ownedBuffers, e.ownedBufferCalls = e.planOwnedBuffers(f)
 	e.exampleStreamClosePlan = e.c.exampleStreamCloses[fn]
 	namedResultDefer := e.planNamedResultDefer(f, sig)
-	if namedResultDefer == nil && e.exampleStreamClosePlan == nil && (e.c.plainStringRecover == nil || e.c.plainStringRecover.main != f) {
+	e.namedErrorResultSlots = nil
+	if e.c.wallCalendarUTCProfile {
+		e.namedErrorDefer = e.planNamedErrorDefer(f, sig)
+		if e.namedErrorDefer != nil && e.c.rustLayout == nil {
+			// A return can commit into a named result while an ordinary
+			// local of the same Go spelling is in scope. Keep the live
+			// slots keyed by object, including in the prefix and cleanup.
+			// Readable layout already assigns unique names by object.
+			e.namedErrorResultSlots = make(map[*types.Var]string, len(e.namedErrorDefer.results))
+			for i, result := range e.namedErrorDefer.results {
+				e.namedErrorResultSlots[result] = fmt.Sprintf("_rg_named_error_slot_%d", i)
+			}
+		}
+	}
+	if namedResultDefer == nil && e.namedErrorDefer == nil && e.exampleStreamClosePlan == nil && (e.c.plainStringRecover == nil || e.c.plainStringRecover.main != f) {
 		e.staticDefers = e.planStaticDefers(f, sig)
 		if !e.staticDefers {
 			e.typedRecover = e.planTypedRecover(f, sig)
@@ -5925,6 +6014,11 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.planEndianPrefixProof(f.Body)
 	e.planEndianProof(f.Body)
 	e.recursiveLocal = e.planRecursiveLocal(f)
+	if e.c.wallStockFlow != nil && e.typedRecover == nil && !e.staticDefers && namedResultDefer == nil && e.namedErrorDefer == nil &&
+		(e.c.plainStringRecover == nil || e.c.plainStringRecover.main != f) {
+		e.localSwitchRestart = planLocalSwitchRestart(e.p.Info, f)
+		e.forwardLocalLabels = planForwardLocalLabels(e.p.Info, f)
+	}
 	e.scannerDelimiters = e.planScannerDelimiters(f.Body)
 	e.closedLocalCallableSlots = nil
 	if namedResultDefer == nil {
@@ -6102,6 +6196,8 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	var code string
 	if namedResultDefer != nil {
 		code = e.emitNamedResultDefer(namedResultDefer)
+	} else if e.namedErrorDefer != nil {
+		code = e.emitNamedErrorDefer(f, e.namedErrorDefer, rt)
 	} else if p := e.c.nativeTestTemp; isTest && p != nil && p.bodies[f] != "" {
 		code = p.bodies[f]
 	} else {
@@ -6157,6 +6253,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 			run = "crate::go_typed_panic::run_test(|| {\n" + code + "});"
 		}
 		code = state + "\n" + run + "\nassert!(!" + failed + ", \"Go test reported one or more errors\");\n"
+	}
+	if isHarness {
+		code = e.wallFixturePrelude() + code
 	}
 	if isTest && e.c.closedPackageInit != nil {
 		code = "crate::__rg_init_closed_package();\n" + code
@@ -6214,6 +6313,7 @@ func (c *Compiler) emit() {
 	c.collectStockLocalSwitchClock()
 	if c.localSwitchClock == nil { c.collectNativeEpoch() }
 	c.collectClosedUTCCalendar()
+	c.collectWallCalendarFixtures()
 	c.collectNativeLogging()
 	c.collectNativeSignalContext()
 	c.collectNativeRegularRead()
@@ -6367,6 +6467,8 @@ func (c *Compiler) emit() {
 	c.collectLexicalTestByteRecords()
 	c.collectBenchmarks()
 	c.collectTestExamples()
+	c.collectWallStockFlow()
+	c.collectClosedEmbeddedBuilders()
 	c.collectInitialByteBufferGrow(true)
 	c.collectStockBigIntExample()
 	c.collectNativeAppendFloat()
@@ -6476,6 +6578,7 @@ func (c *Compiler) emit() {
 	}
 	c.emitNativeEpoch(&top)
 	c.emitClosedUTCCalendar(&top)
+	c.emitWallCalendarFixtures(&top)
 	c.emitLocalSwitchClock(&top)
 	c.emitNativeLogging(&top)
 	c.emitTCPLine(&top)
@@ -6708,6 +6811,7 @@ func (c *Compiler) emit() {
 							if p := c.staticEmbed; p != nil && p.imports[im] { continue }
 							if p := c.nativeFlag; p != nil && p.imports[im] { continue }
 							if p := c.nativeEpoch; p != nil && p.imports[im] { continue }
+							if e.wallFixtureImport(im) || c.wallStockFlow != nil && c.wallStockFlow.imports[im] { continue }
 							if p := c.closedUTCCalendar; p != nil && p.imports[im] {
 								continue
 							}
@@ -7215,6 +7319,9 @@ func (c *Compiler) emit() {
 	}
 	if c.usesScalarRuneQuote {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], scalarRuneQuoteRuntime()...)
+	}
+	if c.usesPlainByteRuneQuote {
+		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], plainByteRuneQuoteRuntime()...)
 	}
 	if c.usesOwnedRuneVectors {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], ownedLocalRuneRuntime()...)

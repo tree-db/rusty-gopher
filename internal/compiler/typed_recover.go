@@ -195,6 +195,11 @@ func (e Emitter) recoverRef(x ast.Expr, obj types.Object) bool {
 // forwarding need the same fence, including ordinary helpers reached by tests.
 // Test-only commands likewise newly admit the full graph of native test helpers.
 func (e Emitter) needsNativeOrderFence() bool {
+	// The new lexical control proof changes only this body. Do not
+	// turn on operand-order checks merely because a dependency uses it.
+	if e.localSwitchRestart != nil || e.forwardLocalLabels != nil {
+		return true
+	}
 	return e.c.usesFixedStableUnique || e.c.recursiveScalarAny || e.c.plannedFrontendFeatureFor(plannedNativeOrder, nil) != nil || e.c.localSwitchClock != nil || e.c.testRecordVectorGraph || len(e.c.indexedReadonlyPointers) != 0 || len(e.c.indexedRecordSliceFields) != 0 || len(e.c.privateIntSnapshotCalls) != 0 || len(e.c.freshBufferFormats) != 0 || e.c.stockDurationGraph() || len(e.c.literalNumericCalls) != 0 || e.c.mapConsumerGraph() || len(e.c.scalarPointerPrintSites) != 0 || len(e.c.recordPrints) != 0 || len(e.c.errorPrints) != 0 || len(e.c.recursiveIntRecurrences) != 0 || e.c.linkedIntList != nil || e.c.statefulCounterGraph() || e.c.lexicalPaths != nil || e.c.stockByteBuiltinGraph() != "" || e.c.pointerValueMethodOrderGraph || len(e.c.copyBufferCalls) != 0 || len(e.c.exampleStreamCloses) != 0 || e.c.testFixtureReadOrder || e.c.closedLiteralTableOrder != nil && e.c.closedLiteralTableOrder.opaque || e.c.staticStringMapLookupOrder || e.c.stringPartitionOrder || e.c.closedTestTBOrder || e.c.plainAliasOrder || e.c.fixedFieldBitwiseOrder || e.c.anonScalarTestOrder || len(e.c.slicedUnsignedUpdates) != 0 || e.c.testAggregateSliceOrder || e.c.sortInterfaceOrder || e.c.testOnlyCommand != nil || len(e.c.nativePrintfs) != 0 || len(e.c.nominalStringerPrints) != 0 || len(e.c.nominalTextErrors) != 0
 }
 func (e Emitter) checkNamedPanicOperands(operands []ast.Expr, detail string) {
@@ -266,6 +271,15 @@ func (e Emitter) checkNamedPanicCall(n *ast.CallExpr) {
 	}
 	if operands == nil {
 		operands = append([]ast.Expr{n.Fun}, n.Args...)
+	}
+	if sel, ok := fun.(*ast.SelectorExpr); ok && nativeFence && e.testHandle(sel.X) {
+		method := e.p.Info.Selections[sel]
+		if method != nil && method.Kind() == types.MethodVal && standardTestT(method.Recv()) &&
+			method.Obj().Pkg() != nil && method.Obj().Pkg().Path() == "testing" && method.Obj().Name() == "Error" {
+			// This receiver is the active harness cell, not an indirect
+			// Go pointer load. Keep every real argument in the order check.
+			operands = n.Args
+		}
 	}
 	e.checkSiblingTrapOrder(operands, "ordinary call mixes calls with potentially trapping operands")
 }

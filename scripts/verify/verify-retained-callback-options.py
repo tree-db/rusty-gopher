@@ -28,8 +28,8 @@ ORIGINAL_PINS = {
     "option_test.go": "75bbf4fcb91716b7f0bd7bab1e9a8b6df51743a9",
 }
 MODULE = "example.invalid/retained-options"
-WITNESS = "f399e7fc1014a99041f7c6c6afd1baa2ebc7b03d8c99f243398059b6d7cac5b2"
-EXPECTED = (b"2 9 13 260 4\ntrue true true\n", b"")
+WITNESS = "346b2bb375d17f8c45952a1627c5d9150926cb0bce5f6bda22ee40ac5894a53e"
+EXPECTED = (b"2 9 13 260 4\ntrue true true\n9 2 2 11 true true\n67\n", b"")
 GIT_SCOPE = {
     "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
     "GIT_NO_LAZY_FETCH": "1", "GIT_NO_REPLACE_OBJECTS": "1",
@@ -156,6 +156,14 @@ def authored_chain(frozen, source):
     assert {"src/go_retained_callback.rs", "src/go_closed_any.rs", "src/go_map.rs",
             "src/go_slice.rs", "src/go_ptr.rs"} <= actual
     assert actual == {name for name in snapshot if name.endswith(".rs")}
+    body = snapshot[file]
+    assert body.count(b"crate::go_retained_callback::merge(") == 1
+    assert body.count(b"crate::go_retained_callback::OptionHandle::new(") == 7
+    assert b"#[derive(Clone, Debug, Default)]\npub struct g_holder {" in body
+    assert b"pub g_run: crate::go_retained_callback::Callback," in body
+    assert b"pub g_opt: g_option," in body
+    runtime = snapshot["src/go_retained_callback.rs"]
+    assert b"Option<Box<[Leaf; 64]>>" in runtime and b"otherwise: pick(previous, 64)" in runtime
     return Path(entry), {Path(s) for s in actual}, {Path(f"src/groups/{group}/../../ported/main.rs"): Path(file)}
 
 
