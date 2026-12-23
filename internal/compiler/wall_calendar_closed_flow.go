@@ -531,12 +531,10 @@ func (a *wallFlowAnalysis) addFormatProof(p *Package, n *ast.CallExpr) bool {
 	if fn.Recv() == nil || !fn.Variadic() || fn.Params().Len() != 2 || fn.Results().Len() != 0 {
 		return false
 	}
-	ptr, ok := fn.Recv().Type().(*types.Pointer)
-	if !ok {
-		return false
-	}
-	t, ok := ptr.Elem().(*types.Named)
-	if !ok || t.Obj().Name() != "T" || t.Obj().Pkg() != f.Pkg() {
+	if a.c.pkgs["testing"] != nil || !exactWallTestPrintSelection(info.TypeOf(sel.X), pick, f) ||
+		!sameWallStockTuple(fn.Params(), []types.Type{
+			types.Typ[types.String], types.NewSlice(types.Universe.Lookup("any").Type()),
+		}) {
 		return false
 	}
 	v := info.Types[ast.Unparen(n.Args[0])].Value
@@ -576,6 +574,41 @@ func (a *wallFlowAnalysis) addFormatProof(p *Package, n *ast.CallExpr) bool {
 	}
 	a.plan.formatValue[n] = values
 	return true
+}
+
+// In Go 1.26.3 testing.T embeds the actual testing.common, which owns
+// Errorf/Fatalf. Distinguish the selected receiver from the declaring
+// method receiver. No other promoted wrapper or testing.TB is admitted.
+func exactWallTestPrintSelection(recv types.Type, selection *types.Selection, fn *types.Func) bool {
+	if recv == nil || !standardTestT(recv) || !types.Identical(recv, selection.Recv()) {
+		return false
+	}
+	ptr, ok := types.Unalias(recv).(*types.Pointer)
+	if !ok {
+		return false
+	}
+	testingT, ok := ptr.Elem().(*types.Named)
+	if !ok || testingT.Obj().Pkg() != fn.Pkg() ||
+		fn.Pkg().Scope().Lookup("T") != testingT.Obj() {
+		return false
+	}
+	structure, ok := testingT.Underlying().(*types.Struct)
+	index := selection.Index()
+	if !ok || len(index) != 2 || index[0] < 0 || index[0] >= structure.NumFields() {
+		return false
+	}
+	field := structure.Field(index[0])
+	common, ok := field.Type().(*types.Named)
+	if !ok || field.Name() != "common" || !field.Embedded() ||
+		fn.Pkg().Scope().Lookup("common") != common.Obj() ||
+		!types.Identical(fn.Type().(*types.Signature).Recv().Type(), types.NewPointer(common)) {
+		return false
+	}
+	ms := types.NewMethodSet(recv).Lookup(fn.Pkg(), fn.Name())
+	if ms == nil || ms.Obj() != fn || len(ms.Index()) != len(index) {
+		return false
+	}
+	return ms.Index()[0] == index[0] && ms.Index()[1] == index[1]
 }
 
 func (a *wallFlowAnalysis) approvedStockSelector(p *Package, x *ast.SelectorExpr) bool {
@@ -684,17 +717,23 @@ func (a *wallFlowAnalysis) validate(p *Package, f *ast.File) bool {
 }
 
 func (c *Compiler) planWallStockFlow() *wallStockFlowPlan {
+	const feature = "closed-wall-calendar-utc"
 	if !c.stockWorkerTime || c.pkgs["time"] != nil || c.closedUTCCalendar != nil {
+		fail(feature, "requires the one stock time export provider and no alternate calendar adapter")
 		return nil
 	}
 	var stock *types.Package
-	for _, p := range c.pkgs {
+	keys := c.keys()
+	for _, k := range keys {
+		p := c.pkgs[k]
 		if p.Type == nil || p.Info == nil || exampleNativeInputs(p.GoPackage) {
+			fail(feature, "missing closed typed Go metadata or unqualified native input: " + k)
 			return nil
 		}
 		for _, im := range p.Type.Imports() {
 			if im.Path() == "time" {
 				if stock != nil && stock != im {
+					fail(feature, "conflicting canonical stock time package in " + k)
 					return nil
 				}
 				stock = im
@@ -703,6 +742,7 @@ func (c *Compiler) planWallStockFlow() *wallStockFlowPlan {
 	}
 	abi := newWallStockABI(stock)
 	if abi == nil {
+		fail(feature, "missing exact stock Time, Location, Month or Weekday binding")
 		return nil
 	}
 	q := &wallStockFlowPlan{
@@ -714,13 +754,13 @@ func (c *Compiler) planWallStockFlow() *wallStockFlowPlan {
 		c: c, plan: q, parents: map[ast.Node]ast.Node{}, owners: map[ast.Node]*types.Func{},
 		values: map[*types.Var]bool{}, functions: map[*types.Func]bool{}, directUses: map[*ast.Ident]bool{},
 	}
-	keys := c.keys()
 	for _, k := range keys {
 		p := c.pkgs[k]
 		for _, f := range p.Files {
 			for _, group := range f.Comments {
 				for _, comment := range group.List {
 					if words := strings.Fields(comment.Text); len(words) != 0 && words[0] == "//go:linkname" {
+						c.bad(comment.Pos(), feature, "arbitrary native link binding is not a closed wall-calendar use")
 						return nil
 					}
 				}
@@ -729,6 +769,7 @@ func (c *Compiler) planWallStockFlow() *wallStockFlowPlan {
 				if im.Path.Value == "\"time\"" {
 					o := testImportObject(p, im)
 					if o == nil || o.Imported() != stock || o.Name() == "." || o.Name() == "_" {
+						c.bad(im.Pos(), feature, "time import is not the canonical typed alias")
 						return nil
 					}
 					q.imports[im] = true
@@ -738,24 +779,24 @@ func (c *Compiler) planWallStockFlow() *wallStockFlowPlan {
 		}
 	}
 	if len(q.calls) == 0 {
+		fail(feature, "no closed stock wall-calendar call was found in the selected graph")
 		return nil
 	}
 	for _, k := range keys {
 		p := c.pkgs[k]
 		for _, f := range p.Files {
-			ok := true
 			ast.Inspect(f, func(node ast.Node) bool {
 				if n, isCall := node.(*ast.CallExpr); isCall {
-					ok = ok && a.addFormatProof(p, n)
+					if !a.addFormatProof(p, n) {
+						c.bad(n.Pos(), feature, "wall value formatting is not an exact selected Example or bare testing.T diagnostic")
+						return false
+					}
 					if fun, id := wallDirectFunc(p.Info, n.Fun); a.functions[fun] {
 						a.directUses[id] = true
 					}
 				}
-				return ok
+				return true
 			})
-			if !ok {
-				return nil
-			}
 		}
 	}
 	for _, k := range keys {
@@ -782,15 +823,16 @@ func (c *Compiler) collectWallStockFlow() {
 		fail("closed-wall-calendar-utc", "cannot locate stock Go source root")
 	}
 	pins := []struct{ name, sha string }{
-		{"time.go", "e8b6ea9e6e7cb890aeed1d24ee7163a2237b6fa78ffc564efb8688dba717f02a"},
-		{"format.go", "f288c56858ab25828551681778f006b591ed140fc12e60122b6a9a7e35b07eb7"},
-		{"zoneinfo.go", "03bc9ba0ed7f4657121992620a83621f2ac7c5a6eb8b559d46600829e618211c"},
-		{"zoneinfo_unix.go", "d2001a2351a080f1a47ebb3999be74f99caceb4a8f1ea6369a3c843fa0442f08"},
+		{"time/time.go", "e8b6ea9e6e7cb890aeed1d24ee7163a2237b6fa78ffc564efb8688dba717f02a"},
+		{"time/format.go", "f288c56858ab25828551681778f006b591ed140fc12e60122b6a9a7e35b07eb7"},
+		{"time/zoneinfo.go", "03bc9ba0ed7f4657121992620a83621f2ac7c5a6eb8b559d46600829e618211c"},
+		{"time/zoneinfo_unix.go", "d2001a2351a080f1a47ebb3999be74f99caceb4a8f1ea6369a3c843fa0442f08"},
+		{"testing/testing.go", "bb48f8fd36ad46a7d67dfe720dd367a25cdac91739f568830d1b0863ae0255ce"},
 	}
 	for _, pin := range pins {
-		src, err := os.ReadFile(filepath.Join(root, "src", "time", pin.name))
+		src, err := os.ReadFile(filepath.Join(root, "src", filepath.FromSlash(pin.name)))
 		if err != nil || fmt.Sprintf("%x", sha256.Sum256(src)) != pin.sha {
-			fail("closed-wall-calendar-utc", "stock source differs: time/" + pin.name)
+			fail("closed-wall-calendar-utc", "stock source differs: " + pin.name)
 		}
 	}
 	c.wallStockFlow = c.planWallStockFlow()
