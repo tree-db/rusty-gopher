@@ -161,6 +161,16 @@ jobs:
                       # two-operand fence and both ==/!= result branches.
                       comparisons.append((owner, tuple(lines[max(0, i - 3):i + 5])))
                       continue
+                  if owner.startswith(b"func (e Emitter) stmt(") and line == b"\tcase *ast.IfStmt:":
+                      # The original ReadAtLeast result assertion uses a
+                      # Go if initializer. Its binding and branch wrapper
+                      # are emitted together here; retain just that case.
+                      # Comparators still have their separate authored gate.
+                      end = i + 1
+                      while end < len(lines) and (not lines[end].strip() or lines[end].startswith(b"\t\t")):
+                          end += 1
+                      result.append((owner, tuple(lines[i:end])))
+                      continue
                   if NAKED_RESULT.search(line):
                       # The original data-plus-status Read functions have
                       # named results and bare returns. Keep the local

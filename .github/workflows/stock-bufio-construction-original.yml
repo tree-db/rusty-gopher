@@ -30,7 +30,7 @@ on:
         description: Exact original-root suite
         type: choice
         default: construction
-        options: [construction, live-buffer]
+        options: [construction, live-buffer, read-line]
 
 permissions:
   contents: read
@@ -41,7 +41,7 @@ concurrency:
 jobs:
   original-construction:
     name: Optional / original stock bufio construction and Size
-    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'coverage/qualify-original-stock-bufio-construction' || github.head_ref == 'coverage/qualify-original-stock-bufio-live-buffer') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.original_stock_bufio_construction) }}
+    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'coverage/qualify-original-stock-bufio-construction' || github.head_ref == 'coverage/qualify-original-stock-bufio-live-buffer' || github.head_ref == 'coverage/qualify-original-stock-bufio-read-line') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.original_stock_bufio_construction) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 24
     env:
@@ -59,7 +59,7 @@ jobs:
       GOPROXY: 'off'
       GOSUMDB: 'off'
       RUSTUP_TOOLCHAIN: '1.93.1'
-      ORIGINAL_BUFIO_SUITE: ${{ (github.head_ref == 'coverage/qualify-original-stock-bufio-live-buffer' || (github.event_name == 'workflow_dispatch' && inputs.suite == 'live-buffer')) && 'live-buffer' || 'construction' }}
+      ORIGINAL_BUFIO_SUITE: ${{ (github.head_ref == 'coverage/qualify-original-stock-bufio-read-line' || (github.event_name == 'workflow_dispatch' && inputs.suite == 'read-line')) && 'read-line' || (github.head_ref == 'coverage/qualify-original-stock-bufio-live-buffer' || (github.event_name == 'workflow_dispatch' && inputs.suite == 'live-buffer')) && 'live-buffer' || 'construction' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -100,7 +100,7 @@ jobs:
           printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\nsuite=%s\nscope=selected unchanged external stock bufio unit roots; neither other roots nor full package\n' \
              "$revision" "$tree" "$COMPILER_SHA256" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$ORIGINAL_BUFIO_SUITE" >"$archive/PROVENANCE.txt"
           cat >"$archive/HELPERS.sha256" <<'PINS'
-          75fcaa761f5bad6b0374bbf7a5f47629108959db788dfd941ebee59a3762ae27  scripts/verify/verify-stock-bufio-construction-original.py
+          0cf279c99d2657ec293ef0bb8666f386710ae4d2206e47ae304fc3155b810ba1  scripts/verify/verify-stock-bufio-construction-original.py
           a2d09a3f64637c75aee3599a1c0b7d5d379bd961a509c47bdeb21a663e72c3f5  scripts/verify/verify-stock-io-original-read-at-least-unit.py
           3abee2af602852d862bf9a3ec31268668741b43a7e3d47ae48130b89b3612d68  scripts/verify/verify-stock-io-string-reader-seek.py
           c3b72524e9668ea43839bb025afbdd0552ed1c7e9fa42a88a5d97e3d5a3c3b52  scripts/verify/retain-stock-io-string-reader-seek.py
@@ -112,7 +112,7 @@ jobs:
           b11bfcb1819aac5b36de978c66e170a36e440aa20dd5c89a6f044c8c1f4159da  scripts/verify/scanner/verify.py
           e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
           PINS
-          if [[ "$ORIGINAL_BUFIO_SUITE" == live-buffer ]]; then
+          if [[ "$ORIGINAL_BUFIO_SUITE" != construction ]]; then
             printf '%s\n' '90589a16701b003d5325701d1a5f8d5533c8ca418546964d96735fa36ef00aa6  scripts/verify/private-replay-sessions.py' >>"$archive/HELPERS.sha256"
           fi
           while read -r hash checked; do
@@ -129,7 +129,7 @@ jobs:
           [[ "$(git hash-object --no-filters -- "$archive/LICENSE-Go-Website")" == "$license_blob" &&
              "$(wc -c <"$archive/LICENSE-Go-Website")" -eq 1453 ]]
           extra=()
-          if [[ "$ORIGINAL_BUFIO_SUITE" == live-buffer ]]; then
+          if [[ "$ORIGINAL_BUFIO_SUITE" != construction ]]; then
             extra=(--cleanup-marker "$capture/children-reaped")
           fi
           rc=0
