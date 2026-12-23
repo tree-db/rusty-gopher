@@ -13,6 +13,7 @@ import (
 	"go/token"
 	"go/types"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -129,6 +130,55 @@ func TestPinnedZyedidiaQueueRetainsListOwnerAndCountOrder(t *testing.T) {
 		"fn g_Each", "Option<&mut dyn FnMut(i64)>", "let _g_receiver",
 		"g_list.clone()", "g_Front.clone()", "crate::actual_list::ProbeNode::g_Each(_g_receiver, _g_fn)")
 	assertPinnedQueueExampleCalls(t, qp, layout.named, methods)
+
+	{
+		// Separately translate an authored comment-only variant of the
+		// original test file in a fresh private clone. This is not another
+		// upstream test result: it proves production license retention.
+		donorRoot := filepath.Dir(filepath.Dir(os.Getenv("GO2RUST_PINNED_ZYEDIDIA_QUEUE_SOURCE")))
+		copyRoot, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{
+			"go.mod", "go.sum", "LICENSE", "queue/queue.go", "queue/queue_test.go", "queue/README.md",
+			"list/list.go", "list/list_test.go", "list/README.md",
+		} {
+			rel := filepath.FromSlash(name)
+			raw, err := os.ReadFile(filepath.Join(donorRoot, rel))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if name == "queue/queue_test.go" {
+				raw = append(raw, []byte("\n// Separate notice-retention control.\n")...)
+			}
+			dst := filepath.Join(copyRoot, rel)
+			if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(dst, raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		clone := load(copyRoot, "", "./queue", "", "examples", false, nil, false, false,
+			[]string{"Example", "ExampleQueue_Peek", "ExampleQueue_Dequeue", "ExampleQueue_Empty_empty", "ExampleQueue_Empty_nonempty"},
+			nil, nil, nil)
+		clone.emit()
+		out := filepath.Join(t.TempDir(), "generated")
+		if err := clone.publish(out, "none"); err != nil {
+			t.Fatal(err)
+		}
+		carried, err := os.ReadFile(filepath.Join(out, filepath.FromSlash(pinnedZyedidiaNoticePath)))
+		if err != nil || fmt.Sprintf("%x", sha256.Sum256(carried)) != "86fd50a69f26f949b9bf0a840c0c60f167a0aa8c8b8d27fa37724d47f0413d70" {
+			t.Fatal("the exact MIT notice must survive an unrelated test comment", err)
+		}
+		actualTest := clone.parsedOriginalInputs[filepath.Join(clone.root, "queue", "queue_test.go")]
+		if !strings.HasSuffix(string(actualTest), "// Separate notice-retention control.\n") ||
+			fmt.Sprintf("%x", sha256.Sum256(actualTest)) == "a4000d207fe9688c7e4ed72b8ad716542e18f9ddccd9e7bf29b9b77be4582d98" {
+			t.Fatal("the control must have translated the separate authored test input")
+		}
+	}
+
 
 	prepare := func(p *Package, x *recursiveScalarOuterLayout, ds map[string]*ast.FuncDecl) *recursiveOuterProducer {
 		return x.prepareRecursiveOuterProducer(p, p.Files[0], family, recursiveOuterProducerRoles{

@@ -1,11 +1,13 @@
 package compiler
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 )
 
 const pinnedZyedidiaModule = "github.com/zyedidia/generic"
@@ -15,9 +17,10 @@ type pinnedZyedidiaFile struct {
 	path, owner, role, sha string
 }
 
-// A notice belongs to the exact selected original input, not merely a
-// package name or a similar generic body. This path installs no compiler
-// capability and does not replace an external dependency's own notices.
+// A notice belongs to the exact selected production input, not merely a
+// package name or a similar generic body. Test bytes are recorded by their
+// own source manifest and original-test verifier, not by notice eligibility.
+// This path installs no compiler capability and replaces no other notice.
 func (c *Compiler) carryPinnedZyedidiaNotice(owner *Package) error {
 	if owner == nil || owner.Module == nil || !owner.Module.Main || owner.Module.Dir != c.root {
 		return nil
@@ -30,7 +33,6 @@ func (c *Compiler) carryPinnedZyedidiaNotice(owner *Package) error {
 		}
 		required = []pinnedZyedidiaFile{
 			{"mapset/set.go", owner.ImportPath, "production", "1d58857eec98e61dd1c1a62302c01d4827c278d0691268a29319d5d0adec7c3a"},
-			{"mapset/set_test.go", owner.ImportPath + "_test [" + owner.ImportPath + ".test]", "test", "d795d9dd82d43a5875d8fbcecc97fcfd56d944fa0fab86d0d778d764b6729359"},
 		}
 	case pinnedZyedidiaModule + "/queue":
 		if owner.Dir != filepath.Join(c.root, "queue") {
@@ -39,21 +41,12 @@ func (c *Compiler) carryPinnedZyedidiaNotice(owner *Package) error {
 		required = []pinnedZyedidiaFile{
 			{"list/list.go", pinnedZyedidiaModule + "/list", "production", "8ac7acb0840c86d6d85158b170c3c3df5473a1a491d37270ca297b5715ae7aa4"},
 			{"queue/queue.go", owner.ImportPath, "production", "efd96c302e131f27e4261635ccb08551816ba93de6f6d56b46e452bab187dfd4"},
-			{"queue/queue_test.go", owner.ImportPath, "test", "a4000d207fe9688c7e4ed72b8ad716542e18f9ddccd9e7bf29b9b77be4582d98"},
 		}
 	default:
 		return nil
 	}
-	for _, want := range required {
-		count := 0
-		for _, row := range c.manifest {
-			if row.Go == want.path && row.Package == want.owner && row.Role == want.role && row.SHA256 == want.sha {
-				count++
-			}
-		}
-		if count != 1 {
-			return nil // not the pinned donor; do not attach an unrelated notice
-		}
+	if !pinnedZyedidiaProductionMatches(required, c.manifest) {
+		return nil
 	}
 	if physical, err := filepath.EvalSymlinks(c.root); err != nil || physical != c.root {
 		return fmt.Errorf("pinned Zyedidia source needs its own physical module root")
@@ -102,4 +95,88 @@ func readPinnedZyedidiaFile(path, sha string, size int64) ([]byte, error) {
 		return nil, fmt.Errorf("pinned Zyedidia checksum mismatch for %s", filepath.Base(path))
 	}
 	return raw, nil
+}
+
+func pinnedZyedidiaProductionMatches(required []pinnedZyedidiaFile, manifest []Entry) bool {
+	if len(required) == 0 {
+		return false
+	}
+	for _, want := range required {
+		count := 0
+		for _, row := range manifest {
+			if row.Go == want.path && row.Package == want.owner && row.Role == want.role && row.SHA256 == want.sha {
+				count++
+			}
+		}
+		if count != 1 {
+			return false // not the pinned donor; do not attach an unrelated notice
+		}
+	}
+	return true
+}
+
+// Only the closed original-source profiles need this additional capture.
+// Selection is based on the exact physical module root and production
+// package directory; editing a test comment does not change the scope.
+func (c *Compiler) pinnedZyedidiaSelection(dir string) bool {
+	if dir != filepath.Join(c.root, "queue") && dir != filepath.Join(c.root, "mapset") {
+		return false
+	}
+	_, err := readPinnedZyedidiaFile(filepath.Join(c.root, "go.mod"),
+		"08a5a6cbb1299c07ddce8ce9cb1ae50891f72417b8f92de8c1a5ed1c65cdb84b", 148)
+	return err == nil
+}
+
+func readParsedOriginalSource(root, path string) ([]byte, error) {
+	physical, err := filepath.EvalSymlinks(path)
+	if err != nil || physical != path || !in(root, path) {
+		return nil, fmt.Errorf("noncanonical original Go input: %s", path)
+	}
+	st, err := os.Lstat(path)
+	if err != nil || !st.Mode().IsRegular() || st.Size() < 0 || st.Size() > 1<<20 {
+		return nil, fmt.Errorf("unproved original Go input: %s", path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	before, err := f.Stat()
+	if err != nil || !before.Mode().IsRegular() || !os.SameFile(st, before) || before.Size() != st.Size() {
+		return nil, fmt.Errorf("original Go input could not be pinned: %s", path)
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, st.Size()+1))
+	after, statErr := f.Stat()
+	if err != nil || statErr != nil || !os.SameFile(before, after) || after.Size() != st.Size() ||
+		!after.ModTime().Equal(before.ModTime()) || int64(len(raw)) != st.Size() {
+		return nil, fmt.Errorf("original Go input differs from its captured bytes: %s", path)
+	}
+	return raw, nil
+}
+
+func (c *Compiler) captureParsedOriginalSource(path string) ([]byte, error) {
+	raw, err := readParsedOriginalSource(c.root, path)
+	if err != nil {
+		return nil, err
+	}
+	if old, exists := c.parsedOriginalInputs[path]; exists && !bytes.Equal(old, raw) {
+		return nil, fmt.Errorf("original Go parses have different inputs: %s", path)
+	}
+	c.parsedOriginalInputs[path] = raw
+	return raw, nil
+}
+
+func (c *Compiler) checkParsedOriginalSources() error {
+	paths := make([]string, 0, len(c.parsedOriginalInputs))
+	for path := range c.parsedOriginalInputs {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	for _, path := range paths {
+		raw, err := readParsedOriginalSource(c.root, path)
+		if err != nil || !bytes.Equal(raw, c.parsedOriginalInputs[path]) {
+			return fmt.Errorf("original parsed Go input no longer matches its source: %s", path)
+		}
+	}
+	return nil
 }
