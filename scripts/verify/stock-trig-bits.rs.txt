@@ -4,6 +4,10 @@ mod go_native_trig;
 mod go_native_near_zero;
 #[path = "go_native_log.rs"]
 mod go_native_log;
+#[path = "go_ieee_scalar.rs"]
+mod go_ieee_scalar;
+#[path = "go_native_exp2.rs"]
+mod go_native_exp2;
 
 fn main() {
     let n = std::env::args_os().nth(1).expect("one local input file");
@@ -13,13 +17,13 @@ fn main() {
         let j = u64::from_str_radix(yword, 16).expect("second hexadecimal input word");
         let (x, y) = (f64::from_bits(i), f64::from_bits(j));
         let (s, c) = go_native_trig::sincos(x);
-        println!("{:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x}",
+        println!("{:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x}",
             i, j, go_native_trig::sin(x).to_bits(), go_native_trig::cos(x).to_bits(),
             go_native_trig::tan(x).to_bits(), s.to_bits(), c.to_bits(), go_native_trig::asin(x).to_bits(),
             go_native_trig::acos(x).to_bits(), go_native_trig::atan(x).to_bits(),
             go_native_trig::atan2(y, x).to_bits(), go_native_near_zero::expm1(x).to_bits(),
             go_native_near_zero::log1p(x).to_bits(), go_native_near_zero::atanh(x).to_bits(),
             go_native_near_zero::asinh(x, go_native_log::log_amd64).to_bits(),
-            go_native_near_zero::acosh(x, go_native_log::log_amd64).to_bits(), go_native_near_zero::cbrt(x).to_bits());
+            go_native_near_zero::acosh(x, go_native_log::log_amd64).to_bits(), go_native_near_zero::cbrt(x).to_bits(), go_native_exp2::exp2(x).to_bits());
     }
 }

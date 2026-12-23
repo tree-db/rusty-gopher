@@ -15,7 +15,7 @@ func TestLogfFixedBinary64UsesExactDirectiveAndOrder(t *testing.T) {
 import "testing"
 type binary64 = float64
 type namedFloat float64
-func root(t *testing.T, noise float64, expected binary64, named namedFloat, small float32, count int, dyn string, rest []any) {
+func root(t *testing.T, noise, expected float64, aliased binary64, named namedFloat, small float32, count int, dyn string, rest []any) {
 	t.Logf("%% given %f, expected %.4f", noise, expected)
 	t.Logf("%%f %s %0.2f", "sample", 1.25)
 	t.Logf("legacy %d", count)
@@ -24,6 +24,7 @@ func root(t *testing.T, noise float64, expected binary64, named namedFloat, smal
 	t.Logf("%f %d", noise, expected)
 	t.Logf(dyn, noise)
 	t.Logf("%f", named)
+	t.Logf("%f", aliased)
 	t.Logf("%f", small)
 	t.Logf("%.*f", count, noise)
 	t.Logf("%f", rest...)
@@ -82,6 +83,7 @@ func root(t *testing.T, noise float64, expected binary64, named namedFloat, smal
 		"Logf binary64 requires a fixed decimal %f directive",
 		"Logf binary64 requires a fixed decimal %f directive",
 		"formatted calls require a constant format",
+		"Logf requires exact builtin scalars",
 		"Logf requires exact builtin scalars",
 		"Logf requires exact builtin scalars",
 		"fixed binary64 format requires",

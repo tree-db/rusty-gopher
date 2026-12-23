@@ -85,7 +85,7 @@ func (c *Compiler) recordFloatProfile() {
 			adapters = append(adapters, "math."+op.goName)
 		}
 	}
-	for _, name := range []string{"Abs", "Copysign", "Exp", "Frexp", "Hypot", "Inf", "IsInf", "IsNaN", "Ldexp", "Log", "Max", "Min", "Modf", "NaN", "Nextafter", "Pow", "Remainder", "Signbit", "Sqrt"} {
+	for _, name := range []string{"Abs", "Copysign", "Exp", "Frexp", "Hypot", "Inf", "IsInf", "IsNaN", "Ldexp", "Log", "Log10", "Log2", "Logb", "Max", "Min", "Modf", "NaN", "Nextafter", "Pow", "Remainder", "Signbit", "Sqrt"} {
 		if c.exactFloatMath[name] {
 			adapters = append(adapters, "math."+name)
 		}
@@ -95,6 +95,10 @@ func (c *Compiler) recordFloatProfile() {
 		if name := nativeStockHyperbolicName(op); c.exactFloatMath[name] {
 			adapters = append(adapters, "math."+name+" (pinned Go kernel with startup-selected Exp)")
 		}
+	}
+
+	if c.exactFloatMath["Exp2"] {
+		adapters = append(adapters, "math.Exp2 (pinned Go kernel with stock Ldexp)")
 	}
 
 	var hostTrig []string

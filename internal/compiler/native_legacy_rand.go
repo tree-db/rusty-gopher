@@ -323,9 +323,6 @@ func (c *Compiler) emitNativeLegacyRand(top *strings.Builder) {
 		scope = "explicitly seeded local Uint32, Uint64, Intn and buffered Read; no global RNG"
 	}
 	if c.usedLegacyRandSource {
-		// The emitted stock seed vector is copied from BSD-licensed Go.
-		// Preserve the upstream notices in this newly qualified graph.
-		c.emitGo1263Licenses()
 		if c.legacyRandReadOrder {
 			trailing += nativeLegacyRandReadSourceRuntime
 		}
@@ -334,6 +331,9 @@ func (c *Compiler) emitNativeLegacyRand(top *strings.Builder) {
 	if c.usedLegacyRandInt31 {
 		scope = strings.Replace(scope, "; no global RNG", "; Int31 uses one seeded draw; no global RNG", 1)
 	}
+	// Every generated seeded runtime copies Go's pinned seed table,
+	// regardless of whether its source was forwarded or constructed locally.
+	c.emitGo1263Licenses()
 	c.files["src/go_legacy_rand.rs"] = []byte("const COOKED: [u64; 607] = [" + strings.Join(cooked, ",") + "];\n" + nativeLegacyRandRuntimePrefix + runtime + trailing)
 	receipt := struct {
 		Source       string            `json:"source"`

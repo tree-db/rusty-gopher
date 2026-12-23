@@ -1,11 +1,14 @@
 package compiler
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"go/ast"
 	"go/importer"
 	"go/parser"
 	"go/token"
 	"go/types"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -56,6 +59,32 @@ func one(seed int64) int32 {
 	if !c.usedLegacyRandInt31 || c.usedLegacyRandUint64 ||
 		strings.Count(emitted, ".uint32()") != 1 || !strings.Contains(emitted, " >> 1u32) as i32") {
 		t.Fatalf("want exactly one live sample projected to i32, got %q", emitted)
+	}
+
+	decl := f.Decls[1].(*ast.FuncDecl).Body.List[0].(*ast.AssignStmt)
+	if init := e.emitLegacyRandDecl(decl); !strings.Contains(init, "go_legacy_rand::Seeded::new(") ||
+		!c.usedLegacyRand || c.usedLegacyRandSource {
+		t.Fatalf("want direct owned stock source, without any forwarded-source claim: %q", init)
+	}
+	// The type-only checks above still apply on other Go versions. Emitting
+	// the real native seed table requires the exact pinned Go distribution.
+	if runtime.Version() == "go1.26.3" {
+		c.files = make(map[string][]byte)
+		var top strings.Builder
+		c.emitNativeLegacyRand(&top)
+		if !strings.Contains(top.String(), "mod go_legacy_rand;") ||
+			!strings.HasPrefix(string(c.files["src/go_legacy_rand.rs"]), "const COOKED: [u64; 607] = [") ||
+			strings.Contains(string(c.files["go2rust-legacy-rand-profile.json"]), "direct fresh stock Source") {
+			t.Fatal("direct-only native runtime or its precise source receipt is missing")
+		}
+		for name, want := range map[string]string{
+			"LICENSE-Go": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+			"PATENTS-Go": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc",
+		} {
+			if got := fmt.Sprintf("%x", sha256.Sum256(c.files[name])); got != want {
+				t.Errorf("generated %s digest = %s, want pinned %s", name, got, want)
+			}
+		}
 	}
 
 	// Identical AST and stock method object but no certified seeded receiver

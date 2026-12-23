@@ -25,6 +25,12 @@ type preparedNativeStockIEEE struct {
 	logReady   bool
 	logUsed    bool
 	logProd    bool
+	exp2Ready  bool
+	exp2Used   bool
+	exp2Prod   bool
+	logVariantsReady bool
+	logVariantsUsed bool
+	logVariantsProd bool
 	orderCalls map[*ast.CallExpr]bool
 	signProofs map[*Package]*nativeIEEESignProof
 }
@@ -35,8 +41,10 @@ func (c *Compiler) prepareNativeStockIEEE(stock *types.Package) *preparedNativeS
 		!pinnedNativeStockMathLeaves(c.heapGoRoot, nativeStockIEEESourcePins) {
 		return nil
 	}
+	logReady := pinnedNativeStockMathLeaves(c.heapGoRoot, nativeStockLogSourcePins)
 	return &preparedNativeStockIEEE{compiler: c, goRoot: c.heapGoRoot, stock: stock,
-		logReady: pinnedNativeStockMathLeaves(c.heapGoRoot, nativeStockLogSourcePins)}
+		logReady: logReady, logVariantsReady: logReady && pinnedNativeStockMathLeaves(c.heapGoRoot, nativeStockLogVariantSources),
+		exp2Ready: pinnedNativeStockMathLeaves(c.heapGoRoot, nativeStockExp2SourcePins)}
 }
 
 const nativeStockIEEEOrder = "native binary64 stock math mixes calls with potentially trapping operands"
@@ -73,7 +81,7 @@ func (c *Compiler) collectNativeStockIEEE() {
 					all = append(all, ownedCall{p, call, owner})
 					if fn := c.standardImportedFunc(p, call); fn != nil && fn.Pkg().Path() == "math" {
 						switch fn.Name() {
-						case "Copysign", "Frexp", "Ldexp", "Log", "Modf":
+						case "Copysign", "Exp2", "Frexp", "Ldexp", "Log", "Log10", "Log2", "Logb", "Modf":
 							if stock == nil {
 								stock = fn.Pkg()
 							}
@@ -164,6 +172,10 @@ func (q *preparedNativeStockIEEE) operation(c *Compiler, fn *types.Func) string 
 			types.Identical(s.Params().At(1).Type(), types.Typ[types.Float64]) {
 			return "copysign"
 		}
+	case "Exp2":
+		if q.exp2Ready && s.Params().Len() == 1 && s.Results().Len() == 1 {
+			return "exp2"
+		}
 	case "Frexp":
 		if s.Params().Len() == 1 && s.Results().Len() == 2 &&
 			types.Identical(s.Results().At(1).Type(), types.Typ[types.Int]) {
@@ -177,6 +189,10 @@ func (q *preparedNativeStockIEEE) operation(c *Compiler, fn *types.Func) string 
 	case "Log":
 		if q.logReady && s.Params().Len() == 1 && s.Results().Len() == 1 {
 			return "log_amd64"
+		}
+	case "Log10", "Log2", "Logb":
+		if q.logVariantsReady && s.Params().Len() == 1 && s.Results().Len() == 1 {
+			return strings.ToLower(fn.Name())
 		}
 	case "Modf":
 		if s.Params().Len() == 1 && s.Results().Len() == 2 &&
@@ -221,8 +237,22 @@ func (q *preparedNativeStockIEEE) renderProvedFunction(e Emitter, fn *types.Func
 		q.logProd = q.logProd || e.production()
 		return "crate::go_native_log::" + op
 	}
+	if op == "log10" || op == "log2" || op == "logb" {
+		// The single module links the qualified scalar and Log providers
+		// for all three functions, including retained native function items.
+		q.used, q.logUsed, q.logVariantsUsed = true, true, true
+		if e.production() {
+			q.production, q.logProd, q.logVariantsProd = true, true, true
+		}
+		return "crate::go_native_log_variants::" + op
+	}
 	q.used = true
 	q.production = q.production || e.production()
+	if op == "exp2" {
+		q.exp2Used = true
+		q.exp2Prod = q.exp2Prod || e.production()
+		return "crate::go_native_exp2::exp2"
+	}
 	return "crate::go_ieee_scalar::" + op
 }
 
@@ -256,6 +286,15 @@ var nativeStockIEEERuntime []byte
 //go:embed runtime/go_native_log.rs
 var nativeStockLogRuntime []byte
 
+//go:embed runtime/go_native_exp2.rs
+var nativeStockExp2Runtime []byte
+
+//go:embed runtime/go_native_exp2.LICENSE
+var nativeStockExp2Notice []byte
+
+//go:embed runtime/go_native_log_variants.rs
+var nativeStockLogVariantsRuntime []byte
+
 func (q *preparedNativeStockIEEE) emitRuntime(c *Compiler, out *strings.Builder) {
 	if q == nil || q.compiler != c {
 		return
@@ -267,8 +306,23 @@ func (q *preparedNativeStockIEEE) emitRuntime(c *Compiler, out *strings.Builder)
 		}
 		out.WriteString("mod go_ieee_scalar;\n")
 	}
+	if q.exp2Used {
+		c.files["src/go_native_exp2.rs"] = nativeStockExp2Runtime
+		c.files["licenses/GO-STOCK-EXP2.txt"] = nativeStockExp2Notice
+		if !q.exp2Prod {
+			out.WriteString("#[cfg(test)]\n")
+		}
+		out.WriteString("mod go_native_exp2;\n")
+	}
 	if q.logUsed {
 		c.emitNativeStockSharedLogRuntime(out)
+	}
+	if q.logVariantsUsed {
+		c.files["src/go_native_log_variants.rs"] = nativeStockLogVariantsRuntime
+		if !q.logVariantsProd {
+			out.WriteString("#[cfg(test)]\n")
+		}
+		out.WriteString("mod go_native_log_variants;\n")
 	}
 }
 
@@ -323,10 +377,21 @@ var nativeStockIEEESourcePins = map[string]nativeStockMathSourcePin{
 	"unsafe.go": {1634, "dfe6fe17844c02c370d06d7d7ca824ce167f8dc010ef79b692f4a14fa1ffa896"},
 }
 
+var nativeStockExp2SourcePins = map[string]nativeStockMathSourcePin{
+	"exp.go": {5541, "75d415ac8eca1afc796cd621b393153ff82d342c24f5b391dfdd6a6e70303f2b"},
+	"exp2_noasm.go": {296, "199345cbae2f94fed9a9a2160d8e1a15389daa958ae92621c6adab22208e114a"},
+}
+
 var nativeStockLogSourcePins = map[string]nativeStockMathSourcePin{
 	"log.go": {3953, "d8675d3d9c665ec0db5cc15478c03efb244301bfa1268d02ae1861bf6f2812ab"},
 	"log_asm.go": {259, "92751cae986507de5d497b53d6d5459e84b4afc22e83cdd504e13d99997dfb74"},
 	"log_amd64.s": {3751, "5764160fdc45d72cc258a67034fefda930857a34d68d667dbb0bf73fd0e0e88b"},
+}
+
+var nativeStockLogVariantSources = map[string]nativeStockMathSourcePin{
+	"log10.go": {873, "936bbdfbe82a5b8028bd55b92666792954f3b8908a8e4e27008ec23935c96e37"},
+	"logb.go":  {1021, "9cd63343d6d38130520af9e1a107b5bce1e670357a6292e157fcab90c7b82365"},
+	"const.go": {2828, "859fedd369b0359b356ee4c54345a8d528e8a19f69c2eb93e7256a073689fe5c"},
 }
 
 func pinnedNativeStockMathLeaves(root string, pins map[string]nativeStockMathSourcePin) bool {

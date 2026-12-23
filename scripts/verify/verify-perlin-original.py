@@ -33,7 +33,9 @@ PINS = {
 UNITS = {"Test_PerlinNoise1D": 11, "Test_PerlinNoise2D": 21, "Test_PerlinNoise3D": 31}
 OUTPUTS = {"ExampleNewPerlinRandSource": (17, 3), "ExamplePerlin_Noise1D": (28, 3),
            "ExamplePerlin_Noise2D": (39, 4), "ExamplePerlin_Noise3D": (53, 8)}
-INVENTORY_ONLY = ["Benchmark_PerlinNoise1D", "Benchmark_PerlinNoise2D", "Benchmark_PerlinNoise3D"]
+BENCHMARKS = {"Benchmark_PerlinNoise1D": 41, "Benchmark_PerlinNoise2D": 48, "Benchmark_PerlinNoise3D": 54}
+INVENTORY_ONLY = list(BENCHMARKS)
+BENCHMARK_EXCLUSION = "benchmark workload excluded by --tests unit-examples"
 
 HELPERS = {
     "audits/gojq-original/verify-baseline.py": "069786af55b002329106df8167549e49af479523342a00e6e89aa4364f784dfb",
@@ -156,8 +158,12 @@ def linked_inputs(frozen, wanted):
         "go2rust-test-selection/v1", "unit-examples", PACKAGE)
     expected = {(n, line, "unit", UNIT, PACKAGE, True) for n, line in UNITS.items()} | {
         (n, line, "example", EXAMPLES, EXTERNAL, True) for n, (line, _) in OUTPUTS.items()}
+    expected |= {(n, line, "benchmark", UNIT, PACKAGE, False) for n, line in BENCHMARKS.items()}
+    assert all(type(r["selected"]) is bool for r in selection["roots"])
     assert {(r["name"], r["line"], r["kind"], r["go"], r["package"], r["selected"])
             for r in selection["roots"]} == expected and len(selection["roots"]) == len(expected)
+    assert all(r.get("reason") == (BENCHMARK_EXCLUSION if r["kind"] == "benchmark" else None)
+               for r in selection["roots"])
     assert rng["source"] == "Go 1.26.3 math/rand NewSource"
     assert "direct fresh stock Source" in rng["scope"] and "Int31 uses one seeded draw" in rng["scope"]
     assert rng["source_sha256"] == {

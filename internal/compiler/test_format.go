@@ -681,7 +681,11 @@ func (e Emitter) testFatalError(x ast.Expr) string {
 func (e Emitter) testErrorf(n *ast.CallExpr) string { return e.testFormatted(n, false) }
 
 func testLogfBinary64(t types.Type) bool {
-	return t != nil && types.Identical(types.Unalias(types.Default(t)), types.Typ[types.Float64])
+	// The established scalar reader can lower an actual builtin value.
+	// Keep aliases (like defined types) out until their own value lowering
+	// is supported; identical Go types are not enough to prove emission.
+	b, ok := t.(*types.Basic)
+	return ok && goFloat64(b)
 }
 
 func testLogfArg(t types.Type) bool {
