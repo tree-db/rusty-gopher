@@ -14,6 +14,8 @@ const (
 	stockCopyPlain stockCopyDispatch = iota + 1
 	stockCopyReadFrom
 	stockCopyWriteTo
+	stockCopyPlainLimited
+	stockCopyReadFromLimited
 )
 
 func (v stockCopyDispatch) String() string {
@@ -24,6 +26,10 @@ func (v stockCopyDispatch) String() string {
 		return "reader-from"
 	case stockCopyWriteTo:
 		return "writer-to"
+	case stockCopyPlainLimited:
+		return "plain-limited"
+	case stockCopyReadFromLimited:
+		return "reader-from-limited"
 	}
 	return ""
 }
@@ -41,6 +47,8 @@ type stockCopyUnit struct {
 	call, writeText, inspectText *ast.CallExpr
 	dest, source stockCopyOwner
 	projections map[*ast.TypeSpec]bool
+	limited map[*ast.CallExpr]stockLimitedCopySite
+	limitedReads map[*ast.CallExpr]bool
 }
 
 func stockCopyIdent(info *types.Info, expr ast.Expr, define bool) types.Object {
@@ -360,6 +368,13 @@ func (e Emitter) stockExternalCopyCall(n *ast.CallExpr, q *stockCopyUnit) (strin
 	}
 	src := e.object(q.source.local, q.source.local.Name())
 	dst := e.object(q.dest.local, q.dest.local.Name())
+	if site, ok := q.limited[n]; ok {
+		return e.emitStockLimitedCopy(n, q, site, src, dst), true
+	}
+	if q.limitedReads[n] {
+		e.markStreamIO(byteBuffer)
+		return dst + ".string()", true
+	}
 	switch n {
 	case q.writeText:
 		e.markStreamIO(byteBuffer)
@@ -407,7 +422,11 @@ func (c *Compiler) appendStockExternalCopy(rt []byte, provided []string) ([]byte
 	if c.usesByteBufferViews || c.usesErrorValues() || !c.stockRegularReadIO {
 		fail("stdlib-profile", "stock external Copy needs two closed private buffers")
 	}
-	return append(rt, stockExternalCopyRuntime...), append(provided, "stock external io."+r.copyUnit.operation.Name()+" ("+r.copyUnit.mode.String()+")")
+	rt = append(rt, stockExternalCopyRuntime...)
+	if c.stockLimitedCopyNeeded() {
+		return append(rt, stockExternalLimitedCopyRuntime...), append(provided, "stock external io.CopyN and LimitedReader ("+r.copyUnit.mode.String()+")")
+	}
+	return rt, append(provided, "stock external io."+r.copyUnit.operation.Name()+" ("+r.copyUnit.mode.String()+")")
 }
 
 const stockExternalCopyRuntime = `
@@ -420,6 +439,10 @@ impl BytesBuffer {
     // admitted source may only execute stock Buffer.Read: no foreign
     // Reader, backing Slice or capacity observer can see this spare view.
     pub(crate) fn read_from_private_copy_source(&self, src: &BytesBuffer) -> (i64, GError) {
+        self.read_from_private_copy_read(|buffer| src.read(buffer))
+    }
+
+    fn read_from_private_copy_read(&self, mut read_source: impl FnMut(Slice<u8>) -> ReadResult) -> (i64, GError) {
         const MIN_READ: usize = 512;
         let mut total = 0i64;
         loop {
@@ -432,7 +455,7 @@ impl BytesBuffer {
                 dst.data.capacity() - dst.data.len()
             });
             let window = Slice::make(spare, None);
-            let (read, error) = src.read(window.clone());
+            let (read, error) = read_source(window.clone());
             assert!(read >= 0 && (read as usize) <= spare, "invalid Buffer.Read count");
             if read > 0 {
                 let (wrote, status) = self.write(window.view(Some(0), Some(read as usize), None));
