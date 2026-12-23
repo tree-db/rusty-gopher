@@ -1,0 +1,92 @@
+package main
+
+import "fmt"
+
+type registration struct {
+	mask      int
+	iterative bool
+	invoke    func(any, []any) any
+}
+
+type registry struct {
+	table map[string]registration
+}
+
+type option func(*registry)
+
+func install(key string, width int, iterative bool, incoming func(any, []any) any) option {
+	mask := 1 << width
+	return func(r *registry) {
+		if r.table == nil {
+			r.table = make(map[string]registration)
+		}
+		if previous, ok := r.table[key]; ok {
+			if previous.iterative != iterative {
+				return
+			}
+			r.table[key] = registration{
+				mask | previous.mask, iterative, func(x any, xs []any) any {
+					if mask&(1<<len(xs)) != 0 {
+						return incoming(x, xs)
+					}
+					return previous.invoke(x, xs)
+				},
+			}
+		} else {
+			r.table[key] = registration{mask, iterative, incoming}
+		}
+	}
+}
+
+func apply(r *registry, options ...option) {
+	for _, entry := range options {
+		entry(r)
+	}
+}
+
+func integer(value any) int {
+	switch n := value.(type) {
+	case int:
+		return n
+	case []any:
+		return len(n)
+	default:
+		return -1
+	}
+}
+
+func twice(x any, args []any) any { return 2 * integer(x) }
+
+func plus(x any, args []any) any {
+	b := integer(args[0]) + 1
+	args[0] = b
+	return integer(x) + b
+}
+
+func product(x any, args []any) any { return integer(x) * integer(args[0]) * integer(args[1]) }
+
+func main() {
+	a := &registry{table: nil}
+	b := &registry{table: nil}
+	first := install("f", 0, false, twice)
+	apply(a, first)
+	saved := a.table["f"].invoke
+	delta := 5
+	options := []option{
+		install("f", 1, false, plus),
+		install("f", 0, false, func(x any, args []any) any { return integer(x)*4 + delta }),
+		install("f", 2, false, product),
+	}
+	apply(a, options...)
+	apply(b, first)
+	apply(b, options...)
+	x := integer(a.table["f"].invoke(1, nil))
+	xs := []any{3}
+	y := integer(a.table["f"].invoke(x, xs))
+	z := integer(b.table["f"].invoke(y, []any{4, 5}))
+	fmt.Println(integer(saved(1, nil)), x, y, z, integer(xs[0]))
+	var missing option
+	vacant := install("vacant", 0, false, nil)
+	apply(b, vacant)
+	fmt.Println(missing == nil, vacant != nil, b.table["vacant"].invoke == nil)
+}

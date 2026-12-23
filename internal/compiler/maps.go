@@ -22,6 +22,10 @@ func (e Emitter) mapType(t types.Type, n ast.Node) *types.Map {
 		return m
 	}
 	e.validateMapKey(m.Key(), n)
+	if e.retainedCallbackMap(m) {
+		e.c.usesMap = true
+		return m
+	}
 	if e.ordinaryAnyCollections() && ordinaryAnyCollectionTag(m) == "Object" {
 		e.c.usesMap = true
 		return m

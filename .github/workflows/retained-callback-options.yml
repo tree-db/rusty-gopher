@@ -1,0 +1,98 @@
+name: Retained callback and option authored replay
+
+on:
+  pull_request:
+    paths:
+      - 'internal/compiler/**'
+      - 'scripts/verify/retained-callback-options-witness.go.txt'
+      - 'scripts/verify/verify-retained-callback-options.py'
+      - 'scripts/verify/verify-gojq-numbered-int64.py'
+      - 'scripts/verify/verify-stock-immediate-fresh-receiver.py'
+      - '.github/workflows/retained-callback-options.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  authored:
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'coverage/gojq-retained-callback-options' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Build the exact compiler once
+        id: compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          GOENV=off GOFLAGS='' GOWORK=off CGO_ENABLED=0 GOTOOLCHAIN=local \
+            go build -p 1 -mod=readonly -trimpath -buildvcs=false -o "$RUNNER_TEMP/retained-callback-go2rust" .
+      - name: Replay the separate authored native Go and Rust callback witness
+        id: probe
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$(mktemp -d "$RUNNER_TEMP/retained-callback-outer.XXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          out="$RUNNER_TEMP/retained-callback-evidence"
+          mkdir -- "$out"
+          rev="$(git --no-replace-objects rev-parse HEAD)"
+          [[ "$rev" == "$GITHUB_SHA" && -d scripts/verify/scanner &&
+             ! -L scripts && ! -L scripts/verify && ! -L scripts/verify/scanner ]]
+          compiler="$RUNNER_TEMP/retained-callback-go2rust"
+          [[ -f "$compiler" && ! -L "$compiler" && -x "$compiler" && "$(stat -c '%h' -- "$compiler")" = 1 ]]
+          cat >"$out/HELPERS.sha256" <<'PINS'
+          e12ec36827d79ac1aa5a6703ca2d0290c57fce28791526381fae99f8f5d3f125  scripts/verify/verify-retained-callback-options.py
+          f3f6a9d95fedd58618e1e898d1343b34095741bf162bb409571ea11234382fc6  scripts/verify/retained-callback-options-witness.go.txt
+          9507669c772c0201b00a08506b61579b58c9701664a4c416ebbed833394a5889  scripts/verify/verify-stock-immediate-fresh-receiver.py
+          bdd17f761e25d12c3bc9305d9b29dd8c783c88fd0a259525da318998d1a9a125  scripts/verify/verify-gojq-numbered-int64.py
+          7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
+          74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
+          e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
+          b11bfcb1819aac5b36de978c66e170a36e440aa20dd5c89a6f044c8c1f4159da  scripts/verify/scanner/verify.py
+          PINS
+          while read -r sha file; do
+            [[ "$sha" =~ ^[a-f0-9]{64}$ && -f "$file" && ! -L "$file" && "$(stat -c '%h' -- "$file")" = 1 ]]
+            [[ "$(git hash-object --no-filters -- "$file")" == "$(git --no-replace-objects rev-parse --verify "$rev:$file")" ]]
+          done <"$out/HELPERS.sha256"
+          sha256sum --strict --check "$out/HELPERS.sha256"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\nscope=authored witness only; no original GoJQ\n' \
+            "$rev" "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" \
+            "$(sha256sum -- "$compiler" | cut -d ' ' -f 1)" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
+            >"$out/PROVENANCE.txt"
+          status=0
+          timeout --kill-after=5s 310s python3 -IB scripts/verify/verify-retained-callback-options.py \
+            --compiler "$compiler" --evidence "$out/replay" >"$work/stdout" 2>"$work/stderr" || status=$?
+          printf '%s\n' "$status" >"$out/verifier.exit-status"
+          for stream in stdout stderr; do
+            p="$work/$stream"
+            if [[ -f "$p" && ! -L "$p" && "$(stat -c '%h' -- "$p")" = 1 && "$(stat -c '%s' -- "$p")" -le 65536 ]]; then
+              cp -- "$p" "$out/verifier.$stream"
+              if [[ "$stream" == stdout ]]; then tail -c 12000 -- "$p"; else tail -c 12000 -- "$p" >&2; fi
+            else
+              printf '%s\n' "Verifier $stream excluded by bounded custody." >>"$out/omitted-streams.txt"
+              if (( status == 0 )); then status=1; fi
+            fi
+          done
+          [[ -z "$(find "$out" -xdev ! -type f ! -type d -print -quit)" &&
+             -z "$(find "$out" -xdev -type f ! -links 1 -print -quit)" &&
+             -z "$(find "$out" -xdev -type f -size +1M -print -quit)" &&
+             "$(du -sb "$out" | cut -f1)" -le 8388608 &&
+             "$(find "$out" -xdev -type f | wc -l)" -le 100 ]]
+          (cd -- "$out"; find . -xdev -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z |
+            xargs -0r sha256sum > SHA256SUMS; sha256sum --strict --check SHA256SUMS)
+          printf 'retained=1\n' >>"$GITHUB_OUTPUT"
+          exit "$status"
+      - name: Retain authored replay evidence
+        if: ${{ !cancelled() && (steps.probe.outcome == 'success' || steps.probe.outcome == 'failure') && format('{0}', steps.probe.outputs.retained) == '1' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: retained-callback-authored-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/retained-callback-evidence/
+          retention-days: 14
+          if-no-files-found: error
