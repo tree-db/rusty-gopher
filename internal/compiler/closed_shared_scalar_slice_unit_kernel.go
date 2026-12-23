@@ -28,6 +28,7 @@ type closedSharedValueUnitKernel struct {
 	constructors map[*ast.CallExpr]sharedSliceUnitCall
 	methods      map[*ast.CallExpr]*types.Signature
 	panicsText, builderText, builderByte bool
+	rectangularRoots int
 }
 
 func (c *Compiler) prepareClosedSharedValueUnitKernel(p *Package) *closedSharedValueUnitKernel {
@@ -144,7 +145,12 @@ func (c *Compiler) prepareClosedSharedValueUnitKernel(p *Package) *closedSharedV
 				}
 				if root := looksLikeGoTest(d.Name.Name, "Test") && testingParam(p, d, "T"); root {
 					rootCount++
-					q.bindClosedTestOwners(c, d, methods, factories, jagged)
+					if code := q.prepareRectangularTestRoot(c,d,factories,jagged,bodies); code != "" {
+						q.leaves[d]=sharedSliceEmission{code:code}
+						q.rectangularRoots++
+					} else {
+						q.bindClosedTestOwners(c, d, methods, factories, jagged)
+					}
 				} else {
 					q.bindClosedTestOwners(c, d, methods, nil, nil)
 				}
@@ -153,7 +159,7 @@ func (c *Compiler) prepareClosedSharedValueUnitKernel(p *Package) *closedSharedV
 			}
 		}
 	}
-	if rootCount == 0 || len(q.constructors) == 0 || len(q.methods) == 0 {
+	if rootCount == 0 || q.rectangularRoots == 0 && (len(q.constructors) == 0 || len(q.methods) == 0) {
 		c.bad(production.Pos(), closedSharedValueUnitLoadMode, "missing checked selected test use of the live-slice owner")
 	}
 	return q

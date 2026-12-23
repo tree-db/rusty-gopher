@@ -43,6 +43,17 @@ func (c *Compiler) carryPinnedZyedidiaNotice(owner *Package) error {
 			{"list/list.go", pinnedZyedidiaModule + "/list", "production", "8ac7acb0840c86d6d85158b170c3c3df5473a1a491d37270ca297b5715ae7aa4"},
 			{"queue/queue.go", owner.ImportPath, "production", "efd96c302e131f27e4261635ccb08551816ba93de6f6d56b46e452bab187dfd4"},
 		}
+	case pinnedZyedidiaModule + "/array2d":
+		if owner.Dir != filepath.Join(c.root, "array2d") {
+			return nil
+		}
+		const source = "array2d/array2d.go"
+		const digest = "4687cac7b04f213d34543027e0f0f7594aece1618569611bab9979f75236a1af"
+		raw := c.parsedOriginalInputs[filepath.Join(c.root, source)]
+		if len(raw) != 5078 || fmt.Sprintf("%x", sha256.Sum256(raw)) != digest {
+			return nil
+		}
+		required = []pinnedZyedidiaFile{{source, owner.ImportPath, "production", digest}}
 	default:
 		return nil
 	}

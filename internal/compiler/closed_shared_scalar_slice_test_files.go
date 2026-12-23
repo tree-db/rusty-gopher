@@ -220,6 +220,11 @@ func (c *Compiler) selectClosedSharedValueUnitFiles(selector string, names []str
 	q := c.prepareClosedSharedValueUnitKernel(graph.primary)
 	c.closedSharedValueUnit = q
 	c.usesSlice = true
+	if q.rectangularRoots != 0 {
+		c.usesSubtests = true
+		c.usesPlainSlicePrint = true
+		c.usesPlainRaggedIntPrint = true
+	}
 	e := Emitter{c: c, p: graph.primary}
 	if q.panicsText {
 		e.markTypedPanic()

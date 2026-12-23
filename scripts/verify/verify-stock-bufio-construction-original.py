@@ -359,6 +359,38 @@ def check_live_observations(data, source, root):
                 "the returned-byte/status guard no longer reaches the selected original diagnostic")
 
 
+def check_after_all_reader_source(lines, start, source, root):
+    # Derive the exact expected constructor operands from the pinned original
+    # source, not an independent substitute payload or replacement test.
+    block = re.search(rb"(?ms)^func " + root.encode("ascii") +
+                      rb"\(t \*testing.T\) \{\n(.*?)^\}\n", source)
+    require(block is not None, "missing original ReadAll/ReadLine source")
+    match = re.match(rb'\t(l) := NewReaderSize\(bytes\.NewReader\(\[\]byte\("([^"\\\n]+)"\)\), (\w+)\)\n',
+                     block.group(1))
+    require(match is not None, "missing original nonempty sized byte-reader constructor")
+    local, payload, constant = match.groups()
+    sizes = re.findall(rb"(?m)^const " + re.escape(constant) + rb" = ([0-9]+)$", source)
+    require(len(sizes) == 1 and int(sizes[0]) > 0, "missing original concrete buffer size")
+    literal = b"".join(str(byte).encode("ascii") + b"," for byte in payload)
+    prefix = (b"let mut g_" + local + b": crate::go_io::BufferedReader = "
+              b"crate::go_io::BufferedReader::new_size((crate::go_io::new_bytes_reader("
+              b"crate::go_slice::Slice::literal((crate::go_string::Str::new(&[")
+    suffix = b"])).bytes().to_vec()))).as_reader(), (" + sizes[0] + b"i64));"
+    expected = prefix + literal + suffix
+    def matches(candidate):
+        return (start >= 4 and candidate[start-4:start] == [
+            b"fn g_" + root.encode("ascii") + b"() {", b"let mut _g_failed = false;",
+            b"(|| {", expected,
+        ] and candidate.count(expected) == 1)
+    require(matches(lines), "original bytes and size must reach the exact reader being drained")
+    # Negative control stays entirely inside the verifier: never edit,
+    # compile or run the frozen Rust, or modify the original Go test.
+    detached = lines.copy()
+    detached[start-1] = prefix + suffix
+    require(detached[start-1] != lines[start-1] and not matches(detached),
+            "reader-source verifier must reject an empty replacement payload")
+
+
 def active_chain(frozen, root, roots, source, heap_inputs=None):
     plan = json.loads(frozen[("go2rust-stock-external-bufio.json",)])
     selected = plan["roots"]
@@ -507,6 +539,7 @@ def active_chain(frozen, root, roots, source, heap_inputs=None):
                          b"let (_gr0, _gr1, _gr2) = (g_l).stock_read_line_no_unread();"]
             require(len(start) == len(next_line) == 1 and next_line[0] == start[0] + 8,
                     "ReadAll and ReadLine must use the actual same ordered tuple calls")
+            check_after_all_reader_source(lines, start[0], source, root)
             drain = lines[start[0]:next_line[0]]
             require(drain[1:4] == [
                         b"let mut g_err: Option<std::rc::Rc<crate::go_string::Str>> = _gr1;",
