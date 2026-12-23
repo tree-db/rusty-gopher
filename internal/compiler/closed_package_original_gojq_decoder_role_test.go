@@ -33,13 +33,21 @@ func reportOriginalGoJQDecoderRole(t *testing.T, c *Compiler, p *Package, root s
 	if holder == nil || !on(holder.seek, "inputs.go", 24) || !on(holder.tee, "inputs.go", 29) {
 		t.Fatal("the actual File-or-Tee holder lost its two original concrete paths")
 	}
-	field := prepareLogicalDecoderField(p, ctor, holder.owner)
-	if field == nil || len(field.producers) != 2 || len(field.readerUses) != 3 ||
-		!on(field.consumer, "inputs.go", 91) || !on(field.contents, "inputs.go", 103) ||
-		len(field.errorOutputs) != 1 || !on(field.errorOutputs[0].ret, "inputs.go", 104) ||
-		len(field.more) != 1 || !on(field.more[0], "stream.go", 39) ||
+	field, blocked := auditLogicalDecoderField(p, ctor, holder.owner)
+	if field == nil {
+		t.Fatalf("original typed decoder field proof failed: %s", blocked)
+	}
+	if len(field.producers) != 2 || len(field.readerUses) != 3 {
+		t.Fatalf("wrong original decoder factory census: producers=%d reader uses=%d",
+			len(field.producers), len(field.readerUses))
+	}
+	if !on(field.consumer, "inputs.go", 91) || !on(field.contents, "inputs.go", 103) ||
+		len(field.errorOutputs) != 1 || !on(field.errorOutputs[0].ret, "inputs.go", 104) {
+		t.Fatal("the original exact live pull, contents, or tagged parse-error sites moved")
+	}
+	if len(field.more) != 1 || !on(field.more[0], "stream.go", 39) ||
 		len(field.tokenRead) != 1 || !on(field.tokenRead[0], "stream.go", 48) {
-		t.Fatal("original owned Decode + Token factories, shared live pull or typed error sites are not proved")
+		t.Fatal("the original same-receiver Token/More sites moved")
 	}
 	var decode, temporal int
 	for _, s := range field.producers {
@@ -59,6 +67,7 @@ func reportOriginalGoJQDecoderRole(t *testing.T, c *Compiler, p *Package, root s
 	if decode != 1 || temporal != 1 || field.errorOutputs[0].concrete.Obj().Name() != "jsonParseError" {
 		t.Fatal("original concrete decoder roles or parse-error identity lost")
 	}
+	t.Log("ORIGINAL_GOJQ_DECODER_PRODUCERS=owned Decode, bound Token/More, same live pull and typed parse-error return; metadata only")
 	in := proveLogicalDecoderReaderInputs(p, field, holder, open.origins, proveNativeCommandStdinReads(p, argv.binding))
 	if in == nil || len(in.localText) != 2 || len(in.lease) != 3 || len(in.openRoute) != 1 ||
 		len(in.alternates) != 5 || len(in.additionalHolders) != 1 ||

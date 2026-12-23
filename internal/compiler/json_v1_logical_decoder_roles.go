@@ -57,9 +57,16 @@ type logicalDecoderFieldTicket struct {
 // direct descriptor. A joint data ticket still owns token state,
 // tagged nonnil error payloads and all real emitter/operand gates.
 func prepareLogicalDecoderField(p *Package, readCtor *types.Func, reader *types.Named) *logicalDecoderFieldTicket {
+	out, _ := auditLogicalDecoderField(p, readCtor, reader)
+	return out
+}
+
+// Keep the individual pure source gates observable in the original
+// one-load qualification without granting any runtime emission.
+func auditLogicalDecoderField(p *Package, readCtor *types.Func, reader *types.Named) (*logicalDecoderFieldTicket, string) {
 	if p == nil || p.Info == nil || p.Type == nil || readCtor == nil || reader == nil ||
 		readCtor.Pkg() != p.Type || reader.Obj().Pkg() != p.Type {
-		return nil
+		return nil, "unavailable typed reader origin"
 	}
 	out := &logicalDecoderFieldTicket{reader: reader, readerCtor: readCtor, producers: make(map[*types.Func]*logicalDecoderProducer)}
 	var owner *types.Named
@@ -78,13 +85,13 @@ func prepareLogicalDecoderField(p *Package, readCtor *types.Func, reader *types.
 				owner, out.field, out.readerField = rec, s.nextField, s.readerField
 			}
 			if rec == nil || rec != owner || s.nextField != out.field || s.readerField != out.readerField {
-				return nil
+				return nil, "same iterator record and next/reader fields"
 			}
 			out.producers[s.constructor] = s
 		}
 	}
 	if len(out.producers) != 2 {
-		return nil
+		return nil, "two exact closure/Token decoder factories"
 	}
 	var stream *logicalDecoderProducer
 	constructorBases := make(map[*ast.CompositeLit]bool)
@@ -92,16 +99,16 @@ func prepareLogicalDecoderField(p *Package, readCtor *types.Func, reader *types.
 		constructorBases[p.record] = true
 		if p.kind == liveDecoderTokenMethod {
 			if stream != nil {
-				return nil
+				return nil, "unique bound Token producer"
 			}
 			stream = p
 		}
 	}
 	if stream == nil || !recordLogicalTokenOrigins(p, stream, out) {
-		return nil
+		return nil, "closed same-owner Token and More calls"
 	}
 	if !closeLogicalDecoderConsumers(p, out, owner, constructorBases) {
-		return nil
+		return nil, "closed iterator consumer, contents, and typed parse-error outputs"
 	}
 	for id, used := range p.Info.Uses {
 		if used == readCtor {
@@ -119,7 +126,7 @@ func prepareLogicalDecoderField(p *Package, readCtor *types.Func, reader *types.
 	for _, s := range out.producers {
 		order(s.factoryUses)
 	}
-	return out
+	return out, ""
 }
 
 func logicalInitCall(info *types.Info, stmt ast.Stmt) (*types.Var, *ast.CallExpr) {
@@ -219,9 +226,20 @@ func logicalDecoderProducerOf(p *Package, f *ast.FuncDecl, ctor *types.Func, rea
 		return nil
 	}
 	if len(b) == 5 {
-		lit, next, decode, _ := jsonV1NumberedPull(info, b[3], dec)
-		if lit == nil || next == nil || decode == nil ||
-			logicalID(info, s.target, false) != info.Defs[next] {
+		lit, receiver, decode, _ := jsonV1NumberedPull(info, b[3], dec)
+		if lit == nil || receiver == nil || info.Uses[receiver] != dec || decode == nil {
+			return nil
+		}
+		// The pull proof returns the decoder use inside the closure.
+		// The retained field must instead contain the definition from
+		// the enclosing short assignment.
+		bind, _ := b[3].(*ast.AssignStmt)
+		if bind == nil || bind.Tok != token.DEFINE || len(bind.Lhs) != 1 {
+			return nil
+		}
+		next, _ := logicalID(info, bind.Lhs[0], true).(*types.Var)
+		if next == nil || !exactJSONV1PullSignature(next.Type()) ||
+			logicalID(info, s.target, false) != next {
 			return nil
 		}
 		s.kind, s.closure, s.decode = liveDecoderOwnedClosure, lit, decode

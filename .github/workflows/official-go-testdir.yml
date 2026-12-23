@@ -96,6 +96,8 @@ on:
       - 'scripts/verify/verify-stock-io-example-pipe.py'
       - 'scripts/verify/retain-stock-io-example-pipe.py'
       - 'scripts/verify/verify-stock-os-expand.py'
+      - 'tooling/ci/check_official_shard_topology.py'
+      - 'tooling/ci/official_shard_topology.json'
       - '.github/workflows/official-go-testdir.yml'
   workflow_dispatch:
     inputs:
@@ -150,11 +152,15 @@ concurrency:
   group: official-go-testdir-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.escape3_probe && (inputs.probe_case || 'escape3') || 'fixed' }}
   cancel-in-progress: true
 jobs:
-  compare:
-    name: Official Go originals and generated Rust
-    if: github.event_name != 'workflow_dispatch' || !inputs.escape3_probe
+  official_fixed:
+    name: Official / fixed source manifests
+    if: ${{ (github.event_name != 'workflow_dispatch' || !inputs.escape3_probe) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    outputs:
+      commit: ${{ steps.official_identity.outputs.commit }}
+      tree: ${{ steps.official_identity.outputs.tree }}
+      compiler_sha256: ${{ steps.official_identity.outputs.compiler_sha256 }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -361,6 +367,39 @@ jobs:
           path: ${{ runner.temp }}/official-go-reports
           retention-days: 14
           if-no-files-found: warn
+      - name: Record exact Official replay identity
+        id: official_identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          compiler="$RUNNER_TEMP/go2rust"
+          [[ "$revision" == "$GITHUB_SHA" && -f "$compiler" && -x "$compiler" && ! -L "$compiler" ]]
+          digest="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\n' "$revision" "$tree" "$digest" >> "$GITHUB_OUTPUT"
+
+  official_supplement:
+    name: Official / required supplemental originals
+    if: ${{ (github.event_name != 'workflow_dispatch' || !inputs.escape3_probe) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      commit: ${{ steps.official_identity.outputs.commit }}
+      tree: ${{ steps.official_identity.outputs.tree }}
+      compiler_sha256: ${{ steps.official_identity.outputs.compiler_sha256 }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 2 # compare the authenticated PR merge with its first parent for the eager scope
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Build this checkout's exact Official translator
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GOENV=off GOWORK=off GOFLAGS= GOEXPERIMENT= GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1
+          go build -p 2 -trimpath -buildvcs=false -o "$RUNNER_TEMP/go2rust" .
       - name: Replay the unchanged stock slices.Equal stdout example
         id: verify_stock_slices_equal
         timeout-minutes: 7
@@ -762,8 +801,6 @@ jobs:
           path: ${{ runner.temp }}/official-stock-sort-search/
           retention-days: 14
           if-no-files-found: error
-
-
       - name: Qualify unchanged stock slices.ExampleRepeat and separate backing control
         id: qualify_stock_slices_repeat
         if: ${{ !cancelled() }}
@@ -789,7 +826,6 @@ jobs:
           fi
           timeout --signal=TERM --kill-after=5s 240s python3 -IB scripts/verify/verify-stock-slices-repeat.py \
             --binary "$compiler" --evidence "$evidence/replay"
-
       - name: Archive unchanged slices.ExampleRepeat and backing receipts
         if: ${{ !cancelled() && (steps.qualify_stock_slices_repeat.outcome == 'success' || steps.qualify_stock_slices_repeat.outcome == 'failure') }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -798,8 +834,6 @@ jobs:
           path: ${{ runner.temp }}/official-stock-slices-repeat/
           retention-days: 14
           if-no-files-found: error
-
-
       - name: Qualify unchanged stock sort.ExampleSearchInts and independent positive boundaries
         id: qualify_stock_sort_search_ints
         if: ${{ !cancelled() }}
@@ -825,7 +859,6 @@ jobs:
           fi
           timeout --signal=TERM --kill-after=5s 240s python3 -IB scripts/verify/verify-stock-sort-search-ints.py \
             --binary "$compiler" --evidence "$evidence/replay"
-
       - name: Archive stock sort.SearchInts and separate boundary receipts
         if: ${{ !cancelled() && (steps.qualify_stock_sort_search_ints.outcome == 'success' || steps.qualify_stock_sort_search_ints.outcome == 'failure') }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -834,7 +867,6 @@ jobs:
           path: ${{ runner.temp }}/official-stock-sort-search-ints/
           retention-days: 14
           if-no-files-found: error
-
       - name: Replay the unchanged stock slices.ExampleCollect
         id: qualify_stock_slices_collect
         if: ${{ !cancelled() }}
@@ -900,7 +932,6 @@ jobs:
           path: ${{ runner.temp }}/official-stock-slices-collect/
           retention-days: 14
           if-no-files-found: error
-
       - name: Qualify unchanged stock slices.ExampleSort and separate signed-width boundaries
         id: qualify_stock_slices_signed_width
         if: ${{ !cancelled() }}
@@ -926,7 +957,6 @@ jobs:
           fi
           timeout --signal=TERM --kill-after=5s 240s python3 -IB scripts/verify/verify-stock-slices-signed-example.py \
             --binary "$compiler" --evidence "$evidence/replay"
-
       - name: Archive stock signed slice ExampleSort and separate boundary receipts
         if: ${{ !cancelled() && (steps.qualify_stock_slices_signed_width.outcome == 'success' || steps.qualify_stock_slices_signed_width.outcome == 'failure') }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -935,7 +965,6 @@ jobs:
           path: ${{ runner.temp }}/official-stock-slices-signed-width/
           retention-days: 14
           if-no-files-found: error
-
       - name: Qualify unchanged stock io.ExampleSeeker_Seek and separate signed cursor witness
         id: qualify_stock_io_string_reader_seek
         if: ${{ !cancelled() }}
@@ -1018,7 +1047,6 @@ jobs:
           path: ${{ runner.temp }}/official-stock-io-string-reader-seek-evidence/
           retention-days: 14
           if-no-files-found: error
-
       - name: Replay the unchanged named-result defer originals and a separate LIFO control
         id: qualify_stock_named_result_defer
         if: ${{ !cancelled() }}
@@ -1044,7 +1072,6 @@ jobs:
           fi
           timeout --signal=TERM --kill-after=5s 300s python3 -IB scripts/verify/verify-stock-named-result-defer.py \
             --binary "$compiler" --evidence "$evidence/replay"
-
       - name: Archive separate official named-result defer and LIFO receipts
         if: ${{ !cancelled() && (steps.qualify_stock_named_result_defer.outcome == 'success' || steps.qualify_stock_named_result_defer.outcome == 'failure') }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -1053,7 +1080,6 @@ jobs:
           path: ${{ runner.temp }}/official-stock-named-result-defer/
           retention-days: 14
           if-no-files-found: error
-
       - name: Compile unchanged official issue51423 Go and Rust libraries
         if: ${{ !cancelled() }}
         timeout-minutes: 6
@@ -1080,7 +1106,6 @@ jobs:
           tail -c 12000 -- "$evidence/driver.stdout"
           tail -c 12000 -- "$evidence/driver.stderr" >&2
           exit "$rc"
-
       - name: Archive the unchanged issue51423 library compile evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -1089,7 +1114,6 @@ jobs:
           path: ${{ runner.temp }}/official-issue51423-library/
           retention-days: 14
           if-no-files-found: error
-
       - name: Replay unchanged official deferred builtin printing and separate capture witness
         id: qualify_stock_deferprint
         if: ${{ !cancelled() }}
@@ -1108,7 +1132,6 @@ jobs:
           path: ${{ runner.temp }}/official-stock-deferprint
           retention-days: 14
           if-no-files-found: error
-
       - name: Qualify unchanged slices.ExampleAppendSeq and a separate heap alias witness
         if: ${{ !cancelled() }}
         timeout-minutes: 6
@@ -1196,7 +1219,6 @@ jobs:
           if [[ -f "$evidence/driver.stderr" ]]; then tail -c 12000 -- "$evidence/driver.stderr" >&2 || true; fi
           if (( rc == 0 && retention_rc != 0 )); then exit "$retention_rc"; fi
           exit "$rc"
-
       - name: Archive stock slices.AppendSeq and separate heap alias evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -1205,7 +1227,6 @@ jobs:
           path: ${{ runner.temp }}/official-stock-slices-append-seq/
           retention-days: 14
           if-no-files-found: error
-
       - name: Qualify stock io.ExampleReadAtLeast and separate byte cursor witness
         id: qualify_stock_io_read_at_least
         if: ${{ !cancelled() && (github.event_name == 'pull_request' || inputs.stock_read_at_least) }}
@@ -1290,6 +1311,175 @@ jobs:
           path: ${{ runner.temp }}/official-stock-io-read-at-least-evidence/
           retention-days: 14
           if-no-files-found: error
+      - name: Qualify unchanged official eager scalar initialization and separate range destination
+        id: qualify_stock_scalar_effect_iife
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/official-stock-scalar-effect-iife"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -m 700 -- "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" ]]
+          compiler_sha=unavailable
+          if [[ -f "$compiler" && -x "$compiler" ]]; then
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d' ' -f1)"
+          fi
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" >"$evidence/provenance.txt"
+          rc=0
+          if [[ "$compiler_sha" != unavailable ]]; then
+            timeout --signal=TERM --kill-after=5s 240s python3 -IB \
+              scripts/verify/verify-stock-scalar-effect-iife.py "$compiler" "$evidence/replay" || rc=$?
+          else
+            printf '%s\n' 'Official compiler unavailable; no scalar effect replay attempted.' >"$evidence/blocked.txt"
+            rc=1
+          fi
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          exit "$rc"
+      - name: Archive bounded eager scalar initialization and separate range-destination receipts
+        if: ${{ !cancelled() && (steps.qualify_stock_scalar_effect_iife.outcome == 'success' || steps.qualify_stock_scalar_effect_iife.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-scalar-effect-iife-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-stock-scalar-effect-iife/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Qualify unchanged official bug355 closed literal callable
+        id: qualify_stock_bug355_callable
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/official-stock-bug355-callable"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -m 700 -- "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" ]]
+          compiler_sha=unavailable
+          if [[ -f "$compiler" && -x "$compiler" ]]; then
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d' ' -f1)"
+          fi
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" >"$evidence/provenance.txt"
+          rc=0
+          if [[ "$compiler_sha" != unavailable ]]; then
+            timeout --signal=TERM --kill-after=5s 240s python3 -IB \
+              scripts/verify/verify-stock-bug355-closed-literal-callable.py "$compiler" "$evidence/replay" || rc=$?
+          else
+            printf '%s\n' 'Official compiler unavailable; no bug355 replay attempted.' >"$evidence/blocked.txt"
+            rc=1
+          fi
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          exit "$rc"
+      - name: Archive bounded unchanged bug355 callable receipts
+        if: ${{ !cancelled() && (steps.qualify_stock_bug355_callable.outcome == 'success' || steps.qualify_stock_bug355_callable.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-bug355-callable-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-stock-bug355-callable/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Qualify authored eager startup and opt-in unchanged Bug191
+        id: qualify_official_bug191_rundir
+        if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.stock_bug191_init)) }}
+        env:
+          INCLUDE_STOCK_BUG191: ${{ (github.event_name == 'workflow_dispatch' && inputs.stock_bug191_init) || (github.event_name == 'pull_request' && (github.head_ref == 'coverage/official-bug191-explicit-scalar-init' || github.head_ref == 'coverage/qualify-original-natsort-and-higherorder') && github.event.pull_request.head.repo.full_name == github.repository) }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/official-stock-bug191-rundir"
+          compiler="$RUNNER_TEMP/go2rust"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" ]]
+          scope=(--authored-only)
+          archive_name=official-eager-registry-authored
+          if [[ "$INCLUDE_STOCK_BUG191" == true ]]; then
+            scope=()
+            archive_name=official-stock-bug191-rundir
+          else
+            # Check the actual PR merge's runtime delta, not its branch
+            # name or a guessed diff. An unrelated edit needs no replay.
+            base="$(git --no-replace-objects rev-parse --verify 'HEAD^1')"
+            changed=0
+            git --no-replace-objects diff --quiet --no-ext-diff --no-textconv "$base" HEAD -- \
+              internal/compiler cli.go go.mod go.sum .github/actions/toolchain \
+              .github/workflows/official-go-testdir.yml scripts/verify/verify-official-bug191-rundir.py \
+              scripts/verify/verify-stock-immediate-fresh-receiver.py scripts/verify/verify-gbe-original-builtins.py \
+              scripts/verify/verify-stock-slices-index.py scripts/verify/verify-zero-channel.py || changed=$?
+            if (( changed == 0 )); then
+              printf '%s\n' 'No change to the compiler, runtime, toolchain, or this proof.'
+              exit 0
+            fi
+            if (( changed != 1 )); then exit "$changed"; fi
+          fi
+          printf 'archive_name=%s\n' "$archive_name" >>"$GITHUB_OUTPUT"
+          mkdir -m 700 -- "$evidence"
+          compiler_sha=unavailable
+          if [[ -f "$compiler" && -x "$compiler" && ! -L "$compiler" ]]; then
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d' ' -f1)"
+          fi
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\ninclude_stock_bug191=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" "$INCLUDE_STOCK_BUG191" >"$evidence/provenance.txt"
+          printf '%s  %s\n' '03ab52e824408f8a7b6ac9b1e96583c4408b9b914e6586c284a7f234340fc78b' 'scripts/verify/verify-official-bug191-rundir.py' | sha256sum --strict --check
+          rc=0
+          if [[ "$compiler_sha" != unavailable ]]; then
+            timeout --signal=TERM --kill-after=5s 240s python3 -IB \
+              scripts/verify/verify-official-bug191-rundir.py "$compiler" "$evidence/replay" "${scope[@]}" || rc=$?
+          else
+            printf '%s\n' 'Official compiler unavailable; no eager startup replay attempted.' >"$evidence/blocked.txt"
+            rc=1
+          fi
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          exit "$rc"
+      - name: Archive bounded eager startup receipts and any original Bug191
+        if: ${{ !cancelled() && steps.qualify_official_bug191_rundir.outputs.archive_name != '' && (steps.qualify_official_bug191_rundir.outcome == 'success' || steps.qualify_official_bug191_rundir.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ${{ steps.qualify_official_bug191_rundir.outputs.archive_name }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-stock-bug191-rundir/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Record exact Official replay identity
+        id: official_identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          compiler="$RUNNER_TEMP/go2rust"
+          [[ "$revision" == "$GITHUB_SHA" && -f "$compiler" && -x "$compiler" && ! -L "$compiler" ]]
+          digest="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\n' "$revision" "$tree" "$digest" >> "$GITHUB_OUTPUT"
+
+  official_selected:
+    name: Official / selected stock original proofs
+    if: ${{ (github.event_name != 'workflow_dispatch' || !inputs.escape3_probe) && ((((github.event_name == 'pull_request' && (github.head_ref == 'coverage/stock-bufio-available-buffer' || github.head_ref == 'coverage/stock-typed-io-batch') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_bufio_available_buffer))) || (((github.event_name == 'pull_request' && (github.head_ref == 'coverage/stock-io-example-pipe' || github.head_ref == 'coverage/stock-typed-io-batch') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_io_example_pipe))) || (((github.event_name == 'pull_request' && (github.head_ref == 'coverage/stock-json-v1-record-stream' || github.head_ref == 'coverage/gojq-v1-use-number-live' || github.head_ref == 'coverage/gojq-v1-use-number-int64') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_json_v1_record_stream))) || ((inputs.natsort_package || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'coverage/qualify-original-natsort') && github.event.pull_request.head.repo.full_name == github.repository))) || (((github.event_name == 'pull_request' && (github.head_ref == 'coverage/stock-big-int-example' || github.head_ref == 'coverage/gojq-base64-and-closed-tables') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_big_int_example))) || (((github.event_name == 'pull_request' && (github.head_ref == 'coverage/stock-os-expand' || github.head_ref == 'coverage/gojq-base64-and-closed-tables') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_os_expand))) || (((github.event_name == 'workflow_dispatch' && inputs.stock_strconv_append_float) || (github.event_name == 'pull_request' && github.head_ref == 'coverage/stock-strconv-append-float' && github.event.pull_request.head.repo.full_name == github.repository)))) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      commit: ${{ steps.official_identity.outputs.commit }}
+      tree: ${{ steps.official_identity.outputs.tree }}
+      compiler_sha256: ${{ steps.official_identity.outputs.compiler_sha256 }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 2 # compare the authenticated PR merge with its first parent for the eager scope
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Build this checkout's exact Official translator
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GOENV=off GOWORK=off GOFLAGS= GOEXPERIMENT= GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1
+          go build -p 2 -trimpath -buildvcs=false -o "$RUNNER_TEMP/go2rust" .
       - name: Qualify stock bufio.ExampleWriter_AvailableBuffer and a separate slice-alias witness
         id: qualify_stock_bufio_available_buffer
         if: ${{ !cancelled() && ((github.event_name == 'pull_request' && (github.head_ref == 'coverage/stock-bufio-available-buffer' || github.head_ref == 'coverage/stock-typed-io-batch') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_bufio_available_buffer)) }}
@@ -1541,7 +1731,6 @@ jobs:
           path: ${{ runner.temp }}/official-stock-json-v1-record-stream-evidence/
           retention-days: 14
           if-no-files-found: error
-
       - name: Check out the original Facette natsort source
         id: stock_natsort_checkout
         if: ${{ !cancelled() && (inputs.natsort_package || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'coverage/qualify-original-natsort') && github.event.pull_request.head.repo.full_name == github.repository)) }}
@@ -1594,145 +1783,6 @@ jobs:
           path: ${{ runner.temp }}/official-facette-natsort/
           retention-days: 14
           if-no-files-found: error
-
-      - name: Qualify unchanged official eager scalar initialization and separate range destination
-        id: qualify_stock_scalar_effect_iife
-        if: ${{ !cancelled() }}
-        timeout-minutes: 5
-        shell: bash
-        run: |
-          set -euo pipefail
-          evidence="$RUNNER_TEMP/official-stock-scalar-effect-iife"
-          compiler="$RUNNER_TEMP/go2rust"
-          mkdir -m 700 -- "$evidence"
-          revision="$(git --no-replace-objects rev-parse HEAD)"
-          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
-          [[ "$revision" == "$GITHUB_SHA" ]]
-          compiler_sha=unavailable
-          if [[ -f "$compiler" && -x "$compiler" ]]; then
-            compiler_sha="$(sha256sum -- "$compiler" | cut -d' ' -f1)"
-          fi
-          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\n' \
-            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" >"$evidence/provenance.txt"
-          rc=0
-          if [[ "$compiler_sha" != unavailable ]]; then
-            timeout --signal=TERM --kill-after=5s 240s python3 -IB \
-              scripts/verify/verify-stock-scalar-effect-iife.py "$compiler" "$evidence/replay" || rc=$?
-          else
-            printf '%s\n' 'Official compiler unavailable; no scalar effect replay attempted.' >"$evidence/blocked.txt"
-            rc=1
-          fi
-          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
-          exit "$rc"
-      - name: Archive bounded eager scalar initialization and separate range-destination receipts
-        if: ${{ !cancelled() && (steps.qualify_stock_scalar_effect_iife.outcome == 'success' || steps.qualify_stock_scalar_effect_iife.outcome == 'failure') }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: official-stock-scalar-effect-iife-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
-          path: ${{ runner.temp }}/official-stock-scalar-effect-iife/
-          retention-days: 14
-          if-no-files-found: error
-
-      - name: Qualify unchanged official bug355 closed literal callable
-        id: qualify_stock_bug355_callable
-        if: ${{ !cancelled() }}
-        timeout-minutes: 5
-        shell: bash
-        run: |
-          set -euo pipefail
-          evidence="$RUNNER_TEMP/official-stock-bug355-callable"
-          compiler="$RUNNER_TEMP/go2rust"
-          mkdir -m 700 -- "$evidence"
-          revision="$(git --no-replace-objects rev-parse HEAD)"
-          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
-          [[ "$revision" == "$GITHUB_SHA" ]]
-          compiler_sha=unavailable
-          if [[ -f "$compiler" && -x "$compiler" ]]; then
-            compiler_sha="$(sha256sum -- "$compiler" | cut -d' ' -f1)"
-          fi
-          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\n' \
-            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" >"$evidence/provenance.txt"
-          rc=0
-          if [[ "$compiler_sha" != unavailable ]]; then
-            timeout --signal=TERM --kill-after=5s 240s python3 -IB \
-              scripts/verify/verify-stock-bug355-closed-literal-callable.py "$compiler" "$evidence/replay" || rc=$?
-          else
-            printf '%s\n' 'Official compiler unavailable; no bug355 replay attempted.' >"$evidence/blocked.txt"
-            rc=1
-          fi
-          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
-          exit "$rc"
-      - name: Archive bounded unchanged bug355 callable receipts
-        if: ${{ !cancelled() && (steps.qualify_stock_bug355_callable.outcome == 'success' || steps.qualify_stock_bug355_callable.outcome == 'failure') }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: official-stock-bug355-callable-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
-          path: ${{ runner.temp }}/official-stock-bug355-callable/
-          retention-days: 14
-          if-no-files-found: error
-
-      - name: Qualify authored eager startup and opt-in unchanged Bug191
-        id: qualify_official_bug191_rundir
-        if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.stock_bug191_init)) }}
-        env:
-          INCLUDE_STOCK_BUG191: ${{ (github.event_name == 'workflow_dispatch' && inputs.stock_bug191_init) || (github.event_name == 'pull_request' && (github.head_ref == 'coverage/official-bug191-explicit-scalar-init' || github.head_ref == 'coverage/qualify-original-natsort-and-higherorder') && github.event.pull_request.head.repo.full_name == github.repository) }}
-        timeout-minutes: 5
-        shell: bash
-        run: |
-          set -euo pipefail
-          evidence="$RUNNER_TEMP/official-stock-bug191-rundir"
-          compiler="$RUNNER_TEMP/go2rust"
-          revision="$(git --no-replace-objects rev-parse HEAD)"
-          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
-          [[ "$revision" == "$GITHUB_SHA" ]]
-          scope=(--authored-only)
-          archive_name=official-eager-registry-authored
-          if [[ "$INCLUDE_STOCK_BUG191" == true ]]; then
-            scope=()
-            archive_name=official-stock-bug191-rundir
-          else
-            # Check the actual PR merge's runtime delta, not its branch
-            # name or a guessed diff. An unrelated edit needs no replay.
-            base="$(git --no-replace-objects rev-parse --verify 'HEAD^1')"
-            changed=0
-            git --no-replace-objects diff --quiet --no-ext-diff --no-textconv "$base" HEAD -- \
-              internal/compiler cli.go go.mod go.sum .github/actions/toolchain \
-              .github/workflows/official-go-testdir.yml scripts/verify/verify-official-bug191-rundir.py \
-              scripts/verify/verify-stock-immediate-fresh-receiver.py scripts/verify/verify-gbe-original-builtins.py \
-              scripts/verify/verify-stock-slices-index.py scripts/verify/verify-zero-channel.py || changed=$?
-            if (( changed == 0 )); then
-              printf '%s\n' 'No change to the compiler, runtime, toolchain, or this proof.'
-              exit 0
-            fi
-            if (( changed != 1 )); then exit "$changed"; fi
-          fi
-          printf 'archive_name=%s\n' "$archive_name" >>"$GITHUB_OUTPUT"
-          mkdir -m 700 -- "$evidence"
-          compiler_sha=unavailable
-          if [[ -f "$compiler" && -x "$compiler" && ! -L "$compiler" ]]; then
-            compiler_sha="$(sha256sum -- "$compiler" | cut -d' ' -f1)"
-          fi
-          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\ninclude_stock_bug191=%s\n' \
-            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" "$INCLUDE_STOCK_BUG191" >"$evidence/provenance.txt"
-          printf '%s  %s\n' '03ab52e824408f8a7b6ac9b1e96583c4408b9b914e6586c284a7f234340fc78b' 'scripts/verify/verify-official-bug191-rundir.py' | sha256sum --strict --check
-          rc=0
-          if [[ "$compiler_sha" != unavailable ]]; then
-            timeout --signal=TERM --kill-after=5s 240s python3 -IB \
-              scripts/verify/verify-official-bug191-rundir.py "$compiler" "$evidence/replay" "${scope[@]}" || rc=$?
-          else
-            printf '%s\n' 'Official compiler unavailable; no eager startup replay attempted.' >"$evidence/blocked.txt"
-            rc=1
-          fi
-          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
-          exit "$rc"
-      - name: Archive bounded eager startup receipts and any original Bug191
-        if: ${{ !cancelled() && steps.qualify_official_bug191_rundir.outputs.archive_name != '' && (steps.qualify_official_bug191_rundir.outcome == 'success' || steps.qualify_official_bug191_rundir.outcome == 'failure') }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: ${{ steps.qualify_official_bug191_rundir.outputs.archive_name }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
-          path: ${{ runner.temp }}/official-stock-bug191-rundir/
-          retention-days: 14
-          if-no-files-found: error
       - name: Qualify unchanged big.Int SetString Example and a separate signed alias witness
         id: qualify_stock_big_int_example
         if: ${{ !cancelled() && ((github.event_name == 'pull_request' && (github.head_ref == 'coverage/stock-big-int-example' || github.head_ref == 'coverage/gojq-base64-and-closed-tables') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_big_int_example)) }}
@@ -1759,7 +1809,6 @@ jobs:
           path: ${{ runner.temp }}/official-stock-big-int-example/
           retention-days: 14
           if-no-files-found: error
-
       - name: Qualify unchanged stock os.ExampleExpand and a separate byte mapper
         id: qualify_stock_os_expand
         if: ${{ !cancelled() && ((github.event_name == 'pull_request' && (github.head_ref == 'coverage/stock-os-expand' || github.head_ref == 'coverage/gojq-base64-and-closed-tables') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_os_expand)) }}
@@ -1794,7 +1843,6 @@ jobs:
           path: ${{ runner.temp }}/official-stock-os-expand/
           retention-days: 14
           if-no-files-found: error
-
       - name: Qualify unchanged strconv.ExampleAppendFloat and live byte growth
         id: qualify_stock_strconv_append_float
         if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.stock_strconv_append_float) || (github.event_name == 'pull_request' && github.head_ref == 'coverage/stock-strconv-append-float' && github.event.pull_request.head.repo.full_name == github.repository)) }}
@@ -1835,6 +1883,46 @@ jobs:
           path: ${{ runner.temp }}/official-stock-append-float/
           retention-days: 14
           if-no-files-found: error
+      - name: Record exact Official replay identity
+        id: official_identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          compiler="$RUNNER_TEMP/go2rust"
+          [[ "$revision" == "$GITHUB_SHA" && -f "$compiler" && -x "$compiler" && ! -L "$compiler" ]]
+          digest="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\n' "$revision" "$tree" "$digest" >> "$GITHUB_OUTPUT"
+
+  compare:
+    name: Official Go originals and generated Rust
+    if: ${{ always() && (github.event_name != 'workflow_dispatch' || !inputs.escape3_probe) }}
+    needs: [official_fixed, official_supplement, official_selected]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 2 # compare the authenticated PR merge with its first parent for the eager scope
+          persist-credentials: false
+      - name: Require all exact selected Official replay jobs
+        shell: bash
+        env:
+          OFFICIAL_EXPECT_SELECTED: ${{ (((github.event_name == 'pull_request' && (github.head_ref == 'coverage/stock-bufio-available-buffer' || github.head_ref == 'coverage/stock-typed-io-batch') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_bufio_available_buffer))) || (((github.event_name == 'pull_request' && (github.head_ref == 'coverage/stock-io-example-pipe' || github.head_ref == 'coverage/stock-typed-io-batch') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_io_example_pipe))) || (((github.event_name == 'pull_request' && (github.head_ref == 'coverage/stock-json-v1-record-stream' || github.head_ref == 'coverage/gojq-v1-use-number-live' || github.head_ref == 'coverage/gojq-v1-use-number-int64') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_json_v1_record_stream))) || ((inputs.natsort_package || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'coverage/qualify-original-natsort') && github.event.pull_request.head.repo.full_name == github.repository))) || (((github.event_name == 'pull_request' && (github.head_ref == 'coverage/stock-big-int-example' || github.head_ref == 'coverage/gojq-base64-and-closed-tables') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_big_int_example))) || (((github.event_name == 'pull_request' && (github.head_ref == 'coverage/stock-os-expand' || github.head_ref == 'coverage/gojq-base64-and-closed-tables') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_os_expand))) || (((github.event_name == 'workflow_dispatch' && inputs.stock_strconv_append_float) || (github.event_name == 'pull_request' && github.head_ref == 'coverage/stock-strconv-append-float' && github.event.pull_request.head.repo.full_name == github.repository))) }}
+          OFFICIAL_FIXED_RESULT: ${{ needs.official_fixed.result }}
+          OFFICIAL_FIXED_COMMIT: ${{ needs.official_fixed.outputs.commit }}
+          OFFICIAL_FIXED_TREE: ${{ needs.official_fixed.outputs.tree }}
+          OFFICIAL_FIXED_COMPILER_SHA256: ${{ needs.official_fixed.outputs.compiler_sha256 }}
+          OFFICIAL_SUPPLEMENT_RESULT: ${{ needs.official_supplement.result }}
+          OFFICIAL_SUPPLEMENT_COMMIT: ${{ needs.official_supplement.outputs.commit }}
+          OFFICIAL_SUPPLEMENT_TREE: ${{ needs.official_supplement.outputs.tree }}
+          OFFICIAL_SUPPLEMENT_COMPILER_SHA256: ${{ needs.official_supplement.outputs.compiler_sha256 }}
+          OFFICIAL_SELECTED_RESULT: ${{ needs.official_selected.result }}
+          OFFICIAL_SELECTED_COMMIT: ${{ needs.official_selected.outputs.commit }}
+          OFFICIAL_SELECTED_TREE: ${{ needs.official_selected.outputs.tree }}
+          OFFICIAL_SELECTED_COMPILER_SHA256: ${{ needs.official_selected.outputs.compiler_sha256 }}
+        run: python3 -IB tooling/ci/check_official_shard_topology.py gate
 
   escape3-probe:
     name: Informational / unchanged Go probe

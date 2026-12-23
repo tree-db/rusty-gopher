@@ -1,0 +1,513 @@
+{
+  "schema": "rusty-gopher-official-shard-topology/v1",
+  "source": {
+    "git_blob": "07ad14a11efc0534ae1f31d3ad0eb8345c9520e9",
+    "sha256": "a8a4950da2ba57aab4a5dfcf2be729fb804bfe402a5424f1ba30ab3db0c62509",
+    "original_declared_replay_and_infra_steps": 62
+  },
+  "prefix_sha256": "7e2c721f03c69ed204b9dfc6c80810c87b07c23f2cac4690542c72f18770b878",
+  "escape3_probe_sha256": "797c1e0fd55ce33392bd9bfe51710dd73cc72fc152faf69b5c70b562085093bb",
+  "original_steps": [
+    {
+      "n": 1,
+      "name": "uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
+      "sha256": "2d04814ad2c4140a97f162b06ad3b02d3512eedba1a2c8a49c3aea78adb0ff16",
+      "owner": "official_fixed"
+    },
+    {
+      "n": 2,
+      "name": "uses: ./.github/actions/toolchain",
+      "sha256": "e1bf5d0e289e0a7c6a83a00b679f6f50e4ce4171040a10512b1ef841ad886772",
+      "owner": "official_fixed"
+    },
+    {
+      "n": 3,
+      "name": "name: Replay the fixed Go source manifests",
+      "sha256": "3bae51b4f0bb75f0be8af588765fbda7e667ac693a9854ce643db675011d5908",
+      "owner": "official_fixed"
+    },
+    {
+      "n": 4,
+      "name": "uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f",
+      "sha256": "9a78b6507d0d8003e8a70ac0c75ccdb38f0ed7262a6d1c6f707099f095c1276f",
+      "owner": "official_fixed"
+    },
+    {
+      "n": 5,
+      "name": "name: Replay the unchanged stock slices.Equal stdout example",
+      "sha256": "5f5b61ddcdf1af863ec4eec223399275dcabeba8252d254adedd0bc31f03de6c",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 6,
+      "name": "name: Archive stock slices.Equal example and bounded generated Rust",
+      "sha256": "d4780e3543d0d73b9919dfbdf6a7318c54a0b8ff26e46104fdc392ef13ab04f5",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 7,
+      "name": "name: Qualify the unchanged Go select receive destination",
+      "sha256": "0425071a59b93571f750dc8ed9a9380702bb73ba3e2e04eefd5e11735870ad37",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 8,
+      "name": "name: Archive standalone select4 proof and Go notices",
+      "sha256": "27b27f482920fbf625a8c5a19eb27369d6068cf3c12ac8eb2605db6075bbedf1",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 9,
+      "name": "name: Qualify the unchanged stock sync.Once example",
+      "sha256": "7ccfcdfba0958a7a6574347550e5a8056cc59fc3d9e60448b959185c04875e32",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 10,
+      "name": "name: Archive stock sync.Once proof and Go notices",
+      "sha256": "eaa4c6aa28177ca3c223b2de143fff0a4966f39f140cc523bda03146cd90dc3f",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 11,
+      "name": "name: Qualify two stock scalar slices extrema Examples and a separate alias witness",
+      "sha256": "c2287f95670cf5afc0b57be805a48c0b852c400b7a7c1fed29157c8c1d831677",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 12,
+      "name": "name: Archive two stock scalar slices extrema Examples and bounded Rust evidence",
+      "sha256": "59134081373297671f9d51feca58dff1c544daba173e629dcee4c9bbbd2d2729",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 13,
+      "name": "name: Archive authored scalar slices extrema alias witness separately",
+      "sha256": "359eef5c3bb2b70cba811f5e385267a73df20507078656e61f5d14b924aacf61",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 14,
+      "name": "name: Qualify the unchanged Go byte-case IIFE",
+      "sha256": "c2fc21753a8be2fddf93e724289edc512074e74f285acc4678b94fd1fae37ccb",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 15,
+      "name": "name: Archive official byte-case IIFE and bounded Rust evidence",
+      "sha256": "e11436ecc8220f28038bc1b2270a8973444e53f476df9dbed92a9bb59ef3b0aa",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 16,
+      "name": "name: Qualify the unchanged Go generic owned-array read",
+      "sha256": "b24258889a0af2054fd6ac7da5d497decbdb289ce2d5f62d542bbf925b9a51a6",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 17,
+      "name": "name: Archive official generic owned-array read and bounded Rust evidence",
+      "sha256": "d1ca3a3c1d799f6fc0381499f2055e999f093cd774b57aff8a758ae4936146cd",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 18,
+      "name": "name: Qualify the unchanged stock sort.Ints Example",
+      "sha256": "927bf31feccc1ab64485a713a562eef6e3fa61a7c367005fd839033f5a919189",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 19,
+      "name": "name: Archive stock sort.ExampleInts original and frozen Rust evidence",
+      "sha256": "b3c2111ca8bca837a202fdfedc947f80cab3e1a51e4454f01673d36a159ee128",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 20,
+      "name": "name: Qualify two unchanged stock sort.Search examples",
+      "sha256": "08109a18ba942e9baadd48e29416d8fa345dca31792d4f9963d010a7ed519980",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 21,
+      "name": "name: Archive stock sort.Search examples and bounded Rust evidence",
+      "sha256": "24dbc0aa56a214983a397dec69547351f2900f88e8b9e7e97b7a638605edb54d",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 22,
+      "name": "name: Qualify unchanged stock slices.ExampleRepeat and separate backing control",
+      "sha256": "23ed268c12a231e7073124e6cb589877338f64faa35800c7ec9fbf7364275c55",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 23,
+      "name": "name: Archive unchanged slices.ExampleRepeat and backing receipts",
+      "sha256": "fc9b4f80ca42e11af7d53e053217086bc3bfefc533873e0b4911950f38fbc4b0",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 24,
+      "name": "name: Qualify unchanged stock sort.ExampleSearchInts and independent positive boundaries",
+      "sha256": "92aae238547a9a6aba9f3846068e735c7bf8ff425a838ad7652d84a1c3784a0c",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 25,
+      "name": "name: Archive stock sort.SearchInts and separate boundary receipts",
+      "sha256": "a7269a861c273a41f5b7653b941a251712dba92fb08acf2fda0c021ce728f9dc",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 26,
+      "name": "name: Replay the unchanged stock slices.ExampleCollect",
+      "sha256": "78104928f82f35159c3c1b9dfa2ba8dbdbe6e662cf2ec4790930a4481bfe990e",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 27,
+      "name": "name: Archive bounded unchanged slices.ExampleCollect evidence",
+      "sha256": "417d9a396d82d8ff585ebb5bd31ce0742043864ae91af104d60578407839de37",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 28,
+      "name": "name: Qualify unchanged stock slices.ExampleSort and separate signed-width boundaries",
+      "sha256": "e0af180e8a3e15bb9fd8c55e764470df0cf7ad52a66030c61586fdbcd0c0b6ab",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 29,
+      "name": "name: Archive stock signed slice ExampleSort and separate boundary receipts",
+      "sha256": "29f1adaae20c0181f91ce4d12081e741c8952479d4cb3bd8733eddf8c16795c4",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 30,
+      "name": "name: Qualify unchanged stock io.ExampleSeeker_Seek and separate signed cursor witness",
+      "sha256": "41f3a7846e2475b2d6c5705d663f183577c0e7ccd81e03b1923c0eeefaaeb58c",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 31,
+      "name": "name: Archive bounded stock io.ExampleSeeker_Seek and separate cursor witness",
+      "sha256": "55a46667d6573d83f311ca96cd858c0d81568928d30c3eb1610411224b3e6f3a",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 32,
+      "name": "name: Replay the unchanged named-result defer originals and a separate LIFO control",
+      "sha256": "357bf1fb5fc858a38e6a3ef46135be981be6d6bf04eb935437e4305602e7be22",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 33,
+      "name": "name: Archive separate official named-result defer and LIFO receipts",
+      "sha256": "7e7ca30ac1be343b46f4c44f5c866b955f5cfc1149c570f081ed642e9a1d0560",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 34,
+      "name": "name: Compile unchanged official issue51423 Go and Rust libraries",
+      "sha256": "a134002eb23d20fc0a278c6ae9c94af25afbcf318638a66c8c566d1d8d36188c",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 35,
+      "name": "name: Archive the unchanged issue51423 library compile evidence",
+      "sha256": "7ba58e8722c5ad6db7ba1769f0146eb7a490f2b1435290f78c26de9bf4371e87",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 36,
+      "name": "name: Replay unchanged official deferred builtin printing and separate capture witness",
+      "sha256": "a012e697605aef9eb44b7648723348d8a4fe50e6291951010c58a25fa11d8aff",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 37,
+      "name": "name: Archive bounded stock deferprint and separate argument-capture receipts",
+      "sha256": "677f03bfc60072eb98ad0e1f84a94e3597cc4092f3717e8fb1229b4833942776",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 38,
+      "name": "name: Qualify unchanged slices.ExampleAppendSeq and a separate heap alias witness",
+      "sha256": "25ef57d06f37115833685c9b0eee59d6bf7ba340b1294630b8ad916822d47e86",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 39,
+      "name": "name: Archive stock slices.AppendSeq and separate heap alias evidence",
+      "sha256": "447a9e5c32bc04d7e658a47d0fbe5d29a2118bd67c775e84ce010217b19d2cd3",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 40,
+      "name": "name: Qualify stock io.ExampleReadAtLeast and separate byte cursor witness",
+      "sha256": "96f3b18ff8f6f0983639c513f848a7fecf00407aa010a6bd3d38793bfaeacd9b",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 41,
+      "name": "name: Archive bounded stock io.ExampleReadAtLeast and cursor evidence",
+      "sha256": "6d955627d637154bef4796d43daad40037a5c5bcf000b9b0ac4091492353b769",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 42,
+      "name": "name: Qualify stock bufio.ExampleWriter_AvailableBuffer and a separate slice-alias witness",
+      "sha256": "1184b5ff894cbb2e963ddeca0b97b34cdd68bf35bd8186a5b2dc07720541bbda",
+      "owner": "official_selected"
+    },
+    {
+      "n": 43,
+      "name": "name: Archive bounded stock-bufio-available-buffer evidence",
+      "sha256": "95e24c6863742695498ac27380eadcf4999d6707dc499f61abdae446bc725420",
+      "owner": "official_selected"
+    },
+    {
+      "n": 44,
+      "name": "name: Qualify stock io.ExamplePipe and a separate direct two-byte Read/EOF witness",
+      "sha256": "66d7a90101f972dac08d087cab3267304f335d6c7a081d8b6e91403d9c7c937d",
+      "owner": "official_selected"
+    },
+    {
+      "n": 45,
+      "name": "name: Archive bounded stock-io-example-pipe evidence",
+      "sha256": "9186f9c773ed68c459c3e241ac7ed82e0dc796fc8802a79e02217b87a6e1f4ed",
+      "owner": "official_selected"
+    },
+    {
+      "n": 46,
+      "name": "name: Qualify unchanged encoding/json.ExampleDecoder and separate live refill/Unicode witness",
+      "sha256": "9e09d96b4200a2556e3fb1a8b1cf9fbee8c88537df9d035d6b42ef85f2cfafdd",
+      "owner": "official_selected"
+    },
+    {
+      "n": 47,
+      "name": "name: Archive bounded stock-json-v1-record-stream evidence",
+      "sha256": "69bb100bf0b6cd58f0774e36b8b0a4df6f0c96d9d15f6620d00e79c81f0bc80b",
+      "owner": "official_selected"
+    },
+    {
+      "n": 48,
+      "name": "name: Check out the original Facette natsort source",
+      "sha256": "269202381e82eef014e3896b1feae04df58c666a177bdd1238e55d04c8d1a07a",
+      "owner": "official_selected"
+    },
+    {
+      "n": 49,
+      "name": "name: Qualify both original Facette natsort unit tests",
+      "sha256": "6122a197dc03cf8b0589ad05e96e26374439a6d494ca68b70bfa60d5bc09d572",
+      "owner": "official_selected"
+    },
+    {
+      "n": 50,
+      "name": "name: Archive bounded original Facette natsort receipts",
+      "sha256": "f77ca71a0f7e19a17ffbd48231be7d33c3253ccdb33bbdf4416dceda66d3cbf4",
+      "owner": "official_selected"
+    },
+    {
+      "n": 51,
+      "name": "name: Qualify unchanged official eager scalar initialization and separate range destination",
+      "sha256": "a496485e77d966b370180c5a43811efade135e3e6849794bc7ee74925e52f86b",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 52,
+      "name": "name: Archive bounded eager scalar initialization and separate range-destination receipts",
+      "sha256": "23f5f7e7a00a4db34bca4dffafc2836db3e5d98c72a64717abb470dc1812e282",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 53,
+      "name": "name: Qualify unchanged official bug355 closed literal callable",
+      "sha256": "9fa6a6a17ccdb2dd71cbf72cd7b687cf8e15ad84724bf49e62217547a7651a18",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 54,
+      "name": "name: Archive bounded unchanged bug355 callable receipts",
+      "sha256": "b9f5b53a9687bc6244f13d21cf8054044c38e7aa0c9f3960539f32a2e4553c72",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 55,
+      "name": "name: Qualify authored eager startup and opt-in unchanged Bug191",
+      "sha256": "7d22a0bbc6d27cc517b757452b2b3435228d510d8addd1c04d644b369f6e9ac2",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 56,
+      "name": "name: Archive bounded eager startup receipts and any original Bug191",
+      "sha256": "df60cbf51e3384600f564260e2f7676df50c1296779dcfa2ffd975622ee1fcc6",
+      "owner": "official_supplement"
+    },
+    {
+      "n": 57,
+      "name": "name: Qualify unchanged big.Int SetString Example and a separate signed alias witness",
+      "sha256": "4abd26636ec6e6085238ecd285cf6fc8679308a61027e6ba545de98bac3895f2",
+      "owner": "official_selected"
+    },
+    {
+      "n": 58,
+      "name": "name: Archive bounded stock big.Int Example and signed alias witness evidence",
+      "sha256": "f786bb238273d58b6a8cce5de4b5150a89798c8bae0b24ffb1a3d69c9b52e528",
+      "owner": "official_selected"
+    },
+    {
+      "n": 59,
+      "name": "name: Qualify unchanged stock os.ExampleExpand and a separate byte mapper",
+      "sha256": "a81ee02e2607ce6a5c4b8a8f84e94a6cdc5788bae64d03bef181df7e53482b5f",
+      "owner": "official_selected"
+    },
+    {
+      "n": 60,
+      "name": "name: Archive bounded stock os.ExampleExpand and mapper evidence",
+      "sha256": "8551d2a60b49bcb6b1863f4ea5b3f9de3b5d317783aa0449dfa587d69fd55564",
+      "owner": "official_selected"
+    },
+    {
+      "n": 61,
+      "name": "name: Qualify unchanged strconv.ExampleAppendFloat and live byte growth",
+      "sha256": "25f7bd63f4138417db722bc8b855a578eecd4d23f1a9088c5132737c69bf23cf",
+      "owner": "official_selected"
+    },
+    {
+      "n": 62,
+      "name": "name: Archive bounded unchanged strconv Example and separate AppendFloat control",
+      "sha256": "aca65eb8a84607b8a4aedef296622a1a73d8bd7d0ea9ca1a65a11299d6648c8e",
+      "owner": "official_selected"
+    }
+  ],
+  "added_infrastructure": {
+    "checkout": "2d04814ad2c4140a97f162b06ad3b02d3512eedba1a2c8a49c3aea78adb0ff16",
+    "toolchain": "e1bf5d0e289e0a7c6a83a00b679f6f50e4ce4171040a10512b1ef841ad886772",
+    "build": "b2f5613a7ceceeb1b73fca822ea2af3660eb39102aa569a3a78249f05667f19e",
+    "identity": "f94b65c8fe0486711511bac54d7e197385d5b3cc8aee9b010910c2ef6c1270ae",
+    "aggregate": "ffc23c752ec092480ef094792169c0de52c3ed5567b458334c669187b0088457"
+  },
+  "selected_proofs": [
+    {
+      "id": "qualify_stock_bufio_available_buffer",
+      "legacy_condition": "((github.event_name == 'pull_request' && (github.head_ref == 'coverage/stock-bufio-available-buffer' || github.head_ref == 'coverage/stock-typed-io-batch') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_bufio_available_buffer))"
+    },
+    {
+      "id": "qualify_stock_io_example_pipe",
+      "legacy_condition": "((github.event_name == 'pull_request' && (github.head_ref == 'coverage/stock-io-example-pipe' || github.head_ref == 'coverage/stock-typed-io-batch') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_io_example_pipe))"
+    },
+    {
+      "id": "qualify_stock_json_v1_record_stream",
+      "legacy_condition": "((github.event_name == 'pull_request' && (github.head_ref == 'coverage/stock-json-v1-record-stream' || github.head_ref == 'coverage/gojq-v1-use-number-live' || github.head_ref == 'coverage/gojq-v1-use-number-int64') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_json_v1_record_stream))"
+    },
+    {
+      "id": "stock_natsort_checkout",
+      "legacy_condition": "(inputs.natsort_package || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'coverage/qualify-original-natsort') && github.event.pull_request.head.repo.full_name == github.repository))"
+    },
+    {
+      "id": "qualify_stock_big_int_example",
+      "legacy_condition": "((github.event_name == 'pull_request' && (github.head_ref == 'coverage/stock-big-int-example' || github.head_ref == 'coverage/gojq-base64-and-closed-tables') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_big_int_example))"
+    },
+    {
+      "id": "qualify_stock_os_expand",
+      "legacy_condition": "((github.event_name == 'pull_request' && (github.head_ref == 'coverage/stock-os-expand' || github.head_ref == 'coverage/gojq-base64-and-closed-tables') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_os_expand))"
+    },
+    {
+      "id": "qualify_stock_strconv_append_float",
+      "legacy_condition": "((github.event_name == 'workflow_dispatch' && inputs.stock_strconv_append_float) || (github.event_name == 'pull_request' && github.head_ref == 'coverage/stock-strconv-append-float' && github.event.pull_request.head.repo.full_name == github.repository))"
+    }
+  ],
+  "installed": {
+    "job_headers": {
+      "official_fixed": "5f85a3e26168eea6f09572deab510a9e06b496f9051aa0401a7d806804f02ab3",
+      "official_supplement": "d421354fe7da5285350e2bb7e33650955435fb34e8c9cef7b02c818be7c181ae",
+      "official_selected": "bdcfce59e1868c94eef9c8f4ea75a657fb06cfcb4e8d750f511ffd3543a46aa8",
+      "compare": "8098eb8b74801e4258797e0059a0d6521481e99790ea2870c0c81e42f92a813c"
+    },
+    "step_sha256": {
+      "official_fixed": [
+        "2d04814ad2c4140a97f162b06ad3b02d3512eedba1a2c8a49c3aea78adb0ff16",
+        "e1bf5d0e289e0a7c6a83a00b679f6f50e4ce4171040a10512b1ef841ad886772",
+        "3bae51b4f0bb75f0be8af588765fbda7e667ac693a9854ce643db675011d5908",
+        "9a78b6507d0d8003e8a70ac0c75ccdb38f0ed7262a6d1c6f707099f095c1276f",
+        "f94b65c8fe0486711511bac54d7e197385d5b3cc8aee9b010910c2ef6c1270ae"
+      ],
+      "official_supplement": [
+        "2d04814ad2c4140a97f162b06ad3b02d3512eedba1a2c8a49c3aea78adb0ff16",
+        "e1bf5d0e289e0a7c6a83a00b679f6f50e4ce4171040a10512b1ef841ad886772",
+        "b2f5613a7ceceeb1b73fca822ea2af3660eb39102aa569a3a78249f05667f19e",
+        "5f5b61ddcdf1af863ec4eec223399275dcabeba8252d254adedd0bc31f03de6c",
+        "d4780e3543d0d73b9919dfbdf6a7318c54a0b8ff26e46104fdc392ef13ab04f5",
+        "0425071a59b93571f750dc8ed9a9380702bb73ba3e2e04eefd5e11735870ad37",
+        "27b27f482920fbf625a8c5a19eb27369d6068cf3c12ac8eb2605db6075bbedf1",
+        "7ccfcdfba0958a7a6574347550e5a8056cc59fc3d9e60448b959185c04875e32",
+        "eaa4c6aa28177ca3c223b2de143fff0a4966f39f140cc523bda03146cd90dc3f",
+        "c2287f95670cf5afc0b57be805a48c0b852c400b7a7c1fed29157c8c1d831677",
+        "59134081373297671f9d51feca58dff1c544daba173e629dcee4c9bbbd2d2729",
+        "359eef5c3bb2b70cba811f5e385267a73df20507078656e61f5d14b924aacf61",
+        "c2fc21753a8be2fddf93e724289edc512074e74f285acc4678b94fd1fae37ccb",
+        "e11436ecc8220f28038bc1b2270a8973444e53f476df9dbed92a9bb59ef3b0aa",
+        "b24258889a0af2054fd6ac7da5d497decbdb289ce2d5f62d542bbf925b9a51a6",
+        "d1ca3a3c1d799f6fc0381499f2055e999f093cd774b57aff8a758ae4936146cd",
+        "927bf31feccc1ab64485a713a562eef6e3fa61a7c367005fd839033f5a919189",
+        "b3c2111ca8bca837a202fdfedc947f80cab3e1a51e4454f01673d36a159ee128",
+        "08109a18ba942e9baadd48e29416d8fa345dca31792d4f9963d010a7ed519980",
+        "24dbc0aa56a214983a397dec69547351f2900f88e8b9e7e97b7a638605edb54d",
+        "23ed268c12a231e7073124e6cb589877338f64faa35800c7ec9fbf7364275c55",
+        "fc9b4f80ca42e11af7d53e053217086bc3bfefc533873e0b4911950f38fbc4b0",
+        "92aae238547a9a6aba9f3846068e735c7bf8ff425a838ad7652d84a1c3784a0c",
+        "a7269a861c273a41f5b7653b941a251712dba92fb08acf2fda0c021ce728f9dc",
+        "78104928f82f35159c3c1b9dfa2ba8dbdbe6e662cf2ec4790930a4481bfe990e",
+        "417d9a396d82d8ff585ebb5bd31ce0742043864ae91af104d60578407839de37",
+        "e0af180e8a3e15bb9fd8c55e764470df0cf7ad52a66030c61586fdbcd0c0b6ab",
+        "29f1adaae20c0181f91ce4d12081e741c8952479d4cb3bd8733eddf8c16795c4",
+        "41f3a7846e2475b2d6c5705d663f183577c0e7ccd81e03b1923c0eeefaaeb58c",
+        "55a46667d6573d83f311ca96cd858c0d81568928d30c3eb1610411224b3e6f3a",
+        "357bf1fb5fc858a38e6a3ef46135be981be6d6bf04eb935437e4305602e7be22",
+        "7e7ca30ac1be343b46f4c44f5c866b955f5cfc1149c570f081ed642e9a1d0560",
+        "a134002eb23d20fc0a278c6ae9c94af25afbcf318638a66c8c566d1d8d36188c",
+        "7ba58e8722c5ad6db7ba1769f0146eb7a490f2b1435290f78c26de9bf4371e87",
+        "a012e697605aef9eb44b7648723348d8a4fe50e6291951010c58a25fa11d8aff",
+        "677f03bfc60072eb98ad0e1f84a94e3597cc4092f3717e8fb1229b4833942776",
+        "25ef57d06f37115833685c9b0eee59d6bf7ba340b1294630b8ad916822d47e86",
+        "447a9e5c32bc04d7e658a47d0fbe5d29a2118bd67c775e84ce010217b19d2cd3",
+        "96f3b18ff8f6f0983639c513f848a7fecf00407aa010a6bd3d38793bfaeacd9b",
+        "6d955627d637154bef4796d43daad40037a5c5bcf000b9b0ac4091492353b769",
+        "a496485e77d966b370180c5a43811efade135e3e6849794bc7ee74925e52f86b",
+        "23f5f7e7a00a4db34bca4dffafc2836db3e5d98c72a64717abb470dc1812e282",
+        "9fa6a6a17ccdb2dd71cbf72cd7b687cf8e15ad84724bf49e62217547a7651a18",
+        "b9f5b53a9687bc6244f13d21cf8054044c38e7aa0c9f3960539f32a2e4553c72",
+        "7d22a0bbc6d27cc517b757452b2b3435228d510d8addd1c04d644b369f6e9ac2",
+        "df60cbf51e3384600f564260e2f7676df50c1296779dcfa2ffd975622ee1fcc6",
+        "f94b65c8fe0486711511bac54d7e197385d5b3cc8aee9b010910c2ef6c1270ae"
+      ],
+      "official_selected": [
+        "2d04814ad2c4140a97f162b06ad3b02d3512eedba1a2c8a49c3aea78adb0ff16",
+        "e1bf5d0e289e0a7c6a83a00b679f6f50e4ce4171040a10512b1ef841ad886772",
+        "b2f5613a7ceceeb1b73fca822ea2af3660eb39102aa569a3a78249f05667f19e",
+        "1184b5ff894cbb2e963ddeca0b97b34cdd68bf35bd8186a5b2dc07720541bbda",
+        "95e24c6863742695498ac27380eadcf4999d6707dc499f61abdae446bc725420",
+        "66d7a90101f972dac08d087cab3267304f335d6c7a081d8b6e91403d9c7c937d",
+        "9186f9c773ed68c459c3e241ac7ed82e0dc796fc8802a79e02217b87a6e1f4ed",
+        "9e09d96b4200a2556e3fb1a8b1cf9fbee8c88537df9d035d6b42ef85f2cfafdd",
+        "69bb100bf0b6cd58f0774e36b8b0a4df6f0c96d9d15f6620d00e79c81f0bc80b",
+        "269202381e82eef014e3896b1feae04df58c666a177bdd1238e55d04c8d1a07a",
+        "6122a197dc03cf8b0589ad05e96e26374439a6d494ca68b70bfa60d5bc09d572",
+        "f77ca71a0f7e19a17ffbd48231be7d33c3253ccdb33bbdf4416dceda66d3cbf4",
+        "4abd26636ec6e6085238ecd285cf6fc8679308a61027e6ba545de98bac3895f2",
+        "f786bb238273d58b6a8cce5de4b5150a89798c8bae0b24ffb1a3d69c9b52e528",
+        "a81ee02e2607ce6a5c4b8a8f84e94a6cdc5788bae64d03bef181df7e53482b5f",
+        "8551d2a60b49bcb6b1863f4ea5b3f9de3b5d317783aa0449dfa587d69fd55564",
+        "25f7bd63f4138417db722bc8b855a578eecd4d23f1a9088c5132737c69bf23cf",
+        "aca65eb8a84607b8a4aedef296622a1a73d8bd7d0ea9ca1a65a11299d6648c8e",
+        "f94b65c8fe0486711511bac54d7e197385d5b3cc8aee9b010910c2ef6c1270ae"
+      ],
+      "compare": [
+        "2d04814ad2c4140a97f162b06ad3b02d3512eedba1a2c8a49c3aea78adb0ff16",
+        "ffc23c752ec092480ef094792169c0de52c3ed5567b458334c669187b0088457"
+      ]
+    }
+  },
+  "legacy_prefix_sha256": "46018192d3821aa1c781013d97f11a60478be496b0a64275b69dd9342a2418e7"
+}
