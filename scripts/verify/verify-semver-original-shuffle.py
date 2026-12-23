@@ -364,10 +364,28 @@ def main():
         src, generated = work / "source", work / "generated"
         archive_project(src, objects)
         native_go(work, src, evidence, env, direct, objects)
-        run([compiler, "translate", "--source", src, "--package", "./semver", "--tests", "unit-examples",
-             "--append-profile", PROFILE, "--rust-layout", "legacy", "--postprocess", "none", "--out", generated],
-            src, env, timeout=160, proof=evidence / "translate")
+        translate = [compiler, "translate", "--source", src, "--package", "./semver", "--tests", "unit-examples",
+                     "--append-profile", PROFILE, "--rust-layout", "legacy", "--postprocess", "none"]
+        run([*translate, "--out", generated], src, env, timeout=160, proof=evidence / "translate")
         frozen = read_project(generated)
+
+        # The same original stock test graph really emits without auditing.
+        # Audit mode cannot use the deliberately un-audited Shuffle adapter.
+        assert SHUFFLE_LEAF in frozen
+        refused = work / "audited-shuffle-refusal"
+        status, stdout, stderr = run([*translate, "--stdlib-calls", "--out", refused],
+                                     src, env, check=False, timeout=160, proof=evidence / "translate-audited")
+        assert status == 2 and not stdout and not os.path.lexists(refused)
+        [line] = stderr.splitlines()
+        diagnostic = json.loads(line)
+        assert diagnostic == {"code": "unsupported", "path": TEST, "line": 8, "column": 2,
+                              "detail": "unsupported import math/rand"}
+        record(evidence, "stdlib-call-audit-shuffle.json", {
+            "request": "--stdlib-calls", "same_original_root": "TestSort",
+            "original_source_sha256": sha(objects[tuple(Path(TEST).parts)]),
+            "ordinary_shuffle_sha256": sha(frozen[SHUFFLE_LEAF]), "audit_exit": status,
+            "output_created": False, "diagnostic": diagnostic,
+        })
         archived = evidence / "generated-original"
         archive_project(archived, frozen)
         assert read_project(archived) == frozen
