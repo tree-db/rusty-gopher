@@ -362,6 +362,12 @@ func (c *Compiler) collectTestRuneRows() {
 					if !ok {
 						continue
 					}
+					// An original selected FMA table is owned by the
+					// more precise external-math loader and renderer.
+					// Its checked eager math calls are not literal-only.
+					if c.stockExternalMath.ownsOriginalFMATable(p, v, s) {
+						continue
+					}
 					row, label := runeTableType(v.Type()), "nested rune"
 					if row == nil {
 						row, label = stringTableType(v.Type()), "nested string"

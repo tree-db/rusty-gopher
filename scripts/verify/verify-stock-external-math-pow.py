@@ -40,6 +40,12 @@ SCALE_PINS = {
     "unsafe.go": "dfe6fe17844c02c370d06d7d7ca824ce167f8dc010ef79b692f4a14fa1ffa896",
 }
 SCALE_RUNTIME_LEAVES = {"go_ieee_scalar": BASE["RUNTIMES"]["go_ieee_scalar"]}
+FMA_PINS = {name: SCALE_PINS[name] for name in ("bits.go", "const.go", "copysign.go", "signbit.go", "unsafe.go")}
+FMA_PINS["fma.go"] = "e73845c65d1cfc98669fe58d2af47269727d41b554475056f66c41a4f21d0669"
+FMA_RUNTIME_LEAVES = SCALE_RUNTIME_LEAVES | {
+    "go_native_mod_fma": "e4a8f91fe3de2fa5333b9056a4e578af22e2d69eb7c241cfd4a430d70f53b0ea",
+    "go_stock_external_portable_fma": "48b8f714501b3f71f2d457b357a4348654eceecd67b5607e56fd35dc354d0d06",
+}
 LOG_VARIANT_LEAVES = {
     name: BASE["RUNTIMES"][name] for name in ("go_ieee_scalar", "go_native_log")
 }
@@ -72,6 +78,13 @@ def bessel_scope(op, tables, rows, calls, diagnostics, helper, peers=0, inf=Fals
 
 
 SCOPES = {
+    "TestFMA": {
+        "tables": [("fmaC",47,4)],
+        "rows": {"original_table_rows":47,"direct_per_row":1,"portable_per_row":1},
+        "operation":"FMA","calls":1,"peers":0,"float_formats":10,
+        "adapters":{"math.Copysign","math.FMA"},
+        "helpers":("g_alike",),"leaves":FMA_RUNTIME_LEAVES,
+    },
     "TestErf": {
         "tables": [("vf",10,1),("erf",10,1),("vferfSC",7,1),("erfSC",7,1)],
         "rows": {"ordinary":10,"special":7},
@@ -198,8 +211,9 @@ def original_selection(data, stock, root):
     bessel = scope.get("bessel", False)
     scale = root in ("TestFrexp", "TestLdexp", "TestModf", "TestCopysign")
     erf_family = root in ("TestErf", "TestErfc")
+    fma = root == "TestFMA"
     cpu_owned = power or gamma or erf_family
-    log_variant = not (cpu_owned or lgamma or bessel or scale)
+    log_variant = not (cpu_owned or lgamma or bessel or scale or fma)
     m = json.loads(data[("go2rust-manifest.json",)])
     assert m["schema"] == "go2rust-manifest/v1" and m["test_only_packages"] == [PACKAGE]
     rows = {r["go"]: r for r in m["files"]}
@@ -219,7 +233,9 @@ def original_selection(data, stock, root):
     assert proof.get("stock_log_peer_calls", 0) == scope["peers"]
     assert proof.get("startup_owned_gamma_calls", 0) == (scope["calls"] if gamma else 0)
     assert proof.get("startup_owned_erf_calls", 0) == (scope["calls"] if erf_family else 0)
-    assert proof.get("read_only_table_ranges", 0) == int(gamma)
+    assert proof.get("native_fma_direct_calls", 0) == int(fma)
+    assert proof.get("native_fma_portable_value_calls", 0) == int(fma)
+    assert proof.get("read_only_table_ranges", 0) == int(gamma or fma)
     assert [(r["name"],r["go"],r["kind"],r["package"]) for r in proof["roots"] if r["selected"]] == [
         (root, "math/all_test.go", "unit", PACKAGE)
     ]
@@ -246,6 +262,10 @@ def original_selection(data, stock, root):
     assert {Path("src", name+".rs") for name in scope["leaves"]} <= chain
     if not cpu_owned:
         assert Path("src", "go_native_exponential.rs") not in chain
+    if fma:
+        records = data[("src", "go_records.rs")]
+        assert Path("src", "go_records.rs") in chain
+        assert all(records.count(b"pub g_" + x + b": f64,") == 1 for x in (b"x", b"y", b"z", b"want"))
     for name, h in scope["leaves"].items():
         assert sha(data[("src",name+".rs")]) == h
     aliases = {}
@@ -297,12 +317,20 @@ def original_selection(data, stock, root):
             if root == "TestCopysign":
                 assert body.count(b"let _g_ieee_second = f64::from_bits(0xbff0000000000000_u64);") == 2
                 assert body.count(b"let _g_ieee_second = f64::from_bits(0x3ff0000000000000_u64);") == 1
+        elif fma:
+            call = b"crate::go_native_mod_fma::fma("
+            assert leaf_source.count(b"fn(f64, f64, f64) -> f64 = crate::go_stock_external_portable_fma::portable_for_alike;") == 1
+            assert b"g_fmaC.with(|_| ());" in body and b"g_PortableFMA.with(|_| ());" in body
+            assert body.index(b"g_fmaC.with(|_| ());") < body.index(b"g_PortableFMA.with(|_| ());")
+            assert body.count(b"g_PortableFMA.with(|f| *f); _g_portable_fma(") == 1
+            assert body.index(call) < body.index(b"_g_portable_fma(")
+            assert body.count(b"rows[_gri as usize].clone()") == 1
         else:
             call = b"crate::go_native_log_variants::" + scope["operation"].lower().encode() + b"("
         assert body.count(call) == scope["calls"]
-        assert body.count(b"let _g_table_len = ") == int(gamma)
+        assert body.count(b"let _g_table_len = ") == int(gamma or fma)
         init = [x.start() for x in re.finditer(rb"\.with\(\|_\| \(\)\);", body)]
-        assert len(init) == len(scope["tables"]) and max(init) < body.index(call)
+        assert len(init) == len(scope["tables"]) + int(fma) and max(init) < body.index(call)
         if cpu_owned:
             assert body.index(start_mark) < min(init)
         else:
@@ -367,7 +395,7 @@ def qualify(args, capture):
     evidence, compiler = args.evidence.resolve(), args.binary.resolve(strict=True)
     root = args.root
     scope = SCOPES[root]
-    modes = MODES if root in ("TestPow","TestGamma","TestErf","TestErfc") else {"host": ""}
+    modes = MODES if root in ("TestPow","TestGamma","TestErf","TestErfc","TestFMA") else {"host": ""}
     evidence.mkdir(mode=0o700)
     with tempfile.TemporaryDirectory(prefix="rg-stock-unit-math-") as tmp:
         work = Path(tmp).resolve()
@@ -393,6 +421,7 @@ def qualify(args, capture):
         for n, body in inputs.items():
             cap.keep(evidence/(n+".source"),body)
         provider_pins = (LGAMMA_PROVIDER if root == "TestLgamma" else BESSEL_PINS if scope.get("bessel")
+                         else FMA_PINS if root == "TestFMA"
                          else SCALE_PINS if root in ("TestFrexp", "TestLdexp", "TestCopysign") else {})
         if root == "TestModf":
             provider_pins = SCALE_PINS | {"modf.go": "03f1cdef8c6a368d60a88a90edf5e0b1720f3789a068a6b74b840c28c9bb037d"}
@@ -510,15 +539,16 @@ def main():
     p.add_argument("--root", choices=tuple(SCOPES), default="TestPow")
     p.add_argument("--cleanup-marker", type=Path)
     args = p.parse_args()
-    # Old external unit invocations retain their existing path. The two
-    # newly qualified roots require live private output and group custody.
-    if args.root not in ("TestModf", "TestCopysign"):
+    # Old external unit invocations retain their existing path. The
+    # new scopes share one live private output and group-custody adapter.
+    bounded_roots = ("TestModf", "TestCopysign", "TestFMA")
+    if args.root not in bounded_roots:
         if args.cleanup_marker is not None:
-            p.error("cleanup-marker is only for selected Modf/Copysign")
+            p.error("cleanup-marker is only for a selected bounded stock unit")
         qualify(args, Capture)
         return
     if args.cleanup_marker is None:
-        p.error("Modf/Copysign requires a private cleanup-marker")
+        p.error("the selected bounded stock unit requires a private cleanup-marker")
     marker = args.cleanup_marker.absolute()
     assert marker.parent.resolve(strict=True) == marker.parent
     assert marker.parent != args.evidence.absolute() and args.evidence.absolute() not in marker.parents
