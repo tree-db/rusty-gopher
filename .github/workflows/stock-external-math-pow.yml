@@ -1,4 +1,4 @@
-name: Original stock math.TestPow
+name: Original stock math selected unit
 on:
   pull_request:
     paths:
@@ -21,6 +21,10 @@ on:
         description: Replay original stock math.TestPow in both CPU modes
         default: false
         type: boolean
+      original_stock_math_log_variants:
+        description: Replay original stock math TestLog10, TestLog2 and TestLogb
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -31,9 +35,9 @@ concurrency:
 jobs:
   original-stock-math-pow:
     name: Optional / original stock math.TestPow
-    if: ${{ (github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-math-pow' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.original_stock_math_pow) }}
+    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'coverage/qualify-original-stock-math-pow' || github.head_ref == 'coverage/qualify-original-stock-math-log-variants') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (inputs.original_stock_math_pow || inputs.original_stock_math_log_variants)) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 24
+    timeout-minutes: 30
     env:
       GOTOOLCHAIN: local
       GOWORK: 'off'
@@ -49,6 +53,8 @@ jobs:
       GOPROXY: 'off'
       GOSUMDB: 'off'
       RUSTUP_TOOLCHAIN: '1.93.1'
+      EXTERNAL_MATH_SCOPE: ${{ ((github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-math-log-variants') || (github.event_name == 'workflow_dispatch' && inputs.original_stock_math_log_variants)) && 'log-variants' || 'pow' }}
+      EXTERNAL_MATH_AMBIGUOUS: ${{ github.event_name == 'workflow_dispatch' && inputs.original_stock_math_pow && inputs.original_stock_math_log_variants }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -63,15 +69,16 @@ jobs:
           output="$RUNNER_TEMP/original-stock-math-pow-compiler"
           go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$output" .
           printf 'sha256=%s\n' "$(sha256sum -- "$output" | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
-      - name: Replay unchanged stock math.TestPow (10 finite and 75 special cases)
+      - name: Replay exact original selected stock math unit or logarithm family
         id: replay
-        timeout-minutes: 16
+        timeout-minutes: 25
         shell: bash
         env:
           COMPILER_SHA256: ${{ steps.compiler.outputs.sha256 }}
         run: |
           set -euo pipefail
           cd "$GITHUB_WORKSPACE"
+          [[ "$EXTERNAL_MATH_AMBIGUOUS" != true ]]
           umask 077
           compiler="$RUNNER_TEMP/original-stock-math-pow-compiler"
           capture="$RUNNER_TEMP/original-stock-math-pow-capture"
@@ -90,7 +97,7 @@ jobs:
           0f793f3d2867053edefdf8c53ea47433a4529fba08a519a8bbf409d470be99fa  scripts/verify/verify-stock-append-float.py
           9507669c772c0201b00a08506b61579b58c9701664a4c416ebbed833394a5889  scripts/verify/verify-stock-immediate-fresh-receiver.py
           ec19de213d741d5e1052b7b800b52144d2a6cf287bf1d8f68c3c87789dffab3c  scripts/verify/verify-stock-native-exp-examples.py
-          676b9526e39a30a9b9d68b9f5e0d9d3a6933eb2b95563476e00bacad173d15c7  scripts/verify/verify-stock-external-math-pow.py
+          1e1bb28c7cb95e160638379de64479f0b14d7367c0b4f5115d8129ecc5e2ff9e  scripts/verify/verify-stock-external-math-pow.py
           74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
           e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
           PINS
@@ -102,9 +109,26 @@ jobs:
           done <"$archive/HELPERS.sha256"
           sha256sum --strict --check "$archive/HELPERS.sha256"
           status=0
-          timeout --signal=TERM --kill-after=5s 840s python3 -IB scripts/verify/verify-stock-external-math-pow.py \
-            --binary "$compiler" --evidence "$archive/proof" \
-            >"$capture/driver.stdout" 2>"$capture/driver.stderr" || status=$?
+          case "$EXTERNAL_MATH_SCOPE" in
+            pow)
+              timeout --signal=TERM --kill-after=5s 840s python3 -IB scripts/verify/verify-stock-external-math-pow.py \
+                --binary "$compiler" --evidence "$archive/proof" --root TestPow \
+                >"$capture/driver.stdout" 2>"$capture/driver.stderr" || status=$?
+              ;;
+            log-variants)
+              mkdir -- "$archive/proof"
+              : >"$capture/driver.stdout"
+              : >"$capture/driver.stderr"
+              for root in TestLog10 TestLog2 TestLogb; do
+                status=0
+                timeout --signal=TERM --kill-after=5s 420s python3 -IB scripts/verify/verify-stock-external-math-pow.py \
+                  --binary "$compiler" --evidence "$archive/proof/$root" --root "$root" \
+                  >>"$capture/driver.stdout" 2>>"$capture/driver.stderr" || status=$?
+                [[ "$status" == 0 ]] || break
+              done
+              ;;
+            *) exit 2 ;;
+          esac
           printf '%s\n' "$status" >"$archive/driver.exit-status"
           python3 -IB - "$capture" "$archive" <<'PY'
           import os
@@ -149,7 +173,7 @@ jobs:
         if: ${{ !cancelled() && steps.replay.outputs.archive_ready == 'true' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: original-stock-math-pow-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          name: original-stock-math-${{ env.EXTERNAL_MATH_SCOPE }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/original-stock-math-pow-artifact
           if-no-files-found: error
           retention-days: 14
