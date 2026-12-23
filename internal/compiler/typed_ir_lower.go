@@ -85,8 +85,7 @@ func(l *irASTLower) body(){
     for i:=1;i<len(l.fn.Blocks);i++{
         b:=&l.fn.Blocks[i]
         if b.Term.Kind==IRTermInvalid{
-            if sig.Results().Len()==0{b.Term=IRTerminator{Kind:IRReturn,Span:l.span(d)}}
-            else{b.Term=IRTerminator{Kind:IRUnreachable,Span:l.span(d)}}
+            if sig.Results().Len()==0{b.Term=IRTerminator{Kind:IRReturn,Span:l.span(d)}} else{b.Term=IRTerminator{Kind:IRUnreachable,Span:l.span(d)}}
         }
     }
 }
