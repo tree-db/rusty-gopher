@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay eight unchanged stock math Examples and a separate raw bit grid."""
+"""Replay twelve unchanged stock math Examples and a separate raw bit grid."""
 
 import argparse
 import hashlib
@@ -18,10 +18,15 @@ if not __debug__:
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-ROOTS = ("ExampleAcos", "ExampleAsin", "ExampleAtan", "ExampleAtan2", "ExampleCos", "ExampleSin", "ExampleSincos", "ExampleTan")
+ROOTS = ("ExampleAcos", "ExampleAcosh", "ExampleAsin", "ExampleAsinh", "ExampleAtan", "ExampleAtan2",
+         "ExampleAtanh", "ExampleCos", "ExampleExpm1", "ExampleSin", "ExampleSincos", "ExampleTan")
+NATIVE_ONLY = ("TestAcosh", "TestAsinh", "TestAtanh", "TestExpm1", "TestLog1p")
 INVERSE = {"Acos", "Asin", "Atan", "Atan2"}
+LOG_NEAR = {"Acosh", "Asinh"}
+NEAR = {"Atanh", "Expm1", "Log1p"} | LOG_NEAR
 MODULE = "example.invalid/stock-go-trig"
 PROFILE = "go1.26.3-linux-amd64-v1-heap"
+STOCK_LOG_RUNTIME = "5cfade408f4d43ad15a43d361338167f58a2b416191f7f7188bfcddc57a807ae"
 SOURCE = "example_test.go"
 STUB = b"package math\n"
 ROOT_RE = "^(" + "|".join(ROOTS) + ")$"
@@ -34,6 +39,15 @@ HELPER_PINS = {
     "verify-gbe-original-builtins.py": "7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c",
 }
 STOCK = {
+    "src/math/all_test.go": "2f41152dfdfbb35f8a043198294f6dc6132f0c028063b85475b03a47e2ef4dfe",
+    "src/math/expm1.go": "b05c184f92e2e4bdfb09eb34e6d2474fe4570a4eaf5eb1e128d2b6904908d63c",
+    "src/math/log1p.go": "10cb153951ada1c8c5ed3897caded00d90a7314c0640812847c3064a0c5f4b06",
+    "src/math/atanh.go": "2afbcd791957596e7af481c3d23640f15e2d1149d8ed70fc108ddd1d5ab79430",
+    "src/math/asinh.go": "7bd3753d8bb94eb86682c9215c6266efccd75a66701aad16fc94d9fbfb89ccb1",
+    "src/math/acosh.go": "e1b20885bef3ccb7763ae868d23120194cf38faef70f1af45d2870ccb1a00140",
+    "src/math/log.go": "d8675d3d9c665ec0db5cc15478c03efb244301bfa1268d02ae1861bf6f2812ab",
+    "src/math/log_asm.go": "92751cae986507de5d497b53d6d5459e84b4afc22e83cdd504e13d99997dfb74",
+    "src/math/log_amd64.s": "5764160fdc45d72cc258a67034fefda930857a34d68d667dbb0bf73fd0e0e88b",
     "src/math/asin.go": "846e55289485807288cf67f40a20c7f16c246dd831a784fec3e88e7af9c96a4c",
     "src/math/atan.go": "777b61ebf72d42b754004fe6a5e9a4ac7fb85fb95cd5e6fef396540ce6c42ee1",
     "src/math/atan2.go": "5a928623ed08c894f79463e5941671cf889b925c1d44eb69842f4cb5fa65406e",
@@ -56,8 +70,8 @@ STOCK = {
 GO_WITNESS = "stock-trig-bits.go.txt"
 RS_WITNESS = "stock-trig-bits.rs.txt"
 WITNESS_PINS = {
-    GO_WITNESS: "d92c5d293e29d934b8a6131a0544af643a1399abd5503e697a32259aa1486510",
-    RS_WITNESS: "cade0952b47ccfa7d97926987959bb15ab0a28317f7bebdf1aa9e40e81fe9c18",
+    GO_WITNESS: "496f26690c7accdc2342766f45659493ab9e11c3ea0d56c7bd331e44e69161e6",
+    RS_WITNESS: "595f5862b1895282f20843ea7462ae74df0125fa3943a1ff8f0d670371bac1e8",
 }
 
 
@@ -84,8 +98,14 @@ def read_project(crate):
     files = read_sources(crate)
     directory = crate / "licenses"
     assert stat.S_ISDIR(directory.lstat().st_mode) and directory.resolve(strict=True) == directory
-    key = ("licenses", "GO-STOCK-TRIG.txt")
-    files[key] = pin_input(crate.joinpath(*key), "c0a2e4830caa8fef514b3f10507248c81ae863435acde2e6ac1e114ba328ea9e")
+    notices = {
+        "GO-STOCK-TRIG.txt": "c0a2e4830caa8fef514b3f10507248c81ae863435acde2e6ac1e114ba328ea9e",
+        "GO-STOCK-NEAR-ZERO.txt": "900c410b3dbb0060b11edb97d6fe4a1e93a956a730c932c669c0da943d4f2452",
+    }
+    assert {entry.name for entry in directory.iterdir()} == set(notices)
+    for name, digest in notices.items():
+        key = ("licenses", name)
+        files[key] = pin_input(crate.joinpath(*key), digest)
     return files
 
 
@@ -111,9 +131,13 @@ def check_examples(original):
     assert len(names) == len(set(names)) and set(ROOTS) < set(names)
     for name in ROOTS:
         [body] = re.findall(rb"(?ms)^func " + name.encode() + rb"\(\) \{\n(.*?)^\}$", original)
-        assert body.count(b"fmt.Printf(") == 1 and b"math." + name[7:].encode() + b"(" in body
-        expected = b"0.00, 1.00" if name == "ExampleSincos" else b"0.00"
-        assert body.endswith(b"\t// Output: " + expected + b"\n")
+        assert body.count(b"fmt.Printf(") == (2 if name == "ExampleExpm1" else 1)
+        assert b"math." + name[7:].encode() + b"(" in body
+        if name == "ExampleExpm1":
+            assert body.endswith(b"\t// Output:\n\t// 0.010050\n\t// -0.632121\n")
+        else:
+            expected = {"ExampleSincos": b"0.00, 1.00"}.get(name, b"0.00")
+            assert body.endswith(b"\t// Output: " + expected + b"\n")
     return names
 
 
@@ -144,23 +168,31 @@ def mapped(frozen, original, all_roots):
     lines = frozen[entry.parts].splitlines()
     assert f'#[path="groups/{top_p}/mod.rs"] pub mod {top_p};'.encode() in lines
     assert f'#[cfg(test)] #[path="groups/{test_p}/mod.rs"] pub mod {test_p};'.encode() in lines
-    i = lines.index(b"mod go_native_trig;")
-    assert lines[i - 1] == b"#[cfg(test)]"
+    for runtime_name in ("go_native_trig", "go_native_near_zero", "go_native_log"):
+        i = lines.index(f"mod {runtime_name};".encode())
+        assert lines[i - 1] == b"#[cfg(test)]"
     assert frozen[pgroup.parts] == f'#[path="../../ported/stock.rs"] mod {top_f};\n'.encode()
     assert frozen[tgroup.parts] == f'#[cfg(test)] #[path="../../ported/example_test.rs"] mod {test_f};\n'.encode()
     leaf = frozen[tl.parts]
+    assert sha(frozen[("src", "go_native_log.rs")]) == STOCK_LOG_RUNTIME
+    assert leaf.count(b", crate::go_native_log::log_amd64)") == len(LOG_NEAR)
     assert sorted(re.findall(rb"(?m)^#\[test\]\nfn g_(Example\w+)\(\) \{$", leaf)) == sorted(n.encode() for n in ROOTS)
     profile = json.loads(frozen[("go2rust-float-profile.json",)])
     assert profile["go_profile"] == "go1.26.3-linux-amd64-v1" and profile.get("test_only") is True
     assert not profile.get("host_trig_not_go_bit_identical")
     for name in ROOTS:
         n = name[7:]
-        assert leaf.count(b"crate::go_native_trig::" + n.lower().encode() + b"(") == 1
-        kind = "inverse trigonometric kernel" if n in INVERSE else "split/large argument reduction"
+        module_name = b"go_native_near_zero" if n in NEAR else b"go_native_trig"
+        count = 2 if n == "Expm1" else 1
+        assert leaf.count(b"crate::" + module_name + b"::" + n.lower().encode() + b"(") == count
+        kind = ("inverse hyperbolic kernel with Log and Log1p" if n in LOG_NEAR else
+                "cancellation-stable kernel" if n in NEAR else
+                "inverse trigonometric kernel" if n in INVERSE else "split/large argument reduction")
         assert profile["adapters"].count(f"math.{n} (pinned Go {kind})") == 1
     notice = frozen[("licenses", "GO-STOCK-TRIG.txt")]
     assert notice.startswith(b"Copyright 2009 The Go Authors.") and b"Stephen L. Moshier" in notice
-    required = {entry, pgroup, tgroup, pl, tl, runtime, Path("src/go_string.rs"), Path("src/go_example.rs")}
+    required = {entry, pgroup, tgroup, pl, tl, runtime, Path("src/go_native_near_zero.rs"), Path("src/go_native_log.rs"),
+                Path("src/go_string.rs"), Path("src/go_example.rs")}
     for line in lines:
         declared = re.fullmatch(rb"(?:pub(?:\(crate\))? )?mod (go_[a-z0-9_]+);", line.strip())
         if declared:
@@ -187,7 +219,11 @@ def bits_grid():
     for e in range(3, 967, 64):  # exponent + 61 divisible by 64
         x = (e + 1075) << 52
         words.update((x - 1, x, x | 0x123456789abc0, x + 1))
-    for x in (0x3fe51eb851eb851f, 0x3fe6666666666666, 0x3ff0000000000000, 0x4003504f333f9de6):
+    for x in (0x3fe51eb851eb851f, 0x3fe6666666666666, 0x3ff0000000000000, 0x4003504f333f9de6,
+              0x3c90000000000000, 0x3e20000000000000, 0x3e30000000000000,
+              0x3fd2bec333018867, 0x3fda827999fcef32, 0x3fe0000000000000,
+              0x3fd62e42fefa39ef, 0x3ff0a2b23f3bab73, 0x4043687a9f1af2b1,
+              0x40862e42fefa39ef, 0x4000000000000000, 0x41b0000000000000, 0x4330000000000000, 0x4340000000000000):
         words.update((x - 1, x, x + 1))
     rng = random.Random(326003)
     words.update(rng.getrandbits(63) for _ in range(96))
@@ -205,10 +241,11 @@ def bits_grid():
     return b"".join(f"{x:016x} {y:016x}\n".encode() for x, y in sorted(pairs))
 
 
-def direct_raw(capture, scratch, out, tools, direct, native_module, witness, rows, expected, mode):
+def direct_raw(capture, scratch, out, tools, direct, frozen, witness, rows, expected, mode):
     stage = scratch / f"separate-bit-grid-{mode}"
     stage.mkdir()
-    paths = {Path("go_native_trig.rs"): native_module, Path("probe.rs"): witness}
+    paths = {Path(n): frozen[("src", n)] for n in ("go_native_trig.rs", "go_native_near_zero.rs", "go_native_log.rs")}
+    paths[Path("probe.rs")] = witness
     for p, raw in paths.items():
         (stage / p).write_bytes(raw)
     capture.run(["rustc", "--edition=2021", "-C", f"opt-level={0 if mode == 'debug' else 3}",
@@ -217,7 +254,7 @@ def direct_raw(capture, scratch, out, tools, direct, native_module, witness, row
     dep = regular_dep_info(stage / "probe.d")
     lines = dep.decode("utf-8").splitlines()
     links = [l.split(": ", 1)[1].split() for l in lines if l.startswith(("probe: ", "probe.d: "))]
-    assert links and all(len(x) == 2 and set(x) == {"probe.rs", "go_native_trig.rs"} for x in links)
+    assert links and all(len(x) == len(paths) and set(x) == {p.name for p in paths} for x in links)
     capture.keep(out / f"bits-{mode}.d", dep)
     binary = stage / "probe"
     assert not binary.is_symlink() and binary.stat().st_nlink == 1 and os.access(binary, os.X_OK)
@@ -262,7 +299,8 @@ def main():
         write_json(out / "scope.json", {"go_commit": GO_COMMIT, "compiler_commit": commit, "compiler_tree": tree,
                    "compiler_binary_sha256": args.expected_compiler_sha, "stock_examples": ROOTS,
                    "excluded_examples_in_same_file": sorted(set(names)-set(ROOTS)),
-                   "stock_pins": STOCK, "witness_pins": WITNESS_PINS, "gojq": "not run by this qualification"})
+                   "stock_pins": STOCK, "witness_pins": WITNESS_PINS, "native_only_go_tests": NATIVE_ONLY,
+                   "gojq": "not run by this qualification"})
         sysbin = Path(run(["rustc", "--print", "sysroot"], REPO, go, "rustc-sysroot")[0].decode().strip()) / "bin"
         rust, home, empty = (work / p for p in ("rust-tools", "rust-home", "empty-path"))
         for d in (rust, home, empty):
@@ -285,6 +323,12 @@ def main():
         assert not err
         events = [json.loads(line) for line in data.splitlines()]
         assert sorted(r["Test"] for r in events if r.get("Test") and r["Action"] == "pass") == list(ROOTS)
+        native_only_re = "^(" + "|".join(NATIVE_ONLY) + ")$"
+        data, err = run(["go", "test", "-p", "1", "-count=1", "-json", "-run", native_only_re, "math"],
+                        work, go, "go-original-native-only-json")
+        assert not err
+        native_only_events = [json.loads(line) for line in data.splitlines()]
+        assert sorted(r["Test"] for r in native_only_events if r.get("Test") and r["Action"] == "pass") == list(NATIVE_ONLY)
         native_go = work / "canonical-math.test"
         run(["go", "test", "-p", "1", "-c", "-o", native_go, "math"], work, go, "go-original-binary-build")
         for name in ROOTS:
@@ -311,6 +355,7 @@ def main():
         assert read_project(archive) == frozen
         chain, aliases, roots = mapped(frozen, text, names)
         assert frozen[("licenses", "GO-STOCK-TRIG.txt")].startswith(original["LICENSE"])
+        assert frozen[("licenses", "GO-STOCK-NEAR-ZERO.txt")].startswith(original["LICENSE"])
         write_json(out / "frozen-files.json", {"/".join(p): sha(x) for p, x in frozen.items()})
         shutil.rmtree(source)
         shutil.rmtree(generated)
@@ -329,7 +374,7 @@ def main():
         assert not err
         assert len(expected.splitlines()) == len(bits.splitlines())
         for input_line, output_line in zip(bits.splitlines(), expected.splitlines(), strict=True):
-            assert re.fullmatch(rb"[0-9a-f]{16}(?: [0-9a-f]{16}){10}", output_line)
+            assert re.fullmatch(rb"[0-9a-f]{16}(?: [0-9a-f]{16}){15}", output_line)
             assert b" ".join(output_line.split(b" ")[:2]) == input_line
 
         for mode in ("debug", "release"):
@@ -342,7 +387,8 @@ def main():
                          tools | {"CARGO_TARGET_DIR": str(target)}, f"rust-{mode}-build")
             assert read_project(project) == frozen and read_project(archive) == frozen
             expected_dep = lexical_deps(log, mode, target, project, frozen, chain, aliases)
-            runtime = (Path("src/go_example.rs"), Path("src/go_string.rs"), Path("src/go_native_trig.rs"))
+            runtime = (Path("src/go_example.rs"), Path("src/go_string.rs"), Path("src/go_native_trig.rs"),
+                       Path("src/go_native_near_zero.rs"), Path("src/go_native_log.rs"))
             exe, dep = exact_binary(log, mode, target, project, frozen, chain, True, required_runtime=runtime)
             assert dep == expected_dep
             capture.keep(out / f"rust-{mode}.d", dep)
@@ -354,7 +400,7 @@ def main():
                 assert not stderr and re.findall(rb"(?m)^test (.+) \.\.\. ok$", stdout) == [native.encode()]
                 assert b"1 passed; 0 failed; 0 ignored" in stdout
                 assert read_project(project) == frozen and read_project(archive) == frozen
-            direct_raw(capture, work, out, tools, direct, frozen[("src", "go_native_trig.rs")],
+            direct_raw(capture, work, out, tools, direct, frozen,
                        witness[RS_WITNESS], rows, expected, mode)
 
         assert rows.read_bytes() == bits and raw_go.read_bytes() == witness[GO_WITNESS]
@@ -365,7 +411,7 @@ def main():
             assert pin_input(out / "original" / file, sha(data)) == data
         write_json(out / "qualified.json", {"unchanged_stock_examples": ROOTS, "rust_profiles": ["debug", "release"],
                    "separate_authored_exact_bit_rows_per_profile": len(bits.splitlines()), "gojq": "not run"})
-    print("PASS: eight unchanged stock trig examples and separate bit grid in native Go and Go-free Rust")
+    print("PASS: twelve unchanged stock math examples and separate bit grid in native Go and Go-free Rust")
 
 
 if __name__ == "__main__":
