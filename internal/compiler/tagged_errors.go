@@ -49,7 +49,7 @@ func directStringErrorText(p *Package, x ast.Expr, recv *types.Var) bool {
 
 func (c *Compiler) hasTaggedErrors() bool { return len(c.taggedErrors) != 0 }
 func (c *Compiler) usesErrorValues() bool {
-	return c.hasTaggedErrors() || c.wrappedErrorOrder || c.base64Error != nil || len(c.recordErrorCalls) != 0 || len(c.jsonV1StdinImports) != 0
+	return c.hasTaggedErrors() || c.wrappedErrorOrder || c.base64Error != nil || len(c.recordErrorCalls) != 0 || len(c.jsonV1StdinImports) != 0 || c.borrowedProcessIO != nil
 }
 
 func intErrorReceiver(p *Package, x ast.Expr, recv *types.Var) bool {
@@ -430,7 +430,35 @@ func (c *Compiler) emitTaggedErrorRuntime(top *strings.Builder) {
 		rt = withWrappedErrorRuntime(rt)
 	}
 	rt = c.withClosedRecordErrors(rt)
-	c.files["src/go_error.rs"] = []byte(c.jsonV1LiveErrorRuntime(rt) + method.String() + tags.String())
+	rt = c.jsonV1LiveErrorRuntime(rt)
+	if c.usesNativeObservedAtoi {
+		rt = nativeAtoiTaggedRuntime(rt)
+	}
+	var vmBreak *nativeVMLabeledBreakRuntime
+	for _, key := range c.keys() {
+		p := c.pkgs[key]
+		if p == nil || p.Type == nil {
+			continue
+		}
+		packet := c.ordinaryVMCalls[p.Type]
+		if packet == nil || packet.breakError == nil || !packet.breakError.active(c) {
+			continue
+		}
+		if vmBreak != nil {
+			c.bad(packet.breakError.source.factoryAt.Pos(), "unsupported", "multiple retained VM Break error owners")
+			return
+		}
+		vmBreak = packet.breakError
+	}
+	if vmBreak != nil {
+		var ok bool
+		rt, ok = vmBreak.taggedRuntime(rt)
+		if !ok {
+			c.bad(vmBreak.source.factoryAt.Pos(), "unsupported", "retained VM Break error runtime no longer matches the tagged error layout")
+			return
+		}
+	}
+	c.files["src/go_error.rs"] = []byte(rt + method.String() + tags.String())
 }
 
 func (c *Compiler) taggedIORuntime(base []byte) []byte {

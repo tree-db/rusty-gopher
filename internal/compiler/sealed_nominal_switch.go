@@ -298,9 +298,38 @@ func (c *Compiler) ordinaryAnyRuntime() []byte {
 	if c.sealedNominal == nil {
 		if len(c.ordinaryAnyCollectionPackages) != 0 {
 			c.usesSlice, c.usesMap = true, true
-			out := append(scalarAnyRuntime("Array(crate::go_slice::Slice<ScalarAny>),\nObject(crate::go_map::Map<crate::go_string::Str, ScalarAny>),\nJsonNumber(JsonNumber),\n"), []byte(ordinaryJSONNumberRuntime)...)
+			dataVariants := "Array(crate::go_slice::Slice<ScalarAny>),\nObject(crate::go_map::Map<crate::go_string::Str, ScalarAny>),\nJsonNumber(JsonNumber),\n"
+			if len(c.ordinaryAnyBinary32Payloads) != 0 {
+				dataVariants += "Float32(f32),\n"
+				c.usesFloat, c.usesFloat32, c.floatProduction = true, true, true
+			}
+			if len(c.ordinaryAnyBigIntPayloads) != 0 {
+				dataVariants += "BigInt(crate::go_big_int::Handle),\n"
+			}
+			if c.usesOrdinaryIteratorErrors {
+				dataVariants += "Error(crate::go_error::Value),\n"
+			}
+			if c.ordinaryOwnedPull != nil {
+				dataVariants += "OwnedPull(crate::go_owned_pull::Pull),\n"
+			}
+			if c.ordinaryWordRecordWidths&(1<<2) != 0 {
+				dataVariants += "WordPacket2([i64; 2]),\n"
+			}
+			if c.ordinaryWordRecordWidths&(1<<3) != 0 {
+				dataVariants += "WordPacket3([i64; 3]),\n"
+			}
+			if c.usesOrdinaryVMCalls {
+				dataVariants += "VMCall(VMCallPacket),\n"
+			}
+			out := append(scalarAnyRuntime(dataVariants), []byte(ordinaryJSONNumberRuntime)...)
+			if c.usesOrdinaryVMCalls {
+				out = append(out, []byte(ordinaryVMCallRuntime)...)
+			}
 			if len(c.ordinaryJSONInt64Calls) != 0 {
 				out = append(out, []byte(ordinaryJSONInt64Runtime)...)
+			}
+			if len(c.ordinaryJSONFloat64Calls) != 0 {
+				out = append(out, []byte(ordinaryJSONFloat64Runtime)...)
 			}
 			return out
 		}
