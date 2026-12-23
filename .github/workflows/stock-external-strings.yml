@@ -102,7 +102,7 @@ jobs:
           7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
           0f793f3d2867053edefdf8c53ea47433a4529fba08a519a8bbf409d470be99fa  scripts/verify/verify-stock-append-float.py
           90589a16701b003d5325701d1a5f8d5533c8ca418546964d96735fa36ef00aa6  scripts/verify/private-replay-sessions.py
-          bea1610c591dbcd8927a44ef46f9d1ed79deb8b47bacc707e5f253192aa50ae9  scripts/verify/verify-stock-external-strings.py
+          cb3273178bf95c21c103b8cc1c356b1d0dad92b7c97ae76572d0f6067e58ae11  scripts/verify/verify-stock-external-strings.py
           9507669c772c0201b00a08506b61579b58c9701664a4c416ebbed833394a5889  scripts/verify/verify-stock-immediate-fresh-receiver.py
           ec19de213d741d5e1052b7b800b52144d2a6cf287bf1d8f68c3c87789dffab3c  scripts/verify/verify-stock-native-exp-examples.py
           74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py

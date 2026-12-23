@@ -318,13 +318,28 @@ def check_trim_generated(project, originals):
         check_trim_row_values(code,table[0],source)
         assert body.count(b"::g_trimTests.with(|_| ());")==1
         material=body.index(b"::g_trimTests.with(|_| ());")
-        [use] = re.findall(rb"(?m)^let _grange = [^\n]*::g_trimTests\.with\([^\n]+\);\n[^\n]+: for _gri in 0\.\._grange\.len\(\) \{\nlet _grvalue = _grange\.get\(_gri as usize\);\n",body)
+        [use] = re.findall(rb"(?m)^let _grange = crate::" + group.encode() + rb"::g_trimTests\.with\(\|_g_global\| _g_global\.clone\(\)\);\n[^\n]+: for _gri in 0\.\._grange\.len\(\) \{\nlet _grvalue = _grange\.get\(_gri as usize\);\nlet mut g_tc = _grvalue;\n",body)
         assert material < body.index(use)
         assert body.count(b"Option<fn(crate::go_string::Str, crate::go_string::Str) -> crate::go_string::Str> = None;")==1
         assigned=set(re.findall(rb"Some\(crate::go_native_strings_trim::([a-z_]+)\)",body))
         assert assigned == {b"trim",b"trim_left",b"trim_right",b"trim_prefix",b"trim_suffix"}
         assert body.count(b"Some(crate::go_native_strings_trim::")==5
-        assert body.count(b'_g_trim_fn.expect("Go call to nil trim function")(_g_trim_src, _g_trim_arg)')==1
+        # The result, comparison and failure report must be contiguous
+        # and refer to the same ranged row; success alone is insufficient.
+        call_and_check = (
+            b"let mut g_actual: crate::go_string::Str = { let _g_trim_fn = g_f; "
+            b"let _g_trim_src = (((g_tc).clone()).g_in).clone(); "
+            b"let _g_trim_arg = (((g_tc).clone()).g_arg).clone(); "
+            b'_g_trim_fn.expect("Go call to nil trim function")(_g_trim_src, _g_trim_arg) };\n'
+            b"{\nif ((g_actual).clone() != (((g_tc).clone()).g_out).clone()) {\n"
+        )
+        assert body.count(call_and_check)==1
+        start = body.index(call_and_check) + len(call_and_check)
+        diagnostic, tail = body[start:].split(b"\n", 1)
+        assert diagnostic.startswith(b"{ let mut _g_error_line = { let _g_format_arg_2 = (g_name).clone(); ")
+        assert b"let _g_format_arg_5 = (g_actual).clone(); let _g_format_arg_6 = (((g_tc).clone()).g_out).clone();" in diagnostic
+        assert diagnostic.endswith(b"_g_failed = true; _g_error_line.push(10); { use std::io::Write as _; let _ = std::io::stderr().lock().write_all(&_g_error_line); } };")
+        assert tail == b'}\n}\n}\n}\n})();\nassert!(!_g_failed, "Go test reported one or more errors");\n}\n'
         assert body.count(b".write_all(&_g_error_line)")==typed["original_report_calls"]
         selected=group+"::"+leaf+"::g_"+TRIM
     return chain,aliases,selected

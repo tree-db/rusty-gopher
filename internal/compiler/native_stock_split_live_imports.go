@@ -148,6 +148,21 @@ func prepareNativeOriginalStringsSplitBindings(init *nativeOriginalStringsInit) 
 	return q, nil
 }
 
+// The legacy literal-only collector must not reclassify this same exact
+// retained table: its own plan checks all uses, initializer order and
+// storage before commit. Other tables still use the ordinary collector.
+func (q *nativeOriginalStringsBindings) ownsOriginalSplitTable(c *Compiler, p *Package, v *types.Var, s *ast.ValueSpec) bool {
+	if q == nil || q.split == nil || q.splitInit == nil || c == nil || p == nil || p.Info == nil || v == nil || s == nil {
+		return false
+	}
+	t, init := q.split, q.splitInit
+	return t.original != nil && t.original.pkg == p && init.original == t.original &&
+		init.split == t && t.provider != nil && t.provider.compiler == c &&
+		v == t.table && s == t.source && init.kept[v] == s &&
+		len(s.Names) == 1 && p.Info.Defs[s.Names[0]] == v && len(s.Values) == 1 &&
+		t.tableLit == ast.Unparen(s.Values[0])
+}
+
 func (q *nativeStockSplitUnit) globalDecl(e Emitter, init *nativeOriginalStringsInit, v *types.Var, s *ast.ValueSpec) (string, string) {
 	if q == nil || init == nil || init.split != q || q.original.pkg != e.p ||
 		q.provider.compiler != e.c || !e.test || e.example ||
