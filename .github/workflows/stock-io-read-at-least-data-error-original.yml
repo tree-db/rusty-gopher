@@ -6,6 +6,7 @@ on:
       - '.github/actions/toolchain/**'
       - 'internal/compiler/main.go'
       - 'internal/compiler/pointers.go'
+      - 'internal/compiler/closures.go'
       - 'internal/compiler/test_format.go'
       - 'internal/compiler/tagged_errors.go'
       - 'internal/compiler/read_at_least.go'
@@ -15,6 +16,7 @@ on:
       - 'internal/compiler/mixed_stock_archive.go'
       - 'internal/compiler/stock_external_io_unit.go'
       - 'internal/compiler/stock_external_read_writer.go'
+      - 'internal/compiler/stock_external_copy.go'
       - 'internal/compiler/stock_external_read_data_error.go'
       - 'internal/compiler/stock_external_read_data_error_emit.go'
       - 'cli.go'
@@ -224,12 +226,17 @@ jobs:
                   new_identity = identity_steps(head)
                   old_identity = identity_steps(base, allow_absent=True)
                   identity_workflow_changed = old_identity != new_identity
-              identity = comparison_changed or identity_workflow_changed or changed(base, head, IDENTITY)
+              # The same-message identity control also observes the exact
+              # original Errorf formatting bytes; its directly owned test
+              # formatter is not merely a positive-replay dependency.
+              identity = comparison_changed or identity_workflow_changed or changed(
+                  base, head, IDENTITY, "internal/compiler/test_format.go")
               positive = identity or changed(
                   base, head,
                   WORKFLOW,
                   ":(glob).github/actions/toolchain/**",
                   "internal/compiler/pointers.go",
+                  "internal/compiler/closures.go",
                   "internal/compiler/test_format.go",
                   "internal/compiler/tagged_errors.go",
                   "internal/compiler/read_at_least.go",
@@ -239,6 +246,7 @@ jobs:
                   "internal/compiler/mixed_stock_archive.go",
                   "internal/compiler/stock_external_io_unit.go",
                   "internal/compiler/stock_external_read_writer.go",
+                  "internal/compiler/stock_external_copy.go",
                   "internal/compiler/stock_external_read_data_error.go",
                   "internal/compiler/stock_external_read_data_error_emit.go",
                   "cli.go", "go.mod", "oracle/entry-file/LICENSE-Go-Website",
