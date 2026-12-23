@@ -137,16 +137,19 @@ func (e Emitter) recursivePointer(t types.Type) *recursiveRecordShape {
 	return e.recursiveRecord(p.Elem())
 }
 func (e Emitter) recursiveRecordRust(a *ast.TypeSpec, r *recursiveRecordShape) string {
+	return e.recursiveRecordRustSymbol(a, r, name(a.Name.Name))
+}
+
+func (e Emitter) recursiveRecordRustSymbol(a *ast.TypeSpec, r *recursiveRecordShape, symbol string) string {
 	var out strings.Builder
-	fmt.Fprintf(&out, "#[derive(Debug, Default)]\npub struct %s {\n", name(a.Name.Name))
+	fmt.Fprintf(&out, "#[derive(Debug, Default)]\npub struct %s {\n", symbol)
 	st := r.named.Underlying().(*types.Struct)
 	for j := 0; j < st.NumFields(); j++ {
 		f := st.Field(j)
 		decl := ""
 		vis := "pub(crate)"
 		if r.edge[f] {
-			decl = "crate::go_recursive_record::Edge<SelfRecord>"
-			decl = strings.ReplaceAll(decl, "SelfRecord", name(a.Name.Name))
+			decl = "crate::go_recursive_record::Edge<" + symbol + ">"
 		} else {
 			decl = e.valueType(f.Type(), a)
 			if f.Exported() {
