@@ -310,7 +310,7 @@ func (e Emitter) recordTable(t types.Type, n ast.Node) bool {
 	return e.recordRow(s.Elem(), n)
 }
 func (e Emitter) recordRow(t types.Type, n ast.Node) bool {
-	if e.anonymousTestScalarRow(t) {
+	if e.anonymousTestScalarRow(t) || e.wallFixtureRow(t) {
 		return true
 	}
 	if e.concreteRecord(t, n) != nil {
