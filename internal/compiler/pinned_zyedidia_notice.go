@@ -16,37 +16,52 @@ const pinnedZyedidiaNoticePath = "licenses/external/" + pinnedZyedidiaModule + "
 
 type pinnedZyedidiaFile struct {
 	path, owner, role, sha string
+	size int64
+}
+
+// The donor receipt identifies each production input independently. The
+// selected Queue graph can contain either or both original producers.
+func pinnedZyedidiaProductionFiles(target string) []pinnedZyedidiaFile {
+	list := pinnedZyedidiaFile{"list/list.go", pinnedZyedidiaModule + "/list", "production",
+		"8ac7acb0840c86d6d85158b170c3c3df5473a1a491d37270ca297b5715ae7aa4", 2777}
+	switch target {
+	case pinnedZyedidiaModule + "/list":
+		return []pinnedZyedidiaFile{list}
+	case pinnedZyedidiaModule + "/queue":
+		return []pinnedZyedidiaFile{list, {"queue/queue.go", target, "production",
+			"efd96c302e131f27e4261635ccb08551816ba93de6f6d56b46e452bab187dfd4", 3126}}
+	case pinnedZyedidiaModule + "/mapset":
+		return []pinnedZyedidiaFile{{"mapset/set.go", target, "production",
+			"1d58857eec98e61dd1c1a62302c01d4827c278d0691268a29319d5d0adec7c3a", 1169}}
+	}
+	return nil
 }
 
 // A notice belongs to the exact selected production input, not merely a
 // package name or a similar generic body. Test bytes are recorded by their
 // own source manifest and original-test verifier, not by notice eligibility.
-// This path installs no compiler capability and replaces no other notice.
+// Each retained actual producer can independently require the shared notice.
 func (c *Compiler) carryPinnedZyedidiaNotice(owner *Package) error {
 	if owner == nil || owner.Type == nil || owner.Type.Path() != owner.ImportPath || owner.Module == nil || !owner.Module.Main || owner.Module.Dir != c.root {
 		return nil
 	}
-	var required []pinnedZyedidiaFile
-	switch owner.ImportPath {
-	case pinnedZyedidiaModule + "/mapset":
-		if owner.Dir != filepath.Join(c.root, "mapset") {
-			return nil
+	var matches bool
+	for _, want := range pinnedZyedidiaProductionFiles(owner.ImportPath) {
+		producer := c.pkgs[want.owner]
+		if producer == nil || producer.Type == nil || producer.Type.Path() != want.owner ||
+			producer.ImportPath != want.owner || producer.Module == nil || !producer.Module.Main || producer.Module.Dir != c.root ||
+			producer.Dir != filepath.Join(c.root, filepath.Dir(want.path)) ||
+			!pinnedZyedidiaProductionMatches([]pinnedZyedidiaFile{want}, c.manifest) {
+			continue
 		}
-		required = []pinnedZyedidiaFile{
-			{"mapset/set.go", owner.ImportPath, "production", "1d58857eec98e61dd1c1a62302c01d4827c278d0691268a29319d5d0adec7c3a"},
+		// The manifest must describe the same captured bytes supplied to
+		// the parser, not a later read of a merely similarly named file.
+		raw := c.parsedOriginalInputs[filepath.Join(c.root, want.path)]
+		if int64(len(raw)) == want.size && fmt.Sprintf("%x", sha256.Sum256(raw)) == want.sha {
+			matches = true
 		}
-	case pinnedZyedidiaModule + "/queue":
-		if owner.Dir != filepath.Join(c.root, "queue") {
-			return nil
-		}
-		required = []pinnedZyedidiaFile{
-			{"list/list.go", pinnedZyedidiaModule + "/list", "production", "8ac7acb0840c86d6d85158b170c3c3df5473a1a491d37270ca297b5715ae7aa4"},
-			{"queue/queue.go", owner.ImportPath, "production", "efd96c302e131f27e4261635ccb08551816ba93de6f6d56b46e452bab187dfd4"},
-		}
-	default:
-		return nil
 	}
-	if !pinnedZyedidiaProductionMatches(required, c.manifest) {
+	if !matches {
 		return nil
 	}
 	if physical, err := filepath.EvalSymlinks(c.root); err != nil || physical != c.root {
@@ -88,9 +103,6 @@ func readPinnedZyedidiaFile(path, sha string, size int64) ([]byte, error) {
 }
 
 func pinnedZyedidiaProductionMatches(required []pinnedZyedidiaFile, manifest []Entry) bool {
-	if len(required) == 0 {
-		return false
-	}
 	for _, want := range required {
 		count := 0
 		for _, row := range manifest {
@@ -98,41 +110,106 @@ func pinnedZyedidiaProductionMatches(required []pinnedZyedidiaFile, manifest []E
 				count++
 			}
 		}
-		if count != 1 {
-			return false // not the pinned donor; do not attach an unrelated notice
+		if count == 1 {
+			return true
 		}
 	}
-	return true
+	return false
 }
 
-// Only the closed original-source profiles need this additional capture.
-// Inspect the already acquired Go listing before parsing any local file,
-// including dependencies listed before the selected package. The actual
-// main-module package identity determines the capture scope, not the
-// byte spelling of go.mod or unrelated go.sum entries.
-func (c *Compiler) pinnedZyedidiaSelection(dir string, listing []byte) bool {
+// Select potential production inputs from the already acquired ordinary
+// Go listing. This metadata is only a candidate census; it never alone
+// activates stricter donor capture on a normal translation.
+func (c *Compiler) pinnedZyedidiaCandidates(dir string, listing []byte) []pinnedZyedidiaFile {
 	var target string
 	switch dir {
+	case filepath.Join(c.root, "list"):
+		target = pinnedZyedidiaModule + "/list"
 	case filepath.Join(c.root, "queue"):
 		target = pinnedZyedidiaModule + "/queue"
 	case filepath.Join(c.root, "mapset"):
 		target = pinnedZyedidiaModule + "/mapset"
 	default:
-		return false
+		return nil
 	}
+	wanted := pinnedZyedidiaProductionFiles(target)
 	dec := json.NewDecoder(bytes.NewReader(listing))
-	count := 0
+	selected := 0
+	rows := map[string]int{}
 	for {
 		var p GoPackage
-		if err := dec.Decode(&p); err != nil {
-			return err == io.EOF && count == 1
+		err := dec.Decode(&p)
+		if err == io.EOF {
+			break
 		}
-		if p.ImportPath == target && p.Dir == dir && p.ForTest == "" &&
-			!p.DepOnly && !p.Standard && !p.Goroot && p.Module != nil &&
-			p.Module.Main && p.Module.Dir == c.root {
-			count++
+		if err != nil {
+			return nil
+		}
+		if p.ForTest != "" || p.Standard || p.Goroot || p.Module == nil || !p.Module.Main || p.Module.Dir != c.root {
+			continue
+		}
+		if p.ImportPath == target && p.Dir == dir && !p.DepOnly {
+			selected++
+		}
+		for _, want := range wanted {
+			if p.ImportPath != want.owner || p.Dir != filepath.Join(c.root, filepath.Dir(want.path)) {
+				continue
+			}
+			for _, filename := range p.GoFiles {
+				if filename == filepath.Base(want.path) {
+					rows[want.path]++
+				}
+			}
 		}
 	}
+	if selected != 1 {
+		return nil
+	}
+	var candidates []pinnedZyedidiaFile
+	for _, want := range wanted {
+		if rows[want.path] == 1 {
+			candidates = append(candidates, want)
+		}
+	}
+	return candidates
+}
+
+// Ordinary candidate discovery reads at most the known producer size plus
+// one byte. Missing or different source merely leaves normal parsing in
+// effect; no donor-only file restriction follows from names or metadata.
+// A match becomes the exact seed byte slice of the parser capture below.
+func pinnedZyedidiaCaptureSeeds(root string, candidates []pinnedZyedidiaFile) map[string][]byte {
+	var seeds map[string][]byte
+	for _, want := range candidates {
+		path := filepath.Join(root, want.path)
+		// This is a filter, not ordinary source validation. A different
+		// file is left to the same original parser path as before.
+		st, err := os.Stat(path)
+		if err != nil || !st.Mode().IsRegular() || st.Size() != want.size {
+			continue
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			continue
+		}
+		raw, err := io.ReadAll(io.LimitReader(f, want.size+1))
+		closeErr := f.Close()
+		if err != nil || closeErr != nil || int64(len(raw)) != want.size || fmt.Sprintf("%x", sha256.Sum256(raw)) != want.sha {
+			continue
+		}
+		if seeds == nil {
+			seeds = map[string][]byte{}
+		}
+		seeds[path] = raw
+	}
+	return seeds
+}
+
+func (c *Compiler) preparePinnedZyedidiaCapture(dir string, listing []byte) {
+	// captureParsedOriginalSource compares each pre-seeded producer with
+	// the exact physical bytes actually supplied to parser.ParseFile.
+	// Only an identified donor can turn on the stricter graph-wide capture.
+	c.parsedOriginalInputs = pinnedZyedidiaCaptureSeeds(c.root, c.pinnedZyedidiaCandidates(dir, listing))
 }
 
 func readParsedOriginalSource(root, path string) ([]byte, error) {

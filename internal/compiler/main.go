@@ -1260,8 +1260,8 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	if e != nil {
 		fail("go-build", strings.TrimSpace(errBuf.String()))
 	}
-	if c.parsedOriginalInputs == nil && explicit && rootSelectionMode(tests) && c.pinnedZyedidiaSelection(selectedDir, data) {
-		c.parsedOriginalInputs = map[string][]byte{}
+	if c.parsedOriginalInputs == nil && explicit && rootSelectionMode(tests) {
+		c.preparePinnedZyedidiaCapture(selectedDir, data)
 	}
 	exports := map[string]string{}
 	matches := 0
@@ -8094,8 +8094,12 @@ func (c *Compiler) publish(out, mode string) error {
 	if err := c.checkParsedOriginalSources(); err != nil {
 		return err
 	}
-	if q := c.recursiveIntExample; q != nil && q.outer != nil {
-		if err := c.carryPinnedZyedidiaNotice(q.p); err != nil {
+	if q := c.recursiveIntExample; q != nil {
+		owner := q.impl
+		if q.outer != nil {
+			owner = q.p
+		}
+		if err := c.carryPinnedZyedidiaNotice(owner); err != nil {
 			return err
 		}
 	}

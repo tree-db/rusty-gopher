@@ -29,7 +29,11 @@ PINS = {
     "LICENSE": ("356e2699305191964d1989bacd5dce66c0680398", 1074, "86fd50a69f26f949b9bf0a840c0c60f167a0aa8c8b8d27fa37724d47f0413d70"),
 }
 PROCESS = "scripts/verify/private-replay-sessions.py"
+NOTICE_READER = "scripts/verify/read-carried-source-notices.py"
+NOTICE_PATH = ("licenses","external","github.com","zyedidia","generic@fa8e3265198be8ef21f42badd2a087cb042f82f9","LICENSE")
+NOTICE_SHA256 = "86fd50a69f26f949b9bf0a840c0c60f167a0aa8c8b8d27fa37724d47f0413d70"
 HELPERS = {
+    NOTICE_READER: "0cf781e365f150e21041df4d26b0a03fe5e69e60ebdc88434f0c99e6b911110c",
     PROCESS: "90589a16701b003d5325701d1a5f8d5533c8ca418546964d96735fa36ef00aa6",
     "scripts/verify/verify-gbe-original-builtins.py": "7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c",
     "scripts/verify/verify-mds-original-value.py": "10d1bad5d57f49367f135a15769515482c74a0ddf3f94ab1f7c3f4c9899a888f",
@@ -195,6 +199,15 @@ def qualify(opt, sessions):
             assert sha((ROOT / path).read_bytes()) == expected, path
         helper = runpy.run_path(str(ROOT / "scripts/verify/verify-mds-original-value.py"))
         read_project, archive_project, linked_test = (helper[n] for n in ("read_project", "archive_project", "linked_test"))
+        notice_reader = ROOT / NOTICE_READER
+        assert notice_reader.resolve(strict=True) == notice_reader and notice_reader.is_file()
+        read_carried_notices = runpy.run_path(str(notice_reader))["read_carried_notices"]
+
+        def frozen_project(crate):
+            files = read_project(crate)
+            notices = read_carried_notices(crate, {NOTICE_PATH: NOTICE_SHA256})
+            assert not files.keys() & notices.keys()
+            return files | notices
         comp, donor, rust_bin = (p.resolve(strict=True) for p in (opt.compiler, opt.donor, opt.rust_bin))
         assert comp == opt.compiler.absolute() and sha(comp.read_bytes()) == opt.compiler_sha256
         with tempfile.TemporaryDirectory(prefix="rg-list-original-") as tmp:
@@ -326,11 +339,14 @@ def qualify(opt, sessions):
                               "--tests", "examples", "--rust-layout", "legacy", "--postprocess", "none", "--out", generated],
                 timeout=120)
             unchanged()
-            frozen = read_project(generated)
+            frozen = frozen_project(generated)
             assert 0 < sum(map(len, frozen.values())) < 1024*1024
+            assert frozen[NOTICE_PATH] == sealed["LICENSE"]
+            put(out,"donor-notices/LICENSE",frozen[NOTICE_PATH])
+            state["frozen_crate_notices"] = {"/".join(NOTICE_PATH): NOTICE_SHA256}
             archive = out / "generated"
             archive_project(archive, frozen)
-            assert read_project(archive) == frozen
+            assert frozen_project(archive) == frozen
             required, aliases, root, mapped = bind_test_project(frozen, golden)
             state["mapped"] = {k: {"leaf": v.as_posix(), "sha256": sha(frozen[v.parts])} for k, v in mapped.items()}
             for p in (source, generated, go_cache, modcache):
@@ -354,7 +370,7 @@ def qualify(opt, sessions):
                 mode = rust | {"CARGO_TARGET_DIR": str(target), "CARGO_HOME": str(home)}
                 archive_project(crate, frozen)
                 flags = ["--release"] if profile == "release" else []
-                assert read_project(crate) == frozen
+                assert frozen_project(crate) == frozen
                 build = run("compile-"+profile, [tools/"cargo", "test", "--lib", "--no-run", "--offline", "--locked",
                             "--message-format=json", *flags], crate, mode, timeout=135, quiet=False)
                 binary, dep = linked_test(build, target, crate, profile, required, aliases, frozen)
@@ -362,7 +378,7 @@ def qualify(opt, sessions):
                 assert run("list-"+profile, [binary, "--list", "--format", "terse"], clean, direct) == (root + ": test\n").encode()
                 raw = run("run-"+profile, [binary, "--exact", root, "--test-threads", "1", "--nocapture"], clean, direct)
                 assert re.findall(rb"(?m)^test (\S+) \.\.\. ok$", raw) == [root.encode()] and b"1 passed; 0 failed; 0 ignored" in raw
-                assert read_project(crate) == read_project(archive) == frozen and not source.exists()
+                assert frozen_project(crate) == frozen_project(archive) == frozen and not source.exists()
                 binary_sha = sha(binary.read_bytes())
                 capture_path = work / (profile + "-original-example-pretrim")
                 assert not capture_path.exists() and not capture_path.is_symlink()
@@ -374,7 +390,7 @@ def qualify(opt, sessions):
                 assert actual == native_pretrim and sha(binary.read_bytes()) == binary_sha
                 put(out, "golden/" + profile + ".actual-pretrim.stdout", actual)
                 capture_path.unlink()
-                assert read_project(crate) == read_project(archive) == frozen and not source.exists()
+                assert frozen_project(crate) == frozen_project(archive) == frozen and not source.exists()
                 state["rust"][profile] = {"passed": [root], "linked_source_sha256": {p.as_posix(): sha(frozen[p.parts]) for p in required},
                     "dependency_sha256": sha(dep), "binary_sha256": binary_sha,
                     "assertion": "normal trimmed Example from same original binary",
@@ -396,7 +412,7 @@ def qualify(opt, sessions):
                          "../" + profile + "-crate/src/go_recursive_record.rs",
                          "../" + profile + "-crate/src/ported/list/list.rs"}
                 assert len(words.split()) == 4 and set(words.split()) == exact
-                assert read_project(crate) == read_project(archive) == frozen and not source.exists()
+                assert frozen_project(crate) == frozen_project(archive) == frozen and not source.exists()
                 put(out, "author/" + profile + ".rustc-dep-info", depinfo)
                 author_out = run("author-run-"+profile, [awbin], clean, direct)
                 assert author_out == expected_witness
