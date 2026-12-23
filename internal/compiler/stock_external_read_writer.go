@@ -25,6 +25,7 @@ type stockExternalReadWriterPlan struct {
 	sentinels map[*ast.Ident]*types.Var
 	inputs    map[string][]byte
 	copyUnit  *stockCopyUnit
+	sectionOuter *stockSectionOuterUnit
 }
 
 func exactStockDotOwner(p *Package, file *ast.File, want *types.Package) *ast.ImportSpec {
@@ -263,6 +264,9 @@ func (e Emitter) stockExternalUnitIOCall(n *ast.CallExpr) (string, bool) {
 	}
 	if scope.copyUnit != nil {
 		return e.stockExternalCopyCall(n, scope.copyUnit)
+	}
+	if out := e.emitStockSectionRead(n); out != "" {
+		return out, true
 	}
 	if fn := scope.readSites[n]; fn != nil {
 		if !e.exactReadAtLeast(n, fn) {
