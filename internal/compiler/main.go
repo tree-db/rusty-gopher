@@ -197,12 +197,14 @@ type Compiler struct {
 	usesBorrowedParseHex bool
 
 	localPrivateRecordTypes map[*types.Named]bool
+	lexicalOwnedRecords map[*ast.FuncDecl]*lexicalOwnedRecordPlan
 	localTestBufferReads  map[*ast.CallExpr]bool
 	localTestBufferEquals map[*ast.CallExpr]bool
 
 	namedMapOrder      bool
 	sliceMapValueOrder bool
 
+	closedLiteralCallables *closedLiteralCallables
 	firstOrderFunctionValues bool
 	callbackLiteralRangeOrder bool
 	privateReadOnlyTestBytes map[*ast.CallExpr]bool
@@ -289,9 +291,12 @@ type Compiler struct {
 	stockProcessOS bool
 	processInput *processInputPlan
 	literalRegexp *literalRegexpPlan
+	regexpASCIIRuns *regexpASCIIRunPlan
 	regexpQuoteMeta *regexpQuoteMetaPlan
 	standardLiteralMath     bool
 	literalNumericCalls     map[*ast.CallExpr]literalNumericPlan
+	dynamicDecimalAtoiCalls  map[*ast.CallExpr]bool
+	usesDynamicDecimalAtoi   bool
 	standardErrorQueries     bool
 	usesLegacyParseError     bool
 	usesParseUintDecimal64    bool
@@ -400,6 +405,7 @@ type Compiler struct {
 	sliceEndpointOrder         bool
 	scalarCallableFactoryOrder bool
 	mappedCallbackOrder        bool
+	typedSliceReductionOrder   bool
 	scalarPointerHelperOrder    bool
 	scalarPointerTestRows       map[*types.Struct]bool
 	scalarPointerTestRowFields  map[*ast.SelectorExpr]*types.Var
@@ -443,6 +449,8 @@ type Compiler struct {
 	rangeOnly            map[*types.Func]map[int]bool
 	testHelpers          map[*types.Func]*testHelper
 	testRoots            map[*types.Func]bool
+	unitExamplesSelection bool
+	liveUnitStringFixtures *liveUnitStringFixtures
 	testOnlyCommand      *Package
 	genericContext       *types.Context
 	fs                   *token.FileSet
@@ -967,6 +975,9 @@ func Run() (exit int) {
 		c.loadTestFixtures(*selector, *testFixtures)
 	}
 	if *layout == "readable" {
+		// A closed flag plan certifies its complete command before any
+		// readable-only admission; ordinary layouts keep their old path.
+		c.collectNativeFlagCommand()
 		c.checkReadableSurface()
 		c.planReadableLayout()
 	}
@@ -1558,9 +1569,12 @@ type Emitter struct {
 	ownedBufferCalls map[*ast.CallExpr]ownedBufferCall
 	arraySlots       map[*types.Var]bool
 	localEmptyRecords *localEmptyRecordArrays
+	ownedLexicalRecords *lexicalOwnedRecordPlan
 	lexicalIntegerTypes map[*types.Named]bool
 	recordArrayReads map[*ast.IndexExpr]*types.Var
 	closures         map[*types.Var]*ast.FuncLit
+	closedLocalCallableSlots *closedLocalCallableSlots
+	liveStoredClosureInputs map[*types.Var][]*types.Var
 	immediateFreshInterfaceCalls map[*ast.CallExpr]*freshInterfaceIIFECall
 	effectfulByteCase *effectfulByteCaseIIFE
 	formatReporters  map[*types.Var]formatReporter
@@ -1722,6 +1736,9 @@ func (e Emitter) sliceType(t types.Type, n ast.Node) *types.Slice {
 	}
 	if _, nested := q.Elem().(*types.Slice); nested {
 		e.sliceType(q.Elem(), n)
+	} else if e.eagerStartupSlice(q) {
+		// Each element is an existing Ptr handle of a checked startup
+		// record. The ordinary Slice header still owns the visible view.
 	} else if e.localConstStringRows && constStringArrayRows(q) != nil {
 		// Preflight restricts these value arrays to unaliased literal test tables.
 	} else if e.ordinaryAnyCollections() && ordinaryAnyCollectionTag(q) == "Array" {
@@ -1905,6 +1922,9 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	if r, ok := t.(*types.Struct); ok {
 		return e.anonRecord(r, n)
 	}
+	if q := e.lexicalOwnedRecord(t); q != nil {
+		return q.name
+	}
 	if local, _ := e.localTestRecord(t); local != nil {
 		return localTestRecordName(local)
 	}
@@ -1928,7 +1948,7 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 func (e Emitter) readValue(t types.Type, n ast.Node, v string) string {
 	r := e.valueType(t, n)
 	local, _ := e.localTestRecord(t)
-	if local != nil || r == "String" || r == e.errorType() || strings.HasPrefix(r, "crate::") || strings.HasPrefix(r, "[") {
+	if local != nil || e.lexicalOwnedRecord(t) != nil || r == "String" || r == e.errorType() || strings.HasPrefix(r, "crate::") || strings.HasPrefix(r, "[") {
 		return "(" + v + ").clone()"
 	}
 	return v
@@ -1943,6 +1963,12 @@ func (e Emitter) field(n *ast.SelectorExpr) {
 	}
 }
 func (e Emitter) structDecl(a *ast.TypeSpec) string {
+	if n := e.c.eagerStartupRecordDecl(e.p.Info.Defs[a.Name]); n != nil {
+		if e.recursiveRecord(n) != nil {
+			e.reject(a, "checked eager record conflicts with an existing recursive representation")
+		}
+		return e.emitEagerLiteralRecordType(n, a)
+	}
 	if decl := e.closedBinaryNamedDecl(a); decl != "" {
 		return decl
 	}
@@ -2156,7 +2182,7 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 }
 func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) string {
 	if code := e.localClockExpr(x); code != "" { return code }
-	if code := e.processInputExpr(x); code != "" { return code }
+	if code := e.processInputExpr(x, want); code != "" { return code }
 	if code := e.jsonV1OwnedPullValue(x); code != "" { return code }
 	if leaf, ok := x.(*ast.IndexExpr); ok {
 		if read := e.privateAdjacentReads[leaf]; read != "" {
@@ -2334,6 +2360,11 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		return e.errorAssertion(n)
 	case *ast.IndexExpr:
+		if p := e.c.checkedEagerRegistryStartup(); p != nil {
+			if code := e.emitEagerRegistryLookup(p.lookups[n], n); code != "" {
+				return code
+			}
+		}
 		if b := e.borrowedByteRead; b != nil && b.index == n {
 			return "(" + e.object(b.view, b.view.Name()) + ").get(" + e.index(n.Index) + ")"
 		}
@@ -2440,6 +2471,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		return "(" + host + ").get(" + e.index(n.Index) + ")"
 	case *ast.SliceExpr:
+		if code := e.liveUnitStringFixtureRead(n); code != "" {
+			return code
+		}
 		if (e.test && e.c.immutableTestByteViews[n]) || e.provedReadonlyArrayView(n) {
 			return e.immutableFixtureSnapshot(n)
 		}
@@ -2980,6 +3014,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			return code
 		}
 		if out:=e.closedProjectedMethodCall(n);out!="" {return out}
+		if p := e.closedLocalCallableSlots; p != nil && p.calls[n] != nil {
+			return e.emitLocalCallableInvoke(p.calls[n])
+		}
 		if code := e.immediateScalarResult(n); code != "" {
 			return code
 		}
@@ -3014,6 +3051,11 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if code := e.recursiveAnyCallbackCall(n); code != "" {
 			return code
+		}
+		if p := e.c.closedLiteralCallables; p != nil {
+			if q := p.calls[n]; q != nil {
+				return e.object(q.binding, q.binding.Name()) + "()"
+			}
 		}
 		if out, ok := e.callFunctionHandle(n); ok {
 			return out
@@ -3162,6 +3204,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if code := e.regexpQuoteMetaCall(n); code != "" {
 			return code
 		}
+		if code := e.emitRegexpASCIIRunCall(n); code != "" {
+			return code
+		}
 		if code := e.emitLiteralRegexCall(n); code != "" {
 			return code
 		}
@@ -3169,6 +3214,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			return code
 		}
 		if code := e.mapsEqualCall(n); code != "" {
+			return code
+		}
+		if code := e.emitDynamicDecimalAtoiCall(n); code != "" {
 			return code
 		}
 		if code, ok := e.emitClosedGenericMapKeysCall(n); ok {
@@ -3221,6 +3269,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						continue
 					}
 					args = append(args, e.eval(a, p.Type()))
+				}
+				for _, input := range e.liveStoredClosureInputs[v] {
+					args = append(args, e.object(input, input.Name()))
 				}
 				return name(v.Name()) + "(" + strings.Join(args, ", ") + ")"
 			}
@@ -4222,6 +4273,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = "bounded fixed-capacity stable slice scan"
 		case e.c.openLiveSliceOrder:
 			guardedBuiltinGraph = openLiveSliceFeature
+		case e.c.typedSliceReductionOrder:
+			guardedBuiltinGraph = "typed slice reductions"
 		case e.c.scalarPointerHelperOrder:
 			guardedBuiltinGraph = scalarPointerHelperFeature
 		case e.c.sliceEndpointOrder:
@@ -4326,6 +4379,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = processInputFeature
 		case e.c.literalRegexpGraph():
 			guardedBuiltinGraph = literalRegexpFeature
+		case e.c.regexpASCIIRuns != nil:
+			guardedBuiltinGraph = regexpASCIIRunFeature
 		case e.c.stockDurationGraph():
 			guardedBuiltinGraph = stockDurationFeature
 		case len(e.c.staticStringInt64Maps) != 0:
@@ -4569,10 +4624,11 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 	if code := e.stringMapRangeDestination(n, ret, binding); code != "" {
 		return code
 	}
+	indexed := e.planEffectfulArrayRangeDestination(n)
 	var b strings.Builder
 	var indexOnly *types.Var
 	for _, x := range []ast.Expr{n.Key, n.Value} {
-		if x == nil {
+		if x == nil || indexed != nil && x == n.Key {
 			continue
 		}
 		if _, ok := x.(*ast.Ident); !ok {
@@ -4583,6 +4639,11 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 		}
 	}
 	bind := func(x ast.Expr, from types.Type, rhs string) {
+		if indexed != nil && x == n.Key {
+			fmt.Fprintf(&b, "let _rg_range_dst = (%s) as usize;\n%s[_rg_range_dst] = %s;\n",
+				e.emitBoundedScalarEffectIIFE(indexed.index), e.object(indexed.array, indexed.array.Name()), rhs)
+			return
+		}
 		if x == nil || x.(*ast.Ident).Name == "_" {
 			return
 		}
@@ -4659,6 +4720,12 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 			bind(n.Key, types.Typ[types.Int], "_gri")
 		}
 		bind(at, direct.slice.Elem(), "_grvalue")
+	} else if p := e.c.checkedEagerRegistryStartup(); p != nil && p.ranges[n] != nil {
+		r := p.ranges[n]
+		m := types.Unalias(r.binding.Type()).(*types.Map)
+		b.WriteString(e.emitEagerRegistryRangeHead(r, n, label))
+		bind(n.Key, m.Key(), "_gri")
+		bind(n.Value, m.Elem(), "_grvalue")
 	} else if m, ordered := e.c.sortedMapKeyRange(e.p, n.X); ordered {
 		key, builtin := m.Key().(*types.Basic)
 		if !builtin || !genericScalar(key) || key.Info()&(types.IsInteger|types.IsString) == 0 {
@@ -4994,6 +5061,11 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 	case *ast.AssignStmt:
 		if out := e.emitJSONV1OwnedPullInit(n); out != "" { return out }
 		if out := e.emitJSONV1NumberedInit(n); out != "" { return out }
+		if p := e.closedLocalCallableSlots; p != nil {
+			if q := p.stores[n]; q.slot != nil {
+				return e.emitLocalCallableStore(n, q)
+			}
+		}
 		if out := e.ordinaryJSONNumberCompound(n); out != "" {
 			return out
 		}
@@ -5263,6 +5335,11 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if ok && g.Tok == token.CONST {
 			return ""
 		}
+		if ok && g.Tok == token.TYPE {
+			if code := e.lexicalOwnedDecl(g); code != "" {
+				return code
+			}
+		}
 		if ok && g.Tok == token.TYPE && (e.closedLocalTypeDefs(g) || e.lexicalIntegerTypeDecl(g)) {
 			return ""
 		}
@@ -5278,6 +5355,10 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		var b strings.Builder
 		for _, raw := range g.Specs {
 			v := raw.(*ast.ValueSpec)
+			if p := e.closedLocalCallableSlots; p != nil && p.decls[v] != nil {
+				b.WriteString(e.emitLocalCallableDecl(p.decls[v]))
+				continue
+			}
 			if decl := e.localZeroArrayViewDecl(v); decl != "" {
 				b.WriteString(decl)
 				continue
@@ -5662,7 +5743,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		if f == p.check || p.deferred[f] { return "", false }
 	}
 	if p := e.c.nativeRandom; p != nil && f == p.main { return p.body, true }
-	if p := e.c.nativeFlag; p != nil && f == p.main { return p.body, true }
+	if p := e.c.nativeFlag; p != nil && f == p.main { return e.renderNativeFlagCommand(p), true }
 	if p := e.c.staticEmbed; p != nil && f == p.main { return p.mainRust, true }
 	if w := e.c.timedWorker; w != nil {
 		if f == w.main { return w.code, true }
@@ -5738,6 +5819,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	}
 	e.arraySlots = e.findArraySlots(f, sig)
 	e.localEmptyRecords = e.planLocalEmptyRecordArrays(f.Body)
+	e.ownedLexicalRecords = nil
+	if e.production() && e.genericName == "" {
+		e.ownedLexicalRecords = e.c.lexicalOwnedRecords[f]
+	}
 	e.stableStringIndexes = e.planStableLocalStringIndexes(f.Body)
 	e.endianTemps = nil
 	if len(e.arraySlots) != 0 && e.c.pkgs["encoding/binary"] == nil {
@@ -5773,6 +5858,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.planEndianProof(f.Body)
 	e.recursiveLocal = e.planRecursiveLocal(f)
 	e.scannerDelimiters = e.planScannerDelimiters(f.Body)
+	e.closedLocalCallableSlots = nil
+	if namedResultDefer == nil {
+		e.closedLocalCallableSlots = e.planClosedLocalCallableSlots(f)
+	}
 	e.closures = e.findClosures(f)
 	e.useTestCell = isTest && (e.rootUsesHelper(f) || e.c.branchGenericOrder)
 	if isTest {
@@ -6116,8 +6205,10 @@ func (c *Compiler) emit() {
 	c.collectErrorPrints()
 	c.collectLiteralNumericCalls()
 	c.collectLiteralRegexpCalls()
+	c.collectRegexpASCIIRuns()
 	c.collectRegexpQuoteMeta()
 	c.collectProcessInput()
+	c.collectDynamicDecimalAtoi()
 	c.collectRecordPrints()
 	c.collectScalarPointerStdout()
 	c.collectMapValueConsumers()
@@ -6184,6 +6275,7 @@ func (c *Compiler) emit() {
 	c.collectOrdinarySliceSprintf()
 	c.collectTerminalIntegerPanics()
 	c.collectImmediateScalarStringPanics()
+	c.collectLexicalOwnedRecords()
 	c.collectImmediateScalarVoidOrder()
 	c.collectLocalEmptyRecordArrayOrder()
 	c.collectHexDecodeStrings()
@@ -6240,6 +6332,7 @@ func (c *Compiler) emit() {
 	c.collectPointerValueMethodOrder()
 	c.collectTestAggregateSliceOrder()
 	c.collectConcreteIntDeepEqual()
+	c.collectLiveUnitStringFixtures()
 	c.collectTestRecordVectors()
 	c.collectPlainAliasOrder()
 	c.collectSortInterfaceOrder()
@@ -6254,6 +6347,7 @@ func (c *Compiler) emit() {
 	c.collectOrderedSliceFieldStores()
 	c.collectIndexedRecordSliceFields()
 	c.collectIndexedReadonlyPointers()
+	c.collectClosedLiteralCallables()
 	c.collectFirstOrderFunctionValues()
 	c.collectNamedMapOrder()
 	c.collectSliceMapValueOrder()
@@ -6387,6 +6481,11 @@ func (c *Compiler) emit() {
 						internalNames = append(internalNames, "__rg_literal_init")
 						continue
 					}
+					if code, symbol := e.explicitScalarInitBody(d); code != "" {
+						body.WriteString(code)
+						internalNames = append(internalNames, symbol)
+						continue
+					}
 					if plan := c.boundedSignalFieldPlan; plan != nil && d == plan.method {
 						body.WriteString(plan.methodRust(e))
 						continue
@@ -6432,10 +6531,14 @@ func (c *Compiler) emit() {
 							names = append(names, name(d.Name.Name))
 							continue
 						}
-						if gd.mappedCallback {
+						if gd.mappedCallback || gd.sliceReduction != nil {
 							c.usesSlice = true
 							symbol := name(d.Name.Name)
-							body.WriteString(mappedCallbackRust(symbol))
+							if gd.sliceReduction != nil {
+								body.WriteString(typedSliceReductionRust(symbol, gd.sliceReduction))
+							} else {
+								body.WriteString(mappedCallbackRust(symbol, gd.origin))
+							}
 							if d.Name.IsExported() {
 								names = append(names, symbol)
 							} else {
@@ -6567,12 +6670,15 @@ func (c *Compiler) emit() {
 							    continue
 							}
 							if im.Name != nil && (im.Name.Name == "." || im.Name.Name == "_") {
+								if init := c.closedPackageInit; init != nil && init.scalarInitTasks != nil && init.scalarInitTasks.dotImports[im] {
+									continue
+								}
 								if test && p.externalSelfDotImport(im) {
 									continue
 								}
 								e.reject(im, "dot and side-effect imports")
 							}
-							if c.pkgs[v] == nil && !allowedImport(v) && !(c.timedWorker != nil && c.timedWorker.imports[im]) && !c.boundedAtomicImports[im] && !(c.processInputGraph() && c.processInput.imports[im]) && !(v == "regexp" && c.literalRegexpGraph()) && !(v == base64Path && c.base64Graph()) && !c.scopedIterImport(p, im, v) && !c.pushIterImport(p, im, v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(c.concreteIntDeepEqual != nil && c.concreteIntDeepEqual.imports[im]) && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !c.onlyAdvancedStderrImport(p, im) && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
+							if c.pkgs[v] == nil && !allowedImport(v) && !(c.timedWorker != nil && c.timedWorker.imports[im]) && !c.boundedAtomicImports[im] && !(c.processInputGraph() && c.processInput.imports[im]) && !(v == "regexp" && (c.literalRegexpGraph() || c.regexpASCIIRuns != nil && c.regexpASCIIRuns.imports[im])) && !(v == base64Path && c.base64Graph()) && !c.scopedIterImport(p, im, v) && !c.pushIterImport(p, im, v) && !stringBytealgImport(p, v) && !(test && v == "reflect") && !(c.concreteIntDeepEqual != nil && c.concreteIntDeepEqual.imports[im]) && !(v == "unsafe" && c.allowCertifiedUnsafe(p, f)) && !(v == "os" && c.testFixtureDir != "") && !c.onlyAdvancedStderrImport(p, im) && !e.stdoutExampleImport(f, im, v) && !e.omittedUnitHarnessImport(im, v) && !c.omittedBenchmarkImports[im] && !e.compileOnlyHashImport(f, im, v) && !(v == goPCGPath && c.standardPCG && len(c.pcgLocals) != 0) && !e.importLegacyRand(f, v) {
 								e.reject(im, "unsupported import "+v)
 							}
 						}
@@ -6637,7 +6743,7 @@ func (c *Compiler) emit() {
 							switch {
 							case !a.Name.IsExported() && e.stringBuilderAlias(t):
 								privateNames = append(privateNames, name(a.Name.Name))
-							case c.privateRecordType(t):
+							case c.privateRecordType(t) || !a.Name.IsExported() && c.eagerStartupRecordDecl(p.Info.Defs[a.Name]) != nil:
 								internalNames = append(internalNames, name(a.Name.Name))
 							default:
 								names = append(names, name(a.Name.Name))
@@ -6648,6 +6754,10 @@ func (c *Compiler) emit() {
 					if d.Tok == token.VAR {
 						for _, raw := range d.Specs {
 							vs := raw.(*ast.ValueSpec)
+							if c.regexpASCIIRuns != nil && c.regexpASCIIRuns.decls[vs] {
+								body.WriteString("// Private Go regexp consumed by its checked FindAllString uses.\n")
+								continue
+							}
 							if c.closedPrintlnDecls[vs] {
 								body.WriteString("// Closed standard Println alias lowered at every checked direct use.\n")
 								continue
@@ -6663,6 +6773,14 @@ func (c *Compiler) emit() {
 							if e.flagValueWitness(vs) {
 								body.WriteString("// Go type checker verified a compile-only flag.Value witness.\n")
 								continue
+							}
+							if p := c.closedLiteralCallables; p != nil {
+								if q := p.decls[vs]; q != nil {
+									decl, symbol := e.closedLiteralCallableDecl(q)
+									body.WriteString(decl)
+									internalNames = append(internalNames, symbol)
+									continue
+								}
 							}
 							items := e.globalVarSpecs(vs)
 							for _, item := range items {
@@ -7023,7 +7141,9 @@ func (c *Compiler) emit() {
 	c.emitExactSlices(&top)
 	c.emitSortInterface(&top)
 	c.emitSortFind(&top)
+	c.emitDynamicDecimalAtoi(&top)
 	c.emitStringCursors(&top)
+	c.emitRegexpASCIIRunRuntime(&top)
 	c.emitBytealg(&top)
 	c.emitUTF8RuneCodecs(&top)
 	c.emitRuneUnicode(&top)
@@ -7138,7 +7258,7 @@ func (c *Compiler) emit() {
 	if c.processInputGraph() {
 		c.usesSlice = true
 		top.WriteString("mod go_process_input;\n")
-		c.files["src/go_process_input.rs"] = []byte(processInputRuntime)
+		c.files["src/go_process_input.rs"] = []byte(c.processInput.runtime())
 	}
 	if c.usesSlice {
 		top.WriteString("pub mod go_slice;\n")

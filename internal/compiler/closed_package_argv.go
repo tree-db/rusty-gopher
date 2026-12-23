@@ -149,9 +149,46 @@ func closedArgvMetadata(p *Package) (*closedArgvPackage, bool) {
 	return owner, true
 }
 
+func (p *closedArgvPackage) argvEnvCall(call *ast.CallExpr, selector *ast.SelectorExpr, binding *types.PkgName) bool {
+	if call.Ellipsis.IsValid() || len(call.Args) != 1 || p.p.Info.Selections[selector] != nil ||
+		binding.Imported().Path() != "os" {
+		return false
+	}
+	fn, _ := p.p.Info.Uses[selector.Sel].(*types.Func)
+	if fn == nil || fn != binding.Imported().Scope().Lookup("Getenv") {
+		return false
+	}
+	sig, _ := fn.Type().(*types.Signature)
+	if sig == nil || sig.Recv() != nil || sig.Variadic() || sig.TypeParams().Len() != 0 ||
+		sig.Params().Len() != 1 || sig.Results().Len() != 1 ||
+		!types.Identical(sig.Params().At(0).Type(), types.Typ[types.String]) ||
+		!types.Identical(sig.Results().At(0).Type(), types.Typ[types.String]) {
+		return false
+	}
+	// Every call is tied to an ordinary, non-instantiated production
+	// body checked by the existing emitter. Do not admit an os function
+	// value, generated Go init path, or arbitrary closure on this route.
+	for n := p.parents[call]; n != nil; n = p.parents[n] {
+		switch body := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.FuncDecl:
+			decl, _ := p.p.Info.Defs[body.Name].(*types.Func)
+			if decl == nil || body.Name.Name == "init" || body.Body == nil {
+				return false
+			}
+			f, _ := decl.Type().(*types.Signature)
+			return f != nil && f.TypeParams().Len() == 0 && f.RecvTypeParams().Len() == 0
+		}
+	}
+	return false
+}
+
 // The linked command must already have the independently checked terminal
-// transfer. Consume only the remaining exact stock os.Args imports. Excluded
-// OS operations stay genuinely unsupported; no common blanket os exception.
+// transfer. Consume only the remaining exact stock os.Args and direct
+// os.Getenv uses. Exhaustive package binding checks prevent computed
+// function escapes or environment mutation; ordinary graph checks still
+// decide whether the command itself can be translated.
 func (c *Compiler) planCrossPackageArgv() *processInputPlan {
 	if !c.stockProcessOS || c.pkgs["os"] != nil || c.rustLayout != nil || len(c.pkgs) < 2 || c.terminalExit == nil {
 		return nil
@@ -192,7 +229,10 @@ func (c *Compiler) planCrossPackageArgv() *processInputPlan {
 			}
 		}
 	}
-	plan := &processInputPlan{args: map[*ast.SelectorExpr]bool{}, imports: map[*ast.ImportSpec]bool{}}
+	plan := &processInputPlan{
+		args: map[*ast.SelectorExpr]bool{}, getenv: map[*ast.CallExpr]bool{},
+		imports: map[*ast.ImportSpec]bool{},
+	}
 	for _, owner := range owners {
 		p := owner.p
 		stock := map[*types.PkgName]*ast.ImportSpec{}
@@ -217,6 +257,15 @@ func (c *Compiler) planCrossPackageArgv() *processInputPlan {
 				}
 			}
 			ast.Inspect(f, func(n ast.Node) bool {
+				if call, ok := n.(*ast.CallExpr); ok {
+					if s, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok {
+						id, _ := s.X.(*ast.Ident)
+						binding, _ := p.Info.Uses[id].(*types.PkgName)
+						if stock[binding] != nil && owner.argvEnvCall(call, s, binding) {
+							approved[id], plan.getenv[call] = true, true
+						}
+					}
+				}
 				sel, _ := n.(*ast.SelectorExpr)
 				if sel == nil {
 					return true

@@ -90,9 +90,11 @@ func (e Emitter) possibleRecursiveOverlap(f *ast.FuncDecl, found map[*types.Var]
 	return overlap
 }
 
-func (e Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
+func (e *Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
+	e.liveStoredClosureInputs = nil
 	info := e.p.Info
 	found := map[*types.Var]*ast.FuncLit{}
+	owners := map[*ast.FuncLit]*types.Var{}
 	direct := map[*ast.Ident]bool{}
 	var order []*ast.FuncLit
 	ast.Inspect(f.Body, func(n ast.Node) bool {
@@ -122,6 +124,7 @@ func (e Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 								return false
 							}
 							found[v] = fn
+							owners[fn] = v
 							order = append(order, fn)
 						}
 					}
@@ -150,6 +153,7 @@ func (e Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 		return true
 	})
 	captured := map[*types.Var]bool{}
+	capturesByLiteral := map[*ast.FuncLit][]*types.Var{}
 	exclusive := map[*types.Var]bool{}
 	if p := e.recursiveLocal; p != nil {
 		for _, v := range p.captures {
@@ -185,6 +189,7 @@ func (e Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 			}
 		}
 		e.checkSearchCaptures(fn)
+		seen := map[*types.Var]bool{}
 		ast.Inspect(fn.Body, func(n ast.Node) bool {
 			if _, ok := n.(*ast.FuncLit); ok {
 				e.reject(n, "nested local inline closures not lowered")
@@ -211,11 +216,20 @@ func (e Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 						overlapCapture = id
 					}
 					captured[v] = true
+					if !seen[v] {
+						seen[v] = true
+						capturesByLiteral[fn] = append(capturesByLiteral[fn], v)
+					}
 				}
 			}
 			return true
 		})
 	}
+	type writtenCapture struct {
+		variable *types.Var
+		operand ast.Expr
+	}
+	var writes []writtenCapture
 	var write func(ast.Expr)
 	write = func(x ast.Expr) {
 		if x == nil {
@@ -224,7 +238,7 @@ func (e Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 		switch a := ast.Unparen(x).(type) {
 		case *ast.Ident:
 			if v, ok := info.Uses[a].(*types.Var); ok && captured[v] {
-				e.reject(x, "local inline closure captures a reassigned binding")
+				writes = append(writes, writtenCapture{v, x})
 			}
 		case *ast.SelectorExpr:
 			write(a.X)
@@ -248,6 +262,35 @@ func (e Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 		}
 		return true
 	})
+	if len(writes) != 0 {
+		reassigned := map[*types.Var]bool{}
+		for _, w := range writes {
+			reassigned[w.variable] = true
+		}
+		stillBorrowed := map[*types.Var]bool{}
+		for _, lit := range order {
+			v, reads := owners[lit], capturesByLiteral[lit]
+			needsLive := false
+			for _, x := range reads {
+				needsLive = needsLive || reassigned[x]
+			}
+			if needsLive && !sortBorrowed[v] && e.admitLiveStoredScalarClosure(f, v, lit, reads) {
+				if e.liveStoredClosureInputs == nil {
+					e.liveStoredClosureInputs = make(map[*types.Var][]*types.Var)
+				}
+				e.liveStoredClosureInputs[v] = reads
+				continue
+			}
+			for _, x := range reads {
+				stillBorrowed[x] = true
+			}
+		}
+		for _, w := range writes {
+			if stillBorrowed[w.variable] {
+				e.reject(w.operand, "local inline closure captures a reassigned binding")
+			}
+		}
+	}
 	if overlapCapture != nil {
 		e.reject(overlapCapture, "ordinary closure may overlap an exclusive recursive capture borrow")
 	}
@@ -295,6 +338,9 @@ func (e Emitter) closureDecl(v *types.Var, fn *ast.FuncLit) string {
 			continue
 		}
 		params = append(params, "mut "+name(p.Name())+": "+e.valueType(p.Type(), fn))
+	}
+	for _, input := range e.liveStoredClosureInputs[v] {
+		params = append(params, e.object(input, input.Name())+": "+e.valueType(input.Type(), fn))
 	}
 	var rt types.Type
 	out := ""

@@ -174,6 +174,25 @@ var plannedFrontendFeatures = [...]plannedFrontendFeature{
 		},
 	},
 	{
+		label:        dynamicDecimalAtoiFeature,
+		checks:       plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
+		capacityRank: 21,
+		active: func(c *Compiler, check plannedFrontendCheck, _ *Package) bool {
+			if check == plannedByteCapacity {
+				return c.usesDynamicDecimalAtoi
+			}
+			return len(c.dynamicDecimalAtoiCalls) != 0
+		},
+	},
+	{
+		label:        liveUnitStringFixtureFeature,
+		checks:       plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
+		capacityRank: 22,
+		active: func(c *Compiler, _ plannedFrontendCheck, _ *Package) bool {
+			return c.liveUnitStringFixtures != nil
+		},
+	},
+	{
 		label:        "closed recursive data collections",
 		checks:       plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
 		capacityRank: 24,

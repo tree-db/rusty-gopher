@@ -210,6 +210,9 @@ func (e Emitter) immediateScalarVoidIssueAt(lit *ast.FuncLit, remaining int) (as
 			if !ok || v.IsField() || v.Pos() >= lit.Pos() && v.Pos() < lit.End() {
 				return true
 			}
+			if q := e.ownedLexicalRecords; q != nil && q.places[x] && !e.slots[v] && e.recursiveBorrow[v] == "" {
+				return true
+			}
 			b, ok := types.Unalias(v.Type()).(*types.Basic)
 			if !ok || b.Info()&(types.IsBoolean|types.IsInteger|types.IsString) == 0 ||
 				v.Pkg() != e.p.Type || v.Parent() == nil || v.Parent() == e.p.Type.Scope() || e.slots[v] {
@@ -240,6 +243,8 @@ func (c *Compiler) collectImmediateScalarVoidOrder() {
 				if !ok || obj.Type().(*types.Signature).RecvTypeParams().Len() != 0 {
 					continue
 				}
+				probe := e
+				probe.ownedLexicalRecords = c.lexicalOwnedRecords[f]
 				ast.Inspect(f.Body, func(n ast.Node) bool {
 					if c.immediateScalarVoidOrder {
 						return false
@@ -254,7 +259,7 @@ func (c *Compiler) collectImmediateScalarVoidOrder() {
 					}
 					call, _ := ast.Unparen(stmt.X).(*ast.CallExpr)
 					if lit := directVoidFunctionLiteral(call); lit != nil {
-						if bad, _ := e.immediateScalarVoidIssue(lit); bad == nil {
+						if bad, _ := probe.immediateScalarVoidIssue(lit); bad == nil {
 							// The emitter repeats the proof with address-slot
 							// information before emitting the lexical block.
 							c.immediateScalarVoidOrder = true

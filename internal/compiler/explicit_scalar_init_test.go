@@ -1,0 +1,133 @@
+package compiler
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func testExplicitInitPackage(t *testing.T, inputs ...string) (*Compiler, *Package) {
+	t.Helper()
+	fs := token.NewFileSet()
+	info := &types.Info{
+		Types: map[ast.Expr]types.TypeAndValue{}, Uses: map[*ast.Ident]types.Object{},
+		Defs: map[*ast.Ident]types.Object{}, Scopes: map[ast.Node]*types.Scope{},
+		Selections: map[*ast.SelectorExpr]*types.Selection{},
+	}
+	p := &Package{GoPackage: GoPackage{ImportPath: "main", Name: "main"}, Info: info}
+	for i, s := range inputs {
+		name := []string{"first.go", "second.go"}[i]
+		f, err := parser.ParseFile(fs, name, s, parser.ParseComments|parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.Files = append(p.Files, f)
+		p.GoFiles = append(p.GoFiles, name)
+	}
+	var err error
+	p.Type, err = (&types.Config{}).Check(p.ImportPath, fs, p.Files, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &Compiler{fs: fs, pkgs: map[string]*Package{p.ImportPath: p}}, p
+}
+
+func TestExplicitScalarInitRetainsVariablesAndFileOrder(t *testing.T) {
+	c, p := testExplicitInitPackage(t, "package main\nvar y = x\nvar x = 91\nvar z int\n"+
+		"func init() { z = y; y = 7 }\nfunc init() { x = z }\n",
+		"package main\nvar final int\nfunc init() { final = y }\nfunc main() {}")
+	plan := c.planExplicitScalarInit([]*Package{p}, "omit", func() bool { return true })
+	if plan == nil || len(plan.units) != 1 || len(plan.units[0].initializers) != 2 {
+		t.Fatalf("no real typed startup order: %#v", plan)
+	}
+	row := plan.units[0].initializers
+	if row[0].destinations[0].Name() != "x" || row[1].destinations[0].Name() != "y" {
+		t.Fatalf("startup lost go/types initialization dependencies: %#v", row)
+	}
+	c.closedPackageInit = plan
+	var b strings.Builder
+	c.emitClosedPackageInitialization(&b)
+	contents := b.String()
+	markers := []string{"g_x.with(", "g_y.with(", "__rg_scalar_init_0();", "__rg_scalar_init_1();", "__rg_scalar_init_2();"}
+	for _, selected := range markers {
+		i := strings.Index(contents, selected)
+		if i < 0 {
+			t.Fatalf("missing ordered startup marker %s: %s", selected, contents)
+		}
+		contents = contents[i+len(selected):]
+	}
+	units := plan.scalarInitTasks
+	if n := len(units.bodies); n != 3 {
+		t.Fatalf("wanted three physical source bodies, got %d", n)
+	}
+	first, second := p.Files[0].Decls, p.Files[1].Decls
+	for i, d := range []*ast.FuncDecl{first[3].(*ast.FuncDecl), first[4].(*ast.FuncDecl), second[1].(*ast.FuncDecl)} {
+		e := Emitter{c: c, p: p}
+		code, symbol := e.explicitScalarInitBody(d)
+		if symbol != units.packageFns[p][i] || !strings.Contains(code, "let _rg_pkg_rhs = ") ||
+			!strings.Contains(code, "borrow_mut()") {
+			t.Fatalf("wrong mapped init body %d: %q %s", i, symbol, code)
+		}
+	}
+	p.GoFiles[0], p.GoFiles[1] = p.GoFiles[1], p.GoFiles[0]
+	if c.planExplicitScalarInit([]*Package{p}, "omit", func() bool { return true }) != nil {
+		t.Fatal("unproven file order selected explicit init")
+	}
+}
+
+func TestExplicitScalarInitDoesNotAssumeCallOrWriteOrder(t *testing.T) {
+	for _, s := range []string{
+		"package main\nvar x int\nfunc local() int { return 1 }\nfunc init() { x = local() }\nfunc main() {}",
+		"package main\nvar x,y int\nfunc init() { x,y = y,x }\nfunc main() {}",
+	} {
+		c, p := testExplicitInitPackage(t, s)
+		if got := c.planExplicitScalarInit([]*Package{p}, "omit", func() bool { return true }); got != nil {
+			t.Fatal("explicit scalar startup accepted an unproved RHS or simultaneous destination")
+		}
+	}
+}
+
+func TestOfficialRundirBug191UsesRealTypedScalarInitializers(t *testing.T) {
+	goVersion, err := exec.Command("go", "version").Output()
+	if err != nil || strings.TrimSpace(string(goVersion)) != "go version go1.26.3 linux/amd64" {
+		t.Skip("requires the pinned Go 1.26.3 linux/amd64 toolchain")
+	}
+	goRoot, err := exec.Command("go", "env", "GOROOT").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(strings.TrimSpace(string(goRoot)), "test", "fixedbugs")
+	if _, err := os.Stat(filepath.Join(root, "bug191.go")); os.IsNotExist(err) {
+		t.Skip("requires the pinned Go source/test tree")
+	}
+	c := loadOfficialRundir(root, "bug191")
+	p := c.closedPackageInit
+	main := c.pkgs["main"]
+	if p == nil || p.scalarInitTasks == nil || main == nil || len(p.units) != 3 || len(p.globals) != 2 ||
+		len(p.scalarInitTasks.bodies) != 2 || len(p.scalarInitTasks.dotImports) != 2 {
+		t.Fatalf("untouched Bug191 has a different canonical startup plan: %v", c.keys())
+	}
+	for i, name := range []string{"test/a", "test/b"} {
+		pkg := c.pkgs[name]
+		field := []string{"A", "B"}[i]
+		v, _ := pkg.Type.Scope().Lookup(field).(*types.Var)
+		if p.units[i].pkg != pkg || v == nil || !p.globals[v] {
+			t.Fatalf("missing the physical original startup slot %s.%s", name, field)
+		}
+		n := 0
+		for id, obj := range main.Info.Uses {
+			if id.Name == field && obj == v {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Fatalf("main did not use the canonical dot-import %s.%s", name, field)
+		}
+	}
+}
