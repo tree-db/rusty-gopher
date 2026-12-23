@@ -2,6 +2,10 @@
 
 **Required check name: `Compiler and generated Rust`** (workflow `Rusty Gopher CI`). Runs on every pull request, push to `main`, and merge queue entry. Updating a PR supersedes its old run. The full check runs even for docs-only changes; there is no filtered required check left pending or silently skipped. This repository defines the check. Making it a GitHub merge requirement is an independent administrator setting; these workflows do not change repository rules or claim enforcement.
 
+Core uses three concurrent jobs. The first runs first-party Go build, vet and tests, followed by an assigned replay group; the other two build the same pinned translator and run the remaining groups. Each uses the exact event source and preserves its original replay, checkout and archive steps. The required check aggregates all three results and verifies matching commit, tree and compiler SHA; any missing, skipped, cancelled, stale, or failing shard cannot produce a passing aggregate. The archive names are unchanged; inspect the three shard jobs for detailed replay status.
+
+`tooling/ci/core_shard_topology.json` records the reviewed original and new step inventories. The Core job verifies the installed workflow against it.
+
 For how to attribute and handle an existing finding without waiving a required check, see [Review triage](review-triage.md).
 
 On Ubuntu/Linux AMD64, `actions/setup-go` installs Go **1.26.3** and restores the Go build/module cache; rustup installs **1.93.1** with its actual Cargo and rustfmt. A cache miss is valid. Official actions are pinned to full commits and run with a read-only contents token. Checkout credentials are not persisted. There are no publish steps, deployment credentials, or `pull_request_target` jobs. The review, source checkout and dependencies are separate from execution.
