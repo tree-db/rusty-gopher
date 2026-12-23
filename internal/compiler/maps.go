@@ -338,6 +338,9 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				}
 				f.mathCall = f.mathCall || e.exactMathOrderCall(p)
 				f.nativeIEEE = f.nativeIEEE || e.c.nativeStockIEEE.orders(p)
+				if q := e.c.nativeStockExpExample; q != nil && q.calls[p] != "" {
+					f.nativeIEEE = true
+				}
 				f.stringCopy = f.stringCopy || stringCopyDestination(e.p, p) != nil
 				sig, _ := e.p.Info.TypeOf(p.Fun).(*types.Signature)
 				f.recordVararg = f.recordVararg || e.recordVariadicSignature(sig)

@@ -271,6 +271,7 @@ type Compiler struct {
 	nativeBitCountOrder      bool
 	floatPredicateOrder      bool
 	nativeStockIEEE          *preparedNativeStockIEEE
+	nativeStockExpExample    *nativeStockExpExamplePlan
 	canonicalNaNOrder        bool
 	standardPCG              bool
 	pcgLocals                map[*types.Var]*pcgLocal
@@ -3252,6 +3253,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if out := e.emitPCGMethod(n); out != "" {
 			return out
+		}
+		if code := e.emitNativeStockExpExample(n); code != "" {
+			return code
 		}
 		if code := e.c.nativeStockIEEE.renderDirect(e, n); code != "" {
 			return code
@@ -6293,6 +6297,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		} else {
 			code = wrapGoExampleBody(code, ex)
 		}
+		code = e.nativeStockExpExamplePrelude(fn) + code
 	} else if e.readableTestRoot != nil {
 		code = e.readableTestRoot.render(code)
 	} else if isHarness {
@@ -6527,6 +6532,7 @@ func (c *Compiler) emit() {
 	c.collectLexicalTestByteRecords()
 	c.collectBenchmarks()
 	c.collectTestExamples()
+	c.collectNativeStockExpExample()
 	c.collectWallStockFlow()
 	c.collectClosedEmbeddedBuilders()
 	c.collectInitialByteBufferGrow(true)
@@ -7415,6 +7421,7 @@ func (c *Compiler) emit() {
 	}
 	c.emitGoShortestFloatRuntime()
 	c.nativeStockIEEE.emitRuntime(c, &top)
+	c.emitNativeStockExpRuntime(&top)
 	if c.usesDefaultFloatPrint32 || c.usesDefaultFloatPrint64 {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], defaultFloatPrintRuntime...)
 	}
