@@ -2866,6 +2866,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		e.reject(n, "unsupported unary "+n.Op.String())
 	case *ast.BinaryExpr:
+		if code := e.emitStockSectionIdentity(n); code != "" {
+			return code
+		}
 		if code := e.retainedCallbackNilTest(n); code != "" {
 			return code
 		}
@@ -5270,6 +5273,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if code := e.defineStockSectionOuter(n); code != "" {
+			return code
+		}
 		if out := e.emitJSONV1OwnedPullInit(n); out != "" { return out }
 		if out := e.emitJSONV1NumberedInit(n); out != "" { return out }
 		if p := e.closedLocalCallableSlots; p != nil {
