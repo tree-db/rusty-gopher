@@ -80,6 +80,59 @@ def checkout(runner, env):
     return {"compiler_commit": commit, "compiler_tree": tree, "paths": hashes}
 
 
+def freeze_compiler(runner, env, commit, frozen):
+    # Use only Git-tracked bytes from the compiler package, its embedded
+    # runtime/licenses and the owning module. The tagged probe compiles the
+    # whole package, not just the SHAPE files used to describe this feature.
+    paths = ("go.mod", "internal/compiler", "licenses")
+    listing = runner.git(REPO, env, "ls-tree", "-r", "-z", commit, "--", *paths)
+    assert listing.endswith(b"\x00") and len(listing) <= 256 * 1024
+    assert runner.git(REPO, env, "ls-tree", commit, "--", "go.sum", "go.work", "go.work.sum") == b""
+    frozen.mkdir(mode=0o700)
+    assert frozen.resolve(strict=True) == frozen
+    seen = {}
+    copied = 0
+    for row in listing[:-1].split(b"\x00"):
+        meta, name = row.split(b"\t", 1)
+        mode, kind, blob = meta.decode().split()
+        name = name.decode()
+        parts = name.split("/")
+        assert all(p and p not in (".", "..") and "\\" not in p and "\n" not in p for p in parts)
+        assert name == "go.mod" or name.startswith(("internal/compiler/", "licenses/"))
+        assert kind == "blob" and mode in ("100644", "100755") and re.fullmatch(r"[0-9a-f]{40}", blob)
+        assert name not in seen and len(seen) < 1200
+        payload = exact_live_leaf(REPO, name, 1024 * 1024)
+        assert runner.blob(payload) == blob
+        copied += len(payload)
+        assert copied <= 32 * 1024 * 1024
+        target = frozen.joinpath(*parts)
+        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with target.open("xb") as out:
+            out.write(payload)
+        seen[name] = {"git_blob": blob, "sha256": sha(payload), "bytes": len(payload)}
+    assert all(name in seen for name in ("go.mod", "internal/compiler/main.go",
+                                        "internal/compiler/prepared_native_runewidth_original_qualification_test.go",
+                                        "licenses/go1263.go"))
+    return seen
+
+
+def check_frozen_compiler(frozen, expected):
+    files = set()
+    dirs = {p.as_posix() for n in expected for p in Path(n).parents if p != Path(".")}
+    for path in frozen.rglob("*"):
+        name = path.relative_to(frozen).as_posix()
+        assert not path.is_symlink()
+        if path.is_dir():
+            assert name in dirs
+        else:
+            assert name in expected and name not in files
+            row = expected[name]
+            raw = exact_live_leaf(frozen, name, row["bytes"])
+            assert len(raw) == row["bytes"] and sha(raw) == row["sha256"]
+            files.add(name)
+    assert files == set(expected)
+
+
 def ordered_graph(rows, provider_pin):
     # Independent min-heap topological pass: Go picks the first lexically
     # ordered package with no unsatisfied dependencies.
@@ -208,10 +261,17 @@ def main():
     assert started[0] == ORIGINAL_ROOT and all(n.startswith(ORIGINAL_ROOT + "/") for n in started[1:])
     assert not any(r["Action"] in ("fail", "skip") for r in native_events)
 
+    frozen = work / "frozen-compiler"
+    files = freeze_compiler(runner, env, inputs["compiler_commit"], frozen)
+    check_frozen_compiler(frozen, files)
+    compiler_manifest = {"compiler_commit": inputs["compiler_commit"], "compiler_tree": inputs["compiler_tree"],
+                         "compiled_from_private_snapshot": True, "files": files}
+    runner.record(ev, "frozen-compiler-inputs.json", compiler_manifest)
     stdout, err = run("original-typed-binding", [go, "test", "-json", "-count=1", "-timeout=5m",
                 "-tags=gojq_runewidth_binding_probe", "-run", "^" + SELECTOR + "$", "./internal/compiler"],
-                cwd=REPO, timeout=330, limit=64 * 1024)
+                cwd=frozen, timeout=330, limit=64 * 1024)
     assert not err
+    check_frozen_compiler(frozen, files)
     events = list(runner.json_records(stdout))
     for action in ("run", "pass"):
         assert [event["Test"] for event in events if event["Action"] == action and "Test" in event] == [SELECTOR]
@@ -223,6 +283,8 @@ def main():
     runner.record(ev, "recognized-binding.json", {
         "original_caller": "cli/error.go:165 direct exact runewidth.StringWidth",
         "compiler": inputs, "real_original_provider_file_hashes": observed, "physical_go_sha256": tool_sha,
+        "frozen_compiler_inputs_sha256": runner.digest(ev / "frozen-compiler-inputs.json"),
+        "frozen_compiler_files_verified_before_and_after": len(files),
         "original_go_package_initialization_rank": 79,
         "native_original_cli_root": ORIGINAL_ROOT, "native_original_cli_children": started[1:],
         "native_original_cli_test_input": original["cli/error_test.go"],
