@@ -567,8 +567,8 @@ func (c *Compiler) emitExamples(top *strings.Builder) {
 	}
 	c.files["src/go_string.rs"] = []byte(strings.Replace(src, before, after, 1))
 	runtime := exampleRuntime
-	if c.recursiveIntExample != nil {
-		// Only this full selected, test-only Example opt-in adds a way
+	if c.recursiveIntExample != nil || c.closedSharedValueUnit != nil && c.closedSharedValueUnit.externalRoot != nil {
+		// Only these complete selected, test-only Example profiles add a way
 		// to observe the real buffer. No normal trimming rule or other
 		// generated example's runtime changes.
 		const assertion = "    assert_eq!(trim_space(&bytes),expected,\"Go Example stdout differs\");\n"
