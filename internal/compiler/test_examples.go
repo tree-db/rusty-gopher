@@ -567,7 +567,7 @@ func (c *Compiler) emitExamples(top *strings.Builder) {
 	}
 	c.files["src/go_string.rs"] = []byte(strings.Replace(src, before, after, 1))
 	runtime := exampleRuntime
-	if c.recursiveIntExample != nil || c.closedSharedValueUnit != nil && c.closedSharedValueUnit.externalRoot != nil {
+	if c.observeExamplePretrim || c.recursiveIntExample != nil || c.closedSharedValueUnit != nil && c.closedSharedValueUnit.externalRoot != nil {
 		// Only these complete selected, test-only Example profiles add a way
 		// to observe the real buffer. No normal trimming rule or other
 		// generated example's runtime changes.
