@@ -2403,6 +2403,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		return "{ " + a.prepare + a.using(".value()") + " }"
 	}
 	if s, ok := ast.Unparen(x).(*ast.SelectorExpr); ok {
+		if code := e.stockWriterToObserverRead(s); code != "" {
+			return code
+		}
 		if id, ok := ast.Unparen(s.X).(*ast.Ident); ok {
 			if v, ok := info.ObjectOf(id).(*types.Var); ok && e.c.projectedPointerBindings[v] {
 				return e.readValue(info.TypeOf(x), x, e.object(v, v.Name())+"."+name(s.Sel.Name))
@@ -2731,9 +2734,6 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		return typ + " { " + strings.Join(fields, ", ") + " }"
 	case *ast.SelectorExpr:
-		if code := e.stockWriterToObserverRead(n); code != "" {
-			return code
-		}
 		if code := e.emitWallStockSelector(n); code != "" {
 			return code
 		}
