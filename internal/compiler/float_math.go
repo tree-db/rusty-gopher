@@ -58,11 +58,8 @@ func (e Emitter) exactFloatMath(call *ast.CallExpr, fn *types.Func) string {
 	e.c.exactFloatMath[fn.Name()] = true
 	a := e.eval(call.Args[0], sig.Params().At(0).Type())
 	switch fn.Name() {
-	case "Abs":
-		// Clear the sign bit even for NaN and negative zero.
-		return "(" + a + ").abs()"
-	case "Sqrt":
-		return "(" + a + ").sqrt()"
+	case "Abs", "Sqrt":
+		return exactStockUnaryFloatValue(fn.Name(), a)
 	case "Hypot":
 		// Go 1.26.3 amd64 math.archHypot, rather than platform libm:
 		// infinity wins over NaN, both zero inputs return +0, and
@@ -101,5 +98,20 @@ func (e Emitter) exactFloatMath(call *ast.CallExpr, fn *types.Func) string {
 			a, b, inf, inf, inf, zeroCond, signedZero, cmp)
 	}
 	e.reject(call, "unsupported exact binary64 math call")
+	return ""
+}
+
+// Reuse exactly the checked direct scalar representation when an original
+// retained typed stock value invokes the same operation. This contributes no
+// authorization to observe arbitrary NaN payloads or to use host trig.
+func exactStockUnaryFloatValue(op, arg string) string {
+	switch op {
+	case "Floor":
+		return "{ let _g_floor = " + arg + "; if _g_floor == 0.0 || !_g_floor.is_finite() { _g_floor } else { _g_floor.floor() } }"
+	case "Abs":
+		return "(" + arg + ").abs()"
+	case "Sqrt":
+		return "(" + arg + ").sqrt()"
+	}
 	return ""
 }

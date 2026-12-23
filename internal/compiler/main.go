@@ -629,6 +629,7 @@ type Compiler struct {
 	usesFloatExtrema     bool
 	floatProduction      bool
 	nativeStockRound     *preparedNativeStockRounding
+	nativeRetainedStockUnaryMath *preparedNativeRetainedStockUnaryMath
 
 	liveRecordTables       map[*types.Var]bool
 	closedRecordFieldTables map[*types.Var]bool
@@ -2996,6 +2997,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if code := e.emitOwnedEnvNilTest(n); code != "" {
 			return code
 		}
+		if code := e.emitStockSectionIdentity(n); code != "" {
+			return code
+		}
 		if code := e.retainedCallbackNilTest(n); code != "" {
 			return code
 		}
@@ -4025,7 +4029,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						e.checkSiblingTrapOrder(n.Args, "math.Floor arguments mix calls with potentially trapping operands")
 						e.markFloat()
 						e.c.usesFloor = true
-						return "{ let _g_floor = " + e.eval(n.Args[0], types.Typ[types.Float64]) + "; if _g_floor == 0.0 || !_g_floor.is_finite() { _g_floor } else { _g_floor.floor() } }"
+						return exactStockUnaryFloatValue("Floor", e.eval(n.Args[0], types.Typ[types.Float64]))
 					case "strconv.FormatFloat":
 						return e.emitFixedFloatString(n)
 					case "reflect.DeepEqual":
@@ -5468,6 +5472,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
 		if out := e.liveLogicalInputBind(n); out != "" { return out }
+		if code := e.defineStockSectionOuter(n); code != "" {
+			return code
+		}
 		if out := e.emitJSONV1OwnedPullInit(n); out != "" { return out }
 		if out := e.emitJSONV1NumberedInit(n); out != "" { return out }
 		if p := e.closedLocalCallableSlots; p != nil {

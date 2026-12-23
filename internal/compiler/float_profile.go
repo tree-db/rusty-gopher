@@ -111,12 +111,16 @@ func (c *Compiler) recordFloatProfile() {
 	}
 
 	if q := c.nativeStockTrig; q != nil {
-		for _, name := range []string{"Sin", "Cos", "Tan", "Sincos", "Asin", "Acos", "Atan", "Atan2"} {
+		for _, name := range []string{"Sin", "Cos", "Tan", "Sincos", "Asin", "Acos", "Atan", "Atan2", "Expm1", "Log1p", "Atanh", "Asinh", "Acosh"} {
 			if q.used[name] {
 				kind := "pinned Go split/large argument reduction"
 				switch name {
 				case "Asin", "Acos", "Atan", "Atan2":
 					kind = "pinned Go inverse trigonometric kernel"
+				case "Expm1", "Log1p", "Atanh":
+					kind = "pinned Go cancellation-stable kernel"
+				case "Asinh", "Acosh":
+					kind = "pinned Go inverse hyperbolic kernel with Log and Log1p"
 				}
 				adapters = append(adapters, "math."+name+" ("+kind+")")
 			}

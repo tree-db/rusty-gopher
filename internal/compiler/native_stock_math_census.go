@@ -13,6 +13,7 @@ type nativeStockMathBindingCensus struct {
 	direct, retained      int
 	constants             int
 	nativeDirect          int
+	modefulDirect         int
 	nativeRetained        int
 	first                 *ast.SelectorExpr
 	firstWhy              string
@@ -40,8 +41,8 @@ func (c *Compiler) describeNativeStockMathRefusal(order []*Package, at checkedSt
 					return ""
 				}
 				position := c.fs.PositionFor(q.first.Sel.Pos(), false)
-				return fmt.Sprintf("; exact math binding has %d uses (%d direct, %d function arguments, %d constants), %d direct native sites and %d prepared retained sites (not emitted); first missing owner at %d:%d: math.%s (%s); unresolved numerical providers: %s",
-					q.seen, q.direct, q.retained, q.constants, q.nativeDirect, q.nativeRetained, position.Line, position.Column,
+				return fmt.Sprintf("; exact math binding has %d uses (%d direct, %d function arguments, %d constants), %d direct native sites, %d command-mode direct sites prepared, and %d prepared retained sites (not emitted); first missing owner at %d:%d: math.%s (%s); unresolved numerical providers: %s",
+					q.seen, q.direct, q.retained, q.constants, q.nativeDirect, q.modefulDirect, q.nativeRetained, position.Line, position.Column,
 					q.first.Sel.Name, q.firstWhy, strings.Join(q.missing, ", "))
 			}
 		}
@@ -70,6 +71,7 @@ func (c *Compiler) nativeStockMathBindingUses(p *Package, file *ast.File, im *as
 	var retained *ordinaryRetainedStockFileSites
 	trig := c.prepareNativeStockTrig(stock)
 	round := c.prepareNativeStockRounding(stock)
+	unary := c.prepareNativeRetainedStockUnaryMath(stock)
 	if family := c.prepareNativeCommandRetainedNumericSource(p, stock); family != nil {
 		retained = family.prepareRetainedStockFileSites(c, p, file, im,
 			func(fn *types.Func, arity int) *ordinaryRetainedNativeFloat {
@@ -77,6 +79,9 @@ func (c *Compiler) nativeStockMathBindingUses(p *Package, file *ast.File, im *as
 					return provider
 				}
 				if provider := round.retainedFloat(c, fn, arity); provider != nil {
+					return provider
+				}
+				if provider := unary.retainedFloat(c, fn, arity); provider != nil {
 					return provider
 				}
 				if provider := newProvider.retainedLog(c, fn, arity); provider != nil {
@@ -156,6 +161,10 @@ func (c *Compiler) nativeStockMathBindingUses(p *Package, file *ast.File, im *as
 		if call := direct[sel]; call != nil {
 			out.direct++
 			_, newOp := newProvider.direct(c, p, call)
+			if exp.prepareExactDirect(c, p, call) != nil {
+				out.modefulDirect++
+				return true
+			}
 			if newOp != "" || e.floatPredicate(call) != "" || e.stockFloat64BitCast(call) != "" ||
 				nativeStockMathExistingDirect(fn) {
 				out.nativeDirect++
