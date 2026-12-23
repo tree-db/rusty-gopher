@@ -522,6 +522,8 @@ type Compiler struct {
 	readerAtRecords      map[*types.Named]bool
 	usesSubtests         bool
 	traceSubtestCompletions bool
+	externalOriginalUnitRequest string
+	externalOriginalUnit *externalOriginalUnitSelection
 	usesTestPackets      bool
 	usesSlice            bool
 	usesSlicesSort       bool
@@ -828,6 +830,15 @@ func Run() (exit int) {
 	src := f.String("source", ".", "Go module root")
 	tests := f.String("tests", "include", "include all selected tests (default), omit, explicitly select unit test files, named-unit, unit-examples, or examples (stdout examples only)")
 	traceSubtestCompletions := f.Bool("test-subtest-completion-trace", false, "enable opt-in successful-subtest receipts with --tests unit-examples")
+	var externalUnit string
+	externalUnitExplicit := false
+	f.Func("external-unit", "select exactly one original external Go unit after the complete --tests unit-examples load", func(s string) error {
+		if externalUnitExplicit || !token.IsIdentifier(s) || !strings.HasPrefix(s, "Test") || s == "TestMain" {
+			return fmt.Errorf("expected one original external Test function name")
+		}
+		externalUnit, externalUnitExplicit = s, true
+		return nil
+	})
 	var testFiles, exampleNames, omittedUnits, omittedExamples []string
 	f.Func("example-root", "select a registered stdout Example, repeat with --tests examples (default: all)", func(s string) error {
 		exampleNames = append(exampleNames, s)
@@ -929,6 +940,11 @@ func Run() (exit int) {
 	default:
 		fail("tests-mode", "expected include, omit, unit, named-unit, unit-examples, or examples")
 	}
+	if externalUnitExplicit && (*tests != unitExamplesMode || *selector == "" || *stockStdlib ||
+		entryFile != "" || *officialRundir != "" || *layout != "legacy" || *stdlibCalls ||
+		len(testFiles)+len(exampleNames)+len(omittedUnits)+len(omittedExamples) != 0) {
+		fail("test-selection", "--external-unit requires one local legacy package with --tests unit-examples and no other root selection")
+	}
 	if *traceSubtestCompletions && *tests != unitExamplesMode {
 		fail("test-subtest-completion-trace", "requires --tests unit-examples")
 	}
@@ -968,7 +984,7 @@ func Run() (exit int) {
 		}
 		c = loadOfficialRundir(*src, *officialRundir)
 	} else {
-		c = load(*src, *appendProfile, *selector, entryFile, *tests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits, omittedExamples, testFiles)
+		c = load(*src, *appendProfile, *selector, entryFile, *tests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits, omittedExamples, testFiles, externalUnit)
 	}
 	c.traceSubtestCompletions = *traceSubtestCompletions
 	c.http1Profile = *http1Profile
@@ -1005,7 +1021,11 @@ func Run() (exit int) {
 			!stockUnit && (*stockStdlib || (*tests != "omit" && *tests != unitExamplesMode) || len(omittedUnits)+len(omittedExamples) != 0) {
 			fail(closedPackageInitFeature, "requires an explicit local legacy-layout command or one original named stock unit")
 		}
-		c.planClosedPackageInitialization(*tests)
+		if c.externalOriginalUnit != nil {
+			c.planClosedExternalOriginalUnit(*tests, c.literalNumericProfile)
+		} else {
+			c.planClosedPackageInitialization(*tests)
+		}
 	} else if *layout == "legacy" && !*stockStdlib {
 		c.planClosedCommandBools(*tests)
 		if *tests == "omit" && *selector != "" && entryFile == "" && len(c.closedCommandBools) == 0 {
@@ -1050,7 +1070,7 @@ func in(root, p string) bool {
 	r, e := filepath.Rel(root, p)
 	return e == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator))
 }
-func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bool, stockDependencies []string, externalBenchmarks, pinTestByteInputs bool, exampleNames, omittedUnits, omittedExamples, testFiles []string) *Compiler {
+func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bool, stockDependencies []string, externalBenchmarks, pinTestByteInputs bool, exampleNames, omittedUnits, omittedExamples, testFiles []string, externalUnit ...string) *Compiler {
 	includeTests := tests != "omit"
 	root, e := filepath.Abs(src)
 	if e != nil {
@@ -1092,6 +1112,12 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		standard = newStockSelection(root, selector, stockDependencies)
 	}
 	c := &Compiler{root: root, entryFile: entry, workspaceOff: explicit, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}}
+	if len(externalUnit) > 1 {
+		fail("test-selection", "expected one external unit")
+	}
+	if len(externalUnit) == 1 {
+		c.externalOriginalUnitRequest = externalUnit[0]
+	}
 	if standard != nil {
 		c.stockArithmetic = standard.arithmetic()
 		c.stockPathReturnReuse = standard.want["path"]
@@ -6435,7 +6461,7 @@ func (c *Compiler) emit() {
 	var recordLedger []*recordInstance
 	var commandEntry string
 	var top strings.Builder
-	if c.closedPackageInit != nil && c.closedPackageInit.stockTestOnly {
+	if c.closedPackageInit != nil && (c.closedPackageInit.stockTestOnly || c.closedPackageInit.externalTestOnly) {
 		top.WriteString("#![cfg(test)]\n")
 	}
 	top.WriteString("#![allow(dead_code, unused_parens, unused_labels, non_snake_case, non_upper_case_globals, unreachable_code)]\npub mod go_string;\n")
@@ -7018,7 +7044,7 @@ func (c *Compiler) emit() {
 		}
 		c.files["src/go_byte_prefix_bounds.rs"] = []byte(runtime)
 	}
-	if c.closedPackageInit != nil && c.closedPackageInit.stockTestOnly {
+	if c.closedPackageInit != nil && (c.closedPackageInit.stockTestOnly || c.closedPackageInit.externalTestOnly) {
 		c.emitClosedPackageInitialization(&top)
 	}
 	if commandEntry != "" {

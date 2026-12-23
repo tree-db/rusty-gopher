@@ -57,6 +57,7 @@ type closedPackageInitPlan struct {
 	literalInits        map[*Package]*ast.FuncDecl
 	terminalStringPanic bool
 	stockTestOnly       bool
+	externalTestOnly    bool
 	testFixtures        map[*types.Var]bool
 	units               []closedPackageInitUnit
 	globals             map[*types.Var]bool

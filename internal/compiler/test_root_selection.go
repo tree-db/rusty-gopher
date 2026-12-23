@@ -34,7 +34,13 @@ type testRootSelection struct {
 // available to existing commands without --omit-example-root.
 func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exampleNames, omitUnitNames, omitExampleNames []string, listed map[string]GoPackage) {
 	c.unitExamplesSelection = mode == unitExamplesMode
-	rootOnly := len(omitExampleNames) != 0
+	externalName := c.externalOriginalUnitRequest
+	if externalName != "" && (mode != unitExamplesMode || primary == nil || external == nil ||
+		len(exampleNames)+len(omitUnitNames)+len(omitExampleNames) != 0) {
+		fail("test-selection", "exact external unit needs the complete original module test graph")
+	}
+	rootOnly := len(omitExampleNames) != 0 || externalName != ""
+	var chosen *ast.FuncDecl
 	requested := make(map[string]bool, len(exampleNames))
 	selected := map[string]bool{}
 	for _, name := range exampleNames {
@@ -50,7 +56,7 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 		}
 		omitUnits[name] = true
 	}
-	if len(omitUnits) != 0 {
+	if len(omitUnits) != 0 || externalName != "" {
 		c.omittedUnitHarness = nativeGoTestHarnessPackages(listed)
 		if rootOnly {
 			// Combined selection preserves only the exact aliases originally
@@ -103,6 +109,21 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 						row.Reason = "fuzz target and its seed runs excluded by --tests " + mode
 					}
 				case "unit":
+					if externalName != "" {
+						if !goTestSyntax(r.decl, "T") || r.decl.Body == nil {
+							c.bad(r.decl.Pos(), "test-selection", "cannot select or omit a nonstandard Go unit declaration")
+						}
+						if p == external && r.Name == externalName {
+							if chosen != nil {
+								c.bad(r.decl.Pos(), "test-selection", "ambiguous external original unit: "+externalName)
+							}
+							chosen = r.decl
+						} else {
+							row.Selected = false
+							row.Reason = "original unit not selected by --external-unit"
+						}
+						break
+					}
 					if mode == stdoutExamplesMode || omitUnits[r.Name] {
 						if !goTestSyntax(r.decl, "T") || r.decl.Body == nil {
 							c.bad(r.decl.Pos(), "test-selection", "cannot omit a nonstandard Go unit declaration")
@@ -128,6 +149,11 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 						}
 					}
 				case "example":
+					if externalName != "" {
+						row.Selected = false
+						row.Reason = "original stdout Example is outside --external-unit"
+						break
+					}
 					if mode == namedStockUnitMode {
 						c.bad(r.decl.Pos(), "named-test-build", "named-unit selects original units, not runnable stdout examples")
 					}
@@ -156,6 +182,16 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 					retained++
 				} else {
 					omittedDecls[r.decl] = true
+					if externalName != "" {
+						ast.Inspect(r.decl, func(n ast.Node) bool {
+							if id, _ := n.(*ast.Ident); id != nil {
+								if alias, _ := p.Info.Uses[id].(*types.PkgName); alias != nil {
+									c.omittedUnitHarnessBindings[alias] = true
+								}
+							}
+							return true
+						})
+					}
 					if r.Kind == "benchmark" {
 						benchmarkDecls[r.decl] = true
 					}
@@ -180,6 +216,15 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 	for _, name := range omitExampleNames {
 		if !foundExamples[name] {
 			fail("test-selection", "not a runnable stdout Example in selected package: "+name)
+		}
+	}
+	if externalName != "" {
+		if chosen == nil || retained != 1 {
+			fail("test-selection", "not exactly one registered original external Go unit: "+externalName)
+		}
+		c.externalOriginalUnit = &externalOriginalUnitSelection{
+			name: externalName, decl: chosen, primary: primary, external: external,
+			typedGraphs: map[*Package]externalOriginalTestGraph{},
 		}
 	}
 	if retained == 0 {
@@ -295,7 +340,13 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 			if p == nil {
 				continue
 			}
+			if externalName != "" {
+				c.preserveExternalOriginalTypeGraph(p)
+			}
 			for _, f := range p.Files {
+				if externalName != "" && !c.externalOriginalTestFile(f) {
+					continue
+				}
 				kept := f.Decls[:0]
 				for _, d := range f.Decls {
 					if fn, ok := d.(*ast.FuncDecl); droppedGraph[d] || ok && omittedDecls[fn] {
@@ -315,6 +366,9 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 		}
 		return a.Line < b.Line
 	})
+	if externalName != "" {
+		mode = "external-unit"
+	}
 	data, err := json.MarshalIndent(struct {
 		Schema                string                   `json:"schema"`
 		Mode                  string                   `json:"mode"`
@@ -328,7 +382,8 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 		DormantExampleImports []dormantExampleImport   `json:"dormant_example_imports,omitempty"`
 		OmittedFixtureGraph   []benchmarkFixtureDecl   `json:"omitted_benchmark_fixture_graph,omitempty"`
 		ClosedExampleFixtures []benchmarkFixtureDecl   `json:"omitted_closed_example_fixtures,omitempty"`
-	}{"go2rust-test-selection/v1", mode, rootOnly, primary.ImportPath, roots, droppedHelpers, droppedExampleHelpers, droppedUnitHelpers, droppedImports, dormantExampleImports, graphReceipt, exampleFixtures}, "", "  ")
+		ExternalUnit          string                   `json:"external_unit,omitempty"`
+	}{"go2rust-test-selection/v1", mode, rootOnly, primary.ImportPath, roots, droppedHelpers, droppedExampleHelpers, droppedUnitHelpers, droppedImports, dormantExampleImports, graphReceipt, exampleFixtures, externalName}, "", "  ")
 	if err != nil {
 		fail("test-selection", err.Error())
 	}

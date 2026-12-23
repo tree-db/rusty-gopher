@@ -1,0 +1,173 @@
+name: GoJQ original external unit
+
+on:
+  pull_request:
+    branches: [main, 'coverage/gojq-retained-callback-options']
+    paths:
+      - '.github/workflows/gojq-retained-original-unit.yml'
+      - '.github/actions/toolchain/**'
+      - 'internal/compiler/**'
+      - 'go.mod'
+      - 'go.sum'
+      - 'scripts/verify/scanner/verify.py'
+      - 'scripts/verify/verify-gbe-original-builtins.py'
+      - 'scripts/verify/verify-gojq-numbered-int64.py'
+      - 'scripts/verify/verify-gojq-original-external-unit.py'
+      - 'scripts/verify/verify-retained-callback-options.py'
+      - 'scripts/verify/verify-stock-big-int.py'
+      - 'scripts/verify/verify-stock-immediate-fresh-receiver.py'
+      - 'scripts/verify/verify-stock-slices-index.py'
+      - 'scripts/verify/verify-stock-sort-search.py'
+      - 'scripts/verify/verify-zero-channel.py'
+
+permissions:
+  contents: read
+
+jobs:
+  original:
+    name: Optional / unchanged GoJQ external unit
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'coverage/gojq-retained-original-unit' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Check out the entire immutable original GoJQ module
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: itchyny/gojq
+          ref: f4c2cfe4c7ef54436cc791250bc66cf33dc44c7b
+          path: .ci-inputs/gojq-original-external-unit
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Build this synthetic candidate's compiler once
+        shell: bash
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          GOENV=off GOFLAGS='' GOWORK=off CGO_ENABLED=0 GOTOOLCHAIN=local \
+            go build -p 1 -mod=readonly -trimpath -buildvcs=false \
+            -o "$RUNNER_TEMP/gojq-external-unit-compiler" .
+      - name: Prepare only the original locked Go module imports
+        shell: bash
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          umask 077
+          upstream="$GITHUB_WORKSPACE/.ci-inputs/gojq-original-external-unit"
+          seed="$(mktemp -d "$RUNNER_TEMP/gojq-unit-go-deps.XXXXXX")"
+          trap 'rm -rf -- "$seed"' EXIT
+          pin=f4c2cfe4c7ef54436cc791250bc66cf33dc44c7b
+          export GIT_NO_REPLACE_OBJECTS=1 GIT_NO_LAZY_FETCH=1 GIT_OPTIONAL_LOCKS=0
+          [[ "$(git -C "$upstream" rev-parse --verify HEAD)" == "$pin" ]]
+          git -C "$upstream" cat-file blob "$pin:go.mod" >"$seed/go.mod"
+          git -C "$upstream" cat-file blob "$pin:go.sum" >"$seed/go.sum"
+          cd -- "$seed"
+          sha256sum --strict --check <<'MODSUM'
+          568a908f2d2d1a37c4869c37d5f32e65b86cbea5490404d95f966732ca71a144  go.mod
+          37c9d29cb971356add5513dbf2dbeaa7101846b40c65cf6f3a401d65c4b19282  go.sum
+          MODSUM
+          export GOMODCACHE="$RUNNER_TEMP/gojq-external-unit-modcache" GOCACHE="$seed/gocache"
+          export GOENV=off GOFLAGS='' GOWORK=off GOTOOLCHAIN=local GOTELEMETRY=off GOVCS='*:off'
+          export GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GONOSUMDB='' GOPRIVATE='' GONOPROXY=''
+          mkdir -m 700 -- "$GOMODCACHE"
+          go mod download all
+          GOPROXY=off GOSUMDB=off go mod verify
+          sha256sum --strict --check <<'MODSUM'
+          568a908f2d2d1a37c4869c37d5f32e65b86cbea5490404d95f966732ca71a144  go.mod
+          37c9d29cb971356add5513dbf2dbeaa7101846b40c65cf6f3a401d65c4b19282  go.sum
+          MODSUM
+      - name: Run the exact original external unit in native Go and generated Rust
+        id: original
+        shell: bash
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$(mktemp -d "$RUNNER_TEMP/gojq-unit-outer.XXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          out="$RUNNER_TEMP/gojq-external-unit-evidence"
+          mkdir -- "$out" "$work/crates"
+          rev="$(git --no-replace-objects rev-parse HEAD)"
+          compiler="$RUNNER_TEMP/gojq-external-unit-compiler"
+          upstream="$GITHUB_WORKSPACE/.ci-inputs/gojq-original-external-unit"
+          [[ "$rev" == "$GITHUB_SHA" && -d scripts/verify/scanner &&
+             ! -L scripts && ! -L scripts/verify && ! -L scripts/verify/scanner ]]
+          [[ -f "$compiler" && ! -L "$compiler" && -x "$compiler" && "$(stat -c '%h' -- "$compiler")" = 1 ]]
+          cat >"$out/HELPERS.sha256" <<'PINS'
+          b11bfcb1819aac5b36de978c66e170a36e440aa20dd5c89a6f044c8c1f4159da  scripts/verify/scanner/verify.py
+          7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
+          bdd17f761e25d12c3bc9305d9b29dd8c783c88fd0a259525da318998d1a9a125  scripts/verify/verify-gojq-numbered-int64.py
+          5fe5e6f9438d4380202ccea5ebb035bb75911d62c7405aec3f6584c12951c2e4  scripts/verify/verify-gojq-original-external-unit.py
+          c3176755b7ecb2e5b7592dee6f4404761cc18a72b1174e18ccda3913aac75637  scripts/verify/verify-retained-callback-options.py
+          a32b532946d3f9203878032542d6d01858ec6d1e6c8b5bdd765e30cc491e93a2  scripts/verify/verify-stock-big-int.py
+          9507669c772c0201b00a08506b61579b58c9701664a4c416ebbed833394a5889  scripts/verify/verify-stock-immediate-fresh-receiver.py
+          74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
+          2a00d6fd6b76085a65db38eb0305f47b6d1f4d02a9bbcc8202d5282a437cb8f0  scripts/verify/verify-stock-sort-search.py
+          e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
+          PINS
+          while read -r sha file; do
+            [[ "$sha" =~ ^[a-f0-9]{64}$ && -f "$file" && ! -L "$file" && "$(stat -c '%h' -- "$file")" = 1 ]]
+            [[ "$(git hash-object --no-filters -- "$file")" == "$(git --no-replace-objects rev-parse --verify "$rev:$file")" ]]
+          done <"$out/HELPERS.sha256"
+          sha256sum --strict --check "$out/HELPERS.sha256"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\nscope=GoJQ original TestWithFunctionDuplicateName only\n' \
+            "$rev" "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" \
+            "$(sha256sum -- "$compiler" | cut -d ' ' -f 1)" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
+            >"$out/PROVENANCE.txt"
+          # The sole admitted Rust provider lock has exactly these four raw
+          # crates. Do not block the original Go/translator result if any
+          # registry file is unavailable; a build needing it then refuses.
+          while read -r folder name sha; do
+            crate="$work/crates/$folder.crate"
+            if curl --proto '=https' --tlsv1.2 --connect-timeout 7 --max-time 12 \
+                --max-filesize 262144 --fail --silent --show-error --output "$crate" \
+                -- "https://static.crates.io/crates/$name/$folder.crate" 2>/dev/null &&
+               printf '%s  %s\n' "$sha" "$crate" | sha256sum --status --strict --check; then
+              printf '%s %s authenticated\n' "$folder" "$sha" >>"$out/optional-crate-acquisition.txt"
+            else
+              rm -f -- "$crate"
+              printf '%s %s unavailable\n' "$folder" "$sha" >>"$out/optional-crate-acquisition.txt"
+            fi
+          done <<'CRATES'
+          autocfg-1.5.0 autocfg c08606f8c3cbf4ce6ec8e28fb0014a2c086708fe954eaa885384a6165172e7e8
+          num-bigint-0.4.6 num-bigint a5e44f723f1133c9deac646763579fdb3ac745e418f2a7af9cd0c431da1f20b9
+          num-integer-0.1.46 num-integer 7969661fd2958a5cb096e56c8e1ad0444ac2bbcd0061bd28660485a44879858f
+          num-traits-0.2.19 num-traits 071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841
+          CRATES
+          status=0
+          timeout --signal=TERM --kill-after=5s 390s python3 -IB scripts/verify/verify-gojq-original-external-unit.py \
+            --compiler "$compiler" --original-checkout "$upstream" \
+            --module-cache "$RUNNER_TEMP/gojq-external-unit-modcache" --crate-archives "$work/crates" \
+            --evidence "$out/replay" >"$work/stdout" 2>"$work/stderr" || status=$?
+          printf '%s\n' "$status" >"$out/verifier.exit-status"
+          for stream in stdout stderr; do
+            file="$work/$stream"
+            if [[ -f "$file" && ! -L "$file" && "$(stat -c '%h' -- "$file")" = 1 &&
+                  "$(stat -c '%s' -- "$file")" -le 65536 ]]; then
+              cp -- "$file" "$out/verifier.$stream"
+              if [[ "$stream" == stdout ]]; then tail -c 12000 -- "$file"; else tail -c 12000 -- "$file" >&2; fi
+            else
+              printf '%s\n' "Verifier $stream excluded by bounded custody." >>"$out/omitted-streams.txt"
+              if (( status == 0 )); then status=1; fi
+            fi
+          done
+          [[ -z "$(find -P "$out" -xdev ! -type f ! -type d -print -quit)" &&
+             -z "$(find -P "$out" -xdev -type f ! -links 1 -print -quit)" &&
+             -z "$(find -P "$out" -xdev -type f -size +4M -print -quit)" &&
+             "$(du -sb "$out" | cut -f1)" -le 23068672 &&
+             "$(find -P "$out" -xdev -type f | wc -l)" -le 352 ]]
+          (cd -- "$out"; find -P . -xdev -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z |
+            xargs -0r sha256sum > SHA256SUMS; sha256sum --strict --check SHA256SUMS)
+          printf 'retained=1\n' >>"$GITHUB_OUTPUT"
+          exit "$status"
+      - name: Retain bounded original-only receipts and frozen mapped Rust
+        if: ${{ !cancelled() && (steps.original.outcome == 'success' || steps.original.outcome == 'failure') && format('{0}', steps.original.outputs.retained) == '1' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: original-gojq-external-unit-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/gojq-external-unit-evidence/
+          retention-days: 10
+          if-no-files-found: error
