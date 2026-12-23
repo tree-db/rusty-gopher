@@ -285,6 +285,12 @@ type Compiler struct {
 	legacyRandReadOrder     bool
 	legacyRandUint64Order   bool
 	usedLegacyRandUint64    bool
+	legacyRandInt31Order    bool
+	usedLegacyRandInt31       bool
+	usedLegacyRandSource      bool
+	legacyRandSourceFunctions map[*types.Func]*legacyRandSourceFormal
+	legacyRandSourceDecls     map[*ast.AssignStmt]*legacyRandSourceFormal
+	legacyRandSourceCalls     map[*ast.CallExpr]legacyRandSourceCall
 	sharpDiagnosticOrder     bool
 	literalTestByteOrder     bool
 	standardMathPredicates   bool
@@ -578,6 +584,10 @@ type Compiler struct {
 	usesExamplePipe bool
 	usesExampleSectionReaderSeek bool
 	usesArrayFields      bool
+	fixedFloatRowFuncs   map[*types.Func]*fixedFloatRowFormal
+	fixedFloatRowParams  map[*types.Var]*fixedFloatRowFormal
+	fixedFloatRowSites   map[*ast.CallExpr]fixedFloatRowSite
+	usesFixedFloatRows   bool
 	usesByteSliceRecords bool
 	usesFormatInt10      bool
 	usesDecimalAppendInt bool
@@ -1660,7 +1670,10 @@ type Emitter struct {
 	skipPanicOrder   bool
 	ownedBuffers     map[*types.Var]bool
 	ownedBufferCalls map[*ast.CallExpr]ownedBufferCall
-	arraySlots       map[*types.Var]bool
+	arraySlots                map[*types.Var]bool
+	fixedFloatMatrixBody       *ast.BlockStmt
+	fixedFloatMatrixSignature  *types.Signature
+	fixedFloatMatrixIndices    map[*types.Var]bool
 	localEmptyRecords *localEmptyRecordArrays
 	ownedLexicalRecords *lexicalOwnedRecordPlan
 	lexicalIntegerTypes map[*types.Named]bool
@@ -1880,6 +1893,10 @@ func (e Emitter) arrayType(t types.Type, n ast.Node) *types.Array {
 		if fixedIntArrayRank(a) > 1 {
 			return a
 		}
+		if _, row := fixedFloatMatrix(a); row != nil {
+			e.markFloat()
+			return a
+		}
 		if e.plainNamedValueRecord(a.Elem()) {
 			e.c.usesValueRecordPaths = true
 		} else {
@@ -1899,6 +1916,9 @@ func (e Emitter) zero(t types.Type, n ast.Node) string {
 		}
 		if fixedIntArrayRank(a) > 1 {
 			return "std::array::from_fn(|_| " + e.zero(a.Elem(), n) + ")"
+		}
+		if _, row := fixedFloatMatrix(a); row != nil {
+			return "std::array::from_fn(|_| " + e.zero(row, n) + ")"
 		}
 		return "std::array::from_fn(|_| Default::default())"
 	}
@@ -2217,7 +2237,13 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 		t := ""
 		if a := e.arrayType(ft, f.Type); a != nil {
 			e.c.usesSlice, e.c.usesArrayFields = true, true
-			t = fmt.Sprintf("crate::go_slice::ArrayField<%s, %d>", e.basic(a.Elem(), f.Type), a.Len())
+			var elem string
+			if _, row := fixedFloatMatrix(a); row != nil {
+				elem = e.valueType(row, f.Type)
+			} else {
+				elem = e.basic(a.Elem(), f.Type)
+			}
+			t = fmt.Sprintf("crate::go_slice::ArrayField<%s, %d>", elem, a.Len())
 		} else {
 			t = e.valueType(ft, f.Type)
 		}
@@ -2543,6 +2569,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if code, ok := e.staticIntTableRead(n); ok {
 			return code
+		}
+		if value, pos, ok := e.floatRowIndex(n); ok {
+			return fmt.Sprintf("%s.get(%d)", value, pos)
 		}
 		if s := e.arrayFieldSelector(n.X); s != nil {
 			return e.arrayFieldIndex(s, n.Index, nil)
@@ -4456,6 +4485,10 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = "generic mutable records"
 		case e.c.legacyRandReadOrder || e.c.legacyRandUint64Order:
 			guardedBuiltinGraph = legacyRandWideFeature
+		case e.c.legacyRandInt31Order:
+			guardedBuiltinGraph = legacyRandInt31Feature
+		case len(e.c.legacyRandSourceCalls) != 0:
+			guardedBuiltinGraph = legacyRandOwnedSourceFeature
 		case e.c.branchGenericOrder:
 			guardedBuiltinGraph = "parametric selectors"
 		case e.c.nativeByteTrimOrder:
@@ -4646,6 +4679,16 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 					continue
 				}
 			}
+			if source := e.emitLegacyRandSourceArgument(n, i); source != "" {
+				args = append(args, source)
+				continue
+			}
+			if i == 0 {
+				if row := e.emitFixedFloatRowArgument(n); row != "" {
+					args = append(args, row)
+					continue
+				}
+			}
 			args = append(args, e.evalDirectTableArg(n, i, want))
 		}
 		result := e.ordinaryDirectCallee(n) + "(" + strings.Join(args, ", ") + ")"
@@ -4754,6 +4797,12 @@ func (e Emitter) tupleValues(list []ast.Expr, want []types.Type, n ast.Node) str
 	return "(" + strings.Join(out, ", ") + ")"
 }
 func (e Emitter) parallel(n *ast.AssignStmt) string {
+	if code := e.parallelFixedFloatRowCells(n); code != "" {
+		return code
+	}
+	if code := e.parallelFixedMatrixOwnerFields(n); code != "" {
+		return code
+	}
 	if out, ok := e.parallelPointerFields(n); ok {
 		return out
 	}
@@ -5418,6 +5467,20 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if p, path, ok := e.pointerPlace(n.Lhs[0]); ok {
 			return e.pointerAssign(n, p, path)
 		}
+		if ix, ok := ast.Unparen(n.Lhs[0]).(*ast.IndexExpr); ok {
+			if name, pos, row := e.floatRowIndex(ix); row {
+				if n.Tok != token.ASSIGN || e.goOperandOrder(n.Rhs[0]).call {
+					e.reject(n, "fixed float row cells require simple call-free stores")
+				}
+				return fmt.Sprintf("%s.set(%d, %s);\n", name, pos, e.eval(n.Rhs[0], types.Typ[types.Float64]))
+			}
+		}
+		if matrix := e.fixedFloatMatrixStoreSite(n); matrix != nil {
+			return e.emitFixedFloatMatrixStore(n, matrix)
+		}
+		if f, ix, owner := e.localFixedMatrixFieldElement(n.Lhs[0]); owner != nil && n.Tok == token.ASSIGN {
+			return e.arrayFieldIndex(f, ix.Index, n.Rhs[0])
+		}
 		if x, ok := ast.Unparen(n.Lhs[0]).(*ast.IndexExpr); ok {
 			// Evaluate the target operands and RHS before committing the
 			// store; the final bounds check is not an evaluated sibling.
@@ -5471,6 +5534,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 			e0 := e.p.Info
 			if e.arrayType(e0.TypeOf(x.X), x) != nil {
 				if n.Tok != token.ASSIGN {
+					if code := e.constantFloatArrayCompound(n, x); code != "" {
+						return code
+					}
 					if plan, ok := e.c.localUnsignedUpdates[n]; ok {
 						return e.localUnsignedArrayUpdate(n, plan)
 					}
@@ -6223,6 +6289,15 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 				args = append(args, name(v.Name())+": "+rust)
 				continue
 			}
+			if q := e.c.legacyRandSourceFunctions[fn]; q != nil && q.formal == v {
+				args = append(args, e.c.readableName(v,v.Name())+": crate::go_legacy_rand::Seeded")
+				continue
+			}
+			if q := e.c.fixedFloatRowFuncs[fn]; q != nil && q.param == v {
+				e.c.usesSlice, e.c.usesArrayFields, e.c.usesFixedFloatRows = true, true, true
+				args = append(args, fmt.Sprintf("%s: crate::go_slice::FloatArrayRow<%d>", e.c.readableName(v,v.Name()), q.width))
+				continue
+			}
 			paramType := v.Type()
 			if plan := e.c.stockExternalUnit; plan != nil && plan.pkg == e.p && plan.formal == v {
 				paramType = plan.concrete
@@ -6274,6 +6349,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		prefix = "pub(crate) fn "
 	}
 	if e.c.rustLayout != nil && !fn.Exported() && !(e.p.Name == "main" && f.Name.Name == "main") { prefix = "pub(super) fn " }
+	if e.c.legacyRandSourceFunctions[fn] != nil || e.c.fixedFloatRowFuncs[fn] != nil {
+		prefix = "pub(crate) fn "
+	}
 	if e.mutableScalarFieldEmission && f.Doc != nil {
 		for _, comment := range f.Doc.List {
 			if comment.Text == "//go:noinline" {
@@ -6295,6 +6373,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.checkIOOwnershipStores(f.Body)
 	e.checkedPointerValueMethods = e.c.pointerValueMethodOrderGraph && (!e.test || e.c.closedStockTestOnly()) && e.genericName == ""
 	e.collectValueArrayNewHandles(f.Body, sig)
+	e.fixedFloatMatrixBody, e.fixedFloatMatrixSignature = f.Body, sig
 	e.checkMapOrder(f.Body)
 	e.checkDefaultIntPackageOperands(f.Body)
 	e.pathDotReturn, e.pathDotParam = e.planPathDotReturn(f, fn, sig)
@@ -6473,6 +6552,7 @@ func (c *Compiler) emit() {
 	c.collectFloatPredicateOrder()
 	if c.nativeRandom == nil { c.collectNativePCG() }
 	c.collectNativeLegacyRand()
+	c.collectFixedFloatRows()
 	c.collectWrappedErrorOrder()
 	c.collectDefaultFloatPrints()
 	c.collectPlainSlicePrints()
@@ -6913,7 +6993,9 @@ func (c *Compiler) emit() {
 						if c.rustLayout != nil && !d.Name.IsExported() && !(p.Name == "main" && d.Name.Name == "main") {
 							privateNames = append(privateNames, symbol)
 						} else if c.testHelpers[p.Info.Defs[d.Name].(*types.Func)] != nil || e.c.privateRecordSignature(p.Info.Defs[d.Name].Type().(*types.Signature)) ||
-						c.statefulCounterGraph() && c.counterFactories.factories[d] != nil {
+						c.statefulCounterGraph() && c.counterFactories.factories[d] != nil ||
+							c.legacyRandSourceFunctions[p.Info.Defs[d.Name].(*types.Func)] != nil ||
+							c.fixedFloatRowFuncs[p.Info.Defs[d.Name].(*types.Func)] != nil {
 							internalNames = append(internalNames, symbol)
 						} else {
 							names = append(names, symbol)
@@ -7707,6 +7789,9 @@ func (c *Compiler) emit() {
 		}
 		if c.usesArrayFields {
 			ts += arrayFieldRuntime
+		}
+		if c.usesFixedFloatRows {
+			ts += fixedFloatRowRustRuntime
 		}
 		if c.usesArrayPtr {
 			ts += arrayPointerRuntime
