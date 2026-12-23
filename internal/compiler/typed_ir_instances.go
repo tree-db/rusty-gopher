@@ -331,11 +331,16 @@ func(s *typedIRSubstitution) substitute(t types.Type)(types.Type,error) {
 		}
 		if same {return x,nil};return types.NewStruct(fields,tags),nil
 	case *types.Signature:
-		for _,params:=range []*types.TypeParamList{x.TypeParams(),x.RecvTypeParams()} {
-			for i:=0;i<typedIRParamLen(params);i++ {
-				if s.bindings[params.At(i)]==nil {
-					return nil,fmt.Errorf("unbound signature type parameter %s",params.At(i).Obj().Name())
-				}
+		// A selected method's checked signature can keep its
+		// declaration's RecvTypeParams as provenance even when the
+		// actual receiver, parameters and results are already concrete.
+		// Require genuine function type parameters; validate the
+		// receiver/tuples structurally below. Any live unbound
+		// receiver parameter still fails Type(*types.TypeParam).
+		params:=x.TypeParams()
+		for i:=0;i<typedIRParamLen(params);i++ {
+			if s.bindings[params.At(i)]==nil {
+				return nil,fmt.Errorf("unbound signature type parameter %s",params.At(i).Obj().Name())
 			}
 		}
 		r,err:=s.varType(x.Recv());if err!=nil {return nil,err}

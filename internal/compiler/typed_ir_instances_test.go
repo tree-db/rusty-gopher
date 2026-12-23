@@ -281,3 +281,46 @@ func main(){println(Apply(Callback(func(x int)int{return x+1}),8))}
 	}
 	if !found{t.Fatal("actual function-constrained parameter not lowered as typed indirect callable")}
 }
+
+// go/types retains original receiver binders on checked method value
+// and method expression signatures. A concrete local callable has no
+// free type parameter simply because that provenance is still present.
+func TestTypedIRConcreteSelectedMethodLocalSignature(t *testing.T) {
+	p:=typedIRInstanceTestPackage(t,`package main
+type Vessel[T any] struct { Value T }
+func (v Vessel[T]) Read() T {return v.Value}
+func (v *Vessel[T]) Write(x T){v.Value=x}
+func main(){
+ v:=Vessel[int]{Value:1}
+ read,write:=v.Read,v.Write
+ expr:=Vessel[int].Read
+ write(2)
+ println(read(),expr(v))
+}
+`)
+	main:=typedIRNamedFunction(t,p,"main")
+	q,err:=buildTypedIRInstanceGraph([]*Package{p},[]typedIRRoot{{Func:main}})
+	if err!=nil{t.Fatal(err)}
+	instance:=typedIRInstanceByArgs(t,q,main)
+	names:=map[string]bool{}
+	provenance:=false
+	for n:=range ast.Preorder(instance.Decl.Body){
+		id,ok:=n.(*ast.Ident);if !ok{continue}
+		v,_:=p.Info.Defs[id].(*types.Var)
+		if v==nil{continue}
+		sig,ok:=v.Type().Underlying().(*types.Signature);if !ok{continue}
+		if typedIRParamLen(sig.RecvTypeParams())!=0{provenance=true}
+		actual,err:=q.ActualType(instance.ID,v.Type());if err!=nil{t.Fatal(err)}
+		concrete,ok:=actual.Underlying().(*types.Signature)
+		if !ok||typedIRParamLen(concrete.TypeParams())!=0||typedIRParamLen(concrete.RecvTypeParams())!=0{
+			t.Fatal("actual selected callable retained a free signature binder")
+		}
+		if !types.Identical(concrete,sig){
+			t.Fatalf("actual selected callable signature changed: %s vs %s",concrete,sig)
+		}
+		names[v.Name()]=true
+	}
+	if !provenance||len(names)!=3||!names["read"]||!names["write"]||!names["expr"]{
+		t.Fatalf("actual selected callable provenance witness incomplete: %v, %v",provenance,names)
+	}
+}
