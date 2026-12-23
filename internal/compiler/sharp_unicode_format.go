@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/constant"
 	"go/types"
+	"strings"
 )
 
 // Only exact builtin integer implementations reach fmtUnicode. A named
@@ -41,7 +42,8 @@ func totalByteErrorText(c *Compiler, p *Package, x ast.Expr, recv *types.Var) bo
 		if text[i] != '%' {
 			continue
 		}
-		d, issue := readFormatDirective(text, i+1, false)
+		start := i + 1
+		d, issue := readFormatDirective(text, start, false)
 		if issue != "" {
 			return false
 		}
@@ -50,7 +52,9 @@ func totalByteErrorText(c *Compiler, p *Package, x ast.Expr, recv *types.Var) bo
 			continue
 		}
 		if d.verb != 'U' {
-			return false
+			if !c.wallCalendarUTCProfile || !plainStockByteRuneDirective(d, start, p.Info.TypeOf(arg)) {
+				return false
+			}
 		}
 		count++
 	}
@@ -84,3 +88,14 @@ pub(crate) fn as_byte(err: &GoError, tag: u32) -> Option<u8> {
     as_int(err, tag).map(|v| v as u8)
 }
 `
+
+
+func plainStockByteRuneDirective(d formatDirective, start int, typ types.Type) bool {
+	return d.end == start && !d.sharp && (d.verb == 'c' || d.verb == 'q') &&
+		types.Identical(typ, types.Typ[types.Byte])
+}
+
+func plainByteRuneQuoteRuntime() string {
+	body := strings.ReplaceAll("\n"+runeQuoteWordRuntime, "\n            ", "\n    ")
+	return "\npub(crate) fn append_plain_byte_rune_quote(out: &mut Vec<u8>, byte: u8) {\n    let word = i32::from(byte);" + body + "}\n"
+}

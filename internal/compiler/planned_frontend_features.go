@@ -217,6 +217,14 @@ var plannedFrontendFeatures = [...]plannedFrontendFeature{
 		},
 	},
 	{
+		label:        "scoped lexical control or closed wall calendar fixtures",
+		checks:       plannedByteCapacity,
+		capacityRank: 27,
+		active: func(c *Compiler, _ plannedFrontendCheck, _ *Package) bool {
+			return c.usesScopedLocalControl || c.usesWallCalendarFixtures || c.wallStockFlow != nil
+		},
+	},
+	{
 		label:        "closed fixed-zone calendar",
 		checks:       plannedByteCapacity,
 		capacityRank: 28,

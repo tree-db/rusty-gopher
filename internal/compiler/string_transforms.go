@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/types"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"unicode"
 )
 
@@ -116,7 +118,11 @@ func (e Emitter) emitStringTransform(n *ast.CallExpr, op stringTransform) string
 // This helper is also called by the named reachability preflight, before
 // closedPackageInit is published.
 func (c *Compiler) closedStockReplaceAllCall(p *Package, n *ast.CallExpr) bool {
-	if !c.namedStockTestMode || !c.stockStringByte || len(n.Args) != 3 || n.Ellipsis.IsValid() {
+	return c.namedStockTestMode && c.exactStockReplaceAllCall(p, n)
+}
+
+func (c *Compiler) exactStockReplaceAllCall(p *Package, n *ast.CallExpr) bool {
+	if !c.stockStringByte || len(n.Args) != 3 || n.Ellipsis.IsValid() {
 		return false
 	}
 	fn := c.standardImportedFunc(p, n)
@@ -138,15 +144,67 @@ func (c *Compiler) closedStockReplaceAllCall(p *Package, n *ast.CallExpr) bool {
 	return true
 }
 
+// For this caller, only an exact bounded constant Repeat may be folded.
+// Its Go byte contents are known and both of its arguments are constants;
+// nothing in the surrounding ReplaceAll operands is folded or reordered.
+func (e Emitter) wallReplaceAllNeedle(x ast.Expr) (string, bool) {
+	n, ok := ast.Unparen(x).(*ast.CallExpr)
+	if !ok || n.Ellipsis.IsValid() || len(n.Args) != 2 {
+		return "", false
+	}
+	fn := e.c.standardImportedFunc(e.p, n)
+	if fn == nil || fn.Pkg().Path() != "strings" || fn.Name() != "Repeat" ||
+		fn.Pkg().Scope().Lookup("Repeat") != fn {
+		return "", false
+	}
+	sig := fn.Type().(*types.Signature)
+	str, integer := types.Typ[types.String], types.Typ[types.Int]
+	if sig.Recv() != nil || sig.Variadic() || sig.TypeParams().Len() != 0 ||
+		!sameWallStockTuple(sig.Params(), []types.Type{str, integer}) ||
+		!sameWallStockTuple(sig.Results(), []types.Type{str}) {
+		return "", false
+	}
+	value := e.p.Info.Types[ast.Unparen(n.Args[0])].Value
+	times := e.p.Info.Types[ast.Unparen(n.Args[1])].Value
+	if value == nil || value.Kind() != constant.String || times == nil || times.Kind() != constant.Int {
+		return "", false
+	}
+	count, ok := constant.Int64Val(times)
+	if !ok || count < 0 || count > 4096 {
+		return "", false
+	}
+	text := constant.StringVal(value)
+	if count > 0 && int64(len(text)) > 16384/count {
+		return "", false
+	}
+	return strings.Repeat(text, int(count)), true
+}
+
 func (e Emitter) emitClosedStockReplaceAll(n *ast.CallExpr) string {
-	if !e.c.closedStockTestOnly() || !e.c.closedStockReplaceAllCall(e.p, n) {
-		return ""
+	original := e.c.closedStockTestOnly() && e.c.closedStockReplaceAllCall(e.p, n)
+	var needle string
+	if !original {
+		if e.c.wallStockFlow == nil || !e.test || !e.c.testOnly[e.p.ImportPath] || !e.c.exactStockReplaceAllCall(e.p, n) {
+			return ""
+		}
+		var ok bool
+		needle, ok = e.wallReplaceAllNeedle(n.Args[1])
+		if !ok {
+			return ""
+		}
 	}
 	e.checkSiblingTrapOrder(n.Args, "stock strings.ReplaceAll operands mix calls with potentially trapping operands")
 	e.c.stringTransforms |= stringReplace
 	e.c.usesStd, e.c.usesSlice = true, true
 	str := types.Typ[types.String]
-	return "{ let _g_sr_source = " + e.eval(n.Args[0], str) + "; let _g_sr_old = " + e.eval(n.Args[1], str) +
+	source := e.eval(n.Args[0], str)
+	old := ""
+	if original {
+		old = e.eval(n.Args[1], str)
+	} else {
+		old = "crate::go_string::Str::new(" + e.c.sourceByteLiteral(needle) + ")"
+	}
+	return "{ let _g_sr_source = " + source + "; let _g_sr_old = " + old +
 		"; let _g_sr_new = " + e.eval(n.Args[2], str) + "; crate::go_std::strings_replace(_g_sr_source, _g_sr_old, _g_sr_new, -1i64) }"
 }
 
