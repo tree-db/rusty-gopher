@@ -78,6 +78,8 @@ func (q *preparedNativeStockTrig) operation(c *Compiler, f *types.Func) string {
 		return "log1p"
 	case "Atanh":
 		return "atanh"
+	case "Cbrt":
+		return "cbrt"
 	case "Asinh":
 		if q.inverseLogReady {
 			return "asinh"
@@ -142,7 +144,7 @@ func nativeInverseHyperbolicMath(name string) bool {
 
 func nativeNearZeroMath(name string) bool {
 	switch name {
-	case "Expm1", "Log1p", "Atanh", "Asinh", "Acosh":
+	case "Expm1", "Log1p", "Atanh", "Asinh", "Acosh", "Cbrt":
 		return true
 	}
 	return false
@@ -257,7 +259,7 @@ func (c *Compiler) collectNativeStockTrig() {
 				continue
 			}
 			switch f.Name() {
-			case "Sin", "Cos", "Tan", "Sincos", "Asin", "Acos", "Atan", "Atan2", "Expm1", "Log1p", "Atanh", "Asinh", "Acosh":
+			case "Sin", "Cos", "Tan", "Sincos", "Asin", "Acos", "Atan", "Atan2", "Expm1", "Log1p", "Atanh", "Asinh", "Acosh", "Cbrt":
 				if _, n := ordinaryNativeTrigSig(f.Type()); n == 0 || f.Pkg().Scope().Lookup(f.Name()) != f {
 					continue
 				}
@@ -321,6 +323,7 @@ var nativeStockTrigSourcePins = map[string]struct {
 	size int64
 	sha  string
 }{
+	"src/math/cbrt.go": {2366, "de08f8225477bd143bd5318c5f46b7e26bdb008db8e4d174c6130e751e66e335"},
 	"src/math/expm1.go": {8099, "b05c184f92e2e4bdfb09eb34e6d2474fe4570a4eaf5eb1e128d2b6904908d63c"},
 	"src/math/log1p.go": {6497, "10cb153951ada1c8c5ed3897caded00d90a7314c0640812847c3064a0c5f4b06"},
 	"src/math/atanh.go": {2042, "2afbcd791957596e7af481c3d23640f15e2d1149d8ed70fc108ddd1d5ab79430"},
