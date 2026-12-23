@@ -95,7 +95,7 @@ jobs:
           printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\nscope=authored endpoint observations only; zero original tests counted\n' \
              "$revision" "$tree" "$COMPILER_SHA256" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$archive/PROVENANCE.txt"
           cat >"$archive/HELPERS.sha256" <<'PINS'
-          4ed2447e2bdfd6b7a4d674d859872b54466741f93c159fb871c3e773b89027aa  scripts/verify/verify-stock-io-copy-original-units.py
+          a68b4d43801c764803556f89d63e048dd09741e7c16812a21170bf33f9661349  scripts/verify/verify-stock-io-copy-original-units.py
           68df79bcd73f3dba8e3b995c1c054db353a049c64697277dab76ecce153f8c34  scripts/verify/verify-stock-io-copy-fast-path-witness.py
           8b8a7670ce2309b04721875e9dc5b4bc1239f8e297fbe3cf594486d51e700ff5  scripts/verify/stock-io-copy-fast-path-witness.go.txt
           a2d09a3f64637c75aee3599a1c0b7d5d379bd961a509c47bdeb21a663e72c3f5  scripts/verify/verify-stock-io-original-read-at-least-unit.py
