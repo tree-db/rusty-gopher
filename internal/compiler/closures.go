@@ -119,6 +119,11 @@ func (e *Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 				if id, ok := x.Lhs[0].(*ast.Ident); ok {
 					if fn, ok := ast.Unparen(x.Rhs[0]).(*ast.FuncLit); ok {
 						if e.c.jsonV1PullNodes[fn] != nil { return false }
+						// A typed retained literal is stored as a nullable handle,
+						// not an inline-only closure. Keep inspecting its body.
+						if q := e.c.ordinaryRetainedOptions[e.p.Type]; e.genericName == "" && q != nil && q.literals[fn] != nil {
+							return true
+						}
 						if v, ok := info.Defs[id].(*types.Var); ok {
 							if _, reporter := e.formatReporters[v]; reporter {
 								return false

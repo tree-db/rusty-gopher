@@ -1,0 +1,13 @@
+package main
+
+import (
+	"fmt"
+
+	"example.invalid/retained-options/cases"
+)
+
+func main() {
+	cases.Run()
+	absent := cases.Absent(nil)
+	fmt.Println(absent)
+}
