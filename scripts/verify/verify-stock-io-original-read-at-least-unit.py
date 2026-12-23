@@ -112,7 +112,7 @@ def main():
     require(work.parent == proof.parent and work != proof, "scratch and evidence must be separate siblings")
     work.mkdir()
     proof.mkdir()
-    for child in ("tools", "empty-path", "tmp", "run", "cargo-home"):
+    for child in ("tools", "empty-path", "tmp", "run", "cargo-home", "go-cache"):
         (work / child).mkdir()
     go = {
         "PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", str(work / "run")), "LANG": "C",
@@ -120,8 +120,8 @@ def main():
         "GOEXPERIMENT": "", "GOFLAGS": "", "GOPROXY": "off", "GOSUMDB": "off", "GOVCS": "*:off",
         "GOOS": "linux", "GOARCH": "amd64", "GOAMD64": "v1", "CGO_ENABLED": "0", "GOTMPDIR": str(work / "tmp"),
     }
-    if "GOCACHE" in os.environ:
-        go["GOCACHE"] = os.environ["GOCACHE"]
+    # The oracle and translator share only this replay-local, initially empty cache.
+    go["GOCACHE"] = str(work / "go-cache")
     # Use the pinned rustup provider only for discovery. The Go oracle
     # and physical Rust compiler/runtime environments stay separate.
     provider = go | {"RUSTUP_TOOLCHAIN": "1.93.1"}
