@@ -270,6 +270,7 @@ type Compiler struct {
 	bitsTrailingZeros8Order  bool
 	nativeBitCountOrder      bool
 	floatPredicateOrder      bool
+	nativeStockIEEE          *preparedNativeStockIEEE
 	canonicalNaNOrder        bool
 	standardPCG              bool
 	pcgLocals                map[*types.Var]*pcgLocal
@@ -3251,6 +3252,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if out := e.emitPCGMethod(n); out != "" {
 			return out
+		}
+		if code := e.c.nativeStockIEEE.renderDirect(e, n); code != "" {
+			return code
 		}
 		if name := e.floatPredicate(n); name != "" {
 			return e.emitFloatPredicate(n, name)
@@ -6334,6 +6338,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectNativeStockIEEE()
 	c.collectASCIIIndexRuneGraph()
 	c.collectLocalContext()
 	// JSON record Marshal admits only the ordinary Ptr ABI, not RecursivePtr.
@@ -7409,6 +7414,7 @@ func (c *Compiler) emit() {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], shortFloatTestRuntime...)
 	}
 	c.emitGoShortestFloatRuntime()
+	c.nativeStockIEEE.emitRuntime(c, &top)
 	if c.usesDefaultFloatPrint32 || c.usesDefaultFloatPrint64 {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], defaultFloatPrintRuntime...)
 	}
