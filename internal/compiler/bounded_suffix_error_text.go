@@ -75,6 +75,12 @@ func (q *boundedSuffixConstructors) directErrorConsumer(call *ast.CallExpr) bool
 	errorType := types.Universe.Lookup("error").Type()
 	child := q.outer(call)
 	switch use := q.parents[child].(type) {
+	case *ast.CallExpr:
+		// The exact conversion boxes this value immediately, with no
+		// intermediate nominal operation that can change its range.
+		return !use.Ellipsis.IsValid() && len(use.Args) == 1 && use.Args[0] == child &&
+			q.info.Types[use.Fun].IsType() && types.Identical(q.info.TypeOf(use.Fun), errorType) &&
+			types.Identical(q.info.TypeOf(use), errorType)
 	case *ast.AssignStmt:
 		if use.Tok != token.ASSIGN || len(use.Lhs) != 1 || len(use.Rhs) != 1 || use.Rhs[0] != child {
 			return false
