@@ -46,7 +46,7 @@ func TestPinnedGammazeroDequeRetainsCompleteTypedRingOwner(t *testing.T) {
 	obj,_:=typed.Scope().Lookup("Deque").(*types.TypeName)
 	if obj==nil{t.Fatal("authentic named generic record missing")}
 	origin,_:=obj.Type().(*types.Named)
-	p:=&Package{ImportPath:typed.Path(),Type:typed,Info:info,Files:files[:2]}
+	p:=&Package{GoPackage:GoPackage{ImportPath:typed.Path(),Name:typed.Name()},Type:typed,Info:info,Files:files[:2]}
 	providers:=map[types.BasicKind]*preparedScalarSliceOwnerModule{}
 	for _,kind:=range []types.BasicKind{types.Int,types.String,types.Int32}{
 		t.Run(types.Typ[kind].Name(),func(t *testing.T){
