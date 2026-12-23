@@ -1,4 +1,4 @@
-name: Original stock bufio construction and Size units
+name: Original stock bufio native byte units
 on:
   pull_request:
     paths:
@@ -9,6 +9,7 @@ on:
       - 'go.mod'
       - 'oracle/entry-file/LICENSE-Go-Website'
       - 'scripts/verify/verify-stock-bufio-construction-original.py'
+      - 'scripts/verify/private-replay-sessions.py'
       - 'scripts/verify/verify-stock-io-original-read-at-least-unit.py'
       - 'scripts/verify/verify-stock-io-string-reader-seek.py'
       - 'scripts/verify/retain-stock-io-string-reader-seek.py'
@@ -22,9 +23,14 @@ on:
   workflow_dispatch:
     inputs:
       original_stock_bufio_construction:
-        description: Qualify the four unchanged external stock bufio construction and Size units
+        description: Qualify one unchanged external stock bufio suite
         default: false
         type: boolean
+      suite:
+        description: Exact original-root suite
+        type: choice
+        default: construction
+        options: [construction, live-buffer]
 
 permissions:
   contents: read
@@ -35,7 +41,7 @@ concurrency:
 jobs:
   original-construction:
     name: Optional / original stock bufio construction and Size
-    if: ${{ (github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-bufio-construction' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.original_stock_bufio_construction) }}
+    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'coverage/qualify-original-stock-bufio-construction' || github.head_ref == 'coverage/qualify-original-stock-bufio-live-buffer') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.original_stock_bufio_construction) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 24
     env:
@@ -53,6 +59,7 @@ jobs:
       GOPROXY: 'off'
       GOSUMDB: 'off'
       RUSTUP_TOOLCHAIN: '1.93.1'
+      ORIGINAL_BUFIO_SUITE: ${{ (github.head_ref == 'coverage/qualify-original-stock-bufio-live-buffer' || (github.event_name == 'workflow_dispatch' && inputs.suite == 'live-buffer')) && 'live-buffer' || 'construction' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -67,7 +74,7 @@ jobs:
           output="$RUNNER_TEMP/stock-bufio-construction-original-bin"
           go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$output" .
           printf 'sha256=%s\n' "$(sha256sum -- "$output" | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
-      - name: Qualify the four unchanged stock bufio construction and Size units
+      - name: Qualify only the selected unchanged stock bufio roots
         id: replay
         timeout-minutes: 18
         shell: bash
@@ -90,10 +97,10 @@ jobs:
           [[ "$COMPILER_SHA256" =~ ^[a-f0-9]{64}$ &&
              "$(sha256sum -- "$compiler" | cut -d ' ' -f 1)" == "$COMPILER_SHA256" ]]
           [[ -d scripts/verify/scanner && ! -L scripts && ! -L scripts/verify && ! -L scripts/verify/scanner ]]
-          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\nscope=four unchanged external stock bufio construction or Size tests; neither other roots nor full package\n' \
-             "$revision" "$tree" "$COMPILER_SHA256" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$archive/PROVENANCE.txt"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\nsuite=%s\nscope=selected unchanged external stock bufio unit roots; neither other roots nor full package\n' \
+             "$revision" "$tree" "$COMPILER_SHA256" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$ORIGINAL_BUFIO_SUITE" >"$archive/PROVENANCE.txt"
           cat >"$archive/HELPERS.sha256" <<'PINS'
-          9d5b262b8cdd20a57d4f8b147f4647b3c8f2c40bcac35bd7e4264614f71c530f  scripts/verify/verify-stock-bufio-construction-original.py
+          83192874f49544ed7516c93eac5c815756baf697bf955103240618240e7d5d98  scripts/verify/verify-stock-bufio-construction-original.py
           a2d09a3f64637c75aee3599a1c0b7d5d379bd961a509c47bdeb21a663e72c3f5  scripts/verify/verify-stock-io-original-read-at-least-unit.py
           3abee2af602852d862bf9a3ec31268668741b43a7e3d47ae48130b89b3612d68  scripts/verify/verify-stock-io-string-reader-seek.py
           c3b72524e9668ea43839bb025afbdd0552ed1c7e9fa42a88a5d97e3d5a3c3b52  scripts/verify/retain-stock-io-string-reader-seek.py
@@ -105,6 +112,9 @@ jobs:
           b11bfcb1819aac5b36de978c66e170a36e440aa20dd5c89a6f044c8c1f4159da  scripts/verify/scanner/verify.py
           e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
           PINS
+          if [[ "$ORIGINAL_BUFIO_SUITE" == live-buffer ]]; then
+            printf '%s\n' '90589a16701b003d5325701d1a5f8d5533c8ca418546964d96735fa36ef00aa6  scripts/verify/private-replay-sessions.py' >>"$archive/HELPERS.sha256"
+          fi
           while read -r hash checked; do
             [[ "$hash" =~ ^[a-f0-9]{64}$ && -f "$checked" && ! -L "$checked" && "$(stat -c '%h' -- "$checked")" == 1 ]]
             blob="$(git --no-replace-objects rev-parse --verify "$revision:$checked")"
@@ -118,8 +128,12 @@ jobs:
           git --no-replace-objects cat-file blob "$license_blob" >"$archive/LICENSE-Go-Website"
           [[ "$(git hash-object --no-filters -- "$archive/LICENSE-Go-Website")" == "$license_blob" &&
              "$(wc -c <"$archive/LICENSE-Go-Website")" -eq 1453 ]]
+          extra=()
+          if [[ "$ORIGINAL_BUFIO_SUITE" == live-buffer ]]; then
+            extra=(--cleanup-marker "$capture/children-reaped")
+          fi
           rc=0
-          timeout --signal=TERM --kill-after=5s 1020s python3 -IB "$driver" replay "$compiler" "$work" "$proof" \
+          timeout --signal=TERM --kill-after=5s 1020s python3 -IB "$driver" replay "$compiler" "$work" "$proof" --suite "$ORIGINAL_BUFIO_SUITE" "${extra[@]}" \
             >"$capture/verifier.stdout" 2>"$capture/verifier.stderr" || rc=$?
           printf '%s\n' "$rc" >"$capture/verifier.exit-status"
           printf 'driver_ready=true\n' >>"$GITHUB_OUTPUT"
@@ -142,7 +156,7 @@ jobs:
           archive="$RUNNER_TEMP/stock-bufio-construction-original-evidence"
           [[ ! -L "$archive" && -f "$archive/HELPERS.sha256" && ! -L "$archive/HELPERS.sha256" ]]
           sha256sum --strict --check "$archive/HELPERS.sha256"
-          python3 -IB "$driver" freeze "$proof" "$capture" "$archive" "$COMPILER_SHA256" >"$archive/RETENTION.json"
+          python3 -IB "$driver" freeze "$proof" "$capture" "$archive" "$COMPILER_SHA256" --suite "$ORIGINAL_BUFIO_SUITE" >"$archive/RETENTION.json"
           cd "$archive"
           LC_ALL=C find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum -- >SHA256SUMS
           sha256sum --strict --check SHA256SUMS

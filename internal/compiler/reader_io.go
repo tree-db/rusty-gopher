@@ -237,7 +237,7 @@ func (e Emitter) ioSentinelValue(n ast.Expr, v *types.Var) string {
 }
 
 func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
-	if code := e.stockExternalBufioCtor(n); code != "" {
+	if code := e.stockExternalBufioCall(n); code != "" {
 		return code, true
 	}
 	if code, ok := e.stockExternalUnitIOCall(n); ok {
