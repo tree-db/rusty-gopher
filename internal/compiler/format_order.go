@@ -122,7 +122,10 @@ func readFormatDirective(f string, at int, diagnostics bool) (formatDirective, s
 			return formatDirective{end: j, verb: 'd', diagnosticDecimalWidth: width}, ""
 		}
 	}
-	if diagnostics && f[at] == '0' && at+1 < len(f) && f[at+1] == '.' {
+	// Fmt only acts on zero-padding with a present width. Match this
+	// exact no-width binary64 spelling with the existing %.Nf grammar.
+	// A real width, other flags, dynamic arguments, and indexes stay out.
+	if f[at] == '0' && at+1 < len(f) && f[at+1] == '.' {
 		at++
 	}
 	end, precision, issue := fixedBinary64Verb(f, at)
