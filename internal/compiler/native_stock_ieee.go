@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"bytes"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
@@ -267,12 +268,36 @@ func (q *preparedNativeStockIEEE) emitRuntime(c *Compiler, out *strings.Builder)
 		out.WriteString("mod go_ieee_scalar;\n")
 	}
 	if q.logUsed {
-		c.files["src/go_native_log.rs"] = nativeStockLogRuntime
-		if !q.logProd {
-			out.WriteString("#[cfg(test)]\n")
-		}
-		out.WriteString("mod go_native_log;\n")
+		c.emitNativeStockSharedLogRuntime(out)
 	}
+}
+
+// Log can be used directly or as the exact Asinh/Acosh dependency.
+// Both code-generation phases record uses before adding modules;
+// one production use must keep this leaf out of cfg(test).
+func (c *Compiler) emitNativeStockSharedLogRuntime(out *strings.Builder) {
+	used, production := false, false
+	if q := c.nativeStockIEEE; q != nil && q.compiler == c && q.logUsed {
+		used, production = true, q.logProd
+	}
+	if q := c.nativeStockTrig; q != nil && q.compiler == c && q.inverseLogUsed {
+		used, production = true, production || q.inverseLogProduction
+	}
+	if !used {
+		return
+	}
+	const path = "src/go_native_log.rs"
+	if current := c.files[path]; current != nil {
+		if !bytes.Equal(current, nativeStockLogRuntime) {
+			fail("internal", "conflicting native stock Log runtime")
+		}
+		return
+	}
+	c.files[path] = nativeStockLogRuntime
+	if !production {
+		out.WriteString("#[cfg(test)]\n")
+	}
+	out.WriteString("mod go_native_log;\n")
 }
 
 // These are the implementation and architecture-selection leaves, not a
