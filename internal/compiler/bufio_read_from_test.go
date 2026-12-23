@@ -107,3 +107,22 @@ func TestBufioReadFromCapacityPrivate(t *testing.T) {
 		}
 	}
 }
+
+func TestBufioReadFromPinnedViewsStorage(t *testing.T) {
+	for mask := 0; mask < 32; mask++ {
+		c := Compiler{
+			usesByteBufferViews: mask&1 != 0,
+			usesSeededByteBuffer: mask&2 != 0,
+			usesOwnedBufferSeed: mask&4 != 0,
+		}
+		if mask&8 != 0 {
+			c.heapProfileName = heapMode
+		}
+		if mask&16 != 0 {
+			c.heapClasses = "typed profile metadata"
+		}
+		if got, want := c.bufioReadFromPinnedViews(), mask == 25; got != want {
+			t.Fatalf("viewed runtime admission mask %d: got %t, want %t", mask, got, want)
+		}
+	}
+}
