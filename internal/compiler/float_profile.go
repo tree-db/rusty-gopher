@@ -80,7 +80,12 @@ func (c *Compiler) recordFloatProfile() {
 	if c.usesFloor {
 		adapters = append(adapters, "math.Floor")
 	}
-	for _, name := range []string{"Abs", "Copysign", "Frexp", "Hypot", "Inf", "IsInf", "IsNaN", "Ldexp", "Max", "Min", "Modf", "NaN", "Nextafter", "Remainder", "Sqrt"} {
+	for _, op := range nativeStockRoundingOps {
+		if c.exactFloatMath[op.goName] {
+			adapters = append(adapters, "math."+op.goName)
+		}
+	}
+	for _, name := range []string{"Abs", "Copysign", "Exp", "Frexp", "Hypot", "Inf", "IsInf", "IsNaN", "Ldexp", "Log", "Max", "Min", "Modf", "NaN", "Nextafter", "Pow", "Remainder", "Sqrt"} {
 		if c.exactFloatMath[name] {
 			adapters = append(adapters, "math."+name)
 		}
@@ -94,9 +99,14 @@ func (c *Compiler) recordFloatProfile() {
 	}
 
 	if q := c.nativeStockTrig; q != nil {
-		for _, name := range []string{"Sin", "Cos", "Tan"} {
+		for _, name := range []string{"Sin", "Cos", "Tan", "Sincos", "Asin", "Acos", "Atan", "Atan2"} {
 			if q.used[name] {
-				adapters = append(adapters, "math."+name+" (pinned Go split/large argument reduction)")
+				kind := "pinned Go split/large argument reduction"
+				switch name {
+				case "Asin", "Acos", "Atan", "Atan2":
+					kind = "pinned Go inverse trigonometric kernel"
+				}
+				adapters = append(adapters, "math."+name+" ("+kind+")")
 			}
 		}
 	}
