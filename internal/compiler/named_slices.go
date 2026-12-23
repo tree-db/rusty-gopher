@@ -326,6 +326,11 @@ func (e Emitter) goOperandOrder(x ast.Expr) operandOrder {
 			case *ast.StarExpr, *ast.TypeAssertExpr:
 				record(v, required)
 			case *ast.SelectorExpr:
+				if e.rectangularOrder != nil && e.rectangularOrder.safeTestSelector(e, v) {
+					// Keep visiting the receiver expression. The exact live
+					// testing handle owns this one promoted method path.
+					return true
+				}
 				if sel := e.p.Info.Selections[v]; sel != nil && sel.Indirect() {
 					// Binding a direct pointer receiver of the same type
 					// does not dereference it. A nil access in the method

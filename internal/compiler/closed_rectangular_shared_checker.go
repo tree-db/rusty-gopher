@@ -31,6 +31,7 @@ type preparedRectangularSharedChecker struct {
 	reads       map[*ast.CallExpr]*types.Func
 	invocations map[*ast.CallExpr]bool
 	diagnostics map[*ast.CallExpr]bool
+	testSelectors map[*ast.SelectorExpr]bool
 }
 
 func rectangularPreparedRoles(p *Package, row *concreteSharedScalarSliceValue, roles rectangularSharedRoles,
@@ -220,7 +221,8 @@ func (c *Compiler) prepareRectangularSharedChecker(seed *preparedBoundedIntMatri
 	}
 	q := &preparedRectangularSharedChecker{p: p, seed: seed, row: row,
 		equalities: map[*ast.CallExpr]bool{}, safeRows: map[*ast.IndexExpr]bool{},
-		reads: map[*ast.CallExpr]*types.Func{}, invocations: map[*ast.CallExpr]bool{}, diagnostics: map[*ast.CallExpr]bool{}}
+		reads: map[*ast.CallExpr]*types.Func{}, invocations: map[*ast.CallExpr]bool{}, diagnostics: map[*ast.CallExpr]bool{},
+		testSelectors: map[*ast.SelectorExpr]bool{}}
 	sig := (Emitter{p: p}).subtestCallbackSignature(domain.child)
 	if sig == nil {
 		return nil
@@ -389,6 +391,15 @@ func (c *Compiler) prepareRectangularSharedChecker(seed *preparedBoundedIntMatri
 			return false
 		}
 		if call, yes := n.(*ast.CallExpr); yes {
+			// An active subtest's real handle is supplied by the testing
+			// framework. Record only its supported direct calls; a promoted
+			// stock method's selector does not dereference an unknown owner.
+			for _, method := range []string{"Helper", "Errorf"} {
+				if rectangularTestHandleCall(p, call, q.handle, method) != nil {
+					sel := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+					q.testSelectors[sel] = true
+				}
+			}
 			for _, method := range []*types.Func{roles.set, roles.get, roles.fill} {
 				if id := rectangularDirectMethod(p, call, q.owner, method); id != nil {
 					ownerUses[id] = true
@@ -523,6 +534,13 @@ func (q *preparedRectangularSharedChecker) sprint(call *ast.CallExpr, operand st
 // matrix index as total. Ownership is tied to one typed package and test.
 func (q *preparedRectangularSharedChecker) safeRowRead(e Emitter, ix *ast.IndexExpr) bool {
 	return q != nil && e.test && e.p == q.p && e.testHandles[q.handle] && q.safeRows[ix]
+}
+
+// Only the exact original direct testing calls on the currently live
+// synchronous subtest handle are free of an unknown receiver dereference.
+// The ordinary sibling-order classifier still checks all actual arguments.
+func (q *preparedRectangularSharedChecker) safeTestSelector(e Emitter, sel *ast.SelectorExpr) bool {
+	return q != nil && e.test && e.p == q.p && e.testHandles[q.handle] && q.testSelectors[sel]
 }
 
 // The actual local helper is borrowed synchronously for its three direct

@@ -150,6 +150,25 @@ func TestPinnedOriginalRectangularUsesCorrelatedLiveRows(t *testing.T) {
 		if proof != nil {
 			rust := renderPreparedRectangularRoot(proof, root, plain, filled, jagged, roles, methods, "ProbePlane")
 			kernel := &closedSharedValueUnitKernel{owner:p,layout:layout,symbol:"ProbePlane"}
+			_, discovered := selectedRectangularRoles(p, root, layout, methods)
+			if !discovered {
+				t.Fatal("the selected root could not rediscover the actual concrete producer roles")
+			}
+			if rust == "" {
+				t.Fatal("the original complete checker could not render its source body")
+			}
+			order := Emitter{c:c,p:p,test:true,testHandles:map[*types.Var]bool{proof.handle:true},rectangularOrder:proof}
+			body := d.child.Body.List
+			suffix := append([]ast.Stmt{body[0]},body[3:]...)
+			if !order.preparedSharedSliceOrder(root.Body) {
+				t.Fatal("the original finite outer subtest has no sibling order proof")
+			}
+			if !order.preparedSharedSliceOrder(&ast.BlockStmt{List:suffix}) {
+				t.Fatal("the original child statements have no sibling order proof")
+			}
+			if !order.preparedSharedSliceOrder(proof.check.Body) {
+				t.Fatal("the original local checker has no sibling order proof")
+			}
 			// The active kernel must rediscover origin roles from the
 			// selected source, with no source-name based selection.
 			selected := kernel.prepareRectangularTestRoot(c,root,ctors,
@@ -183,12 +202,20 @@ func TestPinnedOriginalRectangularUsesCorrelatedLiveRows(t *testing.T) {
 	}
 	checker := prepareChecker(c, p, f)
 	if checker == nil || len(checker.equalities) != 2 || len(checker.diagnostics) != 2 ||
-		len(checker.safeRows) != 7 || len(checker.reads) != 6 || len(checker.invocations) != 3 || checker.jagged == nil ||
+		len(checker.safeRows) != 7 || len(checker.reads) != 6 || len(checker.invocations) != 3 ||
+		len(checker.testSelectors) != 6 || checker.jagged == nil ||
 		checker.pairPrint == nil || checker.matrixPrint == nil {
 		t.Fatal("the true original synchronous checker and independent live row reads must all bind")
 	}
 
 	emit := Emitter{p: p, test: true, testHandles: map[*types.Var]bool{checker.handle: true}}
+	for sel := range checker.testSelectors {
+		same := *sel
+		if !checker.safeTestSelector(emit,sel) || checker.safeTestSelector(emit,&same) ||
+			checker.safeTestSelector(Emitter{p:p},sel) {
+			t.Fatal("only the exact selector on the active original test handle has the receiver ticket")
+		}
+	}
 	if !strings.Contains(checker.localCheckerBinding(emit, checker.checkBind, "ActualArray", "original_checked_body();"),
 		"|g_a: ActualArray|") {
 		t.Fatal("the local captured check must keep the real value parameter")
