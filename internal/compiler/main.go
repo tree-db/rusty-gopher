@@ -6883,6 +6883,14 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		code = e.emitLiveReceiverDefer(f.Body, liveReceiverDefer, rt)
 	} else if p := e.c.nativeTestTemp; isTest && p != nil && p.bodies[f] != "" {
 		code = p.bodies[f]
+	} else if q := e.c.recursiveIntExample; isTest && q != nil && q.eachUnit != nil && q.eachUnit.root == f {
+		// The original diagnostic remains in the normal root harness
+		// and the live synchronous closure uses its same failure cell.
+		e.useTestCell = true
+		code = q.eachUnit.render(e)
+		if code == "" {
+			e.reject(f, "prepared recursive callback root lacks its exact active source ticket")
+		}
 	} else {
 		code = e.emitLexicalLoopRestart(f.Body, rt)
 		if code == "" {

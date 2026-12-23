@@ -165,7 +165,7 @@ type recursiveOuterTestInventory struct {
 	stdout  []*ast.FuncDecl
 	docs    []*ast.FuncDecl
 	helpers []*ast.FuncDecl
-	unit    *ast.FuncDecl
+	units   []*ast.FuncDecl
 }
 
 func (c *Compiler) retainedRecursiveOuterExamples(p *Package, file *ast.File, inner *Package) *recursiveOuterTestInventory {
@@ -215,10 +215,10 @@ func (c *Compiler) retainedRecursiveOuterExamples(p *Package, file *ast.File, in
 			if c.unitExamplesSelection {
 				switch {
 				case c.testRoots[f]:
-					if q.unit != nil {
+					if len(q.units) == 2 {
 						return nil
 					}
-					q.unit = d
+					q.units = append(q.units, d)
 					continue
 				case docOnly[f.Name()]:
 					q.docs = append(q.docs, d)
@@ -410,9 +410,32 @@ func (c *Compiler) prepareRecursiveOuterIntExample() *recursiveIntExample {
 			q.outer = q.outerRoots[q.root]
 			if c.unitExamplesSelection {
 				group := "crate::" + packageName(p.ImportPath) + "::"
-				q.unit = prepareRecursiveOuterReadPairUnit(p, test, inventory.unit, ownerPlan, roles, family,
-					group+name(roles.ctor.Name.Name)+"_int", group+outerLayout.symbol, ns+family.nodeSymbol)
+				var eachRoot *ast.FuncDecl
+				for _, unit := range inventory.units {
+					candidate := prepareRecursiveOuterReadPairBody(p, test, unit, ownerPlan, roles, family,
+						group+name(roles.ctor.Name.Name)+"_int", group+outerLayout.symbol, ns+family.nodeSymbol)
+					if candidate != nil {
+						if q.unit != nil {
+							return nil
+						}
+						q.unit = candidate
+					} else {
+						if eachRoot != nil {
+							return nil
+						}
+						eachRoot = unit
+					}
+				}
 				if q.unit == nil || len(inventory.helpers) != 2 {
+					return nil
+				}
+				if eachRoot != nil {
+					q.eachUnit = prepareRecursiveOuterEachUnit(p, test, eachRoot, ownerPlan, roles, q.unit.seed)
+					if q.eachUnit == nil {
+						return nil
+					}
+				}
+				if !closesRecursiveOuterUnitFactoryUses(p, q.unit, q.eachUnit) {
 					return nil
 				}
 				for _, f := range inventory.helpers {
