@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Direct Go/Rust witness for boxing an exact bounded named integer as error."""
+"""Direct authored Go/Rust witnesses for bounded errors and stock Wall timestamps."""
 import argparse
 import hashlib
 import json
@@ -11,6 +11,18 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 MODULE = "example.invalid/bounded-suffix-error-box"
+TIMESTAMP_MODULE = "example.invalid/wall-timestamp-layouts"
+TIMESTAMP_SOURCE = "scripts/verify/wall-timestamp-layouts-witness.go.txt"
+TIMESTAMP_SHA256 = "42c6c78e5a60f5db0a0ec8e6cdc3298383331feb55f18258fe7b4a6c42de09bb"
+TIMESTAMP_EXPECTED = (
+    b"true 2021-01-02T00:00:00Z 2021-01-02T00:00:00Z 0 0 true\n"
+    b"true 2021-01-02T10:11:12Z 2021-01-02T10:11:12Z 0 0 true\n"
+    b"true 2024-02-29T01:02:03+05:30 2024-02-29T01:02:03.123456789+05:30 19800 123456789 false\n"
+    b"true 2020-01-02T03:04:05Z 2020-01-02T03:04:05.03Z 0 30000000 false\n"
+    b"true 2000-02-29T03:04:05Z 2000-02-29T03:04:05.000000001Z 0 1 true\n"
+    b"true 2000-01-02T03:04:05+25:00 2000-01-02T03:04:05+25:00 90000 0 false\n"
+    b"false 2021-02-29\n"
+)
 HEAP = "go1.26.3-linux-amd64-v1-heap"
 GO_GC = "-gcflags=all=-d=variablemakethreshold=0"
 EXPECTED = b"0 label:bc label:abc\n"
@@ -37,7 +49,6 @@ func main() {
     fmt.Println(epoch, a, b)
 }
 """
-GO_MOD = f"module {MODULE}\n\ngo 1.26.3\n".encode()
 HELPERS = {
     "scripts/verify/verify-stock-immediate-fresh-receiver.py": "9507669c772c0201b00a08506b61579b58c9701664a4c416ebbed833394a5889",
     "scripts/verify/verify-gojq-numbered-int64.py": "bdd17f761e25d12c3bc9305d9b29dd8c783c88fd0a259525da318998d1a9a125",
@@ -60,26 +71,34 @@ def digest(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def correspondence(frozen):
-    group = "p_" + sha(MODULE.encode())[:16]
+def correspondence(frozen, source, module, timestamp_layout_witness):
+    group = "p_" + sha(module.encode())[:16]
     basename = "f_" + sha(b"main.go")[:16]
     leaf, facade, entry = Path("src/ported/main.rs"), Path(f"src/groups/{group}/mod.rs"), Path("src/main.rs")
     manifest = json.loads(frozen[("go2rust-manifest.json",)])
     [mapped] = manifest["files"]
     assert manifest["schema"] == "go2rust-manifest/v1" and not manifest.get("test_only_packages")
     assert (mapped["go"], mapped["rust"], mapped["package"], mapped["role"], mapped["sha256"]) == (
-        "main.go", leaf.as_posix(), MODULE, "production", sha(SOURCE))
+        "main.go", leaf.as_posix(), module, "production", sha(source))
     assert f'#[path="groups/{group}/mod.rs"] pub mod {group};'.encode() in frozen[entry.parts].splitlines()
     assert f'#[path="../../ported/main.rs"] mod {basename};'.encode() in frozen[facade.parts].splitlines()
     assert f"fn main() {{ crate::{group}::g_main(); }}".encode() in frozen[entry.parts].splitlines()
     body = frozen[leaf.parts]
-    assert b"fn g_explicit(" in body and b"fn g_implicit(" in body
-    assert body.count(b"crate::go_error::new_int(") == 2
+    if timestamp_layout_witness:
+        assert b"fn g_parse(" in body and b"fn g_show(" in body
+        assert body.count(b"crate::go_wall_calendar::parse_short_timestamp(") == 1
+        assert body.count(b".format_rfc3339(false)") == body.count(b".format_rfc3339(true)") == 1
+    else:
+        assert b"fn g_explicit(" in body and b"fn g_implicit(" in body
+        assert body.count(b"crate::go_error::new_int(") == 2
     wall = json.loads(frozen[("go2rust-wall-calendar-profile.json",)])
     assert wall["Profile"] == "closed-wall-calendar-utc" and wall["Local"] == "TZ=UTC"
     assert all(sha(frozen[(name,)]) == pin for name, pin in GO_LICENSES.items())
     sources = {Path(*p) for p in frozen if p[-1].endswith(".rs")}
-    assert {entry, facade, leaf, Path("src/go_error.rs"), Path("src/go_wall_calendar.rs")} <= sources
+    required = {entry, facade, leaf, Path("src/go_wall_calendar.rs")}
+    if not timestamp_layout_witness:
+        required.add(Path("src/go_error.rs"))
+    assert required <= sources
     return entry, sources, {Path(f"src/groups/{group}/../../ported/main.rs"): leaf}
 
 
@@ -89,6 +108,14 @@ def replay(opt):
     shared = runpy.run_path(str(ROOT / "scripts/verify/verify-stock-immediate-fresh-receiver.py"))
     linked = runpy.run_path(str(ROOT / "scripts/verify/verify-gojq-numbered-int64.py"))["linked"]
     Capture, read_project, archive_project = (shared[k] for k in ("Capture", "read_project", "archive_project"))
+    if opt.timestamp_layout_witness:
+        source = shared["pin_input"](ROOT / TIMESTAMP_SOURCE, TIMESTAMP_SHA256)
+        module, expected = TIMESTAMP_MODULE, TIMESTAMP_EXPECTED
+        scope = "authored exact four stock short timestamp layouts and RFC3339/Nano; no original YAML or GoJQ"
+    else:
+        source, module, expected = SOURCE, MODULE, EXPECTED
+        scope = "authored explicit/implicit error box only; no original Timefmt root count"
+    go_mod = f"module {module}\n\ngo 1.26.3\n".encode()
     compiler = opt.compiler.resolve(strict=True)
     assert opt.compiler == compiler and compiler.is_file() and os.access(compiler, os.X_OK)
     assert digest(compiler) == opt.compiler_sha256
@@ -97,8 +124,7 @@ def replay(opt):
     out.mkdir(mode=0o700)
     commands = out / "commands"
     commands.mkdir(mode=0o700)
-    state = {"scope": "authored explicit/implicit error box only; no original Timefmt root count",
-             "compiler_sha256": opt.compiler_sha256, "source_sha256": sha(SOURCE), "phase": "provenance",
+    state = {"scope": scope, "compiler_sha256": opt.compiler_sha256, "source_sha256": sha(source), "phase": "provenance",
              "linked": {}}
     try:
         with tempfile.TemporaryDirectory(prefix="rg-timefmt-suffix-box-") as temp:
@@ -125,7 +151,7 @@ def replay(opt):
                 assert state["compiler_commit"] == os.environ["GITHUB_SHA"]
             assert run("go-version", ["go", "version"]) == (b"go version go1.26.3 linux/amd64\n", b"")
 
-            inputs = {"main.go": SOURCE, "go.mod": GO_MOD}
+            inputs = {"main.go": source, "go.mod": go_mod}
             for name, data in inputs.items():
                 cap.keep(src / name, data)
                 cap.keep(out / (name + ".source"), data)
@@ -133,7 +159,7 @@ def replay(opt):
             native = work / "native"
             _, err = run("native-build", ["go", "build", "-p=2", "-mod=readonly", "-trimpath",
                                           "-buildvcs=false", GO_GC, "-o", native, "."], src)
-            assert not err and run("native", [native], work / "empty", direct) == (EXPECTED, b"")
+            assert not err and run("native", [native], work / "empty", direct) == (expected, b"")
             native.unlink()
 
             state["phase"] = "translation"
@@ -147,7 +173,7 @@ def replay(opt):
             archive = out / "generated"
             archive_project(archive, frozen)
             assert read_project(archive) == frozen
-            entry, sources, aliases = correspondence(frozen)
+            entry, sources, aliases = correspondence(frozen, source, module, opt.timestamp_layout_witness)
             for path in (src, generated, work / "go-cache", work / "mod-cache"):
                 shutil.rmtree(path)
 
@@ -174,9 +200,9 @@ def replay(opt):
                                                        "--message-format=json", *flags], crate, env)
                     binary, dep = linked(build, target, profile, crate, sources, entry, aliases)
                     cap.keep(out / (profile + ".d"), dep)
-                    assert run(profile, [binary], work / "empty", direct) == (EXPECTED, b"")
+                    assert run(profile, [binary], work / "empty", direct) == (expected, b"")
                     state["linked"][profile] = {"dep_sha256": sha(dep), "source_count": len(sources),
-                                                "binary_sha256": digest(binary), "stdout_sha256": sha(EXPECTED)}
+                                                "binary_sha256": digest(binary), "stdout_sha256": sha(expected)}
                 finally:
                     assert read_project(crate) == read_project(archive) == frozen
             assert digest(compiler) == opt.compiler_sha256
@@ -192,4 +218,5 @@ if __name__ == "__main__":
     for option in ("compiler", "rust-bin", "evidence"):
         parser.add_argument("--" + option, required=True, type=Path)
     parser.add_argument("--compiler-sha256", required=True)
+    parser.add_argument("--timestamp-layout-witness", action="store_true")
     replay(parser.parse_args())

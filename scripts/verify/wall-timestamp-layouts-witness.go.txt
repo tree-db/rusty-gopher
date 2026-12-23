@@ -1,0 +1,48 @@
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+// Authored scope: the four original standard time.Parse layouts used by
+// go-yaml. This is not a replacement for the upstream YAML or GoJQ suites.
+var layouts = []string{
+	"2006-1-2T15:4:5.999999999Z07:00",
+	"2006-1-2t15:4:5.999999999Z07:00",
+	"2006-1-2 15:4:5.999999999",
+	"2006-1-2",
+}
+
+func parse(s string) (time.Time, bool) {
+	for _, layout := range layouts {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
+func show(s string) {
+	t, ok := parse(s)
+	if !ok {
+		fmt.Println(ok, s)
+		return
+	}
+	fixed := t.Format(time.RFC3339)
+	nano := t.Format(time.RFC3339Nano)
+	_, offset := t.Zone()
+	nanos := t.Nanosecond()
+	identicalUTC := t == t.UTC()
+	fmt.Println(ok, fixed, nano, offset, nanos, identicalUTC)
+}
+
+func main() {
+	show("2021-01-02")
+	show("2021-01-02t10:11:12Z")
+	show("2024-2-29T1:2:3.123456789099+05:30")
+	show("2020-1-2T3:4:5,03-00:00")
+	show("2000-2-29  3:4:5.000000001")
+	show("2000-1-2T3:4:5+24:60")
+	show("2021-02-29")
+}

@@ -11,10 +11,12 @@ import (
 // Go panic edges, and the terminal behaviour of the original encoder's
 // ordinary diagnostic panic if it is not caught by that frame.
 type closedEncoderWriterEmission struct {
-	p       *Package
-	owners  *closedEncoderWriterPlan
-	preview *encoderPreviewPlan
-	panics  *closedEncoderGoPanicDomain
+	p             *Package
+	owners        *closedEncoderWriterPlan
+	preview       *encoderPreviewPlan
+	panics        *closedEncoderGoPanicDomain
+	init          *closedPackageInitPlan
+	marshalBuffer *nativeStartupBufferMarshal
 }
 
 // The separate panic audit constructs this with every required syntax
@@ -76,7 +78,7 @@ func (c *Compiler) prepareClosedEncoderWriterForInit(p *Package, owners *closedE
 		c.pkgs["bytes"] != nil || c.pkgs["strings"] != nil {
 		return nil
 	}
-	return &closedEncoderWriterEmission{p: p, owners: owners, preview: preview, panics: panicDomain}
+	return &closedEncoderWriterEmission{p: p, owners: owners, preview: preview, panics: panicDomain, init: init}
 }
 
 func (c *Compiler) commitClosedEncoderWriter(ready *closedEncoderWriterEmission) {

@@ -161,9 +161,11 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 		}
 		// An implicit value-local Bytes call otherwise needs the
 		// exclusive terminal-return proof. The exact test consumers of
-		// an immediate live view are separately qualified; typed pointers
+		// an immediate live view and the native Encoder's terminal
+		// shared-owner view are separate exact routes. Typed pointers
 		// (including &local) retain their existing shared-view support.
-		if method == "bytes" && (e.c.heapClasses == "" || !e.c.usesByteBufferViews || e.localByteBuffer(receiver) != nil && !e.c.localTestBufferReads[call]) {
+		if method == "bytes" && (e.c.heapClasses == "" || !e.c.usesByteBufferViews ||
+			e.localByteBuffer(receiver) != nil && !e.c.localTestBufferReads[call] && !e.nativeStartupMarshalRead(call, receiver)) {
 			e.reject(call, "bytes.Buffer.Bytes requires the pinned append heap profile and a supported concrete receiver")
 		}
 		if method == "len" {

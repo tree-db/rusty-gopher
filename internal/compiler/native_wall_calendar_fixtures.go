@@ -776,7 +776,11 @@ func (c *Compiler) emitWallCalendarFixtures(top *strings.Builder) {
 	} else {
 		top.WriteString("#[cfg(test)] mod go_wall_calendar;\n")
 	}
-	c.files["src/go_wall_calendar.rs"] = []byte(wallFixtureRuntime + "\n" + wallFixtureCivilRuntime)
+	provider := wallFixtureRuntime + "\n" + wallFixtureCivilRuntime
+	if p := c.wallStockFlow; p != nil && (p.timestampParsing || p.timestampFormatting) {
+		provider += "\n" + wallTimestampRuntime
+	}
+	c.files["src/go_wall_calendar.rs"] = []byte(provider)
 	if p := c.wallStockFlow; p != nil {
 		scope, _ := json.MarshalIndent(struct {
 			Profile, Go, Target, Local string

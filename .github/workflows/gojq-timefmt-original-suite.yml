@@ -7,6 +7,7 @@ on:
       - 'scripts/verify/verify-stock-closed-fixed-location.py'
       - 'audits/gojq-original/verify-timefmt-original-suite.py'
       - 'audits/gojq-original/verify-timefmt-bounded-suffix-box.py'
+      - 'scripts/verify/wall-timestamp-layouts-witness.go.txt'
       - 'scripts/verify/verify-stock-immediate-fresh-receiver.py'
       - 'scripts/verify/verify-gojq-numbered-int64.py'
       - 'audits/gojq-original/verify-baseline.py'
@@ -34,7 +35,8 @@ jobs:
          github.event.pull_request.head.repo.full_name == github.repository &&
          (github.event.pull_request.head.ref == 'coverage/timefmt-original-suite' ||
           github.event.pull_request.head.ref == 'coverage/timefmt-review-followup' ||
-          github.event.pull_request.head.ref == 'coverage/timefmt-explicit-suffix-error'))
+          github.event.pull_request.head.ref == 'coverage/timefmt-explicit-suffix-error' ||
+          github.event.pull_request.head.ref == 'coverage/gojq-wall-timestamp-layouts'))
       }}
     runs-on: ubuntu-24.04
     timeout-minutes: 18
@@ -128,7 +130,8 @@ jobs:
             !cancelled() && steps.timefmt.outcome == 'success' &&
             github.event_name == 'pull_request' &&
             (github.event.pull_request.head.ref == 'coverage/timefmt-review-followup' ||
-             github.event.pull_request.head.ref == 'coverage/timefmt-explicit-suffix-error')
+             github.event.pull_request.head.ref == 'coverage/timefmt-explicit-suffix-error' ||
+             github.event.pull_request.head.ref == 'coverage/gojq-wall-timestamp-layouts')
           }}
         shell: bash
         timeout-minutes: 5
@@ -190,22 +193,29 @@ jobs:
           if-no-files-found: error
           retention-days: 10
 
-      - name: Verify the separate authored explicit error-box witness
+      - name: Verify the separate authored wall-calendar witness
         id: suffix_box
         if: >-
           ${{
             !cancelled() && steps.timefmt.outcome == 'success' &&
             github.event_name == 'pull_request' &&
-            github.event.pull_request.head.ref == 'coverage/timefmt-explicit-suffix-error'
+            (github.event.pull_request.head.ref == 'coverage/timefmt-explicit-suffix-error' ||
+             github.event.pull_request.head.ref == 'coverage/gojq-wall-timestamp-layouts')
           }}
         shell: bash
         timeout-minutes: 5
         env:
           COMPILER_SHA256: ${{ steps.compiler.outputs.sha256 }}
+          TIMESTAMP_WITNESS: ${{ github.event.pull_request.head.ref == 'coverage/gojq-wall-timestamp-layouts' }}
         run: |
           set -euo pipefail
           umask 077
           out="$RUNNER_TEMP/timefmt-suffix-error-box-evidence"
+          args=()
+          if [[ "$TIMESTAMP_WITNESS" == "true" ]]; then
+            out="$RUNNER_TEMP/wall-timestamp-layouts-evidence"
+            args+=(--timestamp-layout-witness)
+          fi
           scratch="$(mktemp -d "$RUNNER_TEMP/timefmt-suffix-box-outer.XXXXXX")"
           trap 'rm -rf -- "$scratch"' EXIT
           rust_bin="$(dirname "$(rustup which --toolchain 1.93.1 rustc)")"
@@ -213,7 +223,7 @@ jobs:
           python3 -IB audits/gojq-original/verify-timefmt-bounded-suffix-box.py \
             --compiler "$RUNNER_TEMP/timefmt-original-suite-go2rust" \
             --compiler-sha256 "$COMPILER_SHA256" --rust-bin "$rust_bin" \
-            --evidence "$out" >"$scratch/stdout" 2>"$scratch/stderr" || rc=$?
+            --evidence "$out" "${args[@]}" >"$scratch/stdout" 2>"$scratch/stderr" || rc=$?
           if [[ ! -e "$out" ]]; then mkdir -- "$out"; fi
           [[ -d "$out" && ! -L "$out" ]]
           printf '%s\n' "$rc" >"$out/verifier.exit-status"
@@ -240,11 +250,27 @@ jobs:
           ${{
             !cancelled() &&
             (steps.suffix_box.outcome == 'success' || steps.suffix_box.outcome == 'failure') &&
-            steps.suffix_box.outputs.retained == '1'
+            steps.suffix_box.outputs.retained == '1' &&
+            github.event.pull_request.head.ref == 'coverage/timefmt-explicit-suffix-error'
           }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: timefmt-explicit-suffix-error-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/timefmt-suffix-error-box-evidence/
+          if-no-files-found: error
+          retention-days: 10
+
+      - name: Archive the separate bounded stock-layout witness
+        if: >-
+          ${{
+            !cancelled() &&
+            (steps.suffix_box.outcome == 'success' || steps.suffix_box.outcome == 'failure') &&
+            steps.suffix_box.outputs.retained == '1' &&
+            github.event.pull_request.head.ref == 'coverage/gojq-wall-timestamp-layouts'
+          }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: wall-timestamp-layouts-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/wall-timestamp-layouts-evidence/
           if-no-files-found: error
           retention-days: 10

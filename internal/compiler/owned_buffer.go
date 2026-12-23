@@ -52,6 +52,9 @@ func (e Emitter) planOwnedBuffers(f *ast.FuncDecl) (map[*types.Var]bool, map[*as
 		}
 		g, _ := d.Decl.(*ast.GenDecl)
 		if v := e.ownedBufferVar(g); v != nil {
+			if e.nativeStartupMarshalLocal(f, v) {
+				continue // this sole proved owner has a live shared Writer alias
+			}
 			if owned == nil {
 				owned = map[*types.Var]bool{}
 			}
