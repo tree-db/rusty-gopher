@@ -16,6 +16,7 @@ const (
 	stockCopyWriteTo
 	stockCopyPlainLimited
 	stockCopyReadFromLimited
+	stockCopyWriterToPriority
 )
 
 func (v stockCopyDispatch) String() string {
@@ -30,6 +31,8 @@ func (v stockCopyDispatch) String() string {
 		return "plain-limited"
 	case stockCopyReadFromLimited:
 		return "reader-from-limited"
+	case stockCopyWriterToPriority:
+		return "writer-to-priority"
 	}
 	return ""
 }
@@ -49,6 +52,7 @@ type stockCopyUnit struct {
 	projections map[*ast.TypeSpec]bool
 	limited map[*ast.CallExpr]stockLimitedCopySite
 	limitedReads map[*ast.CallExpr]bool
+	writerToObserver *stockObservedWriterTo
 }
 
 func stockCopyIdent(info *types.Info, expr ast.Expr, define bool) types.Object {
@@ -356,6 +360,11 @@ func (e Emitter) defineStockExternalCopyBuffer(n *ast.AssignStmt) string {
 	for _, owner := range [2]stockCopyOwner{s.copyUnit.dest, s.copyUnit.source} {
 		if n == owner.decl {
 			e.markStreamIO(byteBuffer)
+			if observer := s.copyUnit.writerToObserver; observer != nil && owner.local == s.copyUnit.source.local {
+				return "let " + e.object(owner.local, owner.local.Name()) + " = " + name(observer.owner.Obj().Name()) +
+					" { " + name(observer.buffer.Name()) + ": crate::go_io::BytesBuffer::new(), " +
+					name(observer.observed.Name()) + ": std::cell::Cell::new(false) };\n"
+			}
 			return "let " + e.object(owner.local, owner.local.Name()) + " = crate::go_io::BytesBuffer::new();\n"
 		}
 	}
@@ -378,6 +387,9 @@ func (e Emitter) stockExternalCopyCall(n *ast.CallExpr, q *stockCopyUnit) (strin
 	switch n {
 	case q.writeText:
 		e.markStreamIO(byteBuffer)
+		if observer := q.writerToObserver; observer != nil {
+			src += "." + name(observer.buffer.Name())
+		}
 		return src + ".write_copy_text(" + e.eval(n.Args[0], types.Typ[types.String]) + ")", true
 	case q.inspectText:
 		e.markStreamIO(byteBuffer)
@@ -390,6 +402,9 @@ func (e Emitter) stockExternalCopyCall(n *ast.CallExpr, q *stockCopyUnit) (strin
 		e.markStreamIO(streamReader)
 		e.markStreamIO(streamWriter)
 		e.c.usesShortWrite = true
+		if observer := q.writerToObserver; observer != nil {
+			return src + "." + name(observer.method.Name.Name) + "(&" + dst + ")", true
+		}
 		scratch := "crate::go_slice::Slice::<u8>::default()"
 		if len(n.Args) == 3 {
 			scratch = e.eval(n.Args[2], types.NewSlice(types.Typ[types.Uint8]))

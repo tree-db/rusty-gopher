@@ -2405,6 +2405,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		return "{ " + a.prepare + a.using(".value()") + " }"
 	}
 	if s, ok := ast.Unparen(x).(*ast.SelectorExpr); ok {
+		if code := e.stockWriterToObserverRead(s); code != "" {
+			return code
+		}
 		if id, ok := ast.Unparen(s.X).(*ast.Ident); ok {
 			if v, ok := info.ObjectOf(id).(*types.Var); ok && e.c.projectedPointerBindings[v] {
 				return e.readValue(info.TypeOf(x), x, e.object(v, v.Name())+"."+name(s.Sel.Name))
@@ -6723,6 +6726,10 @@ func (c *Compiler) emit() {
 			for _, decl := range f.Decls {
 				switch d := decl.(type) {
 				case *ast.FuncDecl:
+					if code := e.stockWriterToObserverMethod(d); code != "" {
+						body.WriteString(code)
+						continue
+					}
 					if code := e.literalInitBody(d); code != "" {
 						body.WriteString(code)
 						internalNames = append(internalNames, "__rg_literal_init")
@@ -6942,6 +6949,10 @@ func (c *Compiler) emit() {
 						for _, raw := range d.Specs {
 							a := raw.(*ast.TypeSpec)
 							if p := c.fixedCPUPool; p != nil && a == p.recordSpec { continue }
+							if code := e.stockWriterToObserverDeclaration(a); code != "" {
+								body.WriteString(code)
+								continue
+							}
 							if c.nativeStatefulTypes[a] || c.stockExternalCopyProjection(p, a) { continue }
 							if plan := c.boundedSignalFieldPlan; plan != nil && a == plan.record {
 								body.WriteString(plan.recordRust())
