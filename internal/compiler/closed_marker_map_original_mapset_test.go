@@ -131,6 +131,87 @@ func TestPinnedZyedidiaMapsetSharesTheOriginalExpMapBacking(t *testing.T) {
 		assertMarkerMapOrder(t, probe.lowerDeleteRangeWrapper(set, method(set, "Clear"), d, "crate::actual_maps::g_Clear_checked"),
 			"impl ProbeSet", "fn g_Clear(_g_owner: ProbeSet)", "crate::actual_maps::g_Clear_checked(_g_owner.g_m.clone())")
 	}
+
+	// The original unit is typechecked from the complete unchanged external
+	// test file. Exercise its exact active-child ticket before the separate
+	// full loader test checks installed actual source emission.
+	probe := instantiate(types.Typ[types.String])
+	ctor, of := method(set, "New"), method(set, "Of")
+	vary := probe.rustVariadicOf(set, of, ctor, method(set, "Put"), "g_New_closed", "g_Of_closed")
+	size, _ := set.Info.Defs[method(set, "Size").Name].(*types.Func)
+	has, _ := set.Info.Defs[method(set, "Has").Name].(*types.Func)
+	prepare := func(x *Package) *preparedMarkerMapOfUnit {
+		q := &markerMapExample{owner: set, external: x, layout: probe, of: of, bodies: map[*ast.FuncDecl]string{of: vary}}
+		return prepareMarkerMapOfUnit(q, method(x, "TestOf"), size, has)
+	}
+	diagnostics := 0
+	ast.Inspect(method(xt, "TestOf").Body, func(node ast.Node) bool {
+		call, _ := node.(*ast.CallExpr)
+		if call == nil {
+			return true
+		}
+		s, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+		if s == nil {
+			return true
+		}
+		pick := xt.Info.Selections[s]
+		if pick == nil || pick.Obj().Name() != "Fatalf" {
+			return true
+		}
+		handle, _ := listIdent(xt.Info, s.X).(*types.Var)
+		if handle == nil || len(pick.Index()) != 2 || !markerMapUnitTestCall(xt, call, handle, "Fatalf") {
+			t.Fatalf("the original selected diagnostic must use the canonical promoted stock testing.T method: %v", pick)
+		}
+		diagnostics++
+		return true
+	})
+	if diagnostics != 2 {
+		t.Fatalf("expected both actual Of child diagnostics, found %d", diagnostics)
+	}
+	unit := prepare(xt)
+	if unit == nil || len(unit.reads) != 3 || !types.Identical(xt.Info.TypeOf(unit.input), types.NewSlice(types.Typ[types.String])) {
+		t.Fatal("the unchanged Of test needs one real variadic header, two Size calls, and its exact membership read")
+	}
+	e := Emitter{c: &Compiler{markerExample: unit.provider}, p: xt, test: true,
+		testHandles:map[*types.Var]bool{unit.active:true}}
+	rust := unit.emitBinding(e, unit.bind)
+	assertMarkerMapOrder(t, rust, "let g_set = crate::", "::g_Of_closed(", "g_tc", ".g_input", ".clone()")
+	if strings.Contains(rust, "to_vec") {
+		t.Fatal("the original ellipsis argument must not copy the backing contents")
+	}
+	readCount := map[*types.Func]int{}
+	for call, target := range unit.reads {
+		rust := unit.emitRead(e, call)
+		assertMarkerMapOrder(t, rust, "::ProbeSet::"+name(target.Name())+"(", "g_set.clone()")
+		readCount[target]++
+		foreign := *call
+		if unit.emitRead(e, &foreign) != "" {
+			t.Fatal("an equivalent-looking call is not the checked original lexical site")
+		}
+	}
+	if readCount[size] != 2 || readCount[has] != 1 {
+		t.Fatal("the original size failure message and presence query must use that same live owner")
+	}
+	wrongCompiler := e
+	wrongCompiler.c = &Compiler{}
+	if unit.emitBinding(wrongCompiler, unit.bind) != "" {
+		t.Fatal("a detached ticket must not lend a runtime symbol")
+	}
+	noHandle:=e
+	noHandle.testHandles=nil
+	if unit.emitBinding(noHandle,unit.bind)!="" {
+		t.Fatal("the active child testing handle is part of the same prepared caller")
+	}
+	badCaller := strings.Replace(goSetTests, "set := mapset.Of[string](tc.input...)",
+		"set := mapset.Of[string](append([]string{}, tc.input...)...)", 1)
+	if badCaller == goSetTests {
+		t.Fatal("the authored copied-slice control must change the original header operand")
+	}
+	copied := parse(setPath+"_test", "set_test.go", badCaller,
+		pinnedMarkerMapsetImports{pins: map[string]*types.Package{setPath: set.Type}, stock: importer.Default()})
+	if prepare(copied) != nil {
+		t.Fatal("a same-result binding of a different variadic storage header is not the pinned direct caller")
+	}
 	if instantiate(types.Typ[types.Float64]) != nil {
 		t.Fatal("this typed reflexive-key contract may not authorize arbitrary comparable keys")
 	}
@@ -186,5 +267,30 @@ func TestPinnedMapsetOriginalExampleLoaderAndPhysicalDependency(t *testing.T) {
 	assertMarkerMapOrder(t, generated, "fn g_Clear_closed", "keys_at_range_start", ".get_ok", ".delete")
 	if len(c.files["src/ported/mapset/set.rs"]) == 0 || len(c.files["src/ported/mapset/set_test.rs"]) == 0 {
 		t.Fatal("the original full production and test files must each have their physical generated counterpart")
+	}
+}
+
+func TestPinnedMapsetOriginalOfUnitLoader(t *testing.T) {
+	module := os.Getenv("GO2RUST_PINNED_ZYEDIDIA_GENERIC_ROOT")
+	pin := os.Getenv("GO2RUST_PINNED_EXP_MAPS_MODULE_RECEIPT")
+	if module == "" || pin == "" {
+		t.Fatal("the actual source receipt and original consumer are required")
+	}
+	c:=load(module,"","./mapset","","unit-examples",false,nil,false,false,nil,[]string{"TestCrossCheck"},nil,nil,pin)
+	c.traceSubtestCompletions=true
+	c.emit()
+	if c.markerExample==nil||c.markerExample.unit==nil||
+		c.markerExample.unit.root.Name.Name!="TestOf"||len(c.markerExample.unit.reads)!=3||
+		len(c.markerExample.steps)!=11||len(c.markerExample.bodies)!=8||len(c.markerExample.depFns)!=8 {
+		t.Fatal("the authentic selected unit must retain the complete marker providers and original Example")
+	}
+	if err:=c.checkParsedOriginalSources();err!=nil {t.Fatal(err)}
+	rust:=string(c.files["src/ported/mapset/set_test.rs"])
+	for _,fragment:=range []string{"fn g_Example()","fn g_TestOf()","::g_Of_closed(",
+		".g_input","::g_Size(","::g_Has(","crate::go_subtest::run("} {
+		if !strings.Contains(rust,fragment) {t.Fatalf("the selected actual external unit output omitted %q",fragment)}
+	}
+	if strings.Contains(rust,"fn g_TestCrossCheck(")||strings.Contains(rust,"fn g_checkeq(") {
+		t.Fatal("unreachable original randomized unit/helper cannot receive a generated specialization")
 	}
 }

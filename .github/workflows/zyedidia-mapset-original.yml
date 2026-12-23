@@ -1,4 +1,4 @@
-name: Original Zyedidia Mapset Example
+name: Original Zyedidia Mapset Example and Of
 on:
   pull_request:
     paths:
@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       original_mapset:
-        description: Qualify one original Mapset stdout Example with real x/exp maps
+        description: Qualify original Mapset stdout Example and Of unit with real x/exp maps
         type: boolean
         default: false
 permissions:
@@ -34,8 +34,9 @@ jobs:
       (github.event_name == 'workflow_dispatch' && inputs.original_mapset) ||
       (github.event_name == 'pull_request' &&
        github.event.pull_request.head.repo.full_name == github.repository &&
-       github.event.pull_request.head.ref == 'coverage/qualify-original-zyedidia-mapset')
-    name: Optional / original Mapset Example
+       (github.event.pull_request.head.ref == 'coverage/qualify-original-zyedidia-mapset' ||
+        github.event.pull_request.head.ref == 'coverage/qualify-original-zyedidia-mapset-of'))
+    name: Optional / original Mapset Example and Of
     runs-on: ubuntu-24.04
     timeout-minutes: 24
     env:
@@ -69,14 +70,14 @@ jobs:
           ref: fa8e3265198be8ef21f42badd2a087cb042f82f9
           path: mapset-original-input
           persist-credentials: false
-      - name: Replay unchanged source and original Example
+      - name: Replay unchanged source and original Example and Of
         id: replay
         shell: bash
         run: |
           set -euo pipefail
           required="$RUNNER_TEMP/mapset-proof-pins.sha256"
           cat >"$required" <<'PINS'
-          3e7539fc83b0cbd7afeaf48d7f2833dd4352b290cc9797a45eea7ed200ba9a3c  scripts/verify/verify-zyedidia-mapset-original.py
+          924618809d5bf705f18a32b45aa22090d7df3e2f72c349c01663d3d57872b979  scripts/verify/verify-zyedidia-mapset-original.py
           0cf781e365f150e21041df4d26b0a03fe5e69e60ebdc88434f0c99e6b911110c  scripts/verify/read-carried-source-notices.py
           90589a16701b003d5325701d1a5f8d5533c8ca418546964d96735fa36ef00aa6  scripts/verify/private-replay-sessions.py
           6bc011790e76c7c3366a65999813c5d4acb1525c226da7f093356b635b4be569  audits/zyedidia-mapset-exp-maps-v1.json
