@@ -73,6 +73,7 @@ func display(value time.Time) (string, string) {
 	info := &types.Info{
 		Types: map[ast.Expr]types.TypeAndValue{}, Uses: map[*ast.Ident]types.Object{},
 		Defs: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{},
+		Implicits: map[ast.Node]types.Object{},
 	}
 	const path = "example.invalid/wall-timestamp"
 	owner, err := (&types.Config{Importer: wallTimestampTestImporter{clock}}).Check(path, fs, []*ast.File{file}, info)
