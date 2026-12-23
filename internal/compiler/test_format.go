@@ -129,6 +129,16 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 				continue
 			}
 		}
+		if d.verb == 'g' {
+			if !diagnostics || wrapping || stdout || !e.stockTestGeneralFloat64(n, d, typ) {
+				e.reject(x, "bare %g requires a checked builtin binary64 testing diagnostic")
+			}
+			e.c.usesGoShortestFloat = true
+			e.markFloat()
+			fmt.Fprintf(&pre, "let %s: f64 = %s; ", y, e.eval(x, types.Typ[types.Float64]))
+			fmt.Fprintf(&b, "crate::go_string::append_go_shortest_f64(&mut _g_error_line, %s); ", y)
+			continue
+		}
 		if p := e.c.wallStockFlow; p != nil && diagnostics && !wrapping && d.bareValue &&
 			p.formatValue[n][ast.Unparen(x)] {
 			fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, p.abi.stamp))

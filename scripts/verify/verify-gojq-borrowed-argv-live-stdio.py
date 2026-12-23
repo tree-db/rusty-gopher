@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Qualify actual inherited, unbuffered stdout/stderr, stdin, argv and closed init in one authored program."""
 import argparse
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,8 @@ import runpy
 import selectors
 import re
 import shutil
+import signal
+import socket
 import subprocess
 import time
 
@@ -26,12 +29,13 @@ PREFIX = {"stdout": b"out:|check=17|", "stderr": b"err:"}
 INPUT = b"data"
 
 
-def direct(exe, cwd, env, proof, label):
+def direct(exe, cwd, env, proof, label, *, socket_input=None):
     output = {"stdout": bytearray(), "stderr": bytearray()}
     pre_feed = None
     status = None
+    inherited = subprocess.PIPE if socket_input is None else socket_input[1]
     proc = subprocess.Popen([exe, "check"], cwd=cwd, env=env,
-                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                            stdin=inherited, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     deadline = time.monotonic() + 12
     try:
         with selectors.DefaultSelector() as sel:
@@ -42,8 +46,23 @@ def direct(exe, cwd, env, proof, label):
             while sel.get_map():
                 if pre_feed is None and all(bytes(output[k]) == PREFIX[k] for k in output):
                     pre_feed = {k: sha(bytes(v)) for k, v in output.items()}
-                    proc.stdin.write(INPUT)
-                    proc.stdin.close()
+                    if socket_input is None:
+                        proc.stdin.write(INPUT)
+                        proc.stdin.close()
+                    else:
+                        # The parent established an empty nonblocking socket
+                        # before launch. Stock Go stays live after both output
+                        # prompts, without output or EOF before we feed it.
+                        # This observes the phase, not an actual child syscall.
+                        quiet = time.monotonic() + 0.12
+                        while (remaining := quiet - time.monotonic()) > 0:
+                            require(not sel.select(timeout=remaining) and proc.poll() is None,
+                                    "process exited or produced output before inherited socket data")
+                        sender, receiver, shared_flags = socket_input
+                        require(fcntl.fcntl(receiver.fileno(), fcntl.F_GETFL) == shared_flags,
+                                "the child changed inherited stdin file status flags")
+                        sender.sendall(INPUT)
+                        sender.shutdown(socket.SHUT_WR)
                 budget = deadline - time.monotonic()
                 require(budget > 0, "ordinary borrowed process streams did not reach the known phase")
                 events = sel.select(timeout=budget)
@@ -73,13 +92,173 @@ def direct(exe, cwd, env, proof, label):
             "before_feeding_stdin": pre_feed, "stdin_sha256": sha(INPUT), "status": status,
         })
         for stream in (proc.stdin, proc.stdout, proc.stderr):
-            stream.close()
+            if stream is not None:
+                stream.close()
     require(pre_feed == {k: sha(v) for k, v in PREFIX.items()} and status == 0 and
             bytes(output["stdout"]) == PREFIX["stdout"] + INPUT and
             bytes(output["stderr"]) == PREFIX["stderr"],
             "expected real two independent outputs before sending the single benign stdin frame")
     return {"pre_feed": pre_feed, "status": status, "stdout_sha256": sha(bytes(output["stdout"])),
             "stderr_sha256": sha(bytes(output["stderr"]))}
+
+
+def delayed_socket_stdin(exe, cwd, env, proof, label):
+    sender, receiver = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    with sender, receiver:
+        sender.settimeout(1)
+        receiver.setblocking(False)
+        shared_flags = fcntl.fcntl(receiver.fileno(), fcntl.F_GETFL)
+        require(shared_flags & os.O_NONBLOCK, "missing inherited nonblocking input status")
+        try:
+            receiver.recv(1)
+        except BlockingIOError:
+            pass
+        else:
+            raise RuntimeError("expected an empty nonblocking input socket before launch")
+        row = direct(exe, cwd, env, proof, label, socket_input=(sender, receiver, shared_flags))
+        require(fcntl.fcntl(receiver.fileno(), fcntl.F_GETFL) == shared_flags,
+                "the child changed the same inherited stdin file status flags")
+    return row | {"transport": "nonblocking local stream socket", "empty_before_launch": True,
+                  "observed_live_before_feed_min_ms": 120, "preserved_file_status_flags": True}
+
+
+def closed_output(exe, cwd, env, proof, label, role):
+    reader, writer = os.pipe()
+    os.close(reader)
+    redirected = {role: writer, "stderr" if role == "stdout" else "stdout": subprocess.PIPE}
+    try:
+        child = subprocess.Popen([exe, "check"], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                                 close_fds=True, restore_signals=True, **redirected)
+    finally:
+        os.close(writer)
+    try:
+        stdout, stderr = child.communicate(timeout=10)
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=2)
+    stdout, stderr = stdout or b"", stderr or b""
+    (proof / f"{label}.stdout").write_bytes(stdout)
+    (proof / f"{label}.stderr").write_bytes(stderr)
+    status = child.returncode
+    (proof / f"{label}.exit-status").write_text(str(status) + "\n", encoding="ascii")
+    require(status == -signal.SIGPIPE and stderr == b"" and
+            stdout == (PREFIX["stdout"] if role == "stderr" else b""),
+            "closed inherited " + role + " must terminate by actual SIGPIPE")
+    return {"status": status, "stdout_sha256": sha(stdout), "stderr_sha256": sha(stderr)}
+
+
+def saturated_socket_output(exe, cwd, env, proof, label, role):
+    other = "stderr" if role == "stdout" else "stdout"
+    send, receive = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    with send, receive:
+        send.setblocking(False)
+        send.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+        prefill = bytearray()
+        # The final one-byte probe rules out spare capacity for a short write.
+        for width in (4096, 1):
+            while len(prefill) < 64 * 1024:
+                try:
+                    n = send.send(b"\xa5" * width)
+                except BlockingIOError:
+                    break
+                require(0 < n <= width, "unexpected socketpair fill result")
+                prefill.extend(b"\xa5" * n)
+            else:
+                raise RuntimeError("socketpair did not reach bounded backpressure")
+        require(bool(prefill), "empty prefilled socket")
+        redirect = {role: send, other: subprocess.PIPE}
+        child = subprocess.Popen([exe, "check"], cwd=cwd, env=env, stdin=subprocess.PIPE, bufsize=0,
+                                 close_fds=True, restore_signals=True, **redirect)
+        send.close()  # only the child owns the sending descriptor from here
+        pipe = getattr(child, other)
+        output = {role: bytearray(), other: bytearray()}
+        expected = {"stdout": PREFIX["stdout"] + INPUT, "stderr": PREFIX["stderr"]}
+        prefixes = {role: bytes(prefill) + expected[role], other: expected[other]}
+        held = False
+        deadline = time.monotonic() + 12
+        status = None
+        try:
+            os.set_blocking(pipe.fileno(), False)
+            if role == "stderr":
+                # The unchanged program writes this peer prefix immediately
+                # before invoking the backpressured stderr write.
+                with selectors.DefaultSelector() as ready:
+                    ready.register(pipe, selectors.EVENT_READ)
+                    while len(output[other]) < len(PREFIX[other]):
+                        budget = deadline - time.monotonic()
+                        require(budget > 0 and ready.select(timeout=budget), "missing independent stdout prefix")
+                        chunk = os.read(pipe.fileno(), len(PREFIX[other]) - len(output[other]))
+                        require(bool(chunk), "stdout closed before its independent prefix")
+                        output[other] += chunk
+                    require(bytes(output[other]) == PREFIX[other], "incorrect independent stdout prefix")
+            # Do not consume a single byte from this socket until the child
+            # has had a bounded opportunity to attempt the already-full write.
+            try:
+                child.wait(timeout=0.35)
+            except subprocess.TimeoutExpired:
+                held = True
+            if child.poll() is None:
+                try:
+                    require(child.stdin.write(INPUT) == len(INPUT), "short benign stdin feed")
+                except BrokenPipeError:
+                    pass
+            child.stdin.close()
+            receive.setblocking(False)
+            with selectors.DefaultSelector() as sel:
+                sel.register(receive, selectors.EVENT_READ, role)
+                sel.register(pipe, selectors.EVENT_READ, other)
+                while sel.get_map():
+                    budget = deadline - time.monotonic()
+                    require(budget > 0, "inherited socket output did not finish")
+                    events = sel.select(timeout=budget)
+                    require(bool(events), "timed out draining two inherited outputs")
+                    for key, _ in events:
+                        name = key.data
+                        room = len(prefixes[name]) - len(output[name])
+                        try:
+                            chunk = os.read(key.fd, min(room + 1, 4096))
+                        except BlockingIOError:
+                            continue
+                        if not chunk:
+                            sel.unregister(key.fileobj)
+                            continue
+                        require(len(chunk) <= room, "unexpected extra inherited output")
+                        output[name] += chunk
+                        require(prefixes[name].startswith(output[name]), "inherited output bytes out of order")
+            status = child.wait(timeout=max(0.1, deadline - time.monotonic()))
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=2)
+            if status is None:
+                status = child.returncode
+            if not child.stdin.closed:
+                child.stdin.close()
+            pipe.close()
+            for name, data in output.items():
+                # Retain the full socket byte stream, including the known
+                # independently written prefill, rather than a summary only.
+                (proof / f"{label}.{name}").write_bytes(data)
+            jwrite(proof / f"{label}.phases.json", {
+                "role": role, "prefill_bytes": len(prefill), "prefill_sha256": sha(prefill),
+                "child_alive_before_draining": held, "status": status,
+            })
+        require(held and status == 0 and all(bytes(output[k]) == prefixes[k] for k in output),
+                "backpressured nonblocking inherited " + role + " must deliver the whole write")
+        return {"status": status, "stdout_sha256": sha(expected["stdout"]),
+                "stderr_sha256": sha(expected["stderr"]), "socket_prefilled_to_would_block": True,
+                "child_alive_before_draining": held}
+
+
+def verify_output_edges(exe, cwd, env, proof, label):
+    cases = {}
+    for role in ("stdout", "stderr"):
+        closed = f"closed-reader-{role}"
+        pressure = f"socket-backpressure-{role}"
+        cases[closed] = closed_output(exe, cwd, env, proof, f"{label}-{closed}", role)
+        cases[pressure] = saturated_socket_output(exe, cwd, env, proof, f"{label}-{pressure}", role)
+    return cases
 
 
 def physical(frozen):
@@ -123,6 +302,16 @@ def physical(frozen):
             "the direct implicit formatter must write through the same native stdout File")
     require(b"std::process::exit" in generated[COMMAND + "/main.go"] or b"std::process::exit" in entry_text,
             "native terminal status missing")
+    input_runtime = frozen[("src", "go_live_input_file.rs")]
+    require(b"self.0.owner == Ownership::ProcessStdinLease" in input_runtime and
+            b"kind.is_fifo() || kind.is_socket()" in input_runtime and
+            b"inherited_ready::wait_readable(file.as_fd())" in input_runtime,
+            "the same linked native input lease must own socket read readiness")
+    runtime = frozen[("src", "go_borrowed_process_output.rs")]
+    require(b"fn stdout_broken_pipe() -> !" in runtime and
+            b"kind.is_fifo() || kind.is_socket()" in runtime and
+            b"rustygopher:stdout-sigpipe-" not in runtime,
+            "the same linked native output file must own signal and writable readiness")
     required.update(("src", fn) for fn in ("go_io.rs", "go_live_input_file.rs",
                     "go_borrowed_process_output.rs", "go_error.rs"))
     return required, aliases
@@ -162,6 +351,8 @@ def main():
     go_exe = work / "run" / "go-native"
     capture(["go", "build", "-p=1", FD["GO_HEAP"], "-o", go_exe, "./" + COMMAND], home, go, proof, "go-build")
     baseline = direct(go_exe, work / "run", go, proof, "go")
+    baseline_edges = verify_output_edges(go_exe, work / "run", go, proof, "go")
+    baseline_socket = delayed_socket_stdin(go_exe, work / "run", go, proof, "go-stdin-socket")
     out = work / "emitted"
     capture([cli, "translate", "--source", home, "--package", "./" + COMMAND, "--tests", "omit",
              "--rust-layout", "legacy", "--postprocess", "none", "--closed-package-init",
@@ -194,15 +385,21 @@ def main():
             exe, dep = linked_binary(log, target, profile, src, frozen, chain, aliases)
             (proof / f"{profile}.rustc-dep-info").write_bytes(dep)
             live = direct(exe, work / "run", runner, proof, profile)
-            require(live == baseline, "native full-process phase mismatch")
-            tested[profile] = live | {"linked_dep_info_sha256": sha(dep)}
+            edges = verify_output_edges(exe, work / "run", runner, proof, profile)
+            stdin_socket = delayed_socket_stdin(exe, work / "run", runner, proof, profile + "-stdin-socket")
+            require(live == baseline and edges == baseline_edges and stdin_socket == baseline_socket,
+                    "native full-process phase mismatch")
+            tested[profile] = live | {"output_edges": edges, "stdin_socket": stdin_socket,
+                                      "linked_dep_info_sha256": sha(dep)}
         finally:
             require(read_project(src) == frozen and read_project(snap) == frozen,
                     "compiled or archived project changed")
             shutil.rmtree(src)
     require(sha(cli.read_bytes()) == digest, "compiler changed during qualification")
     receipt = {"scope": "one authored same-process two-package native borrowed stdin/out/err/argv and interleaved implicit fmt example",
-               "compiler": digest, "go_flags": FD["GO_HEAP"], "pins": PINS, "go": baseline, "rust": tested}
+               "compiler": digest, "go_flags": FD["GO_HEAP"], "pins": PINS,
+               "go": baseline, "go_output_edges": baseline_edges,
+               "go_stdin_socket": baseline_socket, "rust": tested}
     jwrite(proof / "receipt.json", receipt)
     print(json.dumps(receipt, sort_keys=True))
 

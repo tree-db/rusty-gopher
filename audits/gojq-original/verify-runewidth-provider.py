@@ -12,7 +12,7 @@ import re
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-BASELINE_SHA = "069786af55b002329106df8167549e49af479523342a00e6e89aa4364f784dfb"
+BASELINE_SHA = "2399cfbf8e39bdf81ecbcccafe43657140028bd672f4c4304deac51e498fc83c"
 NATIVE_ROOTS = {
     "R": {"TestStringWidth", "TestStringWidthInvalid", "TestZeroWidthJoiner"},
     "U": {"TestGraphemesClass"},

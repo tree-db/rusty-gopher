@@ -4,15 +4,21 @@
 // This carries ordinary live inherited descriptors only; arbitrary close,
 // numeric fd operations and process-signal disposition are not admitted.
 use std::cell::RefCell;
+use std::ffi::{c_int, c_ulong};
 use std::fs::File;
 use std::io::{self, IsTerminal, Write};
 use std::os::fd::AsFd;
 use std::os::unix::fs::FileTypeExt;
+use std::ptr;
 use std::rc::Rc;
 
 use crate::go_live_input_file::{Cause, FilePathError};
 use crate::go_slice::Slice;
 use crate::go_string::Str;
+
+const EPIPE: c_int = 32; // Linux inherited output errno
+// rustygopher:stdout-sigpipe-declarations
+// rustygopher:stdout-sigpipe-action
 
 #[derive(Clone, Copy)]
 enum Role {
@@ -79,11 +85,17 @@ impl OutputFile {
                     }
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                // Only these actual inherited process roles have Go's
+                // epipecheck behavior. Unrelated files and pipes keep errors.
+                Err(e) if e.raw_os_error() == Some(EPIPE) => stdout_broken_pipe(),
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock &&
-                    file.metadata().is_ok_and(|m| m.file_type().is_fifo()) =>
+                    file.metadata().is_ok_and(|m| {
+                        let kind = m.file_type();
+                        kind.is_fifo() || kind.is_socket()
+                    }) =>
                 {
-                    if let Err(status) = crate::go_live_input_file::wait_borrowed_fifo_write(file.as_fd()) {
-                        let raw = status.raw_os_error().expect("Linux FIFO write readiness errno");
+                    if let Err(status) = crate::go_live_input_file::wait_borrowed_output_write(file.as_fd()) {
+                        let raw = status.raw_os_error().expect("Linux inherited output write readiness errno");
                         return self.write_failure(n, Cause::System(raw));
                     }
                 }

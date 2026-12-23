@@ -200,7 +200,7 @@ func (c *Compiler) borrowedProcessFileSource() []byte {
 		"    pub(super) fn wait_readable(fd: BorrowedFd<'_>) -> io::Result<()> { wait_fd(fd, 0x001) }\n\n    pub(super) fn wait_writable(fd: BorrowedFd<'_>) -> io::Result<()> { wait_fd(fd, 0x004) }\n\n    fn wait_fd(fd: BorrowedFd<'_>, requested: c_short) -> io::Result<()> {")
 	source = replaceJSONV1Live(source, "events: POLLIN, revents: 0", "events: requested, revents: 0")
 	source = replaceJSONV1Live(source, "(POLLIN | POLLHUP | POLLERR)", "(requested | POLLHUP | POLLERR)")
-	source += "\npub(crate) fn wait_borrowed_fifo_write(fd: std::os::fd::BorrowedFd<'_>) -> io::Result<()> {\n    inherited_fifo_ready::wait_writable(fd)\n}\n"
+	source += "\npub(crate) fn wait_borrowed_output_write(fd: std::os::fd::BorrowedFd<'_>) -> io::Result<()> {\n    inherited_ready::wait_writable(fd)\n}\n"
 	return []byte(source)
 }
 
@@ -214,7 +214,7 @@ func (c *Compiler) emitBorrowedProcessModule(top *strings.Builder) {
 	}
 	if c.usesBorrowedProcessOutput() {
 		top.WriteString("mod go_borrowed_process_output;\n")
-		c.files["src/go_borrowed_process_output.rs"] = borrowedProcessOutputRuntime
+		c.files["src/go_borrowed_process_output.rs"] = []byte(withStdoutSigpipe(string(borrowedProcessOutputRuntime)))
 	}
 }
 

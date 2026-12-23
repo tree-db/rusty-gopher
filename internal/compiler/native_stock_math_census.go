@@ -87,6 +87,9 @@ func (c *Compiler) nativeStockMathBindingUses(p *Package, file *ast.File, im *as
 				if provider := newProvider.retainedLog(c, fn, arity); provider != nil {
 					return provider
 				}
+				if provider := newProvider.retainedExp2(c, fn, arity); provider != nil {
+					return provider
+				}
 				// This first-barrier census never holds an installed command token.
 				// Keep the actual markers impossible to invoke from it.
 				if provider := hyper.retainedFloat(c, fn, arity,

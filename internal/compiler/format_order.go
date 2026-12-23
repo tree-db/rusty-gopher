@@ -55,6 +55,9 @@ func readFormatDirective(f string, at int, diagnostics bool) (formatDirective, s
 	if f[at] == '#' && at+1 < len(f) && f[at+1] == 'U' {
 		return formatDirective{end: at + 1, verb: 'U'}, ""
 	}
+	if diagnostics && f[at] == 'g' {
+		return formatDirective{end: at, precision: -1, verb: 'g'}, ""
+	}
 	if diagnostics && f[at] == 'U' {
 		return formatDirective{end: at, verb: 'U', plainUnicode: true}, ""
 	}
