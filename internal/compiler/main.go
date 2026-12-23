@@ -576,6 +576,7 @@ type Compiler struct {
 	usesJSON                        bool
 	usesJSONV1Records               bool
 	jsonV1NumberedSites              map[*ast.CallExpr]jsonV1NumberedSite
+	jsonV1StdinImports               map[*ast.ImportSpec]bool
 	jsonV1RecordExamples            map[*types.Func]*jsonV1RecordExample
 	usesSearch, usesJoin            bool
 	usesStockSearchInts             bool
@@ -6541,6 +6542,7 @@ func (c *Compiler) emit() {
 							if p := c.http1Static; p != nil && p.imports[im] { continue }
 							if p := c.nativeMutex; p != nil && p.imports[im] { continue }
 							if p := c.terminalExit; p != nil && p.imports[im] { continue }
+							if c.jsonV1StdinImports[im] { continue }
 							if p := c.terminalStringPanic; p != nil && p.imports[im] { continue }
 							if c.stockDurationImports[im] { continue }
 							if p := c.stockBigIntExample; p != nil && p.imports[im] { continue }

@@ -224,7 +224,52 @@ def build_rust(record, capture, work, mode, rust, direct, frozen, archive, proof
                "linked": {str(x): sha(frozen[x.parts]) for x in sorted(bound)}})
 
 
-def stage(work, record, capture, go, host, direct, cli, raw, name, root, expected, sites, stock):
+def check_default_cold_cache(work, record, capture, cli, env, tools, src, root):
+    cargo_home, out = work / "cargo-cold", work / "default-cold-output"
+    cargo_home.mkdir(mode=0o700)
+    assert not any(cargo_home.iterdir()) and not out.exists() and not out.is_symlink()
+    env = env | {"CARGO_HOME": str(cargo_home), "CARGO_NET_OFFLINE": "true",
+                 "PATH": str(tools) + os.pathsep + env["PATH"]}
+    assert Path(shutil.which("cargo", path=env["PATH"])) == tools / "cargo"
+    # No explicit --postprocess option: this tests the ordinary default fix
+    # transaction from an empty private cache, never a corrupted crate.
+    argv = [cli, "translate", "--source", src, "--package", ".", "--tests", "examples",
+            "--example-root", root, "--out", out]
+    with tempfile.TemporaryFile(dir=work) as stdout, tempfile.TemporaryFile(dir=work) as stderr:
+        try:
+            proc = subprocess.run(argv, cwd=work, env=env, stdin=subprocess.DEVNULL,
+                                  stdout=stdout, stderr=stderr, timeout=60, check=False)
+            status, record_status = proc.returncode, str(proc.returncode)
+        except subprocess.TimeoutExpired:
+            status, record_status = 124, "timeout"
+        except OSError:
+            status, record_status = 125, "launch-error"
+        capture.keep(record / "default-cold.exit-status", (record_status + "\n").encode())
+        packets = {}
+        for name, stream in (("stdout", stdout), ("stderr", stderr)):
+            before = os.fstat(stream.fileno())
+            assert stat.S_ISREG(before.st_mode) and before.st_nlink == 0 and 0 <= before.st_size <= 65536
+            stream.seek(0)
+            data = stream.read(before.st_size + 1)
+            after = os.fstat(stream.fileno())
+            assert len(data) == before.st_size and before.st_size == after.st_size and before.st_mtime_ns == after.st_mtime_ns
+            capture.keep(record / ("default-cold." + name), data)
+            packets[name] = data
+    assert status == 2 and not packets["stdout"], status
+    diag = packets["stderr"]
+    for wanted in (b"postprocess resolve locked BigInt dependencies",
+                   b"no matching package named \x60num-bigint\x60 found",
+                   b"num-bigint 0.4.6",
+                   b"use a prefilled Cargo cache or vendor configuration", b"--postprocess none",
+                   b"cargo fetch --locked", b"cargo vendor --locked"):
+        assert wanted in diag, diag
+    assert not out.exists() and not out.is_symlink()
+    assert not any(work.glob(".go2rust-stage-*"))
+    write_json(record / "default-cold.json", {"initial_cargo_cache_empty": True, "mode": "default fix",
+               "exit": status, "output_published": False, "stderr_sha256": sha(diag)})
+
+
+def stage(work, record, capture, go, host, direct, tools, cli, raw, name, root, expected, sites, stock):
     work.mkdir(mode=0o700)
     record.mkdir(mode=0o700)
     src, exe, out = (work / n for n in ("go-source", "go-executable", "emitted"))
@@ -245,6 +290,8 @@ def stage(work, record, capture, go, host, direct, cli, raw, name, root, expecte
                               work, direct, record / "go-run")
     assert not err and re.findall(rb"(?m)^=== RUN   (\w+)$", out_go) == [root.encode()]
     assert re.findall(rb"(?m)^--- PASS: (\w+) ", out_go) == [root.encode()]
+    if stock:
+        check_default_cold_cache(work, record, capture, cli, native_env, tools, src, root)
     capture.run([cli, "translate", "--source", src, "--package", ".", "--tests", "examples",
                  "--example-root", root, "--postprocess", "none", "--out", out],
                 work, native_env, record / "translate")
@@ -302,7 +349,7 @@ def main():
         tools, home = work / "tools", work / "home"
         tools.mkdir(mode=0o700)
         home.mkdir(mode=0o700)
-        for name in ("cargo", "rustc", "rustdoc"):
+        for name in ("cargo", "rustc", "rustdoc", "rustfmt"):
             (tools / name).symlink_to((sysbin / name).resolve(strict=True))
         for name in ("cc", "gcc", "as", "ar", "ld"):
             p = shutil.which(name, path=host["PATH"])
@@ -316,7 +363,7 @@ def main():
             ("authored", CONTROL, "big_int_control_test.go", "Example", CONTROL_GOLDEN,
              {"new_zero": 2, "new_i64": 1, "set_string": 4, "cmp": 4, "decimal": 6}, False),
         ]
-        records = {label: stage(work / label, out / label, capture, go, host, direct, cli,
+        records = {label: stage(work / label, out / label, capture, go, host, direct, tools, cli,
                                 source, name, root, expected, sites, stock)
                    for label, source, name, root, expected, sites, stock in scopes}
         for cache in (work / "go-cache", work / "go-mod-cache"):

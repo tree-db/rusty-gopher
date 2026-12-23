@@ -49,7 +49,7 @@ func directStringErrorText(p *Package, x ast.Expr, recv *types.Var) bool {
 
 func (c *Compiler) hasTaggedErrors() bool { return len(c.taggedErrors) != 0 }
 func (c *Compiler) usesErrorValues() bool {
-	return c.hasTaggedErrors() || c.wrappedErrorOrder || c.base64Error != nil || len(c.recordErrorCalls) != 0
+	return c.hasTaggedErrors() || c.wrappedErrorOrder || c.base64Error != nil || len(c.recordErrorCalls) != 0 || len(c.jsonV1StdinImports) != 0
 }
 
 func intErrorReceiver(p *Package, x ast.Expr, recv *types.Var) bool {
@@ -424,7 +424,7 @@ func (c *Compiler) emitTaggedErrorRuntime(top *strings.Builder) {
 		rt = withWrappedErrorRuntime(rt)
 	}
 	rt = c.withClosedRecordErrors(rt)
-	c.files["src/go_error.rs"] = []byte(rt + method.String() + tags.String())
+	c.files["src/go_error.rs"] = []byte(c.jsonV1LiveErrorRuntime(rt) + method.String() + tags.String())
 }
 
 func (c *Compiler) taggedIORuntime(base []byte) []byte {

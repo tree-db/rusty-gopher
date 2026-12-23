@@ -97,6 +97,21 @@ a correctness check. Run `bash scripts/verify/verify.sh` for the fixture suite a
 `verify-*.sh` scripts for the pinned package replays. See the [feature map](FEATURES.md)
 for supported subsets and the exact append profile.
 
+The selected stock `math/big.Int` example uses a locked Rust dependency,
+`num-bigint 0.4.6`. The default postprocessor never downloads crates.
+If your Cargo cache does not have those packages, add `--postprocess none`
+to emit the crate, then provision its dependencies deliberately:
+
+```sh
+cargo fetch --locked --manifest-path /path/to/new-rust-crate/Cargo.toml
+cargo test --locked --offline --manifest-path /path/to/new-rust-crate/Cargo.toml
+```
+
+For an offline builder, run `cargo vendor --locked` from the emitted crate
+on a connected machine and use its reported Cargo source configuration
+with the vendored directory. A configured cache or vendored source also
+lets a subsequent translation to a fresh destination use `--postprocess fix`.
+
 [Original EWMA replay](docs/qualification/EWMA-REPLAY.md): two original Go files translated file for file, with all five unit tests.
 
 ### Find a verifier or qualification note
