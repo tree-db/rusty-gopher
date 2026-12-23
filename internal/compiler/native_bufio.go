@@ -77,11 +77,14 @@ func (c *Compiler) emitNativeBufio(io []byte, top *strings.Builder) []byte {
 	}
 	// Match the I/O runtime's complete ABI predicate, including wrapping,
 	// Base64 errors, and record errors, not just named tagged errors.
-	if c.usesErrorValues() {
+	if c.usesErrorValues() && !c.nativeBufioLiveJSONIdentity() {
 		fail("stdlib-profile", "native bufio requires the current builtin error identity profile")
 	}
 	top.WriteString("pub mod go_native_bufio;\n")
 	native := c.bufferedByteReaderAdapter()
+	if c.nativeBufioLiveJSONIdentity() {
+		native = nativeBufioTaggedSingletons(native)
+	}
 	if c.usesBufferedReadRune {
 		c.checkBufferedReadRuneSource()
 		native = append(append([]byte(nil), native...), []byte(bufferedReadRuneRuntime)...)
@@ -112,4 +115,24 @@ func (c *Compiler) emitNativeBufio(io []byte, top *strings.Builder) []byte {
 		runtime = strings.Replace(runtime, before, after, 1)
 	}
 	return []byte(runtime + "\npub use crate::go_native_bufio::{BufferedReader,BufferedWriter};\n")
+}
+
+// The first shared error ABI admits live v1 file decoding with ordinary
+// buffered I/O. Other tagged/error/capability combinations remain fenced
+// until their exact extra runtime fragments are independently qualified.
+func (c *Compiler) nativeBufioLiveJSONIdentity() bool {
+	return c.usesNativeBufio && len(c.jsonV1StdinImports) != 0 &&
+		!c.hasTaggedErrors() && !c.wrappedErrorOrder && c.base64Error == nil &&
+		len(c.recordErrorCalls) == 0 && !c.byteReaderCapability &&
+		!c.usesBufferedReadRune && !c.usesBufferedAvailableBuffer && !c.usesBufferedScanner &&
+		(c.bufioReadFrom == nil || !c.bufioReadFrom.usedAt.IsValid())
+}
+
+func nativeBufioTaggedSingletons(runtime []byte) []byte {
+	src := string(runtime)
+	for _, name := range []string{"BUFFER_FULL", "NO_PROGRESS"} {
+		old := name + ".with(|x| Some(x.clone()))"
+		src = replaceJSONV1Live(src, old, name+".with(|x| Some(crate::go_error::Value::Text(x.clone())))")
+	}
+	return []byte(src)
 }

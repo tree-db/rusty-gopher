@@ -5,6 +5,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"strconv"
 )
 
 type searchPrimitives uint8
@@ -16,6 +17,7 @@ const (
 	stringTrimSpace
 	stringSplit
 	stringHasSuffix
+	stringASCIIIndexRune
 )
 
 func (c *Compiler) addSearchPrimitives(features []string) []string {
@@ -35,6 +37,7 @@ func (c *Compiler) addSearchPrimitives(features []string) []string {
 		{stringTrimSpace, "strings.TrimSpace", stringTrimSpaceRuntime},
 		{stringSplit, "strings.Split", partition},
 		{stringHasSuffix, "strings.HasSuffix", stringHasSuffixRuntime},
+		{stringASCIIIndexRune, asciiIndexRuneFeature, stringASCIIIndexRuneRuntime},
 	} {
 		if c.searchPrimitives&op.use != 0 {
 			features = append(features, quote(op.name))
@@ -43,6 +46,110 @@ func (c *Compiler) addSearchPrimitives(features []string) []string {
 	}
 	return features
 }
+
+// Go 1.26.3 strings.IndexRune first checks 0 <= r < utf8.RuneSelf
+// and calls IndexByte. Admit that exact fold only, with a typed direct
+// stock call and a compile-time rune; neither dynamic nor Unicode cases
+// follow this byte-only rule.
+func stockASCIIIndexRune(p *Package, call *ast.CallExpr, sel *ast.SelectorExpr, pkg *types.Package) (byte, bool) {
+	if pkg.Path() != "strings" || len(call.Args) != 2 || call.Ellipsis.IsValid() || p.Info.Selections[sel] != nil {
+		return 0, false
+	}
+	id, ok := ast.Unparen(sel.X).(*ast.Ident)
+	if !ok {
+		return 0, false
+	}
+	imp, ok := p.Info.Uses[id].(*types.PkgName)
+	if !ok || imp.Imported() != pkg {
+		return 0, false
+	}
+	fn, ok := p.Info.Uses[sel.Sel].(*types.Func)
+	if !ok || fn.Pkg() != pkg || fn != pkg.Scope().Lookup("IndexRune") {
+		return 0, false
+	}
+	sig, ok := fn.Type().(*types.Signature)
+	if !ok || sig.Recv() != nil || sig.Variadic() || sig.Params().Len() != 2 || sig.Results().Len() != 1 ||
+		!types.Identical(sig.Params().At(0).Type(), types.Typ[types.String]) ||
+		!types.Identical(sig.Params().At(1).Type(), types.Typ[types.Rune]) ||
+		!types.Identical(sig.Results().At(0).Type(), types.Typ[types.Int]) {
+		return 0, false
+	}
+	val := p.Info.Types[call.Args[1]].Value
+	if val == nil || val.Kind() != constant.Int {
+		return 0, false
+	}
+	r, ok := constant.Int64Val(val)
+	return byte(r), ok && r >= 0 && r < 128
+}
+
+const asciiIndexRuneFeature = "strings.IndexRune (constant ASCII)"
+
+// Builtin guards depend on the typed graph, not on the order in which
+// individual function bodies are emitted and select runtime helpers.
+func (c *Compiler) collectASCIIIndexRuneGraph() {
+	c.asciiIndexRuneGraph = false
+	if !c.stockStringByte || c.pkgs["strings"] != nil {
+		return
+	}
+	for _, key := range c.keys() {
+		p := c.pkgs[key]
+		for _, file := range p.Files {
+			ast.Inspect(file, func(n ast.Node) bool {
+				if c.asciiIndexRuneGraph {
+					return false
+				}
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+				if !ok || sel.Sel.Name != "IndexRune" {
+					return true
+				}
+				id, ok := ast.Unparen(sel.X).(*ast.Ident)
+				if !ok {
+					return true
+				}
+				pkg, ok := p.Info.Uses[id].(*types.PkgName)
+				if !ok {
+					return true
+				}
+				_, c.asciiIndexRuneGraph = stockASCIIIndexRune(p, call, sel, pkg.Imported())
+				return !c.asciiIndexRuneGraph
+			})
+			if c.asciiIndexRuneGraph {
+				return
+			}
+		}
+	}
+}
+
+func (c *Compiler) stockByteBuiltinGraph() string {
+	if c.base64Graph() {
+		return base64Feature
+	}
+	if c.asciiIndexRuneGraph {
+		return asciiIndexRuneFeature
+	}
+	return ""
+}
+
+func (e Emitter) emitASCIIIndexRune(n *ast.CallExpr, sel *ast.SelectorExpr, pkg *types.Package) string {
+	b, ok := stockASCIIIndexRune(e.p, n, sel, pkg)
+	if !ok || !e.c.stockStringByte || e.c.pkgs["strings"] != nil {
+		e.reject(n, "strings.IndexRune requires a direct stock call with a compile-time ASCII rune")
+	}
+	e.c.usesStd, e.c.usesSlice = true, true
+	e.c.searchPrimitives |= stringASCIIIndexRune
+	return "crate::go_std::strings_index_rune_ascii(" + e.eval(n.Args[0], types.Typ[types.String]) + ", " +
+		strconv.FormatUint(uint64(b), 10) + "u8)"
+}
+
+const stringASCIIIndexRuneRuntime = `
+pub fn strings_index_rune_ascii(src: Str, ascii: u8) -> i64 {
+    src.bytes().iter().position(|&b| b == ascii).map_or(-1, |i| i as i64)
+}
+`
 
 // Go's []byte(constant string) globals may be used only at an admitted
 // read-only site. The general global-slice load and all writes stay blocked.

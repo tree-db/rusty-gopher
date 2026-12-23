@@ -88,6 +88,9 @@ type Compiler struct {
 	stockSignalContext, stockSignalOS, stockSignalSyscall bool
 	localContext                                           *localContextPlan
 	stockClassicLog, stockJSONLog bool
+	stockBigInt, usesStockBigInt bool
+	stockBigIntExample *stockBigIntExample
+	stockBigIntRoot *types.Func
 	nativeRegularRead *nativeRegularReadPlan
 	nativeTestTemp *nativeTestTempPlan
 	stockRegularReadIO bool
@@ -119,6 +122,7 @@ type Compiler struct {
 	stockNativeXML bool
 	nativeXML *closedXMLPlan
 	nativeEnv *closedEnvPlan
+	localEnvDormant *localEnvDormantOrigins
 	nativeTCPLine *tcpLinePlan
 	http1Profile, http1Package string
 	stockHTTP1 bool
@@ -161,6 +165,7 @@ type Compiler struct {
 	counterFactories *counterPlans
 	stockBase64 bool
 	base64Calls map[*ast.CallExpr]base64Site
+	base64StdPadding bool
 	base64Error *taggedErrorPlan
 	scopedRecordSlots *scopedRecordSlots
 	copyBufferCalls map[*ast.CallExpr]*copyBufferPlan
@@ -290,6 +295,8 @@ type Compiler struct {
 	stockLiteralRegexp      bool
 	stockProcessOS bool
 	processInput *processInputPlan
+	stockOSExpand *stockOSExpandPlan
+	usesStockOSExpand bool
 	literalRegexp *literalRegexpPlan
 	regexpASCIIRuns *regexpASCIIRunPlan
 	regexpQuoteMeta *regexpQuoteMetaPlan
@@ -331,6 +338,8 @@ type Compiler struct {
 	closedSuffixScanSlots      map[*types.Var]bool
 	staticNominalStringReads    map[*ast.IndexExpr]staticNominalStringMapRead
 	staticNominalStringTables   map[*types.Var]bool
+	closedLiteralStringTables  map[*Package]*closedLiteralStringTables
+	closedLiteralTableOrder    *closedLiteralTableOrder
 	closedTestTBOrder          bool
 
 	standardOrderedSlices  bool
@@ -380,6 +389,7 @@ type Compiler struct {
 	runeUnicodeOps                        unicodeRuneOperation
 
 	searchPrimitives       searchPrimitives
+	asciiIndexRuneGraph    bool
 	emittedByteWindowIndex bool
 	stringPartitionOrder   bool
 	usesTypedPanic         bool
@@ -1242,6 +1252,8 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 				c.stockWorkerTime = true
 			case "log":
 				c.stockClassicLog = true
+			case stockBigIntPath:
+				c.stockBigInt = true
 			case "context":
 				c.stockSignalContext = true
 			case "os/signal":
@@ -1383,6 +1395,7 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	}
 	if tests == stdoutExamplesMode {
 		c.stdoutExampleSelection = true
+		c.localEnvDormant = collectLocalEnvDormantOrigins(primary, listed)
 		// Verify the actual opaque standard dependency. Keeping the
 		// original import metadata is what preserves the Go graph.
 		if f := listed["fmt"]; f.Standard && f.Goroot {
@@ -2266,6 +2279,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 	if code, ok := e.zeroStreamPointer(x); ok {
 		return code
 	}
+	if code := e.closedLiteralStringArgument(x); code != "" {
+		return code
+	}
 	if g := e.globalVar(x); g != nil {
 		if e.c.projectedTestBytes[g] != nil {
 			return e.globalRead(g)
@@ -2411,6 +2427,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			return e.arrayPointerIndexFrom(n, star.X, nil)
 		}
 		e.checkNamedPanicOperands([]ast.Expr{n.X, n.Index}, "indexed read mixes calls with potentially trapping operands")
+		if code := e.closedLiteralStringIndex(n); code != "" {
+			return code
+		}
 		if v := e.arraySlotVar(n.X); v != nil {
 			return e.object(v, v.Name()) + ".get(" + e.index(n.Index) + ")"
 		}
@@ -3009,6 +3028,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
 		if code := e.emitJSONV1OwnedPullCall(n); code != "" { return code }
+		if code := e.emitStockOSExpand(n); code != "" {
+			return code
+		}
 		if code := e.emitJSONV1NumberedCall(n); code != "" { return code }
 		if code := e.localContextCall(n); code != "" {
 			return code
@@ -3753,6 +3775,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 					case "strings.Index":
 						adapter = "strings_index"
 						e.c.stringScans |= stringIndex
+					case "strings.IndexRune":
+						return e.emitASCIIIndexRune(n, sel, pkg.Imported())
 					case "strings.IndexAny":
 						adapter = "strings_index_any"
 						e.c.stringScans |= stringIndexAny
@@ -4228,6 +4252,7 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		// binding. Keep newly admitted graphs fail-closed without rejecting
 		// genuine shadowed functions or changing folded builtin expressions.
 		guardedBuiltinGraph := ""
+		stockByteBuiltinGraph := e.c.stockByteBuiltinGraph()
 		switch {
 		case e.c.canonicalNaNOrder:
 			guardedBuiltinGraph = "canonical math.NaN"
@@ -4327,8 +4352,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			guardedBuiltinGraph = "native default floating stdout formatting"
 		case e.c.testOnlyCommand != nil:
 			guardedBuiltinGraph = "test-only Go commands"
-		case e.c.base64Graph():
-			guardedBuiltinGraph = base64Feature
+		case stockByteBuiltinGraph != "":
+			guardedBuiltinGraph = stockByteBuiltinGraph
 		case len(e.c.plainSlicePrints) != 0:
 			guardedBuiltinGraph = plainSlicePrintGraph
 		case len(e.c.closedPrintlnCalls) != 0:
@@ -5761,6 +5786,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		e.reject(f, "generic functions, external bodies and package init not emitted")
 	}
 	fn := e.p.Info.Defs[f.Name].(*types.Func)
+	if code := e.emitStockBigIntExample(f, fn); code != "" {
+		return code, false
+	}
 	if q := e.c.jsonV1RecordExamples[fn]; e.test && q != nil {
 		name := e.c.readableName(fn, f.Name.Name)
 		return "#[test]\nfn " + name + "() {\n" + e.emitJSONV1RecordExample(q, e.c.testExamples[fn]) + "}\n", false
@@ -5850,6 +5878,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		if !e.staticDefers {
 			e.typedRecover = e.planTypedRecover(f, sig)
 		}
+	}
+	if at := e.closedLiteralStringRecoveryRead(f); at != nil {
+		e.reject(at, "closed literal string table reads are not lowered in a recovering function")
 	}
 	e.recordArrayReads = e.planDirectRecordArrayReads(f.Body, sig)
 	e.safeByteRangeReads = e.planSafeByteRangeReads(f.Body, sig)
@@ -6113,6 +6144,7 @@ func allowedImport(v string) bool {
 	return false
 }
 func (c *Compiler) emit() {
+	c.collectASCIIIndexRuneGraph()
 	c.collectLocalContext()
 	// JSON record Marshal admits only the ordinary Ptr ABI, not RecursivePtr.
 	c.collectRecursiveRecords()
@@ -6283,6 +6315,7 @@ func (c *Compiler) emit() {
 	c.collectTaggedErrors()
 	c.collectClosedRecordErrors()
 	c.collectBase64Calls()
+	c.collectClosedLiteralStringTables()
 	c.collectIndexedByteReads()
 	c.collectPrivateByteAppends()
 	c.collectDefaultByteSpreads()
@@ -6294,6 +6327,8 @@ func (c *Compiler) emit() {
 	c.collectLexicalTestByteRecords()
 	c.collectBenchmarks()
 	c.collectTestExamples()
+	c.collectStockBigIntExample()
+	c.collectStockOSExpand()
 	c.collectExampleMapsEqual()
 	c.collectScalarPointerTestRows()
 	c.collectOrderedIntSliceIndexCalls()
@@ -6648,8 +6683,10 @@ func (c *Compiler) emit() {
 							if p := c.nativeMutex; p != nil && p.imports[im] { continue }
 							if p := c.terminalExit; p != nil && p.imports[im] { continue }
 							if c.jsonV1StdinImports[im] { continue }
+							if p := c.stockOSExpand; p != nil && p.imports[im] { continue }
 							if p := c.terminalStringPanic; p != nil && p.imports[im] { continue }
 							if c.stockDurationImports[im] { continue }
+							if p := c.stockBigIntExample; p != nil && p.imports[im] { continue }
 							if p := c.hexDecodeString; p != nil && p.imports[im] { continue }
 							if p := c.regexpQuoteMeta; p != nil && p.imports[im] { continue }
 							if p := c.jsonV2Buffer; p != nil && p.imports[im] { continue }
@@ -7068,6 +7105,7 @@ func (c *Compiler) emit() {
 	c.emitHexDecodeString(&top)
 	c.emitJSONV2Buffer(&top)
 	c.emitJSONV1RecordRuntime(&top)
+	c.emitStockOSExpand(&top)
 	c.emitTaggedErrorRuntime(&top)
 	c.emitBase64Runtime(&top)
 	c.emitStockArithmetic(&top)
@@ -7183,6 +7221,10 @@ func (c *Compiler) emit() {
 	if c.usesAdvancedStdout {
 		top.WriteString("mod go_fixed_output;\n")
 		c.files["src/go_fixed_output.rs"] = []byte(advancedNativeFormatRuntime)
+	}
+	if c.usesStockBigInt {
+		top.WriteString("#[cfg(test)] mod go_big_int;\n")
+		c.files["src/go_big_int.rs"] = []byte(stockBigIntRuntime)
 	}
 	if c.usesPtr {
 		top.WriteString("pub mod go_ptr;\n")
@@ -7413,6 +7455,9 @@ func (c *Compiler) emit() {
 	c.files["Cargo.lock"] = []byte("# Generated by go2rust.\nversion = 4\n\n[[package]]\nname = \"go2rust-output\"\nversion = \"0.0.0\"\n")
 	if c.http1Static != nil {
 		c.files["Cargo.toml"],c.files["Cargo.lock"]=http1StaticCargo,http1StaticLock
+	}
+	if c.usesStockBigInt {
+		c.files["Cargo.toml"], c.files["Cargo.lock"] = []byte(stockBigIntCargo), []byte(stockBigIntLock)
 	}
 	sort.Slice(c.manifest, func(i, j int) bool { return c.manifest[i].Go < c.manifest[j].Go })
 	var ignored, testOnly []string

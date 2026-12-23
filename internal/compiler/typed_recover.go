@@ -195,10 +195,10 @@ func (e Emitter) recoverRef(x ast.Expr, obj types.Object) bool {
 // forwarding need the same fence, including ordinary helpers reached by tests.
 // Test-only commands likewise newly admit the full graph of native test helpers.
 func (e Emitter) needsNativeOrderFence() bool {
-	return e.c.usesFixedStableUnique || e.c.recursiveScalarAny || e.c.plannedFrontendFeatureFor(plannedNativeOrder, nil) != nil || e.c.localSwitchClock != nil || e.c.testRecordVectorGraph || len(e.c.indexedReadonlyPointers) != 0 || len(e.c.indexedRecordSliceFields) != 0 || len(e.c.privateIntSnapshotCalls) != 0 || len(e.c.freshBufferFormats) != 0 || e.c.stockDurationGraph() || len(e.c.literalNumericCalls) != 0 || e.c.mapConsumerGraph() || len(e.c.scalarPointerPrintSites) != 0 || len(e.c.recordPrints) != 0 || len(e.c.errorPrints) != 0 || len(e.c.recursiveIntRecurrences) != 0 || e.c.linkedIntList != nil || e.c.statefulCounterGraph() || e.c.lexicalPaths != nil || e.c.base64Graph() || e.c.pointerValueMethodOrderGraph || len(e.c.copyBufferCalls) != 0 || len(e.c.exampleStreamCloses) != 0 || e.c.testFixtureReadOrder || e.c.staticStringMapLookupOrder || e.c.stringPartitionOrder || e.c.closedTestTBOrder || e.c.plainAliasOrder || e.c.fixedFieldBitwiseOrder || e.c.anonScalarTestOrder || len(e.c.slicedUnsignedUpdates) != 0 || e.c.testAggregateSliceOrder || e.c.sortInterfaceOrder || e.c.testOnlyCommand != nil || len(e.c.nativePrintfs) != 0 || len(e.c.nominalStringerPrints) != 0 || len(e.c.nominalTextErrors) != 0
+	return e.c.usesFixedStableUnique || e.c.recursiveScalarAny || e.c.plannedFrontendFeatureFor(plannedNativeOrder, nil) != nil || e.c.localSwitchClock != nil || e.c.testRecordVectorGraph || len(e.c.indexedReadonlyPointers) != 0 || len(e.c.indexedRecordSliceFields) != 0 || len(e.c.privateIntSnapshotCalls) != 0 || len(e.c.freshBufferFormats) != 0 || e.c.stockDurationGraph() || len(e.c.literalNumericCalls) != 0 || e.c.mapConsumerGraph() || len(e.c.scalarPointerPrintSites) != 0 || len(e.c.recordPrints) != 0 || len(e.c.errorPrints) != 0 || len(e.c.recursiveIntRecurrences) != 0 || e.c.linkedIntList != nil || e.c.statefulCounterGraph() || e.c.lexicalPaths != nil || e.c.stockByteBuiltinGraph() != "" || e.c.pointerValueMethodOrderGraph || len(e.c.copyBufferCalls) != 0 || len(e.c.exampleStreamCloses) != 0 || e.c.testFixtureReadOrder || e.c.closedLiteralTableOrder != nil && e.c.closedLiteralTableOrder.opaque || e.c.staticStringMapLookupOrder || e.c.stringPartitionOrder || e.c.closedTestTBOrder || e.c.plainAliasOrder || e.c.fixedFieldBitwiseOrder || e.c.anonScalarTestOrder || len(e.c.slicedUnsignedUpdates) != 0 || e.c.testAggregateSliceOrder || e.c.sortInterfaceOrder || e.c.testOnlyCommand != nil || len(e.c.nativePrintfs) != 0 || len(e.c.nominalStringerPrints) != 0 || len(e.c.nominalTextErrors) != 0
 }
 func (e Emitter) checkNamedPanicOperands(operands []ast.Expr, detail string) {
-	if !e.skipPanicOrder && (e.c.hasNamedStringPanicType() || e.needsNativeOrderFence()) {
+	if !e.skipPanicOrder && (e.c.hasNamedStringPanicType() || e.needsNativeOrderFence() || e.closedLiteralTableOrderOperands(operands)) {
 		e.checkSiblingTrapOrder(operands, detail)
 	}
 }
@@ -208,11 +208,20 @@ func (e Emitter) checkNamedPanicOperands(operands []ast.Expr, detail string) {
 // evaluated arguments. Recursive/reporter and specially checked calls
 // retain their operation-specific operand diagnostics.
 func (e Emitter) checkNamedPanicCall(n *ast.CallExpr) {
-	if e.skipPanicOrder || len(n.Args) == 0 || !(e.c.hasNamedStringPanicType() || e.needsNativeOrderFence()) {
+	if e.skipPanicOrder || len(n.Args) == 0 {
+		return
+	}
+	nativeFence := e.needsNativeOrderFence()
+	var operands []ast.Expr
+	if order := e.c.closedLiteralTableOrder; order != nil && !nativeFence {
+		operands = append([]ast.Expr{n.Fun}, n.Args...)
+		nativeFence = order.calls[n] || e.closedLiteralTableOrderOperands(operands)
+	}
+	if !e.c.hasNamedStringPanicType() && !nativeFence {
 		return
 	}
 	fun := ast.Unparen(n.Fun)
-	if sel, ok := fun.(*ast.SelectorExpr); ok && e.needsNativeOrderFence() && e.testHandle(sel.X) && e.typedTestNumericDiagnostic(n) {
+	if sel, ok := fun.(*ast.SelectorExpr); ok && nativeFence && e.testHandle(sel.X) && e.typedTestNumericDiagnostic(n) {
 		// The active harness handle is non-nil, not an ordinary Rust
 		// receiver. Its formatter checks the actual arguments in order.
 		return
@@ -255,7 +264,10 @@ func (e Emitter) checkNamedPanicCall(n *ast.CallExpr) {
 	default:
 		return
 	}
-	e.checkSiblingTrapOrder(append([]ast.Expr{n.Fun}, n.Args...), "ordinary call mixes calls with potentially trapping operands")
+	if operands == nil {
+		operands = append([]ast.Expr{n.Fun}, n.Args...)
+	}
+	e.checkSiblingTrapOrder(operands, "ordinary call mixes calls with potentially trapping operands")
 }
 
 func (e Emitter) typedRecoverReturn(n *ast.ReturnStmt) string {

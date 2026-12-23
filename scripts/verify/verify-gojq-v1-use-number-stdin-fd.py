@@ -142,7 +142,11 @@ def checked_chain(frozen):
             generated.count(b".set_use_number()") == 1 and
             generated.count(b".decode_into(&mut ") == 5, "native typed calls not physically emitted")
     runtime = frozen[("src", "go_json_v1_stream.rs")]
-    require(b"self.reader.read(dst.clone())" in runtime and b"NumberedWindow::Stdin" in runtime and
+    require(runtime.count(b"self.refill_confirmed_fd(spare)") == 1 and
+            b"self.reader.checked_os_file()" in runtime and
+            b"file.read(&mut self.fd_refill[..spare])" in runtime and
+            b"self.buffer.extend_from_slice(&self.fd_refill[..n])" in runtime and
+            b"self.reader.read(dst.clone())" in runtime and b"NumberedWindow::Stdin" in runtime and
             b"ScalarAny::JsonNumber(JsonNumber(Str::new(&data[start..i])))" in runtime and
             b".append_values(vec![value], 16, true)" in runtime, "shared refilling/number/capacity runtime missing")
     require(json.loads(frozen[("go2rust-json-v1-records-profile.json",)]) ==

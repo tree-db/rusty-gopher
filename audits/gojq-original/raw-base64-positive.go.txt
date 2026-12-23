@@ -1,0 +1,48 @@
+package main
+
+import (
+	"encoding/base64"
+	"fmt"
+	"strings"
+)
+
+func report(text string) {
+	cut := strings.IndexRune(text, base64.StdPadding)
+	if cut >= 0 {
+		text = text[:cut]
+	}
+	raw, err := base64.RawStdEncoding.DecodeString(text)
+	fmt.Println(cut, len(raw), cap(raw), raw == nil, err == nil)
+	for _, b := range raw[:cap(raw)] {
+		fmt.Println(int(b))
+	}
+}
+
+// The first case is the original GoJQ @base64d format-error input.
+// The remaining small strings observe the optional raw decoder's own
+// documented syntax error, without applying the trim used by report.
+func reportFormatError(label string, text string) {
+	raw, err := base64.RawStdEncoding.DecodeString(text)
+	fmt.Println(label, len(raw), cap(raw), raw == nil, err != nil)
+	if err != nil {
+		fmt.Println(err.Error())
+	}
+	for _, b := range raw[:cap(raw)] {
+		fmt.Println(int(b))
+	}
+}
+
+func main() {
+	report("")
+	report("Zg==")
+	report("Zm8")
+	report("Zm9v")
+	report("Z\r\ng")
+	report("\r\n")
+	report("Zh")
+	fmt.Println(base64.StdEncoding.EncodeToString([]byte("go")))
+	reportFormatError("gojq-format-syntax", ":")
+	reportFormatError("complete-prefix", "Zm9v:")
+	reportFormatError("no-padding", "Zg=")
+	reportFormatError("one-sextet-with-newlines", "A\r\n")
+}

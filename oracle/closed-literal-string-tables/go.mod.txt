@@ -1,0 +1,3 @@
+module example.invalid/closed-string-tables
+
+go 1.23

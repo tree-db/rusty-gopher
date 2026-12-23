@@ -140,6 +140,9 @@ func (e *Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 	ast.Inspect(f.Body, func(n ast.Node) bool {
 		if id, ok := n.(*ast.Ident); ok {
 			if v, ok := info.Uses[id].(*types.Var); ok && found[v] != nil {
+				if e.stockOSExpandRef(id, v) {
+					return true // a proved noncapturing mapper is borrowed for one call
+				}
 				if e.isLocalSortClosureRef(id) {
 					if sortBorrowed == nil {
 						sortBorrowed = make(map[*types.Var]bool)

@@ -356,6 +356,9 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 	if e.nominalMap(t) != nil {
 		e.reject(s, "named package-global maps are not lowered")
 	}
+	if decl, symbol, ok := e.closedLiteralStringDecl(v, s); ok {
+		return decl, symbol, true
+	}
 	if m, ok := t.(*types.Map); ok {
 		if e.privateStaticRecordMap(v, m) {
 			decl, name := e.staticRecordMapDecl(s, v, m)

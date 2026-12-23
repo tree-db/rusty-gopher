@@ -74,6 +74,7 @@ on:
       - 'scripts/verify/verify-stock-sort-search.py'
       - 'scripts/verify/verify-stock-slices-repeat.py'
       - 'scripts/verify/verify-stock-sort-search-ints.py'
+      - 'scripts/verify/verify-stock-big-int.py'
       - 'scripts/verify/verify-stock-slices-append-seq.py'
       - 'scripts/verify/verify-stock-slices-collect.py'
       - 'scripts/verify/verify-stock-slices-signed-example.py'
@@ -93,6 +94,7 @@ on:
       - 'scripts/verify/retain-stock-bufio-available-buffer.py'
       - 'scripts/verify/verify-stock-io-example-pipe.py'
       - 'scripts/verify/retain-stock-io-example-pipe.py'
+      - 'scripts/verify/verify-stock-os-expand.py'
       - '.github/workflows/official-go-testdir.yml'
   workflow_dispatch:
     inputs:
@@ -125,8 +127,16 @@ on:
         description: Replay unchanged encoding/json.ExampleDecoder and separate live refill/Unicode witness
         type: boolean
         default: false
+      stock_os_expand:
+        description: Replay unchanged os.ExampleExpand and one separate byte mapper witness
+        type: boolean
+        default: false
       stock_bug191_init:
         description: Replay unchanged Bug191 startup and a separate eager aggregate witness
+        type: boolean
+        default: false
+      stock_big_int_example:
+        description: Replay unchanged math/big.ExampleInt_SetString and a separate direct alias witness
         type: boolean
         default: false
 permissions:
@@ -1716,6 +1726,67 @@ jobs:
         with:
           name: ${{ steps.qualify_official_bug191_rundir.outputs.archive_name }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/official-stock-bug191-rundir/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Qualify unchanged big.Int SetString Example and a separate signed alias witness
+        id: qualify_stock_big_int_example
+        if: ${{ !cancelled() && ((github.event_name == 'pull_request' && (github.head_ref == 'coverage/stock-big-int-example' || github.head_ref == 'coverage/gojq-base64-and-closed-tables') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_big_int_example)) }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/official-stock-big-int-example"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -- "$root"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" && -f "$compiler" && -x "$compiler" && ! -L "$compiler" ]]
+          compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\n' \
+            "$revision" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$root/provenance.txt"
+          timeout --signal=TERM --kill-after=5s 330s python3 -IB scripts/verify/verify-stock-big-int.py \
+            --binary "$compiler" --evidence "$root/replay"
+      - name: Archive bounded stock big.Int Example and signed alias witness evidence
+        if: ${{ !cancelled() && (steps.qualify_stock_big_int_example.outcome == 'success' || steps.qualify_stock_big_int_example.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-big-int-example-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-stock-big-int-example/
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Qualify unchanged stock os.ExampleExpand and a separate byte mapper
+        id: qualify_stock_os_expand
+        if: ${{ !cancelled() && ((github.event_name == 'pull_request' && (github.head_ref == 'coverage/stock-os-expand' || github.head_ref == 'coverage/gojq-base64-and-closed-tables') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_os_expand)) }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler="$RUNNER_TEMP/go2rust"
+          [[ -f "$compiler" && ! -L "$compiler" && -x "$compiler" ]]
+          proof="$RUNNER_TEMP/official-stock-os-expand"
+          mkdir -m 700 -- "$proof"
+          revision="$(git --no-replace-objects rev-parse --verify HEAD)"
+          tree="$(git --no-replace-objects rev-parse --verify 'HEAD^{tree}')"
+          digest="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          printf 'compiler_commit=%s\ncompiler_tree=%s\ncompiler_sha256=%s\n' \
+            "$revision" "$tree" "$digest" >"$proof/LAUNCH.txt"
+          rc=0
+          timeout --signal=TERM --kill-after=5s 255s python3 -IB scripts/verify/verify-stock-os-expand.py \
+            "$compiler" "$digest" "$proof/replay" || rc=$?
+          printf '%d\n' "$rc" >"$proof/exit-status"
+          if [[ -z "$(find "$proof" -xdev ! -type d ! -type f -print -quit)" ]]; then
+            printf 'safe_receipt=true\n' >>"$GITHUB_OUTPUT"
+          elif (( rc == 0 )); then
+            rc=1
+          fi
+          exit "$rc"
+      - name: Archive bounded stock os.ExampleExpand and mapper evidence
+        if: ${{ !cancelled() && steps.qualify_stock_os_expand.outputs.safe_receipt == 'true' && (steps.qualify_stock_os_expand.outcome == 'success' || steps.qualify_stock_os_expand.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-os-expand-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-stock-os-expand/
           retention-days: 14
           if-no-files-found: error
 
