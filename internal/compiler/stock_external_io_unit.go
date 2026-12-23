@@ -199,6 +199,9 @@ func (c *Compiler) loadStockExternalIOUnit(primary *Package, tested map[string]G
 		c.stockExternalUnit = planStockExternalSectionOuter(q, ioPkg, root, rootFile)
 	}
 	if c.stockExternalUnit == nil {
+		c.stockExternalUnit = planStockExternalSectionReadAt(q, ioPkg, root, rootFile)
+	}
+	if c.stockExternalUnit == nil {
 		c.stockExternalUnit, err = planStockExternalReadWriter(q, ioPkg, bytesPkg, root, rootFile)
 		if err != nil {
 			fail(stockExternalUnitMode, err.Error())
@@ -226,6 +229,12 @@ func (c *Compiler) loadStockExternalIOUnit(primary *Package, tested map[string]G
 
 func (c *Compiler) retainStockExternalUnit(p *Package, roots []testRootSelection, dependencyDigest string) {
 	plan := c.stockExternalUnit
+	if q := plan.sectionOuter; q != nil && q.table != nil {
+		if c.testErrorRows == nil {
+			c.testErrorRows = map[*types.Struct]bool{}
+		}
+		c.testErrorRows[q.table.row] = true
+	}
 	active := map[types.Object]bool{}
 	retainedFunctions := []*ast.FuncDecl{plan.unit, plan.helper}
 	if s := plan.copyUnit; s != nil && s.valuePair != nil {
@@ -328,9 +337,13 @@ func (c *Compiler) retainStockExternalUnit(p *Package, roots []testRootSelection
 			valueEndpoints = 2
 		}
 	}
-	reads := len(plan.readSites)
+	reads, sectionTable := len(plan.readSites), 0
 	if plan.sectionOuter != nil {
 		reads += len(plan.sectionOuter.read)
+		if plan.sectionOuter.readAt != nil {
+			reads++
+			sectionTable = plan.sectionOuter.table.rows
+		}
 	}
 	receipt := struct {
 		Schema       string              `json:"schema"`
@@ -343,9 +356,10 @@ func (c *Compiler) retainStockExternalUnit(p *Package, roots []testRootSelection
 		GoDependencySHA256 string        `json:"ordinary_stock_dependency_sources_sha256"`
 		CopyDispatch       string        `json:"native_copy_dispatch,omitempty"`
 		SectionOuter       bool          `json:"native_section_outer,omitempty"`
+		SectionTable       int           `json:"native_section_read_at_table_rows,omitempty"`
 		ValueEndpoints     int           `json:"native_copy_value_endpoints,omitempty"`
 	}{"go2rust-stock-external-unit/v1", "one unchanged original external stock unit over native adapters; no io production package or full test suite claim",
-		roots, omittedInits, staticallyFalse, reads, len(plan.writes), dependencyDigest, copyDispatch, plan.sectionOuter != nil, valueEndpoints}
+		roots, omittedInits, staticallyFalse, reads, len(plan.writes), dependencyDigest, copyDispatch, plan.sectionOuter != nil, sectionTable, valueEndpoints}
 	s, err := json.MarshalIndent(receipt, "", "  ")
 	if err != nil {
 		fail(stockExternalUnitMode, err.Error())
