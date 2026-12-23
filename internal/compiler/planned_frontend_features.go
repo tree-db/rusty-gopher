@@ -210,7 +210,7 @@ var plannedFrontendFeatures = [...]plannedFrontendFeature{
 	},
 	{
 		label:        "os.Expand",
-		checks:       plannedBuiltinFallback | plannedByteCapacity,
+		checks:       plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
 		capacityRank: 26,
 		active: func(c *Compiler, _ plannedFrontendCheck, _ *Package) bool {
 			return c.stockOSExpand != nil

@@ -239,3 +239,39 @@ func view() []byte { return []byte("ordinary")[:2] }
 		t.Fatalf("a genuinely folded builtin must stay folded: %s", code)
 	}
 }
+
+func TestStockOSExpandHelperUsesNativeOrderFence(t *testing.T) {
+	// A normal in-bounds source view shares a binary expression with an
+	// ordinary helper. Only the typed compiler guard runs in this test.
+	src := closedStockExpandExample + `
+func caller() string {
+	source := "prefix"
+	return source[:1] + render("$p")
+}
+`
+	c, p, f, _ := checkedLocalContextTest(t, src)
+	c.stockProcessOS = true
+	e := Emitter{c: c, p: p}
+	if e.needsNativeOrderFence() {
+		t.Fatal("the legacy graph must remain outside this feature's fence")
+	}
+	c.stockOSExpand = c.planStockOSExpandBinding(p, f, f.Imports[0])
+	if c.stockOSExpand == nil || len(c.stockOSExpand.calls) != 1 || !e.needsNativeOrderFence() {
+		t.Fatal("the one checked Expand site should select the existing native order fence")
+	}
+	caller := f.Decls[len(f.Decls)-1].(*ast.FuncDecl)
+	expr := caller.Body.List[1].(*ast.ReturnStmt).Results[0].(*ast.BinaryExpr)
+	relay := expr.Y.(*ast.CallExpr)
+	if e.diffOperandAdapter(relay) != "" {
+		t.Fatal("the ordinary helper is not itself the exact Expand call")
+	}
+	var rejected any
+	func() {
+		defer func() { rejected = recover() }()
+		_ = e.eval(expr, nil)
+	}()
+	if r, ok := rejected.(Reject); !ok ||
+		r.Detail != "binary operands mix calls with potentially trapping operands" {
+		t.Fatalf("the ordinary helper did not carry the existing sibling-order check: %v", rejected)
+	}
+}
