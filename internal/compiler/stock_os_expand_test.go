@@ -114,3 +114,128 @@ func TestSelectedStockExpandKeepsNonQualifierImports(t *testing.T) {
 		t.Fatal("a genuinely unused named qualifier should remain eligible")
 	}
 }
+
+func TestStockOSExpandChecksInputAndEnclosingOrder(t *testing.T) {
+	// Both Go string windows below are always in bounds. Only the
+	// compiler's typed operand policy is exercised; no program is run.
+	for _, tc := range []struct {
+		name, expr, detail string
+		enclosing          bool
+	}{
+		{"inside", "os.Expand(source[:1] + suffix(), mapper)",
+			"os.Expand input mixes calls with potentially trapping operands", false},
+		{"enclosing", "source[:1] + os.Expand(source, mapper)",
+			"os.Expand adapter in enclosing operands mixes calls with potentially trapping operands", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := strings.Replace(closedStockExpandExample, "func render(source string) string {",
+				"func suffix() string { return \"p\" }\nfunc render() string {\n source := \"$p\"", 1)
+			src = strings.Replace(src, "os.Expand(source, mapper)", tc.expr, 1)
+			c, p, f, _ := checkedLocalContextTest(t, src)
+			c.stockProcessOS = true
+			plan := c.planStockOSExpandBinding(p, f, f.Imports[0])
+			if plan == nil || len(plan.calls) != 1 {
+				t.Fatal("ordinary typed mapper must be planned independently of the operand check")
+			}
+			c.stockOSExpand = plan
+			fn := f.Decls[len(f.Decls)-1].(*ast.FuncDecl)
+			e := Emitter{c: c, p: p}
+			e.closures = e.findClosures(fn)
+			var call *ast.CallExpr
+			for site := range plan.calls {
+				call = site
+			}
+			if got := e.diffOperandAdapter(call); got != "os.Expand" {
+				t.Fatalf("the exact planned call must be classified, got %q", got)
+			}
+
+			var rejected any
+			func() {
+				defer func() { rejected = recover() }()
+				if tc.enclosing {
+					e.checkMapOrder(fn.Body)
+				} else {
+					_ = e.emitStockOSExpand(call)
+				}
+			}()
+			if r, ok := rejected.(Reject); !ok || r.Detail != tc.detail || c.usesStockOSExpand {
+				t.Fatalf("operand order must be checked before installing the runtime: %v", rejected)
+			}
+			if !tc.enclosing {
+				e.skipPanicOrder = true
+				if got := e.emitStockOSExpand(call); !strings.Contains(got, "crate::go_os_expand::expand(") {
+					t.Fatalf("the existing explicit skip must remain in force: %s", got)
+				}
+			}
+		})
+	}
+}
+
+func TestStockOSExpandPlanSelectsByteCapacityFence(t *testing.T) {
+	// The actual source only makes an in-bounds view of literal bytes.
+	// Vary the value-constness fact in memory to check the reported
+	// graph policy; never emit or run that synthetic metadata.
+	src := closedStockExpandExample + `
+func size(s string) int { return (len)(s) }
+func folded() int { return (len)("abc") }
+func view() []byte { return []byte("ordinary")[:2] }
+`
+	c, p, f, _ := checkedLocalContextTest(t, src)
+	c.stockProcessOS = true
+	fd := f.Decls[len(f.Decls)-1].(*ast.FuncDecl)
+	view := fd.Body.List[0].(*ast.ReturnStmt).Results[0].(*ast.SliceExpr)
+	conversion := view.X.(*ast.CallExpr)
+	source := conversion.Args[0]
+	original := p.Info.Types[source]
+	if original.Value == nil || c.unmodeledStringByteCapacity(p, conversion) {
+		t.Fatal("the real Go literal must satisfy exact byte-slice capacity")
+	}
+	dynamic := original
+	dynamic.Value = nil
+	p.Info.Types[source] = dynamic
+	if !c.unmodeledStringByteCapacity(p, conversion) ||
+		c.plannedFrontendFeatureFor(plannedByteCapacity, nil) != nil ||
+		c.plannedFrontendFeatureFor(plannedBuiltinFallback, p) != nil {
+		t.Fatal("expected only a synthetic unmodeled-byte fact, with no active feature yet")
+	}
+	c.checkDynamicByteCapacity()
+
+	c.stockOSExpand = c.planStockOSExpandBinding(p, f, f.Imports[0])
+	selected := c.plannedFrontendFeatureFor(plannedByteCapacity, nil)
+	if selected == nil || selected.capacityRank != 26 ||
+		selected.diagnostic(plannedByteCapacity) != "os.Expand" || c.usesStockOSExpand {
+		t.Fatal("the genuine Expand plan, without emission, must activate its scoped capacity check")
+	}
+	var rejected any
+	func() {
+		defer func() { rejected = recover() }()
+		c.checkDynamicByteCapacity()
+	}()
+	if r, ok := rejected.(Reject); !ok ||
+		!strings.Contains(r.Detail, "unmodeled slice capacity in a graph using os.Expand") {
+		t.Fatalf("the inactive capacity fact was not refused at the planned frontend boundary: %v", rejected)
+	}
+	p.Info.Types[source] = original
+	c.checkDynamicByteCapacity()
+
+	builtin := c.plannedFrontendFeatureFor(plannedBuiltinFallback, p)
+	if builtin != selected {
+		t.Fatal("the same exact plan must select the existing builtin fallback")
+	}
+	fn := f.Decls[len(f.Decls)-3].(*ast.FuncDecl)
+	call := fn.Body.List[0].(*ast.ReturnStmt).Results[0].(*ast.CallExpr)
+	e := Emitter{c: c, p: p}
+	rejected = nil
+	func() {
+		defer func() { rejected = recover() }()
+		_ = e.eval(call, nil)
+	}()
+	if r, ok := rejected.(Reject); !ok ||
+		r.Detail != "parenthesized builtin is not lowered with os.Expand: len" {
+		t.Fatalf("the existing typed builtin fallback guard was not selected: %v", rejected)
+	}
+	folded := f.Decls[len(f.Decls)-2].(*ast.FuncDecl).Body.List[0].(*ast.ReturnStmt).Results[0]
+	if code := e.eval(folded, nil); code != "(3i64)" {
+		t.Fatalf("a genuinely folded builtin must stay folded: %s", code)
+	}
+}

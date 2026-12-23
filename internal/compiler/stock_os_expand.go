@@ -214,6 +214,11 @@ func (e Emitter) emitStockOSExpand(call *ast.CallExpr) string {
 	if (!e.production() && !e.example) || e.genericName != "" || e.closures[v] == nil {
 		e.reject(call, "os.Expand requires its local nonescaping mapper")
 	}
+	if !e.skipPanicOrder {
+		// The mapper is an inert binding, but evaluating the source
+		// can have its own sibling ordering obligations.
+		e.checkSiblingTrapOrder([]ast.Expr{call.Args[0]}, "os.Expand input mixes calls with potentially trapping operands")
+	}
 	e.c.usesStockOSExpand = true
 	return "{ let _rg_expand_input = " + e.eval(call.Args[0], types.Typ[types.String]) +
 		"; crate::go_os_expand::expand(_rg_expand_input, &mut " + name(v.Name()) + ") }"

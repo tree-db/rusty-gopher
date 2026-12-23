@@ -42,6 +42,9 @@ const (
 // operands. Even an adapter with no side effects of its own may take a
 // side-effectful argument, or share an expression with another Go call.
 func (e Emitter) diffOperandAdapter(n *ast.CallExpr) diffOperandKind {
+	if p := e.c.stockOSExpand; p != nil && p.calls[n] != nil {
+		return diffOperandKind("os.Expand")
+	}
 	if e.c.exampleWriteStrings[n] {
 		return diffOperandKind(exampleWriteStringFeature)
 	}

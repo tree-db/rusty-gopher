@@ -202,10 +202,18 @@ var plannedFrontendFeatures = [...]plannedFrontendFeature{
 	},
 	{
 		label:        "closed package string tables",
-		checks:       plannedByteCapacity,
+		checks:       plannedBuiltinFallback | plannedByteCapacity,
 		capacityRank: 25,
 		active: func(c *Compiler, _ plannedFrontendCheck, _ *Package) bool {
 			return len(c.closedLiteralStringTables) != 0
+		},
+	},
+	{
+		label:        "os.Expand",
+		checks:       plannedBuiltinFallback | plannedByteCapacity,
+		capacityRank: 26,
+		active: func(c *Compiler, _ plannedFrontendCheck, _ *Package) bool {
+			return c.stockOSExpand != nil
 		},
 	},
 }

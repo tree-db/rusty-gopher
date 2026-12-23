@@ -482,7 +482,8 @@ func window() []byte { return []byte("ordinary")[:2] }
 	dynamic:=actual
 	dynamic.Value=nil
 	p.Info.Types[arg]=dynamic
-	if !c.unmodeledStringByteCapacity(p,call) || c.plannedFrontendFeatureFor(plannedByteCapacity,nil)!=nil {
+	if !c.unmodeledStringByteCapacity(p,call) || c.plannedFrontendFeatureFor(plannedByteCapacity,nil)!=nil ||
+		c.plannedFrontendFeatureFor(plannedBuiltinFallback,p)!=nil {
 		t.Fatal("expected an unmodeled conversion and no graph-wide capacity guard before table admission")
 	}
 	c.checkDynamicByteCapacity() // preexisting fallback: no explicit cap()
@@ -490,6 +491,10 @@ func window() []byte { return []byte("ordinary")[:2] }
 	plan:=c.closedLiteralStringTables[p]
 	if plan==nil || len(plan.arguments)!=1 {
 		t.Fatal("the new readonly table forwarding site was not actually admitted")
+	}
+	if b:=c.plannedFrontendFeatureFor(plannedBuiltinFallback,p); b==nil ||
+		b!=c.plannedFrontendFeatureFor(plannedByteCapacity,nil) || b.capacityRank!=25 {
+		t.Fatal("the exact table plan must select both existing fallback checks")
 	}
 	var failure any
 	func(){

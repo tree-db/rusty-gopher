@@ -23,6 +23,9 @@ on:
       - 'internal/compiler/runtime/base64_core.rs'
       - 'internal/compiler/runtime/base64_decode.rs'
       - 'internal/compiler/search_primitives.go'
+      - 'internal/compiler/main.go'
+      - 'cli.go'
+      - 'go.mod'
   workflow_dispatch:
 permissions:
   contents: read
