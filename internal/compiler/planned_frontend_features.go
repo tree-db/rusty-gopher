@@ -224,6 +224,17 @@ var plannedFrontendFeatures = [...]plannedFrontendFeature{
 			return c.closedUTCCalendar != nil
 		},
 	},
+	{
+		label:        nativeAppendFloatFeature,
+		checks:       plannedBuiltinFallback | plannedNativeOrder | plannedByteCapacity,
+		capacityRank: 40,
+		active: func(c *Compiler, check plannedFrontendCheck, _ *Package) bool {
+			if check == plannedByteCapacity {
+				return c.usesNativeAppendFloat
+			}
+			return len(c.nativeAppendFloatCalls) != 0
+		},
+	},
 }
 
 func (c *Compiler) plannedFrontendFeatureFor(check plannedFrontendCheck, p *Package) *plannedFrontendFeature {
