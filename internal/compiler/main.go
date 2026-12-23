@@ -896,7 +896,7 @@ func Run() (exit int) {
 	}
 	f := flag.NewFlagSet("translate", flag.ContinueOnError)
 	src := f.String("source", ".", "Go module root")
-	markerPackagePin := f.String("closed-marker-map-source", "", "authenticate one cached external marker-map package for a selected original stdout Example")
+	markerPackagePin := f.String("closed-marker-map-source", "", "authenticate one cached external marker-map package for a selected original Example and optional closed unit")
 	tests := f.String("tests", "include", "include all selected tests (default), omit, explicitly select unit test files, named-unit, unit-examples, examples, or one stock external unit")
 	stockExternalRoot := f.String("stock-external-root", "", "one original external test root under --tests stock-external-unit")
 	traceSubtestCompletions := f.Bool("test-subtest-completion-trace", false, "enable opt-in successful-subtest receipts with --tests unit-examples")
@@ -963,11 +963,14 @@ func Run() (exit int) {
 		}
 	}
 	if *layout != "legacy" && *layout != "readable" { fail("rust-layout","expected legacy or readable") }
-	if *markerPackagePin != "" && (*selector == "" || *tests != stdoutExamplesMode || len(exampleNames) != 1 ||
+	markerExampleOnly := *tests == stdoutExamplesMode && len(exampleNames) == 1
+	markerExampleAndUnit := *tests == unitExamplesMode && len(exampleNames) == 0 &&
+		len(omittedUnits) != 0 && len(omittedExamples) == 0
+	if *markerPackagePin != "" && (*selector == "" || !(markerExampleOnly || markerExampleAndUnit) ||
 		*layout != "legacy" || *mode != "none" || *stockStdlib || *appendProfile != "" || entryFile != "" ||
 		*closedInit || *closedWindows || *testByteCap || *testFixtures != "" || *hostTrig || *utcClock || *wallCalendarUTC || *stdlibCalls ||
 		*http1Profile != "" || *officialRundir != "" || *bench != 0) {
-		fail("closed-marker-map-source", "requires one explicit legacy package stdout Example, offline pinned Go, no postprocess or other profiles")
+		fail("closed-marker-map-source", "requires an explicit legacy package stdout Example or a selected Example and one closed unit, offline pinned Go, no postprocess or other profiles")
 	}
 	if *wallCalendarUTC && (*selector == "" || *stockStdlib || *layout != "legacy" ||
 		entryFile != "" || *utcClock || *stdlibCalls || *bench != 0 ||
@@ -3505,6 +3508,12 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if code := e.sharedSliceCtor(n); code != "" {
 			return code
 		}
+		if q:=e.c.markerExample;q!=nil&&q.unit!=nil {
+			if code:=q.unit.emitRead(e,n);code!="" {return code}
+		}
+		if code := e.liveRecursiveOuterReadPair(n); code != "" {
+			return code
+		}
 		if code := e.emitJSONV1OwnedPullCall(n); code != "" { return code }
 		if code := e.emitStockOSExpand(n); code != "" {
 			return code
@@ -5709,6 +5718,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		}
 		return e.eval(n.X, nil) + ";\n"
 	case *ast.AssignStmt:
+		if q:=e.c.markerExample;q!=nil&&q.unit!=nil {
+			if code:=q.unit.emitBinding(e,n);code!="" {return code}
+		}
 		if out := e.liveLogicalInputBind(n); out != "" { return out }
 		if code := e.defineStockSectionOuter(n); code != "" {
 			return code
@@ -7355,6 +7367,17 @@ func (c *Compiler) emit() {
 						continue
 					}
 					if q := c.recursiveIntExample; q != nil && q.p == p && q.outer != nil {
+						if code := q.unitFactory(p, f, d); code != "" {
+							// These exact checked helpers and their calls belong
+							// to this physical test leaf, not the package facade.
+							body.WriteString("#[cfg(test)]\n" + code)
+							continue
+						}
+						if doc := q.unitDocs[d]; doc != nil {
+							body.WriteString("#[cfg(test)] #[allow(dead_code)]\nfn " +
+								name(d.Name.Name) + "() {\n" + doc.render(e) + "}\n")
+							continue
+						}
 						if code := q.outer.producer.bodies[d]; code != "" {
 							body.WriteString("#[cfg(test)]\n" + code)
 							var args []string
