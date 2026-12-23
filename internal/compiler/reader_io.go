@@ -561,6 +561,9 @@ func (c *Compiler) emitIOAndStringAdapters(top *strings.Builder) {
 		if c.usesBufferedReadRune {
 			stamp.Provided = append(stamp.Provided, bufferedReadRuneFeature)
 		}
+		if c.usesBufferedReadString {
+			stamp.Provided = append(stamp.Provided, bufferedReadStringFeature)
+		}
 		if c.usesBufferedScanner {
 			rt = c.emitBufferedScanner(rt)
 			stamp.Provided = append(stamp.Provided, bufferedScannerFeature)
@@ -574,6 +577,10 @@ func (c *Compiler) emitIOAndStringAdapters(top *strings.Builder) {
 		if c.usesLiveBufferTee {
 			rt = append(rt, []byte(liveBufferTeeRuntime)...)
 			stamp.Provided = append(stamp.Provided, liveBufferTeeFeature)
+		}
+		if ready := c.liveLogicalInput; ready != nil {
+			rt = append(rt, ready.ioRuntime()...)
+			stamp.Provided = append(stamp.Provided, "closed live File-or-Tee decoder input and diagnostic cursor")
 		}
 		c.files["src/go_io.rs"] = c.jsonV1LiveReaderRuntime(c.taggedIORuntime(rt))
  if c.usesNativeBufio {stamp.Provided=append(stamp.Provided,"bufio.Reader/Writer (typed buffered byte subset)")}

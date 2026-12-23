@@ -13,7 +13,7 @@ import re
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-BASELINE = "069786af55b002329106df8167549e49af479523342a00e6e89aa4364f784dfb"
+BASELINE = "3aa796313d3f1d427a34706dba8b02bcf7817bf35a276be9ef69c3b459691f93"
 ROOT = "github.com/itchyny/gojq/cmd/gojq"
 WIDTH = "github.com/mattn/go-runewidth"
 GRAPHEME = "github.com/rivo/uniseg"

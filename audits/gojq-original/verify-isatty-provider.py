@@ -16,7 +16,7 @@ import subprocess
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-VERIFIER_SHA = "8921a96cd19dbf8e56fa05a37d0616f2fea251a9fca6ea8ef5ab37e3cdc1eb96"
+VERIFIER_SHA = "01e17ee11858a327341253847665f06fb1817c942f96eef69aed6047f2576482"
 AUTHORED_OBSERVER = "audits/gojq-original/isatty-provider-file.rs"
 
 

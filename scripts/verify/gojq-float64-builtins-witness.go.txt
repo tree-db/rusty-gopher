@@ -1,0 +1,110 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+)
+
+const halfway = "1.00000000000000011102230246251565404236316680908203125"
+
+// The first discarded nonzero digit is beyond the parser's 800-digit
+// decimal buffer. The rounded result must still lie above the midpoint.
+const sticky = halfway +
+	"00000000000000000000000000000000000000000000000000000000000000000000000000000000" +
+	"00000000000000000000000000000000000000000000000000000000000000000000000000000000" +
+	"00000000000000000000000000000000000000000000000000000000000000000000000000000000" +
+	"00000000000000000000000000000000000000000000000000000000000000000000000000000000" +
+	"00000000000000000000000000000000000000000000000000000000000000000000000000000000" +
+	"00000000000000000000000000000000000000000000000000000000000000000000000000000000" +
+	"00000000000000000000000000000000000000000000000000000000000000000000000000000000" +
+	"00000000000000000000000000000000000000000000000000000000000000000000000000000000" +
+	"00000000000000000000000000000000000000000000000000000000000000000000000000000000" +
+	"00000000000000000000000000000000000000000000000000000000000000000000000000000000" +
+	"1"
+
+func numericResult(x any) (uint64, bool) {
+	switch n := x.(type) {
+	case json.Number:
+		f, err := n.Float64()
+		bits := math.Float64bits(f)
+		return bits, err == nil
+	}
+	return 0, false
+}
+
+func row(label, text string) {
+	n := json.Number(text)
+	bits, ok := numericResult(any(n))
+	fmt.Println(label, bits, ok)
+}
+
+func clip(f float64) float64 {
+	return min(max(f, -math.MaxFloat64), math.MaxFloat64)
+}
+
+func operand(label string, value float64) float64 {
+	fmt.Println(label)
+	return value
+}
+
+func main() {
+	row("zero", "0")
+	row("negative-zero", "-0")
+	row("halfway", halfway)
+	row("above-halfway", halfway+"1")
+	row("long-sticky", sticky)
+	row("min-subnormal", "4.9406564584124654e-324")
+	row("under-half", "2.4703282292062327e-324")
+	row("hex-subnormal", "0x1p-1074")
+	row("range+", "1e309")
+	row("range-", "-9e309")
+	row("explicit-inf", "+Inf")
+	row("invalid-exponent", "1e+")
+	row("invalid-separator", "1__2")
+	row("invalid-trailing", "1e309x")
+
+	// Go constants have no negative zero. Observe a real parsed value.
+	negative := zeroWithSign()
+	positive := 0.0
+	b0 := math.Float64bits(min(positive, negative))
+	b1 := math.Float64bits(max(negative, positive))
+	b2 := math.Float64bits(max(negative))
+	fmt.Println("zero-extrema", b0, b1, b2)
+
+	lo, hi := math.Inf(-1), math.Inf(1)
+	nan := math.NaN()
+	n0 := math.IsNaN(min(lo, nan))
+	n1 := math.IsNaN(max(nan, hi))
+	fmt.Println("nan-extrema", n0, n1)
+	lower := math.Float64bits(clip(lo))
+	upper := math.Float64bits(clip(hi))
+	middle := math.Float64bits(clip(2.5))
+	fmt.Println("clip", lower, upper, middle)
+	both := min(operand("first", 4), operand("second", 7), operand("third", 2))
+	bothBits := math.Float64bits(both)
+	fmt.Println("variadic", bothBits)
+
+	x, y := float32(negative), float32(positive)
+	f0 := math.Float64bits(float64(min(x, y)))
+	f1 := math.Float64bits(float64(max(x, y)))
+	fmt.Println("binary32", f0, f1)
+
+	// Separate signed-bit controls. The negative quiet NaN is observable
+	// when its sign is copied onto a finite magnitude.
+	positiveNaNSign := math.Copysign(1, nan)
+	negativeNaNSign := math.Copysign(1, -nan)
+	copiedNaN := math.Copysign(nan, -1)
+	copiedNaNSign := math.Copysign(1, copiedNaN)
+	fmt.Println("copysign-nan-signs", positiveNaNSign, negativeNaNSign, copiedNaNSign)
+	negativeZero := math.Copysign(0, -1)
+	positiveZero := math.Copysign(negativeZero, 1)
+	negativeZeroSign := math.Copysign(1, negativeZero)
+	fmt.Println("copysign-zero-signs", negativeZero, positiveZero, negativeZeroSign)
+}
+
+func zeroWithSign() float64 {
+	n := json.Number("-0")
+	x, _ := n.Float64()
+	return x
+}

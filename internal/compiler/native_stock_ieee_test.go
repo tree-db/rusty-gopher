@@ -32,6 +32,16 @@ func wrongRemainder(x, y float64) float64 {
 	return z
 }
 func unownedNaNSign(x, y float64) float64 { return stock.Copysign(x, y/y) }
+func unaryNaN(x float64) float64 {
+	y := stock.NaN()
+	return stock.Copysign(x, -y)
+}
+func nestedSignedZero(x float64) float64 {
+	z := stock.Copysign(0, -1)
+	return stock.Copysign(x, z)
+}
+func unaryArithmetic(x, y float64) float64 { return stock.Copysign(x, -(y/y)) }
+func nestedUnknown(x, y float64) float64 { return stock.Copysign(x, stock.Copysign(stock.NaN(), y)) }
 func gotoSign(x, y float64) float64 {
 	if x == 0 { goto use }
 	if stock.IsNaN(y) { return x }
@@ -64,13 +74,16 @@ func indirect(x float64) (float64, int) { op := stock.Frexp; return op(x) }
 	checked := &preparedNativeStockIEEE{compiler: c, goRoot: c.heapGoRoot, stock: stock, logReady: true}
 	if runtime.Version() == "go1.26.3" && runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
 		c.collectNativeStockIEEE()
-		if c.nativeStockIEEE == nil || len(c.nativeStockIEEE.orderCalls) != 7 {
+		if c.nativeStockIEEE == nil || len(c.nativeStockIEEE.orderCalls) != 10 {
 			t.Fatal("stock proof or exact per-site/direct-relay order closure lost")
 		}
 		checked = c.nativeStockIEEE
 	}
 	initialIndex := checked.signProofs[p]
-	expected := map[string]string{"a": "frexp", "b": "modf", "c": "ldexp", "d": "copysign", "fromRemainder": "copysign", "logarithm": "log_amd64"}
+	expected := map[string]string{
+		"a": "frexp", "b": "modf", "c": "ldexp", "d": "copysign", "fromRemainder": "copysign",
+		"unaryNaN": "copysign", "nestedSignedZero": "copysign", "logarithm": "log_amd64",
+	}
 	seen := 0
 	for _, node := range file.Decls {
 		d, ok := node.(*ast.FuncDecl)
@@ -119,8 +132,8 @@ func indirect(x float64) (float64, int) { op := stock.Frexp; return op(x) }
 		}
 		seen++
 	}
-	if seen != 12 {
-		t.Fatalf("checked %d functions or indirect cases, want 12", seen)
+	if seen != 16 {
+		t.Fatalf("checked %d functions or indirect cases, want 16", seen)
 	}
 	if len(checked.signProofs) != 1 || checked.signProofs[p] == nil ||
 		initialIndex != nil && initialIndex != checked.signProofs[p] {

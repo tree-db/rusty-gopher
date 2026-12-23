@@ -299,21 +299,31 @@ func (c *Compiler) indexedSortSliceProfile() {
 		env["GOOS"] != "linux" || env["GOARCH"] != "amd64" {
 		fail("sort-profile", "sort.Slice requires Go 1.26.3 linux/amd64")
 	}
-	paths := make([]string, 0, len(indexedSortSliceSources))
-	for path := range indexedSortSliceSources {
+	sources := indexedSortSliceSources
+	if w := c.closedEncoderWriterEmission; w != nil && w.panics != nil && w.panics.mapSnapshot != nil {
+		sources = make(map[string]string, len(indexedSortSliceSources)+len(encoderMapSnapshotRuntimeSources))
+		for path, sha := range indexedSortSliceSources {
+			sources[path] = sha
+		}
+		for path, sha := range encoderMapSnapshotRuntimeSources {
+			sources[path] = sha
+		}
+	}
+	paths := make([]string, 0, len(sources))
+	for path := range sources {
 		paths = append(paths, path)
 	}
 	slices.Sort(paths)
 	for _, path := range paths {
 		src, err := os.ReadFile(filepath.Join(env["GOROOT"], path))
-		if err != nil || fmt.Sprintf("%x", sha256.Sum256(src)) != indexedSortSliceSources[path] {
+		if err != nil || fmt.Sprintf("%x", sha256.Sum256(src)) != sources[path] {
 			fail("sort-profile", "toolchain source differs: "+path)
 		}
 	}
 	receipt, err := json.MarshalIndent(struct {
 		Version string            `json:"go_version"`
 		Sources map[string]string `json:"go_source_sha256"`
-	}{"go1.26.3", indexedSortSliceSources}, "", "  ")
+	}{"go1.26.3", sources}, "", "  ")
 	if err != nil {
 		fail("sort-profile", err.Error())
 	}

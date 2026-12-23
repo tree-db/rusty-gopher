@@ -112,6 +112,14 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 			e.c.usesBufferedReadRune = true
 			method = "read_rune"
 		}
+		if sig.Name() == "ReadString" {
+			if !e.exactBufferedReadString(call, sig) || e.c.heapProfileName != heapMode ||
+				e.c.heapClasses == "" || !e.c.literalNumericProfile() {
+				e.reject(call, bufferedReadStringFeature+" requires the exact stock method and pinned Go heap profile")
+			}
+			e.c.usesBufferedReadString = true
+			method = "read_string"
+		}
 	case bufferedWriter:
 		pkg="bufio"
 		method=map[string]string{"Write":"write","WriteByte":"write_byte","Flush":"flush","Buffered":"buffered","Available":"available","Size":"size"}[sig.Name()]
@@ -153,9 +161,11 @@ func (e Emitter) stdStreamMethod(call *ast.CallExpr, kind readerKind, sig *types
 		}
 		// An implicit value-local Bytes call otherwise needs the
 		// exclusive terminal-return proof. The exact test consumers of
-		// an immediate live view are separately qualified; typed pointers
+		// an immediate live view and the native Encoder's terminal
+		// shared-owner view are separate exact routes. Typed pointers
 		// (including &local) retain their existing shared-view support.
-		if method == "bytes" && (e.c.heapClasses == "" || !e.c.usesByteBufferViews || e.localByteBuffer(receiver) != nil && !e.c.localTestBufferReads[call]) {
+		if method == "bytes" && (e.c.heapClasses == "" || !e.c.usesByteBufferViews ||
+			e.localByteBuffer(receiver) != nil && !e.c.localTestBufferReads[call] && !e.nativeStartupMarshalRead(call, receiver)) {
 			e.reject(call, "bytes.Buffer.Bytes requires the pinned append heap profile and a supported concrete receiver")
 		}
 		if method == "len" {
@@ -230,6 +240,9 @@ func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []st
 				fail("stdlib-profile", "bytes.Buffer.Bytes requires the pinned append heap profile")
 			}
 			buffer = bufferWithAliasedBytesRuntime
+			if c.closedEncoderWriterEmission != nil {
+				buffer += encoderViewedBufferWrites
+			}
 			provided = append(provided, "bytes.Buffer.Bytes (aliased byte view, pinned growth)")
 		} else if c.usesSeededByteBuffer {
 			buffer = seededBufferRuntime(buffer)

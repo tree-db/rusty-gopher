@@ -63,31 +63,41 @@ def regular(fd, name, first):
     return raw
 
 
-def snapshot(root):
+def snapshot(root, *, path_policy=None):
+    # An internal replay can supply a closed alternate layout. None from
+    # its policy preserves the ordinary no-special-components rule below.
     values = {}
 
     def walk(fd, parts):
         names = sorted(os.listdir(fd))
         assert names and len(names) <= 120 and len(parts) <= 6
         for name in names:
-            assert re.fullmatch(r"[A-Za-z0-9_.-]+", name) and name not in (".", "..")
+            assert name not in (".", "..")
+            entry = (*parts, name)
+            rel = "/".join(entry)
             first = os.stat(name, dir_fd=fd, follow_symlinks=False)
-            if stat.S_ISDIR(first.st_mode):
-                assert parts or name == "src"
+            directory = stat.S_ISDIR(first.st_mode)
+            admitted = path_policy(entry, directory) if path_policy is not None else None
+            if admitted is not None:
+                assert admitted is True, rel
+            else:
+                assert re.fullmatch(r"[A-Za-z0-9_.-]+", name), rel
+                if directory:
+                    assert parts or name == "src"
+                elif parts:
+                    assert parts[0] == "src" and name.endswith(".rs")
+                else:
+                    assert name in {"Cargo.toml", "Cargo.lock", "LICENSE-Go", "PATENTS-Go"} or \
+                        name.startswith("go2rust-") and name.endswith(".json")
+            if directory:
                 child = os.open(name, DIR_FLAGS, dir_fd=fd)
                 try:
                     live = os.fstat(child)
                     assert (live.st_dev, live.st_ino) == (first.st_dev, first.st_ino)
-                    walk(child, (*parts, name))
+                    walk(child, entry)
                 finally:
                     os.close(child)
                 continue
-            if parts:
-                assert parts[0] == "src" and name.endswith(".rs")
-            else:
-                assert name in {"Cargo.toml", "Cargo.lock", "LICENSE-Go", "PATENTS-Go"} or \
-                    name.startswith("go2rust-") and name.endswith(".json")
-            rel = "/".join((*parts, name))
             assert len(values) < 100
             values[rel] = regular(fd, name, first)
 
@@ -100,13 +110,13 @@ def snapshot(root):
     return values
 
 
-def restore(root, values):
+def restore(root, values, *, path_policy=None):
     root.mkdir(mode=0o700)
     for name, raw in sorted(values.items()):
         leaf = root / name
         leaf.parent.mkdir(parents=True, exist_ok=True)
         put(root, name, raw)
-    assert snapshot(root) == values
+    assert snapshot(root, path_policy=path_policy) == values
 
 
 def link_map(dep, exe, clone, mapped, frozen):
@@ -141,14 +151,29 @@ def qualify(args):
              "compiler_commit": base["compiler_commit"], "compiler_tree": base["compiler_tree"],
              "compiler_sha256": digest(compiler), "phase": "provenance"}
     try:
-        assert base["phase"] == "baseline-complete-not-Rust-qualified"
+        phase = base["phase"]
+        assert phase in {"baseline-complete-not-Rust-qualified", "exact-heap-command-typed-owner-frontier"}
         assert base["compiler_sha256"] == state["compiler_sha256"] == args.compiler_sha256
         if os.environ.get("GITHUB_ACTIONS") == "true":
             assert os.environ["GITHUB_SHA"] == base["compiler_commit"]
         tracked = json.loads((args.baseline.parent / "upstream-tracked.json").read_bytes())
         assert base["donor_commit"] == HELPERS["DONOR"] and base["donor_tree"] == HELPERS["TREE"]
         assert tracked["cli/test.yaml"]["git_blob"] == ORIGINAL_YAML_BLOB
-        native_roots = json.loads((args.baseline.parent / "native-original-cli.json").read_bytes())
+        if phase == "exact-heap-command-typed-owner-frontier":
+            assert base["milestone_runtime_qualified"] is False
+            suite = base["native_original_cli"]
+            assert suite["complete_cli_suite"] is True and suite["children"] == 816
+            assert set(suite["roots"]) == HELPERS["ROOTS"] and len(suite["roots"]) == 3
+            native_roots = HELPERS["read_bounded_receipt"](
+                args.baseline.parent / "native-cli-suite" / "native-original-cli.json",
+                suite["receipt_sha256"], 256 * 1024)
+            assert all(native_roots[key] == base[key] for key in (
+                "compiler_commit", "compiler_tree", "compiler_sha256", "donor_commit", "donor_tree"))
+            assert native_roots["complete_cli_suite"] is True and sorted(native_roots["roots"]) == suite["roots"]
+            assert len(set(native_roots["authentic_children_run_and_pass"])) == len(
+                native_roots["authentic_children_run_and_pass"]) == 816
+        else:
+            native_roots = json.loads((args.baseline.parent / "native-original-cli.json").read_bytes())
         assert native_roots["authentic_children_run_and_pass"].count(ORIGINAL_FORMAT_ERROR) == 1
         state["upstream_format_error_root"] = {
             "name": ORIGINAL_FORMAT_ERROR, "yaml_blob": ORIGINAL_YAML_BLOB,

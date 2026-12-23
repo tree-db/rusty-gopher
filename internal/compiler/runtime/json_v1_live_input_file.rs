@@ -1,6 +1,7 @@
 // Linux whole-process input view for the selected compiler profile.
-// No path is ever opened in this module. A regular descriptor comes only
-// from the independently checked existing private-root open operation.
+// A checked regular descriptor already has its independently sealed
+// file identity. The separately prepared direct read-only open has no
+// compiler caller until approval of its complete typed Go ownership.
 use std::cell::RefCell;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -14,6 +15,7 @@ use crate::go_string::Str;
 enum Ownership {
     ProcessStdinLease,
     OwnedRegular,
+    OwnedReadOnlyPath,
 }
 
 #[derive(Clone)]
@@ -59,6 +61,29 @@ impl LiveInputFile {
         Self::new(Ownership::OwnedRegular, name, file)
     }
 
+    pub(crate) fn open_prepared_read_only(name: Str) -> Result<Self, FilePathError> {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        // Go's Linux path conversion preserves the original bytes. The
+        // syscall receives no string when the name has an interior NUL.
+        const EINVAL: i32 = 22;
+        if name.bytes().contains(&0) {
+            return Err(FilePathError { operation: b"open", path: name, cause: Cause::System(EINVAL) });
+        }
+        let path = OsStr::from_bytes(name.bytes());
+        loop {
+            match File::open(path) {
+                Ok(file) => return Ok(Self::new(Ownership::OwnedReadOnlyPath, name, file)),
+                Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+                Err(err) => {
+                    let raw = err.raw_os_error().expect("Linux read-only open errno");
+                    return Err(FilePathError { operation: b"open", path: name, cause: Cause::System(raw) });
+                }
+            }
+        }
+    }
+
     fn new(owner: Ownership, name: Str, file: File) -> Self {
         Self(Rc::new(State { owner, name, file: RefCell::new(Some(file)) }))
     }
@@ -84,10 +109,13 @@ impl LiveInputFile {
                 Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
                 Err(err) if err.kind() == io::ErrorKind::WouldBlock &&
                     self.0.owner == Ownership::ProcessStdinLease &&
-                    file.metadata().is_ok_and(|m| m.file_type().is_fifo()) =>
+                    file.metadata().is_ok_and(|m| {
+                        let kind = m.file_type();
+                        kind.is_fifo() || kind.is_socket()
+                    }) =>
                 {
-                    if let Err(status) = inherited_fifo_ready::wait_readable(file.as_fd()) {
-                        let raw = status.raw_os_error().expect("Linux FIFO wait errno");
+                    if let Err(status) = inherited_ready::wait_readable(file.as_fd()) {
+                        let raw = status.raw_os_error().expect("Linux inherited input readiness errno");
                         return FileRead::Error(self.status(b"read", Cause::System(raw)));
                     }
                     // Preserve the same inherited file description for retries.
@@ -128,7 +156,7 @@ impl LiveInputFile {
         // general Go Close that exposes the OS result. The Go guard
         // i.file != i.stdin, plus our explicit descriptor ownership, must
         // both agree. All clones observe exactly the shared closed state.
-        if self.0.owner != Ownership::OwnedRegular ||
+        if !matches!(self.0.owner, Ownership::OwnedRegular | Ownership::OwnedReadOnlyPath) ||
             observed_stdin.is_some_and(|input| self.same_go_file(input)) {
             return false;
         }
@@ -149,10 +177,10 @@ pub(crate) fn numbered_stdin() -> crate::go_io::Reader {
 }
 
 // This native profile is checked as Linux amd64 before emission. Keep
-// readiness local to the single inherited FIFO lease; polling does not
-// change flags on the shared open-file description.
+// readiness local to the single inherited pipe/socket lease; polling
+// does not change flags on the shared open-file description.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-mod inherited_fifo_ready {
+mod inherited_ready {
     use std::ffi::{c_int, c_short, c_ulong};
     use std::io;
     use std::os::fd::{AsRawFd, BorrowedFd};
@@ -204,4 +232,4 @@ mod inherited_fifo_ready {
 }
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
-compile_error!("live JSON v1 inherited FIFO readiness requires Linux amd64");
+compile_error!("live JSON v1 inherited pipe/socket readiness requires Linux amd64");

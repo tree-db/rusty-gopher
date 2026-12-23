@@ -173,7 +173,7 @@ func (c *Compiler) emitWriterIO(runtime []byte, provided []string) ([]byte, []st
 	if !c.usesWriterIO {
 		return runtime, provided
 	}
-	return append(runtime, []byte(writerRuntime)...),
+	return append(runtime, []byte(c.processOutputWriterSource(writerRuntime))...),
 		append(provided, "io.Writer and io.WriteCloser (exact interfaces)")
 }
 

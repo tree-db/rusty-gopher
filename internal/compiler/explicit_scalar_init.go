@@ -3,6 +3,7 @@ package compiler
 import (
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"path/filepath"
@@ -19,6 +20,8 @@ type checkedScalarInitTasks struct {
 	bodies     map[*ast.FuncDecl]checkedScalarInitBody
 	packageFns map[*Package][]string
 	dotImports map[*ast.ImportSpec]bool
+	stringTrims map[*ast.CallExpr]startupStringTrim
+	utf8Calls   map[*ast.CallExpr]*nativeStartupUTF8Binding
 	registries map[*types.Var]*eagerLiteralAssignment
 	layouts    map[*types.Named]bool
 	lookups    map[*ast.IndexExpr]*eagerRegistryReaders
@@ -30,7 +33,45 @@ type checkedScalarInitTasks struct {
 // graphs may select scalar slots and finitely constructed map registries
 // whose complete header use is proved.
 func (c *Compiler) planExplicitScalarInit(order []*Package, tests string, profileOK func() bool) *closedPackageInitPlan {
-	if tests != "omit" {
+	return c.planExplicitScalarInitObserving(order, tests, profileOK, nil)
+}
+
+// Keep the first rejected typed import for a verified eager registry graph.
+// The legacy fallback only knows that the explicit init body wasn't picked;
+// it cannot describe why the already recognized registry was not admitted.
+type checkedStartupImportRefusal struct {
+	pos       token.Pos
+	pkg, path string
+}
+
+func (c *Compiler) planExplicitScalarInitObserving(order []*Package, tests string,
+	profileOK func() bool, first *checkedStartupImportRefusal) *closedPackageInitPlan {
+	return c.planExplicitScalarInitWithProcess(order, tests, profileOK, first, nil)
+}
+
+func (c *Compiler) planExplicitScalarInitWithProcess(order []*Package, tests string,
+	profileOK func() bool, first *checkedStartupImportRefusal, process *preparedBorrowedProcessArgv) *closedPackageInitPlan {
+	return c.planExplicitScalarInitWithNative(order, tests, profileOK, first, process, nil)
+}
+
+// A provisional BigInt import is a physical binding from the completed
+// provider ticket, not a package-name allowance. The rest of the original
+// initializer, import and effect fences remain in this same scheduler.
+func (c *Compiler) planExplicitScalarInitWithNative(order []*Package, tests string,
+	profileOK func() bool, first *checkedStartupImportRefusal, process *preparedBorrowedProcessArgv,
+	big *preparedNativeBigIntProgram) *closedPackageInitPlan {
+	return c.planExplicitScalarInitWithNativeCommandIO(order, tests, profileOK, first, process, big, nil)
+}
+
+func (c *Compiler) planExplicitScalarInitWithNativeCommandIO(order []*Package, tests string,
+	profileOK func() bool, first *checkedStartupImportRefusal, process *preparedBorrowedProcessArgv,
+	big *preparedNativeBigIntProgram, commandIO *preparedNativeCommandIO,
+) *closedPackageInitPlan {
+	if commandIO != nil && (commandIO.compiler != c || commandIO.argv != process) {
+		return nil
+	}
+	if tests != "omit" || big != nil && (big.program == nil || big.shapes == nil ||
+		c.heapProfileName != heapMode || big.goRoot == "" || big.goRoot != c.heapGoRoot) {
 		return nil
 	}
 	q := &checkedScalarInitTasks{
@@ -40,10 +81,25 @@ func (c *Compiler) planExplicitScalarInit(order []*Package, tests string, profil
 		ranges: map[*ast.RangeStmt]*eagerRegistryReaders{},
 	}
 	p := &closedPackageInitPlan{globals: map[*types.Var]bool{}, scalarInitTasks: q}
-	nstores := 0
+	nstores, processImports, bigImports := 0, 0, 0
+	var borrowedFormat *borrowedProcessConsolePlan
+	if process != nil && process.pinned && process.compiler == c && c.heapProfileName == heapMode {
+		borrowedFormat = process.checkedProcessConsole()
+	}
+	fmtPinned := false
 	for _, pkg := range order {
 		if pkg.ForTest != "" || c.testOnly[pkg.ImportPath] || len(pkg.Files) == 0 || len(pkg.GoFiles) != len(pkg.Files) {
 			return nil
+		}
+		if c.ownsWholeExternalLiteralStartup(pkg) {
+			if !c.wallCalendarUTCProfile || c.heapProfileName != heapMode {
+				return nil
+			}
+			// The authenticated whole dependency proves every initializer is
+			// a closed literal table, with no explicit init functions. Keep
+			// its original table lowering and the final graph recheck; do
+			// not schedule those definitions as a runtime initializer twice.
+			continue
 		}
 		pending := map[*ast.FuncDecl]*eagerLiteralAssignment{}
 		for _, file := range pkg.Files {
@@ -75,15 +131,68 @@ func (c *Compiler) planExplicitScalarInit(order []*Package, tests string, profil
 			if name != filepath.Base(pkg.GoFiles[i]) || strings.HasSuffix(name, "_test.go") {
 				return nil
 			}
-			for _, group := range file.Comments {
-				for _, cm := range group.List {
-					if strings.HasPrefix(cm.Text, "//go:") || strings.HasPrefix(cm.Text, "//line ") || strings.HasPrefix(cm.Text, "/*line ") {
-						return nil
-					}
-				}
+			if !c.checkExplicitInitComments(pkg, i, file) {
+				return nil
 			}
 			for _, im := range file.Imports {
-				if !c.closedInitLocalImport(pkg, im) {
+				if !c.closedInitLocalImport(pkg, im) && !c.checkedStartupFloatPredicateImport(pkg, file, im) &&
+					!c.checkedStartupTextErrorImport(pkg, file, im) && !c.checkedStartupLexicalSortImport(pkg, file, im) {
+					if trims := c.prepareStartupScalarStrings(pkg, file, i, im); trims != nil {
+						for call, site := range trims {
+							if q.stringTrims == nil {
+								q.stringTrims = map[*ast.CallExpr]startupStringTrim{}
+							}
+							q.stringTrims[call] = site
+						}
+						continue // a complete physical byte-string binding
+					}
+					if c.checkedStartupBase64Import(pkg, file, i, im) {
+						continue // existing emitter owns all uses of this exact binding
+					}
+					if utf8 := c.prepareNativeStartupUTF8(pkg, file, i, im); utf8 != nil {
+						for call := range utf8.calls {
+							if q.utf8Calls == nil {
+								q.utf8Calls = map[*ast.CallExpr]*nativeStartupUTF8Binding{}
+							}
+							q.utf8Calls[call] = utf8
+						}
+						continue // whole physical stock UTF-8 binding, byte input only
+					}
+					if c.preparedProcessStartupImport(process, pkg, file, im) {
+						processImports++
+						continue // one exact F or D import; nothing has installed yet
+					}
+					if commandIO.ownsImport(pkg, file, im) {
+						continue // same proposed source/input owner, still no installed effects
+					}
+					if c.preparedProcessIOTypeImport(process, pkg, file, im) {
+						continue // exact typed io declarations; no process role or call permission
+					}
+					if borrowedFormat.ownsFormatImport(pkg, file, im) {
+						if !fmtPinned {
+							fmtPinned = pinnedBorrowedFormatSources(c.heapGoRoot)
+						}
+						if !fmtPinned {
+							return nil
+						}
+						continue // exact scalar Format and shared stdout, no further fmt use
+					}
+					if format := c.prepareStartupErrorfImport(pkg, file, im, len(order) != 0 && order[len(order)-1].Name == "main"); format != nil {
+						if p.fmtStringers == nil {
+							p.fmtStringers = newStartupFmtStringerPlan()
+						}
+						p.fmtStringers.add(format)
+						continue
+					}
+					if big != nil && big.program.checkedImport(pkg, file, im) {
+						bigImports++
+						continue
+					}
+					if first != nil && len(q.registries) != 0 {
+						if binding := checkedInitImport(pkg, im); binding != nil {
+							*first = checkedStartupImportRefusal{im.Pos(), pkg.ImportPath, binding.Imported().Path()}
+						}
+					}
 					return nil
 				}
 				if im.Name != nil && im.Name.Name == "." {
@@ -135,10 +244,12 @@ func (c *Compiler) planExplicitScalarInit(order []*Package, tests string, profil
 					return false
 				}
 				switch x := n.(type) {
-				case *ast.GoStmt, *ast.SendStmt, *ast.SelectStmt, *ast.ChanType, *ast.DeferStmt:
+				case *ast.GoStmt, *ast.SendStmt, *ast.ChanType, *ast.DeferStmt:
 					singleThread = false
+				case *ast.SelectStmt:
+					singleThread = commandIO != nil && commandIO.context.permitsControl(pkg, x)
 				case *ast.UnaryExpr:
-					singleThread = x.Op != token.ARROW
+					singleThread = x.Op != token.ARROW || commandIO != nil && commandIO.context.permitsControl(pkg, x)
 				case *ast.CallExpr:
 					if id, _ := ast.Unparen(x.Fun).(*ast.Ident); id != nil &&
 						pkg.Info.ObjectOf(id) == types.Universe.Lookup("recover") {
@@ -191,13 +302,102 @@ func (c *Compiler) planExplicitScalarInit(order []*Package, tests string, profil
 			}
 		}
 	}
-	if nstores == 0 {
+	if nstores == 0 || process != nil && processImports != 2 ||
+		big != nil && (bigImports == 0 || bigImports != len(big.program.imports)) {
 		return nil
 	}
 	if !profileOK() {
 		fail(closedPackageInitFeature, "explicit scalar init tasks require stock Go 1.26.3 Linux/amd64 v1, empty GOEXPERIMENT and GOFLAGS")
 	}
 	return p
+}
+
+// The complete physical binding census may cover stock scalar predicates,
+// exact stateless numeric calls, and compile-time constants whose native
+// emitters are already available. Unknown calls, retained function values,
+// and dot/blank imports still don't establish a startup contract. Exact
+// RHS, startup effect and operand order checks remain in force.
+func (c *Compiler) checkedStartupFloatPredicateImport(p *Package, file *ast.File, im *ast.ImportSpec) bool {
+	if !c.standardMathPredicates || c.pkgs["math"] != nil ||
+		im.Name != nil && (im.Name.Name == "." || im.Name.Name == "_") {
+		return false
+	}
+	binding := checkedInitImport(p, im)
+	if binding == nil || binding.Imported().Path() != "math" {
+		return false
+	}
+	matched := map[*ast.Ident]bool{}
+	e := Emitter{c: c, p: p}
+	qualifier := func(x ast.Expr) *ast.Ident {
+		sel, _ := ast.Unparen(x).(*ast.SelectorExpr)
+		if sel == nil {
+			return nil
+		}
+		base, _ := ast.Unparen(sel.X).(*ast.Ident)
+		if base == nil || p.Info.Uses[base] != binding {
+			return nil
+		}
+		return base
+	}
+	ast.Inspect(file, func(node ast.Node) bool {
+		switch x := node.(type) {
+		case *ast.CallExpr:
+			if base := qualifier(x.Fun); base != nil &&
+				(e.floatPredicate(x) != "" || e.stockFloat64BitCast(x) != "" || e.checkedStartupScalarMathCall(x)) {
+				matched[base] = true
+			}
+		case *ast.SelectorExpr:
+			if base := qualifier(x); base != nil && checkedStartupScalarMathConstant(p, x, binding.Imported()) {
+				matched[base] = true
+			}
+		}
+		return true
+	})
+	for id, use := range p.Info.Uses {
+		if use == binding && !matched[id] {
+			return false
+		}
+	}
+	return len(matched) != 0
+}
+
+// These two direct calls reuse the existing ordinary native math emitter.
+func (e Emitter) checkedStartupScalarMathCall(call *ast.CallExpr) bool {
+	if len(call.Args) != 1 || call.Ellipsis.IsValid() {
+		return false
+	}
+	f := e.c.standardImportedFunc(e.p, call)
+	if f == nil || f.Pkg().Path() != "math" || f.Pkg().Scope().Lookup(f.Name()) != f {
+		return false
+	}
+	var in types.BasicKind
+	switch f.Name() {
+	case "Abs":
+		in = types.Float64
+	case "Inf":
+		in = types.Int
+	default:
+		return false
+	}
+	s, _ := f.Type().(*types.Signature)
+	return s != nil && s.Recv() == nil && s.TypeParams().Len() == 0 && !s.Variadic() &&
+		s.Params().Len() == 1 && s.Results().Len() == 1 &&
+		types.Identical(s.Params().At(0).Type(), types.Typ[in]) &&
+		types.Identical(s.Results().At(0).Type(), types.Typ[types.Float64])
+}
+
+func checkedStartupScalarMathConstant(p *Package, sel *ast.SelectorExpr, pkg *types.Package) bool {
+	obj, _ := p.Info.Uses[sel.Sel].(*types.Const)
+	if obj == nil || obj.Pkg() != pkg || pkg.Scope().Lookup(obj.Name()) != obj || p.Info.Types[sel].Value == nil {
+		return false
+	}
+	switch obj.Name() {
+	case "MaxFloat64":
+		return obj.Type() == types.Typ[types.UntypedFloat] && obj.Val().Kind() == constant.Float
+	case "MinInt", "MaxInt":
+		return obj.Type() == types.Typ[types.UntypedInt] && obj.Val().Kind() == constant.Int
+	}
+	return false
 }
 
 func explicitInitBuiltinScalar(t types.Type) bool {

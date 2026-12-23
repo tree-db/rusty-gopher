@@ -62,7 +62,7 @@ PINS = {
 }
 
 HELPERS = {
-    "audits/gojq-original/verify-baseline.py": "069786af55b002329106df8167549e49af479523342a00e6e89aa4364f784dfb",
+    "audits/gojq-original/verify-baseline.py": "3aa796313d3f1d427a34706dba8b02bcf7817bf35a276be9ef69c3b459691f93",
     "scripts/verify/verify-mds-original-value.py": "10d1bad5d57f49367f135a15769515482c74a0ddf3f94ab1f7c3f4c9899a888f",
     "scripts/verify/verify-stock-slices-index.py": "74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4",
     "scripts/verify/verify-zero-channel.py": "e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350",

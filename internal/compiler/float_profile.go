@@ -85,7 +85,13 @@ func (c *Compiler) recordFloatProfile() {
 			adapters = append(adapters, "math."+op.goName)
 		}
 	}
-	for _, name := range []string{"Abs", "Copysign", "Exp", "Frexp", "Gamma", "Hypot", "Inf", "IsInf", "IsNaN", "J0", "J1", "Jn", "Ldexp", "Log", "Log10", "Log2", "Logb", "Max", "Min", "Modf", "NaN", "Nextafter", "Pow", "Remainder", "Signbit", "Sqrt", "Y0", "Y1", "Yn"} {
+	if c.usesFloatExtrema {
+		adapters = append(adapters, "Go builtin floating min/max (binary32/binary64, signed zero and NaN classification)")
+	}
+	if c.exactFloatMath["Float64frombits"] {
+		adapters = append(adapters, "math.Float64frombits (finite exponent only)")
+	}
+	for _, name := range []string{"Abs", "Copysign", "Float64bits", "Exp", "Frexp", "Gamma", "Hypot", "Inf", "IsInf", "IsNaN", "J0", "J1", "Jn", "Ldexp", "Log", "Log10", "Log2", "Logb", "Max", "Min", "Modf", "NaN", "Nextafter", "Pow", "Remainder", "Signbit", "Sqrt", "Y0", "Y1", "Yn"} {
 		if c.exactFloatMath[name] {
 			adapters = append(adapters, "math."+name)
 		}

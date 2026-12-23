@@ -18,6 +18,9 @@ type ordinaryRetainedOptionGraph struct {
 	record     *types.Named
 	callback   *types.Var
 	table      *ordinaryRetainedCallbackTable
+	env        *ordinaryRetainedEnvOption
+	arity      *ordinaryRetainedArity
+	numeric    *ordinaryRetainedNumericReady
 	literals   map[*ast.FuncLit]*ordinaryRetainedLiteral
 }
 
@@ -32,16 +35,45 @@ func (c *Compiler) collectOrdinaryRetainedOptions() {
 			!c.ordinaryAnyPackages[p.Type] || !c.ordinaryAnyCollectionPackages[p.Type] {
 			continue
 		}
-		if q := prepareOrdinaryRetainedOptions(p); q != nil {
-			if c.ordinaryRetainedOptions == nil {
-				c.ordinaryRetainedOptions = make(map[*types.Package]*ordinaryRetainedOptionGraph)
+		if c.ordinaryRetainedOptions[p.Type] == nil {
+			if q := prepareOrdinaryRetainedOptions(p); q != nil {
+				c.commitOrdinaryRetainedOptions(q)
 			}
-			c.ordinaryRetainedOptions[p.Type] = q
 		}
 	}
 }
 
 func prepareOrdinaryRetainedOptions(p *Package) *ordinaryRetainedOptionGraph {
+	return prepareOrdinaryRetainedOptionsWithEnv(p, nil)
+}
+
+func prepareOrdinaryRetainedOptionsWithEnv(p *Package, env *ordinaryRetainedEnvOption) *ordinaryRetainedOptionGraph {
+	return prepareOrdinaryRetainedOptionsWithArity(p, env, nil)
+}
+
+func prepareOrdinaryRetainedOptionsWithNumeric(p *Package, env *ordinaryRetainedEnvOption,
+	ready *ordinaryRetainedNumericReady,
+) *ordinaryRetainedOptionGraph {
+	if ready == nil || ready.source == nil || ready.source.pkg != p {
+		return nil
+	}
+	q := prepareOrdinaryRetainedOptionsWithArity(p, env, ready.source.arityExtra())
+	if q == nil || q.arity == nil {
+		return nil
+	}
+	for lit, w := range ready.source.literals {
+		if q.record != w.layout || q.arity.leaves[lit] != w.literal {
+			return nil
+		}
+	}
+	q.numeric = ready
+	return q
+}
+
+func prepareOrdinaryRetainedOptionsWithArity(p *Package, env *ordinaryRetainedEnvOption, extra *ordinaryRetainedArityExtra) *ordinaryRetainedOptionGraph {
+	if env != nil && env.pkg != p {
+		return nil
+	}
 	info := p.Info
 	var result *ordinaryRetainedOptionGraph
 	for _, f := range p.Files {
@@ -106,10 +138,48 @@ func prepareOrdinaryRetainedOptions(p *Package) *ordinaryRetainedOptionGraph {
 			}
 		}
 	}
-	if result == nil || !result.collectLiteralUses() {
+	if result == nil {
+		return nil
+	}
+	if env != nil {
+		if !types.Identical(result.option, env.option) {
+			return nil
+		}
+		result.env = env
+		result.literals[env.wrapper.lit] = env.wrapper
+	}
+	if extra != nil {
+		q := prepareOrdinaryRetainedArity(p, result.record, result.callback, extra)
+		if q == nil {
+			return nil
+		}
+		result.arity = q
+		for lit, plan := range q.outer {
+			if result.literals[lit] != nil {
+				return nil
+			}
+			result.literals[lit] = plan
+		}
+	}
+	if !result.collectLiteralUses() {
 		return nil
 	}
 	return result
+}
+
+// Invoked after the graph's final fallible readiness check. The optional
+// string-source role and the actual stored options are published together.
+func (c *Compiler) commitOrdinaryRetainedOptions(q *ordinaryRetainedOptionGraph) {
+	if c.ordinaryRetainedOptions == nil {
+		c.ordinaryRetainedOptions = make(map[*types.Package]*ordinaryRetainedOptionGraph)
+	}
+	c.ordinaryRetainedOptions[q.pkg.Type] = q
+	if q.arity != nil {
+		c.usesTerminalTextPanic = true
+	}
+	if q.env != nil {
+		c.commitOrdinaryRetainedEnvOption(q.env)
+	}
 }
 
 func ordinaryRetainedOptionOwner(p *Package, option *types.Named) *types.Named {
@@ -340,9 +410,11 @@ func (e Emitter) retainedOptionTypeDecl(t types.Type, n *ast.TypeSpec) string {
 }
 
 func (e Emitter) emitRetainedCallbackValue(x ast.Expr, want types.Type) string {
+	q := e.c.ordinaryRetainedOptions[e.p.Type]
 	isOption := e.retainedOption(want) != nil
 	isCallback := e.retainedCallback(want)
-	if !isOption && !isCallback {
+	isStrings := e.ownedEnvCallbackType(want)
+	if !isOption && !isCallback && !isStrings || q == nil && !isOption {
 		return ""
 	}
 	// A named option's destination already determines its nullable ABI,
@@ -350,13 +422,14 @@ func (e Emitter) emitRetainedCallbackValue(x ast.Expr, want types.Type) string {
 	if e.nilLiteral(x) {
 		return "None"
 	}
-	q := e.c.ordinaryRetainedOptions[e.p.Type]
 	if q == nil {
 		return "" // non-nil literals still need the caller's exact ownership plan
 	}
 	rust := ordinaryRetainedCallbackRustType
 	if isOption {
 		rust = e.valueType(want, x)
+	} else if isStrings {
+		rust = ordinaryRetainedStringsRustType
 	}
 	switch v := ast.Unparen(x).(type) {
 	case *ast.FuncLit:
@@ -505,7 +578,22 @@ func (c *Compiler) emitRetainedCallbackModule(top *strings.Builder) {
 		return
 	}
 	top.WriteString("pub mod go_retained_callback;\n")
-	c.files["src/go_retained_callback.rs"] = []byte(ordinaryRetainedCallbackRuntime)
+	rt := ordinaryRetainedCallbackRuntime
+	if len(c.ordinaryRetainedEnvOptions) != 0 {
+		rt += "pub type Strings = Option<std::rc::Rc<dyn Fn() -> crate::go_slice::Slice<crate::go_string::Str>>>;\n"
+	}
+	var arity, numeric bool
+	for _, q := range c.ordinaryRetainedOptions {
+		arity = arity || q.arity != nil
+		numeric = numeric || q.numeric != nil
+	}
+	if arity {
+		rt += ordinaryRetainedArityRuntime()
+	}
+	if numeric {
+		rt += ordinaryRetainedNumericRuntime()
+	}
+	c.files["src/go_retained_callback.rs"] = []byte(rt)
 }
 
 const ordinaryRetainedCallbackRuntime = `

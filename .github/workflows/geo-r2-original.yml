@@ -108,10 +108,10 @@ jobs:
           fi
           printf '%s\n' "$parents" >"$archive/PARENTS.txt"
           cat >"$archive/HELPERS.sha256" <<'PINS'
-          069786af55b002329106df8167549e49af479523342a00e6e89aa4364f784dfb  audits/gojq-original/verify-baseline.py
+          3aa796313d3f1d427a34706dba8b02bcf7817bf35a276be9ef69c3b459691f93  audits/gojq-original/verify-baseline.py
           7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
           10d1bad5d57f49367f135a15769515482c74a0ddf3f94ab1f7c3f4c9899a888f  scripts/verify/verify-mds-original-value.py
-          d019f2d1353bebe2270500fcf5760848bdf76f61ae74c6bfd17b8dbb5c954a44  scripts/verify/verify-geo-r2-original.py
+          0c4e125a42972724c0814bcde17a36427da814340285deb5f0b22c3387eaaa99  scripts/verify/verify-geo-r2-original.py
           74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
           e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
           PINS
