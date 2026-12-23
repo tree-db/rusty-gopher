@@ -1,0 +1,336 @@
+#!/usr/bin/env python3
+"""Replay five unchanged stock external io.Copy units, with separate native case evidence."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import shutil
+
+HERE = Path(__file__).resolve().parent
+SHARED = runpy.run_path(str(HERE / "verify-stock-io-original-read-at-least-unit.py"))
+KEEP = runpy.run_path(str(HERE / "retain-stock-io-string-reader-seek.py"))
+require, run, sha, capture, rust_env = (SHARED[k] for k in ("require", "run", "sha", "capture", "rust_env"))
+read_project, archive_project, exact_linked_test, write_json = (
+    SHARED[k] for k in ("read_project", "archive_project", "exact_linked_test", "write_json")
+)
+directory, names, exact_read, need = (KEEP[k] for k in ("directory", "names", "exact_read", "need"))
+PINS, FILES, INPUT = (SHARED[k] for k in ("PINS", "FILES", "INPUT"))
+EXTERNAL, BSD, HEADER = (SHARED[k] for k in ("EXTERNAL", "BSD", "HEADER"))
+BLOB = "38bec8243e7baa5e76a6fb128ba204785b082cab"
+CASES = {
+    "TestCopy": ("plain", b"crate::go_io::copy_buffer("),
+    "TestCopyBuffer": ("plain", b"crate::go_io::copy_buffer("),
+    "TestCopyBufferNil": ("plain", b"crate::go_io::copy_buffer("),
+    "TestCopyReadFrom": ("reader-from", b".read_from_private_copy_source("),
+    "TestCopyWriteTo": ("writer-to", b".write_to_private_copy_dest("),
+}
+SOURCES = {Path(path).name + ".source": PINS[path] for path in FILES}
+SUFFIX = ("stdout", "stderr", "exit-status")
+DRIVER = {f"verifier.{suffix}" for suffix in SUFFIX}
+NATIVE = {f"go-compile.{suffix}" for suffix in SUFFIX}
+CASE_STAGES = {"go-direct", "translate"} | {
+    f"{profile}-{stage}" for profile in ("debug", "release") for stage in ("compile", "listing", "direct")
+}
+CASE_OUTPUT = {f"{label}.{suffix}" for label in CASE_STAGES for suffix in SUFFIX} | {
+    "generated.json", "physical.json", "receipt.json", "debug.rustc-dep-info", "release.rustc-dep-info"
+}
+
+
+def pinned_source_files(goroot):
+    source = goroot / "src"
+    data = {name: (source / name).read_bytes() for name in PINS}
+    require({path: sha(raw) for path, raw in data.items()} == PINS, "wrong canonical Go source bytes")
+    original = data[INPUT]
+    require(len(original) == 19192 and
+            hashlib.sha1(f"blob {len(original)}\0".encode() + original).hexdigest() == BLOB,
+            "full Go io_test.go has wrong physical identity")
+    notice = (goroot / "LICENSE").read_bytes()
+    require(sha(notice) == BSD, "Go BSD provider notice differs")
+    return source, data, notice
+
+
+def active_chain(frozen, root):
+    mode, dispatch = CASES[root]
+    require(("src", "main.rs") not in frozen and frozen[("Cargo.toml",)] ==
+            b'[package]\nname = "go2rust-output"\nversion = "0.0.0"\nedition = "2021"\npublish = false\n',
+            "expected one genuine generated Rust library crate")
+    plan = json.loads(frozen[("go2rust-stock-external-unit.json",)])
+    roots = plan["roots"]
+    require(len(roots) == 74 and
+            {k: sum(x["kind"] == k for x in roots) for k in ("unit", "example", "benchmark")}
+            == {"unit": 54, "example": 18, "benchmark": 2} and
+            [(x["kind"], x["name"], x["go"], x["package"]) for x in roots if x["selected"]]
+            == [("unit", root, INPUT, EXTERNAL)] and
+            plan["schema"] == "go2rust-stock-external-unit/v1" and plan["native_copy_dispatch"] == mode and
+            plan["native_read_sites"] == plan["native_write_sites"] == plan["nonmatching_assertion_line"] == 0 and
+            sorted(plan["omitted_private_inert_initializers"]) == ["pipeTests", "rSink", "wSink"] and
+            re.fullmatch(r"[a-f0-9]{64}", plan["ordinary_stock_dependency_sources_sha256"]),
+            f"{root}: concrete native dispatch selection or full original census differs")
+    manifest = json.loads(frozen[("go2rust-manifest.json",)])
+    mapped = {m["go"]: m for m in manifest["files"]}
+    require(len(manifest["files"]) == len(FILES) and set(mapped) == FILES and
+            manifest.get("test_only_packages") == [EXTERNAL], "wrong original external package")
+    suffix = "p_" + sha(EXTERNAL.encode())[:16]
+    group, entry = Path("src/groups", suffix, "mod.rs"), Path("src/lib.rs")
+    start = f'#[cfg(test)] #[path="groups/{suffix}/mod.rs"] pub mod {suffix};'.encode()
+    entry_lines = frozen[entry.parts].splitlines()
+    require(entry_lines.count(start) == 1 and entry_lines.count(b"pub mod go_io;") == 1 and
+            len([line for line in entry_lines if b'#[path="groups/' in line]) == 1, "wrong linked source group")
+    chain, aliases = [entry, group], {}
+    group_lines = frozen[group.parts].splitlines()
+    for name in sorted(FILES):
+        r = mapped[name]
+        leaf = Path("src/ported", name.removesuffix(".go") + ".rs")
+        ident = "f_" + sha(name.encode())[:16]
+        rel = leaf.relative_to("src").as_posix()
+        module = f'#[cfg(test)] #[path="../../{rel}"] mod {ident};'.encode()
+        require(r["package"] == EXTERNAL and r["role"] == "test" and r["rust"] == leaf.as_posix() and
+                r["sha256"] == PINS[name] and leaf.parts in frozen and group_lines.count(module) == 1,
+                f"wrong actual generated original counterpart: {name}")
+        aliases[f"{group.parent.as_posix()}/../../{rel}"] = leaf.parts
+        chain.append(leaf)
+        code = frozen[leaf.parts]
+        if name != INPUT:
+            require(code == HEADER, "unselected original counterpart is not inert")
+            continue
+        qualified = f"{suffix}::{ident}::g_{root}"
+        header = HEADER + f"#[test]\nfn g_{root}() {{\n".encode()
+        require(code.startswith(header) and code.count(b"#[test]") == 1 and
+                sum(code.count(mark) for mark in {entry[1] for entry in CASES.values()}) == 1 and
+                code.count(dispatch) == 1 and code.count(b".write_copy_text(") == 1 and
+                code.count(b".string()") == 1 and b"if " in code and b"_g_error_line.push(67);" in code,
+                f"{root}: original root, failing assertion or selected physical dispatcher disappeared")
+    require(all(line.startswith((b'#[cfg(test)] #[path=', b'#[cfg(test)] pub(crate) use ')) for line in group_lines),
+            "alternative executable group declaration")
+    chain.extend(Path(n) for n in ("src/go_io.rs", "src/go_slice.rs", "src/go_string.rs"))
+    return tuple(chain), qualified, aliases
+
+
+def snapshot_rows(frozen):
+    return [{"path": "/".join(name), "bytes": len(data), "sha256": sha(data)}
+            for name, data in sorted(frozen.items())]
+
+
+def assert_native(data, root, stderr):
+    target = root.encode()
+    require(re.findall(rb"(?m)^=== RUN   (\S+)$", data) == [target] and
+            re.findall(rb"(?m)^--- PASS: (\S+) \(", data) == [target] and stderr == b"",
+            f"the sole unchanged native Go test {root} did not pass")
+
+
+def assert_rust(report, listing, stderr, qualified):
+    require(listing.splitlines() == [f"{qualified}: test".encode()] and
+            f"test {qualified} ... ok\n".encode() in report and b"1 passed; 0 failed" in report and stderr == b"",
+            "the sole linked Go-free Rust test did not pass")
+
+
+def replay_one(root, source, cli, work, proof, go, rust, runner, compiler):
+    local = work / root
+    local.mkdir()
+    out = local / "emitted"
+    cap_root = proof / root
+    capture([cli, "translate", "--source", source, "--package", "./io", "--stock-stdlib",
+             "--tests", "stock-external-unit", "--stock-external-root", root, "--rust-layout", "legacy",
+             "--postprocess", "none", "--out", out], work, go, cap_root, "translate")
+    frozen = read_project(out)
+    snapshot = cap_root / "generated"
+    archive_project(snapshot, frozen)
+    require(read_project(snapshot) == frozen, "frozen generated source differs")
+    write_json(cap_root / "generated.json", snapshot_rows(frozen))
+    chain, qualified, aliases = active_chain(frozen, root)
+    write_json(cap_root / "physical.json", {"root": qualified, "source": INPUT,
+               "chain": {p.as_posix(): sha(frozen[p.parts]) for p in chain}})
+    shutil.rmtree(out)
+    statuses = {}
+    for profile in ("debug", "release"):
+        crate, target = local / f"{profile}-crate", local / f"{profile}-target"
+        require(not target.exists() and not target.is_symlink(), "nonfresh Rust target")
+        archive_project(crate, frozen)
+        require(read_project(crate) == frozen and read_project(snapshot) == frozen,
+                "generated source changed before native Rust build")
+        env = rust | {"CARGO_TARGET_DIR": str(target)}
+        flags = ["--release"] if profile == "release" else []
+        try:
+            log = capture([work / "tools/cargo", "test", "--no-run", "--lib", "--offline", "--locked",
+                           "--message-format=json", *flags], crate, env, cap_root, f"{profile}-compile")
+            binary, dep = exact_linked_test(log, target, profile, crate, frozen, chain, aliases)
+            (cap_root / f"{profile}.rustc-dep-info").write_bytes(dep)
+            listing = capture([binary, "--list", "--format", "terse"], work / "run", runner,
+                              cap_root, f"{profile}-listing", direct=True)
+            result = capture([binary, "--exact", qualified, "--test-threads", "1", "--nocapture"],
+                             work / "run", runner, cap_root, f"{profile}-direct", direct=True)
+            assert_rust(result, listing, (cap_root / f"{profile}-direct.stderr").read_bytes(), qualified)
+            statuses[profile] = {"root": qualified, "status": 0, "stderr_bytes": 0, "dep_info_sha256": sha(dep)}
+        finally:
+            require(read_project(crate) == frozen and read_project(snapshot) == frozen,
+                    "linked generated source changed")
+    write_json(cap_root / "receipt.json", {"compiler_sha256": compiler, "original_root": root,
+               "dispatch": CASES[root][0], "source_git_blob": BLOB, "rust": statuses})
+
+
+def replay(cli, work, proof):
+    require(cli == cli.resolve(strict=True) and cli.is_file() and not cli.is_symlink(),
+            "the translator is not the exact physical selected binary")
+    require(work.parent == proof.parent and work != proof, "scratch/evidence roots must be separate siblings")
+    work.mkdir()
+    proof.mkdir()
+    for n in ("tools", "empty-path", "tmp", "run", "cargo-home", "go-cache", "go-mod"):
+        (work / n).mkdir()
+    go = {"PATH": os.environ["PATH"], "HOME": str(work / "run"), "LANG": "C",
+          "GOENV": "off", "GOTOOLCHAIN": "local", "GOWORK": "off", "GOTELEMETRY": "off", "GOMAXPROCS": "2",
+          "GOEXPERIMENT": "", "GOFLAGS": "", "GOPROXY": "off", "GOSUMDB": "off", "GOVCS": "*:off",
+          "GOOS": "linux", "GOARCH": "amd64", "GOAMD64": "v1", "CGO_ENABLED": "0",
+          "GOTMPDIR": str(work / "tmp"), "GOCACHE": str(work / "go-cache"), "GOMODCACHE": str(work / "go-mod")}
+    provider = go | {"HOME": os.environ.get("HOME", str(work / "run")), "RUSTUP_TOOLCHAIN": "1.93.1"}
+    if actual_home := os.environ.get("RUSTUP_HOME"):
+        provider["RUSTUP_HOME"] = actual_home
+    versions = {"go": run(["go", "version"], work, go).stdout.decode().strip(),
+                "rustc": run(["rustc", "--version"], work, provider).stdout.decode().strip()}
+    require(versions["go"] == "go version go1.26.3 linux/amd64" and versions["rustc"].startswith("rustc 1.93.1 "),
+            "wrong Go/Rust provider")
+    rust, runner = rust_env(work, provider)
+    versions["cargo"] = run([work / "tools/cargo", "--version"], work, rust).stdout.decode().strip()
+    require(versions["cargo"].startswith("cargo 1.93.1 "), "wrong Cargo provider")
+    goroot = Path(run(["go", "env", "GOROOT"], work, go).stdout.decode().strip())
+    source, original, notice = pinned_source_files(goroot)
+    (proof / "LICENSE-Go-Website").write_bytes(notice)
+    for file in sorted(FILES):
+        (proof / (Path(file).name + ".source")).write_bytes(original[file])
+    for root in CASES:
+        (proof / root).mkdir()
+    compiler = sha(cli.read_bytes())
+    binary = work / "run" / "original-io-copy.test"
+    capture(["go", "test", "-c", "-p", "2", "-o", binary, "io"], work, go, proof, "go-compile")
+    require(binary == binary.resolve(strict=True) and binary.is_file() and not binary.is_symlink(),
+            "native Go executable missing")
+    try:
+        for root in CASES:
+            cap_root = proof / root
+            output = capture([binary, "-test.count=1", f"-test.run=^{root}$", "-test.v"],
+                             work / "run", go, cap_root, "go-direct", direct=True)
+            assert_native(output, root, (cap_root / "go-direct.stderr").read_bytes())
+    finally:
+        binary.unlink()
+    for root in CASES:
+        replay_one(root, source, cli, work, proof, go, rust, runner, compiler)
+    require(pinned_source_files(goroot)[1:] == (original, notice) and sha(cli.read_bytes()) == compiler,
+            "original input or compiler used for proof changed")
+    write_json(proof / "receipt.json", {"scope": "five original stock external io Copy tests only",
+               "selected": {k: v[0] for k, v in CASES.items()}, "compiler_sha256": compiler,
+               "source_git_blob": BLOB, "source_pins": PINS, "versions": versions,
+               "excluded": {"other_units": 49, "examples": 18, "benchmarks": 2}})
+
+
+def freeze(proof, driver, destination, compiler):
+    need(re.fullmatch(r"[a-f0-9]{64}", compiler), "wrong compiler checksum")
+    kept = {}
+    snapshots = {}
+    partial = []
+    total = 0
+
+    def take(parts, value):
+        nonlocal total
+        total += len(value)
+        need(parts not in kept and len(kept) < 420 and len(value) <= 1024 * 1024 and total <= 12 * 1024 * 1024,
+             "copy proof exceeded regular named evidence bounds")
+        kept[parts] = value
+
+    with directory(driver) as fd:
+        need(names(fd) == DRIVER, "missing exact driver state")
+        for name in sorted(DRIVER):
+            take(("driver", name), exact_read(fd, name))
+    driver_status = kept["driver", "verifier.exit-status"]
+    need(re.fullmatch(rb"[0-9]{1,3}\n", driver_status), "invalid driver exit status")
+    complete = driver_status == b"0\n"
+    top = set(SOURCES) | {"LICENSE-Go-Website", "receipt.json"} | NATIVE
+    found = set()
+    if os.path.lexists(proof):
+        with directory(proof) as fd:
+            found = names(fd)
+            need(found <= top | set(CASES), "unexpected copy archive root member")
+            for name in sorted(found & top):
+                take(("replay", name), exact_read(fd, name))
+
+        for root in sorted(found & set(CASES)):
+            path = proof / root
+            with directory(path) as fd:
+                leaf = names(fd)
+                need(leaf <= CASE_OUTPUT | {"generated"}, "unexpected copy case archive member")
+                for name in sorted(leaf & CASE_OUTPUT):
+                    take(("replay", root, name), exact_read(fd, name))
+            if "generated" in leaf:
+                if "generated.json" not in leaf:
+                    partial.append(root)
+                else:
+                    frozen = read_project(path / "generated")
+                    inv = json.loads(kept["replay", root, "generated.json"])
+                    need(inv == snapshot_rows(frozen), "copy Rust source archive differs")
+                    snapshots[root] = frozen
+                    for parts, data in sorted(frozen.items()):
+                        take(("replay", root, "generated", *parts), data)
+            if complete:
+                need(leaf == CASE_OUTPUT | {"generated"} and root in snapshots,
+                     "missing successful case evidence")
+                raw = lambda label: kept["replay", root, label]
+                chain, qualified, _ = active_chain(snapshots[root], root)
+                need(json.loads(raw("physical.json")) ==
+                     {"root": qualified, "source": INPUT,
+                      "chain": {p.as_posix(): sha(snapshots[root][p.parts]) for p in chain}},
+                     "lost linked physical original source")
+                case = json.loads(raw("receipt.json"))
+                need(case["compiler_sha256"] == compiler and case["original_root"] == root and
+                     case["dispatch"] == CASES[root][0] and case["source_git_blob"] == BLOB,
+                     "wrong exact native copy case receipt")
+                need(all(raw(f"{n}.exit-status") == b"0\n" for n in CASE_STAGES), "nonzero successful case status")
+                assert_native(raw("go-direct.stdout"), root, raw("go-direct.stderr"))
+                for profile in ("debug", "release"):
+                    need(case["rust"][profile] == {"root": qualified, "status": 0, "stderr_bytes": 0,
+                         "dep_info_sha256": sha(raw(f"{profile}.rustc-dep-info"))}, "stale compiled Rust case")
+                    assert_rust(raw(f"{profile}-direct.stdout"), raw(f"{profile}-listing.stdout"),
+                                raw(f"{profile}-direct.stderr"), qualified)
+    for name, digest in (SOURCES | {"LICENSE-Go-Website": BSD}).items():
+        key = ("replay", name)
+        if key in kept:
+            need(sha(kept[key]) == digest, "original provider input differs")
+    if complete:
+        need(found == top | set(CASES) and set(snapshots) == set(CASES) and
+             kept["replay", "go-compile.exit-status"] == b"0\n", "missing successful original scope")
+        receipt = json.loads(kept["replay", "receipt.json"])
+        need(receipt["selected"] == {k: v[0] for k, v in CASES.items()} and
+             receipt["compiler_sha256"] == compiler and receipt["source_git_blob"] == BLOB and
+             receipt["source_pins"] == PINS, "wrong combined five-root custody")
+    archive = destination / "proof"
+    archive.mkdir(mode=0o700)
+    for parts, data in sorted(kept.items()):
+        dest = archive.joinpath(*parts)
+        dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with dest.open("xb") as stream:
+            need(stream.write(data) == len(data), "incomplete evidence write")
+    print(json.dumps({"complete": complete, "bytes": total, "partial": partial,
+                      "files": [{"path": "proof/" + "/".join(parts), "bytes": len(data), "sha256": sha(data)}
+                                for parts, data in sorted(kept.items())]}, sort_keys=True, indent=2))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    stages = parser.add_subparsers(dest="action", required=True)
+    run_cmd = stages.add_parser("replay")
+    for arg in ("compiler", "work", "proof"):
+        run_cmd.add_argument(arg, type=Path)
+    keep_cmd = stages.add_parser("freeze")
+    for arg in ("proof", "driver", "destination"):
+        keep_cmd.add_argument(arg, type=Path)
+    keep_cmd.add_argument("compiler")
+    a = parser.parse_args()
+    if a.action == "replay":
+        replay(a.compiler.absolute(), a.work.absolute(), a.proof.absolute())
+    else:
+        freeze(a.proof.absolute(), a.driver.absolute(), a.destination.absolute(), a.compiler)
+
+
+if __name__ == "__main__":
+    main()
