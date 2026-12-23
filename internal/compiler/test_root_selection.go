@@ -462,7 +462,7 @@ func testLinknameSymbol(path, name string) string {
 // Some later semantic checks iterate typed facts directly, not just the AST
 // (e.g. ordinary references to an Example). Prune facts for the omitted body
 // so those unexecuted references do not affect the retained translation.
-func dropTestRootFacts(info *types.Info, decl ast.Decl) {
+func dropTestRootFacts(info *types.Info, decl ast.Node) {
 	ast.Inspect(decl, func(n ast.Node) bool {
 		if x, ok := n.(ast.Expr); ok {
 			delete(info.Types, x)
