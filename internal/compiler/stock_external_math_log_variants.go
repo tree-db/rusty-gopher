@@ -43,6 +43,11 @@ func (q *stockExternalMathPlan) noteStockExternalLogCall(c *Compiler, n *ast.Cal
 }
 
 func (q *stockExternalMathPlan) completeStockExternalMathFamily() bool {
+	if q.fma != nil {
+		return len(q.order) == 1 && q.order[0] == q.fma.table && q.ranges[q.fma.loop] == q.fma.table &&
+			q.gamma == nil && len(q.powers) == 0 && len(q.erfs) == 0 && len(q.besselCalls) == 0 &&
+			len(q.lgammaCalls) == 0 && len(q.scaleCalls) == 0 && len(q.logCalls) == 0 && len(q.logPeers) == 0
+	}
 	if len(q.scaleCalls) != 0 {
 		return q.scaleOperation != "" && q.gamma == nil && len(q.erfs) == 0 &&
 			len(q.besselCalls) == 0 && len(q.powers) == 0 && len(q.lgammaCalls) == 0 &&

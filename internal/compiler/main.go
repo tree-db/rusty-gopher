@@ -4942,7 +4942,11 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 		bind(n.Value, cb.sig, "_grvalue")
 	} else if tab := e.externalMathRangeTable(n); tab != nil {
 		table := e.object(tab.variable, tab.variable.Name())
-		fmt.Fprintf(&b, "let _g_table_len = %s.with(|rows| rows.len()) as i64;\n%s: for _gri in 0i64.._g_table_len {\nlet _grvalue = %s.with(|rows| rows[_gri as usize]);\n", table, label, table)
+		copyRow := "rows[_gri as usize]"
+		if _, record := tab.elem.(*types.Struct); record {
+			copyRow += ".clone()" // only the selected full-row proof can reach this range
+		}
+		fmt.Fprintf(&b, "let _g_table_len = %s.with(|rows| rows.len()) as i64;\n%s: for _gri in 0i64.._g_table_len {\nlet _grvalue = %s.with(|rows| %s);\n", table, label, table, copyRow)
 		bind(n.Key, types.Typ[types.Int], "_gri")
 		bind(n.Value, tab.elem, "_grvalue")
 	} else if q := e.c.projectedPointerTables[e.globalVar(n.X)]; q != nil {
@@ -7609,6 +7613,7 @@ func (c *Compiler) emit() {
 	c.emitNativeStockRounding(&top)
 	c.recordNativeBits()
 	c.emitNativeStockModFMA(&top)
+	c.emitStockExternalPortableFMA(&top)
 	c.emitNativePCG()
 	c.emitNativeLegacyRand(&top)
 	c.emitStockTestShuffle(&top)
