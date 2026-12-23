@@ -13,11 +13,16 @@ type privateExampleHelper struct {
 	p       *Package
 	decl    *ast.FuncDecl
 	file    string
-	docOnly bool
+	docOnly      bool
+	generic      bool
 }
 
 func plainExampleHelper(n *ast.FuncDecl, docOnly bool) bool {
-	if n.Recv != nil || n.Body == nil || n.Type.TypeParams != nil || (ast.IsExported(n.Name.Name) && !docOnly) ||
+	return n.Type.TypeParams == nil && exampleHelperShape(n, docOnly)
+}
+
+func exampleHelperShape(n *ast.FuncDecl, docOnly bool) bool {
+	if n.Recv != nil || n.Body == nil || (ast.IsExported(n.Name.Name) && !docOnly) ||
 		n.Name.Name == "init" || n.Name.Name == "_" {
 		return false
 	}
@@ -83,7 +88,13 @@ func (c *Compiler) omitUnreachableExampleHelpers(packages []*Package, omittedDec
 					continue
 				}
 				docExample := docOnly[n.Name.Name]
-				if !plainExampleHelper(n, docExample) {
+				// The opt-in materialized marker-map profile still type
+				// checks this original generic helper in full. It must
+				// not get a synthetic specialization when only omitted
+				// test roots refer to it. Test files remain in the graph.
+				generic := c.markerSource != nil && explicitExampleRoot && p.externalOwner != nil &&
+					n.Type.TypeParams != nil && !docExample && exampleHelperShape(n, false)
+				if !plainExampleHelper(n, docExample) && !generic {
 					continue
 				}
 				fn, ok := p.Info.Defs[n.Name].(*types.Func)
@@ -96,7 +107,7 @@ func (c *Compiler) omitUnreachableExampleHelpers(packages []*Package, omittedDec
 						continue
 					}
 				}
-				candidates[fn] = &privateExampleHelper{p: p, decl: n, file: filepath.ToSlash(rel), docOnly: docExample}
+				candidates[fn] = &privateExampleHelper{p: p, decl: n, file: filepath.ToSlash(rel), docOnly: docExample, generic: generic}
 				candidateDecls[n] = true
 			}
 		}
@@ -113,6 +124,9 @@ func (c *Compiler) omitUnreachableExampleHelpers(packages []*Package, omittedDec
 				return true
 			}
 			fn, ok := p.Info.Uses[id].(*types.Func)
+			if ok && c.markerSource != nil {
+				fn = fn.Origin()
+			}
 			if ok && candidates[fn] != nil && !live[fn] {
 				live[fn] = true
 				queue = append(queue, candidates[fn])
@@ -145,6 +159,8 @@ func (c *Compiler) omitUnreachableExampleHelpers(packages []*Package, omittedDec
 		kind, why := "example-helper", "unreachable from retained declarations after stdout example selection"
 		if x.docOnly {
 			kind, why = "example-doc-only", "no runnable output and unreachable from retained declarations after explicit example-root selection"
+		} else if x.generic {
+			kind, why = "example-generic-helper", "fully Go-type-checked private generic helper has no reachable specialization in this explicit source profile"
 		}
 		receipts = append(receipts, testRootSelection{
 			testFileRoot: testFileRoot{Kind: kind, Name: fn.Name(), Line: c.fs.PositionFor(x.decl.Pos(), false).Line, decl: x.decl},
