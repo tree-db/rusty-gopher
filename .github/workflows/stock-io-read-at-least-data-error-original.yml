@@ -85,6 +85,7 @@ jobs:
           IDENTITY = "scripts/verify/verify-stock-io-read-at-least-error-identity.py"
           GIT = ["git", "--no-replace-objects"]
           HOOK = re.compile(rb"\bstockReadData(?:Type|Record|Expr|Statement|Receiver)\b")
+          NAKED_RESULT = re.compile(rb"\be\.naked\b")
           PLAIN_ERROR_IDENTITY = re.compile(rb"\blet _g_err_l = .*; let _g_err_r = ")
           
           
@@ -114,14 +115,21 @@ jobs:
                   raise SystemExit("incomplete Main source")
               lines = raw.splitlines()
               owner = b""
-              result = []
+              result, comparisons = [], []
               for i, line in enumerate(lines):
                   if line.startswith(b"func "):
                       owner = line
                   if PLAIN_ERROR_IDENTITY.search(line):
                       # Keep the exact plain optional-error comparison's
                       # two-operand fence and both ==/!= result branches.
-                      result.append((owner, tuple(lines[max(0, i - 3):i + 5])))
+                      comparisons.append((owner, tuple(lines[max(0, i - 3):i + 5])))
+                      continue
+                  if NAKED_RESULT.search(line):
+                      # The original data-plus-status Read functions have
+                      # named results and bare returns. Keep the local
+                      # named-return emission and tuple binding branches,
+                      # not every Main.go return or result expression.
+                      result.append((owner, tuple(lines[max(0, i - 2):i + 5])))
                       continue
                   if not HOOK.search(line):
                       continue
@@ -132,7 +140,7 @@ jobs:
                   # Include the complete directly owned branch and its immediate
                   # fallback. This is not a proof about every indirect Main effect.
                   result.append((owner, tuple(lines[i:end + 1])))
-              return result
+              return result, comparisons
           
           
           event = os.environ["GITHUB_EVENT_NAME"]
@@ -146,7 +154,17 @@ jobs:
               if capture("rev-parse", "HEAD").strip().decode("ascii") != head or \
                  capture("rev-parse", "HEAD^1").strip().decode("ascii") != base:
                   raise SystemExit("checkout or first parent differs from the event")
-              identity = changed(base, head, IDENTITY)
+              hooks_changed = comparison_changed = False
+              if changed(base, head, MAIN):
+                  old_hooks, old_comparisons = hooks(base)
+                  new_hooks, new_comparisons = hooks(head)
+                  hooks_changed = old_hooks != new_hooks
+                  comparison_changed = old_comparisons != new_comparisons
+              # A direct comparator change must exercise the authored
+              # distinct same-message identity failure as well as the
+              # unchanged originals. Ordinary emitter changes still
+              # select the existing positives only.
+              identity = comparison_changed or changed(base, head, IDENTITY)
               positive = identity or changed(
                   base, head,
                   ".github/workflows/stock-io-read-at-least-data-error-original.yml",
@@ -172,7 +190,7 @@ jobs:
                   "scripts/verify/verify-gbe-original-builtins.py",
                   "scripts/verify/scanner/verify.py",
                   "scripts/verify/verify-zero-channel.py",
-              ) or (changed(base, head, MAIN) and hooks(base) != hooks(head))
+              ) or hooks_changed
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as out:
               out.write(f"positive={str(positive).lower()}\nidentity={str(identity).lower()}\n")
           PY

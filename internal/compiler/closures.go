@@ -104,6 +104,9 @@ func (e *Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 				direct[id] = true
 			}
 		case *ast.AssignStmt:
+			if e.stockASCIIRuneMapDeclaration(f, x) {
+				return false
+			}
 			// This finite yield literal is consumed by the already checked
 			// selected Example's Collect lowering, not by a Rust closure.
 			if plan := e.c.exampleIntCollectBindings[x]; e.example && plan != nil && plan.producer == x {
