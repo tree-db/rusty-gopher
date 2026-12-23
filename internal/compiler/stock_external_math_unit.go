@@ -206,8 +206,15 @@ func (c *Compiler) loadStockExternalMathUnit(primary *Package, tested map[string
 	}
 	fn, _ := q.Info.Defs[m.root.Name].(*types.Func)
 	c.stockExternalMath = m
-	if len(m.powers) != 0 || m.gamma != nil {
-		c.nativeStockExpExample = &nativeStockExpExamplePlan{pkg: q, root: fn, calls: m.powers}
+	if len(m.powers) != 0 || m.gamma != nil || len(m.erfs) != 0 {
+		calls := make(map[*ast.CallExpr]string, len(m.powers)+len(m.erfs))
+		for call, operation := range m.powers {
+			calls[call] = operation
+		}
+		for call, operation := range m.erfs {
+			calls[call] = operation
+		}
+		c.nativeStockExpExample = &nativeStockExpExamplePlan{pkg: q, root: fn, calls: calls}
 	}
 	c.ext = imports
 	c.pkgs = map[string]*Package{q.ImportPath: q}
@@ -227,6 +234,7 @@ func (c *Compiler) loadStockExternalMathUnit(primary *Package, tested map[string
 		Tables []tableReceipt `json:"tables"`
 		Calls int `json:"owned_math_calls"`
 		PowerCalls int `json:"startup_owned_power_calls"`
+		ErfCalls int `json:"startup_owned_erf_calls,omitempty"`
 		GammaCalls int `json:"startup_owned_gamma_calls,omitempty"`
 		Ranges int `json:"read_only_table_ranges,omitempty"`
 		LogVariant string `json:"stock_log_variant,omitempty"`
@@ -235,7 +243,7 @@ func (c *Compiler) loadStockExternalMathUnit(primary *Package, tested map[string
 		Signbits int `json:"non_nan_signbit_calls"`
 		ImportDigest string `json:"ordinary_stock_dependency_sources_sha256"`
 	}{"go2rust-stock-external-math/v1", "one unchanged original external selected unit over an opaque native math owner; not a production or complete Go package qualification",
-		rootsSelection, nil, len(m.mathCalls), len(m.powers), m.gammaCallCount(), len(m.ranges), m.logVariant, len(m.logCalls), len(m.logPeers), len(m.signbits), deps}
+		rootsSelection, nil, len(m.mathCalls), len(m.powers), len(m.erfs), m.gammaCallCount(), len(m.ranges), m.logVariant, len(m.logCalls), len(m.logPeers), len(m.signbits), deps}
 	for _, table := range m.order {
 		width := 1
 		if a, ok := table.elem.(*types.Array); ok {
