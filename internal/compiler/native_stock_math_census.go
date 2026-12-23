@@ -23,7 +23,9 @@ type nativeStockMathBindingCensus struct {
 // It exposes the concrete missing operations within the one refused physical
 // binding, not an allowance to evaluate it or proceed past startup. A static
 // function argument has a typed shape, not a retained runtime owner.
-func (c *Compiler) describeNativeStockMathRefusal(order []*Package, at checkedStartupImportRefusal) string {
+func (c *Compiler) describeNativeStockMathRefusal(order []*Package, at checkedStartupImportRefusal,
+	early *preparedNativeEarlyCPUOrigin,
+) string {
 	if at.path != "math" || !at.pos.IsValid() || !c.standardMathPredicates || c.pkgs["math"] != nil {
 		return ""
 	}
@@ -33,7 +35,7 @@ func (c *Compiler) describeNativeStockMathRefusal(order []*Package, at checkedSt
 				if im.Pos() != at.pos {
 					continue
 				}
-				q := c.nativeStockMathBindingUses(p, file, im)
+				q := c.nativeStockMathBindingUses(p, file, im, early)
 				if q == nil || q.first == nil {
 					return ""
 				}
@@ -47,7 +49,9 @@ func (c *Compiler) describeNativeStockMathRefusal(order []*Package, at checkedSt
 	return ""
 }
 
-func (c *Compiler) nativeStockMathBindingUses(p *Package, file *ast.File, im *ast.ImportSpec) *nativeStockMathBindingCensus {
+func (c *Compiler) nativeStockMathBindingUses(p *Package, file *ast.File, im *ast.ImportSpec,
+	early ...*preparedNativeEarlyCPUOrigin,
+) *nativeStockMathBindingCensus {
 	if p == nil || file == nil || im == nil || !slices.Contains(p.Files, file) || !slices.Contains(file.Imports, im) ||
 		im.Name != nil && (im.Name.Name == "." || im.Name.Name == "_") {
 		return nil
@@ -57,6 +61,11 @@ func (c *Compiler) nativeStockMathBindingUses(p *Package, file *ast.File, im *as
 		return nil
 	}
 	stock := binding.Imported()
+	var exp *preparedNativeCommandExpSource
+	if len(early) == 1 {
+		exp = c.prepareNativeCommandExpSource(stock, early[0])
+	}
+	hyper := prepareNativeCommandHyperbolicSource(c, exp)
 	newProvider := c.prepareNativeStockIEEE(stock)
 	var retained *ordinaryRetainedStockFileSites
 	trig := c.prepareNativeStockTrig(stock)
@@ -70,7 +79,17 @@ func (c *Compiler) nativeStockMathBindingUses(p *Package, file *ast.File, im *as
 				if provider := round.retainedFloat(c, fn, arity); provider != nil {
 					return provider
 				}
-				return newProvider.retainedLog(c, fn, arity)
+				if provider := newProvider.retainedLog(c, fn, arity); provider != nil {
+					return provider
+				}
+				// This first-barrier census never holds an installed command token.
+				// Keep the actual markers impossible to invoke from it.
+				if provider := hyper.retainedFloat(c, fn, arity,
+					func(*Compiler) *emittedNativeCommandHyperbolic { return nil }); provider != nil {
+					return provider
+				}
+				return exp.retainedFloat(c, fn, arity,
+					func(*Compiler) *emittedNativeCommandExp { return nil })
 			})
 	}
 	e := Emitter{c: c, p: p}

@@ -155,8 +155,14 @@ func (c *Compiler) installPreparedBorrowedProcessArgv(p *preparedBorrowedProcess
 }
 
 func (c *Compiler) checkPreparedBorrowedProcessArgv(p *preparedBorrowedProcessArgv, init *closedPackageInitPlan) bool {
+	return init != nil && !init.stockTestOnly && c.checkPreparedBorrowedProcessArgvBeforeInit(p)
+}
+
+// Validate only the prospective physical process argv owner. This cannot
+// commit a Writer, input provider or startup plan.
+func (c *Compiler) checkPreparedBorrowedProcessArgvBeforeInit(p *preparedBorrowedProcessArgv) bool {
 	if c == nil || p == nil || !p.pinned || p.compiler != c || p.profile != heapMode || p.profile != c.heapProfileName ||
-		p.input == nil || p.binding == nil || p.terminal == nil || init == nil || init.stockTestOnly ||
+		p.input == nil || p.binding == nil || p.terminal == nil ||
 		c.processInput != nil || c.terminalExit != nil {
 		return false
 	}
