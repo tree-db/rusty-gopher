@@ -7,7 +7,7 @@ on:
       - 'scripts/verify/verify-mds-original-maybe.py'
       - 'internal/compiler/**'
       - 'licenses/**'
-      - 'cli.go'
+      - '*.go'
       - 'go.mod'
       - 'go.sum'
       - 'scripts/verify/verify-gbe-original-builtins.py'
@@ -36,7 +36,19 @@ jobs:
       commit: ${{ steps.scope.outputs.commit }}
       tree: ${{ steps.scope.outputs.tree }}
     steps:
+      - name: Prepare a bounded scope failure receipt
+        id: scope_start
+        run: |
+          set -euo pipefail
+          umask 077
+          scope="$RUNNER_TEMP/rg-mds-maybe-scope-only"
+          mkdir -- "$scope"
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          printf 'expected_commit\t%s\nrun\t%s\nattempt\t%s\nscope\tselection only; no tests\n' \
+            "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$scope/request.tsv"
       - name: Check out the exact candidate in its own worktree
+        id: scope_checkout
+        timeout-minutes: 2
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ github.sha }}
@@ -45,6 +57,7 @@ jobs:
           persist-credentials: false
       - name: Decide opt-in to original TestMaybe replay
         id: scope
+        timeout-minutes: 1
         working-directory: rg-maybe-candidate
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
@@ -52,11 +65,24 @@ jobs:
           PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
           set -euo pipefail
+          observed="$RUNNER_TEMP/rg-mds-maybe-scope-only/checkout.tsv"
           commit=$(git --no-replace-objects rev-parse HEAD)
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          printf 'actual_commit\t%s\n' "$commit" > "$observed"
           tree=$(git --no-replace-objects rev-parse 'HEAD^{tree}')
+          [[ "$tree" =~ ^[0-9a-f]{40}$ ]]
+          printf 'actual_tree\t%s\n' "$tree" >> "$observed"
           parents=$(git --no-replace-objects cat-file commit HEAD | awk 'NF == 0 { ended = 1 } !ended && $1 == "parent" { print $2 }')
+          if [[ -n "$parents" && ${#parents} -le 400 ]]; then
+            while IFS= read -r parent; do
+              if [[ "$parent" =~ ^[0-9a-f]{40}$ ]]; then
+                printf 'actual_parent\t%s\n' "$parent" >> "$observed"
+              fi
+            done <<< "$parents"
+          fi
           test "$commit" = "$GITHUB_SHA"
-          test -z "$(git status --porcelain --untracked-files=normal)"
+          status="$(git --no-replace-objects status --porcelain --untracked-files=normal)"
+          test -z "$status"
           replay=true
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             [[ "$PR_BASE" =~ ^[0-9a-f]{40}$ && "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]
@@ -79,12 +105,44 @@ jobs:
             esac
           fi
           [[ "$commit" =~ ^[0-9a-f]{40}$ && "$tree" =~ ^[0-9a-f]{40}$ ]]
+          printf 'actual_commit\t%s\nactual_tree\t%s\nselected\t%s\n' "$commit" "$tree" "$replay" > "$RUNNER_TEMP/rg-mds-maybe-scope-only/decision.tsv"
           printf 'replay=%s\ncommit=%s\ntree=%s\n' "$replay" "$commit" "$tree" >> "$GITHUB_OUTPUT"
           if [[ "$replay" == true ]]; then
             printf '### Historical MDS TestMaybe scope\n\nSelected for the separate Optional replay job. This scope check did not run tests.\n' >> "$GITHUB_STEP_SUMMARY"
           else
             printf '### Historical MDS TestMaybe scope\n\nNot run. The broader path change was not opted into the separate replay job.\n' >> "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Record a failed scope preflight without replaying tests
+        id: scope_failure
+        if: ${{ !cancelled() && failure() && steps.scope_start.outcome == 'success' }}
+        env:
+          CHECKOUT_OUTCOME: ${{ steps.scope_checkout.outcome }}
+          DECISION_OUTCOME: ${{ steps.scope.outcome }}
+        run: |
+          set -euo pipefail
+          scope="$RUNNER_TEMP/rg-mds-maybe-scope-only"
+          for result in "$CHECKOUT_OUTCOME" "$DECISION_OUTCOME"; do
+            case "$result" in success|failure|cancelled|skipped) ;; *) exit 1 ;; esac
+          done
+          printf 'checkout\t%s\ndecision\t%s\nreplay\tnot started\n' \
+            "$CHECKOUT_OUTCOME" "$DECISION_OUTCOME" > "$scope/outcome.tsv"
+          for name in request outcome checkout decision; do
+            file="$scope/$name.tsv"
+            if [[ "$name" != request && "$name" != outcome && ! -e "$file" ]]; then continue; fi
+            [[ -f "$file" && ! -L "$file" && "$(stat -c '%h' -- "$file")" == 1 && "$(stat -c '%s' -- "$file")" -le 1024 ]]
+          done
+      - name: Retain only the scope failure metadata
+        if: ${{ !cancelled() && failure() && steps.scope_failure.outcome == 'success' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: mds-maybe-scope-failure-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/rg-mds-maybe-scope-only/request.tsv
+            ${{ runner.temp }}/rg-mds-maybe-scope-only/outcome.tsv
+            ${{ runner.temp }}/rg-mds-maybe-scope-only/checkout.tsv
+            ${{ runner.temp }}/rg-mds-maybe-scope-only/decision.tsv
+          if-no-files-found: error
+          retention-days: 14
   proof:
     name: Optional / historical MDS TestMaybe
     needs: scope
@@ -148,7 +206,8 @@ jobs:
           test "$commit" = "$GITHUB_SHA"
           test "$commit" = "$SCOPE_COMMIT"
           test "$tree" = "$SCOPE_TREE"
-          test -z "$(git status --porcelain --untracked-files=normal)"
+          status="$(git --no-replace-objects status --porcelain --untracked-files=normal)"
+          test -z "$status"
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             [[ "$PR_BASE" =~ ^[0-9a-f]{40}$ && "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]
             test "$parents" = "$(printf '%s\n%s' "$PR_BASE" "$PR_HEAD")"
@@ -182,7 +241,8 @@ jobs:
         run: |
           set -euo pipefail
           test "$(go version)" = 'go version go1.26.3 linux/amd64'
-          test -z "$(git status --porcelain --untracked-files=normal)"
+          status="$(git --no-replace-objects status --porcelain --untracked-files=normal)"
+          test -z "$status"
           rc=0
           go build -trimpath -buildvcs=true -o "$RUNNER_TEMP/rg-mds-maybe-compiler" . || rc=$?
           printf 'exit_status\t%s\n' "$rc" > "$RUNNER_TEMP/rg-mds-maybe-evidence/hosted-compiler.tsv"
