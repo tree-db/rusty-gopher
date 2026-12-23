@@ -124,11 +124,15 @@ func planInitialByteBufferGrow(info *types.Info, f *ast.FuncDecl) map[*ast.CallE
 		if _, statement := parents[host].(*ast.ExprStmt); !statement {
 			continue
 		}
-		// No syntactic forward-looking inference in a repeatable body.
+		// First AST use suffices only in these straight-line/if blocks.
+		// Switch case operands and select communication operands can be
+		// evaluated before a syntactically earlier default/body. They
+		// have no first-execution proof in this planner.
 		once := true
 		for cur := parents[host]; cur != nil && cur != f.Body; cur = parents[cur] {
 			switch cur.(type) {
-			case *ast.ForStmt, *ast.RangeStmt, *ast.FuncLit, *ast.LabeledStmt:
+			case *ast.ForStmt, *ast.RangeStmt, *ast.FuncLit, *ast.LabeledStmt,
+				*ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
 				once = false
 			}
 		}
