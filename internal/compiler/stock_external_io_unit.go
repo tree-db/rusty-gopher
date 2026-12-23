@@ -202,6 +202,12 @@ func (c *Compiler) loadStockExternalIOUnit(primary *Package, tested map[string]G
 		c.stockExternalUnit = planStockExternalSectionReadAt(q, ioPkg, root, rootFile)
 	}
 	if c.stockExternalUnit == nil {
+		c.stockExternalUnit = planStockExternalSectionSeek(q, ioPkg, bytesPkg, root, rootFile)
+	}
+	if c.stockExternalUnit == nil {
+		c.stockExternalUnit = planStockExternalSectionSize(q, ioPkg, root, rootFile)
+	}
+	if c.stockExternalUnit == nil {
 		c.stockExternalUnit, err = planStockExternalReadWriter(q, ioPkg, bytesPkg, root, rootFile)
 		if err != nil {
 			fail(stockExternalUnitMode, err.Error())
@@ -337,13 +343,23 @@ func (c *Compiler) retainStockExternalUnit(p *Package, roots []testRootSelection
 			valueEndpoints = 2
 		}
 	}
-	reads, sectionTable := len(plan.readSites), 0
+	reads, sectionTable, sectionSeeks := len(plan.readSites), 0, 0
+	if q := plan.sectionSeek; q != nil {
+		sectionSeeks = len(q.methods)
+		if q.read != nil {
+			reads++
+		}
+	}
 	if plan.sectionOuter != nil {
 		reads += len(plan.sectionOuter.read)
 		if plan.sectionOuter.readAt != nil {
 			reads++
 			sectionTable = plan.sectionOuter.table.rows
 		}
+	}
+	sizeRows := 0
+	if q := plan.sectionSize; q != nil {
+		sizeRows = q.rows
 	}
 	receipt := struct {
 		Schema       string              `json:"schema"`
@@ -357,9 +373,11 @@ func (c *Compiler) retainStockExternalUnit(p *Package, roots []testRootSelection
 		CopyDispatch       string        `json:"native_copy_dispatch,omitempty"`
 		SectionOuter       bool          `json:"native_section_outer,omitempty"`
 		SectionTable       int           `json:"native_section_read_at_table_rows,omitempty"`
+		SectionSeeks       int           `json:"native_section_seek_sites,omitempty"`
+		SectionSizeRows    int           `json:"native_section_size_table_rows,omitempty"`
 		ValueEndpoints     int           `json:"native_copy_value_endpoints,omitempty"`
 	}{"go2rust-stock-external-unit/v1", "one unchanged original external stock unit over native adapters; no io production package or full test suite claim",
-		roots, omittedInits, staticallyFalse, reads, len(plan.writes), dependencyDigest, copyDispatch, plan.sectionOuter != nil, sectionTable, valueEndpoints}
+		roots, omittedInits, staticallyFalse, reads, len(plan.writes), dependencyDigest, copyDispatch, plan.sectionOuter != nil, sectionTable, sectionSeeks, sizeRows, valueEndpoints}
 	s, err := json.MarshalIndent(receipt, "", "  ")
 	if err != nil {
 		fail(stockExternalUnitMode, err.Error())
