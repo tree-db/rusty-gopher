@@ -39,6 +39,7 @@ use:
 	return stock.Copysign(x, y)
 }
 func relay(x float64) (float64, int) { return a(x) }
+func logarithm(x float64) float64 { return stock.Log(x) }
 func unrelated(x float64) float64 { return stock.Floor(x) }
 func indirect(x float64) (float64, int) { op := stock.Frexp; return op(x) }
 `
@@ -60,16 +61,16 @@ func indirect(x float64) (float64, int) { op := stock.Frexp; return op(x) }
 	c := &Compiler{fs: fs, pkgs: map[string]*Package{path: p}, standardMathPredicates: true,
 		heapProfileName: heapMode, heapGoRoot: runtime.GOROOT()}
 	stock := pkg.Imports()[0]
-	checked := &preparedNativeStockIEEE{compiler: c, goRoot: c.heapGoRoot, stock: stock}
+	checked := &preparedNativeStockIEEE{compiler: c, goRoot: c.heapGoRoot, stock: stock, logReady: true}
 	if runtime.Version() == "go1.26.3" && runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
 		c.collectNativeStockIEEE()
-		if c.nativeStockIEEE == nil || len(c.nativeStockIEEE.orderCalls) != 6 {
+		if c.nativeStockIEEE == nil || len(c.nativeStockIEEE.orderCalls) != 7 {
 			t.Fatal("stock proof or exact per-site/direct-relay order closure lost")
 		}
 		checked = c.nativeStockIEEE
 	}
 	initialIndex := checked.signProofs[p]
-	expected := map[string]string{"a": "frexp", "b": "modf", "c": "ldexp", "d": "copysign", "fromRemainder": "copysign"}
+	expected := map[string]string{"a": "frexp", "b": "modf", "c": "ldexp", "d": "copysign", "fromRemainder": "copysign", "logarithm": "log_amd64"}
 	seen := 0
 	for _, node := range file.Decls {
 		d, ok := node.(*ast.FuncDecl)
@@ -106,7 +107,11 @@ func indirect(x float64) (float64, int) { op := stock.Frexp; return op(x) }
 			if got == "copysign" && checked.renderFunction(Emitter{c: c, p: p}, fn) != "" {
 				t.Fatal("a direct sign proof must not authorize separately retained Copysign")
 			}
-			want := "crate::go_ieee_scalar::" + got + "(_g_ieee_first"
+			module := "go_ieee_scalar"
+			if got == "log_amd64" {
+				module = "go_native_log"
+			}
+			want := "crate::" + module + "::" + got + "(_g_ieee_first"
 			made := checked.renderDirect(Emitter{c: c, p: p}, call)
 			if !strings.Contains(made, want) || strings.Count(made, "let _g_ieee_first") != 1 {
 				t.Fatalf("%s native Rust staging: %s", d.Name.Name, made)
@@ -114,8 +119,8 @@ func indirect(x float64) (float64, int) { op := stock.Frexp; return op(x) }
 		}
 		seen++
 	}
-	if seen != 11 {
-		t.Fatalf("checked %d functions or indirect cases, want 11", seen)
+	if seen != 12 {
+		t.Fatalf("checked %d functions or indirect cases, want 12", seen)
 	}
 	if len(checked.signProofs) != 1 || checked.signProofs[p] == nil ||
 		initialIndex != nil && initialIndex != checked.signProofs[p] {
