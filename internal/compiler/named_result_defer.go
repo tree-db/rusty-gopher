@@ -9,14 +9,16 @@ import (
 	"strings"
 )
 
-// A total frame defers only direct, zero-argument literals over its own
-// scalar results. The common return epilogue replaces no unwind path: the
-// checked statements, result producers and cleanups cannot panic or recover.
+// A total frame defers checked zero-argument literals over its own scalar
+// results. The common return epilogue replaces no unwind path: the checked
+// statements, result producers and cleanups cannot panic or recover. The
+// flat form remains direct; the ordinary form tracks reached registrations.
 type namedResultDeferPlan struct {
-	results []*types.Var
-	cleanup []*ast.BlockStmt
-	body    []ast.Stmt
-	ret     *ast.ReturnStmt
+	results  []*types.Var
+	cleanup  []*ast.BlockStmt
+	body     []ast.Stmt
+	ret      *ast.ReturnStmt
+	ordinary *ordinaryNamedDeferFrame
 }
 
 func namedResultDeferScalar(t types.Type) bool {
@@ -190,6 +192,13 @@ func (e Emitter) namedResultDeferCleanup(body *ast.BlockStmt, slots map[*types.V
 }
 
 func (e Emitter) planNamedResultDefer(f *ast.FuncDecl, sig *types.Signature) *namedResultDeferPlan {
+	if p := e.planFlatNamedResultDefer(f, sig); p != nil {
+		return p
+	}
+	return e.prepareOrdinaryNamedDefer(f, sig)
+}
+
+func (e Emitter) planFlatNamedResultDefer(f *ast.FuncDecl, sig *types.Signature) *namedResultDeferPlan {
 	if !e.production() || e.genericName != "" || e.c.stdlibCallAudit != nil ||
 		sig.Recv() != nil || sig.Variadic() || sig.TypeParams().Len() != 0 ||
 		sig.Results().Len() < 1 || sig.Results().Len() > 4 || f.Body == nil ||
@@ -244,27 +253,34 @@ func (e Emitter) planNamedResultDefer(f *ast.FuncDecl, sig *types.Signature) *na
 	return plan
 }
 
-func (e Emitter) emitNamedResultDefer(p *namedResultDeferPlan) string {
-	var out strings.Builder
-	out.WriteString(e.seq(p.body, nil))
-	if len(p.ret.Results) != 0 {
+func (e Emitter) writeNamedResultCommit(out *strings.Builder, ret *ast.ReturnStmt, results []*types.Var) {
+	if len(ret.Results) != 0 {
 		// Evaluate the entire result list once before mutating any named
 		// slot; a deferred closure runs only after all slots have the values.
-		targets, temps := make([]types.Type, len(p.results)), make([]string, len(p.results))
-		for i, slot := range p.results {
+		targets, temps := make([]types.Type, len(results)), make([]string, len(results))
+		for i, slot := range results {
 			targets[i], temps[i] = slot.Type(), fmt.Sprintf("_g_named_result_%d", i)
 		}
 		out.WriteString("{\n")
 		if len(temps) == 1 {
-			fmt.Fprintf(&out, "let %s = %s;\n", temps[0], e.eval(p.ret.Results[0], targets[0]))
+			fmt.Fprintf(out, "let %s = %s;\n", temps[0], e.eval(ret.Results[0], targets[0]))
 		} else {
-			fmt.Fprintf(&out, "let (%s) = %s;\n", strings.Join(temps, ", "), e.tupleValues(p.ret.Results, targets, p.ret))
+			fmt.Fprintf(out, "let (%s) = %s;\n", strings.Join(temps, ", "), e.tupleValues(ret.Results, targets, ret))
 		}
-		for i, slot := range p.results {
-			fmt.Fprintf(&out, "%s = %s;\n", e.object(slot, slot.Name()), temps[i])
+		for i, slot := range results {
+			fmt.Fprintf(out, "%s = %s;\n", e.object(slot, slot.Name()), temps[i])
 		}
 		out.WriteString("}\n")
 	}
+}
+
+func (e Emitter) emitNamedResultDefer(p *namedResultDeferPlan) string {
+	if p.ordinary != nil {
+		return e.emitOrdinaryNamedDefer(p)
+	}
+	var out strings.Builder
+	out.WriteString(e.seq(p.body, nil))
+	e.writeNamedResultCommit(&out, p.ret, p.results)
 	child := e
 	child.naked, child.loopExit, child.loopNext = "", "", ""
 	child.loopLabels, child.forLabelUses = nil, nil
