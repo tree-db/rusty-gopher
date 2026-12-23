@@ -78,12 +78,21 @@ LIVE = {
     "TestBufferFull": (1, 2, 0, 0, 0, 2),
     "TestPeek": (2, 0, 11, 5, 1, 16),
 }
-SUITES = {"construction": tuple(CASES), "live-buffer": tuple(LIVE)}
+READLINE = {
+    # Default, sized, reports, fixture rows, dynamic observations from the original literal table.
+    "TestReadEmptyBuffer": (0, 1, 1, 0, 0),
+    "TestReadLineNonNilLineOrError": (1, 0, 1, 0, 0),
+    "TestReadLineNewlines": (0, 1, 3, 2, 9),
+}
+SUITES = {"construction": tuple(CASES), "live-buffer": tuple(LIVE), "read-line": tuple(READLINE)}
+LINE_PINS = {"bytes/bytes.go": (36356, "87183c01955829a05b0bcde67757af945244ff1f",
+    "2228844174e0f9b5e751bade463cb9ad5f0cd8ef209f5cabcb3cc18d8844438c")}
 SCOPES = {
     "construction": "four unchanged stock bufio construction or Size tests; no other original runtime or full package claim",
     "live-buffer": "two unchanged stock bufio live byte-buffer tests; no Unread, other original runtime or full package claim",
+    "read-line": "three unchanged stock bufio ReadLine tests including the original CRLF table; no Unread or full package claim",
 }
-ALL_ROOTS = set(CASES) | set(LIVE)
+ALL_ROOTS = set(CASES) | set(LIVE) | set(READLINE)
 INITIALIZERS = sorted("""
 readMakers bufreaders bufsizes segmentList errorWriterTests testOutput testInput
 testInputrn readLineNewlinesTests errorWriterToTests errorReaderFromTests errFake
@@ -92,7 +101,14 @@ scanTests wordScanTests testError
 PROFILES = ("debug", "release")
 SUFFIX = ("stdout", "stderr", "exit-status")
 DRIVER = {f"verifier.{s}" for s in SUFFIX}
-SOURCES = {name.replace("/", "_") + ".source": name for name in PINS}
+def suite_pins(suite):
+    return PINS | LINE_PINS
+
+
+def named_sources(pins):
+    return {name.replace("/", "_") + ".source": name for name in pins}
+
+
 TOP_STAGES = ("go-compile", "go-census")
 LIVE_REPORTS = ("rust-sysroot", "go-version", "rustc-version", "cargo-version", "goroot")
 LIVE_MARKER = b"private-replay-child-sessions-reaped-v1\n"
@@ -114,11 +130,11 @@ def git_blob(value):
     return hashlib.sha1(f"blob {len(value)}\0".encode("ascii") + value).hexdigest()
 
 
-def frozen_originals(goroot):
+def frozen_originals(goroot, pins):
     source = goroot / "src"
     require(source.resolve(strict=True) == source, "compiler source root is not physical")
     values = {}
-    for file, (size, blob, digest) in PINS.items():
+    for file, (size, blob, digest) in pins.items():
         path = source / file
         require(path.parent.resolve(strict=True) == path.parent, f"nonphysical source parent: {file}")
         with directory(path.parent) as fd:
@@ -318,13 +334,20 @@ def check_live_observations(data, source, root):
 def active_chain(frozen, root, roots, source):
     plan = json.loads(frozen[("go2rust-stock-external-bufio.json",)])
     selected = plan["roots"]
+    read_lines = fixture_rows = fixture_observations = 0
     if root in CASES:
         native, default_count, sized_count, sizes, identities = CASES[root]
         read_slices = peeks = reads = readers = 0
         diagnostics = 2
-    else:
+    elif root in LIVE:
         native, default_count, sizes, identities = "BufferedReader", 0, 0, 0
         sized_count, read_slices, peeks, reads, readers, diagnostics = LIVE[root]
+    else:
+        native, sizes, identities = "BufferedReader", 0, 0
+        read_slices = peeks = reads = readers = 0
+        read_lines = 1
+        default_count, sized_count, diagnostics, fixture_rows, fixture_observations = READLINE[root]
+    expected_inactive = [key for key in INITIALIZERS if not fixture_rows or key != "readLineNewlinesTests"]
     require(plan["schema"] == "go2rust-stock-external-bufio/v1"
             and [(r["kind"], r["name"], r["go"]) for r in selected if r["selected"]] == [("unit", root, INPUT)]
             and len(selected) == len(roots) and
@@ -337,7 +360,10 @@ def active_chain(frozen, root, roots, source):
             and plan.get("native_live_peek_sites", 0) == peeks
             and plan.get("native_live_peek_read_sites", 0) == reads
             and plan.get("inline_original_data_plus_eof_readers", 0) == readers
-            and sorted(plan["omitted_private_inert_initializers"]) == INITIALIZERS
+            and plan.get("native_live_read_line_sites", 0) == read_lines
+            and plan.get("native_read_line_fixture_rows", 0) == fixture_rows
+            and plan.get("native_read_line_fixture_observations", 0) == fixture_observations
+            and sorted(plan["omitted_private_inert_initializers"]) == expected_inactive
             and re.fullmatch(r"[a-f0-9]{64}", plan["ordinary_stock_dependency_sources_sha256"]),
             "original typed archive census or native adapter sites differ")
     manifest = json.loads(frozen[("go2rust-manifest.json",)])
@@ -354,6 +380,7 @@ def active_chain(frozen, root, roots, source):
             and lines.count(b"pub mod go_io;") == lines.count(b"pub mod go_native_bufio;") == 1,
             "wrong physical library test entry")
     aliases, chain, mods = {}, [entry, group], []
+    actual_leaf_id = None
     for file in sorted(FILES):
         leaf = Path("src/ported", file.removesuffix(".go") + ".rs")
         leaf_id = "f_" + sha(file.encode("ascii"))[:16]
@@ -370,22 +397,40 @@ def active_chain(frozen, root, roots, source):
             require(data == HEADER, "unselected external Bufio counterpart is not inert")
             continue
         qualified = f"{package}::{leaf_id}::g_{root}"
+        actual_leaf_id = leaf_id
         token = f"crate::go_io::{native}::".encode("ascii")
         prefix = HEADER
-        if root in LIVE:
-            # The two original live methods can observe this exact declared size.
+        if root in LIVE or root in ("TestReadEmptyBuffer", "TestReadLineNewlines"):
+            # The original live methods can observe this exact declared size.
             # Do not mistake the active test's real constant for an extra test.
             declaration = re.match(rb"pub const g_minReadBufferSize: i64 = \(?16i64\)?;\n", data[len(HEADER):])
             require(declaration is not None, "missing exact original minimum reader size constant")
             prefix += declaration.group()
             mods.append(f'#[cfg(test)] pub use {leaf_id}::{{g_minReadBufferSize}};'.encode("ascii"))
-        require(data.startswith(prefix + f"#[test]\nfn g_{root}() {{\n".encode("ascii"))
+        root_decl = f"#[test]\nfn g_{root}() {{\n".encode("ascii")
+        if fixture_rows:
+            # An original initialized private table is retained before
+            # the selected root, in addition to the already-proved const.
+            require(data.startswith(prefix) and data.count(root_decl) == 1
+                    and data.index(root_decl) > data.index(b"_g_stock_bufio_lines_g_readLineNewlinesTests"),
+                    "the physical original table and library test root must remain")
+            require(data.count(b"::StockReadLineCase {g_input:") == fixture_rows
+                    and data.count(b"::StockReadLineWant {g_line:") == fixture_observations
+                    and data.count(b"fn g_testReadLineNewlines(") == 1
+                    and data.count(b"g_testReadLineNewlines(") == 2
+                    and data.count(b"crate::go_std::equal_bytes(") == 1,
+                    "actual readonly rows, same TLS window, private helper, or byte comparison lost")
+        else:
+            require(data.startswith(prefix + root_decl), "wrong physical original Bufio test declaration")
+        require(data.startswith(HEADER)
                 and data.count(b"#[test]") == 1 and data.count(token + b"new(") == default_count
                 and data.count(token + b"new_size(") == sized_count
                 and data.count(b".size()") == sizes and data.count(b".same_handle(") == identities
                 and data.count(b".read_slice(") == read_slices and data.count(b".stock_peek_no_unread(") == peeks
                 and data.count(b".read(") == reads and data.count(b"::stock_data_and_eof_reader(") == readers
-                and data.count(b"_g_failed = true;") == diagnostics,
+                and data.count(b".stock_read_line_no_unread(") == read_lines
+                and (data.count(b"_g_failed = true;") == diagnostics or
+                     fixture_rows and data.count(b"std::io::stderr().lock().write_all(&_g_error_line)") == diagnostics),
                 "real selected method construction or original live predicates lost")
         if read_slices or peeks:
             check_live_observations(data, source, root)
@@ -400,9 +445,43 @@ def active_chain(frozen, root, roots, source):
         if identities:
             require(data.count(b".as_reader(" if native == "BufferedReader" else b".as_writer(") >= 2,
                     "idempotence root no longer rewraps the existing native handle")
-    require(frozen[group.parts].splitlines() == mods, "alternative executable declarations in Bufio group")
+        if read_lines and not fixture_rows:
+            text = b"expected EOF from ReadLine, got '" if root == "TestReadEmptyBuffer" else b"on line "
+            require(data.count(diagnostic_literal_prefix(text)) == 1, "original ReadLine report lost")
+        if fixture_rows:
+            for text in (b", line == ", b", isPrefix == ", b", err == "):
+                require(data.count(diagnostic_literal_prefix(text)) == 1,
+                        "one original ReadLine table failure guard or its formatter is absent")
+    group_lines = frozen[group.parts].splitlines()
+    if fixture_rows:
+        retained = [line for line in group_lines if line not in mods]
+        marker = b"_g_stock_bufio_lines_g_readLineNewlinesTests as g_readLineNewlinesTests"
+        base_reexport = re.compile(rb"#\[cfg\(test\)\] (?:#\[allow\(unused_imports\)\] )?"
+                                   rb"(?:pub(?:\(crate\))? )?use " + actual_leaf_id.encode("ascii") + rb"::\{([^}]+)\};")
+        symbols = []
+        for line in retained:
+            match = base_reexport.fullmatch(line)
+            require(match is not None, "unproved retained Bufio fixture export")
+            symbols.extend(match.group(1).split(b","))
+        # The constant may share the same line with a retained helper.
+        const_export = f'#[cfg(test)] pub use {actual_leaf_id}::{{g_minReadBufferSize}};'.encode("ascii")
+        mods = [line for line in mods if line != const_export]
+        require(all(group_lines.count(line) == 1 for line in mods)
+                and all(s in {marker, b"g_testReadLineNewlines", b"g_minReadBufferSize"} for s in symbols)
+                and symbols.count(marker) == 1
+                and symbols.count(b"g_minReadBufferSize") + group_lines.count(const_export) == 1
+                and len(symbols) == len(set(symbols)),
+                "exact constant and readonly table exports must retain the physical root")
+        chain.append(Path("src/go_std.rs"))
+    else:
+        require(group_lines == mods, "alternative executable declarations in Bufio group")
     chain.extend(Path("src", mod + ".rs") for mod in ("go_io", "go_native_bufio", "go_ptr", "go_slice", "go_string"))
     runtime = frozen[("src", "go_native_bufio.rs")]
+    if read_lines:
+        require(runtime.count(b"fn stock_read_line_no_unread(") == 1
+                and b"q.r -= 1;" in runtime and b"line.get(len - 1) == b'\\r'" in runtime
+                and runtime.count(b"struct StockReadLineWant") == bool(fixture_rows),
+                "live native ReadLine cursor, CR replay or fixture row ABI absent")
     require(runtime.count(b".identity::<Self>()") == 2 and runtime.count(b"Rc::ptr_eq(a,b)") == 2,
             "physical native Bufio rewrap/identity adapter absent")
     require(runtime.count(b"fn stock_peek_no_unread(") == bool(peeks)
@@ -481,7 +560,9 @@ def bounded_rust_env(work, sysroot):
 
 def replay(compiler, work, proof, suite, sessions=None):
     cases = SUITES[suite]
-    require((sessions is not None) == (suite == "live-buffer"), "wrong Bufio replay capture mode")
+    require((sessions is not None) == (suite != "construction"), "wrong Bufio replay capture mode")
+    pins = suite_pins(suite)
+    sources = named_sources(pins)
     require(compiler.resolve(strict=True) == compiler and compiler.is_file() and not compiler.is_symlink()
             and work.parent == proof.parent and work != proof, "expected physical compiler and fresh sibling roots")
     work.mkdir()
@@ -525,9 +606,9 @@ def replay(compiler, work, proof, suite, sessions=None):
     require(versions["go"] == "go version go1.26.3 linux/amd64" and versions["rustc"].startswith("rustc 1.93.1 ")
             and versions["cargo"].startswith("cargo 1.93.1 "), "wrong original comparison toolchain")
     goroot = Path(report(["go", "env", "GOROOT"], go, "goroot"))
-    source, inputs, notices = frozen_originals(goroot)
+    source, inputs, notices = frozen_originals(goroot, pins)
     roots = census(inputs)
-    for alias, orig in SOURCES.items():
+    for alias, orig in sources.items():
         (proof / alias).write_bytes(inputs[orig])
     for name, original in notices.items():
         (proof / name).write_bytes(original)
@@ -599,17 +680,17 @@ def replay(compiler, work, proof, suite, sessions=None):
         checked[root] = result
         write_json(case / "result.json", result | {"compiler_sha256": sha_compiler})
     binary.unlink()
-    require(frozen_originals(goroot)[1:] == (inputs, notices) and sha(compiler.read_bytes()) == sha_compiler,
+    require(frozen_originals(goroot, pins)[1:] == (inputs, notices) and sha(compiler.read_bytes()) == sha_compiler,
             "original source or compiler changed during replay")
     write_json(proof / "receipt.json", {
         "scope": SCOPES[suite], "compiler_sha256": sha_compiler, "source_partition": PARTITION,
-        "versions": versions, "selected": checked, "source_pins": PINS,
+        "versions": versions, "selected": checked, "source_pins": pins,
         "excluded": {"other_units": 80 - len(cases), "runnable_examples": 8, "documentation_only_examples": 1, "benchmarks": 11},
     })
     require(all(result["ok"] for result in checked.values()), "one or more selected original Bufio roots failed")
 
 
-def replay_bound_live(compiler, work, proof, marker):
+def replay_bound_live(compiler, work, proof, marker, suite):
     require(marker is not None and marker.parent.resolve(strict=True) == marker.parent
             and marker.name == "children-reaped" and not os.path.lexists(marker)
             and not os.path.lexists(work) and not os.path.lexists(proof),
@@ -620,11 +701,11 @@ def replay_bound_live(compiler, work, proof, marker):
     def drive(opt, sessions):
         complete = False
         try:
-            replay(compiler, work, proof, "live-buffer", sessions)
+            replay(compiler, work, proof, suite, sessions)
             complete = True
         finally:
             if proof.is_dir() and not proof.is_symlink():
-                shared["record"](proof, "status.json", {"suite": "live-buffer", "ok": complete})
+                shared["record"](proof, "status.json", {"suite": suite, "ok": complete})
 
     shared["replay_with_custody"](SimpleNamespace(evidence=proof, cleanup_marker=marker), drive)
 
@@ -678,11 +759,13 @@ def check_capture_attempt(available, raw, stage, *, success):
 
 def freeze(proof, driver, destination, compiler_sha, suite):
     cases = set(SUITES[suite])
-    live = suite == "live-buffer"
+    live = suite != "construction"
+    pins = suite_pins(suite)
+    sources = named_sources(pins)
     expected_driver = DRIVER | ({"children-reaped"} if live else set())
     live_top = {*LIVE_REPORTS, *TOP_STAGES}
     case_files = CASE_FILES | ({stage + ".receipt.json" for stage in CASE_STAGES} if live else set())
-    max_members, max_total = (230, 8 * 1024 * 1024) if live else (330, 12 * 1024 * 1024)
+    max_members, max_total = (230, 8 * 1024 * 1024) if suite == "live-buffer" else (330, 12 * 1024 * 1024)
     need(re.fullmatch(r"[a-f0-9]{64}", compiler_sha), "missing exact compiler digest")
     members, total = {}, 0
 
@@ -701,7 +784,7 @@ def freeze(proof, driver, destination, compiler_sha, suite):
     need(re.fullmatch(rb"[0-9]{1,3}\n", rc), "invalid verifier status")
     if live:
         need(members["driver", "children-reaped"] == LIVE_MARKER, "live Bufio child sessions not reaped")
-    top = set(SOURCES) | set(NOTICES) | {"receipt.json"} | {f"{n}.{s}" for n in TOP_STAGES for s in SUFFIX}
+    top = set(sources) | set(NOTICES) | {"receipt.json"} | {f"{n}.{s}" for n in TOP_STAGES for s in SUFFIX}
     if live:
         top |= {"status.json"} | set().union(*(required_capture(n) for n in live_top))
     seen, completed = set(), {}
@@ -712,15 +795,15 @@ def freeze(proof, driver, destination, compiler_sha, suite):
             for n in sorted(seen & top):
                 retain(("replay", n), exact_read(fd, n))
         if live:
-            need(json.loads(members["replay", "status.json"]) == {"suite": "live-buffer", "ok": rc == b"0\n"},
+            need(json.loads(members["replay", "status.json"]) == {"suite": suite, "ok": rc == b"0\n"},
                  "live child-group completion and verifier status disagree")
             for stage in live_top:
                 check_capture_attempt(seen, lambda name: members["replay", name], stage, success=rc == b"0\n")
         frozen_inputs = {}
-        for n, path in SOURCES.items():
+        for n, path in sources.items():
             if ("replay", n) in members:
                 data = members["replay", n]
-                need((len(data), git_blob(data), sha(data)) == PINS[path], "original provider bytes changed")
+                need((len(data), git_blob(data), sha(data)) == pins[path], "original provider bytes changed")
                 frozen_inputs[path] = data
         for name, (_, size, blob, digest) in NOTICES.items():
             if ("replay", name) in members:
@@ -750,7 +833,7 @@ def freeze(proof, driver, destination, compiler_sha, suite):
             completed[root] = row
             if not row["ok"]:
                 continue
-            need(len(frozen_inputs) == len(PINS) and snapshot is not None and leaf == case_files | {"generated"},
+            need(len(frozen_inputs) == len(pins) and snapshot is not None and leaf == case_files | {"generated"},
                  "claimed original success without complete raw scope")
             chain, qualified, _ = active_chain(snapshot, root, census(frozen_inputs), frozen_inputs[INPUT])
             need(json.loads(raw("physical.json")) == physical(snapshot, chain, qualified)
@@ -771,7 +854,7 @@ def freeze(proof, driver, destination, compiler_sha, suite):
             receipt = json.loads(members["replay", "receipt.json"])
             need(receipt["compiler_sha256"] == compiler_sha and receipt["source_partition"] == PARTITION
                  and receipt["scope"] == SCOPES[suite] and receipt["selected"] == completed
-                 and receipt["source_pins"] == {k: list(v) for k, v in PINS.items()},
+                 and receipt["source_pins"] == {k: list(v) for k, v in pins.items()},
                  "claimed successful Bufio receipt mismatch")
             assert_go_list(members["replay", "go-census.stdout"], census(frozen_inputs))
     else:
@@ -804,9 +887,9 @@ def main():
     cfg = parser.parse_args()
     if cfg.action == "replay":
         compiler, work, proof = (part.absolute() for part in (cfg.compiler, cfg.work, cfg.proof))
-        if cfg.suite == "live-buffer":
+        if cfg.suite != "construction":
             marker = cfg.cleanup_marker.absolute() if cfg.cleanup_marker is not None else None
-            replay_bound_live(compiler, work, proof, marker)
+            replay_bound_live(compiler, work, proof, marker, cfg.suite)
         else:
             require(cfg.cleanup_marker is None, "construction mode does not use the live child-custody path")
             replay(compiler, work, proof, cfg.suite)
