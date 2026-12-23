@@ -22,7 +22,11 @@ type preparedNativeStockTrig struct {
 	stock      *types.Package
 	used       map[string]bool
 	orderCalls map[*ast.CallExpr]bool
-	production bool
+	production           bool
+	nearProduction       bool
+	inverseLogReady      bool
+	inverseLogUsed       bool
+	inverseLogProduction bool
 }
 
 func (c *Compiler) prepareNativeStockTrig(stock *types.Package) *preparedNativeStockTrig {
@@ -30,7 +34,9 @@ func (c *Compiler) prepareNativeStockTrig(stock *types.Package) *preparedNativeS
 		c.pkgs["math"] != nil || c.heapProfileName != heapMode || !pinnedNativeTrigSources(c.heapGoRoot) {
 		return nil
 	}
-	return &preparedNativeStockTrig{compiler: c, root: c.heapGoRoot, stock: stock, used: map[string]bool{}}
+	return &preparedNativeStockTrig{compiler: c, root: c.heapGoRoot, stock: stock, used: map[string]bool{},
+		inverseLogReady: pinnedNativeStockMathLeaves(c.heapGoRoot, nativeStockLogSourcePins) &&
+			pinnedNativeStockMathLeaves(c.heapGoRoot, nativeStockInverseHyperbolicPins)}
 }
 
 func (q *preparedNativeStockTrig) operation(c *Compiler, f *types.Func) string {
@@ -66,6 +72,20 @@ func (q *preparedNativeStockTrig) operation(c *Compiler, f *types.Func) string {
 		return "acos"
 	case "Atan":
 		return "atan"
+	case "Expm1":
+		return "expm1"
+	case "Log1p":
+		return "log1p"
+	case "Atanh":
+		return "atanh"
+	case "Asinh":
+		if q.inverseLogReady {
+			return "asinh"
+		}
+	case "Acosh":
+		if q.inverseLogReady {
+			return "acosh"
+		}
 	}
 	return ""
 }
@@ -105,7 +125,27 @@ func (q *preparedNativeStockTrig) expression(c *Compiler, f *types.Func, args []
 	if o == "" || len(args) != f.Type().(*types.Signature).Params().Len() {
 		return ""
 	}
-	return "crate::go_native_trig::" + o + "(" + strings.Join(args, ", ") + ")"
+	module := "go_native_trig"
+	if nativeNearZeroMath(f.Name()) {
+		module = "go_native_near_zero"
+	}
+	arguments := strings.Join(args, ", ")
+	if nativeInverseHyperbolicMath(f.Name()) {
+		arguments += ", crate::go_native_log::log_amd64"
+	}
+	return "crate::" + module + "::" + o + "(" + arguments + ")"
+}
+
+func nativeInverseHyperbolicMath(name string) bool {
+	return name == "Asinh" || name == "Acosh"
+}
+
+func nativeNearZeroMath(name string) bool {
+	switch name {
+	case "Expm1", "Log1p", "Atanh", "Asinh", "Acosh":
+		return true
+	}
+	return false
 }
 
 func (q *preparedNativeStockTrig) markUse(e Emitter, f *types.Func) bool {
@@ -114,7 +154,15 @@ func (q *preparedNativeStockTrig) markUse(e Emitter, f *types.Func) bool {
 	}
 	e.markFloat()
 	q.used[f.Name()] = true
-	q.production = q.production || e.production()
+	if nativeInverseHyperbolicMath(f.Name()) {
+		q.inverseLogUsed = true
+		q.inverseLogProduction = q.inverseLogProduction || e.production()
+	}
+	if nativeNearZeroMath(f.Name()) {
+		q.nearProduction = q.nearProduction || e.production()
+	} else {
+		q.production = q.production || e.production()
+	}
 	return true
 }
 
@@ -209,7 +257,7 @@ func (c *Compiler) collectNativeStockTrig() {
 				continue
 			}
 			switch f.Name() {
-			case "Sin", "Cos", "Tan", "Sincos", "Asin", "Acos", "Atan", "Atan2":
+			case "Sin", "Cos", "Tan", "Sincos", "Asin", "Acos", "Atan", "Atan2", "Expm1", "Log1p", "Atanh", "Asinh", "Acosh":
 				if _, n := ordinaryNativeTrigSig(f.Type()); n == 0 || f.Pkg().Scope().Lookup(f.Name()) != f {
 					continue
 				}
@@ -233,18 +281,49 @@ func (q *preparedNativeStockTrig) emitRuntime(c *Compiler, out *strings.Builder)
 	if q == nil || len(q.used) == 0 || q.compiler != c {
 		return
 	}
-	c.files["src/go_native_trig.rs"] = nativeStockTrigRuntime
-	c.files["licenses/GO-STOCK-TRIG.txt"] = nativeStockTrigNotice
-	if !q.production {
-		out.WriteString("#[cfg(test)]\n")
+	var trig, near bool
+	for name := range q.used {
+		isNear := nativeNearZeroMath(name)
+		near = near || isNear
+		trig = trig || !isNear
 	}
-	out.WriteString("mod go_native_trig;\n")
+	emit := func(module, license string, source, notice []byte, production bool) {
+		c.files["src/"+module+".rs"] = source
+		c.files["licenses/"+license+".txt"] = notice
+		if !production {
+			out.WriteString("#[cfg(test)]\n")
+		}
+		out.WriteString("mod " + module + ";\n")
+	}
+	if trig {
+		emit("go_native_trig", "GO-STOCK-TRIG", nativeStockTrigRuntime, nativeStockTrigNotice, q.production)
+	}
+	if near {
+		emit("go_native_near_zero", "GO-STOCK-NEAR-ZERO", nativeStockNearZeroRuntime, nativeStockNearZeroNotice, q.nearProduction)
+	}
+	if q.inverseLogUsed {
+		c.emitNativeStockSharedLogRuntime(out)
+	}
 }
+
+var nativeStockInverseHyperbolicPins = map[string]nativeStockMathSourcePin{
+	"asinh.go": {1967, "7bd3753d8bb94eb86682c9215c6266efccd75a66701aad16fc94d9fbfb89ccb1"},
+	"acosh.go": {1749, "e1b20885bef3ccb7763ae868d23120194cf38faef70f1af45d2870ccb1a00140"},
+}
+
+//go:embed runtime/go_native_near_zero.rs
+var nativeStockNearZeroRuntime []byte
+
+//go:embed runtime/go_native_near_zero.LICENSE
+var nativeStockNearZeroNotice []byte
 
 var nativeStockTrigSourcePins = map[string]struct {
 	size int64
 	sha  string
 }{
+	"src/math/expm1.go": {8099, "b05c184f92e2e4bdfb09eb34e6d2474fe4570a4eaf5eb1e128d2b6904908d63c"},
+	"src/math/log1p.go": {6497, "10cb153951ada1c8c5ed3897caded00d90a7314c0640812847c3064a0c5f4b06"},
+	"src/math/atanh.go": {2042, "2afbcd791957596e7af481c3d23640f15e2d1149d8ed70fc108ddd1d5ab79430"},
 	"src/math/asin.go": {1115, "846e55289485807288cf67f40a20c7f16c246dd831a784fec3e88e7af9c96a4c"},
 	"src/math/atan.go": {3099, "777b61ebf72d42b754004fe6a5e9a4ac7fb85fb95cd5e6fef396540ce6c42ee1"},
 	"src/math/atan2.go": {1560, "5a928623ed08c894f79463e5941671cf889b925c1d44eb69842f4cb5fa65406e"},
