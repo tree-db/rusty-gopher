@@ -98,18 +98,25 @@ def main_chain(frozen, name, module, source):
         assert len(re.findall(r"(?m)^let \(_g_named_result_0, _g_named_result_1\) = [\w:]*g_y\(\);$", body)) == 1
     elif name == "issue9738.go":
         assert body.index("g_x = _g_named_result_0;") < body.index("return g_x;")
+    elif name in ("issue32175.go", "ordinary_named_result_control.go"):
+        assert body.count("let mut _g_named_defer_actions = Vec::<usize>::new();") == 1
+        assert body.count("while let Some(_g_named_defer_action) = _g_named_defer_actions.pop()") == 1
+        expected = ["0"] if name == "issue32175.go" else ["0", "1", "2"]
+        assert re.findall(r"_g_named_defer_actions\.push\((\d+)\);", body) == expected
+        assert body.index("g_x = _g_named_result_0;") < body.index("_g_named_defer_actions.pop()") < body.index("return g_x;")
     else:
         assert body.count("return (g_a, g_b);") == 2 and body.count("return g_a;") == 1
     return entry, group, leaf, runtime
 
 
-def replay(work, out, label, name, source, streams, cli, go, host, rust, direct):
+def replay(work, out, label, name, source, streams, cli, go, host, rust, direct,
+           capture_factory=Capture):
     out.mkdir()
     scratch = work / label
     scratch.mkdir()
     view, generated, native = (scratch / p for p in ("source", "generated", "native-go"))
     view.mkdir()
-    capture = Capture(scratch)
+    capture = capture_factory(scratch)
     module = "example.invalid/named-result-defer-" + label
     go_mod = f"module {module}\n\ngo 1.26.3\n".encode()
     (view / name).write_bytes(source)
