@@ -132,8 +132,8 @@ func TestPinnedZyedidiaQueueRetainsListOwnerAndCountOrder(t *testing.T) {
 	assertPinnedQueueExampleCalls(t, qp, layout.named, methods)
 
 	{
-		// Separately translate an authored comment-only variant of the
-		// original test file in a fresh private clone. This is not another
+		// Separately translate an authored comment-only variants of the
+		// module file and original test file in a fresh private clone. This is not another
 		// upstream test result: it proves production license retention.
 		donorRoot := filepath.Dir(filepath.Dir(os.Getenv("GO2RUST_PINNED_ZYEDIDIA_QUEUE_SOURCE")))
 		copyRoot, err := filepath.EvalSymlinks(t.TempDir())
@@ -148,6 +148,9 @@ func TestPinnedZyedidiaQueueRetainsListOwnerAndCountOrder(t *testing.T) {
 			raw, err := os.ReadFile(filepath.Join(donorRoot, rel))
 			if err != nil {
 				t.Fatal(err)
+			}
+			if name == "go.mod" {
+				raw = append(raw, []byte("\n// Separate module metadata control.\n")...)
 			}
 			if name == "queue/queue_test.go" {
 				raw = append(raw, []byte("\n// Separate notice-retention control.\n")...)
@@ -170,7 +173,7 @@ func TestPinnedZyedidiaQueueRetainsListOwnerAndCountOrder(t *testing.T) {
 		}
 		carried, err := os.ReadFile(filepath.Join(out, filepath.FromSlash(pinnedZyedidiaNoticePath)))
 		if err != nil || fmt.Sprintf("%x", sha256.Sum256(carried)) != "86fd50a69f26f949b9bf0a840c0c60f167a0aa8c8b8d27fa37724d47f0413d70" {
-			t.Fatal("the exact MIT notice must survive an unrelated test comment", err)
+			t.Fatal("the exact MIT notice must survive unrelated module and test comments", err)
 		}
 		actualTest := clone.parsedOriginalInputs[filepath.Join(clone.root, "queue", "queue_test.go")]
 		if !strings.HasSuffix(string(actualTest), "// Separate notice-retention control.\n") ||

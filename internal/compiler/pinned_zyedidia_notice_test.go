@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"bytes"
+	"encoding/json"
 	"go/token"
 	"os"
 	"path/filepath"
@@ -45,5 +46,38 @@ func TestPinnedProductionNoticeIndependentOfOriginalTestMetadata(t *testing.T) {
 	}
 	if pinnedZyedidiaProductionMatches(rows, manifest[1:]) {
 		t.Fatal("a separate test entry cannot establish production provenance")
+	}
+}
+
+func TestPinnedOriginalCaptureUsesSelectedModuleIdentity(t *testing.T) {
+	root := t.TempDir()
+	c := &Compiler{root: root}
+	dir := filepath.Join(root, "queue")
+	// This is ordinary Go listing metadata: Go's module files can have
+	// different comments or unrelated checksums without changing the
+	// selected typed package identity.
+	row := func(path, moduleRoot string, main, dep bool) []byte {
+		p := GoPackage{ImportPath: path, Dir: dir, DepOnly: dep}
+		p.Module = &struct {
+			Main      bool
+			Dir       string
+			GoVersion string
+		}{Main: main, Dir: moduleRoot, GoVersion: "1.26.0"}
+		data, err := json.Marshal(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return append(data, '\n')
+	}
+	own := row(pinnedZyedidiaModule+"/queue", root, true, false)
+	prior := row(pinnedZyedidiaModule+"/list", root, true, true)
+	if !c.pinnedZyedidiaSelection(dir, append(prior, own...)) {
+		t.Fatal("the selected main-module Queue must capture its local dependency sources")
+	}
+	if c.pinnedZyedidiaSelection(dir, row("example.invalid/queue", root, true, false)) ||
+		c.pinnedZyedidiaSelection(dir, row(pinnedZyedidiaModule+"/queue", root, false, false)) ||
+		c.pinnedZyedidiaSelection(dir, row(pinnedZyedidiaModule+"/queue", filepath.Join(root, "elsewhere"), true, false)) ||
+		c.pinnedZyedidiaSelection(dir, row(pinnedZyedidiaModule+"/queue", root, true, true)) {
+		t.Fatal("an unrelated directory or package row cannot establish the selected original scope")
 	}
 }

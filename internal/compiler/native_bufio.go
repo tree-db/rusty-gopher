@@ -96,6 +96,12 @@ func (c *Compiler) emitNativeBufio(io []byte, top *strings.Builder) []byte {
 	if p := c.bufioReadFrom; p != nil && p.usedAt.IsValid() {
 		native = append(append([]byte(nil), native...), nativeBufioReadFromRuntime...)
 	}
+	if q := c.stockExternalUnit; q != nil && q.bufioConstruction != nil && q.bufioConstruction.peek != nil {
+		if c.usesErrorValues() {
+			fail("stdlib-profile", "the proved stock Peek root requires builtin error identity")
+		}
+		native = append(append([]byte(nil), native...), []byte(stockBufioPeekNative)...)
+	}
 	c.files["src/go_native_bufio.rs"] = native
 	// Buffer wrappers round-trip identity through the exact io interface
 	// only when this adapter is used. Do not perturb established io output.

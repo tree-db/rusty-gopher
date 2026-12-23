@@ -3,6 +3,7 @@ package compiler
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -22,7 +23,7 @@ type pinnedZyedidiaFile struct {
 // own source manifest and original-test verifier, not by notice eligibility.
 // This path installs no compiler capability and replaces no other notice.
 func (c *Compiler) carryPinnedZyedidiaNotice(owner *Package) error {
-	if owner == nil || owner.Module == nil || !owner.Module.Main || owner.Module.Dir != c.root {
+	if owner == nil || owner.Type == nil || owner.Type.Path() != owner.ImportPath || owner.Module == nil || !owner.Module.Main || owner.Module.Dir != c.root {
 		return nil
 	}
 	var required []pinnedZyedidiaFile
@@ -50,17 +51,6 @@ func (c *Compiler) carryPinnedZyedidiaNotice(owner *Package) error {
 	}
 	if physical, err := filepath.EvalSymlinks(c.root); err != nil || physical != c.root {
 		return fmt.Errorf("pinned Zyedidia source needs its own physical module root")
-	}
-	for _, p := range []struct {
-		name, sha string
-		size      int64
-	}{
-		{"go.mod", "08a5a6cbb1299c07ddce8ce9cb1ae50891f72417b8f92de8c1a5ed1c65cdb84b", 148},
-		{"go.sum", "dc74f2a574491d878697be8589178fa73ca62132797c0bff632b607259966560", 384},
-	} {
-		if _, err := readPinnedZyedidiaFile(filepath.Join(c.root, p.name), p.sha, p.size); err != nil {
-			return err
-		}
 	}
 	raw, err := readPinnedZyedidiaFile(filepath.Join(c.root, "LICENSE"),
 		"86fd50a69f26f949b9bf0a840c0c60f167a0aa8c8b8d27fa37724d47f0413d70", 1074)
@@ -116,15 +106,33 @@ func pinnedZyedidiaProductionMatches(required []pinnedZyedidiaFile, manifest []E
 }
 
 // Only the closed original-source profiles need this additional capture.
-// Selection is based on the exact physical module root and production
-// package directory; editing a test comment does not change the scope.
-func (c *Compiler) pinnedZyedidiaSelection(dir string) bool {
-	if dir != filepath.Join(c.root, "queue") && dir != filepath.Join(c.root, "mapset") {
+// Inspect the already acquired Go listing before parsing any local file,
+// including dependencies listed before the selected package. The actual
+// main-module package identity determines the capture scope, not the
+// byte spelling of go.mod or unrelated go.sum entries.
+func (c *Compiler) pinnedZyedidiaSelection(dir string, listing []byte) bool {
+	var target string
+	switch dir {
+	case filepath.Join(c.root, "queue"):
+		target = pinnedZyedidiaModule + "/queue"
+	case filepath.Join(c.root, "mapset"):
+		target = pinnedZyedidiaModule + "/mapset"
+	default:
 		return false
 	}
-	_, err := readPinnedZyedidiaFile(filepath.Join(c.root, "go.mod"),
-		"08a5a6cbb1299c07ddce8ce9cb1ae50891f72417b8f92de8c1a5ed1c65cdb84b", 148)
-	return err == nil
+	dec := json.NewDecoder(bytes.NewReader(listing))
+	count := 0
+	for {
+		var p GoPackage
+		if err := dec.Decode(&p); err != nil {
+			return err == io.EOF && count == 1
+		}
+		if p.ImportPath == target && p.Dir == dir && p.ForTest == "" &&
+			!p.DepOnly && !p.Standard && !p.Goroot && p.Module != nil &&
+			p.Module.Main && p.Module.Dir == c.root {
+			count++
+		}
+	}
 }
 
 func readParsedOriginalSource(root, path string) ([]byte, error) {
