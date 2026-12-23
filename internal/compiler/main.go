@@ -97,6 +97,7 @@ type Compiler struct {
 	stockDirectoryFS bool
 	utcClock bool
 	nativeEpoch *nativeEpochPlan
+	closedUTCCalendar *utcCalendarPlan
 	localSwitchClock *localSwitchClockPlan
 	nativeRandom *nativeRandomPlan
 	testRecordVectorGraph bool
@@ -1866,6 +1867,9 @@ func goBytes(t types.Type) bool {
 }
 func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	t = e.actualType(t)
+	if value := e.closedUTCValueType(t); value != "" {
+		return value
+	}
 	if e.c != nil {
 		if k := e.c.localContext.kind(t); k != "" {
 			return "crate::go_context::" + k
@@ -3032,6 +3036,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			return code
 		}
 		if code := e.emitJSONV1NumberedCall(n); code != "" { return code }
+		if out := e.closedUTCCalendarCall(n); out != "" {
+			return out
+		}
 		if code := e.localContextCall(n); code != "" {
 			return code
 		}
@@ -6175,6 +6182,7 @@ func (c *Compiler) emit() {
 	c.collectNativeFlagCommand()
 	c.collectStockLocalSwitchClock()
 	if c.localSwitchClock == nil { c.collectNativeEpoch() }
+	c.collectClosedUTCCalendar()
 	c.collectNativeLogging()
 	c.collectNativeSignalContext()
 	c.collectNativeRegularRead()
@@ -6433,6 +6441,7 @@ func (c *Compiler) emit() {
 		c.files["src/go_closed_any.rs"] = c.ordinaryAnyRuntime()
 	}
 	c.emitNativeEpoch(&top)
+	c.emitClosedUTCCalendar(&top)
 	c.emitLocalSwitchClock(&top)
 	c.emitNativeLogging(&top)
 	c.emitTCPLine(&top)
@@ -6665,6 +6674,9 @@ func (c *Compiler) emit() {
 							if p := c.staticEmbed; p != nil && p.imports[im] { continue }
 							if p := c.nativeFlag; p != nil && p.imports[im] { continue }
 							if p := c.nativeEpoch; p != nil && p.imports[im] { continue }
+							if p := c.closedUTCCalendar; p != nil && p.imports[im] {
+								continue
+							}
 							if p := c.nativeLogging; p != nil && p.imports[im] { continue }
 							if p := c.nativeSignalContext; p != nil && p.imports[im] { continue }
 							if p := c.localContext; p != nil && p.imports[im] { continue }
@@ -6791,6 +6803,10 @@ func (c *Compiler) emit() {
 					if d.Tok == token.VAR {
 						for _, raw := range d.Specs {
 							vs := raw.(*ast.ValueSpec)
+							if decl := e.dormantExampleNilIntChannel(vs); decl != "" {
+								body.WriteString(decl)
+								continue
+							}
 							if c.regexpASCIIRuns != nil && c.regexpASCIIRuns.decls[vs] {
 								body.WriteString("// Private Go regexp consumed by its checked FindAllString uses.\n")
 								continue

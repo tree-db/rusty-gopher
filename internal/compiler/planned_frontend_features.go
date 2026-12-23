@@ -216,6 +216,14 @@ var plannedFrontendFeatures = [...]plannedFrontendFeature{
 			return c.stockOSExpand != nil
 		},
 	},
+	{
+		label:        "closed fixed-zone calendar",
+		checks:       plannedByteCapacity,
+		capacityRank: 28,
+		active: func(c *Compiler, _ plannedFrontendCheck, _ *Package) bool {
+			return c.closedUTCCalendar != nil
+		},
+	},
 }
 
 func (c *Compiler) plannedFrontendFeatureFor(check plannedFrontendCheck, p *Package) *plannedFrontendFeature {
