@@ -1,9 +1,6 @@
 package compiler
 
-import (
-	"go/ast"
-	"go/types"
-)
+import "go/ast"
 
 // Additional process roles in one physical CLI os binding. This includes
 // no contract for any other os import or ambient mutation. The startup

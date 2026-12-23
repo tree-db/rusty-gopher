@@ -607,7 +607,11 @@ func (e Emitter) liveLogicalInputExpr(x ast.Expr, want types.Type) string {
 		if q := r.boundPulls[n]; q != nil {
 			host := e.eval(n.X, nil)
 			rt := e.receiverType(r.field.stream.receiver, n)
-			sym := e.concreteReceiverEntry(q.relayMethod, rt, name(q.relayMethod.Name()))
+			sym := rt + "::" + name(q.relayMethod.Name())
+			recv := q.relayMethod.Type().(*types.Signature).Recv().Type()
+			if flat := e.flatReceiver(recv); flat != nil {
+				sym = "crate::" + packageName(flat.Obj().Pkg().Path()) + "::" + flatMethodName(flat, q.relayMethod.Name())
+			}
 			return "{ let _g_json_stream = " + host + "; " + jsonV1AnyErrorPullRust +
 				"::from_live_logical_method(move || " + sym + "(_g_json_stream.clone())) }"
 		}

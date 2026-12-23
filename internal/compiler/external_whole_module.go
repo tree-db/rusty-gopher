@@ -11,7 +11,6 @@ import (
 	"go/token"
 	"go/version"
 	"io/fs"
-	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
