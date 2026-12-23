@@ -18,6 +18,7 @@ const (
 	stockCopyReadFromLimited
 	stockCopyWriterToPriority
 	stockCopyValueErrors
+	stockCopyInvalidCount
 )
 
 func (v stockCopyDispatch) String() string {
@@ -36,6 +37,8 @@ func (v stockCopyDispatch) String() string {
 		return "writer-to-priority"
 	case stockCopyValueErrors:
 		return "value-error-precedence"
+	case stockCopyInvalidCount:
+		return "value-invalid-write-count"
 	}
 	return ""
 }
@@ -57,6 +60,7 @@ type stockCopyUnit struct {
 	limitedReads map[*ast.CallExpr]bool
 	writerToObserver *stockObservedWriterTo
 	valuePair *stockCopyValuePair
+	invalidCount *stockCopyInvalidCountUnit
 }
 
 func stockCopyIdent(info *types.Info, expr ast.Expr, define bool) types.Object {
@@ -361,6 +365,18 @@ func (e Emitter) defineStockExternalCopyBuffer(n *ast.AssignStmt) string {
 	if s == nil || s.pkg != e.p || s.copyUnit == nil || !e.test || e.genericName != "" {
 		return ""
 	}
+	if invalid := s.copyUnit.invalidCount; invalid != nil {
+		src := e.object(s.copyUnit.source.local, s.copyUnit.source.local.Name())
+		switch n {
+		case s.copyUnit.source.decl:
+			e.markStreamIO(byteBuffer)
+			return "let mut " + src + " = crate::go_io::BytesBuffer::new();\n"
+		case invalid.rebind:
+			e.markStreamIO(byteBuffer)
+			return src + " = crate::go_io::BytesBuffer::new();\n"
+		}
+		return ""
+	}
 	for _, owner := range [2]stockCopyOwner{s.copyUnit.dest, s.copyUnit.source} {
 		if n == owner.decl {
 			e.markStreamIO(byteBuffer)
@@ -381,6 +397,9 @@ func (e Emitter) stockExternalCopyCall(n *ast.CallExpr, q *stockCopyUnit) (strin
 	}
 	if q.valuePair != nil {
 		return e.emitStockCopyValueErrors(n, q)
+	}
+	if q.invalidCount != nil {
+		return e.emitStockCopyInvalidCount(n, q)
 	}
 	src := e.object(q.source.local, q.source.local.Name())
 	dst := e.object(q.dest.local, q.dest.local.Name())
@@ -451,6 +470,12 @@ func (c *Compiler) appendStockExternalCopy(rt []byte, provided []string) ([]byte
 		fail("stdlib-profile", "stock external Copy needs two closed private buffers")
 	}
 	rt = append(rt, stockExternalCopyRuntime...)
+	if r.copyUnit.invalidCount != nil {
+		if !pinnedStockCopyTextErrors(c.root) {
+			fail("stdlib-profile", "stock external invalid-count Copy requires pinned errors.New and native error identity")
+		}
+		return append(rt, stockExternalInvalidWriteRuntime...), append(provided, "stock external io.Copy (live invalid-count Writer and sentinel)")
+	}
 	if c.stockLimitedCopyNeeded() {
 		return append(rt, stockExternalLimitedCopyRuntime...), append(provided, "stock external io.CopyN and LimitedReader ("+r.copyUnit.mode.String()+")")
 	}
@@ -529,3 +554,9 @@ func (c *Compiler) stockExternalCopyProjection(p *Package, spec *ast.TypeSpec) b
 	q := c.stockExternalUnit
 	return q != nil && q.pkg == p && q.copyUnit != nil && q.copyUnit.projections[spec]
 }
+
+const stockExternalInvalidWriteRuntime = `
+pub(crate) fn stock_external_copy_invalid_write() -> GError {
+    INVALID_WRITE.with(|e| Some(e.clone()))
+}
+`
