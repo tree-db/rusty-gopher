@@ -4,7 +4,7 @@
 // compiler caller until approval of its complete typed Go ownership.
 use std::cell::RefCell;
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io::{self, IsTerminal, Read, Seek, SeekFrom};
 use std::os::fd::AsFd;
 use std::os::unix::fs::FileTypeExt;
 use std::rc::Rc;
@@ -109,10 +109,10 @@ impl LiveInputFile {
                 Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
                 Err(err) if err.kind() == io::ErrorKind::WouldBlock &&
                     self.0.owner == Ownership::ProcessStdinLease &&
-                    file.metadata().is_ok_and(|m| {
+                    (file.is_terminal() || file.metadata().is_ok_and(|m| {
                         let kind = m.file_type();
                         kind.is_fifo() || kind.is_socket()
-                    }) =>
+                    })) =>
                 {
                     if let Err(status) = inherited_ready::wait_readable(file.as_fd()) {
                         let raw = status.raw_os_error().expect("Linux inherited input readiness errno");
@@ -177,7 +177,7 @@ pub(crate) fn numbered_stdin() -> crate::go_io::Reader {
 }
 
 // This native profile is checked as Linux amd64 before emission. Keep
-// readiness local to the single inherited pipe/socket lease; polling
+// readiness local to the single inherited pipe/socket/terminal lease; polling
 // does not change flags on the shared open-file description.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod inherited_ready {
@@ -232,4 +232,4 @@ mod inherited_ready {
 }
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
-compile_error!("live JSON v1 inherited pipe/socket readiness requires Linux amd64");
+compile_error!("live JSON v1 inherited pipe/socket/terminal readiness requires Linux amd64");

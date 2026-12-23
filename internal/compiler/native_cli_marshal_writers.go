@@ -347,7 +347,7 @@ type installedNativeCLIMarshalWriterOrigins struct {
 // physical provider and bridge, not the generic Go io.Writer method set.
 func nativeCLIMarshalBorrowedViewProvider() bool {
 	return fmt.Sprintf("%x", sha256.Sum256(borrowedProcessOutputRuntime)) ==
-		"f50654c1958b5caeb833541034c43193753827fa19538595f3293899c41d66d8" &&
+		"867409555ab1662abdcf83a75b8707ca3ec1cedc1d1abca0fb45be30afe616d7" &&
 		fmt.Sprintf("%x", sha256.Sum256([]byte(borrowedOutputWriterBridge))) ==
 		"687e3f276230b856cf66e63c5844b63d0146accd819f7cb03092a06070c172e3"
 }

@@ -198,7 +198,10 @@ func (q *addressableReflectFaultPlan) earlierMapAllocation(call *ast.CallExpr, v
 				case *ast.BranchStmt:
 					if x.Tok==token.GOTO { stable=false }
 				case *ast.CallExpr:
-					if x.Pos()>=check.End() && x.Pos()<call.Pos() {
+					// The final write's operands are evaluated before the
+					// write itself. Inspect their calls too, while leaving
+					// the one checked host call to the owning proof below.
+					if x!=call && x.Pos()>=check.End() && x.Pos()<call.End() {
 						switch q.values.calls[x] {
 						case reflectValueString, reflectValueKind, reflectValueType, reflectValueValid:
 						default:

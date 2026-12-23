@@ -49,6 +49,48 @@ func lateRegistration() (x int) {
 	defer func() { x++ }()
 	return
 }
+func returnedFactory() (x int) {
+	defer func() func() {
+		return func() { println(x) }
+	}()()
+	return 42
+}
+func earlyRegistration(run bool) (x int) {
+	defer func() { x++ }()
+	if run {
+		defer func() { x = 7 }()
+		return 11
+	}
+	x = 3
+	{
+		defer func() { x++ }()
+	}
+	return
+}
+func effectfulFactory() (x int) {
+	defer func() func() {
+		x = 9
+		return func() { x++ }
+	}()()
+	return 4
+}
+func opaqueFactory(p func() func()) (x int) {
+	defer p()()
+	return 4
+}
+func localFactory() (x int) {
+	defer func() func() {
+		y := 5
+		return func() { println(y) }
+	}()()
+	return 6
+}
+func panickingCleanup() (x int) {
+	defer func() func() {
+		return func() { panic("not total") }
+	}()()
+	return 4
+}
 func producerOperator(p int) (x int) {
 	defer func() { x++ }()
 	return p + 1
@@ -79,6 +121,7 @@ func outsideWrite() (x int) {
 	c.collectStaticDeferOrder()
 	e := Emitter{c: c, p: p}
 	admitted := map[string]int{"explicit": 2, "bare": 1, "observe": 1}
+	dynamic := map[string]int{"conditionalRegistration": 1, "lateRegistration": 2, "returnedFactory": 1, "earlyRegistration": 3}
 	for _, d := range file.Decls {
 		f, ok := d.(*ast.FuncDecl)
 		if !ok {
@@ -86,6 +129,14 @@ func outsideWrite() (x int) {
 		}
 		sig := info.Defs[f.Name].(*types.Func).Type().(*types.Signature)
 		plan := e.planNamedResultDefer(f, sig)
+		if count := dynamic[f.Name.Name]; count != 0 {
+			if plan == nil || plan.ordinary == nil || len(plan.cleanup) != 0 ||
+				len(plan.ordinary.actions) != count || len(plan.ordinary.at) != count ||
+				len(plan.results) != sig.Results().Len() {
+				t.Errorf("%s: missing ordinary function-owned registrations", f.Name.Name)
+			}
+			continue
+		}
 		want := admitted[f.Name.Name]
 		if want == 0 {
 			if plan != nil {
@@ -93,7 +144,7 @@ func outsideWrite() (x int) {
 			}
 			continue
 		}
-		if plan == nil || len(plan.cleanup) != want || len(plan.results) != sig.Results().Len() {
+		if plan == nil || plan.ordinary != nil || len(plan.cleanup) != want || len(plan.results) != sig.Results().Len() {
 			t.Errorf("%s: missing exact closed defer frame with %d cleanups", f.Name.Name, want)
 		}
 	}

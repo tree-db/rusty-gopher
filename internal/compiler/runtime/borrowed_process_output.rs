@@ -91,7 +91,8 @@ impl OutputFile {
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock &&
                     file.metadata().is_ok_and(|m| {
                         let kind = m.file_type();
-                        kind.is_fifo() || kind.is_socket()
+                        kind.is_fifo() || kind.is_socket() ||
+                            (kind.is_char_device() && file.is_terminal())
                     }) =>
                 {
                     if let Err(status) = crate::go_live_input_file::wait_borrowed_output_write(file.as_fd()) {
