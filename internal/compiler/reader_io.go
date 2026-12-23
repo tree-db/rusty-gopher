@@ -206,6 +206,10 @@ func (e Emitter) ioSentinel(n *ast.SelectorExpr) string {
 			return ""
 		}
 	}
+	return e.ioSentinelValue(n, v)
+}
+
+func (e Emitter) ioSentinelValue(n ast.Expr, v *types.Var) string {
 	switch v.Name() {
 	case "ErrNoProgress":
 		e.markStreamIO(bufferedScanner)
@@ -233,6 +237,9 @@ func (e Emitter) ioSentinel(n *ast.SelectorExpr) string {
 }
 
 func (e Emitter) readerCall(n *ast.CallExpr) (string, bool) {
+	if code, ok := e.stockExternalUnitIOCall(n); ok {
+		return code, true
+	}
 	info := e.p.Info
 	if info.Types[n.Fun].IsType() {
 		if to := e.readerKind(info.TypeOf(n)); to != noReader {

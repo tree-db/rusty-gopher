@@ -146,6 +146,9 @@ func (c *Compiler) planExplicitScalarInitWithNativeCommandIO(order []*Package, t
 						}
 						continue // a complete physical byte-string binding
 					}
+					if c.checkedStartupBase64Import(pkg, file, i, im) {
+						continue // existing emitter owns all uses of this exact binding
+					}
 					if utf8 := c.prepareNativeStartupUTF8(pkg, file, i, im); utf8 != nil {
 						for call := range utf8.calls {
 							if q.utf8Calls == nil {

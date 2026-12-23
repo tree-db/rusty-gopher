@@ -12,7 +12,7 @@ const readAtLeastOrderDiagnostic = "io.ReadAtLeast graph mixes calls with potent
 
 func (e Emitter) exactReadAtLeast(call *ast.CallExpr, f *types.Func) bool {
 	if f == nil || f.Pkg() == nil || f.Pkg().Path() != "io" || f.Name() != "ReadAtLeast" ||
-		!e.c.stockRegularReadIO || e.c.standardImportedFunc(e.p, call) != f ||
+		!e.c.stockRegularReadIO || (e.c.standardImportedFunc(e.p, call) != f && e.stockExternalUnitReadObject(call) != f) ||
 		f.Pkg().Scope().Lookup(f.Name()) != f || call.Ellipsis.IsValid() || len(call.Args) != 3 {
 		return false
 	}

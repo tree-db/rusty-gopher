@@ -1,0 +1,214 @@
+name: Original stock io.TestReadAtLeast
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/stock-io-original-read-at-least-unit.yml'
+      - '.github/actions/toolchain/**'
+      - 'internal/compiler/**'
+      - 'cli.go'
+      - 'go.mod'
+      - 'oracle/entry-file/LICENSE-Go-Website'
+      - 'scripts/verify/verify-stock-io-original-read-at-least-unit.py'
+      - 'scripts/verify/retain-stock-io-original-read-at-least-unit.py'
+      - 'scripts/verify/verify-stock-io-string-reader-seek.py'
+      - 'scripts/verify/retain-stock-io-string-reader-seek.py'
+      - 'scripts/verify/verify-buffruneio-original.py'
+      - 'scripts/verify/verify-stock-io-tee-reader.py'
+      - 'scripts/verify/verify-stock-io-section-reader-copy.py'
+      - 'scripts/verify/verify-stock-slices-index.py'
+      - 'scripts/verify/verify-gbe-original-builtins.py'
+      - 'scripts/verify/scanner/verify.py'
+      - 'scripts/verify/verify-zero-channel.py'
+  workflow_dispatch:
+    inputs:
+      stock_original_read_at_least_unit:
+        description: Replay the one untouched Go io.TestReadAtLeast unit
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: stock-io-original-read-at-least-unit-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  stock:
+    name: Optional / original stock io.TestReadAtLeast
+    if: ${{ (github.event_name == 'pull_request' && github.head_ref == 'coverage/verify-stock-io-original-read-at-least-unit' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_original_read_at_least_unit) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 23
+    env:
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOTOOLCHAIN: local
+      GOFLAGS: ''
+      GOEXPERIMENT: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      GOTELEMETRY: 'off'
+      GOMAXPROCS: '2'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Build this checkout's translator
+        id: compiler
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/stock-io-original-read-at-least-unit-go2rust"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$bin" .
+          printf 'sha256=%s\n' "$(sha256sum -- "$bin" | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
+      - name: Verify the original mixed stock archive identity
+        id: archive_preflight
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          umask 077
+          preflight="$RUNNER_TEMP/stock-io-original-read-at-least-unit-preflight"
+          mkdir -- "$preflight"
+          tagged=internal/compiler/mixed_stock_archive_original_test.go
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          blob="$(git --no-replace-objects rev-parse --verify "$revision:$tagged")"
+          [[ "$revision" == "$GITHUB_SHA" && -f "$tagged" && ! -L "$tagged" &&
+             "$(stat -c '%h' -- "$tagged")" == 1 && "$(git hash-object --no-filters -- "$tagged")" == "$blob" ]]
+          rc=0
+          timeout --signal=TERM --kill-after=5s 525s go test -mod=readonly -p=2 -count=1 -timeout=8m -json \
+            -tags=go2rust_stock_io_archive_preflight -run '^TestPinnedStockIOExternalArchiveIdentity$' ./internal/compiler \
+            >"$preflight/go-test.jsonl" 2>"$preflight/go-test.stderr" || rc=$?
+          tail -c 12000 -- "$preflight/go-test.jsonl"
+          tail -c 12000 -- "$preflight/go-test.stderr" >&2
+          if (( rc != 0 )); then exit "$rc"; fi
+          python3 -IB - "$preflight" "$revision" "$blob" <<'PY'
+          import hashlib
+          import json
+          import sys
+          from pathlib import Path
+
+          directory = Path(sys.argv[1])
+          with (directory / "go-test.jsonl").open("rb") as stream:
+              raw = stream.read(64 * 1024 + 1)
+          if not raw or len(raw) > 64 * 1024:
+              raise SystemExit("missing or oversized authentic archive preflight")
+          rows = [json.loads(line) for line in raw.splitlines()]
+          package = "example.invalid/go2rust/internal/compiler"
+          root = "TestPinnedStockIOExternalArchiveIdentity"
+          events = {action: [r["Test"] for r in rows if r.get("Package") == package and
+                            r.get("Action") == action and "Test" in r]
+                    for action in ("run", "pass", "fail", "skip")}
+          packages = [r.get("Package") for r in rows if r.get("Action") == "pass" and "Test" not in r]
+          if events != {"run": [root], "pass": [root], "fail": [], "skip": []} or packages != [package]:
+              raise SystemExit("the one real tagged archive identity test did not run and pass")
+          receipt = {
+              "commit": sys.argv[2], "tagged_source_git_blob": sys.argv[3],
+              "tag": "go2rust_stock_io_archive_preflight", "root": root, "package": package,
+              "events": events, "status": 0, "raw_bytes": len(raw),
+              "raw_sha256": hashlib.sha256(raw).hexdigest(),
+          }
+          with (directory / "receipt.json").open("x", encoding="utf-8") as stream:
+              json.dump(receipt, stream, sort_keys=True)
+              stream.write("\n")
+          PY
+          printf 'receipt=ready\n' >>"$GITHUB_OUTPUT"
+      - name: Qualify unchanged stock io.TestReadAtLeast
+        id: qualify_stock_io_original_read_at_least_unit
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' && steps.archive_preflight.outcome == 'success' && steps.archive_preflight.outputs.receipt == 'ready' && ((github.event_name == 'pull_request' && github.head_ref == 'coverage/verify-stock-io-original-read-at-least-unit' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.stock_original_read_at_least_unit)) }}
+        timeout-minutes: 7
+        shell: bash
+        env:
+          COMPILER_SHA256: ${{ steps.compiler.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          compiler="$RUNNER_TEMP/stock-io-original-read-at-least-unit-go2rust"
+          verifier=scripts/verify/verify-stock-io-original-read-at-least-unit.py
+          keeper=scripts/verify/retain-stock-io-original-read-at-least-unit.py
+          proof="$RUNNER_TEMP/official-stock-io-original-read-at-least-unit-proof"
+          work="$RUNNER_TEMP/official-stock-io-original-read-at-least-unit-work"
+          driver="$RUNNER_TEMP/official-stock-io-original-read-at-least-unit-driver"
+          evidence="$RUNNER_TEMP/official-stock-io-original-read-at-least-unit-evidence"
+          umask 077
+          mkdir -- "$evidence" "$driver"
+          preflight="$RUNNER_TEMP/stock-io-original-read-at-least-unit-preflight/receipt.json"
+          [[ -f "$preflight" && ! -L "$preflight" && "$(stat -c '%h' -- "$preflight")" == 1 &&
+             "$(wc -c <"$preflight")" -le 4096 ]]
+          (set -o noclobber; cat -- "$preflight" >"$evidence/ARCHIVE_PREFLIGHT.json")
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" && -f "$compiler" && -x "$compiler" && ! -L "$compiler" ]]
+          compiler_sha="$(sha256sum -- "$compiler" | cut -d ' ' -f 1)"
+          [[ "$compiler_sha" == "$COMPILER_SHA256" ]]
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\nscope=one of 54 unchanged external stock io units, TestReadAtLeast only; no fixed census change\n' \
+            "$revision" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$evidence/PROVENANCE.txt"
+          [[ -d scripts/verify/scanner && ! -L scripts && ! -L scripts/verify && ! -L scripts/verify/scanner ]]
+          cat >"$evidence/HELPERS.sha256" <<'PINS'
+          165534bd8826d1f40029a92f1a9b42fdd995e9f5903ed9455876eca4facccc80  scripts/verify/verify-stock-io-original-read-at-least-unit.py
+          0a5fdf5cc0ac7a04d7150faa5c5cc1388a31456a8af373679841dfcc3be9553f  scripts/verify/retain-stock-io-original-read-at-least-unit.py
+          3abee2af602852d862bf9a3ec31268668741b43a7e3d47ae48130b89b3612d68  scripts/verify/verify-stock-io-string-reader-seek.py
+          c3b72524e9668ea43839bb025afbdd0552ed1c7e9fa42a88a5d97e3d5a3c3b52  scripts/verify/retain-stock-io-string-reader-seek.py
+          f1e2a05bf4e51c435fd1d7aa19facecc642a32a1d5c0b8484e72e139e6d0a430  scripts/verify/verify-buffruneio-original.py
+          d4d7f8c15088fff6d09703e0848784bdf3ac24f9f98add0a4de7ea4978a99ab8  scripts/verify/verify-stock-io-tee-reader.py
+          8301729e57040b4ca15765c67c05557ad8ca64c637b2858e373ce6cba5012263  scripts/verify/verify-stock-io-section-reader-copy.py
+          74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
+          7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
+          b11bfcb1819aac5b36de978c66e170a36e440aa20dd5c89a6f044c8c1f4159da  scripts/verify/scanner/verify.py
+          e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
+          PINS
+          while read -r expected checked; do
+            [[ "$expected" =~ ^[a-f0-9]{64}$ && -f "$checked" && ! -L "$checked" && "$(stat -c '%h' -- "$checked")" = 1 ]]
+            blob="$(git --no-replace-objects rev-parse --verify "$revision:$checked")"
+            [[ "$(git hash-object --no-filters -- "$checked")" == "$blob" ]]
+            printf 'script_blob=%s %s\n' "$blob" "$checked" >>"$evidence/PROVENANCE.txt"
+          done <"$evidence/HELPERS.sha256"
+          sha256sum --strict --check "$evidence/HELPERS.sha256"
+          license=oracle/entry-file/LICENSE-Go-Website
+          license_blob="$(git --no-replace-objects rev-parse --verify "$revision:$license")"
+          [[ "$license_blob" == 2a7cf70da6e498df9c11ab6a5eaa2ddd7af34da4 ]]
+          git --no-replace-objects cat-file blob "$license_blob" >"$evidence/LICENSE-Go-Website"
+          [[ "$(git hash-object --no-filters -- "$evidence/LICENSE-Go-Website")" == "$license_blob" &&
+             "$(wc -c <"$evidence/LICENSE-Go-Website")" -eq 1453 ]]
+          notice_sha="$(sha256sum -- "$evidence/LICENSE-Go-Website" | cut -d ' ' -f 1)"
+          [[ "$notice_sha" == 911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad ]]
+          printf 'license_source=golang/go@go1.26.3/LICENSE\nlicense_tree_path=%s\nlicense_git_blob=%s\nlicense_sha256=%s\n' \
+            "$license" "$license_blob" "$notice_sha" >>"$evidence/PROVENANCE.txt"
+          rc=0
+          timeout --signal=TERM --kill-after=5s 270s python3 -IB "$verifier" --compiler "$compiler" --proof "$proof" --work "$work" \
+            >"$driver/verifier.stdout" 2>"$driver/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$driver/verifier.exit-status"
+          tail -c 12000 -- "$driver/verifier.stdout"
+          tail -c 12000 -- "$driver/verifier.stderr" >&2
+          retention_rc=0
+          python3 -IB "$keeper" "$proof" "$driver" "$evidence" "$compiler_sha" \
+            >"$evidence/RETENTION.json" || retention_rc=$?
+          if (( retention_rc == 0 )); then
+            (
+              cd -- "$evidence" || exit 1
+              find . -xdev -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | \
+                xargs -0r sha256sum >SHA256SUMS || exit 1
+              sha256sum --strict --check SHA256SUMS
+            ) || retention_rc=$?
+          fi
+          printf 'retention=%s\n' "$retention_rc" >>"$GITHUB_OUTPUT"
+          if (( rc == 0 && retention_rc != 0 )); then
+            exit "$retention_rc"
+          fi
+          exit "$rc"
+      - name: Archive bounded external stock io.TestReadAtLeast evidence
+        if: ${{ !cancelled() && steps.qualify_stock_io_original_read_at_least_unit.outputs.retention == '0' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-io-original-read-at-least-unit-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-stock-io-original-read-at-least-unit-evidence/
+          retention-days: 14
+          if-no-files-found: error

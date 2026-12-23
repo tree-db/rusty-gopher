@@ -163,7 +163,9 @@ def translation_result(label, result, output, *, closed_init_library=False):
         raise ValueError(label + ": invalid compiler diagnostic shape")
 
     if (row["code"] in {"unsupported", "closed-package-init"} and
-        row["path"] and row["line"] > 0 and row["column"] > 0):
+        row["path"] and row["line"] > 0 and row["column"] >= 0):
+        # A physical //line filename:line directive can leave the adjusted
+        # column unspecified (zero) while retaining a real source position.
         state = "actual-compiler-refusal"
     elif (closed_init_library and row["code"] == "closed-package-init" and
           row["path"] == "" and row["line"] == row["column"] == 0 and
@@ -192,6 +194,49 @@ def default_translation_attempts(run, compiler, donor, work, *, archive=None):
         attempts[label] = {"selector": selector, "test_mode": selection,
                            **translation_result(step, result, output)}
     return attempts
+
+
+
+def explicit_cli_library_attempt(run, compiler, donor, work, evidence, identity):
+    """Exercise the explicit library selection even when the owner gate holds."""
+    label = "translate-closed-init-integrated-cli-suite"
+    output = work / "explicit-integrated-cli-rust"
+    assert not os.path.lexists(output)
+    result = run(label, [
+        compiler, "translate", "--source", donor, "--package", "./cli", "--tests", "unit-examples",
+        "--rust-layout", "legacy", "--postprocess", "none", "--closed-package-init", "--out", output,
+    ], timeout=120, limit=512 * 1024, measure_rss=True)
+    row = translation_result(label, result, output, closed_init_library=True)
+    report = dict(identity, profile="explicit-closed-init-library", selector="./cli",
+                  test_mode="unit-examples", verified_flag="--closed-package-init",
+                  runtime_qualified=False, **row)
+    record(evidence, "explicit-closed-init-integrated-cli.json", report)
+    return report
+
+
+def verify_line_only_diagnostic(run, compiler, work, evidence):
+    """Regression against the actual adjusted compiler token position."""
+    root = work / "line-only-position-source"
+    root.mkdir(mode=0o700)
+    raw = (b'package main\n\n//line line-only-adjusted.go:37\n'
+           b'import "reflect"\n\nfunc main() { _ = reflect.Int }\n')
+    (root / "go.mod").write_bytes(b"module example.invalid/line-only-diagnostic\n\ngo 1.26.3\n")
+    (root / "main.go").write_bytes(raw)
+    put(evidence, "line-only-position.go.source", raw)
+    label = "translate-line-only-position"
+    output = work / "line-only-position-rust"
+    result = run(label, [
+        compiler, "translate", "--source", root, "--package", ".", "--tests", "omit",
+        "--rust-layout", "legacy", "--postprocess", "none", "--out", output,
+    ], cwd=root, timeout=45, limit=16 * 1024)
+    row = translation_result(label, result, output)
+    assert row["state"] == "actual-compiler-refusal"
+    assert row["diagnostic"] == {"code": "unsupported", "path": "line-only-adjusted.go",
+                                "line": 37, "column": 0, "detail": "unsupported import reflect"}
+    assert (root / "main.go").read_bytes() == raw
+    report = dict(row, probe_source_sha256=sha(raw), authored_proof_only=True, runtime_qualified=False)
+    record(evidence, "line-only-position.json", report)
+    return report
 
 
 def git(root, env, *argv):
@@ -560,6 +605,13 @@ def run_baseline(opt):
                     "receipt_sha256": digest(ordinary_archive / "default-translations.json"),
                 }
                 assert authentic_inputs(donor, env) == original and digest(compiler) == state["compiler_sha256"]
+                state["phase"] = "actual-explicit-library-translator-result"
+                identity = {key: state[key] for key in
+                            ("compiler_commit", "compiler_tree", "compiler_sha256", "donor_commit", "donor_tree")}
+                state["explicit_library_translation"] = explicit_cli_library_attempt(
+                    run, compiler, donor, work, evidence, identity)
+                state["line_only_diagnostic_regression"] = verify_line_only_diagnostic(run, compiler, work, evidence)
+                assert authentic_inputs(donor, env) == original and digest(compiler) == state["compiler_sha256"]
 
             if opt.exact_heap_command or opt.typed_owner_frontier:
                 binding = native_ready if native_ready is not None else check_original_process_binding()
@@ -568,8 +620,14 @@ def run_baseline(opt):
                                                binding["native_phase_preflight"] == NATIVE_READY)
                 if opt.try_whole_command_on_owner_hold and not state["native_trial_ready"]:
                     state["phase"] = "actual-whole-command-owner-frontier"
-                    state["whole_native_translation"] = closed["probe_whole_native_command"](
-                        run, compiler, donor, work, evidence, globals())
+                    whole = closed["probe_whole_native_command"](run, compiler, donor, work, evidence, globals())
+                    state["whole_native_translation"] = whole
+                    if whole["exit_status"] == 0:
+                        # The probe has already archived the raw translation
+                        # and validated any generated tree. Publishing while
+                        # the actual owner gate is false is still a failure.
+                        state["phase"] = "whole-command-emitted-while-owner-hold"
+                        raise ValueError("whole command unexpectedly emitted while native owners were unproved")
                 if opt.typed_owner_frontier or not state["native_trial_ready"]:
                     assert authentic_inputs(donor, env) == original and digest(compiler) == state["compiler_sha256"]
                     state["phase"] = "exact-heap-command-typed-owner-frontier"
