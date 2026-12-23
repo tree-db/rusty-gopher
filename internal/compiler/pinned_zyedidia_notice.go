@@ -68,7 +68,14 @@ func (c *Compiler) carryPinnedZyedidiaNotice(owner *Package) error {
 		}
 		// The manifest must describe the same captured bytes supplied to
 		// the parser, not a later read of a merely similarly named file.
-		raw, captured := c.capturedOriginalSource(filepath.Join(c.root, want.path))
+		path := filepath.Join(c.root, want.path)
+		raw, captured := c.capturedOriginalSource(path)
+		if !captured {
+			// An explicit byte-capacity parse owns its snapshot instead
+			// of an ordinary donor capture. It is the same parser input
+			// used by the manifest above, not a new read or seed.
+			raw, captured = c.parsedByteCapInputs[path]
+		}
 		if captured && int64(len(raw)) == want.size && fmt.Sprintf("%x", sha256.Sum256(raw)) == want.sha {
 			matches = true
 		}

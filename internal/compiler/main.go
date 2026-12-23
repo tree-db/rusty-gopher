@@ -7431,6 +7431,10 @@ func (c *Compiler) emit() {
 							// These exact checked helpers and their calls belong
 							// to this physical test leaf, not the package facade.
 							body.WriteString("#[cfg(test)]\n" + code)
+							if q.sliceAssert != nil && d == q.sliceAssert.decl {
+								specLedger = append(specLedger, &genericSpec{Package: p.ImportPath, Function: d.Name.Name,
+									TypeArgs: []string{"int"}, Symbol: name(d.Name.Name) + "_int", TestOnly: true})
+							}
 							continue
 						}
 						if doc := q.unitDocs[d]; doc != nil {

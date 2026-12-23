@@ -493,6 +493,78 @@ func TestPinnedZyedidiaQueueRetainsListOwnerAndCountOrder(t *testing.T) {
 			t.Fatal("a detached table cannot borrow the earlier private factories or root handle")
 		}
 	}
+	// Complete future six-unit caller census, retaining the two actual
+	// slice-result roots and their original private generic assertion.
+	{
+		pSlice,pLayout,pMethods:=loadQueue(queueRaw,queueTests)
+		producer,roles:=discover(pSlice,pLayout,pMethods)
+		file:=pSlice.Files[1]
+		var helper *preparedRecursiveOuterSliceAssertion
+		roots:=map[string]*ast.FuncDecl{}
+		for _,raw:=range file.Decls {
+			d,_:=raw.(*ast.FuncDecl)
+			if d==nil{continue}
+			if plan:=prepareRecursiveOuterSliceAssertion(pSlice,file,d);plan!=nil {
+				if helper!=nil{t.Fatal("unexpected second private generic slice assertion")}
+				helper=plan
+			}
+			if !looksLikeGoTest(d.Name.Name,"Test"){continue}
+			switch d.Name.Name {
+			case "TestQueueTryPeek","TestQueueEach","TestQueueEmpty","TestQueueClear","TestQueueDequeueAll","TestQueuePeekAll":
+				roots[d.Name.Name]=d
+			default:dropTestRootFacts(pSlice.Info,d)
+			}
+		}
+		if len(roots)!=6||helper==nil||helper.decl.Name.Name!="assertSlices" {
+			t.Fatal("expected the exact six actual original selected units and private generic helper")
+		}
+		read:=prepareRecursiveOuterReadPairBody(pSlice,file,roots["TestQueueTryPeek"],producer,roles,family,
+			"crate::actual_queue::g_New_int","crate::actual_queue::ProbeQueue","crate::actual_list::ProbeNode")
+		if read==nil {t.Fatal("the current linked private factories must retain actual seed authority")}
+		each:=prepareRecursiveOuterEachUnit(pSlice,file,roots["TestQueueEach"],producer,roles,read.seed)
+		if each==nil {t.Fatal("the actual synchronous scalar callback must retain its original source")}
+		var tables []*preparedRecursiveOuterPointerTableUnit
+		activeTables:=map[*ast.FuncDecl]*preparedRecursiveOuterPointerTableUnit{}
+		for _,name:=range []string{"TestQueueEmpty","TestQueueClear","TestQueueDequeueAll","TestQueuePeekAll"} {
+			plan:=prepareRecursiveOuterPointerTableUnit(pSlice,file,roots[name],producer,roles,read,helper)
+			if plan==nil {t.Fatal("the real selected table and exact original live methods must prepare",name)}
+			tables=append(tables,plan)
+			activeTables[roots[name]]=plan
+		}
+		if !closesRecursiveOuterUnitFactoryUses(pSlice,read,each,tables...)||
+			!closesRecursiveOuterSliceHelperUses(pSlice,helper,tables...) {
+			t.Fatal("all eleven physical private factory uses and two helper calls must be closed by exact selected owners")
+		}
+		uses:=len(read.uses)+1
+		for _,plan:=range tables {uses+=len(plan.factoryUses)}
+		if uses!=11||!tables[2].wantIsSlice||!tables[3].wantIsSlice||
+			tables[0].wantIsSlice||tables[1].wantIsSlice||
+			tables[2].helperUse==nil||tables[3].helperUse==nil {
+			t.Fatal("unexpected actual row or helper cardinality")
+		}
+		if closesRecursiveOuterSliceHelperUses(pSlice,helper,tables[:3]...) {
+			t.Fatal("the first actual helper site cannot authorize the second genuine unbound use")
+		}
+		assertRecursiveBodyOrder(t,helper.intBody(),"fn g_assertSlices_int(",
+			"_g_got.len() != _g_want.len()","append_print_ints(&mut _g_text, &_g_got)",
+			"append_print_ints(&mut _g_text, &_g_want)","_g_child.set(true)","return;",
+			"let _g_range_end = _g_got.len()","_g_got.get(_g_index)",
+			"_g_value != _g_want.get(_g_index)","append_print_ints(&mut _g_text, &_g_got)",
+			"append_print_ints(&mut _g_text, &_g_want)","_g_child.set(true)","return;")
+		owner:=&recursiveIntExample{p:pSlice,unit:read,eachUnit:each,tableUnits:activeTables,sliceAssert:helper,
+			outer:&recursiveOuterIntExample{producer:producer,roles:roles}}
+		encoder:=Emitter{c:&Compiler{fs:probeFileSets[pSlice],recursiveIntExample:owner},p:pSlice,test:true,useTestCell:true,
+			testHandles:map[*types.Var]bool{tables[2].rootHandle:true}}
+		assertRecursiveBodyOrder(t,tables[2].render(encoder),"let _g_cases = [","g_emptyQueue()",
+			"Slice::<i64>::literal(vec![])","g_nonEmptyQueue()","Slice::<i64>::literal(vec![1i64,2i64])",
+			"crate::go_subtest::run(","::g_DequeueAll(_g_row_owner.clone())","::g_Len(_g_row_owner.clone())",
+			"g_assertSlices_int(_g_child, g_got.clone(), _g_row_want.clone())","g_lenAfter != 0i64","_g_failed.set(true)")
+		encoder.testHandles=map[*types.Var]bool{tables[3].rootHandle:true}
+		assertRecursiveBodyOrder(t,tables[3].render(encoder),"let _g_cases = [","g_emptyQueue()","g_nonEmptyQueue()",
+			"crate::go_subtest::run(","::g_Len(_g_row_owner.clone())","::g_PeekAll(_g_row_owner.clone())",
+			"::g_Len(_g_row_owner.clone())","g_assertSlices_int(_g_child, g_got.clone(), _g_row_want.clone())",
+			"g_lenBefore != g_lenAfter","_g_failed.set(true)")
+	}
 	brokenSeed := strings.Replace(queueTests, "q.list.Back = q.list.Front.Next", "q.list.Back = q.list.Front", 1)
 	if brokenSeed == queueTests {
 		t.Fatal("the authored topology-only negative control must change the final Go alias")
