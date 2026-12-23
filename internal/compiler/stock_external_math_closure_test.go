@@ -120,6 +120,7 @@ func TestRoot(t *testing.T) {
 		{"unproved-gamma-startup", "Pow(bases[i][0], bases[i][1])", "Gamma(bases[i][0])"},
 		{"unprepared-logarithm", "Pow(bases[i][0], bases[i][1])", "Log2(bases[i][0])"},
 		{"orphan-logarithm-peer", "if got:=Pow", "x := Ldexp(1, 2); _=x; if got:=Pow"},
+		{"unprepared-bessel", "Pow(bases[i][0], bases[i][1])", "J0(bases[i][0])"},
 		{"unprepared-hyperbolic", "Pow(bases[i][0], bases[i][1])", "Cosh(bases[i][0])"},
 		{"live-bitcast-global-read", "bases = [][2]float64{{1, 2}", "bases = [][2]float64{{omittedFloatBits, 2}"},
 		{"unproved-global-read", "var omittedFloatBits = Float64frombits(0xfff8000000000000)", "var omittedFloatBits = warm()\nfunc warm() float64 { return 1 }"},

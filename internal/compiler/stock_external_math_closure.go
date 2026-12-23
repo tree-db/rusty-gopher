@@ -32,6 +32,9 @@ type stockExternalMathPlan struct {
 	inputs    map[string][]byte
 	initOrdinals map[ast.Expr]int // held only during the full eager-effect census
 	gamma *stockExternalMathGamma
+	besselOp string
+	besselCalls map[*ast.CallExpr]*types.Func
+	bessel *preparedNativeStockBessel
 	logVariant string
 	logCalls map[*ast.CallExpr]*types.Func
 	logPeers map[*ast.CallExpr]*types.Func
@@ -60,6 +63,7 @@ func (c *Compiler) planStockExternalMath(p *Package, stock *types.Package, root 
 		indexes: map[*ast.IndexExpr]*externalMathTable{}, lengths: map[*ast.CallExpr]*externalMathTable{},
 		mathCalls: map[*ast.CallExpr]*types.Func{}, signbits: map[*ast.CallExpr]bool{}, powers: map[*ast.CallExpr]string{},
 		ranges: map[*ast.RangeStmt]*externalMathTable{}, erfs: map[*ast.CallExpr]string{},
+		besselCalls: map[*ast.CallExpr]*types.Func{},
 		logCalls: map[*ast.CallExpr]*types.Func{}, logPeers: map[*ast.CallExpr]*types.Func{},
 	}
 	vars := map[*types.Var]*ast.ValueSpec{}
@@ -191,6 +195,11 @@ func (c *Compiler) planStockExternalMath(p *Package, stock *types.Package, root 
 						out.erfs[x] = operation
 					} else if f.Name() == "Gamma" && fn == root && out.noteGamma(c, x, f) {
 						// Only the exact tested root consumes native Gamma's early Exp/Pow mode.
+					} else if fn == root && out.noteExternalMathBessel(c, x, f) {
+						// The same checked paired Sincos/Log must be installed before emission.
+					} else if fn == root && out.besselOp != "" && f.Name() == "Inf" &&
+						externalMathGoSignature(f, []types.BasicKind{types.Int}, types.Float64) {
+						// Stock scalar comparison peer of an already checked family.
 					} else if fn == root && out.noteStockExternalLogCall(c, x, f) {
 						// Checked stateless logarithms and their exact scalar peers.
 					} else if f.Name() == "Signbit" && externalMathGoSignature(f, []types.BasicKind{types.Float64}, types.Bool) &&
