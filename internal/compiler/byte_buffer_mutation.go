@@ -7,6 +7,8 @@ const (
 	bufferReset
 	bufferTransfer
 	bufferByte
+	bufferFieldByte
+	bufferFieldString
 )
 
 func (c *Compiler) emitBufferMutation() (string, []string) {
@@ -16,14 +18,23 @@ func (c *Compiler) emitBufferMutation() (string, []string) {
 	if !c.usesByteBufferViews && (c.bufferMutation&(bufferRune|bufferTransfer|bufferByte) != 0 || readFrom) {
 		rt += bufferAppendBorrowed
 	}
-	if c.bufferMutation&bufferByte != 0 {
+	if c.bufferMutation&(bufferByte|bufferFieldByte) != 0 {
 		if c.usesByteBufferViews {
 			rt += viewedBufferWriteByteRuntime
-			methods = append(methods, "bytes.Buffer.WriteByte (pinned heap zero local)")
+			if c.bufferMutation&bufferByte != 0 {
+				methods = append(methods, "bytes.Buffer.WriteByte (pinned heap zero local)")
+			}
+			if c.bufferMutation&bufferFieldByte != 0 {
+				methods = append(methods, "bytes.Buffer.WriteByte (proved private pointer field)")
+			}
 		} else {
 			rt += bufferWriteByteRuntime
 			methods = append(methods, "bytes.Buffer.WriteByte (capacity-private zero local)")
 		}
+	}
+	if c.bufferMutation&bufferFieldString != 0 {
+		rt += viewedBufferWriteStringRuntime
+		methods = append(methods, "bytes.Buffer.WriteString (proved private pointer field)")
 	}
 	if c.bufferMutation&bufferRune != 0 {
 		if c.usesByteBufferViews {
@@ -85,6 +96,19 @@ impl BytesBuffer {
             b.data.set(start, value);
         });
         None
+    }
+}
+`
+
+const viewedBufferWriteStringRuntime = `
+impl BytesBuffer {
+    pub fn write_string(&self, src: Str) -> WriteResult {
+        let text = src.bytes();
+        self.0.with_mut(|b| {
+            let start = b.reserve_write(text.len());
+            let n = b.data.view(Some(start), None, None).write_prefix(text);
+            (n, None)
+        })
     }
 }
 `

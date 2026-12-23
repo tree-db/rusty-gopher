@@ -50,6 +50,9 @@ func terminalPrintln(p *Package, call *ast.CallExpr, deferred bool) (string, boo
 }
 
 func (c *Compiler) collectTerminalExit() {
+	if c.borrowedProcessIO != nil && c.terminalExit != nil {
+		return // already installed with the closed native process plan
+	}
 	if !c.stockProcessOS || c.pkgs["os"] != nil || c.pkgs["fmt"] != nil {
 		return
 	}

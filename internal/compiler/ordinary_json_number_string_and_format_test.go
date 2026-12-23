@@ -135,3 +135,29 @@ func consume(n, m json.Number) {
 		}
 	}
 }
+
+func TestOrdinaryJSONNumberByteSpreadReadsTailOnce(t *testing.T) {
+	const src = `package number
+import "encoding/json"
+func keep(v any) bool {
+	switch v.(type) { case json.Number: return true; default: return false }
+}
+func addBytes(dst []byte, n json.Number) []byte {
+	return append(dst, n...)
+}
+`
+	fs := token.NewFileSet()
+	p := typedOrdinaryAnyFormatPackage(t, fs, "example.org/number-spread", src)
+	c := &Compiler{fs: fs, pkgs: map[string]*Package{p.ImportPath: p}, heapClasses: "go1.26.3-linux-amd64-v1-heap"}
+	c.collectOrdinaryAnyPackages()
+	e := Emitter{p: p, c: c}
+	f := p.Files[0].Decls[2].(*ast.FuncDecl)
+	want := p.Info.Defs[f.Name].Type().(*types.Signature).Results().At(0).Type()
+	r := f.Body.List[0].(*ast.ReturnStmt)
+	got := e.eval(r.Results[0], want)
+	if !c.usesStringAppend || !strings.Contains(got, ".append_borrowed_values(") ||
+		!strings.Contains(got, ".into_text()).bytes()") || strings.Count(got, "g_n") != 1 ||
+		strings.Count(got, "g_dst") != 1 || strings.Index(got, "g_dst") > strings.Index(got, "g_n") {
+		t.Fatal("spread must evaluate the original destination then the retained Number's bytes exactly once: ", got)
+	}
+}
