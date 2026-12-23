@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Qualify the original Zyedidia Array2D package and its selected six Rust units."""
+"""Qualify the original Zyedidia Array2D package and all seven original Rust roots."""
 
 import argparse
 import hashlib
@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import runpy
 import shutil
+import stat
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -32,12 +33,42 @@ PINS = {
 }
 BASE_RUST_ROOTS = frozenset("TestArray2D_" + x for x in ("stringEmpty", "stringValues", "fill", "rowSpan", "row"))
 RECT_ROOT = "TestRectangularArray"
-RUST_ROOTS = BASE_RUST_ROOTS | {RECT_ROOT}
-NATIVE_ROOTS = RUST_ROOTS | {"ExampleArray2D"}
+EXAMPLE_ROOT = "ExampleArray2D"
+RUST_ROOTS = BASE_RUST_ROOTS | {RECT_ROOT, EXAMPLE_ROOT}
+NATIVE_ROOTS = RUST_ROOTS
 RECT_CHILDREN = ("[4 2]", "[2 4]", "[1 3]", "[3 1]")
 NATIVE_CHILDREN = {RECT_ROOT + "/" + s.replace(" ", "_") for s in RECT_CHILDREN}
 BODY_PROBE = "TestPinnedZyedidiaArray2DOriginalSharedValueBodies"
 RECT_PROBE = "TestPinnedOriginalRectangularUsesCorrelatedLiveRows"
+BYTE_PROBE = "TestPinnedExternalArray2DByteExampleKeepsItsValueWrapper"
+OBSERVER_ROOT = "TestRustyGopherObserveOriginalExternalExample"
+OBSERVER = b"""package array2d_test
+
+import (
+    "os"
+    "testing"
+)
+
+func TestRustyGopherObserveOriginalExternalExample(t *testing.T) {
+    path := os.Getenv("GO2RUST_NATIVE_ARRAY2D_PRETRIM")
+    if path == "" {
+        t.Fatal("expected an exclusive native observation path")
+    }
+    capture, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+    if err != nil {
+        t.Fatal(err)
+    }
+    old := os.Stdout
+    os.Stdout = capture
+    defer func() {
+        os.Stdout = old
+        if err := capture.Close(); err != nil {
+            t.Error(err)
+        }
+    }()
+    ExampleArray2D()
+}
+"""
 PROCESS = "scripts/verify/private-replay-sessions.py"
 PROJECT = "scripts/verify/verify-mds-original-value.py"
 NOTICE_READER = "scripts/verify/read-carried-source-notices.py"
@@ -135,6 +166,17 @@ def passed_go(raw, package, tests):
         assert sorted(r["Test"] for r in ev if r["Action"] == action and r.get("Test")) == sorted(tests)
 
 
+def observed_stdout(path):
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as fd:
+        before = os.fstat(fd.fileno())
+        assert stat.S_ISREG(before.st_mode) and before.st_nlink == 1 and 0 < before.st_size <= 4096
+        raw = fd.read(before.st_size+1)
+        after = os.fstat(fd.fileno())
+    assert len(raw) == before.st_size and (before.st_ino, before.st_size, before.st_mtime_ns) == (
+        after.st_ino, after.st_size, after.st_mtime_ns)
+    return raw
+
+
 def bind_rust(frozen):
     manifest = json.loads(frozen[("go2rust-manifest.json",)])
     files = json.loads(frozen[("go2rust-test-files.json",)])
@@ -149,17 +191,16 @@ def bind_rust(frozen):
     assert sorted(r["name"] for r in internal[UNITS]["roots"]) == sorted(BASE_RUST_ROOTS)
     assert internal[RECT]["selected"] and [(r["kind"],r["name"]) for r in internal[RECT]["roots"]] == [("unit",RECT_ROOT)]
     assert (proof["schema"], proof["package"]) == ("go2rust-closed-shared-value-unit-files/v1", PACKAGE)
-    assert len(proof["omitted"]) == 1
-    omitted = {r["go"]: r for r in proof["omitted"]}
-    assert set(omitted) == {EXAMPLE} and not any(r["selected"] for r in omitted.values())
-    assert all(r["sha256"] == PINS[k][2] for k, r in omitted.items())
-    assert [(r["kind"], r["name"]) for r in omitted[EXAMPLE]["roots"]] == [("example", "ExampleArray2D")]
+    assert not proof.get("omitted")
+    [external_example] = proof["external_examples"]
+    assert external_example["selected"] and external_example["go"] == EXAMPLE and external_example["sha256"] == PINS[EXAMPLE][2]
+    assert [(r["kind"], r["name"]) for r in external_example["roots"]] == [("example", EXAMPLE_ROOT)]
 
     assert len(manifest["files"]) == 4
     mapped = {r["go"]: r for r in manifest["files"]}
     assert set(mapped) == {PROD, UNITS, RECT, EXAMPLE}
     chain = [Path("src/lib.rs")] + [
-        Path("src", n + ".rs") for n in ("go_slice", "go_string", "go_io", "go_typed_panic", "go_subtest")]
+        Path("src", n + ".rs") for n in ("go_slice", "go_string", "go_io", "go_typed_panic", "go_subtest", "go_example")]
     aliases, names, linked = {}, [], {}
     for name in (PROD, UNITS, RECT, EXAMPLE):
         is_test = name != PROD
@@ -204,12 +245,29 @@ def bind_rust(frozen):
             assert b"append_print_ragged_ints(" in original and b"append_print_ints(" in original
             names.extend(pkg + "::" + leaf + "::" + symbol.decode() for symbol in tests)
             linked[name]["qualified_roots"] = [RECT_ROOT]
+        elif name == EXAMPLE:
+            assert tests == [("g_" + EXAMPLE_ROOT).encode()]
+            assert b"crate::go_example::run(" in original and b"crate::go_example::append(_g_board.bytes())" in original
+            assert b"g_arr: crate::" in original and b"__rg_shared_slice_g_Array2D_uint8" in original
+            assert original.count(b"crate::go_slice::Slice::<u8>::literal") == 9
+            assert all(("::g_" + method + "(").encode() in original for method in
+                       ("Height", "Width", "Set", "Get", "PrintBoard"))
+            assert b"::g_Set(g_s.g_arr.clone(), 2i64, 5i64, 3u8)" in original
+            assert original.index(b"::g_Set(g_s.g_arr.clone()") < original.index(b"::g_PrintBoard(g_s.clone())")
+            assert b".write_string(crate::go_string::display(_g_item))" in original
+            names.extend(pkg + "::" + leaf + "::" + symbol.decode() for symbol in tests)
+            external_symbol = names[-1]
+            linked[name]["qualified_roots"] = [EXAMPLE_ROOT]
         else:
             assert not tests
-            if not is_test:
-                assert b".copy_from(" in original and b".view(" in original
-                assert b"::go_slice::Slice<i64>" in original and b"::go_io::StringBuilder::new()" in original
-    return chain, aliases, sorted(names), linked
+            assert b".copy_from(" in original and b".view(" in original
+            assert b"::go_slice::Slice<i64>" in original and b"::go_slice::Slice<u8>" in original
+            assert b"::go_io::StringBuilder::new()" in original
+            assert b"struct __rg_shared_slice_g_Array2D {" in original
+            assert b"struct __rg_shared_slice_g_Array2D_uint8 {" in original
+            assert all(original.count((" fn g_" + method + "(").encode()) == 2 for method in
+                       ("Copy", "Width", "Height", "Get", "Set", "Fill", "RowSpan", "Row", "String"))
+    return chain, aliases, sorted(names), linked, external_symbol
 
 
 def qualify(opt, sessions):
@@ -219,7 +277,7 @@ def qualify(opt, sessions):
              "upstream_tree": TREE, "whole_package_native": sorted(NATIVE_ROOTS),
              "selected_rust_only": sorted(RUST_ROOTS),
              "selected_original_rectangular_cases": list(RECT_CHILDREN),
-             "not_selected_for_rust": ["ExampleArray2D"]}
+             "not_selected_for_rust": []}
     try:
         for path, expected in HELPERS.items():
             assert sha((ROOT / path).read_bytes()) == expected, path
@@ -283,23 +341,61 @@ def qualify(opt, sessions):
             expected_native_order = [RECT_ROOT + "/" + s.replace(" ", "_") for s in RECT_CHILDREN]
             assert [r["Test"] for r in json_sequence(events) if r["Action"] == "pass" and
                     r.get("Test") in NATIVE_CHILDREN] == expected_native_order
-            state["native"] = {"roots_passed": sorted(NATIVE_ROOTS), "children_passed": sorted(NATIVE_CHILDREN)}
+            state["native"] = {"roots_passed": sorted(NATIVE_ROOTS), "children_passed": sorted(NATIVE_CHILDREN),
+                               "example_stdout": "ordinary Go test assertion uses original normalized Example output"}
+            unchanged()
+
+            # Separate authored observation, not another upstream root.
+            # The observer calls the actual original external Example in
+            # a private complete source clone. Its stdout is untrimmed.
+            state["phase"] = "separate-native-example-pretrim-observation"
+            observer_source, observer_bin = work/"observer-source", work/"observer-go"
+            observer_source.mkdir(mode=0o700)
+            wrapper = "array2d/zz_rustygopher_native_pretrim_test.go"
+            assert wrapper not in sealed
+            observer = sealed | {wrapper: OBSERVER}
+            for filename, raw in observer.items():
+                put(observer_source, filename, raw)
+            put(out, "author/native-pretrim-wrapper.go.source", OBSERVER)
+            run("go-native-observer-build", ["go", "test", "-c", "-mod=readonly", "-buildvcs=false",
+                "-o", observer_bin, SELECTOR], observer_source, timeout=140)
+            listed = run("go-native-observer-list", [observer_bin, "-test.list", "."], clean, direct)
+            assert sorted(listed.decode().splitlines()) == sorted(NATIVE_ROOTS | {OBSERVER_ROOT})
+            binding = sha(observer_bin.read_bytes())
+            output = work/"native-pretrim"
+            result = run("go-native-observe", [observer_bin, "-test.v", "-test.count=1", "-test.parallel=1",
+                         "-test.run=^" + OBSERVER_ROOT + "$"], clean,
+                         direct | {"GO2RUST_NATIVE_ARRAY2D_PRETRIM":str(output)})
+            assert re.findall(rb"(?m)^=== RUN   (\S+)$",result) == [OBSERVER_ROOT.encode()]
+            assert re.findall(rb"(?m)^--- PASS: (\S+) \(",result) == [OBSERVER_ROOT.encode()]
+            assert result.splitlines()[-1] == b"PASS" and b"SKIP:" not in result
+            native_observed = observed_stdout(output)
+            assert sha(observer_bin.read_bytes()) == binding
+            put(out, "golden/native/"+EXAMPLE_ROOT+".actual-pretrim.stdout", native_observed)
+            assert {str(p.relative_to(observer_source)):p.read_bytes() for p in observer_source.rglob("*") if p.is_file()} == observer
+            state["separate_native_pretrim"] = {"wrapper_sha256":sha(OBSERVER),"binary_sha256":binding,
+                                                 "observed_sha256":sha(native_observed)}
+            output.unlink()
+            observer_bin.unlink()
+            shutil.rmtree(observer_source)
             unchanged()
 
             state["phase"] = "separate-typed-producer-probe"
             body = run("typed-original-source-probe", ["go", "test", "-count=1", "-mod=readonly", "-buildvcs=false", "-json",
-                       "-tags", "rg_original_shared_scalar_slice,rg_original_shared_scalar_rectangular",
-                       "-run", "^(" + BODY_PROBE + "|" + RECT_PROBE + ")$", "./internal/compiler"], ROOT,
+                       "-tags", "rg_original_shared_scalar_slice,rg_original_shared_scalar_rectangular,rg_original_shared_scalar_external_byte",
+                       "-run", "^(" + BODY_PROBE + "|" + RECT_PROBE + "|" + BYTE_PROBE + ")$", "./internal/compiler"], ROOT,
                        native | {"GO2RUST_PINNED_ZYEDIDIA_ARRAY2D_GO": str(source / PROD),
-                                 "GO2RUST_PINNED_ZYEDIDIA_ARRAY2D_RECTANGULAR_GO": str(source / RECT)}, timeout=165)
-            passed_go(body, "example.invalid/go2rust/internal/compiler", {BODY_PROBE, RECT_PROBE})
-            state["separate_typed_probes"] = sorted((BODY_PROBE, RECT_PROBE))
+                                 "GO2RUST_PINNED_ZYEDIDIA_ARRAY2D_RECTANGULAR_GO": str(source / RECT),
+                                 "GO2RUST_PINNED_ZYEDIDIA_ARRAY2D_EXTERNAL_GO": str(source / EXAMPLE)}, timeout=165)
+            passed_go(body, "example.invalid/go2rust/internal/compiler", {BODY_PROBE, RECT_PROBE, BYTE_PROBE})
+            state["separate_typed_probes"] = sorted((BODY_PROBE, RECT_PROBE, BYTE_PROBE))
 
             state["phase"] = "translate-original-selected-test-file"
             generated = work / "generated"
             run("translate", [comp, "translate", "--source", source, "--package", SELECTOR, "--tests", "unit",
                               "--test-file", Path(UNITS).name, "--test-file", Path(RECT).name,
-                              "--closed-shared-scalar-slice-tests", "--test-subtest-completion-trace",
+                              "--closed-shared-scalar-slice-tests", "--closed-shared-scalar-slice-external-example",
+                              "--test-subtest-completion-trace",
                               "--rust-layout", "legacy", "--postprocess", "none", "--out", generated], timeout=120)
             unchanged()
             frozen = frozen_project(generated)
@@ -310,7 +406,7 @@ def qualify(opt, sessions):
             archive = out / "generated"
             archive_project(archive, frozen)
             assert frozen_project(archive) == frozen
-            chain, aliases, tests, mapped = bind_rust(frozen)
+            chain, aliases, tests, mapped, external_symbol = bind_rust(frozen)
             state["mapped"] = mapped
             for path in (source, generated, go_cache, modcache):
                 shutil.rmtree(path)
@@ -346,17 +442,30 @@ def qualify(opt, sessions):
                     direct | {"GO2RUST_TEST_SUBTEST_TRACE":"completion-v1"}, stream, timeout=90, limit=768*1024)
                 assert status == 0
                 assert sorted(s.decode() for s in re.findall(rb"(?m)^test (\S+) \.\.\. ok$", raw)) == tests
-                assert b"6 passed; 0 failed; 0 ignored" in raw
+                assert b"7 passed; 0 failed; 0 ignored" in raw
                 # Only the four successful original child completions may
                 # write this opt-in sidecar protocol; no other stderr.
                 expected_trace = b"".join(b"GO2RUST_SUBTEST_PASS_V1\t" +
                     s.encode().hex().encode() + b"\n" for s in RECT_CHILDREN)
                 assert child_trace == expected_trace
                 state["rust_child_trace_" + profile] = {"names": list(RECT_CHILDREN), "sha256": sha(child_trace)}
+                binary=sha(exe.read_bytes())
+                # The very same frozen linked test binary executes
+                # its real Example again with the test-only pretrim hook.
+                output=work/(profile+"-pretrim")
+                observed=run("observe-"+profile,[exe,"--exact",external_symbol,"--test-threads","1","--nocapture"],
+                             clean,direct|{"GO2RUST_EXAMPLE_PRETRIM_PATH":str(output)})
+                assert re.findall(rb"(?m)^test (\S+) \.\.\. ok$",observed)==[external_symbol.encode()]
+                assert b"1 passed; 0 failed; 0 ignored" in observed
+                actual=observed_stdout(output)
+                assert actual==native_observed and sha(exe.read_bytes())==binary
+                put(out, "golden/"+profile+"/"+EXAMPLE_ROOT+".actual-pretrim.stdout",actual)
+                output.unlink()
                 assert frozen_project(crate) == frozen_project(archive) == frozen
-                assert all(not os.path.lexists(p) for p in (source, generated, go_cache, modcache))
-                state["rust"][profile] = {"passed": tests, "binary_sha256": sha(exe.read_bytes()),
-                    "dependency_sha256": sha(dep), "required_linked_files": [p.as_posix() for p in chain]}
+                assert all(not os.path.lexists(p) for p in (source, generated, go_cache, modcache,observer_source,observer_bin))
+                state["rust"][profile] = {"passed": tests, "binary_sha256": binary,
+                    "dependency_sha256": sha(dep), "required_linked_files": [p.as_posix() for p in chain],
+                    "observed_pretrim_stdout_sha256":sha(actual)}
         state["phase"] = "selected-original-array2d-complete"
         print(json.dumps(state, sort_keys=True))
     finally:
