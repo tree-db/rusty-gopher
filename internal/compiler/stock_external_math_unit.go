@@ -206,12 +206,15 @@ func (c *Compiler) loadStockExternalMathUnit(primary *Package, tested map[string
 	}
 	fn, _ := q.Info.Defs[m.root.Name].(*types.Func)
 	c.stockExternalMath = m
-	if len(m.powers) != 0 {
+	if len(m.powers) != 0 || m.gamma != nil {
 		c.nativeStockExpExample = &nativeStockExpExamplePlan{pkg: q, root: fn, calls: m.powers}
 	}
 	c.ext = imports
 	c.pkgs = map[string]*Package{q.ImportPath: q}
 	c.testOnly = map[string]bool{q.ImportPath: true}
+	if !c.prepareExternalMathGamma(m) {
+		fail(stockExternalUnitMode, "cannot install the same checked native Gamma dependencies")
+	}
 	type tableReceipt struct {
 		Name string `json:"name"`
 		Rows int    `json:"rows"`
@@ -224,13 +227,15 @@ func (c *Compiler) loadStockExternalMathUnit(primary *Package, tested map[string
 		Tables []tableReceipt `json:"tables"`
 		Calls int `json:"owned_math_calls"`
 		PowerCalls int `json:"startup_owned_power_calls"`
+		GammaCalls int `json:"startup_owned_gamma_calls,omitempty"`
+		Ranges int `json:"read_only_table_ranges,omitempty"`
 		LogVariant string `json:"stock_log_variant,omitempty"`
 		LogCalls int `json:"stock_log_variant_calls,omitempty"`
 		LogPeers int `json:"stock_log_peer_calls,omitempty"`
 		Signbits int `json:"non_nan_signbit_calls"`
 		ImportDigest string `json:"ordinary_stock_dependency_sources_sha256"`
 	}{"go2rust-stock-external-math/v1", "one unchanged original external selected unit over an opaque native math owner; not a production or complete Go package qualification",
-		rootsSelection, nil, len(m.mathCalls), len(m.powers), m.logVariant, len(m.logCalls), len(m.logPeers), len(m.signbits), deps}
+		rootsSelection, nil, len(m.mathCalls), len(m.powers), m.gammaCallCount(), len(m.ranges), m.logVariant, len(m.logCalls), len(m.logPeers), len(m.signbits), deps}
 	for _, table := range m.order {
 		width := 1
 		if a, ok := table.elem.(*types.Array); ok {
@@ -299,6 +304,9 @@ func (e Emitter) externalMathUnitCall(n *ast.CallExpr) string {
 	if f == nil {
 		return ""
 	}
+	if code := e.externalMathGamma(n, f); code != "" {
+		return code
+	}
 	if q.logCalls[n] == f || q.logPeers[n] == f && f.Name() == "Ldexp" {
 		if code := e.c.nativeStockIEEE.renderDirect(e, n); code != "" {
 			return code
@@ -322,4 +330,12 @@ func (e Emitter) externalMathUnitCall(n *ast.CallExpr) string {
 		}
 	}
 	return ""
+}
+
+func (e Emitter) externalMathRangeTable(n *ast.RangeStmt) *externalMathTable {
+	q := e.c.stockExternalMath
+	if !e.test || q == nil || q.pkg != e.p {
+		return nil
+	}
+	return q.ranges[n]
 }
