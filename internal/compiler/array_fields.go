@@ -194,7 +194,17 @@ func (e Emitter) arrayFieldIndex(s *ast.SelectorExpr, ix ast.Expr, rhs ast.Expr)
 	if rhs != nil {
 		action = "store"
 	}
-	e.checkArrayFieldOrder(s, action, ix, rhs)
+	if rhs != nil && e.fixedFloatMatrixOwner(s) != nil {
+		e.checkSiblingTrapOrder([]ast.Expr{ix, rhs}, "local array field store mixes calls with potentially trapping operands")
+		if e.goOperandOrder(rhs).call {
+			e.fixedFloatMatrixIndices = e.stableMatrixIndicesIn(e.fixedFloatMatrixBody, e.fixedFloatMatrixSignature)
+			if !e.stableMatrixIndex(ix) {
+				e.reject(ix, "fixed array field store with an effectful RHS needs a stable unaddressed local index")
+			}
+		}
+	} else {
+		e.checkArrayFieldOrder(s, action, ix, rhs)
+	}
 	a := e.arrayFieldPlace(s)
 	out := "{ " + a.prepare + "let _g_af_index = " + e.eval(ix, nil) + "; "
 	if rhs != nil {

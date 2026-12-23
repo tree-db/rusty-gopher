@@ -125,7 +125,10 @@ func readFormatDirective(f string, at int, diagnostics bool) (formatDirective, s
 			return formatDirective{end: j, verb: 'd', diagnosticDecimalWidth: width}, ""
 		}
 	}
-	if diagnostics && f[at] == '0' && at+1 < len(f) && f[at+1] == '.' {
+	// Fmt only acts on zero-padding with a present width. Match this
+	// exact no-width binary64 spelling with the existing %.Nf grammar.
+	// A real width, other flags, dynamic arguments, and indexes stay out.
+	if f[at] == '0' && at+1 < len(f) && f[at+1] == '.' {
 		at++
 	}
 	end, precision, issue := fixedBinary64Verb(f, at)
@@ -387,7 +390,7 @@ func (e Emitter) formatOrderCall(call *ast.CallExpr) formatOrder {
 	if !ok || fn.Pkg() == nil {
 		return legacyFormat
 	}
-	diagnostics := false
+	diagnostics, logf := false, false
 	switch fn.Pkg().Path() {
 	case "fmt":
 		pkg, ok := e.p.Info.ObjectOf(id).(*types.PkgName)
@@ -401,7 +404,8 @@ func (e Emitter) formatOrderCall(call *ast.CallExpr) formatOrder {
 			fn.Name() != "Errorf" && fn.Name() != "Fatalf" && fn.Name() != "Logf" {
 			return legacyFormat
 		}
-		if fn.Name() == "Logf" {
+		logf = fn.Name() == "Logf"
+		if logf {
 			for _, a := range call.Args[1:] {
 				if !testLogfArg(e.p.Info.TypeOf(a)) {
 					return legacyFormat
@@ -444,7 +448,11 @@ func (e Emitter) formatOrderCall(call *ast.CallExpr) formatOrder {
 		if arg == len(call.Args) {
 			return legacyFormat
 		}
-		kind, _ := e.formatExtension(d, e.p.Info.TypeOf(call.Args[arg]), diagnostics)
+		typ := e.p.Info.TypeOf(call.Args[arg])
+		if logf && testLogfBinary64(typ) && d.verb != 'f' {
+			return legacyFormat
+		}
+		kind, _ := e.formatExtension(d, typ, diagnostics)
 		if kind == decimalMismatchFormat && (fn.Pkg().Path() != "fmt" || fn.Name() != "Sprintf") {
 			return legacyFormat
 		}

@@ -70,6 +70,7 @@ func (c *Compiler) nativeStockMathBindingUses(p *Package, file *ast.File, im *as
 	newProvider := c.prepareNativeStockIEEE(stock)
 	var retained *ordinaryRetainedStockFileSites
 	trig := c.prepareNativeStockTrig(stock)
+	gamma := prepareNativeCommandGammaSource(c, exp, trig)
 	round := c.prepareNativeStockRounding(stock)
 	unary := c.prepareNativeRetainedStockUnaryMath(stock)
 	if family := c.prepareNativeCommandRetainedNumericSource(p, stock); family != nil {
@@ -95,6 +96,10 @@ func (c *Compiler) nativeStockMathBindingUses(p *Package, file *ast.File, im *as
 				}
 				// This first-barrier census never holds an installed command token.
 				// Keep the actual markers impossible to invoke from it.
+				if provider := gamma.retainedFloat(c, fn, arity,
+					func(*Compiler) *emittedNativeCommandGamma { return nil }); provider != nil {
+					return provider
+				}
 				if provider := hyper.retainedFloat(c, fn, arity,
 					func(*Compiler) *emittedNativeCommandHyperbolic { return nil }); provider != nil {
 					return provider

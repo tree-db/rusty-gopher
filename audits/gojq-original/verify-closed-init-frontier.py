@@ -284,6 +284,30 @@ def whole_command_flags(api):
             "--whole-external-source-pin", TIMEFMT_PIN.resolve(strict=True)]
 
 
+def compare_closed_init_only_command(run, compiler, donor, work, evidence, api):
+    # Same unchanged command as the matched-profile attempt, with only the
+    # closed-init feature flag. This is a separate translator observation,
+    # never a runtime result or an authorization to install native owners.
+    label = "translate-closed-init-only-command"
+    output = work / "closed-init-only-command-rust"
+    assert not os.path.lexists(output)
+    flags = ["--closed-package-init"]
+    binary = api["digest"](compiler)
+    result = run(label, [
+        compiler, "translate", "--source", donor, "--package", "./cmd/gojq", "--tests", "omit",
+        "--rust-layout", "legacy", "--postprocess", "none", *flags, "--out", output,
+    ], timeout=120, limit=512 * 1024, measure_rss=True)
+    row = api["translation_result"](label, result, output)
+    assert api["digest"](compiler) == binary
+    name = "closed-init-only-command.json"
+    api["record"](evidence, name, dict(
+        row, profile="explicit-closed-init-only-command", selector="./cmd/gojq", test_mode="omit",
+        verified_feature_flags=flags, compiler_sha256=binary, donor_commit=api["DONOR"],
+        donor_tree=api["TREE"], runtime_qualified=False,
+    ))
+    return api["digest"](evidence / name)
+
+
 def probe_whole_native_command(run, compiler, donor, work, evidence, api):
     output = work / "whole-native-owner-frontier-rust"
     assert not os.path.lexists(output)
@@ -308,6 +332,8 @@ def probe_whole_native_command(run, compiler, donor, work, evidence, api):
         row["timefmt_notice_sha256"] = inventory[TIMEFMT_NOTICE]
     row["runtime_qualified"] = False
     row["whole_auxiliary_source"] = "authenticated original Timefmt v0.1.6"
+    row["closed_init_only_comparison_receipt_sha256"] = compare_closed_init_only_command(
+        run, compiler, donor, work, evidence, api)
     api["record"](evidence, "whole-native-owner-frontier.json", row)
     return row
 
@@ -326,6 +352,9 @@ def frontier(run, compiler, donor, work, evidence, direct, rust_bin, original, e
         state["scope"] = "one actual unchanged GoJQ command with matched heap Go/Rust alpha and .foo"
         state["expected_append_profile"] = HEAP_PROFILE
     try:
+        if exact_heap_command:
+            state["closed_init_only_comparison_receipt_sha256"] = compare_closed_init_only_command(
+                run, compiler, donor, work, evidence, api)
         for label, selector, selection in cases:
             output = work / ("closed-init-" + label + "-rust")
             assert not os.path.lexists(output)
