@@ -1,0 +1,184 @@
+//! Typed standard-library interface adapters for the generic backend.
+//! This module depends only on the shared interface and memory runtime,
+//! not on an application, source fixture or host Go implementation.
+
+use std::rc::Rc;
+use crate::go_interface::{BoxBuilder, EqualityFault, FormatFault, InterfaceValue, MethodKey, TypeInfo, TypeKey};
+use crate::go_memory::Slice;
+
+// The actual errors.New result has private concrete Go type
+// *errors.errorString. No source package outside errors can name this
+// type, so its provider reserves one TypeKey outside generated IR IDs.
+// Each constructor is a fresh pointer; an interface copy retains it.
+const ERROR_STRING: TypeInfo = TypeInfo {
+    key: TypeKey(u32::MAX),
+    name: "*errors.errorString",
+    comparable: true,
+};
+pub fn new_text_error(message: Vec<u8>, error_method: MethodKey) -> InterfaceValue {
+    BoxBuilder::new(ERROR_STRING, Rc::new(message), &[error_method])
+        .method(error_method, |message: &Rc<Vec<u8>>, ()| message.as_ref().clone())
+        .comparable(|a,b| Ok::<bool,EqualityFault>(Rc::ptr_eq(a,b)))
+        .key_validator(|_| Ok::<(),EqualityFault>(()))
+        .finish()
+}
+
+#[derive(Clone,Copy)]
+pub struct FormatKeys {
+    pub error: MethodKey,
+    pub stringer: MethodKey,
+    pub formatter: MethodKey,
+}
+
+pub fn print_bytes(args: &[InterfaceValue], newline: bool, keys: FormatKeys) -> Result<Vec<u8>,FormatFault> {
+    let mut bytes=Vec::new();
+    let mut previous_string=false;
+    for (index,arg) in args.iter().enumerate() {
+        let string_kind=arg.is_string_kind();
+        if index>0&&(newline||(!previous_string&&!string_kind)){bytes.push(b' ');}
+        bytes.extend(arg.default_text(keys.error,keys.stringer,keys.formatter)?);
+        previous_string=string_kind;
+    }
+    if newline{bytes.push(b'\n');}
+    Ok(bytes)
+}
+
+// The supported ordinary fmt.Print/Println route discards the returned
+// count/error in the Go program. I/O is real and writes the byte payload
+// once through the host stream. Return-value/error modelling is a
+// separate native adapter, not an invented successful return tuple.
+pub fn print_discard(args: &[InterfaceValue], newline:bool, keys: FormatKeys) -> Result<(),FormatFault> {
+    use std::io::Write;
+    let bytes=print_bytes(args,newline,keys)?;
+    let mut out=std::io::stdout().lock();
+    let _=out.write_all(&bytes);
+    let _=out.flush();
+    Ok(())
+}
+
+// All stock error variables share actual pointer identity only by
+// their particular singleton. The key is the canonical Error() method
+// ID of this generated program. Never compare sentinel text.
+#[derive(Clone,Copy)]
+pub enum IoError {
+    Eof, UnexpectedEof, ShortWrite, ShortBuffer, InvalidWrite,
+}
+impl IoError {
+    fn index(self)->usize{
+        match self{Self::Eof=>0,Self::UnexpectedEof=>1,Self::ShortWrite=>2,Self::ShortBuffer=>3,Self::InvalidWrite=>4}
+    }
+    fn message(self)->&'static [u8]{
+        match self{
+            Self::Eof=>b"EOF",
+            Self::UnexpectedEof=>b"unexpected EOF",
+            Self::ShortWrite=>b"short write",
+            Self::ShortBuffer=>b"short buffer",
+            Self::InvalidWrite=>b"invalid write result",
+        }
+    }
+}
+thread_local! {
+    // The current generic execution agent is single-threaded. A future
+    // shared goroutine runtime must move these actual singleton owners
+    // to its process-wide shared store before admitting native io there.
+    static IO_ERRORS: std::cell::RefCell<[Option<InterfaceValue>;5]> =
+        std::cell::RefCell::new(std::array::from_fn(|_| None));
+}
+pub fn io_error(which:IoError,error_method:MethodKey)->InterfaceValue{
+    IO_ERRORS.with(|errors|{
+        let mut errors=errors.borrow_mut();
+        errors[which.index()].get_or_insert_with(||new_text_error(which.message().to_vec(),error_method)).clone()
+    })
+}
+
+#[derive(Clone,Copy)]
+pub struct IoKeys {
+    pub error: MethodKey,
+    pub read: MethodKey,
+    pub write: MethodKey,
+    pub write_to: MethodKey,
+    pub read_from: MethodKey,
+}
+fn equal_error(a:&InterfaceValue,b:&InterfaceValue)->bool {
+    a.go_equal(b).expect("Go runtime error-interface comparison")
+}
+fn read(reader:&InterfaceValue,bytes:Slice<u8>,keys:IoKeys)->(i64,InterfaceValue){
+    reader.bind_method::<(Slice<u8>,),(i64,InterfaceValue)>(keys.read)
+        .expect("Go io.Reader method dispatch").call((bytes,))
+}
+fn write(writer:&InterfaceValue,bytes:Slice<u8>,keys:IoKeys)->(i64,InterfaceValue){
+    writer.bind_method::<(Slice<u8>,),(i64,InterfaceValue)>(keys.write)
+        .expect("Go io.Writer method dispatch").call((bytes,))
+}
+
+// Actual Go method-set priority: WriterTo on src first, ReaderFrom on
+// dst second, then the shared mutable buffer. The generic native
+// adapters invoke the user's emitted methods with the exact same
+// interface/pointer/slice values; none of these are hardwired to a stock
+// concrete Reader, Writer, source or test.
+pub fn copy(dst:InterfaceValue,src:InterfaceValue,keys:IoKeys)->(i64,InterfaceValue){
+    if src.implements(&[keys.write_to]){
+        return src.bind_method::<(InterfaceValue,),(i64,InterfaceValue)>(keys.write_to)
+            .expect("Go io.WriterTo method dispatch").call((dst,));
+    }
+    if dst.implements(&[keys.read_from]){
+        return dst.bind_method::<(InterfaceValue,),(i64,InterfaceValue)>(keys.read_from)
+            .expect("Go io.ReaderFrom method dispatch").call((src,));
+    }
+    let buf=Slice::<u8>::make(32768,32768);
+    let eof=io_error(IoError::Eof,keys.error);
+    let mut written=0i64;
+    loop{
+        let (nr,er)=read(&src,buf.clone(),keys);
+        if nr>0{
+            let (mut nw,mut ew)=write(&dst,buf.view(None,Some(nr),None),keys);
+            if nw<0||nr<nw{
+                nw=0;
+                if ew.is_nil(){ew=io_error(IoError::InvalidWrite,keys.error);}
+            }
+            written=written.wrapping_add(nw);
+            if !ew.is_nil(){return (written,ew);}
+            if nr!=nw{return (written,io_error(IoError::ShortWrite,keys.error));}
+        }
+        if !er.is_nil(){
+            return (written,if equal_error(&er,&eof){InterfaceValue::nil()}else{er});
+        }
+    }
+}
+
+pub fn read_at_least(reader:InterfaceValue,buf:Slice<u8>,min:i64,keys:IoKeys)->(i64,InterfaceValue){
+    if buf.len()<min{return (0,io_error(IoError::ShortBuffer,keys.error));}
+    let mut n=0i64;
+    let mut err=InterfaceValue::nil();
+    while n<min&&err.is_nil(){
+        let (nn,next_err)=read(&reader,buf.view(Some(n),None,None),keys);
+        n=n.wrapping_add(nn);
+        err=next_err;
+    }
+    if n>=min{err=InterfaceValue::nil();}
+    else if n>0&&equal_error(&err,&io_error(IoError::Eof,keys.error)){
+        err=io_error(IoError::UnexpectedEof,keys.error);
+    }
+    (n,err)
+}
+pub fn read_full(reader:InterfaceValue,buf:Slice<u8>,keys:IoKeys)->(i64,InterfaceValue){
+    let min=buf.len();
+    read_at_least(reader,buf,min,keys)
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]
+    fn stock_error_new_identity_and_sentinel(){
+        let error=MethodKey(1);
+        let a=new_text_error(b"EOF".to_vec(),error);
+        let b=new_text_error(b"EOF".to_vec(),error);
+        let eof=io_error(IoError::Eof,error);
+        assert_eq!(a.go_equal(&b),Ok(false));
+        assert_eq!(a.go_equal(&a.clone()),Ok(true));
+        assert_eq!(a.go_equal(&eof),Ok(false));
+        assert_eq!(eof.go_equal(&io_error(IoError::Eof,error)),Ok(true));
+        assert_eq!(eof.bind_method::<(),Vec<u8>>(error).unwrap().call(()),b"EOF".to_vec());
+    }
+}

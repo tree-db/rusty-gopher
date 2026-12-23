@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"go/ast"
 	"go/constant"
 	"go/token"
 	"go/types"
@@ -20,6 +21,7 @@ import (
 type irRustEmitter struct {
 	p *IRProgram
 	fn *IRFunction
+	interfaces *typedIRInterfacePlanner
 	typePath map[IRTypeID]bool // active recursive type-rendering path
 }
 type irRustError struct{span IRSpan; message string}
@@ -45,12 +47,13 @@ func(e irRustEmitter) valueType(id IRValueID)(IRTypeID,error){
 	return e.fn.Values[id].Type,nil
 }
 func (e irRustEmitter) rustType(id IRTypeID)(string,error){
-	// Reject unsupported recursive type expansion without rejecting
-	// repeated concrete types on separate branches of the type graph.
 	if e.typePath==nil{e.typePath=map[IRTypeID]bool{}}
 	if e.typePath[id]{return "",fmt.Errorf("recursive typed-ir Rust type expansion: %d",id)}
 	e.typePath[id]=true
 	defer delete(e.typePath,id)
+	if code,handled,err:=e.interfaceType(id);handled||err!=nil{return code,err}
+	if code,handled,err:=e.callableType(id);handled||err!=nil{return code,err}
+	if code,handled,err:=e.memoryType(id);handled||err!=nil{return code,err}
 	t,err:=e.base(id);if err!=nil{return "",err}
 	switch t.Kind{
 	case IRTypeBasic:
@@ -74,13 +77,6 @@ func (e irRustEmitter) rustType(id IRTypeID)(string,error){
 		parts:=[]string{}
 		for _,field:=range t.Fields {x,err:=e.rustType(field.Type);if err!=nil{return "",err};parts=append(parts,x)}
 		return irTuple(parts),nil
-	case IRTypeSignature:
-		if t.Variadic||t.Receiver!=0{return "",fmt.Errorf("typed-ir callable type not yet lowered: %s",t.Go)}
-		var args,rets []string
-		for _,x:=range t.Params{y,err:=e.rustType(x);if err!=nil{return "",err};args=append(args,y)}
-		for _,x:=range t.Results{y,err:=e.rustType(x);if err!=nil{return "",err};rets=append(rets,y)}
-		result:=irResultType(rets)
-		return "Option<fn("+strings.Join(args,", ")+") -> "+result+">",nil
 	}
 	return "",fmt.Errorf("typed-ir type not yet lowered: %s",t.Go)
 }
@@ -94,6 +90,9 @@ func irResultType(parts []string)string{
 	return irTuple(parts)
 }
 func(e irRustEmitter) zero(id IRTypeID)(string,error){
+	if code,handled,err:=e.interfaceZero(id);handled||err!=nil{return code,err}
+	if code,handled,err:=e.callableZero(id);handled||err!=nil{return code,err}
+	if code,handled,err:=e.memoryZero(id);handled||err!=nil{return code,err}
 	t,err:=e.base(id);if err!=nil{return "",err}
 	switch t.Kind{
 	case IRTypeBasic:
@@ -103,8 +102,6 @@ func(e irRustEmitter) zero(id IRTypeID)(string,error){
 		case types.Float32,types.Float64,types.UntypedFloat:return "0.0",nil
 		}
 		if b,ok:=t.Go.(*types.Basic);ok&&b.Info()&types.IsInteger!=0{return "0",nil}
-	case IRTypeSignature:
-		return "None",nil
 	case IRTypeTuple:
 		parts:=[]string{}
 		for _,x:=range t.Fields{s,err:=e.zero(x.Type);if err!=nil{return "",err};parts=append(parts,s)}
@@ -137,20 +134,22 @@ func(e irRustEmitter) place(id IRPlaceID)(IRPlace,error){
 	return e.fn.Places[id],nil
 }
 func(e irRustEmitter) load(id IRPlaceID)(string,error){
+	if code,handled,err:=e.memoryPlaceLoad(id);handled||err!=nil{return code,err}
 	p,err:=e.place(id);if err!=nil{return "",err}
 	if p.Kind!=IRPlaceSymbol{return "",irUnsupported(p.Span,"place kind %d is not yet lowered",p.Kind)}
 	s,err:=e.symbolRow(p.Symbol);if err!=nil{return "",err}
 	if s.Kind!=IRSymbolVar{return "",irUnsupported(p.Span,"load requires a variable place")}
-	if s.Global{return e.symbol(p.Symbol)+".with(|v| v.borrow().clone())",nil}
+	if s.Global{return "",irUnsupported(p.Span,"global load has no stable memory root")}
 	return e.local(p.Symbol)+".clone()",nil
 }
 func(e irRustEmitter) store(id IRPlaceID,value string)(string,error){
+	if code,handled,err:=e.memoryPlaceStore(id,value);handled||err!=nil{return code,err}
 	p,err:=e.place(id);if err!=nil{return "",err}
 	if p.Kind==IRPlaceBlank{return "",nil}
 	if p.Kind!=IRPlaceSymbol{return "",irUnsupported(p.Span,"assignment place kind %d is not yet lowered",p.Kind)}
 	s,err:=e.symbolRow(p.Symbol);if err!=nil{return "",err}
 	if s.Kind!=IRSymbolVar{return "",irUnsupported(p.Span,"store requires a variable place")}
-	if s.Global{return e.symbol(p.Symbol)+".with(|v| { *v.borrow_mut() = "+value+"; });\n",nil}
+	if s.Global{return "",irUnsupported(p.Span,"global store has no stable memory root")}
 	return e.local(p.Symbol)+" = "+value+";\n",nil
 }
 
@@ -315,8 +314,7 @@ func(e irRustEmitter) call(i IRInstr)(string,error){
 		if e.p.Function(i.Symbol)==nil{return "",irUnsupported(i.Span,"call has no source IR function")}
 		callee=e.symbol(i.Symbol)
 	} else {
-		if i.Callee==0{return "",irUnsupported(i.Span,"missing evaluated callable")}
-		callee="("+e.value(i.Callee)+".expect(\"nil Go function\"))"
+		return "",irUnsupported(i.Span,"indirect call lacks generic callable lowering")
 	}
 	args:=[]string{}
 	for _,v:=range i.Inputs{args=append(args,e.value(v)+".clone()")}
@@ -335,6 +333,9 @@ func(e irRustEmitter) call(i IRInstr)(string,error){
 }
 
 func(e irRustEmitter) instruction(i IRInstr)(string,error){
+	for _,lower:=range []func(IRInstr)(string,bool,error){e.interfaceInstruction,e.callableInstruction,e.memoryInstruction}{
+		code,handled,err:=lower(i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
+	}
 	value:=func(n int)string{return e.value(i.Inputs[n])}
 	result:=func(n int)string{return e.value(i.Results[n])}
 	single:=func(expr string)(string,error){
@@ -356,7 +357,7 @@ func(e irRustEmitter) instruction(i IRInstr)(string,error){
 		if i.Symbol!=0{
 			s,err:=e.symbolRow(i.Symbol);if err!=nil{return "",err}
 			z,err:=e.zero(s.Type);if err!=nil{return "",irUnsupported(i.Span,"%s",err)}
-			if s.Global{return e.symbol(s.ID)+".with(|v| { *v.borrow_mut() = "+z+"; });\n",nil}
+			if s.Global{return e.symbol(s.ID)+".with(|v| v.store("+z+"));\n",nil}
 			return e.local(s.ID)+" = "+z+";\n",nil
 		}
 		if len(i.Results)==1{t,_:=e.valueType(i.Results[0]);z,err:=e.zero(t);if err!=nil{return "",err};return single(z)}
@@ -381,8 +382,7 @@ func(e irRustEmitter) instruction(i IRInstr)(string,error){
 		from,err:=e.valueType(i.Inputs[0]);if err!=nil{return "",err};to,err:=e.valueType(i.Results[0]);if err!=nil{return "",err}
 		x,err:=e.convert(from,to,value(0));if err!=nil{return "",irUnsupported(i.Span,"%s",err)};return single(x)
 	case IRFuncRef:
-		if e.p.Function(i.Symbol)==nil{return "",irUnsupported(i.Span,"function value has no translated source body")}
-		return single("Some("+e.symbol(i.Symbol)+")")
+		return "",irUnsupported(i.Span,"function source lacks generic callable lowering")
 	case IRCall:return e.call(i)
 	case IRTuple:
 		v:=[]string{};for _,x:=range i.Inputs{v=append(v,e.value(x)+".clone()")}
@@ -420,8 +420,9 @@ func(e irRustEmitter) terminator(t IRTerminator)(string,error){
 func(e irRustEmitter) function(fn *IRFunction)(string,error){
 	e.fn=fn
 	var b strings.Builder
-	params:=[]string{}
-	seen:=map[IRSymbolID]bool{}
+	params,seen,err:=e.callableCaptureParams(fn)
+	if err!=nil{return "",err}
+	if seen==nil{seen=map[IRSymbolID]bool{}}
 	args:=append([]IRSymbolID(nil),fn.Params...)
 	if fn.Receiver!=0{args=append([]IRSymbolID{fn.Receiver},args...)}
 	for _,id:=range args{
@@ -435,13 +436,18 @@ func(e irRustEmitter) function(fn *IRFunction)(string,error){
 		rt,err:=e.rustType(s.Type);if err!=nil{return "",irUnsupported(s.Span,"%s",err)};rets=append(rets,rt)
 	}
 	fmt.Fprintf(&b,"pub fn %s(%s) -> %s {\n",e.unqualified(fn.Symbol),strings.Join(params,", "),irResultType(rets))
+	for _,id:=range args{
+		init,handled,err:=e.memorySlotInit(id,e.local(id));if err!=nil{return "",err}
+		if handled{fmt.Fprintf(&b,"let mut %s = %s;\n",e.local(id),init)}
+	}
 	for _,id:=range append(append([]IRSymbolID(nil),fn.Results...),fn.Locals...){
 		if seen[id]{continue};seen[id]=true
 		s,err:=e.symbolRow(id);if err!=nil{return "",err}
 		if s.Global{return "",irUnsupported(s.Span,"global in local declaration table")}
 		rt,err:=e.rustType(s.Type);if err!=nil{return "",irUnsupported(s.Span,"%s",err)}
 		z,err:=e.zero(s.Type);if err!=nil{return "",irUnsupported(s.Span,"%s",err)}
-		fmt.Fprintf(&b,"let mut %s: %s = %s;\n",e.local(id),rt,z)
+		init,handled,err:=e.memorySlotInit(id,z);if err!=nil{return "",err}
+		if handled{fmt.Fprintf(&b,"let mut %s: crate::go_memory::Place<%s> = %s;\n",e.local(id),rt,init)}else{fmt.Fprintf(&b,"let mut %s: %s = %s;\n",e.local(id),rt,z)}
 	}
 	for _,v:=range fn.Values[1:]{
 		rt,err:=e.rustType(v.Type);if err!=nil{return "",irUnsupported(v.Span,"%s",err)}
@@ -470,22 +476,40 @@ pub(crate) fn write_bytes(bytes: &[u8]) {
 }
 `
 
-func emitTypedIR(p *IRProgram)error{
+func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 	if p==nil||p.Compiler==nil{return fmt.Errorf("missing typed IR source")}
-	e:=irRustEmitter{p:p}
+	if interfaces==nil{return fmt.Errorf("missing bound typed interface graph")}
+	e:=irRustEmitter{p:p,interfaces:interfaces}
 	c:=p.Compiler
 	out:=map[string][]byte{}
 	var root strings.Builder
-	root.WriteString("#![allow(non_snake_case, non_camel_case_types, unused_mut, unused_variables, unused_assignments, dead_code, unused_imports)]\nmod typed_ir_runtime;\n")
+	root.WriteString("#![allow(non_snake_case, non_camel_case_types, unused_mut, unused_variables, unused_assignments, dead_code, unused_imports)]\nmod typed_ir_runtime;\nmod go_memory;\nmod go_map;\nmod go_callable;\nmod go_interface;\nmod go_interface_std;\nmod go_string_range;\npub mod go_memory_types;\n")
 	out["src/typed_ir_runtime.rs"]=[]byte(typedIRRustRuntime)
+	out["src/go_memory.rs"]=[]byte(genericMemoryRuntime)
+	out["src/go_map.rs"]=[]byte(genericMapRuntime)
+	out["src/go_callable.rs"]=typedIRCallableRuntime()
+	out["src/go_interface.rs"]=typedIRInterfaceRuntime
+	out["src/go_interface_std.rs"]=typedIRInterfaceStdRuntime
+	out["src/go_string_range.rs"]=[]byte(genericStringRangeRuntime())
+	roots:=[]IRTypeID{}
+	for _,fn:=range p.Functions{
+		roots=append(roots,fn.Signature)
+		groups:=[][]IRSymbolID{fn.Params,fn.Results,fn.Locals,fn.Captures,fn.CapturedCells}
+		if fn.Receiver!=0{groups=append(groups,[]IRSymbolID{fn.Receiver})}
+		for _,group:=range groups{for _,s:=range group{roots=append(roots,p.Symbols[s].Type)}}
+		for _,v:=range fn.Values[1:]{roots=append(roots,v.Type)}
+		for _,v:=range fn.Places[1:]{roots=append(roots,v.Type)}
+	}
 	for _,pkg:=range p.Packages[1:]{
 		// Even a type-only/blank import initializes the imported package.
 		// Until the generic stock-provider registry owns that initialization,
 		// do not silently omit it merely because no IR call references it.
 		for _,dep:=range pkg.Source.Type.Imports(){
-			if p.packageIDs[dep]==0{return fmt.Errorf("typed-ir external package initialization not yet lowered: %s",dep.Path())}
+			if p.packageIDs[dep]==0&&!interfaces.ownsStandardImport(pkg.Source.Type,dep){return fmt.Errorf("typed-ir external package initialization not yet lowered: %s",dep.Path())}
 		}
-		if len(pkg.InitOrder)!=0||len(pkg.InitFuncs)!=0{return fmt.Errorf("typed-ir package initialization not yet lowered: %s",pkg.Path)}
+		if len(pkg.InitOrder)!=0&&pkg.InitFunction==0{return fmt.Errorf("typed-ir package initializer missing: %s",pkg.Path)}
+		if p.Entry==0&&(pkg.InitFunction!=0||len(pkg.InitFuncs)!=0){return fmt.Errorf("typed-ir library initialization entry is not yet exposed: %s",pkg.Path)}
+		for _,id:=range pkg.Globals{roots=append(roots,p.Symbols[id].Type)}
 		pn:=e.packageName(pkg.ID)
 		fmt.Fprintf(&root,"pub mod %s;\n",pn)
 		var module strings.Builder
@@ -502,7 +526,7 @@ func emitTypedIR(p *IRProgram)error{
 				s:=p.Symbols[id];if s.Name=="_"||s.Span.File!=fid{continue}
 				rt,err:=e.rustType(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
 				z,err:=e.zero(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
-				fmt.Fprintf(&code,"thread_local! { pub static %s: std::cell::RefCell<%s> = std::cell::RefCell::new(%s); }\n",e.unqualified(id),rt,z)
+				fmt.Fprintf(&code,"thread_local! { pub static %s: crate::go_memory::Place<%s> = crate::go_memory::Place::new(%s); }\n",e.unqualified(id),rt,z)
 				fmt.Fprintf(&module,"pub use self::%s::%s;\n",moduleName,e.unqualified(id))
 			}
 			for _,fn:=range p.Functions{
@@ -518,10 +542,23 @@ func emitTypedIR(p *IRProgram)error{
 		}
 		out["src/"+pn+".rs"]=[]byte(module.String())
 	}
+	layouts,err:=e.memoryRecordModule(roots);if err!=nil{return err}
+	out["src/go_memory_types.rs"]=[]byte(layouts)
 	rootPath:="src/lib.rs"
 	if p.Entry!=0{
 		fn:=p.Function(p.Entry);if fn==nil||len(fn.Params)!=0||len(fn.Results)!=0||fn.Receiver!=0{return fmt.Errorf("invalid command entry signature")}
-		fmt.Fprintf(&root,"fn main() { %s(); }\n",e.symbol(p.Entry))
+		root.WriteString("fn main() {\n")
+		for _,id:=range p.InitPackages{
+			pkg:=p.Packages[id]
+			var calls []IRSymbolID
+			if pkg.InitFunction!=0{calls=append(calls,pkg.InitFunction)}
+			calls=append(calls,pkg.InitFuncs...)
+			for _,s:=range calls{
+				f:=p.Function(s);if f==nil||f.Package!=pkg.ID||len(f.Params)!=0||len(f.Results)!=0||f.Receiver!=0{return fmt.Errorf("invalid typed package initializer")}
+				fmt.Fprintf(&root,"    %s();\n",e.symbol(s))
+			}
+		}
+		fmt.Fprintf(&root,"    %s();\n}\n",e.symbol(p.Entry))
 		rootPath="src/main.rs"
 	}
 	out[rootPath]=[]byte(root.String())
@@ -536,8 +573,9 @@ func emitTypedIR(p *IRProgram)error{
 	}{"go2rust-manifest/v1","typed-ir",c.manifest,[]string{}},"","  ")
 	if err!=nil{return err}
 	out["go2rust-manifest.json"]=append(manifest,'\n')
-	blocks,ops:=0,0
-	for _,fn:=range p.Functions{blocks+=len(fn.Blocks)-1;for _,b:=range fn.Blocks[1:]{ops+=len(b.Instrs)}}
+	blocks,ops,instances,closures,initializers,declared:=0,0,0,0,0,0
+	for _,file:=range p.Files[1:]{for _,d:=range file.AST.Decls{if _,ok:=d.(*ast.FuncDecl);ok{declared++}}}
+	for _,fn:=range p.Functions{blocks+=len(fn.Blocks)-1;for _,b:=range fn.Blocks[1:]{ops+=len(b.Instrs)};switch{case fn.InitOwner:initializers++;case fn.Closure!=0:closures++;case fn.Instance!=0:instances++}}
 	receipt,err:=json.MarshalIndent(struct{
 		Schema string `json:"schema"`
 		Backend string `json:"backend"`
@@ -546,8 +584,12 @@ func emitTypedIR(p *IRProgram)error{
 		Functions int `json:"functions"`
 		Blocks int `json:"blocks"`
 		Operations int `json:"operations"`
+		DeclaredFunctions int `json:"declared_functions"`
+		ConcreteInstances int `json:"concrete_instances"`
+		ClosureBodies int `json:"closure_bodies"`
+		PackageInitializers int `json:"package_initializers"`
 		LegacyFallback bool `json:"legacy_fallback"`
-	}{"go2rust-typed-ir/v1","typed-ir",len(p.Packages)-1,len(p.Files)-1,len(p.Functions),blocks,ops,false},"","  ")
+	}{"go2rust-typed-ir/v1","typed-ir",len(p.Packages)-1,len(p.Files)-1,len(p.Functions),blocks,ops,declared,instances,closures,initializers,false},"","  ")
 	if err!=nil{return err}
 	out["go2rust-typed-ir.json"]=append(receipt,'\n')
 	c.files=out

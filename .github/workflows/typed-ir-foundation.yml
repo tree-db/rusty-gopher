@@ -1,10 +1,11 @@
-name: Generic typed-IR foundation
+name: Generic typed-IR semantics
 on:
   pull_request:
     paths:
       - '.github/workflows/typed-ir-foundation.yml'
       - '.github/actions/toolchain/**'
       - 'internal/compiler/**'
+      - 'testdata/typed_ir/**'
       - 'scripts/verify/verify-typed-ir.py'
       - 'go.mod'
       - 'go.sum'
@@ -19,10 +20,10 @@ concurrency:
 
 jobs:
   generic:
-    name: Optional / generic typed-IR ordinary command
-    if: ${{ (github.event_name == 'pull_request' && github.head_ref == 'generic/typed-ir-foundation' && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch' }}
+    name: Optional / generic typed-IR ordinary commands
+    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'generic/typed-ir-foundation' || github.head_ref == 'generic/typed-ir-semantics') && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       GOTOOLCHAIN: local
       GOENV: 'off'
@@ -47,26 +48,55 @@ jobs:
         run: |
           set -euo pipefail
           go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$RUNNER_TEMP/typed-ir-compiler" .
-          go test -p=2 -mod=readonly ./internal/compiler -run '^TestTypedIR' -count=1
+          go test -p=2 -mod=readonly ./internal/compiler -run '^Test(TypedIR|NativeFmtDomain|ConcreteGoMemoryLayout)' -count=1
       - name: Ordinary generic source differential
         shell: bash
         run: |
           set -euo pipefail
-          printf '%s  %s\n' '27138eb86997b61c51f4846249ab58a25ddea0a52fdc9837228786e391d7565c' scripts/verify/verify-typed-ir.py | sha256sum --strict --check
-          python3 -IB scripts/verify/verify-typed-ir.py \
-            --binary "$RUNNER_TEMP/typed-ir-compiler" \
-            --source internal/compiler/testdata/typed_ir_control \
-            --package . --evidence "$RUNNER_TEMP/typed-ir-foundation-proof"
+          printf '%s  %s\n' '6378d5712705e6dca96f1c40e8a581bf291035d6e7696993384a758dd95bb0fa' scripts/verify/verify-typed-ir.py | sha256sum --strict --check
+          cases="$RUNNER_TEMP/typed-ir-foundation-proof"
+          mkdir -p "$cases"
+          failed=0
+          run_case() {
+            local label="$1" source="$2" package="$3"
+            shift 3
+            local profile=()
+            if [[ "$#" -eq 1 ]]; then profile=(--append-profile "$1"); fi
+            if ! python3 -IB scripts/verify/verify-typed-ir.py \
+              --binary "$RUNNER_TEMP/typed-ir-compiler" \
+              --source "$source" --package "$package" \
+              --evidence "$cases/$label" "${profile[@]}"; then
+              failed=1
+            fi
+          }
+          run_case scalar internal/compiler/testdata/typed_ir_control .
+          run_case slice_alias testdata/typed_ir/memory_matrix ./slice_alias go1.26.3-linux-amd64-v1-heap
+          run_case projected_array testdata/typed_ir/memory_matrix ./projected_array
+          run_case parallel_places testdata/typed_ir/memory_matrix ./parallel_places
+          run_case live_range testdata/typed_ir/memory_matrix ./live_range
+          run_case ordinary_map testdata/typed_ir/memory_matrix ./ordinary_map
+          run_case raw_string_range testdata/typed_ir/memory_matrix ./raw_string_range
+          run_case generic_value_receiver testdata/typed_ir/memory_matrix ./generic_value_receiver
+          run_case generic-instances testdata/typed_ir/generic_instances .
+          run_case closures testdata/typed_ir/closures . go1.26.3-linux-amd64-v1-heap
+          run_case generic-callable-methods testdata/typed_ir/generic_callable_methods .
+          run_case interface-value testdata/typed_ir/interface-value .
+          run_case interface-pointer testdata/typed_ir/interface-pointer .
+          run_case interface-promoted-error testdata/typed_ir/interface-promoted-error .
+          run_case native-errors testdata/typed_ir/native-errors .
+          run_case native-io-copy testdata/typed_ir/native-io-copy .
+          run_case native-io-method-priority testdata/typed_ir/native-io-method-priority .
+          exit "$failed"
       - if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: generic-typed-ir-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: |
-            ${{ runner.temp }}/typed-ir-foundation-proof/*.json
-            ${{ runner.temp }}/typed-ir-foundation-proof/*.stdout
-            ${{ runner.temp }}/typed-ir-foundation-proof/*.stderr
-            ${{ runner.temp }}/typed-ir-foundation-proof/*.status
-            ${{ runner.temp }}/typed-ir-foundation-proof/*.d
-            ${{ runner.temp }}/typed-ir-foundation-proof/generated
+            ${{ runner.temp }}/typed-ir-foundation-proof/*/*.json
+            ${{ runner.temp }}/typed-ir-foundation-proof/*/*.stdout
+            ${{ runner.temp }}/typed-ir-foundation-proof/*/*.stderr
+            ${{ runner.temp }}/typed-ir-foundation-proof/*/*.status
+            ${{ runner.temp }}/typed-ir-foundation-proof/*/*.d
+            ${{ runner.temp }}/typed-ir-foundation-proof/*/generated
           if-no-files-found: ignore
           retention-days: 14

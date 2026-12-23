@@ -119,7 +119,10 @@ const goRawStringRunes = `
     }
 }
 
-// The input is nonempty. Every ASCII byte is already one valid rune.
+` + goRawRuneDecoder
+
+// Shared byte decoder for both legacy string storage and the typed IR range.
+const goRawRuneDecoder = `// The input is nonempty. Every ASCII byte is already one valid rune.
 // Other widths, validation and one-byte malformed advancement are
 // unchanged: even a valid prefix truncated at the view end is malformed.
 #[inline]

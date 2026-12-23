@@ -1,0 +1,390 @@
+package compiler
+
+import (
+	"fmt"
+	"go/ast"
+	"go/types"
+)
+
+// The typed instance graph is independent of the Rust layout and
+// syntax of the source function. Origin identity and actual Go type
+// identity, never a formatted type string, determine specialization.
+type typedIRRoot struct {
+	Func *types.Func
+	TypeArgs []types.Type // receiver parameters first, then function parameters
+}
+type typedIRInstance struct {
+	ID IRInstanceID
+	Origin *types.Func
+	Args []types.Type
+	Signature *types.Signature
+	Package *Package
+	Decl *ast.FuncDecl
+	External bool
+	// A package initialization owner has no declared function but can
+	// contain generic calls, method values and escaping closures.
+	InitOwner bool
+	sub *typedIRSubstitution
+}
+type typedIRDeclaration struct {
+	p *Package
+	decl *ast.FuncDecl
+}
+type typedIRInstanceGraph struct {
+	context *types.Context
+	order []*Package
+	packages map[*types.Package]*Package
+	decls map[*types.Func]typedIRDeclaration
+	instances []*typedIRInstance // ID-1 indexes this slice
+	byOrigin map[*types.Func][]IRInstanceID
+	initOwners map[*types.Package]IRInstanceID
+	refs map[IRInstanceID]map[ast.Expr]typedIRCallableRef
+	closures []*typedIRClosure
+	closureIDs map[IRInstanceID]map[*ast.FuncLit]IRClosureID
+	owners map[*types.Var]typedIRVariableOwner
+	lexicalParent map[ast.Node]ast.Node
+	captured map[IRInstanceID]map[*types.Var]bool
+	expanded int
+}
+
+func buildTypedIRInstanceGraph(order []*Package,roots []typedIRRoot)(*typedIRInstanceGraph,error) {
+	q:=&typedIRInstanceGraph{
+		context:types.NewContext(),order:append([]*Package(nil),order...),
+		packages:map[*types.Package]*Package{},decls:map[*types.Func]typedIRDeclaration{},
+		byOrigin:map[*types.Func][]IRInstanceID{},initOwners:map[*types.Package]IRInstanceID{},
+		refs:map[IRInstanceID]map[ast.Expr]typedIRCallableRef{},closureIDs:map[IRInstanceID]map[*ast.FuncLit]IRClosureID{},
+		owners:map[*types.Var]typedIRVariableOwner{},lexicalParent:map[ast.Node]ast.Node{},
+		captured:map[IRInstanceID]map[*types.Var]bool{},
+	}
+	for _,p:=range q.order {
+		if p==nil || p.Type==nil || p.Info==nil || q.packages[p.Type]!=nil {
+			return nil,fmt.Errorf("instance graph: missing or duplicate typed package")
+		}
+		q.packages[p.Type]=p
+		for _,f:=range p.Files {
+			for _,raw:=range f.Decls {
+				d,ok:=raw.(*ast.FuncDecl)
+				if !ok {continue}
+				fn,_:=p.Info.Defs[d.Name].(*types.Func)
+				if fn==nil {return nil,fmt.Errorf("instance graph: untyped function declaration %s",d.Name.Name)}
+				origin:=fn.Origin()
+				if _,exists:=q.decls[origin];exists {return nil,fmt.Errorf("instance graph: two declarations of %s",fn.FullName())}
+				q.decls[origin]=typedIRDeclaration{p,d}
+			}
+			q.collectLexicalOwners(p,f)
+		}
+	}
+	// Initializers are actual package-checker initialization order.
+	// Register one synthetic owner per selected package. Explicit init
+	// functions are ordinary roots even without a direct call site.
+	for _,p:=range q.order {
+		if len(p.Info.InitOrder)!=0 {
+			id:=q.add(&typedIRInstance{Package:p,InitOwner:true,sub:newTypedIRSubstitution(q.context,nil)})
+			q.initOwners[p.Type]=id
+		}
+		for _,f:=range p.Files {
+			for _,raw:=range f.Decls {
+				d,ok:=raw.(*ast.FuncDecl)
+				if !ok || d.Recv!=nil || d.Name.Name!="init" {continue}
+				fn,_:=p.Info.Defs[d.Name].(*types.Func)
+				if _,err:=q.intern(fn,nil);err!=nil {return nil,err}
+			}
+		}
+	}
+	for _,root:=range roots {
+		if _,err:=q.intern(root.Func,root.TypeArgs);err!=nil {return nil,err}
+	}
+	if err:=q.expand();err!=nil {return nil,err}
+	return q,nil
+}
+
+// Concrete interface method implementations discovered from the same
+// checked dynamic-type graph can introduce additional real roots.
+// Extend the original instance queue, rather than building a second
+// monomorphizer or guessing a method from its name at invocation.
+func(q *typedIRInstanceGraph) AddRoots(roots []typedIRRoot)error {
+	if q==nil {return fmt.Errorf("missing typed instance graph")}
+	for _,root:=range roots {
+		if _,err:=q.intern(root.Func,root.TypeArgs);err!=nil {return err}
+	}
+	return q.expand()
+}
+func(q *typedIRInstanceGraph) expand()error {
+	// Demand expansion is ordered. Recursion reuses the same actual
+	// type identities; the same body with different actual type args
+	// has a different node. The Go checker rejects expanding generic
+	// cycles; no arbitrary silent recursion-depth cutoff is used.
+	for q.expanded<len(q.instances) {
+		x:=q.instances[q.expanded]
+		if x.External {q.expanded++;continue}
+		if x.InitOwner {
+			for _,init:=range x.Package.Info.InitOrder {
+				if init==nil || init.Rhs==nil {return fmt.Errorf("instance graph: absent initializer RHS")}
+				if err:=q.scan(x,init.Rhs,0);err!=nil {return err}
+			}
+		} else if x.Decl!=nil && x.Decl.Body!=nil {
+			if err:=q.scan(x,x.Decl.Body,0);err!=nil {return err}
+		}
+		q.expanded++
+	}
+	return nil
+}
+
+func(q *typedIRInstanceGraph) add(x *typedIRInstance)IRInstanceID {
+	id:=IRInstanceID(len(q.instances)+1)
+	x.ID=id
+	q.instances=append(q.instances,x)
+	q.refs[id]=map[ast.Expr]typedIRCallableRef{}
+	q.closureIDs[id]=map[*ast.FuncLit]IRClosureID{}
+	q.captured[id]=map[*types.Var]bool{}
+	return id
+}
+func(q *typedIRInstanceGraph) Instance(id IRInstanceID)*typedIRInstance {
+	if q==nil || id==0 || uint64(id)>uint64(len(q.instances)) {return nil}
+	return q.instances[int(id)-1]
+}
+func(q *typedIRInstanceGraph) Instances()[]*typedIRInstance {
+	if q==nil {return nil}
+	return append([]*typedIRInstance(nil),q.instances...)
+}
+func(q *typedIRInstanceGraph) Initializer(p *types.Package)IRInstanceID {
+	if q==nil {return 0}
+	return q.initOwners[p]
+}
+func typedIRParamLen(v *types.TypeParamList)int {
+	if v==nil {return 0}
+	return v.Len()
+}
+func typedIRArgLen(v *types.TypeList)int {
+	if v==nil {return 0}
+	return v.Len()
+}
+func typedIRCopyTypeArgs(v *types.TypeList)[]types.Type {
+	r:=make([]types.Type,typedIRArgLen(v))
+	for i:=range r {r[i]=v.At(i)}
+	return r
+}
+func typedIRSameArgs(a,b []types.Type)bool {
+	if len(a)!=len(b) {return false}
+	for i:=range a {
+		if !types.Identical(a[i],b[i]) {return false}
+	}
+	return true
+}
+
+func(q *typedIRInstanceGraph) intern(fn *types.Func,args []types.Type)(IRInstanceID,error) {
+	if fn==nil {return 0,fmt.Errorf("instance graph: nil function")}
+	origin:=fn.Origin()
+	sig,ok:=origin.Type().(*types.Signature)
+	if !ok {return 0,fmt.Errorf("instance graph: no signature for %s",origin.FullName())}
+	nr,nf:=typedIRParamLen(sig.RecvTypeParams()),typedIRParamLen(sig.TypeParams())
+	if len(args)!=nr+nf {
+		return 0,fmt.Errorf("instance graph: %s needs %d receiver/function type arguments, got %d",origin.FullName(),nr+nf,len(args))
+	}
+	bindings:=map[*types.TypeParam]types.Type{}
+	actual:=make([]types.Type,len(args))
+	plain:=newTypedIRSubstitution(q.context,nil)
+	for i,t:=range args {
+		var err error
+		actual[i],err=plain.Type(t)
+		if err!=nil {return 0,fmt.Errorf("instance graph: %s type argument %d: %w",origin.FullName(),i,err)}
+		if i<nr {bindings[sig.RecvTypeParams().At(i)]=actual[i]} else {
+			bindings[sig.TypeParams().At(i-nr)]=actual[i]
+		}
+	}
+	for _,id:=range q.byOrigin[origin] {
+		if typedIRSameArgs(q.Instance(id).Args,actual) {return id,nil}
+	}
+	sub:=newTypedIRSubstitution(q.context,bindings)
+	var concrete *types.Signature
+	if nr==0 && nf!=0 {
+		// Use the Go checker itself to instantiate and validate constraints;
+		// do not approximate comparable or any other bound in the emitter.
+		t,err:=types.Instantiate(q.context,sig,actual,true)
+		if err!=nil {return 0,fmt.Errorf("instance graph: instantiate %s: %w",origin.FullName(),err)}
+		concrete=t.(*types.Signature)
+	} else {
+		t,err:=sub.Type(sig)
+		if err!=nil {return 0,fmt.Errorf("instance graph: instantiate receiver %s: %w",origin.FullName(),err)}
+		concrete=t.(*types.Signature)
+	}
+	d,local:=q.decls[origin]
+	x:=&typedIRInstance{Origin:origin,Args:actual,Signature:concrete,Package:d.p,Decl:d.decl,
+		External:!local || d.decl.Body==nil,sub:sub}
+	if !local {x.Package=q.packages[origin.Pkg()]}
+	id:=q.add(x)
+	q.byOrigin[origin]=append(q.byOrigin[origin],id)
+	return id,nil
+}
+func(q *typedIRInstanceGraph) ActualType(id IRInstanceID,t types.Type)(types.Type,error) {
+	x:=q.Instance(id)
+	if x==nil {return nil,fmt.Errorf("instance graph: invalid instance %d",id)}
+	return x.sub.Type(t)
+}
+
+// Substitute typed identities structurally, preserving a named type's
+// origin and all actual type arguments. A named recursive type is not
+// expanded into its underlying struct, avoiding infinite recursion
+// and preserving Go nominal identity.
+type typedIRSubstitution struct {
+	context *types.Context
+	bindings map[*types.TypeParam]types.Type
+	memo map[types.Type]types.Type
+}
+func newTypedIRSubstitution(ctx *types.Context,mapOf map[*types.TypeParam]types.Type)*typedIRSubstitution {
+	if ctx==nil {ctx=types.NewContext()}
+	return &typedIRSubstitution{context:ctx,bindings:mapOf,memo:map[types.Type]types.Type{}}
+}
+func(s *typedIRSubstitution) Type(t types.Type)(types.Type,error) {
+	if t==nil {return nil,fmt.Errorf("missing Go type")}
+	if x:=s.memo[t];x!=nil {return x,nil}
+	r,err:=s.substitute(types.Unalias(t))
+	if err==nil {s.memo[t]=r}
+	return r,err
+}
+func(s *typedIRSubstitution) varType(v *types.Var)(*types.Var,error) {
+	if v==nil {return nil,nil}
+	t,err:=s.Type(v.Type())
+	if err!=nil {return nil,err}
+	if t==v.Type() {return v,nil}
+	if v.IsField() {return types.NewField(v.Pos(),v.Pkg(),v.Name(),t,v.Embedded()),nil}
+	return types.NewVar(v.Pos(),v.Pkg(),v.Name(),t),nil
+}
+func(s *typedIRSubstitution) tuple(t *types.Tuple)(*types.Tuple,error) {
+	if t==nil {return nil,nil}
+	r:=make([]*types.Var,t.Len())
+	same:=true
+	for i:=range r {
+		v,err:=s.varType(t.At(i));if err!=nil {return nil,err}
+		r[i]=v;same=same&&v==t.At(i)
+	}
+	if same {return t,nil}
+	return types.NewTuple(r...),nil
+}
+func(s *typedIRSubstitution) substitute(t types.Type)(types.Type,error) {
+	switch x:=t.(type) {
+	case *types.Basic:
+		if x.Kind()==types.Invalid {return nil,fmt.Errorf("invalid Go type")}
+		return x,nil
+	case *types.TypeParam:
+		v:=s.bindings[x]
+		if v==nil {return nil,fmt.Errorf("unbound type parameter %s",x.Obj().Name())}
+		return v,nil
+	case *types.Named:
+		// A defined type declared within a generic function can mention
+		// that function's type parameters even when the named type has
+		// no TypeArgs of its own. Its nominal identity belongs to this
+		// actual function instance. A distinct instantiated local type
+		// must never retain a template type parameter or share a type
+		// descriptor merely because its source name/position matches.
+		obj:=x.Obj()
+		if len(s.bindings)!=0 && obj.Pkg()!=nil && obj.Parent()!=nil &&
+			obj.Parent()!=obj.Pkg().Scope() && typedIRParamLen(x.TypeParams())==0 {
+			// Intern a fresh local nominal before substituting its
+			// underlying type, so recursive *Local fields retain
+			// exactly this same concrete identity.
+			copyName:=types.NewTypeName(obj.Pos(),obj.Pkg(),obj.Name(),nil)
+			concrete:=types.NewNamed(copyName,types.Typ[types.Invalid],nil)
+			s.memo[x]=concrete
+			underlying,err:=s.Type(x.Underlying())
+			if err!=nil {delete(s.memo,x);return nil,err}
+			concrete.SetUnderlying(underlying)
+			return concrete,nil
+		}
+		args:=typedIRCopyTypeArgs(x.TypeArgs())
+		if len(args)==0 {
+			n:=typedIRParamLen(x.TypeParams())
+			if n==0 {return x,nil}
+			args=make([]types.Type,n)
+			for i:=range args {args[i]=x.TypeParams().At(i)}
+		}
+		for i,t:=range args {
+			v,err:=s.Type(t);if err!=nil {return nil,err}
+			args[i]=v
+		}
+		if typedIRSameArgs(args,typedIRCopyTypeArgs(x.TypeArgs())) {return x,nil}
+		return types.Instantiate(s.context,x.Origin(),args,true)
+	case *types.Array:
+		e,err:=s.Type(x.Elem());if err!=nil {return nil,err}
+		if e==x.Elem() {return x,nil};return types.NewArray(e,x.Len()),nil
+	case *types.Slice:
+		e,err:=s.Type(x.Elem());if err!=nil {return nil,err}
+		if e==x.Elem() {return x,nil};return types.NewSlice(e),nil
+	case *types.Pointer:
+		e,err:=s.Type(x.Elem());if err!=nil {return nil,err}
+		if e==x.Elem() {return x,nil};return types.NewPointer(e),nil
+	case *types.Chan:
+		e,err:=s.Type(x.Elem());if err!=nil {return nil,err}
+		if e==x.Elem() {return x,nil};return types.NewChan(x.Dir(),e),nil
+	case *types.Map:
+		k,err:=s.Type(x.Key());if err!=nil {return nil,err}
+		e,err:=s.Type(x.Elem());if err!=nil {return nil,err}
+		if k==x.Key() && e==x.Elem() {return x,nil};return types.NewMap(k,e),nil
+	case *types.Tuple:return s.tuple(x)
+	case *types.Struct:
+		fields:=make([]*types.Var,x.NumFields())
+		tags:=make([]string,x.NumFields())
+		same:=true
+		for i:=range fields {
+			v,err:=s.varType(x.Field(i));if err!=nil {return nil,err}
+			fields[i],tags[i]=v,x.Tag(i);same=same&&v==x.Field(i)
+		}
+		if same {return x,nil};return types.NewStruct(fields,tags),nil
+	case *types.Signature:
+		// A selected method's checked signature can keep its
+		// declaration's RecvTypeParams as provenance even when the
+		// actual receiver, parameters and results are already concrete.
+		// Require genuine function type parameters; validate the
+		// receiver/tuples structurally below. Any live unbound
+		// receiver parameter still fails Type(*types.TypeParam).
+		params:=x.TypeParams()
+		for i:=0;i<typedIRParamLen(params);i++ {
+			if s.bindings[params.At(i)]==nil {
+				return nil,fmt.Errorf("unbound signature type parameter %s",params.At(i).Obj().Name())
+			}
+		}
+		r,err:=s.varType(x.Recv());if err!=nil {return nil,err}
+		p,err:=s.tuple(x.Params());if err!=nil {return nil,err}
+		o,err:=s.tuple(x.Results());if err!=nil {return nil,err}
+		if r==x.Recv() && p==x.Params() && o==x.Results() &&
+			typedIRParamLen(x.TypeParams())==0 && typedIRParamLen(x.RecvTypeParams())==0 {return x,nil}
+		// No reused bound TypeParam object: the resulting signature is
+		// concrete, with the original variadic status and receiver.
+		return types.NewSignatureType(r,nil,nil,p,o,x.Variadic()),nil
+	case *types.Interface:
+		methods:=make([]*types.Func,x.NumExplicitMethods())
+		embedded:=make([]types.Type,x.NumEmbeddeds())
+		same:=true
+		for i:=range methods {
+			f:=x.ExplicitMethod(i)
+			sig,_:=f.Type().(*types.Signature)
+			if sig==nil || typedIRParamLen(sig.TypeParams())!=0 {
+				return nil,fmt.Errorf("unexpected generic interface method")
+			}
+			// The checker can attach the interface itself as a method
+			// receiver. Do not recursively substitute that backedge.
+			// A newly constructed interface receives its own methods
+			// with the same actual parameter/result signatures.
+			p,err:=s.tuple(sig.Params());if err!=nil {return nil,err}
+			r,err:=s.tuple(sig.Results());if err!=nil {return nil,err}
+			same=same&&p==sig.Params()&&r==sig.Results()
+			methods[i]=types.NewFunc(f.Pos(),f.Pkg(),f.Name(),types.NewSignatureType(nil,nil,nil,p,r,sig.Variadic()))
+		}
+		for i:=range embedded {
+			v,err:=s.Type(x.EmbeddedType(i));if err!=nil {return nil,err}
+			embedded[i]=v;same=same&&v==x.EmbeddedType(i)
+		}
+		if same {return x,nil}
+		return types.NewInterfaceType(methods,embedded).Complete(),nil
+	case *types.Union:
+		terms:=make([]*types.Term,x.Len())
+		same:=true
+		for i:=range terms {
+			old:=x.Term(i)
+			t,err:=s.Type(old.Type());if err!=nil {return nil,err}
+			if t==old.Type() {terms[i]=old} else {terms[i]=types.NewTerm(old.Tilde(),t);same=false}
+		}
+		if same {return x,nil};return types.NewUnion(terms),nil
+	default:return nil,fmt.Errorf("unhandled Go type %T",t)
+	}
+}

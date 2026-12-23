@@ -14,6 +14,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"go/version"
 	"io"
 	"os"
 	"os/exec"
@@ -54,9 +55,18 @@ func(l *typedIRLoader) check(path string)(*types.Package,error){
 		FileVersions:map[*ast.File]string{},
 	}
 	cfg:=types.Config{Importer:typedIRPackageImporter{l,p},Sizes:l.sizes}
-	if p.Module!=nil&&p.Module.GoVersion!=""{cfg.GoVersion="go"+p.Module.GoVersion}
+	if p.Module==nil||p.Module.GoVersion==""{return nil,fmt.Errorf("typed-ir requires an explicit Go source language version: %s",path)}
+	cfg.GoVersion="go"+p.Module.GoVersion
+	if !version.IsValid(cfg.GoVersion){return nil,fmt.Errorf("invalid Go module version: %s",path)}
 	checked,err:=cfg.Check(path,l.c.fs,p.Files,p.Info)
 	if err!=nil{return nil,err}
+	// The current shared lexical-storage lowering implements Go 1.22+
+	// per-iteration declaration cells. Older source language versions
+	// must use a different actual loop binding rule, never silent reuse.
+	for _,source:=range p.Files{
+		effective:=p.Info.FileVersions[source]
+		if !version.IsValid(effective)||version.Compare(effective,"go1.22")<0{return nil,fmt.Errorf("typed-ir lexical storage currently requires effective Go 1.22 or newer: %s (%s)",l.c.fs.PositionFor(source.Pos(),false).Filename,effective)}
+	}
 	p.Type,p.State=checked,2
 	return checked,nil
 }
@@ -68,10 +78,10 @@ func typedIRGoCommand(root string,args ...string)*exec.Cmd{
 	// missing packages or modify go.mod/go.sum.
 	var env []string
 	for _,x:=range os.Environ(){
-		if strings.HasPrefix(x,"GOPROXY=")||strings.HasPrefix(x,"GOWORK="){continue}
+		if strings.HasPrefix(x,"GOPROXY=")||strings.HasPrefix(x,"GOWORK=")||strings.HasPrefix(x,"GOTOOLCHAIN="){continue}
 		env=append(env,x)
 	}
-	cmd.Env=append(env,"GOPROXY=off","GOWORK=off")
+	cmd.Env=append(env,"GOPROXY=off","GOWORK=off","GOTOOLCHAIN=local")
 	return cmd
 }
 func typedIRGoOutput(root string,args ...string)([]byte,error){
@@ -130,7 +140,6 @@ func loadTypedIR(src,selector string)(*IRProgram,error){
 	if err!=nil{return nil,err}
 	root,err=filepath.EvalSymlinks(root)
 	if err!=nil{return nil,err}
-	// Module metadata itself is part of the physical local source input.
 	modInfo,e:=os.Lstat(filepath.Join(root,"go.mod"))
 	if e!=nil||!modInfo.Mode().IsRegular(){return nil,fmt.Errorf("expected regular local go.mod at source root")}
 	if sumInfo,e:=os.Lstat(filepath.Join(root,"go.sum"));e==nil&&!sumInfo.Mode().IsRegular(){return nil,fmt.Errorf("go.sum must be a regular local module file")}else if e!=nil&&!os.IsNotExist(e){return nil,e}
@@ -141,13 +150,15 @@ func loadTypedIR(src,selector string)(*IRProgram,error){
 	}
 	dir,err:=filepath.EvalSymlinks(filepath.Join(root,selector))
 	if err!=nil||!in(root,dir){return nil,fmt.Errorf("selected package directory is outside the module")}
-	raw,err:=typedIRGoOutput(root,"env","-json","GOARCH","GOFLAGS")
+	raw,err:=typedIRGoOutput(root,"env","-json","GOOS","GOARCH","GOFLAGS")
 	if err!=nil{return nil,err}
-	var environment struct{GOARCH,GOFLAGS string}
+	var environment struct{GOOS,GOARCH,GOFLAGS string}
 	if err=json.Unmarshal(raw,&environment);err!=nil{return nil,err}
 	alternate,err:=typedIRHasAlternateSourceMetadata(environment.GOFLAGS)
 	if err!=nil{return nil,err}
 	if alternate{return nil,fmt.Errorf("typed-ir source overlays and alternate module files are not yet supported")}
+	// The shared memory/runtime ABI is first qualified for this Go target.
+	if environment.GOOS!="linux"||environment.GOARCH!="amd64"{return nil,fmt.Errorf("typed-ir memory ABI currently requires Go linux/amd64")}
 	sizes:=types.SizesFor("gc",environment.GOARCH)
 	if sizes==nil{return nil,fmt.Errorf("unknown Go target architecture %s",environment.GOARCH)}
 	intBits:=int(sizes.Sizeof(types.Typ[types.Int])*8)
@@ -228,13 +239,38 @@ func(p *IRProgram) checkSourceSnapshot()error{
 	return nil
 }
 
-func runTypedIR(src,selector,out,mode string)int{
+func runTypedIR(src,selector,out,mode,appendProfile string)int{
 	switch mode{case "none","fmt","check","fix":default:fail("typed-ir","expected postprocess none, fmt, check, or fix")}
 	program,err:=loadTypedIR(src,selector)
 	if err!=nil{fail("typed-ir-source",err.Error())}
-	if err=lowerTypedIR(program);err!=nil{typedIRReport(program,err)}
+	var heapReceipt []byte
+	// Observable slice capacity needs the actual Go target's heap oracle,
+	// exactly as on the legacy path, not a per-package growth guess.
+	if appendProfile!=""{
+		if appendProfile!=heapMode{fail("typed-ir-append-profile","expected "+heapMode)}
+		program.Compiler.heapClasses,heapReceipt,_,program.Compiler.heapGoRoot=loadHeapProfile(program.Compiler.root,appendProfile)
+		program.Compiler.heapProfileName=appendProfile
+	}
+	bindings,err:=prepareTypedIRReachableFunctions(program)
+	if err!=nil{typedIRReport(program,err)}
+	var interfaces *typedIRInterfacePlanner
+	for{
+		if err=lowerTypedIRInstances(program,bindings);err!=nil{typedIRReport(program,err)}
+		interfaces,err=prepareTypedIRInterfaces(program)
+		if err!=nil{typedIRReport(program,err)}
+		roots,err:=interfaces.dynamicMethodRoots()
+		if err!=nil{typedIRReport(program,err)}
+		beforeInstances,beforeClosures:=len(bindings.Graph.Instances()),len(bindings.Graph.Closures())
+		if err=bindings.Graph.AddRoots(roots);err!=nil{typedIRReport(program,err)}
+		if err=bindings.AddConcreteBodies();err!=nil{typedIRReport(program,err)}
+		if len(bindings.Graph.Instances())==beforeInstances&&len(bindings.Graph.Closures())==beforeClosures{
+			if err=interfaces.bindDynamicMethods(bindings);err!=nil{typedIRReport(program,err)}
+			break
+		}
+	}
 	if err=verifyTypedIR(program);err!=nil{typedIRReport(program,err)}
-	if err=emitTypedIR(program);err!=nil{typedIRReport(program,err)}
+	if err=emitTypedIR(program,interfaces);err!=nil{typedIRReport(program,err)}
+	if heapReceipt!=nil{program.Compiler.files["go2rust-append-profile.json"]=heapReceipt}
 	if err=program.checkSourceSnapshot();err!=nil{fail("typed-ir-source",err.Error())}
 	if err=program.Compiler.publishFiles(out,mode);err!=nil{fail("typed-ir-publication",err.Error())}
 	fmt.Printf("typed-ir: generated %d Go source counterparts\n",len(program.Files)-1)

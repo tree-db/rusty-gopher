@@ -158,6 +158,7 @@ const (
 	IRMapLookup
 	IRDelete
 	IRClear
+	IRIsNil // typed nil test; Token is EQL or NEQ
 )
 type IRReceiverMode uint8
 const (
@@ -212,9 +213,14 @@ type IRBlock struct {
 type IRFunction struct {
 	Symbol IRSymbolID
 	Instance IRInstanceID
+	Closure IRClosureID
 	Package IRPackageID
 	File IRFileID
-	Decl *ast.FuncDecl // front-end source only; never used in lowering decisions by the Rust backend
+	Decl *ast.FuncDecl // frontend source only; original declaration, when present
+	Body *ast.BlockStmt // actual body of an original declaration or function literal
+	InitOwner bool // synthetic function for the original checked package InitOrder
+	Captures []IRSymbolID // ordered hidden capture-place parameters
+	CapturedCells []IRSymbolID // owner slots shared with a nested function
 	Signature IRTypeID
 	Receiver IRSymbolID
 	Params, Results, Locals []IRSymbolID
@@ -296,6 +302,17 @@ func (p *IRProgram) Span(file IRFileID,n ast.Node) IRSpan {
 	t:=p.Compiler.fs.File(n.Pos())
 	if t==nil{return IRSpan{File:file}}
 	return IRSpan{File:file,Start:t.Offset(n.Pos()),End:t.Offset(n.End())}
+}
+// SpanNode resolves the physical source of an initializer or literal that
+// may be in a different file from its synthetic owning function.
+func(p *IRProgram) SpanNode(n ast.Node) IRSpan {
+	if p==nil||n==nil||!n.Pos().IsValid(){return IRSpan{}}
+	t:=p.Compiler.fs.File(n.Pos());if t==nil{return IRSpan{}}
+	for i:=1;i<len(p.Files);i++{
+		f:=p.Files[i]
+		if p.Compiler.fs.File(f.AST.Pos())==t{return p.Span(f.ID,n)}
+	}
+	return IRSpan{}
 }
 func(p *IRProgram) objectSpan(o types.Object)IRSpan {
 	if o==nil||!o.Pos().IsValid(){return IRSpan{}}
@@ -398,7 +415,7 @@ func newTypedIRProgram(c *Compiler,captured ...map[*ast.File][]byte)(*IRProgram,
 			name:=c.fs.PositionFor(a.Pos(),false).Filename
 			rel,err:=filepath.Rel(c.root,name)
 			if err!=nil{return nil,err}
-			if !in(c.root,name){return nil,fmt.Errorf("typed IR source file outside selected module: %s",name)}
+			if !in(c.root,name){return nil,fmt.Errorf("typed IR source file outside selected module: %s",name) }
 			if filepath.IsAbs(rel)||!in(".",rel){return nil,fmt.Errorf("invalid module source path: %s",name)}
 			var source []byte
 			if len(captured)!=0 {raw,ok:=captured[0][a];if !ok{return nil,fmt.Errorf("missing exact parser source for %s",name)};source=append([]byte(nil),raw...)}
@@ -418,7 +435,7 @@ func newTypedIRProgram(c *Compiler,captured ...map[*ast.File][]byte)(*IRProgram,
 				obj,_:=pkg.Info.Defs[d.Name].(*types.Func)
 				if obj==nil||d.Body==nil{return nil,fmt.Errorf("untyped or external body in %s",file.Path)}
 				id:=p.SymbolID(obj);sig:=obj.Type().(*types.Signature)
-				fn:=&IRFunction{Symbol:id,Package:file.Package,File:file.ID,Decl:d,Signature:p.TypeID(sig),
+				fn:=&IRFunction{Symbol:id,Package:file.Package,File:file.ID,Decl:d,Body:d.Body,Signature:p.TypeID(sig),
 					Values:make([]IRValue,1),Places:make([]IRPlace,1),Blocks:make([]IRBlock,1)}
 				if sig.Recv()!=nil{fn.Receiver=p.SymbolID(sig.Recv())}
 				for j:=0;j<sig.Params().Len();j++{fn.Params=append(fn.Params,p.SymbolID(sig.Params().At(j)))}

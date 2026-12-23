@@ -26,6 +26,7 @@ type irLowerFrame struct {
 type irASTLower struct {
     p *Package
     program *IRProgram
+    binding *typedIRInstanceBindings
     fn *IRFunction
     cur IRBlockID
     sig *types.Signature
@@ -38,7 +39,16 @@ type irASTLower struct {
 
 // Lower every checked function, in the deterministic program order. A
 // source diagnostic stops this candidate before the Rust backend runs.
-func lowerTypedIR(p *IRProgram)(err error){
+func lowerTypedIR(p *IRProgram)error{return lowerIRFunctions(p,nil)}
+
+// The concrete shells come from the checked reachable-instance graph.
+// A second pass after discovering genuine dynamic method roots lowers
+// only new shells, never replays already lowered bodies.
+func lowerTypedIRInstances(p *IRProgram,b *typedIRInstanceBindings)error{
+    if b==nil||b.Program!=p||b.Graph==nil{return fmt.Errorf("missing concrete typed IR bindings")}
+    return lowerIRFunctions(p,b)
+}
+func lowerIRFunctions(p *IRProgram,b *typedIRInstanceBindings)(err error){
     defer func(){
         if x:=recover();x!=nil{
             if failure,ok:=x.(irLowerFailure);ok{err=failure}else{panic(x)}
@@ -46,31 +56,57 @@ func lowerTypedIR(p *IRProgram)(err error){
     }()
     if p==nil||p.Compiler==nil{return fmt.Errorf("typed IR requires checked source")}
     for _,f:=range p.Functions{
-        if f==nil||f.Decl==nil||f.Decl.Body==nil||f.Entry==0||len(f.Blocks)!=2||
-            len(f.Values)!=1||len(f.Places)!=1{return fmt.Errorf("invalid or already lowered IR function")}
+        if f==nil||f.Entry==0||int(f.Entry)>=len(f.Blocks){return fmt.Errorf("invalid IR function shell")}
+        if len(f.Blocks)!=2||len(f.Values)!=1||len(f.Places)!=1||f.Blocks[f.Entry].Term.Kind!=IRTermInvalid||len(f.Blocks[f.Entry].Instrs)!=0{
+            if b==nil{return fmt.Errorf("already lowered IR function")}
+            for i:=1;i<len(f.Blocks);i++{if f.Blocks[i].Term.Kind==IRTermInvalid{return fmt.Errorf("partially lowered concrete IR function")}}
+            continue
+        }
         source:=p.SourcePackage(f.Package)
         if source==nil||source.Info==nil{return fmt.Errorf("typed IR function lacks checked source")}
-        obj,_:=p.Symbols[f.Symbol].Object.(*types.Func)
-        if obj==nil{return fmt.Errorf("typed IR function lacks Go binding")}
-        sig,_:=obj.Type().(*types.Signature)
-        if sig==nil{return fmt.Errorf("typed IR function lacks checked signature")}
-        l:=&irASTLower{p:source,program:p,fn:f,sig:sig,cur:f.Entry,local:make(map[IRSymbolID]bool),
+        var sig *types.Signature
+        var origin ast.Node
+        body:=f.Body
+        if b!=nil{
+            inst:=b.Graph.Instance(f.Instance)
+            if inst==nil||inst.External||inst.Package!=source{return fmt.Errorf("concrete shell lost checked instance")}
+            if f.Closure!=0{
+                c:=b.Graph.Closure(f.Closure)
+                if c==nil||c.Instance!=f.Instance||c.Package!=source||c.Literal==nil||
+                    (body!=nil&&body!=c.Literal.Body)||f.InitOwner{return fmt.Errorf("invalid checked closure shell")}
+                origin,body,sig=c.Literal,c.Literal.Body,c.Signature
+            }else if inst.InitOwner{
+                if !f.InitOwner||f.Decl!=nil||body!=nil||len(source.Info.InitOrder)==0{return fmt.Errorf("invalid checked initializer shell")}
+                sig,_=p.Types[f.Signature].Go.(*types.Signature)
+            }else{
+                if f.Decl!=inst.Decl||f.Decl==nil||f.InitOwner||
+                    (body!=nil&&body!=inst.Decl.Body){return fmt.Errorf("invalid checked function instance shell")}
+                origin,body,sig=inst.Decl,inst.Decl.Body,inst.Signature
+            }
+        }else{
+            if f.Decl==nil||f.Closure!=0||f.InitOwner{return fmt.Errorf("ordinary typed IR function lacks source declaration")}
+            obj,_:=p.Symbols[f.Symbol].Object.(*types.Func)
+            if obj==nil{return fmt.Errorf("typed IR function lacks Go binding")}
+            sig,_=obj.Type().(*types.Signature)
+            origin,body=f.Decl,f.Decl.Body
+        }
+        if sig==nil||(!f.InitOwner&&body==nil){return fmt.Errorf("typed IR function lacks checked signature or body")}
+        l:=&irASTLower{p:source,program:p,binding:b,fn:f,sig:sig,cur:f.Entry,local:make(map[IRSymbolID]bool),
             valueTypes:make(map[IRValueID]types.Type),placeTypes:make(map[IRPlaceID]types.Type),
             labels:make(map[*types.Label]IRBlockID)}
-        l.body()
+        if f.InitOwner{l.packageInitializer()}else{l.body(origin,body)}
     }
     return nil
 }
 
-func(l *irASTLower) body(){
-    d,sig:=l.fn.Decl,l.sig
+func(l *irASTLower) body(origin ast.Node,body *ast.BlockStmt){
+    sig:=l.sig
+    if len(l.fn.Results)!=sig.Results().Len(){l.bad(origin,"result slots differ from checked signature")}
     for i:=0;i<sig.Results().Len();i++{
         v:=sig.Results().At(i);s:=l.fn.Results[i]
-        if v.Name()!=""{l.addLocal(s);l.declare(s,v.Type(),d)}
+        if v.Name()!=""{l.addLocal(s);l.declare(s,v.Type(),origin)}
     }
-    // Labels identify actual checker objects, not source spelling.
-    // A nested function has its own lexical control flow.
-    ast.Inspect(d.Body,func(n ast.Node)bool{
+    ast.Inspect(body,func(n ast.Node)bool{
         if _,ok:=n.(*ast.FuncLit);ok{return false}
         if x,ok:=n.(*ast.LabeledStmt);ok{
             lab,_:=l.p.Info.Defs[x.Label].(*types.Label)
@@ -79,31 +115,68 @@ func(l *irASTLower) body(){
         }
         return true
     })
-    l.stmts(d.Body.List)
-    // Synthetic continuations after an exhaustive branch/infinite loop
-    // need a valid unreachable terminator, not a fabricated result.
+    l.stmts(body.List)
     for i:=1;i<len(l.fn.Blocks);i++{
         b:=&l.fn.Blocks[i]
         if b.Term.Kind==IRTermInvalid{
-            if sig.Results().Len()==0{b.Term=IRTerminator{Kind:IRReturn,Span:l.span(d)}} else{b.Term=IRTerminator{Kind:IRUnreachable,Span:l.span(d)}}
+            if sig.Results().Len()==0{b.Term=IRTerminator{Kind:IRReturn,Span:l.span(origin)}} else{b.Term=IRTerminator{Kind:IRUnreachable,Span:l.span(origin)}}
         }
     }
 }
 
-func(l *irASTLower) span(n ast.Node)IRSpan{return l.program.Span(l.fn.File,n)}
+// The Go checker supplies dependency-aware initializer order. Every
+// global slot already has its Go zero value before this function runs.
+// Multi-valued initializers stage values and conversions before stores.
+func(l *irASTLower) packageInitializer(){
+    order:=l.p.Info.InitOrder
+    for _,init:=range order{
+        if init==nil||init.Rhs==nil||len(init.Lhs)==0{l.bad(nil,"invalid checked package initializer")}
+        targets:=make([]types.Type,len(init.Lhs));places:=make([]IRPlaceID,len(init.Lhs))
+        for i,v:=range init.Lhs{
+            if v==nil||v.Pkg()!=l.p.Type{l.bad(init.Rhs,"package initializer lost destination identity")}
+            targets[i]=v.Type()
+            if v.Name()!="_"{places[i]=l.variablePlace(l.symbol(v,init.Rhs),v.Type(),init.Rhs)}
+        }
+        values:=l.exprList([]ast.Expr{init.Rhs},len(places),targets)
+        for i,p:=range places{if p!=0{values[i]=l.coerce(init.Rhs,values[i],targets[i])}}
+        for i,p:=range places{l.store(init.Rhs,p,values[i])}
+    }
+    l.term(order[len(order)-1].Rhs,IRTerminator{Kind:IRReturn})
+}
+
+func(l *irASTLower) span(n ast.Node)IRSpan{
+    if n!=nil{
+        s:=l.program.SpanNode(n)
+        if s.File!=0{return s}
+    }
+    return l.program.Span(l.fn.File,n)
+}
 
 func(l *irASTLower) bad(n ast.Node,reason string){
     pos:=token.NoPos;if n!=nil{pos=n.Pos()}
     panic(irLowerFailure{pos,l.program.Compiler.fs.PositionFor(pos,false),reason})
 }
+func(l *irASTLower) actual(t types.Type,n ast.Node)types.Type{
+    if t==nil||l.binding==nil{return t}
+    v,err:=l.binding.Graph.ActualType(l.fn.Instance,t)
+    if err!=nil{l.bad(n,err.Error())}
+    return v
+}
+func(l *irASTLower) goType(n ast.Expr)types.Type{return l.actual(l.p.Info.TypeOf(n),n)}
 func(l *irASTLower) typeID(t types.Type,n ast.Node)IRTypeID{
     if t==nil{l.bad(n,"expression has no checked Go type")}
-    id:=l.program.TypeID(t);if id==0{l.bad(n,"Go type cannot be interned")}
+    id:=l.program.TypeID(l.actual(t,n));if id==0{l.bad(n,"Go type cannot be interned")}
     return id
 }
 func(l *irASTLower) symbol(o types.Object,n ast.Node)IRSymbolID{
     if o==nil{l.bad(n,"missing checked object")}
-    id:=l.program.SymbolID(o);if id==0{l.bad(n,"Go object cannot be interned")}
+    var id IRSymbolID
+    if l.binding!=nil{
+        var err error
+        id,err=l.binding.LocalSymbol(l.fn.Instance,o)
+        if err!=nil{l.bad(n,err.Error())}
+    }else{id=l.program.SymbolID(o)}
+    if id==0{l.bad(n,"Go object cannot be interned")}
     return id
 }
 func(l *irASTLower) addLocal(s IRSymbolID){
@@ -117,11 +190,11 @@ func(l *irASTLower) current()*IRBlock{
 }
 func(l *irASTLower) value(t types.Type,n ast.Node)IRValueID{
     id:=l.fn.NewValue(l.typeID(t,n),l.span(n))
-    l.valueTypes[id]=t;return id
+    l.valueTypes[id]=l.actual(t,n);return id
 }
 func(l *irASTLower) makePlace(p IRPlace,t types.Type,n ast.Node)IRPlaceID{
     p.Type=l.typeID(t,n);p.Span=l.span(n)
-    id:=l.fn.NewPlace(p);l.placeTypes[id]=t;return id
+    id:=l.fn.NewPlace(p);l.placeTypes[id]=l.actual(t,n);return id
 }
 func(l *irASTLower) emit(n ast.Node,i IRInstr,ts ...types.Type)[]IRValueID{
     i.Span=l.span(n)
@@ -161,13 +234,28 @@ func(l *irASTLower) temporary(t types.Type,n ast.Node)IRPlaceID{
     l.declare(s,t,n);return l.variablePlace(s,t,n)
 }
 func(l *irASTLower) load(n ast.Node,p IRPlaceID)IRValueID{
-    return l.emit(n,IRInstr{Op:IRLoad,Places:[]IRPlaceID{p}},l.placeTypes[p])[0]
+    op:=IRLoad
+    place:=l.fn.Places[p]
+    if place.Kind==IRPlaceIndex&&place.Base!=0{
+        if t:=l.valueTypes[place.Base];t!=nil{
+            if _,ok:=t.Underlying().(*types.Map);ok{op=IRMapLookup}
+        }
+    }
+    return l.emit(n,IRInstr{Op:op,Places:[]IRPlaceID{p}},l.placeTypes[p])[0]
 }
 func(l *irASTLower) coerce(n ast.Node,v IRValueID,t types.Type)IRValueID{
-    s:=l.valueTypes[v]
+    s:=l.valueTypes[v];t=l.actual(t,n)
     if types.Identical(s,t){return v}
     if !types.AssignableTo(s,t){l.bad(n,"checked assignment conversion is not assignable")}
-    return l.emit(n,IRInstr{Op:IRConvert,Inputs:[]IRValueID{v}},t)[0]
+    op:=IRConvert
+    if irRuntimeInterface(t){op=IRBox}
+    return l.emit(n,IRInstr{Op:op,Inputs:[]IRValueID{v}},t)[0]
+}
+func irRuntimeInterface(t types.Type)bool{
+    if t==nil{return false}
+    if _,parameter:=t.(*types.TypeParam);parameter{return false}
+    i,ok:=t.Underlying().(*types.Interface)
+    return ok&&i.IsMethodSet()
 }
 func(l *irASTLower) store(n ast.Node,p IRPlaceID,v IRValueID){
     if p==0{return}
@@ -229,7 +317,7 @@ func(l *irASTLower) stmt(n ast.Stmt,label *types.Label){
     case *ast.SelectStmt:
         l.bad(x,"select needs the IR channel selection runtime")
     case *ast.TypeSwitchStmt:
-        l.bad(x,"type switch needs the IR dynamic type runtime")
+        l.typeSwitchStmt(x,label)
     default:
         l.bad(x,fmt.Sprintf("unimplemented typed statement %T",x))
     }
@@ -267,7 +355,7 @@ func(l *irASTLower) declarations(g *ast.GenDecl){
                 for i,s:=range ss{if s!=0{l.declare(s,ts[i],v)}}
                 continue
             }
-            values:=l.exprList(v.Values,len(ps))
+            values:=l.exprList(v.Values,len(ps),ts)
             for i,p:=range ps{if p!=0{values[i]=l.coerce(v,values[i],ts[i])}}
             for i,s:=range ss{
                 if s!=0{
@@ -281,11 +369,13 @@ func(l *irASTLower) declarations(g *ast.GenDecl){
     }
 }
 
-func(l *irASTLower) exprList(xs []ast.Expr,want int)[]IRValueID{
+func(l *irASTLower) exprList(xs []ast.Expr,want int,context ...[]types.Type)[]IRValueID{
     var out []IRValueID
-    for _,x:=range xs{
+    for i,x:=range xs{
         arity:=1;if len(xs)==1{arity=want}
-        out=append(out,l.expr(x,arity)...)
+        if arity==1&&len(xs)==want&&len(context)==1&&len(context[0])==want{
+            out=append(out,l.contextualValue(x,context[0][i]))
+        }else{out=append(out,l.expr(x,arity)...)}
     }
     if len(out)!=want{n:=ast.Node(nil);if len(xs)>0{n=xs[0]};l.bad(n,"checked tuple arity differs from IR assignment")}
     return out
@@ -295,9 +385,8 @@ func(l *irASTLower) assign(a *ast.AssignStmt){
     if a.Tok!=token.ASSIGN&&a.Tok!=token.DEFINE{
         if len(a.Lhs)!=1||len(a.Rhs)!=1{l.bad(a,"compound assignment arity")}
         // Capture the original place operands once. The pinned Go
-        // ordering stages RHS calls before the compound value read;
-        // a reentrant RHS may change the captured live storage.
-        p:=l.place(a.Lhs[0]);right:=l.single(a.Rhs[0]);left:=l.load(a,p)
+        // ordering stages RHS calls before the compound value read.
+        p:=l.place(a.Lhs[0]);right:=l.contextualValue(a.Rhs[0],l.placeTypes[p]);left:=l.load(a,p)
         op,ok:=map[token.Token]token.Token{
             token.ADD_ASSIGN:token.ADD,token.SUB_ASSIGN:token.SUB,token.MUL_ASSIGN:token.MUL,
             token.QUO_ASSIGN:token.QUO,token.REM_ASSIGN:token.REM,token.AND_ASSIGN:token.AND,token.OR_ASSIGN:token.OR,
@@ -327,7 +416,7 @@ func(l *irASTLower) assign(a *ast.AssignStmt){
         }
         ps[i]=l.place(left);ts[i]=l.placeTypes[ps[i]]
     }
-    values:=l.exprList(a.Rhs,len(ps))
+    values:=l.exprList(a.Rhs,len(ps),ts)
     // Complete assignment conversions before stores, too.
     for i,p:=range ps{if p!=0{values[i]=l.coerce(a,values[i],ts[i])}}
     for i,s:=range news{
@@ -343,16 +432,18 @@ func(l *irASTLower) ret(r *ast.ReturnStmt){
         for i:=0;i<n;i++{
             v:=l.sig.Results().At(i)
             if v.Name()==""{l.bad(r,"bare return without named results")}
-            values=append(values,l.load(r,l.variablePlace(l.symbol(v,r),v.Type(),r)))
+            values=append(values,l.load(r,l.variablePlace(l.fn.Results[i],v.Type(),r)))
         }
     }else{
-        values=l.exprList(r.Results,n)
+        targets:=make([]types.Type,n)
+        for i:=range targets{targets[i]=l.sig.Results().At(i).Type()}
+        values=l.exprList(r.Results,n,targets)
         for i:=range values{values[i]=l.coerce(r,values[i],l.sig.Results().At(i).Type())}
         // Named result variables receive explicit return values; this is
         // also the location a later real deferred invocation must observe.
         for i,value:=range values{
             v:=l.sig.Results().At(i)
-            if v.Name()!=""{l.store(r,l.variablePlace(l.symbol(v,r),v.Type(),r),value)}
+            if v.Name()!=""{l.store(r,l.variablePlace(l.fn.Results[i],v.Type(),r),value)}
         }
     }
     l.term(r,IRTerminator{Kind:IRReturn,Inputs:values})
@@ -409,47 +500,148 @@ func(l *irASTLower) forStmt(x *ast.ForStmt,label *types.Label){
     l.cur=done
 }
 
+func irRangeVar(x ast.Expr)bool{
+    if x==nil{return false}
+    id,_:=ast.Unparen(x).(*ast.Ident)
+    return id==nil||id.Name!="_"
+}
+func irRangeArity(x *ast.RangeStmt)int{
+    if irRangeVar(x.Value){return 2}
+    if irRangeVar(x.Key){return 1}
+    return 0
+}
 func(l *irASTLower) rangeStmt(x *ast.RangeStmt,label *types.Label){
-    t:=l.p.Info.TypeOf(x.X)
+    t:=l.goType(x.X)
     if t==nil{l.bad(x,"range expression has no checked type")}
-    b,_:=t.Underlying().(*types.Basic)
-    if b==nil||b.Info()&types.IsInteger==0{
-        l.bad(x,"this range needs the common collection/iterator runtime")
+    arity:=irRangeArity(x)
+    if b,ok:=t.Underlying().(*types.Basic);ok&&b.Info()&types.IsInteger!=0{
+        if arity>1{l.bad(x,"integer range has no second value")}
+        if b.Info()&types.IsUntyped!=0{
+            if irRangeVar(x.Key)&&x.Tok==token.ASSIGN{t=l.goType(x.Key)}
+            if basic,ok:=t.Underlying().(*types.Basic);ok&&basic.Info()&types.IsUntyped!=0{t=types.Default(t)}
+        }
+        bound:=l.coerce(x,l.single(x.X),t)
+        l.countRange(x,label,t,bound)
+        return
     }
-    if x.Value!=nil{l.bad(x,"integer range has no second value")}
-    if b.Info()&types.IsUntyped!=0{
-        if x.Key!=nil&&x.Tok==token.ASSIGN{t=l.p.Info.TypeOf(x.Key)}
-        if basic,ok:=t.Underlying().(*types.Basic);ok&&basic.Info()&types.IsUntyped!=0{t=types.Default(t)}
+    var key,value types.Type
+    var fixed *types.Array
+    switch q:=t.Underlying().(type){
+    case *types.Array:
+        fixed=q;key,value=types.Typ[types.Int],q.Elem()
+    case *types.Pointer:
+        a,_:=q.Elem().Underlying().(*types.Array)
+        if a==nil{l.bad(x,"range pointer does not point to an array")}
+        fixed=a;key,value=types.Typ[types.Int],a.Elem()
+    case *types.Slice:
+        key,value=types.Typ[types.Int],q.Elem()
+    case *types.Map:
+        key,value=q.Key(),q.Elem()
+    case *types.Basic:
+        if q.Info()&types.IsString==0{l.bad(x,"unproved basic range source")}
+        key,value=types.Typ[types.Int],types.Typ[types.Rune]
+    case *types.Chan:
+        key=q.Elem()
+    case *types.Signature:
+        l.bad(x,"function range needs the common yield/callback control runtime")
+    default:l.bad(x,"unproved checked range source type")
     }
-    bound:=l.coerce(x,l.single(x.X),t)
+    if arity==2&&value==nil{l.bad(x,"range source cannot provide a second value")}
+    // Index-only array ranges do not load array elements or dereference
+    // a possibly nil array pointer. The spec omits evaluation of the
+    // range expression when len(x) is constant (no nonconstant calls or
+    // receives); otherwise preserve the actual single evaluation.
+    if fixed!=nil&&arity<=1{
+        if !l.constantArrayLength(x.X){l.single(x.X)}
+        bound:=l.constValue(x,types.Typ[types.Int],constant.MakeInt64(fixed.Len()))
+        l.countRange(x,label,types.Typ[types.Int],bound);return
+    }
+    source:=l.single(x.X)
+    if _,slice:=t.Underlying().(*types.Slice);slice&&arity<=1{
+        bound:=l.emit(x,IRInstr{Op:IRLen,Inputs:[]IRValueID{source}},types.Typ[types.Int])[0]
+        l.countRange(x,label,types.Typ[types.Int],bound);return
+    }
+    valueID:=IRTypeID(0)
+    if value!=nil{valueID=l.typeID(value,x)}
+    stateType:=l.program.RangeStateType(l.typeID(t,x),l.typeID(key,x),valueID)
+    if stateType==0{l.bad(x,"cannot intern typed range state")}
+    state:=l.fn.NewValue(stateType,l.span(x))
+    l.emit(x,IRInstr{Op:IRRangeInit,Inputs:[]IRValueID{source},Results:[]IRValueID{state},Type:stateType,Index:arity})
+    next,body,done:=l.block(),l.block(),l.block()
+    l.current();l.jump(x,next);l.cur=next
+    results:=[]types.Type{types.Typ[types.Bool]}
+    if arity>=1{results=append(results,key)}
+    if arity==2{results=append(results,value)}
+    row:=l.emit(x,IRInstr{Op:IRRangeNext,Inputs:[]IRValueID{state},Type:stateType,Index:arity},results...)
+    l.branch(x,row[0],body,done);l.cur=body
+    l.bindRangeValues(x,row[1:])
+    l.withFrame(irLowerFrame{label:label,exit:done,next:next},func(){l.stmts(x.Body.List)})
+    l.jump(x,next);l.cur=done
+}
+func(l *irASTLower) constantArrayLength(x ast.Expr)bool{
+    constantLength:=true
+    ast.Inspect(x,func(n ast.Node)bool{
+        if !constantLength{return false}
+        if expr,ok:=n.(ast.Expr);ok{
+            tv:=l.p.Info.Types[expr]
+            if tv.IsType()||tv.Value!=nil{return false}
+        }
+        switch a:=n.(type){
+        case *ast.FuncLit:
+            // A nested body is not executed by a function literal.
+            return false
+        case *ast.UnaryExpr:
+            if a.Op==token.ARROW{constantLength=false}
+        case *ast.CallExpr:
+            if !l.p.Info.Types[a.Fun].IsType()&&l.p.Info.Types[a].Value==nil{constantLength=false}
+        }
+        return constantLength
+    })
+    return constantLength
+}
+
+func(l *irASTLower) countRange(x *ast.RangeStmt,label *types.Label,t types.Type,bound IRValueID){
     index:=l.temporary(t,x);l.store(x,index,l.constValue(x,t,constant.MakeInt64(0)))
     cond,body,post,done:=l.block(),l.block(),l.block(),l.block()
     l.current();l.jump(x,cond);l.cur=cond
     i:=l.load(x,index)
     test:=l.emit(x,IRInstr{Op:IRBinary,Token:token.LSS,Inputs:[]IRValueID{i,bound}},types.Typ[types.Bool])[0]
     l.branch(x,test,body,done);l.cur=body
-    if x.Key!=nil{
-        id,_:=ast.Unparen(x.Key).(*ast.Ident)
-        if id==nil||id.Name!="_"{
-            if x.Tok==token.DEFINE{
-                v,_:=l.p.Info.Defs[id].(*types.Var);if v==nil{l.bad(x,"unbound integer range variable")}
-                s:=l.symbol(v,x);l.addLocal(s);l.emit(x,IRInstr{Op:IRDeclare,Symbol:s,Type:l.typeID(v.Type(),x)})
-                l.store(x,l.variablePlace(s,v.Type(),x),i)
-            }else{l.store(x,l.place(x.Key),i)}
-        }
-    }
+    if irRangeArity(x)==1{l.bindRangeValues(x,[]IRValueID{i})}
     l.withFrame(irLowerFrame{label:label,exit:done,next:post},func(){l.stmts(x.Body.List)})
     l.jump(x,post);l.cur=post
     prev:=l.load(x,index)
     next:=l.emit(x,IRInstr{Op:IRBinary,Token:token.ADD,Inputs:[]IRValueID{prev,l.constValue(x,t,constant.MakeInt64(1))}},t)[0]
     l.store(x,index,next);l.jump(x,cond);l.cur=done
 }
+func(l *irASTLower) bindRangeValues(x *ast.RangeStmt,values []IRValueID){
+    lhs:=[]ast.Expr{x.Key,x.Value}
+    if len(values)!=irRangeArity(x){l.bad(x,"range row arity differs from checked destinations")}
+    places:=make([]IRPlaceID,len(values));news:=make([]IRSymbolID,len(values))
+    for i:=range values{
+        if !irRangeVar(lhs[i]){continue}
+        if x.Tok==token.DEFINE{
+            id,_:=ast.Unparen(lhs[i]).(*ast.Ident)
+            v,_:=l.p.Info.Defs[id].(*types.Var)
+            if v==nil{l.bad(x,"unbound checked range declaration")}
+            news[i]=l.symbol(v,x);places[i]=l.variablePlace(news[i],v.Type(),x)
+        }else{places[i]=l.place(lhs[i])}
+    }
+    // Assignment range destinations may contain actual address operands;
+    // stage all of them before any row store.
+    for i,p:=range places{if p!=0{values[i]=l.coerce(x,values[i],l.placeTypes[p])}}
+    for i,s:=range news{
+        if s!=0{
+            l.addLocal(s);l.emit(x,IRInstr{Op:IRDeclare,Symbol:s,Type:l.typeID(l.placeTypes[places[i]],x)})
+        }
+    }
+    for i,p:=range places{l.store(x,p,values[i])}
+}
 
 func(l *irASTLower) switchStmt(x *ast.SwitchStmt,label *types.Label){
     l.stmt(x.Init,nil)
     tag:=IRValueID(0)
     if x.Tag==nil{tag=l.constValue(x,types.Typ[types.Bool],constant.MakeBool(true))}else{tag=l.single(x.Tag)}
-    tagType:=l.valueTypes[tag]
     done:=l.block()
     var cases []*ast.CaseClause;var bodies []IRBlockID
     miss:=done
@@ -460,8 +652,19 @@ func(l *irASTLower) switchStmt(x *ast.SwitchStmt,label *types.Label){
     }
     for i,c:=range cases{
         for _,candidate:=range c.List{
-            value:=l.coerce(candidate,l.single(candidate),tagType)
-            eq:=l.emit(candidate,IRInstr{Op:IRBinary,Token:token.EQL,Inputs:[]IRValueID{tag,value}},types.Typ[types.Bool])[0]
+            var eq IRValueID
+            if l.nilLiteral(candidate){eq=l.emit(candidate,IRInstr{Op:IRIsNil,Token:token.EQL,Inputs:[]IRValueID{tag}},types.Typ[types.Bool])[0]
+            }else{
+                // An expression switch compares each evaluated case to a
+                // single captured tag using the same Go equality rules as
+                // ==. Either side, not necessarily the case, can require
+                // boxing into the other operand's interface type.
+                value:=l.single(candidate)
+                var tagNode ast.Node=x.Tag
+                if x.Tag==nil{tagNode=x}
+                a,b:=l.equalityOperands(tagNode,candidate,tag,value)
+                eq=l.emit(candidate,IRInstr{Op:IRBinary,Token:token.EQL,Inputs:[]IRValueID{a,b}},types.Typ[types.Bool])[0]
+            }
             probe:=l.block();l.branch(candidate,eq,bodies[i],probe);l.cur=probe
         }
     }
@@ -475,13 +678,131 @@ func(l *irASTLower) switchStmt(x *ast.SwitchStmt,label *types.Label){
     l.cur=done
 }
 
+// Type-switch probes evaluate the interface value once. Each original
+// clause's implicit Go variable receives its own checked type: a single
+// non-nil type narrows it; multiple/default/nil preserve the interface.
+func(l *irASTLower) typeSwitchStmt(x *ast.TypeSwitchStmt,label *types.Label){
+    l.stmt(x.Init,nil)
+    var assertion *ast.TypeAssertExpr
+    bound:=false
+    switch g:=x.Assign.(type){
+    case *ast.ExprStmt:
+        assertion,_=ast.Unparen(g.X).(*ast.TypeAssertExpr)
+    case *ast.AssignStmt:
+        if g.Tok!=token.DEFINE||len(g.Lhs)!=1||len(g.Rhs)!=1{l.bad(g,"unproved type-switch guard assignment")}
+        id,_:=ast.Unparen(g.Lhs[0]).(*ast.Ident)
+        if id==nil{l.bad(g,"unbound type-switch guard")}
+        assertion,_=ast.Unparen(g.Rhs[0]).(*ast.TypeAssertExpr)
+        bound=true
+    default:l.bad(x,"unproved type-switch guard")
+    }
+    if assertion==nil||assertion.Type!=nil{l.bad(x,"unproved checked type-switch expression")}
+    value:=l.single(assertion.X);originalType:=l.valueTypes[value]
+    if !irRuntimeInterface(originalType){l.bad(assertion,"type switch requires a runtime interface")}
+    done:=l.block();miss:=done
+    var cases []*ast.CaseClause;var bodies []IRBlockID
+    for _,stmt:=range x.Body.List{
+        c,ok:=stmt.(*ast.CaseClause);if !ok{l.bad(stmt,"unproved type-switch clause")}
+        target:=l.block();cases=append(cases,c);bodies=append(bodies,target)
+        if len(c.List)==0{miss=target}
+    }
+    narrowed:=map[*ast.CaseClause]IRValueID{}
+    for i,c:=range cases{
+        for _,candidate:=range c.List{
+            probe:=l.block()
+            var matches IRValueID
+            // In a type-switch list the predeclared nil is not a TypeName.
+            id,_:=ast.Unparen(candidate).(*ast.Ident)
+            if id!=nil&&l.p.Info.Uses[id]==types.Universe.Lookup("nil"){
+                matches=l.emit(candidate,IRInstr{Op:IRIsNil,Token:token.EQL,Inputs:[]IRValueID{value}},types.Typ[types.Bool])[0]
+            }else{
+                tv:=l.p.Info.Types[ast.Unparen(candidate)]
+                if !tv.IsType()||tv.Type==nil{l.bad(candidate,"unproved type-switch case type")}
+                pair:=l.emit(candidate,IRInstr{Op:IRTypeAssert,Inputs:[]IRValueID{value},Type:l.typeID(tv.Type,candidate)},tv.Type,types.Typ[types.Bool])
+                matches=pair[1]
+                if len(c.List)==1{narrowed[c]=pair[0]}
+            }
+            l.branch(candidate,matches,bodies[i],probe);l.cur=probe
+        }
+    }
+    l.current();l.jump(x,miss)
+    for i,c:=range cases{
+        l.cur=bodies[i]
+        if bound{
+            v,_:=l.p.Info.Implicits[c].(*types.Var)
+            if v==nil{l.bad(c,"missing checked case-local type-switch variable")}
+            if v.Name()!="_"{
+                s:=l.symbol(v,c);l.addLocal(s)
+                l.emit(c,IRInstr{Op:IRDeclare,Symbol:s,Type:l.typeID(v.Type(),c)})
+                selected:=narrowed[c];if selected==0{selected=value}
+                l.store(c,l.variablePlace(s,v.Type(),c),selected)
+            }
+        }
+        l.withFrame(irLowerFrame{label:label,exit:done},func(){l.stmts(c.Body)})
+        l.jump(c,done)
+    }
+    l.cur=done
+}
+
+func(l *irASTLower) nilLiteral(n ast.Expr)bool{
+    if n==nil{return false}
+    id,_:=ast.Unparen(n).(*ast.Ident)
+    return id!=nil&&l.p.Info.Uses[id]==types.Universe.Lookup("nil")
+}
+func(l *irASTLower) contextualValue(n ast.Expr,t types.Type)IRValueID{
+    if !l.nilLiteral(n){return l.single(n)}
+    t=l.actual(t,n)
+    if t==nil||irIsUntyped(t)||!types.AssignableTo(types.Typ[types.UntypedNil],t){l.bad(n,"nil needs a checked nil-able operand type")}
+    // A literal nil in a known type context is the actual typed zero.
+    // A typed-nil concrete pointer subsequently boxed into an interface
+    // remains a distinct, non-nil interface value.
+    return l.emit(n,IRInstr{Op:IRZero},t)[0]
+}
+func irIsUntyped(t types.Type)bool{
+    if t==nil{return false}
+    b,_:=t.Underlying().(*types.Basic)
+    return b!=nil&&b.Info()&types.IsUntyped!=0
+}
+func(l *irASTLower) contextualBinary(x *ast.BinaryExpr,a,b IRValueID)(IRValueID,IRValueID){
+    left:=l.valueTypes[a]
+    if x.Op==token.SHL||x.Op==token.SHR{
+        t:=l.goType(x)
+        if irIsUntyped(left)&&!irIsUntyped(t)&&types.AssignableTo(left,t){a=l.coerce(x.X,a,t)}
+        return a,b
+    }
+    if x.Op==token.EQL||x.Op==token.NEQ{return l.equalityOperands(x.X,x.Y,a,b)}
+    return l.contextualPair(x.X,x.Y,a,b)
+}
+func(l *irASTLower) contextualPair(leftNode,rightNode ast.Node,a,b IRValueID)(IRValueID,IRValueID){
+    left,right:=l.valueTypes[a],l.valueTypes[b]
+    if irIsUntyped(left)&&!irIsUntyped(right)&&types.AssignableTo(left,right){
+        target:=right
+        if irRuntimeInterface(target){target=types.Default(left)}
+        a=l.coerce(leftNode,a,target)
+    }else if irIsUntyped(right)&&!irIsUntyped(left)&&types.AssignableTo(right,left){
+        target:=left
+        if irRuntimeInterface(target){target=types.Default(right)}
+        b=l.coerce(rightNode,b,target)
+    }
+    return a,b
+}
+func(l *irASTLower) equalityOperands(leftNode,rightNode ast.Node,a,b IRValueID)(IRValueID,IRValueID){
+    a,b=l.contextualPair(leftNode,rightNode,a,b)
+    left,right:=l.valueTypes[a],l.valueTypes[b]
+    if irRuntimeInterface(left)&&types.AssignableTo(right,left){
+        b=l.coerce(rightNode,b,left)
+    }else if irRuntimeInterface(right)&&types.AssignableTo(left,right){
+        a=l.coerce(leftNode,a,right)
+    }
+    return a,b
+}
 func(l *irASTLower) single(n ast.Expr)IRValueID{
     values:=l.expr(n,1)
     if len(values)!=1{l.bad(n,"expression does not have one checked value")}
     return values[0]
 }
 func(l *irASTLower) resultTypes(n ast.Expr)[]types.Type{
-    t:=l.p.Info.TypeOf(n)
+    t:=l.goType(n)
     if t==nil{return nil}
     if tuple,ok:=t.(*types.Tuple);ok{
         out:=make([]types.Type,tuple.Len())
@@ -499,6 +820,11 @@ func(l *irASTLower) expr(n ast.Expr,want int)[]IRValueID{
     if known&&tv.Value!=nil{
         return []IRValueID{l.constValue(n,tv.Type,tv.Value)}
     }
+    if l.binding!=nil{
+        if ref,ok:=l.binding.Graph.Resolve(l.fn.Instance,n);ok&&ref.Kind!=typedIRIndirectFunction{
+            return []IRValueID{l.callableValue(n,ref)}
+        }
+    }
     switch x:=n.(type){
     case *ast.Ident:
         switch o:=info.Uses[x].(type){
@@ -506,33 +832,46 @@ func(l *irASTLower) expr(n ast.Expr,want int)[]IRValueID{
             return []IRValueID{l.load(x,l.place(x))}
         case *types.Func:
             if _,ok:=info.Instances[x];ok{l.bad(x,"generic function value needs the common typed instance descriptor")}
-            return []IRValueID{l.emit(x,IRInstr{Op:IRFuncRef,Symbol:l.symbol(o,x)},info.TypeOf(x))[0]}
+            return []IRValueID{l.emit(x,IRInstr{Op:IRFuncRef,Symbol:l.symbol(o,x)},l.goType(x))[0]}
         case *types.Nil:
-            return []IRValueID{l.emit(x,IRInstr{Op:IRZero},info.TypeOf(x))[0]}
+            return []IRValueID{l.contextualValue(x,l.goType(x))}
         case *types.Const:
-            return []IRValueID{l.constValue(x,info.TypeOf(x),o.Val())}
+            return []IRValueID{l.constValue(x,l.goType(x),o.Val())}
         }
         l.bad(x,"identifier has no runtime value")
     case *ast.BinaryExpr:
         if x.Op==token.LAND||x.Op==token.LOR{return []IRValueID{l.shortCircuit(x)}}
+        if x.Op==token.EQL||x.Op==token.NEQ{
+            if l.nilLiteral(x.X){return l.emit(x,IRInstr{Op:IRIsNil,Token:x.Op,Inputs:[]IRValueID{l.single(x.Y)}},types.Typ[types.Bool])}
+            if l.nilLiteral(x.Y){return l.emit(x,IRInstr{Op:IRIsNil,Token:x.Op,Inputs:[]IRValueID{l.single(x.X)}},types.Typ[types.Bool])}
+        }
         a:=l.single(x.X);b:=l.single(x.Y)
         a,b=l.contextualBinary(x,a,b)
-        return l.emit(x,IRInstr{Op:IRBinary,Token:x.Op,Inputs:[]IRValueID{a,b}},info.TypeOf(x))
+        return l.emit(x,IRInstr{Op:IRBinary,Token:x.Op,Inputs:[]IRValueID{a,b}},l.goType(x))
     case *ast.UnaryExpr:
         switch x.Op{
         case token.AND:
+            if literal,ok:=ast.Unparen(x.X).(*ast.CompositeLit);ok{
+                return l.composite(literal,l.goType(x),x)
+            }
             p:=l.place(x.X)
-            return l.emit(x,IRInstr{Op:IRAddress,Places:[]IRPlaceID{p}},info.TypeOf(x))
+            return l.emit(x,IRInstr{Op:IRAddress,Places:[]IRPlaceID{p}},l.goType(x))
         case token.ARROW:
             l.bad(x,"channel receive needs the common channel runtime")
         default:
             v:=l.single(x.X)
-            return l.emit(x,IRInstr{Op:IRUnary,Token:x.Op,Inputs:[]IRValueID{v}},info.TypeOf(x))
+            return l.emit(x,IRInstr{Op:IRUnary,Token:x.Op,Inputs:[]IRValueID{v}},l.goType(x))
         }
     case *ast.StarExpr:
         return []IRValueID{l.load(x,l.place(x))}
     case *ast.SelectorExpr:
         if s:=info.Selections[x];s!=nil{
+            if s.Kind()==types.MethodVal&&irRuntimeInterface(s.Recv()){
+                fn,_:=s.Obj().(*types.Func)
+                if fn==nil{l.bad(x,"unbound interface method value")}
+                receiver:=l.single(x.X)
+                return l.emit(x,IRInstr{Op:IRMethodRef,Symbol:l.symbol(fn,x),Inputs:[]IRValueID{receiver}},l.goType(x))
+            }
             if s.Kind()!=types.FieldVal{l.bad(x,"method value needs the common callable descriptor")}
             return []IRValueID{l.load(x,l.place(x))}
         }
@@ -541,9 +880,9 @@ func(l *irASTLower) expr(n ast.Expr,want int)[]IRValueID{
             return []IRValueID{l.load(x,l.place(x))}
         case *types.Func:
             if _,ok:=info.Instances[x.Sel];ok{l.bad(x,"generic function value needs the common typed instance descriptor")}
-            return l.emit(x,IRInstr{Op:IRFuncRef,Symbol:l.symbol(o,x)},info.TypeOf(x))
+            return l.emit(x,IRInstr{Op:IRFuncRef,Symbol:l.symbol(o,x)},l.goType(x))
         case *types.Const:
-            return []IRValueID{l.constValue(x,info.TypeOf(x),o.Val())}
+            return []IRValueID{l.constValue(x,l.goType(x),o.Val())}
         }
         l.bad(x,"unbound qualified runtime selector")
     case *ast.IndexExpr:
@@ -552,8 +891,9 @@ func(l *irASTLower) expr(n ast.Expr,want int)[]IRValueID{
             l.bad(x,"generic instance needs the common typed instance descriptor")
         }
         p:=l.place(x)
-        if _,ok:=info.TypeOf(x.X).Underlying().(*types.Map);ok&&want==2{
-            return l.emit(x,IRInstr{Op:IRLoad,Places:[]IRPlaceID{p}},l.placeTypes[p],types.Typ[types.Bool])
+        if _,ok:=l.goType(x.X).Underlying().(*types.Map);ok{
+            if want==2{return l.emit(x,IRInstr{Op:IRMapLookup,Places:[]IRPlaceID{p}},l.placeTypes[p],types.Typ[types.Bool])}
+            return l.emit(x,IRInstr{Op:IRMapLookup,Places:[]IRPlaceID{p}},l.placeTypes[p])
         }
         return []IRValueID{l.load(x,p)}
     case *ast.IndexListExpr:
@@ -564,13 +904,13 @@ func(l *irASTLower) expr(n ast.Expr,want int)[]IRValueID{
     case *ast.CallExpr:
         return l.call(x,want)
     case *ast.CompositeLit:
-        l.bad(x,"composite literal needs the common aggregate runtime")
+        return l.composite(x,l.goType(x),x)
     case *ast.SliceExpr:
-        l.bad(x,"slice expression needs the common slice/runtime operations")
+        return l.sliceView(x)
     case *ast.TypeAssertExpr:
         if x.Type==nil{l.bad(x,"type-switch assertion is not a standalone value")}
-        t:=info.TypeOf(x.Type);v:=l.single(x.X)
-        if want==2{return l.emit(x,IRInstr{Op:IRTypeAssert,Inputs:[]IRValueID{v}},t,types.Typ[types.Bool])}
+        t:=l.goType(x.Type);v:=l.single(x.X)
+        if want==2{return l.emit(x,IRInstr{Op:IRTypeAssert,Inputs:[]IRValueID{v},Type:l.typeID(t,x)},t,types.Typ[types.Bool])}
         return l.emit(x,IRInstr{Op:IRTypeAssert,Inputs:[]IRValueID{v}},t)
     case *ast.FuncLit:
         l.bad(x,"function literal needs the common closure/capture descriptor")
@@ -591,30 +931,8 @@ func(l *irASTLower) instanceFunction(n ast.Expr)*types.Func{
     fn,_:=l.p.Info.Uses[id].(*types.Func)
     return fn
 }
-func irIsUntyped(t types.Type)bool{
-    if t==nil{return false}
-    b,_:=t.Underlying().(*types.Basic)
-    return b!=nil&&b.Info()&types.IsUntyped!=0
-}
-func(l *irASTLower) contextualBinary(x *ast.BinaryExpr,a,b IRValueID)(IRValueID,IRValueID){
-    left,right:=l.valueTypes[a],l.valueTypes[b]
-    if x.Op==token.SHL||x.Op==token.SHR{
-        // A Go shift count has its own integer type. The left value's
-        // type is determined by the surrounding expression, not the count.
-        t:=l.p.Info.TypeOf(x)
-        if irIsUntyped(left)&&!irIsUntyped(t)&&types.AssignableTo(left,t){a=l.coerce(x.X,a,t)}
-        return a,b
-    }
-    if irIsUntyped(left)&&!irIsUntyped(right)&&types.AssignableTo(left,right){
-        a=l.coerce(x.X,a,right)
-    }else if irIsUntyped(right)&&!irIsUntyped(left)&&types.AssignableTo(right,left){
-        b=l.coerce(x.Y,b,left)
-    }
-    return a,b
-}
-
 func(l *irASTLower) shortCircuit(x *ast.BinaryExpr)IRValueID{
-    t:=l.p.Info.TypeOf(x)
+    t:=l.goType(x)
     left:=l.single(x.X)
     target:=l.temporary(t,x)
     rhs,skip,done:=l.block(),l.block(),l.block()
@@ -627,7 +945,11 @@ func(l *irASTLower) shortCircuit(x *ast.BinaryExpr)IRValueID{
 func(l *irASTLower) call(n *ast.CallExpr,want int)[]IRValueID{
     if tv:=l.p.Info.Types[n.Fun];tv.IsType(){
         if len(n.Args)!=1||n.Ellipsis.IsValid(){l.bad(n,"conversion arity")}
-        return l.emit(n,IRInstr{Op:IRConvert,Inputs:[]IRValueID{l.single(n.Args[0])}},l.p.Info.TypeOf(n))
+        t:=l.goType(n)
+        if l.nilLiteral(n.Args[0]){return []IRValueID{l.contextualValue(n.Args[0],t)}}
+        op:=IRConvert
+        if irRuntimeInterface(t){op=IRBox}
+        return l.emit(n,IRInstr{Op:op,Inputs:[]IRValueID{l.single(n.Args[0])}},t)
     }
     return l.invoke(n,want,IRCall)
 }
@@ -637,37 +959,60 @@ func(l *irASTLower) call(n *ast.CallExpr,want int)[]IRValueID{
 // delayed by the backend's unwind runtime, never by replaying the AST.
 func(l *irASTLower) invoke(n *ast.CallExpr,want int,op IROp)[]IRValueID{
     info:=l.p.Info
-    if n.Ellipsis.IsValid(){l.bad(n,"variadic spread needs the common spread representation")}
     var direct types.Object
+    var interfaceSelection *types.Selection
+    var interfaceExpr *ast.SelectorExpr
     switch x:=ast.Unparen(n.Fun).(type){
     case *ast.Ident:direct=info.Uses[x]
     case *ast.SelectorExpr:
-        if info.Selections[x]==nil{direct=info.Uses[x.Sel]}
+        if selected:=info.Selections[x];selected==nil{direct=info.Uses[x.Sel]
+        }else if selected.Kind()!=types.FieldVal&&irRuntimeInterface(selected.Recv()){
+            interfaceSelection,interfaceExpr=selected,x
+        }
     }
-    if f:=l.instanceFunction(n.Fun);f!=nil{l.bad(n,"generic call needs the common instance descriptor")}
     if b,ok:=direct.(*types.Builtin);ok{
         return l.builtin(n,b,want,op)
     }
-    functionType:=info.TypeOf(n.Fun)
+    if l.binding!=nil{
+        if ref,ok:=l.binding.Graph.Resolve(l.fn.Instance,n.Fun);ok{return l.invokeResolved(n,want,op,ref)}
+    }
+    if f:=l.instanceFunction(n.Fun);f!=nil{l.bad(n,"generic call needs the common instance descriptor")}
+    functionType:=l.goType(n.Fun)
     if functionType==nil{l.bad(n,"call has no checked function type")}
     sig,_:=functionType.Underlying().(*types.Signature)
     if sig==nil{l.bad(n,"call has no checked Go signature")}
     var symbol IRSymbolID
-    var callee IRValueID
-    if f,ok:=direct.(*types.Func);ok{
+    var callee,receiver IRValueID
+    if interfaceSelection!=nil{
+        fn,_:=interfaceSelection.Obj().(*types.Func)
+        if fn==nil{l.bad(n,"unbound checked interface method")}
+        switch interfaceSelection.Kind(){
+        case types.MethodVal:
+            receiver=l.single(interfaceExpr.X)
+            if op==IRDefer{
+                callee=l.emit(interfaceExpr,IRInstr{Op:IRMethodRef,Symbol:l.symbol(fn,n.Fun),Inputs:[]IRValueID{receiver}},functionType)[0]
+                receiver=0
+            }else{symbol=l.symbol(fn,n.Fun);op=IRCallInterface}
+        case types.MethodExpr:
+            if op==IRDefer{l.bad(n,"deferred interface method expression needs the callable descriptor")}
+            symbol=l.symbol(fn,n.Fun);op=IRCallInterface
+        default:l.bad(n,"unproved interface selection")
+        }
+    }else if f,ok:=direct.(*types.Func);ok{
         symbol=l.symbol(f,n.Fun)
     }else{callee=l.single(n.Fun)}
     var args []IRValueID
-    for _,a:=range n.Args{
+    for i,a:=range n.Args{
         if len(n.Args)==1{
-            if tuple,ok:=info.TypeOf(a).(*types.Tuple);ok{
+            if tuple,ok:=l.goType(a).(*types.Tuple);ok{
                 args=append(args,l.expr(a,tuple.Len())...);continue
             }
         }
-        args=append(args,l.single(a))
+        args=append(args,l.contextualValue(a,irCallParameter(sig,i,n.Ellipsis.IsValid())))
     }
     if (!sig.Variadic()&&len(args)!=sig.Params().Len())||
-        (sig.Variadic()&&len(args)<sig.Params().Len()-1){
+        (sig.Variadic()&&len(args)<sig.Params().Len()-1)||
+        (n.Ellipsis.IsValid()&&(!sig.Variadic()||len(args)!=sig.Params().Len())){
         l.bad(n,"IR argument arity differs from checked signature")
     }
     // The exact original Go parameter types choose implicit assignment
@@ -676,34 +1021,82 @@ func(l *irASTLower) invoke(n *ast.CallExpr,want int,op IROp)[]IRValueID{
         k:=i
         if sig.Variadic()&&i>=sig.Params().Len()-1{k=sig.Params().Len()-1}
         t:=sig.Params().At(k).Type()
-        if sig.Variadic()&&k==sig.Params().Len()-1{t=t.Underlying().(*types.Slice).Elem()}
+        if sig.Variadic()&&k==sig.Params().Len()-1&&!n.Ellipsis.IsValid(){t=t.Underlying().(*types.Slice).Elem()}
         args[i]=l.coerce(n,v,t)
     }
+    if receiver!=0{args=append([]IRValueID{receiver},args...)}
     var results []types.Type
     if want!=0&&op!=IRDefer{results=l.resultTypes(n)}
-    return l.emit(n,IRInstr{Op:op,Symbol:symbol,Callee:callee,Inputs:args,Type:l.typeID(sig,n)},results...)
+    return l.emit(n,IRInstr{Op:op,Symbol:symbol,Callee:callee,Inputs:args,Type:l.typeID(sig,n),Ellipsis:n.Ellipsis.IsValid()},results...)
 }
 
+func irCallParameter(sig *types.Signature,i int,spread bool)types.Type{
+    if sig==nil||sig.Params().Len()==0||i<0{return nil}
+    k:=i
+    if sig.Variadic()&&i>=sig.Params().Len()-1{k=sig.Params().Len()-1}
+    if k>=sig.Params().Len(){return nil}
+    t:=sig.Params().At(k).Type()
+    if sig.Variadic()&&k==sig.Params().Len()-1&&!spread{return t.Underlying().(*types.Slice).Elem()}
+    return t
+}
 func(l *irASTLower) builtin(n *ast.CallExpr,b *types.Builtin,want int,op IROp)[]IRValueID{
     if b==nil||b!=types.Universe.Lookup(b.Name()){l.bad(n,"unproved builtin object")}
+    spread:=n.Ellipsis.IsValid()
+    if spread&&b.Name()!="append"{l.bad(n,"unproved builtin spread")}
     var args []IRValueID
     // make/new carry their checked result type, not a runtime evaluation
     // of the syntactic type operand. Their source argument order is kept.
     first:=0
     if b.Name()=="make"||b.Name()=="new"{first=1}
     if len(n.Args)<first{l.bad(n,"builtin type operand missing")}
-    for _,a:=range n.Args[first:]{
+    // Go 1.26 new can also take a value expression; that form must
+    // evaluate the initializer and allocate the initialized value.
+    // The current IRNew only implements the type/zero-value form.
+    if b.Name()=="new"{
+        if len(n.Args)!=1{l.bad(n,"new requires one checked operand")}
+        if !l.p.Info.Types[ast.Unparen(n.Args[0])].IsType(){
+            l.bad(n.Args[0],"new with a value initializer is not yet lowered")
+        }
+    }
+    for i,a:=range n.Args[first:]{
         // The Go checker permits print/println(f()) when f returns
-        // multiple values. Evaluate the sole tuple once and forward
-        // the actual values exactly as an ordinary multi-result call.
+        // multiple values. Evaluate the sole concrete tuple once and
+        // forward exactly those actual values, before any deferred
+        // scheduling or normal invocation.
         if len(n.Args)==1&&(b.Name()=="print"||b.Name()=="println"){
-            if tuple,ok:=l.p.Info.TypeOf(a).(*types.Tuple);ok{
+            if tuple,ok:=l.goType(a).(*types.Tuple);ok{
                 values:=l.expr(a,tuple.Len())
                 if len(values)!=tuple.Len(){l.bad(a,"checked print tuple arity changed")}
                 args=append(args,values...);continue
             }
         }
-        args=append(args,l.single(a))
+        var target types.Type
+        switch b.Name(){
+        case "append":
+            if i>0{
+                target=l.goType(n.Args[0])
+                if !spread{if sl,ok:=target.Underlying().(*types.Slice);ok{target=sl.Elem()}}
+            }
+        case "delete":
+            if i==1{if m,ok:=l.goType(n.Args[0]).Underlying().(*types.Map);ok{target=m.Key()}}
+        case "copy":
+            if i==1{target=l.goType(n.Args[0])}
+        case "panic":
+            target=types.Universe.Lookup("any").Type()
+        }
+        args=append(args,l.contextualValue(a,target))
+    }
+    if b.Name()=="delete"{
+        if len(args)!=2{l.bad(n,"delete expects a map and key")}
+        m,_:=l.valueTypes[args[0]].Underlying().(*types.Map)
+        if m==nil{l.bad(n,"delete operand lacks checked map type")}
+        args[1]=l.coerce(n,args[1],m.Key())
+    }
+    if b.Name()=="append"&&!spread{
+        if len(args)==0{l.bad(n,"append needs a slice")}
+        slice,_:=l.valueTypes[args[0]].Underlying().(*types.Slice)
+        if slice==nil{l.bad(n,"append operand lacks checked slice type")}
+        for i:=1;i<len(args);i++{args[i]=l.coerce(n,args[i],slice.Elem())}
     }
     if op==IRCall{
         switch b.Name(){
@@ -713,19 +1106,140 @@ func(l *irASTLower) builtin(n *ast.CallExpr,b *types.Builtin,want int,op IROp)[]
         case "new":op=IRNew
         case "append":op=IRAppend
         case "copy":op=IRCopy
+        case "delete":op=IRDelete
+        case "clear":op=IRClear
         }
     }
     var results []types.Type
     if want!=0&&op!=IRDefer{results=l.resultTypes(n)}
     t:=IRTypeID(0)
-    if typ:=l.p.Info.TypeOf(n);typ!=nil{t=l.typeID(typ,n)}
-    return l.emit(n,IRInstr{Op:op,Symbol:l.symbol(b,n.Fun),Inputs:args,Type:t},results...)
+    if typ:=l.goType(n);typ!=nil{t=l.typeID(typ,n)}
+    return l.emit(n,IRInstr{Op:op,Symbol:l.symbol(b,n.Fun),Inputs:args,Type:t,Spread:spread},results...)
+}
+
+// Aggregate literals retain the original expression order. Positional
+// metadata identifies the checked element/field slot, never a second
+// evaluation of its source key. Map keys remain real evaluated inputs.
+func(l *irASTLower) composite(x *ast.CompositeLit,result types.Type,n ast.Node)[]IRValueID{
+    if result==nil{l.bad(x,"literal lacks checked result type")}
+    actual:=result
+    if pointer,ok:=actual.Underlying().(*types.Pointer);ok{actual=pointer.Elem()}
+    var values []IRValueID
+    var keys [][]int
+    length:=0
+    switch t:=actual.Underlying().(type){
+    case *types.Struct:
+        for position,el:=range x.Elts{
+            index:=position;value:=el
+            if kv,ok:=el.(*ast.KeyValueExpr);ok{
+                key,_:=ast.Unparen(kv.Key).(*ast.Ident)
+                if key==nil{l.bad(kv.Key,"unbound struct literal key")}
+                index=l.compositeFieldIndex(x,key,t)
+                value=kv.Value
+            }
+            if index<0||index>=t.NumFields(){l.bad(el,"invalid checked struct literal index")}
+            v:=l.coerce(value,l.contextualValue(value,t.Field(index).Type()),t.Field(index).Type())
+            keys=append(keys,[]int{index});values=append(values,v)
+        }
+    case *types.Array:
+        values,keys,length=l.sequenceLiteral(x,t.Elem())
+        if int64(length)>t.Len(){l.bad(x,"array literal exceeds checked length")}
+        // Array length is part of its checked Go type.
+    case *types.Slice:
+        values,keys,length=l.sequenceLiteral(x,t.Elem())
+    case *types.Map:
+        for _,el:=range x.Elts{
+            kv,ok:=el.(*ast.KeyValueExpr);if !ok{l.bad(el,"unbound map literal entry")}
+            k:=l.coerce(kv.Key,l.contextualValue(kv.Key,t.Key()),t.Key())
+            v:=l.coerce(kv.Value,l.contextualValue(kv.Value,t.Elem()),t.Elem())
+            values=append(values,k,v)
+        }
+    default:l.bad(x,"unproved Go composite literal type")
+    }
+    return l.emit(n,IRInstr{Op:IRComposite,Inputs:values,CompositeKeys:keys,Index:length},result)
+}
+
+// A keyed literal is bound to the Go checker's original field object.
+// Substitution can create fresh field objects for the concrete struct,
+// especially when an anonymous generic struct is reconstructed. Keep the
+// original checked ordinal and verify its concrete declaration and type.
+func(l *irASTLower) compositeFieldIndex(literal *ast.CompositeLit,key *ast.Ident,actual *types.Struct)int{
+    field,_:=l.p.Info.Uses[key].(*types.Var)
+    if field==nil||!field.IsField(){l.bad(key,"struct literal key has no checked field identity")}
+    // Use the canonical checked identity when the concrete field retains
+    // it, including checker-instantiated fields with an Origin.
+    for i:=0;i<actual.NumFields();i++{
+        f:=actual.Field(i)
+        if f==field||f.Origin()==field.Origin(){return i}
+    }
+    original:=l.p.Info.TypeOf(literal)
+    if original==nil{l.bad(key,"struct literal has no checked source type")}
+    if pointer,ok:=original.Underlying().(*types.Pointer);ok{original=pointer.Elem()}
+    template,_:=original.Underlying().(*types.Struct)
+    if template==nil||template.NumFields()!=actual.NumFields(){l.bad(key,"struct literal lost its original field layout")}
+    for i:=0;i<template.NumFields();i++{
+        source:=template.Field(i)
+        if source!=field&&source.Origin()!=field.Origin(){continue}
+        selected:=actual.Field(i)
+        if types.Id(source.Pkg(),source.Name())!=types.Id(selected.Pkg(),selected.Name())||
+            source.Embedded()!=selected.Embedded()||template.Tag(i)!=actual.Tag(i)||
+            !types.Identical(l.actual(source.Type(),key),selected.Type()){
+            l.bad(key,"struct literal field differs after checked specialization")
+        }
+        return i
+    }
+    l.bad(key,"struct literal key not in original checked field layout")
+    return -1
+}
+
+func(l *irASTLower) sequenceLiteral(x *ast.CompositeLit,elem types.Type)(values []IRValueID,keys [][]int,length int){
+    next:=int64(0)
+    for _,el:=range x.Elts{
+        value:=el
+        index:=next
+        if kv,ok:=el.(*ast.KeyValueExpr);ok{
+            c:=l.p.Info.Types[ast.Unparen(kv.Key)].Value
+            if c==nil{l.bad(kv.Key,"sequence literal index is not a checked constant")}
+            var exact bool
+            index,exact=constant.Int64Val(c)
+            if !exact||index<0||index==int64(^uint64(0)>>1)||int64(int(index))!=index{
+                l.bad(kv.Key,"sequence literal index is not representable")
+            }
+            value=kv.Value
+        }
+        v:=l.coerce(value,l.contextualValue(value,elem),elem)
+        values=append(values,v);keys=append(keys,[]int{int(index)})
+        next=index+1
+        if int64(length)<next{length=int(next)}
+    }
+    return values,keys,length
+}
+
+func(l *irASTLower) sliceView(x *ast.SliceExpr)[]IRValueID{
+    t:=l.goType(x.X)
+    if t==nil{l.bad(x,"slice base lacks checked type")}
+    var places []IRPlaceID
+    var args []IRValueID
+    // Addressable arrays contribute their real backing place, not a
+    // copy of the aggregate value. Slice/string values and array pointers
+    // contribute an already sampled descriptor/pointer.
+    if _,ok:=t.Underlying().(*types.Array);ok&&l.p.Info.Types[x.X].Addressable(){
+        places=append(places,l.place(x.X))
+    }else{args=append(args,l.single(x.X))}
+    var mask uint8
+    for i,bound:=range []ast.Expr{x.Low,x.High,x.Max}{
+        if bound==nil{continue}
+        mask|=1<<uint(i)
+        args=append(args,l.single(bound))
+    }
+    if x.Slice3!=(mask&4!=0){l.bad(x,"unproved checked full slice bound")}
+    return l.emit(x,IRInstr{Op:IRSliceView,Inputs:args,Places:places,BoundMask:mask},l.goType(x))
 }
 
 func(l *irASTLower) place(n ast.Expr)IRPlaceID{
     x:=ast.Unparen(n)
     info:=l.p.Info
-    t:=info.TypeOf(x)
+    t:=l.goType(x)
     switch a:=x.(type){
     case *ast.Ident:
         if a.Name=="_"{l.bad(a,"blank identifier has no addressable place")}
@@ -743,7 +1257,7 @@ func(l *irASTLower) place(n ast.Expr)IRPlaceID{
         }
         return l.fieldPlace(a)
     case *ast.IndexExpr:
-        baseType:=info.TypeOf(a.X)
+        baseType:=l.goType(a.X)
         if baseType==nil{l.bad(a,"index base has no checked type")}
         var parent IRPlaceID
         var base IRValueID
@@ -762,7 +1276,9 @@ func(l *irASTLower) place(n ast.Expr)IRPlaceID{
         default:
             l.bad(a,"unproved Go index base")
         }
-        index:=l.single(a.Index)
+        var index IRValueID
+        if m,ok:=baseType.Underlying().(*types.Map);ok{index=l.coerce(a.Index,l.contextualValue(a.Index,m.Key()),m.Key())
+        }else{index=l.single(a.Index)}
         return l.makePlace(IRPlace{Kind:kind,Base:base,Parent:parent,Index:index},t,a)
     default:
         l.bad(x,fmt.Sprintf("unimplemented typed place %T",x))
@@ -773,7 +1289,7 @@ func(l *irASTLower) place(n ast.Expr)IRPlaceID{
 func(l *irASTLower) fieldPlace(x *ast.SelectorExpr)IRPlaceID{
     sel:=l.p.Info.Selections[x]
     if sel==nil||sel.Kind()!=types.FieldVal{l.bad(x,"not a checked field selection")}
-    t:=l.p.Info.TypeOf(x.X)
+    t:=l.goType(x.X)
     var parent IRPlaceID
     var base IRValueID
     if p,ok:=t.Underlying().(*types.Pointer);ok{
@@ -797,6 +1313,6 @@ func(l *irASTLower) fieldPlace(x *ast.SelectorExpr)IRPlaceID{
         parent=l.makePlace(IRPlace{Kind:IRPlaceField,Parent:parent,Base:base,Field:[]int{i}},t,x)
         base=0
     }
-    if parent==0||!types.Identical(l.placeTypes[parent],l.p.Info.TypeOf(x)){l.bad(x,"checked field result type changed")}
+    if parent==0||!types.Identical(l.placeTypes[parent],l.goType(x)){l.bad(x,"checked field result type changed")}
     return parent
 }

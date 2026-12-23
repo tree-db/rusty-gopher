@@ -1,0 +1,685 @@
+// Generic, single-threaded Go value and place representation.
+//
+// A typed lowering may select this runtime for ordinary representable values.
+// Clone is Go value transfer: generated structs/arrays clone each field,
+// slice/pointer/function handles clone their identities rather than backing
+// contents. No user callback or Go expression executes inside a location
+// borrow. Bounds and nil are checked when a captured place is accessed,
+// not while its left-hand-side operands are being evaluated.
+//
+// Rc owns the roots for this first single-threaded path; cyclic heap object
+// collection is not claimed. The typed frontend must not enable arbitrary
+// cyclic retention, concurrent access, or zero-size pointer comparison until
+// their representation/capabilities are established.
+
+#![allow(dead_code)]
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+enum Step {
+    Field(u32),
+    Index(usize),
+}
+
+#[derive(Clone)]
+struct Identity {
+    root: Rc<()>,
+    steps: Vec<Step>,
+}
+
+impl Identity {
+    fn root() -> Self {
+        Self {
+            root: Rc::new(()),
+            steps: Vec::new(),
+        }
+    }
+
+    fn child(&self, step: Step) -> Self {
+        let mut child = self.clone();
+        child.steps.push(step);
+        child
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.root, &other.root) && self.steps == other.steps
+    }
+}
+
+// Object-safe scoped visitation is internal only. Expose load/store rather
+// than Rust references, so Go calls can observe/re-enter aliased places.
+trait Location<T> {
+    fn read(&self, f: &mut dyn FnMut(&T));
+    fn write(&self, f: &mut dyn FnMut(&mut T));
+}
+
+struct Root<T>(RefCell<T>);
+
+impl<T> Location<T> for Root<T> {
+    fn read(&self, f: &mut dyn FnMut(&T)) {
+        f(&self.0.borrow());
+    }
+
+    fn write(&self, f: &mut dyn FnMut(&mut T)) {
+        f(&mut self.0.borrow_mut());
+    }
+}
+
+struct Invalid(&'static str);
+
+impl<T> Location<T> for Invalid {
+    fn read(&self, _: &mut dyn FnMut(&T)) {
+        panic!("{}", self.0);
+    }
+
+    fn write(&self, _: &mut dyn FnMut(&mut T)) {
+        panic!("{}", self.0);
+    }
+}
+
+trait Projection<S, T> {
+    fn get<'a>(&self, value: &'a S) -> &'a T;
+    fn get_mut<'a>(&self, value: &'a mut S) -> &'a mut T;
+}
+
+struct Field<S, T> {
+    read: fn(&S) -> &T,
+    write: fn(&mut S) -> &mut T,
+}
+
+impl<S, T> Projection<S, T> for Field<S, T> {
+    fn get<'a>(&self, value: &'a S) -> &'a T {
+        (self.read)(value)
+    }
+
+    fn get_mut<'a>(&self, value: &'a mut S) -> &'a mut T {
+        (self.write)(value)
+    }
+}
+
+struct Element<S, T> {
+    index: usize,
+    read: fn(&S, usize) -> &T,
+    write: fn(&mut S, usize) -> &mut T,
+}
+
+impl<S, T> Projection<S, T> for Element<S, T> {
+    fn get<'a>(&self, value: &'a S) -> &'a T {
+        (self.read)(value, self.index)
+    }
+
+    fn get_mut<'a>(&self, value: &'a mut S) -> &'a mut T {
+        (self.write)(value, self.index)
+    }
+}
+
+struct Projected<S: 'static, P> {
+    owner: Place<S>,
+    projection: P,
+}
+
+impl<S: 'static, T: 'static, P: Projection<S, T>> Location<T> for Projected<S, P> {
+    fn read(&self, f: &mut dyn FnMut(&T)) {
+        self.owner
+            .location
+            .read(&mut |value| f(self.projection.get(value)));
+    }
+
+    fn write(&self, f: &mut dyn FnMut(&mut T)) {
+        self.owner
+            .location
+            .write(&mut |value| f(self.projection.get_mut(value)));
+    }
+}
+
+/// Addressable, typed Go storage. Cloning a Place copies its location
+/// handle, while loading performs the value transfer of its contents.
+pub struct Place<T: 'static> {
+    location: Rc<dyn Location<T>>,
+    identity: Identity,
+}
+
+impl<T: 'static> Clone for Place<T> {
+    fn clone(&self) -> Self {
+        Self {
+            location: self.location.clone(),
+            identity: self.identity.clone(),
+        }
+    }
+}
+
+impl<T: 'static> Place<T> {
+    pub fn new(value: T) -> Self {
+        Self {
+            location: Rc::new(Root(RefCell::new(value))),
+            identity: Identity::root(),
+        }
+    }
+
+    fn invalid(message: &'static str) -> Self {
+        Self {
+            location: Rc::new(Invalid(message)),
+            identity: Identity::root(),
+        }
+    }
+
+    pub fn store(&self, value: T) {
+        let mut value = Some(value);
+        self.location.write(&mut |slot| {
+            *slot = value.take().expect("location write called twice");
+        });
+    }
+
+    fn validate(&self) {
+        self.location.read(&mut |_| {});
+    }
+
+    pub fn address(&self) -> Ptr<T> {
+        self.validate();
+        Ptr(Some(self.clone()))
+    }
+
+    /// The field number belongs to the original typed field selection.
+    /// Projection functions are generated from its concrete record layout;
+    /// they cannot run arbitrary Go code or inspect/mutate other fields.
+    pub fn field<U: 'static>(
+        &self,
+        field: u32,
+        read: fn(&T) -> &U,
+        write: fn(&mut T) -> &mut U,
+    ) -> Place<U> {
+        Place {
+            location: Rc::new(Projected {
+                owner: self.clone(),
+                projection: Field { read, write },
+            }),
+            identity: self.identity.child(Step::Field(field)),
+        }
+    }
+
+    fn element<U: 'static>(
+        &self,
+        index: usize,
+        read: fn(&T, usize) -> &U,
+        write: fn(&mut T, usize) -> &mut U,
+    ) -> Place<U> {
+        Place {
+            location: Rc::new(Projected {
+                owner: self.clone(),
+                projection: Element { index, read, write },
+            }),
+            identity: self.identity.child(Step::Index(index)),
+        }
+    }
+}
+
+impl<T: Clone + 'static> Place<T> {
+    pub fn load(&self) -> T {
+        let mut result = None;
+        self.location.read(&mut |value| {
+            result = Some(value.clone());
+        });
+        result.expect("location read did not produce a value")
+    }
+}
+
+/// Nil or a stable Go place, not a Rust borrow. Pointer equality uses
+/// the root and typed projection path, not the identity of a new adapter.
+pub struct Ptr<T: 'static>(Option<Place<T>>);
+
+impl<T: 'static> Clone for Ptr<T> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<T: 'static> Default for Ptr<T> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+impl<T: 'static> Ptr<T> {
+    pub fn new(value: T) -> Self {
+        Self(Some(Place::new(value)))
+    }
+
+    pub fn is_nil(&self) -> bool {
+        self.0.is_none()
+    }
+
+    pub fn deref_place(&self) -> Place<T> {
+        self.0
+            .clone()
+            .unwrap_or_else(|| Place::invalid("nil Go pointer"))
+    }
+
+    pub fn same(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.identity.same(&b.identity),
+            _ => false,
+        }
+    }
+}
+
+impl<T: 'static> PartialEq for Ptr<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.same(other)
+    }
+}
+
+impl<T: 'static> Eq for Ptr<T> {}
+
+impl<T: 'static> std::hash::Hash for Ptr<T> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        match &self.0 {
+            None => std::hash::Hash::hash(&0u8, state),
+            Some(place) => {
+                std::hash::Hash::hash(&1u8, state);
+                std::hash::Hash::hash(&Rc::as_ptr(&place.identity.root), state);
+                std::hash::Hash::hash(&place.identity.steps, state);
+            }
+        }
+    }
+}
+
+/// An array is an ordinary Go value. Cloning copies each element. Taking
+/// a slice of an addressable array instead uses a Place<Array<T,N>>.
+#[derive(Clone)]
+pub struct Array<T, const N: usize>(pub [T; N]);
+
+impl<T: Default, const N: usize> Default for Array<T, N> {
+    fn default() -> Self {
+        Self(std::array::from_fn(|_| T::default()))
+    }
+}
+
+impl<T: 'static, const N: usize> Array<T, N> {
+    pub fn len(&self) -> i64 {
+        i64::try_from(N).expect("Go array length out of range")
+    }
+
+    pub fn cap(&self) -> i64 {
+        self.len()
+    }
+
+    pub fn index_place(owner: &Place<Self>, index: i64) -> Place<T> {
+        match usize::try_from(index) {
+            Ok(i) if i < N => Self::element(owner, i),
+            _ => Place::invalid("array index out of range"),
+        }
+    }
+
+    fn element(owner: &Place<Self>, index: usize) -> Place<T> {
+        owner.element(index, |v, i| &v.0[i], |v, i| &mut v.0[i])
+    }
+}
+
+impl<T: Clone, const N: usize> Array<T, N> {
+    pub fn get(&self, index: i64) -> T {
+        let i = usize::try_from(index).expect("array index out of range");
+        self.0.get(i).expect("array index out of range").clone()
+    }
+}
+
+trait SliceBacking<T: 'static> {
+    fn element(&self, index: usize) -> Place<T>;
+}
+
+struct VecBacking<T: 'static> {
+    slot: Place<Vec<T>>,
+}
+
+impl<T: 'static> SliceBacking<T> for VecBacking<T> {
+    fn element(&self, index: usize) -> Place<T> {
+        self.slot.element(index, |v, i| &v[i], |v, i| &mut v[i])
+    }
+}
+
+struct ArrayBacking<T: 'static, const N: usize> {
+    slot: Place<Array<T, N>>,
+}
+
+impl<T: 'static, const N: usize> SliceBacking<T> for ArrayBacking<T, N> {
+    fn element(&self, index: usize) -> Place<T> {
+        Array::element(&self.slot, index)
+    }
+}
+
+/// Nil or a separately copied slice descriptor over fixed backing storage.
+/// Allocation creates all cap elements, even the tail not currently visible.
+pub struct Slice<T: 'static> {
+    backing: Option<Rc<dyn SliceBacking<T>>>,
+    offset: usize,
+    len: usize,
+    cap: usize,
+}
+
+impl<T: 'static> Clone for Slice<T> {
+    fn clone(&self) -> Self {
+        Self {
+            backing: self.backing.clone(),
+            offset: self.offset,
+            len: self.len,
+            cap: self.cap,
+        }
+    }
+}
+
+impl<T: 'static> Default for Slice<T> {
+    fn default() -> Self {
+        Self {
+            backing: None,
+            offset: 0,
+            len: 0,
+            cap: 0,
+        }
+    }
+}
+
+fn nonnegative(value: i64, message: &'static str) -> usize {
+    usize::try_from(value).unwrap_or_else(|_| panic!("{}", message))
+}
+
+fn go_int(value: usize) -> i64 {
+    i64::try_from(value).expect("Go int overflow")
+}
+
+impl<T: 'static> Slice<T> {
+    pub fn literal(values: Vec<T>) -> Self {
+        let n = values.len();
+        let _ = go_int(n);
+        Self {
+            backing: Some(Rc::new(VecBacking { slot: Place::new(values) })),
+            offset: 0,
+            len: n,
+            cap: n,
+        }
+    }
+
+    pub fn is_nil(&self) -> bool {
+        self.backing.is_none()
+    }
+
+    pub fn len(&self) -> i64 {
+        go_int(self.len)
+    }
+
+    pub fn cap(&self) -> i64 {
+        go_int(self.cap)
+    }
+
+    /// Stage the base descriptor and evaluated index as a place. No bounds
+    /// panic until the actual load/store/address operation.
+    pub fn index_place(&self, index: i64) -> Place<T> {
+        match usize::try_from(index) {
+            Ok(i) if i < self.len => self.backing_element(i),
+            _ => Place::invalid("slice index out of range"),
+        }
+    }
+
+    fn backing_element(&self, index: usize) -> Place<T> {
+        debug_assert!(index < self.cap);
+        self.backing
+            .as_ref()
+            .expect("missing slice backing")
+            .element(self.offset + index)
+    }
+
+    pub fn view(&self, low: Option<i64>, high: Option<i64>, max: Option<i64>) -> Self {
+        let low = nonnegative(low.unwrap_or(0), "slice bounds out of range");
+        let high = nonnegative(high.unwrap_or_else(|| self.len()), "slice bounds out of range");
+        let max = nonnegative(max.unwrap_or_else(|| self.cap()), "slice bounds out of range");
+        assert!(low <= high && high <= max && max <= self.cap, "slice bounds out of range");
+        Self {
+            backing: self.backing.clone(),
+            offset: self.offset + low,
+            len: high - low,
+            cap: max - low,
+        }
+    }
+
+    pub fn from_array<const N: usize>(
+        array: &Place<Array<T, N>>,
+        low: Option<i64>,
+        high: Option<i64>,
+        max: Option<i64>,
+    ) -> Self {
+        // Slicing a pointer-to-array implicitly dereferences it; validate
+        // even if the requested slice is empty. This is a slice operation,
+        // not deferred evaluation of an assignment target.
+        array.validate();
+        let whole = Self {
+            backing: Some(Rc::new(ArrayBacking { slot: array.clone() })),
+            offset: 0,
+            len: N,
+            cap: N,
+        };
+        whole.view(low, high, max)
+    }
+}
+
+impl<T: Clone + 'static> Slice<T> {
+    pub fn get(&self, index: i64) -> T {
+        self.index_place(index).load()
+    }
+
+    pub fn set(&self, index: i64, value: T) {
+        self.index_place(index).store(value);
+    }
+
+    pub fn copy_from(&self, source: &Self) -> i64 {
+        let n = self.len.min(source.len);
+        // Snapshot elements before any write, including overlapping array
+        // views or views with distinct adapters for the same Go storage.
+        let values: Vec<T> = (0..n).map(|i| source.backing_element(i).load()).collect();
+        for (i, value) in values.into_iter().enumerate() {
+            self.backing_element(i).store(value);
+        }
+        go_int(n)
+    }
+
+    pub fn to_vec(&self) -> Vec<T> {
+        (0..self.len).map(|i| self.backing_element(i).load()).collect()
+    }
+}
+
+impl<T: Default + 'static> Slice<T> {
+    pub fn make(len: i64, cap: i64) -> Self {
+        let len = nonnegative(len, "invalid slice length");
+        let cap = nonnegative(cap, "invalid slice capacity");
+        assert!(len <= cap, "slice length exceeds capacity");
+        let values: Vec<T> = (0..cap).map(|_| T::default()).collect();
+        Self {
+            backing: Some(Rc::new(VecBacking { slot: Place::new(values) })),
+            offset: 0,
+            len,
+            cap,
+        }
+    }
+
+    pub fn clear(&self) {
+        for i in 0..self.len {
+            self.backing_element(i).store(T::default());
+        }
+    }
+}
+
+impl<T: Clone + Default + 'static> Slice<T> {
+    /// The lowering supplies Go target capacity policy, including Go element
+    /// layout width/scan and the qualified heap-growth profile when cap is
+    /// observable. Rust Vec capacity is never used as Go capacity.
+    pub fn append_values(
+        mut self,
+        values: Vec<T>,
+        grow: impl FnOnce(usize, usize) -> usize,
+    ) -> Self {
+        if values.is_empty() {
+            return self;
+        }
+        let new_len = self.len.checked_add(values.len()).expect("append length overflow");
+        let _ = go_int(new_len);
+        if new_len > self.cap {
+            let cap = grow(self.cap, new_len);
+            assert!(cap >= new_len, "invalid Go capacity policy");
+            let next = Self::make(go_int(new_len), go_int(cap));
+            for i in 0..self.len {
+                next.backing_element(i).store(self.backing_element(i).load());
+            }
+            for (i, value) in values.into_iter().enumerate() {
+                next.backing_element(self.len + i).store(value);
+            }
+            return next;
+        }
+        for (i, value) in values.into_iter().enumerate() {
+            self.backing_element(self.len + i).store(value);
+        }
+        self.len = new_len;
+        self
+    }
+
+    pub fn append_slice(self, tail: &Self, grow: impl FnOnce(usize, usize) -> usize) -> Self {
+        self.append_values(tail.to_vec(), grow)
+    }
+}
+
+// Ordinary two-value array and slice ranges capture the source value once.
+// Slice elements are loaded from the live backing on each next step; arrays
+// copy their value, while a pointer-to-array reads the actual live location.
+// Index-only array/slice ranges are lowered by the frontend to a count loop
+// and never call these element loaders.
+pub struct SliceRange<T: 'static> {
+    source: Slice<T>,
+    next: i64,
+}
+
+impl<T: 'static> Default for SliceRange<T> {
+    fn default() -> Self {
+        Self { source: Slice::default(), next: 0 }
+    }
+}
+
+impl<T: 'static> Slice<T> {
+    pub fn range(&self) -> SliceRange<T> {
+        SliceRange { source: self.clone(), next: 0 }
+    }
+}
+
+impl<T: Clone + 'static> Iterator for SliceRange<T> {
+    type Item = (i64, T);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let index = self.next;
+        if index >= self.source.len() {
+            return None;
+        }
+        self.next += 1;
+        Some((index, self.source.get(index)))
+    }
+}
+
+pub struct ArrayRange<T, const N: usize> {
+    source: Array<T, N>,
+    next: usize,
+}
+
+impl<T: Default, const N: usize> Default for ArrayRange<T, N> {
+    fn default() -> Self {
+        Self { source: Array::default(), next: 0 }
+    }
+}
+
+impl<T, const N: usize> Array<T, N> {
+    pub fn range(self) -> ArrayRange<T, N> {
+        ArrayRange { source: self, next: 0 }
+    }
+}
+
+impl<T: Clone, const N: usize> Iterator for ArrayRange<T, N> {
+    type Item = (i64, T);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let index = self.next;
+        let value = self.source.0.get(index)?.clone();
+        self.next += 1;
+        Some((go_int(index), value))
+    }
+}
+
+pub struct ArrayPtrRange<T: 'static, const N: usize> {
+    source: Ptr<Array<T, N>>,
+    next: usize,
+}
+
+impl<T: 'static, const N: usize> Default for ArrayPtrRange<T, N> {
+    fn default() -> Self {
+        Self { source: Ptr::default(), next: 0 }
+    }
+}
+
+impl<T: 'static, const N: usize> Ptr<Array<T, N>> {
+    pub fn range_array(&self) -> ArrayPtrRange<T, N> {
+        ArrayPtrRange { source: self.clone(), next: 0 }
+    }
+}
+
+impl<T: Clone + 'static, const N: usize> Iterator for ArrayPtrRange<T, N> {
+    type Item = (i64, T);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let index = self.next;
+        if index >= N {
+            return None;
+        }
+        let value = Array::index_place(&self.source.deref_place(), go_int(index)).load();
+        self.next += 1;
+        Some((go_int(index), value))
+    }
+}
+
+/// Go 1.26.3 linux/amd64 heap-growth policy, parameterized by the
+/// authenticated Go allocator size-class table and the concrete *Go* element
+/// width/scan property. The typed frontend selects the corresponding qualified
+/// heap profile when capacity is observable; this helper is not a Rust layout
+/// approximation. The existing append.go provider uses the same growth and
+/// rounding, with runtime-specific representation factored out.
+pub fn qualified_heap_capacity(
+    old: usize,
+    new_len: usize,
+    go_width: usize,
+    scan: bool,
+    go_classes: &[usize],
+) -> usize {
+    assert!(new_len > old, "heap growth requires additional capacity");
+    if go_width == 0 {
+        return new_len;
+    }
+    let doubled = old.saturating_mul(2);
+    let mut cap = old;
+    if new_len > doubled {
+        cap = new_len;
+    } else if old < 256 {
+        cap = doubled;
+    } else {
+        while cap < new_len {
+            cap = cap.checked_add(cap.saturating_add(768) / 4)
+                .expect("append capacity overflow");
+        }
+    }
+    let requested = cap.checked_mul(go_width).expect("append allocation overflow");
+    let rounded = if requested <= 32760 {
+        let header = if scan && requested > 512 { 8 } else { 0 };
+        let total = requested.checked_add(header).expect("append allocation overflow");
+        let class = go_classes.partition_point(|&x| x < total);
+        go_classes.get(class).copied().expect("missing authenticated Go size class") - header
+    } else {
+        requested.checked_add(8191).expect("append allocation overflow") & !8191
+    };
+    let capacity = rounded / go_width;
+    assert!(capacity >= new_len, "invalid authenticated Go size class");
+    capacity
+}
+

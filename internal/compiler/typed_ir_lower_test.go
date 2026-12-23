@@ -346,11 +346,151 @@ func main(){places()}
     if !foundArray||!foundPointer||!foundDefer{t.Fatalf("missing place/call capture: %v %v %v",foundArray,foundPointer,foundDefer)}
 }
 
-func TestTypedIRUnsupportedCollectionRangeReportsSource(t *testing.T){
+func TestTypedIRUnsupportedFunctionRangeReportsSource(t *testing.T){
     _,err:=lowerOrdinaryIRSource(t,"example/unseen",`package main
-func main(){var a []int;for _,v:=range a{println(v)}}
+func sequence(yield func(int) bool){yield(1)}
+func main(){for v:=range sequence{println(v)}}
 `)
-    if err==nil||!strings.Contains(err.Error(),"collection/iterator runtime")||!strings.Contains(err.Error(),"ordinary.go:2:"){
-        t.Fatalf("expected exact source diagnostic until collection range backend exists: %v",err)
+    if err==nil||!strings.Contains(err.Error(),"yield/callback control runtime")||!strings.Contains(err.Error(),"ordinary.go:3:"){
+        t.Fatalf("expected exact source diagnostic until function-yield control runtime exists: %v",err)
     }
+}
+
+func TestTypedIRGenericAggregateRangeAndMap(t *testing.T){
+    p,err:=lowerOrdinaryIRSource(t,"example/ordinary/storage",`package main
+type item struct{ X int; Y []int }
+func storage() {
+    a:=[3]int{2:7}
+    p:=&item{X:1,Y:a[1:3]}
+    s:=[]int{1,2:3}
+    s=append(s,4)
+    s=append(s,p.Y...)
+    m:=map[string]int{"a":1}
+    v,ok:=m["a"]
+    m["a"]+=v
+    if ok{delete(m,"a")}
+    clear(m)
+    for i,x:=range s{println(i,x)}
+    for range "é"{}
+    var absent *[2]int
+    for i:=range absent{println(i)}
+}
+func main(){storage()}
+`)
+    if err!=nil{t.Fatal(err)}
+    f:=ordinaryIRFunction(t,p,"storage")
+    checkOrdinaryIRGraph(t,f)
+    var composite,view,spread,lookup,paired,deleted,cleared,initial,next int
+    for _,block:=range f.Blocks{for _,op:=range block.Instrs{
+        switch op.Op{
+        case IRComposite:
+            composite++
+            typ:=p.Types[f.Values[op.Results[0]].Type]
+            if typ.Kind==IRTypeMap&&len(op.Inputs)!=2{t.Fatal("map did not retain key,value evaluation")}
+        case IRSliceView:
+            view++
+            if len(op.Places)!=1||len(op.Inputs)!=2||op.BoundMask!=3{t.Fatal("addressable array slice lost real backing or bounds")}
+        case IRAppend:
+            if op.Spread{spread++}
+        case IRMapLookup:
+            lookup++
+            if len(op.Results)==2{paired++}
+            if len(op.Places)!=1||f.Places[op.Places[0]].Base==0{t.Fatal("map lookup lost captured map and key")}
+        case IRDelete:deleted++
+        case IRClear:cleared++
+        case IRRangeInit:
+            initial++
+            if p.Types[f.Values[op.Results[0]].Type].Kind!=IRTypeRangeState{t.Fatal("range state masquerades as source Go value")}
+        case IRRangeNext:
+            next++
+            if len(op.Results)!=op.Index+1||p.Types[f.Values[op.Results[0]].Type].Basic!=types.Bool{t.Fatal("range result arity or completion flag")}
+        }
+    }}
+    if composite!=4||view!=1||spread!=1||lookup!=2||paired!=1||deleted!=1||cleared!=1||initial!=2||next!=2{
+        t.Fatalf("unproved generic memory operations %d %d %d %d %d %d %d %d %d",composite,view,spread,lookup,paired,deleted,cleared,initial,next)
+    }
+}
+
+func TestTypedIRGenericInterfaceBoxMethodAndTypeSwitch(t *testing.T){
+    p,err:=lowerOrdinaryIRSource(t,"example/ordinary/interface",`package main
+type I interface{ Value() int }
+func inspect(x I)int{
+    f:=x.Value
+    if f()<0{return 0}
+    var empty any=nil
+    var b any=x
+    var p *int
+    var boxed any=p
+    if boxed==nil{return 77}
+    if empty==nil {
+        if v,ok:=b.(I);ok{return v.Value()}
+    }
+    switch y:=b.(type){
+    case int:return y
+    case I:return I.Value(y)
+    case nil:return 0
+    default:return -1
+    }
+}
+func main(){}
+`)
+    if err!=nil{t.Fatal(err)}
+    f:=ordinaryIRFunction(t,p,"inspect")
+    checkOrdinaryIRGraph(t,f)
+    var boxes,methods,calls,assertions,niltests int
+    for _,block:=range f.Blocks{for _,op:=range block.Instrs{
+        switch op.Op{
+        case IRBox:
+            boxes++
+            if len(op.Inputs)!=1||len(op.Results)!=1{t.Fatal("malformed interface box")}
+        case IRIsNil:
+            niltests++
+            if len(op.Inputs)!=1||len(op.Results)!=1{t.Fatal("nil test lost typed single operand")}
+        case IRMethodRef:
+            methods++
+            if len(op.Inputs)!=1||p.Symbols[op.Symbol].Name!="Value"{t.Fatal("interface method value did not sample receiver")}
+        case IRCallInterface:
+            calls++
+            if len(op.Inputs)!=1||p.Symbols[op.Symbol].Name!="Value"{t.Fatal("interface call lost actual checked receiver")}
+        case IRTypeAssert:
+            assertions++
+            if len(op.Results)!=2||op.Type==0||f.Values[op.Results[0]].Type!=op.Type{t.Fatal("comma-ok assertion lost checked target")}
+        }
+    }}
+    if boxes!=2||methods!=1||calls!=2||assertions!=3||niltests!=3{t.Fatalf("missing generic interface operations %d %d %d %d %d",boxes,methods,calls,assertions,niltests)}
+}
+
+func TestTypedIRContextualNilPreservesDynamicIdentity(t *testing.T){
+    p,err:=lowerOrdinaryIRSource(t,"example/nils",`package main
+func nils(){
+    var p *int=nil
+    var s []int=nil
+    var m map[string]int=nil
+    var f func()=nil
+    println(p==nil,s!=nil,m==nil,f==nil)
+    if v:=any(p);v==nil{println(0)}
+    var i any=nil
+    println(i==nil)
+}
+func main(){nils()}
+`)
+    if err!=nil{t.Fatal(err)}
+    f:=ordinaryIRFunction(t,p,"nils")
+    checkOrdinaryIRGraph(t,f)
+    var niltests,boxes int
+    for _,v:=range f.Values[1:]{
+        typ:=p.Types[v.Type]
+        if typ.Kind==IRTypeBasic&&typ.Basic==types.UntypedNil{t.Fatal("untyped nil became a fabricated storage value")}
+    }
+    for _,block:=range f.Blocks{for _,op:=range block.Instrs{
+        if op.Op==IRIsNil{
+            niltests++
+            if len(op.Inputs)!=1||len(op.Results)!=1||op.Token!=token.EQL&&op.Token!=token.NEQ{t.Fatal("invalid typed nil comparison")}
+        }
+        if op.Op==IRBox{
+            boxes++
+            if p.Types[f.Values[op.Inputs[0]].Type].Kind!=IRTypePointer{t.Fatal("typed nil pointer lost concrete dynamic identity")}
+        }
+    }}
+    if niltests!=6||boxes!=1{t.Fatalf("missing typed nil semantics %d %d",niltests,boxes)}
 }

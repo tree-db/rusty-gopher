@@ -965,11 +965,11 @@ func Run() (exit int) {
 		if *tests != "omit" { fail("typed-ir", "initial typed-ir route requires --tests omit") }
 		f.Visit(func(option *flag.Flag) {
 			switch option.Name {
-			case "source", "out", "package", "tests", "postprocess", "backend":
+			case "source", "out", "package", "tests", "postprocess", "backend", "append-profile":
 			default: fail("typed-ir", "legacy-only option --"+option.Name+" is not available on this backend")
 			}
 		})
-		return runTypedIR(*src,*selector,*out,*mode)
+		return runTypedIR(*src,*selector,*out,*mode,*appendProfile)
 	}
 	if *backend != "legacy" { fail("backend", "expected legacy or typed-ir") }
 	if entryFile != "" {
