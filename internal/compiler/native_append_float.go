@@ -257,6 +257,31 @@ func (e Emitter) emitNativeAppendFloat(n *ast.CallExpr) string {
 // Only this checked one-root external graph may ignore the pinned stock
 // initializer; all live logger qualifiers and all other imports stay unchanged.
 func (c *Compiler) planAppendFloatDormantLog() *ast.ImportSpec {
+	return c.planSingleExampleDormantStrconvLog(func(p *Package, root *ast.FuncDecl) bool {
+		sites := nativeAppendFloatSites(p, root.Body)
+		if len(sites) == 0 {
+			return false
+		}
+		complete := true
+		ast.Inspect(root.Body, func(n ast.Node) bool {
+			if call, ok := n.(*ast.CallExpr); ok && exactAppendFloatCall(p, call) != nil && sites[call] == nil {
+				complete = false
+			}
+			return complete
+		})
+		if !complete {
+			return false
+		}
+		for call := range sites {
+			if plan := c.nativeAppendFloatCalls[call]; plan == nil || plan.p != p {
+				return false
+			}
+		}
+		return true
+	})
+}
+
+func (c *Compiler) planSingleExampleDormantStrconvLog(accepts func(*Package, *ast.FuncDecl) bool) *ast.ImportSpec {
 	if !c.stdoutExampleSelection || !c.workspaceOff || !c.stockClassicLog || !c.standardFmtErrors ||
 		c.rustLayout != nil || c.closedPackageInit != nil || c.stdlibCallAudit != nil ||
 		len(c.pkgs) != 2 || len(c.testExamples) != 1 || c.pkgs["log"] != nil || c.pkgs["fmt"] != nil {
@@ -306,24 +331,8 @@ func (c *Compiler) planAppendFloatDormantLog() *ast.ImportSpec {
 	if _, ok := c.testExamples[fn]; !ok {
 		return nil
 	}
-	sites := nativeAppendFloatSites(p, root.Body)
-	if len(sites) == 0 {
+	if accepts == nil || !accepts(p, root) {
 		return nil
-	}
-	complete := true
-	ast.Inspect(root.Body, func(n ast.Node) bool {
-		if call, ok := n.(*ast.CallExpr); ok && exactAppendFloatCall(p, call) != nil && sites[call] == nil {
-			complete = false
-		}
-		return complete
-	})
-	if !complete {
-		return nil
-	}
-	for call := range sites {
-		if plan := c.nativeAppendFloatCalls[call]; plan == nil || plan.p != p {
-			return nil
-		}
 	}
 	bindings := map[string]bool{}
 	var log *ast.ImportSpec

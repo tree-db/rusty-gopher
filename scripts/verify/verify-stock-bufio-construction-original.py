@@ -496,13 +496,35 @@ def active_chain(frozen, root, roots, source, heap_inputs=None):
                     b"g_l" in data[data.rfind(b"\n", before, after):after] and
                     b".as_reader()" in data[before:data.index(b"\n", before)],
                     "ReadAll must drain the exact original live reader before ReadLine")
-            first_guard = data[before:after]
-            final_guard = data[after:]
-            require(re.search(rb"g_err[^\n;]*\.is_some\(\)", first_guard) and
-                    b"_g_failed = true;" in first_guard and b"return;" in first_guard and
-                    b"g_err" in final_guard and b"crate::go_io::eof()" in final_guard and
-                    (b"Rc::ptr_eq" in final_guard or b"crate::go_error::error_eq(" in final_guard),
-                    "the original drain error/early return or subsequent exact EOF identity guard vanished")
+            # The exact original discarded ReadAll payload, live error
+            # tuple slot, guard/early return and subsequent ReadLine's
+            # three returned slots must remain bound in source order.
+            # A diagnostic containing the right words is not a guard.
+            lines = data.splitlines()
+            start = [i for i, line in enumerate(lines) if line ==
+                     b"let (_gr0, _gr1) = crate::go_io::read_all(((g_l).clone()).as_reader());"]
+            next_line = [i for i, line in enumerate(lines) if line ==
+                         b"let (_gr0, _gr1, _gr2) = (g_l).stock_read_line_no_unread();"]
+            require(len(start) == len(next_line) == 1 and next_line[0] == start[0] + 8,
+                    "ReadAll and ReadLine must use the actual same ordered tuple calls")
+            drain = lines[start[0]:next_line[0]]
+            require(drain[1:4] == [
+                        b"let mut g_err: Option<std::rc::Rc<crate::go_string::Str>> = _gr1;",
+                        b"{", b"if ((g_err).clone()).is_some() {",
+                    ] and drain[5:] == [b"return;", b"}", b"}"]
+                    and all(part in drain[4] for part in (b"let _g_test_arg_0 = (g_err).clone();", b"_g_failed = true;",
+                                                          b"std::io::stderr().lock().write_all(&_g_error_line)")),
+                    "the real ReadAll error must be tested and reported before its early return")
+            line = lines[next_line[0]:next_line[0]+9]
+            require(len(line) == 9 and line[1:6] == [
+                        b"let mut g_line: crate::go_slice::Slice<u8> = _gr0;",
+                        b"let mut g_isPrefix: bool = _gr1;", b"g_err = _gr2;", b"{",
+                        b"if !{ let _g_err_l = (g_err).clone(); let _g_err_r = crate::go_io::eof(); match (&_g_err_l,&_g_err_r) { (None,None)=>true, (Some(l),Some(r))=>std::rc::Rc::ptr_eq(l,r), _=>false } } {",
+                    ] and line[7:]==[b"}",b"}"] and all(part in line[6] for part in (
+                        b"let _g_format_arg_2 = (g_line).clone();", b"let _g_format_arg_3 = g_isPrefix;",
+                        b"let _g_format_arg_4 = (g_err).clone();", b"_g_failed = true;",
+                        b"std::io::stderr().lock().write_all(&_g_error_line)",
+                    )), "the real ReadLine result must reach its exact original EOF identity diagnostic")
         if fixture_rows:
             for text in (b", line == ", b", isPrefix == ", b", err == "):
                 require(data.count(diagnostic_literal_prefix(text)) == 1,
