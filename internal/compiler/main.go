@@ -814,6 +814,7 @@ type Compiler struct {
 	terminalIntegerPanicSites map[*ast.CallExpr]string
 	unprovedTextPanicSites map[*ast.CallExpr]bool
 	usesTerminalTextPanic bool
+	usesStartupFmtNominalPanic bool
 
 	usesOverlapByteCopy       bool
 	usesIndexedStringAppend   bool
@@ -4387,6 +4388,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						return "<" + e.valueType(info.TypeOf(n), n) + ">::new(" + initializer + ")"
 					}
 				case "panic":
+					if out := e.startupFmtNominalPanic(n); out != "" {
+						return out
+					}
 					if len(n.Args) == 1 && e.ordinaryJSONNumber(info.TypeOf(n.Args[0])) {
 						e.reject(n, "panic with a nominal json.Number payload is not lowered")
 					}

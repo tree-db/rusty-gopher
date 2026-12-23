@@ -217,10 +217,17 @@ pub(crate) fn run(main: fn()) {
 `
 
 func (c *Compiler) terminalTextPanicForProgram() []byte {
-	if c.closedEncoderWriterEmission == nil {
-		return []byte(terminalTextPanicRuntime)
+	runtime := terminalTextPanicRuntime
+	if c.usesStartupFmtNominalPanic {
+		runtime = strings.Replace(runtime, "        match payload.downcast::<TerminalTextError>() {",
+			"        if let Some(value) = payload.downcast_ref::<FmtSelfPanic>() { terminal_fmt_self_panic(value); }\n"+
+				"        match payload.downcast::<TerminalTextError>() {", 1)
+		runtime += startupFmtNominalPanicRuntime
 	}
-	return []byte(terminalTextPanicRuntime + encoderTerminalTextProbe)
+	if c.closedEncoderWriterEmission != nil {
+		runtime += encoderTerminalTextProbe
+	}
+	return []byte(runtime)
 }
 
 // A proved Preview frame recognizes the same private Go text value as the

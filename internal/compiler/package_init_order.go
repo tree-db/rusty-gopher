@@ -63,6 +63,7 @@ type closedPackageInitPlan struct {
 	methodInitializers  map[*ast.CallExpr]*directScalarMethodExpression
 	effectInitializers  map[*ast.CallExpr]*boundedScalarEffectIIFE
 	scalarInitTasks     *checkedScalarInitTasks
+	fmtStringers        *startupFmtStringerPlan
 }
 
 const closedPackageInitFeature = "closed-package-init"

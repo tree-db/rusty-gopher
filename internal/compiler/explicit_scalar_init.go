@@ -154,6 +154,13 @@ func (c *Compiler) planExplicitScalarInitWithNativeCommandIO(order []*Package, t
 						}
 						continue // exact scalar Format and shared stdout, no further fmt use
 					}
+					if format := c.prepareStartupErrorfImport(pkg, file, im, len(order) != 0 && order[len(order)-1].Name == "main"); format != nil {
+						if p.fmtStringers == nil {
+							p.fmtStringers = newStartupFmtStringerPlan()
+						}
+						p.fmtStringers.add(format)
+						continue
+					}
 					if big != nil && big.program.checkedImport(pkg, file, im) {
 						bigImports++
 						continue

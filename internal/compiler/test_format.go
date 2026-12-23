@@ -238,6 +238,14 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 			}
 			continue
 		}
+		if method := e.startupFmtNativeStringer(n, x, y); method != "" {
+			if d.verb != 's' || d.sharp || diagnostics || wrapping || stdout {
+				e.reject(n, "checked startup fmt.Stringer requires its exact bare text error formatter")
+			}
+			fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, nil))
+			fmt.Fprintf(&b, "_g_error_line.extend_from_slice((%s).bytes()); ", method)
+			continue
+		}
 		kind, stringer := e.formatExtension(d, typ, diagnostics)
 		if m := e.c.nominalTextErrors[n]; m != nil && d.verb == 's' {
 			if diagnostics || wrapping || !e.production() || e.example || e.genericName != "" {
