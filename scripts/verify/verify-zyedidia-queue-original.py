@@ -296,11 +296,11 @@ def bind_rust(frozen, golden):
                                 b"::g_Empty(_g_row_owner.clone())", b"g_length != 0i64", b"g_empty != true"]
                 elif table == "TestQueueDequeueAll":
                     markers += [b"::g_DequeueAll(_g_row_owner.clone())", b"::g_Len(_g_row_owner.clone())",
-                                b"g_assertSlices_int(_g_child, g_got.clone(), _g_row_want.clone())", b"g_lenAfter != 0i64"]
+                                b"self::__rg_recursive_outer_slice_assert_g_assertSlices_int(_g_child, g_got.clone(), _g_row_want.clone())", b"g_lenAfter != 0i64"]
                 else:
                     assert table == "TestQueuePeekAll"
                     markers += [b"::g_Len(_g_row_owner.clone())", b"::g_PeekAll(_g_row_owner.clone())",
-                                b"::g_Len(_g_row_owner.clone())", b"g_assertSlices_int(_g_child, g_got.clone(), _g_row_want.clone())",
+                                b"::g_Len(_g_row_owner.clone())", b"self::__rg_recursive_outer_slice_assert_g_assertSlices_int(_g_child, g_got.clone(), _g_row_want.clone())",
                                 b"g_lenBefore != g_lenAfter"]
                 if table.endswith("All"):
                     assert body.index(b"g_emptyQueue()") < body.index(b"Slice::<i64>::literal(vec![])") < body.index(b"g_nonEmptyQueue()") < body.index(b"Slice::<i64>::literal(vec![1i64,2i64])") < body.index(b" in _g_cases")
@@ -332,10 +332,15 @@ def bind_rust(frozen, golden):
                 cursor = 0
                 for token in markers:
                     cursor = body.index(token, cursor) + len(token)
-            assert original.count(b"\nfn g_assertSlices_int(") == 1
-            assert original.count(b"g_assertSlices_int(_g_child, ") == 2
-            assert b"g_assertSlices_int" not in frozen[group.parts]
-            helper_body = original.split(b"\nfn g_assertSlices_int(", 1)[1]
+            assert original.count(b"\nfn __rg_recursive_outer_slice_assert_g_assertSlices_int(") == 1
+            assert original.count(b"self::__rg_recursive_outer_slice_assert_g_assertSlices_int(_g_child, ") == 2
+            assert b"__rg_recursive_outer_slice_assert_g_assertSlices_int" not in frozen[group.parts]
+            ledger = json.loads(frozen[("go2rust-specializations.json",)])
+            helper_specs = [r for r in ledger if r["package"] == PACKAGE and r["function"] == "assertSlices"]
+            assert len(helper_specs) == 1
+            assert helper_specs[0]["go_type_args"] == ["int"] and helper_specs[0]["test_only"] is True
+            assert helper_specs[0]["rust_symbol"] == "__rg_recursive_outer_slice_assert_g_assertSlices_int"
+            helper_body = original.split(b"\nfn __rg_recursive_outer_slice_assert_g_assertSlices_int(", 1)[1]
             markers = [b"_g_got.len() != _g_want.len()", b"append_print_ints(&mut _g_text, &_g_got)",
                        b"append_print_ints(&mut _g_text, &_g_want)", b"return;", b"_g_got.get(_g_index)",
                        b"_g_value != _g_want.get(_g_index)", b"append_print_ints(&mut _g_text, &_g_got)",

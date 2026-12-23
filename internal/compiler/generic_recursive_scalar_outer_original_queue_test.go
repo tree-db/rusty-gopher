@@ -545,7 +545,10 @@ func TestPinnedZyedidiaQueueRetainsListOwnerAndCountOrder(t *testing.T) {
 		if closesRecursiveOuterSliceHelperUses(pSlice,helper,tables[:3]...) {
 			t.Fatal("the first actual helper site cannot authorize the second genuine unbound use")
 		}
-		assertRecursiveBodyOrder(t,helper.intBody(),"fn g_assertSlices_int(",
+		if !strings.HasPrefix(helper.intSymbol(),"__rg_")||helper.intSymbol()==name(helper.fn.Name()+"_int"){
+			t.Fatal("the private actual generic helper must have a reserved non-Go symbol")
+		}
+		assertRecursiveBodyOrder(t,helper.intBody(),"fn __rg_recursive_outer_slice_assert_g_assertSlices_int(",
 			"_g_got.len() != _g_want.len()","append_print_ints(&mut _g_text, &_g_got)",
 			"append_print_ints(&mut _g_text, &_g_want)","_g_child.set(true)","return;",
 			"let _g_range_end = _g_got.len()","_g_got.get(_g_index)",
@@ -558,11 +561,11 @@ func TestPinnedZyedidiaQueueRetainsListOwnerAndCountOrder(t *testing.T) {
 		assertRecursiveBodyOrder(t,tables[2].render(encoder),"let _g_cases = [","g_emptyQueue()",
 			"Slice::<i64>::literal(vec![])","g_nonEmptyQueue()","Slice::<i64>::literal(vec![1i64,2i64])",
 			"crate::go_subtest::run(","::g_DequeueAll(_g_row_owner.clone())","::g_Len(_g_row_owner.clone())",
-			"g_assertSlices_int(_g_child, g_got.clone(), _g_row_want.clone())","g_lenAfter != 0i64","_g_failed.set(true)")
+			"self::__rg_recursive_outer_slice_assert_g_assertSlices_int(_g_child, g_got.clone(), _g_row_want.clone())","g_lenAfter != 0i64","_g_failed.set(true)")
 		encoder.testHandles=map[*types.Var]bool{tables[3].rootHandle:true}
 		assertRecursiveBodyOrder(t,tables[3].render(encoder),"let _g_cases = [","g_emptyQueue()","g_nonEmptyQueue()",
 			"crate::go_subtest::run(","::g_Len(_g_row_owner.clone())","::g_PeekAll(_g_row_owner.clone())",
-			"::g_Len(_g_row_owner.clone())","g_assertSlices_int(_g_child, g_got.clone(), _g_row_want.clone())",
+			"::g_Len(_g_row_owner.clone())","self::__rg_recursive_outer_slice_assert_g_assertSlices_int(_g_child, g_got.clone(), _g_row_want.clone())",
 			"g_lenBefore != g_lenAfter","_g_failed.set(true)")
 	}
 	// Next two ordinary live-owner roots. This source-only probe keeps

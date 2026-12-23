@@ -10,7 +10,7 @@ import (
 )
 
 type sharedSliceEmission struct {
-	code, privateSymbol string
+	code, privateSymbol, extraPrivateSymbol string
 }
 
 type sharedSliceUnitCall struct {
@@ -29,6 +29,11 @@ type closedSharedValueUnitKernel struct {
 	methods      map[*ast.CallExpr]*types.Signature
 	panicsText, builderText, builderByte bool
 	rectangularRoots int
+	byteLayout *concreteSharedScalarSliceValue
+	byteSymbol string
+	externalRecordSpec *ast.TypeSpec
+	externalRecordCode string
+	externalRoot *ast.FuncDecl
 }
 
 func (c *Compiler) prepareClosedSharedValueUnitKernel(p *Package) *closedSharedValueUnitKernel {
@@ -83,46 +88,10 @@ func (c *Compiler) prepareClosedSharedValueUnitKernel(p *Package) *closedSharedV
 		c.bad(q.decl.Pos(), closedSharedValueUnitLoadMode, "value record lacks the checked shared scalar slice layout")
 	}
 	q.symbol = "__rg_shared_slice_" + name(origin.Obj().Name())
-	e := Emitter{c: c, p: p}
-	bodies := e.prepareSharedValueSliceBodies(q.layout, q.symbol)
-	helpers := e.prepareSharedValueSliceHelpers(q.layout, q.symbol)
-	factories := e.prepareSharedValueSliceConstructors(q.layout, q.symbol)
-	jagged := map[*types.Func]*preparedSharedValueJagged{}
-	methods := map[*types.Func]bool{}
-	for _, d := range production.Decls {
-		fn, ok := d.(*ast.FuncDecl)
-		if !ok {
-			continue
-		}
-		obj, ok := p.Info.Defs[fn.Name].(*types.Func)
-		if !ok || fn.Body == nil || obj.Pkg() != p.Type || fn.Recv == nil && fn.Name.Name == "init" {
-			c.bad(fn.Pos(), closedSharedValueUnitLoadMode, "unproved original function or init")
-		}
-		method, helper, factory := bodies[fn], helpers[obj.Origin()], factories[obj.Origin()]
-		switch {
-		case method.code != "":
-			q.leaves[fn] = sharedSliceEmission{code: method.code}
-			methods[obj.Origin()] = true
-		case helper.body.code != "":
-			q.leaves[fn] = sharedSliceEmission{code: helper.body.code}
-			method = helper.body
-		case factory.source != "":
-			q.leaves[fn] = sharedSliceEmission{code: factory.source, privateSymbol: factory.symbol}
-		default:
-			if j := e.prepareSharedValueJagged(q.layout, fn, q.symbol, factories, bodies); j != nil {
-				q.leaves[fn] = sharedSliceEmission{code: j.source, privateSymbol: j.symbol}
-				jagged[obj.Origin()] = j
-			} else {
-				c.bad(fn.Pos(), closedSharedValueUnitLoadMode, "original method or helper is outside the prepared live-slice bodies")
-			}
-		}
-		q.panicsText = q.panicsText || method.panicsText
-		q.builderText = q.builderText || method.builderText
-		q.builderByte = q.builderByte || method.builderByte
-	}
-	if len(factories) == 0 || len(methods) == 0 {
-		c.bad(production.Pos(), closedSharedValueUnitLoadMode, "no complete record factory/method family")
-	}
+	checked:=c.prepareSharedValueUnitSpecialization(p,production,q.layout,q.symbol)
+	q.leaves=checked.leaves
+	q.panicsText,q.builderText,q.builderByte=checked.panicsText,checked.builderText,checked.builderByte
+	bodies,factories,jagged,methods:=checked.bodies,checked.factories,checked.jagged,checked.methods
 
 	// First prove the retained test callers. A record is born once at a
 	// direct bounded declaration in each harness. Its backing may be
@@ -163,6 +132,66 @@ func (c *Compiler) prepareClosedSharedValueUnitKernel(p *Package) *closedSharedV
 		c.bad(production.Pos(), closedSharedValueUnitLoadMode, "missing checked selected test use of the live-slice owner")
 	}
 	return q
+}
+
+// Prepare the complete physical production leaf for one exact concrete
+// scalar layout. Both retained specializations go through the same
+// originating declarations, body checks and ordered source call proofs.
+type sharedValueUnitSpecialization struct {
+	leaves map[*ast.FuncDecl]sharedSliceEmission
+	bodies map[*ast.FuncDecl]preparedSharedValueSliceBody
+	factories map[*types.Func]preparedSharedValueConstructor
+	jagged map[*types.Func]*preparedSharedValueJagged
+	methods map[*types.Func]bool
+	panicsText,builderText,builderByte bool
+}
+
+func (c *Compiler) prepareSharedValueUnitSpecialization(p *Package, production *ast.File,
+	layout *concreteSharedScalarSliceValue,symbol string) *sharedValueUnitSpecialization {
+	s:=&sharedValueUnitSpecialization{leaves:map[*ast.FuncDecl]sharedSliceEmission{}}
+	e := Emitter{c: c, p: p}
+	bodies := e.prepareSharedValueSliceBodies(layout, symbol)
+	helpers := e.prepareSharedValueSliceHelpers(layout, symbol)
+	factories := e.prepareSharedValueSliceConstructors(layout, symbol)
+	jagged := map[*types.Func]*preparedSharedValueJagged{}
+	methods := map[*types.Func]bool{}
+	for _, d := range production.Decls {
+		fn, ok := d.(*ast.FuncDecl)
+		if !ok {
+			continue
+		}
+		obj, ok := p.Info.Defs[fn.Name].(*types.Func)
+		if !ok || fn.Body == nil || obj.Pkg() != p.Type || fn.Recv == nil && fn.Name.Name == "init" {
+			c.bad(fn.Pos(), closedSharedValueUnitLoadMode, "unproved original function or init")
+		}
+		method, helper, factory := bodies[fn], helpers[obj.Origin()], factories[obj.Origin()]
+		switch {
+		case method.code != "":
+			s.leaves[fn] = sharedSliceEmission{code: method.code}
+			methods[obj.Origin()] = true
+		case helper.body.code != "":
+			s.leaves[fn] = sharedSliceEmission{code: helper.body.code}
+			method = helper.body
+		case factory.source != "":
+			s.leaves[fn] = sharedSliceEmission{code: factory.source, privateSymbol: factory.symbol}
+		default:
+			if j := e.prepareSharedValueJagged(layout, fn, symbol, factories, bodies); j != nil {
+				s.leaves[fn] = sharedSliceEmission{code: j.source, privateSymbol: j.symbol}
+				jagged[obj.Origin()] = j
+			} else {
+				c.bad(fn.Pos(), closedSharedValueUnitLoadMode, "original method or helper is outside the prepared live-slice bodies")
+			}
+		}
+		s.panicsText = s.panicsText || method.panicsText
+		s.builderText = s.builderText || method.builderText
+		s.builderByte = s.builderByte || method.builderByte
+	}
+	if len(factories) == 0 || len(methods) == 0 {
+		c.bad(production.Pos(), closedSharedValueUnitLoadMode, "no complete record factory/method family")
+	}
+
+	s.bodies,s.factories,s.jagged,s.methods=bodies,factories,jagged,methods
+	return s
 }
 
 func (q *closedSharedValueUnitKernel) bindClosedTestOwners(c *Compiler, d *ast.FuncDecl, methodOrigins map[*types.Func]bool,
