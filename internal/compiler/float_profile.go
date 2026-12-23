@@ -97,6 +97,10 @@ func (c *Compiler) recordFloatProfile() {
 		}
 	}
 
+	if c.exactFloatMath["Exp2"] {
+		adapters = append(adapters, "math.Exp2 (pinned Go kernel with stock Ldexp)")
+	}
+
 	var hostTrig []string
 	for _, name := range []string{"Asin", "Atan", "Cos", "Sin", "Tan"} {
 		if c.exactFloatMath[name] {
