@@ -9,6 +9,7 @@ on:
       - 'go.mod'
       - 'oracle/entry-file/LICENSE-Go-Website'
       - 'scripts/verify/verify-stock-io-copy-original-units.py'
+      - 'scripts/verify/verify-stock-io-section-readat-failure-diagnostics.py'
       - 'scripts/verify/verify-stock-io-original-read-at-least-unit.py'
       - 'scripts/verify/verify-stock-io-string-reader-seek.py'
       - 'scripts/verify/retain-stock-io-string-reader-seek.py'
@@ -22,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       original_stock_io_section_reader_at:
-        description: Qualify unchanged stock io.TestSectionReader_ReadAt
+        description: Qualify unchanged ReadAt and the separate test-derived diagnostics
         default: false
         type: boolean
 
@@ -37,7 +38,7 @@ jobs:
     name: Optional / original io.TestSectionReader_ReadAt
     if: ${{ (github.event_name == 'pull_request' && github.head_ref == 'coverage/qualify-original-stock-io-section-reader-at' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.original_stock_io_section_reader_at) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 34
     env:
       GOTOOLCHAIN: local
       GOWORK: 'off'
@@ -93,7 +94,7 @@ jobs:
           printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\nscope=unchanged stock io.TestSectionReader_ReadAt; one selected original root, not full io\n' \
              "$revision" "$tree" "$COMPILER_SHA256" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$archive/PROVENANCE.txt"
           cat >"$archive/HELPERS.sha256" <<'PINS'
-          598df05919f335ee4e80f66081b7acc31383ca46316422f2d507dc0ef4787ec7  scripts/verify/verify-stock-io-copy-original-units.py
+          ca620bf66774d8c19881f13527b29f537cb72ae1b59751e4a26d45de4acb2bab  scripts/verify/verify-stock-io-copy-original-units.py
           a2d09a3f64637c75aee3599a1c0b7d5d379bd961a509c47bdeb21a663e72c3f5  scripts/verify/verify-stock-io-original-read-at-least-unit.py
           3abee2af602852d862bf9a3ec31268668741b43a7e3d47ae48130b89b3612d68  scripts/verify/verify-stock-io-string-reader-seek.py
           c3b72524e9668ea43839bb025afbdd0552ed1c7e9fa42a88a5d97e3d5a3c3b52  scripts/verify/retain-stock-io-string-reader-seek.py
@@ -152,5 +153,83 @@ jobs:
         with:
           name: stock-io-section-reader-at-original-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/stock-io-section-reader-at-original-evidence
+          if-no-files-found: error
+          retention-days: 14
+      - name: Compare three independently authored SectionReader diagnostics in Go and Rust debug/release
+        id: diagnostics
+        if: ${{ !cancelled() && steps.replay.outcome == 'success' && steps.freeze.outcome == 'success' }}
+        timeout-minutes: 13
+        shell: bash
+        env:
+          COMPILER_SHA256: ${{ steps.compiler.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          umask 077
+          compiler="$RUNNER_TEMP/stock-io-section-reader-at-original-bin"
+          positive="$RUNNER_TEMP/stock-io-section-reader-at-original-evidence"
+          proof="$RUNNER_TEMP/stock-io-section-readat-failure-diagnostics-proof"
+          work="$RUNNER_TEMP/stock-io-section-readat-failure-diagnostics-work"
+          capture="$RUNNER_TEMP/stock-io-section-readat-failure-diagnostics-driver"
+          archive="$RUNNER_TEMP/stock-io-section-readat-failure-diagnostics-evidence"
+          driver=scripts/verify/verify-stock-io-section-readat-failure-diagnostics.py
+          mkdir -- "$capture" "$archive"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" && "$COMPILER_SHA256" =~ ^[a-f0-9]{64}$ &&
+             -f "$compiler" && -x "$compiler" && ! -L "$compiler" &&
+             "$(sha256sum -- "$compiler" | cut -d' ' -f1)" == "$COMPILER_SHA256" ]]
+          [[ -d "$positive" && ! -L "$positive" ]]
+          for file in HELPERS.sha256 PROVENANCE.txt SHA256SUMS; do
+            [[ -f "$positive/$file" && ! -L "$positive/$file" && "$(stat -c '%h' -- "$positive/$file")" == 1 ]]
+          done
+          grep -Fx -- "commit=$revision" "$positive/PROVENANCE.txt"
+          grep -Fx -- "tree=$tree" "$positive/PROVENANCE.txt"
+          grep -Fx -- "compiler_sha256=$COMPILER_SHA256" "$positive/PROVENANCE.txt"
+          (cd "$positive"; sha256sum --quiet --strict --check SHA256SUMS)
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\npositive_sha256s=%s\nscope=three test-derived diagnostics; neither is an unchanged original\n' \
+            "$revision" "$tree" "$COMPILER_SHA256" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
+            "$(sha256sum -- "$positive/SHA256SUMS" | cut -d' ' -f1)" >"$archive/PROVENANCE.txt"
+          cp -- "$positive/HELPERS.sha256" "$archive/HELPERS.sha256"
+          printf '%s  %s\n' bc1a1b7d8364741ef913831a2afbfe08b17390f8954180c089d7671389da5270 "$driver" >>"$archive/HELPERS.sha256"
+          while read -r hash checked; do
+            [[ "$hash" =~ ^[a-f0-9]{64}$ && -f "$checked" && ! -L "$checked" && "$(stat -c '%h' -- "$checked")" == 1 ]]
+            blob="$(git --no-replace-objects rev-parse --verify "$revision:$checked")"
+            [[ "$(git hash-object --no-filters -- "$checked")" == "$blob" ]]
+            printf 'script_blob=%s %s\n' "$blob" "$checked" >>"$archive/PROVENANCE.txt"
+          done <"$archive/HELPERS.sha256"
+          sha256sum --strict --check "$archive/HELPERS.sha256"
+          rc=0
+          timeout --signal=TERM --kill-after=5s 720s python3 -IB "$driver" "$compiler" "$positive" "$work" "$proof" \
+            --expected-compiler "$COMPILER_SHA256" >"$capture/verifier.stdout" 2>"$capture/verifier.stderr" || rc=$?
+          for log in verifier.stdout verifier.stderr; do
+            tail -c 16384 -- "$capture/$log" >"$archive/$log"
+          done
+          if [[ -e "$proof" || -L "$proof" ]]; then
+            if [[ -d "$proof" && ! -L "$proof" &&
+                  -z "$(find "$proof" -xdev ! -type f ! -type d -print -quit)" &&
+                  -z "$(find "$proof" -xdev -type f ! -links 1 -print -quit)" &&
+                  -z "$(find "$proof" -xdev -type f -size +1M -print -quit)" &&
+                  "$(du -sb -- "$proof" | cut -f1)" -le 12582912 &&
+                  "$(find "$proof" -xdev -type f | wc -l)" -le 300 ]]; then
+              mv -- "$proof" "$archive/proof"
+            else
+              printf 'Rejected nonregular or over-budget private proof.\n' >"$archive/PROOF-REFUSED.txt"
+              rc=1
+            fi
+          elif (( rc == 0 )); then
+            printf 'Missing claimed diagnostic proof.\n' >"$archive/PROOF-REFUSED.txt"
+            rc=1
+          fi
+          printf '%s\n' "$rc" >"$archive/verifier.exit-status"
+          (cd "$archive"; LC_ALL=C find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum -- >SHA256SUMS; sha256sum --strict --check SHA256SUMS)
+          printf 'retained=true\n' >>"$GITHUB_OUTPUT"
+          exit "$rc"
+      - name: Archive separate authored failure diagnostics
+        if: ${{ !cancelled() && steps.diagnostics.outputs.retained == 'true' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: stock-io-section-readat-failure-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/stock-io-section-readat-failure-diagnostics-evidence
           if-no-files-found: error
           retention-days: 14

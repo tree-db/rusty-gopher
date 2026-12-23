@@ -36,6 +36,11 @@ LIMITED_CASES = {
     "TestCopyNWriteTo": ("plain-limited", (b"crate::go_io::copy_n_from_private_limited_reader(",)),
 }
 PRIORITY_CASES = {"TestCopyPriority": ("writer-to-priority", (b".g_WriteTo(",))}
+VALUE_ERROR_CASES = {"TestCopyReadErrWriteErr": ("value-error-precedence", (b"crate::go_io::copy_buffer(",))}
+COPY_ERROR_PROVIDER = "errors/errors.go"
+COPY_ERROR_SOURCE = "errors.go.source"
+COPY_ERROR_GIT = "8b926cfe148c448696750baa12b4ce175d4dc033"
+COPY_ERROR_SHA = "865b9cce008bf68d4d2cc4146455a9c5692756bbe57be29ee1ef0de345dafe1e"
 SECTION_OUTER_CASES = {"TestSectionReader_Max": ("section-outer", (b"::StockStringSectionOuter::new(",)),
                        "TestCopyWriteTo": CASES["TestCopyWriteTo"]}
 SECTION_READ_AT_CASES = {"TestSectionReader_ReadAt": ("section-read-at", (b"::StockStringSectionOuter::new(",))}
@@ -43,9 +48,10 @@ SUITES = {"section-read-at": (SECTION_READ_AT_CASES, "one original stock io.Sect
           "section-outer": (SECTION_OUTER_CASES, "original stock SectionReader Max and historical direct WriteTo requalification"),
           "copy": (CASES, "five original stock external io Copy tests only"),
           "limited": (LIMITED_CASES, "four original stock external io CopyN and LimitedReader tests only"),
-          "priority": (PRIORITY_CASES, "one original stock io.Copy WriterTo priority test only")}
+          "priority": (PRIORITY_CASES, "one original stock io.Copy WriterTo priority test only"),
+          "value-error": (VALUE_ERROR_CASES, "one original stock io.Copy value Reader and Writer error precedence test only")}
 ALL_COPY_CALLS = re.compile(b"|".join(re.escape(x) for x in sorted({
-    token for table in (CASES, LIMITED_CASES, PRIORITY_CASES) for _, dispatches in table.values() for token in dispatches
+    token for table in (CASES, LIMITED_CASES, PRIORITY_CASES, VALUE_ERROR_CASES) for _, dispatches in table.values() for token in dispatches
 })))
 SOURCES = {Path(path).name + ".source": PINS[path] for path in FILES}
 SUFFIX = ("stdout", "stderr", "exit-status")
@@ -70,6 +76,47 @@ def pinned_source_files(goroot):
     notice = (goroot / "LICENSE").read_bytes()
     require(sha(notice) == BSD, "Go BSD provider notice differs")
     return source, data, notice
+
+
+def copy_error_provider(source):
+    root = source / "errors"
+    require(root.resolve(strict=True) == root, "Go errors directory is not physical")
+    with directory(root) as fd:
+        return validate_copy_error_source(exact_read(fd, "errors.go"))
+
+
+def validate_copy_error_source(data):
+    require(len(data) == 3091 and sha(data) == COPY_ERROR_SHA and
+            hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest() == COPY_ERROR_GIT,
+            "wrong physical Go errors.New provider")
+    return data
+
+
+def assert_value_error_chain(code, test_header, runtime, dispatches):
+    methods, selected, body = code.partition(test_header)
+    require(methods.startswith(HEADER) and bool(selected), "the two original value methods were not retained")
+    _, read_found, after_read = methods.partition(b"fn g_Read(")
+    read, write_found, write = after_read.partition(b"fn g_Write(")
+    require(bool(read_found) and bool(write_found) and
+            methods.count(b"fn g_Read(") == methods.count(b"fn g_Write(") == 1 and
+            read.count(b".copy_from(") == 1 and read.count(b".g_err") == write.count(b".g_err") == 1 and
+            b"return (" in read and b"return (" in write,
+            "the selected native closures lost either original Go method body or its stored error")
+    require(tuple(ALL_COPY_CALLS.findall(body)) == dispatches and
+            body.count(b"crate::go_io::Reader::from_fn(") == body.count(b"crate::go_io::Writer::from_fn(") == 1 and
+            body.count(b"::g_Read(_g_reader_value.clone(), p)") ==
+            body.count(b"::g_Write(_g_writer_value.clone(), p)") == 1 and
+            body.count(b"Some(std::rc::Rc::new(") == 2 and body.count(b"std::rc::Rc::ptr_eq(") == 1 and
+            b"if " in body and b" || " in body and body.count(b"_g_error_line.push(67);") == 1 and
+            body.count(b"_g_error_line.extend_from_slice(e.bytes())") == 1,
+            "the original zero count, same writer error or preserved failing diagnostic was lost")
+    _, own, impl = runtime.partition(b"pub fn copy_buffer(")
+    require(bool(own), "the checked physical native Copy body is missing")
+    edges = [impl.find(k) for k in (b"src.read(buf.clone())", b"if nr > 0 {", b"dst.write(buf.view(",
+                                    b"if write_err.is_some() {", b"return (written, write_err);",
+                                    b"if read_err.is_some() {")]
+    require(edges[0] >= 0 and all(x < y for x, y in zip(edges, edges[1:])),
+            "the native dispatcher failed to resolve a positive read before either original error")
 
 
 def active_chain(frozen, root, cases=CASES):
@@ -97,6 +144,8 @@ def active_chain(frozen, root, cases=CASES):
             sorted(plan["omitted_private_inert_initializers"]) == ["pipeTests", "rSink", "wSink"] and
             re.fullmatch(r"[a-f0-9]{64}", plan["ordinary_stock_dependency_sources_sha256"]),
             f"{root}: concrete native dispatch selection or full original census differs")
+    require(plan.get("native_copy_value_endpoints", 0) == (2 if mode == "value-error-precedence" else 0),
+            "wrong original value receiver ownership census")
     manifest = json.loads(frozen[("go2rust-manifest.json",)])
     mapped = {m["go"]: m for m in manifest["files"]}
     require(len(manifest["files"]) == len(FILES) and set(mapped) == FILES and
@@ -149,6 +198,10 @@ def active_chain(frozen, root, cases=CASES):
                         "the original MaxInt64 window, two reads or diagnostics vanished")
             continue
         test_header = f"#[test]\nfn g_{root}() {{\n".encode()
+        if mode == "value-error-precedence":
+            require(code.count(b"#[test]") == 1, "alternative original Copy test was emitted")
+            assert_value_error_chain(code, test_header, frozen[("src", "go_io.rs")], dispatches)
+            continue
         if mode == "writer-to-priority":
             methods, delimiter, body = code.partition(test_header)
             write = methods.find(b".write_to_private_copy_dest(w)")
@@ -165,8 +218,18 @@ def active_chain(frozen, root, cases=CASES):
                 body.count(b".write_copy_text(") == 1 and body.count(b".string()") == len(dispatches) and
                 body.count(b"if ") >= len(dispatches) and body.count(b"_g_error_line.push(67);") == len(dispatches),
                 f"{root}: original root, failing assertion or selected physical dispatcher disappeared")
-    require(all(line.startswith((b'#[cfg(test)] #[path=', b'#[cfg(test)] pub(crate) use ')) for line in group_lines),
-            "alternative executable group declaration")
+    if mode == "value-error-precedence":
+        expected_group = []
+        for name in sorted(FILES):
+            nick = "f_" + sha(name.encode())[:16]
+            rel = "ported/" + name.removesuffix(".go") + ".rs"
+            expected_group.append(f'#[cfg(test)] #[path="../../{rel}"] mod {nick};'.encode())
+            if name == INPUT:
+                expected_group.append(f"#[cfg(test)] pub use {nick}::{{g_zeroErrReader,g_errWriter}};".encode())
+        require(group_lines == expected_group, "wrong original Read/Write type re-export or executable group")
+    else:
+        require(all(line.startswith((b'#[cfg(test)] #[path=', b'#[cfg(test)] pub(crate) use ')) for line in group_lines),
+                "alternative executable group declaration")
     chain.extend(Path(n) for n in ("src/go_io.rs", "src/go_slice.rs", "src/go_string.rs"))
     if section_read_at:
         chain.append(Path("src/go_records.rs"))
@@ -260,6 +323,9 @@ def replay(cli, work, proof, cases, scope):
     require(versions["cargo"].startswith("cargo 1.93.1 "), "wrong Cargo provider")
     goroot = Path(run(["go", "env", "GOROOT"], work, go).stdout.decode().strip())
     source, original, notice = pinned_source_files(goroot)
+    value_error_source = copy_error_provider(source) if cases is VALUE_ERROR_CASES else None
+    if value_error_source is not None:
+        (proof / COPY_ERROR_SOURCE).write_bytes(value_error_source)
     (proof / "LICENSE-Go-Website").write_bytes(notice)
     for file in sorted(FILES):
         (proof / (Path(file).name + ".source")).write_bytes(original[file])
@@ -282,7 +348,10 @@ def replay(cli, work, proof, cases, scope):
         replay_one(root, source, cli, work, proof, go, rust, runner, compiler, cases)
     require(pinned_source_files(goroot)[1:] == (original, notice) and sha(cli.read_bytes()) == compiler,
             "original input or compiler used for proof changed")
-    write_json(proof / "receipt.json", {"scope": scope,
+    if value_error_source is not None:
+        require(copy_error_provider(source) == value_error_source, "the live errors.New provider changed")
+    extra = {"value_endpoint_error_provider": {COPY_ERROR_PROVIDER: COPY_ERROR_SHA}} if value_error_source else {}
+    write_json(proof / "receipt.json", {"scope": scope, **extra,
                "selected": {k: v[0] for k, v in cases.items()}, "compiler_sha256": compiler,
                "source_git_blob": BLOB, "source_pins": PINS, "versions": versions,
                "excluded": {"other_units": 54 - len(cases), "examples": 18, "benchmarks": 2}})
@@ -309,7 +378,8 @@ def freeze(proof, driver, destination, compiler, cases, scope, retain_root=None)
     driver_status = kept["driver", "verifier.exit-status"]
     need(re.fullmatch(rb"[0-9]{1,3}\n", driver_status), "invalid driver exit status")
     complete = driver_status == b"0\n"
-    top = set(SOURCES) | {"LICENSE-Go-Website", "receipt.json"} | NATIVE
+    originals = SOURCES | ({COPY_ERROR_SOURCE: COPY_ERROR_SHA} if cases is VALUE_ERROR_CASES else {})
+    top = set(originals) | {"LICENSE-Go-Website", "receipt.json"} | NATIVE
     found = set()
     if os.path.lexists(proof):
         with directory(proof) as fd:
@@ -355,14 +425,19 @@ def freeze(proof, driver, destination, compiler, cases, scope, retain_root=None)
                          "dep_info_sha256": sha(raw(f"{profile}.rustc-dep-info"))}, "stale compiled Rust case")
                     assert_rust(raw(f"{profile}-direct.stdout"), raw(f"{profile}-listing.stdout"),
                                 raw(f"{profile}-direct.stderr"), qualified)
-    for name, digest in (SOURCES | {"LICENSE-Go-Website": BSD}).items():
+    for name, digest in (originals | {"LICENSE-Go-Website": BSD}).items():
         key = ("replay", name)
         if key in kept:
             need(sha(kept[key]) == digest, "original provider input differs")
+            if name == COPY_ERROR_SOURCE:
+                validate_copy_error_source(kept[key])
     if complete:
         need(found == top | set(cases) and set(snapshots) == set(cases) and
              kept["replay", "go-compile.exit-status"] == b"0\n", "missing successful original scope")
         receipt = json.loads(kept["replay", "receipt.json"])
+        if cases is VALUE_ERROR_CASES:
+            need(receipt.get("value_endpoint_error_provider") == {COPY_ERROR_PROVIDER: COPY_ERROR_SHA},
+                 "value endpoint errors.New provider missing from the executed receipt")
         need(receipt["selected"] == {k: v[0] for k, v in cases.items()} and
              receipt["compiler_sha256"] == compiler and receipt["source_git_blob"] == BLOB and
              receipt["scope"] == scope and receipt["source_pins"] == PINS and
