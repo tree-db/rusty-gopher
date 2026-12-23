@@ -118,6 +118,51 @@ def success(result, label):
     return out, err
 
 
+def translation_result(label, result, output, *, closed_init_library=False):
+    """Distinguish the compiler's source-backed refusal from broken input setup."""
+    rc, stdout, stderr = result
+    if rc == 0:
+        assert output.is_dir() and not output.is_symlink(), label
+        return {"exit_status": rc, "state": "emitted-not-Rust-qualified",
+                "first_diagnostic": stderr.decode(errors="replace").splitlines()[:1]}
+    if rc != 2 or stdout or os.path.lexists(output):
+        raise ValueError(label + ": unexpected translator exit, output, or published tree")
+
+    def unique_object(pairs):
+        obj = dict(pairs)
+        if len(pairs) != len(obj):
+            raise ValueError("duplicate diagnostic key")
+        return obj
+
+    # Run() writes exactly one JSON Reject to stderr and exits 2. Other
+    # commands can also exit 2, but their output is not a feature refusal.
+    try:
+        if stderr.count(b"\n") != 1 or not stderr.endswith(b"\n"):
+            raise ValueError("expected one diagnostic line")
+        row = json.loads(stderr.decode("utf-8"), object_pairs_hook=unique_object)
+    except ValueError as cause:
+        raise ValueError(label + ": expected a structured compiler diagnostic") from cause
+    if (type(row) is not dict or set(row) != {"code", "path", "line", "column", "detail"} or
+        any(type(row[k]) is not str for k in ("code", "path", "detail")) or
+        not row["detail"].strip() or
+        any(type(row[k]) is not int for k in ("line", "column"))):
+        raise ValueError(label + ": invalid compiler diagnostic shape")
+
+    if (row["code"] in {"unsupported", "closed-package-init"} and
+        row["path"] and row["line"] > 0 and row["column"] > 0):
+        state = "actual-compiler-refusal"
+    elif (closed_init_library and row["code"] == "closed-package-init" and
+          row["path"] == "" and row["line"] == row["column"] == 0 and
+          row["detail"] == "requires a runnable command; library globals are not admitted"):
+        # This intentional request checks the profile's library selection
+        # boundary. It says nothing about ability to emit the selected code.
+        state = "profile-selection-refusal"
+    else:
+        raise ValueError(label + ": non-translation diagnostic " + repr(row["code"]))
+    return {"exit_status": rc, "state": state, "diagnostic": row,
+            "first_diagnostic": stderr.decode("utf-8").splitlines()}
+
+
 def git(root, env, *argv):
     p = subprocess.run(["git", "--no-replace-objects", *argv], cwd=root, env=env,
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=12, check=False)
@@ -334,22 +379,17 @@ def run_baseline(opt):
 
             state["phase"] = "actual-translator-results"
             attempts = {}
+            state["translator"] = attempts
             for label, selector, selection in (("command", "./cmd/gojq", "omit"), ("cli-suite", "./cli", "unit-examples")):
                 output = work / (label + "-rust")
-                assert not output.exists() and not output.is_symlink()
-                rc, out, err = run("translate-" + label, [
+                assert not os.path.lexists(output)
+                step = "translate-" + label
+                result = run(step, [
                     compiler, "translate", "--source", donor, "--package", selector, "--tests", selection,
                     "--rust-layout", "legacy", "--postprocess", "none", "--out", output,
                 ], timeout=120, measure_rss=True)
-                assert rc in (0, 2), (label, rc)
-                if rc == 2:
-                    assert not out and err and not output.exists() and not output.is_symlink()
-                else:
-                    assert output.is_dir() and not output.is_symlink()
-                attempts[label] = {"selector": selector, "test_mode": selection, "exit_status": rc,
-                                   "state": "emitted-not-Rust-qualified" if not rc else "actual-compiler-refusal",
-                                   "first_diagnostic": err.decode(errors="replace").splitlines()[:1]}
-            state["translator"] = attempts
+                attempts[label] = {"selector": selector, "test_mode": selection,
+                                   **translation_result(step, result, output)}
             if closed is not None:
                 own_packages = (PKG, PKG + "/cli", PKG + "/cmd/gojq")
                 expected = {(Path(entries[name]["Dir"]) / filename).resolve(strict=True).relative_to(donor).as_posix()

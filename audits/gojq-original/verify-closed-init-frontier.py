@@ -134,20 +134,18 @@ def frontier(run, compiler, donor, work, evidence, direct, rust_bin, original, e
         for label, selector, selection in CASES:
             output = work / ("closed-init-" + label + "-rust")
             assert not os.path.lexists(output)
-            rc, out, err = run("translate-closed-init-" + label, [
+            step = "translate-closed-init-" + label
+            result = run(step, [
                 compiler, "translate", "--source", donor, "--package", selector, "--tests", selection,
                 "--rust-layout", "legacy", "--postprocess", "none", "--closed-package-init", "--out", output,
             ], timeout=120, limit=512 * 1024, measure_rss=True)
-            assert rc in (0, 2), (label, rc)
-            if rc:
-                assert not out and err and not os.path.lexists(output)
-            else:
-                assert output.is_dir() and not output.is_symlink()
+            decision = api["translation_result"](step, result, output,
+                                                 closed_init_library=(label == "cli-suite"))
+            if decision["exit_status"] == 0:
                 results[label] = output
+                decision["state"] = "emitted"
             attempts[label] = {"selector": selector, "test_mode": selection,
-                               "verified_flag": "--closed-package-init", "exit_status": rc,
-                               "state": "actual-compiler-refusal" if rc else "emitted",
-                               "first_diagnostic": err.decode(errors="replace").splitlines()[:1]}
+                               "verified_flag": "--closed-package-init", **decision}
         if "command" in results:
             state["command_foo_debug_and_release"] = compile_operational(
                 run, results["command"], work, work / "job", evidence, direct, rust_bin, original, expected, api)
