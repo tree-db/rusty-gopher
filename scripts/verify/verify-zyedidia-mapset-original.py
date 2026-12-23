@@ -35,8 +35,12 @@ PINS = {
 TRACKED_HELPERS = (
     "verify-mds-original-value.py", "verify-stock-slices-index.py",
     "verify-gbe-original-builtins.py", "verify-zero-channel.py",
-    "private-replay-sessions.py",
+    "private-replay-sessions.py", "read-carried-source-notices.py",
 )
+SOURCE_NOTICE = ("licenses", "external", "github.com", "zyedidia", "generic@fa8e3265198be8ef21f42badd2a087cb042f82f9", "LICENSE")
+SOURCE_NOTICE_SHA256 = "86fd50a69f26f949b9bf0a840c0c60f167a0aa8c8b8d27fa37724d47f0413d70"
+CARRIED_NOTICE_READER = "read-carried-source-notices.py"
+CARRIED_NOTICE_READER_SHA256 = "0cf781e365f150e21041df4d26b0a03fe5e69e60ebdc88434f0c99e6b911110c"
 PRIVATE_REPLAY_SHA256 = "90589a16701b003d5325701d1a5f8d5533c8ca418546964d96735fa36ef00aa6"
 CAP = 2 * 1024 * 1024
 RUST_TOOLCHAIN = "1.93.1-x86_64-unknown-linux-gnu"
@@ -231,6 +235,10 @@ def replay(comp, donor, evidence):
     pin = go_pin()
     helpers = runpy.run_path(str(ROOT / "scripts/verify/verify-mds-original-value.py"))
     read_project, archive_project, linked_test = (helpers[x] for x in ("read_project", "archive_project", "linked_test"))
+    notice_reader = ROOT / "scripts/verify" / CARRIED_NOTICE_READER
+    assert notice_reader.is_file() and notice_reader.resolve(strict=True) == notice_reader
+    assert sha(notice_reader.read_bytes()) == CARRIED_NOTICE_READER_SHA256
+    read_carried_notices = runpy.run_path(str(notice_reader))["read_carried_notices"]
     dump(evidence, "source-configuration.json", {"donor": DONOR, "tree": DONOR_TREE, "package": PACKAGE, "external": pin,
          "compiler_sha256": sha(comp.read_bytes()), "driver_sha256": sha(Path(__file__).read_bytes()),
          "helpers": {f: sha((Path(__file__).parent / f).read_bytes()) for f in TRACKED_HELPERS}})
@@ -334,15 +342,25 @@ def replay(comp, donor, evidence):
         command("translate-original", [comp, "translate", "--source", source, "--package", "./mapset",
                 "--tests", "examples", "--example-root", "Example", "--rust-layout", "legacy",
                 "--postprocess", "none", "--closed-marker-map-source", PIN, "--out", generated])
-        frozen = read_project(generated)
+        dependency_notice = ("licenses", "external", *(pin["module"] + "@" + pin["version"]).split("/"))
+        notice_pins = {SOURCE_NOTICE: SOURCE_NOTICE_SHA256}
+        notice_pins.update({(*dependency_notice, leaf): digest for leaf, digest in pin["notice_files_sha256"].items()})
+
+        def frozen_project(crate):
+            files = read_project(crate)
+            notices = read_carried_notices(crate, notice_pins)
+            assert not files.keys() & notices.keys()
+            return files | notices
+
+        frozen = frozen_project(generated)
         paths, aliases, name = bind(frozen, src, pin)
-        notice_dir = generated / "licenses/external" / (pin["module"] + "@" + pin["version"])
-        for leaf, expected in pin["notice_files_sha256"].items():
-            raw = (notice_dir/leaf).read_bytes()
-            assert sha(raw) == expected
-            put(evidence / "external-notices", leaf, raw)
+        assert frozen[SOURCE_NOTICE] == src["LICENSE"] and sha(src["LICENSE"]) == SOURCE_NOTICE_SHA256
+        put(evidence / "donor-notices", "LICENSE", frozen[SOURCE_NOTICE])
+        for leaf in pin["notice_files_sha256"]:
+            put(evidence / "external-notices", leaf, frozen[(*dependency_notice, leaf)])
         assert all((source / name).read_bytes() == raw for name, raw in src.items())
         archive_project(evidence/"generated", frozen)
+        assert frozen_project(evidence/"generated") == frozen
         # These are separate tagged compiler/type checks, not additional
         # original upstream tests. Reuse the exact authenticated Go inputs
         # and private offline cache before removing them.
@@ -378,6 +396,7 @@ def replay(comp, donor, evidence):
             crate, target, home = (wrk / f"{profile}-{kind}" for kind in ("crate", "target", "cargo"))
             home.mkdir(mode=0o700)
             archive_project(crate, frozen)
+            assert frozen_project(crate) == frozen
             env_rust = rust | {"CARGO_TARGET_DIR": str(target), "CARGO_HOME": str(home)}
             build, _ = command(profile+"-compile", [tools/"cargo", "test", "--lib", "--no-run", "--offline", "--locked",
                              "--message-format=json", *(["--release"] if profile == "release" else [])],
@@ -390,13 +409,15 @@ def replay(comp, donor, evidence):
                                clean, direct)
             assert not err and re.findall(rb"(?m)^test (\S+) \.\.\. ok$", out) == [name.encode()]
             assert b"1 passed; 0 failed; 0 ignored" in out
-            assert read_project(crate) == frozen and not source.exists() and not modcache.exists()
+            assert frozen_project(crate) == frozen and frozen_project(evidence/"generated") == frozen
+            assert not source.exists() and not modcache.exists()
             rust_rows[profile] = {"test": name, "exe_sha256": sha(exe.read_bytes()), "dep_info_sha256": sha(dep),
                                   "physically_linked": [x.as_posix() for x in paths]}
         dump(evidence, "receipt.json", {"scope": "native normalized original Mapset Example and linked Go-free Rust; no other roots",
              "original": ["Example"], "other_original_tests_not_run": ["TestCrossCheck", "TestOf"],
              "tagged_compiler_checks": list(TYPED_PROBES),
-             "rust": rust_rows, "external_maps_source_emitted": True})
+             "rust": rust_rows, "external_maps_source_emitted": True,
+             "frozen_crate_notices": {"/".join(path): digest for path, digest in notice_pins.items()}})
 
 
 if __name__ == "__main__":

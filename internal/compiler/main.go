@@ -8031,6 +8031,11 @@ func (c *Compiler) publish(out, mode string) error {
 			prefix := "licenses/external/" + m.pin.Module + "@" + m.pin.Version + "/"
 			c.files[prefix+name] = raw
 		}
+		if c.markerExample != nil {
+			if err := c.carryPinnedZyedidiaNotice(c.markerExample.owner); err != nil {
+				return err
+			}
+		}
 	}
 	dst, e := filepath.Abs(out)
 	if e != nil {

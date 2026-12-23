@@ -8,6 +8,7 @@ on:
       - 'internal/compiler/**'
       - 'scripts/verify/verify-zyedidia-mapset-original.py'
       - 'scripts/verify/private-replay-sessions.py'
+      - 'scripts/verify/read-carried-source-notices.py'
       - 'scripts/verify/verify-mds-original-value.py'
       - 'scripts/verify/verify-stock-slices-index.py'
       - 'scripts/verify/verify-gbe-original-builtins.py'
@@ -75,7 +76,8 @@ jobs:
           set -euo pipefail
           required="$RUNNER_TEMP/mapset-proof-pins.sha256"
           cat >"$required" <<'PINS'
-          eb177601cd3edd851ce315a477f05da819174348ae5baaa7de59901b2aedb54b  scripts/verify/verify-zyedidia-mapset-original.py
+          3e7539fc83b0cbd7afeaf48d7f2833dd4352b290cc9797a45eea7ed200ba9a3c  scripts/verify/verify-zyedidia-mapset-original.py
+          0cf781e365f150e21041df4d26b0a03fe5e69e60ebdc88434f0c99e6b911110c  scripts/verify/read-carried-source-notices.py
           90589a16701b003d5325701d1a5f8d5533c8ca418546964d96735fa36ef00aa6  scripts/verify/private-replay-sessions.py
           6bc011790e76c7c3366a65999813c5d4acb1525c226da7f093356b635b4be569  audits/zyedidia-mapset-exp-maps-v1.json
           10d1bad5d57f49367f135a15769515482c74a0ddf3f94ab1f7c3f4c9899a888f  scripts/verify/verify-mds-original-value.py
