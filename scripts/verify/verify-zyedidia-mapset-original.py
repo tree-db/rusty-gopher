@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Qualify only the unchanged Mapset stdout Example and its actual x/exp/maps source."""
+"""Qualify the unchanged Mapset stdout Example and Of unit with actual x/exp/maps source."""
 
 import hashlib
 import json
@@ -47,7 +47,12 @@ RUST_TOOLCHAIN = "1.93.1-x86_64-unknown-linux-gnu"
 TYPED_PROBES = (
     "TestPinnedZyedidiaMapsetSharesTheOriginalExpMapBacking",
     "TestPinnedMapsetOriginalExampleLoaderAndPhysicalDependency",
+    "TestPinnedMapsetOriginalOfUnitLoader",
 )
+ORIGINAL_ROOTS = ("Example","TestOf")
+OF_CASES = ("init with several items","init without values")
+GO_OF_CHILDREN = tuple("TestOf/"+x.replace(" ","_") for x in OF_CASES)
+OF_TRACE = b"".join(b"GO2RUST_SUBTEST_PASS_V1\t" + x.encode().hex().encode() + b"\n" for x in OF_CASES)
 
 
 def sha(data):
@@ -192,18 +197,19 @@ def bind(frozen, src, pin):
     manifest = json.loads(frozen[("go2rust-manifest.json",)])
     selection = json.loads(frozen[("go2rust-test-selection.json",)])
     assert manifest["schema"] == "go2rust-manifest/v1" and manifest["test_only_packages"] == [EXTERNAL]
-    assert selection["schema"] == "go2rust-test-selection/v1" and selection["mode"] == "examples"
+    assert selection["schema"] == "go2rust-test-selection/v1" and selection["mode"] == "unit-examples"
     assert selection["package"] == PACKAGE
     assert [(r["name"], r["kind"], r["selected"], r["go"], r["package"]) for r in selection["roots"]] == [
         ("TestCrossCheck", "unit", False, "mapset/set_test.go", EXTERNAL),
-        ("TestOf", "unit", False, "mapset/set_test.go", EXTERNAL),
+        ("TestOf", "unit", True, "mapset/set_test.go", EXTERNAL),
         ("Example", "example", True, "mapset/set_test.go", EXTERNAL),
     ]
-    [helper] = selection["omitted_example_helpers"]
-    assert (helper["kind"], helper["name"], helper["package"]) == ("example-generic-helper", "checkeq", EXTERNAL)
+    [helper] = selection["omitted_unit_helpers"]
+    assert (helper["kind"], helper["name"], helper["package"]) == ("unit-helper", "checkeq", EXTERNAL)
+    assert not selection.get("omitted_example_helpers")
     rows = {x["go"]: x for x in manifest["files"]}
     assert len(rows) == len(manifest["files"]) == 3 and set(rows) == set(expected)
-    paths = {Path("src", name + ".rs") for name in ("lib", "go_example", "go_map", "go_slice", "go_string")}
+    paths = {Path("src", name + ".rs") for name in ("lib", "go_example", "go_map", "go_slice", "go_string","go_records","go_subtest")}
     aliases = {}
     for go, (package, role, digest) in expected.items():
         row = rows[go]
@@ -225,10 +231,14 @@ def bind(frozen, src, pin):
             call = f'crate::p_{sha(pin["package"].encode())[:16]}::g_Clear_closed(_g_owner.g_m.clone())'
             assert call.encode() in physical
         if go == "mapset/set_test.go":
-            assert re.findall(rb"(?m)^#\[test\]\nfn (\w+)\(\)", physical) == [b"g_Example"]
+            observed = re.findall(rb"(?m)^#\[test\]\nfn (\w+)\(\)", physical)
+            assert sorted(observed) == [b"g_Example",b"g_TestOf"]
             assert physical.count(b"::g_Clear(") == 1
-            symbol = f"{group}::{leaf}::g_Example"
-    return [Path("src/lib.rs")] + sorted(paths - {Path("src/lib.rs")}), aliases, symbol
+            assert physical.count(b"::g_Of_closed(")==1
+            assert b".g_input" in physical and b"::g_Size(" in physical and b"::g_Has(" in physical
+            assert b"crate::go_subtest::run(" in physical and b"crate::go_example::run(" in physical
+            symbols = sorted(f"{group}::{leaf}::{n.decode()}" for n in observed)
+    return [Path("src/lib.rs")] + sorted(paths - {Path("src/lib.rs")}), aliases, symbols
 
 
 def replay(comp, donor, evidence):
@@ -332,15 +342,20 @@ def replay(comp, donor, evidence):
         assert (module["Path"], module["Version"], module["Sum"], module["GoModSum"]) == (
             pin["module"], pin["version"], pin["module_sum"], pin["go_mod_sum"])
         assert not module.get("Replace")
-        native, err = command("go-original-example", ["go", "test", "-mod=readonly", "-count=1", "-json", "-run", "^Example$", "./mapset"])
+        native, err = command("go-original-selected-roots", ["go", "test", "-mod=readonly", "-count=1",
+                              "-json", "-run", "^(Example|TestOf)$", "./mapset"])
         rows = [json.loads(line) for line in native.splitlines()]
         assert not err and not [r for r in rows if r["Action"] in ("fail", "skip")]
+        assert sum(r["Action"]=="pass" and "Test" not in r for r in rows)==1
         for action in ("run", "pass"):
-            assert [(r["Package"], r["Test"]) for r in rows if r["Action"] == action and "Test" in r] == [(PACKAGE, "Example")]
+            assert sorted((r["Package"],r["Test"]) for r in rows if r["Action"]==action and "Test" in r) == sorted(
+                (PACKAGE,t) for t in ORIGINAL_ROOTS+GO_OF_CHILDREN)
+        assert [r["Test"] for r in rows if r["Action"]=="pass" and r.get("Test") in GO_OF_CHILDREN] == list(GO_OF_CHILDREN)
 
         generated = wrk / "generated"
         command("translate-original", [comp, "translate", "--source", source, "--package", "./mapset",
-                "--tests", "examples", "--example-root", "Example", "--rust-layout", "legacy",
+                "--tests", "unit-examples", "--omit-unit-root", "TestCrossCheck", "--test-subtest-completion-trace",
+                "--rust-layout", "legacy",
                 "--postprocess", "none", "--closed-marker-map-source", PIN, "--out", generated])
         dependency_notice = ("licenses", "external", *(pin["module"] + "@" + pin["version"]).split("/"))
         notice_pins = {SOURCE_NOTICE: SOURCE_NOTICE_SHA256}
@@ -353,7 +368,7 @@ def replay(comp, donor, evidence):
             return files | notices
 
         frozen = frozen_project(generated)
-        paths, aliases, name = bind(frozen, src, pin)
+        paths, aliases, names = bind(frozen, src, pin)
         assert frozen[SOURCE_NOTICE] == src["LICENSE"] and sha(src["LICENSE"]) == SOURCE_NOTICE_SHA256
         put(evidence / "donor-notices", "LICENSE", frozen[SOURCE_NOTICE])
         for leaf in pin["notice_files_sha256"]:
@@ -404,17 +419,19 @@ def replay(comp, donor, evidence):
             exe, dep = linked_test(build, target, crate, profile, paths, aliases, frozen)
             put(evidence, profile+".rustc-dep-info", dep)
             listed, err = command(profile+"-list", [exe, "--list", "--format", "terse"], clean, direct)
-            assert not err and listed == (name + ": test\n").encode()
-            out, err = command(profile+"-original-example", [exe, "--exact", name, "--nocapture", "--test-threads", "1"],
-                               clean, direct)
-            assert not err and re.findall(rb"(?m)^test (\S+) \.\.\. ok$", out) == [name.encode()]
-            assert b"1 passed; 0 failed; 0 ignored" in out
+            assert not err and sorted(listed.decode().splitlines()) == [name+": test" for name in names]
+            out, err = command(profile+"-original-selected-roots", [exe, "--nocapture", "--test-threads", "1"],
+                               clean, direct | {"GO2RUST_TEST_SUBTEST_TRACE":"completion-v1"})
+            assert sorted(x.decode() for x in re.findall(rb"(?m)^test (\S+) \.\.\. ok$", out)) == names
+            assert b"2 passed; 0 failed; 0 ignored" in out and err==OF_TRACE
             assert frozen_project(crate) == frozen and frozen_project(evidence/"generated") == frozen
             assert not source.exists() and not modcache.exists()
-            rust_rows[profile] = {"test": name, "exe_sha256": sha(exe.read_bytes()), "dep_info_sha256": sha(dep),
-                                  "physically_linked": [x.as_posix() for x in paths]}
-        dump(evidence, "receipt.json", {"scope": "native normalized original Mapset Example and linked Go-free Rust; no other roots",
-             "original": ["Example"], "other_original_tests_not_run": ["TestCrossCheck", "TestOf"],
+            rust_rows[profile] = {"tests": names, "exe_sha256": sha(exe.read_bytes()), "dep_info_sha256": sha(dep),
+                                  "physically_linked": [x.as_posix() for x in paths],
+                                  "actual_of_children":list(OF_CASES),"trace_sha256":sha(err)}
+        dump(evidence, "receipt.json", {"scope": "native normalized original Mapset Example and actual original Of unit; same selected linked Go-free Rust roots",
+             "original": list(ORIGINAL_ROOTS), "original_native_children":list(GO_OF_CHILDREN),
+             "other_original_tests_not_run": ["TestCrossCheck"],
              "tagged_compiler_checks": list(TYPED_PROBES),
              "rust": rust_rows, "external_maps_source_emitted": True,
              "frozen_crate_notices": {"/".join(path): digest for path, digest in notice_pins.items()}})
