@@ -80,6 +80,11 @@ func (c *Compiler) recordFloatProfile() {
 	if c.usesFloor {
 		adapters = append(adapters, "math.Floor")
 	}
+	for _, op := range nativeStockRoundingOps {
+		if c.exactFloatMath[op.goName] {
+			adapters = append(adapters, "math."+op.goName)
+		}
+	}
 	for _, name := range []string{"Abs", "Copysign", "Exp", "Frexp", "Hypot", "Inf", "IsInf", "IsNaN", "Ldexp", "Log", "Max", "Min", "Modf", "NaN", "Nextafter", "Pow", "Remainder", "Sqrt"} {
 		if c.exactFloatMath[name] {
 			adapters = append(adapters, "math."+name)
