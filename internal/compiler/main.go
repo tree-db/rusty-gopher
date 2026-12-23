@@ -633,6 +633,7 @@ type Compiler struct {
 	usesDecimalAppendInt bool
 	nativeAppendFloatCalls map[*ast.CallExpr]*nativeAppendFloatSite
 	nativeAppendFloatDormantLog *ast.ImportSpec
+	nativeAppendIntegerExample *nativeAppendIntegerExample
 	stockByteReplacerExample *stockByteReplacerExample
 	usesNativeAppendFloat, usesNativeAppendFloat32 bool
 	usesItoa, itoaOrder  bool
@@ -3685,6 +3686,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			return code
 		}
 		if code := e.c.nativeStockTrig.renderDirect(e, n); code != "" {
+			return code
+		}
+		if code := e.c.nativeAppendIntegerExample.render(e, n); code != "" {
 			return code
 		}
 		if code := e.c.nativeStockIEEE.renderDirect(e, n); code != "" {
@@ -7160,6 +7164,7 @@ func (c *Compiler) emit() {
 	c.collectInitialByteBufferGrow(true)
 	c.collectStockBigIntExample()
 	c.collectNativeAppendFloat()
+	c.collectNativeAppendIntegerExample()
 	c.collectStockByteReplacerExample()
 	c.collectStockOSExpand()
 	c.collectExampleMapsEqual()
@@ -8214,6 +8219,7 @@ func (c *Compiler) emit() {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], shortFloatTestRuntime...)
 	}
 	c.emitGoShortestFloatRuntime()
+	c.nativeAppendIntegerExample.emitRuntime(c, &top)
 	c.nativeStockIEEE.emitRuntime(c, &top)
 	c.emitNativeStockExpRuntime(&top)
 	c.emitStockByteReplacerRuntime(&top)

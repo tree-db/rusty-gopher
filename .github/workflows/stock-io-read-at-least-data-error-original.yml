@@ -154,7 +154,7 @@ jobs:
           def hooks(commit):
               lines = physical_source(commit, MAIN, 2 * 1024 * 1024).splitlines()
               owner = b""
-              result, comparisons = [], []
+              result, comparisons, constructors = [], [], []
               for i, line in enumerate(lines):
                   if line.startswith(b"func "):
                       owner = line
@@ -193,8 +193,11 @@ jobs:
                   # dispatch (formatBytes -> newTextError). Keep its
                   # immediate qualifier guard with the owned branch.
                   start = max(0, i - 1) if errorf else i
-                  result.append((owner, tuple(lines[start:end + 1])))
-              return result, comparisons
+                  branch = (owner, tuple(lines[start:end + 1]))
+                  result.append(branch)
+                  if errorf:
+                      constructors.append(branch)
+              return result, comparisons, constructors
           
           
           event = os.environ["GITHUB_EVENT_NAME"]
@@ -208,16 +211,17 @@ jobs:
               if capture("rev-parse", "HEAD").strip().decode("ascii") != head or \
                  capture("rev-parse", "HEAD^1").strip().decode("ascii") != base:
                   raise SystemExit("checkout or first parent differs from the event")
-              hooks_changed = comparison_changed = False
+              hooks_changed = comparison_changed = constructor_changed = False
               if changed(base, head, MAIN):
-                  old_hooks, old_comparisons = hooks(base)
-                  new_hooks, new_comparisons = hooks(head)
+                  old_hooks, old_comparisons, old_constructors = hooks(base)
+                  new_hooks, new_comparisons, new_constructors = hooks(head)
                   hooks_changed = old_hooks != new_hooks
                   comparison_changed = old_comparisons != new_comparisons
-              # A direct comparator change must exercise the authored
-              # distinct same-message identity failure as well as the
-              # unchanged originals. Ordinary emitter changes still
-              # select the existing positives only.
+                  constructor_changed = old_constructors != new_constructors
+              # A direct comparator or stock fmt.Errorf construction
+              # change must exercise the authored distinct same-message
+              # identity failure as well as the unchanged originals.
+              # Other ordinary emitter changes still select positives only.
               identity_workflow_changed = False
               if changed(base, head, WORKFLOW):
                   # On first introduction by a same-repo branch, require
@@ -229,8 +233,8 @@ jobs:
               # The same-message identity control also observes the exact
               # original Errorf formatting bytes; its directly owned test
               # formatter is not merely a positive-replay dependency.
-              identity = comparison_changed or identity_workflow_changed or changed(
-                  base, head, IDENTITY, "internal/compiler/test_format.go")
+              identity = comparison_changed or constructor_changed or identity_workflow_changed or changed(
+                  base, head, IDENTITY, "internal/compiler/test_format.go", "internal/compiler/tagged_errors.go")
               positive = identity or changed(
                   base, head,
                   WORKFLOW,

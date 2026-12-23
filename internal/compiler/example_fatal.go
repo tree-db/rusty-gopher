@@ -109,6 +109,9 @@ func (e Emitter) stdoutExampleImport(file *ast.File, im *ast.ImportSpec, path st
 		if e.c.nativeAppendFloatDormantLog == im {
 			return true
 		}
+		if q := e.c.nativeAppendIntegerExample; q != nil && q.pkg == e.p && q.log == im {
+			return true
+		}
 		for call := range e.c.exampleFatalCalls {
 			if file.Pos() <= call.Pos() && call.End() <= file.End() {
 				return true
