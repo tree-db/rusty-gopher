@@ -16,6 +16,7 @@ const (
 	testSigned32ToFloat
 	floatToUnsigned32
 	float32ToInt
+	plainSigned32ToFloat
 )
 
 // This is an exact, intentionally closed profile. No dynamic float-to-
@@ -36,6 +37,8 @@ func typedStockFloatCast(p *Package, call *ast.CallExpr) stockFloatCast {
 		switch from.Kind() {
 		case types.Int, types.Int64:
 			return signed64ToFloat
+		case types.Int32:
+			return plainSigned32ToFloat
 		case types.Uint, types.Uint64:
 			return unsigned64ToFloat
 		}
@@ -156,7 +159,7 @@ func (e Emitter) emitStockFloatCast(call *ast.CallExpr) string {
 	}
 	arg := e.eval(call.Args[0], nil)
 	switch kind {
-	case signed64ToFloat, unsigned64ToFloat, testSigned32ToFloat:
+	case signed64ToFloat, unsigned64ToFloat, plainSigned32ToFloat, testSigned32ToFloat:
 		// Exact integer conversion under both implementations' default
 		// binary64 round-to-nearest, ties-to-even mode.
 		return "(" + arg + " as f64)"
@@ -206,6 +209,7 @@ func (c *Compiler) stockFloatCastReceipt() []string {
 		{floatToSigned32, "float64 to int32"},
 		{floatToUnsigned32, "float64 to uint32"},
 		{testSigned32ToFloat, "locally declared int32 to float64 in tests"},
+		{plainSigned32ToFloat, "builtin int32 to float64"},
 	} {
 		if c.usedStockFloatCasts&op.kind != 0 {
 			kinds = append(kinds, op.name)
