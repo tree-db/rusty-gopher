@@ -29,18 +29,33 @@ func (c *Compiler) loadStockExternalStringsUnit(primary *Package, tested map[str
 	spread := probe.planNativeReplacerSpreads(q, src.file, src.root, src.stock)
 	rows := planNativeReplacerCaseTable(q, src.root, src.stock, bytesPkg)
 	values := probe.prepareNativeReplacerCaseValues(q, src.file, src.root, rows, src.stock, spread)
-	if values == nil {
-		c.bad(src.root.Pos(), stockExternalUnitMode, "unproved original live Replacer inputs, output bounds or table")
+	var init *nativeOriginalStringsInit
+	var effects *nativeOriginalStringsEffects
+	var bindings *nativeOriginalStringsBindings
+	if values != nil {
+		init, err = probe.prepareNativeOriginalStringsInit(src, values)
+		if err != nil {
+			c.rejectStockExternalStrings(err)
+		}
+		effects, err = probe.prepareNativeOriginalStringsEffects(init)
+		if err != nil {
+			c.rejectStockExternalStrings(err)
+		}
+		bindings, err = prepareNativeOriginalStringsBindings(effects, spread)
+	} else {
+		// This requires a disjoint, completely typed local Switch -> one
+		// function-slot root. It is not a fallback for a rejected rule
+		// table, unproved Writer or different external initializer.
+		trim, trimErr := probe.prepareNativeStockTrimUnit(src)
+		if trimErr != nil {
+			c.rejectStockExternalStrings(trimErr)
+		}
+		init, err = probe.prepareNativeOriginalStringsTrimInit(trim)
+		if err != nil {
+			c.rejectStockExternalStrings(err)
+		}
+		bindings, err = prepareNativeOriginalStringsTrimBindings(init)
 	}
-	init, err := probe.prepareNativeOriginalStringsInit(src, values)
-	if err != nil {
-		c.rejectStockExternalStrings(err)
-	}
-	effects, err := probe.prepareNativeOriginalStringsEffects(init)
-	if err != nil {
-		c.rejectStockExternalStrings(err)
-	}
-	bindings, err := prepareNativeOriginalStringsBindings(effects, spread)
 	if err != nil {
 		c.rejectStockExternalStrings(err)
 	}
@@ -52,6 +67,11 @@ func (c *Compiler) loadStockExternalStringsUnit(primary *Package, tested map[str
 		if err != nil || !bytes.Equal(before, after) {
 			fail(stockExternalUnitMode, "original external strings input changed before commit")
 		}
+	}
+
+	if trim := bindings.trim; trim != nil &&
+		(trim.provider.compiler != &probe || trim.provider.root != c.heapGoRoot || trim.provider.stock != src.stock) {
+		fail(stockExternalUnitMode, "cannot attach the same verified original trim provider")
 	}
 
 	// All retained statements remain the original typed ones. Only
@@ -90,23 +110,29 @@ func (c *Compiler) loadStockExternalStringsUnit(primary *Package, tested map[str
 		}
 		f.Decls = decls
 	}
+	if trim := bindings.trim; trim != nil {
+		trim.provider.compiler = c
+	}
 	c.pkgs = probe.pkgs
 	c.ext = src.imports
 	c.testOnly = map[string]bool{q.ImportPath: true}
 	c.stockExternalStrings = bindings
-	// Same lexical value-record ABI used by existing pointer rows: clone
-	// handles, never copy or reconstruct the pointee. Only this checked
-	// named record and its exact native field type receive the new role.
-	if c.lexicalTestByteRecords == nil {
-		c.lexicalTestByteRecords = map[*types.Named]*types.Struct{}
+	if effects != nil {
+		// Same lexical value-record ABI used by existing pointer rows:
+		// clone handles, never copy or reconstruct the pointee.
+		if c.lexicalTestByteRecords == nil {
+			c.lexicalTestByteRecords = map[*types.Named]*types.Struct{}
+		}
+		c.lexicalTestByteRecords[values.table.record] = effects.row
 	}
-	c.lexicalTestByteRecords[values.table.record] = effects.row
 	type receipt struct {
 		Schema       string                 `json:"schema"`
 		Scope        string                 `json:"scope"`
 		Roots        []testRootSelection    `json:"roots"`
 		Initializers int                    `json:"checked_external_initializers"`
 		NativeOrder  []string               `json:"retained_eager_replacers"`
+		EagerTrimTables []string             `json:"retained_eager_trim_tables,omitempty"`
+		TrimItems int                       `json:"native_trim_function_items,omitempty"`
 		Rows         int                    `json:"live_table_rows"`
 		Ctors        int                    `json:"native_constructors"`
 		Spreads      int                    `json:"checked_variadic_copy_sites"`
@@ -118,17 +144,26 @@ func (c *Compiler) loadStockExternalStringsUnit(primary *Package, tested map[str
 	meta := receipt{
 		Schema: "go2rust-stock-external-strings/v1",
 		Scope: "one authentic selected external strings unit with a closed native Replacer and fresh Buffer; not stock production or whole-package replay",
-		Roots: src.roots, Initializers: len(init.order), Ctors: len(values.constructs), Spreads: len(spread.spreads),
-		Repeats: len(bindings.repeats), Reports: len(effects.report), Imports: len(bindings.physical),
+		Roots: src.roots, Initializers: len(init.order), Imports: len(bindings.physical),
 		Dependencies: src.archiveHash,
 	}
-	for _, slot := range init.order {
-		if slot.keep {
-			meta.NativeOrder = append(meta.NativeOrder, slot.value.Name())
+	if effects != nil {
+		meta.Ctors, meta.Spreads, meta.Repeats, meta.Reports = len(values.constructs), len(spread.spreads),
+			len(bindings.repeats), len(effects.report)
+		for _, slot := range init.order {
+			if slot.keep {
+				meta.NativeOrder = append(meta.NativeOrder, slot.value.Name())
+			}
 		}
-	}
-	for _, appendRows := range values.table.rows {
-		meta.Rows += len(appendRows)
+		for _, appendRows := range values.table.rows {
+			meta.Rows += len(appendRows)
+		}
+	} else {
+		t := bindings.trim
+		meta.Scope = "one authentic selected external strings unit with a finite live trim function slot; not stock production or whole-package replay"
+		meta.TrimItems, meta.Reports = len(t.assign), len(t.reports)
+		meta.EagerTrimTables = []string{t.table.Name()}
+		meta.Rows = len(t.tableLit.Elts)
 	}
 	record, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {
@@ -154,11 +189,13 @@ func (c *Compiler) rejectStockExternalStrings(err error) {
 // authentic selected root with its original initialization and no extra
 // flags, never a manufactured or rewritten test package.
 func (c *Compiler) prepareOriginalStringsDependencyBoundary(q *nativeOriginalStringsBindings) bool {
-	if q == nil || q.effects == nil || q.effects.init == nil || q.effects.init.original == nil ||
-		c.heapProfileName != heapMode || c.heapClasses == "" {
+	if c.heapProfileName != heapMode || c.heapClasses == "" {
 		return false
 	}
-	src := q.effects.init.original
+	src := q.stockOriginal()
+	if src == nil {
+		return false
+	}
 	archives := src.archivePlan
 	if src.archiveHash == "" || src.pkg == nil || archives == nil ||
 		archives.owner.ImportPath != "strings [strings.test]" || archives.owner.ForTest != "strings" ||
@@ -225,7 +262,13 @@ var nativeOriginalStringsProjectionPins = map[string]nativeStockMathSourcePin{
 }
 
 func (q *nativeOriginalStringsBindings) renderCall(e Emitter, n *ast.CallExpr) string {
-	if q == nil || q.effects == nil || !q.effects.init.values.ordinaryTestEmitter(e) {
+	if q == nil {
+		return ""
+	}
+	if q.trim != nil {
+		return q.trim.emitCall(e, n)
+	}
+	if q.effects == nil || !q.effects.init.values.ordinaryTestEmitter(e) {
 		return ""
 	}
 	if code := q.renderRepeat(e, n); code != "" {
@@ -252,8 +295,43 @@ func (q *nativeOriginalStringsBindings) emitGlobal(e Emitter, value *types.Var, 
 }
 
 func (q *nativeOriginalStringsBindings) emitPrelude(e Emitter, f *types.Func) string {
-	if q == nil || q.effects == nil {
+	if q == nil {
+		return ""
+	}
+	if t := q.trim; t != nil {
+		if t.ownedEmitter(e) && e.p.Info.Defs[t.original.root.Name] == f {
+			return e.object(t.table, t.table.Name()) + ".with(|_| ());\n"
+		}
+		return ""
+	}
+	if q.effects == nil {
 		return ""
 	}
 	return q.effects.testPrelude(e, f)
+}
+
+func (q *nativeOriginalStringsBindings) stockOriginal() *nativeStockStringsOriginal {
+	if q == nil {
+		return nil
+	}
+	if q.trimInit != nil {
+		return q.trimInit.original
+	}
+	if q.effects != nil && q.effects.init != nil {
+		return q.effects.init.original
+	}
+	return nil
+}
+
+func (q *nativeOriginalStringsBindings) emitStringDecl(e Emitter, d *ast.DeclStmt) string {
+	if q == nil || q.trim == nil {
+		return ""
+	}
+	return q.trim.emitDecl(e, d)
+}
+func (q *nativeOriginalStringsBindings) emitStringAssign(e Emitter, s *ast.AssignStmt) string {
+	if q == nil || q.trim == nil {
+		return ""
+	}
+	return q.trim.emitAssign(e, s)
 }
