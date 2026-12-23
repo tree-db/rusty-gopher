@@ -33,6 +33,9 @@ func pinnedZyedidiaProductionFiles(target string) []pinnedZyedidiaFile {
 	case pinnedZyedidiaModule + "/mapset":
 		return []pinnedZyedidiaFile{{"mapset/set.go", target, "production",
 			"1d58857eec98e61dd1c1a62302c01d4827c278d0691268a29319d5d0adec7c3a", 1169}}
+	case pinnedZyedidiaModule + "/stack":
+		return []pinnedZyedidiaFile{{"stack/stack.go", target, "production",
+			"2fd4453e9176f1966ab80c94f1bdaf078acaa3720a0cf894f3cc6e0d0ca0adca",1985}}
 	}
 	return nil
 }
@@ -98,6 +101,31 @@ func (c *Compiler) carryPinnedZyedidiaNotice(owner *Package) error {
 	return nil
 }
 
+
+// A regular translated producer also carries its own exact donor
+// notice, independently of a specialised runtime plan. Qualify only
+// actually emitted manifest rows, then reuse the unchanged captured
+// producer/root/size/digest/physical LICENSE checks. Existing specialised
+// receipt ownership (including Array2D) has already run above.
+func(c *Compiler) carryPinnedOrdinaryZyedidiaNotice() error {
+	if raw,exists:=c.files[pinnedZyedidiaNoticePath];exists{
+		if len(raw)!=1074||fmt.Sprintf("%x",sha256.Sum256(raw))!="86fd50a69f26f949b9bf0a840c0c60f167a0aa8c8b8d27fa37724d47f0413d70"{
+			return fmt.Errorf("pinned Zyedidia notice output path already occupied")
+		}
+		return nil
+	}
+	for _,row:=range c.manifest{
+		emitted,found:=c.files[row.Rust]
+		if row.Rust==""||!found||len(emitted)==0||row.Role!="production"{continue}
+		for _,want:=range pinnedZyedidiaProductionFiles(row.Package){
+			if row.Package!=want.owner||row.Go!=want.path||row.SHA256!=want.sha{continue}
+			if err:=c.carryPinnedZyedidiaNotice(c.pkgs[want.owner]);err!=nil{return err}
+			if _,exists:=c.files[pinnedZyedidiaNoticePath];exists{return nil}
+		}
+	}
+	return nil
+}
+
 func readPinnedZyedidiaFile(path, sha string, size int64) ([]byte, error) {
 	st, err := os.Lstat(path)
 	if err != nil || !st.Mode().IsRegular() || st.Size() != size {
@@ -148,6 +176,8 @@ func (c *Compiler) pinnedZyedidiaCandidates(dir string, listing []byte) []pinned
 		target = pinnedZyedidiaModule + "/queue"
 	case filepath.Join(c.root, "mapset"):
 		target = pinnedZyedidiaModule + "/mapset"
+	case filepath.Join(c.root, "stack"):
+		target = pinnedZyedidiaModule + "/stack"
 	default:
 		return nil
 	}

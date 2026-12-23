@@ -581,6 +581,7 @@ type Compiler struct {
 	readerAtRecords      map[*types.Named]bool
 	usesSubtests         bool
 	traceSubtestCompletions bool
+	observeExamplePretrim bool
 	usesTestPackets      bool
 	usesSlice            bool
 	usesSlicesSort       bool
@@ -908,6 +909,7 @@ func Run() (exit int) {
 	tests := f.String("tests", "include", "include all selected tests (default), omit, explicitly select unit test files, named-unit, unit-examples, examples, or one stock external unit")
 	stockExternalRoot := f.String("stock-external-root", "", "one original external test root under --tests stock-external-unit")
 	traceSubtestCompletions := f.Bool("test-subtest-completion-trace", false, "enable opt-in successful-subtest receipts with --tests unit-examples or selected closed shared-slice unit tests")
+	observeExamplePretrim := f.Bool("observe-example-pretrim", false, "enable opt-in raw stdout receipt for one selected local runnable Example")
 	var testFiles, exampleNames, omittedUnits, omittedExamples []string
 	f.Func("example-root", "select a registered stdout Example, repeat with --tests examples (default: all)", func(s string) error {
 		exampleNames = append(exampleNames, s)
@@ -1040,6 +1042,9 @@ func Run() (exit int) {
 	default:
 		fail("tests-mode", "expected include, omit, unit, named-unit, unit-examples, examples, or stock-external-unit")
 	}
+	if *observeExamplePretrim && (*selector=="" || (*tests!=unitExamplesMode && *tests!=stdoutExamplesMode) || *stockStdlib || *officialRundir!="" || entryFile!="") {
+		fail("example","raw Example observation requires one explicit local selected runnable Example graph")
+	}
 	if *traceSubtestCompletions && *tests != unitExamplesMode && !(*closedSharedValueUnits && *tests == "unit") {
 		fail("test-subtest-completion-trace", "requires --tests unit-examples or the explicit closed shared-slice unit profile")
 	}
@@ -1112,6 +1117,7 @@ func Run() (exit int) {
 		c = load(*src, *appendProfile, *selector, entryFile, loadTests, *stockStdlib, stockDependencies, *bench > 0, *testByteCap, exampleNames, omittedUnits, omittedExamples, testFiles, pin)
 	}
 	c.traceSubtestCompletions = *traceSubtestCompletions
+	c.observeExamplePretrim = *observeExamplePretrim
 	c.http1Profile = *http1Profile
 	c.proveClosedByteWindows = *closedWindows
 	c.allowHostTrig = *hostTrig
@@ -7197,6 +7203,9 @@ func (c *Compiler) emit() {
 	c.collectLexicalTestByteRecords()
 	c.collectBenchmarks()
 	c.collectTestExamples()
+	if c.observeExamplePretrim && ((!c.unitExamplesSelection && !c.stdoutExampleSelection) || len(c.testExamples)!=1) {
+		fail("example","raw Example observation requires exactly one selected runnable Example")
+	}
 	c.collectRecursiveIntExamples()
 	c.collectMarkerMapExample()
 	c.collectNativeStockExpExample()
@@ -8652,6 +8661,9 @@ func (c *Compiler) publish(out, mode string) error {
 				return err
 			}
 		}
+	}
+	if err := c.carryPinnedOrdinaryZyedidiaNotice(); err != nil {
+		return err
 	}
 	dst, e := filepath.Abs(out)
 	if e != nil {

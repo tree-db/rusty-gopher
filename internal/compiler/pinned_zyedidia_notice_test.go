@@ -107,6 +107,12 @@ func TestPinnedOriginalCaptureUsesSelectedModuleIdentity(t *testing.T) {
 	if got:=c.pinnedZyedidiaCandidates(listDir,listing); len(got)!=1 || got[0].owner!=pinnedZyedidiaModule+"/list" {
 		t.Fatal("standalone original List is independently eligible")
 	}
+	stackDir := filepath.Join(root, "stack")
+	stackListing := row(pinnedZyedidiaModule+"/stack", stackDir, root, "stack.go", true, false)
+	if got := c.pinnedZyedidiaCandidates(stackDir, stackListing); len(got) != 1 ||
+		got[0].owner != pinnedZyedidiaModule+"/stack" || got[0].path != "stack/stack.go" {
+		t.Fatal("standalone actual Stack candidate participates in the independent source receipt")
+	}
 	// A normal different source with the same selected import path must
 	// not inherit the donor-specific file restrictions.
 	if err:=os.MkdirAll(dir,0700);err!=nil {t.Fatal(err)}
