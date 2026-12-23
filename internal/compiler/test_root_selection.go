@@ -224,7 +224,7 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 		}
 		c.externalOriginalUnit = &externalOriginalUnitSelection{
 			name: externalName, decl: chosen, primary: primary, external: external,
-			typedGraphs: map[*Package]externalOriginalTestGraph{},
+			typedGraphs: map[*Package]externalOriginalTestGraph{}, originalListed: listed,
 		}
 	}
 	if retained == 0 {

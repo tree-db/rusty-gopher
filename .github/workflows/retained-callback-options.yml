@@ -47,8 +47,8 @@ jobs:
           compiler="$RUNNER_TEMP/retained-callback-go2rust"
           [[ -f "$compiler" && ! -L "$compiler" && -x "$compiler" && "$(stat -c '%h' -- "$compiler")" = 1 ]]
           cat >"$out/HELPERS.sha256" <<'PINS'
-          c3176755b7ecb2e5b7592dee6f4404761cc18a72b1174e18ccda3913aac75637  scripts/verify/verify-retained-callback-options.py
-          f399e7fc1014a99041f7c6c6afd1baa2ebc7b03d8c99f243398059b6d7cac5b2  scripts/verify/retained-callback-options-witness.go.txt
+          1e093f284f839ef8b1b00736bc1c06ad20ddeb72f2e5c5fd5c9bbd7ef98e6459  scripts/verify/verify-retained-callback-options.py
+          346b2bb375d17f8c45952a1627c5d9150926cb0bce5f6bda22ee40ac5894a53e  scripts/verify/retained-callback-options-witness.go.txt
           9507669c772c0201b00a08506b61579b58c9701664a4c416ebbed833394a5889  scripts/verify/verify-stock-immediate-fresh-receiver.py
           bdd17f761e25d12c3bc9305d9b29dd8c783c88fd0a259525da318998d1a9a125  scripts/verify/verify-gojq-numbered-int64.py
           7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py

@@ -107,6 +107,20 @@ func (e Emitter) formatOutput(n *ast.CallExpr, diagnostics, wrapping bool) strin
 		arg++
 		typ := e.p.Info.TypeOf(x)
 		y := fmt.Sprintf("_g_format_arg_%d", arg)
+		if p := e.c.wallStockFlow; p != nil && diagnostics && !wrapping && d.bareValue &&
+			p.formatValue[n][ast.Unparen(x)] {
+			fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, p.abi.stamp))
+			fmt.Fprintf(&b, "_g_error_line.extend_from_slice(%s.go_text().bytes()); ", y)
+			continue
+		}
+		if e.c.wallCalendarUTCProfile && !diagnostics && !wrapping && !stdout && d.verb == 'q' &&
+			i > 0 && f[i-1] == '%' && plainStockByteRuneDirective(d, i, typ) &&
+			workerStockCall(e.c, e.p, n, "fmt", "Sprintf") {
+			e.c.usesPlainByteRuneQuote = true
+			fmt.Fprintf(&pre, "let %s = %s; ", y, e.eval(x, typ))
+			fmt.Fprintf(&b, "crate::go_string::append_plain_byte_rune_quote(&mut _g_error_line, %s); ", y)
+			continue
+		}
 		if diagnostics && e.example && e.p.rebuiltFmt == nil && !d.sharp && d.verb == 'v' && exactIntSlice(typ) {
 			// Read the staged header only after every Go argument has run.
 			e.c.usesExampleIntSlice = true

@@ -138,12 +138,9 @@ func ordinaryRetainedOptionOwner(p *Package, option *types.Named) *types.Named {
 func (g *ordinaryRetainedOptionGraph) collectLiteralUses() bool {
 	p := g.pkg
 	info := p.Info
-	allowed := map[*types.Var]ordinaryRetainedCaptureKind{}
-	for _, obj := range info.Defs {
-		if v, _ := obj.(*types.Var); v != nil && (ordinaryRetainedAnyCallback(v.Type()) || types.Identical(v.Type(), g.option)) {
-			allowed[v] = ordinaryRetainedCallable
-		}
-	}
+	// Both certified table literals already have their own precise
+	// capture proof. An otherwise opaque retained leaf may not own older
+	// callable handles: it only gets the ordinary immutable scalar proof.
 	good := true
 	for _, f := range p.Files {
 		for _, d := range f.Decls {
@@ -164,7 +161,7 @@ func (g *ordinaryRetainedOptionGraph) collectLiteralUses() bool {
 				if !ordinaryRetainedAnyCallback(want) && !types.Identical(want, g.option) {
 					return true // never infer ownership from the literal signature alone
 				}
-				q := planOrdinaryRetainedLiteral(p, outer, lit, allowed)
+				q := planOrdinaryRetainedLiteral(p, outer, lit, nil)
 				if q == nil || !types.Identical(q.sig, want.Underlying()) {
 					good = false
 					return false
@@ -201,30 +198,86 @@ func ordinaryRetainedLiteralDestination(info *types.Info, parents map[ast.Node]a
 			return nil
 		}
 	case *ast.CallExpr:
-		if x.Ellipsis.IsValid() || info.TypeOf(x.Fun) == nil {
+		t := info.TypeOf(x.Fun)
+		if t == nil {
 			return nil
 		}
-		s, _ := info.TypeOf(x.Fun).Underlying().(*types.Signature)
-		if s == nil || s.Variadic() || len(x.Args) != s.Params().Len() {
+		s, _ := t.Underlying().(*types.Signature)
+		if s == nil {
+			return nil
+		}
+		formals, fixed := s.Params().Len(), s.Params().Len()
+		var tail *types.Slice
+		if s.Variadic() {
+			if formals == 0 {
+				return nil
+			}
+			fixed--
+			tail, _ = s.Params().At(fixed).Type().Underlying().(*types.Slice)
+			if tail == nil || len(x.Args) < fixed || x.Ellipsis.IsValid() && len(x.Args) != formals {
+				return nil
+			}
+		} else if x.Ellipsis.IsValid() || len(x.Args) != formals {
 			return nil
 		}
 		for i, a := range x.Args {
-			if ast.Unparen(a) == lit {
+			if ast.Unparen(a) != lit {
+				continue
+			}
+			if i < fixed {
 				return s.Params().At(i).Type()
 			}
+			if tail != nil && !x.Ellipsis.IsValid() {
+				return tail.Elem()
+			}
+			return nil // a final spread value is a slice, not a function literal
 		}
 	case *ast.CompositeLit:
 		if info.TypeOf(x) == nil {
 			return nil
 		}
-		s, _ := info.TypeOf(x).Underlying().(*types.Struct)
-		if s == nil || s.NumFields() != len(x.Elts) {
+		switch s := info.TypeOf(x).Underlying().(type) {
+		case *types.Struct:
+			if s.NumFields() != len(x.Elts) {
+				return nil
+			}
+			for i, a := range x.Elts {
+				if ast.Unparen(a) == lit {
+					return s.Field(i).Type()
+				}
+			}
+		case *types.Slice:
+			for _, a := range x.Elts {
+				if ast.Unparen(a) == lit {
+					return s.Elem()
+				}
+			}
+		}
+	case *ast.ValueSpec:
+		if len(x.Names) != len(x.Values) {
 			return nil
 		}
-		for i, a := range x.Elts {
-			if ast.Unparen(a) == lit {
-				return s.Field(i).Type()
+		for i, rhs := range x.Values {
+			if ast.Unparen(rhs) == lit {
+				return ordinaryRetainedLocalDestination(info.Defs[x.Names[i]])
 			}
+		}
+	case *ast.AssignStmt:
+		if x.Tok != token.ASSIGN && x.Tok != token.DEFINE || len(x.Lhs) != len(x.Rhs) {
+			return nil
+		}
+		for i, rhs := range x.Rhs {
+			if ast.Unparen(rhs) != lit {
+				continue
+			}
+			id, _ := ast.Unparen(x.Lhs[i]).(*ast.Ident)
+			if id == nil {
+				return nil
+			}
+			if x.Tok == token.DEFINE && info.Defs[id] != nil {
+				return ordinaryRetainedLocalDestination(info.Defs[id])
+			}
+			return ordinaryRetainedLocalDestination(info.Uses[id])
 		}
 	case *ast.KeyValueExpr:
 		id, _ := x.Key.(*ast.Ident)
@@ -233,6 +286,18 @@ func ordinaryRetainedLiteralDestination(info *types.Info, parents map[ast.Node]a
 		}
 	}
 	return nil
+}
+
+// The ordinary per-statement emitter can supply a destination only for
+// a real local object. Do not treat defaults, globals or stores through
+// another owner as local callable initializers.
+func ordinaryRetainedLocalDestination(obj types.Object) types.Type {
+	v, _ := obj.(*types.Var)
+	if v == nil || v.IsField() || v.Name() == "_" || v.Pkg() == nil ||
+		v.Parent() == nil || v.Parent() == v.Pkg().Scope() {
+		return nil
+	}
+	return v.Type()
 }
 
 func (e Emitter) retainedOption(t types.Type) *ordinaryRetainedOptionGraph {
@@ -271,7 +336,7 @@ func (e Emitter) retainedOptionTypeDecl(t types.Type, n *ast.TypeSpec) string {
 	}
 	arg := e.valueType(q.option.Underlying().(*types.Signature).Params().At(0).Type(), n)
 	return "#[allow(non_camel_case_types)]\npub type " + name(n.Name.Name) +
-		" = Option<std::rc::Rc<dyn Fn(" + arg + ")>>;\n"
+		" = Option<crate::go_retained_callback::OptionHandle<" + arg + ">>;\n"
 }
 
 func (e Emitter) emitRetainedCallbackValue(x ast.Expr, want types.Type) string {
@@ -294,18 +359,47 @@ func (e Emitter) emitRetainedCallbackValue(x ast.Expr, want types.Type) string {
 		if plan == nil {
 			e.reject(v, "retained option/callback capture has no checked ownership plan")
 		}
-		return e.emitOrdinaryRetainedLiteral(plan, rust)
+		if isCallback && q.table != nil && q.table.merge != nil && q.table.merge.dispatch == plan {
+			m := q.table.merge
+			for _, v := range plan.captures {
+				if e.slots[v.object] || e.arraySlots[v.object] {
+					e.reject(plan.lit, "retained dispatch still has an address-taken binding")
+				}
+			}
+			// The proof admits no other use of the prior record. Freeze
+			// only its real callback field at the physical replacement,
+			// not a map lookup or a closure owning the whole older chain.
+			mask := e.object(m.mask, m.mask.Name())
+			newer := e.object(m.newBinding, m.newBinding.Name())
+			previous := e.object(m.previous, m.previous.Name()) + "." + name(m.member.Name())
+			return "crate::go_retained_callback::merge(" + mask + ", &" + newer + ", &" + previous + ")"
+		}
+		return e.emitOrdinaryRetainedLiteral(plan, rust, isOption)
+	case *ast.SelectorExpr:
+		if !ordinaryRetainedStoredSelector(e.p.Info, v) {
+			e.reject(v, "retained callback requires a checked local function item or a direct stored field")
+		}
 	case *ast.Ident:
 		if f, _ := e.p.Info.Uses[v].(*types.Func); f != nil {
-			if f.Pkg() == nil || e.c.pkgs[f.Pkg().Path()] == nil || f.Parent() != f.Pkg().Scope() ||
+			if f.Pkg() == nil || f.Pkg() != e.p.Type || e.c.pkgs[f.Pkg().Path()] != e.p || f.Parent() != f.Pkg().Scope() ||
 				!types.Identical(f.Type(), want.Underlying()) {
 				e.reject(v, "retained callback requires the exact checked compiled function item")
 			}
-			return "{ let _g_fn: " + rust + " = Some(std::rc::Rc::new(" +
-				e.object(f, f.Name()) + ")); _g_fn }"
+			item := e.object(f, f.Name())
+			if isOption {
+				return "{ let _g_fn: " + rust + " = Some(crate::go_retained_callback::OptionHandle::new(" + item + ")); _g_fn }"
+			}
+			return "crate::go_retained_callback::callback(" + item + ")"
 		}
 	}
 	return "" // ordinary typed value copies use existing Clone paths
+}
+
+// Owning a selected local callback does not prove the representation of
+// an imported function item, promoted field, or method value.
+func ordinaryRetainedStoredSelector(info *types.Info, selector *ast.SelectorExpr) bool {
+	pick := info.Selections[selector]
+	return pick != nil && pick.Kind() == types.FieldVal && len(pick.Index()) == 1
 }
 
 func (e Emitter) invokeRetainedCallback(n *ast.CallExpr) string {
@@ -323,7 +417,7 @@ func (e Emitter) invokeRetainedCallback(n *ast.CallExpr) string {
 			return ""
 		}
 	case *ast.SelectorExpr:
-		if m := e.p.Info.Selections[x]; m == nil || m.Kind() != types.FieldVal || len(m.Index()) != 1 {
+		if !ordinaryRetainedStoredSelector(e.p.Info, x) {
 			return ""
 		}
 	}
@@ -342,7 +436,7 @@ func (e Emitter) invokeRetainedCallback(n *ast.CallExpr) string {
 		b.WriteString("let " + name + " = " + e.eval(x, s.Params().At(i).Type()) + "; ")
 		args = append(args, name)
 	}
-	b.WriteString("_g_retained_fn.as_ref().expect(\"call of nil Go function\")(" + strings.Join(args, ", ") + ") }")
+	b.WriteString("_g_retained_fn.as_ref().expect(\"call of nil Go function\").invoke(" + strings.Join(args, ", ") + ") }")
 	return b.String()
 }
 
@@ -376,5 +470,66 @@ func (c *Compiler) emitRetainedCallbackModule(top *strings.Builder) {
 		return
 	}
 	top.WriteString("pub mod go_retained_callback;\n")
-	c.files["src/go_retained_callback.rs"] = []byte("pub type Callback = Option<std::rc::Rc<dyn Fn(crate::go_closed_any::ScalarAny, crate::go_slice::Slice<crate::go_closed_any::ScalarAny>) -> crate::go_closed_any::ScalarAny>>;\n")
+	c.files["src/go_retained_callback.rs"] = []byte(ordinaryRetainedCallbackRuntime)
 }
+
+const ordinaryRetainedCallbackRuntime = `
+use std::fmt;
+use std::rc::Rc;
+
+type Value = crate::go_closed_any::ScalarAny;
+type Args = crate::go_slice::Slice<Value>;
+type Leaf = Option<Rc<dyn Fn(Value, Args) -> Value>>;
+pub type Callback = Option<Rc<CallbackValue>>;
+
+// A nullable CompilerOption keeps its callable body, but does not expose
+// a closure's captures when any containing Go record derives Debug.
+pub struct OptionHandle<T>(Rc<dyn Fn(T)>);
+impl<T: 'static> OptionHandle<T> {
+    pub fn new(f: impl Fn(T) + 'static) -> Self { Self(Rc::new(f)) }
+    pub fn invoke(&self, value: T) { (self.0)(value); }
+}
+impl<T> Clone for OptionHandle<T> {
+    fn clone(&self) -> Self { Self(Rc::clone(&self.0)) }
+}
+impl<T> fmt::Debug for OptionHandle<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str("RetainedOption") }
+}
+
+// The checked dispatch matches a Go int64 mask. The table owns only the
+// actual callable leaves; no cell points to an older or newer dispatch.
+// Both invoking and releasing a table are independent of update history.
+pub struct CallbackValue {
+    arity: Option<Box<[Leaf; 64]>>,
+    otherwise: Leaf,
+}
+impl fmt::Debug for CallbackValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str("RetainedCallback") }
+}
+impl CallbackValue {
+    fn selected(&self, len: usize) -> &Leaf {
+        self.arity.as_ref().and_then(|a| a.get(len)).unwrap_or(&self.otherwise)
+    }
+    pub fn invoke(&self, x: Value, xs: Args) -> Value {
+        let len = usize::try_from(xs.len()).expect("invalid Go slice length");
+        self.selected(len).as_ref().expect("call of nil Go function")(x, xs)
+    }
+}
+
+pub(crate) fn callback(f: impl Fn(Value, Args) -> Value + 'static) -> Callback {
+    Some(Rc::new(CallbackValue { arity: None, otherwise: Some(Rc::new(f)) }))
+}
+
+pub(crate) fn merge(mask: i64, newer: &Callback, previous: &Callback) -> Callback {
+    fn pick(callback: &Callback, len: usize) -> Leaf {
+        callback.as_ref().and_then(|c| c.selected(len).clone())
+    }
+    let bits = mask as u64;
+    let arity = Box::new(std::array::from_fn(|i| {
+        pick(if bits & (1_u64 << i) != 0 { newer } else { previous }, i)
+    }));
+    // A shift by 64 or more is zero in the Go int operand. Every such
+    // length follows the previous callback's already frozen fallback.
+    Some(Rc::new(CallbackValue { arity: Some(arity), otherwise: pick(previous, 64) }))
+}
+`

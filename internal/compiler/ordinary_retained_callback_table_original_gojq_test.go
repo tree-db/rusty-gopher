@@ -1,4 +1,4 @@
-//go:build gojq_original_argv_qualification
+//go:build gojq_retained_original_qualification
 
 package compiler
 
@@ -8,13 +8,61 @@ import (
 	"go/ast"
 	"go/types"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
-// Called by the existing authenticated app load, not a GoJQ replacement.
-// option_test.go stays in its real external gojq_test package; this check
-// records its identity for later full command/test qualification only.
+// This opt-in compiler test loads the authentic module. Only the
+// separately scoped original workflow supplies its pinned checkout and
+// offline cache. The authored callback witness does not run this probe.
+func TestOrdinaryRetainedOriginalGoJQRole(t *testing.T) {
+	root := os.Getenv("RUSTY_GOPHER_RETAINED_GOJQ_SOURCE")
+	if root == "" || os.Getenv("GOMODCACHE") == "" {
+		t.Fatal("requires the authenticated original GoJQ checkout and offline module cache")
+	}
+	root, err := filepath.Abs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range map[string]string{
+		"GOENV": "off", "GOWORK": "off", "GOFLAGS": "", "GOTOOLCHAIN": "local",
+		"GOPROXY": "off", "GOSUMDB": "off", "GOVCS": "*:off", "GOTELEMETRY": "off",
+		"GOOS": "linux", "GOARCH": "amd64", "GOAMD64": "v1", "CGO_ENABLED": "0", "GOEXPERIMENT": "",
+		"GIT_NO_REPLACE_OBJECTS": "1", "GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0",
+	} {
+		t.Setenv(key, value)
+	}
+	verify := func() {
+		t.Helper()
+		for rev, want := range map[string]string{
+			"HEAD": "f4c2cfe4c7ef54436cc791250bc66cf33dc44c7b",
+			"HEAD^{tree}": "3b476c5550aa956cbf63fcdca58a849c01fa45bb",
+		} {
+			raw, err := exec.Command("git", "--no-replace-objects", "-C", root, "rev-parse", rev).Output()
+			if err != nil || strings.TrimSpace(string(raw)) != want {
+				t.Fatalf("original GoJQ %s mismatch: %v", rev, err)
+			}
+		}
+		raw, err := exec.Command("git", "--no-replace-objects", "-C", root, "status", "--porcelain=v1", "--untracked-files=normal").Output()
+		if err != nil || len(raw) != 0 {
+			t.Fatalf("original GoJQ checkout must remain unchanged: %v", err)
+		}
+	}
+	verify()
+	if v, err := exec.Command("go", "version").Output(); err != nil ||
+		strings.TrimSpace(string(v)) != "go version go1.26.3 linux/amd64" {
+		t.Fatal("requires Go1.26.3 Linux/amd64")
+	}
+	c := load(root, "", "./cmd/gojq", "", "omit", false, nil, false, false, nil, nil, nil, nil)
+	auditOriginalGoJQRetainedDuplicateFunctions(t, c, root)
+	verify()
+}
+
+// option_test.go stays in its real Go package and is authenticated here;
+// only this role of the original option.go is type-checked and asserted.
+// Running original Go or generated Rust tests is a separate scope.
 func auditOriginalGoJQRetainedDuplicateFunctions(t *testing.T, c *Compiler, root string) {
 	t.Helper()
 	for name, want := range map[string]string{

@@ -204,6 +204,29 @@ def native_module_inputs(cap, work, proof, go, host):
     return src, names
 
 
+def verify_typed_retained_role(cap, work, proof, go, host, checkout):
+    proof.mkdir(mode=0o700)
+    root = "TestOrdinaryRetainedOriginalGoJQRole"
+    marker = (b"checked unchanged GoJQ option old-value and new nullable handle; "
+              b"original TestWithFunctionDuplicateName authenticated but not executed")
+    profile = host | {"RUSTY_GOPHER_RETAINED_GOJQ_SOURCE": str(checkout)}
+    try:
+        raw, stderr = cap.run([go, "test", "-mod=readonly", "-p=1", "-buildvcs=false",
+                               "-count=1", "-v", "-tags=gojq_retained_original_qualification",
+                               "-run", "^" + root + "$", "./internal/compiler"],
+                              HERE.parent.parent, profile, proof / "checked-role")
+        assert not stderr and raw.count(marker) == 1
+        assert re.findall(rb"(?m)^=== RUN +(.+)$", raw) == [root.encode()]
+        assert re.findall(rb"(?m)^--- PASS: ([^ ]+) \([0-9.]+s\)$", raw) == [root.encode()]
+    except (AssertionError, SystemExit):
+        note(proof / "scope.json", {"selected": root, "kind": "compiler typed role",
+                                    "qualified": False, "original_runtime_in_this_step": False})
+        return False
+    note(proof / "scope.json", {"selected": root, "kind": "compiler typed role",
+                                "qualified": True, "original_runtime_in_this_step": False})
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for n in ("compiler", "original-checkout", "module-cache", "evidence"):
@@ -236,8 +259,10 @@ def main():
                                       "compiler_commit": rev.decode().strip(), "compiler_tree": tree.decode().strip(),
                                       "compiler_sha256": compiler_hash, "original_go_files_changed": False,
                                       "append_profile": HEAP, "native_go_gc_flag": GO_GC})
+        checkout = args.original_checkout.resolve(strict=True)
         common["verify_original_native"](cap, work, out / "native", go,
-                                         args.original_checkout.resolve(strict=True), host | {"GOFLAGS": GO_GC})
+                                         checkout, host | {"GOFLAGS": GO_GC})
+        typed_ok = verify_typed_retained_role(cap, work, out / "typed-retained-role", go, host, checkout)
         src, source_files = native_module_inputs(cap, work, out, go, host)
         go_inputs = json.loads((out / "native/scope.json").read_text())["verified_source_files"]
         live = work / "live-rust"
@@ -308,7 +333,10 @@ def main():
                                            "rustc_dep_info_sha256": digest(dep),
                                            "linked_inputs": {str(p): digest(frozen[p.parts]) for p in sorted(paths)}})
         note(out / "result.json", {"qualified": [ROOT], "remaining_gojq_original_tests_not_counted": True,
-                                   "whole_app_not_claimed": True, "fixed_cohort_credit": 0})
+                                   "whole_app_not_claimed": True, "fixed_cohort_credit": 0,
+                                   "separate_typed_retained_role_passed": typed_ok})
+        if not typed_ok:
+            raise SystemExit("separate original retained-callback typed proof failed")
 
 
 if __name__ == "__main__":

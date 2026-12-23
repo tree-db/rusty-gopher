@@ -24,6 +24,7 @@ type externalOriginalUnitSelection struct {
 	external              *Package
 	typedGraphs           map[*Package]externalOriginalTestGraph
 	coveredDormantImports map[*ast.ImportSpec]*types.PkgName
+	originalListed        map[string]GoPackage
 }
 
 func (c *Compiler) preserveExternalOriginalTypeGraph(p *Package) {
@@ -93,6 +94,7 @@ func (c *Compiler) planClosedExternalOriginalUnit(tests string, profileOK func()
 	production := order[:len(order)-1]
 	covered := externalUnitProductionImports(production)
 	shared := map[*ast.ImportSpec]*types.PkgName{}
+	dormantLog := c.prepareExternalUnitDormantLog(q)
 	knownHarness := c.omittedUnitHarness
 	retained := 0
 	for _, f := range q.external.Files {
@@ -103,6 +105,10 @@ func (c *Compiler) planClosedExternalOriginalUnit(tests string, profileOK func()
 			}
 			binding := checkedInitImport(q.external, im)
 			if binding != nil && e.omittedUnitHarnessImport(im, binding.Imported().Path()) {
+				continue
+			}
+			if stock := dormantLog[im]; stock != nil && stock == binding {
+				shared[im] = stock
 				continue
 			}
 			if inherited := externalUnitDormantImport(q.external, im, covered); inherited != nil {

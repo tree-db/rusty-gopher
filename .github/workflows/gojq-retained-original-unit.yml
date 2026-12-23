@@ -82,7 +82,7 @@ jobs:
       - name: Run the exact original external unit in native Go and generated Rust
         id: original
         shell: bash
-        timeout-minutes: 8
+        timeout-minutes: 9
         run: |
           set -euo pipefail
           umask 077
@@ -100,8 +100,9 @@ jobs:
           b11bfcb1819aac5b36de978c66e170a36e440aa20dd5c89a6f044c8c1f4159da  scripts/verify/scanner/verify.py
           7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
           bdd17f761e25d12c3bc9305d9b29dd8c783c88fd0a259525da318998d1a9a125  scripts/verify/verify-gojq-numbered-int64.py
-          5fe5e6f9438d4380202ccea5ebb035bb75911d62c7405aec3f6584c12951c2e4  scripts/verify/verify-gojq-original-external-unit.py
-          c3176755b7ecb2e5b7592dee6f4404761cc18a72b1174e18ccda3913aac75637  scripts/verify/verify-retained-callback-options.py
+          769152381921d2d8e6f857cfd374e5b4c9dc3974ad7668dfdc877e19f3a86bb3  scripts/verify/verify-gojq-original-external-unit.py
+          1e093f284f839ef8b1b00736bc1c06ad20ddeb72f2e5c5fd5c9bbd7ef98e6459  scripts/verify/verify-retained-callback-options.py
+          7e07e4a12f6fc79862bf8686fa3703003376a9ac6297894f2c8883086244d76e  internal/compiler/ordinary_retained_callback_table_original_gojq_test.go
           a32b532946d3f9203878032542d6d01858ec6d1e6c8b5bdd765e30cc491e93a2  scripts/verify/verify-stock-big-int.py
           9507669c772c0201b00a08506b61579b58c9701664a4c416ebbed833394a5889  scripts/verify/verify-stock-immediate-fresh-receiver.py
           74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
@@ -138,7 +139,7 @@ jobs:
           num-traits-0.2.19 num-traits 071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841
           CRATES
           status=0
-          timeout --signal=TERM --kill-after=5s 390s python3 -IB scripts/verify/verify-gojq-original-external-unit.py \
+          timeout --signal=TERM --kill-after=5s 440s python3 -IB scripts/verify/verify-gojq-original-external-unit.py \
             --compiler "$compiler" --original-checkout "$upstream" \
             --module-cache "$RUNNER_TEMP/gojq-external-unit-modcache" --crate-archives "$work/crates" \
             --evidence "$out/replay" >"$work/stdout" 2>"$work/stderr" || status=$?

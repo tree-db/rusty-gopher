@@ -29,6 +29,36 @@ type ordinaryRetainedLiteral struct {
 	captures []ordinaryRetainedCapture
 }
 
+// Named result bindings are assigned by a returning function even when
+// its AST has no explicit assignment. A retained snapshot cannot capture
+// the live result slot of any containing frame.
+func ordinaryRetainedEnclosingResults(info *types.Info, outer *ast.FuncDecl, inner *ast.FuncLit) map[*types.Var]bool {
+	out := map[*types.Var]bool{}
+	add := func(t *ast.FuncType) {
+		if t == nil || t.Results == nil {
+			return
+		}
+		for _, field := range t.Results.List {
+			for _, id := range field.Names {
+				if v, _ := info.Defs[id].(*types.Var); v != nil {
+					out[v] = true
+				}
+			}
+		}
+	}
+	add(outer.Type)
+	ast.Inspect(outer.Body, func(n ast.Node) bool {
+		if n == nil || n == inner || n.Pos() > inner.Pos() || n.End() < inner.End() {
+			return false
+		}
+		if lit, _ := n.(*ast.FuncLit); lit != nil {
+			add(lit.Type)
+		}
+		return true
+	})
+	return out
+}
+
 // Prepare owned snapshots of exact immutable *bindings*. Pointer/header
 // snapshots still need their independently certified alias-preserving Rust
 // representation. A copied binding must not replace a live mutable variable.
@@ -44,6 +74,7 @@ func planOrdinaryRetainedLiteral(p *Package, outer *ast.FuncDecl, lit *ast.FuncL
 		return nil
 	}
 	plan := &ordinaryRetainedLiteral{lit: lit, sig: sig}
+	namedResults := ordinaryRetainedEnclosingResults(info, outer, lit)
 	seen := map[*types.Var]bool{}
 	spellings := map[string]bool{}
 	good := true
@@ -67,7 +98,7 @@ func planOrdinaryRetainedLiteral(p *Package, outer *ast.FuncDecl, lit *ast.FuncL
 			if kind == 0 && ordinaryRetainedBuiltin(v.Type()) {
 				kind = ordinaryRetainedScalar
 			}
-			if kind == 0 || spellings[v.Name()] || v.Pkg() != p.Type || v.Parent() == p.Type.Scope() ||
+			if kind == 0 || namedResults[v] || spellings[v.Name()] || v.Pkg() != p.Type || v.Parent() == p.Type.Scope() ||
 				v.Pos() < outer.Pos() || v.Pos() >= outer.End() {
 				good = false
 				break
@@ -499,7 +530,7 @@ func ordinaryRetainedTableFields(info *types.Info, rec *types.Struct, lit *ast.C
 // result and capture ABIs. The typed physical Go body still goes through the
 // normal emitter. Re-cloning inside the Fn invocation keeps the stored
 // option callable reusable and does not give it FnOnce move-out semantics.
-func (e Emitter) emitOrdinaryRetainedLiteral(plan *ordinaryRetainedLiteral, rustType string) string {
+func (e Emitter) emitOrdinaryRetainedLiteral(plan *ordinaryRetainedLiteral, rustType string, option bool) string {
 	if plan == nil || rustType == "" || e.genericName != "" {
 		return ""
 	}
@@ -533,7 +564,11 @@ func (e Emitter) emitOrdinaryRetainedLiteral(plan *ordinaryRetainedLiteral, rust
 	}
 	inside.WriteString(child.seq(plan.lit.Body.List, result))
 	inside.WriteString(terminalSwitchTail(plan.lit.Body, result != nil))
+	constructor, close := "crate::go_retained_callback::callback", ")"
+	if option {
+		constructor, close = "Some(crate::go_retained_callback::OptionHandle::new", "))"
+	}
 	return "{ " + outside.String() + "let _g_retained_literal: " + rustType +
-		" = Some(std::rc::Rc::new(move |" + strings.Join(parameters, ", ") +
-		"| {\n" + inside.String() + "})); _g_retained_literal }"
+		" = " + constructor + "(move |" + strings.Join(parameters, ", ") +
+		"| {\n" + inside.String() + "}" + close + "; _g_retained_literal }"
 }
