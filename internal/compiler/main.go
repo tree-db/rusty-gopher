@@ -593,6 +593,7 @@ type Compiler struct {
 	usesDecimalAppendInt bool
 	nativeAppendFloatCalls map[*ast.CallExpr]*nativeAppendFloatSite
 	nativeAppendFloatDormantLog *ast.ImportSpec
+	stockByteReplacerExample *stockByteReplacerExample
 	usesNativeAppendFloat, usesNativeAppendFloat32 bool
 	usesItoa, itoaOrder  bool
 	usesStd              bool
@@ -3323,6 +3324,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if code := e.externalMathUnitCall(n); code != "" {
 			return code
 		}
+		if code := e.emitStockByteReplacerExample(n); code != "" {
+			return code
+		}
 		if code := e.emitNativeStockExpExample(n); code != "" {
 			return code
 		}
@@ -5383,6 +5387,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
             if s,f:=e.recursiveEdgeSelector(lhs);f!=nil{return e.recursiveEdgeStore(n,s,f)}
             if s,ok:=ast.Unparen(lhs).(*ast.StarExpr);ok&&e.recursivePointer(e.p.Info.TypeOf(s.X))!=nil{e.reject(s,"whole recursive pointee assignment is not lowered")}
         }
+		if code := e.defineStockByteReplacerExample(n); code != "" {
+			return code
+		}
 		if code := e.emitLiteralRegexBind(n); code != "" {
 			return code
 		}
@@ -6696,6 +6703,7 @@ func (c *Compiler) emit() {
 	c.collectInitialByteBufferGrow(true)
 	c.collectStockBigIntExample()
 	c.collectNativeAppendFloat()
+	c.collectStockByteReplacerExample()
 	c.collectStockOSExpand()
 	c.collectExampleMapsEqual()
 	c.collectScalarPointerTestRows()
@@ -7599,6 +7607,7 @@ func (c *Compiler) emit() {
 	c.emitGoShortestFloatRuntime()
 	c.nativeStockIEEE.emitRuntime(c, &top)
 	c.emitNativeStockExpRuntime(&top)
+	c.emitStockByteReplacerRuntime(&top)
 	c.emitExternalMathGammaRuntime(&top)
 	c.emitExternalMathBesselRuntime(&top)
 	c.emitExternalMathLgammaRuntime(&top)
