@@ -77,7 +77,7 @@ jobs:
           9507669c772c0201b00a08506b61579b58c9701664a4c416ebbed833394a5889  scripts/verify/verify-stock-immediate-fresh-receiver.py
           74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
           e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
-          f124251928b717a339a252d8a776f0dcbe115edc00d9033de2a56031fade2493  scripts/verify/verify-stock-retained-dim-fma-bits.py
+          41fe26c7a6dcea88b4ddc91dd1663dc2fed726c0e319639b7485948e16810e05  scripts/verify/verify-stock-retained-dim-fma-bits.py
           0ffbae429688addcf778826af3e06619ec4d07bd466cd33be9b47f5e6fd9bc2d  internal/compiler/runtime/go_native_retained_dim_fma.rs
           e4a8f91fe3de2fa5333b9056a4e578af22e2d69eb7c241cfd4a430d70f53b0ea  internal/compiler/runtime/go_native_mod_fma.rs
           PINS
