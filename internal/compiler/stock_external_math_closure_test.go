@@ -214,3 +214,67 @@ func TestNeutral(t *testing.T) {
 		})
 	}
 }
+
+func TestStockExternalMathRecordProjectionDoesNotShareBacking(t *testing.T) {
+	const source = `package fixture
+type row struct { f float64; s int }
+var rows = []row{{1.25, -1}, {0, 2}}
+func show(i int) {
+	_, _ = rows[i].f, (rows)[i].s
+	_ = len(rows)
+	rows[i].s = i
+	rows[i].s++
+	_ = &rows[i].s
+	_ = rows[i]
+	for _, got := range rows { _ = got }
+}
+`
+	fs := token.NewFileSet()
+	file, err := parser.ParseFile(fs, "rows.go", source, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := &types.Info{
+		Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{},
+		Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{},
+	}
+	checked, err := (&types.Config{}).Check("fixture", fs, []*ast.File{file}, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Package{Type: checked, Info: info, Files: []*ast.File{file}}
+	row := file.Decls[0].(*ast.GenDecl).Specs[0].(*ast.TypeSpec)
+	named := externalMathScalarRecord(p, row)
+	if named == nil {
+		t.Fatal("private ordinary scalar result row did not type-check")
+	}
+	spec := file.Decls[1].(*ast.GenDecl).Specs[0].(*ast.ValueSpec)
+	v := info.Defs[spec.Names[0]].(*types.Var)
+	q := &stockExternalMathPlan{pkg: p, scalarRecords: map[*types.Named]*ast.TypeSpec{named: row},
+		indexes: map[*ast.IndexExpr]*externalMathTable{}, lengths: map[*ast.CallExpr]*externalMathTable{},
+		ranges: map[*ast.RangeStmt]*externalMathTable{}}
+	tab := q.scalarTable(v, spec, map[*types.Var]*ast.ValueSpec{v: spec})
+	if tab == nil || tab.record != row {
+		t.Fatal("checked table did not retain the physical row declaration")
+	}
+	sp := buildNativeIEEESignProof(Emitter{c: &Compiler{fs: fs}, p: p})
+	if sp == nil {
+		t.Fatal("could not build lexical typed-use index")
+	}
+	want := []bool{true, true, true, false, false, false, false, false}
+	reads := 0
+	ast.Inspect(file.Decls[2], func(node ast.Node) bool {
+		if id, ok := node.(*ast.Ident); ok && info.Uses[id] == v {
+			got := q.noteTableRead(sp, id, tab)
+			if reads >= len(want) || got != want[reads] {
+				t.Fatalf("closed record table use %d at %s certified=%t", reads, fs.Position(id.Pos()), got)
+			}
+			reads++
+		}
+		return true
+	})
+	if reads != len(want) || len(q.indexes) != 2 || len(q.lengths) != 1 || len(q.ranges) != 0 {
+		t.Fatalf("wrong retained table projection: uses=%d fields=%d lengths=%d ranges=%d",
+			reads, len(q.indexes), len(q.lengths), len(q.ranges))
+	}
+}
