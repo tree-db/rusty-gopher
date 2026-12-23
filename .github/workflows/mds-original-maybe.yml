@@ -5,6 +5,15 @@ on:
     paths:
       - '.github/workflows/mds-original-maybe.yml'
       - 'scripts/verify/verify-mds-original-maybe.py'
+      - 'internal/compiler/**'
+      - 'licenses/**'
+      - '*.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'scripts/verify/verify-gbe-original-builtins.py'
+      - 'scripts/verify/verify-mds-original-value.py'
+      - 'scripts/verify/verify-stock-slices-index.py'
+      - 'scripts/verify/verify-zero-channel.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,9 +21,132 @@ concurrency:
   group: mds-original-maybe-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  scope:
+    name: Scope / historical MDS TestMaybe selection only
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    defaults:
+      run:
+        shell: bash
+    env:
+      GIT_OPTIONAL_LOCKS: '0'
+    outputs:
+      replay: ${{ steps.scope.outputs.replay }}
+      commit: ${{ steps.scope.outputs.commit }}
+      tree: ${{ steps.scope.outputs.tree }}
+    steps:
+      - name: Prepare a bounded scope failure receipt
+        id: scope_start
+        run: |
+          set -euo pipefail
+          umask 077
+          scope="$RUNNER_TEMP/rg-mds-maybe-scope-only"
+          mkdir -- "$scope"
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          printf 'expected_commit\t%s\nrun\t%s\nattempt\t%s\nscope\tselection only; no tests\n' \
+            "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$scope/request.tsv"
+      - name: Check out the exact candidate in its own worktree
+        id: scope_checkout
+        timeout-minutes: 2
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          path: rg-maybe-candidate
+          persist-credentials: false
+      - name: Decide opt-in to original TestMaybe replay
+        id: scope
+        timeout-minutes: 1
+        working-directory: rg-maybe-candidate
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -euo pipefail
+          observed="$RUNNER_TEMP/rg-mds-maybe-scope-only/checkout.tsv"
+          commit=$(git --no-replace-objects rev-parse HEAD)
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          printf 'actual_commit\t%s\n' "$commit" > "$observed"
+          tree=$(git --no-replace-objects rev-parse 'HEAD^{tree}')
+          [[ "$tree" =~ ^[0-9a-f]{40}$ ]]
+          printf 'actual_tree\t%s\n' "$tree" >> "$observed"
+          parents=$(git --no-replace-objects cat-file commit HEAD | awk 'NF == 0 { ended = 1 } !ended && $1 == "parent" { print $2 }')
+          if [[ -n "$parents" && ${#parents} -le 400 ]]; then
+            while IFS= read -r parent; do
+              if [[ "$parent" =~ ^[0-9a-f]{40}$ ]]; then
+                printf 'actual_parent\t%s\n' "$parent" >> "$observed"
+              fi
+            done <<< "$parents"
+          fi
+          test "$commit" = "$GITHUB_SHA"
+          status="$(git --no-replace-objects status --porcelain --untracked-files=normal)"
+          test -z "$status"
+          replay=true
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            [[ "$PR_BASE" =~ ^[0-9a-f]{40}$ && "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]
+            test "$parents" = "$(printf '%s\n%s' "$PR_BASE" "$PR_HEAD")"
+            case "$PR_HEAD_REF" in
+              coverage/mds-original-testmaybe|coverage/mds-semver-and-stock-io|coverage/qualify-mds-testmaybe-dependencies)
+                ;;
+              *)
+                # Preserve the prior automatic replay for effective verifier or
+                # workflow edits; broader input paths are explicit opt-in only.
+                rc=0
+                git --no-replace-objects diff --no-ext-diff --quiet "$PR_BASE" "$commit" -- \
+                  .github/workflows/mds-original-maybe.yml scripts/verify/verify-mds-original-maybe.py || rc=$?
+                case "$rc" in
+                  0) replay=false ;;
+                  1) ;;
+                  *) exit "$rc" ;;
+                esac
+                ;;
+            esac
+          fi
+          [[ "$commit" =~ ^[0-9a-f]{40}$ && "$tree" =~ ^[0-9a-f]{40}$ ]]
+          printf 'actual_commit\t%s\nactual_tree\t%s\nselected\t%s\n' "$commit" "$tree" "$replay" > "$RUNNER_TEMP/rg-mds-maybe-scope-only/decision.tsv"
+          printf 'replay=%s\ncommit=%s\ntree=%s\n' "$replay" "$commit" "$tree" >> "$GITHUB_OUTPUT"
+          if [[ "$replay" == true ]]; then
+            printf '### Historical MDS TestMaybe scope\n\nSelected for the separate Optional replay job. This scope check did not run tests.\n' >> "$GITHUB_STEP_SUMMARY"
+          else
+            printf '### Historical MDS TestMaybe scope\n\nNot run. The broader path change was not opted into the separate replay job.\n' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Record a failed scope preflight without replaying tests
+        id: scope_failure
+        if: ${{ !cancelled() && failure() && steps.scope_start.outcome == 'success' }}
+        env:
+          CHECKOUT_OUTCOME: ${{ steps.scope_checkout.outcome }}
+          DECISION_OUTCOME: ${{ steps.scope.outcome }}
+        run: |
+          set -euo pipefail
+          scope="$RUNNER_TEMP/rg-mds-maybe-scope-only"
+          for result in "$CHECKOUT_OUTCOME" "$DECISION_OUTCOME"; do
+            case "$result" in success|failure|cancelled|skipped) ;; *) exit 1 ;; esac
+          done
+          printf 'checkout\t%s\ndecision\t%s\nreplay\tnot started\n' \
+            "$CHECKOUT_OUTCOME" "$DECISION_OUTCOME" > "$scope/outcome.tsv"
+          for name in request outcome checkout decision; do
+            file="$scope/$name.tsv"
+            if [[ "$name" != request && "$name" != outcome && ! -e "$file" ]]; then continue; fi
+            [[ -f "$file" && ! -L "$file" && "$(stat -c '%h' -- "$file")" == 1 && "$(stat -c '%s' -- "$file")" -le 1024 ]]
+          done
+      - name: Retain only the scope failure metadata
+        if: ${{ !cancelled() && failure() && steps.scope_failure.outcome == 'success' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: mds-maybe-scope-failure-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/rg-mds-maybe-scope-only/request.tsv
+            ${{ runner.temp }}/rg-mds-maybe-scope-only/outcome.tsv
+            ${{ runner.temp }}/rg-mds-maybe-scope-only/checkout.tsv
+            ${{ runner.temp }}/rg-mds-maybe-scope-only/decision.tsv
+          if-no-files-found: error
+          retention-days: 14
   proof:
     name: Optional / historical MDS TestMaybe
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: scope
+    if: needs.scope.outputs.replay == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     defaults:
@@ -51,14 +183,17 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 1
+          fetch-depth: 2
           path: rg-maybe-candidate
           persist-credentials: false
-      - name: Bind checkout and synthetic merge parents
+      - name: Rebind the exact authorized replay checkout
+        id: scope
         working-directory: rg-maybe-candidate
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          SCOPE_COMMIT: ${{ needs.scope.outputs.commit }}
+          SCOPE_TREE: ${{ needs.scope.outputs.tree }}
         run: |
           set -euo pipefail
           evidence="$RUNNER_TEMP/rg-mds-maybe-evidence"
@@ -69,12 +204,17 @@ jobs:
             "$commit" "$tree" "${PR_BASE:-}" "${PR_HEAD:-}" > "$evidence/hosted-checkout.tsv"
           printf '%s\n' "$parents" > "$evidence/hosted-parents.tsv"
           test "$commit" = "$GITHUB_SHA"
-          test -z "$(git status --porcelain --untracked-files=normal)"
+          test "$commit" = "$SCOPE_COMMIT"
+          test "$tree" = "$SCOPE_TREE"
+          status="$(git --no-replace-objects status --porcelain --untracked-files=normal)"
+          test -z "$status"
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             [[ "$PR_BASE" =~ ^[0-9a-f]{40}$ && "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]
             test "$parents" = "$(printf '%s\n%s' "$PR_BASE" "$PR_HEAD")"
           fi
+          printf 'replay=true\n' >> "$GITHUB_OUTPUT"
       - name: Check out the pinned first MDS Maybe revision
+        if: ${{ steps.scope.outputs.replay == 'true' }}
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: creachadair/mds
@@ -83,27 +223,32 @@ jobs:
           path: rg-maybe-upstream
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        if: ${{ steps.scope.outputs.replay == 'true' }}
         with:
           go-version: '1.26.3'
           check-latest: false
           cache: false
       - name: Install exact Rust without optional components
+        if: ${{ steps.scope.outputs.replay == 'true' }}
         run: |
           set -euo pipefail
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
           test "$(rustc --version | cut -d' ' -f2)" = "$RUSTUP_TOOLCHAIN"
       - name: Build the exact compiler with VCS provenance
+        if: ${{ steps.scope.outputs.replay == 'true' }}
         timeout-minutes: 6
         working-directory: rg-maybe-candidate
         run: |
           set -euo pipefail
           test "$(go version)" = 'go version go1.26.3 linux/amd64'
-          test -z "$(git status --porcelain --untracked-files=normal)"
+          status="$(git --no-replace-objects status --porcelain --untracked-files=normal)"
+          test -z "$status"
           rc=0
           go build -trimpath -buildvcs=true -o "$RUNNER_TEMP/rg-mds-maybe-compiler" . || rc=$?
           printf 'exit_status\t%s\n' "$rc" > "$RUNNER_TEMP/rg-mds-maybe-evidence/hosted-compiler.tsv"
           exit "$rc"
       - name: Replay only unchanged TestMaybe with explicit exclusions
+        if: ${{ steps.scope.outputs.replay == 'true' }}
         id: original_replay
         timeout-minutes: 8
         working-directory: rg-maybe-candidate
@@ -116,7 +261,7 @@ jobs:
           printf 'exit_status\t%s\n' "$rc" > "$evidence/hosted-replay.tsv"
           exit "$rc"
       - name: Retain bounded exact proof and failure receipts
-        if: always() && steps.start.outcome == 'success'
+        if: ${{ always() && steps.start.outcome == 'success' && steps.scope.outputs.replay != 'false' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: mds-maybe-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}

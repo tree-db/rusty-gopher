@@ -33,6 +33,30 @@ LOG_VARIANT_LEAVES["go_native_log_variants"] = "24f3a4cdc9aa00ba96aa8bb8e400edda
 ERF_RUNTIME_LEAVES = BASE["RUNTIMES"] | {"go_native_erf": "a0c7464d673559c0daafc7ce5b326aebbf3dd58c43843f9f1963023792b97fa7"}
 ERF_NOTICE = "GO-STOCK-ERF.txt"
 ERF_NOTICE_SHA = "2364c35c88ddf53e95e63789587b2825800fd4cd9daafcf34eef5c21fa9f4621"
+BESSEL_PINS = {
+    "j0.go": "8d226442c38eeb79e5273980fc5d94f0ba9d4c4407d0e9a7e8db45838fc128f8",
+    "j1.go": "599ddf54522dd0cf19e3cdcee1298a5ca98eaa529e6e647fb8311373f5bef1fa",
+    "jn.go": "b588c5389aa3ac04eeb72b29a610bef4af02b8ee7faf3d50717d2da2219bc144",
+}
+BESSEL_LEAVES = {
+    "go_native_bessel": "b9e88f0664316066f46a060f15c4df03336ff9e523c54869290f39cf5f99a693",
+    "go_native_bessel_bindings": "c783362a514d48018c47d166741c2c0e6b919e390793e390bf7ff30b2658cf62",
+    "go_native_trig": "6bd19116067f7ce4a23f91c2977178fcd6b9087a921992b9d7ffe856aef01501",
+    "go_native_log": BASE["RUNTIMES"]["go_native_log"],
+}
+
+
+def bessel_scope(op, tables, rows, calls, diagnostics, helper, peers=0, inf=False):
+    adapters = {"math.Log"}
+    if peers:
+        adapters.add("math.Abs")
+    if inf:
+        adapters.add("math.Inf")
+    return {"operation":op,"tables":[(name,n,1) for name,n in tables],"rows":rows,
+            "calls":calls,"peers":peers,"float_formats":diagnostics,"adapters":adapters,
+            "helpers":("g_alike","g_tolerance",helper),"leaves":BESSEL_LEAVES,"bessel":True}
+
+
 SCOPES = {
     "TestErf": {
         "tables": [("vf",10,1),("erf",10,1),("vferfSC",7,1),("erfSC",7,1)],
@@ -48,6 +72,18 @@ SCOPES = {
         "adapters":{"math.Erfc (pinned Go kernel with startup-selected Exp)"},
         "helpers":("g_alike","g_tolerance","g_veryclose"),"leaves":ERF_RUNTIME_LEAVES,
     },
+    "TestJ0": bessel_scope("J0",[("vf",10),("j0",10),("vfj0SC",4),("j0SC",4)],
+                            {"ordinary":10,"special":4},2,6,"g_soclose"),
+    "TestJ1": bessel_scope("J1",[("vf",10),("j1",10),("vfj0SC",4),("j1SC",4)],
+                            {"ordinary":10,"special":4},2,6,"g_close"),
+    "TestJn": bessel_scope("Jn",[("vf",10),("j2",10),("jM3",10),("vfj0SC",4),("j2SC",4),("jM3SC",4)],
+                            {"ordinary":20,"special":8},4,12,"g_close"),
+    "TestY0": bessel_scope("Y0",[("vf",10),("y0",10),("vfy0SC",5),("y0SC",5)],
+                            {"ordinary":10,"special":5},2,6,"g_close",1),
+    "TestY1": bessel_scope("Y1",[("vf",10),("y1",10),("vfy0SC",5),("y1SC",5)],
+                            {"ordinary":10,"special":5},2,6,"g_soclose",1),
+    "TestYn": bessel_scope("Yn",[("vf",10),("y2",10),("yM3",10),("vfy0SC",5),("y2SC",5),("yM3SC",5)],
+                            {"ordinary":20,"special":11},5,14,"g_close",1,True),
     "TestPow": {
         "tables": [("vf",10,1),("pow",10,1),("vfpowSC",75,2),("powSC",75,1)],
         "rows": {"ordinary":10,"special":75},
@@ -103,8 +139,10 @@ def original_selection(data, stock, root):
     scope = SCOPES[root]
     power = root == "TestPow"
     gamma = root == "TestGamma"
+    bessel = scope.get("bessel", False)
     erf_family = root in ("TestErf", "TestErfc")
     cpu_owned = power or gamma or erf_family
+    log_variant = not (cpu_owned or bessel)
     m = json.loads(data[("go2rust-manifest.json",)])
     assert m["schema"] == "go2rust-manifest/v1" and m["test_only_packages"] == [PACKAGE]
     rows = {r["go"]: r for r in m["files"]}
@@ -114,8 +152,10 @@ def original_selection(data, stock, root):
     assert proof["schema"] == "go2rust-stock-external-math/v1"
     assert proof["non_nan_signbit_calls"] == 2
     assert proof["startup_owned_power_calls"] == (scope["calls"] if power else 0)
-    assert proof.get("stock_log_variant", "") == ("" if cpu_owned else scope["operation"])
-    assert proof.get("stock_log_variant_calls", 0) == (0 if cpu_owned else scope["calls"])
+    assert proof.get("stock_log_variant", "") == (scope["operation"] if log_variant else "")
+    assert proof.get("stock_log_variant_calls", 0) == (scope["calls"] if log_variant else 0)
+    assert proof.get("stock_bessel_operation", "") == (scope["operation"] if bessel else "")
+    assert proof.get("native_bessel_calls", 0) == (scope["calls"] if bessel else 0)
     assert proof.get("stock_log_peer_calls", 0) == scope["peers"]
     assert proof.get("startup_owned_gamma_calls", 0) == (scope["calls"] if gamma else 0)
     assert proof.get("startup_owned_erf_calls", 0) == (scope["calls"] if erf_family else 0)
@@ -176,6 +216,11 @@ def original_selection(data, stock, root):
         elif erf_family:
             call = b"crate::go_native_erf::" + scope["operation"].lower().encode() + b"_with_exp("
             assert body.count(b"_g_stock_exp_startup.exp(_g_stock_exp_argument)") == scope["calls"]
+        elif bessel:
+            call = b"crate::go_native_bessel_bindings::" + scope["operation"].lower().encode() + b"("
+            pair = data[("src","go_native_bessel_bindings.rs")]
+            assert b"sincos: crate::go_native_trig::sincos," in pair and b"cos: crate::go_native_trig::cos," in pair
+            assert body.count(b"let _g_bessel_order: i64 = ") == (scope["calls"] if root in ("TestJn","TestYn") else 0)
         else:
             call = b"crate::go_native_log_variants::" + scope["operation"].lower().encode() + b"("
         assert body.count(call) == scope["calls"]
@@ -252,6 +297,9 @@ def main():
         inputs = {n:pin(original/"src"/"math"/n,h) for n,h in PINS.items()}
         for n, body in inputs.items():
             cap.keep(evidence/(n+".source"),body)
+        provider_inputs = {n:pin(original/"src"/"math"/n,h) for n,h in BESSEL_PINS.items()} if scope.get("bessel") else {}
+        for n, raw in provider_inputs.items():
+            cap.keep(evidence/(n+".provider"),raw)
         # The stock-stdlib selector requires its source under the active
         # GOROOT. Translate against a private byte-identical installed SDK
         # copy so its real working source and archives can be retired.
@@ -262,6 +310,8 @@ def main():
         assert go.resolve(strict=True)==go and os.access(go,os.X_OK)
         for n, h in PINS.items():
             assert pin(sdk/"src"/"math"/n,h)==inputs[n]
+        for n, raw in provider_inputs.items():
+            assert pin(sdk/"src"/"math"/n,BESSEL_PINS[n]) == raw
         here = HERE.parents[1]
         revision, tree = [cap.run([git,"--no-replace-objects","rev-parse",rev],here,host,evidence/t)[0].decode().strip()
                           for rev,t in (("HEAD","commit"),("HEAD^{tree}","tree"))]
@@ -269,7 +319,7 @@ def main():
         with compiler.open("rb") as fd:
             checksum = hashlib.file_digest(fd,"sha256").hexdigest()
         receipt(cap,evidence/"provenance.json",{"commit":revision,"tree":tree,"compiler_sha256":checksum,
-                 "GO_stock_math_inputs":PINS,"Go_file_profile":PROFILE,"scope":("One unmodified stock math.TestPow; 10 finite and 75 special rows." if root == "TestPow"
+                 "GO_stock_math_inputs":PINS | {n:BESSEL_PINS[n] for n in provider_inputs},"Go_file_profile":PROFILE,"scope":("One unmodified stock math.TestPow; 10 finite and 75 special rows." if root == "TestPow"
                           else f"One unmodified stock math.{root}.")})
         exe, emitted = work/"native-math-test", work/"translated"
         cap.run([go,"test","-p=1","-pgo=off","-gcflags=all=-d=variablemakethreshold=0","-c","-o",exe,"math"],
@@ -289,6 +339,8 @@ def main():
         chain,aliases,test = original_selection(frozen,inputs,root)
         for n, h in PINS.items():
             assert pin(sdk/"src"/"math"/n,h)==inputs[n]
+        for n, raw in provider_inputs.items():
+            assert pin(sdk/"src"/"math"/n,BESSEL_PINS[n]) == raw
         for name in ("go-sdk","go-cache","go-modcache","translated"):
             dst = work/name
             if dst.exists():

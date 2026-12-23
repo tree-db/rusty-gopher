@@ -604,5 +604,145 @@ func (q *recursiveScalarBodyFamily) prepareRecursiveScalarBodies(p *Package, cto
 			return nil, at
 		}
 	}
+	if offending := family.unboundedArenaAllocation(p, bodies); offending != nil {
+		return nil, offending
+	}
 	return out, nil
+}
+
+// An arena leaves same-concrete-node storage retained until the last
+// outside handle drops. Allocating inside an unbounded walk (including
+// transitively through another prepared method) would retain scratch
+// nodes that Go could collect while that walk is still running.
+//
+// This is not a general Go loop restriction. It only applies to this
+// new arena representation. Our pointer-conditioned loop grammar has
+// no general numeric proof, but an unconditional final return admits
+// at most one iteration. Nonallocating traversals remain unrestricted
+// by this guard. The consumer census separately permits only exact
+// allocation-free external callbacks; method bodies may invoke their
+// callable formal, but may not store or forward other callable values.
+func (q *recursiveScalarBodyFamily) unboundedArenaAllocation(p *Package, bodies []*ast.FuncDecl) ast.Node {
+	type effects struct {
+		nodeAllocation bool
+		calls          map[*types.Func]bool
+	}
+	nodes := map[*types.Func]*ast.FuncDecl{}
+	for _, d := range bodies {
+		if f, ok := p.Info.Defs[d.Name].(*types.Func); ok {
+			nodes[f.Origin()] = d
+		}
+	}
+	summarize := func(n ast.Node) effects {
+		result := effects{calls: map[*types.Func]bool{}}
+		if n == nil {
+			return result
+		}
+		ast.Inspect(n, func(n ast.Node) bool {
+			switch x := n.(type) {
+			case *ast.UnaryExpr:
+				if x.Op != token.AND {
+					break
+				}
+				if _, lit := ast.Unparen(x.X).(*ast.CompositeLit); !lit {
+					break
+				}
+				if ptr, ok := p.Info.TypeOf(x).(*types.Pointer); ok {
+					if n, ok := ptr.Elem().(*types.Named); ok && n.Origin() == q.node.runtime.named.Origin() {
+						result.nodeAllocation = true
+					}
+				}
+			case *ast.CallExpr:
+				sel, _ := ast.Unparen(x.Fun).(*ast.SelectorExpr)
+				if sel == nil {
+					break
+				}
+				pick := p.Info.Selections[sel]
+				if pick == nil || pick.Kind() != types.MethodVal || len(pick.Index()) != 1 {
+					break
+				}
+				if f, ok := pick.Obj().(*types.Func); ok && nodes[f.Origin()] != nil {
+					result.calls[f.Origin()] = true
+				}
+			}
+			return true
+		})
+		return result
+	}
+
+	graph := map[*types.Func]effects{}
+	mayAllocate := map[*types.Func]bool{}
+	for f, d := range nodes {
+		effect := summarize(d.Body)
+		graph[f] = effect
+		mayAllocate[f] = effect.nodeAllocation
+	}
+	for changed := true; changed; {
+		changed = false
+		for fn, e := range graph {
+			if mayAllocate[fn] {
+				continue
+			}
+			for callee := range e.calls {
+				if mayAllocate[callee] {
+					mayAllocate[fn], changed = true, true
+					break
+				}
+			}
+		}
+	}
+	canRetain := func(e effects) bool {
+		if e.nodeAllocation {
+			return true
+		}
+		for callee := range e.calls {
+			if mayAllocate[callee] {
+				return true
+			}
+		}
+		return false
+	}
+	// Recursive cycles are another unbounded repetition of allocating
+	// bodies. Keep the rejection scoped to the new retained arena effect.
+	var reaches func(*types.Func, *types.Func, map[*types.Func]bool) bool
+	reaches = func(from, want *types.Func, seen map[*types.Func]bool) bool {
+		if from == want {
+			return true
+		}
+		if seen[from] {
+			return false
+		}
+		seen[from] = true
+		for next := range graph[from].calls {
+			if reaches(next, want, seen) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, d := range bodies {
+		f := p.Info.Defs[d.Name].(*types.Func).Origin()
+		if mayAllocate[f] {
+			for next := range graph[f].calls {
+				if reaches(next, f, map[*types.Func]bool{}) {
+					return d
+				}
+			}
+		}
+		for n := range ast.Preorder(d.Body) {
+			loop, ok := n.(*ast.ForStmt)
+			if !ok {
+				continue
+			}
+			if statements := loop.Body.List; len(statements) != 0 {
+				if _, returns := statements[len(statements)-1].(*ast.ReturnStmt); returns {
+					continue // a held-direct unconditional return allows at most one iteration
+				}
+			}
+			if canRetain(summarize(loop.Cond)) || canRetain(summarize(loop.Body)) {
+				return loop
+			}
+		}
+	}
+	return nil
 }
