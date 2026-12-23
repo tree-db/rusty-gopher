@@ -93,6 +93,15 @@ func (e Emitter) typedTestNumericDiagnostic(n *ast.CallExpr) bool {
 	return false
 }
 
+// Go fmt's bare %g uses default precision -1, the same shortest binary64
+// layout already used for the pinned builtin float display. This does not
+// authorize float32, named Float64 or arbitrary fmt method dispatch.
+func (e Emitter) stockTestGeneralFloat64(n *ast.CallExpr, d formatDirective, t types.Type) bool {
+	return e.test && e.c.heapProfileName == heapMode && e.c.pkgs["testing"] == nil &&
+		d.verb == 'g' && d.precision == -1 && types.Identical(t, types.Typ[types.Float64]) &&
+		e.typedTestNumericDiagnostic(n)
+}
+
 // A test-format site can enable helpers in another file; activate the
 // graph check up front, including syntax lowered in a dead branch.
 func (c *Compiler) collectNumericTestDiagnosticOrder() {
@@ -129,7 +138,10 @@ func (c *Compiler) collectNumericTestDiagnosticOrder() {
 					if d.verb == '%' {
 						continue
 					}
-					if e.numericTestDirective(d, p.Info.TypeOf(call.Args[arg])) != "" {
+					typ := p.Info.TypeOf(call.Args[arg])
+					diagnostic := e
+					diagnostic.test = true
+					if e.numericTestDirective(d, typ) != "" || diagnostic.stockTestGeneralFloat64(call, d, typ) {
 						c.numericTestDiagOrder = true
 						return false
 					}
