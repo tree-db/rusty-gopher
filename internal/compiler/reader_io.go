@@ -546,6 +546,7 @@ func (c *Compiler) emitIOAndStringAdapters(top *strings.Builder) {
 			c.checkReadAllSource()
 		}
 		rt, stamp.Provided = c.appendCopyBuffer(rt, stamp.Provided)
+		rt, stamp.Provided = c.appendStockExternalCopy(rt, stamp.Provided)
 		rt, stamp.Provided = c.appendExampleSectionReaderSeek(rt, stamp.Provided)
 		rt, stamp.Provided = c.appendExampleTeeReader(rt, stamp.Provided)
 		rt, stamp.Provided = c.appendStringLimitReader(rt, stamp.Provided)

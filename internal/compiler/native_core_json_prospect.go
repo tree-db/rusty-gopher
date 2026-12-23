@@ -13,6 +13,7 @@ type nativeCoreJSONProspect struct {
 	compiler *Compiler
 	goRoot string
 	plan *nativeStringJSONPlan
+	stockEOF bool
 }
 
 func (c *Compiler) prepareNativeCoreJSONProspect(p *Package) *nativeCoreJSONProspect {
@@ -66,7 +67,13 @@ func (c *Compiler) prepareNativeCoreJSONProspect(p *Package) *nativeCoreJSONPros
 	if out == nil {
 		return nil
 	}
-	return &nativeCoreJSONProspect{compiler: c, goRoot: c.heapGoRoot, plan: out}
+	// EOF is a real stock package variable with its own initializer. Only
+	// the pinned io source inventory can back this second physical binding;
+	// losing that pin must not waive the still-independent JSON contract.
+	return &nativeCoreJSONProspect{
+		compiler: c, goRoot: c.heapGoRoot, plan: out,
+		stockEOF: c.pkgs["io"] == nil && c.stockRegularReadIO && pinnedNativeEncoderIOSources(c.heapGoRoot),
+	}
 }
 
 // Find the actual direct consumer of the other physical Number expression.
@@ -119,7 +126,18 @@ func (q *nativeCoreJSONProspect) owns(c *Compiler, p *Package, f *ast.File, im *
 		return false
 	}
 	o := q.plan.bindings[im]
-	// The neighboring stock io sentinel and larger strings binding retain
-	// their original independent admission. Do not skip a later frontier.
-	return o.Imported() != nil && o.Imported().Path() == "encoding/json"
+	if o.Imported() == nil {
+		return false
+	}
+	switch o.Imported().Path() {
+	case "encoding/json":
+		return true
+	case "io":
+		// The full physical-use census already proves this is the sole
+		// qualifier, at the error comparison following the same Token.
+		return q.stockEOF && c.stockRegularReadIO && c.pkgs["io"] == nil &&
+			nativeStringJSONEOF(p.Info, q.plan.eof) && logicalID(p.Info, q.plan.eof.X, false) == o
+	default:
+		return false
+	}
 }

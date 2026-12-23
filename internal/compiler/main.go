@@ -5518,6 +5518,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if e.c.privateIntSnapshotDecls[n] || e.scannerDelimiters != nil && e.scannerDelimiters.declarations[n] {
 			return ""
 		}
+		if code := e.defineStockExternalCopyBuffer(n); code != "" {
+			return code
+		}
 		if code, ok := e.defineLocalStringBuilder(n); ok {
 			return code
 		}
@@ -7180,7 +7183,7 @@ func (c *Compiler) emit() {
 						for _, raw := range d.Specs {
 							a := raw.(*ast.TypeSpec)
 							if p := c.fixedCPUPool; p != nil && a == p.recordSpec { continue }
-							if c.nativeStatefulTypes[a] { continue }
+							if c.nativeStatefulTypes[a] || c.stockExternalCopyProjection(p, a) { continue }
 							if plan := c.boundedSignalFieldPlan; plan != nil && a == plan.record {
 								body.WriteString(plan.recordRust())
 								continue
