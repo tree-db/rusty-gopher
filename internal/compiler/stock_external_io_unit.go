@@ -187,6 +187,9 @@ func (c *Compiler) loadStockExternalIOUnit(primary *Package, tested map[string]G
 	}
 	c.stockExternalUnit = planStockExternalCopy(q, ioPkg, bytesPkg, root, rootFile)
 	if c.stockExternalUnit == nil {
+		c.stockExternalUnit = planStockExternalLimitedCopy(q, ioPkg, bytesPkg, root, rootFile)
+	}
+	if c.stockExternalUnit == nil {
 		c.stockExternalUnit, err = planStockExternalReadWriter(q, ioPkg, bytesPkg, root, rootFile)
 		if err != nil {
 			fail(stockExternalUnitMode, err.Error())
