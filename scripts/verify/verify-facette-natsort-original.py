@@ -68,9 +68,15 @@ func main() {
 	report("all-runs", all)
 	report("empty", empty)
 	report("growth", growth)
+
+	hit, hitErr := regexp.MatchString("go+", "goo")
+	miss, missErr := regexp.MatchString("go+", "rust")
+	local := regexp.MustCompile("xy+")
+	localHit := local.MatchString("xyy")
+	fmt.Println("mixed-literal", hit, hitErr == nil, miss, missErr == nil, localHit)
 }
 '''
-AUTHORED_SHA256 = "3f29b5f47f4182b4f4186e43c158d8494dd24b8cfc3a7ca6da2e5c157a6ecfd4"
+AUTHORED_SHA256 = "077756ab3f68df762d4171561259845a5dc81d3444514a8c21c55deb5638dcaa"
 
 
 def expected_authored():
@@ -88,6 +94,7 @@ def expected_authored():
         for piece in pieces:
             stdout.append(str(len(piece)))
             stdout.extend(str(x) for x in piece)
+    stdout.append("mixed-literal true true false true true")
     return ("\n".join(stdout) + "\n").encode("ascii"), b""
 
 
@@ -263,7 +270,8 @@ def verify_authored(proof, cli, go, work, host, rust, direct, evidence):
         (fixture / name).write_bytes(data)
     record(evidence / "provenance.json", {
         "source_sha256": AUTHORED_SHA256, "profile": HEAP, "scope": "separate authored direct regexp observations",
-        "original_or_fixed_cohort_credit": False, "rows": ["limit-zero", "limit-two", "all-runs", "empty", "growth"],
+        "original_or_fixed_cohort_credit": False,
+        "rows": ["limit-zero", "limit-two", "all-runs", "empty", "growth", "mixed-literal"],
     })
     native_bin = work / "authored-go-command"
     proof.run([go, "build", "-p", "2", GO_GC, "-buildvcs=false", "-o", native_bin, "."],

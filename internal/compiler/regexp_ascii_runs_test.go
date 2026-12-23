@@ -91,6 +91,54 @@ func tokenize(raw string) []string {
 	if after != nil {
 		t.Fatal("an uncensused private regexp reference was accepted")
 	}
+
+	// The same physical aliased import also feeds an actual literal
+	// MatchString fold and an ordinary local compiled-literal method.
+	mixed := src + `
+func constant() (bool, error) { return regex.MatchString("go+", "goo") }
+func local() bool { r := regex.MustCompile("go+"); return r.MatchString("goo") }
+`
+	g, err := parser.ParseFile(fs, "mixed.go", mixed, parser.SkipObjectResolution)
+	if err != nil { t.Fatal(err) }
+	mi := &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{},
+		Types: map[ast.Expr]types.TypeAndValue{}, Implicits: map[ast.Node]types.Object{},
+		Selections: map[*ast.SelectorExpr]*types.Selection{}}
+	mp, err := (&types.Config{Importer: importer.ForCompiler(fs, "source", nil)}).Check(
+		"example.invalid/ascii-runs-mixed", fs, []*ast.File{g}, mi)
+	if err != nil { t.Fatal(err) }
+	pp := &Package{GoPackage: GoPackage{ImportPath: mp.Path(), Name: mp.Name()}, Type: mp, Info: mi, Files: []*ast.File{g}}
+	cc := &Compiler{fs: fs, pkgs: map[string]*Package{mp.Path(): pp}, stockLiteralRegexp: true}
+	ee := Emitter{c: cc, p: pp}
+	plan := &literalRegexpPlan{bindings: make(map[*ast.AssignStmt]regexBinding), values: make(map[*ast.CallExpr]regexLiteral),
+		prints: make(map[*ast.ExprStmt]map[*ast.Ident]*types.Var)}
+	for _, decl := range g.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok {
+			ee.collectRegexFunction(fn, plan)
+		}
+	}
+	cc.literalRegexp = plan
+	if len(plan.values) != 2 || len(plan.bindings) != 1 {
+		t.Fatalf("expected actual typed literal folds (direct and local) and one native binding: %+v", plan)
+	}
+	constant := g.Decls[3].(*ast.FuncDecl).Body.List[0].(*ast.ReturnStmt).Results[0].(*ast.CallExpr)
+	live := g.Decls[2].(*ast.FuncDecl).Body.List[0].(*ast.ReturnStmt).Results[0].(*ast.CallExpr)
+	if fold := ee.emitLiteralRegexCall(constant); !strings.HasPrefix(fold, "(true, <") {
+		t.Fatalf("ordinary same-file literal MatchString was not folded: %s",fold)
+	}
+	cc.regexpASCIIRuns = cc.planRegexpASCIIRuns(pp)
+	if cc.regexpASCIIRuns == nil || !cc.regexpASCIIRuns.imports[g.Imports[0]] || !cc.regexpASCIIRuns.decls[g.Decls[1].(*ast.GenDecl).Specs[0].(*ast.ValueSpec)] {
+		t.Fatal("exact covered literal uses must not evict the real ASCII-run producer")
+	}
+	if out := ee.emitRegexpASCIIRunCall(live); !strings.HasPrefix(out, "crate::go_regexp_ascii_runs::find_all_string(") || strings.Count(out, "g_raw") != 1 {
+		t.Fatalf("ordinary same-file ASCII-run read did not lower once: %s",out)
+	}
+	// A third import token not consumed by either exact plan remains
+	// outside this aperture. Test typed bookkeeping only.
+	extraImport := ast.NewIdent("regex")
+	mi.Uses[extraImport] = mi.PkgNameOf(g.Imports[0])
+	if cc.planRegexpASCIIRuns(pp) != nil {
+		t.Fatal("an unrelated import use was incorrectly counted as covered")
+	}
 }
 
 func TestRegexpASCIIRunNativeReference(t *testing.T) {

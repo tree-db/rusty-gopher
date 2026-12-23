@@ -1,0 +1,239 @@
+name: Original stock bytes.Buffer.Grow example
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/stock-bytes-buffer-grow-original.yml'
+      - '.github/actions/toolchain/**'
+      - 'scripts/verify/verify-stock-bytes-buffer-grow.py'
+      - 'scripts/verify/verify-stock-bytes-reader-len.py'
+      - 'scripts/verify/verify-stock-io-section-reader-copy.py'
+      - 'scripts/verify/scanner/verify.py'
+      - 'scripts/verify/verify-serial-int-pipeline.py'
+      - 'scripts/verify/verify-stock-slices-index.py'
+      - 'scripts/verify/verify-zero-channel.py'
+      - 'scripts/verify/verify-gbe-original-builtins.py'
+      - 'internal/compiler/**'
+      - 'cli.go'
+      - 'go.mod'
+
+permissions:
+  contents: read
+concurrency:
+  group: stock-buffer-grow-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  stock:
+    name: Optional / original bytes.ExampleBuffer_Grow
+    if: >-
+      ${{
+        github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.head.ref == 'coverage/qualify-original-natsort-and-buffer-grow'
+      }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    env:
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOTOOLCHAIN: local
+      GOFLAGS: ''
+      GOEXPERIMENT: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      GOTELEMETRY: 'off'
+      GOMAXPROCS: '2'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Build this checkout's translator
+        id: compiler
+        shell: bash
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/stock-bytes-buffer-grow-go2rust"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$bin" .
+          digest="$(sha256sum "$bin" | cut -d ' ' -f 1)"
+          printf 'sha256=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+      - name: Run the unchanged bytes.Buffer.Grow example
+        id: stock_grow
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'coverage/qualify-original-natsort-and-buffer-grow' }}
+        timeout-minutes: 7
+        shell: bash
+        env:
+          COMPILER_SHA256: ${{ steps.compiler.outputs.sha256 }}
+          RUSTUP_TOOLCHAIN: '1.93.1'
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/stock-bytes-buffer-grow-go2rust"
+          proof="$RUNNER_TEMP/stock-bytes-buffer-grow-evidence"
+          work="$RUNNER_TEMP/stock-bytes-buffer-grow-work"
+          provenance="$RUNNER_TEMP/stock-bytes-buffer-grow-provenance.txt"
+          [[ ! -e "$proof" && ! -L "$proof" && ! -e "$work" && ! -L "$work" ]]
+          (set -o noclobber; printf 'stage=checkout-and-toolchain\n' > "$provenance")
+          commit="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          binary_sha="$(sha256sum "$bin" | cut -d ' ' -f 1)"
+          printf 'checkout_commit=%s\ncheckout_tree=%s\ncompiler_sha256=%s\n' \
+            "$commit" "$tree" "$binary_sha" >> "$provenance"
+          [[ "$commit" == "$GITHUB_SHA" && "$binary_sha" == "$COMPILER_SHA256" ]]
+          go version >> "$provenance"
+          rustc --version >> "$provenance"
+          cargo --version >> "$provenance"
+          sha256sum --check --strict <<'PINS' | tee -a "$provenance"
+          7408e61bbfe64d635127e3f5ce88e801285aa78879fbdd8e1a6b04bfc0ba43d2  scripts/verify/verify-stock-bytes-buffer-grow.py
+          f6091f1d03afce38dee40cc481615b386a6d77b2677f8393d8717adf8d504976  scripts/verify/verify-stock-bytes-reader-len.py
+          8301729e57040b4ca15765c67c05557ad8ca64c637b2858e373ce6cba5012263  scripts/verify/verify-stock-io-section-reader-copy.py
+          74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
+          e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
+          7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
+          b11bfcb1819aac5b36de978c66e170a36e440aa20dd5c89a6f044c8c1f4159da  scripts/verify/scanner/verify.py
+          a7d50893da4d2c15cb32a94f93a171b6abc9634d8cdd14ec290530d1d531f8db  scripts/verify/verify-serial-int-pipeline.py
+          PINS
+          python3 -IB scripts/verify/verify-stock-bytes-buffer-grow.py "$bin" "$proof" "$work"
+
+      - name: Freeze bounded original bytes.Buffer.Grow evidence
+        id: stock_grow_keeper
+        if: ${{ !cancelled() && (steps.stock_grow.outcome == 'success' || steps.stock_grow.outcome == 'failure') }}
+        timeout-minutes: 2
+        shell: bash
+        env:
+          GROW_OUTCOME: ${{ steps.stock_grow.outcome }}
+        run: |
+          set -euo pipefail
+          python3 -IB - "$RUNNER_TEMP" <<'PY'
+          import hashlib, json, os, runpy, stat, sys
+          from pathlib import Path
+
+          root = Path(sys.argv[1])
+          out = root / "stock-bytes-buffer-grow-upload"
+          out.mkdir(mode=0o700)
+          names = ["Go-BSD-LICENSE","stock-example_test.go.source","receipt.json","debug.rustc-dep-info","release.rustc-dep-info","go-canonical-compile.stdout","go-canonical-compile.stderr","go-canonical-compile.exit-status","go-canonical.stdout","go-canonical.stderr","go-canonical.exit-status","go-selected-compile.stdout","go-selected-compile.stderr","go-selected-compile.exit-status","go-selected.stdout","go-selected.stderr","go-selected.exit-status","translate.stdout","translate.stderr","translate.exit-status","debug-compile.stdout","debug-compile.stderr","debug-compile.exit-status","debug-listing.stdout","debug-listing.stderr","debug-listing.exit-status","debug.stdout","debug.stderr","debug.exit-status","release-compile.stdout","release-compile.stderr","release-compile.exit-status","release-listing.stdout","release-listing.stderr","release-listing.exit-status","release.stdout","release.stderr","release.exit-status"]
+          dirs = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+          regular = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+          remaining = 16 * 1024 * 1024
+          copied, problems = [], []
+
+          def preserve(parent, name, needed=False):
+              global remaining
+              try:
+                  with os.fdopen(os.open(name, regular, dir_fd=parent), "rb") as stream:
+                      before = os.fstat(stream.fileno())
+                      if (not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or
+                              not 0 <= before.st_size <= min(remaining, 2 * 1024 * 1024)):
+                          raise ValueError("not a bounded single-link regular file")
+                      data = stream.read(before.st_size + 1)
+                      after = os.fstat(stream.fileno())
+                      if (len(data) != before.st_size or after.st_mtime_ns != before.st_mtime_ns or
+                              after.st_ctime_ns != before.st_ctime_ns):
+                          raise ValueError("changed while being copied")
+                  with (out / name).open("xb") as dest:
+                      dest.write(data)
+                  remaining -= len(data)
+                  copied.append(name)
+              except FileNotFoundError:
+                  if needed:
+                      problems.append(name + ": missing")
+              except (OSError, ValueError) as exc:
+                  problems.append(name + ": " + str(exc))
+
+          attempt_ok = os.environ["GROW_OUTCOME"] == "success"
+          runner = os.open(root, dirs)
+          try:
+              preserve(runner, "stock-bytes-buffer-grow-provenance.txt", True)
+              try:
+                  source = os.open("stock-bytes-buffer-grow-evidence", dirs, dir_fd=runner)
+              except FileNotFoundError:
+                  if attempt_ok:
+                      problems.append("original evidence directory missing")
+              except OSError as exc:
+                  problems.append("original evidence directory: " + str(exc))
+              else:
+                  try:
+                      for name in names:
+                          preserve(source, name, attempt_ok)
+                  finally:
+                      os.close(source)
+          finally:
+              os.close(runner)
+
+          generated = root / "stock-bytes-buffer-grow-evidence" / "generated"
+          if generated.exists() or generated.is_symlink():
+              try:
+                  helper = Path("scripts/verify/verify-gbe-original-builtins.py")
+                  if hashlib.sha256(helper.read_bytes()).hexdigest() != "7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c":
+                      raise ValueError("unqualified project snapshot helper")
+                  rules = runpy.run_path(str(helper))
+                  frozen = rules["readable_project_files"](generated)
+                  rules["archive_readable_project"](out / "generated", frozen)
+              except (OSError, ValueError) as exc:
+                  problems.append("generated snapshot: " + str(exc))
+          elif attempt_ok:
+              problems.append("generated snapshot missing")
+          (out / "archive-status.json").write_text(json.dumps({
+              "replay_outcome": os.environ["GROW_OUTCOME"], "captured": copied, "problems": problems,
+          }, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+          if problems:
+              raise SystemExit("Grow archive custody failed; retained independently verified entries")
+          PY
+      - name: Archive bounded original bytes.Buffer.Grow evidence
+        if: ${{ !cancelled() && (steps.stock_grow.outcome == 'success' || steps.stock_grow.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: stock-bytes-buffer-grow-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/stock-bytes-buffer-grow-provenance.txt
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/archive-status.json
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/Go-BSD-LICENSE
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/stock-example_test.go.source
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/receipt.json
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/debug.rustc-dep-info
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/release.rustc-dep-info
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/go-canonical-compile.stdout
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/go-canonical-compile.stderr
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/go-canonical-compile.exit-status
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/go-canonical.stdout
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/go-canonical.stderr
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/go-canonical.exit-status
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/go-selected-compile.stdout
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/go-selected-compile.stderr
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/go-selected-compile.exit-status
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/go-selected.stdout
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/go-selected.stderr
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/go-selected.exit-status
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/translate.stdout
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/translate.stderr
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/translate.exit-status
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/debug-compile.stdout
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/debug-compile.stderr
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/debug-compile.exit-status
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/debug-listing.stdout
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/debug-listing.stderr
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/debug-listing.exit-status
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/debug.stdout
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/debug.stderr
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/debug.exit-status
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/release-compile.stdout
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/release-compile.stderr
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/release-compile.exit-status
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/release-listing.stdout
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/release-listing.stderr
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/release-listing.exit-status
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/release.stdout
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/release.stderr
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/release.exit-status
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/generated/Cargo.toml
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/generated/Cargo.lock
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/generated/LICENSE-Go
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/generated/PATENTS-Go
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/generated/go2rust-*.json
+            ${{ runner.temp }}/stock-bytes-buffer-grow-upload/generated/src/**/*.rs
+          if-no-files-found: error
+          retention-days: 10
