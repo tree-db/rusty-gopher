@@ -21,6 +21,7 @@ type checkedScalarInitTasks struct {
 	packageFns map[*Package][]string
 	dotImports map[*ast.ImportSpec]bool
 	stringTrims map[*ast.CallExpr]startupStringTrim
+	utf8Calls   map[*ast.CallExpr]*nativeStartupUTF8Binding
 	registries map[*types.Var]*eagerLiteralAssignment
 	layouts    map[*types.Named]bool
 	lookups    map[*ast.IndexExpr]*eagerRegistryReaders
@@ -144,6 +145,15 @@ func (c *Compiler) planExplicitScalarInitWithNativeCommandIO(order []*Package, t
 							q.stringTrims[call] = site
 						}
 						continue // a complete physical byte-string binding
+					}
+					if utf8 := c.prepareNativeStartupUTF8(pkg, file, i, im); utf8 != nil {
+						for call := range utf8.calls {
+							if q.utf8Calls == nil {
+								q.utf8Calls = map[*ast.CallExpr]*nativeStartupUTF8Binding{}
+							}
+							q.utf8Calls[call] = utf8
+						}
+						continue // whole physical stock UTF-8 binding, byte input only
 					}
 					if c.preparedProcessStartupImport(process, pkg, file, im) {
 						processImports++

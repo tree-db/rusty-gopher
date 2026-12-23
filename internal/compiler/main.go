@@ -3505,6 +3505,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		if code := e.mapsEqualCall(n); code != "" {
 			return code
 		}
+		if code := e.emitClosedStartupUTF8(n); code != "" {
+			return code
+		}
 		if code := e.emitClosedStartupTrimPrefix(n); code != "" {
 			return code
 		}
