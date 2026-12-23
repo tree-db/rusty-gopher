@@ -241,6 +241,9 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 	id := s.Names[0]
 	v := e.p.Info.Defs[id].(*types.Var)
 	t := v.Type()
+	if code, symbol := e.externalMathTableDeclaration(v, s); code != "" {
+		return code, symbol, true
+	}
 	if p := e.c.liveUnitStringFixtures; p != nil && p.holders[v] {
 		public := name(v.Name())
 		leaf := "_rg_unit_string_fixture_" + public
