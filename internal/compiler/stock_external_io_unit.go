@@ -252,6 +252,9 @@ func (c *Compiler) retainStockExternalUnit(p *Package, roots []testRootSelection
 	if s := plan.copyUnit; s != nil && s.invalidCount != nil {
 		retainedFunctions = append(retainedFunctions, s.invalidCount.endpoint.method)
 	}
+	if q := plan.readDataError; q != nil {
+		retainedFunctions = append(retainedFunctions, q.method)
+	}
 	for _, d := range retainedFunctions {
 		if d == nil {
 			continue
@@ -304,6 +307,10 @@ func (c *Compiler) retainStockExternalUnit(p *Package, roots []testRootSelection
 						continue
 					}
 				}
+				if q := plan.readDataError; q != nil && x.Tok == token.TYPE && len(x.Specs) == 1 && x.Specs[0] == q.spec {
+					kept = append(kept, x)
+					continue
+				}
 				for _, spec := range x.Specs {
 					switch v := spec.(type) {
 					case *ast.TypeSpec:
@@ -341,7 +348,13 @@ func (c *Compiler) retainStockExternalUnit(p *Package, roots []testRootSelection
 		plan.helper.Body.List = slices.DeleteFunc(plan.helper.Body.List, func(s ast.Stmt) bool { return s == plan.dead })
 		dropTestRootFacts(p.Info, plan.dead)
 	}
-	var copyDispatch string
+	var copyDispatch, liveDataError string
+	if q := plan.readDataError; q != nil {
+		liveDataError = "format-error"
+		if q.initEOF != nil {
+			liveDataError = "canonical-eof"
+		}
+	}
 	valueEndpoints := 0
 	if plan.copyUnit != nil {
 		copyDispatch = plan.copyUnit.mode.String()
@@ -384,8 +397,9 @@ func (c *Compiler) retainStockExternalUnit(p *Package, roots []testRootSelection
 		SectionSeeks       int           `json:"native_section_seek_sites,omitempty"`
 		SectionSizeRows    int           `json:"native_section_size_table_rows,omitempty"`
 		ValueEndpoints     int           `json:"native_copy_value_endpoints,omitempty"`
+		ReadDataError      string        `json:"native_read_data_error_endpoint,omitempty"`
 	}{"go2rust-stock-external-unit/v1", "one unchanged original external stock unit over native adapters; no io production package or full test suite claim",
-		roots, omittedInits, staticallyFalse, reads, len(plan.writes), dependencyDigest, copyDispatch, plan.sectionOuter != nil, sectionTable, sectionSeeks, sizeRows, valueEndpoints}
+		roots, omittedInits, staticallyFalse, reads, len(plan.writes), dependencyDigest, copyDispatch, plan.sectionOuter != nil, sectionTable, sectionSeeks, sizeRows, valueEndpoints, liveDataError}
 	s, err := json.MarshalIndent(receipt, "", "  ")
 	if err != nil {
 		fail(stockExternalUnitMode, err.Error())
