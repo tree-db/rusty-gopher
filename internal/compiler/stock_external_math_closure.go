@@ -45,6 +45,7 @@ type stockExternalMathPlan struct {
 	scaleCalls map[*ast.CallExpr]*types.Func
 	logCalls map[*ast.CallExpr]*types.Func
 	logPeers map[*ast.CallExpr]*types.Func
+	fma *stockExternalOriginalFMAInputs
 }
 
 type externalMathScopeError struct {
@@ -149,6 +150,16 @@ func (c *Compiler) planStockExternalMath(p *Package, stock *types.Package, root 
 		}
 	}
 	out.initOrdinals = nil
+	if c != nil && c.heapProfileName == heapMode && c.standardMathPredicates {
+		if q := prepareStockExternalOriginalFMAInputs(out, vars); q != nil &&
+			externalFMAAlike(p, stock, q.compare, decls[q.compare]) {
+			out.fma = q
+			out.tables[q.table.variable] = q.table
+			for call, f := range q.tableCalls {
+				out.mathCalls[call] = f
+			}
+		}
+	}
 
 	// This AST is immutable up to the single post-proof pruning transaction.
 	// The same lexical index proves ownership, stable scalar reads and guards.
@@ -224,6 +235,8 @@ func (c *Compiler) planStockExternalMath(p *Package, stock *types.Package, root 
 					} else if fn == root && out.noteStockExternalScaleCall(c, x, f) {
 						// Retain the actual typed binary64 scaling call. The
 						// complete census distinguishes Ldexp-only from a Log2 peer.
+					} else if fn == root && out.fma != nil && x == out.fma.direct && f == out.fma.callee {
+						// Selected stock direct FMA and lexical argument rows are checked separately.
 					} else if fn == root && out.noteStockExternalLogCall(c, x, f) {
 						// Checked stateless logarithms and their exact scalar peers.
 					} else if f.Name() == "Signbit" && externalMathGoSignature(f, []types.BasicKind{types.Float64}, types.Bool) &&
@@ -237,6 +250,8 @@ func (c *Compiler) planStockExternalMath(p *Package, stock *types.Package, root 
 						return false
 					}
 					out.mathCalls[x] = f
+				} else if fn == root && out.fma != nil && x == out.fma.portable {
+					// The already-checked immutable package function value is retained.
 				} else if !externalMathLocalCall(p, x, decls, handle) {
 					problem = externalMathError(x, "selected closure has an unproved testing, helper or builtin call")
 				}
@@ -263,6 +278,13 @@ func (c *Compiler) planStockExternalMath(p *Package, stock *types.Package, root 
 						}
 					}
 				case *types.Var:
+					if out.fma != nil && o == out.fma.alias {
+						// No alias/formal-use of this exact typed slot besides its selected call.
+						if fn != root || ast.Unparen(out.fma.portable.Fun) != x {
+							problem = externalMathError(x, "portable FMA escaped its checked call")
+						}
+						break
+					}
 					if s := vars[o]; s != nil {
 						t := out.tables[o]
 						if t == nil {
