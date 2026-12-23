@@ -28,7 +28,7 @@ ORIGINAL_PINS = {
     "option_test.go": "75bbf4fcb91716b7f0bd7bab1e9a8b6df51743a9",
 }
 MODULE = "example.invalid/retained-options"
-WITNESS = "f3f6a9d95fedd58618e1e898d1343b34095741bf162bb409571ea11234382fc6"
+WITNESS = "f399e7fc1014a99041f7c6c6afd1baa2ebc7b03d8c99f243398059b6d7cac5b2"
 EXPECTED = (b"2 9 13 260 4\ntrue true true\n", b"")
 GIT_SCOPE = {
     "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",

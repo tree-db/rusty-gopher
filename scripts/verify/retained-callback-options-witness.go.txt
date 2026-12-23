@@ -63,7 +63,14 @@ func plus(x any, args []any) any {
 	return integer(x) + b
 }
 
-func product(x any, args []any) any { return integer(x) * integer(args[0]) * integer(args[1]) }
+func product(x any, args []any) any {
+	input := integer(x)
+	left := args[0]
+	a := integer(left)
+	right := args[1]
+	b := integer(right)
+	return input * a * b
+}
 
 func main() {
 	a := &registry{table: nil}
@@ -84,7 +91,10 @@ func main() {
 	xs := []any{3}
 	y := integer(a.table["f"].invoke(x, xs))
 	z := integer(b.table["f"].invoke(y, []any{4, 5}))
-	fmt.Println(integer(saved(1, nil)), x, y, z, integer(xs[0]))
+	previous := integer(saved(1, nil))
+	observed := xs[0]
+	after := integer(observed)
+	fmt.Println(previous, x, y, z, after)
 	var missing option
 	vacant := install("vacant", 0, false, nil)
 	apply(b, vacant)
