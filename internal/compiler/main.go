@@ -563,6 +563,9 @@ type Compiler struct {
 	usesByteSliceRecords bool
 	usesFormatInt10      bool
 	usesDecimalAppendInt bool
+	nativeAppendFloatCalls map[*ast.CallExpr]*nativeAppendFloatSite
+	nativeAppendFloatDormantLog *ast.ImportSpec
+	usesNativeAppendFloat, usesNativeAppendFloat32 bool
 	usesItoa, itoaOrder  bool
 	usesStd              bool
 	usesByteIndexByte    bool
@@ -3837,6 +3840,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						e.c.usesJSON = true
 					case "strconv.AppendInt":
 						return e.emitDecimalAppendInt(n)
+					case "strconv.AppendFloat":
+						return e.emitNativeAppendFloat(n)
 					case "strconv.FormatInt":
 						return e.formatInt10(n, sel, pkg.Imported())
 					case "strconv.Itoa":
@@ -6328,6 +6333,7 @@ func (c *Compiler) emit() {
 	c.collectBenchmarks()
 	c.collectTestExamples()
 	c.collectStockBigIntExample()
+	c.collectNativeAppendFloat()
 	c.collectStockOSExpand()
 	c.collectExampleMapsEqual()
 	c.collectScalarPointerTestRows()

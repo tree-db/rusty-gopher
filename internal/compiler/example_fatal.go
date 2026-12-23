@@ -1,8 +1,13 @@
 package compiler
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"go/ast"
 	"go/types"
+	"io"
+	"os"
+	"path/filepath"
 )
 
 // In an explicitly selected stdout example, turn an exact log.Fatal(error)
@@ -86,6 +91,9 @@ func (e Emitter) stdoutExampleImport(file *ast.File, im *ast.ImportSpec, path st
 	case "sync":
 		return e.exampleOnceSyncImport(file, im)
 	case "log":
+		if e.c.nativeAppendFloatDormantLog == im {
+			return true
+		}
 		for call := range e.c.exampleFatalCalls {
 			if file.Pos() <= call.Pos() && call.End() <= file.End() {
 				return true
@@ -151,4 +159,42 @@ func (c *Compiler) exactExampleStdoutImport(p *Package, im *ast.ImportSpec) bool
 		seen = true
 	}
 	return seen
+}
+
+// This is the exact original BigInt dormant-log byte check. The caller
+// separately proves that a retained Go package cannot observe that init.
+func pinnedDormantStdLog(root string) bool {
+	return filepath.IsAbs(root) && pinnedDormantSource(
+		filepath.Join(root, "src", "log", "log.go"), 13840,
+		"57ac96bed54d29c3ed472f6af3001a6258021d123363068d3630875b7704ecf0")
+}
+
+func pinnedDormantSource(path string, size int64, digest string) bool {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != size {
+		return false
+	}
+	input, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	before, statErr := input.Stat()
+	raw, readErr := io.ReadAll(io.LimitReader(input, size+1))
+	closeErr := input.Close()
+	return statErr == nil && os.SameFile(info, before) && readErr == nil && closeErr == nil &&
+		fmt.Sprintf("%x", sha256.Sum256(raw)) == digest
+}
+
+func exactUnusedExampleLog(p *Package, im *ast.ImportSpec) bool {
+	pkg := testImportObject(p, im)
+	if pkg == nil || pkg.Pkg() != p.Type || pkg.Name() == "_" || pkg.Name() == "." ||
+		pkg.Imported() == nil || pkg.Imported().Path() != "log" {
+		return false
+	}
+	for _, obj := range p.Info.Uses {
+		if obj == pkg {
+			return false
+		}
+	}
+	return true
 }

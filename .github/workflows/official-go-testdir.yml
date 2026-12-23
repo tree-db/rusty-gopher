@@ -24,6 +24,7 @@ on:
       - 'scripts/verify/verify-official-bug191-rundir.py'
       - 'scripts/verify/verify-stock-effectful-byte-case-iife.py'
       - 'scripts/verify/verify-stock-deferprint.py'
+      - 'scripts/verify/verify-stock-append-float.py'
       - 'scripts/verify/verify-facette-natsort-original.py'
       - 'scripts/verify/verify-stock-scalar-effect-iife.py'
       - 'scripts/verify/verify-stock-bug355-closed-literal-callable.py'
@@ -137,6 +138,10 @@ on:
         default: false
       stock_big_int_example:
         description: Replay unchanged math/big.ExampleInt_SetString and a separate direct alias witness
+        type: boolean
+        default: false
+      stock_strconv_append_float:
+        description: Replay unchanged strconv.ExampleAppendFloat and separate live byte backing control
         type: boolean
         default: false
 permissions:
@@ -1787,6 +1792,47 @@ jobs:
         with:
           name: official-stock-os-expand-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: ${{ runner.temp }}/official-stock-os-expand/
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Qualify unchanged strconv.ExampleAppendFloat and live byte growth
+        id: qualify_stock_strconv_append_float
+        if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.stock_strconv_append_float) || (github.event_name == 'pull_request' && github.head_ref == 'coverage/stock-strconv-append-float' && github.event.pull_request.head.repo.full_name == github.repository)) }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/official-stock-append-float"
+          compiler="$RUNNER_TEMP/go2rust"
+          mkdir -m 700 -- "$evidence"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" ]]
+          compiler_sha=unavailable
+          if [[ -f "$compiler" && -x "$compiler" && ! -L "$compiler" ]]; then
+            compiler_sha="$(sha256sum -- "$compiler" | cut -d' ' -f1)"
+          fi
+          printf 'run_id=%s\nrun_attempt=%s\ncommit=%s\ntree=%s\ncompiler_sha256=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$revision" "$tree" "$compiler_sha" >"$evidence/provenance.txt"
+          rc=0
+          if [[ "$compiler_sha" != unavailable ]]; then
+            printf '%s  %s\n' '913237572eae41e9d843b5b8b2c54742de1cb06a09e9e5f2ffbfc2079300c5ae' 'scripts/verify/verify-stock-append-float.py' | sha256sum --strict --check || rc=$?
+            if (( rc == 0 )); then
+              timeout --signal=TERM --kill-after=5s 240s python3 -IB 'scripts/verify/verify-stock-append-float.py' \
+                --binary "$compiler" --evidence "$evidence/replay" || rc=$?
+            fi
+          else
+            printf '%s\n' 'Official compiler unavailable; no AppendFloat replay attempted.' >"$evidence/blocked.txt"
+            rc=1
+          fi
+          printf '%s\n' "$rc" >"$evidence/verifier.exit-status"
+          exit "$rc"
+      - name: Archive bounded unchanged strconv Example and separate AppendFloat control
+        if: ${{ !cancelled() && (steps.qualify_stock_strconv_append_float.outcome == 'success' || steps.qualify_stock_strconv_append_float.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: official-stock-strconv-append-float-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/official-stock-append-float/
           retention-days: 14
           if-no-files-found: error
 
