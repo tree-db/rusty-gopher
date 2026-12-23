@@ -7,6 +7,7 @@ on:
       - 'audits/gojq-original/*runewidth*.py'
       - 'audits/gojq-original/verify-baseline.py'
       - 'internal/compiler/*native_runewidth*.go'
+      - 'internal/compiler/string_runtime.go'
       - 'internal/compiler/runtime/*runewidth*'
       - 'licenses/runewidth.go'
       - 'licenses/gojq-runewidth/**'
