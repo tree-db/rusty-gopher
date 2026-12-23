@@ -147,6 +147,7 @@ func (c *Compiler) checkWholeNativeCommandFirstGate(order []*Package, command *P
 		// certify that call. An unchecked peer file must remain a refusal.
 		strconvProspect: c.prepareNativeStartupStrconvProspect(order, numbers.native, nil, c.prepareNativeObservedAtoi(order)),
 		bytesProspect:   c.prepareNativeStartupBufferMarshal(numbers.corePkg, numbers.native.writerShape),
+		encoderFmtProspect: c.prepareNativeEncoderFallbackFmtProspect(order, numbers.native.writerShape),
 	}
 	var refused checkedStartupImportRefusal
 	checked := c.planExplicitScalarInitWithNativeCommandIO(order, tests, profileOK, &refused, process, numbers.native, own)
