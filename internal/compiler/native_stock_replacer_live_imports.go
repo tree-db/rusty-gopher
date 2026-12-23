@@ -12,6 +12,8 @@ import (
 // does not grant arbitrary stock package initialization or operations.
 type nativeOriginalStringsBindings struct {
 	effects  *nativeOriginalStringsEffects
+	trim     *nativeStockTrimUnit
+	trimInit *nativeOriginalStringsInit
 	physical map[*ast.ImportSpec]*types.PkgName
 	live     map[*ast.Ident]types.Object
 	repeats  map[*ast.CallExpr]*types.Func
@@ -28,21 +30,16 @@ func prepareNativeOriginalStringsBindings(effects *nativeOriginalStringsEffects,
 	if p == nil || p.Type == nil || p.Info == nil || root == nil || src.stock != spread.binding.Imported() {
 		return nil, fmt.Errorf("missing exact original strings archive and typed root")
 	}
-	q := &nativeOriginalStringsBindings{effects: effects, physical: make(map[*ast.ImportSpec]*types.PkgName),
+	physical, err := readNativeOriginalStringsPhysicalImports(src)
+	if err != nil {
+		return nil, err
+	}
+	q := &nativeOriginalStringsBindings{effects: effects, physical: physical,
 		live: make(map[*ast.Ident]types.Object), repeats: make(map[*ast.CallExpr]*types.Func)}
 	var stringsImport *ast.ImportSpec
 	for _, file := range p.Files {
-		seen := map[*types.Package]bool{}
 		for _, im := range file.Imports {
-			b := checkedInitImport(p, im)
-			path, err := strconv.Unquote(im.Path.Value)
-			if b == nil || b.Imported() == nil || b.Pkg() != p.Type || b.Name() == "_" || err != nil ||
-				path != b.Imported().Path() || seen[b.Imported()] ||
-				b.Name() == "." && b.Imported() != src.stock {
-				return nil, externalMathError(im, "unproved original external strings physical import")
-			}
-			q.physical[im], seen[b.Imported()] = b, true
-			if b == spread.binding {
+			if physical[im] == spread.binding {
 				if file != src.file || stringsImport != nil {
 					return nil, externalMathError(im, "ambiguous live stock strings qualification")
 				}
@@ -206,6 +203,28 @@ func prepareNativeOriginalStringsBindings(effects *nativeOriginalStringsEffects,
 		}
 	}
 	return q, nil
+}
+
+func readNativeOriginalStringsPhysicalImports(src *nativeStockStringsOriginal) (map[*ast.ImportSpec]*types.PkgName, error) {
+	if src == nil || src.pkg == nil || src.pkg.Info == nil || src.pkg.Type == nil || src.stock == nil {
+		return nil, fmt.Errorf("requires the authentic original strings physical package")
+	}
+	p := src.pkg
+	ledger := make(map[*ast.ImportSpec]*types.PkgName)
+	for _, file := range p.Files {
+		seen := map[*types.Package]bool{}
+		for _, im := range file.Imports {
+			b := checkedInitImport(p, im)
+			path, err := strconv.Unquote(im.Path.Value)
+			if b == nil || b.Imported() == nil || b.Pkg() != p.Type || b.Name() == "_" || err != nil ||
+				path != b.Imported().Path() || seen[b.Imported()] ||
+				b.Name() == "." && b.Imported() != src.stock {
+				return nil, externalMathError(im, "unproved original external strings physical import")
+			}
+			ledger[im], seen[b.Imported()] = b, true
+		}
+	}
+	return ledger, nil
 }
 
 func (q *nativeOriginalStringsBindings) renderRepeat(e Emitter, n *ast.CallExpr) string {
