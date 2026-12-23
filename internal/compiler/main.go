@@ -3223,6 +3223,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if code := e.liveRecursiveOuterReadPair(n); code != "" {
+			return code
+		}
 		if code := e.emitJSONV1OwnedPullCall(n); code != "" { return code }
 		if code := e.emitStockOSExpand(n); code != "" {
 			return code
@@ -6928,6 +6931,16 @@ func (c *Compiler) emit() {
 						continue
 					}
 					if q := c.recursiveIntExample; q != nil && q.p == p && q.outer != nil {
+						if code, symbol := q.unitFactory(p, d); code != "" {
+							body.WriteString("#[cfg(test)]\n" + code)
+							testInternalNames = append(testInternalNames, symbol)
+							continue
+						}
+						if doc := q.unitDocs[d]; doc != nil {
+							body.WriteString("#[cfg(test)] #[allow(dead_code)]\nfn " +
+								name(d.Name.Name) + "() {\n" + doc.render(e) + "}\n")
+							continue
+						}
 						if code := q.outer.producer.bodies[d]; code != "" {
 							body.WriteString("#[cfg(test)]\n" + code)
 							var args []string

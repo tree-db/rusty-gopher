@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Qualify all native Zyedidia Queue tests and five selected linked Rust examples."""
+"""Qualify the whole native Zyedidia Queue suite and six linked Rust original roots."""
 
 import argparse
 import hashlib
@@ -43,6 +43,10 @@ NATIVE_CHILDREN = {
                           ("Clear", "empty_queue"), ("DequeueAll", "empty_queue"), ("PeekAll", "empty_queue"))
     for child in (first, "non-empty_queue")
 }
+UNIT = "TestQueueTryPeek"
+RAW_UNIT_CHILDREN = ("panics on empty queue", "non-empty queue")
+UNIT_TRACE = b"".join(b"GO2RUST_SUBTEST_PASS_V1\t" + case.encode("ascii").hex().encode("ascii") + b"\n"
+                      for case in RAW_UNIT_CHILDREN)
 BODY_PROBE = "TestPinnedZyedidiaQueueRetainsListOwnerAndCountOrder"
 PROCESS = "scripts/verify/private-replay-sessions.py"
 PROJECT = "scripts/verify/verify-mds-original-value.py"
@@ -206,18 +210,18 @@ def bind_rust(frozen, golden):
     selection = json.loads(frozen[("go2rust-test-selection.json",)])
     assert manifest["schema"] == "go2rust-manifest/v1" and not manifest.get("test_only_packages")
     assert manifest["not_selected"] == ["list/list_test.go"]
-    assert (selection["schema"], selection["mode"], selection["package"]) == ("go2rust-test-selection/v1", "examples", PACKAGE)
+    assert (selection["schema"], selection["mode"], selection["package"]) == ("go2rust-test-selection/v1", "unit-examples", PACKAGE)
     assert len(selection["roots"]) == 15 and all(r["go"] == TEST and r["package"] == PACKAGE for r in selection["roots"])
     assert sorted(r["name"] for r in selection["roots"] if r["kind"] == "example" and r["selected"]) == sorted(EXAMPLES)
-    assert sorted(r["name"] for r in selection["roots"] if r["kind"] == "unit" and not r["selected"]) == sorted(ORIGINAL_UNITS)
-    assert {r["name"] for r in selection.get("omitted_example_helpers", ())} == {
-        "emptyQueue", "nonEmptyQueue", "ExampleQueue_Enqueue"}
+    assert [r["name"] for r in selection["roots"] if r["kind"] == "unit" and r["selected"]] == [UNIT]
+    assert sorted(r["name"] for r in selection["roots"] if r["kind"] == "unit" and not r["selected"]) == sorted(ORIGINAL_UNITS - {UNIT})
+    assert not any(selection.get(field) for field in ("omitted_example_helpers", "omitted_unit_helpers"))
 
     assert len(manifest["files"]) == 3
     mapped = {r["go"]: r for r in manifest["files"]}
     assert set(mapped) == {PROD, TEST, LIST}
     chain = [Path("src/lib.rs")] + [Path("src", n + ".rs") for n in (
-        "go_slice", "go_string", "go_ptr", "go_recursive_record", "go_typed_panic", "go_example")]
+        "go_slice", "go_string", "go_ptr", "go_recursive_record", "go_typed_panic", "go_example", "go_subtest")]
     aliases, names, linked = {}, {}, {}
     for name in (LIST, PROD, TEST):
         is_test = name == TEST
@@ -242,8 +246,16 @@ def bind_rust(frozen, golden):
         linked[name] = {"go_sha256": PINS[name][2], "rust_path": rust.as_posix(), "rust_sha256": sha(original)}
         tests = re.findall(rb"(?m)^#\[test\]\nfn (\w+)\(\)", original)
         if is_test:
-            assert sorted(tests) == sorted(("g_" + t).encode() for t in EXAMPLES)
+            assert sorted(tests) == sorted(("g_" + t).encode() for t in EXAMPLES | {UNIT})
             assert b"crate::go_example::run(" in original
+            assert original.count(b"crate::go_subtest::run(") == 2
+            assert original.count(b"::g_TryPeek(") == 2
+            assert original.count(b".to_edge()") == 1 and original.count(b".update_edge(") == 1
+            assert original.count(b".load_edge(") == 1
+            assert b"fn g_ExampleQueue_Enqueue()" in original
+            assert frozen[group.parts].splitlines().count(
+                f"#[cfg(test)] pub(crate) use {leaf}::{{g_emptyQueue,g_nonEmptyQueue}};".encode()) == 1
+            names[UNIT] = pkg + "::" + leaf + "::g_" + UNIT
             assert all(("::g_" + op + "(").encode() in original for op in ("Peek", "Dequeue", "Empty", "Each", "Enqueue"))
             for t in EXAMPLES:
                 encoded = ("&[" + "".join(f"{v}," for v in golden[t].removesuffix(b"\n")) + "]").encode()
@@ -263,9 +275,10 @@ def bind_rust(frozen, golden):
 def qualify(opt, sessions):
     out = opt.evidence.absolute()
     out.mkdir(mode=0o700)
-    state = {"schema": "original-zyedidia-queue-v1", "phase": "provenance", "upstream": DONOR,
-             "upstream_tree": TREE, "whole_package_native": sorted(ORIGINAL_UNITS | EXAMPLES), "selected_rust_original_examples": sorted(EXAMPLES),
-             "rust_units_not_selected": sorted(ORIGINAL_UNITS), "doc_only_no_output": ["ExampleQueue_Enqueue"]}
+    state = {"schema": "original-zyedidia-queue-v2", "phase": "provenance", "upstream": DONOR,
+             "upstream_tree": TREE, "whole_package_native": sorted(ORIGINAL_UNITS | EXAMPLES),
+             "selected_rust_original_examples": sorted(EXAMPLES), "selected_rust_original_units": [UNIT],
+             "rust_units_not_selected": sorted(ORIGINAL_UNITS - {UNIT}), "doc_only_no_output": ["ExampleQueue_Enqueue"]}
     try:
         for path, expected in HELPERS.items():
             assert sha((ROOT / path).read_bytes()) == expected, path
@@ -332,6 +345,10 @@ def qualify(opt, sessions):
             events = run("go-whole-original", ["go", "test", "-mod=readonly", "-buildvcs=false",
                          "-json", "-count=1", SELECTOR], timeout=140)
             passed_go(events, PACKAGE, ORIGINAL_UNITS | EXAMPLES | NATIVE_CHILDREN)
+            native_unit_children = [row["Test"] for line in events.splitlines()
+                                    if (row := json.loads(line))["Action"] == "pass" and
+                                    row.get("Test", "").startswith(UNIT + "/")]
+            assert native_unit_children == [UNIT + "/" + name.replace(" ", "_") for name in RAW_UNIT_CHILDREN]
             state["native"] = {"roots_passed": sorted(ORIGINAL_UNITS | EXAMPLES), "children_passed": sorted(NATIVE_CHILDREN),
                                "stdout_examples": "ordinary Go test assertions use the original harness normalization"}
             unchanged()
@@ -382,9 +399,10 @@ def qualify(opt, sessions):
 
             state["phase"] = "translate-original-queue-and-list"
             generated = work / "generated"
-            select = [item for t in sorted(EXAMPLES) for item in ("--example-root", t)]
-            run("translate", [comp, "translate", "--source", source, "--package", SELECTOR, "--tests", "examples",
-                              *select, "--rust-layout", "legacy", "--postprocess", "none", "--out", generated], timeout=120)
+            omit = [item for t in sorted(ORIGINAL_UNITS - {UNIT}) for item in ("--omit-unit-root", t)]
+            run("translate", [comp, "translate", "--source", source, "--package", SELECTOR, "--tests", "unit-examples",
+                              *omit, "--test-subtest-completion-trace", "--rust-layout", "legacy", "--postprocess", "none",
+                              "--out", generated], timeout=120)
             unchanged()
             frozen = frozen_project(generated)
             assert 0 < sum(map(len, frozen.values())) < 1024*1024
@@ -413,7 +431,7 @@ def qualify(opt, sessions):
                 assert run(name + "-version", [tools/name, "--version"], clean, rust).split()[1] == b"1.93.1"
             state["rust"] = {}
             for profile in ("debug", "release"):
-                state["phase"] = "five-original-examples-" + profile
+                state["phase"] = "five-original-examples-and-one-original-unit-" + profile
                 crate, target, home = (work / (profile + "-" + d) for d in ("crate", "target", "cargo-home"))
                 home.mkdir(mode=0o700)
                 archive_project(crate, frozen)
@@ -429,9 +447,16 @@ def qualify(opt, sessions):
                 assert sorted(listing.decode().splitlines()) == [t + ": test" for t in tests]
                 raw = run("run-" + profile, [exe, "--test-threads", "1", "--nocapture"], clean, direct)
                 assert sorted(s.decode() for s in re.findall(rb"(?m)^test (\S+) \.\.\. ok$", raw)) == tests
-                assert b"5 passed; 0 failed; 0 ignored" in raw
+                assert b"6 passed; 0 failed; 0 ignored" in raw
+                status, unit_stdout, unit_stderr = sessions.command(
+                    "unit-completion-" + profile, [exe, "--exact", named[UNIT], "--test-threads", "1", "--nocapture"],
+                    clean, direct | {"GO2RUST_TEST_SUBTEST_TRACE": "completion-v1"}, stream, timeout=20, limit=32768)
+                assert status == 0 and unit_stderr == UNIT_TRACE
+                assert re.findall(rb"(?m)^test (\S+) \.\.\. ok$", unit_stdout) == [named[UNIT].encode()]
+                assert b"1 passed; 0 failed; 0 ignored" in unit_stdout
                 hashes = {}
-                for t, full in sorted(named.items()):
+                for t in sorted(EXAMPLES):
+                    full = named[t]
                     path = work/(profile+"-pretrim-"+t)
                     observed = run("observe-"+profile+"-"+t, [exe, "--exact", full, "--test-threads", "1", "--nocapture"],
                                    clean, direct | {"GO2RUST_EXAMPLE_PRETRIM_PATH": str(path)})
@@ -446,8 +471,11 @@ def qualify(opt, sessions):
                 assert all(not os.path.lexists(p) for p in (source, generated, go_cache, modcache, observer_source, observer_bin))
                 state["rust"][profile] = {"passed": tests, "binary_sha256": binary,
                     "dependency_sha256": sha(dep), "required_linked_files": [p.as_posix() for p in chain],
-                    "observed_pretrim_stdout_sha256": hashes}
-        state["phase"] = "all-five-original-queue-examples-complete"
+                    "observed_pretrim_stdout_sha256": hashes,
+                    "unit_children_go_harness_names": native_unit_children,
+                    "unit_children_rust_raw_names": list(RAW_UNIT_CHILDREN),
+                    "unit_completion_stderr_sha256": sha(unit_stderr)}
+        state["phase"] = "five-original-queue-examples-and-original-trypeek-complete"
         print(json.dumps(state, sort_keys=True))
     finally:
         record(out, "status.json", state)
