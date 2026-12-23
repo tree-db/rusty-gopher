@@ -224,11 +224,46 @@ func TestClosedArgvOriginalGoJQRole(t *testing.T) {
 	trial.processInput, trial.borrowedProcessIO = ready.input, native
 	e := Emitter{c: &trial, p: p}
 	nativeFiles := prepareNativeCommandFiles(p, ready)
-	if nativeFiles == nil || nativeFiles.binding.spec == bindingSpec ||
-		len(nativeFiles.binding.fileTypeViews) != 1 || len(nativeFiles.binding.closes) != 2 ||
-		len(nativeFiles.origins.seed) != 2 || len(nativeFiles.origins.alt) != 1 ||
-		len(nativeFiles.origins.reset) != 2 {
-		t.Fatal("original CLI file open, same-input path, cursor type and two close guards must be proved together")
+	if nativeFiles == nil {
+		t.Fatal("original CLI File owner failed its Open, shared Reader origin or close-guard preflight")
+	}
+	if nativeFiles.binding.spec == bindingSpec ||
+		len(nativeFiles.binding.closes) != 2 || len(nativeFiles.origins.seed) != 2 ||
+		len(nativeFiles.origins.alt) != 1 || len(nativeFiles.origins.reset) != 2 {
+		t.Fatalf("original File owner changed: closes=%d seeds=%d lease-alternatives=%d resets=%d",
+			len(nativeFiles.binding.closes), len(nativeFiles.origins.seed), len(nativeFiles.origins.alt), len(nativeFiles.origins.reset))
+	}
+	physicalInputs := filepath.Join(root, "cli", "inputs.go")
+	var fileParents map[ast.Node]ast.Node
+	for _, file := range p.Files {
+		if filepath.Clean(c.fs.PositionFor(file.Pos(), false).Filename) == physicalInputs {
+			fileParents = parentNodes(file)
+		}
+	}
+	wantViews := map[int]string{18: "field", 23: "assertion"}
+	stockFile := nativeFiles.binding.binding.Imported().Scope().Lookup("File")
+	for view := range nativeFiles.binding.fileTypeViews {
+		at := c.fs.PositionFor(view.Pos(), false)
+		sel, _ := ast.Unparen(view.X).(*ast.SelectorExpr)
+		kind := ""
+		switch owner := fileParents[view].(type) {
+		case *ast.Field:
+			if owner.Type == view {
+				kind = "field"
+			}
+		case *ast.TypeAssertExpr:
+			if owner.Type == view {
+				kind = "assertion"
+			}
+		}
+		if filepath.Clean(at.Filename) != physicalInputs || kind == "" || wantViews[at.Line] != kind ||
+			sel == nil || stockFile == nil || p.Info.Uses[sel.Sel] != stockFile {
+			t.Fatalf("unexpected original typed File view at %s (%s)", at, kind)
+		}
+		delete(wantViews, at.Line)
+	}
+	if len(wantViews) != 0 {
+		t.Fatalf("missing physical File field or assertion: %v", wantViews)
 	}
 	if at := c.fs.PositionFor(nativeFiles.binding.open.call.Pos(), false); filepath.Clean(at.Filename) != filepath.Join(root, "cli", "inputs.go") || at.Line != 189 {
 		t.Fatal("file opener is not the exact authenticated source")
