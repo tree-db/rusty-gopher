@@ -34,6 +34,11 @@ func(l *irASTLower) callableValue(n ast.Expr,ref typedIRCallableRef)IRValueID{
         s:=l.functionSymbol(ref.Instance,n)
         return l.emit(n,IRInstr{Op:IRFuncRef,Symbol:s,Instance:ref.Instance},ref.Signature)[0]
     case typedIRBoundMethod,typedIRMethodExpression:
+        if !ref.DynamicInterface{
+            _,native,err:=l.program.nativeMethodReceiver(ref)
+            if err!=nil{l.bad(n,err.Error())}
+            if native{l.bad(n,"retained native method value requires its checked callable adapter")}
+        }
         var symbol IRSymbolID
         if ref.DynamicInterface{
             if ref.Origin==nil{l.bad(n,"missing checker interface method")}
@@ -117,6 +122,8 @@ func(l *irASTLower) invokeResolved(n *ast.CallExpr,want int,op IROp,ref typedIRC
     var symbol IRSymbolID
     var callee,receiver IRValueID
     var instance IRInstanceID
+    var receiverMode IRReceiverMode
+    var fieldPath []int
     switch ref.Kind{
     case typedIRDirectFunction:
         symbol=l.functionSymbol(ref.Instance,n);instance=ref.Instance
@@ -128,9 +135,28 @@ func(l *irASTLower) invokeResolved(n *ast.CallExpr,want int,op IROp,ref typedIRC
             receiver=l.selectedReceiver(n,ref)
             symbol=l.program.SymbolID(ref.Origin)
             op=IRCallInterface
+            receiverMode=IRReceiverInterface
+        }else if op==IRCall{
+            receiverType,native,err:=l.program.nativeMethodReceiver(ref)
+            if err!=nil{l.bad(n,err.Error())}
+            if native{
+                // An authoritative native provider owns the opaque
+                // original receiver (e.g. a real testing.T handle).
+                // Preserve its actual evaluation and selection, never
+                // fabricate/project the provider's private Go fields.
+                if ref.ReceiverBase==nil||receiverType==nil||!types.Identical(l.goType(ref.ReceiverBase),receiverType){
+                    l.bad(n,"native adapter receiver differs from checked original type")
+                }
+                receiver=l.single(ref.ReceiverBase)
+                if !types.Identical(l.valueTypes[receiver],receiverType){l.bad(n,"native receiver evaluation changed checked type")}
+                symbol=l.functionSymbol(ref.Instance,n);instance=ref.Instance
+                receiverMode=IRReceiverCopy
+                if _,pointer:=receiverType.Underlying().(*types.Pointer);pointer{receiverMode=IRReceiverPointer}
+                fieldPath=append([]int(nil),ref.ReceiverPath...)
+            }else{callee=l.callableValue(n.Fun,ref)}
         }else{
-            // A concrete method value or deferred bound method holds its
-            // projected receiver now; the callable ABI invokes it later.
+            // A deferred bound method holds its projected receiver now;
+            // the actual callable invokes it later.
             callee=l.callableValue(n.Fun,ref)
         }
     case typedIRMethodExpression,typedIRClosureValue:
@@ -147,10 +173,8 @@ func(l *irASTLower) invokeResolved(n *ast.CallExpr,want int,op IROp,ref typedIRC
     if want!=0&&op!=IRDefer{
         for i:=0;i<ref.Signature.Results().Len();i++{results=append(results,ref.Signature.Results().At(i).Type())}
     }
-    receiverMode:=IRReceiverNone
-    if receiver!=0{receiverMode=IRReceiverInterface}
-    return l.emit(n,IRInstr{Op:op,Symbol:symbol,Callee:callee,Instance:instance,Inputs:args,Receiver:receiverMode,
-        Type:l.typeID(ref.Signature,n),Ellipsis:n.Ellipsis.IsValid()},results...)
+    return l.emit(n,IRInstr{Op:op,Symbol:symbol,Callee:callee,Instance:instance,Inputs:args,
+        Receiver:receiverMode,FieldPath:fieldPath,Type:l.typeID(ref.Signature,n),Ellipsis:n.Ellipsis.IsValid()},results...)
 }
 
 // Normalize a real Go variadic invocation to its final slice formal.

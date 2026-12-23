@@ -1,4 +1,4 @@
-name: Generic typed-IR semantics
+name: Generic typed-IR semantics and original tests
 on:
   pull_request:
     paths:
@@ -20,8 +20,8 @@ concurrency:
 
 jobs:
   generic:
-    name: Optional / generic typed-IR ordinary commands
-    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'generic/typed-ir-foundation' || github.head_ref == 'generic/typed-ir-semantics') && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch' }}
+    name: Optional / generic typed-IR ordinary commands and tests
+    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'generic/typed-ir-foundation' || github.head_ref == 'generic/typed-ir-semantics' || github.head_ref == 'generic/typed-ir-original-tests') && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -49,23 +49,24 @@ jobs:
           set -euo pipefail
           go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$RUNNER_TEMP/typed-ir-compiler" .
           go test -p=2 -mod=readonly ./internal/compiler -run '^Test(TypedIR|NativeFmtDomain|ConcreteGoMemoryLayout)' -count=1
-      - name: Ordinary generic source differential
+      - name: Ordinary generic source and original-test differential
         shell: bash
         run: |
           set -euo pipefail
-          printf '%s  %s\n' '6378d5712705e6dca96f1c40e8a581bf291035d6e7696993384a758dd95bb0fa' scripts/verify/verify-typed-ir.py | sha256sum --strict --check
+          printf '%s  %s\n' 'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py | sha256sum --strict --check
           cases="$RUNNER_TEMP/typed-ir-foundation-proof"
           mkdir -p "$cases"
           failed=0
           run_case() {
             local label="$1" source="$2" package="$3"
             shift 3
-            local profile=()
-            if [[ "$#" -eq 1 ]]; then profile=(--append-profile "$1"); fi
+            local options=()
+            if [[ "$#" -eq 1 ]]; then options=(--append-profile "$1"); fi
+            if [[ "$#" -eq 2 && "$1" == tests ]]; then options=(--tests "$2"); fi
             if ! python3 -IB scripts/verify/verify-typed-ir.py \
               --binary "$RUNNER_TEMP/typed-ir-compiler" \
               --source "$source" --package "$package" \
-              --evidence "$cases/$label" "${profile[@]}"; then
+              --evidence "$cases/$label" "${options[@]}"; then
               failed=1
             fi
           }
@@ -86,6 +87,13 @@ jobs:
           run_case native-errors testdata/typed_ir/native-errors .
           run_case native-io-copy testdata/typed_ir/native-io-copy .
           run_case native-io-method-priority testdata/typed_ir/native-io-method-priority .
+          run_case defer-normal testdata/typed_ir/defer_normal .
+          run_case loopvar-go121 testdata/typed_ir/loopvar_go121 . go1.26.3-linux-amd64-v1-heap
+          run_case loopvar-go122 testdata/typed_ir/loopvar_go122 . go1.26.3-linux-amd64-v1-heap
+          run_case defer-loop-go121 testdata/typed_ir/defer_loop_go121 .
+          run_case defer-loop-go122 testdata/typed_ir/defer_loop_go122 .
+          run_case scalar-native-fmt-directives testdata/typed_ir/scalar_native_fmt .
+          run_case original-test-variants testdata/typed_ir/test_variants . tests unit
           exit "$failed"
       - if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

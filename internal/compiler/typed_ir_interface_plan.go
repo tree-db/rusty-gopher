@@ -78,6 +78,7 @@ type typedIRInterfacePlanner struct {
     boxed map[IRTypeID]bool
     demanded map[typedIRMethodID]bool
     methodSymbols map[*types.Selection]IRSymbolID
+    fmtPieces map[typedIRFmtSite][]typedIRFmtPiece
 }
 
 func newTypedIRInterfacePlanner(p *IRProgram) *typedIRInterfacePlanner {

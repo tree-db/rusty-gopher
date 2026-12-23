@@ -285,16 +285,22 @@ func (e *irRustEmitter) interfaceBoxExpression(plan *typedIRInterfaceBox,source 
         out+=fmt.Sprintf(".comparable(|left: &%s, right: &%s| -> Result<bool, crate::go_interface::EqualityFault> { %s }).key_validator(|key: &%s| -> Result<(), crate::go_interface::EqualityFault> { %s })",repr,repr,expr,repr,validate)
     }
     // Default scalar fmt adapters are chosen from the actual underlying
-    // checked Go type. Floats/aggregate/default user formatting need
-    // their own exact generic renderer rather than a host Debug guess.
+    // checked Go type. Floating shortest output reuses the pinned exact
+    // Dragonbox runtime; aggregate/Formatter remain explicit holds.
     if b,ok:=d.Go.Underlying().(*types.Basic);ok{
         switch b.Kind(){
         case types.String:
-            out+=".default_format(true, |value| (*value).clone())"
+            out+=".default_format(true, |value| (*value).clone()).scalar_atom(|value| crate::go_interface::ScalarAtom::Text((*value).clone()))"
         case types.Bool:
-            out+=".default_format(false, |value| if *value { b\"true\".to_vec() } else { b\"false\".to_vec() })"
-        case types.Int,types.Int8,types.Int16,types.Int32,types.Int64,types.Uint,types.Uint8,types.Uint16,types.Uint32,types.Uint64,types.Uintptr:
-            out+=".default_format(false, |value| value.to_string().into_bytes())"
+            out+=".default_format(false, |value| if *value { b\"true\".to_vec() } else { b\"false\".to_vec() }).scalar_atom(|value| crate::go_interface::ScalarAtom::Bool(*value))"
+        case types.Int,types.Int8,types.Int16,types.Int32,types.Int64:
+            out+=".default_format(false, |value| value.to_string().into_bytes()).scalar_atom(|value| crate::go_interface::ScalarAtom::Signed(*value as i64))"
+        case types.Uint,types.Uint8,types.Uint16,types.Uint32,types.Uint64,types.Uintptr:
+            out+=".default_format(false, |value| value.to_string().into_bytes()).scalar_atom(|value| crate::go_interface::ScalarAtom::Unsigned(*value as u64))"
+        case types.Float32:
+            out+=".default_format(false, crate::go_fmt_scalar::shortest_f32).scalar_atom(|value| crate::go_interface::ScalarAtom::Float32(*value))"
+        case types.Float64:
+            out+=".default_format(false, crate::go_fmt_scalar::shortest_f64).scalar_atom(|value| crate::go_interface::ScalarAtom::Float64(*value))"
         }
     }
     return out+".finish()",nil

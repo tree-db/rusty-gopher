@@ -20,7 +20,7 @@ func lowerOrdinaryIRSource(t *testing.T,path,source string)(*IRProgram,error){
         Types:make(map[ast.Expr]types.TypeAndValue),Defs:make(map[*ast.Ident]types.Object),
         Uses:make(map[*ast.Ident]types.Object),Selections:make(map[*ast.SelectorExpr]*types.Selection),
         Scopes:make(map[ast.Node]*types.Scope),Implicits:make(map[ast.Node]types.Object),
-        Instances:make(map[*ast.Ident]types.Instance),
+        Instances:make(map[*ast.Ident]types.Instance),FileVersions:make(map[*ast.File]string),
     }
     conf:=types.Config{Sizes:types.SizesFor("gc","amd64"),GoVersion:"go1.26"}
     pkg,err:=conf.Check(path,fs,[]*ast.File{file},info)

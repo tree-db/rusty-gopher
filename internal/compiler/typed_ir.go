@@ -200,6 +200,7 @@ const (
 )
 type IRTerminator struct {
 	Kind IRTermKind
+	UseResultSlots bool // named Go return values are read only after actual deferred LIFO
 	Inputs []IRValueID
 	Targets []IRBlockID
 	Span IRSpan
@@ -287,6 +288,11 @@ type IRProgram struct {
 	IntBits int // effective Go target int width
 	InitPackages []IRPackageID // dependency-first source initialization order
 	StockPaths map[string]bool // authoritative go list Standard/Goroot export identities
+	TestingPackage *types.Package // actual selected canonical stock testing package, tests route only
+	TestingType *types.Named // exact canonical testing.T
+	TestRoots []IRTestRoot // actual original typed Test roots, not compiler admission names
+	TestingGoVersion,TestingGoRoot string
+	TestingProfile []byte // exact stock testing provider source custody
 	packageIDs map[*types.Package]IRPackageID
 	fileIDs map[*ast.File]IRFileID
 	symbolIDs map[types.Object]IRSymbolID
@@ -415,7 +421,7 @@ func newTypedIRProgram(c *Compiler,captured ...map[*ast.File][]byte)(*IRProgram,
 			name:=c.fs.PositionFor(a.Pos(),false).Filename
 			rel,err:=filepath.Rel(c.root,name)
 			if err!=nil{return nil,err}
-			if !in(c.root,name){return nil,fmt.Errorf("typed IR source file outside selected module: %s",name) }
+			if !in(c.root,name){return nil,fmt.Errorf("typed IR source file outside selected module: %s",name)}
 			if filepath.IsAbs(rel)||!in(".",rel){return nil,fmt.Errorf("invalid module source path: %s",name)}
 			var source []byte
 			if len(captured)!=0 {raw,ok:=captured[0][a];if !ok{return nil,fmt.Errorf("missing exact parser source for %s",name)};source=append([]byte(nil),raw...)}
@@ -482,4 +488,11 @@ func newTypedIRProgram(c *Compiler,captured ...map[*ast.File][]byte)(*IRProgram,
 		if !found{return nil,fmt.Errorf("typed source package initialization cycle")}
 	}
 	return p,nil
+}
+
+// Standard method providers may expose an opaque receiver representation.
+// Each provider proves the actual canonical checker selection and projected
+// source receiver. Ordinary user methods continue their typed projection.
+func(p *IRProgram) nativeMethodReceiver(ref typedIRCallableRef)(types.Type,bool,error){
+	return testingNativeReceiver(p,ref)
 }

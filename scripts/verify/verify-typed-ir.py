@@ -9,6 +9,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import stat
@@ -34,6 +35,232 @@ def successful(label, args, directory, env, proof):
     if result.returncode != 0:
         raise RuntimeError(f"{label}: exit {result.returncode}; see captured stderr")
     return result
+
+
+def native_test_package(raw, directory, source):
+    # go list -test has consecutive JSON objects, not a JSON array. Bind the
+    # actual original TestGoFiles/XTestGoFiles to the real ForTest variants,
+    # then use the documented compiler logical path (drop only the exact
+    # matching " [parent.test]" suffix). No guessed external package name
+    # may replace the actual Go package graph.
+    data = raw.decode("utf-8", "strict")
+    decoder = json.JSONDecoder()
+    rows, at = [], 0
+    while at < len(data):
+        while at < len(data) and data[at].isspace():
+            at += 1
+        if at == len(data):
+            break
+        row, at = decoder.raw_decode(data, at)
+        if not isinstance(row, dict):
+            raise RuntimeError("invalid native go list test package row")
+        rows.append(row)
+    def same_dir(row):
+        path = row.get("Dir")
+        return isinstance(path, str) and Path(path).resolve() == directory
+    originals = [row for row in rows if not row.get("ForTest") and same_dir(row)
+                 and (row.get("TestGoFiles") or row.get("XTestGoFiles"))]
+    if len(originals) != 1:
+        raise RuntimeError("native go list did not bind one actual original test package")
+    original = originals[0]
+    package = original.get("ImportPath")
+    if not isinstance(package, str) or not package:
+        raise RuntimeError("missing actual native original package identity")
+    variants = [row for row in rows if row.get("ForTest") == package and same_dir(row)]
+    suffix = " [" + package + ".test]"
+    files = {}
+    for field in ("TestGoFiles", "XTestGoFiles"):
+        names = original.get(field, [])
+        if not isinstance(names, list):
+            raise RuntimeError("invalid actual Go test file roster")
+        for name in names:
+            if (not isinstance(name, str) or not name.endswith("_test.go")
+                    or Path(name).name != name or name in ("", ".", "..")):
+                raise RuntimeError("invalid actual Go test source file name")
+            physical = directory / name
+            if (physical.resolve(strict=True) != physical or not physical.is_file()
+                    or not physical.is_relative_to(source)):
+                raise RuntimeError("actual Go test source file is not a physical selected leaf")
+            owners = [row.get("ImportPath") for row in variants if name in (row.get("GoFiles") or [])]
+            if len(owners) != 1 or not isinstance(owners[0], str) or not owners[0].endswith(suffix):
+                raise RuntimeError("missing actual same/external Go test variant source owner")
+            metadata_owner = owners[0]
+            logical = metadata_owner[:-len(suffix)]
+            want = package if field == "TestGoFiles" else package + "_test"
+            if logical != want:
+                raise RuntimeError("actual Go test variant logical package identity mismatch")
+            rel = physical.relative_to(source).as_posix()
+            if rel in files:
+                raise RuntimeError("duplicate actual Go test file in native package inventory")
+            files[rel] = {"package": logical, "metadata_package": metadata_owner, "role": field}
+    if not files:
+        raise RuntimeError("native package has no actual selected test files")
+    return {"package": package, "files": files}
+
+
+def native_test_events(raw, package):
+    # go test -json -run '^Test' is the actual Go executable inventory.
+    # Compare run order and terminal events, not harness timing or log text.
+    # Repeated root names in distinct same/external source packages can be
+    # legal; only simultaneous duplicate names are invalid in this sequential
+    # scope. Each occurrence must have one run and one terminal event.
+    active = set()
+    runs, completions, roots, package_terminal, timeline = [], [], [], [], []
+    starts = 0
+    for line in raw.split(b"\n"):
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        if not isinstance(row, dict) or not isinstance(row.get("Action"), str):
+            raise RuntimeError("invalid native Go test JSON event")
+        action, test = row["Action"], row.get("Test")
+        if test is None:
+            if action in ("start", "pass", "fail", "skip"):
+                if row.get("Package") != package:
+                    raise RuntimeError("native package event belongs to another package")
+                if action == "start":
+                    starts += 1
+                else:
+                    package_terminal.append(action)
+            continue
+        if not isinstance(test, str) or not test or row.get("Package") != package:
+            raise RuntimeError("native test event identity differs from selected actual package")
+        if action == "run":
+            if test in active:
+                raise RuntimeError("duplicate simultaneous native Test event")
+            active.add(test)
+            runs.append(test)
+            timeline.append([test, "run"])
+            if "/" not in test:
+                roots.append(test)
+        elif action in ("pass", "fail", "skip"):
+            if test not in active:
+                raise RuntimeError("native Test terminal event without actual run")
+            active.remove(test)
+            completions.append([test, action])
+            timeline.append([test, action])
+        elif action in ("pause", "cont"):
+            raise RuntimeError("native parallel Test scheduling is outside this sequential scope")
+        elif action != "output":
+            raise RuntimeError("unexpected native Test event: " + action)
+    if (starts != 1 or package_terminal != ["pass"] or active or not roots
+            or len(runs) != len(completions)):
+        raise RuntimeError("native Go package/root execution did not complete exactly")
+    return {"runs": runs, "completions": completions, "roots": roots, "timeline": timeline}
+
+
+def original_test_harness(generated):
+    import tomllib
+    with (generated / "Cargo.toml").open("rb") as fp:
+        config = tomllib.load(fp)
+    rows = [t for t in config.get("test", []) if t.get("name") == "original_go"]
+    if (len(rows) != 1 or rows[0].get("harness") is not False
+            or not isinstance(rows[0].get("path"), str)):
+        raise RuntimeError("missing explicit sequential original Go test target")
+    relative = Path(rows[0]["path"])
+    if relative.is_absolute() or ".." in relative.parts:
+        raise RuntimeError("invalid generated original test harness path")
+    path = generated / relative
+    real = path.resolve(strict=True)
+    if real != path or not real.is_relative_to(generated) or not real.is_file():
+        raise RuntimeError("missing physical sequential original Go test harness")
+    return real
+
+
+def test_executable(raw, target, mode, harness):
+    candidates, finished = [], []
+    for line in raw.split(b"\n"):
+        if not line.strip():
+            continue
+        event = json.loads(line)
+        if event.get("reason") == "build-finished":
+            finished.append(event.get("success"))
+        info = event.get("target", {})
+        if (event.get("reason") == "compiler-artifact"
+                and info.get("name") == "original_go"
+                and "test" in info.get("kind", [])
+                and event.get("executable")):
+            source = Path(info.get("src_path", ""))
+            if not source.is_absolute() or source.resolve(strict=True) != harness:
+                raise RuntimeError("Cargo artifact is not the actual generated sequential test harness")
+            candidates.append(Path(event["executable"]))
+    if len(candidates) != 1 or finished != [True]:
+        raise RuntimeError("Cargo did not finish one actual original Go test executable")
+    path = candidates[0]
+    expected_parent = target / mode / "deps"
+    if (not path.is_absolute() or path.resolve(strict=True) != path
+            or path.parent != expected_parent or not path.is_file()
+            or not os.access(path, os.X_OK)):
+        raise RuntimeError("invalid actual profile-specific original test executable")
+    return path
+
+
+def direct_rustc_test_sources(raw, dependency, executable, directory):
+    # rustc 1.93.1 compiler/rustc_interface/src/passes.rs:
+    # escape_dep_filename escapes spaces only (556-560), but each output
+    # target is path.display() with no Make escaping (708-726). The fake
+    # input targets are NOT link evidence. This is the direct rustc .d
+    # adjacent to a Cargo test artifact, not Cargo's root .d dialect.
+    if (dependency.resolve(strict=True) != dependency or not dependency.is_file()
+            or dependency.is_symlink()):
+        raise RuntimeError("missing physical direct rustc test dependency file")
+    targets = {dependency, executable}
+    if any(": " in str(t) or any(c in str(t) for c in "\r\n\0\t") for t in targets):
+        raise RuntimeError("ambiguous direct rustc dep-info target path")
+    def lexical_path(word):
+        p = Path(word)
+        return Path(os.path.abspath(directory / p if not p.is_absolute() else p))
+    def prerequisites(text):
+        words, word, i = [], [], 0
+        while i < len(text):
+            ch = text[i]
+            if ch == "\\" and i + 1 < len(text) and text[i + 1] == " ":
+                word.append(" ")
+                i += 2
+                continue
+            if ch == " ":
+                if not word:
+                    raise RuntimeError("empty direct rustc prerequisite")
+                words.append("".join(word))
+                word = []
+            elif ch in "\r\n\0\t":
+                raise RuntimeError("ambiguous direct rustc prerequisite")
+            else:
+                word.append(ch)
+            i += 1
+        if not word:
+            raise RuntimeError("empty direct rustc prerequisite rule")
+        words.append("".join(word))
+        if " ".join(w.replace(" ", "\\ ") for w in words) != text:
+            raise RuntimeError("noncanonical direct rustc prerequisite dialect")
+        linked = set()
+        for w in words:
+            lexical = lexical_path(w)
+            real = lexical.resolve(strict=True)
+            if real != lexical or not real.is_relative_to(directory) or not real.is_file():
+                raise RuntimeError("direct rustc test dependency is not an actual generated file")
+            linked.add(real)
+        return linked
+    rules = {}
+    for line in raw.decode("utf-8", "strict").split("\n"):
+        if not line or line.startswith("#"):
+            continue
+        lhs, sep, rhs = line.partition(": ")
+        if not sep:
+            continue
+        target = lexical_path(lhs)
+        if target not in targets:
+            continue
+        if target in rules:
+            raise RuntimeError("multiple direct rustc rules for one actual output")
+        rules[target] = prerequisites(rhs)
+    # Require the rule for the actual linked test executable. Matching only
+    # the dep-info name, another artifact, or a union of fake rules is not
+    # sufficient. When a dep-info target is present it must agree exactly.
+    sources = rules.get(executable)
+    if not sources or (dependency in rules and rules[dependency] != sources):
+        raise RuntimeError("missing or inconsistent actual executable rustc dependency rule")
+    return sources
 
 
 def cargo_dependency_words(text):
@@ -78,6 +305,147 @@ def bound_dependency_sources(raw, dependency, executable, directory):
     if not result:
         raise RuntimeError("Cargo executable dependency rule has no prerequisites")
     return result
+
+
+def exact_test_roots(raw, files, count, native, native_meta):
+    obj = json.loads(raw)
+    roots = obj.get("roots")
+    if not isinstance(roots, list) or not roots or len(roots) != count:
+        raise RuntimeError("missing original typed Test root receipt")
+    by_source = {row["go"]: row for row in files}
+    observed_files = {row["go"]: row["package"] for row in files if row["role"] == "test"}
+    wanted_files = {path: row["package"] for path, row in native_meta["files"].items()}
+    if observed_files != wanted_files:
+        raise RuntimeError("Rust test-role source/owner inventory differs from actual Go same/external variants")
+    symbols, names = set(), []
+    for row in roots:
+        if not isinstance(row, dict):
+            raise RuntimeError("invalid typed Test root row")
+        symbol, name, source, package = (row.get(k) for k in ("symbol", "name", "go", "package"))
+        if (type(symbol) is not int or symbol <= 0 or symbol in symbols
+                or not isinstance(name, str) or not name.startswith("Test") or "/" in name
+                or not isinstance(source, str) or not source.endswith("_test.go")
+                or not isinstance(package, str) or not package):
+            raise RuntimeError("invalid actual typed original Test identity")
+        file = by_source.get(source)
+        if not file or file.get("role") != "test" or file.get("package") != package:
+            raise RuntimeError("typed Test root lacks its same-owner physical _test.go counterpart")
+        symbols.add(symbol)
+        names.append(name)
+    if names != native["roots"]:
+        raise RuntimeError("typed original Test root order/census differs from actual Go root runs")
+    return roots
+
+
+def rust_test_events(path, roots):
+    # The native harness is sequential. Receipts are actual root invocation
+    # reports, not stdout-like sentinel text. Refuse missing/extra roots,
+    # incomplete children and malformed fields before comparing outcomes.
+    limit = 16 * 1024 * 1024
+    if path.is_symlink() or path.resolve(strict=True) != path or not path.is_file():
+        raise RuntimeError("missing physical original Rust Test receipt")
+    with path.open("rb") as fp:
+        raw = fp.read(limit + 1)
+    if len(raw) > limit:
+        raise RuntimeError("original Test receipt exceeds fixed proof bound")
+    def unique_object(pairs):
+        result = {}
+        for k, v in pairs:
+            if k in result:
+                raise RuntimeError("duplicate field in original Test receipt")
+            result[k] = v
+        return result
+    result = json.loads(raw, object_pairs_hook=unique_object)
+    if (not isinstance(result, dict) or set(result) != {"schema", "roots", "events"}
+            or result["schema"] != "go2rust-generic-tests/v1"
+            or not isinstance(result["roots"], list) or len(result["roots"]) != len(roots)
+            or not isinstance(result["events"], list)):
+        raise RuntimeError("missing exact original Rust Test root receipt")
+    def hex_bytes(value):
+        if not isinstance(value, str) or not re.fullmatch(r"(?:[0-9a-f]{2})*", value):
+            raise RuntimeError("noncanonical original Test receipt byte field")
+        return bytes.fromhex(value)
+    def text(value):
+        return hex_bytes(value).decode("utf-8", "strict")
+    def status(report):
+        if (not isinstance(report, dict)
+                or set(report) != {"name_hex", "failed", "skipped", "finished", "logs", "children"}
+                or any(type(report[k]) is not bool for k in ("failed", "skipped", "finished"))
+                or not report["finished"]
+                or not isinstance(report["logs"], list) or not isinstance(report["children"], list)):
+            raise RuntimeError("invalid or incomplete original Rust Test report")
+        for log in report["logs"]:
+            if (not isinstance(log, dict) or set(log) != {"symbol", "file", "offset", "text_hex"}
+                    or any(type(log[k]) is not int or log[k] < 0 for k in ("symbol", "file", "offset"))):
+                raise RuntimeError("invalid actual original Test log record")
+            hex_bytes(log["text_hex"])
+        return "fail" if report["failed"] else "skip" if report["skipped"] else "pass"
+    runs, completions, root_names = [], [], []
+    for row, expected in zip(result["roots"], roots):
+        if (not isinstance(row, dict) or set(row) != {"symbol", "declared_name_hex", "package_hex", "source_hex", "report"}
+                or type(row["symbol"]) is not int or row["symbol"] != expected["symbol"]
+                or text(row["declared_name_hex"]) != expected["name"]
+                or text(row["package_hex"]) != expected["package"]
+                or text(row["source_hex"]) != expected["go"]):
+            raise RuntimeError("Rust Test root receipt does not bind actual original root")
+        report = row["report"]
+        if not isinstance(report, dict):
+            raise RuntimeError("missing actual Rust Test root report")
+        actual_name = text(report.get("name_hex"))
+        if not actual_name:
+            raise RuntimeError("empty actual Rust Test root name")
+        root_names.append(actual_name)
+        seen = set()
+        stack = [("visit", report, None)]
+        while stack:
+            task, node, parent = stack.pop()
+            if task == "finish":
+                completions.append(node)
+                continue
+            outcome = status(node)
+            name = text(node["name_hex"])
+            if (not name or name in seen or (parent is not None and not name.startswith(parent + "/"))):
+                raise RuntimeError("invalid actual Rust Test child identity")
+            seen.add(name)
+            runs.append(name)
+            stack.append(("finish", [name, outcome], None))
+            for child in reversed(node["children"]):
+                if not isinstance(child, dict) or child.get("failed") is True and not node["failed"]:
+                    raise RuntimeError("actual failed subtest did not propagate to its parent")
+                stack.append(("visit", child, name))
+    # The retained tree binds actual parent/child identities and final
+    # states, but tree traversal alone is not a scheduling observation.
+    # Consume the shared Suite's real enter/finish ledger and require that
+    # it contains exactly the same reported identities and statuses.
+    actual_runs, actual_completions, actual_roots, timeline = [], [], [], []
+    active = set()
+    for event in result["events"]:
+        if (not isinstance(event, dict) or set(event) != {"name_hex", "action"}
+                or event["action"] not in ("run", "pass", "skip", "fail")):
+            raise RuntimeError("invalid chronological Rust Test event")
+        name = text(event["name_hex"])
+        action = event["action"]
+        if not name:
+            raise RuntimeError("empty chronological Rust Test identity")
+        if action == "run":
+            if name in active:
+                raise RuntimeError("duplicate simultaneous Rust Test run")
+            active.add(name)
+            actual_runs.append(name)
+            if "/" not in name:
+                actual_roots.append(name)
+        else:
+            if name not in active:
+                raise RuntimeError("Rust Test terminal event without actual run")
+            active.remove(name)
+            actual_completions.append([name, action])
+        timeline.append([name, action])
+    if (active or actual_roots != root_names
+            or sorted(actual_runs) != sorted(runs)
+            or sorted(actual_completions) != sorted(completions)):
+        raise RuntimeError("actual Rust Test event ledger differs from the structural root reports")
+    return {"runs": actual_runs, "completions": actual_completions,
+            "roots": actual_roots, "timeline": timeline}
 
 
 def physical_source_manifest(root):
@@ -134,6 +502,7 @@ def main():
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--package", default=".")
+    parser.add_argument("--tests", choices=["omit", "unit"], default="omit")
     parser.add_argument("--append-profile", choices=["go1.26.3-linux-amd64-v1-heap"])
     parser.add_argument("--evidence", type=Path, required=True)
     args = parser.parse_args()
@@ -194,17 +563,31 @@ def main():
     native = proof / "native"
     oracle = (["-gcflags=all=-d=variablemakethreshold=0"]
               if args.append_profile else [])
-    successful("native-build", [go, "build", "-mod=readonly", *oracle,
-                                "-trimpath", "-buildvcs=false", "-o", native,
-                                args.package], source, env, proof)
-    original = run("native-run", [native], source, env, proof)
-    if original.returncode != 0:
-        raise RuntimeError("ordinary reference command did not succeed")
+    is_test = args.tests == "unit"
+    package_directory = (source / args.package).resolve()
+    if not package_directory.is_relative_to(source) or not package_directory.is_dir():
+        raise RuntimeError("selected native package directory is not in the source module")
+    if is_test:
+        listed = successful("native-test-package", [go, "list", "-test", "-json", "-mod=readonly",
+                            args.package], source, env, proof)
+        native_meta = native_test_package(listed.stdout, package_directory, source)
+        native_package = native_meta["package"]
+        original = successful("native-test", [go, "test", "-json", "-mod=readonly",
+                              "-count=1", "-parallel=1", "-run", "^Test", *oracle,
+                              args.package], source, env, proof)
+        native_events = native_test_events(original.stdout, native_package)
+    else:
+        successful("native-build", [go, "build", "-mod=readonly", *oracle,
+                                    "-trimpath", "-buildvcs=false", "-o", native,
+                                    args.package], source, env, proof)
+        original = run("native-run", [native], source, env, proof)
+        if original.returncode != 0:
+            raise RuntimeError("ordinary reference command did not succeed")
     require_source_snapshot(source, expected_source)
     generated = proof / "generated"
     successful("translate", [binary, "translate", "--backend", "typed-ir",
                              "--source", source, "--package", args.package,
-                             "--tests", "omit", "--postprocess", "none",
+                             "--tests", args.tests, "--postprocess", "none",
                              "--out", generated,
                              *(["--append-profile", args.append_profile] if args.append_profile else [])], source, env, proof)
     if args.append_profile:
@@ -239,41 +622,100 @@ def main():
         else:
             raise RuntimeError("this local-module replay cannot independently locate all source counterparts")
     target = proof / "target"
-    binaries = {"native": sha(native)}
+    test_roots = []
+    if is_test:
+        # Verify actual stock testing provider source custody independently
+        # of generated root/child reports. Standard-library source pins
+        # never pick an original test package or root body.
+        profile = json.loads((generated / "go2rust-testing-profile.json").read_text())
+        if (profile["schema"] != "go2rust-testing-profile/v1"
+                or profile["go_version"] != "go1.26.3"
+                or profile["translator_go_version"] != "go1.26.3"):
+            raise RuntimeError("invalid actual typed testing stock profile")
+        go_root = Path(successful("testing-stock-goroot", [go, "env", "GOROOT"],
+                                  source, env, proof).stdout.decode().strip()).resolve()
+        stock_sources = profile["stock_sources"]
+        expected_stock = {"testing/match.go", "testing/testing.go", "strconv/quote.go"}
+        if {row["Path"] for row in stock_sources} != expected_stock or len(stock_sources) != len(expected_stock):
+            raise RuntimeError("incomplete testing stock source profile")
+        for row in stock_sources:
+            if sha(go_root / "src" / row["Path"]) != row["Digest"]:
+                raise RuntimeError("actual testing stock source profile differs")
+        test_roots = exact_test_roots((generated / "go2rust-original-test-roots.json").read_bytes(),
+                                      manifest["files"], receipt["original_test_roots"], native_events, native_meta)
+        harness = original_test_harness(generated)
+    binaries = {} if is_test else {"native": sha(native)}
     for mode in ("debug", "release"):
-        build = [cargo, "build", "--locked", "--offline", "--target-dir", target]
+        if is_test:
+            build = [cargo, "test", "--no-run", "--locked", "--offline",
+                     "--test", "original_go", "--message-format=json", "--target-dir", target]
+        else:
+            build = [cargo, "build", "--locked", "--offline", "--target-dir", target]
         if mode == "release":
             build.append("--release")
-        successful(mode + "-build", build, generated, clean, proof)
-        exe = target / mode / "go2rust-output"
+        compiled = successful(mode + "-build", build, generated, clean, proof)
+        if is_test:
+            exe = test_executable(compiled.stdout, target, mode, harness)
+            dependency = exe.with_suffix(".d")
+        else:
+            exe = target / mode / "go2rust-output"
+            dependency = target / mode / "go2rust-output.d"
         binaries[mode] = sha(exe)
-        dependency = target / mode / "go2rust-output.d"
         if not dependency.is_file():
             raise RuntimeError(f"missing {mode} rustc source dependency receipt")
         dep = dependency.read_bytes()
         (proof / (mode + "-sources.d")).write_bytes(dep)
-        linked = bound_dependency_sources(dep, dependency, exe, generated)
+        if is_test:
+            linked = direct_rustc_test_sources(dep, dependency, exe, generated)
+            required = {harness, generated / "src/go_testing.rs", generated / "src/go_test_report.rs",
+                        generated / "src/go_exit.rs"}
+            if not required.issubset(linked):
+                raise RuntimeError(f"{mode}: actual sequential test harness/runtime is not linked")
+        else:
+            linked = bound_dependency_sources(dep, dependency, exe, generated)
         for relative in rust_paths:
-            counterpart = Path(os.path.normpath(generated / relative))
-            if counterpart not in linked:
+            if Path(os.path.normpath(generated / relative)) not in linked:
                 raise RuntimeError(f"{mode}: source counterpart not linked: {relative}")
         require_source_snapshot(source, expected_source)
-        result = run(mode + "-run", [exe], source, clean_run, proof)
-        require_source_snapshot(source, expected_source)
-        if (result.returncode, result.stdout, result.stderr) != (
-                original.returncode, original.stdout, original.stderr):
-            raise RuntimeError(f"{mode}: native and Rust process results differ")
+        if is_test:
+            result_path = proof / (mode + "-original-tests.json")
+            test_env = clean_run | {"GO2RUST_TEST_RECEIPT": str(result_path)}
+            result = run(mode + "-run", [exe], package_directory, test_env, proof)
+            require_source_snapshot(source, expected_source)
+            if result.returncode != original.returncode:
+                raise RuntimeError(f"{mode}: native and Rust original test exit differ")
+            observed = rust_test_events(result_path, test_roots)
+            if observed != native_events:
+                raise RuntimeError(f"{mode}: original root/subtest completion events differ")
+        else:
+            result = run(mode + "-run", [exe], source, clean_run, proof)
+            require_source_snapshot(source, expected_source)
+            if (result.returncode, result.stdout, result.stderr) != (
+                    original.returncode, original.stdout, original.stderr):
+                raise RuntimeError(f"{mode}: native and Rust process results differ")
     # Keep raw process/compiler outputs and all generated source, not the
     # large ephemeral Cargo target directories.
     shutil.rmtree(target)
-    native.unlink()
+    if native.exists():
+        native.unlink()
     (proof / "RESULT.json").write_text(json.dumps({
-        "status": "PASS", "scope": "ordinary-command-differential",
+        "status": "PASS", "scope": ("original-unit-root-completion-differential" if is_test else "ordinary-command-differential"),
         "native": original.returncode, "debug": 0, "release": 0,
         "stdout_sha256": hashlib.sha256(original.stdout).hexdigest(),
         "stderr_sha256": hashlib.sha256(original.stderr).hexdigest(),
         "file_counterparts": len(rust_paths), "binaries_sha256": binaries,
-        "append_profile": args.append_profile, "oracle_go_flags": oracle
+        "append_profile": args.append_profile, "oracle_go_flags": oracle,
+        "original_test_roots": len(test_roots),
+        "original_test_events": (native_events["completions"] if is_test else []),
+        "original_test_runs": (native_events["runs"] if is_test else []),
+        "original_test_timeline": (native_events["timeline"] if is_test else []),
+        "native_test_package": (native_package if is_test else None),
+        "native_test_files": (native_meta["files"] if is_test else {}),
+        "original_test_passed": (sum("/" not in name and status == "pass"
+                                     for name, status in native_events["completions"]) if is_test else 0),
+        "original_test_skipped": (sum("/" not in name and status == "skip"
+                                      for name, status in native_events["completions"]) if is_test else 0),
+        "test_output_scope": ("structured actual root/subtest outcomes; raw framework logs retained separately" if is_test else "exact stdout/stderr")
     }, indent=2) + "\n")
 
 

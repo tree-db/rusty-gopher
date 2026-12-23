@@ -8,7 +8,11 @@ import (
 	"testing"
 )
 
-func typedIRInstanceTestPackage(t *testing.T, source string)*Package {
+func typedIRInstanceTestPackage(t *testing.T,source string)*Package {
+	t.Helper()
+	return typedIRInstanceTestPackageVersion(t,source,"go1.22")
+}
+func typedIRInstanceTestPackageVersion(t *testing.T,source,goVersion string)*Package {
 	t.Helper()
 	fset:=token.NewFileSet()
 	file,err:=parser.ParseFile(fset,"instance_unseen.go",source,parser.AllErrors)
@@ -16,8 +20,8 @@ func typedIRInstanceTestPackage(t *testing.T, source string)*Package {
 	info:=&types.Info{Types:map[ast.Expr]types.TypeAndValue{},Defs:map[*ast.Ident]types.Object{},
 		Uses:map[*ast.Ident]types.Object{},Implicits:map[ast.Node]types.Object{},
 		Selections:map[*ast.SelectorExpr]*types.Selection{},Scopes:map[ast.Node]*types.Scope{},
-		Instances:map[*ast.Ident]types.Instance{}}
-	p,err:=(&types.Config{GoVersion:"go1.22"}).Check("unseen.test/instances",fset,[]*ast.File{file},info)
+		Instances:map[*ast.Ident]types.Instance{},FileVersions:map[*ast.File]string{}}
+	p,err:=(&types.Config{GoVersion:goVersion}).Check("unseen.test/instances",fset,[]*ast.File{file},info)
 	if err!=nil {t.Fatal(err)}
 	return &Package{GoPackage:GoPackage{ImportPath:p.Path(),Name:p.Name()},Type:p,Info:info,Files:[]*ast.File{file}}
 }
@@ -322,5 +326,38 @@ func main(){
 	}
 	if !provenance||len(names)!=3||!names["read"]||!names["write"]||!names["expr"]{
 		t.Fatalf("actual selected callable provenance witness incomplete: %v, %v",provenance,names)
+	}
+}
+
+// The same checked source through two actual Go language versions
+// must choose different storage identity for := iteration variables.
+func TestTypedIRLoopCaptureStorageVersion(t *testing.T) {
+	const source=`package main
+func main(){
+ var fs []func()int
+ for i:=0;i<3;i++{fs=append(fs,func()int{return i})}
+ for _,x:=range []int{4,5}{fs=append(fs,func()int{return x})}
+ println(fs[0]())
+}
+`
+	for _,version:=range []string{"go1.21","go1.22"}{
+		p:=typedIRInstanceTestPackageVersion(t,source,version)
+		q,err:=buildTypedIRInstanceGraph([]*Package{p},[]typedIRRoot{{Func:typedIRNamedFunction(t,p,"main")}})
+		if err!=nil{t.Fatal(err)}
+		count:=0
+		for _,closure:=range q.Closures(){
+			for _,c:=range closure.Captures{
+				want:=typedIRCaptureOrdinary
+				if version=="go1.22"{
+					if c.Var.Name()=="i"{want=typedIRCaptureForIteration}
+					if c.Var.Name()=="x"{want=typedIRCaptureRangeIteration}
+				}
+				if c.Iteration!=want||!c.SharedCell{
+					t.Fatalf("%s variable %s storage mode = %v, want %v",version,c.Var.Name(),c.Iteration,want)
+				}
+				count++
+			}
+		}
+		if count!=2{t.Fatalf("%s expected two actual captures, got %d",version,count)}
 	}
 }
