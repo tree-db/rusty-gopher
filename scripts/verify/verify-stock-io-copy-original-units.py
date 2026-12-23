@@ -67,8 +67,10 @@ def pinned_source_files(goroot):
 
 def active_chain(frozen, root, cases=CASES):
     mode, dispatches = cases[root]
-    require(("src", "main.rs") not in frozen and frozen[("Cargo.toml",)] ==
-            b'[package]\nname = "go2rust-output"\nversion = "0.0.0"\nedition = "2021"\npublish = false\n',
+    cargo = b'[package]\nname = "go2rust-output"\nversion = "0.0.0"\nedition = "2021"\npublish = false\n'
+    if mode in {"reader-from", "writer-to"}:
+        cargo += b"\n[features]\nstock-copy-fast-path-witness = []\n"
+    require(("src", "main.rs") not in frozen and frozen[("Cargo.toml",)] == cargo,
             "expected one genuine generated Rust library crate")
     plan = json.loads(frozen[("go2rust-stock-external-unit.json",)])
     roots = plan["roots"]

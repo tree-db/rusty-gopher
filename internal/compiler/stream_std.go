@@ -236,6 +236,9 @@ func (c *Compiler) stdStreamAdapters(rt []byte, provided []string) ([]byte, []st
 			provided = append(provided, "bytes.NewBuffer (shared initial backing, read-only graph)")
 		} else {
 			provided = append(provided, "bytes.Buffer (zero construction, Read, Write, String)")
+			if c.stockCopyFastPathWitnessAvailable() {
+				buffer = stockCopyFastPathObservableBuffer(buffer)
+			}
 		}
 		if c.usesInitialByteBufferGrow {
 			buffer += initialByteBufferGrowRuntime
