@@ -83,13 +83,13 @@ func prepareRecursiveOuterReadPairUnit(p *Package, test *ast.File, root *ast.Fun
 			!standardTestT(pick.Recv()) || pick.Obj().Pkg() == nil || pick.Obj().Pkg().Path() != "testing" || pick.Obj().Name() != "Run" {
 			return nil
 		}
-		name := p.Info.Types[ast.Unparen(n.Args[0])].Value
-		if name == nil || name.Kind() != constant.String {
+		labelValue := p.Info.Types[ast.Unparen(n.Args[0])].Value
+		if labelValue == nil || labelValue.Kind() != constant.String {
 			return nil
 		}
 		// These are synchronous witnessed children, not dynamically
 		// renamed duplicate harness entries.
-		label := constant.StringVal(name)
+		label := constant.StringVal(labelValue)
 		if label == "" || len(label) > 128 || labels[label] {
 			return nil
 		}
