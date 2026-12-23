@@ -1,4 +1,4 @@
-package main
+package cases
 
 import "fmt"
 
@@ -85,7 +85,7 @@ func product(x any, args []any) any {
 	return input * a * b
 }
 
-func main() {
+func Run() {
 	a := &registry{table: nil}
 	b := &registry{table: nil}
 	first := install("f", 0, false, twice)
@@ -140,4 +140,14 @@ func main() {
 	applyFixed(dest, func(r *registry) { r.visits = r.visits + 32 }, list...)
 	total := dest.visits
 	fmt.Println(total)
+
+	captured := 7
+	late := func(x any, args []any) any { return integer(x) + captured }
+	apply(dest, install("short", 0, false, late))
+	stored := dest.table["short"].invoke
+	answer := integer(stored(11, nil))
+	var empty func(any, []any) any
+	fmt.Println(answer, empty == nil, nil != stored, twice == nil, nil != twice)
 }
+
+func Absent(value option) bool { return value == nil }

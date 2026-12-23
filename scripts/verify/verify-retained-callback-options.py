@@ -28,8 +28,9 @@ ORIGINAL_PINS = {
     "option_test.go": "75bbf4fcb91716b7f0bd7bab1e9a8b6df51743a9",
 }
 MODULE = "example.invalid/retained-options"
-WITNESS = "346b2bb375d17f8c45952a1627c5d9150926cb0bce5f6bda22ee40ac5894a53e"
-EXPECTED = (b"2 9 13 260 4\ntrue true true\n9 2 2 11 true true\n67\n", b"")
+WITNESS = "d6009a5ea5cee58bcb4727f38ea456d336f5fee242226fe7decb1267d56a23ed"
+WITNESS_MAIN = "7401806015b20cde80d2e812b441ae0513713bc94f7b71bf0c0ebe45ef76dc9b"
+EXPECTED = (b"2 9 13 260 4\ntrue true true\n9 2 2 11 true true\n67\n18 true true false true\ntrue\n", b"")
 GIT_SCOPE = {
     "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
     "GIT_NO_LAZY_FETCH": "1", "GIT_NO_REPLACE_OBJECTS": "1",
@@ -128,27 +129,42 @@ def verify_original_native(cap, work, out, go, checkout, env):
     })
 
 
-def authored_chain(frozen, source):
+def authored_chain(frozen, originals):
     snapshot = {"/".join(k): v for k, v in frozen.items()}
-    file = "src/ported/main.rs"
-    group = "p_" + sha(MODULE.encode())[:16]
-    unit = "f_" + sha(b"main.go")[:16]
+    entry = "src/main.rs"
+    actual, aliases, declarations, leaves, groups = {entry}, {}, set(), {}, {}
+    top = snapshot[entry].decode().splitlines()
     manifest = json.loads(snapshot["go2rust-manifest.json"])
-    [row] = manifest["files"]
-    assert (row["go"], row["rust"], row["sha256"], row["package"], row["role"]) == (
-        "main.go", file, sha(source), MODULE, "production")
+    assert manifest["schema"] == "go2rust-manifest/v1" and not manifest.get("test_only_packages")
+    rows = manifest["files"]
+    assert len(rows) == 2 and {r["go"] for r in rows} == set(originals)
+    for r in rows:
+        source_name = r["go"]
+        package_name = MODULE if source_name == "main.go" else MODULE + "/cases"
+        group = "p_" + sha(package_name.encode())[:16]
+        unit = "f_" + sha(source_name.encode())[:16]
+        leaf = "src/ported/" + source_name.removesuffix(".go") + ".rs"
+        group_file = f"src/groups/{group}/mod.rs"
+        declared = f'#[path="groups/{group}/mod.rs"] pub mod {group};'
+        module = snapshot[group_file].decode().splitlines()
+        assert top.count(declared) == 1
+        assert module.count(f'#[path="../../{leaf.removeprefix("src/")}"] mod {unit};') == 1
+        exports = ("g_main",) if source_name == "main.go" else ("g_Run", "g_Absent")
+        for export in exports:
+            assert len([s for s in module if s.startswith(f"pub use {unit}::") and
+                        re.search(r"\b" + export + r"\b", s)]) == 1
+        assert (r["rust"], r["sha256"], r["package"], r["role"]) == (
+            leaf, sha(originals[source_name]), package_name, "production")
+        declarations.add(declared)
+        actual.update((leaf, group_file))
+        aliases[Path(f"src/groups/{group}/../../{leaf.removeprefix('src/')}")] = Path(leaf)
+        leaves[source_name], groups[source_name] = leaf, group
+    assert len(declarations) == 2
+    assert top.count(f"fn main() {{ crate::{groups['main.go']}::g_main(); }}") == 1
     assert snapshot["Cargo.toml"] == (b'[package]\nname = "go2rust-output"\nversion = "0.0.0"\n'
                                      b'edition = "2021"\npublish = false\n')
-    entry, package = "src/main.rs", f"src/groups/{group}/mod.rs"
-    top = snapshot[entry].decode().splitlines()
-    decl = f'#[path="groups/{group}/mod.rs"] pub mod {group};'
-    assert top.count(decl) == 1 and f"fn main() {{ crate::{group}::g_main(); }}" in top
-    module = snapshot[package].decode().splitlines()
-    assert module.count(f'#[path="../../ported/main.rs"] mod {unit};') == 1
-    assert len([s for s in module if s.startswith(f"pub use {unit}::") and re.search(r"\bg_main\b", s)]) == 1
-    actual = {entry, package, file}
     for line in top:
-        if line == decl or not re.search(r"\bmod\s", line):
+        if line in declarations or not re.search(r"\bmod\s", line):
             continue
         m = re.fullmatch(r"(?:pub(?:\(crate\))? )?mod (go_[a-z0-9_]+);", line)
         assert m
@@ -156,27 +172,36 @@ def authored_chain(frozen, source):
     assert {"src/go_retained_callback.rs", "src/go_closed_any.rs", "src/go_map.rs",
             "src/go_slice.rs", "src/go_ptr.rs"} <= actual
     assert actual == {name for name in snapshot if name.endswith(".rs")}
-    body = snapshot[file]
+    provider = "cases/callbacks.go"
+    body = snapshot[leaves[provider]]
     assert body.count(b"crate::go_retained_callback::merge(") == 1
     assert body.count(b"crate::go_retained_callback::OptionHandle::new(") == 7
+    assert b"g_late" in body
     holder = ("#[derive(Clone, Debug, Default)]\npub struct g_holder {\n"
               "pub g_run: crate::go_retained_callback::Callback,\n"
-              f"pub g_opt: crate::{group}::g_option,\n"
+              f"pub g_opt: crate::{groups[provider]}::g_option,\n"
               "}\n").encode()
     assert body.count(holder) == 1
+    caller = snapshot[leaves["main.go"]]
+    assert caller.count(f"crate::{groups[provider]}::g_Absent(None)".encode()) == 1
+    assert b"crate::go_retained_callback" not in caller
     runtime = snapshot["src/go_retained_callback.rs"]
     assert b"Option<Box<[Leaf; 64]>>" in runtime and b"otherwise: pick(previous, 64)" in runtime
-    return Path(entry), {Path(s) for s in actual}, {Path(f"src/groups/{group}/../../ported/main.rs"): Path(file)}
-
+    return Path(entry), {Path(s) for s in actual}, aliases
 
 def replay_authored(cap, work, out, compiler, go, host):
     out.mkdir(mode=0o700)
-    source = pin_input(HERE / "retained-callback-options-witness.go.txt", WITNESS)
+    originals = {
+        "main.go": pin_input(HERE / "retained-callback-options-main.go.txt", WITNESS_MAIN),
+        "cases/callbacks.go": pin_input(HERE / "retained-callback-options-witness.go.txt", WITNESS),
+    }
     module = work / "source"
     module.mkdir(mode=0o700)
-    for name, data in (("main.go", source), ("go.mod", f"module {MODULE}\n\ngo 1.26.3\n".encode())):
+    (module / "cases").mkdir(mode=0o700)
+    all_inputs = originals | {"go.mod": f"module {MODULE}\n\ngo 1.26.3\n".encode()}
+    for name, data in all_inputs.items():
         (module / name).write_bytes(data)
-        cap.keep(out / (name + ".source"), data)
+        cap.keep(out / (name.replace("/", "-") + ".source"), data)
     bin_go = work / "authored-native"
     cap.run([go, "build", "-p=1", "-mod=readonly", "-buildvcs=false", "-o", bin_go, "."],
             module, host, out / "go-build")
@@ -195,7 +220,9 @@ def replay_authored(cap, work, out, compiler, go, host):
     archive = out / "generated"
     archive_project(archive, frozen)
     assert read_project(archive) == frozen
-    entry, chain, aliases = authored_chain(frozen, source)
+    entry, chain, aliases = authored_chain(frozen, originals)
+    for name, raw in all_inputs.items():
+        assert pin_input(module / name) == raw
     note(out / "snapshot.json", {"/".join(p): sha(v) for p, v in sorted(frozen.items())})
     shutil.rmtree(output)
     shutil.rmtree(module)
