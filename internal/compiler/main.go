@@ -7680,6 +7680,7 @@ func (c *Compiler) emit() {
 		c.files["Cargo.toml"], c.files["Cargo.lock"] = []byte(stockBigIntCargo), []byte(stockBigIntLock)
 	}
 	c.emitNativeSHA256Cargo()
+	c.emitStockCopyFastPathWitnessCargo()
 	sort.Slice(c.manifest, func(i, j int) bool { return c.manifest[i].Go < c.manifest[j].Go })
 	var ignored, testOnly []string
 	for _, k := range c.keys() {
