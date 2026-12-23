@@ -41,6 +41,10 @@ func verifyTypedIR(p *IRProgram) error {
 		if err:=verifyTypedIRFunction(p,fn);err!=nil{return err}
 	}
 	if p.Entry!=0&&!seen[p.Entry]{return fmt.Errorf("entry has no IR body")}
+	for _,r:=range p.TestRoots{
+		if p.Entry!=0||r.Object==nil||!seen[r.Symbol]||!hasFile(r.File)||!hasPackage(r.Package)||p.Files[r.File].Package!=r.Package{return fmt.Errorf("invalid original typed Test root identity")}
+		fn:=p.Function(r.Symbol);if fn==nil||fn.File!=r.File||fn.Package!=r.Package||len(fn.Params)!=1||len(fn.Results)!=0{return fmt.Errorf("original Test root lost concrete source body")}
+	}
 	return nil
 }
 
@@ -158,8 +162,14 @@ func verifyTypedIRFunction(p *IRProgram,f *IRFunction) error {
 			if g==nil{return fail(t.Span,"branch without Go type")}
 			v,ok:=g.Underlying().(*types.Basic);if !ok||v.Info()&types.IsBoolean==0{return fail(t.Span,"branch condition is not boolean")}
 		case IRReturn:
-			if len(t.Targets)!=0||len(t.Inputs)!=len(f.Results){return fail(t.Span,"return arity")}
-			for j,v:=range t.Inputs{if !same(f.Values[v].Type,p.Symbols[f.Results[j]].Type){return fail(t.Span,"return type mismatch")}}
+			if len(t.Targets)!=0{return fail(t.Span,"return branch target")}
+			if t.UseResultSlots{
+				if len(t.Inputs)!=0||len(f.Results)==0{return fail(t.Span,"named return slot arity")}
+				for _,v:=range f.Results{if p.Symbols[v].Name==""{return fail(t.Span,"named return lost result slot")}}
+			}else{
+				if len(t.Inputs)!=len(f.Results){return fail(t.Span,"return arity")}
+				for j,v:=range t.Inputs{if !same(f.Values[v].Type,p.Symbols[f.Results[j]].Type){return fail(t.Span,"return type mismatch")}}
+			}
 		case IRUnreachable:
 			if len(t.Inputs)!=0||len(t.Targets)!=0{return fail(t.Span,"unreachable arity")}
 		default:return fail(t.Span,"missing terminator")

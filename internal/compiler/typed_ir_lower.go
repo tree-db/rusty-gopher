@@ -427,26 +427,38 @@ func(l *irASTLower) assign(a *ast.AssignStmt){
 
 func(l *irASTLower) ret(r *ast.ReturnStmt){
     n:=l.sig.Results().Len()
-    var values []IRValueID
-    if len(r.Results)==0{
-        for i:=0;i<n;i++{
-            v:=l.sig.Results().At(i)
-            if v.Name()==""{l.bad(r,"bare return without named results")}
-            values=append(values,l.load(r,l.variablePlace(l.fn.Results[i],v.Type(),r)))
-        }
-    }else{
-        targets:=make([]types.Type,n)
-        for i:=range targets{targets[i]=l.sig.Results().At(i).Type()}
-        values=l.exprList(r.Results,n,targets)
-        for i:=range values{values[i]=l.coerce(r,values[i],l.sig.Results().At(i).Type())}
-        // Named result variables receive explicit return values; this is
-        // also the location a later real deferred invocation must observe.
-        for i,value:=range values{
-            v:=l.sig.Results().At(i)
-            if v.Name()!=""{l.store(r,l.variablePlace(l.fn.Results[i],v.Type(),r),value)}
-        }
+    named:=n!=0
+    anyNamed:=false
+    for i:=0;i<n;i++{
+        hasName:=l.sig.Results().At(i).Name()!=""
+        named=named&&hasName
+        anyNamed=anyNamed||hasName
     }
-    l.term(r,IRTerminator{Kind:IRReturn,Inputs:values})
+    if anyNamed&&!named{l.bad(r,"checked result signature mixes named and unnamed slots")}
+    if len(r.Results)==0{
+        if n!=0&&!named{l.bad(r,"bare return without named results")}
+        // Named results remain the live Go slots. A normal-return LIFO
+        // defer epilogue may modify them; reading them here would freeze
+        // the wrong values before that epilogue.
+        l.term(r,IRTerminator{Kind:IRReturn,UseResultSlots:named})
+        return
+    }
+    targets:=make([]types.Type,n)
+    for i:=range targets{targets[i]=l.sig.Results().At(i).Type()}
+    values:=l.exprList(r.Results,n,targets)
+    for i:=range values{values[i]=l.coerce(r,values[i],targets[i])}
+    if named{
+        // All return expressions and assignment conversions precede
+        // writes to actual named result storage, even the blank slot.
+        for i,value:=range values{
+            l.store(r,l.variablePlace(l.fn.Results[i],targets[i],r),value)
+        }
+        l.term(r,IRTerminator{Kind:IRReturn,UseResultSlots:true})
+    }else{
+        // Unnamed results are the already evaluated values; cleanup
+        // executes later without reevaluating these expressions.
+        l.term(r,IRTerminator{Kind:IRReturn,Inputs:values})
+    }
 }
 
 func(l *irASTLower) withFrame(f irLowerFrame,work func()){
@@ -482,7 +494,7 @@ func(l *irASTLower) forStmt(x *ast.ForStmt,label *types.Label){
     l.cur=post
     // Go 1.22+ for declaration variables are distinct iteration cells.
     // Snapshot all old values, establish fresh slots, then run Post.
-    if a,ok:=x.Init.(*ast.AssignStmt);ok&&a.Tok==token.DEFINE{
+    if a,ok:=x.Init.(*ast.AssignStmt);ok&&a.Tok==token.DEFINE&&l.loopFresh(x){
         var vars []*types.Var;var values []IRValueID
         for _,left:=range a.Lhs{
             id,_:=ast.Unparen(left).(*ast.Ident)
@@ -563,6 +575,7 @@ func(l *irASTLower) rangeStmt(x *ast.RangeStmt,label *types.Label){
     }
     valueID:=IRTypeID(0)
     if value!=nil{valueID=l.typeID(value,x)}
+    l.prepareRangeSlots(x)
     stateType:=l.program.RangeStateType(l.typeID(t,x),l.typeID(key,x),valueID)
     if stateType==0{l.bad(x,"cannot intern typed range state")}
     state:=l.fn.NewValue(stateType,l.span(x))
@@ -601,6 +614,7 @@ func(l *irASTLower) constantArrayLength(x ast.Expr)bool{
 }
 
 func(l *irASTLower) countRange(x *ast.RangeStmt,label *types.Label,t types.Type,bound IRValueID){
+    l.prepareRangeSlots(x)
     index:=l.temporary(t,x);l.store(x,index,l.constValue(x,t,constant.MakeInt64(0)))
     cond,body,post,done:=l.block(),l.block(),l.block(),l.block()
     l.current();l.jump(x,cond);l.cur=cond
@@ -614,17 +628,44 @@ func(l *irASTLower) countRange(x *ast.RangeStmt,label *types.Label,t types.Type,
     next:=l.emit(x,IRInstr{Op:IRBinary,Token:token.ADD,Inputs:[]IRValueID{prev,l.constValue(x,t,constant.MakeInt64(1))}},t)[0]
     l.store(x,index,next);l.jump(x,cond);l.cur=done
 }
+// Loop variable identity follows the checker-effective version of the
+// physical source file, including a per-file Go build version. For
+// older Go source, the declaration has one reused slot; modern source
+// creates its next iteration cell each time. Ordinary addresses and
+// escaping closures observe the same actual storage rule.
+func(l *irASTLower) loopFresh(n ast.Node)bool{
+    fresh,err:=typedIRLoopFresh(l.p,n)
+    if err!=nil{l.bad(n,err.Error())}
+    return fresh
+}
+func(l *irASTLower) prepareRangeSlots(x *ast.RangeStmt){
+    if x.Tok!=token.DEFINE||l.loopFresh(x){return}
+    // The old declaration's one live slot exists before the first
+    // iteration store. The range expression has already been evaluated.
+    for _,expr:=range []ast.Expr{x.Key,x.Value}{
+        if !irRangeVar(expr){continue}
+        id,_:=ast.Unparen(expr).(*ast.Ident)
+        v,_:=l.p.Info.Defs[id].(*types.Var)
+        if v==nil{l.bad(x,"unbound old range declaration")}
+        symbol:=l.symbol(v,x)
+        l.declare(symbol,v.Type(),x)
+    }
+}
+
 func(l *irASTLower) bindRangeValues(x *ast.RangeStmt,values []IRValueID){
     lhs:=[]ast.Expr{x.Key,x.Value}
     if len(values)!=irRangeArity(x){l.bad(x,"range row arity differs from checked destinations")}
     places:=make([]IRPlaceID,len(values));news:=make([]IRSymbolID,len(values))
+    fresh:=x.Tok==token.DEFINE&&l.loopFresh(x)
     for i:=range values{
         if !irRangeVar(lhs[i]){continue}
         if x.Tok==token.DEFINE{
             id,_:=ast.Unparen(lhs[i]).(*ast.Ident)
             v,_:=l.p.Info.Defs[id].(*types.Var)
             if v==nil{l.bad(x,"unbound checked range declaration")}
-            news[i]=l.symbol(v,x);places[i]=l.variablePlace(news[i],v.Type(),x)
+            symbol:=l.symbol(v,x)
+            if fresh{news[i]=symbol}else if !l.local[symbol]{l.bad(x,"old range variable lacks its reused slot")}
+            places[i]=l.variablePlace(symbol,v.Type(),x)
         }else{places[i]=l.place(lhs[i])}
     }
     // Assignment range destinations may contain actual address operands;

@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"reflect"
 	"slices"
 	"testing"
 )
@@ -238,11 +239,29 @@ func TestNativeFmtDomainUsesActualPackedTypedValues(t *testing.T){
     q,f,call:=build(types.Typ[types.Int],false,false)
     if err:=q.proveNativeFmtDomain(f,call,plan);err!=nil{t.Fatal("ordinary scalar packed from nonescaping typed local",err)}
     q,f,call=build(types.Typ[types.Float64],false,false)
-    if err:=q.proveNativeFmtDomain(f,call,plan);err==nil{t.Fatal("unimplemented dynamic float formatter was emitted")}
+    if err:=q.proveNativeFmtDomain(f,call,plan);err!=nil{t.Fatal("typed float now has exact reusable scalar formatter",err)}
+    q,f,call=build(types.NewStruct(nil,nil),false,false)
+    if err:=q.proveNativeFmtDomain(f,call,plan);err==nil{t.Fatal("unimplemented dynamic aggregate formatter was emitted")}
     q,f,call=build(types.Typ[types.Int],true,false)
     if err:=q.proveNativeFmtDomain(f,call,plan);err==nil{t.Fatal("captured mutable dynamic local admitted without actual flow proof")}
     q,f,call=build(types.Typ[types.Int],false,true)
     if err:=q.proveNativeFmtDomain(f,call,plan);err==nil{t.Fatal("shared variadic slice admitted as a fresh private pack")}
+}
+
+func TestTypedIRScalarFmtDirectivePlan(t *testing.T){
+    pieces,err:=parseTypedIRFmt("%-5.2s %08x %.2f %[1]q %%",3)
+    if err!=nil{t.Fatal(err)}
+    values:=[]typedIRFmtPiece{}
+    for _,piece:=range pieces{if piece.index>=0{values=append(values,piece)}}
+    if len(values)!=4||values[0].index!=0||values[0].spec!=(typedIRFmtSpec{verb:'s',flags:irFmtMinus,width:5,precision:2})||
+        values[1].index!=1||values[1].spec!=(typedIRFmtSpec{verb:'x',flags:irFmtZero,width:8,precision:-1})||
+        values[2].index!=2||values[2].spec.precision!=2||values[3].index!=0||values[3].spec.verb!='q'{
+        t.Fatalf("typed scalar fmt directive plan lost actual argument positions/specification: %#v",values)
+    }
+    if end:=pieces[len(pieces)-1];end.index!=-1||end.text!=" %"{t.Fatal("literal percent was not retained")}
+    if _,err:=parseTypedIRFmt("%*d",2);err==nil{t.Fatal("unimplemented dynamic width admitted")}
+    if _,err:=parseTypedIRFmt("%#v",1);err==nil{t.Fatal("unimplemented GoStringer syntax admitted")}
+    if _,err:=parseTypedIRFmt("%d",2);err==nil{t.Fatal("unimplemented extra-argument diagnostic admitted")}
 }
 
 func TestTypedIRNativeFmtPossibleNilPointerMethodRefuses(t *testing.T){
@@ -301,4 +320,50 @@ func f(){ _=Wrap.Add; _=(*Wrap).Add }
     p.Functions=[]*IRFunction{f}
     q,err:=prepareTypedIRInterfaces(p);if err!=nil{t.Fatal(err)}
     if len(q.demanded)!=1{t.Fatalf("outer record method expressions must demand the same reached embedded interface method: %v",q.demanded)}
+}
+
+func TestTypedIRFmtCanonicalReflectionTypeSpelling(t *testing.T){
+    // Real checked source aliases can occur inside unnamed composites,
+    // not just as a top-level alias. The native reflection oracle uses
+    // ordinary values and the exact same Go type structure.
+    pkg,_:=typedIRInterfaceCheck(t,"example/reflection_spelling",`package compiler
+type Octet = byte
+type Codepoint = rune
+type reflectionSpellingNamed int
+type NamedAlias = reflectionSpellingNamed
+var PlainByte Octet
+var PlainRune Codepoint
+var ByteSlice []Octet
+var RuneArray [2]Codepoint
+var BytePointer *Octet
+var Nested map[Octet]*[2]Codepoint
+var Canonical map[uint8]*[2]int32
+var Named NamedAlias
+var NamedSlice []NamedAlias
+`)
+    type reflectionSpellingNamed int
+    rows:=[]struct{varName string;native reflect.Type}{
+        {"PlainByte",reflect.TypeOf(byte(0))},
+        {"PlainRune",reflect.TypeOf(rune(0))},
+        {"ByteSlice",reflect.TypeOf([]byte{})},
+        {"RuneArray",reflect.TypeOf([2]rune{})},
+        {"BytePointer",reflect.TypeOf(new(byte))},
+        {"Nested",reflect.TypeOf(map[byte]*[2]rune{})},
+        {"Canonical",reflect.TypeOf(map[uint8]*[2]int32{})},
+        {"Named",reflect.TypeOf(reflectionSpellingNamed(0))},
+        {"NamedSlice",reflect.TypeOf([]reflectionSpellingNamed{})},
+    }
+    q:=newTypedIRInterfacePlanner(&IRProgram{Types:make([]IRType,1)})
+    var nested *typedIRDynamicType
+    for _,row:=range rows{
+        typ:=pkg.Scope().Lookup(row.varName).Type()
+        want:=row.native.String()
+        spelled,ok:=typedIRFmtTypeSpelling(typ)
+        if !ok||spelled!=want{t.Fatalf("%s: canonical type spelling %q, want %q",row.varName,spelled,want)}
+        desc,err:=q.concrete(typ)
+        if err!=nil{t.Fatal(err)}
+        if desc.Name!=want{t.Fatalf("%s: descriptor type spelling %q, want %q",row.varName,desc.Name,want)}
+        if row.varName=="Nested"{nested=desc}
+        if row.varName=="Canonical"&&desc!=nested{t.Fatal("nested aliases must reuse the same canonical dynamic type descriptor")}
+    }
 }

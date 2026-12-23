@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"go/version"
 )
 
 // The callable descriptor is a typed lowering input, not a Rust
@@ -97,7 +98,23 @@ func typedIRNearestOwner(parent map[ast.Node]ast.Node,n ast.Node)ast.Node {
 	}
 	return nil
 }
-func(q *typedIRInstanceGraph) collectLexicalOwners(p *Package,f *ast.File) {
+// The language version is the checker's effective version of the
+// physical file, not the installed compiler version or module name.
+// Go 1.22 changed := loop variable storage identity, independently of
+// whether the variable is captured by a function or addressed.
+func typedIRLoopFresh(p *Package,n ast.Node)(bool,error) {
+	if p==nil||p.Info==nil||n==nil{return false,fmt.Errorf("missing checked loop source")}
+	for _,file:=range p.Files {
+		if file.Pos()<=n.Pos()&&n.End()<=file.End(){
+			v:=p.Info.FileVersions[file]
+			if !version.IsValid(v){return false,fmt.Errorf("missing effective Go source version for loop variable semantics")}
+			return version.Compare(v,"go1.22")>=0,nil
+		}
+	}
+	return false,fmt.Errorf("loop is not owned by a checked source file")
+}
+
+func(q *typedIRInstanceGraph) collectLexicalOwners(p *Package,f *ast.File) error {
 	parent:=parentNodes(f)
 	for n:=range ast.Preorder(f) {
 		switch x:=n.(type) {
@@ -110,11 +127,13 @@ func(q *typedIRInstanceGraph) collectLexicalOwners(p *Package,f *ast.File) {
 			switch decl:=parent[x].(type) {
 			case *ast.RangeStmt:
 				if decl.Tok==token.DEFINE && (decl.Key==x || decl.Value==x) {
-					o.iteration=typedIRCaptureRangeIteration
+					fresh,err:=typedIRLoopFresh(p,decl);if err!=nil{return err}
+					if fresh{o.iteration=typedIRCaptureRangeIteration}
 				}
 			case *ast.AssignStmt:
 				if loop,ok:=parent[decl].(*ast.ForStmt);ok && loop.Init==decl && decl.Tok==token.DEFINE {
-					o.iteration=typedIRCaptureForIteration
+					fresh,err:=typedIRLoopFresh(p,loop);if err!=nil{return err}
+					if fresh{o.iteration=typedIRCaptureForIteration}
 				}
 			}
 			q.owners[v]=o
@@ -125,6 +144,7 @@ func(q *typedIRInstanceGraph) collectLexicalOwners(p *Package,f *ast.File) {
 			if v!=nil {q.owners[v]=typedIRVariableOwner{owner:typedIRNearestOwner(parent,x),decl:x}}
 		}
 	}
+	return nil
 }
 func(q *typedIRInstanceGraph) ancestor(owner,inside ast.Node)bool {
 	for n:=q.lexicalParent[inside];n!=nil;n=q.lexicalParent[n] {

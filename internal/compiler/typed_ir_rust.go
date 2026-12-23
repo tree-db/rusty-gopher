@@ -7,6 +7,7 @@ package compiler
 
 import (
 	"crypto/sha256"
+	"example.invalid/go2rust/licenses"
 	"encoding/json"
 	"fmt"
 	"go/ast"
@@ -51,6 +52,7 @@ func (e irRustEmitter) rustType(id IRTypeID)(string,error){
 	if e.typePath[id]{return "",fmt.Errorf("recursive typed-ir Rust type expansion: %d",id)}
 	e.typePath[id]=true
 	defer delete(e.typePath,id)
+	if code,handled,err:=e.testingType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.interfaceType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.callableType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.memoryType(id);handled||err!=nil{return code,err}
@@ -90,6 +92,7 @@ func irResultType(parts []string)string{
 	return irTuple(parts)
 }
 func(e irRustEmitter) zero(id IRTypeID)(string,error){
+	if code,handled,err:=e.testingZero(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.interfaceZero(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.callableZero(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.memoryZero(id);handled||err!=nil{return code,err}
@@ -333,7 +336,8 @@ func(e irRustEmitter) call(i IRInstr)(string,error){
 }
 
 func(e irRustEmitter) instruction(i IRInstr)(string,error){
-	for _,lower:=range []func(IRInstr)(string,bool,error){e.interfaceInstruction,e.callableInstruction,e.memoryInstruction}{
+	if i.Op==IRDefer{return e.normalDeferredCall(i)}
+	for _,lower:=range []func(IRInstr)(string,bool,error){e.testingInstruction,e.interfaceInstruction,e.callableInstruction,e.memoryInstruction}{
 		code,handled,err:=lower(i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
 	}
 	value:=func(n int)string{return e.value(i.Inputs[n])}
@@ -409,9 +413,19 @@ func(e irRustEmitter) terminator(t IRTerminator)(string,error){
 		if len(t.Inputs)!=1||len(t.Targets)!=2||!valid(t.Targets[0])||!valid(t.Targets[1]){return "",irUnsupported(t.Span,"invalid branch")}
 		return fmt.Sprintf("pc = if %s { %d } else { %d };\n",e.value(t.Inputs[0]),t.Targets[0],t.Targets[1]),nil
 	case IRReturn:
+		var values []string
+		if t.UseResultSlots {
+			if len(t.Inputs)!=0||len(e.fn.Results)==0||!e.functionNamedResults(){return "",irUnsupported(t.Span,"invalid named result return")}
+			// with_defers returns normally only after actual sampled LIFO.
+			// The enclosing function then reads its original result places.
+			if e.functionHasDefer(){return "return ();\n",nil}
+			return "return "+e.namedResultExpression()+";\n",nil
+		}
 		if len(t.Inputs)!=len(e.fn.Results){return "",irUnsupported(t.Span,"return/result arity mismatch")}
-		v:=[]string{};for _,x:=range t.Inputs{v=append(v,e.value(x)+".clone()")}
-		return "return "+irResultType(v)+";\n",nil
+		for _,x:=range t.Inputs{values=append(values,e.value(x)+".clone()")}
+		// When wrapped, this returns the staged tuple to with_defers;
+		// that owner executes actual LIFO before exposing the value.
+		return "return "+irResultType(values)+";\n",nil
 	case IRUnreachable:return "unreachable!(\"unreachable Go IR block\");\n",nil
 	}
 	return "",irUnsupported(t.Span,"missing block terminator")
@@ -455,13 +469,22 @@ func(e irRustEmitter) function(fn *IRFunction)(string,error){
 		fmt.Fprintf(&b,"let mut %s: %s = %s;\n",e.value(v.ID),rt,z)
 	}
 	if fn.Entry==0||int(fn.Entry)>=len(fn.Blocks){return "",fmt.Errorf("invalid IR entry")}
+	if e.functionHasDefer(){
+		if !e.functionNamedResults(){b.WriteString("return ")}
+		b.WriteString("crate::typed_ir_goexit::with_defers(|go_deferred| {\n")
+	}
 	fmt.Fprintf(&b,"let mut pc: u32 = %d;\nloop {\nmatch pc {\n",fn.Entry)
 	for _,block:=range fn.Blocks[1:]{
 		fmt.Fprintf(&b,"%d => {\n",block.ID)
 		for _,i:=range block.Instrs{x,err:=e.instruction(i);if err!=nil{return "",err};b.WriteString(x)}
 		x,err:=e.terminator(block.Term);if err!=nil{return "",err};b.WriteString(x);b.WriteString("}\n")
 	}
-	b.WriteString("_ => unreachable!(\"invalid Go IR program counter\"),\n}\n}\n}\n")
+	b.WriteString("_ => unreachable!(\"invalid Go IR program counter\"),\n}\n}\n")
+	if e.functionHasDefer(){
+		b.WriteString("});\n")
+		if e.functionNamedResults(){b.WriteString("return "+e.namedResultExpression()+";\n")}
+	}
+	b.WriteString("}\n")
 	return b.String(),nil
 }
 
@@ -483,14 +506,24 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 	c:=p.Compiler
 	out:=map[string][]byte{}
 	var root strings.Builder
-	root.WriteString("#![allow(non_snake_case, non_camel_case_types, unused_mut, unused_variables, unused_assignments, dead_code, unused_imports)]\nmod typed_ir_runtime;\nmod go_memory;\nmod go_map;\nmod go_callable;\nmod go_interface;\nmod go_interface_std;\nmod go_string_range;\npub mod go_memory_types;\n")
+	root.WriteString("#![allow(non_snake_case, non_camel_case_types, unused_mut, unused_variables, unused_assignments, dead_code, unused_imports)]\nmod typed_ir_runtime;\nmod go_memory;\nmod go_map;\nmod go_callable;\nmod go_interface;\nmod go_interface_std;\nmod go_fmt_scalar;\nmod go_string_range;\n#[path = \"go_exit.rs\"]\nmod typed_ir_goexit;\npub mod go_memory_types;\n")
 	out["src/typed_ir_runtime.rs"]=[]byte(typedIRRustRuntime)
 	out["src/go_memory.rs"]=[]byte(genericMemoryRuntime)
 	out["src/go_map.rs"]=[]byte(genericMapRuntime)
 	out["src/go_callable.rs"]=typedIRCallableRuntime()
 	out["src/go_interface.rs"]=typedIRInterfaceRuntime
 	out["src/go_interface_std.rs"]=typedIRInterfaceStdRuntime
+	fmtAsset,err:=typedIRFmtRuntimeAssets(c);if err!=nil{return err}
+	out["src/go_fmt_scalar.rs"]=fmtAsset
+	license,patents:=licenses.Go1263();out["LICENSE-Go"],out["PATENTS-Go"]=license,patents
 	out["src/go_string_range.rs"]=[]byte(genericStringRangeRuntime())
+	out["src/go_exit.rs"]=typedIRGoexitRuntime
+	testMode:=len(p.TestRoots)!=0
+	if testMode{
+		root.WriteString("mod go_testing;\nmod go_test_report;\n")
+		out["src/go_testing.rs"]=[]byte(genericTestingRuntime())
+		out["src/go_test_report.rs"]=[]byte(typedIRTestReportRuntime)
+	}
 	roots:=[]IRTypeID{}
 	for _,fn:=range p.Functions{
 		roots=append(roots,fn.Signature)
@@ -505,10 +538,10 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 		// Until the generic stock-provider registry owns that initialization,
 		// do not silently omit it merely because no IR call references it.
 		for _,dep:=range pkg.Source.Type.Imports(){
-			if p.packageIDs[dep]==0&&!interfaces.ownsStandardImport(pkg.Source.Type,dep){return fmt.Errorf("typed-ir external package initialization not yet lowered: %s",dep.Path())}
+			if p.packageIDs[dep]==0&&!interfaces.ownsStandardImport(pkg.Source.Type,dep)&&!p.testingOwnsStandardImport(pkg.Source.Type,dep){return fmt.Errorf("typed-ir external package initialization not yet lowered: %s",dep.Path())}
 		}
 		if len(pkg.InitOrder)!=0&&pkg.InitFunction==0{return fmt.Errorf("typed-ir package initializer missing: %s",pkg.Path)}
-		if p.Entry==0&&(pkg.InitFunction!=0||len(pkg.InitFuncs)!=0){return fmt.Errorf("typed-ir library initialization entry is not yet exposed: %s",pkg.Path)}
+		if p.Entry==0&&!testMode&&(pkg.InitFunction!=0||len(pkg.InitFuncs)!=0){return fmt.Errorf("typed-ir library initialization entry is not yet exposed: %s",pkg.Path)}
 		for _,id:=range pkg.Globals{roots=append(roots,p.Symbols[id].Type)}
 		pn:=e.packageName(pkg.ID)
 		fmt.Fprintf(&root,"pub mod %s;\n",pn)
@@ -537,7 +570,8 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 			}
 			out[rustPath]=[]byte(code.String())
 			if file.Source==nil{return fmt.Errorf("missing source bytes for %s",file.Path)}
-			c.manifest=append(c.manifest,Entry{Go:file.Path,Rust:rustPath,Package:pkg.Path,Role:"production",
+			role:="production";if testMode&&strings.HasSuffix(file.Path,"_test.go"){role="test"}
+			c.manifest=append(c.manifest,Entry{Go:file.Path,Rust:rustPath,Package:pkg.Path,Role:role,
 				SHA256:fmt.Sprintf("%x",sha256.Sum256(file.Source))})
 		}
 		out["src/"+pn+".rs"]=[]byte(module.String())
@@ -545,24 +579,20 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 	layouts,err:=e.memoryRecordModule(roots);if err!=nil{return err}
 	out["src/go_memory_types.rs"]=[]byte(layouts)
 	rootPath:="src/lib.rs"
-	if p.Entry!=0{
+	if testMode{
+		if err:=e.writeOriginalTestMain(&root);err!=nil{return err}
+		rootPath="src/go_test_main.rs"
+	}else if p.Entry!=0{
 		fn:=p.Function(p.Entry);if fn==nil||len(fn.Params)!=0||len(fn.Results)!=0||fn.Receiver!=0{return fmt.Errorf("invalid command entry signature")}
 		root.WriteString("fn main() {\n")
-		for _,id:=range p.InitPackages{
-			pkg:=p.Packages[id]
-			var calls []IRSymbolID
-			if pkg.InitFunction!=0{calls=append(calls,pkg.InitFunction)}
-			calls=append(calls,pkg.InitFuncs...)
-			for _,s:=range calls{
-				f:=p.Function(s);if f==nil||f.Package!=pkg.ID||len(f.Params)!=0||len(f.Results)!=0||f.Receiver!=0{return fmt.Errorf("invalid typed package initializer")}
-				fmt.Fprintf(&root,"    %s();\n",e.symbol(s))
-			}
-		}
+		if err:=e.writePackageInitializers(&root);err!=nil{return err}
 		fmt.Fprintf(&root,"    %s();\n}\n",e.symbol(p.Entry))
 		rootPath="src/main.rs"
 	}
 	out[rootPath]=[]byte(root.String())
-	out["Cargo.toml"]=[]byte("[package]\nname = \"go2rust-output\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n")
+	cargoManifest:="[package]\nname = \"go2rust-output\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n"
+	if testMode{cargoManifest+="autotests = false\n\n[[test]]\nname = \"original_go\"\npath = \"src/go_test_main.rs\"\nharness = false\n"}
+	out["Cargo.toml"]=[]byte(cargoManifest)
 	out["Cargo.lock"]=[]byte("# Generated by go2rust.\nversion = 4\n\n[[package]]\nname = \"go2rust-output\"\nversion = \"0.0.0\"\n")
 	sort.Slice(c.manifest,func(i,j int)bool{return c.manifest[i].Go<c.manifest[j].Go})
 	manifest,err:=json.MarshalIndent(struct{
@@ -588,10 +618,18 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 		ConcreteInstances int `json:"concrete_instances"`
 		ClosureBodies int `json:"closure_bodies"`
 		PackageInitializers int `json:"package_initializers"`
+		OriginalTestRoots int `json:"original_test_roots"`
 		LegacyFallback bool `json:"legacy_fallback"`
-	}{"go2rust-typed-ir/v1","typed-ir",len(p.Packages)-1,len(p.Files)-1,len(p.Functions),blocks,ops,declared,instances,closures,initializers,false},"","  ")
+	}{"go2rust-typed-ir/v1","typed-ir",len(p.Packages)-1,len(p.Files)-1,len(p.Functions),blocks,ops,declared,instances,closures,initializers,len(p.TestRoots),false},"","  ")
 	if err!=nil{return err}
 	out["go2rust-typed-ir.json"]=append(receipt,'\n')
+	if testMode{
+		type testRow struct{Name string `json:"name"`;Package string `json:"package"`;Go string `json:"go"`;Symbol IRSymbolID `json:"symbol"`}
+		originals:=[]testRow{}
+		for _,test:=range p.TestRoots{originals=append(originals,testRow{test.Name,p.Packages[test.Package].Path,p.Files[test.File].Path,test.Symbol})}
+		data,err:=json.MarshalIndent(struct{Schema string `json:"schema"`;Roots []testRow `json:"roots"`}{"go2rust-original-test-roots/v1",originals},"","  ")
+		if err!=nil{return err};out["go2rust-original-test-roots.json"]=append(data,'\n')
+	}
 	c.files=out
 	return nil
 }

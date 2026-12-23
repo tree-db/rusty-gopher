@@ -71,7 +71,7 @@ func buildTypedIRInstanceGraph(order []*Package,roots []typedIRRoot)(*typedIRIns
 				if _,exists:=q.decls[origin];exists {return nil,fmt.Errorf("instance graph: two declarations of %s",fn.FullName())}
 				q.decls[origin]=typedIRDeclaration{p,d}
 			}
-			q.collectLexicalOwners(p,f)
+			if err:=q.collectLexicalOwners(p,f);err!=nil{return nil,err}
 		}
 	}
 	// Initializers are actual package-checker initialization order.

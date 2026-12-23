@@ -20,6 +20,8 @@ const (
     typedIRStdErrorNew typedIRStdCallKind = iota+1
     typedIRStdPrint
     typedIRStdPrintln
+    typedIRStdPrintf
+    typedIRStdSprintf
     typedIRStdIOCopy
     typedIRStdIOReadAtLeast
     typedIRStdIOReadFull
@@ -51,6 +53,61 @@ func irStdSignature(sig *types.Signature,variadic bool,params,results []types.Ty
     return true
 }
 
+// The actual canonical fmt export object may be reachable through an
+// original source package's imports even when that source only calls
+// testing.T formatting methods. Never invent a package identity.
+func (q *typedIRInterfacePlanner) actualStockPackage(path string)(*types.Package,error){
+    if !q.program.StockPaths[path]{return nil,nil}
+    seen:=map[*types.Package]bool{}
+    queue:=[]*types.Package{}
+    for _,pkg:=range q.program.Packages{if pkg.Source!=nil&&pkg.Source.Type!=nil{queue=append(queue,pkg.Source.Type)}}
+    var result *types.Package
+    for len(queue)!=0{
+        pkg:=queue[0];queue=queue[1:]
+        if pkg==nil||seen[pkg]{continue};seen[pkg]=true
+        if pkg.Path()==path&&q.program.packageIDs[pkg]==0{
+            if result!=nil&&result!=pkg{return nil,fmt.Errorf("stock package has conflicting checked type identities: %s",path)}
+            result=pkg
+        }
+        queue=append(queue,pkg.Imports()...)
+    }
+    return result,nil
+}
+
+// Shared testing/std fmt method contract. For a testing-only export
+// graph without fmt's type object, the exported String() string
+// structural key is still exact. Formatter key zero means no actual
+// fmt.State identity available and the dynamic family proof refuses
+// possible Format methods; the runtime never invents such a method.
+func (q *typedIRInterfacePlanner) nativeFormatContract(formatted bool)(*typedIRStdCallPlan,error){
+    plan:=&typedIRStdCallPlan{kind:typedIRStdPrintln}
+    if formatted{plan.kind=typedIRStdSprintf}
+    key,err:=q.nativeErrorMethod();if err!=nil{return nil,err};plan.errorMethod=key
+    pkg,err:=q.actualStockPackage("fmt");if err!=nil{return nil,err}
+    if pkg!=nil{
+        _,key,err:=q.nativeInterfaceMethod(pkg,"Stringer");if err!=nil{return nil,err};plan.stringer=key
+        _,key,err=q.nativeInterfaceMethod(pkg,"Formatter");if err!=nil{return nil,err};plan.formatter=key
+    }else{
+        sig:=types.NewSignatureType(nil,nil,nil,types.NewTuple(),types.NewTuple(types.NewVar(0,nil,"",types.Typ[types.String])),false)
+        fn:=types.NewFunc(0,nil,"String",sig)
+        key,err:=q.methodID(fn,sig);if err!=nil{return nil,err};plan.stringer=key
+    }
+    return plan,nil
+}
+
+// Called only by a canonical native method owner, after checking its
+// actual receiver and variadic Go signature. The supplied operands are
+// the same original IR ValueIDs (receiver already separately staged).
+// This shares actual scalar/format-string proof, dynamic demand and
+// runtime piece construction with the std fmt call route.
+func (q *typedIRInterfacePlanner) proveNativeFormatOperands(fn *IRFunction,i IRInstr,formatted bool,operands []IRValueID)(*typedIRStdCallPlan,error){
+    plan,err:=q.nativeFormatContract(formatted);if err!=nil{return nil,err}
+    shape:=i;shape.Inputs=operands
+    q.demandStandardMethods(plan)
+    if err:=q.proveNativeFmtDomain(fn,shape,plan);err!=nil{return nil,err}
+    return plan,nil
+}
+
 func (q *typedIRInterfacePlanner) standardInterfaceCall(id IRSymbolID)(*typedIRStdCallPlan,error){
     if id==0||int(id)>=len(q.program.Symbols){return nil,nil}
     s:=q.program.Symbols[id]
@@ -74,11 +131,17 @@ func (q *typedIRInterfacePlanner) standardInterfaceCall(id IRSymbolID)(*typedIRS
         switch fn.Name(){
         case "Print":p.kind=typedIRStdPrint
         case "Println":p.kind=typedIRStdPrintln
+        case "Printf":p.kind=typedIRStdPrintf
+        case "Sprintf":p.kind=typedIRStdSprintf
         default:return nil,nil
         }
-        if !irStdSignature(sig,true,[]types.Type{types.NewSlice(types.Universe.Lookup("any").Type())},[]types.Type{intType,errType}){
-            return nil,fmt.Errorf("unexpected canonical fmt print signature")
+        params:=[]types.Type{types.NewSlice(types.Universe.Lookup("any").Type())}
+        results:=[]types.Type{intType,errType}
+        if p.kind==typedIRStdPrintf||p.kind==typedIRStdSprintf{
+            params=append([]types.Type{types.Typ[types.String]},params...)
         }
+        if p.kind==typedIRStdSprintf{results=[]types.Type{types.Typ[types.String]}}
+        if !irStdSignature(sig,true,params,results){return nil,fmt.Errorf("unexpected canonical fmt signature")}
         _,key,err:=q.nativeInterfaceMethod(pkg,"Stringer");if err!=nil{return nil,err}
         p.stringer=key
         _,key,err=q.nativeInterfaceMethod(pkg,"Formatter");if err!=nil{return nil,err}
@@ -139,7 +202,7 @@ func (q *typedIRInterfacePlanner) ownsStandardImport(source,dep *types.Package)b
 
 func (q *typedIRInterfacePlanner) demandStandardMethods(p *typedIRStdCallPlan){
     switch p.kind{
-    case typedIRStdPrint,typedIRStdPrintln:
+    case typedIRStdPrint,typedIRStdPrintln,typedIRStdPrintf,typedIRStdSprintf:
         q.demanded[p.errorMethod]=true
         q.demanded[p.stringer]=true
     case typedIRStdIOCopy:
@@ -165,11 +228,25 @@ func (e *irRustEmitter) interfaceStandardCall(i IRInstr)(string,bool,error){
     case typedIRStdPrint,typedIRStdPrintln:
         if len(i.Results)!=0{return "",true,fmt.Errorf("typed-ir fmt print return/error transport is not yet implemented")}
         if len(i.Inputs)!=1{return "",true,fmt.Errorf("native fmt print requires the actual packed variadic slice")}
+        if _,ok:=e.interfaces.fmtPieces[typedIRFmtSite{fn:e.fn,format:0,pack:i.Inputs[0],symbol:i.Symbol}];!ok{
+            return "",true,fmt.Errorf("missing checked actual plain fmt domain")
+        }
         t,err:=irInterfaceValueType(e.p,e.fn,i.Inputs[0]);if err!=nil{return "",true,err}
         if !types.Identical(t,types.NewSlice(types.Universe.Lookup("any").Type())){
             return "",true,fmt.Errorf("native fmt print requires the checked []any argument")
         }
         call=fmt.Sprintf("crate::go_interface_std::print_discard(&(%s).to_vec(),%t,crate::go_interface_std::FormatKeys { error: %s, stringer: %s, formatter: %s }).expect(\"unsupported Go default formatter\")",args[0],plan.kind==typedIRStdPrintln,irStdMethod(plan.errorMethod),irStdMethod(plan.stringer),irStdMethod(plan.formatter))
+    case typedIRStdPrintf,typedIRStdSprintf:
+        if len(i.Inputs)!=2{return "",true,fmt.Errorf("typed fmt format requires actual string and packed []any")}
+        site:=typedIRFmtSite{fn:e.fn,format:i.Inputs[0],pack:i.Inputs[1],symbol:i.Symbol}
+        pieces,ok:=e.interfaces.fmtPieces[site];if !ok{return "",true,fmt.Errorf("missing checked actual fmt directive domain")}
+        function:="render"
+        if plan.kind==typedIRStdPrintf{
+            if len(i.Results)!=0{return "",true,fmt.Errorf("typed-ir fmt.Printf count/error transport is not yet implemented")}
+            function="print_discard"
+        }else if len(i.Results)>1{return "",true,fmt.Errorf("malformed typed fmt.Sprintf result")}
+        keys:=fmt.Sprintf("crate::go_interface_std::FormatKeys { error: %s, stringer: %s, formatter: %s }",irStdMethod(plan.errorMethod),irStdMethod(plan.stringer),irStdMethod(plan.formatter))
+        call="crate::go_fmt_scalar::"+function+"(&("+args[1]+").to_vec(),"+typedIRFmtRustPieces(pieces)+","+keys+").expect(\"checked Go scalar fmt domain\")"
     case typedIRStdIOCopy,typedIRStdIOReadAtLeast,typedIRStdIOReadFull:
         function:="copy";count:=2
         if plan.kind==typedIRStdIOReadAtLeast{function="read_at_least";count=3}
@@ -246,10 +323,16 @@ type typedIRFmtDomain struct {
     writes map[IRSymbolID][]IRValueID
     active map[IRValueID]bool
     definite map[IRValueID]bool
+    spec *typedIRFmtSpec
 }
 func (q *typedIRInterfacePlanner) proveNativeFmtDomain(fn *IRFunction,i IRInstr,plan *typedIRStdCallPlan)error{
-    if plan.kind!=typedIRStdPrint&&plan.kind!=typedIRStdPrintln{return nil}
-    if len(i.Inputs)!=1||len(i.Results)!=0{
+    formatted:=plan.kind==typedIRStdPrintf||plan.kind==typedIRStdSprintf
+    if !formatted&&plan.kind!=typedIRStdPrint&&plan.kind!=typedIRStdPrintln{return nil}
+    if formatted{
+        if len(i.Inputs)!=2||(plan.kind==typedIRStdPrintf&&len(i.Results)!=0)||(plan.kind==typedIRStdSprintf&&len(i.Results)>1){
+            return fmt.Errorf("native formatted fmt call has unsupported actual argument/result shape")
+        }
+    }else if len(i.Inputs)!=1||len(i.Results)!=0{
         return fmt.Errorf("native fmt print requires the actual packed variadic slice and discarded return")
     }
     proof:=&typedIRFmtDomain{q:q,fn:fn,plan:plan,defs:map[IRValueID]IRInstr{},uses:map[IRValueID]int{},
@@ -311,54 +394,51 @@ func (q *typedIRInterfacePlanner) proveNativeFmtDomain(fn *IRFunction,i IRInstr,
             }
         }
     }
-    return proof.packed(i.Inputs[0])
+    if !formatted{
+        if err:=proof.packed(i.Inputs[0]);err!=nil{return err}
+        if q.fmtPieces==nil{q.fmtPieces=make(map[typedIRFmtSite][]typedIRFmtPiece)}
+        // Presence is an actual admitted plain formatting site even
+        // though there are no directive pieces. Native testing uses
+        // this same verified row after dynamic method-root binding.
+        q.fmtPieces[typedIRFmtSite{fn:fn,format:0,pack:i.Inputs[0],symbol:i.Symbol}]=nil
+        return nil
+    }
+    format,err:=proof.formatLiteral(i.Inputs[0],map[IRValueID]bool{});if err!=nil{return err}
+    args,err:=proof.packedValues(i.Inputs[1]);if err!=nil{return err}
+    pieces,err:=parseTypedIRFmt(format,len(args));if err!=nil{return err}
+    for _,piece:=range pieces{
+        if piece.index<0{continue}
+        spec:=piece.spec;proof.spec=&spec
+        if err:=proof.value(args[piece.index]);err!=nil{return err}
+    }
+    proof.spec=nil
+    if q.fmtPieces==nil{q.fmtPieces=make(map[typedIRFmtSite][]typedIRFmtPiece)}
+    q.fmtPieces[typedIRFmtSite{fn:fn,format:i.Inputs[0],pack:i.Inputs[1],symbol:i.Symbol}]=pieces
+    return nil
 }
 
 func (d *typedIRFmtDomain) packed(v IRValueID)error{
-    t,err:=irInterfaceValueType(d.q.program,d.fn,v);if err!=nil{return err}
+    values,err:=d.packedValues(v);if err!=nil{return err}
+    for _,value:=range values{if err:=d.value(value);err!=nil{return err}}
+    return nil
+}
+func (d *typedIRFmtDomain) packedValues(v IRValueID)([]IRValueID,error){
+    t,err:=irInterfaceValueType(d.q.program,d.fn,v);if err!=nil{return nil,err}
     if !types.Identical(t,types.NewSlice(types.Universe.Lookup("any").Type())){
-        return fmt.Errorf("native fmt domain requires actual checked []any")
+        return nil,fmt.Errorf("native fmt domain requires actual checked []any")
     }
-    op,ok:=d.defs[v];if !ok{return fmt.Errorf("native fmt variadic input producer is unknown")}
-    if op.Op==IRZero{return nil} // nil variadic slice has no dynamic arguments
+    op,ok:=d.defs[v];if !ok{return nil,fmt.Errorf("native fmt variadic input producer is unknown")}
+    if op.Op==IRZero{return nil,nil} // nil variadic slice has no dynamic arguments
     if op.Op!=IRComposite||d.uses[v]!=1||op.Index!=len(op.Inputs)||len(op.CompositeKeys)!=len(op.Inputs){
-        return fmt.Errorf("typed-ir native fmt spread/shared variadic argument domain is not yet implemented")
+        return nil,fmt.Errorf("typed-ir native fmt spread/shared variadic argument domain is not yet implemented")
     }
     for j,arg:=range op.Inputs{
         if len(op.CompositeKeys[j])!=1||op.CompositeKeys[j][0]!=j{
-            return fmt.Errorf("native fmt variadic composite is not a checked sequential pack")
+            return nil,fmt.Errorf("native fmt variadic composite is not a checked sequential pack")
         }
-        if err:=d.value(arg);err!=nil{return err}
+        _=arg
     }
-    return nil
-}
-func (d *typedIRFmtDomain) concrete(t types.Type,origin IRValueID)error{
-    actual,err:=d.q.concrete(t);if err!=nil{return err}
-    methods:=map[typedIRMethodID]bool{}
-    for _,m:=range actual.Methods{methods[m.ID]=true}
-    if methods[d.plan.formatter]{
-        return fmt.Errorf("typed-ir native fmt custom Formatter of %s is not yet implemented",t)
-    }
-    if methods[d.plan.errorMethod]||methods[d.plan.stringer]{
-        // Go fmt catches a nil-pointer method panic (including the
-        // implicit value-receiver dereference wrapper) and writes
-        // <nil> instead of propagating it. Generic panic/recover and
-        // that formatter-specific boundary are not installed here.
-        // A possible nil dynamic pointer must therefore refuse at
-        // compile time, not produce a Rust panic from ordinary fmt.
-        if _,pointer:=actual.Go.Underlying().(*types.Pointer);pointer&&
-            !d.pointerNonNil(origin,map[IRValueID]bool{}){
-            return fmt.Errorf("typed-ir native fmt possibly nil dynamic pointer method receiver %s is not yet proved",actual.Go)
-        }
-        return d.proveFormatterCallback(actual)
-    }
-    if b,ok:=actual.Go.Underlying().(*types.Basic);ok{
-        switch b.Kind(){
-        case types.Bool,types.String,types.Int,types.Int8,types.Int16,types.Int32,types.Int64,types.Uint,types.Uint8,types.Uint16,types.Uint32,types.Uint64,types.Uintptr:
-            return nil
-        }
-    }
-    return fmt.Errorf("typed-ir native fmt default formatter for dynamic %s is not yet implemented",t)
+    return op.Inputs,nil
 }
 func (d *typedIRFmtDomain) value(v IRValueID)error{
     if d.active[v]{return fmt.Errorf("native fmt cyclic dynamic argument producer is not yet proved")}
@@ -368,6 +448,7 @@ func (d *typedIRFmtDomain) value(v IRValueID)error{
     op,ok:=d.defs[v];if !ok{return fmt.Errorf("native fmt dynamic argument producer is unknown")}
     switch op.Op{
     case IRZero:
+        if !d.nilFmtSupported(){return fmt.Errorf("typed fmt nil directive is not yet implemented")}
         return nil
     case IRBox,IRConvert:
         if len(op.Inputs)!=1{return fmt.Errorf("malformed native fmt typed conversion")}
@@ -375,18 +456,19 @@ func (d *typedIRFmtDomain) value(v IRValueID)error{
         if _,iface:=typedIRRuntimeInterface(src);iface{return d.value(op.Inputs[0])}
         if op.Op!=IRBox{return fmt.Errorf("native fmt dynamic argument requires an actual interface box")}
         box,err:=d.q.Box(src,t);if err!=nil{return err}
-        if box.Nil{return nil}
+        if box.Nil{if !d.nilFmtSupported(){return fmt.Errorf("typed fmt nil directive is not yet implemented")};return nil}
         if box.Dynamic==nil{return fmt.Errorf("native fmt concrete dynamic box was not checked")}
-        return d.concrete(box.Dynamic.Go,op.Inputs[0])
+        return d.concreteFormatted(box.Dynamic.Go,op.Inputs[0])
     case IRTypeAssert:
         // A successful asserted interface retains the dynamic source;
         // comma-ok failure yields a true nil interface. Either case
         // has the same supported default-format family or nil.
         if len(op.Inputs)!=1{return fmt.Errorf("malformed native fmt interface assertion")}
+        if len(op.Results)==2&&!d.nilFmtSupported(){return fmt.Errorf("typed fmt comma-ok nil argument domain is not yet proved")}
         return d.value(op.Inputs[0])
     case IRCall:
         plan,err:=d.q.standardInterfaceCall(op.Symbol);if err!=nil{return err}
-        if plan!=nil&&plan.kind==typedIRStdErrorNew{return nil}
+        if plan!=nil&&plan.kind==typedIRStdErrorNew{return d.nativeErrorFmt()}
         return fmt.Errorf("native fmt returned dynamic value has no formatter-family proof")
     case IRLoad:
         if len(op.Places)!=1{return fmt.Errorf("malformed native fmt load")}
@@ -395,10 +477,11 @@ func (d *typedIRFmtDomain) value(v IRValueID)error{
         place:=d.fn.Places[id]
         if place.Kind!=IRPlaceSymbol{return fmt.Errorf("native fmt dynamic nonlocal storage is not yet proved")}
         variant,_,err:=d.q.standardIOError(place.Symbol);if err!=nil{return err}
-        if variant!=""{return nil} // actual stock errorString sentinel
+        if variant!=""{return d.nativeErrorFmt()} // actual stock errorString sentinel
         if place.Symbol==0||int(place.Symbol)>=len(d.q.program.Symbols)||!d.locals[place.Symbol]||d.escaped[place.Symbol]||d.q.program.Symbols[place.Symbol].Global{
             return fmt.Errorf("native fmt dynamic value from escaped/nonlocal storage is not yet proved")
         }
+        if !d.nilFmtSupported()&&!d.definite[v]{return fmt.Errorf("typed fmt possibly nil local argument is not yet proved")}
         // A nonescaping local is initially nil. Every typed Store to
         // that exact slot must belong to the supported dynamic family.
         for _,source:=range d.writes[place.Symbol]{

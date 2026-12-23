@@ -27,6 +27,7 @@ type typedIRLoader struct {
 	external types.Importer
 	sizes types.Sizes
 	captured map[*ast.File][]byte
+	logical map[string]string // actual go list package ID -> Go source nominal path in test mode
 }
 
 type typedIRPackageImporter struct {
@@ -58,14 +59,15 @@ func(l *typedIRLoader) check(path string)(*types.Package,error){
 	if p.Module==nil||p.Module.GoVersion==""{return nil,fmt.Errorf("typed-ir requires an explicit Go source language version: %s",path)}
 	cfg.GoVersion="go"+p.Module.GoVersion
 	if !version.IsValid(cfg.GoVersion){return nil,fmt.Errorf("invalid Go module version: %s",path)}
-	checked,err:=cfg.Check(path,l.c.fs,p.Files,p.Info)
+	checkedPath:=path
+	if logical:=l.logical[path];logical!=""{checkedPath=logical}
+	checked,err:=cfg.Check(checkedPath,l.c.fs,p.Files,p.Info)
 	if err!=nil{return nil,err}
-	// The current shared lexical-storage lowering implements Go 1.22+
-	// per-iteration declaration cells. Older source language versions
-	// must use a different actual loop binding rule, never silent reuse.
+	// The shared lexical-storage plan uses each actual checked file version:
+	// old loop declarations share their cell, modern ones refresh it.
 	for _,source:=range p.Files{
 		effective:=p.Info.FileVersions[source]
-		if !version.IsValid(effective)||version.Compare(effective,"go1.22")<0{return nil,fmt.Errorf("typed-ir lexical storage currently requires effective Go 1.22 or newer: %s (%s)",l.c.fs.PositionFor(source.Pos(),false).Filename,effective)}
+		if !version.IsValid(effective){return nil,fmt.Errorf("missing checked source language version: %s",l.c.fs.PositionFor(source.Pos(),false).Filename)}
 	}
 	p.Type,p.State=checked,2
 	return checked,nil
@@ -135,7 +137,8 @@ func typedIRListOutput(root,flags string,args ...string)([]byte,error){
 	return typedIRGoCommandOutput(cmd,args[0])
 }
 
-func loadTypedIR(src,selector string)(*IRProgram,error){
+func loadTypedIR(src,selector,tests string)(*IRProgram,error){
+	if tests!="omit"&&tests!="unit"{return nil,fmt.Errorf("typed-ir supports production commands or all original Test roots under --tests unit")}
 	root,err:=filepath.Abs(src)
 	if err!=nil{return nil,err}
 	root,err=filepath.EvalSymlinks(root)
@@ -150,13 +153,15 @@ func loadTypedIR(src,selector string)(*IRProgram,error){
 	}
 	dir,err:=filepath.EvalSymlinks(filepath.Join(root,selector))
 	if err!=nil||!in(root,dir){return nil,fmt.Errorf("selected package directory is outside the module")}
-	raw,err:=typedIRGoOutput(root,"env","-json","GOOS","GOARCH","GOFLAGS")
+	raw,err:=typedIRGoOutput(root,"env","-json","GOOS","GOARCH","GOFLAGS","GOVERSION","GOROOT")
 	if err!=nil{return nil,err}
-	var environment struct{GOOS,GOARCH,GOFLAGS string}
+	var environment struct{GOOS,GOARCH,GOFLAGS,GOVERSION,GOROOT string}
 	if err=json.Unmarshal(raw,&environment);err!=nil{return nil,err}
 	alternate,err:=typedIRHasAlternateSourceMetadata(environment.GOFLAGS)
 	if err!=nil{return nil,err}
 	if alternate{return nil,fmt.Errorf("typed-ir source overlays and alternate module files are not yet supported")}
+	var testingReceipt []byte
+	if tests=="unit"{testingReceipt,err=typedIRTestingProfile(environment.GOVERSION,environment.GOROOT);if err!=nil{return nil,err}}
 	// The shared memory/runtime ABI is first qualified for this Go target.
 	if environment.GOOS!="linux"||environment.GOARCH!="amd64"{return nil,fmt.Errorf("typed-ir memory ABI currently requires Go linux/amd64")}
 	sizes:=types.SizesFor("gc",environment.GOARCH)
@@ -164,40 +169,56 @@ func loadTypedIR(src,selector string)(*IRProgram,error){
 	intBits:=int(sizes.Sizeof(types.Typ[types.Int])*8)
 	if intBits!=32&&intBits!=64{return nil,fmt.Errorf("unsupported Go int width %d",intBits)}
 
-	raw,err=typedIRListOutput(root,environment.GOFLAGS,"list","-mod=readonly","-deps","-export","-json",selector)
+	listArgs:=[]string{"list","-mod=readonly","-deps","-export","-json"}
+	if tests=="unit"{listArgs=append(listArgs,"-test")}
+	listArgs=append(listArgs,selector)
+	raw,err=typedIRListOutput(root,environment.GOFLAGS,listArgs...)
 	if err!=nil{return nil,err}
 	c:=&Compiler{root:root,workspaceOff:true,fs:token.NewFileSet(),pkgs:map[string]*Package{},files:map[string][]byte{}}
 	l:=&typedIRLoader{c:c,sizes:sizes,captured:map[*ast.File][]byte{}}
 	exports:=map[string]string{}
 	listed:=map[string]bool{}
 	stockPaths:=map[string]bool{}
-	selected:=0
+	var list []GoPackage
 	dec:=json.NewDecoder(bytes.NewReader(raw))
-	for {
+	for{
 		var q GoPackage
 		if err=dec.Decode(&q);err==io.EOF{break}else if err!=nil{return nil,err}
 		if q.ImportPath==""||listed[q.ImportPath]{return nil,fmt.Errorf("invalid or duplicate Go package metadata")}
 		listed[q.ImportPath]=true
 		if q.Export!=""{exports[q.ImportPath]=q.Export}
-		if q.Standard&&q.Goroot{stockPaths[q.ImportPath]=true;continue}
-		if q.ForTest!=""{return nil,fmt.Errorf("typed-ir initial route requires production packages")}
-		if len(q.EmbedFiles)+len(q.EmbedPatterns)!=0{return nil,fmt.Errorf("typed-ir embedded source data not yet lowered: %s",q.ImportPath)}
-		if len(q.CgoFiles)+len(q.SFiles)+len(q.CFiles)+len(q.CXXFiles)+len(q.MFiles)+len(q.FFiles)+len(q.SwigFiles)+len(q.SwigCXXFiles)+len(q.SysoFiles)!=0 {
-			return nil,fmt.Errorf("typed-ir source package has foreign code: %s",q.ImportPath)
+		if q.Standard&&q.Goroot{stockPaths[q.ImportPath]=true}
+		list=append(list,q)
+	}
+	var selection *typedIRTestSelection
+	if tests=="unit"{
+		selection,err=prepareTypedIRTestSelection(list,dir)
+		if err!=nil{return nil,err}
+		l.logical=selection.logical
+	}
+	selected:=0
+	for _,metadata:=range list{
+		if metadata.Standard&&metadata.Goroot{continue}
+		key:=metadata.ImportPath
+		if selection!=nil{
+			if _,keep:=selection.source[key];!keep{continue}
+			metadata.ImportPath=selection.logical[key]
+		}else if metadata.ForTest!=""{return nil,fmt.Errorf("typed-ir production route cannot include a test variant")}
+		if len(metadata.EmbedFiles)+len(metadata.EmbedPatterns)!=0{return nil,fmt.Errorf("typed-ir embedded source data not yet lowered: %s",key)}
+		if len(metadata.CgoFiles)+len(metadata.SFiles)+len(metadata.CFiles)+len(metadata.CXXFiles)+len(metadata.MFiles)+len(metadata.FFiles)+len(metadata.SwigFiles)+len(metadata.SwigCXXFiles)+len(metadata.SysoFiles)!=0 {
+			return nil,fmt.Errorf("typed-ir source package has foreign code: %s",key)
 		}
-		if len(q.GoFiles)==0||!filepath.IsAbs(q.Dir){return nil,fmt.Errorf("missing ordinary Go source: %s",q.ImportPath)}
-		// This first source backend owns one actual local main module.
-		// A separate explicit external-source provider is not installed.
-		if q.Module==nil||!q.Module.Main{return nil,fmt.Errorf("typed-ir source dependency outside selected main module: %s",q.ImportPath)}
-		moduleDir,e:=filepath.EvalSymlinks(q.Module.Dir)
-		if e!=nil||filepath.Clean(moduleDir)!=root{return nil,fmt.Errorf("typed-ir source dependency has a different main module root: %s",q.ImportPath)}
-		packageDir,e:=filepath.EvalSymlinks(q.Dir)
-		if e!=nil||!in(root,packageDir){return nil,fmt.Errorf("typed-ir source package directory outside selected root: %s",q.ImportPath)}
-		q.Dir=packageDir
-		p:=&Package{GoPackage:q}
-		for _,name:=range q.GoFiles{
-			physical:=filepath.Join(q.Dir,name)
-			if filepath.IsAbs(name)||!in(q.Dir,physical)||!in(root,physical){return nil,fmt.Errorf("invalid Go source filename")}
+		if len(metadata.GoFiles)==0||!filepath.IsAbs(metadata.Dir){return nil,fmt.Errorf("missing ordinary Go source: %s",key)}
+		if metadata.Module==nil||!metadata.Module.Main{return nil,fmt.Errorf("typed-ir source dependency outside selected main module: %s",key)}
+		moduleDir,e:=filepath.EvalSymlinks(metadata.Module.Dir)
+		if e!=nil||filepath.Clean(moduleDir)!=root{return nil,fmt.Errorf("typed-ir source dependency has a different main module root: %s",key)}
+		packageDir,e:=filepath.EvalSymlinks(metadata.Dir)
+		if e!=nil||!in(root,packageDir){return nil,fmt.Errorf("typed-ir source package directory outside selected root: %s",key)}
+		metadata.Dir=packageDir
+		p:=&Package{GoPackage:metadata}
+		for _,name:=range metadata.GoFiles{
+			physical:=filepath.Join(metadata.Dir,name)
+			if filepath.IsAbs(name)||!in(metadata.Dir,physical)||!in(root,physical){return nil,fmt.Errorf("invalid Go source filename")}
 			actual,e:=filepath.EvalSymlinks(physical)
 			if e!=nil||actual!=physical||!in(root,actual){return nil,fmt.Errorf("typed-ir source file is not a canonical local file: %s",name)}
 			info,e:=os.Stat(actual);if e!=nil||!info.Mode().IsRegular(){return nil,fmt.Errorf("typed-ir source file is not regular: %s",name)}
@@ -208,10 +229,11 @@ func loadTypedIR(src,selector string)(*IRProgram,error){
 			p.Files=append(p.Files,source)
 			l.captured[source]=content
 		}
-		c.pkgs[q.ImportPath]=p
-		if !q.DepOnly&&filepath.Clean(q.Dir)==filepath.Clean(dir){selected++}
+		c.pkgs[key]=p
+		if selection==nil&&!metadata.DepOnly&&filepath.Clean(metadata.Dir)==filepath.Clean(dir){selected++}
 	}
-	if selected!=1{return nil,fmt.Errorf("expected exactly one ordinary selected source package")}
+	if selection==nil&&selected!=1{return nil,fmt.Errorf("expected exactly one ordinary selected source package")}
+	if selection!=nil&&len(c.pkgs)!=len(selection.source){return nil,fmt.Errorf("incomplete typed original test source graph")}
 	l.external=importer.ForCompiler(c.fs,"gc",func(path string)(io.ReadCloser,error){
 		if exports[path]==""{return nil,fmt.Errorf("missing selected stock package export: %s",path)}
 		return os.Open(exports[path])
@@ -222,6 +244,11 @@ func loadTypedIR(src,selector string)(*IRProgram,error){
 	if err!=nil{return nil,err}
 	p.IntBits=intBits
 	p.StockPaths=stockPaths
+	if selection!=nil{
+		p.TestingGoVersion,p.TestingGoRoot,p.TestingProfile=environment.GOVERSION,environment.GOROOT,testingReceipt
+		testing,err:=l.external.Import("testing");if err!=nil{return nil,err}
+		if _,err=prepareTypedIRTestRoots(p,selection,testing);err!=nil{return nil,err}
+	}
 	return p,nil
 }
 
@@ -239,9 +266,9 @@ func(p *IRProgram) checkSourceSnapshot()error{
 	return nil
 }
 
-func runTypedIR(src,selector,out,mode,appendProfile string)int{
+func runTypedIR(src,selector,out,mode,appendProfile,tests string)int{
 	switch mode{case "none","fmt","check","fix":default:fail("typed-ir","expected postprocess none, fmt, check, or fix")}
-	program,err:=loadTypedIR(src,selector)
+	program,err:=loadTypedIR(src,selector,tests)
 	if err!=nil{fail("typed-ir-source",err.Error())}
 	var heapReceipt []byte
 	// Observable slice capacity needs the actual Go target's heap oracle,
@@ -251,13 +278,23 @@ func runTypedIR(src,selector,out,mode,appendProfile string)int{
 		program.Compiler.heapClasses,heapReceipt,_,program.Compiler.heapGoRoot=loadHeapProfile(program.Compiler.root,appendProfile)
 		program.Compiler.heapProfileName=appendProfile
 	}
-	bindings,err:=prepareTypedIRReachableFunctions(program)
+	roots:=[]typedIRRoot{}
+	for _,test:=range program.TestRoots{roots=append(roots,typedIRRoot{Func:test.Object})}
+	bindings,err:=prepareTypedIRReachableFunctions(program,roots...)
 	if err!=nil{typedIRReport(program,err)}
 	var interfaces *typedIRInterfacePlanner
 	for{
 		if err=lowerTypedIRInstances(program,bindings);err!=nil{typedIRReport(program,err)}
 		interfaces,err=prepareTypedIRInterfaces(program)
 		if err!=nil{typedIRReport(program,err)}
+		if len(program.TestRoots)!=0{
+			// The actual opaque testing provider shares D's typed scalar
+			// formatter proof and must contribute demanded methods before
+			// the same fixed-point graph is frozen.
+			for _,fn:=range program.Functions{for _,block:=range fn.Blocks[1:]{for _,instruction:=range block.Instrs{
+				if _,err=testingNativeFormatPlan(interfaces,fn,instruction);err!=nil{typedIRReport(program,err)}
+			}}}
+		}
 		roots,err:=interfaces.dynamicMethodRoots()
 		if err!=nil{typedIRReport(program,err)}
 		beforeInstances,beforeClosures:=len(bindings.Graph.Instances()),len(bindings.Graph.Closures())
@@ -268,9 +305,15 @@ func runTypedIR(src,selector,out,mode,appendProfile string)int{
 			break
 		}
 	}
+	if len(program.TestRoots)!=0{if err=bindTypedIRTestRoots(program,bindings);err!=nil{typedIRReport(program,err)}}
 	if err=verifyTypedIR(program);err!=nil{typedIRReport(program,err)}
 	if err=emitTypedIR(program,interfaces);err!=nil{typedIRReport(program,err)}
 	if heapReceipt!=nil{program.Compiler.files["go2rust-append-profile.json"]=heapReceipt}
+	if len(program.TestRoots)!=0{
+		actual,err:=typedIRTestingProfile(program.TestingGoVersion,program.TestingGoRoot);if err!=nil{fail("typed-ir-testing-profile",err.Error())}
+		if !bytes.Equal(actual,program.TestingProfile){fail("typed-ir-testing-profile","actual stock testing profile changed during translation")}
+		program.Compiler.files["go2rust-testing-profile.json"]=actual
+	}
 	if err=program.checkSourceSnapshot();err!=nil{fail("typed-ir-source",err.Error())}
 	if err=program.Compiler.publishFiles(out,mode);err!=nil{fail("typed-ir-publication",err.Error())}
 	fmt.Printf("typed-ir: generated %d Go source counterparts\n",len(program.Files)-1)

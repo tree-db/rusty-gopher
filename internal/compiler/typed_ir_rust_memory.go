@@ -1161,6 +1161,9 @@ func (e irRustEmitter) memoryRecordModule(roots []IRTypeID) (string, error) {
 			return nil
 		}
 		seen[id] = true
+		if e.testingOpaqueType(id) {
+			return nil
+		}
 		t, ok := e.memoryShape(id)
 		if !ok {
 			return fmt.Errorf("typed memory: invalid concrete layout type")

@@ -10,6 +10,9 @@ import (
 )
 
 func lowerConcreteIRSource(t *testing.T,source string)*IRProgram{
+    return lowerConcreteIRSourceVersion(t,source,"go1.26")
+}
+func lowerConcreteIRSourceVersion(t *testing.T,source,version string)*IRProgram{
     t.Helper()
     root:=t.TempDir()
     fs:=token.NewFileSet()
@@ -18,8 +21,8 @@ func lowerConcreteIRSource(t *testing.T,source string)*IRProgram{
     info:=&types.Info{Types:map[ast.Expr]types.TypeAndValue{},Defs:map[*ast.Ident]types.Object{},
         Uses:map[*ast.Ident]types.Object{},Selections:map[*ast.SelectorExpr]*types.Selection{},
         Scopes:map[ast.Node]*types.Scope{},Implicits:map[ast.Node]types.Object{},
-        Instances:map[*ast.Ident]types.Instance{}}
-    conf:=types.Config{GoVersion:"go1.26",Sizes:types.SizesFor("gc","amd64")}
+        Instances:map[*ast.Ident]types.Instance{},FileVersions:map[*ast.File]string{}}
+    conf:=types.Config{GoVersion:version,Sizes:types.SizesFor("gc","amd64")}
     pkg,err:=conf.Check("arbitrary/concrete/program",fs,[]*ast.File{file},info)
     if err!=nil{t.Fatal(err)}
     q:=&Package{GoPackage:GoPackage{ImportPath:pkg.Path(),Name:pkg.Name(),Dir:root},
@@ -115,5 +118,46 @@ func main(){
     if !foundCapture||modes[IRReceiverCopy]!=1||modes[IRReceiverExplicit]!=1||
         packaging[IRZero]!=1||packaging[IRComposite]!=1||packaging[IRLoad]!=1{
         t.Fatalf("missing concrete callable/variadic ownership %v %v %v",foundCapture,modes,packaging)
+    }
+}
+
+func TestTypedIRLoopSlotIdentityFollowsCheckedFileVersion(t *testing.T){
+    const source=`package main
+func main(){
+    var callbacks []func()int
+    for i:=0;i<2;i++{callbacks=append(callbacks,func()int{return i})}
+    var addresses []*int
+    for _,v:=range []int{1,2}{addresses=append(addresses,&v)}
+    println(callbacks[0](),callbacks[1](),*addresses[0],*addresses[1])
+}
+`
+    for _,version:=range []string{"go1.21","go1.22"}{
+        t.Run(version,func(t *testing.T){
+            p:=lowerConcreteIRSourceVersion(t,source,version)
+            f:=ordinaryIRFunction(t,p,"main")
+            classic,rangeDecl:=0,0
+            var declarationBlock,initBlock IRBlockID
+            rangeDeclBeforeInit:=false
+            for _,block:=range f.Blocks{
+                for i,op:=range block.Instrs{
+                    if op.Op==IRDeclare&&op.Symbol!=0{
+                        switch p.Symbols[op.Symbol].Name{
+                        case "i":classic++
+                        case "v":rangeDecl++;declarationBlock=block.ID
+                        }
+                    }
+                    if op.Op==IRRangeInit{
+                        initBlock=block.ID
+                        for j:=0;j<i;j++{prior:=block.Instrs[j];if prior.Op==IRDeclare&&p.Symbols[prior.Symbol].Name=="v"{rangeDeclBeforeInit=true}}
+                    }
+                }
+            }
+            if rangeDecl!=1||initBlock==0||declarationBlock==0{t.Fatal("missing actual range declaration")}
+            if version=="go1.21"{
+                if classic!=1||declarationBlock!=initBlock||!rangeDeclBeforeInit{t.Fatal("old Go loop variables must reuse their one declaration slot")}
+            }else{
+                if classic!=2||declarationBlock==initBlock||rangeDeclBeforeInit{t.Fatal("modern Go loop variables must establish each iteration's fresh slot")}
+            }
+        })
     }
 }

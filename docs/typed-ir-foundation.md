@@ -28,7 +28,8 @@ Go arrays and records copy values; slice and map descriptors retain
 shared backing; pointers carry stable projected-place identity. It
 uses actual Go operation types for aggregate construction, map access,
 ranges, slice views, copy and comparisons, rather than searching for
-specific source spellings. Raw Go strings stay byte-preserving, including
+specific source spellings. Go 1.26 value-initializing new(expr) is explicitly
+unsupported; the type operand form new(T) retains zero initialization. Raw Go strings stay byte-preserving, including
 rune range offsets.
 
 Reachable concrete generic instances and closures are discovered from
@@ -36,15 +37,24 @@ typed Go objects and actual type arguments. A single callable ABI
 represents direct declarations, method values, function expressions
 and captures. The common interface carrier retains the nominal dynamic
 type and checked declared method set; only demanded concrete method
-bodies become adapters. The stock adapter registry initially owns a
-limited canonical `fmt`, `errors` and `io` surface. An external import
+bodies become adapters. The stock adapter registry owns a limited canonical `fmt`, `errors` and
+`io` surface. Ordinary scalar Print/Println and constant validated
+Printf/Sprintf directives use raw Go bytes and the shared float formatter.
+Dynamic formats, arbitrary Formatter/aggregate values and retained
+Printf count/error results are still explicit limitations. An implicit
+Error or String method must be a proved total direct callback: a checked
+constant string return or the exact underlying-string receiver conversion
+with actual receiver custody. Promoted methods and callbacks that would
+require Go fmt's panic recovery remain unsupported. An external import
 without an actual covered provider still refuses; no arbitrary standard
 library initialization is omitted.
 
 The command entry executes checked package initialization order and
-original init functions before main. The first shared memory ABI targets Go linux/amd64 and effective source
-language versions Go 1.22 or newer (older per-loop variable identity
-requires a separate semantics rule, not a silent modern interpretation). Observable growing-append capacity
+original init functions before main. The first shared memory ABI targets Go linux/amd64. The typed front end
+uses each actual checked source-file language version: Go 1.22 and later
+refresh the appropriate declaration loop cells, earlier Go versions reuse
+their original cell. The selected stock formatter and testing runtime use
+the pinned Go 1.26.3 toolchain and source semantics. Observable growing-append capacity
 requires the explicit existing pinned heap profile:
 
 ```sh
@@ -56,10 +66,15 @@ go2rust translate --backend typed-ir --source ./my-module --package . \
 The differential runner accepts the same optional append profile, using
 the corresponding actual Go heap-oracle compiler flag. Without it, a
 growing append operation is not silently lowered with an approximate
-Rust growth rule. Generic library initialization wrappers, translated
-tests, embedded data, foreign code, concurrency, range-over-function,
-defer/panic/recover, full standard library and full numeric formatting
-remain explicit limitations. The current positive qualification scope
+Rust growth rule. Growing append has a pinned heap-capacity profile; implementation-specific
+capacity choices (such as string-to-slice conversion storage) are not a
+universal pinned-capacity promise. Generic library initialization wrappers,
+embedded data, foreign code, concurrency, range-over-function, full Go
+panic/recover, full standard library and full numeric formatting remain
+explicit limitations. Ordinary deferred calls capture actual evaluated
+arguments/callable and run LIFO on normal return or the distinct testing
+Goexit control transfer; unnamed values are staged before LIFO and named
+slots read afterward. The current positive qualification scope
 is ordinary successful command executions, not arbitrary panics or
 allocation failure behavior, nor every possible choice of operand-read order
 where the Go specification leaves it unspecified. Map traversal order is not a fixed Go
@@ -76,6 +91,40 @@ Rust emission uses a general CFG dispatcher and a generated concrete
 record-layout module. Readable structured reconstruction is a future
 backend transformation, not an admission rule.
 
+## Original Go Test package route
+
+```sh
+go2rust translate --backend typed-ir --source ./my-module --package . \
+  --tests unit --out ./new-rust-tests --postprocess none
+cd ./new-rust-tests
+cargo test --locked --offline --test original_go
+```
+
+The test route uses actual Go test-package metadata, not registered
+fixture names. It type checks the actual augmented same-package and
+external-test variants under one canonical logical Go package identity
+each. Original production and `_test.go` source files retain separate
+Rust counterparts. Every original checked Test declaration matching
+Go's test convention and actual canonical `*testing.T` signature becomes
+a concrete root. A custom TestMain, parallel tests, Examples, benchmarks
+and fuzzing are not silently treated as ordinary unit tests.
+
+The generated sequential Cargo test target has `harness = false`,
+because the current single-thread Go runtime shares real package globals
+and initialization across the original root order. Actual `testing.T`
+state and synchronous Run callbacks share the common language/runtime
+representation; failures and skips use distinct Goexit with actual
+deferred LIFO, not fake successful return values. Full Go panic/recover
+semantics remain separate.
+
+The generic replay driver accepts `--tests unit`. It compares actual
+native Go ordered root/subtest run and completion events with the
+generated Rust harness's live Suite event ledger, including actual
+original source/symbol bindings and direct rustc dependency receipts.
+Raw testing-framework output and logs are retained; format/timing
+decoration is not claimed byte-identical. Test roles, roots and the exact
+stock testing provider profile are recorded separately.
+
 Generated `go2rust-manifest.json` records each selected physical source hash
 and its Rust counterpart. Each source file is rendered separately.
 `go2rust-typed-ir.json` records the backend, selected files/functions,
@@ -87,8 +136,8 @@ same isolated snapshot throughout. CI keeps proof receipts and generated
 counterparts, not the copied source directory. Select a module directory
 containing the intended replay inputs. It then compares actual Go and Go-free Rust debug/release
 stdout, stderr and exit status and checks direct Rust source dependency
-receipts. It accepts arbitrary local command module paths, with no
-compiler-side fixture matching:
+receipts. It accepts arbitrary local command or original unit-test module paths,
+with no compiler-side fixture matching:
 
 ```sh
 python3 scripts/verify/verify-typed-ir.py --binary ./go2rust \

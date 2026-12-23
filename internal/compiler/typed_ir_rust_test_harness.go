@@ -1,0 +1,121 @@
+package compiler
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Issue #802: a sequential native Rust harness for the actual original
+// Go Test roots. Standard Rust libtest uses worker threads; the current
+// single-thread Go value/Place carrier must instead preserve one actual
+// package-global state and the original Go initialization/root order.
+func(e irRustEmitter) writePackageInitializers(root *strings.Builder)error{
+	for _,id:=range e.p.InitPackages{
+		pkg:=e.p.Packages[id]
+		var calls []IRSymbolID
+		if pkg.InitFunction!=0{calls=append(calls,pkg.InitFunction)}
+		calls=append(calls,pkg.InitFuncs...)
+		for _,s:=range calls{
+			f:=e.p.Function(s);if f==nil||f.Package!=pkg.ID||len(f.Params)!=0||len(f.Results)!=0||f.Receiver!=0{return fmt.Errorf("invalid typed package initializer")}
+			fmt.Fprintf(root,"    %s();\n",e.symbol(s))
+		}
+	}
+	return nil
+}
+
+func(e irRustEmitter) writeOriginalTestMain(root *strings.Builder)error{
+	p:=e.p
+	if len(p.TestRoots)==0||p.TestingType==nil||p.TestingPackage==nil||p.Entry!=0{return fmt.Errorf("missing actual original test harness roots")}
+	root.WriteString("fn main() {\n")
+	if err:=e.writePackageInitializers(root);err!=nil{return err}
+	root.WriteString("    let suite = crate::go_testing::Suite::default();\n    let mut results = Vec::new();\n    let mut failed = false;\n")
+	for _,t:=range p.TestRoots{
+		f:=p.Function(t.Symbol)
+		if f==nil||f.Package!=t.Package||f.File!=t.File||len(f.Params)!=1||len(f.Results)!=0||f.Receiver!=0{return fmt.Errorf("invalid concrete original test root: %s",t.Name)}
+		formal:=p.Symbols[f.Params[0]].Type
+		if !testingActualHandle(p,p.Types[formal].Go){return fmt.Errorf("original test lost canonical opaque *testing.T receiver: %s",t.Name)}
+		file,pkg:=p.Files[t.File],p.Packages[t.Package]
+		fmt.Fprintf(root,"    { let actual = suite.root(%s);\n",irByteString(t.Name))
+		fmt.Fprintf(root,"      let passed = actual.execute(|t| %s(t));\n",e.symbol(t.Symbol))
+		root.WriteString("      let report = actual.report();\n      failed |= !passed || report.failed || !report.finished;\n")
+		fmt.Fprintf(root,"      results.push(crate::go_test_report::Original { symbol: %d, package: %s, source: %s, declared_name: %s, report });\n    }\n",t.Symbol,quote(pkg.Path),quote(file.Path),quote(t.Name))
+	}
+	root.WriteString("    crate::go_test_report::finish(&results, &suite.events());\n    if failed { std::process::exit(1); }\n}\n")
+	return nil
+}
+
+const typedIRTestReportRuntime = `
+// Structured raw completion receipt. Name/log bytes use hex to retain
+// exact Go bytes even when not valid UTF-8. No generated test output is
+// mistaken for a harness event; the verifier asks for a new separate file.
+use crate::go_testing::{Report, TestEvent};
+use std::fmt::Write as _;
+pub struct Original {
+    pub symbol: u32,
+    pub package: &'static str,
+    pub source: &'static str,
+    pub declared_name: &'static str,
+    pub report: Report,
+}
+
+fn hex(out: &mut String, bytes: &[u8]) {
+    out.push('"');
+    for byte in bytes { write!(out, "{:02x}", byte).unwrap(); }
+    out.push('"');
+}
+fn report(out: &mut String, r: &Report) {
+    out.push_str("{\"name_hex\":");
+    hex(out, &r.name);
+    write!(out, ",\"failed\":{},\"skipped\":{},\"finished\":{},\"logs\":[",
+           r.failed, r.skipped, r.finished).unwrap();
+    for (i, entry) in r.logs.iter().enumerate() {
+        if i != 0 { out.push(','); }
+        write!(out, "{{\"symbol\":{},\"file\":{},\"offset\":{},\"text_hex\":",
+               entry.site.symbol, entry.site.file, entry.site.offset).unwrap();
+        hex(out, &entry.text);
+        out.push('}');
+    }
+    out.push_str("],\"children\":[");
+    for (i, child) in r.children.iter().enumerate() {
+        if i != 0 { out.push(','); }
+        report(out, child);
+    }
+    out.push_str("]}");
+}
+
+pub fn finish(roots: &[Original], events: &[TestEvent]) {
+    let mut out = String::from("{\"schema\":\"go2rust-generic-tests/v1\",\"roots\":[");
+    for (i, root) in roots.iter().enumerate() {
+        if i != 0 {out.push(',');}
+        write!(&mut out, "{{\"symbol\":{},\"package_hex\":", root.symbol).unwrap();
+        hex(&mut out, root.package.as_bytes());
+        out.push_str(",\"source_hex\":");
+        hex(&mut out, root.source.as_bytes());
+        out.push_str(",\"declared_name_hex\":");
+        hex(&mut out, root.declared_name.as_bytes());
+        out.push_str(",\"report\":");
+        report(&mut out, &root.report);
+        out.push('}');
+    }
+    out.push_str("],\"events\":[");
+    for (i, event) in events.iter().enumerate() {
+        if i != 0 { out.push(','); }
+        out.push_str("{\"name_hex\":");
+        hex(&mut out, &event.name);
+        write!(&mut out, ",\"action\":\"{}\"}}", event.action).unwrap();
+    }
+    out.push_str("]}\n");
+    if let Some(path) = std::env::var_os("GO2RUST_TEST_RECEIPT") {
+        use std::io::Write;
+        let mut receipt = std::fs::OpenOptions::new().write(true).create_new(true)
+            .open(path).expect("new original test receipt");
+        receipt.write_all(out.as_bytes()).expect("write original test receipt");
+    } else {
+        for root in roots {
+            let status = if root.report.failed || !root.report.finished { "FAIL" }
+                else if root.report.skipped { "SKIP" } else { "PASS" };
+            eprintln!("{} {}", status, String::from_utf8_lossy(&root.report.name));
+        }
+    }
+}
+`

@@ -43,6 +43,14 @@ impl<A, R> Method<A, R> {
 type Equal = Rc<dyn Fn(&dyn Any) -> Result<bool,EqualityFault>>;
 type ValidateKey = Rc<dyn Fn() -> Result<(), EqualityFault>>;
 type DefaultFormat = Rc<dyn Fn() -> Vec<u8>>;
+type ScalarView = Rc<dyn Fn() -> ScalarAtom>;
+
+// Primitive typed data is an optional reusable dynamic observation,
+// independent of Go nominal identity and the actual user method set.
+pub enum ScalarAtom {
+    Bool(bool), Signed(i64), Unsigned(u64), Text(Vec<u8>),
+    Float32(f32), Float64(f64),
+}
 
 struct DynamicValue {
     info: TypeInfo,
@@ -59,6 +67,7 @@ struct DynamicValue {
     validate_key: Option<ValidateKey>,
     string_kind: bool,
     default_format: Option<DefaultFormat>,
+    scalar_view: Option<ScalarView>,
 }
 
 #[derive(Clone, Default)]
@@ -146,6 +155,9 @@ impl InterfaceValue {
             .ok_or(BindFault::AdapterSignatureMismatch)
     }
 
+    pub fn scalar_atom(&self)->Option<ScalarAtom>{
+        self.0.as_ref()?.scalar_view.as_ref().map(|view|view())
+    }
     pub fn is_string_kind(&self) -> bool {
         self.0.as_ref().is_some_and(|v| v.string_kind)
     }
@@ -221,6 +233,7 @@ pub struct BoxBuilder<T: Clone + 'static> {
     validate_key: Option<ValidateKey>,
     string_kind: bool,
     default_format: Option<DefaultFormat>,
+    scalar_view: Option<ScalarView>,
 }
 
 impl<T: Clone + 'static> BoxBuilder<T> {
@@ -238,6 +251,7 @@ impl<T: Clone + 'static> BoxBuilder<T> {
             validate_key: None,
             string_kind: false,
             default_format: None,
+            scalar_view: None,
         }
     }
 
@@ -287,6 +301,13 @@ impl<T: Clone + 'static> BoxBuilder<T> {
         self
     }
 
+    pub fn scalar_atom(mut self,view:fn(&T)->ScalarAtom)->Self{
+        assert!(self.scalar_view.is_none(),"duplicate typed scalar observation");
+        let payload=self.payload.clone();
+        self.scalar_view=Some(Rc::new(move ||view(payload.as_ref())));
+        self
+    }
+
     pub fn finish(self) -> InterfaceValue {
         assert_eq!(
             self.info.comparable, self.equal.is_some(),
@@ -304,6 +325,7 @@ impl<T: Clone + 'static> BoxBuilder<T> {
             validate_key: self.validate_key,
             string_kind: self.string_kind,
             default_format: self.default_format,
+            scalar_view: self.scalar_view,
         })))
     }
 }
