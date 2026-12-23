@@ -10,6 +10,7 @@ import runpy
 import shlex
 import shutil
 import signal
+import stat
 import sys
 import tempfile
 import time
@@ -144,11 +145,19 @@ def require_root(files, module, source, examples):
     return group_key, unit, required, alias
 
 
-def direct_deps(path, binary, crate, frozen, required, aliases):
-    raw = pin(path)
-    prefix = str(binary) + ": "
-    [rule] = [x.removeprefix(prefix) for x in raw.decode().replace("\\\n", " ").splitlines()
-              if x.startswith(prefix)]
+def direct_dep_rule(raw, dep_path):
+    # An explicit --emit=dep-info=PATH gets its own rule in rustc 1.93.1.
+    # The rlib rule may instead name the default crate artifact (no -o).
+    assert dep_path.is_absolute() and dep_path.suffix == ".d"
+    prefix = str(dep_path) + ": "
+    rules = [x.removeprefix(prefix) for x in raw.decode().replace("\\\n", " ").splitlines()
+             if x.startswith(prefix)]
+    assert len(rules) == 1 and rules[0].strip(), "missing/ambiguous explicit rustc dep-info target"
+    return rules[0]
+
+
+def direct_deps(raw, dep_path, crate, frozen, required, aliases):
+    rule = direct_dep_rule(raw, dep_path)
     linked = {}
     for token in shlex.split(rule):
         item = Path(token)
@@ -159,7 +168,20 @@ def direct_deps(path, binary, crate, frozen, required, aliases):
         assert pin(crate / mapped) == frozen[mapped.parts]
         linked[mapped] = sha(frozen[mapped.parts])
     assert required <= linked.keys()
-    return raw, {p.as_posix(): h for p, h in linked.items()}
+    return {p.as_posix(): h for p, h in linked.items()}
+
+
+def linked_rlib_sha(path):
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as file:
+        before = os.fstat(file.fileno())
+        assert stat.S_ISREG(before.st_mode) and before.st_nlink == 1 and 8 < before.st_size <= 16 * 1024 * 1024
+        assert file.read(8) == b"!<arch>\n"
+        file.seek(0)
+        digest = hashlib.file_digest(file, "sha256").hexdigest()
+        after = os.fstat(file.fileno())
+        assert (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns) == (
+            after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns)
+        return digest
 
 
 def write_json(capture, path, body):
@@ -340,8 +362,10 @@ def qualify(opt, sessions):
             command = [work / "tools/rustc", "--edition=2021", "-Awarnings", "-C", "opt-level=" + level]
             cap.run([*command, "--crate-name", "go2rust_output", "--crate-type=rlib",
                      f"--emit=dep-info={deppath},link={lib}", crate / "src/lib.rs"], crate, rust, proof / "library")
-            dep, links = direct_deps(deppath, lib, crate, body, required, aliases)
+            dep = pin(deppath)
             cap.keep(proof / "rustc-library-dep-info.txt", dep)
+            links = direct_deps(dep, deppath, crate, body, required, aliases)
+            rlib_sha = linked_rlib_sha(lib)
             values = ",".join(f"go2rust_output::{package}::g_{name}(x,y).to_bits()" for name, _ in OPS)
             witness = ("use std::io::{self, BufRead};\n"
                        "fn main(){for line in io::stdin().lock().lines(){let line=line.unwrap();"
@@ -354,10 +378,12 @@ def qualify(opt, sessions):
             cap.keep(proof / "witness.rs.source", witness)
             cap.run([*command, "--crate-name", "stock_bin64_witness", "--extern", f"go2rust_output={lib}", source, "-o", binary],
                     work, rust, proof / "witness-build")
+            assert linked_rlib_sha(lib) == rlib_sha
             got = bytecode_replay(cap, work, proof, binary, clean, grid, "rust-bits")
             assert got == expected and snapshot(crate) == snapshot(evidence / "authored/generated") == body
             write_json(cap, proof / "receipt.json", dict(rows=len(rows), operations=[v for _, v in OPS],
-                       linked=links, exact_stdout_sha256=sha(got), go_free=True))
+                       linked=links, dep_info_target=str(deppath), rlib_sha256=rlib_sha,
+                       exact_stdout_sha256=sha(got), go_free=True))
         write_json(cap, evidence / "result.json", dict(head=identity[0], tree=identity[1],
                    compiler_sha256=opt.compiler_sha, stock_revision=GOREV, source_pins=PINS,
                    original=[ROOT], authored_rows=len(rows), authored_operations=[v for _, v in OPS],
