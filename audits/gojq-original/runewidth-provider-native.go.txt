@@ -1,0 +1,36 @@
+package main
+
+import (
+	"bufio"
+	"encoding/hex"
+	"fmt"
+	"os"
+
+	"github.com/mattn/go-runewidth"
+	"github.com/rivo/uniseg"
+)
+
+func main() {
+	scan := bufio.NewScanner(os.Stdin)
+	out := bufio.NewWriter(os.Stdout)
+	for row := 0; scan.Scan(); row++ {
+		raw, err := hex.DecodeString(scan.Text())
+		if err != nil {
+			panic(err)
+		}
+		s := string(raw)
+		fmt.Fprintf(out, "%d\t%d\t", row, runewidth.StringWidth(s))
+		g := uniseg.NewGraphemes(s)
+		for g.Next() {
+			start, _ := g.Positions()
+			fmt.Fprintf(out, "%d,", start)
+		}
+		fmt.Fprintln(out)
+	}
+	if err := scan.Err(); err != nil {
+		panic(err)
+	}
+	if err := out.Flush(); err != nil {
+		panic(err)
+	}
+}
