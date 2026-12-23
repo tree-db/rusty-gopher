@@ -253,7 +253,7 @@ func (c *Compiler) collectAdvancedStdout() {
 							i++
 						}
 					}
-					if valid && (extended || stderr != nil) {
+					if valid && (extended || stderr != nil || c.nativeSHA256 != nil && c.nativeSHA256.prints[n]) {
 						c.advancedStdout[n] = advancedStdoutPlan{scope, parts, stderr != nil}
 						if stderr != nil {
 							c.advancedStderrIDs[stderr] = true
@@ -336,7 +336,7 @@ func advancedRecordText(b *strings.Builder, v, label string, r *types.Struct, pa
 	b.WriteString("_g_field.push(b'}'); ")
 }
 
-func (e Emitter) emitAdvancedStdoutPart(b *strings.Builder, x ast.Expr, v string, part fixedOutputPart) {
+func (e Emitter) emitAdvancedStdoutPart(b *strings.Builder, x ast.Expr, v string, part fixedOutputPart, nativeDigest bool) {
 	t := types.Default(types.Unalias(e.p.Info.TypeOf(x)))
 	basic, _ := t.(*types.Basic)
 	row, label := advancedFormatRecord(e.p, t)
@@ -360,6 +360,8 @@ func (e Emitter) emitAdvancedStdoutPart(b *strings.Builder, x ast.Expr, v string
 		}
 		e.c.usesPtr, e.c.usesAdvancedAddress = true, true
 		fmt.Fprintf(b, "%s.append_fixed_format_address(&mut _g_field); ", v)
+	case part.verb == 'x' && nativeDigest && plainSHA256Bytes(t):
+		fmt.Fprintf(b, "%s.with_values(|data| crate::go_fixed_output::hex_bytes(&mut _g_field, data)); ", v)
 	case basic == nil || basic.Kind() == types.Uintptr || part.fields || part.goLiteral:
 		done = false
 	case part.verb == 's' && goStr(t):
@@ -457,7 +459,7 @@ func (e Emitter) emitAdvancedStdout(stmt *ast.ExprStmt) string {
 		if i == len(args) {
 			e.reject(call, advancedStdoutFeature+" has a format argument count mismatch")
 		}
-		e.emitAdvancedStdoutPart(&b, args[i], fmt.Sprintf("_g_native_arg%d", i), part)
+		e.emitAdvancedStdoutPart(&b, args[i], fmt.Sprintf("_g_native_arg%d", i), part, e.c.nativeSHA256 != nil && e.c.nativeSHA256.prints[call])
 		i++
 	}
 	if i != len(args) {
