@@ -310,8 +310,22 @@ func unresolved(callback func() int, d int) int { return callback() + 10/d }
 					t.Fatalf("expected the Mod/FMA order refusal; got %#v", detail)
 				}
 			}
+			bodyOf := func(p *Package, file *ast.File, name string) *ast.BlockStmt {
+				t.Helper()
+				for _, decl := range file.Decls {
+					d, ok := decl.(*ast.FuncDecl)
+					if !ok || d.Name.Name != name {
+						continue
+					}
+					if f, ok := p.Info.Defs[d.Name].(*types.Func); ok && f.Pkg() == p.Type && d.Body != nil {
+						return d.Body
+					}
+				}
+				t.Fatalf("missing checked fixture declaration %s", name)
+				return nil
+			}
 			e := Emitter{c: c, p: prod}
-			isolated := prodFile.Decls[0].(*ast.FuncDecl).Body
+			isolated := bodyOf(prod, prodFile, "isolated")
 			plain := isolated.List[1].(*ast.AssignStmt).Rhs[0].(*ast.CallExpr)
 			binary := isolated.List[2].(*ast.ReturnStmt).Results[0].(*ast.BinaryExpr)
 			call := binary.X.(*ast.CallExpr)
@@ -327,12 +341,12 @@ func unresolved(callback func() int, d int) int { return callback() + 10/d }
 			if detail := run(func() { e.checkMapOrder(isolated) }); detail != nil {
 				t.Fatalf("disconnected Mod/FMA changed an immutable production local call: %#v", detail)
 			}
-			for _, i := range []int{1, 2, 3} {
-				body := prodFile.Decls[i].(*ast.FuncDecl).Body
+			for _, name := range []string{"rebound", "opaque", "escaped"} {
+				body := bodyOf(prod, prodFile, name)
 				expectModFMAReject(run(func() { e.checkMapOrder(body) }))
 			}
 			e = Emitter{c: c, p: tests, test: true}
-			body := testFile.Decls[3].(*ast.FuncDecl).Body
+			body := bodyOf(tests, testFile, "unresolved")
 			expectModFMAReject(run(func() { e.checkMapOrder(body) }))
 		})
 	}

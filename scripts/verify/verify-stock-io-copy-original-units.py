@@ -44,7 +44,10 @@ COPY_ERROR_SHA = "865b9cce008bf68d4d2cc4146455a9c5692756bbe57be29ee1ef0de345dafe
 SECTION_OUTER_CASES = {"TestSectionReader_Max": ("section-outer", (b"::StockStringSectionOuter::new(",)),
                        "TestCopyWriteTo": CASES["TestCopyWriteTo"]}
 SECTION_READ_AT_CASES = {"TestSectionReader_ReadAt": ("section-read-at", (b"::StockStringSectionOuter::new(",))}
-SUITES = {"section-read-at": (SECTION_READ_AT_CASES, "one original stock io.SectionReader.ReadAt table test only"),
+SECTION_SEEK_SIZE_CASES = {"TestSectionReader_Seek": ("section-seek", ()),
+                           "TestSectionReader_Size": ("section-size", ())}
+SUITES = {"section-seek-size": (SECTION_SEEK_SIZE_CASES, "two original stock io.SectionReader Seek and Size tests only"),
+          "section-read-at": (SECTION_READ_AT_CASES, "one original stock io.SectionReader.ReadAt table test only"),
           "section-outer": (SECTION_OUTER_CASES, "original stock SectionReader Max and historical direct WriteTo requalification"),
           "copy": (CASES, "five original stock external io Copy tests only"),
           "limited": (LIMITED_CASES, "four original stock external io CopyN and LimitedReader tests only"),
@@ -119,10 +122,49 @@ def assert_value_error_chain(code, test_header, runtime, dispatches):
             "the native dispatcher failed to resolve a positive read before either original error")
 
 
+def assert_original_section_seek(code, root, runtime):
+    headline = f"#[test]\nfn g_{root}() {{\n".encode()
+    require(code.startswith(HEADER + headline) and code.count(b"#[test]") == 1 and
+            code.count(b"crate::go_io::new_bytes_reader(") == 1 and
+            code.count(b"crate::go_io::new_section_reader(") == 1 and
+            code.count(b".seek(") == 1 and code.count(b".seek_stock(") == 2 and
+            code.count(b".read(") == 1 and b"crate::go_io::eof()" in code and
+            b"100i64" in code and
+            len(re.findall(rb"\b(?:for|loop|while)\b", code)) >= 2 and
+            b"g_offset" in code and b"g_whence" in code and
+            all(f"_g_error_line.push({n});".encode() in code for n in (70, 82, 83)),
+            "wrong original bytes/section Seek loop, past-end cursor or real failure diagnostics")
+    _, signature, body = runtime.partition(b"fn seek_stock(")
+    require(signature and b"offset.wrapping_add(anchor)" in body and
+            b"if next < s.base" in body and b"s.pos = next;" in body and
+            b"next.wrapping_sub(s.base)" in body,
+            "the linked section seek no longer owns the exact Go cursor")
+
+
+def assert_original_section_size(code, root, frozen, entry_lines):
+    headline = f"#[test]\nfn g_{root}() {{\n".encode()
+    rows = re.findall(rb"crate::go_records::(Anon_[a-f0-9]{64}) \x7b", code)
+    require(code.startswith(HEADER + headline) and code.count(b"#[test]") == 1 and
+            len(rows) == 2 and len(set(rows)) == 1 and
+            code.count(b"crate::go_io::new_string_reader(") == 1 and
+            code.count(b"crate::go_io::new_section_reader(") == 1 and
+            code.count(b".size()") == 1 and code.count(b".g_data") >= 2 and
+            b".g_want" in code and b"_g_error_line.push(83);" in code and
+            entry_lines.count(b"pub mod go_records;") == 1 and
+            b"pub struct " + rows[0] + b" {" in frozen[("src", "go_records.rs")],
+            "wrong live native Section Size, original row members or retained comparison")
+    runtime = frozen[("src", "go_io.rs")]
+    require(b"pub fn size(&self) -> i64" in runtime and
+            b"self.0.with(|s| s.limit.wrapping_sub(s.base))" in runtime,
+            "linked SectionReader Size no longer uses the declared range")
+
+
 def active_chain(frozen, root, cases=CASES):
     mode, dispatches = cases[root]
     section_outer = mode in {"section-outer", "section-read-at"}
     section_read_at = mode == "section-read-at"
+    section_seek = mode == "section-seek"
+    section_size = mode == "section-size"
     cargo = b'[package]\nname = "go2rust-output"\nversion = "0.0.0"\nedition = "2021"\npublish = false\n'
     if mode in {"reader-from", "writer-to"}:
         cargo += b"\n[features]\nstock-copy-fast-path-witness = []\n"
@@ -130,15 +172,22 @@ def active_chain(frozen, root, cases=CASES):
             "expected one genuine generated Rust library crate")
     plan = json.loads(frozen[("go2rust-stock-external-unit.json",)])
     roots = plan["roots"]
-    selected_adapter = (plan.get("native_section_outer") is True and "native_copy_dispatch" not in plan
-                        if section_outer else plan["native_copy_dispatch"] == mode)
+    if section_size:
+        selected_adapter = (plan.get("native_section_size_table_rows") == 2 and
+                            "native_copy_dispatch" not in plan and "native_section_outer" not in plan)
+    elif section_seek:
+        selected_adapter = (plan.get("native_section_seek_sites") == 2 and
+                            "native_copy_dispatch" not in plan and "native_section_outer" not in plan)
+    else:
+        selected_adapter = (plan.get("native_section_outer") is True and "native_copy_dispatch" not in plan
+                            if section_outer else plan["native_copy_dispatch"] == mode)
     require(len(roots) == 74 and
             {k: sum(x["kind"] == k for x in roots) for k in ("unit", "example", "benchmark")}
             == {"unit": 54, "example": 18, "benchmark": 2} and
             [(x["kind"], x["name"], x["go"], x["package"]) for x in roots if x["selected"]]
             == [("unit", root, INPUT, EXTERNAL)] and
             plan["schema"] == "go2rust-stock-external-unit/v1" and selected_adapter and
-            plan["native_read_sites"] == (1 if section_read_at else (2 if section_outer else 0)) and
+            plan["native_read_sites"] == (1 if section_read_at or section_seek else (2 if section_outer else 0)) and
             (not section_read_at or plan.get("native_section_read_at_table_rows") == 12) and
             plan["native_write_sites"] == plan["nonmatching_assertion_line"] == 0 and
             sorted(plan["omitted_private_inert_initializers"]) == ["pipeTests", "rSink", "wSink"] and
@@ -174,6 +223,12 @@ def active_chain(frozen, root, cases=CASES):
             require(code == HEADER, "unselected original counterpart is not inert")
             continue
         qualified = f"{suffix}::{ident}::g_{root}"
+        if section_size:
+            assert_original_section_size(code, root, frozen, entry_lines)
+            continue
+        if section_seek:
+            assert_original_section_seek(code, root, frozen[("src", "go_io.rs")])
+            continue
         if section_outer:
             require(code.startswith(HEADER + f"#[test]\nfn g_{root}() {{\n".encode()) and
                     code.count(b"#[test]") == 1 and all(code.count(marker) == 1 for marker in dispatches) and
@@ -231,7 +286,7 @@ def active_chain(frozen, root, cases=CASES):
         require(all(line.startswith((b'#[cfg(test)] #[path=', b'#[cfg(test)] pub(crate) use ')) for line in group_lines),
                 "alternative executable group declaration")
     chain.extend(Path(n) for n in ("src/go_io.rs", "src/go_slice.rs", "src/go_string.rs"))
-    if section_read_at:
+    if section_read_at or section_size:
         chain.append(Path("src/go_records.rs"))
     return tuple(chain), qualified, aliases
 
