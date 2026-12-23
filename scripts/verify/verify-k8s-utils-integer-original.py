@@ -146,8 +146,13 @@ def linked_inputs(frozen):
     assert profile["go_profile"] == "go1.26.3-linux-amd64-v1" and not profile.get("test_only")
     assert "math.Round" in profile["adapters"] and "float64 to int32" in profile["numeric_casts"]
     assert not profile.get("host_trig_not_go_bit_identical")
-    for name, check in GO_LICENSES.items():
-        assert sha(frozen[(name,)]) == check, name
+    # This independently implemented rounding kernel is not copied Go code.
+    # An external-module crate need not emit stock source notices, but never
+    # label a partial or mismatched generated notice pair as authentic.
+    emitted_notices = {(name,) for name in GO_LICENSES} & frozen.keys()
+    assert not emitted_notices or emitted_notices == {(name,) for name in GO_LICENSES}
+    for (name,) in emitted_notices:
+        assert sha(frozen[(name,)]) == GO_LICENSES[name], name
     assert sha(frozen[("src", "go_native_rounding.rs")]) == ROUND
     mapping = {r["go"]: r for r in manifest["files"]}
     assert set(mapping) == {PRODUCTION, TEST} and len(manifest["files"]) == 2
@@ -219,6 +224,15 @@ def qualify(opt):
                 return raw if quiet else (raw, err)
 
             assert run("go-version", ["go", "version"]) == b"go version go1.26.3 linux/amd64\n"
+            goroot = Path(run("go-root", ["go", "env", "GOROOT"]).decode().strip()).resolve(strict=True)
+            for name, check in GO_LICENSES.items():
+                notice = goroot / name.removesuffix("-Go")
+                assert notice.is_file() and notice.resolve(strict=True) == notice
+                assert 0 < notice.stat().st_size < 16 * 1024
+                raw = notice.read_bytes()
+                assert sha(raw) == check, notice.name
+                put(out, "stock-reference-notices/" + name, raw)
+            state["go_reference_notices"] = GO_LICENSES
             revision, tree = run("compiler-revision", ["git", "--no-replace-objects", "rev-parse",
                                  "HEAD", "HEAD^{tree}"], ROOT).decode("ascii").splitlines()
             if os.environ.get("GITHUB_ACTIONS") == "true":
@@ -253,6 +267,7 @@ def qualify(opt):
             assert read_project(archive) == frozen
             record(out, "generated-files.json", {"/".join(k): sha(v) for k, v in frozen.items()})
             required, aliases, run_names = linked_inputs(frozen)
+            state["emitted_go_notice_files"] = sorted(name for name in GO_LICENSES if (name,) in frozen)
             for path in (source, generated, go_cache, mod_cache):
                 shutil.rmtree(path)
 
