@@ -268,7 +268,10 @@ func (e Emitter) stockExternalBufioReadAllBeforeLine(call *ast.CallExpr) string 
 	if line == nil || line.readAll != call {
 		return ""
 	}
-	if !e.c.literalNumericProfile() || e.c.heapClasses == "" {
+	// Use the same forced-local stock driver as the authenticated
+	// external loader; an inherited GOTOOLCHAIN cannot select a
+	// different toolchain during emission.
+	if !literalNumericProfileWithDriver(e.c.stockExternalUnitDriver) || e.c.heapProfileName != heapMode || e.c.heapClasses == "" {
 		e.reject(call, "closed original Bufio ReadAll followed by ReadLine requires the pinned heap profile")
 	}
 	e.c.usesReadAll, e.c.usesReaderIO = true, true
