@@ -350,7 +350,7 @@ func (e Emitter) examplePrintOneString(s *ast.ExprStmt) string {
 // Literal precision goes through the very same parser and typed renderer
 // as the final bytes. A recognized dot alone is not a format permission.
 func (e Emitter) exampleFixedFloatPrecision(f string, at int, t types.Type) (int, bool) {
-	if at >= len(f) || f[at] != '.' {
+	if at >= len(f) || (f[at] != '.' && (f[at] != '0' || at+1 >= len(f) || f[at+1] != '.')) {
 		return at, false
 	}
 	d, issue := readFormatDirective(f, at, false)
