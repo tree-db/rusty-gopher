@@ -417,6 +417,82 @@ func TestPinnedZyedidiaQueueRetainsListOwnerAndCountOrder(t *testing.T) {
 	if eachPlan.render(detached) != "" {
 		t.Fatal("a detached callback cannot borrow the original factory or testing handle")
 	}
+	// Separate genuine future four-root pointer-table proof. Existing
+	// two-root admission must not silently lend its private factories.
+	{
+		pTable,pLayout,pMethods:=loadQueue(queueRaw,queueTests)
+		pProducer,pRoles:=discover(pTable,pLayout,pMethods)
+		var pRead,pEach,pEmpty,pClear *ast.FuncDecl
+		for _,raw:=range pTable.Files[1].Decls {
+			f,_:=raw.(*ast.FuncDecl)
+			if f==nil||!looksLikeGoTest(f.Name.Name,"Test"){continue}
+			switch f.Name.Name {
+			case "TestQueueTryPeek":pRead=f
+			case "TestQueueEach":pEach=f
+			case "TestQueueEmpty":pEmpty=f
+			case "TestQueueClear":pClear=f
+			default:dropTestRootFacts(pTable.Info,f)
+			}
+		}
+		pPair:=prepareRecursiveOuterReadPairBody(pTable,pTable.Files[1],pRead,pProducer,pRoles,family,
+			"crate::actual_queue::g_New_int","crate::actual_queue::ProbeQueue","crate::actual_list::ProbeNode")
+		if pPair==nil {t.Fatal("the existing actual private factories must be prepared first")}
+		pVisit:=prepareRecursiveOuterEachUnit(pTable,pTable.Files[1],pEach,pProducer,pRoles,pPair.seed)
+		pEmptyPlan:=prepareRecursiveOuterPointerTableUnit(pTable,pTable.Files[1],pEmpty,pProducer,pRoles,pPair)
+		pClearPlan:=prepareRecursiveOuterPointerTableUnit(pTable,pTable.Files[1],pClear,pProducer,pRoles,pPair)
+		if pVisit==nil||pEmptyPlan==nil||pClearPlan==nil||closesRecursiveOuterUnitFactoryUses(pTable,pPair,pVisit) {
+			t.Fatal("the new typed original tables cannot inherit the earlier two-root factory census")
+		}
+		if !closesRecursiveOuterUnitFactoryUses(pTable,pPair,pVisit,pEmptyPlan,pClearPlan) {
+			t.Fatal("the complete four-root caller census must bind every real private factory use")
+		}
+		if pEmptyPlan.wantField==nil||pClearPlan.wantField!=nil||len(pEmptyPlan.methods)!=1||
+			len(pClearPlan.methods)!=3||len(pEmptyPlan.diagnostics)!=1||len(pClearPlan.diagnostics)!=2 {
+			t.Fatal("the genuine Empty and Clear operations and observations must remain distinct")
+		}
+		allUses:=map[*ast.Ident]*types.Func{}
+		for id:=range pPair.uses {
+			f,_:=pTable.Info.Uses[id].(*types.Func)
+			allUses[id]=f
+		}
+		if allUses[pVisit.seedUse]!=nil{t.Fatal("duplicate physical callback factory use")}
+		allUses[pVisit.seedUse]=pVisit.seed.function
+		for _,plan:=range []*preparedRecursiveOuterPointerTableUnit{pEmptyPlan,pClearPlan} {
+			if len(plan.rows)!=2||len(plan.factoryUses)!=2||plan.rows[0].label!="empty queue"||
+				plan.rows[1].label!="non-empty queue" {
+				t.Fatal("expected the original eager finite table in evaluation order")
+			}
+			for id,f:=range plan.factoryUses {
+				if allUses[id]!=nil||pTable.Info.Uses[id]!=f{t.Fatal("duplicate or untyped factory use")}
+				allUses[id]=f
+			}
+		}
+		pEmptyFn,pSeedFn:=pTable.Info.Defs[pPair.empty.Name],pTable.Info.Defs[pPair.seeded.Name]
+		if len(allUses)!=7{t.Fatal("expected all seven actual private factory caller sites")}
+		for id,obj:=range pTable.Info.Uses {
+			if (obj==pEmptyFn||obj==pSeedFn)&&allUses[id]!=obj {
+				t.Fatal("an unprepared physical factory use cannot be lent to the table plan")
+			}
+		}
+		tables:=map[*ast.FuncDecl]*preparedRecursiveOuterPointerTableUnit{pEmpty:pEmptyPlan,pClear:pClearPlan}
+		active:=&recursiveIntExample{p:pTable,unit:pPair,eachUnit:pVisit,tableUnits:tables,
+			outer:&recursiveOuterIntExample{producer:pProducer,roles:pRoles}}
+		encoder:=Emitter{c:&Compiler{fs:probeFileSets[pTable],recursiveIntExample:active},p:pTable,
+			test:true,useTestCell:true,testHandles:map[*types.Var]bool{pEmptyPlan.rootHandle:true}}
+		assertRecursiveBodyOrder(t,pEmptyPlan.render(encoder),"let _g_cases = [",
+			"g_emptyQueue()","g_nonEmptyQueue()","for (_g_row_label,_g_row_owner,_g_row_want) in _g_cases",
+			"crate::go_subtest::run(","::g_Empty(_g_row_owner.clone())","g_got != _g_row_want",
+			"_g_child.set(true)","_g_failed.set(true)")
+		encoder.testHandles=map[*types.Var]bool{pClearPlan.rootHandle:true}
+		assertRecursiveBodyOrder(t,pClearPlan.render(encoder),"g_emptyQueue()","g_nonEmptyQueue()",
+			"for (_g_row_label,_g_row_owner) in _g_cases","crate::go_subtest::run(",
+			"::g_Clear(_g_row_owner.clone())","::g_Len(_g_row_owner.clone())","::g_Empty(_g_row_owner.clone())",
+			"g_length != 0i64","g_empty != true","_g_child.set(true)","_g_failed.set(true)")
+		encoder.c=&Compiler{}
+		if pClearPlan.render(encoder)!=""||pEmptyPlan.render(encoder)!="" {
+			t.Fatal("a detached table cannot borrow the earlier private factories or root handle")
+		}
+	}
 	brokenSeed := strings.Replace(queueTests, "q.list.Back = q.list.Front.Next", "q.list.Back = q.list.Front", 1)
 	if brokenSeed == queueTests {
 		t.Fatal("the authored topology-only negative control must change the final Go alias")

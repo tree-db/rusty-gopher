@@ -215,7 +215,7 @@ func (c *Compiler) retainedRecursiveOuterExamples(p *Package, file *ast.File, in
 			if c.unitExamplesSelection {
 				switch {
 				case c.testRoots[f]:
-					if len(q.units) == 2 {
+					if len(q.units) == 4 {
 						return nil
 					}
 					q.units = append(q.units, d)
@@ -410,7 +410,7 @@ func (c *Compiler) prepareRecursiveOuterIntExample() *recursiveIntExample {
 			q.outer = q.outerRoots[q.root]
 			if c.unitExamplesSelection {
 				group := "crate::" + packageName(p.ImportPath) + "::"
-				var eachRoot *ast.FuncDecl
+				var otherRoots []*ast.FuncDecl
 				for _, unit := range inventory.units {
 					candidate := prepareRecursiveOuterReadPairBody(p, test, unit, ownerPlan, roles, family,
 						group+name(roles.ctor.Name.Name)+"_int", group+outerLayout.symbol, ns+family.nodeSymbol)
@@ -420,22 +420,33 @@ func (c *Compiler) prepareRecursiveOuterIntExample() *recursiveIntExample {
 						}
 						q.unit = candidate
 					} else {
-						if eachRoot != nil {
-							return nil
-						}
-						eachRoot = unit
+						otherRoots = append(otherRoots, unit)
 					}
 				}
 				if q.unit == nil || len(inventory.helpers) != 2 {
 					return nil
 				}
-				if eachRoot != nil {
-					q.eachUnit = prepareRecursiveOuterEachUnit(p, test, eachRoot, ownerPlan, roles, q.unit.seed)
-					if q.eachUnit == nil {
+				var tables []*preparedRecursiveOuterPointerTableUnit
+				q.tableUnits = make(map[*ast.FuncDecl]*preparedRecursiveOuterPointerTableUnit)
+				for _, unit := range otherRoots {
+					if entry := prepareRecursiveOuterEachUnit(p, test, unit, ownerPlan, roles, q.unit.seed); entry != nil {
+						if q.eachUnit != nil {
+							return nil
+						}
+						q.eachUnit = entry
+						continue
+					}
+					if len(tables) == 2 {
 						return nil
 					}
+					entry := prepareRecursiveOuterPointerTableUnit(p, test, unit, ownerPlan, roles, q.unit)
+					if entry == nil {
+						return nil
+					}
+					q.tableUnits[unit] = entry
+					tables = append(tables, entry)
 				}
-				if !closesRecursiveOuterUnitFactoryUses(p, q.unit, q.eachUnit) {
+				if !closesRecursiveOuterUnitFactoryUses(p, q.unit, q.eachUnit, tables...) {
 					return nil
 				}
 				for _, f := range inventory.helpers {
