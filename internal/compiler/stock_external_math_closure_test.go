@@ -1,0 +1,104 @@
+package compiler
+
+import (
+	"go/ast"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"strings"
+	"testing"
+)
+
+func TestStockExternalMathRetainsActualTableOwnersAndNoOtherEffects(t *testing.T) {
+	const original = `package math_test
+import (
+	. "math"
+	"testing"
+)
+var bases = [][2]float64{{1, 2}, {Copysign(0,-1), 3}, {Nextafter(1, 2), Inf(-1)}}
+var expected = []float64{1, Copysign(0,-1), NaN()}
+var unused = append(expected, 3)
+var unusedItem = Pow
+func alike(x, y float64) bool {
+	switch {
+	case IsNaN(x) && IsNaN(y):
+		return true
+	case x == y:
+		return Signbit(x) == Signbit(y)
+	}
+	return false
+}
+func TestRoot(t *testing.T) {
+	for i:=0; i<len(bases); i++ {
+		if got:=Pow(bases[i][0], bases[i][1]); !alike(got, expected[i]) {
+			t.Errorf("got %g, want %g",got,expected[i])
+		}
+	}
+}
+`
+	check := func(t *testing.T, source string, positive bool) {
+		t.Helper()
+		fs := token.NewFileSet()
+		file, err := parser.ParseFile(fs, "all_test.go", source, parser.ParseComments|parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info := &types.Info{
+			Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{},
+			Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{},
+			Implicits: map[ast.Node]types.Object{},
+		}
+		id := "math_test [math.test]"
+		pkg, err := (&types.Config{Importer: importer.Default(), Sizes: types.SizesFor("gc", "amd64")}).Check(id, fs, []*ast.File{file}, info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := &Package{GoPackage: GoPackage{ForTest:"math", ImportPath:id}, Type: pkg, Info: info, Files: []*ast.File{file}}
+		var stock *types.Package
+		for _, dep := range pkg.Imports() {
+			if dep.Path() == "math" {
+				stock = dep
+			}
+		}
+		var root *ast.FuncDecl
+		for _, decl := range file.Decls {
+			if d, ok := decl.(*ast.FuncDecl); ok && d.Name.Name == "TestRoot" {
+				root = d
+			}
+		}
+		c := &Compiler{fs: fs, pkgs: map[string]*Package{id: p}}
+		ready, err := c.planStockExternalMath(p, stock, root)
+		if !positive {
+			if err == nil || ready != nil {
+				t.Fatal("unsupported source crossed the original typed-unit boundary")
+			}
+			return
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(ready.functions) != 2 || len(ready.tables) != 2 || len(ready.order) != 2 ||
+			len(ready.powers) != 1 || len(ready.signbits) != 2 || len(ready.indexes) != 4 || len(ready.lengths) != 1 {
+			t.Fatalf("wrong selected graph sizes: functions=%d tables=%d order=%d power=%d sign=%d read=%d len=%d",
+				len(ready.functions),len(ready.tables),len(ready.order),len(ready.powers),len(ready.signbits),len(ready.indexes),len(ready.lengths))
+		}
+		if ready.order[0].variable.Name() != "bases" || ready.order[1].variable.Name() != "expected" {
+			t.Fatal("retained table initialization did not use Go's checked order")
+		}
+	}
+	check(t, original, true)
+	for _, change := range []struct {
+		name, before, after string
+	}{
+		{"write", "for i:=0;", "bases[0][0]=5; for i:=0;"},
+		{"row-alias", "for i:=0;", "_=bases[0][:]; for i:=0;"},
+		{"unproved-sign", "return false", "return Signbit(x)"},
+		{"fallthrough", "return true", "fallthrough"},
+		{"eager-external-call", "var unusedItem = Pow", "var unusedItem = hidden()\nfunc hidden() int { return 1 }"},
+	} {
+		t.Run(change.name, func(t *testing.T) {
+			check(t, strings.Replace(original, change.before, change.after, 1), false)
+		})
+	}
+}
