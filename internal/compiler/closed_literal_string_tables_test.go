@@ -324,8 +324,12 @@ func lookup() string { return scan(rows) }
 	div:=ast.Unparen(key.X).(*ast.BinaryExpr)
 	// Vary only checked facts to exercise the conservative compiler
 	// guard. The positive source bytes and its denominator never change.
+	saved:=make(map[ast.Expr]types.TypeAndValue)
 	for _,x:=range []ast.Expr{key.X,div,div.Y} {
 		tv:=p.Info.Types[x]
+		if _,seen:=saved[x]; !seen {
+			saved[x]=tv
+		}
 		tv.Value=nil
 		p.Info.Types[x]=tv
 	}
@@ -341,8 +345,17 @@ func lookup() string { return scan(rows) }
 		t.Fatalf("actual formal read did not report its scoped sibling fence: %v",failure)
 	}
 	e.skipPanicOrder=true
+	// Verify the hook itself honors the inherited skip with the same
+	// synthetic facts; do not present stripped literals to Rust emission.
+	if code:=e.closedLiteralStringIndex(read); code!="" {
+		t.Fatalf("the inherited skip policy changed the formal hook: %q",code)
+	}
+	for x, tv:=range saved {
+		p.Info.Types[x]=tv
+	}
+	e.skipPanicOrder=false
 	if code:=e.eval(read,types.Typ[types.String]); !strings.Contains(code,".get(") {
-		t.Fatalf("the inherited skip policy altered the ordinary read: %q",code)
+		t.Fatalf("restored checked facts did not retain the ordinary read: %q",code)
 	}
 }
 
