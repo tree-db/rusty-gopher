@@ -97,6 +97,12 @@ func (c *Compiler) recordFloatProfile() {
 		}
 	}
 
+	for _, op := range []string{"sinh", "cosh", "tanh"} {
+		if name := nativeStockHyperbolicName(op); c.exactFloatMath[name] {
+			adapters = append(adapters, "math."+name+" (pinned Go kernel with startup-selected Exp)")
+		}
+	}
+
 	var hostTrig []string
 	for _, name := range []string{"Asin", "Atan", "Cos", "Sin", "Tan"} {
 		if c.exactFloatMath[name] {
