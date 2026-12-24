@@ -155,6 +155,16 @@ without admitting coroutine operations. Selected `strings.SplitSeq`
 returns the actual shared stateful push callable (not an eager split),
 and selected `slices.Collect` samples the actual synchronous iterator
 with per-yield append under the existing explicit Go heap-growth profile.
+Under the ordinary profile, an independently authenticated whole-use
+receipt can admit a Collect result only when its capacity and spare
+backing tail are not observable. The proof follows same-element private
+slice headers, nil/length and length-bounded element access, range and
+separately proved terminal aggregate formatting. It rejects capacity
+queries, reslicing, append, address/escape and unknown observers. The
+existing growth algorithm then uses authenticated selected target table
+data as one valid capacity policy; this does not predict the native Go
+compiler's default stack/heap capacity. The explicit heap profile and
+its capacity-sensitive use remain unchanged.
 Selected canonical `slices.SortFunc` uses the pinned Go comparator-driven
 sorting algorithm on the actual live slice backing and samples operands
 for each real comparator invocation before swapping actual elements. Its

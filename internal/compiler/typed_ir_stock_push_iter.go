@@ -29,7 +29,8 @@ type typedIRPushIterSite struct {
     kind typedIRPushIterKind
     owner *types.Package
     elem,signature IRTypeID
-    grow string // same actual qualified Go heap capacity expression
+    grow string // existing heap implementation; exact-cap or proved capacity-blind mode
+    capacity *typedIRCollectCapacityPlan // nonnil only for default capacity-blind mode
 }
 type typedIRPushIterSource struct {
     owner *types.Package
@@ -118,6 +119,7 @@ func(s *preparedTypedIRStock) pushIterSite(f *IRFunction,block IRBlockID,index i
         !typedIRStockBoundSignatureMatches(instance.Signature,sig){return fail("different actual callable signature")}
     var elem types.Type
     var grow string
+    var capacity *typedIRCollectCapacityPlan
     switch kind{
     case typedIRPushSplitSeq:
         if typedIRParamLen(origin.TypeParams())!=0||len(instance.Args)!=0||sig.Params().Len()!=2||
@@ -136,9 +138,6 @@ func(s *preparedTypedIRStock) pushIterSite(f *IRFunction,block IRBlockID,index i
         // selecting by the Rust representation or a matching signature.
         actual,err:=types.Instantiate(types.NewContext(),origin,[]types.Type{elem},true);if err!=nil{return nil,err}
         if !types.Identical(actual,sig){return fail("different checked Collect instantiation")}
-        if p.Compiler==nil||p.IntBits!=64||p.Compiler.heapClasses==""{return fail("Collect requires authenticated Go target heap-growth profile")}
-        layout,ok:=concreteGoMemoryLayout(elem,types.SizesFor("gc","amd64"));if !ok{return fail("unresolved actual Collect element layout")}
-        grow=fmt.Sprintf("|old, new_len| crate::go_memory::qualified_heap_capacity(old, new_len, %d, %t, &[%s])",layout.Width,layout.Scan,p.Compiler.heapClasses)
     default:return fail("unsupported actual operation")
     }
     if len(i.Inputs)!=sig.Params().Len(){return fail("actual argument arity")}
@@ -155,10 +154,23 @@ func(s *preparedTypedIRStock) pushIterSite(f *IRFunction,block IRBlockID,index i
     if source==nil||source.Type==nil{return fail("missing actual source use")}
     direct:=false;for _,dep:=range source.Type.Imports(){if dep==fn.Pkg(){direct=true;break}}
     if !direct{return fail("missing actual direct stock import")}
+    if kind==typedIRPushCollect{
+        if p.Compiler==nil||p.IntBits!=64{return fail("Collect requires authenticated Go target growth")}
+        layout,ok:=concreteGoMemoryLayout(elem,types.SizesFor("gc","amd64"));if !ok{return fail("unresolved actual Collect element layout")}
+        classes:=p.Compiler.heapClasses
+        if classes==""{
+            // Default Go may use a stack-backed append strategy even
+            // through inlined iterator calls. Prove capacity and spare
+            // tail unobservable instead of claiming native default cap.
+            capacity,classes,err=s.collectCapacityPlan(f,block,index,i)
+            if err!=nil{return fail("Collect requires authenticated Go target heap-growth profile or capacity-blind use: "+err.Error())}
+        }
+        grow=fmt.Sprintf("|old, new_len| crate::go_memory::qualified_heap_capacity(old, new_len, %d, %t, &[%s])",layout.Width,layout.Scan,classes)
+    }
     // Retain the exact actual instruction and all evaluated operands.
     original:=i;original.Inputs=append([]IRValueID(nil),i.Inputs...);original.Results=append([]IRValueID(nil),i.Results...)
     return &typedIRPushIterSite{function:f,block:block,index:index,original:original,kind:kind,owner:fn.Pkg(),
-        elem:elemID,signature:sym.Type,grow:grow},nil
+        elem:elemID,signature:sym.Type,grow:grow,capacity:capacity},nil
 }
 
 func prepareTypedIRPushIter(s *preparedTypedIRStock)(*preparedTypedIRPushIter,error){
@@ -238,7 +250,7 @@ func(p *preparedTypedIRPushIter) revalidate(s *preparedTypedIRStock)error{
     for j,site:=range p.sites{
         x:=next.sites[j]
         if x.function!=site.function||x.block!=site.block||x.index!=site.index||x.kind!=site.kind||x.owner!=site.owner||
-            x.elem!=site.elem||x.signature!=site.signature||x.grow!=site.grow||!typedIRSamePushCall(x.original,site.original){
+            x.elem!=site.elem||x.signature!=site.signature||x.grow!=site.grow||!site.capacity.same(x.capacity)||!typedIRSamePushCall(x.original,site.original){
             return fmt.Errorf("different final checked push iterator site")
         }
     }
@@ -261,7 +273,7 @@ func(p *preparedTypedIRPushIter) instruction(e irRustEmitter,i IRInstr)(string,b
     }
     if plan==nil{return "",true,irUnsupported(i.Span,"missing prepared push iterator site")}
     now,err:=p.stock.pushIterSite(e.fn,plan.block,plan.index,i,p.iter);if err!=nil{return "",true,err}
-    if now==nil||now.kind!=plan.kind||now.owner!=plan.owner||now.elem!=plan.elem||now.signature!=plan.signature||now.grow!=plan.grow{
+    if now==nil||now.kind!=plan.kind||now.owner!=plan.owner||now.elem!=plan.elem||now.signature!=plan.signature||now.grow!=plan.grow||!plan.capacity.same(now.capacity){
         return "",true,irUnsupported(i.Span,"different final push iterator operation")
     }
     var expression string
