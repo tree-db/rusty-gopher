@@ -5,11 +5,17 @@ on:
       - '.github/workflows/typed-ir-manual-maintenance.yml'
       - 'internal/compiler/**'
       - 'scripts/verify/qualify-typed-ir-manual-regeneration.py'
+      - 'scripts/verify/qualify-typed-ir-manual-initializer-maintenance.py'
+      - 'scripts/verify/qualify-typed-ir-manual-same-file-regeneration.py'
+      - 'scripts/verify/qualify-typed-ir-manual-cross-compiler-upgrade.py'
       - 'testdata/typed_ir/manual_regeneration_lifecycle_fixture/**'
+      - 'testdata/typed_ir/manual_same_file_regeneration_fixture/**'
+      - 'testdata/typed_ir/manual_initializer_maintenance_fixture/**'
       - 'docs/typed-ir-manual-maintenance.md'
 
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: typed-ir-manual-maintenance-${{ github.event.pull_request.number }}
   cancel-in-progress: false
@@ -17,9 +23,9 @@ concurrency:
 jobs:
   maintenance:
     name: Optional / ordinary typed-IR manual maintenance and promotion
-    if: ${{ github.head_ref == 'generic/typed-ir-manual-maintenance' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ (github.head_ref == 'generic/typed-ir-manual-maintenance' || github.head_ref == 'generic/manual-maintenance-v2-v3') && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     env:
       GOTOOLCHAIN: local
       GOENV: 'off'
@@ -54,10 +60,60 @@ jobs:
           set -euo pipefail
           tmp="$(realpath "$RUNNER_TEMP")"
           proof="$tmp/typed-ir-manual-maintenance-proof"
-          python3 -IB scripts/verify/qualify-typed-ir-manual-regeneration.py \
+          qualifier=scripts/verify/qualify-typed-ir-manual-regeneration.py
+          if [[ "$GITHUB_HEAD_REF" == generic/manual-maintenance-v2-v3 ]]; then
+            qualifier=scripts/verify/qualify-typed-ir-manual-initializer-maintenance.py
+            printf '%s  %s\n' 'b1d0296a5ff6b597affa370889ead84391951217bac08e28462795b951e8494d' "$qualifier" \
+              'd258fd228dc6389243034820f0fa6fbe6172459b03f812b1985f5c11edb8b54a' scripts/verify/verify-typed-ir-manual-initializer.py | sha256sum --strict --check
+          fi
+          python3 -IB "$qualifier" \
             --repository "$(realpath "$GITHUB_WORKSPACE")" \
             --compiler "$tmp/manual-maintenance-compiler" \
             --out "$proof"
+          test -f "$proof/RESULT.json"
+      - name: Qualify independent individual hand functions in the same original Go file
+        if: ${{ github.head_ref == 'generic/manual-maintenance-v2-v3' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          proof="$tmp/typed-ir-manual-same-file-proof"
+          printf '%s  %s\n' 'cdba15229f79884be4720bff68a7e15877d409d443fa0599d92fdb98f58b475a' scripts/verify/qualify-typed-ir-manual-same-file-regeneration.py | sha256sum --strict --check
+          python3 -IB scripts/verify/qualify-typed-ir-manual-same-file-regeneration.py \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" --compiler "$tmp/manual-maintenance-compiler" --out "$proof"
+          test -f "$proof/RESULT.json"
+      - name: Reuse exact earlier active v1 generation and actual native oracle
+        if: ${{ github.head_ref == 'generic/manual-maintenance-v2-v3' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          file="$tmp/prior-manual-v1-actual-lifecycle.zip"
+          partial="$file.partial"
+          test ! -e "$file"
+          test ! -e "$partial"
+          curl --fail --silent --show-error --proto '=https' --proto-redir '=https' \
+            --noproxy '*' --location --max-redirs 1 --retry 0 --max-time 180 --max-filesize 28895690 \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' \
+            --header 'X-GitHub-Api-Version: 2022-11-28' \
+            --output "$partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17789492877/zip"
+          test "$(wc -c < "$partial")" = "28895690"
+          printf '%s  %s\n' '88704a2090eca7bfa1f9a3ed88572854d111b469ff6880ba31bce0a0c7888df5' "$partial" | sha256sum --check --strict
+          mv -- "$partial" "$file"
+      - name: Qualify existing explicit function override across two actual compiler versions
+        if: ${{ github.head_ref == 'generic/manual-maintenance-v2-v3' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          proof="$tmp/typed-ir-manual-upgrade-proof"
+          printf '%s  %s\n' '10caac0bda9b2dca3b7a22d044f1e11f97ef71a69203aa9a6398d7c936bd769c' scripts/verify/qualify-typed-ir-manual-cross-compiler-upgrade.py | sha256sum --strict --check
+          python3 -IB scripts/verify/qualify-typed-ir-manual-cross-compiler-upgrade.py \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" --compiler "$tmp/manual-maintenance-compiler" \
+            --prior-artifact "$tmp/prior-manual-v1-actual-lifecycle.zip" --out "$proof"
           test -f "$proof/RESULT.json"
       - name: Retain actual source, ownership, native and Rust proof
         if: always()
@@ -79,3 +135,31 @@ jobs:
             ${{ runner.temp }}/typed-ir-manual-maintenance-proof/target-*/debug/go2rust-output
             ${{ runner.temp }}/typed-ir-manual-maintenance-proof/target-*/release/go2rust-output
             ${{ runner.temp }}/typed-ir-manual-maintenance-proof/frozen-inputs-after-translation/consumer/**
+            ${{ runner.temp }}/typed-ir-manual-maintenance-proof/round-*/**
+            ${{ runner.temp }}/typed-ir-manual-same-file-proof/*.json
+            ${{ runner.temp }}/typed-ir-manual-same-file-proof/*.stdout
+            ${{ runner.temp }}/typed-ir-manual-same-file-proof/*.stderr
+            ${{ runner.temp }}/typed-ir-manual-same-file-proof/*.d
+            ${{ runner.temp }}/typed-ir-manual-same-file-proof/native-*
+            ${{ runner.temp }}/typed-ir-manual-same-file-proof/generated-*/**
+            ${{ runner.temp }}/typed-ir-manual-same-file-proof/final-detached-inputs/consumer/**
+            ${{ runner.temp }}/typed-ir-manual-same-file-proof/target-*/debug/go2rust-output
+            ${{ runner.temp }}/typed-ir-manual-same-file-proof/target-*/release/go2rust-output
+            ${{ runner.temp }}/typed-ir-manual-upgrade-proof/*.json
+            ${{ runner.temp }}/typed-ir-manual-upgrade-proof/*.stdout
+            ${{ runner.temp }}/typed-ir-manual-upgrade-proof/*.stderr
+            ${{ runner.temp }}/typed-ir-manual-upgrade-proof/*.d
+            ${{ runner.temp }}/typed-ir-manual-upgrade-proof/previous-active/**
+            ${{ runner.temp }}/typed-ir-manual-upgrade-proof/generated-upgrade/**
+            ${{ runner.temp }}/typed-ir-manual-upgrade-proof/detached-consumer/**
+            ${{ runner.temp }}/typed-ir-manual-upgrade-proof/target-*/debug/go2rust-output
+            ${{ runner.temp }}/typed-ir-manual-upgrade-proof/target-*/release/go2rust-output
+      - name: Retain coextensive exact earlier v1 input for actual compiler upgrade
+        if: ${{ always() && github.head_ref == 'generic/manual-maintenance-v2-v3' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-manual-upgrade-exact-prior-input
+          retention-days: 14
+          if-no-files-found: warn
+          compression-level: 0
+          path: ${{ runner.temp }}/prior-manual-v1-actual-lifecycle.zip

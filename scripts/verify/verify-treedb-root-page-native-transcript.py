@@ -120,65 +120,95 @@ def authenticate_node_source(node_sources):
             "different original pageTypeMask physical name anchor")
     end=node.index(b"\n",MASK_OFFSET)
     mask_line=node[MASK_OFFSET:end].split(b"//",1)[0].strip()
-    match=re.fullmatch(rb"pageTypeMask[ \t]*(?:uint16[ \t]*)?=[ \t]*(0[xX][0-9A-Fa-f_]+|0[bB][01_]+|0[oO][0-7_]+|[0-9_]+)",mask_line)
-    require(match is not None,"unproved original Node pageTypeMask constant expression")
-    literal=match.group(1).replace(b"_",b"").decode("ascii")
-    lower=literal.lower()
-    if lower.startswith(("0x","0o","0b")):
-        mask=int(lower,0)
-    elif len(lower)>1 and lower.startswith("0"):
-        mask=int(lower,8)  # original Go legacy-octal literal syntax
-    else:
-        mask=int(lower,10)
-    require(0<mask<=0xffff and mask&3==3 and mask&4==4,
-            "different original Node page type mask")
-    # Verify the selected original u16 helper implements little-endian
-    # bytes, or the exact native scalar load on the pinned amd64 LE
-    # profile. Unknown syntax/branches are not assumed equivalent.
+    # Actual first source preflight measured a typed named bit expression,
+    # not a literal. Authenticate the complete original const group and
+    # resolve its bounded uint16 literal/OR/complement dependency chain.
+    # Unknown operators, identifiers, types or forward/cyclic bindings
+    # still refuse. No guessed numeric mask or arbitrary evaluation.
+    group=node[598:2080]
+    group_sha=sha(group)
+    require(group_sha=="6cc8d8afa17bffc29ff4104ffa694781882697645d96f8c722cefd56fe220769",
+            "different actual original Node const group")
+    declarations={}
+    for line in group.splitlines():
+        line=line.split(b"//",1)[0].strip()
+        if line in (b"",b"const (",b")"):
+            continue
+        match=re.fullmatch(rb"([A-Za-z_][A-Za-z_0-9]*)(?:[ \t]+(uint16))?[ \t]*=[ \t]*(.+)",line)
+        require(match is not None,"unproved original Node const declaration")
+        name,typ,expr=match.groups()
+        require(name not in declarations,"duplicate original Node const declaration")
+        declarations[name]=(typ,expr.strip(),len(declarations))
+    known={}
+    def uint16_constant(name):
+        if name in known:
+            return known[name]
+        require(name in declarations,"unbound actual original Node flag constant")
+        typ,expr,ordinal=declarations[name]
+        def prior(identifier):
+            require(identifier in declarations and declarations[identifier][2]<ordinal,
+                    "unproved original Node flag const dependency order")
+            return uint16_constant(identifier)
+        literal=re.fullmatch(rb"0[xX][0-9A-Fa-f_]+|0[bB][01_]+|0[oO][0-7_]+|[0-9_]+",expr)
+        if literal:
+            require(typ==b"uint16","unproved actual original typed flag literal")
+            lower=expr.replace(b"_",b"").decode("ascii").lower()
+            if lower.startswith(("0x","0o","0b")):
+                value=int(lower,0)
+            elif len(lower)>1 and lower.startswith("0"):
+                value=int(lower,8)
+            else:
+                value=int(lower,10)
+        elif re.fullmatch(rb"\^[ \t]*[A-Za-z_][A-Za-z_0-9]*",expr):
+            require(typ in (None,b"uint16"),"different actual typed flag complement")
+            value=prior(expr[1:].strip())^0xffff
+        elif re.fullmatch(rb"[A-Za-z_][A-Za-z_0-9]*(?:[ \t]*\|[ \t]*[A-Za-z_][A-Za-z_0-9]*)+",expr):
+            require(typ in (None,b"uint16"),"different actual typed flag union")
+            value=0
+            for identifier in expr.split(b"|"):
+                value|=prior(identifier.strip())
+        else:
+            raise ValueError("unproved actual original Node uint16 flag constant expression: "+name.decode("ascii"))
+        require(0<=value<=0xffff,"different actual original uint16 flag width")
+        known[name]=value
+        return value
+    require(re.fullmatch(rb"pageTypeMask[ \t]*=[ \t]*\^nodeFlagMask",mask_line) is not None
+            and declarations.get(b"NodeHeaderSize",(None,None,None))[1]==b"page.PageHeaderSize",
+            "different actual original Node mask/header source binding")
+    mask=uint16_constant(b"pageTypeMask")
+    require(known.get(b"leafNodeFlagMask")==0xf440 and known.get(b"internalNodeFlagMask")==0x0b80
+            and known.get(b"nodeFlagMask")==0xffc0 and mask==0x003f
+            and mask&3==3 and mask&4==4,"different independently measured original Node typed flag expression")
+    flags=[{"name":name.decode("ascii"),"value":known[name],"type":"uint16",
+            "expression_sha256":sha(declarations[name][1])}
+           for name in declarations if name in known]
+    # Exact newly retained actual original helper and cached type
+    # source spans; they are not guessed direct-expression spellings.
     field_decl,field_body=function_region(node,U16_OFFSET,b"getUint16At")
-    form=re.fullmatch(rb"func[ \t]+getUint16At\([ \t]*([A-Za-z_][A-Za-z_0-9]*)[ \t]+\[\]byte[ \t]*,[ \t]*([A-Za-z_][A-Za-z_0-9]*)[ \t]+int[ \t]*\)[ \t]*uint16[ \t]*\{.*\}",
-                      field_decl,re.S)
-    require(form is not None,"different original Node u16 helper signature")
-    data,off=form.groups()
-    compact=source_compact(field_body)
-    b0=data+b"["+off+b"]"
-    b1=data+b"["+off+b"+1]"
-    le_forms={
-        b"returnbinary.LittleEndian.Uint16("+data+b"["+off+b":])",
-        b"returnbinary.LittleEndian.Uint16("+data+b"["+off+b":"+off+b"+2])",
-        b"returnuint16("+b0+b")|uint16("+b1+b")<<8",
-        b"returnuint16("+b1+b")<<8|uint16("+b0+b")",
-    }
-    native_forms={b"return*(*uint16)(unsafe.Pointer(&"+b0+b"))"}
-    # A checked byte-bound hint has no observable action for the fixed
-    # complete 4096-byte input, so the identical returned expression is
-    # still independently checked, not broadly interpreted.
-    hint=b"_="+b1
-    if compact.startswith(hint):
-        compact=compact[len(hint):]
-        if compact.startswith(b";"):
-            compact=compact[1:]
-    require(compact in le_forms or compact in native_forms,
-            "unproved exact original Node u16 byte-order helper")
+    field_raw=node[2157:2263]
+    require(field_decl+b"\n"==field_raw
+            and sha(field_raw)=="f76d55fdcc370f3b33884acbbf49b84e2f275cf7efc2824f50967a84573c0009"
+            and source_compact(field_body)==b"_=b[off+1]returnuint16(b[off])|uint16(b[off+1])<<8"
+            and source_compact(field_decl).startswith(b"funcgetUint16At(b[]byte,offint)uint16{"),
+            "different actual original Node u16 byte-order helper")
     view_decl,view_body=function_region(node,VIEW_OFFSET,b"NewNodeView")
+    view_raw=node[4625:4849]
     view=source_compact(view_body)
-    expression=b"page.PageType(getUint16At(data,12)&pageTypeMask)"
-    require(view.count(expression)==1,"different original NodeView checked type expression")
-    accessor=re.findall(rb"func[ \t]*\([ \t]*([A-Za-z_][A-Za-z_0-9]*)[ \t]+\*?Node[ \t]*\)[ \t]*Type\(\)[ \t]*page\.PageType[ \t]*\{[ \t\r\n]*return[ \t]+([A-Za-z_][A-Za-z_0-9]*)\.([A-Za-z_][A-Za-z_0-9]*)[ \t\r\n]*\}",node)
-    require(len(accessor)==1 and accessor[0][0]==accessor[0][1],
-            "different original Node cached type accessor")
-    field=accessor[0][2]
-    assigned=re.search(rb"([A-Za-z_][A-Za-z_0-9]*)\s*=\s*"+re.escape(expression),view)
-    require((field+b"="+expression in view) or
-            (assigned is not None and field+b":"+assigned.group(1) in view),
-            "unproved original NodeView cached type field assignment")
+    require(view_decl+b"\n"==view_raw
+            and sha(view_raw)=="373c7e65a4ef2aa61b84264a806a1de3d825622b5f3975034762c829fd1bf252"
+            and view==b"n:=Node{data:data}iflen(data)>=NodeHeaderSize{flags:=getUint16At(data,12)n.ptype=page.PageType(flags&pageTypeMask)n.count=getUint16At(data,14)}returnn",
+            "different actual original NodeView cached flags/type expression")
+    accessor=node[6934:6990]
+    require(sha(accessor)=="6b5d87b2cde01cc01023b67577ddfd45e434728766ddae1e64773998ec25608c"
+            and source_compact(accessor)==b"func(n*Node)Type()page.PageType{returnn.ptype}",
+            "different actual original Node cached type accessor")
     return {"actual_selected_node_source_count":len(NODE_SOURCES),
             "node_go_sha256":sha(node),"mask_constant_offset":MASK_OFFSET,
-            "mask_constant_sha256":sha(mask_line),"page_type_mask":mask,
-            "u16_helper_sha256":sha(field_decl),
-            "u16_mode":"little_endian_source" if compact in le_forms else "native_le_pinned_amd64",
-            "new_node_view_sha256":sha(view_decl),"type_cached_field":field.decode("ascii"),
-            "type_byte_offset":12}
+            "mask_constant_sha256":sha(mask_line),"const_group_sha256":group_sha,
+            "typed_flag_constants":flags,"page_type_mask":mask,
+            "u16_helper_sha256":sha(field_raw),"u16_mode":"little_endian_source",
+            "new_node_view_sha256":sha(view_raw),"type_accessor_sha256":sha(accessor),
+            "type_cached_field":"ptype","type_byte_offset":12}
 
 
 def prior_records(index, observation):

@@ -64,8 +64,8 @@ jobs:
             'a61b78f2816a5e7e01554df47ab2a85a79f26cb7d8ef12a9652d581e5ecd88a4' testdata/typed_ir/treedb_page_wire_native/native-init-metadata/main.go \
             '93010f77d64e737dc07c3863e9f2cadb8f351f53efeff50ccb9ca3e8901209b0' scripts/verify/restore-treedb-root-record-rust-source-custody.py \
             'ac1de487bbd9fda2060e925237d28f48f5d8caab4f8e6ef9c4b754f27c8e06d4' scripts/verify/capsule-native-candidate-inventory/main.go \
-            '408d39cc8c036645fdc7e34042fb676b3f6f0e57356627e1479fd1c902fc0653' scripts/verify/capture-treedb-root-page-native-baseline.py \
-            '6750a9175b16c49a2d7d7e01ba82845ae12b64b6cc2b78ba679dff54292426a9' scripts/verify/verify-treedb-root-page-native-transcript.py \
+            '7866691d972f8cdb03739faa04a1ac8abbe36a1f140fae8feaa38ba4d9e9dfff' scripts/verify/capture-treedb-root-page-native-baseline.py \
+            'aaa9ab72d4b14f83f11d3383077cc2725914a2bdbb0fbf3f1beba6e37865a738' scripts/verify/verify-treedb-root-page-native-transcript.py \
             '7c1c334b3b639b5fe10fcb335d4d4600f7b43ed3329e28deaf48182a6df52b5b' testdata/typed_ir/treedb_page_root_page_native/readonly/zz_go2rust_root_page_probe.go \
             'ac00d3a723d522147ce623975431aef33d9f915709d219c6548c96a3d0cc85f2' testdata/typed_ir/treedb_page_root_page_native/cmd/page_root_page_probe/main.go | sha256sum --check --strict
       - name: Restore only authenticated retained original source and frozen inputs

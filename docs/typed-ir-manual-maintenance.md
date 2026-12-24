@@ -29,8 +29,9 @@ copies of your hand code. Keep Cargo's target directory separate from these
 directories so a later ownership comparison sees precisely the generated
 source tree.
 
-The current maintenance scope uses the existing ordinary v1 local function
-adapter ABI and the pinned effective Go 1.26.3 Linux/amd64 (v1) profile:
+Maintenance supports existing ordinary v1 local function bodies and report/
+regeneration for the existing v2/v3 local initializer and source-disposition
+contracts. It uses the pinned effective Go 1.26.3 Linux/amd64 (v1) profile:
 CGO disabled, no experiments, Go flags, GODEBUG or cache program, non-FIPS,
 and cache-only module resolution. The actual metadata command uses the same
 frozen effective profile. A manifest explicitly identifies a receiverless, nongeneric
@@ -39,9 +40,21 @@ Rust file and SHA-256, and each checked argument's mode. The Rust file is
 relative to the manifest directory. The normal typed verifier and Rust
 function-pointer ABI wrapper remain authoritative. Results are owned values;
 the existing `readonly_visible_bytes` input exposes only the sampled visible
-read-only byte range. Other Go features, including manual initializers and
-external dependency capsules, have their existing separate routes; this
-first maintenance mode does not expand their ABI.
+read-only byte range. Existing manually owned initializer values retain their actual original
+checked variable, owned result ABI, and current InitOrder position and
+generated physical Store proof. An earlier unrelated initializer may change
+that position without changing its logical identity or value contract.
+The v2 report also records a versioned checked semantic witness for each
+manual initializer, including actual checked expression types and constant
+values. Changes in those semantics stale the contract even when the local
+initializer text and outward result ABI are unchanged. Historical initializer
+reports with no such witness are readable, but cannot be used for automatic
+regeneration; establish an explicitly reviewed new baseline first.
+Explicitly omitted v3 source declarations remain omitted, not generated.
+Maintenance reports fixed dependency capsules only with their existing
+complete explicit native/source/effect/provider authority; it does not
+grant a new operation, change an omission, or authorize an external manual
+provider. This mode does not extend the existing manual ABI.
 
     go2rust translate --backend typed-ir --source app --package . \
       --tests omit --postprocess none --manual-adapters manual/adapters.json \
@@ -56,8 +69,11 @@ The command reports current manually owned and generated bodies and emits:
   checked entry package and selected source identity, and actual generated/manual
   body ownership. Previous generation comparison requires the same checked
   entry package, even when another command shares its manual declarations.
-  Stable contract rows cover the supported ordinary v1 ABI; other generated
-  bodies are counted without claiming an adapter ABI.
+  Stable function contract rows cover the supported ordinary v1 ABI; other
+  generated body owners are counted without claiming an adapter ABI. Report
+  schema v2 separately describes actual manually owned initializer values
+  and mixed initializer owners, explicitly omitted source declarations when
+  present, and the existing fixed dependency capsule context if selected.
 - `go2rust-generated-ownership.json`: complete generated file inventory and
   actual provenance of Go file counterparts, generated wrappers and copied
   manual snapshots. The user's original Rust remains separate and is never
@@ -99,9 +115,13 @@ always rerun the relevant tests.
 
 ## Check whether a hand override can now be generated
 
-With the same selected original source, active manual manifest and pinned
-Go target settings, explicitly try one stable ID in a separate new output.
-The previous active generation must be intact.
+With an ordinary v1 body manifest only, the same selected original source,
+active manual manifest and pinned Go target settings, explicitly try one
+stable ID in a separate new output. The previous active v1 generation must
+be intact. v2/v3 and fixed dependency capsule maintenance currently supports
+report and regeneration only; a different initializer, omitted declaration
+or capsule policy requires an explicit reviewed new baseline, not an
+automatic candidate or promotion.
 
     go2rust translate --backend typed-ir --source app --package . \
       --tests omit --postprocess none --manual-adapters manual/adapters.json \
