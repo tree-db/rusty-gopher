@@ -495,5 +495,6 @@ func newTypedIRProgram(c *Compiler,captured ...map[*ast.File][]byte)(*IRProgram,
 // Each provider proves the actual canonical checker selection and projected
 // source receiver. Ordinary user methods continue their typed projection.
 func(p *IRProgram) nativeMethodReceiver(ref typedIRCallableRef)(types.Type,bool,error){
-	return testingNativeReceiver(p,ref)
+	if t,handled,err:=testingNativeReceiver(p,ref);handled||err!=nil{return t,handled,err}
+	return seededRandNativeReceiver(p,ref)
 }

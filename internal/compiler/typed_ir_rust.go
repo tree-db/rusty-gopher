@@ -55,6 +55,7 @@ func (e irRustEmitter) rustType(id IRTypeID)(string,error){
 	if code,handled,err:=e.testingType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.interfaceType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.callableType(id);handled||err!=nil{return code,err}
+	if code,handled,err:=e.seededRandType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.memoryType(id);handled||err!=nil{return code,err}
 	t,err:=e.base(id);if err!=nil{return "",err}
 	switch t.Kind{
@@ -95,6 +96,7 @@ func(e irRustEmitter) zero(id IRTypeID)(string,error){
 	if code,handled,err:=e.testingZero(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.interfaceZero(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.callableZero(id);handled||err!=nil{return code,err}
+	if code,handled,err:=e.seededRandZero(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.memoryZero(id);handled||err!=nil{return code,err}
 	t,err:=e.base(id);if err!=nil{return "",err}
 	switch t.Kind{

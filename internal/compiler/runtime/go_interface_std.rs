@@ -11,7 +11,7 @@ use crate::go_memory::Slice;
 // type, so its provider reserves one TypeKey outside generated IR IDs.
 // Each constructor is a fresh pointer; an interface copy retains it.
 const ERROR_STRING: TypeInfo = TypeInfo {
-    key: TypeKey(u32::MAX),
+    key: TypeKey::NATIVE_ERROR_STRING,
     name: "*errors.errorString",
     comparable: true,
 };

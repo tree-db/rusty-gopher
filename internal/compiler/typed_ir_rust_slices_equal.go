@@ -121,9 +121,8 @@ func(q *typedIRInterfacePlanner) standardSlicesCall(id IRSymbolID)(*typedIRSlice
 	if s.Kind!=IRSymbolFunc||!s.External||s.Type==0||int(s.Type)>=len(p.Types){
 		return nil,fmt.Errorf("stock slices equality lacks concrete callable symbol")
 	}
-	origin,_:=fn.Type().(*types.Signature)
-	sig,_:=p.Types[s.Type].Go.(*types.Signature)
-	if origin==nil||sig==nil||origin.Recv()!=nil||sig.Recv()!=nil||origin.Variadic()||sig.Variadic()||
+	origin,sig:=typedIRStockFunctionSignatures(fn,p.Types[s.Type].Go)
+	if origin==nil||sig==nil||origin.Variadic()||sig.Variadic()||
 		typedIRParamLen(sig.TypeParams())!=0||sig.Results().Len()!=1||
 		!types.Identical(sig.Results().At(0).Type(),types.Typ[types.Bool]){
 		return nil,fmt.Errorf("unexpected concrete stock slices equality signature")
@@ -145,8 +144,8 @@ func(q *typedIRInterfacePlanner) standardSlicesCall(id IRSymbolID)(*typedIRSlice
 		}
 		args=[]types.Type{s1,e1}
 	}else{
-		eq,ok:=sig.Params().At(2).Type().Underlying().(*types.Signature)
-		if !ok||eq.Recv()!=nil||eq.Variadic()||typedIRParamLen(eq.TypeParams())!=0||
+		eq:=typedIRStockCallableSignature(sig.Params().At(2).Type())
+		if eq==nil||eq.Variadic()||typedIRParamLen(eq.TypeParams())!=0||
 			eq.Params().Len()!=2||eq.Results().Len()!=1||
 			!types.Identical(eq.Params().At(0).Type(),e1)||!types.Identical(eq.Params().At(1).Type(),e2)||
 			!types.Identical(eq.Results().At(0).Type(),types.Typ[types.Bool]){
