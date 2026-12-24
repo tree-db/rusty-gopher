@@ -1,0 +1,107 @@
+name: Ordinary private staged Cargo diagnostic source ownership
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-cargo-staged-ordinary.yml'
+      - '.github/actions/toolchain/**'
+      - 'internal/compiler/**'
+      - 'scripts/verify/qualify-typed-ir-rust-diagnostics.py'
+      - 'go.mod'
+      - 'go.sum'
+      - 'cli.go'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: typed-ir-cargo-staged-ordinary-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  staged-ordinary:
+    name: Optional / actual ordinary private staged Cargo diagnostic mapping
+    if: ${{ github.head_ref == 'generic/typed-ir-cargo-staged-ordinary' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Authenticate the existing independent ordinary fixture and current staged checker
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' '2764a4653f3638ad5deddcac39f3bc4a8d9425458192d93e55ba917c45d04d97' scripts/verify/qualify-typed-ir-rust-diagnostics.py \
+            'c50ac42331f66282c5461d4432f1436a76f31075562192435b6be62cbafe53d9' internal/compiler/testdata/typed_ir_control/go.mod \
+            'fb341525ab6aa908f3f65ca0b48b7923de328a9bf735ed24ecbecd425e855bce' internal/compiler/testdata/typed_ir_control/main.go | sha256sum --check --strict
+          tmp="$(realpath "$RUNNER_TEMP")"
+          test ! -e "$tmp/staged-ordinary-compiler"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/staged-ordinary-compiler" .
+      - name: Translate existing ordinary source and check actual private Cargo snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          proof="$tmp/staged-ordinary-cargo-proof"
+          python3 -IB scripts/verify/qualify-typed-ir-rust-diagnostics.py \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" \
+            --compiler "$tmp/staged-ordinary-compiler" --out "$proof"
+          test -f "$proof/RESULT.json"
+          python3 -IB - "$proof" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          proof=Path(sys.argv[1])
+          result=json.loads((proof/"RESULT.json").read_bytes())
+          report=json.loads((proof/"rust-check.json").read_bytes())
+          assert result["status"]=="PASS" and report["status"]=="checked"
+          assert report["checked_source_intact"] is True and report["source_intact"] is True
+          assert report["checked_snapshot_sha256"]==report["project_snapshot_sha256"]
+          expected={row["declaration_id"] for file in report["source_map"]["files"]
+                    for row in file["ranges"] if row["ownership"]=="generated_body"}
+          actual={owner["declaration_id"] for item in report["cargo_check"]["diagnostics"]
+                  for owner in item["primary_owners"] if owner["ownership"]=="generated_body"}
+          count=sum(1 for item in report["cargo_check"]["diagnostics"]
+                    for span in item["span_mappings"]
+                    if not span["children"] and span["primary"] and span["status"]=="mapped")
+          assert len(expected)==8 and actual==expected and count>=8
+          assert result["native_execution"] is False and result["application_execution"] is False
+          (proof/"ACTUAL-STAGED-PRIMARY-OWNERS.json").write_text(json.dumps({
+              "schema":"typed-ir-staged-ordinary-primary-owners/v1",
+              "owner_ids":sorted(actual),"mapped_primary_spans":count,
+              "source_map_sha256":result["source_map_sha256"],"compiler_sha256":result["compiler_sha256"],
+              "actual_checked_project":report["checked_project"],"source_intact":True,
+              "native_execution":False,"application_execution":False},sort_keys=True,indent=2)+"\n")
+          PY
+      - name: Retain actual staged check and original/generated physical sources
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-staged-ordinary-cargo-diagnostic-proof
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/staged-ordinary-compiler
+            ${{ runner.temp }}/staged-ordinary-cargo-proof/*.json
+            ${{ runner.temp }}/staged-ordinary-cargo-proof/*.stdout
+            ${{ runner.temp }}/staged-ordinary-cargo-proof/*.stderr
+            ${{ runner.temp }}/staged-ordinary-cargo-proof/source/**
+            ${{ runner.temp }}/staged-ordinary-cargo-proof/generated/**

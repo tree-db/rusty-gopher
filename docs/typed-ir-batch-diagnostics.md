@@ -74,5 +74,45 @@ qualify it against the original Go behavior.
 
 This implementation rebuilds a fresh checked graph per independent
 probe to avoid continuing after a partly mutated compiler state. It is
-opt-in on failure while cost/coverage are measured. This report does
-not yet map downstream Cargo compiler diagnostics back to Go functions.
+opt-in on failure while cost/coverage are measured. The separate
+Rust diagnostic mode below handles downstream Cargo checks.
+
+## Downstream Rust compiler diagnostics
+
+For a freshly generated ordinary executable crate, explicitly ask for
+exact physical Rust function ranges at translation time. The input may
+include explicitly selected local v1 manual bodies, but the first source
+map profile does not include maintenance, test, append, external or
+capsule profiles, or formatting/fix postprocessing.
+
+```sh
+go2rust translate --backend typed-ir --source ./consumer --package . \
+  --tests omit --postprocess none --rust-source-map --out ./generated
+go2rust diagnose-rust --generated ./generated --report ./rust-check.json
+```
+
+The second command is an explicit check of a generated ordinary crate;
+it launches pinned local Cargo and Rust 1.93.1 in a fresh isolated build
+home/target, offline and locked, without running the application or Go.
+It requires a fresh external report path and complete immutable generated
+file ownership. Cargo checks a private, byte-exact, read-only snapshot,
+not the live generated directory or its surrounding Cargo workspace.
+The report records the original project and the actual checked snapshot;
+both are authenticated before and after checking. The Cargo package
+identity is bound by actual metadata of that isolated snapshot.
+The report preserves full raw Cargo stdout and stderr, process status,
+and each structured diagnostic and its primary/secondary spans. A failed
+or incomplete check exits nonzero and still retains its report.
+
+Only exact validated physical primary spans map back to a stable checked
+source declaration. Generated original body, generated ABI bridge and
+handwritten adapter source are distinct ownership roles, even for the
+same declaration. A hand Rust type error is not an invitation to replace
+that override. Synthetic, cross-boundary, macro-expanded, unproved and
+unmapped spans remain explicit; child/secondary spans are context, not
+independent primary attribution. A changed or malformed map never
+silently falls back to guesses. For an older active v1 maintenance crate
+that has no source map, exact existing ownership and manual receipts can
+establish only the handwritten snapshots and generated wrappers; ordinary
+body ranges remain unmapped. No arbitrary dependency/build-script or
+whole-backend diagnostic-completeness claim is made.

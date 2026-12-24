@@ -1,0 +1,92 @@
+name: Typed-IR physical Cargo diagnostic ownership
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-cargo-source-diagnostics.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/qualify-typed-ir-rust-diagnostics.py'
+      - 'scripts/verify/qualify-typed-ir-rust-diagnostics-legacy-hand.py'
+      - 'scripts/verify/qualify-typed-ir-rust-diagnostics-legacy-hand-resume.py'
+      - 'scripts/verify/verify-current-staged-cargo-retained-diagnostics.py'
+      - 'go.mod'
+      - 'go.sum'
+      - 'cli.go'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: typed-ir-cargo-source-diagnostics-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  actual-check:
+    name: Optional / actual ordinary Cargo diagnostics and old handwritten failure
+    if: ${{ github.head_ref == 'generic/typed-ir-cargo-source-diagnostics' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Authenticate current exact source tree and retained-report verifier
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git --no-replace-objects rev-parse HEAD:internal/compiler)" = 21ca23adb52fbfd32ed2cb39a356260216570eea
+          test "$(git --no-replace-objects rev-parse HEAD:internal)" = d22ca6ec4f8fa6de31c184f4129f78560532e07e
+          test "$(git --no-replace-objects rev-parse HEAD:cli.go)" = 11a28ea72f57d1e03a247db323822e2a460efb6b
+          test "$(git --no-replace-objects rev-parse HEAD:go.mod)" = 3223af785ef8fd36f09ed8c6fe066122929e8197
+          if git --no-replace-objects cat-file -e HEAD:go.sum 2>/dev/null; then exit 1; fi
+          printf '%s  %s\n' '56ee33b8b69c9d8042975e54fdb512ea0dd24f5819d2d11c50ceaea999a98896' scripts/verify/verify-current-staged-cargo-retained-diagnostics.py \
+            '2764a4653f3638ad5deddcac39f3bc4a8d9425458192d93e55ba917c45d04d97' scripts/verify/qualify-typed-ir-rust-diagnostics.py \
+            '8d86f2228036281a5c7587b2336e7c6a295a290794d5653fcd1fc324089e5204' scripts/verify/qualify-typed-ir-rust-diagnostics-legacy-hand.py \
+            'b1f44489063bddb8304c9dfa6afc22ecb3bc381a87d609b417f95da6b3f96b0c' scripts/verify/qualify-typed-ir-rust-diagnostics-legacy-hand-resume.py \
+            'c50ac42331f66282c5461d4432f1436a76f31075562192435b6be62cbafe53d9' internal/compiler/testdata/typed_ir_control/go.mod \
+            'fb341525ab6aa908f3f65ca0b48b7923de328a9bf735ed24ecbecd425e855bce' internal/compiler/testdata/typed_ir_control/main.go | sha256sum --check --strict
+      - name: Recover only the actual current staged diagnostic reports
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          fetch_exact() {
+            local id="$1" size="$2" digest="$3" file="$4"
+            test ! -e "$file"
+            test ! -e "$file.partial"
+            curl --fail --silent --show-error --proto '=https' --proto-redir '=https' \
+              --noproxy '*' --location --max-redirs 1 --retry 0 --max-time 180 --max-filesize "$size" \
+              --header "Authorization: Bearer $GH_TOKEN" \
+              --header 'Accept: application/vnd.github+json' \
+              --header 'X-GitHub-Api-Version: 2022-11-28' \
+              --output "$file.partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$id/zip"
+            test "$(wc -c < "$file.partial")" = "$size"
+            printf '%s  %s\n' "$digest" "$file.partial" | sha256sum --check --strict
+            mv -- "$file.partial" "$file"
+          }
+          fetch_exact 17800354197 20885904 '7604cde2f348fb901c370e1510940d4afedbd48643b0cdb756bb886ce4f5885e' "$tmp/retained-874-current-staged-legacy-cargo.zip"
+          fetch_exact 17801718312 20785807 'e82460bd0625b5ec8a1b772dbee7c237d9aadbb0f13adc54714266b5345f6b14' "$tmp/retained-879-current-staged-ordinary-cargo.zip"
+      - name: Rejoin actual retained private checked source and physical diagnostic ownership without execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          proof="$tmp/retained-current-private-staged-cargo-proof"
+          python3 -IB scripts/verify/verify-current-staged-cargo-retained-diagnostics.py \
+            --compiler-tree "$(git --no-replace-objects rev-parse HEAD:internal/compiler)" \
+            --legacy "$tmp/retained-874-current-staged-legacy-cargo.zip" \
+            --ordinary "$tmp/retained-879-current-staged-ordinary-cargo.zip" --out "$proof"
+          test -f "$proof/RESULT.json"
+      - name: Preserve verified actual evidence and current retained-only rejoin
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-current-private-staged-cargo-retained-proof
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/retained-current-private-staged-cargo-proof/RESULT.json
+            ${{ runner.temp }}/retained-874-current-staged-legacy-cargo.zip
+            ${{ runner.temp }}/retained-879-current-staged-ordinary-cargo.zip
