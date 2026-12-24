@@ -277,10 +277,15 @@ func(p *IRProgram) checkSourceSnapshot()error{
 	return nil
 }
 
-func runTypedIR(src,selector,out,mode,appendProfile,tests string)int{
+func runTypedIR(src,selector,out,mode,appendProfile,tests string,manualOptions ...string)int{
 	switch mode{case "none","fmt","check","fix":default:fail("typed-ir","expected postprocess none, fmt, check, or fix")}
 	program,err:=loadTypedIR(src,selector,tests)
 	if err!=nil{fail("typed-ir-source",err.Error())}
+	if len(manualOptions)>1{fail("typed-ir-manual","expected one explicit manual adapter manifest")}
+	if len(manualOptions)==1&&manualOptions[0]!=""{
+		if mode!="none"||tests!="omit"||program.Entry==0||appendProfile!=""{fail("typed-ir-manual","first explicit manual adapter route requires an ordinary command, --tests omit, --postprocess none and no append profile")}
+		if err=prepareTypedIRManualInput(program,manualOptions[0]);err!=nil{fail("typed-ir-manual",err.Error())}
+	}
 	var heapReceipt []byte
 	// Observable slice capacity needs the actual Go target's heap oracle,
 	// exactly as on the legacy path, not a per-package growth guess.
@@ -327,6 +332,7 @@ func runTypedIR(src,selector,out,mode,appendProfile,tests string)int{
 		program.Compiler.files["go2rust-testing-profile.json"]=actual
 	}
 	if err=program.checkSourceSnapshot();err!=nil{fail("typed-ir-source",err.Error())}
+	if program.manualPlan!=nil{if err=program.recheckManualInput();err!=nil{fail("typed-ir-manual",err.Error())}}
 	if err=program.Compiler.publishFiles(out,mode);err!=nil{fail("typed-ir-publication",err.Error())}
 	fmt.Printf("typed-ir: generated %d Go source counterparts\n",len(program.Files)-1)
 	return 0

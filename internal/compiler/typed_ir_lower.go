@@ -100,6 +100,14 @@ func lowerIRFunctions(p *IRProgram,b *typedIRInstanceBindings)(err error){
             origin,body=f.Decl,f.Decl.Body
         }
         if sig==nil||(!f.InitOwner&&body==nil){return fmt.Errorf("typed IR function lacks checked signature or body")}
+        // Only an explicit checked local manual declaration may replace
+        // its source body. Preserve the real shell and formal ABI; this
+        // is not a fallback after failed ordinary lowering.
+        if f.ManualAdapter!=0{
+            if b==nil||p.manualPlan==nil{return fmt.Errorf("missing actual manual body authority")}
+            if err:=lowerTypedIRManualBody(p,b,f);err!=nil{return err}
+            continue
+        }
         l:=&irASTLower{p:source,program:p,binding:b,fn:f,sig:sig,cur:f.Entry,local:make(map[IRSymbolID]bool),
             valueTypes:make(map[IRValueID]types.Type),placeTypes:make(map[IRPlaceID]types.Type),
             labels:make(map[*types.Label]IRBlockID)}

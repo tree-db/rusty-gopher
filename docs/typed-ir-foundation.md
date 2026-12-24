@@ -340,3 +340,42 @@ with no compiler-side fixture matching:
 python3 scripts/verify/verify-typed-ir.py --binary ./go2rust \
   --source ./my-module --package . --evidence ./new-evidence
 ```
+
+## Explicit local manually owned bodies (opt-in)
+
+For an ordinary local command, an explicit manifest can name selected
+receiverless nongeneric local Go declarations and their separate Rust
+implementations. The original Go sources are still fully checked and
+retained as the native reference; package imports and initialization
+remain subject to the ordinary compiler's ownership rules. This is not
+an automatic fallback on unsupported Go or a package recognizer.
+
+```sh
+go2rust translate --backend typed-ir --source ./my-module --package . \
+  --tests omit --postprocess none --manual-adapters manual-adapters.json \
+  --out ./new-rust-directory
+```
+
+The first `go2rust-manual-adapters/v1` manifest schema owns exact local
+Go source and provided Rust file SHA-256, function declaration identity
+and typed argument modes. Covered direct local bodies have only ordinary
+value arguments/owned nonreference results or a borrowed read-only
+visible byte-slice input. Actual formal sampling and the ordinary return
+are preserved by the typed bridge in the original Go-file counterpart.
+The Rust implementation has its own physical source and typed function
+pointer ABI wrapper. The first profile rejects retained callables,
+methods, generic or variadic manual declarations, named result slots,
+external module admission, raw memory operations, original test modes,
+append profiles and postprocessing of supplied Rust. A typed read-only
+view is not a sandbox or proof of arbitrary Rust effects or behavior.
+
+Only explicit opt-in output includes `go2rust-manual-adapters.json`,
+with actual source/declaration/instance and wrapper/implementation hashes,
+separate manual body and generated body/operation counts. A manual body
+is not automatically generated Go body coverage. The separately qualified
+ordinary manual replay retains the immutable original differential
+verifier, supplies the explicit manifest on its actual copied source,
+then independently checks exact manual source/ABI mapping and both Rust
+physical dependency sets. Ordinary differential `RESULT.json` alone is
+not sufficient; `MANUAL-RESULT.json` must also pass. No whole-source
+transpilation or correctness claim follows from ABI-only compilation.

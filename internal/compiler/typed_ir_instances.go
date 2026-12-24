@@ -21,6 +21,9 @@ type typedIRInstance struct {
 	Package *Package
 	Decl *ast.FuncDecl
 	External bool
+	// Explicit local manual body receipt; still a real source instance.
+	// External remains reserved for a declaration without a local body.
+	Manual *typedIRManualDecl
 	// A package initialization owner has no declared function but can
 	// contain generic calls, method values and escaping closures.
 	InitOwner bool
@@ -32,6 +35,9 @@ type typedIRDeclaration struct {
 }
 type typedIRInstanceGraph struct {
 	context *types.Context
+	// One exact user-opt-in plan authenticated against this program.
+	// A nil plan preserves ordinary reachability behavior.
+	manualPlan *typedIRManualPlan
 	order []*Package
 	packages map[*types.Package]*Package
 	decls map[*types.Func]typedIRDeclaration
@@ -57,8 +63,15 @@ type typedIRInstanceGraph struct {
 }
 
 func buildTypedIRInstanceGraph(order []*Package,roots []typedIRRoot)(*typedIRInstanceGraph,error) {
+	return buildTypedIRInstanceGraphWithManual(order,roots,nil)
+}
+
+func buildTypedIRInstanceGraphWithManual(order []*Package,roots []typedIRRoot,manual *typedIRManualPlan)(*typedIRInstanceGraph,error) {
+	if manual!=nil&&(manual.program==nil||manual.program.manualPlan!=manual){
+		return nil,fmt.Errorf("instance graph: different actual manual source plan")
+	}
 	q:=&typedIRInstanceGraph{
-		context:types.NewContext(),order:append([]*Package(nil),order...),
+		context:types.NewContext(),manualPlan:manual,order:append([]*Package(nil),order...),
 		packages:map[*types.Package]*Package{},decls:map[*types.Func]typedIRDeclaration{},
 		byOrigin:map[*types.Func][]IRInstanceID{},initOwners:map[*types.Package]IRInstanceID{},
 		refs:map[IRInstanceID]map[ast.Expr]typedIRCallableRef{},closureIDs:map[IRInstanceID]map[*ast.FuncLit]IRClosureID{},rangeIDs:map[IRInstanceID]map[*ast.RangeStmt]IRClosureID{},
@@ -84,6 +97,20 @@ func buildTypedIRInstanceGraph(order []*Package,roots []typedIRRoot)(*typedIRIns
 				if err:=q.collectTemplateLocalTypes(p,d,origin);err!=nil{return nil,err}
 			}
 			if err:=q.collectLexicalOwners(p,f);err!=nil{return nil,err}
+		}
+	}
+	if manual!=nil {
+		// Check the entire declared receipt set against the exact graph
+		// declarations before any ordinary entry/root is expanded.
+		for index,d:=range manual.decls {
+			if d==nil||d.id!=index+1||d.program!=manual.program||d.origin==nil||
+				manual.declaration(d.origin)!=d {
+				return nil,fmt.Errorf("instance graph: different explicit manual declaration receipt")
+			}
+			source,ok:=q.decls[d.origin]
+			if !ok||source.p!=d.pkg||source.decl!=d.decl||d.pkg==nil||q.packages[d.pkg.Type]!=d.pkg {
+				return nil,fmt.Errorf("instance graph: manual declaration not in actual checked source graph")
+			}
 		}
 	}
 	// Initializers are actual package-checker initialization order.
@@ -151,6 +178,28 @@ func(q *typedIRInstanceGraph) AddRoots(roots []typedIRRoot)error {
 	}
 	return q.expand()
 }
+// Manual ownership is a checked local source-body identity, not an
+// external function or a missing body. Recheck the same original
+// declaration and concrete signature before skipping any expansion.
+func(q *typedIRInstanceGraph) checkedManualInstance(x *typedIRInstance)(*typedIRManualDecl,error) {
+	if q==nil||x==nil{return nil,fmt.Errorf("instance graph: missing actual manual instance check")}
+	var d *typedIRManualDecl
+	if q.manualPlan!=nil&&x.Origin!=nil{d=q.manualPlan.declaration(x.Origin)}
+	if x.Manual!=d{return nil,fmt.Errorf("instance graph: different manual body receipt")}
+	if d==nil{return nil,nil}
+	source,ok:=q.decls[x.Origin]
+	if !ok||source.p!=d.pkg||source.decl!=d.decl||
+		q.manualPlan.program==nil||q.manualPlan.program.manualPlan!=q.manualPlan||
+		d.program!=q.manualPlan.program||d.id<=0||d.id>len(q.manualPlan.decls)||q.manualPlan.decls[d.id-1]!=d||
+		x.Origin!=d.origin||x.Origin.Origin()!=d.origin||x.Package!=d.pkg||x.Decl!=d.decl||
+		x.Decl==nil||x.Decl.Body==nil||x.InitOwner||x.External||len(x.Args)!=0||
+		x.Signature==nil||d.signature==nil||!types.Identical(x.Signature,d.signature){
+		return nil,fmt.Errorf("instance graph: different actual local manual function instance")
+	}
+	if err:=typedIRManualSignature(x.Signature,d.spec.Args);err!=nil{return nil,err}
+	return d,nil
+}
+
 func(q *typedIRInstanceGraph) expand()error {
 	// Demand expansion is ordered. Recursion reuses the same actual
 	// type identities; the same body with different actual type args
@@ -158,6 +207,14 @@ func(q *typedIRInstanceGraph) expand()error {
 	// cycles; no arbitrary silent recursion-depth cutoff is used.
 	for q.expanded<len(q.instances) {
 		x:=q.instances[q.expanded]
+		manual,err:=q.checkedManualInstance(x)
+		if err!=nil{return err}
+		if manual!=nil {
+			// The explicit adapter owns only this source body. The
+			// original package graph, initializers, signature and
+			// caller reference remain ordinary checked Go metadata.
+			q.expanded++;continue
+		}
 		if x.External {q.expanded++;continue}
 		if x.InitOwner {
 			for _,init:=range x.Package.Info.InitOrder {
@@ -257,6 +314,8 @@ func(q *typedIRInstanceGraph) intern(fn *types.Func,args []types.Type)(IRInstanc
 	x:=&typedIRInstance{Origin:origin,Args:actual,Signature:concrete,Package:d.p,Decl:d.decl,
 		External:!local || d.decl.Body==nil,sub:sub}
 	if !local {x.Package=q.packages[origin.Pkg()]}
+	if q.manualPlan!=nil{x.Manual=q.manualPlan.declaration(origin)}
+	if _,err:=q.checkedManualInstance(x);err!=nil{return 0,err}
 	id:=q.add(x)
 	q.byOrigin[origin]=append(q.byOrigin[origin],id)
 	return id,nil

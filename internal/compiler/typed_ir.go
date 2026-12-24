@@ -160,6 +160,7 @@ const (
 	IRClear
 	IRIsNil // typed nil test; Token is EQL or NEQ
 	IRRangeFuncCall // sampled synchronous iterator plus actual synthetic yield body
+	IRManualInvoke // explicit verified local manually owned body; typed sampled inputs/results
 )
 type IRReceiverMode uint8
 const (
@@ -224,6 +225,7 @@ type IRFunction struct {
 	Decl *ast.FuncDecl // frontend source only; original declaration, when present
 	Body *ast.BlockStmt // actual body of an original declaration or function literal
 	InitOwner bool // synthetic function for the original checked package InitOrder
+	ManualAdapter int // exact opted-in local declaration ID, zero for ordinary generated bodies
 	RangeDeferOwner IRSymbolID // lexical function owns this queue; self on owner, same owner on synthetic range callbacks only
 	Captures []IRSymbolID // ordered hidden capture-place parameters
 	CapturedCells []IRSymbolID // owner slots shared with a nested function
@@ -300,6 +302,9 @@ type IRProgram struct {
 	TestRoots []IRTestRoot // actual original typed Test roots, not compiler admission names
 	TestingGoVersion,TestingGoRoot string
 	TestingProfile []byte // exact stock testing provider source custody
+	manualPlan *typedIRManualPlan // explicit source-only manifest, nil on the ordinary route
+	manualManifestPath string // same canonical physical manifest, re-read before publication
+	manualBodies map[IRSymbolID]*typedIRManualBinding // actual bound concrete local shells
 	packageIDs map[*types.Package]IRPackageID
 	fileIDs map[*ast.File]IRFileID
 	symbolIDs map[types.Object]IRSymbolID

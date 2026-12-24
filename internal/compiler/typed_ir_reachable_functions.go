@@ -68,7 +68,8 @@ func prepareTypedIRReachableFunctions(p *IRProgram,extraRoots ...typedIRRoot)(*t
 			return nil,fmt.Errorf("cannot replace already-lowered IR function")
 		}
 	}
-	q,err:=buildTypedIRInstanceGraph(order,roots)
+	if p.manualPlan!=nil&&p.manualPlan.program!=p{return nil,fmt.Errorf("different actual manual source plan")}
+	q,err:=buildTypedIRInstanceGraphWithManual(order,roots,p.manualPlan)
 	if err!=nil {return nil,err}
 
 	// Only concrete reachable declarations become Rust symbols. A
@@ -189,6 +190,15 @@ func(b *typedIRInstanceBindings) fillParams(f *IRFunction,sig *types.Signature)e
 func(b *typedIRInstanceBindings) functionShell(x *typedIRInstance,symbol IRSymbolID)(*IRFunction,error) {
 	p:=b.Program
 	if x==nil || x.Package==nil || symbol==0 {return nil,fmt.Errorf("invalid function instance shell")}
+	var manual *typedIRManualDecl
+	if p.manualPlan!=nil||x.Manual!=nil{
+		if b.Graph==nil||b.Graph.Instance(x.ID)!=x||b.Graph.manualPlan!=p.manualPlan{
+			return nil,fmt.Errorf("different actual function instance graph")
+		}
+		var err error
+		manual,err=b.Graph.checkedManualInstance(x)
+		if err!=nil{return nil,err}
+	}
 	f:=&IRFunction{Symbol:symbol,Instance:x.ID,Package:p.packageIDs[x.Package.Type],Decl:x.Decl,InitOwner:x.InitOwner,
 		Values:make([]IRValue,1),Places:make([]IRPlace,1),Blocks:make([]IRBlock,1)}
 	if x.InitOwner {
@@ -207,6 +217,15 @@ func(b *typedIRInstanceBindings) functionShell(x *typedIRInstance,symbol IRSymbo
 		owner,err:=b.ownCapturedCells(x.ID,x.Decl)
 		if err!=nil {return nil,err}
 		f.CapturedCells=owner
+	}
+	if manual!=nil{
+		if manual.file==0||int(manual.file)>=len(p.Files)||
+			f.Decl!=manual.decl||f.Body!=manual.decl.Body||f.File!=manual.file||
+			f.Package!=p.Files[manual.file].Package||f.Receiver!=0||f.Closure!=0||
+			f.InitOwner||len(f.Captures)!=0||len(f.CapturedCells)!=0{
+			return nil,fmt.Errorf("manual body lost its actual checked source shell")
+		}
+		f.ManualAdapter=manual.id
 	}
 	if f.File==0 || f.Package==0 || f.Signature==0 {return nil,fmt.Errorf("incomplete function source/type shell")}
 	f.Entry=f.NewBlock()

@@ -1,0 +1,508 @@
+package compiler
+
+import (
+	"bytes"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"io"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+// Explicit user-selected LOCAL source function body replacements.
+// Nothing here changes the graph, records a standard import, admits a
+// dependency, or selects an adapter by matching a body. F owns the
+// later separately verified manual graph/IR operation and module writer.
+//
+//go:embed runtime/go_manual_readonly.rs
+var typedIRManualReadOnlyRuntime []byte
+
+type typedIRManualArgMode string
+
+const (
+	typedIRManualValueArg typedIRManualArgMode = "value"
+	typedIRManualVisibleBytesArg typedIRManualArgMode = "readonly_visible_bytes"
+)
+
+type typedIRManualEntry struct {
+	Package string `json:"package"`
+	GoFile string `json:"go_file"`
+	GoSHA256 string `json:"go_sha256"`
+	Function string `json:"function"`
+	RustFile string `json:"rust_file"`
+	RustSHA256 string `json:"rust_sha256"`
+	Args []typedIRManualArgMode `json:"args"`
+}
+
+type typedIRManualManifest struct {
+	Schema string `json:"schema"`
+	Adapters []typedIRManualEntry `json:"adapters"`
+}
+
+type typedIRManualDecl struct {
+	program *IRProgram
+	spec typedIRManualEntry
+	id int
+	pkg *Package
+	file IRFileID
+	origin *types.Func
+	decl *ast.FuncDecl
+	signature *types.Signature
+	physicalRust string
+	rust []byte
+}
+
+type typedIRManualPlan struct {
+	program *IRProgram
+	root string
+	manifest []byte
+	decls []*typedIRManualDecl
+	byOrigin map[*types.Func]*typedIRManualDecl
+}
+
+// A user manifest must be unambiguous. encoding/json by itself accepts
+// duplicate object keys. Check structural keys first, then use the
+// closed schema with unknown fields rejected.
+func typedIRManualJSONValue(d *json.Decoder) error {
+	t, err := d.Token()
+	if err != nil { return err }
+	delimiter, ok := t.(json.Delim)
+	if !ok { return nil }
+	switch delimiter {
+	case '{':
+		seen := map[string]bool{}
+		for d.More() {
+			k, err := d.Token()
+			if err != nil { return err }
+			key, ok := k.(string)
+			if !ok || key != strings.ToLower(key) || seen[key] {
+				return fmt.Errorf("duplicate or invalid manual adapter key")
+			}
+			seen[key] = true
+			if err := typedIRManualJSONValue(d); err != nil { return err }
+		}
+		end, err := d.Token()
+		if err != nil { return err }
+		if end != json.Delim('}') { return fmt.Errorf("invalid manual adapter object") }
+	case '[':
+		for d.More() {
+			if err := typedIRManualJSONValue(d); err != nil { return err }
+		}
+		end, err := d.Token()
+		if err != nil { return err }
+		if end != json.Delim(']') { return fmt.Errorf("invalid manual adapter array") }
+	default:
+		return fmt.Errorf("invalid manual adapter JSON delimiter")
+	}
+	return nil
+}
+
+func typedIRManualDecode(raw []byte) (typedIRManualManifest, error) {
+	var m typedIRManualManifest
+	check := json.NewDecoder(bytes.NewReader(raw))
+	if err := typedIRManualJSONValue(check); err != nil { return m, err }
+	if _, err := check.Token(); err != io.EOF { return m, fmt.Errorf("trailing manual adapter JSON") }
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&m); err != nil { return m, err }
+	if m.Schema != "go2rust-manual-adapters/v1" || len(m.Adapters) == 0 {
+		return m, fmt.Errorf("expected explicit nonempty go2rust-manual-adapters/v1 manifest")
+	}
+	return m, nil
+}
+
+func typedIRManualRelative(name, extension string) bool {
+	return name != "" && !path.IsAbs(name) && path.Clean(name) == name &&
+		name != "." && name != ".." && !strings.HasPrefix(name, "../") &&
+		!strings.ContainsAny(name, "\\:\r\n\x00") && path.Ext(name) == extension
+}
+
+func typedIRManualDigest(raw []byte) string {
+	return fmt.Sprintf("%x", sha256.Sum256(raw))
+}
+func typedIRManualCanonicalDigest(s string) bool {
+	if len(s) != 64 || strings.ToLower(s) != s { return false }
+	_, err := hex.DecodeString(s)
+	return err == nil
+}
+
+// Only ordinary owned value carriers in the first manually-owned ABI.
+// In particular, a nested reference-bearing field is not "value"
+// merely because the outer Go object is a struct or array. Strings
+// are the existing independent raw-byte Go string value carrier.
+// Generic nominal layouts, uintptr, complex, opaque/dynamic values,
+// pointer-bearing fields and mutable slice values are not admitted.
+func typedIRManualValueType(t types.Type, active map[types.Type]bool) bool {
+	if t == nil { return false }
+	t = types.Unalias(t)
+	if active[t] { return false }
+	active[t] = true
+	defer delete(active, t)
+	switch x := t.(type) {
+	case *types.Named:
+		return typedIRParamLen(x.TypeParams()) == 0 &&
+			typedIRManualValueType(x.Underlying(), active)
+	case *types.Basic:
+		switch x.Kind() {
+		case types.Bool, types.Int, types.Int8, types.Int16, types.Int32, types.Int64,
+			types.Uint, types.Uint8, types.Uint16, types.Uint32, types.Uint64,
+			types.Float32, types.Float64, types.String:
+			return true
+		}
+	case *types.Array:
+		return x.Len() >= 0 && typedIRManualValueType(x.Elem(), active)
+	case *types.Struct:
+		for j := 0; j < x.NumFields(); j++ {
+			if !typedIRManualValueType(x.Field(j).Type(), active) { return false }
+		}
+		return true
+	}
+	return false
+}
+func typedIRManualVisibleBytes(t types.Type) bool {
+	if t == nil { return false }
+	sl, ok := t.Underlying().(*types.Slice)
+	return ok && types.Identical(sl.Elem(), types.Typ[types.Uint8])
+}
+func typedIRManualSignature(sig *types.Signature, modes []typedIRManualArgMode) error {
+	if sig == nil || sig.Recv() != nil || sig.Variadic() ||
+		typedIRParamLen(sig.TypeParams()) != 0 || typedIRParamLen(sig.RecvTypeParams()) != 0 ||
+		sig.Params().Len() != len(modes) || sig.Results().Len() == 0 {
+		return fmt.Errorf("manual adapter needs an ordinary concrete function and at least one owned result")
+	}
+	for j, mode := range modes {
+		t := sig.Params().At(j).Type()
+		switch mode {
+		case typedIRManualValueArg:
+			if !typedIRManualValueType(t, map[types.Type]bool{}) {
+				return fmt.Errorf("unproved manual value argument %d", j)
+			}
+		case typedIRManualVisibleBytesArg:
+			if !typedIRManualVisibleBytes(t) {
+				return fmt.Errorf("manual visible byte argument %d is not checked []byte", j)
+			}
+		default:
+			return fmt.Errorf("unsupported manual adapter argument mode %d", j)
+		}
+	}
+	for j := 0; j < sig.Results().Len(); j++ {
+		v := sig.Results().At(j)
+		// First wrapper has a plain return, not a replacement for
+		// the named-result/defer slot protocol.
+		if v.Name() != "" || !typedIRManualValueType(v.Type(), map[types.Type]bool{}) {
+			return fmt.Errorf("unproved manual owned result %d", j)
+		}
+	}
+	return nil
+}
+
+func typedIRManualRustBytes(root, relative string) (string, []byte, error) {
+	if !typedIRManualRelative(relative, ".rs") { return "", nil, fmt.Errorf("noncanonical manual Rust source path") }
+	physical := filepath.Join(root, filepath.FromSlash(relative))
+	if !in(root, physical) { return "", nil, fmt.Errorf("manual Rust source outside explicit adapter root") }
+	actual, err := filepath.EvalSymlinks(physical)
+	if err != nil || actual != physical { return "", nil, fmt.Errorf("manual Rust source is not a canonical file: %s", relative) }
+	info, err := os.Lstat(actual)
+	if err != nil || !info.Mode().IsRegular() { return "", nil, fmt.Errorf("manual Rust source is not a regular file: %s", relative) }
+	raw, err := os.ReadFile(actual)
+	return actual, raw, err
+}
+
+// Capture exact selected original Go source and explicitly provided
+// Rust source BEFORE graph expansion. The original Go source body
+// remains present and must already have passed the same Go checker.
+// The manifest provides a location and digest, never an asserted
+// signature used instead of the actual Go function/type objects.
+func prepareTypedIRManualPlan(p *IRProgram, adapterRoot string, raw []byte) (*typedIRManualPlan, error) {
+	if p == nil || p.Compiler == nil || p.GoSizes == nil || len(p.Files) < 2 ||
+		len(p.Packages) < 2 || p.StockProfile == nil || p.StockProfile.GoOS != "linux" ||
+		p.StockProfile.GoArch != "amd64" || p.StockProfile.GoVersion != "go1.26.3" ||
+		p.IntBits != 64 || adapterRoot == "" {
+		return nil, fmt.Errorf("missing actual typed program/manual adapter root")
+	}
+	root, err := filepath.Abs(adapterRoot)
+	if err != nil { return nil, err }
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil { return nil, err }
+	if info, err := os.Stat(root); err != nil || !info.IsDir() {
+		return nil, fmt.Errorf("manual adapter root is not a directory")
+	}
+	m, err := typedIRManualDecode(raw)
+	if err != nil { return nil, err }
+	out := &typedIRManualPlan{program:p, root:root, manifest:append([]byte(nil),raw...),
+		byOrigin:map[*types.Func]*typedIRManualDecl{}}
+	usedRust := map[string]bool{}
+	for _, entry := range m.Adapters {
+		d, err := out.match(entry)
+		if err != nil { return nil, err }
+		if out.byOrigin[d.origin] != nil || usedRust[d.physicalRust] {
+			return nil, fmt.Errorf("duplicate manual declaration or Rust source: %s", entry.Function)
+		}
+		out.byOrigin[d.origin] = d
+		usedRust[d.physicalRust] = true
+		out.decls = append(out.decls, d)
+	}
+	// Deterministic module IDs from actual captured physical source and
+	// declaration order, not caller-provided Rust identifiers.
+	sort.Slice(out.decls, func(i,j int) bool {
+		a,b := out.decls[i],out.decls[j]
+		x,y := p.Files[a.file].Path,p.Files[b.file].Path
+		if x != y { return x < y }
+		return a.decl.Pos() < b.decl.Pos()
+	})
+	for j,d := range out.decls { d.id = j+1 }
+	return out, nil
+}
+
+func (m *typedIRManualPlan) match(spec typedIRManualEntry) (*typedIRManualDecl,error) {
+	p := m.program
+	if !typedIRManualRelative(spec.GoFile, ".go") || strings.HasSuffix(spec.GoFile,"_test.go") ||
+		!typedIRManualRelative(spec.RustFile,".rs") ||
+		!typedIRManualCanonicalDigest(spec.GoSHA256) || !typedIRManualCanonicalDigest(spec.RustSHA256) ||
+		spec.Package == "" || spec.Args == nil || !token.IsIdentifier(spec.Function) ||
+		spec.Function == "init" || spec.Function == "main" {
+		return nil, fmt.Errorf("invalid manual adapter source identity: %s",spec.Function)
+	}
+	var file IRFileID
+	for j := 1; j < len(p.Files); j++ {
+		f := p.Files[j]
+		if f.Path != spec.GoFile { continue }
+		if file != 0 || f.ID != IRFileID(j) || f.Source == nil || f.AST == nil ||
+			typedIRManualDigest(f.Source) != spec.GoSHA256 {
+			return nil, fmt.Errorf("different captured manual Go source: %s",spec.GoFile)
+		}
+		file = f.ID
+	}
+	if file == 0 { return nil, fmt.Errorf("manual Go file is not selected local source: %s",spec.GoFile) }
+	f := p.Files[file]
+	pkg := p.SourcePackage(f.Package)
+	if pkg == nil || pkg.Info == nil || pkg.Type == nil || p.packageIDs[pkg.Type] != f.Package ||
+		pkg.Type.Path() != spec.Package || p.Packages[f.Package].Path != spec.Package {
+		return nil, fmt.Errorf("different actual manual Go package: %s",spec.Package)
+	}
+	var origin *types.Func
+	var decl *ast.FuncDecl
+	for _, node := range f.AST.Decls {
+		d, ok := node.(*ast.FuncDecl)
+		if !ok || d.Recv != nil || d.Name.Name != spec.Function { continue }
+		obj,ok := pkg.Info.Defs[d.Name].(*types.Func)
+		if !ok || origin != nil || d.Body == nil || obj.Pkg() != pkg.Type ||
+			obj.Origin() != obj || obj.Parent() != pkg.Type.Scope() || pkg.Type.Scope().Lookup(obj.Name()) != obj {
+			return nil, fmt.Errorf("different actual manual Go function declaration")
+		}
+		origin,decl = obj,d
+	}
+	if origin == nil { return nil, fmt.Errorf("manual source declaration not found: %s",spec.Function) }
+	if p.Entry != 0 && int(p.Entry) < len(p.Symbols) && p.Symbols[p.Entry].Object == origin {
+		return nil, fmt.Errorf("manual adapter cannot replace original command entry")
+	}
+	for _,r := range p.TestRoots {
+		if r.Object == origin { return nil, fmt.Errorf("manual adapter cannot replace original test root") }
+	}
+	sig,_ := origin.Type().(*types.Signature)
+	if err := typedIRManualSignature(sig,spec.Args); err != nil { return nil, err }
+	physical,rust,err := typedIRManualRustBytes(m.root,spec.RustFile)
+	if err != nil { return nil,err }
+	if len(rust) == 0 || typedIRManualDigest(rust) != spec.RustSHA256 {
+		return nil,fmt.Errorf("different manual Rust source digest: %s",spec.RustFile)
+	}
+	spec.Args=append([]typedIRManualArgMode{},spec.Args...)
+	return &typedIRManualDecl{program:p,spec:spec,pkg:pkg,file:file,origin:origin,decl:decl,
+		signature:sig,physicalRust:physical,rust:rust},nil
+}
+
+func (m *typedIRManualPlan) declaration(origin *types.Func) *typedIRManualDecl {
+	if m == nil || origin == nil { return nil }
+	return m.byOrigin[origin]
+}
+
+// Final source re-authentication is independent of semantic proof.
+// A changed manual file is not silently reread into this receipt.
+func (m *typedIRManualPlan) recheckSources() error {
+	if m == nil || m.program == nil { return fmt.Errorf("missing actual manual adapter plan") }
+	for _,d := range m.decls {
+		now,err:=m.match(d.spec)
+		if err!=nil{return err}
+		if now.pkg!=d.pkg || now.file!=d.file || now.origin!=d.origin || now.decl!=d.decl ||
+			now.signature!=d.signature || now.physicalRust!=d.physicalRust || !bytes.Equal(now.rust,d.rust) {
+			return fmt.Errorf("manual adapter source or declaration changed: %s",d.spec.Function)
+		}
+	}
+	return nil
+}
+
+type typedIRManualBinding struct {
+	decl *typedIRManualDecl
+	bindings *typedIRInstanceBindings
+	function *IRFunction
+	params,results []IRTypeID
+}
+
+// Bind only the SAME actual local instance/body shell after the
+// graph/type registry is rebuilt. No TypeIDs from pre-graph temporary
+// storage survive this proof; no new type or artificial symbol is
+// interned. The future manual IR marker is independently required by F.
+func (m *typedIRManualPlan) bind(b *typedIRInstanceBindings,
+	f *IRFunction) (*typedIRManualBinding,error) {
+	if m==nil || b==nil || f==nil || b.Program!=m.program || b.Graph==nil ||
+		f.Symbol==0 || int(f.Symbol)>=len(m.program.Symbols) ||
+		m.program.Function(f.Symbol)!=f || f.InitOwner || f.Closure!=0 || f.Receiver!=0 {
+		return nil,fmt.Errorf("manual adapter lacks actual local function shell")
+	}
+	p:=m.program
+	row:=p.Symbols[f.Symbol]
+	if row.ID!=f.Symbol || row.Kind!=IRSymbolFunc || row.External ||
+		row.Package!=f.Package || row.Type!=f.Signature {
+		return nil,fmt.Errorf("different actual manual adapter local symbol")
+	}
+	origin,_:=row.Object.(*types.Func)
+	d:=m.declaration(origin)
+	inst:=b.Graph.Instance(f.Instance)
+	if d==nil || inst==nil || inst.External || inst.InitOwner || inst.Origin!=origin ||
+		inst.Package!=d.pkg || inst.Decl!=d.decl || len(inst.Args)!=0 ||
+		inst.Signature==nil || !types.Identical(inst.Signature,d.signature) ||
+		b.functions[f.Instance]!=f.Symbol || f.Decl!=d.decl || f.Body!=d.decl.Body ||
+		f.File!=d.file || f.Package!=p.Files[d.file].Package ||
+		f.Signature==0 || int(f.Signature)>=len(p.Types) ||
+		p.Types[f.Signature].Go==nil || !types.Identical(p.Types[f.Signature].Go,d.signature) ||
+		len(f.Captures)!=0 || len(f.CapturedCells)!=0 ||
+		len(f.Params)!=d.signature.Params().Len() || len(f.Results)!=d.signature.Results().Len() {
+		return nil,fmt.Errorf("different actual manual adapter instance or source signature")
+	}
+	out:=&typedIRManualBinding{decl:d,bindings:b,function:f}
+	groups:=[][]IRSymbolID{f.Params,f.Results}
+	formals:=[]*types.Tuple{d.signature.Params(),d.signature.Results()}
+	for j,group:=range groups {
+		for k,id:=range group {
+			if id==0 || int(id)>=len(p.Symbols){return nil,fmt.Errorf("invalid manual ABI slot")}
+			row:=p.Symbols[id]
+			obj:=formals[j].At(k)
+			if row.ID!=id || row.Kind!=IRSymbolVar || row.Global || row.Object!=obj ||
+				row.Type==0 || int(row.Type)>=len(p.Types) || p.Types[row.Type].Go==nil ||
+				!types.Identical(p.Types[row.Type].Go,obj.Type()) {
+				return nil,fmt.Errorf("different actual manual ABI slot")
+			}
+			if j==0 {out.params=append(out.params,row.Type)} else {out.results=append(out.results,row.Type)}
+		}
+	}
+	return out,nil
+}
+
+// Require every explicitly selected declaration to resolve to a real
+// concrete local source shell. A manifest with an unused/nonexistent
+// graph entry is not silently counted as an implemented adapter.
+func (m *typedIRManualPlan) bindAll(b *typedIRInstanceBindings) ([]*typedIRManualBinding,error) {
+	if m==nil || b==nil || b.Program!=m.program || b.Graph==nil {
+		return nil,fmt.Errorf("missing final manual adapter graph")
+	}
+	out:=make([]*typedIRManualBinding,0,len(m.decls))
+	for _,d:=range m.decls {
+		id,ok:=b.Graph.concreteOrigin(d.origin,nil)
+		symbol:=b.functions[id]
+		if !ok || symbol==0 {
+			return nil,fmt.Errorf("explicit manual declaration not reached: %s",d.spec.Function)
+		}
+		bound,err:=m.bind(b,m.program.Function(symbol))
+		if err!=nil{return nil,err}
+		out=append(out,bound)
+	}
+	return out,nil
+}
+
+type typedIRManualArtifact struct {
+	Module string `json:"module"`
+	GoPackage string `json:"go_package"`
+	GoFile string `json:"go_file"`
+	GoSHA256 string `json:"go_sha256"`
+	Function string `json:"function"`
+	GoSignature string `json:"go_signature"` // display only; never admission
+	Instance IRInstanceID `json:"instance"`
+	Symbol IRSymbolID `json:"symbol"`
+	Span IRSpan `json:"span"`
+	OriginalRust string `json:"original_rust"`
+	WrapperPath string `json:"wrapper_path"`
+	SourcePath string `json:"source_path"`
+	InputRustFile string `json:"input_rust_file"`
+	RustSHA256 string `json:"rust_sha256"`
+	WrapperSHA256 string `json:"wrapper_sha256"`
+	Modes []typedIRManualArgMode `json:"argument_modes"`
+	Role string `json:"role"`
+	NeedsReadOnlyBytes bool `json:"readonly_bytes"`
+	Wrapper,Source []byte `json:"-"`
+}
+
+// Generate a real Rust ABI wrapper from the actual bound Go slot
+// types. The user's source defines exactly invoke; Rust checks its
+// safe function pointer signature. The hand source remains a separate
+// physical file. This checks ABI, NOT behavior, test success, semantic
+// purity, lack of stubs, or a sandbox for manually supplied Rust.
+func (m *typedIRManualPlan) artifact(e irRustEmitter, b *typedIRManualBinding) (*typedIRManualArtifact,error) {
+	if m==nil || b==nil || b.decl==nil || e.p!=m.program || e.fn!=b.function {
+		return nil,fmt.Errorf("different manual ABI emitter owner")
+	}
+	now,err:=m.bind(b.bindings,b.function)
+	if err!=nil{return nil,err}
+	if now.decl!=b.decl || len(now.params)!=len(b.params) || len(now.results)!=len(b.results) {
+		return nil,fmt.Errorf("different final manual ABI")
+	}
+	for j,t:=range now.params {if t!=b.params[j]{return nil,fmt.Errorf("different final manual parameter")}}
+	for j,t:=range now.results {if t!=b.results[j]{return nil,fmt.Errorf("different final manual result")}}
+	d:=b.decl
+	if d.id<=0{return nil,fmt.Errorf("invalid manual adapter module ID")}
+	module:=fmt.Sprintf("manual_adapter_%d",d.id)
+	sourceName:=module+"_source.rs"
+	var body strings.Builder
+	fmt.Fprintf(&body,"// Explicit manually owned Rust callable; generated ABI only.\n#[forbid(unsafe_code)]\n#[path = %s]\nmod source;\n",quote(sourceName))
+	var args,formals,sourceFormals,results []string
+	readonly:=false
+	for j,id:=range b.params {
+		rt,err:=e.rustType(id)
+		if err!=nil{return nil,err}
+		name:=fmt.Sprintf("Arg%d",j)
+		arg:=fmt.Sprintf("a%d",j)
+		formals=append(formals,arg+": "+rt)
+		if d.spec.Args[j]==typedIRManualVisibleBytesArg {
+			if rt!="crate::go_memory::Slice<u8>" {return nil,fmt.Errorf("different actual visible-byte Rust carrier")}
+			readonly=true
+			fmt.Fprintf(&body,"pub(crate) type %s<'a> = crate::go_manual_readonly::ReadOnlyBytes<'a>;\n",name)
+			sourceFormals=append(sourceFormals,name+"<'a>")
+			args=append(args,"crate::go_manual_readonly::ReadOnlyBytes::from_slice(&"+arg+")")
+		} else {
+			fmt.Fprintf(&body,"pub(crate) type %s = %s;\n",name,rt)
+			sourceFormals=append(sourceFormals,name)
+			args=append(args,arg)
+		}
+	}
+	for j,id:=range b.results {
+		rt,err:=e.rustType(id)
+		if err!=nil{return nil,err}
+		name:=fmt.Sprintf("Result%d",j)
+		fmt.Fprintf(&body,"pub(crate) type %s = %s;\n",name,rt)
+		results=append(results,name)
+	}
+	quantifier:=""
+	if readonly {quantifier="for<'a> "}
+	resultType:=irResultType(results)
+	fmt.Fprintf(&body,"const IMPLEMENTATION: %sfn(%s) -> %s = source::invoke;\n",quantifier,strings.Join(sourceFormals,", "),resultType)
+	fmt.Fprintf(&body,"pub(crate) fn call(%s) -> %s {\n    IMPLEMENTATION(%s)\n}\n",strings.Join(formals,", "),resultType,strings.Join(args,", "))
+	wrapper:=[]byte(body.String())
+	return &typedIRManualArtifact{
+		Module:module,GoPackage:d.spec.Package,GoFile:d.spec.GoFile,GoSHA256:d.spec.GoSHA256,
+		Function:d.spec.Function,GoSignature:types.TypeString(d.signature,func(pkg *types.Package)string{if pkg==nil{return ""};return pkg.Path()}),
+		Instance:b.function.Instance,Symbol:b.function.Symbol,Span:e.p.Span(d.file,d.decl),
+		OriginalRust:"src/go/"+strings.TrimSuffix(d.spec.GoFile,".go")+".rs",
+		WrapperPath:"src/"+module+".rs",SourcePath:"src/"+sourceName,
+		InputRustFile:d.spec.RustFile,RustSHA256:d.spec.RustSHA256,
+		WrapperSHA256:typedIRManualDigest(wrapper),Modes:append([]typedIRManualArgMode{},d.spec.Args...),
+		Role:"manual",NeedsReadOnlyBytes:readonly,Wrapper:wrapper,Source:append([]byte(nil),d.rust...),
+	},nil
+}
