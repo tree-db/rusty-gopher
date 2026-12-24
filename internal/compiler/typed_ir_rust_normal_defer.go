@@ -38,15 +38,38 @@ func(e irRustEmitter) normalDeferredCall(i IRInstr)(string,error){
 	// values share the exact common call ABI. External providers and
 	// interface receiver bindings require their own actual defer receipt.
 	if i.Receiver==IRReceiverInterface{return "",irUnsupported(i.Span,"deferred dynamic interface method not yet lowered")}
+	call:=i
+	call.Op=IRCall
 	if i.Callee!=0 {
 		if i.Symbol!=0{return "",irUnsupported(i.Span,"deferred indirect call has a conflicting direct symbol")}
 	}else{
 		s,err:=e.symbolRow(i.Symbol);if err!=nil{return "",err}
 		builtin:=s.Object==types.Universe.Lookup("print")||s.Object==types.Universe.Lookup("println")
-		if e.p.Function(i.Symbol)==nil&&!builtin{return "",irUnsupported(i.Span,"deferred external call lacks its actual adapter")}
+		// A legal deferred mutation builtin has the same checked
+		// sampled operands as its ordinary effect-only operation.
+		// Render that actual memory operation inside the existing
+		// LIFO closure, after the captures below have been cloned.
+		// In particular copy reads the captured source backing when
+		// invoked, not a snapshot of its elements at registration.
+		switch s.Object{
+		case types.Universe.Lookup("clear"):
+			call.Op=IRClear
+		case types.Universe.Lookup("copy"):
+			call.Op=IRCopy
+		case types.Universe.Lookup("delete"):
+			call.Op=IRDelete
+		}
+		if call.Op!=IRCall{
+			if s.Kind!=IRSymbolBuiltin||i.Instance!=0||i.Closure!=0||
+				i.Receiver!=IRReceiverNone||len(i.FieldPath)!=0||i.Spread||i.Ellipsis{
+				return "",irUnsupported(i.Span,"malformed captured deferred mutation builtin")
+			}
+			// The same memory renderer checks arity, exact slice/map
+			// and key/element types, and effect-only result transport.
+		}else if e.p.Function(i.Symbol)==nil&&!builtin{
+			return "",irUnsupported(i.Span,"deferred external call lacks its actual adapter")
+		}
 	}
-	call:=i
-	call.Op=IRCall
 	code,err:=e.instruction(call)
 	if err!=nil{return "",err}
 	var b strings.Builder

@@ -148,7 +148,11 @@ frame, and deferred or panic/recover control inside the range callback
 are still unsupported. Ordinary deferred calls capture actual evaluated
 arguments/callable and run LIFO on normal return or the distinct testing
 Goexit control transfer; unnamed values are staged before LIFO and named
-slots read afterward. The current positive qualification scope
+slots read afterward. Canonical deferred `clear`, `copy` and `delete` use
+that same LIFO queue and the actual effect-only memory operations: the
+headers and key/argument values are sampled at registration, but the
+captured source backing is read at deferred copy execution. This does not
+admit general deferred external providers or panic/recovery control. The current positive qualification scope
 is ordinary successful command executions, not arbitrary panics or
 allocation failure behavior, nor every possible choice of operand-read order
 where the Go specification leaves it unspecified. Map traversal order is not a fixed Go
