@@ -46,7 +46,7 @@ jobs:
           FROZEN_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          anchor='abb5463602fe62ce8a2e1d0777f6614d780abf86'
+          anchor='d28d05db9d641638b966a2f2c3bbd0b4e5d659c8'
           test "$(git rev-parse "$anchor^{tree}")" = 'a638a963afb05a8b7777b812fb08fe1ee66f1b88'
           test "$(git rev-parse HEAD^1)" = "$anchor"
           test "$(git rev-parse HEAD^2)" = "$FROZEN_HEAD"
