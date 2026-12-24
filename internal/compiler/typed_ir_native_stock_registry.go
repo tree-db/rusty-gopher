@@ -9,6 +9,7 @@ import (
     "bytes"
     "fmt"
     "go/types"
+    "sort"
     "strings"
 )
 
@@ -64,6 +65,7 @@ type preparedTypedIRStock struct {
     noopStartup *typedIRStockNoopStartup
     iterStartup *typedIRIterStartup
     pushIter *preparedTypedIRPushIter
+    sorts *preparedTypedIRSlicesSort
     order *preparedTypedIRStockOrder
     bits *typedIRBitsProvider
     bytesProvider *typedIRBytesProvider
@@ -88,6 +90,31 @@ func(s *preparedTypedIRStock) initializationActions()[]typedIRStockStartupAction
     return []typedIRStockStartupAction{s.iterStartup}
 }
 
+// Several actual native providers can use the same selected stock
+// source dependency. Merge only independently identical canonical
+// owner/inventory receipts; a conflict is never a startup waiver.
+func mergeTypedIRStockIterDependencies(groups ...[]typedIRStockIterDependency)([]typedIRStockIterDependency,error){
+    byPath:=map[string]int{}
+    var out []typedIRStockIterDependency
+    for _,group:=range groups{
+        for _,dep:=range group{
+            if dep.owner==nil||dep.inventory==nil||dep.spec.path==""||dep.owner.Path()!=dep.spec.path{
+                return nil,fmt.Errorf("missing actual stock iterator dependency receipt")
+            }
+            if j,exists:=byPath[dep.spec.path];exists{
+                if !typedIRSameIterDependencies([]typedIRStockIterDependency{out[j]},[]typedIRStockIterDependency{dep}){
+                    return nil,fmt.Errorf("different selected stock iterator dependency: %s",dep.spec.path)
+                }
+                continue
+            }
+            byPath[dep.spec.path]=len(out)
+            out=append(out,dep)
+        }
+    }
+    sort.Slice(out,func(i,j int)bool{return out[i].spec.path<out[j].spec.path})
+    return out,nil
+}
+
 func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(*preparedTypedIRStock,error){
     if q==nil||q.program==nil||b==nil||b.Program!=q.program||b.Graph==nil||
         q.program.StockProfile==nil||len(q.program.Packages)==0||q.stock!=nil{
@@ -103,16 +130,25 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
     if startupErr!=nil{return nil,startupErr}
     s.pushIter,startupErr=prepareTypedIRPushIter(s)
     if startupErr!=nil{return nil,startupErr}
-    // The actual private iter allocation action is independent of
-    // native call ownership. The push plans lend only authenticated
-    // selected physical dependency edges from their own actual sites.
-    s.iterStartup,startupErr=prepareTypedIRIterStartup(s,s.pushIter.iterDependencies())
+    // Both uses of the same canonical selected slices package must
+    // authenticate the same physical source inventory, never replace it.
+    slicesSpec,ok:=typedIRPushIterSpec("slices")
+    if !ok{return nil,fmt.Errorf("missing actual selected slices source spec")}
+    s.sorts,startupErr=prepareTypedIRSlicesSortProvider(s,slicesSpec)
     if startupErr!=nil{return nil,startupErr}
-    if s.pushIter.used(){
-        if s.iterStartup==nil{return nil,fmt.Errorf("missing actual push iterator startup action")}
-        for _,use:=range s.pushIter.directUses(){
+    deps,startupErr:=mergeTypedIRStockIterDependencies(s.pushIter.iterDependencies(),s.sorts.iterDependencies())
+    if startupErr!=nil{return nil,startupErr}
+    // The actual private iter allocation action is independent of
+    // native call ownership. The provider plans lend only authenticated
+    // selected physical dependency edges from their own actual sites.
+    s.iterStartup,startupErr=prepareTypedIRIterStartup(s,deps)
+    if startupErr!=nil{return nil,startupErr}
+    if s.pushIter.used()||s.sorts.used(){
+        if s.iterStartup==nil{return nil,fmt.Errorf("missing actual stock iterator startup action")}
+        uses:=append(s.pushIter.directUses(),s.sorts.directUses()...)
+        for _,use:=range uses{
             if !s.iterStartup.dueFor(use.pkg){
-                return nil,fmt.Errorf("push iterator source lacks its actual iter initialization boundary")
+                return nil,fmt.Errorf("stock provider source lacks its actual iter initialization boundary")
             }
             if err:=q.recordStandardUse(use.pkg,use.symbol);err!=nil{return nil,err}
         }
@@ -266,6 +302,10 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
         if s.iterStartup==nil{return "",true,fmt.Errorf("missing prepared push iterator startup action")}
         if code,handled,err:=s.pushIter.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
+    if s.sorts!=nil&&s.sorts.used(){
+        if s.iterStartup==nil{return "",true,fmt.Errorf("missing prepared SortFunc startup action")}
+        if code,handled,err:=s.sorts.instruction(e,i);handled||err!=nil{return code,handled,err}
+    }
     if s.atomics!=nil{
         if code,handled,err:=s.atomics.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
@@ -324,6 +364,11 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         if s.iterStartup==nil{return fmt.Errorf("missing final push iterator startup action")}
         body,err:=s.pushIter.runtimeAsset(s);if err!=nil{return err}
         if err:=add("go_push_iter",body);err!=nil{return err}
+    }
+    if s.sorts!=nil&&s.sorts.used(){
+        if s.iterStartup==nil{return fmt.Errorf("missing final SortFunc startup action")}
+        body,err:=s.sorts.assets(s,out["LICENSE-Go"]);if err!=nil{return err}
+        if err:=add("go_slices_sort",body);err!=nil{return err}
     }
     if q.nativeNumError!=nil{
         if err:=q.nativeNumError.revalidate();err!=nil{return err}
