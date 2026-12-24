@@ -1,0 +1,54 @@
+name: Exact ordinary pinned source mirror candidates
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ordinary-pinned-input-mirror-acquisition.yml'
+      - 'scripts/verify/acquire-ordinary-pinned-input-mirror.py'
+      - 'scripts/verify/verify-local-int-test-tables.py'
+      - 'scripts/verify/verify-original-matrix-input-wrappers.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ordinary-pinned-input-mirror-acquisition
+  cancel-in-progress: false
+
+jobs:
+  source-only:
+    name: Optional / exact existing ordinary input and license source-only candidates
+    if: ${{ github.head_ref == 'generic/ordinary-pinned-input-mirror-acquisition' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Authenticate exact existing ordinary input pin declarations and source-only helper
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' '8251a54af840abec208f2ae541374b9dc8f099ad266dd97d67c5a7eae341fed2' scripts/verify/acquire-ordinary-pinned-input-mirror.py \
+            '8e36ed4062e26a2b69ae94e421c28be80774f6c9a2976d41c2e0fab5c522fb4a' scripts/verify/verify-local-int-test-tables.py \
+            '4ba283ce30138f177290737aeef81a012729daba0e49f4947eb9d1a96e554b32' scripts/verify/verify-original-matrix-input-wrappers.py | sha256sum --check --strict
+      - name: Acquire only exact existing pinned originals and same-revision license evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          proof="$tmp/ordinary-pinned-source-mirror-candidate-proof"
+          python3 -IB scripts/verify/acquire-ordinary-pinned-input-mirror.py \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" --out "$proof"
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+      - name: Retain source-only candidate and exact license evidence pending explicit review
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: ordinary-pinned-source-mirror-source-only-candidates
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/ordinary-pinned-source-mirror-candidate-proof/*.json
+            ${{ runner.temp }}/ordinary-pinned-source-mirror-candidate-proof/licenses/**
+            ${{ runner.temp }}/ordinary-pinned-source-mirror-candidate-proof/candidate-inputs/**

@@ -52,3 +52,6 @@ oracle/mvcc-units/CHECKED-IN-EVIDENCE.sha256 text eol=lf
 
 # Keep the pinned Context-aware Reader course snapshot byte-exact.
 upstream/learn-go-with-tests-context-aware-reader-592e9f7/** -text
+
+# Preserve actual pinned original ordinary sources and exact MIT notices across checkouts.
+oracle/ordinary-pinned-inputs/** -text

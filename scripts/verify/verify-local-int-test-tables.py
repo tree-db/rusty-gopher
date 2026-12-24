@@ -265,10 +265,16 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("compiler", type=Path)
     p.add_argument("output", type=Path)
-    p.add_argument("--inputs", type=Path, help="local pinned source snapshots for an offline replay")
+    p.add_argument("--inputs", type=Path, help="local pinned source snapshots; default is offline when supplied")
+    p.add_argument("--online-owner", action="append", default=[],
+                   choices=sorted(spec["slug"] for spec in CORPUS.values()),
+                   help="explicit existing pinned owner still acquired by the original online path; no automatic fallback")
     p.add_argument("--compiler-sha256")
     p.add_argument("--ci-checkout", action="store_true", help="record/check current CI checkout provenance")
     a = p.parse_args()
+    online_owners = set(a.online_owner)
+    require(len(online_owners) == len(a.online_owner) and (not online_owners or a.inputs is not None),
+            "explicit online owner requires local --inputs and must be unique")
     c = a.compiler.resolve(strict=True)
     compiler_sha = sha(c.read_bytes())
     require(not a.ci_checkout or a.compiler_sha256, "CI requires the compiler digest")
@@ -308,9 +314,14 @@ def main():
         require(run(n+"-version", [n, "--version"], out, native, out).split()[:2] == [n.encode(), b"1.93.1"],
                 "unexpected " + n)
     inputs = a.inputs.resolve() if a.inputs else None
-    results = {label: verify(label, spec, c, out, go, native, inputs) for label, spec in CORPUS.items()}
+    results = {label: verify(label, spec, c, out, go, native,
+                             None if spec["slug"] in online_owners else inputs)
+               for label, spec in CORPUS.items()}
     require(sha(c.read_bytes()) == compiler_sha, "compiler changed during replay")
     receipt = dict(provenance=revtree, compiler_sha256=compiler_sha, profile="default", go_free_rust=True, results=results)
+    if online_owners:
+        receipt["source_input_modes"] = {spec["slug"]: "pinned_online" if spec["slug"] in online_owners else "local_pinned"
+                                         for spec in CORPUS.values()}
     (out/"receipt.json").write_text(json.dumps(receipt, sort_keys=True, indent=2)+"\n")
     print(json.dumps(receipt, sort_keys=True))
 

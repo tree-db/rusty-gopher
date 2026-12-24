@@ -553,6 +553,11 @@ func runTypedIRWithMaintenance(src,selector,out,mode,appendProfile,tests,externa
 }
 
 func runTypedIRWithMaintenanceAndDiagnostics(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,diagnostics typedIRDiagnosticOptions,manualOptions ...string)int{
+	return runTypedIRWithMaintenanceDiagnosticsAndRustSourceMap(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest,maintenance,diagnostics,false,manualOptions...)
+}
+
+func runTypedIRWithMaintenanceDiagnosticsAndRustSourceMap(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,diagnostics typedIRDiagnosticOptions,rustSourceMap bool,manualOptions ...string)int{
+	if rustSourceMap&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenance.Enabled){fail("typed-ir-rust-source-map","unsupported source map command profile")}
 	if diagnostics.Path!=""&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenance.Enabled){fail("typed-ir-diagnostics","unsupported diagnostic command profile")}
 	diagnosticTxn,diagnosticErr:=prepareTypedIRDiagnostics(src,out,diagnostics)
 	if diagnosticErr!=nil{fail("typed-ir-diagnostics",diagnosticErr.Error())}
@@ -692,7 +697,11 @@ func runTypedIRWithMaintenanceAndDiagnostics(src,selector,out,mode,appendProfile
 	}
 	if err=program.finishDependencyCapsuleProgram(bindings,interfaces);err!=nil{typedIRReport(program,err)}
 	if diagnosticTxn!=nil{diagnosticTxn.stage="emit"}
-	if err=emitTypedIR(program,interfaces);err!=nil{typedIRReport(program,err)}
+	if rustSourceMap{
+		capture,mapErr:=newTypedIRRustSourceMapCapture(program,bindings)
+		if mapErr!=nil{fail("typed-ir-rust-source-map",mapErr.Error())}
+		if err=emitTypedIR(program,interfaces,capture);err!=nil{typedIRReport(program,err)}
+	}else if err=emitTypedIR(program,interfaces);err!=nil{typedIRReport(program,err)}
 	if diagnosticTxn!=nil{diagnosticTxn.stage="custody"}
 	if heapReceipt!=nil{program.Compiler.files["go2rust-append-profile.json"]=heapReceipt}
 	if len(program.TestRoots)!=0{
