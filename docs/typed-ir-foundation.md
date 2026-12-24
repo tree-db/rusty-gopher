@@ -59,8 +59,16 @@ argument once. A nonidentity receiver projection runs on invocation, after
 argument evaluation, including the checked embedded-interface dispatch
 path. A zero-path identical receiver uses the equivalent ordinary mode.
 This is not a general typed-nil invocation or fault/recovery guarantee.
-Callable/capture reachability skips only expressions the actual Go checker
-proves constant; nonconstant runtime operands retain their effects. The common interface carrier retains the nominal dynamic
+Callable/capture reachability skips expressions the actual Go checker
+proves constant. Canonical checked Go `unsafe.Sizeof`, `Alignof` and
+`Offsetof` queries also use the actual target checker's Sizes authority
+for concrete generic substitutions without evaluating their operands.
+Checked field offsets follow the actual value-embedded field path. The
+canonical `unsafe` pseudo-package has no runtime initializer; its local
+source import is accepted only after a complete physical checked-source
+census of these layout-query uses. This does not admit raw unsafe pointer
+or memory operations, foreign linkage, or Rust host-layout inference.
+Other nonconstant runtime operands retain their effects. The common interface carrier retains the nominal dynamic
 type and checked declared method set; only demanded concrete method
 bodies become adapters. The stock adapter registry owns a limited canonical `fmt`, `errors` and
 `io` surface. Ordinary scalar Print/Println and constant validated

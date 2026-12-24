@@ -1140,6 +1140,24 @@ func(l *irASTLower) expr(n ast.Expr,want int)[]IRValueID{
     if known&&tv.Value!=nil{
         return []IRValueID{l.constValue(n,tv.Type,tv.Value)}
     }
+    // The checker-constant case above is already exact. A layout call
+    // in a generic body may instead have a variable-size source type.
+    // Lower its actual specialized Go layout without evaluating the
+    // operand, invoking a function, or loading a selected field.
+    if call,ok:=n.(*ast.CallExpr);ok{
+        if operation,layout:=typedIRGoLayoutCall(l.p,call);layout{
+            actual:=func(t types.Type)(types.Type,error){
+                if l.binding==nil{return t,nil}
+                return l.binding.Graph.ActualType(l.fn.Instance,t)
+            }
+            if !types.Identical(l.goType(call),types.Typ[types.Uintptr]){
+                l.bad(call,"checked Go layout intrinsic lacks uintptr result")
+            }
+            value,err:=typedIRGoLayoutValue(l.p,call,operation,l.program.GoSizes,l.program.IntBits,actual)
+            if err!=nil{l.bad(call,err.Error())}
+            return []IRValueID{l.constValue(call,types.Typ[types.Uintptr],value)}
+        }
+    }
     if l.binding!=nil{
         if ref,ok:=l.binding.Graph.Resolve(l.fn.Instance,n);ok&&ref.Kind!=typedIRIndirectFunction{
             return []IRValueID{l.callableValue(n,ref)}

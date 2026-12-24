@@ -177,6 +177,9 @@ func typedIRRuntimePreorder(p *Package,root ast.Node)iter.Seq[ast.Node] {
 		ast.Inspect(root,func(n ast.Node)bool {
 			if !more||n==nil||typedIRCheckerConstant(p,n){return false}
 			more=yield(n)
+			if call,ok:=n.(*ast.CallExpr);ok{
+				if _,layout:=typedIRGoLayoutCall(p,call);layout{return false}
+			}
 			return more
 		})
 	}
@@ -472,6 +475,13 @@ func(q *typedIRInstanceGraph) scan(inst *typedIRInstance,root ast.Node,parent IR
 	var failure error
 	ast.Inspect(root,func(n ast.Node)bool {
 		if failure!=nil||typedIRCheckerConstant(inst.Package,n) {return false}
+		// A checked layout query has no evaluated callee or operand,
+		// even when the original generic checker result was variable.
+		// Keep its type metadata but never root an operand-only call,
+		// method selection, function literal or captured cell.
+		if call,ok:=n.(*ast.CallExpr);ok{
+			if _,layout:=typedIRGoLayoutCall(inst.Package,call);layout{return false}
+		}
 		switch x:=n.(type) {
 		case *ast.RangeStmt:
 			yield,isRange,err:=typedIRRangeYield(inst,x)

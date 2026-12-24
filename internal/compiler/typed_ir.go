@@ -291,6 +291,7 @@ type IRProgram struct {
 	Functions []*IRFunction
 	Entry IRSymbolID
 	IntBits int // effective Go target int width
+	GoSizes types.Sizes // exact target Sizes used by the actual source checker
 	InitPackages []IRPackageID // dependency-first source initialization order
 	StockPaths map[string]bool // authoritative go list Standard/Goroot export identities
 	StockProfile *typedIRStockProfile // same frozen loader environment and stock metadata
