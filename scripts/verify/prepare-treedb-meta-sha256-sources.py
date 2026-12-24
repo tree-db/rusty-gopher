@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Exact source custody and offline metadata for the existing SHA256 Cargo pair.
 
-Only the nine historically target-required pinned source archives are allowed.
-The extra locked libc row is context, not an acquisition request. A prior
-approved flat archive directory is reused per file; no arbitrary module/cache
-search, registry/credential fallback, native build, or application execution.
-Cargo's metadata-only resolve may refuse missing inactive-package metadata.
-Keep the already verified source receipt and STOP rather than expanding scope.
+First scope: only nine historically target-required pinned source archives.
+Second explicit scope: reuse all nine from the actual first source artifact
+and obtain only the measured locked inactive libc resolution input. Neither
+scope admits arbitrary source/cache search, registry/credential fallback,
+native build or application execution. The final target graph is still
+exactly the same nine active packages; any other missing input is a STOP.
 """
 import argparse
 from contextlib import contextmanager
@@ -64,6 +64,23 @@ LOCK_ROWS = {
         "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a", ()),
 }
 ACTIVE = tuple(name for name in LOCK_ROWS if name != "libc")
+# Actual first source-custody receipt and independent raw archive census.
+# This required input cannot be replaced by a fresh acquisition of the nine.
+RETAINED_SOURCE_BYTES = 87970
+RETAINED_SOURCE_SHA256 = "7dd9ab6792800707f1c03c445dfb9e162afe9013103d0bc1d03dd41f6ffc85e4"
+RETAINED_STOP_PROOF_SHA256 = "498f3acd478722610c6e5aa2d4199939bb28681de32c7bc349510de789a2d274"
+RETAINED_ARCHIVES = {
+    "block-buffer-0.10.4.crate": (10538, 10, 35038),
+    "cfg-if-1.0.4.crate": (9360, 14, 25721),
+    "cpufeatures-0.2.17.crate": (13466, 16, 44343),
+    "crypto-common-0.1.6.crate": (8760, 8, 26342),
+    "digest-0.10.7.crate": (19557, 21, 87395),
+    "generic-array-0.14.7.crate": (15950, 16, 67822),
+    "sha2-0.10.9.crate": (29271, 31, 114050),
+    "typenum-1.19.0.crate": (76414, 26, 613167),
+    "version_check-0.9.5.crate": (15554, 13, 60150),
+}
+RESOLUTION_ONLY = "libc"
 
 
 def require(ok, reason):
@@ -183,15 +200,25 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise ValueError("unexpected redirect from exact official crate source")
 
 
-def archive_bytes(name, existing):
-    require(name in ACTIVE and len(ACTIVE) == 9, "unapproved SHA source archive")
+def archive_bytes(name, existing, resolution_only=False):
+    require(len(ACTIVE) == 9 and (name in ACTIVE or
+            resolution_only and name == RESOLUTION_ONLY), "unapproved SHA source archive")
     version, checksum, _ = LOCK_ROWS[name]
     filename = f"{name}-{version}.crate"
     candidate = existing / filename if existing is not None else None
     if candidate is not None and os.path.lexists(candidate):
+        require(not resolution_only or name in ACTIVE,
+                "different actual retained nine archive roster")
         raw = checked_bytes(candidate, MAX_ARCHIVE - 1, checksum)
         require(raw, "empty retained SHA archive")
+        if resolution_only:
+            require(len(raw) == RETAINED_ARCHIVES[filename][0],
+                    "different actual retained nine archive size")
         return raw, {"kind": "existing_exact_archive", **record(candidate, raw)}
+    # The second measured invocation must never acquire any of the
+    # prior successful nine. A missing exact retained file is a STOP.
+    require(not resolution_only or name == RESOLUTION_ONLY,
+            "missing actual retained prior SHA source archive")
     # A fixed official direct HTTPS content address; no ambient proxy,
     # tokens, unreviewed redirect, registry index query or alternate source.
     url = ORIGIN + f"/crates/{name}/{filename}"
@@ -341,7 +368,7 @@ def subprocess_metadata(argv, cwd, env, evidence, label):
     return r.stdout
 
 
-def resolve_features(raw, probe, vendor):
+def resolve_features(raw, probe, vendor, resolution_only=False):
     doc = unique_object(raw)
     packages = {p["id"]: p for p in doc["packages"]}
     nodes = {n["id"]: n for n in doc["resolve"]["nodes"]}
@@ -360,11 +387,17 @@ def resolve_features(raw, probe, vendor):
                     and canonical(pkg["manifest_path"]) == probe / "Cargo.toml",
                     "different exact metadata-only root")
         else:
-            require(name in ACTIVE and pkg["version"] == LOCK_ROWS[name][0]
+            require((name in ACTIVE or resolution_only and name == RESOLUTION_ONLY)
+                    and pkg["version"] == LOCK_ROWS[name][0]
                     and pkg.get("source") == REGISTRY
                     and canonical(pkg["manifest_path"]) == vendor / f"{name}-{LOCK_ROWS[name][0]}" / "Cargo.toml",
                     "different active exact SHA source identity")
-    require(set(names.values()) == set(ACTIVE) | {"go2rust-output"} and set(nodes) == set(packages),
+    active_names = set(ACTIVE) | {"go2rust-output"}
+    all_names = set(names.values())
+    allowed_names = active_names | ({RESOLUTION_ONLY} if resolution_only else set())
+    active_ids = {key for key,name in names.items() if name in active_names}
+    require(active_names <= all_names <= allowed_names
+            and active_ids <= set(nodes) <= set(packages),
             "different exact active target SHA package roster")
     reached, stack = set(), [root_id]
     while stack:
@@ -374,9 +407,28 @@ def resolve_features(raw, probe, vendor):
         reached.add(key)
         require(key in nodes, "missing actual resolved Cargo node")
         stack.extend(dep["pkg"] for dep in nodes[key]["deps"])
-    require(reached == set(nodes), "unreached Cargo metadata package")
+    require(reached == active_ids, "different actual reachable target SHA packages")
+    inactive = {}
+    for key, name in names.items():
+        if name in active_names:
+            continue
+        require(resolution_only and name == RESOLUTION_ONLY and key not in reached,
+                "unapproved inactive resolution-only package")
+        pkg=packages[key]
+        node=nodes.get(key)
+        # This crate exists to satisfy Cargo package resolution, not
+        # an active target dependency. Do not authorize any active
+        # feature or edge for it, even if its declaration is retained.
+        require(node is None or (not node["dependencies"] and not node["deps"] and not node["features"]),
+                "unproved active edge/feature in resolution-only package")
+        inactive[name]={"id":key,"version":pkg["version"],"manifest_path":pkg["manifest_path"],
+                        "source":pkg.get("source"),"declared_features":pkg["features"],
+                        "resolve_node_present":node is not None,
+                        "active_target_reachable":False, "active_target_features":[]}
     records = {}
     for key, node in nodes.items():
+        if key not in reached:
+            continue
         name, pkg = names[key], packages[key]
         expected = {"sha2"} if key == root_id else set(LOCK_ROWS[name][2]) - {"libc"}
         actual = {names.get(dep["pkg"]) for dep in node["deps"]}
@@ -417,17 +469,65 @@ def resolve_features(raw, probe, vendor):
             and ("default" not in records["sha2"]["declared_features"]
                  or "default" in records["sha2"]["enabled_features"]),
             "different actual direct default feature profile")
-    return records
+    return (records,inactive) if resolution_only else records
+
+
+def retained_sha_sources(existing):
+    # The actual first nine SOURCE success was archived before Cargo's
+    # distinct target metadata STOP. Rebind that exact receipt and all
+    # raw archive bytes; the second invocation cannot acquire them.
+    receipt_path=canonical(existing.parent / "SHA256-LOCKED-SOURCES.json")
+    require(receipt_path.stat().st_size==RETAINED_SOURCE_BYTES,
+            "different actual retained SHA source receipt size")
+    raw=checked_bytes(receipt_path,RETAINED_SOURCE_BYTES,RETAINED_SOURCE_SHA256)
+    prior=unique_object(raw)
+    require(prior.get("schema")=="treedb-meta-sha256-source/result-v1"
+            and prior.get("target")==TARGET and prior.get("manifest_sha256")==CARGO_SHA256
+            and prior.get("lock_sha256")==LOCK_SHA256
+            and prior.get("application_execution") is False and prior.get("compilation") is False
+            and prior.get("locked_inactive_archive_not_requested")==RESOLUTION_ONLY
+            and prior.get("target_features_resolved") is False
+            and len(prior["vendor"])==164 and len(prior["archives"])==len(ACTIVE)==9,
+            "different actual retained nine SHA source receipt")
+    rows={x["name"]:x for x in prior["packages"]}
+    require(len(prior["packages"])==len(rows)==len(ACTIVE) and set(rows)==set(ACTIVE),
+            "different actual retained SHA package roster")
+    for name in ACTIVE:
+        version,checksum,_=LOCK_ROWS[name]
+        row=rows[name];filename=f"{name}-{version}.crate"
+        size,count,expanded=RETAINED_ARCHIVES[filename]
+        require(row["version"]==version and row["checksum"]==checksum
+                and row["archive"]["bytes"]==size and row["archive"]["sha256"]==checksum
+                and len(row["members"])==count and sum(x["bytes"] for x in row["members"].values())==expanded
+                and prior["archives"][filename]=={"bytes":size,"sha256":checksum,"execute_mode":0},
+                "different actual retained SHA archive/member pins")
+    require(directory_census(existing)==prior["archives"],
+            "different exact retained nine SHA archive directory")
+    return raw,prior,rows
 
 
 def prepare_sha256_sources(repository, rust_bin, output, existing_archives=None):
+    return _prepare_sha256_sources(repository,rust_bin,output,existing_archives,False)
+
+
+def prepare_sha256_metadata_extension(repository, rust_bin, output, retained_archives):
+    return _prepare_sha256_sources(repository,rust_bin,output,retained_archives,True)
+
+
+def _prepare_sha256_sources(repository, rust_bin, output, existing_archives, resolution_only):
     repository = canonical(repository, directory=True)
     rust_bin = canonical(rust_bin, directory=True)
     existing = canonical(existing_archives, directory=True) if existing_archives is not None else None
+    require(not resolution_only or existing is not None,"missing required retained nine source archive directory")
+    prior_raw,prior,prior_rows=(retained_sha_sources(existing) if resolution_only else (None,None,None))
+    cohort=ACTIVE+((RESOLUTION_ONLY,) if resolution_only else ())
+    scope="treedb-meta-sha256-resolution" if resolution_only else "treedb-meta-sha256"
     out = Path(output)
     require(out.is_absolute() and out.parent == out.parent.resolve(strict=True)
             and not os.path.lexists(out), "nonexclusive SHA source custody output")
-    for inp in (repository, rust_bin) + ((existing,) if existing is not None else ()):
+    inputs=(repository,rust_bin)+((existing,) if existing is not None else ())
+    if resolution_only:inputs+=(existing.parent,)
+    for inp in inputs:
         require(out != inp and out not in inp.parents and inp not in out.parents,
                 "SHA source custody output intersects immutable input")
     out.mkdir(mode=0o700)
@@ -449,13 +549,21 @@ def prepare_sha256_sources(repository, rust_bin, output, existing_archives=None)
                "CARGO_HOME": str(home), "CARGO_NET_OFFLINE": "true",
                "CARGO_NET_RETRY": "0", "CARGO_TARGET_DIR": str(out / "metadata-target"),
                "RUSTC": str(rustc)}
-        emit_json(out / "request.json", {"schema": "treedb-meta-sha256-source/request-v1",
-                  "target": TARGET, "rust_version": RUST_VERSION,
-                  "cargo_sha256": CARGO_SHA256, "lock_sha256": LOCK_SHA256,
-                  "target_source_archives": list(ACTIVE), "locked_inactive_archive_not_requested": "libc",
-                  "official_source_wall_seconds": SOURCE_WALL_SECONDS,
-                  "existing_archive_directory": str(existing) if existing is not None else None,
-                  "environment": env, "application_execution": False, "compilation": False})
+        request={"schema": scope+"-source/request-v1",
+                 "target":TARGET,"rust_version":RUST_VERSION,
+                 "cargo_sha256":CARGO_SHA256,"lock_sha256":LOCK_SHA256,
+                 "target_source_archives":list(ACTIVE),
+                 "official_source_wall_seconds":SOURCE_WALL_SECONDS,
+                 "existing_archive_directory":str(existing) if existing is not None else None,
+                 "environment":env,"application_execution":False,"compilation":False}
+        if resolution_only:
+            request.update(retained_source_sha256=RETAINED_SOURCE_SHA256,
+                retained_stop_proof_sha256=RETAINED_STOP_PROOF_SHA256,
+                resolution_only_archive_requested=RESOLUTION_ONLY)
+            emit(out / "prior-SHA256-LOCKED-SOURCES.json",prior_raw)
+        else:
+            request["locked_inactive_archive_not_requested"]=RESOLUTION_ONLY
+        emit_json(out / "request.json",request)
         cv = subprocess_metadata([str(cargo), "--version", "--verbose"], out, env, logs, "cargo-version")
         rv = subprocess_metadata([str(rustc), "--version", "--verbose"], out, env, logs, "rustc-version")
         require(cv.startswith(("cargo " + RUST_VERSION + " ").encode())
@@ -465,13 +573,21 @@ def prepare_sha256_sources(repository, rust_bin, output, existing_archives=None)
         tool = {"cargo": record(cargo, checked_bytes(cargo, 128 * 1024 * 1024)),
                 "rustc": record(rustc, checked_bytes(rustc, 128 * 1024 * 1024)),
                 "cargo_version_sha256": digest(cv), "rustc_version_sha256": digest(rv)}
-        phase = "exact_nine_source_archives"
+        phase = "exact_retained_nine_plus_resolution_archive" if resolution_only else "exact_nine_source_archives"
         result, expected_vendor, expected_archives = [], {}, {}
         with source_deadline():
-            for name in ACTIVE:
+            for name in cohort:
+                if resolution_only and name==RESOLUTION_ONLY:
+                    # All nine original source members, executable
+                    # bits, manifest/license declarations and vendor
+                    # checksums must already reproduce the exact old
+                    # success before the sole new official request.
+                    require(expected_vendor==prior["vendor"] and expected_archives==prior["archives"]
+                            and len(result)==len(ACTIVE),
+                            "different actual retained nine SHA source projection")
                 version, checksum, _ = LOCK_ROWS[name]
                 filename = f"{name}-{version}.crate"
-                raw, provenance = archive_bytes(name, existing)
+                raw, provenance = archive_bytes(name, existing, resolution_only)
                 require(digest(raw) == checksum, "different source archive lock checksum")
                 emit(archives / filename, raw)
                 expected_archives[filename] = {"bytes": len(raw), "sha256": checksum, "execute_mode": 0}
@@ -500,11 +616,20 @@ def prepare_sha256_sources(repository, rust_bin, output, existing_archives=None)
                         key: value[key] for key in ("bytes", "sha256", "execute_mode")}
                 expected_vendor[f"{root.name}/.cargo-checksum.json"] = {
                     "bytes": len(checksum_bytes), "sha256": digest(checksum_bytes), "execute_mode": 0}
-                result.append({"name": name, "version": version, "checksum": checksum,
-                               "archive": record(archives / filename, raw), "provenance": provenance,
-                               "members": rec, "explicit_archive_directories": sorted(directory_names),
-                               "directory_source_checksum_sha256": digest(checksum_bytes),
-                               "source_inputs": properties})
+                package_row={"name":name,"version":version,"checksum":checksum,
+                             "archive":record(archives / filename,raw),"provenance":provenance,
+                             "members":rec,"explicit_archive_directories":sorted(directory_names),
+                             "directory_source_checksum_sha256":digest(checksum_bytes),
+                             "source_inputs":properties}
+                if resolution_only:
+                    if name in ACTIVE:
+                        old=prior_rows[name]
+                        for key in ("name","version","checksum","members","explicit_archive_directories",
+                                    "directory_source_checksum_sha256","source_inputs"):
+                            require(package_row[key]==old[key],
+                                    "different actual retained original SHA source member/license receipt")
+                    package_row["role"]="resolution_only" if name==RESOLUTION_ONLY else "target_source"
+                result.append(package_row)
         require(directory_census(archives) == expected_archives
                 and directory_census(vendor) == expected_vendor,
                 "different complete SHA source/archive projection")
@@ -520,21 +645,30 @@ def prepare_sha256_sources(repository, rust_bin, output, existing_archives=None)
                   '[source.exact-sha256-vendor]\ndirectory = ' + json.dumps(str(vendor)) +
                   '\n\n[net]\noffline = true\n\n[build]\ntarget = ' + json.dumps(TARGET) + '\n').encode()
         emit(home / "config.toml", config)
-        source = {"schema": "treedb-meta-sha256-source/result-v1",
+        if resolution_only:
+            require(retained_sha_sources(existing)[0]==prior_raw,
+                    "different retained original SHA source receipt/archive after acquisition")
+        source = {"schema": scope+"-source/result-v1",
                   "target": TARGET, "toolchain": tool,
                   "manifest_sha256": digest(manifest), "lock_sha256": digest(lock),
                   "packages": result, "archives": expected_archives, "vendor": expected_vendor,
                   "directory_source_config_sha256": digest(config),
-                  "locked_inactive_archive_not_requested": "libc",
                   "application_execution": False, "compilation": False,
                   "target_features_resolved": False}
+        if resolution_only:
+            source.update(retained_source_sha256=RETAINED_SOURCE_SHA256,
+                retained_stop_proof_sha256=RETAINED_STOP_PROOF_SHA256,
+                resolution_only_archive_requested=RESOLUTION_ONLY, target_runtime_grant=False)
+        else:source["locked_inactive_archive_not_requested"]=RESOLUTION_ONLY
         emit_json(out / "SHA256-LOCKED-SOURCES.json", source)
         phase = "offline_target_metadata"
         argv = [str(cargo), "metadata", "--offline", "--locked", "--format-version", "1",
                 "--filter-platform", TARGET, "--manifest-path", str(probe / "Cargo.toml")]
         emit_json(out / "metadata-request.json", {"argv": argv, "cwd": str(probe), "environment": env})
         raw = subprocess_metadata(argv, probe, env, logs, "cargo-metadata")
-        features = resolve_features(raw, probe, vendor)
+        resolved = resolve_features(raw, probe, vendor, resolution_only)
+        if resolution_only:features,inactive_metadata=resolved
+        else:features,inactive_metadata=resolved,None
         require(directory_census(archives) == expected_archives
                 and directory_census(vendor) == expected_vendor
                 and checked_bytes(probe / "Cargo.toml", MAX_METADATA, CARGO_SHA256) == manifest
@@ -554,18 +688,26 @@ def prepare_sha256_sources(repository, rust_bin, output, existing_archives=None)
         target_dir = out / "metadata-target"
         require(not target_dir.exists() or (target_dir.is_dir() and not any(target_dir.iterdir())),
                 "unexpected compiler output from source-only metadata")
-        receipt = {"schema": "treedb-meta-sha256-target/result-v1",
+        if resolution_only:
+            require(retained_sha_sources(existing)[0]==prior_raw,
+                    "different retained original SHA source receipt/archive after metadata")
+        receipt = {"schema": scope+"-target/result-v1",
                    "source_receipt": record(out / "SHA256-LOCKED-SOURCES.json",
                                             checked_bytes(out / "SHA256-LOCKED-SOURCES.json", 32 * 1024 * 1024)),
                    "metadata_sha256": digest(raw), "target": TARGET, "features": features,
                    "application_execution": False, "compilation": False,
                    "dependency_source_and_features_verified": True,
                    "actual_meta_translation_or_runtime_grant": False}
+        if resolution_only:
+            receipt.update(resolution_only_archive=RESOLUTION_ONLY,
+                resolution_only_metadata=inactive_metadata, resolution_only_active_target=False,
+                retained_source_sha256=RETAINED_SOURCE_SHA256,
+                target_runtime_grant=False)
         emit_json(out / "SHA256-LOCKED-TARGET.json", receipt)
         return receipt
     except (OSError, ValueError, KeyError, TypeError, RuntimeError,
             subprocess.TimeoutExpired, tarfile.TarError) as exc:
-        stop = {"schema": "treedb-meta-sha256-source/stop-v1", "phase": phase,
+        stop = {"schema": scope+"-source/stop-v1", "phase": phase,
                 "reason": str(exc), "additional_acquisition_authorized": False,
                 "application_execution": False, "compilation": False}
         emit_json(out / "STOP.json", stop)
@@ -577,6 +719,11 @@ if __name__ == "__main__":
     a.add_argument("--repository", type=Path, required=True)
     a.add_argument("--rust-bin", type=Path, required=True)
     a.add_argument("--out", type=Path, required=True)
-    a.add_argument("--existing-archives", type=Path)
+    group=a.add_mutually_exclusive_group()
+    group.add_argument("--existing-archives", type=Path)
+    group.add_argument("--retained-archives", type=Path)
     p = a.parse_args()
-    prepare_sha256_sources(p.repository, p.rust_bin, p.out, p.existing_archives)
+    if p.retained_archives is None:
+        prepare_sha256_sources(p.repository, p.rust_bin, p.out, p.existing_archives)
+    else:
+        prepare_sha256_metadata_extension(p.repository,p.rust_bin,p.out,p.retained_archives)
