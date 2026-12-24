@@ -221,7 +221,15 @@ func(q *typedIRInstanceGraph) checkedManualInstance(x *typedIRInstance)(*typedIR
 		x.Signature==nil||d.signature==nil||!types.Identical(x.Signature,d.signature){
 		return nil,fmt.Errorf("instance graph: different actual local manual function instance")
 	}
-	if err:=typedIRManualSignature(x.Signature,d.spec.Args);err!=nil{return nil,err}
+	if d.receiver!=nil {
+		if d.spec.ReceiverType!=d.receiver.Obj().Name()||d.spec.ReceiverMode!=typedIRManualValueReceiverMode {
+			return nil,fmt.Errorf("instance graph: different actual manual value receiver declaration")
+		}
+		if err:=typedIRManualValueMethodSignature(x.Signature,d.receiver,d.spec.Args);err!=nil{return nil,err}
+	}else{
+		if d.spec.ReceiverType!=""||d.spec.ReceiverMode!=""{return nil,fmt.Errorf("instance graph: receiverless manual declaration has receiver authority")}
+		if err:=typedIRManualSignature(x.Signature,d.spec.Args);err!=nil{return nil,err}
+	}
 	return d,nil
 }
 

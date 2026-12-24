@@ -37,8 +37,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD:internal)" = '12b75d528cb9a0d38be0abfdb724b97dc1cb8af9'
-          test "$(git rev-parse HEAD:internal/compiler)" = '80a82dfbd1c406f46cc2e171d6ca2e7dd32b05bb'
+          test "$(git rev-parse HEAD:internal)" = 'c0b5530dd88b0db89edeb235883ea9f360b9c267'
+          test "$(git rev-parse HEAD:internal/compiler)" = '405ea5da2e1eb943e3431b4f0cd6ef09b5cd899c'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = '5b396a1060da51945351b6712d3bd455cb0518b7'
           test "$(git rev-parse HEAD:cli.go)" = '11a28ea72f57d1e03a247db323822e2a460efb6b'
           test "$(git rev-parse HEAD:go.mod)" = '3223af785ef8fd36f09ed8c6fe066122929e8197'

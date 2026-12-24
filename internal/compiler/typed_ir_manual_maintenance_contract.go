@@ -18,6 +18,8 @@ type typedIRManualContractRow struct {
 	ID                string                 `json:"id"`
 	Package           string                 `json:"package"`
 	Function          string                 `json:"function"`
+	ReceiverType      string                 `json:"receiver_type,omitempty"`
+	ReceiverMode      string                 `json:"receiver_mode,omitempty"`
 	GoFile            string                 `json:"go_file"`
 	GoSHA256          string                 `json:"go_sha256"`
 	GoFileVersion     string                 `json:"go_file_version"`
@@ -137,6 +139,78 @@ func typedIRManualMaintenanceSignatureSHA(sig *types.Signature, modes []typedIRM
 	return typedIRManualDigest(raw), nil
 }
 
+func typedIRManualValueMethodMaintenanceSignatureSHA(sig *types.Signature, receiver *types.Named, modes []typedIRManualArgMode) (string, error) {
+	if err := typedIRManualValueMethodSignature(sig, receiver, modes); err != nil {
+		return "", err
+	}
+	recv, err := typedIRManualMaintenanceType(receiver, false, map[types.Type]bool{})
+	if err != nil {
+		return "", err
+	}
+	args := make([]any, 0, sig.Params().Len())
+	for j, mode := range modes {
+		shape, err := typedIRManualMaintenanceType(sig.Params().At(j).Type(),
+			mode == typedIRManualVisibleBytesArg, map[types.Type]bool{})
+		if err != nil {
+			return "", err
+		}
+		args = append(args, []any{string(mode), shape})
+	}
+	results := make([]any, 0, sig.Results().Len())
+	for j := 0; j < sig.Results().Len(); j++ {
+		shape, err := typedIRManualMaintenanceType(sig.Results().At(j).Type(), false, map[types.Type]bool{})
+		if err != nil {
+			return "", err
+		}
+		results = append(results, shape)
+	}
+	// The receiver is a real separate ABI position with its actual
+	// canonical nominal type and owned layout, not an additional
+	// ordinary parameter or an erased method signature.
+	raw, err := json.Marshal([]any{"go2rust.manual-method-contract/v1",
+		[]any{typedIRManualValueReceiverMode, recv}, args, results})
+	if err != nil {
+		return "", err
+	}
+	return typedIRManualDigest(raw), nil
+}
+
+func typedIRManualValueMethodMaintenanceCheckedContract(p *IRProgram, pkg *Package, fileID IRFileID,
+	decl *ast.FuncDecl, origin *types.Func, sig *types.Signature, receiver *types.Named,
+	modes []typedIRManualArgMode) (typedIRManualContractRow, error) {
+	signatureSHA, err := typedIRManualValueMethodMaintenanceSignatureSHA(sig, receiver, modes)
+	if err != nil {
+		return typedIRManualContractRow{}, err
+	}
+	declarationSHA, err := typedIRManualMaintenanceRegionSHA(p, fileID, decl)
+	if err != nil {
+		return typedIRManualContractRow{}, err
+	}
+	bodySHA, err := typedIRManualMaintenanceRegionSHA(p, fileID, decl.Body)
+	if err != nil {
+		return typedIRManualContractRow{}, err
+	}
+	file := p.Files[fileID]
+	effective := pkg.Info.FileVersions[file.AST]
+	if !version.IsValid(effective) {
+		return typedIRManualContractRow{}, fmt.Errorf("missing actual checked maintenance file language version")
+	}
+	path, base := pkg.Type.Path(), receiver.Obj().Name()
+	return typedIRManualContractRow{
+		ID: "go.method/v1:" + path + "#" + base + "." + origin.Name(),
+		Package: path, Function: origin.Name(), ReceiverType: base, ReceiverMode: typedIRManualValueReceiverMode,
+		GoFile: file.Path, GoSHA256: typedIRManualDigest(file.Source), GoFileVersion: effective,
+		DeclarationSHA256: declarationSHA, BodySHA256: bodySHA, SignatureSHA256: signatureSHA,
+		GoSignature: types.TypeString(sig, func(q *types.Package) string {
+			if q == nil {
+				return ""
+			}
+			return q.Path()
+		}),
+		Modes: append([]typedIRManualArgMode{}, modes...),
+	}, nil
+}
+
 // Both current manual bindings and prospective generated bindings must
 // resolve through the same actual selected package, checked object, original
 // physical declaration AST and parser input bytes. A source path or displayed
@@ -238,6 +312,15 @@ func typedIRManualMaintenanceRegionSHA(p *IRProgram, id IRFileID, n ast.Node) (s
 }
 
 func typedIRManualMaintenanceContractForOrigin(p *IRProgram, origin *types.Func, modes []typedIRManualArgMode) (typedIRManualContractRow, error) {
+	if origin != nil {
+		if sig, ok := origin.Type().(*types.Signature); ok && sig.Recv() != nil {
+			pkg, fileID, decl, checked, receiver, err := typedIRManualValueMethodSourceForOrigin(p, origin, modes)
+			if err != nil {
+				return typedIRManualContractRow{}, err
+			}
+			return typedIRManualValueMethodMaintenanceCheckedContract(p, pkg, fileID, decl, origin, checked, receiver, modes)
+		}
+	}
 	pkg, fileID, decl, err := typedIRManualMaintenanceSource(p, origin)
 	if err != nil {
 		return typedIRManualContractRow{}, err
@@ -289,6 +372,24 @@ func typedIRManualMaintenanceContract(d *typedIRManualDecl) (typedIRManualContra
 	if d == nil || d.program == nil || d.origin == nil || d.signature == nil ||
 		d.origin.Type() != d.signature {
 		return typedIRManualContractRow{}, fmt.Errorf("missing actual manual maintenance declaration")
+	}
+	if d.receiver != nil {
+		pkg, fileID, origin, decl, sig, receiver, err := typedIRManualValueMethodSource(d.program, d.spec)
+		if err != nil {
+			return typedIRManualContractRow{}, err
+		}
+		if pkg != d.pkg || fileID != d.file || origin != d.origin || decl != d.decl || sig != d.signature || receiver != d.receiver {
+			return typedIRManualContractRow{}, fmt.Errorf("different actual manual value method maintenance declaration")
+		}
+		row, err := typedIRManualValueMethodMaintenanceCheckedContract(d.program, pkg, fileID, decl, origin, sig, receiver, d.spec.Args)
+		if err != nil {
+			return typedIRManualContractRow{}, err
+		}
+		if row.Package != d.spec.Package || row.Function != d.spec.Function || row.GoFile != d.spec.GoFile ||
+			row.GoSHA256 != d.spec.GoSHA256 || row.ReceiverType != d.spec.ReceiverType || row.ReceiverMode != d.spec.ReceiverMode {
+			return typedIRManualContractRow{}, fmt.Errorf("different pinned manual value method maintenance source")
+		}
+		return row, nil
 	}
 	pkg, fileID, decl, err := typedIRManualMaintenanceSource(d.program, d.origin)
 	if err != nil {
