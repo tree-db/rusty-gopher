@@ -124,6 +124,11 @@ fn quote_string(bytes:&[u8],spec:Spec)->Vec<u8>{
     }
     out.push(b'"');pad(out,spec)
 }
+// The actual strconv.Quote operation uses the same normal double-quoted
+// raw-byte Go escaping, with no fmt width, precision or flag.
+pub(crate) fn strconv_quote(bytes:&[u8])->Vec<u8>{
+    quote_string(bytes,Spec{verb:b'q',flags:0,width:None,precision:None})
+}
 fn quote_rune(value:u64,spec:Spec)->Vec<u8>{
     let r=if value<=0x10ffff{char::from_u32(value as u32).unwrap_or('\u{fffd}')}else{'\u{fffd}'};
     let mut out=vec![b'\''];escaped_code(&mut out,r as u32,b'\'',spec.has(PLUS));out.push(b'\'');pad(out,spec)

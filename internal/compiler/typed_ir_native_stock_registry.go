@@ -83,6 +83,8 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
     // root pass adds bodies the loader creates a new q and transaction.
     if err:=q.prepareStandardEndian(profile);err!=nil{return nil,err}
     if err:=q.prepareNativeStringReader();err!=nil{return nil,err}
+    var err error
+    q.nativeNumError,err=s.prepareNumErrors();if err!=nil{return nil,err}
     var bitsProfile *typedIRBitsSourceProfile
     var bytesProfile *typedIRBytesSourceProfile
     directBits,directBytes:=false,false
@@ -101,7 +103,6 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
         bitsProfile,err=authenticateTypedIRBitsSource(profile.GoVersion,profile.GoRoot,metadata)
         if err!=nil{return nil,err}
     }
-    var err error
     s.atomics,err=prepareTypedIRAtomicUint64Provider(p,profile);if err!=nil{return nil,err}
     s.bits,err=prepareTypedIRBitsProvider(p,bitsProfile);if err!=nil{return nil,err}
     if directBytes{
@@ -225,7 +226,7 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
     for _,lower:=range []func(IRInstr)(string,bool,error){
         // Native Rand storage guards also run on non-call instructions
         // before generic memory can materialize an opaque private value.
-        e.seededRandInstruction,e.standardEndianInstruction,e.stringReaderInstruction,
+        e.seededRandInstruction,e.standardEndianInstruction,e.stringReaderInstruction,e.numErrorInstruction,
     }{
         if code,handled,err:=lower(i);handled||err!=nil{return code,handled,err}
     }
@@ -261,6 +262,12 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         if _,exists:=out[path];exists{return fmt.Errorf("duplicate prepared native module %s",path)}
         fmt.Fprintf(root,"mod %s;\n",module);out[path]=body
         return nil
+    }
+    if q.nativeNumError!=nil{
+        if err:=q.nativeNumError.revalidate();err!=nil{return err}
+        if q.nativeNumError.box!=nil{
+            if err:=add("go_parse_uint_core",typedIRParseUintCoreRust);err!=nil{return err}
+        }
     }
     if s.atomics!=nil{
         if err:=s.atomics.recheckSource();err!=nil{return err}

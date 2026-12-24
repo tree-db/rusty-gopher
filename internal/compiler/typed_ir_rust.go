@@ -532,6 +532,10 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 		out["src/go_test_report.rs"]=[]byte(typedIRTestReportRuntime)
 	}
 	roots:=[]IRTypeID{}
+	// A real native producer may return the exported pointer only through
+	// error. Include its exact checked ordinary record layout, even if no
+	// explicit source assertion/composite otherwise names it in the IR.
+	if n:=interfaces.nativeNumError;n!=nil&&n.box!=nil{roots=append(roots,n.recordID,n.pointerID)}
 	for _,fn:=range p.Functions{
 		roots=append(roots,fn.Signature)
 		groups:=[][]IRSymbolID{fn.Params,fn.Results,fn.Locals,fn.Captures,fn.CapturedCells}

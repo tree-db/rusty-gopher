@@ -97,7 +97,13 @@ The current sequential-only profile may also use selected canonical stock
 sync/atomic uint64 functions and actual projected Int64/Bool methods through
 the same typed Place storage. These are ordinary single-thread semantic
 operations, not concurrent atomic memory-ordering support or a goroutine
-runtime claim.
+runtime claim. The selected canonical `strconv.ParseUint` operation and
+`*strconv.NumError` provider preserve the actual typed result/error ABI,
+record field mutations, checked retained Error/Unwrap method values and
+canonical ErrRange/ErrSyntax identity. Current ordinary positive
+qualification covers a valid parse and explicit live exported record
+operations, not parser-fault, implicit formatter or general strconv
+behavior.
 
 The command entry executes checked package initialization order and
 original init functions before main. The first shared memory ABI targets Go linux/amd64. The typed front end
