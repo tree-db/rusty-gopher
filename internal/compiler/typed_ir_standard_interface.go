@@ -214,9 +214,16 @@ func (q *typedIRInterfacePlanner) recordStandardUse(pk IRPackageID,symbol IRSymb
 
 func (q *typedIRInterfacePlanner) ownsStandardImport(source,dep *types.Package)bool{
     if q==nil||q.program==nil||source==nil||dep==nil||q.program.packageIDs[source]==0||
-        q.program.packageIDs[dep]!=0||!q.program.StockPaths[dep.Path()]||!q.standardUses[source][dep]{
+        q.program.packageIDs[dep]!=0||!q.program.StockPaths[dep.Path()]{
         return false
     }
+    // This startup class has its own independently authenticated
+    // source edge. Even a real native call cannot substitute a missing
+    // no-work receipt for a registered package.
+    if q.stock!=nil&&q.stock.noopStartup.registered(dep.Path()){
+        return q.stock.matches(q.program,q)&&q.stock.noopStartup.owns(q.program,q,source,dep)
+    }
+    if !q.standardUses[source][dep]{return false}
     if dep.Path()=="io"&&(q.stock==nil||!q.stock.matches(q.program,q)||!q.stock.ioStartup.owns(q.program,dep)){
         return false
     }

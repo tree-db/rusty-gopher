@@ -103,7 +103,16 @@ record field mutations, checked retained Error/Unwrap method values and
 canonical ErrRange/ErrSyntax identity. Current ordinary positive
 qualification covers a valid parse and explicit live exported record
 operations, not parser-fault, implicit formatter or general strconv
-behavior.
+behavior. The selected canonical `cmp.Less` and `cmp.Compare` operations
+use their actual concrete generic scalar types and checked callable
+signatures, including the Go NaN/signed-zero comparison order. A separate
+no-work startup receipt may cover actual direct imports of an independently
+authenticated pure stock package (currently `cmp`), including a type-only
+import. It checks the complete selected physical source inventory and the
+absence of package variables, init functions, foreign linkage and direct
+dependencies; this receipt grants no other stock callable or global
+operation. `iter` coroutine functions and other unmodeled startup/state
+remain unsupported.
 
 The command entry executes checked package initialization order and
 original init functions before main. The first shared memory ABI targets Go linux/amd64. The typed front end
