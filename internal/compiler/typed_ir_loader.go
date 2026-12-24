@@ -265,7 +265,13 @@ func loadTypedIRWithDependencyCapsuleIntent(src,selector,tests,externalManifest,
 }
 
 func loadTypedIRWithMaintenanceIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool,maintenanceModules *typedIRMaintenanceModuleSnapshot)(*IRProgram,error){
+	return loadTypedIRWithSourceDispositionIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,"")
+}
+
+func loadTypedIRWithSourceDispositionIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool,maintenanceModules *typedIRMaintenanceModuleSnapshot,sourceManifest string)(*IRProgram,error){
 	maintenanceProfile:=maintenanceModules!=nil
+	selectedSourceProfile:=sourceManifest!=""
+	if selectedSourceProfile&&(tests!="omit"||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenanceProfile||localV3Pending){return nil,fmt.Errorf("explicit selected source dispositions require an ordinary command without maintenance, external, capsule or test authority")}
 	if tests!="omit"&&tests!="unit"{return nil,fmt.Errorf("typed-ir supports production commands or all original Test roots under --tests unit")}
 	root,err:=filepath.Abs(src)
 	if err!=nil{return nil,err}
@@ -278,6 +284,11 @@ func loadTypedIRWithMaintenanceIntent(src,selector,tests,externalManifest,capsul
 		captured,err:=typedIRCaptureMaintenanceModules(root)
 		if err!=nil{return nil,err}
 		*maintenanceModules=captured
+	}
+	var selectedSourceModules *typedIRMaintenanceModuleSnapshot
+	if selectedSourceProfile{
+		captured,err:=typedIRCaptureMaintenanceModules(root);if err!=nil{return nil,err}
+		selectedSourceModules=&captured
 	}
 	var externalPlan *typedIRExternalPlan
 	var externalValuePlan *typedIRExternalValueStartupPlan
@@ -304,11 +315,11 @@ func loadTypedIRWithMaintenanceIntent(src,selector,tests,externalManifest,capsul
 	if err!=nil||!in(root,dir){return nil,fmt.Errorf("selected package directory is outside the module")}
 	envArgs:=[]string{"env","-json","GOOS","GOARCH","GOFLAGS","GOVERSION","GOROOT","GOPROXY","GONOPROXY","GOSUMDB","GOVCS"}
 	fixedExternalProfile:=externalPlan!=nil||capsulePlan!=nil
-	fixedSourceProfile:=fixedExternalProfile||maintenanceProfile
+	fixedSourceProfile:=fixedExternalProfile||maintenanceProfile||selectedSourceProfile
 	if fixedSourceProfile{
 		envArgs=append(envArgs,"GOAMD64","CGO_ENABLED","GOEXPERIMENT","GOENV","GOPATH","GOMODCACHE","GOCACHE","GO111MODULE","GOFIPS140","GOCACHEPROG")
 	}
-	if capsulePlan!=nil||maintenanceProfile{envArgs=append(envArgs,"GODEBUG")}
+	if capsulePlan!=nil||maintenanceProfile||selectedSourceProfile{envArgs=append(envArgs,"GODEBUG")}
 	probe:=typedIRGoCommand(root,envArgs...)
 	raw,err:=typedIRGoCommandOutput(probe,"env")
 	if err!=nil{return nil,err}
@@ -336,6 +347,7 @@ func loadTypedIRWithMaintenanceIntent(src,selector,tests,externalManifest,capsul
 	if capsulePlan!=nil&&!typedIRDependencyCapsuleProfile(environment){
 		return nil,fmt.Errorf("explicit dependency capsule requires the fixed ordinary cache-only non-FIPS launch profile")
 	}
+	if selectedSourceProfile&&!typedIRDependencyCapsuleProfile(environment){return nil,fmt.Errorf("explicit selected source dispositions require the fixed ordinary cache-only non-FIPS launch profile")}
 	var frozenExternalEnv []string
 	var releaseExternalEnv func()error
 	if fixedSourceProfile{
@@ -367,6 +379,7 @@ func loadTypedIRWithMaintenanceIntent(src,selector,tests,externalManifest,capsul
 	if maintenanceProfile{
 		if err=typedIRRecheckMaintenanceModules(root,maintenanceModules);err!=nil{return nil,err}
 	}
+	if selectedSourceModules!=nil{if err=typedIRRecheckMaintenanceModules(root,selectedSourceModules);err!=nil{return nil,err}}
 	if releaseExternalEnv!=nil{
 		if err=releaseExternalEnv();err!=nil{return nil,fmt.Errorf("could not remove frozen Go environment configuration")}
 		releaseExternalEnv=nil
@@ -386,7 +399,7 @@ func loadTypedIRWithMaintenanceIntent(src,selector,tests,externalManifest,capsul
 		var listedSource typedIRSelectedListPackage
 		if err=dec.Decode(&listedSource);err==io.EOF{break}else if err!=nil{return nil,err}
 		q:=listedSource.GoPackage
-		if capsulePlan!=nil{capsuleRows=append(capsuleRows,listedSource)}
+		if capsulePlan!=nil||selectedSourceProfile{capsuleRows=append(capsuleRows,listedSource)}
 		if q.ImportPath==""||listed[q.ImportPath]{return nil,fmt.Errorf("invalid or duplicate Go package metadata")}
 		listed[q.ImportPath]=true
 		if q.Export!=""{exports[q.ImportPath]=q.Export}
@@ -399,13 +412,19 @@ func loadTypedIRWithMaintenanceIntent(src,selector,tests,externalManifest,capsul
 		}
 		list=append(list,q)
 	}
+	var selectedSourceDispositions *typedIRSelectedSourceDispositions
+	var privateInitializerPartition *typedIRSelectedPrivateInitializerPartition
+	if selectedSourceProfile{
+		selectedSourceDispositions,err=prepareTypedIRSelectedSourceDispositions(root,selector,environment,capsuleRows,sourceManifest)
+		if err!=nil{return nil,err};if selectedSourceDispositions==nil{return nil,fmt.Errorf("missing actual selected source disposition plan")}
+	}
 	var capsuleSelection *typedIRDependencyCapsuleSelection
 	var capsuleLocal *typedIRDependencyCapsuleLocalDisposition
 	if capsulePlan!=nil{
 		capsuleSelection,err=prepareTypedIRDependencyCapsuleSelection(root,selector,environment,capsuleRows)
 		if err!=nil{return nil,err}
 		if roles:=capsulePlan.localRoles();roles!=nil{
-			capsuleLocal,err=prepareTypedIRDependencyCapsuleLocalDisposition(capsuleSelection,roles)
+			capsuleLocal,err=prepareTypedIRDependencyCapsuleLocalDispositionVersion(capsuleSelection,roles,capsulePlan.localV4())
 			if err!=nil{return nil,err}
 			// The fixed source-only dependency checker precedes the
 			// canonical local checker. Refuse a reverse source edge.
@@ -453,7 +472,15 @@ func loadTypedIRWithMaintenanceIntent(src,selector,tests,externalManifest,capsul
 			metadata.ImportPath=selection.logical[key]
 		}else if metadata.ForTest!=""{return nil,fmt.Errorf("typed-ir production route cannot include a test variant")}
 		if len(metadata.EmbedFiles)+len(metadata.EmbedPatterns)!=0{return nil,fmt.Errorf("typed-ir embedded source data not yet lowered: %s",key)}
-		if len(metadata.CgoFiles)+len(metadata.SFiles)+len(metadata.CFiles)+len(metadata.CXXFiles)+len(metadata.MFiles)+len(metadata.FFiles)+len(metadata.SwigFiles)+len(metadata.SwigCXXFiles)+len(metadata.SysoFiles)!=0&&(capsuleLocal==nil||!capsuleLocal.sourceOnly(key)) {
+		selectedForeign:=selectedSourceDispositions!=nil&&selectedSourceDispositions.allowsAssembly(key)
+		// The canonical subset role was checked against the complete
+		// actual selected foreign roster above. Actual physical foreign
+		// source and bodyless declarations are proved after the checker;
+		// this permits only checking the original Go declarations.
+		if capsuleLocal!=nil&&capsuleLocal.subsetSchema&&capsuleLocal.roles[key]==typedIRDependencyCapsuleGeneratedSubset&&
+			typedIRDependencyCapsuleLocal(capsuleLocal.selection.byPath[key]){selectedForeign=true}
+		if len(metadata.CgoFiles)+len(metadata.SFiles)+len(metadata.CFiles)+len(metadata.CXXFiles)+len(metadata.MFiles)+len(metadata.FFiles)+len(metadata.SwigFiles)+len(metadata.SwigCXXFiles)+len(metadata.SysoFiles)!=0&&
+			(capsuleLocal==nil||!capsuleLocal.sourceOnly(key))&&!selectedForeign {
 			return nil,fmt.Errorf("typed-ir source package has foreign code: %s",key)
 		}
 		if len(metadata.GoFiles)==0||!filepath.IsAbs(metadata.Dir){return nil,fmt.Errorf("missing ordinary Go source: %s",key)}
@@ -518,9 +545,28 @@ func loadTypedIRWithMaintenanceIntent(src,selector,tests,externalManifest,capsul
 		if err!=nil{return nil,err}
 		if sourceSHA!=capsuleInput.native.spec.SourceSHA256{return nil,fmt.Errorf("different actual native dependency source snapshot")}
 		capsuleInput.sourceSHA=sourceSHA
+		if capsulePlan.localV4(){
+			if selectedSourceDispositions!=nil{return nil,fmt.Errorf("conflicting actual ordinary and capsule source dispositions")}
+			selectedSourceDispositions,err=prepareTypedIRSelectedSourceDispositionsForCapsule(capsuleLocal,capsulePlan.localSubsetForeignSpecs())
+			if err!=nil{return nil,err}
+			if selectedSourceDispositions==nil{return nil,fmt.Errorf("missing actual generated subset foreign source receipt")}
+			if specs:=capsulePlan.localSubsetPrivateSpecs();len(specs)!=0{
+				privateInitializerPartition,err=prepareTypedIRSelectedPrivateInitializerPartition(capsuleLocal,specs)
+				if err!=nil{return nil,err}
+				if privateInitializerPartition==nil{return nil,fmt.Errorf("missing actual generated subset private initializer source receipt")}
+			}
+		}
 	}
-	p,err:=newTypedIRProgramWithLocalDisposition(c,capsuleLocal,l.captured)
+	if selectedSourceProfile{
+		if selectedSourceDispositions==nil{return nil,fmt.Errorf("missing actual ordinary selected source disposition")}
+		if err=selectedSourceDispositions.bindChecked(l);err!=nil{return nil,err}
+	}
+	p,err:=newTypedIRProgramWithSourcePolicies(c,capsuleLocal,selectedSourceDispositions,privateInitializerPartition,l.captured)
 	if err!=nil{return nil,err}
+	if selectedSourceProfile{
+		if p.Entry==0||selectedSourceModules==nil{return nil,fmt.Errorf("explicit selected source dispositions require the actual ordinary command")}
+		p.selectedSourceModules=selectedSourceModules
+	}
 	p.IntBits=intBits
 	p.GoSizes=l.sizes
 	p.StockPaths=stockPaths
@@ -554,6 +600,19 @@ func loadTypedIRWithMaintenanceIntent(src,selector,tests,externalManifest,capsul
 
 func(p *IRProgram) checkSourceSnapshot()error{
 	if p==nil{return fmt.Errorf("missing source snapshot")}
+	if p.selectedSourceDispositions!=nil{
+		if !p.selectedSourceDispositions.matchesCompiler(p.Compiler){return fmt.Errorf("missing actual selected source disposition custody")}
+		if p.localSourceDisposition==nil{
+			if p.selectedSourceModules==nil{return fmt.Errorf("missing actual ordinary selected source module custody")}
+			if err:=typedIRRecheckMaintenanceModules(p.Compiler.root,p.selectedSourceModules);err!=nil{return err}
+		}else if !p.localSourceDisposition.subsetSchema||p.selectedSourceModules!=nil{
+			return fmt.Errorf("different actual explicit generated subset source disposition")
+		}
+		if err:=p.selectedSourceDispositions.revalidate();err!=nil{return err}
+	}
+	if p.privateInitializerPartition!=nil{
+		if err:=p.privateInitializerPartition.revalidate();err!=nil{return err}
+	}
 	if p.localSourceDisposition!=nil{
 		if err:=p.localSourceDisposition.revalidate();err!=nil{return err}
 		if p.manualResourcePlan==nil{return fmt.Errorf("missing actual explicit manual resource source")}
@@ -592,6 +651,11 @@ func runTypedIRWithMaintenanceAndDiagnostics(src,selector,out,mode,appendProfile
 }
 
 func runTypedIRWithMaintenanceDiagnosticsAndRustSourceMap(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,diagnostics typedIRDiagnosticOptions,rustSourceMap bool,manualOptions ...string)int{
+	return runTypedIRWithSourceDispositions(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest,maintenance,diagnostics,rustSourceMap,"",manualOptions...)
+}
+
+func runTypedIRWithSourceDispositions(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,diagnostics typedIRDiagnosticOptions,rustSourceMap bool,sourceManifest string,manualOptions ...string)int{
+	if sourceManifest!=""&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenance.Enabled||rustSourceMap){fail("typed-ir-source-dispositions","selected source dispositions require an ordinary fresh typed-ir command, --tests omit --postprocess none, no maintenance/external/capsule/append/source-map profile")}
 	if rustSourceMap&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenance.Enabled){fail("typed-ir-rust-source-map","unsupported source map command profile")}
 	if diagnostics.Path!=""&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenance.Enabled){fail("typed-ir-diagnostics","unsupported diagnostic command profile")}
 	diagnosticTxn,diagnosticErr:=prepareTypedIRDiagnostics(src,out,diagnostics)
@@ -620,17 +684,32 @@ func runTypedIRWithMaintenanceDiagnosticsAndRustSourceMap(src,selector,out,mode,
 	progress.phase("source.load")
 	var maintenanceModules *typedIRMaintenanceModuleSnapshot
 	if maintenance.Enabled{maintenanceModules=&typedIRMaintenanceModuleSnapshot{}}
-	program,err:=loadTypedIRWithMaintenanceIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules)
+	program,err:=loadTypedIRWithSourceDispositionIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest)
 	if err!=nil{fail("typed-ir-source",err.Error())}
 	program.capsuleProgress=progress
 	progress.phase("manual.input")
 	if diagnosticTxn!=nil{diagnosticTxn.program=program;diagnosticTxn.stage="manual"}
+	if sourceManifest!=""{
+		out,err=typedIRSelectedSourceOutput(program.Compiler.root,out);if err!=nil{fail("typed-ir-source-dispositions",err.Error())}
+	}
+	if program.localSourceDisposition!=nil&&program.localSourceDisposition.subsetSchema&&maintenance.Enabled{
+		fail("typed-ir-dependency-capsule","first generated local subset requires a fresh nonmaintenance output")
+	}
 	maintenanceTxn,err:=prepareTypedIRManualMaintenance(program,maintenance,out,maintenanceModules)
 	if err!=nil{fail("typed-ir-manual-maintenance",err.Error())}
 	if len(manualOptions)>1{fail("typed-ir-manual","expected one explicit manual adapter manifest")}
 	if len(manualOptions)==1&&manualOptions[0]!=""{
 		if mode!="none"||tests!="omit"||program.Entry==0||appendProfile!=""{fail("typed-ir-manual","first explicit manual adapter route requires an ordinary command, --tests omit, --postprocess none and no append profile")}
 		if err=prepareTypedIRManualInput(program,manualOptions[0]);err!=nil{fail("typed-ir-manual",err.Error())}
+	}
+	if sourceManifest!=""&&program.manualPlan!=nil{
+		m,err:=typedIRManualDecode(program.manualPlan.manifest)
+		if err!=nil||m.Schema!="go2rust-manual-adapters/v1"||len(m.Initializers)!=0||len(m.Omissions)!=0{fail("typed-ir-source-dispositions","first selected source disposition profile coexists only with explicit ordinary v1 body adapters")}
+	}
+	if program.localSourceDisposition!=nil&&program.localSourceDisposition.subsetSchema{
+		program.selectedSubsetEndian,err=prepareTypedIRSelectedSubsetEndian(program)
+		if err!=nil{typedIRReport(program,err)}
+		if program.selectedSubsetEndian==nil{fail("typed-ir-dependency-capsule","missing actual generated subset target-endian source proof")}
 	}
 	if err=maintenanceTxn.attach();err!=nil{fail("typed-ir-manual-maintenance",err.Error())}
 	if diagnosticTxn!=nil{
@@ -733,6 +812,13 @@ func runTypedIRWithMaintenanceDiagnosticsAndRustSourceMap(src,selector,out,mode,
 	if diagnosticTxn!=nil{diagnosticTxn.stage="providers"}
 	if err=program.prepareExternalManualProgram(bindings);err!=nil{typedIRReport(program,err)}
 	if err=program.prepareDependencyCapsuleOperations(bindings,interfaces);err!=nil{typedIRReport(program,err)}
+	if program.localSourceDisposition!=nil&&program.localSourceDisposition.subsetSchema{
+		progress.phase("capsule.selected_subset_use")
+		program.selectedSubsetUse,err=prepareTypedIRSelectedSubsetUse(program,bindings,interfaces)
+		if err!=nil{typedIRReport(program,err)}
+		if program.selectedSubsetUse==nil||program.selectedSubsetEndian==nil{fail("typed-ir-dependency-capsule","missing actual completed generated subset source/observer proof")}
+		if err=program.selectedSubsetEndian.revalidate();err!=nil{typedIRReport(program,err)}
+	}
 	progress.phase("ir.verify")
 	if diagnosticTxn!=nil{diagnosticTxn.stage="verify"}
 	if err=verifyTypedIR(program);err!=nil{typedIRReport(program,err)}
@@ -745,6 +831,11 @@ func runTypedIRWithMaintenanceDiagnosticsAndRustSourceMap(src,selector,out,mode,
 	}
 	progress.phase("capsule.finish")
 	if err=program.finishDependencyCapsuleProgram(bindings,interfaces);err!=nil{typedIRReport(program,err)}
+	if sourceManifest!=""{
+		program.selectedSourceUse,err=prepareTypedIRSelectedSourceUse(program,bindings,interfaces)
+		if err!=nil{typedIRReport(program,err)}
+		if program.selectedSourceUse==nil{fail("typed-ir-source-dispositions","missing actual completed selected source use proof")}
+	}
 	progress.phase("rust.emit")
 	if diagnosticTxn!=nil{diagnosticTxn.stage="emit"}
 	if rustSourceMap{
@@ -766,6 +857,16 @@ func runTypedIRWithMaintenanceDiagnosticsAndRustSourceMap(src,selector,out,mode,
 	if err=program.verifyExternalManualProgram();err!=nil{fail("typed-ir-external-manual",err.Error())}
 	progress.phase("capsule.verify_output")
 	if err=program.verifyDependencyCapsuleProgram();err!=nil{fail("typed-ir-dependency-capsule",err.Error())}
+	if program.localSourceDisposition!=nil&&program.localSourceDisposition.subsetSchema{
+		if program.selectedSubsetUse==nil||program.selectedSubsetEndian==nil{fail("typed-ir-dependency-capsule","missing final selected subset source proof")}
+		if err=program.selectedSubsetUse.revalidate();err!=nil{fail("typed-ir-dependency-capsule",err.Error())}
+		if err=program.selectedSubsetEndian.revalidate();err!=nil{fail("typed-ir-dependency-capsule",err.Error())}
+	}
+	if sourceManifest!=""{
+		if err=program.appendSelectedSourceDispositionsReceipt();err!=nil{fail("typed-ir-source-dispositions",err.Error())}
+		checkedOut,err:=typedIRSelectedSourceOutput(program.Compiler.root,out)
+		if err!=nil||checkedOut!=out{fail("typed-ir-source-dispositions","selected source output changed before publication")}
+	}
 	progress.phase("output.maintenance")
 	maintenanceReport,changes,err:=maintenanceTxn.finish(bindings)
 	if err!=nil{fail("typed-ir-manual-maintenance",err.Error())}

@@ -185,6 +185,18 @@ func(r *preparedTypedIRDependencyCapsules) manualResourceAssets()(map[string][]b
             member.BodyStart,member.BodyEnd,member.Spec.RustFile,wrapperPath,typedIRManualDigest(wrapper),
             handPath,typedIRManualDigest(hand.raw)})
     }
+    schema:="go2rust-manual-resources/receipt-v1"
+    var carrier *typedIRManualResourceCarrierReceipt
+    var physical []typedIRManualResourceCarrierPhysicalSite
+    if r.resource.spec.ViewCarrierMode!=""{
+        if r.resource.spec.ViewCarrierMode!=typedIRManualResourceLocalRecordViewMode||
+            r.resource.use.views==nil||r.resource.use.views.carriers==nil||r.carrierPhysical==nil{
+            return nil,fmt.Errorf("missing actual readonly resource carrier emission proof")
+        }
+        schema="go2rust-manual-resources/receipt-v2"
+        carrier=&r.resource.use.views.carriers.receipt
+        physical,err=r.carrierPhysical.receipt();if err!=nil{return nil,err}
+    }
     receipt,err:=json.MarshalIndent(struct{
         Schema string `json:"schema"`
         Package string `json:"go_package"`
@@ -199,10 +211,14 @@ func(r *preparedTypedIRDependencyCapsules) manualResourceAssets()(map[string][]b
         KernelSHA256 string `json:"kernel_sha256"`
         ErrorBridgeSHA256 string `json:"error_bridge_sha256"`
         Scope string `json:"scope"`
-    }{"go2rust-manual-resources/receipt-v1",r.resource.spec.Package,r.resource.spec.Type,r.resource.spec.GoFile,
+        ViewCarrierMode string `json:"view_carrier_mode,omitempty"`
+        ViewCarrier *typedIRManualResourceCarrierReceipt `json:"view_carrier,omitempty"`
+        ViewCarrierPhysicalSites []typedIRManualResourceCarrierPhysicalSite `json:"view_carrier_physical_sites,omitempty"`
+    }{schema,r.resource.spec.Package,r.resource.spec.Type,r.resource.spec.GoFile,
       r.resource.spec.GoSHA256,r.resource.spec.TypeSHA256,source.typeStart,source.typeEnd,rows,roots,
       typedIRManualDigest(typedIRManualResourceRuntime),typedIRManualDigest(errors),
-      "explicit fixed-unit readonly snapshot; no general live mmap, fault or writer parity"},"","  ")
+      "explicit fixed-unit readonly snapshot; no general live mmap, fault or writer parity",
+      r.resource.spec.ViewCarrierMode,carrier,physical},"","  ")
     if err!=nil{return nil,err}
     out["go2rust-manual-resources.json"]=append(receipt,'\n')
     return out,nil

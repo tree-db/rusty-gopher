@@ -42,7 +42,7 @@ func(plan *typedIRDependencyCapsulePlan) prepareOperationSourceGraph(p *IRProgra
             crc=owner
         case "stock_text_error","stock_little_endian","import_only",
              "stock_text_error_is","stock_little_endian_read_write","stock_bytes_equal",
-             "stock_fmt_errorf_single_wrap","stock_sha256_sum256":
+             "stock_fmt_errorf_single_wrap","stock_fmt_errorf_scalar_and_single_wrap","stock_sha256_sum256":
             if !row.Standard{return nil,nil,fmt.Errorf("different actual stock operation source owner")}
             spec:=typedIRStockInventorySpec{path:row.ImportPath,name:row.Name,selected:append([]string(nil),owner.physical.GoFiles...),sources:map[string]string{}}
             for _,file:=range owner.files{
@@ -84,6 +84,8 @@ type typedIRDependencyCapsuleFinalEffects struct {
     zero map[string]*typedIRImportOnlyZeroCrossingReceipt
     scanCounts map[string]typedIRImportOnlyCounts
     inactiveTypeMetadataSHA string
+    subsetUse *typedIRSelectedSubsetUseProof
+    subsetUseSHA string
     taskByOwner map[typedIRFixedInitOwnerID]typedIRNativeELFTask
     usedNativeTaskGroupOmissions map[string]bool
     immutableRootStartupSHA string
@@ -114,6 +116,28 @@ func(f *typedIRDependencyCapsuleFinalEffects) ready(r *preparedTypedIRDependency
         if err:=r.resource.use.revalidate();err!=nil{return err}
         if err:=r.resource.use.interfaceScope(r.planner);err!=nil{return err}
     }else if r.resource!=nil||r.program.localSourceDisposition!=nil{return fmt.Errorf("unexpected actual local source-only resource transaction")}
+    if f.plan.localV4(){
+        p:=r.program
+        use:=p.selectedSubsetUse
+        if use==nil||use.program!=p||use.bindings!=r.bindings||use.planner!=r.planner||
+            use.partition!=p.privateInitializerPartition||use.foreign!=p.selectedSourceDispositions||
+            use.foreign==nil||use.foreign.manifestSHA!=f.plan.digest{
+            return fmt.Errorf("missing actual final generated local subset no-live proof")
+        }
+        // receipt() itself recomputes and compares the complete
+        // actual E proof. Consume that same checked value rather than
+        // performing an identical adjacent second no-live census.
+        receipt,err:=use.receipt();if err!=nil{return err}
+        for path:=range f.plan.localSubsetSpecs(){
+            pkg:=f.plan.localDisposition.checked(path)
+            if pkg==nil||!use.coversOwner(pkg){return fmt.Errorf("missing actual final generated subset source/no-live owner")}
+        }
+        sha,err:=typedIRDependencyCapsuleJSONDigest(receipt);if err!=nil{return err}
+        if !typedIRManualCanonicalDigest(sha){return fmt.Errorf("different actual final generated subset no-live digest")}
+        f.subsetUse,f.subsetUseSHA=use,sha
+    }else if r.program.selectedSubsetUse!=nil||r.program.privateInitializerPartition!=nil{
+        return fmt.Errorf("unexpected generated local subset proof in legacy capsule")
+    }
     if err:=r.input.selection.revalidate();err!=nil{return err}
     if err:=r.stockGraph.revalidateSource();err!=nil{return err}
     return nil
@@ -139,12 +163,15 @@ func(f *typedIRDependencyCapsuleFinalEffects) operationProofs()error{
         if f.plan.selectedValueErrorIs(){errorRole="stock_text_error_is"}
         v:=r.values
         if v==nil||v.errorOwner!=r.textErrors.owner||v.constructors!=r.textErrors||
-            v.requiresIs!=f.plan.selectedValueErrorIs()||(v.errorIs!=nil)!=v.requiresIs{return fmt.Errorf("different actual selected text error/value owner")}
+            v.requiresIs!=f.plan.selectedValueErrorIs()||(v.errorIs!=nil)!=v.requiresIs||
+            v.allowPlainErrorf!=f.plan.selectedValuePlainErrorf(){return fmt.Errorf("different actual selected text error/value owner")}
         if err:=v.revalidate(s);err!=nil{return err}
+        fmtRole:="stock_fmt_errorf_single_wrap"
+        if v.allowPlainErrorf{fmtRole="stock_fmt_errorf_scalar_and_single_wrap"}
         type valuePair struct{owner *types.Package;function *types.Func;role,name string}
         pairs:=[]valuePair{
             {v.bytesOwner,v.bytesEqual,"stock_bytes_equal","Equal"},
-            {v.fmtOwner,v.errorf,"stock_fmt_errorf_single_wrap","Errorf"},
+            {v.fmtOwner,v.errorf,fmtRole,"Errorf"},
             {v.shaOwner,v.shaSum256,"stock_sha256_sum256","Sum256"},
         }
         if v.requiresIs{pairs=append(pairs,valuePair{v.errorOwner,v.errorIs,"stock_text_error_is","Is"})}
@@ -194,7 +221,7 @@ func(f *typedIRDependencyCapsuleFinalEffects) buildSourceGraph(snapshot typedIRD
     r:=f.prepared;p:=r.program;plan:=f.plan
     if len(snapshot.Packages)!=len(plan.selection.rows)||len(snapshot.Packages)==0{return fmt.Errorf("different actual selected source census")}
     g:=&typedIRFixedInitGraph{receiptSHA:typedIRDependencyCapsuleDigest(plan.digest,r.input.selection.receiptSHA,f.sourceSHA),
-        owners:make([]typedIRFixedInitOwner,len(snapshot.Packages)),localDisposition:p.localSourceDisposition}
+        owners:make([]typedIRFixedInitOwner,len(snapshot.Packages)),localDisposition:p.localSourceDisposition,subsetUse:f.subsetUse}
     f.graph=g;f.owners=map[string]*typedIRFixedInitOwner{}
     local:=map[string]IRPackageID{}
     for _,pkg:=range p.Packages[1:]{if local[pkg.Path]!=0{return fmt.Errorf("duplicate actual local source owner")};local[pkg.Path]=pkg.ID}
@@ -234,7 +261,15 @@ func(f *typedIRDependencyCapsuleFinalEffects) buildSourceGraph(snapshot typedIRD
             for k,id:=range o.imports{if actual.imports[k]!=g.owners[int(id)-1].checker{return fmt.Errorf("different canonical selected source dependency")}}
         }
     }
-    checked,err:=typedIRCheckFixedInitGraph(p,g);if err!=nil{return err}
+    var checked *typedIRFixedInitCheckedGraph
+    var err error
+    if plan.localV4(){
+        // This preliminary graph must still have all effect units
+        // unbound. The final projection independently uses the strict
+        // complete checked graph after actual source/observer binding.
+        checked,err=typedIRCheckFixedInitSourceGraph(p,g)
+    }else{checked,err=typedIRCheckFixedInitGraph(p,g)}
+    if err!=nil{return err}
     _,tasks,err:=typedIRFixedInitLinkedTasks(g,checked,r.input.native.linked);if err!=nil{return err}
     f.taskByOwner=tasks
     return nil
@@ -300,6 +335,38 @@ func(f *typedIRDependencyCapsuleFinalEffects) prepareLocal(o *typedIRFixedInitOw
         c.groups=append(c.groups,typedIRFixedLocalInitGroupCoverage{group:typedIRFixedLocalInitGroupCopy(group),unit:id})
         c.units=append(c.units,unit);o.effectUnits=append(o.effectUnits,id);census=append(census,unit.proofSHA)
     }
+    if f.plan.localV4()&&f.plan.localSubsetSpecs()[o.path]!=nil{
+        if f.subsetUse==nil||f.subsetUse!=r.program.selectedSubsetUse||
+            f.graph.subsetUse!=f.subsetUse||!f.subsetUse.coversOwner(source)||
+            !typedIRManualCanonicalDigest(f.subsetUseSHA)||!typedIRManualCanonicalDigest(f.observerSHA)||
+            len(o.subsetSourceOnly)!=0||task==nil||staticGroup{
+            return fmt.Errorf("missing actual complete generated local subset observer/task transaction")
+        }
+        subset,err:=f.generatedSubsetSourceEffects(o,source,groups,task,f.subsetUse.partition,f.subsetUse.foreign)
+        if err!=nil{return err}
+        if subset==nil||subset.owner!=o||subset.source!=source||subset.spec!=f.plan.localSubsetSpecs()[o.path]||
+            !typedIRManualCanonicalDigest(subset.sourceSHA)||len(subset.omitted)==0{
+            return fmt.Errorf("missing checked original generated subset source-effect partition")
+        }
+        // Preserve the genuine represented local task group action.
+        // Source-only effects are extra original source receipts only:
+        // no additional native phase, call, action, or native omission.
+        census=append(census,"actual generated local subset complete source and no-live proof",subset.sourceSHA,f.subsetUseSHA)
+        for _,e:=range subset.omitted{
+            if e.Disposition!="unrepresented"||e.Phase!="source_only"||e.Reason==""{
+                return fmt.Errorf("different actual generated subset original source-only effect")
+            }
+            id:=typedIRDependencyCapsuleSiteID(o.path,e)
+            proof:=typedIRDependencyCapsuleDigest(f.effectProof(o,e),subset.sourceSHA,f.subsetUseSHA,
+                "actual checked generated subset unrepresented original source effect")
+            observer:=typedIRDependencyCapsuleDigest(f.observerSHA,proof,o.path,e.Reason)
+            unit:=typedIRFixedInitUnit{id:id,phase:typedIRFixedInitSourceOnly,disposition:typedIRFixedInitExplicitlyUnrepresented,
+                proofSHA:proof,observerSHA:observer,reason:e.Reason}
+            c.units=append(c.units,unit);o.effectUnits=append(o.effectUnits,id)
+            o.subsetSourceOnly=append(o.subsetSourceOnly,typedIRFixedInitSubsetUnit{unit:id,proofSHA:proof,observerSHA:observer})
+            census=append(census,proof)
+        }
+    }
     c.censusSHA=typedIRDependencyCapsuleDigest(census...);o.censusSHA=c.censusSHA
     if len(groups)==0{c.noEffectsSHA=typedIRDependencyCapsuleDigest(o.sourceSHA,c.censusSHA,"actual empty local InitOrder and explicit init census")}
     c.taskCoverageSHA,err=f.taskDigest(o,task,o.effectUnits);if err!=nil{return err}
@@ -355,8 +422,12 @@ func(f *typedIRDependencyCapsuleFinalEffects) memberPolicy(o *typedIRDependencyC
     case "stock_bytes_equal":
         if r.values==nil||r.values.bytesOwner!=actual{return nil,fmt.Errorf("different actual selected Equal source owner")}
         if err:=add(r.values.bytesEqual);err!=nil{return nil,err}
-    case "stock_fmt_errorf_single_wrap":
-        if r.values==nil||r.values.fmtOwner!=actual{return nil,fmt.Errorf("different actual selected Errorf source owner")}
+    case "stock_fmt_errorf_single_wrap","stock_fmt_errorf_scalar_and_single_wrap":
+        if r.values==nil||r.values.fmtOwner!=actual||
+            r.values.allowPlainErrorf!=f.plan.selectedValuePlainErrorf()||
+            (o.spec.Provider=="stock_fmt_errorf_scalar_and_single_wrap")!=r.values.allowPlainErrorf{
+            return nil,fmt.Errorf("different actual selected Errorf source owner")
+        }
         if err:=add(r.values.errorf);err!=nil{return nil,err}
         // The native formatting family registers the structural
         // signature of fmt.State. This is not a package API grant:
@@ -755,7 +826,8 @@ func(f *typedIRDependencyCapsuleFinalEffects) scanOuter()error{
                 }
             }
         }
-        c:=&typedIRImportOnlyScan{p:r.program,b:r.bindings,q:r.planner,dep:o.checker,seen:map[types.Type]bool{},supported:policy}
+        c:=&typedIRImportOnlyScan{p:r.program,b:r.bindings,q:r.planner,dep:o.checker,seen:map[types.Type]bool{},supported:policy,
+            subsetUse:f.subsetUse,subsetUseSHA:f.subsetUseSHA}
         if err:=c.sourceAndGraph();err!=nil{return fmt.Errorf("capsule source observer %s: %w",o.path,err)}
         if err:=c.ir();err!=nil{return fmt.Errorf("capsule IR observer %s: %w",o.path,err)}
         if err:=c.dynamic();err!=nil{return fmt.Errorf("capsule dynamic observer %s: %w",o.path,err)}
@@ -1189,6 +1261,12 @@ func(plan *typedIRDependencyCapsulePlan) bindFinal(r *preparedTypedIRDependencyC
         if err:=typedIRRevalidateManualResourceErrorRoots(r,f.resourceRoots);err!=nil{return nil,err}
         for _,root:=range f.resourceRoots{f.scopeSHA=typedIRDependencyCapsuleDigest(f.scopeSHA,root.id,root.proofSHA,root.pureSHA)}
     }
+    if plan.localV4(){
+        if f.subsetUse==nil||f.graph.subsetUse!=f.subsetUse||!typedIRManualCanonicalDigest(f.subsetUseSHA){
+            return nil,fmt.Errorf("missing final checked generated local subset observer/source scope")
+        }
+        f.scopeSHA=typedIRDependencyCapsuleDigest(f.scopeSHA,f.subsetUseSHA)
+    }
     return f,nil
 }
 
@@ -1210,6 +1288,7 @@ func(f *typedIRDependencyCapsuleFinalEffects) revalidate(r *preparedTypedIRDepen
     progress.phase("capsule.final.revalidate_compare")
     if now.scopeSHA!=f.scopeSHA||now.sourceSHA!=f.sourceSHA||now.observerSHA!=f.observerSHA||
         now.immutableRootStartupSHA!=f.immutableRootStartupSHA||now.inactiveTypeMetadataSHA!=f.inactiveTypeMetadataSHA||
+        now.subsetUse!=f.subsetUse||now.subsetUseSHA!=f.subsetUseSHA||
         !reflect.DeepEqual(now.graph,f.graph)||!reflect.DeepEqual(now.effects,f.effects)||!reflect.DeepEqual(now.staticOrder,f.staticOrder)||
         !reflect.DeepEqual(now.actions,f.actions)||!reflect.DeepEqual(now.licenses,f.licenses)||!reflect.DeepEqual(now.scanCounts,f.scanCounts)||
         !reflect.DeepEqual(now.observers,f.observers)||!reflect.DeepEqual(now.additional,f.additional)||

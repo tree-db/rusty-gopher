@@ -20,7 +20,9 @@ type typedIRFixedLocalInitGroup struct {
 	symbol   IRSymbolID
 	function *IRFunction
 	instance *typedIRInstance
-	rows     []*types.Initializer // original ordered source InitOrder, synthetic owner only
+	rows     []*types.Initializer // represented original InitOrder rows, synthetic owner only
+	ordinals []int // actual full original InitOrder indices, never compacted
+	omitted  []*typedIRSelectedPrivateInitializerReceipt // exact non-emitting original rows, separate source metadata
 	spans    []IRSpan
 	decl     *ast.FuncDecl // actual explicit init declaration, if any
 }
@@ -28,13 +30,20 @@ type typedIRFixedLocalInitGroup struct {
 func (a typedIRFixedLocalInitGroup) same(b typedIRFixedLocalInitGroup) bool {
 	if a.source != b.source || a.symbol != b.symbol || a.function != b.function ||
 		a.instance != b.instance || a.decl != b.decl ||
-		len(a.rows) != len(b.rows) || len(a.spans) != len(b.spans) {
+		len(a.rows) != len(b.rows) || len(a.ordinals) != len(b.ordinals) ||
+		len(a.omitted) != len(b.omitted) || len(a.spans) != len(b.spans) {
 		return false
 	}
 	for i := range a.rows {
 		if a.rows[i] != b.rows[i] {
 			return false
 		}
+	}
+	for i := range a.ordinals {
+		if a.ordinals[i] != b.ordinals[i] { return false }
+	}
+	for i := range a.omitted {
+		if a.omitted[i] != b.omitted[i] { return false }
 	}
 	for i := range a.spans {
 		if a.spans[i] != b.spans[i] {
@@ -122,6 +131,30 @@ func typedIRFixedLocalInitGroups(p *IRProgram, b *typedIRInstanceBindings,
 		len(row.InitOrder) != len(source.Info.InitOrder) {
 		return nil, nil, fmt.Errorf("different actual checked local startup package")
 	}
+	// The original source checker and IR package keep the entire
+	// original initializer census. Only a bound generated-subset owner
+	// with the completed actual no-entry/no-observer proof may supply
+	// non-emitting rows to this represented startup group.
+	var selected *typedIRSelectedPrivateInitializerOwner
+	if p.privateInitializerPartition != nil {
+		selected = p.privateInitializerPartition.owners[owner.path]
+	}
+	isSubset := p.localSourceDisposition != nil && p.localSourceDisposition.roles[owner.path] == typedIRDependencyCapsuleGeneratedSubset
+	if isSubset {
+		use := p.selectedSubsetUse
+		if use == nil || use.program != p || use.bindings != b ||
+			use.partition != p.privateInitializerPartition || use.foreign != p.selectedSourceDispositions ||
+			!use.coversOwner(source) {
+			return nil, nil, fmt.Errorf("missing actual generated subset initializer no-observer proof")
+		}
+		if err := use.revalidate(); err != nil { return nil, nil, err }
+		if selected != nil && (selected.pkg != source || selected.info != source.Info ||
+			selected.checked != source.Type || len(selected.initializers) != len(row.InitOrder)) {
+			return nil, nil, fmt.Errorf("different actual checked private initializer partition owner")
+		}
+	} else if selected != nil {
+		return nil, nil, fmt.Errorf("private initializer partition attached to an ordinary local source owner")
+	}
 	physical := map[*ast.File]IRFileID{}
 	for i, file := range source.Files {
 		fid := row.Files[i]
@@ -160,7 +193,7 @@ func typedIRFixedLocalInitGroups(p *IRProgram, b *typedIRInstanceBindings,
 			return nil, nil, fmt.Errorf("different actual synthetic local initializer source owner")
 		}
 		g := typedIRFixedLocalInitGroup{source: source, symbol: f.Symbol,
-			function: f, instance: inst, rows: []*types.Initializer{}, spans: []IRSpan{}}
+			function: f, instance: inst, rows: []*types.Initializer{}, ordinals: []int{}, spans: []IRSpan{}}
 		for j, init := range row.InitOrder {
 			if init == nil || init != source.Info.InitOrder[j] || init.Rhs == nil || len(init.Lhs) == 0 {
 				return nil, nil, fmt.Errorf("different actual ordered local initializer row")
@@ -174,7 +207,31 @@ func typedIRFixedLocalInitGroups(p *IRProgram, b *typedIRInstanceBindings,
 			if !validSpan(span) || (j == 0 && f.File != span.File) {
 				return nil, nil, fmt.Errorf("missing actual physical initializer RHS")
 			}
+			if selected != nil {
+				original := selected.initializers[j]
+				if original.ordinal != j || original.initializer != init {
+					return nil, nil, fmt.Errorf("different actual original selected initializer ordinal")
+				}
+				if original.omitted != nil {
+					omitted := original.omitted
+					if omitted.pkg != source || omitted.initializer != init || omitted.ordinal != j ||
+						!p.privateInitializerPartition.omitsInitializer(source, init, j) ||
+						!p.selectedSubsetUse.omitsInitializer(source, init, j) {
+						return nil, nil, fmt.Errorf("missing actual non-emitting original initializer source proof")
+					}
+					g.omitted = append(g.omitted, omitted)
+					continue
+				}
+			}
+			if p.privateInitializerPartition != nil && p.privateInitializerPartition.omitsInitializer(source, init, j) {
+				return nil, nil, fmt.Errorf("different actual represented original initializer row")
+			}
 			g.rows, g.spans = append(g.rows, init), append(g.spans, span)
+			g.ordinals = append(g.ordinals, j)
+		}
+		if len(g.rows) == 0 || len(g.rows) != len(g.ordinals) || len(g.rows) != len(g.spans) ||
+			len(g.rows)+len(g.omitted) != len(row.InitOrder) {
+			return nil, nil, fmt.Errorf("different complete actual represented/omitted original initializer partition")
 		}
 		groups = append(groups, g)
 		seen[f.Symbol] = true
@@ -232,6 +289,8 @@ func typedIRFixedLocalInitGroups(p *IRProgram, b *typedIRInstanceBindings,
 
 func typedIRFixedLocalInitGroupCopy(g typedIRFixedLocalInitGroup) typedIRFixedLocalInitGroup {
 	g.rows = append([]*types.Initializer(nil), g.rows...)
+	g.ordinals = append([]int(nil), g.ordinals...)
+	g.omitted = append([]*typedIRSelectedPrivateInitializerReceipt(nil), g.omitted...)
 	g.spans = append([]IRSpan(nil), g.spans...)
 	return g
 }

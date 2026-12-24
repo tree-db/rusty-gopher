@@ -98,7 +98,8 @@ func typedIRNewBodyDiagnosticScratch(checked *IRProgram,roots []typedIRRoot)(*ty
 		}
 		if count!=1{return nil,fmt.Errorf("missing exact checked diagnostic root declaration")}
 	}
-	p,err:=newTypedIRProgram(checked.Compiler,captured)
+	if checked.selectedSourceDispositions!=nil{if err:=checked.checkSourceSnapshot();err!=nil{return nil,err}}
+	p,err:=newTypedIRProgramWithSelectedSourceDispositions(checked.Compiler,checked.selectedSourceDispositions,captured)
 	if err!=nil{return nil,err}
 	if p.Entry==0||int(p.Entry)>=len(p.Symbols)||p.Symbols[p.Entry].Object!=entry||
 		len(p.Packages)!=len(checked.Packages)||len(p.Files)!=len(checked.Files){
@@ -117,6 +118,7 @@ func typedIRNewBodyDiagnosticScratch(checked *IRProgram,roots []typedIRRoot)(*ty
 		}
 	}
 	p.IntBits,p.GoSizes=checked.IntBits,checked.GoSizes
+	p.selectedSourceModules=checked.selectedSourceModules // immutable original module custody, not a live graph
 	p.StockPaths=make(map[string]bool,len(checked.StockPaths))
 	for path,value:=range checked.StockPaths{p.StockPaths[path]=value}
 	// The loader's authenticated stock source metadata is an input,

@@ -614,6 +614,8 @@ func (r *typedIRManualResourceUseProof) interfaceScope(q *typedIRInterfacePlanne
 		return fmt.Errorf("missing actual final opaque resource interface scope")
 	}
 	contains:=typedIRManualResourceTypeClosure(r.program,r.namedType)
+	var carriers *typedIRManualResourceCarriers
+	if r.views!=nil{carriers=r.views.carriers}
 	seen:=map[IRTypeID]bool{}
 	for _,d:=range q.dynamic{
 		if d==nil||d.ID==0||seen[d.ID]||!typedIRMethodSiteIdentical(typedIRMethodSiteType(r.program,d.ID),d.Go){
@@ -622,10 +624,18 @@ func (r *typedIRManualResourceUseProof) interfaceScope(q *typedIRInterfacePlanne
 		seen[d.ID]=true
 		if !q.boxed[d.ID]&&q.fmtNestedMethods[d.ID]==0{continue}
 		if contains[d.ID]{return fmt.Errorf("opaque resource cannot be boxed or observed through a formatter")}
+		if carriers!=nil&&(typedIRMethodSiteIdentical(d.Go,carriers.fact.named)||
+			typedIRMethodSiteIdentical(d.Go,types.NewPointer(carriers.fact.named))){
+			return fmt.Errorf("readonly resource record carrier cannot be boxed or observed through a formatter")
+		}
 		for _,m:=range d.Methods{
 			if m.Method==nil||m.Selection==nil{return fmt.Errorf("different actual resource dynamic method inventory")}
 			if m.Method.Origin().Pkg()==r.source.owner.Type&&(q.boxed[d.ID]||q.fmtNestedMethods[d.ID]==m.ID){
 				return fmt.Errorf("opaque resource source method cannot enter a dynamic receiver")
+			}
+			if carriers!=nil&&carriers.methodOrigins[m.Method.Origin()]&&
+				(q.boxed[d.ID]||q.fmtNestedMethods[d.ID]==m.ID){
+				return fmt.Errorf("readonly resource carrier method cannot enter a dynamic receiver")
 			}
 		}
 	}
@@ -633,8 +643,13 @@ func (r *typedIRManualResourceUseProof) interfaceScope(q *typedIRInterfacePlanne
 	for id,method:=range q.fmtNestedMethods{if method!=0&&!seen[id]{return fmt.Errorf("missing resource formatter type inventory")}}
 	for selection:=range q.methodSymbols{
 		if selection==nil{return fmt.Errorf("missing actual resource interface method selection")}
-		if method,ok:=selection.Obj().(*types.Func);ok&&method.Origin().Pkg()==r.source.owner.Type{
-			return fmt.Errorf("opaque resource source method cannot be dynamically selected")
+		if method,ok:=selection.Obj().(*types.Func);ok{
+			if method.Origin().Pkg()==r.source.owner.Type{
+				return fmt.Errorf("opaque resource source method cannot be dynamically selected")
+			}
+			if carriers!=nil&&carriers.methodOrigins[method.Origin()]{
+				return fmt.Errorf("readonly resource carrier method cannot be dynamically selected")
+			}
 		}
 	}
 	return nil

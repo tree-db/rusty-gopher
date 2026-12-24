@@ -144,12 +144,14 @@ func(p *IRProgram) beginDependencyCapsuleEmission(q *typedIRInterfacePlanner)err
         return nil
     }
     r:=p.dependencyCapsuleProgram
-    if r==nil||r.planner!=q||r.started||r.finished||r.emitted!=nil||len(r.startup)!=0{
+    if r==nil||r.planner!=q||r.started||r.finished||r.emitted!=nil||r.carrierPhysical!=nil||len(r.startup)!=0{
         return fmt.Errorf("different actual fixed dependency capsule emitter")
     }
     if err:=r.revalidate();err!=nil{return err}
     p.capsuleProgress.phase("capsule.emit_bodies")
     r.emitted=map[typedIRDependencyCapsuleSiteKey]typedIRDependencyCapsuleEmittedSite{}
+    carrier,err:=newTypedIRManualResourceCarrierPhysical(r);if err!=nil{return err}
+    r.carrierPhysical=carrier
     r.started=true
     return nil
 }
@@ -165,6 +167,9 @@ func(p *IRProgram) dependencyCapsuleCapture(f *IRFunction,file IRFileID,start in
         if site==nil||site.function!=f{return nil,fmt.Errorf("different actual selected capsule caller identity")}
         return &typedIRDependencyCapsuleCallEmission{program:r,function:f,file:file,functionStart:start,rustSymbol:symbol},nil
     }
+    if r.carrierPhysical!=nil&&r.carrierPhysical.contains(f){
+        return &typedIRDependencyCapsuleCallEmission{program:r,function:f,file:file,functionStart:start,rustSymbol:symbol},nil
+    }
     return nil,nil
 }
 func(c *typedIRDependencyCapsuleCallEmission) record(e irRustEmitter,block IRBlockID,index int,i IRInstr,relative int,rendered string)error{
@@ -172,6 +177,9 @@ func(c *typedIRDependencyCapsuleCallEmission) record(e irRustEmitter,block IRBlo
         c.program.planner!=e.interfaces||c.function!=e.fn||c.file!=e.fn.File||
         c.rustSymbol!=e.unqualified(e.fn.Symbol)||relative<0||!c.program.started||c.program.finished{
         return fmt.Errorf("different actual dependency capsule emitted caller")
+    }
+    if c.program.carrierPhysical!=nil{
+        if err:=c.program.carrierPhysical.record(c,e,block,index,i.Span,false,relative,rendered);err!=nil{return err}
     }
     key:=typedIRDependencyCapsuleSiteKey{e.fn.Symbol,block,index}
     site:=c.program.sites[key]
@@ -243,7 +251,7 @@ func(p *IRProgram) verifyDependencyCapsulePhysicalSites(out map[string][]byte)er
         }
         if matched!=1{return fmt.Errorf("missing unique actual ordinary local initializer dependency operation row")}
     }
-    return nil
+    return r.verifyCarrierPhysical(out)
 }
 
 type typedIRDependencyCapsuleFileReceipt struct {
@@ -326,6 +334,7 @@ type typedIRDependencyCapsuleOwnerReceipt struct {
     TaskCoverageSHA256 string `json:"task_coverage_sha256,omitempty"`
     Units []string `json:"effect_units"`
     LocalSourceOnly bool `json:"local_source_only,omitempty"`
+    LocalGeneratedSubset bool `json:"local_generated_subset,omitempty"`
 }
 type typedIRDependencyCapsuleSourceOwnerReceipt struct {
     Path string `json:"path"`
@@ -406,6 +415,12 @@ type typedIRDependencyCapsuleReceipt struct {
     NativeProcessCWD string `json:"native_process_cwd,omitempty"`
     NativeInputFreezeSHA256 string `json:"native_input_freeze_sha256,omitempty"`
     OriginalLinkedMetadataSHA256 string `json:"original_linked_metadata_sha256,omitempty"`
+    SelectedSubsetUseSHA256 string `json:"selected_subset_use_sha256,omitempty"`
+    SelectedSubsetUse any `json:"selected_subset_use,omitempty"`
+    SelectedSubsetForeignSource any `json:"selected_subset_foreign_source,omitempty"`
+    SelectedPrivateInitializerPartition any `json:"selected_private_initializer_partition,omitempty"`
+    SelectedSubsetUnsafeBodyRegions any `json:"selected_subset_unsafe_body_regions,omitempty"`
+    SelectedSubsetTargetEndianInitializers any `json:"selected_subset_target_endian_initializers,omitempty"`
     Licenses []typedIRDependencyCapsuleFileReceipt `json:"licenses"`
 }
 
@@ -449,6 +464,33 @@ func(r *preparedTypedIRDependencyCapsules) makeReceipt(rootPath string,out map[s
         }
         if !typedIRManualCanonicalDigest(receipt.ResourceReceiptSHA256){return nil,fmt.Errorf("missing actual resource source/ABI output receipt")}
     }
+    if r.input.plan.localV4(){
+        p:=r.program
+        if r.resource==nil||receipt.Schema!="go2rust-dependency-capsules/receipt-v3"||p.selectedSubsetUse==nil||
+            p.selectedSubsetUse!=final.subsetUse||final.graph.subsetUse!=p.selectedSubsetUse||
+            p.selectedSourceDispositions==nil||p.selectedSubsetEndian==nil||r.carrierPhysical==nil{
+            return nil,fmt.Errorf("missing actual complete generated subset resource/effect receipt")
+        }
+        use,err:=p.selectedSubsetUse.receipt();if err!=nil{return nil,err}
+        useSHA,err:=typedIRDependencyCapsuleJSONDigest(use);if err!=nil{return nil,err}
+        if useSHA!=final.subsetUseSHA||!typedIRManualCanonicalDigest(useSHA){
+            return nil,fmt.Errorf("different actual complete selected subset observer receipt")
+        }
+        foreign,err:=p.selectedSourceDispositions.receipt();if err!=nil{return nil,err}
+        endian,err:=p.selectedSubsetEndian.receipt();if err!=nil{return nil,err}
+        unsafeBodies,err:=typedIRSelectedSubsetUnsafeBodyReceipt(p,r.bindings,r.planner);if err!=nil{return nil,err}
+        if unsafeBodies==nil{return nil,fmt.Errorf("missing actual selected subset unsafe physical source regions")}
+        receipt.Schema="go2rust-dependency-capsules/receipt-v4"
+        receipt.SelectedSubsetUseSHA256,receipt.SelectedSubsetUse=useSHA,use
+        receipt.SelectedSubsetForeignSource,receipt.SelectedSubsetTargetEndianInitializers=foreign,endian
+        receipt.SelectedSubsetUnsafeBodyRegions=unsafeBodies
+        if p.privateInitializerPartition!=nil{
+            partition,err:=p.privateInitializerPartition.receipt();if err!=nil{return nil,err}
+            receipt.SelectedPrivateInitializerPartition=partition
+        }
+    }else if final.subsetUse!=nil||final.subsetUseSHA!=""||r.carrierPhysical!=nil{
+        return nil,fmt.Errorf("unowned actual generated subset receipt")
+    }
     // The exact actual pointer-owner/observed-package scope has already
     // been bound to the explicit final manifest and revalidated. Its
     // receipt is not inferred from the pre-emission refusal census.
@@ -463,9 +505,13 @@ func(r *preparedTypedIRDependencyCapsules) makeReceipt(rootPath string,out map[s
         var effect *typedIRFixedInitOwnerEffects
         for j:=range final.effects{if final.effects[j].owner==owner.id{effect=&final.effects[j];break}}
         if effect==nil{return nil,fmt.Errorf("missing actual complete owner effect receipt")}
+        subset:=final.graph.localDisposition!=nil&&final.graph.localDisposition.roles[owner.path]==typedIRDependencyCapsuleGeneratedSubset
+        if subset&&(owner.local==0||owner.sourceOnly||final.subsetUse==nil||!final.subsetUse.coversOwner(r.program.SourcePackage(owner.local))){
+            return nil,fmt.Errorf("different actual generated subset effect owner receipt")
+        }
         receipt.Owners=append(receipt.Owners,typedIRDependencyCapsuleOwnerReceipt{owner.id,owner.path,owner.local,
             append([]typedIRFixedInitOwnerID{},owner.imports...),owner.sourceSHA,owner.censusSHA,effect.noEffectsSHA,
-            effect.taskCoverageSHA,append([]string{},owner.effectUnits...),owner.sourceOnly})
+            effect.taskCoverageSHA,append([]string{},owner.effectUnits...),owner.sourceOnly,subset})
         for _,u:=range effect.units{
             var phase,disposition string
             switch u.phase{

@@ -29,6 +29,9 @@ func prepareTypedIRReachableFunctions(p *IRProgram,extraRoots ...typedIRRoot)(*t
 			if id==0 || int(id)>=len(p.Symbols) {return nil,fmt.Errorf("invalid existing global symbol")}
 			v,ok:=p.Symbols[id].Object.(*types.Var)
 			if !ok || v.Pkg()!=pkg.Source.Type {return nil,fmt.Errorf("package global identity mismatch")}
+			if p.privateInitializerPartition!=nil&&p.privateInitializerPartition.omitsVar(pkg.Source,v){
+				return nil,fmt.Errorf("source-only private initializer acquired an initial generated global")
+			}
 			globals[pkg.ID]=append(globals[pkg.ID],v)
 		}
 		for _,id:=range pkg.InitFuncs {
@@ -69,7 +72,9 @@ func prepareTypedIRReachableFunctions(p *IRProgram,extraRoots ...typedIRRoot)(*t
 		}
 	}
 	if p.manualPlan!=nil&&p.manualPlan.program!=p{return nil,fmt.Errorf("different actual manual source plan")}
-	q,err:=buildTypedIRInstanceGraphWithManual(order,roots,p.manualPlan)
+	var selectedSource *IRProgram
+	if p.selectedSourceDispositions!=nil||p.privateInitializerPartition!=nil{selectedSource=p}
+	q,err:=buildTypedIRInstanceGraphWithSourcePolicies(order,roots,p.manualPlan,selectedSource)
 	if err!=nil {return nil,err}
 
 	// Only concrete reachable declarations become Rust symbols. A

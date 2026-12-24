@@ -52,6 +52,7 @@ type typedIRDiagnosticReport struct {
     OverrideCandidates []typedIRDiagnosticOverrideCandidate `json:"override_candidates"`
     Limits []string `json:"limits"`
     Summary map[string]int `json:"summary"`
+    SelectedSourceDispositionInput any `json:"selected_source_disposition_input,omitempty"` // actual checked source custody only, not a completed no-entry proof
 }
 type typedIRDiagnosticTxn struct {
     opts typedIRDiagnosticOptions
@@ -215,6 +216,12 @@ func(t *typedIRDiagnosticTxn) report(normal Reject)typedIRDiagnosticReport{
     if err:=t.snapshot();err!=nil{
         r.Limits=append(r.Limits,"no checked declaration inventory: "+err.Error())
         return r
+    }
+    if p:=t.program;p.selectedSourceDispositions!=nil{
+        actual,err:=p.selectedSourceDispositions.receipt()
+        if err!=nil{r.Limits=append(r.Limits,"no verified selected source disposition input: "+err.Error());return r}
+        r.SelectedSourceDispositionInput=actual
+        r.Limits=append(r.Limits,"Explicit source-only bodyless declarations are not override candidates. Actual foreign demand is refused, including initializer demand; a blocked normal graph can limit local scratch probes.")
     }
     declarations,err:=typedIRDiagnosticDeclarations(t.program)
     if err!=nil{

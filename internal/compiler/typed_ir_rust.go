@@ -533,7 +533,12 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 			if external!=nil{if err:=external.record(e,block.ID,index,i,start,x);err!=nil{return "",err}}
 			if capsule!=nil{if err:=capsule.record(e,block.ID,index,i,start,x);err!=nil{return "",err}}
 		}
-		x,err:=e.terminator(block.Term);if err!=nil{return "",err};b.WriteString(x);b.WriteString("}\n")
+		termStart:=b.Len()
+		x,err:=e.terminator(block.Term);if err!=nil{return "",err};b.WriteString(x)
+		if capsule!=nil&&capsule.program.carrierPhysical!=nil{
+			if err:=capsule.program.carrierPhysical.record(capsule,e,block.ID,len(block.Instrs),block.Term.Span,true,termStart,x);err!=nil{return "",err}
+		}
+		b.WriteString("}\n")
 	}
 	b.WriteString("_ => unreachable!(\"invalid Go IR program counter\"),\n}\n}\n")
 	if e.functionHasDefer(){

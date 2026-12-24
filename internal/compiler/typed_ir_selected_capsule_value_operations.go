@@ -32,6 +32,7 @@ type typedIRSelectedCapsuleErrorfSite struct{
     importSite typedIRStockStartupRoot
     cause *typedIRImmutableTextErrorGlobalRoot
     wrappedValue IRValueID
+    plain *typedIRSelectedPlainErrorfProof
 }
 type typedIRSelectedCapsuleValueOperations struct{
     stock *preparedTypedIRStock
@@ -40,6 +41,8 @@ type typedIRSelectedCapsuleValueOperations struct{
     bytesOwner,fmtOwner,errorOwner,shaOwner *types.Package
     bytesEqual,errorIs,errorf,shaSum256 *types.Func
     requiresIs bool // exact explicit selected value scope; false is New-only, never guessed from call counts
+    allowPlainErrorf bool // separate explicit selected scalar-plus-wrap mode, never inferred from an observed native path
+    plainSource *typedIRSelectedPlainErrorfSource
     direct []typedIRSelectedCapsuleDirectValueSite
     errorfs []typedIRSelectedCapsuleErrorfSite
     roots []*typedIRImmutableTextErrorGlobalRoot
@@ -187,7 +190,7 @@ func(r *typedIRSelectedCapsuleValueOperations) errorfSite(f *IRFunction,block IR
     if !typedIRDirectDependencyCallContext(s.bindings,f,block,index,r.errorf)||i.Span.File==0||
         int(i.Span.File)>=len(p.Files)||i.Op!=IRCall||len(i.Inputs)!=2||!s.errorWrapping.owns(s,f,i){return fail()}
     site,err:=s.errorWrappingSite(f,block,index,i);if err!=nil{return out,err}
-    if site.kind!=typedIRStdErrorf||site.owner!=r.fmtOwner||site.wrapped<0{return fail()}
+    if site.kind!=typedIRStdErrorf||site.owner!=r.fmtOwner||site.wrapped < -1||site.wrapped==-1&&!r.allowPlainErrorf{return fail()}
     file:=p.Files[i.Span.File]
     if file.ID!=i.Span.File||file.AST==nil||file.Source==nil||file.Package!=f.Package||
         p.fileIDs[file.AST]!=i.Span.File{return fail()}
@@ -212,7 +215,8 @@ func(r *typedIRSelectedCapsuleValueOperations) errorfSite(f *IRFunction,block IR
     edge,err:=typedIRSelectedStockPhysicalImport(r.graph,source,i.Span.File,r.fmtOwner,call.Fun);if err!=nil{return out,err}
     key:=typedIRFmtSite{fn:f,format:i.Inputs[0],pack:i.Inputs[1],symbol:i.Symbol}
     wrapped,hasWrap:=q.errorfWraps[key]
-    if _,ok:=q.fmtPieces[key];!ok||!hasWrap||wrapped!=site.wrapped{return fail()}
+    pieces,ok:=q.fmtPieces[key]
+    if !ok||!hasWrap||wrapped!=site.wrapped{return fail()}
     pack,pos,ok:=typedIRSelectedValueProducer(f,i.Inputs[1])
     if !ok||pack.Op!=IRComposite||len(pack.Results)!=1||pack.Results[0]!=i.Inputs[1]||
         pack.Index!=len(pack.Inputs)||len(pack.CompositeKeys)!=len(pack.Inputs)||
@@ -224,6 +228,10 @@ func(r *typedIRSelectedCapsuleValueOperations) errorfSite(f *IRFunction,block IR
         if len(path)!=1||path[0]!=j{return fail()}
         _,argPos,ok:=typedIRSelectedValueProducer(f,pack.Inputs[j])
         if !ok||!typedIRStaticCallableDominates(f,argPos,pos){return fail()}
+    }
+    if site.wrapped==-1{
+        plain,err:=r.checkedPlainErrorf(f,block,index,i,source,call,pack,pos,pieces);if err!=nil{return out,err}
+        return typedIRSelectedCapsuleErrorfSite{site:site,expression:call,importSite:edge,plain:plain},nil
     }
     cause,err:=r.rootForValue(f,pos.block,pos.index,pack.Inputs[site.wrapped]);if err!=nil{return out,err}
     return typedIRSelectedCapsuleErrorfSite{site:site,expression:call,importSite:edge,
@@ -291,7 +299,7 @@ func(r *typedIRSelectedCapsuleValueOperations) prepareFormatMetadata(source *typ
 
 func prepareTypedIRSelectedCapsuleValueOperations(s *preparedTypedIRStock,g *typedIRStockDependencyGraph,
     constructors *typedIRSelectedTextErrorCalls,bytesOwner,fmtOwner,errorOwner,shaOwner *types.Package)(*typedIRSelectedCapsuleValueOperations,error){
-    return prepareTypedIRSelectedCapsuleValueOperationsForScope(s,g,constructors,bytesOwner,fmtOwner,errorOwner,shaOwner,true)
+    return prepareTypedIRSelectedCapsuleValueOperationsForScope(s,g,constructors,bytesOwner,fmtOwner,errorOwner,shaOwner,true,false)
 }
 
 // Separate explicit New-only selected error scope. The actual source owner
@@ -299,15 +307,24 @@ func prepareTypedIRSelectedCapsuleValueOperations(s *preparedTypedIRStock,g *typ
 // it. The old selected Is-required operation transaction remains strict.
 func prepareTypedIRSelectedCapsuleValueOperationsNewOnly(s *preparedTypedIRStock,g *typedIRStockDependencyGraph,
     constructors *typedIRSelectedTextErrorCalls,bytesOwner,fmtOwner,errorOwner,shaOwner *types.Package)(*typedIRSelectedCapsuleValueOperations,error){
-    return prepareTypedIRSelectedCapsuleValueOperationsForScope(s,g,constructors,bytesOwner,fmtOwner,errorOwner,shaOwner,false)
+    return prepareTypedIRSelectedCapsuleValueOperationsForScope(s,g,constructors,bytesOwner,fmtOwner,errorOwner,shaOwner,false,false)
+}
+
+// A distinct explicit selected plain-scalar plus prior single-wrap role.
+// It is not inferred from a selected native positive execution or a
+// missing wrapped operand. The previous constructors remain strict.
+func prepareTypedIRSelectedCapsuleValueOperationsWithPlainErrorf(s *preparedTypedIRStock,g *typedIRStockDependencyGraph,
+    constructors *typedIRSelectedTextErrorCalls,bytesOwner,fmtOwner,errorOwner,shaOwner *types.Package,requiresIs bool)(*typedIRSelectedCapsuleValueOperations,error){
+    return prepareTypedIRSelectedCapsuleValueOperationsForScope(s,g,constructors,bytesOwner,fmtOwner,errorOwner,shaOwner,requiresIs,true)
 }
 
 func prepareTypedIRSelectedCapsuleValueOperationsForScope(s *preparedTypedIRStock,g *typedIRStockDependencyGraph,
-    constructors *typedIRSelectedTextErrorCalls,bytesOwner,fmtOwner,errorOwner,shaOwner *types.Package,requiresIs bool)(*typedIRSelectedCapsuleValueOperations,error){
+    constructors *typedIRSelectedTextErrorCalls,bytesOwner,fmtOwner,errorOwner,shaOwner *types.Package,requiresIs,allowPlainErrorf bool)(*typedIRSelectedCapsuleValueOperations,error){
     if s==nil||s.program==nil||s.owner==nil||!s.matches(s.program,s.owner)||s.owner.inventoryPending||
         s.program.dependencyCapsuleInput==nil||s.program.dependencyCapsuleInput.plan==nil||
         !s.program.dependencyCapsuleInput.plan.selectedValueScope()||
-        s.program.dependencyCapsuleInput.plan.selectedValueErrorIs()!=requiresIs||g==nil||
+        s.program.dependencyCapsuleInput.plan.selectedValueErrorIs()!=requiresIs||
+        s.program.dependencyCapsuleInput.plan.selectedValuePlainErrorf()!=allowPlainErrorf||g==nil||
         constructors==nil||constructors.stock!=s||constructors.graph!=g||constructors.owner!=errorOwner||
         bytesOwner==nil||fmtOwner==nil||errorOwner==nil||shaOwner==nil||
         s.bytesProvider==nil||s.bytesProvider.stock!=bytesOwner||s.bytesProvider.profile==nil||s.errorWrapping==nil{
@@ -321,7 +338,7 @@ func prepareTypedIRSelectedCapsuleValueOperationsForScope(s *preparedTypedIRStoc
         return nil,fmt.Errorf("unrepresented selected value formatting observer")
     }
     r:=&typedIRSelectedCapsuleValueOperations{stock:s,graph:g,constructors:constructors,
-        bytesOwner:bytesOwner,fmtOwner:fmtOwner,errorOwner:errorOwner,shaOwner:shaOwner,requiresIs:requiresIs}
+        bytesOwner:bytesOwner,fmtOwner:fmtOwner,errorOwner:errorOwner,shaOwner:shaOwner,requiresIs:requiresIs,allowPlainErrorf:allowPlainErrorf}
     source:=func(owner *types.Package,path string)(*typedIRCheckedStockStartupSource,error){
         a,err:=typedIRSelectedStockOperationSource(s,g,path);if err!=nil{return nil,err}
         if a.owner!=owner||owner.Path()!=path{return nil,fmt.Errorf("different actual selected value operation owner")}
@@ -349,14 +366,19 @@ func prepareTypedIRSelectedCapsuleValueOperationsForScope(s *preparedTypedIRStoc
         r.errorIs,_,err=typedIRSelectedCapsuleFunction(errorsSource,errorOwner,"Is",false,[]types.Type{errType,errType},[]types.Type{truth})
         if err!=nil{return nil,err}
     }
-    r.errorf,_,err=typedIRSelectedCapsuleFunction(fmtSource,fmtOwner,"Errorf",true,
+    var errorfDecl *ast.FuncDecl
+    r.errorf,errorfDecl,err=typedIRSelectedCapsuleFunction(fmtSource,fmtOwner,"Errorf",true,
         []types.Type{types.Typ[types.String],types.NewSlice(types.Universe.Lookup("any").Type())},[]types.Type{errType})
     if err!=nil{return nil,err}
+    if allowPlainErrorf{
+        r.plainSource,err=typedIRSelectedPlainErrorfSourcePath(fmtSource,errorfDecl,constructors.constructor);if err!=nil{return nil,err}
+    }
     r.shaSum256,_,err=typedIRSelectedCapsuleFunction(shaSource,shaOwner,"Sum256",false,[]types.Type{byts},
         []types.Type{types.NewArray(types.Typ[types.Uint8],32)})
     if err!=nil{return nil,err}
     if err:=r.prepareRoots();err!=nil{return nil,err}
     counts:=map[*types.Func]int{}
+    plainCount,wrapCount:=0,0
     observedBytes:=map[*types.Package]bool{}
     for _,f:=range p.Functions{
         if f==nil{return nil,fmt.Errorf("missing actual selected value-operation caller")}
@@ -369,6 +391,7 @@ func prepareTypedIRSelectedCapsuleValueOperationsForScope(s *preparedTypedIRStoc
             if obj==constructors.constructor{continue} // the same existing independently revalidated New receipt
             if obj==r.errorf{
                 site,err:=r.errorfSite(f,b.ID,j,i);if err!=nil{return nil,err}
+                if site.plain!=nil{plainCount++}else{wrapCount++}
                 r.errorfs=append(r.errorfs,site);counts[r.errorf]++;continue
             }
             fn,_:=obj.(*types.Func)
@@ -400,7 +423,8 @@ func prepareTypedIRSelectedCapsuleValueOperationsForScope(s *preparedTypedIRStoc
             r.direct=append(r.direct,row);counts[fn]++
         }}
     }
-    if counts[r.bytesEqual]==0||counts[r.errorf]==0||counts[r.shaSum256]==0||
+    if counts[r.bytesEqual]==0||counts[r.errorf]==0||counts[r.shaSum256]==0||wrapCount==0||
+        (allowPlainErrorf!=(plainCount>0))||plainCount+wrapCount!=counts[r.errorf]||
         requiresIs&&(r.errorIs==nil||counts[r.errorIs]==0)||!requiresIs&&(r.errorIs!=nil||counts[r.errorIs]!=0)||
         len(s.errorWrapping.sites)!=counts[r.errorIs]+counts[r.errorf]||
         len(q.fmtPieces)!=counts[r.errorf]||len(q.errorfWraps)!=counts[r.errorf]||
@@ -417,9 +441,9 @@ func(r *typedIRSelectedCapsuleValueOperations) revalidate(s *preparedTypedIRStoc
         return fmt.Errorf("different final selected value operation transaction")
     }
     n,err:=prepareTypedIRSelectedCapsuleValueOperationsForScope(s,r.graph,r.constructors,
-        r.bytesOwner,r.fmtOwner,r.errorOwner,r.shaOwner,r.requiresIs);if err!=nil{return err}
+        r.bytesOwner,r.fmtOwner,r.errorOwner,r.shaOwner,r.requiresIs,r.allowPlainErrorf);if err!=nil{return err}
     fail:=func()error{return fmt.Errorf("different final actual selected value operation receipt")}
-    if n.requiresIs!=r.requiresIs||n.bytesEqual!=r.bytesEqual||n.errorIs!=r.errorIs||n.errorf!=r.errorf||n.shaSum256!=r.shaSum256||
+    if n.requiresIs!=r.requiresIs||n.allowPlainErrorf!=r.allowPlainErrorf||!reflect.DeepEqual(n.plainSource,r.plainSource)||n.bytesEqual!=r.bytesEqual||n.errorIs!=r.errorIs||n.errorf!=r.errorf||n.shaSum256!=r.shaSum256||
         len(n.direct)!=len(r.direct)||len(n.errorfs)!=len(r.errorfs)||len(n.roots)!=len(r.roots)||
         len(n.formatMetadata)!=len(r.formatMetadata){return fail()}
     sameRoot:=func(a,b *typedIRImmutableTextErrorGlobalRoot)bool{
@@ -434,7 +458,7 @@ func(r *typedIRSelectedCapsuleValueOperations) revalidate(s *preparedTypedIRStoc
     for j,a:=range r.errorfs{
         b:=n.errorfs[j]
         if !a.site.same(b.site)||a.expression!=b.expression||a.importSite!=b.importSite||
-            !sameRoot(a.cause,b.cause)||a.wrappedValue!=b.wrappedValue{return fail()}
+            !sameRoot(a.cause,b.cause)||a.wrappedValue!=b.wrappedValue||!reflect.DeepEqual(a.plain,b.plain){return fail()}
     }
     for j,a:=range r.roots{
         if !sameRoot(a,n.roots[j]){return fail()}
@@ -448,7 +472,11 @@ func(r *typedIRSelectedCapsuleValueOperations) appendSites(add func(*IRFunction,
     if r==nil||add==nil{return fmt.Errorf("missing actual selected value site writer")}
     if err:=r.revalidate(r.stock);err!=nil{return err}
     for _,v:=range r.direct{a:=v.site;if err:=add(a.caller,a.block,a.index,a.expression,v.role);err!=nil{return err}}
-    for _,v:=range r.errorfs{a:=v.site;if err:=add(a.function,a.block,a.index,v.expression,"fmt-errorf-single-wrap");err!=nil{return err}}
+    for _,v:=range r.errorfs{
+        a:=v.site;role:="fmt-errorf-single-wrap"
+        if v.plain!=nil{role="fmt-errorf-plain-scalar"}
+        if err:=add(a.function,a.block,a.index,v.expression,role);err!=nil{return err}
+    }
     for _,root:=range r.roots{for _,a:=range root.loads{
         if err:=add(a.function,a.block,a.index,a.source.expression,"immutable-text-error-global-load");err!=nil{return err}
     }}

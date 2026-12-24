@@ -274,6 +274,7 @@ func(q *typedIRInstanceGraph) functionRef(inst *typedIRInstance,id *ast.Ident)(t
 	// Methods are resolved from the actual Selection, not a Sel
 	// identifier's spelling or a receiver-free function reference.
 	if sig.Recv()!=nil {return typedIRCallableRef{},false,nil}
+	if err:=q.foreignBodylessFailure(fn,id);err!=nil{return typedIRCallableRef{},false,err}
 	raw,has:=info.Instances[id]
 	var args []types.Type
 	if has {
@@ -468,6 +469,24 @@ func(q *typedIRInstanceGraph) methodRef(inst *typedIRInstance,x *ast.SelectorExp
 
 // Process every typed expression in a reachable body, including
 // first-class function references not immediately called.
+// Report an exact actual use before generating any Place for an explicitly
+// source-only private initializer. This early diagnostic is supplementary:
+// the completed source and graph proof still checks all retained observers.
+func(q *typedIRInstanceGraph) privateInitializerUseFailure(inst *typedIRInstance,id *ast.Ident)error{
+	if q==nil||q.selectedSourceProgram==nil||inst==nil||inst.Package==nil||id==nil{return nil}
+	p:=q.selectedSourceProgram;partition:=p.privateInitializerPartition
+	if partition==nil{return nil}
+	v,_:=inst.Package.Info.Uses[id].(*types.Var);r:=partition.byVar[v]
+	if r==nil{return nil}
+	if v==nil||q.packages[v.Pkg()]!=r.pkg||!partition.omitsVar(r.pkg,v){
+		return fmt.Errorf("instance graph: changed actual selected private initializer identity")
+	}
+	span:=p.SpanNode(id);pos:=p.Compiler.fs.PositionFor(id.Pos(),false)
+	reason:="selected source-only private initializer storage is reached: "+r.id
+	if span.File==0||!pos.IsValid(){return fmt.Errorf("%s",reason)}
+	return irLowerFailure{pos:id.Pos(),source:pos,span:span,reason:reason}
+}
+
 func(q *typedIRInstanceGraph) scan(inst *typedIRInstance,root ast.Node,parent IRClosureID)error {
 	if inst==nil || inst.Package==nil || root==nil {return fmt.Errorf("untyped instance body")}
 	info:=inst.Package.Info
@@ -536,6 +555,7 @@ func(q *typedIRInstanceGraph) scan(inst *typedIRInstance,root ast.Node,parent IR
 				}
 			}
 		case *ast.Ident:
+			if err:=q.privateInitializerUseFailure(inst,x);err!=nil{failure=err;return false}
 			if skips[x] {return true}
 			ref,yes,err:=q.functionRef(inst,x)
 			if err!=nil {failure=err;return false}

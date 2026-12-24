@@ -222,6 +222,14 @@ type typedIRImportOnlyScan struct {
     opaqueType IRTypeID
     typeMetadata map[*ast.TypeSpec]bool // current exact physical TypeSpec -> actual retained
     inactiveTypeMetadataSHA string
+    // The v4 subset source scan uses an already checked actual E
+    // transaction only within this final bind. A standalone scan
+    // independently revalidates the same proof before any skip.
+    subsetUse *typedIRSelectedSubsetUseProof
+    subsetUseSHA string
+    subsetOmittedSpecs map[*ast.ValueSpec]*typedIRSelectedPrivateInitializerReceipt
+    subsetOmittedInits map[*types.Initializer]*typedIRSelectedPrivateInitializerReceipt
+    subsetOmittedOwners map[*Package]bool
 }
 
 func(c *typedIRImportOnlyScan) prepareOpaqueResource()error{
@@ -255,6 +263,83 @@ func(c *typedIRImportOnlyScan) prepareOpaqueResource()error{
     // actual retained type or a stock atomic implementation member.
     c.opaqueNamed=r.source.named;c.opaqueType=n.ID
     return nil
+}
+
+// Only the exact complete checked E no-live transaction can classify
+// an original C private singleton row as source metadata rather than
+// active source/type/operation evidence. All original source and
+// effect identities remain in their separate checked census.
+func(c *typedIRImportOnlyScan) prepareSubsetMetadata()error{
+    p:=c.p
+    if p==nil||c.b==nil||c.q==nil{return fmt.Errorf("missing actual selected subset source observer")}
+    input:=p.dependencyCapsuleInput
+    if input==nil||input.plan==nil||!input.plan.localV4(){
+        if c.subsetUse!=nil||c.subsetUseSHA!=""||p.selectedSubsetUse!=nil||p.privateInitializerPartition!=nil{
+            return fmt.Errorf("unexpected selected subset metadata on ordinary source observer")
+        }
+        return nil
+    }
+    use:=p.selectedSubsetUse
+    if use==nil||use.program!=p||use.bindings!=c.b||use.planner!=c.q||
+        use.partition!=p.privateInitializerPartition||use.foreign!=p.selectedSourceDispositions{
+        return fmt.Errorf("missing actual final selected subset no-live source observer")
+    }
+    if c.subsetUse==nil{
+        if c.subsetUseSHA!=""{return fmt.Errorf("unexpected generated subset observer digest without actual proof")}
+        // receipt() fully revalidates the actual E no-live
+        // transaction and returns the same checked census.
+        receipt,err:=use.receipt();if err!=nil{return err}
+        sha,err:=typedIRDependencyCapsuleJSONDigest(receipt);if err!=nil{return err}
+        c.subsetUse,c.subsetUseSHA=use,sha
+    }else if c.subsetUse!=use||!typedIRManualCanonicalDigest(c.subsetUseSHA){
+        return fmt.Errorf("different actual final selected subset observer transaction")
+    }
+    c.subsetOmittedSpecs=map[*ast.ValueSpec]*typedIRSelectedPrivateInitializerReceipt{}
+    c.subsetOmittedInits=map[*types.Initializer]*typedIRSelectedPrivateInitializerReceipt{}
+    c.subsetOmittedOwners=map[*Package]bool{}
+    partition:=use.partition
+    if partition==nil{
+        if len(input.plan.localSubsetPrivateSpecs())!=0{return fmt.Errorf("missing actual selected private initializer source partition")}
+        return nil
+    }
+    if partition.capsule!=input.plan||partition.disposition!=p.localSourceDisposition||partition.compiler!=p.Compiler||
+        len(partition.byVar)!=len(partition.byInitializer)||!typedIRManualCanonicalDigest(partition.sourceSHA){
+        return fmt.Errorf("different actual selected private initializer source partition")
+    }
+    for v,receipt:=range partition.byVar{
+        if v==nil||receipt==nil||receipt.variable!=v||receipt.pkg==nil||receipt.pkg.Type!=v.Pkg()||
+            receipt.pkg.Info==nil||receipt.valueSpec==nil||receipt.initializer==nil||receipt.ordinal<0||
+            receipt.ordinal>=len(receipt.pkg.Info.InitOrder)||receipt.pkg.Info.InitOrder[receipt.ordinal]!=receipt.initializer||
+            partition.byInitializer[receipt.initializer]!=receipt||
+            c.subsetOmittedSpecs[receipt.valueSpec]!=nil||c.subsetOmittedInits[receipt.initializer]!=nil||
+            !use.coversOwner(receipt.pkg)||!use.omitsVar(receipt.pkg,v)||
+            !use.omitsInitializer(receipt.pkg,receipt.initializer,receipt.ordinal){
+            return fmt.Errorf("different actual checked unobserved private singleton source row")
+        }
+        c.subsetOmittedSpecs[receipt.valueSpec]=receipt
+        c.subsetOmittedInits[receipt.initializer]=receipt
+        c.subsetOmittedOwners[receipt.pkg]=true
+    }
+    return nil
+}
+
+func(c *typedIRImportOnlyScan) subsetOmitsSpec(pkg *Package,spec *ast.ValueSpec)(bool,error){
+    receipt:=c.subsetOmittedSpecs[spec]
+    if receipt==nil{return false,nil}
+    if receipt.pkg!=pkg||receipt.valueSpec!=spec||c.subsetUse==nil||!c.subsetOmittedOwners[pkg]||
+        !c.subsetUse.omitsVar(pkg,receipt.variable){
+        return false,fmt.Errorf("different actual original inactive singleton declaration")
+    }
+    return true,nil
+}
+func(c *typedIRImportOnlyScan) subsetOmitsInit(pkg *Package,init *types.Initializer,ordinal int)(bool,error){
+    receipt:=c.subsetOmittedInits[init]
+    if receipt==nil{return false,nil}
+    if receipt.pkg!=pkg||receipt.initializer!=init||receipt.ordinal!=ordinal||c.subsetUse==nil||
+        !c.subsetOmittedOwners[pkg]||!c.subsetUse.omitsInitializer(pkg,init,ordinal){
+        return false,fmt.Errorf("different actual original inactive initializer row")
+    }
+    return true,nil
 }
 
 // The demand registry has been rebuilt from the generated global
@@ -326,13 +411,20 @@ func(c *typedIRImportOnlyScan) prepareTypeMetadata()error{
         for _,fid:=range row.Files{
             for _,decl:=range p.Files[fid].AST.Decls{
                 if gd,ok:=decl.(*ast.GenDecl);ok&&(gd.Tok==token.CONST||gd.Tok==token.VAR){
-                    if err:=refs(pkg,gd);err!=nil{return err}
+                    if gd.Tok==token.VAR&&c.subsetOmittedOwners[pkg]{
+                        for _,raw:=range gd.Specs{
+                            spec,ok:=raw.(*ast.ValueSpec);if !ok{return fmt.Errorf("different actual original generated subset VarSpec")}
+                            omitted,err:=c.subsetOmitsSpec(pkg,spec);if err!=nil{return err}
+                            if !omitted{if err:=refs(pkg,spec);err!=nil{return err}}
+                        }
+                    }else if err:=refs(pkg,gd);err!=nil{return err}
                 }
             }
         }
-        for _,init:=range pkg.Info.InitOrder{
+        for ordinal,init:=range pkg.Info.InitOrder{
             if init==nil{return fmt.Errorf("missing actual original type metadata initializer root")}
-            if err:=refs(pkg,init.Rhs);err!=nil{return err}
+            omitted,err:=c.subsetOmitsInit(pkg,init,ordinal);if err!=nil{return err}
+            if !omitted{if err:=refs(pkg,init.Rhs);err!=nil{return err}}
         }
     }
     for _,inst:=range c.b.Graph.instances{
@@ -352,6 +444,9 @@ func(c *typedIRImportOnlyScan) prepareTypeMetadata()error{
         c.typeMetadata[row.spec]=true
     }
     parts:=[]string{"actual inactive checked original v3 type declaration metadata only"}
+    if c.subsetUse!=nil{
+        parts=[]string{"actual inactive checked original v4 type and explicit private initializer declaration metadata only",c.subsetUseSHA}
+    }
     for _,row:=range ordered{
         if active[row.obj]{if !c.typeMetadata[row.spec]{return fmt.Errorf("unclosed actual retained TypeSpec")};continue}
         if c.typeMetadata[row.spec]{return fmt.Errorf("different actual TypeSpec metadata classification")}
@@ -503,6 +598,7 @@ func(c *typedIRImportOnlyScan) source(pkg *Package,root ast.Node) error {
 func(c *typedIRImportOnlyScan) sourceAndGraph() error {
     p,g:=c.p,c.b.Graph
     if err:=c.prepareOpaqueResource();err!=nil{return err}
+    if err:=c.prepareSubsetMetadata();err!=nil{return err}
     if err:=c.prepareTypeMetadata();err!=nil{return err}
     if g.expanded!=len(g.instances)||len(g.order)!=len(p.Packages)-1||len(g.packages)!=len(g.order)||
         g.packages[c.dep]!=nil||p.packageIDs[c.dep]!=0{
@@ -536,6 +632,12 @@ func(c *typedIRImportOnlyScan) sourceAndGraph() error {
                             retained,found:=c.typeMetadata[spec];if !found{return fmt.Errorf("unclassified actual checked type metadata source")}
                             if retained{if err:=c.source(pkg,spec);err!=nil{return err}}else{c.counts.inactiveTypeMetadata++}
                         }
+                    }else if gd.Tok==token.VAR&&c.subsetOmittedOwners[pkg]{
+                        for _,raw:=range gd.Specs{
+                            spec,ok:=raw.(*ast.ValueSpec);if !ok{return fmt.Errorf("different actual checked generated subset Var source")}
+                            omitted,err:=c.subsetOmitsSpec(pkg,spec);if err!=nil{return err}
+                            if !omitted{if err:=c.source(pkg,spec);err!=nil{return err}}
+                        }
                     }else if err:=c.source(pkg,gd);err!=nil{return err}
                 }
                 if fn,ok:=d.(*ast.FuncDecl);ok&&fn.Recv==nil&&fn.Name!=nil&&fn.Name.Name=="init"{
@@ -554,8 +656,10 @@ func(c *typedIRImportOnlyScan) sourceAndGraph() error {
             f:=p.Function(symbol)
             if symbol==0||symbol!=row.InitFunction||f==nil||!f.InitOwner{return fmt.Errorf("missing actual reached package initializer")}
         }
-        for _,init:=range pkg.Info.InitOrder{
+        for ordinal,init:=range pkg.Info.InitOrder{
             if init==nil||init.Rhs==nil{return fmt.Errorf("missing actual retained InitOrder source")}
+            omitted,err:=c.subsetOmitsInit(pkg,init,ordinal);if err!=nil{return err}
+            if omitted{continue}
             for _,v:=range init.Lhs{if v==nil{return fmt.Errorf("missing actual initializer destination identity")};if err:=c.object(v);err!=nil{return err}}
             if err:=c.source(pkg,init.Rhs);err!=nil{return err}
         }
