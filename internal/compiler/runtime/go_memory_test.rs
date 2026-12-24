@@ -101,3 +101,27 @@ fn ranges_distinguish_array_values_from_array_and_slice_aliases() {
     assert_eq!(pointers.next(), Some((1, 13)));
     assert_eq!(views.next(), Some((1, 13)));
 }
+
+#[test]
+fn slice_to_array_value_and_array_pointer_have_distinct_copy_and_alias_semantics() {
+    let owner = Place::new(Array([2, 3, 5, 7]));
+    let all = Slice::from_array(&owner, None, None, None);
+    let full = all.array_ptr::<4>();
+    assert!(full.same(&owner.address()));
+    let view = all.view(Some(1), Some(4), None);
+    let value = view.to_array::<2>();
+    let ptr = view.array_ptr::<2>();
+    let same = all.view(Some(1), Some(3), Some(3)).array_ptr::<2>();
+    assert!(ptr.same(&same));
+    let place = ptr.deref_place();
+    let element = Array::index_place(&place, 0).address();
+    assert!(element.same(&all.index_place(1).address()));
+    place.store(Array([13, 17]));
+    assert_eq!(all.to_vec(), vec![2, 13, 17, 7]);
+    assert_eq!(value.get(0), 3);
+    let re_view = Slice::from_array(&ptr.deref_place(), None, None, None);
+    assert!(re_view.index_place(1).address().same(&all.index_place(2).address()));
+    let nil = Slice::<i64>::default();
+    assert!(nil.array_ptr::<0>().is_nil());
+    assert!(!Slice::<i64>::make(0, 0).array_ptr::<0>().is_nil());
+}

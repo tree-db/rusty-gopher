@@ -624,11 +624,25 @@ func (e irRustEmitter) memoryConvert(i IRInstr) (string, bool, error) {
 	if !ok || !ok2 || !aok || !bok {
 		return "", false, nil
 	}
+	if a.Kind == IRTypeStruct && b.Kind == IRTypeStruct {
+		return e.memoryRecordValueConvert(i, from, to, a, b)
+	}
 	if a.Kind == IRTypeBasic && a.Basic == types.String && b.Kind == IRTypeSlice && e.memoryByteType(b.Elem) {
 		return "crate::go_memory::Slice::literal((" + e.value(i.Inputs[0]) + ").clone())", true, nil
 	}
 	if a.Kind == IRTypeSlice && e.memoryByteType(a.Elem) && b.Kind == IRTypeBasic && b.Basic == types.String {
 		return "(" + e.value(i.Inputs[0]) + ").to_vec()", true, nil
+	}
+	if a.Kind == IRTypeSlice && types.ConvertibleTo(e.p.Types[from].Go, e.p.Types[to].Go) {
+		if b.Kind == IRTypeArray && b.Elem == a.Elem {
+			return fmt.Sprintf("(%s).to_array::<%d>()", e.value(i.Inputs[0]), b.Len), true, nil
+		}
+		if b.Kind == IRTypePointer {
+			arr, ok := e.memoryShape(b.Elem)
+			if ok && arr.Kind == IRTypeArray && arr.Elem == a.Elem {
+				return fmt.Sprintf("(%s).array_ptr::<%d>()", e.value(i.Inputs[0]), arr.Len), true, nil
+			}
+		}
 	}
 	return "", false, nil
 }
