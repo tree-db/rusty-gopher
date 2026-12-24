@@ -28,6 +28,7 @@ type irASTLower struct {
     program *IRProgram
     binding *typedIRInstanceBindings
     rangeCallback bool
+    rangeLabels *typedIRRangeLabelPlan
     fn *IRFunction
     cur IRBlockID
     sig *types.Signature
@@ -118,8 +119,18 @@ func(l *irASTLower) body(origin ast.Node,body *ast.BlockStmt){
     }
     ast.Inspect(body,func(n ast.Node)bool{
         if _,ok:=n.(*ast.FuncLit);ok{return false}
+        if r,ok:=n.(*ast.RangeStmt);ok&&l.binding!=nil&&l.binding.Graph.RangeClosure(l.fn.Instance,r)!=nil{
+            // Its body belongs to a different synthetic callback.
+            // A label on the range statement itself was visited in
+            // this actual original function frame.
+            return false
+        }
         if x,ok:=n.(*ast.LabeledStmt);ok{
             lab,_:=l.p.Info.Defs[x.Label].(*types.Label)
+            if x.Label.Name=="_"{
+                if l.p.Info.Defs[x.Label]!=nil{l.bad(x,"blank label unexpectedly has a checked target")}
+                return true
+            }
             if lab==nil{l.bad(x,"unbound Go label")}
             l.labels[lab]=l.block()
         }
@@ -314,6 +325,11 @@ func(l *irASTLower) stmt(n ast.Stmt,label *types.Label){
         l.switchStmt(x,label)
     case *ast.LabeledStmt:
         lab,_:=l.p.Info.Defs[x.Label].(*types.Label)
+        if x.Label.Name=="_"{
+            if l.p.Info.Defs[x.Label]!=nil{l.bad(x,"blank label unexpectedly has a checked target")}
+            l.stmt(x.Stmt,nil)
+            return
+        }
         to:=l.labels[lab]
         if to==0{l.bad(x,"missing checked label target")}
         l.jump(x,to);l.cur=to;l.stmt(x.Stmt,lab)
@@ -478,9 +494,13 @@ func(l *irASTLower) withFrame(f irLowerFrame,work func()){
 }
 
 func(l *irASTLower) branchStmt(x *ast.BranchStmt){
-    if l.rangeCallback&&(x.Tok==token.GOTO||x.Label!=nil){l.bad(x,"range callback needs nonlocal label lowering")}
     var lab *types.Label
     if x.Label!=nil{lab,_=l.p.Info.Uses[x.Label].(*types.Label);if lab==nil{l.bad(x,"unbound branch label")}}
+    if l.rangeCallback&&(x.Tok==token.GOTO||x.Label!=nil){
+        if lab==nil||l.rangeLabels==nil||l.rangeLabels.branches[x]!=lab{
+            l.bad(x,"range callback needs nonlocal label lowering")
+        }
+    }
     var target IRBlockID
     if x.Tok==token.GOTO{target=l.labels[lab]}else{
         for i:=len(l.frames)-1;i>=0;i--{
@@ -626,7 +646,16 @@ func(l *irASTLower) rangeBody(c *typedIRClosure){
     }
     x:=c.Range;l.rangeCallback=true
     if err:=typedIRRangeFunctionVersion(l.p,x);err!=nil{l.bad(x,err.Error())}
-    if err:=typedIRRangeLocalControl(x);err!=nil{l.bad(x,err.Error())}
+    if l.binding==nil||l.binding.Graph==nil{l.bad(x,"missing checked concrete range callback owner")}
+    instance:=l.binding.Graph.Instance(l.fn.Instance)
+    if instance==nil||instance.Package!=l.p{l.bad(x,"different checked range instance")}
+    plan,err:=typedIRRangeLocalPlan(instance,x)
+    if err!=nil{l.bad(x,err.Error())}
+    l.rangeLabels=plan
+    for _,lab:=range plan.locals{
+        if lab==nil||l.labels[lab]!=0{l.bad(x,"different checked callback-local label definition")}
+        l.labels[lab]=l.block()
+    }
     arity:=irRangeArity(x)
     if arity>len(l.fn.Params)||len(l.fn.Params)!=l.sig.Params().Len(){l.bad(x,"checked yield arity differs from range destinations")}
     values:=make([]IRValueID,arity)
@@ -636,7 +665,7 @@ func(l *irASTLower) rangeBody(c *typedIRClosure){
     }
     l.bindRangeValues(x,values)
     stop,keep:=l.block(),l.block()
-    l.withFrame(irLowerFrame{exit:stop,next:keep},func(){l.stmts(x.Body.List)})
+    l.withFrame(irLowerFrame{label:plan.self,exit:stop,next:keep},func(){l.stmts(x.Body.List)})
     l.jump(x,keep)
     l.cur=stop
     v:=l.constValue(x,types.Typ[types.Bool],constant.MakeBool(false))

@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 	"go/version"
+	"iter"
 )
 
 // The callable descriptor is a typed lowering input, not a Rust
@@ -155,6 +156,28 @@ func(q *typedIRInstanceGraph) ancestor(owner,inside ast.Node)bool {
 	return false
 }
 
+// Lowering already consumes checker-valued constants as one IRConst,
+// without evaluating their operand tree. The reachable callable graph
+// and transitive closure captures must observe that same boundary; a
+// function literal/reference inside constant len/cap, for example, is
+// not a runtime callable or captured use. No syntax-based constant
+// inference: a checker-nonconstant expression must keep its effects.
+func typedIRCheckerConstant(p *Package,n ast.Node)bool {
+	e,ok:=n.(ast.Expr)
+	return ok&&p!=nil&&p.Info!=nil&&p.Info.Types[ast.Unparen(e)].Value!=nil
+}
+
+func typedIRRuntimePreorder(p *Package,root ast.Node)iter.Seq[ast.Node] {
+	return func(yield func(ast.Node)bool) {
+		more:=true
+		ast.Inspect(root,func(n ast.Node)bool {
+			if !more||n==nil||typedIRCheckerConstant(p,n){return false}
+			more=yield(n)
+			return more
+		})
+	}
+}
+
 // A nested closure may be the only user of a variable outside this
 // closure. Capture it transitively so constructing the inner closure
 // later still has the actual same cell. Package globals are not
@@ -163,7 +186,7 @@ func(q *typedIRInstanceGraph) captures(inst *typedIRInstance,lit *ast.FuncLit)([
 	p:=inst.Package
 	seen:=map[*types.Var]bool{}
 	var out []typedIRCapture
-	for n:=range ast.Preorder(lit.Body) {
+	for n:=range typedIRRuntimePreorder(p,lit.Body) {
 		id,_:=n.(*ast.Ident)
 		if id==nil {continue}
 		v,_:=p.Info.Uses[id].(*types.Var)
@@ -371,6 +394,11 @@ func(q *typedIRInstanceGraph) methodRef(inst *typedIRInstance,x *ast.SelectorExp
 		ref.Kind=typedIRBoundMethod
 	}
 	if dynamic {
+		// Preserve the actual original declaration even when the
+		// substituted receiver's anonymous interface required new Func
+		// objects. The binder will check this lineage and the concrete
+		// receiver/signature independently.
+		ref.Origin=q.interfaceMethodOrigin(f)
 		if ref.Kind==typedIRBoundMethod{ref.ReceiverMode=typedIRInterfaceReceiver}
 		ref.Signature,err=typedIRCallSignature(inst.sub,sel.Type())
 		return ref,err
@@ -410,7 +438,7 @@ func(q *typedIRInstanceGraph) scan(inst *typedIRInstance,root ast.Node,parent IR
 	skips:=map[*ast.Ident]bool{}
 	var failure error
 	ast.Inspect(root,func(n ast.Node)bool {
-		if failure!=nil {return false}
+		if failure!=nil||typedIRCheckerConstant(inst.Package,n) {return false}
 		switch x:=n.(type) {
 		case *ast.RangeStmt:
 			yield,isRange,err:=typedIRRangeYield(inst,x)

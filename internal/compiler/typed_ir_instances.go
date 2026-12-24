@@ -47,6 +47,10 @@ type typedIRInstanceGraph struct {
 	// bodies (including their nested literals). A concrete caller type
 	// is never owned by another instance merely because it is local.
 	templateLocalOwners map[*types.TypeName]*ast.FuncDecl
+	// Exact methods rebuilt by anonymous-interface substitution, not
+	// Go checker's instantiated methods with their own Func.Origin.
+	// The graph shares this provenance across all concrete instances.
+	interfaceMethodOrigins map[*types.Func]*types.Func
 	lexicalParent map[ast.Node]ast.Node
 	captured map[IRInstanceID]map[*types.Var]bool
 	expanded int
@@ -59,6 +63,7 @@ func buildTypedIRInstanceGraph(order []*Package,roots []typedIRRoot)(*typedIRIns
 		byOrigin:map[*types.Func][]IRInstanceID{},initOwners:map[*types.Package]IRInstanceID{},
 		refs:map[IRInstanceID]map[ast.Expr]typedIRCallableRef{},closureIDs:map[IRInstanceID]map[*ast.FuncLit]IRClosureID{},rangeIDs:map[IRInstanceID]map[*ast.RangeStmt]IRClosureID{},
 		owners:map[*types.Var]typedIRVariableOwner{},templateLocalOwners:map[*types.TypeName]*ast.FuncDecl{},
+		interfaceMethodOrigins:map[*types.Func]*types.Func{},
 		lexicalParent:map[ast.Node]ast.Node{},
 		captured:map[IRInstanceID]map[*types.Var]bool{},
 	}
@@ -130,6 +135,7 @@ func(q *typedIRInstanceGraph) collectTemplateLocalTypes(p *Package,d *ast.FuncDe
 func(q *typedIRInstanceGraph) substitution(owner *ast.FuncDecl,bindings map[*types.TypeParam]types.Type)*typedIRSubstitution{
 	s:=newTypedIRSubstitution(q.context,bindings)
 	s.templateLocalOwners=q.templateLocalOwners
+	s.interfaceMethodOrigins=q.interfaceMethodOrigins
 	s.owner=owner
 	return s
 }
@@ -270,11 +276,27 @@ type typedIRSubstitution struct {
 	bindings map[*types.TypeParam]types.Type
 	memo map[types.Type]types.Type
 	templateLocalOwners map[*types.TypeName]*ast.FuncDecl
+	interfaceMethodOrigins map[*types.Func]*types.Func
 	owner *ast.FuncDecl // exact template declaration; memo belongs to one concrete instance
 }
 func newTypedIRSubstitution(ctx *types.Context,mapOf map[*types.TypeParam]types.Type)*typedIRSubstitution {
 	if ctx==nil {ctx=types.NewContext()}
-	return &typedIRSubstitution{context:ctx,bindings:mapOf,memo:map[types.Type]types.Type{}}
+	return &typedIRSubstitution{context:ctx,bindings:mapOf,memo:map[types.Type]types.Type{},
+		interfaceMethodOrigins:map[*types.Func]*types.Func{}}
+}
+
+// The checker records Origin on its own instantiated methods, but a
+// Func created by types.NewFunc has itself as Origin. Only our actual
+// interface substitution construction establishes an alternative
+// lineage; no matching by method name, signature, or source position.
+func typedIRInterfaceMethodOrigin(origins map[*types.Func]*types.Func,fn *types.Func)*types.Func{
+	if fn==nil{return nil}
+	origin:=fn.Origin()
+	if original:=origins[origin];original!=nil{return original}
+	return origin
+}
+func(q *typedIRInstanceGraph) interfaceMethodOrigin(fn *types.Func)*types.Func{
+	return typedIRInterfaceMethodOrigin(q.interfaceMethodOrigins,fn)
 }
 func(s *typedIRSubstitution) Type(t types.Type)(types.Type,error) {
 	if t==nil {return nil,fmt.Errorf("missing Go type")}
@@ -401,6 +423,7 @@ func(s *typedIRSubstitution) substitute(t types.Type)(types.Type,error) {
 		return types.NewSignatureType(r,nil,nil,p,o,x.Variadic()),nil
 	case *types.Interface:
 		methods:=make([]*types.Func,x.NumExplicitMethods())
+		rebuiltOrigins:=make(map[*types.Func]*types.Func,len(methods))
 		embedded:=make([]types.Type,x.NumEmbeddeds())
 		same:=true
 		for i:=range methods {
@@ -417,13 +440,19 @@ func(s *typedIRSubstitution) substitute(t types.Type)(types.Type,error) {
 			r,err:=s.tuple(sig.Results());if err!=nil {return nil,err}
 			same=same&&p==sig.Params()&&r==sig.Results()
 			methods[i]=types.NewFunc(f.Pos(),f.Pkg(),f.Name(),types.NewSignatureType(nil,nil,nil,p,r,sig.Variadic()))
+			rebuiltOrigins[methods[i]]=typedIRInterfaceMethodOrigin(s.interfaceMethodOrigins,f)
 		}
 		for i:=range embedded {
 			v,err:=s.Type(x.EmbeddedType(i));if err!=nil {return nil,err}
 			embedded[i]=v;same=same&&v==x.EmbeddedType(i)
 		}
 		if same {return x,nil}
-		return types.NewInterfaceType(methods,embedded).Complete(),nil
+		concrete:=types.NewInterfaceType(methods,embedded).Complete()
+		// NewInterfaceType reorders the input method slice and sets
+		// each generated receiver. Register the exact constructed
+		// object pairs, not their ordinal after sorting or embedding.
+		for method,origin:=range rebuiltOrigins{s.interfaceMethodOrigins[method]=origin}
+		return concrete,nil
 	case *types.Union:
 		terms:=make([]*types.Term,x.Len())
 		same:=true
