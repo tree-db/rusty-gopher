@@ -70,6 +70,8 @@ type typedIRClosure struct {
 	Parent IRClosureID
 	Package *Package
 	Literal *ast.FuncLit
+	Range *ast.RangeStmt // synthetic range callback; exactly one of Literal/Range
+	LexicalOwner ast.Node // original function containing synthetic range body
 	Signature *types.Signature
 	Captures []typedIRCapture
 }
@@ -410,6 +412,19 @@ func(q *typedIRInstanceGraph) scan(inst *typedIRInstance,root ast.Node,parent IR
 	ast.Inspect(root,func(n ast.Node)bool {
 		if failure!=nil {return false}
 		switch x:=n.(type) {
+		case *ast.RangeStmt:
+			yield,isRange,err:=typedIRRangeYield(inst,x)
+			if err!=nil {failure=err;return false}
+			if !isRange{return true}
+			// Iterator expression remains evaluated in the original
+			// frame; only assignment/body execute in the callback.
+			if err=q.scan(inst,x.X,parent);err!=nil{failure=err;return false}
+			c,err:=q.addRangeClosure(inst,x,parent,yield)
+			if err!=nil{failure=err;return false}
+			for _,root:=range []ast.Node{x.Key,x.Value,x.Body}{
+				if root!=nil{if err=q.scan(inst,root,c.ID);err!=nil{failure=err;return false}}
+			}
+			return false
 		case *ast.FuncLit:
 			ref,err:=q.addClosure(inst,x,parent)
 			if err!=nil {failure=err;return false}

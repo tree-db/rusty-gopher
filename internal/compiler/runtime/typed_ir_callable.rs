@@ -67,3 +67,38 @@ pub struct NilFunctionCall;
 pub fn nil_call<R>() -> R {
     std::panic::panic_any(NilFunctionCall)
 }
+
+// A range-function iterator invokes one synchronous callback for each
+// actual yield. Do not collect its values or run the loop independently
+// of the producer. These states are retained by any copied yield Func,
+// so calling a yield after break/iterator completion cannot resume it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RangeState { Ready, Active, Stop, Returned }
+#[derive(Debug)]
+pub enum RangeFunctionFault { ReentrantYield, YieldAfterStop, YieldAfterReturn, BodyPanicRecovered }
+
+pub fn range_run<A: 'static>(iterator: Func<(Func<A, bool>,), ()>, body: Func<A, bool>) {
+    use std::cell::Cell;
+    let state = Rc::new(Cell::new(RangeState::Ready));
+    let shared = state.clone();
+    let yield_value = Func::new(move |args: A| {
+        match shared.get() {
+            RangeState::Ready => shared.set(RangeState::Active),
+            RangeState::Active => std::panic::panic_any(RangeFunctionFault::ReentrantYield),
+            RangeState::Stop => std::panic::panic_any(RangeFunctionFault::YieldAfterStop),
+            RangeState::Returned => std::panic::panic_any(RangeFunctionFault::YieldAfterReturn),
+        }
+        let again = body.call_or(args, nil_call);
+        shared.set(if again { RangeState::Ready } else { RangeState::Stop });
+        again
+    });
+    iterator.call_or((yield_value,), nil_call);
+    match state.get() {
+        RangeState::Ready | RangeState::Stop => state.set(RangeState::Returned),
+        // Iterator returned after intercepting a loop-body panic.
+        // The full shared Go panic/recover layer will classify this
+        // marker; it is not silently treated as successful completion.
+        RangeState::Active => std::panic::panic_any(RangeFunctionFault::BodyPanicRecovered),
+        RangeState::Returned => unreachable!("range invocation already returned"),
+    }
+}

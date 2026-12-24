@@ -207,6 +207,54 @@ func(e irRustEmitter) callableIsNil(i IRInstr)(string,bool,error) {
 	return x,true,err
 }
 
+// The typed iterator and actual synthetic body have already been
+// evaluated in source order. Keep their interaction synchronous.
+func(e irRustEmitter) callableRange(i IRInstr)(string,error) {
+	if e.fn==nil||len(e.fn.Blocks)<2||len(i.Inputs)!=2||len(i.Results)!=0||len(i.Places)!=0||
+		i.Symbol!=0||i.Callee!=0||i.Closure==0||i.Instance!=e.fn.Instance{
+		return "",irUnsupported(i.Span,"invalid range function operand tuple")
+	}
+	// The body operand is the actual synthetic lexical callback, not
+	// an independently supplied function with a similar Rust ABI.
+	var owner *IRFunction
+	for _,block:=range e.fn.Blocks[1:]{
+		for _,op:=range block.Instrs{
+			for _,v:=range op.Results{
+				if v!=i.Inputs[1]{continue}
+				if owner!=nil||op.Op!=IRMakeClosure||op.Closure!=i.Closure||op.Instance!=i.Instance{
+					return "",irUnsupported(i.Span,"range body differs from actual synthetic callback")
+				}
+				owner=e.p.Function(op.Symbol)
+				if owner==nil||owner.Closure!=i.Closure||owner.Instance!=i.Instance||owner.Body==nil{
+					return "",irUnsupported(i.Span,"missing translated range callback owner")
+				}
+			}
+		}
+	}
+	if owner==nil{return "",irUnsupported(i.Span,"range body lacks its actual producer")}
+	iterID,err:=e.valueType(i.Inputs[0]);if err!=nil{return "",err}
+	bodyID,err:=e.valueType(i.Inputs[1]);if err!=nil{return "",err}
+	if !e.callableTypesSame(bodyID,owner.Signature){return "",irUnsupported(i.Span,"range callback result signature differs from owner")}
+	iter,ok,err:=e.callableSignature(iterID);if err!=nil{return "",err}
+	if !ok||iter.Variadic||len(iter.Params)!=1||len(iter.Results)!=0 {
+		return "",irUnsupported(i.Span,"iterator does not have the checked range function signature")
+	}
+	body,ok,err:=e.callableSignature(bodyID);if err!=nil{return "",err}
+	if !ok||body.Variadic||len(body.Params)>2||len(body.Results)!=1 {
+		return "",irUnsupported(i.Span,"range body lacks checked yield signature")
+	}
+	target,ok,err:=e.callableSignature(iter.Params[0]);if err!=nil{return "",err}
+	if !ok||target.Variadic||!e.callableTypeListsSame(body.Params,target.Params)||
+		!e.callableTypeListsSame(body.Results,target.Results) {
+		return "",irUnsupported(i.Span,"range body signature differs from iterator's yield parameter")
+	}
+	cont,err:=e.base(body.Results[0]);if err!=nil{return "",err}
+	if cont.Kind!=IRTypeBasic||cont.Basic!=types.Bool {
+		return "",irUnsupported(i.Span,"range body continuation result must be actual bool")
+	}
+	return "crate::go_callable::range_run("+e.value(i.Inputs[0])+".clone(), "+e.value(i.Inputs[1])+".clone());\n",nil
+}
+
 // Integrate this dispatch before the scalar fallback cases. Interface
 // method references are handled by the shared dynamic receiver owner;
 // their result has this same Func<A,R> type.
@@ -220,6 +268,8 @@ func(e irRustEmitter) callableInstruction(i IRInstr)(string,bool,error) {
 	case IRCall:
 		if i.Callee==0{return "",false,nil}
 		x,err:=e.callableIndirect(i);return x,true,err
+	case IRRangeFuncCall:
+		x,err:=e.callableRange(i);return x,true,err
 	case IRIsNil:
 		return e.callableIsNil(i)
 	case IRBinary:

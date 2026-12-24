@@ -21,7 +21,7 @@ concurrency:
 jobs:
   generic:
     name: Optional / generic typed-IR ordinary commands and tests
-    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'generic/typed-ir-foundation' || github.head_ref == 'generic/typed-ir-semantics' || github.head_ref == 'generic/typed-ir-original-tests' || github.head_ref == 'generic/typed-ir-stock-providers' || github.head_ref == 'generic/typed-ir-language-dataflow' || github.head_ref == 'generic/typed-ir-stock-extensions') && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch' }}
+    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'generic/typed-ir-foundation' || github.head_ref == 'generic/typed-ir-semantics' || github.head_ref == 'generic/typed-ir-original-tests' || github.head_ref == 'generic/typed-ir-stock-providers' || github.head_ref == 'generic/typed-ir-language-dataflow' || github.head_ref == 'generic/typed-ir-stock-extensions' || github.head_ref == 'generic/typed-ir-language-control') && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -105,6 +105,12 @@ jobs:
           run_case direct-family testdata/typed_ir/direct_family .
           run_case stock-bytes testdata/typed_ir/stock_bytes .
           run_case seeded-rand-owner testdata/typed_ir/seeded_rand_owner .
+          run_case generic-interface-nominal testdata/typed_ir/generic_interface_nominal .
+          run_case range-function testdata/typed_ir/range_function . go1.26.3-linux-amd64-v1-heap
+          run_case range-selected-callable testdata/typed_ir/range_selected_callable .
+          run_case builtin-minmax testdata/typed_ir/builtin_minmax .
+          run_case testing-cleanup testdata/typed_ir/testing_cleanup . tests unit
+          run_case testing-run-discard testdata/typed_ir/testing_run_discard . tests unit
           exit "$failed"
       - if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

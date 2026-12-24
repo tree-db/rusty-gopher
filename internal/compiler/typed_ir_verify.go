@@ -84,7 +84,7 @@ func verifyTypedIRFunction(p *IRProgram,f *IRFunction) error {
 	for n:=1;n<len(f.Blocks);n++{
 		b:=f.Blocks[n];if b.ID!=IRBlockID(n){return fail(b.Term.Span,"block identity")}
 		for i,x:=range b.Instrs{
-			if x.Op==IRInvalid||x.Op>IRIsNil{return fail(x.Span,"invalid operation")}
+			if x.Op==IRInvalid||x.Op>IRRangeFuncCall{return fail(x.Span,"invalid operation")}
 			for _,v:=range x.Results{
 				if !hasValue(v){return fail(x.Span,"invalid result")}
 				if _,ok:=defs[v];ok{return fail(x.Span,"duplicate value definition %d",v)}
@@ -146,6 +146,38 @@ func verifyTypedIRFunction(p *IRProgram,f *IRFunction) error {
 			case IRIsNil:
 				if len(x.Inputs)!=1||len(x.Results)!=1||x.Token!=token.EQL&&x.Token!=token.NEQ{return fail(x.Span,"nil comparison arity/operator")}
 				g:=p.Types[f.Values[x.Results[0]].Type].Go;if g==nil{return fail(x.Span,"nil test result type")};bt,ok:=g.Underlying().(*types.Basic);if !ok||bt.Info()&types.IsBoolean==0{return fail(x.Span,"nil test does not produce bool")}
+			case IRRangeFuncCall:
+				if len(x.Inputs)!=2||len(x.Results)!=0||len(x.Places)!=0||x.Symbol!=0||x.Callee!=0||
+					x.Closure==0||x.Instance==0||x.Instance!=f.Instance{
+					return fail(x.Span,"range function requires actual iterator and synthetic yield body")
+				}
+				// The body operand must be produced by this exact concrete
+				// lexical callback, not another value of a similar signature.
+				producerDef:=defs[x.Inputs[1]]
+				producer:=f.Blocks[producerDef.block].Instrs[producerDef.index]
+				if producer.Op!=IRMakeClosure||len(producer.Results)!=1||producer.Results[0]!=x.Inputs[1]||
+					producer.Closure!=x.Closure||producer.Instance!=x.Instance{
+					return fail(x.Span,"range callback producer identity")
+				}
+				owner:=p.Function(producer.Symbol)
+				if owner==nil||owner.Closure!=x.Closure||owner.Instance!=x.Instance||owner.Body==nil||
+					owner.Package!=f.Package||!same(f.Values[x.Inputs[1]].Type,owner.Signature){
+					return fail(x.Span,"range callback concrete owner")
+				}
+				iterGo:=p.Types[f.Values[x.Inputs[0]].Type].Go
+				bodyGo:=p.Types[f.Values[x.Inputs[1]].Type].Go
+				if iterGo==nil||bodyGo==nil{return fail(x.Span,"range function without checked Go signatures")}
+				iter,ok:=iterGo.Underlying().(*types.Signature)
+				if !ok||iter.Variadic()||iter.Params().Len()!=1||iter.Results().Len()!=0{
+					return fail(x.Span,"range iterator signature")
+				}
+				body,ok:=bodyGo.Underlying().(*types.Signature)
+				if !ok||body.Variadic()||body.Params().Len()>2||body.Results().Len()!=1||
+					!types.Identical(body.Results().At(0).Type(),types.Typ[types.Bool]){
+					return fail(x.Span,"range continuation signature")
+				}
+				yield,ok:=iter.Params().At(0).Type().Underlying().(*types.Signature)
+				if !ok||!types.Identical(yield,body){return fail(x.Span,"range iterator/yield signature mismatch")}
 			case IRStore:
 				if len(x.Places)!=len(x.Inputs){return fail(x.Span,"store arity mismatch")}
 				for j,v:=range x.Places{if f.Places[v].Kind!=IRPlaceBlank&&!same(f.Places[v].Type,f.Values[x.Inputs[j]].Type){return fail(x.Span,"store type mismatch")}}

@@ -84,6 +84,29 @@ func (q *typedIRInterfacePlanner) nativeFormatContract(formatted bool)(*typedIRS
     if formatted{plan.kind=typedIRStdSprintf}
     key,err:=q.nativeErrorMethod();if err!=nil{return nil,err};plan.errorMethod=key
     pkg,err:=q.actualStockPackage("fmt");if err!=nil{return nil,err}
+    if pkg!=nil&&!pkg.Complete(){
+        // A testing-only gc export may reference the real fmt package
+        // without populating its public scope. Complete that exact
+        // package via the loader's already configured export importer
+        // (same frozen go-list export metadata), not a second importer
+        // or an invented Formatter identity.
+        p:=q.program
+        if p==nil||p.Compiler==nil||p.Compiler.ext==nil||p.StockProfile==nil||
+            !p.StockPaths["fmt"]||p.packageIDs[pkg]!=0{
+            return nil,fmt.Errorf("incomplete canonical fmt package lacks its actual stock export owner")
+        }
+        source,ok:=p.StockProfile.packages["fmt"]
+        if !ok||!source.Standard||!source.Goroot||source.ImportPath!="fmt"||
+            source.Name!="fmt"||source.ForTest!=""||source.Export==""{
+            return nil,fmt.Errorf("incomplete canonical fmt package lacks its selected stock export")
+        }
+        completed,err:=p.Compiler.ext.Import("fmt")
+        if err!=nil{return nil,fmt.Errorf("complete actual stock fmt export: %w",err)}
+        if completed!=pkg||!completed.Complete(){
+            return nil,fmt.Errorf("different or incomplete canonical fmt export identity")
+        }
+        pkg=completed
+    }
     if pkg!=nil{
         _,key,err:=q.nativeInterfaceMethod(pkg,"Stringer");if err!=nil{return nil,err};plan.stringer=key
         _,key,err=q.nativeInterfaceMethod(pkg,"Formatter");if err!=nil{return nil,err};plan.formatter=key

@@ -157,7 +157,7 @@ func(b *typedIRInstanceBindings) ownCapturedCells(id IRInstanceID,owner ast.Node
 	for _,closure:=range b.Graph.closures {
 		if closure.Instance!=id {continue}
 		for _,c:=range closure.Captures {
-			if c.Owner!=owner || seen[c.Var] {continue}
+			if b.Graph.captureFrame(id,c)!=owner || seen[c.Var] {continue}
 			seen[c.Var]=true
 			s,err:=b.LocalSymbol(id,c.Var)
 			if err!=nil {return nil,err}
@@ -213,18 +213,26 @@ func(b *typedIRInstanceBindings) functionShell(x *typedIRInstance,symbol IRSymbo
 }
 func(b *typedIRInstanceBindings) closureShell(c *typedIRClosure,symbol IRSymbolID)(*IRFunction,error) {
 	p:=b.Program
-	if c==nil || c.Literal==nil || c.Package==nil || c.Signature==nil || symbol==0 {
+	if c==nil || c.Package==nil || c.Signature==nil || symbol==0 || (c.Literal==nil)==(c.Range==nil) {
 		return nil,fmt.Errorf("invalid closure shell")
 	}
+	var owner ast.Node
+	var body *ast.BlockStmt
+	var sig *types.Signature
+	if c.Range!=nil {
+		owner,body,sig=c.Range,c.Range.Body,c.Signature
+	} else {
+		owner,body=c.Literal,c.Literal.Body
+		sig,_=c.Package.Info.TypeOf(c.Literal).(*types.Signature)
+	}
 	f:=&IRFunction{Symbol:symbol,Instance:c.Instance,Closure:c.ID,
-		Package:p.packageIDs[c.Package.Type],File:b.sourceFile(c.Package,c.Literal),
-		Signature:p.TypeID(c.Signature),Body:c.Literal.Body,Values:make([]IRValue,1),Places:make([]IRPlace,1),Blocks:make([]IRBlock,1)}
-	sig,_:=c.Package.Info.TypeOf(c.Literal).(*types.Signature)
+		Package:p.packageIDs[c.Package.Type],File:b.sourceFile(c.Package,owner),
+		Signature:p.TypeID(c.Signature),Body:body,Values:make([]IRValue,1),Places:make([]IRPlace,1),Blocks:make([]IRBlock,1)}
 	if err:=b.fillParams(f,sig);err!=nil {return nil,err}
 	var err error
 	f.Captures,err=b.ClosureCaptures(c.ID)
 	if err!=nil {return nil,err}
-	f.CapturedCells,err=b.ownCapturedCells(c.Instance,c.Literal)
+	f.CapturedCells,err=b.ownCapturedCells(c.Instance,owner)
 	if err!=nil {return nil,err}
 	if f.File==0 || f.Package==0 || f.Signature==0 {return nil,fmt.Errorf("incomplete closure source/type shell")}
 	f.Entry=f.NewBlock()
