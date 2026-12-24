@@ -62,6 +62,14 @@ func typedIRManualInitializerLocalUses(pkg *Package, literal *ast.FuncLit) bool 
             valid=false
         case *ast.UnaryExpr:
             if x.Op==token.ARROW{valid=false}
+        case *ast.RangeStmt:
+            t:=pkg.Info.TypeOf(x.X)
+            if t==nil{valid=false;break}
+            switch t.Underlying().(type){
+            case *types.Chan,*types.Signature:
+                // Range can receive or invoke without explicit source syntax.
+                valid=false
+            }
         case *ast.Ident:
             obj:=pkg.Info.Uses[x]
             if obj==nil{return true}

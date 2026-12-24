@@ -437,7 +437,16 @@ func(e irRustEmitter) terminator(t IRTerminator)(string,error){
 }
 
 func(e irRustEmitter) function(fn *IRFunction)(string,error){
+	return e.functionWithManualInitEmission(fn,nil)
+}
+
+func(e irRustEmitter) functionWithManualInitEmission(fn *IRFunction,capture *typedIRManualInitEmission)(string,error){
 	e.fn=fn
+	if capture!=nil{
+		if capture.owner==nil||capture.owner.function!=fn||
+			e.p.manualInitializerOwners[fn.Symbol]!=capture.owner||!fn.InitOwner||fn.Entry!=1||len(fn.Blocks)!=2||
+			len(capture.boundaries)!=0||capture.functionStart<0{return "",fmt.Errorf("different actual initializer emission owner")}
+	}
 	var b strings.Builder
 	params,seen,err:=e.callableCaptureParams(fn)
 	if err!=nil{return "",err}
@@ -485,7 +494,14 @@ func(e irRustEmitter) function(fn *IRFunction)(string,error){
 	fmt.Fprintf(&b,"let mut pc: u32 = %d;\nloop {\nmatch pc {\n",fn.Entry)
 	for _,block:=range fn.Blocks[1:]{
 		fmt.Fprintf(&b,"%d => {\n",block.ID)
-		for _,i:=range block.Instrs{x,err:=e.instruction(i);if err!=nil{return "",err};b.WriteString(x)}
+		if capture!=nil{
+			if block.ID!=fn.Entry||len(capture.boundaries)!=0{return "",fmt.Errorf("different actual initializer emitted entry block")}
+			capture.boundaries=append(capture.boundaries,capture.functionStart+b.Len())
+		}
+		for _,i:=range block.Instrs{
+			x,err:=e.instruction(i);if err!=nil{return "",err};b.WriteString(x)
+			if capture!=nil{capture.boundaries=append(capture.boundaries,capture.functionStart+b.Len())}
+		}
 		x,err:=e.terminator(block.Term);if err!=nil{return "",err};b.WriteString(x);b.WriteString("}\n")
 	}
 	b.WriteString("_ => unreachable!(\"invalid Go IR program counter\"),\n}\n}\n")
@@ -494,6 +510,10 @@ func(e irRustEmitter) function(fn *IRFunction)(string,error){
 		if e.functionNamedResults(){b.WriteString("return "+e.namedResultExpression()+";\n")}
 	}
 	b.WriteString("}\n")
+	if capture!=nil{
+		if len(capture.boundaries)!=len(fn.Blocks[fn.Entry].Instrs)+1{return "",fmt.Errorf("incomplete actual initializer instruction emission")}
+		capture.functionEnd=capture.functionStart+b.Len()
+	}
 	return b.String(),nil
 }
 
@@ -511,6 +531,10 @@ pub(crate) fn write_bytes(bytes: &[u8]) {
 func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 	if p==nil||p.Compiler==nil{return fmt.Errorf("missing typed IR source")}
 	if interfaces==nil{return fmt.Errorf("missing bound typed interface graph")}
+	for _,owner:=range p.manualInitializerOwners{
+		if owner==nil{return fmt.Errorf("missing actual manual initializer emission owner")}
+		owner.emission=nil
+	}
 	if p.StockProfile!=nil&&(interfaces.stock==nil||!interfaces.stock.matches(p,interfaces)){
 		return fmt.Errorf("missing bound typed stock provider transaction")
 	}
@@ -584,7 +608,15 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 			}
 			for _,fn:=range p.Functions{
 				if fn.File!=fid{continue}
-				x,err:=e.function(fn);if err!=nil{return err}
+				var x string
+				var err error
+				if owner:=p.manualInitializerOwners[fn.Symbol];owner!=nil{
+					if owner.emission!=nil{return fmt.Errorf("duplicate actual initializer counterpart emission")}
+					capture:=&typedIRManualInitEmission{owner:owner,file:fid,functionStart:code.Len()}
+					x,err=e.functionWithManualInitEmission(fn,capture);if err!=nil{return err}
+					if capture.functionEnd!=code.Len()+len(x){return fmt.Errorf("different actual initializer emitted function range")}
+					owner.emission=capture
+				}else{x,err=e.function(fn);if err!=nil{return err}}
 				code.WriteString(x)
 				fmt.Fprintf(&module,"pub use self::%s::%s;\n",moduleName,e.unqualified(fn.Symbol))
 			}

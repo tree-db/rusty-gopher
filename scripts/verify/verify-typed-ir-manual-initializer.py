@@ -127,19 +127,26 @@ def top_once(tokens, wanted, what):
     return found[0]
 
 
-def function_body(tokens, header):
+def function_extent(tokens, header):
     pos = top_once(tokens, header, "function")
     # Caller supplies complete actual generated header including empty
     # parameter tuple and (where present) return type.
     start = pos + len(header)
     require(start < len(tokens) and tokens[start] == "{",
             "different actual generated function signature")
-    return tokens[start + 1:balanced_end(tokens, start)]
+    return pos, start + 1, balanced_end(tokens, start)
+
+
+def function_body(tokens, header):
+    _, start, end = function_extent(tokens, header)
+    return tokens[start:end]
 
 
 def initializer_entry_block(tokens, owner_name, block):
     require(number(block, 1) == 1, "first manual initializer owner must have one entry block")
-    body = function_body(tokens, ["pub", "fn", owner_name, "(", ")", "-", ">", "(", ")"])
+    first, first_body, last = function_extent(
+        tokens, ["pub", "fn", owner_name, "(", ")", "-", ">", "(", ")"])
+    body = tokens[first_body:last]
     control = ["let", "mut", "pc", ":", "u32", "=", "1", ";", "loop", "{", "match", "pc", "{"]
     # The owner has only one actual IR block and ordinary empty return.
     # The typed verifier independently proves this and all row intervals.
@@ -154,7 +161,49 @@ def initializer_entry_block(tokens, owner_name, block):
     require(instructions[-4:] == ["return", "(", ")", ";"]
             and top_positions(instructions, ["return"]) == [len(instructions) - 4],
             "initializer owner lacks its unique ordinary return")
-    return instructions
+    # Full-file token boundaries of this actual unique function and
+    # its entry-arm operations, not the declarations or Return.
+    return instructions, (first, last + 1, first_body + arm + 4, first_body + end - 4)
+
+
+def emitted_initializer_rows(raw, tokens, bounds, owner, tokenize):
+    # The actual emitter records byte offsets while appending each
+    # verified IR operation to this physical owner function. Bind all
+    # source rows to these bytes, including ordinary blank LHS rows
+    # that can still execute an effect. No store-pattern search can
+    # replace the emitted interval census.
+    first, last, first_op, end_op = bounds
+    fun_lo, fun_hi = number(owner["rust_function_start"]), number(owner["rust_function_end"])
+    ops_lo, ops_hi = number(owner["rust_operations_start"]), number(owner["rust_operations_end"])
+    require(0 <= fun_lo < ops_lo < ops_hi < fun_hi <= len(raw),
+            "different physical emitted initializer function/operation interval")
+    def lex(data):
+        return tokenize(data.decode("utf-8"))
+    require(lex(raw[:fun_lo]) == tokens[:first]
+            and lex(raw[fun_lo:fun_hi]) == tokens[first:last]
+            and lex(raw[fun_hi:]) == tokens[last:],
+            "emitted initializer function range is not its actual lexical owner")
+    require(lex(raw[fun_lo:ops_lo]) == tokens[first:first_op]
+            and lex(raw[ops_hi:fun_hi]) == tokens[end_op:last],
+            "emitted initializer operation range is not its actual lexical entry arm")
+    cursor, joined, pieces = ops_lo, [], []
+    for row in owner["rows"]:
+        lo, hi = number(row["rust_start"]), number(row["rust_end"])
+        require(lo == cursor and lo <= hi <= ops_hi
+                and (row["begin"] == row["end"]) == (lo == hi),
+                "different ordered actual emitted InitOrder row range")
+        data = raw[lo:hi]
+        require(hashlib.sha256(data).hexdigest() == digest_text(row["rust_sha256"]),
+                "different actual emitted initializer row bytes")
+        piece = lex(data)
+        require(bool(piece) == (lo < hi),
+                "nonempty initializer operation row lacks actual emitted tokens")
+        joined.extend(piece)
+        pieces.append(piece)
+        cursor = hi
+    require(cursor == ops_hi and joined == tokens[first_op:end_op],
+            "emitted InitOrder row bytes do not partition the actual lexical operations")
+    return pieces
 
 
 def source_span(source_file, span, max_file, expected=None):
@@ -262,7 +311,7 @@ class Proof:
 
     def tokens(self, path):
         if path not in self.token_cache:
-            self.token_cache[path] = self.rust_tokens(path.read_text(encoding="utf-8"))
+            self.token_cache[path] = self.rust_tokens(path.read_bytes().decode("utf-8"))
         return self.token_cache[path]
 
     def check_source_counterparts(self):
@@ -401,7 +450,9 @@ class Proof:
         owners = {}
         for owner in rows(self.receipt["initializer_owners"]):
             require_keys(owner, ("package", "package_id", "package_name", "symbol", "instance",
-                                 "go_file", "file_id", "rust", "entry_block", "operations", "rows"))
+                                 "go_file", "file_id", "rust", "entry_block", "operations", "rows",
+                                 "rust_function_start", "rust_function_end",
+                                 "rust_operations_start", "rust_operations_end"))
             package, package_id, package_name = word(owner["package"]), number(owner["package_id"], 1), word(owner["package_name"])
             symbol = unique(self.owner_symbols, number(owner["symbol"], 1), "actual initializer owner symbol")
             instance = unique(self.owner_instances, number(owner["instance"], 1), "actual initializer owner instance")
@@ -413,7 +464,7 @@ class Proof:
             require(owner["rust"] == counterpart.relative_to(self.generated).as_posix(),
                     "different physical synthetic initializer owner")
             owner_tokens = self.tokens(counterpart)
-            instructions = initializer_entry_block(owner_tokens, name, owner["entry_block"])
+            instructions, emitted_bounds = initializer_entry_block(owner_tokens, name, owner["entry_block"])
             body = function_body(owner_tokens, ["pub", "fn", name, "(", ")", "-", ">", "(", ")"])
             total, cursor, manual_rows, lhs_symbols = number(owner["operations"], 2), 0, [], set()
             source_rows = rows(owner["rows"])
@@ -421,7 +472,8 @@ class Proof:
             require(source_rows[0]["go_file"] == owner["go_file"],
                     "synthetic owner is not assigned to first actual initializer source file")
             for ordinal, row in enumerate(source_rows):
-                require_keys(row, ("ordinal", "go_file", "span", "lhs", "role", "begin", "end", "manual_id"))
+                require_keys(row, ("ordinal", "go_file", "span", "lhs", "role", "begin", "end", "manual_id",
+                                   "rust_start", "rust_end", "rust_sha256"))
                 require(number(row["ordinal"]) == ordinal and number(row["begin"]) == cursor
                         and cursor <= number(row["end"]) <= total, "different actual ordered initializer interval")
                 rhs_file = self.physical(self.source, word(row["go_file"]), ".go")
@@ -450,9 +502,11 @@ class Proof:
                     manual_rows.append((aid, row))
                 cursor = row["end"]
             require(cursor == total and bool(manual_rows), "incomplete actual mixed initializer owner")
+            emitted_rows = emitted_initializer_rows(counterpart.read_bytes(), owner_tokens, emitted_bounds,
+                                                    owner, self.rust_tokens)
             owners[package] = {"receipt": owner, "module": module, "name": name,
                                "counterpart": counterpart, "instructions": instructions, "body": body,
-                               "manual_rows": manual_rows}
+                               "manual_rows": manual_rows, "emitted_rows": emitted_rows}
         require(bool(owners) and not (self.ordered_lhs_symbols & (self.body_symbols | self.owner_symbols)),
                 "missing mixed initializer owner or different original global identity")
         seen = {}
@@ -511,7 +565,6 @@ class Proof:
             by_id[aid] = row
         owners, seen = self.source_owner_rows(by_id)
         result, sites, owner_values, owner_places = [], set(), set(), set()
-        bridge_positions = {}
         for aid, row in by_id.items():
             key = (row["go_package"], row["go_file"], row["variable"])
             spec = expected.pop(key, None)
@@ -560,11 +613,12 @@ class Proof:
                      "|", "slot", "|", "slot", ".", "clone", "(", ")", ")", ")",
                      ".", "store", "(", "(", t, ")", ".", "clone", "(", ")", ")", ";"]
             actual_tokens = owner["instructions"]
-            pos = top_once(actual_tokens, call + store, "manual initializer direct same-Place store")
+            top_once(actual_tokens, call + store, "manual initializer direct same-Place store")
+            require(owner["emitted_rows"][order_row["ordinal"]] == call + store,
+                    "manual value and Store differ from their own ordered emitted source row")
             require(actual_tokens.count(t) == 2
                     and len(positions(self.tokens(owner["counterpart"]), ["crate", "::", module, "::", "call", "("])) == 1,
                     "different actual generated initializer result use or duplicate invocation")
-            bridge_positions[aid] = pos
             result.append({"id": aid, "package": spec["package"], "go_file": spec["go_file"],
                            "variable": spec["variable"], "destination_symbol": slot,
                            "owner_symbol": o["symbol"], "owner_instance": o["instance"],
@@ -572,10 +626,6 @@ class Proof:
                            "original_rust": row["original_rust"], "init_owner_rust": row["init_owner_rust"],
                            "source_sha256": spec["rust_sha256"], "wrapper_sha256": digest(wrapper)})
         require(not expected, "omitted explicit manual initializer")
-        for owner in owners.values():
-            positions_in_order = [bridge_positions[aid] for aid, _ in owner["manual_rows"]]
-            require(positions_in_order == sorted(set(positions_in_order)),
-                    "different actual generated manual initializer order")
         return result, owners
 
     def startup(self, owners):
@@ -758,7 +808,7 @@ class Proof:
         return {"schema": "go2rust-manual-adapters/positive-replay-v2", "status": "PASS",
                 "scope": "ordinary-explicit-manual-initializer-hybrid",
                 "manifest_sha256": self.manifest_sha,
-                "source_init_order_authority": "compiler-verified actual Go checker InitOrder; independent emitted shape and native differential",
+                "source_init_order_authority": "compiler-verified actual Go checker InitOrder; independent complete ordered emitted row ranges and native differential",
                 "adapters": body_result, "initializers": initializer_result,
                 "initializer_owners": self.receipt["initializer_owners"], "startup": startup,
                 "accounting": accounting, "native_differential": native, **source_deps}

@@ -22,6 +22,17 @@ type typedIRManualInitOwner struct {
     function *IRFunction
     bindings *typedIRInstanceBindings
     rows []typedIRManualInitRow
+    emission *typedIRManualInitEmission // actual physical renderer receipt, bound only during emission
+}
+
+// Absolute UTF-8 byte offsets in the actual original Rust counterpart.
+// Each boundary is captured while writing an actual IR instruction;
+// no second render or inferred statement boundaries are used.
+type typedIRManualInitEmission struct {
+    owner *typedIRManualInitOwner
+    file IRFileID
+    functionStart,functionEnd int
+    boundaries []int
 }
 
 func(l *irASTLower) beginManualInitOwner() *typedIRManualInitOwner {
@@ -102,6 +113,9 @@ type typedIRManualInitializerRowReceipt struct {
     Begin int `json:"begin"`
     End int `json:"end"`
     ManualID int `json:"manual_id"`
+    RustStart int `json:"rust_start"`
+    RustEnd int `json:"rust_end"`
+    RustSHA256 string `json:"rust_sha256"`
 }
 type typedIRManualInitializerOwnerReceipt struct {
     Package string `json:"package"`
@@ -114,6 +128,10 @@ type typedIRManualInitializerOwnerReceipt struct {
     Rust string `json:"rust"`
     EntryBlock IRBlockID `json:"entry_block"`
     Operations int `json:"operations"`
+    RustFunctionStart int `json:"rust_function_start"`
+    RustFunctionEnd int `json:"rust_function_end"`
+    RustOperationsStart int `json:"rust_operations_start"`
+    RustOperationsEnd int `json:"rust_operations_end"`
     Rows []typedIRManualInitializerRowReceipt `json:"rows"`
 }
 type typedIRManualInitializerStartupReceipt struct {
@@ -436,12 +454,51 @@ func verifyTypedIRManualInitializers(p *IRProgram)(*typedIRManualInitProof,error
     return result,nil
 }
 
+// Complete the actual emitted proof for every source row, not only
+// manually owned rows. These byte ranges partition the real generated
+// entry-arm instruction text, including ordinary and blank RHS work.
+func typedIRBindManualInitEmissions(p *IRProgram,proof *typedIRManualInitProof,out map[string][]byte)error{
+    for index:=range proof.owners{
+        receipt:=&proof.owners[index]
+        owner:=p.manualInitializerOwners[receipt.Symbol]
+        if owner==nil||owner.emission==nil{return fmt.Errorf("missing actual initializer emitted row receipt")}
+        emission:=owner.emission
+        raw:=out[receipt.Rust]
+        fs,fe:=emission.functionStart,emission.functionEnd
+        if emission.owner!=owner||emission.file!=receipt.FileID||owner.function!=p.Function(receipt.Symbol)||
+            len(raw)==0||fs<0||fe<=fs||fe>len(raw)||len(emission.boundaries)!=receipt.Operations+1{
+            return fmt.Errorf("different actual initializer emitted function/operation range")
+        }
+        offsets:=emission.boundaries
+        if offsets[0]<fs||offsets[len(offsets)-1]>=fe{return fmt.Errorf("different actual initializer emitted arm range")}
+        for j,pos:=range offsets{
+            if pos<fs||pos>=fe||j>0&&pos<offsets[j-1]{return fmt.Errorf("different actual initializer instruction byte order")}
+        }
+        receipt.RustFunctionStart=fs;receipt.RustFunctionEnd=fe
+        receipt.RustOperationsStart=offsets[0];receipt.RustOperationsEnd=offsets[len(offsets)-1]
+        pos:=receipt.RustOperationsStart
+        for j:=range receipt.Rows{
+            row:=&receipt.Rows[j]
+            if row.Begin<0||row.End<row.Begin||row.End>=len(offsets){return fmt.Errorf("different actual emitted initializer row interval")}
+            start,end:=offsets[row.Begin],offsets[row.End]
+            if start!=pos||end<start||(row.Begin!=row.End&&end==start){
+                return fmt.Errorf("nonempty original initializer row lacks actual emitted work")
+            }
+            row.RustStart=start;row.RustEnd=end;row.RustSHA256=typedIRManualDigest(raw[start:end])
+            pos=end
+        }
+        if pos!=receipt.RustOperationsEnd{return fmt.Errorf("incomplete emitted original initializer row partition")}
+    }
+    return nil
+}
+
 func appendTypedIRManualInitializerAssets(e irRustEmitter,root *strings.Builder,out map[string][]byte,
     receipt typedIRManualAssetReceipt,add func(string,[]byte)error)(typedIRManualInitializerAssetReceipt,error){
     p:=e.p
     proof,err:=verifyTypedIRManualInitializers(p)
     if err!=nil{return typedIRManualInitializerAssetReceipt{},err}
     if proof==nil||len(proof.sites)==0{return typedIRManualInitializerAssetReceipt{},fmt.Errorf("missing actual manual initializer asset proof")}
+    if err:=typedIRBindManualInitEmissions(p,proof,out);err!=nil{return typedIRManualInitializerAssetReceipt{},err}
     receipt.Schema="go2rust-manual-adapters/receipt-v2"
     if receipt.Adapters==nil{receipt.Adapters=make([]*typedIRManualArtifact,0)}
     // The synthetic function remains a real original package init owner,
