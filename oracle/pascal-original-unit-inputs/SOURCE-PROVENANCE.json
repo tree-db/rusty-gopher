@@ -1,0 +1,108 @@
+{
+  "actual_source_only_recovery": {
+    "artifact_id": 17805596713,
+    "bytes": 3710,
+    "native_execution": false,
+    "new_source_acquisitions": 1,
+    "original_receipt": {
+      "commit": "5ba447ec5ff3d1213de65b92e726ee74c5d5cc19",
+      "compiler_execution": false,
+      "durable_redistribution_approved": false,
+      "existing_paired_cache_key": "paired-int-slice-original-source-v1-7996ff126df27b97054346073d35a1c4f7d2ede3aa252adee01e5f3dd3014116",
+      "existing_paired_manifest_sha256": "7996ff126df27b97054346073d35a1c4f7d2ede3aa252adee01e5f3dd3014116",
+      "files": [
+        {
+          "bytes": 1088,
+          "custody": "existing_authenticated_paired_source_cache",
+          "git_blob": "71b9656b7a203eb1a87bc0fb403488e26b60b4a5",
+          "path": "LICENSE",
+          "sha256": "77d6707839a16c78953ce11b9ce9be3ca8ffe4bb43fbef2cc47cbe713fee3bfe"
+        },
+        {
+          "bytes": 44,
+          "custody": "existing_authenticated_paired_source_cache",
+          "git_blob": "5a3e15ba44530e0d23a3ecebf5d4df177da3c7b0",
+          "path": "go.mod",
+          "sha256": "7e371862c2309929d7917464badc04283e53e8b9c426ca07883207d8c52f9515"
+        },
+        {
+          "bytes": 996,
+          "custody": "existing_authenticated_paired_source_cache",
+          "git_blob": "742b735d76af9e9d0678bcc63cde610671850847",
+          "path": "math/pascal/pascaltriangle.go",
+          "sha256": "9bb2e62523b4c01b0ae06f1e0d5e4723aee06af9c61c9a375dad5242f7185f50"
+        },
+        {
+          "bytes": 1015,
+          "custody": "exact_pinned_git_blob_once",
+          "git_blob": "33fe53e2cc52980c16c9e01921fa51f54ae6e47e",
+          "path": "math/pascal/pascaltriangle_test.go",
+          "sha256": "b9f0844e77f082bfc6076192935dd418e7216b4ac6564e8c72e4e29f1fd3d538"
+        }
+      ],
+      "license": {
+        "path": "LICENSE",
+        "recognized": "MIT",
+        "sha256": "77d6707839a16c78953ce11b9ce9be3ca8ffe4bb43fbef2cc47cbe713fee3bfe",
+        "source": "same original committed root LICENSE; exact copyright notice retained"
+      },
+      "math_tree": "000987a519c3d5a702cfcb2051eabef2235e3d23",
+      "native_execution": false,
+      "original_test_sha256": "b9f0844e77f082bfc6076192935dd418e7216b4ac6564e8c72e4e29f1fd3d538",
+      "pascal_tree": "969b954190a77b38234d8f4d66ad3929d2c9a9e8",
+      "repository": "TheAlgorithms/Go",
+      "rust_execution": false,
+      "schema": "pascal-original-unit-exact-source-mirror-candidate/v1",
+      "single_new_fixed_blob_url": "https://api.github.com/repos/TheAlgorithms/Go/git/blobs/33fe53e2cc52980c16c9e01921fa51f54ae6e47e",
+      "source_only": true,
+      "tree": "1a7ced1fa12ae31e2771a8f870395d818b70e815"
+    },
+    "original_test_unchanged": true,
+    "reused_cached_files": 3,
+    "sha256": "2fe3a6c3c857c9c4593e696cb09b2177c10ab81916df46f0e1e0462c57cf026e",
+    "source_files": 4,
+    "source_provenance_sha256": "ebd39f86f02f878a2082a492956785226bd092d00c375fad00e20095c74af73b"
+  },
+  "commit": "5ba447ec5ff3d1213de65b92e726ee74c5d5cc19",
+  "files": [
+    {
+      "bytes": 1088,
+      "custody": "existing_authenticated_paired_source_cache",
+      "git_blob": "71b9656b7a203eb1a87bc0fb403488e26b60b4a5",
+      "path": "LICENSE",
+      "sha256": "77d6707839a16c78953ce11b9ce9be3ca8ffe4bb43fbef2cc47cbe713fee3bfe"
+    },
+    {
+      "bytes": 44,
+      "custody": "existing_authenticated_paired_source_cache",
+      "git_blob": "5a3e15ba44530e0d23a3ecebf5d4df177da3c7b0",
+      "path": "go.mod",
+      "sha256": "7e371862c2309929d7917464badc04283e53e8b9c426ca07883207d8c52f9515"
+    },
+    {
+      "bytes": 996,
+      "custody": "existing_authenticated_paired_source_cache",
+      "git_blob": "742b735d76af9e9d0678bcc63cde610671850847",
+      "path": "math/pascal/pascaltriangle.go",
+      "sha256": "9bb2e62523b4c01b0ae06f1e0d5e4723aee06af9c61c9a375dad5242f7185f50"
+    },
+    {
+      "bytes": 1015,
+      "custody": "exact_pinned_git_blob_once",
+      "git_blob": "33fe53e2cc52980c16c9e01921fa51f54ae6e47e",
+      "path": "math/pascal/pascaltriangle_test.go",
+      "sha256": "b9f0844e77f082bfc6076192935dd418e7216b4ac6564e8c72e4e29f1fd3d538"
+    }
+  ],
+  "license": {
+    "copyright": "Copyright (c) 2021 The Algorithms and contributors",
+    "notice_file": "LICENSE",
+    "original_author_comments_preserved": true,
+    "sha256": "77d6707839a16c78953ce11b9ce9be3ca8ffe4bb43fbef2cc47cbe713fee3bfe",
+    "spdx": "MIT"
+  },
+  "repository": "TheAlgorithms/Go",
+  "schema": "rustygopher-pascal-original-unit-durable-source-mirror/v1",
+  "scope": "Exact four already-pinned original Pascal unit inputs. No source modification, no new upstream file, intact original copyright and MIT notice. Original unit verifier uses these exact local files.",
+  "tree": "1a7ced1fa12ae31e2771a8f870395d818b70e815"
+}

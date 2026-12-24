@@ -302,7 +302,7 @@ def generated_counterparts(generated, source_root, sources, gen_files, omitted_f
     return common, counterparts, actual_rs
 
 
-def linked_effects(generated, native, linked, native_spec, sidecar, selected, local_specs, policy_owners, policy):
+def linked_effects(generated, native, linked, native_spec, sidecar, selected, local_specs, policy_owners, policy, counterparts):
     req(sidecar["schema"] == "go2rust-dependency-capsules/receipt-v3"
         and sidecar["native_binary_sha256"] == BINARY_SHA
         and sidecar["source_snapshot_sha256"] == SOURCE_SHA
@@ -561,8 +561,32 @@ def linked_effects(generated, native, linked, native_spec, sidecar, selected, lo
                 "different actual generated local startup symbol call")
         completed.add(key)
         start = action["rust_end"]
-    req(re.fullmatch(rb"    crate::ir_pkg_[0-9]+_main::s_[0-9]+_main\(\);\n}\n", body[start:]),
-        "different actual command call after complete represented startup")
+    # The actual ordinary emitter mangles the checked names as g_main.
+    # Join the unique final invocation to its real selected command module,
+    # wrapper export, and already authenticated original Go counterpart.
+    invocation = re.fullmatch(rb"    crate::(ir_pkg_[0-9]+_g_main)::(s_[0-9]+_g_main)\(\);\n}\n", body[start:])
+    req(invocation is not None, "different actual command call after complete represented startup")
+    module, symbol = invocation.groups()
+    main_file = MAIN.removeprefix("treedb.dev/") + "/main.go"
+    module_number = sorted(GENERATED).index(MAIN) + 1
+    source_number = 1 + sum(len(selected[x]["go_files"]) for x in sorted(GENERATED)[:module_number - 1])
+    req(selected[MAIN]["go_files"] == ["main.go"] and main_file in counterparts
+        and module == ("ir_pkg_%d_g_main" % module_number).encode()
+        and body[:body.index(header)].count(b"pub mod " + module + b";\n") == 1,
+        "different actual selected command source or module")
+    module_file = raw(generated / relative("src/" + module.decode("ascii") + ".rs"))
+    source_module = ("source_%d" % source_number).encode()
+    counterpart_path = counterparts[main_file]
+    req(counterpart_path.startswith("src/"), "different actual command counterpart path")
+    wrapper = (b'#[path = "' + counterpart_path.removeprefix("src/").encode() + b'"]\nmod ' + source_module
+               + b";\npub use self::" + source_module + b"::" + symbol + b";\n")
+    req(module_file == wrapper, "different actual command wrapper and export")
+    command_body = raw(generated / relative(counterpart_path))
+    counterpart_header = ("// Typed Go source counterpart: " + main_file + "\n").encode()
+    declaration = b"pub fn " + symbol + b"() -> () {\n"
+    req(command_body.startswith(counterpart_header + declaration)
+        and command_body.count(declaration) == 1,
+        "different actual selected command function in original counterpart")
     return by_path, by_id, effects, task_by_owner, actual_omissions, static, actions
 
 
@@ -873,7 +897,7 @@ def validate_root_record_emission(generated, source_root, source_snapshot, linke
     req(sidecar["manifest_sha256"] == sha(policy_raw) and sidecar["native_receipt_sha256"] == sha(input_raw),
         "different actual generated capsule and original input manifest receipt")
     by_path, by_id, effects, tasks, omissions, static, actions = linked_effects(
-        generated, native, linked, spec, sidecar, selected, local, policy_owners, policy)
+        generated, native, linked, spec, sidecar, selected, local, policy_owners, policy, counterparts)
     roles, decoder = physical_operation_sites(generated, source_root, selected, counterparts, sidecar)
     manual, regions = check_local_manual(generated, source_root, local_v3_manifest, counterparts, manual_verifier)
     resource = check_resource_assets(generated, source_root, capsule_manifest, policy, sidecar,

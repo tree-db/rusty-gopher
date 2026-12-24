@@ -25,6 +25,7 @@ on:
       - 'scripts/verify/prepare-treedb-root-record-capsule-policy.py'
       - 'scripts/verify/restore-treedb-root-record-rust-source-custody.py'
       - 'scripts/verify/qualify-treedb-root-record-frozen-reader.py'
+      - 'scripts/verify/resume-treedb-root-record-frozen-reader-rust.py'
       - 'scripts/verify/verify-treedb-root-record-emitted-physical.py'
       - 'testdata/typed_ir/treedb_page_root_record_native/**'
       - 'testdata/typed_ir/treedb_page_meta_native/cmd/page_meta_probe/page-local-adapters.json'
@@ -57,10 +58,20 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Authenticate exact qualification/source and manual boundary inputs
+      - name: Authenticate exact previous compiler source tree and qualification inputs
         shell: bash
         run: |
           set -euo pipefail
+          # The retained generated crates came from this exact actual
+          # compiler source tree; no compiler executable is built or run.
+          test "$(git rev-parse HEAD:internal)" = '40a69f5e74b7804da2ed3a0b6e8240e6a81540c9'
+          test "$(git rev-parse HEAD:internal/compiler)" = '60e263bff839779ee470a78f07ae14bb3ce6ea8a'
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = '5b396a1060da51945351b6712d3bd455cb0518b7'
+          test "$(git rev-parse HEAD:cli.go)" = '11a28ea72f57d1e03a247db323822e2a460efb6b'
+          test "$(git rev-parse HEAD:go.mod)" = '3223af785ef8fd36f09ed8c6fe066122929e8197'
+          test ! -e main.go && test ! -L main.go
+          test ! -e go.sum && test ! -L go.sum
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
           printf '%s  %s\n' '02c04efd98f28af77364cbf524fe9bb7904830524b5156fe9b6c50c334ed55ce' scripts/verify/capture-treedb-root-record-native-baseline.py \
             'ed92e2956483c12f120a25ca758a56f63cd7a8237bf76ec96d8dbddd00e4ed81' scripts/verify/verify-treedb-root-record-native-transcript.py \
             'ced0cf869eab135422de3389361f179b4f6e7b865a6c668c16fb5361ab5322c1' testdata/typed_ir/treedb_page_root_record_native/readonly/zz_go2rust_root_record_probe.go \
@@ -110,7 +121,9 @@ jobs:
             'ccf218063e1c5830b5ff8659f578f8ab911c4019e831a987203f47610a5d290f' testdata/typed_ir/treedb_page_root_record_native/policy/part-15.json.chunk \
             '93010f77d64e737dc07c3863e9f2cadb8f351f53efeff50ccb9ca3e8901209b0' scripts/verify/restore-treedb-root-record-rust-source-custody.py \
             '2b468edf8669788079c4b57ebed1dc99530391e6171d6aeae8464cffd8362a92' scripts/verify/qualify-treedb-root-record-frozen-reader.py \
-            '168c7b8a476fea3fd2df12db03c6782c5f6e2df8ce8b7a51ef08c0f73edd2539' scripts/verify/verify-treedb-root-record-emitted-physical.py \
+            '9b328b79924e416b24e5992b6a3c56fe348d539e1e91f041a21bcb2bf026f318' scripts/verify/verify-treedb-root-record-emitted-physical.py \
+            'c53d6627f79aa136d924cbacd7f5343989e5b6c1f8941cb7ec53af10a0e45964' scripts/verify/resume-treedb-root-record-frozen-reader-rust.py \
+            '1539a284e5c03236282caf4be6a97e2df9d793ca303a134e92f205a74057fd0c' testdata/typed_ir/treedb_page_root_record_native/proof/actual-877-fourth-translation-members.json \
             '86e6a67f457b422ce0a5a89d2baa95e434c3b1ddf66a30d19089905d12e8ba6f' testdata/typed_ir/treedb_page_meta_native/cmd/page_meta_probe/page-local-adapters.json \
             '97826f7df139e465b5e4eef57d77125a03f02fe19e05ffa39e7a0343175d043d' testdata/typed_ir/treedb_page_wire_native/cmd/page_wire_probe/page_decode_header.rs \
             '475af27c635b747b6b04a8558ba8e37b1848cefaefebac5f8779ade9eeb96706' testdata/typed_ir/treedb_page_wire_native/cmd/page_wire_probe/page_target_endian.rs | sha256sum --check --strict
@@ -141,25 +154,27 @@ jobs:
           fetch_exact 17777774358 89017249 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$tmp/retained-treedb-page-native-input.zip"
           fetch_exact 17799517907 6620256 '897b77dd3e7b69ee9b431f3c15a9416fc25b89eed89f20dc448f353f22a9bba4' "$tmp/retained-root-record-selected-candidates.zip"
           fetch_exact 17792242242 2258282 '51a58da132c4f72c5c4a4e7357c91aab2e9b5bb4086ceb718aad4855abe94918' "$tmp/retained-treedb-meta-locked-sha-sources.zip"
+          fetch_exact 17805094491 29397099 '967c615d0ffb84eb9c568bbbb1e77170c47fe75f8a6f789515dfd84230a4045b' "$tmp/retained-root-record-fourth-translation.zip"
       - name: Use the pinned ordinary Rust qualification toolchain
         shell: bash
         run: |
           set -euo pipefail
           rustup toolchain install 1.93.1 --profile minimal --no-self-update
-      - name: Translate actual original decoder and compare Go-free Rust candidates to frozen native evidence
+      - name: Verify the retained exact two actual generated crates and run first Go-free Rust parity
         shell: bash
         run: |
           set -euo pipefail
           tmp="$(realpath "$RUNNER_TEMP")"
           proof="$tmp/treedb-root-record-rust-proof"
-          python3 -IB scripts/verify/qualify-treedb-root-record-frozen-reader.py \
+          python3 -IB scripts/verify/resume-treedb-root-record-frozen-reader-rust.py \
             --repository "$(realpath "$GITHUB_WORKSPACE")" \
             --native-artifact "$tmp/retained-root-record-native-proof.zip" \
             --latest-artifact "$tmp/retained-treedb-writer-source-success.zip" \
             --eight-artifact "$tmp/retained-treedb-original-writer-source-stop.zip" \
             --preseed-artifact "$tmp/retained-treedb-page-native-input.zip" \
             --candidate-artifact "$tmp/retained-root-record-selected-candidates.zip" \
-            --sha-artifact "$tmp/retained-treedb-meta-locked-sha-sources.zip" --evidence "$proof"
+            --sha-artifact "$tmp/retained-treedb-meta-locked-sha-sources.zip" \
+            --translation-artifact "$tmp/retained-root-record-fourth-translation.zip" --evidence "$proof"
           test -f "$proof/RESULT.json"
           test ! -e "$proof/STOP.json"
       - name: Retain actual original checked source, deterministic generated files, native and Rust process evidence
@@ -176,7 +191,7 @@ jobs:
             ${{ runner.temp }}/treedb-root-record-rust-proof/*.stderr
             ${{ runner.temp }}/treedb-root-record-rust-proof/*.status
             ${{ runner.temp }}/treedb-root-record-rust-proof/*.d
-            ${{ runner.temp }}/treedb-root-record-rust-proof/go2rust
+            ${{ runner.temp }}/treedb-root-record-rust-proof/historical-translation/**
             ${{ runner.temp }}/treedb-root-record-rust-proof/LICENSE-TreeDB
             ${{ runner.temp }}/treedb-root-record-rust-proof/*-go2rust-output
             ${{ runner.temp }}/treedb-root-record-rust-proof/*-build-script-content/**
@@ -202,3 +217,4 @@ jobs:
             ${{ runner.temp }}/retained-treedb-page-native-input.zip
             ${{ runner.temp }}/retained-root-record-selected-candidates.zip
             ${{ runner.temp }}/retained-treedb-meta-locked-sha-sources.zip
+            ${{ runner.temp }}/retained-root-record-fourth-translation.zip

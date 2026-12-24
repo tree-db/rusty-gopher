@@ -1711,8 +1711,20 @@ jobs:
             compiler_sha="$(sha256sum "$compiler" | cut -d ' ' -f 1)"
             printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\n' \
               "$revision" "$tree" "$compiler_sha" >> "$evidence/provenance.txt"
+            inputs="$(realpath "$GITHUB_WORKSPACE/oracle/pascal-original-unit-inputs")"
+            test "$inputs" = "$(realpath "$GITHUB_WORKSPACE")/oracle/pascal-original-unit-inputs"
+            for name in LICENSE go.mod math/pascal/pascaltriangle.go math/pascal/pascaltriangle_test.go SOURCE-PROVENANCE.json; do
+              test -f "$inputs/$name"
+              test "$(realpath "$inputs/$name")" = "$inputs/$name"
+            done
+            printf '%s  %s\n' '77d6707839a16c78953ce11b9ce9be3ca8ffe4bb43fbef2cc47cbe713fee3bfe' "$inputs/LICENSE" \
+              '7e371862c2309929d7917464badc04283e53e8b9c426ca07883207d8c52f9515' "$inputs/go.mod" \
+              '9bb2e62523b4c01b0ae06f1e0d5e4723aee06af9c61c9a375dad5242f7185f50' "$inputs/math/pascal/pascaltriangle.go" \
+              'b9f0844e77f082bfc6076192935dd418e7216b4ac6564e8c72e4e29f1fd3d538' "$inputs/math/pascal/pascaltriangle_test.go" \
+              '3dc282f34097c2e1ca07a48293ac8ccf7fee332fd587ed9dfc53489e58478e42' "$inputs/SOURCE-PROVENANCE.json" | sha256sum --check --strict
+            cp -- "$inputs/SOURCE-PROVENANCE.json" "$evidence/source-mirror-provenance.json"
             python3 -IB scripts/verify/verify-pascal-original-unit.py \
-              "$compiler" "$evidence/replay" --ci-checkout --compiler-sha256 "$compiler_sha"
+              "$compiler" "$evidence/replay" --ci-checkout --compiler-sha256 "$compiler_sha" --inputs "$inputs"
           } 2>&1 | tee "$evidence/driver.log"
       - name: Archive original Pascal and separate positive Rust witness evidence
         if: ${{ !cancelled() && (steps.verify_pascal_original_unit.outcome == 'success' || steps.verify_pascal_original_unit.outcome == 'failure') }}
@@ -1727,6 +1739,7 @@ jobs:
             ${{ runner.temp }}/pascal-original-unit/replay/*.json
             ${{ runner.temp }}/pascal-original-unit/replay/*.rs
             ${{ runner.temp }}/pascal-original-unit/replay/pascal-upstream-LICENSE
+            ${{ runner.temp }}/pascal-original-unit/source-mirror-provenance.json
           retention-days: 14
           if-no-files-found: error
       - name: Replay four stock encoding/binary varint examples and signed boundaries
