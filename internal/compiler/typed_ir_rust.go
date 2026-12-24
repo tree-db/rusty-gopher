@@ -512,6 +512,9 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 	if p.StockProfile!=nil&&(interfaces.stock==nil||!interfaces.stock.matches(p,interfaces)){
 		return fmt.Errorf("missing bound typed stock provider transaction")
 	}
+	if interfaces.stock!=nil&&len(interfaces.stock.initializationActions())!=0&&p.Entry==0&&len(p.TestRoots)==0{
+		return fmt.Errorf("prepared stock initialization requires an actual command or test entry")
+	}
 	e:=irRustEmitter{p:p,interfaces:interfaces}
 	c:=p.Compiler
 	out:=map[string][]byte{}

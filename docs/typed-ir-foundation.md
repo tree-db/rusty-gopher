@@ -138,8 +138,17 @@ authenticated pure stock package (currently `cmp`), including a type-only
 import. It checks the complete selected physical source inventory and the
 absence of package variables, init functions, foreign linkage and direct
 dependencies; this receipt grants no other stock callable or global
-operation. `iter` coroutine functions and other unmodeled startup/state
-remain unsupported. A separate positive receipt verifier can audit an
+operation. A real prepared stock initialization action separately
+accounts for the selected `iter` private `new(int)` payload boxed into
+`any` and retained in its private slot; actual selected dependency edges
+schedule it before the first dependent source package. Checked canonical
+`iter.Seq`/`Seq2` type uses may share the ordinary push callable ABI,
+without admitting coroutine operations. Selected `strings.SplitSeq`
+returns the actual shared stateful push callable (not an eager split),
+and selected `slices.Collect` samples the actual synchronous iterator
+with per-yield append under the existing explicit Go heap-growth profile.
+`iter.Pull`/`Pull2`, unproved native operations and other unmodeled
+startup/state remain unsupported. A separate positive receipt verifier can audit an
 already successful ordinary author replay using its unchanged original
 verifier, frozen source snapshot, independently selected native Go
 metadata and physical stock source hashes. The selected positive case
@@ -148,8 +157,8 @@ actual local direct-import edge, including type-only imports. This
 metadata proof does not rerun the Go or Rust program, modify the original
 historical verifier, or establish negative/failure behavior.
 
-The command entry executes checked package initialization order and
-original init functions before main. The first shared memory ABI targets Go linux/amd64. The typed front end
+The command entry executes checked package initialization order, actual
+prepared stock startup actions and original init functions before main. The first shared memory ABI targets Go linux/amd64. The typed front end
 uses each actual checked source-file language version: Go 1.22 and later
 refresh the appropriate declaration loop cells, earlier Go versions reuse
 their original cell. Checked Go 1.21+ min/max sample the actual operands

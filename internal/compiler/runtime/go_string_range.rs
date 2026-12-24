@@ -38,3 +38,10 @@ impl Iterator for StringRange {
         self.next_rune()
     }
 }
+
+// Stock push string iterators split on the same actual raw Go rune
+// width as ordinary string range (including invalid encoding width one).
+// Callers check nonempty input before advancing.
+pub(crate) fn raw_rune_width(bytes: &[u8]) -> usize {
+    raw_rune(bytes).1
+}

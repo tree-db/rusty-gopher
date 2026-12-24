@@ -62,6 +62,8 @@ type preparedTypedIRStock struct {
     profile *typedIRStockProfile
     ioStartup *typedIRStockIOStartup
     noopStartup *typedIRStockNoopStartup
+    iterStartup *typedIRIterStartup
+    pushIter *preparedTypedIRPushIter
     order *preparedTypedIRStockOrder
     bits *typedIRBitsProvider
     bytesProvider *typedIRBytesProvider
@@ -70,6 +72,20 @@ type preparedTypedIRStock struct {
     endianUsed bool
     randUsed bool
     atomics *typedIRAtomicUint64Provider
+}
+
+// The registry supplies actual prepared stock actions in dependency
+// order. Unlike a no-work receipt these have real generated execution.
+// Each action authenticates its own source and exact dependent local
+// packages; the common command/test initializer emits it only once.
+type typedIRStockStartupAction interface {
+    dueFor(IRPackageID)bool
+    startupCode(irRustEmitter)(string,error)
+    revalidate()error
+}
+func(s *preparedTypedIRStock) initializationActions()[]typedIRStockStartupAction{
+    if s==nil||s.iterStartup==nil{return nil}
+    return []typedIRStockStartupAction{s.iterStartup}
 }
 
 func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(*preparedTypedIRStock,error){
@@ -85,6 +101,22 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
     if startupErr!=nil{return nil,startupErr}
     s.order,startupErr=prepareTypedIRStockOrder(q,b)
     if startupErr!=nil{return nil,startupErr}
+    s.pushIter,startupErr=prepareTypedIRPushIter(s)
+    if startupErr!=nil{return nil,startupErr}
+    // The actual private iter allocation action is independent of
+    // native call ownership. The push plans lend only authenticated
+    // selected physical dependency edges from their own actual sites.
+    s.iterStartup,startupErr=prepareTypedIRIterStartup(s,s.pushIter.iterDependencies())
+    if startupErr!=nil{return nil,startupErr}
+    if s.pushIter.used(){
+        if s.iterStartup==nil{return nil,fmt.Errorf("missing actual push iterator startup action")}
+        for _,use:=range s.pushIter.directUses(){
+            if !s.iterStartup.dueFor(use.pkg){
+                return nil,fmt.Errorf("push iterator source lacks its actual iter initialization boundary")
+            }
+            if err:=q.recordStandardUse(use.pkg,use.symbol);err!=nil{return nil,err}
+        }
+    }
     // Existing checked provider APIs, prepared once for this q after
     // lowering all currently reachable concrete bodies. If the dynamic
     // root pass adds bodies the loader creates a new q and transaction.
@@ -230,6 +262,10 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
     s:=e.interfaces.stock
     if !s.matches(e.p,e.interfaces){return "",true,fmt.Errorf("different prepared stock provider graph")}
     if s.order!=nil{if code,handled,err:=s.order.instruction(e,i);handled||err!=nil{return code,handled,err}}
+    if s.pushIter!=nil&&s.pushIter.used(){
+        if s.iterStartup==nil{return "",true,fmt.Errorf("missing prepared push iterator startup action")}
+        if code,handled,err:=s.pushIter.instruction(e,i);handled||err!=nil{return code,handled,err}
+    }
     if s.atomics!=nil{
         if code,handled,err:=s.atomics.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
@@ -270,6 +306,10 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         out[path]=noopReceipt
     }
     if s.order!=nil{if err:=s.order.recheck();err!=nil{return err}}
+    if s.iterStartup!=nil{
+        if err:=s.iterStartup.revalidate();err!=nil{return err}
+        if err:=s.iterStartup.appendAssets(irRustEmitter{p:p,interfaces:q},root,out);err!=nil{return err}
+    }
     ioNow,err:=prepareTypedIRStockIOStartup(q,s.profile)
     if err!=nil{return err}
     if !s.ioStartup.same(ioNow){return fmt.Errorf("different final prepared io startup inventory")}
@@ -279,6 +319,11 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         if _,exists:=out[path];exists{return fmt.Errorf("duplicate prepared native module %s",path)}
         fmt.Fprintf(root,"mod %s;\n",module);out[path]=body
         return nil
+    }
+    if s.pushIter!=nil&&s.pushIter.used(){
+        if s.iterStartup==nil{return fmt.Errorf("missing final push iterator startup action")}
+        body,err:=s.pushIter.runtimeAsset(s);if err!=nil{return err}
+        if err:=add("go_push_iter",body);err!=nil{return err}
     }
     if q.nativeNumError!=nil{
         if err:=q.nativeNumError.revalidate();err!=nil{return err}
