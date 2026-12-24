@@ -426,11 +426,14 @@ func(q *typedIRInstanceGraph) methodRef(inst *typedIRInstance,x *ast.SelectorExp
 		return ref,err
 	}
 	if ref.Kind==typedIRBoundMethod {
-		if constraint {
+		if constraint&&(len(fields)!=0||!types.Identical(staticRecv,declaring)) {
 			// The Go compiler curries the original T with the dictionary
 			// method expression. Copying T now and selecting the actual
 			// embedded/declaring receiver only on invocation matters even
 			// when the selected receiver differs solely by indirection.
+			// With no field path and identical actual Go receiver types,
+			// there is no projection at all: the ordinary bound mode
+			// samples exactly the same T value/header and is equivalent.
 			ref.ReceiverMode=typedIRConstraintReceiver
 		} else if _,pointer:=types.Unalias(declaring).(*types.Pointer);pointer {
 			ref.ReceiverMode=typedIRPointerReceiver
