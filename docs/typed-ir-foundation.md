@@ -87,8 +87,9 @@ returns and unmodeled result/effect sources still refuse at the formatter
 boundary rather than guess a dynamic family. An external import
 without an actual covered provider still refuses; no arbitrary standard
 library initialization is omitted. The limited canonical stock providers
-also cover certified binary endian value methods and the selected
-canonical binary.Uvarint/Varint decoding operations, integer math/bits
+also cover certified binary endian value methods, including their checked
+constraint-bound pointer-to-value receiver projection at invocation, and the
+selected canonical binary.Uvarint/Varint decoding operations, integer math/bits
 counts, generic slices.Equal/EqualFunc, the selected strings.Reader
 operations (including checked promoted actual receivers), canonical
 bytes.Compare/Equal, and the explicit seeded math/rand owner

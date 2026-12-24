@@ -148,6 +148,7 @@ jobs:
           run_case sequential-atomic-constrained-promoted testdata/typed_ir/sequential_atomic_constrained_promoted .
           run_case constraint-promoted-interface testdata/typed_ir/constraint_promoted_interface .
           run_case native-constraint-methods testdata/typed_ir/native_constraint_methods .
+          run_case native-endian-constraint testdata/typed_ir/native_endian_constraint .
           exit "$failed"
       - if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

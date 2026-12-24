@@ -6,6 +6,42 @@ import (
     "go/types"
 )
 
+// The provider has already authenticated its exact native method and
+// declaring Go type (value or pointer). The late constraint receipt
+// owns the actual original TypeParam selection, concrete instance and
+// sampled T. Its projection cannot be inferred from a Rust value layout,
+// and even a stateless value receiver must be evaluated on invocation.
+func typedIRCheckNativeConstraintMethodRef(b *typedIRInstanceBindings,f *IRFunction,i IRInstr,fn *types.Func,declared types.Type,sig *types.Signature)error{
+    fail:=func()error{return irUnsupported(i.Span,"different checked native constraint method receiver")}
+    if b==nil||b.Program==nil||b.Graph==nil||f==nil||fn==nil||declared==nil||sig==nil||
+        i.Receiver!=IRReceiverConstraint{return fail()}
+    p:=b.Program
+    valueMatches:=func(f *IRFunction,id IRValueID,want types.Type)bool{
+        actual,err:=irInterfaceValueType(p,f,id)
+        return err==nil&&types.Identical(actual,want)
+    }
+    // The original checker selection and the precise sampled T
+    // producer are owned by the actual immutable late-site receipt.
+    // Do not use or weaken the ordinary factory MethodVal receipt.
+    site,err:=b.checkedConstraintMethodSite(f,i);if err!=nil{return err}
+    if site==nil||site.target==nil||site.target.Origin!=fn||!site.target.External||
+        site.target.Signature==nil||site.target.Signature.Recv()==nil||
+        !types.Identical(site.target.Signature.Recv().Type(),declared)||
+        !typedIRStockBoundSignatureMatches(site.target.Signature,sig)||
+        site.ref.Origin!=fn||site.ref.Instance!=i.Instance||
+        site.ref.ReceiverType==nil||site.ref.DeclaredReceiver==nil||
+        !types.Identical(site.ref.DeclaredReceiver,declared)||
+        !typedIRStockBoundSignatureMatches(site.ref.Signature,sig)||
+        len(i.Inputs)!=1||len(i.Results)!=1||i.DeclaringReceiver==0||int(i.DeclaringReceiver)>=len(p.Types)||
+        p.Types[i.DeclaringReceiver].Go==nil||!types.Identical(p.Types[i.DeclaringReceiver].Go,declared)||
+        !valueMatches(f,i.Inputs[0],site.ref.ReceiverType)||
+        !typedIRSameMethodSitePath(site.ref.ReceiverPath,i.FieldPath)||
+        (len(i.FieldPath)==0&&types.Identical(site.ref.ReceiverType,declared)){
+        return fail()
+    }
+    return nil
+}
+
 // A native provider must first authenticate its own exact method, pointer
 // receiver and signature. This shared check proves the actual sampled
 // source/IR receiver path. Ordinary promoted bound values have already
@@ -22,26 +58,7 @@ func typedIRCheckNativePointerMethodRef(b *typedIRInstanceBindings,f *IRFunction
         return err==nil&&types.Identical(actual,want)
     }
     if constraint{
-        // The original checker selection and the precise sampled T
-        // producer are owned by the actual immutable late-site receipt.
-        // Do not use or weaken the ordinary factory MethodVal receipt.
-        site,err:=b.checkedConstraintMethodSite(f,i);if err!=nil{return err}
-        if site==nil||site.target==nil||site.target.Origin!=fn||!site.target.External||
-            site.target.Signature==nil||site.target.Signature.Recv()==nil||
-            !types.Identical(site.target.Signature.Recv().Type(),ptr)||
-            !typedIRStockBoundSignatureMatches(site.target.Signature,sig)||
-            site.ref.Origin!=fn||site.ref.Instance!=i.Instance||
-            site.ref.ReceiverType==nil||site.ref.DeclaredReceiver==nil||
-            !types.Identical(site.ref.DeclaredReceiver,ptr)||
-            !typedIRStockBoundSignatureMatches(site.ref.Signature,sig)||
-            len(i.Inputs)!=1||len(i.Results)!=1||i.DeclaringReceiver==0||int(i.DeclaringReceiver)>=len(p.Types)||
-            p.Types[i.DeclaringReceiver].Go==nil||!types.Identical(p.Types[i.DeclaringReceiver].Go,ptr)||
-            !valueMatches(f,i.Inputs[0],site.ref.ReceiverType)||
-            !typedIRSameMethodSitePath(site.ref.ReceiverPath,i.FieldPath)||
-            (len(i.FieldPath)==0&&types.Identical(site.ref.ReceiverType,ptr)){
-            return fail()
-        }
-        return nil
+        return typedIRCheckNativeConstraintMethodRef(b,f,i,fn,ptr,sig)
     }
 	if b == nil || b.Program != p || b.Graph == nil ||
 		p.Compiler == nil || f == nil || fn == nil || ptr == nil || sig == nil ||
@@ -173,32 +190,28 @@ func typedIRCheckNativePointerMethodRef(b *typedIRInstanceBindings,f *IRFunction
 }
 
 
-// The concrete bound method already holds the original declaring Ptr.
-// A constraint-bound method instead holds the submitted actual T value
-// and invokes the shared typed dictionary receiver projector on each
-// call. This is a generic receiver operation; the native storage
-// adapter still operates only on the final actual canonical Ptr.
-func (e irRustEmitter) nativePointerMethodReceiver(i IRInstr) (IRTypeID, string, string, error) {
-	if len(i.Inputs)!=1 {return 0,"","",irUnsupported(i.Span,"missing sampled native pointer method receiver")}
-	sampled, ok := e.memoryValueType(i.Inputs[0])
-	if !ok {
-		return 0, "", "", irUnsupported(i.Span, "missing sampled native pointer method receiver")
-	}
-	switch i.Receiver {
-	case IRReceiverPointer:
-		if i.DeclaringReceiver != 0 {
-			return 0, "", "", irUnsupported(i.Span, "unexpected declaring receiver on concrete native pointer method")
-		}
-		return sampled, fmt.Sprintf("let receiver = (%s).clone(); ", e.value(i.Inputs[0])), "", nil
-	case IRReceiverConstraint:
-		projected, err := e.callableConstraintReceiver(i, "submitted")
-		if err != nil {
-			return 0, "", "", err
-		}
-		return i.DeclaringReceiver, fmt.Sprintf("let submitted = (%s).clone(); ", e.value(i.Inputs[0])),
-			"let receiver = " + projected + "; ", nil
-	default:
-		return 0, "", "", irUnsupported(i.Span, "unsupported native pointer method receiver mode")
-	}
+// Capture the actual Go receiver value/header now. A true constraint
+// MethodVal curries T and computes its real declaring value or pointer
+// only inside the callable body, after the invocation arguments.
+func(e irRustEmitter) nativeBoundMethodReceiver(i IRInstr,direct IRReceiverMode)(IRTypeID,string,string,error){
+    if direct!=IRReceiverPointer&&direct!=IRReceiverCopy||len(i.Inputs)!=1{
+        return 0,"","",irUnsupported(i.Span,"missing sampled native method receiver")
+    }
+    sampled,ok:=e.memoryValueType(i.Inputs[0])
+    if !ok{return 0,"","",irUnsupported(i.Span,"missing sampled native method receiver")}
+    switch i.Receiver{
+    case direct:
+        if i.DeclaringReceiver!=0{return 0,"","",irUnsupported(i.Span,"unexpected declaring receiver on concrete native method")}
+        return sampled,fmt.Sprintf("let receiver = (%s).clone(); ",e.value(i.Inputs[0])),"",nil
+    case IRReceiverConstraint:
+        projected,err:=e.callableConstraintReceiver(i,"submitted");if err!=nil{return 0,"","",err}
+        return i.DeclaringReceiver,fmt.Sprintf("let submitted = (%s).clone(); ",e.value(i.Inputs[0])),
+            "let receiver = "+projected+"; ",nil
+    default:
+        return 0,"","",irUnsupported(i.Span,"unsupported native method receiver mode")
+    }
 }
 
+func(e irRustEmitter) nativePointerMethodReceiver(i IRInstr)(IRTypeID,string,string,error){
+    return e.nativeBoundMethodReceiver(i,IRReceiverPointer)
+}

@@ -88,7 +88,7 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
     // Existing checked provider APIs, prepared once for this q after
     // lowering all currently reachable concrete bodies. If the dynamic
     // root pass adds bodies the loader creates a new q and transaction.
-    if err:=q.prepareStandardEndian(profile);err!=nil{return nil,err}
+    if err:=q.prepareStandardEndian(profile,b);err!=nil{return nil,err}
     if err:=q.prepareNativeStringReader(b);err!=nil{return nil,err}
     var err error
     q.nativeNumError,err=s.prepareNumErrors();if err!=nil{return nil,err}
@@ -136,7 +136,7 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
                     if err=s.checkExternalInstance(i);err!=nil{return nil,err}
                     if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
                 }
-                endian,err:=typedIREndianPlanSite(p,f,i);if err!=nil{return nil,err}
+                endian,err:=typedIREndianPlanSite(p,b,f,i);if err!=nil{return nil,err}
                 if endian!=nil{
                     s.endianUsed=true
                     if endian.method!=nil{if err=s.checkExternalInstance(i);err!=nil{return nil,err}}
