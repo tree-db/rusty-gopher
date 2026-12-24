@@ -91,6 +91,28 @@ pub fn io_error(which:IoError,error_method:MethodKey)->InterfaceValue{
     })
 }
 
+// Canonical strconv variables in the compile-time proved default-state,
+// read-only subset. Both actual errors.New owners are created together
+// in their original declaration order, range then syntax. The lazy
+// allocation has no distinguishable observation in this sequential,
+// no-address/no-mutation profile.
+#[derive(Clone,Copy)]
+pub enum StrconvError { Range, Syntax }
+thread_local! {
+    static STRCONV_ERRORS: std::cell::RefCell<Option<[InterfaceValue;2]>> =
+        std::cell::RefCell::new(None);
+}
+pub fn strconv_error(which:StrconvError,error_method:MethodKey)->InterfaceValue{
+    STRCONV_ERRORS.with(|errors|{
+        let mut errors=errors.borrow_mut();
+        let pair=errors.get_or_insert_with(||[
+            new_text_error(b"value out of range".to_vec(),error_method),
+            new_text_error(b"invalid syntax".to_vec(),error_method),
+        ]);
+        pair[match which{StrconvError::Range=>0,StrconvError::Syntax=>1}].clone()
+    })
+}
+
 #[derive(Clone,Copy)]
 pub struct IoKeys {
     pub error: MethodKey,

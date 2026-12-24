@@ -264,8 +264,9 @@ func (e *irRustEmitter) interfaceBoxExpression(plan *typedIRInterfaceBox,source 
         if !e.interfaces.demanded[m.ID]{continue}
         local:=e.interfaces.methodSymbols[m.Selection]
         native:=e.interfaces.nativeStringReaderMethods[m.Selection]
+        num:=e.interfaces.nativeNumErrorMethods[m.Selection]
         _,iface:=typedIRRuntimeInterface(m.Receiver)
-        if !iface&&native==nil&&e.p.Function(local)==nil{
+        if !iface&&native==nil&&num==0&&e.p.Function(local)==nil{
             return "",fmt.Errorf("demanded Go method %s needs a bound concrete emitted instance",m.Method.FullName())
         }
         arg,result,err:=e.interfaceMethodTypes(m.Signature);if err!=nil{return "",err}
@@ -275,6 +276,9 @@ func (e *irRustEmitter) interfaceBoxExpression(plan *typedIRInterfaceBox,source 
         var call string
         if iface{
             call=fmt.Sprintf("(%s).bind_method::<%s,%s>(crate::go_interface::MethodKey(%d)).expect(\"Go interface method dispatch\").call(arguments)",receiver,arg,result,m.ID)
+        }else if num!=0{
+            call,err=e.numErrorMethodCall(num,receiver)
+            if err!=nil{return "",err}
         }else if native!=nil{
             call,err=e.stringReaderMethodCall(native,receiver,args)
             if err!=nil{return "",err}

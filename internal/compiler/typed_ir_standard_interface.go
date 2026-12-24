@@ -220,6 +220,9 @@ func (q *typedIRInterfacePlanner) ownsStandardImport(source,dep *types.Package)b
     if dep.Path()=="io"&&(q.stock==nil||!q.stock.matches(q.program,q)||!q.stock.ioStartup.owns(q.program,dep)){
         return false
     }
+    if dep.Path()=="strconv"&&(q.stock==nil||!q.stock.matches(q.program,q)||!q.nativeNumError.owns(q.program,source,dep)){
+        return false
+    }
     for _,d:=range source.Imports(){
         if d==dep{return true}
     }

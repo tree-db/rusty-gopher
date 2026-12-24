@@ -87,6 +87,8 @@ type typedIRInterfacePlanner struct {
     nativeStringReader *typedIRStringReaderOwner
     nativeStringReaderError typedIRMethodID
     nativeStringReaderMethods map[*types.Selection]*typedIRStringReaderMethod
+    nativeNumError *typedIRNumErrorOwner
+    nativeNumErrorMethods map[*types.Selection]typedIRNumErrorMethod
     stock *preparedTypedIRStock
     directFamilies *typedIRDirectFamilies
     fmtPieces map[typedIRFmtSite][]typedIRFmtPiece
@@ -360,6 +362,9 @@ func (q *typedIRInterfacePlanner) dynamicMethodRoots() ([]typedIRRoot,error){
                 continue
             }
             if root.Func==nil||root.Func.Pkg()==nil||q.program.packageIDs[root.Func.Pkg()]==0{
+                num,err:=q.numErrorDynamicMethod(*m,declaring)
+                if err!=nil{return nil,err}
+                if num!=0{continue}
                 native,err:=q.stringReaderDynamicMethod(d,*m,declaring)
                 if err!=nil{return nil,err}
                 if native!=nil{continue}
@@ -385,6 +390,7 @@ func (q *typedIRInterfacePlanner) bindDynamicMethods(b *typedIRInstanceBindings)
     if _,err:=q.dynamicMethodRoots();err!=nil{return err}
     q.methodSymbols=make(map[*types.Selection]IRSymbolID)
     q.nativeStringReaderMethods=make(map[*types.Selection]*typedIRStringReaderMethod)
+    q.nativeNumErrorMethods=make(map[*types.Selection]typedIRNumErrorMethod)
     for _,d:=range q.dynamic{
         if !q.boxed[d.ID]{continue}
         for _,m:=range d.Methods{
@@ -392,6 +398,10 @@ func (q *typedIRInterfacePlanner) bindDynamicMethods(b *typedIRInstanceBindings)
             root,declaring,_,dynamic,err:=typedIRRootForSelection(m.Selection)
             if err!=nil{return err}
             if dynamic{continue}
+            if num,err:=q.numErrorDynamicMethod(m,declaring);err!=nil{return err}else if num!=0{
+                q.nativeNumErrorMethods[m.Selection]=num
+                continue
+            }
             if native,err:=q.stringReaderDynamicMethod(d,m,declaring);err!=nil{return err}else if native!=nil{
                 q.nativeStringReaderMethods[m.Selection]=native
                 continue
