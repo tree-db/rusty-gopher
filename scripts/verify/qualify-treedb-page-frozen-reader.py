@@ -623,14 +623,20 @@ def main():
         "actual selected source/export/module proof changed during translation")
     # Rust qualification is deliberately detached from the selected Go
     # source and original canonical Go toolchain/cache paths.
-    hidden = WORK / "hidden-after-translation"
-    hidden.mkdir()
-    for path, name in ((reader, "reader"), (base, "original-selected-source"), (goroot, "go"),
-                       (modcache, "modcache"), (WORK / "gocache", "gocache"),
-                       (compiler_cache, "compiler-gocache")):
-        path.rename(hidden / name)
-        req(not path.exists(), "selected Go source/cache/toolchain remains at actual translated path")
-    req(not (hidden / "reader").is_symlink() and nd.census(hidden / "reader") == expected_with_manifest,
+    _PHASE = "detach_original_go_paths"
+    original_paths = (reader, base, goroot, modcache, WORK / "gocache", compiler_cache)
+    detached_paths = {}
+    # Keep each read-only directory in its original parent. Moving it to
+    # a different parent would require changing its own read-only '..'.
+    for path in original_paths:
+        detached = path.with_name(path.name + "-detached-after-translation")
+        req(not os.path.lexists(detached), "detached Go custody path already exists")
+        req(path.is_dir() and not path.is_symlink(), "different original Go custody directory")
+        path.rename(detached)
+        req(not os.path.lexists(path) and detached.is_dir() and not detached.is_symlink(),
+            "selected Go source/cache/toolchain remains at actual translated path")
+        detached_paths[path] = detached
+    req(nd.census(detached_paths[reader]) == expected_with_manifest,
         "different source custody after removing original build paths")
     _PHASE = "actual_go_free_rust_debug_release"
     rustup = Path(shutil.which("rustup") or "").resolve(strict=True)
@@ -691,9 +697,9 @@ def main():
         nd.emit(proof / (mode + "-go2rust-output"), nd.raw(exe))
         outputs[mode] = {"binary": exe_pin, "status": 0, "stdout_sha256": sha(stdout),
                          "stderr_sha256": sha(stderr), "prerequisites": len(actual_paths)}
-    req(nd.census(hidden / "reader") == expected_with_manifest and nd.record(compiler) == compiler_pin
+    req(nd.census(detached_paths[reader]) == expected_with_manifest and nd.record(compiler) == compiler_pin
         and nd.raw(native_proof / "native.bin", digest=NATIVE_BINARY_SHA)
-        and not reader.exists() and not goroot.exists() and not modcache.exists(),
+        and all(not os.path.lexists(path) for path in original_paths),
         "original frozen source/native artifact or generated compiler custody changed")
     nd.emit_json(proof / "RESULT.json", {
         "schema": "treedb-page-wire-go-free-rust-positive/v1", "status": "PASS",
