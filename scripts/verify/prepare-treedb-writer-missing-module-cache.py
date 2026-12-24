@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare only the eight original writer modules measured missing in #857.
+"""Prepare only the separately reviewed original writer module cohorts of #857.
 
 Source custody only. The caller independently restores the exact original
 tracked source and old page source/toolchain artifact. Never fetch an old
@@ -68,6 +68,69 @@ MISSING = (
      "h1:xRw7IZEsAgVCp6trS/DgWbTAqpixhmywgVgBjYGg1bQ=",
      "h1:19jmZ9mjzoF//ddRSUsv0zfBTJWh3QJh9FNxZTMrGxU="),
 )
+# The single additional intent measured by the retained completed-eight replay.
+# It is a distinct reviewed cohort; neither invocation accepts a user module list.
+NEXT_STOP_SHA256 = "27e3b1dd92573502ba0cc1859bc3302c983091070faf446bab18dc0a6439642f"
+RETAINED_EIGHT_RECEIPT_SHA256 = "9ebb2ddbf677b20f49556d4ea04c81c1070da49431b534a23cbdae8ce22fa31c"
+NEXT_MISSING = (
+    ("github.com/klauspost/compress", "v1.20.5",
+     "h1:rJj5VjH4xQxbnLphg6eqUcDxRFCw1jpMdDY9qXlrwSs=",
+     "h1:LUdAzn7YLVvxLpc7y3V1m40wESHTgc1422pwwBSKYuI="),
+)
+# Actual prior eight physical cache pins independently reviewed in the
+# second STOP. Each ZIP hash binds its complete regular member bytes;
+# check_cached_module repeats archive/extraction and original h1 proof.
+RETAINED_EIGHT_CACHE = (
+    (710, 8763840, (
+        (3037374, "5c6b51996316ec5ed0390e15b4444da94c0cc935c9735a8f2fbfd276db8f7d99"),
+        (143, "e78f03b4ceb7224ca9884c7052963064956638fb422a28ba1bb559a8f080da5b"),
+        (196, "7a9a3212aec62522af62fb5b5df80b5b0ec11bff2e2570a470e22bafb9b5eb27"),
+        (47, "c8b7ae46fef63842b007e8c340d56cb6309017a0f8538d0dfbc2491922360201"),
+    )),
+    (885, 53023054, (
+        (42115528, "c0664a887118184fe5dfb19eeb22a2ae857fe0326565a47649dcc461f08375c6"),
+        (199, "666ea87a270ad18b42c881ce4aed3859893b26b85cd08bdc3727bde6a0e450b5"),
+        (212, "55c61bd63a614040ce51821db670d2f4fd97fb9385d5295194a6d133ce1f630c"),
+        (47, "15367d87488a41c13f04864804bec8d24a0f0ff79b94dd49cae7ae195063ae7c"),
+    )),
+    (21, 32401, (
+        (17573, "145a26cdc7c49db566017b807c4989ee7f7ddeb569423e9cb99f995fac3621d3"),
+        (45, "a090f8eaaf59cc2adf163299ebefe797e1dca3f6add2c8e88a6a3b90ba538b02"),
+        (190, "3430177c73d37fcd2771ca178514a2eb723c84430e275dd31f1cb116a5547c74"),
+        (47, "10a9b34454c2ab44eaa0867ac35a2026bb155b738b9ace06f976ce92bc1654c9"),
+    )),
+    (256, 49316020, (
+        (41853698, "e40a18d507c55c5c33715d757fa4132ea8e993bce17497f81d2506581f59d90c"),
+        (323, "e5b0678a90e42b5640663acce8363048754fe65da89982f6b61b848557eae420"),
+        (193, "ffb582e78852fd2c9a9adf35152560b96077249aef6ea5f6a12f25a9c8063718"),
+        (47, "b5c7e40eb59e331c791b3f3d985e600852836d1f1d568ed64b7b84861a0aa780"),
+    )),
+    (203, 25445871, (
+        (16273100, "fb166a8e6ef5cad22b093993454367a5cf5b02dd6e3d4b4f3659f729a9e8097a"),
+        (209, "541b88aec304c038cf294408ab26fbd3f07e72ec334021b8eedbb848998572c6"),
+        (189, "4ea744093e93d7e13ea88f151c08fb2a70574e004cea677bc121295abfb804ad"),
+        (47, "5dea5532b6fd6ca0cc8f49ccee2c88f7c763d2b67979476f75b57aa989a6bcbd"),
+    )),
+    (34, 687420, (
+        (292119, "7d7e4ad75d3bd646f861fe555110bded626cdfc8874dcfda56e014597ca86fef"),
+        (116, "9bee4104d840c70abbc666f6f3f9a8e665ccb8149ec62f9673afc7f23d249114"),
+        (186, "02cdb78b61d65803add6ff38c447463b91f351b43ee3ce0a3460af76b11fc7ec"),
+        (47, "93a6e3e2b4c973ab49006bccb7939c534c6225bc9550ee796e598e222d0e0232"),
+    )),
+    (13, 180829, (
+        (40057, "f0be94aae6cc3dcd394af929859a95b24c6f67874438d7d4b1661e346929eeb0"),
+        (41, "6e4b45895d980825a0b6f8abbdb8889bef2eb8dcdb8676623af7fd59f406a819"),
+        (189, "29c3535fa07417558f6225ee4e4313e34e5f5d3acb0e09d22aa3d6c85b8815ff"),
+        (47, "d10058eaa85a689a00c788e3ea2e8264603082a4ada0c359d49272fbb695ae3a"),
+    )),
+    (42, 260807, (
+        (88474, "4cd77a9cc99022734e2efdaaab8c1b6459c55490d75b954dc4d2560f50b178a3"),
+        (82, "4bd71f7c099dbf6aa86987c62ab49004366200ace82b8cf557694ccb3ddbed2d"),
+        (191, "98c0fe260f7b0586b3146787775dd938c0ec41b5598d45b17f209919dad22fde"),
+        (47, "defa75001e66dfa5bd9143f9f36ff0b726f038f2b120faa56e9edd5209fdbbf4"),
+    )),
+)
+RETAINED_EIGHT_FILE_COUNT = 2196
 PROXY = "https://proxy.golang.org"
 SUFFIXES = (".info", ".mod", ".zip")
 
@@ -153,8 +216,9 @@ def old_custody(c, goroot, old_modcache, sums):
     return result
 
 
-def fetch_exact_missing(c, old, path, version, suffix, output):
-    require((path, version) in {(row[0], row[1]) for row in MISSING}
+def fetch_exact_missing(c, old, path, version, suffix, output, cohort):
+    require((cohort is MISSING or cohort is NEXT_MISSING)
+            and (path, version) in {(row[0], row[1]) for row in cohort}
             and suffix in SUFFIXES, "unapproved measured writer module source request")
     relative = c.escape_module(path) + "/@v/" + c.escape_module(version) + suffix
     url = PROXY + "/" + relative
@@ -257,7 +321,7 @@ def project_exact_cache(c, source, target, row, verified, sums):
     return projected
 
 
-def validate_projection(c, cache, modules):
+def validate_projection(c, cache, modules, label="eight"):
     expected = set()
     for module in modules:
         rec = module["cache"]
@@ -273,7 +337,7 @@ def validate_projection(c, cache, modules):
             c.inside(cache, canonical(directory / name, directory=True))
         for name in files:
             actual.add(c.inside(cache, canonical(directory / name)))
-    require(actual == expected, "different complete exact eight-only cache members")
+    require(actual == expected, "different complete exact " + label + "-only cache members")
     return len(actual)
 
 
@@ -310,18 +374,71 @@ def validate_seed_stage(c, stage, clean, modules):
     return sorted(str(path.relative_to(stage)) for path in actual - expected)
 
 
-def prepare_exact_eight(repository, original_root, goroot, old_modcache, output):
-    """Return the new exact-eight module source receipt and clean cache path.
+def retained_eight_custody(c, cache, sums):
+    require(len(MISSING) == len(RETAINED_EIGHT_CACHE) == 8,
+            "different actual previous eight source roster")
+    modules = []
+    for (path, version, module_sum, mod_sum), (count, expanded, pins) in zip(
+            MISSING, RETAINED_EIGHT_CACHE, strict=True):
+        root = cache / (c.escape_module(path) + "@" + c.escape_module(version))
+        rec = c.check_cached_module({
+            "Path": path, "Version": version, "Sum": module_sum,
+            "GoModSum": mod_sum, "Dir": str(root),
+        }, cache, sums)
+        require(len(rec["extracted"]) == count
+                and sum(x["bytes"] for x in rec["extracted"].values()) == expanded
+                and tuple((rec[key]["bytes"], rec[key]["sha256"])
+                          for key in ("archive", "mod", "info", "ziphash")) == pins,
+                "different actual retained eight module physical cache")
+        modules.append({"cache": rec})
+    require(validate_projection(c, cache, modules) == RETAINED_EIGHT_FILE_COUNT,
+            "different actual retained eight complete physical cache")
+    return modules
 
-    The caller owns the complete original source/retained artifact proof.
-    This helper independently rechecks pinned root module files, toolchain
-    binary and selected stock/two old module custody before and after.
-    It never writes the old cache or combines caches.
+
+def prepare_exact_eight(repository, original_root, goroot, old_modcache, output):
+    # Retain the exact prior API and schema. Later replay does not call this.
+    return _prepare_measured_missing(repository, original_root, goroot, old_modcache,
+                                     output, MISSING, None)
+
+
+def prepare_exact_one(repository, original_root, goroot, old_modcache,
+                      retained_eight_cache, output):
+    # No prior module is fetched again; only the single current measured miss.
+    return _prepare_measured_missing(repository, original_root, goroot, old_modcache,
+                                     output, NEXT_MISSING, retained_eight_cache)
+
+
+def _prepare_measured_missing(repository, original_root, goroot, old_modcache,
+                              output, cohort, retained_eight_cache):
+    """Return the separately reviewed cohort's exact clean source projection.
+
+    The caller owns the original source and retained artifact proof. Both
+    lanes independently recheck original module source, toolchain and old
+    cache custody. The second lane additionally requires the exact actual
+    eight successful cache projections before any new source request.
     """
+    next_scope = cohort is NEXT_MISSING
+    require((cohort is MISSING and retained_eight_cache is None)
+            or (next_scope and retained_eight_cache is not None),
+            "different fixed measured module cohort")
+    label = "one" if next_scope else "eight"
+    measured_stop = NEXT_STOP_SHA256 if next_scope else MEASURED_STOP_SHA256
+    receipt_prefix = "treedb-writer-exact-" + label + "-module-preseed"
+    receipt_name = ("WRITER-ONE-MISSING-MODULE-PRESEED.json" if next_scope
+                    else "WRITER-MISSING-MODULES-PRESEED.json")
+    stop_name = ("WRITER-ONE-MISSING-MODULE-PRESEED-STOP.json" if next_scope
+                 else "WRITER-MISSING-MODULES-PRESEED-STOP.json")
     repository = canonical(repository, directory=True)
     original_root = canonical(original_root, directory=True)
     goroot = canonical(goroot, directory=True)
     old_modcache = canonical(old_modcache, directory=True)
+    if next_scope:
+        retained_eight_cache = canonical(retained_eight_cache, directory=True)
+        require(retained_eight_cache != old_modcache
+                and retained_eight_cache not in old_modcache.parents
+                and old_modcache not in retained_eight_cache.parents,
+                "overlapping prior source cache custody")
     old = load_reviewed(repository / "scripts/verify/prepare-treedb-page-module-cache.py",
                        PREPARE_SHA256, "page_previous_exact_preseed")
     collector_path = repository / "scripts/verify/capture-treedb-page-library-selection.py"
@@ -331,7 +448,8 @@ def prepare_exact_eight(repository, original_root, goroot, old_modcache, output)
     require(old.PROXY == PROXY and old.COLLECTOR_SHA256 == COLLECTOR_SHA256
             and c.COMMIT == ORIGINAL_COMMIT and c.TREE == ORIGINAL_TREE
             and len(c.KNOWN_CACHE_MODULES) == 2
-            and not ({m[:2] for m in MISSING} & {m[:2] for m in c.KNOWN_CACHE_MODULES}),
+            and not ({m[:2] for m in cohort} & {m[:2] for m in c.KNOWN_CACHE_MODULES})
+            and (not next_scope or not ({m[:2] for m in cohort} & {m[:2] for m in MISSING})),
             "different fixed new/old source custody scope")
     go = canonical(goroot / "bin/go")
     tool = c.physical(go)
@@ -340,11 +458,22 @@ def prepare_exact_eight(repository, original_root, goroot, old_modcache, output)
             "different exact retained Go installation")
     old_sources, sums = original_module_files(c, original_root)
     old_proof = old_custody(c, goroot, old_modcache, sums)
+    retained_proof = None
+    if next_scope:
+        require(len(NEXT_MISSING) == 1 and all(
+            sums.get((path, version)) == module_sum
+            and sums.get((path, version + "/go.mod")) == mod_sum
+            for path, version, module_sum, mod_sum in NEXT_MISSING),
+            "different single measured original go.sum module intent")
+        retained_proof = retained_eight_custody(c, retained_eight_cache, sums)
     out = Path(output)
     require(out.is_absolute() and out.parent == out.parent.resolve(strict=True)
             and not out.exists() and not out.is_symlink(),
-            "nonexclusive exact-eight source output")
-    for inp in (repository, original_root, goroot, old_modcache):
+            "nonexclusive exact-" + label + " source output")
+    inputs = (repository, original_root, goroot, old_modcache)
+    if next_scope:
+        inputs += (retained_eight_cache,)
+    for inp in inputs:
         require(out != inp and out not in inp.parents and inp not in out.parents,
                 "new source custody output intersects immutable input")
     out.mkdir(mode=0o700)
@@ -378,39 +507,42 @@ def prepare_exact_eight(repository, original_root, goroot, old_modcache, output)
                 require(actual.get(key) == want, "different exact file-only profile: " + key)
             return actual
         effective = probe("go-env-before")
-        c.emit_json(out / "request.json", {
-            "schema": "treedb-writer-exact-eight-module-preseed/request-v1",
-            "measured_stop_sha256": MEASURED_STOP_SHA256,
+        request = {
+            "schema": receipt_prefix + "/request-v1",
+            "measured_stop_sha256": measured_stop,
             "original_commit": ORIGINAL_COMMIT, "original_tree": ORIGINAL_TREE,
             "original_module_files": old_sources,
             "go": tool, "effective_file_seed_profile": effective,
-            "official_proxy": PROXY, "modules": MISSING,
+            "official_proxy": PROXY, "modules": cohort,
             "official_acquisition_wall_seconds": old.OFFICIAL_ACQUISITION_SECONDS,
             "application_execution": False, "new_transitive_acquisition": False,
-        })
-        phase = "official_exact_eight_module_source_acquisition"
+        }
+        if next_scope:
+            request["retained_eight_receipt_sha256"] = RETAINED_EIGHT_RECEIPT_SHA256
+        c.emit_json(out / "request.json", request)
+        phase = "official_exact_" + label + "_module_source_acquisition"
         modules = []
         total_zip = total_expanded = 0
         # Same previous real signal deadline and bounded redirect/read.
         # A new missing module or any unavailable response is a stop.
         with old.official_acquisition_deadline():
-            for path, version, module_sum, mod_sum in MISSING:
+            for path, version, module_sum, mod_sum in cohort:
                 bodies, responses = {}, {}
                 for suffix in SUFFIXES:
                     bodies[suffix], responses[suffix] = fetch_exact_missing(
-                        c, old, path, version, suffix, proxy)
+                        c, old, path, version, suffix, proxy, cohort)
                 # This verifier is immutable from the prior reviewed
                 # helper. Its CRC special case applies only to the
-                # old canonical CRC module, never to these eight.
+                # old canonical CRC module, never to either new cohort.
                 checked_info = exact_info(bodies[".info"], version)
                 members, notices, info = old.verify_download(
                     c, path, version, module_sum, mod_sum, bodies)
                 require(info == checked_info, "different actual checked module info")
                 total_zip += len(bodies[".zip"])
                 total_expanded += sum(r["bytes"] for r in members.values())
-                require(total_zip <= 8 * old.MAX_ARCHIVE
-                        and total_expanded <= 8 * old.MAX_EXPANDED,
-                        "new exact-eight source exceeds reviewed aggregate bound")
+                require(total_zip <= len(cohort) * old.MAX_ARCHIVE
+                        and total_expanded <= len(cohort) * old.MAX_EXPANDED,
+                        "new exact-" + label + " source exceeds reviewed aggregate bound")
                 nd = out / "licenses" / str(len(modules) + 1)
                 nd.mkdir(mode=0o700)
                 notice_rows = []
@@ -423,29 +555,31 @@ def prepare_exact_eight(repository, original_root, goroot, old_modcache, output)
                                 "members": members, "notices": notice_rows,
                                 "info_version": info["Version"], "info_time": info["Time"]})
         c.emit_json(out / "verified-official-source-archives.json", modules)
-        phase = "local_file_only_eight_module_seed"
+        phase = "local_file_only_" + label + "_module_seed"
         args = [go, "mod", "download", "-json"] + [
-            path + "@" + version for path, version, _, _ in MISSING]
+            path + "@" + version for path, version, _, _ in cohort]
         c.emit_json(out / "file-only-seed-request.json",
                     {"argv": [str(x) for x in args], "cwd": str(seed), "env": env})
         rows = c.decode_rows(c.run(logs, "file-only-module-seed", args, seed, env))
         by_module = {(r.get("Path"), r.get("Version")): r for r in rows}
-        require(len(rows) == len(by_module) == len(MISSING) == 8
-                and set(by_module) == {(m[0], m[1]) for m in MISSING},
-                "different exact eight-only file seed module census")
-        phase = "exact_eight_member_projection"
+        require(len(rows) == len(by_module) == len(cohort)
+                and set(by_module) == {(m[0], m[1]) for m in cohort},
+                "different exact " + label + "-only file seed module census")
+        phase = "exact_" + label + "_member_projection"
         for module in modules:
             row = by_module[(module["path"], module["version"])]
             module["cache"] = project_exact_cache(c, stage, cache, row, module, sums)
-        member_count = validate_projection(c, cache, modules)
+        member_count = validate_projection(c, cache, modules, label)
         staging_metadata = validate_seed_stage(c, stage, cache, modules)
         require(original_module_files(c, original_root) == (old_sources, sums)
                 and old_custody(c, goroot, old_modcache, sums) == old_proof
-                and c.physical(go) == tool and probe("go-env-after") == effective,
+                and c.physical(go) == tool and probe("go-env-after") == effective
+                and (not next_scope or retained_eight_custody(
+                    c, retained_eight_cache, sums) == retained_proof),
                 "different original module inputs/toolchain/retained cache during preseed")
         receipt = {
-            "schema": "treedb-writer-exact-eight-module-preseed/result-v1",
-            "measured_stop_sha256": MEASURED_STOP_SHA256,
+            "schema": receipt_prefix + "/result-v1",
+            "measured_stop_sha256": measured_stop,
             "original_commit": ORIGINAL_COMMIT, "original_tree": ORIGINAL_TREE,
             "original_module_files": old_sources, "go": tool,
             "effective_file_seed_profile": effective,
@@ -455,17 +589,20 @@ def prepare_exact_eight(repository, original_root, goroot, old_modcache, output)
             "application_execution": False, "native_build": False,
             "startup_effect_authority": False, "new_transitive_acquisition": False,
         }
-        c.emit_json(out / "WRITER-MISSING-MODULES-PRESEED.json", receipt)
+        if next_scope:
+            receipt["retained_eight_receipt_sha256"] = RETAINED_EIGHT_RECEIPT_SHA256
+            receipt["retained_eight_cache_unchanged"] = retained_proof
+        c.emit_json(out / receipt_name, receipt)
         return receipt
     except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired,
             zipfile.BadZipFile, zipfile.LargeZipFile, old.OfficialAcquisitionDeadline) as exc:
-        stop = {"schema": "treedb-writer-exact-eight-module-preseed/stop-v1",
+        stop = {"schema": receipt_prefix + "/stop-v1",
                 "phase": phase, "reason": str(exc),
                 "application_execution": False, "native_build": False,
                 "startup_effect_authority": False,
                 "new_transitive_acquisition": False,
                 "post_failure_immutability_verified": False}
-        c.emit_json(out / "WRITER-MISSING-MODULES-PRESEED-STOP.json", stop)
+        c.emit_json(out / stop_name, stop)
         raise
 
 

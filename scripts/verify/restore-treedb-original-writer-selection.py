@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Replay the actual #857 source-only writer metadata after its eight measured misses.
+"""Replay the actual #857 source-only writer metadata after its single further measured miss.
 
-Restore the already retained source tree and old Go/two-module archive.
-Only the separately reviewed exact-eight source acquisition is permitted.
+Restore the already retained source tree, old Go/two-module archive and actual
+verified eight-module cache. Only the separately reviewed exact-one source acquisition is permitted.
 No new checkout, arbitrary transitive fetch, native program or DB execution.
 """
 import argparse
@@ -10,7 +10,7 @@ import hashlib
 import io
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import stat
 import subprocess
 import sys
@@ -21,18 +21,24 @@ NATIVE_SHA = "9055b1fe33318a1a13c77983fb6ba42a3d21cd2f327b66350f5c8b19f436b42b"
 WRITER_SHA = "b2a01183c04a3a612079f1866de79d98bd7e1f69293c779c08677c54f9b8fb93"
 COLLECTOR_SHA = "f63b574638246bd2bf1286e52b453bbb435e3d27ceb6a12f0a44fff9afe535f5"
 RESTORE_SHA = "4f14e94e4b396f34e5561dc83630078577770990c27020bdad26a196eb2fd8f1"
-EIGHT_SHA = "ca114a8d68048d92ed38fc82746e2ede368bde3ce8cad5b42693d12002dcbb27"
-SOURCE_ARTIFACT = (24301719, "98526e09e491caea09a9dc6388c9a299a06afaa3d01abe02f7dca84eb9e59216")
-SOURCE_MEMBERS = 54
+EIGHT_SHA = "4eae2ee300a6934f482bae59556eaecde313648c089ebd23c6d7131eb882652b"
+SOURCE_ARTIFACT = (329166554, "bfc92bcf04f90637639aca717d5bbc1121219644cffecc9dd60e767fb283ffdb")
+SOURCE_MEMBERS = 2266
+PRIOR_EIGHT_RECEIPT_SHA = "9ebb2ddbf677b20f49556d4ea04c81c1070da49431b534a23cbdae8ce22fa31c"
+PRIOR_COMBINED_SHA = "c33a08b9589686e27b0a4d2217088227033daaa6712502675c21d5fa41628b51"
+PRIOR_EIGHT_CACHE_FILES = 2196
+PRIOR_COMBINED_CACHE_FILES = 2778
+ONE_PIN = ("github.com/klauspost/compress", "v1.20.5",
+           "h1:rJj5VjH4xQxbnLphg6eqUcDxRFCw1jpMdDY9qXlrwSs=",
+           "h1:LUdAzn7YLVvxLpc7y3V1m40wESHTgc1422pwwBSKYuI=")
 SOURCE_BLOBS = 5702
 SOURCE_BYTES = 105431299
 SOURCE_INDEX = (1593437, "b3501896ea1bc40069992ccc9f0c32decbdac990646c88fcc3532136bdc11a65")
 SOURCE_ZIP = (23983235, "28f9c7b312af976459e5ebf99b6419d0897c9630867ecc2d8167aa4e02634af8")
-PRIOR_TRACKED = (541379, "2fe6d6a7d1d5bd508e512d7bc6f7c0aa9f848b5a6d1042de5e47d4e09becc3e8")
 PRIOR_STOP = (321, "ea977e63322504409c20bec26707c575a69daf06b8772b5d1bf1f24322183f70")
-PRIOR_LIST = (813973, "543994604b61d5b1d815e4624e9c65984cb4ad017a8d4e285f65493d28ac4c8b")
-PRIOR_STDERR = (442, "d84be32812f35be383c5600a7d0df8ce22f8052a754cd6c1259a3ba2b5d42145")
-PRIOR_ISSUES = (61253, "5fef5ce4cd73bf74dbdae0c3a9c6ee270a4f76ef01a71c4ea7fea579fa1f5c81")
+PRIOR_LIST = (954937, "d3ca4b870d11dca5dc890d1f634404dbeceab13f0afbd699e57dcb9b3889570e")
+PRIOR_ISSUES = (20616, "1eb3e206b4ae1143408bb3616a926efdd351ca0891ad76ffdab2e4ccf41e0fda")
+PRIOR_STDERR = b"go: downloading github.com/klauspost/compress v1.20.5\n"
 _PHASE, _PROOF = "prerequisite", None
 
 
@@ -83,44 +89,116 @@ def check_source_modes(root, modes):
                 "different actual original source executable mode: " + name)
 
 
-def restore_source(nd, c, writer, artifact, proof):
-    outer = nd.raw(artifact, *SOURCE_ARTIFACT)
-    with zipfile.ZipFile(io.BytesIO(outer)) as z:
-        roster = members(nd, z, SOURCE_MEMBERS)
-        def take(name, pin):
-            item = roster.get(name)
-            require(item is not None and item.file_size == pin[0], "missing retained original source member " + name)
-            raw = c.archive_member_bytes(z, item)
-            require(len(raw) == pin[0] and nd.sha(raw) == pin[1], "different retained original source member " + name)
-            return raw
-        census_raw = take("ORIGINAL-SOURCE-CENSUS.json", SOURCE_INDEX)
-        source_zip = take("original-tracked-source.zip", SOURCE_ZIP)
-        tracked = take("before-tracked.stdout", PRIOR_TRACKED)
-        require(tracked == take("after-tracked.stdout", PRIOR_TRACKED), "different prior original tree before/after")
-        prior = take("STOP.json", PRIOR_STOP)
-        require(nd.object_json(prior)["phase"] == "actual_cache_only_writer_library_metadata",
-                "different actual prior source-only STOP")
-        for name, raw in (("ORIGINAL-SOURCE-CENSUS.json", census_raw),
-                          ("original-tracked-source.zip", source_zip),
-                          ("prior-writer-STOP.json", prior),
-                          ("prior-writer-list.stdout", take("go-list-writer.stdout", PRIOR_LIST)),
-                          ("prior-writer-list.stderr", take("go-list-writer.stderr", PRIOR_STDERR)),
-                          ("prior-writer-issues.json", take("ACTUAL-METADATA-ISSUES.json", PRIOR_ISSUES))):
-            nd.emit(proof / name, raw)
+def authenticate_open_archive(file, expected):
+    before = os.fstat(file.fileno())
+    file.seek(0)
+    digest = hashlib.sha256()
+    for chunk in iter(lambda: file.read(1024 * 1024), b""):
+        digest.update(chunk)
+    after = os.fstat(file.fileno())
+    require(before.st_size == after.st_size == expected[0]
+            and (before.st_ino, before.st_mtime_ns) == (after.st_ino, after.st_mtime_ns)
+            and digest.hexdigest() == expected[1], "different exact retained replay artifact")
+    file.seek(0)
+
+
+def restore_source(nd, c, writer, eight, artifact, proof):
+    # The latest actual retained replay already contains the exact full
+    # original source ZIP, census, prior STOP and authenticated eight
+    # module source/cache receipt. Do not fetch or checkout them again.
+    path = nd.regular(artifact)
+    with path.open("rb") as artifact_file:
+        authenticate_open_archive(artifact_file, SOURCE_ARTIFACT)
+        with zipfile.ZipFile(artifact_file) as z:
+            roster = members(nd, z, SOURCE_MEMBERS)
+            def take(name, pin):
+                item = roster.get(name)
+                require(item is not None and (pin[0] is None or item.file_size == pin[0]),
+                        "missing retained source/cache member " + name)
+                raw = c.archive_member_bytes(z, item)
+                require(len(raw) == item.file_size and nd.sha(raw) == pin[1],
+                        "different retained source/cache member " + name)
+                return raw
+            census_raw = take("ORIGINAL-SOURCE-CENSUS.json", SOURCE_INDEX)
+            source_zip = take("original-tracked-source.zip", SOURCE_ZIP)
+            prior = take("prior-writer-STOP.json", PRIOR_STOP)
+            require(nd.object_json(prior)["phase"] == "actual_cache_only_writer_library_metadata",
+                    "different actual first source-only STOP")
+            latest_stop = c.archive_member_bytes(z, roster["STOP.json"])
+            require(nd.object_json(latest_stop) == {
+                "database_execution": False, "new_original_checkout": False,
+                "new_transitive_acquisition": False, "phase": "actual_cache_only_writer_library_metadata",
+                "program_execution": False,
+                "reason": "actual writer metadata incomplete; retain exact new missing-input STOP, no additional acquisition",
+                "schema": "treedb-writer-library-metadata-only/stop-v2"},
+                "different actual retained second metadata STOP")
+            stderr = c.archive_member_bytes(z, roster["go-list-writer.stderr"])
+            require(stderr == PRIOR_STDERR, "different actual measured single new module intent")
+            eight_raw = take("eight-source/WRITER-MISSING-MODULES-PRESEED.json",
+                             (None, PRIOR_EIGHT_RECEIPT_SHA))
+            combined_raw = take("COMBINED-MODULE-CACHE.json", (None, PRIOR_COMBINED_SHA))
+            eighth = nd.object_json(eight_raw)
+            prior_combined = nd.object_json(combined_raw)
+            for name, raw in (("ORIGINAL-SOURCE-CENSUS.json", census_raw),
+                              ("original-tracked-source.zip", source_zip),
+                              ("prior-writer-STOP.json", prior), ("prior-eight-writer-STOP.json", latest_stop),
+                              ("prior-eight-writer-list.stdout", take("go-list-writer.stdout", PRIOR_LIST)),
+                              ("prior-eight-writer-list.stderr", stderr),
+                              ("prior-eight-writer-issues.json", take("ACTUAL-METADATA-ISSUES.json", PRIOR_ISSUES)),
+                              ("RETAINED-EIGHT-MODULES-PRESEED.json", eight_raw),
+                              ("PRIOR-COMBINED-MODULE-CACHE.json", combined_raw)):
+                nd.emit(proof / name, raw)
+            require(eighth["schema"] == "treedb-writer-exact-eight-module-preseed/result-v1"
+                    and eighth["original_commit"] == nd.ORIGINAL_COMMIT and eighth["original_tree"] == nd.ORIGINAL_TREE
+                    and eighth["cache_regular_files"] == PRIOR_EIGHT_CACHE_FILES
+                    and eighth["application_execution"] is False and eighth["native_build"] is False
+                    and eighth["new_transitive_acquisition"] is False
+                    and [(x["path"],x["version"],x["sum"],x["go_mod_sum"]) for x in eighth["modules"]]
+                        == list(eight.MISSING),
+                    "different actual retained eight-module source receipt")
+            prior_cache = PurePosixPath(eighth["actual_module_cache"])
+            require(str(prior_cache) == "/home/runner/work/_temp/treedb-original-writer-source-replay/eight-source/modcache",
+                    "different actual prior eight cache location")
+            retained = proof / "retained-eight-cache"
+            retained.mkdir()
+            expected = set()
+            for module in eighth["modules"]:
+                path, version = module["path"], module["version"]
+                escaped = c.escape_module(path) + "@" + c.escape_module(version)
+                prefix = "cache/download/" + c.escape_module(path) + "/@v/" + c.escape_module(version)
+                rec = module["cache"]
+                require(rec["root"] == str(prior_cache / escaped)
+                        and rec["extracted"] == module["members"], "different prior eight cache owner")
+                for key, suffix in (("archive",".zip"),("mod",".mod"),("info",".info"),("ziphash",".ziphash")):
+                    relative = prefix + suffix
+                    pin = rec[key]
+                    require(pin["path"] == str(prior_cache / relative), "different prior eight raw cache path")
+                    member = "eight-source/modcache/" + relative
+                    require(member not in expected, "duplicate prior eight cache member")
+                    expected.add(member)
+                    nd.emit(retained / nd.rel(relative), take(member, (pin["bytes"],pin["sha256"])))
+                for name, pin in rec["extracted"].items():
+                    relative = escaped + "/" + name
+                    member = "eight-source/modcache/" + relative
+                    require(member not in expected, "duplicate prior eight extracted member")
+                    expected.add(member)
+                    nd.emit(retained / nd.rel(relative), take(member, (pin["bytes"],pin["sha256"])))
+            require(len(expected) == PRIOR_EIGHT_CACHE_FILES
+                    and expected == {name for name in roster if name.startswith("eight-source/modcache/")},
+                    "different complete retained eight source cache census")
+        authenticate_open_archive(artifact_file, SOURCE_ARTIFACT)
     doc = nd.object_json(census_raw)
     require(doc["schema"] == "treedb-original-source-census/v1" and doc["commit"] == nd.ORIGINAL_COMMIT
             and doc["tree"] == nd.ORIGINAL_TREE and doc["archive_bytes"] == SOURCE_ZIP[0]
             and doc["archive_sha256"] == SOURCE_ZIP[1] and doc["database_execution"] is False
             and doc["git_metadata_archived"] is False and len(doc["files"]) == SOURCE_BLOBS,
             "different actual original source census")
-    paths = c.git_rows(tracked)
-    require(len(paths) == SOURCE_BLOBS and len({r["path"] for r in doc["files"]}) == SOURCE_BLOBS,
+    require(len({r["path"] for r in doc["files"]}) == SOURCE_BLOBS,
             "different exact original tracked source rows")
-    # This metadata replay intentionally permits only a regular source
-    # projection. Never materialize or follow a source archive symlink.
+    # Same H-authenticated complete original census, modeful tree and
+    # per-blob bytes as the actual prior source replay.
     for row in doc["files"]:
-        require(row["kind"] == "blob" and row["mode"] in ("100644", "100755")
-                and paths.get(row["path"]) == (row["mode"], row["kind"], row["git"]),
+        require(row["kind"] == "blob" and row["mode"] in ("100644", "100755"),
                 "unsupported or different original source mode/path: " + row["path"])
     require(tree_hash(doc["files"]) == nd.ORIGINAL_TREE
             and sum(r["bytes"] for r in doc["files"]) == SOURCE_BYTES,
@@ -152,13 +230,13 @@ def restore_source(nd, c, writer, artifact, proof):
     nd.emit(proof / "LICENSE-TreeDB", nd.raw(root / "LICENSE", 1071, nd.LICENSE_SHA))
     nd.emit_json(proof / "RESTORED-ORIGINAL-SOURCE.json", {
         "schema": "treedb-original-retained-source-replay/v1",
-        "source_artifact": nd.record(artifact), "original_commit": nd.ORIGINAL_COMMIT,
+        "source_artifact": {"path": str(nd.regular(artifact)), "bytes": SOURCE_ARTIFACT[0], "sha256": SOURCE_ARTIFACT[1]}, "original_commit": nd.ORIGINAL_COMMIT,
         "original_tree": nd.ORIGINAL_TREE, "source_blobs": SOURCE_BLOBS,
         "source_bytes": SOURCE_BYTES, "source_zip_sha256": SOURCE_ZIP[1],
         "source_census_sha256": SOURCE_INDEX[1], "writer_test": source_test,
         "new_original_checkout": False, "full_original_tracked_source": True,
         "git_metadata_restored": False, "program_execution": False})
-    return root, expected, modes, selector
+    return root, expected, modes, selector, retained, eighth, prior_combined
 
 
 def cache_union(nd, paths, output):
@@ -201,7 +279,7 @@ def main():
     restore = nd.module(tools / "restore-treedb-page-retained-preseed.py", RESTORE_SHA, "writer_replay_restore")
     eight = nd.module(tools / "prepare-treedb-writer-missing-module-cache.py", EIGHT_SHA, "writer_replay_eight")
     _PHASE = "exact_original_source_replay"
-    root, source, modes, selector = restore_source(nd, c, writer, a.source_artifact, proof)
+    root, source, modes, selector, retained8, prior8, prior_combined = restore_source(nd, c, writer, eight, a.source_artifact, proof)
     nd.readonly(root)
     _PHASE = "old_retained_go_and_two_modules"
     restore.ARTIFACT_ID = nd.ARTIFACT_ID
@@ -220,21 +298,39 @@ def main():
     sums = c.module_sums(root)
     old_known = c.check_known_sources(goroot, old_cache, sums)
     go_pin = nd.record(go)
-    _PHASE = "exact_eight_measured_missing_module_source_preseed"
-    new = eight.prepare_exact_eight(repo, root, goroot, old_cache, proof / "eight-source")
+    _PHASE = "actual_retained_eight_source_cache_recheck"
+    old_files, eight_files = nd.census(old_cache), nd.census(retained8)
+    require(not (set(old_files) & set(eight_files)) and len(eight_files) == PRIOR_EIGHT_CACHE_FILES
+            and len(old_files) + len(eight_files) == PRIOR_COMBINED_CACHE_FILES
+            and {**old_files, **eight_files} == prior_combined["actual_files"],
+            "different actual previous combined cache file custody")
+    for module in prior8["modules"]:
+        path, version = module["path"], module["version"]
+        rec = c.check_cached_module({"Path": path, "Version": version,
+            "Dir": str(retained8 / (c.escape_module(path) + "@" + c.escape_module(version))),
+            "Sum": module["sum"], "GoModSum": module["go_mod_sum"]}, retained8, sums)
+        require(rec["extracted"] == module["cache"]["extracted"]
+                and all(rec[k]["bytes"] == module["cache"][k]["bytes"] and
+                        rec[k]["sha256"] == module["cache"][k]["sha256"]
+                        for k in ("archive", "mod", "info", "ziphash")),
+                "different independently rechecked retained eight module bytes")
+    nd.readonly(retained8)
+    _PHASE = "exact_single_measured_missing_module_source_preseed"
+    new = eight.prepare_exact_one(repo, root, goroot, old_cache, retained8, proof / "one-source")
     new_cache = nd.directory(Path(new["actual_module_cache"]))
-    require(new["schema"] == "treedb-writer-exact-eight-module-preseed/result-v1"
+    require(new["schema"] == "treedb-writer-exact-one-module-preseed/result-v1"
             and new["application_execution"] is False and new["native_build"] is False
             and new["new_transitive_acquisition"] is False
+            and new["retained_eight_receipt_sha256"] == PRIOR_EIGHT_RECEIPT_SHA
             and [(x["path"], x["version"], x["sum"], x["go_mod_sum"]) for x in new["modules"]]
-                == list(eight.MISSING), "different exact eight-only source preseed")
+                == [ONE_PIN], "different exact one-only source preseed")
     nd.readonly(new_cache)
     combined = proof / "combined-modcache"
-    _PHASE = "exact_disjoint_ten_module_cache_projection"
-    cache_files = cache_union(nd, (old_cache, new_cache), combined)
-    pins = tuple(c.KNOWN_CACHE_MODULES) + tuple(eight.MISSING)
-    require(len(pins) == 10 and len({p[:2] for p in pins}) == 10,
-            "different exact ten-module source scope")
+    _PHASE = "exact_disjoint_eleven_module_cache_projection"
+    cache_files = cache_union(nd, (old_cache, retained8, new_cache), combined)
+    pins = tuple(c.KNOWN_CACHE_MODULES) + tuple(eight.MISSING) + (ONE_PIN,)
+    require(len(pins) == 11 and len({p[:2] for p in pins}) == 11,
+            "different exact eleven-module source scope")
     def checked_modules():
         result = []
         for path, version, module_sum, mod_sum in pins:
@@ -244,7 +340,7 @@ def main():
         return result
     combined_proof = checked_modules()
     nd.emit_json(proof / "COMBINED-MODULE-CACHE.json", {
-        "schema": "treedb-writer-combined-exact-ten-module-cache/v1",
+        "schema": "treedb-writer-combined-exact-eleven-module-cache/v1",
         "modules": combined_proof, "actual_files": cache_files, "new_transitive_acquisition": False})
     nd.readonly(combined)
     for name in ("home", "tmp", "gopath", "gocache"):
@@ -285,7 +381,7 @@ def main():
     require(nd.census(root) == source and nd.census(combined) == cache_files
             and nd.record(go) == go_pin and nd.effective(proof, "go-env-after", go, root, env) == profile
             and c.check_known_sources(goroot, old_cache, sums) == old_known
-            and checked_modules() == combined_proof,
+            and nd.census(retained8) == eight_files and checked_modules() == combined_proof,
             "original source/toolchain/old and combined cache custody changed")
     _PHASE = "actual_cache_only_writer_library_metadata"
     require(r.returncode == 0 and not r.stderr and not problems and rows,
@@ -302,13 +398,14 @@ def main():
         module = row.get("Module")
         if module and not module.get("Main"):
             key = (module.get("Path"), module.get("Version"), module.get("Sum"), module.get("GoModSum"))
-            require(not module.get("Replace") and key in pins, "actual selected module outside exact ten")
+            require(not module.get("Replace") and key in pins, "actual selected module outside exact eleven")
             if key not in actual_modules:
                 actual_modules[key] = c.check_cached_module(module, combined, sums)
     nd.emit_json(proof / "WRITER-LIBRARY-SELECTION-ONLY.json", {
-        "schema": "treedb-writer-library-metadata-only/result-v2",
+        "schema": "treedb-writer-library-metadata-only/result-v3",
         "original_source_replay": nd.record(proof / "RESTORED-ORIGINAL-SOURCE.json"),
-        "exact_missing_module_preseed": nd.record(proof / "eight-source/WRITER-MISSING-MODULES-PRESEED.json"),
+        "retained_eight_module_preseed": nd.record(proof / "RETAINED-EIGHT-MODULES-PRESEED.json"),
+        "exact_one_missing_module_preseed": nd.record(proof / "one-source/WRITER-ONE-MISSING-MODULE-PRESEED.json"),
         "combined_module_cache": nd.record(proof / "COMBINED-MODULE-CACHE.json"),
         "metadata": nd.record(proof / "go-list-writer.stdout"), "selected_rows": len(rows),
         "actual_selected_modules": list(actual_modules.values()), "effective_profile": profile,
@@ -322,7 +419,7 @@ if __name__ == "__main__":
         main()
     except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.TimeoutExpired,
             zipfile.BadZipFile, zipfile.LargeZipFile) as exc:
-        stop = {"schema": "treedb-writer-library-metadata-only/stop-v2", "phase": _PHASE,
+        stop = {"schema": "treedb-writer-library-metadata-only/stop-v3", "phase": _PHASE,
                 "reason": str(exc), "new_original_checkout": False,
                 "program_execution": False, "database_execution": False, "new_transitive_acquisition": False}
         if _PROOF is not None:
