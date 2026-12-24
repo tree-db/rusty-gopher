@@ -1193,7 +1193,7 @@ func (e irRustEmitter) memoryRecordModule(roots []IRTypeID) (string, error) {
 			return nil
 		}
 		seen[id] = true
-		if e.testingOpaqueType(id) {
+		if e.testingOpaqueType(id) || e.seededRandOpaqueType(id) {
 			return nil
 		}
 		t, ok := e.memoryShape(id)

@@ -27,11 +27,31 @@ type typedIRStockProfile struct {
 // The individual provider proves the actual selected method, instance,
 // receiver mode and sampled receiver separately; compare only the real
 // callable parameters, results and variadic identity here.
+func typedIRStockCallableSignature(actual types.Type)*types.Signature{
+    if actual==nil{return nil}
+    return typedIRSignatureWithoutReceiver(actual.Underlying())
+}
 func typedIRStockBoundSignatureMatches(actual types.Type,declared *types.Signature)bool{
-    if actual==nil||declared==nil{return false}
-    a:=typedIRSignatureWithoutReceiver(actual.Underlying())
+    a:=typedIRStockCallableSignature(actual)
     d:=typedIRSignatureWithoutReceiver(declared)
     return a!=nil&&d!=nil&&types.Identical(a,d)
+}
+
+// A stock function's actual package declaration must genuinely be a
+// receiverless function (possibly generic). The canonical IR callable
+// signature is a different object: TypeID may retain unrelated receiver
+// metadata because Go signature identity ignores it. Do not infer the
+// declaration's ownership from the interned signature, or its callable
+// ABI from such metadata. The provider still checks exact instantiation,
+// formals/results and the common external graph instance/origin.
+func typedIRStockFunctionSignatures(fn *types.Func,actual types.Type)(*types.Signature,*types.Signature){
+    if fn==nil||actual==nil||fn.Pkg()==nil||fn.Origin()!=fn||
+        fn.Pkg().Scope().Lookup(fn.Name())!=fn{return nil,nil}
+    declared,_:=fn.Type().(*types.Signature)
+    if declared==nil||declared.Recv()!=nil||typedIRParamLen(declared.RecvTypeParams())!=0{return nil,nil}
+    raw,_:=types.Unalias(actual).(*types.Signature)
+    if raw==nil{return nil,nil}
+    return declared,typedIRStockCallableSignature(raw)
 }
 
 type preparedTypedIRStock struct {
@@ -40,8 +60,10 @@ type preparedTypedIRStock struct {
     bindings *typedIRInstanceBindings
     profile *typedIRStockProfile
     bits *typedIRBitsProvider
+    bytesProvider *typedIRBytesProvider
     slices *preparedTypedIRSlicesEqual
     endianUsed bool
+    randUsed bool
 }
 
 func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(*preparedTypedIRStock,error){
@@ -58,11 +80,14 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
     if err:=q.prepareStandardEndian(profile);err!=nil{return nil,err}
     if err:=q.prepareNativeStringReader();err!=nil{return nil,err}
     var bitsProfile *typedIRBitsSourceProfile
-    directBits:=false
+    var bytesProfile *typedIRBytesSourceProfile
+    directBits,directBytes:=false,false
     for _,pkg:=range p.Packages[1:] {
         if pkg.Source==nil||pkg.Source.Type==nil{return nil,fmt.Errorf("missing actual source package in stock preparation")}
         for _,dep:=range pkg.Source.Type.Imports(){
-            if dep.Path()=="math/bits"&&p.StockPaths[dep.Path()]&&p.packageIDs[dep]==0{directBits=true}
+            if p.StockPaths[dep.Path()]&&p.packageIDs[dep]==0{
+                switch dep.Path(){case "math/bits":directBits=true;case "bytes":directBytes=true}
+            }
         }
     }
     if directBits{
@@ -74,6 +99,10 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
     }
     var err error
     s.bits,err=prepareTypedIRBitsProvider(p,bitsProfile);if err!=nil{return nil,err}
+    if directBytes{
+        bytesProfile,err=authenticateTypedIRBytesSource(profile);if err!=nil{return nil,err}
+    }
+    s.bytesProvider,err=prepareTypedIRBytesProvider(p,bytesProfile);if err!=nil{return nil,err}
     s.slices,err=q.prepareStandardSlices(profile.GoRoot,profile.GoVersion);if err!=nil{return nil,err}
     // Bind every claimed native function or method use to the very same
     // checked external instance. The providers still own their precise
@@ -90,6 +119,22 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
                 if reader!=nil{if err=s.checkExternalInstance(i);err!=nil{return nil,err}}
                 if (i.Op==IRCall||i.Op==IRFuncRef)&&s.slices!=nil&&s.slices.usedBy[f][i.Symbol]{
                     if err=s.checkExternalInstance(i);err!=nil{return nil,err}
+                }
+                if handled,err:=seededRandNativePlan(q,f,i);err!=nil{return nil,err}else if handled{
+                    if err=s.checkExternalInstance(i);err!=nil{return nil,err}
+                    s.randUsed=true
+                }
+                if s.bytesProvider!=nil&&s.bytesProvider.stock!=nil{
+                    obj:=s.bytesProvider.symbol(i.Symbol)
+                    if obj!=nil&&obj.Pkg()==s.bytesProvider.stock{
+                        source:=p.SourcePackage(f.Package)
+                        if source==nil||!s.bytesProvider.ownsStandardImport(source.Type,obj.Pkg()){
+                            return nil,irUnsupported(i.Span,"missing prepared canonical bytes comparison import owner")
+                        }
+                        if _,err=s.bytesProvider.checkCall(f,i);err!=nil{return nil,err}
+                        if err=s.checkExternalInstance(i);err!=nil{return nil,err}
+                        if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
+                    }
                 }
                 if s.bits!=nil&&s.bits.stock!=nil{
                     obj:=s.bits.symbol(i.Symbol)
@@ -108,6 +153,10 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
                 }
             }
         }
+    }
+    if s.randUsed{
+        if !seededRandRuntimeNeeded(q){return nil,fmt.Errorf("seeded rand lacks its prepared import owner")}
+        if err:=authenticateTypedIRSeededRandStartup(profile);err!=nil{return nil,err}
     }
     q.stock=s
     return s,nil
@@ -142,12 +191,17 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
     s:=e.interfaces.stock
     if !s.matches(e.p,e.interfaces){return "",true,fmt.Errorf("different prepared stock provider graph")}
     for _,lower:=range []func(IRInstr)(string,bool,error){
-        e.standardEndianInstruction,e.stringReaderInstruction,
+        // Native Rand storage guards also run on non-call instructions
+        // before generic memory can materialize an opaque private value.
+        e.seededRandInstruction,e.standardEndianInstruction,e.stringReaderInstruction,
     }{
         if code,handled,err:=lower(i);handled||err!=nil{return code,handled,err}
     }
     if s.bits!=nil{
         if code,handled,err:=s.bits.instruction(e,i);handled||err!=nil{return code,handled,err}
+    }
+    if s.bytesProvider!=nil{
+        if code,handled,err:=s.bytesProvider.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
     if s.slices!=nil{
         if code,handled,err:=s.slices.instruction(e,i);handled||err!=nil{return code,handled,err}
@@ -158,7 +212,8 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
 // Materialize only modules actually owned by the final checked provider
 // transaction. Each output is a fixed native module path; never overwrite
 // another module or a translated Go counterpart. Endian and bits are
-// inline Rust primitives and require no generated runtime module.
+// inline Rust primitives and require no generated runtime module. The
+// bytes comparison provider is also inline, with its own source recheck.
 func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlanner,root *strings.Builder,out map[string][]byte)error{
     if !s.matches(p,q){return fmt.Errorf("stock runtime assets have different prepared owner")}
     add:=func(module string,body []byte)error{
@@ -178,9 +233,28 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         if err!=nil{return err}
         if s.bits.profile==nil||current.dir!=s.bits.profile.dir{return fmt.Errorf("different prepared math/bits stock root")}
     }
+    if s.bytesProvider!=nil&&len(s.bytesProvider.owners)!=0{
+        current,err:=authenticateTypedIRBytesSource(s.profile)
+        if err!=nil{return err}
+        previous:=s.bytesProvider.profile
+        if previous==nil||current.root!=previous.root||current.dir!=previous.dir||current.bytealgDir!=previous.bytealgDir{
+            return fmt.Errorf("different prepared bytes/bytealg source owner")
+        }
+    }
     if q.nativeStringReaderRuntimeNeeded(){
         body,err:=q.nativeStringReaderRuntimeAssets(s.profile);if err!=nil{return err}
         if err=add("go_native_string_reader",body);err!=nil{return err}
+    }
+    if s.randUsed{
+        if !seededRandRuntimeNeeded(q){return fmt.Errorf("different final seeded rand provider owner")}
+        if err:=authenticateTypedIRSeededRandStartup(s.profile);err!=nil{return err}
+        runtime,receipt,err:=typedIRSeededRandAssets(s.profile.GoVersion,s.profile.GoRoot,s.profile.GoOS,s.profile.GoArch)
+        if err!=nil{return err}
+        if err=add("go_seeded_rand",runtime);err!=nil{return err}
+        path:="go2rust-seeded-rand-profile.json"
+        if len(receipt)==0{return fmt.Errorf("empty actual seeded rand source profile")}
+        if _,exists:=out[path];exists{return fmt.Errorf("duplicate seeded rand source profile")}
+        out[path]=receipt
     }
     if s.slices!=nil&&s.slices.used(){
         if err:=typedIRPinSlicesEqualSource(s.profile.GoRoot,s.profile.GoVersion);err!=nil{return err}

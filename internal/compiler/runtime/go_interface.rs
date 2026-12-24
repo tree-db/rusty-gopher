@@ -10,6 +10,15 @@ use std::rc::Rc;
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TypeKey(pub u32);
 
+impl TypeKey {
+    // These keys represent real pinned private stock dynamic identities.
+    // They are not Rust TypeId and cannot be assigned to translated Go
+    // types. Declaring a key never authorizes construction of its payload.
+    pub const NATIVE_ERROR_STRING: Self = Self(u32::MAX);
+    pub const NATIVE_JOIN_ERROR: Self = Self(u32::MAX - 1);
+    pub const NATIVE_RAND_SOURCE: Self = Self(u32::MAX - 2);
+}
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MethodKey(pub u32);
 

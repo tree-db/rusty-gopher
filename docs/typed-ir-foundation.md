@@ -60,8 +60,11 @@ formatter boundary rather than guess a dynamic family. An external import
 without an actual covered provider still refuses; no arbitrary standard
 library initialization is omitted. The limited canonical stock providers
 also cover certified binary endian value methods, integer math/bits counts,
-generic slices.Equal/EqualFunc, and the selected strings.Reader operations.
-This is not whole standard-library support.
+generic slices.Equal/EqualFunc, the selected strings.Reader operations,
+canonical bytes.Compare/Equal, and the explicit seeded math/rand owner
+path (actual Source/Rand state, shared identity, selected methods only).
+Global random state, arbitrary custom Source implementations, unrelated
+stock APIs and full standard-library support remain outside this scope.
 
 The command entry executes checked package initialization order and
 original init functions before main. The first shared memory ABI targets Go linux/amd64. The typed front end

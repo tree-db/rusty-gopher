@@ -15,6 +15,12 @@ var typedIRInterfaceRuntime []byte
 
 type typedIRMethodID uint32
 
+// The top three dynamic TypeKeys are reserved for genuine private Go
+// standard-library types whose concrete type objects are not exposed by
+// checked export data. These are allocations, not blanket provider grants.
+// The same numeric range is declared in the Rust TypeKey associated constants.
+const typedIRNativePrivateTypeKeyFloor uint32 = ^uint32(0)-2
+
 type typedIRDynamicType struct {
 	ID IRTypeID
 	Go types.Type
@@ -177,7 +183,7 @@ func (q *typedIRInterfacePlanner) concrete(t types.Type) (*typedIRDynamicType,er
 	t,err:=typedIRRuntimeConcrete(t)
 	if err!=nil {return nil,err}
 	id:=q.program.TypeID(t)
-	if id==0 || uint32(id)==^uint32(0) {return nil,fmt.Errorf("typed IR dynamic type identity is missing or reserved for native private type")}
+	if id==0 || uint32(id)>=typedIRNativePrivateTypeKeyFloor {return nil,fmt.Errorf("typed IR dynamic type identity is missing or reserved for native private type")}
 	for _, d:=range q.dynamic {
 		if d.ID==id {
 			if !types.Identical(d.Go,t) { return nil,fmt.Errorf("inconsistent shared typed IR type identity") }
