@@ -1,7 +1,7 @@
 package compiler
 
-// Generic math/bits native provider for the two total integer counting
-// operations and their predeclared width variants. No application, source
+// Generic math/bits native provider for total integer bit counts and
+// bit lengths at their predeclared widths. No application, source
 // shape, function-name-at-call-site, or fixture admission. This descriptor
 // is held independently of the generic standard-provider registry.
 
@@ -74,6 +74,11 @@ func typedIRBitsSignature(fn *types.Func)(typedIRBitsIntrinsic,bool,error){
     case "TrailingZeros16":intrinsic=typedIRBitsIntrinsic{"trailing_zeros",types.Uint16}
     case "TrailingZeros32":intrinsic=typedIRBitsIntrinsic{"trailing_zeros",types.Uint32}
     case "TrailingZeros64":intrinsic=typedIRBitsIntrinsic{"trailing_zeros",types.Uint64}
+    case "Len":intrinsic=typedIRBitsIntrinsic{"bit_length",types.Uint}
+    case "Len8":intrinsic=typedIRBitsIntrinsic{"bit_length",types.Uint8}
+    case "Len16":intrinsic=typedIRBitsIntrinsic{"bit_length",types.Uint16}
+    case "Len32":intrinsic=typedIRBitsIntrinsic{"bit_length",types.Uint32}
+    case "Len64":intrinsic=typedIRBitsIntrinsic{"bit_length",types.Uint64}
     default:return typedIRBitsIntrinsic{},false,nil
     }
     sig,ok:=fn.Type().(*types.Signature)
@@ -165,9 +170,10 @@ func(q *typedIRBitsProvider) ownsStandardImport(source,dep *types.Package)bool{
     return q!=nil&&q.profile!=nil&&q.stock!=nil&&dep==q.stock&&q.owners[source]
 }
 
-// Both Rust primitives count within the *actual input type width* and
-// return u32. In Go both results are int, including the zero case for
-// TrailingZeros. Conversion is exact (all possible results are 0..64).
+// Rust's integer primitives count within the *actual input type width*
+// and return u32. Go Len is that width minus the leading-zero count,
+// including Len(0)==0. All Go results are int, and conversion is exact
+// because every possible result is in 0..64.
 func(q *typedIRBitsProvider) instruction(e irRustEmitter,i IRInstr)(string,bool,error){
     if q==nil||q.program!=e.p||q.stock==nil||e.fn==nil{return "",false,nil}
     obj:=q.symbol(i.Symbol)
@@ -193,7 +199,15 @@ func(q *typedIRBitsProvider) instruction(e irRustEmitter,i IRInstr)(string,bool,
         resultRust,err:=e.rustType(result);if err!=nil{return "",true,err}
         if resultRust!=fmt.Sprintf("i%d",q.program.IntBits){return "",true,irUnsupported(i.Span,"math/bits result Rust width differs from Go int")}
     }
-    expression:=fmt.Sprintf("(%s.%s() as i%d)",e.value(i.Inputs[0]),intrinsic.method,q.program.IntBits)
+    var expression string
+    if intrinsic.method=="bit_length"{
+        // The selected unsigned Rust type was checked against the
+        // actual Go width above. leading_zeros is exactly that width
+        // for zero, so the subtraction is total and cannot underflow.
+        expression=fmt.Sprintf("((%du32 - %s.leading_zeros()) as i%d)",width,e.value(i.Inputs[0]),q.program.IntBits)
+    }else{
+        expression=fmt.Sprintf("(%s.%s() as i%d)",e.value(i.Inputs[0]),intrinsic.method,q.program.IntBits)
+    }
     if len(i.Results)==0{return "let _ = "+expression+";\n",true,nil}
     return e.value(i.Results[0])+" = "+expression+";\n",true,nil
 }
