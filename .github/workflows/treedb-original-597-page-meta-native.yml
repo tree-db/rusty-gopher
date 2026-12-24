@@ -36,7 +36,7 @@ jobs:
             'f63b574638246bd2bf1286e52b453bbb435e3d27ceb6a12f0a44fff9afe535f5' scripts/verify/capture-treedb-page-library-selection.py \
             '4f14e94e4b396f34e5561dc83630078577770990c27020bdad26a196eb2fd8f1' scripts/verify/restore-treedb-page-retained-preseed.py \
             '8a136e1242d0c46100c61e699785630568f8e165a316ea825583a48aee224d64' scripts/verify/prepare-treedb-page-wire-input.py \
-            '681b068a5f0b1be0c7ccaaaf4474370010a2b338e61cd26cd50815373e4a59' internal/compiler/typed_ir_native_linked_init_elf.go \
+            '681b068a5f0b1be0c7ccaaaf4474370010a2b338e61cd26cd50815373e4e4a59' internal/compiler/typed_ir_native_linked_init_elf.go \
             'a61b78f2816a5e7e01554df47ab2a85a79f26cb7d8ef12a9652d581e5ecd88a4' testdata/typed_ir/treedb_page_wire_native/native-init-metadata/main.go | sha256sum --check --strict
       - name: Reuse exact prior source and authentic frozen original writer database artifacts
         shell: bash
