@@ -1,0 +1,97 @@
+{
+  "schema": "rg-independent-v4-frozen-authored/v1",
+  "issue": 802,
+  "selectedBeforeImplementation": "da458a6387d9a20b2c6aba2207c12d4e899ea3ffafe5c1b1055cc1af6070fa2c",
+  "baseline": "v4 core semantic extension; four presealed small compositions plus one separately presealed multi-package initialization command; every case counted with no source changes or posthoc pass-only selection.",
+  "cases": [
+    {
+      "group": "V4-authored",
+      "features": [
+        "slice.header",
+        "slice.shared-backing",
+        "append.in-capacity",
+        "append.growth",
+        "map.comma-ok",
+        "deterministic.map-reduction"
+      ],
+      "files": {
+        "gate.go": "package main\n\nfunc main() {\n\tboard := []int{5, 8, 13, 21}\n\ttile := board[1:3]\n\ttile[0] = 10\n\ttile = append(tile, 34)\n\tprintln(board[1])\n\tprintln(board[3])\n\tbeyond := append(tile, 55)\n\tbeyond[0] = 89\n\tprintln(board[1])\n\tmarks := map[string]int{\"tin\": 4, \"zinc\": 7, \"iron\": 0}\n\tval, ok := marks[\"iron\"]\n\tprintln(val)\n\tprintln(ok)\n\tval, ok = marks[\"sand\"]\n\tprintln(val)\n\tprintln(ok)\n\tcount := 0\n\tfor _, amount := range marks {\n\t\tcount += amount\n\t}\n\tprintln(count)\n}\n",
+        "go.mod": "module example.org/loft/p877\n\ngo 1.26.3\n"
+      },
+      "id": "rg-10",
+      "module": "example.org/loft/p877",
+      "profile": "go1.26.3-linux-amd64-v1-heap"
+    },
+    {
+      "group": "V4-authored",
+      "features": [
+        "struct.addressable-place",
+        "method.pointer-receiver",
+        "interface.dispatch",
+        "interface.nil-identity",
+        "closure.state"
+      ],
+      "files": {
+        "niche.go": "package main\n\ntype register struct {\n\tsent int\n}\ntype mover interface {\n\tadvance(int) int\n}\nfunc (r *register) advance(by int) int {\n\tr.sent += by\n\treturn r.sent\n}\nfunc send(v mover, n int) int {\n\treturn v.advance(n)\n}\nfunc main() {\n\tr := register{sent: 4}\n\tvar by mover = &r\n\tprintln(send(by, 9))\n\tprintln(send(by, 3))\n\tprintln(r.sent)\n\tvar empty mover\n\tprintln(empty == nil)\n}\n",
+        "go.mod": "module example.org/loft/p911\n\ngo 1.26.3\n"
+      },
+      "id": "rg-12",
+      "module": "example.org/loft/p911",
+      "profile": null
+    },
+    {
+      "group": "V4-authored",
+      "features": [
+        "generic.func",
+        "generic.receiver",
+        "type-instantiation",
+        "array.copy-vs-alias",
+        "typed-returns"
+      ],
+      "files": {
+        "dowel.go": "package main\n\ntype cell[T any] struct {\n\titem T\n}\n\nfunc (c *cell[T]) change(next T) T {\n\tprev := c.item\n\tc.item = next\n\treturn prev\n}\nfunc rotate695[T any](x [2]T) [2]T {\n\tx[0], x[1] = x[1], x[0]\n\treturn x\n}\n\nfunc main() {\n\ta := [2]int{45, 62}\n\tb := rotate695(a)\n\tpile := cell[int]{item: 9}\n\tprintln(a[0])\n\tprintln(pile.change(b[0]))\n\tprintln(pile.change(b[1]))\n}\n",
+        "go.mod": "module example.org/loft/p928\n\ngo 1.26.3\n"
+      },
+      "id": "rg-13",
+      "module": "example.org/loft/p928",
+      "profile": null
+    },
+    {
+      "group": "V4-authored",
+      "features": [
+        "provider.io.Reader",
+        "provider.canonical-error-identity",
+        "slice.byte-member",
+        "io.live-reads"
+      ],
+      "files": {
+        "aperture.go": "package main\n\nimport (\n\t\"io\"\n\t\"strings\"\n)\nfunc main() {\n\tr := strings.NewReader(\"tangoç\")\n\tbuf := make([]byte, 4)\n\tn, err := io.ReadFull(r, buf)\n\tprintln(n)\n\tprintln(err == nil)\n\tprintln(string(buf[:n]))\n\tn, err = io.ReadFull(r, buf)\n\tprintln(n)\n\tprintln(err == io.ErrUnexpectedEOF)\n\tprintln(string(buf[:n]))\n}\n",
+        "go.mod": "module example.org/loft/p962\n\ngo 1.26.3\n"
+      },
+      "id": "rg-15",
+      "module": "example.org/loft/p962",
+      "profile": null
+    },
+    {
+      "id": "rg-17",
+      "group": "V4-multipackage",
+      "features": [
+        "package-init.sorted-ready",
+        "package-init.checked-InitOrder",
+        "same-package-file-init-order",
+        "ordinary.output-bytes",
+        "physical-multi-package"
+      ],
+      "module": "example.org/countershade",
+      "files": {
+        "go.mod": "module example.org/countershade\n\ngo 1.26.3\n",
+        "main.go": "package main\n\nimport (\n    \"example.org/countershade/azimuth\"\n    \"example.org/countershade/breath\"\n)\n\nfunc main() {\n    println(azimuth.Total(), breath.Echo())\n}\n",
+        "azimuth/east.go": "package azimuth\n\nimport \"example.org/countershade/zenith\"\n\nvar first = wrap(after + zenith.Span())\n\nfunc wrap(n int) int {\n    print(\"wrap;\")\n    return n + 1\n}\nfunc init() { print(\"east;\") }\nfunc Total() int { return first + after }\n",
+        "azimuth/west.go": "package azimuth\n\nvar after = seed()\n\nfunc seed() int {\n    print(\"seed;\")\n    return 2\n}\nfunc init() { print(\"west;\") }\n",
+        "breath/size.go": "package breath\n\nvar size int\n\nfunc init() {\n    size = 3\n    print(\"breath;\")\n}\nfunc Echo() int { return size }\n",
+        "zenith/part.go": "package zenith\n\nvar base int\n\nfunc init() {\n    base = 5\n    print(\"zenith;\")\n}\nfunc Span() int { return base }\n"
+      },
+      "profile": null
+    }
+  ]
+}
