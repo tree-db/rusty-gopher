@@ -205,6 +205,24 @@ func typedIRMaintenanceStale(old,now typedIRManualContractRow)error{
 	return nil
 }
 
+// The fixed maintenance host is Linux. Hash the actually executing
+// compiler through its opened proc executable handle, not a pathname
+// that another build or rename might replace.
+func typedIRMaintenanceCompilerSHA()(string,error){
+	f,err:=os.Open("/proc/self/exe");if err!=nil{return "",fmt.Errorf("missing actual running maintenance compiler: %w",err)}
+	before,err:=f.Stat()
+	if err!=nil||!before.Mode().IsRegular(){_ = f.Close();return "",fmt.Errorf("missing actual regular running maintenance compiler")}
+	raw,readErr:=io.ReadAll(f)
+	after,statErr:=f.Stat()
+	closeErr:=f.Close()
+	if readErr!=nil||statErr!=nil||closeErr!=nil||!after.Mode().IsRegular()||
+		!os.SameFile(before,after)||before.Size()!=int64(len(raw))||after.Size()!=before.Size()||
+		!before.ModTime().Equal(after.ModTime())||len(raw)==0{
+		return "",fmt.Errorf("actual running maintenance compiler changed while read")
+	}
+	return typedIRManualDigest(raw),nil
+}
+
 func typedIRMaintenanceEntryPackage(p *IRProgram)(string,error){
 	if p==nil||p.Compiler==nil||p.Entry==0||int(p.Entry)>=len(p.Symbols)||len(p.TestRoots)!=0{return "",fmt.Errorf("maintenance requires an ordinary typed-ir command")}
 	source:=p.SourcePackage(p.Symbols[p.Entry].Package)
@@ -220,11 +238,8 @@ func prepareTypedIRManualMaintenance(p *IRProgram,opts typedIRMaintenanceOptions
 	if _,err=os.Lstat(dst);!os.IsNotExist(err){return nil,fmt.Errorf("maintenance output must be a new directory")}
 	if in(dst,p.Compiler.root)||in(p.Compiler.root,dst){return nil,fmt.Errorf("maintenance generated output must be separate from original source")}
 	source,err:=typedIRMaintenanceSourceSHA(p,modules);if err!=nil{return nil,err}
-	exe,err:=os.Executable();if err!=nil{return nil,err}
-	exe,err=filepath.EvalSymlinks(exe);if err!=nil{return nil,err}
-	info,err:=os.Lstat(exe);if err!=nil||!info.Mode().IsRegular(){return nil,fmt.Errorf("missing actual maintenance compiler identity")}
-	binary,err:=os.ReadFile(exe);if err!=nil{return nil,err}
-	t:=&typedIRManualMaintenanceTxn{p:p,modules:modules,opts:opts,out:dst,sourceSHA:source,compilerSHA:typedIRManualDigest(binary),entryPackage:entryPackage}
+	compilerSHA,err:=typedIRMaintenanceCompilerSHA();if err!=nil{return nil,err}
+	t:=&typedIRManualMaintenanceTxn{p:p,modules:modules,opts:opts,out:dst,sourceSHA:source,compilerSHA:compilerSHA,entryPackage:entryPackage}
 	if opts.Previous!=""{
 		t.previous,err=filepath.Abs(opts.Previous);if err!=nil{return nil,err}
 		if in(t.previous,dst)||in(dst,t.previous)||in(t.previous,p.Compiler.root)||in(p.Compiler.root,t.previous){return nil,fmt.Errorf("maintenance original source, output and previous generation must be disjoint")}
