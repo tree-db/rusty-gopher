@@ -1,0 +1,99 @@
+name: Exact locked SHA-256 Rust source custody for Meta conversion
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-meta-sha256-source-custody.yml'
+      - 'scripts/verify/prepare-treedb-meta-sha256-sources.py'
+      - 'scripts/verify/restore-treedb-meta-sha256-nine-sources.py'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: treedb-meta-sha256-source-custody
+  cancel-in-progress: false
+
+jobs:
+  sha256-sources:
+    name: Optional / exact SHA-256 sources and locked resolution metadata
+    if: ${{ github.head_ref == 'generic/treedb-meta-sha256-source-custody' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Authenticate exact reviewed source-only helpers and original Cargo donor
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' '447ee2276165c85b60a66fb79f0cd891a95570c089e30398c28de0634d69f10b' scripts/verify/prepare-treedb-meta-sha256-sources.py \
+            'b5dbd03ac548c9fd0108495323b80ed1cb2db163ed9ad5256522239fbf769c84' scripts/verify/restore-treedb-meta-sha256-nine-sources.py \
+            'c2e723e31cc98208224e49de8db9bc7734ba637681c0004762ec6f506576fd2d' internal/compiler/native_stock_sha256.go | sha256sum --strict --check
+      - name: Restore the nine prior actual authenticated sources without reacquisition
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          file="$tmp/prior-treedb-meta-sha256-nine.zip"
+          test ! -e "$file"
+          curl --fail --silent --show-error --proto '=https' --proto-redir '=https' \
+            --noproxy '*' --location --max-redirs 1 --retry 0 --max-time 180 --max-filesize 467059 \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' \
+            --header 'X-GitHub-Api-Version: 2022-11-28' \
+            --output "$file" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17790939706/zip"
+          test "$(wc -c < "$file")" = "467059"
+          printf '%s  %s\n' '501143163b5bf7a43ef0277cd2ba3bc0b9ab28e1c18f7f9b9c446c965dafa899' "$file" | sha256sum --check --strict
+          python3 -IB scripts/verify/restore-treedb-meta-sha256-nine-sources.py \
+            --artifact "$file" --out "$tmp/retained-sha-nine"
+      - name: Use only the normal pinned Rust toolchain for offline metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.93.1 --profile minimal --no-self-update
+          echo 'RUSTUP_TOOLCHAIN=1.93.1' >> "$GITHUB_ENV"
+      - name: Authenticate only the measured locked libc resolution input and offline target metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          proof="$tmp/treedb-meta-sha256-source-custody"
+          rust_bin="$(dirname "$(realpath "$(rustup which rustc)")")"
+          python3 -IB scripts/verify/prepare-treedb-meta-sha256-sources.py \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" \
+            --rust-bin "$rust_bin" \
+            --retained-archives "$tmp/retained-sha-nine/archives" \
+            --out "$proof"
+          test -f "$proof/SHA256-LOCKED-SOURCES.json"
+          test -f "$proof/SHA256-LOCKED-TARGET.json"
+      - name: Retain original nine source artifact and prior exact STOP
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: treedb-meta-sha256-prior-nine-source-custody
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/prior-treedb-meta-sha256-nine.zip
+            ${{ runner.temp }}/retained-sha-nine/*.json
+            ${{ runner.temp }}/retained-sha-nine/prior-cargo-metadata.stderr
+      - name: Retain actual source archives, vendor source and offline metadata or precise STOP
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: treedb-meta-sha256-locked-source-custody
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/treedb-meta-sha256-source-custody/*.json
+            ${{ runner.temp }}/treedb-meta-sha256-source-custody/archives/**
+            ${{ runner.temp }}/treedb-meta-sha256-source-custody/vendor/**
+            ${{ runner.temp }}/treedb-meta-sha256-source-custody/probe/**
+            ${{ runner.temp }}/treedb-meta-sha256-source-custody/cargo-home/config.toml
+            ${{ runner.temp }}/treedb-meta-sha256-source-custody/logs/**
