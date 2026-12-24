@@ -52,8 +52,10 @@ The command reports current manually owned and generated bodies and emits:
 - `go2rust-manual-adapters.json`: existing exact typed manual ABI receipt.
 - `go2rust-manual-maintenance.json`: stable original declaration IDs such as
   `go.func/v1:your.module/path#FoldSample`, actual checked deep signature
-  fingerprints, original declaration/body/file fingerprints, compiler and
-  selected source identity, and actual generated/manual body ownership.
+  fingerprints, original declaration/body/file fingerprints, compiler,
+  checked entry package and selected source identity, and actual generated/manual
+  body ownership. Previous generation comparison requires the same checked
+  entry package, even when another command shares its manual declarations.
   Stable contract rows cover the supported ordinary v1 ABI; other generated
   bodies are counted without claiming an adapter ABI.
 - `go2rust-generated-ownership.json`: complete generated file inventory and

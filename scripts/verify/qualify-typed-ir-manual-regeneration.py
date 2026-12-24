@@ -134,7 +134,7 @@ def checked_program(nd, out, raw, wanted_role, candidate, manifest_pin, compiler
             "missing actual original Go counterpart")
 
     doc = nd.object_json(nd.raw(out / MAINTENANCE))
-    keys = {"schema", "source_sha256", "compiler_sha256", "manual_manifest_sha256",
+    keys = {"schema", "entry_package", "source_sha256", "compiler_sha256", "manual_manifest_sha256",
             "candidate_id", "generated_bodies", "manual_bodies", "explicitly_promoted", "declarations"}
     if candidate:
         keys.update(("candidate_status", "candidate_original_rust", "candidate_original_rust_sha256"))
@@ -145,6 +145,7 @@ def checked_program(nd, out, raw, wanted_role, candidate, manifest_pin, compiler
     source_profile = {"Files": selected_go, "GoVersion": "go1.26.3",
                       "GoOS": "linux", "GoArch": "amd64", "GoFlags": "", "IntBits": 64}
     require(set(doc) == keys and doc["schema"] == "go2rust-manual-maintenance/v1"
+            and doc["entry_package"] == MODULE
             and doc["candidate_id"] == candidate
             and doc["manual_manifest_sha256"] == manifest_pin
             and doc["compiler_sha256"] == compiler_pin["sha256"]
@@ -166,7 +167,7 @@ def checked_program(nd, out, raw, wanted_role, candidate, manifest_pin, compiler
     found = [r for r in declarations if r["id"] == IDENTITY]
     require(len(found) == 1, "missing actual stable FoldSample declaration")
     fold = found[0]
-    require(fold["package"] == MODULE and fold["function"] == FUNCTION
+    require(fold["package"] == doc["entry_package"] == MODULE and fold["function"] == FUNCTION
             and fold["go_file"] == "score.go" and fold["go_sha256"] == sha(raw["score.go"])
             and fold["go_signature"] == SIGNATURE and fold["ownership"] == wanted_role
             and all(digest(fold[k]) for k in ("declaration_sha256", "body_sha256", "signature_sha256")),

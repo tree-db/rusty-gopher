@@ -31,6 +31,7 @@ type typedIRManualMaintenanceRow struct {
 }
 type typedIRManualMaintenanceReport struct {
 	Schema string `json:"schema"`
+	EntryPackage string `json:"entry_package"`
 	SourceSHA256 string `json:"source_sha256"`
 	CompilerSHA256 string `json:"compiler_sha256"`
 	ManualManifestSHA256 string `json:"manual_manifest_sha256"`
@@ -59,7 +60,7 @@ type typedIRManualMaintenanceTxn struct {
 	out, previous string
 	previousFiles map[string][]byte
 	prior *typedIRManualMaintenanceReport
-	sourceSHA, compilerSHA string
+	sourceSHA, compilerSHA, entryPackage string
 	original *typedIRManualPlan
 	manifestPath, manualSHA string
 	candidate *typedIRManualDecl
@@ -72,7 +73,7 @@ func typedIRMaintenanceDecode(raw []byte) (*typedIRManualMaintenanceReport,error
 	var r typedIRManualMaintenanceReport
 	d:=json.NewDecoder(bytes.NewReader(raw));d.DisallowUnknownFields()
 	if err:=d.Decode(&r);err!=nil{return nil,err}
-	if r.Schema!="go2rust-manual-maintenance/v1"||!typedIRManualCanonicalDigest(r.SourceSHA256)||
+	if r.Schema!="go2rust-manual-maintenance/v1"||r.EntryPackage==""||!typedIRManualCanonicalDigest(r.SourceSHA256)||
 		!typedIRManualCanonicalDigest(r.CompilerSHA256)||r.CandidateID!=""||r.CandidateStatus!=""||
 		r.CandidateOriginalRust!=""||r.CandidateOriginalRustSHA256!=""||
 		r.ManualManifestSHA256!=""&&!typedIRManualCanonicalDigest(r.ManualManifestSHA256)||
@@ -200,9 +201,16 @@ func typedIRMaintenanceStale(old,now typedIRManualContractRow)error{
 	return nil
 }
 
+func typedIRMaintenanceEntryPackage(p *IRProgram)(string,error){
+	if p==nil||p.Compiler==nil||p.Entry==0||int(p.Entry)>=len(p.Symbols)||len(p.TestRoots)!=0{return "",fmt.Errorf("maintenance requires an ordinary typed-ir command")}
+	source:=p.SourcePackage(p.Symbols[p.Entry].Package)
+	if source==nil||source.Type==nil||source.Type.Name()!="main"||source.Type.Path()==""{return "",fmt.Errorf("missing actual maintenance command owner")}
+	return source.Type.Path(),nil
+}
+
 func prepareTypedIRManualMaintenance(p *IRProgram,opts typedIRMaintenanceOptions,out string,modules *typedIRMaintenanceModuleSnapshot)(*typedIRManualMaintenanceTxn,error){
 	if !opts.Enabled{return nil,nil}
-	if p==nil||p.Compiler==nil||p.Entry==0||len(p.TestRoots)!=0{return nil,fmt.Errorf("maintenance requires an ordinary typed-ir command")}
+	entryPackage,err:=typedIRMaintenanceEntryPackage(p);if err!=nil{return nil,err}
 	dst,err:=filepath.Abs(out);if err!=nil{return nil,err}
 	parent,err:=filepath.EvalSymlinks(filepath.Dir(dst));if err!=nil||parent!=filepath.Dir(dst){return nil,fmt.Errorf("maintenance output parent must be canonical")}
 	if _,err=os.Lstat(dst);!os.IsNotExist(err){return nil,fmt.Errorf("maintenance output must be a new directory")}
@@ -212,12 +220,13 @@ func prepareTypedIRManualMaintenance(p *IRProgram,opts typedIRMaintenanceOptions
 	exe,err=filepath.EvalSymlinks(exe);if err!=nil{return nil,err}
 	info,err:=os.Lstat(exe);if err!=nil||!info.Mode().IsRegular(){return nil,fmt.Errorf("missing actual maintenance compiler identity")}
 	binary,err:=os.ReadFile(exe);if err!=nil{return nil,err}
-	t:=&typedIRManualMaintenanceTxn{p:p,modules:modules,opts:opts,out:dst,sourceSHA:source,compilerSHA:typedIRManualDigest(binary)}
+	t:=&typedIRManualMaintenanceTxn{p:p,modules:modules,opts:opts,out:dst,sourceSHA:source,compilerSHA:typedIRManualDigest(binary),entryPackage:entryPackage}
 	if opts.Previous!=""{
 		t.previous,err=filepath.Abs(opts.Previous);if err!=nil{return nil,err}
 		if in(t.previous,dst)||in(dst,t.previous)||in(t.previous,p.Compiler.root)||in(p.Compiler.root,t.previous){return nil,fmt.Errorf("maintenance original source, output and previous generation must be disjoint")}
 		t.previousFiles,err=typedIRProjectReadPrevious(t.previous);if err!=nil{return nil,err}
 		t.prior,err=typedIRMaintenanceDecode(t.previousFiles[typedIRManualMaintenancePath]);if err!=nil{return nil,err}
+		if t.prior.EntryPackage!=t.entryPackage{return nil,fmt.Errorf("previous maintenance command package changed")}
 		// Prior rows compare actual source, never grant a new owner.
 		for _,previous:=range t.prior.Declarations{
 			if previous.Ownership!="manual"{continue}
@@ -316,6 +325,8 @@ func typedIRMaintenanceWithoutCandidate(original *typedIRManualPlan,removed *typ
 }
 func(t *typedIRManualMaintenanceTxn) recheck()error{
 	if t==nil{return nil}
+	entry,err:=typedIRMaintenanceEntryPackage(t.p);if err!=nil{return err}
+	if entry!=t.entryPackage{return fmt.Errorf("maintenance command package changed during translation")}
 	sha,err:=typedIRMaintenanceSourceSHA(t.p,t.modules);if err!=nil{return err}
 	if sha!=t.sourceSHA{return fmt.Errorf("maintenance source changed during translation")}
 	if t.original==nil{return nil}
@@ -351,7 +362,7 @@ func(t *typedIRManualMaintenanceTxn) finish(b *typedIRInstanceBindings)(*typedIR
 	if t==nil{return nil,nil,nil}
 	if err:=t.recheck();err!=nil{return nil,nil,err}
 	p:=t.p;files:=p.Compiler.files
-	r:=&typedIRManualMaintenanceReport{Schema:"go2rust-manual-maintenance/v1",SourceSHA256:t.sourceSHA,
+	r:=&typedIRManualMaintenanceReport{Schema:"go2rust-manual-maintenance/v1",EntryPackage:t.entryPackage,SourceSHA256:t.sourceSHA,
 		CompilerSHA256:t.compilerSHA,ManualManifestSHA256:t.manualSHA,CandidateID:t.opts.Candidate,
 		Promoted:[]string{},Declarations:[]typedIRManualMaintenanceRow{}}
 	rows:=map[string]typedIRManualMaintenanceRow{}
