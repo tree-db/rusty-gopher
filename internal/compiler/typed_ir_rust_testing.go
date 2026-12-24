@@ -328,7 +328,11 @@ func (e irRustEmitter) testingInstruction(i IRInstr) (string, bool, error) {
 	case "Helper":
 		if one && void { return recv + ".helper(" + site + ");\n", true, nil }
 	case "Run":
-		if len(i.Inputs) != 3 {
+		sig, ok := fn.Type().(*types.Signature)
+		if !ok || sig.Variadic() || sig.Params().Len() != 2 || sig.Results().Len() != 1 ||
+			!types.Identical(sig.Params().At(0).Type(), types.Typ[types.String]) ||
+			!types.Identical(sig.Results().At(0).Type(), types.Typ[types.Bool]) ||
+			len(i.Inputs) != 3 {
 			break
 		}
 		nameType := e.testingValueType(i.Inputs[1])
@@ -336,15 +340,43 @@ func (e irRustEmitter) testingInstruction(i IRInstr) (string, bool, error) {
 			break
 		}
 		cbType := e.testingValueType(i.Inputs[2])
-		if cbType == nil { break }
-		cb, ok := cbType.Underlying().(*types.Signature)
-		if !ok || cb.Recv() != nil || cb.Variadic() || cb.Params().Len() != 1 ||
+		if cbType == nil || !types.Identical(cbType, sig.Params().At(1).Type()) { break }
+		// The actual formal and sampled callback types already agree.
+		// Normalize only retained receiver metadata from the signature
+		// interner, which Go's callable type identity deliberately ignores.
+		cb := typedIRSignatureWithoutReceiver(cbType.Underlying())
+		if cb == nil || cb.Variadic() || cb.Params().Len() != 1 ||
 			cb.Results().Len() != 0 || !testingActualHandle(e.p, cb.Params().At(0).Type()) {
 			break
 		}
 		call := fmt.Sprintf("%s.run(&(%s), { let __rg_callback = (%s).clone(); move |child| __rg_callback.call_or((child,), crate::go_callable::nil_call) })",
 			recv, e.value(i.Inputs[1]), e.value(i.Inputs[2]))
+		// A direct Go Run call is also a legal expression statement.
+		// Discard only its bool result, not the actual sampled child
+		// invocation or the test's state/report effects.
+		if void { return "let _ = " + call + ";\n", true, nil }
 		return bind(call, types.Typ[types.Bool])
+	case "Cleanup":
+		if len(i.Inputs) != 2 || !void || i.Callee != 0 || i.Closure != 0 {
+			break
+		}
+		// The selected actual stock method declares func(), and
+		// ordinary call lowering has already evaluated and converted
+		// its argument. Sample that Func descriptor, not a later
+		// read of the original Go variable or a rebuilt callback.
+		sig, ok := fn.Type().(*types.Signature)
+		callbackType := e.testingValueType(i.Inputs[1])
+		if !ok || sig.Variadic() || sig.Params().Len() != 1 || sig.Results().Len() != 0 ||
+			callbackType == nil || !types.Identical(callbackType, sig.Params().At(0).Type()) {
+			break
+		}
+		// As for Run, the sampled callable ABI is receiverless even if
+		// its canonical signature retained an unrelated method receiver.
+		cb := typedIRSignatureWithoutReceiver(callbackType.Underlying())
+		if cb == nil || cb.Variadic() || cb.Params().Len() != 0 || cb.Results().Len() != 0 {
+			break
+		}
+		return recv + ".cleanup((" + e.value(i.Inputs[1]) + ").clone());\n", true, nil
 	case "FailNow":
 		if one && void { return recv + ".fail_now();\n", true, nil }
 	case "SkipNow":

@@ -16,6 +16,7 @@ type typedIRInstanceBindings struct {
 	functions map[IRInstanceID]IRSymbolID
 	locals map[IRInstanceID]map[types.Object]IRSymbolID
 	closures map[IRClosureID]IRSymbolID
+	interfaceMethods []typedIRInterfaceMethodSymbol
 }
 func newTypedIRInstanceBindings(p *IRProgram,q *typedIRInstanceGraph)(*typedIRInstanceBindings,error) {
 	if p==nil || q==nil || len(p.Packages)==0 || len(p.Types)==0 || len(p.Symbols)==0 {
@@ -136,4 +137,52 @@ func(b *typedIRInstanceBindings) ClosureCaptures(id IRClosureID)([]IRSymbolID,er
 		out[i]=id
 	}
 	return out,nil
+}
+
+// Dynamic method symbols retain the canonical original method object
+// as provenance but intern the selected concrete method's receiver-free
+// signature. Never inject an abstract generic interface's template type
+// parameters into the concrete codegen table.
+type typedIRInterfaceMethodSymbol struct {
+	origin *types.Func
+	receiver types.Type
+	signature *types.Signature
+	symbol IRSymbolID
+}
+func(b *typedIRInstanceBindings) InterfaceMethodSymbol(ref typedIRCallableRef)(IRSymbolID,error) {
+	if b==nil||b.Program==nil||!ref.DynamicInterface||ref.Origin==nil||ref.Signature==nil||
+		!typedIRReceiverIsInterface(ref.DeclaredReceiver) {
+		return 0,fmt.Errorf("invalid checked dynamic method descriptor")
+	}
+	origin:=ref.Origin.Origin()
+	sel:=types.NewMethodSet(ref.DeclaredReceiver).Lookup(origin.Pkg(),origin.Name())
+	if sel==nil{return 0,fmt.Errorf("actual dynamic receiver does not contain selected method")}
+	obj,_:=sel.Obj().(*types.Func)
+	if obj==nil||obj.Origin()!=origin{return 0,fmt.Errorf("actual selected dynamic method identity differs from original")}
+	selected,_:=obj.Type().(*types.Signature)
+	if selected==nil||typedIRParamLen(selected.TypeParams())!=0{return 0,fmt.Errorf("dynamic method has no concrete selected signature")}
+	sig:=types.NewSignatureType(nil,nil,nil,selected.Params(),selected.Results(),selected.Variadic())
+	call:=ref.Signature
+	if ref.Kind==typedIRMethodExpression {
+		if call.Params().Len()==0||!types.Identical(call.Params().At(0).Type(),ref.ReceiverType){
+			return 0,fmt.Errorf("dynamic method expression lacks exact explicit receiver")
+		}
+		params:=make([]*types.Var,call.Params().Len()-1)
+		for i:=range params {params[i]=call.Params().At(i+1)}
+		call=types.NewSignatureType(nil,nil,nil,types.NewTuple(params...),call.Results(),call.Variadic())
+	} else if ref.Kind!=typedIRBoundMethod {
+		return 0,fmt.Errorf("invalid dynamic method callable kind")
+	}
+	if !types.Identical(call,sig){return 0,fmt.Errorf("actual dynamic method and source invocation signatures differ")}
+	for _,v:=range b.interfaceMethods {
+		if v.origin==origin&&types.Identical(v.receiver,ref.DeclaredReceiver)&&types.Identical(v.signature,sig){
+			return v.symbol,nil
+		}
+	}
+	pkg:=b.Program.packageIDs[origin.Pkg()]
+	id:=b.addSymbol(IRSymbol{Name:origin.Name(),Object:origin,Type:b.Program.TypeID(sig),
+		Package:pkg,Kind:IRSymbolFunc,Span:b.span(origin),External:origin.Pkg()!=nil&&pkg==0})
+	b.interfaceMethods=append(b.interfaceMethods,typedIRInterfaceMethodSymbol{origin:origin,
+		receiver:ref.DeclaredReceiver,signature:sig,symbol:id})
+	return id,nil
 }

@@ -138,6 +138,8 @@ struct State {
     skipped: bool,
     finished: bool,
     exit: Option<ExitKind>,
+    cleaning: bool,
+    cleanups: Vec<crate::go_callable::Func<(), ()>>,
     helpers: HashSet<u32>,
     logs: Vec<LogEntry>,
     children: Vec<T>,
@@ -172,6 +174,15 @@ impl ActiveTest {
                 .is_some_and(|state| Rc::ptr_eq(&state, test.state()))
         })
     }
+
+    fn contains(test: &T) -> bool {
+        // A synchronous child may register a cleanup with its actual
+        // parent handle, not just with the current innermost test.
+        ACTIVE.with(|active| {
+            active.borrow().iter().filter_map(Weak::upgrade)
+                .any(|state| Rc::ptr_eq(&state, test.state()))
+        })
+    }
 }
 
 impl Drop for ActiveTest {
@@ -180,6 +191,28 @@ impl Drop for ActiveTest {
             let state = active.borrow_mut().pop().expect("missing active Go test boundary");
             assert!(Weak::ptr_eq(&state, &self.0), "Go test boundary stack mismatch");
         });
+    }
+}
+
+// Mark the actual cleanup phase, including when a callback adds another
+// cleanup. The guard is dropped after all normal cleanup calls, or on a
+// foreign unsupported unwind. No State borrow is held across user code.
+struct ActiveCleanup(T);
+
+impl ActiveCleanup {
+    fn enter(test: &T) -> Self {
+        {
+            let mut state = test.state().borrow_mut();
+            assert!(!state.finished && !state.cleaning, "Go test cleanup entered twice or after completion");
+            state.cleaning = true;
+        }
+        Self(test.clone())
+    }
+}
+
+impl Drop for ActiveCleanup {
+    fn drop(&mut self) {
+        self.0.state().borrow_mut().cleaning = false;
     }
 }
 
@@ -218,6 +251,8 @@ impl T {
             skipped: false,
             finished: false,
             exit: None,
+            cleaning: false,
+            cleanups: Vec::new(),
             helpers: HashSet::new(),
             logs: Vec::new(),
             children: Vec::new(),
@@ -308,6 +343,7 @@ impl T {
         let (parent_name, names) = {
             let state = parent.borrow();
             assert!(!state.finished, "Go testing.T.Run after test completion");
+            assert!(!state.cleaning, "unsupported Go testing.T.Run during Cleanup");
             (state.name.clone(), state.names.clone())
         };
         let child_name = names.borrow_mut().unique_child(&parent_name, name);
@@ -319,6 +355,8 @@ impl T {
             skipped: false,
             finished: false,
             exit: None,
+            cleaning: false,
+            cleanups: Vec::new(),
             helpers: HashSet::new(),
             logs: Vec::new(),
             children: Vec::new(),
@@ -342,8 +380,23 @@ impl T {
         let active = ActiveTest::enter(self);
         self.record_event("run");
         let outcome = crate::typed_ir_goexit::catch_test(|| callback(self.clone()));
+        self.settle_control(outcome);
+        // Body function defers have already run when catch_test
+        // returns. In this synchronous harness every actual child Run
+        // is also complete. Keep the owning test active until all its
+        // separately registered cleanups have executed and logged.
+        self.run_cleanups();
         drop(active);
-        let requested_exit = self.state().borrow().exit;
+        let passed = self.finish();
+        self.record_event(if !passed { "fail" } else if self.skipped() { "skip" } else { "pass" });
+        passed
+    }
+
+    // A body or a cleanup callback is one actual owning synchronous
+    // invocation. Consume its own test-local exit receipt before the
+    // next cleanup; existing failed/skipped state is never cleared.
+    fn settle_control(&self, outcome: crate::typed_ir_goexit::TestExit<()>) {
+        let requested_exit = self.state().borrow_mut().exit.take();
         match outcome {
             crate::typed_ir_goexit::TestExit::Returned(()) => {
                 if requested_exit.is_some() {
@@ -357,9 +410,38 @@ impl T {
                 }
             }
         }
-        let passed = self.finish();
-        self.record_event(if !passed { "fail" } else if self.skipped() { "skip" } else { "pass" });
-        passed
+    }
+
+    // The compiler passes the already sampled Go func() value. Its
+    // shared captures remain live, but later reassignments of the
+    // variable used at the registration site cannot change this value.
+    pub fn cleanup(&self, callback: crate::go_callable::Func<(), ()>) {
+        assert!(ActiveTest::contains(self), "unsupported Cleanup on a test outside the actual active stack");
+        let mut state = self.state().borrow_mut();
+        assert!(!state.finished, "unsupported Go testing.Cleanup after test completion");
+        state.cleanups.push(callback);
+    }
+
+    fn run_cleanups(&self) {
+        let _cleaning = ActiveCleanup::enter(self);
+        loop {
+            // Remove exactly one action before invoking it. A callback
+            // can register additional actions (including with its parent
+            // handle) without borrowing the State during user code.
+            let next = { self.state().borrow_mut().cleanups.pop() };
+            let Some(callback) = next else { break; };
+            // Nil-function panic/recover is not a qualified Go runtime
+            // behavior. Keep an explicit unsupported failure at the
+            // actual invocation, never silently drop a nil callback.
+            assert!(!callback.is_nil(), "unsupported nil Go testing.Cleanup callback");
+            let outcome = crate::typed_ir_goexit::catch_test(|| {
+                callback.call_or((), crate::go_callable::nil_call)
+            });
+            // Only the existing private Goexit is caught. Foreign
+            // backend/implicit panic behavior remains unsupported and
+            // is never converted into a passing test or a fake report.
+            self.settle_control(outcome);
+        }
     }
 
     fn exit(&self, kind: ExitKind) -> ! {
@@ -406,6 +488,7 @@ impl T {
     pub fn finish(&self) -> bool {
         let mut state = self.state().borrow_mut();
         assert!(!state.finished, "Go test completed twice");
+        assert!(!state.cleaning && state.cleanups.is_empty(), "Go test finished before actual cleanup completion");
         state.finished = true;
         !state.failed
     }

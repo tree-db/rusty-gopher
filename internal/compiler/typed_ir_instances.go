@@ -41,7 +41,12 @@ type typedIRInstanceGraph struct {
 	refs map[IRInstanceID]map[ast.Expr]typedIRCallableRef
 	closures []*typedIRClosure
 	closureIDs map[IRInstanceID]map[*ast.FuncLit]IRClosureID
+	rangeIDs map[IRInstanceID]map[*ast.RangeStmt]IRClosureID
 	owners map[*types.Var]typedIRVariableOwner
+	// Actual raw local defined-type declarations in generic function
+	// bodies (including their nested literals). A concrete caller type
+	// is never owned by another instance merely because it is local.
+	templateLocalOwners map[*types.TypeName]*ast.FuncDecl
 	lexicalParent map[ast.Node]ast.Node
 	captured map[IRInstanceID]map[*types.Var]bool
 	expanded int
@@ -52,8 +57,9 @@ func buildTypedIRInstanceGraph(order []*Package,roots []typedIRRoot)(*typedIRIns
 		context:types.NewContext(),order:append([]*Package(nil),order...),
 		packages:map[*types.Package]*Package{},decls:map[*types.Func]typedIRDeclaration{},
 		byOrigin:map[*types.Func][]IRInstanceID{},initOwners:map[*types.Package]IRInstanceID{},
-		refs:map[IRInstanceID]map[ast.Expr]typedIRCallableRef{},closureIDs:map[IRInstanceID]map[*ast.FuncLit]IRClosureID{},
-		owners:map[*types.Var]typedIRVariableOwner{},lexicalParent:map[ast.Node]ast.Node{},
+		refs:map[IRInstanceID]map[ast.Expr]typedIRCallableRef{},closureIDs:map[IRInstanceID]map[*ast.FuncLit]IRClosureID{},rangeIDs:map[IRInstanceID]map[*ast.RangeStmt]IRClosureID{},
+		owners:map[*types.Var]typedIRVariableOwner{},templateLocalOwners:map[*types.TypeName]*ast.FuncDecl{},
+		lexicalParent:map[ast.Node]ast.Node{},
 		captured:map[IRInstanceID]map[*types.Var]bool{},
 	}
 	for _,p:=range q.order {
@@ -70,6 +76,7 @@ func buildTypedIRInstanceGraph(order []*Package,roots []typedIRRoot)(*typedIRIns
 				origin:=fn.Origin()
 				if _,exists:=q.decls[origin];exists {return nil,fmt.Errorf("instance graph: two declarations of %s",fn.FullName())}
 				q.decls[origin]=typedIRDeclaration{p,d}
+				if err:=q.collectTemplateLocalTypes(p,d,origin);err!=nil{return nil,err}
 			}
 			if err:=q.collectLexicalOwners(p,f);err!=nil{return nil,err}
 		}
@@ -79,7 +86,7 @@ func buildTypedIRInstanceGraph(order []*Package,roots []typedIRRoot)(*typedIRIns
 	// functions are ordinary roots even without a direct call site.
 	for _,p:=range q.order {
 		if len(p.Info.InitOrder)!=0 {
-			id:=q.add(&typedIRInstance{Package:p,InitOwner:true,sub:newTypedIRSubstitution(q.context,nil)})
+			id:=q.add(&typedIRInstance{Package:p,InitOwner:true,sub:q.substitution(nil,nil)})
 			q.initOwners[p.Type]=id
 		}
 		for _,f:=range p.Files {
@@ -96,6 +103,35 @@ func buildTypedIRInstanceGraph(order []*Package,roots []typedIRRoot)(*typedIRIns
 	}
 	if err:=q.expand();err!=nil {return nil,err}
 	return q,nil
+}
+
+// Collect nominal ownership from actual checker TypeSpec definitions,
+// not their spelling, scope level, source position or represented fields.
+// A function literal inside this body shares its enclosing generic
+// declaration's concrete instance. Aliases introduce no nominal name.
+func(q *typedIRInstanceGraph) collectTemplateLocalTypes(p *Package,d *ast.FuncDecl,fn *types.Func)error {
+	sig,_:=fn.Type().(*types.Signature)
+	if sig==nil{return fmt.Errorf("instance graph: missing declaration signature")}
+	if d.Body==nil||typedIRParamLen(sig.RecvTypeParams())+typedIRParamLen(sig.TypeParams())==0{return nil}
+	for n:=range ast.Preorder(d.Body){
+		spec,ok:=n.(*ast.TypeSpec);if !ok{continue}
+		// The blank identifier cannot own a referenced nominal identity.
+		if spec.Name.Name=="_"{continue}
+		obj,_:=p.Info.Defs[spec.Name].(*types.TypeName)
+		if obj==nil{return fmt.Errorf("instance graph: missing checked local type declaration")}
+		if obj.IsAlias(){continue}
+		named,ok:=obj.Type().(*types.Named)
+		if !ok||named.Obj()!=obj{return fmt.Errorf("instance graph: different checked local nominal declaration")}
+		if old:=q.templateLocalOwners[obj];old!=nil&&old!=d{return fmt.Errorf("instance graph: conflicting local nominal owners")}
+		q.templateLocalOwners[obj]=d
+	}
+	return nil
+}
+func(q *typedIRInstanceGraph) substitution(owner *ast.FuncDecl,bindings map[*types.TypeParam]types.Type)*typedIRSubstitution{
+	s:=newTypedIRSubstitution(q.context,bindings)
+	s.templateLocalOwners=q.templateLocalOwners
+	s.owner=owner
+	return s
 }
 
 // Concrete interface method implementations discovered from the same
@@ -136,6 +172,7 @@ func(q *typedIRInstanceGraph) add(x *typedIRInstance)IRInstanceID {
 	q.instances=append(q.instances,x)
 	q.refs[id]=map[ast.Expr]typedIRCallableRef{}
 	q.closureIDs[id]=map[*ast.FuncLit]IRClosureID{}
+	q.rangeIDs[id]=map[*ast.RangeStmt]IRClosureID{}
 	q.captured[id]=map[*types.Var]bool{}
 	return id
 }
@@ -183,7 +220,9 @@ func(q *typedIRInstanceGraph) intern(fn *types.Func,args []types.Type)(IRInstanc
 	}
 	bindings:=map[*types.TypeParam]types.Type{}
 	actual:=make([]types.Type,len(args))
-	plain:=newTypedIRSubstitution(q.context,nil)
+	// Actual arguments may contain concrete caller-owned local types,
+	// but never an unmaterialized template-local declaration.
+	plain:=q.substitution(nil,nil)
 	for i,t:=range args {
 		var err error
 		actual[i],err=plain.Type(t)
@@ -195,7 +234,8 @@ func(q *typedIRInstanceGraph) intern(fn *types.Func,args []types.Type)(IRInstanc
 	for _,id:=range q.byOrigin[origin] {
 		if typedIRSameArgs(q.Instance(id).Args,actual) {return id,nil}
 	}
-	sub:=newTypedIRSubstitution(q.context,bindings)
+	d,local:=q.decls[origin]
+	sub:=q.substitution(d.decl,bindings)
 	var concrete *types.Signature
 	if nr==0 && nf!=0 {
 		// Use the Go checker itself to instantiate and validate constraints;
@@ -208,7 +248,6 @@ func(q *typedIRInstanceGraph) intern(fn *types.Func,args []types.Type)(IRInstanc
 		if err!=nil {return 0,fmt.Errorf("instance graph: instantiate receiver %s: %w",origin.FullName(),err)}
 		concrete=t.(*types.Signature)
 	}
-	d,local:=q.decls[origin]
 	x:=&typedIRInstance{Origin:origin,Args:actual,Signature:concrete,Package:d.p,Decl:d.decl,
 		External:!local || d.decl.Body==nil,sub:sub}
 	if !local {x.Package=q.packages[origin.Pkg()]}
@@ -230,6 +269,8 @@ type typedIRSubstitution struct {
 	context *types.Context
 	bindings map[*types.TypeParam]types.Type
 	memo map[types.Type]types.Type
+	templateLocalOwners map[*types.TypeName]*ast.FuncDecl
+	owner *ast.FuncDecl // exact template declaration; memo belongs to one concrete instance
 }
 func newTypedIRSubstitution(ctx *types.Context,mapOf map[*types.TypeParam]types.Type)*typedIRSubstitution {
 	if ctx==nil {ctx=types.NewContext()}
@@ -238,8 +279,12 @@ func newTypedIRSubstitution(ctx *types.Context,mapOf map[*types.TypeParam]types.
 func(s *typedIRSubstitution) Type(t types.Type)(types.Type,error) {
 	if t==nil {return nil,fmt.Errorf("missing Go type")}
 	if x:=s.memo[t];x!=nil {return x,nil}
-	r,err:=s.substitute(types.Unalias(t))
-	if err==nil {s.memo[t]=r}
+	// An alias of an owned local nominal must reuse the same concrete
+	// placeholder/memo, including during recursive underlying expansion.
+	canonical:=types.Unalias(t)
+	if x:=s.memo[canonical];x!=nil{s.memo[t]=x;return x,nil}
+	r,err:=s.substitute(canonical)
+	if err==nil {s.memo[t]=r;s.memo[canonical]=r}
 	return r,err
 }
 func(s *typedIRSubstitution) varType(v *types.Var)(*types.Var,error) {
@@ -271,15 +316,18 @@ func(s *typedIRSubstitution) substitute(t types.Type)(types.Type,error) {
 		if v==nil {return nil,fmt.Errorf("unbound type parameter %s",x.Obj().Name())}
 		return v,nil
 	case *types.Named:
-		// A defined type declared within a generic function can mention
-		// that function's type parameters even when the named type has
-		// no TypeArgs of its own. Its nominal identity belongs to this
-		// actual function instance. A distinct instantiated local type
-		// must never retain a template type parameter or share a type
-		// descriptor merely because its source name/position matches.
-		obj:=x.Obj()
-		if len(s.bindings)!=0 && obj.Pkg()!=nil && obj.Parent()!=nil &&
-			obj.Parent()!=obj.Pkg().Scope() && typedIRParamLen(x.TypeParams())==0 {
+		// Only a raw local nominal physically declared by this generic
+		// template belongs to this substitution. Concrete caller-owned
+		// names (even non-package-scope ones), and another instance's
+		// already materialized names, retain their exact Go identity.
+		obj:=x.Origin().Obj()
+		if owner:=s.templateLocalOwners[obj];owner!=nil{
+			if s.owner!=owner||len(s.bindings)==0{
+				return nil,fmt.Errorf("unmaterialized foreign local nominal type %s",obj.Name())
+			}
+			if typedIRParamLen(x.TypeParams())!=0||len(typedIRCopyTypeArgs(x.TypeArgs()))!=0{
+				return nil,fmt.Errorf("generic local type with its own type parameters is not yet lowered: %s",obj.Name())
+			}
 			// Intern a fresh local nominal before substituting its
 			// underlying type, so recursive *Local fields retain
 			// exactly this same concrete identity.

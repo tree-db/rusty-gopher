@@ -40,7 +40,11 @@ rune range offsets.
 Reachable concrete generic instances and closures are discovered from
 typed Go objects and actual type arguments. A single callable ABI
 represents direct declarations, method values, function expressions
-and captures. The common interface carrier retains the nominal dynamic
+and captures. Generic caller-local named types preserve their actual
+checker identity when passed through another concrete instance; generic
+local declarations are instantiated under the owning function's identity.
+Concrete generic interface method symbols use the actual selected method
+set/signature. The common interface carrier retains the nominal dynamic
 type and checked declared method set; only demanded concrete method
 bodies become adapters. The stock adapter registry owns a limited canonical `fmt`, `errors` and
 `io` surface. Ordinary scalar Print/Println and constant validated
@@ -70,7 +74,9 @@ The command entry executes checked package initialization order and
 original init functions before main. The first shared memory ABI targets Go linux/amd64. The typed front end
 uses each actual checked source-file language version: Go 1.22 and later
 refresh the appropriate declaration loop cells, earlier Go versions reuse
-their original cell. The selected stock formatter and testing runtime use
+their original cell. Checked Go 1.21+ min/max sample the actual operands
+in their typed evaluation order and preserve the selected integer, byte
+string or floating-point semantics. The selected stock formatter and testing runtime use
 the pinned Go 1.26.3 toolchain and source semantics. Observable growing-append capacity
 requires the explicit existing pinned heap profile:
 
@@ -86,9 +92,13 @@ growing append operation is not silently lowered with an approximate
 Rust growth rule. Growing append has a pinned heap-capacity profile; implementation-specific
 capacity choices (such as string-to-slice conversion storage) are not a
 universal pinned-capacity promise. Generic library initialization wrappers,
-embedded data, foreign code, concurrency, range-over-function, full Go
-panic/recover, full standard library and full numeric formatting remain
-explicit limitations. Ordinary deferred calls capture actual evaluated
+embedded data, foreign code, concurrency, and full Go panic/recover,
+full standard library and full numeric formatting remain explicit
+limitations. Checked Go 1.23+ synchronous function ranges with zero,
+one or two yield values use an actual captured body callback, returning
+true to continue or false for a local break. Nonlocal return, goto,
+labeled control transfers and deferred or panic/recover control inside
+the range callback are not covered by this bounded rule. Ordinary deferred calls capture actual evaluated
 arguments/callable and run LIFO on normal return or the distinct testing
 Goexit control transfer; unnamed values are staged before LIFO and named
 slots read afterward. The current positive qualification scope
@@ -130,9 +140,13 @@ The generated sequential Cargo test target has `harness = false`,
 because the current single-thread Go runtime shares real package globals
 and initialization across the original root order. Actual `testing.T`
 state and synchronous Run callbacks share the common language/runtime
-representation; failures and skips use distinct Goexit with actual
-deferred LIFO, not fake successful return values. Full Go panic/recover
-semantics remain separate.
+representation; discarding Run's bool result still invokes and records the
+actual child. Ordinary test-local Cleanup callbacks are sampled at
+registration and run LIFO after the body/defers and synchronous children,
+including ordinary callbacks registered while cleaning up. Full Go
+panic/recover and unmodeled cleanup control (such as running a child
+during cleanup) remain outside this scope. Failures and skips retain
+existing distinct Goexit/deferred control, not fake success.
 
 The generic replay driver accepts `--tests unit`. It compares actual
 native Go ordered root/subtest run and completion events with the

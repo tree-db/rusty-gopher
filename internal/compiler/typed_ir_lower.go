@@ -27,6 +27,7 @@ type irASTLower struct {
     p *Package
     program *IRProgram
     binding *typedIRInstanceBindings
+    rangeCallback bool
     fn *IRFunction
     cur IRBlockID
     sig *types.Signature
@@ -66,15 +67,22 @@ func lowerIRFunctions(p *IRProgram,b *typedIRInstanceBindings)(err error){
         if source==nil||source.Info==nil{return fmt.Errorf("typed IR function lacks checked source")}
         var sig *types.Signature
         var origin ast.Node
+        var callback *typedIRClosure
         body:=f.Body
         if b!=nil{
             inst:=b.Graph.Instance(f.Instance)
             if inst==nil||inst.External||inst.Package!=source{return fmt.Errorf("concrete shell lost checked instance")}
             if f.Closure!=0{
                 c:=b.Graph.Closure(f.Closure)
-                if c==nil||c.Instance!=f.Instance||c.Package!=source||c.Literal==nil||
-                    (body!=nil&&body!=c.Literal.Body)||f.InitOwner{return fmt.Errorf("invalid checked closure shell")}
-                origin,body,sig=c.Literal,c.Literal.Body,c.Signature
+                if c==nil||c.Instance!=f.Instance||c.Package!=source||f.InitOwner||
+                    (c.Literal==nil)==(c.Range==nil){return fmt.Errorf("invalid checked closure shell")}
+                if c.Range!=nil{
+                    if body!=nil&&body!=c.Range.Body{return fmt.Errorf("different checked range body")}
+                    callback=c;origin,body,sig=c.Range,c.Range.Body,c.Signature
+                }else{
+                    if body!=nil&&body!=c.Literal.Body{return fmt.Errorf("different checked literal body")}
+                    origin,body,sig=c.Literal,c.Literal.Body,c.Signature
+                }
             }else if inst.InitOwner{
                 if !f.InitOwner||f.Decl!=nil||body!=nil||len(source.Info.InitOrder)==0{return fmt.Errorf("invalid checked initializer shell")}
                 sig,_=p.Types[f.Signature].Go.(*types.Signature)
@@ -94,7 +102,9 @@ func lowerIRFunctions(p *IRProgram,b *typedIRInstanceBindings)(err error){
         l:=&irASTLower{p:source,program:p,binding:b,fn:f,sig:sig,cur:f.Entry,local:make(map[IRSymbolID]bool),
             valueTypes:make(map[IRValueID]types.Type),placeTypes:make(map[IRPlaceID]types.Type),
             labels:make(map[*types.Label]IRBlockID)}
-        if f.InitOwner{l.packageInitializer()}else{l.body(origin,body)}
+        if f.InitOwner{l.packageInitializer()
+        }else if callback!=nil{l.rangeBody(callback)
+        }else{l.body(origin,body)}
     }
     return nil
 }
@@ -286,6 +296,7 @@ func(l *irASTLower) stmt(n ast.Stmt,label *types.Label){
     case *ast.ExprStmt:
         l.expr(x.X,0)
     case *ast.ReturnStmt:
+        if l.rangeCallback{l.bad(x,"range callback needs nonlocal return lowering")}
         l.ret(x)
     case *ast.IfStmt:
         l.stmt(x.Init,nil)
@@ -309,6 +320,7 @@ func(l *irASTLower) stmt(n ast.Stmt,label *types.Label){
     case *ast.BranchStmt:
         l.branchStmt(x)
     case *ast.DeferStmt:
+        if l.rangeCallback{l.bad(x,"range callback needs nonlocal defer lowering")}
         l.invoke(x.Call,0,IRDefer)
     case *ast.GoStmt:
         l.bad(x,"go call needs the IR concurrent invocation runtime")
@@ -466,6 +478,7 @@ func(l *irASTLower) withFrame(f irLowerFrame,work func()){
 }
 
 func(l *irASTLower) branchStmt(x *ast.BranchStmt){
+    if l.rangeCallback&&(x.Tok==token.GOTO||x.Label!=nil){l.bad(x,"range callback needs nonlocal label lowering")}
     var lab *types.Label
     if x.Label!=nil{lab,_=l.p.Info.Uses[x.Label].(*types.Label);if lab==nil{l.bad(x,"unbound branch label")}}
     var target IRBlockID
@@ -555,7 +568,8 @@ func(l *irASTLower) rangeStmt(x *ast.RangeStmt,label *types.Label){
     case *types.Chan:
         key=q.Elem()
     case *types.Signature:
-        l.bad(x,"function range needs the common yield/callback control runtime")
+        l.rangeFunction(x)
+        return
     default:l.bad(x,"unproved checked range source type")
     }
     if arity==2&&value==nil{l.bad(x,"range source cannot provide a second value")}
@@ -591,6 +605,52 @@ func(l *irASTLower) rangeStmt(x *ast.RangeStmt,label *types.Label){
     l.withFrame(irLowerFrame{label:label,exit:done,next:next},func(){l.stmts(x.Body.List)})
     l.jump(x,next);l.cur=done
 }
+// The iterator executes synchronously, yielding to the actual source
+// loop body as a checked synthetic callable. No eager collection occurs.
+func(l *irASTLower) rangeFunction(x *ast.RangeStmt){
+    if l.binding==nil{l.bad(x,"function range needs the common yield/callback control runtime")}
+    c:=l.binding.Graph.RangeClosure(l.fn.Instance,x)
+    if c==nil||c.Range!=x||c.Signature==nil||c.Package!=l.p{
+        l.bad(x,"missing checked synthetic range callback")
+    }
+    iterator:=l.single(x.X)
+    body:=l.closureValue(x,c)
+    l.emit(x,IRInstr{Op:IRRangeFuncCall,Inputs:[]IRValueID{iterator,body},Closure:c.ID,Instance:c.Instance})
+}
+
+func(l *irASTLower) rangeBody(c *typedIRClosure){
+    if c==nil||c.Range==nil||c.Range.Body==nil||c.Signature!=l.sig||
+        l.fn.Closure!=c.ID||l.fn.Instance!=c.Instance||l.fn.Body!=c.Range.Body||
+        l.sig.Results().Len()!=1||!types.Identical(l.sig.Results().At(0).Type(),types.Typ[types.Bool]){
+        l.bad(nil,"invalid checked synthetic range callback body")
+    }
+    x:=c.Range;l.rangeCallback=true
+    if err:=typedIRRangeFunctionVersion(l.p,x);err!=nil{l.bad(x,err.Error())}
+    if err:=typedIRRangeLocalControl(x);err!=nil{l.bad(x,err.Error())}
+    arity:=irRangeArity(x)
+    if arity>len(l.fn.Params)||len(l.fn.Params)!=l.sig.Params().Len(){l.bad(x,"checked yield arity differs from range destinations")}
+    values:=make([]IRValueID,arity)
+    for i:=range values{
+        t:=l.sig.Params().At(i).Type()
+        values[i]=l.load(x,l.variablePlace(l.fn.Params[i],t,x))
+    }
+    l.bindRangeValues(x,values)
+    stop,keep:=l.block(),l.block()
+    l.withFrame(irLowerFrame{exit:stop,next:keep},func(){l.stmts(x.Body.List)})
+    l.jump(x,keep)
+    l.cur=stop
+    v:=l.constValue(x,types.Typ[types.Bool],constant.MakeBool(false))
+    l.term(x,IRTerminator{Kind:IRReturn,Inputs:[]IRValueID{v}})
+    l.cur=keep
+    v=l.constValue(x,types.Typ[types.Bool],constant.MakeBool(true))
+    l.term(x,IRTerminator{Kind:IRReturn,Inputs:[]IRValueID{v}})
+    for i:=1;i<len(l.fn.Blocks);i++{
+        if l.fn.Blocks[i].Term.Kind==IRTermInvalid{
+            l.fn.Blocks[i].Term=IRTerminator{Kind:IRUnreachable,Span:l.span(x)}
+        }
+    }
+}
+
 func(l *irASTLower) constantArrayLength(x ast.Expr)bool{
     constantLength:=true
     ast.Inspect(x,func(n ast.Node)bool{
@@ -1120,6 +1180,7 @@ func(l *irASTLower) builtin(n *ast.CallExpr,b *types.Builtin,want int,op IROp)[]
     if b==nil||b!=types.Universe.Lookup(b.Name()){l.bad(n,"unproved builtin object")}
     spread:=n.Ellipsis.IsValid()
     if spread&&b.Name()!="append"{l.bad(n,"unproved builtin spread")}
+    if b.Name()=="min"||b.Name()=="max"{return l.minMaxBuiltin(n,b,want,op)}
     var args []IRValueID
     // make/new carry their checked result type, not a runtime evaluation
     // of the syntactic type operand. Their source argument order is kept.

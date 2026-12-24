@@ -159,6 +159,7 @@ const (
 	IRDelete
 	IRClear
 	IRIsNil // typed nil test; Token is EQL or NEQ
+	IRRangeFuncCall // sampled synchronous iterator plus actual synthetic yield body
 )
 type IRReceiverMode uint8
 const (

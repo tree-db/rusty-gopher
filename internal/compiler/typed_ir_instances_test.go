@@ -361,3 +361,98 @@ func main(){
 		if count!=2{t.Fatalf("%s expected two actual captures, got %d",version,count)}
 	}
 }
+
+// The actual concrete caller nominal survives another generic instance.
+// A local declaration physically in a generic body still belongs to that
+// body's concrete instance, even without a dependent underlying type.
+func TestTypedIRGenericCallerLocalNominalOwnership(t *testing.T) {
+	p:=typedIRInstanceTestPackage(t,`package main
+func Pass[T any](x T) T { return x }
+func Relay[T any](x T) T { return Pass(x) }
+func Make[T any]() any {
+	type Local struct { Next *Local }
+	type Alias = Local
+	return Relay(Alias{})
+}
+func main() {
+	type Caller int
+	_ = Relay(Caller(1))
+	_ = Relay([]Caller{2})
+	_ = Make[int]()
+	_ = Make[string]()
+}
+`)
+	mainFn:=typedIRNamedFunction(t,p,"main")
+	makeFn:=typedIRNamedFunction(t,p,"Make")
+	relayFn:=typedIRNamedFunction(t,p,"Relay")
+	passFn:=typedIRNamedFunction(t,p,"Pass")
+	q,err:=buildTypedIRInstanceGraph([]*Package{p},[]typedIRRoot{{Func:mainFn}})
+	if err!=nil {t.Fatal(err)}
+	local:=func(fn *types.Func)*types.Named {
+		t.Helper()
+		for n:=range ast.Preorder(q.decls[fn.Origin()].decl.Body) {
+			spec,ok:=n.(*ast.TypeSpec)
+			if !ok {continue}
+			obj,_:=p.Info.Defs[spec.Name].(*types.TypeName)
+			if obj==nil||obj.IsAlias(){continue}
+			named,_:=obj.Type().(*types.Named)
+			if named!=nil {return named}
+		}
+		t.Fatal("missing actual local named declaration")
+		return nil
+	}
+	caller:=local(mainFn)
+	mainInstance:=typedIRInstanceByArgs(t,q,mainFn)
+	original,err:=q.ActualType(mainInstance.ID,caller)
+	if err!=nil||!types.Identical(original,caller){t.Fatal("ordinary caller local lost original identity")}
+	template:=local(makeFn)
+	var alias types.Type
+	for n:=range ast.Preorder(q.decls[makeFn].decl.Body){
+		if spec,ok:=n.(*ast.TypeSpec);ok{
+			if obj,ok:=p.Info.Defs[spec.Name].(*types.TypeName);ok&&obj.IsAlias(){alias=obj.Type()}
+		}
+	}
+	if alias==nil {t.Fatal("missing actual local alias")}
+	args:=[]types.Type{caller,types.NewSlice(caller)}
+	var locals []types.Type
+	for _,kind:=range []types.BasicKind{types.Int,types.String} {
+		instance:=typedIRInstanceByArgs(t,q,makeFn,types.Typ[kind])
+		a,err:=q.ActualType(instance.ID,template)
+		if err!=nil{t.Fatal(err)}
+		again,err:=q.ActualType(instance.ID,template)
+		if err!=nil||a!=again {t.Fatal("same instance local nominal changed")}
+		aliased,err:=q.ActualType(instance.ID,alias)
+		if err!=nil||aliased!=a{t.Fatal("local alias did not reuse actual nominal")}
+		if leaked,err:=q.substitution(nil,nil).Type(template);err==nil||leaked!=nil{
+			t.Fatal("raw template-local nominal escaped as concrete actual type")
+		}
+		record,ok:=a.Underlying().(*types.Struct)
+		if !ok||record.NumFields()!=1{t.Fatal("unexpected concrete local type")}
+		ptr,ok:=record.Field(0).Type().(*types.Pointer)
+		if !ok||!types.Identical(ptr.Elem(),a){t.Fatal("recursive local link lost actual identity")}
+		locals=append(locals,a)
+		args=append(args,a)
+	}
+	if types.Identical(locals[0],locals[1]){t.Fatal("distinct generic local declarations were merged")}
+	for _,arg:=range args {
+		relay:=typedIRInstanceByArgs(t,q,relayFn,arg)
+		pass:=typedIRInstanceByArgs(t,q,passFn,arg)
+		for _,body:=range []*typedIRInstance{relay,pass} {
+			if !types.Identical(body.Signature.Params().At(0).Type(),arg)||
+				!types.Identical(body.Signature.Results().At(0).Type(),arg){
+				t.Fatal("concrete instance signature lost original actual nominal")
+			}
+		}
+		found:=false
+		for _,ref:=range q.refs[relay.ID] {
+			if ref.Kind!=typedIRDirectFunction||ref.Origin!=passFn||ref.Instance!=pass.ID {continue}
+			found=true
+			if ref.Signature==nil||
+				!types.Identical(ref.Signature.Params().At(0).Type(),arg)||
+				!types.Identical(ref.Signature.Results().At(0).Type(),arg){
+				t.Fatal("nested generic call fabricated a new nominal identity")
+			}
+		}
+		if !found{t.Fatal("missing actual nested generic callable")}
+	}
+}

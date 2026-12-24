@@ -303,6 +303,7 @@ func(e irRustEmitter) call(i IRInstr)(string,error){
 	if i.Symbol!=0&&s.Kind==IRSymbolBuiltin {
 		switch s.Name {
 		case "print","println":return e.printCall(i,s.Name=="println")
+		case "min","max":return e.minMaxCall(i)
 		case "len":
 			if len(i.Inputs)!=1||len(i.Results)!=1{return "",irUnsupported(i.Span,"invalid len call")}
 			t,_:=e.valueType(i.Inputs[0]);if !e.isString(t){return "",irUnsupported(i.Span,"len of this value needs generic memory")}

@@ -13,6 +13,15 @@ func(l *irASTLower) functionSymbol(id IRInstanceID,n ast.Node)IRSymbolID{
     }
     return symbol
 }
+func(l *irASTLower) interfaceMethodSymbol(ref typedIRCallableRef,n ast.Node)IRSymbolID{
+    if l.binding==nil{l.bad(n,"missing checked concrete interface method binding")}
+    symbol,err:=l.binding.InterfaceMethodSymbol(ref)
+    if err!=nil||symbol==0{
+        if err!=nil{l.bad(n,err.Error())}
+        l.bad(n,"missing checked concrete interface method symbol")
+    }
+    return symbol
+}
 func irCallableReceiverMode(mode typedIRReceiverMode)IRReceiverMode{
     switch mode{
     case typedIRCopyReceiver:return IRReceiverCopy
@@ -42,7 +51,7 @@ func(l *irASTLower) callableValue(n ast.Expr,ref typedIRCallableRef)IRValueID{
         var symbol IRSymbolID
         if ref.DynamicInterface{
             if ref.Origin==nil{l.bad(n,"missing checker interface method")}
-            symbol=l.program.SymbolID(ref.Origin)
+            symbol=l.interfaceMethodSymbol(ref,n)
         }else{symbol=l.functionSymbol(ref.Instance,n)}
         var inputs []IRValueID
         if ref.Kind==typedIRBoundMethod{inputs=append(inputs,l.selectedReceiver(n,ref))}
@@ -50,28 +59,33 @@ func(l *irASTLower) callableValue(n ast.Expr,ref typedIRCallableRef)IRValueID{
             Receiver:irCallableReceiverMode(ref.ReceiverMode),FieldPath:append([]int(nil),ref.ReceiverPath...)},ref.Signature)[0]
     case typedIRClosureValue:
         closure:=l.binding.Graph.Closure(ref.Closure)
-        if closure==nil||closure.Instance!=l.fn.Instance||closure.Package!=l.p||closure.Literal!=ast.Unparen(n){
-            l.bad(n,"different checked lexical closure")
-        }
-        symbol,err:=l.binding.ClosureSymbol(ref.Closure)
-        if err!=nil||symbol==0{l.bad(n,"missing concrete closure symbol")}
-        slots,err:=l.binding.ClosureCaptures(ref.Closure)
-        if err!=nil||len(slots)!=len(closure.Captures){l.bad(n,"different checked closure captures")}
-        var places []IRPlaceID
-        for _,slot:=range slots{
-            if slot==0||int(slot)>=len(l.program.Symbols){l.bad(n,"invalid capture symbol")}
-            typ:=l.program.Symbols[slot].Type
-            if typ==0||int(typ)>=len(l.program.Types)||l.program.Types[typ].Go==nil{l.bad(n,"invalid captured Go type")}
-            // Each captured variable denotes the original storage, not
-            // a snapshot of its current value. Backend closure cells and
-            // fresh iteration declaration cells use these same symbol IDs.
-            places=append(places,l.variablePlace(slot,l.program.Types[typ].Go,n))
-        }
-        return l.emit(n,IRInstr{Op:IRMakeClosure,Symbol:symbol,Closure:ref.Closure,
-            Instance:closure.Instance,Places:places},ref.Signature)[0]
+        if closure==nil||closure.Literal!=ast.Unparen(n){l.bad(n,"different checked literal closure")}
+        return l.closureValue(n,closure)
     default:l.bad(n,"indirect callable must lower its actual ordinary value")
     }
     return 0
+}
+
+// Both original literals and synthetic range callbacks capture actual
+// lexical storage; neither translates captures to copied current values.
+func(l *irASTLower) closureValue(n ast.Node,closure *typedIRClosure)IRValueID{
+    if closure==nil||closure.Instance!=l.fn.Instance||closure.Package!=l.p||closure.Signature==nil||
+        (closure.Literal==nil)==(closure.Range==nil){
+        l.bad(n,"different checked lexical closure")
+    }
+    if closure.Range!=nil&&closure.Range!=n{l.bad(n,"different checked range callback")}
+    symbol,err:=l.binding.ClosureSymbol(closure.ID)
+    if err!=nil||symbol==0{l.bad(n,"missing concrete closure symbol")}
+    slots,err:=l.binding.ClosureCaptures(closure.ID)
+    if err!=nil||len(slots)!=len(closure.Captures){l.bad(n,"different checked closure captures")}
+    var places []IRPlaceID
+    for _,slot:=range slots{
+        if slot==0||int(slot)>=len(l.program.Symbols){l.bad(n,"invalid capture symbol")}
+        typ:=l.program.Symbols[slot].Type
+        if typ==0||int(typ)>=len(l.program.Types)||l.program.Types[typ].Go==nil{l.bad(n,"invalid captured Go type")}
+        places=append(places,l.variablePlace(slot,l.program.Types[typ].Go,n))
+    }
+    return l.emit(n,IRInstr{Op:IRMakeClosure,Symbol:symbol,Closure:closure.ID,Instance:closure.Instance,Places:places},closure.Signature)[0]
 }
 
 // Traverse the actual checker-selected promoted path. A dereferenced
@@ -133,7 +147,7 @@ func(l *irASTLower) invokeResolved(n *ast.CallExpr,want int,op IROp,ref typedIRC
             // sampling the receiver and evaluating actual arguments.
             if ref.Origin==nil{l.bad(n,"missing interface method identity")}
             receiver=l.selectedReceiver(n,ref)
-            symbol=l.program.SymbolID(ref.Origin)
+            symbol=l.interfaceMethodSymbol(ref,n)
             op=IRCallInterface
             receiverMode=IRReceiverInterface
         }else if op==IRCall{
