@@ -17,6 +17,7 @@ on:
       - 'scripts/verify/verify-typed-ir-external-value.py'
       - 'scripts/verify/verify-typed-ir-manual-external-coexistence.py'
       - 'scripts/verify/verify-typed-ir-manual-coexistence-join.py'
+      - 'scripts/verify/verify-typed-ir-deferred-testing-log.py'
       - 'go.mod'
       - 'go.sum'
       - 'cli.go'
@@ -31,7 +32,7 @@ concurrency:
 jobs:
   generic:
     name: Optional / generic typed-IR ordinary commands and tests
-    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'generic/typed-ir-foundation' || github.head_ref == 'generic/typed-ir-semantics' || github.head_ref == 'generic/typed-ir-original-tests' || github.head_ref == 'generic/typed-ir-stock-providers' || github.head_ref == 'generic/typed-ir-language-dataflow' || github.head_ref == 'generic/typed-ir-stock-extensions' || github.head_ref == 'generic/typed-ir-language-control' || github.head_ref == 'generic/typed-ir-stock-io-varint' || github.head_ref == 'generic/typed-ir-callable-control' || github.head_ref == 'generic/typed-ir-memory-conversions' || github.head_ref == 'generic/typed-ir-interface-storage-aggregate-fmt' || github.head_ref == 'generic/typed-ir-sequential-atomics' || github.head_ref == 'generic/typed-ir-stock-numerror' || github.head_ref == 'generic/typed-ir-stock-order-startup' || github.head_ref == 'generic/typed-ir-deferred-mutations' || github.head_ref == 'generic/typed-ir-atomic-promoted-methodval' || github.head_ref == 'generic/typed-ir-builtin-tuple' || github.head_ref == 'generic/typed-ir-deferred-native-fmt' || github.head_ref == 'generic/typed-ir-stock-noop-positive-receipt' || github.head_ref == 'generic/typed-ir-native-factory-method-owner' || github.head_ref == 'generic/typed-ir-atomic-constrained-promotion' || github.head_ref == 'generic/typed-ir-rangefunc-return' || github.head_ref == 'generic/typed-ir-rangefunc-defer' || github.head_ref == 'generic/typed-ir-math-bits-len' || github.head_ref == 'generic/typed-ir-stock-push-sequences' || github.head_ref == 'generic/typed-ir-slices-sortfunc' || github.head_ref == 'generic/typed-ir-go-layout' || github.head_ref == 'generic/typed-ir-collect-capacity-blind' || github.head_ref == 'generic/typed-ir-range-result-families' || github.head_ref == 'generic/typed-ir-runtime-target' || github.head_ref == 'generic/typed-ir-format-callable-families' || github.head_ref == 'generic/typed-ir-manual-local-body' || github.head_ref == 'generic/typed-ir-nested-record-families' || github.head_ref == 'generic/typed-ir-manual-value-initializer' || github.head_ref == 'generic/typed-ir-staged-interface-families' || github.head_ref == 'generic/typed-ir-manual-unsafe-regions' || github.head_ref == 'generic/typed-ir-external-manual-dependencies' || github.head_ref == 'generic/typed-ir-external-value-capsule' || github.head_ref == 'generic/typed-ir-manual-external-coexistence' || github.head_ref == 'generic/typed-ir-lexical-control-deferred-printf') && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch' }}
+    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'generic/typed-ir-foundation' || github.head_ref == 'generic/typed-ir-semantics' || github.head_ref == 'generic/typed-ir-original-tests' || github.head_ref == 'generic/typed-ir-stock-providers' || github.head_ref == 'generic/typed-ir-language-dataflow' || github.head_ref == 'generic/typed-ir-stock-extensions' || github.head_ref == 'generic/typed-ir-language-control' || github.head_ref == 'generic/typed-ir-stock-io-varint' || github.head_ref == 'generic/typed-ir-callable-control' || github.head_ref == 'generic/typed-ir-memory-conversions' || github.head_ref == 'generic/typed-ir-interface-storage-aggregate-fmt' || github.head_ref == 'generic/typed-ir-sequential-atomics' || github.head_ref == 'generic/typed-ir-stock-numerror' || github.head_ref == 'generic/typed-ir-stock-order-startup' || github.head_ref == 'generic/typed-ir-deferred-mutations' || github.head_ref == 'generic/typed-ir-atomic-promoted-methodval' || github.head_ref == 'generic/typed-ir-builtin-tuple' || github.head_ref == 'generic/typed-ir-deferred-native-fmt' || github.head_ref == 'generic/typed-ir-stock-noop-positive-receipt' || github.head_ref == 'generic/typed-ir-native-factory-method-owner' || github.head_ref == 'generic/typed-ir-atomic-constrained-promotion' || github.head_ref == 'generic/typed-ir-rangefunc-return' || github.head_ref == 'generic/typed-ir-rangefunc-defer' || github.head_ref == 'generic/typed-ir-math-bits-len' || github.head_ref == 'generic/typed-ir-stock-push-sequences' || github.head_ref == 'generic/typed-ir-slices-sortfunc' || github.head_ref == 'generic/typed-ir-go-layout' || github.head_ref == 'generic/typed-ir-collect-capacity-blind' || github.head_ref == 'generic/typed-ir-range-result-families' || github.head_ref == 'generic/typed-ir-runtime-target' || github.head_ref == 'generic/typed-ir-format-callable-families' || github.head_ref == 'generic/typed-ir-manual-local-body' || github.head_ref == 'generic/typed-ir-nested-record-families' || github.head_ref == 'generic/typed-ir-manual-value-initializer' || github.head_ref == 'generic/typed-ir-staged-interface-families' || github.head_ref == 'generic/typed-ir-manual-unsafe-regions' || github.head_ref == 'generic/typed-ir-external-manual-dependencies' || github.head_ref == 'generic/typed-ir-external-value-capsule' || github.head_ref == 'generic/typed-ir-manual-external-coexistence' || github.head_ref == 'generic/typed-ir-lexical-control-deferred-printf' || github.head_ref == 'generic/typed-ir-deferred-testing-default-short') && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -73,7 +74,8 @@ jobs:
             'b8dd129eac59bfa44d5596d9b99b2bc16cfd951bed6347f2ec874f02b44d6a70' scripts/verify/verify-typed-ir-external.py \
             '9dd4d3997860002f658751d8274cebca334749f53c7105928374dc43b398f6bf' scripts/verify/verify-typed-ir-external-value.py \
             'bf1aa2f71a51d327d64ddec712d1bcaf283f5f07b2b06612710be4c460fd5bac' scripts/verify/verify-typed-ir-manual-external-coexistence.py \
-            '14902a674df50d6acbf98bfdca710a3f2fd1e79952fd68c9dfb88df56539e5b6' scripts/verify/verify-typed-ir-manual-coexistence-join.py | sha256sum --strict --check
+            '14902a674df50d6acbf98bfdca710a3f2fd1e79952fd68c9dfb88df56539e5b6' scripts/verify/verify-typed-ir-manual-coexistence-join.py \
+            '5f86b0ea53cab0acb37c82d1c5304d5ed22933179dd2ac156edc67051027780b' scripts/verify/verify-typed-ir-deferred-testing-log.py | sha256sum --strict --check
           cases="$RUNNER_TEMP/typed-ir-foundation-proof"
           mkdir -p "$cases"
           failed=0
@@ -359,6 +361,13 @@ jobs:
           run_case rangefunc-outer-switch testdata/typed_ir/rangefunc_outer_switch .
           run_case rangefunc-nested-labels testdata/typed_ir/rangefunc_nested_labels .
           run_case deferred-printf testdata/typed_ir/deferred_printf .
+          run_case testing-deferred-logging testdata/typed_ir/testing_deferred_logging . tests unit
+          if ! python3 -IB scripts/verify/verify-typed-ir-deferred-testing-log.py \
+            --proof "$cases/testing-deferred-logging" \
+            --source testdata/typed_ir/testing_deferred_logging; then
+            failed=1
+          fi
+          run_case testing-default-short testdata/typed_ir/testing_default_short . tests unit
           exit "$failed"
       - if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

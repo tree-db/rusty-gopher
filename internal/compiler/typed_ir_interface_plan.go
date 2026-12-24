@@ -97,7 +97,9 @@ type typedIRInterfacePlanner struct {
     errorfWraps map[typedIRFmtSite]int // -1 fresh text error; one actual wrap operand otherwise
     fmtNestedMethods map[IRTypeID]typedIRMethodID // actual selected static child callback only
     fmtNestedRoots map[IRTypeID]bool // actual proved ordinary aggregate formatting use
+    testingShort *typedIRTestingShortPlan // exact final default original Test profile
     deferredFmt map[typedIRDeferredFmtSite]*typedIRDeferredFmtReceipt
+    deferredTesting map[typedIRDeferredTestingSite]*typedIRDeferredTestingReceipt
 }
 
 func newTypedIRInterfacePlanner(p *IRProgram) *typedIRInterfacePlanner {

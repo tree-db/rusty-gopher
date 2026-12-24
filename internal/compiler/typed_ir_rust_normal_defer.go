@@ -76,7 +76,7 @@ func(e irRustEmitter) normalDeferredCall(i IRInstr)(string,error){
 			// receipt. The normalized call below is code generation,
 			// not an invocation at registration; it is placed inside
 			// the same move closure after its operands are captured.
-			if e.interfaces==nil||!e.interfaces.ownsDeferredFmt(e.fn,i){
+			if e.interfaces==nil||(!e.interfaces.ownsDeferredFmt(e.fn,i)&&!e.interfaces.ownsDeferredTesting(e.fn,i)){
 				return "",irUnsupported(i.Span,"deferred external call lacks its actual adapter")
 			}
 		}

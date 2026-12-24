@@ -50,9 +50,16 @@ func prepareTypedIRTestSelection(list []GoPackage,dir string)(*typedIRTestSelect
 		if base!=nil{return nil,fmt.Errorf("test selection has multiple ordinary matched packages")}
 		base=&list[i]
 	}
-	if base==nil||len(base.GoFiles)==0{return nil,fmt.Errorf("no matched ordinary package for Go test selection")}
+	if base==nil{return nil,fmt.Errorf("no matched ordinary package for Go test selection")}
 	q.base=base.ImportPath
 	if len(base.TestGoFiles)+len(base.XTestGoFiles)==0{return nil,fmt.Errorf("selected Go package has no original test source files")}
+	// A test-only package has real ordinary metadata but may have no
+	// production GoFiles. Its original same-package _test.go files
+	// belong to the actual augmented Go test variant, not to a fake
+	// production source package or the generated test-main.
+	if len(base.GoFiles)==0&&len(base.TestGoFiles)==0{
+		return nil,fmt.Errorf("test-only Go package requires original same-package test source")
+	}
 	sameFiles:=append(append([]string(nil),base.GoFiles...),base.TestGoFiles...)
 	var same,external string
 	for i:=range list{
@@ -70,6 +77,9 @@ func prepareTypedIRTestSelection(list []GoPackage,dir string)(*typedIRTestSelect
 	if same==""{
 		if len(base.TestGoFiles)!=0{return nil,fmt.Errorf("go list omitted the actual augmented same-package test source")}
 		same=q.base
+	}
+	if len(base.GoFiles)==0&&same!=q.base+" ["+q.base+".test]"{
+		return nil,fmt.Errorf("test-only Go package lacks the actual canonical augmented source owner")
 	}
 	q.roots=append(q.roots,same)
 	q.testFiles[same]=append([]string(nil),base.TestGoFiles...)
