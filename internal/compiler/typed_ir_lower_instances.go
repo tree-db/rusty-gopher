@@ -109,8 +109,25 @@ func(l *irASTLower) closureValue(n ast.Node,closure *typedIRClosure)IRValueID{
     if closure.Range!=nil&&closure.Range!=n{l.bad(n,"different checked range callback")}
     symbol,err:=l.binding.ClosureSymbol(closure.ID)
     if err!=nil||symbol==0{l.bad(n,"missing concrete closure symbol")}
+    sourceSlots,err:=l.binding.closureSourceCaptures(closure.ID)
+    if err!=nil||len(sourceSlots)!=len(closure.Captures){l.bad(n,"different checked source closure captures")}
     slots,err:=l.binding.ClosureCaptures(closure.ID)
-    if err!=nil||len(slots)!=len(closure.Captures){l.bad(n,"different checked closure captures")}
+    target:=l.program.Function(symbol)
+    if err!=nil||target==nil||l.binding.actualRangeReturnShell(closure)!=target||
+        !typedIRRangeReturnIDsSame(slots,target.Captures){
+        l.bad(n,"different checked closure capture shell")
+    }
+    // Retain the exact ordered original checker captures. Only a real
+    // synthetic range callback with an authenticated nonlocal return
+    // plan can append the private owner flag and original result slots.
+    expected:=append([]IRSymbolID(nil),sourceSlots...)
+    if plan:=l.binding.RangeReturnClosure(closure.ID);plan!=nil{
+        if closure.Range==nil{l.bad(n,"ordinary literal has hidden range-return captures")}
+        l.checkedRangeReturnPlan(n,plan)
+        expected=typedIRRangeReturnAppendMissing(expected,plan.Flag)
+        expected=typedIRRangeReturnAppendMissing(expected,plan.Results...)
+    }
+    if !typedIRRangeReturnIDsSame(expected,slots){l.bad(n,"different actual source/hidden closure capture order")}
     var places []IRPlaceID
     for _,slot:=range slots{
         if slot==0||int(slot)>=len(l.program.Symbols){l.bad(n,"invalid capture symbol")}

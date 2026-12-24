@@ -177,7 +177,12 @@ one or two yield values use an actual captured body callback, returning
 true to continue or false for a local break. Checked labels within the
 same lexical callback (including local goto and labeled loops/switch), and
 break/continue to its own range label, retain the actual local control
-frame. Cross-callback/nonlocal return or goto, labels outside the current
+frame. An ordinary early return inside a synchronous range callback
+stores the checked return values in the original lexical function's typed
+result slots and propagates a false continuation through the actual nested
+iterators. The owner returns only after the iterator calls finish, preserving
+ordinary iterator defers and the owner's named result cells through its own
+deferred epilogue. Cross-callback/nonlocal goto, labels outside the current
 frame, and deferred or panic/recover control inside the range callback
 are still unsupported. Ordinary deferred calls capture actual evaluated
 arguments/callable and run LIFO on normal return or the distinct testing

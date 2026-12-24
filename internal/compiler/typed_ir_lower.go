@@ -113,9 +113,26 @@ func lowerIRFunctions(p *IRProgram,b *typedIRInstanceBindings)(err error){
 func(l *irASTLower) body(origin ast.Node,body *ast.BlockStmt){
     sig:=l.sig
     if len(l.fn.Results)!=sig.Results().Len(){l.bad(origin,"result slots differ from checked signature")}
+    var rangeReturn *typedIRRangeReturnPlan
+    if l.binding!=nil{rangeReturn=l.binding.RangeReturnOwner(l.fn)}
+    if rangeReturn!=nil{
+        l.checkedRangeReturnPlan(origin,rangeReturn)
+        if rangeReturn.Owner!=l.fn||rangeReturn.Signature!=sig{
+            l.bad(origin,"range return differs from original function owner")
+        }
+    }
     for i:=0;i<sig.Results().Len();i++{
         v:=sig.Results().At(i);s:=l.fn.Results[i]
-        if v.Name()!=""{l.addLocal(s);l.declare(s,v.Type(),origin)}
+        // An anonymous result receives explicit private storage only
+        // when an actual range callback can return from this function.
+        // Named results continue to be the original live slots.
+        if v.Name()!=""||rangeReturn!=nil{l.addLocal(s);l.declare(s,v.Type(),origin)}
+    }
+    if rangeReturn!=nil{
+        // The binding already allocated this actual owner-local temp.
+        // One new cell per source invocation, never per yield callback.
+        l.local[rangeReturn.Flag]=true
+        l.declare(rangeReturn.Flag,types.Typ[types.Bool],origin)
     }
     ast.Inspect(body,func(n ast.Node)bool{
         if _,ok:=n.(*ast.FuncLit);ok{return false}
@@ -307,8 +324,7 @@ func(l *irASTLower) stmt(n ast.Stmt,label *types.Label){
     case *ast.ExprStmt:
         l.expr(x.X,0)
     case *ast.ReturnStmt:
-        if l.rangeCallback{l.bad(x,"range callback needs nonlocal return lowering")}
-        l.ret(x)
+        if l.rangeCallback{l.rangeNonlocalReturn(x)}else{l.ret(x)}
     case *ast.IfStmt:
         l.stmt(x.Init,nil)
         test:=l.single(x.Cond)
@@ -627,15 +643,126 @@ func(l *irASTLower) rangeStmt(x *ast.RangeStmt,label *types.Label){
 }
 // The iterator executes synchronously, yielding to the actual source
 // loop body as a checked synthetic callable. No eager collection occurs.
+// Verify the bound return receipt uses the original lexical function's
+// actual result slots and one shared private control cell. A synthetic
+// yield callback's own bool result is never an outer Go return value.
+func(l *irASTLower) checkedRangeReturnPlan(n ast.Node,plan *typedIRRangeReturnPlan)bool{
+    if plan==nil||l.binding==nil||plan.Owner==nil||plan.Signature==nil||
+        plan.Owner.Instance!=l.fn.Instance||plan.Owner.Package!=l.fn.Package||
+        l.program.Function(plan.Owner.Symbol)!=plan.Owner||plan.Owner.InitOwner||
+        len(plan.Results)!=len(plan.Owner.Results)||len(plan.Results)!=plan.Signature.Results().Len(){
+        l.bad(n,"missing actual lexical range-return owner")
+    }
+    has:=func(ids []IRSymbolID,id IRSymbolID)bool{
+        for _,x:=range ids{if x==id{return true}}
+        return false
+    }
+    slot:=func(id IRSymbolID,t types.Type){
+        if id==0||int(id)>=len(l.program.Symbols){l.bad(n,"missing actual range-return slot")}
+        s:=l.program.Symbols[id]
+        if s.Global||s.Kind!=IRSymbolVar||s.Package!=plan.Owner.Package||
+            s.Type==0||int(s.Type)>=len(l.program.Types)||l.program.Types[s.Type].Go==nil||
+            !types.Identical(l.program.Types[s.Type].Go,l.actual(t,n))||
+            !has(plan.Owner.CapturedCells,id){
+            l.bad(n,"range-return slot differs from original typed storage")
+        }
+        if l.fn!=plan.Owner&&!has(l.fn.Captures,id){
+            l.bad(n,"range callback lacks the same captured return slot")
+        }
+    }
+    if l.fn==plan.Owner{
+        if l.rangeCallback||l.binding.RangeReturnOwner(l.fn)!=plan{
+            l.bad(n,"different checked range-return source owner")
+        }
+    }else if !l.rangeCallback||l.binding.RangeReturnClosure(l.fn.Closure)!=plan{
+        l.bad(n,"range-return propagation crossed a different lexical function")
+    }
+    if !has(plan.Owner.Locals,plan.Flag){l.bad(n,"range-return control flag is not owner-local")}
+    slot(plan.Flag,types.Typ[types.Bool])
+    named:=len(plan.Results)!=0
+    anyNamed:=false
+    for i,id:=range plan.Results{
+        result:=plan.Signature.Results().At(i)
+        if id!=plan.Owner.Results[i]||id==plan.Flag{
+            l.bad(n,"range-return result differs from original function result")
+        }
+        slot(id,result.Type())
+        hasName:=result.Name()!=""
+        named=named&&hasName
+        anyNamed=anyNamed||hasName
+    }
+    if anyNamed&&!named{l.bad(n,"invalid mixed range-return result signature")}
+    return named
+}
+
+func(l *irASTLower) rangeNonlocalReturn(r *ast.ReturnStmt){
+    if l.binding==nil||!l.binding.RangeReturnStatement(l.fn.Closure,r){
+        l.bad(r,"range callback lacks the checked nonlocal return")
+    }
+    plan:=l.binding.RangeReturnClosure(l.fn.Closure)
+    named:=l.checkedRangeReturnPlan(r,plan)
+    if len(r.Results)==0{
+        if len(plan.Results)!=0&&!named{l.bad(r,"bare range return without named results")}
+    }else{
+        targets:=make([]types.Type,len(plan.Results))
+        for i:=range targets{targets[i]=plan.Signature.Results().At(i).Type()}
+        values:=l.exprList(r.Results,len(targets),targets)
+        for i,v:=range values{values[i]=l.coerce(r,v,targets[i])}
+        // All original results are evaluated and converted before
+        // writing the original enclosing function's result cells.
+        for i,v:=range values{
+            l.store(r,l.variablePlace(plan.Results[i],targets[i],r),v)
+        }
+    }
+    l.store(r,l.variablePlace(plan.Flag,types.Typ[types.Bool],r),
+        l.constValue(r,types.Typ[types.Bool],constant.MakeBool(true)))
+    l.rangeReturnFalse(r)
+}
+
+func(l *irASTLower) rangeReturnFalse(n ast.Node){
+    if !l.rangeCallback||l.sig.Results().Len()!=1||
+        !types.Identical(l.sig.Results().At(0).Type(),types.Typ[types.Bool]){
+        l.bad(n,"range return needs its own actual bool continuation")
+    }
+    v:=l.constValue(n,types.Typ[types.Bool],constant.MakeBool(false))
+    l.term(n,IRTerminator{Kind:IRReturn,Inputs:[]IRValueID{v}})
+}
+
 func(l *irASTLower) rangeFunction(x *ast.RangeStmt){
     if l.binding==nil{l.bad(x,"function range needs the common yield/callback control runtime")}
     c:=l.binding.Graph.RangeClosure(l.fn.Instance,x)
     if c==nil||c.Range!=x||c.Signature==nil||c.Package!=l.p{
         l.bad(x,"missing checked synthetic range callback")
     }
+    plan:=l.binding.RangeReturnClosure(c.ID)
+    named:=false
+    if plan!=nil{named=l.checkedRangeReturnPlan(x,plan)}
     iterator:=l.single(x.X)
     body:=l.closureValue(x,c)
     l.emit(x,IRInstr{Op:IRRangeFuncCall,Inputs:[]IRValueID{iterator,body},Closure:c.ID,Instance:c.Instance})
+    if plan==nil{return}
+    // The iterator has returned normally, including its own deferred
+    // cleanup. Only now may a pending nonlocal return propagate through
+    // another synchronous yield frame, or leave the original function.
+    pending:=l.load(x,l.variablePlace(plan.Flag,types.Typ[types.Bool],x))
+    leave,next:=l.block(),l.block()
+    l.branch(x,pending,leave,next)
+    l.cur=leave
+    if l.rangeCallback{
+        l.rangeReturnFalse(x)
+    }else if named{
+        // Keep the same live named result cells through the outer LIFO
+        // epilogue; no premature copy before the source function exits.
+        l.term(x,IRTerminator{Kind:IRReturn,UseResultSlots:true})
+    }else{
+        values:=make([]IRValueID,len(plan.Results))
+        for i,id:=range plan.Results{
+            t:=plan.Signature.Results().At(i).Type()
+            values[i]=l.load(x,l.variablePlace(id,t,x))
+        }
+        l.term(x,IRTerminator{Kind:IRReturn,Inputs:values})
+    }
+    l.cur=next
 }
 
 func(l *irASTLower) rangeBody(c *typedIRClosure){
