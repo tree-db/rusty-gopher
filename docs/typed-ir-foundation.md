@@ -28,8 +28,13 @@ Go arrays and records copy values; slice and map descriptors retain
 shared backing; pointers carry stable projected-place identity. It
 uses actual Go operation types for aggregate construction, map access,
 ranges, slice views, copy and comparisons, rather than searching for
-specific source spellings. Go 1.26 value-initializing new(expr) is explicitly
-unsupported; the type operand form new(T) retains zero initialization. Raw Go strings stay byte-preserving, including
+specific source spellings. Go 1.26 value-initializing new(expr) samples the
+checked initializer once and gives it a fresh typed place; new(T) retains
+zero initialization. Contextual named booleans retain the checked type in
+nil comparisons and map/assertion comma-ok results. Assignable comparable
+array and record values use checked element/field equality, and effect-only
+copy preserves actual writes without manufacturing a returned count.
+Raw Go strings stay byte-preserving, including
 rune range offsets.
 
 Reachable concrete generic instances and closures are discovered from
@@ -45,9 +50,18 @@ Printf count/error results are still explicit limitations. An implicit
 Error or String method must be a proved total direct callback: a checked
 constant string return or the exact underlying-string receiver conversion
 with actual receiver custody. Promoted methods and callbacks that would
-require Go fmt's panic recovery remain unsupported. An external import
+require Go fmt's panic recovery remain unsupported. A direct ordinary
+concrete call can now contribute its checked normal interface-result family
+by actual result ordinal and sampled formal inputs. Only proved private
+nonescaping symbol flow, ordinary boxes and the existing admitted native
+error families participate. Aggregate, collection, addressed/captured,
+unknown indirect, and unmodeled result/effect sources still refuse at the
+formatter boundary rather than guess a dynamic family. An external import
 without an actual covered provider still refuses; no arbitrary standard
-library initialization is omitted.
+library initialization is omitted. The limited canonical stock providers
+also cover certified binary endian value methods, integer math/bits counts,
+generic slices.Equal/EqualFunc, and the selected strings.Reader operations.
+This is not whole standard-library support.
 
 The command entry executes checked package initialization order and
 original init functions before main. The first shared memory ABI targets Go linux/amd64. The typed front end

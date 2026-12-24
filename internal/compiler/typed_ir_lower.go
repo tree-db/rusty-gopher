@@ -842,6 +842,36 @@ func(l *irASTLower) single(n ast.Expr)IRValueID{
     if len(values)!=1{l.bad(n,"expression does not have one checked value")}
     return values[0]
 }
+// A language-level comparison yields an untyped boolean and may
+// acquire a named boolean type from its checked assignment context.
+// Preserve that actual result instead of inventing a typed built-in bool.
+func(l *irASTLower) checkedBoolean(n ast.Node,t types.Type)types.Type{
+    t=l.actual(t,n)
+    if t==nil{l.bad(n,"checked boolean result lacks Go type")}
+    basic,ok:=t.Underlying().(*types.Basic)
+    if !ok||basic.Info()&types.IsBoolean==0{l.bad(n,"checked result is not a Go boolean")}
+    return t
+}
+
+// go/types records comma-ok assignment as a tuple after materializing
+// each original result's actual contextual type. The first value remains
+// the map element or asserted type; the second can be a named boolean.
+// Keep both values in one producer, without a second lookup/assertion or
+// an implicit conversion from an already typed built-in bool.
+func(l *irASTLower) commaOKTypes(n ast.Expr,nativeValue types.Type)(types.Type,types.Type){
+    tv,known:=l.p.Info.Types[ast.Unparen(n)]
+    tuple,ok:=l.goType(n).(*types.Tuple)
+    if !known||!tv.HasOk()||!ok||tuple.Len()!=2{
+        l.bad(n,"comma-ok expression lacks its checked result tuple")
+    }
+    value:=tuple.At(0).Type()
+    result:=l.checkedBoolean(n,tuple.At(1).Type())
+    if !types.Identical(value,l.actual(nativeValue,n))||irIsUntyped(result){
+        l.bad(n,"comma-ok result differs from the checked value and boolean types")
+    }
+    return value,result
+}
+
 func(l *irASTLower) resultTypes(n ast.Expr)[]types.Type{
     t:=l.goType(n)
     if t==nil{return nil}
@@ -883,8 +913,8 @@ func(l *irASTLower) expr(n ast.Expr,want int)[]IRValueID{
     case *ast.BinaryExpr:
         if x.Op==token.LAND||x.Op==token.LOR{return []IRValueID{l.shortCircuit(x)}}
         if x.Op==token.EQL||x.Op==token.NEQ{
-            if l.nilLiteral(x.X){return l.emit(x,IRInstr{Op:IRIsNil,Token:x.Op,Inputs:[]IRValueID{l.single(x.Y)}},types.Typ[types.Bool])}
-            if l.nilLiteral(x.Y){return l.emit(x,IRInstr{Op:IRIsNil,Token:x.Op,Inputs:[]IRValueID{l.single(x.X)}},types.Typ[types.Bool])}
+            if l.nilLiteral(x.X){return l.emit(x,IRInstr{Op:IRIsNil,Token:x.Op,Inputs:[]IRValueID{l.single(x.Y)}},l.checkedBoolean(x,l.goType(x)))}
+            if l.nilLiteral(x.Y){return l.emit(x,IRInstr{Op:IRIsNil,Token:x.Op,Inputs:[]IRValueID{l.single(x.X)}},l.checkedBoolean(x,l.goType(x)))}
         }
         a:=l.single(x.X);b:=l.single(x.Y)
         a,b=l.contextualBinary(x,a,b)
@@ -933,7 +963,10 @@ func(l *irASTLower) expr(n ast.Expr,want int)[]IRValueID{
         }
         p:=l.place(x)
         if _,ok:=l.goType(x.X).Underlying().(*types.Map);ok{
-            if want==2{return l.emit(x,IRInstr{Op:IRMapLookup,Places:[]IRPlaceID{p}},l.placeTypes[p],types.Typ[types.Bool])}
+            if want==2{
+                value,ok:=l.commaOKTypes(x,l.placeTypes[p])
+                return l.emit(x,IRInstr{Op:IRMapLookup,Places:[]IRPlaceID{p}},value,ok)
+            }
             return l.emit(x,IRInstr{Op:IRMapLookup,Places:[]IRPlaceID{p}},l.placeTypes[p])
         }
         return []IRValueID{l.load(x,p)}
@@ -951,7 +984,10 @@ func(l *irASTLower) expr(n ast.Expr,want int)[]IRValueID{
     case *ast.TypeAssertExpr:
         if x.Type==nil{l.bad(x,"type-switch assertion is not a standalone value")}
         t:=l.goType(x.Type);v:=l.single(x.X)
-        if want==2{return l.emit(x,IRInstr{Op:IRTypeAssert,Inputs:[]IRValueID{v},Type:l.typeID(t,x)},t,types.Typ[types.Bool])}
+        if want==2{
+            value,ok:=l.commaOKTypes(x,t)
+            return l.emit(x,IRInstr{Op:IRTypeAssert,Inputs:[]IRValueID{v},Type:l.typeID(t,x)},value,ok)
+        }
         return l.emit(x,IRInstr{Op:IRTypeAssert,Inputs:[]IRValueID{v}},t)
     case *ast.FuncLit:
         l.bad(x,"function literal needs the common closure/capture descriptor")
@@ -1090,13 +1126,32 @@ func(l *irASTLower) builtin(n *ast.CallExpr,b *types.Builtin,want int,op IROp)[]
     first:=0
     if b.Name()=="make"||b.Name()=="new"{first=1}
     if len(n.Args)<first{l.bad(n,"builtin type operand missing")}
-    // Go 1.26 new can also take a value expression; that form must
-    // evaluate the initializer and allocate the initialized value.
-    // The current IRNew only implements the type/zero-value form.
+    // Go 1.26 new(T) has no evaluated operand; new(expr) evaluates
+    // one initializer and allocates fresh storage for a copy of that
+    // value. The Go checker is authoritative for type vs value, default
+    // types for untyped constants, and the effective language version.
     if b.Name()=="new"{
         if len(n.Args)!=1{l.bad(n,"new requires one checked operand")}
-        if !l.p.Info.Types[ast.Unparen(n.Args[0])].IsType(){
-            l.bad(n.Args[0],"new with a value initializer is not yet lowered")
+        arg:=ast.Unparen(n.Args[0])
+        tv,known:=l.p.Info.Types[arg]
+        if !known||tv.Type==nil{l.bad(arg,"new operand lacks checked Go type")}
+        if !tv.IsType(){
+            if !tv.IsValue(){l.bad(arg,"new initializer lacks one checked value")}
+            result:=l.goType(n)
+            if result==nil{l.bad(n,"new lacks checked pointer result")}
+            pointer,ok:=result.Underlying().(*types.Pointer)
+            if !ok{l.bad(n,"new result is not a checked Go pointer")}
+            target:=pointer.Elem()
+            checked:=l.actual(tv.Type,arg)
+            if irIsUntyped(checked){checked=types.Default(checked)}
+            if checked==nil||!types.Identical(checked,target){
+                l.bad(arg,"new initializer differs from checked pointee type")
+            }
+            // Sample the initializer exactly once, before IRNew. All
+            // ordinary assignment conversions finish on the actual
+            // value without re-evaluating a closure, call or selector.
+            value:=l.coerce(arg,l.contextualValue(arg,target),target)
+            args=append(args,value)
         }
     }
     for i,a:=range n.Args[first:]{

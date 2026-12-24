@@ -411,12 +411,23 @@ func (e irRustEmitter) memoryOpExpr(i IRInstr) (string, bool, error) {
 		return "(" + e.value(i.Inputs[0]) + ")." + method + "()", true, nil
 	case IRNew:
 		x, ok := e.memoryShape(i.Type)
-		if !ok || x.Kind != IRTypePointer || len(i.Inputs) != 0 {
+		if !ok || x.Kind != IRTypePointer || len(i.Inputs) > 1 || len(i.Places) != 0 {
 			return "", true, fmt.Errorf("typed memory: invalid typed new result")
 		}
 		ty, err := e.rustType(x.Elem)
 		if err != nil {
 			return "", true, err
+		}
+		if len(i.Inputs) == 1 {
+			input, ok := e.memoryValueType(i.Inputs[0])
+			if !ok || input != x.Elem {
+				return "", true, fmt.Errorf("typed memory: new initializer differs from checked pointee type")
+			}
+			// Clone is the existing Go value-copy operation: arrays and
+			// records copy their values, slices/maps/functions/pointers
+			// copy their descriptor. Allocate a distinct Place each time
+			// the original Go new expression executes.
+			return "crate::go_memory::Ptr::new((" + e.value(i.Inputs[0]) + ").clone())", true, nil
 		}
 		return "crate::go_memory::Ptr::new(<" + ty + ">::default())", true, nil
 	case IRMake:
@@ -885,11 +896,20 @@ func (e irRustEmitter) memoryInstruction(i IRInstr) (string, bool, error) {
 		t, ok := e.memoryValueType(i.Inputs[0])
 		other, ok2 := e.memoryValueType(i.Inputs[1])
 		x, ok3 := e.memoryShape(t)
-		if !ok || !ok2 || !ok3 || t != other ||
+		if !ok || !ok2 || !ok3 ||
 			(x.Kind != IRTypePointer && x.Kind != IRTypeArray && x.Kind != IRTypeStruct) {
 			return "", false, nil
 		}
-		expr, err := e.memoryComparableExpr(t, "&("+e.value(i.Inputs[0])+")", "&("+e.value(i.Inputs[1])+")")
+		if t != other {
+			// Only the checked distinct assignable array/struct pair
+			// extends this operation. Do not admit unrelated pointer,
+			// scalar, interface or ordered comparisons here.
+			y, ok := e.memoryShape(other)
+			if !ok || (x.Kind != IRTypeArray && x.Kind != IRTypeStruct) || x.Kind != y.Kind {
+				return "", false, nil
+			}
+		}
+		expr, err := e.memoryComparablePairExpr(t, other, "&("+e.value(i.Inputs[0])+")", "&("+e.value(i.Inputs[1])+")")
 		if err != nil {
 			return "", true, err
 		}
@@ -935,6 +955,12 @@ func (e irRustEmitter) memoryInstruction(i IRInstr) (string, bool, error) {
 	expr, handled, err := e.memoryOpExpr(i)
 	if !handled || err != nil {
 		return "", handled, err
+	}
+	// A Go copy used as an expression statement still mutates the
+	// already sampled destination. Discard only its returned count,
+	// not the operation or evaluation of either actual operand.
+	if i.Op == IRCopy && len(i.Results) == 0 {
+		return "let _ = " + expr + ";\n", true, nil
 	}
 	return bind(expr)
 }
