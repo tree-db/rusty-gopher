@@ -10,7 +10,32 @@ import (
 // single-thread Go value/Place carrier must instead preserve one actual
 // package-global state and the original Go initialization/root order.
 func(e irRustEmitter) writePackageInitializers(root *strings.Builder)error{
+	// Stock packages with real prepared initialization effects use
+	// this same source-package initialization boundary. A dependency
+	// action runs once before the first actual local dependent package,
+	// even if that package has no translated initializer functions.
+	var actions []typedIRStockStartupAction
+	if e.interfaces!=nil&&e.interfaces.stock!=nil{
+		s:=e.interfaces.stock
+		if !s.matches(e.p,e.interfaces){return fmt.Errorf("different prepared stock initialization owner")}
+		actions=s.initializationActions()
+	}
+	done:=make([]bool,len(actions))
+	for _,action:=range actions{
+		if action==nil{return fmt.Errorf("missing prepared stock initialization action")}
+		if err:=action.revalidate();err!=nil{return err}
+	}
 	for _,id:=range e.p.InitPackages{
+		if id==0||int(id)>=len(e.p.Packages)||e.p.Packages[id].ID!=id{
+			return fmt.Errorf("invalid typed initialization package")
+		}
+		for j,action:=range actions{
+			if done[j]||!action.dueFor(id){continue}
+			code,err:=action.startupCode(e);if err!=nil{return err}
+			if strings.TrimSpace(code)==""||!strings.HasSuffix(code,"\n"){return fmt.Errorf("malformed prepared stock initialization statement")}
+			root.WriteString(code)
+			done[j]=true
+		}
 		pkg:=e.p.Packages[id]
 		var calls []IRSymbolID
 		if pkg.InitFunction!=0{calls=append(calls,pkg.InitFunction)}
@@ -19,6 +44,9 @@ func(e irRustEmitter) writePackageInitializers(root *strings.Builder)error{
 			f:=e.p.Function(s);if f==nil||f.Package!=pkg.ID||len(f.Params)!=0||len(f.Results)!=0||f.Receiver!=0{return fmt.Errorf("invalid typed package initializer")}
 			fmt.Fprintf(root,"    %s();\n",e.symbol(s))
 		}
+	}
+	for _,emitted:=range done{
+		if !emitted{return fmt.Errorf("prepared stock initialization has no actual source dependency boundary")}
 	}
 	return nil
 }
