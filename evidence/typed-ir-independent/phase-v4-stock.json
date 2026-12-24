@@ -1,0 +1,55 @@
+{
+  "schema": "rg-independent-v4-frozen-stock/v1",
+  "issue": 802,
+  "pin": {
+    "repository": "golang/go",
+    "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+    "tree": "aa39b939def054e746fd52fb5483aadf462c29fd",
+    "go": "go1.26.3",
+    "target": "linux/amd64"
+  },
+  "cases": [
+    {
+      "id": "rg-84",
+      "group": "V4-original",
+      "profile": null,
+      "features": [
+        "unchanged-stock-Go-whole-command"
+      ],
+      "files": {
+        "go.mod": "module example.org/stock-original\n\ngo 1.26\n",
+        "func6.go": "// run\n\n// Copyright 2011 The Go Authors. All rights reserved.\n// Use of this source code is governed by a BSD-style\n// license that can be found in the LICENSE file.\n\n// Test closures in if conditions.\n\npackage main\n\nfunc main() {\n\tif func() bool { return true }() {}  // gc used to say this was a syntax error\n\tif (func() bool { return true })() {}\n\tif (func() bool { return true }()) {}\n}\n\n"
+      },
+      "original_source": [
+        "test/func6.go",
+        "5b2f9f273ec88a7f72a1eb4090dc3eb1426eda71",
+        "ab6026a80756e98af00a408663819874c4b1e67b3631a0969e470ebadbda7fea"
+      ],
+      "original_out": null,
+      "expected_stdout": "",
+      "expected_stderr": "",
+      "expected_exit": 0
+    },
+    {
+      "id": "rg-85",
+      "group": "V4-original",
+      "profile": null,
+      "features": [
+        "unchanged-stock-Go-whole-command"
+      ],
+      "files": {
+        "go.mod": "module example.org/stock-original\n\ngo 1.26\n",
+        "shift.go": "// run\n\n// Copyright 2009 The Go Authors. All rights reserved.\n// Use of this source code is governed by a BSD-style\n// license that can be found in the LICENSE file.\n\n// Test shift.\n\npackage main\n\nvar\tians\t[18]int;\nvar\tuans\t[18]uint;\nvar\tpass\tstring;\n\nfunc\ntesti(i int, t1,t2,t3 int) {\n\tn := ((t1*3) + t2)*2 + t3;\n\tif i != ians[n] {\n\t\tprint(\"itest \", t1,t2,t3,pass,\n\t\t\t\" is \", i, \" sb \", ians[n], \"\\n\");\n\t}\n}\n\nfunc\nindex(t1,t2,t3 int) int {\n\treturn ((t1*3) + t2)*2 + t3;\n}\n\nfunc\ntestu(u uint, t1,t2,t3 int) {\n\tn := index(t1,t2,t3);\n\tif u != uans[n] {\n\t\tprint(\"utest \", t1,t2,t3,pass,\n\t\t\t\" is \", u, \" sb \", uans[n], \"\\n\");\n\t}\n}\n\nfunc\nmain() {\n\tvar i int;\n\tvar u,c uint;\n\n\t/*\n\t * test constant evaluations\n\t */\n\tpass = \"con\";\t// constant part\n\n\ttesti( int(1234) <<    0, 0,0,0);\n\ttesti( int(1234) >>    0, 0,0,1);\n\ttesti( int(1234) <<    5, 0,1,0);\n\ttesti( int(1234) >>    5, 0,1,1);\n\n\ttesti(int(-1234) <<    0, 1,0,0);\n\ttesti(int(-1234) >>    0, 1,0,1);\n\ttesti(int(-1234) <<    5, 1,1,0);\n\ttesti(int(-1234) >>    5, 1,1,1);\n\n\ttestu(uint(5678) <<    0, 2,0,0);\n\ttestu(uint(5678) >>    0, 2,0,1);\n\ttestu(uint(5678) <<    5, 2,1,0);\n\ttestu(uint(5678) >>    5, 2,1,1);\n\n\t/*\n\t * test variable evaluations\n\t */\n\tpass = \"var\";\t// variable part\n\n\tfor t1:=0; t1<3; t1++ {\t// +int, -int, uint\n\tfor t2:=0; t2<3; t2++ {\t// 0, +small, +large\n\tfor t3:=0; t3<2; t3++ {\t// <<, >>\n\t\tswitch t1 {\n\t\tcase 0:\ti =  1234;\n\t\tcase 1:\ti = -1234;\n\t\tcase 2:\tu =  5678;\n\t\t}\n\t\tswitch t2 {\n\t\tcase 0:\tc =    0;\n\t\tcase 1:\tc =    5;\n\t\tcase 2:\tc = 1025;\n\t\t}\n\t\tswitch t3 {\n\t\tcase 0:\ti <<= c; u <<= c;\n\t\tcase 1:\ti >>= c; u >>= c;\n\t\t}\n\t\tswitch t1 {\n\t\tcase 0:\ttesti(i,t1,t2,t3);\n\t\tcase 1:\ttesti(i,t1,t2,t3);\n\t\tcase 2:\ttestu(u,t1,t2,t3);\n\t\t}\n\t}\n\t}\n\t}\n}\n\nfunc\ninit() {\n\t/*\n\t * set the 'correct' answer\n\t */\n\n\tians[index(0,0,0)] =   1234;\n\tians[index(0,0,1)] =   1234;\n\tians[index(0,1,0)] =  39488;\n\tians[index(0,1,1)] =     38;\n\tians[index(0,2,0)] =      0;\n\tians[index(0,2,1)] =      0;\n\n\tians[index(1,0,0)] =  -1234;\n\tians[index(1,0,1)] =  -1234;\n\tians[index(1,1,0)] = -39488;\n\tians[index(1,1,1)] =    -39;\n\tians[index(1,2,0)] =      0;\n\tians[index(1,2,1)] =     -1;\n\n\tuans[index(2,0,0)] =   5678;\n\tuans[index(2,0,1)] =   5678;\n\tuans[index(2,1,0)] = 181696;\n\tuans[index(2,1,1)] =    177;\n\tuans[index(2,2,0)] =      0;\n\tuans[index(2,2,1)] =      0;\n}\n"
+      },
+      "original_source": [
+        "test/ken/shift.go",
+        "af8789615ee5ddc2197c7e845aad16631c88c3f3",
+        "24b53120a610e883c2bc7a3e75ab5553007d888748070e881e97e74c88ae5a3a"
+      ],
+      "original_out": null,
+      "expected_stdout": "",
+      "expected_stderr": "",
+      "expected_exit": 0
+    }
+  ]
+}
