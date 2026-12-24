@@ -124,8 +124,10 @@ func typedIRManualResourceAssignment(p *IRProgram,site *typedIRManualResourceSit
 }
 
 // Source-level single owner: the actual two-result open short declaration,
-// its immediate error guard, and ordinary later retirement. No source is
-// rewritten or branch pruned. The actual IR guard/CFG are joined below.
+// its immediate error guard, and later retirement with an ordinary
+// materialized Close result assignment. A statement-discarded Close is
+// outside the selected call-site proof. No source is rewritten or branch
+// pruned. The actual IR guard/CFG are joined below.
 func typedIRManualResourceRootFor(p *IRProgram,open,close *typedIRManualResourceSite)(*typedIRManualResourceRoot,error){
 	fail:=func()(*typedIRManualResourceRoot,error){return nil,fmt.Errorf("unproved actual opaque resource open/close owner")}
 	if p==nil||open==nil||close==nil||open.open==nil||open.function==nil||open.function!=close.function||
@@ -141,11 +143,8 @@ func typedIRManualResourceRootFor(p *IRProgram,open,close *typedIRManualResource
 			if openRow!=-1||a.Tok!=token.DEFINE||len(a.Lhs)!=2{return fail()}
 			openRow,assign=j,a
 		}
-		switch x:=stmt.(type){
-		case *ast.AssignStmt:
-			if len(x.Rhs)==1&&ast.Unparen(x.Rhs[0])==close.expression{if closeRow!=-1{return fail()};closeRow=j}
-		case *ast.ExprStmt:
-			if ast.Unparen(x.X)==close.expression{if closeRow!=-1{return fail()};closeRow=j}
+		if ok&&len(a.Rhs)==1&&ast.Unparen(a.Rhs[0])==close.expression{
+			if closeRow!=-1{return fail()};closeRow=j
 		}
 	}
 	if openRow<0||openRow+1>=len(list)||closeRow<=openRow+1{return fail()}

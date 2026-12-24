@@ -148,6 +148,7 @@ func(p *IRProgram) beginDependencyCapsuleEmission(q *typedIRInterfacePlanner)err
         return fmt.Errorf("different actual fixed dependency capsule emitter")
     }
     if err:=r.revalidate();err!=nil{return err}
+    p.capsuleProgress.phase("capsule.emit_bodies")
     r.emitted=map[typedIRDependencyCapsuleSiteKey]typedIRDependencyCapsuleEmittedSite{}
     r.started=true
     return nil

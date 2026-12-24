@@ -43,6 +43,16 @@ PAIRED_CUSTODY_STEPS = (
     "fd976d9064dca662e8a6814bc673827c543f16124aeacd319fb860d594cdee9f",
     "0b78316ad4225326ac157df106d2061501a342e04f224e8df6fb5be0423102e8",
 )
+# Reviewed source-custody-only replacements for the same existing two
+# original test steps and their archives. Preserve the exact original
+# workload, shard and required check; only pinned local input paths and
+# explicit single existing online owner plus receipt retention change.
+MIRROR_CUSTODY_REPLACEMENTS = (
+    ("core_a", 32, "32", "04e6cdebccd8cc0042b3097f2db80520869a6a7c5548d84b8188c1e2d895dd0f", "37fa2a1de69fbf81c1a6cc050c035748fcecb52f1671375c8bef17416f16976f"),
+    ("core_a", 33, "33", "d59c6f5d305a7582841db83a39e2c49b8621163472bcae69c0708bbc282a3e45", "4ec83aa85bf56ef02b7d6d06ecfac40215d2456150438042f9fc93df69e8f268"),
+    ("core_c", 28, "189", "91263a46915d9a3d6d8a6bf9654ced1b6b06fb8b947ce3890c94207d7c39b08b", "ac23aca3dd40c6ad5eb5c660f6dbf29b86a73a67530653efda452495e222ca2c"),
+    ("core_c", 29, "190", "868b2ea4c923241f03e350fe298ed7306fdc5134545fe04dcfdae57edf414dc8", "a4bd289fc60d87223fe02fbc18875cd4b0950e958fb310376190252fbb4a9f7d"),
+)
 INSTALLED = """      - name: Check exact sharded Core test and archive inventory
         run: python3 -IB tooling/ci/check_core_shard_topology.py installed
 """
@@ -242,7 +252,7 @@ def installed_plan(raw):
     }
 
 
-def verify_installed(candidate, m, *, paired_custody=False):
+def verify_installed(candidate, m, *, paired_custody=False, mirror_custody=False):
     from collections import Counter
     req(m.get("schema") == "rusty-gopher-core-shard-topology/v1" and m.get("legacy_sha256") == BASE_SHA256
         and m.get("legacy_git_blob") == BASE_GIT_BLOB, "unreviewed installed Core manifest")
@@ -270,13 +280,23 @@ def verify_installed(candidate, m, *, paired_custody=False):
                 "unreviewed or duplicated legacy paired-row step")
             del legacy[h]
         legacy.update(PAIRED_CUSTODY_STEPS[-2:])
+    if mirror_custody:
+        # Fixed old/new hashes and exact positions are checker-owned, not
+        # accepted from an edited manifest. All other old workload steps
+        # must still appear with their exact original multiplicity.
+        for job, index, n, before, after in MIRROR_CUSTODY_REPLACEMENTS:
+            req(got[job]["steps"][index] == after and old[n] == before
+                and legacy[before] == 1 and actual[before] == 0 and actual[after] == 1,
+                "unreviewed original pinned input mirror change, missing or duplicate step")
+            del legacy[before]
+            legacy[after] += 1
     req(all(actual[h] == count for h, count in legacy.items()), "legacy Core steps missing, changed or duplicated")
 
 
 def installed():
     verify_installed(Path(INSTALLED_WORKFLOW).read_bytes(), json.loads(Path(PLAN_FILE).read_text(encoding="utf-8")),
-                     paired_custody=True)
-    print("Installed Core preserves 274 legacy workload steps, including exact paired-row source custody, and exact fail-closed shard topology")
+                     paired_custody=True, mirror_custody=True)
+    print("Installed Core preserves 274 legacy workload steps, exact paired-row and ordinary pinned source custody, and exact fail-closed shard topology")
 
 
 def gate():

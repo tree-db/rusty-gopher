@@ -1006,21 +1006,25 @@ func(p *typedIRDependencyCapsulePlan) sourceSnapshot()(typedIRDependencyCapsuleS
     if !reflect.DeepEqual(out,p.snapshot){return out,fmt.Errorf("different selected physical dependency source snapshot")}
     return out,nil
 }
-func(p *typedIRDependencyCapsulePlan) checkNativeSourceSnapshot(raw []byte)(string,error){
-    actual,err:=p.sourceSnapshot();if err!=nil{return "",err}
+func(p *typedIRDependencyCapsulePlan) checkedNativeSourceSnapshot(raw []byte)(typedIRDependencyCapsuleSourceSnapshot,string,error){
+    actual,err:=p.sourceSnapshot();if err!=nil{return typedIRDependencyCapsuleSourceSnapshot{},"",err}
     d:=json.NewDecoder(bytes.NewReader(raw))
-    if err=typedIRManualJSONValue(d);err!=nil{return "",err}
-    if _,err=d.Token();err!=io.EOF{return "",fmt.Errorf("trailing native source snapshot data")}
-    fields,err:=typedIRDependencyCapsuleKeys(raw,"schema","root","main","packages");if err!=nil{return "",err}
+    if err=typedIRManualJSONValue(d);err!=nil{return typedIRDependencyCapsuleSourceSnapshot{},"",err}
+    if _,err=d.Token();err!=io.EOF{return typedIRDependencyCapsuleSourceSnapshot{},"",fmt.Errorf("trailing native source snapshot data")}
+    fields,err:=typedIRDependencyCapsuleKeys(raw,"schema","root","main","packages");if err!=nil{return typedIRDependencyCapsuleSourceSnapshot{},"",err}
     var rows []json.RawMessage
-    if err=json.Unmarshal(fields["packages"],&rows);err!=nil||rows==nil{return "",fmt.Errorf("missing actual native selected source rows")}
+    if err=json.Unmarshal(fields["packages"],&rows);err!=nil||rows==nil{return typedIRDependencyCapsuleSourceSnapshot{},"",fmt.Errorf("missing actual native selected source rows")}
     for _,row:=range rows{
         f,err:=typedIRDependencyCapsuleKeys(row,"path","name","dir","module_path","module_version","module_sum","go_mod_sum","go_mod_sha256","go_version","go_files","compiled_go_files","files","export_path","export_sha256","imports","import_map")
-        if err!=nil{return "",err}
-        if err=typedIRDependencyCapsuleArray(f["files"],"name","role","physical","sha256","bytes");err!=nil{return "",err}
+        if err!=nil{return typedIRDependencyCapsuleSourceSnapshot{},"",err}
+        if err=typedIRDependencyCapsuleArray(f["files"],"name","role","physical","sha256","bytes");err!=nil{return typedIRDependencyCapsuleSourceSnapshot{},"",err}
     }
     var current typedIRDependencyCapsuleSourceSnapshot
-    d=json.NewDecoder(bytes.NewReader(raw));d.DisallowUnknownFields();if err=d.Decode(&current);err!=nil{return "",err}
-    if !reflect.DeepEqual(actual,current){return "",fmt.Errorf("different native compared to actual selected physical source snapshot")}
-    return typedIRManualDigest(raw),nil
+    d=json.NewDecoder(bytes.NewReader(raw));d.DisallowUnknownFields();if err=d.Decode(&current);err!=nil{return typedIRDependencyCapsuleSourceSnapshot{},"",err}
+    if !reflect.DeepEqual(actual,current){return typedIRDependencyCapsuleSourceSnapshot{},"",fmt.Errorf("different native compared to actual selected physical source snapshot")}
+    return actual,typedIRManualDigest(raw),nil
+}
+func(p *typedIRDependencyCapsulePlan) checkNativeSourceSnapshot(raw []byte)(string,error){
+    _,sha,err:=p.checkedNativeSourceSnapshot(raw)
+    return sha,err
 }

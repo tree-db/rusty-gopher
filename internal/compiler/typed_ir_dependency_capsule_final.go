@@ -1151,22 +1151,36 @@ func(f *typedIRDependencyCapsuleFinalEffects) bindImmutableRootStartup(projectio
 
 func(plan *typedIRDependencyCapsulePlan) bindFinal(r *preparedTypedIRDependencyCapsules)(*typedIRDependencyCapsuleFinalEffects,error){
     f:=&typedIRDependencyCapsuleFinalEffects{plan:plan,prepared:r}
+    var progress *typedIRCapsulePhaseProgress
+    if r!=nil&&r.program!=nil{progress=r.program.capsuleProgress}
+    progress.phase("capsule.final.ready")
     if err:=f.ready(r);err!=nil{return nil,err}
+    progress.phase("capsule.final.operations")
     if err:=f.operationProofs();err!=nil{return nil,err}
-    sha,err:=plan.checkNativeSourceSnapshot(r.input.native.sourceSnapshot);if err!=nil{return nil,err}
+    progress.phase("capsule.final.selected_source_snapshot")
+    snapshot,sha,err:=plan.checkedNativeSourceSnapshot(r.input.native.sourceSnapshot);if err!=nil{return nil,err}
     if sha!=r.input.sourceSHA{return nil,fmt.Errorf("different native/translation actual source snapshot")}
     if err=r.input.native.revalidate(r.input.selection,sha);err!=nil{return nil,err}
     f.sourceSHA=sha
-    snapshot,err:=plan.sourceSnapshot();if err!=nil{return nil,err}
+    // The immediately preceding physical source comparison returned this
+    // exact checked snapshot. Native revalidation does not change it; every
+    // later transaction independently repeats the physical comparison.
+    progress.phase("capsule.final.source_graph")
     if err=f.buildSourceGraph(snapshot);err!=nil{return nil,err}
+    progress.phase("capsule.final.observers")
     if err=f.prepareObservers();err!=nil{return nil,err}
+    progress.phase("capsule.final.scan_outer")
     if err=f.scanOuter();err!=nil{return nil,err}
+    progress.phase("capsule.final.effects")
     if err=f.bindEffects();err!=nil{return nil,err}
+    progress.phase("capsule.final.projection")
     projection,err:=typedIRPlanFixedLinkedInit(r.program,f.graph,r.input.native.linked,r.input.native.receiptSHA,r.input.native.spec.BinarySHA256,f.effects,f.staticOrder)
     if err!=nil{return nil,err}
     if len(projection.actions)!=len(f.actions){return nil,fmt.Errorf("different actual projected represented source actions")}
     for _,ref:=range projection.actions{if _,ok:=f.actions[ref];!ok{return nil,fmt.Errorf("unbound actual projected startup action")}}
+    progress.phase("capsule.final.immutable_roots")
     if err:=f.bindImmutableRootStartup(projection);err!=nil{return nil,err}
+    progress.phase("capsule.final.scope")
     f.scopeSHA=typedIRDependencyCapsuleDigest(f.graph.receiptSHA,f.observerSHA,f.sourceSHA,strconv.Itoa(len(f.actions)),strconv.Itoa(len(f.zero)))
     if f.immutableRootStartupSHA!=""{f.scopeSHA=typedIRDependencyCapsuleDigest(f.scopeSHA,f.immutableRootStartupSHA)}
     if plan.localV3(){
@@ -1192,6 +1206,8 @@ func(f *typedIRDependencyCapsuleFinalEffects) ownsImport(source,dep *types.Packa
 func(f *typedIRDependencyCapsuleFinalEffects) revalidate(r *preparedTypedIRDependencyCapsules)error{
     if f==nil||r==nil||r.final!=f||r.projection==nil||r.projection.graphSHA!=f.graph.receiptSHA{return fmt.Errorf("missing actual final dependency/effect projection")}
     now,err:=f.plan.bindFinal(r);if err!=nil{return err}
+    progress:=r.program.capsuleProgress
+    progress.phase("capsule.final.revalidate_compare")
     if now.scopeSHA!=f.scopeSHA||now.sourceSHA!=f.sourceSHA||now.observerSHA!=f.observerSHA||
         now.immutableRootStartupSHA!=f.immutableRootStartupSHA||now.inactiveTypeMetadataSHA!=f.inactiveTypeMetadataSHA||
         !reflect.DeepEqual(now.graph,f.graph)||!reflect.DeepEqual(now.effects,f.effects)||!reflect.DeepEqual(now.staticOrder,f.staticOrder)||
@@ -1201,10 +1217,12 @@ func(f *typedIRDependencyCapsuleFinalEffects) revalidate(r *preparedTypedIRDepen
         !reflect.DeepEqual(now.usedNativeTaskGroupOmissions,f.usedNativeTaskGroupOmissions)||len(now.zero)!=len(f.zero){
         return fmt.Errorf("different final actual dependency effect/observer transaction")
     }
+    progress.phase("capsule.final.revalidate_zero_crossing")
     for path,receipt:=range f.zero{
         if now.zero[path]==nil{return fmt.Errorf("missing actual final zero-crossing dependency receipt")}
         if err:=receipt.revalidate();err!=nil{return err}
     }
+    progress.phase("capsule.final.revalidate_projection")
     projected,err:=typedIRPlanFixedLinkedInit(r.program,f.graph,r.input.native.linked,r.input.native.receiptSHA,r.input.native.spec.BinarySHA256,f.effects,f.staticOrder)
     if err!=nil{return err}
     if !reflect.DeepEqual(projected,r.projection){return fmt.Errorf("different final actual linked startup projection")}

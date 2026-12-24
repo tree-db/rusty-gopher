@@ -319,6 +319,7 @@ type IRProgram struct {
 	externalManualEmissions map[typedIRExternalEmissionKey]typedIRExternalEmittedSite // actual physical caller emission custody
 	dependencyCapsuleInput *typedIRDependencyCapsuleInput // explicit actual selected/native source inputs only
 	dependencyCapsuleProgram *preparedTypedIRDependencyCapsules // same final graph, concrete operation/effect projection
+	capsuleProgress *typedIRCapsulePhaseProgress // optional exact process stderr timing, no provider/source authority
 	packageIDs map[*types.Package]IRPackageID
 	fileIDs map[*ast.File]IRFileID
 	symbolIDs map[types.Object]IRSymbolID

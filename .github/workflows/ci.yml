@@ -429,8 +429,12 @@ jobs:
         id: verify-local-int-matrix-test-tables
         timeout-minutes: 5
         run: |
+          python3 -IB scripts/verify/verify-ordinary-pinned-input-mirror.py \
+            --repository "$GITHUB_WORKSPACE" --manifest-sha256 fa5a631820a8c12c019a553807cf21371169cb8fcd64aae851ea003905e11ff1 \
+            >"$RUNNER_TEMP/ordinary-input-mirror-core-a.json"
           python3 -IB scripts/verify/verify-local-int-test-tables.py \
             "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/local-int-matrix-test-tables" \
+            --inputs "$GITHUB_WORKSPACE/oracle/ordinary-pinned-inputs" --online-owner minearithmeticop \
             --ci-checkout --compiler-sha256 "$(sha256sum "$RUNNER_TEMP/go2rust" | cut -d ' ' -f 1)"
       - name: Archive original matrix tests and generated evidence
         if: always() && (steps.verify-local-int-matrix-test-tables.outcome == 'success' || steps.verify-local-int-matrix-test-tables.outcome == 'failure')
@@ -438,6 +442,7 @@ jobs:
         with:
           name: local-int-matrix-test-tables-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: |
+            ${{ runner.temp }}/ordinary-input-mirror-core-a.json
             ${{ runner.temp }}/local-int-matrix-test-tables/*.stdout
             ${{ runner.temp }}/local-int-matrix-test-tables/*.stderr
             ${{ runner.temp }}/local-int-matrix-test-tables/receipt.json
@@ -2235,8 +2240,12 @@ jobs:
           compiler_sha="$(sha256sum "$compiler" | cut -d ' ' -f 1)"
           printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\n' "$revision" "$tree" "$compiler_sha" >>"$evidence/provenance.txt"
           rc=0
+          python3 -IB scripts/verify/verify-ordinary-pinned-input-mirror.py \
+            --repository "$GITHUB_WORKSPACE" --manifest-sha256 fa5a631820a8c12c019a553807cf21371169cb8fcd64aae851ea003905e11ff1 \
+            >"$evidence/input-mirror.json"
           python3 -IB scripts/verify/verify-original-matrix-input-wrappers.py \
-            "$compiler" "$evidence/replay" --ci-checkout --compiler-sha256 "$compiler_sha" \
+            "$compiler" "$evidence/replay" --inputs "$GITHUB_WORKSPACE/oracle/ordinary-pinned-inputs" \
+            --ci-checkout --compiler-sha256 "$compiler_sha" \
             >"$evidence/driver.stdout" 2>"$evidence/driver.stderr" || rc=$?
           printf '%s\n' "$rc" >"$evidence/driver.exit-status"
           cat "$evidence/driver.stdout"
@@ -2249,6 +2258,7 @@ jobs:
           name: original-matrix-input-wrappers-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: |
             ${{ runner.temp }}/original-matrix-input-wrappers/provenance.txt
+            ${{ runner.temp }}/original-matrix-input-wrappers/input-mirror.json
             ${{ runner.temp }}/original-matrix-input-wrappers/driver.*
             ${{ runner.temp }}/original-matrix-input-wrappers/replay/*.stdout
             ${{ runner.temp }}/original-matrix-input-wrappers/replay/*.stderr

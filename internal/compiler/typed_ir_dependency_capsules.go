@@ -160,6 +160,7 @@ func(p *IRProgram) prepareDependencyCapsuleOperations(b *typedIRInstanceBindings
         q.stock==nil||!q.stock.matches(p,q)||q.stock.bindings!=b{
         return fmt.Errorf("different actual final fixed dependency capsule operation graph")
     }
+    p.capsuleProgress.phase("capsule.operation_source")
     if err:=in.selection.revalidate();err!=nil{return err}
     if err:=in.native.revalidate(in.selection,in.sourceSHA);err!=nil{return err}
     g,crcOwner,err:=in.plan.prepareOperationSourceGraph(p,b,q)
@@ -167,6 +168,7 @@ func(p *IRProgram) prepareDependencyCapsuleOperations(b *typedIRInstanceBindings
     if g==nil||g.program!=p||g.planner!=q||crcOwner==nil||crcOwner.plan!=in.plan{
         return fmt.Errorf("missing actual selected capsule stock and external operation owners")
     }
+    p.capsuleProgress.phase("capsule.operation_receipts")
     alias,err:=typedIRDependencyCapsuleCRCTypeAlias(in.plan,crcOwner)
     if err!=nil{return err}
     crc,err:=prepareTypedIRSelectedCRC32ExternalProvider(q.stock,crcOwner,alias)
@@ -202,6 +204,7 @@ func(p *IRProgram) prepareDependencyCapsuleOperations(b *typedIRInstanceBindings
         if err!=nil{return err}
         if r.values==nil{return fmt.Errorf("missing actual selected value-operation receipt")}
     }
+    p.capsuleProgress.phase("capsule.resource_lifetime")
     if p.manualResourcePlan!=nil{
         if p.localSourceDisposition==nil||p.manualResourcePlan.program!=p||p.manualResourcePlan.input!=in||p.manualResourcePlan.use!=nil||r.values==nil{
             return fmt.Errorf("different actual explicit resource scope")
@@ -214,6 +217,7 @@ func(p *IRProgram) prepareDependencyCapsuleOperations(b *typedIRInstanceBindings
         if err:=use.interfaceScope(q);err!=nil{return err}
         r.resource.use=use
     }else if p.localSourceDisposition!=nil{return fmt.Errorf("missing actual explicit resource plan")}
+    p.capsuleProgress.phase("capsule.operation_sites")
     if err:=r.prepareSites();err!=nil{return err}
     p.dependencyCapsuleProgram=r
     return nil
@@ -229,6 +233,7 @@ func(r *preparedTypedIRDependencyCapsules) verifyOperations()error{
         r.stockGraph==nil||r.crc==nil||r.textErrors==nil||r.endian==nil{
         return fmt.Errorf("different actual fixed dependency capsule operation transaction")
     }
+    r.program.capsuleProgress.phase("capsule.operations_revalidate")
     if err:=r.stockGraph.revalidateSource();err!=nil{return err}
     if err:=r.crc.revalidate(r.planner.stock);err!=nil{return err}
     if err:=r.textErrors.revalidate(r.planner.stock);err!=nil{return err}
@@ -263,6 +268,7 @@ func(p *IRProgram) finishDependencyCapsuleProgram(b *typedIRInstanceBindings,q *
         p.manualUnsafeRegions==nil||p.manualUnsafeRegions.program!=p||p.manualUnsafeRegions.planner!=q{
         return fmt.Errorf("missing actual final common/local-v3 dependency capsule graph")
     }
+    p.capsuleProgress.phase("capsule.manual_regions_revalidate")
     if err:=p.manualUnsafeRegions.revalidate();err!=nil{return err}
     if err:=r.verifyOperations();err!=nil{return err}
     final,err:=r.input.plan.bindFinal(r)
@@ -270,6 +276,7 @@ func(p *IRProgram) finishDependencyCapsuleProgram(b *typedIRInstanceBindings,q *
     if final==nil||final.graph==nil||final.effects==nil||final.actions==nil{
         return fmt.Errorf("missing complete actual fixed dependency capsule source/effect proof")
     }
+    p.capsuleProgress.phase("capsule.startup_projection")
     n:=r.input.native
     projection,err:=typedIRPlanFixedLinkedInit(p,final.graph,n.linked,n.receiptSHA,n.spec.BinarySHA256,final.effects,final.staticOrder)
     if err!=nil{return err}
@@ -473,6 +480,7 @@ func(r *preparedTypedIRDependencyCapsules) verifyCRCLazyAndRootOrder()error{
 func(r *preparedTypedIRDependencyCapsules) revalidate()error{
     if err:=r.verifyOperations();err!=nil{return err}
     if r.final==nil||r.projection==nil||r.input.plan!=r.crc.owner.plan{return fmt.Errorf("missing actual final fixed dependency effect owner")}
+    r.program.capsuleProgress.phase("capsule.native_revalidate")
     if err:=r.input.native.revalidate(r.input.selection,r.input.sourceSHA);err!=nil{return err}
     if err:=r.final.revalidate(r);err!=nil{return err}
     n:=r.input.native
@@ -494,6 +502,7 @@ func(p *IRProgram) verifyDependencyCapsuleProgram()error{
         return fmt.Errorf("missing actual fixed dependency capsule output receipt")
     }
     if err:=r.revalidate();err!=nil{return err}
+    p.capsuleProgress.phase("capsule.emitted_physical_verify")
     if err:=p.verifyDependencyCapsulePhysicalSites(p.Compiler.files);err!=nil{return err}
     if err:=r.verifyManualResourceAssets(p.Compiler.files);err!=nil{return err}
     if err:=r.verifyEmittedStartup(irRustEmitter{p:p,interfaces:r.planner},"src/main.rs",p.Compiler.files);err!=nil{return err}

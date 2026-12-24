@@ -1,0 +1,11 @@
+package main
+
+func pair(a, b uint32) uint32 {
+	return Transform(a) + Transform(b)
+}
+
+func main() {
+	println(first, bias, middle, scale, last, joined, trace)
+	println(Transform(joined), Transform(scale))
+	println(pair(bias, scale))
+}
