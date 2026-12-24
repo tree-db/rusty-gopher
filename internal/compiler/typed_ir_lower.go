@@ -142,6 +142,15 @@ func(l *irASTLower) body(origin ast.Node,body *ast.BlockStmt){
         l.local[rangeReturn.Flag]=true
         l.declare(rangeReturn.Flag,types.Typ[types.Bool],origin)
     }
+    if l.binding!=nil{
+        if plan:=l.binding.RangeBranchOwner(l.fn);plan!=nil{
+            l.checkedRangeBranchPlan(origin,plan)
+            // NewTemp already registered this private actual owner
+            // local. Declare a fresh zero code cell once per invocation.
+            l.local[plan.Code]=true
+            l.declare(plan.Code,types.Typ[types.Int],origin)
+        }
+    }
     ast.Inspect(body,func(n ast.Node)bool{
         if _,ok:=n.(*ast.FuncLit);ok{return false}
         if r,ok:=n.(*ast.RangeStmt);ok&&l.binding!=nil&&l.binding.Graph.RangeClosure(l.fn.Instance,r)!=nil{
@@ -550,7 +559,15 @@ func(l *irASTLower) branchStmt(x *ast.BranchStmt){
     var lab *types.Label
     if x.Label!=nil{lab,_=l.p.Info.Uses[x.Label].(*types.Label);if lab==nil{l.bad(x,"unbound branch label")}}
     if l.rangeCallback&&(x.Tok==token.GOTO||x.Label!=nil){
-        if lab==nil||l.rangeLabels==nil||l.rangeLabels.branches[x]!=lab{
+        if lab==nil||l.rangeLabels==nil{l.bad(x,"missing checked range label plan")}
+        if l.rangeLabels.branches[x]!=lab{
+            if l.binding!=nil{
+                if site:=l.binding.RangeBranchStatement(l.fn.Closure,x);site!=nil{
+                    if site.Label!=lab||site.Tok!=x.Tok{l.bad(x,"different actual checked nonlocal branch")}
+                    l.rangeBranchTransfer(x,site)
+                    return
+                }
+            }
             l.bad(x,"range callback needs nonlocal label lowering")
         }
     }
@@ -777,7 +794,10 @@ func(l *irASTLower) rangeFunction(x *ast.RangeStmt){
     iterator:=l.single(x.X)
     body:=l.closureValue(x,c)
     l.emit(x,IRInstr{Op:IRRangeFuncCall,Inputs:[]IRValueID{iterator,body},Closure:c.ID,Instance:c.Instance})
-    if plan==nil{return}
+    if plan==nil{
+        l.rangeBranchAfter(x,c)
+        return
+    }
     // The iterator has returned normally, including its own deferred
     // cleanup. Only now may a pending nonlocal return propagate through
     // another synchronous yield frame, or leave the original function.
@@ -800,6 +820,7 @@ func(l *irASTLower) rangeFunction(x *ast.RangeStmt){
         l.term(x,IRTerminator{Kind:IRReturn,Inputs:values})
     }
     l.cur=next
+    l.rangeBranchAfter(x,c)
 }
 
 func(l *irASTLower) rangeBody(c *typedIRClosure){

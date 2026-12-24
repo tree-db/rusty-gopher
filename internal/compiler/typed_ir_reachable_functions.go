@@ -143,6 +143,7 @@ func(b *typedIRInstanceBindings) AddConcreteBodies()error {
 		b.Program.funcBySymbol[symbol]=f
 	}
 	if err:=b.prepareRangeReturnPlans();err!=nil{return err}
+	if err:=b.prepareRangeBranchPlans();err!=nil{return err}
 	return b.prepareRangeDeferPlans()
 }
 

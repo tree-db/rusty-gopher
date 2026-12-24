@@ -291,9 +291,16 @@ func (b *typedIRInstanceBindings) prepareRangeReturnPlans() error {
         }
         expected:=append(append([]IRSymbolID(nil),original...),hidden...)
         if frame:=b.rangeReturnFrames[c.ID];frame!=nil {
+            // An already retained independent branch plan contributes
+            // only its authenticated final private code cell.
+            if branch:=b.RangeBranchClosure(c.ID);branch!=nil&&branch.Owner!=plan.Owner{
+                return fmt.Errorf("different retained return/branch owner")
+            }
+            full,err:=b.rangeBranchAppendCapture(c.ID,expected)
+            if err!=nil{return err}
             if frame.plan!=plan||frame.function!=f||frame.closure!=c||
                 !typedIRRangeReturnIDsSame(frame.hidden,hidden)||
-                !typedIRRangeReturnIDsSame(f.Captures,expected)||len(frame.returns)!=len(w.returns) {
+                !typedIRRangeReturnIDsSame(f.Captures,full)||len(frame.returns)!=len(w.returns) {
                 return fmt.Errorf("different retained synthetic range return capture binding")
             }
             for _,stmt:=range w.returns{if !frame.returns[stmt]{return fmt.Errorf("different retained range return source")}}

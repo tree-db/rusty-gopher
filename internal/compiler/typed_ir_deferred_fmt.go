@@ -2,6 +2,7 @@ package compiler
 
 import (
     "fmt"
+    "go/constant"
     "go/types"
 )
 
@@ -11,12 +12,12 @@ import (
 // transaction, never grant a deferred operation from fmtPieces alone.
 type typedIRDeferredFmtSite struct {
     fn *IRFunction
-    pack IRValueID
+    format,pack IRValueID
 }
 type typedIRDeferredFmtReceipt struct {
     q *typedIRInterfacePlanner
     fn *IRFunction
-    pack IRValueID
+    format,pack IRValueID
     symbol IRSymbolID
     instance IRInstanceID
     typ IRTypeID
@@ -28,21 +29,33 @@ type typedIRDeferredFmtReceipt struct {
 
 func typedIRDeferredFmtShape(i IRInstr)bool{
     return i.Op==IRDefer&&i.Symbol!=0&&i.Instance!=0&&i.Type!=0&&i.Callee==0&&
-        i.Receiver==IRReceiverNone&&len(i.FieldPath)==0&&len(i.Places)==0&&
-        len(i.Results)==0&&len(i.Inputs)==1&&i.Inputs[0]!=0&&!i.Ellipsis&&!i.Spread
+        i.Closure==0&&i.Receiver==IRReceiverNone&&i.DeclaringReceiver==0&&
+        len(i.FieldPath)==0&&len(i.Places)==0&&len(i.Results)==0&&!i.Ellipsis&&!i.Spread&&
+        (len(i.Inputs)==1&&i.Inputs[0]!=0||
+            len(i.Inputs)==2&&i.Inputs[0]!=0&&i.Inputs[1]!=0&&i.Inputs[0]!=i.Inputs[1])
+}
+
+func typedIRDeferredFmtOperands(i IRInstr)(format,pack IRValueID,ok bool){
+    if !typedIRDeferredFmtShape(i){return 0,0,false}
+    if len(i.Inputs)==1{return 0,i.Inputs[0],true}
+    return i.Inputs[0],i.Inputs[1],true
+}
+
+func(r *typedIRDeferredFmtReceipt) sameOp(i IRInstr)bool{
+    format,pack,ok:=typedIRDeferredFmtOperands(i)
+    return ok&&r.format==format&&r.pack==pack&&r.symbol==i.Symbol&&
+        r.instance==i.Instance&&r.typ==i.Type&&r.span==i.Span
 }
 
 func(r *typedIRDeferredFmtReceipt) matches(q *typedIRInterfacePlanner,f *IRFunction,i IRInstr)bool{
     if r==nil||q==nil||q.program==nil||f==nil||q.program.Function(f.Symbol)!=f||r.q!=q||r.fn!=f||
-        !typedIRDeferredFmtShape(i)||r.pack!=i.Inputs[0]||r.symbol!=i.Symbol||
-        r.instance!=i.Instance||r.typ!=i.Type||r.span!=i.Span||
+        !r.sameOp(i)||
         r.block<=0||r.block>=len(f.Blocks)||f.Blocks[r.block].ID!=IRBlockID(r.block)||
         r.index<0||r.index>=len(f.Blocks[r.block].Instrs){
         return false
     }
     actual:=f.Blocks[r.block].Instrs[r.index]
-    return typedIRDeferredFmtShape(actual)&&actual.Inputs[0]==r.pack&&
-        actual.Symbol==r.symbol&&actual.Instance==r.instance&&actual.Type==r.typ&&actual.Span==r.span
+    return r.sameOp(actual)
 }
 
 // Reuse the existing actual packedValues checker, but first prove
@@ -50,7 +63,10 @@ func(r *typedIRDeferredFmtReceipt) matches(q *typedIRInterfacePlanner,f *IRFunct
 // forwarding, mutable aggregate/header referents, user formatter or
 // unknown native payload is admitted by this first delayed domain.
 func(q *typedIRInterfacePlanner) stableDeferredFmtPack(f *IRFunction,i IRInstr,plan *typedIRStdCallPlan)(*typedIRDeferredFmtReceipt,error){
-    if q==nil||q.program==nil||f==nil||plan==nil||!typedIRDeferredFmtShape(i){
+    format,pack,ok:=typedIRDeferredFmtOperands(i)
+    if q==nil||q.program==nil||f==nil||plan==nil||!ok||
+        (plan.kind==typedIRStdPrintf)!=(format!=0)||
+        (plan.kind!=typedIRStdPrint&&plan.kind!=typedIRStdPrintln&&plan.kind!=typedIRStdPrintf){
         return nil,irUnsupported(i.Span,"unsupported deferred native fmt operand shape")
     }
     p:=q.program
@@ -67,7 +83,7 @@ func(q *typedIRInterfacePlanner) stableDeferredFmtPack(f *IRFunction,i IRInstr,p
     positions:=map[IRValueID]position{}
     count:=func(v IRValueID){if v!=0{d.uses[v]++}}
     for _,place:=range f.Places{count(place.Base);count(place.Index)}
-    r:=&typedIRDeferredFmtReceipt{q:q,fn:f,pack:i.Inputs[0],symbol:i.Symbol,instance:i.Instance,
+    r:=&typedIRDeferredFmtReceipt{q:q,fn:f,format:format,pack:pack,symbol:i.Symbol,instance:i.Instance,
         typ:i.Type,span:i.Span,kind:plan.kind,block:-1,index:-1}
     for bi,block:=range f.Blocks{
         for _,v:=range block.Term.Inputs{count(v)}
@@ -79,8 +95,7 @@ func(q *typedIRInterfacePlanner) stableDeferredFmtPack(f *IRFunction,i IRInstr,p
                 d.defs[v]=op
                 positions[v]=position{block:bi,index:oi}
             }
-            if typedIRDeferredFmtShape(op)&&op.Inputs[0]==r.pack&&op.Symbol==r.symbol&&
-                op.Instance==r.instance&&op.Type==r.typ&&op.Span==r.span{
+            if r.sameOp(op){
                 if r.block>=0{return nil,fmt.Errorf("nonunique actual deferred fmt site")}
                 r.block,r.index=bi,oi
             }
@@ -97,10 +112,27 @@ func(q *typedIRInterfacePlanner) stableDeferredFmtPack(f *IRFunction,i IRInstr,p
     if !found||packedAt.block!=r.block||packedAt.index>=r.index{
         return nil,irUnsupported(i.Span,"deferred fmt pack not freshly produced before registration")
     }
+    formatIndex:=-1
+    if r.format!=0{
+        // The actual format is a checked immutable string constant,
+        // sampled before the fresh normalized pack and registration.
+        // The ordinary directive proof below uses this same value;
+        // no mutable forwarding or a later re-read of a format cell.
+        t,err:=irInterfaceValueType(p,f,r.format);if err!=nil{return nil,err}
+        op,found:=d.defs[r.format]
+        at,placed:=positions[r.format]
+        if !found||!placed||at.block!=r.block||at.index>=packedAt.index||
+            d.uses[r.format]!=1||!types.Identical(t,types.Typ[types.String])||
+            op.Op!=IRConst||op.Constant==nil||op.Constant.Kind()!=constant.String||
+            len(op.Results)!=1||op.Results[0]!=r.format||len(op.Inputs)!=0||len(op.Places)!=0{
+            return nil,irUnsupported(i.Span,"deferred fmt format must be the freshly sampled checked constant string")
+        }
+        formatIndex=at.index
+    }
     values,err:=d.packedValues(r.pack);if err!=nil{return nil,err}
-    pack:=d.defs[r.pack]
-    if len(pack.Results)!=1||pack.Results[0]!=r.pack||len(pack.Places)!=0||
-        (pack.Op==IRZero&&len(pack.Inputs)!=0){
+    packed:=d.defs[r.pack]
+    if len(packed.Results)!=1||packed.Results[0]!=r.pack||len(packed.Places)!=0||
+        (packed.Op==IRZero&&len(packed.Inputs)!=0){
         return nil,irUnsupported(i.Span,"malformed fresh deferred fmt variadic pack")
     }
     any:=types.Universe.Lookup("any").Type()
@@ -108,7 +140,7 @@ func(q *typedIRInterfacePlanner) stableDeferredFmtPack(f *IRFunction,i IRInstr,p
         t,err:=irInterfaceValueType(p,f,v);if err!=nil{return nil,err}
         op,found:=d.defs[v]
         at,placed:=positions[v]
-        if !found||!placed||at.block!=r.block||at.index>=packedAt.index||
+        if !found||!placed||at.block!=r.block||at.index<=formatIndex||at.index>=packedAt.index||
             d.uses[v]!=1||!types.Identical(t,any)||len(op.Results)!=1||
             op.Results[0]!=v||len(op.Places)!=0{
             return nil,irUnsupported(i.Span,"deferred fmt requires freshly sampled scalar interface elements")
@@ -133,9 +165,9 @@ func(q *typedIRInterfacePlanner) planDeferredFmt(f *IRFunction,i IRInstr)error{
     // Only the existing canonical fmt check can grant this candidate.
     fn,_:=q.program.Symbols[i.Symbol].Object.(*types.Func)
     if fn==nil||fn.Pkg()==nil||fn.Pkg().Path()!="fmt"||
-        (fn.Name()!="Print"&&fn.Name()!="Println"){return nil}
+        (fn.Name()!="Print"&&fn.Name()!="Println"&&fn.Name()!="Printf"){return nil}
     plan,err:=q.standardInterfaceCall(i.Symbol);if err!=nil{return err}
-    if plan==nil||(plan.kind!=typedIRStdPrint&&plan.kind!=typedIRStdPrintln){return nil}
+    if plan==nil||(plan.kind!=typedIRStdPrint&&plan.kind!=typedIRStdPrintln&&plan.kind!=typedIRStdPrintf){return nil}
     r,err:=q.stableDeferredFmtPack(f,i,plan);if err!=nil{return err}
     // A normalized call view is only the ordinary formatter proof
     // shape. The real IR operation remains IRDefer and nothing executes
@@ -145,7 +177,7 @@ func(q *typedIRInterfacePlanner) planDeferredFmt(f *IRFunction,i IRInstr)error{
     q.demandStandardMethods(plan)
     if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return err}
     if q.deferredFmt==nil{q.deferredFmt=map[typedIRDeferredFmtSite]*typedIRDeferredFmtReceipt{}}
-    site:=typedIRDeferredFmtSite{fn:f,pack:r.pack}
+    site:=typedIRDeferredFmtSite{fn:f,format:r.format,pack:r.pack}
     if q.deferredFmt[site]!=nil{return fmt.Errorf("duplicate prepared deferred fmt site")}
     q.deferredFmt[site]=r
     return nil
@@ -154,9 +186,10 @@ func(q *typedIRInterfacePlanner) planDeferredFmt(f *IRFunction,i IRInstr)error{
 // The actual stock graph independently binds the original IRDefer,
 // not a newly fabricated direct call instance.
 func(s *preparedTypedIRStock) bindDeferredFmt(f *IRFunction,i IRInstr)error{
-    if i.Op!=IRDefer||len(i.Inputs)!=1{return nil}
+    format,pack,ok:=typedIRDeferredFmtOperands(i)
+    if !ok{return nil}
     q:=s.owner
-    r:=q.deferredFmt[typedIRDeferredFmtSite{fn:f,pack:i.Inputs[0]}]
+    r:=q.deferredFmt[typedIRDeferredFmtSite{fn:f,format:format,pack:pack}]
     if r==nil{return nil}
     if r.stock!=nil||!r.matches(q,f,i)||s.program!=q.program{return fmt.Errorf("different actual deferred fmt source site")}
     if err:=s.checkExternalInstance(i);err!=nil{return err}
@@ -172,14 +205,15 @@ func(s *preparedTypedIRStock) finishDeferredFmt()error{
 }
 
 func(q *typedIRInterfacePlanner) ownsDeferredFmt(f *IRFunction,i IRInstr)bool{
-    if q==nil||q.program==nil||q.stock==nil||!q.stock.matches(q.program,q)||!typedIRDeferredFmtShape(i){return false}
-    r:=q.deferredFmt[typedIRDeferredFmtSite{fn:f,pack:i.Inputs[0]}]
+    format,pack,shape:=typedIRDeferredFmtOperands(i)
+    if q==nil||q.program==nil||q.stock==nil||!q.stock.matches(q.program,q)||!shape{return false}
+    r:=q.deferredFmt[typedIRDeferredFmtSite{fn:f,format:format,pack:pack}]
     if r==nil||r.stock!=q.stock||!r.matches(q,f,i)||q.stock.checkExternalInstance(i)!=nil{return false}
     plan,err:=q.standardInterfaceCall(i.Symbol)
     if err!=nil||plan==nil||plan.kind!=r.kind{return false}
     source:=q.program.SourcePackage(f.Package)
     obj:=q.program.Symbols[i.Symbol].Object
     if source==nil||source.Type==nil||obj==nil||obj.Pkg()==nil||!q.ownsStandardImport(source.Type,obj.Pkg()){return false}
-    _,ok:=q.fmtPieces[typedIRFmtSite{fn:f,format:0,pack:r.pack,symbol:i.Symbol}]
+    _,ok:=q.fmtPieces[typedIRFmtSite{fn:f,format:r.format,pack:r.pack,symbol:i.Symbol}]
     return ok
 }

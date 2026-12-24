@@ -127,6 +127,12 @@ func(l *irASTLower) closureValue(n ast.Node,closure *typedIRClosure)IRValueID{
         expected=typedIRRangeReturnAppendMissing(expected,plan.Flag)
         expected=typedIRRangeReturnAppendMissing(expected,plan.Results...)
     }
+    if plan:=l.binding.RangeBranchClosure(closure.ID);plan!=nil{
+        if closure.Range==nil{l.bad(n,"ordinary literal has hidden range branch capture")}
+        l.checkedRangeBranchPlan(n,plan)
+        if typedIRRangeReturnContains(expected,plan.Code){l.bad(n,"duplicate range branch control capture")}
+        expected=append(expected,plan.Code)
+    }
     if !typedIRRangeReturnIDsSame(expected,slots){l.bad(n,"different actual source/hidden closure capture order")}
     if target.RangeDeferOwner!=0{
         owner:=l.checkedRangeDeferOwner(n,target)
