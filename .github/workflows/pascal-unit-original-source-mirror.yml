@@ -1,0 +1,66 @@
+name: Exact pinned original Pascal unit source recovery
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/pascal-unit-original-source-mirror.yml'
+      - 'scripts/verify/prepare-pascal-unit-original-source-mirror.py'
+      - 'scripts/verify/prepare-paired-int-slice-source-custody.py'
+      - 'scripts/verify/verify-pascal-original-unit.py'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: pascal-unit-original-source-mirror
+  cancel-in-progress: false
+
+jobs:
+  source-only:
+    name: Optional / exact original Pascal unit missing source blob
+    if: ${{ github.head_ref == 'generic/pascal-unit-pinned-source-acquisition' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Authenticate exact source-only helper and unchanged original verifier
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' '9fc34bd88d7311528503b9c0f2223f7556ed60efff29012844ff5b381342b3eb' scripts/verify/prepare-pascal-unit-original-source-mirror.py \
+            '54b6dc5b738a057a58e1667d3206b0471d58593e3ec8840eab6343a81aec2dbe' scripts/verify/prepare-paired-int-slice-source-custody.py \
+            '26816ff5de4576b9bf7aa480769ef2174c72710be2a8448494b357def38163fe' scripts/verify/verify-pascal-original-unit.py | sha256sum --check --strict
+      - name: Restore the existing exact authenticated paired original source cache
+        id: prior_paired
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ runner.temp }}/paired-int-slice-original-source-cache
+          key: paired-int-slice-original-source-v1-7996ff126df27b97054346073d35a1c4f7d2ede3aa252adee01e5f3dd3014116
+      - name: Recover only the missing exact original test blob
+        shell: bash
+        env:
+          HIT: ${{ steps.prior_paired.outputs.cache-hit }}
+          MATCHED: ${{ steps.prior_paired.outputs.cache-matched-key }}
+          EXPECTED: paired-int-slice-original-source-v1-7996ff126df27b97054346073d35a1c4f7d2ede3aa252adee01e5f3dd3014116
+        run: |
+          set -euo pipefail
+          test "$HIT" = true
+          test "$MATCHED" = "$EXPECTED"
+          tmp="$(realpath "$RUNNER_TEMP")"
+          evidence="$tmp/pascal-unit-source-mirror-candidate"
+          python3 -IB scripts/verify/prepare-pascal-unit-original-source-mirror.py \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" \
+            --cache "$tmp/paired-int-slice-original-source-cache" --out "$evidence"
+          test -f "$evidence/RESULT.json"
+          test ! -e "$evidence/STOP.json"
+      - name: Retain verified exact original source and MIT notice for independent review
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: pascal-unit-original-source-mirror-candidate
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: ${{ runner.temp }}/pascal-unit-source-mirror-candidate/**
