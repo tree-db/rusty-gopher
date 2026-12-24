@@ -1,0 +1,120 @@
+name: TreeDB page library retained source selection
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-page-retained-selection.yml'
+      - '.github/workflows/treedb-page-library-selection.yml'
+      - 'scripts/verify/restore-treedb-page-retained-preseed.py'
+      - 'scripts/verify/capture-treedb-page-library-selection.py'
+      - 'scripts/verify/prepare-treedb-page-module-cache.py'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: treedb-page-retained-library-selection
+  cancel-in-progress: false
+
+jobs:
+  retained-source-selection:
+    name: Optional / retained original TreeDB page source inventory
+    if: ${{ github.head_ref == 'generic/treedb-page-retained-selection' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      # The first authenticated source-only run did not upload the
+      # original worktree. This is the same exact original source
+      # snapshot, never a database or a reader execution.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: 2981ed978647a4c197912596e2581eec663cd9fd
+          path: original-treedb
+          fetch-depth: 1
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Authenticate exact replay tooling and original source root
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' 'f63b574638246bd2bf1286e52b453bbb435e3d27ceb6a12f0a44fff9afe535f5' scripts/verify/capture-treedb-page-library-selection.py \
+            '4f14e94e4b396f34e5561dc83630078577770990c27020bdad26a196eb2fd8f1' scripts/verify/restore-treedb-page-retained-preseed.py | sha256sum --check --strict
+          test "$(git -C original-treedb rev-parse HEAD)" = '2981ed978647a4c197912596e2581eec663cd9fd'
+          test "$(git -C original-treedb rev-parse 'HEAD^{tree}')" = '71db458e2a0bdf346cfcc62423a7fa4d40a7d608'
+          printf '%s  %s\n' '679b967af91fa4bd4ddcbe4da953fb069c840d9d1abc07e39c4bdfaa13154bdd' original-treedb/go.mod \
+            'ca4e8b410ea126783110158097733d1343d66c62de721501074d60849cdf1a35' original-treedb/go.sum \
+            '6e9e9b2eba48804d5cc3835ad63993a5a7298c0efc89d30654332195737e92cb' original-treedb/LICENSE | sha256sum --check --strict
+          chmod -R a-w original-treedb
+      # Read only the exact prior authenticated same-repository artifact.
+      # No toolchain/module proxy or direct/VCS source fallback.
+      - name: Read exact prior retained source-custody artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          artifact="$(realpath "$RUNNER_TEMP")/retained-treedb-page-source.zip"
+          test ! -e "$artifact"
+          curl --fail --silent --show-error --proto '=https' --proto-redir '=https' \
+            --noproxy '*' --location --max-redirs 1 --retry 0 --max-time 180 --max-filesize 72989261 \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' \
+            --header 'X-GitHub-Api-Version: 2022-11-28' \
+            --output "$artifact" 'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17776784654/zip'
+          test "$(wc -c < "$artifact")" = 72989261
+          printf '%s  %s\n' '299f55dbfbf86202be65e47a042eb91f2c07858edd8a07ac82961f8a7bc746df' "$artifact" | sha256sum --check --strict
+      - name: Restore and reauthenticate retained fixed toolchain and module cache
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(realpath "$GITHUB_WORKSPACE/original-treedb")"
+          out="$(realpath "$RUNNER_TEMP")/tree-db-page-source-custody"
+          artifact="$(realpath "$RUNNER_TEMP/retained-treedb-page-source.zip")"
+          python3 -IB scripts/verify/restore-treedb-page-retained-preseed.py restore \
+            --artifact "$artifact" --original "$root" \
+            --collector "$(realpath scripts/verify/capture-treedb-page-library-selection.py)" \
+            --out "$out"
+          test -f "$out/RESTORED-PRESEED.json"
+          chmod -R a-w "$out/toolchain/go" "$out/preseed/modcache"
+      - name: Select original page library from retained verified cache only
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(realpath "$GITHUB_WORKSPACE/original-treedb")"
+          out="$(realpath "$RUNNER_TEMP/tree-db-page-source-custody")"
+          python3 -IB scripts/verify/capture-treedb-page-library-selection.py \
+            --original "$root" --go "$(realpath "$out/toolchain/go/bin/go")" \
+            --git "$(realpath "$(command -v git)")" \
+            --module-cache "$(realpath "$out/preseed/modcache")" \
+            --evidence "$out/selection"
+          test -f "$out/selection/PAGE-LIBRARY-SELECTION-ONLY.json"
+          python3 -IB scripts/verify/restore-treedb-page-retained-preseed.py compare \
+            --collector "$(realpath scripts/verify/capture-treedb-page-library-selection.py)" \
+            --out "$out"
+          test -f "$out/RETAINED-SELECTION-PROOF.json"
+      - name: Retain corrected source and selection custody
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: treedb-page-library-retained-source-selection
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/tree-db-page-source-custody/toolchain/go1.26.3.linux-amd64.tar.gz
+            ${{ runner.temp }}/tree-db-page-source-custody/licenses/TreeDB-LICENSE
+            ${{ runner.temp }}/tree-db-page-source-custody/*.json
+            ${{ runner.temp }}/tree-db-page-source-custody/retained-before-selection/*
+            ${{ runner.temp }}/tree-db-page-source-custody/preseed/*.json
+            ${{ runner.temp }}/tree-db-page-source-custody/preseed/file-proxy/**
+            ${{ runner.temp }}/tree-db-page-source-custody/preseed/licenses/**
+            ${{ runner.temp }}/tree-db-page-source-custody/preseed/modcache/**
+            ${{ runner.temp }}/tree-db-page-source-custody/selection/*.stdout
+            ${{ runner.temp }}/tree-db-page-source-custody/selection/*.stderr
+            ${{ runner.temp }}/tree-db-page-source-custody/selection/*.json
+            ${{ runner.temp }}/tree-db-page-source-custody/selection/selected-content/**

@@ -461,8 +461,12 @@ def package_inventory(rows, root, goroot, modcache, gocache, git_paths, sums):
     known = {(p, v) for p, v, _, _ in KNOWN_CACHE_MODULES}
     require(set(modules).issubset(known), "additional external selected module needs separate source authorization")
     crc_row = by_path.get("hash/crc32", {})
-    require(set(crc_row.get("GoFiles", [])) == {"crc32.go", "crc32_amd64.go", "crc32_generic.go"}
-            and set(crc_row.get("SFiles", [])) == {"crc32_amd64.s"},
+    # Actual fixed Go1.26.3 linux/amd64 selection contains gen.go
+    # (217 pinned source bytes; a go:generate directive, not execution).
+    crc_selected_go = ["crc32.go", "crc32_amd64.go", "crc32_generic.go", "gen.go"]
+    require(crc_row.get("GoFiles") == crc_selected_go
+            and crc_row.get("CompiledGoFiles") == crc_selected_go
+            and crc_row.get("SFiles") == ["crc32_amd64.s"],
             "different actual pinned stock CRC selected profile")
     return {"packages": packages, "modules": [modules[k] for k in sorted(modules)]}
 

@@ -23,7 +23,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 
-COLLECTOR_SHA256 = "f1fa1a15c22a4b2b6956f348169f58709196bb1a4824dc4e1464548827d0d658"
+COLLECTOR_SHA256 = "f63b574638246bd2bf1286e52b453bbb435e3d27ceb6a12f0a44fff9afe535f5"
 PROXY = "https://proxy.golang.org"
 MODULES = (
     ("github.com/tree-db/go-crc32-asm", "v0.1.0",
