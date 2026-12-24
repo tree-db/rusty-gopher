@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -14,6 +15,7 @@ func NoResult(x uint32) {}
 func Generic[T any](x T) T { return x }
 func (g Gauge) Read() uint32 { return g.N }
 func (g *Gauge) Set(value uint32) { g.N = value }
+func (g Gauge) _() uint32 { return g.N }
 func init() {}
 func init() {}
 `
@@ -23,12 +25,19 @@ func init() {}
 		t.Fatal(err)
 	}
 	byID := map[string]typedIRDiagnosticDeclaration{}
-	initCount := 0
+	initCount, blankCount := 0, 0
 	for _, row := range rows {
 		byID[row.ID] = row
 		if row.Line < 1 || row.Column < 1 || row.DeclarationSHA256 == "" || row.BodySHA256 == "" ||
 			row.GoFileVersion != p.Packages[1].Source.Info.FileVersions[p.Files[1].AST] {
 			t.Fatalf("missing actual checked diagnostic source identity: %+v", row)
+		}
+		if row.Role == "blank" {
+			blankCount++
+			if row.Function != "_" || row.ReceiverType != "Gauge" || row.ProbeEligible || row.ManualContract != nil ||
+				!strings.HasPrefix(row.ID, "go.source-region/v1:"+pkg+"#one.go:") {
+				t.Fatal("blank method is not an original nonprobeable source region")
+			}
 		}
 		if row.Role == "init" {
 			initCount++
@@ -37,7 +46,7 @@ func init() {}
 			}
 		}
 	}
-	if len(rows) != 8 || len(byID) != 8 || initCount != 2 {
+	if len(rows) != 9 || len(byID) != 9 || initCount != 2 || blankCount != 1 {
 		t.Fatalf("different actual selected checked declaration census: %+v", rows)
 	}
 	ordinary := byID["go.func/v1:"+pkg+"#Fold"]

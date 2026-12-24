@@ -45,7 +45,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          printf '%s  %s\n' 'a13460ef535e8ffb27e010806a57bcfb531b37768b2be25add9a48e839a364c8' scripts/verify/qualify-typed-ir-batch-function-diagnostics.py \
+          printf '%s  %s\n' '640b3f61accdbab098b15183972a68afa26cd07f11205b50017a0b249111f80f' scripts/verify/qualify-typed-ir-batch-function-diagnostics.py \
             'c7b2cac4c90036f6fa4ea9e747549f2cec683d10e52f57ed27acffa7715dca21' scripts/verify/qualify-typed-ir-manual-regeneration.py \
             '9055b1fe33318a1a13c77983fb6ba42a3d21cd2f327b66350f5c8b19f436b42b' scripts/verify/capture-treedb-page-native-baseline.py | sha256sum --strict --check
           go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$RUNNER_TEMP/batch-diagnostics-compiler" .

@@ -54,8 +54,11 @@ append-profile and maintenance modes. Existing explicit local v1
 function adapters can stay active.
 
 The `override_candidates` array is an actionable **incomplete** list
-of directly refused functions that satisfy the existing checked local
-manual ABI shape. Use the stable ID, exact source hash, signature hash
+of directly refused functions with an actual eligible concrete owner in
+the known original demand graph that satisfy the existing checked local
+manual ABI shape. A selected-only dormant failure is not an actionable
+override until it is actually reached; its checked declaration still
+appears in the inventory. Use the stable ID, exact source hash, signature hash
 and argument modes when creating or editing a manual manifest. Write
 the user-owned Rust implementation yourself and supply its exact path
 and hash. No Rust body or hash is fabricated, and no automatic

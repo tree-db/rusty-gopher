@@ -71,9 +71,32 @@ func typedIRNewBodyDiagnosticScratch(checked *IRProgram,roots []typedIRRoot)(*ty
 			return nil,fmt.Errorf("diagnostic root is not an actual ordinary local declaration")
 		}
 		sig,_:=fn.Type().(*types.Signature)
-		if sig==nil||sig.Recv()!=nil||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0{
+		if sig==nil||sig.Recv()!=nil||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0||
+			fn.Parent()!=fn.Pkg().Scope()||fn.Pkg().Scope().Lookup(fn.Name())!=fn{
 			return nil,fmt.Errorf("diagnostic root currently requires an ordinary receiverless nongeneric declaration")
 		}
+		// An expanded normal demand graph can prove another actual
+		// receiverless declaration reached through a separately checked
+		// method body. Re-root only this exact original declaration in
+		// the fresh graph; never import mutable dynamic binding state.
+		owner:=checked.SourcePackage(checked.packageIDs[fn.Pkg()])
+		if owner==nil||owner.Type!=fn.Pkg()||owner.Info==nil{
+			return nil,fmt.Errorf("different actual checked diagnostic root package")
+		}
+		count:=0
+		for _,file:=range checked.Files[1:]{
+			if file.Package!=checked.packageIDs[fn.Pkg()]{continue}
+			for _,node:=range file.AST.Decls{
+				decl,ok:=node.(*ast.FuncDecl)
+				if !ok||owner.Info.Defs[decl.Name]!=fn{continue}
+				row,err:=typedIRDiagnosticDeclarationFor(checked,file.ID,decl)
+				if err!=nil||row.origin!=fn||row.decl!=decl||!row.ProbeEligible{
+					return nil,fmt.Errorf("different actual checked diagnostic root declaration")
+				}
+				count++
+			}
+		}
+		if count!=1{return nil,fmt.Errorf("missing exact checked diagnostic root declaration")}
 	}
 	p,err:=newTypedIRProgram(checked.Compiler,captured)
 	if err!=nil{return nil,err}

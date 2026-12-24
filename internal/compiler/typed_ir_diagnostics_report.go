@@ -205,7 +205,10 @@ func(t *typedIRDiagnosticTxn) report(normal Reject)typedIRDiagnosticReport{
         case !d.ProbeEligible||d.origin==nil:
             row.Reason="method, generic, initializer, test or other non-ordinary body"
         case row.Reachability=="known_reachable":
-            if eligibleInstance{probe=true}else{row.Reason="no exact eligible original concrete instance"}
+            // An independently rebuilt normal graph may not yet contain
+            // a receiverless helper discovered by actual interface demand
+            // expansion. Seed only this proved original concrete origin.
+            if eligibleInstance{roots=[]typedIRRoot{{Func:d.origin}};probe=true}else{row.Reason="no exact eligible original concrete instance"}
         case t.opts.Scope=="selected":
             roots=[]typedIRRoot{{Func:d.origin}};probe=true
         }
@@ -218,7 +221,10 @@ func(t *typedIRDiagnosticTxn) report(normal Reject)typedIRDiagnosticReport{
                 if failure:=t.probeFailure(d,result);failure!=nil{
                     row.Status="direct_failure";row.Reason="";row.Failure=failure;failed[d.ID]=true
                     if failure.Reject==normal&&(t.stage=="lower"||t.stage=="verify"){r.GlobalFailure=nil}
-                    if c:=d.ManualContract;c!=nil{
+                    // A selected-only dormant refusal is useful diagnosis,
+                    // but cannot be an actionable override: normal manual
+                    // binding requires an actually reached concrete owner.
+                    if c:=d.ManualContract;c!=nil&&row.Reachability=="known_reachable"&&eligibleInstance{
                         modes:=append([]typedIRManualArgMode{},c.Modes...)
                         r.OverrideCandidates=append(r.OverrideCandidates,typedIRDiagnosticOverrideCandidate{
                             ID:d.ID,Package:d.Package,GoFile:d.GoFile,GoSHA256:d.GoSHA256,Function:d.Function,

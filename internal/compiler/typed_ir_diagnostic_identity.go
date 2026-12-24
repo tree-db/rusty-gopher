@@ -169,8 +169,15 @@ func typedIRDiagnosticDeclarationFor(p *IRProgram, fileID IRFileID, decl *ast.Fu
 			return fail()
 		}
 		row.ReceiverType = obj.Name()
-		row.Role = "method"
-		row.ID = "go.method/v1:" + path + "#" + obj.Name() + "." + name
+		if name == "_" {
+			// A blank method is not a named member of this receiver.
+			// Distinct original declarations must not share a key.
+			row.Role = "blank"
+			row.ID = fmt.Sprintf("go.source-region/v1:%s#%s:%d", path, file.Path, p.Span(fileID, decl).Start)
+		} else {
+			row.Role = "method"
+			row.ID = "go.method/v1:" + path + "#" + obj.Name() + "." + name
+		}
 	} else {
 		if decl.Recv != nil {
 			return fail()
@@ -207,7 +214,7 @@ func typedIRDiagnosticDeclarationFor(p *IRProgram, fileID IRFileID, decl *ast.Fu
 			}
 		}
 	}
-	if decl.Body == nil {
+	if decl.Body == nil && !(sig.Recv() != nil && name == "_") {
 		row.Role = "bodyless"
 	}
 	row.ProbeEligible = (row.Role == "function" || row.Role == "entry") &&
@@ -229,15 +236,14 @@ func typedIRDiagnosticDeclarationFor(p *IRProgram, fileID IRFileID, decl *ast.Fu
 			// file version have just been checked here; use the same
 			// contract encoder without rescanning every package file.
 			contract, err := typedIRManualMaintenanceCheckedContract(p, pkg, fileID, decl, origin, modes)
-			if err != nil {
-				return typedIRDiagnosticDeclaration{}, err
+			// The optional manual ABI can be narrower than the actual
+			// checked declaration inventory. An unproved deep contract
+			// cannot become a candidate or erase this original body row.
+			if err == nil && contract.ID == row.ID && contract.GoFile == row.GoFile &&
+				contract.DeclarationSHA256 == row.DeclarationSHA256 && contract.BodySHA256 == row.BodySHA256 &&
+				contract.GoFileVersion == row.GoFileVersion && contract.GoSHA256 == row.GoSHA256 {
+				row.ManualContract = &contract
 			}
-			if contract.ID != row.ID || contract.GoFile != row.GoFile ||
-				contract.DeclarationSHA256 != row.DeclarationSHA256 || contract.BodySHA256 != row.BodySHA256 ||
-				contract.GoFileVersion != row.GoFileVersion || contract.GoSHA256 != row.GoSHA256 {
-				return fail()
-			}
-			row.ManualContract = &contract
 		}
 	}
 	return row, nil

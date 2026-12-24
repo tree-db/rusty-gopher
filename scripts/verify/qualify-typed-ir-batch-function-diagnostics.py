@@ -350,7 +350,9 @@ def verify_report(nd,doc,scope,primary,source,stdout,path,module=MODULE):
 
     candidates=doc["override_candidates"]
     expected_candidates=[]
-    for name in sorted(failures):
+    # An extra selected-only probe can diagnose an original body, but
+    # cannot establish a normally reached override instance.
+    for name in sorted(failures & reachable):
         row=info[name]
         expected_candidates.append({"id":row["id"],"package":module,"go_file":row["go_file"],
             "go_sha256":row["go_sha256"],"function":name,"args":["value"],"signature_sha256":ABI,
