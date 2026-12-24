@@ -1,0 +1,75 @@
+{
+  "schema": "treedb-page-v2-measured-policy-replay-index/v1",
+  "materialization": {
+    "sha256": "a5527defb150d66b1ab29348c07082e9aee03ac8922bf5afedaee37f6f531702",
+    "bytes": 297834,
+    "parts": [
+      {
+        "file": "part-1.json.chunk",
+        "sha256": "ebe6c98f24f6937e40ac57c29bab4167645aa0e7d4a3a9d467f18ba9d7d54ace",
+        "bytes": 38000
+      },
+      {
+        "file": "part-2.json.chunk",
+        "sha256": "fd8a752ecb30076824bd2d291a314b04366925b69def27ccba3c6ee2e52a3ad0",
+        "bytes": 38000
+      },
+      {
+        "file": "part-3.json.chunk",
+        "sha256": "73f9df29ced540adb410eee247bfe0b3c918b6d8745d3d95456fd32b98982bc3",
+        "bytes": 38000
+      },
+      {
+        "file": "part-4.json.chunk",
+        "sha256": "ce417cd27958b05cf282c6f8c5eee3f3382bfc9166dc1c3dc06fa2e47b34f92a",
+        "bytes": 38000
+      },
+      {
+        "file": "part-5.json.chunk",
+        "sha256": "908f9f0cc521b2a71b1ee20725de4632c4bab0817c1d3d27bff1c44c049bcc0b",
+        "bytes": 38000
+      },
+      {
+        "file": "part-6.json.chunk",
+        "sha256": "d31b51980c447058ae847d0be6d1abc1685f20c166fa8c3b5c7a8ef99217abfc",
+        "bytes": 38000
+      },
+      {
+        "file": "part-7.json.chunk",
+        "sha256": "c747e315b9b2275d2c217e16696f2f547135ae4b8851aa71209ce9257cdcc314",
+        "bytes": 38000
+      },
+      {
+        "file": "part-8.json.chunk",
+        "sha256": "183c70fe7b232c832c2af769fad7d02ae5621863ff6877c8bb9667a025f98036",
+        "bytes": 31834
+      }
+    ]
+  },
+  "preflight": {
+    "bytes": 2508143,
+    "sha256": "879d85f58e60bd3174a0e615c7e58b51f2b6f0ecdc64cd6cb3657dc7116100e6",
+    "format": "exact ordered object using source decision expansion above. Provider observers [] so compiler always fail-closed diagnostic before actual final binding."
+  },
+  "observer_scope": {
+    "file": "observer-scope.json",
+    "sha256": "ab27cb57d234cd43b02369c03968ca095732c45763bd5fa962cd83c286fb63ca",
+    "bytes": 8054
+  },
+  "totals": {
+    "packages": 95,
+    "supported": 16,
+    "unsupported": 4540,
+    "effects": 3262,
+    "phase": {
+      "source_only": 3253,
+      "task": 6,
+      "static_read": 1,
+      "lazy": 2
+    },
+    "native_groups": 29
+  },
+  "source_artifact": 17777774358,
+  "native_artifact": 17780444017,
+  "candidate_artifact": 17778573655
+}

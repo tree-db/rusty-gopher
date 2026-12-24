@@ -315,6 +315,8 @@ type IRProgram struct {
 	externalValueEmission *typedIRExternalValueEmission // actual separate emitted root action and receipt
 	externalManualProvider *typedIRExternalProvider // actual complete final direct call and startup proof
 	externalManualEmissions map[typedIRExternalEmissionKey]typedIRExternalEmittedSite // actual physical caller emission custody
+	dependencyCapsuleInput *typedIRDependencyCapsuleInput // explicit actual selected/native source inputs only
+	dependencyCapsuleProgram *preparedTypedIRDependencyCapsules // same final graph, concrete operation/effect projection
 	packageIDs map[*types.Package]IRPackageID
 	fileIDs map[*ast.File]IRFileID
 	symbolIDs map[types.Object]IRSymbolID

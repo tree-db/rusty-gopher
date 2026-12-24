@@ -148,6 +148,12 @@ func typedIRCheckIterDependencies(q *typedIRInterfacePlanner,deps []typedIRStock
 func typedIRIterDuePackages(p *IRProgram) ([]IRPackageID,error) {
     if p==nil||p.StockProfile==nil{return nil,fmt.Errorf("missing actual iter initialization schedule")}
     if !p.StockPaths["iter"]{return nil,nil}
+    if p.dependencyCapsuleInput!=nil{
+        // Membership only, from the actual selected source/owner
+        // closure. Final capsule startup uses the authenticated native
+        // linked effect projection, not this local due-package roster.
+        return typedIRDependencyCapsuleIterDuePackages(p)
+    }
     stockDone:=map[string]bool{}
     stockMemo:=map[string]bool{}
     stockActive:=map[string]bool{}

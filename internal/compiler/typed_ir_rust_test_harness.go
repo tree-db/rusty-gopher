@@ -10,6 +10,7 @@ import (
 // single-thread Go value/Place carrier must instead preserve one actual
 // package-global state and the original Go initialization/root order.
 func(e irRustEmitter) writePackageInitializers(root *strings.Builder)error{
+	if e.p!=nil&&e.p.dependencyCapsuleInput!=nil{return e.writeDependencyCapsuleInitializers(root)}
 	// Stock packages with real prepared initialization effects use
 	// this same source-package initialization boundary. A dependency
 	// action runs once before the first actual local dependent package,

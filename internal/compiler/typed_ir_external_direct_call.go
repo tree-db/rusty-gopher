@@ -8,8 +8,8 @@ import (
     "reflect"
 )
 
-// A checked direct invocation of an actual external non-stock source
-// dependency function. This receipt describes only the real caller,
+// A checked direct invocation of an actual external source dependency
+// function. This receipt describes only the real caller,
 // external graph instance and ordinary evaluated ABI. It is not a
 // manual provider, a source/module-selection proof, an import receipt,
 // or authority to omit any external initializer. A separately explicit
@@ -50,17 +50,41 @@ func typedIRExternalFunctionSignature(p *IRProgram,id IRTypeID,want *types.Signa
     return row,true
 }
 
+// The original explicit external-v1 (and private owned-state v2)
+// caller route remains non-stock, exactly as before. Source-only
+// package ownership and real startup/effect authorization are
+// separate from this per-call structural receipt.
 func typedIRCheckedExternalFunctionCall(b *typedIRInstanceBindings,f *IRFunction,block IRBlockID,
     index int,origin *types.Func)(*typedIRCheckedExternalFunctionSite,error){
-    missing:=func()(*typedIRCheckedExternalFunctionSite,error){
+    if !typedIRDirectDependencyCallContext(b,f,block,index,origin){
         return nil,fmt.Errorf("missing actual checked external function call owner")
     }
-    if b==nil||b.Program==nil||b.Graph==nil||f==nil||f.Instance==0||f.ManualAdapter!=0||
-        b.Program.Function(f.Symbol)!=f||block==0||int(block)>=len(f.Blocks)||
-        f.Blocks[block].ID!=block||index<0||index>=len(f.Blocks[block].Instrs)||
-        origin==nil||origin.Origin()!=origin||origin.Pkg()==nil||!origin.Exported()||
-        origin.Parent()!=origin.Pkg().Scope()||origin.Pkg().Scope().Lookup(origin.Name())!=origin{
-        return missing()
+    if b.Program.StockPaths[origin.Pkg().Path()]{
+        return nil,irUnsupported(f.Blocks[block].Instrs[index].Span,"unproved actual direct ordinary external dependency function call")
+    }
+    return typedIRCheckedDirectDependencyFunctionCall(b,f,block,index,origin)
+}
+
+func typedIRDirectDependencyCallContext(b *typedIRInstanceBindings,f *IRFunction,block IRBlockID,index int,origin *types.Func)bool{
+    return b!=nil&&b.Program!=nil&&b.Graph!=nil&&f!=nil&&f.Instance!=0&&f.ManualAdapter==0&&
+        b.Program.Function(f.Symbol)==f&&block!=0&&int(block)<len(f.Blocks)&&
+        f.Blocks[block].ID==block&&index>=0&&index<len(f.Blocks[block].Instrs)&&
+        origin!=nil&&origin.Origin()==origin&&origin.Pkg()!=nil&&origin.Exported()&&
+        origin.Parent()==origin.Pkg().Scope()&&origin.Pkg().Scope().Lookup(origin.Name())==origin
+}
+
+// Common structural part only. This does NOT select or authorize a
+// dependency, stock package, source region, function, effect, startup,
+// output ABI or native/manual implementation. A future explicit
+// capsule caller must first establish the actual canonical supplied
+// origin in its independently authenticated selected owner and after
+// this proof establish the same exact retained source/import site.
+// No allow-stock switch or package-path substitution exists. The
+// only current caller is the strict non-stock route above.
+func typedIRCheckedDirectDependencyFunctionCall(b *typedIRInstanceBindings,f *IRFunction,block IRBlockID,
+    index int,origin *types.Func)(*typedIRCheckedExternalFunctionSite,error){
+    if !typedIRDirectDependencyCallContext(b,f,block,index,origin){
+        return nil,fmt.Errorf("missing actual checked external function call owner")
     }
     p,g:=b.Program,b.Graph
     i:=f.Blocks[block].Instrs[index]
@@ -68,10 +92,11 @@ func typedIRCheckedExternalFunctionCall(b *typedIRInstanceBindings,f *IRFunction
         return nil,irUnsupported(i.Span,"unproved actual direct ordinary external dependency function call")
     }
     // Only a real external graph declaration: never a local source
-    // shell, a standard provider override, or a manufactured body.
+    // shell or a manufactured body. The selected owner policy is
+    // deliberately outside this structural proof.
     dep:=origin.Pkg()
     if p.Compiler==nil||p.Compiler.fs==nil||!dep.Complete()||dep.Path()==""||
-        p.packageIDs[dep]!=0||p.StockPaths[dep.Path()]||g.packages[dep]!=nil||
+        p.packageIDs[dep]!=0||g.packages[dep]!=nil||
         i.Op!=IRCall||i.Symbol==0||int(i.Symbol)>=len(p.Symbols)||i.Instance==0||
         i.Callee!=0||i.Closure!=0||i.Receiver!=IRReceiverNone||i.DeclaringReceiver!=0||
         len(i.FieldPath)!=0||len(i.Places)!=0||i.Spread||i.Ellipsis||
