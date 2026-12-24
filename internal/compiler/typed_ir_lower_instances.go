@@ -55,8 +55,10 @@ func(l *irASTLower) callableValue(n ast.Expr,ref typedIRCallableRef)IRValueID{
         }else{symbol=l.functionSymbol(ref.Instance,n)}
         var inputs []IRValueID
         if ref.Kind==typedIRBoundMethod{inputs=append(inputs,l.selectedReceiver(n,ref))}
-        return l.emit(n,IRInstr{Op:IRMethodRef,Symbol:symbol,Instance:ref.Instance,Inputs:inputs,
+        result:=l.emit(n,IRInstr{Op:IRMethodRef,Symbol:symbol,Instance:ref.Instance,Inputs:inputs,
             Receiver:irCallableReceiverMode(ref.ReceiverMode),FieldPath:append([]int(nil),ref.ReceiverPath...)},ref.Signature)[0]
+        l.binding.rememberCheckedBoundMethodSite(l.fn,l.cur,len(l.current().Instrs)-1,n,ref,result)
+        return result
     case typedIRClosureValue:
         closure:=l.binding.Graph.Closure(ref.Closure)
         if closure==nil||closure.Literal!=ast.Unparen(n){l.bad(n,"different checked literal closure")}
