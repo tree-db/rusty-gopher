@@ -637,7 +637,7 @@ class ExternalProof:
                  "emitted external invocation not in its actual caller block")
             call_positions = positions(piece, bridge)
             need(len(call_positions) == 1 and re.fullmatch(
-                rb"t_[1-9][0-9]* = crate::manual_external_1::call\(\(t_[1-9][0-9]*\)\.clone\(\)\);\n",
+                rb"t_[1-9][0-9]* = crate::manual_external_1::call\(\(t_[1-9][0-9]*\)\.clone\(\)\);\n\n",
                 raw[lo:hi]) is not None,
                 "actual external invocation is not one sampled input and result assignment")
             call_pos = first + call_positions[0]
