@@ -61,6 +61,8 @@ type preparedTypedIRStock struct {
     bindings *typedIRInstanceBindings
     profile *typedIRStockProfile
     ioStartup *typedIRStockIOStartup
+    noopStartup *typedIRStockNoopStartup
+    order *preparedTypedIRStockOrder
     bits *typedIRBitsProvider
     bytesProvider *typedIRBytesProvider
     varints *typedIRVarintProvider
@@ -78,6 +80,11 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
     p:=q.program
     profile:=p.StockProfile
     s:=&preparedTypedIRStock{program:p,owner:q,bindings:b,profile:profile}
+    var startupErr error
+    s.noopStartup,startupErr=prepareTypedIRStockNoopStartup(q,profile,typedIRStockCmpSourceSpec())
+    if startupErr!=nil{return nil,startupErr}
+    s.order,startupErr=prepareTypedIRStockOrder(q,b)
+    if startupErr!=nil{return nil,startupErr}
     // Existing checked provider APIs, prepared once for this q after
     // lowering all currently reachable concrete bodies. If the dynamic
     // root pass adds bodies the loader creates a new q and transaction.
@@ -220,6 +227,7 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
     if e.interfaces==nil||e.interfaces.stock==nil{return "",false,nil}
     s:=e.interfaces.stock
     if !s.matches(e.p,e.interfaces){return "",true,fmt.Errorf("different prepared stock provider graph")}
+    if s.order!=nil{if code,handled,err:=s.order.instruction(e,i);handled||err!=nil{return code,handled,err}}
     if s.atomics!=nil{
         if code,handled,err:=s.atomics.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
@@ -253,6 +261,13 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
 // their own exact selected-source rechecks.
 func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlanner,root *strings.Builder,out map[string][]byte)error{
     if !s.matches(p,q){return fmt.Errorf("stock runtime assets have different prepared owner")}
+    noopReceipt,err:=s.noopStartup.finalReceipt(p,q);if err!=nil{return err}
+    if len(noopReceipt)!=0{
+        path:="go2rust-stock-noop-init.json"
+        if _,exists:=out[path];exists{return fmt.Errorf("duplicate stock no-work startup receipt")}
+        out[path]=noopReceipt
+    }
+    if s.order!=nil{if err:=s.order.recheck();err!=nil{return err}}
     ioNow,err:=prepareTypedIRStockIOStartup(q,s.profile)
     if err!=nil{return err}
     if !s.ioStartup.same(ioNow){return fmt.Errorf("different final prepared io startup inventory")}
