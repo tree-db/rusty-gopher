@@ -1,0 +1,161 @@
+{
+  "schema": "rg-independent-v6-frozen/v1",
+  "issue": 802,
+  "source_selection_parent": {
+    "head": "c1c54892598d8430f63db8c898af28aaa9d85600",
+    "tree": "579f0b5f7df6a08c552e8bfac221a75ffb22d7c1",
+    "compiler_sha256": "13cbd511d235c35318fe30f834a8d2969067e5b97cabe18cdae0fe844d9ecf9c"
+  },
+  "scope": "Seven frozen independent ordinary cases: three newly authored structurally distinct multipackage commands, one complete authored multipackage local test fixture, three unchanged original Go by Example whole tutorial commands selected by feature-topic coverage (iterators, embedding, sorting) before any compiler/native run. All remain regardless of admission. No adverse, external network, stress, panic workload. Native Go pinned 1.26.3 ordinary oracle, later exact locked compiler with Go-free source-tree-free Rust debug/release. Source selection baseline is not the eventual execution lock; do not mutate corpus to match candidate outcomes.",
+  "cases": [
+    {
+      "id": "rg-61",
+      "group": "V6-authored-multipackage",
+      "features": [
+        "generic-cross-package-fixed-array",
+        "synchronous-returned-iterator",
+        "early-break",
+        "cross-package-interface-method",
+        "typed-minmax"
+      ],
+      "package": ".",
+      "profile": null,
+      "mode": "command",
+      "files": {
+        "go.mod": "module example.test/bluehour\n\ngo 1.23.0\n",
+        "batch/window.go": "package batch\n\ntype Pair struct {\n  Name string\n  Amount int\n}\ntype Window[T any] struct {\n  rows [4]T\n  count int\n}\nfunc (w *Window[T]) Add(x T) {\n  w.rows[w.count] = x\n  w.count++\n}\nfunc (w *Window[T]) Backwards() func(func(T) bool) {\n  return func(yield func(T) bool) {\n    for i := w.count; i > 0; i-- {\n      if !yield(w.rows[i-1]) { return }\n    }\n  }\n}\n",
+        "score/rule.go": "package score\n\ntype Scorer interface { Score(int) int }\ntype Offset struct { By int }\nfunc (o *Offset) Score(x int) int { return x + o.By }\nfunc Apply(s Scorer, x int) int { return s.Score(x) }\n",
+        "main.go": "package main\nimport (\n  \"example.test/bluehour/batch\"\n  \"example.test/bluehour/score\"\n)\nfunc main() {\n  var w batch.Window[batch.Pair]\n  w.Add(batch.Pair{Name:\"a\", Amount:3})\n  w.Add(batch.Pair{Name:\"b\", Amount:9})\n  w.Add(batch.Pair{Name:\"c\", Amount:4})\n  w.Add(batch.Pair{Name:\"d\", Amount:2})\n  var offset = score.Offset{By:2}\n  var seen string\n  var sum int\n  for p := range w.Backwards() {\n    seen += p.Name\n    v := score.Apply(&offset,p.Amount)\n    sum += min(v,7)\n    if p.Name==\"b\" { break }\n  }\n  println(seen,sum)\n  var count int\n  for range w.Backwards() { count++ }\n  println(count,offset.By)\n}\n"
+      }
+    },
+    {
+      "id": "rg-62",
+      "group": "V6-authored-multipackage",
+      "features": [
+        "canonical-varint",
+        "shared-slice-backing",
+        "cross-package-record-value",
+        "bytes-compare",
+        "sampled-defer-live-buffer",
+        "copy"
+      ],
+      "package": ".",
+      "profile": null,
+      "mode": "command",
+      "files": {
+        "go.mod": "module example.test/tealstone\n\ngo 1.23.0\n",
+        "packet/frame.go": "package packet\nimport \"encoding/binary\"\ntype Frame struct {\n  Code uint64\n  Body []byte\n}\nfunc Scan(buffer []byte) (Frame,int) {\n  code,n:=binary.Uvarint(buffer)\n  return Frame{Code:code,Body:buffer[n:]},n\n}\nfunc Report(f Frame) {\n  println(f.Code,f.Body[0],f.Body[1],len(f.Body))\n}\n",
+        "main.go": "package main\nimport (\n  \"bytes\"\n  \"example.test/tealstone/packet\"\n)\nfunc main() {\n  buf:=[]byte{0xac,0x02,'A','B','C'}\n  frame,n:=packet.Scan(buf)\n  defer packet.Report(frame)\n  println(frame.Code,n,bytes.Equal(frame.Body[:2],[]byte{'A','B'}))\n  alias:=frame.Body\n  captured:=frame\n  frame.Body=[]byte{'x','y','z'}\n  alias[0]='Z'\n  copy(alias[1:],[]byte{'Q','R'})\n  println(buf[2],buf[3],buf[4],bytes.Compare(captured.Body,frame.Body))\n  println(captured.Code,frame.Body[0])\n}\n"
+      }
+    },
+    {
+      "id": "rg-63",
+      "group": "V6-authored-multipackage",
+      "features": [
+        "generic-map-with-named-key",
+        "cross-package-callback-closure",
+        "dynamic-interface-rule",
+        "deterministic-map-reduction",
+        "named-record-value-receiver"
+      ],
+      "package": ".",
+      "profile": null,
+      "mode": "command",
+      "files": {
+        "go.mod": "module example.test/hollow\n\ngo 1.23.0\n",
+        "model/catalog.go": "package model\ntype Catalog[K comparable] struct {\n  bins map[K]int\n  order [3]K\n}\nfunc New[K comparable](a,b,c K) Catalog[K] {\n  return Catalog[K]{bins:make(map[K]int),order:[3]K{a,b,c}}\n}\nfunc (c *Catalog[K]) Add(id K,n int){ c.bins[id]+=n }\nfunc (c Catalog[K]) Fold(f func(K,int)int) int {\n  sum:=0\n  for _,k:=range c.order { sum+=f(k,c.bins[k]) }\n  return sum\n}\nfunc (c Catalog[K]) Count(id K) (int,bool) {\n  n,ok:=c.bins[id]\n  return n,ok\n}\n",
+        "rules/rule.go": "package rules\ntype Selector interface { Choose(int) bool }\ntype Minimum int\nfunc (m Minimum) Choose(n int) bool { return n>=int(m) }\nfunc Builder(s Selector,bias int) func(int)int {\n  return func(n int)int { if s.Choose(n){return n+bias};return 0 }\n}\n",
+        "main.go": "package main\nimport (\n  \"example.test/hollow/model\"\n  \"example.test/hollow/rules\"\n)\ntype Category string\nfunc main() {\n  c:=model.New(Category(\"red\"),Category(\"green\"),Category(\"blue\"))\n  c.Add(\"red\",2)\n  c.Add(\"green\",5)\n  c.Add(\"blue\",3)\n  apply:=rules.Builder(rules.Minimum(3),10)\n  order:=\"\"\n  result:=c.Fold(func(k Category,n int)int {\n    order+=string(k)+\"/\"\n    return apply(n)\n  })\n  missing,ok:=c.Count(\"white\")\n  println(order,result,missing,ok)\n  v,ok2:=c.Count(\"green\")\n  println(v,ok2)\n}\n"
+      }
+    },
+    {
+      "id": "rg-64",
+      "group": "V6-authored-test-package",
+      "features": [
+        "multi-package-authored-test",
+        "same-plus-external-root",
+        "subtest-cleanup-mutation",
+        "ordinary-sequential-value-state",
+        "generic-helper"
+      ],
+      "package": "./ledger",
+      "profile": null,
+      "mode": "test",
+      "test_roots": [
+        "TestLedgerTransactions",
+        "TestFoldAcrossPackage"
+      ],
+      "files": {
+        "go.mod": "module example.test/reef\n\ngo 1.23.0\n",
+        "measure/fold.go": "package measure\nfunc Fold[T ~int](items []T) T {\n  var sum T\n  for _,x:=range items { sum+=x }\n  return sum\n}\n",
+        "ledger/ledger.go": "package ledger\ntype Ledger struct {\n  total int\n  history [3]int\n  next int\n}\nfunc (l *Ledger) Add(n int) {\n  l.history[l.next]=n\n  l.next++\n  l.total+=n\n}\nfunc (l *Ledger) Undo() {\n  l.next--\n  l.total-=l.history[l.next]\n}\nfunc (l Ledger) Total() int { return l.total }\n",
+        "ledger/internal_test.go": "package ledger\nimport \"testing\"\nfunc TestLedgerTransactions(t *testing.T) {\n  var l Ledger\n  l.Add(4)\n  t.Cleanup(func() {\n    if l.Total()!=4 {t.Errorf(\"final value %d\",l.Total())}\n    t.Logf(\"final %d\",l.Total())\n  })\n  ok:=t.Run(\"tentative\",func(child *testing.T) {\n    l.Add(5)\n    child.Cleanup(func(){l.Undo()})\n    if l.Total()!=9 {child.Errorf(\"tentative value %d\",l.Total())}\n    child.Logf(\"tentative %d\",l.Total())\n  })\n  if !ok||l.Total()!=4 { t.Errorf(\"rolled back value %d\",l.Total())}\n}\n",
+        "ledger/external_test.go": "package ledger_test\nimport (\n  \"testing\"\n  \"example.test/reef/ledger\"\n  \"example.test/reef/measure\"\n)\nfunc TestFoldAcrossPackage(t *testing.T) {\n  var l ledger.Ledger\n  amount:=measure.Fold([]int{2,7,1})\n  l.Add(amount)\n  if l.Total()!=10 {t.Errorf(\"fold %d\",l.Total())}\n  t.Logf(\"fold %d\",l.Total())\n}\n"
+      }
+    },
+    {
+      "id": "rg-65",
+      "group": "V6-original-command",
+      "features": [
+        "whole-external-tutorial",
+        "generic-linked-list",
+        "iterator-stock-composition"
+      ],
+      "package": ".",
+      "profile": null,
+      "mode": "command",
+      "source_pin": "gobyexample",
+      "original_files": {
+        "range-over-iterators.go": "examples/range-over-iterators/range-over-iterators.go"
+      },
+      "attribution": "Mark McGranaghan, Go by Example, CC BY 3.0; exact unmodified source at pinned commit. go.mod is independent harness scaffolding only.",
+      "files": {
+        "go.mod": "module example.test/unchanged-range-over-iterators\n\ngo 1.23.0\n",
+        "range-over-iterators.go": "// Starting with version 1.23, Go has added support for\n// [iterators](https://go.dev/blog/range-functions),\n// which lets us range over pretty much anything!\n\npackage main\n\nimport (\n\t\"fmt\"\n\t\"iter\"\n\t\"slices\"\n\t\"strings\"\n)\n\n// Let's look at the `List` type from the\n// [previous example](generics) again. In that example\n// we had an `AllElements` method that returned a slice\n// of all elements in the list. With Go iterators, we\n// can do it better - as shown below.\ntype List[T any] struct {\n\thead, tail *element[T]\n}\n\ntype element[T any] struct {\n\tnext *element[T]\n\tval  T\n}\n\nfunc (lst *List[T]) Push(v T) {\n\tif lst.tail == nil {\n\t\tlst.head = &element[T]{val: v}\n\t\tlst.tail = lst.head\n\t} else {\n\t\tlst.tail.next = &element[T]{val: v}\n\t\tlst.tail = lst.tail.next\n\t}\n}\n\n// All returns an _iterator_, which in Go is a function\n// with a [special signature](https://pkg.go.dev/iter#Seq).\nfunc (lst *List[T]) All() iter.Seq[T] {\n\treturn func(yield func(T) bool) {\n\t\t// The iterator function takes another function as\n\t\t// a parameter, called `yield` by convention (but\n\t\t// the name can be arbitrary). It will call `yield` for\n\t\t// every element we want to iterate over, and note `yield`'s\n\t\t// return value for a potential early termination.\n\t\tfor e := lst.head; e != nil; e = e.next {\n\t\t\tif !yield(e.val) {\n\t\t\t\treturn\n\t\t\t}\n\t\t}\n\t}\n}\n\n// Iteration doesn't require an underlying data structure,\n// and doesn't even have to be finite! Here's a function\n// returning an iterator over Fibonacci numbers: it keeps\n// running as long as `yield` keeps returning `true`.\nfunc genFib() iter.Seq[int] {\n\treturn func(yield func(int) bool) {\n\t\ta, b := 0, 1\n\n\t\tfor {\n\t\t\tif !yield(a) {\n\t\t\t\treturn\n\t\t\t}\n\t\t\ta, b = b, a+b\n\t\t}\n\t}\n}\n\nfunc main() {\n\tlst := List[int]{}\n\tlst.Push(10)\n\tlst.Push(13)\n\tlst.Push(23)\n\n\t// Since `List.All` returns an iterator, we can use it\n\t// in a regular `range` loop.\n\tfor e := range lst.All() {\n\t\tfmt.Println(e)\n\t}\n\n\t// Packages like [slices](https://pkg.go.dev/slices) have\n\t// a number of useful functions to work with iterators.\n\t// For example, `Collect` takes any iterator and collects\n\t// all its values into a slice.\n\tall := slices.Collect(lst.All())\n\tfmt.Println(\"all:\", all)\n\n\t// Standard library packages now expose iterator helpers\n\t// too. For example, `strings.SplitSeq` iterates over parts\n\t// of a byte slice without first building a result slice.\n\tfor part := range strings.SplitSeq(\"go-by-example\", \"-\") {\n\t\tfmt.Printf(\"part: %s\\n\", part)\n\t}\n\n\tfor n := range genFib() {\n\n\t\t// Once the loop hits `break` or an early return, the `yield` function\n\t\t// passed to the iterator will return `false`.\n\t\tif n >= 10 {\n\t\t\tbreak\n\t\t}\n\t\tfmt.Println(n)\n\t}\n}\n"
+      }
+    },
+    {
+      "id": "rg-66",
+      "group": "V6-original-command",
+      "features": [
+        "whole-external-tutorial",
+        "promoted-method",
+        "fmt-returned-string",
+        "interface-dispatch"
+      ],
+      "package": ".",
+      "profile": null,
+      "mode": "command",
+      "source_pin": "gobyexample",
+      "original_files": {
+        "struct-embedding.go": "examples/struct-embedding/struct-embedding.go"
+      },
+      "attribution": "Mark McGranaghan, Go by Example, CC BY 3.0; exact unmodified source at pinned commit. go.mod is independent harness scaffolding only.",
+      "files": {
+        "go.mod": "module example.test/unchanged-struct-embedding\n\ngo 1.23.0\n",
+        "struct-embedding.go": "// Go supports _embedding_ of structs and interfaces\n// to express a more seamless _composition_ of types.\n// This is not to be confused with [`//go:embed`](embed-directive) which is\n// a go directive introduced in Go version 1.16+ to embed\n// files and folders into the application binary.\n\npackage main\n\nimport \"fmt\"\n\ntype base struct {\n\tnum int\n}\n\nfunc (b base) describe() string {\n\treturn fmt.Sprintf(\"base with num=%v\", b.num)\n}\n\n// A `container` _embeds_ a `base`. An embedding looks\n// like a field without a name.\ntype container struct {\n\tbase\n\tstr string\n}\n\nfunc main() {\n\n\t// When creating structs with literals, we have to\n\t// initialize the embedding explicitly; here the\n\t// embedded type serves as the field name.\n\tco := container{\n\t\tbase: base{\n\t\t\tnum: 1,\n\t\t},\n\t\tstr: \"some name\",\n\t}\n\n\t// We can access the base's fields directly on `co`,\n\t// e.g. `co.num`.\n\tfmt.Printf(\"co={num: %v, str: %v}\\n\", co.num, co.str)\n\n\t// Alternatively, we can spell out the full path using\n\t// the embedded type name.\n\tfmt.Println(\"also num:\", co.base.num)\n\n\t// Since `container` embeds `base`, the methods of\n\t// `base` also become methods of a `container`. Here\n\t// we invoke a method that was embedded from `base`\n\t// directly on `co`.\n\tfmt.Println(\"describe:\", co.describe())\n\n\ttype describer interface {\n\t\tdescribe() string\n\t}\n\n\t// Embedding structs with methods may be used to bestow\n\t// interface implementations onto other structs. Here\n\t// we see that a `container` now implements the\n\t// `describer` interface because it embeds `base`.\n\tvar d describer = co\n\tfmt.Println(\"describer:\", d.describe())\n}\n"
+      }
+    },
+    {
+      "id": "rg-67",
+      "group": "V6-original-command",
+      "features": [
+        "whole-external-tutorial",
+        "generic-stock-sort-callback",
+        "aggregate-format"
+      ],
+      "package": ".",
+      "profile": null,
+      "mode": "command",
+      "source_pin": "gobyexample",
+      "original_files": {
+        "sorting-by-functions.go": "examples/sorting-by-functions/sorting-by-functions.go"
+      },
+      "attribution": "Mark McGranaghan, Go by Example, CC BY 3.0; exact unmodified source at pinned commit. go.mod is independent harness scaffolding only.",
+      "files": {
+        "go.mod": "module example.test/unchanged-sorting-by-functions\n\ngo 1.23.0\n",
+        "sorting-by-functions.go": "// Sometimes we'll want to sort a collection by something\n// other than its natural order. For example, suppose we\n// wanted to sort strings by their length instead of\n// alphabetically. Here's an example of custom sorts\n// in Go.\n\npackage main\n\nimport (\n\t\"cmp\"\n\t\"fmt\"\n\t\"slices\"\n)\n\nfunc main() {\n\tfruits := []string{\"peach\", \"banana\", \"kiwi\"}\n\n\t// We implement a comparison function for string\n\t// lengths. `cmp.Compare` is helpful for this.\n\tlenCmp := func(a, b string) int {\n\t\treturn cmp.Compare(len(a), len(b))\n\t}\n\n\t// Now we can call `slices.SortFunc` with this custom\n\t// comparison function to sort `fruits` by name length.\n\tslices.SortFunc(fruits, lenCmp)\n\tfmt.Println(fruits)\n\n\t// We can use the same technique to sort a slice of\n\t// values that aren't built-in types.\n\ttype Person struct {\n\t\tname string\n\t\tage  int\n\t}\n\n\tpeople := []Person{\n\t\t{name: \"Jax\", age: 37},\n\t\t{name: \"TJ\", age: 25},\n\t\t{name: \"Alex\", age: 72},\n\t}\n\n\t// Sort `people` by age using `slices.SortFunc`.\n\t//\n\t// Note: if the `Person` struct is large,\n\t// you may want the slice to contain `*Person` instead\n\t// and adjust the sorting function accordingly. If in\n\t// doubt, [benchmark](testing-and-benchmarking)!\n\tslices.SortFunc(people,\n\t\tfunc(a, b Person) int {\n\t\t\treturn cmp.Compare(a.age, b.age)\n\t\t})\n\tfmt.Println(people)\n}\n"
+      }
+    }
+  ]
+}
