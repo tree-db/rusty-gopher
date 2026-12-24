@@ -34,9 +34,9 @@ func typedIRFmtSortedKey(t types.Type)bool{
     return false
 }
 func typedIRFmtChildMethods(t types.Type)bool{
-    // First static aggregate profile never invokes nested user
-    // formatter callbacks, including hidden children. Root priority
-    // remains the existing exact dynamic Error/Stringer/Formatter proof.
+    // Detect a possible child method before considering its ordinary
+    // underlying value. Strict aggregate proof still refuses these;
+    // the separate nested-method proof may authorize an exact callback.
     set:=types.NewMethodSet(t)
     for i:=0;i<set.Len();i++{
         m,_:=set.At(i).Obj().(*types.Func);if m==nil{return true}
@@ -96,10 +96,19 @@ func typedIRFmtScalarAtom(t types.Type,ref string)(string,bool){
 }
 
 // Return an expression over the actual typed Rust value reference. The
-// callback is attached to the genuine concrete interface box. All
-// admitted child data is either static scalar or a recursively typed
-// aggregate; no user callback executes while a collection is borrowed.
+// callback is attached to the genuine concrete interface box. The
+// strict path uses only static scalar/aggregate data. The separate
+// proved nested-method path invokes its actual copied child receiver
+// only after load/snapshot, never while a collection is borrowed.
 func (e *irRustEmitter) aggregateFmtExpression(t types.Type,ref string,depth int,active map[types.Type]bool)(string,error){
+    return e.aggregateFmtExpressionMode(t,ref,depth,active,false,true)
+}
+func (e *irRustEmitter) aggregateFmtExpressionMode(t types.Type,ref string,depth int,active map[types.Type]bool,nested,visible bool)(string,error){
+    if nested&&depth>0&&typedIRFmtChildMethods(t){
+        if !visible{return "",fmt.Errorf("unproved hidden nested ordinary formatter")}
+        expression,err:=e.fmtNestedMethodExpression(t,ref);if err!=nil{return "",err}
+        return expression,nil
+    }
     if atom,ok:=typedIRFmtScalarAtom(t,ref);ok{return "crate::go_fmt_scalar::aggregate_scalar("+atom+", spec)",nil}
     t=types.Unalias(t)
     if active[t]{return "",fmt.Errorf("recursive aggregate default format is not yet implemented")}
@@ -113,7 +122,7 @@ func (e *irRustEmitter) aggregateFmtExpression(t types.Type,ref string,depth int
         parts:=[]string{"let mut "+out+"=vec![b'{'];"}
         for i:=0;i<k.NumFields();i++{
             f:=k.Field(i)
-            child,err:=e.aggregateFmtExpression(f.Type(),"&("+ref+")."+irInterfaceField(i,f),depth+1,active);if err!=nil{return "",err}
+            child,err:=e.aggregateFmtExpressionMode(f.Type(),"&("+ref+")."+irInterfaceField(i,f),depth+1,active,nested,visible&&f.Exported());if err!=nil{return "",err}
             if i!=0{parts=append(parts,out+".push(b' ');")}
             if f.Name()!=""{
                 parts=append(parts,"if spec.verbose_fields() { "+out+".extend_from_slice(&"+irByteString(f.Name())+"); "+out+".push(b':'); }")
@@ -125,13 +134,13 @@ func (e *irRustEmitter) aggregateFmtExpression(t types.Type,ref string,depth int
     case *types.Array,*types.Slice:
         var element types.Type
         if a,ok:=k.(*types.Array);ok{element=a.Elem()}else{element=k.(*types.Slice).Elem()}
-        child,err:=e.aggregateFmtExpression(element,"&"+item,depth+1,active);if err!=nil{return "",err}
+        child,err:=e.aggregateFmtExpressionMode(element,"&"+item,depth+1,active,nested,visible);if err!=nil{return "",err}
         return fmt.Sprintf("{ let mut %s = vec![b'[']; for %s in 0..(%s).len() { if %s != 0 { %s.push(b' '); } let %s = (%s).get(%s); %s.extend((%s)?); } %s.push(b']'); %s }",out,index,ref,index,out,item,ref,index,out,child,out,good(out)),nil
     case *types.Map:
         if !typedIRFmtSortedKey(k.Key()){return "",fmt.Errorf("typed map fmt key order is not implemented for %s",k.Key())}
         key,value:=fmt.Sprintf("fmt_key_%d",depth),fmt.Sprintf("fmt_value_%d",depth)
-        a,err:=e.aggregateFmtExpression(k.Key(),"&"+key,depth+1,active);if err!=nil{return "",err}
-        b,err:=e.aggregateFmtExpression(k.Elem(),"&"+value,depth+1,active);if err!=nil{return "",err}
+        a,err:=e.aggregateFmtExpressionMode(k.Key(),"&"+key,depth+1,active,nested,visible);if err!=nil{return "",err}
+        b,err:=e.aggregateFmtExpressionMode(k.Elem(),"&"+value,depth+1,active,nested,visible);if err!=nil{return "",err}
         pairs:=fmt.Sprintf("fmt_pairs_%d",depth)
         // Real Go fmt snapshot sorting, independent of arbitrary Go
         // range order. All admitted scalar keys have a total exact

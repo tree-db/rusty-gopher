@@ -395,6 +395,13 @@ pub fn aggregate_scalar(value:ScalarAtom,spec:Spec)->Result<Vec<u8>,ScalarFormat
     render_atom(value,spec.without(PLUS))
 }
 
+// The proved nested direct value method supplies the same ordinary
+// Error/Stringer text as Go; +v is a field-name flag, not a string flag.
+pub fn aggregate_text(value:Vec<u8>,spec:Spec)->Result<Vec<u8>,ScalarFormatFault>{
+    if !spec.ordinary_aggregate(){return Err(ScalarFormatFault::Unsupported);}
+    render_text(&value,spec.without(PLUS))
+}
+
 // The pinned Go %#v scalar policy is not ordinary numeric sharp:
 // signed integers remain decimal, unsigned values get a hex prefix,
 // strings use ordinary double-quoted Go escaping, and other admitted

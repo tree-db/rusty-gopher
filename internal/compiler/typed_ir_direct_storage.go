@@ -5,7 +5,8 @@ package compiler
 // field spelling. Value records are copied component by component;
 // pointer headers refer to the same private root/path. Weak joins only.
 // No pointer params/returns, reference children, containers or foreign
-// mutation grant. This layer feeds the existing direct result proof.
+// mutation grant. Finite by-value record formal/return leaf summaries
+// feed the existing direct result proof.
 
 import (
     "go/types"
@@ -23,22 +24,34 @@ func directStorageKey(path []int)string{
 }
 func directStorageLeaves(t types.Type)[]typedIRStorageLeaf{
     var out []typedIRStorageLeaf
-    var visit func(types.Type,[]int)
-    visit=func(t types.Type,path []int){
-        if t==nil{return}
+    active:=map[*types.Struct]bool{}
+    var visit func(types.Type,[]int)bool
+    visit=func(t types.Type,path []int)bool{
+        if t==nil{return false}
         if _,ok:=typedIRRuntimeInterface(t);ok{
-            out=append(out,typedIRStorageLeaf{key:directStorageKey(path),fields:append([]int(nil),path...)});return
+            out=append(out,typedIRStorageLeaf{key:directStorageKey(path),fields:append([]int(nil),path...)});return true
         }
         if record,ok:=t.Underlying().(*types.Struct);ok{
+            // Genuine checked Go by-value record layouts are finite.
+            // Refuse a cyclic metadata path rather than fabricate
+            // a truncated or repeated leaf family.
+            if active[record]{return false}
+            active[record]=true;defer delete(active,record)
             for j:=0;j<record.NumFields();j++{
                 next:=append(append([]int(nil),path...),j)
-                visit(record.Field(j).Type(),next)
+                if !visit(record.Field(j).Type(),next){return false}
             }
         }
         // Do not descend through any pointer, map, slice, array,
         // callable, channel or other reference-bearing type here.
+        return true
     }
-    visit(t,nil);return out
+    if !visit(t,nil){return nil}
+    return out
+}
+func directStorageHasLeaf(t types.Type,path string)bool{
+    for _,leaf:=range directStorageLeaves(t){if leaf.key==path{return true}}
+    return false
 }
 func directStoragePlaceType(p *IRProgram,f *IRFunction,id IRPlaceID)types.Type{
     if id==0||int(id)>=len(f.Places){return nil}
@@ -268,16 +281,19 @@ func(d *typedIRDirectStorage) value(s *typedIRDirectFamilies,id IRValueID,path s
     return directFamilyAtom(directFamilyUnknown)
 }
 func(d *typedIRDirectStorage) cell(loc typedIRStorageLoc)typedIRDirectFamily{
-    if d.blocked||d.escaped[loc.root]||!d.m.locals[loc.root]{return directFamilyAtom(directFamilyUnknown)}
-    if _,param:=d.m.formal[loc.root];param{
-        // Aggregate/pointer formal summaries are deliberately not part
-        // of this patch. A direct interface parameter remains symbolic.
-        if loc.path==""{
-            if _,iface:=typedIRRuntimeInterface(directStorageSymbolType(d.p,loc.root));iface{
-                return directFamilyUnion(typedIRDirectFamily{typedIRDirectAtom{kind:directFamilyFormal,formal:d.m.formal[loc.root]}:true},d.cells[loc])
-            }
-        }
+    actual:=directStorageSymbolType(d.p,loc.root)
+    if d.blocked||d.escaped[loc.root]||!d.m.locals[loc.root]||!directStorageHasLeaf(actual,loc.path){
         return directFamilyAtom(directFamilyUnknown)
+    }
+    if j,param:=d.m.formal[loc.root];param{
+        // The existing exact private formal slot is the caller's
+        // sampled by-value record/header. A structural interface
+        // leaf keeps the same finite formal ordinal and checked
+        // ordinal path, not the source field's name or a type guess.
+        if j<0||j>=d.m.sig.Params().Len()||!types.Identical(actual,d.m.sig.Params().At(j).Type()){
+            return directFamilyAtom(directFamilyUnknown)
+        }
+        return directFamilyUnion(typedIRDirectFamily{typedIRDirectAtom{kind:directFamilyFormal,formal:j,fieldPath:loc.path}:true},d.cells[loc])
     }
     return directFamilyUnion(directFamilyAtom(directFamilyNil),d.cells[loc])
 }
@@ -295,6 +311,12 @@ func(d *typedIRDirectStorage) read(s *typedIRDirectFamilies,id IRPlaceID,path st
 }
 func(d *typedIRDirectStorage) recordProducer(s *typedIRDirectFamilies,i IRInstr,id IRValueID,leaf typedIRStorageLeaf)typedIRDirectFamily{
     unknown:=func()typedIRDirectFamily{return directFamilyAtom(directFamilyUnknown)}
+    if i.Op==IRCall{
+        // Ordinary call results may be a tuple. The actual result
+        // ordinal and the checked record's own finite leaf must
+        // select the same callee summary, not a structural guess.
+        return s.recordCallLeaf(d.m,i,id,leaf)
+    }
     if len(i.Results)!=1||i.Results[0]!=id{return unknown()}
     switch i.Op{
     case IRZero:return directFamilyAtom(directFamilyNil)
@@ -320,8 +342,8 @@ func(d *typedIRDirectStorage) recordProducer(s *typedIRDirectFamilies,i IRInstr,
         if found<0{return directFamilyAtom(directFamilyNil)} // omitted zero field
         return d.value(s,i.Inputs[found],directStorageKey(leaf.fields[1:]))
     }
-    // Record return/param components, arrays, native/closure output
-    // and other producers remain a separate proof domain.
+    // Arrays, unknown native/reference output, and other producers
+    // remain outside this checked by-value record proof.
     return unknown()
 }
 func(d *typedIRDirectStorage) step(s *typedIRDirectFamilies,i IRInstr)bool{

@@ -86,8 +86,15 @@ with actual Go declared-type syntax, nil/empty distinction and the limited
 method-free syntax domain. Covered byte slices and arrays use their visible
 actual bytes for the admitted plain string, quote, hex and decimal formats.
 Unproved custom GoStringer/Formatter, dynamic recursive children and
-reflection-sensitive types remain outside this domain. Dynamic aggregate children, recursively referenced data,
-unsupported key ordering and nested user formatting methods still refuse.
+reflection-sensitive types remain outside this domain. Covered ordinary
+visible aggregate children may additionally use an actual checked local
+same-type value-receiver Error or String method under the existing total
+source proof, with the real sampled child value and Go method priority.
+Map key ordering uses actual raw typed keys before rendering, and the
+formatter holds no backing borrow while invoking the admitted callback.
+Dynamic aggregate children, recursively referenced data, unsupported key
+ordering, unproved child methods and visibility-sensitive callback cases
+still refuse.
 Dynamic formats, arbitrary Formatter methods and retained Printf count/error
 results are still explicit limitations. A selected constant-format canonical
 `fmt.Errorf` may construct a fresh ordinary error or a fresh single wrapped
@@ -110,7 +117,16 @@ constraint/receiver adaptation are not admitted by this proof. Only proved priva
 nonescaping symbol flow, ordinary boxes and the existing admitted native
 error families participate. Bounded private local record-field flow also
 tracks actual checked field ordinal paths, record snapshots and proved
-local address aliases, with conservative joins. A separately authenticated
+local address aliases, with conservative joins. A checked finite by-value
+record may also contribute its interface-leaf field family across an
+actual direct or independently proved immediate callable result edge.
+The analysis substitutes the actual sampled normal record argument leaf
+and actual return ordinal/field path, following only checked private
+record copies and stores. Named result records remain limited to
+unescaped ordinary slots without defer or hidden ownership; unresolved
+field values remain Unknown. No pointer/reference aggregate, arbitrary
+captured field or projected Errorf wrap-operand permission is implied.
+A separately authenticated
 synchronous range callback may write an original direct function's named
 interface result slot. The family analysis joins its zero value and every
 checked reachable owner/callback store, using the actual lexical owner,
