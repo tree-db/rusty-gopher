@@ -90,7 +90,7 @@ library initialization is omitted. The limited canonical stock providers
 also cover certified binary endian value methods, including their checked
 constraint-bound pointer-to-value receiver projection at invocation, and the
 selected canonical binary.Uvarint/Varint decoding operations, integer math/bits
-counts, generic slices.Equal/EqualFunc, the selected strings.Reader
+counts and the actual word/fixed-width Len family, generic slices.Equal/EqualFunc, the selected strings.Reader
 operations (including checked promoted actual receivers), canonical
 bytes.Compare/Equal, and the explicit seeded math/rand owner
 path (actual Source/Rand state, shared identity, selected methods only).
