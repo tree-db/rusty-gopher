@@ -1,0 +1,121 @@
+{
+  "schema": "rustygopher-neutral-foreign-local-source-subset-independent-source-contract/v1",
+  "scope": "Authored source-only first ordinary generated package with explicit unentered assembly/bodyless declaration, one independently selected manual body and normal Go generated bodies. Exact selected-source disposition manifest schema is provisional pending C/E/F integration; no actual selected go list, native/IR/Rust run or provider/effect admission.",
+  "module": "example.invalid/foreignsubset",
+  "ordinary_expected_positive_stderr": "35 22 47\n",
+  "positive": {
+    "actual_required_source_custody": [
+      {
+        "file": "arith.go",
+        "role": "go",
+        "git": "8eb2f4d07a9273aa18cf24a0d38e679bb779bc2b",
+        "sha256": "f772d0beb43adbd28b1e1eb0617b2b4ac4da660574b1c39912ae90bb4fbaab53",
+        "bytes": 321
+      },
+      {
+        "file": "main.go",
+        "role": "go",
+        "git": "3a9d53912bee3bad06df419e9a0a9df4c801d524",
+        "sha256": "21b519171c6b27412ec673e22f6f891b4e94ebcb6685a4dfd806a4ce05554626",
+        "bytes": 75
+      },
+      {
+        "file": "foreign_amd64.s",
+        "role": "assembly",
+        "git": "a664ff25b1f3b46d000afbfe19b8d3e887ac60cb",
+        "sha256": "538efc6e66cc30a46dc1487c99692df16e405c77f467281efa2fbbe58bc2f234",
+        "bytes": 87
+      }
+    ],
+    "bodyless": {
+      "id": "go.func/v1:example.invalid/foreignsubset#dormantWord",
+      "go_file": "arith.go",
+      "declaration": {
+        "start": 28,
+        "end": 53,
+        "line": 4,
+        "column": 1,
+        "sha256": "4facfed6222355cf472659f1112162285168715b72c0a675e7186851d9059915"
+      },
+      "directive": {
+        "start": 14,
+        "end": 27,
+        "line": 3,
+        "column": 1,
+        "sha256": "4d8dd29677a61add95f509e2468fa5ed376eeeaf7a0ec90f96cec58f0a837b8a"
+      },
+      "asm_file": "foreign_amd64.s",
+      "asm_symbol": "·dormantWord(SB)",
+      "text_directive": {
+        "start": 23,
+        "end": 60,
+        "line": 3,
+        "column": 1,
+        "sha256": "1825b6c4e17c70a3760629fc04c14ab95a02c09194262935e43b843f27b92e40"
+      }
+    },
+    "generated": [
+      "Fold",
+      "combine",
+      "main"
+    ],
+    "manual": [
+      "ManualWord"
+    ],
+    "actual_original_init_order_candidates": [
+      {
+        "var": "observedBias",
+        "rhs": {
+          "start": 74,
+          "end": 83,
+          "line": 6,
+          "column": 20,
+          "sha256": "d5f9ded711ca08bfd50c728cb83cbadc6eb8c8b2cf92be87a1e6f61853fc9f2f"
+        },
+        "source_disposition": "represented"
+      },
+      {
+        "var": "dormantBias",
+        "rhs": {
+          "start": 102,
+          "end": 112,
+          "line": 7,
+          "column": 19,
+          "sha256": "f523700437efba613446f11d5a3f312c4d36ddde4af3938b1655a202d3322756"
+        },
+        "source_disposition": "represented_first_scope_no_pruning"
+      }
+    ],
+    "no_observed_result_yet": true
+  },
+  "direct_crossing": {
+    "actual_original_call": {
+      "source_file": "arith.go",
+      "caller": "go.func/v1:example.invalid/foreignsubset#combine",
+      "target": "go.func/v1:example.invalid/foreignsubset#dormantWord",
+      "span": {
+        "start": 328,
+        "end": 341,
+        "line": 18,
+        "column": 50,
+        "sha256": "37ddbc6a4c9d28ca90b32e1c4594d11fbdc17700230c3715ec694da0a3afd93a"
+      }
+    },
+    "expected_result": "compiler-only actual reached explicitly source-only bodyless declaration refusal; no partial crate, no actionable manual body grant for missing original Go body, no native execution"
+  },
+  "initializer_crossing": {
+    "actual_original_call": {
+      "source_file": "arith.go",
+      "initializer_variable": "dormantBias",
+      "target": "go.func/v1:example.invalid/foreignsubset#dormantWord",
+      "span": {
+        "start": 109,
+        "end": 122,
+        "line": 7,
+        "column": 26,
+        "sha256": "37ddbc6a4c9d28ca90b32e1c4594d11fbdc17700230c3715ec694da0a3afd93a"
+      }
+    },
+    "expected_result": "compiler-only unknown/actual foreign initializer refusal even if destination unread; preserve original InitOrder and global diagnostic, no partial crate, no native execution"
+  }
+}

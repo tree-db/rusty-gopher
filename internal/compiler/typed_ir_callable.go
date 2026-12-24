@@ -274,6 +274,7 @@ func(q *typedIRInstanceGraph) functionRef(inst *typedIRInstance,id *ast.Ident)(t
 	// Methods are resolved from the actual Selection, not a Sel
 	// identifier's spelling or a receiver-free function reference.
 	if sig.Recv()!=nil {return typedIRCallableRef{},false,nil}
+	if err:=q.foreignBodylessFailure(fn,id);err!=nil{return typedIRCallableRef{},false,err}
 	raw,has:=info.Instances[id]
 	var args []types.Type
 	if has {

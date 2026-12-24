@@ -69,7 +69,9 @@ func prepareTypedIRReachableFunctions(p *IRProgram,extraRoots ...typedIRRoot)(*t
 		}
 	}
 	if p.manualPlan!=nil&&p.manualPlan.program!=p{return nil,fmt.Errorf("different actual manual source plan")}
-	q,err:=buildTypedIRInstanceGraphWithManual(order,roots,p.manualPlan)
+	var selectedSource *IRProgram
+	if p.selectedSourceDispositions!=nil{selectedSource=p}
+	q,err:=buildTypedIRInstanceGraphWithSourcePolicies(order,roots,p.manualPlan,selectedSource)
 	if err!=nil {return nil,err}
 
 	// Only concrete reachable declarations become Rust symbols. A

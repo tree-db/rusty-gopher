@@ -38,6 +38,7 @@ type typedIRInstanceGraph struct {
 	// One exact user-opt-in plan authenticated against this program.
 	// A nil plan preserves ordinary reachability behavior.
 	manualPlan *typedIRManualPlan
+	selectedSourceProgram *IRProgram // immutable checked original plan; no foreign callable admission
 	order []*Package
 	packages map[*types.Package]*Package
 	decls map[*types.Func]typedIRDeclaration
@@ -67,11 +68,20 @@ func buildTypedIRInstanceGraph(order []*Package,roots []typedIRRoot)(*typedIRIns
 }
 
 func buildTypedIRInstanceGraphWithManual(order []*Package,roots []typedIRRoot,manual *typedIRManualPlan)(*typedIRInstanceGraph,error) {
+	return buildTypedIRInstanceGraphWithSourcePolicies(order,roots,manual,nil)
+}
+
+func buildTypedIRInstanceGraphWithSourcePolicies(order []*Package,roots []typedIRRoot,manual *typedIRManualPlan,sourceProgram *IRProgram)(*typedIRInstanceGraph,error) {
+	if sourceProgram!=nil{
+		plan:=sourceProgram.selectedSourceDispositions
+		if plan==nil||sourceProgram.manualPlan!=manual||!plan.matchesCompiler(sourceProgram.Compiler){return nil,fmt.Errorf("instance graph: different actual selected source disposition")}
+		if err:=plan.revalidate();err!=nil{return nil,err}
+	}
 	if manual!=nil&&(manual.program==nil||manual.program.manualPlan!=manual){
 		return nil,fmt.Errorf("instance graph: different actual manual source plan")
 	}
 	q:=&typedIRInstanceGraph{
-		context:types.NewContext(),manualPlan:manual,order:append([]*Package(nil),order...),
+		context:types.NewContext(),manualPlan:manual,selectedSourceProgram:sourceProgram,order:append([]*Package(nil),order...),
 		packages:map[*types.Package]*Package{},decls:map[*types.Func]typedIRDeclaration{},
 		byOrigin:map[*types.Func][]IRInstanceID{},initOwners:map[*types.Package]IRInstanceID{},
 		refs:map[IRInstanceID]map[ast.Expr]typedIRCallableRef{},closureIDs:map[IRInstanceID]map[*ast.FuncLit]IRClosureID{},rangeIDs:map[IRInstanceID]map[*ast.RangeStmt]IRClosureID{},
@@ -97,6 +107,13 @@ func buildTypedIRInstanceGraphWithManual(order []*Package,roots []typedIRRoot,ma
 				if err:=q.collectTemplateLocalTypes(p,d,origin);err!=nil{return nil,err}
 			}
 			if err:=q.collectLexicalOwners(p,f);err!=nil{return nil,err}
+		}
+	}
+	if sourceProgram!=nil{
+		for origin,receipt:=range sourceProgram.selectedSourceDispositions.bodylessOrigins{
+			d,ok:=q.decls[origin]
+			if !ok||receipt==nil||receipt.origin!=origin||receipt.pkg!=d.p||receipt.decl!=d.decl||q.packages[origin.Pkg()]!=d.p||
+				!sourceProgram.selectedSourceDispositions.bodyless(d.p,d.decl,origin){return nil,fmt.Errorf("instance graph: different actual selected source-only bodyless declaration")}
 		}
 	}
 	if manual!=nil {
@@ -291,8 +308,26 @@ func typedIRSameArgs(a,b []types.Type)bool {
 	return true
 }
 
+// A selected foreign declaration remains in the checked original graph.
+// Refuse every actual demand before the existing external-provider marker,
+// and report the real original use when the caller supplies one.
+func(q *typedIRInstanceGraph) foreignBodylessFailure(fn *types.Func,use ast.Node)error{
+	if q==nil||q.selectedSourceProgram==nil||fn==nil{return nil}
+	p:=q.selectedSourceProgram;plan:=p.selectedSourceDispositions
+	if plan==nil{return fmt.Errorf("instance graph: missing actual selected source disposition")}
+	origin:=fn.Origin();r:=plan.bodylessOrigins[origin]
+	if r==nil{return nil}
+	d,ok:=q.decls[origin]
+	if !ok||r.origin!=origin||r.pkg!=d.p||r.decl!=d.decl||!plan.bodyless(d.p,d.decl,origin){return fmt.Errorf("instance graph: changed selected source-only foreign declaration")}
+	if use==nil{use=r.decl.Name}
+	span:=p.SpanNode(use);pos:=p.Compiler.fs.PositionFor(use.Pos(),false)
+	if span.File==0||!pos.IsValid(){return fmt.Errorf("selected source-only foreign body is reached: %s",r.id)}
+	return irLowerFailure{pos:use.Pos(),source:pos,span:span,reason:"selected source-only foreign body is reached: "+r.id}
+}
+
 func(q *typedIRInstanceGraph) intern(fn *types.Func,args []types.Type)(IRInstanceID,error) {
 	if fn==nil {return 0,fmt.Errorf("instance graph: nil function")}
+	if err:=q.foreignBodylessFailure(fn,nil);err!=nil{return 0,err}
 	origin:=fn.Origin()
 	sig,ok:=origin.Type().(*types.Signature)
 	if !ok {return 0,fmt.Errorf("instance graph: no signature for %s",origin.FullName())}

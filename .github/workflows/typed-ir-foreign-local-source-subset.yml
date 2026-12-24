@@ -1,0 +1,97 @@
+name: Typed-IR explicit unentered foreign local source subset
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-foreign-local-source-subset.yml'
+      - '.github/actions/toolchain/**'
+      - 'internal/compiler/**'
+      - 'cli.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'scripts/verify/qualify-typed-ir-foreign-local-source-subset.py'
+      - 'scripts/verify/qualify-typed-ir-manual-value-method-regeneration.py'
+      - 'scripts/verify/qualify-typed-ir-manual-regeneration.py'
+      - 'scripts/verify/capture-treedb-page-native-baseline.py'
+      - 'scripts/verify/verify-typed-ir.py'
+      - 'scripts/verify/verify-typed-ir-manual.py'
+      - 'testdata/typed_ir/foreign_local_body_subset_fixture/**'
+      - 'docs/typed-ir-manual-maintenance.md'
+      - 'docs/typed-ir-selected-source-dispositions.md'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-foreign-local-source-subset-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  source-dispositions:
+    name: Optional / explicit original local Go subset with unentered assembly and whole InitOrder
+    if: ${{ github.head_ref == 'generic/typed-ir-foreign-local-source-subset' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Authenticate the exact ordinary verifier sources and build actual CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' '4bbb64dd546fa9f1c45703f88b37a3da629a3fb87adc2f48d5d6269544190419' scripts/verify/qualify-typed-ir-foreign-local-source-subset.py \
+            '31865a507fc9ed62e17546ae26bfd8c8c0b8c5ff159012512e0aa15e7b411a3a' scripts/verify/qualify-typed-ir-manual-value-method-regeneration.py \
+            'c7b2cac4c90036f6fa4ea9e747549f2cec683d10e52f57ed27acffa7715dca21' scripts/verify/qualify-typed-ir-manual-regeneration.py \
+            '9055b1fe33318a1a13c77983fb6ba42a3d21cd2f327b66350f5c8b19f436b42b' scripts/verify/capture-treedb-page-native-baseline.py \
+            'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
+            '5c29dd5e44b2e467990aee54d5a1661ac40d77f0a5d22eea0647a57a1fd071bf' scripts/verify/verify-typed-ir-manual.py | sha256sum --strict --check
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$RUNNER_TEMP/foreign-subset-compiler" .
+      - name: Qualify original positive native and detached Go-free Rust D/R plus two compiler-only crossing refusals
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          proof="$tmp/typed-ir-foreign-subset-proof"
+          python3 -IB scripts/verify/qualify-typed-ir-foreign-local-source-subset.py \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" \
+            --compiler "$tmp/foreign-subset-compiler" \
+            --out "$proof"
+          test -f "$proof/RESULT.json"
+      - name: Retain actual source, manual body, foreign no-entry, native and Rust proof and exact crossing diagnostics
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-foreign-local-source-subset-proof
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/foreign-subset-compiler
+            ${{ runner.temp }}/typed-ir-foreign-subset-proof/*.json
+            ${{ runner.temp }}/typed-ir-foreign-subset-proof/*.stdout
+            ${{ runner.temp }}/typed-ir-foreign-subset-proof/*.stderr
+            ${{ runner.temp }}/typed-ir-foreign-subset-proof/*.d
+            ${{ runner.temp }}/typed-ir-foreign-subset-proof/native-positive
+            ${{ runner.temp }}/typed-ir-foreign-subset-proof/generated-positive/**
+            ${{ runner.temp }}/typed-ir-foreign-subset-proof/positive-source/**
+            ${{ runner.temp }}/typed-ir-foreign-subset-proof/direct-crossing-source/**
+            ${{ runner.temp }}/typed-ir-foreign-subset-proof/initializer-crossing-source/**
+            ${{ runner.temp }}/typed-ir-foreign-subset-proof/final-detached-inputs/positive-source/**
+            ${{ runner.temp }}/typed-ir-foreign-subset-proof/final-detached-inputs/direct-crossing-source/**
+            ${{ runner.temp }}/typed-ir-foreign-subset-proof/final-detached-inputs/initializer-crossing-source/**
+            ${{ runner.temp }}/typed-ir-foreign-subset-proof/target-positive/debug/go2rust-output
+            ${{ runner.temp }}/typed-ir-foreign-subset-proof/target-positive/release/go2rust-output

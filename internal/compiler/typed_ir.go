@@ -306,6 +306,9 @@ type IRProgram struct {
 	TestingProfile []byte // exact stock testing provider source custody
 	manualPlan *typedIRManualPlan // explicit source-only manifest, nil on the ordinary route
 	localSourceDisposition *typedIRDependencyCapsuleLocalDisposition // exact checked local source-only ownership, no IR body grant
+	selectedSourceDispositions *typedIRSelectedSourceDispositions // explicit checked unentered assembly source, never a callable grant
+	selectedSourceModules *typedIRMaintenanceModuleSnapshot // exact module inputs for the explicit fixed source selection
+	selectedSourceUse *typedIRSelectedSourceUseProof // final actual whole-graph and initializer proof; never used to skip a live call
 	manualResourcePlan *typedIRManualResourcePlan // explicit checked opaque source-owned operations, before demand expansion
 	manualManifestPath string // same canonical physical manifest, re-read before publication
 	manualBodies map[IRSymbolID]*typedIRManualBinding // actual bound concrete local shells
@@ -443,14 +446,27 @@ func newTypedIRProgram(c *Compiler,captured ...map[*ast.File][]byte)(*IRProgram,
 }
 
 func newTypedIRProgramWithLocalDisposition(c *Compiler,d *typedIRDependencyCapsuleLocalDisposition,captured ...map[*ast.File][]byte)(*IRProgram,error) {
+	return newTypedIRProgramWithSourcePolicies(c,d,nil,captured...)
+}
+
+func newTypedIRProgramWithSelectedSourceDispositions(c *Compiler,dispositions *typedIRSelectedSourceDispositions,captured ...map[*ast.File][]byte)(*IRProgram,error) {
+	return newTypedIRProgramWithSourcePolicies(c,nil,dispositions,captured...)
+}
+
+func newTypedIRProgramWithSourcePolicies(c *Compiler,d *typedIRDependencyCapsuleLocalDisposition,dispositions *typedIRSelectedSourceDispositions,captured ...map[*ast.File][]byte)(*IRProgram,error) {
 	if c==nil||c.fs==nil{return nil,fmt.Errorf("missing typed Go source")}
+	if d!=nil&&dispositions!=nil{return nil,fmt.Errorf("conflicting explicit ordinary and capsule source disposition")}
+	if dispositions!=nil{
+		if !dispositions.matchesCompiler(c){return nil,fmt.Errorf("different actual checked selected source disposition compiler")}
+		if err:=dispositions.revalidate();err!=nil{return nil,err}
+	}
 	if d!=nil{
 		if d.compiler!=c||d.fset!=c.fs||len(captured)!=1{return nil,fmt.Errorf("different checked local source disposition registry")}
 		if err:=d.revalidate();err!=nil{return nil,err}
 	}
 	p:=&IRProgram{Compiler:c,Packages:make([]IRPackage,1),Files:make([]IRFile,1),Types:make([]IRType,1),
 		Symbols:make([]IRSymbol,1),IntBits:64,packageIDs:map[*types.Package]IRPackageID{},fileIDs:map[*ast.File]IRFileID{},
-		symbolIDs:map[types.Object]IRSymbolID{},funcBySymbol:map[IRSymbolID]*IRFunction{},localSourceDisposition:d}
+		symbolIDs:map[types.Object]IRSymbolID{},funcBySymbol:map[IRSymbolID]*IRFunction{},localSourceDisposition:d,selectedSourceDispositions:dispositions}
 	// Pass one: register all typed packages and physical files in stable
 	// metadata order, before interning any object that crosses imports.
 	for _,key:=range c.keys(){
@@ -485,7 +501,13 @@ func newTypedIRProgramWithLocalDisposition(c *Compiler,d *typedIRDependencyCapsu
 			switch d:=decl.(type){
 			case *ast.FuncDecl:
 				obj,_:=pkg.Info.Defs[d.Name].(*types.Func)
-				if obj==nil||d.Body==nil{return nil,fmt.Errorf("untyped or external body in %s",file.Path)}
+				if obj==nil{return nil,fmt.Errorf("untyped or external body in %s",file.Path)}
+				if d.Body==nil{
+					// Keep the actual original checker declaration and
+					// graph provenance, not an emitted body or callable.
+					if dispositions!=nil&&dispositions.bodyless(pkg,d,obj){continue}
+					return nil,fmt.Errorf("untyped or external body in %s",file.Path)
+				}
 				id:=p.SymbolID(obj);sig:=obj.Type().(*types.Signature)
 				fn:=&IRFunction{Symbol:id,Package:file.Package,File:file.ID,Decl:d,Body:d.Body,Signature:p.TypeID(sig),
 					Values:make([]IRValue,1),Places:make([]IRPlace,1),Blocks:make([]IRBlock,1)}
