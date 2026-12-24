@@ -1,0 +1,91 @@
+name: Typed-IR ordinary errors.Is parity
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-errors-is-parity.yml'
+      - '.github/actions/toolchain/**'
+      - 'internal/compiler/**'
+      - 'scripts/verify/verify-typed-ir.py'
+      - 'testdata/typed_ir/stock_error_is/**'
+      - 'go.mod'
+      - 'go.sum'
+      - 'cli.go'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-errors-is-parity-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  parity:
+    name: Optional / ordinary typed-IR errors.Is identity and single unwrap
+    if: ${{ github.head_ref == 'generic/typed-ir-errors-is-parity' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Authenticate existing ordinary verifier and retained witness
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' 'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
+            'f46229d23e75b69c9b26b3eb3ec2250b9aaa57f0218fe21bb2a77eaf5e980986' testdata/typed_ir/stock_error_is/go.mod \
+            '9d2906167c70d0def065eb0dd5979f654d3935b03971053bacab9fda693f2047' testdata/typed_ir/stock_error_is/main.go | sha256sum --strict --check
+          test "$(find testdata/typed_ir/stock_error_is -mindepth 1 | wc -l)" -eq 2
+          test ! -L testdata/typed_ir/stock_error_is/go.mod
+          test ! -L testdata/typed_ir/stock_error_is/main.go
+          tmp="$(realpath "$RUNNER_TEMP")"
+          test ! -e "$tmp/typed-ir-errors-is-compiler"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/typed-ir-errors-is-compiler" .
+      - name: Native Go and Go-free Rust ordinary differential
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          proof="$tmp/typed-ir-errors-is-proof"
+          python3 -IB scripts/verify/verify-typed-ir.py \
+            --binary "$tmp/typed-ir-errors-is-compiler" \
+            --source testdata/typed_ir/stock_error_is \
+            --package . --tests omit --evidence "$proof"
+          test -f "$proof/RESULT.json"
+          printf 'true false\ntrue ab\ntrue true\ntrue false\n' | cmp - "$proof/native-run.stdout"
+          test ! -s "$proof/native-run.stderr"
+          test "$(cat "$proof/native-run.status")" = 0
+      - name: Retain original witness, actual generated Rust and process evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-errors-is-proof
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/typed-ir-errors-is-compiler
+            ${{ runner.temp }}/typed-ir-errors-is-proof/*.json
+            ${{ runner.temp }}/typed-ir-errors-is-proof/*.stdout
+            ${{ runner.temp }}/typed-ir-errors-is-proof/*.stderr
+            ${{ runner.temp }}/typed-ir-errors-is-proof/*.status
+            ${{ runner.temp }}/typed-ir-errors-is-proof/*.d
+            ${{ runner.temp }}/typed-ir-errors-is-proof/source/**
+            ${{ runner.temp }}/typed-ir-errors-is-proof/generated/**
