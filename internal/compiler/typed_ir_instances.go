@@ -130,6 +130,9 @@ func buildTypedIRInstanceGraphWithManual(order []*Package,roots []typedIRRoot,ma
 			}
 		}
 	}
+	if manual!=nil {
+		if err:=q.checkManualInitializerRoots();err!=nil{return nil,err}
+	}
 	for _,root:=range roots {
 		if _,err:=q.intern(root.Func,root.TypeArgs);err!=nil {return nil,err}
 	}
@@ -217,8 +220,16 @@ func(q *typedIRInstanceGraph) expand()error {
 		}
 		if x.External {q.expanded++;continue}
 		if x.InitOwner {
-			for _,init:=range x.Package.Info.InitOrder {
+			for order,init:=range x.Package.Info.InitOrder {
 				if init==nil || init.Rhs==nil {return fmt.Errorf("instance graph: absent initializer RHS")}
+				if q.manualPlan!=nil {
+					owned,err:=q.checkedManualInitializer(x,init,order)
+					if err!=nil{return err}
+					// Only the explicit replacement owns this actual RHS.
+					// The original checked package InitOrder, all other
+					// initializer expressions and init bodies remain intact.
+					if owned!=nil{continue}
+				}
 				if err:=q.scan(x,init.Rhs,0);err!=nil {return err}
 			}
 		} else if x.Decl!=nil && x.Decl.Body!=nil {

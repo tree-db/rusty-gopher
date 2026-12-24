@@ -161,6 +161,7 @@ const (
 	IRIsNil // typed nil test; Token is EQL or NEQ
 	IRRangeFuncCall // sampled synchronous iterator plus actual synthetic yield body
 	IRManualInvoke // explicit verified local manually owned body; typed sampled inputs/results
+	IRManualInit // explicit verified local value initializer; Index is its manual initializer ID
 )
 type IRReceiverMode uint8
 const (
@@ -305,6 +306,8 @@ type IRProgram struct {
 	manualPlan *typedIRManualPlan // explicit source-only manifest, nil on the ordinary route
 	manualManifestPath string // same canonical physical manifest, re-read before publication
 	manualBodies map[IRSymbolID]*typedIRManualBinding // actual bound concrete local shells
+	manualInitializers map[int]*typedIRManualInitializerBinding // selected actual global value initialization sites
+	manualInitializerOwners map[IRSymbolID]*typedIRManualInitOwner // actual ordered source row intervals
 	packageIDs map[*types.Package]IRPackageID
 	fileIDs map[*ast.File]IRFileID
 	symbolIDs map[types.Object]IRSymbolID

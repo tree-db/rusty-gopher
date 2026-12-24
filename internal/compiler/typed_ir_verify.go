@@ -172,8 +172,9 @@ func verifyTypedIRFunction(p *IRProgram,f *IRFunction) error {
 	for n:=1;n<len(f.Blocks);n++{
 		b:=f.Blocks[n];if b.ID!=IRBlockID(n){return fail(b.Term.Span,"block identity")}
 		for i,x:=range b.Instrs{
-			if x.Op==IRInvalid||x.Op>IRManualInvoke{return fail(x.Span,"invalid operation")}
+			if x.Op==IRInvalid||x.Op>IRManualInit{return fail(x.Span,"invalid operation")}
 			if x.Op==IRManualInvoke&&f.ManualAdapter==0{return fail(x.Span,"manual invocation without actual owned local body")}
+			if x.Op==IRManualInit{if _,err:=verifyTypedIRManualInitInstruction(p,f,x);err!=nil{return err}}
 			for _,v:=range x.Results{
 				if !hasValue(v){return fail(x.Span,"invalid result")}
 				if _,ok:=defs[v];ok{return fail(x.Span,"duplicate value definition %d",v)}

@@ -46,6 +46,7 @@ type typedIRManualEntry struct {
 type typedIRManualManifest struct {
 	Schema string `json:"schema"`
 	Adapters []typedIRManualEntry `json:"adapters"`
+	Initializers []typedIRManualInitializerEntry `json:"initializers,omitempty"`
 }
 
 type typedIRManualDecl struct {
@@ -67,6 +68,8 @@ type typedIRManualPlan struct {
 	manifest []byte
 	decls []*typedIRManualDecl
 	byOrigin map[*types.Func]*typedIRManualDecl
+	initializers []*typedIRManualInitializerDecl
+	byInitializer map[*types.Initializer]*typedIRManualInitializerDecl
 }
 
 // A user manifest must be unambiguous. encoding/json by itself accepts
@@ -114,8 +117,16 @@ func typedIRManualDecode(raw []byte) (typedIRManualManifest, error) {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&m); err != nil { return m, err }
-	if m.Schema != "go2rust-manual-adapters/v1" || len(m.Adapters) == 0 {
-		return m, fmt.Errorf("expected explicit nonempty go2rust-manual-adapters/v1 manifest")
+	// Keep the original v1 schema strict: initializers were not an
+	// allowed key, even if the proposed value is null or empty.
+	if m.Schema == "go2rust-manual-adapters/v1" {
+		var fields map[string]json.RawMessage
+		if err:=json.Unmarshal(raw,&fields);err!=nil{return m,err}
+		if _,exists:=fields["initializers"];exists||len(m.Adapters)==0{
+			return m,fmt.Errorf("expected explicit nonempty go2rust-manual-adapters/v1 manifest")
+		}
+	} else if m.Schema!="go2rust-manual-adapters/v2"||len(m.Initializers)==0{
+		return m,fmt.Errorf("expected explicit v1 body entries or v2 nonempty initializer entries")
 	}
 	return m, nil
 }
@@ -239,7 +250,7 @@ func prepareTypedIRManualPlan(p *IRProgram, adapterRoot string, raw []byte) (*ty
 	m, err := typedIRManualDecode(raw)
 	if err != nil { return nil, err }
 	out := &typedIRManualPlan{program:p, root:root, manifest:append([]byte(nil),raw...),
-		byOrigin:map[*types.Func]*typedIRManualDecl{}}
+		byOrigin:map[*types.Func]*typedIRManualDecl{},byInitializer:map[*types.Initializer]*typedIRManualInitializerDecl{}}
 	usedRust := map[string]bool{}
 	for _, entry := range m.Adapters {
 		d, err := out.match(entry)
@@ -251,6 +262,16 @@ func prepareTypedIRManualPlan(p *IRProgram, adapterRoot string, raw []byte) (*ty
 		usedRust[d.physicalRust] = true
 		out.decls = append(out.decls, d)
 	}
+	for _,entry:=range m.Initializers{
+		d,err:=out.matchInitializer(entry)
+		if err!=nil{return nil,err}
+		if out.byInitializer[d.init]!=nil||usedRust[d.physicalRust]{
+			return nil,fmt.Errorf("duplicate manual initializer or Rust source: %s",entry.Variable)
+		}
+		out.byInitializer[d.init]=d
+		usedRust[d.physicalRust]=true
+		out.initializers=append(out.initializers,d)
+	}
 	// Deterministic module IDs from actual captured physical source and
 	// declaration order, not caller-provided Rust identifiers.
 	sort.Slice(out.decls, func(i,j int) bool {
@@ -260,6 +281,15 @@ func prepareTypedIRManualPlan(p *IRProgram, adapterRoot string, raw []byte) (*ty
 		return a.decl.Pos() < b.decl.Pos()
 	})
 	for j,d := range out.decls { d.id = j+1 }
+	// Independent namespace; these IDs do not change actual InitOrder.
+	// Preserve existing ordinary manual body module IDs.
+	sort.Slice(out.initializers,func(i,j int)bool{
+		a,b:=out.initializers[i],out.initializers[j]
+		x,y:=p.Files[a.file].Path,p.Files[b.file].Path
+		if x!=y{return x<y}
+		return a.variable.Pos()<b.variable.Pos()
+	})
+	for j,d:=range out.initializers{d.id=j+1}
 	return out, nil
 }
 
@@ -337,6 +367,7 @@ func (m *typedIRManualPlan) recheckSources() error {
 			return fmt.Errorf("manual adapter source or declaration changed: %s",d.spec.Function)
 		}
 	}
+	for _,d:=range m.initializers{if err:=m.recheckInitializer(d);err!=nil{return err}}
 	return nil
 }
 

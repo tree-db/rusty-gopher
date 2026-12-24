@@ -9,6 +9,7 @@ on:
       - 'scripts/verify/verify-typed-ir.py'
       - 'scripts/verify/verify-typed-ir-stock-noop-receipt.py'
       - 'scripts/verify/verify-typed-ir-manual.py'
+      - 'scripts/verify/verify-typed-ir-manual-initializer.py'
       - 'go.mod'
       - 'go.sum'
       - 'cli.go'
@@ -23,7 +24,7 @@ concurrency:
 jobs:
   generic:
     name: Optional / generic typed-IR ordinary commands and tests
-    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'generic/typed-ir-foundation' || github.head_ref == 'generic/typed-ir-semantics' || github.head_ref == 'generic/typed-ir-original-tests' || github.head_ref == 'generic/typed-ir-stock-providers' || github.head_ref == 'generic/typed-ir-language-dataflow' || github.head_ref == 'generic/typed-ir-stock-extensions' || github.head_ref == 'generic/typed-ir-language-control' || github.head_ref == 'generic/typed-ir-stock-io-varint' || github.head_ref == 'generic/typed-ir-callable-control' || github.head_ref == 'generic/typed-ir-memory-conversions' || github.head_ref == 'generic/typed-ir-interface-storage-aggregate-fmt' || github.head_ref == 'generic/typed-ir-sequential-atomics' || github.head_ref == 'generic/typed-ir-stock-numerror' || github.head_ref == 'generic/typed-ir-stock-order-startup' || github.head_ref == 'generic/typed-ir-deferred-mutations' || github.head_ref == 'generic/typed-ir-atomic-promoted-methodval' || github.head_ref == 'generic/typed-ir-builtin-tuple' || github.head_ref == 'generic/typed-ir-deferred-native-fmt' || github.head_ref == 'generic/typed-ir-stock-noop-positive-receipt' || github.head_ref == 'generic/typed-ir-native-factory-method-owner' || github.head_ref == 'generic/typed-ir-atomic-constrained-promotion' || github.head_ref == 'generic/typed-ir-rangefunc-return' || github.head_ref == 'generic/typed-ir-rangefunc-defer' || github.head_ref == 'generic/typed-ir-math-bits-len' || github.head_ref == 'generic/typed-ir-stock-push-sequences' || github.head_ref == 'generic/typed-ir-slices-sortfunc' || github.head_ref == 'generic/typed-ir-go-layout' || github.head_ref == 'generic/typed-ir-collect-capacity-blind' || github.head_ref == 'generic/typed-ir-range-result-families' || github.head_ref == 'generic/typed-ir-runtime-target' || github.head_ref == 'generic/typed-ir-format-callable-families' || github.head_ref == 'generic/typed-ir-manual-local-body' || github.head_ref == 'generic/typed-ir-nested-record-families') && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch' }}
+    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'generic/typed-ir-foundation' || github.head_ref == 'generic/typed-ir-semantics' || github.head_ref == 'generic/typed-ir-original-tests' || github.head_ref == 'generic/typed-ir-stock-providers' || github.head_ref == 'generic/typed-ir-language-dataflow' || github.head_ref == 'generic/typed-ir-stock-extensions' || github.head_ref == 'generic/typed-ir-language-control' || github.head_ref == 'generic/typed-ir-stock-io-varint' || github.head_ref == 'generic/typed-ir-callable-control' || github.head_ref == 'generic/typed-ir-memory-conversions' || github.head_ref == 'generic/typed-ir-interface-storage-aggregate-fmt' || github.head_ref == 'generic/typed-ir-sequential-atomics' || github.head_ref == 'generic/typed-ir-stock-numerror' || github.head_ref == 'generic/typed-ir-stock-order-startup' || github.head_ref == 'generic/typed-ir-deferred-mutations' || github.head_ref == 'generic/typed-ir-atomic-promoted-methodval' || github.head_ref == 'generic/typed-ir-builtin-tuple' || github.head_ref == 'generic/typed-ir-deferred-native-fmt' || github.head_ref == 'generic/typed-ir-stock-noop-positive-receipt' || github.head_ref == 'generic/typed-ir-native-factory-method-owner' || github.head_ref == 'generic/typed-ir-atomic-constrained-promotion' || github.head_ref == 'generic/typed-ir-rangefunc-return' || github.head_ref == 'generic/typed-ir-rangefunc-defer' || github.head_ref == 'generic/typed-ir-math-bits-len' || github.head_ref == 'generic/typed-ir-stock-push-sequences' || github.head_ref == 'generic/typed-ir-slices-sortfunc' || github.head_ref == 'generic/typed-ir-go-layout' || github.head_ref == 'generic/typed-ir-collect-capacity-blind' || github.head_ref == 'generic/typed-ir-range-result-families' || github.head_ref == 'generic/typed-ir-runtime-target' || github.head_ref == 'generic/typed-ir-format-callable-families' || github.head_ref == 'generic/typed-ir-manual-local-body' || github.head_ref == 'generic/typed-ir-nested-record-families' || github.head_ref == 'generic/typed-ir-manual-value-initializer') && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -57,7 +58,8 @@ jobs:
           set -euo pipefail
           printf '%s  %s\n' 'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
             'fa7a4bb49af7cfe1b55c9069bec9aff14da099e67615ddcce16b7d0c80ab32ed' scripts/verify/verify-typed-ir-stock-noop-receipt.py \
-            '5c29dd5e44b2e467990aee54d5a1661ac40d77f0a5d22eea0647a57a1fd071bf' scripts/verify/verify-typed-ir-manual.py | sha256sum --strict --check
+            '5c29dd5e44b2e467990aee54d5a1661ac40d77f0a5d22eea0647a57a1fd071bf' scripts/verify/verify-typed-ir-manual.py \
+            '83f5cbbf4491017545f7a209126a6de5cc0bf1acd518cb55eb4b9b81a4f078a4' scripts/verify/verify-typed-ir-manual-initializer.py | sha256sum --strict --check
           cases="$RUNNER_TEMP/typed-ir-foundation-proof"
           mkdir -p "$cases"
           failed=0
@@ -66,6 +68,15 @@ jobs:
             shift 3
             if [[ "$#" -eq 2 && "$1" == manual ]]; then
               if ! python3 -IB scripts/verify/verify-typed-ir-manual.py \
+                --binary "$RUNNER_TEMP/typed-ir-compiler" \
+                --source "$source" --package "$package" \
+                --manual-adapters "$2" --evidence "$cases/$label"; then
+                failed=1
+              fi
+              return 0
+            fi
+            if [[ "$#" -eq 2 && "$1" == manual-initializer ]]; then
+              if ! python3 -IB scripts/verify/verify-typed-ir-manual-initializer.py \
                 --binary "$RUNNER_TEMP/typed-ir-compiler" \
                 --source "$source" --package "$package" \
                 --manual-adapters "$2" --evidence "$cases/$label"; then
@@ -175,6 +186,7 @@ jobs:
           run_case manual-local-adapter testdata/typed_ir/manual_local_adapter . manual manual-adapters.json
           run_case fmt-nested-methods testdata/typed_ir/fmt_nested_methods .
           run_case byvalue-record-result-family testdata/typed_ir/byvalue_record_result_family .
+          run_case manual-value-initializer testdata/typed_ir/manual_value_initializer . manual-initializer manual-adapters.json
           exit "$failed"
       - if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

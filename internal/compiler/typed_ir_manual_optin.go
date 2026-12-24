@@ -31,11 +31,15 @@ func typedIRManualInputBytes(p *IRProgram,name string)(string,[]byte,error){
 
 func prepareTypedIRManualInput(p *IRProgram,name string)error{
     if p==nil||p.manualPlan!=nil||p.manualManifestPath!=""||len(p.manualBodies)!=0||
-        p.Entry==0||len(p.TestRoots)!=0{return fmt.Errorf("invalid repeated or noncommand manual adapter opt-in")}
+        len(p.manualInitializers)!=0||len(p.manualInitializerOwners)!=0||p.Entry==0||len(p.TestRoots)!=0{return fmt.Errorf("invalid repeated or noncommand manual adapter opt-in")}
     path,raw,err:=typedIRManualInputBytes(p,name);if err!=nil{return err}
     m,err:=prepareTypedIRManualPlan(p,filepath.Dir(path),raw);if err!=nil{return err}
     p.manualPlan=m;p.manualManifestPath=path
     p.manualBodies=make(map[IRSymbolID]*typedIRManualBinding)
+    if len(m.initializers)!=0{
+        p.manualInitializers=make(map[int]*typedIRManualInitializerBinding)
+        p.manualInitializerOwners=make(map[IRSymbolID]*typedIRManualInitOwner)
+    }
     return nil
 }
 func(p *IRProgram) recheckManualInput()error{
@@ -59,14 +63,16 @@ func sameTypedIRManualBinding(a,b *typedIRManualBinding)bool{
 // checked receiverless direct calls in this first ABI scope.
 func verifyTypedIRManualProgram(p *IRProgram)error{
     if p==nil{return fmt.Errorf("missing manual program verification owner")}
+    initProof,err:=verifyTypedIRManualInitializers(p);if err!=nil{return err}
     if p.manualPlan==nil{
         if p.manualManifestPath!=""||len(p.manualBodies)!=0{return fmt.Errorf("unexpected manual adapter metadata")}
         for _,f:=range p.Functions{if f.ManualAdapter!=0{return fmt.Errorf("unowned manual body marker")}}
         return nil
     }
     if p.Entry==0||len(p.TestRoots)!=0||p.manualPlan.program!=p||p.manualManifestPath==""||
-        len(p.manualBodies)==0{return fmt.Errorf("missing complete actual local manual body set")}
+        len(p.manualBodies)==0&&initProof==nil{return fmt.Errorf("missing complete actual local manual body or initializer set")}
     var graph *typedIRInstanceBindings
+    if initProof!=nil{graph=initProof.bindings}
     actual:=map[IRSymbolID]*typedIRManualBinding{}
     for _,f:=range p.Functions{
         if err:=verifyTypedIRManualBody(p,f);err!=nil{return err}
@@ -185,6 +191,11 @@ func appendTypedIRManualAssets(e irRustEmitter,root *strings.Builder,out map[str
         receipt.ReadOnlyRuntimeSHA256=typedIRManualDigest(typedIRManualReadOnlyRuntime)
         if err:=add(receipt.ReadOnlyRuntimePath,typedIRManualReadOnlyRuntime);err!=nil{return err}
         root.WriteString("mod go_manual_readonly;\n")
+    }
+    if len(p.manualPlan.initializers)!=0{
+        v2,err:=appendTypedIRManualInitializerAssets(e,root,out,receipt,add);if err!=nil{return err}
+        raw,err:=json.MarshalIndent(v2,"","  ");if err!=nil{return err}
+        return add("go2rust-manual-adapters.json",append(raw,'\n'))
     }
     raw,err:=json.MarshalIndent(receipt,"","  ");if err!=nil{return err}
     return add("go2rust-manual-adapters.json",append(raw,'\n'))

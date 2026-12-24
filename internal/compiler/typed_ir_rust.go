@@ -340,6 +340,7 @@ func(e irRustEmitter) call(i IRInstr)(string,error){
 
 func(e irRustEmitter) instruction(i IRInstr)(string,error){
 	if i.Op==IRManualInvoke{return renderTypedIRManualInvoke(e,i)}
+	if i.Op==IRManualInit{return renderTypedIRManualInit(e,i)}
 	if i.Op==IRDefer{return e.normalDeferredCall(i)}
 	for _,lower:=range []func(IRInstr)(string,bool,error){e.stockInstruction,e.testingInstruction,e.interfaceInstruction,e.callableInstruction,e.memoryInstruction}{
 		code,handled,err:=lower(i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
