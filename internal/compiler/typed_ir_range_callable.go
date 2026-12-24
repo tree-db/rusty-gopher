@@ -67,6 +67,7 @@ type typedIRRangeLabelPlan struct {
 	self *types.Label
 	locals []*types.Label // deterministic physical declaration order
 	branches map[*ast.BranchStmt]*types.Label
+	outerBranches []typedIRRangeBranchSource // exact enclosing labeled branch target and lexical consuming frame
 	returns []*ast.ReturnStmt // actual current synthetic frame
 	defers []*ast.DeferStmt // actual current synthetic frame, outer lexical defer owner
 	returnOwner ast.Node // nearest original FuncDecl/Literal in the actual file
@@ -155,7 +156,12 @@ func typedIRRangeLocalPlan(inst *typedIRInstance,r *ast.RangeStmt)(*typedIRRange
 			}
 		}else{
 			target:=local[lab]
-			if target==nil{return nil,fmt.Errorf("range function body needs nonlocal label lowering")}
+			if target==nil{
+				outer,err:=typedIRRangeOuterBranch(inst,r,branch,lab,parents,plan.returnOwner)
+				if err!=nil{return nil,err}
+				plan.outerBranches=append(plan.outerBranches,outer)
+				continue
+			}
 			// The original Go checker already enforced branch scope,
 			// but keep the local target kind explicit here as well.
 			switch branch.Tok{

@@ -22,6 +22,8 @@ type typedIRInstanceBindings struct {
 	rangeReturnFrames map[IRClosureID]*typedIRRangeReturnFrame
 	rangeDeferOwners map[*IRFunction]*typedIRRangeDeferPlan
 	rangeDeferFrames map[IRClosureID]*typedIRRangeDeferFrame
+	rangeBranchOwners map[*IRFunction]*typedIRRangeBranchPlan
+	rangeBranchFrames map[IRClosureID]*typedIRRangeBranchFrame
 }
 func newTypedIRInstanceBindings(p *IRProgram,q *typedIRInstanceGraph)(*typedIRInstanceBindings,error) {
 	if p==nil || q==nil || len(p.Packages)==0 || len(p.Types)==0 || len(p.Symbols)==0 {
@@ -152,7 +154,7 @@ func(b *typedIRInstanceBindings) ClosureCaptures(id IRClosureID)([]IRSymbolID,er
 	if frame:=b.rangeReturnFrames[id];frame!=nil {
 		out=append(out,frame.hidden...)
 	}
-	return out,nil
+	return b.rangeBranchAppendCapture(id,out)
 }
 
 // Dynamic method symbols retain the canonical original method object
