@@ -23,7 +23,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 
-COLLECTOR_SHA256 = "57c54c363187a2df5fb649ae38102bd3c8bd16e67e1fa3e0601c81a810d66f6a"
+COLLECTOR_SHA256 = "f1fa1a15c22a4b2b6956f348169f58709196bb1a4824dc4e1464548827d0d658"
 PROXY = "https://proxy.golang.org"
 MODULES = (
     ("github.com/tree-db/go-crc32-asm", "v0.1.0",
@@ -155,7 +155,7 @@ def fetch_exact(c, path, version, suffix, output):
 
 
 def verify_download(c, path, version, module_sum, mod_sum, raw):
-    info = json.loads(raw[".info"])
+    info = c.object_json(raw[".info"], "official module version info")
     require(info.get("Version") == version and isinstance(info.get("Time"), str)
             and info["Time"], "different actual module proxy version metadata")
     require(c.hash1({"go.mod": digest(raw[".mod"])}) == mod_sum,
@@ -173,7 +173,7 @@ def verify_download(c, path, version, module_sum, mod_sum, raw):
                 if relative:
                     c.relative_name(relative.rstrip("/"))
                 require(member.file_size == 0, "nonempty declared module archive directory")
-                data = archive.read(member)
+                data = c.archive_member_bytes(archive, member)
                 require(not data, "nonempty module archive directory")
             else:
                 c.relative_name(relative)
@@ -181,7 +181,7 @@ def verify_download(c, path, version, module_sum, mod_sum, raw):
                 require(typ in (0, stat.S_IFREG), "nonregular module archive member")
                 total += member.file_size
                 require(total <= MAX_EXPANDED, "module archive expanded beyond fixed source bound")
-                data = archive.read(member)
+                data = c.archive_member_bytes(archive, member)
                 regular[relative] = {"sha256": digest(data), "bytes": len(data)}
                 if "/" not in relative and relative in ("LICENSE", "LICENSE.txt", "LICENSE.md",
                                                          "PATENTS", "NOTICE", "COPYING"):
@@ -262,7 +262,8 @@ def main():
     tool = c.physical(go)
     keys = ["GOVERSION", "GOMOD"] + sorted(k for k in env if k.startswith("GO") or k == "CGO_ENABLED")
     def probe(tag):
-        actual = json.loads(c.run(logs, tag, [go, "env", "-json", *keys], seed, env))
+        actual = c.object_json(c.run(logs, tag, [go, "env", "-json", *keys], seed, env),
+                               "actual effective file-only Go seed profile")
         for key in keys:
             required = ("go1.26.3" if key == "GOVERSION" else "/dev/null" if key == "GOMOD"
                         else "" if key == "GOENV" else env[key])
@@ -316,7 +317,8 @@ def main():
                 and cache["mod"]["sha256"] == module["official_responses"][".mod"]["sha256"]
                 and cache["extracted"] == module["members"],
                 "different actual local module cache vs authenticated source response")
-        cached_info = json.loads(c.read_file(cache["info"]["path"]))
+        cached_info = c.object_json(c.read_file(cache["info"]["path"]),
+                                    "actual local seeded module info")
         require(cached_info["Version"] == module["info_version"] and cached_info["Time"] == module["info_time"],
                 "different selected cache metadata time/version")
         module["cache"] = cache
@@ -333,8 +335,8 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired, zipfile.BadZipFile,
-            OfficialAcquisitionDeadline) as exc:
+    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired,
+            zipfile.BadZipFile, zipfile.LargeZipFile, OfficialAcquisitionDeadline) as exc:
         stop = {"schema": "treedb-page-module-preseed/stop-v1", "phase": _PHASE,
                 "reason": str(exc), "application_execution": False, "post_failure_immutability_verified": False}
         if _OWNED is not None:

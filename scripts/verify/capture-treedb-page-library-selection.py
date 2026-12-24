@@ -13,6 +13,7 @@ import argparse
 import base64
 import hashlib
 import json
+import lzma
 import os
 from pathlib import Path, PurePosixPath
 import platform
@@ -20,6 +21,7 @@ import stat
 import subprocess
 import sys
 import zipfile
+import zlib
 
 COMMIT = "2981ed978647a4c197912596e2581eec663cd9fd"
 TREE = "71db458e2a0bdf346cfcc62423a7fa4d40a7d608"
@@ -39,6 +41,8 @@ PINNED_FILES = {
     "internal/crc/combine.go": ("b3e7e2fd16916ecc33d14949664844430c6b8728", 4232),
     "internal/crc/crc.go": ("4f8d062a4b6744524306d250d1af62c15fe0eae6", 3804),
 }
+MAX_MODULE_ARCHIVE = 64 * 1024 * 1024
+MAX_MODULE_EXPANDED = 256 * 1024 * 1024
 PINNED_MODULE = ("github.com/tree-db/go-crc32-asm", "v0.1.0",
                  "h1:E5SDZL6X4kDosvo+zV4kLtnxV6+Uc0j47wbcfWj/1pk=",
                  "h1:EpR2vvQOWOcIJAr5BhzfP6mFNkcoFwf5nE2vAKf/CQY=")
@@ -217,6 +221,28 @@ def escape_module(x):
     return "".join("!" + c.lower() if "A" <= c <= "Z" else c for c in x)
 
 
+def archive_member_bytes(archive, member):
+    require(not member.flag_bits & 1, "encrypted module archive member")
+    try:
+        return archive.read(member)
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, NotImplementedError,
+            EOFError, OSError, zlib.error, lzma.LZMAError) as exc:
+        raise ValueError(f"actual module archive member read failed: {type(exc).__name__}") from None
+    except RuntimeError as exc:
+        # zipfile may raise plain RuntimeError for unavailable compression
+        # support. Never intercept a caller's distinct wall-deadline
+        # RuntimeError subclass or another propagated application error.
+        if type(exc) is not RuntimeError:
+            raise
+        raise ValueError("actual module archive member read failed: RuntimeError") from None
+
+
+def object_json(raw, label):
+    value = json.loads(raw)
+    require(isinstance(value, dict), f"{label} is not a JSON object")
+    return value
+
+
 def hash1(entries):
     raw = b"".join(entries[name].encode("ascii") + b"  " + name.encode() + b"\n"
                    for name in sorted(entries))
@@ -248,15 +274,18 @@ def check_cached_module(meta, modcache, sums):
     require(root == modcache / (escaped_path + "@" + escaped_version),
             "different actual selected extracted module identity")
     mod_body = mod_path.read_bytes()
+    info = object_json(info_path.read_bytes(), "actual selected module cache info")
     require(hash1({"go.mod": sha(mod_body)}) == mod_sum
             and hash_path.read_bytes().decode("ascii").strip() == module_sum
-            and json.loads(info_path.read_bytes()).get("Version") == version,
+            and info.get("Version") == version,
             "selected module cache checksums or version mismatch")
     entries = {}
     extracted = {}
     archive_prefix = path + "@" + version + "/"
+    require(zip_path.stat().st_size <= MAX_MODULE_ARCHIVE, "selected module archive exceeds fixed byte bound")
     with zipfile.ZipFile(zip_path) as archive:
         all_names = set()
+        total = 0
         for member in archive.infolist():
             name = member.filename
             require(name.startswith(archive_prefix) and name not in all_names,
@@ -269,7 +298,8 @@ def check_cached_module(meta, modcache, sums):
                 # Go dirhash.HashZip includes every central directory
                 # entry name (even an explicit empty directory). The
                 # extracted regular-file census excludes directories.
-                raw = archive.read(member)
+                require(member.file_size == 0, f"nonempty declared module archive directory {name}")
+                raw = archive_member_bytes(archive, member)
                 require(not raw, f"nonempty module archive directory {name}")
                 entries[name] = sha(raw)
                 continue
@@ -277,7 +307,9 @@ def check_cached_module(meta, modcache, sums):
             mode = member.external_attr >> 16
             require(stat.S_IFMT(mode) in (0, stat.S_IFREG),
                     f"nonregular module ZIP member {name}")
-            raw = archive.read(member)
+            total += member.file_size
+            require(total <= MAX_MODULE_EXPANDED, "selected module archive exceeds fixed expanded byte bound")
+            raw = archive_member_bytes(archive, member)
             member_path = inside(root, canonical(root / rel, "file"))
             require(member_path.read_bytes() == raw, f"changed extracted module member {name}")
             entries[name] = sha(raw)
@@ -342,6 +374,10 @@ def package_inventory(rows, root, goroot, modcache, gocache, git_paths, sums):
         key = row["ImportPath"]
         names = row.get("Imports", [])
         route = row.get("ImportMap", {})
+        require(isinstance(names, list) and all(isinstance(name, str) for name in names)
+                and isinstance(route, dict)
+                and all(isinstance(k, str) and isinstance(v, str) for k, v in route.items()),
+                f"different actual typed selected import metadata {key}")
         imports = [route.get(name, name) for name in names]
         require(len(set(imports)) == len(imports) and key not in imports
                 and all(name in by_path for name in imports)
@@ -354,7 +390,7 @@ def package_inventory(rows, root, goroot, modcache, gocache, git_paths, sums):
             inside(goroot / "src", directory)
         else:
             meta = row.get("Module")
-            require(meta and not row.get("Goroot") and not meta.get("Replace"),
+            require(isinstance(meta, dict) and meta and not row.get("Goroot") and not meta.get("Replace"),
                     f"no original canonical module identity {key}")
             if meta.get("Main"):
                 require(meta["Path"] == MODULE and meta["Dir"] == str(root),
@@ -376,7 +412,10 @@ def package_inventory(rows, root, goroot, modcache, gocache, git_paths, sums):
         files = []
         for field, role in FILE_ROLES.items():
             seen = set()
-            for name in row.get(field, []):
+            names = row.get(field, [])
+            require(isinstance(names, list) and all(isinstance(name, str) for name in names),
+                    f"different actual typed selected file metadata {key}/{field}")
+            for name in names:
                 path = Path(name)
                 if not path.is_absolute():
                     relative_name(name)
@@ -517,7 +556,8 @@ def main():
     toolchain = physical(go)
     keys = sorted(k for k in env if k.startswith("GO") or k == "CGO_ENABLED")
     keys.append("GOVERSION")
-    profile = json.loads(run(out, "go-env-before", [go, "env", "-json", *keys], root, env))
+    profile = object_json(run(out, "go-env-before", [go, "env", "-json", *keys], root, env),
+                          "actual effective source selection profile")
     for key in keys:
         # Go1.26.3 envcmd reports cfg.EnvFile's empty filename when
         # the process setting GOENV=off disables saved Go config.
@@ -542,7 +582,8 @@ def main():
     paths_after, originals_after = original_phase("after")
     require(paths_after == git_paths and originals_after == originals
             and physical(go) == toolchain, "original checkout/toolchain changed during selection")
-    profile_after = json.loads(run(out, "go-env-after", [go, "env", "-json", *keys], root, env))
+    profile_after = object_json(run(out, "go-env-after", [go, "env", "-json", *keys], root, env),
+                                "actual rechecked source selection profile")
     require(profile_after == profile, "actual effective selection profile changed")
     require(inventory == package_inventory(rows, root, goroot, modcache, gocache, paths_after, sums)
             and known_sources == check_known_sources(goroot, modcache, module_sums(root)),
@@ -564,7 +605,7 @@ if __name__ == "__main__":
     try:
         main()
     except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired,
-            zipfile.BadZipFile) as exc:
+            zipfile.BadZipFile, zipfile.LargeZipFile) as exc:
         stop = {"schema": "treedb-page-library-selection-only/stop-v1",
                 "phase": _PHASE, "reason": str(exc),
                 "post_failure_immutability_verified": False,
