@@ -1,0 +1,80 @@
+name: TreeDB page library measured candidate inventory
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-page-candidate-inventory.yml'
+      - 'scripts/verify/qualify-treedb-page-candidate-inventory.py'
+      - 'scripts/verify/capsule-candidate-inventory/main.go'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: treedb-page-library-candidate-inventory
+  cancel-in-progress: false
+
+jobs:
+  measured-candidate-inventory:
+    name: Optional / retained selected source and export candidate inventory
+    if: ${{ github.head_ref == 'generic/treedb-page-candidate-inventory' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Authenticate exact source inventory tooling
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' '321e163a1604b3df7cf65c4252fcdedd32286a3f494a6da83a9e4a6bbadf788e' scripts/verify/qualify-treedb-page-candidate-inventory.py \
+            '78ab13a7d5502f0db1115ad0b9fcab36cad1420113bc8d63ebeaba98e43fb208' scripts/verify/capsule-candidate-inventory/main.go | sha256sum --check --strict
+      # This exact prior same-repository artifact contains the successfully
+      # retained selected source/export bytes and original pinned Go archive.
+      # No new original checkout, toolchain or module download.
+      - name: Read exact prior successful retained selection artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          artifact="$(realpath "$RUNNER_TEMP")/retained-treedb-page-selected-content.zip"
+          test ! -e "$artifact"
+          curl --fail --silent --show-error --proto '=https' --proto-redir '=https' \
+            --noproxy '*' --location --max-redirs 1 --retry 0 --max-time 180 --max-filesize 89017249 \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' \
+            --header 'X-GitHub-Api-Version: 2022-11-28' \
+            --output "$artifact" 'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17777774358/zip'
+          test "$(wc -c < "$artifact")" = 89017249
+          printf '%s  %s\n' 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$artifact" | sha256sum --check --strict
+      - name: Read retained selected source and export candidate metadata only
+        shell: bash
+        run: |
+          set -euo pipefail
+          artifact="$(realpath "$RUNNER_TEMP/retained-treedb-page-selected-content.zip")"
+          out="$(realpath "$RUNNER_TEMP")/tree-db-page-candidate-inventory"
+          python3 -IB scripts/verify/qualify-treedb-page-candidate-inventory.py \
+            --artifact-zip "$artifact" --artifact-sha256 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' \
+            --selection-prefix 'selection' \
+            --selection-sha256 '31ab48da74f20dadc83f4c8c125dd674fa15f2445bc9de405fe38b3ad6d69952' \
+            --go-list-sha256 '22167879c896a6fbf7fa2ce2477903d2c16a7ed2d436e8ac814dd8df8326db04' \
+            --toolchain-member 'toolchain/go1.26.3.linux-amd64.tar.gz' \
+            --helper-source "$(realpath scripts/verify/capsule-candidate-inventory/main.go)" \
+            --evidence "$out"
+          test -f "$out/CANDIDATE-INVENTORY-RECEIPT.json"
+      - name: Retain actual policy-free source inventory proof
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: treedb-page-library-candidate-inventory
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/tree-db-page-candidate-inventory/*.json
+            ${{ runner.temp }}/tree-db-page-candidate-inventory/*.stdout
+            ${{ runner.temp }}/tree-db-page-candidate-inventory/*.stderr
+            ${{ runner.temp }}/tree-db-page-candidate-inventory/candidate-inventory
+            ${{ runner.temp }}/tree-db-page-candidate-inventory/tool-source/main.go
