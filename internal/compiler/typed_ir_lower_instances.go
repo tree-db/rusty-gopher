@@ -128,6 +128,16 @@ func(l *irASTLower) closureValue(n ast.Node,closure *typedIRClosure)IRValueID{
         expected=typedIRRangeReturnAppendMissing(expected,plan.Results...)
     }
     if !typedIRRangeReturnIDsSame(expected,slots){l.bad(n,"different actual source/hidden closure capture order")}
+    if target.RangeDeferOwner!=0{
+        owner:=l.checkedRangeDeferOwner(n,target)
+        if owner==target{
+            if closure.Range!=nil{l.bad(n,"synthetic range became an independent defer owner")}
+        }else if closure.Range==nil||l.checkedRangeDeferOwner(n,l.fn)!=owner{
+            l.bad(n,"range callback defer capture crossed a different lexical function")
+        }
+    }
+    // The lexical defer scope is a distinct internal callable handle,
+    // not part of the source or synthetic Go Place capture list.
     var places []IRPlaceID
     for _,slot:=range slots{
         if slot==0||int(slot)>=len(l.program.Symbols){l.bad(n,"invalid capture symbol")}

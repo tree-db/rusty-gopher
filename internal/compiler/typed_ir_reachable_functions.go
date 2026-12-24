@@ -141,7 +141,8 @@ func(b *typedIRInstanceBindings) AddConcreteBodies()error {
 		b.Program.Functions=append(b.Program.Functions,f)
 		b.Program.funcBySymbol[symbol]=f
 	}
-	return b.prepareRangeReturnPlans()
+	if err:=b.prepareRangeReturnPlans();err!=nil{return err}
+	return b.prepareRangeDeferPlans()
 }
 
 func(b *typedIRInstanceBindings) sourceFile(p *Package,node ast.Node)IRFileID {

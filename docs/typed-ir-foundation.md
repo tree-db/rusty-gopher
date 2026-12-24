@@ -182,9 +182,15 @@ stores the checked return values in the original lexical function's typed
 result slots and propagates a false continuation through the actual nested
 iterators. The owner returns only after the iterator calls finish, preserving
 ordinary iterator defers and the owner's named result cells through its own
-deferred epilogue. Cross-callback/nonlocal goto, labels outside the current
-frame, and deferred or panic/recover control inside the range callback
-are still unsupported. Ordinary deferred calls capture actual evaluated
+deferred epilogue. Ordinary deferred calls in a synchronous range body
+sample their actual arguments and callable at the source registration site
+but register on the original lexical function's defer queue. Nested
+synthetic callbacks share that owner without owning or draining the queue;
+actual iterator calls keep their own deferred epilogues. The lexical owner
+runs its accumulated LIFO calls after ordinary return (including an early
+return through synchronous ranges). Cross-callback/nonlocal goto, labels
+outside the current frame, escaping callback behavior and full panic/recover
+control remain outside this scope. Ordinary deferred calls capture actual evaluated
 arguments/callable and run LIFO on normal return or the distinct testing
 Goexit control transfer; unnamed values are staged before LIFO and named
 slots read afterward. Canonical deferred `clear`, `copy` and `delete` use

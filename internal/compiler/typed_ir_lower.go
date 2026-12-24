@@ -302,6 +302,21 @@ func(l *irASTLower) store(n ast.Node,p IRPlaceID,v IRValueID){
 }
 func(l *irASTLower) stmts(xs []ast.Stmt){for _,x:=range xs{l.stmt(x,nil)}}
 
+// Range-body defers belong to the same checked original lexical
+// invocation, not to the synthetic yield function's result boundary.
+func(l *irASTLower) checkedRangeDeferOwner(n ast.Node,f *IRFunction)*IRFunction{
+    if l.binding==nil||f==nil||f.RangeDeferOwner==0||l.program.Function(f.Symbol)!=f{
+        l.bad(n,"missing checked lexical range defer frame")
+    }
+    owner:=l.binding.RangeDeferOwner(f)
+    if owner==nil||owner.Symbol!=f.RangeDeferOwner||owner.RangeDeferOwner!=owner.Symbol||
+        l.program.Function(owner.Symbol)!=owner||owner.InitOwner||
+        owner.Instance!=f.Instance||owner.Package!=f.Package{
+        l.bad(n,"range defer differs from actual original lexical owner")
+    }
+    return owner
+}
+
 func(l *irASTLower) stmt(n ast.Stmt,label *types.Label){
     if n==nil{return}
     switch x:=n.(type){
@@ -352,7 +367,17 @@ func(l *irASTLower) stmt(n ast.Stmt,label *types.Label){
     case *ast.BranchStmt:
         l.branchStmt(x)
     case *ast.DeferStmt:
-        if l.rangeCallback{l.bad(x,"range callback needs nonlocal defer lowering")}
+        if l.rangeCallback{
+            if l.binding==nil||!l.binding.RangeDeferStatement(l.fn.Closure,x)||
+                l.checkedRangeDeferOwner(x,l.fn)==l.fn{
+                l.bad(x,"range callback lacks checked enclosing defer owner")
+            }
+        }else if l.fn.RangeDeferOwner!=0&&l.checkedRangeDeferOwner(x,l.fn)!=l.fn{
+            l.bad(x,"ordinary function differs from its own range defer owner")
+        }
+        // The actual callable and arguments still evaluate and are
+        // sampled here. The authenticated frame, not the call shape,
+        // determines the owner queue used at registration.
         l.invoke(x.Call,0,IRDefer)
     case *ast.GoStmt:
         l.bad(x,"go call needs the IR concurrent invocation runtime")

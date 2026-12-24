@@ -474,7 +474,11 @@ func(e irRustEmitter) function(fn *IRFunction)(string,error){
 	if fn.Entry==0||int(fn.Entry)>=len(fn.Blocks){return "",fmt.Errorf("invalid IR entry")}
 	if e.functionHasDefer(){
 		if !e.functionNamedResults(){b.WriteString("return ")}
-		b.WriteString("crate::typed_ir_goexit::with_defers(|go_deferred| {\n")
+		if fn.RangeDeferOwner==fn.Symbol{
+			b.WriteString("crate::typed_ir_goexit::with_owned_defers(|go_deferred| {\n")
+		}else{
+			b.WriteString("crate::typed_ir_goexit::with_defers(|go_deferred| {\n")
+		}
 	}
 	fmt.Fprintf(&b,"let mut pc: u32 = %d;\nloop {\nmatch pc {\n",fn.Entry)
 	for _,block:=range fn.Blocks[1:]{

@@ -45,6 +45,69 @@ pub(crate) fn with_defers<'a, R>(
     returned.expect("generated normal return lost its staged value")
 }
 
+
+// The actual lexical function is the sole strong owner of its deferred
+// queue. Synthetic synchronous range bodies carry only this weak,
+// compiler-private registration capability, never a Go source capture.
+// An escaped callback cannot extend the lifetime of its owner's queue.
+struct OwnedDeferred {
+    accepting: bool,
+    pending: Vec<Deferred<'static>>,
+}
+
+#[derive(Clone)]
+pub(crate) struct DeferredScope {
+    owner: std::rc::Weak<std::cell::RefCell<OwnedDeferred>>,
+}
+
+impl DeferredScope {
+    pub(crate) fn push(&self, captured: Deferred<'static>) {
+        let owner = self.owner.upgrade().expect("range defer outside its lexical owner");
+        let mut queue = owner.borrow_mut();
+        if !queue.accepting {
+            drop(queue);
+            panic!("range defer after its lexical owner returned");
+        }
+        queue.pending.push(captured);
+    }
+}
+
+// The owner drains only after the complete original body leaves its
+// synchronous iterator calls. Share the same ordinary-return/Goexit
+// boundary as with_defers, without extending the backend's panic model.
+// No queue borrow is held while any Go callable executes.
+pub(crate) fn with_owned_defers<R>(
+    body: impl FnOnce(DeferredScope) -> R,
+) -> R {
+    let owner = std::rc::Rc::new(std::cell::RefCell::new(OwnedDeferred {
+        accepting: true,
+        pending: Vec::new(),
+    }));
+    let scope = DeferredScope { owner: std::rc::Rc::downgrade(&owner) };
+    let mut returned = None;
+    let outcome = catch_unwind(AssertUnwindSafe(|| body(scope)));
+    owner.borrow_mut().accepting = false;
+    let mut exiting = match outcome {
+        Ok(value) => { returned = Some(value); None }
+        Err(payload) => {
+            if !payload.is::<Goexit>() { resume_unwind(payload); }
+            Some(payload)
+        }
+    };
+    loop {
+        let next = { owner.borrow_mut().pending.pop() };
+        let Some(captured_call) = next else { break };
+        if let Err(payload) = catch_unwind(AssertUnwindSafe(captured_call)) {
+            if !payload.is::<Goexit>() { resume_unwind(payload); }
+            if exiting.is_none() {
+                exiting = Some(payload);
+            }
+        }
+    }
+    if let Some(payload) = exiting { resume_unwind(payload); }
+    returned.expect("generated normal return lost its staged value")
+}
+
 pub(crate) enum TestExit<R> {
     Returned(R),
     Exited,

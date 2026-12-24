@@ -13,6 +13,9 @@ import (
 
 func(e irRustEmitter) functionHasDefer()bool{
 	if e.fn==nil{return false}
+	// Synthetic range callbacks register on their original lexical
+	// owner's queue; only that owner runs a deferred epilogue.
+	if e.fn.RangeDeferOwner!=0{return e.fn.RangeDeferOwner==e.fn.Symbol}
 	for _,b:=range e.fn.Blocks[1:]{for _,i:=range b.Instrs{if i.Op==IRDefer{return true}}}
 	return false
 }
