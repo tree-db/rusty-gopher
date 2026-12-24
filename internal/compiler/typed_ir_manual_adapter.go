@@ -47,6 +47,7 @@ type typedIRManualManifest struct {
 	Schema string `json:"schema"`
 	Adapters []typedIRManualEntry `json:"adapters"`
 	Initializers []typedIRManualInitializerEntry `json:"initializers,omitempty"`
+	Omissions []typedIRManualOmissionEntry `json:"omissions,omitempty"`
 }
 
 type typedIRManualDecl struct {
@@ -70,6 +71,7 @@ type typedIRManualPlan struct {
 	byOrigin map[*types.Func]*typedIRManualDecl
 	initializers []*typedIRManualInitializerDecl
 	byInitializer map[*types.Initializer]*typedIRManualInitializerDecl
+	omissions []typedIRManualOmissionEntry // exact explicit original declaration omission entries, manifest order
 }
 
 // A user manifest must be unambiguous. encoding/json by itself accepts
@@ -122,20 +124,37 @@ func typedIRManualDecode(raw []byte) (typedIRManualManifest, error) {
 	for key,data:=range fields{
 		switch key{
 		case "schema":
-		case "adapters","initializers":
+		case "adapters","initializers","omissions":
 			var entries []map[string]json.RawMessage
 			if err:=json.Unmarshal(data,&entries);err!=nil{return m,err}
 			for _,entry:=range entries{
 				for field:=range entry{
 					switch field{
-					case "package","go_file","go_sha256","rust_file","rust_sha256":
-					case "function","args":
+					case "package","go_file","go_sha256":
+					case "rust_file","rust_sha256":
+						if key=="omissions"{return m,fmt.Errorf("invalid manual adapter field spelling")}
+					case "function":
+						if key=="initializers"{return m,fmt.Errorf("invalid manual adapter field spelling")}
+					case "args":
 						if key!="adapters"{return m,fmt.Errorf("invalid manual adapter field spelling")}
 					case "variable":
 						if key!="initializers"{return m,fmt.Errorf("invalid manual adapter field spelling")}
+					case "receiver_type","pointer":
+						if key!="omissions"{return m,fmt.Errorf("invalid manual adapter field spelling")}
 					default:
 						return m,fmt.Errorf("invalid manual adapter field spelling")
 					}
+				}
+				if key=="omissions"{
+					// Every declaration identity field is explicit; null or
+					// absent fields must not silently supply a zero receiver.
+					if len(entry)!=6{return m,fmt.Errorf("incomplete explicit manual omission identity")}
+					for _,field:=range []string{"package","go_file","go_sha256","function","receiver_type"}{
+						var value *string
+						if err:=json.Unmarshal(entry[field],&value);err!=nil||value==nil{return m,fmt.Errorf("invalid explicit manual omission identity")}
+					}
+					var pointer *bool
+					if err:=json.Unmarshal(entry["pointer"],&pointer);err!=nil||pointer==nil{return m,fmt.Errorf("invalid explicit manual omission receiver")}
 				}
 			}
 		default:
@@ -145,14 +164,24 @@ func typedIRManualDecode(raw []byte) (typedIRManualManifest, error) {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&m); err != nil { return m, err }
-	// Keep the original v1 schema strict: initializers were not an
-	// allowed key, even if the proposed value is null or empty.
-	if m.Schema == "go2rust-manual-adapters/v1" {
-		if _,exists:=fields["initializers"];exists||len(m.Initializers)!=0||len(m.Adapters)==0{
+	// Earlier manifest versions never admit a field introduced by a
+	// later version, even if the proposed value is null or empty.
+	_,hasOmissions:=fields["omissions"]
+	switch m.Schema{
+	case "go2rust-manual-adapters/v1":
+		if _,exists:=fields["initializers"];exists||len(m.Initializers)!=0||len(m.Adapters)==0||hasOmissions||len(m.Omissions)!=0{
 			return m,fmt.Errorf("expected explicit nonempty go2rust-manual-adapters/v1 manifest")
 		}
-	} else if m.Schema!="go2rust-manual-adapters/v2"||len(m.Initializers)==0{
-		return m,fmt.Errorf("expected explicit v1 body entries or v2 nonempty initializer entries")
+	case "go2rust-manual-adapters/v2":
+		if len(m.Initializers)==0||hasOmissions||len(m.Omissions)!=0{
+			return m,fmt.Errorf("expected explicit v2 nonempty initializer entries")
+		}
+	case "go2rust-manual-adapters/v3":
+		if len(m.Omissions)==0||(len(m.Adapters)==0&&len(m.Initializers)==0){
+			return m,fmt.Errorf("expected explicit v3 manual entries and nonempty declaration omissions")
+		}
+	default:
+		return m,fmt.Errorf("expected explicit v1 body entries, v2 initializer entries or v3 declaration omissions")
 	}
 	return m, nil
 }
@@ -276,7 +305,8 @@ func prepareTypedIRManualPlan(p *IRProgram, adapterRoot string, raw []byte) (*ty
 	m, err := typedIRManualDecode(raw)
 	if err != nil { return nil, err }
 	out := &typedIRManualPlan{program:p, root:root, manifest:append([]byte(nil),raw...),
-		byOrigin:map[*types.Func]*typedIRManualDecl{},byInitializer:map[*types.Initializer]*typedIRManualInitializerDecl{}}
+		byOrigin:map[*types.Func]*typedIRManualDecl{},byInitializer:map[*types.Initializer]*typedIRManualInitializerDecl{},
+		omissions:append([]typedIRManualOmissionEntry(nil),m.Omissions...)}
 	usedRust := map[string]bool{}
 	for _, entry := range m.Adapters {
 		d, err := out.match(entry)
@@ -385,6 +415,12 @@ func (m *typedIRManualPlan) declaration(origin *types.Func) *typedIRManualDecl {
 // A changed manual file is not silently reread into this receipt.
 func (m *typedIRManualPlan) recheckSources() error {
 	if m == nil || m.program == nil { return fmt.Errorf("missing actual manual adapter plan") }
+	manifest,err:=typedIRManualDecode(m.manifest)
+	if err!=nil{return err}
+	if len(manifest.Omissions)!=len(m.omissions){return fmt.Errorf("different explicit declaration omission set")}
+	for j,entry:=range manifest.Omissions{
+		if entry!=m.omissions[j]{return fmt.Errorf("different explicit declaration omission identity")}
+	}
 	for _,d := range m.decls {
 		now,err:=m.match(d.spec)
 		if err!=nil{return err}

@@ -1,0 +1,36 @@
+{
+  "schema": "go2rust-manual-adapters/v3",
+  "adapters": [
+    {
+      "package": "example.org/manualregions",
+      "go_file": "main.go",
+      "go_sha256": "3d8c625a35dc80f936cd6a6555a883c22639102b83cecc604b6d3fa723d38fa9",
+      "function": "ReadStamp",
+      "rust_file": "manual_reader.rs",
+      "rust_sha256": "dc91d986c1930552f9e67a1e6f9f41fadf0861a50de013c3e220829028bfb250",
+      "args": [
+        "readonly_visible_bytes"
+      ]
+    }
+  ],
+  "initializers": [
+    {
+      "package": "example.org/manualregions",
+      "go_file": "main.go",
+      "go_sha256": "3d8c625a35dc80f936cd6a6555a883c22639102b83cecc604b6d3fa723d38fa9",
+      "variable": "firstLittle",
+      "rust_file": "manual_target.rs",
+      "rust_sha256": "2933ec3d916f30cb49f8291bd9a473618433355e03731e739be3b3a43f7aed3a"
+    }
+  ],
+  "omissions": [
+    {
+      "package": "example.org/manualregions",
+      "go_file": "main.go",
+      "go_sha256": "3d8c625a35dc80f936cd6a6555a883c22639102b83cecc604b6d3fa723d38fa9",
+      "function": "LowByte",
+      "receiver_type": "Stamp",
+      "pointer": true
+    }
+  ]
+}

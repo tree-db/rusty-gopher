@@ -473,3 +473,49 @@ change runtime interface dispatch or provide an arbitrary callback or
 source effect grant. Existing static callable, by-value record-family,
 ordinary formatter, stock startup and explicit manual ownership proofs
 remain separately required.
+
+## Explicit mixed source dispositions for ordinary manual hybrid commands
+
+The opt-in `go2rust-manual-adapters/v3` schema retains the exact
+manual body and value-initializer ownership contracts above and adds a
+nonempty explicit `omissions` list. Each omitted ordinary declaration
+names its selected original package, physical Go file and digest,
+function, receiver type (empty for a free function), and pointer
+receiver flag. These entries are not code generation, source
+rewrites, or automatic declarations of dead code.
+
+For an ordinary command only, after the complete checked
+instance/callable graph and dynamic method bindings are stable, the
+compiler verifies all existing typed IR and manual bindings. The new
+final proof classifies actual checked canonical unsafe source uses
+as ordinary checked layout queries, actual manually owned source
+regions, or exact explicitly omitted declarations with no reached
+instance/capture/ref/dispatch. Active raw unsafe pointer types and
+operations remain unsupported; all original source is still checked,
+and every other import/startup obligation still applies. No body is
+skipped on account of an omission request during graph expansion.
+The separate `go2rust-manual-unsafe-regions.json` ledger reports this
+classification and actual graph instance count, not automatically
+translated declaration count. Omitted source receives no automatic
+translation or manual implementation credit.
+
+The independent first mixed-source replay uses the same original
+v3 manifest bytes (one manual body and one actual selected
+initializer), existing linked bridge accounting and ordered source
+initializer proof. It additionally checks an independently parsed
+qualified unsafe source syntax/member and original region census
+against the actual compiler's checked ledger, the omitted symbol
+absence in generated source and both real Cargo prerequisite sets:
+
+```sh
+python3 scripts/verify/verify-typed-ir-manual-unsafe-regions.py \
+  --binary ./go2rust --source ./my-module --package . \
+  --manual-adapters manual-adapters.json --evidence ./new-evidence
+```
+
+The separate syntax verifier first supports qualified unsafe imports;
+it conservatively refuses syntax that cannot independently prove
+the required coverage. The actual Go checker, not that syntax
+utility, remains type and graph authority. The v1/v2 checks retain
+their existing behavior. This is neither a raw-memory Rust adapter
+nor a claim of arbitrary supplied-code semantic equivalence.

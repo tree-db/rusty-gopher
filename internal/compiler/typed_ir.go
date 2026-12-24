@@ -308,6 +308,7 @@ type IRProgram struct {
 	manualBodies map[IRSymbolID]*typedIRManualBinding // actual bound concrete local shells
 	manualInitializers map[int]*typedIRManualInitializerBinding // selected actual global value initialization sites
 	manualInitializerOwners map[IRSymbolID]*typedIRManualInitOwner // actual ordered source row intervals
+	manualUnsafeRegions *typedIRManualUnsafeRegionProof // explicit v3 final source disposition, never a reachability grant
 	packageIDs map[*types.Package]IRPackageID
 	fileIDs map[*ast.File]IRFileID
 	symbolIDs map[types.Object]IRSymbolID

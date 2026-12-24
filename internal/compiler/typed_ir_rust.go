@@ -531,6 +531,10 @@ pub(crate) fn write_bytes(bytes: &[u8]) {
 func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 	if p==nil||p.Compiler==nil{return fmt.Errorf("missing typed IR source")}
 	if interfaces==nil{return fmt.Errorf("missing bound typed interface graph")}
+	if p.manualPlan!=nil&&len(p.manualPlan.omissions)!=0{
+		if p.manualUnsafeRegions==nil||p.manualUnsafeRegions.program!=p||p.manualUnsafeRegions.planner!=interfaces{return fmt.Errorf("missing final explicit manual unsafe source disposition")}
+		if err:=p.manualUnsafeRegions.revalidate();err!=nil{return err}
+	}else if p.manualUnsafeRegions!=nil{return fmt.Errorf("unexpected manual unsafe source disposition")}
 	for _,owner:=range p.manualInitializerOwners{
 		if owner==nil{return fmt.Errorf("missing actual manual initializer emission owner")}
 		owner.emission=nil
@@ -582,7 +586,7 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 		// Until the generic stock-provider registry owns that initialization,
 		// do not silently omit it merely because no IR call references it.
 		for _,dep:=range pkg.Source.Type.Imports(){
-			if p.packageIDs[dep]==0&&!interfaces.ownsStandardImport(pkg.Source.Type,dep)&&!p.testingOwnsStandardImport(pkg.Source.Type,dep){return fmt.Errorf("typed-ir external package initialization not yet lowered: %s",dep.Path())}
+			if p.packageIDs[dep]==0&&!interfaces.ownsStandardImport(pkg.Source.Type,dep)&&!p.testingOwnsStandardImport(pkg.Source.Type,dep)&&!p.manualUnsafeRegions.owns(pkg.Source.Type,dep){return fmt.Errorf("typed-ir external package initialization not yet lowered: %s",dep.Path())}
 		}
 		if len(pkg.InitOrder)!=0&&pkg.InitFunction==0{return fmt.Errorf("typed-ir package initializer missing: %s",pkg.Path)}
 		if p.Entry==0&&!testMode&&(pkg.InitFunction!=0||len(pkg.InitFuncs)!=0){return fmt.Errorf("typed-ir library initialization entry is not yet exposed: %s",pkg.Path)}
@@ -629,6 +633,11 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 		out["src/"+pn+".rs"]=[]byte(module.String())
 	}
 	if p.manualPlan!=nil{if err:=appendTypedIRManualAssets(e,&root,out);err!=nil{return err}}
+	if p.manualUnsafeRegions!=nil{
+		ledger,err:=p.manualUnsafeRegions.ledger();if err!=nil{return err}
+		if _,exists:=out["go2rust-manual-unsafe-regions.json"];exists{return fmt.Errorf("duplicate actual manual unsafe source disposition receipt")}
+		out["go2rust-manual-unsafe-regions.json"]=ledger
+	}
 	layouts,err:=e.memoryRecordModule(roots);if err!=nil{return err}
 	out["src/go_memory_types.rs"]=[]byte(layouts)
 	rootPath:="src/lib.rs"
