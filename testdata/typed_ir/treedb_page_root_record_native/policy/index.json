@@ -1,0 +1,84 @@
+{
+  "schema": "treedb-root-record-actual872-v3-policy-index/v1",
+  "compact_sha256": "b7eb1d32848db0ae9bdf4016582ad24a13e0803524d7345ea72a5980df66634e",
+  "compact_bytes": 544573,
+  "parts": [
+    {
+      "file": "part-01.json.chunk",
+      "bytes": 37000,
+      "sha256": "19550d4648a5619a08453d6f2f67cbfadfcd861b1362fcd347410c3ba3c14dbc"
+    },
+    {
+      "file": "part-02.json.chunk",
+      "bytes": 37000,
+      "sha256": "db41949e7a7a2d8d726ee1be463699308ab333078859cbbc7353161209202be7"
+    },
+    {
+      "file": "part-03.json.chunk",
+      "bytes": 37000,
+      "sha256": "f63495b08de05b66b9e640d400da98bd20cbb3440f3da7707983e14cd29f4c1d"
+    },
+    {
+      "file": "part-04.json.chunk",
+      "bytes": 37000,
+      "sha256": "78f2e63d72243bfaed3f52cce5b4a36259d73bb674129cc1d4e717271a0be2f5"
+    },
+    {
+      "file": "part-05.json.chunk",
+      "bytes": 37000,
+      "sha256": "a74f63ae4c8873978a02cf1a420670a90544616dbaf34a0e93061b2061e71412"
+    },
+    {
+      "file": "part-06.json.chunk",
+      "bytes": 37000,
+      "sha256": "0c263034fe6b5ca975f7db935c3ba14fb4942f7b24440ac1a40ad6eb993544e1"
+    },
+    {
+      "file": "part-07.json.chunk",
+      "bytes": 37000,
+      "sha256": "753397a9fa9d3d84b77755378bda11e02fa51192146f6d71469a9fd4f562ccfa"
+    },
+    {
+      "file": "part-08.json.chunk",
+      "bytes": 37000,
+      "sha256": "bc91f717a421561ef7f8042a9f27df878853b4095af5afbf5302403983dc3597"
+    },
+    {
+      "file": "part-09.json.chunk",
+      "bytes": 37000,
+      "sha256": "bca197edb477b8d7c84ce88f058d729f1c7b224658b53f3e6b8d4e0f11fa6edf"
+    },
+    {
+      "file": "part-10.json.chunk",
+      "bytes": 37000,
+      "sha256": "e41de8e89065f2b673ceea731888f6a7091d73d78bd1e96d3ab7148996669a86"
+    },
+    {
+      "file": "part-11.json.chunk",
+      "bytes": 37000,
+      "sha256": "e41de8e89065f2b673ceea731888f6a7091d73d78bd1e96d3ab7148996669a86"
+    },
+    {
+      "file": "part-12.json.chunk",
+      "bytes": 37000,
+      "sha256": "302cac5820d3291b861c1914c3f039eedb67a0efc09c237515d51455d1eefac3"
+    },
+    {
+      "file": "part-13.json.chunk",
+      "bytes": 37000,
+      "sha256": "9d559dace5c1dfecca8482420c8752ae46c5fc01c885043925ba264eb8879e15"
+    },
+    {
+      "file": "part-14.json.chunk",
+      "bytes": 37000,
+      "sha256": "19394906f7b068edc9353dae5173e536969157120212a497792658be324b3294"
+    },
+    {
+      "file": "part-15.json.chunk",
+      "bytes": 26573,
+      "sha256": "ccf218063e1c5830b5ff8659f578f8ab911c4019e831a987203f47610a5d290f"
+    }
+  ],
+  "preflight_sha256": "24a236947682f8ebd9d74e459add9201a287d502370933f97193ed18aaad8d90",
+  "preflight_bytes": 6692151
+}

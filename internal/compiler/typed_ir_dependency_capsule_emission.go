@@ -113,6 +113,7 @@ func(r *preparedTypedIRDependencyCapsules) makeSites()(map[typedIRDependencyCaps
         if err:=add(site.function,site.block,call.invokeIndex,call.call,role+"-invoke");err!=nil{return nil,err}
     }
     if r.values!=nil{if err:=r.values.appendSites(add);err!=nil{return nil,err}}
+    if r.resource!=nil{if err:=r.resource.appendSites(add);err!=nil{return nil,err}}
     if len(out)==0{return nil,fmt.Errorf("missing actual fixed dependency capsule physical operation census")}
     return out,nil
 }
@@ -147,6 +148,7 @@ func(p *IRProgram) beginDependencyCapsuleEmission(q *typedIRInterfacePlanner)err
         return fmt.Errorf("different actual fixed dependency capsule emitter")
     }
     if err:=r.revalidate();err!=nil{return err}
+    p.capsuleProgress.phase("capsule.emit_bodies")
     r.emitted=map[typedIRDependencyCapsuleSiteKey]typedIRDependencyCapsuleEmittedSite{}
     r.started=true
     return nil
@@ -323,6 +325,7 @@ type typedIRDependencyCapsuleOwnerReceipt struct {
     NoEffectsSHA256 string `json:"no_effects_sha256,omitempty"`
     TaskCoverageSHA256 string `json:"task_coverage_sha256,omitempty"`
     Units []string `json:"effect_units"`
+    LocalSourceOnly bool `json:"local_source_only,omitempty"`
 }
 type typedIRDependencyCapsuleSourceOwnerReceipt struct {
     Path string `json:"path"`
@@ -396,6 +399,13 @@ type typedIRDependencyCapsuleReceipt struct {
     Sites []typedIRDependencyCapsuleSiteReceipt `json:"emitted_operation_sites"`
     RuntimeAssets []typedIRDependencyCapsuleFileReceipt `json:"runtime_assets"`
     CargoAssets []typedIRDependencyCapsuleFileReceipt `json:"cargo_assets,omitempty"`
+    ResourceAssets []typedIRDependencyCapsuleFileReceipt `json:"resource_assets,omitempty"`
+    ResourceReceiptSHA256 string `json:"resource_receipt_sha256,omitempty"`
+    InactiveTypeMetadataSHA256 string `json:"inactive_type_metadata_sha256,omitempty"`
+    OriginalNativeManifestSHA256 string `json:"original_native_manifest_sha256,omitempty"`
+    NativeProcessCWD string `json:"native_process_cwd,omitempty"`
+    NativeInputFreezeSHA256 string `json:"native_input_freeze_sha256,omitempty"`
+    OriginalLinkedMetadataSHA256 string `json:"original_linked_metadata_sha256,omitempty"`
     Licenses []typedIRDependencyCapsuleFileReceipt `json:"licenses"`
 }
 
@@ -416,6 +426,29 @@ func(r *preparedTypedIRDependencyCapsules) makeReceipt(rootPath string,out map[s
         Effects:[]typedIRDependencyCapsuleEffectReceipt{},Tasks:[]typedIRDependencyCapsuleTaskReceipt{},
         Sites:[]typedIRDependencyCapsuleSiteReceipt{},RuntimeAssets:[]typedIRDependencyCapsuleFileReceipt{},Licenses:[]typedIRDependencyCapsuleFileReceipt{},
     }
+    if r.resource!=nil{
+        if n.spec.Schema!="go2rust-fixed-native-artifact/v2"{return nil,fmt.Errorf("missing exact separate-process source-owned resource evidence")}
+        receipt.Schema="go2rust-dependency-capsules/receipt-v3"
+        receipt.InactiveTypeMetadataSHA256=final.inactiveTypeMetadataSHA
+        if !typedIRManualCanonicalDigest(receipt.InactiveTypeMetadataSHA256){return nil,fmt.Errorf("missing exact inactive original checked type metadata disposition")}
+        receipt.OriginalNativeManifestSHA256=n.spec.OriginalManifestSHA256
+        receipt.NativeProcessCWD=n.spec.ProcessCWD
+        receipt.NativeInputFreezeSHA256=n.spec.InputFreezeSHA256
+        receipt.OriginalLinkedMetadataSHA256=n.spec.LinkedMetadataSHA256
+        if err:=r.verifyManualResourceAssets(out);err!=nil{return nil,err}
+        assets,err:=r.manualResourceAssets();if err!=nil{return nil,err}
+        keys:=make([]string,0,len(assets));for path:=range assets{keys=append(keys,path)};sort.Strings(keys)
+        for _,path:=range keys{
+            role:="manual_resource_abi_bridge"
+            switch{
+            case path=="src/go_native_readonly_resource.rs":role="manual_resource_runtime"
+            case strings.HasSuffix(path,"_source.rs"):role="manual_resource_handwritten"
+            case path=="go2rust-manual-resources.json":role="manual_resource_receipt";receipt.ResourceReceiptSHA256=typedIRManualDigest(assets[path])
+            }
+            receipt.ResourceAssets=append(receipt.ResourceAssets,typedIRDependencyCapsuleFileReceipt{path,typedIRManualDigest(assets[path]),len(assets[path]),role})
+        }
+        if !typedIRManualCanonicalDigest(receipt.ResourceReceiptSHA256){return nil,fmt.Errorf("missing actual resource source/ABI output receipt")}
+    }
     // The exact actual pointer-owner/observed-package scope has already
     // been bound to the explicit final manifest and revalidated. Its
     // receipt is not inferred from the pre-emission refusal census.
@@ -432,7 +465,7 @@ func(r *preparedTypedIRDependencyCapsules) makeReceipt(rootPath string,out map[s
         if effect==nil{return nil,fmt.Errorf("missing actual complete owner effect receipt")}
         receipt.Owners=append(receipt.Owners,typedIRDependencyCapsuleOwnerReceipt{owner.id,owner.path,owner.local,
             append([]typedIRFixedInitOwnerID{},owner.imports...),owner.sourceSHA,owner.censusSHA,effect.noEffectsSHA,
-            effect.taskCoverageSHA,append([]string{},owner.effectUnits...)})
+            effect.taskCoverageSHA,append([]string{},owner.effectUnits...),owner.sourceOnly})
         for _,u:=range effect.units{
             var phase,disposition string
             switch u.phase{
@@ -542,6 +575,10 @@ func(r *preparedTypedIRDependencyCapsules) verifyEmittedStartup(e irRustEmitter,
             (end>=0&&action.Start!=end)||action.SHA256!=typedIRManualDigest(raw[action.Start:action.End]){
             return fmt.Errorf("different actual emitted startup action sequence")
         }
+        if root:=r.final.actions[ref].resourceRoot;root!=nil{
+            want:=fmt.Sprintf("    crate::go_manual_resource_errors::init_%s();\n",root.role)
+            if !bytes.Equal(raw[action.Start:action.End],[]byte(want)){return fmt.Errorf("different actual emitted source-owned static error root")}
+        }
         end=action.End
     }
     if !bytes.Equal(raw[end:],[]byte(fmt.Sprintf("    %s();\n}\n",e.symbol(e.p.Entry)))){
@@ -556,6 +593,7 @@ func finishTypedIRDependencyCapsuleEmission(e irRustEmitter,rootPath string,out 
     if r==nil||r.finished{return fmt.Errorf("different actual final dependency capsule emission")}
     if err:=e.p.verifyDependencyCapsulePhysicalSites(out);err!=nil{return err}
     if err:=r.verifyEmittedStartup(e,rootPath,out);err!=nil{return err}
+    if err:=r.verifyManualResourceAssets(out);err!=nil{return err}
     proof,err:=r.makeReceipt(rootPath,out)
     if err!=nil{return err}
     path:="go2rust-dependency-capsules.json"

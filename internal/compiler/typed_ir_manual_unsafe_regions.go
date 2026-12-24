@@ -193,10 +193,18 @@ func typedIRManualUnsafeOmissionUnreached(p *IRProgram,b *typedIRInstanceBinding
 // the actual type graph. Generic constraint/template types are not
 // an additional admissible emitted storage boundary.
 func typedIRManualUnsafeFreeType(t types.Type,seen map[types.Type]bool)bool{
+    return typedIRManualUnsafeFreeActiveType(t,seen,nil)
+}
+
+// An independently completed explicit opaque resource use proof may
+// terminate only the exact ordinary pointer-to-that-canonical-referent.
+// The original source type remains checked; its private layout is not
+// generated. The ordinary source/signature fence above passes nil.
+func typedIRManualUnsafeFreeActiveType(t types.Type,seen map[types.Type]bool,opaque *types.Named)bool{
     if t==nil{return false}
     t=types.Unalias(t)
     if seen[t]{return true};seen[t]=true
-    one:=func(x types.Type)bool{return typedIRManualUnsafeFreeType(x,seen)}
+    one:=func(x types.Type)bool{return typedIRManualUnsafeFreeActiveType(x,seen,opaque)}
     switch x:=t.(type){
     case *types.Basic:return x.Kind()!=types.UnsafePointer
     case *types.Named:
@@ -205,7 +213,9 @@ func typedIRManualUnsafeFreeType(t types.Type,seen map[types.Type]bool)bool{
         if count!=typedIRParamLen(x.TypeParams()){return false}
         for j:=0;j<count;j++{if !one(args.At(j)){return false}}
         return one(x.Underlying())
-    case *types.Pointer:return one(x.Elem())
+    case *types.Pointer:
+        if opaque!=nil&&types.Unalias(x.Elem())==opaque{return true}
+        return one(x.Elem())
     case *types.Array:return one(x.Elem())
     case *types.Slice:return one(x.Elem())
     case *types.Map:return one(x.Key())&&one(x.Elem())
@@ -236,6 +246,23 @@ func typedIRManualUnsafeObject(obj types.Object)bool{
 }
 
 func typedIRManualUnsafeActiveIR(p *IRProgram,q *typedIRInterfacePlanner)error{
+    var opaque *types.Named
+    if p!=nil&&p.manualResourcePlan!=nil{
+        resource:=p.manualResourcePlan
+        use:=resource.use
+        if q==nil||resource.program!=p||resource.input!=p.dependencyCapsuleInput||
+            resource.local==nil||resource.local!=p.localSourceDisposition||
+            resource.source==nil||resource.source.named==nil||use==nil||use.views==nil||
+            use.program!=p||use.bindings!=q.familyBindings||use.source!=resource.source||
+            use.namedType==0||int(use.namedType)>=len(p.Types)||p.Types[use.namedType].Go!=resource.source.named||
+            use.pointerType==0||int(use.pointerType)>=len(p.Types)||
+            p.Types[use.pointerType].Kind!=IRTypePointer||p.Types[use.pointerType].Elem!=use.namedType{
+            return fmt.Errorf("missing actual opaque resource terminal for active raw Go unsafe fence")
+        }
+        if err:=use.revalidate();err!=nil{return err}
+        if err:=use.interfaceScope(q);err!=nil{return err}
+        opaque=resource.source.named
+    }
     seen:=map[types.Type]bool{}
     ids:=map[IRTypeID]bool{}
     var typeID func(IRTypeID)bool
@@ -245,7 +272,7 @@ func typedIRManualUnsafeActiveIR(p *IRProgram,q *typedIRInterfacePlanner)error{
         if int(id)>=len(p.Types)||p.Types[id].ID!=id{return false}
         row:=p.Types[id];ids[id]=true
         if row.Kind==IRTypeRangeState{return typeID(row.RangeSource)&&typeID(row.RangeKey)&&typeID(row.RangeValue)}
-        return typedIRManualUnsafeFreeType(row.Go,seen)
+        return typedIRManualUnsafeFreeActiveType(row.Go,seen,opaque)
     }
     for _,sym:=range p.Symbols[1:]{
         if typedIRManualUnsafeObject(sym.Object)||!typeID(sym.Type){return irUnsupported(sym.Span,"active raw Go unsafe symbol/type cannot cross manual source disposition")}

@@ -83,9 +83,11 @@ type typedIRDependencyCapsuleFinalEffects struct {
     sourceSHA string
     zero map[string]*typedIRImportOnlyZeroCrossingReceipt
     scanCounts map[string]typedIRImportOnlyCounts
+    inactiveTypeMetadataSHA string
     taskByOwner map[typedIRFixedInitOwnerID]typedIRNativeELFTask
     usedNativeTaskGroupOmissions map[string]bool
     immutableRootStartupSHA string
+    resourceRoots []*typedIRManualResourceErrorRoot
     scopeSHA string
 }
 
@@ -101,6 +103,17 @@ func(f *typedIRDependencyCapsuleFinalEffects) ready(r *preparedTypedIRDependency
     }
     if err:=f.plan.recheckManifest();err!=nil{return err}
     if f.plan.selectedValueScope()!=(r.values!=nil){return fmt.Errorf("different actual explicit selected value operation scope")}
+    if f.plan.localV3(){
+        if r.resource==nil||r.resource!=r.program.manualResourcePlan||r.resource.program!=r.program||
+            r.resource.input!=r.input||r.resource.local!=r.program.localSourceDisposition||
+            r.resource.local!=f.plan.localDisposition||r.resource.owner==nil||r.resource.source==nil||
+            r.resource.use==nil||!f.plan.selectedValueScope()||f.plan.selectedValueErrorIs(){
+            return fmt.Errorf("missing actual explicit checked resource transaction")
+        }
+        if err:=r.resource.revalidateInputs();err!=nil{return err}
+        if err:=r.resource.use.revalidate();err!=nil{return err}
+        if err:=r.resource.use.interfaceScope(r.planner);err!=nil{return err}
+    }else if r.resource!=nil||r.program.localSourceDisposition!=nil{return fmt.Errorf("unexpected actual local source-only resource transaction")}
     if err:=r.input.selection.revalidate();err!=nil{return err}
     if err:=r.stockGraph.revalidateSource();err!=nil{return err}
     return nil
@@ -122,16 +135,20 @@ func(f *typedIRDependencyCapsuleFinalEffects) operationProofs()error{
     eo,bo:=f.plan.owner(r.textErrors.owner.Path()),f.plan.owner(r.endian.owner.Path())
     errorRole,endianRole:="stock_text_error","stock_little_endian"
     if f.plan.selectedValueScope(){
-        errorRole,endianRole="stock_text_error_is","stock_little_endian_read_write"
+        endianRole="stock_little_endian_read_write"
+        if f.plan.selectedValueErrorIs(){errorRole="stock_text_error_is"}
         v:=r.values
-        if v==nil||v.errorOwner!=r.textErrors.owner||v.constructors!=r.textErrors{return fmt.Errorf("different actual selected text error/value owner")}
+        if v==nil||v.errorOwner!=r.textErrors.owner||v.constructors!=r.textErrors||
+            v.requiresIs!=f.plan.selectedValueErrorIs()||(v.errorIs!=nil)!=v.requiresIs{return fmt.Errorf("different actual selected text error/value owner")}
         if err:=v.revalidate(s);err!=nil{return err}
-        for _,pair:=range []struct{owner *types.Package;function *types.Func;role,name string}{
+        type valuePair struct{owner *types.Package;function *types.Func;role,name string}
+        pairs:=[]valuePair{
             {v.bytesOwner,v.bytesEqual,"stock_bytes_equal","Equal"},
             {v.fmtOwner,v.errorf,"stock_fmt_errorf_single_wrap","Errorf"},
-            {v.errorOwner,v.errorIs,"stock_text_error_is","Is"},
             {v.shaOwner,v.shaSum256,"stock_sha256_sum256","Sum256"},
-        }{
+        }
+        if v.requiresIs{pairs=append(pairs,valuePair{v.errorOwner,v.errorIs,"stock_text_error_is","Is"})}
+        for _,pair:=range pairs{
             if pair.owner==nil||pair.function==nil||pair.function.Pkg()!=pair.owner||
                 pair.owner.Scope().Lookup(pair.name)!=pair.function{
                 return fmt.Errorf("different actual selected value function")
@@ -147,9 +164,18 @@ func(f *typedIRDependencyCapsuleFinalEffects) operationProofs()error{
         r.textErrors.graph!=r.stockGraph||r.endian.graph!=r.stockGraph||r.endian.readWrite!=f.plan.selectedValueScope()||
         len(r.textErrors.sites)==0||len(r.endian.sites)==0{return fmt.Errorf("different actual selected New/endian operation source")
     }
-    // First fixed readonly scope has no retained ordinary error calls
-    // outside the real original local InitOrder root stores.
-    for _,site:=range r.textErrors.sites{if site.initializer==nil{return fmt.Errorf("selected New operation is not an original local initializer store")}}
+    // Preserve the previous initializer-only boundary. Version three
+    // admits only independently checked ordinary generated New sites,
+    // not an unproved nested or explicit initializer observing state.
+    for _,site:=range r.textErrors.sites{
+        if site.initializer==nil{
+            if !f.plan.localV3()||site.site==nil||site.site.caller==nil||
+                site.site.caller.InitOwner||site.site.caller.Closure!=0||site.site.caller.Decl==nil||
+                (site.site.caller.Decl.Recv==nil&&site.site.caller.Decl.Name.Name=="init"){
+                return fmt.Errorf("selected New operation is not an original local initializer store or checked ordinary caller")
+            }
+        }
+    }
     if s.runtimeTarget!=nil&&s.runtimeTarget.stock!=nil{
         if err:=s.runtimeTarget.revalidate(r.program,r.program.StockProfile);err!=nil{return err}
         o:=f.plan.owner(s.runtimeTarget.stock.Path());if o==nil||o.Package.Type!=s.runtimeTarget.stock||o.spec.Provider!="runtime_target"{return fmt.Errorf("different actual runtime target source role")}
@@ -168,7 +194,7 @@ func(f *typedIRDependencyCapsuleFinalEffects) buildSourceGraph(snapshot typedIRD
     r:=f.prepared;p:=r.program;plan:=f.plan
     if len(snapshot.Packages)!=len(plan.selection.rows)||len(snapshot.Packages)==0{return fmt.Errorf("different actual selected source census")}
     g:=&typedIRFixedInitGraph{receiptSHA:typedIRDependencyCapsuleDigest(plan.digest,r.input.selection.receiptSHA,f.sourceSHA),
-        owners:make([]typedIRFixedInitOwner,len(snapshot.Packages))}
+        owners:make([]typedIRFixedInitOwner,len(snapshot.Packages)),localDisposition:p.localSourceDisposition}
     f.graph=g;f.owners=map[string]*typedIRFixedInitOwner{}
     local:=map[string]IRPackageID{}
     for _,pkg:=range p.Packages[1:]{if local[pkg.Path]!=0{return fmt.Errorf("duplicate actual local source owner")};local[pkg.Path]=pkg.ID}
@@ -180,8 +206,15 @@ func(f *typedIRDependencyCapsuleFinalEffects) buildSourceGraph(snapshot typedIRD
         *owner=typedIRFixedInitOwner{id:typedIRFixedInitOwnerID(j+1),path:row.Path,local:local[row.Path],sourceSHA:sha,censusSHA:sha,
             imports:[]typedIRFixedInitOwnerID{},effectUnits:[]string{}}
         if typedIRDependencyCapsuleLocal(selected){
-            if owner.local==0||p.SourcePackage(owner.local)==nil||p.SourcePackage(owner.local).Type==nil{return fmt.Errorf("missing actual generated local dependency owner")}
-            owner.checker=p.SourcePackage(owner.local).Type
+            if plan.localV3()&&plan.localDisposition.sourceOnly(row.Path){
+                actual:=plan.localDisposition.checked(row.Path);selectedOwner:=plan.owner(row.Path)
+                if owner.local!=0||actual==nil||actual.Type==nil||selectedOwner==nil||
+                    selectedOwner.Package!=actual||selectedOwner.Source!=actual{return fmt.Errorf("different actual checked local source-only dependency owner")}
+                owner.sourceOnly=true;owner.checker=actual.Type
+            }else{
+                if owner.local==0||p.SourcePackage(owner.local)==nil||p.SourcePackage(owner.local).Type==nil{return fmt.Errorf("missing actual generated local dependency owner")}
+                owner.checker=p.SourcePackage(owner.local).Type
+            }
         }else{
             o:=plan.owner(row.Path);if owner.local!=0||o==nil||o.Package==nil||o.Package.Type==nil{return fmt.Errorf("missing actual selected dependency owner")}
             owner.checker=o.Package.Type
@@ -229,9 +262,12 @@ func(f *typedIRDependencyCapsuleFinalEffects) taskDigest(o *typedIRFixedInitOwne
 func(f *typedIRDependencyCapsuleFinalEffects) prepareLocal(o *typedIRFixedInitOwner,task *typedIRNativeELFTask)error{
     r:=f.prepared
     source,groups,err:=typedIRFixedLocalInitGroups(r.program,r.bindings,o);if err!=nil{return err}
-    // Refuse source groups without a linked task in this first scope.
-    // A compiler-folded pure-static group needs separate value proof.
-    if (task==nil)!=(len(groups)==0){return fmt.Errorf("unproved local static materialization or linked task grouping: %s",o.path)}
+    // An unlinked source group is not no work. Only v3's separately
+    // proven pure-value materialization may precede linked tasks.
+    staticGroup:=task==nil&&len(groups)!=0
+    if (task!=nil&&len(groups)==0)||(staticGroup&&(!f.plan.localV3()||len(groups)!=1||groups[0].decl!=nil)){
+        return fmt.Errorf("unproved local static materialization or linked task grouping: %s",o.path)
+    }
     c:=&typedIRFixedLocalInitCoverage{program:r.program,bindings:r.bindings,owner:o,source:source,task:task,sourceSHA:o.sourceSHA,
         groups:[]typedIRFixedLocalInitGroupCoverage{},units:[]typedIRFixedInitUnit{}}
     prefix:=""
@@ -245,15 +281,21 @@ func(f *typedIRDependencyCapsuleFinalEffects) prepareLocal(o *typedIRFixedInitOw
     for j,group:=range groups{
         name:=prefix+".init"
         if group.decl!=nil{name+="."+strconv.Itoa(explicit);explicit++}
-        if task==nil||task.Functions[j].Symbol!=name{return fmt.Errorf("different actual ordered native local init group: %s",name)}
+        phase,pure:=typedIRFixedInitTask,""
+        if staticGroup{
+            phase=typedIRFixedInitStatic
+            pure,err=f.pureLocalStatic(group,o);if err!=nil{return err}
+            name="actual-source-pure-static"
+        }else if task==nil||task.Functions[j].Symbol!=name{return fmt.Errorf("different actual ordered native local init group: %s",name)}
         id:="local-group-"+strconv.Itoa(int(group.symbol))
         data:=[]string{o.sourceSHA,id,strconv.Itoa(int(group.instance.ID)),name}
+        if pure!=""{data=append(data,pure)}
         for _,span:=range group.spans{
             if span.File==0||int(span.File)>=len(r.program.Files)||span.Start<0||span.End<=span.Start||span.End>len(r.program.Files[span.File].Source){return fmt.Errorf("different actual local effect source span")}
             file:=r.program.Files[span.File]
             data=append(data,strconv.Itoa(int(span.File)),strconv.Itoa(span.Start),strconv.Itoa(span.End),typedIRManualDigest(file.Source[span.Start:span.End]))
         }
-        unit:=typedIRFixedInitUnit{id:id,phase:typedIRFixedInitTask,disposition:typedIRFixedInitRepresented,proofSHA:typedIRDependencyCapsuleDigest(data...)}
+        unit:=typedIRFixedInitUnit{id:id,phase:phase,disposition:typedIRFixedInitRepresented,proofSHA:typedIRDependencyCapsuleDigest(data...),pureSHA:pure}
         if len(c.units)>0{unit.after=[]typedIRFixedInitRef{{o.id,c.units[len(c.units)-1].id}}}
         c.groups=append(c.groups,typedIRFixedLocalInitGroupCoverage{group:typedIRFixedLocalInitGroupCopy(group),unit:id})
         c.units=append(c.units,unit);o.effectUnits=append(o.effectUnits,id);census=append(census,unit.proofSHA)
@@ -403,7 +445,18 @@ func(f *typedIRDependencyCapsuleFinalEffects) memberPolicy(o *typedIRDependencyC
         for obj:=range o.supported{
             if obj.Name()!="Sizeof"&&obj.Name()!="Alignof"&&obj.Name()!="Offsetof"{return nil,fmt.Errorf("raw unsafe member cannot be a declared supported runtime API")}
         }
-    case "import_only","implementation_private","launch_baseline","stock_iter":
+    case "manual_readonly_resource":
+        resource:=r.resource
+        if !f.plan.localV3()||resource==nil||resource.owner!=o||resource.source==nil||resource.source.named==nil||
+            resource.source.named.Obj().Pkg()!=actual||resource.use==nil{return nil,fmt.Errorf("different actual selected opaque resource source owner")}
+        if err:=resource.use.revalidate();err!=nil{return nil,err}
+        if err:=add(resource.source.named.Obj());err!=nil{return nil,err}
+        for fn,member:=range resource.source.members{
+            if member==nil||member.Origin!=fn{return nil,fmt.Errorf("different actual selected resource member")}
+            if err:=add(fn);err!=nil{return nil,err}
+        }
+        if len(resource.source.members)!=5||len(o.supported)!=2{return nil,fmt.Errorf("different exact selected resource operation census")}
+    case "import_only","implementation_private","launch_baseline","stock_iter","omitted_local":
         if len(o.supported)!=0{return nil,fmt.Errorf("different explicit supported-empty source owner")}
         return nil,nil
     default:return nil,fmt.Errorf("unclassified actual dependency provider")
@@ -426,7 +479,7 @@ func(f *typedIRDependencyCapsuleFinalEffects) memberPolicy(o *typedIRDependencyC
 // and must be genuinely empty of operation/ownership sites. Presence
 // in the provider role census is never an operation or startup grant.
 func(f *typedIRDependencyCapsuleFinalEffects) verifyV2PreparedObserverScope()error{
-    if f.plan.manifest.Schema!="go2rust-dependency-capsules/v2"{return nil}
+    if f.plan.manifest.Schema!="go2rust-dependency-capsules/v2"&&!f.plan.localV3(){return nil}
     r:=f.prepared;p,q:=r.program,r.planner;s:=q.stock
     expanded:=f.plan.selectedValueScope()
     if expanded!=(r.values!=nil){return fmt.Errorf("different actual selected value observer scope")}
@@ -437,6 +490,38 @@ func(f *typedIRDependencyCapsuleFinalEffects) verifyV2PreparedObserverScope()err
         (!expanded&&(len(q.fmtPieces)!=0||len(q.errorfWraps)!=0))||
         (expanded&&(len(q.fmtPieces)==0||len(q.errorfWraps)==0))||
         q.testingShort!=nil||len(q.deferredTesting)!=0{
+        // The original complete aggregate gate remains authoritative.
+        // An explicit v3 refusal names its actual failed predicates so
+        // the next source/effect review can distinguish an inactive
+        // descriptor from a real operation. No predicate grants scope.
+        if f.plan.localV3(){
+            if s==nil{return fmt.Errorf("actual prepared provider is outside the fixed capsule observer scope: stock_missing")}
+            failed:=[]string{}
+            add:=func(name string,bad bool){if bad{failed=append(failed,name)}}
+            add("stock.matches",!s.matches(p,q))
+            add("stock.bindings",s.bindings!=r.bindings)
+            add("stock.runtimeTarget_missing",s.runtimeTarget==nil)
+            add("stock.iterStartup_missing",s.iterStartup==nil)
+            add("stock.endianUsed_missing",!s.endianUsed)
+            add("stock.ioStartup_present",s.ioStartup!=nil)
+            add("stock.randUsed",s.randUsed)
+            add("program.externalManualProvider_present",p.externalManualProvider!=nil)
+            add("interface.nativeStringReader_present",q.nativeStringReader!=nil)
+            add("interface.nativeStringReaderMethods_present",len(q.nativeStringReaderMethods)!=0)
+            add("interface.nativeNumError_present",q.nativeNumError!=nil)
+            add("interface.nativeNumErrorMethods_present",len(q.nativeNumErrorMethods)!=0)
+            add("interface.fmtNestedMethods_present",len(q.fmtNestedMethods)!=0)
+            add("interface.fmtNestedRoots_present",len(q.fmtNestedRoots)!=0)
+            add("interface.deferredFmt_present",len(q.deferredFmt)!=0)
+            add("interface.fmtPieces_unexpected",!expanded&&len(q.fmtPieces)!=0)
+            add("interface.errorfWraps_unexpected",!expanded&&len(q.errorfWraps)!=0)
+            add("interface.fmtPieces_missing",expanded&&len(q.fmtPieces)==0)
+            add("interface.errorfWraps_missing",expanded&&len(q.errorfWraps)==0)
+            add("interface.testingShort_present",q.testingShort!=nil)
+            add("interface.deferredTesting_present",len(q.deferredTesting)!=0)
+            if len(failed)==0{return fmt.Errorf("actual prepared provider is outside the fixed capsule observer scope: predicate state changed during refusal")}
+            return fmt.Errorf("actual prepared provider is outside the fixed capsule observer scope: %s",strings.Join(failed,","))
+        }
         return fmt.Errorf("actual prepared provider is outside the fixed capsule observer scope")
     }
     noop:=s.noopStartup
@@ -451,12 +536,66 @@ func(f *typedIRDependencyCapsuleFinalEffects) verifyV2PreparedObserverScope()err
     sorts:=s.sorts
     if sorts==nil||sorts.stock!=s||sorts.owner!=nil||sorts.inventory!=nil||len(sorts.calls)!=0||len(sorts.usedBy)!=0||
         !reflect.DeepEqual(sorts.sourceSpec,typedIRStockInventorySpec{}){return fmt.Errorf("actual sort descriptor not empty in fixed capsule scope")}
-    atomics:=s.atomics
-    if atomics==nil||atomics.program!=p||atomics.bindings!=r.bindings||atomics.profile!=s.profile||
-        atomics.stock!=nil||atomics.source!=nil||atomics.int64Owner!=nil||atomics.boolOwner!=nil||
-        len(atomics.owners)!=0||len(atomics.usedBy)!=0{return fmt.Errorf("actual atomic descriptor not empty in fixed capsule scope")}
-    bits:=s.bits
-    if bits==nil||bits.program!=p||bits.stock!=nil||bits.profile!=nil||len(bits.owners)!=0{return fmt.Errorf("actual bits descriptor not empty in fixed capsule scope")}
+    atomics,bits:=s.atomics,s.bits
+    if !f.plan.localV3(){
+        if atomics==nil||atomics.program!=p||atomics.bindings!=r.bindings||atomics.profile!=s.profile||
+            atomics.stock!=nil||atomics.source!=nil||atomics.int64Owner!=nil||atomics.boolOwner!=nil||
+            len(atomics.owners)!=0||len(atomics.usedBy)!=0{return fmt.Errorf("actual atomic descriptor not empty in fixed capsule scope")}
+        if bits==nil||bits.program!=p||bits.stock!=nil||bits.profile!=nil||len(bits.owners)!=0{return fmt.Errorf("actual bits descriptor not empty in fixed capsule scope")}
+    }else{
+        if atomics==nil||atomics.program!=p||atomics.bindings!=r.bindings||atomics.profile!=s.profile||
+            atomics.source!=nil||len(atomics.owners)!=0||len(atomics.usedBy)!=0{return fmt.Errorf("actual atomic descriptor not empty in fixed capsule scope")}
+        if bits==nil||bits.program!=p||len(bits.owners)!=0{return fmt.Errorf("actual bits descriptor not empty in fixed capsule scope")}
+        // Actual generated packages can directly import stock source
+        // used only by non-retained original declarations. Keep the
+        // exact canonical metadata descriptor and physical inventory,
+        // never an active operation or implicit observer permission.
+        inactiveDirect:=func(path string,actual *types.Package)error{
+            var want *types.Package
+            for _,row:=range p.Packages[1:]{
+                if row.Source==nil||row.Source.Type==nil{return fmt.Errorf("missing actual generated stock metadata source")}
+                for _,dep:=range row.Source.Type.Imports(){
+                    if dep==nil{return fmt.Errorf("missing actual checked direct import")}
+                    if dep.Path()!=path{continue}
+                    if want!=nil&&want!=dep{return fmt.Errorf("different canonical direct stock metadata owners")}
+                    want=dep
+                }
+            }
+            if actual!=want{return fmt.Errorf("different actual inert direct stock metadata owner: %s",path)}
+            if actual!=nil{
+                owner:=f.plan.owner(path)
+                if owner==nil||owner.row==nil||!owner.row.Standard||owner.spec==nil||
+                    owner.spec.Role!="stock_inventory"||owner.spec.Provider!="implementation_private"||
+                    owner.Package==nil||owner.Package.Type!=actual||len(owner.supported)!=0{
+                    return fmt.Errorf("different explicit supported-empty stock metadata owner: %s",path)
+                }
+                if err:=owner.revalidate();err!=nil{return err}
+            }
+            return nil
+        }
+        if err:=inactiveDirect("sync/atomic",atomics.stock);err!=nil{return err}
+        if atomics.stock==nil{
+            if atomics.int64Owner!=nil||atomics.boolOwner!=nil{return fmt.Errorf("unowned actual inert atomic nominal metadata")}
+        }else{
+            i,err:=typedIRAtomicInt64CheckedOwner(atomics.stock);if err!=nil{return err}
+            b,err:=typedIRAtomicBoolCheckedOwner(atomics.stock,i);if err!=nil{return err}
+            ai,ab:=atomics.int64Owner,atomics.boolOwner
+            if i==nil||b==nil||ai==nil||ab==nil||ai.value!=i.value||ai.field!=i.field||ai.markers!=i.markers||
+                ai.ptr==nil||i.ptr==nil||!types.Identical(ai.ptr,i.ptr)||
+                ab.value!=b.value||ab.field!=b.field||ab.ptr==nil||b.ptr==nil||!types.Identical(ab.ptr,b.ptr){
+                return fmt.Errorf("different actual inert atomic checked nominal metadata")
+            }
+        }
+        if err:=inactiveDirect("math/bits",bits.stock);err!=nil{return err}
+        if bits.stock==nil{
+            if bits.profile!=nil{return fmt.Errorf("unowned actual inert bits source metadata")}
+        }else{
+            metadata,ok:=s.profile.packages["math/bits"]
+            if !ok||bits.profile==nil{return fmt.Errorf("missing actual inert bits physical source profile")}
+            source,err:=authenticateTypedIRBitsSource(s.profile.GoVersion,s.profile.GoRoot,metadata);if err!=nil{return err}
+            if source==nil||*source!=*bits.profile{return fmt.Errorf("different actual inert bits source metadata")}
+        }
+    }
     byteOwner,err:=q.actualStockPackage("bytes");if err!=nil{return err}
     bytePlan:=s.bytesProvider
     if byteOwner==nil||bytePlan==nil||bytePlan.program!=p||bytePlan.stock!=byteOwner||bytePlan.profile==nil||
@@ -509,6 +648,7 @@ func(f *typedIRDependencyCapsuleFinalEffects) prepareObservers()error{
     known,err:=typedIRImportOnlyKnownProviders(r.program,q);if err!=nil{return err}
     f.additional=[]typedIRImportOnlyProviderOwner{{"capsule.crc",r.crc},{"capsule.text_errors",r.textErrors},{"capsule.endian",r.endian}}
     if f.plan.selectedValueScope(){f.additional=append(f.additional,typedIRImportOnlyProviderOwner{"capsule.values",r.values})}
+    if f.plan.localV3(){f.additional=append(f.additional,typedIRImportOnlyProviderOwner{"capsule.resource",r.resource})}
     all:=append(append([]typedIRImportOnlyProviderOwner{},known...),f.additional...)
     sort.Slice(all,func(i,j int)bool{return all[i].role<all[j].role})
     required:=map[string]map[*types.Package]bool{}
@@ -516,6 +656,11 @@ func(f *typedIRDependencyCapsuleFinalEffects) prepareObservers()error{
     for _,used:=range q.standardUses{for dep,yes:=range used{if yes{add("stock",dep);add("interface",dep)}}}
     add("capsule.crc",r.crc.owner.Package.Type);add("capsule.crc",r.crc.stockOwner.Package.Type)
     add("capsule.text_errors",r.textErrors.owner);add("capsule.endian",r.endian.owner)
+    if f.plan.localV3(){
+        if r.resource==nil||r.resource.owner==nil||r.resource.owner.Package==nil{return fmt.Errorf("missing actual selected resource observer")}
+        add("capsule.resource",r.resource.owner.Package.Type)
+        add("capsule.resource",r.textErrors.owner)
+    }
     if f.plan.selectedValueScope(){
         v:=r.values
         for _,owner:=range []*types.Package{v.bytesOwner,v.fmtOwner,v.errorOwner,v.shaOwner}{ add("capsule.values",owner) }
@@ -530,7 +675,7 @@ func(f *typedIRDependencyCapsuleFinalEffects) prepareObservers()error{
     // pre-emission provider census. It always stops. The resulting
     // diagnostic is source/operation metadata, never a grant or a
     // manifest synthesized by this compiler.
-    if f.plan.manifest.Schema=="go2rust-dependency-capsules/v2"&&len(f.plan.manifest.ProviderObservers)==0{
+    if (f.plan.manifest.Schema=="go2rust-dependency-capsules/v2"||f.plan.localV3())&&len(f.plan.manifest.ProviderObservers)==0{
         type censusRole struct{
             Role string `json:"role"`
             ObservedPackages []string `json:"observed_packages"`
@@ -614,6 +759,11 @@ func(f *typedIRDependencyCapsuleFinalEffects) scanOuter()error{
         if err:=c.sourceAndGraph();err!=nil{return fmt.Errorf("capsule source observer %s: %w",o.path,err)}
         if err:=c.ir();err!=nil{return fmt.Errorf("capsule IR observer %s: %w",o.path,err)}
         if err:=c.dynamic();err!=nil{return fmt.Errorf("capsule dynamic observer %s: %w",o.path,err)}
+        if f.plan.localV3(){
+            if !typedIRManualCanonicalDigest(c.inactiveTypeMetadataSHA){return fmt.Errorf("missing actual inactive checked type metadata proof")}
+            if f.inactiveTypeMetadataSHA!=""&&f.inactiveTypeMetadataSHA!=c.inactiveTypeMetadataSHA{return fmt.Errorf("different actual inactive type metadata scope")}
+            f.inactiveTypeMetadataSHA=c.inactiveTypeMetadataSHA
+        }
         f.scanCounts[o.path]=c.counts
         if policy==nil{
             for _,row:=range f.observers{for _,dep:=range row.observed{
@@ -656,7 +806,7 @@ func(f *typedIRDependencyCapsuleFinalEffects) checkedImportOnlyScope(p *IRProgra
 // original source-only rows. No automatic omission arises merely
 // because no represented action is available.
 func(f *typedIRDependencyCapsuleFinalEffects) bindNativeTaskGroupOmission(o *typedIRFixedInitOwner,owner *typedIRDependencyCapsuleOwner,task *typedIRNativeELFTask,result *typedIRFixedInitOwnerEffects)error{
-    if f.plan.manifest.Schema!="go2rust-dependency-capsules/v2"{return nil}
+    if f.plan.manifest.Schema!="go2rust-dependency-capsules/v2"&&!f.plan.localV3(){return nil}
     hasTask:=false
     for _,u:=range result.units{if u.phase==typedIRFixedInitTask{hasTask=true}}
     group:=f.plan.nativeTaskGroupOmissions[o.path]
@@ -735,6 +885,23 @@ func(f *typedIRDependencyCapsuleFinalEffects) effectUnits(o *typedIRFixedInitOwn
             prior=append(prior,typedIRFixedInitRef{o.id,a.id})
         }
         if len(r.crc.aliases.actions)!=2{return result,fmt.Errorf("different actual external CRC alias root census")}
+    }
+    if owner.spec.Provider=="manual_readonly_resource"{
+        if !f.plan.localV3()||!o.sourceOnly||r.resource==nil||r.resource.owner!=owner||task!=nil||
+            len(f.resourceRoots)!=2{return result,fmt.Errorf("different actual resource static source effect owner")}
+        var earlier []typedIRFixedInitRef
+        ordinal:=-1
+        for _,root:=range f.resourceRoots{
+            if root==nil||root.sourceOwner!=owner||root.variable==nil||root.variable.Pkg()!=o.checker||
+                root.ordinal<=ordinal||root.effect.Disposition!="represented"||root.effect.Phase!="static"||
+                !typedIRManualCanonicalDigest(root.pureSHA){return result,fmt.Errorf("different actual original resource root order")}
+            ordinal=root.ordinal
+            u:=typedIRFixedInitUnit{id:root.id,phase:typedIRFixedInitStatic,disposition:typedIRFixedInitRepresented,
+                proofSHA:root.proofSHA,pureSHA:root.pureSHA,action:"resource-error-root-"+root.role,
+                after:append([]typedIRFixedInitRef(nil),earlier...)}
+            if err:=add(root.effect,u,typedIRDependencyCapsuleActionBinding{resourceRoot:root});err!=nil{return result,err}
+            earlier=append(earlier,typedIRFixedInitRef{o.id,root.id})
+        }
     }
     s:=r.planner.stock
     if owner.spec.Provider=="stock_iter"&&s.iterStartup!=nil&&owner.Package.Type==s.iterStartup.facts.stock{
@@ -818,6 +985,10 @@ func(f *typedIRDependencyCapsuleFinalEffects) bindEffects()error{
     f.localCoverage=map[typedIRFixedInitOwnerID]*typedIRFixedLocalInitCoverage{}
     f.licenses=map[string][]byte{}
     f.usedNativeTaskGroupOmissions=map[string]bool{}
+    if f.plan.localV3(){
+        roots,err:=prepareTypedIRManualResourceErrorRoots(r);if err!=nil{return err}
+        f.resourceRoots=roots
+    }
     for j:=range f.graph.owners{
         o:=&f.graph.owners[j]
         var task *typedIRNativeELFTask
@@ -826,6 +997,7 @@ func(f *typedIRDependencyCapsuleFinalEffects) bindEffects()error{
             if err:=f.prepareLocal(o,task);err!=nil{return err}
             eff,bound,err:=prepareTypedIRFixedLocalInitEffects(r.program,r.bindings,o,task,f);if err!=nil{return err}
             f.effects=append(f.effects,*eff)
+            if f.plan.localV3(){for _,u:=range eff.units{if u.phase==typedIRFixedInitStatic{f.staticOrder=append(f.staticOrder,typedIRFixedInitRef{o.id,u.id})}}}
             for ref,ids:=range bound{
                 if _,seen:=f.actions[ref];seen{return fmt.Errorf("duplicate actual local initializer action")}
                 f.actions[ref]=typedIRDependencyCapsuleActionBinding{local:append([]IRSymbolID(nil),ids...)}
@@ -835,6 +1007,7 @@ func(f *typedIRDependencyCapsuleFinalEffects) bindEffects()error{
         owner:=f.plan.owner(o.path);if owner==nil{return fmt.Errorf("missing current capsule effect owner")}
         eff,err:=f.effectUnits(o,owner,task);if err!=nil{return err}
         f.effects=append(f.effects,eff)
+        if f.plan.localV3(){for _,u:=range eff.units{if u.phase==typedIRFixedInitStatic{f.staticOrder=append(f.staticOrder,typedIRFixedInitRef{o.id,u.id})}}}
         if owner==r.crc.owner{
             if owner.spec.Module==nil||len(owner.licenses)==0{return fmt.Errorf("missing actual external CRC source-derived implementation notice")}
             for _,license:=range owner.licenses{
@@ -942,7 +1115,9 @@ func(f *typedIRDependencyCapsuleFinalEffects) bindImmutableRootStartup(projectio
             data=append(data,site.origin.Pkg().Path(),site.origin.Name(),strconv.Itoa(int(site.caller.Symbol)),
                 strconv.Itoa(int(site.block)),strconv.Itoa(site.index))
         }
-        if len(constructors)!=len(r.textErrors.sites)||len(crcRoots)!=len(r.crc.calls.localRoots){
+        expectedConstructors:=len(r.textErrors.sites)
+        if f.plan.localV3(){expectedConstructors=0;for _,site:=range r.textErrors.sites{if site.initializer!=nil{expectedConstructors++}}}
+        if len(constructors)!=expectedConstructors||len(crcRoots)!=len(r.crc.calls.localRoots){
             return fmt.Errorf("incomplete actual selected constructor/CRC startup census")
         }
         manualSeen:=map[int]bool{}
@@ -976,24 +1151,44 @@ func(f *typedIRDependencyCapsuleFinalEffects) bindImmutableRootStartup(projectio
 
 func(plan *typedIRDependencyCapsulePlan) bindFinal(r *preparedTypedIRDependencyCapsules)(*typedIRDependencyCapsuleFinalEffects,error){
     f:=&typedIRDependencyCapsuleFinalEffects{plan:plan,prepared:r}
+    var progress *typedIRCapsulePhaseProgress
+    if r!=nil&&r.program!=nil{progress=r.program.capsuleProgress}
+    progress.phase("capsule.final.ready")
     if err:=f.ready(r);err!=nil{return nil,err}
+    progress.phase("capsule.final.operations")
     if err:=f.operationProofs();err!=nil{return nil,err}
-    sha,err:=plan.checkNativeSourceSnapshot(r.input.native.sourceSnapshot);if err!=nil{return nil,err}
+    progress.phase("capsule.final.selected_source_snapshot")
+    snapshot,sha,err:=plan.checkedNativeSourceSnapshot(r.input.native.sourceSnapshot);if err!=nil{return nil,err}
     if sha!=r.input.sourceSHA{return nil,fmt.Errorf("different native/translation actual source snapshot")}
     if err=r.input.native.revalidate(r.input.selection,sha);err!=nil{return nil,err}
     f.sourceSHA=sha
-    snapshot,err:=plan.sourceSnapshot();if err!=nil{return nil,err}
+    // The immediately preceding physical source comparison returned this
+    // exact checked snapshot. Native revalidation does not change it; every
+    // later transaction independently repeats the physical comparison.
+    progress.phase("capsule.final.source_graph")
     if err=f.buildSourceGraph(snapshot);err!=nil{return nil,err}
+    progress.phase("capsule.final.observers")
     if err=f.prepareObservers();err!=nil{return nil,err}
+    progress.phase("capsule.final.scan_outer")
     if err=f.scanOuter();err!=nil{return nil,err}
+    progress.phase("capsule.final.effects")
     if err=f.bindEffects();err!=nil{return nil,err}
+    progress.phase("capsule.final.projection")
     projection,err:=typedIRPlanFixedLinkedInit(r.program,f.graph,r.input.native.linked,r.input.native.receiptSHA,r.input.native.spec.BinarySHA256,f.effects,f.staticOrder)
     if err!=nil{return nil,err}
     if len(projection.actions)!=len(f.actions){return nil,fmt.Errorf("different actual projected represented source actions")}
     for _,ref:=range projection.actions{if _,ok:=f.actions[ref];!ok{return nil,fmt.Errorf("unbound actual projected startup action")}}
+    progress.phase("capsule.final.immutable_roots")
     if err:=f.bindImmutableRootStartup(projection);err!=nil{return nil,err}
+    progress.phase("capsule.final.scope")
     f.scopeSHA=typedIRDependencyCapsuleDigest(f.graph.receiptSHA,f.observerSHA,f.sourceSHA,strconv.Itoa(len(f.actions)),strconv.Itoa(len(f.zero)))
     if f.immutableRootStartupSHA!=""{f.scopeSHA=typedIRDependencyCapsuleDigest(f.scopeSHA,f.immutableRootStartupSHA)}
+    if plan.localV3(){
+        if !typedIRManualCanonicalDigest(f.inactiveTypeMetadataSHA){return nil,fmt.Errorf("missing actual explicit inactive TypeSpec source disposition")}
+        f.scopeSHA=typedIRDependencyCapsuleDigest(f.scopeSHA,f.inactiveTypeMetadataSHA)
+        if err:=typedIRRevalidateManualResourceErrorRoots(r,f.resourceRoots);err!=nil{return nil,err}
+        for _,root:=range f.resourceRoots{f.scopeSHA=typedIRDependencyCapsuleDigest(f.scopeSHA,root.id,root.proofSHA,root.pureSHA)}
+    }
     return f,nil
 }
 
@@ -1011,18 +1206,23 @@ func(f *typedIRDependencyCapsuleFinalEffects) ownsImport(source,dep *types.Packa
 func(f *typedIRDependencyCapsuleFinalEffects) revalidate(r *preparedTypedIRDependencyCapsules)error{
     if f==nil||r==nil||r.final!=f||r.projection==nil||r.projection.graphSHA!=f.graph.receiptSHA{return fmt.Errorf("missing actual final dependency/effect projection")}
     now,err:=f.plan.bindFinal(r);if err!=nil{return err}
+    progress:=r.program.capsuleProgress
+    progress.phase("capsule.final.revalidate_compare")
     if now.scopeSHA!=f.scopeSHA||now.sourceSHA!=f.sourceSHA||now.observerSHA!=f.observerSHA||
-        now.immutableRootStartupSHA!=f.immutableRootStartupSHA||
+        now.immutableRootStartupSHA!=f.immutableRootStartupSHA||now.inactiveTypeMetadataSHA!=f.inactiveTypeMetadataSHA||
         !reflect.DeepEqual(now.graph,f.graph)||!reflect.DeepEqual(now.effects,f.effects)||!reflect.DeepEqual(now.staticOrder,f.staticOrder)||
         !reflect.DeepEqual(now.actions,f.actions)||!reflect.DeepEqual(now.licenses,f.licenses)||!reflect.DeepEqual(now.scanCounts,f.scanCounts)||
         !reflect.DeepEqual(now.observers,f.observers)||!reflect.DeepEqual(now.additional,f.additional)||
+        !reflect.DeepEqual(now.resourceRoots,f.resourceRoots)||
         !reflect.DeepEqual(now.usedNativeTaskGroupOmissions,f.usedNativeTaskGroupOmissions)||len(now.zero)!=len(f.zero){
         return fmt.Errorf("different final actual dependency effect/observer transaction")
     }
+    progress.phase("capsule.final.revalidate_zero_crossing")
     for path,receipt:=range f.zero{
         if now.zero[path]==nil{return fmt.Errorf("missing actual final zero-crossing dependency receipt")}
         if err:=receipt.revalidate();err!=nil{return err}
     }
+    progress.phase("capsule.final.revalidate_projection")
     projected,err:=typedIRPlanFixedLinkedInit(r.program,f.graph,r.input.native.linked,r.input.native.receiptSHA,r.input.native.spec.BinarySHA256,f.effects,f.staticOrder)
     if err!=nil{return err}
     if !reflect.DeepEqual(projected,r.projection){return fmt.Errorf("different final actual linked startup projection")}
