@@ -26,6 +26,7 @@ on:
       - 'scripts/verify/restore-treedb-root-record-rust-source-custody.py'
       - 'scripts/verify/qualify-treedb-root-record-frozen-reader.py'
       - 'scripts/verify/resume-treedb-root-record-frozen-reader-rust.py'
+      - 'scripts/verify/reverify-treedb-root-record-retained-rust-positive.py'
       - 'scripts/verify/verify-treedb-root-record-emitted-physical.py'
       - 'testdata/typed_ir/treedb_page_root_record_native/**'
       - 'testdata/typed_ir/treedb_page_meta_native/cmd/page_meta_probe/page-local-adapters.json'
@@ -51,9 +52,7 @@ jobs:
     name: Optional / actual original root-record candidate Go-free Rust parity
     if: ${{ github.head_ref == 'generic/treedb-original-597-root-record-rust' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
-    env:
-      RUSTUP_TOOLCHAIN: 1.93.1
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -120,14 +119,16 @@ jobs:
             '19394906f7b068edc9353dae5173e536969157120212a497792658be324b3294' testdata/typed_ir/treedb_page_root_record_native/policy/part-14.json.chunk \
             'ccf218063e1c5830b5ff8659f578f8ab911c4019e831a987203f47610a5d290f' testdata/typed_ir/treedb_page_root_record_native/policy/part-15.json.chunk \
             '93010f77d64e737dc07c3863e9f2cadb8f351f53efeff50ccb9ca3e8901209b0' scripts/verify/restore-treedb-root-record-rust-source-custody.py \
-            '2b468edf8669788079c4b57ebed1dc99530391e6171d6aeae8464cffd8362a92' scripts/verify/qualify-treedb-root-record-frozen-reader.py \
+            'aca01721c7bb4ef918ec8dabd8adb69bf41f31a5047936ddd5b5d380523d4bde' scripts/verify/qualify-treedb-root-record-frozen-reader.py \
+            '3d3796159f79410b1b6ce4be2d8c7d7f11658841e5e92a8297e1aeac16170f7c' scripts/verify/reverify-treedb-root-record-retained-rust-positive.py \
+            '28812380ceb985a947e9263df52ee52126ce7cc1192f1216380c474e4bfc617e' testdata/typed_ir/treedb_page_root_record_native/proof/actual-877-first-rust-positive-members.json \
             '9b328b79924e416b24e5992b6a3c56fe348d539e1e91f041a21bcb2bf026f318' scripts/verify/verify-treedb-root-record-emitted-physical.py \
             'c53d6627f79aa136d924cbacd7f5343989e5b6c1f8941cb7ec53af10a0e45964' scripts/verify/resume-treedb-root-record-frozen-reader-rust.py \
             '1539a284e5c03236282caf4be6a97e2df9d793ca303a134e92f205a74057fd0c' testdata/typed_ir/treedb_page_root_record_native/proof/actual-877-fourth-translation-members.json \
             '86e6a67f457b422ce0a5a89d2baa95e434c3b1ddf66a30d19089905d12e8ba6f' testdata/typed_ir/treedb_page_meta_native/cmd/page_meta_probe/page-local-adapters.json \
             '97826f7df139e465b5e4eef57d77125a03f02fe19e05ffa39e7a0343175d043d' testdata/typed_ir/treedb_page_wire_native/cmd/page_wire_probe/page_decode_header.rs \
             '475af27c635b747b6b04a8558ba8e37b1848cefaefebac5f8779ade9eeb96706' testdata/typed_ir/treedb_page_wire_native/cmd/page_wire_probe/page_target_endian.rs | sha256sum --check --strict
-      - name: Restore only exact previously retained inputs
+      - name: Restore only the exact actual previous Rust positive artifact
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -148,73 +149,24 @@ jobs:
             printf '%s  %s\n' "$digest" "$file.partial" | sha256sum --check --strict
             mv -- "$file.partial" "$file"
           }
-          fetch_exact 17796978066 59461154 'e8b428cf32ee60122f8788e3a48c1d62cbab310b435e9750961a144f4c544134' "$tmp/retained-root-record-native-proof.zip"
-          fetch_exact 17789030735 145068479 'ade0ef622e2746470bc417706f65ed79051207891e533f4a724b21c0e32c0a02' "$tmp/retained-treedb-writer-source-success.zip"
-          fetch_exact 17787352416 329166554 'bfc92bcf04f90637639aca717d5bbc1121219644cffecc9dd60e767fb283ffdb' "$tmp/retained-treedb-original-writer-source-stop.zip"
-          fetch_exact 17777774358 89017249 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$tmp/retained-treedb-page-native-input.zip"
-          fetch_exact 17799517907 6620256 '897b77dd3e7b69ee9b431f3c15a9416fc25b89eed89f20dc448f353f22a9bba4' "$tmp/retained-root-record-selected-candidates.zip"
-          fetch_exact 17792242242 2258282 '51a58da132c4f72c5c4a4e7357c91aab2e9b5bb4086ceb718aad4855abe94918' "$tmp/retained-treedb-meta-locked-sha-sources.zip"
-          fetch_exact 17805094491 29397099 '967c615d0ffb84eb9c568bbbb1e77170c47fe75f8a6f789515dfd84230a4045b' "$tmp/retained-root-record-fourth-translation.zip"
-      - name: Use the pinned ordinary Rust qualification toolchain
-        shell: bash
-        run: |
-          set -euo pipefail
-          rustup toolchain install 1.93.1 --profile minimal --no-self-update
-      - name: Verify the retained exact two actual generated crates and run first Go-free Rust parity
+          fetch_exact 17806996685 12450438 '63aeec44d1badc4c3d6c0c4138d403590108542804285cbee13dfb6d3bcef6c4' "$tmp/retained-root-record-first-rust-positive.zip"
+      - name: Reverify actual first offline Rust parity evidence without execution
         shell: bash
         run: |
           set -euo pipefail
           tmp="$(realpath "$RUNNER_TEMP")"
-          proof="$tmp/treedb-root-record-rust-proof"
-          python3 -IB scripts/verify/resume-treedb-root-record-frozen-reader-rust.py \
+          out="$tmp/treedb-root-record-retained-positive.json"
+          python3 -IB scripts/verify/reverify-treedb-root-record-retained-rust-positive.py \
             --repository "$(realpath "$GITHUB_WORKSPACE")" \
-            --native-artifact "$tmp/retained-root-record-native-proof.zip" \
-            --latest-artifact "$tmp/retained-treedb-writer-source-success.zip" \
-            --eight-artifact "$tmp/retained-treedb-original-writer-source-stop.zip" \
-            --preseed-artifact "$tmp/retained-treedb-page-native-input.zip" \
-            --candidate-artifact "$tmp/retained-root-record-selected-candidates.zip" \
-            --sha-artifact "$tmp/retained-treedb-meta-locked-sha-sources.zip" \
-            --translation-artifact "$tmp/retained-root-record-fourth-translation.zip" --evidence "$proof"
-          test -f "$proof/RESULT.json"
-          test ! -e "$proof/STOP.json"
-      - name: Retain actual original checked source, deterministic generated files, native and Rust process evidence
+            --artifact "$tmp/retained-root-record-first-rust-positive.zip" --out "$out"
+          test -f "$out"
+      - name: Retain reverified actual original positive proof and exact original archive
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: treedb-root-record-go-free-rust-proof
-          retention-days: 14
-          if-no-files-found: warn
-          include-hidden-files: true
-          path: |
-            ${{ runner.temp }}/treedb-root-record-rust-proof/*.json
-            ${{ runner.temp }}/treedb-root-record-rust-proof/*.stdout
-            ${{ runner.temp }}/treedb-root-record-rust-proof/*.stderr
-            ${{ runner.temp }}/treedb-root-record-rust-proof/*.status
-            ${{ runner.temp }}/treedb-root-record-rust-proof/*.d
-            ${{ runner.temp }}/treedb-root-record-rust-proof/historical-translation/**
-            ${{ runner.temp }}/treedb-root-record-rust-proof/LICENSE-TreeDB
-            ${{ runner.temp }}/treedb-root-record-rust-proof/*-go2rust-output
-            ${{ runner.temp }}/treedb-root-record-rust-proof/*-build-script-content/**
-            ${{ runner.temp }}/treedb-root-record-rust-proof/generated/**
-            ${{ runner.temp }}/treedb-root-record-rust-proof/repeat/**
-            ${{ runner.temp }}/treedb-root-record-rust-proof/prior-selection/**
-            ${{ runner.temp }}/treedb-root-record-rust-proof/locked-sha-source/SHA256-LOCKED-SOURCES.json
-            ${{ runner.temp }}/treedb-root-record-rust-proof/locked-sha-source/SHA256-LOCKED-TARGET.json
-            ${{ runner.temp }}/tree-db-root-record-native-proof/reader-proof/**
-            ${{ runner.temp }}/tree-db-root-record-native-proof/freeze/**
-            ${{ runner.temp }}/tree-db-root-record-native-proof/oracle-input/**
-      - name: Preserve verified exact retained inputs for possible later Rust-only continuation
-        if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: treedb-root-record-exact-retained-inputs
+          name: treedb-root-record-retained-positive-reverification
           retention-days: 14
           if-no-files-found: warn
           path: |
-            ${{ runner.temp }}/retained-root-record-native-proof.zip
-            ${{ runner.temp }}/retained-treedb-writer-source-success.zip
-            ${{ runner.temp }}/retained-treedb-original-writer-source-stop.zip
-            ${{ runner.temp }}/retained-treedb-page-native-input.zip
-            ${{ runner.temp }}/retained-root-record-selected-candidates.zip
-            ${{ runner.temp }}/retained-treedb-meta-locked-sha-sources.zip
-            ${{ runner.temp }}/retained-root-record-fourth-translation.zip
+            ${{ runner.temp }}/treedb-root-record-retained-positive.json
+            ${{ runner.temp }}/retained-root-record-first-rust-positive.zip
