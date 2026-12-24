@@ -36,7 +36,7 @@ func typedIRMaintenanceTestProgram(t *testing.T, path, funcFile, function, recor
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkg := &Package{ImportPath: path, Name: checked.Name(), Type: checked, Info: info, Files: asts}
+	pkg := &Package{GoPackage: GoPackage{ImportPath: path, Name: checked.Name()}, Type: checked, Info: info, Files: asts}
 	p := &IRProgram{
 		Compiler: &Compiler{fs: fs}, Packages: []IRPackage{{}, {ID: 1, Path: path, Name: pkg.Name, Source: pkg}},
 		Files: []IRFile{{}}, packageIDs: map[*types.Package]IRPackageID{checked: 1},
