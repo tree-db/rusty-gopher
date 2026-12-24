@@ -82,6 +82,7 @@ type typedIRInterfacePlanner struct {
     nativeStringReaderError typedIRMethodID
     nativeStringReaderMethods map[*types.Selection]*typedIRStringReaderMethod
     stock *preparedTypedIRStock
+    directFamilies *typedIRDirectFamilies
     fmtPieces map[typedIRFmtSite][]typedIRFmtPiece
 }
 

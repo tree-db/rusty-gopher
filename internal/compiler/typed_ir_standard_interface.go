@@ -469,7 +469,7 @@ func (d *typedIRFmtDomain) value(v IRValueID)error{
     case IRCall:
         plan,err:=d.q.standardInterfaceCall(op.Symbol);if err!=nil{return err}
         if plan!=nil&&plan.kind==typedIRStdErrorNew{return d.nativeErrorFmt()}
-        return fmt.Errorf("native fmt returned dynamic value has no formatter-family proof")
+        return d.directReturnedValue(op,v)
     case IRLoad:
         if len(op.Places)!=1{return fmt.Errorf("malformed native fmt load")}
         id:=op.Places[0]
