@@ -1,0 +1,77 @@
+name: Typed-IR batch function diagnostics
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-batch-function-diagnostics.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/qualify-typed-ir-batch-function-diagnostics.py'
+      - 'scripts/verify/qualify-typed-ir-manual-regeneration.py'
+      - 'scripts/verify/capture-treedb-page-native-baseline.py'
+      - 'testdata/typed_ir/manual_batch_failures_fixture/**'
+      - 'testdata/typed_ir/manual_batch_global_initializer_fixture/**'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-batch-function-diagnostics-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  diagnostics:
+    name: Optional / ordinary typed-IR batch function diagnostics
+    if: ${{ github.head_ref == 'generic/typed-ir-batch-function-diagnostics' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Authenticate ordinary diagnostic source and build actual CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' 'a13460ef535e8ffb27e010806a57bcfb531b37768b2be25add9a48e839a364c8' scripts/verify/qualify-typed-ir-batch-function-diagnostics.py \
+            'c7b2cac4c90036f6fa4ea9e747549f2cec683d10e52f57ed27acffa7715dca21' scripts/verify/qualify-typed-ir-manual-regeneration.py \
+            '9055b1fe33318a1a13c77983fb6ba42a3d21cd2f327b66350f5c8b19f436b42b' scripts/verify/capture-treedb-page-native-baseline.py | sha256sum --strict --check
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$RUNNER_TEMP/batch-diagnostics-compiler" .
+      - name: Qualify actual batch body and global initializer diagnostics without partial output
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          proof="$tmp/typed-ir-batch-diagnostics-proof"
+          python3 -IB scripts/verify/qualify-typed-ir-batch-function-diagnostics.py \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" \
+            --compiler "$tmp/batch-diagnostics-compiler" --out "$proof"
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+      - name: Retain actual original source, compiler, and exact diagnostic reports
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-batch-function-diagnostics-proof
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/batch-diagnostics-compiler
+            ${{ runner.temp }}/typed-ir-batch-diagnostics-proof/*.json
+            ${{ runner.temp }}/typed-ir-batch-diagnostics-proof/*.stdout
+            ${{ runner.temp }}/typed-ir-batch-diagnostics-proof/*.stderr
+            ${{ runner.temp }}/typed-ir-batch-diagnostics-proof/consumer/**
+            ${{ runner.temp }}/typed-ir-batch-diagnostics-proof/global-consumer/**

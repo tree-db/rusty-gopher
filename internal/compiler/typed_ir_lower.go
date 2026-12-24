@@ -15,6 +15,7 @@ type irLowerFailure struct{
     pos token.Pos
     source token.Position
     reason string
+    span IRSpan // exact physical AST node for diagnostic inventory; not a new admission
 }
 func (e irLowerFailure) Error() string {return fmt.Sprintf("%s: typed IR: %s",e.source,e.reason)}
 
@@ -58,63 +59,72 @@ func lowerIRFunctions(p *IRProgram,b *typedIRInstanceBindings)(err error){
     }()
     if p==nil||p.Compiler==nil{return fmt.Errorf("typed IR requires checked source")}
     for _,f:=range p.Functions{
-        if f==nil||f.Entry==0||int(f.Entry)>=len(f.Blocks){return fmt.Errorf("invalid IR function shell")}
-        if len(f.Blocks)!=2||len(f.Values)!=1||len(f.Places)!=1||f.Blocks[f.Entry].Term.Kind!=IRTermInvalid||len(f.Blocks[f.Entry].Instrs)!=0{
-            if b==nil{return fmt.Errorf("already lowered IR function")}
-            for i:=1;i<len(f.Blocks);i++{if f.Blocks[i].Term.Kind==IRTermInvalid{return fmt.Errorf("partially lowered concrete IR function")}}
-            continue
-        }
-        source:=p.SourcePackage(f.Package)
-        if source==nil||source.Info==nil{return fmt.Errorf("typed IR function lacks checked source")}
-        var sig *types.Signature
-        var origin ast.Node
-        var callback *typedIRClosure
-        body:=f.Body
-        if b!=nil{
-            inst:=b.Graph.Instance(f.Instance)
-            if inst==nil||inst.External||inst.Package!=source{return fmt.Errorf("concrete shell lost checked instance")}
-            if f.Closure!=0{
-                c:=b.Graph.Closure(f.Closure)
-                if c==nil||c.Instance!=f.Instance||c.Package!=source||f.InitOwner||
-                    (c.Literal==nil)==(c.Range==nil){return fmt.Errorf("invalid checked closure shell")}
-                if c.Range!=nil{
-                    if body!=nil&&body!=c.Range.Body{return fmt.Errorf("different checked range body")}
-                    callback=c;origin,body,sig=c.Range,c.Range.Body,c.Signature
-                }else{
-                    if body!=nil&&body!=c.Literal.Body{return fmt.Errorf("different checked literal body")}
-                    origin,body,sig=c.Literal,c.Literal.Body,c.Signature
-                }
-            }else if inst.InitOwner{
-                if !f.InitOwner||f.Decl!=nil||body!=nil||len(source.Info.InitOrder)==0{return fmt.Errorf("invalid checked initializer shell")}
-                sig,_=p.Types[f.Signature].Go.(*types.Signature)
-            }else{
-                if f.Decl!=inst.Decl||f.Decl==nil||f.InitOwner||
-                    (body!=nil&&body!=inst.Decl.Body){return fmt.Errorf("invalid checked function instance shell")}
-                origin,body,sig=inst.Decl,inst.Decl.Body,inst.Signature
-            }
-        }else{
-            if f.Decl==nil||f.Closure!=0||f.InitOwner{return fmt.Errorf("ordinary typed IR function lacks source declaration")}
-            obj,_:=p.Symbols[f.Symbol].Object.(*types.Func)
-            if obj==nil{return fmt.Errorf("typed IR function lacks Go binding")}
-            sig,_=obj.Type().(*types.Signature)
-            origin,body=f.Decl,f.Decl.Body
-        }
-        if sig==nil||(!f.InitOwner&&body==nil){return fmt.Errorf("typed IR function lacks checked signature or body")}
-        // Only an explicit checked local manual declaration may replace
-        // its source body. Preserve the real shell and formal ABI; this
-        // is not a fallback after failed ordinary lowering.
-        if f.ManualAdapter!=0{
-            if b==nil||p.manualPlan==nil{return fmt.Errorf("missing actual manual body authority")}
-            if err:=lowerTypedIRManualBody(p,b,f);err!=nil{return err}
-            continue
-        }
-        l:=&irASTLower{p:source,program:p,binding:b,fn:f,sig:sig,cur:f.Entry,local:make(map[IRSymbolID]bool),
-            valueTypes:make(map[IRValueID]types.Type),placeTypes:make(map[IRPlaceID]types.Type),
-            labels:make(map[*types.Label]IRBlockID)}
-        if f.InitOwner{l.packageInitializer()
-        }else if callback!=nil{l.rangeBody(callback)
-        }else{l.body(origin,body)}
+        if err:=lowerIRFunction(p,b,f);err!=nil{return err}
     }
+    return nil
+}
+
+// A single actual checked shell follows the same ordinary CFG lowering
+// as the whole program. The diagnostic caller may run this only in a
+// disposable independent graph; the default caller preserves its
+// existing first-failure and already-lowered-body semantics.
+func lowerIRFunction(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction)error{
+    if f==nil||f.Entry==0||int(f.Entry)>=len(f.Blocks){return fmt.Errorf("invalid IR function shell")}
+    if len(f.Blocks)!=2||len(f.Values)!=1||len(f.Places)!=1||f.Blocks[f.Entry].Term.Kind!=IRTermInvalid||len(f.Blocks[f.Entry].Instrs)!=0{
+        if b==nil{return fmt.Errorf("already lowered IR function")}
+        for i:=1;i<len(f.Blocks);i++{if f.Blocks[i].Term.Kind==IRTermInvalid{return fmt.Errorf("partially lowered concrete IR function")}}
+        return nil
+    }
+    source:=p.SourcePackage(f.Package)
+    if source==nil||source.Info==nil{return fmt.Errorf("typed IR function lacks checked source")}
+    var sig *types.Signature
+    var origin ast.Node
+    var callback *typedIRClosure
+    body:=f.Body
+    if b!=nil{
+        inst:=b.Graph.Instance(f.Instance)
+        if inst==nil||inst.External||inst.Package!=source{return fmt.Errorf("concrete shell lost checked instance")}
+        if f.Closure!=0{
+            c:=b.Graph.Closure(f.Closure)
+            if c==nil||c.Instance!=f.Instance||c.Package!=source||f.InitOwner||
+                (c.Literal==nil)==(c.Range==nil){return fmt.Errorf("invalid checked closure shell")}
+            if c.Range!=nil{
+                if body!=nil&&body!=c.Range.Body{return fmt.Errorf("different checked range body")}
+                callback=c;origin,body,sig=c.Range,c.Range.Body,c.Signature
+            }else{
+                if body!=nil&&body!=c.Literal.Body{return fmt.Errorf("different checked literal body")}
+                origin,body,sig=c.Literal,c.Literal.Body,c.Signature
+            }
+        }else if inst.InitOwner{
+            if !f.InitOwner||f.Decl!=nil||body!=nil||len(source.Info.InitOrder)==0{return fmt.Errorf("invalid checked initializer shell")}
+            sig,_=p.Types[f.Signature].Go.(*types.Signature)
+        }else{
+            if f.Decl!=inst.Decl||f.Decl==nil||f.InitOwner||
+                (body!=nil&&body!=inst.Decl.Body){return fmt.Errorf("invalid checked function instance shell")}
+            origin,body,sig=inst.Decl,inst.Decl.Body,inst.Signature
+        }
+    }else{
+        if f.Decl==nil||f.Closure!=0||f.InitOwner{return fmt.Errorf("ordinary typed IR function lacks source declaration")}
+        obj,_:=p.Symbols[f.Symbol].Object.(*types.Func)
+        if obj==nil{return fmt.Errorf("typed IR function lacks Go binding")}
+        sig,_=obj.Type().(*types.Signature)
+        origin,body=f.Decl,f.Decl.Body
+    }
+    if sig==nil||(!f.InitOwner&&body==nil){return fmt.Errorf("typed IR function lacks checked signature or body")}
+    // Only an explicit checked local manual declaration may replace
+    // its source body. Preserve the real shell and formal ABI; this
+    // is not a fallback after failed ordinary lowering.
+    if f.ManualAdapter!=0{
+        if b==nil||p.manualPlan==nil{return fmt.Errorf("missing actual manual body authority")}
+        if err:=lowerTypedIRManualBody(p,b,f);err!=nil{return err}
+        return nil
+    }
+    l:=&irASTLower{p:source,program:p,binding:b,fn:f,sig:sig,cur:f.Entry,local:make(map[IRSymbolID]bool),
+        valueTypes:make(map[IRValueID]types.Type),placeTypes:make(map[IRPlaceID]types.Type),
+        labels:make(map[*types.Label]IRBlockID)}
+    if f.InitOwner{l.packageInitializer()
+    }else if callback!=nil{l.rangeBody(callback)
+    }else{l.body(origin,body)}
     return nil
 }
 
@@ -213,7 +223,7 @@ func(l *irASTLower) span(n ast.Node)IRSpan{
 
 func(l *irASTLower) bad(n ast.Node,reason string){
     pos:=token.NoPos;if n!=nil{pos=n.Pos()}
-    panic(irLowerFailure{pos,l.program.Compiler.fs.PositionFor(pos,false),reason})
+    panic(irLowerFailure{pos:pos,source:l.program.Compiler.fs.PositionFor(pos,false),reason:reason,span:l.program.SpanNode(n)})
 }
 func(l *irASTLower) actual(t types.Type,n ast.Node)types.Type{
     if t==nil||l.binding==nil{return t}
