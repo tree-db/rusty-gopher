@@ -549,6 +549,14 @@ func runTypedIRWithDependencyCapsules(src,selector,out,mode,appendProfile,tests,
 }
 
 func runTypedIRWithMaintenance(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,manualOptions ...string)int{
+	return runTypedIRWithMaintenanceAndDiagnostics(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest,maintenance,typedIRDiagnosticOptions{},manualOptions...)
+}
+
+func runTypedIRWithMaintenanceAndDiagnostics(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,diagnostics typedIRDiagnosticOptions,manualOptions ...string)int{
+	if diagnostics.Path!=""&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenance.Enabled){fail("typed-ir-diagnostics","unsupported diagnostic command profile")}
+	diagnosticTxn,diagnosticErr:=prepareTypedIRDiagnostics(src,out,diagnostics)
+	if diagnosticErr!=nil{fail("typed-ir-diagnostics",diagnosticErr.Error())}
+	if diagnosticTxn!=nil{out=diagnosticTxn.out;defer diagnosticTxn.finishFailure()}
 	switch mode{case "none","fmt","check","fix":default:fail("typed-ir","expected postprocess none, fmt, check, or fix")}
 	if maintenance.Enabled&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""){
 		fail("typed-ir-manual-maintenance","maintenance requires an ordinary typed-ir command, --tests omit, --postprocess none, no external/manual capsule or append profile")
@@ -569,6 +577,7 @@ func runTypedIRWithMaintenance(src,selector,out,mode,appendProfile,tests,externa
 	if maintenance.Enabled{maintenanceModules=&typedIRMaintenanceModuleSnapshot{}}
 	program,err:=loadTypedIRWithMaintenanceIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules)
 	if err!=nil{fail("typed-ir-source",err.Error())}
+	if diagnosticTxn!=nil{diagnosticTxn.program=program;diagnosticTxn.stage="manual"}
 	maintenanceTxn,err:=prepareTypedIRManualMaintenance(program,maintenance,out,maintenanceModules)
 	if err!=nil{fail("typed-ir-manual-maintenance",err.Error())}
 	if len(manualOptions)>1{fail("typed-ir-manual","expected one explicit manual adapter manifest")}
@@ -577,6 +586,13 @@ func runTypedIRWithMaintenance(src,selector,out,mode,appendProfile,tests,externa
 		if err=prepareTypedIRManualInput(program,manualOptions[0]);err!=nil{fail("typed-ir-manual",err.Error())}
 	}
 	if err=maintenanceTxn.attach();err!=nil{fail("typed-ir-manual-maintenance",err.Error())}
+	if diagnosticTxn!=nil{
+		if program.manualPlan!=nil{
+			m,err:=typedIRManualDecode(program.manualPlan.manifest)
+			if err!=nil||m.Schema!="go2rust-manual-adapters/v1"||len(m.Initializers)!=0||len(m.Omissions)!=0{fail("typed-ir-diagnostics","diagnostic profile supports only explicit local v1 body adapters")}
+		}
+		diagnosticTxn.manualReady=true;diagnosticTxn.stage="graph"
+	}
 	// The source-only pending shape allowed no import/startup authority.
 	// Before building the ordinary graph require the actual checked v3
 	// manifest and the same sole-local initialized dependency scope.
@@ -599,9 +615,12 @@ func runTypedIRWithMaintenance(src,selector,out,mode,appendProfile,tests,externa
 	for _,test:=range program.TestRoots{roots=append(roots,typedIRRoot{Func:test.Object})}
 	bindings,err:=prepareTypedIRReachableFunctions(program,roots...)
 	if err!=nil{typedIRReport(program,err)}
+	if diagnosticTxn!=nil{diagnosticTxn.graphReady(bindings)}
 	var interfaces *typedIRInterfacePlanner
 	for{
+		if diagnosticTxn!=nil{diagnosticTxn.stage="lower"}
 		if err=lowerTypedIRInstances(program,bindings);err!=nil{typedIRReport(program,err)}
+		if diagnosticTxn!=nil{diagnosticTxn.stage="interface"}
 		// Discover actual local interface-call method bodies before
 		// proving a value-family-dependent native sink. This provisional
 		// inventory is not a prepared stock or emission transaction.
@@ -612,6 +631,7 @@ func runTypedIRWithMaintenance(src,selector,out,mode,appendProfile,tests,externa
 		beforeLocalInstances,beforeLocalClosures:=len(bindings.Graph.instances),len(bindings.Graph.closures)
 		beforeLocalExpanded:=bindings.Graph.expanded
 		if beforeLocalExpanded!=beforeLocalInstances{typedIRReport(program,fmt.Errorf("incomplete actual interface demand graph"))}
+		if diagnosticTxn!=nil{diagnosticTxn.stage="graph";diagnosticTxn.graphPending()}
 		if err=bindings.Graph.AddRoots(localRoots);err!=nil{typedIRReport(program,err)}
 		localInstances,localClosures:=len(bindings.Graph.instances),len(bindings.Graph.closures)
 		if localInstances<beforeLocalInstances||localClosures<beforeLocalClosures||
@@ -620,10 +640,13 @@ func runTypedIRWithMaintenance(src,selector,out,mode,appendProfile,tests,externa
 		}
 		if localInstances!=beforeLocalInstances||localClosures!=beforeLocalClosures{
 			if err=bindings.AddConcreteBodies();err!=nil{typedIRReport(program,err)}
+			if diagnosticTxn!=nil{diagnosticTxn.graphReady(bindings)}
 			continue // never finish an inventory for a stale body set
 		}
+		if diagnosticTxn!=nil{diagnosticTxn.graphReady(bindings);diagnosticTxn.stage="interface"}
 		interfaces,err=inventory.finish()
 		if err!=nil{typedIRReport(program,err)}
+		if diagnosticTxn!=nil{diagnosticTxn.stage="stock"}
 		if _,err=prepareTypedIRStock(interfaces,bindings);err!=nil{typedIRReport(program,err)}
 		if len(program.TestRoots)!=0{
 			// The actual opaque testing provider shares D's typed scalar
@@ -636,8 +659,10 @@ func runTypedIRWithMaintenance(src,selector,out,mode,appendProfile,tests,externa
 		roots,err:=interfaces.dynamicMethodRoots()
 		if err!=nil{typedIRReport(program,err)}
 		beforeInstances,beforeClosures:=len(bindings.Graph.Instances()),len(bindings.Graph.Closures())
+		if diagnosticTxn!=nil{diagnosticTxn.stage="graph";diagnosticTxn.graphPending()}
 		if err=bindings.Graph.AddRoots(roots);err!=nil{typedIRReport(program,err)}
 		if err=bindings.AddConcreteBodies();err!=nil{typedIRReport(program,err)}
+		if diagnosticTxn!=nil{diagnosticTxn.graphReady(bindings);diagnosticTxn.stage="interface"}
 		if len(bindings.Graph.Instances())==beforeInstances&&len(bindings.Graph.Closures())==beforeClosures{
 			if err=interfaces.bindDynamicMethods(bindings);err!=nil{typedIRReport(program,err)}
 			break
@@ -651,8 +676,10 @@ func runTypedIRWithMaintenance(src,selector,out,mode,appendProfile,tests,externa
 		// and command-mode testing are not part of this route.
 		if err=prepareTypedIRTestingShort(interfaces,bindings,typedIRTestingDefaultFlags);err!=nil{typedIRReport(program,err)}
 	}
+	if diagnosticTxn!=nil{diagnosticTxn.stage="providers"}
 	if err=program.prepareExternalManualProgram(bindings);err!=nil{typedIRReport(program,err)}
 	if err=program.prepareDependencyCapsuleOperations(bindings,interfaces);err!=nil{typedIRReport(program,err)}
+	if diagnosticTxn!=nil{diagnosticTxn.stage="verify"}
 	if err=verifyTypedIR(program);err!=nil{typedIRReport(program,err)}
 	// Only the completed actual graph may discharge explicit v3 source
 	// dispositions. Never use this proof to omit a newly reached body.
@@ -661,7 +688,9 @@ func runTypedIRWithMaintenance(src,selector,out,mode,appendProfile,tests,externa
 		if err!=nil{typedIRReport(program,err)}
 	}
 	if err=program.finishDependencyCapsuleProgram(bindings,interfaces);err!=nil{typedIRReport(program,err)}
+	if diagnosticTxn!=nil{diagnosticTxn.stage="emit"}
 	if err=emitTypedIR(program,interfaces);err!=nil{typedIRReport(program,err)}
+	if diagnosticTxn!=nil{diagnosticTxn.stage="custody"}
 	if heapReceipt!=nil{program.Compiler.files["go2rust-append-profile.json"]=heapReceipt}
 	if len(program.TestRoots)!=0{
 		actual,err:=typedIRTestingProfile(program.TestingGoVersion,program.TestingGoRoot);if err!=nil{fail("typed-ir-testing-profile",err.Error())}
@@ -675,6 +704,10 @@ func runTypedIRWithMaintenance(src,selector,out,mode,appendProfile,tests,externa
 	if err=program.verifyDependencyCapsuleProgram();err!=nil{fail("typed-ir-dependency-capsule",err.Error())}
 	maintenanceReport,changes,err:=maintenanceTxn.finish(bindings)
 	if err!=nil{fail("typed-ir-manual-maintenance",err.Error())}
+	if diagnosticTxn!=nil{
+		diagnosticTxn.stage="publication"
+		if err=diagnosticTxn.ensureOutput();err!=nil{fail("typed-ir-publication",err.Error())}
+	}
 	if err=program.Compiler.publishFiles(out,mode);err!=nil{fail("typed-ir-publication",err.Error())}
 	fmt.Printf("typed-ir: generated %d Go source counterparts\n",len(program.Files)-1)
 	typedIRPrintManualMaintenance(maintenanceReport,changes)

@@ -288,11 +288,14 @@ func typedIRManualRustBytes(root, relative string) (string, []byte, error) {
 // remains present and must already have passed the same Go checker.
 // The manifest provides a location and digest, never an asserted
 // signature used instead of the actual Go function/type objects.
+func typedIRManualProgramProfile(p *IRProgram) bool {
+	return p != nil && p.Compiler != nil && p.GoSizes != nil && len(p.Files) >= 2 &&
+		len(p.Packages) >= 2 && p.StockProfile != nil && p.StockProfile.GoOS == "linux" &&
+		p.StockProfile.GoArch == "amd64" && p.StockProfile.GoVersion == "go1.26.3" &&
+		p.IntBits == 64
+}
 func prepareTypedIRManualPlan(p *IRProgram, adapterRoot string, raw []byte) (*typedIRManualPlan, error) {
-	if p == nil || p.Compiler == nil || p.GoSizes == nil || len(p.Files) < 2 ||
-		len(p.Packages) < 2 || p.StockProfile == nil || p.StockProfile.GoOS != "linux" ||
-		p.StockProfile.GoArch != "amd64" || p.StockProfile.GoVersion != "go1.26.3" ||
-		p.IntBits != 64 || adapterRoot == "" {
+	if !typedIRManualProgramProfile(p) || adapterRoot == "" {
 		return nil, fmt.Errorf("missing actual typed program/manual adapter root")
 	}
 	root, err := filepath.Abs(adapterRoot)
