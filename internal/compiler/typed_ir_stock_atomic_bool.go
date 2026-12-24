@@ -67,7 +67,7 @@ func (q *typedIRAtomicUint64Provider) checkBoolRef(f *IRFunction, i IRInstr) (*t
 	if o == nil || !o.methodCandidate(fn) || fn.Origin() != fn ||
 		i.Op != IRMethodRef || i.Instance == 0 || i.Callee != 0 || i.Closure != 0 ||
 		i.Receiver != IRReceiverPointer || i.Spread || i.Ellipsis ||
-		len(i.Places) != 0 || len(i.FieldPath) != 0 ||
+		len(i.Places) != 0 ||
 		len(i.Inputs) != 1 || len(i.Results) != 1 ||
 		i.Type == 0 || int(i.Type) >= len(q.program.Types) {
 		return nil, irUnsupported(i.Span, "typed sequential atomic: expected sampled canonical Bool pointer method")
@@ -102,6 +102,9 @@ func (q *typedIRAtomicUint64Provider) checkBoolRef(f *IRFunction, i IRInstr) (*t
 	resultType, err := irInterfaceValueType(q.program, f, i.Results[0])
 	if err != nil || !typedIRStockBoundSignatureMatches(resultType, p.sig) {
 		return nil, irUnsupported(i.Span, "typed sequential atomic: different retained Bool callable type")
+	}
+	if err := q.checkPromotedSampledRef(f, i, fn, o.ptr, p.sig); err != nil {
+		return nil, err
 	}
 	return p, nil
 }

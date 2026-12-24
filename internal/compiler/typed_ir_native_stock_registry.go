@@ -110,7 +110,7 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
         bitsProfile,err=authenticateTypedIRBitsSource(profile.GoVersion,profile.GoRoot,metadata)
         if err!=nil{return nil,err}
     }
-    s.atomics,err=prepareTypedIRAtomicUint64Provider(p,profile);if err!=nil{return nil,err}
+    s.atomics,err=prepareTypedIRAtomicUint64Provider(p,profile,b);if err!=nil{return nil,err}
     s.bits,err=prepareTypedIRBitsProvider(p,bitsProfile);if err!=nil{return nil,err}
     if directBytes{
         bytesProfile,err=authenticateTypedIRBytesSource(profile);if err!=nil{return nil,err}
