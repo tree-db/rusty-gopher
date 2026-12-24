@@ -30,6 +30,57 @@ pub struct FormatKeys {
     pub formatter: MethodKey,
 }
 
+// The stock single-%w fmt.Errorf result is the distinct private
+// pointer type *fmt.wrapError. Keep its rendered message, its actual
+// sampled cause interface, and fresh pointer identity. Copying the
+// returned interface shares that owner, while two calls are unequal.
+const FMT_WRAP_ERROR: TypeInfo = TypeInfo {
+    key: TypeKey::NATIVE_FMT_WRAP_ERROR,
+    name: "*fmt.wrapError",
+    comparable: true,
+};
+struct WrappedError {
+    message: Vec<u8>,
+    cause: InterfaceValue,
+}
+pub fn formatted_error(
+    args: &[InterfaceValue],
+    pieces: &[crate::go_fmt_scalar::Piece],
+    keys: FormatKeys,
+    unwrap_method: MethodKey,
+    wrapped: Option<usize>,
+) -> Result<InterfaceValue,crate::go_fmt_scalar::ScalarFormatFault> {
+    // Preserve the existing actual formatter invocation order. Only
+    // after rendering does the stock wrapper retain the sampled cause.
+    let message=crate::go_fmt_scalar::render(args,pieces,keys)?;
+    let Some(index)=wrapped else {
+        return Ok(new_text_error(message,keys.error));
+    };
+    let cause=args.get(index).ok_or(crate::go_fmt_scalar::ScalarFormatFault::MissingArgument)?.clone();
+    // The checked valid single-wrap domain already proves this actual
+    // nonnil error interface. A typed nil payload remains a real box.
+    if !cause.implements(&[keys.error]){
+        return Err(crate::go_fmt_scalar::ScalarFormatFault::Unsupported);
+    }
+    Ok(BoxBuilder::new(FMT_WRAP_ERROR,Rc::new(WrappedError{message,cause}),&[keys.error,unwrap_method])
+        .method(keys.error,|owner:&Rc<WrappedError>,()|owner.message.clone())
+        .method(unwrap_method,|owner:&Rc<WrappedError>,()|owner.cause.clone())
+        .comparable(|a,b|Ok::<bool,EqualityFault>(Rc::ptr_eq(a,b)))
+        .key_validator(|_|Ok::<(),EqualityFault>(()))
+        .finish())
+}
+
+// errors.Unwrap only checks the actual structural Unwrap() error
+// method. No method or true nil interface yields genuine nil. This is
+// not errors.Is, multiwrap traversal, or a text-based cause heuristic.
+pub fn unwrap_error(error:InterfaceValue,unwrap_method:MethodKey)->InterfaceValue{
+    match error.assert_interface(&[unwrap_method]){
+        None=>InterfaceValue::nil(),
+        Some(actual)=>actual.bind_method::<(),InterfaceValue>(unwrap_method)
+            .expect("Go errors.Unwrap method dispatch").call(()),
+    }
+}
+
 pub fn print_bytes(args: &[InterfaceValue], newline: bool, keys: FormatKeys) -> Result<Vec<u8>,FormatFault> {
     let mut bytes=Vec::new();
     let mut previous_string=false;

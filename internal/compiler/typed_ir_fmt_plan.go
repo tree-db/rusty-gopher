@@ -4,6 +4,7 @@ import (
     "fmt"
     "go/constant"
     "go/types"
+    "strconv"
     "strings"
 )
 
@@ -35,6 +36,9 @@ type typedIRFmtSite struct{
     symbol IRSymbolID
 }
 func parseTypedIRFmt(s string,argc int)([]typedIRFmtPiece,error){
+    return parseTypedIRFmtMode(s,argc,false)
+}
+func parseTypedIRFmtMode(s string,argc int,wrap bool)([]typedIRFmtPiece,error){
     var pieces []typedIRFmtPiece
     arg:=0;reordered:=false
     addText:=func(text string){
@@ -101,10 +105,12 @@ func parseTypedIRFmt(s string,argc int)([]typedIRFmtPiece,error){
         }
         if i>=len(s){return nil,fmt.Errorf("typed fmt incomplete directive")}
         spec.verb=s[i];i++
-        if !strings.ContainsRune("vTtbdoxXOcqUsfFeEgG",rune(spec.verb)){
+        if !strings.ContainsRune("vTtbdoxXOcqUsfFeEgG",rune(spec.verb))&&!(wrap&&spec.verb=='w'){
             return nil,fmt.Errorf("typed fmt directive %%%c is not yet implemented",spec.verb)
         }
-        if spec.verb=='v'&&spec.flags&irFmtSharp!=0{return nil,fmt.Errorf("typed fmt Go-syntax %%#v is not yet implemented")}
+        if spec.verb=='v'&&spec.flags&irFmtSharp!=0&&!typedIRFmtGoSyntaxSpec(&spec){
+            return nil,fmt.Errorf("typed fmt Go-syntax requires the ordinary %%#v directive")
+        }
         if arg>=argc{return nil,fmt.Errorf("typed fmt missing dynamic argument")}
         pieces=append(pieces,typedIRFmtPiece{index:arg,spec:spec})
         arg++
@@ -179,12 +185,26 @@ func typedIRFmtTypeSpelling(t types.Type)(string,bool){
     case *types.Map:
         key,ok:=typedIRFmtTypeSpelling(a.Key());if !ok{return "",false}
         elem,ok:=typedIRFmtTypeSpelling(a.Elem());if ok{return "map["+key+"]"+elem,true}
+    case *types.Struct:
+        // The pinned Go compiler's fmtTypeIDName spelling suppresses
+        // embedded field names, keeps nonembedded names unqualified,
+        // quotes actual tags and recursively collapses byte/rune aliases.
+        var fields []string
+        for j:=0;j<a.NumFields();j++{
+            f:=a.Field(j)
+            typ,ok:=typedIRFmtTypeSpelling(f.Type());if !ok{return "",false}
+            if !f.Embedded(){typ=f.Name()+" "+typ}
+            if tag:=a.Tag(j);tag!=""{typ+=" "+strconv.Quote(tag)}
+            fields=append(fields,typ)
+        }
+        if len(fields)==0{return "struct {}",true}
+        return "struct { "+strings.Join(fields,"; ")+" }",true
     }
     return "",false
 }
 
 func (d *typedIRFmtDomain) nativeErrorFmt()error{
-    if !d.textFmtSupported(){return fmt.Errorf("typed fmt directive for dynamic stock error is not yet implemented")}
+    if typedIRFmtGoSyntaxSpec(d.spec)||!d.textFmtSupported(){return fmt.Errorf("typed fmt directive for dynamic stock error is not yet implemented")}
     return nil
 }
 func (d *typedIRFmtDomain) concreteFormatted(t types.Type,origin IRValueID)error{
@@ -212,6 +232,16 @@ func (d *typedIRFmtDomain) concreteFormattedWithPointerOrigin(t types.Type,origi
     if methods[d.plan.formatter]{
         return fmt.Errorf("typed-ir native fmt custom Formatter of %s is not yet implemented",t)
     }
+    if typedIRFmtGoSyntaxSpec(d.spec){
+        // Go syntax suppresses ordinary Error/Stringer and may instead
+        // invoke GoStringer. No unknown GoStringer/custom callback is
+        // authorized by the static syntax renderer.
+        if typedIRFmtSyntaxSpecialMethod(actual.Go){
+            return fmt.Errorf("typed-ir native fmt Go-syntax callback of %s is not yet implemented",t)
+        }
+        if typedIRFmtDefaultScalar(actual.Go)||typedIRFmtSyntaxAggregateSupported(actual.Go){return nil}
+        return fmt.Errorf("typed-ir native fmt Go-syntax of %s is not yet implemented",t)
+    }
     if d.methodTextFmt()&&(methods[d.plan.errorMethod]||methods[d.plan.stringer]){
         // Preserve the same current generic Go fmt nil-pointer receiver boundary.
         if _,pointer:=actual.Go.Underlying().(*types.Pointer);pointer&&!nonNil&&
@@ -234,5 +264,6 @@ func (d *typedIRFmtDomain) concreteFormattedWithPointerOrigin(t types.Type,origi
         }
     }
     if typedIRFmtOrdinaryAggregateSpec(d.spec)&&typedIRFmtOrdinaryAggregateSupported(actual.Go){return nil}
+    if typedIRFmtByteAggregateSpec(d.spec,actual.Go){return nil}
     return fmt.Errorf("typed-ir native fmt directive for dynamic %s is not yet implemented",t)
 }

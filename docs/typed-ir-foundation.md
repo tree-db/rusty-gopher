@@ -81,16 +81,32 @@ Printf/Sprintf directives use raw Go bytes and the shared float formatter.
 Ordinary default formatting and unadorned `%v`/`%+v` also cover checked
 records, arrays, slices and maps with recursively supported static data.
 Maps use the actual typed scalar-key ordering for formatting, independently
-of Go range order. Dynamic aggregate children, recursively referenced data,
+of Go range order. Checked ordinary static data also supports plain `%#v`
+with actual Go declared-type syntax, nil/empty distinction and the limited
+method-free syntax domain. Covered byte slices and arrays use their visible
+actual bytes for the admitted plain string, quote, hex and decimal formats.
+Unproved custom GoStringer/Formatter, dynamic recursive children and
+reflection-sensitive types remain outside this domain. Dynamic aggregate children, recursively referenced data,
 unsupported key ordering and nested user formatting methods still refuse.
 Dynamic formats, arbitrary Formatter methods and retained Printf count/error
-results are still explicit limitations. An implicit
+results are still explicit limitations. A selected constant-format canonical
+`fmt.Errorf` may construct a fresh ordinary error or a fresh single wrapped
+error retaining the actual proved sampled cause. `errors.Unwrap` performs
+the checked structural single-result method dispatch, including ordinary
+absence and canonical error identities; arbitrary multi-wrap, malformed
+wrap directives and broader error traversal are not admitted. An implicit
 Error or String method must be a proved total direct callback: a checked
 constant string return or the exact underlying-string receiver conversion
 with actual receiver custody. Promoted methods and callbacks that would
 require Go fmt's panic recovery remain unsupported. A direct ordinary
 concrete call can now contribute its checked normal interface-result family
-by actual result ordinal and sampled formal inputs. Only proved private
+by actual result ordinal and sampled formal inputs. A separately proved
+immediate callable result edge may likewise use the actual uniquely
+dominating ordinary function reference, bound method or literal construction
+and exact bound local target. Only identity/no-path concrete receiver values are admitted;
+normal formal operands substitute while hidden receiver/capture state
+remains unknown. Stored or unknown callable, dynamic dispatch and
+constraint/receiver adaptation are not admitted by this proof. Only proved private
 nonescaping symbol flow, ordinary boxes and the existing admitted native
 error families participate. Bounded private local record-field flow also
 tracks actual checked field ordinal paths, record snapshots and proved

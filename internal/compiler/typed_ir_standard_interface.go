@@ -25,10 +25,12 @@ const (
     typedIRStdIOCopy
     typedIRStdIOReadAtLeast
     typedIRStdIOReadFull
+    typedIRStdErrorf
+    typedIRStdErrorUnwrap
 )
 type typedIRStdCallPlan struct{
     kind typedIRStdCallKind
-    errorMethod,stringer,formatter typedIRMethodID
+    errorMethod,stringer,formatter,unwrapMethod typedIRMethodID
     read,write,writeTo,readFrom typedIRMethodID
 }
 
@@ -145,25 +147,41 @@ func (q *typedIRInterfacePlanner) standardInterfaceCall(id IRSymbolID)(*typedIRS
     p:=&typedIRStdCallPlan{}
     switch pkg.Path(){
     case "errors":
-        if fn.Name()!="New"{return nil,nil}
-        if !irStdSignature(sig,false,[]types.Type{types.Typ[types.String]},[]types.Type{errType}){
-            return nil,fmt.Errorf("unexpected canonical errors.New signature")
+        switch fn.Name(){
+        case "New":
+            if !irStdSignature(sig,false,[]types.Type{types.Typ[types.String]},[]types.Type{errType}){
+                return nil,fmt.Errorf("unexpected canonical errors.New signature")
+            }
+            p.kind=typedIRStdErrorNew
+        case "Unwrap":
+            if !irStdSignature(sig,false,[]types.Type{errType},[]types.Type{errType}){
+                return nil,fmt.Errorf("unexpected canonical errors.Unwrap signature")
+            }
+            p.kind=typedIRStdErrorUnwrap
+            key,err:=q.nativeSingleErrorUnwrapMethod();if err!=nil{return nil,err}
+            p.unwrapMethod=key
+        default:return nil,nil
         }
-        p.kind=typedIRStdErrorNew
     case "fmt":
         switch fn.Name(){
         case "Print":p.kind=typedIRStdPrint
         case "Println":p.kind=typedIRStdPrintln
         case "Printf":p.kind=typedIRStdPrintf
         case "Sprintf":p.kind=typedIRStdSprintf
+        case "Errorf":p.kind=typedIRStdErrorf
         default:return nil,nil
         }
         params:=[]types.Type{types.NewSlice(types.Universe.Lookup("any").Type())}
         results:=[]types.Type{intType,errType}
-        if p.kind==typedIRStdPrintf||p.kind==typedIRStdSprintf{
+        if p.kind==typedIRStdPrintf||p.kind==typedIRStdSprintf||p.kind==typedIRStdErrorf{
             params=append([]types.Type{types.Typ[types.String]},params...)
         }
         if p.kind==typedIRStdSprintf{results=[]types.Type{types.Typ[types.String]}}
+        if p.kind==typedIRStdErrorf{
+            results=[]types.Type{errType}
+            key,err:=q.nativeSingleErrorUnwrapMethod();if err!=nil{return nil,err}
+            p.unwrapMethod=key
+        }
         if !irStdSignature(sig,true,params,results){return nil,fmt.Errorf("unexpected canonical fmt signature")}
         _,key,err:=q.nativeInterfaceMethod(pkg,"Stringer");if err!=nil{return nil,err}
         p.stringer=key
@@ -256,9 +274,11 @@ func (q *typedIRInterfacePlanner) ownsStandardImport(source,dep *types.Package)b
 
 func (q *typedIRInterfacePlanner) demandStandardMethods(p *typedIRStdCallPlan){
     switch p.kind{
-    case typedIRStdPrint,typedIRStdPrintln,typedIRStdPrintf,typedIRStdSprintf:
+    case typedIRStdPrint,typedIRStdPrintln,typedIRStdPrintf,typedIRStdSprintf,typedIRStdErrorf:
         q.demanded[p.errorMethod]=true
         q.demanded[p.stringer]=true
+    case typedIRStdErrorUnwrap:
+        q.demanded[p.unwrapMethod]=true
     case typedIRStdIOCopy:
         q.demanded[p.read]=true
         q.demanded[p.write]=true
@@ -279,6 +299,24 @@ func (e *irRustEmitter) interfaceStandardCall(i IRInstr)(string,bool,error){
     case typedIRStdErrorNew:
         if len(args)!=1||len(i.Results)>1{return "",true,fmt.Errorf("malformed errors.New IR call")}
         call=fmt.Sprintf("crate::go_interface_std::new_text_error(%s,%s)",args[0],irStdMethod(plan.errorMethod))
+    case typedIRStdErrorf,typedIRStdErrorUnwrap:
+        if e.interfaces.stock==nil||!e.interfaces.stock.matches(e.p,e.interfaces)||
+            !e.interfaces.stock.errorWrapping.owns(e.interfaces.stock,e.fn,i){
+            return "",true,fmt.Errorf("missing prepared actual typed error-wrapping operation")
+        }
+        if plan.kind==typedIRStdErrorUnwrap{
+            if len(args)!=1||len(i.Results)>1{return "",true,fmt.Errorf("malformed errors.Unwrap IR call")}
+            call=fmt.Sprintf("crate::go_interface_std::unwrap_error(%s,%s)",args[0],irStdMethod(plan.unwrapMethod))
+        }else{
+            if len(args)!=2||len(i.Results)>1{return "",true,fmt.Errorf("malformed fmt.Errorf IR call")}
+            site:=typedIRFmtSite{fn:e.fn,format:i.Inputs[0],pack:i.Inputs[1],symbol:i.Symbol}
+            pieces,ok:=e.interfaces.fmtPieces[site];wrap,proved:=e.interfaces.errorfWraps[site]
+            if !ok||!proved{return "",true,fmt.Errorf("missing actual fmt.Errorf format/wrap proof")}
+            wrapped:="None"
+            if wrap>=0{wrapped=fmt.Sprintf("Some(%dusize)",wrap)}
+            keys:=fmt.Sprintf("crate::go_interface_std::FormatKeys { error: %s, stringer: %s, formatter: %s }",irStdMethod(plan.errorMethod),irStdMethod(plan.stringer),irStdMethod(plan.formatter))
+            call="crate::go_interface_std::formatted_error(&("+args[1]+").to_vec(),"+typedIRFmtRustPieces(pieces)+","+keys+","+irStdMethod(plan.unwrapMethod)+","+wrapped+").expect(\"checked Go error formatter domain\")"
+        }
     case typedIRStdPrint,typedIRStdPrintln:
         if len(i.Results)!=0{return "",true,fmt.Errorf("typed-ir fmt print return/error transport is not yet implemented")}
         if len(i.Inputs)!=1{return "",true,fmt.Errorf("native fmt print requires the actual packed variadic slice")}
@@ -380,10 +418,12 @@ type typedIRFmtDomain struct {
     spec *typedIRFmtSpec
 }
 func (q *typedIRInterfacePlanner) proveNativeFmtDomain(fn *IRFunction,i IRInstr,plan *typedIRStdCallPlan)error{
-    formatted:=plan.kind==typedIRStdPrintf||plan.kind==typedIRStdSprintf
+    errorf:=plan.kind==typedIRStdErrorf
+    formatted:=plan.kind==typedIRStdPrintf||plan.kind==typedIRStdSprintf||errorf
     if !formatted&&plan.kind!=typedIRStdPrint&&plan.kind!=typedIRStdPrintln{return nil}
     if formatted{
-        if len(i.Inputs)!=2||(plan.kind==typedIRStdPrintf&&len(i.Results)!=0)||(plan.kind==typedIRStdSprintf&&len(i.Results)>1){
+        if len(i.Inputs)!=2||(plan.kind==typedIRStdPrintf&&len(i.Results)!=0)||
+            ((plan.kind==typedIRStdSprintf||errorf)&&len(i.Results)>1){
             return fmt.Errorf("native formatted fmt call has unsupported actual argument/result shape")
         }
     }else if len(i.Inputs)!=1||len(i.Results)!=0{
@@ -459,15 +499,34 @@ func (q *typedIRInterfacePlanner) proveNativeFmtDomain(fn *IRFunction,i IRInstr,
     }
     format,err:=proof.formatLiteral(i.Inputs[0],map[IRValueID]bool{});if err!=nil{return err}
     args,err:=proof.packedValues(i.Inputs[1]);if err!=nil{return err}
-    pieces,err:=parseTypedIRFmt(format,len(args));if err!=nil{return err}
-    for _,piece:=range pieces{
+    pieces,err:=parseTypedIRFmtMode(format,len(args),errorf);if err!=nil{return err}
+    wrapped:=-1
+    for j:=range pieces{
+        piece:=&pieces[j]
         if piece.index<0{continue}
+        if piece.spec.verb=='w'{
+            // The admitted plain single %w has Go's ordinary %v
+            // formatting semantics, and retains exactly this sampled
+            // nonnil dynamic error. Invalid or multiwrap domains are
+            // not represented by an invented successful wrapper.
+            if !errorf||wrapped>=0||piece.spec.flags!=0||piece.spec.width!=-1||piece.spec.precision!=-1{
+                return fmt.Errorf("typed fmt.Errorf requires at most one ordinary %%w directive")
+            }
+            if err:=proof.wrapErrorOperand(args[piece.index],map[IRValueID]bool{});err!=nil{return err}
+            wrapped=piece.index
+            piece.spec.verb='v'
+        }
         spec:=piece.spec;proof.spec=&spec
         if err:=proof.value(args[piece.index]);err!=nil{return err}
     }
     proof.spec=nil
+    key:=typedIRFmtSite{fn:fn,format:i.Inputs[0],pack:i.Inputs[1],symbol:i.Symbol}
     if q.fmtPieces==nil{q.fmtPieces=make(map[typedIRFmtSite][]typedIRFmtPiece)}
-    q.fmtPieces[typedIRFmtSite{fn:fn,format:i.Inputs[0],pack:i.Inputs[1],symbol:i.Symbol}]=pieces
+    q.fmtPieces[key]=pieces
+    if errorf{
+        if q.errorfWraps==nil{q.errorfWraps=make(map[typedIRFmtSite]int)}
+        q.errorfWraps[key]=wrapped
+    }
     return nil
 }
 
@@ -522,7 +581,7 @@ func (d *typedIRFmtDomain) value(v IRValueID)error{
         return d.value(op.Inputs[0])
     case IRCall:
         plan,err:=d.q.standardInterfaceCall(op.Symbol);if err!=nil{return err}
-        if plan!=nil&&plan.kind==typedIRStdErrorNew{return d.nativeErrorFmt()}
+        if plan!=nil&&(plan.kind==typedIRStdErrorNew||plan.kind==typedIRStdErrorf){return d.nativeErrorFmt()}
         return d.directReturnedValue(op,v)
     case IRLoad:
         if len(op.Places)!=1{return fmt.Errorf("malformed native fmt load")}

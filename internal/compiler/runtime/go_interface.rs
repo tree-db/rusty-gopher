@@ -17,6 +17,7 @@ impl TypeKey {
     pub const NATIVE_ERROR_STRING: Self = Self(u32::MAX);
     pub const NATIVE_JOIN_ERROR: Self = Self(u32::MAX - 1);
     pub const NATIVE_RAND_SOURCE: Self = Self(u32::MAX - 2);
+    pub const NATIVE_FMT_WRAP_ERROR: Self = Self(u32::MAX - 3);
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

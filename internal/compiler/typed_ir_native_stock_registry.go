@@ -63,6 +63,7 @@ type preparedTypedIRStock struct {
     profile *typedIRStockProfile
     ioStartup *typedIRStockIOStartup
     runtimeTarget *typedIRRuntimeTargetProvider
+    errorWrapping *preparedTypedIRErrorWrapping
     noopStartup *typedIRStockNoopStartup
     iterStartup *typedIRIterStartup
     pushIter *preparedTypedIRPushIter
@@ -268,6 +269,11 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
     }
     s.ioStartup,err=prepareTypedIRStockIOStartup(q,profile)
     if err!=nil{return nil,err}
+    // The earlier typed formatter prepass owns directive and wrap
+    // selection. Bind exactly those actual canonical sites to this
+    // same selected stock graph and physical production inventory.
+    s.errorWrapping,err=prepareTypedIRErrorWrapping(s)
+    if err!=nil{return nil,err}
     q.stock=s
     return s,nil
 }
@@ -344,6 +350,8 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
     if !s.matches(p,q){return fmt.Errorf("stock runtime assets have different prepared owner")}
     if s.runtimeTarget==nil{return fmt.Errorf("missing actual runtime target constant receipt")}
     if err:=s.runtimeTarget.revalidate(p,s.profile);err!=nil{return err}
+    if s.errorWrapping==nil{return fmt.Errorf("missing actual error wrapping receipt")}
+    if err:=s.errorWrapping.revalidate(s);err!=nil{return err}
     noopReceipt,err:=s.noopStartup.finalReceipt(p,q);if err!=nil{return err}
     if len(noopReceipt)!=0{
         path:="go2rust-stock-noop-init.json"

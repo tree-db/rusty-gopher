@@ -19,6 +19,7 @@ const (
     directFamilyNativeError
     directFamilyFormal
     directFamilyUnknown
+    directFamilyNativeFmtWrap
 )
 type typedIRDirectAtom struct{
     kind typedIRDirectAtomKind
@@ -90,11 +91,22 @@ func directFamilyFunction(p *IRProgram,f *IRFunction)*typedIRDirectFunctionFamil
 // The synthetic case is used only by the separately authenticated
 // synchronous range-result write receipt, never by direct call targets.
 func directFamilyFrame(p *IRProgram,f *IRFunction,callback bool)*typedIRDirectFunctionFamily{
-    if p==nil||f==nil||f.Symbol==0||f.Instance==0||f.InitOwner||f.Receiver!=0||
+    return directFamilyFrameMode(p,f,callback,false)
+}
+
+// An actual ordinary method or original literal may be modeled after
+// the same checked graph has proved that source body. Only an actual
+// statically known call edge can use its return summary. Hidden
+// receiver and capture values remain Unknown, not caller formals.
+func directFamilyFrameMode(p *IRProgram,f *IRFunction,callback,knownCallable bool)*typedIRDirectFunctionFamily{
+    if p==nil||f==nil||f.Symbol==0||f.Instance==0||f.InitOwner||
+        (f.Receiver!=0&&!knownCallable)||callback&&knownCallable||
         f.Entry==0||int(f.Entry)>=len(f.Blocks)||p.Function(f.Symbol)!=f{return nil}
     if int(f.Symbol)>=len(p.Symbols)||p.Symbols[f.Symbol].External{return nil}
     if callback{
         if f.Closure==0||f.Decl!=nil||f.Body==nil{return nil}
+    }else if knownCallable{
+        if f.Receiver==0&&f.Closure==0||f.Receiver!=0&&f.Closure!=0{return nil}
     }else{
         if f.Closure!=0||len(f.Captures)!=0{return nil}
         if object,ok:=p.Symbols[f.Symbol].Object.(*types.Func);!ok||object==nil{return nil}
@@ -125,6 +137,19 @@ func directFamilyFrame(p *IRProgram,f *IRFunction,callback bool)*typedIRDirectFu
     }
     for _,id:=range f.CapturedCells{m.escaped[id]=true}
     for _,id:=range f.Captures{m.escaped[id]=true}
+    if knownCallable{
+        hidden:=append([]IRSymbolID(nil),f.Captures...)
+        if f.Receiver!=0{hidden=append(hidden,f.Receiver)}
+        for _,id:=range hidden{
+            if id==0||int(id)>=len(p.Symbols){return nil}
+            if _,ordinary:=m.formal[id];ordinary{return nil}
+            for _,result:=range f.Results{if result==id{return nil}}
+            // Neither the interface slot analysis nor the aggregate
+            // storage layer may seed a hidden value with local nil.
+            delete(m.locals,id)
+            m.escaped[id]=true
+        }
+    }
     seen:=map[IRBlockID]bool{}
     todo:=[]IRBlockID{f.Entry}
     for len(todo)!=0{
@@ -189,7 +214,11 @@ func prepareTypedIRDirectFamilies(q *typedIRInterfacePlanner)*typedIRDirectFamil
     s:=&typedIRDirectFamilies{q:q,functions:map[*IRFunction]*typedIRDirectFunctionFamily{}}
     if q==nil||q.program==nil{return s}
     for _,f:=range q.program.Functions{
-        if m:=directFamilyFunction(q.program,f);m!=nil{
+        m:=directFamilyFunction(q.program,f)
+        if m==nil&&typedIRStaticCallableFamilyBody(q.familyBindings,f){
+            m=directFamilyFrameMode(q.program,f,false,true)
+        }
+        if m!=nil{
             m.storage=newTypedIRDirectStorage(q.program,m)
             s.functions[f]=m;s.order=append(s.order,m)
         }
@@ -234,10 +263,18 @@ func(s *typedIRDirectFamilies) slot(m *typedIRDirectFunctionFamily,id IRSymbolID
 // loader's concrete function table is rebuilt before each q pass.
 func(s *typedIRDirectFamilies) target(caller *IRFunction,i IRInstr)*typedIRDirectFunctionFamily{
     p:=s.q.program
+    if i.Op==IRCall&&i.Callee!=0{
+        edge,err:=typedIRCheckedStaticCallableEdge(s.q.familyBindings,caller,i)
+        if err!=nil||edge==nil{return nil}
+        // The certified ordinary parameter tuple is still i.Inputs.
+        // No hidden receiver or capture participates in substitution.
+        return s.functions[edge.target]
+    }
     if i.Op!=IRCall||i.Callee!=0||i.Instance==0||i.Symbol==0||int(i.Symbol)>=len(p.Symbols)||
         i.Closure!=0||i.Receiver!=IRReceiverNone||len(i.FieldPath)!=0||len(i.Places)!=0{return nil}
     f:=p.Function(i.Symbol);m:=s.functions[f]
-    if m==nil||f.Symbol!=i.Symbol||f.Instance!=i.Instance||p.Symbols[i.Symbol].External{return nil}
+    if m==nil||f.Symbol!=i.Symbol||f.Instance!=i.Instance||p.Symbols[i.Symbol].External||
+        f.Receiver!=0||f.Closure!=0||len(f.Captures)!=0{return nil}
     a:=directFamilySignature(p,i.Type);declared:=directFamilySignature(p,p.Symbols[i.Symbol].Type)
     if a==nil||declared==nil||!types.Identical(a,m.sig)||!types.Identical(declared,m.sig)||
         len(i.Inputs)!=m.sig.Params().Len()||len(i.Results)!=m.sig.Results().Len(){return nil}
@@ -296,12 +333,18 @@ func(s *typedIRDirectFamilies) producer(m *typedIRDirectFunctionFamily,i IRInstr
         if m.escaped[slot]&&m.storage!=nil{return m.storage.read(s,i.Places[0],"")}
         return s.slot(m,slot,m.lastLoad[id])
     case IRCall:
-        // Only the previously admitted stock error constructor supplies
-        // a native dynamic result; other providers need real summaries.
+        // These exact admitted stock constructors have a known
+        // private dynamic family. A not-yet-seen Errorf site may be
+        // either fresh errorString or wrapError; keep both atoms rather
+        // than narrowing from a prepass ordering accident.
         if i.Symbol!=0&&int(i.Symbol)<len(p.Symbols){
-            if fn,ok:=p.Symbols[i.Symbol].Object.(*types.Func);ok&&fn.Pkg()!=nil&&fn.Pkg().Path()=="errors"&&fn.Name()=="New"{
+            if fn,ok:=p.Symbols[i.Symbol].Object.(*types.Func);ok&&fn.Pkg()!=nil&&
+                (fn.Pkg().Path()=="errors"&&fn.Name()=="New"||fn.Pkg().Path()=="fmt"&&fn.Name()=="Errorf"){
                 plan,err:=s.q.standardInterfaceCall(i.Symbol)
-                if err==nil&&plan!=nil&&plan.kind==typedIRStdErrorNew&&ordinal==0&&len(i.Results)==1{return directFamilyAtom(directFamilyNativeError)}
+                if err==nil&&plan!=nil&&ordinal==0&&len(i.Results)==1{
+                    if plan.kind==typedIRStdErrorNew{return directFamilyAtom(directFamilyNativeError)}
+                    if plan.kind==typedIRStdErrorf{return directFamilyUnion(directFamilyAtom(directFamilyNativeError),directFamilyAtom(directFamilyNativeFmtWrap))}
+                }
             }
         }
         callee:=s.target(m.f,i)
@@ -360,6 +403,7 @@ func(d *typedIRFmtDomain) directReturnedValue(i IRInstr,v IRValueID)error{
     checked:=0
     if family[typedIRDirectAtom{kind:directFamilyNil}]{checked++;if !d.nilFmtSupported(){return fmt.Errorf("typed fmt direct result may be a nil interface")}}
     if family[typedIRDirectAtom{kind:directFamilyNativeError}]{checked++;if err:=d.nativeErrorFmt();err!=nil{return err}}
+    if family[typedIRDirectAtom{kind:directFamilyNativeFmtWrap}]{checked++;if err:=d.nativeErrorFmt();err!=nil{return err}}
     for id:=IRTypeID(1);int(id)<len(d.q.program.Types);id++{
         if family[typedIRDirectAtom{kind:directFamilyConcrete,typ:id}]{
             checked++
