@@ -52,6 +52,7 @@ func (e irRustEmitter) rustType(id IRTypeID)(string,error){
 	if e.typePath[id]{return "",fmt.Errorf("recursive typed-ir Rust type expansion: %d",id)}
 	e.typePath[id]=true
 	defer delete(e.typePath,id)
+	if code,handled,err:=e.manualResourceType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.testingType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.interfaceType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.callableType(id);handled||err!=nil{return code,err}
@@ -596,6 +597,7 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 	license,patents:=licenses.Go1263();out["LICENSE-Go"],out["PATENTS-Go"]=license,patents
 	if interfaces.stock!=nil{if err:=interfaces.stock.appendAssets(p,interfaces,&root,out);err!=nil{return err}}
 	if err:=appendTypedIRDependencyCapsuleAssets(e,&root,out);err!=nil{return err}
+	if err:=appendTypedIRManualResourceAssets(e,&root,out);err!=nil{return err}
 	out["src/go_string_range.rs"]=[]byte(genericStringRangeRuntime())
 	out["src/go_exit.rs"]=typedIRGoexitRuntime
 	testMode:=len(p.TestRoots)!=0
@@ -727,12 +729,13 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 	}
 	if err:=finishTypedIRDependencyCapsuleEmission(e,rootPath,out);err!=nil{return err}
 	sort.Slice(c.manifest,func(i,j int)bool{return c.manifest[i].Go<c.manifest[j].Go})
+	notSelected,err:=p.manualResourceNotSelected();if err!=nil{return err}
 	manifest,err:=json.MarshalIndent(struct{
 		Schema string `json:"schema"`
 		Backend string `json:"backend"`
 		Files []Entry `json:"files"`
 		NotSelected []string `json:"not_selected"`
-	}{"go2rust-manifest/v1","typed-ir",c.manifest,[]string{}},"","  ")
+	}{"go2rust-manifest/v1","typed-ir",c.manifest,notSelected},"","  ")
 	if err!=nil{return err}
 	out["go2rust-manifest.json"]=append(manifest,'\n')
 	blocks,ops,instances,closures,initializers,declared:=0,0,0,0,0,0

@@ -305,6 +305,8 @@ type IRProgram struct {
 	TestingGoVersion,TestingGoRoot string
 	TestingProfile []byte // exact stock testing provider source custody
 	manualPlan *typedIRManualPlan // explicit source-only manifest, nil on the ordinary route
+	localSourceDisposition *typedIRDependencyCapsuleLocalDisposition // exact checked local source-only ownership, no IR body grant
+	manualResourcePlan *typedIRManualResourcePlan // explicit checked opaque source-owned operations, before demand expansion
 	manualManifestPath string // same canonical physical manifest, re-read before publication
 	manualBodies map[IRSymbolID]*typedIRManualBinding // actual bound concrete local shells
 	manualInitializers map[int]*typedIRManualInitializerBinding // selected actual global value initialization sites
@@ -429,15 +431,27 @@ func(p *IRProgram) NewTemp(f *IRFunction,t IRTypeID,span IRSpan)IRSymbolID {
 func(p *IRProgram) Function(id IRSymbolID)*IRFunction{return p.funcBySymbol[id]}
 
 func newTypedIRProgram(c *Compiler,captured ...map[*ast.File][]byte)(*IRProgram,error) {
+	return newTypedIRProgramWithLocalDisposition(c,nil,captured...)
+}
+
+func newTypedIRProgramWithLocalDisposition(c *Compiler,d *typedIRDependencyCapsuleLocalDisposition,captured ...map[*ast.File][]byte)(*IRProgram,error) {
 	if c==nil||c.fs==nil{return nil,fmt.Errorf("missing typed Go source")}
+	if d!=nil{
+		if d.compiler!=c||d.fset!=c.fs||len(captured)!=1{return nil,fmt.Errorf("different checked local source disposition registry")}
+		if err:=d.revalidate();err!=nil{return nil,err}
+	}
 	p:=&IRProgram{Compiler:c,Packages:make([]IRPackage,1),Files:make([]IRFile,1),Types:make([]IRType,1),
 		Symbols:make([]IRSymbol,1),IntBits:64,packageIDs:map[*types.Package]IRPackageID{},fileIDs:map[*ast.File]IRFileID{},
-		symbolIDs:map[types.Object]IRSymbolID{},funcBySymbol:map[IRSymbolID]*IRFunction{}}
+		symbolIDs:map[types.Object]IRSymbolID{},funcBySymbol:map[IRSymbolID]*IRFunction{},localSourceDisposition:d}
 	// Pass one: register all typed packages and physical files in stable
 	// metadata order, before interning any object that crosses imports.
 	for _,key:=range c.keys(){
 		q:=c.pkgs[key]
 		if q==nil||q.Info==nil||q.Type==nil{return nil,fmt.Errorf("package %s was not type checked",key)}
+		if d!=nil{
+			if d.checked(key)!=q{return nil,fmt.Errorf("different checked local source owner: %s",key)}
+			if !d.generated(q){if !d.sourceOnly(key){return nil,fmt.Errorf("unowned local source disposition: %s",key)};continue}
+		}
 		id:=IRPackageID(len(p.Packages))
 		p.packageIDs[q.Type]=id
 		p.Packages=append(p.Packages,IRPackage{ID:id,Path:q.ImportPath,Name:q.Name,Source:q,InitOrder:q.Info.InitOrder})
@@ -518,6 +532,9 @@ func newTypedIRProgram(c *Compiler,captured ...map[*ast.File][]byte)(*IRProgram,
 // Each provider proves the actual canonical checker selection and projected
 // source receiver. Ordinary user methods continue their typed projection.
 func(p *IRProgram) nativeMethodReceiver(ref typedIRCallableRef)(types.Type,bool,error){
+	if p!=nil&&p.manualResourcePlan!=nil{
+		if t,handled,err:=p.manualResourcePlan.source.receiver(ref);handled||err!=nil{return t,handled,err}
+	}
 	if t,handled,err:=testingNativeReceiver(p,ref);handled||err!=nil{return t,handled,err}
 	return seededRandNativeReceiver(p,ref)
 }

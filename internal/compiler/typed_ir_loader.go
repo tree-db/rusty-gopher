@@ -400,9 +400,23 @@ func loadTypedIRWithMaintenanceIntent(src,selector,tests,externalManifest,capsul
 		list=append(list,q)
 	}
 	var capsuleSelection *typedIRDependencyCapsuleSelection
+	var capsuleLocal *typedIRDependencyCapsuleLocalDisposition
 	if capsulePlan!=nil{
 		capsuleSelection,err=prepareTypedIRDependencyCapsuleSelection(root,selector,environment,capsuleRows)
 		if err!=nil{return nil,err}
+		if roles:=capsulePlan.localRoles();roles!=nil{
+			capsuleLocal,err=prepareTypedIRDependencyCapsuleLocalDisposition(capsuleSelection,roles)
+			if err!=nil{return nil,err}
+			// The fixed source-only dependency checker precedes the
+			// canonical local checker. Refuse a reverse source edge.
+			for _,row:=range capsuleSelection.rows{
+				if typedIRDependencyCapsuleLocal(&row){continue}
+				for _,raw:=range row.Imports{
+					path:=raw;if mapped:=row.ImportMap[raw];mapped!=""{path=mapped}
+					if typedIRDependencyCapsuleLocal(capsuleSelection.byPath[path]){return nil,fmt.Errorf("nonlocal capsule source imports local checker owner: %s",path)}
+				}
+			}
+		}
 	}
 	var selection *typedIRTestSelection
 	if tests=="unit"{
@@ -439,7 +453,7 @@ func loadTypedIRWithMaintenanceIntent(src,selector,tests,externalManifest,capsul
 			metadata.ImportPath=selection.logical[key]
 		}else if metadata.ForTest!=""{return nil,fmt.Errorf("typed-ir production route cannot include a test variant")}
 		if len(metadata.EmbedFiles)+len(metadata.EmbedPatterns)!=0{return nil,fmt.Errorf("typed-ir embedded source data not yet lowered: %s",key)}
-		if len(metadata.CgoFiles)+len(metadata.SFiles)+len(metadata.CFiles)+len(metadata.CXXFiles)+len(metadata.MFiles)+len(metadata.FFiles)+len(metadata.SwigFiles)+len(metadata.SwigCXXFiles)+len(metadata.SysoFiles)!=0 {
+		if len(metadata.CgoFiles)+len(metadata.SFiles)+len(metadata.CFiles)+len(metadata.CXXFiles)+len(metadata.MFiles)+len(metadata.FFiles)+len(metadata.SwigFiles)+len(metadata.SwigCXXFiles)+len(metadata.SysoFiles)!=0&&(capsuleLocal==nil||!capsuleLocal.sourceOnly(key)) {
 			return nil,fmt.Errorf("typed-ir source package has foreign code: %s",key)
 		}
 		if len(metadata.GoFiles)==0||!filepath.IsAbs(metadata.Dir){return nil,fmt.Errorf("missing ordinary Go source: %s",key)}
@@ -485,15 +499,27 @@ func loadTypedIRWithMaintenanceIntent(src,selector,tests,externalManifest,capsul
 	if capsulePlan!=nil{
 		if err=capsulePlan.prepareSelected(capsuleSelection,c.fs,sizes,l.external);err!=nil{return nil,err}
 		l.capsulePlan,l.capsuleSelection=capsulePlan,capsuleSelection
-		native,err:=prepareTypedIRDependencyCapsuleNativeInput(capsuleSelection,nativeManifest)
+		native,err:=prepareTypedIRDependencyCapsuleNativeInput(capsuleSelection,nativeManifest,capsuleLocal!=nil)
 		if err!=nil{return nil,err}
-		sourceSHA,err:=capsulePlan.checkNativeSourceSnapshot(native.sourceSnapshot)
-		if err!=nil{return nil,err}
-		if sourceSHA!=native.spec.SourceSHA256{return nil,fmt.Errorf("different actual native dependency source snapshot")}
-		capsuleInput=&typedIRDependencyCapsuleInput{plan:capsulePlan,selection:capsuleSelection,native:native,sourceSHA:sourceSHA}
+		capsuleInput=&typedIRDependencyCapsuleInput{plan:capsulePlan,selection:capsuleSelection,native:native}
+		if capsuleLocal==nil{
+			sourceSHA,err:=capsulePlan.checkNativeSourceSnapshot(native.sourceSnapshot)
+			if err!=nil{return nil,err}
+			if sourceSHA!=native.spec.SourceSHA256{return nil,fmt.Errorf("different actual native dependency source snapshot")}
+			capsuleInput.sourceSHA=sourceSHA
+		}
 	}
 	for _,key:=range c.keys(){if _,err=l.check(key);err!=nil{return nil,err}}
-	p,err:=newTypedIRProgram(c,l.captured)
+	if capsuleLocal!=nil{
+		if capsuleInput==nil||capsuleInput.plan!=capsulePlan{return nil,fmt.Errorf("different actual explicit local checker plan")}
+		if err=capsuleLocal.bindChecked(l);err!=nil{return nil,err}
+		if err=capsulePlan.bindSelectedLocals(capsuleLocal);err!=nil{return nil,err}
+		sourceSHA,err:=capsulePlan.checkNativeSourceSnapshot(capsuleInput.native.sourceSnapshot)
+		if err!=nil{return nil,err}
+		if sourceSHA!=capsuleInput.native.spec.SourceSHA256{return nil,fmt.Errorf("different actual native dependency source snapshot")}
+		capsuleInput.sourceSHA=sourceSHA
+	}
+	p,err:=newTypedIRProgramWithLocalDisposition(c,capsuleLocal,l.captured)
 	if err!=nil{return nil,err}
 	p.IntBits=intBits
 	p.GoSizes=l.sizes
@@ -506,6 +532,10 @@ func loadTypedIRWithMaintenanceIntent(src,selector,tests,externalManifest,capsul
 		source:=p.SourcePackage(p.Symbols[p.Entry].Package)
 		if source==nil||source.Type==nil||source.Type.Path()!=capsuleSelection.main{return nil,fmt.Errorf("different actual dependency capsule command owner")}
 		p.dependencyCapsuleInput=capsuleInput
+		if capsuleLocal!=nil{
+			p.manualResourcePlan,err=prepareTypedIRManualResourcePlan(p,capsuleInput,capsuleLocal)
+			if err!=nil{return nil,err}
+		}
 	}
 	if externalPlan!=nil{
 		if p.Entry==0||p.packageIDs[l.externalSource.Package.Type]!=0||p.StockPaths[externalPlan.spec.PackagePath]{return nil,fmt.Errorf("different explicit external source command ownership")}
@@ -524,6 +554,11 @@ func loadTypedIRWithMaintenanceIntent(src,selector,tests,externalManifest,capsul
 
 func(p *IRProgram) checkSourceSnapshot()error{
 	if p==nil{return fmt.Errorf("missing source snapshot")}
+	if p.localSourceDisposition!=nil{
+		if err:=p.localSourceDisposition.revalidate();err!=nil{return err}
+		if p.manualResourcePlan==nil{return fmt.Errorf("missing actual explicit manual resource source")}
+		if err:=p.manualResourcePlan.revalidateInputs();err!=nil{return err}
+	}
 	for _,f:=range p.Files[1:]{
 		if f.Source==nil{return fmt.Errorf("missing physical parser bytes: %s",f.Path)}
 		actual,err:=filepath.EvalSymlinks(f.Physical)

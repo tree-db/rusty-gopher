@@ -151,12 +151,20 @@ type typedIRDependencyCapsuleNativeSpec struct {
     BuildReceiptSHA256 string `json:"build_receipt_sha256"`
     ProcessReceiptFile string `json:"process_receipt_file"`
     ProcessReceiptSHA256 string `json:"process_receipt_sha256"`
+    ProcessCWD string `json:"process_cwd,omitempty"`
+    InputFreezeFile string `json:"input_freeze_file,omitempty"`
+    InputFreezeSHA256 string `json:"input_freeze_sha256,omitempty"`
+    LinkedMetadataFile string `json:"linked_metadata_file,omitempty"`
+    LinkedMetadataSHA256 string `json:"linked_metadata_sha256,omitempty"`
+    OriginalManifestFile string `json:"original_manifest_file,omitempty"`
+    OriginalManifestSHA256 string `json:"original_manifest_sha256,omitempty"`
 }
 
 type typedIRDependencyCapsuleNativeInput struct {
     selection *typedIRDependencyCapsuleSelection
     spec typedIRDependencyCapsuleNativeSpec
     path,selectionPath,sourcePath,binaryPath,buildPath,processPath string
+    freezePath,linkedPath,originalPath string
     manifest,sourceSnapshot []byte
     receiptSHA,linkedSHA string
     linked *typedIRNativeELFInitEvidence
@@ -196,6 +204,11 @@ func typedIRReadDependencyCapsuleNativeSpec(raw []byte)(typedIRDependencyCapsule
     if err:=json.Unmarshal(raw,&fields);err!=nil{return spec,err}
     names:=[]string{"schema","main_package","selection_file","selection_sha256","source_file","source_sha256",
         "binary_file","binary_sha256","build_receipt_file","build_receipt_sha256","process_receipt_file","process_receipt_sha256"}
+    var schema string
+    if err:=json.Unmarshal(fields["schema"],&schema);err!=nil{return spec,err}
+    if schema=="go2rust-fixed-native-artifact/v2"{
+        names=append(names,"process_cwd","input_freeze_file","input_freeze_sha256","linked_metadata_file","linked_metadata_sha256","original_manifest_file","original_manifest_sha256")
+    }
     if len(fields)!=len(names){return spec,fmt.Errorf("different exact native artifact receipt field set")}
     for _,name:=range names{
         encoded,ok:=fields[name]
@@ -207,12 +220,15 @@ func typedIRReadDependencyCapsuleNativeSpec(raw []byte)(typedIRDependencyCapsule
     decoder:=json.NewDecoder(bytes.NewReader(raw))
     decoder.DisallowUnknownFields()
     if err:=decoder.Decode(&spec);err!=nil{return spec,err}
-    if spec.Schema!="go2rust-fixed-native-artifact/v1"||
+    if (spec.Schema!="go2rust-fixed-native-artifact/v1"&&spec.Schema!="go2rust-fixed-native-artifact/v2")||
         !typedIRManualCanonicalDigest(spec.SelectionSHA256)||!typedIRManualCanonicalDigest(spec.SourceSHA256)||
         !typedIRManualCanonicalDigest(spec.BinarySHA256)||!typedIRManualCanonicalDigest(spec.BuildReceiptSHA256)||
         !typedIRManualCanonicalDigest(spec.ProcessReceiptSHA256){
         return spec,fmt.Errorf("different fixed native artifact receipt schema or digests")
     }
+    if spec.Schema=="go2rust-fixed-native-artifact/v2"&&(!filepath.IsAbs(spec.ProcessCWD)||filepath.Clean(spec.ProcessCWD)!=spec.ProcessCWD||
+        !typedIRManualCanonicalDigest(spec.InputFreezeSHA256)||!typedIRManualCanonicalDigest(spec.LinkedMetadataSHA256)||
+        !typedIRManualCanonicalDigest(spec.OriginalManifestSHA256)){return spec,fmt.Errorf("different actual separate-process native artifact receipt")}
     return spec,nil
 }
 
@@ -222,7 +238,7 @@ func typedIRReadDependencyCapsuleNativeSpec(raw []byte)(typedIRDependencyCapsule
 // actual binary is independently parsed for real linked init lists;
 // source/effect ownership remains the actual selected transaction.
 func prepareTypedIRDependencyCapsuleNativeInput(s *typedIRDependencyCapsuleSelection,
-    name string)(*typedIRDependencyCapsuleNativeInput,error){
+    name string,separateProcess ...bool)(*typedIRDependencyCapsuleNativeInput,error){
     if err:=s.revalidate();err!=nil{return nil,err}
     if !filepath.IsAbs(name)||filepath.Ext(name)!=".json"||in(s.root,name){
         return nil,fmt.Errorf("fixed native artifact receipt must be separate from the source snapshot")
@@ -231,6 +247,10 @@ func prepareTypedIRDependencyCapsuleNativeInput(s *typedIRDependencyCapsuleSelec
     if err!=nil{return nil,err}
     spec,err:=typedIRReadDependencyCapsuleNativeSpec(raw)
     if err!=nil{return nil,err}
+    allowSeparate:=len(separateProcess)==1&&separateProcess[0]
+    if len(separateProcess)>1||allowSeparate!=(spec.Schema=="go2rust-fixed-native-artifact/v2"){
+        return nil,fmt.Errorf("different explicit fixed native process-custody schema scope")
+    }
     if spec.MainPackage!=s.main{
         return nil,fmt.Errorf("different actual selected source/native artifact transaction")
     }
@@ -258,7 +278,7 @@ func prepareTypedIRDependencyCapsuleNativeInput(s *typedIRDependencyCapsuleSelec
     if err!=nil{return nil,err}
     build,_,err:=typedIRDependencyCapsuleEvidenceFile(dir,spec.BuildReceiptFile,spec.BuildReceiptSHA256)
     if err!=nil{return nil,err}
-    process,_,err:=typedIRDependencyCapsuleEvidenceFile(dir,spec.ProcessReceiptFile,spec.ProcessReceiptSHA256)
+    process,processRaw,err:=typedIRDependencyCapsuleEvidenceFile(dir,spec.ProcessReceiptFile,spec.ProcessReceiptSHA256)
     if err!=nil{return nil,err}
     seenFiles:=map[string]bool{}
     for _,path:=range []string{name,listPath,sourcePath,binary,build,process}{
@@ -272,9 +292,13 @@ func prepareTypedIRDependencyCapsuleNativeInput(s *typedIRDependencyCapsuleSelec
     }
     linkedRaw,err:=json.Marshal(linked)
     if err!=nil{return nil,err}
-    return &typedIRDependencyCapsuleNativeInput{selection:s,spec:spec,path:name,selectionPath:listPath,sourcePath:sourcePath,
+    result:=&typedIRDependencyCapsuleNativeInput{selection:s,spec:spec,path:name,selectionPath:listPath,sourcePath:sourcePath,
         binaryPath:binary,buildPath:build,processPath:process,manifest:raw,sourceSnapshot:sourceRaw,
-        receiptSHA:typedIRManualDigest(raw),linkedSHA:typedIRManualDigest(linkedRaw),linked:linked},nil
+        receiptSHA:typedIRManualDigest(raw),linkedSHA:typedIRManualDigest(linkedRaw),linked:linked}
+    if allowSeparate{
+        if err:=result.bindSeparateProcess(dir,seenFiles,processRaw,linkedRaw,len(body));err!=nil{return nil,err}
+    }
+    return result,nil
 }
 
 func(n *typedIRDependencyCapsuleNativeInput) revalidate(s *typedIRDependencyCapsuleSelection,sourceSHA string)error{
@@ -302,5 +326,73 @@ func(n *typedIRDependencyCapsuleNativeInput) revalidate(s *typedIRDependencyCaps
         if err!=nil{return err}
         if path!=row[2]{return fmt.Errorf("different fixed native artifact evidence path")}
     }
+    if n.spec.Schema=="go2rust-fixed-native-artifact/v2"{
+        spec,err:=typedIRReadDependencyCapsuleNativeSpec(raw);if err!=nil||spec!=n.spec{return fmt.Errorf("different actual separate-process receipt")}
+        for _,row:=range [][3]string{
+            {n.spec.InputFreezeFile,n.spec.InputFreezeSHA256,n.freezePath},
+            {n.spec.LinkedMetadataFile,n.spec.LinkedMetadataSHA256,n.linkedPath},
+            {n.spec.OriginalManifestFile,n.spec.OriginalManifestSHA256,n.originalPath},
+        }{
+            path,_,err:=typedIRDependencyCapsuleEvidenceFile(dir,row[0],row[1])
+            if err!=nil{return err}
+            if path!=row[2]{return fmt.Errorf("different actual separate-process evidence path")}
+        }
+    }
+    return nil
+}
+
+func(n *typedIRDependencyCapsuleNativeInput) bindSeparateProcess(dir string,seen map[string]bool,processRaw,linkedRaw []byte,binaryBytes int)error{
+    if n==nil||n.spec.Schema!="go2rust-fixed-native-artifact/v2"||n.selection==nil||in(n.selection.root,n.spec.ProcessCWD){
+        return fmt.Errorf("separate native process custody must remain outside actual source")
+    }
+    spec:=n.spec
+    freeze,freezeRaw,err:=typedIRDependencyCapsuleEvidenceFile(dir,spec.InputFreezeFile,spec.InputFreezeSHA256);if err!=nil{return err}
+    linked,actualLinked,err:=typedIRDependencyCapsuleEvidenceFile(dir,spec.LinkedMetadataFile,spec.LinkedMetadataSHA256);if err!=nil{return err}
+    original,originalRaw,err:=typedIRDependencyCapsuleEvidenceFile(dir,spec.OriginalManifestFile,spec.OriginalManifestSHA256);if err!=nil{return err}
+    for _,path:=range []string{freeze,linked,original}{
+        if seen[path]{return fmt.Errorf("overlapping separate-process native evidence files")}
+        seen[path]=true
+    }
+    var process struct{
+        Root string `json:"root"`
+        ProcessCWD string `json:"process_cwd"`
+        Exit *int `json:"exit"`
+        Binary struct{Bytes int `json:"bytes"`;SHA256 string `json:"sha256"`} `json:"binary"`
+        InputFreeze struct{Bytes int `json:"bytes"`;SHA256 string `json:"sha256"`} `json:"input_freeze"`
+    }
+    if err:=json.Unmarshal(processRaw,&process);err!=nil{return err}
+    if process.Root!=n.selection.root||process.ProcessCWD!=spec.ProcessCWD||process.Exit==nil||*process.Exit!=0||
+        process.Binary.Bytes!=binaryBytes||process.Binary.SHA256!=spec.BinarySHA256||
+        process.InputFreeze.Bytes!=len(freezeRaw)||process.InputFreeze.SHA256!=spec.InputFreezeSHA256{
+        return fmt.Errorf("different actual retained separate-process receipt")
+    }
+    var inspected typedIRNativeELFInitEvidence
+    d:=json.NewDecoder(bytes.NewReader(actualLinked));d.DisallowUnknownFields()
+    if err:=d.Decode(&inspected);err!=nil{return err}
+    if _,err:=d.Token();err!=io.EOF{return fmt.Errorf("trailing actual linked metadata")}
+    canonical,err:=json.Marshal(&inspected);if err!=nil{return err}
+    if !bytes.Equal(canonical,linkedRaw){return fmt.Errorf("different actual prior linked metadata and physical ELF")}
+    // The historical source-specific receipt is retained byte-for-byte.
+    // The new generic envelope binds only the exact corresponding fields;
+    // it does not assert a new native process or reinterpret its input.
+    var historical map[string]json.RawMessage
+    d=json.NewDecoder(bytes.NewReader(originalRaw))
+    if err:=typedIRManualJSONValue(d);err!=nil{return err}
+    if _,err:=d.Token();err!=io.EOF{return fmt.Errorf("trailing historical native receipt")}
+    if err:=json.Unmarshal(originalRaw,&historical);err!=nil{return err}
+    expected:=map[string]string{
+        "main_package":spec.MainPackage,"process_cwd":spec.ProcessCWD,"input_freeze_sha256":spec.InputFreezeSHA256,
+        "selection_file":spec.SelectionFile,"selection_sha256":spec.SelectionSHA256,
+        "source_file":spec.SourceFile,"source_sha256":spec.SourceSHA256,
+        "binary_file":spec.BinaryFile,"binary_sha256":spec.BinarySHA256,
+        "build_receipt_file":spec.BuildReceiptFile,"build_receipt_sha256":spec.BuildReceiptSHA256,
+        "process_receipt_file":spec.ProcessReceiptFile,"process_receipt_sha256":spec.ProcessReceiptSHA256,
+        "linked_metadata_file":spec.LinkedMetadataFile,"linked_metadata_sha256":spec.LinkedMetadataSHA256,
+    }
+    for key,want:=range expected{
+        var value string
+        if err:=json.Unmarshal(historical[key],&value);err!=nil||value!=want{return fmt.Errorf("different actual historical native receipt field: %s",key)}
+    }
+    n.freezePath,n.linkedPath,n.originalPath=freeze,linked,original
     return nil
 }

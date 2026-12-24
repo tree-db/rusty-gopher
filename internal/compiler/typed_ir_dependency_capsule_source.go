@@ -96,6 +96,8 @@ type typedIRDependencyCapsuleManifest struct {
     Packages []typedIRDependencyCapsulePackageSpec `json:"packages"`
     ProviderObservers []typedIRDependencyCapsuleProviderSpec `json:"provider_observers"`
     NativeTaskGroupOmissions []typedIRDependencyCapsuleNativeTaskGroupOmissionSpec `json:"native_task_group_omissions,omitempty"`
+    LocalPackages []typedIRDependencyCapsuleLocalSpec `json:"local_packages,omitempty"`
+    ManualResources []typedIRManualResourceSpec `json:"manual_resources,omitempty"`
 }
 type typedIRDependencyCapsuleFile struct {
     name,path,role,sha256 string
@@ -136,6 +138,9 @@ type typedIRDependencyCapsulePlan struct {
     raw []byte
     manifest typedIRDependencyCapsuleManifest
     specs map[string]*typedIRDependencyCapsulePackageSpec
+    localSpecs map[string]*typedIRDependencyCapsuleLocalSpec
+    localPhysicalSpecs map[string]*typedIRDependencyCapsulePackageSpec
+    localDisposition *typedIRDependencyCapsuleLocalDisposition
     nativeTaskGroupOmissions map[string]*typedIRDependencyCapsuleNativeTaskGroupOmissionSpec
     selection *typedIRDependencyCapsuleSelection
     fset *token.FileSet
@@ -173,12 +178,17 @@ func typedIRDependencyCapsuleDecode(raw []byte)(typedIRDependencyCapsuleManifest
     switch header.Schema{
     case "go2rust-dependency-capsules/v1":
     case "go2rust-dependency-capsules/v2":keys=append(keys,"native_task_group_omissions")
+    case "go2rust-dependency-capsules/v3":keys=append(keys,"native_task_group_omissions","local_packages","manual_resources")
     default:return m,fmt.Errorf("different explicit dependency capsule schema")
     }
     obj,err:=typedIRDependencyCapsuleKeys(raw,keys...)
     if err!=nil{return m,err}
-    if header.Schema=="go2rust-dependency-capsules/v2"{
+    if header.Schema=="go2rust-dependency-capsules/v2"||header.Schema=="go2rust-dependency-capsules/v3"{
         if err:=typedIRDependencyCapsuleArray(obj["native_task_group_omissions"],"package","task_symbol","native_task_sha256","reason");err!=nil{return m,err}
+    }
+    if header.Schema=="go2rust-dependency-capsules/v3"{
+        if err:=typedIRDependencyCapsuleLocalDecodeRows(obj["local_packages"]);err!=nil{return m,err}
+        if err:=typedIRManualResourceDecodeRows(obj["manual_resources"]);err!=nil{return m,err}
     }
     var packages []json.RawMessage
     if err:=json.Unmarshal(obj["packages"],&packages);err!=nil||packages==nil{return m,fmt.Errorf("missing explicit selected dependency packages")}
@@ -198,7 +208,9 @@ func typedIRDependencyCapsuleDecode(raw []byte)(typedIRDependencyCapsuleManifest
     if err:=d.Decode(&m);err!=nil{return m,err}
     if m.Schema!=header.Schema||m.Target!="go1.26.3/linux/amd64/v1"||
         m.Launch!="ordinary-sequential-non-fips"||len(m.Packages)==0||m.ProviderObservers==nil||
-        (m.Schema=="go2rust-dependency-capsules/v2")!=(m.NativeTaskGroupOmissions!=nil){
+        (m.Schema!="go2rust-dependency-capsules/v1")!=(m.NativeTaskGroupOmissions!=nil)||
+        (m.Schema=="go2rust-dependency-capsules/v3")!=(m.LocalPackages!=nil)||
+        (m.Schema=="go2rust-dependency-capsules/v3")!=(m.ManualResources!=nil){
         return m,fmt.Errorf("different explicit fixed dependency capsule profile")
     }
     return m,nil
@@ -268,12 +280,16 @@ func(p *typedIRDependencyCapsulePlan) checkedSelectedValueScope()(bool,error){
         "stock_sha256_sum256":{path:"crypto/sha256",name:"sha256",members:map[string]string{"Sum256":"function"}},
         "stock_little_endian_read_write":{path:"encoding/binary",name:"binary",members:map[string]string{"LittleEndian":"variable"}},
     }
+    if p.localV3(){
+        delete(expected,"stock_text_error_is")
+        expected["stock_text_error"]=contract{path:"errors",name:"errors",members:map[string]string{"New":"function"}}
+    }
     seen:=map[string]bool{}
     for j:=range p.manifest.Packages{
         spec:=&p.manifest.Packages[j]
         want,ok:=expected[spec.Provider]
         if !ok{continue}
-        if p.manifest.Schema!="go2rust-dependency-capsules/v2"||
+        if (p.manifest.Schema!="go2rust-dependency-capsules/v2"&&!p.localV3())||
             spec.Role!="stock_checked"||spec.Module!=nil||
             spec.Path!=want.path||spec.Name!=want.name||
             p.specs[spec.Path]!=spec||seen[spec.Provider]||len(spec.Supported)!=len(want.members){
@@ -292,7 +308,8 @@ func(p *typedIRDependencyCapsulePlan) checkedSelectedValueScope()(bool,error){
     if len(seen)==0{return false,nil}
     if len(seen)!=len(expected){return false,fmt.Errorf("incomplete explicit selected dependency value operation scope")}
     for _,spec:=range p.manifest.Packages{
-        if spec.Provider=="stock_text_error"||spec.Provider=="stock_little_endian"{
+        if spec.Provider=="stock_little_endian"||(!p.localV3()&&spec.Provider=="stock_text_error")||
+            (p.localV3()&&spec.Provider=="stock_text_error_is"){
             return false,fmt.Errorf("mixed legacy and expanded dependency operation provider declarations")
         }
     }
@@ -303,6 +320,9 @@ func(p *typedIRDependencyCapsulePlan) checkedSelectedValueScope()(bool,error){
 func(p *typedIRDependencyCapsulePlan) selectedValueScope()bool{
     yes,err:=p.checkedSelectedValueScope()
     return err==nil&&yes
+}
+func(p *typedIRDependencyCapsulePlan) selectedValueErrorIs()bool{
+    return p.selectedValueScope()&&!p.localV3()
 }
 func readTypedIRDependencyCapsulePlan(root,manifest string)(*typedIRDependencyCapsulePlan,error){
     actual,err:=typedIRExternalCanonicalDir(root);if err!=nil{return nil,err}
@@ -371,7 +391,7 @@ func readTypedIRDependencyCapsulePlan(root,manifest string)(*typedIRDependencyCa
                 (effect.Disposition=="represented_static_read")!=(effect.Phase=="static_read")||
                 effect.Disposition=="lazy"&&effect.Phase!="lazy"||
                 (m.Schema=="go2rust-dependency-capsules/v1"&&effect.Phase=="source_only")||
-                (m.Schema=="go2rust-dependency-capsules/v2"&&
+                (m.Schema!="go2rust-dependency-capsules/v1"&&
                     ((effect.Disposition=="unrepresented"||effect.Disposition=="launch_baseline")!=(effect.Phase=="source_only"))){
                 return nil,fmt.Errorf("different explicit dependency source effect disposition")
             }
@@ -379,10 +399,12 @@ func readTypedIRDependencyCapsulePlan(root,manifest string)(*typedIRDependencyCa
         }
         p.specs[spec.Path]=spec
     }
+    if err:=p.prepareLocalSpecs();err!=nil{return nil,err}
     if _,err:=p.checkedSelectedValueScope();err!=nil{return nil,err}
     for j:=range p.manifest.NativeTaskGroupOmissions{
         group:=&p.manifest.NativeTaskGroupOmissions[j]
-        if p.specs[group.Package]==nil||p.nativeTaskGroupOmissions[group.Package]!=nil||
+        local:=p.localSpecs[group.Package]
+        if (p.specs[group.Package]==nil&&(local==nil||local.Disposition!=typedIRLocalSourceOnly))||p.nativeTaskGroupOmissions[group.Package]!=nil||
             group.TaskSymbol==""||strings.TrimSpace(group.TaskSymbol)!=group.TaskSymbol||
             !typedIRManualCanonicalDigest(group.NativeTaskSHA256)||strings.TrimSpace(group.Reason)==""{
             return nil,fmt.Errorf("different explicit native task-group omission declaration")
@@ -470,9 +492,15 @@ func(p *typedIRDependencyCapsulePlan) physical(row *typedIRSelectedListPackage,s
     for k,v:=range row.ImportMap{out.ImportMap[k]=v}
     out.Imports,err=typedIRDependencyCapsuleDirect(row);if err!=nil{return out,nil,err}
     local:=typedIRDependencyCapsuleLocal(row)
-    if local!=(spec==nil){return out,nil,fmt.Errorf("different selected local/dependency source disposition")}
-    if spec!=nil&&(spec.Path!=row.ImportPath||spec.Name!=row.Name||(spec.Role=="external_checked")==row.Standard){
-        return out,nil,fmt.Errorf("different actual selected capsule package identity")
+    if local&&p.localV3(){
+        if spec==nil||p.localPhysicalSpecs[row.ImportPath]!=spec||spec.Path!=row.ImportPath||spec.Name!=row.Name{
+            return out,nil,fmt.Errorf("different explicit selected local source pin identity")
+        }
+    }else{
+        if local!=(spec==nil){return out,nil,fmt.Errorf("different selected local/dependency source disposition")}
+        if spec!=nil&&(spec.Path!=row.ImportPath||spec.Name!=row.Name||(spec.Role=="external_checked")==row.Standard){
+            return out,nil,fmt.Errorf("different actual selected capsule package identity")
+        }
     }
     if row.Standard{
         root,err:=filepath.EvalSymlinks(p.selection.environment.GOROOT);if err!=nil{return out,nil,err}
@@ -558,7 +586,7 @@ func(p *typedIRDependencyCapsulePlan) physical(row *typedIRSelectedListPackage,s
     for _,name:=range names{f:=files[name];ordered=append(ordered,f);out.Files=append(out.Files,typedIRDependencyCapsuleSnapshotFile{f.name,f.role,f.path,f.sha256,len(f.raw)})}
     if row.ImportPath=="unsafe"{
         if row.Export!=""||!row.Standard{return out,nil,fmt.Errorf("different selected canonical unsafe pseudo-package archive")}
-    }else if !(local&&row.Export==""){
+    }else if !(local&&row.Export==""&&!p.localV3()){
         cache,err:=filepath.EvalSymlinks(p.selection.environment.GOCACHE);if err!=nil{return out,nil,err}
         if !filepath.IsAbs(row.Export)||!in(cache,row.Export){return out,nil,fmt.Errorf("selected dependency export outside actual Go cache")}
         out.ExportPath=row.Export
@@ -792,13 +820,25 @@ func(p *typedIRDependencyCapsulePlan) prepareSelected(selection *typedIRDependen
         if row==nil||row.Export==""{return nil,fmt.Errorf("missing independent selected archive")}
         if err:=typedIRExternalRegular(row.Export);err!=nil{return nil,err};return os.Open(row.Export)
     })
+    localCount:=0
     for j:=range selection.rows{
         row:=&selection.rows[j]
-        if typedIRDependencyCapsuleLocal(row){if p.specs[row.ImportPath]!=nil{return fmt.Errorf("local generated package cannot be a manual dependency capsule")};continue}
+        if typedIRDependencyCapsuleLocal(row){
+            if p.specs[row.ImportPath]!=nil{return fmt.Errorf("local generated package cannot be a manual dependency capsule")}
+            localCount++
+            if p.localV3(){
+                local:=p.localSpecs[row.ImportPath]
+                if local==nil||local.Name!=row.Name||row.ImportPath==selection.main&&local.Disposition!=typedIRLocalGenerated{
+                    return fmt.Errorf("missing actual selected local source disposition")
+                }
+            }
+            continue
+        }
         if p.specs[row.ImportPath]==nil{return fmt.Errorf("missing explicit selected dependency effect owner: %s",row.ImportPath)}
         if _,err:=p.build(row.ImportPath);err!=nil{return err}
     }
     if len(p.owners)!=len(p.specs){return fmt.Errorf("unselected explicit dependency capsule owner")}
+    if p.localV3()&&localCount!=len(p.localSpecs){return fmt.Errorf("unselected explicit local source owner")}
     snapshot,err:=p.currentSourceSnapshot();if err!=nil{return err}
     p.snapshot=snapshot
     return nil
@@ -812,6 +852,7 @@ func(p *typedIRDependencyCapsulePlan) check(path string)(*Package,error){
     o:=p.owner(path)
     if o==nil{return nil,nil}
     if o.row.Standard{return nil,nil}
+    if typedIRDependencyCapsuleLocal(o.row){return nil,fmt.Errorf("local source-only owner must use its original local checker")}
     if err:=o.revalidate();err!=nil{return nil,err}
     if o.Source==nil||o.Source!=o.Package{return nil,fmt.Errorf("different nonstock canonical source owner")}
     return o.Package,nil
@@ -831,13 +872,22 @@ func(p *typedIRDependencyCapsulePlan) recheckManifest()error{
         len(p.nativeTaskGroupOmissions)!=len(p.manifest.NativeTaskGroupOmissions){return fmt.Errorf("changed actual parsed dependency capsule plan")}
     for j:=range p.manifest.Packages{spec:=&p.manifest.Packages[j];if p.specs[spec.Path]!=spec{return fmt.Errorf("different dependency capsule manifest owner identity")}}
     for j:=range p.manifest.NativeTaskGroupOmissions{group:=&p.manifest.NativeTaskGroupOmissions[j];if p.nativeTaskGroupOmissions[group.Package]!=group{return fmt.Errorf("different native task-group omission declaration identity")}}
+    if err:=p.recheckLocalSpecs();err!=nil{return err}
     if _,err:=p.checkedSelectedValueScope();err!=nil{return err}
     return nil
 }
 func(o *typedIRDependencyCapsuleOwner) revalidate()error{
-    if o==nil||o.plan==nil||o.row==nil||o.spec==nil||o.plan.owner(o.row.ImportPath)!=o||o.plan.specs[o.row.ImportPath]!=o.spec||
+    if o==nil||o.plan==nil||o.row==nil||o.spec==nil||o.plan.owner(o.row.ImportPath)!=o||
         o.Package==nil||o.Package.Type==nil||o.Export==nil||len(o.direct)!=len(o.imports){return fmt.Errorf("different actual dependency capsule owner")}
     p:=o.plan
+    local:=typedIRDependencyCapsuleLocal(o.row)
+    if local{
+        if !p.localV3()||p.localDisposition==nil||!p.localDisposition.sourceOnly(o.row.ImportPath)||
+            p.localDisposition.checked(o.row.ImportPath)!=o.Package||o.Source!=o.Package||
+            p.localPhysicalSpecs[o.row.ImportPath]!=o.spec||o.spec.Role!="local_source_only"{
+            return fmt.Errorf("different actual checked explicit local source-only owner")
+        }
+    }else if p.specs[o.row.ImportPath]!=o.spec{return fmt.Errorf("different actual dependency capsule owner spec")}
     if err:=p.recheckManifest();err!=nil{return err};if err:=p.selection.revalidate();err!=nil{return err}
     physical,files,err:=p.physical(o.row,o.spec);if err!=nil{return err}
     if !reflect.DeepEqual(physical,o.physical)||len(files)!=len(o.files){return fmt.Errorf("different actual selected dependency physical inventory")}
@@ -851,12 +901,12 @@ func(o *typedIRDependencyCapsuleOwner) revalidate()error{
             return fmt.Errorf("different canonical external source/archive owner")
         }
     }
-    checkedSource:=o.spec.Role=="external_checked"||o.spec.Role=="stock_checked"
+    checkedSource:=local||o.spec.Role=="external_checked"||o.spec.Role=="stock_checked"
     if (o.Source!=nil)!=checkedSource{return fmt.Errorf("different retained source checker role")}
     if o.Source!=nil&&(o.Source.Info==nil||o.Source.Type==nil){return fmt.Errorf("missing actual retained source checker")}
     for _,file:=range o.files{if file.role=="go"&&file.ast==nil{return fmt.Errorf("missing original selected source syntax pointer")}}
-    for j,path:=range o.direct{dep:=p.owner(path);if dep==nil||dep.Package==nil||dep.Package.Type!=o.imports[j]{return fmt.Errorf("different actual canonical dependency source import")}}
-    if !o.row.Standard{
+    for j,path:=range o.direct{actual:=p.canonicalSourceImport(path);if actual==nil||actual!=o.imports[j]{return fmt.Errorf("different actual canonical dependency source import")}}
+    if !o.row.Standard&&!local{
         now,err:=o.readLicenses();if err!=nil{return err}
         if !reflect.DeepEqual(now,o.licenses){return fmt.Errorf("changed actual selected dependency module license")}
     }
@@ -923,7 +973,18 @@ func(p *typedIRDependencyCapsulePlan) currentSourceSnapshot()(typedIRDependencyC
     for j:=range p.selection.rows{
         row:=&p.selection.rows[j]
         if typedIRDependencyCapsuleLocal(row){
-            physical,_,err:=p.physical(row,nil);if err!=nil{return out,err}
+            var spec *typedIRDependencyCapsulePackageSpec
+            if p.localV3(){
+                spec=p.localPhysicalSpecs[row.ImportPath]
+                if p.localDisposition!=nil&&p.localDisposition.sourceOnly(row.ImportPath){
+                    owner:=p.owner(row.ImportPath)
+                    if owner==nil{return out,fmt.Errorf("missing actual selected local source-only snapshot owner")}
+                    if err:=owner.revalidate();err!=nil{return out,err}
+                    out.Packages=append(out.Packages,owner.physical)
+                    continue
+                }
+            }
+            physical,_,err:=p.physical(row,spec);if err!=nil{return out,err}
             out.Packages=append(out.Packages,physical)
         }else{
             owner:=p.owner(row.ImportPath);if owner==nil{return out,fmt.Errorf("unowned actual selected dependency snapshot")}
@@ -937,6 +998,10 @@ func(p *typedIRDependencyCapsulePlan) sourceSnapshot()(typedIRDependencyCapsuleS
     if p==nil||p.selection==nil{return typedIRDependencyCapsuleSourceSnapshot{},fmt.Errorf("missing prepared source snapshot")}
     if err:=p.recheckManifest();err!=nil{return typedIRDependencyCapsuleSourceSnapshot{},err}
     if err:=p.selection.revalidate();err!=nil{return typedIRDependencyCapsuleSourceSnapshot{},err}
+    if p.localV3(){
+        if p.localDisposition==nil||len(p.owners)!=len(p.specs)+p.sourceOnlyOwnerCount(){return typedIRDependencyCapsuleSourceSnapshot{},fmt.Errorf("missing actual checked explicit local source disposition")}
+        if err:=p.localDisposition.revalidate();err!=nil{return typedIRDependencyCapsuleSourceSnapshot{},err}
+    }
     out,err:=p.currentSourceSnapshot();if err!=nil{return out,err}
     if !reflect.DeepEqual(out,p.snapshot){return out,fmt.Errorf("different selected physical dependency source snapshot")}
     return out,nil

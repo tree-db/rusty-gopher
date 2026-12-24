@@ -1207,6 +1207,7 @@ func (e irRustEmitter) memoryRecordModule(roots []IRTypeID) (string, error) {
 			return nil
 		}
 		seen[id] = true
+		if _,handled,err:=e.manualResourceType(id);handled||err!=nil{return err}
 		if e.testingOpaqueType(id) || e.seededRandOpaqueType(id) {
 			return nil
 		}

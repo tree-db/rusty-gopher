@@ -28,6 +28,7 @@ type typedIRDependencyCapsuleActionBinding struct {
     iter *typedIRIterStartup
     crcStock *typedIRCRC32RootAction
     crcExternal *typedIRSelectedCRC32AliasAction
+    resourceRoot *typedIRManualResourceErrorRoot
 }
 
 type preparedTypedIRDependencyCapsules struct {
@@ -40,6 +41,7 @@ type preparedTypedIRDependencyCapsules struct {
     textErrors *typedIRSelectedTextErrorCalls
     endian *typedIRSelectedLittleEndianCalls
     values *typedIRSelectedCapsuleValueOperations
+    resource *typedIRManualResourcePlan
     final *typedIRDependencyCapsuleFinalEffects
     projection *typedIRFixedInitProjection
     sites map[typedIRDependencyCapsuleSiteKey]*typedIRDependencyCapsuleExpectedSite
@@ -66,7 +68,7 @@ func typedIRDependencyCapsuleIterDuePackages(p *IRProgram)([]IRPackageID,error){
         if active[path]{return false,fmt.Errorf("cyclic actual selected dependency capsule source edges")}
         row:=sel.byPath[path]
         if row==nil{return false,fmt.Errorf("missing actual selected dependency capsule edge")}
-        if !typedIRDependencyCapsuleLocal(row){
+        if !typedIRDependencyCapsuleLocal(row)||p.localSourceDisposition!=nil&&p.localSourceDisposition.sourceOnly(path){
             owner:=plan.owner(path)
             if owner==nil||owner.plan!=plan||owner.row!=row{return false,fmt.Errorf("missing actual selected dependency capsule owner")}
         }
@@ -195,10 +197,23 @@ func(p *IRProgram) prepareDependencyCapsuleOperations(b *typedIRInstanceBindings
         fmtOwner,err:=selected("fmt");if err!=nil{return err}
         errorOwner,err:=selected("errors");if err!=nil{return err}
         shaOwner,err:=selected("crypto/sha256");if err!=nil{return err}
-        r.values,err=prepareTypedIRSelectedCapsuleValueOperations(q.stock,g,r.textErrors,bytesOwner,fmtOwner,errorOwner,shaOwner)
+        if in.plan.selectedValueErrorIs(){r.values,err=prepareTypedIRSelectedCapsuleValueOperations(q.stock,g,r.textErrors,bytesOwner,fmtOwner,errorOwner,shaOwner)
+        }else{r.values,err=prepareTypedIRSelectedCapsuleValueOperationsNewOnly(q.stock,g,r.textErrors,bytesOwner,fmtOwner,errorOwner,shaOwner)}
         if err!=nil{return err}
         if r.values==nil{return fmt.Errorf("missing actual selected value-operation receipt")}
     }
+    if p.manualResourcePlan!=nil{
+        if p.localSourceDisposition==nil||p.manualResourcePlan.program!=p||p.manualResourcePlan.input!=in||p.manualResourcePlan.use!=nil||r.values==nil{
+            return fmt.Errorf("different actual explicit resource scope")
+        }
+        r.resource=p.manualResourcePlan
+        if err:=r.resource.revalidateInputs();err!=nil{return err}
+        use,err:=prepareTypedIRManualResourceUseProof(p,b,r.resource.source,r.manualResourceReadonlyBoundary)
+        if err!=nil{return err}
+        if use==nil{return fmt.Errorf("missing actual readonly resource lifetime/borrow proof")}
+        if err:=use.interfaceScope(q);err!=nil{return err}
+        r.resource.use=use
+    }else if p.localSourceDisposition!=nil{return fmt.Errorf("missing actual explicit resource plan")}
     if err:=r.prepareSites();err!=nil{return err}
     p.dependencyCapsuleProgram=r
     return nil
@@ -222,6 +237,13 @@ func(r *preparedTypedIRDependencyCapsules) verifyOperations()error{
     if r.values!=nil{
         if r.values.constructors!=r.textErrors{return fmt.Errorf("different actual selected original error constructor receipt")}
         if err:=r.values.revalidate(r.planner.stock);err!=nil{return err}
+    }
+    if r.resource!=r.program.manualResourcePlan{return fmt.Errorf("different actual explicit resource operation source")}
+    if r.resource!=nil{
+        if r.resource.use==nil{return fmt.Errorf("missing actual readonly resource use proof")}
+        if err:=r.resource.revalidateInputs();err!=nil{return err}
+        if err:=r.resource.use.revalidate();err!=nil{return err}
+        if err:=r.resource.use.interfaceScope(r.planner);err!=nil{return err}
     }
     return r.revalidateSites()
 }
@@ -282,6 +304,7 @@ func(r *preparedTypedIRDependencyCapsules) actionID(ref typedIRFixedInitRef,a ty
     if a.iter!=nil{count++}
     if a.crcStock!=nil{count++}
     if a.crcExternal!=nil{count++}
+    if a.resourceRoot!=nil{count++}
     if count!=1{return "",fmt.Errorf("different actual fixed dependency action kind")}
     p:=r.program
     if len(a.local)!=0{
@@ -296,6 +319,18 @@ func(r *preparedTypedIRDependencyCapsules) actionID(ref typedIRFixedInitRef,a ty
             return "",fmt.Errorf("different actual fixed local initializer symbol")
         }
         return "local-init-symbol-"+strconv.Itoa(int(sym)),nil
+    }
+    if a.resourceRoot!=nil{
+        root:=a.resourceRoot
+        if r.resource==nil||r.final==nil||!owner.sourceOnly||owner.local!=0||unit.phase!=typedIRFixedInitStatic||
+            root.sourceOwner!=r.resource.owner||root.variable==nil||root.variable.Pkg()!=owner.checker||
+            root.id!=ref.unit||root.proofSHA!=unit.proofSHA||!typedIRManualCanonicalDigest(root.proofSHA)||
+            (root.role!="file_size"&&root.role!="out_of_bounds"){
+            return "",fmt.Errorf("different actual source-owned resource static error root")
+        }
+        found:=0;for _,actual:=range r.final.resourceRoots{if actual==root{found++}}
+        if found!=1{return "",fmt.Errorf("missing unique actual source-owned resource static root")}
+        return "resource-error-root-"+root.role,nil
     }
     if owner.local!=0||owner.checker==nil{return "",fmt.Errorf("different actual nonlocal fixed initialization owner")}
     if a.iter!=nil{
@@ -341,6 +376,7 @@ func(r *preparedTypedIRDependencyCapsules) verifyActionBindings()error{
     stockCRC:=map[typedIRCRC32RootAction]bool{}
     externalCRC:=map[typedIRSelectedCRC32AliasAction]bool{}
     iter:=false
+    resourceRoots:=map[*typedIRManualResourceErrorRoot]bool{}
     for _,ref:=range r.projection.actions{
         action,ok:=r.final.actions[ref]
         if !ok||seen[ref]{return fmt.Errorf("missing or repeated fixed dependency action binding")}
@@ -353,6 +389,8 @@ func(r *preparedTypedIRDependencyCapsules) verifyActionBindings()error{
             if iter{return fmt.Errorf("duplicate actual iter action")};iter=true
         }else if action.crcStock!=nil{
             if stockCRC[*action.crcStock]{return fmt.Errorf("duplicate actual CRC stock root action")};stockCRC[*action.crcStock]=true
+        }else if action.resourceRoot!=nil{
+            if resourceRoots[action.resourceRoot]{return fmt.Errorf("duplicate actual resource static root action")};resourceRoots[action.resourceRoot]=true
         }else{
             if externalCRC[*action.crcExternal]{return fmt.Errorf("duplicate actual CRC external alias action")};externalCRC[*action.crcExternal]=true
         }
@@ -365,6 +403,10 @@ func(r *preparedTypedIRDependencyCapsules) verifyActionBindings()error{
         len(externalCRC)!=len(r.crc.aliases.actions){
         return fmt.Errorf("incomplete actual represented stock and external root actions")
     }
+    if r.resource!=nil{
+        if len(resourceRoots)!=2||len(r.final.resourceRoots)!=2{return fmt.Errorf("incomplete actual source-owned resource static roots")}
+        for _,root:=range r.final.resourceRoots{if !resourceRoots[root]{return fmt.Errorf("missing actual source-owned resource static root action")}}
+    }else if len(resourceRoots)!=0||len(r.final.resourceRoots)!=0{return fmt.Errorf("unowned resource static root action")}
     return r.verifyCRCLazyAndRootOrder()
 }
 
@@ -453,6 +495,7 @@ func(p *IRProgram) verifyDependencyCapsuleProgram()error{
     }
     if err:=r.revalidate();err!=nil{return err}
     if err:=p.verifyDependencyCapsulePhysicalSites(p.Compiler.files);err!=nil{return err}
+    if err:=r.verifyManualResourceAssets(p.Compiler.files);err!=nil{return err}
     if err:=r.verifyEmittedStartup(irRustEmitter{p:p,interfaces:r.planner},"src/main.rs",p.Compiler.files);err!=nil{return err}
     fresh,err:=r.makeReceipt("src/main.rs",p.Compiler.files)
     if err!=nil{return err}
@@ -474,6 +517,9 @@ func(e irRustEmitter) dependencyCapsuleInstruction(i IRInstr)(string,bool,error)
     // Existing canonical stock operations retain their normal renderer
     // and actual source/site proofs. Only the explicitly selected value
     // receipt and exact external CRC operation use this dispatcher.
+    if r.resource!=nil{
+        if text,handled,err:=r.resource.instruction(e,i);handled||err!=nil{return text,handled,err}
+    }
     if r.values!=nil{
         if text,handled,err:=r.values.instruction(e,i);handled||err!=nil{return text,handled,err}
     }
@@ -498,6 +544,7 @@ func(e irRustEmitter) writeDependencyCapsuleInitializers(root *strings.Builder)e
         case action.iter!=nil:code,err=action.iter.startupCode(e)
         case action.crcStock!=nil:code,err=r.crc.stockActionCode(e,*action.crcStock)
         case action.crcExternal!=nil:code,err=r.crc.externalActionCode(e,*action.crcExternal)
+        case action.resourceRoot!=nil:code=fmt.Sprintf("    crate::go_manual_resource_errors::init_%s();\n",action.resourceRoot.role)
         default:return fmt.Errorf("missing actual fixed dependency emitter action")
         }
         if err!=nil{return err}
