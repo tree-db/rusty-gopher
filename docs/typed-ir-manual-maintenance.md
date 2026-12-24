@@ -30,7 +30,10 @@ directories so a later ownership comparison sees precisely the generated
 source tree.
 
 The current maintenance scope uses the existing ordinary v1 local function
-adapter ABI. A manifest explicitly identifies a receiverless, nongeneric
+adapter ABI and the pinned effective Go 1.26.3 Linux/amd64 (v1) profile:
+CGO disabled, no experiments, Go flags, GODEBUG or cache program, non-FIPS,
+and cache-only module resolution. The actual metadata command uses the same
+frozen effective profile. A manifest explicitly identifies a receiverless, nongeneric
 original Go function, the whole original Go input file SHA-256, the handwritten
 Rust file and SHA-256, and each checked argument's mode. The Rust file is
 relative to the manifest directory. The normal typed verifier and Rust
