@@ -83,13 +83,17 @@ func typedIRGoCommand(root string,args ...string)*exec.Cmd{
 	cmd:=exec.Command("go",args...)
 	cmd.Dir=root
 	// An existing module/cache is the input; translating does not fetch
-	// missing packages or modify go.mod/go.sum.
+	// missing packages or modify go.mod/go.sum. Nonempty overrides also
+	// replace persisted values: GONOPROXY must not inherit GOPRIVATE and
+	// select direct resolution, and checksum validation must remain local.
 	var env []string
 	for _,x:=range os.Environ(){
-		if strings.HasPrefix(x,"GOPROXY=")||strings.HasPrefix(x,"GOWORK=")||strings.HasPrefix(x,"GOTOOLCHAIN="){continue}
+		if strings.HasPrefix(x,"GOPROXY=")||strings.HasPrefix(x,"GONOPROXY=")||
+			strings.HasPrefix(x,"GOSUMDB=")||strings.HasPrefix(x,"GOVCS=")||
+			strings.HasPrefix(x,"GOWORK=")||strings.HasPrefix(x,"GOTOOLCHAIN="){continue}
 		env=append(env,x)
 	}
-	cmd.Env=append(env,"GOPROXY=off","GOWORK=off","GOTOOLCHAIN=local")
+	cmd.Env=append(env,"GOPROXY=off","GONOPROXY=none","GOSUMDB=off","GOVCS=*:off","GOWORK=off","GOTOOLCHAIN=local")
 	return cmd
 }
 func typedIRGoOutput(root string,args ...string)([]byte,error){
@@ -168,10 +172,13 @@ func loadTypedIRWithExternal(src,selector,tests,externalManifest string)(*IRProg
 	}
 	dir,err:=filepath.EvalSymlinks(filepath.Join(root,selector))
 	if err!=nil||!in(root,dir){return nil,fmt.Errorf("selected package directory is outside the module")}
-	raw,err:=typedIRGoOutput(root,"env","-json","GOOS","GOARCH","GOFLAGS","GOVERSION","GOROOT")
+	raw,err:=typedIRGoOutput(root,"env","-json","GOOS","GOARCH","GOFLAGS","GOVERSION","GOROOT","GOPROXY","GONOPROXY","GOSUMDB","GOVCS")
 	if err!=nil{return nil,err}
-	var environment struct{GOOS,GOARCH,GOFLAGS,GOVERSION,GOROOT string}
+	var environment struct{GOOS,GOARCH,GOFLAGS,GOVERSION,GOROOT,GOPROXY,GONOPROXY,GOSUMDB,GOVCS string}
 	if err=json.Unmarshal(raw,&environment);err!=nil{return nil,err}
+	if externalPlan!=nil&&(environment.GOPROXY!="off"||environment.GONOPROXY!="none"||environment.GOSUMDB!="off"||environment.GOVCS!="*:off"){
+		return nil,fmt.Errorf("explicit external manual source requires effective cache-only Go dependency resolution")
+	}
 	alternate,err:=typedIRHasAlternateSourceMetadata(environment.GOFLAGS)
 	if err!=nil{return nil,err}
 	if alternate{return nil,fmt.Errorf("typed-ir source overlays and alternate module files are not yet supported")}
