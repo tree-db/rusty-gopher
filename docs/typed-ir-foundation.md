@@ -446,3 +446,30 @@ call order, separate accounting and complete generated source dependency
 custody in both Rust profiles. Both `RESULT.json` and the separate
 `MANUAL-RESULT.json` must pass. The supplied Rust code is explicit trusted
 behavior, not a sandbox or proof of equivalence for arbitrary source.
+
+## Staged local interface demand and direct result-family proof
+
+An actual direct interface invocation can make a local concrete method
+body reachable before an outer native format sink needs evidence of its
+returned interface values. The compiler first inventories actual typed
+interface call sites and the same checked concrete graph. A provisional
+inventory supplies only the actual local direct-interface demand roots;
+it cannot grant native operations, stock imports, formatter domains or
+emission. If new concrete instances or closure bodies appear, the
+compiler lowers them and discards that inventory. Only a stable,
+revalidated inventory completes the ordinary interface and formatter
+proofs and prepares the real stock transaction. Full method-demand
+expansion can discover additional roots and repeat the same process;
+only the final stable transaction is bound and emitted.
+
+The first direct dynamic result-family proof requires actual finite
+sampled receiver types and exact checked local direct method targets,
+ordinary sampled arguments and the corresponding concrete result
+summaries. A program-wide set of boxed types is not a proof of a site's
+actual receiver family. Unknown dynamic receivers, promoted or adapted
+receivers, external method targets and unsupported callable/header
+flows remain conservative refusals in this analysis. The proof does not
+change runtime interface dispatch or provide an arbitrary callback or
+source effect grant. Existing static callable, by-value record-family,
+ordinary formatter, stock startup and explicit manual ownership proofs
+remain separately required.

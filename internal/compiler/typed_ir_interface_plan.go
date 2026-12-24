@@ -78,6 +78,7 @@ type typedIRInterfaceInvocation struct {
 
 type typedIRInterfacePlanner struct {
 	program *IRProgram
+    inventoryPending bool // demand-only or unfinished final proof; no full stock or method authority
 	dynamic []*typedIRDynamicType
 	methods []typedIRMethodIdentity
 	standardUses map[*types.Package]map[*types.Package]bool
@@ -345,6 +346,7 @@ func (q *typedIRInterfacePlanner) Invoke(selection *types.Selection) (*typedIRIn
 // roots, then rebuilds this planner to a fixed point.
 func (q *typedIRInterfacePlanner) dynamicMethodRoots() ([]typedIRRoot,error){
     if q==nil||q.program==nil{return nil,fmt.Errorf("missing dynamic root plan")}
+    if q.inventoryPending{return nil,fmt.Errorf("full dynamic roots require completed interface proofs")}
     roots:=[]typedIRRoot{}
     for _,d:=range q.dynamic{
         if !q.boxed[d.ID]&&q.fmtNestedMethods[d.ID]==0{continue}

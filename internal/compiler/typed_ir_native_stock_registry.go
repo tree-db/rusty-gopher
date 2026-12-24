@@ -118,7 +118,7 @@ func mergeTypedIRStockIterDependencies(groups ...[]typedIRStockIterDependency)([
 }
 
 func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(*preparedTypedIRStock,error){
-    if q==nil||q.program==nil||b==nil||b.Program!=q.program||b.Graph==nil||
+    if q==nil||q.program==nil||q.inventoryPending||b==nil||b.Program!=q.program||b.Graph==nil||
         q.program.StockProfile==nil||len(q.program.Packages)==0||q.stock!=nil{
         return nil,fmt.Errorf("missing or repeated typed stock preparation for the actual concrete graph")
     }
