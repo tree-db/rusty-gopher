@@ -78,7 +78,10 @@ def source(label, spec, out, inputs):
     dest = out/(label+"-source")
     for path, digest in spec["files"].items():
         if inputs:
-            raw = (inputs/label/path).read_bytes()
+            original = inputs/label/path
+            require(original.resolve(strict=True) == original and original.is_file()
+                    and original.is_relative_to(inputs), "noncanonical pinned local source input: " + path)
+            raw = original.read_bytes()
         else:
             url = f"https://raw.githubusercontent.com/{spec['repo']}/{spec['commit']}/{quote(path)}"
             with urllib.request.urlopen(url, timeout=15) as response:
@@ -176,6 +179,12 @@ def main():
     p.add_argument("--ci-checkout", action="store_true")
     a = p.parse_args()
     compiler, out = a.compiler.resolve(strict=True), a.output.absolute()
+    if a.ci_checkout:
+        require(a.inputs is not None and a.inputs.is_absolute()
+                and a.inputs.resolve(strict=True) == a.inputs and a.inputs.is_dir(),
+                "CI requires the verified local original source custody cache")
+    if a.inputs is not None:
+        a.inputs = a.inputs.resolve(strict=True)
     require(sha(compiler.read_bytes()) == a.compiler_sha256, "compiler does not match the independent digest")
     out.mkdir()
     for name in ("home", "tools", "tmp", "cargo-home"):

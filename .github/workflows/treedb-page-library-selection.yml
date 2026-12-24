@@ -1,0 +1,130 @@
+name: TreeDB page library source selection only
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: treedb-page-library-source-selection
+  cancel-in-progress: false
+
+jobs:
+  source-selection:
+    name: Optional / pinned original TreeDB page source inventory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: 2981ed978647a4c197912596e2581eec663cd9fd
+          path: original-treedb
+          fetch-depth: 1
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Authenticate exact source-only tooling and input root
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' 'f1fa1a15c22a4b2b6956f348169f58709196bb1a4824dc4e1464548827d0d658' scripts/verify/capture-treedb-page-library-selection.py | sha256sum --check --strict
+          printf '%s  %s\n' '1edb9cf33a611fc835a22deb475e34f151bbc756ec9c43e125b2422344d62ea8' scripts/verify/prepare-treedb-page-module-cache.py | sha256sum --check --strict
+          test "$(git -C original-treedb rev-parse HEAD)" = '2981ed978647a4c197912596e2581eec663cd9fd'
+          test "$(git -C original-treedb rev-parse 'HEAD^{tree}')" = '71db458e2a0bdf346cfcc62423a7fa4d40a7d608'
+          printf '%s  %s\n' '679b967af91fa4bd4ddcbe4da953fb069c840d9d1abc07e39c4bdfaa13154bdd' original-treedb/go.mod | sha256sum --check --strict
+          printf '%s  %s\n' 'ca4e8b410ea126783110158097733d1343d66c62de721501074d60849cdf1a35' original-treedb/go.sum | sha256sum --check --strict
+          mkdir "$(realpath "$RUNNER_TEMP")/tree-db-page-source-custody"
+          # Retain the actual pinned original TreeDB MIT notice beside its
+          # redistributable selected source content.
+          test -f original-treedb/LICENSE && test ! -L original-treedb/LICENSE
+          test "$(wc -c < original-treedb/LICENSE)" = 1071
+          notice="$(realpath "$RUNNER_TEMP")/tree-db-page-source-custody/licenses"
+          mkdir "$notice"
+          cp -- original-treedb/LICENSE "$notice/TreeDB-LICENSE"
+          printf '%s  %s\n' '6e9e9b2eba48804d5cc3835ad63993a5a7298c0efc89d30654332195737e92cb' "$notice/TreeDB-LICENSE" | sha256sum --check --strict
+          chmod a-w "$notice/TreeDB-LICENSE"
+          # This is the separate disposable original checkout, not the
+          # active compiler or a production database working tree.
+          chmod -R a-w original-treedb
+      # Same official exact Go release as ordinary compiler qualification.
+      # Authenticate the actual release tar before extracting, without a
+      # second setup-go download, old cache path, or Rust installation.
+      - name: Authenticate one exact official Go toolchain archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$(realpath "$RUNNER_TEMP/tree-db-page-source-custody")"
+          mkdir "$out/toolchain"
+          url='https://dl.google.com/go/go1.26.3.linux-amd64.tar.gz'
+          curl --fail --silent --show-error --proto '=https' --proto-redir '=https' \
+            --noproxy '*' --max-redirs 0 --retry 0 --max-time 180 --max-filesize 100000000 \
+            --output "$out/toolchain/go1.26.3.linux-amd64.tar.gz" "$url"
+          printf '%s  %s\n' '2b2cfc7148493da5e73981bffbf3353af381d5f93e789c82c79aff64962eb556' \
+            "$out/toolchain/go1.26.3.linux-amd64.tar.gz" > "$out/toolchain/official-sha256.txt"
+          sha256sum --check --strict "$out/toolchain/official-sha256.txt"
+          printf '%s\n' "$url" > "$out/toolchain/official-url.txt"
+          tar -xzf "$out/toolchain/go1.26.3.linux-amd64.tar.gz" \
+            --no-same-owner --no-same-permissions -C "$out/toolchain"
+          test -f "$out/toolchain/go/VERSION"
+          test "$(sed -n '1p' "$out/toolchain/go/VERSION")" = go1.26.3
+          chmod -R a-w "$out/toolchain/go"
+      - name: Acquire and independently authenticate two exact original module archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(realpath "$GITHUB_WORKSPACE/original-treedb")"
+          out="$(realpath "$RUNNER_TEMP/tree-db-page-source-custody")"
+          python3 scripts/verify/prepare-treedb-page-module-cache.py \
+            --collector "$(realpath scripts/verify/capture-treedb-page-library-selection.py)" \
+            --original "$root" --go "$(realpath "$out/toolchain/go/bin/go")" \
+            --git "$(realpath "$(command -v git)")" --out "$out/preseed"
+          test -f "$out/preseed/PAGE-MODULE-PRESEED.json"
+          # A separate fresh cache; no warming or mutation during selection.
+          chmod -R a-w "$out/preseed/modcache"
+      - name: Select original page library from verified cache only
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(realpath "$GITHUB_WORKSPACE/original-treedb")"
+          out="$(realpath "$RUNNER_TEMP/tree-db-page-source-custody")"
+          python3 scripts/verify/capture-treedb-page-library-selection.py \
+            --original "$root" --go "$(realpath "$out/toolchain/go/bin/go")" \
+            --git "$(realpath "$(command -v git)")" \
+            --module-cache "$(realpath "$out/preseed/modcache")" \
+            --evidence "$out/selection"
+          test -f "$out/selection/PAGE-LIBRARY-SELECTION-ONLY.json"
+      - name: Retain source and selection custody, including structured failure
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: treedb-page-library-source-selection
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/tree-db-page-source-custody/toolchain/go1.26.3.linux-amd64.tar.gz
+            ${{ runner.temp }}/tree-db-page-source-custody/toolchain/official-sha256.txt
+            ${{ runner.temp }}/tree-db-page-source-custody/toolchain/official-url.txt
+            ${{ runner.temp }}/tree-db-page-source-custody/licenses/TreeDB-LICENSE
+            ${{ runner.temp }}/tree-db-page-source-custody/preseed/*.json
+            ${{ runner.temp }}/tree-db-page-source-custody/preseed/logs/**
+            ${{ runner.temp }}/tree-db-page-source-custody/preseed/file-proxy/**
+            ${{ runner.temp }}/tree-db-page-source-custody/preseed/licenses/**
+            ${{ runner.temp }}/tree-db-page-source-custody/preseed/modcache/github.com/tree-db/go-crc32-asm@v0.1.0/**
+            ${{ runner.temp }}/tree-db-page-source-custody/preseed/modcache/golang.org/x/sys@v0.48.0/**
+            ${{ runner.temp }}/tree-db-page-source-custody/preseed/modcache/cache/download/github.com/tree-db/go-crc32-asm/@v/v0.1.0.zip
+            ${{ runner.temp }}/tree-db-page-source-custody/preseed/modcache/cache/download/github.com/tree-db/go-crc32-asm/@v/v0.1.0.mod
+            ${{ runner.temp }}/tree-db-page-source-custody/preseed/modcache/cache/download/github.com/tree-db/go-crc32-asm/@v/v0.1.0.info
+            ${{ runner.temp }}/tree-db-page-source-custody/preseed/modcache/cache/download/github.com/tree-db/go-crc32-asm/@v/v0.1.0.ziphash
+            ${{ runner.temp }}/tree-db-page-source-custody/preseed/modcache/cache/download/golang.org/x/sys/@v/v0.48.0.zip
+            ${{ runner.temp }}/tree-db-page-source-custody/preseed/modcache/cache/download/golang.org/x/sys/@v/v0.48.0.mod
+            ${{ runner.temp }}/tree-db-page-source-custody/preseed/modcache/cache/download/golang.org/x/sys/@v/v0.48.0.info
+            ${{ runner.temp }}/tree-db-page-source-custody/preseed/modcache/cache/download/golang.org/x/sys/@v/v0.48.0.ziphash
+            ${{ runner.temp }}/tree-db-page-source-custody/selection/*.stdout
+            ${{ runner.temp }}/tree-db-page-source-custody/selection/*.stderr
+            ${{ runner.temp }}/tree-db-page-source-custody/selection/*.json
+            ${{ runner.temp }}/tree-db-page-source-custody/selection/selected-content/**

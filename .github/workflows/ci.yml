@@ -1372,9 +1372,90 @@ jobs:
           path: ${{ runner.temp }}/charmbracelet-original-higherorder
           retention-days: 14
           if-no-files-found: error
+      - name: Restore exact pinned paired row source custody
+        id: restore_paired_row_source_custody
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/paired-int-slice-original-source-cache
+          key: paired-int-slice-original-source-v1-7996ff126df27b97054346073d35a1c4f7d2ede3aa252adee01e5f3dd3014116
+      - name: Require exact paired row source cache or an actual miss
+        id: paired_row_source_cache_decision
+        if: ${{ !cancelled() && steps.restore_paired_row_source_custody.outcome == 'success' }}
+        shell: bash
+        env:
+          HIT: ${{ steps.restore_paired_row_source_custody.outputs.cache-hit }}
+          MATCHED: ${{ steps.restore_paired_row_source_custody.outputs.cache-matched-key }}
+          EXPECTED: paired-int-slice-original-source-v1-7996ff126df27b97054346073d35a1c4f7d2ede3aa252adee01e5f3dd3014116
+        run: |
+          set -euo pipefail
+          if [[ "$HIT" == true && "$MATCHED" == "$EXPECTED" ]]; then
+            printf 'mode=restore\n' >> "$GITHUB_OUTPUT"
+          elif [[ "$HIT" != true && -z "$MATCHED" ]]; then
+            printf 'mode=seed\n' >> "$GITHUB_OUTPUT"
+          else
+            echo 'Refusing any nonexact paired row source cache restoration' >&2
+            exit 1
+          fi
+      - name: Check out only the exact original Pascal sources on a cache miss
+        id: checkout_paired_row_pascal
+        if: ${{ !cancelled() && steps.paired_row_source_cache_decision.outcome == 'success' && steps.paired_row_source_cache_decision.outputs.mode == 'seed' }}
+        timeout-minutes: 2
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: TheAlgorithms/Go
+          ref: 5ba447ec5ff3d1213de65b92e726ee74c5d5cc19
+          path: .ci-inputs/paired-row-pascal-original
+          persist-credentials: false
+          fetch-depth: 1
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /LICENSE
+            /go.mod
+            /math/pascal/pascaltriangle.go
+      - name: Check out only the exact original arithmetic source on a cache miss
+        id: checkout_paired_row_arithmetic
+        if: ${{ !cancelled() && steps.paired_row_source_cache_decision.outcome == 'success' && steps.paired_row_source_cache_decision.outputs.mode == 'seed' }}
+        timeout-minutes: 2
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: NOMADxzy/tryHard
+          ref: 91935af27becf30e3e9d7c434d16c82ad7ed9af9
+          path: .ci-inputs/paired-row-arithmetic-original
+          persist-credentials: false
+          fetch-depth: 1
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /动态规划/1218/main.go
+      - name: Authenticate complete pinned paired row source bytes
+        id: authenticate_paired_row_source_custody
+        if: ${{ !cancelled() && steps.paired_row_source_cache_decision.outcome == 'success' && (steps.paired_row_source_cache_decision.outputs.mode == 'restore' || (steps.checkout_paired_row_pascal.outcome == 'success' && steps.checkout_paired_row_arithmetic.outcome == 'success')) }}
+        timeout-minutes: 2
+        shell: bash
+        env:
+          SOURCE_MODE: ${{ steps.paired_row_source_cache_decision.outputs.mode }}
+        run: |
+          set -euo pipefail
+          runner_temp="$(realpath "$RUNNER_TEMP")"
+          cache="$runner_temp/paired-int-slice-original-source-cache"
+          evidence="$runner_temp/paired-int-slice-rows"
+          mkdir -p "$evidence"
+          args=(--cache "$cache" --receipt "$evidence/source-custody.json" --git "$(realpath "$(command -v git)")" --expected-key 'paired-int-slice-original-source-v1-7996ff126df27b97054346073d35a1c4f7d2ede3aa252adee01e5f3dd3014116')
+          case "$SOURCE_MODE" in
+            seed) args+=(--pascal-checkout "$(realpath .ci-inputs/paired-row-pascal-original)" --arithmetic-checkout "$(realpath .ci-inputs/paired-row-arithmetic-original)") ;;
+            restore) ;;
+            *) echo 'Missing exact original source custody decision' >&2; exit 1 ;;
+          esac
+          python3 -IB scripts/verify/prepare-paired-int-slice-source-custody.py "${args[@]}"
+      - name: Save only verified exact original paired row input cache
+        if: ${{ !cancelled() && steps.authenticate_paired_row_source_custody.outcome == 'success' && steps.paired_row_source_cache_decision.outputs.mode == 'seed' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/paired-int-slice-original-source-cache
+          key: paired-int-slice-original-source-v1-7996ff126df27b97054346073d35a1c4f7d2ede3aa252adee01e5f3dd3014116
       - name: Verify unchanged paired integer row stores in Pascal and arithmetic subsequence
         id: verify_paired_int_slice_rows
-        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' && steps.authenticate_paired_row_source_custody.outcome == 'success' }}
         timeout-minutes: 5
         shell: bash
         run: |
@@ -1387,16 +1468,20 @@ jobs:
           compiler_sha="$(sha256sum "$compiler" | cut -d ' ' -f 1)"
           printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\n' \
             "$revision" "$tree" "$compiler_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$evidence/provenance.txt"
+          cache="$(realpath "$RUNNER_TEMP/paired-int-slice-original-source-cache")"
+          test -f "$evidence/source-custody.json"
           python3 -IB scripts/verify/verify-paired-int-slice-rows.py \
-            "$compiler" "$evidence/replay" \
+            "$compiler" "$evidence/replay" --inputs "$cache" \
             --ci-checkout --compiler-sha256 "$compiler_sha" 2>&1 | tee "$evidence/driver.log"
       - name: Archive paired row original Go and generated Rust transcripts
-        if: ${{ !cancelled() && (steps.verify_paired_int_slice_rows.outcome == 'success' || steps.verify_paired_int_slice_rows.outcome == 'failure') }}
+        if: ${{ !cancelled() && (steps.authenticate_paired_row_source_custody.outcome == 'success' || steps.authenticate_paired_row_source_custody.outcome == 'failure' || steps.verify_paired_int_slice_rows.outcome == 'success' || steps.verify_paired_int_slice_rows.outcome == 'failure') }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: paired-int-slice-rows-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           path: |
             ${{ runner.temp }}/paired-int-slice-rows/provenance.txt
+            ${{ runner.temp }}/paired-int-slice-rows/source-custody.json
+            ${{ runner.temp }}/paired-int-slice-rows/source-custody-stop.json
             ${{ runner.temp }}/paired-int-slice-rows/driver.log
             ${{ runner.temp }}/paired-int-slice-rows/replay/*.stdout
             ${{ runner.temp }}/paired-int-slice-rows/replay/*.stderr
