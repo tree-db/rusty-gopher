@@ -45,6 +45,93 @@ func verifyTypedIR(p *IRProgram) error {
 		if p.Entry!=0||r.Object==nil||!seen[r.Symbol]||!hasFile(r.File)||!hasPackage(r.Package)||p.Files[r.File].Package!=r.Package{return fmt.Errorf("invalid original typed Test root identity")}
 		fn:=p.Function(r.Symbol);if fn==nil||fn.File!=r.File||fn.Package!=r.Package||len(fn.Params)!=1||len(fn.Results)!=0{return fmt.Errorf("original Test root lost concrete source body")}
 	}
+	return verifyTypedIRRangeDeferOwners(p)
+}
+
+// A range body's deferred calls belong to the original lexical function,
+// not to the synthetic yield callback. The frontend authenticates that
+// source ownership; verify that the lowered hidden queue can only travel
+// along actual synthetic range callback constructions and continuations.
+func verifyTypedIRRangeDeferOwners(p *IRProgram) error {
+	fail:=func(f *IRFunction,msg string)error{return irUnsupported(IRSpan{File:f.File},"invalid typed IR range-defer ownership: "+msg)}
+	deferred:=map[IRSymbolID]bool{}
+	parents:=map[IRSymbolID]*IRFunction{}
+	for _,f:=range p.Functions{
+		for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
+			if i.Op==IRDefer{deferred[f.Symbol]=true}
+		}}
+		if f.RangeDeferOwner==0{continue}
+		owner:=p.Function(f.RangeDeferOwner)
+		if owner==nil||owner.RangeDeferOwner!=owner.Symbol||owner.InitOwner||owner.Body==nil||
+			f.InitOwner||f.Body==nil||f.Package!=owner.Package||f.Instance!=owner.Instance||
+			(f!=owner&&f.Closure==0){
+			return fail(f,"different actual lexical function")
+		}
+	}
+	for _,f:=range p.Functions{
+		closures:=map[IRValueID]*IRFunction{}
+		marked:=map[IRValueID]*IRFunction{}
+		uses:=map[IRValueID]int{}
+		for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
+			target:=p.Function(i.Symbol)
+			if target==nil{continue}
+			synthetic:=target.RangeDeferOwner!=0&&target.RangeDeferOwner!=target.Symbol
+			if synthetic&&(i.Op!=IRMakeClosure||i.Closure!=target.Closure||i.Instance!=target.Instance||
+				len(i.Results)!=1||f.RangeDeferOwner!=target.RangeDeferOwner||f==target){
+				return fail(f,"synthetic deferred range callback lacks its actual parent construction")
+			}
+			if i.Op==IRMakeClosure&&len(i.Results)==1{
+				closures[i.Results[0]]=target
+				if synthetic{marked[i.Results[0]]=target}
+			}
+		}}
+		for _,place:=range f.Places{
+			if marked[place.Base]!=nil||marked[place.Index]!=nil{
+				return fail(f,"synthetic deferred range callback used as storage")
+			}
+		}
+		for _,block:=range f.Blocks[1:]{
+			for _,i:=range block.Instrs{
+				if marked[i.Callee]!=nil{return fail(f,"synthetic deferred range callback used as ordinary callee")}
+				for j,v:=range i.Inputs{
+					if marked[v]!=nil{
+						if i.Op!=IRRangeFuncCall||j!=1{return fail(f,"synthetic deferred range callback escaped its range invocation")}
+						uses[v]++
+					}
+				}
+				if i.Op!=IRRangeFuncCall{continue}
+				// The per-function verifier has already proved this exact
+				// two-operand instruction and its actual closure producer.
+				child:=closures[i.Inputs[1]]
+				if child==nil{return fail(f,"missing actual synthetic range callback")}
+				if child.RangeDeferOwner==child.Symbol||deferred[child.Symbol]&&child.RangeDeferOwner==0{
+					return fail(f,"synthetic callback cannot own a private defer queue")
+				}
+				if child.RangeDeferOwner!=0{
+					if marked[i.Inputs[1]]!=child||parents[child.Symbol]!=nil||
+						f.RangeDeferOwner!=child.RangeDeferOwner{
+						return fail(f,"different or repeated synthetic defer owner edge")
+					}
+					parents[child.Symbol]=f
+				}
+			}
+			for _,v:=range block.Term.Inputs{if marked[v]!=nil{return fail(f,"synthetic deferred range callback returned")}}
+		}
+		for v:=range marked{if uses[v]!=1{return fail(f,"synthetic deferred range callback lacks its sole range invocation")}}
+	}
+	for _,f:=range p.Functions{
+		if f.RangeDeferOwner==0||f.RangeDeferOwner==f.Symbol{continue}
+		seen:=map[IRSymbolID]bool{}
+		for current:=f;current.Symbol!=f.RangeDeferOwner;{
+			if seen[current.Symbol]{return fail(f,"cyclic synthetic range owner chain")}
+			seen[current.Symbol]=true
+			parent:=parents[current.Symbol]
+			if parent==nil||parent.RangeDeferOwner!=f.RangeDeferOwner{
+				return fail(f,"synthetic range chain does not reach lexical defer owner")
+			}
+			current=parent
+		}
+	}
 	return nil
 }
 

@@ -224,6 +224,7 @@ type IRFunction struct {
 	Decl *ast.FuncDecl // frontend source only; original declaration, when present
 	Body *ast.BlockStmt // actual body of an original declaration or function literal
 	InitOwner bool // synthetic function for the original checked package InitOrder
+	RangeDeferOwner IRSymbolID // lexical function owns this queue; self on owner, same owner on synthetic range callbacks only
 	Captures []IRSymbolID // ordered hidden capture-place parameters
 	CapturedCells []IRSymbolID // owner slots shared with a nested function
 	Signature IRTypeID

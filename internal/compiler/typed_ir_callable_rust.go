@@ -60,9 +60,31 @@ func(e irRustEmitter) callableFunction(i IRInstr)(*IRFunction,IRType,error) {
 	return fn,sig,nil
 }
 
+// A marked synthetic range frame receives only the original lexical
+// function's private defer-registration capability. It is not a Go
+// argument, captured variable, result, or runtime storage type. The
+// source binding and whole-program verifier prove the actual range
+// ancestry and constructor; recheck the exact owner shell here.
+func(e irRustEmitter) callableRangeDeferScope(fn *IRFunction)(bool,error) {
+	if fn==nil||e.p==nil{return false,fmt.Errorf("missing callable defer owner")}
+	if fn.RangeDeferOwner==0{return false,nil}
+	owner:=e.p.Function(fn.RangeDeferOwner)
+	if owner==nil||owner.Symbol!=fn.RangeDeferOwner||owner.RangeDeferOwner!=owner.Symbol||
+		owner.Instance!=fn.Instance||owner.Package!=fn.Package||owner.InitOwner||owner.Body==nil{
+		return false,fmt.Errorf("different lexical range defer owner")
+	}
+	if owner==fn{return false,nil} // original owner creates its own scope at entry
+	if fn.Closure==0||fn.InitOwner||fn.Decl!=nil||fn.Body==nil{
+		return false,fmt.Errorf("range defer scope requires an actual synthetic callback")
+	}
+	return true,nil
+}
+
 // Hidden lexical bindings are Place handles, never freshly allocated
 // value copies. B's shared memory emitter uses these same symbol IDs
 // for loads/stores, while function constructors clone actual handles.
+// A synthetic range defer scope is separate compiler-private metadata
+// and follows all real Go capture-place parameters.
 func(e irRustEmitter) callableCaptureParams(fn *IRFunction)([]string,map[IRSymbolID]bool,error) {
 	names:=[]string{}
 	seen:=map[IRSymbolID]bool{}
@@ -75,6 +97,8 @@ func(e irRustEmitter) callableCaptureParams(fn *IRFunction)([]string,map[IRSymbo
 		names=append(names,e.local(id)+": crate::go_memory::Place<"+t+">")
 		seen[id]=true
 	}
+	withScope,err:=e.callableRangeDeferScope(fn);if err!=nil{return nil,nil,err}
+	if withScope{names=append(names,"go_deferred: crate::typed_ir_goexit::DeferredScope")}
 	return names,seen,nil
 }
 func(e irRustEmitter) callableClosureArgs(t IRType)([]string,string,error) {
@@ -214,6 +238,18 @@ func(e irRustEmitter) callableConstructor(i IRInstr)(string,error) {
 			name:=fmt.Sprintf("_g_capture_%d",j)
 			prefix=append(prefix,"let "+name+": "+ty+" = "+value+";")
 			extra=append(extra,name+".clone()")
+		}
+		withScope,err:=e.callableRangeDeferScope(fn);if err!=nil{return "",err}
+		if withScope {
+			if e.fn==nil||e.fn.RangeDeferOwner!=fn.RangeDeferOwner||
+				e.fn.Instance!=fn.Instance||e.fn.Package!=fn.Package{
+				return "",irUnsupported(i.Span,"synthetic range callback lacks its actual lexical defer scope")
+			}
+			if _,err=e.callableRangeDeferScope(e.fn);err!=nil{return "",err}
+			// Clone only the compiler-private Weak registration handle.
+			// The original lexical invocation owns the strong queue.
+			prefix=append(prefix,"let _g_defer_scope = go_deferred.clone();")
+			extra=append(extra,"_g_defer_scope.clone()")
 		}
 	case IRMethodRef:
 		if fn.Receiver==0||len(fn.Captures)!=0||fn.Closure!=0||len(i.Places)!=0 {

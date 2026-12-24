@@ -20,6 +20,8 @@ type typedIRInstanceBindings struct {
 	methodSites map[*IRFunction]map[IRValueID]*typedIRCheckedMethodSite
 	rangeReturnOwners map[*IRFunction]*typedIRRangeReturnPlan
 	rangeReturnFrames map[IRClosureID]*typedIRRangeReturnFrame
+	rangeDeferOwners map[*IRFunction]*typedIRRangeDeferPlan
+	rangeDeferFrames map[IRClosureID]*typedIRRangeDeferFrame
 }
 func newTypedIRInstanceBindings(p *IRProgram,q *typedIRInstanceGraph)(*typedIRInstanceBindings,error) {
 	if p==nil || q==nil || len(p.Packages)==0 || len(p.Types)==0 || len(p.Symbols)==0 {

@@ -147,11 +147,97 @@ func main(){a,b:=first();println(a,b,second())}
     for plan:=range plans{if b.RangeReturnOwner(plan.Owner)!=plan{t.Fatal("repeat binding replaced exact return owner")}}
 }
 
-func TestTypedIRRangeFunctionRefusesUnimplementedNonlocalDefer(t *testing.T) {
-	p:=typedIRInstanceTestPackageVersion(t,`package main
+func TestTypedIRRangeDeferBindsActualLexicalScope(t *testing.T) {
+    const source=`package main
 func seq(yield func(int)bool){yield(5)}
-func main(){for x:=range seq{defer println(x)}}
-`,"go1.23")
-	_,err:=buildTypedIRInstanceGraph([]*Package{p},[]typedIRRoot{{Func:typedIRNamedFunction(t,p,"main")}})
-	if err==nil{t.Fatal("nonlocal enclosing function defer became a yield-frame defer")}
+func outer(){
+    for x:=range seq {
+        for y:=range seq { defer println(x,y) }
+        local:=func(){ for z:=range seq { defer println(z) } }
+        local()
+        plain:=func(){ defer println(x) }
+        plain()
+    }
+}
+func main(){outer()}
+`
+    root:=t.TempDir()
+    fs:=token.NewFileSet()
+    file,err:=parser.ParseFile(fs,filepath.Join(root,"source.go"),source,parser.SkipObjectResolution)
+    if err!=nil{t.Fatal(err)}
+    info:=&types.Info{Types:map[ast.Expr]types.TypeAndValue{},Defs:map[*ast.Ident]types.Object{},
+        Uses:map[*ast.Ident]types.Object{},Selections:map[*ast.SelectorExpr]*types.Selection{},
+        Scopes:map[ast.Node]*types.Scope{},Implicits:map[ast.Node]types.Object{},
+        Instances:map[*ast.Ident]types.Instance{},FileVersions:map[*ast.File]string{}}
+    conf:=types.Config{GoVersion:"go1.23",Sizes:types.SizesFor("gc","amd64")}
+    checked,err:=conf.Check("unseen.test/range_defer",fs,[]*ast.File{file},info)
+    if err!=nil{t.Fatal(err)}
+    sourcePkg:=&Package{GoPackage:GoPackage{ImportPath:checked.Path(),Name:checked.Name(),Dir:root},
+        Type:checked,Info:info,Files:[]*ast.File{file},State:2}
+    compiler:=&Compiler{root:root,fs:fs,pkgs:map[string]*Package{checked.Path():sourcePkg}}
+    p,err:=newTypedIRProgram(compiler,map[*ast.File][]byte{file:[]byte(source)})
+    if err!=nil{t.Fatal(err)}
+    b,err:=prepareTypedIRReachableFunctions(p)
+    if err!=nil{t.Fatal(err)}
+    owners:=map[*IRFunction]int{}
+    statements:=map[*ast.DeferStmt]IRClosureID{}
+    frames:=map[IRClosureID]*IRFunction{}
+    direct,relay,ordinary:=0,0,0
+    for _,closure:=range b.Graph.Closures(){
+        f:=p.Function(b.closures[closure.ID])
+        if f==nil{t.Fatal("missing actual closure shell")}
+        owner:=b.RangeDeferOwner(f)
+        if closure.Range==nil {
+            if owner!=nil&&owner!=f{t.Fatal("original literal borrowed outer range defer scope")}
+            if owner==nil {
+                if f.RangeDeferOwner!=0{t.Fatal("ordinary literal has a private range defer marker")}
+                ordinary++
+            }
+            continue
+        }
+        if owner==nil||owner==f||b.RangeDeferOwner(owner)!=owner||f.RangeDeferOwner!=owner.Symbol {
+            t.Fatal("synthetic callback lost exact original lexical defer owner")
+        }
+        // A private control handle must not be represented by a fake
+        // Go capture slot; all original captured cells remain exact.
+        captures,err:=b.ClosureCaptures(closure.ID)
+        if err!=nil||len(captures)!=len(closure.Captures)||!typedIRRangeReturnIDsSame(captures,f.Captures){
+            t.Fatal("range defer scope altered real Go captures",err)
+        }
+        frames[closure.ID]=f
+        owners[owner]++
+        local,err:=typedIRRangeLocalPlan(b.Graph.Instance(closure.Instance),closure.Range)
+        if err!=nil{t.Fatal(err)}
+        if len(local.defers)==0{relay++}
+        for _,stmt:=range local.defers{
+            if !b.RangeDeferStatement(closure.ID,stmt)||statements[stmt]!=0 {
+                t.Fatal("different exact range defer statement ownership")
+            }
+            statements[stmt]=closure.ID
+            direct++
+        }
+    }
+    if len(owners)!=2||len(frames)!=3||direct!=2||relay!=1||ordinary!=1{
+        t.Fatalf("wrong actual defer domains %d/%d/%d/%d/%d",len(owners),len(frames),direct,relay,ordinary)
+    }
+    for owner,count:=range owners{
+        if owner.Closure==0&&count!=2||owner.Closure!=0&&count!=1{
+            t.Fatal("nested synthetic relay or independent literal defer owner differs")
+        }
+    }
+    for stmt,id:=range statements{
+        for other:=range frames{
+            if b.RangeDeferStatement(other,stmt)!=(other==id){t.Fatal("defer source leaked to another callback")}
+        }
+    }
+    before:=len(p.Symbols)
+    if err=b.AddConcreteBodies();err!=nil{t.Fatal(err)}
+    if len(p.Symbols)!=before{t.Fatal("repeat binding created fake Go defer scope storage")}
+    for owner:=range owners{if b.RangeDeferOwner(owner)!=owner{t.Fatal("repeat binding replaced lexical defer owner")}}
+    for id,f:=range frames{
+        if b.RangeDeferOwner(f)==nil{t.Fatal("repeat binding lost synthetic defer scope")}
+        for stmt,owner:=range statements{
+            if b.RangeDeferStatement(id,stmt)!=(id==owner){t.Fatal("repeat binding changed exact defer source")}
+        }
+    }
 }

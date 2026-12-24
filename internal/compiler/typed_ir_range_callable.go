@@ -68,6 +68,7 @@ type typedIRRangeLabelPlan struct {
 	locals []*types.Label // deterministic physical declaration order
 	branches map[*ast.BranchStmt]*types.Label
 	returns []*ast.ReturnStmt // actual current synthetic frame
+	defers []*ast.DeferStmt // actual current synthetic frame, outer lexical defer owner
 	returnOwner ast.Node // nearest original FuncDecl/Literal in the actual file
 }
 
@@ -121,8 +122,11 @@ func typedIRRangeLocalPlan(inst *typedIRInstance,r *ast.RangeStmt)(*typedIRRange
 			}
 			plan.returns=append(plan.returns,x)
 		case *ast.DeferStmt:
-			failure=fmt.Errorf("range function body needs nonlocal defer lowering")
-			return false
+			if x.Call==nil||plan.returnOwner==nil||typedIRNearestOwner(parents,x)!=plan.returnOwner {
+				failure=fmt.Errorf("range defer differs from actual original source owner")
+				return false
+			}
+			plan.defers=append(plan.defers,x)
 		case *ast.LabeledStmt:
 			lab,_:=p.Info.Defs[x.Label].(*types.Label)
 			if x.Label.Name=="_"{
