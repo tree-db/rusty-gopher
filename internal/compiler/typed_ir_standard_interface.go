@@ -217,6 +217,10 @@ func (q *typedIRInterfacePlanner) ownsStandardImport(source,dep *types.Package)b
         q.program.packageIDs[dep]!=0||!q.program.StockPaths[dep.Path()]{
         return false
     }
+    // The actual canonical unsafe pseudo-package has no runtime
+    // initializer. Admit only a complete checked layout-query use
+    // census, not arbitrary raw unsafe source or foreign linkage.
+    if dep==types.Unsafe{return typedIRLayoutOnlyUnsafeImport(q.program,source,dep)}
     // This startup class has its own independently authenticated
     // source edge. Even a real native call cannot substitute a missing
     // no-work receipt for a registered package.

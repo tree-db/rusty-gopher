@@ -168,6 +168,7 @@ func loadTypedIR(src,selector,tests string)(*IRProgram,error){
 	if sizes==nil{return nil,fmt.Errorf("unknown Go target architecture %s",environment.GOARCH)}
 	intBits:=int(sizes.Sizeof(types.Typ[types.Int])*8)
 	if intBits!=32&&intBits!=64{return nil,fmt.Errorf("unsupported Go int width %d",intBits)}
+	if sizes.Sizeof(types.Typ[types.Uintptr])*8!=int64(intBits){return nil,fmt.Errorf("different Go uintptr target width")}
 
 	listArgs:=[]string{"list","-mod=readonly","-deps","-export","-compiled","-json"}
 	if tests=="unit"{listArgs=append(listArgs,"-test")}
@@ -249,6 +250,7 @@ func loadTypedIR(src,selector,tests string)(*IRProgram,error){
 	p,err:=newTypedIRProgram(c,l.captured)
 	if err!=nil{return nil,err}
 	p.IntBits=intBits
+	p.GoSizes=l.sizes
 	p.StockPaths=stockPaths
 	p.StockProfile=&typedIRStockProfile{GoRoot:environment.GOROOT,GoVersion:environment.GOVERSION,
 		GoOS:environment.GOOS,GoArch:environment.GOARCH,GoFlags:environment.GOFLAGS,
