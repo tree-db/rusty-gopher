@@ -215,6 +215,7 @@ func testingNativeFormatPlan(q *typedIRInterfacePlanner, fn *IRFunction, i IRIns
 	if q == nil || fn == nil {
 		return false, nil
 	}
+	if i.Op==IRDefer{return q.planDeferredTesting(fn,i)}
 	e := irRustEmitter{p:q.program, fn:fn, interfaces:q}
 	_, formatted, operands, handled, err := e.testingFormatOperands(i)
 	if !handled || err != nil {
@@ -266,6 +267,7 @@ func (e irRustEmitter) testingInstruction(i IRInstr) (string, bool, error) {
 	if testingNamedOwner(e.p) == nil {
 		return "", false, nil
 	}
+	if code,handled,err:=e.testingShortInstruction(i);handled||err!=nil{return code,handled,err}
 	switch i.Op {
 	case IRAddress, IRLoad, IRStore:
 		for _, p := range i.Places {

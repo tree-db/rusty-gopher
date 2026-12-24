@@ -78,13 +78,35 @@ func(q *typedIRInterfacePlanner) stableDeferredFmtPack(f *IRFunction,i IRInstr,p
     if declared==nil||actual==nil||!types.Identical(declared,actual){
         return nil,irUnsupported(i.Span,"deferred fmt differs from actual canonical free function")
     }
-    d:=&typedIRFmtDomain{q:q,fn:f,plan:plan,defs:map[IRValueID]IRInstr{},uses:map[IRValueID]int{}}
-    type position struct{block,index int}
-    positions:=map[IRValueID]position{}
-    count:=func(v IRValueID){if v!=0{d.uses[v]++}}
-    for _,place:=range f.Places{count(place.Base);count(place.Index)}
     r:=&typedIRDeferredFmtReceipt{q:q,fn:f,format:format,pack:pack,symbol:i.Symbol,instance:i.Instance,
         typ:i.Type,span:i.Span,kind:plan.kind,block:-1,index:-1}
+    at,err:=q.proveStableDeferredFmtOperands(f,i,plan,format,pack,0,r.sameOp)
+    if err!=nil{return nil,err}
+    r.block,r.index=at.block,at.index
+    if !r.matches(q,f,i){return nil,irUnsupported(i.Span,"different actual deferred fmt source site")}
+    return r,nil
+}
+
+type typedIRDeferredFmtPosition struct{block,index int}
+
+// Prove the actual fresh scalar pack's delayed lifetime only. The
+// caller separately authenticates the original physical IRDefer and
+// canonical provider/instance receipt; this helper grants no operation.
+// A provider with a sampled receiver also proves its unique actual
+// value before the format/argument pack, rather than rereading a cell.
+func(q *typedIRInterfacePlanner) proveStableDeferredFmtOperands(f *IRFunction,i IRInstr,plan *typedIRStdCallPlan,
+    format,pack,receiver IRValueID,sameOp func(IRInstr)bool)(*typedIRDeferredFmtPosition,error){
+    if q==nil||q.program==nil||f==nil||q.program.Function(f.Symbol)!=f||plan==nil||
+        sameOp==nil||!sameOp(i)||pack==0||pack==format||
+        receiver!=0&&(receiver==pack||receiver==format){
+        return nil,irUnsupported(i.Span,"unsupported deferred native fmt operand shape")
+    }
+    p:=q.program
+    d:=&typedIRFmtDomain{q:q,fn:f,plan:plan,defs:map[IRValueID]IRInstr{},uses:map[IRValueID]int{}}
+    positions:=map[IRValueID]typedIRDeferredFmtPosition{}
+    count:=func(v IRValueID){if v!=0{d.uses[v]++}}
+    for _,place:=range f.Places{count(place.Base);count(place.Index)}
+    site:=&typedIRDeferredFmtPosition{block:-1,index:-1}
     for bi,block:=range f.Blocks{
         for _,v:=range block.Term.Inputs{count(v)}
         for oi,op:=range block.Instrs{
@@ -93,45 +115,56 @@ func(q *typedIRInterfacePlanner) stableDeferredFmtPack(f *IRFunction,i IRInstr,p
             for _,v:=range op.Results{
                 if _,exists:=d.defs[v];exists{return nil,fmt.Errorf("nonunique deferred fmt value producer")}
                 d.defs[v]=op
-                positions[v]=position{block:bi,index:oi}
+                positions[v]=typedIRDeferredFmtPosition{block:bi,index:oi}
             }
-            if r.sameOp(op){
-                if r.block>=0{return nil,fmt.Errorf("nonunique actual deferred fmt site")}
-                r.block,r.index=bi,oi
+            if sameOp(op){
+                if site.block>=0{return nil,fmt.Errorf("nonunique actual deferred fmt site")}
+                site.block,site.index=bi,oi
             }
         }
     }
-    if !r.matches(q,f,i)||d.uses[r.pack]!=1{
+    if site.block<=0||site.block>=len(f.Blocks)||f.Blocks[site.block].ID!=IRBlockID(site.block)||
+        site.index<0||site.index>=len(f.Blocks[site.block].Instrs)||
+        !sameOp(f.Blocks[site.block].Instrs[site.index])||d.uses[pack]!=1{
         return nil,irUnsupported(i.Span,"deferred fmt pack is not the unique actual sampled argument")
     }
     // C currently normalizes the fresh packed slice in the same
     // actual block before registration. Requiring this exact ordered
     // shape avoids any stale previous-iteration SSA-like slot, without
     // claiming a general dominance/loop lifetime proof.
-    packedAt,found:=positions[r.pack]
-    if !found||packedAt.block!=r.block||packedAt.index>=r.index{
+    packedAt,found:=positions[pack]
+    if !found||packedAt.block!=site.block||packedAt.index>=site.index{
         return nil,irUnsupported(i.Span,"deferred fmt pack not freshly produced before registration")
     }
     formatIndex:=-1
-    if r.format!=0{
+    if receiver!=0{
+        op,found:=d.defs[receiver]
+        at,placed:=positions[receiver]
+        if !found||!placed||at.block!=site.block||at.index>=packedAt.index||
+            d.uses[receiver]!=1||len(op.Results)!=1||op.Results[0]!=receiver{
+            return nil,irUnsupported(i.Span,"deferred fmt receiver must be the uniquely sampled actual value")
+        }
+        formatIndex=at.index
+    }
+    if format!=0{
         // The actual format is a checked immutable string constant,
         // sampled before the fresh normalized pack and registration.
         // The ordinary directive proof below uses this same value;
         // no mutable forwarding or a later re-read of a format cell.
-        t,err:=irInterfaceValueType(p,f,r.format);if err!=nil{return nil,err}
-        op,found:=d.defs[r.format]
-        at,placed:=positions[r.format]
-        if !found||!placed||at.block!=r.block||at.index>=packedAt.index||
-            d.uses[r.format]!=1||!types.Identical(t,types.Typ[types.String])||
+        t,err:=irInterfaceValueType(p,f,format);if err!=nil{return nil,err}
+        op,found:=d.defs[format]
+        at,placed:=positions[format]
+        if !found||!placed||at.block!=site.block||at.index<=formatIndex||at.index>=packedAt.index||
+            d.uses[format]!=1||!types.Identical(t,types.Typ[types.String])||
             op.Op!=IRConst||op.Constant==nil||op.Constant.Kind()!=constant.String||
-            len(op.Results)!=1||op.Results[0]!=r.format||len(op.Inputs)!=0||len(op.Places)!=0{
+            len(op.Results)!=1||op.Results[0]!=format||len(op.Inputs)!=0||len(op.Places)!=0{
             return nil,irUnsupported(i.Span,"deferred fmt format must be the freshly sampled checked constant string")
         }
         formatIndex=at.index
     }
-    values,err:=d.packedValues(r.pack);if err!=nil{return nil,err}
-    packed:=d.defs[r.pack]
-    if len(packed.Results)!=1||packed.Results[0]!=r.pack||len(packed.Places)!=0||
+    values,err:=d.packedValues(pack);if err!=nil{return nil,err}
+    packed:=d.defs[pack]
+    if len(packed.Results)!=1||packed.Results[0]!=pack||len(packed.Places)!=0||
         (packed.Op==IRZero&&len(packed.Inputs)!=0){
         return nil,irUnsupported(i.Span,"malformed fresh deferred fmt variadic pack")
     }
@@ -140,7 +173,7 @@ func(q *typedIRInterfacePlanner) stableDeferredFmtPack(f *IRFunction,i IRInstr,p
         t,err:=irInterfaceValueType(p,f,v);if err!=nil{return nil,err}
         op,found:=d.defs[v]
         at,placed:=positions[v]
-        if !found||!placed||at.block!=r.block||at.index<=formatIndex||at.index>=packedAt.index||
+        if !found||!placed||at.block!=site.block||at.index<=formatIndex||at.index>=packedAt.index||
             d.uses[v]!=1||!types.Identical(t,any)||len(op.Results)!=1||
             op.Results[0]!=v||len(op.Places)!=0{
             return nil,irUnsupported(i.Span,"deferred fmt requires freshly sampled scalar interface elements")
@@ -155,7 +188,7 @@ func(q *typedIRInterfacePlanner) stableDeferredFmtPack(f *IRFunction,i IRInstr,p
             return nil,irUnsupported(i.Span,"deferred fmt requires actual scalar boxes without user methods")
         }
     }
-    return r,nil
+    return site,nil
 }
 
 func(q *typedIRInterfacePlanner) planDeferredFmt(f *IRFunction,i IRInstr)error{
