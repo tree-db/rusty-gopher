@@ -57,7 +57,7 @@ jobs:
           set -euo pipefail
           printf '%s  %s\n' 'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
             'fa7a4bb49af7cfe1b55c9069bec9aff14da099e67615ddcce16b7d0c80ab32ed' scripts/verify/verify-typed-ir-stock-noop-receipt.py \
-            '25414d09f4be978ec20fbf529ab905fdaee0d3f5ecd996acf541168bc9517c05' scripts/verify/verify-typed-ir-manual.py | sha256sum --strict --check
+            '5c29dd5e44b2e467990aee54d5a1661ac40d77f0a5d22eea0647a57a1fd071bf' scripts/verify/verify-typed-ir-manual.py | sha256sum --strict --check
           cases="$RUNNER_TEMP/typed-ir-foundation-proof"
           mkdir -p "$cases"
           failed=0
