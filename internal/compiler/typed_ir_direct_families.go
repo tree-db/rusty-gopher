@@ -3,8 +3,9 @@ package compiler
 // Finite parametric may-families for actual lowered DIRECT functions.
 // Formal atoms are substituted by the same checked sampled call operands;
 // an unrelated caller (including an indirect/address-taken invocation)
-// cannot narrow this proof. No field/alias/closure or unknown native
-// result grant. This is source proof, not runtime formatting.
+// cannot narrow this proof. Private storage and checked synchronous
+// range-result writes are separately fenced; no arbitrary captured
+// cell or unknown native result grant. This is source proof, not runtime formatting.
 
 import (
     "fmt"
@@ -54,11 +55,13 @@ type typedIRDirectFunctionFamily struct{
     returns []typedIRDirectFamily
     deferSeen bool
     storage *typedIRDirectStorage
+    rangeResults map[IRSymbolID]*typedIRDirectRangeResultFamily
 }
 type typedIRDirectFamilies struct{
     q *typedIRInterfacePlanner
     functions map[*IRFunction]*typedIRDirectFunctionFamily
     order []*typedIRDirectFunctionFamily
+    rangeResults []*typedIRDirectRangeResultFamily
 }
 
 func directFamilySignature(p *IRProgram,id IRTypeID)*types.Signature{
@@ -81,12 +84,24 @@ func directFamilyValueInterface(p *IRProgram,f *IRFunction,id IRValueID)bool{
 // in the actual function is not a proved private slot. Only a local
 // nonescaping sibling store can justify dropping its initial zero.
 func directFamilyFunction(p *IRProgram,f *IRFunction)*typedIRDirectFunctionFamily{
-    if p==nil||f==nil||f.Symbol==0||f.Instance==0||f.Closure!=0||f.InitOwner||f.Receiver!=0||
-        len(f.Captures)!=0||f.Entry==0||int(f.Entry)>=len(f.Blocks)||p.Function(f.Symbol)!=f{return nil}
+    return directFamilyFrame(p,f,false)
+}
+
+// The synthetic case is used only by the separately authenticated
+// synchronous range-result write receipt, never by direct call targets.
+func directFamilyFrame(p *IRProgram,f *IRFunction,callback bool)*typedIRDirectFunctionFamily{
+    if p==nil||f==nil||f.Symbol==0||f.Instance==0||f.InitOwner||f.Receiver!=0||
+        f.Entry==0||int(f.Entry)>=len(f.Blocks)||p.Function(f.Symbol)!=f{return nil}
     if int(f.Symbol)>=len(p.Symbols)||p.Symbols[f.Symbol].External{return nil}
-    if object,ok:=p.Symbols[f.Symbol].Object.(*types.Func);!ok||object==nil{return nil}
+    if callback{
+        if f.Closure==0||f.Decl!=nil||f.Body==nil{return nil}
+    }else{
+        if f.Closure!=0||len(f.Captures)!=0{return nil}
+        if object,ok:=p.Symbols[f.Symbol].Object.(*types.Func);!ok||object==nil{return nil}
+    }
     sig:=directFamilySignature(p,f.Signature)
     if sig==nil||sig.Params().Len()!=len(f.Params)||sig.Results().Len()!=len(f.Results){return nil}
+    if callback&&(sig.Results().Len()!=1||!types.Identical(sig.Results().At(0).Type(),types.Typ[types.Bool])){return nil}
     m:=&typedIRDirectFunctionFamily{f:f,sig:sig,defs:map[IRValueID]bool{},
         locals:map[IRSymbolID]bool{},escaped:map[IRSymbolID]bool{},formal:map[IRSymbolID]int{},
         writes:map[IRSymbolID][]IRValueID{},lastLoad:map[IRValueID]IRValueID{},
@@ -109,6 +124,7 @@ func directFamilyFunction(p *IRProgram,f *IRFunction)*typedIRDirectFunctionFamil
         if ty==0||int(ty)>=len(p.Types)||p.Types[ty].Go==nil||!types.Identical(p.Types[ty].Go,sig.Results().At(j).Type()){return nil}
     }
     for _,id:=range f.CapturedCells{m.escaped[id]=true}
+    for _,id:=range f.Captures{m.escaped[id]=true}
     seen:=map[IRBlockID]bool{}
     todo:=[]IRBlockID{f.Entry}
     for len(todo)!=0{
@@ -178,14 +194,24 @@ func prepareTypedIRDirectFamilies(q *typedIRInterfacePlanner)*typedIRDirectFamil
             s.functions[f]=m;s.order=append(s.order,m)
         }
     }
+    s.prepareRangeResultFamilies()
     // Finite monotone fixed point: only the actual IR's concrete types,
     // nil/native/unknown and each function's finite formal ordinals
     // can appear. A not-yet-lowered target is Unknown, never Bottom.
+    s.solve()
+    // A seeded nil shared slot must not hide a still-unresolved write.
+    // Finish that conservative Unknown propagation before any sink uses
+    // the fixed point.
+    if s.finishRangeResultFamilies(){s.solve()}
+    return s
+}
+
+func(s *typedIRDirectFamilies) solve(){
     for changed:=true;changed;{
         changed=false
         for _,m:=range s.order{if s.step(m){changed=true}}
+        if s.stepRangeResultFamilies(){changed=true}
     }
-    return s
 }
 
 func(s *typedIRDirectFamilies) value(m *typedIRDirectFunctionFamily,id IRValueID)typedIRDirectFamily{
@@ -300,7 +326,12 @@ func(s *typedIRDirectFamilies) step(m *typedIRDirectFunctionFamily)bool{
             if _,ok:=typedIRRuntimeInterface(m.sig.Results().At(j).Type());!ok{continue}
             fact:=directFamilyAtom(directFamilyUnknown)
             if b.Term.UseResultSlots{
-                if !m.deferSeen&&len(b.Term.Inputs)==0{slot:=m.f.Results[j];fact=s.slot(m,slot,m.lastReturn[bid][slot])}
+                if !m.deferSeen&&len(b.Term.Inputs)==0{
+                    slot:=m.f.Results[j]
+                    if shared:=m.rangeResults[slot];shared!=nil{
+                        fact=shared.family
+                    }else{fact=s.slot(m,slot,m.lastReturn[bid][slot])}
+                }
             }else if len(b.Term.Inputs)==len(m.returns){fact=s.value(m,b.Term.Inputs[j])}
             next,c:=directFamilyJoin(m.returns[j],fact);m.returns[j]=next;changed=changed||c
         }

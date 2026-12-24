@@ -296,7 +296,7 @@ func runTypedIR(src,selector,out,mode,appendProfile,tests string)int{
 	var interfaces *typedIRInterfacePlanner
 	for{
 		if err=lowerTypedIRInstances(program,bindings);err!=nil{typedIRReport(program,err)}
-		interfaces,err=prepareTypedIRInterfaces(program)
+		interfaces,err=prepareTypedIRInterfaces(program,bindings)
 		if err!=nil{typedIRReport(program,err)}
 		if _,err=prepareTypedIRStock(interfaces,bindings);err!=nil{typedIRReport(program,err)}
 		if len(program.TestRoots)!=0{

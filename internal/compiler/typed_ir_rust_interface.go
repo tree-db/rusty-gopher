@@ -64,9 +64,18 @@ func(q *typedIRInterfacePlanner) constraintInterfaceMethod(f *IRFunction,i IRIns
 // Intern all dynamic descriptor/method signatures before Rust emission
 // allocates memory type layouts. This prepass walks ordinary IR order
 // and uses only types/IDs, never a source file, fixture or function name.
-func prepareTypedIRInterfaces(p *IRProgram) (*typedIRInterfacePlanner,error) {
+func prepareTypedIRInterfaces(p *IRProgram,bindings ...*typedIRInstanceBindings) (*typedIRInterfacePlanner,error) {
     q:=newTypedIRInterfacePlanner(p)
     if q==nil {return nil,fmt.Errorf("missing typed interface program")}
+    if len(bindings)>1{return nil,fmt.Errorf("multiple actual interface binding graphs")}
+    if len(bindings)==1{
+        b:=bindings[0]
+        if b==nil||b.Program!=p||b.Graph==nil{return nil,fmt.Errorf("missing matching checked interface binding graph")}
+        // Native fmt may solve direct families in this prepass, before
+        // the stock transaction is prepared. Retain the same actual
+        // already-lowered source graph; never reconstruct a receipt.
+        q.familyBindings=b
+    }
     for _,f:=range p.Functions{
         for _,b:=range f.Blocks{
             for _,i:=range b.Instrs{

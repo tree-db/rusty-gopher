@@ -89,7 +89,13 @@ by actual result ordinal and sampled formal inputs. Only proved private
 nonescaping symbol flow, ordinary boxes and the existing admitted native
 error families participate. Bounded private local record-field flow also
 tracks actual checked field ordinal paths, record snapshots and proved
-local address aliases, with conservative joins. Escaping or captured storage,
+local address aliases, with conservative joins. A separately authenticated
+synchronous range callback may write an original direct function's named
+interface result slot. The family analysis joins its zero value and every
+checked reachable owner/callback store, using the actual lexical owner,
+exclusive callback construction/use and complete slot-use census. It does
+not infer a definite callback execution or final write. Unknown callback
+inputs, escaping or unrelated captured storage, deferred result effects,
 collection element flow, unknown indirect results, pointer parameters or
 returns and unmodeled result/effect sources still refuse at the formatter
 boundary rather than guess a dynamic family. An external import
