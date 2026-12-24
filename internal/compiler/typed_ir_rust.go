@@ -558,9 +558,15 @@ pub(crate) fn write_bytes(bytes: &[u8]) {
 }
 `
 
-func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
+func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typedIRRustSourceMapCapture)error{
 	if p==nil||p.Compiler==nil{return fmt.Errorf("missing typed IR source")}
 	if interfaces==nil{return fmt.Errorf("missing bound typed interface graph")}
+	var sourceMap *typedIRRustSourceMapCapture
+	if len(maps)>1{return fmt.Errorf("multiple Rust source-map captures")}
+	if len(maps)==1{
+		sourceMap=maps[0]
+		if sourceMap!=nil&&(sourceMap.p!=p||sourceMap.finished){return fmt.Errorf("different actual Rust source-map program")}
+	}
 	if p.manualPlan!=nil&&len(p.manualPlan.omissions)!=0{
 		if p.manualUnsafeRegions==nil||p.manualUnsafeRegions.program!=p||p.manualUnsafeRegions.planner!=interfaces{return fmt.Errorf("missing final explicit manual unsafe source disposition")}
 		if err:=p.manualUnsafeRegions.revalidate();err!=nil{return err}
@@ -674,6 +680,9 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 					if capture.functionEnd!=code.Len()+len(x){return fmt.Errorf("different actual initializer emitted function range")}
 					capture.owner.emission=capture
 				}
+				if sourceMap!=nil{
+					if err:=sourceMap.record(rustPath,fid,fn,code.Len(),x);err!=nil{return err}
+				}
 				code.WriteString(x)
 				fmt.Fprintf(&module,"pub use self::%s::%s;\n",moduleName,e.unqualified(fn.Symbol))
 			}
@@ -761,6 +770,9 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 		for _,test:=range p.TestRoots{originals=append(originals,testRow{test.Name,p.Packages[test.Package].Path,p.Files[test.File].Path,test.Symbol})}
 		data,err:=json.MarshalIndent(struct{Schema string `json:"schema"`;Roots []testRow `json:"roots"`}{"go2rust-original-test-roots/v1",originals},"","  ")
 		if err!=nil{return err};out["go2rust-original-test-roots.json"]=append(data,'\n')
+	}
+	if sourceMap!=nil{
+		if err:=sourceMap.finish(out,c.manifest);err!=nil{return err}
 	}
 	c.files=out
 	return nil
