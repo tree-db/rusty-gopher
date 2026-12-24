@@ -147,6 +147,12 @@ without admitting coroutine operations. Selected `strings.SplitSeq`
 returns the actual shared stateful push callable (not an eager split),
 and selected `slices.Collect` samples the actual synchronous iterator
 with per-yield append under the existing explicit Go heap-growth profile.
+Selected canonical `slices.SortFunc` uses the pinned Go comparator-driven
+sorting algorithm on the actual live slice backing and samples operands
+for each real comparator invocation before swapping actual elements. Its
+native source and shared Go license are independently authenticated, and
+its selected dependency uses the same real iter startup action. No
+stable-sort, concurrent-visibility, or performance claim is implied.
 `iter.Pull`/`Pull2`, unproved native operations and other unmodeled
 startup/state remain unsupported. A separate positive receipt verifier can audit an
 already successful ordinary author replay using its unchanged original
