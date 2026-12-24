@@ -32,7 +32,7 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s  %s\n' '57c54c363187a2df5fb649ae38102bd3c8bd16e67e1fa3e0601c81a810d66f6a' scripts/verify/capture-treedb-page-library-selection.py | sha256sum --check --strict
-          printf '%s  %s\n' '5b60a426702d59887be88d3c9fa704e1352dd468f0b9e5f67fdca8579fdfb3e1' scripts/verify/prepare-treedb-page-module-cache.py | sha256sum --check --strict
+          printf '%s  %s\n' 'e247ed0ba4e6a623028c360b9dc2d97b6bfa4d7e09394b1a6d466759680ee1c8' scripts/verify/prepare-treedb-page-module-cache.py | sha256sum --check --strict
           test "$(git -C original-treedb rev-parse HEAD)" = '2981ed978647a4c197912596e2581eec663cd9fd'
           test "$(git -C original-treedb rev-parse 'HEAD^{tree}')" = '71db458e2a0bdf346cfcc62423a7fa4d40a7d608'
           printf '%s  %s\n' '679b967af91fa4bd4ddcbe4da953fb069c840d9d1abc07e39c4bdfaa13154bdd' original-treedb/go.mod | sha256sum --check --strict

@@ -7,11 +7,13 @@ This is source custody, not program, test, benchmark, compiler
 translation, native reader or startup-effect qualification.
 """
 import argparse
+import contextlib
 import hashlib
 import http.client
 import io
 import json
 from pathlib import Path
+import signal
 import stat
 import subprocess
 import sys
@@ -34,6 +36,7 @@ MODULES = (
 MAX_ARCHIVE = 64 * 1024 * 1024
 MAX_EXPANDED = 256 * 1024 * 1024
 MAX_META = 1024 * 1024
+OFFICIAL_ACQUISITION_SECONDS = 300
 _OWNED = None
 _PHASE = "prerequisite"
 
@@ -45,6 +48,29 @@ def require(ok, reason):
 
 def digest(raw):
     return hashlib.sha256(raw).hexdigest()
+
+
+class OfficialAcquisitionDeadline(RuntimeError):
+    pass
+
+
+@contextlib.contextmanager
+def official_acquisition_deadline():
+    # The pinned Linux/Python main process uses an actual real-time
+    # interrupt, not a timestamp checked only after a blocking read.
+    # Raising in the signal handler interrupts a trickling socket read.
+    # All six requests and their receipt validation share one budget.
+    require(signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0),
+            "unexpected existing official source acquisition timer")
+    def expired(signum, frame):
+        raise OfficialAcquisitionDeadline("official fixed module source acquisition exceeded its 300-second wall deadline")
+    previous = signal.signal(signal.SIGALRM, expired)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, OFFICIAL_ACQUISITION_SECONDS)
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
 
 
 def load_collector(path):
@@ -115,6 +141,8 @@ def fetch_exact(c, path, version, suffix, output):
                     "different encoded module proxy content")
             content = response.read(maximum + 1)
             require(0 < len(content) <= maximum, "module proxy content outside fixed source byte bound")
+    except OfficialAcquisitionDeadline:
+        raise
     except (urllib.error.URLError, TimeoutError, http.client.IncompleteRead) as e:
         # Do not retain signed redirect query strings or ambient proxy credentials.
         raise ValueError(f"official fixed module source acquisition failed for {path}@{version}{suffix}: {type(e).__name__}") from None
@@ -244,26 +272,29 @@ def main():
     c.emit_json(out / "request.json", {"schema": "treedb-page-module-preseed/request-v1",
                  "original_commit": c.COMMIT, "original_tree": c.TREE,
                  "go": tool, "effective_file_seed_profile": effective,
-                 "official_proxy": PROXY, "modules": MODULES, "application_execution": False})
+                 "official_proxy": PROXY, "modules": MODULES,
+                 "official_acquisition_wall_seconds": OFFICIAL_ACQUISITION_SECONDS,
+                 "application_execution": False})
     _PHASE = "official_exact_module_source_acquisition"
     modules = []
-    for path, version, module_sum, mod_sum in MODULES:
-        bodies, response_receipts = {}, {}
-        for suffix in (".info", ".mod", ".zip"):
-            raw, rec = fetch_exact(c, path, version, suffix, proxy)
-            bodies[suffix] = raw
-            response_receipts[suffix] = rec
-        files, notices, info = verify_download(c, path, version, module_sum, mod_sum, bodies)
-        notice_records = []
-        notice_dir = out / "licenses" / str(len(modules) + 1)
-        notice_dir.mkdir(mode=0o700)
-        for name, content in sorted(notices.items()):
-            file = notice_dir / name
-            c.emit(file, content)
-            notice_records.append(c.physical(file))
-        modules.append({"path": path, "version": version, "sum": module_sum, "go_mod_sum": mod_sum,
-                        "official_responses": response_receipts, "members": files, "notices": notice_records,
-                        "info_version": info["Version"], "info_time": info["Time"]})
+    with official_acquisition_deadline():
+        for path, version, module_sum, mod_sum in MODULES:
+            bodies, response_receipts = {}, {}
+            for suffix in (".info", ".mod", ".zip"):
+                raw, rec = fetch_exact(c, path, version, suffix, proxy)
+                bodies[suffix] = raw
+                response_receipts[suffix] = rec
+            files, notices, info = verify_download(c, path, version, module_sum, mod_sum, bodies)
+            notice_records = []
+            notice_dir = out / "licenses" / str(len(modules) + 1)
+            notice_dir.mkdir(mode=0o700)
+            for name, content in sorted(notices.items()):
+                file = notice_dir / name
+                c.emit(file, content)
+                notice_records.append(c.physical(file))
+            modules.append({"path": path, "version": version, "sum": module_sum, "go_mod_sum": mod_sum,
+                            "official_responses": response_receipts, "members": files, "notices": notice_records,
+                            "info_version": info["Version"], "info_time": info["Time"]})
     c.emit_json(out / "verified-official-source-archives.json", modules)
     # The only Go download process is strictly local to the authenticated
     # file proxy. No network proxy, no VCS, no parent main module, no
@@ -302,7 +333,8 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired, zipfile.BadZipFile) as exc:
+    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired, zipfile.BadZipFile,
+            OfficialAcquisitionDeadline) as exc:
         stop = {"schema": "treedb-page-module-preseed/stop-v1", "phase": _PHASE,
                 "reason": str(exc), "application_execution": False, "post_failure_immutability_verified": False}
         if _OWNED is not None:
