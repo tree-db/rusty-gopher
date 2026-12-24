@@ -526,7 +526,14 @@ func runTypedIRWithExternal(src,selector,out,mode,appendProfile,tests,externalMa
 }
 
 func runTypedIRWithDependencyCapsules(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,manualOptions ...string)int{
+	return runTypedIRWithMaintenance(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest,typedIRMaintenanceOptions{},manualOptions...)
+}
+
+func runTypedIRWithMaintenance(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,manualOptions ...string)int{
 	switch mode{case "none","fmt","check","fix":default:fail("typed-ir","expected postprocess none, fmt, check, or fix")}
+	if maintenance.Enabled&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""){
+		fail("typed-ir-manual-maintenance","maintenance requires an ordinary typed-ir command, --tests omit, --postprocess none, no external/manual capsule or append profile")
+	}
 	localV3Pending:=externalManifest!=""&&len(manualOptions)==1&&manualOptions[0]!=""
 	if externalManifest!=""{
 		if mode!="none"||tests!="omit"||appendProfile!=""||len(manualOptions)>1{
@@ -541,11 +548,14 @@ func runTypedIRWithDependencyCapsules(src,selector,out,mode,appendProfile,tests,
 	}
 	program,err:=loadTypedIRWithDependencyCapsuleIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending)
 	if err!=nil{fail("typed-ir-source",err.Error())}
+	maintenanceTxn,err:=prepareTypedIRManualMaintenance(program,maintenance,out)
+	if err!=nil{fail("typed-ir-manual-maintenance",err.Error())}
 	if len(manualOptions)>1{fail("typed-ir-manual","expected one explicit manual adapter manifest")}
 	if len(manualOptions)==1&&manualOptions[0]!=""{
 		if mode!="none"||tests!="omit"||program.Entry==0||appendProfile!=""{fail("typed-ir-manual","first explicit manual adapter route requires an ordinary command, --tests omit, --postprocess none and no append profile")}
 		if err=prepareTypedIRManualInput(program,manualOptions[0]);err!=nil{fail("typed-ir-manual",err.Error())}
 	}
+	if err=maintenanceTxn.attach();err!=nil{fail("typed-ir-manual-maintenance",err.Error())}
 	// The source-only pending shape allowed no import/startup authority.
 	// Before building the ordinary graph require the actual checked v3
 	// manifest and the same sole-local initialized dependency scope.
@@ -642,8 +652,11 @@ func runTypedIRWithDependencyCapsules(src,selector,out,mode,appendProfile,tests,
 	if program.manualUnsafeRegions!=nil{if err=program.manualUnsafeRegions.revalidate();err!=nil{fail("typed-ir-manual-unsafe-regions",err.Error())}}
 	if err=program.verifyExternalManualProgram();err!=nil{fail("typed-ir-external-manual",err.Error())}
 	if err=program.verifyDependencyCapsuleProgram();err!=nil{fail("typed-ir-dependency-capsule",err.Error())}
+	maintenanceReport,changes,err:=maintenanceTxn.finish(bindings)
+	if err!=nil{fail("typed-ir-manual-maintenance",err.Error())}
 	if err=program.Compiler.publishFiles(out,mode);err!=nil{fail("typed-ir-publication",err.Error())}
 	fmt.Printf("typed-ir: generated %d Go source counterparts\n",len(program.Files)-1)
+	typedIRPrintManualMaintenance(maintenanceReport,changes)
 	return 0
 }
 

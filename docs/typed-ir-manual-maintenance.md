@@ -1,0 +1,123 @@
+# Maintaining a hybrid Go/Rust project
+
+The typed-IR backend can generate the ordinary Go code and link explicitly
+selected handwritten Rust implementations in the same crate. The maintenance
+workflow is opt-in: it does not change the original Go program, discover hand
+code by filename, silently fall back to an override, or overwrite handwritten
+source.
+
+## Layout and first translation
+
+Keep the Go module and user-owned Rust implementations under your control.
+For example:
+
+    app/
+      go.mod
+      main.go
+      score.go
+      manual/
+        adapters.json
+        score.rs
+    generated/
+      baseline/
+      refreshed/
+      try-score/
+      promoted/
+
+The output directories are separate new directories; do not edit the generated
+copies of your hand code. Keep Cargo's target directory separate from these
+directories so a later ownership comparison sees precisely the generated
+source tree.
+
+The current maintenance scope uses the existing ordinary v1 local function
+adapter ABI. A manifest explicitly identifies a receiverless, nongeneric
+original Go function, the whole original Go input file SHA-256, the handwritten
+Rust file and SHA-256, and each checked argument's mode. The Rust file is
+relative to the manifest directory. The normal typed verifier and Rust
+function-pointer ABI wrapper remain authoritative. Results are owned values;
+the existing `readonly_visible_bytes` input exposes only the sampled visible
+read-only byte range. Other Go features, including manual initializers and
+external dependency capsules, have their existing separate routes; this
+first maintenance mode does not expand their ABI.
+
+    go2rust translate --backend typed-ir --source app --package . \
+      --tests omit --postprocess none --manual-adapters manual/adapters.json \
+      --manual-maintain --out generated/baseline
+
+The command reports current manually owned and generated bodies and emits:
+
+- `go2rust-manual-adapters.json`: existing exact typed manual ABI receipt.
+- `go2rust-manual-maintenance.json`: stable original declaration IDs such as
+  `go.func/v1:your.module/path#FoldSample`, actual checked deep signature
+  fingerprints, original declaration/body/file fingerprints, compiler and
+  selected source identity, and actual generated/manual body ownership.
+  Stable contract rows cover the supported ordinary v1 ABI; other generated
+  bodies are counted without claiming an adapter ABI.
+- `go2rust-generated-ownership.json`: complete generated file inventory and
+  actual provenance of Go file counterparts, generated wrappers and copied
+  manual snapshots. The user's original Rust remains separate and is never
+  managed as generated output.
+
+The crate can be built normally:
+
+    cargo build --manifest-path generated/baseline/Cargo.toml \
+      --locked --offline --target-dir build/baseline
+
+Run the original Go oracle and the generated Rust program tests/differential
+checks. A typed bridge is not behavioral equivalence.
+
+## Regenerate safely
+
+After editing Go or hand source, explicitly review and update any affected
+existing manifest file digests. Use a fresh output path and the previous
+managed generation:
+
+    go2rust translate --backend typed-ir --source app --package . \
+      --tests omit --postprocess none --manual-adapters manual/adapters.json \
+      --manual-maintain --manual-previous generated/baseline \
+      --out generated/refreshed
+
+The previous directory is read-only input to comparison. Edited or unowned
+files in it cause a refusal rather than copying or destroying them. The
+report describes files changed, added and omitted from the fresh crate;
+nothing is deleted from the old one. A prior maintained declaration's actual
+signature or declaration/body change is a stale contract even if someone
+re-pins the whole Go file digest. Review the new Go behavior and typed ABI,
+update the hand implementation/manifest deliberately, and start a new reviewed
+baseline when the contract itself changes. Unrelated source edits do not
+change a stable declaration ID. A checked type fingerprint does not prove
+that arbitrary transitive Go changes preserve the behavior of hand Rust:
+always rerun the relevant tests.
+
+## Check whether a hand override can now be generated
+
+With the same selected original source, active manual manifest and pinned
+Go target settings, explicitly try one stable ID in a separate new output.
+The previous active generation must be intact.
+
+    go2rust translate --backend typed-ir --source app --package . \
+      --tests omit --postprocess none --manual-adapters manual/adapters.json \
+      --manual-maintain --manual-previous generated/refreshed \
+      --manual-candidate 'go.func/v1:your.module/path#FoldSample' \
+      --out generated/try-score
+
+This uses the same compiler pipeline with only that explicit manual body
+selection removed in memory. The original manifest and Rust file do not
+change. If the real original Go declaration cannot be lowered or emitted,
+the command fails; it does not fall back to the hand implementation. A
+success requires the actual checked original body to be reached and
+generated, and is reported as a **candidate**, not promotion or behavioral
+qualification. Build and test it against the same Go reference. The
+candidate directory cannot serve as an active previous generation.
+
+When the candidate is qualified and you decide to adopt it, explicitly remove
+that entry from the active manifest. If it was the last manual entry, omit
+`--manual-adapters` entirely. Keep the old hand Rust file; it is useful for
+review and rollback. Generate a new ordinary active output with
+`--manual-maintain --manual-previous generated/refreshed`, not
+`--manual-candidate`, and run the same tests on that new output. No
+automatic promotion, deletion, overwrite, or runtime fallback occurs.
+
+The compiler's source/layout and ownership receipts only establish what
+actually generated and linked. The Go/Rust differential checks establish
+the particular behavioral claims. Keep both when updating a hybrid project.

@@ -1,0 +1,10 @@
+package main
+
+// FoldSample returns the weighted sum of the bytes in the visible slice.
+func FoldSample(data []byte) uint64 {
+	var sum uint64
+	for i, value := range data {
+		sum += uint64(i+1) * uint64(value)
+	}
+	return sum
+}

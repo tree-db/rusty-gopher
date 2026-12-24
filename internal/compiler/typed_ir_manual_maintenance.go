@@ -1,0 +1,389 @@
+package compiler
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"go/types"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+)
+
+// A maintenance report is evidence, not admission. Existing v1 source
+// pins, canonical checked origin, ABI and final common verification
+// remain authoritative. The earlier ordinary output path is unchanged.
+type typedIRMaintenanceOptions struct {
+	Enabled bool
+	Previous, Candidate string
+}
+const typedIRManualMaintenancePath = "go2rust-manual-maintenance.json"
+
+type typedIRManualMaintenanceRow struct {
+	typedIRManualContractRow
+	Ownership string `json:"ownership"`
+	Counterpart string `json:"counterpart"`
+	RustInput string `json:"rust_input,omitempty"`
+	RustSHA256 string `json:"rust_sha256,omitempty"`
+	WrapperPath string `json:"wrapper_path,omitempty"`
+	SnapshotPath string `json:"snapshot_path,omitempty"`
+}
+type typedIRManualMaintenanceReport struct {
+	Schema string `json:"schema"`
+	SourceSHA256 string `json:"source_sha256"`
+	CompilerSHA256 string `json:"compiler_sha256"`
+	ManualManifestSHA256 string `json:"manual_manifest_sha256"`
+	CandidateID string `json:"candidate_id"`
+	CandidateStatus string `json:"candidate_status,omitempty"`
+	CandidateOriginalRust string `json:"candidate_original_rust,omitempty"`
+	CandidateOriginalRustSHA256 string `json:"candidate_original_rust_sha256,omitempty"`
+	GeneratedBodies int `json:"generated_bodies"`
+	ManualBodies int `json:"manual_bodies"`
+	Promoted []string `json:"explicitly_promoted"`
+	Declarations []typedIRManualMaintenanceRow `json:"declarations"`
+}
+type typedIRManualMaintenanceTxn struct {
+	p *IRProgram
+	opts typedIRMaintenanceOptions
+	out, previous string
+	previousFiles map[string][]byte
+	prior *typedIRManualMaintenanceReport
+	sourceSHA, compilerSHA string
+	original *typedIRManualPlan
+	manifestPath, manualSHA string
+	candidate *typedIRManualDecl
+}
+
+func typedIRMaintenanceDecode(raw []byte) (*typedIRManualMaintenanceReport,error) {
+	check:=json.NewDecoder(bytes.NewReader(raw))
+	if err:=typedIRManualJSONValue(check);err!=nil{return nil,err}
+	if _,err:=check.Token();err!=io.EOF{return nil,fmt.Errorf("trailing maintenance report data")}
+	var r typedIRManualMaintenanceReport
+	d:=json.NewDecoder(bytes.NewReader(raw));d.DisallowUnknownFields()
+	if err:=d.Decode(&r);err!=nil{return nil,err}
+	if r.Schema!="go2rust-manual-maintenance/v1"||!typedIRManualCanonicalDigest(r.SourceSHA256)||
+		!typedIRManualCanonicalDigest(r.CompilerSHA256)||r.CandidateID!=""||r.CandidateStatus!=""||
+		r.CandidateOriginalRust!=""||r.CandidateOriginalRustSHA256!=""||
+		r.ManualManifestSHA256!=""&&!typedIRManualCanonicalDigest(r.ManualManifestSHA256)||
+		r.GeneratedBodies<0||r.ManualBodies<0||r.Declarations==nil||r.Promoted==nil{
+		return nil,fmt.Errorf("previous output is not an active original maintenance generation")
+	}
+	manual:=0
+	for j,a:=range r.Declarations{
+		if a.ID!="go.func/v1:"+a.Package+"#"+a.Function||a.Package==""||a.Function==""||
+			j>0&&r.Declarations[j-1].ID>=a.ID||
+			!typedIRManualCanonicalDigest(a.SignatureSHA256)||!typedIRManualCanonicalDigest(a.DeclarationSHA256)||
+			!typedIRManualCanonicalDigest(a.BodySHA256)||!typedIRManualCanonicalDigest(a.GoSHA256)||
+			!typedIRManualRelative(a.GoFile,".go")||a.Modes==nil{
+			return nil,fmt.Errorf("different previous explicit declaration identity")
+		}
+		switch a.Ownership{
+		case "manual":
+			manual++
+			if a.RustInput==""||!typedIRManualCanonicalDigest(a.RustSHA256)||a.WrapperPath==""||a.SnapshotPath==""{
+				return nil,fmt.Errorf("incomplete previous manual source ownership")
+			}
+		case "generated":
+			if a.RustInput!=""||a.RustSHA256!=""||a.WrapperPath!=""||a.SnapshotPath!=""{
+				return nil,fmt.Errorf("generated declaration claims a manual asset")
+			}
+		default:return nil,fmt.Errorf("different previous declaration ownership")
+		}
+	}
+	if manual!=r.ManualBodies{return nil,fmt.Errorf("different previous manual body census")}
+	return &r,nil
+}
+
+// Selected physical Go bytes and module configuration, independent of
+// the output/cache locations and ephemeral IR IDs.
+func typedIRMaintenanceSourceSHA(p *IRProgram)(string,error){
+	if p==nil||p.Compiler==nil||p.StockProfile==nil{return "",fmt.Errorf("missing maintenance source owner")}
+	type item struct{Path,SHA256 string}
+	files:=[]item{}
+	for _,f:=range p.Files[1:]{
+		if f.Path==""||f.Source==nil{return "",fmt.Errorf("missing maintenance selected source")}
+		files=append(files,item{f.Path,typedIRManualDigest(f.Source)})
+	}
+	for _,name:=range []string{"go.mod","go.sum"}{
+		physical:=filepath.Join(p.Compiler.root,name)
+		info,err:=os.Lstat(physical)
+		if os.IsNotExist(err)&&name=="go.sum"{files=append(files,item{name,"absent"});continue}
+		if err!=nil{return "",err}
+		actual,err:=filepath.EvalSymlinks(physical)
+		if err!=nil||actual!=physical||!info.Mode().IsRegular(){return "",fmt.Errorf("noncanonical maintenance module input %s",name)}
+		raw,err:=os.ReadFile(physical);if err!=nil{return "",err}
+		files=append(files,item{name,typedIRManualDigest(raw)})
+	}
+	sort.Slice(files,func(i,j int)bool{return files[i].Path<files[j].Path})
+	for j:=1;j<len(files);j++{if files[j-1].Path==files[j].Path{return "",fmt.Errorf("duplicate maintenance source path")}}
+	q:=p.StockProfile
+	raw,err:=json.Marshal(struct{
+		Files []item
+		GoVersion,GoOS,GoArch,GoFlags string
+		IntBits int
+	}{files,q.GoVersion,q.GoOS,q.GoArch,q.GoFlags,p.IntBits})
+	if err!=nil{return "",err};return typedIRManualDigest(raw),nil
+}
+
+func typedIRMaintenanceOrigin(p *IRProgram,row typedIRManualContractRow)(*types.Func,error){
+	var found *types.Func
+	for _,f:=range p.Files[1:]{
+		q:=p.SourcePackage(f.Package)
+		if q==nil||q.Type==nil||q.Type.Path()!=row.Package{continue}
+		o,_:=q.Type.Scope().Lookup(row.Function).(*types.Func)
+		if o==nil||o.Origin()!=o||found!=nil&&found!=o{return nil,fmt.Errorf("different maintained declaration %s",row.ID)}
+		found=o
+	}
+	if found==nil{return nil,fmt.Errorf("missing actual maintained declaration %s",row.ID)}
+	return found,nil
+}
+func typedIRMaintenanceStale(old,now typedIRManualContractRow)error{
+	if old.ID!=now.ID||old.SignatureSHA256!=now.SignatureSHA256{
+		return fmt.Errorf("stale manual contract %s: signature changed",old.ID)
+	}
+	if old.DeclarationSHA256!=now.DeclarationSHA256||old.BodySHA256!=now.BodySHA256{
+		return fmt.Errorf("stale manual contract %s: declaration/body changed",old.ID)
+	}
+	return nil
+}
+
+func prepareTypedIRManualMaintenance(p *IRProgram,opts typedIRMaintenanceOptions,out string)(*typedIRManualMaintenanceTxn,error){
+	if !opts.Enabled{return nil,nil}
+	if p==nil||p.Compiler==nil||p.Entry==0||len(p.TestRoots)!=0{return nil,fmt.Errorf("maintenance requires an ordinary typed-ir command")}
+	dst,err:=filepath.Abs(out);if err!=nil{return nil,err}
+	parent,err:=filepath.EvalSymlinks(filepath.Dir(dst));if err!=nil||parent!=filepath.Dir(dst){return nil,fmt.Errorf("maintenance output parent must be canonical")}
+	if _,err=os.Lstat(dst);!os.IsNotExist(err){return nil,fmt.Errorf("maintenance output must be a new directory")}
+	if in(dst,p.Compiler.root)||in(p.Compiler.root,dst){return nil,fmt.Errorf("maintenance generated output must be separate from original source")}
+	source,err:=typedIRMaintenanceSourceSHA(p);if err!=nil{return nil,err}
+	exe,err:=os.Executable();if err!=nil{return nil,err}
+	exe,err=filepath.EvalSymlinks(exe);if err!=nil{return nil,err}
+	info,err:=os.Lstat(exe);if err!=nil||!info.Mode().IsRegular(){return nil,fmt.Errorf("missing actual maintenance compiler identity")}
+	binary,err:=os.ReadFile(exe);if err!=nil{return nil,err}
+	t:=&typedIRManualMaintenanceTxn{p:p,opts:opts,out:dst,sourceSHA:source,compilerSHA:typedIRManualDigest(binary)}
+	if opts.Previous!=""{
+		t.previous,err=filepath.Abs(opts.Previous);if err!=nil{return nil,err}
+		if in(t.previous,dst)||in(dst,t.previous)||in(t.previous,p.Compiler.root)||in(p.Compiler.root,t.previous){return nil,fmt.Errorf("maintenance original source, output and previous generation must be disjoint")}
+		t.previousFiles,err=typedIRProjectReadPrevious(t.previous);if err!=nil{return nil,err}
+		t.prior,err=typedIRMaintenanceDecode(t.previousFiles[typedIRManualMaintenancePath]);if err!=nil{return nil,err}
+		// Prior rows compare actual source, never grant a new owner.
+		for _,previous:=range t.prior.Declarations{
+			if previous.Ownership!="manual"{continue}
+			o,err:=typedIRMaintenanceOrigin(p,previous.typedIRManualContractRow)
+			if err!=nil{return nil,fmt.Errorf("stale manual contract %s: declaration missing or changed",previous.ID)}
+			now,err:=typedIRManualMaintenanceContractForOrigin(p,o,previous.Modes)
+			if err!=nil{return nil,fmt.Errorf("stale manual contract %s: signature changed (%s)",previous.ID,err)}
+			if err=typedIRMaintenanceStale(previous.typedIRManualContractRow,now);err!=nil{return nil,err}
+		}
+	}
+	if opts.Candidate!=""&&t.prior==nil{return nil,fmt.Errorf("manual candidate requires a verified previous active generation")}
+	return t,nil
+}
+
+// Validate the actual existing v1 plan first, then remove only one original
+// body in the separate candidate graph. The original plan and on-disk
+// manifest are retained and rechecked even if no manual body remains.
+func(t *typedIRManualMaintenanceTxn) attach()error{
+	if t==nil{return nil}
+	p:=t.p
+	if p.manualPlan!=nil{
+		m,err:=typedIRManualDecode(p.manualPlan.manifest);if err!=nil{return err}
+		if m.Schema!="go2rust-manual-adapters/v1"||len(m.Initializers)!=0||len(m.Omissions)!=0{
+			return fmt.Errorf("first maintenance scope supports ordinary manual v1 function bodies only")
+		}
+		t.original=p.manualPlan;t.manifestPath=p.manualManifestPath
+		t.manualSHA=typedIRManualDigest(t.original.manifest)
+		if in(t.original.root,t.out)||in(t.out,t.original.root)||t.previous!=""&&(in(t.original.root,t.previous)||in(t.previous,t.original.root)){
+			return fmt.Errorf("manual overlay must be separate from generated outputs")
+		}
+		for _,d:=range t.original.decls{
+			if in(t.out,d.physicalRust)||in(t.out,t.manifestPath)||
+				t.previous!=""&&(in(t.previous,d.physicalRust)||in(t.previous,t.manifestPath)){
+				return fmt.Errorf("user-owned manual input cannot be inside a generated output")
+			}
+		}
+	}
+	if t.opts.Candidate==""{return nil}
+	if t.original==nil||t.prior==nil||t.prior.SourceSHA256!=t.sourceSHA||t.prior.ManualManifestSHA256!=t.manualSHA||t.prior.ManualBodies!=len(t.original.decls){
+		return fmt.Errorf("candidate requires the same original source and active manual manifest as its previous generation")
+	}
+	for _,d:=range t.original.decls{
+		row,err:=typedIRManualMaintenanceContract(d);if err!=nil{return err}
+		observed:=false
+		for _,old:=range t.prior.Declarations{if old.ID==row.ID&&old.Ownership=="manual"{
+			if err=typedIRMaintenanceStale(old.typedIRManualContractRow,row);err!=nil{return err}
+			if old.RustSHA256!=d.spec.RustSHA256{return fmt.Errorf("candidate manual source differs from previous active generation")}
+			observed=true
+		}}
+		if !observed{return fmt.Errorf("candidate active manual set differs from previous generation")}
+		if row.ID==t.opts.Candidate{
+			if t.candidate!=nil{return fmt.Errorf("duplicate actual maintenance candidate")}
+			t.candidate=d
+		}
+	}
+	if t.candidate==nil{return fmt.Errorf("unknown explicit manual candidate %s",t.opts.Candidate)}
+	remaining:=*t.original
+	remaining.decls=nil;remaining.byOrigin=map[*types.Func]*typedIRManualDecl{}
+	for _,d:=range t.original.decls{if d!=t.candidate{
+		remaining.decls=append(remaining.decls,d);remaining.byOrigin[d.origin]=d
+	}}
+	if len(remaining.decls)==0{
+		p.manualPlan=nil;p.manualManifestPath="";p.manualBodies=nil
+	}else{p.manualPlan=&remaining}
+	return nil
+}
+func(t *typedIRManualMaintenanceTxn) recheck()error{
+	if t==nil{return nil}
+	sha,err:=typedIRMaintenanceSourceSHA(t.p);if err!=nil{return err}
+	if sha!=t.sourceSHA{return fmt.Errorf("maintenance source changed during translation")}
+	if t.original==nil{return nil}
+	actual,raw,err:=typedIRManualInputBytes(t.p,t.manifestPath);if err!=nil{return err}
+	if actual!=t.manifestPath||!bytes.Equal(raw,t.original.manifest){return fmt.Errorf("manual maintenance input manifest changed during translation")}
+	return t.original.recheckSources()
+}
+
+func typedIRMaintenanceGenerated(p *IRProgram,b *typedIRInstanceBindings,o *types.Func)(*IRFunction,error){
+	if p==nil||b==nil||b.Program!=p||b.Graph==nil||o==nil{return nil,fmt.Errorf("missing actual generated declaration owner")}
+	i,ok:=b.Graph.concreteOrigin(o,nil);sym:=b.functions[i]
+	if !ok||sym==0||int(sym)>=len(p.Symbols){return nil,fmt.Errorf("manual candidate not actually reached")}
+	f:=p.Function(sym)
+	if f==nil||f.ManualAdapter!=0||f.InitOwner||f.Closure!=0||f.Decl==nil||f.Body==nil||
+		p.manualBodies[sym]!=nil||p.Symbols[sym].Object!=o{
+		return nil,fmt.Errorf("manual candidate does not have an actual reached generated body")
+	}
+	for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{if op.Op==IRManualInvoke{
+		return nil,fmt.Errorf("candidate generated body includes a manual invocation")
+	}}}
+	return f,nil
+}
+func typedIRMaintenanceCounterpart(p *IRProgram,f *IRFunction,goFile string)(string,error){
+	if f==nil||f.File==0||int(f.File)>=len(p.Files)||p.Files[f.File].Path!=goFile{return "",fmt.Errorf("different maintained declaration counterpart")}
+	for _,entry:=range p.Compiler.manifest{if entry.Go==goFile{
+		if len(p.Compiler.files[entry.Rust])==0{return "",fmt.Errorf("missing actual maintained Rust counterpart")}
+		return entry.Rust,nil
+	}}
+	return "",fmt.Errorf("missing actual maintained source counterpart")
+}
+
+func(t *typedIRManualMaintenanceTxn) finish(b *typedIRInstanceBindings)(*typedIRManualMaintenanceReport,[]typedIRProjectChange,error){
+	if t==nil{return nil,nil,nil}
+	if err:=t.recheck();err!=nil{return nil,nil,err}
+	p:=t.p;files:=p.Compiler.files
+	r:=&typedIRManualMaintenanceReport{Schema:"go2rust-manual-maintenance/v1",SourceSHA256:t.sourceSHA,
+		CompilerSHA256:t.compilerSHA,ManualManifestSHA256:t.manualSHA,CandidateID:t.opts.Candidate,
+		Promoted:[]string{},Declarations:[]typedIRManualMaintenanceRow{}}
+	rows:=map[string]typedIRManualMaintenanceRow{}
+	extras:=[]typedIRProjectArtifactOrigin{}
+	if p.manualPlan!=nil{
+		var receipt typedIRManualAssetReceipt
+		if err:=json.Unmarshal(files["go2rust-manual-adapters.json"],&receipt);err!=nil{return nil,nil,err}
+		if receipt.Schema!="go2rust-manual-adapters/receipt-v1"||receipt.ManifestSHA256!=t.manualSHA||
+			len(receipt.Adapters)!=len(p.manualPlan.decls){return nil,nil,fmt.Errorf("different actual manual emission receipt")}
+		for _,d:=range p.manualPlan.decls{
+			contract,err:=typedIRManualMaintenanceContract(d);if err!=nil{return nil,nil,err}
+			var actual *typedIRManualArtifact
+			for _,a:=range receipt.Adapters{if a!=nil&&a.GoPackage==contract.Package&&a.Function==contract.Function{
+				if actual!=nil{return nil,nil,fmt.Errorf("duplicate actual manual asset receipt")};actual=a
+			}}
+			if actual==nil||actual.GoFile!=contract.GoFile||actual.GoSHA256!=contract.GoSHA256||
+				actual.RustSHA256!=d.spec.RustSHA256||actual.Role!="manual"||
+				typedIRManualDigest(files[actual.SourcePath])!=actual.RustSHA256||
+				typedIRManualDigest(files[actual.WrapperPath])!=actual.WrapperSHA256{
+				return nil,nil,fmt.Errorf("different actual manual source ownership")
+			}
+			bound:=p.manualBodies[actual.Symbol]
+			if bound==nil||bound.decl!=d||bound.function==nil||bound.function.Instance!=actual.Instance||bound.bindings!=b{
+				return nil,nil,fmt.Errorf("different actual manual source binding")
+			}
+			cp,err:=typedIRMaintenanceCounterpart(p,bound.function,contract.GoFile);if err!=nil{return nil,nil,err}
+			if cp!=actual.OriginalRust{return nil,nil,fmt.Errorf("different manual counterpart")}
+			input,err:=filepath.Rel(p.Compiler.root,d.physicalRust);if err!=nil||!in(p.Compiler.root,d.physicalRust){return nil,nil,fmt.Errorf("different actual manual input path")}
+			input=filepath.ToSlash(input)
+			rows[contract.ID]=typedIRManualMaintenanceRow{typedIRManualContractRow:contract,
+				Ownership:"manual",Counterpart:cp,RustInput:input,RustSHA256:actual.RustSHA256,
+				WrapperPath:actual.WrapperPath,SnapshotPath:actual.SourcePath}
+			extras=append(extras,typedIRProjectArtifactOrigin{Path:actual.WrapperPath,Role:"manual_wrapper",Owner:contract.ID,Input:input},
+				typedIRProjectArtifactOrigin{Path:actual.SourcePath,Role:"manual_snapshot",Owner:contract.ID,Input:input})
+		}
+	}
+	// Report actual generated bodies. Only ordinary source functions in
+	// the existing manual ABI have stable contract rows; other generated
+	// concrete bodies are counted without implying manual support.
+	for _,f:=range p.Functions{
+		if f.ManualAdapter!=0{r.ManualBodies++;continue}
+		r.GeneratedBodies++
+		if f.Symbol==p.Entry||f.Symbol==0||int(f.Symbol)>=len(p.Symbols)||f.InitOwner||f.Closure!=0||f.Decl==nil{continue}
+		o,_:=p.Symbols[f.Symbol].Object.(*types.Func)
+		if o==nil||o.Origin()!=o{continue}
+		sig,_:=o.Type().(*types.Signature)
+		if sig==nil||sig.Recv()!=nil||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0{continue}
+		modes:=make([]typedIRManualArgMode,sig.Params().Len())
+		for j:=range modes{if typedIRManualVisibleBytes(sig.Params().At(j).Type()){modes[j]=typedIRManualVisibleBytesArg}else{modes[j]=typedIRManualValueArg}}
+		if err:=typedIRManualSignature(sig,modes);err!=nil{continue}
+		contract,err:=typedIRManualMaintenanceContractForOrigin(p,o,modes);if err!=nil{continue} // generated but not a maintained v1 ABI contract
+		if _,exists:=rows[contract.ID];exists{return nil,nil,fmt.Errorf("duplicate maintained body identity")}
+		if _,err=typedIRMaintenanceGenerated(p,b,o);err!=nil{return nil,nil,err}
+		cp,err:=typedIRMaintenanceCounterpart(p,f,contract.GoFile);if err!=nil{return nil,nil,err}
+		rows[contract.ID]=typedIRManualMaintenanceRow{typedIRManualContractRow:contract,Ownership:"generated",Counterpart:cp}
+	}
+	if t.candidate!=nil{
+		actual,err:=typedIRMaintenanceGenerated(p,b,t.candidate.origin);if err!=nil{return nil,nil,err}
+		if actual.Decl!=t.candidate.decl||actual.Body!=t.candidate.decl.Body{return nil,nil,fmt.Errorf("different candidate original generated body")}
+		row,ok:=rows[t.opts.Candidate]
+		if !ok||row.Ownership!="generated"{return nil,nil,fmt.Errorf("candidate is not an actual generated declaration")}
+		before,err:=typedIRManualMaintenanceContract(t.candidate);if err!=nil{return nil,nil,err}
+		if err=typedIRMaintenanceStale(before,row.typedIRManualContractRow);err!=nil{return nil,nil,err}
+		r.CandidateStatus="compiler_generated_candidate_not_promoted"
+		r.CandidateOriginalRust,err=filepath.Rel(p.Compiler.root,t.candidate.physicalRust);if err!=nil{return nil,nil,err}
+		r.CandidateOriginalRust=filepath.ToSlash(r.CandidateOriginalRust)
+		r.CandidateOriginalRustSHA256=t.candidate.spec.RustSHA256
+	}
+	if t.prior!=nil{
+		for _,old:=range t.prior.Declarations{
+			if old.Ownership!="manual"{continue}
+			now,ok:=rows[old.ID];if !ok{return nil,nil,fmt.Errorf("previously manual declaration not reached: %s",old.ID)}
+			if err:=typedIRMaintenanceStale(old.typedIRManualContractRow,now.typedIRManualContractRow);err!=nil{return nil,nil,err}
+			if now.Ownership=="generated"{
+				if t.candidate!=nil&&old.ID!=t.opts.Candidate{return nil,nil,fmt.Errorf("candidate changed another manual owner")}
+				if t.candidate==nil{
+					physical,rust,err:=typedIRManualRustBytes(p.Compiler.root,old.RustInput)
+					if err!=nil||typedIRManualDigest(rust)!=old.RustSHA256||in(t.out,physical)||in(t.previous,physical){
+						return nil,nil,fmt.Errorf("explicit promotion must retain the previous user-owned Rust input: %s",old.ID)
+					}
+					r.Promoted=append(r.Promoted,old.ID)
+				}
+			}
+		}
+	}
+	for _,row:=range rows{r.Declarations=append(r.Declarations,row)}
+	sort.Slice(r.Declarations,func(i,j int)bool{return r.Declarations[i].ID<r.Declarations[j].ID})
+	sort.Strings(r.Promoted)
+	if _,exists:=files[typedIRManualMaintenancePath];exists{return nil,nil,fmt.Errorf("duplicate maintenance report")}
+	raw,err:=json.MarshalIndent(r,"","  ");if err!=nil{return nil,nil,err}
+	files[typedIRManualMaintenancePath]=append(raw,'\n')
+	ownership,err:=typedIRProjectBuildOwnership(files,p.Compiler.manifest,extras);if err!=nil{return nil,nil,err}
+	var changes []typedIRProjectChange
+	if t.prior!=nil{
+		current,err:=typedIRProjectReadPrevious(t.previous);if err!=nil{return nil,nil,err}
+		if len(current)!=len(t.previousFiles){return nil,nil,fmt.Errorf("previous generation changed during translation")}
+		for k,v:=range current{if old,ok:=t.previousFiles[k];!ok||!bytes.Equal(old,v){return nil,nil,fmt.Errorf("previous generation changed during translation: %s",k)}}
+		changes,err=typedIRProjectCompareOwnership(t.previousFiles[typedIRProjectOwnershipPath],current,ownership)
+		if err!=nil{return nil,nil,err}
+	}
+	files[typedIRProjectOwnershipPath]=ownership
+	return r,changes,nil
+}
+
+func typedIRPrintManualMaintenance(r *typedIRManualMaintenanceReport,changes []typedIRProjectChange){
+	if r==nil{return}
+	fmt.Printf("manual-maintenance: %d generated bodies, %d manually owned bodies\n",r.GeneratedBodies,r.ManualBodies)
+	for _,row:=range r.Declarations{fmt.Printf("  %s %s\n",row.Ownership,row.ID)}
+	if r.CandidateID!=""{fmt.Printf("candidate %s: generated by this compiler; not promoted or behavior-qualified\n",r.CandidateID)}
+	for _,id:=range r.Promoted{fmt.Printf("explicit generated ownership: %s (qualification still required)\n",id)}
+	if changes!=nil{
+		counts:=map[string]int{}
+		for _,c:=range changes{counts[c.Status]++;if c.Status!="unchanged"{fmt.Printf("  %s %s\n",c.Status,c.Path)}}
+		fmt.Printf("fresh regeneration: %d unchanged, %d changed, %d added, %d removed in new output; previous output retained\n",
+			counts["unchanged"],counts["changed"],counts["added"],counts["removed"])
+	}
+}
