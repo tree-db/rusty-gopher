@@ -56,14 +56,16 @@ jobs:
           set -euo pipefail
           tmp="$(realpath "$RUNNER_TEMP")"
           file="$tmp/retained-independent-v1-original-failed-pair.zip"
-          test ! -e "$file"
+          partial="$file.partial"
+          test ! -e "$file" && test ! -e "$partial"
           curl --fail --silent --show-error --proto '=https' --proto-redir '=https' \
             --noproxy '*' --location --max-redirs 1 --retry 0 --max-time 180 --max-filesize 37000987 \
             --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/vnd.github+json' \
-            --header 'X-GitHub-Api-Version: 2022-11-28' --output "$file" \
+            --header 'X-GitHub-Api-Version: 2022-11-28' --output "$partial" \
             "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17793278466/zip"
-          test "$(wc -c < "$file")" = "37000987"
-          printf '%s  %s\n' 'b2e003fb02fe5dc439c55b9e95c45930d5182cc2ed6fcd6ad118a4f66c1186c3' "$file" | sha256sum --check --strict
+          test "$(wc -c < "$partial")" = "37000987"
+          printf '%s  %s\n' 'b2e003fb02fe5dc439c55b9e95c45930d5182cc2ed6fcd6ad118a4f66c1186c3' "$partial" | sha256sum --check --strict
+          mv -- "$partial" "$file"
       - name: Qualify explicit new hand revision and candidate before promotion, no native replay
         shell: bash
         run: |
