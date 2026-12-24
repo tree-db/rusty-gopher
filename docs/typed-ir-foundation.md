@@ -68,7 +68,12 @@ canonical `unsafe` pseudo-package has no runtime initializer; its local
 source import is accepted only after a complete physical checked-source
 census of these layout-query uses. This does not admit raw unsafe pointer
 or memory operations, foreign linkage, or Rust host-layout inference.
-Other nonconstant runtime operands retain their effects. The common interface carrier retains the nominal dynamic
+Other nonconstant runtime operands retain their effects. Explicit canonical
+`runtime.GOARCH`/`GOOS` target-constant-only imports can also prove their
+actual checked values from the same selected pinned target sources and a
+complete physical checked-source use census. This is a compile-time fact
+receipt, not a runtime operation, initialization waiver, or admission of
+other runtime APIs. The common interface carrier retains the nominal dynamic
 type and checked declared method set; only demanded concrete method
 bodies become adapters. The stock adapter registry owns a limited canonical `fmt`, `errors` and
 `io` surface. Ordinary scalar Print/Println and constant validated
