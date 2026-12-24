@@ -1,0 +1,60 @@
+{
+  "schema": "treedb-meta-v2-measured-delta-held-index/v1",
+  "status": "Conditional source-only policy, exact new native evidence; no observer, source ingestion or runtime grant",
+  "bytes": 68759,
+  "sha256": "3150e24675a2412537ce725b910ac1dd419be9c25a48c1c17d57e1dd5649d5c2",
+  "parts": [
+    {
+      "file": "delta-part-1.json.chunk",
+      "bytes": 40000,
+      "sha256": "2fe4e9942ceec37daedca6d5d53cc7385890953eb1bba69d1a39801ba3bbae98"
+    },
+    {
+      "file": "delta-part-2.json.chunk",
+      "bytes": 28759,
+      "sha256": "a83e192bdf7df1ceeec75587133b1ee6b01c1efa6159a4530b8b0c6422106a2c"
+    }
+  ],
+  "expected_preflight": {
+    "bytes": 2520567,
+    "sha256": "4712871050b29ba694d3c786a4662adb4f63fb09db3e8c43fafa47cd9f67cc6f",
+    "package_rows": 95,
+    "supported_members": 20,
+    "unsupported_members": 4536,
+    "source_effects": 3262,
+    "phases": {
+      "source_only": 3253,
+      "task": 6,
+      "static_read": 1,
+      "lazy": 2
+    },
+    "provider_observers": []
+  },
+  "actual_reader": {
+    "artifact_id": 17789239038,
+    "artifact_sha256": "4855aa394ca68c9563636ce9a45ddc8cea81d6c432a4fab4485d873b2d1f4f1e",
+    "source_sha256": "9112146ef94a7e05d1ad62936d33a788b56ee951c8c24ef3860bb2d13bd35276",
+    "selection_sha256": "307936c46c94c38af50ef5b5379c0c62a4d4d976eb733880c02350471c941c2f",
+    "linked_raw_sha256": "319e3c26b1175fe82bda5b49b22167b51f33353aa25bb7679748ae72b68d0039",
+    "binary_sha256": "45c89745f25a513c93cb717147ea9184e8783d554dbba15dcb921c8fb091fed2",
+    "native_artifact_manifest_sha256": "a3ca3d6413dd89f039577dd7058fe3ef0d75735e4aa910a3b0804aead7d1888e",
+    "root": "/home/runner/work/_temp/tree-db-page-meta-native-proof/reader",
+    "main": "treedb.dev/cmd/page_meta_probe",
+    "package_rows": 98,
+    "export_rows": 97,
+    "task_owners": 34,
+    "task_functions": 56,
+    "no_linked_invocation_owners": 64,
+    "selected_owner_ledger_sha256": "2fb197480c4a2fbad11dfa325c9ae21c1f7ef28bc5fe078af5c8f024a23a0641",
+    "canonical_group_ledger_sha256": "dab060691c242c74b19c8d42f211889fb92cb28487ddfcb36252ed2a89872e91"
+  },
+  "base": {
+    "policy_sha256": "a5527defb150d66b1ab29348c07082e9aee03ac8922bf5afedaee37f6f531702",
+    "preflight_sha256": "879d85f58e60bd3174a0e615c7e58b51f2b6f0ecdc64cd6cb3657dc7116100e6",
+    "candidate_sha256": "6cfcb50886741bab788e86ea024268e0cf09c65655f13df89d117cdeb331a340",
+    "candidate_artifact_id": 17778573655,
+    "package_rows": 95,
+    "policy_index_note_sha256": "af2b9335"
+  },
+  "note": "Use exact previous approved compact decision materialization and actual #854 raw candidate. Rejoin complete actual #860 source/exports before expansion. Actual live observer role policy and final typed source/operation receipts remain separate."
+}

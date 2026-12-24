@@ -1,0 +1,137 @@
+name: Frozen original TreeDB Meta Go-free Rust
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-page-meta-frozen-reader-typed-ir.yml'
+      - 'internal/compiler/**'
+      - 'testdata/typed_ir/treedb_page_meta_native/**'
+      - 'scripts/verify/resume-treedb-page-meta-frozen-reader-rust.py'
+      - 'scripts/verify/qualify-treedb-page-meta-frozen-reader.py'
+      - 'scripts/verify/restore-treedb-meta-sha256-cargo-custody.py'
+      - 'scripts/verify/restore-treedb-page-meta-native-baseline.py'
+      - 'scripts/verify/prepare-treedb-meta-sha256-sources.py'
+      - 'scripts/verify/verify-treedb-page-meta-native-transcript.py'
+      - 'scripts/verify/capture-treedb-page-native-baseline.py'
+      - 'scripts/verify/verify-typed-ir.py'
+      - 'scripts/verify/verify-typed-ir-manual.py'
+      - 'testdata/typed_ir/treedb_page_wire_native/**'
+      - 'cli.go'
+      - 'go.mod'
+      - 'go.sum'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: treedb-page-meta-frozen-reader-typed-ir
+  cancel-in-progress: false
+
+jobs:
+  frozen-meta-reader:
+    name: Optional / frozen original Meta Go-free Rust parity
+    if: ${{ github.head_ref == 'generic/treedb-page-meta-frozen-reader-typed-ir' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Authenticate exact prior emitted proof and Rust-only resume tooling
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Resume evidence belongs to exactly the already emitted compiler
+          # and pinned hand/source-policy inputs, not a changed generator.
+          test "$(git rev-parse HEAD:internal)" = "f78012eae87b5b64542687fd7ce87a2721ca0a1f"
+          test "$(git rev-parse HEAD:cli.go)" = "11a28ea72f57d1e03a247db323822e2a460efb6b"
+          test "$(git rev-parse HEAD:go.mod)" = "3223af785ef8fd36f09ed8c6fe066122929e8197"
+          test "$(git ls-tree --name-only HEAD | grep -E '\.go$')" = "cli.go"
+          test ! -e go.sum
+          test "$(git rev-parse HEAD:testdata/typed_ir/treedb_page_wire_native)" = "f79861cea8e742cf24a3805ff7b657e153c3b4fd"
+          test "$(git rev-parse HEAD:testdata/typed_ir/treedb_page_meta_native/cmd/page_meta_probe)" = "eed448d8937657f8d5c4d11f5deebf31b0076ce3"
+          test "$(git rev-parse HEAD:testdata/typed_ir/treedb_page_meta_native/policy)" = "f7242a8345cdc35c389fdd1fb7c074dacd6b5918"
+          printf '%s  %s\n' 'fd1c92b1e67ce310b1e099110ecbe46565cd8bba24b4509b15b8da20bc212766' scripts/verify/resume-treedb-page-meta-frozen-reader-rust.py \
+            '38773e49eaa781fbf289ce825b23717736a446f7d04e01571a9fe70a97c0d55e' testdata/typed_ir/treedb_page_meta_native/proof/actual-864-emitted-physical-members.json \
+            '86cd66a57d9b659eac05d2205c30d821486b89c87fe92ec58237c9c8d1e667dc' scripts/verify/qualify-treedb-page-meta-frozen-reader.py \
+            'b1fb9fb127dbb2e224e06675b89ee64ef96d3ab2075c6cf3c955ada9d36192e3' scripts/verify/restore-treedb-page-meta-native-baseline.py \
+            '77bb3db42310e66ae007424f5d4bf0cf6fd90ff714d3d9789492070a69328619' scripts/verify/restore-treedb-meta-sha256-cargo-custody.py \
+            '447ee2276165c85b60a66fb79f0cd891a95570c089e30398c28de0634d69f10b' scripts/verify/prepare-treedb-meta-sha256-sources.py \
+            'd387b504be2be0556408f84f3c0798106cd05233cb42c301b19f39edc862599a' scripts/verify/verify-treedb-page-meta-native-transcript.py \
+            '9055b1fe33318a1a13c77983fb6ba42a3d21cd2f327b66350f5c8b19f436b42b' scripts/verify/capture-treedb-page-native-baseline.py \
+            'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
+            '5c29dd5e44b2e467990aee54d5a1661ac40d77f0a5d22eea0647a57a1fd071bf' scripts/verify/verify-typed-ir-manual.py | sha256sum --check --strict
+      - name: Reuse actual prior emitted crate and exact retained four-input wrapper
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          fetch_exact() {
+            local id="$1" size="$2" digest="$3" file="$4"
+            local partial="$file.partial"
+            test ! -e "$file"
+            test ! -e "$partial"
+            curl --fail --silent --show-error --proto '=https' --proto-redir '=https' \
+              --noproxy '*' --location --max-redirs 1 --retry 0 --max-time 180 --max-filesize "$size" \
+              --header "Authorization: Bearer $GH_TOKEN" \
+              --header 'Accept: application/vnd.github+json' \
+              --header 'X-GitHub-Api-Version: 2022-11-28' \
+              --output "$partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$id/zip"
+            test "$(wc -c < "$partial")" = "$size"
+            printf '%s  %s\n' "$digest" "$partial" | sha256sum --check --strict
+            # Only authenticated complete bytes enter the always-upload path.
+            mv -- "$partial" "$file"
+          }
+          fetch_exact 17793672284 22437492 'dcf858fd4e4eec765658cf4a1e6376751e171644addccb1d075a5e74fc70cefa' "$tmp/prior-meta-actual-emission-stop.zip"
+          fetch_exact 17793946910 114264488 '3ab8e0966bbac9ea08b78327d02646fba4f5d68400a0428d50beb82e645b72b4' "$tmp/prior-meta-exact-input-wrapper.zip"
+      - name: Use ordinary pinned Rust qualification toolchain only
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.93.1 --profile minimal --no-self-update
+          echo 'RUSTUP_TOOLCHAIN=1.93.1' >> "$GITHUB_ENV"
+      - name: Resume only actual emitted Rust metadata, debug and release comparison
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          proof="$tmp/tree-db-meta-rust-resume-proof"
+          python3 -IB scripts/verify/resume-treedb-page-meta-frozen-reader-rust.py \
+            --prior-proof "$tmp/prior-meta-actual-emission-stop.zip" \
+            --input-wrapper "$tmp/prior-meta-exact-input-wrapper.zip" \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" --evidence "$proof"
+          test -f "$proof/RESULT.json"
+      - name: Retain actual prior emitted failure and exact input wrapper without alteration
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: treedb-page-meta-rust-resume-exact-inputs
+          retention-days: 14
+          if-no-files-found: warn
+          compression-level: 0
+          path: |
+            ${{ runner.temp }}/prior-meta-actual-emission-stop.zip
+            ${{ runner.temp }}/prior-meta-exact-input-wrapper.zip
+      - name: Retain actual Rust-only resume proof and old exact STOP
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: treedb-page-meta-frozen-reader-go-free-rust-resume-proof
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/tree-db-meta-rust-resume-proof/*.json
+            ${{ runner.temp }}/tree-db-meta-rust-resume-proof/*.stdout
+            ${{ runner.temp }}/tree-db-meta-rust-resume-proof/*.stderr
+            ${{ runner.temp }}/tree-db-meta-rust-resume-proof/*.d
+            ${{ runner.temp }}/tree-db-meta-rust-resume-proof/*-go2rust-output
+            ${{ runner.temp }}/tree-db-meta-rust-resume-proof/generated/**
+            ${{ runner.temp }}/tree-db-meta-rust-resume-proof/prior-emission/**
+            ${{ runner.temp }}/tree-db-meta-rust-resume-proof/prior-native/**
+            ${{ runner.temp }}/tree-db-meta-rust-resume-proof/*-build-script-content/**
+            ${{ runner.temp }}/tree-db-meta-rust-resume-proof/cargo-home/config.toml
+            ${{ runner.temp }}/tree-db-meta-rust-resume-proof/locked-sha-source/SHA256-LOCKED-*.json
+            ${{ runner.temp }}/tree-db-meta-rust-resume-proof/locked-sha-source/logs/cargo-metadata.*

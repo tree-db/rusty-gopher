@@ -278,7 +278,8 @@ def compile_attempt(nd, proof, tag, argv, reader, env, want_refusal):
     return r
 
 
-def observed_census(nd, result, manifest, empty_out):
+def observed_census(nd, result, manifest, empty_out, native_source_sha=NATIVE_SOURCE_SHA,
+                    native_binary_sha=NATIVE_BINARY_SHA):
     req(not empty_out.exists() and not empty_out.is_symlink(),
         "empty observer census attempt emitted a generated crate")
     # The actual common CLI serializes Reject as one JSON object on
@@ -298,7 +299,7 @@ def observed_census(nd, result, manifest, empty_out):
                        "manifest_sha256", "roles"}
         and value["schema"] == "typed-ir-dependency-capsule-observer-census/v1"
         and value["program_scope"] == "fixed_command_pre_emission_no_grant"
-        and value["source_sha256"] == NATIVE_SOURCE_SHA and value["native_binary_sha256"] == NATIVE_BINARY_SHA
+        and value["source_sha256"] == native_source_sha and value["native_binary_sha256"] == native_binary_sha
         and value["manifest_sha256"] == sha(nd.raw(manifest)),
         "different actual pre-emission observer measurement authority")
     req(isinstance(value["roles"], list) and value["roles"], "missing actual observer owner census")
@@ -306,7 +307,17 @@ def observed_census(nd, result, manifest, empty_out):
 
 
 def validate_generated(nd, manifest, evidence, generated, reader, source_census, native_source, linked,
-                       observer_specs, observed, manual_verifier):
+                       observer_specs, observed, manual_verifier, profile=None):
+    # The earlier wire proof is unchanged when no explicit validation
+    # profile is supplied. A later frozen command has its own actually
+    # measured native pins and independently checked manual boundary.
+    if profile is None:
+        profile = {"native_binary_sha256": NATIVE_BINARY_SHA, "native_receipt_sha256": NATIVE_SPEC_SHA,
+                   "source_snapshot_sha256": NATIVE_SOURCE_SHA, "manual_path": "cmd/page_wire_probe/page-local-adapters.json",
+                   "manual_bodies": {"DecodeHeader", "DecodeValuePtr"}, "omissions": 3}
+    native_binary_sha = profile["native_binary_sha256"]
+    native_receipt_sha = profile["native_receipt_sha256"]
+    native_source_sha = profile["source_snapshot_sha256"]
     common = nd.object_json(nd.raw(generated / "go2rust-typed-ir.json"))
     mappings = nd.object_json(nd.raw(generated / "go2rust-manifest.json"))
     sidecar = nd.object_json(nd.raw(generated / "go2rust-dependency-capsules.json"))
@@ -328,9 +339,9 @@ def validate_generated(nd, manifest, evidence, generated, reader, source_census,
     req(mapped == expected and len(mapped) == 12, "different complete original selected Go counterparts")
     req(sidecar["schema"] == "go2rust-dependency-capsules/receipt-v2"
         and sidecar["manifest_sha256"] == sha(nd.raw(manifest))
-        and sidecar["native_binary_sha256"] == NATIVE_BINARY_SHA
-        and sidecar["native_receipt_sha256"] == NATIVE_SPEC_SHA
-        and sidecar["source_snapshot_sha256"] == NATIVE_SOURCE_SHA
+        and sidecar["native_binary_sha256"] == native_binary_sha
+        and sidecar["native_receipt_sha256"] == native_receipt_sha
+        and sidecar["source_snapshot_sha256"] == native_source_sha
         and sidecar["actual_linked_init_evidence"] == linked,
         "different final actual dependency capsule/native artifact receipt")
     actual_roles = [{k: row[k] for k in ("role", "observed_packages")} for row in sidecar["provider_observers"]]
@@ -388,8 +399,8 @@ def validate_generated(nd, manifest, evidence, generated, reader, source_census,
         owner = by_owner[key[0]]
         task = tasks_by_owner[key[0]]
         group = {"Domain": "go2rust-fixed-linked-native-omission-group/v1", "Path": owner["path"],
-                 "SourceSHA": owner["source_sha256"], "NativeReceiptSHA": NATIVE_SPEC_SHA,
-                 "BinarySHA": NATIVE_BINARY_SHA, "Task": task}
+                 "SourceSHA": owner["source_sha256"], "NativeReceiptSHA": native_receipt_sha,
+                 "BinarySHA": native_binary_sha, "Task": task}
         digest = sha(json.dumps(group, ensure_ascii=False, separators=(",", ":")).encode())
         req(row["native_task_group_sha256"] == digest and row["unit"] == "native-linked-task-group:" + digest,
             "different exact actual omitted native task-group origin")
@@ -451,21 +462,35 @@ def validate_generated(nd, manifest, evidence, generated, reader, source_census,
     for row in sidecar["runtime_assets"]:
         nd.raw(generated / nd.rel(row["path"]), row["bytes"], row["sha256"])
         linked_required.add(row["path"])
+    if "selected_value_roles" in profile:
+        req(all(roles.get(name) == count for name, count in profile["selected_value_roles"].items()),
+            "different actual selected Meta source operation census")
+        root_sha = sidecar.get("immutable_root_startup_sha256")
+        req(isinstance(root_sha, str) and len(root_sha) == 64 and all(c in "0123456789abcdef" for c in root_sha),
+            "missing actual immutable original error-root startup proof")
+        cargo = {row["path"]: row for row in sidecar["cargo_assets"]}
+        req(len(cargo) == len(sidecar["cargo_assets"]) == 2 and set(cargo) == set(profile["cargo_assets"]),
+            "different actual selected source Cargo pair")
+        for path, expected_sha in profile["cargo_assets"].items():
+            row = cargo[path]
+            req(row["sha256"] == expected_sha, "different actual selected Cargo identity")
+            nd.raw(generated / nd.rel(path), row["bytes"], expected_sha)
+        req("src/go_selected_sha256.rs" in linked_required, "missing actual selected SHA runtime source")
     for row in sidecar["licenses"]:
         nd.raw(generated / nd.rel(row["path"]), row["bytes"], row["sha256"])
-    manual_path = reader / "cmd/page_wire_probe/page-local-adapters.json"
+    manual_path = reader / nd.rel(profile["manual_path"])
     manual = nd.object_json(nd.raw(generated / "go2rust-manual-adapters.json"))
     regions = nd.object_json(nd.raw(generated / "go2rust-manual-unsafe-regions.json"))
     explicit = nd.object_json(nd.raw(manual_path))
     req(manual["schema"] == "go2rust-manual-adapters/receipt-v2"
         and manual["manifest_sha256"] == sha(nd.raw(manual_path))
-        and manual["manual_bodies"] == 2 and len(manual["adapters"]) == 2
+        and manual["manual_bodies"] == len(profile["manual_bodies"]) == len(manual["adapters"])
         and len(manual["initializers"]) == 1 and manual["manual_initializer_actions"] == 1
         and regions["schema"] == "go2rust-manual-unsafe-regions/v1"
         and regions["manifest_sha256"] == manual["manifest_sha256"]
-        and len(regions["omitted_declarations"]) == 3,
+        and len(regions["omitted_declarations"]) == profile["omissions"],
         "different actual explicit local owned body/initializer/omission proof")
-    req({row["function"] for row in manual["adapters"]} == {"DecodeHeader", "DecodeValuePtr"}
+    req({row["function"] for row in manual["adapters"]} == profile["manual_bodies"]
         and {row["variable"] for row in manual["initializers"]} == {"nativeLittleEndian"},
         "different actual original local handwritten boundary")
     req([row["entry"] for row in regions["omitted_declarations"]] == explicit["omissions"],

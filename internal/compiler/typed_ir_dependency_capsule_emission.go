@@ -106,10 +106,13 @@ func(r *preparedTypedIRDependencyCapsules) makeSites()(map[typedIRDependencyCaps
     for _,call:=range r.endian.sites{
         site:=call.site
         if site==nil||call.call==nil{return nil,fmt.Errorf("missing actual selected little endian call")}
-        if err:=add(site.function,site.block,call.loadIndex,call.call,"little-endian-value-load");err!=nil{return nil,err}
-        if err:=add(site.function,site.block,site.instructionIndex,call.call,"little-endian-method");err!=nil{return nil,err}
-        if err:=add(site.function,site.block,call.invokeIndex,call.call,"little-endian-invoke");err!=nil{return nil,err}
+        role:="little-endian"
+        if call.put{role="little-endian-put"}
+        if err:=add(site.function,site.block,call.loadIndex,call.call,role+"-value-load");err!=nil{return nil,err}
+        if err:=add(site.function,site.block,site.instructionIndex,call.call,role+"-method");err!=nil{return nil,err}
+        if err:=add(site.function,site.block,call.invokeIndex,call.call,role+"-invoke");err!=nil{return nil,err}
     }
+    if r.values!=nil{if err:=r.values.appendSites(add);err!=nil{return nil,err}}
     if len(out)==0{return nil,fmt.Errorf("missing actual fixed dependency capsule physical operation census")}
     return out,nil
 }
@@ -257,6 +260,13 @@ func appendTypedIRDependencyCapsuleAssets(e irRustEmitter,root *strings.Builder,
     if err!=nil{return err}
     names:=[]string{"go_crc32_roots.rs","go_stock_crc32_roots.rs","go_selected_crc32_external.rs"}
     if len(assets)!=len(names){return fmt.Errorf("different actual selected CRC runtime asset set")}
+    if r.values!=nil{
+        extra,err:=r.values.assets();if err!=nil{return err}
+        const name="go_selected_sha256.rs"
+        if len(extra)!=1||len(extra[name])==0||assets[name]!=nil{return fmt.Errorf("different actual selected value runtime asset set")}
+        assets[name]=extra[name]
+        names=append(names,name)
+    }
     for _,name:=range names{
         data:=assets[name]
         path:="src/"+name
@@ -367,6 +377,7 @@ type typedIRDependencyCapsuleReceipt struct {
     NativeBinarySHA256 string `json:"native_binary_sha256"`
     LinkedEvidenceSHA256 string `json:"linked_evidence_sha256"`
     ObserverScopeSHA256 string `json:"observer_scope_sha256"`
+    ImmutableRootStartupSHA256 string `json:"immutable_root_startup_sha256,omitempty"`
     Observers []typedIRDependencyCapsuleObserverReceipt `json:"provider_observers"`
     GraphSHA256 string `json:"graph_sha256"`
     Linked *typedIRNativeELFInitEvidence `json:"actual_linked_init_evidence"`
@@ -384,6 +395,7 @@ type typedIRDependencyCapsuleReceipt struct {
     Startup []typedIRDependencyCapsuleEmittedAction `json:"represented_startup_actions"`
     Sites []typedIRDependencyCapsuleSiteReceipt `json:"emitted_operation_sites"`
     RuntimeAssets []typedIRDependencyCapsuleFileReceipt `json:"runtime_assets"`
+    CargoAssets []typedIRDependencyCapsuleFileReceipt `json:"cargo_assets,omitempty"`
     Licenses []typedIRDependencyCapsuleFileReceipt `json:"licenses"`
 }
 
@@ -393,7 +405,8 @@ func(r *preparedTypedIRDependencyCapsules) makeReceipt(rootPath string,out map[s
         Schema:"go2rust-dependency-capsules/receipt-v2",ManifestSHA256:r.input.plan.digest,
         SourceSelectionSHA256:r.input.selection.receiptSHA,SourceSnapshotSHA256:r.input.sourceSHA,
         NativeReceiptSHA256:n.receiptSHA,NativeBinarySHA256:n.spec.BinarySHA256,LinkedEvidenceSHA256:n.linkedSHA,
-        ObserverScopeSHA256:final.observerSHA,Observers:[]typedIRDependencyCapsuleObserverReceipt{},
+        ObserverScopeSHA256:final.observerSHA,ImmutableRootStartupSHA256:final.immutableRootStartupSHA,
+        Observers:[]typedIRDependencyCapsuleObserverReceipt{},
         GraphSHA256:final.graph.receiptSHA,Linked:n.linked,RootRust:rootPath,Startup:append([]typedIRDependencyCapsuleEmittedAction(nil),r.startup...),
         Static:typedIRDependencyCapsuleRefs(projection.static),StaticRead:typedIRDependencyCapsuleRefs(projection.staticRead),
         Lazy:typedIRDependencyCapsuleRefs(projection.lazy),SourceOnly:typedIRDependencyCapsuleRefs(projection.sourceOnly),
@@ -474,11 +487,28 @@ func(r *preparedTypedIRDependencyCapsules) makeReceipt(rootPath string,out map[s
             Results:append([]IRValueID{},site.instruction.Results...),Places:append([]IRPlaceID{},site.instruction.Places...),
             CallerRust:actual.rustSymbol,RustFile:path,Start:actual.start,End:actual.end,SHA256:actual.digest})
     }
-    for _,name:=range []string{"go_crc32_roots.rs","go_stock_crc32_roots.rs","go_selected_crc32_external.rs"}{
+    runtimeNames:=[]string{"go_crc32_roots.rs","go_stock_crc32_roots.rs","go_selected_crc32_external.rs"}
+    if r.values!=nil{
+        extra,err:=r.values.assets();if err!=nil{return nil,err}
+        const name="go_selected_sha256.rs"
+        if len(extra)!=1||len(extra[name])==0||!bytes.Equal(out["src/"+name],extra[name]){
+            return nil,fmt.Errorf("different actual selected SHA runtime bytes")
+        }
+        runtimeNames=append(runtimeNames,name)
+    }
+    for _,name:=range runtimeNames{
         path:="src/"+name
         raw:=out[path]
         if len(raw)==0{return nil,fmt.Errorf("missing actual selected capsule runtime asset")}
         receipt.RuntimeAssets=append(receipt.RuntimeAssets,typedIRDependencyCapsuleFileReceipt{path,typedIRManualDigest(raw),len(raw),"runtime_asset"})
+    }
+    if r.values!=nil{
+        manifest,lock,err:=r.values.cargo();if err!=nil{return nil,err}
+        for _,asset:=range []struct{path,role string;raw []byte}{
+            {"Cargo.toml","cargo_manifest",manifest},{"Cargo.lock","cargo_lock",lock}}{
+            if len(asset.raw)==0||!bytes.Equal(out[asset.path],asset.raw){return nil,fmt.Errorf("different actual selected value Cargo asset")}
+            receipt.CargoAssets=append(receipt.CargoAssets,typedIRDependencyCapsuleFileReceipt{asset.path,typedIRManualDigest(asset.raw),len(asset.raw),asset.role})
+        }
     }
     names:=make([]string,0,len(final.licenses))
     for name:=range final.licenses{names=append(names,name)}
