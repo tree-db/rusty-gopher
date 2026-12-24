@@ -367,3 +367,36 @@ var NamedSlice []NamedAlias
         if row.varName=="Canonical"&&desc!=nested{t.Fatal("nested aliases must reuse the same canonical dynamic type descriptor")}
     }
 }
+
+func TestTypedIRStockBoundSignatureCanonicalInterning(t *testing.T){
+    _,info:=typedIRInterfaceCheck(t,"example/bound_signature",`package bound_signature
+type Number int
+func (Number) Decode([]byte) uint32 { return 0 }
+type Cursor struct{}
+func (*Cursor) Read([]byte) (int,error) { return 0,nil }
+func f(n Number,c *Cursor){ _=n.Decode; _=c.Read }
+`)
+    p:=&IRProgram{Types:make([]IRType,1)}
+    count:=0
+    for _,selection:=range info.Selections{
+        if selection.Kind()!=types.MethodVal{continue}
+        method,_:=selection.Obj().(*types.Func)
+        if method==nil{t.Fatal("missing actual checked method")}
+        declared,_:=method.Type().(*types.Signature)
+        if declared==nil||declared.Recv()==nil{t.Fatal("missing actual declared receiver")}
+        bound:=typedIRSignatureWithoutReceiver(selection.Type())
+        if bound==nil{t.Fatal("missing actual receiver-free bound signature")}
+        // Register the method declaration before the bound callable.
+        // The canonical IR type must reuse its Go signature identity,
+        // even when the retained metadata still has a receiver.
+        id:=p.TypeID(declared)
+        if p.TypeID(bound)!=id{t.Fatal("bound method changed canonical signature identity")}
+        retained,_:=p.Types[id].Go.(*types.Signature)
+        if retained==nil||retained.Recv()==nil{t.Fatal("missing retained method metadata")}
+        if !typedIRStockBoundSignatureMatches(retained,declared){t.Fatal("canonical callable rejected because the shared signature retains a receiver")}
+        wrong:=types.NewSignatureType(nil,nil,nil,types.NewTuple(),bound.Results(),bound.Variadic())
+        if typedIRStockBoundSignatureMatches(wrong,declared){t.Fatal("different callable arguments admitted")}
+        count++
+    }
+    if count!=2{t.Fatalf("expected actual value and pointer method selections: %d",count)}
+}
