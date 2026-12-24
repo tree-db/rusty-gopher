@@ -222,8 +222,19 @@ func(l *irASTLower) invokeResolved(n *ast.CallExpr,want int,op IROp,ref typedIRC
             symbol=l.interfaceMethodSymbol(ref,n)
             op=IRCallInterface
             receiverMode=IRReceiverInterface
-        }else if op==IRCall{
-            receiverType,native,err:=l.program.nativeMethodReceiver(ref)
+        }else if op==IRCall||op==IRDefer{
+            var receiverType types.Type
+            var native bool
+            var err error
+            if op==IRCall{
+                receiverType,native,err=l.program.nativeMethodReceiver(ref)
+            }else{
+                // Only an authenticated deferred testing logging
+                // provider keeps the actual opaque *T receiver.
+                // Other deferred bound methods retain the existing
+                // ordinary sampled callable path.
+                receiverType,native,err=testingDeferredNativeReceiver(l.program,ref)
+            }
             if err!=nil{l.bad(n,err.Error())}
             if native{
                 // An authoritative native provider owns the opaque
@@ -239,10 +250,22 @@ func(l *irASTLower) invokeResolved(n *ast.CallExpr,want int,op IROp,ref typedIRC
                 receiverMode=IRReceiverCopy
                 if _,pointer:=receiverType.Underlying().(*types.Pointer);pointer{receiverMode=IRReceiverPointer}
                 fieldPath=append([]int(nil),ref.ReceiverPath...)
+                if op==IRDefer&&len(fieldPath)!=0{
+                    // A deferred canonical opaque promoted method has
+                    // already sampled its original receiver. Formation
+                    // must check the real provider's implicit projection
+                    // before evaluating any call operands; do not defer
+                    // this check into the eventual LIFO invocation.
+                    // This is an explicit provider-owned effect, not a
+                    // private-field projection or a panic/recover grant.
+                    l.emit(n,IRInstr{Op:IRNativeReceiverGuard,Symbol:symbol,Instance:instance,
+                        Inputs:[]IRValueID{receiver},Receiver:receiverMode,
+                        FieldPath:append([]int(nil),fieldPath...),Type:l.typeID(receiverType,n)})
+                }
             }else{callee=l.callableValue(n.Fun,ref)}
         }else{
-            // A deferred bound method holds its projected receiver now;
-            // the actual callable invokes it later.
+            // Other bound callable forms retain their ordinary
+            // sampled receiver; no opaque provider authority here.
             callee=l.callableValue(n.Fun,ref)
         }
     case typedIRMethodExpression,typedIRClosureValue:

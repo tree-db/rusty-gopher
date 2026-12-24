@@ -215,6 +215,7 @@ func testingNativeFormatPlan(q *typedIRInterfacePlanner, fn *IRFunction, i IRIns
 	if q == nil || fn == nil {
 		return false, nil
 	}
+	if i.Op==IRDefer{return q.planDeferredTesting(fn,i)}
 	e := irRustEmitter{p:q.program, fn:fn, interfaces:q}
 	_, formatted, operands, handled, err := e.testingFormatOperands(i)
 	if !handled || err != nil {
@@ -263,9 +264,20 @@ func (e irRustEmitter) testingFormattedMessage(i IRInstr, formatted bool, operan
 }
 
 func (e irRustEmitter) testingInstruction(i IRInstr) (string, bool, error) {
+	if i.Op==IRNativeReceiverGuard{
+		if e.interfaces==nil||!e.interfaces.ownsDeferredTestingGuard(e.fn,i){
+			return "",true,irUnsupported(i.Span,"missing exact deferred testing receiver formation guard receipt")
+		}
+		// A promoted method needs its embedded value receiver projection
+		// at selection, before evaluating any actual call arguments.
+		// The opaque T carrier cannot expose testing.common; this early
+		// check preserves the selection boundary, not panic/recover parity.
+		return fmt.Sprintf("assert!(!(%s).is_nil(), \"nil promoted deferred testing receiver\");\n",e.value(i.Inputs[0])),true,nil
+	}
 	if testingNamedOwner(e.p) == nil {
 		return "", false, nil
 	}
+	if code,handled,err:=e.testingShortInstruction(i);handled||err!=nil{return code,handled,err}
 	switch i.Op {
 	case IRAddress, IRLoad, IRStore:
 		for _, p := range i.Places {

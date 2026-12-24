@@ -194,6 +194,17 @@ impl Drop for ActiveTest {
     }
 }
 
+// The explicit ordinary generated test profile uses the pinned
+// default Go test flags, with no Rust executable arguments. The
+// compiler proves this call is reached only after initialization from
+// actual Test roots. Do not act as a general command flag parser.
+pub(crate) fn short_default() -> bool {
+    let active = ACTIVE.with(|tests| tests.borrow().last().and_then(Weak::upgrade).is_some());
+    assert!(active && std::env::args_os().len() == 1,
+        "unsupported Go testing.Short outside active default unit-test profile");
+    false
+}
+
 // Mark the actual cleanup phase, including when a callback adds another
 // cleanup. The guard is dropped after all normal cleanup calls, or on a
 // foreign unsupported unwind. No State borrow is held across user code.

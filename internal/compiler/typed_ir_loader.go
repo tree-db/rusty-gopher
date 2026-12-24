@@ -531,7 +531,14 @@ func runTypedIRWithExternal(src,selector,out,mode,appendProfile,tests,externalMa
 			break
 		}
 	}
-	if len(program.TestRoots)!=0{if err=bindTypedIRTestRoots(program,bindings);err!=nil{typedIRReport(program,err)}}
+	if len(program.TestRoots)!=0{
+		if err=bindTypedIRTestRoots(program,bindings);err!=nil{typedIRReport(program,err)}
+		// The generated ordinary unit harness is the default Go test
+		// flags profile. The final bound graph proves post-init reach
+		// for any actual canonical testing.Short use; general CLI flags
+		// and command-mode testing are not part of this route.
+		if err=prepareTypedIRTestingShort(interfaces,bindings,typedIRTestingDefaultFlags);err!=nil{typedIRReport(program,err)}
+	}
 	if err=program.prepareExternalManualProgram(bindings);err!=nil{typedIRReport(program,err)}
 	if err=verifyTypedIR(program);err!=nil{typedIRReport(program,err)}
 	// Only the completed actual graph may discharge explicit v3 source
