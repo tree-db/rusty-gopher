@@ -1245,14 +1245,15 @@ func(l *irASTLower) builtin(n *ast.CallExpr,b *types.Builtin,want int,op IROp)[]
         }
     }
     for i,a:=range n.Args[first:]{
-        // The Go checker permits print/println(f()) when f returns
-        // multiple values. Evaluate the sole concrete tuple once and
-        // forward exactly those actual values, before any deferred
-        // scheduling or normal invocation.
-        if len(n.Args)==1&&(b.Name()=="print"||b.Name()=="println"){
+        // A checked sole value-producing call may supply all ordinary
+        // builtin arguments. Sample its concrete result tuple once,
+        // then use the same builtin-specific operand conversions below;
+        // this applies before either an immediate or deferred operation.
+        // Type operands and explicit spread use their separate syntax.
+        if first==0&&len(n.Args)==1&&!spread{
             if tuple,ok:=l.goType(a).(*types.Tuple);ok{
                 values:=l.expr(a,tuple.Len())
-                if len(values)!=tuple.Len(){l.bad(a,"checked print tuple arity changed")}
+                if len(values)!=tuple.Len(){l.bad(a,"checked builtin tuple arity changed")}
                 args=append(args,values...);continue
             }
         }
