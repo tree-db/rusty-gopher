@@ -208,29 +208,36 @@ def check_report(report, generated, mapping, map_bytes, snap, rust):
     require(r["schema"] == "go2rust-rust-check-diagnostics/v1" and r["status"] == "checked"
             and r["phase"] == "complete" and r["generated_project"] == str(generated)
             and r["map_scope"] == "emitted" and r["source_intact"] is True
+            and r["checked_source_intact"] is True
             and r["source_map_sha256"] == digest(map_bytes) and r["source_map"] == mapping,
             "different actual positive immutable source map report")
     snapshot_hash = digest(json.dumps({k: v["sha256"] for k,v in snap.items()},
                                       sort_keys=True, separators=(",", ":")).encode())
-    require(r["project_snapshot_sha256"] == snapshot_hash, "different complete source snapshot digest")
+    require(r["project_snapshot_sha256"] == r["checked_snapshot_sha256"] == snapshot_hash,
+            "different original/private checked complete source snapshot digest")
+    checked=Path(r["checked_project"])
+    work=Path(r["check_cwd"])
+    require(checked.is_absolute() and checked==work/"project" and work.is_absolute()
+            and work.name.startswith("go2rust-rust-diagnostics-")
+            and not work.is_relative_to(generated) and not generated.is_relative_to(work),
+            "Cargo did not check a distinct private staged immutable project")
     meta = r["cargo_metadata"]
     require(meta["status"] == {"exited": True, "exit_code": 0}
             and meta["argv"][1:6] == ["metadata", "--offline", "--locked", "--no-deps", "--format-version"]
-            and meta["argv"][6:] == ["1", "--manifest-path", str(generated / "Cargo.toml")],
+            and meta["argv"][6:] == ["1", "--manifest-path", str(checked / "Cargo.toml")],
             "different actual dependency-free offline Cargo metadata")
     metadata = unique_json(base64.b64decode(meta["stdout"], validate=True))
-    require(len(metadata["packages"]) == 1 and metadata["workspace_root"] == str(generated)
+    require(len(metadata["packages"]) == 1 and metadata["workspace_root"] == str(checked)
             and metadata["packages"][0]["id"] == r["package_id"]
-            and metadata["packages"][0]["manifest_path"] == str(generated / "Cargo.toml")
+            and metadata["packages"][0]["manifest_path"] == str(checked / "Cargo.toml")
             and metadata["packages"][0]["dependencies"] == [],
             "different actual selected Cargo root package")
     target = Path(metadata["target_directory"])
     require(target.is_absolute() and not target.is_relative_to(generated) and target != generated,
             "Cargo target not isolated from generated source")
     expected_args = ["check","--locked","--offline","--message-format=json","--manifest-path",
-                     str(generated / "Cargo.toml"),"--target","x86_64-unknown-linux-gnu",
+                     str(checked / "Cargo.toml"),"--target","x86_64-unknown-linux-gnu",
                      "--target-dir",str(target),"--bin","go2rust-output"]
-    work=Path(r["check_cwd"])
     require(r["check_argv"][1:] == expected_args and r["check_argv"][0] == meta["argv"][0]
             and work.is_absolute() and not work.is_relative_to(generated) and not generated.is_relative_to(work)
             and meta["cwd"]==str(work) and target==work/"target",
@@ -297,7 +304,7 @@ def check_report(report, generated, mapping, map_bytes, snap, rust):
                 actual_row=mapped["range"]
                 require(span["expansion"] is None and mapped["rust_path"]==RUST
                         and mapped["rust_sha256"]==digest(rust)
-                        and span["file_name"] in (RUST,str(generated / RUST))
+                        and span["file_name"] in (RUST,str(checked / RUST))
                         and actual_row in mapping["files"][0]["ranges"]
                         and actual_row["rust_start"]<=span["byte_start"]<span["byte_end"]<=actual_row["rust_end"],
                         "different independently verified positive physical diagnostic mapping")

@@ -282,7 +282,7 @@ def range_for(name,role):
             "ownership":role,"go_file":GO_FILE,"go_start":GO_START,"go_end":GO_END,"go_sha256":GO_SHA}
 
 
-def verify_report(report_path,generated,proof):
+def verify_report(report_path,generated,proof,require_staged=False):
     report=doc(raw(report_path))
     req(report["schema"]=="go2rust-rust-check-diagnostics/v1" and report["status"]=="failed"
         and report["phase"]=="cargo_check" and report["map_scope"]=="legacy_manual_only"
@@ -306,13 +306,28 @@ def verify_report(report_path,generated,proof):
             "different exact prior manual source/bridge role and original declaration span")
     snap=sha(json.dumps({k:PINS[k]["sha256"] for k in sorted(PINS)},separators=(",",":")).encode())
     req(report["project_snapshot_sha256"]==snap,"different actual generated project snapshot")
+    checked=generated
+    if require_staged:
+        checked=Path(report["checked_project"])
+        req(checked.is_absolute() and checked!=generated and checked.name=="project"
+            and checked.parent.parent==proof/"check-tmp" and checked.parent.name.startswith("go2rust-rust-diagnostics-")
+            and report["checked_snapshot_sha256"]==snap and report["checked_source_intact"] is True,
+            "different exact private checked project/source snapshot")
     metadata=report["cargo_metadata"]
     req(metadata["status"]["exited"] is True and metadata["status"]["exit_code"]==0,
         "actual locked offline legacy metadata did not succeed")
     actual_metadata=doc(base64.b64decode(metadata["stdout"],validate=True))
     req(len(actual_metadata["packages"])==1 and actual_metadata["packages"][0]["id"]==report["package_id"]
-        and actual_metadata["packages"][0]["manifest_path"]==str(generated/"Cargo.toml"),
+        and actual_metadata["packages"][0]["manifest_path"]==str(checked/"Cargo.toml"),
         "different actual Cargo package/root identity")
+    if require_staged:
+        def manifest_arg(argv):
+            return argv[argv.index("--manifest-path")+1] if argv.count("--manifest-path")==1 else None
+        req(actual_metadata["workspace_root"]==str(checked)
+            and actual_metadata["target_directory"]==str(checked.parent/"target")
+            and metadata["cwd"]==str(checked.parent) and report["check_cwd"]==str(checked.parent)
+            and manifest_arg(metadata["argv"])==manifest_arg(report["check_argv"])==str(checked/"Cargo.toml"),
+            "actual Cargo did not use the exact independent private project")
     cargo=report["cargo_check"]
     req(cargo["schema"]=="go2rust-cargo-diagnostics/v1" and cargo["succeeded"] is False
         and cargo["process"]["exited"] is True and cargo["process"]["exit_code"]==101
@@ -349,7 +364,7 @@ def verify_report(report_path,generated,proof):
         for item in primary:
             orig=originals[item["span_index"]]
             name,lo,hi=orig["file_name"],orig["byte_start"],orig["byte_end"]
-            req(name in (HAND,str(generated/HAND)) and item["status"]=="mapped" and item["rust_path"]==HAND
+            req(name in (HAND,str(checked/HAND)) and item["status"]=="mapped" and item["rust_path"]==HAND
                 and item["rust_sha256"]==HAND_SHA and item["range"]==range_for(HAND,"handwritten_adapter")
                 and item["byte_start"]==lo and item["byte_end"]==hi and 0<=lo<hi<=PINS[HAND]["bytes"],
                 "different actual primary physical hand source range")
@@ -400,7 +415,7 @@ def main():
     emit(out/"diagnose-rust.status.json",(json.dumps({"exit":proc.returncode},sort_keys=True)+"\n").encode())
     req(proc.returncode==2 and report.is_file(),"diagnostic-only command did not retain expected failed process report")
     _PHASE="independent_actual_hand_error_diagnostic_attribution"
-    result=verify_report(report,generated,out)
+    result=verify_report(report,generated,out,require_staged=True)
     req(census(generated)==before==PINS and sha(raw(compiler))==compiler_sha,
         "actual historical generated source or current diagnostic compiler changed")
     emit(out/"RESULT.json",(json.dumps({"schema":"typed-ir-disclosed-legacy-hand-cargo-diagnostics/v1","status":"PASS",

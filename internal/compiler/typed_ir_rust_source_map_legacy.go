@@ -15,6 +15,63 @@ func typedIRRustSourceMapModes(a,b []typedIRManualArgMode)bool{
 	return true
 }
 
+// Only the historical emitted asset receipt has an untagged IRSpan
+// with capitalized JSON field names. Do not use or relax the separate
+// lower-case manual input manifest grammar for that emitted receipt.
+// Check exact members and duplicate keys before typed decoding (the
+// ordinary Go JSON struct decoder otherwise matches fields by case).
+func typedIRLegacyManualAssetObject(raw []byte,required,optional []string)(map[string]json.RawMessage,error){
+	d:=json.NewDecoder(bytes.NewReader(raw))
+	token,err:=d.Token()
+	if err!=nil||token!=json.Delim('{'){return nil,fmt.Errorf("invalid legacy manual asset receipt object")}
+	allowed:=map[string]bool{}
+	for _,key:=range required{allowed[key]=true}
+	for _,key:=range optional{allowed[key]=true}
+	fields:=map[string]json.RawMessage{}
+	for d.More(){
+		t,err:=d.Token()
+		key,ok:=t.(string)
+		if err!=nil||!ok||!allowed[key]||fields[key]!=nil{return nil,fmt.Errorf("duplicate or invalid legacy manual asset receipt key")}
+		var value json.RawMessage
+		if err:=d.Decode(&value);err!=nil{return nil,err}
+		fields[key]=value
+	}
+	token,err=d.Token()
+	if err!=nil||token!=json.Delim('}'){return nil,fmt.Errorf("invalid legacy manual asset receipt object end")}
+	if _,err=d.Token();err!=io.EOF{return nil,fmt.Errorf("trailing legacy manual asset receipt object")}
+	for _,key:=range required{if fields[key]==nil{return nil,fmt.Errorf("missing legacy manual asset receipt key: %s",key)}}
+	return fields,nil
+}
+
+func typedIRLegacyManualAssetReceiptKeys(raw []byte)error{
+	top,err:=typedIRLegacyManualAssetObject(raw,[]string{
+		"schema","manifest_path","manifest_sha256","manual_bodies","generated_concrete_instances","generated_closure_bodies",
+		"generated_package_initializers","generated_operations","manual_wrapper_operations","adapters",
+	},[]string{"readonly_runtime_path","readonly_runtime_sha256"})
+	if err!=nil{return err}
+	for _,value:=range top{if bytes.Equal(value,[]byte("null")){return fmt.Errorf("invalid null legacy manual asset receipt value")}}
+	var adapters []json.RawMessage
+	if err:=json.Unmarshal(top["adapters"],&adapters);err!=nil||adapters==nil{return fmt.Errorf("invalid legacy manual asset receipt adapters")}
+	for _,raw:=range adapters{
+		adapter,err:=typedIRLegacyManualAssetObject(raw,[]string{
+			"module","go_package","go_file","go_sha256","function","go_signature","instance","symbol","span",
+			"original_rust","wrapper_path","source_path","input_rust_file","rust_sha256","wrapper_sha256",
+			"argument_modes","role","readonly_bytes",
+		},nil)
+		if err!=nil{return err}
+		for key,value:=range adapter{
+			// A historical zero-argument adapter may emit a nil Modes
+			// slice. The actual typed decoder and contract join still
+			// authenticate its argument roster.
+			if key!="argument_modes"&&bytes.Equal(value,[]byte("null")){return fmt.Errorf("invalid null legacy manual asset adapter value")}
+		}
+		span,err:=typedIRLegacyManualAssetObject(adapter["span"],[]string{"File","Start","End"},nil)
+		if err!=nil{return err}
+		for _,value:=range span{if bytes.Equal(value,[]byte("null")){return fmt.Errorf("invalid null legacy original source span")}}
+	}
+	return nil
+}
+
 // Older active v1 maintained outputs already contain exact hand asset
 // ownership, checked original declaration intervals in the emitted
 // adapter receipt, and the stable original contract in the maintenance
@@ -32,10 +89,8 @@ func typedIRReadLegacyManualRustSourceMap(dir string)(*typedIRRustSourceMap,map[
 		return nil,nil,fmt.Errorf("legacy source map requires an active v1 manual maintenance receipt")
 	}
 	raw:=files["go2rust-manual-adapters.json"]
-	d:=json.NewDecoder(bytes.NewReader(raw))
-	if err:=typedIRManualJSONValue(d);err!=nil{return nil,nil,err}
-	if _,err:=d.Token();err!=io.EOF{return nil,nil,fmt.Errorf("trailing legacy manual adapter receipt")}
-	d=json.NewDecoder(bytes.NewReader(raw));d.DisallowUnknownFields()
+	if err:=typedIRLegacyManualAssetReceiptKeys(raw);err!=nil{return nil,nil,err}
+	d:=json.NewDecoder(bytes.NewReader(raw));d.DisallowUnknownFields()
 	var receipt typedIRManualAssetReceipt
 	if err:=d.Decode(&receipt);err!=nil{return nil,nil,err}
 	if receipt.Schema!="go2rust-manual-adapters/receipt-v1"||

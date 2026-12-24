@@ -7,6 +7,7 @@ on:
       - 'internal/compiler/**'
       - 'scripts/verify/qualify-typed-ir-rust-diagnostics.py'
       - 'scripts/verify/qualify-typed-ir-rust-diagnostics-legacy-hand.py'
+      - 'scripts/verify/qualify-typed-ir-rust-diagnostics-legacy-hand-resume.py'
       - 'go.mod'
       - 'go.sum'
       - 'cli.go'
@@ -51,51 +52,43 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          printf '%s  %s\n' '8e542f1d9c52ff88ebbe6bdfc4f3faf93f177bc201724409cc71f435ebd4a726' scripts/verify/qualify-typed-ir-rust-diagnostics.py \
-            'dda1fb207acde8d5cd6f9c2f5003abe742610965d04d75c3ef7e336a159bc441' scripts/verify/qualify-typed-ir-rust-diagnostics-legacy-hand.py \
+          printf '%s  %s\n' '2764a4653f3638ad5deddcac39f3bc4a8d9425458192d93e55ba917c45d04d97' scripts/verify/qualify-typed-ir-rust-diagnostics.py \
+            '8d86f2228036281a5c7587b2336e7c6a295a290794d5653fcd1fc324089e5204' scripts/verify/qualify-typed-ir-rust-diagnostics-legacy-hand.py \
+            'b1f44489063bddb8304c9dfa6afc22ecb3bc381a87d609b417f95da6b3f96b0c' scripts/verify/qualify-typed-ir-rust-diagnostics-legacy-hand-resume.py \
             'c50ac42331f66282c5461d4432f1436a76f31075562192435b6be62cbafe53d9' internal/compiler/testdata/typed_ir_control/go.mod \
             'fb341525ab6aa908f3f65ca0b48b7923de328a9bf735ed24ecbecd425e855bce' internal/compiler/testdata/typed_ir_control/main.go | sha256sum --check --strict
           tmp="$(realpath "$RUNNER_TEMP")"
           test ! -e "$tmp/typed-ir-cargo-diagnostic-compiler"
           go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/typed-ir-cargo-diagnostic-compiler" .
-      - name: Check a freshly emitted ordinary source map with real Cargo JSON
-        shell: bash
-        run: |
-          set -euo pipefail
-          tmp="$(realpath "$RUNNER_TEMP")"
-          proof="$tmp/typed-ir-cargo-diagnostics-positive"
-          python3 -IB scripts/verify/qualify-typed-ir-rust-diagnostics.py \
-            --repository "$(realpath "$GITHUB_WORKSPACE")" \
-            --compiler "$tmp/typed-ir-cargo-diagnostic-compiler" --out "$proof"
-          test -f "$proof/RESULT.json"
-      - name: Authenticate disclosed historical failed emitted crate artifact
+      - name: Authenticate actual prior positive ordinary and legacy source-custody stop evidence
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tmp="$(realpath "$RUNNER_TEMP")"
-          file="$tmp/disclosed-independent-862-historical-failure.zip"
+          file="$tmp/prior-874-cargo-source-diagnostics-proof.zip"
           test ! -e "$file"
           test ! -e "$file.partial"
           curl --fail --silent --show-error --proto '=https' --proto-redir '=https' \
-            --noproxy '*' --location --max-redirs 1 --retry 0 --max-time 180 --max-filesize 37000987 \
+            --noproxy '*' --location --max-redirs 1 --retry 0 --max-time 180 --max-filesize 20846436 \
             --header "Authorization: Bearer $GH_TOKEN" \
             --header 'Accept: application/vnd.github+json' \
             --header 'X-GitHub-Api-Version: 2022-11-28' \
-            --output "$file.partial" 'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17793278466/zip'
-          test "$(wc -c < "$file.partial")" = 37000987
-          printf '%s  %s\n' 'b2e003fb02fe5dc439c55b9e95c45930d5182cc2ed6fcd6ad118a4f66c1186c3' "$file.partial" | sha256sum --check --strict
+            --output "$file.partial" 'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17800505795/zip'
+          test "$(wc -c < "$file.partial")" = 20846436
+          printf '%s  %s\n' 'a5174e58f895d2c92590181b483c4522472d8fd48ff117cc4e29d457a5e55342' "$file.partial" | sha256sum --check --strict
           mv -- "$file.partial" "$file"
-      - name: Diagnose only the exact old emitted handwritten ABI failure with Cargo check
+      - name: First actual legacy-only Cargo check using the previously restored emitted crate
         shell: bash
         run: |
           set -euo pipefail
           tmp="$(realpath "$RUNNER_TEMP")"
-          proof="$tmp/typed-ir-cargo-diagnostics-legacy-hand"
-          python3 -IB scripts/verify/qualify-typed-ir-rust-diagnostics-legacy-hand.py \
+          proof="$tmp/typed-ir-cargo-diagnostics-legacy-hand-resume"
+          python3 -IB scripts/verify/qualify-typed-ir-rust-diagnostics-legacy-hand-resume.py \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" \
             --compiler "$tmp/typed-ir-cargo-diagnostic-compiler" \
-            --prior-artifact "$tmp/disclosed-independent-862-historical-failure.zip" --out "$proof"
+            --prior-proof "$tmp/prior-874-cargo-source-diagnostics-proof.zip" --out "$proof"
           test -f "$proof/RESULT.json"
           test ! -e "$proof/STOP.json"
       - name: Retain exact source maps and full actual Cargo diagnostic streams
@@ -108,13 +101,10 @@ jobs:
           include-hidden-files: true
           path: |
             ${{ runner.temp }}/typed-ir-cargo-diagnostic-compiler
-            ${{ runner.temp }}/typed-ir-cargo-diagnostics-positive/*.json
-            ${{ runner.temp }}/typed-ir-cargo-diagnostics-positive/*.stdout
-            ${{ runner.temp }}/typed-ir-cargo-diagnostics-positive/*.stderr
-            ${{ runner.temp }}/typed-ir-cargo-diagnostics-positive/source/**
-            ${{ runner.temp }}/typed-ir-cargo-diagnostics-positive/generated/**
-            ${{ runner.temp }}/typed-ir-cargo-diagnostics-legacy-hand/*.json
-            ${{ runner.temp }}/typed-ir-cargo-diagnostics-legacy-hand/*.stdout
-            ${{ runner.temp }}/typed-ir-cargo-diagnostics-legacy-hand/*.stderr
-            ${{ runner.temp }}/typed-ir-cargo-diagnostics-legacy-hand/prior-failure/**
-            ${{ runner.temp }}/typed-ir-cargo-diagnostics-legacy-hand/generated-manualEdit/**
+            ${{ runner.temp }}/typed-ir-cargo-diagnostics-legacy-hand-resume/*.json
+            ${{ runner.temp }}/typed-ir-cargo-diagnostics-legacy-hand-resume/*.stdout
+            ${{ runner.temp }}/typed-ir-cargo-diagnostics-legacy-hand-resume/*.stderr
+            ${{ runner.temp }}/typed-ir-cargo-diagnostics-legacy-hand-resume/prior-positive/**
+            ${{ runner.temp }}/typed-ir-cargo-diagnostics-legacy-hand-resume/prior-custody-stop/**
+            ${{ runner.temp }}/typed-ir-cargo-diagnostics-legacy-hand-resume/prior-failure/**
+            ${{ runner.temp }}/typed-ir-cargo-diagnostics-legacy-hand-resume/generated-manualEdit/**

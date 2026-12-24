@@ -95,7 +95,11 @@ The second command is an explicit check of a generated ordinary crate;
 it launches pinned local Cargo and Rust 1.93.1 in a fresh isolated build
 home/target, offline and locked, without running the application or Go.
 It requires a fresh external report path and complete immutable generated
-file ownership. The Cargo package identity is bound by actual metadata.
+file ownership. Cargo checks a private, byte-exact, read-only snapshot,
+not the live generated directory or its surrounding Cargo workspace.
+The report records the original project and the actual checked snapshot;
+both are authenticated before and after checking. The Cargo package
+identity is bound by actual metadata of that isolated snapshot.
 The report preserves full raw Cargo stdout and stderr, process status,
 and each structured diagnostic and its primary/secondary spans. A failed
 or incomplete check exits nonzero and still retains its report.

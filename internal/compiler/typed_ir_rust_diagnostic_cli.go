@@ -30,6 +30,9 @@ type typedIRRustCheckProcess struct {
 type typedIRRustCheckReport struct {
     Schema string `json:"schema"`
     Project string `json:"generated_project"`
+    CheckedProject string `json:"checked_project,omitempty"`
+    CheckedSnapshotSHA256 string `json:"checked_snapshot_sha256,omitempty"`
+    CheckedSourceIntact bool `json:"checked_source_intact"`
     Phase string `json:"phase"`
     Status string `json:"status"`
     Failure string `json:"failure,omitempty"`
@@ -76,6 +79,11 @@ func typedIRRustCheckSnapshotSHA(files map[string][]byte)(string,error){
 }
 func typedIRRustCheckNoCargoConfig(dir string)error{
     for{
+        // Cargo can discover a workspace manifest independently of
+        // configuration. The private project must have no inherited
+        // Cargo workspace or configuration outside its own exact pair.
+        target:=filepath.Join(dir,"Cargo.toml")
+        if _,err:=os.Lstat(target);!os.IsNotExist(err){return fmt.Errorf("unverified ancestor Cargo workspace: %s",target)}
         for _,name:=range []string{"config","config.toml"}{
             target:=filepath.Join(dir,".cargo",name)
             if _,err:=os.Lstat(target);!os.IsNotExist(err){
@@ -87,6 +95,50 @@ func typedIRRustCheckNoCargoConfig(dir string)error{
         dir=next
     }
 }
+// Write only the already authenticated in-memory immutable source bytes
+// to an exclusive project in the private diagnostic directory. Never
+// ask Cargo to reopen the original live generated project or discover
+// its workspace configuration.
+func typedIRRustCheckStage(work string,files map[string][]byte)(string,error){
+    project:=filepath.Join(work,"project")
+    if len(files)==0{return "",fmt.Errorf("missing exact generated project snapshot")}
+    if err:=os.Mkdir(project,0700);err!=nil{return "",err}
+    names:=make([]string,0,len(files))
+    for path:=range files{names=append(names,path)}
+    sort.Strings(names)
+    for _,name:=range names{
+        if !typedIRProjectRelative(name){return "",fmt.Errorf("noncanonical checked project source path")}
+        path:=filepath.Join(project,filepath.FromSlash(name))
+        if !in(project,path){return "",fmt.Errorf("checked project source outside private root")}
+        if err:=os.MkdirAll(filepath.Dir(path),0700);err!=nil{return "",err}
+        f,err:=os.OpenFile(path,os.O_WRONLY|os.O_CREATE|os.O_EXCL,0600)
+        if err!=nil{return "",err}
+        raw:=files[name]
+        n,writeErr:=f.Write(raw);closeErr:=f.Close()
+        if writeErr!=nil{return "",writeErr};if closeErr!=nil{return "",closeErr}
+        if n!=len(raw){return "",fmt.Errorf("short private checked source write")}
+        if err:=os.Chmod(path,0400);err!=nil{return "",err}
+    }
+    err:=filepath.WalkDir(project,func(path string,d os.DirEntry,err error)error{
+        if err!=nil{return err}
+        if d.IsDir(){return os.Chmod(path,0500)}
+        if !d.Type().IsRegular(){return fmt.Errorf("nonregular private checked source")}
+        return nil
+    })
+    if err!=nil{return "",err}
+    return project,nil
+}
+func typedIRRustCheckCleanup(work string){
+    // Only this invocation's exclusive disposable directory. Restore
+    // directory write permission before removal; WalkDir does not
+    // follow symlinks.
+    _=filepath.WalkDir(work,func(path string,d os.DirEntry,err error)error{
+        if err==nil&&d!=nil&&d.IsDir(){_ = os.Chmod(path,0700)}
+        return nil
+    })
+    _=os.RemoveAll(work)
+}
+
 func typedIRRustCheckToolPath(name string)(typedIRRustCheckTool,error){
     if runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{
         return typedIRRustCheckTool{},fmt.Errorf("first Rust check diagnostic profile requires Linux amd64")
@@ -185,13 +237,13 @@ func typedIRRunRustCheck(dir string)*typedIRRustCheckReport{
     }
     r.ProjectSnapshotSHA256,err=typedIRRustCheckSnapshotSHA(before)
     if err!=nil{return stop(err)}
-    recheck:=func()(*typedIRRustSourceMap,error){
+    recheckOriginal:=func()error{
         after,files,err:=typedIRRustCheckSnapshot(dir)
         if err!=nil||!typedIRRustCheckSame(before,files)||after.Scope!=r.MapScope{
             r.SourceIntact=false
-            return nil,fmt.Errorf("generated input changed or no longer has exact source/ownership evidence")
+            return fmt.Errorf("generated input changed or no longer has exact source/ownership evidence")
         }
-        return after,nil
+        return nil
     }
     // The explicit first profile is a dependency-free ordinary generated
     // Cargo pair, already authenticated by the exact source-map reader.
@@ -199,11 +251,32 @@ func typedIRRunRustCheck(dir string)*typedIRRustCheckReport{
     r.Phase="toolchain"
     work,err:=os.MkdirTemp("","go2rust-rust-diagnostics-")
     if err!=nil{return stop(err)}
-    defer os.RemoveAll(work)
+    defer typedIRRustCheckCleanup(work)
     actual,err:=filepath.EvalSymlinks(work)
     if err!=nil||actual!=work||in(dir,work)||in(work,dir){return stop(fmt.Errorf("different disjoint diagnostic work directory"))}
     if err=typedIRRustCheckNoCargoConfig(work);err!=nil{return stop(err)}
-    if err=typedIRRustCheckNoCargoConfig(dir);err!=nil{return stop(err)}
+    project,err:=typedIRRustCheckStage(work,before)
+    if err!=nil{return stop(err)}
+    r.CheckedProject=project
+    stageMap,stageFiles,err:=typedIRRustCheckSnapshot(project)
+    if err!=nil||stageMap.Scope!=r.MapScope||!typedIRRustCheckSame(before,stageFiles){
+        return stop(fmt.Errorf("different exact private checked project snapshot"))
+    }
+    r.CheckedSnapshotSHA256,err=typedIRRustCheckSnapshotSHA(stageFiles)
+    if err!=nil||r.CheckedSnapshotSHA256!=r.ProjectSnapshotSHA256{return stop(fmt.Errorf("different exact private checked source digest"))}
+    r.CheckedSourceIntact=true
+    recheck:=func()(*typedIRRustSourceMap,error){
+        sourceErr:=recheckOriginal()
+        after,files,err:=typedIRRustCheckSnapshot(project)
+        if err!=nil||!typedIRRustCheckSame(before,files)||after.Scope!=r.MapScope{
+            r.CheckedSourceIntact=false
+            return nil,fmt.Errorf("private checked source snapshot changed")
+        }
+        if sourceErr!=nil{return nil,sourceErr}
+        if err:=typedIRRustCheckNoCargoConfig(work);err!=nil{return nil,err}
+        return after,nil
+    }
+    if _,err=recheck();err!=nil{return stop(err)}
     cargoHome,target,tmp:=filepath.Join(work,"cargo-home"),filepath.Join(work,"target"),filepath.Join(work,"tmp")
     for _,d:=range []string{cargoHome,target,tmp}{if err=os.Mkdir(d,0700);err!=nil{return stop(err)}}
     cargo,err:=typedIRRustCheckToolPath("cargo");if err!=nil{return stop(err)}
@@ -226,13 +299,13 @@ func typedIRRunRustCheck(dir string)*typedIRRustCheckReport{
     }
     if _,err=recheck();err!=nil{return stop(err)}
     r.Phase="cargo_metadata"
-    manifest:=filepath.Join(dir,"Cargo.toml")
+    manifest:=filepath.Join(project,"Cargo.toml")
     metadata:=typedIRRustCheckCommand(work,env,60*time.Second,cargo.Path,"metadata","--offline","--locked","--no-deps",
         "--format-version","1","--manifest-path",manifest)
     r.Metadata=&metadata
     if _,err=recheck();err!=nil{return stop(err)}
     if !typedIRRustCheckProcessOK(metadata){return stop(fmt.Errorf("actual offline locked Cargo metadata failed; raw process retained"))}
-    packageID,err:=typedIRRustCheckPackageID(metadata.Stdout,dir,target)
+    packageID,err:=typedIRRustCheckPackageID(metadata.Stdout,project,target)
     if err!=nil{return stop(err)}
     r.PackageID=packageID
     r.Phase="cargo_check"
@@ -243,7 +316,7 @@ func typedIRRunRustCheck(dir string)*typedIRRustCheckReport{
     // Even a failed or interrupted actual Cargo process gets its full
     // raw receipt. If the input changed, remove all mapping authority.
     after,snapshotErr:=recheck()
-    inputs:=typedIRRustDiagnosticInputs{Root:dir,PackageID:packageID}
+    inputs:=typedIRRustDiagnosticInputs{Root:project,PackageID:packageID}
     if snapshotErr==nil{inputs.Files=after.Files}
     r.Cargo=typedIRCargoDiagnosticReport(check.Stdout,check.Stderr,check.Status,inputs)
     if snapshotErr!=nil{return stop(snapshotErr)}
