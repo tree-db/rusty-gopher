@@ -31,6 +31,7 @@ const (
 	typedIRInterfaceReceiver
 	typedIRExplicitReceiver
 	typedIRConstraintReceiver
+	typedIRConstraintInterfaceReceiver
 )
 type typedIRCallableRef struct {
 	Kind typedIRCallableKind
@@ -410,18 +411,19 @@ func(q *typedIRInstanceGraph) methodRef(inst *typedIRInstance,x *ast.SelectorExp
 	}
 	_,constraint:=types.Unalias(sel.Recv()).(*types.TypeParam)
 	if dynamic {
-		// A promoted dynamic constraint method also needs a curried
-		// late interface projection. Do not reuse the concrete eager
-		// interface binding path when it would sample a different object.
-		if constraint&&ref.Kind==typedIRBoundMethod&&len(fields)!=0 {
-			return typedIRCallableRef{},fmt.Errorf("promoted constraint interface method value requires late dynamic projection")
-		}
 		// Preserve the actual original declaration even when the
 		// substituted receiver's anonymous interface required new Func
 		// objects. The binder will check this lineage and the concrete
 		// receiver/signature independently.
 		ref.Origin=q.interfaceMethodOrigin(f)
-		if ref.Kind==typedIRBoundMethod{ref.ReceiverMode=typedIRInterfaceReceiver}
+		if ref.Kind==typedIRBoundMethod{
+			if constraint&&len(fields)!=0{
+				// The dictionary-selected method expression reaches
+				// this embedded interface only when invoked. Retain
+				// T, rather than binding its current interface field.
+				ref.ReceiverMode=typedIRConstraintInterfaceReceiver
+			}else{ref.ReceiverMode=typedIRInterfaceReceiver}
+		}
 		ref.Signature,err=typedIRCallSignature(inst.sub,sel.Type())
 		return ref,err
 	}

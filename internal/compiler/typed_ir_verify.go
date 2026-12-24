@@ -113,6 +113,17 @@ func verifyTypedIRFunction(p *IRProgram,f *IRFunction) error {
 					if target.Receiver==0||!hasSymbol(target.Receiver)||target.Instance!=x.Instance||
 						!same(x.DeclaringReceiver,p.Symbols[target.Receiver].Type){return fail(x.Span,"constraint-bound method translated target identity")}
 				}else if !p.Symbols[x.Symbol].External{return fail(x.Span,"constraint-bound method lacks actual concrete target")}
+			}else if x.Receiver==IRReceiverConstraintInterface{
+				if x.Op!=IRMethodRef||len(x.Inputs)!=1||!hasValue(x.Inputs[0])||len(x.Results)!=1||
+					x.Symbol==0||p.Symbols[x.Symbol].Kind!=IRSymbolFunc||x.Instance!=0||x.Callee!=0||x.Closure!=0||
+					len(x.Places)!=0||x.Spread||x.Ellipsis||!hasType(x.DeclaringReceiver)||len(x.FieldPath)==0||
+					!same(x.Type,f.Values[x.Results[0]].Type)||!same(x.Type,p.Symbols[x.Symbol].Type)||
+					p.Function(x.Symbol)!=nil{
+					return fail(x.Span,"constraint-bound interface method requires actual sampled T and checked dynamic target")
+				}
+				if _,_,_,err:=typedIRConstraintInterfaceProjection(p,f,x);err!=nil{
+					return fail(x.Span,"constraint-bound interface receiver has invalid checked projection: %s",err)
+				}
 			}else if x.DeclaringReceiver!=0{return fail(x.Span,"declaring receiver type only belongs to constraint-bound method")}
 		}
 		for _,to:=range b.Term.Targets{

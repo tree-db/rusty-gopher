@@ -131,6 +131,61 @@ func(e irRustEmitter) callableConstraintReceiver(i IRInstr,root string)(string,e
 	return v,nil
 }
 
+// A promoted constraint method can reach a genuine runtime interface,
+// rather than an ordinary translated declaring receiver. Its method
+// symbol was bound by InterfaceMethodSymbol to the original checker
+// lineage and concrete selected signature. Recheck the actual captured
+// T method set, exact embedded path, and concrete interface call
+// signature here without mutating the type or dynamic method tables.
+func typedIRConstraintInterfaceProjection(p *IRProgram,f *IRFunction,i IRInstr)(IRTypeID,IRTypeID,*types.Func,error) {
+	fail:=func()(IRTypeID,IRTypeID,*types.Func,error){
+		return 0,0,nil,irUnsupported(i.Span,"different checked constraint interface receiver projection")
+	}
+	if p==nil||f==nil||i.Op!=IRMethodRef||i.Receiver!=IRReceiverConstraintInterface||
+		i.Instance!=0||i.Callee!=0||i.Closure!=0||len(i.Inputs)!=1||len(i.Results)!=1||
+		len(i.Places)!=0||len(i.FieldPath)==0||i.DeclaringReceiver==0||i.Symbol==0||
+		int(i.Symbol)>=len(p.Symbols)||p.Function(i.Symbol)!=nil||i.Spread||i.Ellipsis{
+		return fail()
+	}
+	if i.Inputs[0]==0||int(i.Inputs[0])>=len(f.Values)||f.Values[i.Inputs[0]].ID!=i.Inputs[0]||
+		i.Results[0]==0||int(i.Results[0])>=len(f.Values)||f.Values[i.Results[0]].ID!=i.Results[0]{
+		return fail()
+	}
+	rootID:=f.Values[i.Inputs[0]].Type
+	declID:=i.DeclaringReceiver
+	root,decl:=typedIRMethodSiteType(p,rootID),typedIRMethodSiteType(p,declID)
+	if root==nil||decl==nil||typedIRReceiverIsInterface(root){return fail()}
+	if _,ok:=typedIRRuntimeInterface(decl);!ok{return fail()}
+	row:=p.Symbols[i.Symbol]
+	method,_:=row.Object.(*types.Func)
+	if row.ID!=i.Symbol||row.Kind!=IRSymbolFunc||method==nil{return fail()}
+	selected:=types.NewMethodSet(root).Lookup(method.Pkg(),method.Name())
+	_,reached,path,dynamic,err:=typedIRRootForSelection(selected)
+	if err!=nil||!dynamic||reached==nil||!types.Identical(reached,decl)||
+		!typedIRSameMethodSitePath(path,i.FieldPath){return fail()}
+	actual,_:=selected.Obj().(*types.Func)
+	if actual==nil||actual.Pkg()!=method.Pkg()||actual.Name()!=method.Name(){return fail()}
+	// As with InterfaceMethodSymbol, the concrete selected signature
+	// is authoritative; the original method object may belong to a
+	// generic anonymous interface rebuilt during substitution.
+	expected:=typedIRSignatureWithoutReceiver(selected.Type())
+	symbolSig:=typedIRSignatureWithoutReceiver(typedIRMethodSiteType(p,row.Type))
+	opSig:=typedIRSignatureWithoutReceiver(typedIRMethodSiteType(p,i.Type))
+	resultSig:=typedIRSignatureWithoutReceiver(typedIRMethodSiteType(p,f.Values[i.Results[0]].Type))
+	if expected==nil||symbolSig==nil||opSig==nil||resultSig==nil||
+		!types.Identical(expected,symbolSig)||!types.Identical(expected,opSig)||
+		!types.Identical(expected,resultSig){return fail()}
+	return rootID,declID,method,nil
+}
+
+func(e irRustEmitter) callableConstraintInterfaceReceiver(i IRInstr,root string)(string,error) {
+	rootID,declID,_,err:=typedIRConstraintInterfaceProjection(e.p,e.fn,i)
+	if err!=nil{return "",err}
+	v,err:=e.callableMethodReceiver(root,rootID,declID,i.FieldPath)
+	if err!=nil{return "",irUnsupported(i.Span,"%s",err)}
+	return v,nil
+}
+
 func(e irRustEmitter) callableConstructor(i IRInstr)(string,error) {
 	out,err:=e.callableResultSignature(i);if err!=nil{return "",err}
 	fn,target,err:=e.callableFunction(i);if err!=nil{return "",err}
@@ -305,7 +360,7 @@ func(e irRustEmitter) callableInstruction(i IRInstr)(string,bool,error) {
 	case IRFuncRef,IRMakeClosure:
 		x,err:=e.callableConstructor(i);return x,true,err
 	case IRMethodRef:
-		if i.Receiver==IRReceiverInterface{return "",false,nil}
+		if i.Receiver==IRReceiverInterface||i.Receiver==IRReceiverConstraintInterface{return "",false,nil}
 		x,err:=e.callableConstructor(i);return x,true,err
 	case IRCall:
 		if i.Callee==0{return "",false,nil}

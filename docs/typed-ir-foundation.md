@@ -53,6 +53,12 @@ local declarations are instantiated under the owning function's identity.
 Concrete generic interface method symbols use the actual selected method
 set/signature, including reconstructed anonymous interface methods linked
 to their actual original declaration rather than matching spelling alone.
+Ordinary concrete method values keep their sampled declaring receiver;
+covered constraint method values instead sample the checked concrete type
+argument once. A nonidentity receiver projection runs on invocation, after
+argument evaluation, including the checked embedded-interface dispatch
+path. A zero-path identical receiver uses the equivalent ordinary mode.
+This is not a general typed-nil invocation or fault/recovery guarantee.
 Callable/capture reachability skips only expressions the actual Go checker
 proves constant; nonconstant runtime operands retain their effects. The common interface carrier retains the nominal dynamic
 type and checked declared method set; only demanded concrete method
@@ -97,10 +103,11 @@ The current sequential-only profile may also use selected canonical stock
 sync/atomic uint64 functions and actual projected Int64/Bool methods through
 the same typed Place storage. Covered promoted Int64/Bool method values
 retain the actual checked sampled declaring pointer and checked embedding
-path; the provider does not project the receiver again. A covered
+path; the provider does not project the ordinary receiver again. A covered
 constraint-selected promoted method value uses the same concrete generic
-selection proof, actual satisfying receiver type, original checked
-constraint selection and sampled canonical pointer. The source still
+selection proof, actual satisfying receiver type and original checked
+constraint selection, but captures the actual type argument and projects
+the checked canonical pointer on invocation. The source still
 needs its actual direct stock import; promoted method expressions and
 unproved dynamic or cross-package ownership remain outside this scope.
 These are ordinary single-thread semantic operations, not concurrent
@@ -108,7 +115,11 @@ atomic memory-ordering support or a goroutine
 runtime claim. The selected canonical `strconv.ParseUint` operation and
 `*strconv.NumError` provider preserve the actual typed result/error ABI,
 record field mutations, checked retained Error/Unwrap method values and
-canonical ErrRange/ErrSyntax identity. The selected unpromoted Error/Unwrap
+canonical ErrRange/ErrSyntax identity. The selected Reader and NumError
+constraint-bound operations also use the actual checked native method site,
+retaining the submitted receiver and projecting the checked declaring
+pointer on invocation. Their existing import authorities remain required.
+The selected unpromoted Error/Unwrap
 methods can also use a proved actual source factory's explicit canonical
 `*strconv.NumError` result type across a local package boundary. The
 operation receipt retains the actual checked bound method and sampled

@@ -9,7 +9,6 @@ package compiler
 import (
 	"crypto/sha256"
 	"fmt"
-	"go/ast"
 	"go/types"
 	"os"
 	"path/filepath"
@@ -134,212 +133,17 @@ func (q *typedIRAtomicUint64Provider) valueMatches(f *IRFunction, id IRValueID, 
 		types.Identical(q.program.Types[t].Go, expected)
 }
 
-// A concrete promoted MethodVal already sampled its declaring pointer.
-// A constraint MethodVal samples the submitted T instead and projects
-// the declaring receiver in the shared dictionary wrapper on invocation.
-// Rebind the original checked selection and actual concrete graph choice
-// in either case; never project a concrete bound receiver again.
-func (q *typedIRAtomicUint64Provider) checkPromotedSampledRef(f *IRFunction, i IRInstr, fn *types.Func, ptr *types.Pointer, sig *types.Signature) error {
-	constraint := i.Receiver == IRReceiverConstraint
-	if !constraint && len(i.FieldPath) == 0 {
-		return nil
-	}
-	fail := func() error {
-		return irUnsupported(i.Span, "typed sequential atomic: different checked promoted pointer method")
-	}
-	if q.bindings == nil || q.bindings.Program != q.program || q.bindings.Graph == nil ||
-		q.program.Compiler == nil || f == nil || fn == nil || ptr == nil || sig == nil ||
-		i.Op != IRMethodRef || (i.Receiver != IRReceiverPointer && !constraint) || len(i.Inputs) != 1 ||
-		len(i.Results) != 1 || i.Span.File == 0 || int(i.Span.File) >= len(q.program.Files) {
-		return fail()
-	}
-	graph := q.bindings.Graph
-	owner := graph.Instance(f.Instance)
-	method := graph.Instance(i.Instance)
-	source := q.program.SourcePackage(f.Package)
-	file := q.program.Files[i.Span.File]
-	if source == nil || source.Info == nil || owner == nil || owner.Package != source ||
-		file.Package != f.Package || file.AST == nil || method == nil || !method.External ||
-		method.Origin != fn || method.Signature == nil || method.Signature.Recv() == nil ||
-		!types.Identical(method.Signature.Recv().Type(), ptr) ||
-		q.bindings.functions[i.Instance] != i.Symbol ||
-		!typedIRStockBoundSignatureMatches(method.Signature, sig) {
-		return fail()
-	}
-	// Source intervals here identify the already checked expression object,
-	// not a spelling or a source-body admission rule. A parenthesized
-	// selector is still the exact original graph selection.
-	var selected *ast.SelectorExpr
-	ast.Inspect(file.AST, func(n ast.Node) bool {
-		if n == nil || selected != nil {
-			return false
-		}
-		span := q.program.Span(file.ID, n)
-		if span.Start > i.Span.Start || span.End < i.Span.End {
-			return false
-		}
-		if span != i.Span {
-			return true
-		}
-		if expr, ok := n.(ast.Expr); ok {
-			selected, _ = ast.Unparen(expr).(*ast.SelectorExpr)
-		}
-		return selected == nil
-	})
-	if selected == nil {
-		return fail()
-	}
-	ref, ok := graph.Resolve(f.Instance, selected)
-	if !ok || ref.Kind != typedIRBoundMethod || ref.DynamicInterface ||
-		ref.Selection == nil || ref.Selection != source.Info.Selections[selected] ||
-		ref.Selection.Kind() != types.MethodVal ||
-		(constraint && ref.ReceiverMode != typedIRConstraintReceiver) ||
-		(!constraint && ref.ReceiverMode != typedIRPointerReceiver) ||
-		ref.ReceiverBase != selected.X || ref.ReceiverType == nil || ref.DeclaredReceiver == nil ||
-		ref.Origin != fn || ref.Instance != i.Instance ||
-		!types.Identical(ref.DeclaredReceiver, ptr) ||
-		!typedIRStockBoundSignatureMatches(ref.Signature, sig) {
-		return fail()
-	}
-	_, isTypeParameter := types.Unalias(ref.Selection.Recv()).(*types.TypeParam)
-	if isTypeParameter != constraint {
-		return fail()
-	}
-	actualReceiver, err := graph.ActualType(f.Instance, source.Info.TypeOf(selected.X))
-	if err != nil || actualReceiver == nil || !types.Identical(actualReceiver, ref.ReceiverType) {
-		return fail()
-	}
-	// Keep the original source selection above for identity. Monomorphized
-	// constraint methods use exactly the graph's actual chosen concrete
-	// selection, not the interface declaration's field/method path.
-	chosen, concreteMethod, concreteReceiver, err := typedIRConcreteMethodSelection(owner, ref.Selection)
-	if err != nil || chosen == nil || concreteMethod == nil || concreteMethod.Origin() != fn ||
-		concreteReceiver == nil || !types.Identical(concreteReceiver, ref.ReceiverType) ||
-		chosen.Indirect() != ref.Indirect {
-		return fail()
-	}
-	root, declaring, fields, dynamic, err := typedIRRootForConcreteSelection(chosen, concreteReceiver)
-	if err != nil || dynamic || root.Func != fn || len(root.TypeArgs) != 0 ||
-		!types.Identical(declaring, ptr) || len(fields) != len(i.FieldPath) ||
-		len(ref.ReceiverPath) != len(fields) {
-		return fail()
-	}
-	for j, field := range fields {
-		if i.FieldPath[j] != field || ref.ReceiverPath[j] != field {
-			return fail()
-		}
-	}
-	// A constraint method value binds the submitted T value, not
-	// its declaring receiver. Its dictionary method wrapper performs
-	// promotion each time the bound function is invoked. Keep the
-	// actual source sample and exact declaring type separate.
-	if constraint {
-		if i.DeclaringReceiver == 0 || int(i.DeclaringReceiver) >= len(q.program.Types) ||
-			q.program.Types[i.DeclaringReceiver].Go == nil ||
-			!types.Identical(q.program.Types[i.DeclaringReceiver].Go, ptr) ||
-			!q.valueMatches(f, i.Inputs[0], ref.ReceiverType) {
-			return fail()
-		}
-		receiverSpan := q.program.SpanNode(ast.Unparen(ref.ReceiverBase))
-		if receiverSpan.File == 0 || f.Values[i.Inputs[0]].Span != receiverSpan {
-			return fail()
-		}
-		// The ordinary frontend sampled the original receiver expression
-		// immediately before MethodRef, without creating a declaring
-		// receiver projection. Require that actual SSA producer and
-		// source interval, rather than evaluating the expression again.
-		for _, block := range f.Blocks[1:] {
-			for j, instr := range block.Instrs {
-				if instr.Op != IRMethodRef || len(instr.Results) != 1 || instr.Results[0] != i.Results[0] {
-					continue
-				}
-				if j == 0 {
-					return fail()
-				}
-				sample := block.Instrs[j-1]
-				if sample.Span != receiverSpan || len(sample.Results) != 1 ||
-					sample.Results[0] != i.Inputs[0] {
-					return fail()
-				}
-				return nil
-			}
-		}
-		return fail()
-	}
-	if i.DeclaringReceiver != 0 {
-		return fail()
-	}
-	reached, err := typedIRSelectedReceiver(ref.ReceiverType, fields)
-	if err != nil || !q.valueMatches(f, i.Inputs[0], ptr) {
-		return fail()
-	}
-	// The final source projection is either the load of an embedded
-	// pointer or the address of an embedded value. Both are already
-	// captured by the ordinary frontend immediately before MethodRef.
-	// Check this exact SSA producer and typed field place, rather than
-	// replaying the embedding path in the native adapter.
-	op := IRLoad
-	if !types.Identical(reached, ptr) {
-		if !types.Identical(reached, ptr.Elem()) {
-			return fail()
-		}
-		op = IRAddress
-	}
-	for _, block := range f.Blocks[1:] {
-		for j, instr := range block.Instrs {
-			if instr.Op != IRMethodRef || len(instr.Results) != 1 || instr.Results[0] != i.Results[0] {
-				continue
-			}
-			if j == 0 {
-				return fail()
-			}
-			sample := block.Instrs[j-1]
-			if sample.Op != op || sample.Span != i.Span ||
-				len(sample.Results) != 1 || sample.Results[0] != i.Inputs[0] ||
-				len(sample.Places) != 1 || sample.Places[0] == 0 ||
-				int(sample.Places[0]) >= len(f.Places) {
-				return fail()
-			}
-			place := f.Places[sample.Places[0]]
-			if place.Kind != IRPlaceField || place.Span != i.Span ||
-				len(place.Field) != 1 || place.Field[0] != fields[len(fields)-1] ||
-				place.Type == 0 || int(place.Type) >= len(q.program.Types) ||
-				q.program.Types[place.Type].Go == nil ||
-				!types.Identical(q.program.Types[place.Type].Go, reached) {
-				return fail()
-			}
-			return nil
-		}
-	}
-	return fail()
+// Share the exact checked native receiver source proof with other pointer providers.
+func(q *typedIRAtomicUint64Provider) checkPromotedSampledRef(f *IRFunction,i IRInstr,fn *types.Func,ptr *types.Pointer,sig *types.Signature)error{
+    if q==nil||q.program==nil||
+        ((i.Receiver==IRReceiverConstraint||len(i.FieldPath)!=0)&&(q.bindings==nil||q.bindings.Program!=q.program)){
+        return irUnsupported(i.Span,"missing actual sequential atomic receiver owner")
+    }
+    return typedIRCheckNativePointerMethodRef(q.bindings,f,i,fn,ptr,sig)
 }
 
-// The concrete bound method already holds the original declaring Ptr.
-// A constraint-bound method instead holds the submitted actual T value
-// and invokes the shared typed dictionary receiver projector on each
-// call. This is a generic receiver operation; the atomic storage
-// adapter still operates only on the final actual canonical Ptr.
-func (q *typedIRAtomicUint64Provider) atomicMethodReceiver(e irRustEmitter, i IRInstr) (IRTypeID, string, string, error) {
-	sampled, ok := e.memoryValueType(i.Inputs[0])
-	if !ok {
-		return 0, "", "", irUnsupported(i.Span, "typed sequential atomic: missing sampled method receiver")
-	}
-	switch i.Receiver {
-	case IRReceiverPointer:
-		if i.DeclaringReceiver != 0 {
-			return 0, "", "", irUnsupported(i.Span, "unexpected declaring receiver on concrete atomic method")
-		}
-		return sampled, fmt.Sprintf("let receiver = (%s).clone(); ", e.value(i.Inputs[0])), "", nil
-	case IRReceiverConstraint:
-		projected, err := e.callableConstraintReceiver(i, "submitted")
-		if err != nil {
-			return 0, "", "", err
-		}
-		return i.DeclaringReceiver, fmt.Sprintf("let submitted = (%s).clone(); ", e.value(i.Inputs[0])),
-			"let receiver = " + projected + "; ", nil
-	default:
-		return 0, "", "", irUnsupported(i.Span, "unsupported atomic method receiver mode")
-	}
+func(q *typedIRAtomicUint64Provider) atomicMethodReceiver(e irRustEmitter,i IRInstr)(IRTypeID,string,string,error){
+    return e.nativePointerMethodReceiver(i)
 }
 
 // Only direct calls to canonical actual receiverless stock functions.

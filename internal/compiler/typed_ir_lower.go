@@ -881,12 +881,20 @@ func(l *irASTLower) nilLiteral(n ast.Expr)bool{
 }
 func(l *irASTLower) contextualValue(n ast.Expr,t types.Type)IRValueID{
     if !l.nilLiteral(n){return l.single(n)}
-    t=l.actual(t,n)
-    if t==nil||irIsUntyped(t)||!types.AssignableTo(types.Typ[types.UntypedNil],t){l.bad(n,"nil needs a checked nil-able operand type")}
+    return l.typedNilValue(n,n,t)
+}
+// A canonical nil literal has no evaluated operand. When a checked
+// conversion gives it its actual type, the resulting typed zero belongs
+// to the whole conversion expression, not just the inner literal.
+// Ordinary contextual nil still belongs to the literal itself.
+func(l *irASTLower) typedNilValue(origin ast.Node,literal ast.Expr,t types.Type)IRValueID{
+    if !l.nilLiteral(literal){l.bad(origin,"typed nil requires the canonical checked nil literal")}
+    t=l.actual(t,origin)
+    if t==nil||irIsUntyped(t)||!types.AssignableTo(types.Typ[types.UntypedNil],t){l.bad(origin,"nil needs a checked nil-able operand type")}
     // A literal nil in a known type context is the actual typed zero.
     // A typed-nil concrete pointer subsequently boxed into an interface
     // remains a distinct, non-nil interface value.
-    return l.emit(n,IRInstr{Op:IRZero},t)[0]
+    return l.emit(origin,IRInstr{Op:IRZero},t)[0]
 }
 func irIsUntyped(t types.Type)bool{
     if t==nil{return false}
@@ -1112,7 +1120,7 @@ func(l *irASTLower) call(n *ast.CallExpr,want int)[]IRValueID{
     if tv:=l.p.Info.Types[n.Fun];tv.IsType(){
         if len(n.Args)!=1||n.Ellipsis.IsValid(){l.bad(n,"conversion arity")}
         t:=l.goType(n)
-        if l.nilLiteral(n.Args[0]){return []IRValueID{l.contextualValue(n.Args[0],t)}}
+        if l.nilLiteral(n.Args[0]){return []IRValueID{l.typedNilValue(n,n.Args[0],t)}}
         op:=IRConvert
         if irRuntimeInterface(t){op=IRBox}
         return l.emit(n,IRInstr{Op:op,Inputs:[]IRValueID{l.single(n.Args[0])}},t)

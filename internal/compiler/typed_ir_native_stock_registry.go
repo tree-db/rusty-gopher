@@ -89,7 +89,7 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
     // lowering all currently reachable concrete bodies. If the dynamic
     // root pass adds bodies the loader creates a new q and transaction.
     if err:=q.prepareStandardEndian(profile);err!=nil{return nil,err}
-    if err:=q.prepareNativeStringReader();err!=nil{return nil,err}
+    if err:=q.prepareNativeStringReader(b);err!=nil{return nil,err}
     var err error
     q.nativeNumError,err=s.prepareNumErrors();if err!=nil{return nil,err}
     var bitsProfile *typedIRBitsSourceProfile
@@ -141,7 +141,7 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
                     s.endianUsed=true
                     if endian.method!=nil{if err=s.checkExternalInstance(i);err!=nil{return nil,err}}
                 }
-                reader,err:=q.stringReaderSite(f,i);if err!=nil{return nil,err}
+                reader,err:=q.stringReaderSite(b,f,i);if err!=nil{return nil,err}
                 if reader!=nil{if err=s.checkExternalInstance(i);err!=nil{return nil,err}}
                 if (i.Op==IRCall||i.Op==IRFuncRef)&&s.slices!=nil&&s.slices.usedBy[f][i.Symbol]{
                     if err=s.checkExternalInstance(i);err!=nil{return nil,err}
