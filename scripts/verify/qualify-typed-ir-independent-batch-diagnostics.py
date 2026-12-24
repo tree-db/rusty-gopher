@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Independent locked ordinary Go source batch diagnostics; never run an application."""
-import argparse, hashlib, json, os, shutil, stat, subprocess, sys, types
+import argparse, hashlib, io, json, os, re, shutil, stat, subprocess, sys, types, zipfile
 from pathlib import Path
 
 PACKET_SHA = "35f5b6e199df5f87561ea7addd95f6e637afd4453ca61ed47d2c4f7cd8877597"
@@ -42,7 +42,30 @@ def region(raw, row):
         i += 1
     require(depth == 0 and row["declaration_sha256"] == sha(raw[start:i])
             and row["body_sha256"] == sha(raw[first:i]), "different actual source body receipt")
-    return start, i
+    return start, first, i
+
+def complete_call(raw, name, span, caller):
+    start, end = span["Start"], span["End"]
+    decl_start, body_start, body_end = caller
+    prefix = name.encode() + b"("
+    if not (span["File"] == 1 and decl_start <= body_start < start < end < body_end
+            and raw[start:end].startswith(prefix)):
+        return False
+    # Locked ASCII sources contain simple direct/nested calls, not quoted
+    # operands/comments. Require the actual complete matching parentheses.
+    if start > body_start + 1 and (raw[start-1:start].isalnum() or raw[start-1:start] in (b"_",b".")):
+        return False
+    depth = 0
+    for i in range(start+len(name), end):
+        c = raw[i]
+        if c in (34,39,96) or raw[i:i+2] in (b"//",b"/*"):
+            return False
+        if c == 40: depth += 1
+        if c == 41:
+            depth -= 1
+            if depth == 0: return i+1 == end
+            if depth < 0: return False
+    return False
 
 def exact_failure(raw, row, start, end):
     f = row["failure"]
@@ -75,8 +98,8 @@ def inspect(h, case, raw, report, original):
                 and row["go_sha256"] == sha(raw) and row["go_file_version"]
                 and row["id"] == "go.func/v1:"+module+"#"+row["function"],
                 "different actual checked function identity")
-        a,b = region(raw,row)
-        regions[row["id"]] = (a,b)
+        a,body,b = region(raw,row)
+        regions[row["id"]] = (a,body,b)
         if row["status"] == "direct_failure":
             exact_failure(raw,row,a,b)
     counts = {key:sum(r["status"] == key for r in rows) for key in report["summary"]}
@@ -88,8 +111,8 @@ def inspect(h, case, raw, report, original):
             target = call["target"]["declaration_id"]
             require(target in by and call["kind"] == "direct_call"
                     and call["span"]["File"] == call["target"]["span"]["File"] == 1
-                    and (call["target"]["span"]["Start"],call["target"]["span"]["End"]) == regions[target]
-                    and raw[call["span"]["Start"]:call["span"]["End"]].startswith(by[target]["function"].encode()+b"("),
+                    and (call["target"]["span"]["Start"],call["target"]["span"]["End"]) == (regions[target][0],regions[target][2])
+                    and complete_call(raw,by[target]["function"],call["span"],regions[row["id"]]),
                     "different exact checked source call relationship")
         for path in row.get("blocked_paths",[]):
             route = path["path"]
@@ -115,13 +138,65 @@ def inspect(h, case, raw, report, original):
                                 "actual_direct_dependencies":resolved,"all_actual_expected_direct_dependencies":resolved==actual_direct})
     controls={name:(by.get("go.func/v1:"+module+"#"+name) or {}).get("status","absent") for name in case["supportedControls"]}
     candidates=report["override_candidates"]
-    require(all(c["id"] in by and by[c["id"]]["status"]=="direct_failure"
-                and by[c["id"]]["reachability"]=="known_reachable" and by[c["id"]].get("manual_contract")
-                for c in candidates), "non-actionable candidate claimed as an actual override")
+    candidate_ids=[c["id"] for c in candidates]
+    require(candidate_ids == sorted(set(candidate_ids)), "duplicate or unstable actual override candidates")
+    candidate_keys={"id","package","go_file","go_sha256","function","args","signature_sha256",
+                    "go_file_version","body_sha256"}
+    contract_keys={"id","package","function","go_file","go_sha256","go_file_version","declaration_sha256",
+                   "body_sha256","signature_sha256","go_signature","argument_modes"}
+    for candidate in candidates:
+        candidate_id=candidate["id"]
+        require(candidate_id in by, "actual override candidate has no checked declaration")
+        row=by[candidate_id]
+        contract=row.get("manual_contract")
+        require(set(candidate)==candidate_keys and isinstance(contract,dict)
+                and set(contract)==contract_keys and row["status"]=="direct_failure"
+                and row["reachability"]=="known_reachable" and row["probe_eligible"]
+                and row["role"]=="function" and not row["generic"],
+                "non-actionable candidate claimed as an actual override")
+        for key in contract_keys-{"argument_modes","signature_sha256"}:
+            require(contract[key]==row[key], "different actual original checked candidate contract")
+        require(isinstance(contract["signature_sha256"],str)
+                and re.fullmatch(r"[0-9a-f]{64}",contract["signature_sha256"])
+                and isinstance(contract["argument_modes"],list)
+                and all(isinstance(mode,str) and mode for mode in contract["argument_modes"]),
+                "invalid actual candidate ABI contract")
+        expected={key:contract[key] for key in candidate_keys-{"args"}}
+        expected["args"]=contract["argument_modes"]
+        require(candidate==expected, "different full actual actionable candidate payload")
+    # Positive coverage independent of the recommendation/contract:
+    # identify physically checked ordinary int-returning direct cases
+    # with zero/one int parameter and source-verified reachability.
+    roots={"go.func/v1:"+module+"#main"}
+    reachable=set()
+    while roots:
+        current=roots.pop()
+        if current in reachable or current not in by: continue
+        reachable.add(current)
+        roots.update(c["target"]["declaration_id"] for c in
+                     (by[current].get("dependencies") or {}).get("known",[]))
+    eligible={}
+    for item in case["direct"]:
+        row=by.get(item["id"])
+        if row is None or row["status"]!="direct_failure" or row["id"] not in reachable: continue
+        start,body,_=regions[row["id"]]
+        declaration=raw[start:body]
+        m=re.fullmatch(rb"func "+re.escape(row["function"].encode())+rb"\((?:([A-Za-z_][A-Za-z_0-9]*) int)?\) int ",declaration)
+        if m is None: continue
+        modes=["value"] if m[1] is not None else []
+        require(row["go_signature"] == ("func("+m[1].decode()+" int) int" if m[1] is not None else "func() int"),
+                "different independently checked simple value signature")
+        eligible[row["id"]]=modes
+    require(set(eligible)<=set(candidate_ids), "missing positively required actionable override recommendation")
+    for candidate in candidates:
+        if candidate["id"] in eligible:
+            require(candidate["args"]==eligible[candidate["id"]], "different independent ordinary value argument modes")
+    candidate_coverage="positive" if eligible else "untested_no_independently_eligible_direct_failure"
     global_plan=case.get("global",[])
     global_actual=report.get("global_failure")
     if global_actual is not None:
-        require(global_actual.get("detail"),"missing actual global diagnostic reason")
+        require(global_actual==original and global_actual.get("detail"),
+                "different actual global diagnostic versus structured rejection")
         if global_plan:
             require(global_actual["path"]=="main.go"
                     and all(x["spanLines"][0]<=global_actual["line"]<=x["spanLines"][1] for x in global_plan),
@@ -132,17 +207,267 @@ def inspect(h, case, raw, report, original):
     return {"scope":"selected","graph_state":report["graph_state"],"normal_failure":original,
             "global_failure":global_actual,"actual_summary":counts,"planned_direct":planned_direct,
             "planned_blocked":planned_blocked,"controls":controls,
-            "candidate_ids":[c["id"] for c in candidates],"physical_declarations":len(regions)}
+            "candidate_ids":candidate_ids,"positive_candidate_coverage":candidate_coverage,
+             "independently_eligible_candidate_ids":sorted(eligible),"physical_declarations":len(regions)}
+
+RETAINED_OUTER=(20592554,"483b85d9fe04bc99b582c07d76685150cd0589909ee86992c1b0ed3340e26f17")
+RETAINED_MEMBERS={
+  "independent-batch-diagnostics-compiler": [
+    37693827,
+    "24af882d2a5297a84d12687e4fecd5c6b5e9921a24e0e860b6d3ed1a9516eed1"
+  ],
+  "independent-batch-diagnostics-proof/LOCKED-SOURCE.json": [
+    3048,
+    "35f5b6e199df5f87561ea7addd95f6e637afd4453ca61ed47d2c4f7cd8877597"
+  ],
+  "independent-batch-diagnostics-proof/RESULT.json": [
+    4190,
+    "e080db762638afc69f74c2f8c33e4bbc19e5052a71d098d28e20c3db2d016d4a"
+  ],
+  "independent-batch-diagnostics-proof/case-1/INDEPENDENT-CHECK.json": [
+    2396,
+    "8dc0c6b25e1ba20fb0c8dce3890a6c3e8345dc44b6ae14b9decb0dbb67d9b06c"
+  ],
+  "independent-batch-diagnostics-proof/case-1/consumer/go.mod": [
+    63,
+    "b882901bacdcb669caa5b57fa4fbef8a2be8489320f9f29e27474ebefa7c322d"
+  ],
+  "independent-batch-diagnostics-proof/case-1/consumer/main.go": [
+    420,
+    "494a20d563f8d6a85bc36bd94431c244e88b0ea7cafefa14b697258923d26d7c"
+  ],
+  "independent-batch-diagnostics-proof/case-1/diagnostics.json": [
+    17908,
+    "9378a7055128b438770de20cb8ecca9f61e02d175525a2728ca11ee3dd8bb8f8"
+  ],
+  "independent-batch-diagnostics-proof/case-1/go-env-after.request.json": [
+    1665,
+    "f6a90137e1a7b5bc396d360fc8c325229678a1a058e5630da69669edbecb879e"
+  ],
+  "independent-batch-diagnostics-proof/case-1/go-env-after.status.json": [
+    190,
+    "cf0938ceb303ae3d53674c928e1c383eae63c61548329277abc98fbb8bf731e3"
+  ],
+  "independent-batch-diagnostics-proof/case-1/go-env-after.stderr": [
+    0,
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  ],
+  "independent-batch-diagnostics-proof/case-1/go-env-after.stdout": [
+    736,
+    "c6126696a2f52d928af9dea04dab5257e8e0953344f97295a080d41ce4b9f213"
+  ],
+  "independent-batch-diagnostics-proof/case-1/go-env-before.request.json": [
+    1665,
+    "f6a90137e1a7b5bc396d360fc8c325229678a1a058e5630da69669edbecb879e"
+  ],
+  "independent-batch-diagnostics-proof/case-1/go-env-before.status.json": [
+    190,
+    "cf0938ceb303ae3d53674c928e1c383eae63c61548329277abc98fbb8bf731e3"
+  ],
+  "independent-batch-diagnostics-proof/case-1/go-env-before.stderr": [
+    0,
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  ],
+  "independent-batch-diagnostics-proof/case-1/go-env-before.stdout": [
+    736,
+    "c6126696a2f52d928af9dea04dab5257e8e0953344f97295a080d41ce4b9f213"
+  ],
+  "independent-batch-diagnostics-proof/case-1/go-version.request.json": [
+    1255,
+    "6eb4d53e203263656a78c1a13e82423a9000c402dccf4432f6c9c278a3ca6dc4"
+  ],
+  "independent-batch-diagnostics-proof/case-1/go-version.status.json": [
+    190,
+    "f4ae0087eb6bed931f63b637e00f3b177eee3ad4ecb9b2aa4c85bd7a580c4b7a"
+  ],
+  "independent-batch-diagnostics-proof/case-1/go-version.stdout": [
+    32,
+    "8ccf388c477b87cd5032fe803a73f16df6ed23ec5e3fcfea99800136c2d18bb7"
+  ],
+  "independent-batch-diagnostics-proof/case-1/go-version.stderr": [
+    0,
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  ],
+  "independent-batch-diagnostics-proof/case-1/translate.request.json": [
+    1747,
+    "3d87e6605ab0ea69b0dad1ebf3957b206f0cea2731be18feb863ce8355135196"
+  ],
+  "independent-batch-diagnostics-proof/case-1/translate.status.json": [
+    190,
+    "ad0084f2d1fc423847234a5a62ef8fd417bdeadc30ddd8864f40d2e44758f7db"
+  ],
+  "independent-batch-diagnostics-proof/case-1/translate.stderr": [
+    131,
+    "5ab97886fbb62b7faf69e39f9fa0db2928f05f846d93f8fb76b5f6e3daf1448e"
+  ],
+  "independent-batch-diagnostics-proof/case-1/translate.stdout": [
+    1349,
+    "624dc0090822042b0cd96ed89f3bc9f7cc048c2a1409754be9b81743de222a6a"
+  ],
+  "independent-batch-diagnostics-proof/case-2/INDEPENDENT-CHECK.json": [
+    783,
+    "76952db7319159031098e990adfaaa5d55f67eb269ade981bf158adbb0c1134f"
+  ],
+  "independent-batch-diagnostics-proof/case-2/consumer/go.mod": [
+    63,
+    "ecb7ff8df9d4adba35daa7ac59f71c6118d523b5ecdd14bf123dbb44240e9521"
+  ],
+  "independent-batch-diagnostics-proof/case-2/consumer/main.go": [
+    113,
+    "b3fc4959aa6de477aab505cd45e142b4bb7809c84201e438a29388088354d981"
+  ],
+  "independent-batch-diagnostics-proof/case-2/diagnostics.json": [
+    4359,
+    "1fa3436d956816691ee1d6c68b52a67f9f3d2eef047fd9b87790ca7df75e923f"
+  ],
+  "independent-batch-diagnostics-proof/case-2/go-env-after.request.json": [
+    1665,
+    "a57d315e59456af28c8270bd8f12d07be1aeed7e84d56843eddc66f3fc2b2838"
+  ],
+  "independent-batch-diagnostics-proof/case-2/go-env-after.status.json": [
+    190,
+    "723f0db3702586fa4fb800564a18a22cca194219b731871449ddf6c78af99fa9"
+  ],
+  "independent-batch-diagnostics-proof/case-2/go-env-after.stderr": [
+    0,
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  ],
+  "independent-batch-diagnostics-proof/case-2/go-env-after.stdout": [
+    736,
+    "fcf14b8b930f41f54349e6c5ec8a6226a563abee19e2c134b39f98f4a3f19c85"
+  ],
+  "independent-batch-diagnostics-proof/case-2/go-env-before.request.json": [
+    1665,
+    "a57d315e59456af28c8270bd8f12d07be1aeed7e84d56843eddc66f3fc2b2838"
+  ],
+  "independent-batch-diagnostics-proof/case-2/go-env-before.status.json": [
+    190,
+    "723f0db3702586fa4fb800564a18a22cca194219b731871449ddf6c78af99fa9"
+  ],
+  "independent-batch-diagnostics-proof/case-2/go-env-before.stderr": [
+    0,
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  ],
+  "independent-batch-diagnostics-proof/case-2/go-env-before.stdout": [
+    736,
+    "fcf14b8b930f41f54349e6c5ec8a6226a563abee19e2c134b39f98f4a3f19c85"
+  ],
+  "independent-batch-diagnostics-proof/case-2/go-version.request.json": [
+    1255,
+    "45f75c3ab539ad24b8b9989b0b762c8459d50dcce7c1feaaa060e5342919c333"
+  ],
+  "independent-batch-diagnostics-proof/case-2/go-version.status.json": [
+    190,
+    "f4ae0087eb6bed931f63b637e00f3b177eee3ad4ecb9b2aa4c85bd7a580c4b7a"
+  ],
+  "independent-batch-diagnostics-proof/case-2/go-version.stderr": [
+    0,
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  ],
+  "independent-batch-diagnostics-proof/case-2/go-version.stdout": [
+    32,
+    "8ccf388c477b87cd5032fe803a73f16df6ed23ec5e3fcfea99800136c2d18bb7"
+  ],
+  "independent-batch-diagnostics-proof/case-2/translate.request.json": [
+    1747,
+    "ab1f979cfbdde904490a1318d99966ad9f2315dd656fc5661791dcdb98ac2965"
+  ],
+  "independent-batch-diagnostics-proof/case-2/translate.stderr": [
+    120,
+    "f73d00f748cba8e091363e3a10080b9743c715212256c397a755025a5f7b0542"
+  ],
+  "independent-batch-diagnostics-proof/case-2/translate.status.json": [
+    190,
+    "616285427c4b290d2f203d8bcf476921516625111f97f73e08acab11353f5584"
+  ],
+  "independent-batch-diagnostics-proof/case-2/translate.stdout": [
+    505,
+    "45ca6f2e88de7d9c13ed26cc2c7c80e194ba2b07503e0aaaf9a774ce1b8e1db1"
+  ]
+}
+
+def qualification(receipts,compiler_pin):
+    require(len(receipts)==2, "incomplete independent original source cases")
+    first,second=receipts
+    if first["status"]=="independent_diagnostic_observed":
+        direct=first["planned_direct"]
+        known=sum(x["status"]=="direct_failure" for x in direct)
+        direct_or_local=all(x["status"] in ("direct_failure","local_ir_checked") for x in direct)
+        controls=all(x=="local_ir_checked" for x in first["controls"].values())
+        blocked=all(x["status"]=="dependency_blocked" and x["all_actual_expected_direct_dependencies"] for x in first["planned_blocked"])
+        first_ok=known>=2 and direct_or_local and controls and blocked and first["global_failure"] is None and first["positive_candidate_coverage"]=="positive"
+    else:first_ok=False
+    second_ok=(second["status"]=="independent_diagnostic_observed" and second["global_failure"] is not None
+               and second["actual_summary"].get("direct_failure",0)==0 and not second["candidate_ids"])
+    final={"schema":"independent-locked-batch-function-diagnostics-qualification/v1",
+           "status":"PASS" if first_ok and second_ok else "INDEPENDENT_COVERAGE_LIMIT",
+           "packet_sha256":PACKET_SHA,"compiler":compiler_pin,"native_application_runs":0,"rust_application_runs":0,
+           "frozen_source_unchanged":True,"cases":receipts}
+    return final
+
+def verify_retained(h, archive, packet_raw, data, proof):
+    raw=h.raw(h.regular(archive))
+    require((len(raw),sha(raw))==RETAINED_OUTER,"different actual retained independent proof archive")
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        roster=z.infolist()
+        require(len(roster)==len(RETAINED_MEMBERS)==43 and len({e.filename for e in roster})==len(roster)
+                and {e.filename for e in roster}==set(RETAINED_MEMBERS)
+                and all(not e.is_dir() for e in roster),"different actual retained exact physical proof roster")
+        def member(path):
+            value=z.read(path)
+            require([len(value),sha(value)]==RETAINED_MEMBERS[path],"different actual retained member")
+            return value
+        for path in RETAINED_MEMBERS:member(path)
+        prefix="independent-batch-diagnostics-proof/"
+        require(member(prefix+"LOCKED-SOURCE.json")==packet_raw,"different retained immutable independent source packet")
+        previous_raw=member(prefix+"RESULT.json")
+        previous=h.object_json(previous_raw)
+        compiler=previous["compiler"]
+        require(previous["status"]=="PASS" and previous["packet_sha256"]==PACKET_SHA
+                and previous["native_application_runs"]==previous["rust_application_runs"]==0
+                and compiler["bytes"]==RETAINED_MEMBERS["independent-batch-diagnostics-compiler"][0]
+                and compiler["sha256"]==RETAINED_MEMBERS["independent-batch-diagnostics-compiler"][1],
+                "different actual prior independent qualification")
+        receipts=[]
+        for i,case in enumerate(data["cases"]):
+            work=prefix+"case-"+str(i+1)+"/"
+            frozen={k:v.encode() for k,v in case["files"].items()}
+            require(set(frozen)=={"go.mod","main.go"} and
+                    all(member(work+"consumer/"+k)==v for k,v in frozen.items()),
+                    "different retained original independently locked source")
+            stdout,stderr=member(work+"translate.stdout"),member(work+"translate.stderr")
+            status=h.object_json(member(work+"translate.status.json"))
+            require(status=={"exit":2,"stdout_sha256":sha(stdout),"stderr_sha256":sha(stderr)}
+                    and member(work+"go-env-before.stdout")==member(work+"go-env-after.stdout"),
+                    "different retained original process/environment receipt")
+            actual=h.object_json(member(work+"diagnostics.json"))
+            original=h.object_json(stderr)
+            info=inspect(h,case,frozen["main.go"],actual,original)
+            info["status"]="independent_diagnostic_observed"
+            previous_case=h.object_json(member(work+"INDEPENDENT-CHECK.json"))
+            require(info=={**previous_case,
+                           "positive_candidate_coverage":info["positive_candidate_coverage"],
+                           "independently_eligible_candidate_ids":info["independently_eligible_candidate_ids"]},
+                    "different previously observed diagnostic result beyond new verification fields")
+            receipts.append(info)
+        final=qualification(receipts,compiler)
+        require(final["status"]=="PASS","retained independent coverage limitation")
+        final["retained_report_only"]={"artifact_id":17799817541,"bytes":len(raw),"sha256":sha(raw),
+                                      "previous_result_sha256":sha(previous_raw),"physical_members":43,
+                                      "translation_runs":0,"compiler_execution":False}
+        h.emit_json(proof/"RESULT.json",final)
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    for name in ("repository","compiler","packet","evidence"):
+    for name in ("repository","packet","evidence"):
         p.add_argument("--"+name,required=True,type=Path)
+    mode=p.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--compiler",type=Path)
+    mode.add_argument("--retained-proof",type=Path)
     a=p.parse_args()
     require(sys.platform=="linux" and os.uname().machine=="x86_64", "different pinned host")
     repo=a.repository.resolve(strict=True)
     h=checked_helper(repo/"scripts/verify/capture-treedb-page-native-baseline.py")
-    compiler=h.regular(a.compiler); compiler_pin=h.record(compiler)
     packet=h.regular(a.packet); packet_raw=h.raw(packet)
     require(sha(packet_raw)==PACKET_SHA, "different independently locked original source bytes")
     data=h.object_json(packet_raw)
@@ -151,6 +476,10 @@ def main():
             "different fresh independent proof root")
     proof.mkdir(mode=0o700)
     h.emit(proof/"LOCKED-SOURCE.json",packet_raw)
+    if a.retained_proof is not None:
+        verify_retained(h,a.retained_proof,packet_raw,data,proof)
+        return
+    compiler=h.regular(a.compiler); compiler_pin=h.record(compiler)
     go=Path(shutil.which("go") or "").resolve(strict=True);go_pin=h.record(go)
     require((go_pin["bytes"],go_pin["sha256"])==(15434598,"d68b7abbc40d0844f673f6cf06ae3cded225c50437c6454fa37ef178d079fe65"),"different actual pinned Go tool binary")
     receipts=[]
@@ -193,23 +522,8 @@ def main():
                 info={"status":"diagnostic_report_missing","normal_failure":original}
         h.emit_json(work/"INDEPENDENT-CHECK.json",info)
         receipts.append(info)
-    require(len(receipts)==2, "incomplete independent original source cases")
-    first,second=receipts
-    if first["status"]=="independent_diagnostic_observed":
-        direct=first["planned_direct"]
-        known=sum(x["status"]=="direct_failure" for x in direct)
-        direct_or_local=all(x["status"] in ("direct_failure","local_ir_checked") for x in direct)
-        controls=all(x=="local_ir_checked" for x in first["controls"].values())
-        blocked=all(x["status"]=="dependency_blocked" and x["all_actual_expected_direct_dependencies"] for x in first["planned_blocked"])
-        first_ok=known>=2 and direct_or_local and controls and blocked and first["global_failure"] is None
-    else:first_ok=False
-    second_ok=(second["status"]=="independent_diagnostic_observed" and second["global_failure"] is not None
-               and second["actual_summary"].get("direct_failure",0)==0 and not second["candidate_ids"])
-    final={"schema":"independent-locked-batch-function-diagnostics-qualification/v1",
-           "status":"PASS" if first_ok and second_ok else "INDEPENDENT_COVERAGE_LIMIT",
-           "packet_sha256":PACKET_SHA,"compiler":compiler_pin,"native_application_runs":0,"rust_application_runs":0,
-           "frozen_source_unchanged":True,"cases":receipts}
+    final=qualification(receipts,compiler_pin)
     h.emit_json(proof/"RESULT.json",final)
-    if not first_ok or not second_ok:raise SystemExit(1)
+    if final["status"]!="PASS":raise SystemExit(1)
 
 if __name__=="__main__":main()
