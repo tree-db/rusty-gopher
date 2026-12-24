@@ -900,7 +900,7 @@ func Run() (exit int) {
 		}
 	}()
 	if len(os.Args) < 2 || os.Args[1] != "translate" {
-		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--backend legacy|typed-ir] [--package ./relative/package | --entry-file ./relative/command.go] [--tests include|omit|unit|named-unit|unit-examples|examples|stock-external-unit] [--test-file NAME_test.go] [--example-root ExampleName] [--stock-external-root TestName] [--omit-unit-root TestName] [--omit-example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--manual-adapters MANIFEST] [--external-manual-adapters MANIFEST] [--manual-dependency-capsules MANIFEST --native-init-evidence RECEIPT] [--postprocess fix|check|fmt|none]")
+		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--backend legacy|typed-ir] [--package ./relative/package | --entry-file ./relative/command.go] [--tests include|omit|unit|named-unit|unit-examples|examples|stock-external-unit] [--test-file NAME_test.go] [--example-root ExampleName] [--stock-external-root TestName] [--omit-unit-root TestName] [--omit-example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--manual-adapters MANIFEST] [--manual-maintain [--manual-previous DIR] [--manual-candidate ID]] [--external-manual-adapters MANIFEST] [--manual-dependency-capsules MANIFEST --native-init-evidence RECEIPT] [--postprocess fix|check|fmt|none]")
 		return 2
 	}
 	f := flag.NewFlagSet("translate", flag.ContinueOnError)
@@ -952,6 +952,9 @@ func Run() (exit int) {
 	appendProfile := f.String("append-profile", "", "explicit Go heap-capacity profile (go1.26.3-linux-amd64-v1-heap; -noinline opts into returned rune-byte capacities; -purego selects original pure-Go build variants)")
 	mode := f.String("postprocess", "fix", "fix (default), check, fmt, or none")
 	manualAdapters := f.String("manual-adapters", "", "explicit typed-ir local manual body manifest, ordinary command with --postprocess none")
+	manualMaintain := f.Bool("manual-maintain", false, "report manual/generated ownership and stable source contracts for a fresh typed-ir command output")
+	manualPrevious := f.String("manual-previous", "", "verify an earlier maintenance output and compare a fresh generation without replacing it")
+	manualCandidate := f.String("manual-candidate", "", "try generating one explicit maintained declaration ID in a separate new output; not promotion")
 	externalManualAdapters := f.String("external-manual-adapters", "", "explicit typed-ir closed external source and manual callable manifest, ordinary command with --postprocess none")
 	dependencyCapsules := f.String("manual-dependency-capsules", "", "explicit fixed ordinary typed-ir selected dependency source/effect capsule manifest")
 	nativeInitEvidence := f.String("native-init-evidence", "", "actual separate native command build/process/source and linked init artifact receipt")
@@ -966,14 +969,24 @@ func Run() (exit int) {
 		return 2
 	}
 	manualSpecified,externalManualSpecified := false,false
+	maintenanceSpecified,previousSpecified,candidateSpecified := false,false,false
 	capsulesSpecified,nativeEvidenceSpecified := false,false
 	f.Visit(func(option *flag.Flag){
 		if option.Name=="manual-adapters"{manualSpecified=true}
+		if option.Name=="manual-maintain"{maintenanceSpecified=true}
+		if option.Name=="manual-previous"{previousSpecified=true}
+		if option.Name=="manual-candidate"{candidateSpecified=true}
 		if option.Name=="external-manual-adapters"{externalManualSpecified=true}
 		if option.Name=="manual-dependency-capsules"{capsulesSpecified=true}
 		if option.Name=="native-init-evidence"{nativeEvidenceSpecified=true}
 	})
 	if manualSpecified && (*backend!="typed-ir"||*manualAdapters==""){fail("typed-ir-manual", "explicit nonempty --manual-adapters requires typed-ir")}
+	if maintenanceSpecified||previousSpecified||candidateSpecified{
+		if *backend!="typed-ir"||!*manualMaintain||previousSpecified&&*manualPrevious==""||
+			candidateSpecified&&(*manualCandidate==""||*manualPrevious==""||*manualAdapters==""){
+			fail("typed-ir-manual-maintenance","explicit --manual-maintain requires typed-ir; candidate requires nonempty manual manifest, previous active generation and ID")
+		}
+	}
 	if externalManualSpecified && (*backend!="typed-ir"||*externalManualAdapters==""){fail("typed-ir-external-manual", "explicit nonempty --external-manual-adapters requires typed-ir")}
 	if capsulesSpecified||nativeEvidenceSpecified{
 		if *backend!="typed-ir"||!capsulesSpecified||!nativeEvidenceSpecified||*dependencyCapsules==""||*nativeInitEvidence==""{
@@ -984,11 +997,12 @@ func Run() (exit int) {
 		if *tests != "omit" && *tests != "unit" { fail("typed-ir", "expected --tests omit or --tests unit for the generic backend") }
 		f.Visit(func(option *flag.Flag) {
 			switch option.Name {
-			case "source", "out", "package", "tests", "postprocess", "backend", "append-profile", "manual-adapters", "external-manual-adapters", "manual-dependency-capsules", "native-init-evidence":
+			case "source", "out", "package", "tests", "postprocess", "backend", "append-profile", "manual-adapters", "manual-maintain", "manual-previous", "manual-candidate", "external-manual-adapters", "manual-dependency-capsules", "native-init-evidence":
 			default: fail("typed-ir", "legacy-only option --"+option.Name+" is not available on this backend")
 			}
 		})
-		return runTypedIRWithDependencyCapsules(*src,*selector,*out,*mode,*appendProfile,*tests,*externalManualAdapters,*dependencyCapsules,*nativeInitEvidence,*manualAdapters)
+		return runTypedIRWithMaintenance(*src,*selector,*out,*mode,*appendProfile,*tests,*externalManualAdapters,*dependencyCapsules,*nativeInitEvidence,
+			typedIRMaintenanceOptions{Enabled:*manualMaintain,Previous:*manualPrevious,Candidate:*manualCandidate},*manualAdapters)
 	}
 	if *backend != "legacy" { fail("backend", "expected legacy or typed-ir") }
 	if entryFile != "" {

@@ -261,6 +261,11 @@ func loadTypedIRWithExternalIntent(src,selector,tests,externalManifest string,lo
 }
 
 func loadTypedIRWithDependencyCapsuleIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool)(*IRProgram,error){
+	return loadTypedIRWithMaintenanceIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,nil)
+}
+
+func loadTypedIRWithMaintenanceIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool,maintenanceModules *typedIRMaintenanceModuleSnapshot)(*IRProgram,error){
+	maintenanceProfile:=maintenanceModules!=nil
 	if tests!="omit"&&tests!="unit"{return nil,fmt.Errorf("typed-ir supports production commands or all original Test roots under --tests unit")}
 	root,err:=filepath.Abs(src)
 	if err!=nil{return nil,err}
@@ -269,6 +274,11 @@ func loadTypedIRWithDependencyCapsuleIntent(src,selector,tests,externalManifest,
 	modInfo,e:=os.Lstat(filepath.Join(root,"go.mod"))
 	if e!=nil||!modInfo.Mode().IsRegular(){return nil,fmt.Errorf("expected regular local go.mod at source root")}
 	if sumInfo,e:=os.Lstat(filepath.Join(root,"go.sum"));e==nil&&!sumInfo.Mode().IsRegular(){return nil,fmt.Errorf("go.sum must be a regular local module file")}else if e!=nil&&!os.IsNotExist(e){return nil,e}
+	if maintenanceProfile{
+		captured,err:=typedIRCaptureMaintenanceModules(root)
+		if err!=nil{return nil,err}
+		*maintenanceModules=captured
+	}
 	var externalPlan *typedIRExternalPlan
 	var externalValuePlan *typedIRExternalValueStartupPlan
 	var externalValueStartup *typedIRExternalValueStartupProof
@@ -294,16 +304,18 @@ func loadTypedIRWithDependencyCapsuleIntent(src,selector,tests,externalManifest,
 	if err!=nil||!in(root,dir){return nil,fmt.Errorf("selected package directory is outside the module")}
 	envArgs:=[]string{"env","-json","GOOS","GOARCH","GOFLAGS","GOVERSION","GOROOT","GOPROXY","GONOPROXY","GOSUMDB","GOVCS"}
 	fixedExternalProfile:=externalPlan!=nil||capsulePlan!=nil
-	if fixedExternalProfile{
+	fixedSourceProfile:=fixedExternalProfile||maintenanceProfile
+	if fixedSourceProfile{
 		envArgs=append(envArgs,"GOAMD64","CGO_ENABLED","GOEXPERIMENT","GOENV","GOPATH","GOMODCACHE","GOCACHE","GO111MODULE","GOFIPS140","GOCACHEPROG")
 	}
-	if capsulePlan!=nil{envArgs=append(envArgs,"GODEBUG")}
+	if capsulePlan!=nil||maintenanceProfile{envArgs=append(envArgs,"GODEBUG")}
 	probe:=typedIRGoCommand(root,envArgs...)
 	raw,err:=typedIRGoCommandOutput(probe,"env")
 	if err!=nil{return nil,err}
 	var environment typedIRGoEnvironment
 	if err=json.Unmarshal(raw,&environment);err!=nil{return nil,err}
-	if fixedExternalProfile&&(environment.GOPROXY!="off"||environment.GONOPROXY!="none"||environment.GOSUMDB!="off"||environment.GOVCS!="*:off"){
+	if fixedSourceProfile&&(environment.GOPROXY!="off"||environment.GONOPROXY!="none"||environment.GOSUMDB!="off"||environment.GOVCS!="*:off"){
+		if maintenanceProfile{return nil,fmt.Errorf("manual maintenance requires effective cache-only Go dependency resolution")}
 		return nil,fmt.Errorf("explicit external manual source requires effective cache-only Go dependency resolution")
 	}
 	alternate,err:=typedIRHasAlternateSourceMetadata(environment.GOFLAGS)
@@ -313,16 +325,20 @@ func loadTypedIRWithDependencyCapsuleIntent(src,selector,tests,externalManifest,
 	if tests=="unit"{testingReceipt,err=typedIRTestingProfile(environment.GOVERSION,environment.GOROOT);if err!=nil{return nil,err}}
 	// The shared memory/runtime ABI is first qualified for this Go target.
 	if environment.GOOS!="linux"||environment.GOARCH!="amd64"{return nil,fmt.Errorf("typed-ir memory ABI currently requires Go linux/amd64")}
-	if fixedExternalProfile&&(environment.GOVERSION!="go1.26.3"||environment.GOFLAGS!=""||
+	if fixedSourceProfile&&(environment.GOVERSION!="go1.26.3"||environment.GOFLAGS!=""||
 		environment.GOAMD64!="v1"||environment.CGO_ENABLED!="0"||environment.GOEXPERIMENT!=""){
+		if maintenanceProfile{return nil,fmt.Errorf("manual maintenance requires Go1.26.3 linux/amd64 v1, cgo off, no experiments or Go flags")}
 		return nil,fmt.Errorf("explicit external manual source requires the pinned ordinary Go target/profile")
+	}
+	if maintenanceProfile&&(environment.GODEBUG!=""||environment.GOFIPS140!="off"||environment.GOCACHEPROG!=""){
+		return nil,fmt.Errorf("manual maintenance requires the pinned ordinary non-FIPS Go profile with no GODEBUG or cache program")
 	}
 	if capsulePlan!=nil&&!typedIRDependencyCapsuleProfile(environment){
 		return nil,fmt.Errorf("explicit dependency capsule requires the fixed ordinary cache-only non-FIPS launch profile")
 	}
 	var frozenExternalEnv []string
 	var releaseExternalEnv func()error
-	if fixedExternalProfile{
+	if fixedSourceProfile{
 		var frozenFile string
 		frozenExternalEnv,frozenFile,releaseExternalEnv,err=typedIRFreezeExternalGoEnvironment(probe,environment)
 		if err!=nil{return nil,err}
@@ -344,10 +360,13 @@ func loadTypedIRWithDependencyCapsuleIntent(src,selector,tests,externalManifest,
 	listArgs:=[]string{"list","-mod=readonly","-deps","-export","-compiled","-json"}
 	if tests=="unit"{listArgs=append(listArgs,"-test")}
 	listArgs=append(listArgs,selector)
-	if fixedExternalProfile{
+	if fixedSourceProfile{
 		raw,err=typedIRGoCommandOutput(typedIRFrozenGoCommand(probe,frozenExternalEnv,listArgs...),"list")
 	}else{raw,err=typedIRListOutput(root,environment.GOFLAGS,listArgs...)}
 	if err!=nil{return nil,err}
+	if maintenanceProfile{
+		if err=typedIRRecheckMaintenanceModules(root,maintenanceModules);err!=nil{return nil,err}
+	}
 	if releaseExternalEnv!=nil{
 		if err=releaseExternalEnv();err!=nil{return nil,fmt.Errorf("could not remove frozen Go environment configuration")}
 		releaseExternalEnv=nil
@@ -526,7 +545,14 @@ func runTypedIRWithExternal(src,selector,out,mode,appendProfile,tests,externalMa
 }
 
 func runTypedIRWithDependencyCapsules(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,manualOptions ...string)int{
+	return runTypedIRWithMaintenance(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest,typedIRMaintenanceOptions{},manualOptions...)
+}
+
+func runTypedIRWithMaintenance(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,manualOptions ...string)int{
 	switch mode{case "none","fmt","check","fix":default:fail("typed-ir","expected postprocess none, fmt, check, or fix")}
+	if maintenance.Enabled&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""){
+		fail("typed-ir-manual-maintenance","maintenance requires an ordinary typed-ir command, --tests omit, --postprocess none, no external/manual capsule or append profile")
+	}
 	localV3Pending:=externalManifest!=""&&len(manualOptions)==1&&manualOptions[0]!=""
 	if externalManifest!=""{
 		if mode!="none"||tests!="omit"||appendProfile!=""||len(manualOptions)>1{
@@ -539,13 +565,18 @@ func runTypedIRWithDependencyCapsules(src,selector,out,mode,appendProfile,tests,
 			fail("typed-ir-dependency-capsule","first fixed dependency capsule requires explicit local v3 and native artifact manifests, ordinary command, --tests omit, --postprocess none and no append profile")
 		}
 	}
-	program,err:=loadTypedIRWithDependencyCapsuleIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending)
+	var maintenanceModules *typedIRMaintenanceModuleSnapshot
+	if maintenance.Enabled{maintenanceModules=&typedIRMaintenanceModuleSnapshot{}}
+	program,err:=loadTypedIRWithMaintenanceIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules)
 	if err!=nil{fail("typed-ir-source",err.Error())}
+	maintenanceTxn,err:=prepareTypedIRManualMaintenance(program,maintenance,out,maintenanceModules)
+	if err!=nil{fail("typed-ir-manual-maintenance",err.Error())}
 	if len(manualOptions)>1{fail("typed-ir-manual","expected one explicit manual adapter manifest")}
 	if len(manualOptions)==1&&manualOptions[0]!=""{
 		if mode!="none"||tests!="omit"||program.Entry==0||appendProfile!=""{fail("typed-ir-manual","first explicit manual adapter route requires an ordinary command, --tests omit, --postprocess none and no append profile")}
 		if err=prepareTypedIRManualInput(program,manualOptions[0]);err!=nil{fail("typed-ir-manual",err.Error())}
 	}
+	if err=maintenanceTxn.attach();err!=nil{fail("typed-ir-manual-maintenance",err.Error())}
 	// The source-only pending shape allowed no import/startup authority.
 	// Before building the ordinary graph require the actual checked v3
 	// manifest and the same sole-local initialized dependency scope.
@@ -642,8 +673,11 @@ func runTypedIRWithDependencyCapsules(src,selector,out,mode,appendProfile,tests,
 	if program.manualUnsafeRegions!=nil{if err=program.manualUnsafeRegions.revalidate();err!=nil{fail("typed-ir-manual-unsafe-regions",err.Error())}}
 	if err=program.verifyExternalManualProgram();err!=nil{fail("typed-ir-external-manual",err.Error())}
 	if err=program.verifyDependencyCapsuleProgram();err!=nil{fail("typed-ir-dependency-capsule",err.Error())}
+	maintenanceReport,changes,err:=maintenanceTxn.finish(bindings)
+	if err!=nil{fail("typed-ir-manual-maintenance",err.Error())}
 	if err=program.Compiler.publishFiles(out,mode);err!=nil{fail("typed-ir-publication",err.Error())}
 	fmt.Printf("typed-ir: generated %d Go source counterparts\n",len(program.Files)-1)
+	typedIRPrintManualMaintenance(maintenanceReport,changes)
 	return 0
 }
 

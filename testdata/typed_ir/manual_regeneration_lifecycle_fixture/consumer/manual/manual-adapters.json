@@ -1,0 +1,16 @@
+{
+  "schema": "go2rust-manual-adapters/v1",
+  "adapters": [
+    {
+      "package": "example.invalid/manualregen",
+      "go_file": "score.go",
+      "go_sha256": "66a6e8e46b0164c319d973f2638f7d51658b0085accce958510e24074205ee6d",
+      "function": "FoldSample",
+      "rust_file": "fold_sample.rs",
+      "rust_sha256": "c58e12f4daa0e4b47bf7bf6ae2fc7eca4b38a4d20e95923f760ac06f4f02591b",
+      "args": [
+        "readonly_visible_bytes"
+      ]
+    }
+  ]
+}
