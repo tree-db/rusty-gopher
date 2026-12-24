@@ -62,6 +62,7 @@ type preparedTypedIRStock struct {
     bindings *typedIRInstanceBindings
     profile *typedIRStockProfile
     ioStartup *typedIRStockIOStartup
+    runtimeTarget *typedIRRuntimeTargetProvider
     noopStartup *typedIRStockNoopStartup
     iterStartup *typedIRIterStartup
     pushIter *preparedTypedIRPushIter
@@ -124,6 +125,8 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
     profile:=p.StockProfile
     s:=&preparedTypedIRStock{program:p,owner:q,bindings:b,profile:profile}
     var startupErr error
+    s.runtimeTarget,startupErr=prepareTypedIRRuntimeTargetProvider(p,profile)
+    if startupErr!=nil{return nil,startupErr}
     s.noopStartup,startupErr=prepareTypedIRStockNoopStartup(q,profile,typedIRStockCmpSourceSpec())
     if startupErr!=nil{return nil,startupErr}
     s.order,startupErr=prepareTypedIRStockOrder(q,b)
@@ -339,6 +342,8 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
 // their own exact selected-source rechecks.
 func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlanner,root *strings.Builder,out map[string][]byte)error{
     if !s.matches(p,q){return fmt.Errorf("stock runtime assets have different prepared owner")}
+    if s.runtimeTarget==nil{return fmt.Errorf("missing actual runtime target constant receipt")}
+    if err:=s.runtimeTarget.revalidate(p,s.profile);err!=nil{return err}
     noopReceipt,err:=s.noopStartup.finalReceipt(p,q);if err!=nil{return err}
     if len(noopReceipt)!=0{
         path:="go2rust-stock-noop-init.json"

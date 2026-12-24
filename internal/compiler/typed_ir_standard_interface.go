@@ -221,6 +221,13 @@ func (q *typedIRInterfacePlanner) ownsStandardImport(source,dep *types.Package)b
     // initializer. Admit only a complete checked layout-query use
     // census, not arbitrary raw unsafe source or foreign linkage.
     if dep==types.Unsafe{return typedIRLayoutOnlyUnsafeImport(q.program,source,dep)}
+    // Canonical runtime target constants are checked source facts, not
+    // a native operation or a startup waiver. No ordinary symbol use
+    // receipt can substitute for this complete target-only census.
+    if dep.Path()=="runtime"{
+        return q.stock!=nil&&q.stock.matches(q.program,q)&&q.stock.runtimeTarget!=nil&&
+            q.stock.runtimeTarget.ownsStandardImport(source,dep)
+    }
     // This startup class has its own independently authenticated
     // source edge. Even a real native call cannot substitute a missing
     // no-work receipt for a registered package.
