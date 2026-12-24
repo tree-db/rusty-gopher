@@ -41,6 +41,29 @@ func readTypedIRExternalPlans(root,name string)(*typedIRExternalPlan,*typedIRExt
     return plan,nil,err
 }
 
+// Combined local v3/initialized value capsule remains a distinct
+// explicit sole-local scope. It must use one actual bound graph.
+// Before common verification do not require the final unsafe source
+// disposition; it is derived only after that verification.
+func checkTypedIRExternalLocalManualBinding(p *IRProgram,b *typedIRInstanceBindings)error{
+    if p.manualPlan==nil{return nil}
+    if p.externalValueStartup==nil||p.manualPlan.program!=p||len(p.manualPlan.omissions)==0||
+        b==nil||b.Program!=p||b.Graph==nil||b.Graph.manualPlan!=p.manualPlan{
+        return fmt.Errorf("different explicit combined local v3 and initialized value binding")
+    }
+    if err:=checkTypedIRExternalValueStartupScope(p,p.externalValueStartup);err!=nil{return err}
+    for _,bound:=range p.manualBodies{
+        if bound==nil||bound.bindings!=b{return fmt.Errorf("different combined manual body binding")}
+    }
+    for _,bound:=range p.manualInitializers{
+        if bound==nil||bound.bindings!=b{return fmt.Errorf("different combined manual initializer binding")}
+    }
+    for _,owner:=range p.manualInitializerOwners{
+        if owner==nil||owner.bindings!=b{return fmt.Errorf("different combined manual initializer owner")}
+    }
+    return nil
+}
+
 // Freeze direct explicit provider only after all actual bodies and
 // dynamic method roots have stabilized. Preparing local types/source
 // does not itself establish a callable or stock authority.
@@ -50,10 +73,11 @@ func(p *IRProgram) prepareExternalManualProgram(b *typedIRInstanceBindings)error
         if p.externalManualProvider!=nil||p.externalValueStartup!=nil||p.externalValueEmission!=nil||len(p.externalManualEmissions)!=0{return fmt.Errorf("unowned external manual provider")}
         return nil
     }
-    if p.externalManualProvider!=nil||p.externalValueEmission!=nil||len(p.externalManualEmissions)!=0||p.manualPlan!=nil||p.Entry==0||len(p.TestRoots)!=0||
+    if p.externalManualProvider!=nil||p.externalValueEmission!=nil||len(p.externalManualEmissions)!=0||p.Entry==0||len(p.TestRoots)!=0||
         b==nil||b.Program!=p||b.Graph==nil{
         return fmt.Errorf("different explicit external manual program transaction")
     }
+    if err:=checkTypedIRExternalLocalManualBinding(p,b);err!=nil{return err}
     var provider *typedIRExternalProvider
     var err error
     if p.externalValueStartup!=nil{provider,err=prepareTypedIRExternalValueProvider(p,b,p.externalValueStartup)}else{provider,err=prepareTypedIRExternalProvider(p,b,p.externalPlan)}
@@ -70,10 +94,11 @@ func(p *IRProgram) verifyExternalManualProgram()error{
     }
     provider:=p.externalManualProvider
     if provider==nil||provider.program!=p||provider.plan!=p.externalPlan||
-        p.externalPlan.owner==nil||p.externalPlan.owner.Package==nil||p.manualPlan!=nil||
+        p.externalPlan.owner==nil||p.externalPlan.owner.Package==nil||
         provider.valueStartup!=p.externalValueStartup{
         return fmt.Errorf("missing matching explicit external source/call/startup transaction")
     }
+    if err:=checkTypedIRExternalLocalManualBinding(p,provider.bindings);err!=nil{return err}
     if p.externalValueStartup!=nil{
         if provider.startup!=nil||provider.valueImports==nil||provider.valueImports.program!=p||
             provider.valueImports.owner!=p.externalPlan.owner||p.externalValueStartup.owner!=p.externalPlan.owner{

@@ -15,6 +15,8 @@ on:
       - 'scripts/verify/prepare-typed-ir-external-fixture.py'
       - 'scripts/verify/verify-typed-ir-external.py'
       - 'scripts/verify/verify-typed-ir-external-value.py'
+      - 'scripts/verify/verify-typed-ir-manual-external-coexistence.py'
+      - 'scripts/verify/verify-typed-ir-manual-coexistence-join.py'
       - 'go.mod'
       - 'go.sum'
       - 'cli.go'
@@ -29,7 +31,7 @@ concurrency:
 jobs:
   generic:
     name: Optional / generic typed-IR ordinary commands and tests
-    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'generic/typed-ir-foundation' || github.head_ref == 'generic/typed-ir-semantics' || github.head_ref == 'generic/typed-ir-original-tests' || github.head_ref == 'generic/typed-ir-stock-providers' || github.head_ref == 'generic/typed-ir-language-dataflow' || github.head_ref == 'generic/typed-ir-stock-extensions' || github.head_ref == 'generic/typed-ir-language-control' || github.head_ref == 'generic/typed-ir-stock-io-varint' || github.head_ref == 'generic/typed-ir-callable-control' || github.head_ref == 'generic/typed-ir-memory-conversions' || github.head_ref == 'generic/typed-ir-interface-storage-aggregate-fmt' || github.head_ref == 'generic/typed-ir-sequential-atomics' || github.head_ref == 'generic/typed-ir-stock-numerror' || github.head_ref == 'generic/typed-ir-stock-order-startup' || github.head_ref == 'generic/typed-ir-deferred-mutations' || github.head_ref == 'generic/typed-ir-atomic-promoted-methodval' || github.head_ref == 'generic/typed-ir-builtin-tuple' || github.head_ref == 'generic/typed-ir-deferred-native-fmt' || github.head_ref == 'generic/typed-ir-stock-noop-positive-receipt' || github.head_ref == 'generic/typed-ir-native-factory-method-owner' || github.head_ref == 'generic/typed-ir-atomic-constrained-promotion' || github.head_ref == 'generic/typed-ir-rangefunc-return' || github.head_ref == 'generic/typed-ir-rangefunc-defer' || github.head_ref == 'generic/typed-ir-math-bits-len' || github.head_ref == 'generic/typed-ir-stock-push-sequences' || github.head_ref == 'generic/typed-ir-slices-sortfunc' || github.head_ref == 'generic/typed-ir-go-layout' || github.head_ref == 'generic/typed-ir-collect-capacity-blind' || github.head_ref == 'generic/typed-ir-range-result-families' || github.head_ref == 'generic/typed-ir-runtime-target' || github.head_ref == 'generic/typed-ir-format-callable-families' || github.head_ref == 'generic/typed-ir-manual-local-body' || github.head_ref == 'generic/typed-ir-nested-record-families' || github.head_ref == 'generic/typed-ir-manual-value-initializer' || github.head_ref == 'generic/typed-ir-staged-interface-families' || github.head_ref == 'generic/typed-ir-manual-unsafe-regions' || github.head_ref == 'generic/typed-ir-external-manual-dependencies' || github.head_ref == 'generic/typed-ir-external-value-capsule') && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch' }}
+    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'generic/typed-ir-foundation' || github.head_ref == 'generic/typed-ir-semantics' || github.head_ref == 'generic/typed-ir-original-tests' || github.head_ref == 'generic/typed-ir-stock-providers' || github.head_ref == 'generic/typed-ir-language-dataflow' || github.head_ref == 'generic/typed-ir-stock-extensions' || github.head_ref == 'generic/typed-ir-language-control' || github.head_ref == 'generic/typed-ir-stock-io-varint' || github.head_ref == 'generic/typed-ir-callable-control' || github.head_ref == 'generic/typed-ir-memory-conversions' || github.head_ref == 'generic/typed-ir-interface-storage-aggregate-fmt' || github.head_ref == 'generic/typed-ir-sequential-atomics' || github.head_ref == 'generic/typed-ir-stock-numerror' || github.head_ref == 'generic/typed-ir-stock-order-startup' || github.head_ref == 'generic/typed-ir-deferred-mutations' || github.head_ref == 'generic/typed-ir-atomic-promoted-methodval' || github.head_ref == 'generic/typed-ir-builtin-tuple' || github.head_ref == 'generic/typed-ir-deferred-native-fmt' || github.head_ref == 'generic/typed-ir-stock-noop-positive-receipt' || github.head_ref == 'generic/typed-ir-native-factory-method-owner' || github.head_ref == 'generic/typed-ir-atomic-constrained-promotion' || github.head_ref == 'generic/typed-ir-rangefunc-return' || github.head_ref == 'generic/typed-ir-rangefunc-defer' || github.head_ref == 'generic/typed-ir-math-bits-len' || github.head_ref == 'generic/typed-ir-stock-push-sequences' || github.head_ref == 'generic/typed-ir-slices-sortfunc' || github.head_ref == 'generic/typed-ir-go-layout' || github.head_ref == 'generic/typed-ir-collect-capacity-blind' || github.head_ref == 'generic/typed-ir-range-result-families' || github.head_ref == 'generic/typed-ir-runtime-target' || github.head_ref == 'generic/typed-ir-format-callable-families' || github.head_ref == 'generic/typed-ir-manual-local-body' || github.head_ref == 'generic/typed-ir-nested-record-families' || github.head_ref == 'generic/typed-ir-manual-value-initializer' || github.head_ref == 'generic/typed-ir-staged-interface-families' || github.head_ref == 'generic/typed-ir-manual-unsafe-regions' || github.head_ref == 'generic/typed-ir-external-manual-dependencies' || github.head_ref == 'generic/typed-ir-external-value-capsule' || github.head_ref == 'generic/typed-ir-manual-external-coexistence') && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -69,7 +71,9 @@ jobs:
             '00b217279a837e8830a47bcbf2697526d193008ce136c9804225689b127a7633' scripts/verify/typed-ir-manual-regions-source.go \
             'ff146e9865355dd86e0c92e8bbbe2319a3cdcbe23cdc9b4321611e09eb5778ef' scripts/verify/prepare-typed-ir-external-fixture.py \
             'b8dd129eac59bfa44d5596d9b99b2bc16cfd951bed6347f2ec874f02b44d6a70' scripts/verify/verify-typed-ir-external.py \
-            '9dd4d3997860002f658751d8274cebca334749f53c7105928374dc43b398f6bf' scripts/verify/verify-typed-ir-external-value.py | sha256sum --strict --check
+            '9dd4d3997860002f658751d8274cebca334749f53c7105928374dc43b398f6bf' scripts/verify/verify-typed-ir-external-value.py \
+            'bf1aa2f71a51d327d64ddec712d1bcaf283f5f07b2b06612710be4c460fd5bac' scripts/verify/verify-typed-ir-manual-external-coexistence.py \
+            '14902a674df50d6acbf98bfdca710a3f2fd1e79952fd68c9dfb88df56539e5b6' scripts/verify/verify-typed-ir-manual-coexistence-join.py | sha256sum --strict --check
           cases="$RUNNER_TEMP/typed-ir-foundation-proof"
           mkdir -p "$cases"
           failed=0
@@ -116,6 +120,27 @@ jobs:
                   --source-pin consumer/value.rs 7ad7a2f7fccfb36f486913defb58f630f1df1ee55ceaf782f8d498cb3b9b86f0
                   --source-pin consumer/external-manual.json ea3ed41fdcca9ff23d56556c8158f40afc542b722d07837d6ed90c70cfa40cfb
                   --source-pin offline-proxy-layout.json 5048a4a3a500e61650a52654f878398eb489d489cc0d7c7005418d5c78a2172a
+                )
+                ;;
+              coexistence)
+                module=example.invalid/extstate
+                layout=a95eb4ee2619708f1d1205ae760ea108ebecb47af2a8988ab9ac4b1c7a083b68
+                mod_sha=20e1919105b21c7fdf4bba18c0587d02e399d26fd2ba5846a36032199411787b
+                sum_sha=b7c522871317f8240b777fd00b68d658cf64e1b07f3774849fa815617962631d
+                verifier=scripts/verify/verify-typed-ir-manual-external-coexistence.py
+                source_pins=(
+                  --source-pin dependency/go.mod 4ee2ae3253ad6d88cde2c83821fa4adcd1569ac242481e7493828456c6093e83
+                  --source-pin dependency/values.go c5d9b78a33d1d6f8250eb612930b02ee1cee725f26f091f6ed1d003c386749ad
+                  --source-pin consumer/go.mod 20e1919105b21c7fdf4bba18c0587d02e399d26fd2ba5846a36032199411787b
+                  --source-pin consumer/go.sum b7c522871317f8240b777fd00b68d658cf64e1b07f3774849fa815617962631d
+                  --source-pin consumer/seed.rs e01bcb1473cfee4d45f10991d961ea2dba703591517c93b862a76b77f8989855
+                  --source-pin consumer/value.rs 7ad7a2f7fccfb36f486913defb58f630f1df1ee55ceaf782f8d498cb3b9b86f0
+                  --source-pin consumer/external-manual.json ea3ed41fdcca9ff23d56556c8158f40afc542b722d07837d6ed90c70cfa40cfb
+                  --source-pin consumer/main.go af11927aa6335326c2762b10866a50cc4f4ce078ace96dd4011b609e39952d52
+                  --source-pin consumer/local_reader.rs 0079ef64c85c6a5a9c69b8bb9186302d66f345d282111f7872a9b5330d805658
+                  --source-pin consumer/local_target.rs 2933ec3d916f30cb49f8291bd9a473618433355e03731e739be3b3a43f7aed3a
+                  --source-pin consumer/manual-adapters.json 35c054cfb5ad4e5705c5930fcfbd0c6ae6d97fa678d4311051c4cd627b9dd928
+                  --source-pin offline-proxy-layout.json a95eb4ee2619708f1d1205ae760ea108ebecb47af2a8988ab9ac4b1c7a083b68
                 )
                 ;;
               *) return 1 ;;
@@ -215,6 +240,10 @@ jobs:
             fi
             if [[ "$#" -eq 1 && "$1" == external-value ]]; then
               if ! run_external_case "$source" "$package" "$cases/$label" value; then failed=1; fi
+              return 0
+            fi
+            if [[ "$#" -eq 1 && "$1" == manual-external-coexistence ]]; then
+              if ! run_external_case "$source" "$package" "$cases/$label" coexistence; then failed=1; fi
               return 0
             fi
             local options=()
@@ -325,6 +354,7 @@ jobs:
           run_case manual-unsafe-regions testdata/typed_ir/manual_unsafe_regions . manual-unsafe-regions manual-adapters.json
           run_case external-manual-dependency testdata/typed_ir/external_dependency_source_fixture . external-manual
           run_case external-value-capsule testdata/typed_ir/external_dependency_value_startup_fixture . external-value
+          run_case manual-external-coexistence testdata/typed_ir/manual_external_value_coexistence_fixture . manual-external-coexistence
           exit "$failed"
       - if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

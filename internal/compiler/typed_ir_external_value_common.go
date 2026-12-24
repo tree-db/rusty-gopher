@@ -4,6 +4,7 @@ import (
     "bytes"
     "encoding/json"
     "fmt"
+    "go/types"
     "path/filepath"
     "reflect"
     "strings"
@@ -53,6 +54,13 @@ type typedIRExternalValueEmission struct {
 // dependency. Multi-local package native init-task interleavings are
 // not inferred from the existing local-only InitPackages order.
 func checkTypedIRExternalValueStartupScope(p *IRProgram,state *typedIRExternalValueStartupProof)error{
+    return checkTypedIRExternalValueStartupSourceScope(p,state,false)
+}
+
+// Only explicit combined intent permits the provisional canonical
+// unsafe pseudo-import before the local manifest has been checked.
+// This source shape is never itself an unsafe import/startup grant.
+func checkTypedIRExternalValueStartupSourceScope(p *IRProgram,state *typedIRExternalValueStartupProof,localV3Pending bool)error{
     if p==nil||state==nil||state.owner==nil||state.owner.Package==nil||state.owner.Package.Type==nil||
         state.plan==nil||p.externalValueStartup!=state||p.externalPlan!=state.plan.base||
         len(p.Packages)!=2||len(p.InitPackages)!=1||p.InitPackages[0]!=1||
@@ -63,9 +71,22 @@ func checkTypedIRExternalValueStartupScope(p *IRProgram,state *typedIRExternalVa
     source:=p.SourcePackage(1)
     dep:=state.owner.Package.Type
     if source==nil||source.Type==nil||source.Type.Name()!="main"||p.packageIDs[source.Type]!=1||
-        p.packageIDs[dep]!=0||p.StockPaths[dep.Path()]||len(dep.Imports())!=0||
-        len(source.Type.Imports())!=1||source.Type.Imports()[0]!=dep{
+        p.packageIDs[dep]!=0||p.StockPaths[dep.Path()]||len(dep.Imports())!=0{
         return fmt.Errorf("first external initialized value capsule requires only its one actual closed source dependency")
+    }
+    if localV3Pending&&p.manualPlan!=nil{return fmt.Errorf("different pending combined source transaction")}
+    mixed:=localV3Pending||p.manualPlan!=nil
+    if p.manualPlan!=nil&&(p.manualPlan.program!=p||len(p.manualPlan.omissions)==0||p.manualManifestPath==""){
+        return fmt.Errorf("combined initialized value capsule requires explicit local v3 source dispositions")
+    }
+    imports:=source.Type.Imports()
+    if !mixed{
+        if len(imports)!=1||imports[0]!=dep{return fmt.Errorf("first external initialized value capsule requires only its one actual closed source dependency")}
+        return nil
+    }
+    if len(imports)!=2||p.packageIDs[types.Unsafe]!=0||!p.StockPaths["unsafe"]||
+        !((imports[0]==dep&&imports[1]==types.Unsafe)||(imports[1]==dep&&imports[0]==types.Unsafe)){
+        return fmt.Errorf("combined initialized value capsule requires only its one actual closed source dependency and canonical unsafe pseudo-import")
     }
     return nil
 }

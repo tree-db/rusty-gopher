@@ -1,0 +1,39 @@
+{
+  "scope": "Source-only ordinary combined local v3 and external state-v2 fixture. Exact immutable authored state dependency reused; separate local consumer and explicit local manual source disposition. No module archive/cache creation or native/Rust run occurred.",
+  "module": "example.invalid/extstate",
+  "version": "v1.0.0",
+  "module_sum": "h1:495GZopKuvYXd5Vj15S0BXHrxjucNL/ZjRxiZxlX7ok=",
+  "go_mod_sum": "h1:uG9XX+QlNmn4mzjTHgLl3eQf6qCciX8/aWyC6/HU/+4=",
+  "zip_prefix": "example.invalid/extstate@v1.0.0/",
+  "zip_entries": [
+    {
+      "input": "dependency/go.mod",
+      "archive": "example.invalid/extstate@v1.0.0/go.mod",
+      "sha256": "4ee2ae3253ad6d88cde2c83821fa4adcd1569ac242481e7493828456c6093e83",
+      "bytes": 43
+    },
+    {
+      "input": "dependency/values.go",
+      "archive": "example.invalid/extstate@v1.0.0/values.go",
+      "sha256": "c5d9b78a33d1d6f8250eb612930b02ee1cee725f26f091f6ed1d003c386749ad",
+      "bytes": 460
+    }
+  ],
+  "file_proxy": {
+    "module_mod_input": "dependency/go.mod",
+    "info": {
+      "Version": "v1.0.0",
+      "Time": "2020-01-01T00:00:00Z"
+    },
+    "versions": [
+      "v1.0.0"
+    ]
+  },
+  "future_scope": "A later explicitly selected combined qualification must provision the exact local-only authored module, preserve both source manifests and source snapshots, verify the real external initial state before the original local initializer function, and prove the ordinary external calls in the actual local initializer row before and after the explicitly manual-owned local initializer, together with the later main call. Separate independent local v3 and external state source/ABI/effect receipts remain mandatory. No original unsupported external Snapshot invocation or omitted local LowByte invocation, no real page or CRC dependency claim.",
+  "predicted_native": {
+    "stdout": "",
+    "stderr": "17 true 34 51 8\n13330 9 22034 9 86 51\n",
+    "exit": 0,
+    "observed": false
+  }
+}
