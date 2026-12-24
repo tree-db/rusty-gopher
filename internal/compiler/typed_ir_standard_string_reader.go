@@ -313,7 +313,11 @@ func(q *typedIRInterfacePlanner) prepareStockIOReaderContract()error{
             []types.Type{types.Typ[types.Int],types.Universe.Lookup("error").Type()}){
         return fmt.Errorf("typed strings.Reader: different actual io.Reader signature")
     }
-    id:=p.SymbolID(obj)
+    // Keep previous routes byte-for-byte. The explicit v3 owner census
+    // distinguishes a physical import from an actual Reader operation.
+    var id IRSymbolID
+    in:=p.dependencyCapsuleInput
+    if in==nil||in.plan==nil||!in.plan.localV3(){id=p.SymbolID(obj)}
     for _,f:=range p.Functions{
         source:=p.SourcePackage(f.Package)
         if source==nil||source.Type==nil{continue}
@@ -355,6 +359,7 @@ func(q *typedIRInterfacePlanner) prepareStockIOReaderContract()error{
                 default:continue
                 }
                 if actual!=nil&&types.Identical(actual,obj.Type()){
+                    if id==0{id=p.SymbolID(obj)}
                     if err=q.recordStandardUse(f.Package,id);err!=nil{return err}
                 }
             }

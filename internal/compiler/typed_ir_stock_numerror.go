@@ -262,6 +262,132 @@ func(o *typedIRNumErrorOwner) sentinelLoad(f *IRFunction,i IRInstr)(string,IRSym
     return variant,symbol,nil
 }
 
+// Source-only ownership is explicit in the v3 capsule. A generated
+// package can retain a physical original import of strconv in bodies
+// that were never selected. Do not manufacture NumError storage or
+// method keys from that import. The unchanged ordinary provider still
+// handles actual supported operation/type demand outside this exact
+// supported-empty source role.
+func(s *preparedTypedIRStock) noDemandPrivateNumErrors(stock *types.Package)(bool,error){
+    if s==nil||s.program==nil||s.owner==nil{return false,fmt.Errorf("missing actual strconv source transaction")}
+    p,q:=s.program,s.owner
+    in:=p.dependencyCapsuleInput
+    if in==nil||in.plan==nil||!in.plan.localV3(){return false,nil}
+    plan:=in.plan
+    if stock==nil||stock.Path()!="strconv"||q.program!=p||s.bindings==nil||
+        s.bindings.Program!=p||s.bindings.Graph==nil||p.localSourceDisposition==nil||
+        p.localSourceDisposition!=plan.localDisposition{
+        return false,fmt.Errorf("different actual v3 strconv source transaction")
+    }
+    owner:=plan.owner(stock.Path())
+    if owner==nil||owner.spec==nil||owner.row==nil||owner.Package==nil||owner.Package.Type!=stock{
+        return false,fmt.Errorf("different actual selected v3 strconv owner")
+    }
+    if owner.spec.Provider!="implementation_private"{return false,nil}
+    if owner.spec.Role!="stock_inventory"||!owner.row.Standard||owner.Source!=nil||owner.Export!=stock||
+        len(owner.supported)!=0||!p.StockPaths[stock.Path()]||p.packageIDs[stock]!=0||
+        q.nativeNumError!=nil||len(q.nativeNumErrorMethods)!=0{
+        return false,fmt.Errorf("different explicit supported-empty strconv source/descriptor scope")
+    }
+    if err:=owner.revalidate();err!=nil{return false,err}
+    ownedPackage:=func(pkg *types.Package)bool{return pkg!=nil&&(pkg==stock||pkg.Path()==stock.Path())}
+    ownedObject:=func(obj types.Object)bool{
+        if typedIRImportOnlyAbsent(obj){return false}
+        if ownedPackage(obj.Pkg()){return true}
+        if pn,ok:=obj.(*types.PkgName);ok{return ownedPackage(pn.Imported())}
+        return false
+    }
+    // Read only the actual already-interned carrier registry, not an
+    // opaque resource's private original Go underlying layout. A
+    // independently demanded strconv nominal or callable still refuses.
+    var checkType func(types.Type)bool
+    seen:=map[types.Type]bool{}
+    checkTuple:=func(t *types.Tuple)bool{
+        if t==nil{return false}
+        for j:=0;j<t.Len();j++{v:=t.At(j);if ownedObject(v)||checkType(v.Type()){return true}}
+        return false
+    }
+    checkType=func(t types.Type)bool{
+        if typedIRImportOnlyAbsent(t)||seen[t]{return false};seen[t]=true
+        switch v:=t.(type){
+        case *types.Named:
+            if ownedObject(v.Obj())||ownedObject(v.Origin().Obj()){return true}
+            if args:=v.TypeArgs();args!=nil{for j:=0;j<args.Len();j++{if checkType(args.At(j)){return true}}}
+            // Underlying children are separately interned by IRType.
+            // The exact resource nominal terminal has no such children.
+        case *types.Alias:
+            if ownedObject(v.Obj())||ownedObject(v.Origin().Obj()){return true}
+            if args:=v.TypeArgs();args!=nil{for j:=0;j<args.Len();j++{if checkType(args.At(j)){return true}}}
+            return checkType(v.Rhs())
+        case *types.Pointer:return checkType(v.Elem())
+        case *types.Array:return checkType(v.Elem())
+        case *types.Slice:return checkType(v.Elem())
+        case *types.Chan:return checkType(v.Elem())
+        case *types.Map:return checkType(v.Key())||checkType(v.Elem())
+        case *types.Tuple:return checkTuple(v)
+        case *types.Struct:
+            for j:=0;j<v.NumFields();j++{f:=v.Field(j);if ownedObject(f)||checkType(f.Type()){return true}}
+        case *types.Signature:
+            if r:=v.Recv();r!=nil&&(ownedObject(r)||checkType(r.Type())){return true}
+            return checkTuple(v.Params())||checkTuple(v.Results())
+        case *types.Interface:
+            v.Complete()
+            for j:=0;j<v.NumMethods();j++{m:=v.Method(j);if ownedObject(m)||checkType(m.Type()){return true}}
+            for j:=0;j<v.NumEmbeddeds();j++{if checkType(v.EmbeddedType(j)){return true}}
+        case *types.TypeParam:return ownedObject(v.Obj())||checkType(v.Constraint())
+        case *types.Union:
+            for j:=0;j<v.Len();j++{if checkType(v.Term(j).Type()){return true}}
+        }
+        return false
+    }
+    for _,t:=range p.Types[1:]{
+        if checkType(t.Go){return false,fmt.Errorf("supported-empty strconv has actual retained type metadata demand")}
+    }
+    for _,sym:=range p.Symbols[1:]{
+        if ownedObject(sym.Object){return false,fmt.Errorf("supported-empty strconv has actual retained symbol demand")}
+    }
+    for _,deps:=range q.standardUses{
+        for dep,used:=range deps{if used&&ownedPackage(dep){return false,fmt.Errorf("supported-empty strconv has actual standard operation demand")}}
+    }
+    for _,inst:=range s.bindings.Graph.Instances(){
+        if inst==nil{return false,fmt.Errorf("missing actual selected strconv instance census")}
+        if ownedObject(inst.Origin)||checkType(inst.Signature){return false,fmt.Errorf("supported-empty strconv has actual instance demand")}
+        for _,arg:=range inst.Args{if checkType(arg){return false,fmt.Errorf("supported-empty strconv has actual instance type argument demand")}}
+    }
+    for _,cl:=range s.bindings.Graph.Closures(){
+        if cl==nil{return false,fmt.Errorf("missing actual strconv closure census")}
+        if checkType(cl.Signature){return false,fmt.Errorf("supported-empty strconv has actual closure signature demand")}
+        for _,cap:=range cl.Captures{if ownedObject(cap.Var)||checkType(cap.Type){return false,fmt.Errorf("supported-empty strconv has actual closure capture demand")}}
+    }
+    for _,refs:=range s.bindings.Graph.refs{for _,ref:=range refs{
+        if ownedObject(ref.Origin)||checkType(ref.Signature)||checkType(ref.ReceiverType)||checkType(ref.DeclaredReceiver)||
+            (ref.Selection!=nil&&ownedObject(ref.Selection.Obj())){
+            return false,fmt.Errorf("supported-empty strconv has actual callable demand")
+        }
+    }}
+    for _,d:=range q.dynamic{
+        if d==nil{return false,fmt.Errorf("missing actual strconv dynamic type census")}
+        if checkType(d.Go){return false,fmt.Errorf("supported-empty strconv has actual dynamic type demand")}
+        for _,m:=range d.Methods{
+            if ownedObject(m.Method)||checkType(m.Signature)||checkType(m.Receiver)||
+                (m.Selection!=nil&&ownedObject(m.Selection.Obj())){
+                return false,fmt.Errorf("supported-empty strconv has actual dynamic method demand")
+            }
+        }
+    }
+    for sel:=range q.methodSymbols{
+        if sel==nil{return false,fmt.Errorf("missing actual strconv selected method census")}
+        if ownedObject(sel.Obj())||checkType(sel.Recv())||checkType(sel.Type()){
+            return false,fmt.Errorf("supported-empty strconv has actual selected method demand")
+        }
+    }
+    // The enclosing same-graph source/IR/effect observer transaction
+    // must still exclude every actual member/crossing and grant no
+    // strconv startup or operation. This is only the preparatory
+    // absence of an eager native object and its synthetic metadata.
+    return true,nil
+}
+
 // Prepare on the actual q/instance graph before dynamic method roots.
 // All emitted direct uses and places are checked, including source
 // initializers and closure bodies. No Go unsafe/concurrent/manual route
@@ -283,6 +409,7 @@ func(s *preparedTypedIRStock) prepareNumErrors()(*typedIRNumErrorOwner,error){
     if stock==nil{return nil,nil}
     canonical,err:=q.actualStockPackage("strconv");if err!=nil{return nil,err}
     if canonical!=stock{return nil,fmt.Errorf("different canonical strconv package owner")}
+    private,err:=s.noDemandPrivateNumErrors(stock);if err!=nil{return nil,err};if private{return nil,nil}
     o,err:=checkedTypedIRNumError(q,s.profile,stock);if err!=nil{return nil,err}
     o.source,err=authenticateTypedIRNumErrorSource(s.profile);if err!=nil{return nil,err}
     o.stockTxn=s

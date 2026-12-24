@@ -16,15 +16,16 @@ import (
 )
 
 // Stable actual selected source-graph ID, not IRPackageID for stock,
-// external or implicit native baseline owners. Only true generated local
-// source has a nonzero actual IRPackageID.
+// external, explicit local source-only or implicit native baseline
+// owners. Only true generated local source has a nonzero IRPackageID.
 type typedIRFixedInitOwnerID uint32
 
 type typedIRFixedInitOwner struct {
 	id            typedIRFixedInitOwnerID
 	path          string
 	checker       *types.Package // actual canonical checker object when applicable
-	local         IRPackageID
+	local         IRPackageID // actual generated local package, not physical locality
+	sourceOnly    bool // actual explicit main-module local source-only owner
 	imports       []typedIRFixedInitOwnerID // authenticated direct source graph
 	sourceSHA     string // actual selected source/owner receipt
 	censusSHA     string // complete independently checked ordered effect-unit census
@@ -33,6 +34,7 @@ type typedIRFixedInitOwner struct {
 
 type typedIRFixedInitGraph struct {
 	receiptSHA string
+	localDisposition *typedIRDependencyCapsuleLocalDisposition // actual bound v3 local checker cut
 	main, runtime typedIRFixedInitOwnerID
 	owners []typedIRFixedInitOwner
 }
@@ -122,6 +124,14 @@ func typedIRCheckFixedInitGraph(p *IRProgram, graph *typedIRFixedInitGraph) (*ty
 		p.Entry == 0 || int(p.Entry) >= len(p.Symbols) || len(p.TestRoots) != 0 {
 		return nil, fmt.Errorf("missing actual fixed-profile command/source graph")
 	}
+	d:=graph.localDisposition
+	if d!=p.localSourceDisposition {
+		return nil, fmt.Errorf("different actual fixed initialization local source disposition")
+	}
+	if d!=nil {
+		if err:=d.revalidate();err!=nil{return nil,err}
+		if d.compiler!=p.Compiler{return nil,fmt.Errorf("different actual fixed initialization local checker")}
+	}
 	out := &typedIRFixedInitCheckedGraph{
 		owners: map[typedIRFixedInitOwnerID]*typedIRFixedInitOwner{},
 		transitive: map[typedIRFixedInitOwnerID]map[typedIRFixedInitOwnerID]bool{},
@@ -149,6 +159,19 @@ func typedIRCheckFixedInitGraph(p *IRProgram, graph *typedIRFixedInitGraph) (*ty
 			}
 			local[o.local] = true
 		}
+		if d==nil {
+			if o.sourceOnly{return nil,fmt.Errorf("local source-only initialization owner without actual checked disposition")}
+		} else if _,physicalLocal:=d.roles[o.path];physicalLocal {
+			source:=d.checked(o.path)
+			if source==nil||source.Type!=o.checker||o.sourceOnly!=d.sourceOnly(o.path)||
+				(o.local!=0)!=d.generated(source)||
+				(o.local!=0&&p.SourcePackage(o.local)!=source)||
+				(o.sourceOnly&&o.local!=0) {
+				return nil,fmt.Errorf("different actual checked local initialization source role: %s",o.path)
+			}
+		} else if o.local!=0||o.sourceOnly {
+			return nil,fmt.Errorf("unknown local initialization source owner: %s",o.path)
+		}
 		if _, err := typedIRNativeInitUniqueStrings(o.effectUnits); err != nil {
 			return nil, err
 		}
@@ -158,11 +181,16 @@ func typedIRCheckFixedInitGraph(p *IRProgram, graph *typedIRFixedInitGraph) (*ty
 	if len(local) != len(p.Packages)-1 {
 		return nil, fmt.Errorf("incomplete actual local source owner census")
 	}
-	// An ordinary local source checker has the actual direct import
-	// objects. Do not use transitive imports of independent export
-	// packages for this check, and keep their source evidence separate.
+	if d!=nil {
+		for path:=range d.roles {
+			if !paths[path]{return nil,fmt.Errorf("missing actual selected local initialization source owner: %s",path)}
+		}
+	}
+	// Both generated and explicit source-only ordinary local checkers
+	// have the actual direct import objects. Do not use independent
+	// export package imports or infer source absence from a zero IR ID.
 	for _, o := range out.owners {
-		if o.local == 0 {
+		if o.local == 0 && !o.sourceOnly {
 			continue
 		}
 		actual := o.checker.Imports()
@@ -307,6 +335,12 @@ func typedIRFixedInitNativeTaskGroupSHA(o *typedIRFixedInitOwner, task *typedIRN
 		!typedIRManualCanonicalDigest(nativeReceiptSHA) || !typedIRManualCanonicalDigest(binarySHA) {
 		return "", fmt.Errorf("missing actual nonlocal native omission group owner")
 	}
+	// An explicit local source-only owner has no generated IR ID, but
+	// must retain its actual canonical checker identity. The complete
+	// selected role is revalidated in the graph before projection.
+	if o.sourceOnly&&(o.checker==nil||o.checker.Path()!=o.path) {
+		return "",fmt.Errorf("missing actual local source-only native omission group owner")
+	}
 	raw, err := json.Marshal(struct {
 		Domain, Path, SourceSHA, NativeReceiptSHA, BinarySHA string
 		Task *typedIRNativeELFTask
@@ -409,6 +443,7 @@ func typedIRPlanFixedLinkedInit(p *IRProgram, graph *typedIRFixedInitGraph,
 					// group can account for an omitted owner invocation.
 					digest, err := typedIRFixedInitNativeTaskGroupSHA(o, e.task, nativeReceiptSHA, actualBinarySHA)
 					if err != nil || u.nativeTaskGroupSHA != digest || u.id != "native-linked-task-group:"+digest {
+						if o.sourceOnly{return nil,fmt.Errorf("unrepresented task is not an actual linked local source-only omission group")}
 						return nil, fmt.Errorf("unrepresented task is not an actual linked nonlocal omission group")
 					}
 					nativeOmissionGroups++

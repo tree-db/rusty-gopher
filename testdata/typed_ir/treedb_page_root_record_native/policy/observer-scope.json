@@ -1,0 +1,230 @@
+{
+  "schema": "treedb-root-record-v3-reviewed-provider-observer-policy/v1",
+  "scope": "Conditional independently reviewed provider observation ceiling for the fixed actual root-record reader. Exact compiler pre-emission census must STOP. No emission or provider admission from these rows alone.",
+  "actual871_source_sha256": "7f9e5da0380be010d7a76382c59a1ff4b968a9c6b9ad63d9fb4191ef7b1cd8d8",
+  "actual871_binary_sha256": "a4fb66834613e3075dbff3cd3a7ea4066c81b92906967003b71605f550e01fc7",
+  "preflight_manifest_sha256": "24a236947682f8ebd9d74e459add9201a287d502370933f97193ed18aaad8d90",
+  "max_roles": 24,
+  "roles": [
+    {
+      "role": "capsule.crc",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "github.com/tree-db/go-crc32-asm",
+        "hash/crc32"
+      ],
+      "reason": "Actual D/E canonical checked same-reader CRC external/source/stock owner alias+stable root/call ABI and actual selected source effects. Portable native implementation only; no extra CPU/provider observer. Exact provider/source operation and scalar root startup scope excludes hidden original local error-global observation or mutation."
+    },
+    {
+      "role": "capsule.endian",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "encoding/binary"
+      ],
+      "reason": "Actual checked canonical stateless LittleEndian root and exact original source plus sampled read and Put16/64 visible write operation receipts. No other endian/varint/native ABI."
+    },
+    {
+      "role": "capsule.resource",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "errors",
+        "treedb.dev/internal/pager"
+      ],
+      "reason": "Actual canonical local checked source-only nominal Pager owner, exact five original operation origins and direct pointer-only retained use receipt, exact two shared original immutable error roots with actual native static data and represented static action. Only declared resource operations; no private layout, implicit state, other local native source, or general resource API grant."
+    },
+    {
+      "role": "capsule.text_errors",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "errors"
+      ],
+      "reason": "Actual D same checked canonical New operations, actual original generated InitOrder and ordinary retained New sites; original immutable initialized error loads separately revalidated. No errors.Is or private singleton grant."
+    },
+    {
+      "role": "capsule.values",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "bytes",
+        "crypto/sha256",
+        "errors",
+        "fmt"
+      ],
+      "reason": "Actual D exact selected canonical Equal, Errorf single-wrap and one-shot SHA Sum256, explicit New-only error scope, actual physical IR sites/source proof. No retained Is, arbitrary wrapping, or unreviewed provider."
+    },
+    {
+      "role": "interface",
+      "required": true,
+      "match": "subset_equal_stock_interface",
+      "observed_packages": [
+        "bytes",
+        "crypto/sha256",
+        "encoding/binary",
+        "errors",
+        "fmt",
+        "runtime"
+      ],
+      "reason": "Actual same final q.standardUses canonical selected direct native operation ledger only; require identical actual subset for stock and interface. Only exact selected source providers, no unsupported owner observation."
+    },
+    {
+      "role": "interface.fmt",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "errors",
+        "fmt"
+      ],
+      "reason": "Actual interface formatting proof exists only for single-wrap Errorf and actual checked native error operand family; exact sites, no nested deferred format or arbitrary dynamic Stringer."
+    },
+    {
+      "role": "manual.body.1",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Exact reviewed DecodeHeader readonly visible-byte typed implementation, only super ABI and owned fieldwise Rust little-endian values; no external dependency access. Explicitly reviewed exact hand source neither observes nor mutates any original local error global."
+    },
+    {
+      "role": "manual.init.1",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Exact reviewed original nativeLittleEndian hand value, only target_endian cfg and typed result carrier; no external dependency state. Exact reviewed hand source neither observes nor mutates any original local error global."
+    },
+    {
+      "role": "manual.plan",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Exact local source-checked Page adapter manifest (one retained readonly DecodeHeader body, one original bool initializer and four explicit actual no-live raw unsafe omissions). Exact original hand source has no hidden error-global observer or mutation."
+    },
+    {
+      "role": "stock",
+      "required": true,
+      "match": "subset_equal_stock_interface",
+      "observed_packages": [
+        "bytes",
+        "crypto/sha256",
+        "encoding/binary",
+        "errors",
+        "fmt",
+        "runtime"
+      ],
+      "reason": "Actual same final q.standardUses canonical selected direct native operation ledger only; require identical actual subset for stock and interface. No unsupported owner observation, object/operation source proofs remain separately required."
+    },
+    {
+      "role": "stock.atomics",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual inert canonical directly imported sync/atomic stock owner and exact original checked Int64/Bool nominal metadata descriptors, with no source operation proof and no actual operation owners or uses. This does not admit any atomic API, private source implementation or runtime observer."
+    },
+    {
+      "role": "stock.bits",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual inert canonical directly imported math/bits stock owner and independently authenticated physical source profile, with no actual operation owners. Source metadata custody is not a bits API, implementation or runtime observer grant."
+    },
+    {
+      "role": "stock.bytesProvider",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "bytes"
+      ],
+      "reason": "Actual selected canonical direct Equal on two sampled visible slices with physical original source/comparator profile; exact complete retained call sites independently checked, no other bytes operation/owner/startup."
+    },
+    {
+      "role": "stock.endianUsed",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "encoding/binary"
+      ],
+      "reason": "Actual final sampled selected LittleEndian readonly and visible bounded write source/operation receipt. No other endian root or native varint/encode provider."
+    },
+    {
+      "role": "stock.errorWrapping",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "errors",
+        "fmt"
+      ],
+      "reason": "Actual existing native single wrapped Errorf and canonical native error method, no Is or arbitrary multi-unwrap/format/provider admission."
+    },
+    {
+      "role": "stock.iterStartup",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "iter"
+      ],
+      "reason": "Actual selected same q original private allocation startup, actual native linked iter task, no public coroutine call."
+    },
+    {
+      "role": "stock.noopStartup",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual required allocated-empty cmp-only source descriptor, same p/q/profile, no nodes/edges and no old startup emission in fixed projection."
+    },
+    {
+      "role": "stock.order",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual required allocated-empty order plan, same p/q/bindings/profile, no canonical stock/inventory or calls/usedBy."
+    },
+    {
+      "role": "stock.pushIter",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual required allocated-empty push iterator provider; same s, no sites/source/iter owner."
+    },
+    {
+      "role": "stock.runtimeTarget",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "runtime"
+      ],
+      "reason": "Actual same checked canonical runtime.GOARCH target constant receipt, no other runtime observer."
+    },
+    {
+      "role": "stock.slices",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual allocated-empty slices equality plan; same p, no calls/usedBy/operation sites."
+    },
+    {
+      "role": "stock.sorts",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual required allocated-empty sort provider; same s, no source owner/inventory/spec/calls/usedBy."
+    },
+    {
+      "role": "stock.varints",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual direct original page binary source import prepares canonical stock owner only; no varint source profile or call owners."
+    }
+  ],
+  "forbidden_roles": [
+    "stock.ioStartup",
+    "stock.randUsed",
+    "interface.nativeStringReader",
+    "interface.nativeNumError",
+    "manual.body.2",
+    "external.provider"
+  ],
+  "contract": "Exact measured role set equals every listed required role. Each exact mode observed_packages equals reviewed sorted list; stock/interface subset modes equal the same actual sorted subset of six canonical paths. No duplicate, unknown, or omitted role. Actual source/IR/provider/opaque resource/immutable singleton/startup effect proof required. The final observer manifest uses only actual measured roles and lists with their corresponding reviewed reasons."
+}

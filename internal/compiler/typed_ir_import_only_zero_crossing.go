@@ -17,6 +17,7 @@ import (
     "go/types"
     "reflect"
     "sort"
+    "strconv"
     "strings"
 )
 
@@ -69,6 +70,7 @@ type typedIRImportOnlyScopeEvidence struct {
 
 type typedIRImportOnlyCounts struct {
     packages,files,sourceRegions,instances,closures,refs,types,symbols,functions,instructions,dynamicMethods,providerOwners int
+    inactiveTypeMetadata int
 }
 
 type typedIRImportOnlyZeroCrossingReceipt struct {
@@ -213,6 +215,152 @@ type typedIRImportOnlyScan struct {
     // import-only rejection exactly.
     supported func(types.Object) error
     counts typedIRImportOnlyCounts
+    // Exact checked opaque nominal identity; the actual demand type
+    // registry has a terminal row, never recursively interned private
+    // implementation layout. All other active types remain scanned.
+    opaqueNamed *types.Named
+    opaqueType IRTypeID
+    typeMetadata map[*ast.TypeSpec]bool // current exact physical TypeSpec -> actual retained
+    inactiveTypeMetadataSHA string
+}
+
+func(c *typedIRImportOnlyScan) prepareOpaqueResource()error{
+    p:=c.p
+    if p==nil{return fmt.Errorf("missing actual import-only observer program")}
+    r:=p.manualResourcePlan
+    if r==nil{
+        if p.localSourceDisposition!=nil{return fmt.Errorf("missing actual opaque local resource observer proof")}
+        return nil
+    }
+    if p.dependencyCapsuleInput==nil||p.dependencyCapsuleInput.plan==nil||!p.dependencyCapsuleInput.plan.localV3()||
+        r.program!=p||r.input!=p.dependencyCapsuleInput||r.local!=p.localSourceDisposition||
+        r.owner==nil||r.source==nil||r.source.named==nil||r.use==nil||r.use.namedType==0||
+        int(r.use.namedType)>=len(p.Types)||r.owner.Package==nil||
+        r.owner.Package.Type!=r.source.named.Obj().Pkg(){
+        return fmt.Errorf("different actual checked opaque resource observer transaction")
+    }
+    if err:=r.revalidateInputs();err!=nil{return err}
+    if err:=r.use.revalidate();err!=nil{return err}
+    if err:=r.use.interfaceScope(c.q);err!=nil{return err}
+    n:=p.Types[r.use.namedType]
+    if n.ID!=r.use.namedType||n.Go!=r.source.named||n.Kind!=IRTypeNamed||
+        n.Underlying!=0||n.Elem!=0||n.Key!=0||n.Len!=0||n.Basic!=0||n.Receiver!=0||
+        n.RangeSource!=0||n.RangeKey!=0||n.RangeValue!=0||n.Variadic||
+        len(n.Fields)!=0||len(n.Params)!=0||len(n.Results)!=0{
+        return fmt.Errorf("different actual checked opaque resource terminal nominal IR identity")
+    }
+    // The original Go source/checker type remains complete; only the
+    // canonical demand registry terminal lacks a private layout.
+    // There is no inactive private registry exemption for any other
+    // actual retained type or a stock atomic implementation member.
+    c.opaqueNamed=r.source.named;c.opaqueType=n.ID
+    return nil
+}
+
+// The demand registry has been rebuilt from the generated global
+// roster and concrete actual reached functions. Original checked dead
+// TypeSpecs do not thereby become Rust types or implementation imports.
+// For v3 only, classify their physical source as inactive declaration
+// metadata using exact rebuilt registry objects plus retained original
+// AST Uses and recursive active TypeSpec references. All initializers,
+// global/constant declarations, original reached bodies and active
+// type declarations remain separately and completely scanned.
+func(c *typedIRImportOnlyScan) prepareTypeMetadata()error{
+    p:=c.p
+    if p.dependencyCapsuleInput==nil||p.dependencyCapsuleInput.plan==nil||!p.dependencyCapsuleInput.plan.localV3(){return nil}
+    d:=p.localSourceDisposition
+    if d==nil||d!=p.dependencyCapsuleInput.plan.localDisposition{return fmt.Errorf("missing actual checked local type metadata transaction")}
+    type sourceType struct{pkg *Package;spec *ast.TypeSpec;obj *types.TypeName;span IRSpan}
+    ordered:=[]sourceType{}
+    byObject:=map[*types.TypeName]int{}
+    c.typeMetadata=map[*ast.TypeSpec]bool{}
+    for _,row:=range p.Packages[1:]{
+        pkg:=row.Source
+        if pkg==nil||pkg.Type==nil||pkg.Info==nil||!d.generated(pkg)||d.checked(row.Path)!=pkg{return fmt.Errorf("different actual selected generated type metadata owner")}
+        for _,fid:=range row.Files{
+            if fid==0||int(fid)>=len(p.Files)||p.Files[fid].Package!=row.ID||p.Files[fid].AST==nil{return fmt.Errorf("different actual selected generated type metadata file")}
+            file:=p.Files[fid]
+            for _,decl:=range file.AST.Decls{
+                gd,ok:=decl.(*ast.GenDecl);if !ok||gd.Tok!=token.TYPE{continue}
+                for _,spec:=range gd.Specs{
+                    ts,ok:=spec.(*ast.TypeSpec);if !ok||ts.Name==nil||ts.Type==nil{return fmt.Errorf("different actual checked original TypeSpec")}
+                    obj,_:=pkg.Info.Defs[ts.Name].(*types.TypeName)
+                    span:=p.SpanNode(ts)
+                    if obj==nil||obj.Pkg()!=pkg.Type||obj.Parent()!=pkg.Type.Scope()||
+                        pkg.Type.Scope().Lookup(obj.Name())!=obj||typedIRImportOnlyAbsent(obj.Type())||
+                        span.File!=fid||span.Start<0||span.End<=span.Start||span.End>len(file.Source){
+                        return fmt.Errorf("different actual checked physical TypeSpec identity")
+                    }
+                    if _,seen:=byObject[obj];seen{return fmt.Errorf("duplicate actual checked TypeSpec identity")}
+                    byObject[obj]=len(ordered);ordered=append(ordered,sourceType{pkg,ts,obj,span})
+                    c.typeMetadata[ts]=false
+                }
+            }
+        }
+    }
+    active:=map[*types.TypeName]bool{}
+    queue:=[]int{}
+    mark:=func(obj *types.TypeName){
+        if j,ok:=byObject[obj];ok&&!active[obj]{active[obj]=true;queue=append(queue,j)}
+    }
+    markType:=func(t types.Type){
+        switch v:=t.(type){
+        case *types.Named:mark(v.Obj());mark(v.Origin().Obj())
+        case *types.Alias:mark(v.Obj());mark(v.Origin().Obj())
+        }
+    }
+    // The exact opaque resource terminal does not intern its private
+    // layout. Every actual rebuilt registry type is a metadata root.
+    for _,row:=range p.Types[1:]{markType(row.Go)}
+    for _,row:=range p.Symbols[1:]{if obj,ok:=row.Object.(*types.TypeName);ok{mark(obj)}}
+    refs:=func(pkg *Package,n ast.Node)error{
+        if pkg==nil||pkg.Info==nil||n==nil{return fmt.Errorf("missing actual retained type metadata root")}
+        ast.Inspect(n,func(node ast.Node)bool{
+            if id,ok:=node.(*ast.Ident);ok{if tn,ok:=pkg.Info.Uses[id].(*types.TypeName);ok{mark(tn)}}
+            return true
+        })
+        return nil
+    }
+    for _,row:=range p.Packages[1:]{
+        pkg:=row.Source
+        for _,fid:=range row.Files{
+            for _,decl:=range p.Files[fid].AST.Decls{
+                if gd,ok:=decl.(*ast.GenDecl);ok&&(gd.Tok==token.CONST||gd.Tok==token.VAR){
+                    if err:=refs(pkg,gd);err!=nil{return err}
+                }
+            }
+        }
+        for _,init:=range pkg.Info.InitOrder{
+            if init==nil{return fmt.Errorf("missing actual original type metadata initializer root")}
+            if err:=refs(pkg,init.Rhs);err!=nil{return err}
+        }
+    }
+    for _,inst:=range c.b.Graph.instances{
+        if inst==nil{return fmt.Errorf("missing actual type metadata instance")}
+        if inst.External||inst.InitOwner{continue}
+        if inst.Decl==nil{return fmt.Errorf("missing actual retained type metadata declaration")}
+        if err:=refs(inst.Package,inst.Decl);err!=nil{return err}
+    }
+    for _,cl:=range c.b.Graph.closures{
+        if cl==nil||(cl.Literal==nil)==(cl.Range==nil){return fmt.Errorf("missing actual type metadata closure")}
+        var node ast.Node=cl.Literal;if cl.Range!=nil{node=cl.Range}
+        if err:=refs(cl.Package,node);err!=nil{return err}
+    }
+    for j:=0;j<len(queue);j++{
+        row:=ordered[queue[j]]
+        if err:=refs(row.pkg,row.spec);err!=nil{return err}
+        c.typeMetadata[row.spec]=true
+    }
+    parts:=[]string{"actual inactive checked original v3 type declaration metadata only"}
+    for _,row:=range ordered{
+        if active[row.obj]{if !c.typeMetadata[row.spec]{return fmt.Errorf("unclosed actual retained TypeSpec")};continue}
+        if c.typeMetadata[row.spec]{return fmt.Errorf("different actual TypeSpec metadata classification")}
+        file:=p.Files[row.span.File]
+        parts=append(parts,row.pkg.Type.Path(),file.Path,row.obj.Name(),strconv.Itoa(row.span.Start),strconv.Itoa(row.span.End),
+            typedIRManualDigest(file.Source[row.span.Start:row.span.End]))
+    }
+    c.inactiveTypeMetadataSHA=typedIRDependencyCapsuleDigest(parts...)
+    return nil
 }
 
 func(c *typedIRImportOnlyScan) packageUse(p *types.Package) error {
@@ -264,6 +412,11 @@ func(c *typedIRImportOnlyScan) goType(t types.Type) error {
         if c.supported!=nil&&x.Obj().Pkg()==c.dep{if err:=c.supported(x.Obj());err!=nil{return err}}
         if err:=list(x.TypeArgs());err!=nil{return err}
         if err:=params(x.TypeParams());err!=nil{return err}
+        // The exact independently checked opaque nominal carrier
+        // records its real owner/member above. Its private layout is
+        // not a crossing; E separately proves every retained pointer
+        // use and rejects whole-value/field/boxed/escaping access.
+        if x==c.opaqueNamed{return nil}
         // Actual reached method declarations, selections and dynamic
         // method obligations are scanned separately. Do not expand an
         // arbitrary unused generic method set into infinitely many
@@ -349,6 +502,8 @@ func(c *typedIRImportOnlyScan) source(pkg *Package,root ast.Node) error {
 
 func(c *typedIRImportOnlyScan) sourceAndGraph() error {
     p,g:=c.p,c.b.Graph
+    if err:=c.prepareOpaqueResource();err!=nil{return err}
+    if err:=c.prepareTypeMetadata();err!=nil{return err}
     if g.expanded!=len(g.instances)||len(g.order)!=len(p.Packages)-1||len(g.packages)!=len(g.order)||
         g.packages[c.dep]!=nil||p.packageIDs[c.dep]!=0{
         return fmt.Errorf("actual outer instance graph not saturated or wrong dependency owner")
@@ -375,7 +530,13 @@ func(c *typedIRImportOnlyScan) sourceAndGraph() error {
             // too; no source omission authority is inferred here.
             for _,d:=range file.AST.Decls{
                 if gd,ok:=d.(*ast.GenDecl);ok&&gd.Tok!=token.IMPORT{
-                    if err:=c.source(pkg,gd);err!=nil{return err}
+                    if gd.Tok==token.TYPE&&c.typeMetadata!=nil{
+                        for _,raw:=range gd.Specs{
+                            spec,ok:=raw.(*ast.TypeSpec);if !ok{return fmt.Errorf("different actual checked type metadata declaration")}
+                            retained,found:=c.typeMetadata[spec];if !found{return fmt.Errorf("unclassified actual checked type metadata source")}
+                            if retained{if err:=c.source(pkg,spec);err!=nil{return err}}else{c.counts.inactiveTypeMetadata++}
+                        }
+                    }else if err:=c.source(pkg,gd);err!=nil{return err}
                 }
                 if fn,ok:=d.(*ast.FuncDecl);ok&&fn.Recv==nil&&fn.Name!=nil&&fn.Name.Name=="init"{
                     if err:=c.source(pkg,fn);err!=nil{return err}
@@ -492,6 +653,7 @@ func(c *typedIRImportOnlyScan) ir() error {
     for j,row:=range p.Types[1:]{
         if row.ID!=IRTypeID(j+1){return fmt.Errorf("noncanonical actual IR type inventory")}
         if err:=c.goType(row.Go);err!=nil{return err}
+        if row.ID==c.opaqueType{continue}
         for _,field:=range row.Fields{if err:=c.object(field.Go);err!=nil{return err}}
     }
     for j:=range p.Symbols[1:]{c.counts.symbols++;if err:=c.symbol(IRSymbolID(j+1));err!=nil{return err}}
