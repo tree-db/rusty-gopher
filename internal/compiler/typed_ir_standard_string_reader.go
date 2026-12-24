@@ -202,7 +202,7 @@ func(q *typedIRInterfacePlanner) recordStringReaderUse(f *IRFunction,o *typedIRS
 
 func(q *typedIRInterfacePlanner) prepareNativeStringReader()error{
     p:=q.program
-    if !p.StockPaths["strings"]{return nil}
+    if !p.StockPaths["strings"]{return q.prepareStockIOReaderContract()}
     for _,f:=range p.Functions{
         for _,b:=range f.Blocks{
             for _,i:=range b.Instrs{
@@ -233,17 +233,66 @@ func(q *typedIRInterfacePlanner) prepareNativeStringReader()error{
             }
         }
     }
-    if q.nativeStringReader!=nil{return q.prepareStringReaderIOContract()}
+    // A real boxed outer record can acquire a demanded native method
+    // solely through an embedded Reader; reserve that actual provider
+    // before the stock IO startup inventory, not later during binding.
+    if err:=q.prepareStringReaderDynamicUses();err!=nil{return err}
+    return q.prepareStockIOReaderContract()
+}
+
+// Own only demanded, actual native selections on boxed concrete types.
+// The same selection and receiver proof is reused during the shared
+// dynamic-method root/bind pass. A box in another source package never
+// fabricates a direct import of strings there.
+func(q *typedIRInterfacePlanner) prepareStringReaderDynamicUses()error{
+    p:=q.program
+    byType:=map[IRTypeID]*typedIRStringReaderMethod{}
+    for _,d:=range q.dynamic{
+        if !q.boxed[d.ID]{continue}
+        for _,m:=range d.Methods{
+            if !q.demanded[m.ID]{continue}
+            plan,err:=q.stringReaderMethod(m.Method);if err!=nil{return err}
+            if plan==nil{continue}
+            _,declaring,_,dynamic,err:=typedIRRootForSelection(m.Selection)
+            if err!=nil{return err}
+            if dynamic{return fmt.Errorf("typed strings.Reader: unexpected interface native receiver")}
+            actual,err:=q.stringReaderDynamicMethod(d,m,declaring);if err!=nil{return err}
+            if actual==nil{return fmt.Errorf("typed strings.Reader: missing demanded native selection")}
+            byType[d.ID]=actual
+        }
+    }
+    if len(byType)==0{return nil}
+    for _,f:=range p.Functions{
+        for _,b:=range f.Blocks{
+            for _,i:=range b.Instrs{
+                if i.Op!=IRBox||len(i.Inputs)!=1{continue}
+                input:=i.Inputs[0]
+                if input==0||int(input)>=len(f.Values){return irUnsupported(i.Span,"invalid native Reader box source")}
+                method:=byType[f.Values[input].Type]
+                if method==nil{continue}
+                // This is an actual use of the checked embedded receiver
+                // route, not admission of all structs containing Reader.
+                if err:=q.recordStringReaderUse(f,method.owner,p.SymbolID(method.method));err!=nil{return err}
+            }
+        }
+    }
     return nil
 }
 
-// Exact io.Reader's interface operations are part of the Reader adapter
-// boundary; this grants only an actual directly imported canonical
-// interface type that is used in a checked box or method dispatch.
-// Do not treat all imports of io as initialized by a Reader constructor.
-func(q *typedIRInterfacePlanner) prepareStringReaderIOContract()error{
+// Exact canonical io.Reader type operations need only the common typed
+// interface runtime, even if no native strings.Reader is used. Only an
+// actual directly imported Reader used in a checked box, assertion or
+// selected method may record this semantic startup use; the stock IO
+// inventory and source identity are checked separately by the registry.
+func(q *typedIRInterfacePlanner) prepareStockIOReaderContract()error{
     p:=q.program
     pkg,err:=q.actualStockPackage("io");if err!=nil||pkg==nil{return err}
+    hasDirect:=false
+    for _,source:=range p.Packages[1:]{
+        if source.Source==nil||source.Source.Type==nil{continue}
+        for _,dep:=range source.Source.Type.Imports(){if dep==pkg{hasDirect=true;break}}
+    }
+    if !hasDirect{return nil}
     obj,_:=pkg.Scope().Lookup("Reader").(*types.TypeName)
     if obj==nil||obj.Pkg()!=pkg{return fmt.Errorf("typed strings.Reader: missing actual io.Reader type")}
     set:=types.NewMethodSet(obj.Type())
@@ -268,6 +317,19 @@ func(q *typedIRInterfacePlanner) prepareStringReaderIOContract()error{
                 switch i.Op{
                 case IRBox:
                     if i.Type!=0&&int(i.Type)<len(p.Types){actual=p.Types[i.Type].Go}
+                case IRTypeAssert:
+                    if i.Type==0||int(i.Type)>=len(p.Types)||p.Types[i.Type].Go==nil||!types.Identical(p.Types[i.Type].Go,obj.Type()){continue}
+                    if len(i.Inputs)!=1||(len(i.Results)!=1&&len(i.Results)!=2){return irUnsupported(i.Span,"invalid checked io.Reader assertion")}
+                    src,err:=irInterfaceValueType(p,f,i.Inputs[0]);if err!=nil{return err}
+                    proof,err:=q.Assert(src,obj.Type());if err!=nil{return err}
+                    result,err:=irInterfaceValueType(p,f,i.Results[0]);if err!=nil{return err}
+                    if !proof.InterfaceTarget||!types.Identical(result,obj.Type()){return irUnsupported(i.Span,"different checked io.Reader assertion result")}
+                    if len(i.Results)==2{
+                        okType,err:=irInterfaceValueType(p,f,i.Results[1]);if err!=nil{return err}
+                        basic,_:=okType.Underlying().(*types.Basic)
+                        if basic==nil||basic.Kind()!=types.Bool{return irUnsupported(i.Span,"different checked io.Reader assertion status")}
+                    }
+                    actual=obj.Type()
                 case IRCallInterface,IRMethodRef:
                     if len(i.Inputs)==0||i.Symbol==0||int(i.Symbol)>=len(p.Symbols){continue}
                     selected,_:=p.Symbols[i.Symbol].Object.(*types.Func)
@@ -290,12 +352,37 @@ func(q *typedIRInterfacePlanner) prepareStringReaderIOContract()error{
 // explicit compiler barrier.
 func(q *typedIRInterfacePlanner) stringReaderDynamicMethod(d *typedIRDynamicType,m typedIRMethodBinding,declaring types.Type)(*typedIRStringReaderMethod,error){
     plan,err:=q.stringReaderMethod(m.Method);if err!=nil||plan==nil{return plan,err}
-    if d==nil||m.Selection==nil||len(m.Index)!=1||!types.Identical(d.Go,plan.owner.ptr)||
-        !types.Identical(declaring,plan.owner.ptr)||
-        !types.Identical(m.Signature.Params(),plan.sig.Params())||
-        !types.Identical(m.Signature.Results(),plan.sig.Results())||m.Signature.Variadic(){
+    if d==nil||m.Selection==nil||m.Selection.Kind()!=types.MethodVal||len(m.Index)==0||
+        !types.Identical(d.Go,m.Selection.Recv())||!types.Identical(declaring,plan.owner.ptr)||
+        !types.Identical(m.Signature,plan.sig){
         return nil,fmt.Errorf("typed strings.Reader: unproved native dynamic receiver projection")
     }
+    // Authenticate the actual method set on the boxed outer type, then
+    // the checked promotion route to the real declaring Reader pointer.
+    // The common interfaceReceiver emits that same route and preserves
+    // pointer identity, including embedded value addressability.
+    selected:=types.NewMethodSet(d.Go).Lookup(plan.owner.pkg,plan.method.Name())
+    if selected==nil||len(selected.Index())!=len(m.Index)||len(m.Selection.Index())!=len(m.Index){
+        return nil,fmt.Errorf("typed strings.Reader: different actual native method selection")
+    }
+    fn,_:=selected.Obj().(*types.Func)
+    chosen,_:=m.Selection.Obj().(*types.Func)
+    if fn==nil||chosen==nil||fn.Origin()!=plan.method.Origin()||chosen.Origin()!=plan.method.Origin()||
+        !types.Identical(typedIRSignatureWithoutReceiver(selected.Type()),plan.sig){
+        return nil,fmt.Errorf("typed strings.Reader: different actual native method declaration")
+    }
+    for i,index:=range m.Index{
+        if selected.Index()[i]!=index||m.Selection.Index()[i]!=index{
+            return nil,fmt.Errorf("typed strings.Reader: different actual native receiver path")
+        }
+    }
+    root,receiver,fields,dynamic,err:=typedIRRootForSelection(m.Selection)
+    if err!=nil{return nil,err}
+    if dynamic||root.Func!=plan.method.Origin()||len(root.TypeArgs)!=0||
+        !types.Identical(receiver,plan.owner.ptr)||len(fields)+1!=len(m.Index){
+        return nil,fmt.Errorf("typed strings.Reader: different actual promoted declaring receiver")
+    }
+    for j,index:=range fields{if m.Index[j]!=index{return nil,fmt.Errorf("typed strings.Reader: different checked promotion path")}}
     if err=q.admitStringReader(plan.owner);err!=nil{return nil,err}
     return plan,nil
 }

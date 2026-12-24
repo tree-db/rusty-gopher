@@ -169,7 +169,7 @@ func loadTypedIR(src,selector,tests string)(*IRProgram,error){
 	intBits:=int(sizes.Sizeof(types.Typ[types.Int])*8)
 	if intBits!=32&&intBits!=64{return nil,fmt.Errorf("unsupported Go int width %d",intBits)}
 
-	listArgs:=[]string{"list","-mod=readonly","-deps","-export","-json"}
+	listArgs:=[]string{"list","-mod=readonly","-deps","-export","-compiled","-json"}
 	if tests=="unit"{listArgs=append(listArgs,"-test")}
 	listArgs=append(listArgs,selector)
 	raw,err=typedIRListOutput(root,environment.GOFLAGS,listArgs...)
@@ -180,15 +180,20 @@ func loadTypedIR(src,selector,tests string)(*IRProgram,error){
 	listed:=map[string]bool{}
 	stockPaths:=map[string]bool{}
 	stockMetadata:=map[string]GoPackage{}
+	stockCompiled:=map[string][]string{}
 	var list []GoPackage
 	dec:=json.NewDecoder(bytes.NewReader(raw))
 	for{
-		var q GoPackage
-		if err=dec.Decode(&q);err==io.EOF{break}else if err!=nil{return nil,err}
+		var listedSource typedIRSelectedListPackage
+		if err=dec.Decode(&listedSource);err==io.EOF{break}else if err!=nil{return nil,err}
+		q:=listedSource.GoPackage
 		if q.ImportPath==""||listed[q.ImportPath]{return nil,fmt.Errorf("invalid or duplicate Go package metadata")}
 		listed[q.ImportPath]=true
 		if q.Export!=""{exports[q.ImportPath]=q.Export}
-		if q.Standard&&q.Goroot{stockPaths[q.ImportPath]=true;stockMetadata[q.ImportPath]=q}
+		if q.Standard&&q.Goroot{
+			stockPaths[q.ImportPath]=true;stockMetadata[q.ImportPath]=q
+			stockCompiled[q.ImportPath]=append([]string(nil),listedSource.CompiledGoFiles...)
+		}
 		list=append(list,q)
 	}
 	var selection *typedIRTestSelection
@@ -246,7 +251,8 @@ func loadTypedIR(src,selector,tests string)(*IRProgram,error){
 	p.IntBits=intBits
 	p.StockPaths=stockPaths
 	p.StockProfile=&typedIRStockProfile{GoRoot:environment.GOROOT,GoVersion:environment.GOVERSION,
-		GoOS:environment.GOOS,GoArch:environment.GOARCH,GoFlags:environment.GOFLAGS,packages:stockMetadata}
+		GoOS:environment.GOOS,GoArch:environment.GOARCH,GoFlags:environment.GOFLAGS,
+		packages:stockMetadata,compiledGoFiles:stockCompiled}
 	if selection!=nil{
 		p.TestingGoVersion,p.TestingGoRoot,p.TestingProfile=environment.GOVERSION,environment.GOROOT,testingReceipt
 		testing,err:=l.external.Import("testing");if err!=nil{return nil,err}
