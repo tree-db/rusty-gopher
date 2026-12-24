@@ -95,8 +95,13 @@ actual canonical io interface usage, including an interface assertion
 without a native call. No general stock import or initialization waiver.
 The current sequential-only profile may also use selected canonical stock
 sync/atomic uint64 functions and actual projected Int64/Bool methods through
-the same typed Place storage. These are ordinary single-thread semantic
-operations, not concurrent atomic memory-ordering support or a goroutine
+the same typed Place storage. Covered promoted Int64/Bool method values
+retain the actual checked sampled declaring pointer and checked embedding
+path; the provider does not project the receiver again. The source still
+needs its actual direct stock import; promoted method expressions and
+unproved dynamic or cross-package ownership remain outside this scope.
+These are ordinary single-thread semantic operations, not concurrent
+atomic memory-ordering support or a goroutine
 runtime claim. The selected canonical `strconv.ParseUint` operation and
 `*strconv.NumError` provider preserve the actual typed result/error ABI,
 record field mutations, checked retained Error/Unwrap method values and
