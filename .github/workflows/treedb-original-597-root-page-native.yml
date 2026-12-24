@@ -1,0 +1,142 @@
+name: Original TreeDB native durable candidate root-page oracle
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-original-597-root-page-native.yml'
+      - 'scripts/verify/capture-treedb-root-record-native-baseline.py'
+      - 'scripts/verify/verify-treedb-root-record-native-transcript.py'
+      - 'testdata/typed_ir/treedb_page_root_record_native/readonly/zz_go2rust_root_record_probe.go'
+      - 'testdata/typed_ir/treedb_page_root_record_native/cmd/page_root_record_probe/main.go'
+      - 'scripts/verify/capture-treedb-original-597-native-writer.py'
+      - 'scripts/verify/restore-treedb-original-writer-selection.py'
+      - 'scripts/verify/prepare-treedb-writer-missing-module-cache.py'
+      - 'scripts/verify/capture-treedb-original-writer-selection.py'
+      - 'scripts/verify/capture-treedb-page-native-baseline.py'
+      - 'scripts/verify/capture-treedb-page-library-selection.py'
+      - 'scripts/verify/restore-treedb-page-retained-preseed.py'
+      - 'scripts/verify/prepare-treedb-page-module-cache.py'
+      - 'scripts/verify/verify-treedb-page-meta-native-transcript.py'
+      - 'internal/compiler/typed_ir_native_linked_init_elf.go'
+      - 'testdata/typed_ir/treedb_page_wire_native/native-init-metadata/main.go'
+      - 'scripts/verify/restore-treedb-root-record-rust-source-custody.py'
+      - 'scripts/verify/capsule-native-candidate-inventory/main.go'
+      - 'scripts/verify/capture-treedb-root-page-native-baseline.py'
+      - 'scripts/verify/verify-treedb-root-page-native-transcript.py'
+      - 'testdata/typed_ir/treedb_page_root_page_native/readonly/zz_go2rust_root_page_probe.go'
+      - 'testdata/typed_ir/treedb_page_root_page_native/cmd/page_root_page_probe/main.go'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: treedb-original-597-root-page-native
+  cancel-in-progress: false
+
+jobs:
+  root-page-native:
+    name: Optional / actual frozen TreeDB original candidate root-page oracle
+    if: ${{ github.head_ref == 'generic/treedb-original-597-root-page-native' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Authenticate exact prior custody and new root-page capture helpers
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' '02c04efd98f28af77364cbf524fe9bb7904830524b5156fe9b6c50c334ed55ce' scripts/verify/capture-treedb-root-record-native-baseline.py \
+            'ed92e2956483c12f120a25ca758a56f63cd7a8237bf76ec96d8dbddd00e4ed81' scripts/verify/verify-treedb-root-record-native-transcript.py \
+            'ced0cf869eab135422de3389361f179b4f6e7b865a6c668c16fb5361ab5322c1' testdata/typed_ir/treedb_page_root_record_native/readonly/zz_go2rust_root_record_probe.go \
+            '3527d69f7551dfdaaeaaf5866260f96fa275320863612b30c0c7b3aba69fdf54' testdata/typed_ir/treedb_page_root_record_native/cmd/page_root_record_probe/main.go \
+            'f167a9734e08740cfd5e085e31e225bd5e74bdc76aaff1b284163d2fa15dc627' scripts/verify/capture-treedb-original-597-native-writer.py \
+            'd12784020f74f3c936cb538b7259c63a537ef361eff963f376fee49a199b7fa8' scripts/verify/restore-treedb-original-writer-selection.py \
+            '4eae2ee300a6934f482bae59556eaecde313648c089ebd23c6d7131eb882652b' scripts/verify/prepare-treedb-writer-missing-module-cache.py \
+            'b2a01183c04a3a612079f1866de79d98bd7e1f69293c779c08677c54f9b8fb93' scripts/verify/capture-treedb-original-writer-selection.py \
+            '9055b1fe33318a1a13c77983fb6ba42a3d21cd2f327b66350f5c8b19f436b42b' scripts/verify/capture-treedb-page-native-baseline.py \
+            'f63b574638246bd2bf1286e52b453bbb435e3d27ceb6a12f0a44fff9afe535f5' scripts/verify/capture-treedb-page-library-selection.py \
+            '4f14e94e4b396f34e5561dc83630078577770990c27020bdad26a196eb2fd8f1' scripts/verify/restore-treedb-page-retained-preseed.py \
+            '60d491608e5b058bf3bf0a696e7e2c750cbabee0a6aa5b5c4fae7d41dc83fdab' scripts/verify/prepare-treedb-page-module-cache.py \
+            'd387b504be2be0556408f84f3c0798106cd05233cb42c301b19f39edc862599a' scripts/verify/verify-treedb-page-meta-native-transcript.py \
+            '681b068a5f0b1be0c7ccaaaf4474370010a2b338e61cd26cd50815373e4e4a59' internal/compiler/typed_ir_native_linked_init_elf.go \
+            'a61b78f2816a5e7e01554df47ab2a85a79f26cb7d8ef12a9652d581e5ecd88a4' testdata/typed_ir/treedb_page_wire_native/native-init-metadata/main.go \
+            '93010f77d64e737dc07c3863e9f2cadb8f351f53efeff50ccb9ca3e8901209b0' scripts/verify/restore-treedb-root-record-rust-source-custody.py \
+            'ac1de487bbd9fda2060e925237d28f48f5d8caab4f8e6ef9c4b754f27c8e06d4' scripts/verify/capsule-native-candidate-inventory/main.go \
+            '408d39cc8c036645fdc7e34042fb676b3f6f0e57356627e1479fd1c902fc0653' scripts/verify/capture-treedb-root-page-native-baseline.py \
+            '6750a9175b16c49a2d7d7e01ba82845ae12b64b6cc2b78ba679dff54292426a9' scripts/verify/verify-treedb-root-page-native-transcript.py \
+            '7c1c334b3b639b5fe10fcb335d4d4600f7b43ed3329e28deaf48182a6df52b5b' testdata/typed_ir/treedb_page_root_page_native/readonly/zz_go2rust_root_page_probe.go \
+            'ac00d3a723d522147ce623975431aef33d9f915709d219c6548c96a3d0cc85f2' testdata/typed_ir/treedb_page_root_page_native/cmd/page_root_page_probe/main.go | sha256sum --check --strict
+      - name: Restore only authenticated retained original source and frozen inputs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          fetch_exact() {
+            local id="$1" size="$2" digest="$3" file="$4"
+            test ! -e "$file"
+            test ! -e "$file.partial"
+            curl --fail --silent --show-error --proto '=https' --proto-redir '=https' \
+              --noproxy '*' --location --max-redirs 1 --retry 0 --max-time 180 --max-filesize "$size" \
+              --header "Authorization: Bearer $GH_TOKEN" \
+              --header 'Accept: application/vnd.github+json' \
+              --header 'X-GitHub-Api-Version: 2022-11-28' \
+              --output "$file.partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$id/zip"
+            test "$(wc -c < "$file.partial")" = "$size"
+            printf '%s  %s\n' "$digest" "$file.partial" | sha256sum --check --strict
+            mv -- "$file.partial" "$file"
+          }
+          fetch_exact 17796978066 59461154 'e8b428cf32ee60122f8788e3a48c1d62cbab310b435e9750961a144f4c544134' "$tmp/retained-root-record-native-proof.zip"
+          fetch_exact 17789030735 145068479 'ade0ef622e2746470bc417706f65ed79051207891e533f4a724b21c0e32c0a02' "$tmp/retained-treedb-writer-source-success.zip"
+          fetch_exact 17787352416 329166554 'bfc92bcf04f90637639aca717d5bbc1121219644cffecc9dd60e767fb283ffdb' "$tmp/retained-treedb-original-writer-source-stop.zip"
+          fetch_exact 17777774358 89017249 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$tmp/retained-treedb-page-native-input.zip"
+      - name: Observe the actual four original candidate root-page checks once
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          proof="$tmp/tree-db-root-page-native-proof"
+          python3 -IB scripts/verify/capture-treedb-root-page-native-baseline.py \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" \
+            --native-artifact "$tmp/retained-root-record-native-proof.zip" \
+            --latest-artifact "$tmp/retained-treedb-writer-source-success.zip" \
+            --eight-artifact "$tmp/retained-treedb-original-writer-source-stop.zip" \
+            --preseed-artifact "$tmp/retained-treedb-page-native-input.zip" \
+            --evidence "$proof"
+          test -f "$proof/ROOT-PAGE-NATIVE-BASELINE.json"
+          test ! -e "$proof/STOP.json"
+      - name: Retain new actual source, candidate pages, native and pure metadata evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: treedb-original597-root-page-native-proof
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/tree-db-root-page-native-proof/*.json
+            ${{ runner.temp }}/tree-db-root-page-native-proof/*.stdout
+            ${{ runner.temp }}/tree-db-root-page-native-proof/*.stderr
+            ${{ runner.temp }}/tree-db-root-page-native-proof/frozen-index.db
+            ${{ runner.temp }}/tree-db-root-page-native-proof/candidate-pages/**
+            ${{ runner.temp }}/tree-db-root-page-native-proof/authored-source/**
+            ${{ runner.temp }}/tree-db-root-page-native-proof/reader-proof/**
+            ${{ runner.temp }}/tree-db-root-page-native-proof/native-selected-content/**
+            ${{ runner.temp }}/tree-db-root-page-native-proof/metadata-tool/**
+            ${{ runner.temp }}/tree-db-root-page-native-proof/candidate-tool/**
+            ${{ runner.temp }}/tree-db-root-record-native-proof/LICENSE-TreeDB
+      - name: Preserve only verified exact retained source and prior candidate oracle inputs
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: retained-original597-root-page-source-and-prior-oracle
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/retained-root-record-native-proof.zip
+            ${{ runner.temp }}/retained-treedb-writer-source-success.zip
+            ${{ runner.temp }}/retained-treedb-original-writer-source-stop.zip
+            ${{ runner.temp }}/retained-treedb-page-native-input.zip
