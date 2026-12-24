@@ -91,6 +91,7 @@ type typedIRInterfacePlanner struct {
     nativeNumErrorMethods map[*types.Selection]typedIRNumErrorMethod
     stock *preparedTypedIRStock
     directFamilies *typedIRDirectFamilies
+    familyBindings *typedIRInstanceBindings // same actual lowered graph, optional only for legacy direct proof
     fmtPieces map[typedIRFmtSite][]typedIRFmtPiece
     deferredFmt map[typedIRDeferredFmtSite]*typedIRDeferredFmtReceipt
 }
