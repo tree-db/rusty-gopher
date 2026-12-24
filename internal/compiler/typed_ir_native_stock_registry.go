@@ -67,6 +67,7 @@ type preparedTypedIRStock struct {
     slices *preparedTypedIRSlicesEqual
     endianUsed bool
     randUsed bool
+    atomics *typedIRAtomicUint64Provider
 }
 
 func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(*preparedTypedIRStock,error){
@@ -101,6 +102,7 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
         if err!=nil{return nil,err}
     }
     var err error
+    s.atomics,err=prepareTypedIRAtomicUint64Provider(p,profile);if err!=nil{return nil,err}
     s.bits,err=prepareTypedIRBitsProvider(p,bitsProfile);if err!=nil{return nil,err}
     if directBytes{
         bytesProfile,err=authenticateTypedIRBytesSource(profile);if err!=nil{return nil,err}
@@ -116,6 +118,15 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
     for _,f:=range p.Functions{
         for _,block:=range f.Blocks[1:]{
             for _,i:=range block.Instrs{
+                if s.atomics!=nil&&s.atomics.usedBy[f][i.Symbol]{
+                    obj:=s.atomics.symbol(i.Symbol)
+                    source:=p.SourcePackage(f.Package)
+                    if obj==nil||source==nil||!s.atomics.ownsStandardImport(source.Type,obj.Pkg()){
+                        return nil,irUnsupported(i.Span,"missing prepared canonical sequential atomic import owner")
+                    }
+                    if err=s.checkExternalInstance(i);err!=nil{return nil,err}
+                    if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
+                }
                 endian,err:=typedIREndianPlanSite(p,f,i);if err!=nil{return nil,err}
                 if endian!=nil{
                     s.endianUsed=true
@@ -208,6 +219,9 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
     if e.interfaces==nil||e.interfaces.stock==nil{return "",false,nil}
     s:=e.interfaces.stock
     if !s.matches(e.p,e.interfaces){return "",true,fmt.Errorf("different prepared stock provider graph")}
+    if s.atomics!=nil{
+        if code,handled,err:=s.atomics.instruction(e,i);handled||err!=nil{return code,handled,err}
+    }
     for _,lower:=range []func(IRInstr)(string,bool,error){
         // Native Rand storage guards also run on non-call instructions
         // before generic memory can materialize an opaque private value.
@@ -247,6 +261,9 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         if _,exists:=out[path];exists{return fmt.Errorf("duplicate prepared native module %s",path)}
         fmt.Fprintf(root,"mod %s;\n",module);out[path]=body
         return nil
+    }
+    if s.atomics!=nil{
+        if err:=s.atomics.recheckSource();err!=nil{return err}
     }
     if s.endianUsed{
         if err:=typedIREndianStockProfile(s.profile);err!=nil{return err}

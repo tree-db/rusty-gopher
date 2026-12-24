@@ -93,6 +93,11 @@ The admitted io provider now checks exact selected/compiled pure-stock
 production inventory under the same actual frozen target and records
 actual canonical io interface usage, including an interface assertion
 without a native call. No general stock import or initialization waiver.
+The current sequential-only profile may also use selected canonical stock
+sync/atomic uint64 functions and actual projected Int64/Bool methods through
+the same typed Place storage. These are ordinary single-thread semantic
+operations, not concurrent atomic memory-ordering support or a goroutine
+runtime claim.
 
 The command entry executes checked package initialization order and
 original init functions before main. The first shared memory ABI targets Go linux/amd64. The typed front end
