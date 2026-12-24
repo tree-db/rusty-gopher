@@ -147,6 +147,90 @@ func typedIRListOutput(root,flags string,args ...string)([]byte,error){
 	return typedIRGoCommandOutput(cmd,args[0])
 }
 
+// The external ordinary profile is checked independently of the
+// existing unrestricted-by-this-profile typed IR loader. Cache paths
+// and other effective source-selection settings are retained.
+type typedIRGoEnvironment struct{
+    GOOS,GOARCH,GOFLAGS,GOVERSION,GOROOT,GOPROXY,GONOPROXY,GOSUMDB,GOVCS string
+    GOAMD64,CGO_ENABLED,GOEXPERIMENT,GOENV,GOPATH,GOMODCACHE,GOCACHE,GO111MODULE,GOFIPS140,GOCACHEPROG string
+}
+
+func typedIRFrozenGoCommand(probe *exec.Cmd,env []string,args ...string)*exec.Cmd{
+    cmd:=exec.Command(probe.Path,args...)
+    cmd.Dir=probe.Dir
+    cmd.Env=append([]string(nil),env...)
+    return cmd
+}
+
+// Explicit GOEXPERIMENT="" can fall back to persisted GOENV. Freeze
+// the actual regular local configuration privately (or off if absent),
+// without modifying the original or dropping its other settings. The
+// caller checks effective values again before list uses the same env.
+func typedIRFreezeExternalGoEnvironment(probe *exec.Cmd,actual typedIRGoEnvironment)([]string,string,func()error,error){
+    if probe==nil{return nil,"",nil,fmt.Errorf("missing actual Go environment configuration")}
+    // Go1.26.3 env reports an empty GOENV filename when the process
+    // explicitly sets GOENV=off (cfg.EnvFile returns no filename).
+    requested:=""
+    for _,v:=range probe.Env{if strings.HasPrefix(v,"GOENV="){requested=strings.TrimPrefix(v,"GOENV=")}}
+    disabled:=requested=="off"
+    if disabled!=(actual.GOENV==""){return nil,"",nil,fmt.Errorf("different effective Go environment configuration")}
+    frozenFile:="off"
+    cleanup:=func()error{return nil}
+    if !disabled{
+        if !filepath.IsAbs(actual.GOENV){return nil,"",nil,fmt.Errorf("external manual source requires a canonical Go environment configuration")}
+        info,err:=os.Lstat(actual.GOENV)
+        if err!=nil&&!os.IsNotExist(err){return nil,"",nil,fmt.Errorf("could not inspect effective Go environment configuration")}
+        if err==nil{
+            resolved,err:=filepath.EvalSymlinks(actual.GOENV)
+            if err!=nil||resolved!=actual.GOENV||!info.Mode().IsRegular(){
+                return nil,"",nil,fmt.Errorf("external manual source requires a regular canonical Go environment configuration")
+            }
+            file,err:=os.Open(resolved)
+            if err!=nil{return nil,"",nil,fmt.Errorf("could not read effective Go environment configuration")}
+            opened,statErr:=file.Stat()
+            if statErr!=nil||!opened.Mode().IsRegular()||!os.SameFile(info,opened){
+                file.Close();return nil,"",nil,fmt.Errorf("different effective Go environment configuration")
+            }
+            raw,readErr:=io.ReadAll(file)
+            closedInfo,statErr:=file.Stat()
+            closeErr:=file.Close()
+            if readErr!=nil||statErr!=nil||closeErr!=nil||!os.SameFile(opened,closedInfo)||
+                opened.Size()!=int64(len(raw))||closedInfo.Size()!=opened.Size()||!closedInfo.ModTime().Equal(opened.ModTime()){
+                return nil,"",nil,fmt.Errorf("effective Go environment configuration changed while read")
+            }
+            dir,err:=os.MkdirTemp("","go2rust-external-goenv-")
+            if err!=nil{return nil,"",nil,fmt.Errorf("could not freeze effective Go environment configuration")}
+            cleanup=func()error{return os.RemoveAll(dir)}
+            canonicalDir,err:=filepath.EvalSymlinks(dir)
+            if err!=nil||!filepath.IsAbs(canonicalDir){
+                _=cleanup();return nil,"",nil,fmt.Errorf("could not freeze effective Go environment configuration")
+            }
+            frozenFile=filepath.Join(canonicalDir,"env")
+            if err=os.WriteFile(frozenFile,raw,0600);err!=nil{
+                _=cleanup();return nil,"",nil,fmt.Errorf("could not freeze effective Go environment configuration")
+            }
+            if err=os.Chmod(frozenFile,0600);err!=nil{
+                _=cleanup();return nil,"",nil,fmt.Errorf("could not protect frozen Go environment configuration")
+            }
+        }
+    }
+    overrides:=map[string]string{
+        "GOENV":frozenFile,"GOOS":actual.GOOS,"GOARCH":actual.GOARCH,
+        "GOAMD64":"v1","CGO_ENABLED":"0","GOEXPERIMENT":"","GOFLAGS":"",
+    }
+    var env []string
+    for _,v:=range probe.Env{
+        key,_,_:=strings.Cut(v,"=")
+        if _,ok:=overrides[key];!ok{env=append(env,v)}
+    }
+    // Deterministic order; the cache-only and all other original
+    // subprocess settings remain in the captured environment.
+    for _,key:=range []string{"GOENV","GOOS","GOARCH","GOAMD64","CGO_ENABLED","GOEXPERIMENT","GOFLAGS"}{
+        env=append(env,key+"="+overrides[key])
+    }
+    return env,frozenFile,cleanup,nil
+}
+
 func loadTypedIR(src,selector,tests string)(*IRProgram,error){
 	return loadTypedIRWithExternal(src,selector,tests,"")
 }
@@ -172,9 +256,14 @@ func loadTypedIRWithExternal(src,selector,tests,externalManifest string)(*IRProg
 	}
 	dir,err:=filepath.EvalSymlinks(filepath.Join(root,selector))
 	if err!=nil||!in(root,dir){return nil,fmt.Errorf("selected package directory is outside the module")}
-	raw,err:=typedIRGoOutput(root,"env","-json","GOOS","GOARCH","GOFLAGS","GOVERSION","GOROOT","GOPROXY","GONOPROXY","GOSUMDB","GOVCS")
+	envArgs:=[]string{"env","-json","GOOS","GOARCH","GOFLAGS","GOVERSION","GOROOT","GOPROXY","GONOPROXY","GOSUMDB","GOVCS"}
+	if externalPlan!=nil{
+		envArgs=append(envArgs,"GOAMD64","CGO_ENABLED","GOEXPERIMENT","GOENV","GOPATH","GOMODCACHE","GOCACHE","GO111MODULE","GOFIPS140","GOCACHEPROG")
+	}
+	probe:=typedIRGoCommand(root,envArgs...)
+	raw,err:=typedIRGoCommandOutput(probe,"env")
 	if err!=nil{return nil,err}
-	var environment struct{GOOS,GOARCH,GOFLAGS,GOVERSION,GOROOT,GOPROXY,GONOPROXY,GOSUMDB,GOVCS string}
+	var environment typedIRGoEnvironment
 	if err=json.Unmarshal(raw,&environment);err!=nil{return nil,err}
 	if externalPlan!=nil&&(environment.GOPROXY!="off"||environment.GONOPROXY!="none"||environment.GOSUMDB!="off"||environment.GOVCS!="*:off"){
 		return nil,fmt.Errorf("explicit external manual source requires effective cache-only Go dependency resolution")
@@ -186,8 +275,24 @@ func loadTypedIRWithExternal(src,selector,tests,externalManifest string)(*IRProg
 	if tests=="unit"{testingReceipt,err=typedIRTestingProfile(environment.GOVERSION,environment.GOROOT);if err!=nil{return nil,err}}
 	// The shared memory/runtime ABI is first qualified for this Go target.
 	if environment.GOOS!="linux"||environment.GOARCH!="amd64"{return nil,fmt.Errorf("typed-ir memory ABI currently requires Go linux/amd64")}
-	if externalPlan!=nil&&(environment.GOVERSION!="go1.26.3"||environment.GOFLAGS!=""){
+	if externalPlan!=nil&&(environment.GOVERSION!="go1.26.3"||environment.GOFLAGS!=""||
+		environment.GOAMD64!="v1"||environment.CGO_ENABLED!="0"||environment.GOEXPERIMENT!=""){
 		return nil,fmt.Errorf("explicit external manual source requires the pinned ordinary Go target/profile")
+	}
+	var frozenExternalEnv []string
+	var releaseExternalEnv func()error
+	if externalPlan!=nil{
+		var frozenFile string
+		frozenExternalEnv,frozenFile,releaseExternalEnv,err=typedIRFreezeExternalGoEnvironment(probe,environment)
+		if err!=nil{return nil,err}
+		defer func(){if releaseExternalEnv!=nil{_ = releaseExternalEnv()}}()
+		check,err:=typedIRGoCommandOutput(typedIRFrozenGoCommand(probe,frozenExternalEnv,envArgs...),"env")
+		if err!=nil{return nil,err}
+		var effective typedIRGoEnvironment
+		if err=json.Unmarshal(check,&effective);err!=nil{return nil,err}
+		want:=environment
+		want.GOENV=frozenFile;if frozenFile=="off"{want.GOENV=""}
+		if effective!=want{return nil,fmt.Errorf("effective pinned external Go environment changed before source selection")}
 	}
 	sizes:=types.SizesFor("gc",environment.GOARCH)
 	if sizes==nil{return nil,fmt.Errorf("unknown Go target architecture %s",environment.GOARCH)}
@@ -198,8 +303,14 @@ func loadTypedIRWithExternal(src,selector,tests,externalManifest string)(*IRProg
 	listArgs:=[]string{"list","-mod=readonly","-deps","-export","-compiled","-json"}
 	if tests=="unit"{listArgs=append(listArgs,"-test")}
 	listArgs=append(listArgs,selector)
-	raw,err=typedIRListOutput(root,environment.GOFLAGS,listArgs...)
+	if externalPlan!=nil{
+		raw,err=typedIRGoCommandOutput(typedIRFrozenGoCommand(probe,frozenExternalEnv,listArgs...),"list")
+	}else{raw,err=typedIRListOutput(root,environment.GOFLAGS,listArgs...)}
 	if err!=nil{return nil,err}
+	if releaseExternalEnv!=nil{
+		if err=releaseExternalEnv();err!=nil{return nil,fmt.Errorf("could not remove frozen Go environment configuration")}
+		releaseExternalEnv=nil
+	}
 	c:=&Compiler{root:root,workspaceOff:true,fs:token.NewFileSet(),pkgs:map[string]*Package{},files:map[string][]byte{}}
 	l:=&typedIRLoader{c:c,sizes:sizes,captured:map[*ast.File][]byte{}}
 	exports:=map[string]string{}
