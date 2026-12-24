@@ -1,0 +1,27 @@
+{
+  "schema": "go2rust-manual-adapters/v1",
+  "adapters": [
+    {
+      "package": "example.invalid/manualsamefile",
+      "go_file": "sample.go",
+      "go_sha256": "1683054c8825018ea7d74b3995cfb12bcde106437511959044b64003b3ca3e6e",
+      "function": "FoldVisible",
+      "rust_file": "fold_visible.rs",
+      "rust_sha256": "cb65e1032dd8d6447961da289ce6e38b698f4a4cb2975dba5677c71e26ff8c37",
+      "args": [
+        "readonly_visible_bytes"
+      ]
+    },
+    {
+      "package": "example.invalid/manualsamefile",
+      "go_file": "sample.go",
+      "go_sha256": "1683054c8825018ea7d74b3995cfb12bcde106437511959044b64003b3ca3e6e",
+      "function": "MixWord",
+      "rust_file": "mix_word.rs",
+      "rust_sha256": "f1ff09062255a82d6f16e63ebe941e10626ce89f23d8648fcc6a80314db8c869",
+      "args": [
+        "value"
+      ]
+    }
+  ]
+}

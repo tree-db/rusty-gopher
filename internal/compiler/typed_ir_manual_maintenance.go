@@ -44,6 +44,12 @@ type typedIRManualMaintenanceReport struct {
 	ManualBodies int `json:"manual_bodies"`
 	Promoted []string `json:"explicitly_promoted"`
 	Declarations []typedIRManualMaintenanceRow `json:"declarations"`
+	ManualInitializers int `json:"manual_initializers,omitempty"`
+	MixedInitializerOwners int `json:"mixed_initializer_owners,omitempty"`
+	Initializers []typedIRManualMaintenanceInitializerRow `json:"initializers,omitempty"`
+	Omissions []typedIRManualMaintenanceOmissionRow `json:"omissions,omitempty"`
+	OmissionReceiptSHA256 string `json:"omission_receipt_sha256,omitempty"`
+	DependencyCapsule *typedIRManualMaintenanceCapsuleContext `json:"dependency_capsule,omitempty"`
 }
 type typedIRMaintenanceModuleFile struct {
 	path string
@@ -74,7 +80,7 @@ func typedIRMaintenanceDecode(raw []byte) (*typedIRManualMaintenanceReport,error
 	var r typedIRManualMaintenanceReport
 	d:=json.NewDecoder(bytes.NewReader(raw));d.DisallowUnknownFields()
 	if err:=d.Decode(&r);err!=nil{return nil,err}
-	if r.Schema!="go2rust-manual-maintenance/v1"||r.EntryPackage==""||!typedIRManualCanonicalDigest(r.SourceSHA256)||
+	if (r.Schema!="go2rust-manual-maintenance/v1"&&r.Schema!="go2rust-manual-maintenance/v2")||r.EntryPackage==""||!typedIRManualCanonicalDigest(r.SourceSHA256)||
 		!typedIRManualCanonicalDigest(r.CompilerSHA256)||r.CandidateID!=""||r.CandidateStatus!=""||
 		r.CandidateOriginalRust!=""||r.CandidateOriginalRustSHA256!=""||
 		r.ManualManifestSHA256!=""&&!typedIRManualCanonicalDigest(r.ManualManifestSHA256)||
@@ -104,6 +110,7 @@ func typedIRMaintenanceDecode(raw []byte) (*typedIRManualMaintenanceReport,error
 		}
 	}
 	if manual!=r.ManualBodies{return nil,fmt.Errorf("different previous manual body census")}
+	if err:=typedIRMaintenanceValidateExtendedReport(&r);err!=nil{return nil,err}
 	return &r,nil
 }
 
@@ -255,8 +262,11 @@ func prepareTypedIRManualMaintenance(p *IRProgram,opts typedIRMaintenanceOptions
 			if err!=nil{return nil,fmt.Errorf("stale manual contract %s: signature changed (%s)",previous.ID,err)}
 			if err=typedIRMaintenanceStale(previous.typedIRManualContractRow,now);err!=nil{return nil,err}
 		}
+		if err=t.checkPriorInitializers();err!=nil{return nil,err}
 	}
-	if opts.Candidate!=""&&t.prior==nil{return nil,fmt.Errorf("manual candidate requires a verified previous active generation")}
+	if opts.Candidate!=""&&(t.prior==nil||t.prior.Schema!="go2rust-manual-maintenance/v1"){
+		return nil,fmt.Errorf("manual candidate requires a verified previous active v1 generation")
+	}
 	return t,nil
 }
 
@@ -268,8 +278,8 @@ func(t *typedIRManualMaintenanceTxn) attach()error{
 	p:=t.p
 	if p.manualPlan!=nil{
 		m,err:=typedIRManualDecode(p.manualPlan.manifest);if err!=nil{return err}
-		if m.Schema!="go2rust-manual-adapters/v1"||len(m.Initializers)!=0||len(m.Omissions)!=0{
-			return fmt.Errorf("first maintenance scope supports ordinary manual v1 function bodies only")
+		if t.opts.Candidate!=""&&(m.Schema!="go2rust-manual-adapters/v1"||len(m.Initializers)!=0||len(m.Omissions)!=0){
+			return fmt.Errorf("candidate selection currently supports ordinary manual v1 function bodies only")
 		}
 		t.original=p.manualPlan;t.manifestPath=p.manualManifestPath
 		t.manualSHA=typedIRManualDigest(t.original.manifest)
@@ -280,6 +290,12 @@ func(t *typedIRManualMaintenanceTxn) attach()error{
 			if in(t.out,d.physicalRust)||in(t.out,t.manifestPath)||
 				t.previous!=""&&(in(t.previous,d.physicalRust)||in(t.previous,t.manifestPath)){
 				return fmt.Errorf("user-owned manual input cannot be inside a generated output")
+			}
+		}
+		for _,d:=range t.original.initializers{
+			if in(t.out,d.physicalRust)||in(t.out,t.manifestPath)||
+				t.previous!=""&&(in(t.previous,d.physicalRust)||in(t.previous,t.manifestPath)){
+				return fmt.Errorf("user-owned manual initializer input cannot be inside a generated output")
 			}
 		}
 	}
@@ -389,7 +405,9 @@ func(t *typedIRManualMaintenanceTxn) finish(b *typedIRInstanceBindings)(*typedIR
 	if p.manualPlan!=nil{
 		var receipt typedIRManualAssetReceipt
 		if err:=json.Unmarshal(files["go2rust-manual-adapters.json"],&receipt);err!=nil{return nil,nil,err}
-		if receipt.Schema!="go2rust-manual-adapters/receipt-v1"||receipt.ManifestSHA256!=t.manualSHA||
+		wantSchema:="go2rust-manual-adapters/receipt-v1"
+		if len(p.manualPlan.initializers)!=0{wantSchema="go2rust-manual-adapters/receipt-v2"}
+		if receipt.Schema!=wantSchema||receipt.ManifestSHA256!=t.manualSHA||
 			len(receipt.Adapters)!=len(p.manualPlan.decls){return nil,nil,fmt.Errorf("different actual manual emission receipt")}
 		for _,d:=range p.manualPlan.decls{
 			contract,err:=typedIRManualMaintenanceContract(d);if err!=nil{return nil,nil,err}
@@ -470,6 +488,7 @@ func(t *typedIRManualMaintenanceTxn) finish(b *typedIRInstanceBindings)(*typedIR
 	for _,row:=range rows{r.Declarations=append(r.Declarations,row)}
 	sort.Slice(r.Declarations,func(i,j int)bool{return r.Declarations[i].ID<r.Declarations[j].ID})
 	sort.Strings(r.Promoted)
+	if err:=t.finishExtended(b,r,&extras);err!=nil{return nil,nil,err}
 	if _,exists:=files[typedIRManualMaintenancePath];exists{return nil,nil,fmt.Errorf("duplicate maintenance report")}
 	raw,err:=json.MarshalIndent(r,"","  ");if err!=nil{return nil,nil,err}
 	files[typedIRManualMaintenancePath]=append(raw,'\n')
@@ -488,8 +507,14 @@ func(t *typedIRManualMaintenanceTxn) finish(b *typedIRInstanceBindings)(*typedIR
 
 func typedIRPrintManualMaintenance(r *typedIRManualMaintenanceReport,changes []typedIRProjectChange){
 	if r==nil{return}
-	fmt.Printf("manual-maintenance: %d generated bodies, %d manually owned bodies\n",r.GeneratedBodies,r.ManualBodies)
+	if r.Schema=="go2rust-manual-maintenance/v2"{
+		fmt.Printf("manual-maintenance: %d generated body owners, %d manually owned bodies, %d manually owned initializer values (%d mixed initializer owners)\n",
+			r.GeneratedBodies,r.ManualBodies,r.ManualInitializers,r.MixedInitializerOwners)
+	}else{fmt.Printf("manual-maintenance: %d generated bodies, %d manually owned bodies\n",r.GeneratedBodies,r.ManualBodies)}
 	for _,row:=range r.Declarations{fmt.Printf("  %s %s\n",row.Ownership,row.ID)}
+	for _,row:=range r.Initializers{fmt.Printf("  manual_initializer %s (InitOrder %d)\n",row.ID,row.InitOrdinal)}
+	for _,row:=range r.Omissions{fmt.Printf("  omitted_unreached %s\n",row.ID)}
+	if r.DependencyCapsule!=nil{fmt.Println("  fixed dependency capsule: existing explicit source/effect/provider authority retained")}
 	if r.CandidateID!=""{fmt.Printf("candidate %s: generated by this compiler; not promoted or behavior-qualified\n",r.CandidateID)}
 	for _,id:=range r.Promoted{fmt.Printf("explicit generated ownership: %s (qualification still required)\n",id)}
 	if changes!=nil{
