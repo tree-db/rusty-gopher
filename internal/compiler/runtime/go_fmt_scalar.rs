@@ -20,6 +20,9 @@ pub struct Spec {
     pub precision:Option<usize>,
 }
 impl Spec {
+    pub fn default_value()->Self{Self{verb:b'v',flags:0,width:None,precision:None}}
+    pub fn verbose_fields(self)->bool{self.verb==b'v'&&self.has(PLUS)}
+    pub fn ordinary_aggregate(self)->bool{self.verb==b'v'&&self.flags&!PLUS==0&&self.width.is_none()&&self.precision.is_none()}
     fn has(self,flag:u8)->bool{self.flags&flag!=0}
     fn without(self,flag:u8)->Self{Self{flags:self.flags&!flag,..self}}
 }
@@ -346,7 +349,7 @@ fn render_atom(atom:ScalarAtom,spec:Spec)->Result<Vec<u8>,ScalarFormatFault>{
         ScalarAtom::Float64(v)=>floating(v,64,spec),
     }
 }
-pub fn argument(value:&InterfaceValue,mut spec:Spec,keys:FormatKeys)->Result<Vec<u8>,ScalarFormatFault>{
+pub fn argument(value:&InterfaceValue,spec:Spec,keys:FormatKeys)->Result<Vec<u8>,ScalarFormatFault>{
     // %T is handled before user formatting methods, as in Go. The
     // typed compiler proves that this dynamic type spelling is covered.
     if spec.verb==b'T'{
@@ -356,20 +359,23 @@ pub fn argument(value:&InterfaceValue,mut spec:Spec,keys:FormatKeys)->Result<Vec
     if value.is_nil(){
         return if spec.verb==b'v'{Ok(pad(b"<nil>".to_vec(),spec))}else{Err(ScalarFormatFault::Unsupported)};
     }
-    if spec.verb==b'v'{
-        // +v is the separate struct-field syntax flag; for these
-        // scalar and actual Error/Stringer cases it does not mean a
-        // numeric sign. %#v GoStringer/aggregate semantics are held.
-        if spec.has(SHARP){return Err(ScalarFormatFault::Unsupported);}
-        spec=spec.without(PLUS);
-    }
+    if spec.verb==b'v'&&spec.has(SHARP){return Err(ScalarFormatFault::Unsupported);}
     if value.implements(&[keys.formatter]){return Err(ScalarFormatFault::Unsupported);}
+    let scalar_spec=if spec.verb==b'v'{spec.without(PLUS)}else{spec};
     if matches!(spec.verb,b'v'|b's'|b'q'|b'x'|b'X')&&
         (value.implements(&[keys.error])||value.implements(&[keys.stringer])){
-        return render_text(&value.default_text(keys.error,keys.stringer,keys.formatter)?,spec);
+        return render_text(&value.default_text(keys.error,keys.stringer,keys.formatter)?,scalar_spec);
     }
-    let atom=value.scalar_atom().ok_or(ScalarFormatFault::Unsupported)?;
-    render_atom(atom,spec)
+    if let Some(atom)=value.scalar_atom(){return render_atom(atom,scalar_spec);}
+    if spec.ordinary_aggregate(){if let Some(rendered)=value.aggregate_render(spec){return rendered;}}
+    Err(ScalarFormatFault::Unsupported)
+}
+// An aggregate formatter is generated only from the recursively
+// admitted actual Go element/field types. +v field-name mode propagates
+// through containers but is cleared when rendering an ordinary scalar.
+pub fn aggregate_scalar(value:ScalarAtom,spec:Spec)->Result<Vec<u8>,ScalarFormatFault>{
+    if !spec.ordinary_aggregate(){return Err(ScalarFormatFault::Unsupported);}
+    render_atom(value,spec.without(PLUS))
 }
 pub fn render(args:&[InterfaceValue],pieces:&[Piece],keys:FormatKeys)->Result<Vec<u8>,ScalarFormatFault>{
     let mut out=Vec::new();

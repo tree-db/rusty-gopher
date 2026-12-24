@@ -53,6 +53,7 @@ type typedIRDirectFunctionFamily struct{
     values map[IRValueID]typedIRDirectFamily
     returns []typedIRDirectFamily
     deferSeen bool
+    storage *typedIRDirectStorage
 }
 type typedIRDirectFamilies struct{
     q *typedIRInterfacePlanner
@@ -172,7 +173,10 @@ func prepareTypedIRDirectFamilies(q *typedIRInterfacePlanner)*typedIRDirectFamil
     s:=&typedIRDirectFamilies{q:q,functions:map[*IRFunction]*typedIRDirectFunctionFamily{}}
     if q==nil||q.program==nil{return s}
     for _,f:=range q.program.Functions{
-        if m:=directFamilyFunction(q.program,f);m!=nil{s.functions[f]=m;s.order=append(s.order,m)}
+        if m:=directFamilyFunction(q.program,f);m!=nil{
+            m.storage=newTypedIRDirectStorage(q.program,m)
+            s.functions[f]=m;s.order=append(s.order,m)
+        }
     }
     // Finite monotone fixed point: only the actual IR's concrete types,
     // nil/native/unknown and each function's finite formal ordinals
@@ -256,9 +260,14 @@ func(s *typedIRDirectFamilies) producer(m *typedIRDirectFunctionFamily,i IRInstr
         return out
     case IRLoad:
         if ordinal!=0||len(i.Results)!=1||len(i.Places)!=1{return unknown()}
-        slot,ok:=directFamilySlot(p,m.f,i.Places[0]);if !ok{return unknown()}
+        slot,ok:=directFamilySlot(p,m.f,i.Places[0])
+        if !ok{
+            if m.storage==nil{return unknown()}
+            return m.storage.read(s,i.Places[0],"")
+        }
         variant,_,err:=s.q.standardIOError(slot);if err!=nil{return unknown()}
         if variant!=""{return directFamilyAtom(directFamilyNativeError)}
+        if m.escaped[slot]&&m.storage!=nil{return m.storage.read(s,i.Places[0],"")}
         return s.slot(m,slot,m.lastLoad[id])
     case IRCall:
         // Only the previously admitted stock error constructor supplies
@@ -280,6 +289,7 @@ func(s *typedIRDirectFamilies) step(m *typedIRDirectFunctionFamily)bool{
     for _,bid:=range m.blocks{
         b:=m.f.Blocks[bid]
         for _,i:=range b.Instrs{
+            if m.storage!=nil&&m.storage.step(s,i){changed=true}
             for j,id:=range i.Results{
                 if !directFamilyValueInterface(p,m.f,id){continue}
                 next,c:=directFamilyJoin(m.values[id],s.producer(m,i,j));m.values[id]=next;changed=changed||c

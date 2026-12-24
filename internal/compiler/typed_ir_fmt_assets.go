@@ -37,6 +37,7 @@ func typedIRFmtRuntimeAssets(c *Compiler)([]byte,error){
     sources:=map[string]string{
         "fmt/format.go":"a668c0d6bb23f6ac929b73ef661a65be2225a9f665052a2ce02c4c58339c3335",
         "fmt/print.go":"57250462a0d06d61f124b4530493bcdd150e9de29600bd60347e1c74457ac8a1",
+        "internal/fmtsort/sort.go":"46d972102d8d6900ce8d1eb24be5c8ee92f6a0a8c78aed946292ecb50ff6a81b",
         "internal/strconv/ftoa.go":"2c12d1c3a17b9a978266a7c761862a4be8dd1f2fae14ad5bbdf6ff2dd8f3493d",
         "internal/strconv/ftoadbox.go":"131ede3bec4e39c5737c83fc074401bf22fa4e03b2038c972a039310f1f7dfb3",
         "internal/strconv/math.go":"88db7fb281cdfab21f657eab8b37af131f23d822977c7e71bc753ffc5aec0145",

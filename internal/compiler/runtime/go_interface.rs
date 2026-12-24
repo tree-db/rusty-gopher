@@ -53,6 +53,7 @@ type Equal = Rc<dyn Fn(&dyn Any) -> Result<bool,EqualityFault>>;
 type ValidateKey = Rc<dyn Fn() -> Result<(), EqualityFault>>;
 type DefaultFormat = Rc<dyn Fn() -> Vec<u8>>;
 type ScalarView = Rc<dyn Fn() -> ScalarAtom>;
+type AggregateView = Rc<dyn Fn(crate::go_fmt_scalar::Spec) -> Result<Vec<u8>,crate::go_fmt_scalar::ScalarFormatFault>>;
 
 // Primitive typed data is an optional reusable dynamic observation,
 // independent of Go nominal identity and the actual user method set.
@@ -77,6 +78,7 @@ struct DynamicValue {
     string_kind: bool,
     default_format: Option<DefaultFormat>,
     scalar_view: Option<ScalarView>,
+    aggregate_view: Option<AggregateView>,
 }
 
 #[derive(Clone, Default)]
@@ -167,6 +169,10 @@ impl InterfaceValue {
     pub fn scalar_atom(&self)->Option<ScalarAtom>{
         self.0.as_ref()?.scalar_view.as_ref().map(|view|view())
     }
+    pub fn aggregate_render(&self,spec:crate::go_fmt_scalar::Spec)->Option<Result<Vec<u8>,crate::go_fmt_scalar::ScalarFormatFault>>{
+        if !spec.ordinary_aggregate(){return None;}
+        self.0.as_ref()?.aggregate_view.as_ref().map(|view|view(spec))
+    }
     pub fn is_string_kind(&self) -> bool {
         self.0.as_ref().is_some_and(|v| v.string_kind)
     }
@@ -192,7 +198,11 @@ impl InterfaceValue {
         }
         match &value.default_format {
             Some(render) => Ok(render()),
-            None => Err(FormatFault::Unavailable(value.info.name)),
+            None => match &value.aggregate_view{
+                Some(render)=>render(crate::go_fmt_scalar::Spec::default_value())
+                    .map_err(|_|FormatFault::Unavailable(value.info.name)),
+                None=>Err(FormatFault::Unavailable(value.info.name)),
+            },
         }
     }
 
@@ -243,6 +253,7 @@ pub struct BoxBuilder<T: Clone + 'static> {
     string_kind: bool,
     default_format: Option<DefaultFormat>,
     scalar_view: Option<ScalarView>,
+    aggregate_view: Option<AggregateView>,
 }
 
 impl<T: Clone + 'static> BoxBuilder<T> {
@@ -261,6 +272,7 @@ impl<T: Clone + 'static> BoxBuilder<T> {
             string_kind: false,
             default_format: None,
             scalar_view: None,
+            aggregate_view: None,
         }
     }
 
@@ -317,6 +329,13 @@ impl<T: Clone + 'static> BoxBuilder<T> {
         self
     }
 
+    pub fn aggregate_format(mut self,render:fn(&T,crate::go_fmt_scalar::Spec)->Result<Vec<u8>,crate::go_fmt_scalar::ScalarFormatFault>)->Self{
+        assert!(self.aggregate_view.is_none(),"duplicate typed aggregate observation");
+        let payload=self.payload.clone();
+        self.aggregate_view=Some(Rc::new(move |spec|render(payload.as_ref(),spec)));
+        self
+    }
+
     pub fn finish(self) -> InterfaceValue {
         assert_eq!(
             self.info.comparable, self.equal.is_some(),
@@ -335,6 +354,7 @@ impl<T: Clone + 'static> BoxBuilder<T> {
             string_kind: self.string_kind,
             default_format: self.default_format,
             scalar_view: self.scalar_view,
+            aggregate_view: self.aggregate_view,
         })))
     }
 }
