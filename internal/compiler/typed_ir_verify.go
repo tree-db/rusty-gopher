@@ -173,7 +173,7 @@ func verifyTypedIRFunction(p *IRProgram,f *IRFunction) error {
 	for n:=1;n<len(f.Blocks);n++{
 		b:=f.Blocks[n];if b.ID!=IRBlockID(n){return fail(b.Term.Span,"block identity")}
 		for i,x:=range b.Instrs{
-			if x.Op==IRInvalid||x.Op>IRManualInit{return fail(x.Span,"invalid operation")}
+			if x.Op==IRInvalid||x.Op>IRNativeReceiverGuard{return fail(x.Span,"invalid operation")}
 			if x.Op==IRManualInvoke&&f.ManualAdapter==0{return fail(x.Span,"manual invocation without actual owned local body")}
 			if x.Op==IRManualInit{if _,err:=verifyTypedIRManualInitInstruction(p,f,x);err!=nil{return err}}
 			for _,v:=range x.Results{
@@ -270,6 +270,44 @@ func verifyTypedIRFunction(p *IRProgram,f *IRFunction) error {
 			case IRIsNil:
 				if len(x.Inputs)!=1||len(x.Results)!=1||x.Token!=token.EQL&&x.Token!=token.NEQ{return fail(x.Span,"nil comparison arity/operator")}
 				g:=p.Types[f.Values[x.Results[0]].Type].Go;if g==nil{return fail(x.Span,"nil test result type")};bt,ok:=g.Underlying().(*types.Basic);if !ok||bt.Info()&types.IsBoolean==0{return fail(x.Span,"nil test does not produce bool")}
+			case IRNativeReceiverGuard:
+				// First explicit native receiver formation guard: the actual
+				// opaque canonical *testing.T's promoted Log/Logf selection.
+				// A separate provider proves the same original deferred source
+				// site and exact guard/registration sampling order.
+				if p.TestingPackage==nil||p.TestingType==nil||len(p.TestRoots)==0||
+					!p.StockPaths["testing"]||p.packageIDs[p.TestingPackage]!=0||
+					len(x.Inputs)!=1||len(x.Results)!=0||len(x.Places)!=0||
+					x.Symbol==0||!hasSymbol(x.Symbol)||x.Instance==0||x.Callee!=0||x.Closure!=0||
+					x.Receiver!=IRReceiverPointer||x.DeclaringReceiver!=0||len(x.FieldPath)==0||
+					x.Spread||x.Ellipsis||x.BoundMask!=0||len(x.CompositeKeys)!=0||
+					x.Token!=token.ILLEGAL||x.Constant!=nil||x.Index!=0||
+					!same(x.Type,f.Values[x.Inputs[0]].Type){
+					return fail(x.Span,"invalid native receiver formation guard shape")
+				}
+				receiver:=p.Types[x.Type].Go
+				if receiver==nil||!types.Identical(receiver,types.NewPointer(p.TestingType)){
+					return fail(x.Span,"different actual native receiver formation type")
+				}
+				row:=p.Symbols[x.Symbol]
+				method,_:=row.Object.(*types.Func)
+				if method==nil||method.Pkg()!=p.TestingPackage||method.Origin()!=method||
+					(method.Name()!="Log"&&method.Name()!="Logf")||
+					row.Kind!=IRSymbolFunc||!row.External||p.Function(x.Symbol)!=nil{
+					return fail(x.Span,"different actual native receiver formation method")
+				}
+				chosen:=types.NewMethodSet(receiver).Lookup(p.TestingPackage,method.Name())
+				if chosen==nil||chosen.Kind()!=types.MethodVal||chosen.Obj()!=method||
+					len(chosen.Index())!=len(x.FieldPath)+1{
+					return fail(x.Span,"different actual native receiver formation selection")
+				}
+				for j,field:=range x.FieldPath{
+					if chosen.Index()[j]!=field{return fail(x.Span,"different actual native receiver formation path")}
+				}
+				producer:=defs[x.Inputs[0]]
+				if producer.block!=b.ID||producer.index+1!=index{
+					return fail(x.Span,"native receiver formation guard must immediately follow its sample")
+				}
 			case IRRangeFuncCall:
 				if len(x.Inputs)!=2||len(x.Results)!=0||len(x.Places)!=0||x.Symbol!=0||x.Callee!=0||
 					x.Closure==0||x.Instance==0||x.Instance!=f.Instance{

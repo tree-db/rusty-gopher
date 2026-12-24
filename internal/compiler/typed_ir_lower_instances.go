@@ -250,6 +250,18 @@ func(l *irASTLower) invokeResolved(n *ast.CallExpr,want int,op IROp,ref typedIRC
                 receiverMode=IRReceiverCopy
                 if _,pointer:=receiverType.Underlying().(*types.Pointer);pointer{receiverMode=IRReceiverPointer}
                 fieldPath=append([]int(nil),ref.ReceiverPath...)
+                if op==IRDefer&&len(fieldPath)!=0{
+                    // A deferred canonical opaque promoted method has
+                    // already sampled its original receiver. Formation
+                    // must check the real provider's implicit projection
+                    // before evaluating any call operands; do not defer
+                    // this check into the eventual LIFO invocation.
+                    // This is an explicit provider-owned effect, not a
+                    // private-field projection or a panic/recover grant.
+                    l.emit(n,IRInstr{Op:IRNativeReceiverGuard,Symbol:symbol,Instance:instance,
+                        Inputs:[]IRValueID{receiver},Receiver:receiverMode,
+                        FieldPath:append([]int(nil),fieldPath...),Type:l.typeID(receiverType,n)})
+                }
             }else{callee=l.callableValue(n.Fun,ref)}
         }else{
             // Other bound callable forms retain their ordinary

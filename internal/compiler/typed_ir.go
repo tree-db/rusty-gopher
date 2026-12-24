@@ -162,6 +162,7 @@ const (
 	IRRangeFuncCall // sampled synchronous iterator plus actual synthetic yield body
 	IRManualInvoke // explicit verified local manually owned body; typed sampled inputs/results
 	IRManualInit // explicit verified local value initializer; Index is its manual initializer ID
+	IRNativeReceiverGuard // effect-only checked opaque receiver formation before deferred operands
 )
 type IRReceiverMode uint8
 const (

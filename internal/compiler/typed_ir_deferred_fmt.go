@@ -80,25 +80,27 @@ func(q *typedIRInterfacePlanner) stableDeferredFmtPack(f *IRFunction,i IRInstr,p
     }
     r:=&typedIRDeferredFmtReceipt{q:q,fn:f,format:format,pack:pack,symbol:i.Symbol,instance:i.Instance,
         typ:i.Type,span:i.Span,kind:plan.kind,block:-1,index:-1}
-    at,err:=q.proveStableDeferredFmtOperands(f,i,plan,format,pack,0,r.sameOp)
+    at,err:=q.proveStableDeferredFmtOperands(f,i,plan,format,pack,0,r.sameOp,nil)
     if err!=nil{return nil,err}
     r.block,r.index=at.block,at.index
     if !r.matches(q,f,i){return nil,irUnsupported(i.Span,"different actual deferred fmt source site")}
     return r,nil
 }
 
-type typedIRDeferredFmtPosition struct{block,index int}
+type typedIRDeferredFmtPosition struct{block,index,guardIndex int}
 
 // Prove the actual fresh scalar pack's delayed lifetime only. The
 // caller separately authenticates the original physical IRDefer and
 // canonical provider/instance receipt; this helper grants no operation.
 // A provider with a sampled receiver also proves its unique actual
-// value before the format/argument pack, rather than rereading a cell.
+// value and its exact promoted-method formation guard before the
+// format/argument pack, rather than rereading a cell or checking it
+// after operands have been evaluated.
 func(q *typedIRInterfacePlanner) proveStableDeferredFmtOperands(f *IRFunction,i IRInstr,plan *typedIRStdCallPlan,
-    format,pack,receiver IRValueID,sameOp func(IRInstr)bool)(*typedIRDeferredFmtPosition,error){
+    format,pack,receiver IRValueID,sameOp,receiverGuard func(IRInstr)bool)(*typedIRDeferredFmtPosition,error){
     if q==nil||q.program==nil||f==nil||q.program.Function(f.Symbol)!=f||plan==nil||
         sameOp==nil||!sameOp(i)||pack==0||pack==format||
-        receiver!=0&&(receiver==pack||receiver==format){
+        (receiver!=0)!=(receiverGuard!=nil)||receiver!=0&&(receiver==pack||receiver==format){
         return nil,irUnsupported(i.Span,"unsupported deferred native fmt operand shape")
     }
     p:=q.program
@@ -106,7 +108,8 @@ func(q *typedIRInterfacePlanner) proveStableDeferredFmtOperands(f *IRFunction,i 
     positions:=map[IRValueID]typedIRDeferredFmtPosition{}
     count:=func(v IRValueID){if v!=0{d.uses[v]++}}
     for _,place:=range f.Places{count(place.Base);count(place.Index)}
-    site:=&typedIRDeferredFmtPosition{block:-1,index:-1}
+    site:=&typedIRDeferredFmtPosition{block:-1,index:-1,guardIndex:-1}
+    guardAt:=typedIRDeferredFmtPosition{block:-1,index:-1,guardIndex:-1}
     for bi,block:=range f.Blocks{
         for _,v:=range block.Term.Inputs{count(v)}
         for oi,op:=range block.Instrs{
@@ -116,6 +119,10 @@ func(q *typedIRInterfacePlanner) proveStableDeferredFmtOperands(f *IRFunction,i 
                 if _,exists:=d.defs[v];exists{return nil,fmt.Errorf("nonunique deferred fmt value producer")}
                 d.defs[v]=op
                 positions[v]=typedIRDeferredFmtPosition{block:bi,index:oi}
+            }
+            if receiverGuard!=nil&&receiverGuard(op){
+                if guardAt.block>=0{return nil,fmt.Errorf("nonunique actual deferred fmt receiver formation guard")}
+                guardAt.block,guardAt.index=bi,oi
             }
             if sameOp(op){
                 if site.block>=0{return nil,fmt.Errorf("nonunique actual deferred fmt site")}
@@ -141,10 +148,15 @@ func(q *typedIRInterfacePlanner) proveStableDeferredFmtOperands(f *IRFunction,i 
         op,found:=d.defs[receiver]
         at,placed:=positions[receiver]
         if !found||!placed||at.block!=site.block||at.index>=packedAt.index||
-            d.uses[receiver]!=1||len(op.Results)!=1||op.Results[0]!=receiver{
-            return nil,irUnsupported(i.Span,"deferred fmt receiver must be the uniquely sampled actual value")
+            d.uses[receiver]!=2||len(op.Results)!=1||op.Results[0]!=receiver||
+            guardAt.block!=site.block||guardAt.index!=at.index+1||guardAt.index>=packedAt.index{
+            return nil,irUnsupported(i.Span,"deferred fmt receiver lacks its immediate actual formation guard")
         }
-        formatIndex=at.index
+        // The only uses of this unique sample are the exact guard
+        // and the eventual original IRDefer. Guard before both format
+        // and all fresh box/pack formation, with no intervening operand.
+        site.guardIndex=guardAt.index
+        formatIndex=guardAt.index
     }
     if format!=0{
         // The actual format is a checked immutable string constant,
