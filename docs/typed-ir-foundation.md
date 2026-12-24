@@ -117,7 +117,14 @@ import. It checks the complete selected physical source inventory and the
 absence of package variables, init functions, foreign linkage and direct
 dependencies; this receipt grants no other stock callable or global
 operation. `iter` coroutine functions and other unmodeled startup/state
-remain unsupported.
+remain unsupported. A separate positive receipt verifier can audit an
+already successful ordinary author replay using its unchanged original
+verifier, frozen source snapshot, independently selected native Go
+metadata and physical stock source hashes. The selected positive case
+supplies the exact expected receipt package path(s) and requires every
+actual local direct-import edge, including type-only imports. This
+metadata proof does not rerun the Go or Rust program, modify the original
+historical verifier, or establish negative/failure behavior.
 
 The command entry executes checked package initialization order and
 original init functions before main. The first shared memory ABI targets Go linux/amd64. The typed front end
@@ -159,9 +166,15 @@ headers and key/argument values are sampled at registration, but the
 captured source backing is read at deferred copy execution. A checked
 ordinary builtin call with a sole nonspread value-producing tuple argument
 samples that tuple once before the same checked operand conversions, for
-both immediate and admitted deferred operations. This does not admit
-general deferred external providers, type/spread forms beyond the existing
-scope or panic/recovery control. The current positive qualification scope
+both immediate and admitted deferred operations. A separately proved
+actual deferred canonical `fmt.Print`/`fmt.Println` site may retain a
+fresh sampled pack of supported by-value scalars or nil and format it
+only at normal LIFO execution. The planner binds the original deferred
+site and actual stock instance, and no immediate provider receipt alone
+grants that delayed operation. Mutable or forwarded packs, callback or
+aggregate arguments, other deferred external providers, type/spread
+forms beyond the existing scope and panic/recovery control remain
+unsupported. The current positive qualification scope
 is ordinary successful command executions, not arbitrary panics or
 allocation failure behavior, nor every possible choice of operand-read order
 where the Go specification leaves it unspecified. Map traversal order is not a fixed Go

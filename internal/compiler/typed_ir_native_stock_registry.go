@@ -126,6 +126,7 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
     for _,f:=range p.Functions{
         for _,block:=range f.Blocks[1:]{
             for _,i:=range block.Instrs{
+                if err=s.bindDeferredFmt(f,i);err!=nil{return nil,err}
                 if s.atomics!=nil&&s.atomics.usedBy[f][i.Symbol]{
                     obj:=s.atomics.symbol(i.Symbol)
                     source:=p.SourcePackage(f.Package)
@@ -189,6 +190,7 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
             }
         }
     }
+    if err=s.finishDeferredFmt();err!=nil{return nil,err}
     if s.randUsed{
         if !seededRandRuntimeNeeded(q){return nil,fmt.Errorf("seeded rand lacks its prepared import owner")}
         if err:=authenticateTypedIRSeededRandStartup(profile);err!=nil{return nil,err}

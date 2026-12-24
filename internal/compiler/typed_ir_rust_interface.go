@@ -75,6 +75,8 @@ func prepareTypedIRInterfaces(p *IRProgram) (*typedIRInterfacePlanner,error) {
                         if err:=q.proveNativeFmtDomain(f,i,plan);err!=nil{return nil,err}
                         if err:=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
                     }
+                case IRDefer:
+                    if err:=q.planDeferredFmt(f,i);err!=nil{return nil,err}
                 case IRLoad,IRStore:
                     for _,id:=range i.Places{
                         if id==0||int(id)>=len(f.Places){continue}

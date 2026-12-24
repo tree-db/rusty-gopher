@@ -92,6 +92,7 @@ type typedIRInterfacePlanner struct {
     stock *preparedTypedIRStock
     directFamilies *typedIRDirectFamilies
     fmtPieces map[typedIRFmtSite][]typedIRFmtPiece
+    deferredFmt map[typedIRDeferredFmtSite]*typedIRDeferredFmtReceipt
 }
 
 func newTypedIRInterfacePlanner(p *IRProgram) *typedIRInterfacePlanner {
