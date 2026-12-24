@@ -749,7 +749,7 @@ class ExternalProof:
                 result_value = match[1].decode("ascii")
                 store = ["(", "crate", "::", package, "::", global_name, ".", "with", "(",
                          "|", "slot", "|", "slot", ".", "clone", "(", ")", ")", ")",
-                         ".", "store", "(", result_value, ".", "clone", "(", ")", ")", ";"]
+                         ".", "store", "(", "(", result_value, ")", ".", "clone", "(", ")", ")", ";"]
                 need(tokens[last:last + len(store)] == store
                      and last + len(store) <= base + branch_end,
                      "actual local InitOrder observer result not stored in same original snapshot Place")

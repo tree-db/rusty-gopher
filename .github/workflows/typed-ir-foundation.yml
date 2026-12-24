@@ -69,7 +69,7 @@ jobs:
             '00b217279a837e8830a47bcbf2697526d193008ce136c9804225689b127a7633' scripts/verify/typed-ir-manual-regions-source.go \
             'ff146e9865355dd86e0c92e8bbbe2319a3cdcbe23cdc9b4321611e09eb5778ef' scripts/verify/prepare-typed-ir-external-fixture.py \
             'b8dd129eac59bfa44d5596d9b99b2bc16cfd951bed6347f2ec874f02b44d6a70' scripts/verify/verify-typed-ir-external.py \
-            '36cef5ba322385401e1473dc2a6fa9a42552c92385dc5526f0a8787f2abededc' scripts/verify/verify-typed-ir-external-value.py | sha256sum --strict --check
+            '9dd4d3997860002f658751d8274cebca334749f53c7105928374dc43b398f6bf' scripts/verify/verify-typed-ir-external-value.py | sha256sum --strict --check
           cases="$RUNNER_TEMP/typed-ir-foundation-proof"
           mkdir -p "$cases"
           failed=0
