@@ -43,8 +43,18 @@ type typedIRManualMaintenanceReport struct {
 	Promoted []string `json:"explicitly_promoted"`
 	Declarations []typedIRManualMaintenanceRow `json:"declarations"`
 }
+type typedIRMaintenanceModuleFile struct {
+	path string
+	absent bool
+	raw []byte
+}
+type typedIRMaintenanceModuleSnapshot struct {
+	root string
+	files []typedIRMaintenanceModuleFile
+}
 type typedIRManualMaintenanceTxn struct {
 	p *IRProgram
+	modules *typedIRMaintenanceModuleSnapshot
 	opts typedIRMaintenanceOptions
 	out, previous string
 	previousFiles map[string][]byte
@@ -95,25 +105,67 @@ func typedIRMaintenanceDecode(raw []byte) (*typedIRManualMaintenanceReport,error
 	return &r,nil
 }
 
-// Selected physical Go bytes and module configuration, independent of
-// the output/cache locations and ephemeral IR IDs.
-func typedIRMaintenanceSourceSHA(p *IRProgram)(string,error){
+// Bind the actual module configuration before the source-selection Go
+// command. Distinguish an absent go.sum from an empty regular file and
+// never follow a replacement/symlink. The same bytes are verified after
+// the metadata command and again immediately before publication.
+func typedIRCaptureMaintenanceModules(root string)(typedIRMaintenanceModuleSnapshot,error){
+	m:=typedIRMaintenanceModuleSnapshot{root:root}
+	for _,name:=range []string{"go.mod","go.sum"}{
+		physical:=filepath.Join(root,name)
+		info,err:=os.Lstat(physical)
+		if os.IsNotExist(err)&&name=="go.sum"{
+			m.files=append(m.files,typedIRMaintenanceModuleFile{path:name,absent:true});continue
+		}
+		if err!=nil{return m,err}
+		actual,err:=filepath.EvalSymlinks(physical)
+		if err!=nil||actual!=physical||!info.Mode().IsRegular(){return m,fmt.Errorf("noncanonical maintenance module input %s",name)}
+		f,err:=os.Open(physical);if err!=nil{return m,err}
+		opened,statErr:=f.Stat()
+		if statErr!=nil||!opened.Mode().IsRegular()||!os.SameFile(info,opened){
+			_ = f.Close();return m,fmt.Errorf("different maintenance module input while opening %s",name)
+		}
+		raw,readErr:=io.ReadAll(f)
+		after,statErr:=f.Stat()
+		closeErr:=f.Close()
+		current,pathErr:=os.Lstat(physical)
+		if readErr!=nil||statErr!=nil||closeErr!=nil||pathErr!=nil||!current.Mode().IsRegular()||
+			!os.SameFile(opened,after)||!os.SameFile(opened,current)||opened.Size()!=int64(len(raw))||
+			after.Size()!=opened.Size()||current.Size()!=opened.Size()||
+			!info.ModTime().Equal(opened.ModTime())||!after.ModTime().Equal(opened.ModTime())||!current.ModTime().Equal(opened.ModTime()){
+			return m,fmt.Errorf("maintenance module input changed while read: %s",name)
+		}
+		m.files=append(m.files,typedIRMaintenanceModuleFile{path:name,raw:raw})
+	}
+	return m,nil
+}
+func typedIRRecheckMaintenanceModules(root string,m *typedIRMaintenanceModuleSnapshot)error{
+	if m==nil||m.root!=root||len(m.files)!=2{return fmt.Errorf("missing selected maintenance module input snapshot")}
+	now,err:=typedIRCaptureMaintenanceModules(root)
+	if err!=nil{return err}
+	for j,old:=range m.files{
+		current:=now.files[j]
+		if current.path!=old.path||current.absent!=old.absent||!bytes.Equal(current.raw,old.raw){
+			return fmt.Errorf("maintenance module input changed during translation: %s",old.path)
+		}
+	}
+	return nil
+}
+
+// Selected physical Go bytes and the before-selection module snapshot,
+// independent of output/cache locations and ephemeral IR IDs.
+func typedIRMaintenanceSourceSHA(p *IRProgram, modules *typedIRMaintenanceModuleSnapshot)(string,error){
 	if p==nil||p.Compiler==nil||p.StockProfile==nil{return "",fmt.Errorf("missing maintenance source owner")}
+	if err:=typedIRRecheckMaintenanceModules(p.Compiler.root,modules);err!=nil{return "",err}
 	type item struct{Path,SHA256 string}
 	files:=[]item{}
 	for _,f:=range p.Files[1:]{
 		if f.Path==""||f.Source==nil{return "",fmt.Errorf("missing maintenance selected source")}
 		files=append(files,item{f.Path,typedIRManualDigest(f.Source)})
 	}
-	for _,name:=range []string{"go.mod","go.sum"}{
-		physical:=filepath.Join(p.Compiler.root,name)
-		info,err:=os.Lstat(physical)
-		if os.IsNotExist(err)&&name=="go.sum"{files=append(files,item{name,"absent"});continue}
-		if err!=nil{return "",err}
-		actual,err:=filepath.EvalSymlinks(physical)
-		if err!=nil||actual!=physical||!info.Mode().IsRegular(){return "",fmt.Errorf("noncanonical maintenance module input %s",name)}
-		raw,err:=os.ReadFile(physical);if err!=nil{return "",err}
-		files=append(files,item{name,typedIRManualDigest(raw)})
+	for _,input:=range modules.files{
+		digest:="absent";if !input.absent{digest=typedIRManualDigest(input.raw)}
+		files=append(files,item{input.path,digest})
 	}
 	sort.Slice(files,func(i,j int)bool{return files[i].Path<files[j].Path})
 	for j:=1;j<len(files);j++{if files[j-1].Path==files[j].Path{return "",fmt.Errorf("duplicate maintenance source path")}}
@@ -148,19 +200,19 @@ func typedIRMaintenanceStale(old,now typedIRManualContractRow)error{
 	return nil
 }
 
-func prepareTypedIRManualMaintenance(p *IRProgram,opts typedIRMaintenanceOptions,out string)(*typedIRManualMaintenanceTxn,error){
+func prepareTypedIRManualMaintenance(p *IRProgram,opts typedIRMaintenanceOptions,out string,modules *typedIRMaintenanceModuleSnapshot)(*typedIRManualMaintenanceTxn,error){
 	if !opts.Enabled{return nil,nil}
 	if p==nil||p.Compiler==nil||p.Entry==0||len(p.TestRoots)!=0{return nil,fmt.Errorf("maintenance requires an ordinary typed-ir command")}
 	dst,err:=filepath.Abs(out);if err!=nil{return nil,err}
 	parent,err:=filepath.EvalSymlinks(filepath.Dir(dst));if err!=nil||parent!=filepath.Dir(dst){return nil,fmt.Errorf("maintenance output parent must be canonical")}
 	if _,err=os.Lstat(dst);!os.IsNotExist(err){return nil,fmt.Errorf("maintenance output must be a new directory")}
 	if in(dst,p.Compiler.root)||in(p.Compiler.root,dst){return nil,fmt.Errorf("maintenance generated output must be separate from original source")}
-	source,err:=typedIRMaintenanceSourceSHA(p);if err!=nil{return nil,err}
+	source,err:=typedIRMaintenanceSourceSHA(p,modules);if err!=nil{return nil,err}
 	exe,err:=os.Executable();if err!=nil{return nil,err}
 	exe,err=filepath.EvalSymlinks(exe);if err!=nil{return nil,err}
 	info,err:=os.Lstat(exe);if err!=nil||!info.Mode().IsRegular(){return nil,fmt.Errorf("missing actual maintenance compiler identity")}
 	binary,err:=os.ReadFile(exe);if err!=nil{return nil,err}
-	t:=&typedIRManualMaintenanceTxn{p:p,opts:opts,out:dst,sourceSHA:source,compilerSHA:typedIRManualDigest(binary)}
+	t:=&typedIRManualMaintenanceTxn{p:p,modules:modules,opts:opts,out:dst,sourceSHA:source,compilerSHA:typedIRManualDigest(binary)}
 	if opts.Previous!=""{
 		t.previous,err=filepath.Abs(opts.Previous);if err!=nil{return nil,err}
 		if in(t.previous,dst)||in(dst,t.previous)||in(t.previous,p.Compiler.root)||in(p.Compiler.root,t.previous){return nil,fmt.Errorf("maintenance original source, output and previous generation must be disjoint")}
@@ -222,19 +274,49 @@ func(t *typedIRManualMaintenanceTxn) attach()error{
 		}
 	}
 	if t.candidate==nil{return fmt.Errorf("unknown explicit manual candidate %s",t.opts.Candidate)}
-	remaining:=*t.original
-	remaining.decls=nil;remaining.byOrigin=map[*types.Func]*typedIRManualDecl{}
-	for _,d:=range t.original.decls{if d!=t.candidate{
-		remaining.decls=append(remaining.decls,d);remaining.byOrigin[d.origin]=d
-	}}
+	remaining,err:=typedIRMaintenanceWithoutCandidate(t.original,t.candidate)
+	if err!=nil{return err}
 	if len(remaining.decls)==0{
 		p.manualPlan=nil;p.manualManifestPath="";p.manualBodies=nil
-	}else{p.manualPlan=&remaining}
+	}else{p.manualPlan=remaining}
 	return nil
+}
+
+// The active plan is an independent candidate graph. Existing graph and
+// ABI checks require exactly dense physical adapter IDs, not the old
+// plan's positions after removing a preceding declaration. Neither the
+// retained original plan nor either of its declaration maps is mutated.
+func typedIRMaintenanceWithoutCandidate(original *typedIRManualPlan,removed *typedIRManualDecl)(*typedIRManualPlan,error){
+	if original==nil||removed==nil||removed.origin==nil||original.byOrigin[removed.origin]!=removed||
+		len(original.decls)!=len(original.byOrigin)||len(original.initializers)!=0||len(original.omissions)!=0{
+		return nil,fmt.Errorf("different original manual candidate plan")
+	}
+	remaining:=*original
+	remaining.manifest=append([]byte(nil),original.manifest...)
+	remaining.decls=nil
+	remaining.byOrigin=map[*types.Func]*typedIRManualDecl{}
+	remaining.byInitializer=map[*types.Initializer]*typedIRManualInitializerDecl{}
+	found:=false
+	for j,d:=range original.decls{
+		if d==nil||d.origin==nil||d.program!=original.program||d.id!=j+1||original.byOrigin[d.origin]!=d{
+			return nil,fmt.Errorf("different actual original candidate declaration order")
+		}
+		if d==removed{found=true;continue}
+		copyDecl:=*d
+		copyDecl.id=len(remaining.decls)+1
+		copyDecl.spec.Args=append([]typedIRManualArgMode{},d.spec.Args...)
+		copyDecl.rust=append([]byte(nil),d.rust...)
+		remaining.decls=append(remaining.decls,&copyDecl)
+		remaining.byOrigin[d.origin]=&copyDecl
+	}
+	if !found||len(remaining.decls)!=len(original.decls)-1{
+		return nil,fmt.Errorf("missing actual candidate declaration")
+	}
+	return &remaining,nil
 }
 func(t *typedIRManualMaintenanceTxn) recheck()error{
 	if t==nil{return nil}
-	sha,err:=typedIRMaintenanceSourceSHA(t.p);if err!=nil{return err}
+	sha,err:=typedIRMaintenanceSourceSHA(t.p,t.modules);if err!=nil{return err}
 	if sha!=t.sourceSHA{return fmt.Errorf("maintenance source changed during translation")}
 	if t.original==nil{return nil}
 	actual,raw,err:=typedIRManualInputBytes(t.p,t.manifestPath);if err!=nil{return err}
