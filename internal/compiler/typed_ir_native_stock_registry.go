@@ -19,6 +19,7 @@ import (
 type typedIRStockProfile struct {
     GoRoot,GoVersion,GoOS,GoArch,GoFlags string
     packages map[string]GoPackage
+    compiledGoFiles map[string][]string
 }
 
 // A canonical IR signature is interned by Go type identity, which
@@ -59,8 +60,10 @@ type preparedTypedIRStock struct {
     owner *typedIRInterfacePlanner
     bindings *typedIRInstanceBindings
     profile *typedIRStockProfile
+    ioStartup *typedIRStockIOStartup
     bits *typedIRBitsProvider
     bytesProvider *typedIRBytesProvider
+    varints *typedIRVarintProvider
     slices *preparedTypedIRSlicesEqual
     endianUsed bool
     randUsed bool
@@ -103,6 +106,9 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
         bytesProfile,err=authenticateTypedIRBytesSource(profile);if err!=nil{return nil,err}
     }
     s.bytesProvider,err=prepareTypedIRBytesProvider(p,bytesProfile);if err!=nil{return nil,err}
+    // The two actual binary varint free functions have their own
+    // direct-site proof. Endian methods retain their existing owner.
+    s.varints,err=prepareTypedIRVarintProvider(p,profile);if err!=nil{return nil,err}
     s.slices,err=q.prepareStandardSlices(profile.GoRoot,profile.GoVersion);if err!=nil{return nil,err}
     // Bind every claimed native function or method use to the very same
     // checked external instance. The providers still own their precise
@@ -136,6 +142,16 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
                         if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
                     }
                 }
+                if s.varints!=nil&&s.varints.matchesSymbol(i.Symbol){
+                    obj:=s.varints.symbol(i.Symbol)
+                    source:=p.SourcePackage(f.Package)
+                    if obj==nil||source==nil||!s.varints.ownsStandardImport(source.Type,obj.Pkg()){
+                        return nil,irUnsupported(i.Span,"missing prepared canonical binary varint import owner")
+                    }
+                    if _,err=s.varints.checkCall(f,i);err!=nil{return nil,err}
+                    if err=s.checkExternalInstance(i);err!=nil{return nil,err}
+                    if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
+                }
                 if s.bits!=nil&&s.bits.stock!=nil{
                     obj:=s.bits.symbol(i.Symbol)
                     if obj!=nil&&obj.Pkg()==s.bits.stock{
@@ -158,6 +174,8 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
         if !seededRandRuntimeNeeded(q){return nil,fmt.Errorf("seeded rand lacks its prepared import owner")}
         if err:=authenticateTypedIRSeededRandStartup(profile);err!=nil{return nil,err}
     }
+    s.ioStartup,err=prepareTypedIRStockIOStartup(q,profile)
+    if err!=nil{return nil,err}
     q.stock=s
     return s,nil
 }
@@ -203,6 +221,9 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
     if s.bytesProvider!=nil{
         if code,handled,err:=s.bytesProvider.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
+    if s.varints!=nil{
+        if code,handled,err:=s.varints.instruction(e,i);handled||err!=nil{return code,handled,err}
+    }
     if s.slices!=nil{
         if code,handled,err:=s.slices.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
@@ -213,9 +234,13 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
 // transaction. Each output is a fixed native module path; never overwrite
 // another module or a translated Go counterpart. Endian and bits are
 // inline Rust primitives and require no generated runtime module. The
-// bytes comparison provider is also inline, with its own source recheck.
+// bytes comparison and binary varint providers are also inline, with
+// their own exact selected-source rechecks.
 func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlanner,root *strings.Builder,out map[string][]byte)error{
     if !s.matches(p,q){return fmt.Errorf("stock runtime assets have different prepared owner")}
+    ioNow,err:=prepareTypedIRStockIOStartup(q,s.profile)
+    if err!=nil{return err}
+    if !s.ioStartup.same(ioNow){return fmt.Errorf("different final prepared io startup inventory")}
     add:=func(module string,body []byte)error{
         path:="src/"+module+".rs"
         if len(body)==0{return fmt.Errorf("empty prepared native module %s",module)}
@@ -239,6 +264,14 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         previous:=s.bytesProvider.profile
         if previous==nil||current.root!=previous.root||current.dir!=previous.dir||current.bytealgDir!=previous.bytealgDir{
             return fmt.Errorf("different prepared bytes/bytealg source owner")
+        }
+    }
+    if s.varints!=nil&&len(s.varints.owners)!=0{
+        current,err:=authenticateTypedIRVarintSource(s.profile)
+        if err!=nil{return err}
+        previous:=s.varints.profile
+        if previous==nil||current.root!=previous.root||current.dir!=previous.dir{
+            return fmt.Errorf("different prepared binary varint source owner")
         }
     }
     if q.nativeStringReaderRuntimeNeeded(){

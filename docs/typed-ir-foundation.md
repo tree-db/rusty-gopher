@@ -63,12 +63,18 @@ unknown indirect, and unmodeled result/effect sources still refuse at the
 formatter boundary rather than guess a dynamic family. An external import
 without an actual covered provider still refuses; no arbitrary standard
 library initialization is omitted. The limited canonical stock providers
-also cover certified binary endian value methods, integer math/bits counts,
-generic slices.Equal/EqualFunc, the selected strings.Reader operations,
-canonical bytes.Compare/Equal, and the explicit seeded math/rand owner
+also cover certified binary endian value methods and the selected
+canonical binary.Uvarint/Varint decoding operations, integer math/bits
+counts, generic slices.Equal/EqualFunc, the selected strings.Reader
+operations (including checked promoted actual receivers), canonical
+bytes.Compare/Equal, and the explicit seeded math/rand owner
 path (actual Source/Rand state, shared identity, selected methods only).
 Global random state, arbitrary custom Source implementations, unrelated
 stock APIs and full standard-library support remain outside this scope.
+The admitted io provider now checks exact selected/compiled pure-stock
+production inventory under the same actual frozen target and records
+actual canonical io interface usage, including an interface assertion
+without a native call. No general stock import or initialization waiver.
 
 The command entry executes checked package initialization order and
 original init functions before main. The first shared memory ABI targets Go linux/amd64. The typed front end

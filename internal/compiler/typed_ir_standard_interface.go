@@ -217,6 +217,9 @@ func (q *typedIRInterfacePlanner) ownsStandardImport(source,dep *types.Package)b
         q.program.packageIDs[dep]!=0||!q.program.StockPaths[dep.Path()]||!q.standardUses[source][dep]{
         return false
     }
+    if dep.Path()=="io"&&(q.stock==nil||!q.stock.matches(q.program,q)||!q.stock.ioStartup.owns(q.program,dep)){
+        return false
+    }
     for _,d:=range source.Imports(){
         if d==dep{return true}
     }
