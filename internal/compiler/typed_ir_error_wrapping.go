@@ -116,7 +116,7 @@ func typedIRErrorWrappingInventory(path string)(typedIRStockInventorySpec,bool){
             selected:[]string{"errors.go","join.go","wrap.go"},
             sources:map[string]string{
                 "errors.go":"865b9cce008bf68d4d2cc4146455a9c5692756bbe57be29ee1ef0de345dafe1e",
-                "join.go":"87da7c120f71d37e37f110ae1dc6af6493ec841a22ee825e13a6a8024a014dba",
+                "join.go":"87da7c120f71d17e37f110ae1dc6af6493ec841a22ee825e13a6a8024a014dba",
                 "wrap.go":"098116636610ae87dd80e49c4dbe6a2b6c37918d7e1af35ded005be621d68a40",
             }},true
     case "internal/stringslite":

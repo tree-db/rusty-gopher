@@ -171,7 +171,7 @@ impl InterfaceValue {
         self.0.as_ref()?.scalar_view.as_ref().map(|view|view())
     }
     pub fn aggregate_render(&self,spec:crate::go_fmt_scalar::Spec)->Option<Result<Vec<u8>,crate::go_fmt_scalar::ScalarFormatFault>>{
-        if !spec.ordinary_aggregate(){return None;}
+        if !spec.ordinary_aggregate()&&!spec.go_syntax()&&!spec.byte_text()&&!spec.byte_decimal(){return None;}
         self.0.as_ref()?.aggregate_view.as_ref().map(|view|view(spec))
     }
     pub fn is_string_kind(&self) -> bool {
