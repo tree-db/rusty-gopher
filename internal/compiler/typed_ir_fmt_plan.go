@@ -263,7 +263,10 @@ func (d *typedIRFmtDomain) concreteFormattedWithPointerOrigin(t types.Type,origi
             if strings.ContainsRune("vfFeEgG",rune(verb)){return nil}
         }
     }
-    if typedIRFmtOrdinaryAggregateSpec(d.spec)&&typedIRFmtOrdinaryAggregateSupported(actual.Go){return nil}
+    if typedIRFmtOrdinaryAggregateSpec(d.spec){
+        if typedIRFmtOrdinaryAggregateSupported(actual.Go){return nil}
+        if typedIRFmtIsAggregate(actual.Go){return d.proveNestedOrdinaryAggregate(actual)}
+    }
     if typedIRFmtByteAggregateSpec(d.spec,actual.Go){return nil}
     return fmt.Errorf("typed-ir native fmt directive for dynamic %s is not yet implemented",t)
 }

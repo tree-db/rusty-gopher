@@ -94,6 +94,8 @@ type typedIRInterfacePlanner struct {
     familyBindings *typedIRInstanceBindings // same actual lowered graph, optional only for legacy direct proof
     fmtPieces map[typedIRFmtSite][]typedIRFmtPiece
     errorfWraps map[typedIRFmtSite]int // -1 fresh text error; one actual wrap operand otherwise
+    fmtNestedMethods map[IRTypeID]typedIRMethodID // actual selected static child callback only
+    fmtNestedRoots map[IRTypeID]bool // actual proved ordinary aggregate formatting use
     deferredFmt map[typedIRDeferredFmtSite]*typedIRDeferredFmtReceipt
 }
 
@@ -345,10 +347,10 @@ func (q *typedIRInterfacePlanner) dynamicMethodRoots() ([]typedIRRoot,error){
     if q==nil||q.program==nil{return nil,fmt.Errorf("missing dynamic root plan")}
     roots:=[]typedIRRoot{}
     for _,d:=range q.dynamic{
-        if !q.boxed[d.ID]{continue}
+        if !q.boxed[d.ID]&&q.fmtNestedMethods[d.ID]==0{continue}
         for i:=range d.Methods{
             m:=&d.Methods[i]
-            if !q.demanded[m.ID]{continue}
+            if !(q.boxed[d.ID]&&q.demanded[m.ID]||q.fmtNestedMethods[d.ID]==m.ID){continue}
             root,declaring,fields,dynamic,err:=typedIRRootForSelection(m.Selection)
             if err!=nil{return nil,err}
             if len(m.Index)!=len(fields)+1{
@@ -395,9 +397,9 @@ func (q *typedIRInterfacePlanner) bindDynamicMethods(b *typedIRInstanceBindings)
     q.nativeStringReaderMethods=make(map[*types.Selection]*typedIRStringReaderMethod)
     q.nativeNumErrorMethods=make(map[*types.Selection]typedIRNumErrorMethod)
     for _,d:=range q.dynamic{
-        if !q.boxed[d.ID]{continue}
+        if !q.boxed[d.ID]&&q.fmtNestedMethods[d.ID]==0{continue}
         for _,m:=range d.Methods{
-            if !q.demanded[m.ID]{continue}
+            if !(q.boxed[d.ID]&&q.demanded[m.ID]||q.fmtNestedMethods[d.ID]==m.ID){continue}
             root,declaring,_,dynamic,err:=typedIRRootForSelection(m.Selection)
             if err!=nil{return err}
             if dynamic{continue}

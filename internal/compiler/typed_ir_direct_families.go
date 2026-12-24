@@ -25,6 +25,7 @@ type typedIRDirectAtom struct{
     kind typedIRDirectAtomKind
     typ IRTypeID
     formal int
+    fieldPath string // nonempty only for a checked by-value record formal interface leaf
 }
 type typedIRDirectFamily map[typedIRDirectAtom]bool
 func directFamilyAtom(k typedIRDirectAtomKind)typedIRDirectFamily{
@@ -54,6 +55,7 @@ type typedIRDirectFunctionFamily struct{
     lastReturn map[IRBlockID]map[IRSymbolID]IRValueID
     values map[IRValueID]typedIRDirectFamily
     returns []typedIRDirectFamily
+    recordReturns []map[string]typedIRDirectFamily // result ordinal then finite checked interface field path
     deferSeen bool
     storage *typedIRDirectStorage
     rangeResults map[IRSymbolID]*typedIRDirectRangeResultFamily
@@ -118,7 +120,8 @@ func directFamilyFrameMode(p *IRProgram,f *IRFunction,callback,knownCallable boo
         locals:map[IRSymbolID]bool{},escaped:map[IRSymbolID]bool{},formal:map[IRSymbolID]int{},
         writes:map[IRSymbolID][]IRValueID{},lastLoad:map[IRValueID]IRValueID{},
         lastReturn:map[IRBlockID]map[IRSymbolID]IRValueID{},values:map[IRValueID]typedIRDirectFamily{},
-        returns:make([]typedIRDirectFamily,sig.Results().Len())}
+        returns:make([]typedIRDirectFamily,sig.Results().Len()),
+        recordReturns:make([]map[string]typedIRDirectFamily,sig.Results().Len())}
     addSlot:=func(id IRSymbolID)bool{
         if id==0||int(id)>=len(p.Symbols)||p.Symbols[id].Global{return false}
         m.locals[id]=true;return true
@@ -231,7 +234,9 @@ func prepareTypedIRDirectFamilies(q *typedIRInterfacePlanner)*typedIRDirectFamil
     // A seeded nil shared slot must not hide a still-unresolved write.
     // Finish that conservative Unknown propagation before any sink uses
     // the fixed point.
-    if s.finishRangeResultFamilies(){s.solve()}
+    rangeUnknown:=s.finishRangeResultFamilies()
+    recordUnknown:=s.finishRecordResultFamilies()
+    if rangeUnknown||recordUnknown{s.solve()}
     return s
 }
 
@@ -293,7 +298,15 @@ func(s *typedIRDirectFamilies) substitute(m *typedIRDirectFunctionFamily,i IRIns
             out,_=directFamilyJoin(out,typedIRDirectFamily{atom:true});continue
         }
         if atom.formal<0||atom.formal>=len(i.Inputs){return directFamilyAtom(directFamilyUnknown)}
-        out,_=directFamilyJoin(out,s.value(m,i.Inputs[atom.formal]))
+        actual:=i.Inputs[atom.formal]
+        if atom.fieldPath!=""{
+            if m.storage==nil{return directFamilyAtom(directFamilyUnknown)}
+            // Only the caller's actual sampled same typed by-value
+            // record leaf may replace this callee formal projection.
+            out,_=directFamilyJoin(out,m.storage.value(s,actual,atom.fieldPath))
+        }else{
+            out,_=directFamilyJoin(out,s.value(m,actual))
+        }
     }
     return out
 }
@@ -365,6 +378,7 @@ func(s *typedIRDirectFamilies) step(m *typedIRDirectFunctionFamily)bool{
             }
         }
         if b.Term.Kind!=IRReturn{continue}
+        if s.stepRecordReturns(m,b.Term){changed=true}
         for j:=range m.returns{
             if _,ok:=typedIRRuntimeInterface(m.sig.Results().At(j).Type());!ok{continue}
             fact:=directFamilyAtom(directFamilyUnknown)
@@ -393,7 +407,7 @@ func(d *typedIRFmtDomain) directReturnedValue(i IRInstr,v IRValueID)error{
     ordinal:=-1
     for j,id:=range i.Results{if id==v{ordinal=j;break}}
     if ordinal<0||ordinal>=len(callee.returns){return fmt.Errorf("native fmt direct returned value has no actual result ordinal")}
-    family:=callee.returns[ordinal]
+    family:=s.closeProjectedFormalsAtSink(d.fn,i,callee.returns[ordinal])
     if len(family)==0{return irUnsupported(i.Span,"native fmt direct result %d has no proved normal dynamic family",ordinal+1)}
     // Unknown taints the whole family, irrespective of the order in
     // which concrete candidates were discovered at the fixed point.

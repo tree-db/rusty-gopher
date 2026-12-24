@@ -155,6 +155,9 @@ func(e *irRustEmitter) staticAggregateFmtBranches(t types.Type,ref string)([]str
     if typedIRFmtOrdinaryAggregateSupported(t){
         expression,err:=e.aggregateFmtExpression(t,ref,0,map[types.Type]bool{});if err!=nil{return nil,err}
         parts=append(parts,"if spec.ordinary_aggregate() { return "+expression+"; }")
+    }else if e.interfaces.fmtNestedAggregateProved(t){
+        expression,err:=e.aggregateFmtExpressionMode(t,ref,0,map[types.Type]bool{},true,true);if err!=nil{return nil,err}
+        parts=append(parts,"if spec.ordinary_aggregate() { return "+expression+"; }")
     }
     if typedIRFmtSyntaxAggregateSupported(t){
         expression,err:=e.syntaxFmtExpression(t,ref,0,map[types.Type]bool{});if err!=nil{return nil,err}
