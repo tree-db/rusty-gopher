@@ -43,15 +43,17 @@ PAIRED_CUSTODY_STEPS = (
     "fd976d9064dca662e8a6814bc673827c543f16124aeacd319fb860d594cdee9f",
     "0b78316ad4225326ac157df106d2061501a342e04f224e8df6fb5be0423102e8",
 )
-# Reviewed source-custody-only replacements for the same existing two
-# original test steps and their archives. Preserve the exact original
-# workload, shard and required check; only pinned local input paths and
-# explicit single existing online owner plus receipt retention change.
+# Reviewed source-custody-only replacements for the same existing
+# original test steps and archives, including the Pascal original unit.
+# Preserve exact original workloads, shards and required check; only
+# pinned local inputs, the one prior explicit online owner and receipts change.
 MIRROR_CUSTODY_REPLACEMENTS = (
     ("core_a", 32, "32", "04e6cdebccd8cc0042b3097f2db80520869a6a7c5548d84b8188c1e2d895dd0f", "37fa2a1de69fbf81c1a6cc050c035748fcecb52f1671375c8bef17416f16976f"),
     ("core_a", 33, "33", "d59c6f5d305a7582841db83a39e2c49b8621163472bcae69c0708bbc282a3e45", "4ec83aa85bf56ef02b7d6d06ecfac40215d2456150438042f9fc93df69e8f268"),
     ("core_c", 28, "189", "91263a46915d9a3d6d8a6bf9654ced1b6b06fb8b947ce3890c94207d7c39b08b", "ac23aca3dd40c6ad5eb5c660f6dbf29b86a73a67530653efda452495e222ca2c"),
     ("core_c", 29, "190", "868b2ea4c923241f03e350fe298ed7306fdc5134545fe04dcfdae57edf414dc8", "a4bd289fc60d87223fe02fbc18875cd4b0950e958fb310376190252fbb4a9f7d"),
+    ("core_b", 104, "162", "b870ed2606121626a47ec1d773654a7b8d4a43fc8b6375f64dcb4c6d3db5308d", "a7ce37dfeecd4511a10e26caaa2f56bd29835536781c68697a79ac27b1c4d508"),
+    ("core_b", 105, "163", "70758f14a61a45830a4ce83660c03f2014897e2d6258bc779feb34eb33467068", "829c3fcb375bd5818e159ac6b31eeaed5f96c95229463bc684cfb8858385bfa1"),
 )
 INSTALLED = """      - name: Check exact sharded Core test and archive inventory
         run: python3 -IB tooling/ci/check_core_shard_topology.py installed
