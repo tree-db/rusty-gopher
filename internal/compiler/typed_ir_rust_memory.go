@@ -479,7 +479,13 @@ func (e irRustEmitter) memoryOpExpr(i IRInstr) (string, bool, error) {
 			return "", true, fmt.Errorf("typed memory: copy requires a slice destination")
 		}
 		dst := "(" + e.value(i.Inputs[0]) + ")"
-		if right.Kind == IRTypeBasic && right.Basic == types.String && e.memoryByteType(left.Elem) {
+		// The checked copy string special case may retain an untyped
+		// string constant. Both string representations carry raw bytes;
+		// the original destination must be assignable to []byte.
+		if right.Kind == IRTypeBasic && (right.Basic == types.String || right.Basic == types.UntypedString) {
+			if !e.memoryByteType(left.Elem) || e.p.Types[lhs].Go == nil || !types.AssignableTo(e.p.Types[lhs].Go, types.NewSlice(types.Typ[types.Byte])) {
+				return "", true, fmt.Errorf("typed memory: string copy requires checked destination assignable to []byte")
+			}
 			return dst + ".copy_from(&crate::go_memory::Slice::literal((" + e.value(i.Inputs[1]) + ").clone()))", true, nil
 		}
 		if right.Kind != IRTypeSlice || !types.Identical(e.p.Types[left.Elem].Go, e.p.Types[right.Elem].Go) {
