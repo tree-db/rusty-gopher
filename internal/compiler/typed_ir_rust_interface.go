@@ -65,88 +65,9 @@ func(q *typedIRInterfacePlanner) constraintInterfaceMethod(f *IRFunction,i IRIns
 // allocates memory type layouts. This prepass walks ordinary IR order
 // and uses only types/IDs, never a source file, fixture or function name.
 func prepareTypedIRInterfaces(p *IRProgram,bindings ...*typedIRInstanceBindings) (*typedIRInterfacePlanner,error) {
-    q:=newTypedIRInterfacePlanner(p)
-    if q==nil {return nil,fmt.Errorf("missing typed interface program")}
-    if len(bindings)>1{return nil,fmt.Errorf("multiple actual interface binding graphs")}
-    if len(bindings)==1{
-        b:=bindings[0]
-        if b==nil||b.Program!=p||b.Graph==nil{return nil,fmt.Errorf("missing matching checked interface binding graph")}
-        // Native fmt may solve direct families in this prepass, before
-        // the stock transaction is prepared. Retain the same actual
-        // already-lowered source graph; never reconstruct a receipt.
-        q.familyBindings=b
-    }
-    for _,f:=range p.Functions{
-        for _,b:=range f.Blocks{
-            for _,i:=range b.Instrs{
-                switch i.Op{
-                case IRBox,IRTypeAssert:
-                    if len(i.Inputs)!=1 || i.Type==0 || int(i.Type)>=len(p.Types) {
-                        return nil,fmt.Errorf("malformed typed interface conversion or assertion")
-                    }
-                    src,err:=irInterfaceValueType(p,f,i.Inputs[0]);if err!=nil{return nil,err}
-                    dst:=p.Types[i.Type].Go
-                    if i.Op==IRBox {
-                        if _,err=q.Box(src,dst);err!=nil{return nil,err}
-                    }else{
-                        if _,err=q.Assert(src,dst);err!=nil{return nil,err}
-                    }
-                case IRCall:
-                    plan,err:=q.standardInterfaceCall(i.Symbol);if err!=nil{return nil,err}
-                    if plan!=nil{
-                        q.demandStandardMethods(plan)
-                        if err:=q.proveNativeFmtDomain(f,i,plan);err!=nil{return nil,err}
-                        if err:=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
-                    }
-                case IRDefer:
-                    if err:=q.planDeferredFmt(f,i);err!=nil{return nil,err}
-                case IRLoad,IRStore:
-                    for _,id:=range i.Places{
-                        if id==0||int(id)>=len(f.Places){continue}
-                        slot:=f.Places[id];if slot.Kind!=IRPlaceSymbol{continue}
-                        variant,_,err:=q.standardIOError(slot.Symbol);if err!=nil{return nil,err}
-                        if variant!=""{if err:=q.recordStandardUse(f.Package,slot.Symbol);err!=nil{return nil,err}}
-                    }
-                case IRCallInterface,IRMethodRef:
-                    if i.Receiver==IRReceiverConstraintInterface{
-                        // T was sampled at method-value creation. The
-                        // actual promoted runtime interface is reached
-                        // only at invocation, so demand its checked
-                        // method before dynamic root expansion.
-                        method,err:=q.constraintInterfaceMethod(f,i);if err!=nil{return nil,err}
-                        q.demanded[method.Method]=true
-                        continue
-                    }
-                    if len(i.Inputs)==0 {
-                        if i.Op!=IRMethodRef||len(i.Results)!=1{continue}
-                        src,err:=irInterfaceValueType(p,f,i.Results[0]);if err!=nil{return nil,err}
-                        sig,_:=src.Underlying().(*types.Signature)
-                        if sig==nil||sig.Params().Len()==0{continue}
-                        root:=sig.Params().At(0).Type()
-                        reached,err:=typedIRSelectedReceiver(root,i.FieldPath);if err!=nil{return nil,err}
-                        if _,iface:=typedIRRuntimeInterface(reached);!iface{continue}
-                        // A promoted interface method expression has an
-                        // explicit outer record/pointer argument. Its
-                        // dynamic receiver is the checked embedded
-                        // interface reached at invocation, not the outer
-                        // static function parameter's method set.
-                        p.TypeID(root);p.TypeID(reached)
-                        fn,err:=irInterfaceMethodObject(p,i.Symbol);if err!=nil{return nil,err}
-                        method,err:=q.MethodFor(reached,fn);if err!=nil{return nil,err};q.demanded[method.Method]=true
-                        continue
-                    }
-                    src,err:=irInterfaceValueType(p,f,i.Inputs[0]);if err!=nil{return nil,err}
-                    if _,ok:=typedIRRuntimeInterface(src);!ok {
-                        if i.Op==IRCallInterface{return nil,fmt.Errorf("interface call has non-interface receiver")}
-                        continue
-                    }
-                    fn,err:=irInterfaceMethodObject(p,i.Symbol);if err!=nil{return nil,err}
-                    method,err:=q.MethodFor(src,fn);if err!=nil{return nil,err};q.demanded[method.Method]=true
-                }
-            }
-        }
-    }
-    return q,nil
+    inventory,err:=collectTypedIRInterfaceInventory(p,bindings...)
+    if err!=nil{return nil,err}
+    return inventory.finish()
 }
 
 func irInterfaceKeys(keys []typedIRMethodID) string {

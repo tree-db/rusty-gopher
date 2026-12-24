@@ -236,7 +236,8 @@ func prepareTypedIRDirectFamilies(q *typedIRInterfacePlanner)*typedIRDirectFamil
     // the fixed point.
     rangeUnknown:=s.finishRangeResultFamilies()
     recordUnknown:=s.finishRecordResultFamilies()
-    if rangeUnknown||recordUnknown{s.solve()}
+    dynamicUnknown:=s.finishDynamicInterfaceResults()
+    if rangeUnknown||recordUnknown||dynamicUnknown{s.solve()}
     return s
 }
 
@@ -292,13 +293,20 @@ func(s *typedIRDirectFamilies) target(caller *IRFunction,i IRInstr)*typedIRDirec
     return m
 }
 func(s *typedIRDirectFamilies) substitute(m *typedIRDirectFunctionFamily,i IRInstr,family typedIRDirectFamily)typedIRDirectFamily{
+    return s.substituteValues(m,i.Inputs,family)
+}
+
+// Infer only the exact actual ordinary sampled argument tuple. For
+// an interface invocation the final receipt supplies Inputs[1:],
+// never a fabricated direct IR call or hidden receiver formal.
+func(s *typedIRDirectFamilies) substituteValues(m *typedIRDirectFunctionFamily,inputs []IRValueID,family typedIRDirectFamily)typedIRDirectFamily{
     var out typedIRDirectFamily
     for atom:=range family{
         if atom.kind!=directFamilyFormal{
             out,_=directFamilyJoin(out,typedIRDirectFamily{atom:true});continue
         }
-        if atom.formal<0||atom.formal>=len(i.Inputs){return directFamilyAtom(directFamilyUnknown)}
-        actual:=i.Inputs[atom.formal]
+        if atom.formal<0||atom.formal>=len(inputs){return directFamilyAtom(directFamilyUnknown)}
+        actual:=inputs[atom.formal]
         if atom.fieldPath!=""{
             if m.storage==nil{return directFamilyAtom(directFamilyUnknown)}
             // Only the caller's actual sampled same typed by-value
@@ -345,6 +353,8 @@ func(s *typedIRDirectFamilies) producer(m *typedIRDirectFunctionFamily,i IRInstr
         if variant!=""{return directFamilyAtom(directFamilyNativeError)}
         if m.escaped[slot]&&m.storage!=nil{return m.storage.read(s,i.Places[0],"")}
         return s.slot(m,slot,m.lastLoad[id])
+    case IRCallInterface:
+        return s.dynamicInterfaceResult(m,i,ordinal,false)
     case IRCall:
         // These exact admitted stock constructors have a known
         // private dynamic family. A not-yet-seen Errorf site may be

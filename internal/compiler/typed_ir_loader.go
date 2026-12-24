@@ -301,7 +301,27 @@ func runTypedIR(src,selector,out,mode,appendProfile,tests string,manualOptions .
 	var interfaces *typedIRInterfacePlanner
 	for{
 		if err=lowerTypedIRInstances(program,bindings);err!=nil{typedIRReport(program,err)}
-		interfaces,err=prepareTypedIRInterfaces(program,bindings)
+		// Discover actual local interface-call method bodies before
+		// proving a value-family-dependent native sink. This provisional
+		// inventory is not a prepared stock or emission transaction.
+		inventory,err:=collectTypedIRInterfaceInventory(program,bindings)
+		if err!=nil{typedIRReport(program,err)}
+		localRoots,err:=inventory.localRoots()
+		if err!=nil{typedIRReport(program,err)}
+		beforeLocalInstances,beforeLocalClosures:=len(bindings.Graph.instances),len(bindings.Graph.closures)
+		beforeLocalExpanded:=bindings.Graph.expanded
+		if beforeLocalExpanded!=beforeLocalInstances{typedIRReport(program,fmt.Errorf("incomplete actual interface demand graph"))}
+		if err=bindings.Graph.AddRoots(localRoots);err!=nil{typedIRReport(program,err)}
+		localInstances,localClosures:=len(bindings.Graph.instances),len(bindings.Graph.closures)
+		if localInstances<beforeLocalInstances||localClosures<beforeLocalClosures||
+			bindings.Graph.expanded<beforeLocalExpanded||bindings.Graph.expanded!=localInstances{
+			typedIRReport(program,fmt.Errorf("nonmonotone actual interface demand graph"))
+		}
+		if localInstances!=beforeLocalInstances||localClosures!=beforeLocalClosures{
+			if err=bindings.AddConcreteBodies();err!=nil{typedIRReport(program,err)}
+			continue // never finish an inventory for a stale body set
+		}
+		interfaces,err=inventory.finish()
 		if err!=nil{typedIRReport(program,err)}
 		if _,err=prepareTypedIRStock(interfaces,bindings);err!=nil{typedIRReport(program,err)}
 		if len(program.TestRoots)!=0{
