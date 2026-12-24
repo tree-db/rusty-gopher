@@ -1,0 +1,36 @@
+{
+  "schema": "go2rust-manual-adapters/v3",
+  "adapters": [
+    {
+      "package": "example.invalid/manualstateconsumer",
+      "go_file": "main.go",
+      "go_sha256": "af11927aa6335326c2762b10866a50cc4f4ce078ace96dd4011b609e39952d52",
+      "function": "DecodeMark",
+      "rust_file": "local_reader.rs",
+      "rust_sha256": "0079ef64c85c6a5a9c69b8bb9186302d66f345d282111f7872a9b5330d805658",
+      "args": [
+        "readonly_visible_bytes"
+      ]
+    }
+  ],
+  "initializers": [
+    {
+      "package": "example.invalid/manualstateconsumer",
+      "go_file": "main.go",
+      "go_sha256": "af11927aa6335326c2762b10866a50cc4f4ce078ace96dd4011b609e39952d52",
+      "variable": "nativeLittleEndian",
+      "rust_file": "local_target.rs",
+      "rust_sha256": "2933ec3d916f30cb49f8291bd9a473618433355e03731e739be3b3a43f7aed3a"
+    }
+  ],
+  "omissions": [
+    {
+      "package": "example.invalid/manualstateconsumer",
+      "go_file": "main.go",
+      "go_sha256": "af11927aa6335326c2762b10866a50cc4f4ce078ace96dd4011b609e39952d52",
+      "function": "LowByte",
+      "receiver_type": "Mark",
+      "pointer": true
+    }
+  ]
+}

@@ -609,3 +609,42 @@ byte ranges and both complete physical dependency sets. Its separate
 `EXTERNAL-VALUE-POSITIVE-PROOF.json` must pass in addition to the
 ordinary differential. Existing v1 and local manual v1/v2/v3 routes
 and independent verifier files remain unchanged.
+
+## Explicit local-v3 and external state-v2 coexistence
+
+The combined route is explicit only when both manifest options are
+present in the same ordinary typed-IR command. The initial mixed scope
+is one actual local main package; it has the same one actual closed
+external initialized-value dependency and the canonical Go unsafe
+pseudo-import used by a checked local v3 source disposition. The
+external v1 closed-source and local earlier manifests do not gain a
+coexistence grant, and other real dependencies or multiple local
+packages remain outside this bounded scheduling proof.
+
+The original checked local v3 body, initializer and no-live omission
+receipts retain their own graph and source identities. The initialized
+external provider retains its independent source, explicit supported and
+unsupported observer, real startup state and sampled call ABI proof.
+Both use the same actual fully bound program/graph. When the actual
+original synthetic local initializer contains ordinary external call
+sites alongside a manually owned original row, one actual normal
+function render captures both the whole ordered row boundaries and the
+external invocation byte ranges. Every intersecting external operation
+belongs to the unique actual ordinary Info.InitOrder RHS containing its
+original checked source call, not the selected manual RHS; the exact
+instruction's emitted ranges agree with both receipts. The original
+local Store and full source order, and the external owned-value action
+before its dependent local InitOrder, remain actual generated work.
+
+The separate authored mixed positive has exact two explicit manifests,
+actual ordinary external state observations on opposite sides of a
+local manual initializer, a local readonly owned-value body and one
+explicit source omission. Its independently built local-file proxy and
+selected source/cache proof use the same offline source authority as
+previous external cases. The separate
+`MANUAL-EXTERNAL-COEXISTENCE-PROOF.json` must qualify actual source,
+startup, local v3 and external state receipts, their joint physical
+initializer/call-site proof, both complete Rust prerequisite sets and
+actual native/Go-free Rust debug/release output. All earlier ordinary
+and independent proof cases remain unchanged. This is not yet a
+multi-package or whole Go dependency startup claim.

@@ -236,6 +236,10 @@ func loadTypedIR(src,selector,tests string)(*IRProgram,error){
 }
 
 func loadTypedIRWithExternal(src,selector,tests,externalManifest string)(*IRProgram,error){
+	return loadTypedIRWithExternalIntent(src,selector,tests,externalManifest,false)
+}
+
+func loadTypedIRWithExternalIntent(src,selector,tests,externalManifest string,localV3Pending bool)(*IRProgram,error){
 	if tests!="omit"&&tests!="unit"{return nil,fmt.Errorf("typed-ir supports production commands or all original Test roots under --tests unit")}
 	root,err:=filepath.Abs(src)
 	if err!=nil{return nil,err}
@@ -251,6 +255,7 @@ func loadTypedIRWithExternal(src,selector,tests,externalManifest string)(*IRProg
 		if tests!="omit"{return nil,fmt.Errorf("explicit external manual source requires a production command")}
 		externalPlan,externalValuePlan,err=readTypedIRExternalPlans(root,externalManifest);if err!=nil{return nil,err}
 	}
+	if localV3Pending&&externalValuePlan==nil{return nil,fmt.Errorf("combined manual source requires the explicit external initialized value capsule")}
 	if selector==""{selector="."}
 	if selector!="."&&(!strings.HasPrefix(selector,"./")||strings.Contains(selector,"...")||
 		"./"+filepath.ToSlash(filepath.Clean(selector))!=selector){
@@ -420,7 +425,7 @@ func loadTypedIRWithExternal(src,selector,tests,externalManifest string)(*IRProg
 		if (externalValuePlan!=nil)!=(externalValueStartup!=nil){return nil,fmt.Errorf("missing actual selected external value startup receipt")}
 		p.externalPlan=externalPlan
 		p.externalValueStartup=externalValueStartup
-		if externalValueStartup!=nil{if err:=checkTypedIRExternalValueStartupScope(p,externalValueStartup);err!=nil{return nil,err}}
+		if externalValueStartup!=nil{if err:=checkTypedIRExternalValueStartupSourceScope(p,externalValueStartup,localV3Pending);err!=nil{return nil,err}}
 	}
 	if selection!=nil{
 		p.TestingGoVersion,p.TestingGoRoot,p.TestingProfile=environment.GOVERSION,environment.GOROOT,testingReceipt
@@ -450,18 +455,25 @@ func runTypedIR(src,selector,out,mode,appendProfile,tests string,manualOptions .
 
 func runTypedIRWithExternal(src,selector,out,mode,appendProfile,tests,externalManifest string,manualOptions ...string)int{
 	switch mode{case "none","fmt","check","fix":default:fail("typed-ir","expected postprocess none, fmt, check, or fix")}
+	localV3Pending:=externalManifest!=""&&len(manualOptions)==1&&manualOptions[0]!=""
 	if externalManifest!=""{
-		if mode!="none"||tests!="omit"||appendProfile!=""||len(manualOptions)>1||
-			(len(manualOptions)==1&&manualOptions[0]!=""){
-			fail("typed-ir-external-manual","first explicit external manual route requires ordinary command, no local manual option, --tests omit, --postprocess none and no append profile")
+		if mode!="none"||tests!="omit"||appendProfile!=""||len(manualOptions)>1{
+			fail("typed-ir-external-manual","first explicit external manual route requires ordinary command, --tests omit, --postprocess none and no append profile")
 		}
 	}
-	program,err:=loadTypedIRWithExternal(src,selector,tests,externalManifest)
+	program,err:=loadTypedIRWithExternalIntent(src,selector,tests,externalManifest,localV3Pending)
 	if err!=nil{fail("typed-ir-source",err.Error())}
 	if len(manualOptions)>1{fail("typed-ir-manual","expected one explicit manual adapter manifest")}
 	if len(manualOptions)==1&&manualOptions[0]!=""{
 		if mode!="none"||tests!="omit"||program.Entry==0||appendProfile!=""{fail("typed-ir-manual","first explicit manual adapter route requires an ordinary command, --tests omit, --postprocess none and no append profile")}
 		if err=prepareTypedIRManualInput(program,manualOptions[0]);err!=nil{fail("typed-ir-manual",err.Error())}
+	}
+	// The source-only pending shape allowed no import/startup authority.
+	// Before building the ordinary graph require the actual checked v3
+	// manifest and the same sole-local initialized dependency scope.
+	if localV3Pending{
+		if program.manualPlan==nil||len(program.manualPlan.omissions)==0{fail("typed-ir-external-manual","combined manual source requires explicit local v3 source dispositions")}
+		if err=checkTypedIRExternalValueStartupScope(program,program.externalValueStartup);err!=nil{fail("typed-ir-external-manual",err.Error())}
 	}
 	var heapReceipt []byte
 	// Observable slice capacity needs the actual Go target's heap oracle,

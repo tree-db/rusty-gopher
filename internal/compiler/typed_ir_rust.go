@@ -446,7 +446,7 @@ func(e irRustEmitter) functionWithManualInitEmission(fn *IRFunction,capture *typ
 
 func(e irRustEmitter) functionWithEmissions(fn *IRFunction,capture *typedIRManualInitEmission,external *typedIRExternalCallEmission)(string,error){
 	e.fn=fn
-	if external!=nil&&(capture!=nil||external.function!=fn||external.provider==nil||e.p.externalManualProvider!=external.provider||
+	if external!=nil&&(external.function!=fn||external.provider==nil||e.p.externalManualProvider!=external.provider||
 		external.file!=fn.File||external.rustSymbol!=e.unqualified(fn.Symbol)||external.functionStart<0){
 		return "",fmt.Errorf("different actual external manual caller emission")
 	}
@@ -454,6 +454,13 @@ func(e irRustEmitter) functionWithEmissions(fn *IRFunction,capture *typedIRManua
 		if capture.owner==nil||capture.owner.function!=fn||
 			e.p.manualInitializerOwners[fn.Symbol]!=capture.owner||!fn.InitOwner||fn.Entry!=1||len(fn.Blocks)!=2||
 			len(capture.boundaries)!=0||capture.functionStart<0{return "",fmt.Errorf("different actual initializer emission owner")}
+	}
+	if capture!=nil&&external!=nil{
+		if e.p.manualPlan==nil||e.p.externalValueStartup==nil||capture.file!=external.file||
+			capture.file!=fn.File||capture.functionStart!=external.functionStart||
+			capture.owner.bindings!=external.provider.bindings{
+			return "",fmt.Errorf("different actual combined initializer/caller emission")
+		}
 	}
 	var b strings.Builder
 	params,seen,err:=e.callableCaptureParams(fn)
@@ -626,18 +633,20 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 			}
 			for _,fn:=range p.Functions{
 				if fn.File!=fid{continue}
-				var x string
-				var err error
+				var capture *typedIRManualInitEmission
+				var external *typedIRExternalCallEmission
 				if owner:=p.manualInitializerOwners[fn.Symbol];owner!=nil{
 					if owner.emission!=nil{return fmt.Errorf("duplicate actual initializer counterpart emission")}
-					capture:=&typedIRManualInitEmission{owner:owner,file:fid,functionStart:code.Len()}
-					x,err=e.functionWithManualInitEmission(fn,capture);if err!=nil{return err}
+					capture=&typedIRManualInitEmission{owner:owner,file:fid,functionStart:code.Len()}
+				}
+				if provider:=p.externalManualProvider;provider!=nil&&len(provider.byCaller[fn])!=0{
+					external=&typedIRExternalCallEmission{provider:provider,function:fn,file:fid,functionStart:code.Len(),rustSymbol:e.unqualified(fn.Symbol)}
+				}
+				x,err:=e.functionWithEmissions(fn,capture,external);if err!=nil{return err}
+				if capture!=nil{
 					if capture.functionEnd!=code.Len()+len(x){return fmt.Errorf("different actual initializer emitted function range")}
-					owner.emission=capture
-				}else if provider:=p.externalManualProvider;provider!=nil&&len(provider.byCaller[fn])!=0{
-					capture:=&typedIRExternalCallEmission{provider:provider,function:fn,file:fid,functionStart:code.Len(),rustSymbol:e.unqualified(fn.Symbol)}
-					x,err=e.functionWithEmissions(fn,nil,capture);if err!=nil{return err}
-				}else{x,err=e.function(fn);if err!=nil{return err}}
+					capture.owner.emission=capture
+				}
 				code.WriteString(x)
 				fmt.Fprintf(&module,"pub use self::%s::%s;\n",moduleName,e.unqualified(fn.Symbol))
 			}
@@ -648,6 +657,13 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 				SHA256:fmt.Sprintf("%x",sha256.Sum256(file.Source))})
 		}
 		out["src/"+pn+".rs"]=[]byte(module.String())
+	}
+	if p.manualPlan!=nil&&p.externalValueStartup!=nil{
+		source:=p.SourcePackage(1)
+		if source==nil||source.Type==nil||p.manualUnsafeRegions==nil||!p.manualUnsafeRegions.owns(source.Type,types.Unsafe){
+			return fmt.Errorf("missing actual combined canonical unsafe source disposition")
+		}
+		if err:=verifyTypedIRManualExternalInitializerEmissions(p);err!=nil{return err}
 	}
 	if p.manualPlan!=nil{if err:=appendTypedIRManualAssets(e,&root,out);err!=nil{return err}}
 	if p.manualUnsafeRegions!=nil{
