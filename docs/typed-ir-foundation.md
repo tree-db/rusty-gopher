@@ -395,3 +395,54 @@ then independently checks exact manual source/ABI mapping and both Rust
 physical dependency sets. Ordinary differential `RESULT.json` alone is
 not sufficient; `MANUAL-RESULT.json` must also pass. No whole-source
 transpilation or correctness claim follows from ABI-only compilation.
+
+## Explicit local manual value initializers (v2 opt-in)
+
+The `go2rust-manual-adapters/v2` schema additionally owns selected
+local value initializers, not a complete package or its startup effects.
+Its nonempty `initializers` list identifies each original checked package,
+Go file and SHA-256, nonblank package variable, and separate Rust file and
+SHA-256 (`package`, `go_file`, `go_sha256`, `variable`, `rust_file`,
+`rust_sha256`). It may also contain ordinary v1-style body entries in
+`adapters`. The v1 schema and its body-only replay remain unchanged.
+
+The first initializer route requires a single actual checked global
+variable and sole RHS: an immediately invoked no-argument source
+function literal with one unnamed owned value result exactly matching
+the variable's checked type. Imported or outer runtime value/callable
+references and nested callable/concurrent or deferred source control
+inside that replacement are outside this first scope. The affected
+synthetic package initializer must lower to one straight-line entry
+block with its ordinary return. All original checked source, package
+imports, dependency-first startup and original `Info.InitOrder` rows
+are retained, including ordinary and blank destinations. There is no
+source-wide import, unsafe-layout, or other startup waiver.
+
+The explicit supplied Rust code defines a safe no-argument function
+returning the generated `Result0` ABI value. Only the selected RHS is
+manually owned; its value-producing typed operation and the normal
+Store of that single result occur at the actual original ordered row,
+to the same original global Place. It remains ordinary live storage
+for subsequent Go-derived initializers, functions and writes. The
+original source counterpart (which may differ from the file containing
+the package initializer function), generated typed wrapper and separate
+supplied Rust implementation each remain physically linked. The v2
+receipt distinguishes manually supplied initializer actions, mixed
+package initializer owners, generated operations and body wrappers;
+manual actions are not automatically generated Go source coverage.
+
+For separate ordinary differential and v2 proof verification:
+
+```sh
+python3 scripts/verify/verify-typed-ir-manual-initializer.py \
+  --binary ./go2rust --source ./my-module --package . \
+  --manual-adapters manual-adapters.json --evidence ./new-evidence
+```
+
+The original ordinary differential remains unchanged. The isolated v2
+verifier checks the actual generated owner and global symbols, original
+source/owner counterpart and exact typed value/Store bridge, startup
+call order, separate accounting and complete generated source dependency
+custody in both Rust profiles. Both `RESULT.json` and the separate
+`MANUAL-RESULT.json` must pass. The supplied Rust code is explicit trusted
+behavior, not a sandbox or proof of equivalence for arbitrary source.

@@ -1,0 +1,14 @@
+{
+  "schema": "go2rust-manual-adapters/v2",
+  "adapters": [],
+  "initializers": [
+    {
+      "package": "example.invalid/manualinit",
+      "go_file": "z_seed.go",
+      "go_sha256": "cd6313f2726f4808c8a866e0ff9ff26adbf01da36bb7badf3f3b855792940851",
+      "variable": "seed",
+      "rust_file": "seed.rs",
+      "rust_sha256": "76454e66756585fe08a8c3c2fc5ccf91a82fcb87c73685e2dde64ceb4cee3c45"
+    }
+  ]
+}

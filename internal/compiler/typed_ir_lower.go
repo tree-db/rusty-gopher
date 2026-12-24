@@ -175,17 +175,21 @@ func(l *irASTLower) body(origin ast.Node,body *ast.BlockStmt){
 // Multi-valued initializers stage values and conversions before stores.
 func(l *irASTLower) packageInitializer(){
     order:=l.p.Info.InitOrder
-    for _,init:=range order{
+    manualOwner:=l.beginManualInitOwner()
+    for ordinal,init:=range order{
         if init==nil||init.Rhs==nil||len(init.Lhs)==0{l.bad(nil,"invalid checked package initializer")}
+        begin:=l.manualInitBoundary(init,manualOwner)
         targets:=make([]types.Type,len(init.Lhs));places:=make([]IRPlaceID,len(init.Lhs))
         for i,v:=range init.Lhs{
             if v==nil||v.Pkg()!=l.p.Type{l.bad(init.Rhs,"package initializer lost destination identity")}
             targets[i]=v.Type()
             if v.Name()!="_"{places[i]=l.variablePlace(l.symbol(v,init.Rhs),v.Type(),init.Rhs)}
         }
-        values:=l.exprList([]ast.Expr{init.Rhs},len(places),targets)
+        values,manualID:=l.manualInitValue(manualOwner,init,ordinal,places)
+        if manualID==0{values=l.exprList([]ast.Expr{init.Rhs},len(places),targets)}
         for i,p:=range places{if p!=0{values[i]=l.coerce(init.Rhs,values[i],targets[i])}}
         for i,p:=range places{l.store(init.Rhs,p,values[i])}
+        l.recordManualInitRow(manualOwner,init,ordinal,begin,manualID,places)
     }
     l.term(order[len(order)-1].Rhs,IRTerminator{Kind:IRReturn})
 }
