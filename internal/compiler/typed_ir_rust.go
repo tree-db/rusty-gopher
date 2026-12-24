@@ -342,7 +342,7 @@ func(e irRustEmitter) instruction(i IRInstr)(string,error){
 	if i.Op==IRManualInvoke{return renderTypedIRManualInvoke(e,i)}
 	if i.Op==IRManualInit{return renderTypedIRManualInit(e,i)}
 	if i.Op==IRDefer{return e.normalDeferredCall(i)}
-	for _,lower:=range []func(IRInstr)(string,bool,error){e.stockInstruction,e.testingInstruction,e.interfaceInstruction,e.callableInstruction,e.memoryInstruction}{
+	for _,lower:=range []func(IRInstr)(string,bool,error){e.externalManualInstruction,e.stockInstruction,e.testingInstruction,e.interfaceInstruction,e.callableInstruction,e.memoryInstruction}{
 		code,handled,err:=lower(i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
 	}
 	value:=func(n int)string{return e.value(i.Inputs[n])}
@@ -441,7 +441,15 @@ func(e irRustEmitter) function(fn *IRFunction)(string,error){
 }
 
 func(e irRustEmitter) functionWithManualInitEmission(fn *IRFunction,capture *typedIRManualInitEmission)(string,error){
+	return e.functionWithEmissions(fn,capture,nil)
+}
+
+func(e irRustEmitter) functionWithEmissions(fn *IRFunction,capture *typedIRManualInitEmission,external *typedIRExternalCallEmission)(string,error){
 	e.fn=fn
+	if external!=nil&&(capture!=nil||external.function!=fn||external.provider==nil||e.p.externalManualProvider!=external.provider||
+		external.file!=fn.File||external.rustSymbol!=e.unqualified(fn.Symbol)||external.functionStart<0){
+		return "",fmt.Errorf("different actual external manual caller emission")
+	}
 	if capture!=nil{
 		if capture.owner==nil||capture.owner.function!=fn||
 			e.p.manualInitializerOwners[fn.Symbol]!=capture.owner||!fn.InitOwner||fn.Entry!=1||len(fn.Blocks)!=2||
@@ -498,9 +506,11 @@ func(e irRustEmitter) functionWithManualInitEmission(fn *IRFunction,capture *typ
 			if block.ID!=fn.Entry||len(capture.boundaries)!=0{return "",fmt.Errorf("different actual initializer emitted entry block")}
 			capture.boundaries=append(capture.boundaries,capture.functionStart+b.Len())
 		}
-		for _,i:=range block.Instrs{
+		for index,i:=range block.Instrs{
+			start:=b.Len()
 			x,err:=e.instruction(i);if err!=nil{return "",err};b.WriteString(x)
 			if capture!=nil{capture.boundaries=append(capture.boundaries,capture.functionStart+b.Len())}
+			if external!=nil{if err:=external.record(e,block.ID,index,i,start,x);err!=nil{return "",err}}
 		}
 		x,err:=e.terminator(block.Term);if err!=nil{return "",err};b.WriteString(x);b.WriteString("}\n")
 	}
@@ -538,6 +548,10 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 	for _,owner:=range p.manualInitializerOwners{
 		if owner==nil{return fmt.Errorf("missing actual manual initializer emission owner")}
 		owner.emission=nil
+	}
+	if p.externalPlan!=nil{
+		if err:=p.verifyExternalManualProgram();err!=nil{return err}
+		p.externalManualEmissions=make(map[typedIRExternalEmissionKey]typedIRExternalEmittedSite)
 	}
 	if p.StockProfile!=nil&&(interfaces.stock==nil||!interfaces.stock.matches(p,interfaces)){
 		return fmt.Errorf("missing bound typed stock provider transaction")
@@ -586,7 +600,7 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 		// Until the generic stock-provider registry owns that initialization,
 		// do not silently omit it merely because no IR call references it.
 		for _,dep:=range pkg.Source.Type.Imports(){
-			if p.packageIDs[dep]==0&&!interfaces.ownsStandardImport(pkg.Source.Type,dep)&&!p.testingOwnsStandardImport(pkg.Source.Type,dep)&&!p.manualUnsafeRegions.owns(pkg.Source.Type,dep){return fmt.Errorf("typed-ir external package initialization not yet lowered: %s",dep.Path())}
+			if p.packageIDs[dep]==0&&!interfaces.ownsStandardImport(pkg.Source.Type,dep)&&!p.testingOwnsStandardImport(pkg.Source.Type,dep)&&!p.manualUnsafeRegions.owns(pkg.Source.Type,dep)&&!p.ownsExternalManualImport(pkg.Source.Type,dep){return fmt.Errorf("typed-ir external package initialization not yet lowered: %s",dep.Path())}
 		}
 		if len(pkg.InitOrder)!=0&&pkg.InitFunction==0{return fmt.Errorf("typed-ir package initializer missing: %s",pkg.Path)}
 		if p.Entry==0&&!testMode&&(pkg.InitFunction!=0||len(pkg.InitFuncs)!=0){return fmt.Errorf("typed-ir library initialization entry is not yet exposed: %s",pkg.Path)}
@@ -620,6 +634,9 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 					x,err=e.functionWithManualInitEmission(fn,capture);if err!=nil{return err}
 					if capture.functionEnd!=code.Len()+len(x){return fmt.Errorf("different actual initializer emitted function range")}
 					owner.emission=capture
+				}else if provider:=p.externalManualProvider;provider!=nil&&len(provider.byCaller[fn])!=0{
+					capture:=&typedIRExternalCallEmission{provider:provider,function:fn,file:fid,functionStart:code.Len(),rustSymbol:e.unqualified(fn.Symbol)}
+					x,err=e.functionWithEmissions(fn,nil,capture);if err!=nil{return err}
 				}else{x,err=e.function(fn);if err!=nil{return err}}
 				code.WriteString(x)
 				fmt.Fprintf(&module,"pub use self::%s::%s;\n",moduleName,e.unqualified(fn.Symbol))
@@ -638,6 +655,7 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 		if _,exists:=out["go2rust-manual-unsafe-regions.json"];exists{return fmt.Errorf("duplicate actual manual unsafe source disposition receipt")}
 		out["go2rust-manual-unsafe-regions.json"]=ledger
 	}
+	if err:=appendTypedIRExternalManualAssets(e,&root,out);err!=nil{return err}
 	layouts,err:=e.memoryRecordModule(roots);if err!=nil{return err}
 	out["src/go_memory_types.rs"]=[]byte(layouts)
 	rootPath:="src/lib.rs"

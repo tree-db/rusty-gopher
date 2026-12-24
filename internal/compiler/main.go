@@ -900,7 +900,7 @@ func Run() (exit int) {
 		}
 	}()
 	if len(os.Args) < 2 || os.Args[1] != "translate" {
-		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--backend legacy|typed-ir] [--package ./relative/package | --entry-file ./relative/command.go] [--tests include|omit|unit|named-unit|unit-examples|examples|stock-external-unit] [--test-file NAME_test.go] [--example-root ExampleName] [--stock-external-root TestName] [--omit-unit-root TestName] [--omit-example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--manual-adapters MANIFEST] [--postprocess fix|check|fmt|none]")
+		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--backend legacy|typed-ir] [--package ./relative/package | --entry-file ./relative/command.go] [--tests include|omit|unit|named-unit|unit-examples|examples|stock-external-unit] [--test-file NAME_test.go] [--example-root ExampleName] [--stock-external-root TestName] [--omit-unit-root TestName] [--omit-example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--manual-adapters MANIFEST] [--external-manual-adapters MANIFEST] [--postprocess fix|check|fmt|none]")
 		return 2
 	}
 	f := flag.NewFlagSet("translate", flag.ContinueOnError)
@@ -952,6 +952,7 @@ func Run() (exit int) {
 	appendProfile := f.String("append-profile", "", "explicit Go heap-capacity profile (go1.26.3-linux-amd64-v1-heap; -noinline opts into returned rune-byte capacities; -purego selects original pure-Go build variants)")
 	mode := f.String("postprocess", "fix", "fix (default), check, fmt, or none")
 	manualAdapters := f.String("manual-adapters", "", "explicit typed-ir local manual body manifest, ordinary command with --postprocess none")
+	externalManualAdapters := f.String("external-manual-adapters", "", "explicit typed-ir closed external source and manual callable manifest, ordinary command with --postprocess none")
 	hostTrig := f.Bool("allow-host-trig", false, "opt into Rust host transcendental math (not Go bit-identical)")
 	utcClock := f.Bool("utc-clock", false, "opt into the checked real-clock profile with a Go TZ=UTC reference")
 	wallCalendarUTC := f.Bool("closed-wall-calendar-utc", false, "opt into ordinary wall dates and immutable fixed locations under pinned Linux/amd64 Go and TZ=UTC")
@@ -962,18 +963,22 @@ func Run() (exit int) {
 	if f.Parse(os.Args[2:]) != nil || *out == "" || f.NArg() != 0 {
 		return 2
 	}
-	manualSpecified := false
-	f.Visit(func(option *flag.Flag){if option.Name=="manual-adapters"{manualSpecified=true}})
+	manualSpecified,externalManualSpecified := false,false
+	f.Visit(func(option *flag.Flag){
+		if option.Name=="manual-adapters"{manualSpecified=true}
+		if option.Name=="external-manual-adapters"{externalManualSpecified=true}
+	})
 	if manualSpecified && (*backend!="typed-ir"||*manualAdapters==""){fail("typed-ir-manual", "explicit nonempty --manual-adapters requires typed-ir")}
+	if externalManualSpecified && (*backend!="typed-ir"||*externalManualAdapters==""){fail("typed-ir-external-manual", "explicit nonempty --external-manual-adapters requires typed-ir")}
 	if *backend == "typed-ir" {
 		if *tests != "omit" && *tests != "unit" { fail("typed-ir", "expected --tests omit or --tests unit for the generic backend") }
 		f.Visit(func(option *flag.Flag) {
 			switch option.Name {
-			case "source", "out", "package", "tests", "postprocess", "backend", "append-profile", "manual-adapters":
+			case "source", "out", "package", "tests", "postprocess", "backend", "append-profile", "manual-adapters", "external-manual-adapters":
 			default: fail("typed-ir", "legacy-only option --"+option.Name+" is not available on this backend")
 			}
 		})
-		return runTypedIR(*src,*selector,*out,*mode,*appendProfile,*tests,*manualAdapters)
+		return runTypedIRWithExternal(*src,*selector,*out,*mode,*appendProfile,*tests,*externalManualAdapters,*manualAdapters)
 	}
 	if *backend != "legacy" { fail("backend", "expected legacy or typed-ir") }
 	if entryFile != "" {

@@ -46,6 +46,7 @@ func verifyTypedIR(p *IRProgram) error {
 		fn:=p.Function(r.Symbol);if fn==nil||fn.File!=r.File||fn.Package!=r.Package||len(fn.Params)!=1||len(fn.Results)!=0{return fmt.Errorf("original Test root lost concrete source body")}
 	}
 	if err:=verifyTypedIRManualProgram(p);err!=nil{return err}
+	if err:=p.verifyExternalManualProgram();err!=nil{return err}
 	return verifyTypedIRRangeDeferOwners(p)
 }
 

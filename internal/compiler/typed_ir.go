@@ -309,6 +309,9 @@ type IRProgram struct {
 	manualInitializers map[int]*typedIRManualInitializerBinding // selected actual global value initialization sites
 	manualInitializerOwners map[IRSymbolID]*typedIRManualInitOwner // actual ordered source row intervals
 	manualUnsafeRegions *typedIRManualUnsafeRegionProof // explicit v3 final source disposition, never a reachability grant
+	externalPlan *typedIRExternalPlan // explicit selected source-check-only dependency, never local/stock
+	externalManualProvider *typedIRExternalProvider // actual complete final direct call and startup proof
+	externalManualEmissions map[typedIRExternalEmissionKey]typedIRExternalEmittedSite // actual physical caller emission custody
 	packageIDs map[*types.Package]IRPackageID
 	fileIDs map[*ast.File]IRFileID
 	symbolIDs map[types.Object]IRSymbolID

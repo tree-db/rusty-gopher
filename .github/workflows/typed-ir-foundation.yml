@@ -12,6 +12,8 @@ on:
       - 'scripts/verify/verify-typed-ir-manual-initializer.py'
       - 'scripts/verify/verify-typed-ir-manual-unsafe-regions.py'
       - 'scripts/verify/typed-ir-manual-regions-source.go'
+      - 'scripts/verify/prepare-typed-ir-external-fixture.py'
+      - 'scripts/verify/verify-typed-ir-external.py'
       - 'go.mod'
       - 'go.sum'
       - 'cli.go'
@@ -26,7 +28,7 @@ concurrency:
 jobs:
   generic:
     name: Optional / generic typed-IR ordinary commands and tests
-    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'generic/typed-ir-foundation' || github.head_ref == 'generic/typed-ir-semantics' || github.head_ref == 'generic/typed-ir-original-tests' || github.head_ref == 'generic/typed-ir-stock-providers' || github.head_ref == 'generic/typed-ir-language-dataflow' || github.head_ref == 'generic/typed-ir-stock-extensions' || github.head_ref == 'generic/typed-ir-language-control' || github.head_ref == 'generic/typed-ir-stock-io-varint' || github.head_ref == 'generic/typed-ir-callable-control' || github.head_ref == 'generic/typed-ir-memory-conversions' || github.head_ref == 'generic/typed-ir-interface-storage-aggregate-fmt' || github.head_ref == 'generic/typed-ir-sequential-atomics' || github.head_ref == 'generic/typed-ir-stock-numerror' || github.head_ref == 'generic/typed-ir-stock-order-startup' || github.head_ref == 'generic/typed-ir-deferred-mutations' || github.head_ref == 'generic/typed-ir-atomic-promoted-methodval' || github.head_ref == 'generic/typed-ir-builtin-tuple' || github.head_ref == 'generic/typed-ir-deferred-native-fmt' || github.head_ref == 'generic/typed-ir-stock-noop-positive-receipt' || github.head_ref == 'generic/typed-ir-native-factory-method-owner' || github.head_ref == 'generic/typed-ir-atomic-constrained-promotion' || github.head_ref == 'generic/typed-ir-rangefunc-return' || github.head_ref == 'generic/typed-ir-rangefunc-defer' || github.head_ref == 'generic/typed-ir-math-bits-len' || github.head_ref == 'generic/typed-ir-stock-push-sequences' || github.head_ref == 'generic/typed-ir-slices-sortfunc' || github.head_ref == 'generic/typed-ir-go-layout' || github.head_ref == 'generic/typed-ir-collect-capacity-blind' || github.head_ref == 'generic/typed-ir-range-result-families' || github.head_ref == 'generic/typed-ir-runtime-target' || github.head_ref == 'generic/typed-ir-format-callable-families' || github.head_ref == 'generic/typed-ir-manual-local-body' || github.head_ref == 'generic/typed-ir-nested-record-families' || github.head_ref == 'generic/typed-ir-manual-value-initializer' || github.head_ref == 'generic/typed-ir-staged-interface-families' || github.head_ref == 'generic/typed-ir-manual-unsafe-regions') && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch' }}
+    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'generic/typed-ir-foundation' || github.head_ref == 'generic/typed-ir-semantics' || github.head_ref == 'generic/typed-ir-original-tests' || github.head_ref == 'generic/typed-ir-stock-providers' || github.head_ref == 'generic/typed-ir-language-dataflow' || github.head_ref == 'generic/typed-ir-stock-extensions' || github.head_ref == 'generic/typed-ir-language-control' || github.head_ref == 'generic/typed-ir-stock-io-varint' || github.head_ref == 'generic/typed-ir-callable-control' || github.head_ref == 'generic/typed-ir-memory-conversions' || github.head_ref == 'generic/typed-ir-interface-storage-aggregate-fmt' || github.head_ref == 'generic/typed-ir-sequential-atomics' || github.head_ref == 'generic/typed-ir-stock-numerror' || github.head_ref == 'generic/typed-ir-stock-order-startup' || github.head_ref == 'generic/typed-ir-deferred-mutations' || github.head_ref == 'generic/typed-ir-atomic-promoted-methodval' || github.head_ref == 'generic/typed-ir-builtin-tuple' || github.head_ref == 'generic/typed-ir-deferred-native-fmt' || github.head_ref == 'generic/typed-ir-stock-noop-positive-receipt' || github.head_ref == 'generic/typed-ir-native-factory-method-owner' || github.head_ref == 'generic/typed-ir-atomic-constrained-promotion' || github.head_ref == 'generic/typed-ir-rangefunc-return' || github.head_ref == 'generic/typed-ir-rangefunc-defer' || github.head_ref == 'generic/typed-ir-math-bits-len' || github.head_ref == 'generic/typed-ir-stock-push-sequences' || github.head_ref == 'generic/typed-ir-slices-sortfunc' || github.head_ref == 'generic/typed-ir-go-layout' || github.head_ref == 'generic/typed-ir-collect-capacity-blind' || github.head_ref == 'generic/typed-ir-range-result-families' || github.head_ref == 'generic/typed-ir-runtime-target' || github.head_ref == 'generic/typed-ir-format-callable-families' || github.head_ref == 'generic/typed-ir-manual-local-body' || github.head_ref == 'generic/typed-ir-nested-record-families' || github.head_ref == 'generic/typed-ir-manual-value-initializer' || github.head_ref == 'generic/typed-ir-staged-interface-families' || github.head_ref == 'generic/typed-ir-manual-unsafe-regions' || github.head_ref == 'generic/typed-ir-external-manual-dependencies') && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -63,10 +65,86 @@ jobs:
             '5c29dd5e44b2e467990aee54d5a1661ac40d77f0a5d22eea0647a57a1fd071bf' scripts/verify/verify-typed-ir-manual.py \
             'd258fd228dc6389243034820f0fa6fbe6172459b03f812b1985f5c11edb8b54a' scripts/verify/verify-typed-ir-manual-initializer.py \
             'feec8c422bf4114fa640421b50462f34437e4a3bc9f29adee2564217406d3b6e' scripts/verify/verify-typed-ir-manual-unsafe-regions.py \
-            '00b217279a837e8830a47bcbf2697526d193008ce136c9804225689b127a7633' scripts/verify/typed-ir-manual-regions-source.go | sha256sum --strict --check
+            '00b217279a837e8830a47bcbf2697526d193008ce136c9804225689b127a7633' scripts/verify/typed-ir-manual-regions-source.go \
+            'ff146e9865355dd86e0c92e8bbbe2319a3cdcbe23cdc9b4321611e09eb5778ef' scripts/verify/prepare-typed-ir-external-fixture.py \
+            'b8dd129eac59bfa44d5596d9b99b2bc16cfd951bed6347f2ec874f02b44d6a70' scripts/verify/verify-typed-ir-external.py | sha256sum --strict --check
           cases="$RUNNER_TEMP/typed-ir-foundation-proof"
           mkdir -p "$cases"
           failed=0
+          run_external_case() {
+            local source="$1" package="$2" evidence="$3"
+            local work metadata fields proxy archive archive_sha module version
+            local -a parsed
+            # This independent positive uses only the exact authored .invalid
+            # module and its deterministic file proxy. No public network.
+            if [[ "$package" != . ]]; then return 1; fi
+            if ! work=$(mktemp -d "$RUNNER_TEMP/typed-ir-external-fixture.XXXXXX"); then return 1; fi
+            metadata="$work/preparer.json"
+            if ! python3 -IB scripts/verify/prepare-typed-ir-external-fixture.py \
+              --fixture "$source" --layout-sha256 9624c9cbacb56028150a5cdfecb2e13fa37a000d5ddb2bed67f8ef92db8f4f45 \
+              --source-pin dependency/go.mod 57334ca935262986e5acba194609d261a3fd97c843253c2b418d6472d0bef8a6 \
+              --source-pin dependency/word.go fe42afa2b1774960a693000436cae6c422a464a265187a2dd8d60d394fafeb6e \
+              --source-pin consumer/go.mod 9dba2281f7ac51afcd32b6b7df06f594905a76de524d5c7536335be685bf41df \
+              --source-pin consumer/go.sum 53a4e72fb26eba24a8efbe8cc8b96faead60e613e6a16696eca8d8dd2085b1f5 \
+              --source-pin consumer/main.go f046f00950e93742a64d381a1a53791d5bb3417bf328bb9f59d73bca6cba36c7 \
+              --source-pin consumer/word.rs 0399e060c1ec3a3edae8412683a8c2129b7069fb4931eb835966fbc5a0a91890 \
+              --source-pin consumer/external-manual.json 64df395bf4d256d231ad8b85add1b40a84733e8e2995ad8d200bb10c93caf0ba \
+              --source-pin offline-proxy-layout.json 9624c9cbacb56028150a5cdfecb2e13fa37a000d5ddb2bed67f8ef92db8f4f45 \
+              --proxy-dir "$work/proxy" > "$metadata" 2> "$work/preparer.stderr"; then
+              mkdir -p "$evidence" && cp "$metadata" "$evidence/EXTERNAL-PROXY-PREP.json" && cp "$work/preparer.stderr" "$evidence/EXTERNAL-PROXY-PREP.stderr"
+              return 1
+            fi
+            if ! fields=$(python3 -IB - "$metadata" "$work" <<'PY'
+          import hashlib, json, pathlib, re, stat, sys
+          data = json.loads(pathlib.Path(sys.argv[1]).read_bytes())
+          root = pathlib.Path(sys.argv[2]).resolve(strict=True)
+          proxy = root / "proxy"
+          module, version = "example.invalid/extword", "v1.0.0"
+          archive = proxy / module / "@v" / (version + ".zip")
+          if not (data.get("proxy_url") == proxy.as_uri()
+                  and data.get("archive") == str(archive)
+                  and data.get("module") == module and data.get("version") == version
+                  and data.get("layout_sha256") == "9624c9cbacb56028150a5cdfecb2e13fa37a000d5ddb2bed67f8ef92db8f4f45"
+                  and archive.resolve(strict=True) == archive and stat.S_ISREG(archive.lstat().st_mode)
+                  and re.fullmatch(r"[0-9a-f]{64}", data.get("archive_sha256", ""))
+                  and data["archive_sha256"] == hashlib.sha256(archive.read_bytes()).hexdigest()):
+              raise SystemExit("different sealed local proxy preparer receipt")
+          print(data["proxy_url"], data["archive"], data["archive_sha256"], module, version, sep="\n")
+          PY
+            ); then return 1; fi
+            mapfile -t parsed <<< "$fields"
+            if [[ "${#parsed[@]}" -ne 5 ]]; then return 1; fi
+            proxy="${parsed[0]}"; archive="${parsed[1]}"; archive_sha="${parsed[2]}"
+            module="${parsed[3]}"; version="${parsed[4]}"
+            if ! mkdir "$work/modcache" "$work/gocache" "$work/seed"; then return 1; fi
+            if ! cp "$source/consumer/go.mod" "$source/consumer/go.sum" "$work/seed/"; then return 1; fi
+            if ! (cd "$work/seed" && printf '%s  %s\n' \
+              '9dba2281f7ac51afcd32b6b7df06f594905a76de524d5c7536335be685bf41df' go.mod \
+              '53a4e72fb26eba24a8efbe8cc8b96faead60e613e6a16696eca8d8dd2085b1f5' go.sum | sha256sum --strict --check); then return 1; fi
+            if ! (
+              cd "$work/seed" || exit 1
+              env GOENV=off GOFLAGS= GOWORK=off GOTOOLCHAIN=local GO111MODULE=on \
+                GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOEXPERIMENT= \
+                GOPROXY="$proxy" GOSUMDB=off GOPRIVATE= GONOPROXY=none GONOSUMDB=none GOINSECURE= GOVCS='*:off' \
+                GOMODCACHE="$work/modcache" GOCACHE="$work/gocache" \
+                go mod download -json "$module@$version"
+            ) > "$work/module-download.json" 2> "$work/module-download.stderr"; then
+              mkdir -p "$evidence" && cp "$metadata" "$evidence/EXTERNAL-PROXY-PREP.json" && cp "$work/module-download.json" "$evidence/EXTERNAL-MODULE-DOWNLOAD.json" && cp "$work/module-download.stderr" "$evidence/EXTERNAL-MODULE-DOWNLOAD.stderr"
+              return 1
+            fi
+            if ! cmp -s "$work/seed/go.mod" "$source/consumer/go.mod" || ! cmp -s "$work/seed/go.sum" "$source/consumer/go.sum"; then return 1; fi
+            local status=0
+            if ! python3 -IB scripts/verify/verify-typed-ir-external.py \
+              --binary "$RUNNER_TEMP/typed-ir-compiler" --fixture "$source" \
+              --module-cache "$work/modcache" --go-cache "$work/gocache" \
+              --module-archive "$archive" --archive-sha256 "$archive_sha" --evidence "$evidence"; then status=1; fi
+            if ! mkdir -p "$evidence" \
+              || ! cp "$metadata" "$evidence/EXTERNAL-PROXY-PREP.json" \
+              || ! cp "$work/preparer.stderr" "$evidence/EXTERNAL-PROXY-PREP.stderr" \
+              || ! cp "$work/module-download.json" "$evidence/EXTERNAL-MODULE-DOWNLOAD.json" \
+              || ! cp "$work/module-download.stderr" "$evidence/EXTERNAL-MODULE-DOWNLOAD.stderr"; then return 1; fi
+            return "$status"
+          }
           run_case() {
             local label="$1" source="$2" package="$3"
             shift 3
@@ -95,6 +173,10 @@ jobs:
                 --manual-adapters "$2" --evidence "$cases/$label"; then
                 failed=1
               fi
+              return 0
+            fi
+            if [[ "$#" -eq 1 && "$1" == external-manual ]]; then
+              if ! run_external_case "$source" "$package" "$cases/$label"; then failed=1; fi
               return 0
             fi
             local options=()
@@ -203,6 +285,7 @@ jobs:
           run_case dynamic-interface-result-family testdata/typed_ir/dynamic_interface_result_family .
           run_case interface-inventory-root-growth testdata/typed_ir/interface_inventory_root_growth .
           run_case manual-unsafe-regions testdata/typed_ir/manual_unsafe_regions . manual-unsafe-regions manual-adapters.json
+          run_case external-manual-dependency testdata/typed_ir/external_dependency_source_fixture . external-manual
           exit "$failed"
       - if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
@@ -215,5 +298,6 @@ jobs:
             ${{ runner.temp }}/typed-ir-foundation-proof/*/*.status
             ${{ runner.temp }}/typed-ir-foundation-proof/*/*.d
             ${{ runner.temp }}/typed-ir-foundation-proof/*/generated
+            ${{ runner.temp }}/typed-ir-foundation-proof/*/external-selected
           if-no-files-found: ignore
           retention-days: 14
