@@ -149,3 +149,39 @@ automatic promotion, deletion, overwrite, or runtime fallback occurs.
 The compiler's source/layout and ownership receipts only establish what
 actually generated and linked. The Go/Rust differential checks establish
 the particular behavioral claims. Keep both when updating a hybrid project.
+
+## Explicit owned value-receiver methods (v4 body-only)
+
+An ordinary concrete local value-receiver method can be selected with
+`go2rust-manual-adapters/v4`. An adapter row for an original method
+adds both `receiver_type` (its canonical local named receiver base, e.g.
+`Meter`) and `receiver_mode: "value_receiver"` to the existing explicit
+source, Rust file, digest and argument-mode fields. Ordinary function
+entries remain unchanged. The stable method history key is
+`go.method/v1:<package>#<receiver_type>.<function>`, independent of the
+physical generated wrapper index. The actual checked receiver is a
+separate owned ABI slot; its exact nominal layout and receiver mode
+participate in the deep signature contract.
+
+The generated wrapper exposes a `Receiver` alias before ordinary
+`Arg0`, `Arg1`, etc. Handwritten Rust defines an owned invocation such
+as `invoke(receiver: super::Receiver, value: super::Arg0) -> super::Result0`.
+The ordinary compiler samples the receiver value before an actual later
+argument call, as in Go; the method body receives a copy, not mutable
+access to the caller's original receiver object. The original file's
+other methods and functions can still be generated.
+
+This first method scope accepts exact original nonpointer receiver
+identity, direct checked ordinary MethodVal invocation, owned finite
+receiver and result shape and the existing ordered argument modes.
+Saved method values, promoted/embedded or pointer receivers, generic
+methods, dynamic/interface and deferred uses are not silently admitted.
+Method-aware maintenance emits the distinct `go2rust-manual-maintenance/v3`
+report with exact receiver metadata and the `receipt-v3` manual asset
+receipt. It supports report and fresh regeneration with the same selected
+manual declarations only; candidate/promotion and initializer/omission/
+capsule combinations are not supported in this first method profile.
+To change the selected method ownership or migrate from an older report
+schema, establish a separate reviewed new baseline. Compiler upgrades
+within each supported profile preserve stable source/ABI contracts
+rather than requiring the same executable hash.

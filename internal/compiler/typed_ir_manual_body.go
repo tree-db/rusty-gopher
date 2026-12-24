@@ -31,7 +31,7 @@ func lowerTypedIRManualBody(p *IRProgram, b *typedIRInstanceBindings,
 	if err != nil { return err }
 	if manual != bound.decl || bound.decl.id != f.ManualAdapter || len(f.Locals) != 0 ||
 		len(f.Captures) != 0 || len(f.CapturedCells) != 0 ||
-		f.Receiver != 0 || f.RangeDeferOwner != 0 ||
+		f.RangeDeferOwner != 0 ||
 		f.Entry != 1 || len(f.Blocks) != 2 || f.Blocks[1].ID != f.Entry ||
 		len(f.Values) != 1 || len(f.Places) != 1 ||
 		f.Blocks[1].Term.Kind != IRTermInvalid || len(f.Blocks[1].Instrs) != 0 ||
@@ -42,9 +42,10 @@ func lowerTypedIRManualBody(p *IRProgram, b *typedIRInstanceBindings,
 	if span.File != f.File || span.End <= span.Start {
 		return fmt.Errorf("manual local body lacks actual original declaration span")
 	}
-	inputs := make([]IRValueID, 0, len(bound.params))
-	for j, id := range f.Params {
-		t := bound.params[j]
+	formals, types := typedIRManualFormalInputs(bound,f)
+	inputs := make([]IRValueID, 0, len(types))
+	for j, id := range formals {
+		t := types[j]
 		place := f.NewPlace(IRPlace{Kind: IRPlaceSymbol, Type: t, Symbol: id, Span: span})
 		value := f.NewValue(t, span)
 		f.Emit(f.Entry, IRInstr{Op: IRLoad, Type: t,
@@ -65,6 +66,13 @@ func lowerTypedIRManualBody(p *IRProgram, b *typedIRInstanceBindings,
 	}
 	p.manualBodies[f.Symbol] = bound
 	return verifyTypedIRManualBody(p, f)
+}
+
+// The owned receiver is sampled from its actual checked local slot first;
+// the ordinary argument indices and result ABI never change.
+func typedIRManualFormalInputs(b *typedIRManualBinding,f *IRFunction)([]IRSymbolID,[]IRTypeID){
+	if b.receiver==0{return f.Params,b.params}
+	return append([]IRSymbolID{f.Receiver},f.Params...),append([]IRTypeID{b.receiver},b.params...)
 }
 
 func typedIRManualSameValueIDs(a, b []IRValueID) bool {
@@ -154,7 +162,7 @@ func verifyTypedIRManualBody(p *IRProgram, f *IRFunction) error {
 	}
 	if f.ManualAdapter < 0 || p.manualPlan == nil || f.Entry != 1 ||
 		len(f.Blocks) != 2 || f.Blocks[1].ID != f.Entry || f.InitOwner ||
-		f.Closure != 0 || f.Receiver != 0 || f.RangeDeferOwner != 0 ||
+		f.Closure != 0 || f.RangeDeferOwner != 0 ||
 		len(f.Locals) != 0 || len(f.Captures) != 0 || len(f.CapturedCells) != 0 {
 		return fail("different actual local wrapper shell")
 	}
@@ -173,7 +181,7 @@ func verifyTypedIRManualBody(p *IRProgram, f *IRFunction) error {
 	}
 	manual, err := graph.checkedManualInstance(graph.Instance(f.Instance))
 	if err != nil { return err }
-	if manual != bound.decl || actual.decl != bound.decl ||
+	if manual != bound.decl || actual.decl != bound.decl || actual.receiver!=bound.receiver ||
 		!typedIRManualSameTypeIDs(actual.params, bound.params) ||
 		!typedIRManualSameTypeIDs(actual.results, bound.results) {
 		return fail("different final checked Go declaration/ABI")
@@ -182,18 +190,19 @@ func verifyTypedIRManualBody(p *IRProgram, f *IRFunction) error {
 	if span.File != f.File || span.End <= span.Start {
 		return fail("missing actual declaration span")
 	}
-	n, r := len(actual.params), len(actual.results)
+	formals, formalTypes := typedIRManualFormalInputs(actual,f)
+	n, r := len(formalTypes), len(actual.results)
 	block := f.Blocks[1]
 	if len(block.Instrs) != n+1 || len(f.Places) != n+1 ||
-		len(f.Values) != n+r+1 || len(f.Params) != n || len(f.Results) != r || r == 0 {
+		len(f.Values) != n+r+1 || len(formals) != n || len(f.Results) != r || r == 0 {
 		return fail("different exact wrapper body census")
 	}
 	inputs := make([]IRValueID, n)
-	for j, t := range actual.params {
+	for j, t := range formalTypes {
 		placeID, valueID := IRPlaceID(j+1), IRValueID(j+1)
 		place, value := f.Places[placeID], f.Values[valueID]
 		if place.ID != placeID || place.Kind != IRPlaceSymbol ||
-			place.Type != t || place.Symbol != f.Params[j] ||
+			place.Type != t || place.Symbol != formals[j] ||
 			place.Parent != 0 || place.Base != 0 || place.Index != 0 ||
 			len(place.Field) != 0 || place.Span != span ||
 			value.ID != valueID || value.Type != t || value.Span != span {
@@ -243,7 +252,8 @@ func renderTypedIRManualInvoke(e irRustEmitter, i IRInstr) (string, error) {
 		return "", err
 	}
 	bound := e.p.manualBodies[e.fn.Symbol]
-	original := e.fn.Blocks[e.fn.Entry].Instrs[len(bound.params)]
+	_,formalTypes:=typedIRManualFormalInputs(bound,e.fn)
+	original := e.fn.Blocks[e.fn.Entry].Instrs[len(formalTypes)]
 	if !typedIRSameManualInstruction(i, original) {
 		return "", irUnsupported(i.Span, "manual invocation differs from verified actual body")
 	}

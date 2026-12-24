@@ -53,7 +53,7 @@ func(p *IRProgram) recheckManualInput()error{
 }
 
 func sameTypedIRManualBinding(a,b *typedIRManualBinding)bool{
-    return a!=nil&&b!=nil&&a.decl==b.decl&&a.bindings==b.bindings&&a.function==b.function&&
+    return a!=nil&&b!=nil&&a.decl==b.decl&&a.bindings==b.bindings&&a.function==b.function&&a.receiver==b.receiver&&
         typedIRManualSameTypeIDs(a.params,b.params)&&typedIRManualSameTypeIDs(a.results,b.results)
 }
 
@@ -88,6 +88,7 @@ func verifyTypedIRManualProgram(p *IRProgram)error{
     bound,err:=p.manualPlan.bindAll(graph);if err!=nil{return err}
     if len(bound)!=len(actual){return fmt.Errorf("incomplete actual reached manual manifest")}
     for _,b:=range bound{if b==nil||b.function==nil||!sameTypedIRManualBinding(actual[b.function.Symbol],b){return fmt.Errorf("different final manual manifest binding")}}
+    if err:=verifyTypedIRManualMethodUses(p,graph,actual);err!=nil{return err}
     for _,f:=range p.Functions{
         for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
             own:=actual[i.Symbol]
@@ -96,6 +97,12 @@ func verifyTypedIRManualProgram(p *IRProgram)error{
                 // The exact self marker and sole invocation were checked
                 // by verifyTypedIRManualBody in this physical body.
                 if own.function!=f{return irUnsupported(i.Span,"manual invocation has different body owner")}
+                continue
+            }
+            if own.decl.receiver!=nil{
+                // The separate exact source/graph/physical method proof
+                // above accounts for each sole ordinary direct use.
+                if i.Op!=IRMethodRef{return irUnsupported(i.Span,"manual value method reference has no checked direct use")}
                 continue
             }
             target:=own.function
@@ -145,6 +152,12 @@ func appendTypedIRManualAssets(e irRustEmitter,root *strings.Builder,out map[str
     p:=e.p
     if p==nil||p.manualPlan==nil||root==nil||out==nil{return fmt.Errorf("missing actual manual asset owner")}
     if err:=verifyTypedIRManualProgram(p);err!=nil{return err}
+    for _,own:=range p.manualBodies{
+        if own!=nil&&own.decl!=nil&&own.decl.receiver!=nil{
+            if err:=verifyTypedIRManualMethodInterfaceScope(p,own.bindings,e.interfaces);err!=nil{return err}
+            break // verification covers the complete selected method set
+        }
+    }
     if err:=p.recheckManualInput();err!=nil{return err}
     moduleRoot,err:=filepath.EvalSymlinks(p.Compiler.root);if err!=nil{return err}
     moduleRoot,err=filepath.Abs(moduleRoot);if err!=nil{return err}
@@ -152,6 +165,8 @@ func appendTypedIRManualAssets(e irRustEmitter,root *strings.Builder,out map[str
     if err!=nil||!in(moduleRoot,p.manualManifestPath){return fmt.Errorf("different actual manual manifest path")}
     receipt:=typedIRManualAssetReceipt{Schema:"go2rust-manual-adapters/receipt-v1",
         ManifestPath:filepath.ToSlash(relative),ManifestSHA256:typedIRManualDigest(p.manualPlan.manifest)}
+    manifest,err:=typedIRManualDecode(p.manualPlan.manifest);if err!=nil{return err}
+    if manifest.Schema=="go2rust-manual-adapters/v4"{receipt.Schema="go2rust-manual-adapters/receipt-v3"}
     byID:=map[int]*typedIRManualBinding{}
     for _,f:=range p.Functions{
         count:=0;for _,b:=range f.Blocks[1:]{count+=len(b.Instrs)}

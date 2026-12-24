@@ -58,6 +58,10 @@ func typedIRMaintenanceValidateExtendedReport(r *typedIRManualMaintenanceReport)
 		if extended{return fmt.Errorf("v1 report claims extended maintenance ownership")}
 		return nil
 	}
+	if r.Schema=="go2rust-manual-maintenance/v3"{
+		if extended||r.CandidateID!=""||r.CandidateStatus!=""||r.CandidateOriginalRust!=""||r.CandidateOriginalRustSHA256!=""||len(r.Promoted)!=0||r.ManualBodies==0{return fmt.Errorf("different method maintenance report/regeneration-only census")}
+		return nil
+	}
 	if r.Schema!="go2rust-manual-maintenance/v2"||!extended||r.ManualInitializers!=len(r.Initializers)||r.CandidateID!=""||len(r.Promoted)!=0||
 		r.MixedInitializerOwners<0||r.MixedInitializerOwners>r.ManualInitializers||
 		(r.ManualInitializers>0)!=(r.MixedInitializerOwners>0)||
@@ -278,6 +282,7 @@ func(t *typedIRManualMaintenanceTxn) finishExtended(b *typedIRInstanceBindings,r
 	if err:=t.collectOmissions(r);err!=nil{return err}
 	if err:=t.collectCapsule(r);err!=nil{return err}
 	if r.ManualInitializers!=0||len(r.Omissions)!=0||r.DependencyCapsule!=nil{
+		if r.Schema=="go2rust-manual-maintenance/v3"{return fmt.Errorf("method maintenance excludes initializer, omission and capsule scope")}
 		r.Schema="go2rust-manual-maintenance/v2"
 		if r.CandidateID!=""||len(r.Promoted)!=0{return fmt.Errorf("extended maintenance is report/regeneration only")}
 	}
