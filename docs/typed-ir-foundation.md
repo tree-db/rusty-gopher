@@ -97,7 +97,10 @@ The current sequential-only profile may also use selected canonical stock
 sync/atomic uint64 functions and actual projected Int64/Bool methods through
 the same typed Place storage. Covered promoted Int64/Bool method values
 retain the actual checked sampled declaring pointer and checked embedding
-path; the provider does not project the receiver again. The source still
+path; the provider does not project the receiver again. A covered
+constraint-selected promoted method value uses the same concrete generic
+selection proof, actual satisfying receiver type, original checked
+constraint selection and sampled canonical pointer. The source still
 needs its actual direct stock import; promoted method expressions and
 unproved dynamic or cross-package ownership remain outside this scope.
 These are ordinary single-thread semantic operations, not concurrent

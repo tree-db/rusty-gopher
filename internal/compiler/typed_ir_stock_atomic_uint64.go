@@ -201,7 +201,16 @@ func (q *typedIRAtomicUint64Provider) checkPromotedSampledRef(f *IRFunction, i I
 	if err != nil || actualReceiver == nil || !types.Identical(actualReceiver, ref.ReceiverType) {
 		return fail()
 	}
-	root, declaring, fields, dynamic, err := typedIRRootForConcreteSelection(ref.Selection, ref.ReceiverType)
+	// Keep the original source selection above for identity. Monomorphized
+	// constraint methods use exactly the graph's actual chosen concrete
+	// selection, not the interface declaration's field/method path.
+	chosen, concreteMethod, concreteReceiver, err := typedIRConcreteMethodSelection(owner, ref.Selection)
+	if err != nil || chosen == nil || concreteMethod == nil || concreteMethod.Origin() != fn ||
+		concreteReceiver == nil || !types.Identical(concreteReceiver, ref.ReceiverType) ||
+		chosen.Indirect() != ref.Indirect {
+		return fail()
+	}
+	root, declaring, fields, dynamic, err := typedIRRootForConcreteSelection(chosen, concreteReceiver)
 	if err != nil || dynamic || root.Func != fn || len(root.TypeArgs) != 0 ||
 		!types.Identical(declaring, ptr) || len(fields) != len(i.FieldPath) ||
 		len(ref.ReceiverPath) != len(fields) {
