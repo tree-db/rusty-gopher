@@ -342,7 +342,7 @@ func(e irRustEmitter) instruction(i IRInstr)(string,error){
 	if i.Op==IRManualInvoke{return renderTypedIRManualInvoke(e,i)}
 	if i.Op==IRManualInit{return renderTypedIRManualInit(e,i)}
 	if i.Op==IRDefer{return e.normalDeferredCall(i)}
-	for _,lower:=range []func(IRInstr)(string,bool,error){e.externalManualInstruction,e.stockInstruction,e.testingInstruction,e.interfaceInstruction,e.callableInstruction,e.memoryInstruction}{
+	for _,lower:=range []func(IRInstr)(string,bool,error){e.dependencyCapsuleInstruction,e.externalManualInstruction,e.stockInstruction,e.testingInstruction,e.interfaceInstruction,e.callableInstruction,e.memoryInstruction}{
 		code,handled,err:=lower(i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
 	}
 	value:=func(n int)string{return e.value(i.Inputs[n])}
@@ -445,6 +445,10 @@ func(e irRustEmitter) functionWithManualInitEmission(fn *IRFunction,capture *typ
 }
 
 func(e irRustEmitter) functionWithEmissions(fn *IRFunction,capture *typedIRManualInitEmission,external *typedIRExternalCallEmission)(string,error){
+	return e.functionWithCapsuleEmissions(fn,capture,external,nil)
+}
+
+func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typedIRManualInitEmission,external *typedIRExternalCallEmission,capsule *typedIRDependencyCapsuleCallEmission)(string,error){
 	e.fn=fn
 	if external!=nil&&(external.function!=fn||external.provider==nil||e.p.externalManualProvider!=external.provider||
 		external.file!=fn.File||external.rustSymbol!=e.unqualified(fn.Symbol)||external.functionStart<0){
@@ -460,6 +464,14 @@ func(e irRustEmitter) functionWithEmissions(fn *IRFunction,capture *typedIRManua
 			capture.file!=fn.File||capture.functionStart!=external.functionStart||
 			capture.owner.bindings!=external.provider.bindings{
 			return "",fmt.Errorf("different actual combined initializer/caller emission")
+		}
+	}
+	if capsule!=nil{
+		if external!=nil||capsule.program==nil||capsule.program!=e.p.dependencyCapsuleProgram||capsule.function!=fn||
+			capsule.file!=fn.File||capsule.rustSymbol!=e.unqualified(fn.Symbol)||capsule.functionStart<0||
+			(capture!=nil&&(capture.file!=capsule.file||capture.functionStart!=capsule.functionStart||
+				capture.owner.bindings!=capsule.program.bindings)){
+			return "",fmt.Errorf("different actual fixed dependency capsule caller emission")
 		}
 	}
 	var b strings.Builder
@@ -518,6 +530,7 @@ func(e irRustEmitter) functionWithEmissions(fn *IRFunction,capture *typedIRManua
 			x,err:=e.instruction(i);if err!=nil{return "",err};b.WriteString(x)
 			if capture!=nil{capture.boundaries=append(capture.boundaries,capture.functionStart+b.Len())}
 			if external!=nil{if err:=external.record(e,block.ID,index,i,start,x);err!=nil{return "",err}}
+			if capsule!=nil{if err:=capsule.record(e,block.ID,index,i,start,x);err!=nil{return "",err}}
 		}
 		x,err:=e.terminator(block.Term);if err!=nil{return "",err};b.WriteString(x);b.WriteString("}\n")
 	}
@@ -566,6 +579,7 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 	if interfaces.stock!=nil&&len(interfaces.stock.initializationActions())!=0&&p.Entry==0&&len(p.TestRoots)==0{
 		return fmt.Errorf("prepared stock initialization requires an actual command or test entry")
 	}
+	if err:=p.beginDependencyCapsuleEmission(interfaces);err!=nil{return err}
 	e:=irRustEmitter{p:p,interfaces:interfaces}
 	c:=p.Compiler
 	out:=map[string][]byte{}
@@ -581,6 +595,7 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 	out["src/go_fmt_scalar.rs"]=fmtAsset
 	license,patents:=licenses.Go1263();out["LICENSE-Go"],out["PATENTS-Go"]=license,patents
 	if interfaces.stock!=nil{if err:=interfaces.stock.appendAssets(p,interfaces,&root,out);err!=nil{return err}}
+	if err:=appendTypedIRDependencyCapsuleAssets(e,&root,out);err!=nil{return err}
 	out["src/go_string_range.rs"]=[]byte(genericStringRangeRuntime())
 	out["src/go_exit.rs"]=typedIRGoexitRuntime
 	testMode:=len(p.TestRoots)!=0
@@ -607,7 +622,17 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 		// Until the generic stock-provider registry owns that initialization,
 		// do not silently omit it merely because no IR call references it.
 		for _,dep:=range pkg.Source.Type.Imports(){
-			if p.packageIDs[dep]==0&&!interfaces.ownsStandardImport(pkg.Source.Type,dep)&&!p.testingOwnsStandardImport(pkg.Source.Type,dep)&&!p.manualUnsafeRegions.owns(pkg.Source.Type,dep)&&!p.ownsExternalManualImport(pkg.Source.Type,dep){return fmt.Errorf("typed-ir external package initialization not yet lowered: %s",dep.Path())}
+			if p.packageIDs[dep]!=0{continue}
+			if p.dependencyCapsuleInput!=nil{
+				// A selected capsule owns the complete independent source
+				// and effect receipt, not just a directly used operation.
+				if !p.ownsDependencyCapsuleImport(pkg.Source.Type,dep)||
+					(dep==types.Unsafe&&!p.manualUnsafeRegions.owns(pkg.Source.Type,dep)){
+					return fmt.Errorf("unowned actual fixed dependency capsule import: %s",dep.Path())
+				}
+			}else if !interfaces.ownsStandardImport(pkg.Source.Type,dep)&&!p.testingOwnsStandardImport(pkg.Source.Type,dep)&&!p.manualUnsafeRegions.owns(pkg.Source.Type,dep)&&!p.ownsExternalManualImport(pkg.Source.Type,dep){
+				return fmt.Errorf("typed-ir external package initialization not yet lowered: %s",dep.Path())
+			}
 		}
 		if len(pkg.InitOrder)!=0&&pkg.InitFunction==0{return fmt.Errorf("typed-ir package initializer missing: %s",pkg.Path)}
 		if p.Entry==0&&!testMode&&(pkg.InitFunction!=0||len(pkg.InitFuncs)!=0){return fmt.Errorf("typed-ir library initialization entry is not yet exposed: %s",pkg.Path)}
@@ -642,7 +667,9 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 				if provider:=p.externalManualProvider;provider!=nil&&len(provider.byCaller[fn])!=0{
 					external=&typedIRExternalCallEmission{provider:provider,function:fn,file:fid,functionStart:code.Len(),rustSymbol:e.unqualified(fn.Symbol)}
 				}
-				x,err:=e.functionWithEmissions(fn,capture,external);if err!=nil{return err}
+				capsule,err:=p.dependencyCapsuleCapture(fn,fid,code.Len(),e.unqualified(fn.Symbol))
+				if err!=nil{return err}
+				x,err:=e.functionWithCapsuleEmissions(fn,capture,external,capsule);if err!=nil{return err}
 				if capture!=nil{
 					if capture.functionEnd!=code.Len()+len(x){return fmt.Errorf("different actual initializer emitted function range")}
 					capture.owner.emission=capture
@@ -658,6 +685,7 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 		}
 		out["src/"+pn+".rs"]=[]byte(module.String())
 	}
+	if err:=p.verifyDependencyCapsulePhysicalSites(out);err!=nil{return err}
 	if p.manualPlan!=nil&&p.externalValueStartup!=nil{
 		source:=p.SourcePackage(1)
 		if source==nil||source.Type==nil||p.manualUnsafeRegions==nil||!p.manualUnsafeRegions.owns(source.Type,types.Unsafe){
@@ -687,6 +715,7 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 	}
 	out[rootPath]=[]byte(root.String())
 	if err:=finishTypedIRExternalValueEmission(e,rootPath,out);err!=nil{return err}
+	if err:=finishTypedIRDependencyCapsuleEmission(e,rootPath,out);err!=nil{return err}
 	cargoManifest:="[package]\nname = \"go2rust-output\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n"
 	if testMode{cargoManifest+="autotests = false\n\n[[test]]\nname = \"original_go\"\npath = \"src/go_test_main.rs\"\nharness = false\n"}
 	out["Cargo.toml"]=[]byte(cargoManifest)

@@ -26,6 +26,8 @@ type typedIRLoader struct {
 	c *Compiler
 	external types.Importer
 	externalSource *typedIRExternalSourceOwner // actual explicit source-only canonical checker package
+	capsulePlan *typedIRDependencyCapsulePlan // actual explicit fixed dependency source owners, not local bodies
+	capsuleSelection *typedIRDependencyCapsuleSelection
 	sizes types.Sizes
 	captured map[*ast.File][]byte
 	logical map[string]string // actual go list package ID -> Go source nominal path in test mode
@@ -47,7 +49,22 @@ func(l *typedIRLoader) check(path string)(*types.Package,error){
 		return owner.Package.Type,nil
 	}
 	p:=l.c.pkgs[path]
-	if p==nil{return l.external.Import(path)}
+	if p==nil{
+		if l.capsulePlan!=nil{
+			if l.capsuleSelection==nil{return nil,fmt.Errorf("missing actual dependency capsule source selection")}
+			row:=l.capsuleSelection.byPath[path]
+			if row==nil{return nil,fmt.Errorf("unselected actual dependency capsule import: %s",path)}
+			if !row.Standard{
+				owner,err:=l.capsulePlan.check(path)
+				if err!=nil{return nil,err}
+				if owner==nil||owner.State!=2||owner.Type==nil||!owner.Type.Complete()||owner.Type.Path()!=path{
+					return nil,fmt.Errorf("unowned actual dependency capsule source import: %s",path)
+				}
+				return owner.Type,nil
+			}
+		}
+		return l.external.Import(path)
+	}
 	if p.State==2{return p.Type,nil}
 	if p.State!=0{return nil,fmt.Errorf("source import cycle: %s",path)}
 	p.State=1
@@ -152,7 +169,7 @@ func typedIRListOutput(root,flags string,args ...string)([]byte,error){
 // and other effective source-selection settings are retained.
 type typedIRGoEnvironment struct{
     GOOS,GOARCH,GOFLAGS,GOVERSION,GOROOT,GOPROXY,GONOPROXY,GOSUMDB,GOVCS string
-    GOAMD64,CGO_ENABLED,GOEXPERIMENT,GOENV,GOPATH,GOMODCACHE,GOCACHE,GO111MODULE,GOFIPS140,GOCACHEPROG string
+    GOAMD64,CGO_ENABLED,GOEXPERIMENT,GOENV,GOPATH,GOMODCACHE,GOCACHE,GO111MODULE,GOFIPS140,GOCACHEPROG,GODEBUG string
 }
 
 func typedIRFrozenGoCommand(probe *exec.Cmd,env []string,args ...string)*exec.Cmd{
@@ -240,6 +257,10 @@ func loadTypedIRWithExternal(src,selector,tests,externalManifest string)(*IRProg
 }
 
 func loadTypedIRWithExternalIntent(src,selector,tests,externalManifest string,localV3Pending bool)(*IRProgram,error){
+	return loadTypedIRWithDependencyCapsuleIntent(src,selector,tests,externalManifest,"","",localV3Pending)
+}
+
+func loadTypedIRWithDependencyCapsuleIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool)(*IRProgram,error){
 	if tests!="omit"&&tests!="unit"{return nil,fmt.Errorf("typed-ir supports production commands or all original Test roots under --tests unit")}
 	root,err:=filepath.Abs(src)
 	if err!=nil{return nil,err}
@@ -256,6 +277,14 @@ func loadTypedIRWithExternalIntent(src,selector,tests,externalManifest string,lo
 		externalPlan,externalValuePlan,err=readTypedIRExternalPlans(root,externalManifest);if err!=nil{return nil,err}
 	}
 	if localV3Pending&&externalValuePlan==nil{return nil,fmt.Errorf("combined manual source requires the explicit external initialized value capsule")}
+	var capsulePlan *typedIRDependencyCapsulePlan
+	if (capsuleManifest!="")!=(nativeManifest!=""){return nil,fmt.Errorf("explicit dependency capsule requires the actual fixed native artifact receipt")}
+	if capsuleManifest!=""{
+		if externalManifest!=""||tests!="omit"{return nil,fmt.Errorf("different explicit ordinary fixed dependency capsule route")}
+		capsulePlan,err=readTypedIRDependencyCapsulePlan(root,capsuleManifest)
+		if err!=nil{return nil,err}
+		if capsulePlan==nil{return nil,fmt.Errorf("missing actual explicit dependency capsule source plan")}
+	}
 	if selector==""{selector="."}
 	if selector!="."&&(!strings.HasPrefix(selector,"./")||strings.Contains(selector,"...")||
 		"./"+filepath.ToSlash(filepath.Clean(selector))!=selector){
@@ -264,15 +293,17 @@ func loadTypedIRWithExternalIntent(src,selector,tests,externalManifest string,lo
 	dir,err:=filepath.EvalSymlinks(filepath.Join(root,selector))
 	if err!=nil||!in(root,dir){return nil,fmt.Errorf("selected package directory is outside the module")}
 	envArgs:=[]string{"env","-json","GOOS","GOARCH","GOFLAGS","GOVERSION","GOROOT","GOPROXY","GONOPROXY","GOSUMDB","GOVCS"}
-	if externalPlan!=nil{
+	fixedExternalProfile:=externalPlan!=nil||capsulePlan!=nil
+	if fixedExternalProfile{
 		envArgs=append(envArgs,"GOAMD64","CGO_ENABLED","GOEXPERIMENT","GOENV","GOPATH","GOMODCACHE","GOCACHE","GO111MODULE","GOFIPS140","GOCACHEPROG")
 	}
+	if capsulePlan!=nil{envArgs=append(envArgs,"GODEBUG")}
 	probe:=typedIRGoCommand(root,envArgs...)
 	raw,err:=typedIRGoCommandOutput(probe,"env")
 	if err!=nil{return nil,err}
 	var environment typedIRGoEnvironment
 	if err=json.Unmarshal(raw,&environment);err!=nil{return nil,err}
-	if externalPlan!=nil&&(environment.GOPROXY!="off"||environment.GONOPROXY!="none"||environment.GOSUMDB!="off"||environment.GOVCS!="*:off"){
+	if fixedExternalProfile&&(environment.GOPROXY!="off"||environment.GONOPROXY!="none"||environment.GOSUMDB!="off"||environment.GOVCS!="*:off"){
 		return nil,fmt.Errorf("explicit external manual source requires effective cache-only Go dependency resolution")
 	}
 	alternate,err:=typedIRHasAlternateSourceMetadata(environment.GOFLAGS)
@@ -282,13 +313,16 @@ func loadTypedIRWithExternalIntent(src,selector,tests,externalManifest string,lo
 	if tests=="unit"{testingReceipt,err=typedIRTestingProfile(environment.GOVERSION,environment.GOROOT);if err!=nil{return nil,err}}
 	// The shared memory/runtime ABI is first qualified for this Go target.
 	if environment.GOOS!="linux"||environment.GOARCH!="amd64"{return nil,fmt.Errorf("typed-ir memory ABI currently requires Go linux/amd64")}
-	if externalPlan!=nil&&(environment.GOVERSION!="go1.26.3"||environment.GOFLAGS!=""||
+	if fixedExternalProfile&&(environment.GOVERSION!="go1.26.3"||environment.GOFLAGS!=""||
 		environment.GOAMD64!="v1"||environment.CGO_ENABLED!="0"||environment.GOEXPERIMENT!=""){
 		return nil,fmt.Errorf("explicit external manual source requires the pinned ordinary Go target/profile")
 	}
+	if capsulePlan!=nil&&!typedIRDependencyCapsuleProfile(environment){
+		return nil,fmt.Errorf("explicit dependency capsule requires the fixed ordinary cache-only non-FIPS launch profile")
+	}
 	var frozenExternalEnv []string
 	var releaseExternalEnv func()error
-	if externalPlan!=nil{
+	if fixedExternalProfile{
 		var frozenFile string
 		frozenExternalEnv,frozenFile,releaseExternalEnv,err=typedIRFreezeExternalGoEnvironment(probe,environment)
 		if err!=nil{return nil,err}
@@ -310,7 +344,7 @@ func loadTypedIRWithExternalIntent(src,selector,tests,externalManifest string,lo
 	listArgs:=[]string{"list","-mod=readonly","-deps","-export","-compiled","-json"}
 	if tests=="unit"{listArgs=append(listArgs,"-test")}
 	listArgs=append(listArgs,selector)
-	if externalPlan!=nil{
+	if fixedExternalProfile{
 		raw,err=typedIRGoCommandOutput(typedIRFrozenGoCommand(probe,frozenExternalEnv,listArgs...),"list")
 	}else{raw,err=typedIRListOutput(root,environment.GOFLAGS,listArgs...)}
 	if err!=nil{return nil,err}
@@ -326,12 +360,14 @@ func loadTypedIRWithExternalIntent(src,selector,tests,externalManifest string,lo
 	stockMetadata:=map[string]GoPackage{}
 	stockCompiled:=map[string][]string{}
 	var externalCompiled []string // actual selected driver CompiledGoFiles for explicit owner only
+	var capsuleRows []typedIRSelectedListPackage
 	var list []GoPackage
 	dec:=json.NewDecoder(bytes.NewReader(raw))
 	for{
 		var listedSource typedIRSelectedListPackage
 		if err=dec.Decode(&listedSource);err==io.EOF{break}else if err!=nil{return nil,err}
 		q:=listedSource.GoPackage
+		if capsulePlan!=nil{capsuleRows=append(capsuleRows,listedSource)}
 		if q.ImportPath==""||listed[q.ImportPath]{return nil,fmt.Errorf("invalid or duplicate Go package metadata")}
 		listed[q.ImportPath]=true
 		if q.Export!=""{exports[q.ImportPath]=q.Export}
@@ -343,6 +379,11 @@ func loadTypedIRWithExternalIntent(src,selector,tests,externalManifest string,lo
 			externalCompiled=append([]string(nil),listedSource.CompiledGoFiles...)
 		}
 		list=append(list,q)
+	}
+	var capsuleSelection *typedIRDependencyCapsuleSelection
+	if capsulePlan!=nil{
+		capsuleSelection,err=prepareTypedIRDependencyCapsuleSelection(root,selector,environment,capsuleRows)
+		if err!=nil{return nil,err}
 	}
 	var selection *typedIRTestSelection
 	if tests=="unit"{
@@ -367,6 +408,12 @@ func loadTypedIRWithExternalIntent(src,selector,tests,externalManifest string,lo
 			}
 			l.externalSource=owner
 			continue // source-check-only, never a generated local c.pkgs entry
+		}
+		if capsulePlan!=nil&&metadata.Module!=nil&&!metadata.Module.Main{
+			// All selected nonlocal source owners will be checked by
+			// the actual explicit capsule plan before local checker
+			// import. Do not insert a generated local body or stock grant.
+			continue
 		}
 		if selection!=nil{
 			if _,keep:=selection.source[key];!keep{continue}
@@ -407,10 +454,25 @@ func loadTypedIRWithExternalIntent(src,selector,tests,externalManifest string,lo
 		// The independent export corroboration in the external source
 		// check does not become a second object in this stock importer.
 		if externalPlan!=nil&&path==externalPlan.spec.PackagePath{return nil,fmt.Errorf("external package must retain its actual canonical source checker identity")}
+		if capsuleSelection!=nil{
+			row:=capsuleSelection.byPath[path]
+			if row==nil||!row.Standard{return nil,fmt.Errorf("dependency capsule external package must retain its actual canonical source checker identity")}
+		}
 		if exports[path]==""{return nil,fmt.Errorf("missing selected stock package export: %s",path)}
 		return os.Open(exports[path])
 	})
 	c.ext=l.external
+	var capsuleInput *typedIRDependencyCapsuleInput
+	if capsulePlan!=nil{
+		if err=capsulePlan.prepareSelected(capsuleSelection,c.fs,sizes,l.external);err!=nil{return nil,err}
+		l.capsulePlan,l.capsuleSelection=capsulePlan,capsuleSelection
+		native,err:=prepareTypedIRDependencyCapsuleNativeInput(capsuleSelection,nativeManifest)
+		if err!=nil{return nil,err}
+		sourceSHA,err:=capsulePlan.checkNativeSourceSnapshot(native.sourceSnapshot)
+		if err!=nil{return nil,err}
+		if sourceSHA!=native.spec.SourceSHA256{return nil,fmt.Errorf("different actual native dependency source snapshot")}
+		capsuleInput=&typedIRDependencyCapsuleInput{plan:capsulePlan,selection:capsuleSelection,native:native,sourceSHA:sourceSHA}
+	}
 	for _,key:=range c.keys(){if _,err=l.check(key);err!=nil{return nil,err}}
 	p,err:=newTypedIRProgram(c,l.captured)
 	if err!=nil{return nil,err}
@@ -420,6 +482,12 @@ func loadTypedIRWithExternalIntent(src,selector,tests,externalManifest string,lo
 	p.StockProfile=&typedIRStockProfile{GoRoot:environment.GOROOT,GoVersion:environment.GOVERSION,
 		GoOS:environment.GOOS,GoArch:environment.GOARCH,GoFlags:environment.GOFLAGS,
 		packages:stockMetadata,compiledGoFiles:stockCompiled}
+	if capsuleInput!=nil{
+		if p.Entry==0||int(p.Entry)>=len(p.Symbols){return nil,fmt.Errorf("missing actual dependency capsule command entry")}
+		source:=p.SourcePackage(p.Symbols[p.Entry].Package)
+		if source==nil||source.Type==nil||source.Type.Path()!=capsuleSelection.main{return nil,fmt.Errorf("different actual dependency capsule command owner")}
+		p.dependencyCapsuleInput=capsuleInput
+	}
 	if externalPlan!=nil{
 		if p.Entry==0||p.packageIDs[l.externalSource.Package.Type]!=0||p.StockPaths[externalPlan.spec.PackagePath]{return nil,fmt.Errorf("different explicit external source command ownership")}
 		if (externalValuePlan!=nil)!=(externalValueStartup!=nil){return nil,fmt.Errorf("missing actual selected external value startup receipt")}
@@ -454,6 +522,10 @@ func runTypedIR(src,selector,out,mode,appendProfile,tests string,manualOptions .
 }
 
 func runTypedIRWithExternal(src,selector,out,mode,appendProfile,tests,externalManifest string,manualOptions ...string)int{
+	return runTypedIRWithDependencyCapsules(src,selector,out,mode,appendProfile,tests,externalManifest,"","",manualOptions...)
+}
+
+func runTypedIRWithDependencyCapsules(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,manualOptions ...string)int{
 	switch mode{case "none","fmt","check","fix":default:fail("typed-ir","expected postprocess none, fmt, check, or fix")}
 	localV3Pending:=externalManifest!=""&&len(manualOptions)==1&&manualOptions[0]!=""
 	if externalManifest!=""{
@@ -461,7 +533,13 @@ func runTypedIRWithExternal(src,selector,out,mode,appendProfile,tests,externalMa
 			fail("typed-ir-external-manual","first explicit external manual route requires ordinary command, --tests omit, --postprocess none and no append profile")
 		}
 	}
-	program,err:=loadTypedIRWithExternalIntent(src,selector,tests,externalManifest,localV3Pending)
+	if capsuleManifest!=""||nativeManifest!=""{
+		if capsuleManifest==""||nativeManifest==""||externalManifest!=""||mode!="none"||tests!="omit"||appendProfile!=""||
+			len(manualOptions)!=1||manualOptions[0]==""{
+			fail("typed-ir-dependency-capsule","first fixed dependency capsule requires explicit local v3 and native artifact manifests, ordinary command, --tests omit, --postprocess none and no append profile")
+		}
+	}
+	program,err:=loadTypedIRWithDependencyCapsuleIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending)
 	if err!=nil{fail("typed-ir-source",err.Error())}
 	if len(manualOptions)>1{fail("typed-ir-manual","expected one explicit manual adapter manifest")}
 	if len(manualOptions)==1&&manualOptions[0]!=""{
@@ -474,6 +552,9 @@ func runTypedIRWithExternal(src,selector,out,mode,appendProfile,tests,externalMa
 	if localV3Pending{
 		if program.manualPlan==nil||len(program.manualPlan.omissions)==0{fail("typed-ir-external-manual","combined manual source requires explicit local v3 source dispositions")}
 		if err=checkTypedIRExternalValueStartupScope(program,program.externalValueStartup);err!=nil{fail("typed-ir-external-manual",err.Error())}
+	}
+	if program.dependencyCapsuleInput!=nil&&(program.manualPlan==nil||len(program.manualPlan.omissions)==0){
+		fail("typed-ir-dependency-capsule","fixed dependency capsule requires the actual explicit local v3 source dispositions")
 	}
 	var heapReceipt []byte
 	// Observable slice capacity needs the actual Go target's heap oracle,
@@ -540,6 +621,7 @@ func runTypedIRWithExternal(src,selector,out,mode,appendProfile,tests,externalMa
 		if err=prepareTypedIRTestingShort(interfaces,bindings,typedIRTestingDefaultFlags);err!=nil{typedIRReport(program,err)}
 	}
 	if err=program.prepareExternalManualProgram(bindings);err!=nil{typedIRReport(program,err)}
+	if err=program.prepareDependencyCapsuleOperations(bindings,interfaces);err!=nil{typedIRReport(program,err)}
 	if err=verifyTypedIR(program);err!=nil{typedIRReport(program,err)}
 	// Only the completed actual graph may discharge explicit v3 source
 	// dispositions. Never use this proof to omit a newly reached body.
@@ -547,6 +629,7 @@ func runTypedIRWithExternal(src,selector,out,mode,appendProfile,tests,externalMa
 		program.manualUnsafeRegions,err=prepareTypedIRManualUnsafeRegions(program,bindings,interfaces,program.manualPlan.omissions)
 		if err!=nil{typedIRReport(program,err)}
 	}
+	if err=program.finishDependencyCapsuleProgram(bindings,interfaces);err!=nil{typedIRReport(program,err)}
 	if err=emitTypedIR(program,interfaces);err!=nil{typedIRReport(program,err)}
 	if heapReceipt!=nil{program.Compiler.files["go2rust-append-profile.json"]=heapReceipt}
 	if len(program.TestRoots)!=0{
@@ -558,6 +641,7 @@ func runTypedIRWithExternal(src,selector,out,mode,appendProfile,tests,externalMa
 	if program.manualPlan!=nil{if err=program.recheckManualInput();err!=nil{fail("typed-ir-manual",err.Error())}}
 	if program.manualUnsafeRegions!=nil{if err=program.manualUnsafeRegions.revalidate();err!=nil{fail("typed-ir-manual-unsafe-regions",err.Error())}}
 	if err=program.verifyExternalManualProgram();err!=nil{fail("typed-ir-external-manual",err.Error())}
+	if err=program.verifyDependencyCapsuleProgram();err!=nil{fail("typed-ir-dependency-capsule",err.Error())}
 	if err=program.Compiler.publishFiles(out,mode);err!=nil{fail("typed-ir-publication",err.Error())}
 	fmt.Printf("typed-ir: generated %d Go source counterparts\n",len(program.Files)-1)
 	return 0

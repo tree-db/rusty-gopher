@@ -900,7 +900,7 @@ func Run() (exit int) {
 		}
 	}()
 	if len(os.Args) < 2 || os.Args[1] != "translate" {
-		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--backend legacy|typed-ir] [--package ./relative/package | --entry-file ./relative/command.go] [--tests include|omit|unit|named-unit|unit-examples|examples|stock-external-unit] [--test-file NAME_test.go] [--example-root ExampleName] [--stock-external-root TestName] [--omit-unit-root TestName] [--omit-example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--manual-adapters MANIFEST] [--external-manual-adapters MANIFEST] [--postprocess fix|check|fmt|none]")
+		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--backend legacy|typed-ir] [--package ./relative/package | --entry-file ./relative/command.go] [--tests include|omit|unit|named-unit|unit-examples|examples|stock-external-unit] [--test-file NAME_test.go] [--example-root ExampleName] [--stock-external-root TestName] [--omit-unit-root TestName] [--omit-example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--manual-adapters MANIFEST] [--external-manual-adapters MANIFEST] [--manual-dependency-capsules MANIFEST --native-init-evidence RECEIPT] [--postprocess fix|check|fmt|none]")
 		return 2
 	}
 	f := flag.NewFlagSet("translate", flag.ContinueOnError)
@@ -953,6 +953,8 @@ func Run() (exit int) {
 	mode := f.String("postprocess", "fix", "fix (default), check, fmt, or none")
 	manualAdapters := f.String("manual-adapters", "", "explicit typed-ir local manual body manifest, ordinary command with --postprocess none")
 	externalManualAdapters := f.String("external-manual-adapters", "", "explicit typed-ir closed external source and manual callable manifest, ordinary command with --postprocess none")
+	dependencyCapsules := f.String("manual-dependency-capsules", "", "explicit fixed ordinary typed-ir selected dependency source/effect capsule manifest")
+	nativeInitEvidence := f.String("native-init-evidence", "", "actual separate native command build/process/source and linked init artifact receipt")
 	hostTrig := f.Bool("allow-host-trig", false, "opt into Rust host transcendental math (not Go bit-identical)")
 	utcClock := f.Bool("utc-clock", false, "opt into the checked real-clock profile with a Go TZ=UTC reference")
 	wallCalendarUTC := f.Bool("closed-wall-calendar-utc", false, "opt into ordinary wall dates and immutable fixed locations under pinned Linux/amd64 Go and TZ=UTC")
@@ -964,21 +966,29 @@ func Run() (exit int) {
 		return 2
 	}
 	manualSpecified,externalManualSpecified := false,false
+	capsulesSpecified,nativeEvidenceSpecified := false,false
 	f.Visit(func(option *flag.Flag){
 		if option.Name=="manual-adapters"{manualSpecified=true}
 		if option.Name=="external-manual-adapters"{externalManualSpecified=true}
+		if option.Name=="manual-dependency-capsules"{capsulesSpecified=true}
+		if option.Name=="native-init-evidence"{nativeEvidenceSpecified=true}
 	})
 	if manualSpecified && (*backend!="typed-ir"||*manualAdapters==""){fail("typed-ir-manual", "explicit nonempty --manual-adapters requires typed-ir")}
 	if externalManualSpecified && (*backend!="typed-ir"||*externalManualAdapters==""){fail("typed-ir-external-manual", "explicit nonempty --external-manual-adapters requires typed-ir")}
+	if capsulesSpecified||nativeEvidenceSpecified{
+		if *backend!="typed-ir"||!capsulesSpecified||!nativeEvidenceSpecified||*dependencyCapsules==""||*nativeInitEvidence==""{
+			fail("typed-ir-dependency-capsule", "explicit nonempty --manual-dependency-capsules and --native-init-evidence require typed-ir")
+		}
+	}
 	if *backend == "typed-ir" {
 		if *tests != "omit" && *tests != "unit" { fail("typed-ir", "expected --tests omit or --tests unit for the generic backend") }
 		f.Visit(func(option *flag.Flag) {
 			switch option.Name {
-			case "source", "out", "package", "tests", "postprocess", "backend", "append-profile", "manual-adapters", "external-manual-adapters":
+			case "source", "out", "package", "tests", "postprocess", "backend", "append-profile", "manual-adapters", "external-manual-adapters", "manual-dependency-capsules", "native-init-evidence":
 			default: fail("typed-ir", "legacy-only option --"+option.Name+" is not available on this backend")
 			}
 		})
-		return runTypedIRWithExternal(*src,*selector,*out,*mode,*appendProfile,*tests,*externalManualAdapters,*manualAdapters)
+		return runTypedIRWithDependencyCapsules(*src,*selector,*out,*mode,*appendProfile,*tests,*externalManualAdapters,*dependencyCapsules,*nativeInitEvidence,*manualAdapters)
 	}
 	if *backend != "legacy" { fail("backend", "expected legacy or typed-ir") }
 	if entryFile != "" {

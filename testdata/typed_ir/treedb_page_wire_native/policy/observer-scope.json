@@ -1,0 +1,195 @@
+{
+  "schema": "treedb-page-v2-reviewed-provider-observer-policy/v1",
+  "scope": "Actual first-page fixed CRC/New/endian/manual/iter combination only. Require independently measured exact pre-emission role/path list and identical actual final compiler observer receipt; empty allocated pointers only under exact structural inert checks and no old operation/startup grants.",
+  "actual855_source_sha256": "79d142a1c0c046b5f1978d2668589e2b843287b9df43180d3ea595e7e364a17e",
+  "actual855_binary_sha256": "4ff9c527eb66008fb87dfb5f8b55351b1ba594b75433d5374bb2e9106c515ecd",
+  "constructor_source_audit": "14f26695",
+  "manual_source_audit": "9be71010",
+  "max_roles": 22,
+  "roles": [
+    {
+      "role": "capsule.crc",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "github.com/tree-db/go-crc32-asm",
+        "hash/crc32"
+      ],
+      "reason": "Actual D/E canonical checked same-reader CRC external/source/stock owner alias+stable root/call ABI and actual selected source effects. Portable native implementation only; no extra CPU/provider observer."
+    },
+    {
+      "role": "capsule.endian",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "encoding/binary"
+      ],
+      "reason": "Actual D canonical selected LittleEndian stateless root and exact sampled readonly source operation receipt."
+    },
+    {
+      "role": "capsule.text_errors",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "errors"
+      ],
+      "reason": "Actual D same checker New source call and original six local stores, no private singleton or reflection observer."
+    },
+    {
+      "role": "interface",
+      "required": true,
+      "match": "subset_equal_stock_interface",
+      "observed_packages": [
+        "encoding/binary",
+        "errors",
+        "runtime"
+      ],
+      "reason": "Actual same final q.standardUses canonical selected direct native operation ledger only, require identical observed set for stock and interface. No byte/fmt/SHA/import-only or unsupported owner observation."
+    },
+    {
+      "role": "manual.body.1",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Exact reviewed DecodeHeader readonly visible-byte typed implementation, only super ABI and owned fieldwise Rust little-endian values; no external dependency access."
+    },
+    {
+      "role": "manual.body.2",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Exact reviewed DecodeValuePtr readonly visible-byte typed implementation, only super ABI and owned fieldwise Rust little-endian values; no external dependency access."
+    },
+    {
+      "role": "manual.init.1",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Exact reviewed original nativeLittleEndian hand value, only target_endian cfg and typed result carrier; no external dependency state."
+    },
+    {
+      "role": "manual.plan",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Exact c94bb38e local source manifest defines explicit two readonly owned-value bodies, one target bool initializer and three original no-live omissions; declaration itself no external observer."
+    },
+    {
+      "role": "stock",
+      "required": true,
+      "match": "subset_equal_stock_interface",
+      "observed_packages": [
+        "encoding/binary",
+        "errors",
+        "runtime"
+      ],
+      "reason": "Actual same final q.standardUses canonical selected direct native operation ledger only, require identical observed set for stock and interface. No byte/fmt/SHA/import-only or unsupported owner observation."
+    },
+    {
+      "role": "stock.atomics",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual required allocated-empty atomic provider; same p/bindings/profile and no stock/source/int64/bool owners or uses."
+    },
+    {
+      "role": "stock.bits",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual required allocated-empty bits provider; same p, no stock/source profile/owners."
+    },
+    {
+      "role": "stock.bytesProvider",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual direct original page bytes source import prepares canonical bytes owner and exact physical bytes/comparator source profile; no retained call owner/site. Source inventory is not operation or startup permission."
+    },
+    {
+      "role": "stock.endianUsed",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "encoding/binary"
+      ],
+      "reason": "Actual final sampled selected LittleEndian read proof, no other endian/varint/encode provider."
+    },
+    {
+      "role": "stock.errorWrapping",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual required allocated-empty wrapping plan; same s and no source inventory/sites, no fmt error wraps or fmt observer. Existing native text error constructor is separately bound, not error wrapping."
+    },
+    {
+      "role": "stock.iterStartup",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "iter"
+      ],
+      "reason": "Actual selected same q original private allocation startup, actual native linked iter task, no public coroutine call."
+    },
+    {
+      "role": "stock.noopStartup",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual required allocated-empty cmp-only source descriptor, same p/q/profile, no nodes/edges and no old startup emission in fixed projection."
+    },
+    {
+      "role": "stock.order",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual required allocated-empty order plan, same p/q/bindings/profile, no canonical stock/inventory or calls/usedBy."
+    },
+    {
+      "role": "stock.pushIter",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual required allocated-empty push iterator provider; same s, no sites/source/iter owner."
+    },
+    {
+      "role": "stock.runtimeTarget",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "runtime"
+      ],
+      "reason": "Actual same checked canonical runtime.GOARCH target constant receipt, no other runtime observer."
+    },
+    {
+      "role": "stock.slices",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual allocated-empty slices equality plan; same p, no calls/usedBy/operation sites."
+    },
+    {
+      "role": "stock.sorts",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual required allocated-empty sort provider; same s, no source owner/inventory/spec/calls/usedBy."
+    },
+    {
+      "role": "stock.varints",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual direct original page binary source import prepares canonical stock owner only; no varint source profile or call owners."
+    }
+  ],
+  "forbidden_roles": [
+    "stock.ioStartup",
+    "stock.randUsed",
+    "interface.nativeStringReader",
+    "interface.nativeNumError",
+    "interface.fmt",
+    "external.provider"
+  ],
+  "contract": "Exact measured role set equals all22 listed required roles. Each exact mode observed_packages equal reviewed sorted list; stock/interface subset modes identical actual sorted subset of same three canonical owner paths. No unexpected role, extra package, duplicate or missing row. Independent actual q/source/member/effect and native projection checks still mandatory. Provider observer manifest final rows only actual measured role+observed_packages and corresponding exact reviewed reason. Empty role permitted only actual structural prepared-empty proof."
+}
