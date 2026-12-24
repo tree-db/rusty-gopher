@@ -345,9 +345,10 @@ func (e *irRustEmitter) interfaceBoxExpression(plan *typedIRInterfaceBox,source 
             out+=".default_format(false, crate::go_fmt_scalar::shortest_f64).scalar_atom(|value| crate::go_interface::ScalarAtom::Float64(*value))"
         }
     }
-    if typedIRFmtOrdinaryAggregateSupported(d.Go){
-        expression,err:=e.aggregateFmtExpression(d.Go,"value",0,map[types.Type]bool{});if err!=nil{return "",err}
-        out+=fmt.Sprintf(".aggregate_format(|value: &%s, spec: crate::go_fmt_scalar::Spec| -> Result<Vec<u8>,crate::go_fmt_scalar::ScalarFormatFault> { %s })",repr,expression)
+    branches,err:=e.staticAggregateFmtBranches(d.Go,"value");if err!=nil{return "",err}
+    if len(branches)!=0{
+        branches=append(branches,"Err(crate::go_fmt_scalar::ScalarFormatFault::Unsupported)")
+        out+=fmt.Sprintf(".aggregate_format(|value: &%s, spec: crate::go_fmt_scalar::Spec| -> Result<Vec<u8>,crate::go_fmt_scalar::ScalarFormatFault> { %s })",repr,strings.Join(branches," "))
     }
     return out+".finish()",nil
 }

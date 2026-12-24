@@ -15,11 +15,11 @@ var typedIRInterfaceRuntime []byte
 
 type typedIRMethodID uint32
 
-// The top three dynamic TypeKeys are reserved for genuine private Go
+// The top four dynamic TypeKeys are reserved for genuine private Go
 // standard-library types whose concrete type objects are not exposed by
 // checked export data. These are allocations, not blanket provider grants.
 // The same numeric range is declared in the Rust TypeKey associated constants.
-const typedIRNativePrivateTypeKeyFloor uint32 = ^uint32(0)-2
+const typedIRNativePrivateTypeKeyFloor uint32 = ^uint32(0)-3
 
 type typedIRDynamicType struct {
 	ID IRTypeID
@@ -93,6 +93,7 @@ type typedIRInterfacePlanner struct {
     directFamilies *typedIRDirectFamilies
     familyBindings *typedIRInstanceBindings // same actual lowered graph, optional only for legacy direct proof
     fmtPieces map[typedIRFmtSite][]typedIRFmtPiece
+    errorfWraps map[typedIRFmtSite]int // -1 fresh text error; one actual wrap operand otherwise
     deferredFmt map[typedIRDeferredFmtSite]*typedIRDeferredFmtReceipt
 }
 

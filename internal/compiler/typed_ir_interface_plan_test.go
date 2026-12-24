@@ -264,8 +264,34 @@ func TestTypedIRScalarFmtDirectivePlan(t *testing.T){
     }
     if end:=pieces[len(pieces)-1];end.index!=-1||end.text!=" %"{t.Fatal("literal percent was not retained")}
     if _,err:=parseTypedIRFmt("%*d",2);err==nil{t.Fatal("unimplemented dynamic width admitted")}
-    if _,err:=parseTypedIRFmt("%#v",1);err==nil{t.Fatal("unimplemented GoStringer syntax admitted")}
+    syntax,err:=parseTypedIRFmt("%#v",1)
+    if err!=nil||len(syntax)!=1||syntax[0].index!=0||
+        syntax[0].spec!=(typedIRFmtSpec{verb:'v',flags:irFmtSharp,width:-1,precision:-1}){
+        t.Fatalf("plain Go-syntax directive lost its exact specification: %#v, %v",syntax,err)
+    }
     if _,err:=parseTypedIRFmt("%d",2);err==nil{t.Fatal("unimplemented extra-argument diagnostic admitted")}
+}
+
+// Parsing a plain sharp-v directive is not permission to invoke
+// a custom GoStringer. Check the actual typed value domain separately.
+func TestTypedIRFmtSyntaxActualTypeAdmission(t *testing.T){
+    pkg,_:=typedIRInterfaceCheck(t,"example/syntax_format",`package syntax_format
+type Plain struct{ N int }
+type Custom struct{ N int }
+func (Custom) GoString() string { return "custom" }
+type Nested struct{ C Custom }
+`)
+    q:=newTypedIRInterfacePlanner(&IRProgram{Types:make([]IRType,1)})
+    spec:=typedIRFmtSpec{verb:'v',flags:irFmtSharp,width:-1,precision:-1}
+    domain:=&typedIRFmtDomain{q:q,plan:&typedIRStdCallPlan{kind:typedIRStdPrintf},spec:&spec}
+    if err:=domain.concreteFormatted(pkg.Scope().Lookup("Plain").Type(),0);err!=nil{
+        t.Fatal("ordinary checked static Go-syntax record refused",err)
+    }
+    for _,name:=range []string{"Custom","Nested"}{
+        if err:=domain.concreteFormatted(pkg.Scope().Lookup(name).Type(),0);err==nil{
+            t.Fatalf("unimplemented GoStringer syntax admitted for actual %s",name)
+        }
+    }
 }
 
 func TestTypedIRNativeFmtPossibleNilPointerMethodRefuses(t *testing.T){

@@ -23,6 +23,9 @@ impl Spec {
     pub fn default_value()->Self{Self{verb:b'v',flags:0,width:None,precision:None}}
     pub fn verbose_fields(self)->bool{self.verb==b'v'&&self.has(PLUS)}
     pub fn ordinary_aggregate(self)->bool{self.verb==b'v'&&self.flags&!PLUS==0&&self.width.is_none()&&self.precision.is_none()}
+    pub fn go_syntax(self)->bool{self.verb==b'v'&&self.flags==SHARP&&self.width.is_none()&&self.precision.is_none()}
+    pub fn byte_text(self)->bool{matches!(self.verb,b's'|b'q'|b'x'|b'X')}
+    pub fn byte_decimal(self)->bool{self.verb==b'd'&&self.flags==0&&self.width.is_none()&&self.precision.is_none()}
     fn has(self,flag:u8)->bool{self.flags&flag!=0}
     fn without(self,flag:u8)->Self{Self{flags:self.flags&!flag,..self}}
 }
@@ -364,15 +367,24 @@ pub fn argument(value:&InterfaceValue,spec:Spec,keys:FormatKeys)->Result<Vec<u8>
     if value.is_nil(){
         return if spec.verb==b'v'{Ok(pad(b"<nil>".to_vec(),spec))}else{Err(ScalarFormatFault::Unsupported)};
     }
-    if spec.verb==b'v'&&spec.has(SHARP){return Err(ScalarFormatFault::Unsupported);}
+    if spec.verb==b'v'&&spec.has(SHARP)&&!spec.go_syntax(){return Err(ScalarFormatFault::Unsupported);}
     if value.implements(&[keys.formatter]){return Err(ScalarFormatFault::Unsupported);}
+    // %#v suppresses ordinary Error/Stringer. The actual typed proof
+    // has excluded a possible GoStringer/Formatter callback.
+    if spec.go_syntax(){
+        if let Some(atom)=value.scalar_atom(){return aggregate_syntax_scalar(atom,spec);}
+        if let Some(rendered)=value.aggregate_render(spec){return rendered;}
+        return Err(ScalarFormatFault::Unsupported);
+    }
     let scalar_spec=if spec.verb==b'v'{spec.without(PLUS)}else{spec};
     if matches!(spec.verb,b'v'|b's'|b'q'|b'x'|b'X')&&
         (value.implements(&[keys.error])||value.implements(&[keys.stringer])){
         return render_text(&value.default_text(keys.error,keys.stringer,keys.formatter)?,scalar_spec);
     }
     if let Some(atom)=value.scalar_atom(){return render_atom(atom,scalar_spec);}
-    if spec.ordinary_aggregate(){if let Some(rendered)=value.aggregate_render(spec){return rendered;}}
+    if spec.ordinary_aggregate()||spec.byte_text()||spec.byte_decimal(){
+        if let Some(rendered)=value.aggregate_render(spec){return rendered;}
+    }
     Err(ScalarFormatFault::Unsupported)
 }
 // An aggregate formatter is generated only from the recursively
@@ -381,6 +393,33 @@ pub fn argument(value:&InterfaceValue,spec:Spec,keys:FormatKeys)->Result<Vec<u8>
 pub fn aggregate_scalar(value:ScalarAtom,spec:Spec)->Result<Vec<u8>,ScalarFormatFault>{
     if !spec.ordinary_aggregate(){return Err(ScalarFormatFault::Unsupported);}
     render_atom(value,spec.without(PLUS))
+}
+
+// The pinned Go %#v scalar policy is not ordinary numeric sharp:
+// signed integers remain decimal, unsigned values get a hex prefix,
+// strings use ordinary double-quoted Go escaping, and other admitted
+// scalars retain their default value text.
+pub fn aggregate_syntax_scalar(value:ScalarAtom,spec:Spec)->Result<Vec<u8>,ScalarFormatFault>{
+    if !spec.go_syntax(){return Err(ScalarFormatFault::Unsupported);}
+    match value{
+        ScalarAtom::Unsigned(v)=>integer(v,false,Spec{verb:b'x',flags:SHARP,width:None,precision:None}),
+        ScalarAtom::Text(v)=>Ok(quote_string(&v,Spec{verb:b'q',flags:0,width:None,precision:None})),
+        other=>render_atom(other,Spec::default_value()),
+    }
+}
+
+// For actual uint8-kind arrays/slices the stock fmt byte special case
+// uses the same raw string formatting routines for s/q/x/X. Plain d
+// renders successive bounded numeric elements, not a string.
+pub fn aggregate_bytes(bytes:&[u8],spec:Spec)->Result<Vec<u8>,ScalarFormatFault>{
+    if spec.byte_text(){return render_text(bytes,spec);}
+    if !spec.byte_decimal(){return Err(ScalarFormatFault::Unsupported);}
+    let mut out=vec![b'['];
+    for (j,byte) in bytes.iter().enumerate(){
+        if j!=0{out.push(b' ');}
+        out.extend(integer(u64::from(*byte),false,spec)?);
+    }
+    out.push(b']');Ok(out)
 }
 pub fn render(args:&[InterfaceValue],pieces:&[Piece],keys:FormatKeys)->Result<Vec<u8>,ScalarFormatFault>{
     let mut out=Vec::new();
