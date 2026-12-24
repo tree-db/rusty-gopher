@@ -44,7 +44,10 @@ and captures. Generic caller-local named types preserve their actual
 checker identity when passed through another concrete instance; generic
 local declarations are instantiated under the owning function's identity.
 Concrete generic interface method symbols use the actual selected method
-set/signature. The common interface carrier retains the nominal dynamic
+set/signature, including reconstructed anonymous interface methods linked
+to their actual original declaration rather than matching spelling alone.
+Callable/capture reachability skips only expressions the actual Go checker
+proves constant; nonconstant runtime operands retain their effects. The common interface carrier retains the nominal dynamic
 type and checked declared method set; only demanded concrete method
 bodies become adapters. The stock adapter registry owns a limited canonical `fmt`, `errors` and
 `io` surface. Ordinary scalar Print/Println and constant validated
@@ -102,9 +105,12 @@ embedded data, foreign code, concurrency, and full Go panic/recover,
 full standard library and full numeric formatting remain explicit
 limitations. Checked Go 1.23+ synchronous function ranges with zero,
 one or two yield values use an actual captured body callback, returning
-true to continue or false for a local break. Nonlocal return, goto,
-labeled control transfers and deferred or panic/recover control inside
-the range callback are not covered by this bounded rule. Ordinary deferred calls capture actual evaluated
+true to continue or false for a local break. Checked labels within the
+same lexical callback (including local goto and labeled loops/switch), and
+break/continue to its own range label, retain the actual local control
+frame. Cross-callback/nonlocal return or goto, labels outside the current
+frame, and deferred or panic/recover control inside the range callback
+are still unsupported. Ordinary deferred calls capture actual evaluated
 arguments/callable and run LIFO on normal return or the distinct testing
 Goexit control transfer; unnamed values are staged before LIFO and named
 slots read afterward. The current positive qualification scope

@@ -150,15 +150,19 @@ type typedIRInterfaceMethodSymbol struct {
 	symbol IRSymbolID
 }
 func(b *typedIRInstanceBindings) InterfaceMethodSymbol(ref typedIRCallableRef)(IRSymbolID,error) {
-	if b==nil||b.Program==nil||!ref.DynamicInterface||ref.Origin==nil||ref.Signature==nil||
+	if b==nil||b.Program==nil||b.Graph==nil||!ref.DynamicInterface||ref.Origin==nil||ref.Signature==nil||
 		!typedIRReceiverIsInterface(ref.DeclaredReceiver) {
 		return 0,fmt.Errorf("invalid checked dynamic method descriptor")
 	}
-	origin:=ref.Origin.Origin()
+	origin:=b.Graph.interfaceMethodOrigin(ref.Origin)
 	sel:=types.NewMethodSet(ref.DeclaredReceiver).Lookup(origin.Pkg(),origin.Name())
 	if sel==nil{return 0,fmt.Errorf("actual dynamic receiver does not contain selected method")}
 	obj,_:=sel.Obj().(*types.Func)
-	if obj==nil||obj.Origin()!=origin{return 0,fmt.Errorf("actual selected dynamic method identity differs from original")}
+	if obj==nil||b.Graph.interfaceMethodOrigin(obj)!=origin||
+		obj.Pkg()!=origin.Pkg()||obj.Name()!=origin.Name()||
+		sel.Kind()!=types.MethodVal||!types.Identical(sel.Recv(),ref.DeclaredReceiver){
+		return 0,fmt.Errorf("actual selected dynamic method identity differs from original")
+	}
 	selected,_:=obj.Type().(*types.Signature)
 	if selected==nil||typedIRParamLen(selected.TypeParams())!=0{return 0,fmt.Errorf("dynamic method has no concrete selected signature")}
 	sig:=types.NewSignatureType(nil,nil,nil,selected.Params(),selected.Results(),selected.Variadic())

@@ -57,30 +57,112 @@ func typedIRRangeFunctionVersion(p *Package,n *ast.RangeStmt)error {
 	return fmt.Errorf("function range has no checked physical file")
 }
 
-// The first generic range callback backend has one local continuation
-// result. A return/defer originating in the original enclosing
-// function, or a goto/labeled transfer across callback frames, needs
-// the shared nonlocal control/unwind lowering. Refuse those transfers
-// rather than turning them into an ordinary callback return.
-func typedIRRangeLocalControl(n *ast.RangeStmt)error {
+// Each synthetic yield callback owns only the labels in its actual
+// current source frame. A label in a nested function-range body or
+// literal belongs to a different invocation frame. The label on this
+// particular range statement (if any) is a separate self-continuation
+// target: break/continue can become false/true, but goto would have to
+// restart the outer iterator and is not a callback-local transfer.
+type typedIRRangeLabelPlan struct {
+	self *types.Label
+	locals []*types.Label // deterministic physical declaration order
+	branches map[*ast.BranchStmt]*types.Label
+}
+
+func typedIRRangeLocalPlan(inst *typedIRInstance,r *ast.RangeStmt)(*typedIRRangeLabelPlan,error) {
+	if inst==nil||inst.Package==nil||inst.Package.Info==nil||r==nil||r.Body==nil{
+		return nil,fmt.Errorf("missing actual range callback label source")
+	}
+	p:=inst.Package
+	plan:=&typedIRRangeLabelPlan{branches:map[*ast.BranchStmt]*types.Label{}}
+	// Find the actual immediate labeled statement in the checked file,
+	// without inferring target ownership from a spelling or position alone.
+	var physical *ast.File
+	for _,file:=range p.Files{
+		if file.Pos()<=r.Pos()&&r.End()<=file.End(){
+			if physical!=nil{return nil,fmt.Errorf("range callback has multiple checked physical files")}
+			physical=file
+		}
+	}
+	if physical==nil{return nil,fmt.Errorf("range callback lacks checked physical file")}
+	parents:=parentNodes(physical)
+	if enclosing,ok:=parents[r].(*ast.LabeledStmt);ok&&enclosing.Stmt==r {
+		lab,_:=p.Info.Defs[enclosing.Label].(*types.Label)
+		if enclosing.Label.Name=="_"{
+			if p.Info.Defs[enclosing.Label]!=nil{return nil,fmt.Errorf("blank range label unexpectedly has a checked target")}
+		}else{
+			if lab==nil{return nil,fmt.Errorf("range self label lacks checked object")}
+			plan.self=lab
+		}
+	}
+	local:=map[*types.Label]*ast.LabeledStmt{}
+	var branches []*ast.BranchStmt
 	var failure error
-	ast.Inspect(n.Body,func(raw ast.Node)bool {
+	ast.Inspect(r.Body,func(raw ast.Node)bool{
 		if failure!=nil{return false}
-		switch x:=raw.(type) {
+		switch x:=raw.(type){
 		case *ast.FuncLit:
-			return false // original nested function owns its own effects
+			return false // another original function owns its labels and returns
+		case *ast.RangeStmt:
+			_,nested,err:=typedIRRangeYield(inst,x)
+			if err!=nil{failure=err;return false}
+			// The nested synthetic callback is validated separately by
+			// the actual graph during its own addRangeClosure. Its
+			// outer labeled statement, if any, was visited in this
+			// frame, but its body labels are not this frame's labels.
+			if nested{return false}
 		case *ast.ReturnStmt,*ast.DeferStmt:
 			failure=fmt.Errorf("range function body needs nonlocal return/defer lowering")
 			return false
-		case *ast.BranchStmt:
-			if x.Tok==token.GOTO||x.Label!=nil {
-				failure=fmt.Errorf("range function body needs nonlocal label lowering")
+		case *ast.LabeledStmt:
+			lab,_:=p.Info.Defs[x.Label].(*types.Label)
+			if x.Label.Name=="_"{
+				if p.Info.Defs[x.Label]!=nil{failure=fmt.Errorf("blank range body label unexpectedly has a checked target");return false}
+				return true // blank label is transparent, never a branch target
+			}
+			if lab==nil||lab==plan.self||local[lab]!=nil{
+				failure=fmt.Errorf("missing or repeated checked range body label")
 				return false
 			}
+			local[lab]=x
+			plan.locals=append(plan.locals,lab)
+		case *ast.BranchStmt:
+			if x.Tok==token.GOTO||x.Label!=nil{branches=append(branches,x)}
 		}
 		return true
 	})
-	return failure
+	if failure!=nil{return nil,failure}
+	for _,branch:=range branches{
+		if branch.Label==nil{return nil,fmt.Errorf("missing checked range branch label")}
+		lab,_:=p.Info.Uses[branch.Label].(*types.Label)
+		if lab==nil{return nil,fmt.Errorf("missing checked range branch target identity")}
+		if lab==plan.self{
+			if branch.Tok!=token.BREAK&&branch.Tok!=token.CONTINUE{
+				return nil,fmt.Errorf("range function goto to its outer iterator label needs nonlocal lowering")
+			}
+		}else{
+			target:=local[lab]
+			if target==nil{return nil,fmt.Errorf("range function body needs nonlocal label lowering")}
+			// The original Go checker already enforced branch scope,
+			// but keep the local target kind explicit here as well.
+			switch branch.Tok{
+			case token.GOTO:
+			case token.CONTINUE:
+				switch target.Stmt.(type){
+				case *ast.ForStmt,*ast.RangeStmt:
+				default:return nil,fmt.Errorf("different checked range local continue target")
+				}
+			case token.BREAK:
+				switch target.Stmt.(type){
+				case *ast.ForStmt,*ast.RangeStmt,*ast.SwitchStmt,*ast.TypeSwitchStmt,*ast.SelectStmt:
+				default:return nil,fmt.Errorf("different checked range local break target")
+				}
+			default:return nil,fmt.Errorf("unsupported checked range local labeled branch")
+			}
+		}
+		plan.branches[branch]=lab
+	}
+	return plan,nil
 }
 
 func typedIRInside(n,outer ast.Node)bool {
@@ -100,7 +182,7 @@ func(q *typedIRInstanceGraph) rangeCaptures(inst *typedIRInstance,r *ast.RangeSt
 	var out []typedIRCapture
 	for _,root:=range []ast.Node{r.Key,r.Value,r.Body} {
 		if root==nil{continue}
-		for n:=range ast.Preorder(root) {
+		for n:=range typedIRRuntimePreorder(p,root) {
 			id,ok:=n.(*ast.Ident);if !ok{continue}
 			v,_:=p.Info.Uses[id].(*types.Var)
 			if v==nil||v.IsField()||seen[v]{continue}
@@ -127,7 +209,7 @@ func(q *typedIRInstanceGraph) rangeCaptures(inst *typedIRInstance,r *ast.RangeSt
 func(q *typedIRInstanceGraph) addRangeClosure(inst *typedIRInstance,r *ast.RangeStmt,parent IRClosureID,yield *types.Signature)(*typedIRClosure,error) {
 	if existing:=q.RangeClosure(inst.ID,r);existing!=nil{return existing,nil}
 	if r==nil||r.Body==nil||yield==nil{return nil,fmt.Errorf("range function body/signature missing")}
-	if err:=typedIRRangeLocalControl(r);err!=nil{return nil,err}
+	if _,err:=typedIRRangeLocalPlan(inst,r);err!=nil{return nil,err}
 	var lexical ast.Node
 	if inst.Decl!=nil{lexical=inst.Decl}
 	if parent!=0 {
