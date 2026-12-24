@@ -27,6 +27,22 @@ RESULT_FIELDS = ("result", "commit", "tree", "compiler_sha256")
 TUTORIAL = ".ci-inputs/json-record-tutorial"
 PLAN_FILE = "tooling/ci/core_shard_topology.json"
 INSTALLED_WORKFLOW = ".github/workflows/ci.yml"
+# Reviewed source-custody-only change for legacy paired-row steps 146 and 147.
+# The original replay and archive remain, with six exact preparation steps before them.
+PAIRED_CUSTODY_LEGACY = (
+    ("146", "ff9055e3dfdab744183f1dd24fc50d4cdafd431a1635194f8c220b4c70488b4c"),
+    ("147", "f09ead0c6bc4b50eb8bc507044caf192cacf50ca785df40fcc1289d17c8ef7bb"),
+)
+PAIRED_CUSTODY_STEPS = (
+    "034ade595e67a366de4ae45e7d17a2403d59d5b361cf9cf0bd53599823c82859",
+    "59227f028e88a045a95c5af7e10c4c20cd9dbf0821ccb272162fdaacfb3c6427",
+    "1945fabee23b5eca3c6f39db434ff4e3f031ec24df745cad95bec387d19e5281",
+    "fdbbcf6b6a7e4b708942307560680fa8d61425db59c3b43a48b65d04683663eb",
+    "34871bc8061bec823c3ab5268cfb89d3c905b3f612ae585686e7c9e68ec11a58",
+    "1a3306e7e31449a1e7a8b56bbf68852e6b88ec07b3ceedeaf26b05e25375dde8",
+    "fd976d9064dca662e8a6814bc673827c543f16124aeacd319fb860d594cdee9f",
+    "0b78316ad4225326ac157df106d2061501a342e04f224e8df6fb5be0423102e8",
+)
 INSTALLED = """      - name: Check exact sharded Core test and archive inventory
         run: python3 -IB tooling/ci/check_core_shard_topology.py installed
 """
@@ -226,7 +242,7 @@ def installed_plan(raw):
     }
 
 
-def verify_installed(candidate, m):
+def verify_installed(candidate, m, *, paired_custody=False):
     from collections import Counter
     req(m.get("schema") == "rusty-gopher-core-shard-topology/v1" and m.get("legacy_sha256") == BASE_SHA256
         and m.get("legacy_git_blob") == BASE_GIT_BLOB, "unreviewed installed Core manifest")
@@ -243,12 +259,24 @@ def verify_installed(candidate, m):
     legacy = Counter(old.values())
     legacy.update([old["2"]] * 3 + [old["4"]] * 2 + [old["81"]])  # infrastructure only
     actual = Counter(s for job in got.values() for s in job["steps"])
+    if paired_custody:
+        # The two replaced legacy hashes are fixed in the checker, never provided by a manifest.
+        req(got["core_b"]["steps"][82:90] == list(PAIRED_CUSTODY_STEPS),
+            "exact ordered paired-row source custody and replay block missing")
+        req(all(actual[h] == 1 for h in PAIRED_CUSTODY_STEPS),
+            "paired-row source custody or replay step missing or duplicated")
+        for n, h in PAIRED_CUSTODY_LEGACY:
+            req(old[n] == h and legacy[h] == 1 and actual[h] == 0,
+                "unreviewed or duplicated legacy paired-row step")
+            del legacy[h]
+        legacy.update(PAIRED_CUSTODY_STEPS[-2:])
     req(all(actual[h] == count for h, count in legacy.items()), "legacy Core steps missing, changed or duplicated")
 
 
 def installed():
-    verify_installed(Path(INSTALLED_WORKFLOW).read_bytes(), json.loads(Path(PLAN_FILE).read_text(encoding="utf-8")))
-    print("Installed Core preserves 274 legacy steps and exact fail-closed shard topology")
+    verify_installed(Path(INSTALLED_WORKFLOW).read_bytes(), json.loads(Path(PLAN_FILE).read_text(encoding="utf-8")),
+                     paired_custody=True)
+    print("Installed Core preserves 274 legacy workload steps, including exact paired-row source custody, and exact fail-closed shard topology")
 
 
 def gate():
