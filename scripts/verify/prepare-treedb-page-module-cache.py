@@ -8,13 +8,14 @@ translation, native reader or startup-effect qualification.
 """
 import argparse
 import hashlib
-import importlib.util
+import http.client
 import io
 import json
 from pathlib import Path
 import stat
 import subprocess
 import sys
+import types
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -49,14 +50,17 @@ def digest(raw):
 def load_collector(path):
     path = Path(path)
     require(path.is_absolute() and path == path.resolve(strict=True)
-            and stat.S_ISREG(path.lstat().st_mode)
-            and digest(path.read_bytes()) == COLLECTOR_SHA256,
+            and stat.S_ISREG(path.lstat().st_mode),
+            "different exact reviewed selection collector path")
+    raw = path.read_bytes()
+    require(digest(raw) == COLLECTOR_SHA256,
             "different exact reviewed selection collector")
     sys.dont_write_bytecode = True
-    spec = importlib.util.spec_from_file_location("page_selection_custody", path)
-    require(spec is not None and spec.loader is not None, "missing exact collector loader")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = types.ModuleType("page_selection_custody")
+    module.__file__ = str(path)
+    # Execute the same authenticated raw buffer, never re-read source
+    # through an import loader or pre-existing bytecode cache.
+    exec(compile(raw, str(path), "exec"), module.__dict__)
     require(tuple(module.KNOWN_CACHE_MODULES) == MODULES,
             "different exact reviewed module pin agreement")
     return module
@@ -111,7 +115,7 @@ def fetch_exact(c, path, version, suffix, output):
                     "different encoded module proxy content")
             content = response.read(maximum + 1)
             require(0 < len(content) <= maximum, "module proxy content outside fixed source byte bound")
-    except (urllib.error.URLError, TimeoutError) as e:
+    except (urllib.error.URLError, TimeoutError, http.client.IncompleteRead) as e:
         # Do not retain signed redirect query strings or ambient proxy credentials.
         raise ValueError(f"official fixed module source acquisition failed for {path}@{version}{suffix}: {type(e).__name__}") from None
     destination = output / relative
@@ -140,6 +144,7 @@ def verify_download(c, path, version, module_sum, mod_sum, raw):
             if member.is_dir():
                 if relative:
                     c.relative_name(relative.rstrip("/"))
+                require(member.file_size == 0, "nonempty declared module archive directory")
                 data = archive.read(member)
                 require(not data, "nonempty module archive directory")
             else:
