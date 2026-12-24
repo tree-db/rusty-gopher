@@ -100,6 +100,8 @@ type typedIRNumErrorOwner struct {
     box *typedIRInterfaceBox
     recordID,pointerID IRTypeID
     owners map[*types.Package]bool
+    stockTxn *preparedTypedIRStock
+    factoryMethods map[typedIRFactoryMethodKey]*typedIRFactoryMethodAuthorization
 }
 
 func typedIRNumErrorActualMethod(ptr *types.Pointer,stock *types.Package,name string,result types.Type)(*types.Func,*types.Signature,error){
@@ -277,6 +279,8 @@ func(s *preparedTypedIRStock) prepareNumErrors()(*typedIRNumErrorOwner,error){
     if canonical!=stock{return nil,fmt.Errorf("different canonical strconv package owner")}
     o,err:=checkedTypedIRNumError(q,s.profile,stock);if err!=nil{return nil,err}
     o.source,err=authenticateTypedIRNumErrorSource(s.profile);if err!=nil{return nil,err}
+    o.stockTxn=s
+    o.factoryMethods=map[typedIRFactoryMethodKey]*typedIRFactoryMethodAuthorization{}
     for _,f:=range p.Functions{
         src:=p.SourcePackage(f.Package)
         if src==nil||src.Type==nil{return nil,fmt.Errorf("missing actual strconv call source")}
@@ -305,8 +309,8 @@ func(s *preparedTypedIRStock) prepareNumErrors()(*typedIRNumErrorOwner,error){
                 if o.sentinel(obj)!=""{return nil,irUnsupported(i.Span,"unsupported stock strconv sentinel use")}
                 continue
             }
-            if !imported[src.Type]{return nil,irUnsupported(i.Span,"missing actual stock strconv callable import")}
             if fn==o.parse{
+                if !imported[src.Type]{return nil,irUnsupported(i.Span,"missing actual stock strconv callable import")}
                 if err=o.checkCall(f,i);err!=nil{return nil,err}
                 if o.box==nil{
                     o.box,err=q.Box(o.ptr,types.Universe.Lookup("error").Type());if err!=nil{return nil,err}
@@ -320,8 +324,22 @@ func(s *preparedTypedIRStock) prepareNumErrors()(*typedIRNumErrorOwner,error){
                 if method==typedIRNumErrorText{q.demanded[o.errorKey]=true}
             }
             if err=s.checkExternalInstance(i);err!=nil{return nil,err}
-            if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
-            o.owners[src.Type]=true
+            if imported[src.Type]{
+                if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
+                o.owners[src.Type]=true
+                continue
+            }
+            // Direct ParseUint still requires the caller's own import.
+            // Only a checked sampled concrete method may instead have
+            // its actual declaring source factory result import edge.
+            if fn==o.parse{return nil,irUnsupported(i.Span,"missing actual stock strconv callable import")}
+            auth,err:=prepareTypedIRFactoryMethodAuthorization(s,f,i,o.record.Obj())
+            if err!=nil{return nil,err}
+            key:=typedIRFactoryMethodKey{fn:f,result:i.Results[0]}
+            if o.factoryMethods[key]!=nil{return nil,fmt.Errorf("duplicate actual NumError factory method site")}
+            if err=auth.recordSourceEdge(s);err!=nil{return nil,err}
+            o.factoryMethods[key]=auth
+            o.owners[auth.exposure.owner.Type]=true
         }}
     }
     return o,nil
@@ -336,7 +354,22 @@ func(o *typedIRNumErrorOwner) revalidate()error{
     if o.q==nil||o.q.program.StockProfile!=o.profile{return fmt.Errorf("different final NumError provider source owner")}
     now,err:=authenticateTypedIRNumErrorSource(o.profile);if err!=nil{return err}
     if !o.source.same(now){return fmt.Errorf("different final strconv/error source inventory")}
+    for _,auth:=range o.factoryMethods{
+        if auth==nil||auth.exposure==nil||!o.ownsFactoryMethod(auth.exposure.caller,auth.original){
+            return fmt.Errorf("different final NumError factory method source owner")
+        }
+    }
     return nil
+}
+
+func(o *typedIRNumErrorOwner) ownsFactoryMethod(f *IRFunction,i IRInstr)bool{
+    if o==nil||o.q==nil||o.stockTxn==nil||o.q.stock!=o.stockTxn||
+        !o.stockTxn.matches(o.q.program,o.q)||f==nil||len(i.Results)!=1{return false}
+    if _,err:=o.checkMethodRef(f,i);err!=nil{return false}
+    auth:=o.factoryMethods[typedIRFactoryMethodKey{fn:f,result:i.Results[0]}]
+    if auth==nil||auth.exposure==nil||auth.recheck(o.stockTxn,f,i)!=nil{return false}
+    owner:=auth.exposure.owner
+    return owner!=nil&&o.owns(o.q.program,owner.Type,o.stock)&&o.q.ownsStandardImport(owner.Type,o.stock)
 }
 
 // Dynamic method owner is called only from the shared actual selection
@@ -386,15 +419,19 @@ func(e irRustEmitter) numErrorInstruction(i IRInstr)(string,bool,error){
     fn,_:=obj.(*types.Func)
     if fn==nil{return "",false,nil}
     src:=e.p.SourcePackage(e.fn.Package)
-    if src==nil||!o.owns(e.p,src.Type,o.stock){
-        return "",true,irUnsupported(i.Span,"missing final prepared NumError callable owner")
-    }
+    if src==nil||src.Type==nil{return "",true,irUnsupported(i.Span,"missing final prepared NumError callable source")}
     if fn!=o.parse{
         method,err:=o.checkMethodRef(e.fn,i);if err!=nil{return "",true,err}
+        if !o.owns(e.p,src.Type,o.stock)&&!o.ownsFactoryMethod(e.fn,i){
+            return "",true,irUnsupported(i.Span,"missing final prepared NumError method owner")
+        }
         a,r,err:=e.interfaceMethodTypes(o.methodSignature(method));if err!=nil{return "",true,err}
         body,err:=e.numErrorMethodCall(method,"receiver");if err!=nil{return "",true,err}
         return fmt.Sprintf("%s = { let receiver=(%s).clone(); crate::go_callable::Func::<%s,%s>::new(move |arguments:%s| -> %s { %s }) };",
             e.value(i.Results[0]),e.value(i.Inputs[0]),a,r,a,r,body),true,nil
+    }
+    if !o.owns(e.p,src.Type,o.stock){
+        return "",true,irUnsupported(i.Span,"missing final prepared NumError callable owner")
     }
     if err=o.checkCall(e.fn,i);err!=nil{return "",true,err}
     if o.box==nil||o.box.Dynamic==nil{return "",true,fmt.Errorf("missing actual native ParseUint box producer")}

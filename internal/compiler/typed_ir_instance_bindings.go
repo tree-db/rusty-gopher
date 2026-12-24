@@ -17,6 +17,7 @@ type typedIRInstanceBindings struct {
 	locals map[IRInstanceID]map[types.Object]IRSymbolID
 	closures map[IRClosureID]IRSymbolID
 	interfaceMethods []typedIRInterfaceMethodSymbol
+	methodSites map[*IRFunction]map[IRValueID]*typedIRCheckedMethodSite
 }
 func newTypedIRInstanceBindings(p *IRProgram,q *typedIRInstanceGraph)(*typedIRInstanceBindings,error) {
 	if p==nil || q==nil || len(p.Packages)==0 || len(p.Types)==0 || len(p.Symbols)==0 {
@@ -30,7 +31,7 @@ func newTypedIRInstanceBindings(p *IRProgram,q *typedIRInstanceGraph)(*typedIRIn
 	}
 	return &typedIRInstanceBindings{Program:p,Graph:q,
 		functions:map[IRInstanceID]IRSymbolID{},locals:map[IRInstanceID]map[types.Object]IRSymbolID{},
-		closures:map[IRClosureID]IRSymbolID{}},nil
+		closures:map[IRClosureID]IRSymbolID{},methodSites:map[*IRFunction]map[IRValueID]*typedIRCheckedMethodSite{}},nil
 }
 func (b *typedIRInstanceBindings) TypeID(instance IRInstanceID,t types.Type)(IRTypeID,error) {
 	if b==nil {return 0,fmt.Errorf("missing instance bindings")}

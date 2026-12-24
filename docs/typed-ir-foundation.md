@@ -105,7 +105,14 @@ atomic memory-ordering support or a goroutine
 runtime claim. The selected canonical `strconv.ParseUint` operation and
 `*strconv.NumError` provider preserve the actual typed result/error ABI,
 record field mutations, checked retained Error/Unwrap method values and
-canonical ErrRange/ErrSyntax identity. Current ordinary positive
+canonical ErrRange/ErrSyntax identity. The selected unpromoted Error/Unwrap
+methods can also use a proved actual source factory's explicit canonical
+`*strconv.NumError` result type across a local package boundary. The
+operation receipt retains the actual checked bound method and sampled
+pointer, while the startup receipt names the declaring source package's
+actual stock import edge rather than manufacturing a caller import.
+Direct free functions, sentinels and other unproved native receiver
+exposures retain their existing restrictions. Current ordinary positive
 qualification covers a valid parse and explicit live exported record
 operations, not parser-fault, implicit formatter or general strconv
 behavior. The selected canonical `cmp.Less` and `cmp.Compare` operations
