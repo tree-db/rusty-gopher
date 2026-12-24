@@ -1,0 +1,68 @@
+name: Exact locked SHA-256 Rust source custody for Meta conversion
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-meta-sha256-source-custody.yml'
+      - 'scripts/verify/prepare-treedb-meta-sha256-sources.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: treedb-meta-sha256-source-custody
+  cancel-in-progress: false
+
+jobs:
+  sha256-sources:
+    name: Optional / exact nine locked SHA-256 Rust source archives
+    if: ${{ github.head_ref == 'generic/treedb-meta-sha256-source-custody' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Authenticate exact reviewed source-only helper and original Cargo donor
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' '52e491e150c4717b2f8935328584b4751a5ef87742cc1af05a8b5104c23a156c' scripts/verify/prepare-treedb-meta-sha256-sources.py \
+            'c2e723e31cc98208224e49de8db9bc7734ba637681c0004762ec6f506576fd2d' internal/compiler/native_stock_sha256.go | sha256sum --strict --check
+      - name: Use only the normal pinned Rust toolchain for offline metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.93.1 --profile minimal --no-self-update
+          echo 'RUSTUP_TOOLCHAIN=1.93.1' >> "$GITHUB_ENV"
+      # Prior qualification retained the lock and build receipts, not the
+      # actual source archives. No authenticated existing flat cache is
+      # currently available. The helper optionally accepts such a cache
+      # if independently retained in a future source-only correction.
+      - name: Authenticate exact nine necessary official archives and offline target metadata only
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          proof="$tmp/treedb-meta-sha256-source-custody"
+          rust_bin="$(dirname "$(realpath "$(rustup which rustc)")")"
+          python3 -IB scripts/verify/prepare-treedb-meta-sha256-sources.py \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" \
+            --rust-bin "$rust_bin" \
+            --out "$proof"
+          test -f "$proof/SHA256-LOCKED-SOURCES.json"
+          test -f "$proof/SHA256-LOCKED-TARGET.json"
+      - name: Retain actual source archives, vendor source and offline metadata or precise STOP
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: treedb-meta-sha256-locked-source-custody
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/treedb-meta-sha256-source-custody/*.json
+            ${{ runner.temp }}/treedb-meta-sha256-source-custody/archives/**
+            ${{ runner.temp }}/treedb-meta-sha256-source-custody/vendor/**
+            ${{ runner.temp }}/treedb-meta-sha256-source-custody/probe/**
+            ${{ runner.temp }}/treedb-meta-sha256-source-custody/cargo-home/config.toml
+            ${{ runner.temp }}/treedb-meta-sha256-source-custody/logs/**
