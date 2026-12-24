@@ -22,7 +22,7 @@ concurrency:
 jobs:
   generic:
     name: Optional / generic typed-IR ordinary commands and tests
-    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'generic/typed-ir-foundation' || github.head_ref == 'generic/typed-ir-semantics' || github.head_ref == 'generic/typed-ir-original-tests' || github.head_ref == 'generic/typed-ir-stock-providers' || github.head_ref == 'generic/typed-ir-language-dataflow' || github.head_ref == 'generic/typed-ir-stock-extensions' || github.head_ref == 'generic/typed-ir-language-control' || github.head_ref == 'generic/typed-ir-stock-io-varint' || github.head_ref == 'generic/typed-ir-callable-control' || github.head_ref == 'generic/typed-ir-memory-conversions' || github.head_ref == 'generic/typed-ir-interface-storage-aggregate-fmt' || github.head_ref == 'generic/typed-ir-sequential-atomics' || github.head_ref == 'generic/typed-ir-stock-numerror' || github.head_ref == 'generic/typed-ir-stock-order-startup' || github.head_ref == 'generic/typed-ir-deferred-mutations' || github.head_ref == 'generic/typed-ir-atomic-promoted-methodval' || github.head_ref == 'generic/typed-ir-builtin-tuple' || github.head_ref == 'generic/typed-ir-deferred-native-fmt' || github.head_ref == 'generic/typed-ir-stock-noop-positive-receipt' || github.head_ref == 'generic/typed-ir-native-factory-method-owner') && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch' }}
+    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'generic/typed-ir-foundation' || github.head_ref == 'generic/typed-ir-semantics' || github.head_ref == 'generic/typed-ir-original-tests' || github.head_ref == 'generic/typed-ir-stock-providers' || github.head_ref == 'generic/typed-ir-language-dataflow' || github.head_ref == 'generic/typed-ir-stock-extensions' || github.head_ref == 'generic/typed-ir-language-control' || github.head_ref == 'generic/typed-ir-stock-io-varint' || github.head_ref == 'generic/typed-ir-callable-control' || github.head_ref == 'generic/typed-ir-memory-conversions' || github.head_ref == 'generic/typed-ir-interface-storage-aggregate-fmt' || github.head_ref == 'generic/typed-ir-sequential-atomics' || github.head_ref == 'generic/typed-ir-stock-numerror' || github.head_ref == 'generic/typed-ir-stock-order-startup' || github.head_ref == 'generic/typed-ir-deferred-mutations' || github.head_ref == 'generic/typed-ir-atomic-promoted-methodval' || github.head_ref == 'generic/typed-ir-builtin-tuple' || github.head_ref == 'generic/typed-ir-deferred-native-fmt' || github.head_ref == 'generic/typed-ir-stock-noop-positive-receipt' || github.head_ref == 'generic/typed-ir-native-factory-method-owner' || github.head_ref == 'generic/typed-ir-atomic-constrained-promotion') && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -145,6 +145,10 @@ jobs:
           run_case builtin-tuple testdata/typed_ir/builtin_tuple .
           run_case deferred-native-fmt testdata/typed_ir/deferred_native_fmt .
           run_case native-factory-numerror testdata/typed_ir/native_factory_numerror .
+          run_case sequential-atomic-constrained-promoted testdata/typed_ir/sequential_atomic_constrained_promoted .
+          run_case constraint-promoted-interface testdata/typed_ir/constraint_promoted_interface .
+          run_case native-constraint-methods testdata/typed_ir/native_constraint_methods .
+          run_case native-endian-constraint testdata/typed_ir/native_endian_constraint .
           exit "$failed"
       - if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

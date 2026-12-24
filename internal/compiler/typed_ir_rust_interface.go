@@ -47,6 +47,20 @@ func irInterfaceMethodObject(p *IRProgram,id IRSymbolID) (*types.Func,error) {
     return fn,nil
 }
 
+// Validate the real concrete T projection and the reached runtime
+// interface using the shared checked callable receiver metadata. The
+// actual required method key/signature belongs to that interface, not T.
+func(q *typedIRInterfacePlanner) constraintInterfaceMethod(f *IRFunction,i IRInstr)(*typedIRInterfaceInvocation,error){
+    if q==nil||q.program==nil{return nil,fmt.Errorf("missing actual constraint interface method owner")}
+    _,decl,method,err:=typedIRConstraintInterfaceProjection(q.program,f,i);if err!=nil{return nil,err}
+    plan,err:=q.MethodFor(q.program.Types[decl].Go,method);if err!=nil{return nil,err}
+    result,err:=irInterfaceValueType(q.program,f,i.Results[0]);if err!=nil{return nil,err}
+    if plan==nil||!typedIRStockBoundSignatureMatches(result,plan.Signature){
+        return nil,irUnsupported(i.Span,"different checked constraint interface bound signature")
+    }
+    return plan,nil
+}
+
 // Intern all dynamic descriptor/method signatures before Rust emission
 // allocates memory type layouts. This prepass walks ordinary IR order
 // and uses only types/IDs, never a source file, fixture or function name.
@@ -85,6 +99,15 @@ func prepareTypedIRInterfaces(p *IRProgram) (*typedIRInterfacePlanner,error) {
                         if variant!=""{if err:=q.recordStandardUse(f.Package,slot.Symbol);err!=nil{return nil,err}}
                     }
                 case IRCallInterface,IRMethodRef:
+                    if i.Receiver==IRReceiverConstraintInterface{
+                        // T was sampled at method-value creation. The
+                        // actual promoted runtime interface is reached
+                        // only at invocation, so demand its checked
+                        // method before dynamic root expansion.
+                        method,err:=q.constraintInterfaceMethod(f,i);if err!=nil{return nil,err}
+                        q.demanded[method.Method]=true
+                        continue
+                    }
                     if len(i.Inputs)==0 {
                         if i.Op!=IRMethodRef||len(i.Results)!=1{continue}
                         src,err:=irInterfaceValueType(p,f,i.Results[0]);if err!=nil{return nil,err}
@@ -395,6 +418,17 @@ func (e *irRustEmitter) interfaceInstruction(i IRInstr)(string,bool,error){
             return out+" }",true,nil
         }
     case IRMethodRef:
+        if i.Receiver==IRReceiverConstraintInterface{
+            plan,err:=q.constraintInterfaceMethod(e.fn,i);if err!=nil{return "",true,err}
+            a,r,err:=e.interfaceMethodTypes(plan.Signature);if err!=nil{return "",true,err}
+            // The original T value/header is captured now; the real
+            // embedded interface and its method are selected afresh
+            // only after the caller evaluated its arguments.
+            dynamic,err:=e.callableConstraintInterfaceReceiver(i,"submitted");if err!=nil{return "",true,err}
+            expr:=fmt.Sprintf("{ let submitted = (%s).clone(); crate::go_callable::Func::<%s,%s>::new(move |args: %s| -> %s { (%s).bind_method::<%s,%s>(crate::go_interface::MethodKey(%d)).expect(\"Go interface method dispatch\").call(args) }) }",
+                e.value(i.Inputs[0]),a,r,a,r,dynamic,a,r,plan.Method)
+            return e.value(i.Results[0])+" = "+expr+";",true,nil
+        }
         if len(i.Inputs)==0&&len(i.Results)==1{
             result,err:=valueType(i.Results[0]);if err!=nil{return "",true,err}
             sig,_:=result.Underlying().(*types.Signature)

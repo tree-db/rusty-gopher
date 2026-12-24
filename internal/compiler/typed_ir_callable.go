@@ -11,8 +11,10 @@ import (
 
 // The callable descriptor is a typed lowering input, not a Rust
 // spelling. The source callee/receiver expression must be evaluated
-// before call arguments. A bound method stores the selected receiver
-// at value creation; a method expression takes an explicit receiver.
+// before call arguments. A concrete bound method stores its selected
+// receiver at value creation. A constraint MethodVal stores the actual T
+// and projects its declaring receiver at invocation, as a curried
+// dictionary method expression. A method expression takes an explicit receiver.
 type typedIRCallableKind uint8
 const (
 	typedIRDirectFunction typedIRCallableKind=iota+1
@@ -28,6 +30,8 @@ const (
 	typedIRPointerReceiver
 	typedIRInterfaceReceiver
 	typedIRExplicitReceiver
+	typedIRConstraintReceiver
+	typedIRConstraintInterfaceReceiver
 )
 type typedIRCallableRef struct {
 	Kind typedIRCallableKind
@@ -357,14 +361,19 @@ func typedIRRootForConcreteSelection(sel *types.Selection,recv types.Type)(typed
 	return typedIRRoot{Func:origin,TypeArgs:args},declaring,fields,false,nil
 }
 
-func(q *typedIRInstanceGraph) methodRef(inst *typedIRInstance,x *ast.SelectorExpr,
-	sel *types.Selection)(typedIRCallableRef,error) {
+// The original source Selection stays attached to the callable reference.
+// For a type parameter, choose the same actual concrete method after
+// checked substitution and constraint satisfaction. Native operation
+// proofs may reuse this pure selection without interning or lowering
+// another callable/receiver.
+func typedIRConcreteMethodSelection(inst *typedIRInstance,sel *types.Selection)(*types.Selection,*types.Func,types.Type,error) {
+	if inst==nil||sel==nil{return nil,nil,nil,fmt.Errorf("missing checked method selection instance")}
 	f,_:=sel.Obj().(*types.Func)
 	if f==nil || sel.Kind()!=types.MethodVal && sel.Kind()!=types.MethodExpr {
-		return typedIRCallableRef{},fmt.Errorf("checker selection is not a method")
+		return nil,nil,nil,fmt.Errorf("checker selection is not a method")
 	}
 	staticRecv,err:=inst.sub.Type(sel.Recv())
-	if err!=nil {return typedIRCallableRef{},err}
+	if err!=nil {return nil,nil,nil,err}
 	// A constraint method belongs to the type parameter's interface
 	// before monomorphization. Resolve it on the actual checker-validated
 	// type argument, including promoted methods, rather than emitting
@@ -372,16 +381,23 @@ func(q *typedIRInstanceGraph) methodRef(inst *typedIRInstance,x *ast.SelectorExp
 	chosen:=sel
 	if tp,ok:=types.Unalias(sel.Recv()).(*types.TypeParam);ok {
 		bound,err:=inst.sub.Type(tp.Constraint())
-		if err!=nil {return typedIRCallableRef{},err}
+		if err!=nil {return nil,nil,nil,err}
 		iface,_:=bound.Underlying().(*types.Interface)
 		if iface==nil || !types.Satisfies(staticRecv,iface) {
-			return typedIRCallableRef{},fmt.Errorf("actual method receiver does not satisfy constraint")
+			return nil,nil,nil,fmt.Errorf("actual method receiver does not satisfy constraint")
 		}
 		chosen=types.NewMethodSet(staticRecv).Lookup(f.Pkg(),f.Name())
-		if chosen==nil {return typedIRCallableRef{},fmt.Errorf("actual type has no selected constraint method")}
+		if chosen==nil {return nil,nil,nil,fmt.Errorf("actual type has no selected constraint method")}
 		f,_=chosen.Obj().(*types.Func)
-		if f==nil {return typedIRCallableRef{},fmt.Errorf("actual constraint selection is not a method")}
+		if f==nil {return nil,nil,nil,fmt.Errorf("actual constraint selection is not a method")}
 	}
+	return chosen,f,staticRecv,nil
+}
+
+func(q *typedIRInstanceGraph) methodRef(inst *typedIRInstance,x *ast.SelectorExpr,
+	sel *types.Selection)(typedIRCallableRef,error) {
+	chosen,f,staticRecv,err:=typedIRConcreteMethodSelection(inst,sel)
+	if err!=nil{return typedIRCallableRef{},err}
 	root,declaring,fields,dynamic,err:=typedIRRootForConcreteSelection(chosen,staticRecv)
 	if err!=nil{return typedIRCallableRef{},err}
 	ref:=typedIRCallableRef{Origin:f.Origin(),Selection:sel,
@@ -393,18 +409,35 @@ func(q *typedIRInstanceGraph) methodRef(inst *typedIRInstance,x *ast.SelectorExp
 	} else {
 		ref.Kind=typedIRBoundMethod
 	}
+	_,constraint:=types.Unalias(sel.Recv()).(*types.TypeParam)
 	if dynamic {
 		// Preserve the actual original declaration even when the
 		// substituted receiver's anonymous interface required new Func
 		// objects. The binder will check this lineage and the concrete
 		// receiver/signature independently.
 		ref.Origin=q.interfaceMethodOrigin(f)
-		if ref.Kind==typedIRBoundMethod{ref.ReceiverMode=typedIRInterfaceReceiver}
+		if ref.Kind==typedIRBoundMethod{
+			if constraint&&len(fields)!=0{
+				// The dictionary-selected method expression reaches
+				// this embedded interface only when invoked. Retain
+				// T, rather than binding its current interface field.
+				ref.ReceiverMode=typedIRConstraintInterfaceReceiver
+			}else{ref.ReceiverMode=typedIRInterfaceReceiver}
+		}
 		ref.Signature,err=typedIRCallSignature(inst.sub,sel.Type())
 		return ref,err
 	}
 	if ref.Kind==typedIRBoundMethod {
-		if _,pointer:=types.Unalias(declaring).(*types.Pointer);pointer {
+		if constraint&&(len(fields)!=0||!types.Identical(staticRecv,declaring)) {
+			// The Go compiler curries the original T with the dictionary
+			// method expression. Copying T now and selecting the actual
+			// embedded/declaring receiver only on invocation matters even
+			// when the selected receiver differs solely by indirection.
+			// With no field path and identical actual Go receiver types,
+			// there is no projection at all: the ordinary bound mode
+			// samples exactly the same T value/header and is equivalent.
+			ref.ReceiverMode=typedIRConstraintReceiver
+		} else if _,pointer:=types.Unalias(declaring).(*types.Pointer);pointer {
 			ref.ReceiverMode=typedIRPointerReceiver
 		}else{ref.ReceiverMode=typedIRCopyReceiver}
 	}

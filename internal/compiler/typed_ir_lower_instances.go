@@ -28,14 +28,18 @@ func irCallableReceiverMode(mode typedIRReceiverMode)IRReceiverMode{
     case typedIRPointerReceiver:return IRReceiverPointer
     case typedIRInterfaceReceiver:return IRReceiverInterface
     case typedIRExplicitReceiver:return IRReceiverExplicit
+    case typedIRConstraintReceiver:return IRReceiverConstraint
+    case typedIRConstraintInterfaceReceiver:return IRReceiverConstraintInterface
     default:return IRReceiverNone
     }
 }
 
 // First-class callable values are created from the exact original typed
-// expression in its concrete instance. A bound receiver is adjusted and
-// sampled here, before any later call arguments; a method expression
-// instead retains the typed projection for its explicit receiver.
+// expression in its concrete instance. An ordinary concrete bound
+// receiver is projected and sampled now. A constraint method value
+// samples the actual T here, but the dictionary-selected method
+// projects its declaring receiver at invocation, after later argument
+// evaluation. A method expression instead supplies its receiver then.
 func(l *irASTLower) callableValue(n ast.Expr,ref typedIRCallableRef)IRValueID{
     if l.binding==nil||ref.Signature==nil{l.bad(n,"missing checked callable descriptor")}
     switch ref.Kind{
@@ -54,9 +58,36 @@ func(l *irASTLower) callableValue(n ast.Expr,ref typedIRCallableRef)IRValueID{
             symbol=l.interfaceMethodSymbol(ref,n)
         }else{symbol=l.functionSymbol(ref.Instance,n)}
         var inputs []IRValueID
-        if ref.Kind==typedIRBoundMethod{inputs=append(inputs,l.selectedReceiver(n,ref))}
+        var declaringReceiver IRTypeID
+        if ref.ReceiverMode==typedIRConstraintReceiver||ref.ReceiverMode==typedIRConstraintInterfaceReceiver{
+            lateInterface:=ref.ReceiverMode==typedIRConstraintInterfaceReceiver
+            if ref.Kind!=typedIRBoundMethod||ref.DynamicInterface!=lateInterface||ref.Selection==nil||
+                ref.Selection.Kind()!=types.MethodVal||ref.Selection.Recv()==nil||
+                ref.ReceiverBase==nil||ref.ReceiverType==nil||ref.DeclaredReceiver==nil||
+                !types.Identical(l.goType(ref.ReceiverBase),ref.ReceiverType){
+                l.bad(n,"different checked constraint method receiver")
+            }
+            if lateInterface&&(ref.Instance!=0||len(ref.ReceiverPath)==0||!irRuntimeInterface(ref.DeclaredReceiver)){
+                l.bad(n,"constraint interface method lacks its checked promoted dynamic receiver")
+            }
+            if _,param:=types.Unalias(ref.Selection.Recv()).(*types.TypeParam);!param{
+                l.bad(n,"constraint method receiver lacks its original checked type parameter")
+            }
+            // Capture the substituted receiver value/header itself.
+            // Never sample embedded fields or dereference a projected
+            // declaring receiver in this constructor.
+            receiver:=l.single(ref.ReceiverBase)
+            if !types.Identical(l.valueTypes[receiver],ref.ReceiverType){
+                l.bad(n,"constraint method receiver changed checked concrete type")
+            }
+            inputs=append(inputs,receiver)
+            declaringReceiver=l.typeID(ref.DeclaredReceiver,n)
+        }else if ref.Kind==typedIRBoundMethod{
+            inputs=append(inputs,l.selectedReceiver(n,ref))
+        }
         result:=l.emit(n,IRInstr{Op:IRMethodRef,Symbol:symbol,Instance:ref.Instance,Inputs:inputs,
-            Receiver:irCallableReceiverMode(ref.ReceiverMode),FieldPath:append([]int(nil),ref.ReceiverPath...)},ref.Signature)[0]
+            Receiver:irCallableReceiverMode(ref.ReceiverMode),DeclaringReceiver:declaringReceiver,
+            FieldPath:append([]int(nil),ref.ReceiverPath...)},ref.Signature)[0]
         l.binding.rememberCheckedBoundMethodSite(l.fn,l.cur,len(l.current().Instrs)-1,n,ref,result)
         return result
     case typedIRClosureValue:
@@ -144,7 +175,13 @@ func(l *irASTLower) invokeResolved(n *ast.CallExpr,want int,op IROp,ref typedIRC
     case typedIRDirectFunction:
         symbol=l.functionSymbol(ref.Instance,n);instance=ref.Instance
     case typedIRBoundMethod:
-        if ref.DynamicInterface&&op==IRCall{
+        if ref.ReceiverMode==typedIRConstraintInterfaceReceiver{
+            // A promoted dynamic constraint dispatch still samples T
+            // before its actual arguments. Its callable projects the
+            // reached interface only at invocation, never here on the
+            // immediate-direct or deferred call path.
+            callee=l.callableValue(n.Fun,ref)
+        }else if ref.DynamicInterface&&op==IRCall{
             // Direct interface method dispatch occurs at the call, after
             // sampling the receiver and evaluating actual arguments.
             if ref.Origin==nil{l.bad(n,"missing interface method identity")}

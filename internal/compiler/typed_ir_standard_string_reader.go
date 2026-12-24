@@ -122,7 +122,7 @@ type typedIRStringReaderSite struct {
 // Use the actual IR representation (direct package constructor or
 // sampled bound concrete method value). The same method code also works
 // for an ordinary typed direct call supplied by a native receiver hook.
-func(q *typedIRInterfacePlanner) stringReaderSite(f *IRFunction,i IRInstr)(*typedIRStringReaderSite,error){
+func(q *typedIRInterfacePlanner) stringReaderSite(bindings *typedIRInstanceBindings,f *IRFunction,i IRInstr)(*typedIRStringReaderSite,error){
     p:=q.program
     if i.Op!=IRCall&&i.Op!=IRMethodRef{return nil,nil}
     if i.Symbol==0||int(i.Symbol)>=len(p.Symbols){return nil,nil}
@@ -148,11 +148,20 @@ func(q *typedIRInterfacePlanner) stringReaderSite(f *IRFunction,i IRInstr)(*type
         plan,err:=q.stringReaderMethod(fn);if err!=nil||plan==nil{return nil,err}
         site.method=plan
         if i.Op==IRMethodRef{
-            if i.Instance==0||i.Receiver!=IRReceiverPointer||len(i.Inputs)!=1||len(i.Places)!=0||len(i.Results)!=1{
+            if i.Instance==0||(i.Receiver!=IRReceiverPointer&&i.Receiver!=IRReceiverConstraint)||
+                len(i.Inputs)!=1||len(i.Places)!=0||len(i.Results)!=1{
                 return nil,fmt.Errorf("typed strings.Reader: expected sampled bound pointer receiver")
             }
-            recv,err:=irInterfaceValueType(p,f,i.Inputs[0]);if err!=nil{return nil,err}
-            if !types.Identical(recv,o.ptr){return nil,fmt.Errorf("typed strings.Reader: different sampled receiver")}
+            if i.Receiver==IRReceiverConstraint{
+                if bindings==nil||bindings.Program!=p||i.Type==0||int(i.Type)>=len(p.Types)||
+                    !typedIRStockBoundSignatureMatches(p.Types[i.Type].Go,plan.sig){
+                    return nil,fmt.Errorf("typed strings.Reader: different checked constraint callable")
+                }
+                if err:=typedIRCheckNativePointerMethodRef(bindings,f,i,plan.method.Origin(),o.ptr,plan.sig);err!=nil{return nil,err}
+            }else{
+                recv,err:=irInterfaceValueType(p,f,i.Inputs[0]);if err!=nil{return nil,err}
+                if i.DeclaringReceiver!=0||!types.Identical(recv,o.ptr){return nil,fmt.Errorf("typed strings.Reader: different sampled receiver")}
+            }
             result,err:=irInterfaceValueType(p,f,i.Results[0]);if err!=nil{return nil,err}
             if !typedIRStockBoundSignatureMatches(result,plan.sig){
                 return nil,fmt.Errorf("typed strings.Reader: different actual bound method signature")
@@ -200,13 +209,13 @@ func(q *typedIRInterfacePlanner) recordStringReaderUse(f *IRFunction,o *typedIRS
     return nil
 }
 
-func(q *typedIRInterfacePlanner) prepareNativeStringReader()error{
+func(q *typedIRInterfacePlanner) prepareNativeStringReader(bindings *typedIRInstanceBindings)error{
     p:=q.program
     if !p.StockPaths["strings"]{return q.prepareStockIOReaderContract()}
     for _,f:=range p.Functions{
         for _,b:=range f.Blocks{
             for _,i:=range b.Instrs{
-                site,err:=q.stringReaderSite(f,i)
+                site,err:=q.stringReaderSite(bindings,f,i)
                 if err!=nil{return irUnsupported(i.Span,"%s",err)}
                 if site!=nil{
                     if err=q.recordStringReaderUse(f,site.owner,site.symbol);err!=nil{return err}
@@ -334,7 +343,15 @@ func(q *typedIRInterfacePlanner) prepareStockIOReaderContract()error{
                     if len(i.Inputs)==0||i.Symbol==0||int(i.Symbol)>=len(p.Symbols){continue}
                     selected,_:=p.Symbols[i.Symbol].Object.(*types.Func)
                     if selected==nil||selected.Origin()!=method.Origin(){continue}
-                    actual,err=irInterfaceValueType(p,f,i.Inputs[0]);if err!=nil{return err}
+                    if i.Receiver==IRReceiverConstraintInterface{
+                        // The existing direct io import owner applies to
+                        // the actual reached canonical io.Reader, not the
+                        // concrete T captured for its late projection.
+                        _,decl,_,err:=typedIRConstraintInterfaceProjection(p,f,i);if err!=nil{return err}
+                        actual=p.Types[decl].Go
+                    }else{
+                        actual,err=irInterfaceValueType(p,f,i.Inputs[0]);if err!=nil{return err}
+                    }
                 default:continue
                 }
                 if actual!=nil&&types.Identical(actual,obj.Type()){
@@ -412,7 +429,9 @@ func(e *irRustEmitter) stringReaderMethodCall(plan *typedIRStringReaderMethod,re
 
 func(e *irRustEmitter) stringReaderInstruction(i IRInstr)(string,bool,error){
     if e.interfaces==nil{return "",false,nil}
-    site,err:=e.interfaces.stringReaderSite(e.fn,i)
+    var bindings *typedIRInstanceBindings
+    if e.interfaces.stock!=nil{bindings=e.interfaces.stock.bindings}
+    site,err:=e.interfaces.stringReaderSite(bindings,e.fn,i)
     if err!=nil{return "",true,err}
     if site==nil{return "",false,nil}
     var expr string
@@ -421,8 +440,9 @@ func(e *irRustEmitter) stringReaderInstruction(i IRInstr)(string,bool,error){
         a,r,err:=e.interfaceMethodTypes(plan.sig);if err!=nil{return "",true,err}
         args:=make([]string,plan.sig.Params().Len())
         for j:=range args{args[j]=fmt.Sprintf("arguments.%d",j)}
+        _,capture,project,err:=e.nativePointerMethodReceiver(i);if err!=nil{return "",true,err}
         body,err:=e.stringReaderMethodCall(plan,"receiver.clone()",args);if err!=nil{return "",true,err}
-        expr=fmt.Sprintf("{ let receiver = (%s).clone(); crate::go_callable::Func::<%s,%s>::new(move |arguments: %s| -> %s { %s }) }",e.value(i.Inputs[0]),a,r,a,r,body)
+        expr=fmt.Sprintf("{ %scrate::go_callable::Func::<%s,%s>::new(move |arguments: %s| -> %s { %s%s }) }",capture,a,r,a,r,project,body)
     }else{
         args:=make([]string,len(i.Inputs));for j,id:=range i.Inputs{args[j]="("+e.value(id)+").clone()"}
         if site.method==nil{

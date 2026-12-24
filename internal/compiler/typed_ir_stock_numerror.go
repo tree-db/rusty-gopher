@@ -221,12 +221,18 @@ func(o *typedIRNumErrorOwner) checkMethodRef(f *IRFunction,i IRInstr)(typedIRNum
     fn,_:=o.symbol(i.Symbol).(*types.Func)
     method:=o.method(fn)
     if method==0||i.Op!=IRMethodRef||i.Instance==0||i.Callee!=0||i.Closure!=0||
-        i.Receiver!=IRReceiverPointer||i.Spread||i.Ellipsis||len(i.Places)!=0||len(i.FieldPath)!=0||
+        (i.Receiver!=IRReceiverPointer&&i.Receiver!=IRReceiverConstraint)||i.Spread||i.Ellipsis||len(i.Places)!=0||
         len(i.Inputs)!=1||len(i.Results)!=1||i.Type==0||int(i.Type)>=len(p.Types)||
-        !o.value(f,i.Inputs[0],o.ptr){
+        (i.Receiver==IRReceiverPointer&&(i.DeclaringReceiver!=0||len(i.FieldPath)!=0||!o.value(f,i.Inputs[0],o.ptr))){
         return 0,irUnsupported(i.Span,"expected actual sampled NumError pointer method")
     }
     sig:=o.methodSignature(method)
+    if i.Receiver==IRReceiverConstraint{
+        if o.stockTxn==nil||o.stockTxn.program!=p||o.stockTxn.owner!=o.q{
+            return 0,irUnsupported(i.Span,"missing actual checked NumError constraint receiver owner")
+        }
+        if err:=typedIRCheckNativePointerMethodRef(o.stockTxn.bindings,f,i,fn,o.ptr,sig);err!=nil{return 0,err}
+    }
     result,err:=irInterfaceValueType(p,f,i.Results[0])
     if err!=nil||!typedIRStockBoundSignatureMatches(p.Types[i.Type].Go,sig)||!typedIRStockBoundSignatureMatches(result,sig){
         return 0,irUnsupported(i.Span,"different actual NumError bound callable")
@@ -426,9 +432,10 @@ func(e irRustEmitter) numErrorInstruction(i IRInstr)(string,bool,error){
             return "",true,irUnsupported(i.Span,"missing final prepared NumError method owner")
         }
         a,r,err:=e.interfaceMethodTypes(o.methodSignature(method));if err!=nil{return "",true,err}
+        _,capture,project,err:=e.nativePointerMethodReceiver(i);if err!=nil{return "",true,err}
         body,err:=e.numErrorMethodCall(method,"receiver");if err!=nil{return "",true,err}
-        return fmt.Sprintf("%s = { let receiver=(%s).clone(); crate::go_callable::Func::<%s,%s>::new(move |arguments:%s| -> %s { %s }) };",
-            e.value(i.Results[0]),e.value(i.Inputs[0]),a,r,a,r,body),true,nil
+        return fmt.Sprintf("%s = { %scrate::go_callable::Func::<%s,%s>::new(move |arguments:%s| -> %s { %s%s }) };",
+            e.value(i.Results[0]),capture,a,r,a,r,project,body),true,nil
     }
     if !o.owns(e.p,src.Type,o.stock){
         return "",true,irUnsupported(i.Span,"missing final prepared NumError callable owner")

@@ -7,9 +7,10 @@ import (
     "go/types"
 )
 
-// Immutable source custody for an actually emitted ordinary concrete
-// external MethodVal. This is only a checked operation-site prerequisite;
-// it grants no native operation, import, startup, or runtime authority.
+// Immutable source custody for an actually emitted concrete external
+// MethodVal. Ordinary projected and curried constraint receivers have
+// separate retrieval contracts. This is only a checked operation-site
+// prerequisite; it grants no native operation, import, startup, or runtime authority.
 type typedIRCheckedMethodSite struct {
     program *IRProgram
     bindings *typedIRInstanceBindings
@@ -55,19 +56,29 @@ func typedIRSameBoundMethodRef(a,b typedIRCallableRef) bool {
         typedIRMethodSiteIdentical(a.ReceiverType,b.ReceiverType)&&
         typedIRMethodSiteIdentical(a.DeclaredReceiver,b.DeclaredReceiver)
 }
-func typedIRCheckedMethodInstructionShape(i IRInstr) bool {
+func typedIRCheckedBoundMethodInstructionBaseShape(i IRInstr) bool {
     return i.Op==IRMethodRef&&i.Instance!=0&&i.Symbol!=0&&i.Type!=0&&
         i.Callee==0&&i.Closure==0&&len(i.Places)==0&&len(i.Inputs)==1&&len(i.Results)==1&&
         i.Inputs[0]!=0&&i.Results[0]!=0&&i.Inputs[0]!=i.Results[0]&&
-        (i.Receiver==IRReceiverCopy||i.Receiver==IRReceiverPointer)&&
         !i.Spread&&!i.Ellipsis&&i.BoundMask==0&&len(i.CompositeKeys)==0&&
         i.Token==token.ILLEGAL&&i.Constant==nil&&i.Index==0&&i.Span.File!=0
 }
+func typedIRCheckedMethodInstructionShape(i IRInstr) bool {
+    return typedIRCheckedBoundMethodInstructionBaseShape(i)&&i.DeclaringReceiver==0&&
+        (i.Receiver==IRReceiverCopy||i.Receiver==IRReceiverPointer)
+}
+func typedIRCheckedConstraintMethodInstructionShape(i IRInstr) bool {
+    return typedIRCheckedBoundMethodInstructionBaseShape(i)&&i.DeclaringReceiver!=0&&
+        i.Receiver==IRReceiverConstraint
+}
+func typedIRCheckedAnyBoundMethodInstructionShape(i IRInstr) bool {
+    return typedIRCheckedMethodInstructionShape(i)||typedIRCheckedConstraintMethodInstructionShape(i)
+}
 func typedIRSameCheckedMethodInstruction(a,b IRInstr) bool {
-    return typedIRCheckedMethodInstructionShape(a)&&typedIRCheckedMethodInstructionShape(b)&&
+    return typedIRCheckedAnyBoundMethodInstructionShape(a)&&typedIRCheckedAnyBoundMethodInstructionShape(b)&&
         a.Instance==b.Instance&&a.Symbol==b.Symbol&&a.Type==b.Type&&a.Span==b.Span&&
         a.Inputs[0]==b.Inputs[0]&&a.Results[0]==b.Results[0]&&a.Receiver==b.Receiver&&
-        typedIRSameMethodSitePath(a.FieldPath,b.FieldPath)
+        a.DeclaringReceiver==b.DeclaringReceiver&&typedIRSameMethodSitePath(a.FieldPath,b.FieldPath)
 }
 func typedIRMethodSiteType(p *IRProgram,id IRTypeID) types.Type {
     if p==nil||id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return nil}
@@ -161,7 +172,7 @@ func (b *typedIRInstanceBindings) prepareCheckedMethodSite(f *IRFunction,block I
     }
     p:=b.Program
     i:=f.Blocks[block].Instrs[index]
-    if !typedIRCheckedMethodInstructionShape(i)||p.SpanNode(expression)!=i.Span||
+    if !typedIRCheckedAnyBoundMethodInstructionShape(i)||p.SpanNode(expression)!=i.Span||
         int(i.Span.File)>=len(p.Files) {
         return fail()
     }
@@ -178,7 +189,8 @@ func (b *typedIRInstanceBindings) prepareCheckedMethodSite(f *IRFunction,block I
         actual.Origin==nil||actual.Selection==nil||actual.Selection!=source.Info.Selections[selector]||
         actual.Selection.Kind()!=types.MethodVal||actual.ReceiverBase!=selector.X||
         actual.Signature==nil||
-        (actual.ReceiverMode!=typedIRPointerReceiver&&actual.ReceiverMode!=typedIRCopyReceiver)||
+        (actual.ReceiverMode!=typedIRPointerReceiver&&actual.ReceiverMode!=typedIRCopyReceiver&&
+            actual.ReceiverMode!=typedIRConstraintReceiver)||
         !typedIRSameBoundMethodRef(actual,ref)||actual.Instance!=i.Instance||
         irCallableReceiverMode(actual.ReceiverMode)!=i.Receiver||
         !typedIRSameMethodSitePath(actual.ReceiverPath,i.FieldPath) {
@@ -207,8 +219,42 @@ func (b *typedIRInstanceBindings) prepareCheckedMethodSite(f *IRFunction,block I
         callable==nil||!types.Identical(callable,actual.Signature)||
         !typedIRMethodSiteIdentical(typedIRMethodSiteType(p,row.Type),target.Signature)||
         !typedIRMethodSiteIdentical(typedIRMethodSiteType(p,i.Type),actual.Signature)||
-        !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,i.Results[0]),actual.Signature)||
-        !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,i.Inputs[0]),actual.DeclaredReceiver) {
+        !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,i.Results[0]),actual.Signature) {
+        return fail()
+    }
+    sampled:=typedIRMethodSiteValueType(p,f,i.Inputs[0])
+    if i.Receiver==IRReceiverConstraint {
+        // A late native MethodVal requires the actual original
+        // TypeParam, the checker-selected concrete instance/path and
+        // the original T sample, never an already projected pointer.
+        if _,param:=types.Unalias(actual.Selection.Recv()).(*types.TypeParam);!param{return fail()}
+        if actual.ReceiverMode!=typedIRConstraintReceiver||
+            !typedIRMethodSiteIdentical(sampled,actual.ReceiverType)||
+            !typedIRMethodSiteIdentical(typedIRMethodSiteType(p,i.DeclaringReceiver),actual.DeclaredReceiver)||
+            len(actual.ReceiverPath)==0&&types.Identical(actual.ReceiverType,actual.DeclaredReceiver) {
+            return fail()
+        }
+        chosen,method,receiver,err:=typedIRConcreteMethodSelection(parent,actual.Selection)
+        if err!=nil||chosen==nil||method==nil||method.Origin()!=actual.Origin||
+            !typedIRMethodSiteIdentical(receiver,actual.ReceiverType)||chosen.Indirect()!=actual.Indirect{return fail()}
+        root,declaring,path,dynamic,err:=typedIRRootForConcreteSelection(chosen,receiver)
+        if err!=nil||dynamic||root.Func!=target.Origin||
+            !typedIRMethodSiteIdentical(declaring,actual.DeclaredReceiver)||
+            !typedIRSameMethodSitePath(path,actual.ReceiverPath)||len(root.TypeArgs)!=len(target.Args){return fail()}
+        for j,t:=range root.TypeArgs{if !types.Identical(t,target.Args[j]){return fail()}}
+        // Preserve the same exact sampled-source producer contract as
+        // the measured native constraint method proof. A mere matching
+        // T type or another T SSA value cannot lend this receipt.
+        receiverSpan:=p.SpanNode(ast.Unparen(actual.ReceiverBase))
+        if receiverSpan.File==0||f.Values[i.Inputs[0]].Span!=receiverSpan||index==0{return fail()}
+        sample:=f.Blocks[block].Instrs[index-1]
+        if sample.Span!=receiverSpan||len(sample.Results)!=1||sample.Results[0]!=i.Inputs[0]{return fail()}
+        count:=0
+        for _,body:=range f.Blocks[1:]{for _,op:=range body.Instrs{for _,value:=range op.Results{
+            if value==i.Inputs[0]{count++}
+        }}}
+        if count!=1{return fail()}
+    }else if !typedIRMethodSiteIdentical(sampled,actual.DeclaredReceiver){
         return fail()
     }
     return &typedIRCheckedMethodSite{program:p,bindings:b,function:f,instance:f.Instance,
@@ -224,9 +270,13 @@ func (b *typedIRInstanceBindings) prepareCheckedMethodSite(f *IRFunction,block I
 // result invalidates its recorded site rather than substituting another.
 func (b *typedIRInstanceBindings) rememberCheckedBoundMethodSite(f *IRFunction,block IRBlockID,
     index int,expression ast.Expr,ref typedIRCallableRef,result IRValueID) {
-    if b==nil||b.Program==nil||b.Graph==nil||f==nil||result==0||ref.Kind!=typedIRBoundMethod||ref.DynamicInterface {
+    if b==nil||b.Program==nil||b.Graph==nil||f==nil||result==0||ref.Kind!=typedIRBoundMethod||ref.DynamicInterface||
+        (ref.ReceiverMode!=typedIRCopyReceiver&&ref.ReceiverMode!=typedIRPointerReceiver&&
+            ref.ReceiverMode!=typedIRConstraintReceiver) {
         return
     }
+    // Dynamic interface method values have a different symbol/receiver
+    // owner. Only concrete external methods enter this source receipt.
     target:=b.Graph.Instance(ref.Instance)
     if target==nil||!target.External{return}
     if b.methodSites==nil{b.methodSites=map[*IRFunction]map[IRValueID]*typedIRCheckedMethodSite{}}
@@ -245,7 +295,7 @@ func (b *typedIRInstanceBindings) rememberCheckedBoundMethodSite(f *IRFunction,b
     }
     selector,_:=ast.Unparen(expression).(*ast.SelectorExpr)
     i:=f.Blocks[block].Instrs[index]
-    if selector==nil||!typedIRCheckedMethodInstructionShape(i)||i.Results[0]!=result {
+    if selector==nil||!typedIRCheckedAnyBoundMethodInstructionShape(i)||i.Results[0]!=result {
         sites[result]=nil;return
     }
     sites[result]=&typedIRCheckedMethodSite{program:b.Program,bindings:b,function:f,instance:f.Instance,
@@ -262,11 +312,21 @@ func (a *typedIRCheckedMethodSite) same(b *typedIRCheckedMethodSite) bool {
         typedIRSameBoundMethodRef(a.ref,b.ref)&&typedIRSameCheckedMethodInstruction(a.instruction,b.instruction)
 }
 
+// Preserve the existing already-projected ordinary consumer contract.
+// No curried receiver can lend a factory exposure authorization.
 func (b *typedIRInstanceBindings) checkedBoundMethodSite(f *IRFunction,i IRInstr) (*typedIRCheckedMethodSite,error) {
+    if !typedIRCheckedMethodInstructionShape(i){return nil,irUnsupported(i.Span,"missing ordinary checked bound method site")}
+    return b.checkedAnyBoundMethodSite(f,i)
+}
+func (b *typedIRInstanceBindings) checkedConstraintMethodSite(f *IRFunction,i IRInstr) (*typedIRCheckedMethodSite,error) {
+    if !typedIRCheckedConstraintMethodInstructionShape(i){return nil,irUnsupported(i.Span,"missing checked constraint bound method site")}
+    return b.checkedAnyBoundMethodSite(f,i)
+}
+func (b *typedIRInstanceBindings) checkedAnyBoundMethodSite(f *IRFunction,i IRInstr) (*typedIRCheckedMethodSite,error) {
     fail:=func()(*typedIRCheckedMethodSite,error){
         return nil,irUnsupported(i.Span,"missing or different original checked bound method site")
     }
-    if b==nil||b.Program==nil||b.Graph==nil||f==nil||len(f.Blocks)<2||!typedIRCheckedMethodInstructionShape(i) {
+    if b==nil||b.Program==nil||b.Graph==nil||f==nil||len(f.Blocks)<2||!typedIRCheckedAnyBoundMethodInstructionShape(i) {
         return fail()
     }
     saved:=b.methodSites[f][i.Results[0]]

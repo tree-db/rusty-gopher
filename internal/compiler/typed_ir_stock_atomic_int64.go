@@ -78,7 +78,8 @@ func (q *typedIRAtomicUint64Provider) checkInt64Ref(f *IRFunction, i IRInstr) (*
 	fn, _ := q.symbol(i.Symbol).(*types.Func)
 	if o == nil || fn == nil || fn.Pkg() != q.stock || fn.Origin() != fn ||
 		i.Op != IRMethodRef || i.Instance == 0 || i.Callee != 0 || i.Closure != 0 ||
-		i.Receiver != IRReceiverPointer || i.Spread || i.Ellipsis ||
+		(i.Receiver != IRReceiverPointer && i.Receiver != IRReceiverConstraint) ||
+		(i.Receiver == IRReceiverPointer && i.DeclaringReceiver != 0) || i.Spread || i.Ellipsis ||
 		len(i.Places) != 0 ||
 		len(i.Inputs) != 1 || len(i.Results) != 1 ||
 		i.Type == 0 || int(i.Type) >= len(q.program.Types) {
@@ -108,7 +109,7 @@ func (q *typedIRAtomicUint64Provider) checkInt64Ref(f *IRFunction, i IRInstr) (*
 	}
 	if !irStdSignature(p.sig, false, params, results) ||
 		!typedIRStockBoundSignatureMatches(q.program.Types[i.Type].Go, p.sig) ||
-		!q.valueMatches(f, i.Inputs[0], o.ptr) {
+		(i.Receiver == IRReceiverPointer && !q.valueMatches(f, i.Inputs[0], o.ptr)) {
 		return nil, irUnsupported(i.Span, "typed sequential atomic: different checked Int64 callable types")
 	}
 	resultType, err := irInterfaceValueType(q.program, f, i.Results[0])
@@ -130,9 +131,9 @@ func (q *typedIRAtomicUint64Provider) int64Instruction(e irRustEmitter, i IRInst
 	if err != nil {
 		return "", true, err
 	}
-	recv, ok := e.memoryValueType(i.Inputs[0])
-	if !ok {
-		return "", true, irUnsupported(i.Span, "typed sequential atomic: missing sampled Int64 pointer")
+	recv, capture, callReceiver, err := q.atomicMethodReceiver(e, i)
+	if err != nil {
+		return "", true, err
 	}
 	ptr, ok := e.memoryShape(recv)
 	if !ok || ptr.Kind != IRTypePointer || ptr.Elem == 0 || int(ptr.Elem) >= len(e.p.Types) ||
@@ -160,7 +161,7 @@ func (q *typedIRAtomicUint64Provider) int64Instruction(e irRustEmitter, i IRInst
 	if err != nil {
 		return "", true, err
 	}
-	body := fmt.Sprintf("let slot = receiver.deref_place().field(2, |v| &v.%s, |v| &mut v.%s); ", field, field)
+	body := callReceiver + fmt.Sprintf("let slot = receiver.deref_place().field(2, |v| &v.%s, |v| &mut v.%s); ", field, field)
 	switch p.op {
 	case "Load":
 		body += "slot.load()"
@@ -171,7 +172,7 @@ func (q *typedIRAtomicUint64Provider) int64Instruction(e irRustEmitter, i IRInst
 	default:
 		return "", true, irUnsupported(i.Span, "typed sequential atomic: missing prepared Int64 operation")
 	}
-	expr := fmt.Sprintf("{ let receiver = (%s).clone(); crate::go_callable::Func::<%s,%s>::new(move |arguments: %s| -> %s { %s }) }",
-		e.value(i.Inputs[0]), a, r, a, r, body)
+	expr := fmt.Sprintf("{ %scrate::go_callable::Func::<%s,%s>::new(move |arguments: %s| -> %s { %s }) }",
+		capture, a, r, a, r, body)
 	return e.value(i.Results[0]) + " = " + expr + ";\n", true, nil
 }

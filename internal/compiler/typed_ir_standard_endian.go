@@ -99,10 +99,11 @@ type typedIREndianSite struct {
     method *typedIREndianMethod
 }
 
-// Check the ordinary IR contract, rather than inspecting a Go AST call
-// shape. A concrete method value is already projected/sampled by the
-// generic callable lowerer and later invoked through the same Func ABI.
-func typedIREndianPlanSite(p *IRProgram, f *IRFunction, i IRInstr)(*typedIREndianSite,error){
+// Check the ordinary IR contract. Ordinary bound methods hold the
+// sampled canonical value. A real constraint method may instead hold T
+// and project that same declaring value only on invocation, including
+// a pointer-to-value adaptation. Both use the same checked Func ABI.
+func typedIREndianPlanSite(p *IRProgram,bindings *typedIRInstanceBindings,f *IRFunction,i IRInstr)(*typedIREndianSite,error){
     switch i.Op{
     case IRLoad,IRStore,IRAddress:
         for _,id:=range i.Places{
@@ -127,16 +128,23 @@ func typedIREndianPlanSite(p *IRProgram, f *IRFunction, i IRInstr)(*typedIREndia
         sym:=p.Symbols[i.Symbol]
         method,_:=sym.Object.(*types.Func)
         plan,err:=typedIREndianMethodPlan(p,method);if err!=nil{return nil,err};if plan==nil{return nil,nil}
-        // The concrete method body is external. Its exact value receiver
-        // has been sampled before arguments; explicit method expressions,
-        // interface dispatch and opaque external body generation are not
-        // granted here.
-        if !sym.External||i.Instance==0||i.Receiver!=IRReceiverCopy||len(i.Inputs)!=1||
-            len(i.Results)!=1||len(i.Places)!=0{
+        // Only the existing genuine canonical value-receiver method.
+        // Interface dispatch, method expressions and other native
+        // operations do not gain permission from receiver adaptation.
+        if !sym.External||i.Instance==0||(i.Receiver!=IRReceiverCopy&&i.Receiver!=IRReceiverConstraint)||
+            len(i.Inputs)!=1||len(i.Results)!=1||len(i.Places)!=0{
             return nil,fmt.Errorf("binary endian adapter requires an actual sampled concrete value receiver")
         }
-        recv,err:=irInterfaceValueType(p,f,i.Inputs[0]);if err!=nil{return nil,err}
-        if !types.Identical(recv,plan.owner.receiver){return nil,fmt.Errorf("binary endian receiver projection differs from the declared owner")}
+        if i.Receiver==IRReceiverConstraint{
+            if bindings==nil||bindings.Program!=p||i.Type==0||int(i.Type)>=len(p.Types)||
+                !typedIRStockBoundSignatureMatches(p.Types[i.Type].Go,plan.signature){
+                return nil,fmt.Errorf("binary endian adapter requires an actual checked constraint callable")
+            }
+            if err=typedIRCheckNativeConstraintMethodRef(bindings,f,i,plan.method.Origin(),plan.owner.receiver,plan.signature);err!=nil{return nil,err}
+        }else{
+            recv,err:=irInterfaceValueType(p,f,i.Inputs[0]);if err!=nil{return nil,err}
+            if i.DeclaringReceiver!=0||!types.Identical(recv,plan.owner.receiver){return nil,fmt.Errorf("binary endian receiver projection differs from the declared owner")}
+        }
         result,err:=irInterfaceValueType(p,f,i.Results[0]);if err!=nil{return nil,err}
         if !typedIRStockBoundSignatureMatches(result,plan.signature){
             return nil,fmt.Errorf("binary endian bound callable differs from actual selected method signature")
@@ -173,13 +181,13 @@ func typedIREndianStockProfile(profile *typedIRStockProfile)error{
     return nil
 }
 
-func(q *typedIRInterfacePlanner) prepareStandardEndian(profile *typedIRStockProfile)error{
+func(q *typedIRInterfacePlanner) prepareStandardEndian(profile *typedIRStockProfile,bindings *typedIRInstanceBindings)error{
     p:=q.program
     used:=false
     for _,f:=range p.Functions{
         for _,block:=range f.Blocks{
             for _,i:=range block.Instrs{
-                site,err:=typedIREndianPlanSite(p,f,i);if err!=nil{return irUnsupported(i.Span,"%s",err)}
+                site,err:=typedIREndianPlanSite(p,bindings,f,i);if err!=nil{return irUnsupported(i.Span,"%s",err)}
                 if site==nil{continue}
                 used=true
                 if f.Package==0||int(f.Package)>=len(p.Packages){return fmt.Errorf("missing binary endian source owner")}
@@ -199,7 +207,9 @@ func(q *typedIRInterfacePlanner) prepareStandardEndian(profile *typedIRStockProf
 }
 
 func (e *irRustEmitter) standardEndianInstruction(i IRInstr)(string,bool,error){
-    site,err:=typedIREndianPlanSite(e.p,e.fn,i)
+    var bindings *typedIRInstanceBindings
+    if e.interfaces!=nil&&e.interfaces.stock!=nil{bindings=e.interfaces.stock.bindings}
+    site,err:=typedIREndianPlanSite(e.p,bindings,e.fn,i)
     if err!=nil{return "",true,err}
     if site==nil{return "",false,nil}
     out:=e.value(i.Results[0])
@@ -211,6 +221,10 @@ func (e *irRustEmitter) standardEndianInstruction(i IRInstr)(string,bool,error){
         return out+" = "+zero+";\n",true,nil
     }
     m:=site.method
+    recv,capture,project,err:=e.nativeBoundMethodReceiver(i,IRReceiverCopy);if err!=nil{return "",true,err}
+    if recv==0||int(recv)>=len(e.p.Types)||e.p.Types[recv].Go==nil||!types.Identical(e.p.Types[recv].Go,m.owner.receiver){
+        return "",true,fmt.Errorf("different emitted binary endian declaring receiver")
+    }
     args,result,err:=e.interfaceMethodTypes(m.signature);if err!=nil{return "",true,err}
     order:="be";if m.owner.little{order="le"}
     var body strings.Builder
@@ -227,6 +241,9 @@ func (e *irRustEmitter) standardEndianInstruction(i IRInstr)(string,bool,error){
         for j:=range elems{elems[j]=fmt.Sprintf("args.0.get(%d)",j)}
         fmt.Fprintf(&body,"u%d::from_%s_bytes([%s])",m.width*8,order,strings.Join(elems,", "))
     }
-    expr:=fmt.Sprintf("{ let receiver = (%s).clone(); crate::go_callable::Func::<%s,%s>::new(move |args: %s| -> %s { %s }) }",e.value(i.Inputs[0]),args,result,args,result,body.String())
+    // Evaluate the actual late declaring projection before the stock
+    // last-byte check. Even the stateless zero-sized receiver must be
+    // reached; the value's unused contents do not erase that evaluation.
+    expr:=fmt.Sprintf("{ %scrate::go_callable::Func::<%s,%s>::new(move |args: %s| -> %s { %s%s }) }",capture,args,result,args,result,project,body.String())
     return out+" = "+expr+";\n",true,nil
 }
