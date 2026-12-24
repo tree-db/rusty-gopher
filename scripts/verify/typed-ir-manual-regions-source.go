@@ -1,5 +1,3 @@
-//go:build ignore
-
 // Independent syntax-only source-region census for the ordinary
 // explicit manual-v3 replay. This utility parses original physical
 // Go bytes; it does NOT type-check or execute any selected application

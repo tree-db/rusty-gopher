@@ -62,8 +62,8 @@ jobs:
             'fa7a4bb49af7cfe1b55c9069bec9aff14da099e67615ddcce16b7d0c80ab32ed' scripts/verify/verify-typed-ir-stock-noop-receipt.py \
             '5c29dd5e44b2e467990aee54d5a1661ac40d77f0a5d22eea0647a57a1fd071bf' scripts/verify/verify-typed-ir-manual.py \
             'd258fd228dc6389243034820f0fa6fbe6172459b03f812b1985f5c11edb8b54a' scripts/verify/verify-typed-ir-manual-initializer.py \
-            '76f5f1a056d2b5b187938ae284d3cbfc5ced8a90c290a4ea1cdaaeee54b2d902' scripts/verify/verify-typed-ir-manual-unsafe-regions.py \
-            '08c364ea6c849cc88034b334c8cab92b09b38699851540b23275dbfb2bb295c2' scripts/verify/typed-ir-manual-regions-source.go | sha256sum --strict --check
+            'feec8c422bf4114fa640421b50462f34437e4a3bc9f29adee2564217406d3b6e' scripts/verify/verify-typed-ir-manual-unsafe-regions.py \
+            '00b217279a837e8830a47bcbf2697526d193008ce136c9804225689b127a7633' scripts/verify/typed-ir-manual-regions-source.go | sha256sum --strict --check
           cases="$RUNNER_TEMP/typed-ir-foundation-proof"
           mkdir -p "$cases"
           failed=0
