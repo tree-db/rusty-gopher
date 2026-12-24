@@ -55,7 +55,7 @@ type typedIRDiagnosticReport struct {
 }
 type typedIRDiagnosticTxn struct {
     opts typedIRDiagnosticOptions
-    root, out string
+    root, sourceArg, out string
     stage string
     program *IRProgram
     modules typedIRMaintenanceModuleSnapshot
@@ -67,28 +67,69 @@ type typedIRDiagnosticTxn struct {
     graphLimits []string
 }
 
+// Project an absent source through its nearest existing, resolvable
+// ancestor, without creating anything. A dangling or otherwise
+// unresolvable symlink remains a safety refusal. The original loader,
+// not this path projection, decides whether Go source exists.
+func typedIRDiagnosticSourceProjection(abs string)(string,error){
+    actual,err:=filepath.EvalSymlinks(abs)
+    if err==nil{return actual,nil}
+    if !os.IsNotExist(err){return "",err}
+    current:=abs
+    missing:=[]string{}
+    for{
+        _,e:=os.Lstat(current)
+        if e==nil{
+            anchor,e:=filepath.EvalSymlinks(current)
+            if e!=nil{return "",e}
+            info,e:=os.Stat(anchor)
+            if e!=nil||!info.IsDir(){return "",fmt.Errorf("missing source has no resolvable directory ancestor")}
+            for j:=len(missing)-1;j>=0;j--{anchor=filepath.Join(anchor,missing[j])}
+            return anchor,nil
+        }
+        if !os.IsNotExist(e){return "",e}
+        parent:=filepath.Dir(current)
+        if parent==current{return "",err}
+        missing=append(missing,filepath.Base(current));current=parent
+    }
+}
+
+func(t *typedIRDiagnosticTxn) ensureOutput()error{
+    if t==nil{return nil}
+    parent:=filepath.Dir(t.out)
+    actual,err:=filepath.EvalSymlinks(parent)
+    if err!=nil||actual!=parent{return fmt.Errorf("diagnostic generated output parent changed")}
+    if _,err=os.Lstat(t.out);!os.IsNotExist(err){return fmt.Errorf("diagnostics require a fresh output directory")}
+    return nil
+}
+
 func prepareTypedIRDiagnostics(src,out string,opts typedIRDiagnosticOptions)(*typedIRDiagnosticTxn,error){
     if opts.Path==""{return nil,nil}
     if opts.Scope!="reachable"&&opts.Scope!="selected"{
         return nil,fmt.Errorf("diagnostic scope must be reachable or selected")
     }
-    root,err:=filepath.Abs(src)
-    if err!=nil{return nil,err}
-    root,err=filepath.EvalSymlinks(root);if err!=nil{return nil,err}
-    dst,err:=filepath.Abs(out);if err!=nil{return nil,err}
-    parent,err:=filepath.EvalSymlinks(filepath.Dir(dst))
-    if err!=nil||parent!=filepath.Dir(dst){return nil,fmt.Errorf("diagnostic output parent must be canonical")}
-    if _,err=os.Lstat(dst);!os.IsNotExist(err){return nil,fmt.Errorf("diagnostics require a fresh output directory")}
+    // Validate the report independently before ordinary source loading.
+    // A missing ordinary source should retain its actual loader refusal.
     report,err:=filepath.Abs(opts.Path);if err!=nil{return nil,err}
-    parent,err=filepath.EvalSymlinks(filepath.Dir(report))
+    parent,err:=filepath.EvalSymlinks(filepath.Dir(report))
     if err!=nil||parent!=filepath.Dir(report){return nil,fmt.Errorf("diagnostic report parent must be canonical")}
     if filepath.Ext(report)!=".json"{return nil,fmt.Errorf("diagnostic report path must end in .json")}
     if _,err=os.Lstat(report);!os.IsNotExist(err){return nil,fmt.Errorf("diagnostic report must be a fresh file")}
+    sourceArg,err:=filepath.Abs(src);if err!=nil{return nil,err}
+    root,err:=typedIRDiagnosticSourceProjection(sourceArg);if err!=nil{return nil,err}
+    dst,err:=filepath.Abs(out);if err!=nil{return nil,err}
+    parent,err=filepath.EvalSymlinks(filepath.Dir(dst))
+    if err!=nil{return nil,fmt.Errorf("diagnostic output needs an existing resolvable parent: %w",err)}
+    // Ordinary publication accepts a symlinked parent. Use its actual
+    // canonical directory plus the original basename for both checks
+    // and the opt-in ordinary publication transaction.
+    dst=filepath.Join(parent,filepath.Base(dst))
+    if _,err=os.Lstat(dst);!os.IsNotExist(err){return nil,fmt.Errorf("diagnostics require a fresh output directory")}
     if in(root,report)||in(report,root)||in(dst,report)||in(report,dst){
         return nil,fmt.Errorf("diagnostic report must be outside source and generated output")
     }
     opts.Path=report
-    t:=&typedIRDiagnosticTxn{opts:opts,root:root,out:dst,stage:"source"}
+    t:=&typedIRDiagnosticTxn{opts:opts,root:root,sourceArg:sourceArg,out:dst,stage:"source"}
     // Do not turn on the maintenance-specific Go profile in diagnostic
     // mode. Capture only the module bytes/absence for this exact ordinary
     // selection and recheck before admitting any diagnostic source rows.
@@ -278,7 +319,9 @@ func(t *typedIRDiagnosticTxn) report(normal Reject)typedIRDiagnosticReport{
 // Exclusive fresh-file publication. No output directory is created by
 // probes. An existing report or a changed path is never overwritten.
 func(t *typedIRDiagnosticTxn) write(r typedIRDiagnosticReport)error{
-    if _,err:=os.Lstat(t.out);!os.IsNotExist(err){return fmt.Errorf("failed translation did not retain absent generated output")}
+    if err:=t.ensureOutput();err!=nil{return err}
+    current,err:=typedIRDiagnosticSourceProjection(t.sourceArg)
+    if err!=nil||current!=t.root||t.program!=nil&&t.program.Compiler!=nil&&t.program.Compiler.root!=t.root{return fmt.Errorf("diagnostic source path changed during translation")}
     parent:=filepath.Dir(t.opts.Path)
     actual,err:=filepath.EvalSymlinks(parent)
     if err!=nil||actual!=parent{return fmt.Errorf("diagnostic report parent changed")}

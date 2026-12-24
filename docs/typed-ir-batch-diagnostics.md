@@ -47,6 +47,10 @@ language version, and checked signature. The report distinguishes:
 The original normal failure remains visible even when no independent
 body accounts for it (e.g. a package/global/initializer/provider error).
 A source/type-check failure produces no invented checked declarations.
+An absent ordinary source root still reports its original source-stage
+failure when the separate report destination is safe and fresh. An
+existing symlinked output parent uses the same canonical physical
+fresh output directory for diagnostics and ordinary publication.
 Unknown/dynamic calls and incomplete coverage are explicitly reported;
 the inventory is best effort, not a complete list of everything the
 compiler could reject. This first mode excludes test, external/capsule,

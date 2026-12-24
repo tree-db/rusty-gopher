@@ -556,7 +556,7 @@ func runTypedIRWithMaintenanceAndDiagnostics(src,selector,out,mode,appendProfile
 	if diagnostics.Path!=""&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenance.Enabled){fail("typed-ir-diagnostics","unsupported diagnostic command profile")}
 	diagnosticTxn,diagnosticErr:=prepareTypedIRDiagnostics(src,out,diagnostics)
 	if diagnosticErr!=nil{fail("typed-ir-diagnostics",diagnosticErr.Error())}
-	if diagnosticTxn!=nil{defer diagnosticTxn.finishFailure()}
+	if diagnosticTxn!=nil{out=diagnosticTxn.out;defer diagnosticTxn.finishFailure()}
 	switch mode{case "none","fmt","check","fix":default:fail("typed-ir","expected postprocess none, fmt, check, or fix")}
 	if maintenance.Enabled&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""){
 		fail("typed-ir-manual-maintenance","maintenance requires an ordinary typed-ir command, --tests omit, --postprocess none, no external/manual capsule or append profile")
@@ -704,7 +704,10 @@ func runTypedIRWithMaintenanceAndDiagnostics(src,selector,out,mode,appendProfile
 	if err=program.verifyDependencyCapsuleProgram();err!=nil{fail("typed-ir-dependency-capsule",err.Error())}
 	maintenanceReport,changes,err:=maintenanceTxn.finish(bindings)
 	if err!=nil{fail("typed-ir-manual-maintenance",err.Error())}
-	if diagnosticTxn!=nil{diagnosticTxn.stage="publication"}
+	if diagnosticTxn!=nil{
+		diagnosticTxn.stage="publication"
+		if err=diagnosticTxn.ensureOutput();err!=nil{fail("typed-ir-publication",err.Error())}
+	}
 	if err=program.Compiler.publishFiles(out,mode);err!=nil{fail("typed-ir-publication",err.Error())}
 	fmt.Printf("typed-ir: generated %d Go source counterparts\n",len(program.Files)-1)
 	typedIRPrintManualMaintenance(maintenanceReport,changes)
