@@ -67,7 +67,15 @@ func(e irRustEmitter) normalDeferredCall(i IRInstr)(string,error){
 			// The same memory renderer checks arity, exact slice/map
 			// and key/element types, and effect-only result transport.
 		}else if e.p.Function(i.Symbol)==nil&&!builtin{
-			return "",irUnsupported(i.Span,"deferred external call lacks its actual adapter")
+			// An ordinary immediate provider receipt is not authority
+			// to retain its arguments until a later function exit.
+			// Admit only the same planner's actual original defer
+			// receipt. The normalized call below is code generation,
+			// not an invocation at registration; it is placed inside
+			// the same move closure after its operands are captured.
+			if e.interfaces==nil||!e.interfaces.ownsDeferredFmt(e.fn,i){
+				return "",irUnsupported(i.Span,"deferred external call lacks its actual adapter")
+			}
 		}
 	}
 	code,err:=e.instruction(call)
