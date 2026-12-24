@@ -38,6 +38,15 @@ jobs:
           printf '%s  %s\n' '679b967af91fa4bd4ddcbe4da953fb069c840d9d1abc07e39c4bdfaa13154bdd' original-treedb/go.mod | sha256sum --check --strict
           printf '%s  %s\n' 'ca4e8b410ea126783110158097733d1343d66c62de721501074d60849cdf1a35' original-treedb/go.sum | sha256sum --check --strict
           mkdir "$(realpath "$RUNNER_TEMP")/tree-db-page-source-custody"
+          # Retain the actual pinned original TreeDB MIT notice beside its
+          # redistributable selected source content.
+          test -f original-treedb/LICENSE && test ! -L original-treedb/LICENSE
+          test "$(wc -c < original-treedb/LICENSE)" = 1071
+          notice="$(realpath "$RUNNER_TEMP")/tree-db-page-source-custody/licenses"
+          mkdir "$notice"
+          cp -- original-treedb/LICENSE "$notice/TreeDB-LICENSE"
+          printf '%s  %s\n' '6e9e9b2eba48804d5cc3835ad63993a5a7298c0efc89d30654332195737e92cb' "$notice/TreeDB-LICENSE" | sha256sum --check --strict
+          chmod a-w "$notice/TreeDB-LICENSE"
           # This is the separate disposable original checkout, not the
           # active compiler or a production database working tree.
           chmod -R a-w original-treedb
@@ -100,6 +109,7 @@ jobs:
             ${{ runner.temp }}/tree-db-page-source-custody/toolchain/go1.26.3.linux-amd64.tar.gz
             ${{ runner.temp }}/tree-db-page-source-custody/toolchain/official-sha256.txt
             ${{ runner.temp }}/tree-db-page-source-custody/toolchain/official-url.txt
+            ${{ runner.temp }}/tree-db-page-source-custody/licenses/TreeDB-LICENSE
             ${{ runner.temp }}/tree-db-page-source-custody/preseed/*.json
             ${{ runner.temp }}/tree-db-page-source-custody/preseed/logs/**
             ${{ runner.temp }}/tree-db-page-source-custody/preseed/file-proxy/**

@@ -1378,7 +1378,7 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/paired-int-slice-original-source-cache
-          key: paired-int-slice-original-source-v1-fb5a310db42c85b880094dfbc25b89b18f61cd6fd85148f1186988c6cbf5c4f7
+          key: paired-int-slice-original-source-v1-7996ff126df27b97054346073d35a1c4f7d2ede3aa252adee01e5f3dd3014116
       - name: Require exact paired row source cache or an actual miss
         id: paired_row_source_cache_decision
         if: ${{ !cancelled() && steps.restore_paired_row_source_custody.outcome == 'success' }}
@@ -1386,7 +1386,7 @@ jobs:
         env:
           HIT: ${{ steps.restore_paired_row_source_custody.outputs.cache-hit }}
           MATCHED: ${{ steps.restore_paired_row_source_custody.outputs.cache-matched-key }}
-          EXPECTED: paired-int-slice-original-source-v1-fb5a310db42c85b880094dfbc25b89b18f61cd6fd85148f1186988c6cbf5c4f7
+          EXPECTED: paired-int-slice-original-source-v1-7996ff126df27b97054346073d35a1c4f7d2ede3aa252adee01e5f3dd3014116
         run: |
           set -euo pipefail
           if [[ "$HIT" == true && "$MATCHED" == "$EXPECTED" ]]; then
@@ -1440,7 +1440,7 @@ jobs:
           cache="$runner_temp/paired-int-slice-original-source-cache"
           evidence="$runner_temp/paired-int-slice-rows"
           mkdir -p "$evidence"
-          args=(--cache "$cache" --receipt "$evidence/source-custody.json" --git "$(realpath "$(command -v git)")" --expected-key 'paired-int-slice-original-source-v1-fb5a310db42c85b880094dfbc25b89b18f61cd6fd85148f1186988c6cbf5c4f7')
+          args=(--cache "$cache" --receipt "$evidence/source-custody.json" --git "$(realpath "$(command -v git)")" --expected-key 'paired-int-slice-original-source-v1-7996ff126df27b97054346073d35a1c4f7d2ede3aa252adee01e5f3dd3014116')
           case "$SOURCE_MODE" in
             seed) args+=(--pascal-checkout "$(realpath .ci-inputs/paired-row-pascal-original)" --arithmetic-checkout "$(realpath .ci-inputs/paired-row-arithmetic-original)") ;;
             restore) ;;
@@ -1452,7 +1452,7 @@ jobs:
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/paired-int-slice-original-source-cache
-          key: paired-int-slice-original-source-v1-fb5a310db42c85b880094dfbc25b89b18f61cd6fd85148f1186988c6cbf5c4f7
+          key: paired-int-slice-original-source-v1-7996ff126df27b97054346073d35a1c4f7d2ede3aa252adee01e5f3dd3014116
       - name: Verify unchanged paired integer row stores in Pascal and arithmetic subsequence
         id: verify_paired_int_slice_rows
         if: ${{ !cancelled() && steps.build_go_compiler.outcome == 'success' && steps.authenticate_paired_row_source_custody.outcome == 'success' }}

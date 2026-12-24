@@ -23,7 +23,7 @@ SOURCES = (
         "tree": "1a7ced1fa12ae31e2771a8f870395d818b70e815",
         "files": [
             {"path": "LICENSE", "git_blob": "71b9656b7a203eb1a87bc0fb403488e26b60b4a5",
-             "sha256": "77d6707839a16c78953ce11b9ce3ca8ffe4bb43fbef2cc47cbe713fee3bfe", "bytes": 1088,
+             "sha256": "77d6707839a16c78953ce11b9ce9be3ca8ffe4bb43fbef2cc47cbe713fee3bfe", "bytes": 1088,
              "role": "original license custody; not a workload input"},
             {"path": "go.mod", "git_blob": "5a3e15ba44530e0d23a3ecebf5d4df177da3c7b0",
              "sha256": "7e371862c2309929d7917464badc04283e53e8b9c426ca07883207d8c52f9515", "bytes": 44,
