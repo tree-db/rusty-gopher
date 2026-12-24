@@ -18,6 +18,8 @@ type typedIRInstanceBindings struct {
 	closures map[IRClosureID]IRSymbolID
 	interfaceMethods []typedIRInterfaceMethodSymbol
 	methodSites map[*IRFunction]map[IRValueID]*typedIRCheckedMethodSite
+	rangeReturnOwners map[*IRFunction]*typedIRRangeReturnPlan
+	rangeReturnFrames map[IRClosureID]*typedIRRangeReturnFrame
 }
 func newTypedIRInstanceBindings(p *IRProgram,q *typedIRInstanceGraph)(*typedIRInstanceBindings,error) {
 	if p==nil || q==nil || len(p.Packages)==0 || len(p.Types)==0 || len(p.Symbols)==0 {
@@ -127,7 +129,7 @@ func(b *typedIRInstanceBindings) ClosureSymbol(id IRClosureID)(IRSymbolID,error)
 // Capture symbols are the actual outer instance storage IDs in
 // deterministic environment order. A backend must clone the cell
 // handle, not read and copy a mutable captured value into a new slot.
-func(b *typedIRInstanceBindings) ClosureCaptures(id IRClosureID)([]IRSymbolID,error) {
+func(b *typedIRInstanceBindings) closureSourceCaptures(id IRClosureID)([]IRSymbolID,error) {
 	if b==nil {return nil,fmt.Errorf("missing closure bindings")}
 	c:=b.Graph.Closure(id)
 	if c==nil {return nil,fmt.Errorf("invalid closure")}
@@ -136,6 +138,17 @@ func(b *typedIRInstanceBindings) ClosureCaptures(id IRClosureID)([]IRSymbolID,er
 		id,err:=b.LocalSymbol(c.Instance,v.Var)
 		if err!=nil {return nil,err}
 		out[i]=id
+	}
+	return out,nil
+}
+
+// Closure constructors and shells consume the same actual source captures
+// followed by any separately proved hidden lexical-return handles.
+func(b *typedIRInstanceBindings) ClosureCaptures(id IRClosureID)([]IRSymbolID,error) {
+	out,err:=b.closureSourceCaptures(id)
+	if err!=nil{return nil,err}
+	if frame:=b.rangeReturnFrames[id];frame!=nil {
+		out=append(out,frame.hidden...)
 	}
 	return out,nil
 }

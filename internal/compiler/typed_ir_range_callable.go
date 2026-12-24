@@ -67,6 +67,8 @@ type typedIRRangeLabelPlan struct {
 	self *types.Label
 	locals []*types.Label // deterministic physical declaration order
 	branches map[*ast.BranchStmt]*types.Label
+	returns []*ast.ReturnStmt // actual current synthetic frame
+	returnOwner ast.Node // nearest original FuncDecl/Literal in the actual file
 }
 
 func typedIRRangeLocalPlan(inst *typedIRInstance,r *ast.RangeStmt)(*typedIRRangeLabelPlan,error) {
@@ -86,6 +88,7 @@ func typedIRRangeLocalPlan(inst *typedIRInstance,r *ast.RangeStmt)(*typedIRRange
 	}
 	if physical==nil{return nil,fmt.Errorf("range callback lacks checked physical file")}
 	parents:=parentNodes(physical)
+	plan.returnOwner=typedIRNearestOwner(parents,r)
 	if enclosing,ok:=parents[r].(*ast.LabeledStmt);ok&&enclosing.Stmt==r {
 		lab,_:=p.Info.Defs[enclosing.Label].(*types.Label)
 		if enclosing.Label.Name=="_"{
@@ -111,8 +114,14 @@ func typedIRRangeLocalPlan(inst *typedIRInstance,r *ast.RangeStmt)(*typedIRRange
 			// outer labeled statement, if any, was visited in this
 			// frame, but its body labels are not this frame's labels.
 			if nested{return false}
-		case *ast.ReturnStmt,*ast.DeferStmt:
-			failure=fmt.Errorf("range function body needs nonlocal return/defer lowering")
+		case *ast.ReturnStmt:
+			if plan.returnOwner==nil||typedIRNearestOwner(parents,x)!=plan.returnOwner {
+				failure=fmt.Errorf("range return differs from actual original source owner")
+				return false
+			}
+			plan.returns=append(plan.returns,x)
+		case *ast.DeferStmt:
+			failure=fmt.Errorf("range function body needs nonlocal defer lowering")
 			return false
 		case *ast.LabeledStmt:
 			lab,_:=p.Info.Defs[x.Label].(*types.Label)
