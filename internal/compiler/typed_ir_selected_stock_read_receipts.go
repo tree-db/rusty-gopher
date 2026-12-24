@@ -242,9 +242,16 @@ type typedIRSelectedLittleEndianSource struct{
     sourceVariable *types.Var
     actual *typedIREndianOwner
     methods map[*types.Func]int
+    puts map[*types.Func]int
 }
 
 func prepareTypedIRSelectedLittleEndianSource(s *preparedTypedIRStock,g *typedIRStockDependencyGraph)(*typedIRSelectedLittleEndianSource,error){
+    return prepareTypedIRSelectedLittleEndianOperationSource(s,g,false)
+}
+func prepareTypedIRSelectedLittleEndianReadWriteSource(s *preparedTypedIRStock,g *typedIRStockDependencyGraph)(*typedIRSelectedLittleEndianSource,error){
+    return prepareTypedIRSelectedLittleEndianOperationSource(s,g,true)
+}
+func prepareTypedIRSelectedLittleEndianOperationSource(s *preparedTypedIRStock,g *typedIRStockDependencyGraph,readWrite bool)(*typedIRSelectedLittleEndianSource,error){
     source,err:=typedIRSelectedStockOperationSource(s,g,"encoding/binary");if err!=nil{return nil,err}
     fail:=func()(*typedIRSelectedLittleEndianSource,error){return nil,fmt.Errorf("different actual selected canonical little-endian source")}
     // Reuse the existing physical source pins. The actual graph
@@ -291,7 +298,7 @@ func prepareTypedIRSelectedLittleEndianSource(s *preparedTypedIRStock,g *typedIR
         if init==nil{return fail()};for _,lhs:=range init.Lhs{if lhs==variable{return fail()}}
     }
     if typedIRStockRootHasWriteOrAddress(source.files,source.info,map[types.Object]bool{variable:true}){return fail()}
-    out:=&typedIRSelectedLittleEndianSource{source:source,sourceVariable:variable,actual:actual,methods:map[*types.Func]int{}}
+    out:=&typedIRSelectedLittleEndianSource{source:source,sourceVariable:variable,actual:actual,methods:map[*types.Func]int{},puts:map[*types.Func]int{}}
     for _,width:=range []int{2,4,8}{
         name:=fmt.Sprintf("Uint%d",8*width)
         originalSel:=types.NewMethodSet(named).Lookup(source.checked,name)
@@ -322,14 +329,80 @@ func prepareTypedIRSelectedLittleEndianSource(s *preparedTypedIRStock,g *typedIR
         // retains the actual last-byte guard before any word reads.
         out.methods[method.Origin()]=width
     }
+    if readWrite{
+        // A separate explicit selected read/write scope. The ordinary
+        // provider already implements these exact fixed-width kernels.
+        // Authenticate their actual original source/receiver/typed value
+        // assignments here; no new ByteOrder/Append/Decode/address grant.
+        for _,width:=range []int{2,8}{
+            name:=fmt.Sprintf("PutUint%d",8*width)
+            originalSel:=types.NewMethodSet(named).Lookup(source.checked,name)
+            actualSel:=types.NewMethodSet(actual.receiver).Lookup(source.owner,name)
+            if originalSel==nil||actualSel==nil{return fail()}
+            original,_:=originalSel.Obj().(*types.Func);method,_:=actualSel.Obj().(*types.Func)
+            if original==nil||method==nil||original.Pkg()!=source.checked||method.Pkg()!=source.owner{return fail()}
+            ss,_:=original.Type().(*types.Signature);ms,_:=method.Type().(*types.Signature)
+            if ss==nil||ms==nil||ss.Recv()==nil||ms.Recv()==nil||
+                !types.Identical(ss.Recv().Type(),named)||!types.Identical(ms.Recv().Type(),actual.receiver){return fail()}
+            a,b:=typedIRSignatureWithoutReceiver(ss),typedIRSignatureWithoutReceiver(ms)
+            if a==nil||b==nil||!types.Identical(a,b){return fail()}
+            plan,err:=typedIREndianMethodPlan(s.program,method);if err!=nil{return nil,err}
+            if plan==nil||plan.owner.variable!=canonical||plan.method.Origin()!=method.Origin()||
+                plan.width!=width||!plan.put||!typedIRSelectedLittleEndianPutSource(source,source.declaration(original),ss,width){return fail()}
+            out.puts[method.Origin()]=width
+        }
+    }
     return out,nil
+}
+
+// The checked Go source uses the last-byte bounds guard before any
+// store, then one ordinary byte conversion/store per offset. The
+// actual original declaring signature and entire file are separately
+// pinned above; this proves the width, word slot and shift order.
+func typedIRSelectedLittleEndianPutSource(source *typedIRCheckedStockStartupSource,d *ast.FuncDecl,sig *types.Signature,width int)bool{
+    if source==nil||source.info==nil||d==nil||d.Body==nil||sig==nil||
+        (width!=2&&width!=8)||sig.Params().Len()!=2||sig.Results().Len()!=0||len(d.Body.List)!=width+1{return false}
+    byts,word:=sig.Params().At(0),sig.Params().At(1)
+    info:=source.info
+    at:=func(e ast.Expr,index int)bool{
+        x,_:=ast.Unparen(e).(*ast.IndexExpr)
+        if x==nil||typedIRStockRootExprObject(x.X,info)!=byts||
+            !types.Identical(info.TypeOf(x),types.Typ[types.Uint8]){return false}
+        tv:=info.Types[x.Index]
+        if tv.Value==nil||tv.Value.Kind()!=constant.Int{return false}
+        n,ok:=constant.Int64Val(tv.Value);return ok&&n==int64(index)
+    }
+    guard,_:=d.Body.List[0].(*ast.AssignStmt)
+    if guard==nil||guard.Tok!=token.ASSIGN||len(guard.Lhs)!=1||len(guard.Rhs)!=1{return false}
+    blank,_:=guard.Lhs[0].(*ast.Ident)
+    if blank==nil||blank.Name!="_"||!at(guard.Rhs[0],width-1){return false}
+    for j:=0;j<width;j++{
+        stmt,_:=d.Body.List[j+1].(*ast.AssignStmt)
+        if stmt==nil||stmt.Tok!=token.ASSIGN||len(stmt.Lhs)!=1||len(stmt.Rhs)!=1||!at(stmt.Lhs[0],j){return false}
+        call,_:=ast.Unparen(stmt.Rhs[0]).(*ast.CallExpr)
+        if call==nil||call.Ellipsis.IsValid()||len(call.Args)!=1||
+            !info.Types[call.Fun].IsType()||!types.Identical(info.TypeOf(call.Fun),types.Typ[types.Uint8])||
+            !types.Identical(info.TypeOf(call),types.Typ[types.Uint8]){return false}
+        expr:=ast.Unparen(call.Args[0])
+        if !types.Identical(info.TypeOf(expr),word.Type()){return false}
+        if j==0{
+            if typedIRStockRootExprObject(expr,info)!=word{return false}
+        }else{
+            shift,_:=expr.(*ast.BinaryExpr)
+            if shift==nil||shift.Op!=token.SHR||typedIRStockRootExprObject(shift.X,info)!=word{return false}
+            tv:=info.Types[shift.Y];if tv.Value==nil||tv.Value.Kind()!=constant.Int{return false}
+            value,ok:=constant.Int64Val(tv.Value);if !ok||value!=int64(8*j){return false}
+        }
+    }
+    return true
 }
 
 type typedIRSelectedLittleEndianCall struct{
     site *typedIRCheckedMethodSite
     loadIndex,invokeIndex int
     width int
-    sample,callable,input,result IRValueID
+    put bool
+    sample,callable,input,word,result IRValueID
     call *ast.CallExpr
 }
 type typedIRSelectedLittleEndianCalls struct{
@@ -338,6 +411,7 @@ type typedIRSelectedLittleEndianCalls struct{
     owner *types.Package
     variable *types.Var
     sites []typedIRSelectedLittleEndianCall
+    readWrite bool
 }
 type typedIRSelectedEndianPosition struct{
     function *IRFunction
@@ -353,10 +427,16 @@ type typedIRSelectedEndianPosition struct{
 // methods, generic constraint methods and BigEndian/NativeEndian
 // providers are not changed or implicitly admitted by this receipt.
 func prepareTypedIRSelectedLittleEndianCalls(s *preparedTypedIRStock,g *typedIRStockDependencyGraph)(*typedIRSelectedLittleEndianCalls,error){
-    source,err:=prepareTypedIRSelectedLittleEndianSource(s,g);if err!=nil{return nil,err}
+    return prepareTypedIRSelectedLittleEndianOperationCalls(s,g,false)
+}
+func prepareTypedIRSelectedLittleEndianReadWriteCalls(s *preparedTypedIRStock,g *typedIRStockDependencyGraph)(*typedIRSelectedLittleEndianCalls,error){
+    return prepareTypedIRSelectedLittleEndianOperationCalls(s,g,true)
+}
+func prepareTypedIRSelectedLittleEndianOperationCalls(s *preparedTypedIRStock,g *typedIRStockDependencyGraph,readWrite bool)(*typedIRSelectedLittleEndianCalls,error){
+    source,err:=prepareTypedIRSelectedLittleEndianOperationSource(s,g,readWrite);if err!=nil{return nil,err}
     p,q:=s.program,s.owner
     owner,variable:=source.source.owner,source.actual.variable
-    out:=&typedIRSelectedLittleEndianCalls{stock:s,graph:g,owner:owner,variable:variable}
+    out:=&typedIRSelectedLittleEndianCalls{stock:s,graph:g,owner:owner,variable:variable,readWrite:readWrite}
     loads:=map[typedIRSelectedEndianPosition]bool{}
     for _,f:=range p.Functions{
         if f==nil||len(f.Blocks)==0||len(f.Places)==0{return nil,fmt.Errorf("missing actual selected endian caller")}
@@ -400,9 +480,14 @@ func prepareTypedIRSelectedLittleEndianCalls(s *preparedTypedIRStock,g *typedIRS
                 loads[pos]=false
                 continue
             }
-            if plan.method==nil||plan.method.owner.variable!=variable||plan.method.put||
-                i.Receiver!=IRReceiverCopy||len(i.FieldPath)!=0||len(i.Inputs)!=1||len(i.Results)!=1||index==0||
-                source.methods[plan.method.method.Origin()]!=plan.method.width{return fail()}
+            if plan.method==nil||plan.method.owner.variable!=variable||
+                i.Receiver!=IRReceiverCopy||len(i.FieldPath)!=0||len(i.Inputs)!=1||len(i.Results)!=1||index==0{return fail()}
+            put:=plan.method.put
+            argc:=1
+            if put{
+                if !readWrite||source.puts[plan.method.method.Origin()]!=plan.method.width{return fail()}
+                argc=2
+            }else if source.methods[plan.method.method.Origin()]!=plan.method.width{return fail()}
             site,err:=s.bindings.checkedBoundMethodSite(f,i);if err!=nil{return nil,err}
             if site==nil||site.ref.Origin!=plan.method.method.Origin()||site.selector==nil||site.source==nil||
                 site.ref.ReceiverBase==nil||!q.standardUses[site.source.Type][owner]{return fail()}
@@ -439,7 +524,7 @@ func prepareTypedIRSelectedLittleEndianCalls(s *preparedTypedIRStock,g *typedIRS
                 if ok&&ast.Unparen(c.Fun)==site.selector{callExpr=c;count++}
                 return true
             })
-            if count!=1||callExpr==nil||callExpr.Ellipsis.IsValid()||len(callExpr.Args)!=1{return fail()}
+            if count!=1||callExpr==nil||callExpr.Ellipsis.IsValid()||len(callExpr.Args)!=argc{return fail()}
             caller,_:=typedIRMethodSiteSourceOwner(s.bindings,f,callExpr)
             if caller!=site.source{return fail()}
             callable:=i.Results[0]
@@ -453,7 +538,8 @@ func prepareTypedIRSelectedLittleEndianCalls(s *preparedTypedIRStock,g *typedIRS
             }
             if invokeIndex<0||invoke.Op!=IRCall||invoke.Symbol!=0||invoke.Instance!=0||invoke.Closure!=0||
                 invoke.Receiver!=IRReceiverNone||invoke.DeclaringReceiver!=0||len(invoke.FieldPath)!=0||
-                len(invoke.Places)!=0||invoke.Spread||invoke.Ellipsis||len(invoke.Inputs)!=1||len(invoke.Results)>1||
+                len(invoke.Places)!=0||invoke.Spread||invoke.Ellipsis||len(invoke.Inputs)!=argc||
+                (put&&len(invoke.Results)!=0)||(!put&&len(invoke.Results)>1)||
                 invoke.Span!=p.SpanNode(callExpr)||invoke.Type==0||int(invoke.Type)>=len(p.Types)||
                 !typedIRStockBoundSignatureMatches(p.Types[invoke.Type].Go,plan.method.signature)||
                 !typedIRSelectedStockUniqueProducer(f,callable,block.ID,index)||
@@ -468,7 +554,19 @@ func prepareTypedIRSelectedLittleEndianCalls(s *preparedTypedIRStock,g *typedIRS
                 }}
             }
             if argumentIndex<0||!typedIRSelectedStockUniqueProducer(f,input,block.ID,argumentIndex){return fail()}
-            var result IRValueID
+            var word,result IRValueID
+            if put{
+                word=invoke.Inputs[1]
+                actual,err=irInterfaceValueType(p,f,word);if err!=nil{return nil,err}
+                if !types.Identical(actual,plan.method.signature.Params().At(1).Type()){return fail()}
+                wordIndex:=-1
+                for j:=argumentIndex+1;j<invokeIndex;j++{
+                    for _,id:=range block.Instrs[j].Results{if id==word{
+                        if wordIndex!=-1{return fail()};wordIndex=j
+                    }}
+                }
+                if wordIndex<0||!typedIRSelectedStockUniqueProducer(f,word,block.ID,wordIndex){return fail()}
+            }
             if len(invoke.Results)==1{
                 result=invoke.Results[0]
                 actual,err=irInterfaceValueType(p,f,result);if err!=nil{return nil,err}
@@ -476,7 +574,7 @@ func prepareTypedIRSelectedLittleEndianCalls(s *preparedTypedIRStock,g *typedIRS
                     !typedIRSelectedStockUniqueProducer(f,result,block.ID,invokeIndex){return fail()}
             }
             out.sites=append(out.sites,typedIRSelectedLittleEndianCall{site:site,loadIndex:index-1,
-                invokeIndex:invokeIndex,width:plan.method.width,sample:sample,callable:callable,input:input,result:result,call:callExpr})
+                invokeIndex:invokeIndex,width:plan.method.width,put:put,sample:sample,callable:callable,input:input,word:word,result:result,call:callExpr})
         }}
     }
     if len(out.sites)==0{return nil,fmt.Errorf("missing actual selected direct little-endian reads")}
@@ -486,15 +584,15 @@ func prepareTypedIRSelectedLittleEndianCalls(s *preparedTypedIRStock,g *typedIRS
 
 func(r *typedIRSelectedLittleEndianCalls) revalidate(s *preparedTypedIRStock)error{
     if r==nil||s==nil||r.stock!=s||!s.matches(s.program,s.owner){return fmt.Errorf("different final little-endian call transaction")}
-    n,err:=prepareTypedIRSelectedLittleEndianCalls(s,r.graph);if err!=nil{return err}
-    if r.owner!=n.owner||r.variable!=n.variable||len(r.sites)!=len(n.sites){
+    n,err:=prepareTypedIRSelectedLittleEndianOperationCalls(s,r.graph,r.readWrite);if err!=nil{return err}
+    if r.owner!=n.owner||r.variable!=n.variable||r.readWrite!=n.readWrite||len(r.sites)!=len(n.sites){
         return fmt.Errorf("different final selected little-endian call census")
     }
     for j,a:=range r.sites{
         b:=n.sites[j]
         if !a.site.same(b.site)||a.loadIndex!=b.loadIndex||
-            a.invokeIndex!=b.invokeIndex||a.width!=b.width||a.sample!=b.sample||a.callable!=b.callable||
-            a.input!=b.input||a.result!=b.result||a.call!=b.call{
+            a.invokeIndex!=b.invokeIndex||a.width!=b.width||a.put!=b.put||a.sample!=b.sample||a.callable!=b.callable||
+            a.input!=b.input||a.word!=b.word||a.result!=b.result||a.call!=b.call{
             return fmt.Errorf("different final selected direct little-endian source/call site")
         }
     }
