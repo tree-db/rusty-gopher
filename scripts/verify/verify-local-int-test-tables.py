@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Replay three pinned anonymous matrix table unit tests with an existing compiler."""
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -63,6 +64,19 @@ CORPUS = {
     }
 }
 
+# Exact immutable Git blob identities independently authenticated by the
+# original source-only acquisition. Only this explicitly online owner
+# has no authorized local source mirror; never retain these raw bytes in
+# the repository or expose an automatic fallback for another owner.
+ONLINE_GIT_BLOB = {
+    "repo": "minearithmeticop/leetcode-practice-2025",
+    "commit": "91724075a4011178e101676db9e828fa5bf203b4",
+    "files": {
+        "go.mod": (33, "cd010c8f18f434aafc32c37af18b47342296cf02", "c30242e1d41cf7f8f0edf2287b7bda6d8936221ca7cac21be966b9b7ff4bb635"),
+        "problems/problem-1672/problem.go": (557, "2de4d2ccc8ed25349a561658c645775312a08bc5", "a14801fcb9ba8a9f64a68662679a5e7ff5ff6b1ec07a36ab546e9b66d2055e66"),
+        "problems/problem-1672/problem_test.go": (678, "fd124dbe8424b76a242b7acf5cd896cb6e245da9", "b473ac3bcc58035c61a3f1077f6f1165e4eb22bbc674b7bcc6e15f7acd67e885"),
+    },
+}
 
 # Semantic witness inputs from the pinned originals, independent of Rust codegen.
 ROWS = {
@@ -109,8 +123,60 @@ def run(tag, command, cwd, env, evidence):
     return p.stdout
 
 
-def original(spec, path, digest, checkouts):
-    if checkouts:
+class NoGitBlobRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise RuntimeError("exact pinned Git blob request redirected")
+
+
+def online_git_blob(spec, path, digest):
+    require(spec["slug"] == "minearithmeticop"
+            and spec["repo"] == ONLINE_GIT_BLOB["repo"]
+            and spec["commit"] == ONLINE_GIT_BLOB["commit"]
+            and set(spec["files"]) == set(ONLINE_GIT_BLOB["files"])
+            and path in ONLINE_GIT_BLOB["files"],
+            "different immutable explicit online Git blob owner/path")
+    size, git, expected = ONLINE_GIT_BLOB["files"][path]
+    require(expected == spec["files"][path] == digest,
+            "different original verifier and independent Git blob byte pins")
+    url = f"https://api.github.com/repos/{ONLINE_GIT_BLOB['repo']}/git/blobs/{git}"
+    request = urllib.request.Request(url, headers={
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "rusty-gopher-pinned-original-test-input",
+    })
+    # One exact public request for the same transient original input;
+    # no credentials, ref/tag resolution, redirects, retry or fallback.
+    opener = urllib.request.build_opener(NoGitBlobRedirect())
+    with opener.open(request, timeout=15) as response:
+        require(response.geturl() == url and response.status == 200,
+                "different exact public Git blob response")
+        raw = response.read(8193)
+    require(len(raw) <= 8192, "overlong pinned Git blob response")
+    def closed_object(pairs):
+        obj = {}
+        for key, value in pairs:
+            require(key not in obj, "duplicate pinned Git blob response key")
+            obj[key] = value
+        return obj
+    result = json.loads(raw, object_pairs_hook=closed_object)
+    require(type(result) is dict and result.get("sha") == git
+            and type(result.get("size")) is int and result["size"] == size
+            and result.get("url") == url and result.get("encoding") == "base64"
+            and type(result.get("content")) is str,
+            "different immutable public Git blob identity/encoding")
+    content = result["content"].replace("\n", "").replace("\r", "")
+    data = base64.b64decode(content.encode("ascii"), validate=True)
+    git_digest = hashlib.sha1(b"blob " + str(len(data)).encode("ascii") + b"\0" + data).hexdigest()
+    require((len(data), git_digest, sha(data)) == (size, git, digest),
+            "different exact original Git blob bytes")
+    return data
+
+
+def original(spec, path, digest, checkouts, git_blob=False):
+    if git_blob:
+        require(checkouts is None, "explicit online Git blob route cannot replace a supplied local input")
+        data = online_git_blob(spec, path, digest)
+    elif checkouts:
         data = (checkouts / spec["slug"] / path).read_bytes()
     else:
         url = f"https://raw.githubusercontent.com/{spec['repo']}/{spec['commit']}/{quote(path)}"
@@ -211,13 +277,13 @@ def verify_witness(label, spec, crate, test_file, out, native):
     return dict(kind="separate positive instrumentation", source_edits=changes, profiles=profiles)
 
 
-def verify(label, spec, c, out, g, native, checkouts):
+def verify(label, spec, c, out, g, native, checkouts, git_blob=False):
     src = out / (label + "-input")
     crate = out / (label + "-rust")
     for path, digest in spec["files"].items():
         dst = src / path
         dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_bytes(original(spec, path, digest, checkouts))
+        dst.write_bytes(original(spec, path, digest, checkouts, git_blob))
     target = "./" + spec["dir"]
     test = spec["unit"]
     result = run(label + "-go", ["go", "test", "-p=1", "-mod=readonly", "-json", "-count=1", "-run",
@@ -268,7 +334,7 @@ def main():
     p.add_argument("--inputs", type=Path, help="local pinned source snapshots; default is offline when supplied")
     p.add_argument("--online-owner", action="append", default=[],
                    choices=sorted(spec["slug"] for spec in CORPUS.values()),
-                   help="explicit existing pinned owner still acquired by the original online path; no automatic fallback")
+                   help="explicit existing pinned owner still acquired transiently; exact Git blob API for the single unmirrored owner, no automatic fallback")
     p.add_argument("--compiler-sha256")
     p.add_argument("--ci-checkout", action="store_true", help="record/check current CI checkout provenance")
     a = p.parse_args()
@@ -315,13 +381,19 @@ def main():
                 "unexpected " + n)
     inputs = a.inputs.resolve() if a.inputs else None
     results = {label: verify(label, spec, c, out, go, native,
-                             None if spec["slug"] in online_owners else inputs)
+                             None if spec["slug"] in online_owners else inputs,
+                             git_blob=(spec["slug"] == "minearithmeticop" and spec["slug"] in online_owners))
                for label, spec in CORPUS.items()}
     require(sha(c.read_bytes()) == compiler_sha, "compiler changed during replay")
     receipt = dict(provenance=revtree, compiler_sha256=compiler_sha, profile="default", go_free_rust=True, results=results)
     if online_owners:
         receipt["source_input_modes"] = {spec["slug"]: "pinned_online" if spec["slug"] in online_owners else "local_pinned"
                                          for spec in CORPUS.values()}
+        receipt["source_input_transport"] = {
+            spec["slug"]: ("pinned_git_blob_api" if spec["slug"] == "minearithmeticop"
+                           else "pinned_raw_https") if spec["slug"] in online_owners else "local_pinned"
+            for spec in CORPUS.values()
+        }
     (out/"receipt.json").write_text(json.dumps(receipt, sort_keys=True, indent=2)+"\n")
     print(json.dumps(receipt, sort_keys=True))
 

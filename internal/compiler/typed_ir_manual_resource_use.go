@@ -348,6 +348,12 @@ func (r *typedIRManualResourceUseProof) checkHeaderUses()error{
 	contains:=typedIRManualResourceTypeClosure(p,r.namedType)
 	allowedSlots:=map[IRSymbolID]typedIRManualResourceSlot{r.root.slot.symbol:r.root.slot}
 	forwardTargets:=map[*IRFunction]bool{}
+	nested:=p.dependencyCapsuleInput!=nil&&p.dependencyCapsuleInput.plan!=nil&&p.dependencyCapsuleInput.plan.localV4()
+	if nested{
+		var err error
+		allowedSlots,forwardTargets,err=r.rootedForwardingSlots()
+		if err!=nil{return err}
+	}
 	instructions:=map[typedIRManualResourceLocation]bool{}
 	places:=map[typedIRManualResourcePlace]typedIRManualResourceLocation{}
 	values:=map[typedIRManualResourceValue]typedIRManualResourceValueUse{}
@@ -358,14 +364,22 @@ func (r *typedIRManualResourceUseProof) checkHeaderUses()error{
 		if uses[slot.variable][id]{return false}
 		uses[slot.variable][id]=true;return true
 	}
-	// The first resource owner may forward a sampled header into an
-	// exact ordinary positional borrower. Borrowers cannot forward or
-	// retire it again in this first explicit lifetime scope.
+	// The original v3 source role retains its first direct-only
+	// resource bound. The explicit selected v4 role has independently
+	// proved every ordinary direct nested edge in the same rooted
+	// acyclic borrow graph. Neither role permits a borrower to retire.
+	// All source-use and physical sample/Place checks below remain
+	// identical, including the sole original owner retirement.
 	for _,edge:=range r.forwards{
-		if edge.from!=r.root.slot||edge.to.function==r.root.slot.function{return fmt.Errorf("unsupported nested or recursive resource forwarding")}
-		if prior,ok:=allowedSlots[edge.to.symbol];ok&&prior!=edge.to{return fmt.Errorf("different actual resource parameter slot")}
-		allowedSlots[edge.to.symbol]=edge.to
-		forwardTargets[edge.to.function]=true
+		if !nested{
+			if edge.from!=r.root.slot||edge.to.function==r.root.slot.function{return fmt.Errorf("unsupported nested or recursive resource forwarding")}
+			if prior,ok:=allowedSlots[edge.to.symbol];ok&&prior!=edge.to{return fmt.Errorf("different actual resource parameter slot")}
+			allowedSlots[edge.to.symbol]=edge.to
+			forwardTargets[edge.to.function]=true
+		}else if allowedSlots[edge.from.symbol]!=edge.from||allowedSlots[edge.to.symbol]!=edge.to||
+			!forwardTargets[edge.to.function]{
+			return fmt.Errorf("different actual owner-rooted resource forwarding edge")
+		}
 		if !registerUse(edge.from,edge.name){return fmt.Errorf("different actual resource forwarding source use")}
 		loadAt:=typedIRManualResourceLocation{edge.location.function,edge.location.block,edge.loadIndex}
 		instructions[loadAt],instructions[edge.location]=true,true
