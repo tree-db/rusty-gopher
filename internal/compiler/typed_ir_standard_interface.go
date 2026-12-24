@@ -27,10 +27,12 @@ const (
     typedIRStdIOReadFull
     typedIRStdErrorf
     typedIRStdErrorUnwrap
+    typedIRStdErrorIs
 )
 type typedIRStdCallPlan struct{
     kind typedIRStdCallKind
     errorMethod,stringer,formatter,unwrapMethod typedIRMethodID
+    isMethod,unwrapManyMethod typedIRMethodID
     read,write,writeTo,readFrom typedIRMethodID
 }
 
@@ -160,6 +162,16 @@ func (q *typedIRInterfacePlanner) standardInterfaceCall(id IRSymbolID)(*typedIRS
             p.kind=typedIRStdErrorUnwrap
             key,err:=q.nativeSingleErrorUnwrapMethod();if err!=nil{return nil,err}
             p.unwrapMethod=key
+        case "Is":
+            if !irStdSignature(sig,false,[]types.Type{errType,errType},[]types.Type{types.Typ[types.Bool]}){
+                return nil,fmt.Errorf("unexpected canonical errors.Is signature")
+            }
+            p.kind=typedIRStdErrorIs
+            key,err:=q.nativeSingleErrorUnwrapMethod();if err!=nil{return nil,err};p.unwrapMethod=key
+            key,err=q.nativeErrorIsMethod();if err!=nil{return nil,err};p.isMethod=key
+            // The multi-unwrap identity is checked for refusal only;
+            // it is not a demanded callback in this first provider.
+            key,err=q.nativeErrorManyUnwrapMethod();if err!=nil{return nil,err};p.unwrapManyMethod=key
         default:return nil,nil
         }
     case "fmt":
@@ -279,6 +291,9 @@ func (q *typedIRInterfacePlanner) demandStandardMethods(p *typedIRStdCallPlan){
         q.demanded[p.stringer]=true
     case typedIRStdErrorUnwrap:
         q.demanded[p.unwrapMethod]=true
+    case typedIRStdErrorIs:
+        q.demanded[p.isMethod]=true
+        q.demanded[p.unwrapMethod]=true
     case typedIRStdIOCopy:
         q.demanded[p.read]=true
         q.demanded[p.write]=true
@@ -299,7 +314,7 @@ func (e *irRustEmitter) interfaceStandardCall(i IRInstr)(string,bool,error){
     case typedIRStdErrorNew:
         if len(args)!=1||len(i.Results)>1{return "",true,fmt.Errorf("malformed errors.New IR call")}
         call=fmt.Sprintf("crate::go_interface_std::new_text_error(%s,%s)",args[0],irStdMethod(plan.errorMethod))
-    case typedIRStdErrorf,typedIRStdErrorUnwrap:
+    case typedIRStdErrorf,typedIRStdErrorUnwrap,typedIRStdErrorIs:
         if e.interfaces.stock==nil||!e.interfaces.stock.matches(e.p,e.interfaces)||
             !e.interfaces.stock.errorWrapping.owns(e.interfaces.stock,e.fn,i){
             return "",true,fmt.Errorf("missing prepared actual typed error-wrapping operation")
@@ -307,6 +322,12 @@ func (e *irRustEmitter) interfaceStandardCall(i IRInstr)(string,bool,error){
         if plan.kind==typedIRStdErrorUnwrap{
             if len(args)!=1||len(i.Results)>1{return "",true,fmt.Errorf("malformed errors.Unwrap IR call")}
             call=fmt.Sprintf("crate::go_interface_std::unwrap_error(%s,%s)",args[0],irStdMethod(plan.unwrapMethod))
+        }else if plan.kind==typedIRStdErrorIs{
+            if len(args)!=2||len(i.Results)>1||plan.isMethod==0||plan.unwrapMethod==0||plan.unwrapManyMethod==0{
+                return "",true,fmt.Errorf("malformed errors.Is IR call")
+            }
+            call=fmt.Sprintf("crate::go_interface_std::is_error(%s,%s,crate::go_interface_std::ErrorIsKeys { is_method: %s, unwrap: %s, unwrap_many: %s }).expect(\"checked Go errors.Is domain\")",
+                args[0],args[1],irStdMethod(plan.isMethod),irStdMethod(plan.unwrapMethod),irStdMethod(plan.unwrapManyMethod))
         }else{
             if len(args)!=2||len(i.Results)>1{return "",true,fmt.Errorf("malformed fmt.Errorf IR call")}
             site:=typedIRFmtSite{fn:e.fn,format:i.Inputs[0],pack:i.Inputs[1],symbol:i.Symbol}
@@ -591,6 +612,8 @@ func (d *typedIRFmtDomain) value(v IRValueID)error{
         if place.Kind!=IRPlaceSymbol{return fmt.Errorf("native fmt dynamic nonlocal storage is not yet proved")}
         variant,_,err:=d.q.standardIOError(place.Symbol);if err!=nil{return err}
         if variant!=""{return d.nativeErrorFmt()} // actual stock errorString sentinel
+        immutable,err:=d.selectedImmutableTextErrorLoad(op,v);if err!=nil{return err}
+        if immutable{return d.nativeErrorFmt()}
         if place.Symbol==0||int(place.Symbol)>=len(d.q.program.Symbols)||!d.locals[place.Symbol]||d.escaped[place.Symbol]||d.q.program.Symbols[place.Symbol].Global{
             return fmt.Errorf("native fmt dynamic value from escaped/nonlocal storage is not yet proved")
         }

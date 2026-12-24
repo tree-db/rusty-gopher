@@ -81,6 +81,57 @@ pub fn unwrap_error(error:InterfaceValue,unwrap_method:MethodKey)->InterfaceValu
     }
 }
 
+#[derive(Clone,Copy)]
+pub struct ErrorIsKeys {
+    pub is_method: MethodKey,
+    pub unwrap: MethodKey,
+    pub unwrap_many: MethodKey,
+}
+
+#[derive(Debug)]
+pub enum ErrorIsFault {
+    Equality(EqualityFault),
+    UnprovedMultiUnwrap,
+}
+
+// The selected errors.Is single-unwrap branch: true interface nil,
+// actual target comparability, equality before the custom Is method,
+// and only then the actual structural Unwrap() error callback.
+// Do not compare error strings, fabricate a wrapped cause, snapshot a
+// mutable receiver, or detect cycles by returning a made-up false.
+// Ordinary equality faults keep the existing checked error boundary;
+// no Go panic/recovery or cyclic termination claim is made here.
+pub fn is_error(mut error:InterfaceValue,target:InterfaceValue,keys:ErrorIsKeys)->Result<bool,ErrorIsFault>{
+    if error.is_nil()||target.is_nil(){
+        return Ok(error.is_nil()&&target.is_nil());
+    }
+    let target_comparable=target.dynamic_type().expect("Go nonnil error interface type").comparable;
+    loop{
+        if target_comparable&&error.go_equal(&target).map_err(ErrorIsFault::Equality)?{
+            return Ok(true);
+        }
+        if let Some(actual)=error.assert_interface(&[keys.is_method]){
+            if actual.bind_method::<(InterfaceValue,),bool>(keys.is_method)
+                .expect("Go errors.Is method dispatch").call((target.clone(),)){
+                return Ok(true);
+            }
+        }
+        if let Some(actual)=error.assert_interface(&[keys.unwrap]){
+            error=actual.bind_method::<(),InterfaceValue>(keys.unwrap)
+                .expect("Go errors.Is Unwrap dispatch").call(());
+            if error.is_nil(){return Ok(false);}
+            continue;
+        }
+        // The compiler rejects any actual possible multi-unwrapper
+        // in the first domain. Do not silently misreport a match if a
+        // future provider violates that checked capability boundary.
+        if error.implements(&[keys.unwrap_many]){
+            return Err(ErrorIsFault::UnprovedMultiUnwrap);
+        }
+        return Ok(false);
+    }
+}
+
 pub fn print_bytes(args: &[InterfaceValue], newline: bool, keys: FormatKeys) -> Result<Vec<u8>,FormatFault> {
     let mut bytes=Vec::new();
     let mut previous_string=false;
