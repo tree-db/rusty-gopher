@@ -1,0 +1,30 @@
+{
+  "schema": "go2rust-selected-source-dispositions/v1",
+  "packages": [
+    {
+      "go_package": "example.invalid/foreignsubset",
+      "disposition": "generated_unentered_assembly",
+      "assembly_files": [
+        {
+          "file": "foreign_amd64.s",
+          "bytes": 87,
+          "sha256": "538efc6e66cc30a46dc1487c99692df16e405c77f467281efa2fbbe58bc2f234"
+        }
+      ],
+      "bodyless_functions": [
+        {
+          "id": "go.func/v1:example.invalid/foreignsubset#dormantWord",
+          "go_file": "arith.go",
+          "go_sha256": "f772d0beb43adbd28b1e1eb0617b2b4ac4da660574b1c39912ae90bb4fbaab53",
+          "declaration_start": 28,
+          "declaration_end": 53,
+          "declaration_sha256": "4facfed6222355cf472659f1112162285168715b72c0a675e7186851d9059915",
+          "asm_symbol": "·dormantWord(SB)",
+          "directive_start": 14,
+          "directive_end": 27,
+          "directive_sha256": "4d8dd29677a61add95f509e2468fa5ed376eeeaf7a0ec90f96cec58f0a837b8a"
+        }
+      ]
+    }
+  ]
+}

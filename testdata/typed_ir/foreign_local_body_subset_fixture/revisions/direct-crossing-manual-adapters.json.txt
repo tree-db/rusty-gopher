@@ -1,0 +1,16 @@
+{
+  "schema": "go2rust-manual-adapters/v1",
+  "adapters": [
+    {
+      "package": "example.invalid/foreignsubset",
+      "go_file": "arith.go",
+      "go_sha256": "9d6ee883b046031c57df6e976ee99018c56b035bfac85a41658f87fd766d6fe1",
+      "function": "ManualWord",
+      "rust_file": "manual_word.rs",
+      "rust_sha256": "8cbe6647902c963843296c46e4a60178787cf4f0064ed5f0a7c1f5a807b1b42a",
+      "args": [
+        "value"
+      ]
+    }
+  ]
+}
