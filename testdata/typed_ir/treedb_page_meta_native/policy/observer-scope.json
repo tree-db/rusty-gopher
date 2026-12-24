@@ -1,0 +1,221 @@
+{
+  "schema": "treedb-meta-v2-reviewed-provider-observer-policy/v1",
+  "scope": "Conditional measured native Meta scope. Exact role/path list is an independently reviewed ceiling only; compiler actual pre-emission census must STOP, then exact role sets and actual structural/site checks must pass before manifest final binding. No Rust or source generation from these rows alone.",
+  "actual860_source_sha256": "9112146ef94a7e05d1ad62936d33a788b56ee951c8c24ef3860bb2d13bd35276",
+  "actual860_binary_sha256": "45c89745f25a513c93cb717147ea9184e8783d554dbba15dcb921c8fb091fed2",
+  "prior_constructor_source_audit": "14f26695",
+  "manual_source_audit": "cb05a158",
+  "max_roles": 23,
+  "roles": [
+    {
+      "role": "capsule.crc",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "github.com/tree-db/go-crc32-asm",
+        "hash/crc32"
+      ],
+      "reason": "Actual D/E canonical checked same-reader CRC external/source/stock owner alias+stable root/call ABI and actual selected source effects. Portable native implementation only; no extra CPU/provider observer. Exact provider/source operation and scalar root startup scope excludes hidden original local error-global observation or mutation."
+    },
+    {
+      "role": "capsule.endian",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "encoding/binary"
+      ],
+      "reason": "Actual checked canonical stateless LittleEndian root and exact original source plus sampled read and Put16/64 visible write operation receipts. No other endian/varint/native ABI."
+    },
+    {
+      "role": "capsule.text_errors",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "errors"
+      ],
+      "reason": "Actual D same checked canonical New source operations and original six local InitOrder stores; selected immutable original exported error load/identity proof separately revalidated by the value transaction. No private singleton/reflection observer. Checked native New implementation produces its own fresh immutable error and neither inspects nor mutates any original local global slot."
+    },
+    {
+      "role": "capsule.values",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "bytes",
+        "crypto/sha256",
+        "errors",
+        "fmt"
+      ],
+      "reason": "Actual D selected original four canonical function owners and complete byte Equal, Errorf single-wrap, errors.Is and one-shot Sum256 physical checked sites; actual immutable root loads revalidated to exact original selected New InitOrder stores, private provider effects explicitly bounded; SHA external Rust dependency source custody separately required."
+    },
+    {
+      "role": "interface",
+      "required": true,
+      "match": "subset_equal_stock_interface",
+      "observed_packages": [
+        "bytes",
+        "crypto/sha256",
+        "encoding/binary",
+        "errors",
+        "fmt",
+        "runtime"
+      ],
+      "reason": "Actual same final q.standardUses canonical selected direct native operation ledger only; require identical actual subset for stock and interface. Only the exact selected CRC/New/endian/runtime and expanded value source providers; no unsupported owner observation."
+    },
+    {
+      "role": "interface.fmt",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "errors",
+        "fmt"
+      ],
+      "reason": "Actual interface formatting proof exists only for selected single-wrap Errorf and actual original checked native error operand family, all exact retained format and wrapper sites; no nested/deferred format/dynamic Stringer or unreviewed provider."
+    },
+    {
+      "role": "manual.body.1",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Exact reviewed DecodeHeader readonly visible-byte typed implementation, only super ABI and owned fieldwise Rust little-endian values; no external dependency access. Explicitly reviewed exact hand source neither observes nor mutates any original local error global."
+    },
+    {
+      "role": "manual.init.1",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Exact reviewed original nativeLittleEndian hand value, only target_endian cfg and typed result carrier; no external dependency state. Exact reviewed hand source neither observes nor mutates any original local error global."
+    },
+    {
+      "role": "manual.plan",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Exact cb05a158 Meta-only local v3 source manifest defines one retained readonly DecodeHeader body, one original bool initializer and four actual no-live original raw unsafe omissions, no external observer. Whole actual approved local hand source has no hidden original error-global observer or mutation."
+    },
+    {
+      "role": "stock",
+      "required": true,
+      "match": "subset_equal_stock_interface",
+      "observed_packages": [
+        "bytes",
+        "crypto/sha256",
+        "encoding/binary",
+        "errors",
+        "fmt",
+        "runtime"
+      ],
+      "reason": "Actual same final q.standardUses canonical selected direct native operation ledger only; require identical actual subset for stock and interface. No unsupported owner observation, object/operation source proofs remain separately required."
+    },
+    {
+      "role": "stock.atomics",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual required allocated-empty atomic provider; same p/bindings/profile and no stock/source/int64/bool owners or uses."
+    },
+    {
+      "role": "stock.bits",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual required allocated-empty bits provider; same p, no stock/source profile/owners."
+    },
+    {
+      "role": "stock.bytesProvider",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "bytes"
+      ],
+      "reason": "Actual selected canonical direct Equal on two sampled visible slices with physical original source/comparator profile; exact complete retained call sites independently checked, no other bytes operation/owner/startup."
+    },
+    {
+      "role": "stock.endianUsed",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "encoding/binary"
+      ],
+      "reason": "Actual final sampled selected LittleEndian readonly and visible bounded write source/operation receipt. No other endian root or native varint/encode provider."
+    },
+    {
+      "role": "stock.errorWrapping",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "errors",
+        "fmt"
+      ],
+      "reason": "Actual existing native error wrapping and selected single-chain Is plans only, exact original checked source and all retained sampled sites, no custom/multi-unwrap family, arbitrary fmt method, private singleton, registry or general formatting admission."
+    },
+    {
+      "role": "stock.iterStartup",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "iter"
+      ],
+      "reason": "Actual selected same q original private allocation startup, actual native linked iter task, no public coroutine call."
+    },
+    {
+      "role": "stock.noopStartup",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual required allocated-empty cmp-only source descriptor, same p/q/profile, no nodes/edges and no old startup emission in fixed projection."
+    },
+    {
+      "role": "stock.order",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual required allocated-empty order plan, same p/q/bindings/profile, no canonical stock/inventory or calls/usedBy."
+    },
+    {
+      "role": "stock.pushIter",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual required allocated-empty push iterator provider; same s, no sites/source/iter owner."
+    },
+    {
+      "role": "stock.runtimeTarget",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "runtime"
+      ],
+      "reason": "Actual same checked canonical runtime.GOARCH target constant receipt, no other runtime observer."
+    },
+    {
+      "role": "stock.slices",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual allocated-empty slices equality plan; same p, no calls/usedBy/operation sites."
+    },
+    {
+      "role": "stock.sorts",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual required allocated-empty sort provider; same s, no source owner/inventory/spec/calls/usedBy."
+    },
+    {
+      "role": "stock.varints",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual direct original page binary source import prepares canonical stock owner only; no varint source profile or call owners."
+    }
+  ],
+  "forbidden_roles": [
+    "stock.ioStartup",
+    "stock.randUsed",
+    "interface.nativeStringReader",
+    "interface.nativeNumError",
+    "manual.body.2",
+    "external.provider"
+  ],
+  "contract": "Exact measured role set equals every listed required role. Each exact mode observed_packages equal reviewed sorted list; stock/interface subset modes identical actual sorted subset of the same six canonical paths. No unexpected role, extra package, duplicate or missing row. Actual same final source/IR operation receipts, immutable load/source root rebind, SHA source/license/features custody, complete effect and native projection checks still mandatory. No hidden provider or source effect assumption; absent/empty pointer means no authority. Final observer manifest uses actual measured role+observed_packages and corresponding reviewed reasons."
+}

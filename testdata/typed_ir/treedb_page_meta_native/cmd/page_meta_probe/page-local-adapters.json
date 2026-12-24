@@ -1,0 +1,60 @@
+{
+  "schema": "go2rust-manual-adapters/v3",
+  "adapters": [
+    {
+      "package": "treedb.dev/engine/page",
+      "go_file": "engine/page/page.go",
+      "go_sha256": "912cd9d5f5c9a4d6e32b0bdcdaf9d81522b5501b6ba79503ca25bfba57013a40",
+      "function": "DecodeHeader",
+      "rust_file": "page_decode_header.rs",
+      "rust_sha256": "97826f7df139e465b5e4eef57d77125a03f02fe19e05ffa39e7a0343175d043d",
+      "args": [
+        "readonly_visible_bytes"
+      ]
+    }
+  ],
+  "initializers": [
+    {
+      "package": "treedb.dev/engine/page",
+      "go_file": "engine/page/page.go",
+      "go_sha256": "912cd9d5f5c9a4d6e32b0bdcdaf9d81522b5501b6ba79503ca25bfba57013a40",
+      "variable": "nativeLittleEndian",
+      "rust_file": "page_target_endian.rs",
+      "rust_sha256": "475af27c635b747b6b04a8558ba8e37b1848cefaefebac5f8779ade9eeb96706"
+    }
+  ],
+  "omissions": [
+    {
+      "package": "treedb.dev/engine/page",
+      "go_file": "engine/page/page.go",
+      "go_sha256": "912cd9d5f5c9a4d6e32b0bdcdaf9d81522b5501b6ba79503ca25bfba57013a40",
+      "function": "Encode",
+      "receiver_type": "PageHeader",
+      "pointer": true
+    },
+    {
+      "package": "treedb.dev/engine/page",
+      "go_file": "engine/page/page.go",
+      "go_sha256": "912cd9d5f5c9a4d6e32b0bdcdaf9d81522b5501b6ba79503ca25bfba57013a40",
+      "function": "Encode",
+      "receiver_type": "ValuePtr",
+      "pointer": true
+    },
+    {
+      "package": "treedb.dev/engine/page",
+      "go_file": "engine/page/page.go",
+      "go_sha256": "912cd9d5f5c9a4d6e32b0bdcdaf9d81522b5501b6ba79503ca25bfba57013a40",
+      "function": "UnsafeCastHeader",
+      "receiver_type": "",
+      "pointer": false
+    },
+    {
+      "package": "treedb.dev/engine/page",
+      "go_file": "engine/page/page.go",
+      "go_sha256": "912cd9d5f5c9a4d6e32b0bdcdaf9d81522b5501b6ba79503ca25bfba57013a40",
+      "function": "DecodeValuePtr",
+      "receiver_type": "",
+      "pointer": false
+    }
+  ]
+}

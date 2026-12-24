@@ -56,9 +56,12 @@ function adapters can stay active.
 The `override_candidates` array is an actionable **incomplete** list
 of directly refused functions with an actual eligible concrete owner in
 the known original demand graph that satisfy the existing checked local
-manual ABI shape. A selected-only dormant failure is not an actionable
-override until it is actually reached; its checked declaration still
-appears in the inventory. Use the stable ID, exact source hash, signature hash
+manual ABI shape and pinned ordinary v1 profile. The actual known source
+reference census must contain only proved ordinary direct calls. A
+selected-only dormant failure, retained function value, deferred/callback
+reference, or unsupported profile is not an actionable v1 override;
+its checked declaration and independently diagnosed body still appear
+in the inventory. Use the stable ID, exact source hash, signature hash
 and argument modes when creating or editing a manual manifest. Write
 the user-owned Rust implementation yourself and supply its exact path
 and hash. No Rust body or hash is fabricated, and no automatic

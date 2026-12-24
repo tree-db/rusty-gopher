@@ -559,3 +559,217 @@ func typedIRDiagnosticKnownBlocked(start string, graph map[string]typedIRDiagnos
 	sort.Slice(out, func(i, j int) bool { return out[i].FailedDeclarationID < out[j].FailedDeclarationID })
 	return out
 }
+
+
+// Original source reference parents for the diagnostic action gate.
+// The graph already identifies actual live callable expressions;
+// parent identity proves whether each is an ordinary direct call
+// rather than a retained value or deferred/concurrent invocation.
+type typedIRDiagnosticSourceParents struct {
+	parent map[ast.Node]ast.Node
+	ambiguous map[ast.Node]bool
+}
+
+func typedIRDiagnosticParents(file *ast.File) typedIRDiagnosticSourceParents {
+	out := typedIRDiagnosticSourceParents{parent: map[ast.Node]ast.Node{}, ambiguous: map[ast.Node]bool{}}
+	stack := []ast.Node{}
+	seen := map[ast.Node]bool{}
+	ast.Inspect(file, func(n ast.Node) bool {
+		if n == nil {
+			stack = stack[:len(stack)-1]
+			return true
+		}
+		var parent ast.Node
+		if len(stack) != 0 {
+			parent = stack[len(stack)-1]
+		}
+		if seen[n] {
+			out.ambiguous[n] = true
+		}
+		seen[n] = true
+		out.parent[n] = parent
+		stack = append(stack, n)
+		return true
+	})
+	return out
+}
+
+func typedIRDiagnosticDirectManualRef(b *typedIRInstanceBindings, inst, target *typedIRInstance,
+	expression ast.Expr, ref typedIRCallableRef, parents typedIRDiagnosticSourceParents, frames []*IRFunction) bool {
+	if b == nil || b.Program == nil || b.Graph == nil || inst == nil || target == nil ||
+		inst.External || inst.Package == nil || inst.Package.Info == nil || expression == nil ||
+		target.Origin == nil || target.Signature == nil || ref.Origin != target.Origin ||
+		ref.Instance != target.ID || ref.Kind != typedIRDirectFunction || ref.Closure != 0 ||
+		ref.Indirect || ref.DynamicInterface || ref.Selection != nil ||
+		ref.ReceiverMode != typedIRNoReceiver || ref.ReceiverBase != nil ||
+		ref.ReceiverType != nil || ref.DeclaredReceiver != nil || len(ref.ReceiverPath) != 0 ||
+		ref.Signature == nil || ref.Signature.Recv() != nil || !types.Identical(ref.Signature, target.Signature) {
+		return false
+	}
+	p, source := b.Program, inst.Package
+	resolved, ok := b.Graph.Resolve(inst.ID, expression)
+	if !ok || resolved.Kind != typedIRDirectFunction || resolved.Origin != target.Origin ||
+		resolved.Instance != target.ID || resolved.Indirect || resolved.DynamicInterface ||
+		resolved.Closure != 0 || resolved.Selection != nil || resolved.ReceiverMode != typedIRNoReceiver ||
+		resolved.ReceiverBase != nil || resolved.ReceiverType != nil || resolved.DeclaredReceiver != nil ||
+		len(resolved.ReceiverPath) != 0 || resolved.Signature == nil || resolved.Signature.Recv() != nil ||
+		!types.Identical(resolved.Signature, ref.Signature) {
+		return false
+	}
+	// Check the actual original object as well as the resolved graph
+	// descriptor. Qualified local-package calls retain their original
+	// checked import qualifier; first-class selector expressions do not
+	// gain permission from a matching signature.
+	switch x := expression.(type) {
+	case *ast.Ident:
+		if source.Info.Uses[x] != target.Origin {
+			return false
+		}
+	case *ast.SelectorExpr:
+		qualifier, _ := x.X.(*ast.Ident)
+		if qualifier == nil || source.Info.Selections[x] != nil || source.Info.Uses[x.Sel] != target.Origin {
+			return false
+		}
+		imported, _ := source.Info.Uses[qualifier].(*types.PkgName)
+		if imported == nil || imported.Pkg() != source.Type || imported.Imported() != target.Origin.Pkg() {
+			return false
+		}
+	default:
+		return false
+	}
+	if typ := source.Info.TypeOf(expression); typ == nil || !types.Identical(typ, ref.Signature) {
+		return false
+	}
+
+	// Walk only parentheses that contain this exact original callee.
+	// A CallExpr in another argument or a value assigned to a function
+	// variable is not the actual direct invocation of this reference.
+	var child ast.Node = expression
+	var call *ast.CallExpr
+	for {
+		if parents.ambiguous[child] {
+			return false
+		}
+		parent, ok := parents.parent[child]
+		if !ok || parent == nil {
+			return false
+		}
+		if paren, ok := parent.(*ast.ParenExpr); ok && paren.X == child {
+			child = paren
+			continue
+		}
+		c, ok := parent.(*ast.CallExpr)
+		if !ok || parents.ambiguous[c] || c.Fun != child ||
+			ast.Unparen(c.Fun) != expression || c.Ellipsis.IsValid() {
+			return false
+		}
+		call = c
+		break
+	}
+	// The ordinary direct body contract does not cover retained or
+	// deferred/concurrent receiverless calls. Be conservative about
+	// calls used inside a go/defer statement in this same lexical body.
+	// A nested literal has its own actual ordinary frame.
+	for parent := parents.parent[call]; parent != nil; parent = parents.parent[parent] {
+		if parents.ambiguous[parent] {
+			return false
+		}
+		switch parent.(type) {
+		case *ast.GoStmt, *ast.DeferStmt:
+			return false
+		case *ast.FuncLit, *ast.FuncDecl:
+			parent = nil
+		}
+		if parent == nil {
+			break
+		}
+	}
+	span := p.SpanNode(call)
+	if span.File == 0 || int(span.File) >= len(p.Files) ||
+		p.SpanNode(expression).File != span.File ||
+		p.SourcePackage(p.Files[span.File].Package) != source {
+		return false
+	}
+	owners := 0
+	for _, f := range frames {
+		actualSource, actualParent := typedIRMethodSiteSourceOwner(b, f, call)
+		if actualSource == source && actualParent == inst {
+			owners++
+		}
+	}
+	return owners == 1
+}
+
+// Candidate actions are narrower than the diagnostic body inventory.
+// Authenticate every observed original graph reference to an actual
+// reached eligible ordinary declaration. No reference, an incomplete
+// graph, or any nonordinary callable use cannot suggest a current
+// direct-body manual override. This is still not manifest admission.
+func typedIRDiagnosticDirectManualCandidates(b *typedIRInstanceBindings) map[*types.Func]bool {
+	out := map[*types.Func]bool{}
+	if b == nil || b.Program == nil || b.Graph == nil || b.Graph.expanded != len(b.Graph.instances) {
+		return out
+	}
+	p, g := b.Program, b.Graph
+	targets := map[*types.Func]*typedIRInstance{}
+	frames := map[IRInstanceID][]*IRFunction{}
+	for _, f := range p.Functions {
+		if f == nil || p.Function(f.Symbol) != f || g.Instance(f.Instance) == nil {
+			return map[*types.Func]bool{}
+		}
+		frames[f.Instance] = append(frames[f.Instance], f)
+		if f.Closure != 0 || f.InitOwner || f.Receiver != 0 || f.ManualAdapter != 0 || f.Symbol == p.Entry {
+			continue
+		}
+		row, err := typedIRDiagnosticInstanceForFunction(b, f)
+		if err != nil || row.Role != "function" || !row.ProbeEligible || row.ManualOwned ||
+			row.origin == nil || row.origin.Name() == "main" {
+			continue
+		}
+		target := g.Instance(f.Instance)
+		if target == nil || targets[row.origin] != nil {
+			return map[*types.Func]bool{}
+		}
+		targets[row.origin] = target
+	}
+	bad := map[*types.Func]bool{}
+	seen := map[*types.Func]bool{}
+	parents := map[IRFileID]typedIRDiagnosticSourceParents{}
+	for _, inst := range g.Instances() {
+		if inst == nil || g.refs[inst.ID] == nil {
+			return map[*types.Func]bool{}
+		}
+		for expression, ref := range g.refs[inst.ID] {
+			target := targets[ref.Origin]
+			if target == nil {
+				continue
+			}
+			seen[ref.Origin] = true
+			span := p.SpanNode(expression)
+			if span.File == 0 || int(span.File) >= len(p.Files) ||
+				p.Files[span.File].ID != span.File || p.Files[span.File].AST == nil ||
+				p.fileIDs[p.Files[span.File].AST] != span.File {
+				bad[ref.Origin] = true
+				continue
+			}
+			book, ok := parents[span.File]
+			if !ok {
+				book = typedIRDiagnosticParents(p.Files[span.File].AST)
+				parents[span.File] = book
+			}
+			if !typedIRDiagnosticDirectManualRef(b, inst, target, expression, ref, book, frames[inst.ID]) {
+				bad[ref.Origin] = true
+			}
+		}
+	}
+	for origin := range targets {
+		if seen[origin] && !bad[origin] {
+			out[origin] = true
+		}
+	}
+	return out
+}
+
+func typedIRDiagnosticDirectManualCandidate(b *typedIRInstanceBindings, origin *types.Func) bool {
+	return typedIRDiagnosticDirectManualCandidates(b)[origin]
+}

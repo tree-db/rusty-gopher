@@ -18,6 +18,26 @@ func(q *typedIRInterfacePlanner) nativeSingleErrorUnwrapMethod()(typedIRMethodID
     return q.methodID(types.NewFunc(token.NoPos,nil,"Unwrap",sig),sig)
 }
 
+// A selected dependency capsule may prove an immutable original generated
+// error.New global. This early query is deliberately restricted to the
+// explicit coherent value-operation scope. It makes no package/global
+// grant in the normal path and no observer/startup conclusion by itself.
+// The final selected values transaction independently re-proves every
+// actual generated global error load against the same New and startup
+// authority; any unresolved source or observer refuses that transaction.
+func(d *typedIRFmtDomain) selectedImmutableTextErrorLoad(op IRInstr,v IRValueID)(bool,error){
+    if d==nil||d.q==nil||d.q.program==nil{return false,fmt.Errorf("missing actual immutable text-error formatting graph")}
+    in:=d.q.program.dependencyCapsuleInput
+    if in==nil||in.plan==nil||!in.plan.selectedValueScope(){return false,nil}
+    root,found,err:=prepareTypedIRImmutableTextErrorGlobalLoad(d.q,d.fn,op,v)
+    if err!=nil{return false,err}
+    if !found{return false,nil}
+    if root==nil||root.planner!=d.q||root.bindings!=d.q.familyBindings||!root.load(d.fn,op,v){
+        return false,fmt.Errorf("different actual immutable text-error formatting load")
+    }
+    return true,nil
+}
+
 // A %w operand must be a proved nonnil dynamic error interface, not
 // merely a static error-capable interface which might contain no value.
 // A typed nil concrete error pointer is still a real nonnil interface;
@@ -52,6 +72,8 @@ func(d *typedIRFmtDomain) wrapErrorOperand(v IRValueID,active map[IRValueID]bool
         if place.Kind!=IRPlaceSymbol{return unknown()}
         variant,_,err:=d.q.standardIOError(place.Symbol);if err!=nil{return err}
         if variant!=""{return nil}
+        immutable,err:=d.selectedImmutableTextErrorLoad(op,v);if err!=nil{return err}
+        if immutable{return nil}
         slot:=place.Symbol
         if slot==0||int(slot)>=len(p.Symbols)||!d.locals[slot]||d.escaped[slot]||
             p.Symbols[slot].Global||!d.definite[v]||len(d.writes[slot])==0{return unknown()}
@@ -135,19 +157,21 @@ type typedIRErrorWrappingSite struct{
     kind typedIRStdCallKind
     owner *types.Package
     wrapped int
-    unwrapMethod typedIRMethodID
+    unwrapMethod,isMethod,unwrapManyMethod typedIRMethodID
 }
 type preparedTypedIRErrorWrapping struct{
     stock *preparedTypedIRStock
     sites []typedIRErrorWrappingSite
     inventory map[string]*typedIRStockInventoryReceipt
+    comparableSource *typedIRErrorIsComparableSource
 }
 
 func typedIRErrorWrappingCandidate(p *IRProgram,id IRSymbolID)bool{
     if p==nil||id==0||int(id)>=len(p.Symbols){return false}
     fn,_:=p.Symbols[id].Object.(*types.Func)
     if fn==nil||fn.Pkg()==nil||p.packageIDs[fn.Pkg()]!=0||!p.StockPaths[fn.Pkg().Path()]{return false}
-    return fn.Pkg().Path()=="fmt"&&fn.Name()=="Errorf"||fn.Pkg().Path()=="errors"&&fn.Name()=="Unwrap"
+    return fn.Pkg().Path()=="fmt"&&fn.Name()=="Errorf"||
+        fn.Pkg().Path()=="errors"&&(fn.Name()=="Unwrap"||fn.Name()=="Is")
 }
 
 func(s *preparedTypedIRStock) errorWrappingSite(f *IRFunction,block IRBlockID,index int,i IRInstr)(typedIRErrorWrappingSite,error){
@@ -184,6 +208,8 @@ func(s *preparedTypedIRStock) errorWrappingSite(f *IRFunction,block IRBlockID,in
     switch plan.kind{
     case typedIRStdErrorUnwrap:
         if len(i.Inputs)!=1{return fail()}
+    case typedIRStdErrorIs:
+        if len(i.Inputs)!=2||plan.isMethod==0||plan.unwrapManyMethod==0{return fail()}
     case typedIRStdErrorf:
         if len(i.Inputs)!=2{return fail()}
         key:=typedIRFmtSite{fn:f,format:i.Inputs[0],pack:i.Inputs[1],symbol:i.Symbol}
@@ -197,13 +223,13 @@ func(s *preparedTypedIRStock) errorWrappingSite(f *IRFunction,block IRBlockID,in
     stored.Inputs=append([]IRValueID(nil),i.Inputs...)
     stored.Results=append([]IRValueID(nil),i.Results...)
     return typedIRErrorWrappingSite{function:f,block:block,index:index,original:stored,kind:plan.kind,
-        owner:actual,wrapped:wrap,unwrapMethod:plan.unwrapMethod},nil
+        owner:actual,wrapped:wrap,unwrapMethod:plan.unwrapMethod,isMethod:plan.isMethod,unwrapManyMethod:plan.unwrapManyMethod},nil
 }
 
 // Each operation is authenticated against the same final checked stock
 // transaction. The fmt/error packages already have ordinary provider
 // startup custody; these selected physical inventories only establish
-// the additional actual constructor/Unwrap source, not new package-wide
+// the additional actual constructor/Unwrap/Is source, not new package-wide
 // callable or state permissions.
 func prepareTypedIRErrorWrapping(s *preparedTypedIRStock)(*preparedTypedIRErrorWrapping,error){
     if s==nil||s.program==nil||s.owner==nil||s.owner.program!=s.program||s.bindings==nil||
@@ -214,6 +240,7 @@ func prepareTypedIRErrorWrapping(s *preparedTypedIRStock)(*preparedTypedIRErrorW
     out:=&preparedTypedIRErrorWrapping{stock:s,inventory:map[string]*typedIRStockInventoryReceipt{}}
     needed:=map[string]bool{}
     errorf:=0
+    var many typedIRMethodID
     for _,f:=range p.Functions{
         if f==nil||len(f.Blocks)==0{return nil,fmt.Errorf("missing actual error wrapping source body")}
         for _,b:=range f.Blocks[1:]{for j,i:=range b.Instrs{
@@ -221,6 +248,10 @@ func prepareTypedIRErrorWrapping(s *preparedTypedIRStock)(*preparedTypedIRErrorW
             site,err:=s.errorWrappingSite(f,b.ID,j,i);if err!=nil{return nil,err}
             out.sites=append(out.sites,site)
             needed["errors"]=true
+            if site.kind==typedIRStdErrorIs{
+                if many!=0&&many!=site.unwrapManyMethod{return nil,fmt.Errorf("different actual errors.Is multi-unwrap method identity")}
+                many=site.unwrapManyMethod
+            }
             if site.kind==typedIRStdErrorf{
                 errorf++
                 needed["fmt"]=true
@@ -242,12 +273,18 @@ func prepareTypedIRErrorWrapping(s *preparedTypedIRStock)(*preparedTypedIRErrorW
         inv,err:=authenticateTypedIRStockInventory(s.profile,spec);if err!=nil{return nil,err}
         out.inventory[path]=inv
     }
+    if many!=0{
+        if err:=s.checkErrorIsSingleUnwrapDomain(many);err!=nil{return nil,err}
+        source,err:=authenticateTypedIRErrorIsComparableSource(s.profile);if err!=nil{return nil,err}
+        out.comparableSource=source
+    }
     return out,nil
 }
 
 func(a typedIRErrorWrappingSite) same(b typedIRErrorWrappingSite)bool{
     return a.function==b.function&&a.block==b.block&&a.index==b.index&&a.kind==b.kind&&
-        a.owner==b.owner&&a.wrapped==b.wrapped&&a.unwrapMethod==b.unwrapMethod&&typedIRSamePushCall(a.original,b.original)
+        a.owner==b.owner&&a.wrapped==b.wrapped&&a.unwrapMethod==b.unwrapMethod&&a.isMethod==b.isMethod&&
+        a.unwrapManyMethod==b.unwrapManyMethod&&typedIRSamePushCall(a.original,b.original)
 }
 
 func(p *preparedTypedIRErrorWrapping) owns(s *preparedTypedIRStock,f *IRFunction,i IRInstr)bool{
@@ -257,6 +294,7 @@ func(p *preparedTypedIRErrorWrapping) owns(s *preparedTypedIRStock,f *IRFunction
         if site.function!=f||!typedIRSamePushCall(site.original,i){continue}
         now,err:=s.errorWrappingSite(f,site.block,site.index,i)
         if err!=nil||!site.same(now){return false}
+        if site.kind==typedIRStdErrorIs&&p.comparableSource==nil{return false}
         found++
     }
     return found==1
@@ -268,6 +306,10 @@ func(p *preparedTypedIRErrorWrapping) revalidate(s *preparedTypedIRStock)error{
     for j,site:=range p.sites{if !site.same(now.sites[j]){return fmt.Errorf("different final error wrapping site")}}
     for path,inv:=range p.inventory{
         if fresh:=now.inventory[path];fresh==nil||!inv.same(fresh){return fmt.Errorf("different final error wrapping stock inventory")}
+    }
+    if (p.comparableSource==nil)!=(now.comparableSource==nil)||
+        p.comparableSource!=nil&&!p.comparableSource.same(now.comparableSource){
+        return fmt.Errorf("different final errors.Is defining source receipt")
     }
     return nil
 }

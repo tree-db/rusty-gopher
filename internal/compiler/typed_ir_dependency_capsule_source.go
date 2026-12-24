@@ -238,8 +238,71 @@ func typedIRDependencyCapsulePhase(phase string)bool{
 }
 func typedIRDependencyCapsuleProvider(provider string)bool{
     switch provider{case "external_crc32","stock_crc32","stock_text_error","stock_little_endian","stock_iter",
-        "runtime_target","import_only","type_only","implementation_private","unsafe_local_layout","launch_baseline":return true}
+        "runtime_target","import_only","type_only","implementation_private","unsafe_local_layout","launch_baseline",
+        "stock_bytes_equal","stock_fmt_errorf_single_wrap","stock_text_error_is","stock_sha256_sum256",
+        "stock_little_endian_read_write":return true}
     return false
+}
+// A second explicit operation scope, not an inferred source/program
+// identity. It changes only these exact declared provider surfaces.
+// Actual canonical selected source/external export, every physical
+// operation/observer and all startup proof remain separately required.
+func typedIRDependencyCapsuleValueProvider(provider string) bool {
+    switch provider {
+    case "stock_bytes_equal","stock_fmt_errorf_single_wrap","stock_text_error_is",
+         "stock_sha256_sum256","stock_little_endian_read_write":
+        return true
+    }
+    return false
+}
+func(p *typedIRDependencyCapsulePlan) checkedSelectedValueScope()(bool,error){
+    if p==nil{return false,fmt.Errorf("missing explicit dependency capsule value scope")}
+    type contract struct{
+        path,name string
+        members map[string]string
+    }
+    expected:=map[string]contract{
+        "stock_bytes_equal":{path:"bytes",name:"bytes",members:map[string]string{"Equal":"function"}},
+        "stock_fmt_errorf_single_wrap":{path:"fmt",name:"fmt",members:map[string]string{"Errorf":"function"}},
+        "stock_text_error_is":{path:"errors",name:"errors",members:map[string]string{"New":"function","Is":"function"}},
+        "stock_sha256_sum256":{path:"crypto/sha256",name:"sha256",members:map[string]string{"Sum256":"function"}},
+        "stock_little_endian_read_write":{path:"encoding/binary",name:"binary",members:map[string]string{"LittleEndian":"variable"}},
+    }
+    seen:=map[string]bool{}
+    for j:=range p.manifest.Packages{
+        spec:=&p.manifest.Packages[j]
+        want,ok:=expected[spec.Provider]
+        if !ok{continue}
+        if p.manifest.Schema!="go2rust-dependency-capsules/v2"||
+            spec.Role!="stock_checked"||spec.Module!=nil||
+            spec.Path!=want.path||spec.Name!=want.name||
+            p.specs[spec.Path]!=spec||seen[spec.Provider]||len(spec.Supported)!=len(want.members){
+            return false,fmt.Errorf("different explicit selected dependency value provider declaration: %s",spec.Path)
+        }
+        members:=map[string]bool{}
+        for _,member:=range spec.Supported{
+            kind,ok:=want.members[member.Name]
+            if !ok||kind!=member.Kind||members[member.Name]{
+                return false,fmt.Errorf("different explicit dependency value provider member: %s.%s",spec.Path,member.Name)
+            }
+            members[member.Name]=true
+        }
+        seen[spec.Provider]=true
+    }
+    if len(seen)==0{return false,nil}
+    if len(seen)!=len(expected){return false,fmt.Errorf("incomplete explicit selected dependency value operation scope")}
+    for _,spec:=range p.manifest.Packages{
+        if spec.Provider=="stock_text_error"||spec.Provider=="stock_little_endian"{
+            return false,fmt.Errorf("mixed legacy and expanded dependency operation provider declarations")
+        }
+    }
+    return true,nil
+}
+// Only a successfully checked explicit manifest can request the new
+// operation proof. A false result never grants startup or an observer.
+func(p *typedIRDependencyCapsulePlan) selectedValueScope()bool{
+    yes,err:=p.checkedSelectedValueScope()
+    return err==nil&&yes
 }
 func readTypedIRDependencyCapsulePlan(root,manifest string)(*typedIRDependencyCapsulePlan,error){
     actual,err:=typedIRExternalCanonicalDir(root);if err!=nil{return nil,err}
@@ -316,6 +379,7 @@ func readTypedIRDependencyCapsulePlan(root,manifest string)(*typedIRDependencyCa
         }
         p.specs[spec.Path]=spec
     }
+    if _,err:=p.checkedSelectedValueScope();err!=nil{return nil,err}
     for j:=range p.manifest.NativeTaskGroupOmissions{
         group:=&p.manifest.NativeTaskGroupOmissions[j]
         if p.specs[group.Package]==nil||p.nativeTaskGroupOmissions[group.Package]!=nil||
@@ -767,6 +831,7 @@ func(p *typedIRDependencyCapsulePlan) recheckManifest()error{
         len(p.nativeTaskGroupOmissions)!=len(p.manifest.NativeTaskGroupOmissions){return fmt.Errorf("changed actual parsed dependency capsule plan")}
     for j:=range p.manifest.Packages{spec:=&p.manifest.Packages[j];if p.specs[spec.Path]!=spec{return fmt.Errorf("different dependency capsule manifest owner identity")}}
     for j:=range p.manifest.NativeTaskGroupOmissions{group:=&p.manifest.NativeTaskGroupOmissions[j];if p.nativeTaskGroupOmissions[group.Package]!=group{return fmt.Errorf("different native task-group omission declaration identity")}}
+    if _,err:=p.checkedSelectedValueScope();err!=nil{return err}
     return nil
 }
 func(o *typedIRDependencyCapsuleOwner) revalidate()error{

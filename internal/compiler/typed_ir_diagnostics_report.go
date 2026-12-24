@@ -6,6 +6,7 @@ package compiler
 import (
     "encoding/json"
     "fmt"
+    "go/types"
     "os"
     "path/filepath"
     "sort"
@@ -62,6 +63,7 @@ type typedIRDiagnosticTxn struct {
     manualReady bool
     graphBound, graphCurrent, inventoryComplete bool
     instances map[string][]typedIRDiagnosticInstance
+    directManualCandidates map[*types.Func]bool
     graphLimits []string
 }
 
@@ -117,6 +119,7 @@ func(t *typedIRDiagnosticTxn) graphReady(b *typedIRInstanceBindings){
         rows[row.DeclarationID]=append(rows[row.DeclarationID],row)
     }
     t.instances=rows
+    t.directManualCandidates=typedIRDiagnosticDirectManualCandidates(b)
 }
 func(t *typedIRDiagnosticTxn) snapshot()error{
     if t.program==nil||t.program.Compiler==nil||t.program.Compiler.root!=t.root{
@@ -179,6 +182,8 @@ func(t *typedIRDiagnosticTxn) report(normal Reject)typedIRDiagnosticReport{
     }
     failed:=map[string]bool{}
     graph:=map[string]typedIRDiagnosticDependencies{}
+    manualProfile:=typedIRManualProgramProfile(t.program)&&t.program.Entry!=0&&len(t.program.TestRoots)==0
+    if !manualProfile{r.Limits=append(r.Limits,"manual override recommendations require the existing pinned ordinary v1 manual profile; direct body diagnostics remain available") }
     if !t.graphBound||!t.graphCurrent||!t.manualReady{
         r.Limits=append(r.Limits,"the original selected graph or manual setup was not completed; independent bodies remain unprobed")
     }
@@ -223,8 +228,10 @@ func(t *typedIRDiagnosticTxn) report(normal Reject)typedIRDiagnosticReport{
                     if failure.Reject==normal&&(t.stage=="lower"||t.stage=="verify"){r.GlobalFailure=nil}
                     // A selected-only dormant refusal is useful diagnosis,
                     // but cannot be an actionable override: normal manual
-                    // binding requires an actually reached concrete owner.
-                    if c:=d.ManualContract;c!=nil&&row.Reachability=="known_reachable"&&eligibleInstance{
+                    // binding requires an actual reached concrete owner,
+                    // the same normal manual profile and a proved census
+                    // of only ordinary direct original references.
+                    if c:=d.ManualContract;c!=nil&&row.Reachability=="known_reachable"&&eligibleInstance&&t.inventoryComplete&&manualProfile&&t.directManualCandidates[d.origin]{
                         modes:=append([]typedIRManualArgMode{},c.Modes...)
                         r.OverrideCandidates=append(r.OverrideCandidates,typedIRDiagnosticOverrideCandidate{
                             ID:d.ID,Package:d.Package,GoFile:d.GoFile,GoSHA256:d.GoSHA256,Function:d.Function,

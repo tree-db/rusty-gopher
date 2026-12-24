@@ -39,6 +39,7 @@ type preparedTypedIRDependencyCapsules struct {
     crc *typedIRSelectedCRC32ExternalProvider
     textErrors *typedIRSelectedTextErrorCalls
     endian *typedIRSelectedLittleEndianCalls
+    values *typedIRSelectedCapsuleValueOperations
     final *typedIRDependencyCapsuleFinalEffects
     projection *typedIRFixedInitProjection
     sites map[typedIRDependencyCapsuleSiteKey]*typedIRDependencyCapsuleExpectedSite
@@ -170,10 +171,34 @@ func(p *IRProgram) prepareDependencyCapsuleOperations(b *typedIRInstanceBindings
     if err!=nil{return err}
     newCalls,err:=prepareTypedIRSelectedTextErrorCalls(q.stock,g)
     if err!=nil{return err}
-    endian,err:=prepareTypedIRSelectedLittleEndianCalls(q.stock,g)
+    var endian *typedIRSelectedLittleEndianCalls
+    if in.plan.selectedValueScope(){endian,err=prepareTypedIRSelectedLittleEndianReadWriteCalls(q.stock,g)
+    }else{endian,err=prepareTypedIRSelectedLittleEndianCalls(q.stock,g)}
     if err!=nil{return err}
     r:=&preparedTypedIRDependencyCapsules{input:in,program:p,bindings:b,planner:q,stockGraph:g,
         crc:crc,textErrors:newCalls,endian:endian}
+    // Only the explicit coherent extended stock provider set, validated
+    // by the same source graph and actual selected owner identities,
+    // may request the additional value-operation receipt. No command
+    // name, local package or original input determines this choice.
+    if in.plan.selectedValueScope(){
+        selected:=func(path string)(*types.Package,error){
+            owner:=in.plan.owner(path)
+            if owner==nil||owner.plan!=in.plan||owner.row==nil||!owner.row.Standard||owner.spec==nil||owner.spec.Role!="stock_checked"||
+                owner.Source==nil||owner.Source.Type==nil||owner.Source.Type.Path()!=path||owner.Source.Info==nil||
+                owner.Package==nil||owner.Package.Type==nil||owner.Package.Type.Path()!=path||
+                owner.Export!=owner.Package.Type{return nil,fmt.Errorf("different actual selected value-operation source owner: %s",path)}
+            if err:=owner.revalidate();err!=nil{return nil,err}
+            return owner.Package.Type,nil
+        }
+        bytesOwner,err:=selected("bytes");if err!=nil{return err}
+        fmtOwner,err:=selected("fmt");if err!=nil{return err}
+        errorOwner,err:=selected("errors");if err!=nil{return err}
+        shaOwner,err:=selected("crypto/sha256");if err!=nil{return err}
+        r.values,err=prepareTypedIRSelectedCapsuleValueOperations(q.stock,g,r.textErrors,bytesOwner,fmtOwner,errorOwner,shaOwner)
+        if err!=nil{return err}
+        if r.values==nil{return fmt.Errorf("missing actual selected value-operation receipt")}
+    }
     if err:=r.prepareSites();err!=nil{return err}
     p.dependencyCapsuleProgram=r
     return nil
@@ -193,6 +218,11 @@ func(r *preparedTypedIRDependencyCapsules) verifyOperations()error{
     if err:=r.crc.revalidate(r.planner.stock);err!=nil{return err}
     if err:=r.textErrors.revalidate(r.planner.stock);err!=nil{return err}
     if err:=r.endian.revalidate(r.planner.stock);err!=nil{return err}
+    if (r.values!=nil)!=r.input.plan.selectedValueScope(){return fmt.Errorf("different actual selected value-operation scope")}
+    if r.values!=nil{
+        if r.values.constructors!=r.textErrors{return fmt.Errorf("different actual selected original error constructor receipt")}
+        if err:=r.values.revalidate(r.planner.stock);err!=nil{return err}
+    }
     return r.revalidateSites()
 }
 
@@ -441,10 +471,12 @@ func(e irRustEmitter) dependencyCapsuleInstruction(i IRInstr)(string,bool,error)
     if r==nil||r.final==nil||r.projection==nil||r.crc==nil||r.planner!=e.interfaces{
         return "",true,fmt.Errorf("missing concrete fixed dependency capsule operation owner")
     }
-    // Existing canonical errors/New and LittleEndian instructions use
-    // their existing stock renderer, now with actual independent
-    // selected-source/site proof. Only the exact external CRC operation
-    // uses this separate explicit dispatcher; no q.standardUses grant.
+    // Existing canonical stock operations retain their normal renderer
+    // and actual source/site proofs. Only the explicitly selected value
+    // receipt and exact external CRC operation use this dispatcher.
+    if r.values!=nil{
+        if text,handled,err:=r.values.instruction(e,i);handled||err!=nil{return text,handled,err}
+    }
     return r.crc.instruction(e,i)
 }
 
