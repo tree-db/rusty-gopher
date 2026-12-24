@@ -338,9 +338,21 @@ func typedIRProjectReadRegular(file string, size int64) ([]byte, error) {
 }
 
 func typedIRProjectPreviousCensus(dir string, m typedIRProjectOwnership) error {
-	files := map[string]bool{typedIRProjectOwnershipPath: true}
+	return typedIRProjectCensus(dir, m, typedIRProjectOwnershipPath)
+}
+
+// Both a previous maintenance marker and an embedded diagnostic-map
+// ownership receipt authenticate the complete same physical file roster.
+func typedIRProjectCensus(dir string, m typedIRProjectOwnership, marker string) error {
+	if !typedIRProjectRelative(marker) || path.Dir(marker) != "." {
+		return fmt.Errorf("different generated snapshot marker path")
+	}
+	files := map[string]bool{marker: true}
 	dirs := map[string]bool{".": true}
 	for _, row := range m.Files {
+		if files[row.Path] {
+			return fmt.Errorf("different duplicate generated snapshot marker or file")
+		}
 		files[row.Path] = true
 		for parent := path.Dir(row.Path); parent != "."; parent = path.Dir(parent) {
 			dirs[parent] = true
@@ -388,35 +400,45 @@ func typedIRProjectPreviousCensus(dir string, m typedIRProjectOwnership) error {
 // unowned files or directories. Build output caches must be kept
 // separately. Unknown file contents are never read and nothing is
 // modified or removed, even when regeneration cannot be reconciled.
-func typedIRProjectReadPrevious(dir string) (map[string][]byte, error) {
+func typedIRProjectSnapshotDirectory(dir string) (string, error) {
 	if dir == "" {
-		return nil, fmt.Errorf("missing previous generated output directory")
+		return "", fmt.Errorf("missing previous generated output directory")
 	}
 	absolute, err := filepath.Abs(dir)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	actual, err := filepath.EvalSymlinks(absolute)
 	if err != nil || actual != absolute {
-		return nil, fmt.Errorf("noncanonical previous generated output directory")
+		return "", fmt.Errorf("noncanonical previous generated output directory")
 	}
 	info, err := os.Lstat(actual)
 	if err != nil || !info.IsDir() {
-		return nil, fmt.Errorf("previous generated output is not a directory")
+		return "", fmt.Errorf("previous generated output is not a directory")
 	}
+	return actual, nil
+}
+
+func typedIRProjectReadPrevious(dir string) (map[string][]byte, error) {
+	actual, err := typedIRProjectSnapshotDirectory(dir)
+	if err != nil { return nil, err }
 	marker := filepath.Join(actual, typedIRProjectOwnershipPath)
 	raw, err := typedIRProjectReadRegular(marker, -1)
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 	m, err := typedIRProjectDecodeOwnership(raw)
-	if err != nil {
+	if err != nil { return nil, err }
+	return typedIRProjectReadInventory(actual, m, typedIRProjectOwnershipPath, raw)
+}
+
+// This is a read-only exact snapshot, not a signature or permission to
+// adopt, mutate or build any output. The caller authenticates the actual
+// marker schema and calls again at its own transaction boundary.
+func typedIRProjectReadInventory(actual string, m typedIRProjectOwnership, markerName string, raw []byte) (map[string][]byte, error) {
+	if err := typedIRProjectCheckOwnership(m); err != nil { return nil, err }
+	if err := typedIRProjectCensus(actual, m, markerName); err != nil {
 		return nil, err
 	}
-	if err := typedIRProjectPreviousCensus(actual, m); err != nil {
-		return nil, err
-	}
-	current := map[string][]byte{typedIRProjectOwnershipPath: raw}
+	current := map[string][]byte{markerName: raw}
 	for _, row := range m.Files {
 		body, err := typedIRProjectReadRegular(filepath.Join(actual, filepath.FromSlash(row.Path)), row.Bytes)
 		if err != nil {
@@ -427,10 +449,10 @@ func typedIRProjectReadPrevious(dir string) (map[string][]byte, error) {
 		}
 		current[row.Path] = body
 	}
-	if err := typedIRProjectPreviousCensus(actual, m); err != nil {
+	if err := typedIRProjectCensus(actual, m, markerName); err != nil {
 		return nil, err
 	}
-	now, err := typedIRProjectReadRegular(marker, int64(len(raw)))
+	now, err := typedIRProjectReadRegular(filepath.Join(actual, markerName), int64(len(raw)))
 	if err != nil || !bytes.Equal(now, raw) {
 		return nil, fmt.Errorf("previous generated ownership receipt changed")
 	}
