@@ -92,6 +92,28 @@ func verifyTypedIRFunction(p *IRProgram,f *IRFunction) error {
 			}
 			if x.Symbol!=0&&!hasSymbol(x.Symbol){return fail(x.Span,"invalid operation symbol")}
 			if x.Type!=0&&!hasType(x.Type){return fail(x.Span,"invalid operation type")}
+			if x.Receiver==IRReceiverConstraint{
+				if x.Op!=IRMethodRef||len(x.Inputs)!=1||!hasValue(x.Inputs[0])||len(x.Results)!=1||
+					x.Symbol==0||p.Symbols[x.Symbol].Kind!=IRSymbolFunc||x.Instance==0||x.Callee!=0||x.Closure!=0||
+					len(x.Places)!=0||x.Spread||x.Ellipsis||!hasType(x.DeclaringReceiver)||
+					!same(x.Type,f.Values[x.Results[0]].Type)||!same(x.Type,p.Symbols[x.Symbol].Type){
+					return fail(x.Span,"constraint-bound method requires actual sampled T and checked callable target")
+				}
+				root:=p.Types[f.Values[x.Inputs[0]].Type].Go
+				decl:=p.Types[x.DeclaringReceiver].Go
+				if root==nil||decl==nil{return fail(x.Span,"constraint-bound method receiver types missing")}
+				if _,ok:=root.Underlying().(*types.Interface);ok{return fail(x.Span,"dynamic constraint-bound receiver not yet lowered")}
+				reached,err:=typedIRSelectedReceiver(root,x.FieldPath)
+				if err!=nil{return fail(x.Span,"constraint-bound method has invalid checked projection")}
+				compatible:=types.Identical(reached,decl)
+				if ptr,ok:=reached.Underlying().(*types.Pointer);ok&&types.Identical(ptr.Elem(),decl){compatible=true}
+				if ptr,ok:=decl.Underlying().(*types.Pointer);ok&&types.Identical(ptr.Elem(),reached){compatible=true}
+				if !compatible{return fail(x.Span,"constraint-bound method declaring receiver differs from actual projection")}
+				if target:=p.Function(x.Symbol);target!=nil{
+					if target.Receiver==0||!hasSymbol(target.Receiver)||target.Instance!=x.Instance||
+						!same(x.DeclaringReceiver,p.Symbols[target.Receiver].Type){return fail(x.Span,"constraint-bound method translated target identity")}
+				}else if !p.Symbols[x.Symbol].External{return fail(x.Span,"constraint-bound method lacks actual concrete target")}
+			}else if x.DeclaringReceiver!=0{return fail(x.Span,"declaring receiver type only belongs to constraint-bound method")}
 		}
 		for _,to:=range b.Term.Targets{
 			if !hasBlock(to){return fail(b.Term.Span,"unknown branch target")}

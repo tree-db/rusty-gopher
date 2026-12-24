@@ -11,8 +11,10 @@ import (
 
 // The callable descriptor is a typed lowering input, not a Rust
 // spelling. The source callee/receiver expression must be evaluated
-// before call arguments. A bound method stores the selected receiver
-// at value creation; a method expression takes an explicit receiver.
+// before call arguments. A concrete bound method stores its selected
+// receiver at value creation. A constraint MethodVal stores the actual T
+// and projects its declaring receiver at invocation, as a curried
+// dictionary method expression. A method expression takes an explicit receiver.
 type typedIRCallableKind uint8
 const (
 	typedIRDirectFunction typedIRCallableKind=iota+1
@@ -28,6 +30,7 @@ const (
 	typedIRPointerReceiver
 	typedIRInterfaceReceiver
 	typedIRExplicitReceiver
+	typedIRConstraintReceiver
 )
 type typedIRCallableRef struct {
 	Kind typedIRCallableKind
@@ -405,7 +408,14 @@ func(q *typedIRInstanceGraph) methodRef(inst *typedIRInstance,x *ast.SelectorExp
 	} else {
 		ref.Kind=typedIRBoundMethod
 	}
+	_,constraint:=types.Unalias(sel.Recv()).(*types.TypeParam)
 	if dynamic {
+		// A promoted dynamic constraint method also needs a curried
+		// late interface projection. Do not reuse the concrete eager
+		// interface binding path when it would sample a different object.
+		if constraint&&ref.Kind==typedIRBoundMethod&&len(fields)!=0 {
+			return typedIRCallableRef{},fmt.Errorf("promoted constraint interface method value requires late dynamic projection")
+		}
 		// Preserve the actual original declaration even when the
 		// substituted receiver's anonymous interface required new Func
 		// objects. The binder will check this lineage and the concrete
@@ -416,7 +426,13 @@ func(q *typedIRInstanceGraph) methodRef(inst *typedIRInstance,x *ast.SelectorExp
 		return ref,err
 	}
 	if ref.Kind==typedIRBoundMethod {
-		if _,pointer:=types.Unalias(declaring).(*types.Pointer);pointer {
+		if constraint {
+			// The Go compiler curries the original T with the dictionary
+			// method expression. Copying T now and selecting the actual
+			// embedded/declaring receiver only on invocation matters even
+			// when the selected receiver differs solely by indirection.
+			ref.ReceiverMode=typedIRConstraintReceiver
+		} else if _,pointer:=types.Unalias(declaring).(*types.Pointer);pointer {
 			ref.ReceiverMode=typedIRPointerReceiver
 		}else{ref.ReceiverMode=typedIRCopyReceiver}
 	}

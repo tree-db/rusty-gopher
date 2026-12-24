@@ -168,6 +168,7 @@ const (
 	IRReceiverPointer
 	IRReceiverInterface
 	IRReceiverExplicit
+	IRReceiverConstraint // bound actual T value; checked declaring projection runs at invocation
 )
 
 type IRInstr struct {
@@ -181,6 +182,7 @@ type IRInstr struct {
 	Instance IRInstanceID
 	Closure IRClosureID
 	Receiver IRReceiverMode
+	DeclaringReceiver IRTypeID // only IRReceiverConstraint: actual checked declaring receiver type
 	FieldPath []int // typed selection, promoted embedding path
 	Spread, Ellipsis bool
 	BoundMask uint8 // bit 0 low, bit 1 high, bit 2 max supplied

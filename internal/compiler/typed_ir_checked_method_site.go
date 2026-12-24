@@ -57,7 +57,7 @@ func typedIRSameBoundMethodRef(a,b typedIRCallableRef) bool {
 }
 func typedIRCheckedMethodInstructionShape(i IRInstr) bool {
     return i.Op==IRMethodRef&&i.Instance!=0&&i.Symbol!=0&&i.Type!=0&&
-        i.Callee==0&&i.Closure==0&&len(i.Places)==0&&len(i.Inputs)==1&&len(i.Results)==1&&
+        i.Callee==0&&i.Closure==0&&i.DeclaringReceiver==0&&len(i.Places)==0&&len(i.Inputs)==1&&len(i.Results)==1&&
         i.Inputs[0]!=0&&i.Results[0]!=0&&i.Inputs[0]!=i.Results[0]&&
         (i.Receiver==IRReceiverCopy||i.Receiver==IRReceiverPointer)&&
         !i.Spread&&!i.Ellipsis&&i.BoundMask==0&&len(i.CompositeKeys)==0&&
@@ -224,9 +224,12 @@ func (b *typedIRInstanceBindings) prepareCheckedMethodSite(f *IRFunction,block I
 // result invalidates its recorded site rather than substituting another.
 func (b *typedIRInstanceBindings) rememberCheckedBoundMethodSite(f *IRFunction,block IRBlockID,
     index int,expression ast.Expr,ref typedIRCallableRef,result IRValueID) {
-    if b==nil||b.Program==nil||b.Graph==nil||f==nil||result==0||ref.Kind!=typedIRBoundMethod||ref.DynamicInterface {
+    if b==nil||b.Program==nil||b.Graph==nil||f==nil||result==0||ref.Kind!=typedIRBoundMethod||ref.DynamicInterface||
+        (ref.ReceiverMode!=typedIRCopyReceiver&&ref.ReceiverMode!=typedIRPointerReceiver) {
         return
     }
+    // This receipt authenticates an already projected ordinary concrete
+    // MethodVal only, not a curried constraint receiver or its invocation.
     target:=b.Graph.Instance(ref.Instance)
     if target==nil||!target.External{return}
     if b.methodSites==nil{b.methodSites=map[*IRFunction]map[IRValueID]*typedIRCheckedMethodSite{}}
