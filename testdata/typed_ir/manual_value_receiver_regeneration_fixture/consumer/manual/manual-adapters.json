@@ -1,0 +1,18 @@
+{
+  "schema": "go2rust-manual-adapters/v4",
+  "adapters": [
+    {
+      "package": "example.invalid/manualvaluereceiver",
+      "go_file": "meter.go",
+      "go_sha256": "a495b3298830584f2cc0c0d4d837fccc29fef95721393885e11de235ef4e981f",
+      "function": "Add",
+      "rust_file": "meter_add.rs",
+      "rust_sha256": "b085f48c4c0a97c0b7ea6a935af5e0c93d9738ecf3454e21971513625db2228e",
+      "args": [
+        "value"
+      ],
+      "receiver_type": "Meter",
+      "receiver_mode": "value_receiver"
+    }
+  ]
+}

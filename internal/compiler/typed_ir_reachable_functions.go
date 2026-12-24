@@ -222,9 +222,19 @@ func(b *typedIRInstanceBindings) functionShell(x *typedIRInstance,symbol IRSymbo
 	if manual!=nil{
 		if manual.file==0||int(manual.file)>=len(p.Files)||
 			f.Decl!=manual.decl||f.Body!=manual.decl.Body||f.File!=manual.file||
-			f.Package!=p.Files[manual.file].Package||f.Receiver!=0||f.Closure!=0||
+			f.Package!=p.Files[manual.file].Package||f.Closure!=0||
+			(manual.receiver==nil)!=(f.Receiver==0)||
 			f.InitOwner||len(f.Captures)!=0||len(f.CapturedCells)!=0{
 			return nil,fmt.Errorf("manual body lost its actual checked source shell")
+		}
+		if manual.receiver!=nil{
+			if int(f.Receiver)>=len(p.Symbols)||manual.signature.Recv()==nil{return nil,fmt.Errorf("missing actual manual value receiver formal")}
+			r:=p.Symbols[f.Receiver]
+			if r.ID!=f.Receiver||r.Kind!=IRSymbolVar||r.Global||r.Object!=manual.signature.Recv()||
+				r.Type==0||int(r.Type)>=len(p.Types)||p.Types[r.Type].Go==nil||
+				!types.Identical(p.Types[r.Type].Go,manual.receiver){
+				return nil,fmt.Errorf("different actual manual value receiver formal")
+			}
 		}
 		f.ManualAdapter=manual.id
 	}
