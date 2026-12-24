@@ -563,8 +563,11 @@ func runTypedIRWithMaintenanceDiagnosticsAndRustSourceMap(src,selector,out,mode,
 	if diagnosticErr!=nil{fail("typed-ir-diagnostics",diagnosticErr.Error())}
 	if diagnosticTxn!=nil{out=diagnosticTxn.out;defer diagnosticTxn.finishFailure()}
 	switch mode{case "none","fmt","check","fix":default:fail("typed-ir","expected postprocess none, fmt, check, or fix")}
-	if maintenance.Enabled&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""){
-		fail("typed-ir-manual-maintenance","maintenance requires an ordinary typed-ir command, --tests omit, --postprocess none, no external/manual capsule or append profile")
+	if maintenance.Enabled&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""){
+		fail("typed-ir-manual-maintenance","maintenance requires an ordinary typed-ir command, --tests omit, --postprocess none, no external manual or append profile")
+	}
+	if maintenance.Enabled&&maintenance.Candidate!=""&&(capsuleManifest!=""||nativeManifest!=""){
+		fail("typed-ir-manual-maintenance","fixed dependency capsule maintenance supports report/regeneration only, not candidate selection")
 	}
 	localV3Pending:=externalManifest!=""&&len(manualOptions)==1&&manualOptions[0]!=""
 	if externalManifest!=""{
