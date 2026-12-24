@@ -175,7 +175,16 @@ def main():
             "--native-init-evidence",native_manifest]
     empty=proof/"no-observer-output"
     res=wire.compile_attempt(nd,proof,"pre-emission-census",translation(empty),root,env,True)
-    observed=wire.observed_census(nd,res,manifest,empty,native.SOURCE_SHA,native.NATIVE_BINARY_SHA)
+    try:
+        observed=wire.observed_census(nd,res,manifest,empty,native.SOURCE_SHA,native.NATIVE_BINARY_SHA)
+    except ValueError:
+        # The exact structured pre-emission rejection is already retained
+        # as raw evidence by compile_attempt. Also expose it in the normal
+        # CI log; never replace it with an inferred provider or grant.
+        sys.stderr.buffer.write(res.stderr)
+        if res.stderr and not res.stderr.endswith(b"\n"):sys.stderr.buffer.write(b"\n")
+        sys.stderr.flush()
+        raise
     nd.emit_json(proof/"ACTUAL-OBSERVER-CENSUS.json",observed)
     specs=policy.bind_root_record_observers(observed,observer_scope)
     req([{k:r[k] for k in ("role","observed_packages")} for r in specs]==observed["roles"],

@@ -109,7 +109,7 @@ jobs:
             '19394906f7b068edc9353dae5173e536969157120212a497792658be324b3294' testdata/typed_ir/treedb_page_root_record_native/policy/part-14.json.chunk \
             'ccf218063e1c5830b5ff8659f578f8ab911c4019e831a987203f47610a5d290f' testdata/typed_ir/treedb_page_root_record_native/policy/part-15.json.chunk \
             '93010f77d64e737dc07c3863e9f2cadb8f351f53efeff50ccb9ca3e8901209b0' scripts/verify/restore-treedb-root-record-rust-source-custody.py \
-            'c87044dcb1627932fd1ccbf2c333341bda2d7e5ce92a528425482e623ecea47d' scripts/verify/qualify-treedb-root-record-frozen-reader.py \
+            '6b3475bae9ba6f0408b903160d2f11177d28682d946ebfe443087c6fb1fbf794' scripts/verify/qualify-treedb-root-record-frozen-reader.py \
             '168c7b8a476fea3fd2df12db03c6782c5f6e2df8ce8b7a51ef08c0f73edd2539' scripts/verify/verify-treedb-root-record-emitted-physical.py \
             '86e6a67f457b422ce0a5a89d2baa95e434c3b1ddf66a30d19089905d12e8ba6f' testdata/typed_ir/treedb_page_meta_native/cmd/page_meta_probe/page-local-adapters.json \
             '97826f7df139e465b5e4eef57d77125a03f02fe19e05ffa39e7a0343175d043d' testdata/typed_ir/treedb_page_wire_native/cmd/page_wire_probe/page_decode_header.rs \

@@ -490,6 +490,38 @@ func(f *typedIRDependencyCapsuleFinalEffects) verifyV2PreparedObserverScope()err
         (!expanded&&(len(q.fmtPieces)!=0||len(q.errorfWraps)!=0))||
         (expanded&&(len(q.fmtPieces)==0||len(q.errorfWraps)==0))||
         q.testingShort!=nil||len(q.deferredTesting)!=0{
+        // The original complete aggregate gate remains authoritative.
+        // An explicit v3 refusal names its actual failed predicates so
+        // the next source/effect review can distinguish an inactive
+        // descriptor from a real operation. No predicate grants scope.
+        if f.plan.localV3(){
+            if s==nil{return fmt.Errorf("actual prepared provider is outside the fixed capsule observer scope: stock_missing")}
+            failed:=[]string{}
+            add:=func(name string,bad bool){if bad{failed=append(failed,name)}}
+            add("stock.matches",!s.matches(p,q))
+            add("stock.bindings",s.bindings!=r.bindings)
+            add("stock.runtimeTarget_missing",s.runtimeTarget==nil)
+            add("stock.iterStartup_missing",s.iterStartup==nil)
+            add("stock.endianUsed_missing",!s.endianUsed)
+            add("stock.ioStartup_present",s.ioStartup!=nil)
+            add("stock.randUsed",s.randUsed)
+            add("program.externalManualProvider_present",p.externalManualProvider!=nil)
+            add("interface.nativeStringReader_present",q.nativeStringReader!=nil)
+            add("interface.nativeStringReaderMethods_present",len(q.nativeStringReaderMethods)!=0)
+            add("interface.nativeNumError_present",q.nativeNumError!=nil)
+            add("interface.nativeNumErrorMethods_present",len(q.nativeNumErrorMethods)!=0)
+            add("interface.fmtNestedMethods_present",len(q.fmtNestedMethods)!=0)
+            add("interface.fmtNestedRoots_present",len(q.fmtNestedRoots)!=0)
+            add("interface.deferredFmt_present",len(q.deferredFmt)!=0)
+            add("interface.fmtPieces_unexpected",!expanded&&len(q.fmtPieces)!=0)
+            add("interface.errorfWraps_unexpected",!expanded&&len(q.errorfWraps)!=0)
+            add("interface.fmtPieces_missing",expanded&&len(q.fmtPieces)==0)
+            add("interface.errorfWraps_missing",expanded&&len(q.errorfWraps)==0)
+            add("interface.testingShort_present",q.testingShort!=nil)
+            add("interface.deferredTesting_present",len(q.deferredTesting)!=0)
+            if len(failed)==0{return fmt.Errorf("actual prepared provider is outside the fixed capsule observer scope: predicate state changed during refusal")}
+            return fmt.Errorf("actual prepared provider is outside the fixed capsule observer scope: %s",strings.Join(failed,","))
+        }
         return fmt.Errorf("actual prepared provider is outside the fixed capsule observer scope")
     }
     noop:=s.noopStartup

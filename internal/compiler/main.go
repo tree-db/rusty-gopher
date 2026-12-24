@@ -899,8 +899,10 @@ func Run() (exit int) {
 			}
 		}
 	}()
+	if len(os.Args)>1&&os.Args[1]=="diagnose-rust"{return runTypedIRDiagnoseRust(os.Args[2:])}
 	if len(os.Args) < 2 || os.Args[1] != "translate" {
-		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--backend legacy|typed-ir] [--package ./relative/package | --entry-file ./relative/command.go] [--tests include|omit|unit|named-unit|unit-examples|examples|stock-external-unit] [--test-file NAME_test.go] [--example-root ExampleName] [--stock-external-root TestName] [--omit-unit-root TestName] [--omit-example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--manual-adapters MANIFEST] [--manual-maintain [--manual-previous DIR] [--manual-candidate ID]] [--diagnostics NEW_JSON [--diagnostic-scope reachable|selected]] [--external-manual-adapters MANIFEST] [--manual-dependency-capsules MANIFEST --native-init-evidence RECEIPT] [--postprocess fix|check|fmt|none]")
+		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--backend legacy|typed-ir] [--package ./relative/package | --entry-file ./relative/command.go] [--tests include|omit|unit|named-unit|unit-examples|examples|stock-external-unit] [--test-file NAME_test.go] [--example-root ExampleName] [--stock-external-root TestName] [--omit-unit-root TestName] [--omit-example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--manual-adapters MANIFEST] [--manual-maintain [--manual-previous DIR] [--manual-candidate ID]] [--diagnostics NEW_JSON [--diagnostic-scope reachable|selected]] [--rust-source-map] [--external-manual-adapters MANIFEST] [--manual-dependency-capsules MANIFEST --native-init-evidence RECEIPT] [--postprocess fix|check|fmt|none]")
+		fmt.Fprintln(os.Stderr,"       go2rust diagnose-rust --generated PROJECT --report NEW_JSON")
 		return 2
 	}
 	f := flag.NewFlagSet("translate", flag.ContinueOnError)
@@ -957,6 +959,7 @@ func Run() (exit int) {
 	manualCandidate := f.String("manual-candidate", "", "try generating one explicit maintained declaration ID in a separate new output; not promotion")
 	diagnosticReport := f.String("diagnostics", "", "on typed-ir command rejection, write a fresh isolated checked-function diagnostic JSON report")
 	diagnosticScope := f.String("diagnostic-scope", "reachable", "probe known reachable bodies or all selected ordinary checked declarations")
+	rustSourceMap := f.Bool("rust-source-map",false,"record exact final ordinary Rust body/hand/bridge ownership for downstream diagnostics")
 	externalManualAdapters := f.String("external-manual-adapters", "", "explicit typed-ir closed external source and manual callable manifest, ordinary command with --postprocess none")
 	dependencyCapsules := f.String("manual-dependency-capsules", "", "explicit fixed ordinary typed-ir selected dependency source/effect capsule manifest")
 	nativeInitEvidence := f.String("native-init-evidence", "", "actual separate native command build/process/source and linked init artifact receipt")
@@ -998,6 +1001,7 @@ func Run() (exit int) {
 			fail("typed-ir-diagnostics","diagnostics require a fresh explicit JSON path, ordinary typed-ir command, --tests omit, --postprocess none, no maintenance/external/capsule/append profile, and scope reachable or selected")
 		}
 	}
+	if *rustSourceMap&&(*backend!="typed-ir"||*tests!="omit"||*mode!="none"||*appendProfile!=""||*manualMaintain||*externalManualAdapters!=""||*dependencyCapsules!=""||*nativeInitEvidence!=""){fail("typed-ir-rust-source-map","source mapping requires an ordinary typed-ir command with --tests omit --postprocess none and no maintenance/external/capsule/append profile")}
 	if externalManualSpecified && (*backend!="typed-ir"||*externalManualAdapters==""){fail("typed-ir-external-manual", "explicit nonempty --external-manual-adapters requires typed-ir")}
 	if capsulesSpecified||nativeEvidenceSpecified{
 		if *backend!="typed-ir"||!capsulesSpecified||!nativeEvidenceSpecified||*dependencyCapsules==""||*nativeInitEvidence==""{
@@ -1008,13 +1012,13 @@ func Run() (exit int) {
 		if *tests != "omit" && *tests != "unit" { fail("typed-ir", "expected --tests omit or --tests unit for the generic backend") }
 		f.Visit(func(option *flag.Flag) {
 			switch option.Name {
-			case "source", "out", "package", "tests", "postprocess", "backend", "append-profile", "manual-adapters", "manual-maintain", "manual-previous", "manual-candidate", "diagnostics", "diagnostic-scope", "external-manual-adapters", "manual-dependency-capsules", "native-init-evidence":
+			case "source", "out", "package", "tests", "postprocess", "backend", "append-profile", "manual-adapters", "manual-maintain", "manual-previous", "manual-candidate", "diagnostics", "diagnostic-scope", "rust-source-map", "external-manual-adapters", "manual-dependency-capsules", "native-init-evidence":
 			default: fail("typed-ir", "legacy-only option --"+option.Name+" is not available on this backend")
 			}
 		})
-		return runTypedIRWithMaintenanceAndDiagnostics(*src,*selector,*out,*mode,*appendProfile,*tests,*externalManualAdapters,*dependencyCapsules,*nativeInitEvidence,
+		return runTypedIRWithMaintenanceDiagnosticsAndRustSourceMap(*src,*selector,*out,*mode,*appendProfile,*tests,*externalManualAdapters,*dependencyCapsules,*nativeInitEvidence,
 			typedIRMaintenanceOptions{Enabled:*manualMaintain,Previous:*manualPrevious,Candidate:*manualCandidate},
-			typedIRDiagnosticOptions{Path:*diagnosticReport,Scope:*diagnosticScope},*manualAdapters)
+			typedIRDiagnosticOptions{Path:*diagnosticReport,Scope:*diagnosticScope},*rustSourceMap,*manualAdapters)
 	}
 	if *backend != "legacy" { fail("backend", "expected legacy or typed-ir") }
 	if entryFile != "" {
