@@ -1,0 +1,92 @@
+name: Original TreeDB writer library cache-only source selection
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-original-writer-selection.yml'
+      - 'scripts/verify/capture-treedb-original-writer-selection.py'
+      - 'scripts/verify/restore-treedb-original-writer-selection.py'
+      - 'scripts/verify/prepare-treedb-writer-missing-module-cache.py'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: treedb-original-writer-selection
+  cancel-in-progress: false
+
+jobs:
+  writer-source-selection:
+    name: Optional / original TreeDB writer source and cache-only metadata
+    if: ${{ github.head_ref == 'generic/treedb-original-writer-selection' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Authenticate exact retained replay and single measured module preparation
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' 'd12784020f74f3c936cb538b7259c63a537ef361eff963f376fee49a199b7fa8' scripts/verify/restore-treedb-original-writer-selection.py \
+            '4eae2ee300a6934f482bae59556eaecde313648c089ebd23c6d7131eb882652b' scripts/verify/prepare-treedb-writer-missing-module-cache.py \
+            'b2a01183c04a3a612079f1866de79d98bd7e1f69293c779c08677c54f9b8fb93' scripts/verify/capture-treedb-original-writer-selection.py \
+            '9055b1fe33318a1a13c77983fb6ba42a3d21cd2f327b66350f5c8b19f436b42b' scripts/verify/capture-treedb-page-native-baseline.py \
+            'f63b574638246bd2bf1286e52b453bbb435e3d27ceb6a12f0a44fff9afe535f5' scripts/verify/capture-treedb-page-library-selection.py \
+            '4f14e94e4b396f34e5561dc83630078577770990c27020bdad26a196eb2fd8f1' scripts/verify/restore-treedb-page-retained-preseed.py \
+            '60d491608e5b058bf3bf0a696e7e2c750cbabee0a6aa5b5c4fae7d41dc83fdab' scripts/verify/prepare-treedb-page-module-cache.py | sha256sum --check --strict
+      # The original checkout happened once in #857. Reuse exact retained
+      # complete source and the prior successful fixed Go/module archive.
+      - name: Reuse actual eight-source STOP and old authenticated preseed artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          fetch_exact() {
+            local id="$1" size="$2" digest="$3" file="$4"
+            test ! -e "$file"
+            curl --fail --silent --show-error --proto '=https' --proto-redir '=https' \
+              --noproxy '*' --location --max-redirs 1 --retry 0 --max-time 180 --max-filesize "$size" \
+              --header "Authorization: Bearer $GH_TOKEN" \
+              --header 'Accept: application/vnd.github+json' \
+              --header 'X-GitHub-Api-Version: 2022-11-28' \
+              --output "$file" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$id/zip"
+            test "$(wc -c < "$file")" = "$size"
+            printf '%s  %s\n' "$digest" "$file" | sha256sum --check --strict
+          }
+          fetch_exact 17787352416 329166554 'bfc92bcf04f90637639aca717d5bbc1121219644cffecc9dd60e767fb283ffdb' "$tmp/retained-treedb-original-writer-source-stop.zip"
+          fetch_exact 17777774358 89017249 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$tmp/retained-treedb-page-native-input.zip"
+      - name: Restore source and actual eight cache, prepare exactly one further measured module, inspect writer library cache-only
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          proof="$tmp/treedb-original-writer-source-replay"
+          python3 -IB scripts/verify/restore-treedb-original-writer-selection.py \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" \
+            --source-artifact "$tmp/retained-treedb-original-writer-source-stop.zip" \
+            --preseed-artifact "$tmp/retained-treedb-page-native-input.zip" \
+            --evidence "$proof"
+          test -f "$proof/WRITER-LIBRARY-SELECTION-ONLY.json"
+      - name: Retain exact original source, prior STOPs, actual one-source acquisition and metadata
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: treedb-original-writer-source-replay-one
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/treedb-original-writer-source-replay/original-tracked-source.zip
+            ${{ runner.temp }}/treedb-original-writer-source-replay/LICENSE-TreeDB
+            ${{ runner.temp }}/treedb-original-writer-source-replay/*.json
+            ${{ runner.temp }}/treedb-original-writer-source-replay/*.stdout
+            ${{ runner.temp }}/treedb-original-writer-source-replay/*.stderr
+            ${{ runner.temp }}/treedb-original-writer-source-replay/one-source/*.json
+            ${{ runner.temp }}/treedb-original-writer-source-replay/one-source/logs/*
+            ${{ runner.temp }}/treedb-original-writer-source-replay/one-source/file-proxy/**
+            ${{ runner.temp }}/treedb-original-writer-source-replay/one-source/licenses/**
+            ${{ runner.temp }}/treedb-original-writer-source-replay/one-source/modcache/**
