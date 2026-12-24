@@ -10,6 +10,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"go/version"
 	"strings"
 )
 
@@ -19,6 +20,7 @@ type typedIRManualContractRow struct {
 	Function          string                 `json:"function"`
 	GoFile            string                 `json:"go_file"`
 	GoSHA256          string                 `json:"go_sha256"`
+	GoFileVersion     string                 `json:"go_file_version"`
 	DeclarationSHA256 string                 `json:"declaration_sha256"`
 	BodySHA256        string                 `json:"body_sha256"`
 	SignatureSHA256   string                 `json:"signature_sha256"`
@@ -259,11 +261,19 @@ func typedIRManualMaintenanceCheckedContract(p *IRProgram, pkg *Package, fileID 
 		return typedIRManualContractRow{}, err
 	}
 	file := p.Files[fileID]
+	// The same source bytes and Go signature can acquire different
+	// language semantics under a changed module or per-file version.
+	// Record the actual checked file version, never infer a fallback.
+	effective := pkg.Info.FileVersions[file.AST]
+	if !version.IsValid(effective) {
+		return typedIRManualContractRow{}, fmt.Errorf("missing actual checked maintenance file language version")
+	}
 	path := pkg.Type.Path()
 	return typedIRManualContractRow{
 		ID: "go.func/v1:" + path + "#" + origin.Name(),
 		Package: path, Function: origin.Name(), GoFile: file.Path,
-		GoSHA256: typedIRManualDigest(file.Source), DeclarationSHA256: declarationSHA, BodySHA256: bodySHA,
+		GoSHA256: typedIRManualDigest(file.Source), GoFileVersion: effective,
+		DeclarationSHA256: declarationSHA, BodySHA256: bodySHA,
 		SignatureSHA256: signatureSHA,
 		GoSignature: types.TypeString(sig, func(q *types.Package) string {
 			if q == nil {

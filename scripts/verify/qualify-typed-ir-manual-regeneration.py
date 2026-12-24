@@ -162,6 +162,8 @@ def checked_program(nd, out, raw, wanted_role, candidate, manifest_pin, compiler
                 "different actual nonpromoting compiler candidate report")
     declarations = doc["declarations"]
     require(isinstance(declarations, list)
+            and len({r["go_file_version"] for r in declarations}) == 1
+            and all(r["go_file_version"] in ("go1.26", "go1.26.0") for r in declarations)
             and [r["id"] for r in declarations] == sorted({r["id"] for r in declarations}),
             "duplicate actual maintenance declaration identity")
     found = [r for r in declarations if r["id"] == IDENTITY]
@@ -180,7 +182,7 @@ def checked_program(nd, out, raw, wanted_role, candidate, manifest_pin, compiler
             and fold["body_sha256"] == sha(original[body_start:decl_end])
             and fold["signature_sha256"] == "e3c45663d48b3692213ecd9af32ce30528eac445ad7a2e0d63512ab75ee22bca",
             "different actual checked declaration/body or canonical typed ABI hash")
-    row_keys = {"id", "package", "function", "go_file", "go_sha256", "declaration_sha256",
+    row_keys = {"id", "package", "function", "go_file", "go_sha256", "go_file_version", "declaration_sha256",
                 "body_sha256", "signature_sha256", "go_signature", "argument_modes",
                 "ownership", "counterpart"}
     if wanted_role == "manual":
@@ -242,7 +244,7 @@ def checked_program(nd, out, raw, wanted_role, candidate, manifest_pin, compiler
 
 
 def same_contract(a, b):
-    keys = ("id", "package", "function", "go_file", "go_sha256",
+    keys = ("id", "package", "function", "go_file", "go_sha256", "go_file_version",
             "declaration_sha256", "body_sha256", "signature_sha256", "go_signature", "argument_modes")
     return all(a["declaration"][k] == b["declaration"][k] for k in keys)
 

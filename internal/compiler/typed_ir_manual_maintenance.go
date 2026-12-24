@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/types"
+	"go/version"
 	"io"
 	"os"
 	"path/filepath"
@@ -86,7 +87,7 @@ func typedIRMaintenanceDecode(raw []byte) (*typedIRManualMaintenanceReport,error
 			j>0&&r.Declarations[j-1].ID>=a.ID||
 			!typedIRManualCanonicalDigest(a.SignatureSHA256)||!typedIRManualCanonicalDigest(a.DeclarationSHA256)||
 			!typedIRManualCanonicalDigest(a.BodySHA256)||!typedIRManualCanonicalDigest(a.GoSHA256)||
-			!typedIRManualRelative(a.GoFile,".go")||a.Modes==nil{
+			!typedIRManualRelative(a.GoFile,".go")||!version.IsValid(a.GoFileVersion)||a.Modes==nil{
 			return nil,fmt.Errorf("different previous explicit declaration identity")
 		}
 		switch a.Ownership{
@@ -192,6 +193,9 @@ func typedIRMaintenanceOrigin(p *IRProgram,row typedIRManualContractRow)(*types.
 	return found,nil
 }
 func typedIRMaintenanceStale(old,now typedIRManualContractRow)error{
+	if old.GoFileVersion!=now.GoFileVersion{
+		return fmt.Errorf("stale manual contract %s: effective Go file language version changed",old.ID)
+	}
 	if old.ID!=now.ID||old.SignatureSHA256!=now.SignatureSHA256{
 		return fmt.Errorf("stale manual contract %s: signature changed",old.ID)
 	}

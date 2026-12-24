@@ -88,7 +88,8 @@ report describes files changed, added and omitted from the fresh crate;
 nothing is deleted from the old one. If a previous manual declaration is no longer reached, comparison
 refuses rather than silently calling it promoted; review the retired override
 and start a new explicit baseline. A prior maintained declaration's actual
-signature or declaration/body change is a stale contract even if someone
+effective checked Go file language version, signature or declaration/body
+change is a stale contract even if someone
 re-pins the whole Go file digest. Review the new Go behavior and typed ABI,
 update the hand implementation/manifest deliberately, and start a new reviewed
 baseline when the contract itself changes. Unrelated source edits do not

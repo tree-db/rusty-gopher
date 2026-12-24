@@ -12,6 +12,11 @@ import (
 // source files. They test maintenance metadata, not translation qualification.
 func typedIRMaintenanceTestProgram(t *testing.T, path, funcFile, function, record string) (*IRProgram, *types.Func) {
 	t.Helper()
+	return typedIRMaintenanceTestProgramVersion(t, path, funcFile, function, record, "go1.26")
+}
+
+func typedIRMaintenanceTestProgramVersion(t *testing.T, path, funcFile, function, record, language string) (*IRProgram, *types.Func) {
+	t.Helper()
 	fs := token.NewFileSet()
 	names := []string{funcFile}
 	input := []string{function}
@@ -29,9 +34,9 @@ func typedIRMaintenanceTestProgram(t *testing.T, path, funcFile, function, recor
 	}
 	info := &types.Info{
 		Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{},
-		Types: map[ast.Expr]types.TypeAndValue{},
+		Types: map[ast.Expr]types.TypeAndValue{}, FileVersions: map[*ast.File]string{},
 	}
-	conf := types.Config{}
+	conf := types.Config{GoVersion: language}
 	checked, err := conf.Check(path, fs, asts, info)
 	if err != nil {
 		t.Fatal(err)
@@ -126,6 +131,35 @@ func TestTypedIRManualMaintenanceContractIdentity(t *testing.T) {
 	modes[0] = typedIRManualValueArg
 	if a.Modes[0] != typedIRManualVisibleBytesArg || active.Modes[0] != typedIRManualVisibleBytesArg {
 		t.Fatal("receipt retains a caller's mutable modes slice")
+	}
+}
+
+func TestTypedIRManualMaintenanceCheckedFileVersion(t *testing.T) {
+	const path = "example.invalid/maintenance"
+	const function = "package main\nfunc Fold(data []byte) uint32 { return uint32(len(data)) }\n"
+	modes := []typedIRManualArgMode{typedIRManualVisibleBytesArg}
+	first, firstFn := typedIRMaintenanceTestProgramVersion(t, path, "one.go", function, "", "go1.21")
+	second, secondFn := typedIRMaintenanceTestProgramVersion(t, path, "one.go", function, "", "go1.22")
+	a, err := typedIRManualMaintenanceContractForOrigin(first, firstFn, modes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := typedIRManualMaintenanceContractForOrigin(second, secondFn, modes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstInfo := first.Packages[1].Source.Info
+	secondInfo := second.Packages[1].Source.Info
+	if a.GoFileVersion != firstInfo.FileVersions[first.Files[1].AST] ||
+		b.GoFileVersion != secondInfo.FileVersions[second.Files[1].AST] ||
+		a.GoFileVersion == b.GoFileVersion || a.ID != b.ID ||
+		a.GoSHA256 != b.GoSHA256 || a.SignatureSHA256 != b.SignatureSHA256 ||
+		a.DeclarationSHA256 != b.DeclarationSHA256 || a.BodySHA256 != b.BodySHA256 {
+		t.Fatalf("actual checked language version conflated with declaration or ABI: %+v / %+v", a, b)
+	}
+	delete(firstInfo.FileVersions, first.Files[1].AST)
+	if _, err := typedIRManualMaintenanceContractForOrigin(first, firstFn, modes); err == nil {
+		t.Fatal("admitted missing actual checked file language version")
 	}
 }
 
