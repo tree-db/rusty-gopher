@@ -59,8 +59,13 @@ type and checked declared method set; only demanded concrete method
 bodies become adapters. The stock adapter registry owns a limited canonical `fmt`, `errors` and
 `io` surface. Ordinary scalar Print/Println and constant validated
 Printf/Sprintf directives use raw Go bytes and the shared float formatter.
-Dynamic formats, arbitrary Formatter/aggregate values and retained
-Printf count/error results are still explicit limitations. An implicit
+Ordinary default formatting and unadorned `%v`/`%+v` also cover checked
+records, arrays, slices and maps with recursively supported static data.
+Maps use the actual typed scalar-key ordering for formatting, independently
+of Go range order. Dynamic aggregate children, recursively referenced data,
+unsupported key ordering and nested user formatting methods still refuse.
+Dynamic formats, arbitrary Formatter methods and retained Printf count/error
+results are still explicit limitations. An implicit
 Error or String method must be a proved total direct callback: a checked
 constant string return or the exact underlying-string receiver conversion
 with actual receiver custody. Promoted methods and callbacks that would
@@ -68,9 +73,12 @@ require Go fmt's panic recovery remain unsupported. A direct ordinary
 concrete call can now contribute its checked normal interface-result family
 by actual result ordinal and sampled formal inputs. Only proved private
 nonescaping symbol flow, ordinary boxes and the existing admitted native
-error families participate. Aggregate, collection, addressed/captured,
-unknown indirect, and unmodeled result/effect sources still refuse at the
-formatter boundary rather than guess a dynamic family. An external import
+error families participate. Bounded private local record-field flow also
+tracks actual checked field ordinal paths, record snapshots and proved
+local address aliases, with conservative joins. Escaping or captured storage,
+collection element flow, unknown indirect results, pointer parameters or
+returns and unmodeled result/effect sources still refuse at the formatter
+boundary rather than guess a dynamic family. An external import
 without an actual covered provider still refuses; no arbitrary standard
 library initialization is omitted. The limited canonical stock providers
 also cover certified binary endian value methods and the selected

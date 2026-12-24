@@ -241,7 +241,11 @@ func TestNativeFmtDomainUsesActualPackedTypedValues(t *testing.T){
     q,f,call=build(types.Typ[types.Float64],false,false)
     if err:=q.proveNativeFmtDomain(f,call,plan);err!=nil{t.Fatal("typed float now has exact reusable scalar formatter",err)}
     q,f,call=build(types.NewStruct(nil,nil),false,false)
-    if err:=q.proveNativeFmtDomain(f,call,plan);err==nil{t.Fatal("unimplemented dynamic aggregate formatter was emitted")}
+    if err:=q.proveNativeFmtDomain(f,call,plan);err!=nil{t.Fatal("ordinary static empty record formatter refused",err)}
+    q,f,call=build(types.NewPointer(types.Typ[types.Int]),false,false)
+    if err:=q.proveNativeFmtDomain(f,call,plan);err==nil{t.Fatal("unimplemented dynamic pointer formatter was emitted")}
+    q,f,call=build(types.NewSlice(types.Universe.Lookup("any").Type()),false,false)
+    if err:=q.proveNativeFmtDomain(f,call,plan);err==nil{t.Fatal("unimplemented dynamic interface child formatter was emitted")}
     q,f,call=build(types.Typ[types.Int],true,false)
     if err:=q.proveNativeFmtDomain(f,call,plan);err==nil{t.Fatal("captured mutable dynamic local admitted without actual flow proof")}
     q,f,call=build(types.Typ[types.Int],false,true)

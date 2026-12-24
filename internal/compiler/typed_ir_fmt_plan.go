@@ -188,9 +188,12 @@ func (d *typedIRFmtDomain) nativeErrorFmt()error{
     return nil
 }
 func (d *typedIRFmtDomain) concreteFormatted(t types.Type,origin IRValueID)error{
-    return d.concreteFormattedWithNonNil(t,d.pointerNonNil(origin,map[IRValueID]bool{}))
+    return d.concreteFormattedWithPointerOrigin(t,origin,false)
 }
 func (d *typedIRFmtDomain) concreteFormattedWithNonNil(t types.Type,nonNil bool)error{
+    return d.concreteFormattedWithPointerOrigin(t,0,nonNil)
+}
+func (d *typedIRFmtDomain) concreteFormattedWithPointerOrigin(t types.Type,origin IRValueID,nonNil bool)error{
     actual,err:=d.q.concrete(t);if err!=nil{return err}
     if d.spec!=nil&&d.spec.verb=='T'{
         if _,ok:=typedIRFmtTypeSpelling(actual.Go);ok{return nil}
@@ -211,7 +214,8 @@ func (d *typedIRFmtDomain) concreteFormattedWithNonNil(t types.Type,nonNil bool)
     }
     if d.methodTextFmt()&&(methods[d.plan.errorMethod]||methods[d.plan.stringer]){
         // Preserve the same current generic Go fmt nil-pointer receiver boundary.
-        if _,pointer:=actual.Go.Underlying().(*types.Pointer);pointer&&!nonNil{
+        if _,pointer:=actual.Go.Underlying().(*types.Pointer);pointer&&!nonNil&&
+            (origin==0||!d.pointerNonNil(origin,map[IRValueID]bool{})){
             return fmt.Errorf("typed-ir native fmt possibly nil dynamic pointer method receiver %s is not yet proved",actual.Go)
         }
         return d.proveFormatterCallback(actual)
@@ -229,5 +233,6 @@ func (d *typedIRFmtDomain) concreteFormattedWithNonNil(t types.Type,nonNil bool)
             if strings.ContainsRune("vfFeEgG",rune(verb)){return nil}
         }
     }
+    if typedIRFmtOrdinaryAggregateSpec(d.spec)&&typedIRFmtOrdinaryAggregateSupported(actual.Go){return nil}
     return fmt.Errorf("typed-ir native fmt directive for dynamic %s is not yet implemented",t)
 }
