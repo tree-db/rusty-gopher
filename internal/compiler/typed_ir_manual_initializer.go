@@ -49,8 +49,16 @@ func typedIRManualInitializerLocalUses(pkg *Package, literal *ast.FuncLit) bool 
     if pkg==nil || pkg.Info==nil || literal==nil || literal.Body==nil {return false}
     defined:=map[types.Object]bool{}
     ast.Inspect(literal.Body,func(n ast.Node)bool{
-        if id,ok:=n.(*ast.Ident);ok{
-            if o:=pkg.Info.Defs[id];o!=nil{defined[o]=true}
+        switch x:=n.(type){
+        case *ast.Ident:
+            if o:=pkg.Info.Defs[x];o!=nil{defined[o]=true}
+        case *ast.CaseClause:
+            // A checked type-switch declaration has one implicit
+            // variable in each actual case scope, not an Ident Def.
+            v,_:=pkg.Info.Implicits[x].(*types.Var)
+            scope:=pkg.Info.Scopes[x]
+            if v!=nil&&v.Pkg()==pkg.Type&&!v.IsField()&&scope!=nil&&
+                v.Parent()==scope&&scope.Lookup(v.Name())==v{defined[v]=true}
         }
         return true
     })

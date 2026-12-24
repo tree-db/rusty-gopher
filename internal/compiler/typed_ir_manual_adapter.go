@@ -114,15 +114,41 @@ func typedIRManualDecode(raw []byte) (typedIRManualManifest, error) {
 	check := json.NewDecoder(bytes.NewReader(raw))
 	if err := typedIRManualJSONValue(check); err != nil { return m, err }
 	if _, err := check.Token(); err != io.EOF { return m, fmt.Errorf("trailing manual adapter JSON") }
+	// encoding/json matches struct fields case-insensitively, including
+	// Unicode case-fold equivalents. Check the exact supported spellings
+	// in the raw object and each kind of entry before decoding the struct.
+	var fields map[string]json.RawMessage
+	if err:=json.Unmarshal(raw,&fields);err!=nil{return m,err}
+	for key,data:=range fields{
+		switch key{
+		case "schema":
+		case "adapters","initializers":
+			var entries []map[string]json.RawMessage
+			if err:=json.Unmarshal(data,&entries);err!=nil{return m,err}
+			for _,entry:=range entries{
+				for field:=range entry{
+					switch field{
+					case "package","go_file","go_sha256","rust_file","rust_sha256":
+					case "function","args":
+						if key!="adapters"{return m,fmt.Errorf("invalid manual adapter field spelling")}
+					case "variable":
+						if key!="initializers"{return m,fmt.Errorf("invalid manual adapter field spelling")}
+					default:
+						return m,fmt.Errorf("invalid manual adapter field spelling")
+					}
+				}
+			}
+		default:
+			return m,fmt.Errorf("invalid manual adapter field spelling")
+		}
+	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&m); err != nil { return m, err }
 	// Keep the original v1 schema strict: initializers were not an
 	// allowed key, even if the proposed value is null or empty.
 	if m.Schema == "go2rust-manual-adapters/v1" {
-		var fields map[string]json.RawMessage
-		if err:=json.Unmarshal(raw,&fields);err!=nil{return m,err}
-		if _,exists:=fields["initializers"];exists||len(m.Adapters)==0{
+		if _,exists:=fields["initializers"];exists||len(m.Initializers)!=0||len(m.Adapters)==0{
 			return m,fmt.Errorf("expected explicit nonempty go2rust-manual-adapters/v1 manifest")
 		}
 	} else if m.Schema!="go2rust-manual-adapters/v2"||len(m.Initializers)==0{
