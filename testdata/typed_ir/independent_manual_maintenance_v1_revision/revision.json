@@ -1,0 +1,21 @@
+{
+  "schema": "rusty-gopher-independent-v1-explicit-hand-edit-revision/v1",
+  "historical_frozen_packet_sha256": "00ce7c43cc36fe616002efa7cc26deb04c45bdb31d66f381c36beea3504d2826",
+  "historical_failed_proof_sha256": "a0ff6ca0afb1367dc67cd3189c844dbbaf4f4d40768e43e920972add147df0c5",
+  "historical_artifact": {
+    "id": 17793278466,
+    "bytes": 37000987,
+    "sha256": "b2e003fb02fe5dc439c55b9e95c45930d5182cc2ed6fcd6ad118a4f66c1186c3",
+    "members": 707
+  },
+  "case_index": 1,
+  "hand_path": "owned/bridge.rs",
+  "manifest_path": "owned/manual-adapters.json",
+  "original_hand_sha256": "01bb4429f7577814e3b55e7c9dce4397f10e6e7342b76a03d8d0526e92d50c23",
+  "revised_hand_sha256": "df10f20199e6c7e778bed788589295f354a426a92f9b0fb72951821f29c1b2b7",
+  "original_manifest_sha256": "4712b186f925ff26aa99cd5f629e58503c951014dba44117586a494c6d48646a",
+  "revised_manifest_sha256": "7546f6f0aab0a2bc526b3ad0d218ca97f40f941dbb65f95fd927590ed57db523",
+  "revised_hand_source": "use super::{Arg0, Arg1, Result0};\n\npub(super) fn invoke(xs: Arg0<'_>, salt: Arg1) -> Result0 {\n    let mut acc = u32::from(salt);\n    let mut i = 0i64;\n    while i < xs.len() {\n        let x = u32::from(xs.get(i));\n        if x % 2 == 0 {\n            acc = acc.wrapping_add(x).wrapping_add(i as u32);\n        } else {\n            acc = acc.wrapping_add(x.wrapping_mul(2));\n        }\n        i += 1;\n    }\n    acc\n}\n",
+  "revised_manifest_source": "{\n  \"schema\": \"go2rust-manual-adapters/v1\",\n  \"adapters\": [\n    {\n      \"package\": \"example.invalid/independent/ridgestamps\",\n      \"go_file\": \"tally.go\",\n      \"go_sha256\": \"afb88a3701d69acf52060827798ef53a010e05e95a81c4458b870f8868a44a6c\",\n      \"function\": \"Tally\",\n      \"rust_file\": \"bridge.rs\",\n      \"rust_sha256\": \"df10f20199e6c7e778bed788589295f354a426a92f9b0fb72951821f29c1b2b7\",\n      \"args\": [\n        \"readonly_visible_bytes\",\n        \"value\"\n      ]\n    }\n  ]\n}\n",
+  "reason": "Original frozen case-2 handwritten edit failed actual Rust compilation because the explicitly declared usize loop index did not satisfy the actual readonly byte ABI's signed i64 length/index. New ordinary hand revision explicitly selects i64 and re-pins only that source. Original Go, prior active generated output, and historical test failure stay unchanged. No native replay or compiler change."
+}

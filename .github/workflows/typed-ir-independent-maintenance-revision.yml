@@ -1,0 +1,108 @@
+name: Explicit revised independent manual hand implementation
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-independent-maintenance-revision.yml'
+      - 'scripts/verify/qualify-typed-ir-independent-maintenance-revision.py'
+      - 'testdata/typed_ir/independent_manual_maintenance_v1_revision/revision.json'
+
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: typed-ir-independent-maintenance-revision-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  revision:
+    name: Optional / explicit corrected independent hand revision
+    if: ${{ github.head_ref == 'generic/typed-ir-independent-manual-maintenance-revision' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Authenticate exact hand revision and proof tooling
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' 'dc258edc144d0959d18dfbb199b1c33ebd402a4da6ae9ac88e5c3667fac0884a' scripts/verify/qualify-typed-ir-independent-maintenance-revision.py \
+            'c883db8b3345304041f4a19c68bd8482887ad88db8d330727556e32797580871' testdata/typed_ir/independent_manual_maintenance_v1_revision/revision.json \
+            '9055b1fe33318a1a13c77983fb6ba42a3d21cd2f327b66350f5c8b19f436b42b' scripts/verify/capture-treedb-page-native-baseline.py \
+            'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
+            '5c29dd5e44b2e467990aee54d5a1661ac40d77f0a5d22eea0647a57a1fd071bf' scripts/verify/verify-typed-ir-manual.py \
+            'c7b2cac4c90036f6fa4ea9e747549f2cec683d10e52f57ed27acffa7715dca21' scripts/verify/qualify-typed-ir-manual-regeneration.py | sha256sum --strict --check
+      - name: Reuse exact old independent proof, compiler and native Go oracle
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          file="$tmp/retained-independent-v1-original-failed-pair.zip"
+          test ! -e "$file"
+          curl --fail --silent --show-error --proto '=https' --proto-redir '=https' \
+            --noproxy '*' --location --max-redirs 1 --retry 0 --max-time 180 --max-filesize 37000987 \
+            --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/vnd.github+json' \
+            --header 'X-GitHub-Api-Version: 2022-11-28' --output "$file" \
+            "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17793278466/zip"
+          test "$(wc -c < "$file")" = "37000987"
+          printf '%s  %s\n' 'b2e003fb02fe5dc439c55b9e95c45930d5182cc2ed6fcd6ad118a4f66c1186c3' "$file" | sha256sum --check --strict
+      - name: Qualify explicit new hand revision and candidate before promotion, no native replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          proof="$tmp/independent-v1-revision-proof"
+          python3 -IB scripts/verify/qualify-typed-ir-independent-maintenance-revision.py \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" \
+            --artifact "$tmp/retained-independent-v1-original-failed-pair.zip" \
+            --revision "$(realpath testdata/typed_ir/independent_manual_maintenance_v1_revision/revision.json)" --out "$proof"
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+      - name: Retain unchanged historical failed independent proof
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: independent-v1-original-failed-pair-proof-retained
+          retention-days: 14
+          if-no-files-found: warn
+          compression-level: 0
+          path: ${{ runner.temp }}/retained-independent-v1-original-failed-pair.zip
+      - name: Retain explicit revision, actual previous compiler/ownership and Rust parity proof
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: independent-v1-explicit-hand-revision-proof
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/independent-v1-revision-proof/*.json
+            ${{ runner.temp }}/independent-v1-revision-proof/*.stdout
+            ${{ runner.temp }}/independent-v1-revision-proof/*.stderr
+            ${{ runner.temp }}/independent-v1-revision-proof/*.d
+            ${{ runner.temp }}/independent-v1-revision-proof/*.rs
+            ${{ runner.temp }}/independent-v1-revision-proof/original-locked-compiler
+            ${{ runner.temp }}/independent-v1-revision-proof/prior-active-generated/**
+            ${{ runner.temp }}/independent-v1-revision-proof/retained-native-oracle/**
+            ${{ runner.temp }}/independent-v1-revision-proof/generated-*/**
+            ${{ runner.temp }}/independent-v1-revision-proof/target-*/debug/go2rust-output
+            ${{ runner.temp }}/independent-v1-revision-proof/target-*/release/go2rust-output
+            ${{ runner.temp }}/independent-v1-revision-proof/detached-consumer/**
