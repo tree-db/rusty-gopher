@@ -1,0 +1,247 @@
+package compiler
+
+import (
+	"bytes"
+	"fmt"
+	"go/ast"
+	"go/types"
+)
+
+// Diagnostic results are not an emission or admission receipt. Only a
+// completely locally lowered and verified declaration gets its actual
+// scratch bindings and frames; a failed scratch exposes no partial IR.
+type typedIRBodyDiagnosticResult struct {
+	stage string
+	failure error
+	span IRSpan
+	frameSpan IRSpan
+	function *IRFunction
+	frames []*IRFunction
+	bindings *typedIRInstanceBindings
+}
+
+type typedIRBodyDiagnosticScratch struct {
+	p *IRProgram
+	b *typedIRInstanceBindings
+	used bool
+}
+
+// Rebuild the ordinary checked source registry and its actual demand
+// graph. The existing Compiler supplies read-only checked source and
+// the original parser/Go object identities. Never copy a live IR table,
+// binding map, generic substitution memo, or partially lowered shell.
+// A scratch is single-use, including on success, and never emitted.
+func typedIRNewBodyDiagnosticScratch(checked *IRProgram,roots []typedIRRoot)(*typedIRBodyDiagnosticScratch,error){
+	if checked==nil||checked.Compiler==nil||len(checked.Files)<2||len(checked.Packages)<2||
+		checked.Entry==0||int(checked.Entry)>=len(checked.Symbols)||
+		len(checked.TestRoots)!=0||checked.TestingPackage!=nil||checked.TestingType!=nil||
+		checked.externalPlan!=nil||checked.externalValueStartup!=nil||checked.externalManualProvider!=nil||
+		checked.dependencyCapsuleInput!=nil||checked.dependencyCapsuleProgram!=nil||
+		checked.manualUnsafeRegions!=nil||checked.Compiler.heapProfileName!=""||
+		(checked.IntBits!=32&&checked.IntBits!=64)||checked.GoSizes==nil{
+		return nil,fmt.Errorf("body diagnostics require an ordinary checked command without external/capsule, test, heap, or omission authority")
+	}
+	entry,_:=checked.Symbols[checked.Entry].Object.(*types.Func)
+	if entry==nil||entry.Origin()!=entry||entry.Pkg()==nil{
+		return nil,fmt.Errorf("body diagnostics lack the actual checked entry")
+	}
+	if checked.manualPlan!=nil{
+		spec,err:=typedIRManualDecode(checked.manualPlan.manifest)
+		if err!=nil{return nil,err}
+		if spec.Schema!="go2rust-manual-adapters/v1"||len(spec.Initializers)!=0||len(spec.Omissions)!=0||
+			len(checked.manualInitializers)!=0||len(checked.manualInitializerOwners)!=0{
+			return nil,fmt.Errorf("body diagnostics support only the existing explicit local v1 body manifest")
+		}
+		if err=checked.recheckManualInput();err!=nil{return nil,err}
+	}else if checked.manualManifestPath!=""||len(checked.manualBodies)!=0||len(checked.manualInitializers)!=0||
+		len(checked.manualInitializerOwners)!=0{
+		return nil,fmt.Errorf("different actual diagnostic manual state")
+	}
+	captured:=make(map[*ast.File][]byte,len(checked.Files)-1)
+	for _,file:=range checked.Files[1:]{
+		if file.AST==nil||file.Source==nil||file.ID==0||checked.fileIDs[file.AST]!=file.ID||
+			captured[file.AST]!=nil{
+			return nil,fmt.Errorf("missing exact checked diagnostic parser source")
+		}
+		captured[file.AST]=file.Source
+	}
+	for _,root:=range roots{
+		fn:=root.Func
+		if fn==nil||fn.Origin()!=fn||fn.Pkg()==nil||checked.packageIDs[fn.Pkg()]==0||len(root.TypeArgs)!=0{
+			return nil,fmt.Errorf("diagnostic root is not an actual ordinary local declaration")
+		}
+		sig,_:=fn.Type().(*types.Signature)
+		if sig==nil||sig.Recv()!=nil||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0||
+			fn.Parent()!=fn.Pkg().Scope()||fn.Pkg().Scope().Lookup(fn.Name())!=fn{
+			return nil,fmt.Errorf("diagnostic root currently requires an ordinary receiverless nongeneric declaration")
+		}
+		// An expanded normal demand graph can prove another actual
+		// receiverless declaration reached through a separately checked
+		// method body. Re-root only this exact original declaration in
+		// the fresh graph; never import mutable dynamic binding state.
+		owner:=checked.SourcePackage(checked.packageIDs[fn.Pkg()])
+		if owner==nil||owner.Type!=fn.Pkg()||owner.Info==nil{
+			return nil,fmt.Errorf("different actual checked diagnostic root package")
+		}
+		count:=0
+		for _,file:=range checked.Files[1:]{
+			if file.Package!=checked.packageIDs[fn.Pkg()]{continue}
+			for _,node:=range file.AST.Decls{
+				decl,ok:=node.(*ast.FuncDecl)
+				if !ok||owner.Info.Defs[decl.Name]!=fn{continue}
+				row,err:=typedIRDiagnosticDeclarationFor(checked,file.ID,decl)
+				if err!=nil||row.origin!=fn||row.decl!=decl||!row.ProbeEligible{
+					return nil,fmt.Errorf("different actual checked diagnostic root declaration")
+				}
+				count++
+			}
+		}
+		if count!=1{return nil,fmt.Errorf("missing exact checked diagnostic root declaration")}
+	}
+	p,err:=newTypedIRProgram(checked.Compiler,captured)
+	if err!=nil{return nil,err}
+	if p.Entry==0||int(p.Entry)>=len(p.Symbols)||p.Symbols[p.Entry].Object!=entry||
+		len(p.Packages)!=len(checked.Packages)||len(p.Files)!=len(checked.Files){
+		return nil,fmt.Errorf("different fresh checked diagnostic source registry")
+	}
+	for i:=1;i<len(p.Packages);i++{
+		if p.Packages[i].Source!=checked.Packages[i].Source||p.Packages[i].Path!=checked.Packages[i].Path{
+			return nil,fmt.Errorf("different fresh diagnostic package identity")
+		}
+	}
+	for i:=1;i<len(p.Files);i++{
+		x,y:=p.Files[i],checked.Files[i]
+		if x.AST!=y.AST||x.ID!=y.ID||x.Package!=y.Package||x.Path!=y.Path||x.Physical!=y.Physical||
+			!bytes.Equal(x.Source,y.Source){
+			return nil,fmt.Errorf("different fresh diagnostic physical source")
+		}
+	}
+	p.IntBits,p.GoSizes=checked.IntBits,checked.GoSizes
+	p.StockPaths=make(map[string]bool,len(checked.StockPaths))
+	for path,value:=range checked.StockPaths{p.StockPaths[path]=value}
+	// The loader's authenticated stock source metadata is an input,
+	// not mutable provider/operation state. No provider is prepared here.
+	p.StockProfile=checked.StockProfile
+	if checked.manualPlan!=nil{
+		if err=prepareTypedIRManualInput(p,checked.manualManifestPath);err!=nil{return nil,err}
+		if p.manualPlan==nil||p.manualPlan.program!=p||p.manualManifestPath!=checked.manualManifestPath||
+			!bytes.Equal(p.manualPlan.manifest,checked.manualPlan.manifest){
+			return nil,fmt.Errorf("different fresh diagnostic explicit manual input")
+		}
+	}
+	b,err:=prepareTypedIRReachableFunctions(p,roots...)
+	if err!=nil{return nil,err}
+	return &typedIRBodyDiagnosticScratch{p:p,b:b},nil
+}
+
+type typedIRDiagnosticFrame struct {
+	fn *IRFunction
+	span IRSpan
+}
+
+func typedIRDiagnosticPristine(f *IRFunction)bool{
+	return f!=nil&&f.Entry!=0&&int(f.Entry)<len(f.Blocks)&&len(f.Blocks)==2&&
+		len(f.Values)==1&&len(f.Places)==1&&f.Blocks[f.Entry].Term.Kind==IRTermInvalid&&
+		len(f.Blocks[f.Entry].Instrs)==0
+}
+
+// The first profile probes a reached ordinary receiverless nongeneric
+// original body and its own actual lexical closure/range frames. A
+// caller may request the exact checked declaration as an additional
+// root in a fresh scratch; this is not a claim it was reached normally.
+// A nested source failure belongs to that original declaration.
+func(s *typedIRBodyDiagnosticScratch) probe(origin *types.Func)(result typedIRBodyDiagnosticResult,err error){
+	if s==nil||s.used||s.p==nil||s.b==nil||s.b.Program!=s.p||s.b.Graph==nil{
+		return result,fmt.Errorf("body diagnostic scratch is missing or already used")
+	}
+	s.used=true
+	p,b:=s.p,s.b
+	// Only a successful result may retain the scratch graph. The
+	// scratch itself cannot expose or reuse a partly lowered probe.
+	s.p,s.b=nil,nil
+	if origin==nil||origin.Origin()!=origin||origin.Pkg()==nil||p.packageIDs[origin.Pkg()]==0{
+		return result,fmt.Errorf("body diagnostic origin is not an actual local declaration")
+	}
+	sig,_:=origin.Type().(*types.Signature)
+	if sig==nil||sig.Recv()!=nil||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0{
+		return result,fmt.Errorf("body diagnostic requires an ordinary receiverless nongeneric declaration")
+	}
+	id,ok:=b.Graph.concreteOrigin(origin,nil)
+	if !ok{return result,fmt.Errorf("body diagnostic declaration is not in the fresh concrete graph")}
+	inst:=b.Graph.Instance(id)
+	root:=p.Function(b.functions[id])
+	if inst==nil||inst.Origin!=origin||inst.External||inst.InitOwner||inst.Manual!=nil||
+		len(inst.Args)!=0||inst.Decl==nil||inst.Decl.Body==nil||inst.Signature==nil||inst.Package==nil||inst.Package.Info==nil||
+		inst.Package.Type!=origin.Pkg()||root==nil||root.Instance!=id||root.Closure!=0||
+		root.Decl!=inst.Decl||root.Body!=inst.Decl.Body||root.InitOwner||root.Receiver!=0||
+		root.ManualAdapter!=0||root.Symbol==0||int(root.Symbol)>=len(p.Symbols)||
+		p.Symbols[root.Symbol].Object!=origin||!types.Identical(inst.Signature,sig)||
+		inst.Package.Info.Defs[root.Decl.Name]!=origin{
+		return result,fmt.Errorf("body diagnostic lacks the exact unowned original concrete body")
+	}
+	var frames []typedIRDiagnosticFrame
+	for _,f:=range p.Functions{
+		if f==nil{return result,fmt.Errorf("missing fresh diagnostic function shell")}
+		if f.Instance!=id{continue}
+		if !typedIRDiagnosticPristine(f)||p.Function(f.Symbol)!=f||f.Package!=root.Package||
+			f.InitOwner||f.ManualAdapter!=0{
+			return result,fmt.Errorf("body diagnostic frame is not an actual pristine ordinary shell")
+		}
+		var node ast.Node
+		if f==root{
+			node=root.Decl
+		}else{
+			c:=b.Graph.Closure(f.Closure)
+			if f.Closure==0||f.Decl!=nil||c==nil||c.Instance!=id||c.Package!=inst.Package||
+				(c.Literal==nil)==(c.Range==nil){
+				return result,fmt.Errorf("different fresh diagnostic lexical frame")
+			}
+			if c.Literal!=nil{
+				node=c.Literal
+				if f.Body!=c.Literal.Body{return result,fmt.Errorf("different fresh diagnostic literal body")}
+			}else{
+				node=c.Range
+				if f.Body!=c.Range.Body{return result,fmt.Errorf("different fresh diagnostic range body")}
+			}
+		}
+		span:=p.SpanNode(node)
+		if span.File==0||span.File!=f.File||int(span.File)>=len(p.Files)||
+			span.Start<0||span.End<=span.Start||span.End>len(p.Files[span.File].Source){
+			return result,fmt.Errorf("different fresh diagnostic frame source span")
+		}
+		frames=append(frames,typedIRDiagnosticFrame{fn:f,span:span})
+	}
+	if len(frames)==0||frames[0].fn!=root{
+		return result,fmt.Errorf("missing exact original diagnostic frame order")
+	}
+	// Only the existing typed source failure is recoverable here. A
+	// backend invariant panic is not reclassified as an unsupported
+	// user function. Never continue mutating this scratch after a fault.
+	var active typedIRDiagnosticFrame
+	lowering:=false
+	defer func(){
+		if x:=recover();x!=nil{
+			if failure,ok:=x.(irLowerFailure);ok&&lowering{
+				result=typedIRBodyDiagnosticResult{stage:"lower",failure:failure,
+					span:failure.span,frameSpan:active.span}
+				err=nil
+			}else{panic(x)}
+		}
+	}()
+	for _,frame:=range frames{
+		active=frame
+		lowering=true
+		if err:=lowerIRFunction(p,b,frame.fn);err!=nil{return result,err}
+		lowering=false
+		if err:=verifyTypedIRFunction(p,frame.fn);err!=nil{
+			if failure,ok:=err.(*irRustError);ok{
+				return typedIRBodyDiagnosticResult{stage:"verify",failure:failure,
+					span:failure.span,frameSpan:frame.span},nil
+			}
+			return result,err
+		}
+	}
+	verified:=make([]*IRFunction,0,len(frames))
+	for _,frame:=range frames{verified=append(verified,frame.fn)}
+	return typedIRBodyDiagnosticResult{stage:"local_ir_checked",frameSpan:frames[0].span,function:root,frames:verified,bindings:b},nil
+}

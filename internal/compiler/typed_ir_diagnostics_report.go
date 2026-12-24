@@ -1,0 +1,366 @@
+package compiler
+
+// Opt-in failure inventory. The ordinary translation still executes once
+// and owns its original error. Each additional local body probe uses a
+// disposable checked graph; no partial program is verified or published.
+import (
+    "encoding/json"
+    "fmt"
+    "go/types"
+    "os"
+    "path/filepath"
+    "sort"
+)
+
+type typedIRDiagnosticOptions struct { Path, Scope string }
+
+type typedIRDiagnosticFailure struct {
+    Stage string `json:"stage"`
+    Reject
+    Span IRSpan `json:"span"`
+    FrameSpan IRSpan `json:"frame_span"`
+}
+type typedIRDiagnosticFunctionRow struct {
+    typedIRDiagnosticDeclaration
+    Reachability string `json:"reachability"`
+    Status string `json:"status"`
+    Reason string `json:"reason,omitempty"`
+    Failure *typedIRDiagnosticFailure `json:"failure,omitempty"`
+    Dependencies *typedIRDiagnosticDependencies `json:"dependencies,omitempty"`
+    BlockedPaths []typedIRDiagnosticBlockedPath `json:"blocked_paths,omitempty"`
+}
+type typedIRDiagnosticOverrideCandidate struct {
+    ID string `json:"id"`
+    Package string `json:"package"`
+    GoFile string `json:"go_file"`
+    GoSHA256 string `json:"go_sha256"`
+    Function string `json:"function"`
+    Args []typedIRManualArgMode `json:"args"`
+    SignatureSHA256 string `json:"signature_sha256"`
+    GoFileVersion string `json:"go_file_version"`
+    BodySHA256 string `json:"body_sha256"`
+}
+type typedIRDiagnosticReport struct {
+    Schema string `json:"schema"`
+    Status string `json:"status"`
+    Scope string `json:"scope"`
+    Stage string `json:"stage"`
+    NormalFailure Reject `json:"normal_failure"`
+    GlobalFailure *Reject `json:"global_failure,omitempty"`
+    GraphState string `json:"graph_state"`
+    Functions []typedIRDiagnosticFunctionRow `json:"functions"`
+    OverrideCandidates []typedIRDiagnosticOverrideCandidate `json:"override_candidates"`
+    Limits []string `json:"limits"`
+    Summary map[string]int `json:"summary"`
+}
+type typedIRDiagnosticTxn struct {
+    opts typedIRDiagnosticOptions
+    root, sourceArg, out string
+    stage string
+    program *IRProgram
+    modules typedIRMaintenanceModuleSnapshot
+    moduleErr error
+    manualReady bool
+    graphBound, graphCurrent, inventoryComplete bool
+    instances map[string][]typedIRDiagnosticInstance
+    directManualCandidates map[*types.Func]bool
+    graphLimits []string
+}
+
+// Project an absent source through its nearest existing, resolvable
+// ancestor, without creating anything. A dangling or otherwise
+// unresolvable symlink remains a safety refusal. The original loader,
+// not this path projection, decides whether Go source exists.
+func typedIRDiagnosticSourceProjection(abs string)(string,error){
+    actual,err:=filepath.EvalSymlinks(abs)
+    if err==nil{return actual,nil}
+    if !os.IsNotExist(err){return "",err}
+    current:=abs
+    missing:=[]string{}
+    for{
+        _,e:=os.Lstat(current)
+        if e==nil{
+            anchor,e:=filepath.EvalSymlinks(current)
+            if e!=nil{return "",e}
+            info,e:=os.Stat(anchor)
+            if e!=nil||!info.IsDir(){return "",fmt.Errorf("missing source has no resolvable directory ancestor")}
+            for j:=len(missing)-1;j>=0;j--{anchor=filepath.Join(anchor,missing[j])}
+            return anchor,nil
+        }
+        if !os.IsNotExist(e){return "",e}
+        parent:=filepath.Dir(current)
+        if parent==current{return "",err}
+        missing=append(missing,filepath.Base(current));current=parent
+    }
+}
+
+func(t *typedIRDiagnosticTxn) ensureOutput()error{
+    if t==nil{return nil}
+    parent:=filepath.Dir(t.out)
+    actual,err:=filepath.EvalSymlinks(parent)
+    if err!=nil||actual!=parent{return fmt.Errorf("diagnostic generated output parent changed")}
+    if _,err=os.Lstat(t.out);!os.IsNotExist(err){return fmt.Errorf("diagnostics require a fresh output directory")}
+    return nil
+}
+
+func prepareTypedIRDiagnostics(src,out string,opts typedIRDiagnosticOptions)(*typedIRDiagnosticTxn,error){
+    if opts.Path==""{return nil,nil}
+    if opts.Scope!="reachable"&&opts.Scope!="selected"{
+        return nil,fmt.Errorf("diagnostic scope must be reachable or selected")
+    }
+    // Validate the report independently before ordinary source loading.
+    // A missing ordinary source should retain its actual loader refusal.
+    report,err:=filepath.Abs(opts.Path);if err!=nil{return nil,err}
+    parent,err:=filepath.EvalSymlinks(filepath.Dir(report))
+    if err!=nil||parent!=filepath.Dir(report){return nil,fmt.Errorf("diagnostic report parent must be canonical")}
+    if filepath.Ext(report)!=".json"{return nil,fmt.Errorf("diagnostic report path must end in .json")}
+    if _,err=os.Lstat(report);!os.IsNotExist(err){return nil,fmt.Errorf("diagnostic report must be a fresh file")}
+    sourceArg,err:=filepath.Abs(src);if err!=nil{return nil,err}
+    root,err:=typedIRDiagnosticSourceProjection(sourceArg);if err!=nil{return nil,err}
+    dst,err:=filepath.Abs(out);if err!=nil{return nil,err}
+    parent,err=filepath.EvalSymlinks(filepath.Dir(dst))
+    if err!=nil{return nil,fmt.Errorf("diagnostic output needs an existing resolvable parent: %w",err)}
+    // Ordinary publication accepts a symlinked parent. Use its actual
+    // canonical directory plus the original basename for both checks
+    // and the opt-in ordinary publication transaction.
+    dst=filepath.Join(parent,filepath.Base(dst))
+    if _,err=os.Lstat(dst);!os.IsNotExist(err){return nil,fmt.Errorf("diagnostics require a fresh output directory")}
+    if in(root,report)||in(report,root)||in(dst,report)||in(report,dst){
+        return nil,fmt.Errorf("diagnostic report must be outside source and generated output")
+    }
+    opts.Path=report
+    t:=&typedIRDiagnosticTxn{opts:opts,root:root,sourceArg:sourceArg,out:dst,stage:"source"}
+    // Do not turn on the maintenance-specific Go profile in diagnostic
+    // mode. Capture only the module bytes/absence for this exact ordinary
+    // selection and recheck before admitting any diagnostic source rows.
+    t.modules,t.moduleErr=typedIRCaptureMaintenanceModules(root)
+    return t,nil
+}
+func(t *typedIRDiagnosticTxn) graphPending(){
+    if t!=nil{t.graphCurrent=false}
+}
+func(t *typedIRDiagnosticTxn) graphReady(b *typedIRInstanceBindings){
+    if t==nil{return}
+    t.graphCurrent=false
+    if b==nil||b.Program!=t.program||b.Graph==nil||b.Graph.expanded!=len(b.Graph.instances){
+        t.graphLimits=append(t.graphLimits,"actual normal demand graph was not fully expanded")
+        return
+    }
+    t.graphBound=true
+    t.graphCurrent=true
+    t.inventoryComplete=true
+    rows:=map[string][]typedIRDiagnosticInstance{}
+    for _,fn:=range t.program.Functions{
+        row,err:=typedIRDiagnosticInstanceForFunction(b,fn)
+        if err!=nil{
+            t.inventoryComplete=false
+            t.graphLimits=append(t.graphLimits,"an actual bound function shell has no proved diagnostic identity: "+err.Error())
+            continue
+        }
+        rows[row.DeclarationID]=append(rows[row.DeclarationID],row)
+    }
+    t.instances=rows
+    t.directManualCandidates=typedIRDiagnosticDirectManualCandidates(b)
+}
+func(t *typedIRDiagnosticTxn) snapshot()error{
+    if t.program==nil||t.program.Compiler==nil||t.program.Compiler.root!=t.root{
+        return fmt.Errorf("no complete checked original source selection")
+    }
+    if t.moduleErr!=nil{return t.moduleErr}
+    if err:=typedIRRecheckMaintenanceModules(t.root,&t.modules);err!=nil{return err}
+    if err:=t.program.checkSourceSnapshot();err!=nil{return err}
+    if t.program.manualPlan!=nil{if err:=t.program.recheckManualInput();err!=nil{return err}}
+    return nil
+}
+func(t *typedIRDiagnosticTxn) probeFailure(d typedIRDiagnosticDeclaration, result typedIRBodyDiagnosticResult)*typedIRDiagnosticFailure{
+    var r Reject
+    switch x:=result.failure.(type){
+    case irLowerFailure:
+        pos:=x.source
+        path:=pos.Filename
+        if rel,err:=filepath.Rel(t.root,path);err==nil&&in(t.root,path){path=filepath.ToSlash(rel)}
+        r=Reject{"typed-ir-unsupported",path,pos.Line,pos.Column,x.reason}
+    case *irRustError:
+        span:=x.span
+        if span.File==0||int(span.File)>=len(t.program.Files){return nil}
+        file:=t.program.Files[span.File]
+        tf:=t.program.Compiler.fs.File(file.AST.Pos())
+        if tf==nil||span.Start<0||span.Start>tf.Size(){return nil}
+        pos:=tf.PositionFor(tf.Pos(span.Start),false)
+        r=Reject{"typed-ir-unsupported",file.Path,pos.Line,pos.Column,x.message}
+    default:return nil
+    }
+    span:=result.span
+    if (result.stage!="lower"&&result.stage!="verify")||span.File==0||int(span.File)>=len(t.program.Files)||
+        t.program.Files[span.File].Path!=r.Path||r.Line<1||r.Column<1||
+        result.frameSpan.File!=span.File||span.Start<result.frameSpan.Start||span.End>result.frameSpan.End||
+        span.End<span.Start||r.Path!=d.GoFile{return nil}
+    return &typedIRDiagnosticFailure{Stage:result.stage,Reject:r,Span:span,FrameSpan:result.frameSpan}
+}
+func(t *typedIRDiagnosticTxn) report(normal Reject)typedIRDiagnosticReport{
+    r:=typedIRDiagnosticReport{Schema:"go2rust-typed-ir-diagnostics/v1", Status:"failed",Scope:t.opts.Scope,
+        Stage:t.stage,NormalFailure:normal,GlobalFailure:&normal,GraphState:"not_built",
+        Functions:[]typedIRDiagnosticFunctionRow{},OverrideCandidates:[]typedIRDiagnosticOverrideCandidate{},
+        Limits:[]string{"Local IR checks are not successful Rust compilation.",
+            "Only independently checked receiverless nongeneric local bodies are probed.",
+            "Known dependencies are compile-time local body requirements, not runtime reach or complete dynamic graphs.",
+            "Initializer, method, generic, interface/provider, backend and global errors can limit coverage.",
+            "Manual override candidates require a separately written implementation, exact Rust source hash and normal full qualification."},
+        Summary:map[string]int{"direct_failure":0,"dependency_blocked":0,"local_ir_checked":0,"unprobed":0,"not_selected":0,"manual_selected":0}}
+    if t.graphBound{
+        r.GraphState="known_graph"
+        if !t.graphCurrent||!t.inventoryComplete{r.GraphState="incomplete"}
+    }
+    r.Limits=append(r.Limits,t.graphLimits...)
+    if err:=t.snapshot();err!=nil{
+        r.Limits=append(r.Limits,"no checked declaration inventory: "+err.Error())
+        return r
+    }
+    declarations,err:=typedIRDiagnosticDeclarations(t.program)
+    if err!=nil{
+        r.Limits=append(r.Limits,"no complete checked declaration inventory: "+err.Error())
+        return r
+    }
+    failed:=map[string]bool{}
+    graph:=map[string]typedIRDiagnosticDependencies{}
+    manualProfile:=typedIRManualProgramProfile(t.program)&&t.program.Entry!=0&&len(t.program.TestRoots)==0
+    if !manualProfile{r.Limits=append(r.Limits,"manual override recommendations require the existing pinned ordinary v1 manual profile; direct body diagnostics remain available") }
+    if !t.graphBound||!t.graphCurrent||!t.manualReady{
+        r.Limits=append(r.Limits,"the original selected graph or manual setup was not completed; independent bodies remain unprobed")
+    }
+    for _,d:=range declarations{
+        row:=typedIRDiagnosticFunctionRow{typedIRDiagnosticDeclaration:d,Reachability:"unknown",Status:"unprobed"}
+        instances:=t.instances[d.ID]
+        if len(instances)!=0{row.Reachability="known_reachable"
+        }else if t.graphCurrent&&t.inventoryComplete{row.Reachability="not_in_known_graph"}
+        actualManual,eligibleInstance:=false,false
+        for _,instance:=range instances{
+            if instance.Closure!=0||instance.origin!=d.origin{continue}
+            if instance.ManualOwned{actualManual=true}
+            if instance.ProbeEligible{eligibleInstance=true}
+        }
+        row.Reason="independent body is not proved in this diagnostic profile"
+        var roots []typedIRRoot
+        probe:=false
+        switch{
+        case actualManual:row.Status="manual_selected";row.Reason="existing explicit checked manual body; original body not probed"
+        case t.opts.Scope=="reachable"&&row.Reachability=="not_in_known_graph":
+            row.Status="not_selected";row.Reason="not in the known original demand graph (use selected scope)"
+        case !t.graphBound||!t.graphCurrent||!t.manualReady:
+            row.Reason="original graph or manual setup incomplete"
+        case !d.ProbeEligible||d.origin==nil:
+            row.Reason="method, generic, initializer, test or other non-ordinary body"
+        case row.Reachability=="known_reachable":
+            // An independently rebuilt normal graph may not yet contain
+            // a receiverless helper discovered by actual interface demand
+            // expansion. Seed only this proved original concrete origin.
+            if eligibleInstance{roots=[]typedIRRoot{{Func:d.origin}};probe=true}else{row.Reason="no exact eligible original concrete instance"}
+        case t.opts.Scope=="selected":
+            roots=[]typedIRRoot{{Func:d.origin}};probe=true
+        }
+        if probe{
+            scratch,err:=typedIRNewBodyDiagnosticScratch(t.program,roots)
+            if err!=nil{row.Reason="independent graph not formed: "+err.Error()
+            }else if result,err:=scratch.probe(d.origin);err!=nil{
+                row.Reason="independent body not proved: "+err.Error()
+            }else if result.failure!=nil{
+                if failure:=t.probeFailure(d,result);failure!=nil{
+                    row.Status="direct_failure";row.Reason="";row.Failure=failure;failed[d.ID]=true
+                    if failure.Reject==normal&&(t.stage=="lower"||t.stage=="verify"){r.GlobalFailure=nil}
+                    // A selected-only dormant refusal is useful diagnosis,
+                    // but cannot be an actionable override: normal manual
+                    // binding requires an actual reached concrete owner,
+                    // the same normal manual profile and a proved census
+                    // of only ordinary direct original references.
+                    if c:=d.ManualContract;c!=nil&&row.Reachability=="known_reachable"&&eligibleInstance&&t.inventoryComplete&&manualProfile&&t.directManualCandidates[d.origin]{
+                        modes:=append([]typedIRManualArgMode{},c.Modes...)
+                        r.OverrideCandidates=append(r.OverrideCandidates,typedIRDiagnosticOverrideCandidate{
+                            ID:d.ID,Package:d.Package,GoFile:d.GoFile,GoSHA256:d.GoSHA256,Function:d.Function,
+                            Args:modes,SignatureSHA256:c.SignatureSHA256,GoFileVersion:d.GoFileVersion,BodySHA256:d.BodySHA256})
+                    }
+                }else{row.Reason="independent failure has no exact original source-region receipt"}
+            }else if result.stage=="local_ir_checked"&&result.function!=nil&&result.bindings!=nil{
+                deps:=typedIRDiagnosticDependencies{Known:[]typedIRDiagnosticDependency{},Unresolved:[]typedIRDiagnosticUnresolved{}}
+                valid:=true
+                instance,err:=typedIRDiagnosticInstanceForFunction(result.bindings,result.function)
+                if err!=nil||instance.origin!=d.origin||instance.DeclarationID!=d.ID||!instance.ProbeEligible{valid=false}
+                for _,frame:=range result.frames{
+                    if !valid{break}
+                    frameDeps,err:=typedIRDiagnosticDirectDependencies(result.bindings,frame)
+                    if err!=nil{valid=false;break}
+                    deps.Known=append(deps.Known,frameDeps.Known...)
+                    deps.Unresolved=append(deps.Unresolved,frameDeps.Unresolved...)
+                }
+                if valid{row.Status="local_ir_checked";row.Reason="";row.Dependencies=&deps;graph[d.ID]=deps
+                }else{row.Reason="locally verified body lacks exact independent dependency identity"}
+            }else{row.Reason="independent body returned no supported diagnostic result"}
+        }
+        r.Functions=append(r.Functions,row)
+    }
+    // A body that checked locally is blocked only by proven dependency
+    // paths to independently failed bodies, never by an inferred call.
+    for j:=range r.Functions{
+        row:=&r.Functions[j]
+        if row.Status=="local_ir_checked"{
+            paths:=typedIRDiagnosticKnownBlocked(row.ID,graph,failed)
+            if len(paths)!=0{row.Status="dependency_blocked";row.BlockedPaths=paths}
+        }
+    }
+    // A source/module edit invalidates all point-in-time body claims.
+    if err:=t.snapshot();err!=nil{
+        r.Functions=[]typedIRDiagnosticFunctionRow{};r.OverrideCandidates=[]typedIRDiagnosticOverrideCandidate{}
+        r.GlobalFailure=&normal;r.Limits=append(r.Limits,"diagnostic source changed: "+err.Error())
+        return r
+    }
+    for _,row:=range r.Functions{r.Summary[row.Status]++}
+    return r
+}
+
+// Exclusive fresh-file publication. No output directory is created by
+// probes. An existing report or a changed path is never overwritten.
+func(t *typedIRDiagnosticTxn) write(r typedIRDiagnosticReport)error{
+    if err:=t.ensureOutput();err!=nil{return err}
+    current,err:=typedIRDiagnosticSourceProjection(t.sourceArg)
+    if err!=nil||current!=t.root||t.program!=nil&&t.program.Compiler!=nil&&t.program.Compiler.root!=t.root{return fmt.Errorf("diagnostic source path changed during translation")}
+    parent:=filepath.Dir(t.opts.Path)
+    actual,err:=filepath.EvalSymlinks(parent)
+    if err!=nil||actual!=parent{return fmt.Errorf("diagnostic report parent changed")}
+    raw,err:=json.MarshalIndent(r,"","  ");if err!=nil{return err};raw=append(raw,'\n')
+    tmp,err:=os.CreateTemp(parent,".go2rust-diagnostics-")
+    if err!=nil{return err};name:=tmp.Name();defer os.Remove(name)
+    n,err:=tmp.Write(raw);closeErr:=tmp.Close()
+    if err!=nil{return err};if closeErr!=nil{return closeErr};if n!=len(raw){return fmt.Errorf("short diagnostic report write")}
+    if err=os.Link(name,t.opts.Path);err!=nil{return err}
+    fmt.Printf("typed-ir diagnostics: %s scope, %d direct failures, %d dependency-blocked, %d locally checked, %d unprobed, %d not selected, %d manual\n",
+        r.Scope,r.Summary["direct_failure"],r.Summary["dependency_blocked"],r.Summary["local_ir_checked"],r.Summary["unprobed"],r.Summary["not_selected"],r.Summary["manual_selected"])
+    if r.GlobalFailure!=nil{fmt.Printf("  global or unmatched %s: %s\n",r.Stage,r.GlobalFailure.Detail)}
+    for _,status:=range []string{"direct_failure","dependency_blocked","unprobed","manual_selected","local_ir_checked","not_selected"}{
+        for _,row:=range r.Functions{
+            if row.Status!=status{continue}
+            fmt.Printf("  %s %s (%s:%d:%d)",status,row.ID,row.GoFile,row.Line,row.Column)
+            if row.Failure!=nil{fmt.Printf(": %s:%d:%d: %s",row.Failure.Path,row.Failure.Line,row.Failure.Column,row.Failure.Detail)
+            }else if len(row.BlockedPaths)!=0{
+                ids:=make([]string,0,len(row.BlockedPaths));for _,p:=range row.BlockedPaths{ids=append(ids,p.FailedDeclarationID)}
+                sort.Strings(ids);fmt.Printf(": %v",ids)
+            }else if row.Reason!=""{fmt.Printf(": %s",row.Reason)}
+            fmt.Println()
+        }
+    }
+    fmt.Printf("typed-ir diagnostics report: %s\n",t.opts.Path)
+    return nil
+}
+func(t *typedIRDiagnosticTxn) collectFailure(normal Reject)(err error){
+    // A diagnostic internal failure cannot replace the original error
+    // or turn an invariant panic into an unsupported user declaration.
+    defer func(){if x:=recover();x!=nil{err=fmt.Errorf("diagnostic inventory stopped: %v",x)}}()
+    return t.write(t.report(normal))
+}
+func(t *typedIRDiagnosticTxn) finishFailure(){
+    x:=recover()
+    if x==nil{return}
+    if normal,ok:=x.(Reject);ok{
+        if err:=t.collectFailure(normal);err!=nil{fmt.Printf("typed-ir diagnostics unavailable: %s\n",err)}
+    }
+    panic(x) // original CLI Reject/exit is unchanged
+}
+
