@@ -1,0 +1,83 @@
+name: Independent ordinary manual-maintenance acceptance
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-independent-maintenance.yml'
+      - 'scripts/verify/qualify-typed-ir-independent-maintenance.py'
+      - 'testdata/typed_ir/independent_manual_maintenance_v1/locked-source.json'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-independent-maintenance-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  independent:
+    name: Optional / independent ordinary manual maintenance lifecycle
+    if: ${{ github.head_ref == 'generic/typed-ir-independent-manual-maintenance' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Authenticate frozen independent sources and immutable common proof helpers
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' '27ead8c4b4cd60d0ec640f61e16e5f23243804fdd9890fb3154186e476953dd7' scripts/verify/qualify-typed-ir-independent-maintenance.py \
+            '00ce7c43cc36fe616002efa7cc26deb04c45bdb31d66f381c36beea3504d2826' testdata/typed_ir/independent_manual_maintenance_v1/locked-source.json \
+            '9055b1fe33318a1a13c77983fb6ba42a3d21cd2f327b66350f5c8b19f436b42b' scripts/verify/capture-treedb-page-native-baseline.py \
+            'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
+            '5c29dd5e44b2e467990aee54d5a1661ac40d77f0a5d22eea0647a57a1fd071bf' scripts/verify/verify-typed-ir-manual.py \
+            'c7b2cac4c90036f6fa4ea9e747549f2cec683d10e52f57ed27acffa7715dca21' scripts/verify/qualify-typed-ir-manual-regeneration.py | sha256sum --strict --check
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$RUNNER_TEMP/independent-maintenance-compiler" .
+      - name: Qualify ordinary frozen manual and generated edit lifecycle
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          proof="$tmp/independent-maintenance-proof"
+          python3 -IB scripts/verify/qualify-typed-ir-independent-maintenance.py \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" \
+            --compiler "$tmp/independent-maintenance-compiler" \
+            --packet "$(realpath testdata/typed_ir/independent_manual_maintenance_v1/locked-source.json)" \
+            --out "$proof"
+          test -f "$proof/RESULT.json"
+      - name: Retain frozen source, actual compiler, generated ownership and native/Rust proof
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: independent-manual-maintenance-ordinary-proof
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/independent-maintenance-compiler
+            ${{ runner.temp }}/independent-maintenance-proof/*.json
+            ${{ runner.temp }}/independent-maintenance-proof/case-*/*.json
+            ${{ runner.temp }}/independent-maintenance-proof/case-*/*.stdout
+            ${{ runner.temp }}/independent-maintenance-proof/case-*/*.stderr
+            ${{ runner.temp }}/independent-maintenance-proof/case-*/*.d
+            ${{ runner.temp }}/independent-maintenance-proof/case-*/native-base
+            ${{ runner.temp }}/independent-maintenance-proof/case-*/native-generatedEdit
+            ${{ runner.temp }}/independent-maintenance-proof/case-*/generated-*/**
+            ${{ runner.temp }}/independent-maintenance-proof/case-*/target-*/debug/go2rust-output
+            ${{ runner.temp }}/independent-maintenance-proof/case-*/target-*/release/go2rust-output
+            ${{ runner.temp }}/independent-maintenance-proof/case-*/detached-consumer/**
