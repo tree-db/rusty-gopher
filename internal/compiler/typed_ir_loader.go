@@ -344,6 +344,12 @@ func runTypedIR(src,selector,out,mode,appendProfile,tests string,manualOptions .
 	}
 	if len(program.TestRoots)!=0{if err=bindTypedIRTestRoots(program,bindings);err!=nil{typedIRReport(program,err)}}
 	if err=verifyTypedIR(program);err!=nil{typedIRReport(program,err)}
+	// Only the completed actual graph may discharge explicit v3 source
+	// dispositions. Never use this proof to omit a newly reached body.
+	if program.manualPlan!=nil&&len(program.manualPlan.omissions)!=0{
+		program.manualUnsafeRegions,err=prepareTypedIRManualUnsafeRegions(program,bindings,interfaces,program.manualPlan.omissions)
+		if err!=nil{typedIRReport(program,err)}
+	}
 	if err=emitTypedIR(program,interfaces);err!=nil{typedIRReport(program,err)}
 	if heapReceipt!=nil{program.Compiler.files["go2rust-append-profile.json"]=heapReceipt}
 	if len(program.TestRoots)!=0{
@@ -353,6 +359,7 @@ func runTypedIR(src,selector,out,mode,appendProfile,tests string,manualOptions .
 	}
 	if err=program.checkSourceSnapshot();err!=nil{fail("typed-ir-source",err.Error())}
 	if program.manualPlan!=nil{if err=program.recheckManualInput();err!=nil{fail("typed-ir-manual",err.Error())}}
+	if program.manualUnsafeRegions!=nil{if err=program.manualUnsafeRegions.revalidate();err!=nil{fail("typed-ir-manual-unsafe-regions",err.Error())}}
 	if err=program.Compiler.publishFiles(out,mode);err!=nil{fail("typed-ir-publication",err.Error())}
 	fmt.Printf("typed-ir: generated %d Go source counterparts\n",len(program.Files)-1)
 	return 0
