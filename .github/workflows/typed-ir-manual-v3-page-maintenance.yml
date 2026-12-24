@@ -39,7 +39,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          printf '%s  %s\n' 'e7954ce6845a5ce995f2a410de1fabaf05a44aeabeb49e49027a1479733d813b' scripts/verify/qualify-treedb-page-frozen-reader-maintenance.py \
+          printf '%s  %s\n' '0a156201ca3294d03327b808822b5ee89f366bdee9ae1f0bb2420309524f2c65' scripts/verify/qualify-treedb-page-frozen-reader-maintenance.py \
             'aa2c46bc7e52ac29c2f89dc35dde2fbf0d9f6af21c4b0eb71ffbc0370fb892bb' scripts/verify/prepare-treedb-page-final-capsule-policy.py \
             '6242c6aac4b4402db5eb25e00c557def168f879835551663b1c2a181b76c4689' testdata/typed_ir/treedb_page_wire_native/policy/index.json \
             '9055b1fe33318a1a13c77983fb6ba42a3d21cd2f327b66350f5c8b19f436b42b' scripts/verify/capture-treedb-page-native-baseline.py \

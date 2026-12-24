@@ -566,6 +566,10 @@ def validate_maintenance(nd, generated, reader, compiler_pin, selected, baseline
         and init[0]["id"] == "go.init-value/v1:treedb.dev/engine/page#nativeLittleEndian"
         and init[0]["ownership"] == "manual_initializer",
         "different stable actual manual body/initializer identities")
+    witness = init[0].get("checked_semantics_sha256")
+    req(isinstance(witness, str) and len(witness) == 64
+        and all(c in "0123456789abcdef" for c in witness),
+        "missing exact current checked initializer semantic witness")
     req(ownership["schema"] == "go2rust-generated-ownership/v1"
         and isinstance(ownership["files"], list), "different managed output inventory")
     owned = {r["path"]: r for r in ownership["files"]}
@@ -627,6 +631,7 @@ def validate_maintenance(nd, generated, reader, compiler_pin, selected, baseline
     return {"maintenance_report_sha256": sha(nd.raw(generated / "go2rust-manual-maintenance.json")),
             "ownership_sha256": sha(nd.raw(generated / marker)), "entry_package": MAIN,
             "manual_bodies": len(rows), "manual_initializers": len(init),
+            "checked_initializer_semantics_sha256": witness,
             "omitted_unreached_declarations": len(omitted), "managed_files": len(owned),
             "actual_previous_generation_compared": True, "candidate_admission": False}
 

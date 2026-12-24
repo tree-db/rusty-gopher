@@ -111,6 +111,14 @@ func typedIRMaintenanceDecode(raw []byte) (*typedIRManualMaintenanceReport,error
 	}
 	if manual!=r.ManualBodies{return nil,fmt.Errorf("different previous manual body census")}
 	if err:=typedIRMaintenanceValidateExtendedReport(&r);err!=nil{return nil,err}
+	// Historical v2 initializer rows predate the checked semantic witness.
+	// Read their actual legacy format without treating an explicitly empty
+	// or null current witness as authenticated evidence.
+	var physical struct{Initializers []map[string]json.RawMessage `json:"initializers"`}
+	if err:=json.Unmarshal(raw,&physical);err!=nil||len(physical.Initializers)!=len(r.Initializers){return nil,fmt.Errorf("different previous physical initializer report")}
+	for j,row:=range physical.Initializers{
+		if _,present:=row["checked_semantics_sha256"];present&&!typedIRManualCanonicalDigest(r.Initializers[j].CheckedSemanticsSHA256){return nil,fmt.Errorf("invalid explicit previous initializer checked semantic witness")}
+	}
 	return &r,nil
 }
 

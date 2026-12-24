@@ -72,6 +72,7 @@ func typedIRMaintenanceValidateExtendedReport(r *typedIRManualMaintenanceReport)
 			!typedIRManualRelative(row.GoFile,".go")||!typedIRManualCanonicalDigest(row.GoSHA256)||!version.IsValid(row.GoFileVersion)||
 			!typedIRManualCanonicalDigest(row.DeclarationSHA256)||!typedIRManualCanonicalDigest(row.RHSSHA256)||
 			!typedIRManualCanonicalDigest(row.BodySHA256)||!typedIRManualCanonicalDigest(row.SignatureSHA256)||
+			row.CheckedSemanticsSHA256!=""&&!typedIRManualCanonicalDigest(row.CheckedSemanticsSHA256)||
 			!typedIRManualRelative(row.RustInput,".rs")||!typedIRManualCanonicalDigest(row.RustSHA256)||
 			!typedIRManualRelative(row.WrapperPath,".rs")||!typedIRManualRelative(row.SnapshotPath,".rs")||
 			!typedIRManualRelative(row.Counterpart,".rs")||!typedIRManualRelative(row.InitOwnerCounterpart,".rs"){
@@ -119,6 +120,12 @@ func typedIRMaintenanceInitializerStale(old,now typedIRManualInitializerContract
 	}
 	if old.DeclarationSHA256!=now.DeclarationSHA256||old.RHSSHA256!=now.RHSSHA256||old.BodySHA256!=now.BodySHA256{
 		return fmt.Errorf("stale manual initializer contract %s: declaration/RHS/body changed",old.ID)
+	}
+	if !typedIRManualCanonicalDigest(old.CheckedSemanticsSHA256){
+		return fmt.Errorf("legacy manual initializer contract %s lacks checked semantic evidence; explicit reviewed new baseline required",old.ID)
+	}
+	if !typedIRManualCanonicalDigest(now.CheckedSemanticsSHA256)||old.CheckedSemanticsSHA256!=now.CheckedSemanticsSHA256{
+		return fmt.Errorf("stale manual initializer contract %s: checked semantic witness changed",old.ID)
 	}
 	// InitOrdinal describes this actual checked source and physical
 	// startup transaction. An unrelated earlier initializer can change
@@ -177,6 +184,7 @@ func(t *typedIRManualMaintenanceTxn) collectInitializers(b *typedIRInstanceBindi
 	}
 	for _,d:=range p.manualPlan.initializers{
 		contract,err:=typedIRManualMaintenanceInitializerContract(d);if err!=nil{return err}
+		if !typedIRManualCanonicalDigest(contract.CheckedSemanticsSHA256){return fmt.Errorf("missing current actual checked initializer semantic witness")}
 		site:=proof.sites[d.id];bound:=site.bound
 		if bound==nil||bound.decl!=d||bound.function==nil||bound.bindings!=b||
 			site.row.ordinal!=d.ordinal||len(site.row.places)!=1||bound.symbol==0||int(bound.symbol)>=len(p.Symbols){

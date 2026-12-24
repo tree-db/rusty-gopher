@@ -240,8 +240,10 @@ def maintenance(nd, generated, raw, compiler_pin, shifted):
                     "go_result": "uint32", "init_ordinal": expected["ordinal"],
                     "ownership": "manual_initializer", "counterpart": mapped[expected["file"]],
                     "init_owner_counterpart": owner["rust"]}
-        require(set(m) == set(contract) | {"rust_input", "rust_sha256", "wrapper_path", "snapshot_path"}
+        require(set(m) == set(contract) | {"rust_input", "rust_sha256", "wrapper_path", "snapshot_path", "checked_semantics_sha256"}
                 and all(m[k] == v for k, v in contract.items())
+                and isinstance(m["checked_semantics_sha256"], str)
+                and re.fullmatch(r"[0-9a-f]{64}", m["checked_semantics_sha256"]) is not None
                 and r["init_ordinal"] == expected["ordinal"] and r["go_result"] == "uint32"
                 and r["span"] == row["span"] and r["variable_span"] == lhs[0]["span"]
                 and r["symbol"] == lhs[0]["symbol"] and r["owner_symbol"] == owner["symbol"]
@@ -489,7 +491,7 @@ def main():
     generate("shifted", True, previous="repeat")
     old, new = rounds["baseline"]["item"], rounds["shifted"]["item"]
     stable_fields = ("id", "package", "variable", "go_file", "go_sha256", "go_file_version", "declaration_sha256",
-                     "rhs_sha256", "body_sha256", "signature_sha256", "go_result",
+                     "rhs_sha256", "body_sha256", "signature_sha256", "go_result", "checked_semantics_sha256",
                      "rust_input", "rust_sha256", "ownership")
     for name, ordinal in (("bias", 1), ("scale", 3)):
         a, b = old["initializers"][name], new["initializers"][name]

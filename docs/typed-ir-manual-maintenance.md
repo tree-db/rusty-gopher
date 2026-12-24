@@ -44,6 +44,12 @@ read-only byte range. Existing manually owned initializer values retain their ac
 checked variable, owned result ABI, and current InitOrder position and
 generated physical Store proof. An earlier unrelated initializer may change
 that position without changing its logical identity or value contract.
+The v2 report also records a versioned checked semantic witness for each
+manual initializer, including actual checked expression types and constant
+values. Changes in those semantics stale the contract even when the local
+initializer text and outward result ABI are unchanged. Historical initializer
+reports with no such witness are readable, but cannot be used for automatic
+regeneration; establish an explicitly reviewed new baseline first.
 Explicitly omitted v3 source declarations remain omitted, not generated.
 Maintenance reports fixed dependency capsules only with their existing
 complete explicit native/source/effect/provider authority; it does not

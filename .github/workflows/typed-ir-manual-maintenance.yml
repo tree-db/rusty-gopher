@@ -63,7 +63,7 @@ jobs:
           qualifier=scripts/verify/qualify-typed-ir-manual-regeneration.py
           if [[ "$GITHUB_HEAD_REF" == generic/manual-maintenance-v2-v3 ]]; then
             qualifier=scripts/verify/qualify-typed-ir-manual-initializer-maintenance.py
-            printf '%s  %s\n' '534ccdcb879c1596a735640768df9a3cdf2137d75711a06cf07b53065673fe00' "$qualifier" \
+            printf '%s  %s\n' 'b1d0296a5ff6b597affa370889ead84391951217bac08e28462795b951e8494d' "$qualifier" \
               'd258fd228dc6389243034820f0fa6fbe6172459b03f812b1985f5c11edb8b54a' scripts/verify/verify-typed-ir-manual-initializer.py | sha256sum --strict --check
           fi
           python3 -IB "$qualifier" \
