@@ -2,11 +2,9 @@ package compiler
 
 import (
     "fmt"
-    "go/ast"
     "go/types"
     "path/filepath"
     "reflect"
-    "strconv"
     "strings"
 )
 
@@ -15,14 +13,6 @@ import (
 // independently of any particular callable. This proof is source
 // custody and actual direct import provenance, not a native function
 // registration. It emits no fictitious startup code.
-type typedIRExternalImportEdge struct {
-    source *Package
-    packageID IRPackageID
-    file IRFileID
-    spec *ast.ImportSpec
-    name *types.PkgName
-    span IRSpan
-}
 type typedIRExternalStartupProof struct {
     program *IRProgram
     owner *typedIRExternalSourceOwner
@@ -47,61 +37,8 @@ func prepareTypedIRExternalStartup(p *IRProgram,plan *typedIRExternalPlan)(*type
         return nil,fmt.Errorf("different complete external no-local-init package owner")
     }
     if err:=owner.revalidate(owner.Package.GoPackage,owner.compiled,p.Compiler.fs,p.GoSizes);err!=nil{return nil,err}
-    // The explicit external package must remain distinct from every
-    // actually generated package and the standard provider registry.
-    for _,pkg:=range p.Compiler.pkgs{
-        if pkg==nil||pkg.Type==dep||pkg.ImportPath==dep.Path(){return nil,fmt.Errorf("external source would enter local source registry")}
-    }
-    proof:=&typedIRExternalStartupProof{program:p,owner:owner,work:owner.Startup}
-    for j:=1;j<len(p.Packages);j++{
-        row:=p.Packages[j]
-        source:=row.Source
-        id:=IRPackageID(j)
-        if row.ID!=id||source==nil||source.Type==nil||source.Info==nil||
-            p.packageIDs[source.Type]!=id||source.Type==dep||source.Type.Path()==dep.Path(){
-            return nil,fmt.Errorf("different actual external import caller package")
-        }
-        direct:=0
-        for _,actual:=range source.Type.Imports(){
-            if actual==nil{return nil,fmt.Errorf("missing actual source import")}
-            if actual.Path()==dep.Path()&&actual!=dep{return nil,fmt.Errorf("different external type-checker package identity")}
-            if actual==dep{direct++}
-        }
-        listed:=0
-        for _,name:=range source.GoPackage.Imports{if name==dep.Path(){listed++}}
-        if direct>1||listed!=direct{return nil,fmt.Errorf("different actual selected external direct import census")}
-        before:=len(proof.edges)
-        for _,fid:=range row.Files{
-            if fid==0||int(fid)>=len(p.Files){return nil,fmt.Errorf("missing actual external import source file")}
-            file:=p.Files[fid]
-            if file.ID!=fid||file.Package!=id||file.AST==nil||file.Source==nil||
-                p.fileIDs[file.AST]!=fid{return nil,fmt.Errorf("different actual external import physical file")}
-            found:=false
-            for _,spec:=range file.AST.Imports{
-                if spec==nil||spec.Path==nil{return nil,fmt.Errorf("missing actual source import declaration")}
-                literal,err:=strconv.Unquote(spec.Path.Value);if err!=nil{return nil,err}
-                resolved:=literal;if mapped:=source.ImportMap[literal];mapped!=""{resolved=mapped}
-                imported:=source.Info.PkgNameOf(spec)
-                if resolved!=dep.Path()&&(imported==nil||imported.Imported()!=dep){continue}
-                if found||direct!=1||literal!=dep.Path()||resolved!=dep.Path()||
-                    imported==nil||imported.Pkg()!=source.Type||imported.Imported()!=dep||
-                    imported.Name()==""{
-                    return nil,fmt.Errorf("different actual external import spec/object")
-                }
-                span:=p.SpanNode(spec)
-                if span.File!=fid||span.Start<0||span.End<=span.Start||span.End>len(file.Source){
-                    return nil,fmt.Errorf("missing physical source span of actual external direct import")
-                }
-                proof.edges=append(proof.edges,typedIRExternalImportEdge{source,id,fid,spec,imported,span})
-                found=true
-            }
-        }
-        if (len(proof.edges)>before)!=(direct==1){
-            return nil,fmt.Errorf("different actual external direct import source census")
-        }
-    }
-    if len(proof.edges)==0{return nil,fmt.Errorf("selected external dependency has no actual local direct import")}
-    return proof,nil
+    census,err:=prepareTypedIRExternalImportCensus(p,owner);if err!=nil{return nil,err}
+    return &typedIRExternalStartupProof{program:p,owner:owner,work:owner.Startup,edges:census.edges},nil
 }
 
 func(a *typedIRExternalStartupProof) same(b *typedIRExternalStartupProof)bool{
@@ -118,44 +55,17 @@ func(s *typedIRExternalStartupProof) revalidate()error{
 }
 
 // Only actual direct source imports covered by this exact closed
-// package proof. Not a standard import, not an arbitrary transitive
-// grant, and deliberately does not require a callable site to exist
-// in this importing package. Final revalidation is mandatory.
-func(s *typedIRExternalStartupProof) ownsImport(p *IRProgram,source,dep *types.Package)bool{
-    if s==nil||p==nil||s.program!=p||source==nil||dep==nil||s.owner==nil||s.owner.Package==nil||
-        s.owner.Package.Type!=dep||s.owner.Startup!=s.work||p.packageIDs[dep]!=0||p.StockPaths[dep.Path()]{return false}
-    for _,edge:=range s.edges{
-        if edge.source.Type==source&&p.SourcePackage(edge.packageID)==edge.source&&
-            edge.name.Imported()==dep{return true}
-    }
-    return false
+// package proof. The independently checked source edge census is
+// shared, but the real v1 no-local-init proof remains mandatory.
+func(s *typedIRExternalStartupProof) importCensus()*typedIRExternalImportCensus{
+    if s==nil{return nil}
+    return &typedIRExternalImportCensus{program:s.program,owner:s.owner,edges:s.edges}
 }
-
+func(s *typedIRExternalStartupProof) ownsImport(p *IRProgram,source,dep *types.Package)bool{
+    return s!=nil&&s.owner!=nil&&s.work!=nil&&s.owner.Startup==s.work&&s.importCensus().ownsImport(p,source,dep)
+}
 func(s *typedIRExternalStartupProof) ownsSite(site *typedIRCheckedExternalFunctionSite)bool{
-    if s==nil||site==nil||site.program!=s.program||site.origin==nil||site.source==nil||site.source.Info==nil||
-        site.caller==nil||site.expression==nil||
-        !s.ownsImport(site.program,site.source.Type,site.origin.Pkg()){return false}
-    // Actual import scope is file-local. Qualified references use
-    // that checked PkgName object; dot uses only the actual source
-    // function selected by E and a dot-import receipt in that file.
-    var qualifier *types.PkgName
-    switch x:=ast.Unparen(site.expression.Fun).(type){
-    case *ast.Ident:
-    case *ast.SelectorExpr:
-        id,_:=ast.Unparen(x.X).(*ast.Ident)
-        if id==nil{return false}
-        qualifier,_=site.source.Info.Uses[id].(*types.PkgName)
-        if qualifier==nil{return false}
-    default:return false
-    }
-    found:=0
-    for _,edge:=range s.edges{
-        if edge.source!=site.source||edge.packageID!=site.caller.Package||edge.file!=site.instruction.Span.File{continue}
-        if qualifier==edge.name||(qualifier==nil&&edge.spec.Name!=nil&&edge.spec.Name.Name=="."){
-            found++
-        }
-    }
-    return found==1
+    return s!=nil&&s.owner!=nil&&s.work!=nil&&s.owner.Startup==s.work&&s.importCensus().ownsSite(site)
 }
 
 type typedIRExternalStartupFileReceipt struct {
@@ -206,13 +116,8 @@ func(s *typedIRExternalStartupProof) receipt()(*typedIRExternalStartupReceipt,er
         out.SelectedSources=append(out.SelectedSources,typedIRExternalStartupFileReceipt{file.name,file.digest,len(file.source)})
     }
     for _,name:=range o.compiled{out.CompiledSources=append(out.CompiledSources,filepath.Base(name))}
-    for _,edge:=range s.edges{
-        file:=s.program.Files[edge.file]
-        mode:="qualified"
-        if edge.spec.Name!=nil{switch edge.spec.Name.Name{case "_":mode="blank";case ".":mode="dot"}}
-        out.Imports=append(out.Imports,typedIRExternalImportReceipt{edge.source.Type.Path(),edge.packageID,
-            file.Path,typedIRManualDigest(file.Source),edge.span,edge.name.Name(),mode})
-    }
+    imports,err:=s.importCensus().receipts();if err!=nil{return nil,err}
+    out.Imports=imports
     return out,nil
 }
 
@@ -268,6 +173,8 @@ type typedIRExternalProvider struct {
     bindings *typedIRInstanceBindings
     plan *typedIRExternalPlan
     startup *typedIRExternalStartupProof
+    valueStartup *typedIRExternalValueStartupProof
+    valueImports *typedIRExternalImportCensus
     calls []*typedIRExternalCallBinding
     bySymbol map[IRSymbolID]*typedIRExternalCallBinding
     byCaller map[*IRFunction][]*typedIRCheckedExternalFunctionSite
@@ -282,16 +189,41 @@ func prepareTypedIRExternalProvider(p *IRProgram,b *typedIRInstanceBindings,plan
         return nil,fmt.Errorf("missing actual external source/call binding")
     }
     startup,err:=prepareTypedIRExternalStartup(p,plan);if err!=nil{return nil,err}
+    return prepareTypedIRExternalCallBindings(p,b,plan,startup,nil,nil)
+}
+
+// Actual state-bearing external capsule: the separate typed root proof
+// and actual physical import census are not a v1 no-work receipt.
+func prepareTypedIRExternalValueProvider(p *IRProgram,b *typedIRInstanceBindings,state *typedIRExternalValueStartupProof)(*typedIRExternalProvider,error){
+    if p==nil||p.Compiler==nil||p.Compiler.fs==nil||p.GoSizes==nil||b==nil||b.Program!=p||b.Graph==nil||state==nil||state.plan==nil||state.plan.base==nil||
+        state.owner==nil||state.owner.Package==nil||state.plan.base.owner!=state.owner||state.owner.Startup!=nil||
+        p.externalValueStartup!=state||p.externalPlan!=state.plan.base{return nil,fmt.Errorf("different actual explicit external value startup/call transaction")}
+    if err:=checkTypedIRExternalValueStartupScope(p,state);err!=nil{return nil,err}
+    owner:=state.owner
+    if err:=state.revalidate(owner.Package.GoPackage,owner.compiled,p.Compiler.fs,p.GoSizes);err!=nil{return nil,err}
+    imports,err:=prepareTypedIRExternalImportCensus(p,owner);if err!=nil{return nil,err}
+    return prepareTypedIRExternalCallBindings(p,b,state.plan.base,nil,state,imports)
+}
+
+func prepareTypedIRExternalCallBindings(p *IRProgram,b *typedIRInstanceBindings,plan *typedIRExternalPlan,
+    startup *typedIRExternalStartupProof,state *typedIRExternalValueStartupProof,imports *typedIRExternalImportCensus)(*typedIRExternalProvider,error){
+    if p==nil||len(p.Types)==0||len(p.Symbols)==0||b==nil||b.Program!=p||b.Graph==nil||plan==nil||plan.owner==nil||
+        (startup==nil)==(state==nil)||((imports==nil)!=(state==nil))||
+        (startup!=nil&&(startup.program!=p||startup.owner!=plan.owner))||
+        (state!=nil&&(state.owner!=plan.owner||imports.program!=p||imports.owner!=plan.owner)){
+        return nil,fmt.Errorf("different actual external selected startup authority")
+    }
     dep:=plan.owner.Package.Type
     if b.Graph.packages[dep]!=nil{return nil,fmt.Errorf("external package has an ordinary generated source graph")}
     for _,row:=range p.Types[1:]{if typedIRExternalTypeExposes(row.Go,dep,map[types.Type]bool{}){
         return nil,fmt.Errorf("external nominal/reference type requires a separate actual value provider")
     }}
-    out:=&typedIRExternalProvider{program:p,bindings:b,plan:plan,startup:startup,
+    out:=&typedIRExternalProvider{program:p,bindings:b,plan:plan,startup:startup,valueStartup:state,valueImports:imports,
         bySymbol:map[IRSymbolID]*typedIRExternalCallBinding{},byCaller:map[*IRFunction][]*typedIRCheckedExternalFunctionSite{}}
     byDecl:=map[*typedIRExternalFunctionDecl]*typedIRExternalCallBinding{}
     for j,d:=range plan.owner.Functions{
         if d==nil||d.owner!=plan.owner||plan.owner.function(d.Origin)!=d{return nil,fmt.Errorf("different actual selected external function proof")}
+        if state!=nil{if _,err:=state.observer(d);err!=nil{return nil,err}}
         call:=&typedIRExternalCallBinding{decl:d,id:j+1}
         out.calls=append(out.calls,call);byDecl[d]=call
     }
@@ -302,6 +234,7 @@ func prepareTypedIRExternalProvider(p *IRProgram,b *typedIRInstanceBindings,plan
             sym.Package!=0||origin==nil||p.Function(sym.ID)!=nil{
             return nil,fmt.Errorf("external non-callable or generated symbol requires a separate provider")
         }
+        if state!=nil&&state.unsupportedOrigin(origin)!=nil{return nil,fmt.Errorf("unsupported explicit external state observer: %s",origin.Name())}
         d:=plan.owner.function(origin)
         if d==nil||byDecl[d]==nil||out.bySymbol[sym.ID]!=nil{return nil,fmt.Errorf("unselected actual external source function")}
         out.bySymbol[sym.ID]=byDecl[d]
@@ -316,7 +249,7 @@ func prepareTypedIRExternalProvider(p *IRProgram,b *typedIRInstanceBindings,plan
             if call==nil{continue}
             site,err:=typedIRCheckedExternalFunctionCall(b,f,block.ID,j,call.decl.Origin)
             if err!=nil{return nil,err}
-            if !startup.ownsSite(site)||!types.Identical(site.signature,call.decl.Signature){
+            if !out.ownsSite(site)||!types.Identical(site.signature,call.decl.Signature){
                 return nil,irUnsupported(i.Span,"different actual selected external callable/import receipt")
             }
             if len(call.sites)==0{
@@ -338,10 +271,31 @@ func prepareTypedIRExternalProvider(p *IRProgram,b *typedIRInstanceBindings,plan
     return out,nil
 }
 
+func(p *typedIRExternalProvider) ownsSite(site *typedIRCheckedExternalFunctionSite)bool{
+    if p==nil{return false}
+    if p.valueStartup!=nil{
+        return p.startup==nil&&p.valueImports!=nil&&p.valueImports.ownsSite(site)
+    }
+    return p.valueImports==nil&&p.startup!=nil&&p.startup.ownsSite(site)
+}
+func(p *typedIRExternalProvider) ownsImport(program *IRProgram,source,dep *types.Package)bool{
+    if p==nil||p.program!=program{return false}
+    if p.valueStartup!=nil{
+        return p.startup==nil&&p.valueImports!=nil&&p.valueImports.owner==p.valueStartup.owner&&p.valueImports.ownsImport(program,source,dep)
+    }
+    return p.valueImports==nil&&p.startup!=nil&&p.startup.ownsImport(program,source,dep)
+}
+
 func(p *typedIRExternalProvider) revalidate()error{
     if p==nil{return fmt.Errorf("missing actual external callable proof")}
-    now,err:=prepareTypedIRExternalProvider(p.program,p.bindings,p.plan);if err!=nil{return err}
-    if !p.startup.same(now.startup)||len(p.calls)!=len(now.calls)||len(p.bySymbol)!=len(now.bySymbol)||len(p.byCaller)!=len(now.byCaller){
+    var now *typedIRExternalProvider
+    var err error
+    if p.valueStartup!=nil{now,err=prepareTypedIRExternalValueProvider(p.program,p.bindings,p.valueStartup)}else{now,err=prepareTypedIRExternalProvider(p.program,p.bindings,p.plan)}
+    if err!=nil{return err}
+    if p.valueStartup!=now.valueStartup||
+        (p.valueStartup==nil&&(!p.startup.same(now.startup)||p.valueImports!=nil))||
+        (p.valueStartup!=nil&&(p.startup!=nil||!p.valueImports.same(now.valueImports)))||
+        len(p.calls)!=len(now.calls)||len(p.bySymbol)!=len(now.bySymbol)||len(p.byCaller)!=len(now.byCaller){
         return fmt.Errorf("different actual complete external provider receipt")
     }
     for j,call:=range p.calls{
@@ -382,7 +336,7 @@ func(p *typedIRExternalProvider) instruction(e irRustEmitter,i IRInstr)(string,b
     if site==nil||site.origin!=call.decl.Origin{return "",true,irUnsupported(i.Span,"unowned actual external manual call")}
     checked,err:=typedIRCheckedExternalFunctionCall(p.bindings,e.fn,site.block,site.index,call.decl.Origin)
     if err!=nil{return "",true,err}
-    if !site.same(checked)||!p.startup.ownsSite(checked){return "",true,irUnsupported(i.Span,"different final external manual call/import identity")}
+    if !site.same(checked)||!p.ownsSite(checked){return "",true,irUnsupported(i.Span,"different final external manual call/import identity")}
     args:=make([]string,len(i.Inputs))
     for j,id:=range i.Inputs{args[j]="("+e.value(id)+").clone()"}
     expr:=fmt.Sprintf("crate::manual_external_%d::call(%s)",call.id,strings.Join(args,", "))
@@ -481,8 +435,17 @@ func(p *typedIRExternalProvider) artifact(e irRustEmitter,call *typedIRExternalC
     }
     quantifier:="";if readonly{quantifier="for<'a> "}
     result:=irResultType(results)
-    fmt.Fprintf(&body,"const IMPLEMENTATION: %sfn(%s) -> %s = source::invoke;\n",quantifier,strings.Join(sourceFormals,", "),result)
-    fmt.Fprintf(&body,"pub(crate) fn call(%s) -> %s {\n    IMPLEMENTATION(%s)\n}\n",strings.Join(formals,", "),result,strings.Join(args,", "))
+    if p.valueStartup!=nil{
+        carrier,err:=p.valueStartup.observer(d);if err!=nil{return nil,err}
+        quantifier="for<'a> "
+        sourceFormals=append([]string{"&'a "+carrier},sourceFormals...)
+        args=append([]string{"state"},args...)
+        fmt.Fprintf(&body,"const IMPLEMENTATION: %sfn(%s) -> %s = source::invoke;\n",quantifier,strings.Join(sourceFormals,", "),result)
+        fmt.Fprintf(&body,"pub(crate) fn call(%s) -> %s {\n    crate::manual_external_startup::with_value(|state| IMPLEMENTATION(%s))\n}\n",strings.Join(formals,", "),result,strings.Join(args,", "))
+    }else{
+        fmt.Fprintf(&body,"const IMPLEMENTATION: %sfn(%s) -> %s = source::invoke;\n",quantifier,strings.Join(sourceFormals,", "),result)
+        fmt.Fprintf(&body,"pub(crate) fn call(%s) -> %s {\n    IMPLEMENTATION(%s)\n}\n",strings.Join(formals,", "),result,strings.Join(args,", "))
+    }
     wrapper:=[]byte(body.String())
     fs:=d.owner.fset.File(d.Decl.Pos())
     if fs==nil||fs.Name()!=d.file.physical||d.owner.fset.File(d.Decl.End())!=fs{
@@ -524,8 +487,11 @@ func(p *typedIRExternalProvider) artifact(e irRustEmitter,call *typedIRExternalC
 // evidence remains necessary in that writer and ordinary runner.
 func(p *typedIRExternalProvider) artifacts(e irRustEmitter)(*typedIRExternalArtifactPacket,error){
     if err:=p.revalidate();err!=nil{return nil,err}
-    startup,err:=p.startup.receipt();if err!=nil{return nil,err}
-    out:=&typedIRExternalArtifactPacket{Startup:startup}
+    out:=&typedIRExternalArtifactPacket{}
+    if p.valueStartup==nil{
+        startup,err:=p.startup.receipt();if err!=nil{return nil,err}
+        out.Startup=startup
+    }else if p.startup!=nil{return nil,fmt.Errorf("external value startup cannot claim v1 no-local-work")}
     for _,call:=range p.calls{
         artifact,err:=p.artifact(e,call);if err!=nil{return nil,err}
         out.Functions=append(out.Functions,artifact)
