@@ -34,8 +34,15 @@ zero initialization. Contextual named booleans retain the checked type in
 nil comparisons and map/assertion comma-ok results. Assignable comparable
 array and record values use checked element/field equality, and effect-only
 copy preserves actual writes without manufacturing a returned count.
-Raw Go strings stay byte-preserving, including
-rune range offsets.
+Checked compatible record value conversion copies the actual fields in
+the checked order, including compatible types with different field tags;
+value fields copy and pointer/slice/map headers retain existing alias
+semantics. A covered slice-to-array value conversion copies the first
+checked N elements, whereas conversion to an array pointer retains the
+sampled actual backing window, shared element identity and nil/non-nil
+zero-length distinction. This is not arbitrary pointer reinterpretation
+or general fault/recovery/concurrency support. Raw Go strings stay
+byte-preserving, including rune range offsets.
 
 Reachable concrete generic instances and closures are discovered from
 typed Go objects and actual type arguments. A single callable ABI

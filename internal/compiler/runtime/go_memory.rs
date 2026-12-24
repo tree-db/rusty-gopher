@@ -21,6 +21,8 @@ use std::rc::Rc;
 enum Step {
     Field(u32),
     Index(usize),
+    // A typed array projected onto a slice backing at this element offset.
+    Window(usize, usize),
 }
 
 #[derive(Clone)]
@@ -39,7 +41,24 @@ impl Identity {
 
     fn child(&self, step: Step) -> Self {
         let mut child = self.clone();
-        child.steps.push(step);
+        // A window does not invent a new element location. Flatten an index
+        // or further array window into the original backing coordinate.
+        let merged = match (child.steps.last(), &step) {
+            (Some(Step::Window(start, _)), Step::Index(offset)) => {
+                Some(Step::Index(start.checked_add(*offset).expect("array window offset overflow")))
+            }
+            (Some(Step::Window(start, _)), Step::Window(offset, len)) => {
+                Some(Step::Window(start.checked_add(*offset).expect("array window offset overflow"), *len))
+            }
+            _ => None,
+        };
+        match merged {
+            Some(step) => {
+                child.steps.pop();
+                child.steps.push(step);
+            }
+            None => child.steps.push(step),
+        }
         child
     }
 
@@ -327,6 +346,7 @@ impl<T: Clone, const N: usize> Array<T, N> {
 
 trait SliceBacking<T: 'static> {
     fn element(&self, index: usize) -> Place<T>;
+    fn array_window_identity(&self, offset: usize, len: usize) -> Identity;
 }
 
 struct VecBacking<T: 'static> {
@@ -337,6 +357,10 @@ impl<T: 'static> SliceBacking<T> for VecBacking<T> {
     fn element(&self, index: usize) -> Place<T> {
         self.slot.element(index, |v, i| &v[i], |v, i| &mut v[i])
     }
+
+    fn array_window_identity(&self, offset: usize, len: usize) -> Identity {
+        self.slot.identity.child(Step::Window(offset, len))
+    }
 }
 
 struct ArrayBacking<T: 'static, const N: usize> {
@@ -346,6 +370,16 @@ struct ArrayBacking<T: 'static, const N: usize> {
 impl<T: 'static, const N: usize> SliceBacking<T> for ArrayBacking<T, N> {
     fn element(&self, index: usize) -> Place<T> {
         Array::element(&self.slot, index)
+    }
+
+    fn array_window_identity(&self, offset: usize, len: usize) -> Identity {
+        if offset == 0 && len == N {
+            // Converting a full view back to its actual array must preserve
+            // equality with the original array pointer.
+            self.slot.identity.clone()
+        } else {
+            self.slot.identity.child(Step::Window(offset, len))
+        }
     }
 }
 
@@ -484,6 +518,53 @@ impl<T: Clone + 'static> Slice<T> {
 
     pub fn to_vec(&self) -> Vec<T> {
         (0..self.len).map(|i| self.backing_element(i).load()).collect()
+    }
+}
+
+// A live typed array view over the prefix of a captured slice descriptor.
+// Internal location visitation copies the current array value, projects on
+// that copy, and writes back to the same backing. With no Go callback inside
+// this scope, this implements value reads and writes without a Rust aliasing
+// reference. Pointer element identity is flattened independently above.
+struct SliceArrayLocation<T: Clone + 'static, const N: usize> {
+    source: Slice<T>,
+}
+
+impl<T: Clone + 'static, const N: usize> Location<Array<T, N>> for SliceArrayLocation<T, N> {
+    fn read(&self, f: &mut dyn FnMut(&Array<T, N>)) {
+        let value = self.source.to_array::<N>();
+        f(&value);
+    }
+
+    fn write(&self, f: &mut dyn FnMut(&mut Array<T, N>)) {
+        let mut value = self.source.to_array::<N>();
+        f(&mut value);
+        for (i, item) in value.0.into_iter().enumerate() {
+            self.source.backing_element(i).store(item);
+        }
+    }
+}
+
+impl<T: Clone + 'static> Slice<T> {
+    /// Conversion to an array value copies the actual first N Go values.
+    pub fn to_array<const N: usize>(&self) -> Array<T, N> {
+        assert!(N <= self.len, "slice length is shorter than array conversion");
+        Array(std::array::from_fn(|i| self.backing_element(i).load()))
+    }
+
+    /// Conversion to an array pointer instead retains exactly the live slice
+    /// backing and its offset. A nil slice converted to *[0]T is nil; a
+    /// non-nil empty slice gives a non-nil pointer. Zero-sized address equality
+    /// is still outside the generic backend's qualified identity operations.
+    pub fn array_ptr<const N: usize>(&self) -> Ptr<Array<T, N>> {
+        assert!(N <= self.len, "slice length is shorter than array pointer conversion");
+        let Some(backing) = &self.backing else {
+            return Ptr::default();
+        };
+        Ptr(Some(Place {
+            location: Rc::new(SliceArrayLocation::<T, N> { source: self.clone() }),
+            identity: backing.array_window_identity(self.offset, N),
+        }))
     }
 }
 
