@@ -519,3 +519,43 @@ the required coverage. The actual Go checker, not that syntax
 utility, remains type and graph authority. The v1/v2 checks retain
 their existing behavior. This is neither a raw-memory Rust adapter
 nor a claim of arbitrary supplied-code semantic equivalence.
+
+## Explicit source-checked closed external manual dependency
+
+The separate ordinary command option `--external-manual-adapters`
+selects an explicit source and Rust implementation manifest for a
+closed external dependency. In this initial scope, there is one actual
+selected external module/package, checked with the pinned Go target
+and the same canonical source checker object used by the caller, with
+an independent selected export signature check. The original local
+source checker, source imports and concrete graph are retained.
+External declarations are not materialized as local generated
+functions or assigned fictitious local source counterparts.
+
+The initial selected dependency must have no imports, local variable
+initialization, explicit init, compiler directives or foreign
+selected source; its independent complete startup receipt establishes
+that specific no-local-work fact. Manual direct callable authority
+is separate and binds the actual checked receiverless function,
+sampled ordinary operands and results, selected caller and exact
+physical source to the safe generated typed wrapper and explicit
+Rust implementation. First ABI includes closed owned scalar/array
+values and the same invocation-local readonly visible byte view.
+Indirect calls, reference-bearing results, external nominal types,
+runtime init effects and native/foreign dependency paths remain
+unsupported in this initial scope. The first mode does not combine
+with local manual manifests or arbitrary profile/test modes.
+
+For the authored independent first positive, the pinned local
+fixture layout constructs a deterministic file-only Go proxy archive.
+The normal qualification seeds a fresh isolated module cache from
+that proxy with the actual pinned Go tool; all actual native and
+translation phases then run offline against the same exact archive,
+selected source/module checksum/export metadata and copied source
+snapshot. No public proxy, VCS lookup, replace directive, or
+substitution for a real third-party module. Separate explicit
+external source-startup, manual callable and emitted caller-byte
+receipts, plus complete physical Cargo prerequisites, are verified by
+the independent external replay. Existing ordinary and local manual
+verification remain unchanged. This proves only the closed selected
+source boundary, not arbitrary third-party package or startup support.

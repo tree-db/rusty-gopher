@@ -1,0 +1,39 @@
+{
+  "scope": "source-only independent ordinary fixture; no archive, module cache seed, network or native/Rust run occurred",
+  "module": "example.invalid/extword",
+  "version": "v1.0.0",
+  "module_sum": "h1:gqracyo6mFPXsQ7VF7KfUgg99NcBFywkUiuIB2TAFxk=",
+  "go_mod_sum": "h1:IFQCOtQRdSGU3AzT5Mc0iFbkFy1beEre6wuhGdRPgmA=",
+  "zip_prefix": "example.invalid/extword@v1.0.0/",
+  "zip_entries": [
+    {
+      "input": "dependency/go.mod",
+      "archive": "example.invalid/extword@v1.0.0/go.mod",
+      "sha256": "57334ca935262986e5acba194609d261a3fd97c843253c2b418d6472d0bef8a6",
+      "bytes": 42
+    },
+    {
+      "input": "dependency/word.go",
+      "archive": "example.invalid/extword@v1.0.0/word.go",
+      "sha256": "fe42afa2b1774960a693000436cae6c422a464a265187a2dd8d60d394fafeb6e",
+      "bytes": 228
+    }
+  ],
+  "file_proxy": {
+    "module_mod_input": "dependency/go.mod",
+    "info": {
+      "Version": "v1.0.0",
+      "Time": "2020-01-01T00:00:00Z"
+    },
+    "versions": [
+      "v1.0.0"
+    ]
+  },
+  "future_scope": "Future explicitly selected ordinary qualification can make precisely this module archive with no directory/extra entries, provision it through a local file-only Go module proxy into an isolated module cache, then set GOPROXY=off/GOSUMDB=off for all actual native/translation proof. Actual go list -mod=readonly -deps -export -compiled -json metadata/export/source check still mandatory; no replace or network, no substitution for a real third-party source. These values are fixture inputs/pins, not claimed actual Go tool receipts.",
+  "predicted_native": {
+    "stdout": "",
+    "stderr": "4278194740 9 8\n67305985\n",
+    "exit": 0,
+    "observed": false
+  }
+}

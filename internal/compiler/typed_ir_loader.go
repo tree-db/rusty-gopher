@@ -25,6 +25,7 @@ import (
 type typedIRLoader struct {
 	c *Compiler
 	external types.Importer
+	externalSource *typedIRExternalSourceOwner // actual explicit source-only canonical checker package
 	sizes types.Sizes
 	captured map[*ast.File][]byte
 	logical map[string]string // actual go list package ID -> Go source nominal path in test mode
@@ -40,6 +41,11 @@ func (i typedIRPackageImporter) Import(path string)(*types.Package,error){
 }
 
 func(l *typedIRLoader) check(path string)(*types.Package,error){
+	if owner:=l.externalSource;owner!=nil&&owner.Package!=nil&&owner.Package.ImportPath==path{
+		if l.c.pkgs[path]!=nil||owner.Package.Type==nil||owner.Package.Type.Path()!=path||
+			owner.Package.State!=2||!owner.Package.Type.Complete(){return nil,fmt.Errorf("different actual source-only external package owner")}
+		return owner.Package.Type,nil
+	}
 	p:=l.c.pkgs[path]
 	if p==nil{return l.external.Import(path)}
 	if p.State==2{return p.Type,nil}
@@ -138,6 +144,10 @@ func typedIRListOutput(root,flags string,args ...string)([]byte,error){
 }
 
 func loadTypedIR(src,selector,tests string)(*IRProgram,error){
+	return loadTypedIRWithExternal(src,selector,tests,"")
+}
+
+func loadTypedIRWithExternal(src,selector,tests,externalManifest string)(*IRProgram,error){
 	if tests!="omit"&&tests!="unit"{return nil,fmt.Errorf("typed-ir supports production commands or all original Test roots under --tests unit")}
 	root,err:=filepath.Abs(src)
 	if err!=nil{return nil,err}
@@ -146,6 +156,11 @@ func loadTypedIR(src,selector,tests string)(*IRProgram,error){
 	modInfo,e:=os.Lstat(filepath.Join(root,"go.mod"))
 	if e!=nil||!modInfo.Mode().IsRegular(){return nil,fmt.Errorf("expected regular local go.mod at source root")}
 	if sumInfo,e:=os.Lstat(filepath.Join(root,"go.sum"));e==nil&&!sumInfo.Mode().IsRegular(){return nil,fmt.Errorf("go.sum must be a regular local module file")}else if e!=nil&&!os.IsNotExist(e){return nil,e}
+	var externalPlan *typedIRExternalPlan
+	if externalManifest!=""{
+		if tests!="omit"{return nil,fmt.Errorf("explicit external manual source requires a production command")}
+		externalPlan,err=readTypedIRExternalPlan(root,externalManifest);if err!=nil{return nil,err}
+	}
 	if selector==""{selector="."}
 	if selector!="."&&(!strings.HasPrefix(selector,"./")||strings.Contains(selector,"...")||
 		"./"+filepath.ToSlash(filepath.Clean(selector))!=selector){
@@ -164,6 +179,9 @@ func loadTypedIR(src,selector,tests string)(*IRProgram,error){
 	if tests=="unit"{testingReceipt,err=typedIRTestingProfile(environment.GOVERSION,environment.GOROOT);if err!=nil{return nil,err}}
 	// The shared memory/runtime ABI is first qualified for this Go target.
 	if environment.GOOS!="linux"||environment.GOARCH!="amd64"{return nil,fmt.Errorf("typed-ir memory ABI currently requires Go linux/amd64")}
+	if externalPlan!=nil&&(environment.GOVERSION!="go1.26.3"||environment.GOFLAGS!=""){
+		return nil,fmt.Errorf("explicit external manual source requires the pinned ordinary Go target/profile")
+	}
 	sizes:=types.SizesFor("gc",environment.GOARCH)
 	if sizes==nil{return nil,fmt.Errorf("unknown Go target architecture %s",environment.GOARCH)}
 	intBits:=int(sizes.Sizeof(types.Typ[types.Int])*8)
@@ -182,6 +200,7 @@ func loadTypedIR(src,selector,tests string)(*IRProgram,error){
 	stockPaths:=map[string]bool{}
 	stockMetadata:=map[string]GoPackage{}
 	stockCompiled:=map[string][]string{}
+	var externalCompiled []string // actual selected driver CompiledGoFiles for explicit owner only
 	var list []GoPackage
 	dec:=json.NewDecoder(bytes.NewReader(raw))
 	for{
@@ -195,6 +214,9 @@ func loadTypedIR(src,selector,tests string)(*IRProgram,error){
 			stockPaths[q.ImportPath]=true;stockMetadata[q.ImportPath]=q
 			stockCompiled[q.ImportPath]=append([]string(nil),listedSource.CompiledGoFiles...)
 		}
+		if externalPlan!=nil&&q.ImportPath==externalPlan.spec.PackagePath{
+			externalCompiled=append([]string(nil),listedSource.CompiledGoFiles...)
+		}
 		list=append(list,q)
 	}
 	var selection *typedIRTestSelection
@@ -207,6 +229,12 @@ func loadTypedIR(src,selector,tests string)(*IRProgram,error){
 	for _,metadata:=range list{
 		if metadata.Standard&&metadata.Goroot{continue}
 		key:=metadata.ImportPath
+		if externalPlan!=nil&&key==externalPlan.spec.PackagePath{
+			if l.externalSource!=nil{return nil,fmt.Errorf("duplicate selected external source owner")}
+			owner,err:=externalPlan.checkSelected(metadata,externalCompiled,c.fs,sizes);if err!=nil{return nil,err}
+			l.externalSource=owner
+			continue // source-check-only, never a generated local c.pkgs entry
+		}
 		if selection!=nil{
 			if _,keep:=selection.source[key];!keep{continue}
 			metadata.ImportPath=selection.logical[key]
@@ -241,7 +269,11 @@ func loadTypedIR(src,selector,tests string)(*IRProgram,error){
 	}
 	if selection==nil&&selected!=1{return nil,fmt.Errorf("expected exactly one ordinary selected source package")}
 	if selection!=nil&&len(c.pkgs)!=len(selection.source){return nil,fmt.Errorf("incomplete typed original test source graph")}
+	if externalPlan!=nil&&(l.externalSource==nil||externalPlan.owner!=l.externalSource){return nil,fmt.Errorf("explicit external source dependency was not selected")}
 	l.external=importer.ForCompiler(c.fs,"gc",func(path string)(io.ReadCloser,error){
+		// The independent export corroboration in the external source
+		// check does not become a second object in this stock importer.
+		if externalPlan!=nil&&path==externalPlan.spec.PackagePath{return nil,fmt.Errorf("external package must retain its actual canonical source checker identity")}
 		if exports[path]==""{return nil,fmt.Errorf("missing selected stock package export: %s",path)}
 		return os.Open(exports[path])
 	})
@@ -255,6 +287,10 @@ func loadTypedIR(src,selector,tests string)(*IRProgram,error){
 	p.StockProfile=&typedIRStockProfile{GoRoot:environment.GOROOT,GoVersion:environment.GOVERSION,
 		GoOS:environment.GOOS,GoArch:environment.GOARCH,GoFlags:environment.GOFLAGS,
 		packages:stockMetadata,compiledGoFiles:stockCompiled}
+	if externalPlan!=nil{
+		if p.Entry==0||p.packageIDs[l.externalSource.Package.Type]!=0||p.StockPaths[externalPlan.spec.PackagePath]{return nil,fmt.Errorf("different explicit external source command ownership")}
+		p.externalPlan=externalPlan
+	}
 	if selection!=nil{
 		p.TestingGoVersion,p.TestingGoRoot,p.TestingProfile=environment.GOVERSION,environment.GOROOT,testingReceipt
 		testing,err:=l.external.Import("testing");if err!=nil{return nil,err}
@@ -278,8 +314,18 @@ func(p *IRProgram) checkSourceSnapshot()error{
 }
 
 func runTypedIR(src,selector,out,mode,appendProfile,tests string,manualOptions ...string)int{
+	return runTypedIRWithExternal(src,selector,out,mode,appendProfile,tests,"",manualOptions...)
+}
+
+func runTypedIRWithExternal(src,selector,out,mode,appendProfile,tests,externalManifest string,manualOptions ...string)int{
 	switch mode{case "none","fmt","check","fix":default:fail("typed-ir","expected postprocess none, fmt, check, or fix")}
-	program,err:=loadTypedIR(src,selector,tests)
+	if externalManifest!=""{
+		if mode!="none"||tests!="omit"||appendProfile!=""||len(manualOptions)>1||
+			(len(manualOptions)==1&&manualOptions[0]!=""){
+			fail("typed-ir-external-manual","first explicit external manual route requires ordinary command, no local manual option, --tests omit, --postprocess none and no append profile")
+		}
+	}
+	program,err:=loadTypedIRWithExternal(src,selector,tests,externalManifest)
 	if err!=nil{fail("typed-ir-source",err.Error())}
 	if len(manualOptions)>1{fail("typed-ir-manual","expected one explicit manual adapter manifest")}
 	if len(manualOptions)==1&&manualOptions[0]!=""{
@@ -343,6 +389,7 @@ func runTypedIR(src,selector,out,mode,appendProfile,tests string,manualOptions .
 		}
 	}
 	if len(program.TestRoots)!=0{if err=bindTypedIRTestRoots(program,bindings);err!=nil{typedIRReport(program,err)}}
+	if err=program.prepareExternalManualProgram(bindings);err!=nil{typedIRReport(program,err)}
 	if err=verifyTypedIR(program);err!=nil{typedIRReport(program,err)}
 	// Only the completed actual graph may discharge explicit v3 source
 	// dispositions. Never use this proof to omit a newly reached body.
@@ -360,6 +407,7 @@ func runTypedIR(src,selector,out,mode,appendProfile,tests string,manualOptions .
 	if err=program.checkSourceSnapshot();err!=nil{fail("typed-ir-source",err.Error())}
 	if program.manualPlan!=nil{if err=program.recheckManualInput();err!=nil{fail("typed-ir-manual",err.Error())}}
 	if program.manualUnsafeRegions!=nil{if err=program.manualUnsafeRegions.revalidate();err!=nil{fail("typed-ir-manual-unsafe-regions",err.Error())}}
+	if err=program.verifyExternalManualProgram();err!=nil{fail("typed-ir-external-manual",err.Error())}
 	if err=program.Compiler.publishFiles(out,mode);err!=nil{fail("typed-ir-publication",err.Error())}
 	fmt.Printf("typed-ir: generated %d Go source counterparts\n",len(program.Files)-1)
 	return 0
