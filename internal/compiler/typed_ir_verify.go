@@ -45,6 +45,7 @@ func verifyTypedIR(p *IRProgram) error {
 		if p.Entry!=0||r.Object==nil||!seen[r.Symbol]||!hasFile(r.File)||!hasPackage(r.Package)||p.Files[r.File].Package!=r.Package{return fmt.Errorf("invalid original typed Test root identity")}
 		fn:=p.Function(r.Symbol);if fn==nil||fn.File!=r.File||fn.Package!=r.Package||len(fn.Params)!=1||len(fn.Results)!=0{return fmt.Errorf("original Test root lost concrete source body")}
 	}
+	if err:=verifyTypedIRManualProgram(p);err!=nil{return err}
 	return verifyTypedIRRangeDeferOwners(p)
 }
 
@@ -171,7 +172,8 @@ func verifyTypedIRFunction(p *IRProgram,f *IRFunction) error {
 	for n:=1;n<len(f.Blocks);n++{
 		b:=f.Blocks[n];if b.ID!=IRBlockID(n){return fail(b.Term.Span,"block identity")}
 		for i,x:=range b.Instrs{
-			if x.Op==IRInvalid||x.Op>IRRangeFuncCall{return fail(x.Span,"invalid operation")}
+			if x.Op==IRInvalid||x.Op>IRManualInvoke{return fail(x.Span,"invalid operation")}
+			if x.Op==IRManualInvoke&&f.ManualAdapter==0{return fail(x.Span,"manual invocation without actual owned local body")}
 			for _,v:=range x.Results{
 				if !hasValue(v){return fail(x.Span,"invalid result")}
 				if _,ok:=defs[v];ok{return fail(x.Span,"duplicate value definition %d",v)}

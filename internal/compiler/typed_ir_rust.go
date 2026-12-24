@@ -339,6 +339,7 @@ func(e irRustEmitter) call(i IRInstr)(string,error){
 }
 
 func(e irRustEmitter) instruction(i IRInstr)(string,error){
+	if i.Op==IRManualInvoke{return renderTypedIRManualInvoke(e,i)}
 	if i.Op==IRDefer{return e.normalDeferredCall(i)}
 	for _,lower:=range []func(IRInstr)(string,bool,error){e.stockInstruction,e.testingInstruction,e.interfaceInstruction,e.callableInstruction,e.memoryInstruction}{
 		code,handled,err:=lower(i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
@@ -594,6 +595,7 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 		}
 		out["src/"+pn+".rs"]=[]byte(module.String())
 	}
+	if p.manualPlan!=nil{if err:=appendTypedIRManualAssets(e,&root,out);err!=nil{return err}}
 	layouts,err:=e.memoryRecordModule(roots);if err!=nil{return err}
 	out["src/go_memory_types.rs"]=[]byte(layouts)
 	rootPath:="src/lib.rs"
@@ -623,7 +625,7 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 	out["go2rust-manifest.json"]=append(manifest,'\n')
 	blocks,ops,instances,closures,initializers,declared:=0,0,0,0,0,0
 	for _,file:=range p.Files[1:]{for _,d:=range file.AST.Decls{if _,ok:=d.(*ast.FuncDecl);ok{declared++}}}
-	for _,fn:=range p.Functions{blocks+=len(fn.Blocks)-1;for _,b:=range fn.Blocks[1:]{ops+=len(b.Instrs)};switch{case fn.InitOwner:initializers++;case fn.Closure!=0:closures++;case fn.Instance!=0:instances++}}
+	for _,fn:=range p.Functions{blocks+=len(fn.Blocks)-1;for _,b:=range fn.Blocks[1:]{ops+=len(b.Instrs)};switch{case fn.InitOwner:initializers++;case fn.Closure!=0:closures++;case fn.Instance!=0&&fn.ManualAdapter==0:instances++}}
 	receipt,err:=json.MarshalIndent(struct{
 		Schema string `json:"schema"`
 		Backend string `json:"backend"`

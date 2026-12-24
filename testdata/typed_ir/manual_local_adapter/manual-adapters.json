@@ -1,0 +1,16 @@
+{
+  "schema": "go2rust-manual-adapters/v1",
+  "adapters": [
+    {
+      "package": "example.invalid/hybridmanual",
+      "go_file": "main.go",
+      "go_sha256": "f1e335dcd15ca64a75cc6e2ba68959623eb2d38c892b1b922cf4698e6ccddc1b",
+      "function": "decodePair",
+      "rust_file": "decode.rs",
+      "rust_sha256": "ef7a8bede1b0baef0a160a743ebb530b588a206132a271b1cc6ee20778723e70",
+      "args": [
+        "readonly_visible_bytes"
+      ]
+    }
+  ]
+}
