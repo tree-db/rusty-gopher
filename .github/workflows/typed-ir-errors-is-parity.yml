@@ -51,7 +51,7 @@ jobs:
           set -euo pipefail
           printf '%s  %s\n' 'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
             'f46229d23e75b69c9b26b3eb3ec2250b9aaa57f0218fe21bb2a77eaf5e980986' testdata/typed_ir/stock_error_is/go.mod \
-            '9d2906167c70d0def065eb0dd5979f654d3935b03971053bacab9fda693f2047' testdata/typed_ir/stock_error_is/main.go | sha256sum --strict --check
+            'be85f715719757a1f1d80a1ce3b88ae4feacac2db2e75b096bc81b8670df071c' testdata/typed_ir/stock_error_is/main.go | sha256sum --strict --check
           test "$(find testdata/typed_ir/stock_error_is -mindepth 1 | wc -l)" -eq 2
           test ! -L testdata/typed_ir/stock_error_is/go.mod
           test ! -L testdata/typed_ir/stock_error_is/main.go
@@ -69,7 +69,7 @@ jobs:
             --source testdata/typed_ir/stock_error_is \
             --package . --tests omit --evidence "$proof"
           test -f "$proof/RESULT.json"
-          printf 'true false\ntrue ab\ntrue true\ntrue false\n' | cmp - "$proof/native-run.stdout"
+          printf 'true false\ntrue au(a)b\ntrue true\ntrue false\n' | cmp - "$proof/native-run.stdout"
           test ! -s "$proof/native-run.stderr"
           test "$(cat "$proof/native-run.status")" = 0
       - name: Retain original witness, actual generated Rust and process evidence

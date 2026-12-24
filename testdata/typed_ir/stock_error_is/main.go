@@ -19,7 +19,10 @@ func (c *Check) Is(target error) bool {
     return c.target == target
 }
 
-func (c *Check) Unwrap() error { return c.next }
+func (c *Check) Unwrap() error {
+    *c.log += "u(" + c.name + ")"
+    return c.next
+}
 
 func main() {
     base := errors.New("leaf")
