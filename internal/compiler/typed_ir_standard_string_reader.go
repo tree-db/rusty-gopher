@@ -154,10 +154,7 @@ func(q *typedIRInterfacePlanner) stringReaderSite(f *IRFunction,i IRInstr)(*type
             recv,err:=irInterfaceValueType(p,f,i.Inputs[0]);if err!=nil{return nil,err}
             if !types.Identical(recv,o.ptr){return nil,fmt.Errorf("typed strings.Reader: different sampled receiver")}
             result,err:=irInterfaceValueType(p,f,i.Results[0]);if err!=nil{return nil,err}
-            bound,ok:=result.Underlying().(*types.Signature)
-            if !ok||bound.Recv()!=nil||bound.Variadic()||
-                !types.Identical(bound.Params(),plan.sig.Params())||
-                !types.Identical(bound.Results(),plan.sig.Results()){
+            if !typedIRStockBoundSignatureMatches(result,plan.sig){
                 return nil,fmt.Errorf("typed strings.Reader: different actual bound method signature")
             }
             site.bound=true

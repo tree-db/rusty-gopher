@@ -21,6 +21,19 @@ type typedIRStockProfile struct {
     packages map[string]GoPackage
 }
 
+// A canonical IR signature is interned by Go type identity, which
+// deliberately ignores receivers. Its retained types.Signature can be
+// the declaring method's metadata even for a sampled bound callable.
+// The individual provider proves the actual selected method, instance,
+// receiver mode and sampled receiver separately; compare only the real
+// callable parameters, results and variadic identity here.
+func typedIRStockBoundSignatureMatches(actual types.Type,declared *types.Signature)bool{
+    if actual==nil||declared==nil{return false}
+    a:=typedIRSignatureWithoutReceiver(actual.Underlying())
+    d:=typedIRSignatureWithoutReceiver(declared)
+    return a!=nil&&d!=nil&&types.Identical(a,d)
+}
+
 type preparedTypedIRStock struct {
     program *IRProgram
     owner *typedIRInterfacePlanner

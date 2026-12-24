@@ -138,10 +138,7 @@ func typedIREndianPlanSite(p *IRProgram, f *IRFunction, i IRInstr)(*typedIREndia
         recv,err:=irInterfaceValueType(p,f,i.Inputs[0]);if err!=nil{return nil,err}
         if !types.Identical(recv,plan.owner.receiver){return nil,fmt.Errorf("binary endian receiver projection differs from the declared owner")}
         result,err:=irInterfaceValueType(p,f,i.Results[0]);if err!=nil{return nil,err}
-        binding,ok:=result.Underlying().(*types.Signature)
-        if !ok||binding.Recv()!=nil||binding.Variadic()||
-            !types.Identical(binding.Params(),plan.signature.Params())||
-            !types.Identical(binding.Results(),plan.signature.Results()){
+        if !typedIRStockBoundSignatureMatches(result,plan.signature){
             return nil,fmt.Errorf("binary endian bound callable differs from actual selected method signature")
         }
         return &typedIREndianSite{symbol:i.Symbol,method:plan},nil
