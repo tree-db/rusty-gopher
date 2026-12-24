@@ -310,6 +310,8 @@ type IRProgram struct {
 	manualInitializerOwners map[IRSymbolID]*typedIRManualInitOwner // actual ordered source row intervals
 	manualUnsafeRegions *typedIRManualUnsafeRegionProof // explicit v3 final source disposition, never a reachability grant
 	externalPlan *typedIRExternalPlan // explicit selected source-check-only dependency, never local/stock
+	externalValueStartup *typedIRExternalValueStartupProof // actual distinct explicit private initialized value, never v1 no-work
+	externalValueEmission *typedIRExternalValueEmission // actual separate emitted root action and receipt
 	externalManualProvider *typedIRExternalProvider // actual complete final direct call and startup proof
 	externalManualEmissions map[typedIRExternalEmissionKey]typedIRExternalEmittedSite // actual physical caller emission custody
 	packageIDs map[*types.Package]IRPackageID

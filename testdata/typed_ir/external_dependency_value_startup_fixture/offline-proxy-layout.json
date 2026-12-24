@@ -1,0 +1,39 @@
+{
+  "scope": "source-only independent ordinary external real value-startup fixture; no archive, module cache seed, network or native/Rust run occurred",
+  "module": "example.invalid/extstate",
+  "version": "v1.0.0",
+  "module_sum": "h1:495GZopKuvYXd5Vj15S0BXHrxjucNL/ZjRxiZxlX7ok=",
+  "go_mod_sum": "h1:uG9XX+QlNmn4mzjTHgLl3eQf6qCciX8/aWyC6/HU/+4=",
+  "zip_prefix": "example.invalid/extstate@v1.0.0/",
+  "zip_entries": [
+    {
+      "input": "dependency/go.mod",
+      "archive": "example.invalid/extstate@v1.0.0/go.mod",
+      "sha256": "4ee2ae3253ad6d88cde2c83821fa4adcd1569ac242481e7493828456c6093e83",
+      "bytes": 43
+    },
+    {
+      "input": "dependency/values.go",
+      "archive": "example.invalid/extstate@v1.0.0/values.go",
+      "sha256": "c5d9b78a33d1d6f8250eb612930b02ee1cee725f26f091f6ed1d003c386749ad",
+      "bytes": 460
+    }
+  ],
+  "file_proxy": {
+    "module_mod_input": "dependency/go.mod",
+    "info": {
+      "Version": "v1.0.0",
+      "Time": "2020-01-01T00:00:00Z"
+    },
+    "versions": [
+      "v1.0.0"
+    ]
+  },
+  "future_scope": "A future explicitly selected ordinary proof may provision this exact local-only authored module/cache, verify actual external initialization before local snapshot and both later calls, and retain the actual original Snapshot declaration as an unsupported observer without calling it. No arbitrary external code or real CRC dependency substitution.",
+  "predicted_native": {
+    "stdout": "",
+    "stderr": "34 17 51\n",
+    "exit": 0,
+    "observed": false
+  }
+}

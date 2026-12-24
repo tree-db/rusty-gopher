@@ -559,3 +559,53 @@ receipts, plus complete physical Cargo prerequisites, are verified by
 the independent external replay. Existing ordinary and local manual
 verification remain unchanged. This proves only the closed selected
 source boundary, not arbitrary third-party package or startup support.
+
+## Explicit external initialized-value capsule
+
+The next opt-in external manifest schema, `go2rust-external-manual/v2`,
+retains actual selected source/caller and Rust ABI ownership but
+permits one actual private owned value initializer. The initial
+qualified target shape is deliberately closed: one actual local
+ordinary command package, its only direct import the selected
+external dependency, and that external source package has no imports,
+foreign sources, compiler directives or explicit init functions. This
+restriction is needed because the existing local-only initialization
+order does not prove arbitrary mixed local/external Go task ordering.
+No other stock startup effect can interleave in this first state
+scope. Broader mixed package scheduling requires a separate actual
+dependency and effect ordering proof.
+
+The source contract identifies the exact original checked private
+Var, single InitOrder RHS, initialized owned scalar/fixed-array type
+and explicitly supplied Rust initializer. The generated state owner
+executes that real action once before the first actual importing
+local package initializer, storing the actual owned result. Every
+explicit supported observer is bound to the same canonical source
+declaration and gets an invocation-only immutable reference to that
+RootValue inside the typed Rust wrapper; the original checked Go
+caller/formal/owned-result ABI and ordinary evaluated SSA inputs are
+unchanged. The state-bearing receipt is distinct from a v1
+no-local-work startup receipt.
+
+The actual selected external source/export public ordinary free
+functions are partitioned into explicit supported observers and
+explicit unsupported observer declarations, with source identity and
+reason. All live external callable symbols/sites in the final
+translated outer graph must use the supported contract. This is not
+a claim that a native implementation's unsupported internal
+declaration can never be invoked, or that it was translated.
+The first positive source capsule has no unrepresented startup
+effects: its one actual owned initializer is represented; the
+unselected observer API is separately disclosed, receives no
+generated/implemented-function credit, and cannot cross the
+selected outer IR.
+
+The independent ordinary state replay verifies the same selected
+physical external source and local file-only module/cache custody as
+v1, actual native/Go-free Rust debug/release behavior, exact startup
+root statement before the actual local InitOrder call, typed
+initialized state ABI and local snapshot store, all selected caller
+byte ranges and both complete physical dependency sets. Its separate
+`EXTERNAL-VALUE-POSITIVE-PROOF.json` must pass in addition to the
+ordinary differential. Existing v1 and local manual v1/v2/v3 routes
+and independent verifier files remain unchanged.

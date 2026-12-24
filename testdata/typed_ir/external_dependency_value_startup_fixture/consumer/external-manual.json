@@ -1,0 +1,49 @@
+{
+  "schema": "go2rust-external-manual/v2",
+  "dependency": {
+    "module_path": "example.invalid/extstate",
+    "version": "v1.0.0",
+    "module_sum": "h1:495GZopKuvYXd5Vj15S0BXHrxjucNL/ZjRxiZxlX7ok=",
+    "go_mod_sum": "h1:uG9XX+QlNmn4mzjTHgLl3eQf6qCciX8/aWyC6/HU/+4=",
+    "go_version": "1.26.3",
+    "go_mod_sha256": "4ee2ae3253ad6d88cde2c83821fa4adcd1569ac242481e7493828456c6093e83",
+    "package_path": "example.invalid/extstate",
+    "package_name": "extstate",
+    "sources": [
+      {
+        "file": "values.go",
+        "sha256": "c5d9b78a33d1d6f8250eb612930b02ee1cee725f26f091f6ed1d003c386749ad"
+      }
+    ],
+    "functions": [
+      {
+        "go_file": "values.go",
+        "function": "Value",
+        "rust_file": "value.rs",
+        "rust_sha256": "7ad7a2f7fccfb36f486913defb58f630f1df1ee55ceaf782f8d498cb3b9b86f0",
+        "args": [
+          "value"
+        ]
+      }
+    ]
+  },
+  "initializer": {
+    "go_file": "values.go",
+    "go_sha256": "c5d9b78a33d1d6f8250eb612930b02ee1cee725f26f091f6ed1d003c386749ad",
+    "variable": "values",
+    "rust_file": "seed.rs",
+    "rust_sha256": "e01bcb1473cfee4d45f10991d961ea2dba703591517c93b862a76b77f8989855",
+    "observers": [
+      "Value"
+    ]
+  },
+  "unsupported_observers": [
+    {
+      "go_file": "values.go",
+      "go_sha256": "c5d9b78a33d1d6f8250eb612930b02ee1cee725f26f091f6ed1d003c386749ad",
+      "function": "Snapshot",
+      "reason": "The capsule supports scalar Value reads only, not the separate public whole-array observer."
+    }
+  ],
+  "unrepresented_startup_effects": []
+}

@@ -670,6 +670,7 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner)error{
 		rootPath="src/main.rs"
 	}
 	out[rootPath]=[]byte(root.String())
+	if err:=finishTypedIRExternalValueEmission(e,rootPath,out);err!=nil{return err}
 	cargoManifest:="[package]\nname = \"go2rust-output\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n"
 	if testMode{cargoManifest+="autotests = false\n\n[[test]]\nname = \"original_go\"\npath = \"src/go_test_main.rs\"\nharness = false\n"}
 	out["Cargo.toml"]=[]byte(cargoManifest)

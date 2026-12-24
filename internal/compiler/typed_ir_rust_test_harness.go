@@ -36,6 +36,7 @@ func(e irRustEmitter) writePackageInitializers(root *strings.Builder)error{
 			root.WriteString(code)
 			done[j]=true
 		}
+		if err:=emitTypedIRExternalValueStartup(e,root,id);err!=nil{return err}
 		pkg:=e.p.Packages[id]
 		var calls []IRSymbolID
 		if pkg.InitFunction!=0{calls=append(calls,pkg.InitFunction)}
@@ -48,6 +49,7 @@ func(e irRustEmitter) writePackageInitializers(root *strings.Builder)error{
 	for _,emitted:=range done{
 		if !emitted{return fmt.Errorf("prepared stock initialization has no actual source dependency boundary")}
 	}
+	if e.p.externalValueStartup!=nil&&(e.p.externalValueEmission==nil||!e.p.externalValueEmission.emitted){return fmt.Errorf("external initialized value has no actual source dependency boundary")}
 	return nil
 }
 

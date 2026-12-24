@@ -15,19 +15,30 @@ import (
 // selected package and actual source initialization proof are distinct
 // from the final manual callable transaction. No external package is
 // added to the generated local source registry or the stock registry.
-func readTypedIRExternalPlan(root,name string)(*typedIRExternalPlan,error){
-    if name==""{return nil,nil}
-    if !filepath.IsAbs(root){return nil,fmt.Errorf("missing actual selected module root")}
+func readTypedIRExternalPlans(root,name string)(*typedIRExternalPlan,*typedIRExternalValueStartupPlan,error){
+    if name==""{return nil,nil,nil}
+    if !filepath.IsAbs(root){return nil,nil,fmt.Errorf("missing actual selected module root")}
     path:=name
     if !filepath.IsAbs(path){path=filepath.Join(root,path)}
-    path,err:=filepath.Abs(path);if err!=nil{return nil,err}
-    if filepath.Ext(path)!=".json"||!in(root,path){return nil,fmt.Errorf("external manual manifest must be inside the selected local module")}
+    path,err:=filepath.Abs(path);if err!=nil{return nil,nil,err}
+    if filepath.Ext(path)!=".json"||!in(root,path){return nil,nil,fmt.Errorf("external manual manifest must be inside the selected local module")}
     actual,err:=filepath.EvalSymlinks(path)
-    if err!=nil||actual!=path{return nil,fmt.Errorf("external manual manifest is not a canonical physical file")}
+    if err!=nil||actual!=path{return nil,nil,fmt.Errorf("external manual manifest is not a canonical physical file")}
     info,err:=os.Lstat(actual)
-    if err!=nil||!info.Mode().IsRegular(){return nil,fmt.Errorf("external manual manifest is not a regular file")}
-    raw,err:=os.ReadFile(actual);if err!=nil{return nil,err}
-    return prepareTypedIRExternalPlan(root,actual,raw)
+    if err!=nil||!info.Mode().IsRegular(){return nil,nil,fmt.Errorf("external manual manifest is not a regular file")}
+    raw,err:=os.ReadFile(actual);if err!=nil{return nil,nil,err}
+    // The exact version-specific raw manifest parser still checks all
+    // physical input custody and canonical closed fields. No state proof
+    // is synthesized from an ordinary v1 selection.
+    var fields map[string]json.RawMessage
+    var schema string
+    if json.Unmarshal(raw,&fields)==nil&&json.Unmarshal(fields["schema"],&schema)==nil&&schema=="go2rust-external-manual/v2"{
+        state,err:=prepareTypedIRExternalValueStartupPlan(root,actual,raw);if err!=nil{return nil,nil,err}
+        if state==nil||state.base==nil{return nil,nil,fmt.Errorf("missing actual explicit external initialized state plan")}
+        return state.base,state,nil
+    }
+    plan,err:=prepareTypedIRExternalPlan(root,actual,raw)
+    return plan,nil,err
 }
 
 // Freeze direct explicit provider only after all actual bodies and
@@ -36,14 +47,16 @@ func readTypedIRExternalPlan(root,name string)(*typedIRExternalPlan,error){
 func(p *IRProgram) prepareExternalManualProgram(b *typedIRInstanceBindings)error{
     if p==nil{return fmt.Errorf("missing external manual program")}
     if p.externalPlan==nil{
-        if p.externalManualProvider!=nil||len(p.externalManualEmissions)!=0{return fmt.Errorf("unowned external manual provider")}
+        if p.externalManualProvider!=nil||p.externalValueStartup!=nil||p.externalValueEmission!=nil||len(p.externalManualEmissions)!=0{return fmt.Errorf("unowned external manual provider")}
         return nil
     }
-    if p.externalManualProvider!=nil||len(p.externalManualEmissions)!=0||p.manualPlan!=nil||p.Entry==0||len(p.TestRoots)!=0||
+    if p.externalManualProvider!=nil||p.externalValueEmission!=nil||len(p.externalManualEmissions)!=0||p.manualPlan!=nil||p.Entry==0||len(p.TestRoots)!=0||
         b==nil||b.Program!=p||b.Graph==nil{
         return fmt.Errorf("different explicit external manual program transaction")
     }
-    provider,err:=prepareTypedIRExternalProvider(p,b,p.externalPlan)
+    var provider *typedIRExternalProvider
+    var err error
+    if p.externalValueStartup!=nil{provider,err=prepareTypedIRExternalValueProvider(p,b,p.externalValueStartup)}else{provider,err=prepareTypedIRExternalProvider(p,b,p.externalPlan)}
     if err!=nil{return err}
     p.externalManualProvider=provider
     return p.verifyExternalManualProgram()
@@ -52,14 +65,23 @@ func(p *IRProgram) prepareExternalManualProgram(b *typedIRInstanceBindings)error
 func(p *IRProgram) verifyExternalManualProgram()error{
     if p==nil{return fmt.Errorf("missing external manual program receipt")}
     if p.externalPlan==nil{
-        if p.externalManualProvider!=nil{return fmt.Errorf("unowned external manual provider")}
+        if p.externalManualProvider!=nil||p.externalValueStartup!=nil||p.externalValueEmission!=nil{return fmt.Errorf("unowned external manual provider")}
         return nil
     }
     provider:=p.externalManualProvider
     if provider==nil||provider.program!=p||provider.plan!=p.externalPlan||
-        provider.startup==nil||provider.startup.program!=p||provider.startup.owner!=p.externalPlan.owner||
-        p.externalPlan.owner==nil||p.externalPlan.owner.Package==nil||p.manualPlan!=nil{
+        p.externalPlan.owner==nil||p.externalPlan.owner.Package==nil||p.manualPlan!=nil||
+        provider.valueStartup!=p.externalValueStartup{
         return fmt.Errorf("missing matching explicit external source/call/startup transaction")
+    }
+    if p.externalValueStartup!=nil{
+        if provider.startup!=nil||provider.valueImports==nil||provider.valueImports.program!=p||
+            provider.valueImports.owner!=p.externalPlan.owner||p.externalValueStartup.owner!=p.externalPlan.owner{
+            return fmt.Errorf("missing actual explicit external initialized value startup transaction")
+        }
+    }else if provider.startup==nil||provider.startup.program!=p||provider.startup.owner!=p.externalPlan.owner||
+        provider.valueImports!=nil||p.externalValueEmission!=nil{
+        return fmt.Errorf("missing matching explicit external closed source startup transaction")
     }
     return provider.revalidate()
 }
@@ -67,8 +89,7 @@ func(p *IRProgram) verifyExternalManualProgram()error{
 func(p *IRProgram) ownsExternalManualImport(source,dep *types.Package)bool{
     if p==nil||p.externalPlan==nil||p.externalManualProvider==nil{return false}
     provider:=p.externalManualProvider
-    return provider.program==p&&provider.plan==p.externalPlan&&provider.startup!=nil&&
-        provider.startup.owner==p.externalPlan.owner&&provider.startup.ownsImport(p,source,dep)
+    return provider.program==p&&provider.plan==p.externalPlan&&provider.valueStartup==p.externalValueStartup&&provider.ownsImport(p,source,dep)
 }
 
 func(e irRustEmitter) externalManualInstruction(i IRInstr)(string,bool,error){
@@ -154,17 +175,22 @@ func appendTypedIRExternalManualAssets(e irRustEmitter,root *strings.Builder,out
     }
     if err:=p.verifyExternalManualProgram();err!=nil{return err}
     packet,err:=p.externalManualProvider.artifacts(e);if err!=nil{return err}
-    if packet==nil||packet.Startup==nil||len(packet.Functions)==0||
-        len(packet.Startup.SelectedSources)==0||packet.Startup.Role!="source_checked_no_local_initialization"||
+    if packet==nil||len(packet.Functions)==0{return fmt.Errorf("missing actual external callable asset receipt")}
+    sourceFiles:=len(p.externalPlan.owner.files)
+    schema:="go2rust-external-manual-adapters/receipt-v1"
+    if p.externalValueStartup!=nil{
+        if packet.Startup!=nil||sourceFiles==0||p.externalValueEmission!=nil{return fmt.Errorf("different actual initialized value external asset receipt")}
+        schema="go2rust-external-manual-adapters/receipt-v2"
+    }else if packet.Startup==nil||len(packet.Startup.SelectedSources)==0||packet.Startup.Role!="source_checked_no_local_initialization"||
         packet.Startup.LocalInitRows!=0||packet.Startup.LocalExplicitInits!=0||len(packet.Startup.DirectDependencies)!=0{
         return fmt.Errorf("missing actual closed external source/initializer asset receipt")
     }
     path:=p.externalPlan.manifestPath
     relative,err:=filepath.Rel(p.Compiler.root,path)
     if err!=nil||!in(p.Compiler.root,path){return fmt.Errorf("different actual external manual manifest path")}
-    receipt:=typedIRExternalManualAssetReceipt{Schema:"go2rust-external-manual-adapters/receipt-v1",
+    receipt:=typedIRExternalManualAssetReceipt{Schema:schema,
         ManifestPath:filepath.ToSlash(relative),ManifestSHA256:typedIRManualDigest(p.externalPlan.manifest),
-        ManualExternalFunctionCount:len(packet.Functions),SourceCheckedExternalFiles:len(packet.Startup.SelectedSources),
+        ManualExternalFunctionCount:len(packet.Functions),SourceCheckedExternalFiles:sourceFiles,
         GeneratedLocalSourceFiles:len(p.Files)-1,StartupReceiptPath:"go2rust-external-source-startup.json",
         typedIRExternalArtifactPacket:packet}
     add:=func(path string,data []byte)error{
@@ -223,6 +249,7 @@ func appendTypedIRExternalManualAssets(e irRustEmitter,root *strings.Builder,out
             root.WriteString("mod go_manual_readonly;\n")
         }
     }
+    if p.externalValueStartup!=nil{return prepareTypedIRExternalValueEmission(e,root,out,receipt,add)}
     startup,err:=json.MarshalIndent(packet.Startup,"","  ");if err!=nil{return err}
     if err:=add(receipt.StartupReceiptPath,append(startup,'\n'));err!=nil{return err}
     raw,err:=json.MarshalIndent(receipt,"","  ");if err!=nil{return err}

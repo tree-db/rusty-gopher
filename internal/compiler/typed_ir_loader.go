@@ -245,9 +245,11 @@ func loadTypedIRWithExternal(src,selector,tests,externalManifest string)(*IRProg
 	if e!=nil||!modInfo.Mode().IsRegular(){return nil,fmt.Errorf("expected regular local go.mod at source root")}
 	if sumInfo,e:=os.Lstat(filepath.Join(root,"go.sum"));e==nil&&!sumInfo.Mode().IsRegular(){return nil,fmt.Errorf("go.sum must be a regular local module file")}else if e!=nil&&!os.IsNotExist(e){return nil,e}
 	var externalPlan *typedIRExternalPlan
+	var externalValuePlan *typedIRExternalValueStartupPlan
+	var externalValueStartup *typedIRExternalValueStartupProof
 	if externalManifest!=""{
 		if tests!="omit"{return nil,fmt.Errorf("explicit external manual source requires a production command")}
-		externalPlan,err=readTypedIRExternalPlan(root,externalManifest);if err!=nil{return nil,err}
+		externalPlan,externalValuePlan,err=readTypedIRExternalPlans(root,externalManifest);if err!=nil{return nil,err}
 	}
 	if selector==""{selector="."}
 	if selector!="."&&(!strings.HasPrefix(selector,"./")||strings.Contains(selector,"...")||
@@ -349,7 +351,15 @@ func loadTypedIRWithExternal(src,selector,tests,externalManifest string)(*IRProg
 		key:=metadata.ImportPath
 		if externalPlan!=nil&&key==externalPlan.spec.PackagePath{
 			if l.externalSource!=nil{return nil,fmt.Errorf("duplicate selected external source owner")}
-			owner,err:=externalPlan.checkSelected(metadata,externalCompiled,c.fs,sizes);if err!=nil{return nil,err}
+			var owner *typedIRExternalSourceOwner
+			if externalValuePlan!=nil{
+				proof,err:=externalValuePlan.checkSelected(metadata,externalCompiled,c.fs,sizes);if err!=nil{return nil,err}
+				if proof==nil||proof.owner==nil||proof.plan!=externalValuePlan||externalValuePlan.base!=externalPlan{return nil,fmt.Errorf("different explicit external value startup owner")}
+				externalValueStartup,owner=proof,proof.owner
+			}else{
+				var err error
+				owner,err=externalPlan.checkSelected(metadata,externalCompiled,c.fs,sizes);if err!=nil{return nil,err}
+			}
 			l.externalSource=owner
 			continue // source-check-only, never a generated local c.pkgs entry
 		}
@@ -407,7 +417,10 @@ func loadTypedIRWithExternal(src,selector,tests,externalManifest string)(*IRProg
 		packages:stockMetadata,compiledGoFiles:stockCompiled}
 	if externalPlan!=nil{
 		if p.Entry==0||p.packageIDs[l.externalSource.Package.Type]!=0||p.StockPaths[externalPlan.spec.PackagePath]{return nil,fmt.Errorf("different explicit external source command ownership")}
+		if (externalValuePlan!=nil)!=(externalValueStartup!=nil){return nil,fmt.Errorf("missing actual selected external value startup receipt")}
 		p.externalPlan=externalPlan
+		p.externalValueStartup=externalValueStartup
+		if externalValueStartup!=nil{if err:=checkTypedIRExternalValueStartupScope(p,externalValueStartup);err!=nil{return nil,err}}
 	}
 	if selection!=nil{
 		p.TestingGoVersion,p.TestingGoRoot,p.TestingProfile=environment.GOVERSION,environment.GOROOT,testingReceipt
