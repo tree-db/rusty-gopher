@@ -1,0 +1,98 @@
+name: TreeDB original page-wire native baseline
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-page-native-wire-baseline.yml'
+      - 'scripts/verify/capture-treedb-page-native-baseline.py'
+      - 'scripts/verify/prepare-treedb-page-wire-input.py'
+      - 'internal/compiler/typed_ir_native_linked_init_elf.go'
+      - 'testdata/typed_ir/treedb_page_wire_native/**'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: treedb-page-native-wire-baseline
+  cancel-in-progress: false
+
+jobs:
+  native-wire-baseline:
+    name: Optional / original TreeDB five-record native page baseline
+    if: ${{ github.head_ref == 'generic/treedb-page-native-wire-baseline' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Authenticate exact native-only proof tooling
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' '9055b1fe33318a1a13c77983fb6ba42a3d21cd2f327b66350f5c8b19f436b42b' scripts/verify/capture-treedb-page-native-baseline.py \
+            '8a136e1242d0c46100c61e699785630568f8e165a316ea825583a48aee224d64' scripts/verify/prepare-treedb-page-wire-input.py \
+            'f63b574638246bd2bf1286e52b453bbb435e3d27ceb6a12f0a44fff9afe535f5' scripts/verify/capture-treedb-page-library-selection.py \
+            '4f14e94e4b396f34e5561dc83630078577770990c27020bdad26a196eb2fd8f1' scripts/verify/restore-treedb-page-retained-preseed.py \
+            '681b068a5f0b1be0c7ccaaaf4474370010a2b338e61cd26cd50815373e4e4a59' internal/compiler/typed_ir_native_linked_init_elf.go \
+            'a61b78f2816a5e7e01554df47ab2a85a79f26cb7d8ef12a9652d581e5ecd88a4' testdata/typed_ir/treedb_page_wire_native/native-init-metadata/main.go | sha256sum --check --strict
+      # Original module/toolchain/source bytes were already authenticated
+      # in successful source-only run 51611967426. No second upstream fetch.
+      - name: Read exact prior successful retained library artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          artifact="$(realpath "$RUNNER_TEMP")/retained-treedb-page-native-input.zip"
+          test ! -e "$artifact"
+          curl --fail --silent --show-error --proto '=https' --proto-redir '=https' \
+            --noproxy '*' --location --max-redirs 1 --retry 0 --max-time 180 --max-filesize 89017249 \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' \
+            --header 'X-GitHub-Api-Version: 2022-11-28' \
+            --output "$artifact" 'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17777774358/zip'
+          test "$(wc -c < "$artifact")" = 89017249
+          printf '%s  %s\n' 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$artifact" | sha256sum --check --strict
+      - name: Capture original native producer, freeze five records and measure one reader
+        shell: bash
+        run: |
+          set -euo pipefail
+          artifact="$(realpath "$RUNNER_TEMP/retained-treedb-page-native-input.zip")"
+          out="$(realpath "$RUNNER_TEMP")/tree-db-page-native-proof"
+          python3 -IB scripts/verify/capture-treedb-page-native-baseline.py \
+            --artifact "$artifact" \
+            --assets "$(realpath testdata/typed_ir/treedb_page_wire_native)" \
+            --collector "$(realpath scripts/verify/capture-treedb-page-library-selection.py)" \
+            --restore "$(realpath scripts/verify/restore-treedb-page-retained-preseed.py)" \
+            --freezer "$(realpath scripts/verify/prepare-treedb-page-wire-input.py)" \
+            --elf-source "$(realpath internal/compiler/typed_ir_native_linked_init_elf.go)" \
+            --elf-main "$(realpath testdata/typed_ir/treedb_page_wire_native/native-init-metadata/main.go)" \
+            --out "$out"
+          test -f "$out/PAGE-NATIVE-BASELINE.json"
+          test -f "$out/reader-proof/native-artifact.json"
+      - name: Retain actual source, native process, frozen data and linked metadata evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: treedb-page-wire-native-baseline
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/tree-db-page-native-proof/*.json
+            ${{ runner.temp }}/tree-db-page-native-proof/*.stdout
+            ${{ runner.temp }}/tree-db-page-native-proof/*.stderr
+            ${{ runner.temp }}/tree-db-page-native-proof/custody/RESTORED-PRESEED.json
+            ${{ runner.temp }}/tree-db-page-native-proof/custody/licenses/**
+            ${{ runner.temp }}/tree-db-page-native-proof/custody/preseed/licenses/**
+            ${{ runner.temp }}/tree-db-page-native-proof/original-selected-source/**
+            ${{ runner.temp }}/tree-db-page-native-proof/producer/**
+            ${{ runner.temp }}/tree-db-page-native-proof/reader/**
+            ${{ runner.temp }}/tree-db-page-native-proof/producer-proof/**
+            ${{ runner.temp }}/tree-db-page-native-proof/reader-proof/**
+            ${{ runner.temp }}/tree-db-page-native-proof/freeze/**
+            ${{ runner.temp }}/tree-db-page-native-proof/native-selected-content/**
+            ${{ runner.temp }}/tree-db-page-native-proof/metadata-tool/linked.go
+            ${{ runner.temp }}/tree-db-page-native-proof/metadata-tool/main.go
+            ${{ runner.temp }}/tree-db-page-native-proof/metadata-tool/inspect
