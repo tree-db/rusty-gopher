@@ -120,14 +120,14 @@
       "required": true,
       "match": "exact",
       "observed_packages": [],
-      "reason": "Actual required allocated-empty atomic provider; same p/bindings/profile and no stock/source/int64/bool owners or uses."
+      "reason": "Actual inert canonical directly imported sync/atomic stock owner and exact original checked Int64/Bool nominal metadata descriptors, with no source operation proof and no actual operation owners or uses. This does not admit any atomic API, private source implementation or runtime observer."
     },
     {
       "role": "stock.bits",
       "required": true,
       "match": "exact",
       "observed_packages": [],
-      "reason": "Actual required allocated-empty bits provider; same p, no stock/source profile/owners."
+      "reason": "Actual inert canonical directly imported math/bits stock owner and independently authenticated physical source profile, with no actual operation owners. Source metadata custody is not a bits API, implementation or runtime observer grant."
     },
     {
       "role": "stock.bytesProvider",

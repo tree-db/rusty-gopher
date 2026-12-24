@@ -90,9 +90,9 @@ jobs:
             'd0983857cbb23cb4d86baf28ff7528fbfec01b23732e7bacbc2df69b378a88ad' testdata/typed_ir/treedb_page_root_record_native/cmd/page_root_record_probe/manual-resource-count.rs \
             '0815e92e9274c624a744f12cfaf26beeacd718c5b83c544fc17c04fa56d3b28e' testdata/typed_ir/treedb_page_root_record_native/cmd/page_root_record_probe/manual-resource-get.rs \
             '12df23cf9bd7d7fe9b88868ff6b7cdff85c812147a846b2d1bc7411d9cc37b15' testdata/typed_ir/treedb_page_root_record_native/cmd/page_root_record_probe/manual-resource-close.rs \
-            'b55d7d1d2a5e9637ab1ec5b91fe0bdf57483cf9dfe3e475bc68d606fad5efcd6' scripts/verify/prepare-treedb-root-record-capsule-policy.py \
+            '4a6fc44b6c1dba1b23bdef545be9d79288439447fbfda8733bca01d916dff15a' scripts/verify/prepare-treedb-root-record-capsule-policy.py \
             'b9b38c7aa165dc1c6d004e53a1cdd3406189e89189cc04fa5c1c5060a26f55ea' testdata/typed_ir/treedb_page_root_record_native/policy/index.json \
-            '8a52457eb59ec3a1093c9c4676fdf9d8994e75e6972e0e33e8d356c37247005b' testdata/typed_ir/treedb_page_root_record_native/policy/observer-scope.json \
+            '5c64956a7a4493468730fc0d7ae0e3f269006d76a2323a1e7ec2b346194edd49' testdata/typed_ir/treedb_page_root_record_native/policy/observer-scope.json \
             '19550d4648a5619a08453d6f2f67cbfadfcd861b1362fcd347410c3ba3c14dbc' testdata/typed_ir/treedb_page_root_record_native/policy/part-01.json.chunk \
             'db41949e7a7a2d8d726ee1be463699308ab333078859cbbc7353161209202be7' testdata/typed_ir/treedb_page_root_record_native/policy/part-02.json.chunk \
             'f63495b08de05b66b9e640d400da98bd20cbb3440f3da7707983e14cd29f4c1d' testdata/typed_ir/treedb_page_root_record_native/policy/part-03.json.chunk \
@@ -109,7 +109,7 @@ jobs:
             '19394906f7b068edc9353dae5173e536969157120212a497792658be324b3294' testdata/typed_ir/treedb_page_root_record_native/policy/part-14.json.chunk \
             'ccf218063e1c5830b5ff8659f578f8ab911c4019e831a987203f47610a5d290f' testdata/typed_ir/treedb_page_root_record_native/policy/part-15.json.chunk \
             '93010f77d64e737dc07c3863e9f2cadb8f351f53efeff50ccb9ca3e8901209b0' scripts/verify/restore-treedb-root-record-rust-source-custody.py \
-            '5473e05993433d8b0c9228829dedeccb1593bc9c3e7397b3d05f1716df44fbda' scripts/verify/qualify-treedb-root-record-frozen-reader.py \
+            'c87044dcb1627932fd1ccbf2c333341bda2d7e5ce92a528425482e623ecea47d' scripts/verify/qualify-treedb-root-record-frozen-reader.py \
             '168c7b8a476fea3fd2df12db03c6782c5f6e2df8ce8b7a51ef08c0f73edd2539' scripts/verify/verify-treedb-root-record-emitted-physical.py \
             '86e6a67f457b422ce0a5a89d2baa95e434c3b1ddf66a30d19089905d12e8ba6f' testdata/typed_ir/treedb_page_meta_native/cmd/page_meta_probe/page-local-adapters.json \
             '97826f7df139e465b5e4eef57d77125a03f02fe19e05ffa39e7a0343175d043d' testdata/typed_ir/treedb_page_wire_native/cmd/page_wire_probe/page_decode_header.rs \

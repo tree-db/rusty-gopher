@@ -502,14 +502,21 @@ func prepareTypedIRManualResourceUseProof(p *IRProgram,b *typedIRInstanceBinding
 	source *typedIRManualResourceSource,readonlyBoundary typedIRManualResourceReadonlyBoundary)(*typedIRManualResourceUseProof,error){
 	fail:=func()(*typedIRManualResourceUseProof,error){return nil,fmt.Errorf("unproved actual complete opaque resource retained use")}
 	if p==nil||b==nil||b.Program!=p||b.Graph==nil||b.Graph.expanded!=len(b.Graph.instances)||
-		source==nil||source.compiler!=p.Compiler||p.packageIDs[source.owner.Type]!=0||b.Graph.packages[source.owner.Type]!=nil{return fail()}
+		source==nil||source.compiler!=p.Compiler||p.manualResourcePlan==nil||p.manualResourcePlan.program!=p||
+		p.manualResourcePlan.source!=source||p.packageIDs[source.owner.Type]!=0||b.Graph.packages[source.owner.Type]!=nil{return fail()}
 	if err:=source.revalidate();err!=nil{return nil,err}
 	r:=&typedIRManualResourceUseProof{program:p,bindings:b,source:source,readonlyBoundary:readonlyBoundary}
 	for j:=1;j<len(p.Types);j++{
 		t:=p.Types[j]
 		if t.ID!=IRTypeID(j){return fail()}
 		if t.Go==source.named{
-			if t.Kind!=IRTypeNamed||r.namedType!=0{return fail()};r.namedType=t.ID
+			// The actual original Go named type still carries its full
+			// checked source layout. Its selected IR carrier is an
+			// explicit terminal, not interned private storage metadata.
+			if t.Kind!=IRTypeNamed||r.namedType!=0||t.Underlying!=0||t.Elem!=0||t.Key!=0||
+				t.Len!=0||t.Basic!=0||len(t.Fields)!=0||len(t.Params)!=0||len(t.Results)!=0||
+				t.Receiver!=0||t.RangeSource!=0||t.RangeKey!=0||t.RangeValue!=0||t.Variadic{return fail()}
+			r.namedType=t.ID
 		}
 		if t.Go!=nil&&types.Identical(t.Go,types.NewPointer(source.named)){
 			if t.Kind!=IRTypePointer||r.pointerType!=0{return fail()};r.pointerType=t.ID

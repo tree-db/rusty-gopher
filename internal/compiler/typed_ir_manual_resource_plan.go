@@ -133,13 +133,29 @@ func(r *typedIRManualResourcePlan) revalidateInputs()error{
     return nil
 }
 
+// A source plan is established before the concrete demand registry is
+// rebuilt. Only the same actual checked local source-only nominal object
+// may terminate the runtime type walk; this is no operation/usage grant.
+// The original Go type is never changed and final resource use is mandatory.
+func(p *IRProgram) manualResourceNominalTerminal(named *types.Named)bool{
+    if p==nil||named==nil||p.manualResourcePlan==nil{return false}
+    r:=p.manualResourcePlan
+    return r.program==p&&r.input!=nil&&r.input==p.dependencyCapsuleInput&&
+        r.local!=nil&&r.local==p.localSourceDisposition&&r.source!=nil&&r.source.named==named&&
+        r.owner!=nil&&r.owner.Package!=nil&&r.owner.Source==r.owner.Package&&r.owner.Package.Type!=nil&&
+        r.source.owner==r.owner.Package&&r.local.checked(r.spec.Package)==r.owner.Package&&
+        r.local.sourceOnly(r.spec.Package)&&named.Obj()!=nil&&named.Obj().Pkg()==r.owner.Package.Type&&
+        p.packageIDs[r.owner.Package.Type]==0&&!p.StockPaths[r.spec.Package]
+}
+
 func(e irRustEmitter) manualResourceType(id IRTypeID)(string,bool,error){
     if e.p==nil||e.p.manualResourcePlan==nil{return "",false,nil}
     r:=e.p.manualResourcePlan
     if id==0||int(id)>=len(e.p.Types){return "",false,nil}
     row:=e.p.Types[id]
     if r.source==nil||row.Go!=r.source.named{return "",false,nil}
-    if r.program!=e.p||r.use==nil||r.use.namedType!=id||row.ID!=id||row.Kind!=IRTypeNamed{
+    if r.program!=e.p||r.use==nil||r.use.namedType!=id||row.ID!=id||row.Kind!=IRTypeNamed||
+        row.Underlying!=0||!e.p.manualResourceNominalTerminal(r.source.named){
         return "",true,fmt.Errorf("unproved actual opaque manual resource type terminal")
     }
     // The Go nominal identity remains on this actual IRType. Only the

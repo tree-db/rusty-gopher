@@ -504,12 +504,66 @@ func(f *typedIRDependencyCapsuleFinalEffects) verifyV2PreparedObserverScope()err
     sorts:=s.sorts
     if sorts==nil||sorts.stock!=s||sorts.owner!=nil||sorts.inventory!=nil||len(sorts.calls)!=0||len(sorts.usedBy)!=0||
         !reflect.DeepEqual(sorts.sourceSpec,typedIRStockInventorySpec{}){return fmt.Errorf("actual sort descriptor not empty in fixed capsule scope")}
-    atomics:=s.atomics
-    if atomics==nil||atomics.program!=p||atomics.bindings!=r.bindings||atomics.profile!=s.profile||
-        atomics.stock!=nil||atomics.source!=nil||atomics.int64Owner!=nil||atomics.boolOwner!=nil||
-        len(atomics.owners)!=0||len(atomics.usedBy)!=0{return fmt.Errorf("actual atomic descriptor not empty in fixed capsule scope")}
-    bits:=s.bits
-    if bits==nil||bits.program!=p||bits.stock!=nil||bits.profile!=nil||len(bits.owners)!=0{return fmt.Errorf("actual bits descriptor not empty in fixed capsule scope")}
+    atomics,bits:=s.atomics,s.bits
+    if !f.plan.localV3(){
+        if atomics==nil||atomics.program!=p||atomics.bindings!=r.bindings||atomics.profile!=s.profile||
+            atomics.stock!=nil||atomics.source!=nil||atomics.int64Owner!=nil||atomics.boolOwner!=nil||
+            len(atomics.owners)!=0||len(atomics.usedBy)!=0{return fmt.Errorf("actual atomic descriptor not empty in fixed capsule scope")}
+        if bits==nil||bits.program!=p||bits.stock!=nil||bits.profile!=nil||len(bits.owners)!=0{return fmt.Errorf("actual bits descriptor not empty in fixed capsule scope")}
+    }else{
+        if atomics==nil||atomics.program!=p||atomics.bindings!=r.bindings||atomics.profile!=s.profile||
+            atomics.source!=nil||len(atomics.owners)!=0||len(atomics.usedBy)!=0{return fmt.Errorf("actual atomic descriptor not empty in fixed capsule scope")}
+        if bits==nil||bits.program!=p||len(bits.owners)!=0{return fmt.Errorf("actual bits descriptor not empty in fixed capsule scope")}
+        // Actual generated packages can directly import stock source
+        // used only by non-retained original declarations. Keep the
+        // exact canonical metadata descriptor and physical inventory,
+        // never an active operation or implicit observer permission.
+        inactiveDirect:=func(path string,actual *types.Package)error{
+            var want *types.Package
+            for _,row:=range p.Packages[1:]{
+                if row.Source==nil||row.Source.Type==nil{return fmt.Errorf("missing actual generated stock metadata source")}
+                for _,dep:=range row.Source.Type.Imports(){
+                    if dep==nil{return fmt.Errorf("missing actual checked direct import")}
+                    if dep.Path()!=path{continue}
+                    if want!=nil&&want!=dep{return fmt.Errorf("different canonical direct stock metadata owners")}
+                    want=dep
+                }
+            }
+            if actual!=want{return fmt.Errorf("different actual inert direct stock metadata owner: %s",path)}
+            if actual!=nil{
+                owner:=f.plan.owner(path)
+                if owner==nil||owner.row==nil||!owner.row.Standard||owner.spec==nil||
+                    owner.spec.Role!="stock_inventory"||owner.spec.Provider!="implementation_private"||
+                    owner.Package==nil||owner.Package.Type!=actual||len(owner.supported)!=0{
+                    return fmt.Errorf("different explicit supported-empty stock metadata owner: %s",path)
+                }
+                if err:=owner.revalidate();err!=nil{return err}
+            }
+            return nil
+        }
+        if err:=inactiveDirect("sync/atomic",atomics.stock);err!=nil{return err}
+        if atomics.stock==nil{
+            if atomics.int64Owner!=nil||atomics.boolOwner!=nil{return fmt.Errorf("unowned actual inert atomic nominal metadata")}
+        }else{
+            i,err:=typedIRAtomicInt64CheckedOwner(atomics.stock);if err!=nil{return err}
+            b,err:=typedIRAtomicBoolCheckedOwner(atomics.stock,i);if err!=nil{return err}
+            ai,ab:=atomics.int64Owner,atomics.boolOwner
+            if i==nil||b==nil||ai==nil||ab==nil||ai.value!=i.value||ai.field!=i.field||ai.markers!=i.markers||
+                ai.ptr==nil||i.ptr==nil||!types.Identical(ai.ptr,i.ptr)||
+                ab.value!=b.value||ab.field!=b.field||ab.ptr==nil||b.ptr==nil||!types.Identical(ab.ptr,b.ptr){
+                return fmt.Errorf("different actual inert atomic checked nominal metadata")
+            }
+        }
+        if err:=inactiveDirect("math/bits",bits.stock);err!=nil{return err}
+        if bits.stock==nil{
+            if bits.profile!=nil{return fmt.Errorf("unowned actual inert bits source metadata")}
+        }else{
+            metadata,ok:=s.profile.packages["math/bits"]
+            if !ok||bits.profile==nil{return fmt.Errorf("missing actual inert bits physical source profile")}
+            source,err:=authenticateTypedIRBitsSource(s.profile.GoVersion,s.profile.GoRoot,metadata);if err!=nil{return err}
+            if source==nil||*source!=*bits.profile{return fmt.Errorf("different actual inert bits source metadata")}
+        }
+    }
     byteOwner,err:=q.actualStockPackage("bytes");if err!=nil{return err}
     bytePlan:=s.bytesProvider
     if byteOwner==nil||bytePlan==nil||bytePlan.program!=p||bytePlan.stock!=byteOwner||bytePlan.profile==nil||

@@ -370,7 +370,14 @@ func (p *IRProgram) TypeID(t types.Type) IRTypeID {
 	r:=IRType{ID:id,Go:t}
 	switch v:=t.(type){
 	case *types.Basic:r.Kind=IRTypeBasic;r.Basic=v.Kind()
-	case *types.Named:r.Kind=IRTypeNamed;r.Underlying=p.TypeID(v.Underlying())
+	case *types.Named:
+		r.Kind=IRTypeNamed
+		// The explicitly checked source-owned resource is a nominal
+		// terminal in the demanded runtime type graph, not a generated
+		// Go-by-value record. Its actual go/types source layout remains
+		// intact for source/effect custody and final use verification.
+		// Independently demanded private types still intern normally.
+		if !p.manualResourceNominalTerminal(v){r.Underlying=p.TypeID(v.Underlying())}
 	case *types.Pointer:r.Kind=IRTypePointer;r.Elem=p.TypeID(v.Elem())
 	case *types.Slice:r.Kind=IRTypeSlice;r.Elem=p.TypeID(v.Elem())
 	case *types.Array:r.Kind=IRTypeArray;r.Elem=p.TypeID(v.Elem());r.Len=v.Len()

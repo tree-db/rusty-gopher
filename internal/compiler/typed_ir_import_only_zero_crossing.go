@@ -215,13 +215,11 @@ type typedIRImportOnlyScan struct {
     // import-only rejection exactly.
     supported func(types.Object) error
     counts typedIRImportOnlyCounts
-    // Exact checked opaque nominal identity and the recursively
-    // interned private layout metadata it alone contributes. Active
-    // source, symbol, value, place, callable and dynamic scans continue
-    // independently, including the nominal type and member owners.
+    // Exact checked opaque nominal identity; the actual demand type
+    // registry has a terminal row, never recursively interned private
+    // implementation layout. All other active types remain scanned.
     opaqueNamed *types.Named
     opaqueType IRTypeID
-    opaqueMetadata map[IRTypeID]bool
     typeMetadata map[*ast.TypeSpec]bool // current exact physical TypeSpec -> actual retained
     inactiveTypeMetadataSHA string
 }
@@ -245,31 +243,17 @@ func(c *typedIRImportOnlyScan) prepareOpaqueResource()error{
     if err:=r.use.revalidate();err!=nil{return err}
     if err:=r.use.interfaceScope(c.q);err!=nil{return err}
     n:=p.Types[r.use.namedType]
-    if n.ID!=r.use.namedType||n.Go!=r.source.named||n.Kind!=IRTypeNamed||n.Underlying==0{
-        return fmt.Errorf("different actual checked opaque resource nominal IR identity")
+    if n.ID!=r.use.namedType||n.Go!=r.source.named||n.Kind!=IRTypeNamed||
+        n.Underlying!=0||n.Elem!=0||n.Key!=0||n.Len!=0||n.Basic!=0||n.Receiver!=0||
+        n.RangeSource!=0||n.RangeKey!=0||n.RangeValue!=0||n.Variadic||
+        len(n.Fields)!=0||len(n.Params)!=0||len(n.Results)!=0{
+        return fmt.Errorf("different actual checked opaque resource terminal nominal IR identity")
     }
-    c.opaqueNamed=r.source.named;c.opaqueType=n.ID;c.opaqueMetadata=map[IRTypeID]bool{}
-    // The IR registry retains the complete original Go underlying
-    // layout, including types interned solely through that layout.
-    // Exclude only those exact recursive IDs from the metadata-only
-    // inventory, never from any active observer traversal below.
-    var visit func(IRTypeID)error
-    visit=func(id IRTypeID)error{
-        if id==0||id==n.ID||c.opaqueMetadata[id]{return nil}
-        if int(id)>=len(p.Types)||p.Types[id].ID!=id{return fmt.Errorf("different actual opaque private type metadata ID")}
-        row:=p.Types[id]
-        if typedIRImportOnlyAbsent(row.Go)&&row.RangeSource==0{return fmt.Errorf("missing actual opaque private type metadata")}
-        c.opaqueMetadata[id]=true
-        for _,child:=range []IRTypeID{row.Underlying,row.Elem,row.Key,row.Receiver,row.RangeSource,row.RangeKey,row.RangeValue}{
-            if err:=visit(child);err!=nil{return err}
-        }
-        for _,child:=range row.Params{if err:=visit(child);err!=nil{return err}}
-        for _,child:=range row.Results{if err:=visit(child);err!=nil{return err}}
-        for _,field:=range row.Fields{if err:=visit(field.Type);err!=nil{return err}}
-        return nil
-    }
-    if err:=visit(n.Underlying);err!=nil{return err}
-    for _,field:=range n.Fields{if err:=visit(field.Type);err!=nil{return err}}
+    // The original Go source/checker type remains complete; only the
+    // canonical demand registry terminal lacks a private layout.
+    // There is no inactive private registry exemption for any other
+    // actual retained type or a stock atomic implementation member.
+    c.opaqueNamed=r.source.named;c.opaqueType=n.ID
     return nil
 }
 
@@ -325,11 +309,9 @@ func(c *typedIRImportOnlyScan) prepareTypeMetadata()error{
         case *types.Alias:mark(v.Obj());mark(v.Origin().Obj())
         }
     }
-    for _,row:=range p.Types[1:]{
-        // Private opaque-layout interned metadata is independently
-        // excluded from active type roots, not from actual use scans.
-        if !c.opaqueMetadata[row.ID]{markType(row.Go)}
-    }
+    // The exact opaque resource terminal does not intern its private
+    // layout. Every actual rebuilt registry type is a metadata root.
+    for _,row:=range p.Types[1:]{markType(row.Go)}
     for _,row:=range p.Symbols[1:]{if obj,ok:=row.Object.(*types.TypeName);ok{mark(obj)}}
     refs:=func(pkg *Package,n ast.Node)error{
         if pkg==nil||pkg.Info==nil||n==nil{return fmt.Errorf("missing actual retained type metadata root")}
@@ -670,7 +652,6 @@ func(c *typedIRImportOnlyScan) ir() error {
     p:=c.p
     for j,row:=range p.Types[1:]{
         if row.ID!=IRTypeID(j+1){return fmt.Errorf("noncanonical actual IR type inventory")}
-        if c.opaqueMetadata[row.ID]{continue} // only metadata-only walk; active roots below still checked
         if err:=c.goType(row.Go);err!=nil{return err}
         if row.ID==c.opaqueType{continue}
         for _,field:=range row.Fields{if err:=c.object(field.Go);err!=nil{return err}}
