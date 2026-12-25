@@ -162,7 +162,8 @@ def restore_current_raw(nd,v,repository,artifact,evidence):
 
 
 def prepare_manifest_v1_inputs(repository,evidence,*,native_artifact,manifest_artifact,
-                               latest_artifact,eight_artifact,preseed_artifact,candidate_artifact):
+                               latest_artifact,eight_artifact,preseed_artifact,candidate_artifact,
+                               runtime_manifest_builder=None):
     req(repository.is_absolute() and repository.resolve(strict=True)==repository
         and evidence.is_absolute() and evidence.resolve(strict=True)==evidence
         and evidence.is_dir() and repository not in evidence.parents and evidence!=repository,
@@ -297,8 +298,20 @@ def prepare_manifest_v1_inputs(repository,evidence,*,native_artifact,manifest_ar
         stage(dst,nd.raw(repository/nd.rel(row["repository_path"]),row["bytes"],row["sha256"]))
     manifest=root/nd.rel(MANIFEST_REL)
     stage(manifest,data)
+    # Optional separately authenticated runtime request. The original no-grant
+    # input and measured lexical delta remain immutable even in this case.
+    runtime_manifest=None
+    runtime_raw=None
+    if runtime_manifest_builder is not None:
+        runtime_manifest=target/"dependency-capsules-runtime.json"
+        runtime_raw=runtime_manifest_builder(data)
+        req(type(runtime_raw) is bytes and runtime_raw!=data,
+            "different explicit runtime request bytes")
+        stage(runtime_manifest,runtime_raw)
+        nd.emit(evidence/"RUNTIME-REQUEST-MANIFEST.json",runtime_raw)
     local_manifest=target/"page-local-adapters.json"
-    req(len(staged)==13 and len(expected)==5717 and nd.census(root)==expected,
+    extra=int(runtime_manifest is not None)
+    req(len(staged)==13+extra and len(expected)==5717+extra and nd.census(root)==expected,
         "different exact current 5704 original source plus thirteen explicit source/hand manifests and assets")
     replay.check_source_modes(root,old["source_modes"])
     nd.emit(evidence/"PRE-EMISSION-SOURCE-MANIFEST.json",data)
@@ -320,6 +333,8 @@ def prepare_manifest_v1_inputs(repository,evidence,*,native_artifact,manifest_ar
             and nd.census(current["current"])==current_census
             and nd.record(current["result_path"])==positive_record
             and nd.raw(manifest)==data and nd.raw(delta_path)==delta_raw
+            and (runtime_manifest is None or nd.raw(runtime_manifest)==runtime_raw
+                 and nd.raw(evidence/"RUNTIME-REQUEST-MANIFEST.json")==runtime_raw)
             and not os.access(current["native"],os.X_OK),
             "different original retained source/cache/native/manifest custody")
         req(materializer.verify_measured_filepath_role_delta(manifest_helper,manifest_helper.decode(nd.raw(manifest)),
@@ -355,4 +370,5 @@ def prepare_manifest_v1_inputs(repository,evidence,*,native_artifact,manifest_ar
             "content_dir":current["content"],"source_candidate":policy["source_candidate"],"policy_receipt":policy,
             "source_sha256":v.SOURCE_SHA,"candidate_sha256":v.CANDIDATE_SHA,"native_binary_sha256":v.NATIVE_SHA,
             "manifest_sha256":sha(data),"manifest_bytes":len(data),"custody":custody,"recheck":recheck,
-            "filepath_lexical_role_delta":delta,"filepath_lexical_role_delta_path":delta_path}
+            "filepath_lexical_role_delta":delta,"filepath_lexical_role_delta_path":delta_path,
+            "runtime_manifest":runtime_manifest,"runtime_manifest_bytes":runtime_raw}

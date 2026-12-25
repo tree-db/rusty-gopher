@@ -656,11 +656,59 @@ func(c *typedIRImportOnlyScan) source(pkg *Package,root ast.Node) error {
     return failed
 }
 
-func(c *typedIRImportOnlyScan) sourceAndGraph() error {
-    p,g:=c.p,c.b.Graph
+// The source prelude proves only transaction-wide facts. Its three checks
+// do not depend on the particular external dependency or its member
+// policy. Keep it local to one synchronous final bind: the next final
+// revalidation recomputes all three from the actual current program.
+func(c *typedIRImportOnlyScan) prepareSourcePrelude()error{
     if err:=c.prepareOpaqueResource();err!=nil{return err}
     if err:=c.prepareSubsetMetadata();err!=nil{return err}
-    if err:=c.prepareTypeMetadata();err!=nil{return err}
+    return c.prepareTypeMetadata()
+}
+
+type typedIRImportOnlyScanPrelude struct{
+    common typedIRImportOnlyScan
+}
+
+func prepareTypedIRImportOnlyScanPrelude(p *IRProgram,b *typedIRInstanceBindings,q *typedIRInterfacePlanner,
+    subset *typedIRSelectedSubsetUseProof,subsetSHA string)(*typedIRImportOnlyScanPrelude,error){
+    if p==nil||b==nil||b.Program!=p||b.Graph==nil||q==nil||q.program!=p{
+        return nil,fmt.Errorf("different actual import-only shared observer transaction")
+    }
+    common:=typedIRImportOnlyScan{p:p,b:b,q:q,subsetUse:subset,subsetUseSHA:subsetSHA}
+    if err:=common.prepareSourcePrelude();err!=nil{return nil,err}
+    return &typedIRImportOnlyScanPrelude{common:common},nil
+}
+
+// Copy the source-prelude identities/read-only metadata only. No owner
+// observation, visited type, supported-member policy or count survives a
+// fork. In particular, a successful scan for one dependency cannot
+// establish the absence of a crossing for any other dependency.
+func(p *typedIRImportOnlyScanPrelude) forDependency(dep *types.Package,
+    supported func(types.Object)error)(*typedIRImportOnlyScan,error){
+    if p==nil||dep==nil||p.common.p==nil||p.common.b==nil||p.common.b.Program!=p.common.p||
+        p.common.b.Graph==nil||p.common.q==nil||p.common.q.program!=p.common.p||
+        p.common.dep!=nil||p.common.seen!=nil||p.common.supported!=nil||
+        p.common.counts!=(typedIRImportOnlyCounts{}){
+        return nil,fmt.Errorf("different actual common import-only observer prelude")
+    }
+    c:=p.common
+    c.dep=dep
+    c.supported=supported
+    c.seen=map[types.Type]bool{}
+    return &c,nil
+}
+
+func(c *typedIRImportOnlyScan) sourceAndGraph() error {
+    if err:=c.prepareSourcePrelude();err!=nil{return err}
+    return c.sourceAndGraphPrepared()
+}
+
+func(c *typedIRImportOnlyScan) sourceAndGraphPrepared() error {
+    if c==nil||c.p==nil||c.b==nil||c.b.Graph==nil||c.dep==nil||c.seen==nil{
+        return fmt.Errorf("missing actual prepared import-only observer")
+    }
+    p,g:=c.p,c.b.Graph
     if g.expanded!=len(g.instances)||len(g.order)!=len(p.Packages)-1||len(g.packages)!=len(g.order)||
         g.packages[c.dep]!=nil||p.packageIDs[c.dep]!=0{
         return fmt.Errorf("actual outer instance graph not saturated or wrong dependency owner")

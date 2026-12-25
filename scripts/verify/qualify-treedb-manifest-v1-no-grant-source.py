@@ -20,7 +20,7 @@ import time
 import types
 import zipfile
 
-SOURCE_HELPER_SHA = "917deb3b0d3171c2a236ff3297b5cfc413245d98610b72c89242bf2820697300"
+SOURCE_HELPER_SHA = "adf92864291bd091aeba33d85f7b25ed39c2d67c993ec95cf448344b6b8e6e53"
 CENSUS_HELPER_SHA = "a01eca7a1f703a6b6d9cc53f7db686ae543d3b11d42939346c7181212d1f2f2b"
 # The first actual selected checked-source attempt authenticated this
 # exact old Base-only empty observer input before the measured lexical
