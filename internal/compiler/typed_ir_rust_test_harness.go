@@ -9,8 +9,11 @@ import (
 // Go Test roots. Standard Rust libtest uses worker threads; the current
 // single-thread Go value/Place carrier must instead preserve one actual
 // package-global state and the original Go initialization/root order.
-func(e irRustEmitter) writePackageInitializers(root *strings.Builder)error{
-	if e.p!=nil&&e.p.dependencyCapsuleInput!=nil{return e.writeDependencyCapsuleInitializers(root)}
+func(e irRustEmitter) writePackageInitializers(root *strings.Builder,captures ...*typedIRArchivedStartupCapture)error{
+	if e.p!=nil&&e.p.dependencyCapsuleInput!=nil{
+		if len(captures)!=0{return fmt.Errorf("archive capture on dependency capsule startup")}
+		return e.writeDependencyCapsuleInitializers(root)
+	}
 	// Stock packages with real prepared initialization effects use
 	// this same source-package initialization boundary. A dependency
 	// action runs once before the first actual local dependent package,
@@ -26,6 +29,13 @@ func(e irRustEmitter) writePackageInitializers(root *strings.Builder)error{
 		if action==nil{return fmt.Errorf("missing prepared stock initialization action")}
 		if err:=action.revalidate();err!=nil{return err}
 	}
+	if e.p.archiveSource!=nil{
+		if len(captures)!=1{return fmt.Errorf("missing actual archived stock action emission capture")}
+		if err:=e.writeArchivedStockActionInitializers(root,actions,captures[0]);err!=nil{return err}
+		if e.p.externalValueStartup!=nil&&(e.p.externalValueEmission==nil||!e.p.externalValueEmission.emitted){return fmt.Errorf("external initialized value has no actual source dependency boundary")}
+		return nil
+	}
+	if len(captures)!=0{return fmt.Errorf("archive capture on ordinary startup")}
 	for _,id:=range e.p.InitPackages{
 		if id==0||int(id)>=len(e.p.Packages)||e.p.Packages[id].ID!=id{
 			return fmt.Errorf("invalid typed initialization package")
@@ -37,20 +47,28 @@ func(e irRustEmitter) writePackageInitializers(root *strings.Builder)error{
 			root.WriteString(code)
 			done[j]=true
 		}
-		if err:=emitTypedIRExternalValueStartup(e,root,id);err!=nil{return err}
-		pkg:=e.p.Packages[id]
-		var calls []IRSymbolID
-		if pkg.InitFunction!=0{calls=append(calls,pkg.InitFunction)}
-		calls=append(calls,pkg.InitFuncs...)
-		for _,s:=range calls{
-			f:=e.p.Function(s);if f==nil||f.Package!=pkg.ID||len(f.Params)!=0||len(f.Results)!=0||f.Receiver!=0{return fmt.Errorf("invalid typed package initializer")}
-			fmt.Fprintf(root,"    %s();\n",e.symbol(s))
-		}
+		if err:=e.writeSourcePackageInitializer(root,id);err!=nil{return err}
 	}
 	for _,emitted:=range done{
 		if !emitted{return fmt.Errorf("prepared stock initialization has no actual source dependency boundary")}
 	}
 	if e.p.externalValueStartup!=nil&&(e.p.externalValueEmission==nil||!e.p.externalValueEmission.emitted){return fmt.Errorf("external initialized value has no actual source dependency boundary")}
+	return nil
+}
+
+func(e irRustEmitter) writeSourcePackageInitializer(root *strings.Builder,id IRPackageID)error{
+	if id==0||int(id)>=len(e.p.Packages)||e.p.Packages[id].ID!=id{
+		return fmt.Errorf("invalid typed initialization package")
+	}
+	if err:=emitTypedIRExternalValueStartup(e,root,id);err!=nil{return err}
+	pkg:=e.p.Packages[id]
+	var calls []IRSymbolID
+	if pkg.InitFunction!=0{calls=append(calls,pkg.InitFunction)}
+	calls=append(calls,pkg.InitFuncs...)
+	for _,s:=range calls{
+		f:=e.p.Function(s);if f==nil||f.Package!=pkg.ID||len(f.Params)!=0||len(f.Results)!=0||f.Receiver!=0{return fmt.Errorf("invalid typed package initializer")}
+		fmt.Fprintf(root,"    %s();\n",e.symbol(s))
+	}
 	return nil
 }
 
