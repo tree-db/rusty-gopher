@@ -145,6 +145,20 @@ impl<T> Chan<T> {
         }
     }
 
+    /// These readiness-only probes are used by the sole-source-thread
+    /// select compiler scope. They do not reserve an operation and must
+    /// not be used for concurrent multi-channel selection.
+    pub fn select_ready_send(&self) -> bool {
+        let Some(shared) = &self.0 else { return false; };
+        let state = shared.lock();
+        state.closed || (shared.capacity != 0 && state.buffered.len() < shared.capacity)
+    }
+    pub fn select_ready_recv(&self) -> bool {
+        let Some(shared) = &self.0 else { return false; };
+        let state = shared.lock();
+        state.closed || !state.buffered.is_empty() || !state.pending.is_empty()
+    }
+
     #[cfg(test)]
     pub(crate) fn waiting_counts(&self) -> (usize, usize, usize) {
         let state = self.0.as_ref().expect("test requires channel").lock();
@@ -178,6 +192,28 @@ impl<T> Chan<T> {
             state.waiting_receivers -= 1;
         }
     }
+}
+
+/// Uniformly sample one of the ready cases, not a circular first-ready
+/// probe (which biases sparse ready sets). The platform random hash seed
+/// supplies fresh pseudorandomness and rejection removes modulo bias.
+pub fn select_ready_case(ready: &[bool]) -> i64 {
+    use std::hash::{BuildHasher, Hasher};
+    let count = ready.iter().filter(|&&r| r).count() as u64;
+    if count == 0 { return -1; }
+    let random = std::collections::hash_map::RandomState::new();
+    let threshold = count.wrapping_neg() % count;
+    let mut attempt = 0u64;
+    let selected = loop {
+        let mut hash = random.build_hasher();
+        hash.write_u64(attempt);
+        let value = hash.finish();
+        if value >= threshold { break (value % count) as usize; }
+        attempt = attempt.wrapping_add(1);
+    };
+    ready.iter().enumerate().filter(|(_, r)| **r).nth(selected)
+        .map(|(i, _)| i64::try_from(i).expect("select case index overflow"))
+        .expect("selected ready case")
 }
 
 impl<T: Default> Chan<T> {
