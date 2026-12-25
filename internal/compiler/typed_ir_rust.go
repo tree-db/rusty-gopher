@@ -600,6 +600,10 @@ pub(crate) fn write_bytes(bytes: &[u8]) {
 `
 
 func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typedIRRustSourceMapCapture)error{
+	return emitTypedIRWithDiagnostics(p,interfaces,nil,maps...)
+}
+
+func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner,diagnostics *typedIRDiagnosticTxn,maps ...*typedIRRustSourceMapCapture)error{
 	if p==nil||p.Compiler==nil{return fmt.Errorf("missing typed IR source")}
 	if interfaces==nil{return fmt.Errorf("missing bound typed interface graph")}
 	var sourceMap *typedIRRustSourceMapCapture
@@ -735,7 +739,11 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 				bodyEmitter:=e
 				if privateAppend!=nil||privateAppendPhases!=nil{bodyEmitter.privateAppendFile,bodyEmitter.privateAppendStart=rustPath,code.Len()}
 				if ordinaryResource!=nil{bodyEmitter.ordinaryResourceFile,bodyEmitter.ordinaryResourceStart=rustPath,code.Len()}
-				x,err:=bodyEmitter.functionWithCapsuleEmissions(fn,capture,external,capsule);if err!=nil{return err}
+				x,err:=bodyEmitter.functionWithCapsuleEmissions(fn,capture,external,capsule)
+				if err!=nil{
+					if diagnostics!=nil{diagnostics.noteEmissionFailure(bodyEmitter,fn,err)}
+					return err
+				}
 				if capture!=nil{
 					if capture.functionEnd!=code.Len()+len(x){return fmt.Errorf("different actual initializer emitted function range")}
 					capture.owner.emission=capture
