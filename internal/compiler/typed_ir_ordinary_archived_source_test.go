@@ -48,6 +48,7 @@ type archiveTestVariation struct {
 	diamond          bool
 	language, output string
 	implicitBase, compatibilityNegative bool
+	baseMembers []archiveTestMember
 }
 
 type archiveTestMember struct{ name, body string }
@@ -97,6 +98,7 @@ func init(){fmt.Println("z")}
 		{path: "example.test/base", language:v.moduleLanguage(), members: []archiveTestMember{{"same.go", v.base}}},
 		{path: "example.test/middle", language:v.moduleLanguage(), require: "\nrequire example.test/base v1.0.0\n", members: []archiveTestMember{{"same.go", middle}}},
 	}
+	modules[0].members = append(modules[0].members, v.baseMembers...)
 	if v.implicitBase{modules[0].language=""}
 	if v.peer != "" {
 		modules[1].members = append(modules[1].members, archiveTestMember{"peer/same.go", v.peer})
@@ -446,5 +448,71 @@ func TestTypedIRArchivedStartupSchedule(t *testing.T) {
 		if got, err := typedIRArchivedStartupSchedule(rows); err == nil || got != nil {
 			t.Fatalf("invalid complete startup graph accepted: %v %v", got, err)
 		}
+	}
+}
+
+// These are unrelated, arbitrary archived data rather than special
+// project filenames. Exactly one actual Go build inventory is selected.
+func archiveTestSidecarCases() []archiveTestStartupCase {
+	return []archiveTestStartupCase{
+		{"sidecars-ordinary", archiveTestVariation{base:archiveTestBase,main:archiveTestMain,baseMembers:[]archiveTestMember{
+			{".ci-settings","unrelated opaque configuration\n"},
+			{"allocation-blobs","not Go source\x00\xff"},
+			{"notes/noextension","arbitrary nested document\x00\xff"},
+			{"settings.toml","arbitrary data\n"},
+			{"library.rs","deliberately not valid Rust\n"},
+			{"metadata/plan.rgmeta","opaque nested bytes\x00\xfe"},
+		}}, ""},
+		{"sidecars-embedded", archiveTestVariation{
+			base:strings.Replace(archiveTestBase, "import \"fmt\"", "import (\"fmt\"; _ \"embed\")",1)+
+				"\n//go:embed settings.toml\nvar archivePayload string\n",
+			main:archiveTestMain, baseMembers:[]archiveTestMember{{"settings.toml","embedded native Go bytes\n"}},
+		}, "invalid selected archived package metadata: example.test/base"},
+		{"sidecars-native-assembly", archiveTestVariation{
+			base:strings.Replace(archiveTestBase,"func seed() Token {","func seed() Token { archiveProbe();",1)+"\nfunc archiveProbe()\n",
+			main:archiveTestMain,baseMembers:[]archiveTestMember{{"probe_amd64.s","#include \"textflag.h\"\nTEXT ·archiveProbe(SB), NOSPLIT, $0-0\n RET\n"}},
+		}, "invalid selected archived package metadata: example.test/base"},
+	}
+}
+
+func TestTypedIROrdinaryArchivedSidecarSelection(t *testing.T) {
+	if runtime.Version() != "go1.26.3" || (runtime.GOOS != "linux" && runtime.GOOS != "darwin") {
+		t.Skip("ordinary archive source uses the pinned local Go1.26.3 Unix SDK")
+	}
+	archiveTestProfile(t)
+	for _, row := range archiveTestSidecarCases() {
+		t.Run(row.name,func(t *testing.T){
+			app:=archiveTestMakeFixture(t,row.variation)
+			p,err:=loadTypedIRWithOrdinaryArchiveIntent(app,".","omit","","","",false,nil,"","",true)
+			if row.diagnostic!="" {
+				if p!=nil||err==nil||!strings.Contains(err.Error(),row.diagnostic){
+					t.Fatalf("actual selected non-Go effect was not refused: %v",err)
+				}
+				return
+			}
+			if err!=nil||p==nil||p.archiveSource==nil||len(p.Files)!=4{t.Fatalf("arbitrary inert archive members changed selected Go source: %v",err)}
+			s:=p.archiveSource
+			captured:=s.graph.capturedModules["example.test/base"]
+			for _,member:=range row.variation.baseMembers {
+				if !bytes.Equal(captured[member.name],[]byte(member.body)){
+					t.Fatalf("missing original sidecar custody: %s",member.name)
+				}
+				for _,file:=range p.Files[1:] {
+					if strings.HasSuffix(file.Path,"/"+member.name){t.Fatalf("sidecar became a Go counterpart: %s",member.name)}
+				}
+			}
+			if err=p.checkSourceSnapshot();err!=nil{t.Fatal(err)}
+			// Editing an inert leaf still changes the exact authenticated
+			// original artifact, even though no generated code uses it.
+			member:=row.variation.baseMembers[0]
+			donor:=filepath.Join(s.cache,"example.test/base@v1.0.0",member.name)
+			if err=os.Chmod(donor,0600);err!=nil{t.Fatal(err)}
+			if err=os.WriteFile(donor,[]byte(member.body+"changed"),0600);err!=nil{t.Fatal(err)}
+			if err=p.checkSourceSnapshot();err==nil||!strings.Contains(err.Error(),"bytes differ") {
+				t.Fatalf("changed original non-Go member escaped capture: %v",err)
+			}
+			if err=os.WriteFile(donor,[]byte(member.body),0600);err!=nil{t.Fatal(err)}
+			if err=p.checkSourceSnapshot();err!=nil{t.Fatal(err)}
+		})
 	}
 }
