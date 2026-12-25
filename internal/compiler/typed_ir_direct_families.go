@@ -20,12 +20,14 @@ const (
     directFamilyFormal
     directFamilyUnknown
     directFamilyNativeFmtWrap
+    directFamilyNativeReturned // actual nonnil payload from a retained native factory provider
 )
 type typedIRDirectAtom struct{
     kind typedIRDirectAtomKind
     typ IRTypeID
     formal int
     fieldPath string // nonempty only for a checked by-value record formal interface leaf
+    native *typedIRNativeReturnedFamilyContract // exact native factory provider, never a bare type grant
 }
 type typedIRDirectFamily map[typedIRDirectAtom]bool
 func directFamilyAtom(k typedIRDirectAtomKind)typedIRDirectFamily{
@@ -370,6 +372,9 @@ func(s *typedIRDirectFamilies) producer(m *typedIRDirectFunctionFamily,i IRInstr
                 }
             }
         }
+        if family,handled,err:=s.q.nativeReturnedFamily(m.f,i,ordinal);handled{
+            if err!=nil{return unknown()};return family
+        }
         callee:=s.target(m.f,i)
         if callee==nil||ordinal>=len(callee.returns){return unknown()}
         return s.substitute(m,i,callee.returns[ordinal])
@@ -411,13 +416,21 @@ func(s *typedIRDirectFamilies) step(m *typedIRDirectFunctionFamily)bool{
 // concrete box born in another function gets no speculative pointer
 // nonnil certificate; the existing formatter predicate remains final.
 func(d *typedIRFmtDomain) directReturnedValue(i IRInstr,v IRValueID)error{
+    ordinal:=-1
+    for j,id:=range i.Results{if id==v{ordinal=j;break}}
+    if ordinal<0{return fmt.Errorf("native fmt direct returned value has no actual result ordinal")}
+    if family,handled,err:=d.q.nativeReturnedFamily(d.fn,i,ordinal);handled{
+        if err!=nil{return err}
+        return d.checkReturnedFamily(i,ordinal,family)
+    }
     if d.q.directFamilies==nil{d.q.directFamilies=prepareTypedIRDirectFamilies(d.q)}
     s:=d.q.directFamilies;callee:=s.target(d.fn,i)
     if callee==nil{return irUnsupported(i.Span,"native fmt returned dynamic value has no checked direct formatter-family proof")}
-    ordinal:=-1
-    for j,id:=range i.Results{if id==v{ordinal=j;break}}
-    if ordinal<0||ordinal>=len(callee.returns){return fmt.Errorf("native fmt direct returned value has no actual result ordinal")}
+    if ordinal>=len(callee.returns){return fmt.Errorf("native fmt direct returned value has no actual result ordinal")}
     family:=s.closeProjectedFormalsAtSink(d.fn,i,callee.returns[ordinal])
+    return d.checkReturnedFamily(i,ordinal,family)
+}
+func(d *typedIRFmtDomain) checkReturnedFamily(i IRInstr,ordinal int,family typedIRDirectFamily)error{
     if len(family)==0{return irUnsupported(i.Span,"native fmt direct result %d has no proved normal dynamic family",ordinal+1)}
     // Unknown taints the whole family, irrespective of the order in
     // which concrete candidates were discovered at the fixed point.
@@ -432,6 +445,12 @@ func(d *typedIRFmtDomain) directReturnedValue(i IRInstr,v IRValueID)error{
         if family[typedIRDirectAtom{kind:directFamilyConcrete,typ:id}]{
             checked++
             if err:=d.concreteFormattedWithNonNil(d.q.program.Types[id].Go,false);err!=nil{return err}
+        }
+    }
+    if proof:=d.q.nativeReturned;proof!=nil{
+        for _,contract:=range proof.contracts{
+            atom:=typedIRDirectAtom{kind:directFamilyNativeReturned,typ:contract.provider.dynamicID(),native:contract}
+            if family[atom]{checked++;if err:=contract.provider.proveFormatter(d);err!=nil{return err}}
         }
     }
     for j,input:=range i.Inputs{

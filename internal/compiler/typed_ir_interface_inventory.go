@@ -176,11 +176,11 @@ func(i *typedIRInterfaceInventory) finish()(*typedIRInterfacePlanner,error){
             }
             if plan!=nil{
                 q.demandStandardMethods(plan)
-                if err:=q.proveNativeFmtDomain(f,op,plan);err!=nil{return nil,err}
+                if err:=q.withNativeReturnFamilyProof(func()error{return q.proveNativeFmtDomain(f,op,plan)});err!=nil{return nil,err}
                 if err:=q.recordStandardUse(f.Package,op.Symbol);err!=nil{return nil,err}
             }
         case IRDefer:
-            if err:=q.planDeferredFmt(f,op);err!=nil{return nil,err}
+            if err:=q.withNativeReturnFamilyProof(func()error{return q.planDeferredFmt(f,op)});err!=nil{return nil,err}
         case IRLoad,IRStore:
             for _,id:=range op.Places{
                 if id==0||int(id)>=len(f.Places){continue}
