@@ -65,8 +65,21 @@ func newTypedIRRustSourceMapCapture(p *IRProgram,b *typedIRInstanceBindings)(*ty
 		p.Compiler.heapProfileName!=""{
 		return nil,fmt.Errorf("Rust source mapping requires the completed ordinary command binding")
 	}
-	if p.archiveSource!=nil&&(p.manualPlan!=nil||p.archiveSource.graph==nil||p.archiveSource.cache==""){
-		return nil,fmt.Errorf("archived Rust source mapping requires actual ordinary source-only custody")
+	if archive:=p.archiveSource;archive!=nil{
+		if archive.graph==nil||archive.graph.checker==nil||archive.graph.checker.c!=p.Compiler||
+			archive.root!=p.Compiler.root||archive.cache==""{
+			return nil,fmt.Errorf("archived Rust source mapping requires actual ordinary source custody")
+		}
+		// The fresh explicit v1 archive body profile already authenticates
+		// the selected original declaration and independent local hand
+		// source; the emitted map adds no new adapter eligibility.
+		if p.manualPlan!=nil{
+			if archive.compatibility!=nil||p.manualPlan.program!=p||p.manualManifestPath==""||
+				!in(archive.root,p.manualPlan.root)||in(archive.cache,p.manualPlan.root)||in(p.manualPlan.root,archive.cache){
+				return nil,fmt.Errorf("different actual archived v1 source-map manual ownership")
+			}
+			if err:=p.recheckManualInput();err!=nil{return nil,err}
+		}
 	}
 	if p.manualPlan!=nil{
 		spec,err:=typedIRManualDecode(p.manualPlan.manifest)

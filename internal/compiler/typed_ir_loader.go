@@ -783,9 +783,6 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 	if err!=nil{fail("typed-ir-source",err.Error())}
 	if program.archiveSource!=nil{
 		out,err=program.archiveSource.output(out);if err!=nil{fail("typed-ir-source",err.Error())}
-		if rustSourceMap&&len(manualOptions)==1&&manualOptions[0]!=""{
-			fail("typed-ir-rust-source-map","archive body adapters and emitted source maps require a separately qualified combined contract")
-		}
 	}
 	program.capsuleProgress=progress
 	progress.phase("manual.input")
