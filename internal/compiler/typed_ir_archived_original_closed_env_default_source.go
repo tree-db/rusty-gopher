@@ -73,7 +73,7 @@ func typedIROwnedArchivedClosedEnvDefaultSourceFor(source *IRProgram,observed *t
         sel,ok:=ast.Unparen(c.Fun).(*ast.SelectorExpr);if !ok{return nil,false}
         id,ok:=sel.X.(*ast.Ident);if !ok{return nil,false}
         p,ok:=pkg.Info.Uses[id].(*types.PkgName);if !ok||p.Imported()==nil||p.Imported().Path()!=owner||!source.StockPaths[owner]{return nil,false}
-        canonical,e:=source.Compiler.ext.Import(owner);if e!=nil||canonical!=p.Imported(){return nil,false}
+        canonical,importErr:=source.Compiler.ext.Import(owner);if importErr!=nil||canonical!=p.Imported(){return nil,false}
         obj:=pkg.Info.Uses[sel.Sel]
         f,ok:=obj.(*types.Func);if !ok||f.Pkg()!=canonical||f.Origin()!=f||canonical.Scope().Lookup(name)!=f{return nil,false}
         return c,true
