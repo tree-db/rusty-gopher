@@ -1,0 +1,117 @@
+name: Original TreeDB archived owned resource hybrid source attempt
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-original597-v11-owned-hybrid-attempt.yml'
+      - 'scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py'
+      - 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/intent.json'
+      - 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/hand_operations.rs'
+      - 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/reader.rs'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: original597-v11-owned-hybrid-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  original-v11-source-attempt:
+    name: Optional / actual original 597-key archived owned resource source attempt
+    if: ${{ github.head_ref == 'generic/original597-v11-owned-hybrid-attempt' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact selected compiler and retained source custody
+        shell: bash
+        env:
+          EXPECTED_BASE: 269abdb778f45148b69587a3f314b86f4be48721
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = '1a951ee74e3e45f81c76b42835d66359f3f84f90'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          printf 'actual_base=%s\nevent_base=%s\nactual_head=%s\ncheckout_tree=%s\n' "$EXPECTED_BASE" "$EVENT_BASE" "$EVENT_HEAD" "$(git rev-parse HEAD^{tree})"
+          expected="$(printf '%s\n' '.github/workflows/treedb-original597-v11-owned-hybrid-attempt.yml' 'scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/intent.json' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/hand_operations.rs' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/reader.rs' | LC_ALL=C sort)"
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:internal/compiler)" = 'c2b43582a62f99f2a8fc30569d9202d3cf38c754'
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = 'f1c631683269a51c1f0aebf4ab1381d4929ae3e8'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          printf '%s  %s\n' \
+            '3ad6527a87489cf3178bbe3b41aaab61756344d7d1e8c6eff9c557c7d5df7c02' scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py \
+            'b793e8d54d9d0a61a6616c9d947b20446ac0edbdf52c842d845da176ea62f946' testdata/typed_ir/treedb_readonly_original_owned_hybrid/intent.json \
+            '729bd6142e1ecec4cc9585ea4e91781746cb0507735678facc14bed060e7e7ac' testdata/typed_ir/treedb_readonly_original_owned_hybrid/hand_operations.rs \
+            '34927b9670b71e191c08cae96063860dba4e9d13ce9b55dc7dc7f73bb488b8a9' testdata/typed_ir/treedb_readonly_original_owned_hybrid/reader.rs \
+            '9a3629608a1acfd1c2da0dd9b65c6d6cdb2d319b230ebb11c555f3a53dc4fcd4' scripts/verify/qualify-treedb-original597-full-readonly-archive-diagnostic.py \
+            '972c19b609f445f1fc92a5f291c7fe373ab1544131079a7dcb82ca3f59ff0d8a' scripts/verify/capture-treedb-original597-full-readonly-native.py \
+            '3c480e3ccd58dab5d40ee1eacf41daf74ecd08a079961decae6381d5a44d1a65' scripts/verify/verify-treedb-original597-full-readonly-transcript.py \
+            'a52613099eb9d238502df3829d3e5e347ee3a87e1553590c3ac4932bb1a97e65' testdata/typed_ir/treedb_readonly_full_native/cmd/readonly_full_probe/main.go \
+            '02c04efd98f28af77364cbf524fe9bb7904830524b5156fe9b6c50c334ed55ce' scripts/verify/capture-treedb-root-record-native-baseline.py \
+            '9055b1fe33318a1a13c77983fb6ba42a3d21cd2f327b66350f5c8b19f436b42b' scripts/verify/capture-treedb-page-native-baseline.py \
+            'd12784020f74f3c936cb538b7259c63a537ef361eff963f376fee49a199b7fa8' scripts/verify/restore-treedb-original-writer-selection.py \
+            'f167a9734e08740cfd5e085e31e225bd5e74bdc76aaff1b284163d2fa15dc627' scripts/verify/capture-treedb-original-597-native-writer.py \
+            'f63b574638246bd2bf1286e52b453bbb435e3d27ceb6a12f0a44fff9afe535f5' scripts/verify/capture-treedb-page-library-selection.py \
+            'b2a01183c04a3a612079f1866de79d98bd7e1f69293c779c08677c54f9b8fb93' scripts/verify/capture-treedb-original-writer-selection.py \
+            '4f14e94e4b396f34e5561dc83630078577770990c27020bdad26a196eb2fd8f1' scripts/verify/restore-treedb-page-retained-preseed.py \
+            '4eae2ee300a6934f482bae59556eaecde313648c089ebd23c6d7131eb882652b' scripts/verify/prepare-treedb-writer-missing-module-cache.py \
+            '15a2277e8537a34915a109bec97e27c6ab3991b9bd92aa014e2f771cf1c1c527' testdata/typed_ir/treedb_readonly_codec_dict0/codec.rs \
+            '56b27e3092dc5bfd0d8f06824c185c1db39de71c1ba2ffea1f564368f2af3f71' testdata/typed_ir/treedb_readonly_vlog_owned_read/vlog_read.rs \
+            '9f8456d00e5cf54c23610f31387c527fe74d52ca78f79136b71cb53c50271120' testdata/typed_ir/treedb_readonly_stored_leaf_read/leaf_read.rs \
+            '4c0e22db5c70b71a33d25033cf083a1cf36ae6091ca14d84382f440f4ef3fc9e' testdata/typed_ir/treedb_readonly_selected_root/root_read.rs \
+            '874f0d340a9a60aa23e560934755a3cdd720866f644f0cf8fbb864e3184633c1' testdata/typed_ir/treedb_readonly_public_bounded/root_v1.rs \
+            'f7b22ba1119296fa431b136c628b93dca1662a9cda1411b2e8b6abdd2654b3b6' internal/compiler/runtime/go_native_local_inventory.rs \
+            '7ca24a5c9ee6fafff5f4526b14eb94c82fe8d5e823e22458fc80a9255fc043d9' internal/compiler/runtime/go_native_local_inventory_read.rs \
+            | sha256sum --strict --check
+      - name: Fetch exact retained source/cache/native custody and only prior Cargo metadata
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP"
+          fetch_exact() {
+            local id="$1" bytes="$2" sha="$3" out="$4"
+            test ! -e "$out"
+            curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 900 --max-filesize "$bytes" --noproxy '*' \
+              --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+              --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
+              --output "$out.partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$id/zip"
+            test "$(wc -c < "$out.partial")" = "$bytes"
+            printf '%s  %s\n' "$sha" "$out.partial" | sha256sum --strict --check
+            mv "$out.partial" "$out"; chmod 0444 "$out"
+          }
+          fetch_exact 17847394750 73612657 'ceb5af461c62d5996dee7e213cd7f70a7bc7052dc9bc23a5e1f185a450155ba4' "$tmp/retained-treedb-original597-full-native-reference.zip"
+          fetch_exact 17789030735 145068479 'ade0ef622e2746470bc417706f65ed79051207891e533f4a724b21c0e32c0a02' "$tmp/retained-treedb-writer-source-success.zip"
+          fetch_exact 17787352416 329166554 'bfc92bcf04f90637639aca717d5bbc1121219644cffecc9dd60e767fb283ffdb' "$tmp/retained-treedb-original-writer-source-stop.zip"
+          fetch_exact 17777774358 89017249 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$tmp/retained-treedb-page-native-input.zip"
+          fetch_exact 17852943000 1487847 '3e9731bae0fa9198a678926a211fb06f22dc2640e602aba150f5bde379ad961c' "$tmp/retained-treedb-bounded-reader.zip"
+      - name: Actual source manifest author and first explicit original owned archive CLI attempt
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP"
+          proof="$tmp/original597-v11-owned-hybrid-attempt-proof"
+          python3 scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py \
+            --repository "$GITHUB_WORKSPACE" --evidence "$proof" \
+            --native-artifact "$tmp/retained-treedb-original597-full-native-reference.zip" \
+            --latest-artifact "$tmp/retained-treedb-writer-source-success.zip" \
+            --eight-artifact "$tmp/retained-treedb-original-writer-source-stop.zip" \
+            --preseed-artifact "$tmp/retained-treedb-page-native-input.zip" \
+            --reader-artifact "$tmp/retained-treedb-bounded-reader.zip"
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: original597-v11-owned-hybrid-attempt-proof
+          path: ${{ runner.temp }}/original597-v11-owned-hybrid-attempt-proof/**
+          if-no-files-found: warn
+          retention-days: 14
+          include-hidden-files: true
