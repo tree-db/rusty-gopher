@@ -1,0 +1,113 @@
+name: Ordinary typed-IR channel core
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-channel-core.yml'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'internal/compiler/**'
+      - 'testdata/typed_ir/channel-core/**'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-channel-core-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  channel-core:
+    name: Optional / ordinary channel core
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-channel-core' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Build exact prospective compiler
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 5d0ec112132d9fd211bdde6a54775fad16c6bb80
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse "$EXPECTED_BASE:scripts/verify/replay-measured-ordinary.py")" = cd05e07b59c5f340a18526658bb13b7072d0ae15
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/channel-core-compiler" .
+          {
+            printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nevent_base=%s\nactual_base=%s\nhead=%s\n' \
+              "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_BASE" "$EXPECTED_BASE" "$EVENT_HEAD"
+            sha256sum "$tmp/channel-core-compiler"
+          } > "$tmp/channel-core-provenance.txt"
+      - name: Actual channel runtime transfer and close controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          rustc --edition=2021 --test internal/compiler/runtime/go_channel_generic_test.rs -o "$tmp/channel-runtime-test" >"$tmp/channel-runtime-build.stdout" 2>"$tmp/channel-runtime-build.stderr"
+          timeout 30s "$tmp/channel-runtime-test" --test-threads=1 >"$tmp/channel-runtime-unit.stdout" 2>"$tmp/channel-runtime-unit.stderr"
+          cat "$tmp/channel-runtime-unit.stdout"
+          grep -F '4 passed' "$tmp/channel-runtime-unit.stdout"
+      - name: Actual native/Rust channel headers and retained original
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          python3 -IB scripts/verify/replay-measured-ordinary.py \
+            --compiler "$tmp/channel-core-compiler" --manifest testdata/typed_ir/channel-core/manifest.json --go "$(command -v go)" \
+            --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" \
+            --out "$tmp/channel-core-proof"
+      - name: Retain exact source and actual execution evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-checked-channel-core-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/channel-core-provenance.txt
+            ${{ runner.temp }}/channel-core-proof/*.json
+            ${{ runner.temp }}/channel-core-proof/*.stdout
+            ${{ runner.temp }}/channel-core-proof/*.stderr
+            ${{ runner.temp }}/channel-core-proof/*.status
+            ${{ runner.temp }}/channel-core-proof/*/*.json
+            ${{ runner.temp }}/channel-core-proof/*/*.stdout
+            ${{ runner.temp }}/channel-core-proof/*/*.stderr
+            ${{ runner.temp }}/channel-core-proof/*/*.status
+            ${{ runner.temp }}/channel-core-proof/*/*.d
+            ${{ runner.temp }}/channel-core-proof/*/source/**/*.go
+            ${{ runner.temp }}/channel-core-proof/*/source/go.mod
+            ${{ runner.temp }}/channel-core-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/channel-core-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/channel-core-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/channel-core-proof/*/*.out
+            ${{ runner.temp }}/channel-core-proof/*/generated/**/LICENSE*
+            ${{ runner.temp }}/channel-core-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/channel-core-proof/*/generated/rustfmt.toml
+            ${{ runner.temp }}/channel-runtime-build.stdout
+            ${{ runner.temp }}/channel-runtime-build.stderr
+            ${{ runner.temp }}/channel-runtime-unit.stdout
+            ${{ runner.temp }}/channel-runtime-unit.stderr
