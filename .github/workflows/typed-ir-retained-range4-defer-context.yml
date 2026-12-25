@@ -13,35 +13,16 @@ concurrency:
   cancel-in-progress: true
 jobs:
   retained-range4:
-    name: Optional / unchanged affected range4 candidate with retained native
+    name: Optional / retain actual affected range4 measured refusal without replay
     if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/retained-range4-defer-context' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    env:
-      GOTOOLCHAIN: local
-      GOENV: 'off'
-      GOWORK: 'off'
-      GOFLAGS: ''
-      GOOS: linux
-      GOARCH: amd64
-      GOAMD64: v1
-      CGO_ENABLED: '0'
-      GOEXPERIMENT: ''
-      GODEBUG: ''
-      GOFIPS140: 'off'
-      GOCACHEPROG: ''
-      GOMAXPROCS: '2'
-      GOTELEMETRY: 'off'
-      GOPROXY: 'off'
-      GOSUMDB: 'off'
-      RUSTUP_TOOLCHAIN: '1.93.1'
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 2
-      - uses: ./.github/actions/toolchain
-      - name: Measure current checked context against exact retained source oracle
+          fetch-depth: 3
+      - name: Verify actual already executed candidate custody and measured next refusal
         shell: bash
         env:
           EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
@@ -54,56 +35,61 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test -z "$(git status --porcelain --untracked-files=all)"
-          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-retained-range4-defer-context.yml' 'testdata/typed_ir/retained-range4-defer-context/manifest.json' 'testdata/typed_ir/retained-range4-defer-context/receipt.json')"
+          prior="fff4fcd82a2860019664b435840215128cf0e87f"
+          test "$(git rev-parse "$EVENT_HEAD^1")" = "$prior"
+          test "$(git rev-parse "$prior^{tree}")" = af7169b4dbd4a5e96c5a3deedc81f2532cb61b28
+          test "$(git rev-parse "HEAD:internal/compiler")" = "$(git rev-parse "$prior:internal/compiler")"
+          test "$(git diff --name-only "$prior" "$EVENT_HEAD")" = "$(printf '%s\n' '.github/workflows/typed-ir-retained-range4-defer-context.yml' 'testdata/typed_ir/retained-range4-defer-context/current-1080-receipt.json')"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-retained-range4-defer-context.yml' 'testdata/typed_ir/retained-range4-defer-context/current-1080-receipt.json' 'testdata/typed_ir/retained-range4-defer-context/manifest.json' 'testdata/typed_ir/retained-range4-defer-context/receipt.json')"
           test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
           test "$(git rev-parse HEAD:testdata/typed_ir/retained-range4-defer-context/manifest.json)" = 15726235143e2969f2a71498560274d15b999e12
-          test "$(sha256sum 'testdata/typed_ir/retained-range4-defer-context/receipt.json' | cut -d' ' -f1)" = 8addcd9667ded3ed2af6463d5970a312fcc0567e24a4b25a5b00a70abdd9a3eb
+          test "$(git rev-parse HEAD:testdata/typed_ir/retained-range4-defer-context/current-1080-receipt.json)" = 9507992abe84a263a29d94b5a591772fb047464d
           tmp="$(realpath "$RUNNER_TEMP")"
-          git worktree add --detach "$tmp/range4-compiler-source" "$EXPECTED_BASE"
-          (cd "$tmp/range4-compiler-source" && go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/range4-compiler" .)
-          {
-            printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD"
-            sha256sum "$tmp/range4-compiler"
-          } > "$tmp/range4-provenance.txt"
-          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/range4-compiler" --manifest 'testdata/typed_ir/retained-range4-defer-context/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/range4-proof"
-          python3 -IB - "$tmp/range4-proof" <<'PY'
+          python3 -IB - "$tmp/range4-retained-proof" <<'PY'
           import hashlib,json,sys
           from pathlib import Path
-          root=Path(sys.argv[1])
-          r=json.loads((root/"receipt.json").read_bytes())
-          prior=(root/"retained-native.json").read_bytes()
-          assert hashlib.sha256(prior).hexdigest()=="8addcd9667ded3ed2af6463d5970a312fcc0567e24a4b25a5b00a70abdd9a3eb"
-          x,=r["cases"]
-          assert x["id"]=="range4" and x["source_sha256"]=="756d0d1be457e22f6efe95c579cf4f8685b6972e3a9328f1be8e0936fc81569a"
-          assert not x["neutral"] and not x["neutral_native_executed"] and x["native_reexecution"] is False
-          assert x["native"]["exit"]==0
-          assert not (root/"range4"/"native.status").exists()
-          if x["status"]=="pass":
-              assert x["translation"]["exit"]==0 and set(x["profiles"])=={"debug","release"}
-              assert all(x["profiles"][k]["status"]=="pass" and x["profiles"][k]["run"]==x["native"] for k in ("debug","release"))
-          else:
-              assert x["status"]=="structured-refusal" and x["translation"]["exit"]==2 and not x["profiles"]
-              assert not (root/"range4"/"generated").exists()
+          out=Path(sys.argv[1]);out.mkdir()
+          def verified(path,size,sha):
+              raw=Path(path).read_bytes()
+              assert (len(raw),hashlib.sha256(raw).hexdigest())==(size,sha)
+              return raw,json.loads(raw)
+          prior_raw,prior=verified("testdata/typed_ir/retained-range4-defer-context/receipt.json",6048,"8addcd9667ded3ed2af6463d5970a312fcc0567e24a4b25a5b00a70abdd9a3eb")
+          actual_raw,actual=verified("testdata/typed_ir/retained-range4-defer-context/current-1080-receipt.json",2753,"77577f4b0a58ce5d197ece1bca6072f41bc30c8865a3c386db187ed05b2e7946")
+          manifest=json.loads(Path("testdata/typed_ir/retained-range4-defer-context/manifest.json").read_bytes())
+          before,=[x for x in prior["cases"] if x["id"]=="range4"]
+          now,=actual["cases"]
+          assert actual["schema"]==manifest["schema"]=="rusty-gopher-ordinary-measured-feature-retry/v1"
+          assert actual["prior_native"]==manifest["prior_native"] and actual["prior_candidate"]==manifest["prior_candidate"]
+          assert actual["compiler_sha256"]=="18dfb56363a5e5a567b9d0a3f8ab7ce2869435edc6d4d042afa18581d886607a"
+          assert actual["selection_sha256"]=="31858a2375003b8f467bdb15209f04937e00ab4c19b4e070183412d9500bd425"
+          assert before["source_sha256"]==now["source_sha256"]=="756d0d1be457e22f6efe95c579cf4f8685b6972e3a9328f1be8e0936fc81569a"
+          assert before["native"]==now["native"]=={"exit":0,"stdout":hashlib.sha256(b"").hexdigest(),"stderr":hashlib.sha256(b"").hexdigest()}
+          assert before["translation"]["exit"]==2 and not before.get("profiles",{})
+          assert before["diagnostics"]==[manifest["prior_candidate"]["diagnostic"]]
+          assert now["id"]=="range4" and now["native_reexecution"] is False and actual["native_reexecution"] is False
+          assert now["neutral"] is False and now["neutral_native_executed"] is False
+          assert now["prior_primary"]==before["diagnostics"][0] and now["same_primary_as_prior"] is False
+          assert now["status"]=="structured-refusal" and now["translation"]["exit"]==2 and not now.get("profiles",{})
+          assert now["diagnostic"]=={"code":"typed-ir-unsupported","column":10,
+              "detail":"typed memory: append needs the authenticated Go target heap-growth profile","line":184,"path":"range4.go"}
+          assert now["batch_sha256"]=="2679f0c33a21a0c68a7244cc703e2a225de1f4ec4ce204a3f94eadb6a7461061"
+          (out/"prior-native.json").write_bytes(prior_raw)
+          (out/"actual-candidate.json").write_bytes(actual_raw)
+          (out/"custody.json").write_text(json.dumps({
+              "actual_artifact":17878400533,"artifact_bytes":18301,
+              "artifact_sha256":"16ac9cd0401c3be512a7b26000194fd1b48a31d73ed3621ab37dd5f2d429e12f",
+              "historical_checkout":"0fead936dbaec1ef426302cd17f0c44485d2704f",
+              "receipt_sha256":"77577f4b0a58ce5d197ece1bca6072f41bc30c8865a3c386db187ed05b2e7946",
+              "new_translation_executed":False,"new_native_executed":False,"new_rust_executed":False,
+              "measured_next_refusal":now["diagnostic"]},indent=2)+"\n")
+          print("PASS: exact prior actual source/native and new append-profile refusal retained; no workload replay")
           PY
-      - name: Retain current new candidate and prior exact oracle only
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/range4-retained-proof/provenance.txt"
+      - name: Retain source-only exact historical candidate evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: typed-ir-retained-range4-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          name: typed-ir-retained-range4-source-only-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           retention-days: 14
           if-no-files-found: warn
-          path: |
-            ${{ runner.temp }}/range4-provenance.txt
-            ${{ runner.temp }}/range4-proof/*.json
-            ${{ runner.temp }}/range4-proof/*/*.json
-            ${{ runner.temp }}/range4-proof/*/*.stdout
-            ${{ runner.temp }}/range4-proof/*/*.stderr
-            ${{ runner.temp }}/range4-proof/*/*.status
-            ${{ runner.temp }}/range4-proof/*/*.d
-            ${{ runner.temp }}/range4-proof/*/source/*
-            ${{ runner.temp }}/range4-proof/*/generated/src/**/*.rs
-            ${{ runner.temp }}/range4-proof/*/generated/go2rust-*.json
-            ${{ runner.temp }}/range4-proof/*/generated/Cargo.*
-            ${{ runner.temp }}/range4-proof/*/generated/LICENSE*
-            ${{ runner.temp }}/range4-proof/*/generated/PATENTS-Go
-            ${{ runner.temp }}/range4-proof/*/generated/rustfmt.toml
+          path: ${{ runner.temp }}/range4-retained-proof/*
