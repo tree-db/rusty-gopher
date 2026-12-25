@@ -43,6 +43,40 @@ imports. This does not infer arbitrary opaque initialization effects or qualify
 an unchanged third-party application.
 It does not change what the ordinary loader does for ineligible profiles.
 
+## Explicit archived function replacement
+
+The same cache-only source profile with current runtime defaults also accepts an explicitly supplied ordinary
+`go2rust-manual-adapters/v1` manifest with receiverless, nongeneric function
+body entries. The original Go archive is still checked and authenticated:
+use the actual package, exact `@modules/<module>@<version>/<file>.go` path,
+source digest, function and existing argument ABI in the entry. A local
+main-module function in the checked graph can also be selected. The manifest
+and its independently supplied Rust source must remain canonical physical
+files inside the main module, disjoint from the immutable original module
+cache. No dependency source is changed or copied into an editable Go fork.
+
+```sh
+rusty-gopher translate --backend typed-ir --source . --package . \
+  --tests omit --postprocess none --manual-adapters owned/manual.json --out ../rust
+```
+
+Only reached direct checked body replacements qualify. The original Go
+declaration and ABI are verified; the generated Rust caller, adapter wrapper
+and exact authored Rust source remain distinct. The normal archive origin
+receipt and explicit manual adapter receipt are both preserved. The user's
+Rust implementation still needs semantic qualification, not merely an ABI
+match. Archive batch diagnostics can identify explicitly selected hand bodies
+and other failed declarations, but do not recommend new archive adapter
+contracts. Combined archive maintenance/candidate promotion, emitted source-map
+ownership, expanded manual schemas and opaque provider effects are separate
+unqualified contracts here.
+
+For the dedicated native-vs-Rust witness, use
+`RG_ORDINARY_ARCHIVE_MANUAL_ONLY=1` with the replay command below and select
+`^TestTypedIROrdinaryArchivedSourceReplay$`. It isolates a valid unsupported
+selected donor body, a local explicit v1 hand replacement and generated
+callers, with original native Go and isolated Go-free Rust debug/release.
+
 ## Reproduce the scoped qualification
 
 From a clean ordinary Git checkout of the commit under test, use the repo's

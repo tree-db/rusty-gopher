@@ -198,6 +198,11 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		write("historical-resume.txt",[]byte("prior run 51771329296 artifact 17843227187 sha256 3152e07e04f30f079c115c47f52b18e5aeb614997aff9e8bd015e18d0cdace57\nprevious native and four matched startup positives/two explicit negative controls retained; historic Rust not previously executed\n"))
 	}
 	cases:=archiveTestStartupCases()
+	manualOnly:=os.Getenv("RG_ORDINARY_ARCHIVE_MANUAL_ONLY")=="1"
+	if manualOnly{
+		if resume!=""||localDarwin||os.Getenv("RG_ORDINARY_ARCHIVE_SIDECARS_ONLY")=="1"{t.Fatal("archive body adapter qualification requires its own pinned Linux run")}
+		cases=[]archiveTestStartupCase{{"archive-v1-manual",archiveTestManualVariation(),""}}
+	}
 	if os.Getenv("RG_ORDINARY_ARCHIVE_SIDECARS_ONLY")=="1"{
 		if resume!=""||localDarwin{t.Fatal("sidecar qualification requires its own pinned Linux run")}
 		cases=archiveTestSidecarCases()
@@ -207,6 +212,8 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		name := row.name
 		app := archiveTestMakeFixture(t, row.variation)
 		cache := os.Getenv("GOMODCACHE") // created by this fixture, not caller source
+		manualPath:=""
+		if manualOnly{manualPath=archiveTestManualWrite(t,app,archiveTestManualSpec(row.variation))}
 		crate, stock := filepath.Join(work, "crate-"+name), filepath.Join(work, "go-"+name)
 		goEnv := typedIRGoCommand(app, "version").Env
 		native := make([]string, 0, len(goEnv))
@@ -269,8 +276,9 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		if row.diagnostic != ""||row.variation.compatibilityNegative {
 			want = 2
 		}
-		stdout, stderr := run(name+"-translate", work, goEnv, want, cli,
-			"translate", "--backend", "typed-ir", "--source", app, "--package", ".", "--tests", "omit", "--postprocess", "none", "--out", crate)
+		translateArgs:=[]string{"translate", "--backend", "typed-ir", "--source", app, "--package", ".", "--tests", "omit", "--postprocess", "none", "--out", crate}
+		if manualOnly{translateArgs=append(translateArgs,"--manual-adapters",manualPath)}
+		stdout, stderr := run(name+"-translate", work, goEnv, want, cli,translateArgs...)
 		if want != 0 {
 			var why Reject
 			_, statErr := os.Lstat(crate)
@@ -350,6 +358,18 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			t.Fatal("receipt disagrees with exact ordinary Go sum entries")
 		}
 		write(name+"-archive-origin.json", origin)
+		if manualOnly{
+			raw:=archiveTestManualReceipt(t,app,crate,row.variation)
+			write(name+"-manual-receipt.json",raw)
+			write(name+"-manual-input.json",read(manualPath))
+			write(name+"-hand-source.rs",read(filepath.Join(app,"owned","bridge.rs")))
+			write(name+"-original-archive-source.go",read(filepath.Join(cache,"example.test/base@v1.0.0","same.go")))
+			var typedReceipt typedIRManualAssetReceipt
+			if err=json.Unmarshal(raw,&typedReceipt);err!=nil{t.Fatal(err)}
+			ad:=typedReceipt.Adapters[0]
+			write(name+"-emitted-hand.rs",read(filepath.Join(crate,filepath.FromSlash(ad.SourcePath))))
+			write(name+"-emitted-wrapper.rs",read(filepath.Join(crate,filepath.FromSlash(ad.WrapperPath))))
+		}
 		historical,err:=os.ReadFile(filepath.Join(crate,"go2rust-ordinary-archive-compatibility.json"))
 		if row.variation.language=="1.12"{
 			if err==nil{write(name+"-compatibility.json",historical)}
