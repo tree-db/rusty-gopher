@@ -6,6 +6,47 @@ fn exact_minimum(_: usize, len: usize) -> usize {
     len
 }
 
+// Observe the selected runtime's private growth policy in this kernel
+// unit, not the translated Go program. Count actual growth callback
+// executions and the old full visible values copied; no Go capacity
+// equality is claimed even when the final chosen cap equals maximum.
+#[test]
+fn private_bounded_value_growth_is_geometric_and_preserves_values() {
+    for maximum in [1usize, 3, 17, 4095, 4096] {
+        let mut slice = Slice::<usize>::default();
+        let mut growths = 0usize;
+        let mut copied = 0usize;
+        for value in 0..maximum {
+            slice = slice.append_values(vec![value], |old, new_len| {
+                growths += 1;
+                copied = copied.checked_add(old).unwrap();
+                let cap = go_memory::private_bounded_value_capacity(old, new_len, maximum);
+                assert!(cap >= new_len && cap <= maximum);
+                cap
+            });
+            assert_eq!(slice.len(), (value + 1) as i64);
+            assert!(slice.cap() <= maximum as i64);
+        }
+        assert_eq!(slice.to_vec(), (0..maximum).collect::<Vec<_>>());
+        let mut bound = 1usize;
+        let mut ceiling_growths = 1usize;
+        while bound < maximum {
+            bound = bound.checked_mul(2).unwrap();
+            ceiling_growths += 1;
+        }
+        assert!(growths <= ceiling_growths);
+        assert!(copied < 2 * maximum);
+    }
+}
+
+#[test]
+fn private_bounded_value_growth_rejects_unproved_lengths() {
+    for (old, new_len, maximum) in [(3, 4, 3), (2, 2, 3), (0, 1, 0), (0, 1, 4097)] {
+        assert!(std::panic::catch_unwind(||
+            go_memory::private_bounded_value_capacity(old, new_len, maximum)).is_err());
+    }
+}
+
 #[test]
 fn copied_slice_header_views_and_overlap_are_live() {
     let s = Slice::make(3, 6);

@@ -655,6 +655,12 @@ func runTypedIRWithMaintenanceDiagnosticsAndRustSourceMap(src,selector,out,mode,
 }
 
 func runTypedIRWithSourceDispositions(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,diagnostics typedIRDiagnosticOptions,rustSourceMap bool,sourceManifest string,manualOptions ...string)int{
+	privateAppend:=appendProfile==typedIRPrivateBoundedValueAppendProfile
+	if privateAppend&&(mode!="none"||tests!="omit"||sourceManifest!=""||externalManifest!=""||capsuleManifest!=""||
+		nativeManifest!=""||maintenance.Enabled||maintenance.Previous!=""||maintenance.Candidate!=""||
+		diagnostics.Path!=""||rustSourceMap||len(manualOptions)>1||(len(manualOptions)==1&&manualOptions[0]!="")){
+		fail("typed-ir-append-profile","private bounded value append requires a fresh ordinary command with --tests omit --postprocess none and no other source/manual/diagnostic profile")
+	}
 	if sourceManifest!=""&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenance.Enabled||rustSourceMap){fail("typed-ir-source-dispositions","selected source dispositions require an ordinary fresh typed-ir command, --tests omit --postprocess none, no maintenance/external/capsule/append/source-map profile")}
 	if rustSourceMap&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenance.Enabled){fail("typed-ir-rust-source-map","unsupported source map command profile")}
 	if diagnostics.Path!=""&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenance.Enabled){fail("typed-ir-diagnostics","unsupported diagnostic command profile")}
@@ -691,6 +697,13 @@ func runTypedIRWithSourceDispositions(src,selector,out,mode,appendProfile,tests,
 	if diagnosticTxn!=nil{diagnosticTxn.program=program;diagnosticTxn.stage="manual"}
 	if sourceManifest!=""{
 		out,err=typedIRSelectedSourceOutput(program.Compiler.root,out);if err!=nil{fail("typed-ir-source-dispositions",err.Error())}
+	}
+	if privateAppend{
+		if program.Entry==0||program.IntBits!=64||len(program.TestRoots)!=0||program.StockProfile==nil||
+			program.StockProfile.GoVersion!="go1.26.3"||program.StockProfile.GoOS!="linux"||program.StockProfile.GoArch!="amd64"{
+			fail("typed-ir-append-profile","private bounded value append requires an ordinary 64-bit checked Go command")
+		}
+		out,err=typedIRSelectedSourceOutput(program.Compiler.root,out);if err!=nil{fail("typed-ir-append-profile",err.Error())}
 	}
 	if program.localSourceDisposition!=nil&&program.localSourceDisposition.subsetSchema&&maintenance.Enabled{
 		fail("typed-ir-dependency-capsule","first generated local subset requires a fresh nonmaintenance output")
@@ -732,8 +745,8 @@ func runTypedIRWithSourceDispositions(src,selector,out,mode,appendProfile,tests,
 	var heapReceipt []byte
 	// Observable slice capacity needs the actual Go target's heap oracle,
 	// exactly as on the legacy path, not a per-package growth guess.
-	if appendProfile!=""{
-		if appendProfile!=heapMode{fail("typed-ir-append-profile","expected "+heapMode)}
+	if appendProfile!=""&&!privateAppend{
+		if appendProfile!=heapMode{fail("typed-ir-append-profile","expected "+heapMode+" or "+typedIRPrivateBoundedValueAppendProfile)}
 		program.Compiler.heapClasses,heapReceipt,_,program.Compiler.heapGoRoot=loadHeapProfile(program.Compiler.root,appendProfile)
 		program.Compiler.heapProfileName=appendProfile
 	}
@@ -822,6 +835,13 @@ func runTypedIRWithSourceDispositions(src,selector,out,mode,appendProfile,tests,
 	progress.phase("ir.verify")
 	if diagnosticTxn!=nil{diagnosticTxn.stage="verify"}
 	if err=verifyTypedIR(program);err!=nil{typedIRReport(program,err)}
+	if privateAppend{
+		program.privateBoundedValueAppend,err=prepareTypedIRPrivateBoundedValueAppend(program,bindings,interfaces)
+		if err!=nil{typedIRReport(program,err)}
+		if program.privateBoundedValueAppend==nil||len(program.privateBoundedValueAppend.sites)==0{
+			fail("typed-ir-append-profile","missing actual checked private bounded value append site")
+		}
+	}
 	// Only the completed actual graph may discharge explicit v3 source
 	// dispositions. Never use this proof to omit a newly reached body.
 	progress.phase("manual.source_regions")
@@ -866,6 +886,12 @@ func runTypedIRWithSourceDispositions(src,selector,out,mode,appendProfile,tests,
 		if err=program.appendSelectedSourceDispositionsReceipt();err!=nil{fail("typed-ir-source-dispositions",err.Error())}
 		checkedOut,err:=typedIRSelectedSourceOutput(program.Compiler.root,out)
 		if err!=nil||checkedOut!=out{fail("typed-ir-source-dispositions","selected source output changed before publication")}
+	}
+	if privateAppend{
+		if program.privateBoundedValueAppend==nil{fail("typed-ir-append-profile","missing final checked private bounded append proof")}
+		if err=program.privateBoundedValueAppend.revalidate();err!=nil{typedIRReport(program,err)}
+		checkedOut,err:=typedIRSelectedSourceOutput(program.Compiler.root,out)
+		if err!=nil||checkedOut!=out{fail("typed-ir-append-profile","private bounded value append output changed before publication")}
 	}
 	progress.phase("output.maintenance")
 	maintenanceReport,changes,err:=maintenanceTxn.finish(bindings)

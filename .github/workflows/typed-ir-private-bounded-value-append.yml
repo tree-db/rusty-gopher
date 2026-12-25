@@ -1,0 +1,112 @@
+name: Typed-IR private bounded ordinary value append
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-private-bounded-value-append.yml'
+      - '.github/actions/toolchain/**'
+      - 'internal/compiler/**'
+      - 'cli.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'scripts/verify/verify-private-bounded-value-append.py'
+      - 'scripts/verify/verify-typed-ir.py'
+      - 'scripts/verify/verify-typed-ir-manual.py'
+      - 'testdata/typed_ir/private_bounded_value_append/**'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-private-bounded-value-append-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  bounded-append:
+    name: Optional / explicit private bounded ordinary value append parity and observer refusals
+    if: ${{ github.head_ref == 'generic/private-bounded-value-append' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Authenticate exact independent checked-source and Rust physical verifier inputs and build actual CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:internal/compiler)" = '7963a0dfdcd14dbea49962ccc525891a421a7782'
+          printf '%s  %s\n' '58d285af1672b098fd1ce0ebf2ce9af9a00440624d435de1e94352e6e3db4ffb' internal/compiler/typed_ir.go \
+            'bd2d8f2cf8412444db819a94dc3d6f00c46df5a6144926ac9546a252c7338df5' internal/compiler/typed_ir_loader.go \
+            '9dc0bd9a7794eb6a7de557d425aeef89eb199b403cf619f85dd77579e0287a80' internal/compiler/main.go \
+            '5c642ad9abb78f4aba04002119073fc9ecb3d1561e91ba9757e6496632c9472a' internal/compiler/typed_ir_rust.go \
+            '7af85148b597ae4e2e556e335b6cfdcb3068ed50562fcc34857afad6c670751c' internal/compiler/typed_ir_rust_memory.go \
+            '20c12632f3243b07e47349bcbc76c20ec6d6ecb90708b1ceafe51ae14349866a' internal/compiler/typed_ir_private_bounded_value_append_rust.go \
+            'f81b4238f694e9bb87b2844d40f72dc9638374885789c6b4b6822c12eb07f847' internal/compiler/runtime/go_memory.rs \
+            '6fb128ef89019ccb5cb78623f099f8ed64db50fa434a35f5dac708aca39d6a0f' internal/compiler/runtime/go_memory_test.rs \
+            '0434be597e183e74827f6529b3bf788de9c8c8792cbb512e26827cad3379f4a2' internal/compiler/typed_ir_private_bounded_value_append.go \
+            '2bf56f23e14d786fd3949ce730e31c64845b3ef8b394674823707c74f7390629' internal/compiler/typed_ir_private_bounded_value_append_neutral_ir_test.go \
+            '629c28c758f8bc86fae4def1bdd396f7d33216a18cbcbc28c364ddcb08cf7e9d' internal/compiler/typed_ir_private_bounded_value_append_source_neutral_test.go \
+            'f086ccee69e2d967608b511844a743ebcbda2b324c5ec5b3df29b039dec74ed5' testdata/typed_ir/private_bounded_value_append/go.mod \
+            '979cb716ee869a57cae73bd9334edabd3d4b99d8dd4b226cbec12731b19e74d0' testdata/typed_ir/private_bounded_value_append/main.go \
+            '2f7fb6233e702c264fbbe0d21314098081269bc261baffb56547bb22d8a22cba' testdata/typed_ir/private_bounded_value_append/gather.go \
+            '5ad87fbea525920863339d214c02ec29664a9389702fcc5f6df103ec64bc0ea7' scripts/verify/verify-private-bounded-value-append.py \
+            'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
+            '5c29dd5e44b2e467990aee54d5a1661ac40d77f0a5d22eea0647a57a1fd071bf' scripts/verify/verify-typed-ir-manual.py | sha256sum --strict --check
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$RUNNER_TEMP/private-bounded-append-compiler" .
+      - name: Verify actual private geometric growth kernel and invalid bounds
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustc --edition=2021 --test internal/compiler/runtime/go_memory_test.rs -o "$RUNNER_TEMP/private-bounded-append-kernel"
+          "$RUNNER_TEMP/private-bounded-append-kernel" private_bounded_value_growth_ --test-threads=1 > "$RUNNER_TEMP/private-bounded-append-kernel.stdout" 2> "$RUNNER_TEMP/private-bounded-append-kernel.stderr"
+      - name: Compare original ordinary Go and actual Go-free Rust debug/release, then compiler-only refusals
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          proof="$tmp/private-bounded-append-proof"
+          python3 -IB scripts/verify/verify-private-bounded-value-append.py \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" \
+            --compiler "$tmp/private-bounded-append-compiler" \
+            --out "$proof"
+          test -f "$proof/RESULT.json"
+          test -f "$proof/PRIVATE-BOUNDED-APPEND-RESULT.json"
+      - name: Retain actual native/Rust and compile-only observer refusal proof
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-private-bounded-value-append-proof
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/private-bounded-append-compiler
+            ${{ runner.temp }}/private-bounded-append-kernel.stdout
+            ${{ runner.temp }}/private-bounded-append-kernel.stderr
+            ${{ runner.temp }}/private-bounded-append-proof/*.json
+            ${{ runner.temp }}/private-bounded-append-proof/*.status
+            ${{ runner.temp }}/private-bounded-append-proof/*.stdout
+            ${{ runner.temp }}/private-bounded-append-proof/*.stderr
+            ${{ runner.temp }}/private-bounded-append-proof/native/*
+            ${{ runner.temp }}/private-bounded-append-proof/native
+            ${{ runner.temp }}/private-bounded-append-proof/source/**
+            ${{ runner.temp }}/private-bounded-append-proof/generated/**
+            ${{ runner.temp }}/private-bounded-append-proof/negative/**
+            ${{ runner.temp }}/private-bounded-append-proof/target/debug/go2rust-output
+            ${{ runner.temp }}/private-bounded-append-proof/target/debug/go2rust-output.d
+            ${{ runner.temp }}/private-bounded-append-proof/target/release/go2rust-output
+            ${{ runner.temp }}/private-bounded-append-proof/target/release/go2rust-output.d
