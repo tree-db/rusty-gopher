@@ -76,7 +76,8 @@ a Cargo type error to the exact archived declaration and handwritten source.
 ### Maintain archived v1 hand bodies across compiler regenerations
 
 The same current-runtime, cache-only `GOENV=off` archive command can use
-ordinary `--manual-maintain` without emitted source-map or diagnostic mode.
+ordinary `--manual-maintain`, optionally with `--rust-source-map`. Pre-emit
+diagnostic mode remains a separate contract.
 The generated archive origin receipt is part of the complete managed output
 ownership ledger. The report schema is explicitly `go2rust-manual-maintenance/archive-v1`;
 its manual ABI remains ordinary v1. Older ordinary-only readers reject
@@ -113,9 +114,15 @@ go2rust translate --backend typed-ir --source . --package . --tests omit --postp
 The candidate and every previous generated directory remain intact; the
 original local authored Rust source must still exist unchanged when the
 candidate is explicitly promoted. Compiler progress never silently removes
-an adapter or modifies Go cache source. Expanded manual schemas, archive
-maintenance combined with pre-emit diagnostics or emitted Rust source maps,
-and opaque provider effects remain separate unqualified contracts here.
+an adapter or modifies Go cache source. Add `--rust-source-map` to any
+of these fresh generations to retain the emitted v2 map and exact archived
+origin/maintenance receipts in the same acyclic ownership envelope. Pass
+the map digest to `diagnose-rust --expected-source-map-sha256` to check the
+crate with pinned Cargo and map a real handwritten error back to the stable
+archived function ID. An older ordinary-only v2 reader refuses the explicit
+archive-v1 report before Cargo. Expanded manual schemas, archive maintenance
+combined with pre-emit diagnostics, and opaque provider effects remain
+separate unqualified contracts here.
 
 For the dedicated native-vs-Rust witness, use
 `RG_ORDINARY_ARCHIVE_MANUAL_ONLY=1` with the replay command below and select

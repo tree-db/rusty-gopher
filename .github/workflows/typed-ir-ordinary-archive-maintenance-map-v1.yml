@@ -1,0 +1,102 @@
+name: Ordinary archived v1 maintenance emitted Rust source-map diagnostics
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main, 'generic/archive-v1-manual-maintenance']
+    paths:
+      - '.github/workflows/typed-ir-ordinary-archive-maintenance-map-v1.yml'
+      - 'internal/compiler/typed_ir_loader.go'
+      - 'internal/compiler/typed_ir_rust_source_map*.go'
+      - 'internal/compiler/typed_ir_manual_maintenance.go'
+      - 'internal/compiler/typed_ir_archive_manual_maintenance_map*.go'
+      - 'internal/compiler/typed_ir_archive_manual_v1_test.go'
+      - 'internal/compiler/typed_ir_ordinary_archived_source*.go'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-ordinary-archive-maintenance-map-v1-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  actual:
+    name: Optional / ordinary archived v1 maintenance Cargo diagnostics
+    if: ${{ github.repository == 'tree-db/rusty-gopher' && !github.event.repository.private && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/archive-v1-maintenance-source-map' && github.run_attempt == '1' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOPROXY: 'off'
+      GONOPROXY: none
+      GOSUMDB: 'off'
+      GOVCS: '*:off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Record exact prospective merge identity
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = '3531d8d6fc33b2ad491af43b81562a96f779be21'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain)"
+          expected="$(printf '%s\n' internal/compiler/typed_ir_loader.go internal/compiler/typed_ir_manual_maintenance.go internal/compiler/typed_ir_rust_source_map.go internal/compiler/typed_ir_rust_source_map_maintenance.go internal/compiler/typed_ir_archive_manual_maintenance_test.go docs/typed-ir-batch-diagnostics.md docs/typed-ir-ordinary-archived-source.md internal/compiler/typed_ir_archive_manual_maintenance_map_test.go internal/compiler/typed_ir_archive_manual_maintenance_map_replay_test.go .github/workflows/typed-ir-ordinary-archive-maintenance-map-v1.yml | LC_ALL=C sort)"
+          test "$(git diff --name-only HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
+          root="$(realpath "$RUNNER_TEMP")/ordinary-archive-proof"
+          mkdir "$root"
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nbase=%s\nhead=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_BASE" "$EVENT_HEAD" \
+            > "$root/provenance.txt"
+      - uses: ./.github/actions/toolchain
+      - name: Exact archived maintenance ownership and actual Cargo diagnostics
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(realpath "$RUNNER_TEMP")/ordinary-archive-proof"
+          test "$(go version)" = 'go version go1.26.3 linux/amd64'
+          test "$(go env GOOS GOARCH GOAMD64 CGO_ENABLED | paste -sd : -)" = 'linux:amd64:v1:0'
+          go build -p=2 -mod=readonly -trimpath -buildvcs=true -o "$root/go2rust" .
+          sha256sum "$root/go2rust" >> "$root/provenance.txt"
+          RG_ORDINARY_ARCHIVE_CLI="$root/go2rust" \
+          RG_ORDINARY_ARCHIVE_EVIDENCE="$root/evidence" \
+            go test -p=2 -mod=readonly -tags=rg_ordinary_archive_replay ./internal/compiler -count=1 \
+              -run '^TestTypedIRArchivedMaintenanceMapCargoReplay$' -v 2>&1 | tee "$root/replay.log"
+          grep -Fx "commit $GITHUB_SHA" "$root/evidence/identity.txt"
+          grep -Fx 'native_application_execution=false' "$root/evidence/identity.txt"
+          grep -Fx 'rust_application_execution=false' "$root/evidence/identity.txt"
+          test -f "$root/evidence/active-rust-check.json"
+          test -f "$root/evidence/regenerated-rust-check.json"
+          test -f "$root/evidence/candidate-rust-check.json"
+          test -z "$(git status --porcelain)"
+      - name: Retain actual Cargo diagnostics and exact generated source bytes
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: ordinary-archive-maintenance-map-v1-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/ordinary-archive-proof/provenance.txt
+            ${{ runner.temp }}/ordinary-archive-proof/replay.log
+            ${{ runner.temp }}/ordinary-archive-proof/evidence/**
