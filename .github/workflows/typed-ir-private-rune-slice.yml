@@ -1,0 +1,92 @@
+name: Typed-IR ordinary private rune slice
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-private-rune-slice.yml'
+      - 'internal/compiler/typed_ir_rune_slice_view*.go'
+      - 'internal/compiler/typed_ir_rust_memory.go'
+      - 'scripts/verify/verify-typed-ir-private-rune-slice.py'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-private-rune-slice-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  parity:
+    name: Optional / ordinary typed-IR private rune slice
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dot/typed-rune-view-41246afd' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Build exact prospective and base compilers
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          tmp="$(realpath "$RUNNER_TEMP")"
+          git worktree add --detach "$tmp/rune-base" "$EVENT_BASE"
+          (cd "$tmp/rune-base"; go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/rune-base-compiler" .)
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/rune-compiler" .
+          {
+            printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nbase=%s\nhead=%s\n' \
+              "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_BASE" "$EVENT_HEAD"
+            sha256sum "$tmp/rune-base-compiler" "$tmp/rune-compiler"
+          } > "$tmp/rune-provenance.txt"
+      - name: Check private use proof unit
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -p=2 -count=1 -run '^TestTypedIRRuneSliceViewsRefuseHeaderObservers$' -v ./internal/compiler
+      - name: Native reference, Go-free Rust parity and atomic refusals
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          python3 -IB scripts/verify/verify-typed-ir-private-rune-slice.py \
+            --compiler "$tmp/rune-compiler" --baseline "$tmp/rune-base-compiler" \
+            --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" \
+            --out "$tmp/rune-proof"
+      - name: Retain source, generated code and process evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-private-rune-slice-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/rune-provenance.txt
+            ${{ runner.temp }}/rune-proof/*.json
+            ${{ runner.temp }}/rune-proof/*.status
+            ${{ runner.temp }}/rune-proof/*.stdout
+            ${{ runner.temp }}/rune-proof/*.stderr
+            ${{ runner.temp }}/rune-proof/*-source/*.go
+            ${{ runner.temp }}/rune-proof/*-source/go.mod
+            ${{ runner.temp }}/rune-proof/*-crate/src/**/*.rs
+            ${{ runner.temp }}/rune-proof/*-crate/go2rust-typed-ir.json
+            ${{ runner.temp }}/rune-proof/*-crate/target/*/go2rust-output.d
