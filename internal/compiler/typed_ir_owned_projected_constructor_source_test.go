@@ -81,7 +81,7 @@ func main(){
   {"active-effect",first,"a,e:=owner.Open(owner.Options{Verify:flag,Dir:string([]byte{0xff,'x'})})\n _=dir","active field"},
   {"record-variable",first,"opts:=owner.Options{Verify:flag,Dir:dir}\n a,e:=owner.Open(opts)","fresh direct record literal"},
   {"record-positional",first,"a,e:=owner.Open(owner.Options{dir,nil,flag,false})","keyed fields"},
-  {"record-alias",first,"type alias=owner.Options\n a,e:=owner.Open(alias{Verify:flag,Dir:dir})","literal must directly name exact original record"},
+  {"record-alias",first,"type alias=owner.Options\n a,e:=owner.Open(alias{Verify:flag,Dir:dir})","literal must name exact original record package"},
   {"unrelated-record",first,"var another owner.Options\n _=another\n "+first,"projected record"},
   {"constructor-value",first,"fn:=owner.Open\n a,e:=fn(owner.Options{Verify:flag,Dir:dir})","constructor value"},
   {"second-site-unsupported",second,"b,f:=owner.Open(owner.Options{Dir:\"\\xffx\",Remote:nil,Verify:false,Latest:true})","zero-only bool field"},
