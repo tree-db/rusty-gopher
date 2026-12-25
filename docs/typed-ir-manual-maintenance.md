@@ -220,3 +220,48 @@ Maintenance uses `go2rust-manual-maintenance/v4` for the explicit v5
 profile, with the same report/regeneration-only rule and no automatic
 method promotion or profile migration. This scope does not grant
 opaque native/file/resource handles or arbitrary escaping Go pointers.
+
+## Explicit mediated fresh byte and checked error results (v6)
+
+The first receiverless mediated result profile uses an explicit
+`go2rust-manual-adapters/v6` manifest. A manually owned body may specify
+the ordered result modes `["owned_fresh_bytes", "checked_error"]` for an
+actual concrete Go signature returning unnamed `([]byte, error)`.
+The original selected Go body must prove fresh allocation (or nil),
+no returned input/global/pool alias, and only the admitted canonical
+nil or `errors.New` error result. Ordinary older receiverless entries
+can coexist in this explicit profile; methods, initializers, foreign
+resource and dependency capsule scopes cannot.
+
+The separate hand-owned Rust callable receives the same checked argument
+aliases and returns `Result<(Result0, Result1), ResultFault>`. The
+generated aliases are `FreshBytes`, a closed `CheckedError` descriptor
+(no hand-provided source singleton in this first profile), and
+`ManualResultFault`. Construct a nonnil result from fully initialized
+backing bytes and explicit visible length: the backing length is Go
+capacity, not the spare Rust allocation capacity. The generated checked
+bridge consumes the descriptor once and supplies the usual Go slice
+carrier. A nil slice and nonnil zero-length allocation remain different.
+A host fault refuses qualification and never becomes a fabricated Go
+error or a claim of Go panic/recover parity.
+
+Fresh text errors require an independently reached ordinary call to
+the same actual checked stock `errors.New` family in the selected
+source package, and the existing canonical emitted error method key.
+There is no invented provider call or inferred error translation. A
+nil-only original source explicitly refuses a nonnil text descriptor.
+No foreign host error, sentinel root, wrapped error, or borrowed result
+is inferred from a message or an owned Rust allocation.
+
+The generated adapter receipt v5 records the actual checked original
+return ownership and existing error-family call site evidence and the
+distinct runtime asset. The maintenance report v5 additionally records
+the stable declaration identity, ordered result modes, deep checked ABI
+and a body-relative checked-result semantic witness. Unrelated sibling
+source edits can repin the source file without changing the selected
+original function; changed checked constant values/types, body,
+signature or effective language version require a reviewed new baseline.
+Fresh outputs and previous immutable ownership rules remain unchanged.
+This first result profile is report/regeneration only: automatic
+candidate eligibility and explicit promotion remain supported only in
+the already qualified earlier v1 ordinary body workflow.

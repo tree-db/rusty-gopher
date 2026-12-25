@@ -28,6 +28,8 @@ type typedIRManualContractRow struct {
 	SignatureSHA256   string                 `json:"signature_sha256"`
 	GoSignature       string                 `json:"go_signature"` // display only
 	Modes             []typedIRManualArgMode `json:"argument_modes"`
+	ResultModes       []typedIRManualResultMode `json:"result_modes,omitempty"`
+	CheckedResultSemanticsSHA256 string `json:"checked_result_semantics_sha256,omitempty"`
 }
 
 // Contract encoding has a separate version from declaration identity. The
@@ -350,8 +352,19 @@ func typedIRManualMaintenanceContractForOrigin(p *IRProgram, origin *types.Func,
 
 func typedIRManualMaintenanceCheckedContract(p *IRProgram, pkg *Package, fileID IRFileID, decl *ast.FuncDecl,
 	origin *types.Func, modes []typedIRManualArgMode) (typedIRManualContractRow, error) {
+	return typedIRManualMaintenanceCheckedContractWithResults(p,pkg,fileID,decl,origin,modes,nil)
+}
+
+func typedIRManualFreshResultMaintenanceContractForOrigin(p *IRProgram,origin *types.Func,modes []typedIRManualArgMode,results []typedIRManualResultMode)(typedIRManualContractRow,error){
+	pkg,fileID,decl,err:=typedIRManualMaintenanceSource(p,origin);if err!=nil{return typedIRManualContractRow{},err}
+	if !typedIRManualFreshBytesErrorModes(results){return typedIRManualContractRow{},fmt.Errorf("missing explicit mediated result modes")}
+	return typedIRManualMaintenanceCheckedContractWithResults(p,pkg,fileID,decl,origin,modes,results)
+}
+
+func typedIRManualMaintenanceCheckedContractWithResults(p *IRProgram, pkg *Package, fileID IRFileID, decl *ast.FuncDecl,
+	origin *types.Func, modes []typedIRManualArgMode,results []typedIRManualResultMode) (typedIRManualContractRow, error) {
 	sig, _ := origin.Type().(*types.Signature)
-	signatureSHA, err := typedIRManualMaintenanceSignatureSHA(sig, modes)
+	signatureSHA, err := typedIRManualMaintenanceSignatureSHAWithResults(sig, modes,results)
 	if err != nil {
 		return typedIRManualContractRow{}, err
 	}
@@ -371,6 +384,12 @@ func typedIRManualMaintenanceCheckedContract(p *IRProgram, pkg *Package, fileID 
 	if !version.IsValid(effective) {
 		return typedIRManualContractRow{}, fmt.Errorf("missing actual checked maintenance file language version")
 	}
+	semanticSHA:=""
+	if results!=nil{
+		proof,err:=typedIRManualFreshResultCheckedBody(pkg,origin,decl,modes,results);if err!=nil{return typedIRManualContractRow{},err}
+		if proof==nil||!typedIRManualCanonicalDigest(proof.checkedSemanticsSHA){return typedIRManualContractRow{},fmt.Errorf("missing actual checked result semantic witness")}
+		semanticSHA=proof.checkedSemanticsSHA
+	}
 	path := pkg.Type.Path()
 	return typedIRManualContractRow{
 		ID: "go.func/v1:" + path + "#" + origin.Name(),
@@ -385,6 +404,7 @@ func typedIRManualMaintenanceCheckedContract(p *IRProgram, pkg *Package, fileID 
 			return q.Path()
 		}),
 		Modes: append([]typedIRManualArgMode{}, modes...),
+		ResultModes:append([]typedIRManualResultMode(nil),results...),CheckedResultSemanticsSHA256:semanticSHA,
 	}, nil
 }
 
@@ -418,7 +438,10 @@ func typedIRManualMaintenanceContract(d *typedIRManualDecl) (typedIRManualContra
 	if pkg != d.pkg || fileID != d.file || decl != d.decl {
 		return typedIRManualContractRow{}, fmt.Errorf("different actual manual maintenance declaration")
 	}
-	row, err := typedIRManualMaintenanceCheckedContract(d.program, pkg, fileID, decl, d.origin, d.spec.Args)
+	if (d.spec.Results!=nil)!=(d.freshResult!=nil){return typedIRManualContractRow{},fmt.Errorf("missing actual mediated result source proof")}
+	if d.freshResult!=nil{if err:=d.freshResult.revalidate();err!=nil{return typedIRManualContractRow{},err}}
+	row, err := typedIRManualMaintenanceCheckedContractWithResults(d.program, pkg, fileID, decl, d.origin, d.spec.Args,d.spec.Results)
+	if err==nil&&d.freshResult!=nil&&row.CheckedResultSemanticsSHA256!=d.freshResult.checkedSemanticsSHA{return typedIRManualContractRow{},fmt.Errorf("different actual mediated result semantic witness")}
 	if err != nil {
 		return typedIRManualContractRow{}, err
 	}
