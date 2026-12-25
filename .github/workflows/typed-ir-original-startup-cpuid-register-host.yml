@@ -1,0 +1,92 @@
+name: Original CPUID register tuple source-slice host witness
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [generic/original-startup-lz4-host-witness]
+    paths:
+      - '.github/workflows/typed-ir-original-startup-cpuid-register-host.yml'
+      - 'scripts/verify/qualify-retained-startup-cpuid-register-host.py'
+      - 'testdata/typed_ir/archived_startup_cpuid_register_host/**'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: archived-startup-cpuid-register-host-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  host-witness:
+    if: ${{ github.repository == 'tree-db/rusty-gopher' && !github.event.repository.private && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/original-startup-cpuid-register-host' && github.run_attempt == '1' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact immutable source-subset host witness
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = 4fb13a17093f7102d2294faec7ac75f156d519db
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 7a8f2d25a2d05adc9a0cc1406ac54adf196542a6
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          expected=$(printf '%s\n' '.github/workflows/typed-ir-original-startup-cpuid-register-host.yml' 'scripts/verify/qualify-retained-startup-cpuid-register-host.py' 'testdata/typed_ir/archived_startup_cpuid_register_host/UPSTREAM-LICENSE' 'testdata/typed_ir/archived_startup_cpuid_register_host/cpuid_kernel.rs' 'testdata/typed_ir/archived_startup_cpuid_register_host/main.go.txt' 'testdata/typed_ir/archived_startup_cpuid_register_host/main.rs' 'testdata/typed_ir/archived_startup_cpuid_register_host/profile.json' | LC_ALL=C sort)
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
+          printf '%s  %s\n' 'd64208d27c1ab729540ef6e00062d09f2afb538b1af3bc1a4fa9641643dd0868' scripts/verify/qualify-retained-startup-cpuid-register-host.py 'efd1f10f778f127b6c1e1e7ccace68c91a2f4aa2e94527cb40e9e531712e840e' testdata/typed_ir/archived_startup_cpuid_register_host/profile.json 'fbbfa22a61c6e03d1aaf21b6cb985508591063f03447ba0857ab3bdc91ebeb3d' testdata/typed_ir/archived_startup_cpuid_register_host/cpuid_kernel.rs '743163c37de3ff891bace589f506bc1cc8bc28527fa52d4fb84fbdc157c1e4f2' testdata/typed_ir/archived_startup_cpuid_register_host/main.go.txt '356fc51e6269e0b47ef1c7fddb2564dc3425c60c3bf2e9e68273b62efbf2942e' testdata/typed_ir/archived_startup_cpuid_register_host/main.rs '5d966570d7a442d4e969892860a914e542c97f262c873baee8f0aa48e1f40212' testdata/typed_ir/archived_startup_cpuid_register_host/UPSTREAM-LICENSE | sha256sum --strict --check
+          test -z "$(git status --porcelain)"
+          root="$(realpath "$RUNNER_TEMP")/original-startup-cpuid-register-host"
+          mkdir "$root"
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nhead=%s\nevent_base=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_HEAD" "$EVENT_BASE" > "$root/provenance.txt"
+      - uses: ./.github/actions/toolchain
+      - name: Acquire only exact retained original source/object evidence
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          out="$(realpath "$RUNNER_TEMP")/retained-startup-cpuid-register-source.zip"
+          test ! -e "$out"
+          curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 900 --max-filesize 73612657 --noproxy '*' \
+            --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
+            --output "$out.partial" 'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17847394750/zip'
+          test "$(wc -c < "$out.partial")" = 73612657
+          printf '%s  %s\n' 'ceb5af461c62d5996dee7e213cd7f70a7bc7052dc9bc23a5e1f185a450155ba4' "$out.partial" | sha256sum --strict --check
+          mv "$out.partial" "$out"; chmod 0444 "$out"
+      - name: Fresh selected CPUID source slices and handwritten register tuple kernel
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(realpath "$RUNNER_TEMP")/original-startup-cpuid-register-host"
+          if python3 -IB scripts/verify/qualify-retained-startup-cpuid-register-host.py --repo "$(pwd -P)" --fixture "$(pwd -P)/testdata/typed_ir/archived_startup_cpuid_register_host" --native-artifact "$(realpath "$RUNNER_TEMP")/retained-startup-cpuid-register-source.zip" --out "$root/proof" 2>&1 | tee "$root/host-witness.log"; then status=0; else status=$?; fi
+          printf '%s\n' "$status" > "$root/host-witness.status"
+          test -z "$(git status --porcelain)"
+          test "$status" = 0 && test -s "$root/proof/RESULT.json"
+      - name: Preserve actual source/object and same-host witness
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: original-startup-cpuid-register-host-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/original-startup-cpuid-register-host/provenance.txt
+            ${{ runner.temp }}/original-startup-cpuid-register-host/host-witness.log
+            ${{ runner.temp }}/original-startup-cpuid-register-host/host-witness.status
+            ${{ runner.temp }}/original-startup-cpuid-register-host/proof/*.json
+            ${{ runner.temp }}/original-startup-cpuid-register-host/proof/*.stdout
+            ${{ runner.temp }}/original-startup-cpuid-register-host/proof/*.stderr
+            ${{ runner.temp }}/original-startup-cpuid-register-host/proof/*.d
+            ${{ runner.temp }}/original-startup-cpuid-register-host/proof/UPSTREAM-LICENSE
+            ${{ runner.temp }}/original-startup-cpuid-register-host/proof/retained-original-source-subset/
+            ${{ runner.temp }}/original-startup-cpuid-register-host/proof/fresh-go-host-witness/
+            ${{ runner.temp }}/original-startup-cpuid-register-host/proof/fresh-rust-host-witness/
+            ${{ runner.temp }}/original-startup-cpuid-register-host/proof/fresh-host-native
+            ${{ runner.temp }}/original-startup-cpuid-register-host/proof/fresh-rust-debug
+            ${{ runner.temp }}/original-startup-cpuid-register-host/proof/fresh-rust-release

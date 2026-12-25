@@ -1,0 +1,49 @@
+package main
+
+func asmCpuid(op uint32) (eax, ebx, ecx, edx uint32)
+func asmCpuidex(op, op2 uint32) (eax, ebx, ecx, edx uint32)
+func asmXgetbv(index uint32) (eax, edx uint32)
+func asmRdtscpAsm() (eax, ebx, ecx, edx uint32)
+func asmDarwinHasAVX512() bool
+
+var cpuid func(op uint32) (eax, ebx, ecx, edx uint32)
+var cpuidex func(op, op2 uint32) (eax, ebx, ecx, edx uint32)
+var xgetbv func(index uint32) (eax, edx uint32)
+var rdtscpAsm func() (eax, ebx, ecx, edx uint32)
+var darwinHasAVX512 = func() bool { return false }
+
+func initCPU() {
+	cpuid = asmCpuid
+	cpuidex = asmCpuidex
+	xgetbv = asmXgetbv
+	rdtscpAsm = asmRdtscpAsm
+	darwinHasAVX512 = asmDarwinHasAVX512
+}
+
+func init() { initCPU() }
+
+func emitCpuid(op uint32) uint32 {
+    a,b,c,d := cpuid(op)
+    println("cpuid",op,uint32(0),a,b,c,d)
+    return a
+}
+func emitCpuidex(op,sub uint32) uint32 {
+    a,b,c,d := cpuidex(op,sub)
+    println("cpuidex",op,sub,a,b,c,d)
+    return a
+}
+func main() {
+    basic := emitCpuid(0)
+    emitCpuidex(0,0)
+    if basic >= 7 {
+        emitCpuid(7)
+        max := emitCpuidex(7,0)
+        if max >= 1 { emitCpuidex(7,1) }
+    }
+    extended := emitCpuid(0x80000000)
+    if extended >= 0x80000004 {
+        emitCpuid(0x80000002)
+        emitCpuid(0x80000003)
+        emitCpuid(0x80000004)
+    }
+}
