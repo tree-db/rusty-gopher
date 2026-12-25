@@ -47,7 +47,7 @@ impl<T> Clone for Chan<T> {
 }
 
 impl<T> Default for Chan<T> {
-    fn default(&self) -> Self { Self(None) }
+    fn default() -> Self { Self(None) }
 }
 
 impl<T> Chan<T> {
