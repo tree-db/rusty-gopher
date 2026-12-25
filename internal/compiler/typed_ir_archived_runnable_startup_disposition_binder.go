@@ -15,6 +15,7 @@ import (
 )
 
 const typedIROwnedArchivedRunnableStartupSchema="go2rust-archived-original-startup-dispositions/v1"
+const typedIROwnedArchivedRunnableStartupSchemaV2="go2rust-archived-original-startup-dispositions/v2"
 const typedIROwnedArchivedRunnableStartupPolicy="bounded-readonly-observer-explicit-original-startup-ownership/v1"
 
 type typedIROwnedArchivedRunnableRootSpec struct {
@@ -36,6 +37,7 @@ type typedIROwnedArchivedRunnableStartupManifest struct {
     StockSourceSnapshotSHA string `json:"stock_source_snapshot_sha256"`
     OriginalRoots []typedIROwnedArchivedRunnableRootSpec `json:"original_root_dispositions"`
     OpaqueOwners []typedIROwnedArchivedRunnableOpaqueSpec `json:"opaque_owner_dispositions"`
+    LanguageRuntimeProfile *typedIROwnedArchivedLanguageRuntimeProfileSpec `json:"language_runtime_bootstrap_profile,omitempty"`
 }
 type typedIROwnedArchivedRunnableRootReceipt struct {
     Spec typedIROwnedArchivedRunnableRootSpec `json:"source_disposition"`
@@ -105,8 +107,15 @@ func typedIRDecodeArchivedRunnableStartupDisposition(raw []byte)(*typedIROwnedAr
         for k,v:=range fields{if string(bytes.TrimSpace(v))=="null"{return nil,fmt.Errorf("null explicit startup ownership field: %s",k)}}
         return fields,nil
     }
-    fields,err:=closed(raw,"schema","policy","combined_input_sha256","stock_source_snapshot_sha256","original_root_dispositions","opaque_owner_dispositions")
-    if err!=nil{return nil,err}
+    var envelope struct{Schema string `json:"schema"`}
+    if err:=json.Unmarshal(raw,&envelope);err!=nil{return fail()}
+    keys:=[]string{"schema","policy","combined_input_sha256","stock_source_snapshot_sha256","original_root_dispositions","opaque_owner_dispositions"}
+    if envelope.Schema==typedIROwnedArchivedRunnableStartupSchemaV2{keys=append(keys,"language_runtime_bootstrap_profile")}
+    fields,err:=closed(raw,keys...);if err!=nil{return nil,err}
+    if envelope.Schema==typedIROwnedArchivedRunnableStartupSchemaV2{
+        if _,e:=closed(fields["language_runtime_bootstrap_profile"],"schema","native_reference_result_file","native_reference_result_sha256",
+            "native_reference_process_receipt_file","native_reference_process_receipt_sha256","rust_process_environment_policy");e!=nil{return nil,e}
+    }
     var roots,opaque []json.RawMessage
     if err=json.Unmarshal(fields["original_root_dispositions"],&roots);err!=nil||len(roots)==0||len(roots)>4096{return fail()}
     if err=json.Unmarshal(fields["opaque_owner_dispositions"],&opaque);err!=nil||opaque==nil||len(opaque)>512{return fail()}
@@ -125,7 +134,7 @@ func typedIRDecodeArchivedRunnableStartupDisposition(raw []byte)(*typedIROwnedAr
         var mode struct{Mode string `json:"mode"`};if err=json.Unmarshal(raw,&mode);err!=nil{return fail()}
         keys:=[]string{"package","native_package_index","mode"}
         switch mode.Mode{
-        case "checked_selected_source_no_local_startup_action","checked_builtin_pseudo_no_native_startup_action","unresolved_retained_refuse":
+        case "checked_selected_source_no_local_startup_action","checked_builtin_pseudo_no_native_startup_action","checked_selected_source_no_local_startup_action_compile_only_directives","unresolved_retained_refuse":
         case "exact_prepared_stock_startup_action","explicit_runtime_owned_opaque_startup":keys=append(keys,"contract_id")
         default:return fail()
         }
@@ -134,7 +143,8 @@ func typedIRDecodeArchivedRunnableStartupDisposition(raw []byte)(*typedIROwnedAr
     var out typedIROwnedArchivedRunnableStartupManifest
     d:=json.NewDecoder(bytes.NewReader(raw));d.DisallowUnknownFields()
     if err=d.Decode(&out);err!=nil{return nil,err}
-    if out.Schema!=typedIROwnedArchivedRunnableStartupSchema||out.Policy!=typedIROwnedArchivedRunnableStartupPolicy||
+    if !(out.Schema==typedIROwnedArchivedRunnableStartupSchema&&out.LanguageRuntimeProfile==nil||
+        out.Schema==typedIROwnedArchivedRunnableStartupSchemaV2&&out.LanguageRuntimeProfile!=nil)||out.Policy!=typedIROwnedArchivedRunnableStartupPolicy||
         !typedIRManualCanonicalDigest(out.CombinedInputSHA)||!typedIRManualCanonicalDigest(out.StockSourceSnapshotSHA){return fail()}
     return &out,nil
 }
@@ -235,17 +245,25 @@ func typedIROwnedArchivedBindRunnableStartupDisposition(source *IRProgram,observ
             proof:=handProofs[spec.ContractID]
             if effect.Selected||spec.ContractID==""||proof==nil||!proof.sealed||proof.source!=source||proof.program!=p||
                 proof.bindings!=b||proof.planner!=q||proof.combined!=combined||proof.root!=spec.Source||proof.contractID!=spec.ContractID||
-                effect.SourceEffect=="unresolved_original_source_effect"&&proof.contract.Mode!="hand-private-source-construction-replaced-dependency/v1"||seenHand[spec.ContractID]{row.Failure="missing exact independently sealed hand source/effect/observer ownership proof";break}
+                effect.SourceEffect=="unresolved_original_source_effect"&&proof.contract.Mode!="hand-private-source-construction-replaced-dependency/v1"&&
+                proof.contract.Mode!="hand-private-opaque-callable-registration-replaced-dependency/v1"&&
+                proof.contract.Mode!="hand-unentered-exported-dependency-local-source-construction/v1"&&
+                proof.contract.Mode!="hand-discarded-interface-assertion-source/v1"&&proof.contract.Mode!="hand-unentered-finite-bitset-source-construction/v1"||seenHand[spec.ContractID]{row.Failure="missing exact independently sealed hand source/effect/observer ownership proof";break}
             for _,g:=range effect.ObserverJoin{
-                if g.Exported||g.ActualSource!=0||g.ActualIR!=0||
-                    proof.contract.Mode!="hand-private-source-construction-replaced-dependency/v1"&&g.NonReadSourceUses!=0{
+                if g.ActualSource!=0||g.ActualIR!=0||
+                    g.Exported&&proof.contract.Mode!="hand-unentered-exported-dependency-local-source-construction/v1"&&proof.contract.Mode!="hand-unentered-finite-bitset-source-construction/v1"||
+                    proof.contract.Mode=="hand-private-finite-value/v1"&&g.NonReadSourceUses!=0{
                     row.Failure="original hand-owned private effect has generated/exported or unproved mutable/address observer";break
                 }
             }
             if row.Failure==""{
                 id,e:=typedIROwnedArchivedRunnableContractID(proof.contract)
                 if e!=nil||id!=spec.ContractID||proof.contract.Root==nil||!reflect.DeepEqual(*proof.contract.Root,effect)||proof.contract.MaterialSHA!=observed.InputSHA256||
-                    proof.contract.Mode=="hand-private-source-construction-replaced-dependency/v1"&&(proof.contract.PrivateConstruction==nil||proof.contract.PrivateConstruction.Root!=spec.Source){
+                    proof.contract.Mode=="hand-private-source-construction-replaced-dependency/v1"&&(proof.contract.PrivateConstruction==nil||proof.contract.PrivateConstruction.Root!=spec.Source)||
+                    proof.contract.Mode=="hand-private-opaque-callable-registration-replaced-dependency/v1"&&(proof.contract.PrivateRegistration==nil||proof.contract.PrivateRegistration.Root!=spec.Source)||
+                    proof.contract.Mode=="hand-unentered-exported-dependency-local-source-construction/v1"&&(proof.contract.PrivateConstruction==nil||proof.contract.PrivateConstruction.Root!=spec.Source)||
+                    proof.contract.Mode=="hand-discarded-interface-assertion-source/v1"&&(proof.contract.BlankAssertion==nil||proof.contract.BlankAssertion.Root!=spec.Source||len(effect.ObserverJoin)!=0)||
+                    proof.contract.Mode=="hand-unentered-finite-bitset-source-construction/v1"&&(proof.contract.FreshBitset==nil||proof.contract.FreshBitset.Root!=spec.Source){
                     row.Failure="different exact checked hand source ownership contract"
                 }else{seenHand[spec.ContractID]=true;row.Status="actual_explicit_sealed_hand_owned_private_effect";row.OwnershipContract=&proof.contract}
             }
@@ -279,6 +297,17 @@ func typedIROwnedArchivedBindRunnableStartupDisposition(source *IRProgram,observ
                 if !ok||ordinal>=owner.NativePackageIndex{row.Failure="actual local no-action source dependency is absent or follows its native owner";break}
             }
             if row.Failure==""{row.Status="actual_checked_stock_source_no_local_action_dependencies_separately_dispositioned"}
+        case "checked_selected_source_no_local_startup_action_compile_only_directives":
+            if !local.NoLocalKnownDirectiveCandidate||!local.PhysicalSourceAuthenticated||!local.CheckedSourceInitOrder||
+                local.InitializerCount!=0||local.ExplicitInitCount!=0||len(local.LocalSites)!=0||len(local.Blockers)==0||
+                len(owner.AssemblyFiles)!=0||actions[owner.Package]!=nil{
+                row.Failure="exact checked compile-only function directive no-local action proof missing";break
+            }
+            for _,dep:=range local.DirectDependencies{
+                ordinal,ok:=opaqueOrdinal[dep]
+                if !ok||ordinal>=owner.NativePackageIndex{row.Failure="actual compile-only directive source dependency absent or follows native owner";break}
+            }
+            if row.Failure==""{row.Status="actual_checked_compile_only_directive_bodyless_no_local_startup_action_no_operation_grant"}
         case "checked_builtin_pseudo_no_native_startup_action":
             if owner.Package!="unsafe"||owner.SelectedExportPresent||!local.BuiltinPseudoNoNativeStartupCandidate||local.CheckedSourceInitOrder||
                 len(local.SourceSHA)!=1||!typedIRManualCanonicalDigest(local.SourceSHA["unsafe.go"])||len(local.LocalSites)!=0||
@@ -303,6 +332,29 @@ func typedIROwnedArchivedBindRunnableStartupDisposition(source *IRProgram,observ
             for _,dep:=range local.DirectDependencies{
                 ordinal,ok:=opaqueOrdinal[dep]
                 if !ok||ordinal>=owner.NativePackageIndex{row.Failure="actual runtime-owned source dependency absent or follows native owner";break}
+            }
+            if row.Failure==""&&proof.contract.Mode=="runtime-language-bootstrap-replaced-dependency/v1"{
+                bootstrap:=proof.contract.RuntimeBootstrap
+                if bootstrap==nil||m.LanguageRuntimeProfile==nil||bootstrap.NativeResultSHA!=m.LanguageRuntimeProfile.NativeResultSHA||
+                    bootstrap.NativeProcessReceiptSHA!=m.LanguageRuntimeProfile.NativeProcessReceiptSHA||
+                    !bootstrap.ScopeRequiresActualRuntimeAcceptance{
+                    row.Failure="different exact explicit language runtime bootstrap scope"
+                }else{
+                    matched:=false
+                    for _,member:=range bootstrap.Closure{
+                        if member.Package!=owner.Package{continue}
+                        if matched||member.NativePackageIndex!=owner.NativePackageIndex||member.NativeExportSHA!=local.NativeExportSHA||
+                            !reflect.DeepEqual(member.PhysicalSourceFiles,local.PhysicalSourceFiles){
+                            row.Failure="different actual native runtime bootstrap dependency owner";break
+                        }
+                        matched=true
+                        for _,dep:=range member.DirectDependencies{
+                            ordinal,ok:=opaqueOrdinal[dep]
+                            if !ok||ordinal>=owner.NativePackageIndex{row.Failure="different actual original runtime dependency order";break}
+                        }
+                    }
+                    if !matched{row.Failure="actual owner absent from exact language runtime dependency closure"}
+                }
             }
             if row.Failure==""{seenRuntime[spec.ContractID]=true;row.Status="actual_explicit_sealed_runtime_owned_opaque_effect";row.OwnershipContract=&proof.contract}
         default:row.Failure="original opaque startup effect unresolved and retained"

@@ -27,9 +27,14 @@ type typedIROwnedArchivedRunnableOwnershipContract struct {
     OriginalCargoSHA string `json:"exact_original_cargo_sha256"`
     Root *typedIROwnedArchivedRootEffectCandidate `json:"actual_private_root,omitempty"`
     PrivateConstruction *typedIROwnedArchivedPrivateInitEffectFact `json:"actual_private_source_construction,omitempty"`
+    PrivateRegistration *typedIROwnedArchivedRunnablePrivateCallableRegistration `json:"actual_private_callable_registration,omitempty"`
+    BlankAssertion *typedIROwnedArchivedBlankInterfaceAssertionSource `json:"actual_discarded_blank_interface_assertion,omitempty"`
+    FreshBitset *typedIROwnedArchivedFreshBitsetSource `json:"actual_fresh_finite_bitset_construction,omitempty"`
     UnenteredSourceObservers []typedIRArchiveDiagnosticSourceReference `json:"unentered_original_source_observers_owned_by_replacement,omitempty"`
     Opaque *typedIROwnedArchivedStockLocalSourceReceipt `json:"actual_private_opaque_local_storage,omitempty"`
     CanonicalErrors []typedIROwnedArchivedRunnableCanonicalErrorLocalAllocation `json:"actual_canonical_local_error_allocations,omitempty"`
+    CanonicalErrorMetadata *typedIROwnedArchivedCanonicalErrorMetadataEffect `json:"actual_canonical_error_type_metadata_local_effect,omitempty"`
+    RuntimeBootstrap *typedIROwnedArchivedLanguageRuntimeBootstrapContract `json:"actual_language_runtime_bootstrap_contract,omitempty"`
     HandObserverDeclarations []string `json:"actual_hand_cut_observer_declarations,omitempty"`
     CanonicalExternalInstances []IRInstanceID `json:"actual_bound_external_instances"`
     ConcreteInterfaceSites int `json:"actual_bound_interface_sites"`
@@ -234,6 +239,76 @@ func typedIROwnedArchivedRunnableOwnershipCandidatesFor(source *IRProgram,observ
         contract.UnenteredSourceObservers=append([]typedIRArchiveDiagnosticSourceReference(nil),g.OutsideSource...)
         if err:=emit(contract);err!=nil{return nil,err}
     }
+    // Original exported spelling inside a dependency is not an
+    // actual generated public Go API. A distinct bounded contract
+    // applies only to the exact unentered source construction and
+    // actual absent generated/retained source/IR observers.
+    exported,err:=typedIROwnedArchivedUnenteredExportedInitializerEffectsFor(source,c.disposition);if err!=nil{return nil,err}
+    if exported==nil||exported.Status!="checked_exported_source_spelling_construction_candidates_no_effect_ownership_or_execution_authority"{
+        return fail("actual distinct exported-spelling source construction census")
+    }
+    for i:=range exported.Candidates{
+        fact:=&exported.Candidates[i];root:=byRoot[fact.Root]
+        if root==nil||root.Selected||root.Source.Package==source.archiveSource.graph.main||root.SourceEffect!="unresolved_original_source_effect"||
+            len(root.ObserverJoin)!=1||root.ObserverJoin[0].GlobalID!=fact.Global||
+            fact.Status!="checked_exported_source_spelling_fresh_storage_and_deferred_callable_construction_candidate_no_ownership"{continue}
+        ref:=root.ObserverJoin[0];g,ok:=globals[ref.GlobalID]
+        if !ok||!ref.Exported||ref.ActualSource!=0||ref.ActualIR!=0||len(g.ActualSource)!=0||len(g.ActualIR)!=0||
+            g.InitializerOwner!=root.Source.Owner||g.SelectedInitializer||len(g.HandSource)!=ref.HandSource||len(g.OutsideSource)!=ref.OutsideSource{continue}
+        pkg:=source.Compiler.pkgs[g.Source.Package];if pkg==nil||pkg.Type==nil{continue}
+        v,ok:=pkg.Type.Scope().Lookup(g.Source.Name).(*types.Var)
+        if !ok||!v.Exported()||typedIRArchiveDiagnosticGlobalID(v)!=fact.Global||linkAliases[v.Name()]||linkAliases[v.Pkg().Path()+"."+v.Name()]{continue}
+        contract:=base;contract.Mode="hand-unentered-exported-dependency-local-source-construction/v1";contract.Root=root;contract.PrivateConstruction=fact
+        contract.Scope="bounded explicit hand-owned unentered dependency-local state with exported original spelling but no generated public Go API or actual generated/retained source/IR observer; exact source fresh storage/deferred construction, no eager external effect; original exported identity not universally equivalent"
+        exactHand:=map[string]bool{};valid:=true
+        for _,site:=range g.HandSource{if !handIDs[site.Owner]||site.Target!=fact.Global{valid=false;break};exactHand[site.Owner]=true}
+        if !valid{continue}
+        for id:=range exactHand{contract.HandObserverDeclarations=append(contract.HandObserverDeclarations,id)}
+        sort.Strings(contract.HandObserverDeclarations)
+        contract.UnenteredSourceObservers=append([]typedIRArchiveDiagnosticSourceReference(nil),g.OutsideSource...)
+        if err:=emit(contract);err!=nil{return nil,err}
+    }
+    for _,original:=range c.disposition.AllOriginalRootRows{
+        root:=byRoot[original.Source]
+        if root==nil||root.Selected||root.Source.Kind!="variable_initializer"||root.SourceEffect!="unresolved_original_source_effect"||
+            original.root.initializer==nil||len(original.root.initializer.Lhs)!=1{continue}
+        lhs:=original.root.initializer.Lhs[0];if lhs==nil{continue}
+        if lhs.Name()=="_"{
+            if len(root.ObserverJoin)!=0{continue}
+            fact,e:=typedIROwnedArchivedBlankInterfaceAssertionSourceFor(source,original.root)
+            if e!=nil||fact==nil||fact.Root!=root.Source||fact.Status!="checked_actual_blank_nil_or_fresh_zero_pointer_interface_assignment_no_stored_state_or_external_call_source_only"{continue}
+            contract:=base;contract.Mode="hand-discarded-interface-assertion-source/v1";contract.Root=root;contract.BlankAssertion=fact
+            contract.Scope="bounded exact original discarded typed nil or fresh zero pointer interface assertion, no stored global or escaping identity/eager external call; source initialization row explicitly dispositioned, no arbitrary allocator/interface operation equivalence"
+            if err:=emit(contract);err!=nil{return nil,err}
+            continue
+        }
+        if len(root.ObserverJoin)!=1||root.Source.Package==source.archiveSource.graph.main{continue}
+        fact,e:=typedIROwnedArchivedFreshBitsetSourceFor(source,original.root)
+        if e!=nil||fact==nil||fact.Root!=root.Source||fact.Status!="checked_actual_finite_fresh_bitset_construction_source_only_no_ownership"{continue}
+        ref:=root.ObserverJoin[0];g,ok:=globals[ref.GlobalID]
+        if !ok||fact.Global!=ref.GlobalID||typedIRArchiveDiagnosticGlobalID(lhs)!=fact.Global||lhs.Exported()!=ref.Exported||
+            ref.ActualSource!=0||ref.ActualIR!=0||len(g.ActualSource)!=0||len(g.ActualIR)!=0||g.InitializerOwner!=root.Source.Owner||g.SelectedInitializer||
+            len(g.HandSource)!=ref.HandSource||len(g.OutsideSource)!=ref.OutsideSource||
+            linkAliases[lhs.Name()]||linkAliases[lhs.Pkg().Path()+"."+lhs.Name()]{continue}
+        contract:=base;contract.Mode="hand-unentered-finite-bitset-source-construction/v1";contract.Root=root;contract.FreshBitset=fact
+        contract.Scope="bounded explicit hand-owned unentered finite source bitset construction (fresh local fixed array, exact constant variadic indices and local receiver update), no eager external effect/actual generated or retained source/IR observer; original exported spelling/identity not universally equivalent"
+        exactHand:=map[string]bool{};valid:=true
+        for _,site:=range g.HandSource{if !handIDs[site.Owner]||site.Target!=fact.Global{valid=false;break};exactHand[site.Owner]=true}
+        if !valid{continue}
+        for id:=range exactHand{contract.HandObserverDeclarations=append(contract.HandObserverDeclarations,id)}
+        sort.Strings(contract.HandObserverDeclarations)
+        contract.UnenteredSourceObservers=append([]typedIRArchiveDiagnosticSourceReference(nil),g.OutsideSource...)
+        if err:=emit(contract);err!=nil{return nil,err}
+    }
+    registrations,err:=typedIROwnedArchivedRunnablePrivateRegistrationsFor(source,observed);if err!=nil{return nil,err}
+    for i:=range registrations{
+        registration:=&registrations[i];root:=byRoot[registration.Root]
+        if root==nil||root.Selected||root.SourceEffect!="unresolved_original_source_effect"{continue}
+        contract:=base;contract.Mode="hand-private-opaque-callable-registration-replaced-dependency/v1"
+        contract.Root=root;contract.PrivateRegistration=registration
+        contract.Scope="bounded explicit hand-owned original private zero callable storage registration, exact actual original assignment but no actual generated/retained source/IR global observer or entered foreign origin; original unentered callable semantics and linkage not equivalent or admitted, no original invocation or eager host effect"
+        if err:=emit(contract);err!=nil{return nil,err}
+    }
     // Runtime-owned local storage/value construction contracts.
     // Original export spelling is not a generated public API:
     // actual complete entered references/calls/provider instances
@@ -271,7 +346,10 @@ func typedIROwnedArchivedRunnableOwnershipCandidatesFor(source *IRProgram,observ
                 len(proof.packages)!=1{continue}
             pkg:=proof.packages[0]
             if pkg==nil||pkg.source==nil||pkg.source.owner!=plan.dependency.owners[name]||
-                len(pkg.otherInit)!=0||len(pkg.otherLocal)!=0||len(pkg.allocations)!=row.InitializerCount||len(pkg.allocations)==0{continue}
+                len(pkg.otherInit)!=1||len(pkg.otherLocal)!=1||len(pkg.allocations)+len(pkg.otherInit)!=row.InitializerCount||len(pkg.allocations)==0{continue}
+            metadata,e:=typedIROwnedArchivedCanonicalErrorMetadataFor(observed,proof,pkg)
+            if e!=nil||metadata==nil||!localNames[metadata.Global]{continue}
+            contract.CanonicalErrorMetadata=metadata
             for _,effect:=range pkg.allocations{
                 if effect.owner!=pkg.source.owner||effect.sourceVar==nil||!localNames[effect.sourceVar.Name()]||!effect.immutableCandidate(){
                     valid=false;break
@@ -280,8 +358,8 @@ func typedIROwnedArchivedRunnableOwnershipCandidatesFor(source *IRProgram,observ
                     effect.initIndex,effect.sourceVar.Name(),effect.message,effect.readonlySource,effect.readonlyLocal})
             }
             if !valid{continue}
-            contract.Mode="runtime-canonical-text-error-local-allocation/v1"
-            contract.Scope="bounded actual canonical New/Is/error.Error provider owns original package-local text-error identity allocation; actual generated source/IR global observer absent; original exported identity not universally equivalent; direct opaque dependencies separately dispositioned"
+            contract.Mode="runtime-canonical-text-error-and-type-metadata-local/v1"
+            contract.Scope="bounded actual canonical New/Is/error.Error provider owns original package-local text-error identity allocation and checked unentered builtin error type metadata; actual generated source/IR global observer absent, no As/reflect/unsafe operation authority, original exported identity not universally equivalent, direct opaque dependencies separately dispositioned"
         }else{
             if activeOpaque.Calls[name]||externalOwners[name]{continue}
             if row.InitializerCount==0{
@@ -296,6 +374,22 @@ func typedIROwnedArchivedRunnableOwnershipCandidatesFor(source *IRProgram,observ
             }
         }
         if err:=emit(contract);err!=nil{return nil,err}
+    }
+    explicit,err:=typedIRDecodeArchivedRunnableStartupDisposition(handInputs.dispositionRaw);if err!=nil{return nil,err}
+    if explicit.LanguageRuntimeProfile!=nil{
+        bootstrap,err:=typedIROwnedArchivedLanguageRuntimeBootstrapFor(source,observed,handInputs,explicit.LanguageRuntimeProfile,activeOpaque,externalOwners)
+        if err!=nil{return nil,err}
+        if bootstrap==nil||!bootstrap.ScopeRequiresActualRuntimeAcceptance{return fail("actual explicit language runtime bootstrap profile")}
+        member:=map[string]bool{};for _,row:=range bootstrap.Closure{member[row.Package]=true}
+        for i:=range observed.OpaqueSource.Rows{
+            row:=&observed.OpaqueSource.Rows[i];name:=row.Original.Package
+            if !member[name]||row.NoLocalWorkCandidate||row.NoLocalKnownDirectiveCandidate||row.BuiltinPseudoNoNativeStartupCandidate{continue}
+            contract:=base;contract.Mode="runtime-language-bootstrap-replaced-dependency/v1"
+            contract.Scope=bootstrap.Scope;contract.Opaque=row;contract.RuntimeBootstrap=bootstrap
+            contract.OriginalOpaqueSourceGlobalCallableReferences=originalOpaqueRefCounts[name]
+            contract.OriginalOpaqueSourceCallSites=originalOpaqueCallCounts[name]
+            if err:=emit(contract);err!=nil{return nil,err}
+        }
     }
     sort.Slice(out,func(i,j int)bool{return out[i].ContractID<out[j].ContractID})
     for i:=1;i<len(out);i++{if out[i-1].ContractID==out[i].ContractID{return fail("unique exact local ownership contracts")}}

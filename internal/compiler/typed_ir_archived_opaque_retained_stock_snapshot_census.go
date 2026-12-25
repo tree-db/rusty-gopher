@@ -78,6 +78,8 @@ type typedIROwnedArchivedStockLocalSourceReceipt struct {
     CheckedSourceInitOrder bool `json:"actual_private_stock_source_typechecked_initorder"`
     InitializerCount int `json:"actual_checked_stock_variable_initializers"`
     ExplicitInitCount int `json:"actual_checked_stock_explicit_init_functions"`
+    NoLocalKnownDirectiveCandidate bool `json:"exact_checked_known_compile_only_directives_no_local_startup_candidate,omitempty"`
+    NoLocalKnownDirectiveFailure string `json:"known_compile_only_directives_no_local_startup_refusal,omitempty"`
     BuiltinPseudoNoNativeStartupCandidate bool `json:"exact_builtin_pseudo_no_native_startup_candidate,omitempty"`
     NoLocalWorkCandidate bool `json:"exact_selected_source_no_local_work_candidate"`
 }
@@ -348,6 +350,16 @@ func typedIROwnedArchivedStockLocalSourceCensusFor(source *IRProgram,dynamic *ty
                 }else if row.InitializerCount==0&&row.ExplicitInitCount==0{
                     row.Status="actual_checked_stock_zero_only_or_unhandled_local_source_storage_effect_unresolved"
                 }else{row.Status="actual_checked_stock_local_initializer_source_effects_unresolved"}
+            }
+        }
+        if len(node.local)==0&&len(node.blockers)!=0{
+            checked,e:=checkTypedIRStockStartupSource(g,canonical)
+            if e!=nil{row.NoLocalKnownDirectiveFailure=e.Error()}else if e=typedIROwnedArchivedStockNoLocalKnownDirectiveSource(checked,node);e!=nil{
+                row.NoLocalKnownDirectiveFailure=e.Error()
+            }else{
+                row.CheckedSourceInitOrder=true;out.CheckedSourceOwners++
+                row.NoLocalKnownDirectiveCandidate=true
+                row.Status="actual_checked_stock_known_compile_only_directive_bodyless_no_local_action_candidate_no_operation_authority"
             }
         }
         out.Rows=append(out.Rows,row)

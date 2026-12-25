@@ -42,6 +42,8 @@ type typedIROwnedArchiveRunnableInputs struct{
  originalCargo []byte
  originalCargoPath string
  startupHand map[string][]byte
+ runtimeResult,runtimeReceipt []byte // immutable explicit retained native profile metadata only
+ runtimeResultPath,runtimeReceiptPath string
 }
 
 func typedIROwnedArchiveRunnableDecode(raw []byte)(*typedIROwnedArchiveRunnableSpec,error){
@@ -105,12 +107,21 @@ func typedIROwnedArchiveRunnableCapture(root,path string,raw []byte)(*typedIROwn
   hand[row.RustFile]=data;modules[row.Module]=true
  }
  if len(hand)!=len(expected){return fail("complete exact startup hand module roster")}
+ var runtimeResult,runtimeReceipt []byte;var runtimeResultPath,runtimeReceiptPath string
+ allPaths:=[]string{path,materialPath,dispositionPath,cargoPath,library.path,library.sourcePath,library.cargoPath,filepath.Join(root,library.source.Cargo.LockFile),combined.registrationPath,startupPath}
+ if profile:=manifest.LanguageRuntimeProfile;profile!=nil{
+  runtimeResult,runtimeResultPath,err=typedIROwnedArchiveLibraryReadFile(root,profile.NativeResultFile,profile.NativeResultSHA);if err!=nil{return nil,err}
+  runtimeReceipt,runtimeReceiptPath,err=typedIROwnedArchiveLibraryReadFile(root,profile.NativeProcessReceiptFile,profile.NativeProcessReceiptSHA);if err!=nil{return nil,err}
+  if len(runtimeResult)==0||len(runtimeReceipt)==0{return fail("actual explicit retained native runtime profile metadata")}
+  allPaths=append(allPaths,runtimeResultPath,runtimeReceiptPath)
+ }
  seen:=map[string]bool{}
- for _,p:=range []string{path,materialPath,dispositionPath,cargoPath,library.path,library.sourcePath,library.cargoPath,filepath.Join(root,library.source.Cargo.LockFile),combined.registrationPath,startupPath}{
+ for _,p:=range allPaths{
   if seen[p]{return fail("distinct original manifest and Cargo input paths")};seen[p]=true
  }
  return &typedIROwnedArchiveRunnableInputs{spec:spec,raw:append([]byte(nil),raw...),path:path,root:root,combined:combined,
- dispositionRaw:disposition,dispositionPath:dispositionPath,originalCargo:cargo,originalCargoPath:cargoPath,startupHand:hand},nil
+ dispositionRaw:disposition,dispositionPath:dispositionPath,originalCargo:cargo,originalCargoPath:cargoPath,startupHand:hand,
+ runtimeResult:runtimeResult,runtimeReceipt:runtimeReceipt,runtimeResultPath:runtimeResultPath,runtimeReceiptPath:runtimeReceiptPath},nil
 }
 func(in *typedIROwnedArchiveRunnableInputs) recheck()error{
  if in==nil{return fmt.Errorf("missing explicit bounded runnable input")}
