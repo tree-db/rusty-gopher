@@ -32,8 +32,19 @@ func verifyTypedIRGoInstruction(p *IRProgram,owner *IRFunction,i IRInstr)error{
     target:=p.Function(i.Symbol)
     symbol:=p.Symbols[i.Symbol]
     if target==nil||target.Symbol!=i.Symbol||target.Instance!=i.Instance||symbol.Kind!=IRSymbolFunc||
-        symbol.External||target.InitOwner||target.Decl==nil||target.Body==nil||target.Receiver!=0||
+        symbol.External||target.InitOwner||target.Decl==nil||target.Decl.Recv!=nil||target.Body==nil||target.Receiver!=0||
         len(target.Captures)!=0||target.Closure!=0||target.ManualAdapter!=0||target.localResource!=nil{return bad()}
+    // A canonical signature TypeID intentionally follows types.Identical,
+    // which ignores receiver identity. Its first representative may be a
+    // method even for an ordinary receiverless callable. Authenticate the
+    // actual original checked declaration/symbol; use the interned row only
+    // for callable parameter/result shape.
+    origin,ok:=symbol.Object.(*types.Func)
+    source:=p.SourcePackage(target.Package)
+    if !ok||origin==nil||origin.Origin()!=origin||source==nil||source.Info==nil||source.Type!=origin.Pkg()||
+        target.Decl.Name==nil||source.Info.Defs[target.Decl.Name]!=origin{return bad()}
+    declared,ok:=origin.Type().(*types.Signature)
+    if !ok||declared.Recv()!=nil||declared.Variadic(){return bad()}
     typ:=func(id IRTypeID)types.Type{
         if id==0||int(id)>=len(p.Types){return nil}
         return p.Types[id].Go
@@ -41,7 +52,7 @@ func verifyTypedIRGoInstruction(p *IRProgram,owner *IRFunction,i IRInstr)error{
     t:=typ(i.Type)
     if t==nil||!types.Identical(t,typ(target.Signature)){return bad()}
     sig,ok:=t.Underlying().(*types.Signature)
-    if !ok||sig.Recv()!=nil||sig.Variadic()||len(i.Inputs)!=sig.Params().Len()||
+    if !ok||sig.Variadic()||len(i.Inputs)!=sig.Params().Len()||
         len(i.Inputs)!=len(target.Params){return bad()}
     for n,v:=range i.Inputs{
         if v==0||int(v)>=len(owner.Values)||target.Params[n]==0||int(target.Params[n])>=len(p.Symbols){return bad()}
