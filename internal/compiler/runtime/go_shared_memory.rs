@@ -143,7 +143,7 @@ impl<T: Send + 'static> SharedPlace<T> {
     pub fn new(value: T) -> Self {
         Self { location: Arc::new(Root(Mutex::new(value))), identity: Identity::root() }
     }
-    fn invalid(message: &'static str) -> Self {
+    pub(crate) fn invalid(message: &'static str) -> Self {
         Self { location: Arc::new(Invalid(message)), identity: Identity::root() }
     }
     pub(crate) fn validate(&self) { self.location.read(&mut |_| {}); }
@@ -170,7 +170,7 @@ impl<T: Send + 'static> SharedPlace<T> {
             identity: self.identity.child(Step::Field(field)),
         }
     }
-    fn element<U: Send + 'static>(&self, index: usize, read: fn(&T,usize)->&U, write: fn(&mut T,usize)->&mut U) -> SharedPlace<U> {
+    pub(crate) fn element<U: Send + 'static>(&self, index: usize, read: fn(&T,usize)->&U, write: fn(&mut T,usize)->&mut U) -> SharedPlace<U> {
         SharedPlace {
             location: Arc::new(Projected { owner: self.clone(), projection: Element { index, read, write } }),
             identity: self.identity.child(Step::Index(index)),

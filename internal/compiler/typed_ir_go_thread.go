@@ -99,11 +99,15 @@ func typedIRThreadValue(t types.Type,active map[types.Type]bool)bool{
 }
 
 func typedIRGoArgumentsSend(p *IRProgram,owner *IRFunction,i IRInstr)bool{
+    return typedIRGoArgumentsSendWithShared(p,owner,i,nil)
+}
+func typedIRGoArgumentsSendWithShared(p *IRProgram,owner *IRFunction,i IRInstr,shared *typedIRSharedPointerPlan)bool{
     for _,v:=range i.Inputs{
         if v==0||int(v)>=len(owner.Values){return false}
         id:=owner.Values[v].Type
-        if id==0||int(id)>=len(p.Types)||!typedIRThreadValue(p.Types[id].Go,map[types.Type]bool{}){
-            return false
+        if id==0||int(id)>=len(p.Types){return false}
+        if !typedIRThreadValue(p.Types[id].Go,map[types.Type]bool{}){
+            if shared==nil||shared.program!=p||!shared.values[id]||!typedIRSharedPointerValue(p.Types[id].Go,p.GoSizes,map[types.Type]bool{},true){return false}
         }
     }
     return true
@@ -115,6 +119,11 @@ func typedIRGoArgumentsSend(p *IRProgram,owner *IRFunction,i IRInstr)bool{
 // effects; the existing Rc storage implementation is not thread safe.
 // A whitelist fails closed when future IR operations are introduced.
 func typedIRGoWorkerGraph(p *IRProgram,root *IRFunction,valueReceiver,closureRoot bool,bindings *typedIRInstanceBindings,schedulers ...*typedIRRuntimeTargetProvider)error{
+    return typedIRGoWorkerGraphWithShared(p,root,valueReceiver,closureRoot,bindings,nil,schedulers...)
+}
+func typedIRGoWorkerGraphWithShared(p *IRProgram,root *IRFunction,valueReceiver,closureRoot bool,bindings *typedIRInstanceBindings,shared *typedIRSharedPointerPlan,schedulers ...*typedIRRuntimeTargetProvider)error{
+    if shared!=nil&&(shared.program!=p||valueReceiver||closureRoot){return fmt.Errorf("different or unsupported shared pointer worker authority")}
+
     if len(schedulers)>1{return fmt.Errorf("multiple runtime scheduler authorities")}
     var scheduler *typedIRRuntimeTargetProvider
     if len(schedulers)==1{scheduler=schedulers[0]}
@@ -224,17 +233,17 @@ func typedIRGoWorkerGraph(p *IRProgram,root *IRFunction,valueReceiver,closureRoo
                         if err:=visit(target,false,false,false);err!=nil{return err}
                     case IRGo:
                         if err:=verifyTypedIRGoInstruction(p,fn,i);err!=nil{return err}
-                        if !typedIRGoArgumentsSend(p,fn,i){return fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
+                        if !typedIRGoArgumentsSendWithShared(p,fn,i,shared){return fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
                         if err:=thread(p.Function(i.Symbol),false,false);err!=nil{return err}
                     case IRGoMethod:
                         if err:=verifyTypedIRGoMethodBinding(bindings,fn,i);err!=nil{return err}
-                        if !typedIRGoArgumentsSend(p,fn,i){return fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
+                        if !typedIRGoArgumentsSendWithShared(p,fn,i,shared){return fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
                         if err:=thread(p.Function(i.Symbol),true,false);err!=nil{return err}
                     case IRGoClosure:
                         if !localScope{return fmt.Errorf("go worker requires an unproved operation/effect %d",i.Op)}
                         usesLocal=true
                         if err:=verifyTypedIRGoClosureBinding(bindings,fn,i,true);err!=nil{return err}
-                        if !typedIRGoArgumentsSend(p,fn,i){return fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
+                        if !typedIRGoArgumentsSendWithShared(p,fn,i,shared){return fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
                         // Nested worker gets fresh Send-capture Places;
                         // its callable origins may never justify a local
                         // indirect call in this synchronous graph.
@@ -279,13 +288,13 @@ func(e irRustEmitter) memoryGoThread(i IRInstr)(string,bool,error){
         if err:=verifyTypedIRGoMethodBinding(bindings,e.fn,i);err!=nil{return "",true,err}
     }else if err:=verifyTypedIRGoInstruction(p,e.fn,i);err!=nil{return "",true,err}
     target:=p.Function(i.Symbol)
-    if !typedIRGoArgumentsSend(p,e.fn,i){return "",true,fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
+    if !typedIRGoArgumentsSendWithShared(p,e.fn,i,e.sharedPointers){return "",true,fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
     for _,v:=range i.Inputs{
         id,ok:=e.memoryValueType(v)
         if !ok{return "",true,fmt.Errorf("go invocation missing actual argument representation")}
         if _,err:=e.rustType(id);err!=nil{return "",true,err}
     }
-    if err:=typedIRGoWorkerGraph(p,target,valueReceiver,closureRoot,bindings,e.concurrencyRuntimeLeaf());err!=nil{return "",true,err}
+    if err:=typedIRGoWorkerGraphWithShared(p,target,valueReceiver,closureRoot,bindings,e.sharedPointers,e.concurrencyRuntimeLeaf());err!=nil{return "",true,err}
     // Clones happen in the calling thread before launch. No Place or
     // caller temporary is implicitly captured. Dropping JoinHandle
     // detaches it, and source main return still terminates the process.
