@@ -107,7 +107,7 @@ func typedIRGoArgumentsSendWithShared(p *IRProgram,owner *IRFunction,i IRInstr,s
         id:=owner.Values[v].Type
         if id==0||int(id)>=len(p.Types){return false}
         if !typedIRThreadValue(p.Types[id].Go,map[types.Type]bool{}){
-            if shared==nil||shared.program!=p||!shared.values[id]||!typedIRSharedPointerValue(p.Types[id].Go,p.GoSizes,map[types.Type]bool{},true){return false}
+            if shared==nil||shared.program!=p||!shared.values[id]||!shared.permits(p.Types[id].Go,true){return false}
         }
     }
     return true
@@ -122,7 +122,7 @@ func typedIRGoWorkerGraph(p *IRProgram,root *IRFunction,valueReceiver,closureRoo
     return typedIRGoWorkerGraphWithShared(p,root,valueReceiver,closureRoot,bindings,nil,schedulers...)
 }
 func typedIRGoWorkerGraphWithShared(p *IRProgram,root *IRFunction,valueReceiver,closureRoot bool,bindings *typedIRInstanceBindings,shared *typedIRSharedPointerPlan,schedulers ...*typedIRRuntimeTargetProvider)error{
-    if shared!=nil&&(shared.program!=p||valueReceiver||closureRoot){return fmt.Errorf("different or unsupported shared pointer worker authority")}
+    if shared!=nil&&(shared.program!=p||valueReceiver||(closureRoot&&(!shared.emptyInterface||root==nil||shared.spawned[root.Symbol]!=root))){return fmt.Errorf("different or unsupported shared worker authority")}
 
     if len(schedulers)>1{return fmt.Errorf("multiple runtime scheduler authorities")}
     var scheduler *typedIRRuntimeTargetProvider
@@ -138,6 +138,7 @@ func typedIRGoWorkerGraphWithShared(p *IRProgram,root *IRFunction,valueReceiver,
     var thread func(*IRFunction,bool,bool)error
     thread=func(threadRoot *IRFunction,rootReceiver,rootLiteral bool)error{
         if threadRoot==nil{return fmt.Errorf("go worker requires a direct generated body without captures or opaque/deferred ownership")}
+        if shared!=nil&&rootLiteral&&(!shared.emptyInterface||shared.spawned[threadRoot.Symbol]!=threadRoot){return fmt.Errorf("different actual shared spawned literal owner")}
         threadKey:=frameKey{threadRoot.Symbol,rootReceiver,rootLiteral,false}
         if seenThreads[threadKey]{return nil}
         seenThreads[threadKey]=true
@@ -186,6 +187,8 @@ func typedIRGoWorkerGraphWithShared(p *IRProgram,root *IRFunction,valueReceiver,
                         IRRangeInit,IRRangeNext,IRComposite,IRMapLookup,IRDelete,IRClear,IRIsNil,IRChanSend,IRChanRecv:
                         // Existing checked local operations. No new
                         // box/interface/unsafe/native effect is admitted.
+                    case IRBox,IRTypeAssert:
+                        if _,ok:=shared.interfaceBinding(fn,i);!ok{return fmt.Errorf("go worker has an unproved finite shared interface effect")}
                     case IRSelectCommit:
                         if err:=verifyTypedIRSelectCommit(p,fn,i);err!=nil{return err}
                     case IRFuncRef,IRMethodRef,IRMakeClosure:
@@ -309,7 +312,7 @@ func(e irRustEmitter) memoryGoThread(i IRInstr)(string,bool,error){
         if closureRoot&&n<i.Index{
             // Create the fresh lexical cell inside the worker, never
             // capture the caller's Rc-based Place in the Rust closure.
-            args=append(args,"crate::go_memory::Place::new("+name+")")
+            args=append(args,e.placeCarrier()+"::new("+name+")")
         }else{args=append(args,name)}
     }
     out.WriteString("let _ = std::thread::spawn(move || {\n")

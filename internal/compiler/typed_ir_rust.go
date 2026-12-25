@@ -642,7 +642,7 @@ func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner
 	if err!=nil{return err}
 	privateAppendPhases,err:=newTypedIRPrivateBoundedValueAppendPhasesPhysical(p,interfaces)
 	if err!=nil{return err}
-	sharedPointers,err:=prepareTypedIRSharedPointers(p);if err!=nil{return err}
+	sharedPointers,err:=prepareTypedIRSharedPointers(p,interfaces);if err!=nil{return err}
 	e:=irRustEmitter{p:p,interfaces:interfaces,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers}
 	ordinaryResource,err:=newTypedIRManualOrdinaryResourceEmission(e)
 	if err!=nil{return err}
@@ -800,6 +800,10 @@ func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner
 		root.WriteString("mod go_shared_memory;\nmod go_shared_memory_compat;\n")
 		out["src/go_shared_memory.rs"]=[]byte(typedIRSharedMemoryRuntime)
 		out["src/go_shared_memory_compat.rs"]=[]byte(typedIRSharedMemoryCompatRuntime)
+		if sharedPointers.emptyInterface{
+			root.WriteString("mod go_shared_empty_interface;\n")
+			out["src/go_shared_empty_interface.rs"]=[]byte(typedIRSharedEmptyInterfaceRuntime)
+		}
 	}
 	rootPath:="src/lib.rs"
 	var archivedStartup *typedIRArchivedStartupCapture

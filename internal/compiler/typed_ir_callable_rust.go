@@ -94,7 +94,7 @@ func(e irRustEmitter) callableCaptureParams(fn *IRFunction)([]string,map[IRSymbo
 		s,err:=e.symbolRow(id);if err!=nil{return nil,nil,err}
 		if s.Kind!=IRSymbolVar || s.Global{return nil,nil,fmt.Errorf("capture is not an actual local storage symbol")}
 		t,err:=e.rustType(s.Type);if err!=nil{return nil,nil,err}
-		names=append(names,e.local(id)+": crate::go_memory::Place<"+t+">")
+		names=append(names,e.local(id)+": "+e.placeCarrier()+"<"+t+">")
 		seen[id]=true
 	}
 	withScope,err:=e.callableRangeDeferScope(fn);if err!=nil{return nil,nil,err}
