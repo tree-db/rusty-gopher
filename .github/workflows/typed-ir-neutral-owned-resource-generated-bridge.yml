@@ -34,10 +34,10 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = "7a821069082be60ba1809e5f0242efa659aea3bf"
-          test "$(git rev-parse HEAD:internal/compiler)" = "a7b742ee5274fac87632687b8133d63789f94e74"
+          test "$(git rev-parse HEAD:internal/compiler)" = "5ad91f27da5a01b730ac5529fb253d64b18504a9"
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = "ba5a5a1be0e9f1bf95527997017d174d6a18d62e"
           printf 'actual_base=%s\nevent_base=%s\nactual_head=%s\ncheckout_tree=%s\n' "$EXPECTED_BASE" "$EVENT_BASE" "$EVENT_HEAD" "$(git rev-parse HEAD^{tree})"
-          expected_paths="$(printf '%s\n' '.github/workflows/typed-ir-neutral-owned-resource-generated-bridge.yml' 'scripts/verify/verify-neutral-owned-resource-generated-bridge.py' | sort)"
+          expected_paths="$(printf '%s\n' '.github/workflows/typed-ir-neutral-owned-resource-generated-bridge.yml' 'scripts/verify/verify-neutral-owned-resource-generated-bridge.py' 'internal/compiler/typed_ir_owned_resource_wrapper_artifact_test.go' | sort)"
           test "$(git diff --name-only HEAD^1 HEAD | sort)" = "$expected_paths"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
           printf '%s  %s\n' \
@@ -53,6 +53,7 @@ jobs:
             'b607c82e5fc32c4d7db65ff2d5b7f8505139adb9d659b5c06221f73c8ed9459e' testdata/typed_ir/neutral_owned_resource/generated_wrapper/main.rs \
             '8d807a5602f6345af7c9595ccd114ef86bb6187e882b010f23598e3b12a24b9f' go.mod \
             '0b93ddbc5a1990f29a7ae917fb828be388d2baa153e22f31cfb6cbc960caaa7e' scripts/verify/verify-neutral-owned-resource-generated-bridge.py \
+            '254541b7888471b47aaef35bcd8d1f0b03fbb07e88abaed7e58b173c64aadfd4' internal/compiler/typed_ir_owned_resource_wrapper_artifact_test.go \
             | sha256sum --strict --check
       - name: Authenticate exact retained neutral native artifact
         shell: bash

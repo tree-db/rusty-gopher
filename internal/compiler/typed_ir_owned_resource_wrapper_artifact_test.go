@@ -42,7 +42,7 @@ func TestTypedIROwnedLifecycleActualNeutralBridgeArtifact(t *testing.T){
 		}
 	}
 	check()
-	p,err:=loadTypedIR(root,"./cmd/probe","")
+	p,err:=loadTypedIR(root,"./cmd/probe","omit")
 	if err!=nil{t.Fatal(err)}
 	pkg:=p.Compiler.pkgs["example.com/rosterprobe/roster"]
 	if pkg==nil||pkg.Type==nil||pkg.Info==nil||pkg.State!=2{t.Fatal("missing actual checked neutral roster")}
