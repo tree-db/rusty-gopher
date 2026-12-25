@@ -1,0 +1,199 @@
+name: Ordinary typed-IR worker-local callable effect
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-worker-local-callable.yml'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'scripts/verify/test-measured-ordinary-worker-local-required-pass.py'
+      - 'internal/compiler/**'
+      - 'testdata/typed_ir/worker-local-callable/**'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-worker-local-callable-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  worker-local-callable:
+    name: Optional / ordinary worker-local callable effect
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-worker-local-callable' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - uses: ./.github/actions/toolchain
+      - name: Build exact prospective compiler
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 108701edee1291fdd496871d203a08d97261e59d
+          EXPECTED_PREVIOUS: d2439b68220e3d91966c080e80784c8b54a610bc
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse "$EVENT_HEAD^")" = "$EXPECTED_PREVIOUS"
+          test "$(git diff --name-only "$EXPECTED_PREVIOUS" "$EVENT_HEAD")" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-worker-local-callable.yml' \
+            'internal/compiler/typed_ir_go_closure.go' \
+            'scripts/verify/replay-measured-ordinary.py' \
+            'testdata/typed_ir/worker-local-callable/correction-own-cells.json' \
+            'testdata/typed_ir/worker-local-callable/retained-1021-actual.json' \
+            'testdata/typed_ir/worker-local-callable/retained-1021-stopped-neutral.json')"
+          test "$(git rev-parse "$EXPECTED_PREVIOUS:scripts/verify/replay-measured-ordinary.py")" = 0f44515f8cb95de51c857e39f4f37a50e53ba527
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 1f99661a6ad89887ca4ac2c3a403a0b553a05f37
+          python3 -IB - <<'PY'
+          from copy import deepcopy
+          import base64, hashlib, json, runpy
+          from pathlib import Path
+          root = Path("testdata/typed_ir/worker-local-callable")
+          sha = lambda b: hashlib.sha256(b).hexdigest()
+          receipt_raw = (root / "retained-1021-actual.json").read_bytes()
+          assert len(receipt_raw) == 23068 and sha(receipt_raw) == "f04bcfd9a8e7e80cefa97c7d0c640bf9c9aa15e0440e6394bf5a26c00315f86b"
+          prior = json.loads(receipt_raw)
+          assert prior["compiler_sha256"] == "4277340057229910e82164db9e4df961cb1ff320b09ff120556e1a6563558595"
+          manifest_raw = (root / "manifest.json").read_bytes()
+          assert sha(manifest_raw) == prior["selection_sha256"]
+          old = json.loads(manifest_raw)
+          current = json.loads((root / "correction-own-cells.json").read_bytes())
+          id = "worker-local-value-method-direct-literal-mutable-cell"
+          rows = {x["id"]: x for x in prior["cases"]}
+          first = rows["worker-local-pointer-method-returned-closure"]
+          original = rows["fixedbugs-issue10353"]
+          assert len(rows) == 15 and first["status"] == original["status"] == "pass" and original["native_reexecution"] is False
+          assert all(set(x["profiles"]) == {"debug", "release"} and all(y["status"] == "pass" for y in x["profiles"].values()) for x in (first, original))
+          assert sum(x["status"] == "structured-refusal" and "expected_refusal_detail" in x for x in rows.values()) == 12
+          row = rows[id]
+          assert row["status"] == "structured-refusal" and row["translation"]["exit"] == 2 and "mapped" not in row and not row.get("profiles")
+          assert row["neutral_native_executed"] is True and row["native"]["exit"] == 0
+          compact_raw = (root / "retained-1021-stopped-neutral.json").read_bytes()
+          assert len(compact_raw) == 12353 and sha(compact_raw) == "12d7f0878a52c011d2f1791b24300102c0fc968d324f3c3e05b10ad142d99b27"
+          compact = json.loads(compact_raw)
+          assert compact["case"] == id and compact["artifact"] == 17859374377 and compact["artifact_sha256"] == "f6efe316f3d5815dda72e4653e78926210cdd7c303f32e77c388ea0dc7585d94"
+          assert compact["prior_receipt_sha256"] == sha(receipt_raw)
+          def raw(key):
+              value = compact["rows"][key]
+              b = base64.b64decode(value["base64"], validate=True)
+              assert (len(b), sha(b)) == (value["bytes"], value["sha256"])
+              return b
+          for key in compact["rows"]: raw(key)
+          assert raw("native-build.status") == raw("native.status") == b"0\n" and raw("translate.status") == b"2\n"
+          assert sha(raw("source/main.go")) == row["source_sha256"]
+          assert sha(raw("native.stdout")) == row["native"]["stdout"] and sha(raw("native.stderr")) == row["native"]["stderr"]
+          assert sha(raw("translate.stdout")) == row["translation"]["stdout"] and sha(raw("translate.stderr")) == row["translation"]["stderr"]
+          assert sha(raw("batch-diagnostics.json")) == row["batch_sha256"]
+          assert len(current["cases"]) == 1 and current["cases"][0]["id"] == id
+          new = deepcopy(current["cases"][0]); ref = new.pop("retained_neutral")
+          assert new == next(x for x in old["cases"] if x["id"] == id)
+          assert new["neutral_source"].encode() == raw("source/main.go")
+          assert ref["sha256"] == sha(compact_raw) and ref["regenerated_after_structured_refusal"] == {"prior_diagnostic": row["diagnostic"], "prior_batch_sha256": row["batch_sha256"]}
+          helper = runpy.run_path("scripts/verify/replay-measured-ordinary.py")["retained_neutral_prior_refusal"]
+          assert helper(compact, ref) == ref["regenerated_after_structured_refusal"] and helper(compact, {}) is None
+          for kind in ("generated","status","stderr","batch","diag","dual-mode"):
+              a,b=deepcopy(compact),deepcopy(ref)
+              if kind=="generated":a["rows"]["generated/src/go/main.rs"]={}
+              elif kind=="status":a["rows"]["translate.status"]["base64"]="MAo="
+              elif kind=="stderr":a["rows"]["translate.stderr"]["sha256"]="0"*64
+              elif kind=="batch":b["regenerated_after_structured_refusal"]["prior_batch_sha256"]="0"*64
+              elif kind=="diag":b["regenerated_after_structured_refusal"]["prior_diagnostic"]["detail"]="bogus"
+              else:b["regenerated_after_build_failure"]={}
+              try:helper(a,b)
+              except (RuntimeError,ValueError):continue
+              raise AssertionError(kind)
+          print("PASS exact prior actual successful original/neutral and 12 scope controls preserved; sole retained-native previously refused neutral selected; six negative receipt controls rejected")
+          PY
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/worker-local-callable-compiler" .
+          {
+            printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nevent_base=%s\nactual_base=%s\nhead=%s\n' \
+              "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_BASE" "$EXPECTED_BASE" "$EVENT_HEAD"
+            sha256sum "$tmp/worker-local-callable-compiler"
+          } > "$tmp/worker-local-callable-provenance.txt"
+      - name: Retry sole retained-native owned-local-cell neutral without old workloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          python3 -IB scripts/verify/replay-measured-ordinary.py \
+            --compiler "$tmp/worker-local-callable-compiler" --manifest testdata/typed_ir/worker-local-callable/correction-own-cells.json --go "$(command -v go)" \
+            --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" \
+            --out "$tmp/worker-local-callable-proof"
+      - name: Retain exact source and actual execution evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-checked-worker-local-callable-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/worker-local-callable-provenance.txt
+            ${{ runner.temp }}/worker-local-callable-proof/*.json
+            ${{ runner.temp }}/worker-local-callable-proof/*.stdout
+            ${{ runner.temp }}/worker-local-callable-proof/*.stderr
+            ${{ runner.temp }}/worker-local-callable-proof/*.status
+            ${{ runner.temp }}/worker-local-callable-proof/*/*.json
+            ${{ runner.temp }}/worker-local-callable-proof/*/*.stdout
+            ${{ runner.temp }}/worker-local-callable-proof/*/*.stderr
+            ${{ runner.temp }}/worker-local-callable-proof/*/*.status
+            ${{ runner.temp }}/worker-local-callable-proof/*/*.d
+            ${{ runner.temp }}/worker-local-callable-proof/*/source/**/*.go
+            ${{ runner.temp }}/worker-local-callable-proof/*/source/go.mod
+            ${{ runner.temp }}/worker-local-callable-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/worker-local-callable-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/worker-local-callable-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/worker-local-callable-proof/*/*.out
+            ${{ runner.temp }}/worker-local-callable-proof/*/generated/**/LICENSE*
+            ${{ runner.temp }}/worker-local-callable-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/worker-local-callable-proof/*/generated/rustfmt.toml
+
+  worker-local-required-original:
+    name: Optional / required original worker-local callable success contract
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/typed-ir-thirteenth-archive-worker-constructor-proof' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Qualify required-original gate against retained actual receipts
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 09a5dc8292af6b5a9f721f4a0d9b868e10d93c10
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 1f99661a6ad89887ca4ac2c3a403a0b553a05f37
+          test "$(git rev-parse "$EXPECTED_BASE:scripts/verify/replay-measured-ordinary.py")" = 0f44515f8cb95de51c857e39f4f37a50e53ba527
+          python3 -IB scripts/verify/test-measured-ordinary-worker-local-required-pass.py

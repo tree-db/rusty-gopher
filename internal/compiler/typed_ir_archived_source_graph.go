@@ -44,6 +44,7 @@ type typedIRArchivedGraph struct {
 	// would reject it. This is not a license to normalize GODEBUG.
 	defaultGODEBUG string
 	runtimeRoots *typedIRArchivedRuntimeRoots
+	resourceForeign *typedIRArchivedResourceForeign // explicit resource v2 only
 }
 
 func typedIRArchivedMembers(cache string, p typedIRArchivedModulePin, sum []byte, remainingRetained int64, parser *typedIRArchiveDonorManifestParser) (out *typedIRArchivedModuleSnapshot, err error) {
@@ -198,8 +199,12 @@ func typedIRArchivedPackageLocation(cache string,row typedIRSelectedListPackage,
 }
 
 func typedIRArchivedPackageFiles(cache string, row typedIRSelectedListPackage, p typedIRArchivedModulePin, archive *typedIRArchivedModuleSnapshot) (map[string][]byte, error) {
+    return typedIRArchivedPackageFilesWithResourceIntent(cache,row,p,archive,false)
+}
+func typedIRArchivedPackageFilesWithResourceIntent(cache string,row typedIRSelectedListPackage,p typedIRArchivedModulePin,
+    archive *typedIRArchivedModuleSnapshot,resource bool)(map[string][]byte,error){
 	pkg:=row.GoPackage
-	if typedIRArchivedForeign(pkg){return nil,fmt.Errorf("invalid selected archived package metadata: %s",pkg.ImportPath)}
+	if typedIRArchivedForeign(pkg)&&!(resource&&typedIRArchivedResourceOnlyAssembly(pkg)){return nil,fmt.Errorf("invalid selected archived package metadata: %s",pkg.ImportPath)}
 	dir,sub,prefix,locationErr:=typedIRArchivedPackageLocation(cache,row,p,archive)
 	if locationErr!=nil{return nil,locationErr}
 	files,e:=typedIRArchiveSelectedGoInventory(dir,row,archive,prefix)
@@ -218,7 +223,11 @@ func typedIRArchivedPackageFiles(cache string, row typedIRSelectedListPackage, p
 // packages remain source-check-only Go export evidence; this routine is
 // deliberately not wired to the emitting CLI route.
 func checkTypedIRArchivedSourceGraph(root string, profile typedIRGoEnvironment, input []typedIRSelectedListPackage,
-	pin typedIRArchivedGraphPin, reports ...*typedIRArchiveAdmissionReport) (out *typedIRArchivedGraph, failure error) {
+    pin typedIRArchivedGraphPin,reports ...*typedIRArchiveAdmissionReport)(*typedIRArchivedGraph,error){
+    return checkTypedIRArchivedSourceGraphWithResourceIntent(root,profile,input,pin,false,reports...)
+}
+func checkTypedIRArchivedSourceGraphWithResourceIntent(root string,profile typedIRGoEnvironment,input []typedIRSelectedListPackage,
+    pin typedIRArchivedGraphPin,resource bool,reports ...*typedIRArchiveAdmissionReport)(out *typedIRArchivedGraph,failure error){
 	if len(reports)>1{return nil,fmt.Errorf("different archive source admission diagnostic transaction")}
 	var admission *typedIRArchiveAdmissionReport
 	if len(reports)==1{admission=reports[0]}
@@ -306,6 +315,11 @@ func checkTypedIRArchivedSourceGraph(root string, profile typedIRGoEnvironment, 
 	c := &Compiler{root: root, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}, workspaceOff: true}
 	l := &typedIRLoader{c: c, sizes: types.SizesFor("gc", "amd64"), captured: map[*ast.File][]byte{}, archivedImplicitLanguage: map[*Package]string{}}
 	result := &typedIRArchivedGraph{checker: l, main: main, capturedModules: map[string]*typedIRArchivedModuleSnapshot{}, defaultGODEBUG: rows[main].DefaultGODEBUG,runtimeRoots:runtimeRoots}
+	if resource{
+        if admission!=nil{return nil,fmt.Errorf("explicit archived resource transaction does not grant diagnostic authority")}
+        result.resourceForeign,err=newTypedIRArchivedResourceForeign(c,profile)
+        if err!=nil{return nil,err}
+    }
 	manifestParser,err:=newTypedIRArchiveDonorManifestParser(root,profile)
 	if err!=nil{return nil,err}
 	admission.start(pin)
@@ -346,10 +360,14 @@ func checkTypedIRArchivedSourceGraph(root string, profile typedIRGoEnvironment, 
 		var archived map[string][]byte
 		if authority, ok := planned[name]; ok {
 			var err error
-			archived, err = typedIRArchivedPackageFiles(profile.GOMODCACHE, row, authority, result.capturedModules[authority.Path])
+			archived, err = typedIRArchivedPackageFilesWithResourceIntent(profile.GOMODCACHE,row,authority,
+                result.capturedModules[authority.Path],resource)
 			if err != nil {
 				return err
 			}
+            if resource&&typedIRArchivedForeign(row.GoPackage){
+                if err=result.resourceForeign.collectPackage(row,authority,result.capturedModules[authority.Path]);err!=nil{return err}
+            }
 			if authority.Language==""{
 				if err=typedIRAuthenticateArchivedImplicitLanguage(profile);err!=nil{return err}
 				l.archivedImplicitLanguage[p]="1.16"
@@ -388,7 +406,7 @@ func checkTypedIRArchivedSourceGraph(root string, profile typedIRGoEnvironment, 
 			if f.Name.Name!=row.Name{return fmt.Errorf("different actual selected source package name: %s",logical)}
 			for _,group:=range f.Comments{
 				for _,comment:=range group.List{
-					if err:=typedIRArchiveSourceComment(comment.Text);err!=nil{return fmt.Errorf("%s: %s",err.Error(),logical)}
+					if err:=typedIRArchiveSourceComment(comment.Text);err!=nil&&!(resource&&len(row.SFiles)!=0&&typedIRArchivedResourceBodylessComment(f,comment)){return fmt.Errorf("%s: %s",err.Error(),logical)}
 				}
 			}
 			for _, im := range f.Imports {
@@ -458,5 +476,9 @@ func checkTypedIRArchivedSourceGraph(root string, profile typedIRGoEnvironment, 
 			return nil, fmt.Errorf("different checked archive source import graph: %s", n)
 		}
 	}
+	if resource{
+        if result.resourceForeign==nil{return nil,fmt.Errorf("missing explicit archived resource foreign custody")}
+        if err=result.resourceForeign.bind(l);err!=nil{return nil,err}
+    }
 	return result, nil
 }

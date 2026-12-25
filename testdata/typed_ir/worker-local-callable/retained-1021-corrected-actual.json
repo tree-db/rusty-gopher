@@ -1,0 +1,98 @@
+{
+  "cases": [
+    {
+      "comparison": "exact-raw-streams-and-status",
+      "id": "worker-local-value-method-direct-literal-mutable-cell",
+      "mapped": {
+        "path": "src/go/main.rs",
+        "sha256": "96d269f5be953d00e913536387ce58bdf44808469ac135d55906633ea1569594"
+      },
+      "native": {
+        "exit": 0,
+        "stderr": "0bcd6e1e2f6a474500938ae639668de9c24b771c5173431afebb2b59b17017d0",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": false,
+      "prior_primary": null,
+      "profiles": {
+        "debug": {
+          "binary_sha256": "62897ac37b9e77286dc2e26baae5cdc1018dac4c6bb8d721edd54b61fa9f5ed7",
+          "build": {
+            "exit": 0,
+            "stderr": "4799e85e0b098f85f63a4d3ae3dbac4eeb07c46ed624d607294fe045c6ce47cf",
+            "stdout": "045992dff0752a556489a7c7763c7c5567fa472711e78b5f38bdb5bb7350dd01"
+          },
+          "dep_info_sha256": "73e510aa66931273f9b3f1c169cdd83230f687debdb6ea77ab50a426055c451f",
+          "run": {
+            "exit": 0,
+            "stderr": "0bcd6e1e2f6a474500938ae639668de9c24b771c5173431afebb2b59b17017d0",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "0dc285e2ca339904560514e6b62bdc019b29c034d453a71dab1b1cce0feeab6e",
+          "build": {
+            "exit": 0,
+            "stderr": "7880a5409bcc1162a973f2536d0b2061095f04d72de760fa1b2a151b8c4ac6b4",
+            "stdout": "c6916eb25ce8ea99ddd4567e02ffb91ce826720f50d6bc844ab767535956ceb7"
+          },
+          "dep_info_sha256": "cb82e855f5c8016ad89894edfc5e664bd4ad1a5673f7238dfbbdc4f9e39bf4f4",
+          "run": {
+            "exit": 0,
+            "stderr": "0bcd6e1e2f6a474500938ae639668de9c24b771c5173431afebb2b59b17017d0",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        }
+      },
+      "retained_neutral_oracle": true,
+      "retained_neutral_previous_refusal": {
+        "prior_batch_sha256": "defeb976964c5367a1ba7b896fdacc8ad96bb6bbe95589bd9e796324d244fa25",
+        "prior_diagnostic": {
+          "code": "typed-ir-unsupported",
+          "column": 2,
+          "detail": "go closure invocation requires an actual checked literal and immutable Send captures",
+          "line": 7,
+          "path": "main.go"
+        }
+      },
+      "retained_neutral_regenerated_after_structured_refusal": true,
+      "source_sha256": "12d568839e7c5ea769a4385e386a3f288c209c3264d7ded2728792969dc1fcc2",
+      "status": "pass",
+      "translation": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+      }
+    }
+  ],
+  "compiler_sha256": "f1949fdfa7a6407ea17a7da066320520af6a3bb05b7b836714ad644de4ae07f6",
+  "go": "go version go1.26.3 linux/amd64",
+  "go_compiler_source_pins": [],
+  "native_reexecution": false,
+  "prior_candidate": {
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 5,
+      "detail": "go worker requires an unproved operation/effect 24",
+      "line": 15,
+      "path": "issue10353.go"
+    },
+    "path": "testdata/typed_ir/worker-local-callable/retained-1014.json",
+    "sha256": "a763fd8c4dca1df9125ea65d914b895e0e513c93ae4d524315c8db8a15105620"
+  },
+  "prior_native": {
+    "artifact": 17859235180,
+    "artifact_sha256": "ced0c4b9bab1acb5939988f7d1e1999565bd1a1b6a4a626fd8cbf930a36c5432",
+    "pr": 1014,
+    "receipt_path": "testdata/typed_ir/worker-local-callable/retained-1014.json",
+    "receipt_sha256": "a763fd8c4dca1df9125ea65d914b895e0e513c93ae4d524315c8db8a15105620",
+    "run": 51811453708
+  },
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "selection_sha256": "1ef15c2d8ee61ee9194fcccd2fb49c7aa0b491df0eb77e82dc03d2bb80efa68a"
+}
