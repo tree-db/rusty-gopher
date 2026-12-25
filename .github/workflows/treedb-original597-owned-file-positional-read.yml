@@ -43,7 +43,7 @@ jobs:
             'bd93f42fd9f334c8a22491b9b90ca4f124bff635735c42b829afe6f43a7b30d6' scripts/verify/qualify-treedb-original597-owned-file-positional-read.py \
             'f7b22ba1119296fa431b136c628b93dca1662a9cda1411b2e8b6abdd2654b3b6' internal/compiler/runtime/go_native_local_inventory.rs \
             '996f4daefea2a27b565920eb9d21f172a0ae46d55a6a660c54e17841d127bd79' internal/compiler/runtime/go_memory.rs \
-            'b20a7f18f7767034589959fbbd66e7984ef5cb3f2b8bb4d21ab768529a07d0f' internal/compiler/runtime/go_native_local_inventory_read.rs \
+            '7ca24a5c9ee6fafff5f4526b14eb94c82fe8d5e823e22458fc80a9255fc043d9' internal/compiler/runtime/go_native_local_inventory_read.rs \
             '162198ed2caf7028e004f3ea055f3dffab50d9d2620b08dea35a8ca8288efff8' testdata/typed_ir/treedb_readonly_local_inventory_read/main.rs \
             | sha256sum --strict --check
       - name: Fetch exact retained actual codec artifact containing original raw logs only
