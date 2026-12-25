@@ -473,22 +473,28 @@ func typedIRProjectCompareOwnership(previous []byte, current map[string][]byte, 
 	if err != nil {
 		return nil, err
 	}
-	if len(current) != len(old.Files)+1 || !bytes.Equal(current[typedIRProjectOwnershipPath], previous) {
+	return typedIRProjectCompareRows(current,previous,old.Files,newer.Files)
+}
+
+// Shared physical reconciliation only. Both callers must authenticate
+// their distinct canonical ownership profile before entering this helper.
+func typedIRProjectCompareRows(current map[string][]byte, previous []byte, old, newer []typedIRProjectOwnedFile) ([]typedIRProjectChange,error) {
+	if len(current) != len(old)+1 || !bytes.Equal(current[typedIRProjectOwnershipPath], previous) {
 		return nil, fmt.Errorf("different complete previous generated output census")
 	}
 	before, after := map[string]typedIRProjectOwnedFile{}, map[string]typedIRProjectOwnedFile{}
-	for _, row := range old.Files {
+	for _, row := range old {
 		raw, ok := current[row.Path]
 		if !ok || int64(len(raw)) != row.Bytes || typedIRManualDigest(raw) != row.SHA256 {
 			return nil, fmt.Errorf("edited or missing previous generated output: %q", row.Path)
 		}
 		before[row.Path] = row
 	}
-	names := make([]string, 0, len(old.Files)+len(newer.Files))
-	for _, row := range old.Files {
+	names := make([]string, 0, len(old)+len(newer))
+	for _, row := range old {
 		names = append(names, row.Path)
 	}
-	for _, row := range newer.Files {
+	for _, row := range newer {
 		after[row.Path] = row
 		if _, ok := before[row.Path]; !ok {
 			names = append(names, row.Path)
