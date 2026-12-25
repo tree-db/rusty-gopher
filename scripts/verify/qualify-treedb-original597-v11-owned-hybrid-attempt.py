@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One actual original archived owned-resource source/CLI attempt.\nPreserve the exact prior full native reference and original source/cache;\nno prior native replay, no Rust execution until actual emitted crate.\n"""
+"""Actual combined original source/IR candidate only; preserve actual prior private library and startup observations, no prior native/author/library/workload reexecution or executable grant."""
 import argparse, hashlib, io, json, os, stat, subprocess, sys, time, types, zipfile
 from pathlib import Path
 
@@ -75,6 +75,8 @@ STARTUP_REGISTRATION_PATH="testdata/typed_ir/treedb_readonly_original_owned_hybr
 STARTUP_REGISTRATION_SHA="da9c5f7ba4fac5d3879c464898a7820cd8aa944a89bc84f0a177ac57c76b57b3"
 LIBRARY_MANIFEST_PATH="testdata/typed_ir/treedb_readonly_original_owned_hybrid/library-adapters.json"
 LIBRARY_MANIFEST_SHA="f8c90c3d76c2c91a54883c245f549c1285aba2baf1dc3c1a1c22fa7562aefc23"
+COMBINED_MANIFEST_PATH="testdata/typed_ir/treedb_readonly_original_owned_hybrid/combined-adapters.json"
+COMBINED_MANIFEST_SHA="e9d5907c9697b7bb61418bfd2712f9993eb3b6d193ed3de52e83fc415f7fd14c"
 LIBRARY_CARGO_PATH="testdata/typed_ir/treedb_readonly_original_owned_hybrid/Cargo.library.toml"
 LIBRARY_CARGO_SHA="9623497bc846da1b210925a985c812d76ff01dacf92a2b5750889652d5410e2d"
 STARTUP_HAND_PATH="testdata/typed_ir/archived_startup_bmi_host/bmi_pair.rs"
@@ -131,7 +133,7 @@ def retained(nd,a,proof):
 def main():
     global PHASE,PROOF,LAUNCHED
     parser=argparse.ArgumentParser(description=__doc__)
-    for name in ("repository","native-artifact","latest-artifact","eight-artifact","preseed-artifact","reader-artifact","prior-attempt","evidence"):
+    for name in ("repository","native-artifact","latest-artifact","eight-artifact","preseed-artifact","reader-artifact","prior-attempt","prior-library-build","prior-projected","evidence"):
         parser.add_argument("--"+name,type=Path,required=True)
     a=parser.parse_args()
     req(sys.platform=="linux" and os.uname().machine=="x86_64","different pinned native reader host")
@@ -369,13 +371,72 @@ def main():
         "compiler-build.stdout":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
         "STOP.json":(154,"d54a65dcd0e880b49b5ae7b8e4a1bee37edeb066070808745919d89c5add2a1a"),
     }
-    with zipfile.ZipFile(io.BytesIO(nd.raw(a.prior_attempt,14856122,"01f78c0c2d649ec96c2f3fe1fb16fead65f6605958b5fea42dff5268218b69b4"))) as z:
-        rows=z.infolist();lookup={x.filename:x for x in rows}
-        req(len(rows)==len(lookup)==116,"different exact previous compile-only compiler-build STOP archive census")
-        req("translation.status.json" not in lookup and "RESULT.json" not in lookup and not any(n.startswith("generated-library/") for n in lookup),
-            "previous compiler-build stop unexpectedly contains actual library translation")
+    emission_refusal_pins={
+        "ACTUAL-COMPILE-ONLY-LIBRARY-REFUSAL.json":(220665,"e43422d748d8defc220a63a6844d38adf44065205b6e7972151f01ce1e20850b"),
+        "ACTUAL-COMPILE-ONLY-LIBRARY-REFUSAL-DETAIL-RAW.json":(202594,"5caf9c0b03aa2874caf9e5233f7219d25eb9b8cd722369e574b1a2c5fbbacad2"),
+        "RESULT.json":(1748,"ba2df8cae6104a03ce69f77f18898152065f32753e5a63b1fd4ad3a0771ae255"),
+        "translation.request.json":(2032,"e8a0f2f9ba5583c514147a66ee46ecc9815289c74b2c3fd31c8980b204ccb7e2"),
+        "translation.status.json":(219,"c3e1456e9945d6f98eec1f48a2bed0baaa58663f6aa21614d249ed149dd8d7d0"),
+        "translation.stderr":(220644,"c33089e34ffdb1431feecea1807fd74dd8fc5fd879cc8e4997eede4844d0f27e"),
+        "translation.stdout":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        "EXACT-COMPILE-ONLY-LIBRARY-INPUT.json":(2033,"f70707c1d406121e7b7e39f09457421dc548e3a08d958c9c81e675ec77d77050"),
+        "candidate-library-assets/Cargo.library.toml":(315,"9623497bc846da1b210925a985c812d76ff01dacf92a2b5750889652d5410e2d"),
+        "candidate-library-assets/library-adapters.json":(3819,"f8c90c3d76c2c91a54883c245f549c1285aba2baf1dc3c1a1c22fa7562aefc23"),
+        "compiler-build.request.json":(1655,"aa252e3be24ecff45f2a2b5c3a7b696e510845392256c9cf09c857072391fec1"),
+        "compiler-build.status.json":(190,"cb233e98d61327609367ce482aebd9efa1c657721f56d86f54038563404a6895"),
+        "compiler-build.stderr":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        "compiler-build.stdout":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+    }
+    with zipfile.ZipFile(io.BytesIO(nd.raw(a.prior_attempt,40688634,"2194ee6bc73e7cfe94cba78f34cf62bb440c6902a0a6515ff7e982b02d93f8a6"))) as z:
+        rows=z.infolist();all_members={x.filename:x for x in rows}
+        req(len(rows)==len(all_members)==202,"different exact previous actual private library source resume archive")
+        prefix="retained-actual-library-emission/"
+        lookup={n[len(prefix):]:x for n,x in all_members.items() if n.startswith(prefix)}
+        req("translation.status.json" in lookup and "STOP.json" in lookup
+            and sum(n.startswith("generated-library/") for n in all_members)==52,
+            "different independent actual private library emission/source census")
+        def retained_member(zi,pin):
+            req(not zi.is_dir() and not zi.flag_bits&1 and stat.S_IFMT(zi.external_attr>>16) in (0,stat.S_IFREG)
+                and zi.file_size==pin[0],"different exact prior retained member")
+            data=z.read(zi);req((len(data),sha(data))==pin,"different exact prior retained member bytes");return data
+        kept=proof/"retained-actual-private-library"
+        for name,pin in (("RESULT.json",(2906,"6ec0c1f71571b5883b18089f021d5fe72d64d9915108477ecda45ec961b8a020")),
+            ("GENERATED-LIBRARY-PHYSICAL-CENSUS.json",(7062,"c4b80ac88847f7d9cdace32e1bb11139c1dca0136273d5476cf6cf76387d279c")),
+            ("RETAINED-EMISSION-ARCHIVE-MEMBER-PINS.json",(31488,"c61f7d67b9fbe1948d58d13e154f2c2dd29f99aacacd957a46c4675d1a425919"))):
+            nd.emit(kept/name,retained_member(all_members[name],pin))
+        verified=nd.object_json(nd.raw(kept/"RESULT.json"))
+        actual_census=nd.object_json(nd.raw(kept/"GENERATED-LIBRARY-PHYSICAL-CENSUS.json"))
+        req(verified["status"]=="LIBRARY_EMITTED" and verified["actual_original_library_reemitted"] is False
+            and verified["actual_compiler_rebuilt"] is False and verified["native_reexecution"] is False
+            and verified["manifest_author_reexecution"] is False and verified["runnable_entrypoint"] is False
+            and verified["source_startup_execution_authority"] is False and verified["generated_source_files"]==52
+            and len(actual_census)==52 and sum(n.endswith(".rs") for n in actual_census)==46,
+            "different independently qualified actual previous private library emission")
+        req(set(n[len("generated-library/"):] for n in all_members if n.startswith("generated-library/"))==set(actual_census),
+            "different exact prior physical crate file set")
+        for name,pin in sorted(actual_census.items()):
+            req(name and not name.startswith("/") and ".." not in Path(name).parts,"different prior actual physical source path")
+            nd.emit(kept/"generated-library"/name,retained_member(all_members["generated-library/"+name],(pin["bytes"],pin["sha256"])))
+        req(nd.census(kept/"generated-library")==actual_census,
+            "different exact prior preserved actual private library source bytes")
+        prior_library_receipt=nd.object_json(nd.raw(kept/"generated-library/go2rust-archived-owned-library.json"))
+        req(prior_library_receipt["schema"]=="go2rust-archived-owned-library/receipt-v1"
+            and prior_library_receipt["runnable"] is False and prior_library_receipt["startup_authority"] is False
+            and len(prior_library_receipt["binding"]["generated"])==8 and len(prior_library_receipt["wrappers"])==13,
+            "different exact actual prior private library checked source/hand ownership")
+        for name,pin in (("translation.status.json",(219,"a5342441d87c71efe3fec162a607996d109a58b163d9b9437ceb7c56f8157597")),
+            ("translation.stdout",(143,"41c4cb35e4081ea44aa0775044e15993f07bdc82c94ca9e46b874a1cb5c8a544")),
+            ("translation.stderr",(0,sha(b"")))):
+            nd.emit(kept/name,retained_member(lookup[name],pin))
+        req(nd.object_json(nd.raw(kept/"translation.status.json"))["exit"]==0,"different previous actual successful library emission")
+        for name,pin in emission_refusal_pins.items():
+            item=lookup["retained-library-emission-refusal/"+name]
+            req(not item.is_dir() and not item.flag_bits&1 and stat.S_IFMT(item.external_attr>>16) in (0,stat.S_IFREG) and item.file_size==pin[0],
+                "different exact previous actual library emission-refusal raw member")
+            data=z.read(item);req((len(data),sha(data))==pin,"different actual library emission-refusal raw member bytes")
+            nd.emit(proof/"retained-library-emission-refusal"/name,data)
         for name,pin in compile_stop_pins.items():
-            item=lookup[name]
+            item=lookup["retained-library-compile-stop/"+name]
             req(not item.is_dir() and not item.flag_bits&1 and stat.S_IFMT(item.external_attr>>16) in (0,stat.S_IFREG) and item.file_size==pin[0],
                 "different exact previous compile-only compiler-build raw member")
             data=z.read(item);req((len(data),sha(data))==pin,"different previous actual compiler-build STOP raw member bytes")
@@ -534,6 +595,39 @@ def main():
         "different measured exact previous V13 provisional dynamic/readonly observation")
     req(nd.object_json(nd.raw(previous_dynamic/"RESULT.json"))["status"]=="TRANSLATION_REFUSED",
         "different prior diagnostic-only V13 result")
+    previous_emission=proof/"retained-library-emission-refusal"
+    emission_status=nd.object_json(nd.raw(previous_emission/"translation.status.json"))
+    emission_stderr=nd.raw(previous_emission/"translation.stderr")
+    emission_outer=nd.object_json(emission_stderr)
+    emission_raw=nd.raw(previous_emission/"ACTUAL-COMPILE-ONLY-LIBRARY-REFUSAL-DETAIL-RAW.json")
+    req(emission_status["exit"]==2 and nd.raw(previous_emission/"translation.stdout")==b""
+        and emission_status["stdout_sha256"]==sha(nd.raw(previous_emission/"translation.stdout"))
+        and emission_status["stderr_sha256"]==sha(emission_stderr)
+        and emission_outer==nd.object_json(nd.raw(previous_emission/"ACTUAL-COMPILE-ONLY-LIBRARY-REFUSAL.json"))
+        and emission_outer["code"]=="typed-ir-owned-library"
+        and emission_outer["detail"].encode("utf-8")==emission_raw,
+        "different exact prior actual private library translation refusal bytes")
+    emission_refusal=nd.object_json(emission_raw)
+    es=emission_refusal["source_observation"]
+    ed=es["entry_only_provisional_dynamic"]
+    views=es["entry_only_single_view_ir"]
+    req(emission_refusal["schema"]=="go2rust-archived-owned-library-refusal/v1"
+        and emission_refusal["stage"]=="rust_library_emission"
+        and emission_refusal["failure"]=="typed memory: indexed descriptor is not a slice or array value"
+        and emission_refusal["emission"]=="refused_no_private_library_output"
+        and not es.get("instance_graph") and not es["entry_only_source_refusals"] and not es["entry_only_ir_refusals"]
+        and es["entry_only_readonly_consumer_ir"][0]["status"]=="checked_entry_readonly_consumer_ir_only"
+        and es["entry_only_handle_ir"]["status"]=="checked_disposable_entry_handle_ir_observer_only"
+        and ed["status"]=="actual_provisional_dynamic_entry_cfg_bound_not_executable"
+        and len(ed["methods"])==9 and len(ed["sites"])==7 and len(ed["provisional_checked_hand_shells"])==13
+        and len(ed["opaque_builtin_error_interface_sites"])==2
+        and len(views)==2 and all(x["policy"]=="entry-only-disposable-source-and-ir-nil-copy-observation-not-execution"
+            and x["outside_discharged"]==0 and x["copy_append_site"] and x["copy_view_site"] for x in views)
+        and {x["copy_append_site"]["declaration"] for x in views}
+            =={"go.method/v1:treedb.dev/internal/tree#Iterator.KeyCopy","go.method/v1:treedb.dev/internal/tree#Iterator.ValueCopy"},
+        "different exact actual source/IR passed and measured prior library renderer refusal")
+    req(nd.object_json(nd.raw(previous_emission/"RESULT.json"))["status"]=="LIBRARY_TRANSLATION_REFUSED",
+        "different previous actual private library emission refusal result")
     prev=proof/"retained-v11-attempt"
     req(nd.raw(prev/"EXACT-ORIGINAL-HAND-ASSETS.json")==nd.raw(proof/"EXACT-ORIGINAL-HAND-ASSETS.json")
         and nd.raw(prev/"RETAINED-SOURCE-REJOIN.json")==nd.raw(proof/"RETAINED-SOURCE-REJOIN.json"),
@@ -682,8 +776,10 @@ def main():
         and old_stop=={"phase":"build_current_explicit_archive_owned_compiler",
             "reason":"failed actual native stage: compiler-build","translation_launched":False}
         and nd.raw(previous_library/"candidate-library-assets/library-adapters.json")==library_raw
-        and nd.raw(previous_library/"candidate-library-assets/Cargo.library.toml")==library_cargo,
-        "different actual prior compile-only early compiler failure or exact unchanged current input")
+        and nd.raw(previous_library/"candidate-library-assets/Cargo.library.toml")==library_cargo
+        and nd.raw(previous_emission/"candidate-library-assets/library-adapters.json")==library_raw
+        and nd.raw(previous_emission/"candidate-library-assets/Cargo.library.toml")==library_cargo,
+        "different actual prior compile-only failures or exact unchanged current input")
     library=nd.object_json(library_raw)
     req(library["schema"]=="go2rust-archived-owned-library/v1"
         and library["source_policy"]=="compile-only-private-entry-no-startup-authority/v1"
@@ -713,18 +809,113 @@ def main():
         "explicit_library_Cargo":nd.record(stage/"Cargo.library.toml"),"actual_hand_declarations":sorted(lib_ops),
         "retained_normal_original_refusal":nd.record(previous_dynamic/"ACTUAL-V11-BOUNDARY-REFUSAL.json"),
         "native_reexecution":False,"source_or_startup_execution_authority":False})
-    req(nd.raw(proof/"EXACT-COMPILE-ONLY-LIBRARY-INPUT.json")==nd.raw(previous_library/"EXACT-COMPILE-ONLY-LIBRARY-INPUT.json"),
+    req(nd.raw(proof/"EXACT-COMPILE-ONLY-LIBRARY-INPUT.json")==nd.raw(previous_library/"EXACT-COMPILE-ONLY-LIBRARY-INPUT.json")
+        ==nd.raw(previous_emission/"EXACT-COMPILE-ONLY-LIBRARY-INPUT.json"),
         "different exact previously staged compile-only reader/manifest/physical source custody")
+
+    PHASE="rejoin_actual_previous_private_library_rust_build_and_projected_startup_without_reexecution"
+    retained_build=proof/"retained-actual-private-library-rust-build"
+    with zipfile.ZipFile(io.BytesIO(nd.raw(a.prior_library_build,1183614,"3d4cc6f0ab978ebfe5fb813b1115c9f2c1b5e3bb3e49c9697f5946abb2db19b2"))) as z:
+        rows=z.infolist();lookup={x.filename:x for x in rows}
+        req(len(rows)==len(lookup)==61,"different previous actual library D/R archive census")
+        for row in rows:
+            name=row.filename
+            req(name and not name.startswith("/") and ".." not in Path(name).parts and not row.is_dir()
+                and not row.flag_bits&1 and stat.S_IFMT(row.external_attr>>16) in (0,stat.S_IFREG)
+                and 0<=row.file_size<=64*1024*1024,"different exact prior Rust build archive member")
+            data=z.read(row);req(len(data)==row.file_size,"different actual prior Rust build member size")
+            nd.emit(retained_build/name,data)
+    previous_build=nd.object_json(nd.raw(retained_build/"RESULT.json",1196,"6c9da133e3dcfb1d2adc36cca131dbf023a96c060ef0446bdecd23251fa25755"))
+    prior_library=proof/"retained-actual-private-library"
+    req(previous_build["schema"]=="original-generated-archived-owned-library-offline-build/v1"
+        and previous_build["status"]=="PASS" and previous_build["actual_library_compiled"] is True
+        and previous_build["original_runtime_parity"] is False and previous_build["native_reexecution"] is False
+        and previous_build["new_dependency_acquisition"] is False and previous_build["runnable_entrypoint"] is False
+        and previous_build["rust_runtime_executed"] is False and previous_build["source_startup_execution_authority"] is False
+        and previous_build["actual_emitted_census_sha256"]=="c4b80ac88847f7d9cdace32e1bb11139c1dca0136273d5476cf6cf76387d279c"
+        and nd.raw(retained_build/"ACTUAL-EMITTED-LIBRARY-CENSUS.json")==nd.raw(prior_library/"GENERATED-LIBRARY-PHYSICAL-CENSUS.json"),
+        "different actual retained private library source and D/R custody")
+    for mode_row,mode in zip(previous_build["profiles"],("debug","release")):
+        dep=nd.raw(retained_build/(mode+"-library.d"))
+        status=nd.object_json(nd.raw(retained_build/(mode+"-library-build.status.json")))
+        linked=nd.object_json(nd.raw(retained_build/(mode+"-actual-linked-library-source.json")))["generated"]
+        req(mode_row["mode"]==mode and mode_row["actual_linked_generated_rust"]==46
+            and mode_row["actual_dep_info"]=={"bytes":len(dep),"sha256":sha(dep)} and status["exit"]==0
+            and set(linked)=={n for n in actual_census if n.endswith(".rs")} and all(linked[n]==actual_census[n] for n in linked),
+            "different exact retained actual D/R linked source/build evidence")
+    req(len(previous_build["profiles"])==2,"different exact two retained private library builds")
+    projected_dir=proof/"retained-actual-projected-startup"
+    with zipfile.ZipFile(io.BytesIO(nd.raw(a.prior_projected,43787725,"61b456bc7cb53d6d727fc1e83d1167a0863cdadbfb0fad6e6f203556bbf2958c"))) as z:
+        rows=z.infolist();lookup={x.filename:x for x in rows}
+        req(len(rows)==len(lookup)==2 and set(lookup)=={"PREVIOUS-ACTUAL.zip","RESULT.json"},"different exact prior projected source/CFG resume archive")
+        for name,pin in (("PREVIOUS-ACTUAL.zip",(43909813,"c76d6a3eee6c358cf5c760b36185a799f197ff02ce6cafbec54e054a541941e7")),
+            ("RESULT.json",(2026,"f431d3ab4aeb14c1dd689c934b28ce74bb15cb87b2d0f2871826d0821cb0f82d"))):
+            zi=lookup[name]
+            req(not zi.is_dir() and not zi.flag_bits&1 and stat.S_IFMT(zi.external_attr>>16) in (0,stat.S_IFREG) and zi.file_size==pin[0],
+                "different exact prior projected source/CFG member")
+            data=z.read(zi);req((len(data),sha(data))==pin,"different exact prior projected source/CFG member bytes")
+            nd.emit(projected_dir/name,data)
+    retained_projection=nd.object_json(nd.raw(projected_dir/"RESULT.json"))
+    req(retained_projection["schema"]=="treedb-original-startup-projected-source-cfg-retained/v1"
+        and retained_projection["status"]=="PASS_RETAINED_ACTUAL_SOURCE_OBSERVATION"
+        and retained_projection["prior_zip"]=={"bytes":43909813,"sha256":"c76d6a3eee6c358cf5c760b36185a799f197ff02ce6cafbec54e054a541941e7","members":125}
+        and retained_projection["execution_or_omission_authority"] is False,
+        "different exact prior artifact-only projected source/CFG proof")
+    with zipfile.ZipFile(io.BytesIO(nd.raw(projected_dir/"PREVIOUS-ACTUAL.zip"))) as z:
+        rows=z.infolist();lookup={x.filename:x for x in rows}
+        req(len(rows)==len(lookup)==125,"different exact projected actual source/CFG archive census")
+        for name,pin in (("PROJECTED-STARTUP-RESULT.json",(704512,"527818fc60f4748a1c5354e5d87e96844677daab25ebc7136c18f76fb8b23c52")),
+            ("ACTUAL-V11-BOUNDARY-REFUSAL.json",(1422606,"ddab74cdd8a0cfce024b88076a20f1556c4bea4c6265ef83053ffd40b182ee07")),
+            ("actual-v11-selected-diagnostics.json",(36240304,"94da714a5ce56797602725228dc47a52e3a8cb2cf08afed385a2f7b8c6e1a34d"))):
+            zi=lookup[name]
+            req(not zi.is_dir() and not zi.flag_bits&1 and stat.S_IFMT(zi.external_attr>>16) in (0,stat.S_IFREG) and zi.file_size==pin[0],
+                "different exact projected startup source observation raw member")
+            data=z.read(zi);req((len(data),sha(data))==pin,"different exact projected startup source raw bytes")
+            nd.emit(projected_dir/name,data)
+    prior_projection=nd.object_json(nd.raw(projected_dir/"PROJECTED-STARTUP-RESULT.json"))
+    req(prior_projection["schema"]=="treedb-original-startup-projected-source-cfg/v1"
+        and prior_projection["status"]=="ACTUAL_NONEMITTING_SOURCE_OBSERVATION_ATTEMPT"
+        and prior_projection["native_reexecution"] is False and prior_projection["manifest_author_reexecution"] is False
+        and prior_projection["execution_or_omission_authority"] is False
+        and prior_projection["projected"]["root_scope"]=="projected_source_demand_all_startup_roots_no_execution_authority"
+        and "asmCpuid" in prior_projection["projected"]["failure"]
+        and prior_projection["retained_cfg_preview"]["status"]=="actual_retained_startup_cfg_observation_no_execution_or_omission_authority"
+        and {x["global_id"] for x in prior_projection["retained_cfg_preview"]["actual_original_initializer_stores"]}
+            =={"go.global/v1:treedb.dev/cmd/readonly_full_probe#liveKeys","go.global/v1:treedb.dev/readonly#ErrClosed"},
+        "different retained separately actual projected startup and two visible stores; no execution authority")
+    PHASE="stage_exact_explicit_combined_source_ir_candidate"
+    combined_raw=nd.raw(repo/COMBINED_MANIFEST_PATH,digest=COMBINED_MANIFEST_SHA)
+    combined=nd.object_json(combined_raw)
+    req(combined=={"schema":"go2rust-archived-owned-combined-candidate/v1",
+        "source_policy":"original-caller-retained-startup-combined-observation-no-execution/v1",
+        "library_manifest_file":"library-adapters.json","library_manifest_sha256":sha(library_raw),
+        "registration_manifest_file":"startup-registrations.json","registration_manifest_sha256":sha(nd.raw(cli_manifest))},
+        "different explicit combined original immutable input envelope")
+    old_stage_mode=stat.S_IMODE(stage.lstat().st_mode);stage.chmod(old_stage_mode|stat.S_IWUSR)
+    try:
+        combined_manifest=stage/"combined-adapters.json"
+        req(not os.path.lexists(combined_manifest),"combined input overlaps previously checked original/hand source")
+        nd.emit(combined_manifest,combined_raw);combined_manifest.chmod(0o444)
+        expected[combined_manifest.relative_to(root).as_posix()]={"bytes":len(combined_raw),"sha256":sha(combined_raw)}
+        nd.emit(proof/"candidate-combined-assets/combined-adapters.json",combined_raw)
+    finally:stage.chmod(old_stage_mode)
+    check_source()
+    nd.emit_json(proof/"EXACT-COMBINED-CANDIDATE-INPUT.json",{"input":nd.record(combined_manifest),
+        "retained_actual_library_result":nd.record(prior_library/"RESULT.json"),
+        "retained_actual_library_rust_result":nd.record(retained_build/"RESULT.json"),
+        "retained_actual_projected_result":nd.record(projected_dir/"RESULT.json"),
+        "actual_original_v11":nd.record(manifest),"original_source_rejoined":True,"native_reexecution":False,
+        "manifest_author_reexecution":False,"prior_library_reexecution":False,"prior_graph_reexecution":False})
     PHASE="build_current_explicit_archive_owned_compiler"
     for name in ("compiler-cache","compiler-gopath","compiler-modcache"):(work/name).mkdir()
     build_env=dict(env,GOCACHE=str(work/"compiler-cache"),GOPATH=str(work/"compiler-gopath"),GOMODCACHE=str(work/"compiler-modcache"))
     compiler=proof/"go2rust"
     nd.command(proof,"compiler-build",[go,"build","-p=2","-trimpath","-buildvcs=false","-mod=readonly","-o",compiler,"."],repo,build_env,timeout=600)
     compiler_pin=nd.record(compiler);check_source()
-    PHASE="actual_original_private_compile_only_library_translation"
-    output=proof/"generated-library"
+    PHASE="actual_original_combined_source_ir_candidate"
+    output=proof/"combined-output"
     argv=[str(x) for x in (compiler,"translate","--backend","typed-ir","--source",root,"--package",nd_full.SELECTOR,
-        "--tests","omit","--postprocess","none","--manual-adapters",lib_manifest,"--out",output)]
+        "--tests","omit","--postprocess","none","--manual-adapters",combined_manifest,"--out",output)]
     nd.emit_json(proof/"translation.request.json",{"argv":argv,"cwd":str(root),"environment":env})
     started=time.monotonic_ns();LAUNCHED=True
     try:
@@ -737,168 +928,41 @@ def main():
         "stdout_sha256":sha(result.stdout),"stderr_sha256":sha(result.stderr)})
     check_source();req(nd.record(compiler)==compiler_pin and nd.effective(proof,"go-env-after",go,root,env)==profile,
         "different actual current compiler/original source profile")
-    if result.returncode==0:
-        req(output.is_dir() and not output.is_symlink(),"different successful actual compiler library output")
-        physical=nd.census(output)
-        req(physical and "src/lib.rs" in physical and "Cargo.toml" in physical and "Cargo.lock" in physical
-            and not any(n in ("build.rs","src/main.rs") or n.startswith(("src/bin/","examples/","tests/","benches/")) for n in physical),
-            "different actual compiler-emitted private library-only source roster")
-        req(sha(nd.raw(output/"Cargo.toml"))==LIBRARY_CARGO_SHA and sha(nd.raw(output/"Cargo.lock"))=="c157be8a712c1d6a6639b0fec225bd488c613110e2271c8cb2ddab4639dccbec",
-            "different actual emitted library-only Cargo manifest or retained exact dependency lock")
-        receipt_path=output/"go2rust-archived-owned-library.json"
-        receipt=nd.object_json(nd.raw(receipt_path))
-        req(receipt["schema"]=="go2rust-archived-owned-library/receipt-v1"
-            and receipt["status"]=="generated_private_compile_only_library_no_startup_or_execution_authority"
-            and receipt["runnable"] is False and receipt["startup_authority"] is False
-            and receipt["root_path"]=="src/lib.rs"
-            and receipt["request_sha256"]==sha(library_raw)
-            and receipt["resource_manifest_sha256"]==sha(nd.raw(manifest))
-            and receipt["cargo_manifest_sha256"]==LIBRARY_CARGO_SHA
-            and receipt["cargo_lock_sha256"]=="c157be8a712c1d6a6639b0fec225bd488c613110e2271c8cb2ddab4639dccbec"
-            and receipt["nil_copy_maximum"]==library["nil_copy_maximum"]
-            and receipt["archive_native_inputs_source_only"],
-            "different actual private compile-only output receipt/source identity")
-        binding=receipt["binding"]
-        req(binding["status"]=="actual_compile_only_source_and_shell_binding_not_executable"
-            and len(binding["hand"])==13 and len(binding["generated"])==8
-            and len(binding["startup_inventory_unexecuted"])==168,
-            "different actual selected generated/hand/startup-unexecuted source binding")
-        roots=binding["startup_inventory_unexecuted"]
-        req(len({x["package"] for x in roots})==168
-            and sum(x["checked_initializers"] for x in roots)==384
-            and sum(x["explicit_init_functions"] for x in roots)==8
-            and sum(x["status"]=="checked_roster_not_execution_authority" for x in roots)==54
-            and sum(x["status"]=="opaque_export_startup_unprobed" for x in roots)==114,
-            "different exact actual retained startup census; no omission/readiness authority")
-        hand_rows=binding["hand"]
-        hand_by={x["operation"]["declaration"]:x for x in hand_rows}
-        req(len(hand_by)==len(hand_rows)==13 and set(hand_by)==set(lib_ops)
-            and all(x["operation"]==lib_ops[k] and x["source"]["id"]==k
-                    and x["checked_shell"]["declaration"]==k
-                    and x["checked_shell"]["checked_source_abi_sha256"]==lib_ops[k]["checked_source_abi_sha256"]
-                    for k,x in hand_by.items()),"different actual checked source ABI/manual shell library binding")
-        generated_rows=binding["generated"]
-        generated_ids={x["id"] for x in generated_rows}
-        expected_generated={x["id"] for x in m["adapters"] if x["mode"]=="generated_method"}
-        expected_generated|={x["declaration"] for x in prior_dynamic["entry_only_ir"]["frames"]}
-        req(len(generated_rows)==len(generated_ids)==8 and generated_ids==expected_generated
-            and len(binding["single_view_entry_only_ir"])==2
-            and all(x["policy"]=="entry-only-disposable-source-and-ir-nil-copy-observation-not-execution"
-                and not x["outside_discharged"] and x.get("copy_append_site") is not None
-                for x in binding["single_view_entry_only_ir"]),
-            "different actual generated source frames or proven nil-copy-only library observations")
-        prior_checked=nd.object_json(nd.raw(previous_dynamic/"actual-v11-selected-diagnostics.json"))["archive_source_admission"]["diagnostic_checked_source"]
-        req(prior_checked["diagnostic_roster_complete"] and prior_checked["typechecked_packages"]==54,
-            "missing previous actual full checked original selected source inventory")
-        prior_source={(p["package"],f["go_file"]):f["sha256"] for p in prior_checked["packages"] for f in p["sources"]}
-        source_rows=receipt["source_files"]
-        source_by={(x["package"],x["go_file"]):x for x in source_rows}
-        req(len(source_rows)==len(source_by)==len(prior_source)
-            and set(source_by)==set(prior_source)
-            and all(x["go_sha256"]==prior_source[k] and x["status"] in (
-                "actual_compile_only_source_counterpart","source_checked_no_compile_only_generated_frame") for k,x in source_by.items()),
-            "different actual complete checked original file/source counterpart census")
-        req(all(source_by[(x["package"],x["go_file"])]["status"]=="actual_compile_only_source_counterpart"
-                and source_by[(x["package"],x["go_file"])]["rust_path"] in physical for x in generated_rows),
-            "actual ordinary generated original frame missing physical file counterpart")
-        wrappers=receipt["wrappers"]
-        wrapper_by={x["declaration"]:x for x in wrappers}
-        req(len(wrappers)==len(wrapper_by)==13 and set(wrapper_by)==set(lib_ops)
-            and len({x["wrapper_path"] for x in wrappers})==13,
-            "different exact one materialized wrapper per checked selected hand operation")
-        for k,row in wrapper_by.items():
-            req(row["checked_source_abi_sha256"]==lib_ops[k]["checked_source_abi_sha256"]
-                and row["wrapper_path"] in physical and physical[row["wrapper_path"]]["sha256"]==row["wrapper_sha256"]
-                and row["hand_path"]=="src/hand_operations.rs" and row["hand_path"] in physical
-                and row["hand_sha256"]=="729bd6142e1ecec4cc9585ea4e91781746cb0507735678facc14bed060e7e7ac"
-                and physical[row["hand_path"]]["sha256"]==row["hand_sha256"]
-                and row["original_rust_path"] in physical
-                and source_by[(hand_by[k]["source"]["package"],hand_by[k]["source"]["go_file"])]["rust_path"]==row["original_rust_path"],
-                "different actual wrapper/ABI/hand source physical ownership")
-        slots=receipt["global_slots"]
-        startup_slots=slots["all_original_startup_roots_unexecuted"]
-        slot_rows=slots["global_slots"]
-        slot_ids={x["source"]["id"] for x in slot_rows}
-        prior_globals={x["id"]:x for x in prior_checked["source_references"]["globals"]}
-        startup_roots=[x for p in startup_slots["packages"] for x in p["variable_initializers"]]
-        req(startup_slots==prior_checked["startup_roots"] and startup_slots["complete"] is True
-            and startup_slots["variable_initializer_count"]==384 and startup_slots["explicit_init_function_count"]==8
-            and slots["opaque_startup_packages_unprobed"]==114
-            and len(slot_rows)==len(slot_ids)==2
-            and slot_ids=={"go.global/v1:treedb.dev/cmd/readonly_full_probe#liveKeys","go.global/v1:treedb.dev/readonly#ErrClosed"}
-            and all(x["source"]==prior_globals[x["source"]["id"]] and x["original_startup_root"] in startup_roots
-                and x["symbol"]>0 and x["type"]>0 and x["status"]=="actual_source_slot_uninitialized_compile_only_no_startup_authority"
-                and x["actual_generated_places"]>0 for x in slot_rows),
-            "different actual compile-only global slot storage and original startup roots retained unexecuted")
-        standard=nd.object_json(nd.raw(output/"go2rust-manifest.json"))
-        counterpart={x["go"]:x for x in standard["files"]}
-        expected_counterpart={x["go_file"]:x for x in source_rows if x["status"]=="actual_compile_only_source_counterpart"}
-        req(standard["schema"]=="go2rust-manifest/v1" and standard["backend"]=="typed-ir-compile-only-library"
-            and len(standard["files"])==len(counterpart)==len(expected_counterpart)
-            and set(counterpart)==set(expected_counterpart)
-            and all(x["role"]=="compile_only_source" and x["rust"]==expected_counterpart[k]["rust_path"]
-                and x["package"]==expected_counterpart[k]["package"] and x["sha256"]==expected_counterpart[k]["go_sha256"]
-                and x["rust"] in physical for k,x in counterpart.items())
-            and len(standard["not_selected"])==len(set(standard["not_selected"]))
-            and set(standard["not_selected"])=={x["go_file"] for x in source_rows if x["status"]=="source_checked_no_compile_only_generated_frame"},
-            "different actual standard source counterpart/unselected library manifest")
-        files=receipt["physical_files"]
-        by_path={x["path"]:x for x in files}
-        req(receipt["receipt_excludes_self"] is True and len(files)==len(by_path)
-            and set(by_path)==set(physical)-{"go2rust-archived-owned-library.json"}
-            and all(x["sha256"]==physical[k]["sha256"] and x["bytes"]==physical[k]["bytes"] and x["role"]
-                for k,x in by_path.items()),"different actual compiler private library physical ownership census")
-        req(all("src/"+x["module"]+".rs" in by_path
-                and by_path["src/"+x["module"]+".rs"]["role"]=="user_owned_handwritten_source"
-                and by_path["src/"+x["module"]+".rs"]["sha256"]==x["rust_sha256"]
-                for x in m["hand_assets"])
-            and all(by_path[x["wrapper_path"]]["role"]=="compiler_generated_hand_abi_wrapper"
-                and by_path[x["original_rust_path"]]["role"]=="compiler_generated_original_source_counterpart"
-                for x in wrappers)
-            and by_path["src/lib.rs"]["role"]=="compiler_generated_private_library_root"
-            and by_path["Cargo.toml"]["role"]=="user_owned_compile_only_cargo_manifest"
-            and by_path["Cargo.lock"]["role"]=="user_owned_original_cargo_lock",
-            "different actual compiler-generated and stable user hand/asset ownership roles")
-        lib_root=nd.raw(output/"src/lib.rs").decode("utf-8")
-        req(not re.search(r"(?m)^\s*pub\s+(?:mod|fn|use|static|const|struct|enum|trait|type)\b",lib_root)
-            and not re.search(r"(?m)^\s*fn\s+main\s*\(",lib_root)
-            and "no_mangle" not in lib_root and "export_name" not in lib_root,
-            "unexpected exported executable/entry authority in private library root")
-        req("go2rust-manifest.json" in physical and "src/go_native_checked_nil_copy.rs" in physical
-            and "src/go_native_nil_copy_classes.rs" in physical and "src/generated_resource.rs" in physical
-            and sha(nd.raw(output/"src/go_native_nil_copy_classes.rs"))=="2866a9b74822af7a31ae75ad9e9307ddc76990873f58330d78e07388b44df291",
-            "different actual emitted private wrapper/runtime/stock table custody")
-        nd.emit_json(proof/"GENERATED-LIBRARY-PHYSICAL-CENSUS.json",physical)
-        status="LIBRARY_EMITTED"
-        details={"generated_source_files":len(physical),"actual_generated_library_census":nd.record(proof/"GENERATED-LIBRARY-PHYSICAL-CENSUS.json"),
-            "actual_compile_only_library_receipt":nd.record(receipt_path)}
-    else:
-        req(result.returncode==2 and not output.exists(),"actual compile-only CLI refused with partial or unexpected source output")
-        diagnostics=[]
-        for line in result.stderr.splitlines():
-            try:row=nd.object_json(line)
-            except (ValueError,TypeError):continue
-            if isinstance(row,dict) and set(row)=={"code","path","line","column","detail"} and isinstance(row["detail"],str):
-                diagnostics.append(row)
-        req(len(diagnostics)==1 and diagnostics[0]["code"]=="typed-ir-owned-library" and diagnostics[0]["detail"],"missing exact structured current compile-only CLI refusal")
-        refusal=nd.object_json(diagnostics[0]["detail"].encode("utf-8"))
-        req(refusal["schema"]=="go2rust-archived-owned-library-refusal/v1"
-            and refusal["emission"]=="refused_no_private_library_output" and refusal["stage"] and refusal["failure"],
-            "different actual private compile-only library refusal")
-        nd.emit_json(proof/"ACTUAL-COMPILE-ONLY-LIBRARY-REFUSAL.json",diagnostics[0])
-        nd.emit(proof/"ACTUAL-COMPILE-ONLY-LIBRARY-REFUSAL-DETAIL-RAW.json",diagnostics[0]["detail"].encode("utf-8"))
-        status="LIBRARY_TRANSLATION_REFUSED"
-        details={"actual_compile_only_library_refusal":nd.record(proof/"ACTUAL-COMPILE-ONLY-LIBRARY-REFUSAL.json")}
-    nd.emit_json(proof/"RESULT.json",{"status":status,"schema":"treedb-original-archived-owned-library-attempt/v1",
-        "actual_original_v11_manifest":nd.record(manifest),"actual_compile_only_input":nd.record(lib_manifest),
+    req(result.returncode==2 and not output.exists(),"actual combined source/IR candidate must refuse output with explicit structured scope")
+    diagnostics=[]
+    for line in result.stderr.splitlines():
+        try:row=nd.object_json(line)
+        except (ValueError,TypeError):continue
+        if isinstance(row,dict) and set(row)=={"code","path","line","column","detail"} and isinstance(row["detail"],str):
+            diagnostics.append(row)
+    req(len(diagnostics)==1 and diagnostics[0]["code"]=="typed-ir-owned-combined","missing actual structured combined candidate diagnostic")
+    refusal=nd.object_json(diagnostics[0]["detail"].encode("utf-8"))
+    req(refusal["schema"]=="go2rust-archived-owned-combined-refusal/v1" and refusal["stage"] and refusal["failure"]
+        and refusal["emission"]=="refused_no_runnable_or_library_output",
+        "different explicit actual combined/no-emission candidate refusal")
+    nd.emit_json(proof/"ACTUAL-COMBINED-CANDIDATE-REFUSAL.json",diagnostics[0])
+    nd.emit(proof/"ACTUAL-COMBINED-CANDIDATE-DETAIL-RAW.json",diagnostics[0]["detail"].encode("utf-8"))
+    # Combined observation may refuse before completion. Preserve raw precise
+    # actual graph/source/IR and failures without claiming selected effects.
+    observation=refusal.get("source_observation")
+    combined_observation=observation.get("combined_candidate") if isinstance(observation,dict) else None
+    if combined_observation is not None:
+        req(isinstance(combined_observation,dict),"different actual combined observation object")
+        nd.emit_json(proof/"ACTUAL-COMBINED-CANDIDATE-OBSERVATION.json",combined_observation)
+    nd.emit_json(proof/"RESULT.json",{"status":"ACTUAL_COMBINED_CANDIDATE_REFUSED_NO_EMISSION",
+        "schema":"treedb-original-combined-source-ir-candidate-attempt/v1",
+        "actual_original_v11_manifest":nd.record(manifest),"actual_combined_input":nd.record(combined_manifest),
         "actual_author_report":nd.record(report),"actual_requested_operations":len(specs),"compiler":compiler_pin,
+        "actual_current_refusal":nd.record(proof/"ACTUAL-COMBINED-CANDIDATE-REFUSAL.json"),
+        "actual_combined_observation_present":combined_observation is not None,
         "native_reexecution":False,"manifest_author_reexecution":False,"original_source_rejoined":True,
-        "source_startup_execution_authority":False,"runnable_entrypoint":False,"original_runtime_parity":False,"rust_runtime_executed":False,**details})
+        "prior_library_reemission":False,"prior_library_rust_reexecution":False,"prior_graph_reexecution":False,
+        "source_startup_execution_authority":False,"runnable_entrypoint":False,"original_runtime_parity":False,"rust_emitted":False})
 
 if __name__=="__main__":
     import re
     try:main()
-    except (OSError,ValueError,TypeError,KeyError,AttributeError,RuntimeError,subprocess.TimeoutExpired) as exc:
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,RuntimeError,subprocess.TimeoutExpired,zipfile.BadZipFile) as exc:
         if PROOF is not None:
             (PROOF/"STOP.json").write_text(json.dumps({"phase":PHASE,"reason":str(exc),"translation_launched":LAUNCHED},indent=2)+"\n")
         print("STOP: "+str(exc),file=sys.stderr);sys.exit(1)
