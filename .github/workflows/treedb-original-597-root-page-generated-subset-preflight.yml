@@ -1,0 +1,190 @@
+name: Original TreeDB frozen root-page selected source preflight
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-original-597-root-page-generated-subset-preflight.yml'
+      - 'scripts/verify/**'
+      - 'testdata/typed_ir/treedb_page_root_page_native/**'
+      - 'testdata/typed_ir/treedb_page_root_record_native/**'
+      - 'testdata/typed_ir/treedb_root_page_capsule_policy/**'
+      - 'testdata/typed_ir/treedb_page_wire_native/**'
+      - 'testdata/typed_ir/treedb_page_meta_native/**'
+      - 'internal/compiler/**'
+      - 'cli.go'
+      - 'main.go'
+      - 'go.mod'
+      - 'go.sum'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: treedb-original-597-root-page-generated-subset-preflight
+  cancel-in-progress: false
+
+jobs:
+  root-page-preflight:
+    name: Optional / actual original root-page checked subset no-grant census
+    if: ${{ github.head_ref == 'generic/treedb-original-597-root-page-generated-subset' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Authenticate exact current compiler and original source custody inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:internal)" = 'f96ef372b448e56ee43dc5a107bca15db4ee5caf'
+          test "$(git rev-parse HEAD:internal/compiler)" = 'd8b3533b99c7914bb79422b2c13867dd9603d6b4'
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = '5b396a1060da51945351b6712d3bd455cb0518b7'
+          test "$(git rev-parse HEAD:cli.go)" = '11a28ea72f57d1e03a247db323822e2a460efb6b'
+          test "$(git rev-parse HEAD:go.mod)" = '3223af785ef8fd36f09ed8c6fe066122929e8197'
+          test ! -e main.go && test ! -L main.go
+          test ! -e go.sum && test ! -L go.sum
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          printf '%s  %s\n' '02c04efd98f28af77364cbf524fe9bb7904830524b5156fe9b6c50c334ed55ce' scripts/verify/capture-treedb-root-record-native-baseline.py \
+            'ed92e2956483c12f120a25ca758a56f63cd7a8237bf76ec96d8dbddd00e4ed81' scripts/verify/verify-treedb-root-record-native-transcript.py \
+            'ced0cf869eab135422de3389361f179b4f6e7b865a6c668c16fb5361ab5322c1' testdata/typed_ir/treedb_page_root_record_native/readonly/zz_go2rust_root_record_probe.go \
+            '3527d69f7551dfdaaeaaf5866260f96fa275320863612b30c0c7b3aba69fdf54' testdata/typed_ir/treedb_page_root_record_native/cmd/page_root_record_probe/main.go \
+            'f167a9734e08740cfd5e085e31e225bd5e74bdc76aaff1b284163d2fa15dc627' scripts/verify/capture-treedb-original-597-native-writer.py \
+            'd12784020f74f3c936cb538b7259c63a537ef361eff963f376fee49a199b7fa8' scripts/verify/restore-treedb-original-writer-selection.py \
+            '4eae2ee300a6934f482bae59556eaecde313648c089ebd23c6d7131eb882652b' scripts/verify/prepare-treedb-writer-missing-module-cache.py \
+            'b2a01183c04a3a612079f1866de79d98bd7e1f69293c779c08677c54f9b8fb93' scripts/verify/capture-treedb-original-writer-selection.py \
+            '9055b1fe33318a1a13c77983fb6ba42a3d21cd2f327b66350f5c8b19f436b42b' scripts/verify/capture-treedb-page-native-baseline.py \
+            'f63b574638246bd2bf1286e52b453bbb435e3d27ceb6a12f0a44fff9afe535f5' scripts/verify/capture-treedb-page-library-selection.py \
+            '4f14e94e4b396f34e5561dc83630078577770990c27020bdad26a196eb2fd8f1' scripts/verify/restore-treedb-page-retained-preseed.py \
+            '60d491608e5b058bf3bf0a696e7e2c750cbabee0a6aa5b5c4fae7d41dc83fdab' scripts/verify/prepare-treedb-page-module-cache.py \
+            'd387b504be2be0556408f84f3c0798106cd05233cb42c301b19f39edc862599a' scripts/verify/verify-treedb-page-meta-native-transcript.py \
+            '681b068a5f0b1be0c7ccaaaf4474370010a2b338e61cd26cd50815373e4e4a59' internal/compiler/typed_ir_native_linked_init_elf.go \
+            'a61b78f2816a5e7e01554df47ab2a85a79f26cb7d8ef12a9652d581e5ecd88a4' testdata/typed_ir/treedb_page_wire_native/native-init-metadata/main.go \
+            'fd1c92b1e67ce310b1e099110ecbe46565cd8bba24b4509b15b8da20bc212766' scripts/verify/resume-treedb-page-meta-frozen-reader-rust.py \
+            '38773e49eaa781fbf289ce825b23717736a446f7d04e01571a9fe70a97c0d55e' testdata/typed_ir/treedb_page_meta_native/proof/actual-864-emitted-physical-members.json \
+            '86cd66a57d9b659eac05d2205c30d821486b89c87fe92ec58237c9c8d1e667dc' scripts/verify/qualify-treedb-page-meta-frozen-reader.py \
+            'b1fb9fb127dbb2e224e06675b89ee64ef96d3ab2075c6cf3c955ada9d36192e3' scripts/verify/restore-treedb-page-meta-native-baseline.py \
+            '77bb3db42310e66ae007424f5d4bf0cf6fd90ff714d3d9789492070a69328619' scripts/verify/restore-treedb-meta-sha256-cargo-custody.py \
+            '447ee2276165c85b60a66fb79f0cd891a95570c089e30398c28de0634d69f10b' scripts/verify/prepare-treedb-meta-sha256-sources.py \
+            'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
+            '5c29dd5e44b2e467990aee54d5a1661ac40d77f0a5d22eea0647a57a1fd071bf' scripts/verify/verify-typed-ir-manual.py \
+            'fdc382b901f9583cd370e69bb701af59429a6e60fa3f89fe0e05fbb764c6a779' scripts/verify/qualify-treedb-page-frozen-reader.py \
+            'decf9500c4fa1f93044ab256c39f95b4c5cf6484601896cac50b31f80444d5fb' testdata/typed_ir/treedb_page_root_record_native/cmd/page_root_record_probe/manual-resource-open.rs \
+            '0bb81db2c07fed4f330e98e3f928cd464dcf5190fe9e3606e115356ac4ef7202' testdata/typed_ir/treedb_page_root_record_native/cmd/page_root_record_probe/manual-resource-set-verify.rs \
+            'd0983857cbb23cb4d86baf28ff7528fbfec01b23732e7bacbc2df69b378a88ad' testdata/typed_ir/treedb_page_root_record_native/cmd/page_root_record_probe/manual-resource-count.rs \
+            '0815e92e9274c624a744f12cfaf26beeacd718c5b83c544fc17c04fa56d3b28e' testdata/typed_ir/treedb_page_root_record_native/cmd/page_root_record_probe/manual-resource-get.rs \
+            '12df23cf9bd7d7fe9b88868ff6b7cdff85c812147a846b2d1bc7411d9cc37b15' testdata/typed_ir/treedb_page_root_record_native/cmd/page_root_record_probe/manual-resource-close.rs \
+            '4a6fc44b6c1dba1b23bdef545be9d79288439447fbfda8733bca01d916dff15a' scripts/verify/prepare-treedb-root-record-capsule-policy.py \
+            'b9b38c7aa165dc1c6d004e53a1cdd3406189e89189cc04fa5c1c5060a26f55ea' testdata/typed_ir/treedb_page_root_record_native/policy/index.json \
+            '5c64956a7a4493468730fc0d7ae0e3f269006d76a2323a1e7ec2b346194edd49' testdata/typed_ir/treedb_page_root_record_native/policy/observer-scope.json \
+            '19550d4648a5619a08453d6f2f67cbfadfcd861b1362fcd347410c3ba3c14dbc' testdata/typed_ir/treedb_page_root_record_native/policy/part-01.json.chunk \
+            'db41949e7a7a2d8d726ee1be463699308ab333078859cbbc7353161209202be7' testdata/typed_ir/treedb_page_root_record_native/policy/part-02.json.chunk \
+            'f63495b08de05b66b9e640d400da98bd20cbb3440f3da7707983e14cd29f4c1d' testdata/typed_ir/treedb_page_root_record_native/policy/part-03.json.chunk \
+            '78f2e63d72243bfaed3f52cce5b4a36259d73bb674129cc1d4e717271a0be2f5' testdata/typed_ir/treedb_page_root_record_native/policy/part-04.json.chunk \
+            'a74f63ae4c8873978a02cf1a420670a90544616dbaf34a0e93061b2061e71412' testdata/typed_ir/treedb_page_root_record_native/policy/part-05.json.chunk \
+            '0c263034fe6b5ca975f7db935c3ba14fb4942f7b24440ac1a40ad6eb993544e1' testdata/typed_ir/treedb_page_root_record_native/policy/part-06.json.chunk \
+            '753397a9fa9d3d84b77755378bda11e02fa51192146f6d71469a9fd4f562ccfa' testdata/typed_ir/treedb_page_root_record_native/policy/part-07.json.chunk \
+            'bc91f717a421561ef7f8042a9f27df878853b4095af5afbf5302403983dc3597' testdata/typed_ir/treedb_page_root_record_native/policy/part-08.json.chunk \
+            'bca197edb477b8d7c84ce88f058d729f1c7b224658b53f3e6b8d4e0f11fa6edf' testdata/typed_ir/treedb_page_root_record_native/policy/part-09.json.chunk \
+            'e41de8e89065f2b673ceea731888f6a7091d73d78bd1e96d3ab7148996669a86' testdata/typed_ir/treedb_page_root_record_native/policy/part-10.json.chunk \
+            'e41de8e89065f2b673ceea731888f6a7091d73d78bd1e96d3ab7148996669a86' testdata/typed_ir/treedb_page_root_record_native/policy/part-11.json.chunk \
+            '302cac5820d3291b861c1914c3f039eedb67a0efc09c237515d51455d1eefac3' testdata/typed_ir/treedb_page_root_record_native/policy/part-12.json.chunk \
+            '9d559dace5c1dfecca8482420c8752ae46c5fc01c885043925ba264eb8879e15' testdata/typed_ir/treedb_page_root_record_native/policy/part-13.json.chunk \
+            '19394906f7b068edc9353dae5173e536969157120212a497792658be324b3294' testdata/typed_ir/treedb_page_root_record_native/policy/part-14.json.chunk \
+            'ccf218063e1c5830b5ff8659f578f8ab911c4019e831a987203f47610a5d290f' testdata/typed_ir/treedb_page_root_record_native/policy/part-15.json.chunk \
+            '93010f77d64e737dc07c3863e9f2cadb8f351f53efeff50ccb9ca3e8901209b0' scripts/verify/restore-treedb-root-record-rust-source-custody.py \
+            'aca01721c7bb4ef918ec8dabd8adb69bf41f31a5047936ddd5b5d380523d4bde' scripts/verify/qualify-treedb-root-record-frozen-reader.py \
+            '9b328b79924e416b24e5992b6a3c56fe348d539e1e91f041a21bcb2bf026f318' scripts/verify/verify-treedb-root-record-emitted-physical.py \
+            '86e6a67f457b422ce0a5a89d2baa95e434c3b1ddf66a30d19089905d12e8ba6f' testdata/typed_ir/treedb_page_meta_native/cmd/page_meta_probe/page-local-adapters.json \
+            '97826f7df139e465b5e4eef57d77125a03f02fe19e05ffa39e7a0343175d043d' testdata/typed_ir/treedb_page_wire_native/cmd/page_wire_probe/page_decode_header.rs \
+            '475af27c635b747b6b04a8558ba8e37b1848cefaefebac5f8779ade9eeb96706' testdata/typed_ir/treedb_page_wire_native/cmd/page_wire_probe/page_target_endian.rs \
+            '7866691d972f8cdb03739faa04a1ac8abbe36a1f140fae8feaa38ba4d9e9dfff' scripts/verify/capture-treedb-root-page-native-baseline.py \
+            'aaa9ab72d4b14f83f11d3383077cc2725914a2bdbb0fbf3f1beba6e37865a738' scripts/verify/verify-treedb-root-page-native-transcript.py \
+            '7c1c334b3b639b5fe10fcb335d4d4600f7b43ed3329e28deaf48182a6df52b5b' testdata/typed_ir/treedb_page_root_page_native/readonly/zz_go2rust_root_page_probe.go \
+            'ac00d3a723d522147ce623975431aef33d9f915709d219c6548c96a3d0cc85f2' testdata/typed_ir/treedb_page_root_page_native/cmd/page_root_page_probe/main.go \
+            '475af27c635b747b6b04a8558ba8e37b1848cefaefebac5f8779ade9eeb96706' testdata/typed_ir/treedb_page_root_page_native/cmd/page_root_page_probe/node_target_endian.rs \
+            'cb04af749283be5844d87bb8b74f6160773672bfe401e5c51c48bd80cef4bc23' testdata/typed_ir/treedb_root_page_capsule_policy/part-01.json.chunk \
+            '410d74db679702354b1669919655d9a6ffe12cbd8803d8bcc104a488f0e8e06e' testdata/typed_ir/treedb_root_page_capsule_policy/part-02.json.chunk \
+            'ecd1a0ec4e78f4f8f3a9cb7798c888c91a70cb028ecb2cbe3e45053b03b8c211' testdata/typed_ir/treedb_root_page_capsule_policy/part-03.json.chunk \
+            '07e94f6e620ac10723f71b3cd6390ef1d74c2feb130a11780ae2f33045305105' testdata/typed_ir/treedb_root_page_capsule_policy/part-04.json.chunk \
+            'ec02eb7bdcee7d1aaa241c2079dd5deb74c177a7f0697918d2c370d429a2a99a' testdata/typed_ir/treedb_root_page_capsule_policy/part-05.json.chunk \
+            '2fe51cee73b98181999e8ffd1f355f0a123103db1ca829efcdd9954e0749f560' testdata/typed_ir/treedb_root_page_capsule_policy/part-06.json.chunk \
+            'b9c13a542d38d07b8d2bf7d507bbf1a2cf66b7cb26ce5c49b1f7d07cfb8a5d96' testdata/typed_ir/treedb_root_page_capsule_policy/node-row.json \
+            '8094373efc0c2e6e2ecf16f59e61890976b4c270a5f359e16dc090f6a507213a' testdata/typed_ir/treedb_root_page_capsule_policy/index.json \
+            'afb0677d57c2594dbebd2f4c773df5a6e807d79ec0059e7fd4a77884f2fa6d72' scripts/verify/prepare-treedb-root-page-capsule-policy.py \
+            '40c19264f61955bf777e6ffe33dce255721177904f790d8feb00aece51083d97' scripts/verify/restore-treedb-root-page-rust-source-custody.py \
+            'ec2434135eaed44f037d9d82df8c9007f7f9a72dcc31b76c4055b41ce3530912' testdata/typed_ir/treedb_page_root_page_native/cmd/page_root_page_probe/page-local-adapters.json \
+            '530a57619e3ec931d7a4df4f1b9c6ae64796bc4e9ebe1876d45eecae38f91490' scripts/verify/qualify-treedb-root-page-generated-subset-preflight.py \
+            'cc88bb4a169b53033b3581f494614c9bc5e80c9c5b12f05b009a358e9d4f4a81' testdata/typed_ir/treedb_root_page_capsule_policy/node-physical-source-evidence.json | sha256sum --check --strict
+      - name: Restore only exact previously retained source and original native evidence
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          fetch_exact() {
+            local id="$1" size="$2" digest="$3" file="$4"
+            test ! -e "$file"
+            test ! -e "$file.partial"
+            curl --fail --silent --show-error --proto '=https' --proto-redir '=https' \
+              --noproxy '*' --location --max-redirs 1 --retry 0 --max-time 240 --max-filesize "$size" \
+              --header "Authorization: Bearer $GH_TOKEN" \
+              --header 'Accept: application/vnd.github+json' \
+              --header 'X-GitHub-Api-Version: 2022-11-28' \
+              --output "$file.partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$id/zip"
+            test "$(wc -c < "$file.partial")" = "$size"
+            printf '%s  %s\n' "$digest" "$file.partial" | sha256sum --check --strict
+            mv -- "$file.partial" "$file"
+          }
+          fetch_exact 17796978066 59461154 'e8b428cf32ee60122f8788e3a48c1d62cbab310b435e9750961a144f4c544134' "$tmp/retained-root-record-native-proof.zip"
+          fetch_exact 17804232880 43402166 'c6bc026b935e0c200bb76cc42edae5ec61b6e943b0526460357d0ef234eeed48' "$tmp/retained-root-page-native-proof.zip"
+          fetch_exact 17789030735 145068479 'ade0ef622e2746470bc417706f65ed79051207891e533f4a724b21c0e32c0a02' "$tmp/retained-treedb-writer-source-success.zip"
+          fetch_exact 17787352416 329166554 'bfc92bcf04f90637639aca717d5bbc1121219644cffecc9dd60e767fb283ffdb' "$tmp/retained-treedb-original-writer-source-stop.zip"
+          fetch_exact 17777774358 89017249 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$tmp/retained-treedb-page-native-input.zip"
+          fetch_exact 17799517907 6620256 '897b77dd3e7b69ee9b431f3c15a9416fc25b89eed89f20dc448f353f22a9bba4' "$tmp/retained-root-record-selected-candidates.zip"
+      - name: Observe actual checked original root-page scope with no observer grant and no output
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          out="$tmp/treedb-root-page-generated-subset-preflight"
+          python3 -IB scripts/verify/qualify-treedb-root-page-generated-subset-preflight.py \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" \
+            --native-artifact "$tmp/retained-root-record-native-proof.zip" \
+            --root-page-artifact "$tmp/retained-root-page-native-proof.zip" \
+            --latest-artifact "$tmp/retained-treedb-writer-source-success.zip" \
+            --eight-artifact "$tmp/retained-treedb-original-writer-source-stop.zip" \
+            --preseed-artifact "$tmp/retained-treedb-page-native-input.zip" \
+            --candidate-artifact "$tmp/retained-root-record-selected-candidates.zip" \
+            --evidence "$out"
+          test -f "$out/RESULT.json"
+          test ! -e "$out/STOP.json"
+          test ! -e "$out/no-observer-output"
+      - name: Retain original raw no-grant current compiler evidence regardless of result
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: treedb-root-page-generated-subset-preflight
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/treedb-root-page-generated-subset-preflight/*.json
+            ${{ runner.temp }}/treedb-root-page-generated-subset-preflight/*.stdout
+            ${{ runner.temp }}/treedb-root-page-generated-subset-preflight/*.stderr
+            ${{ runner.temp }}/treedb-root-page-generated-subset-preflight/go2rust
+      - name: Retain the exact same already approved frozen input archives
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: treedb-root-page-retained-source-inputs
+          retention-days: 14
+          if-no-files-found: warn
+          compression-level: 0
+          path: |
+            ${{ runner.temp }}/retained-root-record-native-proof.zip
+            ${{ runner.temp }}/retained-root-page-native-proof.zip
+            ${{ runner.temp }}/retained-treedb-writer-source-success.zip
+            ${{ runner.temp }}/retained-treedb-original-writer-source-stop.zip
+            ${{ runner.temp }}/retained-treedb-page-native-input.zip
+            ${{ runner.temp }}/retained-root-record-selected-candidates.zip

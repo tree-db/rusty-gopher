@@ -17,6 +17,7 @@ type typedIRManualInitRow struct {
     init *types.Initializer
     ordinal,begin,end,manualID int // ordered half-open instruction interval
     places []IRPlaceID // exact original destination Places, including blank 0
+    omitted *typedIRSelectedPrivateInitializerReceipt // explicit source only, no instruction or Place
 }
 type typedIRManualInitOwner struct {
     function *IRFunction
@@ -99,6 +100,22 @@ func(l *irASTLower) recordManualInitRow(owner *typedIRManualInitOwner,init *type
     })
 }
 
+// Keep source ordinals complete, even when the explicit generated subset
+// excludes one private unobserved closure-record source row. An omitted
+// row has no fake symbol, Place, call, Store or emitted byte.
+func(l *irASTLower) recordOmittedManualInitRow(owner *typedIRManualInitOwner,init *types.Initializer,
+    ordinal int,receipt *typedIRSelectedPrivateInitializerReceipt){
+    if owner==nil{return}
+    part:=l.program.privateInitializerPartition
+    if part==nil||receipt==nil||part.byInitializer[init]!=receipt||
+        !part.omitsInitializer(l.p,init,ordinal)||ordinal!=len(owner.rows){
+        l.bad(init.Rhs,"different actual selected private initializer source row")
+    }
+    boundary:=l.manualInitBoundary(init,owner)
+    owner.rows=append(owner.rows,typedIRManualInitRow{init:init,ordinal:ordinal,
+        begin:boundary,end:boundary,omitted:receipt})
+}
+
 type typedIRManualInitializerLHSReceipt struct {
     Name string `json:"name"`
     Span IRSpan `json:"span"`
@@ -110,6 +127,7 @@ type typedIRManualInitializerRowReceipt struct {
     Span IRSpan `json:"span"`
     LHS []typedIRManualInitializerLHSReceipt `json:"lhs"`
     Role string `json:"role"`
+    OmittedID string `json:"omitted_id,omitempty"`
     Begin int `json:"begin"`
     End int `json:"end"`
     ManualID int `json:"manual_id"`
@@ -345,6 +363,10 @@ func verifyTypedIRManualInitializers(p *IRProgram)(*typedIRManualInitProof,error
         return nil,nil
     }
     if len(p.manualInitializers)!=n||len(p.manualInitializerOwners)==0{return nil,fmt.Errorf("incomplete actual manual initializer census")}
+    if p.privateInitializerPartition!=nil{
+        if p.selectedSubsetUse==nil{return nil,fmt.Errorf("missing final selected private initializer observer proof")}
+        if err:=p.selectedSubsetUse.revalidate();err!=nil{return nil,err}
+    }
     result:=&typedIRManualInitProof{sites:make(map[int]typedIRManualInitCheckedSite)}
     startup,err:=typedIRManualInitStartup(p);if err!=nil{return nil,err}
     result.startup=startup
@@ -368,7 +390,10 @@ func verifyTypedIRManualInitializers(p *IRProgram)(*typedIRManualInitProof,error
         g:=owner.bindings.Graph
         inst:=g.Instance(f.Instance)
         block:=f.Blocks[1]
-        last:=pkg.InitOrder[len(pkg.InitOrder)-1]
+        var last *types.Initializer
+        for j:=len(owner.rows)-1;j>=0;j--{
+            if owner.rows[j].omitted==nil{last=pkg.InitOrder[j];break}
+        }
         if last==nil||last.Rhs==nil||block.Term.Kind!=IRReturn||block.Term.UseResultSlots||
             len(block.Term.Inputs)!=0||len(block.Term.Targets)!=0||block.Term.Span!=p.SpanNode(last.Rhs){
             return nil,fmt.Errorf("different actual single initializer return")
@@ -383,7 +408,7 @@ func verifyTypedIRManualInitializers(p *IRProgram)(*typedIRManualInitProof,error
             init:=pkg.InitOrder[ordinal]
             if init==nil||init.Rhs==nil||row.init!=init||init!=pkg.Source.Info.InitOrder[ordinal]||
                 row.ordinal!=ordinal||row.begin!=pos||row.end<row.begin||row.end>len(block.Instrs)||
-                len(init.Lhs)==0||len(row.places)!=len(init.Lhs){return nil,fmt.Errorf("different actual ordered initializer row")}
+                len(init.Lhs)==0{return nil,fmt.Errorf("different actual ordered initializer row")}
             span:=p.SpanNode(init.Rhs)
             if !typedIRManualInitSpan(p,span,pkgID){return nil,fmt.Errorf("missing actual initializer RHS span")}
             d,err:=g.checkedManualInitializer(inst,init,ordinal);if err!=nil{return nil,err}
@@ -391,6 +416,28 @@ func verifyTypedIRManualInitializers(p *IRProgram)(*typedIRManualInitProof,error
             if row.manualID!=wantID{return nil,fmt.Errorf("different actual selected initializer row role")}
             rowReceipt:=typedIRManualInitializerRowReceipt{Ordinal:ordinal,GoFile:p.Files[span.File].Path,Span:span,
                 Role:"generated",Begin:row.begin,End:row.end,ManualID:wantID}
+            part:=p.privateInitializerPartition
+            omitted:=part!=nil&&part.omitsInitializer(pkg.Source,init,ordinal)
+            if omitted{
+                r:=part.byInitializer[init]
+                if r==nil||row.omitted!=r||p.selectedSubsetUse==nil||
+                    !p.selectedSubsetUse.omitsInitializer(pkg.Source,init,ordinal)||
+                    len(init.Lhs)!=1||init.Lhs[0]!=r.variable||!p.selectedSubsetUse.omitsVar(pkg.Source,r.variable)||
+                    wantID!=0||row.begin!=row.end||len(row.places)!=0||p.symbolIDs[r.variable]!=0{
+                    return nil,fmt.Errorf("different actual source-only private initializer row or observer proof")
+                }
+                varSpan:=p.objectSpan(r.variable)
+                if !typedIRManualInitSpan(p,varSpan,pkgID){return nil,fmt.Errorf("missing actual omitted initializer LHS span")}
+                rowReceipt.Role="source_only_private_initializer"
+                rowReceipt.OmittedID=r.id
+                rowReceipt.LHS=append(rowReceipt.LHS,typedIRManualInitializerLHSReceipt{r.variable.Name(),varSpan,0})
+                ownerReceipt.Rows=append(ownerReceipt.Rows,rowReceipt)
+                // No generated instructions or storage; preserve this
+                // original source ordinal at the same physical boundary.
+                pos=row.end
+                continue
+            }
+            if row.omitted!=nil||len(row.places)!=len(init.Lhs){return nil,fmt.Errorf("different actual represented initializer row destinations")}
             var stores []IRPlaceID
             for j,v:=range init.Lhs{
                 symbol,err:=typedIRManualInitDestination(p,f,v,row.places[j],span);if err!=nil{return nil,err}

@@ -46,6 +46,7 @@ type preparedTypedIRDependencyCapsules struct {
     projection *typedIRFixedInitProjection
     sites map[typedIRDependencyCapsuleSiteKey]*typedIRDependencyCapsuleExpectedSite
     emitted map[typedIRDependencyCapsuleSiteKey]typedIRDependencyCapsuleEmittedSite
+    carrierPhysical *typedIRManualResourceCarrierPhysicalState
     startup []typedIRDependencyCapsuleEmittedAction
     started,finished bool
     sidecarSHA string
@@ -199,7 +200,9 @@ func(p *IRProgram) prepareDependencyCapsuleOperations(b *typedIRInstanceBindings
         fmtOwner,err:=selected("fmt");if err!=nil{return err}
         errorOwner,err:=selected("errors");if err!=nil{return err}
         shaOwner,err:=selected("crypto/sha256");if err!=nil{return err}
-        if in.plan.selectedValueErrorIs(){r.values,err=prepareTypedIRSelectedCapsuleValueOperations(q.stock,g,r.textErrors,bytesOwner,fmtOwner,errorOwner,shaOwner)
+        if in.plan.selectedValuePlainErrorf(){
+            r.values,err=prepareTypedIRSelectedCapsuleValueOperationsWithPlainErrorf(q.stock,g,r.textErrors,bytesOwner,fmtOwner,errorOwner,shaOwner,in.plan.selectedValueErrorIs())
+        }else if in.plan.selectedValueErrorIs(){r.values,err=prepareTypedIRSelectedCapsuleValueOperations(q.stock,g,r.textErrors,bytesOwner,fmtOwner,errorOwner,shaOwner)
         }else{r.values,err=prepareTypedIRSelectedCapsuleValueOperationsNewOnly(q.stock,g,r.textErrors,bytesOwner,fmtOwner,errorOwner,shaOwner)}
         if err!=nil{return err}
         if r.values==nil{return fmt.Errorf("missing actual selected value-operation receipt")}
@@ -240,7 +243,9 @@ func(r *preparedTypedIRDependencyCapsules) verifyOperations()error{
     if err:=r.endian.revalidate(r.planner.stock);err!=nil{return err}
     if (r.values!=nil)!=r.input.plan.selectedValueScope(){return fmt.Errorf("different actual selected value-operation scope")}
     if r.values!=nil{
-        if r.values.constructors!=r.textErrors{return fmt.Errorf("different actual selected original error constructor receipt")}
+        if r.values.constructors!=r.textErrors||r.values.allowPlainErrorf!=r.input.plan.selectedValuePlainErrorf(){
+            return fmt.Errorf("different actual selected original error constructor receipt or explicit plain Errorf scope")
+        }
         if err:=r.values.revalidate(r.planner.stock);err!=nil{return err}
     }
     if r.resource!=r.program.manualResourcePlan{return fmt.Errorf("different actual explicit resource operation source")}

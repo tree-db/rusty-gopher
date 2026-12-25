@@ -195,8 +195,18 @@ func(l *irASTLower) body(origin ast.Node,body *ast.BlockStmt){
 func(l *irASTLower) packageInitializer(){
     order:=l.p.Info.InitOrder
     manualOwner:=l.beginManualInitOwner()
+    var lastRepresented *types.Initializer
     for ordinal,init:=range order{
         if init==nil||init.Rhs==nil||len(init.Lhs)==0{l.bad(nil,"invalid checked package initializer")}
+        if part:=l.program.privateInitializerPartition;part!=nil&&part.omitsInitializer(l.p,init,ordinal){
+            // This actual source candidate has no generated storage or
+            // initializer operations; preserve the original ordinal and
+            // empty interval in a mixed manual owner. Final no-observer
+            // and native source/effect proof is mandatory.
+            l.recordOmittedManualInitRow(manualOwner,init,ordinal,part.byInitializer[init])
+            continue
+        }
+        lastRepresented=init
         begin:=l.manualInitBoundary(init,manualOwner)
         targets:=make([]types.Type,len(init.Lhs));places:=make([]IRPlaceID,len(init.Lhs))
         for i,v:=range init.Lhs{
@@ -210,7 +220,8 @@ func(l *irASTLower) packageInitializer(){
         for i,p:=range places{l.store(init.Rhs,p,values[i])}
         l.recordManualInitRow(manualOwner,init,ordinal,begin,manualID,places)
     }
-    l.term(order[len(order)-1].Rhs,IRTerminator{Kind:IRReturn})
+    if lastRepresented==nil{l.bad(nil,"selected original initializer owner has no represented row")}
+    l.term(lastRepresented.Rhs,IRTerminator{Kind:IRReturn})
 }
 
 func(l *irASTLower) span(n ast.Node)IRSpan{
@@ -239,6 +250,13 @@ func(l *irASTLower) typeID(t types.Type,n ast.Node)IRTypeID{
 }
 func(l *irASTLower) symbol(o types.Object,n ast.Node)IRSymbolID{
     if o==nil{l.bad(n,"missing checked object")}
+    if v,ok:=o.(*types.Var);ok&&l.program.privateInitializerPartition!=nil{
+        part:=l.program.privateInitializerPartition
+        if r:=part.byVar[v];r!=nil{
+            if !part.omitsVar(r.pkg,v){l.bad(n,"changed actual selected source-only private initializer")}
+            l.bad(n,"selected source-only private initializer storage is reached: "+r.id)
+        }
+    }
     var id IRSymbolID
     if l.binding!=nil{
         var err error

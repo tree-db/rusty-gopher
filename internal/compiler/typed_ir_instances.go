@@ -76,6 +76,11 @@ func buildTypedIRInstanceGraphWithSourcePolicies(order []*Package,roots []typedI
 		plan:=sourceProgram.selectedSourceDispositions
 		if plan==nil||sourceProgram.manualPlan!=manual||!plan.matchesCompiler(sourceProgram.Compiler){return nil,fmt.Errorf("instance graph: different actual selected source disposition")}
 		if err:=plan.revalidate();err!=nil{return nil,err}
+		if partition:=sourceProgram.privateInitializerPartition;partition!=nil{
+			if sourceProgram.localSourceDisposition==nil||partition.disposition!=sourceProgram.localSourceDisposition||
+				!partition.matchesCompiler(sourceProgram.Compiler){return nil,fmt.Errorf("instance graph: different actual private initializer partition")}
+			if err:=partition.revalidate();err!=nil{return nil,err}
+		}
 	}
 	if manual!=nil&&(manual.program==nil||manual.program.manualPlan!=manual){
 		return nil,fmt.Errorf("instance graph: different actual manual source plan")
@@ -247,14 +252,23 @@ func(q *typedIRInstanceGraph) expand()error {
 		if x.InitOwner {
 			for order,init:=range x.Package.Info.InitOrder {
 				if init==nil || init.Rhs==nil {return fmt.Errorf("instance graph: absent initializer RHS")}
+				omitted:=q.selectedSourceProgram!=nil&&q.selectedSourceProgram.privateInitializerPartition!=nil&&
+					q.selectedSourceProgram.privateInitializerPartition.omitsInitializer(x.Package,init,order)
 				if q.manualPlan!=nil {
 					owned,err:=q.checkedManualInitializer(x,init,order)
 					if err!=nil{return err}
 					// Only the explicit replacement owns this actual RHS.
 					// The original checked package InitOrder, all other
 					// initializer expressions and init bodies remain intact.
-					if owned!=nil{continue}
+					if owned!=nil{
+						if omitted{return fmt.Errorf("instance graph: conflicting manual initializer and source-only private initializer ownership")}
+						continue
+					}
 				}
+				// Keep the original initializer pointer and ordinal; only
+				// an exact source-partition candidate does not root
+				// its dormant closure. Final actual graph proof is required.
+				if omitted{continue}
 				if err:=q.scan(x,init.Rhs,0);err!=nil {return err}
 			}
 		} else if x.Decl!=nil && x.Decl.Body!=nil {

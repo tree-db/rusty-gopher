@@ -72,6 +72,7 @@ type typedIRSelectedSourceDispositionReceipt struct {
 	SelectedGoFiles []typedIRSelectedGoSourceReceipt `json:"selected_go_files"`
 	Packages []typedIRSelectedSourceDispositionPackageSpec `json:"packages"`
 	TextflagHeader *typedIRSelectedAssemblyFile `json:"textflag_header,omitempty"`
+	CapsuleTexts []typedIRSelectedCapsuleAssemblyText `json:"capsule_texts,omitempty"`
 }
 
 // The actual canonical checked declaration and source pointers are not
@@ -89,6 +90,7 @@ type typedIRSelectedSourcePhysical struct {
 	goBytes map[string][]byte
 	assemblyBytes map[string][]byte
 	headerBytes []byte
+	capsuleTexts map[string]typedIRSelectedCapsuleAssemblyText
 	receipt typedIRSelectedSourceDispositionReceipt
 }
 type typedIRSelectedSourceChecked struct {
@@ -99,7 +101,9 @@ type typedIRSelectedSourceChecked struct {
 	bodyless map[*types.Func]*typedIRSelectedBodylessReceipt
 }
 type typedIRSelectedSourceDispositions struct {
-	selection *typedIRDependencyCapsuleSelection // exact ordinary driver metadata only
+	selection *typedIRDependencyCapsuleSelection // exact selected driver metadata only
+	capsule *typedIRDependencyCapsulePlan // explicit v4 nested policy only, nil in ordinary mode
+	localDisposition *typedIRDependencyCapsuleLocalDisposition // same canonical bound v4 local owner
 	root,selector,manifestPath,manifestRel,manifestSHA,sourceSHA string
 	manifestRaw []byte
 	spec typedIRSelectedSourceDispositionsSpec
@@ -319,6 +323,7 @@ func(d *typedIRSelectedSourceDispositions) collectPhysical()(*typedIRSelectedSou
 	if d==nil||d.selection==nil{return nil,fmt.Errorf("missing selected source disposition metadata")}
 	if err:=d.selection.revalidate();err!=nil{return nil,err}
 	p:=&typedIRSelectedSourcePhysical{goBytes:map[string][]byte{},assemblyBytes:map[string][]byte{}}
+	if d.capsule!=nil{p.capsuleTexts=map[string]typedIRSelectedCapsuleAssemblyText{}}
 	p.receipt=typedIRSelectedSourceDispositionReceipt{
 		Schema:typedIRSelectedSourceDispositionsReceiptSchema,ManifestPath:d.manifestRel,ManifestSHA256:d.manifestSHA,
 		GoVersion:d.selection.environment.GOVERSION,GoOS:d.selection.environment.GOOS,GoArch:d.selection.environment.GOARCH,
@@ -332,6 +337,14 @@ func(d *typedIRSelectedSourceDispositions) collectPhysical()(*typedIRSelectedSou
 	for i:=range d.selection.rows{
 		row:=&d.selection.rows[i]
 		if row.Standard{continue}
+		if d.capsule!=nil{
+			// The actual separate canonical capsule owns the other
+			// selected/nonlocal/source-only source rows. This proof
+			// covers every selected Go/assembly file in precisely
+			// the explicitly generated subset owners, not all
+			// foreign code in the native dependency graph.
+			if !typedIRDependencyCapsuleLocal(row)||d.localDisposition.roles[row.ImportPath]!=typedIRDependencyCapsuleGeneratedSubset{continue}
+		}
 		if !typedIRDependencyCapsuleLocal(row){return nil,fmt.Errorf("selected source disposition requires ordinary main-module source: %s",row.ImportPath)}
 		localCount++
 		dir,err:=filepath.EvalSymlinks(row.Dir)
@@ -384,7 +397,25 @@ func(d *typedIRSelectedSourceDispositions) collectPhysical()(*typedIRSelectedSou
 			path,err:=typedIRSelectedSourcePath(d.root,file.File);if err!=nil{return nil,err}
 			raw,err:=typedIRSelectedSourceRead(path,64<<20);if err!=nil{return nil,err}
 			if len(raw)!=file.Bytes||typedIRManualDigest(raw)!=file.SHA256{return nil,fmt.Errorf("changed selected assembly source bytes: %s",file.File)}
-			symbols,header,err:=typedIRSelectedSourceAssembly(raw);if err!=nil{return nil,fmt.Errorf("%s: %w",file.File,err)}
+			var symbols []string
+			var header bool
+			if d.capsule==nil{
+				symbols,header,err=typedIRSelectedSourceAssembly(raw)
+			}else{
+				var texts []typedIRSelectedCapsuleAssemblyText
+				texts,header,err=typedIRSelectedCapsuleAssembly(raw)
+				if err==nil{
+					for _,body:=range texts{
+						body.GoPackage,body.AssemblyFile=row.ImportPath,file.File
+						key:=typedIRSelectedCapsuleAsmKey(row.ImportPath,body.Symbol)
+						if _,exists:=p.capsuleTexts[key];exists{return nil,fmt.Errorf("duplicate actual capsule assembly TEXT source")}
+						p.capsuleTexts[key]=body
+						p.receipt.CapsuleTexts=append(p.receipt.CapsuleTexts,body)
+						symbols=append(symbols,body.Symbol)
+					}
+				}
+			}
+			if err!=nil{return nil,fmt.Errorf("%s: %w",file.File,err)}
 			for _,symbol:=range symbols{
 				if asmSymbols[symbol]{return nil,fmt.Errorf("duplicate selected assembly TEXT symbol across files")}
 				asmSymbols[symbol]=true
@@ -418,6 +449,15 @@ func(d *typedIRSelectedSourceDispositions) collectPhysical()(*typedIRSelectedSou
 		a,b:=p.receipt.SelectedGoFiles[i],p.receipt.SelectedGoFiles[j]
 		if a.GoPackage!=b.GoPackage{return a.GoPackage<b.GoPackage};return a.File<b.File
 	})
+	if d.capsule!=nil{
+		if len(p.capsuleTexts)==0||len(p.capsuleTexts)!=len(p.receipt.CapsuleTexts){return nil,fmt.Errorf("different complete selected capsule TEXT source census")}
+		sort.Slice(p.receipt.CapsuleTexts,func(i,j int)bool{
+			a,b:=p.receipt.CapsuleTexts[i],p.receipt.CapsuleTexts[j]
+			if a.GoPackage!=b.GoPackage{return a.GoPackage<b.GoPackage}
+			if a.AssemblyFile!=b.AssemblyFile{return a.AssemblyFile<b.AssemblyFile}
+			return a.Symbol<b.Symbol
+		})
+	}
 	return p,nil
 }
 
@@ -461,10 +501,19 @@ func(d *typedIRSelectedSourceDispositions) checkPhysical()error{
 		!typedIRManualCanonicalDigest(d.manifestSHA)||!typedIRManualCanonicalDigest(d.sourceSHA){
 		return fmt.Errorf("missing exact selected source disposition")
 	}
-	raw,err:=typedIRSelectedSourceRead(d.manifestPath,4<<20)
+	limit:=int64(4<<20)
+	if d.capsule!=nil{
+		// The one actual outer capsule manifest may include the
+		// complete selected dependency source inventory. Its
+		// already captured exact length is the bounded read size.
+		limit=int64(len(d.manifestRaw))
+	}
+	raw,err:=typedIRSelectedSourceRead(d.manifestPath,limit)
 	if err!=nil{return err}
 	if !bytes.Equal(raw,d.manifestRaw)||typedIRManualDigest(raw)!=d.manifestSHA{return fmt.Errorf("selected source dispositions manifest changed")}
-	spec,err:=typedIRReadSelectedSourceDispositions(raw)
+	var spec typedIRSelectedSourceDispositionsSpec
+	if d.capsule==nil{spec,err=typedIRReadSelectedSourceDispositions(raw)
+	}else{spec,err=d.capsuleSpec()}
 	if err!=nil{return err}
 	if !reflect.DeepEqual(spec,d.spec){return fmt.Errorf("selected source disposition roster changed")}
 	now,err:=d.collectPhysical();if err!=nil{return err}
@@ -476,9 +525,17 @@ func(d *typedIRSelectedSourceDispositions) checkPhysical()error{
 // Capture only actual canonical checked source. Never parse an alternate
 // local source owner or use the selected export package as its identity.
 func(d *typedIRSelectedSourceDispositions) capture(l *typedIRLoader)(*typedIRSelectedSourceChecked,error){
-	if l==nil||l.c==nil||l.c.fs==nil||l.c.root!=d.root||l.externalSource!=nil||
-		l.capsulePlan!=nil||l.capsuleSelection!=nil||len(l.logical)!=0{
-		return nil,fmt.Errorf("different ordinary selected source disposition checker")
+	if l==nil||l.c==nil||l.c.fs==nil||l.c.root!=d.root||l.externalSource!=nil||len(l.logical)!=0{
+		return nil,fmt.Errorf("different selected source disposition checker")
+	}
+	if d.capsule==nil{
+		if l.capsulePlan!=nil||l.capsuleSelection!=nil||d.localDisposition!=nil{
+			return nil,fmt.Errorf("different ordinary selected source disposition checker")
+		}
+	}else if d.localDisposition==nil||d.capsule.localDisposition!=d.localDisposition||
+		d.localDisposition.loader!=l||d.localDisposition.compiler!=l.c||l.capsulePlan!=d.capsule||
+		l.capsuleSelection!=d.selection{
+		return nil,fmt.Errorf("different actual bound capsule selected source disposition checker")
 	}
 	out:=&typedIRSelectedSourceChecked{packages:map[string]*Package{},infos:map[string]*types.Info{},
 		types:map[string]*types.Package{},files:map[string]*ast.File{},bodyless:map[*types.Func]*typedIRSelectedBodylessReceipt{}}
@@ -491,6 +548,7 @@ func(d *typedIRSelectedSourceDispositions) capture(l *typedIRLoader)(*typedIRSel
 	for i:=range d.selection.rows{
 		row:=&d.selection.rows[i]
 		if !typedIRDependencyCapsuleLocal(row){continue}
+		if d.capsule!=nil&&d.localDisposition.roles[row.ImportPath]!=typedIRDependencyCapsuleGeneratedSubset{continue}
 		pkg:=l.c.pkgs[row.ImportPath]
 		if pkg==nil||pkg.State!=2||pkg.Info==nil||pkg.Type==nil||!pkg.Type.Complete()||
 			pkg.Type.Path()!=row.ImportPath||pkg.Type.Name()!=row.Name||seenTypes[pkg.Type]||
@@ -565,6 +623,13 @@ func(d *typedIRSelectedSourceDispositions) capture(l *typedIRLoader)(*typedIRSel
 					!typedIRSelectedSourceRegion(raw,want.DirectiveStart,want.DirectiveEnd,want.DirectiveSHA256){
 					return nil,fmt.Errorf("different actual noescape attachment to selected declaration: %s",id)
 				}
+				if d.capsule!=nil{
+					text,ok:=d.physical.capsuleTexts[typedIRSelectedCapsuleAsmKey(row.ImportPath,want.AsmSymbol)]
+					if !ok||text.GoPackage!=row.ImportPath||text.Symbol!=want.AsmSymbol||
+						!typedIRSelectedCapsuleAssemblySignature(text,sig){
+						return nil,fmt.Errorf("different actual selected capsule assembly frame source declaration: %s",id)
+					}
+				}
 				usedDirectives[directive]=true
 				out.bodyless[origin]=&typedIRSelectedBodylessReceipt{pkg:pkg,decl:fn,origin:origin,file:file,
 					id:id,goFile:rel,goSHA256:want.GoSHA256,declarationSHA256:want.DeclarationSHA256,
@@ -584,7 +649,16 @@ func(d *typedIRSelectedSourceDispositions) capture(l *typedIRLoader)(*typedIRSel
 			}
 		}
 	}
-	if len(out.packages)!=len(l.c.pkgs)||len(out.files)!=len(d.physical.goBytes)||len(l.captured)!=len(out.files)||
+	expectedPackages:=len(l.c.pkgs)
+	if d.capsule==nil{
+		if len(l.captured)!=len(out.files){return nil,fmt.Errorf("incomplete ordinary selected source parser census")}
+	}else{
+		// The canonical full local checker and B actual physical
+		// source receipts separately retain every other local owner.
+		expectedPackages=len(d.spec.Packages)
+		if len(out.bodyless)!=len(d.physical.capsuleTexts){return nil,fmt.Errorf("incomplete checked capsule assembly TEXT declaration census")}
+	}
+	if len(out.packages)!=expectedPackages||len(out.files)!=len(d.physical.goBytes)||
 		len(specs)!=0||len(out.bodyless)==0{return nil,fmt.Errorf("incomplete exact canonical selected source disposition census")}
 	return out,nil
 }
@@ -600,7 +674,11 @@ func(d *typedIRSelectedSourceDispositions) bindChecked(l *typedIRLoader)error{
 
 func(d *typedIRSelectedSourceDispositions) matchesCompiler(c *Compiler)bool{
 	return d!=nil&&c!=nil&&d.compiler==c&&d.loader!=nil&&d.loader.c==c&&
-		d.fset==c.fs&&d.checked!=nil&&len(d.bodylessOrigins)!=0
+		d.fset==c.fs&&d.checked!=nil&&len(d.bodylessOrigins)!=0&&
+		(d.capsule==nil&&d.localDisposition==nil||
+			d.capsule!=nil&&d.localDisposition!=nil&&d.capsule.localDisposition==d.localDisposition&&
+				d.localDisposition.compiler==c&&d.localDisposition.loader==d.loader&&
+				d.loader.capsulePlan==d.capsule&&d.loader.capsuleSelection==d.selection)
 }
 
 func(d *typedIRSelectedSourceDispositions) bodyless(pkg *Package,decl *ast.FuncDecl,origin *types.Func)bool{

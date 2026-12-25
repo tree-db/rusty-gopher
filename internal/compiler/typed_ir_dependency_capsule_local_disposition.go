@@ -42,6 +42,7 @@ type typedIRDependencyCapsuleLocalOwner struct {
 type typedIRDependencyCapsuleLocalDisposition struct {
 	selection *typedIRDependencyCapsuleSelection
 	roles map[string]string
+	subsetSchema bool
 	roleSHA string
 	loader *typedIRLoader
 	compiler *Compiler
@@ -53,7 +54,8 @@ func (d *typedIRDependencyCapsuleLocalDisposition) roleDigest() (string,error) {
 	raw,err:=json.Marshal(struct{
 		SelectionSHA string
 		Roles map[string]string
-	}{d.selection.receiptSHA,d.roles})
+		SubsetSchema bool `json:",omitempty"`
+	}{d.selection.receiptSHA,d.roles,d.subsetSchema})
 	if err!=nil{return "",err}
 	return typedIRManualDigest(raw),nil
 }
@@ -63,13 +65,14 @@ func (d *typedIRDependencyCapsuleLocalDisposition) validateRoles() error {
 		return fmt.Errorf("missing explicit selected local source disposition")
 	}
 	if err:=d.selection.revalidate();err!=nil{return err}
-	count:=0
+	count,subsets:=0,0
 	for i:=range d.selection.rows {
 		row:=&d.selection.rows[i]
 		if !typedIRDependencyCapsuleLocal(row) {continue}
 		count++
 		role,ok:=d.roles[row.ImportPath]
-		if !ok||(role!=typedIRLocalGenerated&&role!=typedIRLocalSourceOnly) {
+		if !ok||(role!=typedIRLocalGenerated&&role!=typedIRLocalSourceOnly&&
+			(!d.subsetSchema||role!=typedIRDependencyCapsuleGeneratedSubset)) {
 			return fmt.Errorf("missing exact local source disposition: %s",row.ImportPath)
 		}
 		if row.ImportPath==d.selection.main&&role!=typedIRLocalGenerated {
@@ -80,8 +83,15 @@ func (d *typedIRDependencyCapsuleLocalDisposition) validateRoles() error {
 		if len(row.CgoFiles)+len(row.EmbedFiles)+len(row.EmbedPatterns)!=0 {
 			return fmt.Errorf("local source disposition outside ordinary selected source profile: %s",row.ImportPath)
 		}
-		if role==typedIRLocalGenerated&&len(row.SFiles)+len(row.HFiles)+len(row.CFiles)+len(row.CXXFiles)+len(row.MFiles)+len(row.FFiles)+len(row.SwigFiles)+len(row.SwigCXXFiles)+len(row.SysoFiles)!=0 {
+		foreign:=len(row.HFiles)+len(row.CFiles)+len(row.CXXFiles)+len(row.MFiles)+len(row.FFiles)+len(row.SwigFiles)+len(row.SwigCXXFiles)+len(row.SysoFiles)
+		if role==typedIRLocalGenerated&&len(row.SFiles)+foreign!=0 {
 			return fmt.Errorf("generated local package has selected foreign code: %s",row.ImportPath)
+		}
+		if role==typedIRDependencyCapsuleGeneratedSubset {
+			subsets++
+			if !d.subsetSchema||row.ImportPath==d.selection.main||len(row.SFiles)==0||foreign!=0 {
+				return fmt.Errorf("different explicit generated local subset foreign roster: %s",row.ImportPath)
+			}
 		}
 		dir,err:=filepath.EvalSymlinks(row.Dir)
 		if err!=nil||dir!=row.Dir||!filepath.IsAbs(dir)||!in(d.selection.root,dir)||
@@ -105,7 +115,7 @@ func (d *typedIRDependencyCapsuleLocalDisposition) validateRoles() error {
 		}
 		if len(names)!=0{return fmt.Errorf("incomplete actual local compiled source set: %s",row.ImportPath)}
 	}
-	if count==0||len(d.roles)!=count||d.roles[d.selection.main]!=typedIRLocalGenerated {
+	if count==0||len(d.roles)!=count||d.roles[d.selection.main]!=typedIRLocalGenerated||d.subsetSchema!=(subsets>0) {
 		return fmt.Errorf("different complete selected local disposition roster")
 	}
 	digest,err:=d.roleDigest()
@@ -116,7 +126,12 @@ func (d *typedIRDependencyCapsuleLocalDisposition) validateRoles() error {
 
 func prepareTypedIRDependencyCapsuleLocalDisposition(selection *typedIRDependencyCapsuleSelection,
 	roles map[string]string)(*typedIRDependencyCapsuleLocalDisposition,error) {
-	d:=&typedIRDependencyCapsuleLocalDisposition{selection:selection,roles:map[string]string{}}
+	return prepareTypedIRDependencyCapsuleLocalDispositionVersion(selection,roles,false)
+}
+
+func prepareTypedIRDependencyCapsuleLocalDispositionVersion(selection *typedIRDependencyCapsuleSelection,
+	roles map[string]string,subsetSchema bool)(*typedIRDependencyCapsuleLocalDisposition,error) {
+	d:=&typedIRDependencyCapsuleLocalDisposition{selection:selection,roles:map[string]string{},subsetSchema:subsetSchema}
 	for path,role:=range roles {d.roles[path]=role}
 	if err:=d.validateRoles();err!=nil{return nil,err}
 	digest,err:=d.roleDigest()
@@ -138,7 +153,7 @@ func (d *typedIRDependencyCapsuleLocalDisposition) sourceOnly(path string) bool 
 func (d *typedIRDependencyCapsuleLocalDisposition) capture(l *typedIRLoader)(map[string]*typedIRDependencyCapsuleLocalOwner,error) {
 	if err:=d.validateRoles();err!=nil{return nil,err}
 	if l==nil||l.c==nil||l.c.fs==nil||l.c.root!=d.selection.root||
-		l.capsuleSelection!=d.selection||l.capsulePlan==nil||l.externalSource!=nil||
+		l.capsuleSelection!=d.selection||l.capsulePlan==nil||l.capsulePlan.localV4()!=d.subsetSchema||l.externalSource!=nil||
 		len(l.logical)!=0||len(l.c.pkgs)!=len(d.roles) {
 		return nil,fmt.Errorf("different actual ordinary local source checker graph")
 	}
@@ -256,8 +271,8 @@ func (d *typedIRDependencyCapsuleLocalDisposition) checked(path string) *Package
 // ordinary program registry. Callers revalidate the complete roster;
 // a false result is not a permission to skip an unknown package.
 func (d *typedIRDependencyCapsuleLocalDisposition) generated(pkg *Package) bool {
-	return d!=nil&&pkg!=nil&&d.roles[pkg.ImportPath]==typedIRLocalGenerated&&
-		d.checked(pkg.ImportPath)==pkg
+	return d!=nil&&pkg!=nil&&(d.roles[pkg.ImportPath]==typedIRLocalGenerated||
+		d.subsetSchema&&d.roles[pkg.ImportPath]==typedIRDependencyCapsuleGeneratedSubset)&&d.checked(pkg.ImportPath)==pkg
 }
 
 func (d *typedIRDependencyCapsuleLocalDisposition) revalidate() error {

@@ -21,6 +21,7 @@ type typedIRManualResourceViewObservation struct {
 type typedIRManualResourceViews struct {
 	values,slots,rangeStates int
 	observations []typedIRManualResourceViewObservation
+	carriers *typedIRManualResourceCarriers // explicit local record field, never default
 }
 type typedIRManualResourceViewSlot struct{ function *IRFunction; symbol IRSymbolID }
 
@@ -178,7 +179,17 @@ func (r *typedIRManualResourceUseProof) checkViews(boundary typedIRManualResourc
 			}
 		}
 	}
-	out:=&typedIRManualResourceViews{values:len(values),slots:len(slots),rangeStates:len(states)}
+	var carriers *typedIRManualResourceCarriers
+	switch r.source.spec.ViewCarrierMode{
+	case "":
+		// Existing scalar-only resource view proof.
+	case typedIRManualResourceLocalRecordViewMode:
+		var err error
+		carriers,err=r.checkRecordCarriers(values,slots)
+		if err!=nil{return nil,err}
+	default:return nil,fmt.Errorf("unsupported explicit readonly resource view carrier mode")
+	}
+	out:=&typedIRManualResourceViews{values:len(values),slots:len(slots),rangeStates:len(states),carriers:carriers}
 	root:=r.root
 	owner:=root.open.function
 	beforeOpen,_,err:=typedIRManualResourceReach(owner,[]IRBlockID{owner.Entry},root.open.block)
@@ -196,6 +207,11 @@ func (r *typedIRManualResourceUseProof) checkViews(boundary typedIRManualResourc
 		}
 		out.observations=append(out.observations,typedIRManualResourceViewObservation{loc,arg,bound})
 		return nil
+	}
+	if carriers!=nil{
+		for _,observation:=range carriers.observations{
+			if err:=observe(observation.location,observation.argument,observation.boundary);err!=nil{return nil,err}
+		}
 	}
 	produced:=map[typedIRManualResourceValue]int{}
 	stateProduced:=map[typedIRManualResourceValue]int{}
@@ -250,6 +266,10 @@ func (r *typedIRManualResourceUseProof) checkViews(boundary typedIRManualResourc
 					switch i.Op{
 					case IRStore:
 						if a!=0||len(i.Inputs)!=1||len(i.Places)!=1||!ownedPlaces[i.Places[0]]{return nil,fmt.Errorf("resource view escapes into nonlocal storage")}
+					case IRComposite:
+						if carriers==nil||a!=0||carriers.composites[loc]!=v{
+							return nil,fmt.Errorf("unsupported resource byte view consumer")
+						}
 					case IRSliceView,IRRangeInit,IRLen,IRCap,IRIsNil:
 						if a!=0||i.Op!=IRSliceView&&len(i.Inputs)!=1{return nil,fmt.Errorf("unsupported resource view operand")}
 					case IRCopy:

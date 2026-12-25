@@ -1,0 +1,116 @@
+{
+  "schema": "go2rust-manual-adapters/v3",
+  "adapters": [
+    {
+      "package": "treedb.dev/engine/page",
+      "go_file": "engine/page/page.go",
+      "go_sha256": "912cd9d5f5c9a4d6e32b0bdcdaf9d81522b5501b6ba79503ca25bfba57013a40",
+      "function": "DecodeHeader",
+      "rust_file": "page_decode_header.rs",
+      "rust_sha256": "97826f7df139e465b5e4eef57d77125a03f02fe19e05ffa39e7a0343175d043d",
+      "args": [
+        "readonly_visible_bytes"
+      ]
+    }
+  ],
+  "initializers": [
+    {
+      "package": "treedb.dev/engine/page",
+      "go_file": "engine/page/page.go",
+      "go_sha256": "912cd9d5f5c9a4d6e32b0bdcdaf9d81522b5501b6ba79503ca25bfba57013a40",
+      "variable": "nativeLittleEndian",
+      "rust_file": "page_target_endian.rs",
+      "rust_sha256": "475af27c635b747b6b04a8558ba8e37b1848cefaefebac5f8779ade9eeb96706"
+    },
+    {
+      "package": "treedb.dev/internal/node",
+      "go_file": "internal/node/builder.go",
+      "go_sha256": "305c92b87be83af6f5d210281294fe69ec905cbe9ece1c86dc840c788b3d0c7d",
+      "variable": "builderNativeLittleEndian",
+      "rust_file": "node_target_endian.rs",
+      "rust_sha256": "475af27c635b747b6b04a8558ba8e37b1848cefaefebac5f8779ade9eeb96706"
+    }
+  ],
+  "omissions": [
+    {
+      "package": "treedb.dev/engine/page",
+      "go_file": "engine/page/page.go",
+      "go_sha256": "912cd9d5f5c9a4d6e32b0bdcdaf9d81522b5501b6ba79503ca25bfba57013a40",
+      "function": "Encode",
+      "receiver_type": "PageHeader",
+      "pointer": true
+    },
+    {
+      "package": "treedb.dev/engine/page",
+      "go_file": "engine/page/page.go",
+      "go_sha256": "912cd9d5f5c9a4d6e32b0bdcdaf9d81522b5501b6ba79503ca25bfba57013a40",
+      "function": "Encode",
+      "receiver_type": "ValuePtr",
+      "pointer": true
+    },
+    {
+      "package": "treedb.dev/engine/page",
+      "go_file": "engine/page/page.go",
+      "go_sha256": "912cd9d5f5c9a4d6e32b0bdcdaf9d81522b5501b6ba79503ca25bfba57013a40",
+      "function": "UnsafeCastHeader",
+      "receiver_type": "",
+      "pointer": false
+    },
+    {
+      "package": "treedb.dev/engine/page",
+      "go_file": "engine/page/page.go",
+      "go_sha256": "912cd9d5f5c9a4d6e32b0bdcdaf9d81522b5501b6ba79503ca25bfba57013a40",
+      "function": "DecodeValuePtr",
+      "receiver_type": "",
+      "pointer": false
+    },
+    {
+      "package": "treedb.dev/internal/node",
+      "go_file": "internal/node/builder.go",
+      "go_sha256": "305c92b87be83af6f5d210281294fe69ec905cbe9ece1c86dc840c788b3d0c7d",
+      "function": "bytesAsUint16Slice",
+      "receiver_type": "",
+      "pointer": false
+    },
+    {
+      "package": "treedb.dev/internal/node",
+      "go_file": "internal/node/projection_decode.go",
+      "go_sha256": "0b5c8d28e85669ebc6cc801b66a4de58603aa071fb6cf35ad6d20c3ec6b1caf8",
+      "function": "Begin",
+      "receiver_type": "ProjectionDecoder",
+      "pointer": true
+    },
+    {
+      "package": "treedb.dev/internal/node",
+      "go_file": "internal/node/projection_decode.go",
+      "go_sha256": "0b5c8d28e85669ebc6cc801b66a4de58603aa071fb6cf35ad6d20c3ec6b1caf8",
+      "function": "Step",
+      "receiver_type": "ProjectionDecoder",
+      "pointer": true
+    },
+    {
+      "package": "treedb.dev/internal/node",
+      "go_file": "internal/node/projection_decode.go",
+      "go_sha256": "0b5c8d28e85669ebc6cc801b66a4de58603aa071fb6cf35ad6d20c3ec6b1caf8",
+      "function": "Cancel",
+      "receiver_type": "ProjectionDecoder",
+      "pointer": true
+    },
+    {
+      "package": "treedb.dev/internal/node",
+      "go_file": "internal/node/projection_work.go",
+      "go_sha256": "2ef733ce22914081f3e5c387056d00aac0b245aa262685e6f29d2b1d94f605e9",
+      "function": "Begin",
+      "receiver_type": "ProjectionComparison",
+      "pointer": true
+    },
+    {
+      "package": "treedb.dev/internal/node",
+      "go_file": "internal/node/projection_work.go",
+      "go_sha256": "2ef733ce22914081f3e5c387056d00aac0b245aa262685e6f29d2b1d94f605e9",
+      "function": "Cancel",
+      "receiver_type": "ProjectionComparison",
+      "pointer": true
+    }
+  ]
+}

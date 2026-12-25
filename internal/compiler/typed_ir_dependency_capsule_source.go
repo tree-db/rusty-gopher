@@ -178,17 +178,18 @@ func typedIRDependencyCapsuleDecode(raw []byte)(typedIRDependencyCapsuleManifest
     switch header.Schema{
     case "go2rust-dependency-capsules/v1":
     case "go2rust-dependency-capsules/v2":keys=append(keys,"native_task_group_omissions")
-    case "go2rust-dependency-capsules/v3":keys=append(keys,"native_task_group_omissions","local_packages","manual_resources")
+    case "go2rust-dependency-capsules/v3","go2rust-dependency-capsules/v4":keys=append(keys,"native_task_group_omissions","local_packages","manual_resources")
     default:return m,fmt.Errorf("different explicit dependency capsule schema")
     }
     obj,err:=typedIRDependencyCapsuleKeys(raw,keys...)
     if err!=nil{return m,err}
-    if header.Schema=="go2rust-dependency-capsules/v2"||header.Schema=="go2rust-dependency-capsules/v3"{
+    localSchema:=header.Schema=="go2rust-dependency-capsules/v3"||header.Schema=="go2rust-dependency-capsules/v4"
+    if header.Schema=="go2rust-dependency-capsules/v2"||localSchema{
         if err:=typedIRDependencyCapsuleArray(obj["native_task_group_omissions"],"package","task_symbol","native_task_sha256","reason");err!=nil{return m,err}
     }
-    if header.Schema=="go2rust-dependency-capsules/v3"{
-        if err:=typedIRDependencyCapsuleLocalDecodeRows(obj["local_packages"]);err!=nil{return m,err}
-        if err:=typedIRManualResourceDecodeRows(obj["manual_resources"]);err!=nil{return m,err}
+    if localSchema{
+        if err:=typedIRDependencyCapsuleLocalDecodeRowsVersion(obj["local_packages"],header.Schema=="go2rust-dependency-capsules/v4");err!=nil{return m,err}
+        if err:=typedIRManualResourceDecodeRowsVersion(obj["manual_resources"],header.Schema=="go2rust-dependency-capsules/v4");err!=nil{return m,err}
     }
     var packages []json.RawMessage
     if err:=json.Unmarshal(obj["packages"],&packages);err!=nil||packages==nil{return m,fmt.Errorf("missing explicit selected dependency packages")}
@@ -209,8 +210,8 @@ func typedIRDependencyCapsuleDecode(raw []byte)(typedIRDependencyCapsuleManifest
     if m.Schema!=header.Schema||m.Target!="go1.26.3/linux/amd64/v1"||
         m.Launch!="ordinary-sequential-non-fips"||len(m.Packages)==0||m.ProviderObservers==nil||
         (m.Schema!="go2rust-dependency-capsules/v1")!=(m.NativeTaskGroupOmissions!=nil)||
-        (m.Schema=="go2rust-dependency-capsules/v3")!=(m.LocalPackages!=nil)||
-        (m.Schema=="go2rust-dependency-capsules/v3")!=(m.ManualResources!=nil){
+        localSchema!=(m.LocalPackages!=nil)||
+        localSchema!=(m.ManualResources!=nil){
         return m,fmt.Errorf("different explicit fixed dependency capsule profile")
     }
     return m,nil
@@ -251,7 +252,7 @@ func typedIRDependencyCapsulePhase(phase string)bool{
 func typedIRDependencyCapsuleProvider(provider string)bool{
     switch provider{case "external_crc32","stock_crc32","stock_text_error","stock_little_endian","stock_iter",
         "runtime_target","import_only","type_only","implementation_private","unsafe_local_layout","launch_baseline",
-        "stock_bytes_equal","stock_fmt_errorf_single_wrap","stock_text_error_is","stock_sha256_sum256",
+        "stock_bytes_equal","stock_fmt_errorf_single_wrap","stock_fmt_errorf_scalar_and_single_wrap","stock_text_error_is","stock_sha256_sum256",
         "stock_little_endian_read_write":return true}
     return false
 }
@@ -261,7 +262,7 @@ func typedIRDependencyCapsuleProvider(provider string)bool{
 // operation/observer and all startup proof remain separately required.
 func typedIRDependencyCapsuleValueProvider(provider string) bool {
     switch provider {
-    case "stock_bytes_equal","stock_fmt_errorf_single_wrap","stock_text_error_is",
+    case "stock_bytes_equal","stock_fmt_errorf_single_wrap","stock_fmt_errorf_scalar_and_single_wrap","stock_text_error_is",
          "stock_sha256_sum256","stock_little_endian_read_write":
         return true
     }
@@ -284,9 +285,17 @@ func(p *typedIRDependencyCapsulePlan) checkedSelectedValueScope()(bool,error){
         delete(expected,"stock_text_error_is")
         expected["stock_text_error"]=contract{path:"errors",name:"errors",members:map[string]string{"New":"function"}}
     }
+    if p.localV4(){
+        delete(expected,"stock_fmt_errorf_single_wrap")
+        expected["stock_fmt_errorf_scalar_and_single_wrap"]=contract{path:"fmt",name:"fmt",members:map[string]string{"Errorf":"function"}}
+    }
     seen:=map[string]bool{}
     for j:=range p.manifest.Packages{
         spec:=&p.manifest.Packages[j]
+        if spec.Provider=="stock_fmt_errorf_scalar_and_single_wrap"&&!p.localV4()||
+            spec.Provider=="stock_fmt_errorf_single_wrap"&&p.localV4(){
+            return false,fmt.Errorf("different explicit scalar Errorf capsule schema scope")
+        }
         want,ok:=expected[spec.Provider]
         if !ok{continue}
         if (p.manifest.Schema!="go2rust-dependency-capsules/v2"&&!p.localV3())||
@@ -323,6 +332,9 @@ func(p *typedIRDependencyCapsulePlan) selectedValueScope()bool{
 }
 func(p *typedIRDependencyCapsulePlan) selectedValueErrorIs()bool{
     return p.selectedValueScope()&&!p.localV3()
+}
+func(p *typedIRDependencyCapsulePlan) selectedValuePlainErrorf()bool{
+    return p.localV4()&&p.selectedValueScope()
 }
 func readTypedIRDependencyCapsulePlan(root,manifest string)(*typedIRDependencyCapsulePlan,error){
     actual,err:=typedIRExternalCanonicalDir(root);if err!=nil{return nil,err}

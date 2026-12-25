@@ -375,6 +375,17 @@ func prepareTypedIRManualUnsafeRegions(p *IRProgram,b *typedIRInstanceBindings,
     q *typedIRInterfacePlanner,entries []typedIRManualOmissionEntry)(*typedIRManualUnsafeRegionProof,error){
     if len(entries)==0{return nil,fmt.Errorf("explicit unsafe source dispositions require selected omissions")}
     if err:=typedIRManualUnsafeFinalGraph(p,b,q);err!=nil{return nil,err}
+    // Explicit generated-subset source metadata is not a general
+    // directive exemption. Require the same completed no-observer
+    // receipt before classifying even one original bodyless directive.
+    subset:=p.selectedSubsetUse
+    if p.privateInitializerPartition!=nil||subset!=nil{
+        if subset==nil||subset.program!=p||subset.bindings!=b||subset.planner!=q||
+            subset.partition!=p.privateInitializerPartition||subset.foreign!=p.selectedSourceDispositions{
+            return nil,fmt.Errorf("different actual selected subset unsafe source scope")
+        }
+        if err:=subset.revalidate();err!=nil{return nil,err}
+    }
     if !reflect.DeepEqual(entries,p.manualPlan.omissions){return nil,fmt.Errorf("different actual explicit manual omission requests")}
     out:=&typedIRManualUnsafeRegionProof{program:p,bindings:b,graph:b.Graph,planner:q,plan:p.manualPlan,
         manifestDigest:typedIRManualDigest(p.manualPlan.manifest),
@@ -469,6 +480,7 @@ func prepareTypedIRManualUnsafeRegions(p *IRProgram,b *typedIRInstanceBindings,
                     if comment==nil{return nil,fmt.Errorf("missing actual source comment")}
                     fields:=strings.Fields(comment.Text)
                     if len(fields)!=0&&strings.HasPrefix(fields[0],"//go:")&&fields[0]!="//go:build"&&fields[0]!="//go:generate"{
+                        if fields[0]=="//go:noescape"&&subset!=nil&&subset.sourceOnlyNoescape(pkg,file,comment){continue}
                         return nil,fmt.Errorf("unowned runtime/foreign directive in mixed unsafe source")
                     }
                 }}

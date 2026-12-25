@@ -41,29 +41,43 @@ type typedIRManualResourceSpec struct {
     TypeSHA256 string `json:"type_sha256"`
     Operations []typedIRManualResourceOperationSpec `json:"operations"`
     ErrorRoots []typedIRManualResourceErrorRootSpec `json:"error_roots"`
+    ViewCarrierMode string `json:"view_carrier_mode,omitempty"` // explicit v4 local record readonly carrier proof, never a provider grant
 }
 
 var typedIRManualResourceRoles = []string{"open", "set_verify", "count", "get", "close"}
 
 func typedIRManualResourceDecodeRows(raw json.RawMessage)error {
+    return typedIRManualResourceDecodeRowsVersion(raw,false)
+}
+
+func typedIRManualResourceDecodeRowsVersion(raw json.RawMessage,subsetSchema bool)error {
     var rows []json.RawMessage
     if err:=json.Unmarshal(raw,&rows);err!=nil||rows==nil||len(rows)!=1 {
         return fmt.Errorf("explicit resource v1 requires exactly one selected resource owner")
     }
     for _,row:=range rows {
-        fields,err:=typedIRDependencyCapsuleKeys(row,"package","type","go_file","go_sha256","type_sha256","operations","error_roots")
+        keys:=[]string{"package","type","go_file","go_sha256","type_sha256","operations","error_roots"}
+        if subsetSchema{keys=append(keys,"view_carrier_mode")}
+        fields,err:=typedIRDependencyCapsuleKeys(row,keys...)
         if err!=nil{return err}
         if err=typedIRDependencyCapsuleArray(fields["operations"],"role","function","go_file","go_sha256","declaration_sha256","body_sha256","rust_file","rust_sha256");err!=nil{return err}
         if err=typedIRDependencyCapsuleArray(fields["error_roots"],"role","variable","go_file","go_sha256","declaration_sha256","rhs_sha256");err!=nil{return err}
     }
     var specs []typedIRManualResourceSpec
     if err:=json.Unmarshal(raw,&specs);err!=nil{return err}
-    return typedIRValidateManualResourceSpecs(specs)
+    return typedIRValidateManualResourceSpecsVersion(specs,subsetSchema)
 }
 
 func typedIRValidateManualResourceSpecs(specs []typedIRManualResourceSpec)error {
+    return typedIRValidateManualResourceSpecsVersion(specs,false)
+}
+
+func typedIRValidateManualResourceSpecsVersion(specs []typedIRManualResourceSpec,subsetSchema bool)error {
     if len(specs)!=1{return fmt.Errorf("explicit resource v1 requires exactly one selected resource owner")}
     spec:=specs[0]
+    if subsetSchema&&spec.ViewCarrierMode!="local_record_field_readonly"||!subsetSchema&&spec.ViewCarrierMode!=""{
+        return fmt.Errorf("different explicit resource readonly view carrier schema scope")
+    }
     if !typedIRExternalPackagePath(spec.Package)||!token.IsIdentifier(spec.Type)||spec.Type=="_"||
         !typedIRManualRelative(spec.GoFile,".go")||!typedIRManualCanonicalDigest(spec.GoSHA256)||
         !typedIRManualCanonicalDigest(spec.TypeSHA256)||len(spec.Operations)!=len(typedIRManualResourceRoles) {
@@ -105,7 +119,7 @@ type typedIRManualResourceHandInput struct {
 
 func typedIRReadManualResourceHandInputs(plan *typedIRDependencyCapsulePlan,spec typedIRManualResourceSpec)(map[string]*typedIRManualResourceHandInput,error) {
     if plan==nil||spec.Package==""||plan.path==""||plan.root==""{return nil,fmt.Errorf("missing explicit resource hand input owner")}
-    if err:=typedIRValidateManualResourceSpecs([]typedIRManualResourceSpec{spec});err!=nil{return nil,err}
+    if err:=typedIRValidateManualResourceSpecsVersion([]typedIRManualResourceSpec{spec},plan.localV4());err!=nil{return nil,err}
     dir:=filepath.Dir(plan.path)
     out:=map[string]*typedIRManualResourceHandInput{}
     for _,op:=range spec.Operations {

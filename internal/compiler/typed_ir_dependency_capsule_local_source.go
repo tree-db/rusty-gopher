@@ -13,6 +13,7 @@ import (
     "go/types"
     "path/filepath"
     "reflect"
+    "strings"
 )
 
 type typedIRDependencyCapsuleLocalSpec struct {
@@ -24,14 +25,55 @@ type typedIRDependencyCapsuleLocalSpec struct {
     Supported []typedIRDependencyCapsuleMemberSpec `json:"supported"`
     Unsupported []typedIRDependencyCapsuleMemberSpec `json:"unsupported"`
     Effects []typedIRDependencyCapsuleEffectSpec `json:"effects"`
+    ForeignSource *typedIRDependencyCapsuleForeignSourceSpec `json:"foreign_source,omitempty"`
+    PrivateInitializers []typedIRDependencyCapsulePrivateInitializerSpec `json:"private_initializers,omitempty"`
 }
 
+// Separate v4 explicit original-source metadata. The owner path is
+// supplied by the same outer local row, never a second path grant.
+type typedIRDependencyCapsuleForeignSourceSpec struct {
+    Disposition string `json:"disposition"`
+    AssemblyFiles []typedIRSelectedAssemblyFile `json:"assembly_files"`
+    BodylessFunctions []typedIRSelectedBodylessSpec `json:"bodyless_functions"`
+}
+type typedIRDependencyCapsulePrivateInitializerSpec struct {
+    ID string `json:"id"`
+    GoFile string `json:"go_file"`
+    GoSHA256 string `json:"go_sha256"`
+    ValueSpecStart int `json:"value_spec_start"`
+    ValueSpecEnd int `json:"value_spec_end"`
+    ValueSpecSHA256 string `json:"value_spec_sha256"`
+    RHSStart int `json:"rhs_start"`
+    RHSEnd int `json:"rhs_end"`
+    RHSSHA256 string `json:"rhs_sha256"`
+    Disposition string `json:"disposition"`
+}
+
+const typedIRDependencyCapsuleGeneratedSubset = "generated_subset"
+const typedIRDependencyCapsulePrivateClosureRecord = "source_only_unobserved_private_closure_record"
+
 func typedIRDependencyCapsuleLocalDecodeRows(raw json.RawMessage) error {
+    return typedIRDependencyCapsuleLocalDecodeRowsVersion(raw,false)
+}
+func typedIRDependencyCapsuleLocalDecodeRowsVersion(raw json.RawMessage,subsetSchema bool) error {
     var rows []json.RawMessage
     if err:=json.Unmarshal(raw,&rows);err!=nil||len(rows)==0{return fmt.Errorf("missing explicit selected local source dispositions")}
     for _,row:=range rows{
-        obj,err:=typedIRDependencyCapsuleKeys(row,"path","name","disposition","provider","files","supported","unsupported","effects")
+        var header struct{Disposition string `json:"disposition"`}
+        if err:=json.Unmarshal(row,&header);err!=nil{return err}
+        keys:=[]string{"path","name","disposition","provider","files","supported","unsupported","effects"}
+        if header.Disposition==typedIRDependencyCapsuleGeneratedSubset{
+            if !subsetSchema{return fmt.Errorf("generated subset requires explicit dependency capsule v4")}
+            keys=append(keys,"foreign_source","private_initializers")
+        }
+        obj,err:=typedIRDependencyCapsuleKeys(row,keys...)
         if err!=nil{return err}
+        if header.Disposition==typedIRDependencyCapsuleGeneratedSubset{
+            fields,err:=typedIRDependencyCapsuleKeys(obj["foreign_source"],"disposition","assembly_files","bodyless_functions");if err!=nil{return err}
+            if err:=typedIRDependencyCapsuleArray(fields["assembly_files"],"file","bytes","sha256");err!=nil{return err}
+            if err:=typedIRDependencyCapsuleArray(fields["bodyless_functions"],"id","go_file","go_sha256","declaration_start","declaration_end","declaration_sha256","asm_symbol","directive_start","directive_end","directive_sha256");err!=nil{return err}
+            if err:=typedIRDependencyCapsuleArray(obj["private_initializers"],"id","go_file","go_sha256","value_spec_start","value_spec_end","value_spec_sha256","rhs_start","rhs_end","rhs_sha256","disposition");err!=nil{return err}
+        }
         if err:=typedIRDependencyCapsuleArray(obj["files"],"name","role","sha256");err!=nil{return err}
         for _,k:=range []string{"supported","unsupported"}{
             if err:=typedIRDependencyCapsuleArray(obj[k],"name","kind","reason");err!=nil{return err}
@@ -41,8 +83,17 @@ func typedIRDependencyCapsuleLocalDecodeRows(raw json.RawMessage) error {
     return nil
 }
 
+// localV3 denotes the original explicit local source/resource family,
+// also required unchanged by v4. The subset and scalar Errorf cuts are
+// separate v4-only selectors.
 func(p *typedIRDependencyCapsulePlan) localV3() bool {
-    return p!=nil&&p.manifest.Schema=="go2rust-dependency-capsules/v3"
+    return p!=nil&&(p.manifest.Schema=="go2rust-dependency-capsules/v3"||p.localV4())
+}
+func(p *typedIRDependencyCapsulePlan) localV4() bool {
+    return p!=nil&&p.manifest.Schema=="go2rust-dependency-capsules/v4"
+}
+func typedIRDependencyCapsuleLocalGenerated(disposition string)bool{
+    return disposition==typedIRLocalGenerated||disposition==typedIRDependencyCapsuleGeneratedSubset
 }
 
 // A copied internal PackageSpec uses the existing exact physical
@@ -56,19 +107,117 @@ func typedIRDependencyCapsuleLocalPackageSpec(local *typedIRDependencyCapsuleLoc
         Effects:append([]typedIRDependencyCapsuleEffectSpec{},local.Effects...)}
 }
 
+// This is a closed declaration policy, not the checked initializer or
+// source effect proof. C binds the exact actual original AST/Info rows,
+// E independently excludes retained observations, and the final local
+// group uses the same actual original source and linked native task.
+func(f *typedIRDependencyCapsuleForeignSourceSpec) packageSpec(path string)typedIRSelectedSourceDispositionPackageSpec{
+    return typedIRSelectedSourceDispositionPackageSpec{GoPackage:path,Disposition:f.Disposition,
+        AssemblyFiles:append([]typedIRSelectedAssemblyFile{},f.AssemblyFiles...),
+        BodylessFunctions:append([]typedIRSelectedBodylessSpec{},f.BodylessFunctions...)}
+}
+func typedIRDependencyCapsuleValidateSubsetSpec(row *typedIRDependencyCapsuleLocalSpec)error{
+    if row==nil||row.ForeignSource==nil||row.PrivateInitializers==nil||
+        row.ForeignSource.Disposition!=typedIRSelectedUnenteredAssembly||
+        len(row.ForeignSource.AssemblyFiles)==0||len(row.ForeignSource.BodylessFunctions)==0||len(row.Effects)==0{
+        return fmt.Errorf("missing explicit generated subset source and effect census")
+    }
+    foreign:=row.ForeignSource.packageSpec(row.Path)
+    raw,err:=json.Marshal(typedIRSelectedSourceDispositionsSpec{
+        Schema:typedIRSelectedSourceDispositionsSchema,Packages:[]typedIRSelectedSourceDispositionPackageSpec{foreign}})
+    if err!=nil{return err}
+    // Reuse precisely the existing closed typed foreign declaration
+    // parser on this explicit nested policy, never on a second file.
+    if _,err=typedIRReadSelectedSourceDispositions(raw);err!=nil{return err}
+    files:=map[string]typedIRDependencyCapsuleFileSpec{}
+    for _,file:=range row.Files{files[file.Name]=file}
+    physical:=func(path,role,sha string)bool{
+        if !typedIRSelectedSourceRelative(path){return false}
+        f,ok:=files[filepath.Base(filepath.FromSlash(path))]
+        return ok&&f.Role==role&&f.SHA256==sha
+    }
+    known:=map[typedIRStockStartupLocalSite]bool{}
+    for _,a:=range foreign.AssemblyFiles{
+        if !physical(a.File,"assembly",a.SHA256){return fmt.Errorf("different explicit subset assembly file pin")}
+        key:=typedIRStockStartupLocalSite{file:filepath.Base(filepath.FromSlash(a.File)),offset:0,kind:"foreign",name:"assembly"}
+        if known[key]{return fmt.Errorf("duplicate selected subset foreign effect")}
+        known[key]=true
+    }
+    // Bodyless lexical Name.Pos and complete original declaration
+    // span are distinct. The actual AST-checking receipt supplies the
+    // exact Name.Pos; schema matching here only bounds the candidate.
+    type bodylessRole struct{file,name string;start,end int}
+    bodies:=map[string]bodylessRole{}
+    for _,fn:=range foreign.BodylessFunctions{
+        name,ok:=typedIRSelectedSourceAsmName(fn.AsmSymbol)
+        if !ok||!physical(fn.GoFile,"go",fn.GoSHA256)||bodies[name].name!=""{return fmt.Errorf("different explicit subset bodyless source pin")}
+        base:=filepath.Base(filepath.FromSlash(fn.GoFile))
+        key:=typedIRStockStartupLocalSite{file:base,offset:fn.DirectiveStart,kind:"directive",name:"//go:noescape"}
+        if known[key]{return fmt.Errorf("duplicate selected subset directive effect")}
+        known[key]=true
+        bodies[name]=bodylessRole{base,name,fn.DeclarationStart,fn.DeclarationEnd}
+    }
+    private:=map[string]bool{}
+    prefix:="go.init-value/v1:"+row.Path+"#"
+    for _,init:=range row.PrivateInitializers{
+        if !strings.HasPrefix(init.ID,prefix){return fmt.Errorf("different explicit private initializer owner identity")}
+        name:=strings.TrimPrefix(init.ID,prefix)
+        if !token.IsIdentifier(name)||name=="_"||name=="init"||ast.IsExported(name)||private[name]||
+            init.Disposition!=typedIRDependencyCapsulePrivateClosureRecord||
+            !physical(init.GoFile,"go",init.GoSHA256)||!typedIRManualCanonicalDigest(init.ValueSpecSHA256)||
+            !typedIRManualCanonicalDigest(init.RHSSHA256)||init.ValueSpecStart<0||init.ValueSpecEnd<=init.ValueSpecStart||
+            init.RHSStart<=init.ValueSpecStart||init.RHSEnd<=init.RHSStart||init.RHSEnd!=init.ValueSpecEnd{
+            return fmt.Errorf("different explicit private singleton initializer source")
+        }
+        key:=typedIRStockStartupLocalSite{file:filepath.Base(filepath.FromSlash(init.GoFile)),offset:init.ValueSpecStart,kind:"variable",name:name}
+        if known[key]{return fmt.Errorf("duplicate explicit private initializer source effect")}
+        known[key]=true;private[name]=true
+    }
+    seen:=map[typedIRStockStartupLocalSite]bool{}
+    represented:=0
+    for _,effect:=range row.Effects{
+        key:=typedIRStockStartupLocalSite{file:effect.File,offset:effect.Offset,kind:effect.Kind,name:effect.Name}
+        if files[effect.File].Name==""||effect.Offset<0||effect.Name==""||effect.Reason==""||seen[key]||
+            !typedIRDependencyCapsuleEffectRole(effect.Kind){return fmt.Errorf("different explicit generated subset effect row")}
+        seen[key]=true
+        if effect.Disposition=="unrepresented"&&effect.Phase=="source_only"{
+            if known[key]{
+                delete(known,key);continue
+            }
+            body,ok:=bodies[effect.Name]
+            if effect.Kind!="bodyless"||!ok||body.file!=effect.File||effect.Offset<body.start||effect.Offset>=body.end{
+                return fmt.Errorf("unclassified explicit generated subset source-only effect")
+            }
+            delete(bodies,effect.Name)
+            continue
+        }
+        if effect.Disposition!="represented"||effect.Phase!="task"||
+            (effect.Kind!="variable"&&effect.Kind!="init")||known[key]||
+            (effect.Kind=="variable"&&private[effect.Name]){
+            return fmt.Errorf("different explicit generated subset represented effect")
+        }
+        represented++
+    }
+    if len(known)!=0||len(bodies)!=0||represented==0{return fmt.Errorf("missing complete explicit generated subset source-effect partition")}
+    return nil
+}
+
 func(p *typedIRDependencyCapsulePlan) prepareLocalSpecs() error{
     if !p.localV3(){return nil}
-    if err:=typedIRValidateManualResourceSpecs(p.manifest.ManualResources);err!=nil{return err}
+    if err:=typedIRValidateManualResourceSpecsVersion(p.manifest.ManualResources,p.localV4());err!=nil{return err}
     p.localSpecs=map[string]*typedIRDependencyCapsuleLocalSpec{}
     p.localPhysicalSpecs=map[string]*typedIRDependencyCapsulePackageSpec{}
     resource:=&p.manifest.ManualResources[0]
-    resourceCount:=0
+    resourceCount,subsetCount:=0,0
     for i:=range p.manifest.LocalPackages{
         row:=&p.manifest.LocalPackages[i]
         if !typedIRExternalPackagePath(row.Path)||!token.IsIdentifier(row.Name)||row.Name=="_"||
             p.specs[row.Path]!=nil||p.localSpecs[row.Path]!=nil||len(row.Files)==0||
             row.Supported==nil||row.Unsupported==nil||row.Effects==nil{
             return fmt.Errorf("different explicit local source owner")
+        }
+        if row.Disposition!=typedIRDependencyCapsuleGeneratedSubset&&(row.ForeignSource!=nil||row.PrivateInitializers!=nil){
+            return fmt.Errorf("unexpected subset metadata on ordinary local source owner")
         }
         files:=map[string]bool{}
         for _,file:=range row.Files{
@@ -86,6 +235,11 @@ func(p *typedIRDependencyCapsulePlan) prepareLocalSpecs() error{
                 len(row.Supported)+len(row.Unsupported)+len(row.Effects)!=0{
                 return fmt.Errorf("generated local owner cannot declare a provider or source omission")
             }
+        case typedIRDependencyCapsuleGeneratedSubset:
+            if !p.localV4()||row.Provider!="generated_local"||row.Path==resource.Package||row.Name=="main"||
+                len(row.Supported)+len(row.Unsupported)!=0{return fmt.Errorf("different explicit generated local subset owner")}
+            if err:=typedIRDependencyCapsuleValidateSubsetSpec(row);err!=nil{return err}
+            subsetCount++
         case typedIRLocalSourceOnly:
             if row.Name=="main"{return fmt.Errorf("command source cannot be source-only")}
             wantedMembers:=map[string]string{}
@@ -145,6 +299,7 @@ func(p *typedIRDependencyCapsulePlan) prepareLocalSpecs() error{
         p.localPhysicalSpecs[row.Path]=typedIRDependencyCapsuleLocalPackageSpec(row)
     }
     if resourceCount!=1{return fmt.Errorf("missing exact source-only local resource owner")}
+    if p.localV4()!=(subsetCount>0){return fmt.Errorf("missing exact explicit generated local subset roster")}
     return nil
 }
 
@@ -163,6 +318,10 @@ func(p *typedIRDependencyCapsulePlan) recheckLocalSpecs() error{
         if p.localSpecs[row.Path]!=row||!reflect.DeepEqual(p.localPhysicalSpecs[row.Path],typedIRDependencyCapsuleLocalPackageSpec(row)){
             return fmt.Errorf("changed exact local manifest owner or physical file pins")
         }
+        if row.Disposition==typedIRDependencyCapsuleGeneratedSubset{
+            if !p.localV4(){return fmt.Errorf("legacy capsule contains a generated subset")}
+            if err:=typedIRDependencyCapsuleValidateSubsetSpec(row);err!=nil{return err}
+        }else if row.ForeignSource!=nil||row.PrivateInitializers!=nil{return fmt.Errorf("unexpected explicit local subset metadata")}
     }
     return nil
 }
@@ -173,11 +332,116 @@ func(p *typedIRDependencyCapsulePlan) localRoles() map[string]string {
     for path,row:=range p.localSpecs{out[path]=row.Disposition}
     return out
 }
+func(p *typedIRDependencyCapsulePlan) localSubsetSpecs() map[string]*typedIRDependencyCapsuleLocalSpec{
+    if !p.localV4(){return nil}
+    out:=map[string]*typedIRDependencyCapsuleLocalSpec{}
+    for _,row:=range p.manifest.LocalPackages{
+        if row.Disposition==typedIRDependencyCapsuleGeneratedSubset{out[row.Path]=p.localSpecs[row.Path]}
+    }
+    return out
+}
+func(p *typedIRDependencyCapsulePlan) localSubsetPrivateSpecs() map[string][]typedIRDependencyCapsulePrivateInitializerSpec{
+    if !p.localV4(){return nil}
+    out:=map[string][]typedIRDependencyCapsulePrivateInitializerSpec{}
+    for path,row:=range p.localSubsetSpecs(){
+        if len(row.PrivateInitializers)!=0{out[path]=append([]typedIRDependencyCapsulePrivateInitializerSpec{},row.PrivateInitializers...)}
+    }
+    return out
+}
+func(p *typedIRDependencyCapsulePlan) localSubsetForeignSpecs() []typedIRSelectedSourceDispositionPackageSpec{
+    if !p.localV4(){return nil}
+    out:=[]typedIRSelectedSourceDispositionPackageSpec{}
+    for j:=range p.manifest.LocalPackages{
+        row:=&p.manifest.LocalPackages[j]
+        if row.Disposition==typedIRDependencyCapsuleGeneratedSubset&&row.ForeignSource!=nil{
+            out=append(out,row.ForeignSource.packageSpec(row.Path))
+        }
+    }
+    return out
+}
 
 func(p *typedIRDependencyCapsulePlan) sourceOnlyOwnerCount() int{
     count:=0
     for _,row:=range p.localSpecs{if row.Disposition==typedIRLocalSourceOnly{count++}}
     return count
+}
+
+// Rejoin the generated subset to the original canonical local checker
+// and independent selected archive. This is a source/effect inventory,
+// not an operation/member policy. Ordinary generated and source-only
+// local scopes keep their existing separate paths.
+type typedIRDependencyCapsuleSubsetCensus struct {
+    source *Package
+    spec *typedIRDependencyCapsuleLocalSpec
+    effects []typedIRDependencyCapsuleEffectSpec
+    local,blockers []typedIRStockStartupLocalSite
+}
+func(p *typedIRDependencyCapsulePlan) captureGeneratedSubsetCensus(d *typedIRDependencyCapsuleLocalDisposition,
+    row *typedIRSelectedListPackage,spec *typedIRDependencyCapsuleLocalSpec,physical typedIRDependencyCapsuleSnapshotPackage,
+    files []*typedIRDependencyCapsuleFile)(*typedIRDependencyCapsuleSubsetCensus,error){
+    if !p.localV4()||d==nil||d.selection!=p.selection||d.fset!=p.fset||row==nil||
+        !typedIRDependencyCapsuleLocal(row)||spec==nil||spec!=p.localSpecs[row.ImportPath]||
+        spec.Disposition!=typedIRDependencyCapsuleGeneratedSubset||p.owner(row.ImportPath)!=nil||
+        physical.Path!=row.ImportPath||physical.Name!=row.Name{return nil,fmt.Errorf("different actual generated-subset selected source owner")}
+    if err:=typedIRDependencyCapsuleValidateSubsetSpec(spec);err!=nil{return nil,err}
+    source:=d.checked(row.ImportPath);original:=d.owners[row.ImportPath]
+    if source==nil||source.Type==nil||source.Info==nil||!source.Type.Complete()||!d.generated(source)||
+        original==nil||original.pkg!=source||len(original.files)!=len(physical.GoFiles)||
+        len(source.Files)!=len(original.files)||len(original.imports)!=len(physical.Imports){
+        return nil,fmt.Errorf("different actual generated-subset checked original source")}
+    for j,file:=range original.files{
+        matches:=0
+        for _,selected:=range files{
+            if selected.name!=physical.GoFiles[j]{continue}
+            if selected.role!="go"||selected.path!=file.path||!bytes.Equal(selected.raw,file.raw)||selected.ast!=nil||
+                file.ast!=source.Files[j]{return nil,fmt.Errorf("different selected subset original parser file")}
+            selected.ast=file.ast;matches++
+        }
+        if matches!=1{return nil,fmt.Errorf("missing actual original generated-subset parser file")}
+    }
+    // The independent archive is a corroborating census, never a
+    // caller Go type identity or a replacement generated package.
+    export,err:=p.independent.Import(row.ImportPath);if err!=nil{return nil,err}
+    if export==nil||export==source.Type||export.Path()!=row.ImportPath||export.Name()!=row.Name||!export.Complete(){
+        return nil,fmt.Errorf("different independent selected generated-subset archive")
+    }
+    local:=&typedIRDependencyCapsuleOwner{plan:p,row:row,spec:p.localPhysicalSpecs[row.ImportPath],files:files,direct:physical.Imports,
+        physical:physical,Package:source,Source:source,Export:export,imports:append([]*types.Package{},original.imports...)}
+    decls,err:=local.parseSource();if err!=nil{return nil,err}
+    if err=local.effectsCheck();err!=nil{return nil,err}
+    for _,scope:=range []*types.Scope{source.Type.Scope(),export.Scope()}{
+        for _,name:=range scope.Names(){
+            obj:=scope.Lookup(name);if obj==nil||!obj.Exported(){continue}
+            actual,archive:=source.Type.Scope().Lookup(name),export.Scope().Lookup(name)
+            decl,ok:=decls[name]
+            if actual==nil||archive==nil||!actual.Exported()||!archive.Exported()||
+                actual.Pkg()!=source.Type||archive.Pkg()!=export||typedIRDependencyCapsuleMemberKind(actual)==""||
+                typedIRDependencyCapsuleMemberKind(actual)!=typedIRDependencyCapsuleMemberKind(archive)||
+                !ok||decl.name==nil||decl.file==nil||source.Info.Defs[decl.name]!=actual{
+                return nil,fmt.Errorf("different actual generated-subset exported source member: %s",name)
+            }
+        }
+    }
+    return &typedIRDependencyCapsuleSubsetCensus{source:source,spec:spec,effects:append([]typedIRDependencyCapsuleEffectSpec{},local.effects...),
+        local:append([]typedIRStockStartupLocalSite{},local.local...),blockers:append([]typedIRStockStartupLocalSite{},local.blockers...)},nil
+}
+// Recompute the current physical source and complete same checked AST
+// census for final binding; never retain a preliminary candidate map as
+// later effect authority.
+func(p *typedIRDependencyCapsulePlan) checkedGeneratedSubsetCensus(path string)(*typedIRDependencyCapsuleSubsetCensus,error){
+    if !p.localV4()||p.localDisposition==nil||p.selection==nil||p.localSpecs==nil{
+        return nil,fmt.Errorf("missing complete actual checked generated-subset source")
+    }
+    row,spec:=p.selection.byPath[path],p.localSpecs[path]
+    if row==nil||spec==nil||spec.Disposition!=typedIRDependencyCapsuleGeneratedSubset{return nil,fmt.Errorf("different current generated-subset source")}
+    physical,files,err:=p.physical(row,p.localPhysicalSpecs[path]);if err!=nil{return nil,err}
+    joined:=false
+    for _,previous:=range p.snapshot.Packages{if previous.Path==path{
+        if joined||!reflect.DeepEqual(physical,previous){return nil,fmt.Errorf("different current generated-subset physical snapshot")}
+        joined=true
+    }}
+    if !joined{return nil,fmt.Errorf("missing generated-subset source snapshot row")}
+    return p.captureGeneratedSubsetCensus(p.localDisposition,row,spec,physical,files)
 }
 
 func(p *typedIRDependencyCapsulePlan) bindSelectedLocals(d *typedIRDependencyCapsuleLocalDisposition) error{
@@ -192,14 +456,19 @@ func(p *typedIRDependencyCapsulePlan) bindSelectedLocals(d *typedIRDependencyCap
         declared:=p.localSpecs[row.ImportPath]
         source:=d.checked(row.ImportPath)
         if declared==nil||source==nil||source.Type==nil||source.Info==nil||
-            (declared.Disposition==typedIRLocalGenerated)!=d.generated(source)||
+            typedIRDependencyCapsuleLocalGenerated(declared.Disposition)!=d.generated(source)||
             p.owner(row.ImportPath)!=nil{
             return fmt.Errorf("different bound actual local source-only ownership")
         }
         spec:=p.localPhysicalSpecs[row.ImportPath]
         physical,files,err:=p.physical(row,spec);if err!=nil{return err}
         if !reflect.DeepEqual(physical,p.snapshot.Packages[i]){return fmt.Errorf("changed actual physical local source snapshot")}
-        if d.generated(source){continue}
+        if d.generated(source){
+            if declared.Disposition==typedIRDependencyCapsuleGeneratedSubset{
+                if _,err:=p.captureGeneratedSubsetCensus(d,row,declared,physical,files);err!=nil{return err}
+            }
+            continue
+        }
         checked:=d.owners[row.ImportPath]
         if checked==nil||checked.pkg!=source||len(checked.files)!=len(physical.GoFiles)||
             len(checked.imports)!=len(physical.Imports){return fmt.Errorf("different actual local source-only checked owner")}

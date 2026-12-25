@@ -20,6 +20,12 @@ import (
 // owners. Only true generated local source has a nonzero IRPackageID.
 type typedIRFixedInitOwnerID uint32
 
+// Actual B source/effect observer receipt for one exact non-emitting
+// original source row of a generated-subset owner. This is not a task.
+type typedIRFixedInitSubsetUnit struct {
+	unit, proofSHA, observerSHA string
+}
+
 type typedIRFixedInitOwner struct {
 	id            typedIRFixedInitOwnerID
 	path          string
@@ -30,11 +36,13 @@ type typedIRFixedInitOwner struct {
 	sourceSHA     string // actual selected source/owner receipt
 	censusSHA     string // complete independently checked ordered effect-unit census
 	effectUnits   []string // ordered IDs from that actual census, not caller selection
+	subsetSourceOnly []typedIRFixedInitSubsetUnit // exact source-only subset rows in owner effect order
 }
 
 type typedIRFixedInitGraph struct {
 	receiptSHA string
-	localDisposition *typedIRDependencyCapsuleLocalDisposition // actual bound v3 local checker cut
+	localDisposition *typedIRDependencyCapsuleLocalDisposition // actual bound local checker cut
+	subsetUse *typedIRSelectedSubsetUseProof // exact completed v4 actual source/IR/observer proof only
 	main, runtime typedIRFixedInitOwnerID
 	owners []typedIRFixedInitOwner
 }
@@ -120,6 +128,28 @@ type typedIRFixedInitCheckedGraph struct {
 // separate actual selected-owner receipt must establish completeness,
 // canonical external/stock/runtime authorities and original physical source.
 func typedIRCheckFixedInitGraph(p *IRProgram, graph *typedIRFixedInitGraph) (*typedIRFixedInitCheckedGraph, error) {
+	return typedIRCheckFixedInitGraphWithEffects(p, graph, true)
+}
+
+// The actual v4 binder first joins the source graph and real linked
+// task owners before it can authenticate effects. This preliminary
+// check has no unit/action authority, and cannot be used to project
+// startup. Only the entirely unbound actual source graph qualifies.
+func typedIRCheckFixedInitSourceGraph(p *IRProgram, graph *typedIRFixedInitGraph) (*typedIRFixedInitCheckedGraph, error) {
+	if p == nil || graph == nil || graph.localDisposition == nil ||
+		graph.localDisposition.loader == nil || graph.localDisposition.loader.capsulePlan == nil ||
+		!graph.localDisposition.loader.capsulePlan.localV4() {
+		return nil, fmt.Errorf("missing actual preliminary generated subset source graph")
+	}
+	for _, owner := range graph.owners {
+		if len(owner.effectUnits) != 0 || len(owner.subsetSourceOnly) != 0 || owner.censusSHA != owner.sourceSHA {
+			return nil, fmt.Errorf("different unbound actual preliminary subset source census")
+		}
+	}
+	return typedIRCheckFixedInitGraphWithEffects(p, graph, false)
+}
+
+func typedIRCheckFixedInitGraphWithEffects(p *IRProgram, graph *typedIRFixedInitGraph, requireEffects bool) (*typedIRFixedInitCheckedGraph, error) {
 	if p == nil || graph == nil || !typedIRManualCanonicalDigest(graph.receiptSHA) ||
 		p.Entry == 0 || int(p.Entry) >= len(p.Symbols) || len(p.TestRoots) != 0 {
 		return nil, fmt.Errorf("missing actual fixed-profile command/source graph")
@@ -131,6 +161,16 @@ func typedIRCheckFixedInitGraph(p *IRProgram, graph *typedIRFixedInitGraph) (*ty
 	if d!=nil {
 		if err:=d.revalidate();err!=nil{return nil,err}
 		if d.compiler!=p.Compiler{return nil,fmt.Errorf("different actual fixed initialization local checker")}
+	}
+	if graph.subsetUse != p.selectedSubsetUse {
+		return nil, fmt.Errorf("different actual fixed generated subset source observer proof")
+	}
+	if use := graph.subsetUse; use != nil {
+		if d == nil || use.program != p || use.bindings == nil || use.bindings.Program != p ||
+			use.partition != p.privateInitializerPartition || use.foreign != p.selectedSourceDispositions {
+			return nil, fmt.Errorf("missing actual fixed generated subset canonical source observer")
+		}
+		if err := use.revalidate(); err != nil { return nil, err }
 	}
 	out := &typedIRFixedInitCheckedGraph{
 		owners: map[typedIRFixedInitOwnerID]*typedIRFixedInitOwner{},
@@ -174,6 +214,41 @@ func typedIRCheckFixedInitGraph(p *IRProgram, graph *typedIRFixedInitGraph) (*ty
 		}
 		if _, err := typedIRNativeInitUniqueStrings(o.effectUnits); err != nil {
 			return nil, err
+		}
+		isSubset := d != nil && d.roles[o.path] == typedIRDependencyCapsuleGeneratedSubset
+		if isSubset {
+			use := graph.subsetUse
+			if o.local == 0 || o.sourceOnly || use == nil || !use.coversOwner(p.SourcePackage(o.local)) ||
+				d.loader == nil || d.loader.capsulePlan == nil || d.loader.capsulePlan.localDisposition != d ||
+				!d.loader.capsulePlan.localV4() {
+				return nil, fmt.Errorf("missing actual generated subset local source effect authority")
+			}
+			spec := d.loader.capsulePlan.localSubsetSpecs()[o.path]
+			if spec == nil || spec.ForeignSource == nil {
+				return nil, fmt.Errorf("missing exact generated subset source effect declaration")
+			}
+			// Structural source-row count only: actual private original
+			// initializer rows and explicit assembly/declaration/directive
+			// metadata. No native task count or completion is inferred.
+			if requireEffects {
+				count := len(spec.PrivateInitializers) + len(spec.ForeignSource.AssemblyFiles) + 2*len(spec.ForeignSource.BodylessFunctions)
+				if count == 0 || len(o.subsetSourceOnly) != count {
+					return nil, fmt.Errorf("incomplete actual generated subset source-only effect receipt")
+				}
+				order := map[string]int{}
+				for i, unit := range o.effectUnits { order[unit] = i+1 }
+				previous := 0
+				for _, unit := range o.subsetSourceOnly {
+					at := order[unit.unit]
+					if at <= previous || !typedIRManualCanonicalDigest(unit.proofSHA) ||
+						!typedIRManualCanonicalDigest(unit.observerSHA) {
+						return nil, fmt.Errorf("different ordered generated subset source-only effect receipt")
+					}
+					previous = at
+				}
+			}
+		} else if len(o.subsetSourceOnly) != 0 {
+			return nil, fmt.Errorf("unexpected source-only effect receipt on an ordinary generated or omitted owner")
 		}
 		out.owners[o.id], paths[o.path] = o, true
 		out.ordered = append(out.ordered, o.id)
@@ -399,11 +474,24 @@ func typedIRPlanFixedLinkedInit(p *IRProgram, graph *typedIRFixedInitGraph,
 			return nil, fmt.Errorf("unlinked owner claims executable native task")
 		}
 		taskUnits, nativeOmissionGroups := 0, 0
+		subsetRemaining := map[string]typedIRFixedInitSubsetUnit{}
+		for _, unit := range o.subsetSourceOnly { subsetRemaining[unit.unit] = unit }
 		for i := range e.units {
 			u := &e.units[i]
 			if u.id != o.effectUnits[i] || !typedIRManualCanonicalDigest(u.proofSHA) ||
 				(u.phase != typedIRFixedInitStatic && u.phase != typedIRFixedInitStaticRead && u.phase != typedIRFixedInitTask && u.phase != typedIRFixedInitLazy && u.phase != typedIRFixedInitSourceOnly) {
 				return nil, fmt.Errorf("different actual checked source effect unit")
+			}
+			// The only allowed generated local source-only rows are
+			// the exact actual B effect/observer receipts already
+			// authorized by the same complete E no-observer graph.
+			subset, isSubsetSourceOnly := subsetRemaining[u.id]
+			if isSubsetSourceOnly {
+				if u.phase != typedIRFixedInitSourceOnly || u.disposition != typedIRFixedInitExplicitlyUnrepresented ||
+					u.proofSHA != subset.proofSHA || u.observerSHA != subset.observerSHA {
+					return nil, fmt.Errorf("different actual generated subset non-emitting effect")
+				}
+				delete(subsetRemaining, u.id)
 			}
 			ref := typedIRFixedInitRef{e.owner, u.id}
 			units[ref], indices[ref] = u, i
@@ -432,7 +520,7 @@ func typedIRPlanFixedLinkedInit(p *IRProgram, graph *typedIRFixedInitGraph,
 					actions[u.action] = true
 				}
 			case typedIRFixedInitExplicitlyUnrepresented:
-				if u.phase == typedIRFixedInitStaticRead || (u.phase == typedIRFixedInitSourceOnly && o.local != 0) ||
+				if u.phase == typedIRFixedInitStaticRead || (u.phase == typedIRFixedInitSourceOnly && o.local != 0 && !isSubsetSourceOnly) ||
 					u.action != "" || u.pureSHA != "" || len(u.after) != 0 ||
 					strings.TrimSpace(u.reason) == "" || !typedIRManualCanonicalDigest(u.observerSHA) {
 					return nil, fmt.Errorf("unrepresented effect lacks explicit scoped observer proof")
@@ -453,6 +541,9 @@ func typedIRPlanFixedLinkedInit(p *IRProgram, graph *typedIRFixedInitGraph,
 			default:
 				return nil, fmt.Errorf("unowned actual fixed initialization effect")
 			}
+		}
+		if len(subsetRemaining) != 0 {
+			return nil, fmt.Errorf("missing actual generated subset source-only effect unit")
 		}
 		_, invoked := byOwner[e.owner]
 		if invoked != (taskUnits != 0) ||
