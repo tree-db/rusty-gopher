@@ -48,7 +48,7 @@ PAIRED_CUSTODY_STEPS = (
 # Preserve exact original workloads, shards and required check; only
 # pinned local inputs, the one prior explicit online owner and receipts change.
 MIRROR_CUSTODY_REPLACEMENTS = (
-    ("core_a", 32, "32", "04e6cdebccd8cc0042b3097f2db80520869a6a7c5548d84b8188c1e2d895dd0f", "37fa2a1de69fbf81c1a6cc050c035748fcecb52f1671375c8bef17416f16976f"),
+    ("core_a", 32, "32", "04e6cdebccd8cc0042b3097f2db80520869a6a7c5548d84b8188c1e2d895dd0f", "6e5640d29cf59cebc3e203731f3ed51f01abe6d674ecc06a095ef8e8ab01dfc6"),
     ("core_a", 33, "33", "d59c6f5d305a7582841db83a39e2c49b8621163472bcae69c0708bbc282a3e45", "4ec83aa85bf56ef02b7d6d06ecfac40215d2456150438042f9fc93df69e8f268"),
     ("core_c", 28, "189", "91263a46915d9a3d6d8a6bf9654ced1b6b06fb8b947ce3890c94207d7c39b08b", "ac23aca3dd40c6ad5eb5c660f6dbf29b86a73a67530653efda452495e222ca2c"),
     ("core_c", 29, "190", "868b2ea4c923241f03e350fe298ed7306fdc5134545fe04dcfdae57edf414dc8", "a4bd289fc60d87223fe02fbc18875cd4b0950e958fb310376190252fbb4a9f7d"),

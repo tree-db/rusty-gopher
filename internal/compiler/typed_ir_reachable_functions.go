@@ -237,7 +237,7 @@ func(b *typedIRInstanceBindings) functionShell(x *typedIRInstance,symbol IRSymbo
 			r:=p.Symbols[f.Receiver]
 			if r.ID!=f.Receiver||r.Kind!=IRSymbolVar||r.Global||r.Object!=manual.signature.Recv()||
 				r.Type==0||int(r.Type)>=len(p.Types)||p.Types[r.Type].Go==nil||
-				!types.Identical(p.Types[r.Type].Go,manual.receiver){
+				!types.Identical(p.Types[r.Type].Go,manual.signature.Recv().Type()){
 				return nil,fmt.Errorf("different actual manual value receiver formal")
 			}
 		}

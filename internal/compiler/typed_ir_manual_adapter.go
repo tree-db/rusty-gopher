@@ -26,6 +26,9 @@ import (
 //go:embed runtime/go_manual_readonly.rs
 var typedIRManualReadOnlyRuntime []byte
 
+//go:embed runtime/go_manual_receiver.rs
+var typedIRManualReceiverRuntime []byte
+
 type typedIRManualArgMode string
 
 const (
@@ -145,22 +148,22 @@ func typedIRManualDecode(raw []byte) (typedIRManualManifest, error) {
 					case "variable":
 						if key!="initializers"{return m,fmt.Errorf("invalid manual adapter field spelling")}
 					case "receiver_type":
-						if key!="omissions"&&(key!="adapters"||schema!="go2rust-manual-adapters/v4"){return m,fmt.Errorf("invalid manual adapter receiver field")}
+						if key!="omissions"&&(key!="adapters"||(schema!="go2rust-manual-adapters/v4"&&schema!="go2rust-manual-adapters/v5")){return m,fmt.Errorf("invalid manual adapter receiver field")}
 					case "receiver_mode":
-						if key!="adapters"||schema!="go2rust-manual-adapters/v4"{return m,fmt.Errorf("invalid manual adapter receiver field")}
+						if key!="adapters"||(schema!="go2rust-manual-adapters/v4"&&schema!="go2rust-manual-adapters/v5"){return m,fmt.Errorf("invalid manual adapter receiver field")}
 					case "pointer":
 						if key!="omissions"{return m,fmt.Errorf("invalid manual adapter field spelling")}
 					default:
 						return m,fmt.Errorf("invalid manual adapter field spelling")
 					}
 				}
-				if key=="adapters"&&schema=="go2rust-manual-adapters/v4"{
+				if key=="adapters"&&(schema=="go2rust-manual-adapters/v4"||schema=="go2rust-manual-adapters/v5"){
 					name,hasType:=entry["receiver_type"];mode,hasMode:=entry["receiver_mode"]
 					if hasType!=hasMode{return m,fmt.Errorf("method adapter needs paired explicit receiver identity and mode")}
 					if hasType{
 						var receiverType,receiverMode *string
 						if err:=json.Unmarshal(name,&receiverType);err!=nil||receiverType==nil||!token.IsIdentifier(*receiverType)||*receiverType=="_"{return m,fmt.Errorf("invalid explicit manual receiver type")}
-						if err:=json.Unmarshal(mode,&receiverMode);err!=nil||receiverMode==nil||*receiverMode!=typedIRManualValueReceiverMode{return m,fmt.Errorf("invalid explicit manual receiver mode")}
+						if err:=json.Unmarshal(mode,&receiverMode);err!=nil||receiverMode==nil||(*receiverMode!=typedIRManualValueReceiverMode&&(schema!="go2rust-manual-adapters/v5"||*receiverMode!=typedIRManualPointerReceiverMode)){return m,fmt.Errorf("invalid explicit manual receiver mode")}
 					}
 				}
 				if key=="omissions"{
@@ -198,10 +201,10 @@ func typedIRManualDecode(raw []byte) (typedIRManualManifest, error) {
 		if len(m.Omissions)==0||(len(m.Adapters)==0&&len(m.Initializers)==0){
 			return m,fmt.Errorf("expected explicit v3 manual entries and nonempty declaration omissions")
 		}
-	case "go2rust-manual-adapters/v4":
-		if _,exists:=fields["initializers"];exists||len(m.Initializers)!=0||len(m.Adapters)==0||hasOmissions||len(m.Omissions)!=0{return m,fmt.Errorf("expected explicit nonempty v4 ordinary body entries without initializer/omission fields")}
+	case "go2rust-manual-adapters/v4","go2rust-manual-adapters/v5":
+		if _,exists:=fields["initializers"];exists||len(m.Initializers)!=0||len(m.Adapters)==0||hasOmissions||len(m.Omissions)!=0{return m,fmt.Errorf("expected explicit nonempty v4/v5 ordinary body entries without initializer/omission fields")}
 	default:
-		return m,fmt.Errorf("expected explicit v1 body entries, v2 initializer entries, v3 declaration omissions or v4 owned value method body entries")
+		return m,fmt.Errorf("expected explicit v1 body entries, v2 initializer entries, v3 declaration omissions, v4 owned value methods or v5 scoped owned-reference method body entries")
 	}
 	return m, nil
 }
@@ -382,7 +385,7 @@ func (m *typedIRManualPlan) match(spec typedIRManualEntry) (*typedIRManualDecl,e
 		return nil, fmt.Errorf("invalid manual adapter source identity: %s",spec.Function)
 	}
 	if spec.ReceiverType!=""||spec.ReceiverMode!=""{
-		pkg,file,origin,decl,sig,receiver,err:=typedIRManualValueMethodSource(p,spec)
+		pkg,file,origin,decl,sig,receiver,err:=typedIRManualMethodSource(p,spec,spec.ReceiverMode)
 		if err!=nil{return nil,err}
 		physical,rust,err:=typedIRManualRustBytes(m.root,spec.RustFile)
 		if err!=nil{return nil,err}
@@ -470,6 +473,7 @@ type typedIRManualBinding struct {
 	bindings *typedIRInstanceBindings
 	function *IRFunction
 	receiver IRTypeID
+	receiverValue IRTypeID // actual owned referent for explicit scoped pointer receiver
 	params,results []IRTypeID
 }
 
@@ -510,7 +514,12 @@ func (m *typedIRManualPlan) bind(b *typedIRInstanceBindings,
 	}else{
 		if f.Receiver==0||int(f.Receiver)>=len(p.Symbols)||d.signature.Recv()==nil{return nil,fmt.Errorf("missing actual manual method receiver slot")}
 		row:=p.Symbols[f.Receiver];obj:=d.signature.Recv()
-		if row.ID!=f.Receiver||row.Kind!=IRSymbolVar||row.Global||row.Object!=obj||row.Type==0||int(row.Type)>=len(p.Types)||p.Types[row.Type].Go==nil||!types.Identical(p.Types[row.Type].Go,d.receiver)||!types.Identical(obj.Type(),d.receiver){return nil,fmt.Errorf("different actual manual method receiver ABI slot")}
+		if row.ID!=f.Receiver||row.Kind!=IRSymbolVar||row.Global||row.Object!=obj||row.Type==0||int(row.Type)>=len(p.Types)||p.Types[row.Type].Go==nil||!types.Identical(p.Types[row.Type].Go,obj.Type()){return nil,fmt.Errorf("different actual manual method receiver ABI slot")}
+		if err:=typedIRManualMethodSignature(d.signature,d.receiver,d.spec.Args,d.spec.ReceiverMode);err!=nil{return nil,err}
+		if d.spec.ReceiverMode==typedIRManualPointerReceiverMode{
+			t:=p.Types[row.Type];if t.Kind!=IRTypePointer||t.Elem==0||int(t.Elem)>=len(p.Types)||p.Types[t.Elem].Go==nil||!types.Identical(p.Types[t.Elem].Go,d.receiver){return nil,fmt.Errorf("different actual manual pointer receiver referent")}
+			out.receiverValue=t.Elem
+		}
 		out.receiver=row.Type
 	}
 	groups:=[][]IRSymbolID{f.Params,f.Results}
@@ -573,6 +582,7 @@ type typedIRManualArtifact struct {
 	Modes []typedIRManualArgMode `json:"argument_modes"`
 	Role string `json:"role"`
 	NeedsReadOnlyBytes bool `json:"readonly_bytes"`
+	NeedsReceiverBorrow bool `json:"receiver_borrow,omitempty"`
 	Wrapper,Source []byte `json:"-"`
 }
 
@@ -587,7 +597,7 @@ func (m *typedIRManualPlan) artifact(e irRustEmitter, b *typedIRManualBinding) (
 	}
 	now,err:=m.bind(b.bindings,b.function)
 	if err!=nil{return nil,err}
-	if now.decl!=b.decl || now.receiver!=b.receiver || len(now.params)!=len(b.params) || len(now.results)!=len(b.results) {
+	if now.decl!=b.decl || now.receiver!=b.receiver || now.receiverValue!=b.receiverValue || len(now.params)!=len(b.params) || len(now.results)!=len(b.results) {
 		return nil,fmt.Errorf("different final manual ABI")
 	}
 	for j,t:=range now.params {if t!=b.params[j]{return nil,fmt.Errorf("different final manual parameter")}}
@@ -600,10 +610,20 @@ func (m *typedIRManualPlan) artifact(e irRustEmitter, b *typedIRManualBinding) (
 	fmt.Fprintf(&body,"// Explicit manually owned Rust callable; generated ABI only.\n#[forbid(unsafe_code)]\n#[path = %s]\nmod source;\n",quote(sourceName))
 	var args,formals,sourceFormals,results []string
 	readonly:=false
+	borrowReceiver:=b.receiverValue!=0
 	if b.receiver!=0{
 		rt,err:=e.rustType(b.receiver);if err!=nil{return nil,err}
-		fmt.Fprintf(&body,"pub(crate) type Receiver = %s;\n",rt)
-		formals=append(formals,"receiver: "+rt);sourceFormals=append(sourceFormals,"Receiver");args=append(args,"receiver")
+		formals=append(formals,"receiver: "+rt)
+		if borrowReceiver{
+			value,err:=e.rustType(b.receiverValue);if err!=nil{return nil,err}
+			fmt.Fprintf(&body,"pub(crate) type ReceiverValue = %s;\n",value)
+			body.WriteString("pub(crate) type Receiver<'a> = crate::go_manual_receiver::ReadWriteReceiver<'a, ReceiverValue>;\n")
+			sourceFormals=append(sourceFormals,"Receiver<'a>")
+			args=append(args,"crate::go_manual_receiver::ReadWriteReceiver::from_ptr(&receiver)")
+		}else{
+			fmt.Fprintf(&body,"pub(crate) type Receiver = %s;\n",rt)
+			sourceFormals=append(sourceFormals,"Receiver");args=append(args,"receiver")
+		}
 	}
 	for j,id:=range b.params {
 		rt,err:=e.rustType(id)
@@ -631,7 +651,7 @@ func (m *typedIRManualPlan) artifact(e irRustEmitter, b *typedIRManualBinding) (
 		results=append(results,name)
 	}
 	quantifier:=""
-	if readonly {quantifier="for<'a> "}
+	if readonly||borrowReceiver {quantifier="for<'a> "}
 	resultType:=irResultType(results)
 	fmt.Fprintf(&body,"const IMPLEMENTATION: %sfn(%s) -> %s = source::invoke;\n",quantifier,strings.Join(sourceFormals,", "),resultType)
 	fmt.Fprintf(&body,"pub(crate) fn call(%s) -> %s {\n    IMPLEMENTATION(%s)\n}\n",strings.Join(formals,", "),resultType,strings.Join(args,", "))
@@ -644,6 +664,6 @@ func (m *typedIRManualPlan) artifact(e irRustEmitter, b *typedIRManualBinding) (
 		WrapperPath:"src/"+module+".rs",SourcePath:"src/"+sourceName,
 		InputRustFile:d.spec.RustFile,RustSHA256:d.spec.RustSHA256,
 		WrapperSHA256:typedIRManualDigest(wrapper),Modes:append([]typedIRManualArgMode{},d.spec.Args...),
-		Role:"manual",NeedsReadOnlyBytes:readonly,Wrapper:wrapper,Source:append([]byte(nil),d.rust...),
+		Role:"manual",NeedsReadOnlyBytes:readonly,NeedsReceiverBorrow:borrowReceiver,Wrapper:wrapper,Source:append([]byte(nil),d.rust...),
 	},nil
 }

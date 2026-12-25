@@ -1,0 +1,18 @@
+{
+  "schema": "go2rust-manual-adapters/v5",
+  "adapters": [
+    {
+      "package": "example.invalid/manualpointerreceiver",
+      "go_file": "counter.go",
+      "go_sha256": "e4d20e07cb2c46b64a520b234ad1a79cc3081c83d52b33401b8d032a2d400580",
+      "function": "Add",
+      "rust_file": "counter_add.rs",
+      "rust_sha256": "b4d45ba67ea12c5c404d97ffd15a17876da35b65549d99f962ab84f048960fd8",
+      "args": [
+        "value"
+      ],
+      "receiver_type": "Counter",
+      "receiver_mode": "pointer_receiver_readwrite_borrow"
+    }
+  ]
+}

@@ -63,6 +63,10 @@ func typedIRManualValueMethodSelection(receiver *types.Named, origin *types.Func
 // package and canonical named receiver base. Neither a method name
 // from a different base nor a matching Rust carrier is an identity.
 func typedIRManualValueMethodOrigin(p *IRProgram, packagePath, receiverType, function string) (*types.Func, error) {
+	return typedIRManualMethodOrigin(p, packagePath, receiverType, function, typedIRManualValueReceiverMode)
+}
+
+func typedIRManualMethodOrigin(p *IRProgram, packagePath, receiverType, function, mode string) (*types.Func, error) {
 	fail := func() (*types.Func, error) {
 		return nil, fmt.Errorf("missing actual maintained value method declaration")
 	}
@@ -87,12 +91,20 @@ func typedIRManualValueMethodOrigin(p *IRProgram, packagePath, receiverType, fun
 	if receiver == nil {
 		return fail()
 	}
-	selection := types.NewMethodSet(receiver).Lookup(owner, function)
+	var methodType types.Type = receiver
+	switch mode {
+	case typedIRManualValueReceiverMode:
+	case typedIRManualPointerReceiverMode:
+		methodType = types.NewPointer(receiver)
+	default:
+		return fail()
+	}
+	selection := types.NewMethodSet(methodType).Lookup(owner, function)
 	if selection == nil {
 		return fail()
 	}
 	origin, _ := selection.Obj().(*types.Func)
-	if origin == nil || origin.Name() != function || typedIRManualValueMethodSelection(receiver, origin) == nil {
+	if origin == nil || origin.Name() != function || typedIRManualMethodSelection(receiver, origin, mode) == nil {
 		return fail()
 	}
 	return origin, nil
@@ -102,16 +114,20 @@ func typedIRManualValueMethodOrigin(p *IRProgram, packagePath, receiverType, fun
 // syntax and canonical receiver formal. Rust asset bytes and manifest
 // ownership are rechecked by the containing existing manual plan.
 func typedIRManualValueMethodSource(p *IRProgram, spec typedIRManualEntry) (*Package, IRFileID, *types.Func, *ast.FuncDecl, *types.Signature, *types.Named, error) {
+	return typedIRManualMethodSource(p, spec, typedIRManualValueReceiverMode)
+}
+
+func typedIRManualMethodSource(p *IRProgram, spec typedIRManualEntry, mode string) (*Package, IRFileID, *types.Func, *ast.FuncDecl, *types.Signature, *types.Named, error) {
 	fail := func() (*Package, IRFileID, *types.Func, *ast.FuncDecl, *types.Signature, *types.Named, error) {
 		return nil, 0, nil, nil, nil, nil, fmt.Errorf("unproved actual selected manual value method source: %s.%s", spec.ReceiverType, spec.Function)
 	}
 	if p == nil || p.Compiler == nil || p.Compiler.fs == nil ||
-		spec.ReceiverMode != typedIRManualValueReceiverMode ||
+		spec.ReceiverMode != mode ||
 		!typedIRManualRelative(spec.GoFile, ".go") || strings.HasSuffix(spec.GoFile, "_test.go") ||
 		!typedIRManualCanonicalDigest(spec.GoSHA256) || spec.Args == nil {
 		return fail()
 	}
-	origin, err := typedIRManualValueMethodOrigin(p, spec.Package, spec.ReceiverType, spec.Function)
+	origin, err := typedIRManualMethodOrigin(p, spec.Package, spec.ReceiverType, spec.Function, mode)
 	if err != nil {
 		return fail()
 	}
@@ -152,7 +168,7 @@ func typedIRManualValueMethodSource(p *IRProgram, spec typedIRManualEntry) (*Pac
 	}
 	receiver := typedIRManualValueReceiverType(pkg.Type, spec.ReceiverType)
 	sig, _ := origin.Type().(*types.Signature)
-	if err := typedIRManualValueMethodSignature(sig, receiver, spec.Args); err != nil {
+	if err := typedIRManualMethodSignature(sig, receiver, spec.Args, mode); err != nil {
 		return fail()
 	}
 	var decl *ast.FuncDecl
@@ -166,7 +182,15 @@ func typedIRManualValueMethodSource(p *IRProgram, spec typedIRManualEntry) (*Pac
 			return fail()
 		}
 		field := d.Recv.List[0]
-		receiverName, ok := ast.Unparen(field.Type).(*ast.Ident)
+		receiverExpr := ast.Unparen(field.Type)
+		if mode == typedIRManualPointerReceiverMode {
+			pointer, ok := receiverExpr.(*ast.StarExpr)
+			if !ok {
+				return fail()
+			}
+			receiverExpr = ast.Unparen(pointer.X)
+		}
+		receiverName, ok := receiverExpr.(*ast.Ident)
 		if !ok || len(field.Names) != 1 ||
 			pkg.Info.Uses[receiverName] != receiver.Obj() ||
 			pkg.Info.Defs[field.Names[0]] != sig.Recv() ||
@@ -175,7 +199,7 @@ func typedIRManualValueMethodSource(p *IRProgram, spec typedIRManualEntry) (*Pac
 		}
 		decl = d
 	}
-	if decl == nil || typedIRManualValueMethodSelection(receiver, origin) == nil {
+	if decl == nil || typedIRManualMethodSelection(receiver, origin, mode) == nil {
 		return fail()
 	}
 	if p.Entry != 0 && int(p.Entry) < len(p.Symbols) && p.Symbols[p.Entry].Object == origin {
@@ -186,12 +210,19 @@ func typedIRManualValueMethodSource(p *IRProgram, spec typedIRManualEntry) (*Pac
 			return fail()
 		}
 	}
+	if mode == typedIRManualPointerReceiverMode && !typedIRManualPointerReceiverLocalUses(pkg.Info, decl, sig) {
+		return fail()
+	}
 	return pkg, id, origin, decl, sig, receiver, nil
 }
 
 // A generated declaration can describe the same stable method contract
 // without a handwritten implementation or a manifest selection.
 func typedIRManualValueMethodSourceForOrigin(p *IRProgram, origin *types.Func, modes []typedIRManualArgMode) (*Package, IRFileID, *ast.FuncDecl, *types.Signature, *types.Named, error) {
+	return typedIRManualMethodSourceForOrigin(p, origin, modes, typedIRManualValueReceiverMode)
+}
+
+func typedIRManualMethodSourceForOrigin(p *IRProgram, origin *types.Func, modes []typedIRManualArgMode, mode string) (*Package, IRFileID, *ast.FuncDecl, *types.Signature, *types.Named, error) {
 	fail := func() (*Package, IRFileID, *ast.FuncDecl, *types.Signature, *types.Named, error) {
 		return nil, 0, nil, nil, nil, fmt.Errorf("missing actual selected value method source")
 	}
@@ -202,7 +233,15 @@ func typedIRManualValueMethodSourceForOrigin(p *IRProgram, origin *types.Func, m
 	if sig == nil || sig.Recv() == nil {
 		return fail()
 	}
-	receiver, _ := types.Unalias(sig.Recv().Type()).(*types.Named)
+	receiverType := types.Unalias(sig.Recv().Type())
+	if mode == typedIRManualPointerReceiverMode {
+		pointer, ok := receiverType.(*types.Pointer)
+		if !ok {
+			return fail()
+		}
+		receiverType = types.Unalias(pointer.Elem())
+	}
+	receiver, _ := receiverType.(*types.Named)
 	if receiver == nil || receiver.Obj() == nil || receiver.Obj().Pkg() != origin.Pkg() {
 		return fail()
 	}
@@ -233,8 +272,8 @@ func typedIRManualValueMethodSourceForOrigin(p *IRProgram, origin *types.Func, m
 	f := p.Files[file]
 	spec := typedIRManualEntry{Package: origin.Pkg().Path(), GoFile: f.Path,
 		GoSHA256: typedIRManualDigest(f.Source), Function: origin.Name(), Args: modes,
-		ReceiverType: receiver.Obj().Name(), ReceiverMode: typedIRManualValueReceiverMode}
-	q, id, actual, decl, checked, named, err := typedIRManualValueMethodSource(p, spec)
+		ReceiverType: receiver.Obj().Name(), ReceiverMode: mode}
+	q, id, actual, decl, checked, named, err := typedIRManualMethodSource(p, spec, mode)
 	if err != nil || actual != origin || id != file || checked != sig || named != receiver {
 		return fail()
 	}
