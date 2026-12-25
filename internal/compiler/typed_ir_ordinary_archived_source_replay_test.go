@@ -272,6 +272,14 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			os.Getenv("RG_ORDINARY_ARCHIVE_SIDECARS_ONLY")=="1"{t.Fatal("root main-domain qualification requires its own pinned Linux run")}
 		cases=[]archiveTestStartupCase{{"root-domain-main",archiveTestVariation{base:archiveTestBase,main:archiveTestMain,mainModule:"example.test"},""}}
 	}
+	streamingOnly:=os.Getenv("RG_ORDINARY_ARCHIVE_STREAMING_ONLY")=="1"
+	if streamingOnly{
+		if rootDomainOnly||resume!=""||runtimeResume!=""||actionResume!=""||localDarwin||
+			os.Getenv("RG_ORDINARY_ARCHIVE_MANUAL_ONLY")=="1"||
+			os.Getenv("RG_ORDINARY_ARCHIVE_PREPARED_STARTUP_ONLY")=="1"||os.Getenv("RG_ORDINARY_ARCHIVE_ACTIONS_ONLY")=="1"||
+			os.Getenv("RG_ORDINARY_ARCHIVE_SIDECARS_ONLY")=="1"{t.Fatal("streaming archive qualification requires its own pinned Linux run")}
+		cases=[]archiveTestStartupCase{{"streamed-large-archive",archiveTestVariation{base:archiveTestBase,main:archiveTestMain,baseMembers:archiveTestStreamingMembers(t)},""}}
+	}
 	manualOnly:=os.Getenv("RG_ORDINARY_ARCHIVE_MANUAL_ONLY")=="1"
 	if manualOnly{
 		if resume!=""||runtimeResume!=""||actionResume!=""||localDarwin||
@@ -452,6 +460,32 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 				write(fmt.Sprintf("%s-member-%d.bin",name,i),body)
 			}
 		}
+		if streamingOnly{
+			raw,diagnostic:=run(name+"-selected-metadata",app,native,0,goTool,"list","-mod=readonly","-compiled","-json","example.test/base")
+			var selected typedIRSelectedListPackage
+			if len(diagnostic)!=0||json.Unmarshal(raw,&selected)!=nil||
+				selected.ImportPath!="example.test/base"||!slices.Equal(selected.GoFiles,[]string{"same.go"})||typedIRArchivedForeign(selected.GoPackage){
+				t.Fatalf("different actual streaming archive selected source: %s",raw)
+			}
+			zipPath:=filepath.Join(cache,"cache/download/example.test/base/@v/v1.0.0.zip")
+			size,digest:=archiveTestStreamingFile(t,zipPath)
+			if size<=16<<20||size>typedIRArchiveZipMax{t.Fatalf("fixture does not exceed old ZIP bound: %d",size)}
+			var members [][3]any
+			for _,m:=range row.variation.baseMembers{
+				n,sha:=archiveTestStreamingFile(t,filepath.Join(cache,"example.test/base@v1.0.0",filepath.FromSlash(m.name)))
+				if n!=int64(len(m.body))||sha!=externalSHA([]byte(m.body)){t.Fatalf("different actual original sidecar: %s",m.name)}
+				members=append(members,[3]any{m.name,n,sha})
+			}
+			snapshot,hash,err:=typedIRArchiveReadModule(cache,"cache/download/example.test/base/@v/v1.0.0.zip","example.test/base@v1.0.0/",map[string]bool{"":true},typedIRArchiveSelectedBytesMax)
+			if err!=nil{t.Fatal(err)}
+			for _,m:=range row.variation.baseMembers{
+				p,ok:=snapshot.members[m.name]
+				if !ok||p.captured||p.source!=nil||p.size!=int64(len(m.body))||p.sha!=externalSHA([]byte(m.body)){t.Fatalf("sidecar was lost or materialized in streaming snapshot: %s",m.name)}
+			}
+			receipt,err:=json.MarshalIndent(map[string]any{"zip_bytes":size,"zip_sha256":digest,"archive_h1":hash,"uncompressed_bytes":snapshot.uncompressedBytes,"retained_selected_bytes":snapshot.retainedBytes,"members":members},"","  ")
+			if err!=nil{t.Fatal(err)}
+			write(name+"-streaming-custody.json",receipt)
+		}
 		want := 0
 		if row.diagnostic != ""||row.variation.compatibilityNegative {
 			want = 2
@@ -625,6 +659,40 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			if !slices.Contains(rustLeaves, leaf) {
 				t.Fatalf("missing generated counterpart %s", leaf)
 			}
+		}
+		if streamingOnly{
+			// Mutate a single byte of the exact same extracted sidecar,
+			// not the ZIP. Original native and emitted crate remain intact.
+			rel:=filepath.Join(cache,"example.test/base@v1.0.0",filepath.FromSlash(archiveTestStreamingLarge))
+			info,err:=os.Stat(rel)
+			if err!=nil||!info.Mode().IsRegular(){t.Fatal("missing authenticated original large member")}
+			if err=os.Chmod(rel,0600);err!=nil{t.Fatal(err)}
+			f,err:=os.OpenFile(rel,os.O_RDWR,0600);if err!=nil{t.Fatal(err)}
+			var value [1]byte
+			const offset=9*1024*1024
+			if _,err=f.ReadAt(value[:],offset);err!=nil{t.Fatal(err)}
+			value[0]^=1
+			if _,err=f.WriteAt(value[:],offset);err!=nil{t.Fatal(err)}
+			if err=f.Close();err!=nil{t.Fatal(err)}
+			n,sha:=archiveTestStreamingFile(t,rel)
+			if n!=18<<20||sha!=archiveTestStreamingMutatedSHA{t.Fatal("independent exact mutated sidecar pin differs")}
+			write(name+"-mutation.txt",[]byte(fmt.Sprintf("bytes=%d\nsha256=%s\noffset=%d\n",n,sha,offset)))
+			badOut:=filepath.Join(work,"mutated-large-archive")
+			mutationArgs:=append([]string(nil),translateArgs...)
+			mutationArgs[len(mutationArgs)-1]=badOut
+			badStdout,badStderr:=run(name+"-mutation-translate",work,goEnv,2,cli,mutationArgs...)
+			var refusal Reject
+			if _,statErr:=os.Lstat(badOut);len(badStdout)!=0||!os.IsNotExist(statErr)||json.Unmarshal(badStderr,&refusal)!=nil||
+				!strings.Contains(refusal.Detail,"archived extracted package bytes differ"){
+				t.Fatalf("mutated sidecar did not atomically refuse: %q %q",badStdout,badStderr)
+			}
+			f,err=os.OpenFile(rel,os.O_RDWR,0600);if err!=nil{t.Fatal(err)}
+			value[0]^=1
+			if _,err=f.WriteAt(value[:],offset);err!=nil{t.Fatal(err)}
+			if err=f.Close();err!=nil{t.Fatal(err)}
+			if err=os.Chmod(rel,info.Mode().Perm());err!=nil{t.Fatal(err)}
+			n,sha=archiveTestStreamingFile(t,rel)
+			if n!=18<<20||sha!=archiveTestStreamingLargeSHA{t.Fatal("failed to restore test-owned exact source")}
 		}
 		// The stock reference process has already ended and its bytes/status
 		// are retained. Its executable is not present when testing Rust.
