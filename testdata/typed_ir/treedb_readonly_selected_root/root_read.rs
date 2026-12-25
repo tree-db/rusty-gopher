@@ -7,11 +7,11 @@ const SIZE:usize=4096;
 #[derive(Debug,PartialEq,Eq)]
 pub(crate) enum RootFault{Corrupt,PriorClosureMismatch,UnsupportedLayout,KeyBudget}
 type R<T>=Result<T,RootFault>;
-fn req(ok:bool)->R<()>{if ok{Ok(())}else{Err(RootFault::Corrupt)}}
-fn u16at(b:&[u8],i:usize)->u16{u16::from_le_bytes(b[i..i+2].try_into().unwrap())}
-fn u32at(b:&[u8],i:usize)->u32{u32::from_le_bytes(b[i..i+4].try_into().unwrap())}
-fn u64at(b:&[u8],i:usize)->u64{u64::from_le_bytes(b[i..i+8].try_into().unwrap())}
-fn page(b:&[u8],id:u64)->R<&[u8]>{
+pub(crate) fn req(ok:bool)->R<()>{if ok{Ok(())}else{Err(RootFault::Corrupt)}}
+pub(crate) fn u16at(b:&[u8],i:usize)->u16{u16::from_le_bytes(b[i..i+2].try_into().unwrap())}
+pub(crate) fn u32at(b:&[u8],i:usize)->u32{u32::from_le_bytes(b[i..i+4].try_into().unwrap())}
+pub(crate) fn u64at(b:&[u8],i:usize)->u64{u64::from_le_bytes(b[i..i+8].try_into().unwrap())}
+pub(crate) fn page(b:&[u8],id:u64)->R<&[u8]>{
     let n=usize::try_from(id).ok().and_then(|x|x.checked_mul(SIZE)).ok_or(RootFault::Corrupt)?;
     let end=n.checked_add(SIZE).ok_or(RootFault::Corrupt)?;
     let p=b.get(n..end).ok_or(RootFault::Corrupt)?;
@@ -27,14 +27,14 @@ fn page(b:&[u8],id:u64)->R<&[u8]>{
 pub(crate) struct PriorClosure{pub slot:u64,pub seq:u64,pub record:u64,pub manifest:u64,pub bytes:u64,pub entries:u32,pub pages:u32,pub total:u64}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(crate) struct Selected{pub proof:PriorClosure,pub user:u64,pub system:u64,pub store:u64}
-fn candidate(index:&[u8],slot:u64)->R<Selected>{
+pub(crate) fn candidate(index:&[u8],slot:u64)->R<Selected>{
     let m=page(index,slot)?;
-    req(u16at(m,12)&0x000f==1&&u16at(m,14)==0&&&m[16..24]==b"TDMETV1\0"
+    req(u16at(m,12)&0x003f==1&&u16at(m,14)==0&&&m[16..24]==b"TDMETV1\0"
         &&u16at(m,24)==1&&u16at(m,26)==1&&u16at(m,28)==104&&u16at(m,30)==0)?;
     let seq=u64at(m,32);let durable=u64at(m,40);let record=u64at(m,48);
     req(seq!=0&&durable<=seq&&record>=2&&m[88..120].iter().any(|&x|x!=0))?;
     let r=page(index,record)?;
-    req(u16at(r,12)&0x000f==10&&u16at(r,14)==0&&&r[16..24]==b"DROOTV1\0"
+    req(u16at(r,12)&0x003f==10&&u16at(r,14)==0&&&r[16..24]==b"DROOTV1\0"
         &&u16at(r,24)==1&&u16at(r,26)==384&&r[28..32].iter().all(|&x|x==0)
         &&r[352..].iter().all(|&x|x==0)&&r[312..344]==m[88..120]
         &&r[280..312]==m[56..88]&&u64at(r,32)==seq&&u64at(r,40)==durable)?;
@@ -43,7 +43,7 @@ fn candidate(index:&[u8],slot:u64)->R<Selected>{
         (system==0||(system>=2&&system<total)))?;
     for id in [user,system].into_iter().filter(|&id|id!=0){
         let p=page(index,id)?;
-        req(matches!(u16at(p,12)&0x000f,3|4))?;
+        req(matches!(u16at(p,12)&0x003f,3|4))?;
     }
     let manifest=u64at(r,176);let bytes=u64at(r,184);
     let entries=u32at(r,192);let pages=u32at(r,196);
