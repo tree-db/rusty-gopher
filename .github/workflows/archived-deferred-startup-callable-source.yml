@@ -1,0 +1,130 @@
+name: Archived stored callable startup source-only classification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/archived-deferred-startup-callable-source.yml'
+      - 'internal/compiler/**'
+permissions:
+  contents: read
+concurrency:
+  group: archived-deferred-startup-callable-source-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  source-only:
+    name: Optional / exact archived stored callable values and deferred source bodies
+    if: ${{ github.head_ref == 'generic/archived-deferred-startup-callable-source' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Authenticate immutable source-only candidate and exact fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=65e7c60e1096bd707ba76bea374c4eacc8cc0cc2
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          previous=871018ed4c517053be4efc56e11387552644934f
+          test "$(git rev-parse HEAD^)" = "$previous"
+          test "$(git rev-parse HEAD^^)" = "$base"
+          test "$(git rev-parse "$previous^{tree}")" = e76bade79a16cc5419be10593370ec01ed72bca5
+          test "$(git rev-parse "$base^{tree}")" = ca7f9cf55398db6474e2dbcfeb5013410af0a569
+          printf '%s\n' .github/workflows/archived-deferred-startup-callable-source.yml internal/compiler/typed_ir_archived_owned_deferred_startup_callables.go | LC_ALL=C sort | cmp - <(git diff --name-only "$previous" HEAD | LC_ALL=C sort)
+          test "$(git rev-list --parents -n1 HEAD | wc -w)" = 2
+          test -z "$(git status --porcelain)"
+          printf '%s\n' .github/workflows/archived-deferred-startup-callable-source.yml \
+            internal/compiler/typed_ir_archived_owned_deferred_startup_callables.go \
+            internal/compiler/typed_ir_archived_owned_deferred_startup_callables_test.go \
+            internal/compiler/typed_ir_archived_owned_deferred_startup_callables_actual_test.go | LC_ALL=C sort | cmp - <(git diff --name-only "$base" HEAD | LC_ALL=C sort)
+          printf '%s  %s\n' '53d38ff8f1862ad125f3c51ed2b90092d259179c689752b4f2f109d5e30437ed' internal/compiler/typed_ir_archived_owned_deferred_startup_callables.go \
+            '4d1ba1264d68d82fb354bf3296038dc52e5df6ddd33bd43fb6b69d933a7e1393' internal/compiler/typed_ir_archived_owned_deferred_startup_callables_test.go \
+            'e4e159384be2ef04599ec032882d15117416cdbe1dc7e9a9e6cb31bc054cd9ca' internal/compiler/typed_ir_archived_owned_deferred_startup_callables_actual_test.go | sha256sum --strict --check
+          test "$(go env GOVERSION)" = go1.26.3
+          test "$(go env GOOS)" = linux
+          test "$(go env GOARCH)" = amd64
+          go telemetry off
+      - name: Actual Go source checker and archive-author source-only fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$(realpath "$RUNNER_TEMP")/archived-deferred-callable-source-proof"
+          mkdir "$proof"
+          mkdir "$proof/evidence"
+          export RG_ARCHIVED_DEFERRED_CALLABLE_EVIDENCE="$proof/evidence"
+          set +e
+          go test -p=2 -mod=readonly -tags rg_archived_deferred_startup_callables ./internal/compiler -run '^(TestTypedIRArchivedStoredCallableValueShapes|TestTypedIRArchivedDeferredStartupActualSourceRegistry)$' -count=1 -v >"$proof/test.stdout" 2>"$proof/test.stderr"
+          rc=$?
+          set -e
+          printf '%s\n' "$rc" >"$proof/test.status"
+          cat "$proof/test.stdout" "$proof/test.stderr"
+          test "$rc" = 0
+          grep -F -- '--- PASS: TestTypedIRArchivedStoredCallableValueShapes' "$proof/test.stdout"
+          grep -F -- '--- PASS: TestTypedIRArchivedDeferredStartupActualSourceRegistry' "$proof/test.stdout"
+      - name: Rejoin actual selected source fixture rows (no application)
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$(realpath "$RUNNER_TEMP")/archived-deferred-callable-source-proof"
+          python3 -IB - "$proof" <<'PY'
+          import hashlib,json,sys,collections
+          from pathlib import Path
+          proof=Path(sys.argv[1])
+          evidence=proof/"evidence"
+          raw=(evidence/"original-base.go").read_bytes()
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          source=json.loads((evidence/"actual-selected-source-census.json").read_bytes())
+          rows=json.loads((evidence/"actual-deferred-callable-source-rows.json").read_bytes())
+          assert source["diagnostic_roster_complete"] and source["typechecked_packages"]==3
+          assert source["source_calls"]["complete"] and source["source_references"]["complete"] and source["startup_roots"]["complete"]
+          assert len(rows)==5 and collections.Counter(r["original_global"]["name"] for r in rows)=={"stored":2,"closure":1,"direct":1,"nested":1}
+          for row in rows:
+              root=row["original_root"]
+              lo,hi=row["operand_start"],row["operand_end"]
+              assert root["go_sha256"]==sha(raw) and 0<=root["go_start"]<=lo<hi<=root["go_end"]<=len(raw)
+              assert row["operand_sha256"]==sha(raw[lo:hi]) and root["root_sha256"]==sha(raw[root["go_start"]:root["go_end"]])
+              assert row["disposition"]=="actual_selected_source_value_registration_body_demand_and_storage_effect_unproved_no_provider_or_omission"
+              if row["original_global"]["name"]=="stored":
+                  assert len(row["all_root_syntactic_calls"])==1
+                  assert row["all_root_syntactic_calls"][0]["kind"]=="builtin" and row["all_root_syntactic_calls"][0]["target_name"]=="make"
+                  assert len(row["all_global_syntactic_references"])==2
+              if row["kind"]=="source_function_value_registration":
+                  assert row["target_source_declaration"]["role"]=="function"
+                  assert row["all_target_direct_syntactic_calls"] and row["all_target_callable_syntactic_references"]
+              else:
+                  assert row["kind"]=="source_closure_value_registration" and len(row["nested_closure_syntactic_calls"])==1
+                  assert row["nested_closure_syntactic_calls"][0]["closure_depth"]>0
+          result={"status":"PASS_SOURCE_ONLY","checked_source_packages":3,"actual_registration_rows":len(rows),
+                  "actual_go_source_checker":True,"application_native_built_or_run":False,"translation_or_rust_run":False,
+                  "provider_or_omission_authority":False,"evidence_rows_sha256":sha((evidence/"actual-deferred-callable-source-rows.json").read_bytes())}
+          (proof/"RESULT.json").write_text(json.dumps(result,indent=2)+"\n")
+          print(json.dumps(result,indent=2))
+          PY
+      - name: Retain actual source-only evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: archived-deferred-callable-source-proof
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: ${{ runner.temp }}/archived-deferred-callable-source-proof/**
