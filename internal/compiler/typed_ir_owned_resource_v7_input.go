@@ -107,6 +107,7 @@ type typedIROwnedV7Input struct{
  archiveRegistrationRaw []byte
  archiveStartupManifestPath string
  archiveLibrary *typedIROwnedArchiveLibraryInputs // explicit separate private compile-only source acquisition
+ archiveCombined *typedIROwnedArchiveCombinedInputs // explicit separate provisional combined source+IR candidate, no execution
 }
 
 func typedIROwnedV7Decode(raw []byte)(typedIROwnedV7Manifest,error){

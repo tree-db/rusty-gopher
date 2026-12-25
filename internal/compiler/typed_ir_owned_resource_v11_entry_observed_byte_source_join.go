@@ -11,7 +11,7 @@ import(
 
 func typedIROwnedV11ObserveOwnedByteSources(p *IRProgram,m typedIROwnedV11Manifest,q *typedIRInstanceGraph)([]*typedIROwnedObservedByteSource,error){
  if p==nil||q==nil||q.selectedSourceProgram!=p||q.archiveCutObservation==nil||q.archiveCutObservation.program!=p||
- !q.archiveCutObservation.entryOnly||q.manualPlan!=nil||q.expanded!=len(q.instances){
+ (!q.archiveCutObservation.entryOnly&&!typedIROwnedArchivedCombinedSourceScope(p,q))||q.manualPlan!=nil||q.expanded!=len(q.instances){
   return nil,fmt.Errorf("missing actual complete nonemitting entry-only graph for owned-byte source observation")
  }
  owner,err:=typedIROwnedV11CheckedNamed(p,m.Resource.Package,m.Resource.Type);if err!=nil{return nil,err}
@@ -21,7 +21,8 @@ func typedIROwnedV11ObserveOwnedByteSources(p *IRProgram,m typedIROwnedV11Manife
  frames:=[]*ast.FuncDecl{}
  var consumer *types.Func
  for _,x:=range q.Instances(){
-  if x==nil||x.InitOwner{return nil,fmt.Errorf("different actual entry-only source graph frame")}
+  if x==nil{return nil,fmt.Errorf("different actual source graph frame")}
+  if x.InitOwner{if e:=typedIROwnedArchivedCombinedSyntheticResourceSourceFence(p,q,x);e!=nil{return nil,e};continue}
   if x.External||q.archiveCutObservation.seen[x.ID]!=""{continue}
   if x.Decl==nil||x.Origin==nil||x.Signature==nil||len(x.Args)!=0||x.Decl.Body==nil{
    return nil,fmt.Errorf("unsupported actual concrete/generic entry-only source observer frame")

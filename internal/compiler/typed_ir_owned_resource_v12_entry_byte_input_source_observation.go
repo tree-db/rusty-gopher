@@ -38,7 +38,7 @@ type typedIROwnedV11ByteInputSourceReport struct{
 func typedIROwnedV11ObserveByteInputs(p *IRProgram,m typedIROwnedV11Manifest,q *typedIRInstanceGraph)(*typedIROwnedV11ByteInputSourceReport,error){
  fail:=func(reason string)(*typedIROwnedV11ByteInputSourceReport,error){return nil,fmt.Errorf("unproved actual entry-only byte input source: %s",reason)}
  if p==nil||q==nil||q.selectedSourceProgram!=p||q.archiveCutObservation==nil||q.archiveCutObservation.program!=p||
- !q.archiveCutObservation.entryOnly||q.manualPlan!=nil||q.expanded!=len(q.instances){return fail("actual complete entry-only graph observation")}
+ (!q.archiveCutObservation.entryOnly&&!typedIROwnedArchivedCombinedSourceScope(p,q))||q.manualPlan!=nil||q.expanded!=len(q.instances){return fail("actual complete entry-only graph observation")}
  if err:=typedIROwnedV11RecheckSourceOnly(p.ownedV7,p);err!=nil{return nil,err}
  owner,err:=typedIROwnedV11CheckedNamed(p,m.Resource.Package,m.Resource.Type);if err!=nil{return nil,err}
  child,err:=typedIROwnedV11CheckedNamed(p,m.Child.Package,m.Child.Type);if err!=nil{return nil,err}
@@ -58,7 +58,8 @@ func typedIROwnedV11ObserveByteInputs(p *IRProgram,m typedIROwnedV11Manifest,q *
  seenFrames:=map[*ast.FuncDecl]bool{}
  var helper *types.Func;ownerFormal:=-1;boundFormals:=[]int{}
  for _,x:=range q.Instances(){
-  if x==nil||x.InitOwner{return fail("actual ordinary entry-only source frames")}
+  if x==nil{return fail("actual ordinary source frames")}
+  if x.InitOwner{if e:=typedIROwnedArchivedCombinedSyntheticResourceSourceFence(p,q,x);e!=nil{return nil,e};continue}
   if x.External||q.archiveCutObservation.seen[x.ID]!=""{continue}
   if x.Decl==nil||x.Origin==nil||x.Package==nil||x.Package.Info==nil||x.Signature==nil||len(x.Args)!=0{return fail("actual direct nongeneric generated entry source frame")}
   if seenFrames[x.Decl]{continue};seenFrames[x.Decl]=true

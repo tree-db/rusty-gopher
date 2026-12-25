@@ -126,13 +126,27 @@ func typedIROwnedV12ObserveEntryDynamic(p *IRProgram,m typedIROwnedV11Manifest,r
  if e!=nil{out.Failure=e.Error();return out,nil}
  out.Graph=graph
  if graph==nil||graph.graph==nil||graph.Status!="complete_source_graph_observation_not_execution"{out.Failure="actual provisional concrete source graph incomplete";return out,nil}
+ return typedIROwnedV12BindDynamicGraph(p,m,roster,owner,selection,graph,out)
+}
+
+func typedIROwnedV12BindDynamicGraph(p *IRProgram,m typedIROwnedV11Manifest,roster *typedIROwnedV11InterfaceRoster,owner *types.Named,selection *typedIROwnedV12EntryDynamicRoots,graph *typedIROwnedV11GraphReport,out *typedIROwnedV12EntryDynamicReport)(*typedIROwnedV12EntryDynamicReport,error){
+ fail:=func(reason string)(*typedIROwnedV12EntryDynamicReport,error){
+  prefix:="unproved actual provisional dynamic entry observation";if graph!=nil&&graph.graph!=nil&&typedIROwnedArchivedCombinedSourceScope(p,graph.graph){prefix="unproved actual provisional combined dynamic observation"}
+  err:=fmt.Errorf("%s: %s",prefix,reason)
+  if out!=nil{out.Failure=err.Error();return out,nil};return nil,err
+ }
+ if p==nil||roster==nil||owner==nil||selection==nil||selection.layout!=nil||graph==nil||graph.graph==nil||out==nil||out.Graph!=graph{return fail("actual same selected source roots and graph")}
+ combined:=typedIROwnedArchivedCombinedSourceScope(p,graph.graph)
+ if combined{
+  if graph.Status!="complete_combined_source_graph_observation_not_execution"||graph.graph.archiveCutObservation.combinedStartup.dynamic!=selection{return fail("same actual complete combined graph source candidate")}
+ }else if graph.Status!="complete_source_graph_observation_not_execution"||!graph.graph.archiveCutObservation.entryOnly{return fail("actual complete entry-only source graph")}
  layout,e:=typedIROwnedV11EntryLayoutSourceFence(p,m,graph.graph)
  if e!=nil{out.Failure=e.Error();return out,nil}
  selection.layout=layout;out.SourceLayout=layout
  ir,e:=typedIROwnedV11ObserveEntryIR(p,graph.graph)
  if e!=nil{out.Failure=e.Error();return out,nil}
  out.IR=ir
- if ir==nil||ir.Status!="complete_entry_cfg_observation_not_execution"{out.Failure="actual provisional concrete entry CFG incomplete";return out,nil}
+ if ir==nil||combined&&ir.Status!="complete_combined_cfg_observation_not_execution"||!combined&&ir.Status!="complete_entry_cfg_observation_not_execution"{out.Failure="actual provisional concrete entry CFG incomplete";if combined{out.Failure="actual provisional concrete combined CFG incomplete"};return out,nil}
  scratch,b:=ir.scratch,ir.bindings
  terminal:=scratch.archiveDisposableTerminal
  if terminal==nil||terminal.scratch!=scratch||terminal.selection!=selection||terminal.graph!=graph.graph{return fail("actual private provisional terminal credential")}
@@ -149,6 +163,7 @@ func typedIROwnedV12ObserveEntryDynamic(p *IRProgram,m typedIROwnedV11Manifest,r
  planner.familyBindings=b
  if e:=planner.bindDynamicMethods(b);e!=nil{out.Failure=e.Error();return out,nil}
  out.planner=planner
+ if combined{c:=graph.graph.archiveCutObservation.combinedStartup;if c.program!=scratch||c.bindings!=b||c.planner!=nil{return fail("actual same combined IR planner registry")};c.planner=planner}
  type operation struct{spec typedIROwnedV11AdapterSpec;row *typedIRDiagnosticDeclaration}
  byOrigin:=map[*types.Func]operation{}
  for _,spec:=range m.Adapters{
@@ -202,12 +217,18 @@ func typedIROwnedV12ObserveEntryDynamic(p *IRProgram,m typedIROwnedV11Manifest,r
  for _,f:=range scratch.Functions{
   if graph.graph.archiveCutObservation.seen[f.Instance]!=""{continue}
   calls:=map[IRSpan]*ast.CallExpr{};duplicate:=false
-  ast.Inspect(f.Body,func(n ast.Node)bool{
+  roots:=[]ast.Node{}
+  if f.InitOwner{
+   if !combined{return fail("unexpected synthetic owner in entry-only source frame")}
+   inst:=b.Graph.Instance(f.Instance);if inst==nil||inst.Package==nil||inst.Package.Info==nil{return fail("actual synthetic startup source instance")}
+   for ordinal,root:=range inst.Package.Info.InitOrder{keep,e:=b.Graph.archiveCutObservation.checkedProjectedInitializer(inst.Package,ordinal,root);if e!=nil{return fail(e.Error())};if keep{roots=append(roots,root.Rhs)}}
+  }else{roots=append(roots,f.Body)}
+  for _,root:=range roots{ast.Inspect(root,func(n ast.Node)bool{
    if n==nil{return false}
    if lit,ok:=n.(*ast.FuncLit);ok&&lit.Body!=f.Body{return false}
    if call,ok:=n.(*ast.CallExpr);ok{span:=p.SpanNode(call);if calls[span]!=nil||span.File==0||span.End<=span.Start{duplicate=true}else{calls[span]=call}}
    return true
-  })
+  })}
   if duplicate{return fail("actual unique physical call source spans")}
   expectedSites:=map[IRSpan]int{}
   for span,call:=range calls{
@@ -262,11 +283,16 @@ func typedIROwnedV12ObserveEntryDynamic(p *IRProgram,m typedIROwnedV11Manifest,r
  sort.Slice(out.OpaqueErrorInterfaceSites,func(i,j int)bool{a,b:=out.OpaqueErrorInterfaceSites[i],out.OpaqueErrorInterfaceSites[j];if a.File!=b.File{return a.File<b.File};return a.Source.Start<b.Source.Start})
  sort.Slice(out.HandShells,func(i,j int)bool{return out.HandShells[i].Instance<out.HandShells[j].Instance})
  out.Status="actual_provisional_dynamic_entry_cfg_bound_not_executable"
+ if combined{out.Status="actual_provisional_dynamic_combined_cfg_bound_not_executable"}
  return out,nil
 }
 
 func (r *typedIROwnedV12EntryDynamicReport) dispatch(f *IRFunction,block IRBlockID,index int,call *ast.CallExpr,declaration string)error{
- if r==nil||r.Status!="actual_provisional_dynamic_entry_cfg_bound_not_executable"||r.IR==nil||r.planner==nil||r.IR.scratch==nil||r.planner.program!=r.IR.scratch||f==nil||call==nil{return fmt.Errorf("missing same actual provisional dynamic dispatch observation")}
+ if r==nil||r.IR==nil||r.planner==nil||r.IR.scratch==nil||r.planner.program!=r.IR.scratch||f==nil||call==nil{return fmt.Errorf("missing same actual provisional dynamic dispatch observation")}
+ if r.Status!="actual_provisional_dynamic_entry_cfg_bound_not_executable"{
+  if r.Status!="actual_provisional_dynamic_combined_cfg_bound_not_executable"||r.IR.bindings==nil||r.IR.bindings.Graph==nil||
+  typedIROwnedArchivedCombinedIRPlanner(r.IR.scratch,r.IR.bindings,r.IR.bindings.Graph.selectedSourceProgram)!=r.planner{return fmt.Errorf("missing same actual combined provisional dynamic dispatch observation")}
+ }
  count:=0
  for _,row:=range r.Sites{if row.function==f&&row.Block==block&&row.Index==index&&row.call==call&&row.Declaration==declaration{count++}}
  if count!=1{return fmt.Errorf("different actual provisional dynamic dispatch site")}
@@ -285,9 +311,13 @@ func (t *typedIROwnedV12DisposableTerminal) terminal(p *IRProgram,n *types.Named
  if t==nil||p==nil||n==nil||t.scratch!=p||p.archiveDisposableTerminal!=t||p.ownedV7!=nil||
  p.archiveSource!=nil||p.manualPlan!=nil||t.graph==nil||t.selection==nil||t.selection.owner==nil||
  t.selection.roster==nil||t.selection.layout==nil||t.selection.program==nil||t.selection.program==p||
- t.selection.layout.Status!="checked_entry_source_layout_only"||t.selection.layout.program!=t.selection.program||t.selection.layout.graph!=t.graph||
+ t.selection.layout.program!=t.selection.program||t.selection.layout.graph!=t.graph||
  t.graph.selectedSourceProgram!=t.selection.program||t.graph.archiveCutObservation==nil||
- t.graph.archiveCutObservation.dynamicRoots!=t.selection||!t.graph.archiveCutObservation.entryOnly||
+ t.graph.archiveCutObservation.dynamicRoots!=t.selection||
  t.graph.manualPlan!=nil||t.graph.expanded!=len(t.graph.instances){return false}
+ if t.graph.archiveCutObservation.entryOnly{
+  if t.selection.layout.Status!="checked_entry_source_layout_only"{return false}
+ }else if !typedIROwnedArchivedCombinedSourceScope(t.selection.program,t.graph)||t.selection.layout.Status!="checked_combined_source_layout_only"||
+ t.graph.archiveCutObservation.combinedStartup.program!=p||p.archiveStartupPreview!=t.graph.archiveCutObservation.retainedStartup{return false}
  return n==t.selection.owner||n==t.selection.roster.child
 }

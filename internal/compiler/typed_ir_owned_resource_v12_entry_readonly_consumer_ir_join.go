@@ -18,11 +18,13 @@ type typedIROwnedV11ReadonlyConsumerIRObservation struct{
 }
 
 func typedIROwnedV11ObserveReadonlyConsumerIR(entry *typedIROwnedV11EntryIRReport,sources []*typedIROwnedObservedByteSource)([]typedIROwnedV11ReadonlyConsumerIRObservation,error){
- if entry==nil||entry.Status!="complete_entry_cfg_observation_not_execution"||entry.scratch==nil||entry.bindings==nil||
+ if entry==nil||entry.scratch==nil||entry.bindings==nil||
  entry.bindings.Program!=entry.scratch||entry.bindings.Graph==nil{return nil,fmt.Errorf("missing actual complete disposable entry CFG")}
  if len(sources)==0{return nil,fmt.Errorf("no actual checked source readonly consumer to validate")}
  p,b:=entry.scratch,entry.bindings
  q:=b.Graph
+ combined:=typedIROwnedArchivedCombinedIRScope(p,b,q.selectedSourceProgram)
+ if combined{if entry.Status!="complete_combined_cfg_observation_not_execution"{return nil,fmt.Errorf("missing actual complete disposable combined CFG")}}else if entry.Status!="complete_entry_cfg_observation_not_execution"{return nil,fmt.Errorf("missing actual complete disposable entry CFG")}
  seen:=map[*types.Func]*typedIROwnedReadonlyByteConsumerSource{}
  out:=[]typedIROwnedV11ReadonlyConsumerIRObservation{}
  for _,source:=range sources{
@@ -36,7 +38,8 @@ func typedIROwnedV11ObserveReadonlyConsumerIR(entry *typedIROwnedV11EntryIRRepor
   seen[consumer.origin]=consumer
   var f *IRFunction
   for _,candidate:=range p.Functions{
-   if candidate==nil||candidate.InitOwner||candidate.Closure!=0{continue}
+   if candidate==nil||candidate.Closure!=0{continue}
+   if candidate.InitOwner{if e:=typedIROwnedArchivedCombinedSyntheticResourceIRFence(p,b,q.selectedSourceProgram,candidate);e!=nil{return nil,e};continue}
    inst:=q.Instance(candidate.Instance)
    if inst!=nil&&inst.Origin==consumer.origin&&candidate.Decl==consumer.Declaration.decl{
     if f!=nil{return nil,fmt.Errorf("duplicate actual readonly consumer generated instance")}
@@ -45,7 +48,7 @@ func typedIROwnedV11ObserveReadonlyConsumerIR(entry *typedIROwnedV11EntryIRRepor
   }
   if f==nil{return nil,fmt.Errorf("actual readonly consumer generated IR frame missing")}
   row:=typedIROwnedV11ReadonlyConsumerIRObservation{Declaration:consumer.Declaration.ID,Instance:f.Instance,Status:"refused"}
-  if err:=typedIROwnedReadonlyByteConsumerIRFor(p,b,f,consumer.origin,consumer.Parameter,consumer);err!=nil{row.Detail=err.Error()}else{row.Status="checked_entry_readonly_consumer_ir_only"}
+  if err:=typedIROwnedReadonlyByteConsumerIRFor(p,b,f,consumer.origin,consumer.Parameter,consumer);err!=nil{row.Detail=err.Error()}else{row.Status="checked_entry_readonly_consumer_ir_only";if combined{row.Status="checked_combined_readonly_consumer_ir_only"}}
   out=append(out,row)
  }
  return out,nil

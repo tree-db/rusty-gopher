@@ -13,6 +13,7 @@ import(
 )
 
 type typedIROwnedV11GraphObservation struct{
+ combinedStartup *typedIROwnedArchivedCombinedStartupCandidate // separate provisional source+IR combined scope, no execution
  program *IRProgram
  entryOnly bool // separately labeled diagnostic, cannot replace all-startup observation
  dynamicRoots *typedIROwnedV12EntryDynamicRoots // separately checked provisional concrete method demand; no emitter
@@ -43,6 +44,7 @@ type typedIROwnedV11GraphReport struct{
  Status string `json:"status"`
  RootScope string `json:"root_scope"`
  StartupRootsQueued bool `json:"startup_roots_queued"`
+ SelectedStartupRoots int `json:"selected_original_startup_roots,omitempty"`
  ActualMain string `json:"actual_main"`
  StartupPackages int `json:"checked_startup_packages"`
  VariableInitializers int `json:"checked_variable_initializers"`
@@ -99,7 +101,7 @@ func(c *typedIROwnedV11GraphObservation) observe(q *typedIRInstanceGraph,x *type
  }
  row,selected:=c.rows[x.Origin]
  if !selected{return false,nil}
- if c.retainedStartup!=nil{return false,fmt.Errorf("retained startup projection reached explicitly selected hand source body without startup authority: %s",row.ID)}
+ if c.retainedStartup!=nil&&c.combinedStartup==nil{return false,fmt.Errorf("retained startup projection reached explicitly selected hand source body without startup authority: %s",row.ID)}
  actual,ok:=q.decls[x.Origin]
  if !ok||x.Origin!=row.origin||x.Origin.Origin()!=x.Origin||x.Decl!=row.decl||
  x.Package!=actual.p||x.Decl!=actual.decl||x.Decl==nil||x.Decl.Body==nil||x.External||x.InitOwner||
@@ -189,6 +191,13 @@ func typedIROwnedV11ObserveGraphScopeWithDynamicRoots(p *IRProgram,m typedIROwne
  graphRoots:=[]typedIRRoot{{Func:entry}}
  if selection!=nil{graphRoots=append(graphRoots,selection.roots...)}
  q,graphErr:=buildTypedIRInstanceGraphWithArchiveCutObservation(order,graphRoots,nil,p,cut)
+ return typedIROwnedV11FinishGraphObservation(p,cut,q,graphErr,out)
+}
+
+func typedIROwnedV11FinishGraphObservation(p *IRProgram,cut *typedIROwnedV11GraphObservation,q *typedIRInstanceGraph,graphErr error,out *typedIROwnedV11GraphReport)(*typedIROwnedV11GraphReport,error){
+ fail:=func(reason string)(*typedIROwnedV11GraphReport,error){return nil,fmt.Errorf("unproved actual archived owned graph observation: %s",reason)}
+ if p==nil||cut==nil||cut.program!=p||out==nil{return fail("same actual source graph report")}
+ startup,registration:=cut.startup,cut.registration
  if cut.deferredStartup!=nil{
   projected,e:=cut.deferredStartup.report(q,graphErr);if e!=nil{return nil,e}
   out.ProjectedDeferredStartup=projected
@@ -278,6 +287,7 @@ func typedIROwnedV11ObserveGraphScopeWithDynamicRoots(p *IRProgram,m typedIROwne
   out.Instances=append(out.Instances,r)
  }
  sort.Strings(out.StartupAdaptersObserved);sort.Strings(out.OpaqueCallableRegistrationsObserved)
+ if cut.combinedStartup!=nil&&out.Status=="complete_source_graph_observation_not_execution"{out.Status="complete_combined_source_graph_observation_not_execution"}
  if out.ProjectedDeferredStartup!=nil{
   if out.Failure!=""{out.ProjectedDeferredStartup.Status="partial_projected_worklist_refused_runtime_demand_and_observers_unresolved_no_execution"}
   out.Status=out.ProjectedDeferredStartup.Status

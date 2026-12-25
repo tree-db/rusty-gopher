@@ -606,6 +606,12 @@ func newTypedIRProgramWithOwnedLifecycle(c *Compiler,d *typedIRDependencyCapsule
         p.InitPackages,err=archive.projectedStartupOrder(p)
         if err!=nil{return nil,err}
         if archive.ownedAuthor{return p,nil}
+        if owned!=nil&&owned.archiveCombined!=nil{
+            if err:=owned.archiveCombined.recheckOwned(owned);err!=nil{return nil,err}
+            // Distinct exact preintern combined candidate route; no ordinary
+            // terminal, emitter or startup/provider grant.
+            return p,nil
+        }
         if owned!=nil&&owned.archiveLibrary!=nil{
             input:=owned.archiveLibrary
             if owned.manifest.Schema!=typedIROwnedV11Schema||owned.path!=input.sourcePath||owned.root!=input.root||

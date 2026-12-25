@@ -97,6 +97,8 @@ type typedIROwnedV11CutRefusal struct{
  EntryLayout *typedIROwnedV11EntryLayoutReport `json:"entry_only_source_layout,omitempty"`
  EntryIR *typedIROwnedV11EntryIRReport `json:"entry_only_ir,omitempty"`
  EntryDynamic *typedIROwnedV12EntryDynamicReport `json:"entry_only_provisional_dynamic,omitempty"`
+ Combined *typedIROwnedArchivedCombinedObservation `json:"combined_candidate,omitempty"`
+ CombinedRefusal string `json:"combined_candidate_refusal,omitempty"`
  EntryGlobalObservation *typedIROwnedArchiveLibraryGlobalPlan `json:"entry_only_global_source_observation,omitempty"`
  RetainedStartupPreview *typedIROwnedArchivedRetainedStartupPreview `json:"retained_startup_cfg_preview,omitempty"`
  RetainedStartupPreviewRefusal string `json:"retained_startup_cfg_preview_refusal,omitempty"`
@@ -128,7 +130,8 @@ func (in *typedIROwnedV7Input) bindArchiveSourceCut(p *IRProgram)error{
  return in.observeArchiveSourceCut(p,false)
 }
 func (in *typedIROwnedV7Input) observeArchiveSourceCut(p *IRProgram,libraryOnly bool)error{
- if in==nil||libraryOnly!=(in.archiveLibrary!=nil){return fmt.Errorf("different explicit private compile-only source observation mode")}
+ if in==nil||in.archiveLibrary!=nil&&in.archiveCombined!=nil||libraryOnly!=(in.archiveLibrary!=nil||in.archiveCombined!=nil){return fmt.Errorf("different explicit private source observation mode")}
+ combinedOnly:=in.archiveCombined!=nil
  if !in.archiveSourceIntent()||p==nil||p.Compiler==nil||p.ownedV7!=in||in.program!=nil||in.owner!=nil||
  p.archiveSource==nil||in.modules==nil||p.manualOrdinaryResources!=nil||len(p.Files)<2{return fmt.Errorf("missing exact archived owned source registry")}
  if err:=typedIROwnedV11CheckAssets(in.root,*in.archiveCut);err!=nil{return err}
@@ -242,6 +245,7 @@ func (in *typedIROwnedV7Input) observeArchiveSourceCut(p *IRProgram,libraryOnly 
    }else{
     out.Stage="private_compile_only_source_observation"
     out.Startup="all original checked source initialization roots retained unexecuted; whole-program graph and execution not authorized by private library"
+    if combinedOnly{out.Stage="explicit_combined_candidate_source_observation";out.Startup="all original checked source initialization roots retained; selected combined graph is candidate-only, no effect or execution ownership"}
    }
    // Separate entry-only diagnostic expressly excludes startup
    // expansion. It does not replace or qualify the full graph above.
@@ -287,6 +291,10 @@ func (in *typedIROwnedV7Input) observeArchiveSourceCut(p *IRProgram,libraryOnly 
        dynamic,e:=typedIROwnedV12ObserveEntryDynamic(p,spec,out.InterfaceRoster,ir)
        if e!=nil{out.EntryIRRefusals=append(out.EntryIRRefusals,e.Error())}else{
         out.EntryDynamic=dynamic
+        if combinedOnly&&dynamic!=nil&&dynamic.Status=="actual_provisional_dynamic_entry_cfg_bound_not_executable"{
+         combined,e:=typedIROwnedArchivedObserveCombinedCandidate(p,in.archiveCombined,spec,out,startup,registration)
+         if e!=nil{out.CombinedRefusal=e.Error()}else{out.Combined=combined}
+        }
         // Separate nonemitting retained original startup root preview,
         // derived only from actual generated global slot uses. The
         // ordinary whole source graph and full original root inventory

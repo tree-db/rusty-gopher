@@ -24,12 +24,26 @@ type typedIROwnedV11SingleViewSourceReport struct{
  Schema string `json:"schema"`
  Status string `json:"status"`
  ExpandedFrames int `json:"expanded_entry_only_frames"`
+ ExpandedCombinedFrames int `json:"expanded_combined_frames,omitempty"`
  Observations []typedIROwnedV11SingleViewObservation `json:"observations"`
 }
 func typedIROwnedV11ObserveSingleViewSources(p *IRProgram,m typedIROwnedV11Manifest,q *typedIRInstanceGraph)(*typedIROwnedV11SingleViewSourceReport,error){
+ return typedIROwnedV11ObserveSingleViewSourcesScope(p,m,q,false)
+}
+
+// Actual combined diagnostic graph includes the complete selected startup/root
+// roster and the same checked source/derived method selection. It is still not
+// an executable disposition or runtime provider proof.
+func typedIROwnedV11ObserveCombinedSingleViewSources(p *IRProgram,m typedIROwnedV11Manifest,q *typedIRInstanceGraph)(*typedIROwnedV11SingleViewSourceReport,error){
+ return typedIROwnedV11ObserveSingleViewSourcesScope(p,m,q,true)
+}
+func typedIROwnedV11ObserveSingleViewSourcesScope(p *IRProgram,m typedIROwnedV11Manifest,q *typedIRInstanceGraph,combined bool)(*typedIROwnedV11SingleViewSourceReport,error){
  fail:=func(reason string)(*typedIROwnedV11SingleViewSourceReport,error){return nil,fmt.Errorf("unproved actual archived single-view source observation: %s",reason)}
- if p==nil||q==nil||q.selectedSourceProgram!=p||q.archiveCutObservation==nil||q.archiveCutObservation.program!=p||!q.archiveCutObservation.entryOnly||q.expanded!=len(q.instances)||
+ if combined{
+  if !typedIROwnedArchivedCombinedSourceScope(p,q){return fail("exact actual combined startup/source graph required")}
+ }else if p==nil||q==nil||q.selectedSourceProgram!=p||q.archiveCutObservation==nil||q.archiveCutObservation.program!=p||!q.archiveCutObservation.entryOnly||q.expanded!=len(q.instances)||
  q.manualPlan!=nil||p.ownedV7==nil||!p.ownedV7.archiveSourceIntent(){return fail("exact entry-only observation graph source authority")}
+ if p==nil||p.ownedV7==nil||!p.ownedV7.archiveSourceIntent(){return fail("exact checked source archive intent")}
  if e:=typedIROwnedV11RecheckSourceOnly(p.ownedV7,p);e!=nil{return nil,e}
  owner,e:=typedIROwnedV11CheckedNamed(p,m.Resource.Package,m.Resource.Type);if e!=nil{return nil,e}
  child,e:=typedIROwnedV11CheckedNamed(p,m.Child.Package,m.Child.Type);if e!=nil{return nil,e}
@@ -70,12 +84,16 @@ func typedIROwnedV11ObserveSingleViewSources(p *IRProgram,m typedIROwnedV11Manif
  for j:=0;j<q.expanded;j++{
   x:=instances[j]
   if x==nil||x.ID!=IRInstanceID(j+1){return fail("different ordered entry-only frame roster")}
-  if x.InitOwner{return fail("actual startup leaked into entry-only source observation")}
+  if x.InitOwner{
+   if !combined{return fail("actual startup leaked into entry-only source observation")}
+   if e:=typedIROwnedArchivedCombinedSyntheticResourceSourceFence(p,q,x);e!=nil{return nil,e};continue
+  }
   if x.External||x.Decl==nil||x.Origin==nil||q.archiveCutObservation.seen[x.ID]!=""{continue}
   if x.Package==nil||x.Package.Info==nil||x.Origin.Origin()!=x.Origin||frames[x.Origin]!=nil||len(x.Args)!=0{continue}
   frames[x.Origin]=x;orderedFrames=append(orderedFrames,x)
  }
  out:=&typedIROwnedV11SingleViewSourceReport{Schema:"go2rust-owned-archive-single-view-source-observation/v1",Status:"source_observations_only_no_execution_or_omission_authority",ExpandedFrames:q.expanded,Observations:[]typedIROwnedV11SingleViewObservation{}}
+ if combined{out.Schema="go2rust-owned-archive-single-view-combined-source-observation/v1";out.Status="combined_source_observations_only_no_execution_or_omission_authority";out.ExpandedFrames=0;out.ExpandedCombinedFrames=q.expanded}
  sort.Slice(views,func(i,j int)bool{return views[i].row.ID<views[j].row.ID})
  for _,view:=range views{
   row:=typedIROwnedV11SingleViewObservation{View:view.row.ID,Factories:append([]string{},factoryIDs...),Status:"refused"}
@@ -139,7 +157,7 @@ func typedIROwnedV11ObserveSingleViewSources(p *IRProgram,m typedIROwnedV11Manif
   }
   if problem!=""{row.Detail=problem;out.Observations=append(out.Observations,row);continue}
   if consumer==nil||len(observerSet)==0{
-   row.Status="unprobed_no_expanded_observer";row.Detail="no actual expanded entry-only caller site for this source pair; no execution or omission grant";out.Observations=append(out.Observations,row);continue
+   row.Status="unprobed_no_expanded_observer";row.Detail="no actual expanded entry-only caller site for this source pair; no execution or omission grant";if combined{row.Detail="no actual expanded combined caller/startup source site for this pair; no execution or omission grant"};out.Observations=append(out.Observations,row);continue
   }
   // Preserve actual checked observers by exact origins. The core rechecks
   // every selected source occurrence outside these observers and retains it
@@ -151,5 +169,6 @@ func typedIROwnedV11ObserveSingleViewSources(p *IRProgram,m typedIROwnedV11Manif
   out.Observations=append(out.Observations,row)
  }
  if e:=typedIROwnedV11RecheckSourceOnly(p.ownedV7,p);e!=nil{return nil,e}
+ if combined&&!typedIROwnedArchivedCombinedSourceScope(p,q){return fail("different final combined source graph after proof")}
  return out,nil
 }

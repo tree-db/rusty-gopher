@@ -86,7 +86,16 @@ func buildTypedIRInstanceGraphWithSourcePolicies(order []*Package,roots []typedI
 func buildTypedIRInstanceGraphWithArchiveCutObservation(order []*Package,roots []typedIRRoot,manual *typedIRManualPlan,sourceProgram *IRProgram,cut *typedIROwnedV11GraphObservation)(*typedIRInstanceGraph,error) {
  if cut!=nil{
   if cut.retainedStartup!=nil&&cut.deferredStartup!=nil{return nil,fmt.Errorf("typed IR: retained and projected deferred startup observations must be separate")}
-  if cut.retainedStartup!=nil&&(cut.entryOnly||cut.startup!=nil||cut.registration!=nil||cut.dynamicRoots!=nil||
+  if c:=cut.combinedStartup;c!=nil{
+   if c.source!=sourceProgram||c.graph!=nil||c.program!=nil||c.bindings!=nil||c.planner!=nil||c.failure!=""||
+    c.disposition==nil||c.disposition.program!=sourceProgram||c.disposition.executionReady||c.disposition.selection==nil||
+    cut.retainedStartup!=c.disposition.selection||cut.retainedStartup.program!=sourceProgram||
+    cut.retainedStartup.Status!="source_only_retained_root_projection_no_omission_or_execution_authority"||
+    cut.entryOnly||cut.deferredStartup!=nil||c.dynamic==nil||cut.dynamicRoots!=c.dynamic||c.dynamic.program!=sourceProgram||
+    cut.startup!=c.startup||cut.registration!=c.registration||c.entry==nil||len(roots)!=1+len(c.dynamic.roots)||
+    roots[0].Func!=c.entry||len(roots[0].TypeArgs)!=0{return nil,fmt.Errorf("different explicit private combined startup source candidate")}
+   for j,root:=range c.dynamic.roots{if roots[j+1].Func!=root.Func||len(root.TypeArgs)!=0||len(roots[j+1].TypeArgs)!=0{return nil,fmt.Errorf("different actual combined dynamic root order")}}
+  }else if cut.retainedStartup!=nil&&(cut.entryOnly||cut.startup!=nil||cut.registration!=nil||cut.dynamicRoots!=nil||
    cut.retainedStartup.program!=sourceProgram||cut.retainedStartup.Status!="source_only_retained_root_projection_no_omission_or_execution_authority"||len(roots)!=0){
    return nil,fmt.Errorf("different explicit nonemitting retained startup root projection")
   }
@@ -228,7 +237,7 @@ func buildTypedIRInstanceGraphWithArchiveCutObservation(order []*Package,roots [
         if cut!=nil&&cut.retainedStartup!=nil{
             selectedInitializer=false
             for ordinal,root:=range p.Info.InitOrder{
-                selected,err:=cut.retainedStartup.checkedInitializer(p,ordinal,root);if err!=nil{return nil,err}
+                selected,err:=cut.checkedProjectedInitializer(p,ordinal,root);if err!=nil{return nil,err}
                 if selected{selectedInitializer=true}
             }
         }
@@ -244,7 +253,7 @@ func buildTypedIRInstanceGraphWithArchiveCutObservation(order []*Package,roots [
 				fn,_:=p.Info.Defs[d.Name].(*types.Func)
                 ordinal:=explicitOrdinal;explicitOrdinal++
                 if cut!=nil&&cut.retainedStartup!=nil{
-                    selected,err:=cut.retainedStartup.checkedExplicit(p,ordinal,fn,d);if err!=nil{return nil,err}
+                    selected,err:=cut.checkedProjectedExplicit(p,ordinal,fn,d);if err!=nil{return nil,err}
                     if !selected{continue}
                 }
 				if _,err:=q.intern(fn,nil);err!=nil {return nil,err}
@@ -378,7 +387,7 @@ func(q *typedIRInstanceGraph) expand()error {
 			for order,init:=range x.Package.Info.InitOrder {
 				if init==nil || init.Rhs==nil {return fmt.Errorf("instance graph: absent initializer RHS")}
                 if cut:=q.archiveCutObservation;cut!=nil&&cut.retainedStartup!=nil{
-                    selected,err:=cut.retainedStartup.checkedInitializer(x.Package,order,init);if err!=nil{return err}
+                    selected,err:=cut.checkedProjectedInitializer(x.Package,order,init);if err!=nil{return err}
                     if !selected{continue}
                 }
 				omitted:=q.selectedSourceProgram!=nil&&q.selectedSourceProgram.privateInitializerPartition!=nil&&

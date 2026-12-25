@@ -62,9 +62,11 @@ func typedIROwnedV11ObserveEntryIR(p *IRProgram,q *typedIRInstanceGraph)(*typedI
  fail:=func(reason string)(*typedIROwnedV11EntryIRReport,error){return nil,fmt.Errorf("unproved actual disposable entry-only IR observation: %s",reason)}
  if p==nil||p.Compiler==nil||p.GoSizes==nil||p.ownedV7==nil||!p.ownedV7.archiveSourceIntent()||p.ownedV7.program!=nil||
  q==nil||q.selectedSourceProgram!=p||q.archiveCutObservation==nil||q.archiveCutObservation.program!=p||
- !q.archiveCutObservation.entryOnly||q.archiveCutObservation.startup!=nil||q.manualPlan!=nil||q.expanded!=len(q.instances){
-  return fail("actual complete entry-only source graph and source-only registry")
+ q.manualPlan!=nil||q.expanded!=len(q.instances){
+  return fail("actual complete source graph and source-only registry")
  }
+ combined:=typedIROwnedArchivedCombinedSourceScope(p,q)
+ if !combined&&(!q.archiveCutObservation.entryOnly||q.archiveCutObservation.startup!=nil){return fail("actual explicit entry-only source or combined candidate scope")}
  // Fresh IR tables, no shared mutable program, terminal or provider
  // state. Only the actual immutable checked source objects/file bytes
  // and authoritative target sizes are retained. q is the observed
@@ -85,14 +87,21 @@ func typedIROwnedV11ObserveEntryIR(p *IRProgram,q *typedIRInstanceGraph)(*typedI
   if selection.program!=p||selection.layout==nil||selection.owner==nil||selection.roster==nil||selection.roster.child==nil{return fail("actual checked provisional source-layout credential")}
   scratch.archiveDisposableTerminal=&typedIROwnedV12DisposableTerminal{scratch:scratch,graph:q,selection:selection}
  }
+ if combined{
+  c:=q.archiveCutObservation.combinedStartup
+  if c.program!=nil||c.bindings!=nil||scratch.archiveDisposableTerminal==nil{return fail("fresh combined IR candidate registry")}
+  scratch.archiveStartupPreview=c.disposition.selection;c.program=scratch
+ }
  b,err:=newTypedIRInstanceBindings(scratch,q);if err!=nil{return nil,err}
+ if combined{q.archiveCutObservation.combinedStartup.bindings=b}
  rootScope:="entry_only_disposable_ir_without_startup_or_terminal_authority"
  if q.archiveCutObservation.dynamicRoots!=nil{rootScope="entry_only_disposable_ir_with_provisional_concrete_method_roots"}
+ if combined{rootScope="combined_disposable_ir_selected_original_startup_and_concrete_roots_no_execution"}
  out:=&typedIROwnedV11EntryIRReport{Schema:"go2rust-owned-archive-entry-ir-observation/v1",RootScope:rootScope,Status:"refused",Frames:[]typedIROwnedV11EntryIRFrame{},scratch:scratch,bindings:b}
  if err:=b.AddConcreteBodies();err!=nil{out.Failure=err.Error();return out,nil}
  bodies:=[]*IRFunction{}
  for _,f:=range scratch.Functions{
-  if f==nil||f.InitOwner||f.Instance==0{return fail("actual generated entry-only function shell")}
+  if f==nil||f.InitOwner&&!combined||f.Instance==0{return fail("actual selected source function shell")}
   inst:=q.Instance(f.Instance);if inst==nil||inst.External{return fail("actual checked entry-only local shell")}
   if q.archiveCutObservation.seen[f.Instance]!=""{
    out.HandCutShells++
@@ -108,15 +117,24 @@ func typedIROwnedV11ObserveEntryIR(p *IRProgram,q *typedIRInstanceGraph)(*typedI
   frame:=typedIROwnedV11EntryIRFrame{Instance:f.Instance,Closure:f.Closure,GoFile:file.Path,GoSHA256:typedIRManualDigest(file.Source),Status:"refused",Calls:[]typedIROwnedV11EntryIRCall{}}
   if f.Decl!=nil{row,e:=typedIRDiagnosticDeclarationFor(p,f.File,f.Decl);if e!=nil{frame.Failure=e.Error();out.Frames=append(out.Frames,frame);continue};frame.Declaration=row.ID}
   if err:=typedIROwnedV11LowerOneEntryIR(scratch,b,f);err!=nil{frame.Failure=err.Error();out.Frames=append(out.Frames,frame);continue}
+  if combined{if err:=verifyTypedIRFunction(scratch,f);err!=nil{frame.Failure=err.Error();out.Frames=append(out.Frames,frame);continue}}
   frame.Status="lowered_entry_cfg_not_executable"
+  if combined{frame.Status="lowered_combined_cfg_not_executable"}
   frame.Blocks=len(f.Blocks)-1
   calls:=map[IRSpan]*ast.CallExpr{}
-  ast.Inspect(f.Body,func(n ast.Node)bool{
+  roots:=[]ast.Node{}
+  if f.InitOwner{
+   if !combined||f.Body!=nil||q.Initializer(inst.Package.Type)!=f.Instance{return fail("actual combined synthetic initializer shell")}
+   for ordinal,root:=range inst.Package.Info.InitOrder{
+    keep,e:=q.archiveCutObservation.checkedProjectedInitializer(inst.Package,ordinal,root);if e!=nil{return nil,e};if keep{roots=append(roots,root.Rhs)}
+   }
+  }else{roots=append(roots,f.Body)}
+  for _,root:=range roots{ast.Inspect(root,func(n ast.Node)bool{
    if n==nil{return false}
    if lit,ok:=n.(*ast.FuncLit);ok&&lit.Body!=f.Body{return false}
    if call,ok:=n.(*ast.CallExpr);ok{calls[p.SpanNode(call)]=call}
    return true
-  })
+  })}
   for _,block:=range f.Blocks[1:]{
    frame.Operations+=len(block.Instrs)
    for j,i:=range block.Instrs{
@@ -137,8 +155,9 @@ func typedIROwnedV11ObserveEntryIR(p *IRProgram,q *typedIRInstanceGraph)(*typedI
   out.Blocks+=frame.Blocks;out.Operations+=frame.Operations
   out.Frames=append(out.Frames,frame)
  }
- out.Status="complete_entry_cfg_observation_not_execution"
- for _,f:=range out.Frames{if f.Status!="lowered_entry_cfg_not_executable"{out.Status="partial_entry_cfg_observation_refused";break}}
+ out.Status="complete_entry_cfg_observation_not_execution";want:="lowered_entry_cfg_not_executable";partial:="partial_entry_cfg_observation_refused"
+ if combined{out.Status="complete_combined_cfg_observation_not_execution";want="lowered_combined_cfg_not_executable";partial="partial_combined_cfg_observation_refused"}
+ for _,f:=range out.Frames{if f.Status!=want{out.Status=partial;break}}
  sort.Slice(out.Frames,func(i,j int)bool{a,b:=out.Frames[i],out.Frames[j];if a.Instance!=b.Instance{return a.Instance<b.Instance};return a.Closure<b.Closure})
  return out,nil
 }

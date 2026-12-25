@@ -32,12 +32,16 @@ type typedIROwnedV11ObservedByteIRReport struct{
 
 func typedIROwnedV11ObservedByteResultIRFor(p *IRProgram,entry *typedIROwnedV11EntryIRReport,source *typedIROwnedObservedByteSource)(*typedIROwnedV11ObservedByteIRReport,error){
  fail:=func(reason string)(*typedIROwnedV11ObservedByteIRReport,error){return nil,fmt.Errorf("unproved actual entry-owned byte result IR: %s",reason)}
- if p==nil||entry==nil||entry.Status!="complete_entry_cfg_observation_not_execution"||entry.scratch==nil||entry.bindings==nil||
+ if p==nil||entry==nil||entry.scratch==nil||entry.bindings==nil||
  entry.bindings.Program!=entry.scratch||source==nil||source.program!=p||len(source.Calls)==0||source.Read.origin==nil||source.Consumer.origin==nil{return fail("actual complete disposable entry CFG and source observer")}
  scratch,b:=entry.scratch,entry.bindings;q:=b.Graph
- if q==nil||q.selectedSourceProgram!=p||q.archiveCutObservation==nil||!q.archiveCutObservation.entryOnly||q.expanded!=len(q.instances){return fail("actual complete source entry-only observation")}
+ if q==nil||q.selectedSourceProgram!=p||q.archiveCutObservation==nil||q.expanded!=len(q.instances){return fail("actual complete source graph")}
+ combined:=typedIROwnedArchivedCombinedIRScope(scratch,b,p)
+ if combined{if entry.Status!="complete_combined_cfg_observation_not_execution"{return fail("actual complete combined CFG")}}else if !q.archiveCutObservation.entryOnly||entry.Status!="complete_entry_cfg_observation_not_execution"{return fail("actual complete entry-only CFG")}
+ if combined{for _,f:=range scratch.Functions{if f!=nil&&f.InitOwner{if e:=typedIROwnedArchivedCombinedSyntheticResourceIRFence(scratch,b,p,f);e!=nil{return nil,e}}}}
  byteType:=types.NewSlice(types.Typ[types.Uint8])
  out:=&typedIROwnedV11ObservedByteIRReport{Read:source.Read.ID,Consumer:source.Consumer.ID,Status:"checked_entry_observed_owned_bytes_ir_only",Sites:[]typedIROwnedV11ObservedByteIRSite{}}
+ if combined{out.Status="checked_combined_observed_owned_bytes_ir_only"}
  for _,site:=range source.Calls{
   if site.call==nil{return fail("actual physical source call")}
   var f *IRFunction

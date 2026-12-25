@@ -11,7 +11,7 @@ import (
 )
 
 func typedIROwnedArchivedOutsideViewUnentered(p *IRProgram,b *typedIRInstanceBindings,x typedIROwnedSingleViewOutsideUse)error{
- if b==nil||b.Graph==nil||b.Graph.archiveCutObservation!=nil&&b.Graph.archiveCutObservation.entryOnly{return fmt.Errorf("entry-only observation cannot discharge final outside source")}
+ if b==nil||b.Graph==nil||b.Graph.archiveCutObservation!=nil&&(b.Graph.archiveCutObservation.entryOnly||b.Graph.archiveCutObservation.combinedStartup!=nil){return fmt.Errorf("entry-only observation cannot discharge final outside source")}
  return typedIROwnedArchivedOutsideViewUnenteredCore(p,b,x)
 }
 
@@ -23,6 +23,38 @@ func typedIROwnedArchivedOutsideViewEntryUnentered(p *IRProgram,b *typedIRInstan
  if q.selectedSourceProgram==nil||q.selectedSourceProgram==p||q.archiveCutObservation==nil||
  q.archiveCutObservation.program!=q.selectedSourceProgram||!q.archiveCutObservation.entryOnly||
  q.archiveCutObservation.startup!=nil||q.manualPlan!=nil||q.expanded!=len(q.instances){return fmt.Errorf("actual entry-only source graph required")}
+ return typedIROwnedArchivedOutsideViewUnenteredCore(p,b,x)
+}
+// The combined candidate includes actual selected retained startup frames and
+// dynamic receiver dictionary. This is an explicit no-entry observation of
+// the complete private graph, not proof that an unentered source root can be
+// omitted or that an opaque provider/hand body cannot invoke it at runtime.
+func typedIROwnedArchivedOutsideViewCombinedUnentered(p *IRProgram,b *typedIRInstanceBindings,source *IRProgram,x typedIROwnedSingleViewOutsideUse)error{
+ fail:=func(reason string)error{return fmt.Errorf("unproved actual combined outside-observer source disposition: %s",reason)}
+ if !typedIROwnedArchivedCombinedIRScope(p,b,source)||source==nil||x.origin==nil{return fail("exact combined source/IR credential")}
+ planner:=typedIROwnedArchivedCombinedIRPlanner(p,b,source)
+ if planner==nil||planner.program!=p{return fail("actual complete bound dynamic method dictionary")}
+ origin:=x.origin
+ same:=func(fn *types.Func)bool{return fn!=nil&&(fn==origin||fn.Origin()==origin)}
+ // Independently inspect every concrete method in the actual final
+ // dictionary and every bound method selection. A same-shaped alternate
+ // implementation or a demand-only method may not be labelled unentered.
+ for _,dynamic:=range planner.dynamic{
+  if dynamic==nil||dynamic.Go==nil||dynamic.ID==0{return fail("different actual concrete dictionary roster")}
+  for _,method:=range dynamic.Methods{
+   if method.Method==nil||method.Selection==nil||method.Selection.Obj()!=method.Method{return fail("different actual checked concrete method binding")}
+   if same(method.Method){return fail("outside source concrete method is in actual dynamic dictionary")}
+  }
+ }
+ for selected,id:=range planner.methodSymbols{
+  if selected==nil||id==0||int(id)>=len(p.Symbols){return fail("different actual bound method symbol")}
+  fn,ok:=selected.Obj().(*types.Func);if !ok||fn==nil{return fail("different actual selected method function")}
+  symOrigin,_:=p.Symbols[id].Object.(*types.Func)
+  if symOrigin==nil||symOrigin.Origin()!=fn.Origin(){return fail("different actual bound method source identity")}
+  if same(fn)||same(symOrigin){return fail("outside source concrete method is actually bound")}
+ }
+ // The retained region/graph/IR/closure census includes every actual
+ // selected init frame; no special startup exemption for outside references.
  return typedIROwnedArchivedOutsideViewUnenteredCore(p,b,x)
 }
 func typedIROwnedArchivedOutsideViewUnenteredCore(p *IRProgram,b *typedIRInstanceBindings,x typedIROwnedSingleViewOutsideUse)error{

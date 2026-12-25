@@ -47,8 +47,10 @@ func typedIROwnedArchivedEntryGlobalSlots(p,scratch *IRProgram,bindings *typedIR
  if p==nil||scratch==nil||bindings==nil||bindings.Program!=scratch||bindings.Graph==nil||bindings.Graph.selectedSourceProgram!=p||
  p.archiveSource==nil||p.archiveSource.graph==nil||p.archiveSource.graph.ownedSource==nil||
  scratch.archiveDisposableTerminal==nil||scratch.archiveDisposableTerminal.scratch!=scratch||scratch.archiveDisposableTerminal.graph!=bindings.Graph||
- bindings.Graph.archiveCutObservation==nil||!bindings.Graph.archiveCutObservation.entryOnly||bindings.Graph.archiveCutObservation.dynamicRoots==nil||
+ bindings.Graph.archiveCutObservation==nil||bindings.Graph.archiveCutObservation.dynamicRoots==nil||
  bindings.Graph.expanded!=len(bindings.Graph.instances){return fail("actual provisional source and terminal registry")}
+ combined:=typedIROwnedArchivedCombinedIRScope(scratch,bindings,p)
+ if !combined&&!bindings.Graph.archiveCutObservation.entryOnly||combined&&b!=nil{return fail("actual distinct private library or combined candidate scope")}
  if b!=nil&&(b.source!=p||b.scratch!=scratch||b.bindings!=bindings){return fail("same actual private compile-only binding")}
  if err:=typedIROwnedV11RecheckSourceOnly(p.ownedV7,p);err!=nil{return nil,err}
  report:=p.archiveSource.graph.ownedSource.report
@@ -58,7 +60,7 @@ func typedIROwnedArchivedEntryGlobalSlots(p,scratch *IRProgram,bindings *typedIR
  for _,row:=range report.SourceReferences.Globals{if row.ID==""||sourceRows[row.ID].ID!=""{return fail("unique actual physical source global identity")};sourceRows[row.ID]=row}
  slots:=map[IRSymbolID]int{}
  for _,f:=range scratch.Functions{
-  if f==nil||f.InitOwner||f.Closure!=0{return fail("actual private generated library frame census")}
+  if f==nil||f.InitOwner&&!combined||f.Closure!=0{return fail("actual private generated library frame census")}
   if bindings.Graph.archiveCutObservation.seen[f.Instance]!=""{continue}
   for _,place:=range f.Places[1:]{
    if place.Kind!=IRPlaceSymbol{if place.Symbol!=0{return fail("unexpected symbol-bearing non-symbol place")};continue}
@@ -109,6 +111,7 @@ func typedIROwnedArchivedEntryGlobalSlots(p,scratch *IRProgram,bindings *typedIR
   }
   status:="actual_source_slot_uninitialized_compile_only_no_startup_authority"
   if b==nil{status="actual_generated_source_global_slot_observation_no_startup_authority"}
+  if combined{status="actual_combined_generated_and_retained_init_global_slot_observation_no_execution_authority"}
   out.Rows=append(out.Rows,typedIROwnedArchiveLibraryGlobal{Source:row,Symbol:id,Type:sym.Type,Startup:startup,Status:status,Places:count})
  }
  sort.Slice(out.Rows,func(i,j int)bool{return out.Rows[i].Source.ID<out.Rows[j].Source.ID})

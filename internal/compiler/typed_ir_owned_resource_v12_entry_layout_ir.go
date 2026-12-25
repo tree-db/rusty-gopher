@@ -20,13 +20,15 @@ type typedIROwnedV11EntryIRLayoutReport struct{
 
 func typedIROwnedV11EntryIRLayoutFence(p *IRProgram,m typedIROwnedV11Manifest,observation *typedIROwnedV11EntryIRReport)(*typedIROwnedV11EntryIRLayoutReport,error){
  fail:=func(reason string)(*typedIROwnedV11EntryIRLayoutReport,error){return nil,fmt.Errorf("unproved actual entry-only IR opaque layout fence: %s",reason)}
- if p==nil||observation==nil||observation.Status!="complete_entry_cfg_observation_not_execution"||
+ if p==nil||observation==nil||
  observation.scratch==nil||observation.bindings==nil||observation.bindings.Program!=observation.scratch||
  observation.bindings.Graph==nil||observation.bindings.Graph.selectedSourceProgram!=p||
- observation.bindings.Graph.archiveCutObservation==nil||!observation.bindings.Graph.archiveCutObservation.entryOnly{
+ observation.bindings.Graph.archiveCutObservation==nil{
   return fail("actual complete disposable lowered generated entry IR")
  }
  scratch:=observation.scratch;q:=observation.bindings.Graph
+ combined:=typedIROwnedArchivedCombinedIRScope(scratch,observation.bindings,p)
+ if combined{if observation.Status!="complete_combined_cfg_observation_not_execution"{return fail("actual complete combined IR candidate")}}else if observation.Status!="complete_entry_cfg_observation_not_execution"||!q.archiveCutObservation.entryOnly{return fail("actual complete disposable entry IR candidate")}
  if scratch.Compiler!=p.Compiler||scratch.ownedV7!=nil||scratch.manualPlan!=nil||scratch.archiveSource!=nil{return fail("disposable nonterminal source/IR proof owner")}
  owner,err:=typedIROwnedV11CheckedNamed(p,m.Resource.Package,m.Resource.Type);if err!=nil{return nil,err}
  child,err:=typedIROwnedV11CheckedNamed(p,m.Child.Package,m.Child.Type);if err!=nil{return nil,err}
@@ -70,9 +72,10 @@ func typedIROwnedV11EntryIRLayoutFence(p *IRProgram,m typedIROwnedV11Manifest,ob
   return false
  }
  out:=&typedIROwnedV11EntryIRLayoutReport{Status:"checked_disposable_entry_ir_layout_only",CheckedFrames:[]IRInstanceID{}}
+ if combined{out.Status="checked_disposable_combined_ir_layout_only"}
  seen:=map[IRInstanceID]bool{}
  for _,f:=range scratch.Functions{
-  if f==nil||f.InitOwner||f.Instance==0{return fail("actual disposable entry function")}
+  if f==nil||f.InitOwner&&!combined||f.Instance==0{return fail("actual disposable entry function")}
   if q.archiveCutObservation.seen[f.Instance]!=""{continue}
   if f.Closure!=0{return fail("closure frame requires its own actual layout and capture proof")}
   if seen[f.Instance]{return fail("duplicate actual lowered generated instance")};seen[f.Instance]=true

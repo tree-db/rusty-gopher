@@ -42,8 +42,10 @@ func typedIROwnedReadonlyByteConsumerIRFor(p *IRProgram,b *typedIRInstanceBindin
  sourceProgram:=p
  if q:=b.Graph;q.selectedSourceProgram!=nil&&q.selectedSourceProgram!=p{
   original:=q.selectedSourceProgram
-  if q.archiveCutObservation==nil||q.archiveCutObservation.program!=original||!q.archiveCutObservation.entryOnly||
-   q.manualPlan!=nil||q.expanded!=len(q.instances)||p.archiveSource!=nil||p.Compiler!=original.Compiler||
+  entryScope:=q.archiveCutObservation!=nil&&q.archiveCutObservation.program==original&&q.archiveCutObservation.entryOnly&&
+   q.manualPlan==nil&&q.expanded==len(q.instances)&&p.archiveSource==nil&&p.Compiler==original.Compiler
+  combinedScope:=!entryScope&&typedIROwnedArchivedCombinedIRScope(p,b,original)
+  if (!entryScope&&!combinedScope)||p.Compiler!=original.Compiler||
    f.File==0||int(f.File)>=len(p.Files)||int(f.File)>=len(original.Files)||
    p.Files[f.File].AST!=original.Files[f.File].AST||p.Files[f.File].Path!=original.Files[f.File].Path||
    !reflect.DeepEqual(p.Files[f.File].Source,original.Files[f.File].Source)||
@@ -234,8 +236,9 @@ func typedIROwnedArchivedReadonlyConsumerForSingleView(p *IRProgram,b *typedIRIn
  if source==nil||source.program==nil||source.consumer!=origin||source.consumerParameter!=param{return fmt.Errorf("different actual selected readonly consumer")}
  sourceProgram:=source.program
  if sourceProgram!=p{
-  if b==nil||b.Graph==nil||b.Graph.selectedSourceProgram!=sourceProgram||b.Graph.archiveCutObservation==nil||
-   b.Graph.archiveCutObservation.program!=sourceProgram||!b.Graph.archiveCutObservation.entryOnly{
+  entryScope:=b!=nil&&b.Graph!=nil&&b.Graph.selectedSourceProgram==sourceProgram&&b.Graph.archiveCutObservation!=nil&&
+   b.Graph.archiveCutObservation.program==sourceProgram&&b.Graph.archiveCutObservation.entryOnly
+  if !entryScope&&!typedIROwnedArchivedCombinedIRScope(p,b,sourceProgram){
    return fmt.Errorf("different actual selected readonly consumer source program")
   }
  }

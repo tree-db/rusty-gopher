@@ -222,7 +222,7 @@ func(b *typedIRInstanceBindings) functionShell(x *typedIRInstance,symbol IRSymbo
             if cut.retainedStartup.program!=b.Graph.selectedSourceProgram||b.Program==cut.retainedStartup.program||b.Program.archiveSource!=nil||b.Program.manualPlan!=nil||b.Program.archiveStartupPreview!=cut.retainedStartup{return nil,fmt.Errorf("different private retained startup projection shell")}
             first=nil
             for ordinal,init:=range x.Package.Info.InitOrder{
-                selected,err:=cut.retainedStartup.checkedInitializer(x.Package,ordinal,init);if err!=nil{return nil,err}
+                selected,err:=cut.checkedProjectedInitializer(x.Package,ordinal,init);if err!=nil{return nil,err}
                 if selected&&first==nil{first=init}
             }
             if first==nil{return nil,fmt.Errorf("private retained startup projection has no actual selected root")}

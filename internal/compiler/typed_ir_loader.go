@@ -793,6 +793,15 @@ func runTypedIRWithSourceDispositions(src,selector,out,mode,appendProfile,tests,
 }
 func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,diagnostics typedIRDiagnosticOptions,rustSourceMap bool,sourceManifest,ordinaryManifest string,manualOptions ...string)int{
  if len(manualOptions)==1&&manualOptions[0]!=""{
+  combined,err:=prepareTypedIROwnedArchiveCombinedInput(src,manualOptions[0]);if err!=nil{fail("typed-ir-owned-combined",err.Error())}
+  if combined!=nil{
+   if mode!="none"||tests!="omit"||appendProfile!=""||sourceManifest!=""||ordinaryManifest!=""||externalManifest!=""||
+    capsuleManifest!=""||nativeManifest!=""||maintenance.Enabled||maintenance.Previous!=""||maintenance.Candidate!=""||
+    diagnostics.Path!=""||rustSourceMap{fail("typed-ir-owned-combined","explicit combined source candidate requires fresh source-only ordinary route")}
+   return runTypedIROwnedArchiveCombined(src,selector,out,combined)
+  }
+ }
+ if len(manualOptions)==1&&manualOptions[0]!=""{
   library,err:=prepareTypedIROwnedArchiveLibraryInput(src,manualOptions[0]);if err!=nil{fail("typed-ir-owned-library",err.Error())}
   if library!=nil{
    if mode!="none"||tests!="omit"||appendProfile!=""||sourceManifest!=""||ordinaryManifest!=""||externalManifest!=""||

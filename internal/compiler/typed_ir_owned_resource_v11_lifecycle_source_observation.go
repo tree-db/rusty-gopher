@@ -165,17 +165,19 @@ func typedIROwnedV11ObserveFactorySource(p *IRProgram,entry *types.Func,selected
 func typedIROwnedV11ObserveLifecycleSources(p *IRProgram,m typedIROwnedV11Manifest,q *typedIRInstanceGraph)(*typedIROwnedV11LifecycleSourceReport,error){
  fail:=func(reason string)(*typedIROwnedV11LifecycleSourceReport,error){return nil,fmt.Errorf("unproved actual archived parent lifecycle source observation: %s",reason)}
  if p==nil||q==nil||q.selectedSourceProgram!=p||q.archiveCutObservation==nil||q.archiveCutObservation.program!=p||
- !q.archiveCutObservation.entryOnly||q.expanded!=len(q.instances)||q.manualPlan!=nil||p.ownedV7==nil||!p.ownedV7.archiveSourceIntent(){return fail("complete actual entry-only graph source identity")}
+ (!q.archiveCutObservation.entryOnly&&!typedIROwnedArchivedCombinedSourceScope(p,q))||q.expanded!=len(q.instances)||q.manualPlan!=nil||p.ownedV7==nil||!p.ownedV7.archiveSourceIntent(){return fail("complete actual entry-only graph source identity")}
  if e:=typedIROwnedV11RecheckSourceOnly(p.ownedV7,p);e!=nil{return nil,e}
  owner,e:=typedIROwnedV11CheckedNamed(p,m.Resource.Package,m.Resource.Type);if e!=nil{return nil,e}
  child,e:=typedIROwnedV11CheckedNamed(p,m.Child.Package,m.Child.Type);if e!=nil{return nil,e}
  actual:=map[string]*types.Func{}
  for j,inst:=range q.Instances(){
-  if inst==nil||inst.ID!=IRInstanceID(j+1)||inst.InitOwner{return fail("different actual ordered entry-only frame")}
+  if inst==nil||inst.ID!=IRInstanceID(j+1){return fail("different actual ordered source frame")}
+  if inst.InitOwner{if e:=typedIROwnedArchivedCombinedSyntheticResourceSourceFence(p,q,inst);e!=nil{return nil,e};continue}
   id:=q.archiveCutObservation.seen[inst.ID]
   if id!=""{if inst.Origin==nil||actual[id]!=nil{return fail("duplicate actual selected source cut frame")};actual[id]=inst.Origin}
  }
  out:=&typedIROwnedV11LifecycleSourceReport{Schema:"go2rust-owned-archive-parent-lifecycle-source-observation/v1",Status:"source_observations_only_no_execution_or_omission_authority",ExpandedFrames:q.expanded,Operations:[]typedIROwnedV11LifecycleSourceObservation{}}
+ if typedIROwnedArchivedCombinedSourceScope(p,q){out.Status="combined_source_observations_only_no_execution_or_omission_authority"}
  for _,spec:=range m.Adapters{
   if spec.Owner!="parent"||spec.Mode=="construct_owned_projected"{continue}
   row:=typedIROwnedV11LifecycleSourceObservation{Operation:spec.ID,Status:"unprobed_no_expanded_operation"}

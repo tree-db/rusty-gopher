@@ -22,8 +22,9 @@ type typedIROwnedV11EntryLayoutReport struct{
 }
 func typedIROwnedV11EntryLayoutSourceFence(p *IRProgram,m typedIROwnedV11Manifest,q *typedIRInstanceGraph)(*typedIROwnedV11EntryLayoutReport,error){
  fail:=func(reason string)(*typedIROwnedV11EntryLayoutReport,error){return nil,fmt.Errorf("unproved actual entry-only resource layout source: %s",reason)}
- if p==nil||q==nil||q.selectedSourceProgram!=p||q.archiveCutObservation==nil||q.archiveCutObservation.program!=p||
- !q.archiveCutObservation.entryOnly||q.manualPlan!=nil||q.expanded!=len(q.instances){return fail("actual complete entry-only common graph observation")}
+ if p==nil||q==nil||q.selectedSourceProgram!=p||q.archiveCutObservation==nil||q.archiveCutObservation.program!=p||q.manualPlan!=nil||q.expanded!=len(q.instances){return fail("actual complete common graph observation")}
+ combined:=typedIROwnedArchivedCombinedSourceScope(p,q)
+ if !q.archiveCutObservation.entryOnly&&!combined{return fail("actual explicit entry or separate combined source graph observation")}
  owner,err:=typedIROwnedV11CheckedNamed(p,m.Resource.Package,m.Resource.Type);if err!=nil{return nil,err}
  child,err:=typedIROwnedV11CheckedNamed(p,m.Child.Package,m.Child.Type);if err!=nil{return nil,err}
  if _,_,err:=typedIROwnedProjectionNominal(p,owner);err!=nil{return nil,err}
@@ -67,19 +68,39 @@ func typedIROwnedV11EntryLayoutSourceFence(p *IRProgram,m typedIROwnedV11Manifes
   if known,ok:=cache[t];ok{return known};got:=visit(t);cache[t]=got;return got
  }
  out:=&typedIROwnedV11EntryLayoutReport{Status:"checked_entry_source_layout_only",CheckedGeneratedDeclarations:[]string{},HandCutDeclarations:[]string{},OutsideSourceUnprobed:true,program:p,graph:q}
+ if combined{out.Status="checked_combined_source_layout_only"}
  seen:=map[*ast.FuncDecl]bool{}
  for _,x:=range q.Instances(){
-  if x==nil||x.InitOwner{return fail("actual entry-only frame roster")}
+  if x==nil||x.InitOwner&&!combined{return fail("actual selected source frame roster")}
   if cut:=q.archiveCutObservation.seen[x.ID];cut!=""{out.HandCutDeclarations=append(out.HandCutDeclarations,cut);continue}
   if x.External{continue}
-  if x.Decl==nil||x.Package==nil||x.Package.Info==nil||x.Origin==nil||len(x.Args)!=0{return fail("actual nongeneric generated source frame")}
-  if seen[x.Decl]{continue};seen[x.Decl]=true
-  var file IRFileID
-  for _,f:=range x.Package.Files{for _,d:=range f.Decls{if d==x.Decl{file=p.fileIDs[f];break}};if file!=0{break}}
-  if file==0||int(file)>=len(p.Files){return fail("actual generated physical source frame")}
-  row,e:=typedIRDiagnosticDeclarationFor(p,file,x.Decl);if e!=nil{return nil,e}
+  if x.Package==nil||x.Package.Info==nil||x.Package.Type==nil||len(x.Args)!=0{return fail("actual nongeneric generated source frame")}
+  nodes:=[]ast.Node{}
+  ids:=[]string{}
+  if x.InitOwner{
+   if q.Initializer(x.Package.Type)!=x.ID||q.archiveCutObservation.retainedStartup==nil{return fail("exact combined original initializer owner")}
+   selectedRoots:=q.archiveCutObservation.retainedStartup
+   for ordinal,root:=range x.Package.Info.InitOrder{
+    keep,e:=q.archiveCutObservation.checkedProjectedInitializer(x.Package,ordinal,root);if e!=nil{return nil,e};if !keep{continue}
+    if root==nil||root.Rhs==nil{return fail("exact selected original initializer RHS")}
+    for _,lhs:=range root.Lhs{if lhs==nil||containsLayout(lhs.Type()){return fail("original initializer global opaque by-value layout")}}
+    span:=p.SpanNode(root.Rhs);if span.File==0||int(span.File)>=len(p.Files){return fail("exact original initializer source extent")}
+    row,ok:=selectedRoots.allInitializers[root];if !ok||row.pkg!=x.Package||row.initializer!=root||row.Request.Ordinal!=ordinal||row.Request.Owner==""{return fail("exact checked original startup root source owner")}
+    nodes=append(nodes,root.Rhs);ids=append(ids,row.Request.Owner)
+   }
+   if len(nodes)==0{return fail("nonempty exact selected combined initializer source frame")}
+  }else{
+   if x.Decl==nil||x.Origin==nil{return fail("actual generated declaration frame")}
+   if seen[x.Decl]{continue};seen[x.Decl]=true
+   var file IRFileID
+   for _,f:=range x.Package.Files{for _,d:=range f.Decls{if d==x.Decl{file=p.fileIDs[f];break}};if file!=0{break}}
+   if file==0||int(file)>=len(p.Files){return fail("actual generated physical source frame")}
+   row,e:=typedIRDiagnosticDeclarationFor(p,file,x.Decl);if e!=nil{return nil,e}
+   nodes=append(nodes,x.Decl);ids=append(ids,row.ID)
+  }
   info:=x.Package.Info;var violation ast.Node
-  ast.Inspect(x.Decl,func(n ast.Node)bool{
+  for _,node:=range nodes{
+  ast.Inspect(node,func(n ast.Node)bool{
    if n==nil||violation!=nil{return false}
    switch a:=n.(type){
    case *ast.FuncLit:
@@ -102,7 +123,8 @@ func typedIROwnedV11EntryLayoutSourceFence(p *IRProgram,m typedIROwnedV11Manifes
    return true
   })
   if violation!=nil{return fail(fmt.Sprintf("%s",p.Compiler.fs.PositionFor(violation.Pos(),false)))}
-  out.CheckedGeneratedDeclarations=append(out.CheckedGeneratedDeclarations,row.ID)
+  }
+  out.CheckedGeneratedDeclarations=append(out.CheckedGeneratedDeclarations,ids...)
  }
  if len(out.CheckedGeneratedDeclarations)==0{return fail("actual nonempty generated frame roster")}
  sort.Strings(out.CheckedGeneratedDeclarations);sort.Strings(out.HandCutDeclarations)

@@ -26,10 +26,12 @@ type typedIROwnedV11EntryHandleIRReport struct{
 
 func typedIROwnedV11EntryHandleIRFence(p *IRProgram,m typedIROwnedV11Manifest,entry *typedIROwnedV11EntryIRReport,forwarded *typedIROwnedForwardedBoundsSource)(*typedIROwnedV11EntryHandleIRReport,error){
  fail:=func(reason string)(*typedIROwnedV11EntryHandleIRReport,error){return nil,fmt.Errorf("unproved actual disposable entry handle IR: %s",reason)}
- if p==nil||entry==nil||entry.Status!="complete_entry_cfg_observation_not_execution"||entry.scratch==nil||entry.bindings==nil||
+ if p==nil||entry==nil||entry.scratch==nil||entry.bindings==nil||
  entry.bindings.Program!=entry.scratch||entry.bindings.Graph==nil||entry.bindings.Graph.selectedSourceProgram!=p||
- entry.bindings.Graph.archiveCutObservation==nil||!entry.bindings.Graph.archiveCutObservation.entryOnly{return fail("actual complete disposable entry-only IR")}
+ entry.bindings.Graph.archiveCutObservation==nil{return fail("actual complete disposable IR")}
  scratch,q:=entry.scratch,entry.bindings.Graph
+ combined:=typedIROwnedArchivedCombinedIRScope(scratch,entry.bindings,p)
+ if combined{if entry.Status!="complete_combined_cfg_observation_not_execution"{return fail("actual complete combined CFG")}}else if !q.archiveCutObservation.entryOnly||entry.Status!="complete_entry_cfg_observation_not_execution"{return fail("actual complete entry-only CFG")}
  owner,err:=typedIROwnedV11CheckedNamed(p,m.Resource.Package,m.Resource.Type);if err!=nil{return nil,err}
  child,err:=typedIROwnedV11CheckedNamed(p,m.Child.Package,m.Child.Type);if err!=nil{return nil,err}
  roster,err:=typedIROwnedV11CheckedInterfaceRoster(p,m);if err!=nil{return nil,err}
@@ -64,8 +66,10 @@ func typedIROwnedV11EntryHandleIRFence(p *IRProgram,m typedIROwnedV11Manifest,en
   return false
  }
  out:=&typedIROwnedV11EntryHandleIRReport{Status:"checked_disposable_entry_handle_ir_observer_only",DirectHandCalls:[]typedIROwnedV11EntryHandleCall{},ForwardingCalls:[]typedIROwnedV11EntryHandleCall{},DynamicCalls:[]typedIROwnedV11EntryHandleCall{},DiscardedRetiredChildCalls:[]IRSpan{}}
+ if combined{out.Status="checked_disposable_combined_handle_ir_observer_only"}
  for _,f:=range scratch.Functions{
-  if f==nil||f.InitOwner||f.Instance==0{return fail("actual entry frame")}
+  if f==nil||f.Instance==0{return fail("actual source frame")}
+  if f.InitOwner{if e:=typedIROwnedArchivedCombinedSyntheticResourceIRFence(scratch,entry.bindings,p,f);e!=nil{return nil,e};continue}
   if q.archiveCutObservation.seen[f.Instance]!=""{continue}
   if f.Closure!=0||f.Decl==nil{return fail("entry closure frame requires its own actual owner capture proof")}
   source,e:=typedIRDiagnosticDeclarationFor(p,f.File,f.Decl);if e!=nil{return nil,e}

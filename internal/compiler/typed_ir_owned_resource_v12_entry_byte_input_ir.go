@@ -37,12 +37,16 @@ type typedIROwnedV11ByteInputIRReport struct{
 
 func typedIROwnedV11ByteInputIRFor(p *IRProgram,entry *typedIROwnedV11EntryIRReport,source *typedIROwnedV11ByteInputSourceReport)(*typedIROwnedV11ByteInputIRReport,error){
  fail:=func(reason string)(*typedIROwnedV11ByteInputIRReport,error){return nil,fmt.Errorf("unproved actual disposable entry byte input IR: %s",reason)}
- if p==nil||entry==nil||entry.Status!="complete_entry_cfg_observation_not_execution"||entry.scratch==nil||entry.bindings==nil||
+ if p==nil||entry==nil||entry.scratch==nil||entry.bindings==nil||
  entry.bindings.Program!=entry.scratch||source==nil||len(source.Sites)==0{return fail("actual complete lowered entry graph and source input observation")}
  scratch,q:=entry.scratch,entry.bindings.Graph
- if q==nil||q.selectedSourceProgram!=p||q.archiveCutObservation==nil||!q.archiveCutObservation.entryOnly||q.expanded!=len(q.instances){return fail("actual complete entry-only graph")}
+ if q==nil||q.selectedSourceProgram!=p||q.archiveCutObservation==nil||q.expanded!=len(q.instances){return fail("actual complete source graph")}
+ combined:=typedIROwnedArchivedCombinedIRScope(scratch,entry.bindings,p)
+ if combined{if entry.Status!="complete_combined_cfg_observation_not_execution"{return fail("actual complete combined CFG")}}else if !q.archiveCutObservation.entryOnly||entry.Status!="complete_entry_cfg_observation_not_execution"{return fail("actual complete entry-only CFG")}
+ if combined{for _,f:=range scratch.Functions{if f!=nil&&f.InitOwner{if e:=typedIROwnedArchivedCombinedSyntheticResourceIRFence(scratch,entry.bindings,p,f);e!=nil{return nil,e}}}}
  byteType:=types.NewSlice(types.Typ[types.Uint8])
  out:=&typedIROwnedV11ByteInputIRReport{Status:"checked_entry_byte_input_ir_only",Sites:[]typedIROwnedV11ByteInputIRSite{},ForwardedCallerSites:[]typedIROwnedV11ByteInputIRSite{},Unobserved:append([]string{},source.Unobserved...)}
+ if combined{out.Status="checked_combined_byte_input_ir_only"}
  type argSpec struct{parameter int;kind string;span IRSpan;formal int}
  type callSpec struct{caller,target,file,sha string;span IRSpan;args []argSpec;forwardCaller bool}
  rows:=[]callSpec{}

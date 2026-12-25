@@ -28,6 +28,10 @@ type typedIROwnedArchivedSingleViewIRProof struct {
  ConsumerSites []typedIROwnedArchivedSingleViewSite `json:"consumer_sites"`
  OutsideDischarged int `json:"outside_discharged"`
  OutsideEntryOnlyUnentered int `json:"outside_entry_only_unentered,omitempty"`
+ OutsideCombinedUnentered int `json:"outside_combined_unentered,omitempty"`
+ combinedProgram *IRProgram
+ combinedSource *IRProgram
+ combinedBindings *typedIRInstanceBindings
  ForwardSite *typedIROwnedArchivedSingleViewSite `json:"forward_site,omitempty"`
  CopyViewSite *typedIROwnedArchivedSingleViewSite `json:"copy_view_site,omitempty"`
  CopyAppendSite *typedIROwnedArchivedSingleViewSite `json:"copy_append_site,omitempty"`
@@ -57,16 +61,40 @@ func typedIROwnedArchivedSingleViewIREntryObservation(p *IRProgram,b *typedIRIns
  return typedIROwnedArchivedSingleViewIRCore(p,b,source,both,typedIROwnedArchivedReadonlyConsumerForSingleView,typedIROwnedArchivedOutsideViewEntryUnentered,true)
 }
 
+// Actual combined startup+caller/derived graph proof. The private combined
+// credential is not an executable root disposition or renderer permission.
+func typedIROwnedArchivedSingleViewIRCombinedObservation(p *IRProgram,b *typedIRInstanceBindings,source *typedIROwnedSingleViewSource,
+ dispatch typedIROwnedTransientDispatchProof)(*typedIROwnedArchivedSingleViewIRProof,error){
+ if source==nil||source.program==nil||!typedIROwnedArchivedCombinedIRScope(p,b,source.program)||dispatch==nil{
+  return nil,fmt.Errorf("missing actual combined source/IR and concrete dispatch")
+ }
+ both:=func(f *IRFunction,block IRBlockID,index int,call *ast.CallExpr,declaration string)error{
+  if f==nil||block==0||int(block)>=len(f.Blocks)||index<0||index>=len(f.Blocks[block].Instrs){return fmt.Errorf("different actual combined dispatch site")}
+  if f.Blocks[block].Instrs[index].Op==IRCallInterface{return dispatch(f,block,index,call,declaration)}
+  return typedIROwnedArchivedDirectViewDispatchScope(p,b,source,f,block,index,call,declaration,true)
+ }
+ outside:=func(p *IRProgram,b *typedIRInstanceBindings,x typedIROwnedSingleViewOutsideUse)error{
+  return typedIROwnedArchivedOutsideViewCombinedUnentered(p,b,source.program,x)
+ }
+ return typedIROwnedArchivedSingleViewIRCoreScope(p,b,source,both,typedIROwnedArchivedReadonlyConsumerForSingleView,outside,false,true)
+}
+
 // Authenticate the direct bound Unsafe view call in the original generated
 // forward/Copy body, separately from the provisional concrete interface box.
 func typedIROwnedArchivedEntryDirectViewDispatch(p *IRProgram,b *typedIRInstanceBindings,source *typedIROwnedSingleViewSource,
  f *IRFunction,block IRBlockID,index int,call *ast.CallExpr,declaration string)error{
+ return typedIROwnedArchivedDirectViewDispatchScope(p,b,source,f,block,index,call,declaration,false)
+}
+func typedIROwnedArchivedDirectViewDispatchScope(p *IRProgram,b *typedIRInstanceBindings,source *typedIROwnedSingleViewSource,
+ f *IRFunction,block IRBlockID,index int,call *ast.CallExpr,declaration string,combined bool)error{
  fail:=func(reason string)error{return fmt.Errorf("different actual provisional direct internal view dispatch: %s",reason)}
  if p==nil||b==nil||b.Program!=p||b.Graph==nil||source==nil||source.view==nil||call==nil||declaration!=source.View.ID||
  f==nil||f.InitOwner||f.Closure!=0||f.ManualAdapter!=0||block==0||int(block)>=len(f.Blocks)||
  index<0||index>=len(f.Blocks[block].Instrs){return fail("checked function and view source identity")}
  q:=b.Graph
- if q.selectedSourceProgram!=source.program||q.archiveCutObservation==nil||!q.archiveCutObservation.entryOnly||
+ if combined{
+  if !typedIROwnedArchivedCombinedIRScope(p,b,source.program){return fail("complete private combined graph")}
+ }else if q.selectedSourceProgram!=source.program||q.archiveCutObservation==nil||!q.archiveCutObservation.entryOnly||
   q.archiveCutObservation.program!=source.program||q.manualPlan!=nil||q.expanded!=len(q.instances){return fail("complete private entry-only graph")}
  i:=f.Blocks[block].Instrs[index]
  if i.Op!=IRCall||!typedIROwnedTransientViewOperands(i)||i.Span!=p.SpanNode(call){return fail("direct bound call operand/span")}
@@ -133,9 +161,14 @@ func typedIROwnedArchivedEntryDirectViewDispatch(p *IRProgram,b *typedIRInstance
 
 func typedIROwnedArchivedSingleViewIRCore(p *IRProgram,b *typedIRInstanceBindings,source *typedIROwnedSingleViewSource,
  dispatch typedIROwnedTransientDispatchProof,readonly typedIROwnedArchivedReadonlyConsumerIR,discharge typedIROwnedArchivedViewOutsideDischarge,entryOnly bool)(*typedIROwnedArchivedSingleViewIRProof,error){
+ return typedIROwnedArchivedSingleViewIRCoreScope(p,b,source,dispatch,readonly,discharge,entryOnly,false)
+}
+func typedIROwnedArchivedSingleViewIRCoreScope(p *IRProgram,b *typedIRInstanceBindings,source *typedIROwnedSingleViewSource,
+ dispatch typedIROwnedTransientDispatchProof,readonly typedIROwnedArchivedReadonlyConsumerIR,discharge typedIROwnedArchivedViewOutsideDischarge,entryOnly,combined bool)(*typedIROwnedArchivedSingleViewIRProof,error){
  fail:=func(reason string)(*typedIROwnedArchivedSingleViewIRProof,error){return nil,fmt.Errorf("unproved actual archived single-result resource view IR: %s",reason)}
  if p==nil||b==nil||b.Program!=p||b.Graph==nil||source==nil||source.program==nil||source.view==nil||source.forward==nil||
  source.copyMethod==nil||source.consumer==nil||source.consumerParameter==nil||len(source.ObserverDeclarations)==0||dispatch==nil||readonly==nil||discharge==nil{return fail("exact checked source and binder callbacks")}
+ if entryOnly&&combined{return fail("contradictory archived view proof scopes")}
  policy:="actual-source-and-ir-nil-copy-checked-observer"
  if entryOnly{
   original:=source.program
@@ -151,14 +184,30 @@ func typedIROwnedArchivedSingleViewIRCore(p *IRProgram,b *typedIRInstanceBinding
     p.SourcePackage(f.Package)!=original.SourcePackage(f.Package){return fail("actual disposable frame source custody")}
   }
   policy="entry-only-disposable-source-and-ir-nil-copy-observation-not-execution"
+ }else if combined{
+  original:=source.program
+  if original==p||!typedIROwnedArchivedCombinedIRScope(p,b,original){return fail("actual complete combined source/IR graph")}
+  if e:=typedIROwnedV11RecheckSourceOnly(original.ownedV7,original);e!=nil{return nil,e}
+  for _,f:=range p.Functions{
+   if f==nil{return fail("actual combined frame roster")}
+   if f.InitOwner{
+    if e:=typedIROwnedArchivedCombinedSyntheticResourceIRFence(p,b,original,f);e!=nil{return nil,e};continue
+   }
+   if f.File==0||int(f.File)>=len(p.Files)||int(f.File)>=len(original.Files)||
+    p.Files[f.File].AST!=original.Files[f.File].AST||p.Files[f.File].Path!=original.Files[f.File].Path||
+    !reflect.DeepEqual(p.Files[f.File].Source,original.Files[f.File].Source)||
+    p.SourcePackage(f.Package)!=original.SourcePackage(f.Package){return fail("actual combined ordinary frame source custody")}
+  }
+  policy="combined-source-and-ir-nil-copy-checked-observer-no-execution"
  }else{
-  if source.program!=p||p.archiveSource==nil||b.Graph.archiveCutObservation!=nil&&b.Graph.archiveCutObservation.entryOnly{return fail("actual final archived source identity")}
+  if source.program!=p||p.archiveSource==nil||b.Graph.archiveCutObservation!=nil&&(b.Graph.archiveCutObservation.entryOnly||b.Graph.archiveCutObservation.combinedStartup!=nil){return fail("actual final archived source identity")}
   if e:=p.archiveSource.verify(p);e!=nil{return nil,e}
  }
  out:=&typedIROwnedArchivedSingleViewIRProof{Policy:policy,ObserverSites:[]typedIROwnedArchivedSingleViewSite{},ConsumerSites:[]typedIROwnedArchivedSingleViewSite{}}
+ if combined{out.combinedProgram=p;out.combinedSource=source.program;out.combinedBindings=b}
  for _,outside:=range source.OutsideUses{
   if outside.node==nil||outside.SHA256==""||outside.GoFile==""||outside.Kind==""||p.SpanNode(outside.node)!=outside.Span{return fail("actual unresolved source occurrence custody")}
-  if e:=discharge(p,b,outside);e!=nil{return nil,e};if entryOnly{out.OutsideEntryOnlyUnentered++}else{out.OutsideDischarged++}
+  if e:=discharge(p,b,outside);e!=nil{return nil,e};if entryOnly{out.OutsideEntryOnlyUnentered++}else if combined{out.OutsideCombinedUnentered++}else{out.OutsideDischarged++}
  }
  find:=func(span IRSpan,call *ast.CallExpr,decl string,method bool)(typedIRManualResourceLocation,IRInstr,error){
   var loc typedIRManualResourceLocation;var instr IRInstr;count:=0
@@ -304,5 +353,9 @@ func typedIROwnedArchivedSingleViewIRCore(p *IRProgram,b *typedIRInstanceBinding
   value:=site(source.View.ID,loc,i);out.CopyViewSite=&value
  }
  if !reachedForward&&!reachedCopy{return fail("no actual retained observer view/copy")}
+ if combined{
+  if !typedIROwnedArchivedCombinedIRScope(p,b,source.program){return fail("different final combined source/IR graph after proof")}
+  if e:=typedIROwnedV11RecheckSourceOnly(source.program.ownedV7,source.program);e!=nil{return nil,e}
+ }
  return out,nil
 }
