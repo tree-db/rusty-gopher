@@ -1,0 +1,56 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 946,
+    "run": 51781189163,
+    "artifact": 17845994453,
+    "artifact_sha256": "c1bb1919c14e0ccb80edc3210e1c936393da1b870b9e09add9f164bf5e70404f",
+    "receipt_path": "testdata/typed_ir/channel-core/retained-946.json",
+    "receipt_sha256": "0ab861ff0f4946cbb27368bbb57dbb9ba2ea9c673426bb7997c036847c08e8be"
+  },
+  "cases": [
+    {
+      "id": "select-staged-communication",
+      "neutral_source": "package main\ntype Truth bool\nfunc channel(n int,c chan int) chan int { println(n);return c }\nfunc value(n int) int { println(n); return n }\nfunc dest(n int,p *int,c chan int) *int { println(n,len(c));return p }\nfunc fill(c,out chan int) chan int { c<-77;return out }\nfunc main(){\n    good:=make(chan int,1); good<-42\n    never:=make(chan int)\n    var nilc chan int\n    var n int=-1\n    select{\n    case *dest(11,&n,never)=<-channel(1,never):\n        println(201)\n    case *dest(12,&n,good)=<-channel(2,good):\n        println(n)\n    case channel(3,never)<-value(4):\n        println(202)\n    case channel(5,nilc)<-value(6):\n        println(203)\n    }\n    println(n,len(good))\n    late:=make(chan int,1)\n    select{case x:=<-late:println(x);case <-fill(late,never):println(208)}\n    select{\n    case channel(21,nilc)<-value(22):println(204)\n    case <-channel(23,never):println(205)\n    default:println(24)\n    }\n    closed:=make(chan int,1)\n    closed<-8; close(closed)\n    var status Truth\n    var got int\n    select{case got,status=<-closed:println(got,status)}\n    select{case got,status=<-closed:println(got,status)}\n    slot:=make(chan int,1)\n    select{case slot<-9:println(25);default:println(206)}\n    select{case <-slot:println(26);default:println(207)}\n    // Both cases are actually ready. The exact selected branch is\n    // nondeterministic; compare the invariant, not an arbitrary schedule.\n    a,b:=make(chan int,1),make(chan int,1)\n    a<-1;b<-2\n    seenA,seenB:=0,0\n    for i:=0;i<512;i++{\n        select{\n        case x:=<-a:seenA++;a<-x\n        case x:=<-b:seenB++;b<-x\n        }\n    }\n    println(seenA+seenB==512,seenA>0,seenB>0)\n    for i:=0;i<3;i++{\n        select{\n        default:\n            if i==1{continue}\n            break\n        }\n        println(i)\n    }\n    select{default:println(27)}\n}\n",
+      "required_markers": [
+        ".select_ready_send()",
+        ".select_ready_recv()",
+        "crate::go_channel::select_ready_case",
+        ".send(",
+        ".recv_with("
+      ]
+    },
+    {
+      "id": "opaque-select-scope",
+      "neutral_source": "package main\nimport \"fmt\"\nfunc main(){ c:=make(chan int,1);c<-7;select{case n:=<-c:if n!=7{fmt.Println(n)};println(n)} }\n",
+      "required_markers": [],
+      "expected_refusal_detail": "typed select requires the complete sole-source-thread ordinary generated ownership profile"
+    },
+    {
+      "id": "chan-select4",
+      "source": {
+        "path": "test/chan/select4.go",
+        "bytes": 513,
+        "git": "500364038566baba9a65f953a01dabde30171212",
+        "sha256": "81c76a2927b32797f15ba99c8895f787890060dafea570845ad9f6e3be8e5b9f"
+      },
+      "output": null
+    }
+  ],
+  "prior_candidate": {
+    "path": "testdata/typed_ir/channel-select/retained-953.json",
+    "sha256": "ac68857265458122d5298cea1c3ad0ca25e7146930e24d072da0bb0c4be2d62e",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 2,
+      "detail": "select needs the IR channel selection runtime",
+      "line": 23,
+      "path": "select4.go"
+    }
+  }
+}

@@ -86,18 +86,20 @@ func(e irRustEmitter) memoryChannelClose(i IRInstr)(string,bool,error){
 // Transfer uses the same checked Go copy and zero representation as ordinary
 // local values. The channel handle is sampled before the sent value and the
 // receiving runtime constructs its zero only when the closed buffer is drained.
+func typedIRChannelOrdinaryOwnership(p *IRProgram)bool{
+    // Publishing channel aliases is not included in the existing restricted
+    // body/resource/ownership/foreign-effect and capacity proof contracts.
+    return p!=nil&&p.archiveSource==nil&&p.privateBoundedValueAppend==nil&&p.privateBoundedValueAppendPhases==nil&&
+        p.manualPlan==nil&&p.localSourceDisposition==nil&&p.selectedSourceDispositions==nil&&
+        p.selectedSourceUse==nil&&p.privateInitializerPartition==nil&&p.selectedSubsetUse==nil&&p.selectedSubsetEndian==nil&&
+        p.boundedSpreadAppend==nil&&p.manualResourcePlan==nil&&p.manualOrdinaryResources==nil&&
+        p.manualLocalResourceSource==nil&&p.manualLocalResourcePlan==nil&&p.manualUnsafeRegions==nil&&
+        p.externalPlan==nil&&p.externalValueStartup==nil&&p.externalValueEmission==nil&&p.externalManualProvider==nil&&
+        p.dependencyCapsuleInput==nil&&p.dependencyCapsuleProgram==nil&&p.capsuleProgress==nil&&
+        len(p.manualBodies)==0&&len(p.manualInitializers)==0&&len(p.externalManualEmissions)==0
+}
 func(e irRustEmitter) memoryChannelTransfer(i IRInstr)(string,bool,error){
-    // New transfer operations may publish aliases to a live channel.
-    // Existing restricted ownership, capacity, and foreign-effect proofs
-    // have not been extended to account for that escape.
-    p:=e.p
-    if p==nil||p.archiveSource!=nil||p.privateBoundedValueAppend!=nil||p.privateBoundedValueAppendPhases!=nil||
-        p.manualPlan!=nil||p.localSourceDisposition!=nil||p.selectedSourceDispositions!=nil||
-        p.selectedSourceUse!=nil||p.privateInitializerPartition!=nil||p.selectedSubsetUse!=nil||p.selectedSubsetEndian!=nil||
-        p.boundedSpreadAppend!=nil||p.manualResourcePlan!=nil||p.manualOrdinaryResources!=nil||
-        p.manualLocalResourceSource!=nil||p.manualLocalResourcePlan!=nil||p.manualUnsafeRegions!=nil||
-        p.externalPlan!=nil||p.externalValueStartup!=nil||p.externalValueEmission!=nil||p.externalManualProvider!=nil||
-        p.dependencyCapsuleInput!=nil||p.dependencyCapsuleProgram!=nil||p.capsuleProgress!=nil{
+    if !typedIRChannelOrdinaryOwnership(e.p){
         return "",true,fmt.Errorf("typed channel transfer requires the ordinary generated ownership profile")
     }
     if len(i.Inputs)==0{return "",true,fmt.Errorf("typed channel: missing transfer operand")}

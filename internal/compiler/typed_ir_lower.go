@@ -443,7 +443,7 @@ func(l *irASTLower) stmt(n ast.Stmt,label *types.Label){
         value:=l.coerce(x.Value,l.contextualValue(x.Value,q.Elem()),q.Elem())
         l.emit(x,IRInstr{Op:IRChanSend,Inputs:[]IRValueID{channel,value},Type:l.typeID(t,x)})
     case *ast.SelectStmt:
-        l.bad(x,"select needs the IR channel selection runtime")
+        l.selectStmt(x,label)
     case *ast.TypeSwitchStmt:
         l.typeSwitchStmt(x,label)
     default:
@@ -526,6 +526,11 @@ func(l *irASTLower) assign(a *ast.AssignStmt){
         value:=l.emit(a,IRInstr{Op:IRBinary,Token:op,Inputs:[]IRValueID{left,right}},t)[0]
         l.store(a,p,value);return
     }
+    l.assignSampled(a,nil)
+}
+// For a selected receive, communication precedes address evaluation.
+// For ordinary assignment, nil requests the original staged RHS evaluation.
+func(l *irASTLower) assignSampled(a *ast.AssignStmt,sampled []IRValueID){
     // Go's assignment transaction evaluates all address operands of
     // left sides and all right sides before the first write. A variable
     // place is not a copied value; a pointer/map/slice place captures the
@@ -544,7 +549,9 @@ func(l *irASTLower) assign(a *ast.AssignStmt){
         }
         ps[i]=l.place(left);ts[i]=l.placeTypes[ps[i]]
     }
-    values:=l.exprList(a.Rhs,len(ps),ts)
+    values:=sampled
+    if values==nil{values=l.exprList(a.Rhs,len(ps),ts)}
+    if len(values)!=len(ps){l.bad(a,"assignment arity differs from sampled values")}
     // Complete assignment conversions before stores, too.
     for i,p:=range ps{if p!=0{values[i]=l.coerce(a,values[i],ts[i])}}
     for i,s:=range news{
