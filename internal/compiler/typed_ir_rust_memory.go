@@ -868,10 +868,74 @@ func (e irRustEmitter) memoryComposite(i IRInstr) (string, bool, error) {
 
 // The common emitter allocates/wraps actual local slots before CFG dispatch;
 // IRDeclare rebinds a fresh root each time the dynamic declaration executes.
+// Shared primitive array zeros are value initialization, not pointer or
+// place construction. Use the Rust repeat expression only for an exact
+// checked scalar Copy representation with the same zero value as Default.
+// Nonprimitive elements, opaque substitutions and ordinary local memory
+// keep the existing generic Default path.
+func (e irRustEmitter) sharedPrimitiveArrayZero(id IRTypeID, rustArray string) (string, bool) {
+	if e.sharedPointers == nil || id == 0 || int(id) >= len(e.p.Types) || e.p.Types[id].Go == nil {
+		return "", false
+	}
+	t, ok := e.memoryShape(id)
+	if !ok || t.Kind != IRTypeArray || t.Len < 0 || t.Elem == 0 || int(t.Elem) >= len(e.p.Types) {
+		return "", false
+	}
+	a, ok := types.Unalias(e.p.Types[id].Go).Underlying().(*types.Array)
+	elem := e.p.Types[t.Elem].Go
+	if !ok || elem == nil || a.Len() != t.Len || !types.Identical(a.Elem(), elem) {
+		return "", false
+	}
+	scalar, ok := types.Unalias(elem).Underlying().(*types.Basic)
+	x, valid := e.memoryShape(t.Elem)
+	if !ok || !valid || x.Kind != IRTypeBasic || x.Basic != scalar.Kind() {
+		return "", false
+	}
+	physical, zero := "", "0"
+	switch scalar.Kind() {
+	case types.Bool:
+		physical, zero = "bool", "false"
+	case types.Int:
+		physical = fmt.Sprintf("i%d", e.p.IntBits)
+	case types.Uint:
+		physical = fmt.Sprintf("u%d", e.p.IntBits)
+	case types.Int8:
+		physical = "i8"
+	case types.Int16:
+		physical = "i16"
+	case types.Int32:
+		physical = "i32"
+	case types.Int64:
+		physical = "i64"
+	case types.Uint8:
+		physical = "u8"
+	case types.Uint16:
+		physical = "u16"
+	case types.Uint32:
+		physical = "u32"
+	case types.Uint64:
+		physical = "u64"
+	case types.Float32:
+		physical, zero = "f32", "0.0"
+	case types.Float64:
+		physical, zero = "f64", "0.0"
+	default:
+		return "", false
+	}
+	elemRust, err := e.rustType(t.Elem)
+	if err != nil || elemRust != physical || rustArray != fmt.Sprintf("crate::go_memory::Array<%s, %d>", physical, t.Len) {
+		return "", false
+	}
+	return fmt.Sprintf("crate::go_memory::Array::<%s, %d>([%s; %d])", physical, t.Len, zero, t.Len), true
+}
+
 func (e irRustEmitter) memoryZero(id IRTypeID) (string, bool, error) {
 	ty, handled, err := e.memoryType(id)
 	if !handled || err != nil {
 		return "", handled, err
+	}
+	if zero, ok := e.sharedPrimitiveArrayZero(id, ty); ok {
+		return zero, true, nil
 	}
 	return "<" + ty + ">::default()", true, nil
 }
@@ -894,7 +958,11 @@ func (e irRustEmitter) memorySlotInit(id IRSymbolID, value string) (string, bool
 		return "", true, err
 	}
 	if value == "" {
-		value = "<" + ty + ">::default()"
+		if zero, ok := e.sharedPrimitiveArrayZero(e.p.Symbols[id].Type, ty); ok {
+			value = zero
+		} else {
+			value = "<" + ty + ">::default()"
+		}
 	}
 	return e.placeCarrier()+"::new(" + value + ")", true, nil
 }
