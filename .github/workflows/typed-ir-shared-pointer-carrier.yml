@@ -1,0 +1,116 @@
+name: Ordinary typed-IR shared pointer carrier
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-shared-pointer-carrier.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/shared-pointer-carrier/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-shared-pointer-carrier-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  shared-pointer-carrier:
+    name: Optional / checked ordinary shared pointer carrier
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-shared-pointer-carrier' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify exact ordinary shared carrier and default local path
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: a061b770bcda89202a1f31ce9923f8ad169e6e57
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = 84d590eb32ff13e081d106658ad0f502e15eeec9
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-shared-pointer-carrier.yml' \
+            'internal/compiler/runtime/go_shared_memory.rs' \
+            'internal/compiler/runtime/go_shared_memory_compat.rs' \
+            'internal/compiler/typed_ir_go_thread.go' \
+            'internal/compiler/typed_ir_rust.go' \
+            'internal/compiler/typed_ir_rust_memory.go' \
+            'internal/compiler/typed_ir_shared_pointers.go' \
+            'testdata/typed_ir/shared-pointer-carrier/manifest.json')"
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 1f99661a6ad89887ca4ac2c3a403a0b553a05f37
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/shared-pointer-carrier-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/shared-pointer-carrier-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/shared-pointer-carrier-compiler" --manifest testdata/typed_ir/shared-pointer-carrier/manifest.json --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/shared-pointer-carrier-proof"
+          python3 -IB - "$tmp/shared-pointer-carrier-proof" <<'PY'
+          import json, hashlib, sys
+          from pathlib import Path
+          root=Path(sys.argv[1]);receipt=json.loads((root/"receipt.json").read_bytes())
+          cases={row["id"]:row for row in receipt["cases"]}
+          assert len(cases)==9 and sum(x["status"]=="pass" for x in cases.values())==3
+          for key in ("shared-pointer-record-transfers","shared-pointer-direct-worker-argument"):
+              row=cases[key]; assert row["status"]=="pass"
+              crate=root/key/"generated"
+              main=(crate/"src/go/main.rs").read_bytes()
+              assert b"crate::go_shared_memory::SharedPlace" in main and b"crate::go_shared_memory::SharedPtr" in main and b"std::thread::spawn" in main
+              assert b"crate::go_memory::Ptr<" not in main
+              for leaf in ("go_shared_memory.rs","go_shared_memory_compat.rs"):
+                  physical=(crate/"src"/leaf).read_bytes()
+                  assert physical==(Path("internal/compiler/runtime")/leaf).read_bytes()
+              for mode in ("debug","release"):
+                  dep=(root/key/(mode+"-actual-rustc.d")).read_bytes()
+                  assert b"go_shared_memory.rs" in dep and b"go_shared_memory_compat.rs" in dep
+          crate=root/"ordinary-local-pointer-default"/"generated"
+          main=(crate/"src/go/main.rs").read_bytes()
+          assert b"crate::go_memory::Ptr<" in main and b"go_shared_memory" not in main
+          assert not (crate/"src/go_shared_memory.rs").exists() and not (crate/"src/go_shared_memory_compat.rs").exists()
+          print("PASS actual shared carrier linked on selected generated commands; ordinary local Rc carrier unchanged")
+          PY
+      - name: Retain actual generated source and execution evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-shared-pointer-carrier-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/shared-pointer-carrier-provenance.txt
+            ${{ runner.temp }}/shared-pointer-carrier-proof/*.json
+            ${{ runner.temp }}/shared-pointer-carrier-proof/*/*.json
+            ${{ runner.temp }}/shared-pointer-carrier-proof/*/*.stdout
+            ${{ runner.temp }}/shared-pointer-carrier-proof/*/*.stderr
+            ${{ runner.temp }}/shared-pointer-carrier-proof/*/*.status
+            ${{ runner.temp }}/shared-pointer-carrier-proof/*/*.d
+            ${{ runner.temp }}/shared-pointer-carrier-proof/*/source/*
+            ${{ runner.temp }}/shared-pointer-carrier-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/shared-pointer-carrier-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/shared-pointer-carrier-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/shared-pointer-carrier-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/shared-pointer-carrier-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/shared-pointer-carrier-proof/*/generated/rustfmt.toml
