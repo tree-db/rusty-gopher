@@ -1,6 +1,10 @@
 package compiler
 
-import "testing"
+import (
+    "runtime"
+    "strings"
+    "testing"
+)
 
 func TestTypedIRPanicNoActiveDeferContexts(t *testing.T){
     for _,row:=range []struct{
@@ -84,6 +88,65 @@ func main(){done();panic("after")}
                 f:=byName[name]
                 if f==nil||proof.active[f]{t.Fatalf("actual separate %s acquired false active ancestor",name)}
             }
+        })
+    }
+}
+
+// Exercise the normal renderer boundary on fresh checked input, not
+// only the graph's active-set classification. No Go or Rust workload
+// executes in this recurring compiler test.
+func TestTypedIRPanicNoActiveDeferEmissionBoundary(t *testing.T){
+    for _,row:=range []struct{name,source string;admit bool}{
+        {"disjoint",`package main
+func note(n int){println(n)}
+func finished(){defer note(5);println(4)}
+func crash(first bool){if first{panic("one")};panic("two")}
+func main(){finished();crash(true)}
+`,true},
+        {"active-ancestor",`package main
+func note(n int){println(n)}
+func boom(){panic("inside")}
+func middle(){boom()}
+func caller(){defer note(9);middle()}
+func main(){caller()}
+`,false},
+    }{
+        t.Run(row.name,func(t *testing.T){
+            p:=diagnosticCheckedCommand(t,row.source)
+            p.StockProfile=&typedIRStockProfile{GoRoot:runtime.GOROOT(),GoVersion:runtime.Version(),
+                GoOS:runtime.GOOS,GoArch:runtime.GOARCH,GoFlags:""}
+            b,err:=prepareTypedIRReachableFunctions(p);if err!=nil{t.Fatal(err)}
+            if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal(err)}
+            inventory,err:=collectTypedIRInterfaceInventory(p,b);if err!=nil{t.Fatal(err)}
+            roots,err:=inventory.localRoots()
+            if err!=nil||len(roots)!=0{t.Fatalf("different ordinary source graph: %v",err)}
+            q,err:=inventory.finish();if err!=nil{t.Fatal(err)}
+            if _,err=prepareTypedIRStock(q,b);err!=nil{t.Fatal(err)}
+            roots,err=q.dynamicMethodRoots()
+            if err!=nil||len(roots)!=0{t.Fatalf("different ordinary dynamic graph: %v",err)}
+            if err=b.Graph.AddRoots(roots);err!=nil{t.Fatal(err)}
+            if err=b.AddConcreteBodies();err!=nil{t.Fatal(err)}
+            if err=q.bindDynamicMethods(b);err!=nil{t.Fatal(err)}
+            if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
+            err=emitTypedIR(p,q)
+            if row.admit{
+                if err!=nil{t.Fatalf("safe disjoint actual renderer refused: %v",err)}
+                mapped:=string(p.Compiler.files["src/go/program.rs"])
+                if len(p.Compiler.files["src/main.rs"])==0||
+                    strings.Count(mapped,"std::process::exit(2)")!=2||
+                    !strings.Contains(mapped,"crate::typed_ir_goexit::with_defers"){
+                    t.Fatal("actual normal emitted fatal and defer paths not both present")
+                }
+                return
+            }
+            got,ok:=err.(*irRustError)
+            if !ok||got.message!="builtin panic with an actual deferred registration requires the unwind owner"||
+                got.span.File==0||int(got.span.File)>=len(p.Files)||
+                got.span.Start<0||got.span.End<got.span.Start||got.span.End>len(p.Files[got.span.File].Source)||
+                string(p.Files[got.span.File].Source[got.span.Start:got.span.End])!=`panic("inside")`{
+                t.Fatalf("actual renderer did not report checked active-ancestor panic refusal: %v",err)
+            }
+            if len(p.Compiler.files)!=0{t.Fatal("refused normal renderer published a crate")}
         })
     }
 }
