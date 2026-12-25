@@ -1,0 +1,129 @@
+{
+  "schema": "rg-retained-neutral-native-v1",
+  "artifact": 17849964656,
+  "artifact_sha256": "55da0e127f10c050ead7883b1982a3b4facfdba05a0328e7155c44a26db24e32",
+  "cases": [
+    {
+      "id": "go-value-method-snapshot",
+      "source_sha256": "0c74ec18b5ca1cd68c52bd2e5e922332dbe39d77c58f1be09ff87c96477c8e56",
+      "go_mod_sha256": "6c2ad41ee32440262c0d954a7b8191caf5daadb15c615269e6b4a2c31e0b4276",
+      "native": {
+        "stdout_base64": "",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_base64": "OAo3Nwo4Cjk5CjEwCjExCjEwCjExCjEyCjEzCjg4Cg==",
+        "stderr_sha256": "350e1f6aedb1c9979577d6721e5ded8681fd62863194d801a4bacc052a8427ff",
+        "exit": 0
+      },
+      "prior_translation": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+      },
+      "prior_status": "rust-build-or-run-failed",
+      "mapped": {
+        "path": "src/go/main.rs",
+        "sha256": "dbbb44cbb4c16f02be9e4abbef0690656fba9eb2d76ffdd333bb06953dd2f660"
+      }
+    },
+    {
+      "id": "go-pointer-receiver-scope",
+      "source_sha256": "ce4eb1318014b61e752d57a6d5c9ecc19917cfc273a7e11dde86b7b57de447c4",
+      "go_mod_sha256": "39580de0eaeeb8f16430c5ce58e512901e7cf39c9a9ca60b1f63d592886e36e5",
+      "native": {
+        "stdout_base64": "",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_base64": "Mwo=",
+        "stderr_sha256": "1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2",
+        "exit": 0
+      },
+      "prior_translation": {
+        "exit": 2,
+        "stderr": "dbe03e51acaeda7e351f026310854af0c5dae9bd348ddc2d1d8bc2f3ed5bbeba",
+        "stdout": "a8fff8f4d200115b8eacc83722594c4ff062b35ba68f7e09e7b8b7beb0e3f6ef"
+      },
+      "prior_status": "structured-refusal",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 39,
+        "detail": "go method invocation requires a direct checked by-value receiver",
+        "line": 4,
+        "path": "main.go"
+      }
+    },
+    {
+      "id": "go-retained-method-scope",
+      "source_sha256": "57260ffaec3cd289f73db983eceb75d8f644bec4973bcd0b6f109b5c94e686b8",
+      "go_mod_sha256": "995c864c025a601c5bf4eb8fb65a1ca1ba5d9641d9bd66672f09f8ee8379d4d7",
+      "native": {
+        "stdout_base64": "",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_base64": "NAo=",
+        "stderr_sha256": "7de1555df0c2700329e815b93b32c571c3ea54dc967b89e81ab73b9972b72d1d",
+        "exit": 0
+      },
+      "prior_translation": {
+        "exit": 2,
+        "stderr": "273c0beba228c5520982d181944ef934ea9a5e71ef8dd9df576f18b048379e08",
+        "stdout": "fc15656fcfcf274c6e42f23161f97ccf0090724c22f3e9ae536335e82e9c8716"
+      },
+      "prior_status": "structured-refusal",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 51,
+        "detail": "go invocation requires a direct checked generated function",
+        "line": 4,
+        "path": "main.go"
+      }
+    },
+    {
+      "id": "go-dynamic-method-scope",
+      "source_sha256": "69c673ec9ef4e36f3367457aa1acc83f2ff8ca0ab0e8f5318015b334a3dfc210",
+      "go_mod_sha256": "182867c8404544eb809cb19c96607ac7a440b50b74b8e039152d0eb5fc3e0fda",
+      "native": {
+        "stdout_base64": "",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_base64": "NQo=",
+        "stderr_sha256": "f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06",
+        "exit": 0
+      },
+      "prior_translation": {
+        "exit": 2,
+        "stderr": "d90a314d9313f7d3a92c5d93f65fbfa57adf8304e86df5df37c86d014f903991",
+        "stdout": "af1a977c0a06873c769941198215d9df9e44359f9e9fafbf9cd2b06258a6764b"
+      },
+      "prior_status": "structured-refusal",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 49,
+        "detail": "go method invocation requires a direct checked by-value receiver",
+        "line": 5,
+        "path": "main.go"
+      }
+    },
+    {
+      "id": "go-promoted-method-scope",
+      "source_sha256": "1cd4715a6bc525c57526870de886c9426c79357c0b498b411c6e75791c46e37f",
+      "go_mod_sha256": "cdf0f6a72a7dfde0fcb94778ac75e860acc14f4c630b53430e9a3b010b32f196",
+      "native": {
+        "stdout_base64": "",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_base64": "Ngo=",
+        "stderr_sha256": "06e9d52c1720fca412803e3b07c4b228ff113e303f4c7ab94665319d832bbfb7",
+        "exit": 0
+      },
+      "prior_translation": {
+        "exit": 2,
+        "stderr": "1fa8dbb74bbd3c1b39ed54d6b5ee14c937a92660dd16ee1c576ac3702bd722fa",
+        "stdout": "1c1e845d37ffbb659ce7194a00d4db92c5d8f18bedded6e8894e9458c76c03fd"
+      },
+      "prior_status": "structured-refusal",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 46,
+        "detail": "go method invocation requires a direct checked by-value receiver",
+        "line": 5,
+        "path": "main.go"
+      }
+    }
+  ]
+}

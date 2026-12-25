@@ -7,7 +7,7 @@ func TestTypedIRDiagnosticStaticGoMethodDependency(t *testing.T){
 type S struct { n int }
 func (s S) work(v int){ go println() }
 func plain(v int) int{return v+1}
-func direct(v int){ s:=S{v};go s.work(plain(v)) }
+func direct(v int){ go (S{1}).work(plain(v)) }
 func main(){direct(1)}
 `
     p:=diagnosticCheckedCommand(t,source)
@@ -27,7 +27,7 @@ func main(){direct(1)}
             t.Fatalf("invalid actual method invocation source span: %+v",edge)
         }
         source:=string(p.Files[span.File].Source[span.Start:span.End])
-        if edge.Kind=="direct_go_method"&&source=="s.work(plain(v))"&&edge.Target.Role=="method"{
+        if edge.Kind=="direct_go_method"&&source=="(S{1}).work(plain(v))"&&edge.Target.Role=="method"{
             seen["receiver"]=true
         }else if edge.Kind=="direct_call"&&source=="plain(v)"&&edge.Target.DeclarationID=="go.func/v1:arbitrary/diagnostics#plain"{
             seen["argument"]=true

@@ -3,6 +3,7 @@ package compiler
 import (
     "fmt"
     "go/ast"
+    "go/token"
     "go/types"
 )
 
@@ -21,11 +22,98 @@ func(l *irASTLower) goMethodStmt(x *ast.GoStmt,ref typedIRCallableRef){
         l.bad(x,reject)
     }
     if _,pointer:=ref.DeclaredReceiver.Underlying().(*types.Pointer);pointer{l.bad(x,reject)}
+    if typedIRGoMethodNeedsCaptureSchedule(l.p,x.Call,ref.ReceiverBase,ref.ReceiverType){
+        l.bad(x,"go value receiver evaluation order with effectful arguments needs a checked capture schedule")
+    }
     receiver:=l.selectedReceiver(x.Call,ref)
     if !types.Identical(l.valueTypes[receiver],ref.DeclaredReceiver){l.bad(x,reject)}
     args:=append([]IRValueID{receiver},l.callArguments(x.Call,ref.Signature)...)
     l.emit(x.Call,IRInstr{Op:IRGoMethod,Symbol:l.functionSymbol(ref.Instance,x.Call),
         Instance:ref.Instance,Receiver:IRReceiverCopy,Inputs:args,Type:l.typeID(ref.Signature,x.Call)})
+}
+
+// Go orders evaluated calls/receives, but an ordinary addressable
+// receiver load relative to an argument call can be delayed by the
+// actual Go compiler. Until we own that capture schedule, do not claim
+// an early receiver snapshot is equivalent when an argument may alter
+// its storage. A computed by-value receiver has no such alias; calls in
+// that receiver expression remain in lexical evaluation order.
+func typedIRGoMethodNeedsCaptureSchedule(pkg *Package,call *ast.CallExpr,receiver ast.Expr,receiverType types.Type)bool{
+    if pkg==nil||pkg.Info==nil||call==nil||receiver==nil||receiverType==nil{return true}
+    tv,known:=pkg.Info.Types[ast.Unparen(receiver)]
+    if !known{return true}
+    _,pointer:=receiverType.Underlying().(*types.Pointer)
+    for _,arg:=range call.Args{
+        effect:=false
+        ast.Inspect(arg,func(n ast.Node)bool{
+            if n==nil||effect{return false}
+            if expr,ok:=n.(ast.Expr);ok{
+                if checked,ok:=pkg.Info.Types[expr];ok&&checked.Value!=nil{return false}
+            }
+            switch x:=n.(type){
+            case *ast.FuncLit:return false // forming a literal does not invoke its body
+            case *ast.CallExpr:effect=true
+            case *ast.UnaryExpr:if x.Op==token.ARROW{effect=true}
+            }
+            return !effect
+        })
+        if effect{
+            // Nonaddressable is not enough: map indexes, type assertions
+            // and composites with mutable reads can still observe a
+            // delayed operand read. Only actual evaluated direct calls
+            // returning independent values or checked constant values
+            // have the required source-order/independence proof here.
+            if pointer||tv.Addressable(){return true}
+            return !typedIRIndependentGoReceiver(pkg,ast.Unparen(receiver))
+        }
+    }
+    return false
+}
+
+func typedIRConstantGoReceiver(pkg *Package,expr ast.Expr)bool{
+    if expr==nil{return false}
+    expr=ast.Unparen(expr)
+    if checked,ok:=pkg.Info.Types[expr];ok&&checked.Value!=nil{return true}
+    literal,ok:=expr.(*ast.CompositeLit)
+    if !ok{return false}
+    if _,known:=pkg.Info.Types[literal];!known{return false}
+    for _,element:=range literal.Elts{
+        value:=element
+        if entry,ok:=element.(*ast.KeyValueExpr);ok{
+            key:=ast.Unparen(entry.Key)
+            if checked,ok:=pkg.Info.Types[key];!ok||checked.Value==nil{
+                id,_:=key.(*ast.Ident)
+                if id==nil{return false}
+                field,_:=pkg.Info.Uses[id].(*types.Var)
+                if field==nil||!field.IsField(){return false}
+            }
+            value=entry.Value
+        }
+        if !typedIRConstantGoReceiver(pkg,value){return false}
+    }
+    return true
+}
+
+func typedIRIndependentGoReceiver(pkg *Package,expr ast.Expr)bool{
+    if typedIRConstantGoReceiver(pkg,expr){return true}
+    call,ok:=expr.(*ast.CallExpr)
+    if !ok{return false}
+    checked,known:=pkg.Info.Types[ast.Unparen(call.Fun)]
+    if !known||checked.IsType()||checked.Type==nil{return false}
+    sig,ok:=checked.Type.Underlying().(*types.Signature)
+    if !ok||sig.Results().Len()!=1{return false}
+    switch fun:=ast.Unparen(call.Fun).(type){
+    case *ast.Ident:
+        _,ok:=pkg.Info.Uses[fun].(*types.Func)
+        return ok
+    case *ast.SelectorExpr:
+        // Package-qualified direct calls only; a dynamic/retained
+        // method receiver expression needs its own scheduling proof.
+        if pkg.Info.Selections[fun]!=nil{return false}
+        _,ok:=pkg.Info.Uses[fun.Sel].(*types.Func)
+        return ok
+    default:return false
+    }
 }
 
 func verifyTypedIRGoMethodInstruction(p *IRProgram,owner *IRFunction,i IRInstr)error{
@@ -122,6 +210,9 @@ func verifyTypedIRGoMethodBinding(b *typedIRInstanceBindings,owner *IRFunction,i
         concrete.Signature.Recv()==nil||!types.Identical(concrete.Signature.Recv().Type(),receiver)||
         !types.Identical(concrete.Signature,p.Types[target.Signature].Go)||b.functions[concrete.ID]!=i.Symbol{
         return fmt.Errorf("different concrete Go method receiver or selected instance")
+    }
+    if typedIRGoMethodNeedsCaptureSchedule(source,call,ref.ReceiverBase,ref.ReceiverType){
+        return fmt.Errorf("go value receiver evaluation order with effectful arguments needs a checked capture schedule")
     }
     return nil
 }
