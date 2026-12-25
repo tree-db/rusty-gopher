@@ -53,3 +53,18 @@ func TestTypedIROwnedTransientIRPassiveClosedCensus(t *testing.T){
   if !typedIROwnedTransientIRPassive(op){t.Fatalf("proved sampled operation %d refused",op)}
  }
 }
+
+func TestTypedIROwnedTransientViewCheckedOperandForms(t *testing.T){
+ direct:=IRInstr{Op:IRCall,Callee:1}
+ dynamic:=IRInstr{Op:IRCallInterface,Inputs:[]IRValueID{1},Symbol:2,Receiver:IRReceiverInterface}
+ if !typedIROwnedTransientViewOperands(direct)||!typedIROwnedTransientViewOperands(dynamic){t.Fatal("missing exact direct bound or dynamic interface operand form")}
+ for _,bad:=range []IRInstr{
+  {Op:IRCall,Callee:1,Inputs:[]IRValueID{2}},
+  {Op:IRCall,Callee:1,Symbol:2},
+  {Op:IRCall,Inputs:[]IRValueID{1}},
+  {Op:IRCallInterface,Inputs:[]IRValueID{1},Symbol:2,Callee:3,Receiver:IRReceiverInterface},
+  {Op:IRCallInterface,Inputs:[]IRValueID{1,2},Symbol:2,Receiver:IRReceiverInterface},
+  {Op:IRCallInterface,Inputs:[]IRValueID{0},Symbol:2,Receiver:IRReceiverInterface},
+  {Op:IRCallInterface,Inputs:[]IRValueID{1},Symbol:2},
+ }{if typedIROwnedTransientViewOperands(bad){t.Fatal("accepted contradictory direct or dynamic call operand form")}}
+}

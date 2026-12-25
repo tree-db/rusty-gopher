@@ -34,10 +34,10 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = "c6bf94f34eb4c049ce0e6e4a1f3c8573332ea323"
-          test "$(git rev-parse HEAD:internal/compiler)" = "d5da81516e38ef493277f72ff342d67d47f5d384"
+          test "$(git rev-parse HEAD:internal/compiler)" = "ff76bb7edf90a1e07e8d2ee9733160fe824bd372"
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = "d7fd1d72c5b1a2a6ce826f6c08ae21fc3acf9409"
           printf 'actual_base=%s\nevent_base=%s\nactual_head=%s\ncheckout_tree=%s\n' "$EXPECTED_BASE" "$EVENT_BASE" "$EVENT_HEAD" "$(git rev-parse HEAD^{tree})"
-          expected_paths="$(printf '%s\n' '.github/workflows/typed-ir-owned-v10-derived-ordinary-caller.yml' 'scripts/verify/verify-owned-v10-derived-ordinary-caller.py' 'internal/compiler/typed_ir_owned_resource_v7_input.go' | sort)"
+          expected_paths="$(printf '%s\n' '.github/workflows/typed-ir-owned-v10-derived-ordinary-caller.yml' 'scripts/verify/verify-owned-v10-derived-ordinary-caller.py' 'internal/compiler/typed_ir_owned_resource_v7_input.go' 'internal/compiler/typed_ir_owned_resource_transient_view_ir.go' 'internal/compiler/typed_ir_owned_resource_transient_view_ir_test.go' | sort)"
           test "$(git diff --name-only HEAD^1 HEAD | sort)" = "$expected_paths"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
           printf '%s  %s\n' \
@@ -53,6 +53,8 @@ jobs:
             '8d807a5602f6345af7c9595ccd114ef86bb6187e882b010f23598e3b12a24b9f' go.mod \
             'bcdecdedf14bf01df71227957394eed68c7ae4012fbf6e43384bd79d703400a8' scripts/verify/verify-owned-v10-derived-ordinary-caller.py \
             'c3161b962f8215abd57bef5243fdda57119711b2f1f0fdaf5cdcaa15a9aad113' internal/compiler/typed_ir_owned_resource_v7_input.go \
+            '8fe6ce099480cf8e0add41804b7fea92e41e4c0e102c5a4ad1031ebdd92b6ece' internal/compiler/typed_ir_owned_resource_transient_view_ir.go \
+            '27cd88a3e2fcbceb9a378eab4f60bf69b46e92988baa5424fae953d28380b6c7' internal/compiler/typed_ir_owned_resource_transient_view_ir_test.go \
             | sha256sum --strict --check
       - name: Authenticate exact retained neutral native artifact
         shell: bash

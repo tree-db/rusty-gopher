@@ -93,6 +93,18 @@ func typedIROwnedTransientIREpoch(f *IRFunction,seed,use typedIRManualResourceLo
  return nil
 }
 
+// A reached direct bound method samples its original receiver in a
+// checked IRMethodRef. IRCall then consumes that callee with zero explicit
+// arguments. The separately authenticated dynamic interface call instead
+// carries one sampled receiver operand and no indirect callee.
+func typedIROwnedTransientViewOperands(i IRInstr)bool{
+ switch i.Op{
+ case IRCallInterface:return len(i.Inputs)==1&&i.Inputs[0]!=0&&i.Callee==0&&i.Symbol!=0&&i.Instance==0&&i.Receiver==IRReceiverInterface
+ case IRCall:return len(i.Inputs)==0&&i.Callee!=0&&i.Symbol==0&&i.Instance==0&&i.Receiver==0
+ default:return false
+ }
+}
+
 func typedIROwnedTransientViewIRFence(p *IRProgram,b *typedIRInstanceBindings,derive,view,copyMethod *typedIROwnedLifecycleContract,
  source *typedIROwnedTransientSourceViews,dispatch typedIROwnedTransientDispatchProof)(*typedIROwnedTransientIRProof,error){
  fail:=func(reason string)(*typedIROwnedTransientIRProof,error){return nil,fmt.Errorf("unproved actual transient derived view IR: %s",reason)}
@@ -182,7 +194,7 @@ func typedIROwnedTransientViewIRFence(p *IRProgram,b *typedIRInstanceBindings,de
  for _,site:=range source.Views{
   loc,i,err:=find(site.Call,site.call,source.ViewDeclaration);if err!=nil{return nil,err}
   f:=loc.function
-  if len(i.Inputs)!=1||len(i.Results)!=2||!typedIROwnedTransientBytes(typedIRMethodSiteValueType(p,f,i.Results[0]))||
+  if !typedIROwnedTransientViewOperands(i)||len(i.Results)!=2||!typedIROwnedTransientBytes(typedIRMethodSiteValueType(p,f,i.Results[0]))||
    !types.Identical(typedIRMethodSiteValueType(p,f,i.Results[1]),errorType){return fail("actual view byte/error result")}
   seed,errorResult:=i.Results[0],i.Results[1]
   values:=map[IRValueID]bool{seed:true}
