@@ -103,6 +103,9 @@ type typedIROwnedV7Input struct{
  archiveStartup *typedIRArchivedOwnedStartupSupplement
  archiveStartupRaw []byte
  archiveResourceManifestPath string
+ archiveRegistration *typedIRArchivedOwnedCallableRegistrationSupplement
+ archiveRegistrationRaw []byte
+ archiveStartupManifestPath string
 }
 
 func typedIROwnedV7Decode(raw []byte)(typedIROwnedV7Manifest,error){
@@ -196,6 +199,19 @@ func prepareTypedIROwnedV7Input(src,name string)(*typedIROwnedV7Input,error){
 	if err!=nil{return nil,nil}
 	var envelope struct{Schema string `json:"schema"`}
 	if err=json.Unmarshal(raw,&envelope);err!=nil{return nil,nil}
+ if envelope.Schema==typedIROwnedV13Schema{
+  registration,err:=typedIRDecodeArchivedOwnedCallableRegistrationSupplement(raw);if err!=nil{return nil,err}
+  root:=filepath.Dir(path)
+  startupRaw,startupPath,err:=typedIRReadArchivedOwnedCallableStartupManifest(root,registration);if err!=nil{return nil,err}
+  supplement,err:=typedIRDecodeArchivedOwnedStartupSupplement(startupRaw);if err!=nil{return nil,err}
+  sourceRaw,sourcePath,err:=typedIRReadArchivedOwnedStartupResourceManifest(root,supplement);if err!=nil{return nil,err}
+  m,err:=typedIROwnedV11Decode(sourceRaw);if err!=nil{return nil,err}
+  if sourcePath==path||startupPath==path||sourcePath==startupPath{return nil,fmt.Errorf("archive resource/startup/registration manifests must be physically distinct")}
+  return &typedIROwnedV7Input{path:path,root:root,raw:append([]byte(nil),sourceRaw...),
+   manifest:typedIROwnedV7Manifest{Schema:typedIROwnedV13Schema,Resource:m.Resource},archiveCut:&m,
+   archiveStartup:supplement,archiveStartupRaw:append([]byte(nil),startupRaw...),archiveResourceManifestPath:sourcePath,
+   archiveRegistration:registration,archiveRegistrationRaw:append([]byte(nil),raw...),archiveStartupManifestPath:startupPath},nil
+ }
  if envelope.Schema==typedIROwnedV12Schema{
   supplement,err:=typedIRDecodeArchivedOwnedStartupSupplement(raw);if err!=nil{return nil,err}
   sourceRaw,sourcePath,err:=typedIRReadArchivedOwnedStartupResourceManifest(filepath.Dir(path),supplement)

@@ -81,8 +81,14 @@ func typedIROwnedV11ObserveEntryIR(p *IRProgram,q *typedIRInstanceGraph)(*typedI
  for j:=1;j<len(scratch.Packages);j++{
   row:=&scratch.Packages[j];row.Globals=nil;row.InitFuncs=nil;row.InitFunction=0
  }
+ if selection:=q.archiveCutObservation.dynamicRoots;selection!=nil{
+  if selection.program!=p||selection.layout==nil||selection.owner==nil||selection.roster==nil||selection.roster.child==nil{return fail("actual checked provisional source-layout credential")}
+  scratch.archiveDisposableTerminal=&typedIROwnedV12DisposableTerminal{scratch:scratch,graph:q,selection:selection}
+ }
  b,err:=newTypedIRInstanceBindings(scratch,q);if err!=nil{return nil,err}
- out:=&typedIROwnedV11EntryIRReport{Schema:"go2rust-owned-archive-entry-ir-observation/v1",RootScope:"entry_only_disposable_ir_without_startup_or_terminal_authority",Status:"refused",Frames:[]typedIROwnedV11EntryIRFrame{},scratch:scratch,bindings:b}
+ rootScope:="entry_only_disposable_ir_without_startup_or_terminal_authority"
+ if q.archiveCutObservation.dynamicRoots!=nil{rootScope="entry_only_disposable_ir_with_provisional_concrete_method_roots"}
+ out:=&typedIROwnedV11EntryIRReport{Schema:"go2rust-owned-archive-entry-ir-observation/v1",RootScope:rootScope,Status:"refused",Frames:[]typedIROwnedV11EntryIRFrame{},scratch:scratch,bindings:b}
  if err:=b.AddConcreteBodies();err!=nil{out.Failure=err.Error();return out,nil}
  bodies:=[]*IRFunction{}
  for _,f:=range scratch.Functions{

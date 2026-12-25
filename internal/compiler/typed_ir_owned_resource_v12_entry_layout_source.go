@@ -17,6 +17,8 @@ type typedIROwnedV11EntryLayoutReport struct{
  CheckedGeneratedDeclarations []string `json:"checked_generated_declarations"`
  HandCutDeclarations []string `json:"hand_cut_unprobed_bodies"`
  OutsideSourceUnprobed bool `json:"outside_source_unprobed"`
+ program *IRProgram
+ graph *typedIRInstanceGraph
 }
 func typedIROwnedV11EntryLayoutSourceFence(p *IRProgram,m typedIROwnedV11Manifest,q *typedIRInstanceGraph)(*typedIROwnedV11EntryLayoutReport,error){
  fail:=func(reason string)(*typedIROwnedV11EntryLayoutReport,error){return nil,fmt.Errorf("unproved actual entry-only resource layout source: %s",reason)}
@@ -64,7 +66,7 @@ func typedIROwnedV11EntryLayoutSourceFence(p *IRProgram,m typedIROwnedV11Manifes
   }
   if known,ok:=cache[t];ok{return known};got:=visit(t);cache[t]=got;return got
  }
- out:=&typedIROwnedV11EntryLayoutReport{Status:"checked_entry_source_layout_only",CheckedGeneratedDeclarations:[]string{},HandCutDeclarations:[]string{},OutsideSourceUnprobed:true}
+ out:=&typedIROwnedV11EntryLayoutReport{Status:"checked_entry_source_layout_only",CheckedGeneratedDeclarations:[]string{},HandCutDeclarations:[]string{},OutsideSourceUnprobed:true,program:p,graph:q}
  seen:=map[*ast.FuncDecl]bool{}
  for _,x:=range q.Instances(){
   if x==nil||x.InitOwner{return fail("actual entry-only frame roster")}

@@ -607,6 +607,7 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 
 func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner,diagnostics *typedIRDiagnosticTxn,maps ...*typedIRRustSourceMapCapture)error{
 	if p==nil||p.Compiler==nil{return fmt.Errorf("missing typed IR source")}
+ if p.archiveDisposableTerminal!=nil{return fmt.Errorf("disposable archived terminal observation cannot emit Rust")}
 	if interfaces==nil{return fmt.Errorf("missing bound typed interface graph")}
 	var sourceMap *typedIRRustSourceMapCapture
 	if len(maps)>1{return fmt.Errorf("multiple Rust source-map captures")}

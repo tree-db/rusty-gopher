@@ -34,9 +34,28 @@ func typedIROwnedReadonlyByteConsumerIRFor(p *IRProgram,b *typedIRInstanceBindin
  fail:=func(reason string)error{return fmt.Errorf("unproved actual readonly byte consumer IR: %s",reason)}
  if p==nil||b==nil||b.Program!=p||b.Graph==nil||f==nil||origin==nil||param==nil||source==nil||source.origin!=origin||source.Parameter!=param||f.ManualAdapter!=0||f.InitOwner||f.Closure!=0||
  len(f.Captures)!=0||len(f.CapturedCells)!=0||len(f.Params)!=1||len(f.Results)!=1{return fail("exact ordinary generated callable/parameter identity")}
- checked,e:=typedIROwnedReadonlyByteConsumerSourceFor(p,origin);if e!=nil{return e}
- if !reflect.DeepEqual(source,checked)||f.Decl!=source.Declaration.decl||f.Params[0]==0||int(f.Params[0])>=len(p.Symbols)||p.Symbols[f.Params[0]].Object!=param||
- !typedIROwnedTransientBytes(param.Type()){return fail("actual checked readonly source/parameter rejoin")}
+ // The disposable entry CFG has fresh IR custody and intentionally no
+ // archiveSource. Re-derive the source theorem on its actual original
+ // checked graph program, not on scratch optional manual eligibility.
+ sourceProgram:=p
+ if q:=b.Graph;q.selectedSourceProgram!=nil&&q.selectedSourceProgram!=p{
+  original:=q.selectedSourceProgram
+  if q.archiveCutObservation==nil||q.archiveCutObservation.program!=original||!q.archiveCutObservation.entryOnly||
+   q.manualPlan!=nil||q.expanded!=len(q.instances)||p.archiveSource!=nil||p.Compiler!=original.Compiler||
+   f.File==0||int(f.File)>=len(p.Files)||int(f.File)>=len(original.Files)||
+   p.Files[f.File].AST!=original.Files[f.File].AST||p.Files[f.File].Path!=original.Files[f.File].Path||
+   !reflect.DeepEqual(p.Files[f.File].Source,original.Files[f.File].Source)||
+   p.SourcePackage(f.Package)!=original.SourcePackage(f.Package){
+   return fail("different disposable consumer checked source custody")
+  }
+  sourceProgram=original
+ }
+ checked,e:=typedIROwnedReadonlyByteConsumerSourceFor(sourceProgram,origin);if e!=nil{return e}
+ if !reflect.DeepEqual(source,checked){return fail("actual checked readonly source theorem rejoin")}
+ inst:=b.Graph.Instance(f.Instance)
+ if inst==nil||inst.Origin!=origin||inst.Decl!=source.Declaration.decl||f.Decl!=source.Declaration.decl||
+  f.Params[0]==0||int(f.Params[0])>=len(p.Symbols)||p.Symbols[f.Params[0]].Object!=param||
+  !typedIROwnedTransientBytes(param.Type()){return fail("actual checked readonly parameter/instance rejoin")}
  expected:=map[IRSpan]string{}
  for _,use:=range source.Uses{
   if use.Kind!="length"&&use.Kind!="range_scalar_copy"{return fail("unsupported selected readonly consumer source operation")}
@@ -183,8 +202,15 @@ func typedIROwnedReadonlyByteConsumerIRFor(p *IRProgram,b *typedIRInstanceBindin
 // The independent owned Get-result proof may call the same core with its
 // separately retained actual readonly consumer source proof.
 func typedIROwnedArchivedReadonlyConsumerForSingleView(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,origin *types.Func,param *types.Var,source *typedIROwnedSingleViewSource)error{
- if source==nil||source.program!=p||source.consumer!=origin||source.consumerParameter!=param{return fmt.Errorf("different actual selected readonly consumer")}
- current,e:=typedIROwnedReadonlyByteConsumerSourceFor(p,origin);if e!=nil{return e}
+ if source==nil||source.program==nil||source.consumer!=origin||source.consumerParameter!=param{return fmt.Errorf("different actual selected readonly consumer")}
+ sourceProgram:=source.program
+ if sourceProgram!=p{
+  if b==nil||b.Graph==nil||b.Graph.selectedSourceProgram!=sourceProgram||b.Graph.archiveCutObservation==nil||
+   b.Graph.archiveCutObservation.program!=sourceProgram||!b.Graph.archiveCutObservation.entryOnly{
+   return fmt.Errorf("different actual selected readonly consumer source program")
+  }
+ }
+ current,e:=typedIROwnedReadonlyByteConsumerSourceFor(sourceProgram,origin);if e!=nil{return e}
  if !reflect.DeepEqual(current.Declaration,source.Consumer)||!reflect.DeepEqual(current.Uses,source.ConsumerUses){return fmt.Errorf("different current checked readonly consumer source observation")}
  return typedIROwnedReadonlyByteConsumerIRFor(p,b,f,origin,param,current)
 }

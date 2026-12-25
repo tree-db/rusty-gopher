@@ -14,10 +14,15 @@ const typedIROwnedV12SourcePolicy="ordinary-archived-owned-cut-with-startup-v1"
 func (in *typedIROwnedV7Input) archiveSourceIntent()bool{
  if in==nil||in.archiveCut==nil||in.archiveCut.Schema!=typedIROwnedV11Schema||in.archiveCut.SourcePolicy!=typedIROwnedV11SourcePolicy{return false}
  switch in.manifest.Schema{
- case typedIROwnedV11Schema:return in.archiveStartup==nil&&len(in.archiveStartupRaw)==0&&in.archiveResourceManifestPath==""
+ case typedIROwnedV11Schema:return in.archiveStartup==nil&&len(in.archiveStartupRaw)==0&&in.archiveResourceManifestPath==""&&in.archiveRegistration==nil&&len(in.archiveRegistrationRaw)==0&&in.archiveStartupManifestPath==""
  case typedIROwnedV12Schema:
   return in.archiveStartup!=nil&&in.archiveStartup.Schema==typedIROwnedV12Schema&&in.archiveStartup.SourcePolicy==typedIROwnedV12SourcePolicy&&
-   len(in.archiveStartupRaw)>0&&in.archiveResourceManifestPath!=""&&in.archiveResourceManifestPath!=in.path
+   len(in.archiveStartupRaw)>0&&in.archiveResourceManifestPath!=""&&in.archiveResourceManifestPath!=in.path&&in.archiveRegistration==nil&&len(in.archiveRegistrationRaw)==0&&in.archiveStartupManifestPath==""
+ case typedIROwnedV13Schema:
+  return in.archiveRegistration!=nil&&in.archiveRegistration.Schema==typedIROwnedV13Schema&&in.archiveRegistration.SourcePolicy==typedIROwnedV13SourcePolicy&&
+    len(in.archiveRegistrationRaw)>0&&in.archiveStartupManifestPath!=""&&in.archiveStartupManifestPath!=in.path&&
+    in.archiveStartup!=nil&&in.archiveStartup.Schema==typedIROwnedV12Schema&&in.archiveStartup.SourcePolicy==typedIROwnedV12SourcePolicy&&len(in.archiveStartupRaw)>0&&
+    in.archiveResourceManifestPath!=""&&in.archiveResourceManifestPath!=in.path&&in.archiveResourceManifestPath!=in.archiveStartupManifestPath
  default:return false
  }
 }
@@ -57,7 +62,11 @@ func typedIROwnedV11RecheckSourceOnly(in *typedIROwnedV7Input,p *IRProgram)error
  if in.archiveStartup==nil{
   if !bytes.Equal(current,in.raw){return fmt.Errorf("changed actual archived owned manifest input")}
  }else{
-  if !bytes.Equal(current,in.archiveStartupRaw){return fmt.Errorf("changed explicit startup supplement input")}
+  if in.archiveRegistration!=nil{
+   if !bytes.Equal(current,in.archiveRegistrationRaw){return fmt.Errorf("changed explicit opaque registration supplement input")}
+   actual,physical,e:=typedIRReadArchivedOwnedCallableStartupManifest(in.root,in.archiveRegistration)
+   if e!=nil||physical!=in.archiveStartupManifestPath||!bytes.Equal(actual,in.archiveStartupRaw){return fmt.Errorf("changed retained explicit startup manifest")}
+  }else if !bytes.Equal(current,in.archiveStartupRaw){return fmt.Errorf("changed explicit startup supplement input")}
   actual,physical,e:=typedIRReadArchivedOwnedStartupResourceManifest(in.root,in.archiveStartup)
   if e!=nil||physical!=in.archiveResourceManifestPath||!bytes.Equal(actual,in.raw){return fmt.Errorf("changed retained original archived resource manifest")}
  }
@@ -85,6 +94,9 @@ type typedIROwnedV11CutRefusal struct{
  LifecycleSources *typedIROwnedV11LifecycleSourceReport `json:"entry_only_lifecycle_sources,omitempty"`
  EntryLayout *typedIROwnedV11EntryLayoutReport `json:"entry_only_source_layout,omitempty"`
  EntryIR *typedIROwnedV11EntryIRReport `json:"entry_only_ir,omitempty"`
+ EntryDynamic *typedIROwnedV12EntryDynamicReport `json:"entry_only_provisional_dynamic,omitempty"`
+ EntryHandles *typedIROwnedV11EntryHandleIRReport `json:"entry_only_handle_ir,omitempty"`
+ EntrySingleViewIR []*typedIROwnedArchivedSingleViewIRProof `json:"entry_only_single_view_ir,omitempty"`
  EntryIRLayout *typedIROwnedV11EntryIRLayoutReport `json:"entry_only_ir_layout,omitempty"`
  ObservedByteIR []*typedIROwnedV11ObservedByteIRReport `json:"entry_only_observed_byte_ir,omitempty"`
  ByteInputIR *typedIROwnedV11ByteInputIRReport `json:"entry_only_byte_input_ir,omitempty"`
@@ -94,6 +106,8 @@ type typedIROwnedV11CutRefusal struct{
  StartupSupplementSHA256 string `json:"startup_supplement_sha256,omitempty"`
  RetainedResourceManifestSHA256 string `json:"retained_resource_manifest_sha256,omitempty"`
  StartupAdapters []typedIRArchivedOwnedStartupAdapterReceipt `json:"startup_adapters_source_observations,omitempty"`
+ OpaqueRegistrationSupplementSHA256 string `json:"opaque_registration_supplement_sha256,omitempty"`
+ OpaqueCallableRegistrations []typedIRArchivedOwnedCallableRegistrationReceipt `json:"opaque_callable_registration_source_observations,omitempty"`
 }
 func (r *typedIROwnedV11CutRefusal)Error()string{
  raw,err:=json.Marshal(r);if err!=nil{return "refused explicit archived resource cut before emission"}
@@ -196,9 +210,17 @@ func (in *typedIROwnedV7Input) bindArchiveSourceCut(p *IRProgram)error{
     out.SourceProofRefusals=append(out.SourceProofRefusals,"missing actual source-bound startup adapter observation")
    }else{startup=selected;out.StartupAdapters=append([]typedIRArchivedOwnedStartupAdapterReceipt(nil),selected.Receipts...)}
   }
-  if out.InterfaceRoster!=nil&&len(out.RequiredErrorRoots)==len(spec.ErrorRoots)&&(in.archiveStartup==nil||startup!=nil){
+  var registration *typedIRArchivedOwnedCallableRegistrationPlan
+  if in.archiveRegistration!=nil{
+   out.OpaqueRegistrationSupplementSHA256=typedIRManualDigest(in.archiveRegistrationRaw)
+   selected,e:=typedIRBindArchivedOwnedCallableRegistrations(p,in.archiveRegistration)
+   if e!=nil{out.SourceProofRefusals=append(out.SourceProofRefusals,e.Error())}else if selected==nil{
+    out.SourceProofRefusals=append(out.SourceProofRefusals,"missing actual source-bound opaque callable registration observation")
+   }else{registration=selected;out.OpaqueCallableRegistrations=selected.receipts()}
+  }
+  if out.InterfaceRoster!=nil&&len(out.RequiredErrorRoots)==len(spec.ErrorRoots)&&(in.archiveStartup==nil||startup!=nil)&&(in.archiveRegistration==nil||registration!=nil){
    out.Stage="instance_graph_observation"
-   graph,e:=typedIROwnedV11ObserveGraph(p,spec,startup)
+   graph,e:=typedIROwnedV11ObserveGraphScopeWithDynamicRoots(p,spec,false,startup,nil,registration)
    if e!=nil{out.SourceProofRefusals=append(out.SourceProofRefusals,e.Error())}else{out.InstanceGraph=graph}
    // Separate entry-only diagnostic expressly excludes startup
    // expansion. It does not replace or qualify the full graph above.
@@ -237,6 +259,21 @@ func (in *typedIROwnedV7Input) bindArchiveSourceCut(p *IRProgram)error{
        }
        consumers,e:=typedIROwnedV11ObserveReadonlyConsumerIR(ir,out.ObservedByteResults)
        if e!=nil{out.EntryIRRefusals=append(out.EntryIRRefusals,e.Error())}else{out.ReadonlyConsumerIR=consumers}
+       if out.ByteInputSources!=nil{
+        handles,e:=typedIROwnedV11EntryHandleIRFence(p,spec,ir,out.ByteInputSources.ForwardedBounds)
+        if e!=nil{out.EntryIRRefusals=append(out.EntryIRRefusals,e.Error())}else{out.EntryHandles=handles}
+       }
+       dynamic,e:=typedIROwnedV12ObserveEntryDynamic(p,spec,out.InterfaceRoster,ir)
+       if e!=nil{out.EntryIRRefusals=append(out.EntryIRRefusals,e.Error())}else{
+        out.EntryDynamic=dynamic
+        if dynamic!=nil&&dynamic.Status=="actual_provisional_dynamic_entry_cfg_bound_not_executable"&&out.SingleViewSources!=nil{
+         for _,source:=range out.SingleViewSources.Observations{
+          if source.Proof==nil{continue}
+          proof,e:=typedIROwnedArchivedSingleViewIREntryObservation(dynamic.IR.scratch,dynamic.IR.bindings,source.Proof,dynamic.dispatch)
+          if e!=nil{out.EntryIRRefusals=append(out.EntryIRRefusals,e.Error())}else{out.EntrySingleViewIR=append(out.EntrySingleViewIR,proof)}
+         }
+        }
+       }
       }else{out.EntryIRRefusals=append(out.EntryIRRefusals,"actual disposable entry CFG incomplete; final entry IR use observations not probed")}
      }
     }else{out.EntrySourceRefusals=append(out.EntrySourceRefusals,"actual entry-only graph incomplete; observer source census not probed")}

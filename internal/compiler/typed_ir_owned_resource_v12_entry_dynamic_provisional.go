@@ -1,0 +1,252 @@
+package compiler
+
+// Actual provisional concrete method demand from the checked selected
+// child interface. The planner and second instance graph are disposable;
+// no box is installed in the real program and no hand shell is executable.
+import (
+ "fmt"
+ "go/ast"
+ "go/types"
+ "sort"
+)
+
+type typedIROwnedV12EntryDynamicRoots struct {
+ program *IRProgram
+ roster *typedIROwnedV11InterfaceRoster
+ owner *types.Named
+ planner *typedIRInterfacePlanner
+ roots []typedIRRoot
+ layout *typedIROwnedV11EntryLayoutReport
+}
+
+type typedIROwnedV12EntryDynamicMethod struct {
+ Declaration string `json:"declaration"`
+ Mode string `json:"mode"`
+ Method typedIRMethodID `json:"method"`
+ Instance IRInstanceID `json:"instance"`
+ Symbol IRSymbolID `json:"symbol"`
+ ActualCallSites int `json:"actual_interface_call_sites"`
+}
+type typedIROwnedV12EntryManualShell struct {
+ Declaration string `json:"declaration"`
+ SourceABI string `json:"checked_source_abi_sha256"`
+ Instance IRInstanceID `json:"instance"`
+ Symbol IRSymbolID `json:"symbol"`
+ Receiver IRTypeID `json:"receiver,omitempty"`
+ Params []IRTypeID `json:"params"`
+ Results []IRTypeID `json:"results"`
+}
+type typedIROwnedV12EntryDynamicReport struct {
+ Status string `json:"status"`
+ Graph *typedIROwnedV11GraphReport `json:"graph,omitempty"`
+ IR *typedIROwnedV11EntryIRReport `json:"ir,omitempty"`
+ SourceLayout *typedIROwnedV11EntryLayoutReport `json:"source_layout,omitempty"`
+ IRLayout *typedIROwnedV11EntryIRLayoutReport `json:"ir_layout,omitempty"`
+ OwnerTerminal IRTypeID `json:"owner_terminal_type,omitempty"`
+ ChildTerminal IRTypeID `json:"child_terminal_type,omitempty"`
+ Methods []typedIROwnedV12EntryDynamicMethod `json:"methods"`
+ Sites []typedIROwnedV10DynamicSite `json:"sites"`
+ HandShells []typedIROwnedV12EntryManualShell `json:"provisional_checked_hand_shells"`
+ Failure string `json:"failure,omitempty"`
+ planner *typedIRInterfacePlanner
+}
+
+func typedIROwnedV12ProvisionalEntryBox(scratch *IRProgram,roster *typedIROwnedV11InterfaceRoster)(*typedIRInterfacePlanner,*typedIRInterfaceBox,error){
+ fail:=func(reason string)(*typedIRInterfacePlanner,*typedIRInterfaceBox,error){return nil,nil,fmt.Errorf("unproved provisional checked entry child box: %s",reason)}
+ if scratch==nil||scratch.ownedV7!=nil||scratch.manualPlan!=nil||roster==nil||roster.child==nil||roster.target==nil||len(roster.byMethod)==0{return fail("disposable checked source registry and selected interface")}
+ q:=newTypedIRInterfacePlanner(scratch)
+ if q==nil{return fail("actual disposable interface planner")}
+ box,err:=q.Box(types.NewPointer(roster.child),roster.target)
+ if err!=nil{return nil,nil,err}
+ if box==nil||box.Dynamic==nil||box.Nil||box.ReuseDynamic||!types.Identical(box.Source,types.NewPointer(roster.child))||
+ !types.Identical(box.Target,roster.target)||len(box.Required)!=len(roster.byMethod){return fail("exact checked concrete child/interface box")}
+ concrete:=map[*types.Func]bool{}
+ for _,fn:=range roster.byMethod{concrete[fn]=true}
+ required:=map[typedIRMethodID]bool{}
+ for _,id:=range box.Required{if id==0||required[id]{return fail("unique required interface method")};required[id]=true;q.demanded[id]=true}
+ for _,method:=range box.Dynamic.Methods{
+  if !required[method.ID]{continue}
+  if method.Method==nil||!concrete[method.Method]||method.Selection==nil||method.Selection.Obj()!=method.Method||
+  len(method.Selection.Index())!=1||!types.Identical(method.Selection.Recv(),types.NewPointer(roster.child)){return fail("exact selected concrete interface member")}
+  delete(concrete,method.Method)
+ }
+ if len(concrete)!=0{return fail("complete selected concrete method demand")}
+ return q,box,nil
+}
+
+func typedIROwnedV12ObserveEntryDynamic(p *IRProgram,m typedIROwnedV11Manifest,roster *typedIROwnedV11InterfaceRoster,entry *typedIROwnedV11EntryIRReport)(*typedIROwnedV12EntryDynamicReport,error){
+ fail:=func(reason string)(*typedIROwnedV12EntryDynamicReport,error){return nil,fmt.Errorf("unproved actual provisional dynamic entry observation: %s",reason)}
+ if p==nil||p.ownedV7==nil||p.ownedV7.program!=nil||roster==nil||entry==nil||entry.scratch==nil||entry.bindings==nil||
+ entry.Status!="complete_entry_cfg_observation_not_execution"||entry.bindings.Graph==nil||
+ entry.bindings.Graph.selectedSourceProgram!=p||entry.bindings.Graph.archiveCutObservation==nil||
+ !entry.bindings.Graph.archiveCutObservation.entryOnly||entry.bindings.Graph.archiveCutObservation.dynamicRoots!=nil{return fail("actual complete original entry CFG with no terminal authority")}
+ out:=&typedIROwnedV12EntryDynamicReport{Status:"refused",Methods:[]typedIROwnedV12EntryDynamicMethod{},Sites:[]typedIROwnedV10DynamicSite{},HandShells:[]typedIROwnedV12EntryManualShell{}}
+ // Provisional Box in the prior disposable registry only; derive the
+ // actual common planner roots, never guess method names or signatures.
+ rootPlanner,_,e:=typedIROwnedV12ProvisionalEntryBox(entry.scratch,roster)
+ if e!=nil{out.Failure=e.Error();return out,nil}
+ roots,e:=rootPlanner.dynamicMethodRoots()
+ if e!=nil{out.Failure=e.Error();return out,nil}
+ if len(roots)!=len(roster.byMethod){return fail("actual complete selected interface method roots")}
+ selected:=map[*types.Func]bool{}
+ for _,fn:=range roster.byMethod{selected[fn]=true}
+ for _,root:=range roots{if root.Func==nil||!selected[root.Func]||len(root.TypeArgs)!=0{return fail("exact distinct checked concrete method root")};delete(selected,root.Func)}
+ owner,e:=typedIROwnedV11CheckedNamed(p,m.Resource.Package,m.Resource.Type)
+ if e!=nil{return nil,e}
+ selection:=&typedIROwnedV12EntryDynamicRoots{program:p,roster:roster,owner:owner,planner:rootPlanner,roots:roots}
+ graph,e:=typedIROwnedV11ObserveGraphScopeWithDynamicRoots(p,m,true,nil,selection,nil)
+ if e!=nil{out.Failure=e.Error();return out,nil}
+ out.Graph=graph
+ if graph==nil||graph.graph==nil||graph.Status!="complete_source_graph_observation_not_execution"{out.Failure="actual provisional concrete source graph incomplete";return out,nil}
+ layout,e:=typedIROwnedV11EntryLayoutSourceFence(p,m,graph.graph)
+ if e!=nil{out.Failure=e.Error();return out,nil}
+ selection.layout=layout;out.SourceLayout=layout
+ ir,e:=typedIROwnedV11ObserveEntryIR(p,graph.graph)
+ if e!=nil{out.Failure=e.Error();return out,nil}
+ out.IR=ir
+ if ir==nil||ir.Status!="complete_entry_cfg_observation_not_execution"{out.Failure="actual provisional concrete entry CFG incomplete";return out,nil}
+ scratch,b:=ir.scratch,ir.bindings
+ terminal:=scratch.archiveDisposableTerminal
+ if terminal==nil||terminal.scratch!=scratch||terminal.selection!=selection||terminal.graph!=graph.graph{return fail("actual private provisional terminal credential")}
+ for _,row:=range scratch.Types[1:]{
+  if row.Go==owner{if row.Kind!=IRTypeNamed||row.Underlying!=0||out.OwnerTerminal!=0{return fail("actual owner opaque terminal row")};out.OwnerTerminal=row.ID}
+  if row.Go==roster.child{if row.Kind!=IRTypeNamed||row.Underlying!=0||out.ChildTerminal!=0{return fail("actual child opaque terminal row")};out.ChildTerminal=row.ID}
+ }
+ if out.OwnerTerminal==0||out.ChildTerminal==0{return fail("actual both nominal terminal rows interned")}
+ irLayout,e:=typedIROwnedV11EntryIRLayoutFence(p,m,ir)
+ if e!=nil{out.Failure=e.Error();return out,nil}
+ out.IRLayout=irLayout
+ planner,box,e:=typedIROwnedV12ProvisionalEntryBox(scratch,roster)
+ if e!=nil{out.Failure=e.Error();return out,nil}
+ planner.familyBindings=b
+ if e:=planner.bindDynamicMethods(b);e!=nil{out.Failure=e.Error();return out,nil}
+ out.planner=planner
+ type operation struct{spec typedIROwnedV11AdapterSpec;row *typedIRDiagnosticDeclaration}
+ byOrigin:=map[*types.Func]operation{}
+ for _,spec:=range m.Adapters{
+  now,row,e:=typedIROwnedV11CheckedOperation(p,owner,roster.child,spec)
+  if e!=nil{return nil,e}
+  if row==nil||row.origin==nil||now.ID!=spec.ID||now.ABISHA256!=spec.ABISHA256||byOrigin[row.origin].row!=nil{return fail("exact checked source/ABI operation rejoin")}
+  byOrigin[row.origin]=operation{spec,row}
+ }
+ required:=map[typedIRMethodID]bool{}
+ for _,id:=range box.Required{required[id]=true}
+ byID:=map[typedIRMethodID]int{}
+ for _,method:=range box.Dynamic.Methods{
+  if !required[method.ID]{continue}
+  op:=byOrigin[method.Method];sym:=planner.methodSymbols[method.Selection]
+  if op.row==nil||op.spec.Owner!="child"||sym==0||int(sym)>=len(scratch.Symbols)||scratch.Symbols[sym].Object!=method.Method{return fail("exact actual child method shell")}
+  f:=scratch.Function(sym)
+  if f==nil||f.Instance==0||b.Graph.Instance(f.Instance)==nil||b.Graph.Instance(f.Instance).Origin!=method.Method{return fail("actual concrete child instance")}
+  if op.spec.Mode=="generated_method"{
+   if graph.graph.archiveCutObservation.seen[f.Instance]!=""||len(f.Blocks)<2{return fail("actual generated child body retained")}
+  }else if graph.graph.archiveCutObservation.seen[f.Instance]!=op.spec.ID{return fail("actual selected hand shell retained")}
+  byID[method.ID]=len(out.Methods)
+  out.Methods=append(out.Methods,typedIROwnedV12EntryDynamicMethod{op.spec.ID,op.spec.Mode,method.ID,f.Instance,sym,0})
+ }
+ if len(out.Methods)!=len(box.Required){return fail("complete selected child method table")}
+ // Real ordinary typed local formals/receiver/results, not an invented
+ // Rust ABI or a fake IRManualInvoke. Hand source remains unlowered.
+ for _,f:=range scratch.Functions{
+  id:=graph.graph.archiveCutObservation.seen[f.Instance]
+  if id==""{continue}
+  inst:=b.Graph.Instance(f.Instance);if inst==nil||inst.Origin==nil{return fail("actual hand shell origin")}
+  op:=byOrigin[inst.Origin]
+  if inst.External||inst.InitOwner||inst.Decl==nil||inst.Decl.Body==nil||op.row==nil||op.spec.ID!=id||f.Symbol==0||int(f.Symbol)>=len(scratch.Symbols)||scratch.Symbols[f.Symbol].Object!=inst.Origin||
+  f.Decl!=op.row.decl||f.Body!=inst.Decl.Body||f.File==0||int(f.File)>=len(p.Files)||p.Files[f.File].Path!=op.row.GoFile||f.Signature==0||int(f.Signature)>=len(scratch.Types)||!types.Identical(scratch.Types[f.Signature].Go,inst.Signature)||
+  f.ManualAdapter!=0||len(f.Locals)!=0||len(f.Captures)!=0||len(f.Blocks)!=2||len(f.Blocks[1].Instrs)!=0{return fail("actual pristine proposed hand shell")}
+  row:=typedIROwnedV12EntryManualShell{Declaration:id,SourceABI:op.spec.ABISHA256,Instance:f.Instance,Symbol:f.Symbol,Params:[]IRTypeID{},Results:[]IRTypeID{}}
+  slot:=func(symbol IRSymbolID,obj *types.Var)(IRTypeID,bool){
+   if symbol==0||int(symbol)>=len(scratch.Symbols)||obj==nil{return 0,false}
+   x:=scratch.Symbols[symbol]
+   return x.Type,x.ID==symbol&&x.Kind==IRSymbolVar&&!x.Global&&x.Object==obj&&x.Type!=0&&int(x.Type)<len(scratch.Types)&&types.Identical(scratch.Types[x.Type].Go,obj.Type())
+  }
+  if inst.Signature.Recv()!=nil{t,ok:=slot(f.Receiver,inst.Signature.Recv());if !ok{return fail("actual hand receiver formal")};row.Receiver=t}else if f.Receiver!=0{return fail("unexpected constructor receiver")}
+  for _,g:=range []struct{ids []IRSymbolID;tuple *types.Tuple;out *[]IRTypeID}{{f.Params,inst.Signature.Params(),&row.Params},{f.Results,inst.Signature.Results(),&row.Results}}{
+   if len(g.ids)!=g.tuple.Len(){return fail("actual manual shell ordered formal count")}
+   for k,id:=range g.ids{t,ok:=slot(id,g.tuple.At(k));if !ok{return fail("actual hand ordered formal slot")};*g.out=append(*g.out,t)}
+  }
+  out.HandShells=append(out.HandShells,row)
+ }
+ if len(out.HandShells)!=ir.HandCutShells{return fail("complete checked hand shell census")}
+ // Join actual dynamic instructions to the original checked MethodVal
+ // and actual provisional planner method table; no inferred execution.
+ for _,f:=range scratch.Functions{
+  if graph.graph.archiveCutObservation.seen[f.Instance]!=""{continue}
+  calls:=map[IRSpan]*ast.CallExpr{};duplicate:=false
+  ast.Inspect(f.Body,func(n ast.Node)bool{
+   if n==nil{return false}
+   if lit,ok:=n.(*ast.FuncLit);ok&&lit.Body!=f.Body{return false}
+   if call,ok:=n.(*ast.CallExpr);ok{span:=p.SpanNode(call);if calls[span]!=nil||span.File==0||span.End<=span.Start{duplicate=true}else{calls[span]=call}}
+   return true
+  })
+  if duplicate{return fail("actual unique physical call source spans")}
+  expectedSites:=map[IRSpan]bool{}
+  for span,call:=range calls{
+   ref,ok:=b.Graph.Resolve(f.Instance,call.Fun)
+   if !ok||!ref.DynamicInterface{continue}
+   if ref.Selection==nil||ref.Origin==nil||!types.Identical(ref.Selection.Recv(),roster.target)||roster.byMethod[ref.Origin]==nil{return fail("unexpected actual checked dynamic source call")}
+   expectedSites[span]=true
+  }
+  seenSites:=map[IRSpan]bool{}
+  for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
+   if i.Op!=IRCallInterface{continue}
+   if len(i.Inputs)==0||i.Receiver!=IRReceiverInterface||i.Callee!=0||i.Instance!=0||i.Closure!=0||len(i.FieldPath)!=0{return fail("actual direct interface call shape")}
+   recv,e:=irInterfaceValueType(scratch,f,i.Inputs[0]);if e!=nil{return nil,e}
+   if !types.Identical(recv,roster.target){return fail("unexpected actual interface receiver in provisional entry")}
+   call:=calls[i.Span];if call==nil||!expectedSites[i.Span]||seenSites[i.Span]{return fail("actual unique original interface call source")};seenSites[i.Span]=true
+   pkg,frame:=typedIRMethodSiteSourceOwner(b,f,call);selector,_:=ast.Unparen(call.Fun).(*ast.SelectorExpr)
+   if pkg==nil||frame==nil||frame!=b.Graph.Instance(f.Instance)||selector==nil{return fail("actual checked interface source frame")}
+   sel:=pkg.Info.Selections[selector]
+   method,e:=irInterfaceMethodObject(scratch,i.Symbol);if e!=nil{return nil,e}
+   if sel==nil||sel.Kind()!=types.MethodVal||sel.Obj()!=method||!types.Identical(sel.Recv(),roster.target)||roster.byMethod[method]==nil{return fail("actual exact interface MethodVal")}
+   ref,ok:=b.Graph.Resolve(f.Instance,call.Fun)
+   if !ok||!ref.DynamicInterface||ref.Selection!=sel||ref.Origin!=method||ref.ReceiverBase!=selector.X||ref.Signature==nil{return fail("actual common graph dynamic reference")}
+   beforeTypes,beforeMethods:=len(scratch.Types),len(planner.methods)
+   invoke,e:=planner.MethodFor(recv,method);if e!=nil{return nil,e}
+   if invoke==nil||len(scratch.Types)!=beforeTypes||len(planner.methods)!=beforeMethods{return fail("sealed provisional method identity")}
+   k,ok:=byID[invoke.Method];if !ok{return fail("selected actual concrete target")}
+   row:=&out.Methods[k]
+   if len(i.Inputs)!=invoke.Signature.Params().Len()+1||len(i.Results)!=invoke.Signature.Results().Len()||
+   !types.Identical(ref.Signature,invoke.Signature)||!typedIRMethodSiteIdentical(typedIRMethodSiteType(scratch,i.Type),invoke.Signature){return fail("actual typed dynamic invocation signature")}
+   for a,v:=range i.Inputs[1:]{if !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(scratch,f,v),invoke.Signature.Params().At(a).Type()){return fail("actual dynamic argument type")}}
+   for a,v:=range i.Results{if !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(scratch,f,v),invoke.Signature.Results().At(a).Type()){return fail("actual dynamic result type")}}
+   sha,e:=typedIRManualMaintenanceRegionSHA(p,i.Span.File,call);if e!=nil{return nil,e}
+   row.ActualCallSites++
+   out.Sites=append(out.Sites,typedIROwnedV10DynamicSite{File:p.Files[i.Span.File].Path,Span:i.Span,SHA256:sha,Declaration:row.Declaration,Caller:f.Instance,Block:block.ID,Index:j,Method:row.Method,Symbol:row.Symbol,call:call,function:f})
+  }}
+  if len(seenSites)!=len(expectedSites){return fail("actual complete original interface source/IR call census")}
+ }
+ if len(out.Sites)==0{return fail("actual nonempty interface sites")}
+ sort.Slice(out.Sites,func(i,j int)bool{a,b:=out.Sites[i],out.Sites[j];if a.File!=b.File{return a.File<b.File};return a.Span.Start<b.Span.Start})
+ sort.Slice(out.HandShells,func(i,j int)bool{return out.HandShells[i].Instance<out.HandShells[j].Instance})
+ out.Status="actual_provisional_dynamic_entry_cfg_bound_not_executable"
+ return out,nil
+}
+
+func (r *typedIROwnedV12EntryDynamicReport) dispatch(f *IRFunction,block IRBlockID,index int,call *ast.CallExpr,declaration string)error{
+ if r==nil||r.Status!="actual_provisional_dynamic_entry_cfg_bound_not_executable"||r.IR==nil||r.planner==nil||r.IR.scratch==nil||r.planner.program!=r.IR.scratch||f==nil||call==nil{return fmt.Errorf("missing same actual provisional dynamic dispatch observation")}
+ count:=0
+ for _,row:=range r.Sites{if row.function==f&&row.Block==block&&row.Index==index&&row.call==call&&row.Declaration==declaration{count++}}
+ if count!=1{return fmt.Errorf("different actual provisional dynamic dispatch site")}
+ return nil
+}
+
+ // Only this private disposable registry may intern the selected original
+ // nominal pointees as terminals. It cannot be reused as ordinary
+ // source or emission authority; the actual source checker remains intact.
+type typedIROwnedV12DisposableTerminal struct{
+ scratch *IRProgram
+ graph *typedIRInstanceGraph
+ selection *typedIROwnedV12EntryDynamicRoots
+}
+func (t *typedIROwnedV12DisposableTerminal) terminal(p *IRProgram,n *types.Named)bool{
+ if t==nil||p==nil||n==nil||t.scratch!=p||p.archiveDisposableTerminal!=t||p.ownedV7!=nil||
+ p.archiveSource!=nil||p.manualPlan!=nil||t.graph==nil||t.selection==nil||t.selection.owner==nil||
+ t.selection.roster==nil||t.selection.layout==nil||t.selection.program==nil||t.selection.program==p||
+ t.selection.layout.Status!="checked_entry_source_layout_only"||t.selection.layout.program!=t.selection.program||t.selection.layout.graph!=t.graph||
+ t.graph.selectedSourceProgram!=t.selection.program||t.graph.archiveCutObservation==nil||
+ t.graph.archiveCutObservation.dynamicRoots!=t.selection||!t.graph.archiveCutObservation.entryOnly||
+ t.graph.manualPlan!=nil||t.graph.expanded!=len(t.graph.instances){return false}
+ return n==t.selection.owner||n==t.selection.roster.child
+}

@@ -15,7 +15,12 @@ import(
 type typedIROwnedV11GraphObservation struct{
  program *IRProgram
  entryOnly bool // separately labeled diagnostic, cannot replace all-startup observation
+ dynamicRoots *typedIROwnedV12EntryDynamicRoots // separately checked provisional concrete method demand; no emitter
  startup *typedIRArchivedOwnedStartupAdapterPlan // verified source supplement, graph observation only
+ registration *typedIRArchivedOwnedCallableRegistrationPlan // exact source-only unresolved opaque registration
+ registrationUses map[*types.Func]string
+ registrationPending map[*types.Func]bool
+ registrationSeen map[IRInstanceID]string
  startupUses map[*types.Func]string
  startupPending map[*types.Func]bool
  startupSeen map[IRInstanceID]string
@@ -48,6 +53,12 @@ type typedIROwnedV11GraphReport struct{
  StartupAdaptersSelected int `json:"startup_adapters_selected"`
  StartupAdapterPendingCount int `json:"startup_adapter_pending_count"`
  StartupAdapterObservationsComplete bool `json:"startup_adapter_observations_complete"`
+ OpaqueCallableRegistrationsSelected int `json:"opaque_callable_registrations_selected"`
+ OpaqueCallableRegistrationOperands []string `json:"opaque_callable_registration_operands_observed"`
+ OpaqueCallableRegistrationsInterned []string `json:"opaque_callable_registrations_interned"`
+ OpaqueCallableRegistrationsObserved []string `json:"opaque_callable_registrations_observed"`
+ OpaqueCallableRegistrationPending int `json:"opaque_callable_registration_pending"`
+ OpaqueCallableRegistrationObservationsComplete bool `json:"opaque_callable_registration_observations_complete"`
  Instances []typedIROwnedV11ObservedInstance `json:"observed_instances"`
  Expanded int `json:"expanded_instances"`
  Failure string `json:"failure,omitempty"`
@@ -63,6 +74,16 @@ func(c *typedIROwnedV11GraphObservation) observe(q *typedIRInstanceGraph,x *type
  fail:=func()(bool,error){return false,fmt.Errorf("different actual nonemitting archived hand-cut instance")}
  if c==nil||q==nil||q.archiveCutObservation!=c||q.selectedSourceProgram!=c.program||q.manualPlan!=nil||x==nil{return fail()}
  if x.Origin==nil{return false,nil}
+ if c.registration!=nil&&!c.entryOnly{
+  if id,selected:=c.registration.matchOrigin(x.Origin);selected{
+   actual,ok:=q.decls[x.Origin]
+   if !ok||x.Origin.Origin()!=x.Origin||x.Decl!=actual.decl||x.Package!=actual.p||x.Decl==nil||x.Decl.Body!=nil||
+    !x.External||x.InitOwner||x.Manual!=nil||x.LocalResource!=nil||len(x.Args)!=0||x.Signature==nil||
+    !types.Identical(x.Signature,x.Origin.Type())||c.registrationUses[x.Origin]!=id||c.registrationPending[x.Origin]||c.registrationSeen[x.ID]!=""{return fail()}
+   c.registrationSeen[x.ID]=id
+   return true,nil
+  }
+ }
  if c.startup!=nil&&!c.entryOnly{
   if id,selected:=c.startup.matchOrigin(x.Origin);selected{
    actual,ok:=q.decls[x.Origin]
@@ -95,16 +116,30 @@ func typedIROwnedV11ObserveEntryGraph(p *IRProgram,m typedIROwnedV11Manifest)(*t
 }
 
 func typedIROwnedV11ObserveGraphScope(p *IRProgram,m typedIROwnedV11Manifest,entryOnly bool,startup *typedIRArchivedOwnedStartupAdapterPlan)(*typedIROwnedV11GraphReport,error){
+ return typedIROwnedV11ObserveGraphScopeWithDynamicRoots(p,m,entryOnly,startup,nil,nil)
+}
+
+func typedIROwnedV11ObserveGraphScopeWithDynamicRoots(p *IRProgram,m typedIROwnedV11Manifest,entryOnly bool,startup *typedIRArchivedOwnedStartupAdapterPlan,selection *typedIROwnedV12EntryDynamicRoots,registration *typedIRArchivedOwnedCallableRegistrationPlan)(*typedIROwnedV11GraphReport,error){
  fail:=func(reason string)(*typedIROwnedV11GraphReport,error){return nil,fmt.Errorf("unproved actual archived owned graph observation: %s",reason)}
  if p==nil||p.Compiler==nil||p.archiveSource==nil||p.archiveSource.graph==nil||p.archiveSource.graph.ownedSource==nil||
  p.ownedV7==nil||!p.ownedV7.archiveSourceIntent()||p.ownedV7.program!=nil||p.manualPlan!=nil||
  entryOnly&&startup!=nil||!entryOnly&&(p.ownedV7.archiveStartup!=nil)!=(startup!=nil)||
- startup!=nil&&startup.program!=p{return fail("actual source-only original registry and explicit startup supplement")}
+ startup!=nil&&startup.program!=p||entryOnly&&registration!=nil||
+ !entryOnly&&(p.ownedV7.archiveRegistration!=nil)!=(registration!=nil)||registration!=nil&&registration.program!=p{return fail("actual source-only original registry and explicit startup/registration supplements")}
  owner,err:=typedIROwnedV11CheckedNamed(p,m.Resource.Package,m.Resource.Type);if err!=nil{return nil,err}
  child,err:=typedIROwnedV11CheckedNamed(p,m.Child.Package,m.Child.Type);if err!=nil{return nil,err}
- cut:=&typedIROwnedV11GraphObservation{program:p,entryOnly:entryOnly,startup:startup,startupUses:map[*types.Func]string{},startupPending:map[*types.Func]bool{},startupSeen:map[IRInstanceID]string{},rows:map[*types.Func]typedIRDiagnosticDeclaration{},seen:map[IRInstanceID]string{}}
+ cut:=&typedIROwnedV11GraphObservation{program:p,entryOnly:entryOnly,startup:startup,registration:registration,registrationUses:map[*types.Func]string{},registrationPending:map[*types.Func]bool{},registrationSeen:map[IRInstanceID]string{},startupUses:map[*types.Func]string{},startupPending:map[*types.Func]bool{},startupSeen:map[IRInstanceID]string{},rows:map[*types.Func]typedIRDiagnosticDeclaration{},seen:map[IRInstanceID]string{}}
  scope:="whole_program_source_graph_all_startup";if entryOnly{scope="entry_only_diagnostic_without_startup_authority"}
- out:=&typedIROwnedV11GraphReport{Schema:"go2rust-owned-archive-instance-graph-observation/v1",Status:"refused",RootScope:scope,StartupRootsQueued:!entryOnly,ProposedHandCut:[]string{},GeneratedSelected:[]string{},StartupAdaptersObserved:[]string{},StartupAdapterSourceOperandsObserved:[]string{},StartupAdaptersInterned:[]string{},Instances:[]typedIROwnedV11ObservedInstance{}}
+ if selection!=nil{
+  if !entryOnly||startup!=nil||registration!=nil||selection.program!=p||selection.owner!=owner||selection.roster==nil||selection.roster.child!=child||selection.planner==nil||len(selection.roots)!=len(selection.roster.byMethod)||len(selection.roots)==0{return fail("actual provisional entry-only concrete method roots")}
+  checkedRoots:=map[*types.Func]bool{}
+  for _,fn:=range selection.roster.byMethod{checkedRoots[fn]=true}
+  for _,root:=range selection.roots{if root.Func==nil||!checkedRoots[root.Func]||len(root.TypeArgs)!=0{return fail("exact provisional checked concrete method root")};delete(checkedRoots,root.Func)}
+  if len(checkedRoots)!=0{return fail("incomplete provisional checked concrete method roots")}
+  cut.dynamicRoots=selection
+  scope="entry_only_diagnostic_with_explicit_provisional_concrete_method_roots"
+ }
+ out:=&typedIROwnedV11GraphReport{Schema:"go2rust-owned-archive-instance-graph-observation/v1",Status:"refused",RootScope:scope,StartupRootsQueued:!entryOnly,ProposedHandCut:[]string{},GeneratedSelected:[]string{},StartupAdaptersObserved:[]string{},StartupAdapterSourceOperandsObserved:[]string{},StartupAdaptersInterned:[]string{},OpaqueCallableRegistrationOperands:[]string{},OpaqueCallableRegistrationsInterned:[]string{},OpaqueCallableRegistrationsObserved:[]string{},Instances:[]typedIROwnedV11ObservedInstance{}}
  all:=map[*types.Func]bool{}
  for _,spec:=range m.Adapters{
   now,row,err:=typedIROwnedV11CheckedOperation(p,owner,child,spec);if err!=nil{return nil,err}
@@ -134,8 +169,24 @@ func typedIROwnedV11ObserveGraphScope(p *IRProgram,m typedIROwnedV11Manifest,ent
  row,err:=typedIRDiagnosticDeclarationFor(p,file,decl);if err!=nil{return nil,err}
  out.ActualMain=row.ID
  if startup!=nil{out.StartupAdaptersSelected=len(startup.Receipts)}
- q,graphErr:=buildTypedIRInstanceGraphWithArchiveCutObservation(order,[]typedIRRoot{{Func:entry}},nil,p,cut)
+ if registration!=nil{out.OpaqueCallableRegistrationsSelected=len(registration.receipts())}
+ graphRoots:=[]typedIRRoot{{Func:entry}}
+ if selection!=nil{graphRoots=append(graphRoots,selection.roots...)}
+ q,graphErr:=buildTypedIRInstanceGraphWithArchiveCutObservation(order,graphRoots,nil,p,cut)
  out.StartupAdapterPendingCount=len(cut.startupPending)
+ out.OpaqueCallableRegistrationPending=len(cut.registrationPending)
+ for origin,id:=range cut.registrationUses{
+  out.OpaqueCallableRegistrationOperands=append(out.OpaqueCallableRegistrationOperands,id)
+  if q!=nil&&!cut.registrationPending[origin]{
+   for _,instance:=range q.byOrigin[origin]{x:=q.Instance(instance);if x!=nil&&x.Origin==origin&&x.External&&x.Decl!=nil&&x.Decl.Body==nil{
+    out.OpaqueCallableRegistrationsInterned=append(out.OpaqueCallableRegistrationsInterned,id);break
+   }}
+  }
+ }
+ sort.Strings(out.OpaqueCallableRegistrationOperands);sort.Strings(out.OpaqueCallableRegistrationsInterned)
+ if registration!=nil&&graphErr==nil&&q!=nil{
+  out.OpaqueCallableRegistrationObservationsComplete=len(cut.registrationPending)==0&&len(cut.registrationUses)==len(registration.receipts())&&len(cut.registrationSeen)==len(registration.receipts())
+ }
  for origin,id:=range cut.startupUses{
   out.StartupAdapterSourceOperandsObserved=append(out.StartupAdapterSourceOperandsObserved,id)
   if q!=nil&&!cut.startupPending[origin]{
@@ -166,6 +217,9 @@ func typedIROwnedV11ObserveGraphScope(p *IRProgram,m typedIROwnedV11Manifest,ent
  if graphErr!=nil{out.Status="partial_source_graph_refused"}else if startup!=nil&&!out.StartupAdapterObservationsComplete{
   out.Status="refused"
   out.Failure="complete actual source graph did not observe every explicitly selected startup adapter exactly once"
+ }else if registration!=nil&&!out.OpaqueCallableRegistrationObservationsComplete{
+  out.Status="refused"
+  out.Failure="complete actual source graph did not observe every explicitly selected opaque callable registration exactly once"
  }
  for j,x:=range q.Instances(){
   if x==nil||x.ID!=IRInstanceID(j+1){return fail("actual ordered observed instance roster")}
@@ -183,6 +237,7 @@ func typedIROwnedV11ObserveGraphScope(p *IRProgram,m typedIROwnedV11Manifest,ent
   if j<q.expanded{
    switch{
    case cut.seen[x.ID]!="":r.Status="explicit_hand_body_cut_observed";r.Declaration=cut.seen[x.ID]
+   case cut.registrationSeen[x.ID]!="":r.Status="explicit_opaque_callable_registration_source_observation_unresolved";r.Declaration=cut.registrationSeen[x.ID];out.OpaqueCallableRegistrationsObserved=append(out.OpaqueCallableRegistrationsObserved,r.Declaration)
    case cut.startupSeen[x.ID]!="":r.Status="explicit_startup_bodyless_source_observation";r.Declaration=cut.startupSeen[x.ID];out.StartupAdaptersObserved=append(out.StartupAdaptersObserved,r.Declaration)
    case x.External:r.Status="opaque_external_unprobed"
    case x.InitOwner:r.Status="actual_startup_references_expanded"
@@ -191,13 +246,15 @@ func typedIROwnedV11ObserveGraphScope(p *IRProgram,m typedIROwnedV11Manifest,ent
    }
   }else if j==q.expanded&&graphErr!=nil{r.Status="partial_failed_frame"}
   if x.External&&j>=q.expanded&&r.Status=="queued_unexpanded"{
-   if id:=cut.startupUses[x.Origin];id!=""&&!cut.startupPending[x.Origin]{
+   if id:=cut.registrationUses[x.Origin];id!=""&&!cut.registrationPending[x.Origin]{
+    r.Status="explicit_opaque_callable_registration_interned_unexpanded_unresolved";r.Declaration=id
+   }else if id:=cut.startupUses[x.Origin];id!=""&&!cut.startupPending[x.Origin]{
     r.Status="explicit_startup_bodyless_source_use_interned_unexpanded";r.Declaration=id
    }else{r.Status="opaque_external_unprobed"}
   }
   out.Instances=append(out.Instances,r)
  }
- sort.Strings(out.StartupAdaptersObserved)
+ sort.Strings(out.StartupAdaptersObserved);sort.Strings(out.OpaqueCallableRegistrationsObserved)
  return out,nil
 }
 

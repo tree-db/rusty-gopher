@@ -455,6 +455,25 @@ func(q *typedIRInstanceGraph) foreignBodylessFailure(fn *types.Func,use ast.Node
         // whole-graph observation. A nil intern is allowed only after
         // observing that same source operand in this transaction.
         // Ordinary graphs and entry-only diagnostics retain refusal.
+        // A V13 source-only opaque callable registration is not a
+        // startup provider. Only its exact checked assignment operand
+        // may be interned, once. Other uses still fail closed.
+        if cut:=q.archiveCutObservation;cut!=nil&&!cut.entryOnly&&cut.registration!=nil{
+            if id,selected:=cut.registration.matchOrigin(origin);selected&&id==row.id{
+                if use==nil{
+                    if cut.registrationUses[origin]==id&&cut.registrationPending[origin]{
+                        delete(cut.registrationPending,origin)
+                        return nil
+                    }
+                }else if observed,ok:=cut.registration.checkUse(origin,use);ok&&observed==id{
+                    if cut.registrationUses[origin]!=""||cut.registrationPending[origin]{return fmt.Errorf("duplicate actual opaque registration use in one observation")}
+                    cut.registrationUses[origin]=id
+                    cut.registrationPending[origin]=true
+                    return nil
+                }
+                return fmt.Errorf("unproved use of explicitly registered opaque callable: %s",row.id)
+            }
+        }
         if cut:=q.archiveCutObservation;cut!=nil&&!cut.entryOnly&&cut.startup!=nil{
             if id,selected:=cut.startup.matchOrigin(origin);selected&&id==row.id{
                 if use==nil{
