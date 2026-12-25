@@ -50,19 +50,42 @@ def emit_case(nd,proof,case,raw,manifest):
         target=root/nd.rel(name);target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(data)
     return root,source
 
-def proxy_fixture(nd,proof,raw):
+PRIOR_SHA="8d48282c5ae67ccfd8603154b1c41f757f50be292ce3b0bc0ceab79158b315cf"
+PRIOR_BYTES=26497953
+PRIOR_MEMBERS=115
+PRIOR_PREFIX="archive-resource-startup-proof/"
+PRIOR_PINS={"archive-startup-compiler":[44824677,"368ea29550e3733af6dac4273592ae709445d11bdde4550d69bcd6f15b0ebefd"],"archive-resource-startup-proof/donor-proxy-pins.json":[461,"0edb7cabb14272cb8709de63a11f4a9eb91557ae74b1910807994f6dd31a2a3f"],"archive-resource-startup-proof/RESULT.json":[6368,"3854dcf5408512d77aaaaf481d32b8c91fa1051546bf946987544a9b69bc4035"],"archive-resource-startup-proof/go-env-before.request.json":[1647,"f3dcf2e43fabb1a4dcfb78f14cf06c6f2ca62c8b5942c35b75c7f49dcda0752e"],"archive-resource-startup-proof/go-env-before.status.json":[190,"501d92f76be3e06ee64af4c95e9baff9da52bfc7f4072e0ac5e7218ea5ec2d91"],"archive-resource-startup-proof/go-env-before.stderr":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"archive-resource-startup-proof/go-env-before.stdout":[725,"cc0fc89717c4d845b249d7d88108bdaf961cb9d0b2ff450d90a2c59a0b554fd9"],"archive-resource-startup-proof/go-telemetry-off.request.json":[1231,"68179df7719288aa2f548631c16bfefe993db12a2366856b01818638c34a0f57"],"archive-resource-startup-proof/go-telemetry-off.status.json":[190,"cb233e98d61327609367ce482aebd9efa1c657721f56d86f54038563404a6895"],"archive-resource-startup-proof/go-telemetry-off.stderr":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"archive-resource-startup-proof/go-telemetry-off.stdout":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"archive-resource-startup-proof/go-version.request.json":[1218,"e8f9064475eb6bfb035298bed00f03d45f41ae74e2a9b792d0f336ae57fdd233"],"archive-resource-startup-proof/go-version.status.json":[190,"f4ae0087eb6bed931f63b637e00f3b177eee3ad4ecb9b2aa4c85bd7a580c4b7a"],"archive-resource-startup-proof/go-version.stdout":[32,"8ccf388c477b87cd5032fe803a73f16df6ed23ec5e3fcfea99800136c2d18bb7"],"archive-resource-startup-proof/native-positive":[1825958,"64cab5f5e9bf73ffe955d213bb8773af4ac98190d02079c0c9b1738154ae5cb9"],"archive-resource-startup-proof/go-version.stderr":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"archive-resource-startup-proof/old-profile.status.json":[190,"65315738d49f479272653c4e6e4032548cfd0e1e04ce134c7d28f3ff1b00fd02"],"archive-resource-startup-proof/native-reached":[1825966,"74fa4b3c290556461e13df4890db9ffbd937be04366f836e8330ae17119341e7"],"archive-resource-startup-proof/old-profile-manifest.json":[2478,"6a88801866d270332e3d5e49c2a960f412faa1093290cf130eaf901785a41874"],"archive-resource-startup-proof/old-profile.request.json":[1798,"876c125cd9dd113b06b3297a93fcd39f7da1529fd1b63e95d3c8e72d1f8b9414"],"archive-resource-startup-proof/old-profile.stderr":[243,"d7fd17d6696911813689a618f9fb74152477c574e4bd1d9bea9624291937de98"],"archive-resource-startup-proof/old-profile.stdout":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"archive-resource-startup-proof/positive-download.request.json":[1305,"f28514c32e4645ed2bc33b5cdc86bdef02e8f10e00f165e681c17830b221512a"],"archive-resource-startup-proof/positive-download.status.json":[190,"cb233e98d61327609367ce482aebd9efa1c657721f56d86f54038563404a6895"],"archive-resource-startup-proof/positive-download.stderr":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"archive-resource-startup-proof/positive-download.stdout":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"archive-resource-startup-proof/positive-foreign-export.a":[9022,"e564c05465a451af3ab324fd893fd7913d760c45b5f07ab21e442a1cdfd61f49"],"archive-resource-startup-proof/positive-foreign_amd64.o":[2090,"caa6055b9f0442a631844b43a5021c78a7a52acf1b2cee12ac8f904cdd273875"],"archive-resource-startup-proof/positive-go-list.request.json":[1313,"25f478397f6fea7f847f311e01fb17dc427569e8fc9d1e3c3f0dea118c94b6f0"],"archive-resource-startup-proof/positive-go-list.status.json":[190,"b161f46615cde65abf0dfc7fda04e59f29e74d8e234bb6186319acacad65af5e"],"archive-resource-startup-proof/positive-go-list.stderr":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"archive-resource-startup-proof/positive-go-list.stdout":[60852,"e17a0feb701c9ae2a47f09ecb8e9e6c40e3f14fef5d8f455ce49ac69dfdae2ca"],"archive-resource-startup-proof/positive-native-build.request.json":[1344,"343394294e36742d4701dc7926e8acd0026da3052a3c6c696f1900303507f3fb"],"archive-resource-startup-proof/positive-native-build.stderr":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"archive-resource-startup-proof/positive-native-build.status.json":[190,"cb233e98d61327609367ce482aebd9efa1c657721f56d86f54038563404a6895"],"archive-resource-startup-proof/positive-native-build.stdout":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"archive-resource-startup-proof/positive-native-run.request.json":[1231,"a56be7486da153a5a6c37698ca36f44f48fb19ba62d6cfb208211b22456c55a2"],"archive-resource-startup-proof/positive-native-run.status.json":[190,"5b0e24aa067be0781f6581ab2a31fc4759ac7bf26e2ccc08db5bcd68b7895215"],"archive-resource-startup-proof/positive-native-run.stderr":[26,"c4163ce53ab4fe44eae96f2e2452fa919939ecbe2e6d3ac9913af64190962e27"],"archive-resource-startup-proof/positive-native-run.stdout":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"archive-resource-startup-proof/positive-nm.request.json":[1337,"b437e443e44990e245d7d9c463d555218618cd42d7400b65573092c468cca4a5"],"archive-resource-startup-proof/positive-nm.status.json":[190,"540e7a57472cef44d1b7cd358e7530ad1ff8479e18763bed7b2791038712572b"],"archive-resource-startup-proof/positive-nm.stderr":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"archive-resource-startup-proof/positive-nm.stdout":[508,"dc45c4124a6d160f5244c3392d7440a4df6426f1ec123266e4f72fe85a3da275"],"archive-resource-startup-proof/positive-pack-list.request.json":[1324,"115588d5849108f58b77c050b4fad5d044fae6bd9dc13aa57b1eb8f898168029"],"archive-resource-startup-proof/positive-pack-list.status.json":[190,"ba60a10a5e5a305d3badf4ac4f102afd2d4fac86f4af78d4341d12bef960712c"],"archive-resource-startup-proof/positive-pack-list.stderr":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"archive-resource-startup-proof/positive-pack-list.stdout":[33,"1fdf0005c7408d9a67ae730d64d3b3e0b9464e776c5f6f47a602078ede230420"],"archive-resource-startup-proof/positive-source/cmd/probe/main.go":[226,"6d742934949e5cfa4ec8fae4fe07f5bdfe58cdb57b2d2eec971c7029af3f27fd"],"archive-resource-startup-proof/positive-source/go.mod":[87,"298de3fab085d01116d6d84f9cfb8abc9f3c275ef0d5d5c41834051a85af9180"],"archive-resource-startup-proof/positive-source/go.sum":[159,"5d20300b00fe735d42e21b7ad3016c7ecab41794d0fbd52a8ccf7c2c10b7015f"],"archive-resource-startup-proof/positive-source/hand/ledger-accepts.rs":[257,"f53004cee32144f46953cbb17b5c0d59416f1528f2c3e1d18eab4cb5ffb973eb"],"archive-resource-startup-proof/positive-source/hand/ledger-construct.rs":[229,"9e73d9e566218ef16e77153ef5af16d05175b890414047145add43252b62bad4"],"archive-resource-startup-proof/positive-source/hand/ledger-retire.rs":[159,"4ee22e5acee8545dbbe9d08a871f74a8812bbdd6f9f28845fb286620dc1bfb45"],"archive-resource-startup-proof/positive-source/manual/manifest.json":[461,"10302bf4133a88661771fd8ce15b08625b1d43dd4a457b8280feb065a8840872"],"archive-resource-startup-proof/positive-source/manual/startup.rs":[50,"81364832cd29d883a9ab544ff6969247944d5f97aec3f57a908b44e49c9f9950"],"archive-resource-startup-proof/positive-source/resource-manifest.json":[3417,"3224b7ee4df0d4fda5987c54c754a0f821ea43ea02d070cdfdbce51a4e36683d"],"archive-resource-startup-proof/positive-source/store/ledger.go":[396,"d1635aec287364a736c86e664467b529697db817aaa175d6aa0d62b4f41599d7"],"archive-resource-startup-proof/positive-translate.request.json":[1801,"654486c40964311c50ce42b1f7c1b42d06668edf59c1aef6c8a5d49a61d4f6f6"],"archive-resource-startup-proof/positive-translate.status.json":[190,"65315738d49f479272653c4e6e4032548cfd0e1e04ce134c7d28f3ff1b00fd02"],"archive-resource-startup-proof/positive-translate.stderr":[243,"d7fd17d6696911813689a618f9fb74152477c574e4bd1d9bea9624291937de98"],"archive-resource-startup-proof/positive-translate.stdout":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"archive-resource-startup-proof/proxy/example.test/foreign/@v/v1.0.0.mod":[39,"fab386d56c6a86e17d1e39d5076cd7f4aa035b792354a0390393d63899980f16"],"archive-resource-startup-proof/proxy/example.test/foreign/@v/v1.0.0.zip":[851,"69ced1e15bf6a8f08aa583cd4e327841394b1983d020bfcfce05f31ca926990e"],"archive-resource-startup-proof/proxy/example.test/foreign/@v/v1.0.0.info":[51,"e683f7f8ff98467fa746c6669ff58e4b28a406e78f0a4a24853f34ed63d0eb0b"],"archive-resource-startup-proof/reached-download.request.json":[1304,"941b21e566aa92b5933bb71c79ef9b97423d4155174143a66ad0a346211f1418"],"archive-resource-startup-proof/reached-download.status.json":[190,"cb233e98d61327609367ce482aebd9efa1c657721f56d86f54038563404a6895"],"archive-resource-startup-proof/reached-download.stderr":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"archive-resource-startup-proof/reached-download.stdout":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"archive-resource-startup-proof/reached-foreign-export.a":[9022,"e564c05465a451af3ab324fd893fd7913d760c45b5f07ab21e442a1cdfd61f49"],"archive-resource-startup-proof/reached-foreign_amd64.o":[2090,"caa6055b9f0442a631844b43a5021c78a7a52acf1b2cee12ac8f904cdd273875"],"archive-resource-startup-proof/reached-go-list.request.json":[1312,"68c5e91fb6dc239f6fb62a220730c47288caa904acae5257cfc3cd9e8bb9c853"],"archive-resource-startup-proof/reached-go-list.status.json":[190,"f84c5eb8356f8c8c8545f0b26d35ef839fcbe8a0380f3852c4ca37c30bce62cd"],"archive-resource-startup-proof/reached-go-list.stdout":[59032,"827c793f8366665ed6c93ba74137634bbd1aa012f5241aa187e2c32a9d195bcc"],"archive-resource-startup-proof/reached-go-list.stderr":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"archive-resource-startup-proof/reached-native-build.request.json":[1342,"45730edfa32ebd700eb5f203eaac7a98bfddf39d5a647e4d51832665882f7b30"],"archive-resource-startup-proof/reached-native-build.status.json":[190,"cb233e98d61327609367ce482aebd9efa1c657721f56d86f54038563404a6895"],"archive-resource-startup-proof/reached-native-build.stderr":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"archive-resource-startup-proof/reached-native-build.stdout":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"archive-resource-startup-proof/reached-native-run.request.json":[1230,"12d9fd73b4f6d5a103e189855419ebbc3e3249d6cfd6bb8551cb78e4480308e3"],"archive-resource-startup-proof/reached-native-run.status.json":[190,"703518723acb69f465ae202f2e1c0af42aa99b05fec107c45e7a7a93a5907ee0"],"archive-resource-startup-proof/reached-native-run.stderr":[39,"120922bcc5adef6fff2fa097f7ec591d0309a03dbdd47051d94334ba361d1828"],"archive-resource-startup-proof/reached-native-run.stdout":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"archive-resource-startup-proof/reached-nm.request.json":[1335,"2e85a0d4c711082b54aed5a9d8caa55c0a72d9bac822a7a293f60e7cbbf2a7bb"],"archive-resource-startup-proof/reached-nm.status.json":[190,"540e7a57472cef44d1b7cd358e7530ad1ff8479e18763bed7b2791038712572b"],"archive-resource-startup-proof/reached-nm.stderr":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"archive-resource-startup-proof/reached-nm.stdout":[508,"dc45c4124a6d160f5244c3392d7440a4df6426f1ec123266e4f72fe85a3da275"],"archive-resource-startup-proof/reached-pack-list.request.json":[1322,"6f5de8a5978148a64260794a3b6f5540038fa2d90d24832e744504b71357993b"],"archive-resource-startup-proof/reached-pack-list.status.json":[190,"ba60a10a5e5a305d3badf4ac4f102afd2d4fac86f4af78d4341d12bef960712c"],"archive-resource-startup-proof/reached-pack-list.stderr":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"archive-resource-startup-proof/reached-pack-list.stdout":[33,"1fdf0005c7408d9a67ae730d64d3b3e0b9464e776c5f6f47a602078ede230420"],"archive-resource-startup-proof/reached-source/cmd/probe/main.go":[275,"005bff71fff7db7772bc2b4ab40cca5913e4ca7510d20b6e1ff087b7d655f34c"],"archive-resource-startup-proof/reached-source/go.mod":[87,"298de3fab085d01116d6d84f9cfb8abc9f3c275ef0d5d5c41834051a85af9180"],"archive-resource-startup-proof/reached-source/go.sum":[159,"5d20300b00fe735d42e21b7ad3016c7ecab41794d0fbd52a8ccf7c2c10b7015f"],"archive-resource-startup-proof/reached-source/hand/ledger-accepts.rs":[257,"f53004cee32144f46953cbb17b5c0d59416f1528f2c3e1d18eab4cb5ffb973eb"],"archive-resource-startup-proof/reached-source/hand/ledger-construct.rs":[229,"9e73d9e566218ef16e77153ef5af16d05175b890414047145add43252b62bad4"],"archive-resource-startup-proof/reached-source/hand/ledger-retire.rs":[159,"4ee22e5acee8545dbbe9d08a871f74a8812bbdd6f9f28845fb286620dc1bfb45"],"archive-resource-startup-proof/reached-source/manual/manifest.json":[461,"10302bf4133a88661771fd8ce15b08625b1d43dd4a457b8280feb065a8840872"],"archive-resource-startup-proof/reached-source/manual/startup.rs":[50,"81364832cd29d883a9ab544ff6969247944d5f97aec3f57a908b44e49c9f9950"],"archive-resource-startup-proof/reached-source/resource-manifest.json":[3417,"3224b7ee4df0d4fda5987c54c754a0f821ea43ea02d070cdfdbce51a4e36683d"],"archive-resource-startup-proof/reached-source/store/ledger.go":[396,"d1635aec287364a736c86e664467b529697db817aaa175d6aa0d62b4f41599d7"],"archive-resource-startup-proof/reached-translate.request.json":[1796,"c85e36536361b63f6b64f4d65260a5e8e2776bba926f5aac0e26e1ab8fef6979"],"archive-resource-startup-proof/reached-translate.status.json":[190,"65315738d49f479272653c4e6e4032548cfd0e1e04ce134c7d28f3ff1b00fd02"],"archive-resource-startup-proof/reached-translate.stderr":[243,"d7fd17d6696911813689a618f9fb74152477c574e4bd1d9bea9624291937de98"],"archive-resource-startup-proof/reached-translate.stdout":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"archive-resource-startup-proof/stale-root-manifest.json":[3417,"0c4a8398e94842d2a78f8fbf01f4c2f66d697c2f438d17aea00da3e6ea73d26f"],"archive-resource-startup-proof/stale-root.request.json":[1796,"ba57ab5ea43fbf87f5c8087e9cee3e52f76b8911eb64cd4bca01e21b90678056"],"archive-resource-startup-proof/stale-root.status.json":[190,"65315738d49f479272653c4e6e4032548cfd0e1e04ce134c7d28f3ff1b00fd02"],"archive-resource-startup-proof/stale-root.stderr":[243,"d7fd17d6696911813689a618f9fb74152477c574e4bd1d9bea9624291937de98"],"archive-resource-startup-proof/stale-root.stdout":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"archive-resource-startup-proof/wrong-order-manifest.json":[3417,"78e142454c155b63d55dde1e022bbd493c81b3efbe2f1953f83b5d610b75917e"],"archive-resource-startup-proof/wrong-order.request.json":[1798,"47d1cb384875c14ce059a85ac3c3e9c7771dd2770d346bdaa3051054780e99ee"],"archive-resource-startup-proof/wrong-order.stderr":[243,"d7fd17d6696911813689a618f9fb74152477c574e4bd1d9bea9624291937de98"],"archive-resource-startup-proof/wrong-order.status.json":[190,"65315738d49f479272653c4e6e4032548cfd0e1e04ce134c7d28f3ff1b00fd02"],"archive-resource-startup-proof/wrong-order.stdout":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"]}
+
+def retained_initial(nd,proof,path):
+    require(path.is_absolute() and path.resolve(strict=True)==path and stat.S_ISREG(path.lstat().st_mode)
+            and path.stat().st_size==PRIOR_BYTES and sha(path.read_bytes())==PRIOR_SHA,"different exact prior #1025 raw artifact")
+    old=proof/"retained-prior";old.mkdir()
+    retained={}
+    with zipfile.ZipFile(path) as z:
+        names=z.namelist()
+        require(len(names)==PRIOR_MEMBERS and len(set(names))==PRIOR_MEMBERS and set(names)==set(PRIOR_PINS),"different exact retained raw member roster")
+        for name in sorted(names):
+            info=z.getinfo(name);length,digest=PRIOR_PINS[name]
+            require(info.file_size==length,"different exact prior raw member size: "+name)
+            body=z.read(name);require(len(body)==length and sha(body)==digest,"different exact prior raw member SHA: "+name)
+            if name=="archive-startup-compiler" or name in (PRIOR_PREFIX+"native-positive",PRIOR_PREFIX+"native-reached"):continue
+            require(name.startswith(PRIOR_PREFIX),"different retained proof namespace")
+            logical=name.removeprefix(PRIOR_PREFIX);dest=old/nd.rel(logical)
+            dest.parent.mkdir(parents=True,exist_ok=True);nd.emit(dest,body);retained[logical]=body
+    nd.emit_json(proof/"retained-prior-pins.json",{"artifact":17861441189,"bytes":PRIOR_BYTES,"sha256":PRIOR_SHA,
+        "all_member_pins":PRIOR_PINS,"old_native_binaries_materialized":False})
+    return retained
+
+def proxy_fixture(nd,proof,raw,retained):
     proxy=proof/"proxy";where=proxy/"example.test/foreign/@v";where.mkdir(parents=True)
-    mod=raw["donor/go.mod"]
-    (where/"v1.0.0.mod").write_bytes(mod)
-    (where/"v1.0.0.info").write_bytes(b'{"Version":"v1.0.0","Time":"2026-01-01T00:00:00Z"}\n')
-    archive=where/"v1.0.0.zip"
-    with zipfile.ZipFile(archive,"x",compression=zipfile.ZIP_DEFLATED) as z:
-        for k,v in sorted(raw.items()):
-            if k.startswith("donor/"):
-                info=zipfile.ZipInfo(DONOR+"@v1.0.0/"+k.removeprefix("donor/"),date_time=(1980,1,1,0,0,0))
-                info.compress_type=zipfile.ZIP_DEFLATED
-                z.writestr(info,v)
-    nd.emit_json(proof/"donor-proxy-pins.json",{"archive":nd.record(archive),"module":nd.record(where/"v1.0.0.mod")})
+    for name in ("v1.0.0.mod","v1.0.0.info","v1.0.0.zip"):
+        data=retained["proxy/example.test/foreign/@v/"+name];(where/name).write_bytes(data)
+    require(nd.raw(where/"v1.0.0.mod")==raw["donor/go.mod"],"different exact retained donor metadata")
+    with zipfile.ZipFile(where/"v1.0.0.zip") as z:
+        names=z.namelist();expected={DONOR+"@v1.0.0/"+k.removeprefix("donor/"):v for k,v in raw.items() if k.startswith("donor/")}
+        require(len(names)==len(expected) and set(names)==set(expected),"different exact retained donor archive")
+        for name,value in expected.items():require(z.read(name)==value,"different exact retained donor original source")
+    nd.emit_json(proof/"donor-proxy-pins.json",{"archive":nd.record(where/"v1.0.0.zip"),"module":nd.record(where/"v1.0.0.mod"),"prior_bytes_reused":True})
     return proxy
 
 def selected_rows(raw):
@@ -74,35 +97,32 @@ def selected_rows(raw):
     require(len({r["ImportPath"] for r in rows})==len(rows),"different selected Go package identity roster")
     return {r["ImportPath"]:r for r in rows}
 
-def assembly_object(nd,proof,tag,rows,raw,go,env,src):
-    row=rows[DONOR]
-    require(row["GoFiles"]==["foreign.go"] and nd.names(Path(row["Dir"]),row["CompiledGoFiles"],absolute=True)==["foreign.go"] and row["SFiles"]==["foreign_amd64.s"]
-            and row["Module"]["Path"]==DONOR and row["Module"]["Version"]=="v1.0.0" and not row["Module"].get("Replace")
-            and row["Module"]["GoVersion"]=="1.26.3","different exact actual module/assembly selection")
-    owner=nd.directory(Path(row["Dir"]))
-    for name in ("foreign.go","foreign_amd64.s","go.mod"):
-        actual=nd.raw(owner/name);require(actual==raw["donor/"+name],"different actual authenticated original donor source")
-    export=nd.regular(Path(row["Export"]));archive=nd.raw(export)
-    require(export.is_relative_to(Path(env["GOCACHE"])) and archive.startswith(b"!<arch>\n"),"different actual selected Go export archive")
-    retained=proof/(tag+"-foreign-export.a");nd.emit(retained,archive)
-    # Independent actual Go tool member census, then extract physical
-    # object by bounded ar header walk without executing/linking it.
-    roster=nd.command(proof,tag+"-pack-list",[go,"tool","pack","t",retained],src,env)[0].decode().splitlines()
-    require(roster==["__.PKGDEF","_go_.o","foreign_amd64.o"],"different exact actual Go package object roster")
-    members={};at=8
-    while at<len(archive):
-        h=archive[at:at+60];at+=60
-        require(len(h)==60 and h[58:]==b"`\n","different actual bounded archive header")
-        name=h[:16].decode("ascii").rstrip(" ");n=int(h[48:58].decode("ascii").strip())
-        require(name in roster and name not in members and n>0 and at+n<=len(archive),"different actual archive member")
-        members[name]=archive[at:at+n];at+=n
-        if n&1:
-            require(archive[at:at+1]==b"\0","different actual archive pad");at+=1
-    require(at==len(archive) and set(members)==set(roster),"different actual archive object extent")
-    obj=proof/(tag+"-foreign_amd64.o");nd.emit(obj,members["foreign_amd64.o"])
-    nm=nd.command(proof,tag+"-nm",[go,"tool","nm","-sort","name",obj],src,env)[0]
-    require(b"example.test/foreign.Dormant" in nm and b"example.test/foreign.StartupCapability" in nm and b"valueTable<1>" in nm,"different actual named assembly contents")
-    return {"archive":nd.record(retained),"object":nd.record(obj),"nm_sha256":sha(nm),"row":row}
+def retained_case(nd,tag,src,source,raw,retained,prior):
+    source["go.sum"]=retained[tag+"-source/go.sum"];(src/"go.sum").write_bytes(source["go.sum"])
+    for file,data in source.items():require(retained[tag+"-source/"+file]==data,"different exact retained native source/manifest/hand:"+file)
+    for phase in ("download","go-list","pack-list","nm","native-build","native-run"):
+        label=tag+"-"+phase;status=nd.object_json(retained[label+".status.json"])
+        require(status["exit"]==0 and status["stdout_sha256"]==sha(retained[label+".stdout"])
+                and status["stderr_sha256"]==sha(retained[label+".stderr"]),"different retained actual process:"+label)
+    rows=selected_rows(retained[tag+"-go-list.stdout"]);row=rows[DONOR]
+    require({k for k,v in rows.items() if not v.get("Standard",False)}=={DONOR,MODULE+"/store",MODULE+"/cmd/probe"}
+            and row["GoFiles"]==["foreign.go"] and nd.names(Path(row["Dir"]),row["CompiledGoFiles"],absolute=True)==["foreign.go"]
+            and row["SFiles"]==["foreign_amd64.s"] and row["Module"]["Path"]==DONOR and row["Module"]["Version"]=="v1.0.0"
+            and row["Module"]["GoVersion"]=="1.26.3" and not row["Module"].get("Replace"),"different retained actual selected source graph")
+    obj=prior["cases"][tag]["source_object"];archive=retained[tag+"-foreign-export.a"];body=retained[tag+"-foreign_amd64.o"];nm=retained[tag+"-nm.stdout"]
+    require(obj["archive"]["sha256"]==sha(archive) and obj["object"]["sha256"]==sha(body) and obj["nm_sha256"]==sha(nm)
+            and obj["row"]==row and retained[tag+"-pack-list.stdout"].decode().splitlines()==["__.PKGDEF","_go_.o","foreign_amd64.o"],
+            "different retained actual selected archive/object evidence")
+    require(b"example.test/foreign.StartupCapability" in nm and b"example.test/foreign.Dormant" in nm and b"valueTable<1>" in nm
+            and nm.count(b"         U \n")==4,"different exact observed native object symbol surface")
+    native=(retained[tag+"-native-run.stdout"],retained[tag+"-native-run.stderr"])
+    require(native==(b"",EXPECTED[tag]) and prior["cases"][tag]["native"]["sha256"]==PRIOR_PINS[PRIOR_PREFIX+"native-"+tag][1],
+            "different exact retained actual Go native oracle")
+    tr=tag+"-translate";status=nd.object_json(retained[tr+".status.json"])
+    require(status["exit"]==2 and status["stderr_sha256"]==sha(retained[tr+".stderr"]) and retained[tr+".stdout"]==b""
+            and "explicit nonempty --manual-local-resources requires fresh ordinary typed-ir" in nd.object_json(retained[tr+".stderr"])["detail"],
+            "different retained actual CLI refusal")
+    return native,obj,prior["cases"][tag]["native"]
 
 def reject(nd,proof,tag,argv,src,env,out,detail):
     argv=[str(x) for x in argv];nd.emit_json(proof/(tag+".request.json"),{"argv":argv,"cwd":str(src),"environment":env})
@@ -208,7 +228,7 @@ def actual_receipts(nd,out,raw,manifest,object_proof):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    for key in ("repository","compiler","out"):p.add_argument("--"+key,required=True,type=Path)
+    for key in ("repository","compiler","out","prior-artifact"):p.add_argument("--"+key,required=True,type=Path)
     a=p.parse_args();repo=a.repository;proof=a.out
     require(sys.platform=="linux" and os.uname().machine=="x86_64" and repo.resolve(strict=True)==repo and repo.is_absolute(),"different pinned host/repo")
     old=load_old(repo)
@@ -231,27 +251,28 @@ def main():
          "GOMODCACHE":str(proof/"modcache"),"GOCACHE":str(proof/"gocache"),"GOCACHEPROG":"","GOOS":"linux","GOARCH":"amd64","GOAMD64":"v1",
          "CGO_ENABLED":"0","GOEXPERIMENT":"","GOFLAGS":"","GOFIPS140":"off","GODEBUG":"","GOPROXY":"off","GONOPROXY":"none","GOSUMDB":"off",
          "GOVCS":"*:off","GOPRIVATE":"","GONOSUMDB":"none","GOINSECURE":"","GOTELEMETRY":"off"}
-    proxy=proxy_fixture(nd,proof,raw)
+    retained=retained_initial(nd,proof,a.prior_artifact);prior=nd.object_json(retained["RESULT.json"])
+    require(prior["status"]=="FAIL" and prior["native_source_cases"]==2,"different exact prior measured CLI stop")
+    proxy=proxy_fixture(nd,proof,raw,retained)
     cases={tag:emit_case(nd,proof,tag,raw,manifest) for tag in EXPECTED}
+    prior_cases={tag:retained_case(nd,tag,src,source,raw,retained,prior) for tag,(src,source) in cases.items()}
     first=cases["positive"][0]
     require(nd.command(proof,"go-version",[go,"version"],first,env)[0]==b"go version go1.26.3 linux/amd64\n","different actual pinned Go SDK")
     nd.command(proof,"go-telemetry-off",[go,"telemetry","off"],first,env)
     profile=nd.effective(proof,"go-env-before",go,first,env)
+    require(profile==nd.object_json(retained["go-env-before.stdout"]),"different exact retained Go source profile")
+    local=dict(env,GOPROXY=proxy.as_uri())
+    nd.command(proof,"restore-donor-module-cache",[go,"mod","download","all"],first,local)
+    for tag,(src,source) in cases.items():
+        require(nd.census(src)==old.source_map(source),"different exact staged original source/hand")
+    owner=Path(env["GOMODCACHE"])/"example.test/foreign@v1.0.0"
+    for name in ("foreign.go","foreign_amd64.s","go.mod"):
+        require(nd.raw(owner/name)==raw["donor/"+name],"different exact restored selected donor source")
     results={};failures={};oracle=None;receipt=None
     for tag,(src,source) in cases.items():
         try:
-            local=dict(env,GOPROXY=proxy.as_uri())
-            nd.command(proof,tag+"-download",[go,"mod","download","all"],src,local)
-            source["go.sum"]=nd.raw(src/"go.sum")
-            require(nd.census(src)==old.source_map(source),"different exact staged original source/hand")
-            rows=selected_rows(nd.command(proof,tag+"-go-list",[go,"list","-mod=readonly","-deps","-export","-compiled","-json",ENTRY],src,env)[0])
-            require({k for k,v in rows.items() if not v.get("Standard",False)}=={DONOR,MODULE+"/store",MODULE+"/cmd/probe"},"different actual source selection closure")
-            obj=assembly_object(nd,proof,tag,rows,raw,go,env,src)
-            binary=proof/("native-"+tag)
-            nd.command(proof,tag+"-native-build",[go,"build","-mod=readonly","-o",binary,ENTRY],src,env)
-            output=nd.command(proof,tag+"-native-run",[binary],proof/"native-run-cwd",env,silent=False)
-            require(output==(b"",EXPECTED[tag]),"different independent expected native output")
-            results[tag]={"native":nd.record(binary),"source_object":obj}
+            output,obj,native_pin=prior_cases[tag]
+            results[tag]={"retained_native":native_pin,"retained_source_object":obj,"native_replayed":False}
             out=proof/("generated-"+tag)
             args=[compiler,"translate","--backend","typed-ir","--source",src,"--package",ENTRY,"--tests","omit","--postprocess","none","--manual-local-resources",src/MANIFEST,"--manual-adapters",src/"manual/manifest.json","--out",out]
             if tag=="reached":
@@ -272,7 +293,6 @@ def main():
     for tag,mutator,expected in (
         ("stale-root",lambda v:v["startup"].__setitem__("rhs_sha256","0"*64),"unproved exact archived resource startup-only source call"),
         ("wrong-order",lambda v:v["startup"].__setitem__("ordinal",0),"unproved exact archived resource startup-only source call"),
-        ("old-profile",lambda v:(v.__setitem__("schema","go2rust-manual-local-resources/v2"),v.pop("startup")),"standalone local resources require fresh ordinary"),
     ):
         try:
             src=first;value=json.loads(manifest);mutator(value)
@@ -285,6 +305,15 @@ def main():
         except (OSError,RuntimeError,ValueError,KeyError,TypeError,subprocess.TimeoutExpired) as exc:failures[tag]=str(exc)
         finally:
             if path.is_file():path.unlink()
+    # Exact prior old-v2 refusal remains unchanged: only positively
+    # parsed explicit v3 may cross the CLI option pairing guard.
+    old_status=nd.object_json(retained["old-profile.status.json"]);old_reject=nd.object_json(retained["old-profile.stderr"])
+    old_manifest=json.loads(manifest);old_manifest["schema"]="go2rust-manual-local-resources/v2";old_manifest.pop("startup")
+    require(old_status["exit"]==2 and old_status["stderr_sha256"]==sha(retained["old-profile.stderr"])
+            and retained["old-profile.stdout"]==b"" and json.loads(retained["old-profile-manifest.json"])==old_manifest
+            and "explicit nonempty --manual-local-resources requires fresh ordinary typed-ir" in old_reject["detail"],
+            "different exact retained old-v2 CLI refusal")
+    results["old-profile"]={"retained_refusal":old_reject,"current_translation":False}
     if receipt is not None and oracle is not None:
         try:
             require(nd.effective(proof,"go-env-after",go,first,env)==profile,"different actual source Go profile after translation")
@@ -301,7 +330,7 @@ def main():
         except (OSError,RuntimeError,ValueError,KeyError,TypeError,subprocess.TimeoutExpired) as exc:failures["rust"]=str(exc)
     result={"schema":"rg-explicit-archive-resource-startup-only-bodyless-proof/v1","status":"PASS" if not failures and
             "rust" in results.get("positive",{}) and "refusal" in results.get("reached",{}) and all(k in results for k in ("stale-root","wrong-order","old-profile")) else "FAIL",
-            "cases":results,"failures":failures,"compiler":compiler_pin,"native_source_cases":sum((proof/(tag+"-native-run.status.json")).is_file() for tag in EXPECTED),"previous_native_replay":False,
+            "cases":results,"failures":failures,"compiler":compiler_pin,"native_source_cases":0,"native_oracles_reused":2,"previous_native_replay":False,"retained_prior_artifact_sha256":PRIOR_SHA,"current_translation_cases":["positive","reached","stale-root","wrong-order"],
             "foreign_native_linked_in_rust":False,"ordinary_resource_manual_code":True,"actual_original_treedb_reader":False}
     nd.emit_json(proof/"RESULT.json",result)
     print("ACTUAL_ARCHIVE_RESOURCE_RESULT",json.dumps({"status":result["status"],"failures":failures},sort_keys=True))
