@@ -16,6 +16,9 @@ type typedIROwnedArchivedCombinedObservation struct {
  CandidateScope string `json:"candidate_scope"`
  InputSHA256 string `json:"combined_input_sha256"`
  Disposition *typedIROwnedArchivedStartupDispositionPlan `json:"original_startup_disposition"`
+ AdditionalMaterialRoots int `json:"additional_source_value_roots,omitempty"`
+ SourceEffects *typedIROwnedArchivedRootEffectCandidates `json:"actual_combined_source_root_effect_candidates,omitempty"`
+ OpaqueSource *typedIROwnedArchivedStockLocalSourceCensus `json:"actual_original_opaque_stock_local_source_candidates,omitempty"`
  Graph *typedIROwnedV11GraphReport `json:"actual_combined_graph,omitempty"`
  Dynamic *typedIROwnedV12EntryDynamicReport `json:"actual_combined_dynamic_ir,omitempty"`
  Globals *typedIROwnedArchivedCombinedGlobalObservation `json:"actual_combined_globals,omitempty"`
@@ -33,6 +36,7 @@ type typedIROwnedArchivedCombinedObservation struct {
  Handles *typedIROwnedV11EntryHandleIRReport `json:"actual_combined_handle_ir,omitempty"`
  Failure []string `json:"refusals"`
  candidate *typedIROwnedArchivedCombinedStartupCandidate
+ boolPlan *typedIROwnedStartupBoolIRPlan // actual source/IR private pointer; never serialized or authority
 }
 
 func typedIROwnedArchivedObserveCombinedCandidate(p *IRProgram,input *typedIROwnedArchiveCombinedInputs,
@@ -48,9 +52,22 @@ func typedIROwnedArchivedObserveCombinedCandidate(p *IRProgram,input *typedIROwn
  requests,e:=typedIROwnedArchivedStartupObservationRequests(p,globals,startup,nil);if e!=nil{return nil,e}
  selected,e:=typedIROwnedArchivedRetainedStartupSelect(p,requests);if e!=nil{return nil,e}
  disposition,e:=typedIROwnedArchivedStartupDispositionForObservation(p,selected,startup,registration);if e!=nil{return nil,e}
+ material:=input.spec.Schema==typedIROwnedArchiveMaterialSchema
+ extraCount:=0
+ if material{
+  // All exact original source-value roots only, selected before the
+  // combined graph is built; actual canonical constructor/effect and
+  // generated stores must be re-proved on that one same graph.
+  extra,e:=typedIROwnedArchivedStartupMaterialRootRequests(p,disposition);if e!=nil{return nil,e};extraCount=len(extra)
+  if extraCount==0{return fail("no actual additional source-checked material roots")}
+  requests,e=typedIROwnedArchivedStartupObservationRequests(p,globals,startup,extra);if e!=nil{return nil,e}
+  selected,e=typedIROwnedArchivedRetainedStartupSelect(p,requests);if e!=nil{return nil,e}
+  disposition,e=typedIROwnedArchivedStartupDispositionForObservation(p,selected,startup,registration);if e!=nil{return nil,e}
+ }
  out:=&typedIROwnedArchivedCombinedObservation{Schema:"go2rust-archived-owned-combined-candidate-observation/v1",Status:"refused",
  CandidateScope:"exact selected original visible/global and source-bound bool startup roots plus actual original caller/child demand; every unselected original effect remains unresolved",
- InputSHA256:typedIRManualDigest(input.raw),Disposition:disposition,Failure:[]string{}}
+ InputSHA256:typedIRManualDigest(input.raw),Disposition:disposition,AdditionalMaterialRoots:extraCount,Failure:[]string{}}
+ if material{out.Schema="go2rust-archived-owned-material-startup-observation/v1";out.CandidateScope="explicit material source-checked scalar/error/finite aggregate roots plus actual visible/global/CPU and caller/child; every unselected original effect unresolved"}
  // Opaque function-value registrations are inventoried in the full
  // disposition; not implicitly selected in this visible+CPU candidate.
  // If the source graph actually demands such a body, it refuses.
@@ -79,8 +96,12 @@ func typedIROwnedArchivedObserveCombinedCandidate(p *IRProgram,input *typedIROwn
  }
  if proof,e:=typedIROwnedArchivedCombinedObserverCensusFor(p,d);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.Observers=proof}
  var boolPlan *typedIROwnedStartupBoolIRPlan
- if proof,e:=typedIROwnedStartupBoolIRFor(p,d.IR.bindings,startup);e!=nil{out.Failure=append(out.Failure,e.Error())}else{boolPlan=proof;out.BoolStartup=proof.Receipts}
+ if proof,e:=typedIROwnedStartupBoolIRFor(p,d.IR.bindings,startup);e!=nil{out.Failure=append(out.Failure,e.Error())}else{boolPlan=proof;out.boolPlan=proof;out.BoolStartup=proof.Receipts}
  if boolPlan!=nil{if proof,e:=typedIROwnedArchivedCombinedErrorCalls(p,d,boolPlan);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.Errors=proof}}
+ if material{
+  if out.Errors==nil{out.Failure=append(out.Failure,"missing actual canonical source constructor proof for material root effect census")}else if proof,e:=typedIROwnedArchivedRootEffectsFor(p,d,out.Errors);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.SourceEffects=proof}
+  if proof,e:=typedIROwnedArchivedStockLocalSourceCensusFor(p,d,input.opaqueSnapshotRaw,input.spec.OpaqueSourceSnapshotSHA256);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.OpaqueSource=proof}
+ }
  q:=d.IR.bindings.Graph
  if life,e:=typedIROwnedV11ObserveLifecycleSources(p,m,q);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.Lifecycle=life;for _,row:=range life.Operations{if row.Status!="checked_source_only"{out.Failure=append(out.Failure,row.Detail)}}}
  byteSources,e:=typedIROwnedV11ObserveOwnedByteSources(p,m,q)
@@ -94,7 +115,6 @@ func typedIROwnedArchivedObserveCombinedCandidate(p *IRProgram,input *typedIROwn
  if e!=nil{out.Failure=append(out.Failure,e.Error())}else{
   out.ByteInputSource=byteInput
   if proof,e:=typedIROwnedV11ByteInputIRFor(p,d.IR,byteInput);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.ByteInputIR=proof}
-  if proof,e:=typedIROwnedV11EntryHandleIRFence(p,m,d.IR,byteInput.ForwardedBounds);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.Handles=proof}
  }
  if views,e:=typedIROwnedV11ObserveCombinedSingleViewSources(p,m,q);e!=nil{out.Failure=append(out.Failure,e.Error())}else{
   out.SingleViewSource=views
@@ -103,6 +123,9 @@ func typedIROwnedArchivedObserveCombinedCandidate(p *IRProgram,input *typedIROwn
    if proof,e:=typedIROwnedArchivedSingleViewIRCombinedObservation(d.IR.scratch,d.IR.bindings,row.Proof,d.dispatch);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.SingleViewIR=append(out.SingleViewIR,proof)}
   }
  }
- if len(out.Failure)==0{out.Status="checked_actual_combined_source_ir_candidate_no_execution_or_omission_authority"}
+ if byteInput!=nil&&out.SingleViewSource!=nil&&len(out.SingleViewIR)==len(out.SingleViewSource.Observations)&&len(out.SingleViewIR)!=0{
+  if proof,e:=typedIROwnedV11CombinedHandleIRFence(p,m,d.IR,byteInput.ForwardedBounds,out.SingleViewSource,out.SingleViewIR);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.Handles=proof}
+ }else{out.Failure=append(out.Failure,"actual combined concrete child view proof incomplete for final handle census")}
+ if len(out.Failure)==0{out.Status="checked_actual_combined_source_ir_candidate_no_execution_or_omission_authority";if material{out.Status="checked_actual_material_combined_source_ir_candidate_no_execution_or_omission_authority"}}
  return out,nil
 }
