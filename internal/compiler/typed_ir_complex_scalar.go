@@ -54,10 +54,50 @@ func typedIRContainsComplex(t types.Type,visited map[types.Type]bool)bool{
     return false
 }
 
-// The first complex scalar profile admits the actual selected ordinary
-// source command, checked scalar computations, direct local function calls
-// and tuples of those values. It establishes no storage/boxing/dispatch or
-// cross-thread ownership for a complex-containing aggregate or handle.
+// Only finite ordinary Go storage reaches the complex carrier. The existing
+// memory emitter owns locations, value copies, slice headers and pointer
+// identity; this proof admits no new map/channel/interface/callable ownership.
+// Positive memo is per independent root; an active recursive storage path
+// refuses even if another path is finite.
+func typedIRComplexStorageType(t types.Type, sizes types.Sizes, active, complete map[types.Type]bool) bool {
+    if t==nil{return false}
+    t=types.Unalias(t)
+    if active[t]{return false}
+    if complete[t]{return true}
+    if n,ok:=t.(*types.Named);ok {
+        if n.TypeParams().Len()!=0||n.TypeArgs().Len()!=0{return false}
+    }
+    active[t]=true
+    defer delete(active,t)
+    ok:=false
+    check:=func(x types.Type)bool{return typedIRComplexStorageType(x,sizes,active,complete)}
+    switch x:=t.Underlying().(type){
+    case *types.Basic:
+        switch x.Kind(){
+        case types.Bool,types.String,types.Int,types.Int8,types.Int16,types.Int32,types.Int64,
+            types.Uint,types.Uint8,types.Uint16,types.Uint32,types.Uint64,types.Float32,types.Float64,
+            types.Complex64,types.Complex128:
+            ok=true
+        }
+    case *types.Array:ok=check(x.Elem())
+    case *types.Slice:ok=check(x.Elem())
+    case *types.Pointer:
+        // Do not extend implementation-dependent zero-sized pointer
+        // identity through complex storage. Validate the finite child
+        // first before asking the actual checked Go layout for its size.
+        ok=check(x.Elem())&&sizes!=nil&&sizes.Sizeof(x.Elem())>0
+    case *types.Struct:
+        ok=true
+        for j:=0;j<x.NumFields();j++{if !check(x.Field(j).Type()){ok=false;break}}
+    }
+    if ok{complete[t]=true}
+    return ok
+}
+
+// This profile admits actual selected ordinary scalar computations and
+// finite array/slice/record/pointer storage under the existing Go memory
+// emitter. No boxing, dispatch, map/channel transport or cross-thread
+// ownership follows from the storage proof.
 func prepareTypedIRComplexScalars(p *IRProgram,shared *typedIRSharedPointerPlan)(bool,error){
     if p==nil{return false,fmt.Errorf("missing actual typed complex program")}
     // No ordinary non-complex program pays for the recursive ownership
@@ -74,14 +114,15 @@ func prepareTypedIRComplexScalars(p *IRProgram,shared *typedIRSharedPointerPlan)
         }
         return true
     }
+    storage:=func(t types.Type)bool{return simple(t)||typedIRComplexStorageType(t,p.GoSizes,map[types.Type]bool{},map[types.Type]bool{})}
     tuple:=func(t *types.Tuple)bool{
-        for j:=0;j<t.Len();j++{if !simple(t.At(j).Type()){return false}}
+        for j:=0;j<t.Len();j++{if !storage(t.At(j).Type()){return false}}
         return true
     }
-    bad:=func()error{return fmt.Errorf("typed complex scalars require the checked ordinary scalar-only ownership profile")}
+    bad:=func()error{return fmt.Errorf("typed complex values require the checked ordinary finite-storage ownership profile")}
     for _,t:=range p.Types{
         if !has(t.Go){continue}
-        if simple(t.Go){continue}
+        if storage(t.Go){continue}
         switch x:=types.Unalias(t.Go).Underlying().(type){
         case *types.Tuple:
             if t.Kind!=IRTypeTuple||!tuple(x){return false,bad()}
@@ -110,7 +151,10 @@ func prepareTypedIRComplexScalars(p *IRProgram,shared *typedIRSharedPointerPlan)
         return p.Types[id].Go
     }
     for _,s:=range p.Symbols{
-        if s.Kind==IRSymbolVar&&s.Global&&has(typ(s.Type)){return false,bad()}
+        if s.Kind!=IRSymbolVar||!s.Global||!has(typ(s.Type)){continue}
+        v,ok:=s.Object.(*types.Var)
+        owner:=p.SourcePackage(s.Package)
+        if !ok||s.External||owner==nil||owner.Type==nil||v.Pkg()!=owner.Type||v.Parent()!=owner.Type.Scope()||!types.Identical(v.Type(),typ(s.Type))||!storage(typ(s.Type)){return false,bad()}
     }
     for _,f:=range p.Functions{
         if f==nil||f.ManualAdapter!=0||f.localResource!=nil||f.Receiver!=0||
@@ -122,21 +166,55 @@ func prepareTypedIRComplexScalars(p *IRProgram,shared *typedIRSharedPointerPlan)
             if index==0{continue}
             if v.ID!=IRValueID(index)||!valueOK(v.ID){return false,bad()}
             t:=typ(v.Type)
-            if !has(t)||simple(t){continue}
+            if !has(t)||storage(t){continue}
             if x,ok:=types.Unalias(t).Underlying().(*types.Tuple);!ok||!tuple(x){return false,bad()}
         }
         for _,group:=range [][]IRSymbolID{f.Params,f.Results,f.Locals}{
             for _,id:=range group{
                 if id==0||int(id)>=len(p.Symbols){return false,bad()}
-                if has(typ(p.Symbols[id].Type))&&!simple(typ(p.Symbols[id].Type)){return false,bad()}
+                if has(typ(p.Symbols[id].Type))&&!storage(typ(p.Symbols[id].Type)){return false,bad()}
             }
         }
-        for _,pl:=range f.Places{
-            if has(typ(pl.Type))&&(pl.Kind!=IRPlaceSymbol&&pl.Kind!=IRPlaceBlank){return false,bad()}
-            for _,v:=range []IRValueID{pl.Base,pl.Index}{
-                if v!=0&&(!valueOK(v)||valueHas(v)){return false,bad()}
+        for index,pl:=range f.Places{
+            if index==0{continue}
+            if pl.ID!=IRPlaceID(index)||pl.Type==0||int(pl.Type)>=len(p.Types){return false,bad()}
+            if has(typ(pl.Type)){
+                if !storage(typ(pl.Type)){return false,bad()}
+                switch pl.Kind{case IRPlaceSymbol,IRPlaceBlank,IRPlaceField,IRPlaceIndex,IRPlaceDeref:default:return false,bad()}
             }
-            if pl.Parent!=0&&(int(pl.Parent)>=len(f.Places)||has(typ(f.Places[pl.Parent].Type))){return false,bad()}
+            if pl.Index!=0&&(!valueOK(pl.Index)||valueHas(pl.Index)){return false,bad()}
+            if pl.Base!=0{
+                if !valueOK(pl.Base){return false,bad()}
+                if valueHas(pl.Base){
+                    t:=typ(f.Values[pl.Base].Type)
+                    if simple(t)||!storage(t){return false,bad()}
+                }
+            }
+            if pl.Parent!=0{
+                if int(pl.Parent)>=len(f.Places){return false,bad()}
+                t:=typ(f.Places[pl.Parent].Type)
+                if has(t)&&(simple(t)||!storage(t)){return false,bad()}
+            }
+        }
+        // A noncomplex field may still be part of a complex-bearing
+        // place. Rejoin every exact parent and sampled base before deciding
+        // whether an instruction is covered by the complex op whitelist.
+        placeHas:=func(id IRPlaceID)(bool,bool){
+            used:=false
+            seen:=map[IRPlaceID]bool{}
+            for id!=0{
+                if int(id)>=len(f.Places)||seen[id]{return false,false}
+                seen[id]=true
+                pl:=f.Places[id]
+                if pl.ID!=id||pl.Type==0||int(pl.Type)>=len(p.Types){return false,false}
+                used=used||has(typ(pl.Type))
+                if pl.Base!=0{
+                    if !valueOK(pl.Base){return false,false}
+                    used=used||valueHas(pl.Base)
+                }
+                id=pl.Parent
+            }
+            return used,true
         }
         for _,block:=range f.Blocks{
             if block.Term.UseResultSlots{return false,bad()}
@@ -165,7 +243,9 @@ func prepareTypedIRComplexScalars(p *IRProgram,shared *typedIRSharedPointerPlan)
                 }
                 for _,pl:=range i.Places{
                     if pl==0||int(pl)>=len(f.Places)||f.Places[pl].ID!=pl{return false,bad()}
-                    used=used||has(typ(f.Places[pl].Type))
+                    related,valid:=placeHas(pl)
+                    if !valid{return false,bad()}
+                    used=used||related
                 }
                 if i.Symbol!=0{
                     if int(i.Symbol)>=len(p.Symbols){return false,bad()}
@@ -173,7 +253,8 @@ func prepareTypedIRComplexScalars(p *IRProgram,shared *typedIRSharedPointerPlan)
                 }
                 if !used{continue}
                 switch i.Op{
-                case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRUnary,IRBinary,IRConvert,IRTuple,IRExtract:
+                case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRUnary,IRBinary,IRConvert,IRTuple,IRExtract,
+                    IRAddress,IRSliceView,IRLen,IRCap,IRMake,IRNew,IRComposite,IRCopy,IRClear,IRIsNil:
                 case IRCall:
                     if i.Callee!=0||i.Closure!=0||i.Receiver!=IRReceiverNone||i.Symbol==0||int(i.Symbol)>=len(p.Symbols){return false,bad()}
                     s:=p.Symbols[i.Symbol]
