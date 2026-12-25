@@ -34,10 +34,15 @@ setting before publication. Other old modules may proceed through ordinary
 source/IR checking, but cannot emit until their compatibility effects are
 proved; an explicit refusal is not a working application.
 
-Independent source initializers follow the full checked package import graph:
-choose the lexically first currently-ready import path, including packages
-without an initializer and opaque packages, then project the order to generated
-source owners. Source custody alone grants no opaque startup authority. The
+The pinned executable driver adds a distinct implicit `runtime` linker root,
+not a source import. The selected graph must be exactly the union of the main
+explicit import closure and the canonical stock runtime closure; actual Go-list
+`Deps` rows bind both the linker-inclusive main graph and runtime's own closure.
+The native linker independently orders both root lists by lexically first
+currently-ready package, including silent packages, then runtime executes first
+and the main list skips completed shared tasks. The effective runtime-first
+order and original source projection retain those independent ready queues,
+with exact SDK source pins in a separate runtime-root receipt. Source custody alone grants no opaque startup authority. The
 final prepared ordinary stock provider transaction must own every directly
 imported opaque package by its existing checked startup-substitution proof,
 including blank imports. An unowned import still refuses. A transaction with
@@ -71,9 +76,9 @@ stdout, stderr and exit status; manifests; and rustc dependency records that nam
 all generated counterpart files, including the silent package. Go-valid blank
 stock imports, including an independent opaque import, remain explicit final
 refusals. A separate prepared startup qualification checks an initialized stock-free
-archive before an independent later admitted `math/bits` operation (builtin
-`println` avoids `fmt`'s transitive real `iter` initializer), plus an unowned
-blank `math/bits` import and a real emitted `slices.SortFunc` startup action that retains the
+archive with an actual main-only `math/bits` operation in the implicit runtime
+bootstrap closure (`println` avoids `fmt`'s transitive real `iter` initializer),
+plus an unowned blank `math/bits` import and a real emitted `slices.SortFunc` startup action that retains the
 conservative ordering refusal. The former incomparable source startup becomes a positive
 native-vs-Rust test, and a new external-module diamond with a silent package and
 import-order twin checks the exact lexical-ready order. New historical

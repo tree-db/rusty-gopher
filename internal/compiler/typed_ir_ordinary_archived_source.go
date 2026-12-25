@@ -262,44 +262,27 @@ func typedIRArchivedStartupSchedule(input []typedIRSelectedListPackage) ([]strin
 	if len(rows) == 0 {
 		return nil, fmt.Errorf("missing archived startup graph")
 	}
-	names := typedIRArchivedMapKeys(rows)
-	sort.Strings(names)
-	edges := make(map[string][]string, len(rows))
-	for _, name := range names {
-		direct, err := typedIRArchivedDirect(rows[name], rows)
-		if err != nil {
-			return nil, err
-		}
-		edges[name] = direct
-	}
-	seen := make(map[string]bool, len(rows))
-	order := make([]string, 0, len(rows))
-	for len(order) < len(names) {
-		found := false
-		for _, name := range names {
-			if seen[name] {
-				continue
-			}
-			ready := true
-			for _, dep := range edges[name] {
-				if !seen[dep] {
-					ready = false
-					break
-				}
-			}
-			if !ready {
-				continue
-			}
-			seen[name] = true
-			order = append(order, name)
-			found = true
-			break
-		}
-		if !found {
-			return nil, fmt.Errorf("archived startup package cycle")
+	edges:=make(map[string][]string,len(rows))
+	all:=make(map[string]bool,len(rows))
+	main:=""
+	for name,row:=range rows{
+		direct,err:=typedIRArchivedDirect(row,rows)
+		if err!=nil{return nil,err}
+		edges[name]=direct
+		all[name]=true
+		if row.Name=="main"&&!row.DepOnly{
+			if main!=""{return nil,fmt.Errorf("multiple archived executable startup roots")}
+			main=name
 		}
 	}
-	return order, nil
+	if rows["runtime"].ImportPath!=""{
+		roots,err:=typedIRArchivedRuntimeRootPlan(rows,edges,main)
+		if err!=nil{return nil,err}
+		return roots.EffectiveOrder,nil
+	}
+	// Pure graph tests do not supply actual SDK/linker metadata; real
+	// archived command source custody always requires runtime root proof.
+	return typedIRArchivedLexicalOrder(all,edges)
 }
 
 func (s *typedIROrdinaryArchivedSource) projectedStartupOrder(p *IRProgram) ([]IRPackageID, error) {
@@ -427,7 +410,7 @@ func (s *typedIROrdinaryArchivedSource) verify(p *IRProgram) error {
 	if err != nil {
 		return err
 	}
-	if graph.main != s.graph.main || !slices.Equal(graph.opaque, s.graph.opaque) {
+	if graph.main != s.graph.main || !slices.Equal(graph.opaque, s.graph.opaque)||!reflect.DeepEqual(graph.runtimeRoots,s.graph.runtimeRoots) {
 		return fmt.Errorf("archived ordinary dependency graph changed")
 	}
 	compatibility,err:=prepareTypedIRArchivedCompatibility(s.env,graph)
@@ -505,6 +488,14 @@ func (s *typedIROrdinaryArchivedSource) output(out string) (string, error) {
 func (s *typedIROrdinaryArchivedSource) appendReceipt(p *IRProgram) error {
 	compatibility,err:=s.compatibilityReceipt(p)
 	if err!=nil{return err}
+	if s.graph==nil||s.graph.runtimeRoots==nil{return fmt.Errorf("missing actual archived executable runtime-root receipt")}
+	roots,err:=json.MarshalIndent(struct{
+		Schema string
+		*typedIRArchivedRuntimeRoots
+		SDKSourceSHA256 map[string]string
+	}{typedIRArchivedRuntimeRootSchema,s.graph.runtimeRoots,typedIRArchivedRuntimeRootPins},"","  ")
+	if err!=nil{return err}
+	p.Compiler.files["go2rust-ordinary-archive-runtime-roots.json"]=append(roots,'\n')
 	implicit,err:=s.graph.implicitLanguageRows()
 	if err!=nil{return err}
 	if compatibility!=nil{
