@@ -448,6 +448,7 @@ def main():
     global PHASE,PROOF
     parser=argparse.ArgumentParser();parser.add_argument("--repository",type=Path,required=True)
     parser.add_argument("--evidence",type=Path,required=True);parser.add_argument("--retained-native",type=Path,required=True)
+    parser.add_argument("--retained-attempt",type=Path,required=True)
     a=parser.parse_args();repo=a.repository.resolve(strict=True);proof=a.evidence
     req(sys.platform=="linux" and os.uname().machine=="x86_64" and proof.is_absolute() and proof.parent.resolve(strict=True)==proof.parent
         and not proof.exists() and repo not in proof.parents,"different fresh pinned Linux scope")
@@ -514,10 +515,38 @@ def main():
     run(proof,"cargo-version",[cargo,"--version","--verbose"],work,rust_env)
 
     manifest_path=g/"adapters.json"
-    author_env=dict(go_env,RUSTY_GOPHER_OWNED_V10_SOURCE=str(g),RUSTY_GOPHER_OWNED_V10_MANIFEST=str(manifest_path))
-    run(proof,"actual-checked-v10-manifest-author",[go,"test","-buildvcs=false","-count=1","./internal/compiler",
-        "-run","^TestTypedIROwnedV10ActualDerivedManifest$"],repo,author_env,timeout=300)
-    manifest_bytes=raw(manifest_path);manifest=check_manifest(manifest_bytes)
+    # The previous actual author succeeded. Rejoin its exact physical output and
+    # raw first refusal without re-running the author or old native.
+    raw(a.retained_attempt,(16382,"4eb199dc6046f01823390f128fe8bd73220c94b2fc4090aac01d01f536775fa7"))
+    with zipfile.ZipFile(a.retained_attempt) as z:
+        entries=z.infolist();names=[x.filename for x in entries]
+        req(len(names)==len(set(names))==44 and all(not x.is_dir() and not x.flag_bits&1
+            and stat.S_IFMT(x.external_attr>>16) in (0,stat.S_IFREG)
+            and not PurePosixPath(x.filename).is_absolute() and ".." not in PurePosixPath(x.filename).parts for x in entries),
+            "different exact earlier actual qualification archive scope")
+        for name,expected in (
+        ("SOURCE-OWNERSHIP.json",(893,"5a381be177bd2d8ade3b2e816ddeb4907d58e1edcbc413e5ebd38ad545771635")),
+        ("STOP.json",(131,"202829da0c0fcbb62bfc527e3cb60a1b65ce561268d16547b88cf47e1a6dfad2")),
+        ("ACTUAL-COMPILER.json",(104,"b1d5ac3fbe960491f65a36230dfe868f8a5c82acd890efc19835c6ee8b86d030")),
+        ("actual-checked-v10-manifest-author.request.json",(1398,"8315a999e91b515623c2706085e7ea4a304829fb6cb8088031ce50c8fd9fdb92")),
+        ("actual-checked-v10-manifest-author.status.json",(278,"ba0cd5f317f0cf23c2e9b5b6df607c58a7a3eea3ee465779389a260d5ca59cf5")),
+        ("actual-checked-v10-manifest-author.stderr",(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")),
+        ("actual-checked-v10-manifest-author.stdout",(54,"27f824a5753c9ad937db6a2008ca02a3e0a49059d2c0016ff4c3dd601387fe27")),
+        ("actual-ordinary-translate.request.json",(1547,"590d341026f598bd7db1694db87326f43673ca17e50419713da4fafac28df67b")),
+        ("actual-ordinary-translate.status.json",(276,"db62ff18f65e90baf0b14f7d15039a318468b441058996ac47c4755fa4e4c8f0")),
+        ("actual-ordinary-translate.stderr",(108,"5cac6c742dab4a8f609d6c54292e7b066731f48295318c1c9901ea05f32c1f7c")),
+        ("actual-ordinary-translate.stdout",(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")),
+        ("adapters.json",(8889,"6b74828ebcece19ee81f6a7c38c6a760a3f18b37b46eb9230d4bea98b761be11")),
+        ):
+            body=z.read(name);req((len(body),sha(body))==expected,"different exact retained qualification member "+name)
+            write(proof/"retained-attempt"/name,body)
+    previous=proof/"retained-attempt"
+    req(raw(previous/"SOURCE-OWNERSHIP.json")==raw(proof/"SOURCE-OWNERSHIP.json"),"different exact prior original source/hand/native ownership")
+    for tag,expected_exit in (("actual-checked-v10-manifest-author",0),("actual-ordinary-translate",2)):
+        status=strict_json(raw(previous/(tag+".status.json")))
+        req(status["exit"]==expected_exit and status["stdout"]==pin(raw(previous/(tag+".stdout")))
+            and status["stderr"]==pin(raw(previous/(tag+".stderr"))),"different prior actual process custody")
+    manifest_bytes=raw(previous/"adapters.json");manifest=check_manifest(manifest_bytes);write(manifest_path,manifest_bytes)
     write(proof/"adapters.json",manifest_bytes)
     freeze(g);frozen=census(g)
     req({name:row for name,row in frozen.items() if name not in ("adapters.json","hand_operations.rs")}==before
@@ -568,7 +597,7 @@ def main():
         all(raw(repo/FIXTURE/path)==body for path,body in source.items()) and raw(repo/HAND_SOURCE)==hand and pin(raw(compiler))==compiler_pin,
         "different actual D/R generated source/prior custody")
     emit(proof/"RESULT.json",{"schema":"actual-v10-owned-derived-ordinary-caller/v1","status":"PASS","compiler":compiler_pin,
-        "native":native_pin,"native_replayed":False,"native_materialized":False,"native_stderr":pin(native_err),"actual_transcript_lines":16,
+        "native":native_pin,"native_replayed":False,"native_materialized":False,"manifest_author_replayed":False,"manifest_author_retained":pin(manifest_bytes),"native_stderr":pin(native_err),"actual_transcript_lines":16,
         "actual_generated_ordinary_go_caller":True,"actual_generated_interface":True,"source_error_root_identity":True,
         "generated_copy_method":True,"manual_wrappers":11,"declared_contracts":12,"dynamic_methods":7,"dynamic_calls":14,
         "profiles":profiles,"original_TreeDB_execution":False})

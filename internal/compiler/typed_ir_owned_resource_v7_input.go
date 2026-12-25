@@ -229,7 +229,19 @@ func (in *typedIROwnedV7Input) bindSource(p *IRProgram)error{
 	if err!=nil||sha!=r.TypeSHA256{return fail("exact original nominal TypeSpec pin")}
 	physical,hand,err:=typedIRManualRustBytes(in.root,r.RustFile)
 	if err!=nil||typedIRManualDigest(hand)!=r.RustSHA256{return fail("exact shared user hand asset")}
-	if in.manifest.Schema==typedIROwnedV10Schema{return in.bindDerivedSource(p,pkg,owner,nominal,fid,physical,hand)}
+	if in.manifest.Schema==typedIROwnedV10Schema{
+  // The actual module snapshot is already captured by the loader.
+  // Source-only delegated/view proofs independently call the common
+  // snapshot check before a terminal type is admitted. Bind only the
+  // program identity provisionally; keep all terminal/ABI fields in
+  // a private staged input until every source proof succeeds.
+  if in.modules==nil||in.owner!=nil||in.typeNode!=nil||in.typeFile!=0||len(in.operations)!=0||in.derived!=nil{return fail("actual unbound derived source module snapshot")}
+  in.program=p
+  staged:=*in
+  if err:=staged.bindDerivedSource(p,pkg,owner,nominal,fid,physical,hand);err!=nil{in.program=nil;return err}
+  *in=staged
+  return nil
+ }
  var contracts []*typedIROwnedLifecycleContract
 	ops:=[]*typedIROwnedV7Operation{}
 	by:=map[*types.Func]*typedIROwnedV7Operation{}

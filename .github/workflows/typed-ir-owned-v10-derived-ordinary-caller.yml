@@ -34,10 +34,10 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = "c6bf94f34eb4c049ce0e6e4a1f3c8573332ea323"
-          test "$(git rev-parse HEAD:internal/compiler)" = "1ad3b284ac44713a3ee12b629b8c4ae83661a390"
+          test "$(git rev-parse HEAD:internal/compiler)" = "d5da81516e38ef493277f72ff342d67d47f5d384"
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = "d7fd1d72c5b1a2a6ce826f6c08ae21fc3acf9409"
           printf 'actual_base=%s\nevent_base=%s\nactual_head=%s\ncheckout_tree=%s\n' "$EXPECTED_BASE" "$EVENT_BASE" "$EVENT_HEAD" "$(git rev-parse HEAD^{tree})"
-          expected_paths="$(printf '%s\n' '.github/workflows/typed-ir-owned-v10-derived-ordinary-caller.yml' 'scripts/verify/verify-owned-v10-derived-ordinary-caller.py' | sort)"
+          expected_paths="$(printf '%s\n' '.github/workflows/typed-ir-owned-v10-derived-ordinary-caller.yml' 'scripts/verify/verify-owned-v10-derived-ordinary-caller.py' 'internal/compiler/typed_ir_owned_resource_v7_input.go' | sort)"
           test "$(git diff --name-only HEAD^1 HEAD | sort)" = "$expected_paths"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
           printf '%s  %s\n' \
@@ -51,7 +51,8 @@ jobs:
             '378137f4b0780812167dc20ccd6f0db79b604065f3b61bf88e9299bfb1f9825d' internal/compiler/runtime/go_native_readonly_snapshot.rs \
             '9821f46dcc1683fbf91633cb2716a3d90567f32a6bdf2a1196e439718f8353a6' testdata/typed_ir/neutral_owned_resource/derived_ordinary/hand_operations.rs \
             '8d807a5602f6345af7c9595ccd114ef86bb6187e882b010f23598e3b12a24b9f' go.mod \
-            '68f1a978af22f1273c040c02d00e966c8445dc2250d09dfcc8d42ead2cf52b45' scripts/verify/verify-owned-v10-derived-ordinary-caller.py \
+            'bcdecdedf14bf01df71227957394eed68c7ae4012fbf6e43384bd79d703400a8' scripts/verify/verify-owned-v10-derived-ordinary-caller.py \
+            'c3161b962f8215abd57bef5243fdda57119711b2f1f0fdaf5cdcaa15a9aad113' internal/compiler/typed_ir_owned_resource_v7_input.go \
             | sha256sum --strict --check
       - name: Authenticate exact retained neutral native artifact
         shell: bash
@@ -67,6 +68,15 @@ jobs:
             --output "$out.partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17854581251/zip"
           test "$(wc -c < "$out.partial")" = 1143992
           printf '%s  %s\n' 'a65c2934e884b41c67c00231a881b0377454e8dc33ab7ad432a9a817cd5b4b71' "$out.partial" | sha256sum --strict --check
+          mv "$out.partial" "$out"; chmod 0444 "$out"
+          out="$RUNNER_TEMP/retained-v10-first-attempt.zip"
+          test ! -e "$out"
+          curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 60 --max-filesize 16382 --noproxy '*' \
+            --proto '=https' --proto-redir '=https' --header "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
+            --output "$out.partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17860647541/zip"
+          test "$(wc -c < "$out.partial")" = 16382
+          printf '%s  %s\n' '4eb199dc6046f01823390f128fe8bd73220c94b2fc4090aac01d01f536775fa7' "$out.partial" | sha256sum --strict --check
           mv "$out.partial" "$out"; chmod 0444 "$out"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
@@ -85,7 +95,8 @@ jobs:
           proof="$RUNNER_TEMP/owned-v10-derived-proof"
           python3 scripts/verify/verify-owned-v10-derived-ordinary-caller.py \
             --repository "$GITHUB_WORKSPACE" --evidence "$proof" \
-            --retained-native "$RUNNER_TEMP/retained-neutral-native.zip"
+            --retained-native "$RUNNER_TEMP/retained-neutral-native.zip" \
+            --retained-attempt "$RUNNER_TEMP/retained-v10-first-attempt.zip"
           test -f "$proof/RESULT.json"
           test ! -e "$proof/STOP.json"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
