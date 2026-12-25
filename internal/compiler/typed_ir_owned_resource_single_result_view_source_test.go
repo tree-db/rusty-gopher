@@ -20,7 +20,7 @@ type CursorState struct { parent *Owner }
 func New() *Owner{return &Owner{data:[]byte{1,2}}}
 func (o *Owner) Cursor()(Cursor,error){return &CursorState{parent:o},nil}
 func (c *CursorState) Raw() []byte{return c.parent.data}
-func (c *CursorState) Other() []byte{return c.Raw()}
+func (c *CursorState) Other() []byte{return nil}
 func (c *CursorState) Key() []byte{return c.Raw()}
 func (c *CursorState) KeyCopy(dst []byte) []byte{
  v:=c.Raw()
@@ -82,6 +82,7 @@ func main(){scan(owner.New())}
  line:="println(encode(c.Key()),encode(c.KeyCopy(nil)))"
  for _,tc:=range []struct{name,old,new,want string;library bool}{
   {"other-forward","func (c *CursorState) Key() []byte{return c.Raw()}","func (c *CursorState) Key() []byte{return c.Other()}","forward not exact selected",true},
+  {"unused-internal-view","func (c *CursorState) Other() []byte{return nil}","func (c *CursorState) Other() []byte{return c.Raw()}","internal borrowed view exposed",true},
   {"copy-returns-view","return append(dst[:0],v...)","return v","spread append",true},
   {"copy-no-nil-guard"," if v==nil{return nil}\n","", "copy source shape",true},
   {"copy-wrong-destination-start","return append(dst[:0],v...)","return append(dst[:1],v...)","destination must be dst[:0]",true},

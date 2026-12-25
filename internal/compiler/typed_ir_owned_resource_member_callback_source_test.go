@@ -38,7 +38,7 @@ func main(){_,_=Open(true)}
  {"member-rebound","c.set(r.value)","c=newMember()\n c.set(r.value)","","member local pointer rebound"},
  {"member-slot-address","c.set(r.value)","_= &c\n c.set(r.value)","","member local pointer slot address"},
  {"other-setter-call","","","\nfunc alternate(m *member){m.set(nil)}\n","alternate setter reference"},
- {"setter-extra-effect","m.callback=fn","m.callback=fn;m.other=fn","","one private setter assignment"},
+ {"setter-extra-effect","m.callback=fn","m.callback=fn;m.other=fn","","actual exact private setter source"},
  {"wrong-setter-field","m.callback=fn","m.other=fn","","complete actual setter and direct callback field-use census"},
  {"field-write-elsewhere","","","\nfunc alternate(m *member){m.callback=nil}\n","unproved callback field"},
  {"field-value-escape","return m.callback(i)","f:=m.callback;return f(i)","","unproved callback field"},

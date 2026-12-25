@@ -89,7 +89,8 @@ func TestTypedIROwnedFactorySourceInventoryActualCrossPackage(t *testing.T){
  fakeName:=types.NewTypeName(0,fakePkg,alts[1].Obj().Name(),nil);fakePkg.Scope().Insert(fakeName)
  fake:=types.NewNamed(fakeName,alts[1].Underlying(),nil)
  if _,e:=typedIROwnedFactoryInventoryFor(p,fs[0],fs,[]*types.Named{alts[0],fake});e==nil{t.Fatal("accepted same path/name impostor concrete nominal")}
- if _,e:=typedIROwnedFactoryInventoryFor(p,fs[0],append(fs,rootClass),alts);e==nil{t.Fatal("accepted unreachable selected source")}
+ unused:=types.NewMethodSet(types.NewPointer(alts[0])).Lookup(alts[0].Obj().Pkg(),"Next").Obj().(*types.Func)
+ if _,e:=typedIROwnedFactoryInventoryFor(p,fs[0],append(fs,unused),alts);e==nil{t.Fatal("accepted unreachable selected source")}
  for _,body:=range []string{
   strings.Replace(ownedFactoryNeutralEngine,"root.Class()!=Alternate","root.Class()==Alternate",1),
   strings.Replace(ownedFactoryNeutralEngine,"root.Class()!=Alternate","root.Class()!=Class(3)",1),
