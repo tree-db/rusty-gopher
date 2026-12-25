@@ -46,7 +46,7 @@ func typedIROwnedMemberCallbackSource(p *IRProgram,owner *types.Named,origin *ty
  edge:=fresh.Unresolved[0]
  pkg,file,decl,err:=typedIROwnedLifecycleSource(p,origin);if err!=nil{return nil,err}
  info:=pkg.Info
- parents:=typedIRDiagnosticParents(decl.Body)
+ parents:=typedIRDiagnosticParents(p.Files[file].AST)
  region:=func(fid IRFileID,n ast.Node)(typedIROwnedFreshLocalRegion,error){
   if n==nil{return typedIROwnedFreshLocalRegion{},fmt.Errorf("missing original member callback source region")}
   span:=p.Span(fid,n);sha,err:=typedIRManualMaintenanceRegionSHA(p,fid,n);return typedIROwnedFreshLocalRegion{span,sha},err

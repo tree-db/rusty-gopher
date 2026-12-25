@@ -65,7 +65,7 @@ func typedIROwnedFreshLocalConstructorSource(p *IRProgram,owner *types.Named,ori
   return true
  }
  if !unnamed(decl.Type){return fail("explicit unnamed result slots")}
- info:=pkg.Info;parents:=typedIRDiagnosticParents(decl.Body)
+ info:=pkg.Info;parents:=typedIRDiagnosticParents(p.Files[file].AST)
  region:=func(n ast.Node)(typedIROwnedFreshLocalRegion,error){
   if n==nil{return typedIROwnedFreshLocalRegion{},fmt.Errorf("missing original fresh local source region")}
   span:=p.Span(file,n);sha,err:=typedIRManualMaintenanceRegionSHA(p,file,n)

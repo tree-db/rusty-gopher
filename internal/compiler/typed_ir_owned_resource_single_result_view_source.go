@@ -185,7 +185,7 @@ func typedIROwnedSingleViewSourceFence(p *IRProgram,derive *typedIROwnedLifecycl
     if use.X!=arg||use.Tok!=token.DEFINE||use.Key==nil||use.Value==nil{return reject("readonly view range must copy scalar iteration values")}
     for _,e:=range []ast.Expr{use.Key,use.Value}{
      id,ok:=ast.Unparen(e).(*ast.Ident);if !ok{return reject("actual range local scalar")}
-     if id.Name()=="_"{continue}
+     if id.Name=="_"{continue}
      o,_:=info.Defs[id].(*types.Var);if o==nil{return reject("actual range local definition")}
      if _,ok:=typedIROwnedLifecycleRustScalar(o.Type());!ok{return reject("range exposes non-scalar data")}
     }
