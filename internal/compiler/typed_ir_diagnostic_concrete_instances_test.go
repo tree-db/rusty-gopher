@@ -58,7 +58,7 @@ func main() {
 			switch row.Status{
 			case "direct_failure":
 				f:=row.Failure
-				if f==nil||f.Stage!="lower"||f.Reject.Detail!="go call needs the IR concurrent invocation runtime"||
+				if f==nil||f.Stage!="lower"||f.Reject.Detail!="go invocation requires a direct checked generated function"||
 					f.Span.File==0||int(f.Span.File)>=len(p.Files)||f.Span.Start<0||
 					f.Span.End>len(p.Files[f.Span.File].Source)||f.Span.End<=f.Span.Start||
 					!strings.HasPrefix(string(p.Files[f.Span.File].Source[f.Span.Start:f.Span.End]),"go println("){

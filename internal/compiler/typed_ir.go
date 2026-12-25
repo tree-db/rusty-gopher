@@ -170,6 +170,7 @@ const (
 	IRSelectReady // sole-source-thread readiness of already sampled channel; Index send=1/recv=0
 	IRSelectChoose // choose uniformly among ready checked communication cases
 	IRSelectDeadlock // no ready operation and no default in sole-source-thread select
+	IRGo // actual direct checked generated function with sampled thread-safe arguments
 )
 type IRReceiverMode uint8
 const (

@@ -434,7 +434,7 @@ func(l *irASTLower) stmt(n ast.Stmt,label *types.Label){
         // determines the owner queue used at registration.
         l.invoke(x.Call,0,IRDefer)
     case *ast.GoStmt:
-        l.bad(x,"go call needs the IR concurrent invocation runtime")
+        l.goStmt(x)
     case *ast.SendStmt:
         channel:=l.single(x.Chan)
         t:=l.valueTypes[channel]
