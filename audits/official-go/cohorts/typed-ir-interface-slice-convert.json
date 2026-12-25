@@ -1,0 +1,36 @@
+{
+  "schema": "rusty-gopher-ordinary-plain-run-baseline/v1",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "version": "go1.26.3",
+  "platform": "linux/amd64",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "testdir_sha256": "a51e70082b44e158392dc4d99dfbd73b2abf2eb75caf17c8c99cd5f2035c781b",
+  "purpose": "Independently frozen untouched ordinary official no-import structural commands: pointer-receiver nonempty interface nested in a record, global array-to-slice aliasing and init/cap, broad numeric conversions and composite initialization. No compiler/runtime change; new native once each, no previous native replay.",
+  "cases": [
+    {
+      "id": "ken-intervar",
+      "path": "test/ken/intervar.go",
+      "bytes": 1010,
+      "git": "8a2fca0d4bd069979e7e0b7621bfd61b531d06b2",
+      "sha256": "e3b0cba4f235355e9bdbf8e793000dc45d7359efb0bdcca39ab1ca9dfec0e369",
+      "output": null
+    },
+    {
+      "id": "ken-slicearray",
+      "path": "test/ken/slicearray.go",
+      "bytes": 2815,
+      "git": "a431983d156b1852b2c83193c29d033bd95250eb",
+      "sha256": "20e31eb83d98fe39c366e925612c43af8e2cec88f818dcb9444813ca8046e9c8",
+      "output": null
+    },
+    {
+      "id": "ken-convert",
+      "path": "test/ken/convert.go",
+      "bytes": 15301,
+      "git": "33acbd8cd2184f70bab6a6b2c7d4aeac74520132",
+      "sha256": "bce037e733f2a8b1af1b5d7bf654b06e56750342836234d9c19392d39b129eef",
+      "output": null
+    }
+  ]
+}
