@@ -1,0 +1,134 @@
+name: Frozen further ordinary typed-IR aggregate storage, loops and interfaces Go commands
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-ordinary-aggregate-loop-interface.yml'
+      - 'audits/official-go/cohorts/typed-ir-aggregate-loop-interface.json'
+      - 'scripts/verify/verify-ordinary-plain-run-baseline.py'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-ordinary-aggregate-loop-interface-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  baseline:
+    name: Optional / frozen aggregate storage, loops and interfaces commands
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/ordinary-aggregate-loop-interface' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Build exact locked candidate compiler
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 6b932213f5a36a8949ea03d5e439a93746dafbfc
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 1d86a27b933d61825191eeeaf5b95c0d2c4d2bd9
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          # This is evidence-only: no compiler, runtime or required CI change.
+          printf '%s\n' .github/workflows/typed-ir-ordinary-aggregate-loop-interface.yml audits/official-go/cohorts/typed-ir-aggregate-loop-interface.json > "$RUNNER_TEMP/expected-changes.txt"
+          git diff --name-only "$EXPECTED_BASE" HEAD | LC_ALL=C sort > "$RUNNER_TEMP/actual-changes.txt"
+          cmp "$RUNNER_TEMP/expected-changes.txt" "$RUNNER_TEMP/actual-changes.txt"
+          test "$(git rev-parse "$EXPECTED_BASE:scripts/verify/verify-ordinary-plain-run-baseline.py")" = aac2d14a9429b317d7ec008f8a64387c95683077
+          # Global prior corpus collision fence. The source selection
+          # must be absent from the exact immutable candidate parent,
+          # including old selected/probe and unexecuted holdout rosters.
+          python3 -IB - "$EXPECTED_BASE" <<'PY'
+          import json,re,subprocess,sys
+          from pathlib import Path,PurePosixPath
+          base=sys.argv[1]
+          pins={"audits/go-testdir-run/cohort.json":"0c5645eb01be777f220f13ae316dd6b229a69d36","audits/go-testdir-run/supplement.json":"a8ec2510589cab820f8be8dc19c6ac48a56390c5","audits/go-testdir-run/probe-scalar.json":"3347792d4e64a723115cd6054a662312ee499ba7","audits/go-testdir-run/probe-escape3.json":"f0b7d5d174dd29c031ce8ae23aed5bda622293a5","audits/go-testdir-run/recorded-1a45fcf.json":"32e918636bde9aa302e869261b1322ec94bf55a5","audits/go-testdir-run/required-passes.json":"3f2b9578cbec17f32467616ac11009ccb90c1164","audits/official-go/cohorts/value-semantics.json":"b39fcea0146fa6a5d50d2efbc55dc863c8a0b21a","audits/official-go/cohorts/value-semantics.function-values.json":"0fb4491df345cccacabeb4741186d5cc82982cae","scripts/verify/official-utf/manifest.json":"a98e9d9b480d859908e27fa618be78be35817ec9"}
+          for path,expected in pins.items():
+              p=subprocess.run(["git","rev-parse",base+":"+path],capture_output=True,text=True)
+              assert p.returncode==0 and p.stdout.strip()==expected,(path,p.returncode,p.stdout,p.stderr)
+          selection=json.loads(Path("audits/official-go/cohorts/typed-ir-aggregate-loop-interface.json").read_bytes())
+          assert len(selection["cases"])==3
+          for row in selection["cases"]:
+              path=PurePosixPath(row["path"])
+              assert not path.is_absolute() and path.parts[0]=="test" and ".." not in path.parts
+              assert re.fullmatch(r"[0-9a-f]{64}",row["sha256"]) and re.fullmatch(r"[0-9a-f]{40}",row["git"])
+              for query in (str(path),path.name,row["sha256"],row["git"]):
+                  # Search all tracked parent text, not the new manifest
+                  # in the prospective checkout; a no-match (status1) is
+                  # the only accepted result, never a partial/error scan.
+                  p=subprocess.run(["git","grep","-I","-l","-F","-e",query,base,"--"],capture_output=True,text=True)
+                  assert p.returncode==1 and not p.stdout.strip() and not p.stderr.strip(),(row["id"],query,p.returncode,p.stdout,p.stderr)
+          print("PASS exact prior corpus pins and 12 parent-tree source/hash collision exclusions")
+          PY
+          tmp="$(realpath "$RUNNER_TEMP")"
+          git worktree add --detach "$tmp/plain-locked-source" "$EXPECTED_BASE"
+          (cd "$tmp/plain-locked-source"; go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/plain-compiler" .)
+          test "$(sha256sum "$tmp/plain-compiler" | cut -d' ' -f1)" = 25085b6b7b4fb27bb6b1011d49ee9fc0d17f44a9f5b7781066eb682078c4d40a
+          {
+            printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nevent_base=%s\nactual_base=%s\nhead=%s\n' \
+              "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_BASE" "$EXPECTED_BASE" "$EVENT_HEAD"
+            sha256sum "$tmp/plain-compiler"
+          } > "$tmp/plain-provenance.txt"
+      - name: Exercise all frozen unchanged commands through ordinary typed IR
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          python3 -IB scripts/verify/verify-ordinary-plain-run-baseline.py \
+            --compiler "$tmp/plain-compiler" \
+            --manifest audits/official-go/cohorts/typed-ir-aggregate-loop-interface.json \
+            --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" \
+            --out "$tmp/plain-proof"
+      - name: Retain actual original source, diagnostic and process evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-ordinary-aggregate-loop-interface-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/plain-provenance.txt
+            ${{ runner.temp }}/plain-proof/*.json
+            ${{ runner.temp }}/plain-proof/*.stdout
+            ${{ runner.temp }}/plain-proof/*.stderr
+            ${{ runner.temp }}/plain-proof/*.status
+            ${{ runner.temp }}/plain-proof/LICENSE-Go
+            ${{ runner.temp }}/plain-proof/*/*.json
+            ${{ runner.temp }}/plain-proof/*/*.stdout
+            ${{ runner.temp }}/plain-proof/*/*.stderr
+            ${{ runner.temp }}/plain-proof/*/*.status
+            ${{ runner.temp }}/plain-proof/*/*.out
+            ${{ runner.temp }}/plain-proof/*/*.d
+            ${{ runner.temp }}/plain-proof/*/source/*
+            ${{ runner.temp }}/plain-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/plain-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/plain-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/plain-proof/*/generated/**/LICENSE*
+            ${{ runner.temp }}/plain-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/plain-proof/*/generated/rustfmt.toml
