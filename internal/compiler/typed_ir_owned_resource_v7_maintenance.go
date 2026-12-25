@@ -95,7 +95,8 @@ func (o *typedIROwnedProjectOwnership) projection()(typedIRProjectOwnership,erro
  for i,row:=range p.Files{
   switch row.Role{
   case typedIROwnedWrapperRole:
-   if members[row.Path]!=row.Owner||row.Input!=g.Input||row.InputSHA256!=g.SHA256||row.InputRole!=""||seen[row.Path]{return fail()}
+   expectedOwner,present:=members[row.Path]
+   if !present||expectedOwner==""||expectedOwner!=row.Owner||row.Input!=g.Input||row.InputSHA256!=g.SHA256||row.InputRole!=""||seen[row.Path]{return fail()}
    seen[row.Path]=true
   case typedIROwnedSnapshotRole:
    if snapshot||row.Path!=g.Snapshot||row.Owner!=g.ID||row.Input!=g.Input||row.InputSHA256!=g.SHA256||row.SHA256!=g.SHA256||row.InputRole!=""{return fail()}

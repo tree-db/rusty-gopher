@@ -52,7 +52,7 @@ func TestTypedIROwnedMaintenanceSharedSnapshot(t *testing.T) {
   })
  }
  makePrior:=func(t *testing.T)string{
-  t.Helper();dir:=t.TempDir()
+  t.Helper();dir,err:=filepath.EvalSymlinks(t.TempDir());if err!=nil{t.Fatal(err)}
   for name,body:=range files{
    file:=filepath.Join(dir,filepath.FromSlash(name))
    if err:=os.MkdirAll(filepath.Dir(file),0700);err!=nil{t.Fatal(err)}
@@ -64,6 +64,27 @@ func TestTypedIROwnedMaintenanceSharedSnapshot(t *testing.T) {
  good:=makePrior(t)
  if _,_,err:=typedIROwnedReadPrevious(good);err!=nil{t.Fatal(err)}
  if _,err:=typedIRProjectReadPrevious(good);err==nil{t.Fatal("legacy reader accepted group")}
+ t.Run("coherent-unlisted-wrapper-with-empty-owner",func(t *testing.T){
+  dir:=makePrior(t)
+  var changed typedIROwnedProjectOwnership
+  if err:=json.Unmarshal(raw,&changed);err!=nil{t.Fatal(err)}
+  oldPath:="src/manual_adapter_2.rs";newPath:="src/manual_adapter_3.rs"
+  replaced:=false
+  for j:=range changed.Files{
+   if changed.Files[j].Path==oldPath{
+    // Preserve the physical byte/hash, role and count, while replacing
+    // a listed wrapper with an unlisted path and empty claimed owner.
+    changed.Files[j].Path=newPath;changed.Files[j].Owner="";replaced=true
+   }
+  }
+  if !replaced{t.Fatal("missing actual fixture wrapper")}
+  if err:=os.Rename(filepath.Join(dir,filepath.FromSlash(oldPath)),filepath.Join(dir,filepath.FromSlash(newPath)));err!=nil{t.Fatal(err)}
+  forged,err:=json.MarshalIndent(changed,"","  ");if err!=nil{t.Fatal(err)}
+  if err=os.WriteFile(filepath.Join(dir,typedIRProjectOwnershipPath),append(forged,'\n'),0600);err!=nil{t.Fatal(err)}
+  if _,_,err=typedIROwnedReadPrevious(dir);err==nil||!strings.Contains(err.Error(),"different explicit shared resource ownership"){
+   t.Fatalf("coherent unlisted wrapper accepted or wrong refusal: %v",err)
+  }
+ })
  for _,name:=range []string{"edited","missing","unowned","symlink"}{
   t.Run(name,func(t *testing.T){
    dir:=makePrior(t);file:=filepath.Join(dir,"src","hand_operations.rs")
