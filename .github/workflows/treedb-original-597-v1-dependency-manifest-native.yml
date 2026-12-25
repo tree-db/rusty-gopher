@@ -1,0 +1,124 @@
+name: Retained original TreeDB native durable candidate V1 dependency-manifest oracle
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-original-597-v1-dependency-manifest-native.yml'
+      - 'scripts/verify/capture-treedb-root-record-native-baseline.py'
+      - 'scripts/verify/verify-treedb-root-record-native-transcript.py'
+      - 'testdata/typed_ir/treedb_page_root_record_native/readonly/zz_go2rust_root_record_probe.go'
+      - 'testdata/typed_ir/treedb_page_root_record_native/cmd/page_root_record_probe/main.go'
+      - 'scripts/verify/capture-treedb-original-597-native-writer.py'
+      - 'scripts/verify/restore-treedb-original-writer-selection.py'
+      - 'scripts/verify/prepare-treedb-writer-missing-module-cache.py'
+      - 'scripts/verify/capture-treedb-original-writer-selection.py'
+      - 'scripts/verify/capture-treedb-page-native-baseline.py'
+      - 'scripts/verify/capture-treedb-page-library-selection.py'
+      - 'scripts/verify/restore-treedb-page-retained-preseed.py'
+      - 'scripts/verify/prepare-treedb-page-module-cache.py'
+      - 'scripts/verify/verify-treedb-page-meta-native-transcript.py'
+      - 'internal/compiler/typed_ir_native_linked_init_elf.go'
+      - 'testdata/typed_ir/treedb_page_wire_native/native-init-metadata/main.go'
+      - 'scripts/verify/restore-treedb-root-record-rust-source-custody.py'
+      - 'scripts/verify/capsule-native-candidate-inventory/main.go'
+      - 'scripts/verify/capture-treedb-root-page-native-baseline.py'
+      - 'scripts/verify/verify-treedb-root-page-native-transcript.py'
+      - 'testdata/typed_ir/treedb_page_root_page_native/readonly/zz_go2rust_root_page_probe.go'
+      - 'testdata/typed_ir/treedb_page_root_page_native/cmd/page_root_page_probe/main.go'
+      - 'scripts/verify/restore-treedb-root-page-rust-source-custody.py'
+      - 'scripts/verify/capture-treedb-v1-dependency-manifest-native-baseline.py'
+      - 'scripts/verify/verify-treedb-v1-manifest-native-transcript.py'
+      - 'scripts/verify/verify-treedb-retained-manifest-native-proof.py'
+      - 'testdata/typed_ir/treedb_page_manifest_native/**'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: treedb-original-597-v1-dependency-manifest-native
+  cancel-in-progress: false
+
+jobs:
+  v1-manifest-native:
+    name: Optional / retained actual frozen TreeDB original candidate V1 dependency-manifest oracle
+    if: ${{ github.head_ref == 'generic/treedb-original-597-v1-dependency-manifest-native' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Authenticate exact previous original capture and pure retained-positive source helpers
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' '02c04efd98f28af77364cbf524fe9bb7904830524b5156fe9b6c50c334ed55ce' scripts/verify/capture-treedb-root-record-native-baseline.py \
+            'ed92e2956483c12f120a25ca758a56f63cd7a8237bf76ec96d8dbddd00e4ed81' scripts/verify/verify-treedb-root-record-native-transcript.py \
+            'ced0cf869eab135422de3389361f179b4f6e7b865a6c668c16fb5361ab5322c1' testdata/typed_ir/treedb_page_root_record_native/readonly/zz_go2rust_root_record_probe.go \
+            '3527d69f7551dfdaaeaaf5866260f96fa275320863612b30c0c7b3aba69fdf54' testdata/typed_ir/treedb_page_root_record_native/cmd/page_root_record_probe/main.go \
+            'f167a9734e08740cfd5e085e31e225bd5e74bdc76aaff1b284163d2fa15dc627' scripts/verify/capture-treedb-original-597-native-writer.py \
+            'd12784020f74f3c936cb538b7259c63a537ef361eff963f376fee49a199b7fa8' scripts/verify/restore-treedb-original-writer-selection.py \
+            '4eae2ee300a6934f482bae59556eaecde313648c089ebd23c6d7131eb882652b' scripts/verify/prepare-treedb-writer-missing-module-cache.py \
+            'b2a01183c04a3a612079f1866de79d98bd7e1f69293c779c08677c54f9b8fb93' scripts/verify/capture-treedb-original-writer-selection.py \
+            '9055b1fe33318a1a13c77983fb6ba42a3d21cd2f327b66350f5c8b19f436b42b' scripts/verify/capture-treedb-page-native-baseline.py \
+            'f63b574638246bd2bf1286e52b453bbb435e3d27ceb6a12f0a44fff9afe535f5' scripts/verify/capture-treedb-page-library-selection.py \
+            '4f14e94e4b396f34e5561dc83630078577770990c27020bdad26a196eb2fd8f1' scripts/verify/restore-treedb-page-retained-preseed.py \
+            '60d491608e5b058bf3bf0a696e7e2c750cbabee0a6aa5b5c4fae7d41dc83fdab' scripts/verify/prepare-treedb-page-module-cache.py \
+            'd387b504be2be0556408f84f3c0798106cd05233cb42c301b19f39edc862599a' scripts/verify/verify-treedb-page-meta-native-transcript.py \
+            '681b068a5f0b1be0c7ccaaaf4474370010a2b338e61cd26cd50815373e4e4a59' internal/compiler/typed_ir_native_linked_init_elf.go \
+            'a61b78f2816a5e7e01554df47ab2a85a79f26cb7d8ef12a9652d581e5ecd88a4' testdata/typed_ir/treedb_page_wire_native/native-init-metadata/main.go \
+            '93010f77d64e737dc07c3863e9f2cadb8f351f53efeff50ccb9ca3e8901209b0' scripts/verify/restore-treedb-root-record-rust-source-custody.py \
+            'ac1de487bbd9fda2060e925237d28f48f5d8caab4f8e6ef9c4b754f27c8e06d4' scripts/verify/capsule-native-candidate-inventory/main.go \
+            '7866691d972f8cdb03739faa04a1ac8abbe36a1f140fae8feaa38ba4d9e9dfff' scripts/verify/capture-treedb-root-page-native-baseline.py \
+            'aaa9ab72d4b14f83f11d3383077cc2725914a2bdbb0fbf3f1beba6e37865a738' scripts/verify/verify-treedb-root-page-native-transcript.py \
+            '7c1c334b3b639b5fe10fcb335d4d4600f7b43ed3329e28deaf48182a6df52b5b' testdata/typed_ir/treedb_page_root_page_native/readonly/zz_go2rust_root_page_probe.go \
+            'ac00d3a723d522147ce623975431aef33d9f915709d219c6548c96a3d0cc85f2' testdata/typed_ir/treedb_page_root_page_native/cmd/page_root_page_probe/main.go \
+            '40c19264f61955bf777e6ffe33dce255721177904f790d8feb00aece51083d97' scripts/verify/restore-treedb-root-page-rust-source-custody.py \
+            'c784aa36ed3f35b335fd2b836cc1df11696abbc7f5f6fdf9c52112c6910f0e5f' scripts/verify/capture-treedb-v1-dependency-manifest-native-baseline.py \
+            'bf8f621eb53d3b18413e203347deb22ef8d4aab8a98ff245de9ad4288cc981da' scripts/verify/verify-treedb-v1-manifest-native-transcript.py \
+            '111930b5c51d4e6d83bf5d347c17b10112f5343a8295f6505e9b9c294a11e27f' testdata/typed_ir/treedb_page_manifest_native/readonly/zz_go2rust_manifest_v1_probe.go \
+            '0d99ef6870ffe2674435120e37a89ce07cd6915d94aee0f04fb2f54f7bb0f590' testdata/typed_ir/treedb_page_manifest_native/cmd/page_manifest_probe/main.go \
+            '400635c38914b10e1f1abc90254be6b16cb91d178521f3397dfb5bebd1699358' testdata/typed_ir/treedb_page_manifest_native/proof/actual-891-native-positive-members.json \
+            '50893426d94bcc0d6bfb5c9d8c648f52eadc5e946c717a8e8f1c33959825f7e7' scripts/verify/verify-treedb-retained-manifest-native-proof.py | sha256sum --check --strict
+      - name: Restore only the exact actual successful retained original V1 native oracle artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          out="$tmp/retained-original597-v1-manifest-native-positive.zip"
+          test ! -e "$out" && test ! -e "$out.partial"
+          curl --fail --silent --show-error --proto '=https' --proto-redir '=https' \
+            --noproxy '*' --location --max-redirs 1 --retry 0 --max-time 180 --max-filesize 43549542 \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' \
+            --header 'X-GitHub-Api-Version: 2022-11-28' \
+            --output "$out.partial" 'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17811071781/zip'
+          test "$(wc -c < "$out.partial")" = 43549542
+          printf '%s  %s\n' 'bcee5426c7f7378cdbd734d87335b836498ef26449525c759f7cf484771c3b30' "$out.partial" | sha256sum --check --strict
+          mv -- "$out.partial" "$out"
+      - name: Independently reverify the exact retained actual positive original V1 native source/input/transcript without native or compiler execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          proof="$tmp/treedb-retained-original597-v1-manifest-native-positive-proof"
+          python3 -IB scripts/verify/verify-treedb-retained-manifest-native-proof.py \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" \
+            --prior-proof "$tmp/retained-original597-v1-manifest-native-positive.zip" \
+            --evidence "$proof"
+          test -f "$proof/RESULT.json"
+          test "$(find "$proof" -mindepth 1 -print | wc -l)" = 1
+          test ! -e "$proof/STOP.json"
+      - name: Preserve actual prior original native proof unchanged and pure current retained-positive receipt
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: treedb-original597-v1-dependency-manifest-retained-native-positive-proof
+          retention-days: 14
+          if-no-files-found: warn
+          compression-level: 0
+          path: |
+            ${{ runner.temp }}/retained-original597-v1-manifest-native-positive.zip
+            ${{ runner.temp }}/treedb-retained-original597-v1-manifest-native-positive-proof/RESULT.json
