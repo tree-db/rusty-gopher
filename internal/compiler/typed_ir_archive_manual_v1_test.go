@@ -124,9 +124,12 @@ func TestTypedIRArchivedSourceManualV1(t *testing.T){
     if got:=run("cache-alias",path);got!=2{t.Fatalf("archive-owned Rust asset admitted as local hand: %d",got)}
     if err=os.Remove(hand);err!=nil{t.Fatal(err)}
     path=archiveTestManualWrite(t,app,archiveTestManualSpec(v))
-    if got:=run("unqualified-map",path,"--rust-source-map");got!=2{t.Fatalf("unqualified archive+manual source map admitted: %d",got)}
     if got:=run("manual",path);got!=0{t.Fatalf("actual explicit archive body replacement refused: %d",got)}
-    archiveTestManualReceipt(t,app,filepath.Join(outputs,"manual"),v)
+    plain:=filepath.Join(outputs,"manual")
+    archiveTestManualReceipt(t,app,plain,v)
+    if got:=run("mapped",path,"--rust-source-map");got!=0{t.Fatalf("actual explicit archive body source mapping refused: %d",got)}
+    mapped:=filepath.Join(outputs,"mapped")
+    archiveTestManualSourceMap(t,app,plain,mapped,v)
     if data,err:=os.ReadFile(filepath.Join(cache,"example.test/base@v1.0.0","same.go"));err!=nil||!bytes.Equal(data,[]byte(v.base)){
         t.Fatalf("original archived Go source was edited: %v",err)
     }

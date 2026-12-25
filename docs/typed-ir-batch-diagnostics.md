@@ -53,13 +53,19 @@ selected module/Go.sum identity and original local source pins; it is
 not a successful executable or a provider grant. Both the report and
 generated output must be physically outside the actual module cache.
 Manual adapter candidates are deliberately not granted under the archive
-profile. The output is an inventory of original source failures, not
-authorization to edit cache files. Archive source-map compatibility is also available for that plain ordinary
-archive profile using `--rust-source-map`: the map is finalized after the
+profile. Existing explicitly selected v1 hand bodies can be marked
+`manual_selected`, without suggesting an automatic new replacement.
+The output is an inventory of original source failures, not authorization
+to edit cache files. Archive source-map compatibility is available for a
+plain ordinary or fresh explicit v1 hand archive command using
+`--rust-source-map`: the ordinary emitted v1 map is finalized after the
 actual archive source receipt and covers the complete unchanged generated
-crate. It can be passed to `diagnose-rust` with its exact caller-pinned map
-SHA to attribute actual Rust errors to archived source function IDs. This
-emitted mapping does not authorize handwritten archive replacements.
+crate, including the authored local Rust asset and generated ABI bridges
+when present. It can be passed to `diagnose-rust` with its exact
+caller-pinned map SHA to attribute actual Rust errors to archived source
+function IDs and separate handwritten/bridge ownership. The combined
+archive maintenance profile remains unqualified; emitted mapping grants
+no new adapter or provider eligibility.
 
 The original normal failure remains visible even when no independent
 body accounts for it (e.g. a package/global/initializer/provider error).

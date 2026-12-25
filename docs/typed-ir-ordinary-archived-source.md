@@ -67,9 +67,14 @@ receipt and explicit manual adapter receipt are both preserved. The user's
 Rust implementation still needs semantic qualification, not merely an ABI
 match. Archive batch diagnostics can identify explicitly selected hand bodies
 and other failed declarations, but do not recommend new archive adapter
-contracts. Combined archive maintenance/candidate promotion, emitted source-map
-ownership, expanded manual schemas and opaque provider effects are separate
-unqualified contracts here.
+contracts. A fresh archive command with an explicit v1 hand body may also
+request `--rust-source-map`: the ordinary emitted v1 map owns the original
+archive counterpart, the generated ABI bridges, the exact copied local hand
+source and both original archive and manual receipts. `diagnose-rust` can
+check this crate using the independently retained map digest and attribute
+a Cargo type error to the exact archived declaration and handwritten source.
+Combined archive maintenance/candidate promotion, expanded manual schemas
+and opaque provider effects remain separate unqualified contracts here.
 
 For the dedicated native-vs-Rust witness, use
 `RG_ORDINARY_ARCHIVE_MANUAL_ONLY=1` with the replay command below and select
