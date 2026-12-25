@@ -15,7 +15,7 @@ const archiveMaintenanceIdentity="go.func/v1:example.test/base#Scale"
 func archiveTestMaintenanceVariation()archiveTestVariation{
     v:=archiveTestManualVariation()
     // Candidate promotion needs an original body the compiler can now
-    // generate. The separate archived anonymous goroutine remains the
+    // generate. The separate archived builtin goroutine remains the
     // intentionally unsupported hand-bound donor witness.
     v.base=strings.Replace(v.base,archiveTestManualUnsupportedScale,
         "func Scale(v int) int { return v*2 }",1)
