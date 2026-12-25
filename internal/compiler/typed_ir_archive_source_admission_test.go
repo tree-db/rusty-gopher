@@ -1,11 +1,13 @@
 package compiler
 
 import (
+    "bytes"
     "encoding/json"
     "fmt"
     "os"
     "path/filepath"
     "runtime"
+    "reflect"
     "strings"
     "testing"
 )
@@ -48,8 +50,6 @@ func TestTypedIRArchivedDonorCanonicalManifest(t *testing.T){
         {"unterminated","\nretract (\nv0.2.0\n","refused syntax"},
         {"extra-token","\nretract v0.2.0 blah\n","refused syntax"},
         {"unknown","\nunknown x\n","refused syntax"},
-        {"replace","\nreplace example.test/unused => example.test/other v0.1.0\n","Replace"},
-        {"exclude","\nexclude example.test/unused v0.1.0\n","Exclude"},
         {"toolchain","\ntoolchain go1.26.3\n","Toolchain"},
         {"godebug","\ngodebug panicnil=1\n","GoDebug"},
         {"tool","\ntool example.test/tool\n","Tool"},
@@ -60,6 +60,12 @@ func TestTypedIRArchivedDonorCanonicalManifest(t *testing.T){
             if got!=nil||err==nil||!strings.Contains(err.Error(),row.detail){t.Fatalf("unexpected canonical donor parser result: %+v %v",got,err)}
         })
     }
+    inert:=[]byte(prefix+"\nreplace example.test/unused => ./never-read\n\nexclude example.test/middle v1.0.0\n")
+    ignored,err:=parser.parse(inert,want)
+    if err!=nil||ignored==nil||ignored.SHA256!=externalSHA(inert)||ignored.IgnoredReplaceCount!=1||ignored.IgnoredExcludeCount!=1{
+        t.Fatalf("different exact ignored donor metadata: %+v %v",ignored,err)
+    }
+    if typedIRArchivedModuleLanguage(inert,want){t.Fatal("ignored donor metadata widened main module admission")}
     if got,err:=parser.parse(raw,typedIRArchivedModulePin{Path:"example.test/other",Language:"1.26.3"});got!=nil||err==nil{t.Fatal("different actual selected donor identity accepted")}
     if got,err:=parser.parse(raw,typedIRArchivedModulePin{Path:"example.test/base",Language:"1.25"});got!=nil||err==nil{t.Fatal("different actual selected donor language accepted")}
     // A dependency without a go directive retains that actual declaration
@@ -85,12 +91,19 @@ func archiveTestAdmissionCases(t *testing.T)[]archiveTestStartupCase{
     }{
         if externalSHA([]byte(row.raw))!=row.sha{t.Fatal("independent batch donor source/metadata pin differs")}
     }
+    const inertBase="\nexclude example.test/middle v1.0.0\n"
+    const inertMiddle="\nreplace example.test/base => ./never-read\n"
+    if externalSHA([]byte(inertBase))!="1cd81ac51fedca439084084c591c9e96970d86d584a2ca711a20045d782622f0"||
+        externalSHA([]byte(inertMiddle))!="d542bd93402657761eb228c39640c6b20d27dd241e2ecc76b2d3367d81643177"{
+        t.Fatal("independent ignored metadata inputs differ")
+    }
     main:=strings.Replace(archiveTestMain,"import \"example.test/middle\"","import (\"example.test/middle\"; _ \"example.test/zeta\")",1)
     return []archiveTestStartupCase{
         {"canonical-donor-retract",archiveTestVariation{base:archiveTestBase,main:archiveTestMain,baseManifestExtra:archiveTestDonorRetractExtra},""},
+        {"canonical-donor-inert",archiveTestVariation{base:archiveTestBase,main:archiveTestMain,baseManifestExtra:inertBase,middleManifestExtra:inertMiddle},""},
         {"archive-admission-batch",archiveTestVariation{base:archiveTestBase,main:main,baseManifestExtra:baseExtra,middleManifestExtra:middleExtra,
             mainManifestExtra:"\nrequire example.test/zeta v1.0.0\n",extraModules:[]archiveTestModule{foreign}},
-            "archived dependency Go language or module file mismatch: example.test/base: unsupported donor module directive: Exclude"},
+            "invalid selected archived package metadata: example.test/zeta"},
     }
 }
 func archiveTestAdmissionReport(t *testing.T,raw []byte,normal Reject){
@@ -104,8 +117,8 @@ func archiveTestAdmissionReport(t *testing.T,raw []byte,normal Reject){
         t.Fatalf("different actual failed source admission batch: %+v",report)
     }
     for i,want:=range []struct{path,status,failure string}{
-        {"example.test/base","refused","unsupported donor module directive: Exclude"},
-        {"example.test/middle","refused","unsupported donor module directive: Replace"},
+        {"example.test/base","manifest_authenticated",""},
+        {"example.test/middle","manifest_authenticated",""},
         {"example.test/zeta","manifest_authenticated",""},
     }{
         row:=a.Modules[i]
@@ -113,11 +126,14 @@ func archiveTestAdmissionReport(t *testing.T,raw []byte,normal Reject){
             !strings.Contains(row.Failure,want.failure)||row.ArchiveH1==""||row.GoModSHA256==""||
             (row.Manifest!=nil)!=(want.status=="manifest_authenticated"){t.Fatalf("different module admission row: %+v",row)}
         if pin:=a.Input.Modules[i];pin.Path!=row.Path||pin.Sum!=row.ArchiveH1{t.Fatal("module admission not bound to actual selected H1")}
+        if row.Manifest==nil||row.Manifest.IgnoredExcludeCount!=([]int{1,0,0})[i]||row.Manifest.IgnoredReplaceCount!=([]int{0,1,0})[i]{
+            t.Fatalf("ignored fixed donor metadata counts differ: %+v",row)
+        }
     }
     for i,want:=range []struct{owner,status,detail string}{
-        {"example.test/base","blocked_by_module","Exclude"},
+        {"example.test/base","source_preflight_checked",""},
         {"example.test/command","source_preflight_checked",""},
-        {"example.test/middle","blocked_by_module","Replace"},
+        {"example.test/middle","source_preflight_checked",""},
         {"example.test/zeta","refused","invalid selected archived package metadata"},
     }{
         row:=a.Packages[i]
@@ -129,3 +145,89 @@ func archiveTestAdmissionReport(t *testing.T,raw []byte,normal Reject){
         }else if len(row.Foreign)!=0{t.Fatalf("unexpected foreign metadata: %+v",row)}
     }
 }
+
+type archiveTestInertRetainedPin struct{bytes int;sha string}
+var archiveTestInertRetainedPins=map[string]archiveTestInertRetainedPin{
+    "archive-admission-batch-donor-0.mod":{72,"ae0e8188f1364196e6d0bdc418d0239db3801d5f2c06f84433b2d4aeda96c084"},
+    "archive-admission-batch-donor-1.mod":{136,"2a004ccf2baa2826f90e4fc1c6410a1b30c715e18467653ffa7e451d012d172c"},
+    "archive-admission-batch-donor-2.mod":{36,"d5f5994b3eff5ee3593b2b57a453f76343aedf53de178fccb52f98bd3be57f70"},
+    "archive-admission-batch-go-build.status":{2,"9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"},
+    "archive-admission-batch-go-build.stderr":{0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+    "archive-admission-batch-go-build.stdout":{0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+    "archive-admission-batch-go.status":{2,"9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"},
+    "archive-admission-batch-go.stderr":{0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+    "archive-admission-batch-go.stdout":{92,"b506358edf6c9bad36299d468e76b5f14129132c3d00073389e5646011096942"},
+    "archive-admission-batch-selected-graph.status":{2,"9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"},
+    "archive-admission-batch-selected-graph.stderr":{0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+    "archive-admission-batch-selected-graph.stdout":{124728,"7e1c08f86ef6fa6d85624830307d07d3190ff0352773c1abce105164c9e35fbe"},
+    "archive-admission-batch-source-admission.json":{6354,"6c813055e9ad58abc391bd32bbda5bfa65921dcbe00931972dbde17b9fd4a9e5"},
+    "archive-admission-batch-zeta-0.bin":{47,"8342700c9de22c42cf88129ddfe17bb3d7dded617b18076ed47abd901bdfaa98"},
+    "archive-admission-batch-zeta-1.bin":{59,"09adab8ba01eda51bd7f78202fd1d691c4f93c31586c34cc69520c58cc43d93b"},
+    "identity.txt":{251,"3c56d4336c3e479dd2327e844bc2f65e34ce563caa1e214d5299844c7d8db6c1"},
+}
+func archiveTestInertRetained(t *testing.T,dir string)map[string][]byte{
+    t.Helper()
+    actual,err:=filepath.EvalSymlinks(dir)
+    if err!=nil||actual!=dir||!filepath.IsAbs(dir){t.Fatal("different canonical retained native evidence directory")}
+    entries,err:=os.ReadDir(dir)
+    if err!=nil||len(entries)!=len(archiveTestInertRetainedPins){t.Fatal("different exact retained evidence roster")}
+    result:=map[string][]byte{}
+    for _,e:=range entries{
+        pin,ok:=archiveTestInertRetainedPins[e.Name()]
+        if !ok||!e.Type().IsRegular(){t.Fatal("unowned prior native evidence")}
+        raw,err:=os.ReadFile(filepath.Join(dir,e.Name()))
+        if err!=nil||len(raw)!=pin.bytes||externalSHA(raw)!=pin.sha{t.Fatal("different exact retained native evidence bytes")}
+        result[e.Name()]=raw
+    }
+    return result
+}
+func archiveTestInertJoinRetained(t *testing.T,prior map[string][]byte,app,cache string,currentSelected []byte){
+    t.Helper()
+    const name="archive-admission-batch"
+    var report typedIRDiagnosticReport
+    if json.Unmarshal(prior[name+"-source-admission.json"],&report)!=nil||report.ArchiveAdmission==nil||
+        report.ArchiveAdmission.TypecheckStarted||len(report.ArchiveAdmission.Modules)!=3||len(report.ArchiveAdmission.Packages)!=4{
+        t.Fatal("different exact retained prior source admission evidence")
+    }
+    local,err:=os.ReadFile(filepath.Join(app,"same.go"))
+    if err!=nil||externalSHA(local)!=report.ArchiveAdmission.Input.LocalSourceSHA["same.go"]{
+        t.Fatal("different actual local source from retained original")
+    }
+    for leaf,want:=range map[string]string{"go.mod":report.ArchiveAdmission.Input.GoModSHA,"go.sum":report.ArchiveAdmission.Input.GoSumSHA}{
+        raw,err:=os.ReadFile(filepath.Join(app,leaf))
+        if err!=nil||externalSHA(raw)!=want{t.Fatal("different retained original command module metadata")}
+    }
+    old,err:=archiveTestNormalizedSelected(prior[name+"-selected-graph.stdout"])
+    now,err2:=archiveTestNormalizedSelected(currentSelected)
+    if err!=nil||err2!=nil||!reflect.DeepEqual(old,now){t.Fatalf("different actual selected retained native metadata: %v %v",err,err2)}
+    for i,module:=range []string{"example.test/base","example.test/middle","example.test/zeta"}{
+        data,err:=os.ReadFile(filepath.Join(cache,"cache/download",filepath.FromSlash(module),"@v","v1.0.0.mod"))
+        if err!=nil||!bytes.Equal(data,prior[fmt.Sprintf("%s-donor-%d.mod",name,i)]){
+            t.Fatal("different actual original selected donor metadata from retained native")
+        }
+    }
+    for i,member:=range []string{"zeta.go","probe_amd64.s"}{
+        data,err:=os.ReadFile(filepath.Join(cache,"example.test/zeta@v1.0.0",member))
+        if err!=nil||!bytes.Equal(data,prior[fmt.Sprintf("%s-zeta-%d.bin",name,i)]){
+            t.Fatal("different actual original foreign source from retained native")
+        }
+    }
+}
+
+// The prior test independently selected original versioned sources.
+// Compare every decoded selected field, including original module sums
+// and linker-inclusive Deps. Only the test-owned temp cache/entry paths
+// and opaque compiler export path may differ across the two runs.
+func archiveTestNormalizedSelected(raw []byte)(map[string]typedIRSelectedListPackage,error){
+	rows,err:=typedIRArchiveSelectedRows(raw)
+	if err!=nil{return nil,err}
+	out:=map[string]typedIRSelectedListPackage{}
+	for _,row:=range rows{
+		if row.ImportPath==""||out[row.ImportPath].ImportPath!=""{return nil,fmt.Errorf("different selected original row identity")}
+		row.Dir,row.Export="",""
+		if row.Module!=nil{row.Module.Dir=""}
+		out[row.ImportPath]=row
+	}
+	return out,nil
+}
+

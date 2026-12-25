@@ -9,8 +9,6 @@ import (
 	"bytes"
 	"fmt"
 	"go/ast"
-	"go/build"
-	"go/build/constraint"
 	"go/importer"
 	"go/parser"
 	"go/token"
@@ -172,100 +170,40 @@ func typedIRArchivedForeign(row GoPackage) bool {
 		len(row.SwigFiles)+len(row.SwigCXXFiles)+len(row.SysoFiles)+len(row.EmbedFiles)+len(row.EmbedPatterns)+len(row.IgnoredOtherFiles) != 0
 }
 
-func typedIRArchivedPackageFiles(cache string, row typedIRSelectedListPackage, p typedIRArchivedModulePin, archive *typedIRArchivedModuleSnapshot) (map[string][]byte, error) {
+// Shared physical archive package identity. This proves only selected
+// location and module identity; the ordinary emitter preflight retains
+// its separate strict metadata/build/source rules below.
+func typedIRArchivedPackageLocation(cache string,row typedIRSelectedListPackage,p typedIRArchivedModulePin,archive *typedIRArchivedModuleSnapshot)(string,string,string,error){
 	pkg := row.GoPackage
 	m := pkg.Module
 	if archive==nil||m == nil || pkg.Standard || !pkg.DepOnly || pkg.Name == "main" || m.Main || m.Replace != nil || m.Path != p.Path || m.Version != p.Version ||
-		m.Sum != p.Sum || m.GoModSum != p.GoModSum || m.GoVersion != p.Language || len(row.ImportMap) != 0 || typedIRArchivedForeign(pkg) {
-		return nil, fmt.Errorf("invalid selected archived package metadata: %s", pkg.ImportPath)
+		m.Sum != p.Sum || m.GoModSum != p.GoModSum || m.GoVersion != p.Language || len(row.ImportMap) != 0 {
+		return "","","",fmt.Errorf("invalid selected archived package metadata: %s", pkg.ImportPath)
 	}
 	sub, root := p.Path+"@"+p.Version, p.Path+"@"+p.Version
 	prefix := ""
 	if pkg.ImportPath != p.Path {
 		suffix := strings.TrimPrefix(pkg.ImportPath, p.Path+"/")
 		if suffix == pkg.ImportPath || !typedIRSelectedSourceRelative(suffix) {
-			return nil, fmt.Errorf("archived source package outside module")
+			return "","","",fmt.Errorf("archived source package outside module")
 		}
 		sub += "/" + suffix
 		prefix = suffix + "/"
 	}
 	dir := filepath.Join(cache, filepath.FromSlash(sub))
 	if pkg.Dir != dir || m.Dir != filepath.Join(cache, filepath.FromSlash(root)) {
-		return nil, fmt.Errorf("different actual archived package directory")
+		return "","","",fmt.Errorf("different actual archived package directory")
 	}
-	var selected, ignored []string
-	files := map[string][]byte{}
-	ctx := build.Context{GOOS: "linux", GOARCH: "amd64", Compiler: "gc", CgoEnabled: false}
-	ctx.OpenFile = func(n string) (io.ReadCloser, error) {
-		if filepath.Dir(n) != "/sealed" {
-			return nil, fmt.Errorf("noncanonical archive build-source lookup")
-		}
-		member,ok:=archive.members[prefix+filepath.Base(n)]
-		if !ok||!member.captured{return nil,fmt.Errorf("unbound archive build-source lookup")}
-		return io.NopCloser(bytes.NewReader(member.source)),nil
-	}
-	for key, member := range archive.members {
-		name, ok := strings.CutPrefix(key, prefix)
-		if !ok || path.Base(name) != name {
-			continue
-		}
-		if !strings.HasSuffix(name, ".go") {
-			// The actual selected package metadata above rejects foreign,
-			// embed and ignored native inputs. Only the exact selected and
-			// compiled Go files below are source counterparts. Every other
-			// regular member remains in the original authenticated module
-			// archive and the full extracted subtree comparison below; its
-			// basename or extension does not grant any build authority.
-			continue
-		}
-		if strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		if !member.captured{return nil,fmt.Errorf("missing authenticated selected Go source member")}
-		raw:=member.source
-		match, e := ctx.MatchFile("/sealed", name)
-		if e != nil {
-			return nil, e
-		}
-		f, e := parser.ParseFile(token.NewFileSet(), name, raw, parser.PackageClauseOnly|parser.ParseComments)
-		if e != nil {
-			return nil, e
-		}
-		count := 0
-		for _, group := range f.Comments {
-			for _, c := range group.List {
-				if constraint.IsGoBuild(c.Text) {
-					x, err := constraint.Parse(c.Text)
-					tag, simple := x.(*constraint.TagExpr)
-					if err != nil || !simple || tag.Tag != "generate" {
-						return nil, fmt.Errorf("unproved archive build constraint")
-					}
-					count++
-				} else if constraint.IsPlusBuild(c.Text) {
-					return nil, fmt.Errorf("alternate archive build constraint")
-				}
-			}
-		}
-		if !match {
-			if count != 1 || f.Name.Name != "main" {
-				return nil, fmt.Errorf("unproved inactive archived source: %s", name)
-			}
-			ignored = append(ignored, name)
-			continue
-		}
-		if count != 0 || f.Name.Name != pkg.Name {
-			return nil, fmt.Errorf("unproved archived production package name or variant")
-		}
-		selected = append(selected, name)
-		files[name] = raw
-	}
-	sort.Strings(selected)
-	sort.Strings(ignored)
-	compiled, e := typedIRStockInventoryNames(dir, row.CompiledGoFiles, true)
-	if e != nil || len(selected) == 0 || !slices.Equal(selected, row.GoFiles) || !slices.Equal(selected, compiled) ||
-		!slices.Equal(ignored, row.IgnoredGoFiles) {
-		return nil, fmt.Errorf("archived selected and compiled source order differs: %s", pkg.ImportPath)
-	}
+	return dir,sub,prefix,nil
+}
+
+func typedIRArchivedPackageFiles(cache string, row typedIRSelectedListPackage, p typedIRArchivedModulePin, archive *typedIRArchivedModuleSnapshot) (map[string][]byte, error) {
+	pkg:=row.GoPackage
+	if typedIRArchivedForeign(pkg){return nil,fmt.Errorf("invalid selected archived package metadata: %s",pkg.ImportPath)}
+	dir,sub,prefix,locationErr:=typedIRArchivedPackageLocation(cache,row,p,archive)
+	if locationErr!=nil{return nil,locationErr}
+	files,e:=typedIRArchiveSelectedGoInventory(dir,row,archive,prefix)
+	if e!=nil{return nil,e}
 	// Preserve the complete actual selected package subtree proof,
 	// including every inert member, without retaining non-source bodies.
 	// The exact original ZIP Go bytes remain the parser input.
@@ -447,18 +385,10 @@ func checkTypedIRArchivedSourceGraph(root string, profile typedIRGoEnvironment, 
 			if err != nil {
 				return err
 			}
-			for _, group := range f.Comments {
-				for _, comment := range group.List {
-
-					// The identical local source bytes retain go:generate
-					// notes. The checker never runs them, and there is no
-					// source-generation or runtime authority on this path.
-					if archived == nil && strings.HasPrefix(comment.Text, "//go:generate ") {
-						continue
-					}
-					if strings.HasPrefix(comment.Text, "//go:") || strings.HasPrefix(comment.Text, "//line ") || strings.HasPrefix(comment.Text, "/*line ") {
-						return fmt.Errorf("unproved selected source directive: %s", logical)
-					}
+			if f.Name.Name!=row.Name{return fmt.Errorf("different actual selected source package name: %s",logical)}
+			for _,group:=range f.Comments{
+				for _,comment:=range group.List{
+					if err:=typedIRArchiveSourceComment(comment.Text);err!=nil{return fmt.Errorf("%s: %s",err.Error(),logical)}
 				}
 			}
 			for _, im := range f.Imports {
@@ -483,7 +413,10 @@ func checkTypedIRArchivedSourceGraph(root string, profile typedIRGoEnvironment, 
 		}
 	}
 	if admission!=nil{admission.Complete=true}
-	if first!=nil{return nil,first}
+	if first!=nil{
+		if admission!=nil{admission.DiagnosticCheckedSource=typedIRArchiveDiagnosticCheckSource(root,profile,rows,source,planned,direct,pin,result.capturedModules,failedModules,main)}
+		return nil,first
+	}
 	if len(localFiles) != len(pin.LocalSourceSHA) {
 		return nil, fmt.Errorf("local archived graph source manifest not exact")
 	}

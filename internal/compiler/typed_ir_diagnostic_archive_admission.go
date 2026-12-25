@@ -23,6 +23,9 @@ type typedIRArchiveAdmissionPackage struct{
     Failure string `json:"failure,omitempty"`
     GoFiles []string `json:"go_files"`
     CompiledGoFiles []string `json:"compiled_go_files"`
+    IgnoredGoFiles []string `json:"ignored_go_files"`
+    TestGoFiles []string `json:"test_go_files"`
+    XTestGoFiles []string `json:"xtest_go_files"`
     Foreign map[string][]string `json:"selected_foreign_metadata,omitempty"`
 }
 type typedIRArchiveAdmissionReport struct{
@@ -33,6 +36,7 @@ type typedIRArchiveAdmissionReport struct{
     NormalFailure string `json:"normal_failure"`
     Complete bool `json:"source_preflight_complete"`
     TypecheckStarted bool `json:"typecheck_started"`
+    DiagnosticCheckedSource *typedIRArchiveDiagnosticCheckedSource `json:"diagnostic_checked_source,omitempty"`
 }
 func(a *typedIRArchiveAdmissionReport) start(pin typedIRArchivedGraphPin){
     if a==nil{return}
@@ -65,7 +69,9 @@ func(a *typedIRArchiveAdmissionReport) pkg(row typedIRSelectedListPackage,status
         if len(value.names)!=0{foreign[value.key]=append([]string(nil),value.names...)}
     }
     item:=typedIRArchiveAdmissionPackage{Package:p.ImportPath,Module:p.Module.Path,Status:status,
-        GoFiles:append([]string{},p.GoFiles...),CompiledGoFiles:append([]string{},row.CompiledGoFiles...),Foreign:foreign}
+        GoFiles:append([]string{},p.GoFiles...),CompiledGoFiles:append([]string{},row.CompiledGoFiles...),
+        IgnoredGoFiles:append([]string{},p.IgnoredGoFiles...),TestGoFiles:append([]string{},p.TestGoFiles...),
+        XTestGoFiles:append([]string{},p.XTestGoFiles...),Foreign:foreign}
     if err!=nil{item.Failure=err.Error()}
     a.Packages=append(a.Packages,item)
 }

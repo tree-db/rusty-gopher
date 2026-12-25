@@ -136,6 +136,9 @@ func typedIRGoWorkerGraph(p *IRProgram,root *IRFunction,valueReceiver,closureRoo
                 case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRUnary,IRBinary,IRConvert,IRTuple,IRExtract,
                     IRAddress,IRSliceView,IRAppend,IRCopy,IRLen,IRCap,IRMake,IRNew,
                     IRRangeInit,IRRangeNext,IRComposite,IRMapLookup,IRDelete,IRClear,IRIsNil,IRChanSend,IRChanRecv:
+                    // Local ordinary operations retain their existing proof.
+                case IRSelectCommit:
+                    if err:=verifyTypedIRSelectCommit(p,fn,i);err!=nil{return err}
                     // Ordinary local checked memory operations; an actual
                     // spawned call independently authenticates every moved value.
                 case IRCall:

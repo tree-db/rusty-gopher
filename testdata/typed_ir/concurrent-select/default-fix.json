@@ -1,0 +1,57 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 969,
+    "run": 51789837209,
+    "artifact": 17849434358,
+    "artifact_sha256": "744297325ca07c70062793c00ae360ecc55780cd253842b3366eaf1f0556bd12",
+    "receipt_path": "testdata/typed_ir/go-closure-capture/retained-969.json",
+    "receipt_sha256": "8e786adb5cc33f5e05a3b2d23e709f064f9cfd905845c67d63069d507ff25d82"
+  },
+  "cases": [
+    {
+      "id": "atomic-concurrent-select-registrations",
+      "neutral_source": "package main\nfunc ident(c chan int,n int)chan int{println(n);return c}\nfunc sample(n int)int{println(n);return n}\nfunc idx(events chan int)int{events<-9;return 0}\nfunc main(){\n    a,b:=make(chan int),make(chan int)\n    ack:=make(chan int)\n    go func(){select{case v:=<-a:ack<-v;case v:=<-b:ack<-v}}()\n    select{case b<-31:}\n    println(<-ack)\n    go func(){a<-41}()\n    select{case v:=<-a:println(v)}\n    q:=make(chan int)\n    done:=make(chan int)\n    go func(){select{case q<-7:case <-q:};done<-1}()\n    println(<-q)\n    println(<-done)\n    z:=make(chan int)\n    select{case z<-5:panic(\"self-send\");case <-z:panic(\"self-recv\");default:println(51)}\n    buf:=make(chan int,2)\n    var nilch chan int\n    buf<-61\n    events:=make(chan int,2)\n    out:=[1]int{}\n    select{case out[idx(events)]=<-ident(nilch,62):panic(\"nil\");case out[idx(events)]=<-ident(buf,63):println(out[0])}\n    println(<-events)\n    println(len(events))\n    select{case ident(nilch,64)<-sample(65):panic(\"nil send\");case ident(buf,66)<-sample(67):println(<-buf)}\n    close(buf)\n    select{case v,ok:=<-buf:println(v,ok);case <-nilch:panic(\"nil\")}\n    go func(){select{case z<-71:}}()\n    println(<-z)\n}\n",
+      "required_markers": [
+        ".register_recv(",
+        ".register_send(",
+        ".commit_recv(",
+        ".commit_send(",
+        ".cancel(",
+        "std::thread::spawn"
+      ],
+      "retained_neutral": {
+        "path": "testdata/typed_ir/concurrent-select/retained-985-neutral.json",
+        "sha256": "039e8a63dd3bd0d9570bd00a1731993a8172a88c79efe4e292c8964aac170e43",
+        "regenerated_after_build_failure": {
+          "prior_mapped_sha256": "8faa14f9d14cc6cf29c83a8c194451814b59b10f4c1495cb4991a110f1aca350"
+        }
+      }
+    }
+  ],
+  "prior_candidate": {
+    "path": "testdata/typed_ir/concurrent-select/retained-980.json",
+    "sha256": "34bfddf0aa1d0e8c0e83eb4f5d1ff079189b78f1df5c68a3b87cd1d694c43136",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 5,
+      "detail": "go worker requires an unproved operation/effect 41",
+      "line": 21,
+      "path": "select6.go"
+    }
+  },
+  "prior_actual_985": {
+    "path": "testdata/typed_ir/concurrent-select/retained-985-complete.json",
+    "sha256": "e0d6a1290280cdda505e3f47895039d986558da24be539eb5505b3b8f1adb074",
+    "artifact": 17851659038,
+    "artifact_sha256": "4f3f1233e477be94f86ae0df76a03efef1c9fecdafe8ef288129d0c3740213ed",
+    "source_head": "4e51b6985b223e5548ac15ae6e32eca2411cc007",
+    "original_select6_mapped_sha256": "44d7d5adec93977a793f6d1312c9b87b259e7c0ce094c217958bbdd136a6c110",
+    "original_has_default": false
+  }
+}

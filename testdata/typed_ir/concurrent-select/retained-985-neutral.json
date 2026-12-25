@@ -1,0 +1,72 @@
+{
+  "case": "atomic-concurrent-select-registrations",
+  "artifact": 17851659038,
+  "artifact_sha256": "4f3f1233e477be94f86ae0df76a03efef1c9fecdafe8ef288129d0c3740213ed",
+  "prior_receipt_sha256": "e0d6a1290280cdda505e3f47895039d986558da24be539eb5505b3b8f1adb074",
+  "rows": {
+    "native-build.status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "base64": "MAo="
+    },
+    "native-build.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "base64": ""
+    },
+    "native-build.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "base64": ""
+    },
+    "native.status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "base64": "MAo="
+    },
+    "native.stderr": {
+      "bytes": 52,
+      "sha256": "b39491a9c9605ed006f677493b8502ba4e4e4bf92e59d2c5c749b8c67c12f57f",
+      "base64": "MzEKNDEKNwoxCjUxCjYyCjYzCjYxCjkKMAo2NAo2NQo2Ngo2Nwo2NwowIGZhbHNlCjcxCg=="
+    },
+    "native.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "base64": ""
+    },
+    "source/go.mod": {
+      "bytes": 91,
+      "sha256": "47d7597575d7ffa250b22a7bce3004ad2caf3db08c8b7485b70395c28440b21f",
+      "base64": "bW9kdWxlIGV4YW1wbGUuaW52YWxpZC9vZmZpY2lhbC1vcmRpbmFyeS9hdG9taWMtY29uY3VycmVudC1zZWxlY3QtcmVnaXN0cmF0aW9ucwoKZ28gMS4yNi4zCg=="
+    },
+    "source/main.go": {
+      "bytes": 1174,
+      "sha256": "abca701e9556d10a4d1efc1b9afcf428b0931fcea09703a5ca4076f357e42213",
+      "base64": "cGFja2FnZSBtYWluCmZ1bmMgaWRlbnQoYyBjaGFuIGludCxuIGludCljaGFuIGludHtwcmludGxuKG4pO3JldHVybiBjfQpmdW5jIHNhbXBsZShuIGludClpbnR7cHJpbnRsbihuKTtyZXR1cm4gbn0KZnVuYyBpZHgoZXZlbnRzIGNoYW4gaW50KWludHtldmVudHM8LTk7cmV0dXJuIDB9CmZ1bmMgbWFpbigpewogICAgYSxiOj1tYWtlKGNoYW4gaW50KSxtYWtlKGNoYW4gaW50KQogICAgYWNrOj1tYWtlKGNoYW4gaW50KQogICAgZ28gZnVuYygpe3NlbGVjdHtjYXNlIHY6PTwtYTphY2s8LXY7Y2FzZSB2Oj08LWI6YWNrPC12fX0oKQogICAgc2VsZWN0e2Nhc2UgYjwtMzE6fQogICAgcHJpbnRsbig8LWFjaykKICAgIGdvIGZ1bmMoKXthPC00MX0oKQogICAgc2VsZWN0e2Nhc2Ugdjo9PC1hOnByaW50bG4odil9CiAgICBxOj1tYWtlKGNoYW4gaW50KQogICAgZG9uZTo9bWFrZShjaGFuIGludCkKICAgIGdvIGZ1bmMoKXtzZWxlY3R7Y2FzZSBxPC03OmNhc2UgPC1xOn07ZG9uZTwtMX0oKQogICAgcHJpbnRsbig8LXEpCiAgICBwcmludGxuKDwtZG9uZSkKICAgIHo6PW1ha2UoY2hhbiBpbnQpCiAgICBzZWxlY3R7Y2FzZSB6PC01OnBhbmljKCJzZWxmLXNlbmQiKTtjYXNlIDwtejpwYW5pYygic2VsZi1yZWN2Iik7ZGVmYXVsdDpwcmludGxuKDUxKX0KICAgIGJ1Zjo9bWFrZShjaGFuIGludCwyKQogICAgdmFyIG5pbGNoIGNoYW4gaW50CiAgICBidWY8LTYxCiAgICBldmVudHM6PW1ha2UoY2hhbiBpbnQsMikKICAgIG91dDo9WzFdaW50e30KICAgIHNlbGVjdHtjYXNlIG91dFtpZHgoZXZlbnRzKV09PC1pZGVudChuaWxjaCw2Mik6cGFuaWMoIm5pbCIpO2Nhc2Ugb3V0W2lkeChldmVudHMpXT08LWlkZW50KGJ1Ziw2Myk6cHJpbnRsbihvdXRbMF0pfQogICAgcHJpbnRsbig8LWV2ZW50cykKICAgIHByaW50bG4obGVuKGV2ZW50cykpCiAgICBzZWxlY3R7Y2FzZSBpZGVudChuaWxjaCw2NCk8LXNhbXBsZSg2NSk6cGFuaWMoIm5pbCBzZW5kIik7Y2FzZSBpZGVudChidWYsNjYpPC1zYW1wbGUoNjcpOnByaW50bG4oPC1idWYpfQogICAgY2xvc2UoYnVmKQogICAgc2VsZWN0e2Nhc2Ugdixvazo9PC1idWY6cHJpbnRsbih2LG9rKTtjYXNlIDwtbmlsY2g6cGFuaWMoIm5pbCIpfQogICAgZ28gZnVuYygpe3NlbGVjdHtjYXNlIHo8LTcxOn19KCkKICAgIHByaW50bG4oPC16KQp9Cg=="
+    },
+    "translate.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "base64": ""
+    },
+    "translate.status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "base64": "MAo="
+    },
+    "debug-build.status": {
+      "bytes": 4,
+      "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+      "base64": "MTAxCg=="
+    },
+    "release-build.status": {
+      "bytes": 4,
+      "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+      "base64": "MTAxCg=="
+    },
+    "generated/src/go/main.rs": {
+      "bytes": 42446,
+      "sha256": "8faa14f9d14cc6cf29c83a8c194451814b59b10f4c1495cb4991a110f1aca350"
+    }
+  }
+}

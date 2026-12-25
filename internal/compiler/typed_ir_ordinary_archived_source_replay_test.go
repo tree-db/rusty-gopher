@@ -280,6 +280,18 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			os.Getenv("RG_ORDINARY_ARCHIVE_SIDECARS_ONLY")=="1"{t.Fatal("streaming archive qualification requires its own pinned Linux run")}
 		cases=[]archiveTestStartupCase{{"streamed-large-archive",archiveTestVariation{base:archiveTestBase,main:archiveTestMain,baseMembers:archiveTestStreamingMembers(t)},""}}
 	}
+	selectionOnly:=os.Getenv("RG_ORDINARY_ARCHIVE_SELECTED_GO_ONLY")=="1"
+	selectionFixedOnly:=os.Getenv("RG_ORDINARY_ARCHIVE_SELECTED_GO_FIXED_ONLY")=="1"
+	if selectionFixedOnly&&!selectionOnly{t.Fatal("fixed-slot source witness requires its selected Go profile")}
+	if selectionOnly{
+		if rootDomainOnly||streamingOnly||resume!=""||runtimeResume!=""||actionResume!=""||localDarwin||
+			os.Getenv("RG_ORDINARY_ARCHIVE_ADMISSION_ONLY")=="1"||os.Getenv("RG_ORDINARY_ARCHIVE_MANUAL_ONLY")=="1"||
+			os.Getenv("RG_ORDINARY_ARCHIVE_PREPARED_STARTUP_ONLY")=="1"||os.Getenv("RG_ORDINARY_ARCHIVE_ACTIONS_ONLY")=="1"||
+			os.Getenv("RG_ORDINARY_ARCHIVE_SIDECARS_ONLY")=="1"{t.Fatal("selected Go source qualification requires its own pinned Linux run")}
+		if selectionFixedOnly{
+			cases=[]archiveTestStartupCase{archiveTestSelectedGoFixedCase(t)}
+		}else{cases=[]archiveTestStartupCase{archiveTestSelectedGoCase(t)}}
+	}
 	admissionOnly:=os.Getenv("RG_ORDINARY_ARCHIVE_ADMISSION_ONLY")=="1"
 	if admissionOnly{
 		if rootDomainOnly||streamingOnly||resume!=""||runtimeResume!=""||actionResume!=""||localDarwin||
@@ -289,7 +301,7 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		cases=archiveTestAdmissionCases(t)
 		selectedCase:=os.Getenv("RG_ORDINARY_ARCHIVE_ADMISSION_CASE")
 		if selectedCase!=""{
-			if selectedCase!="canonical-donor-retract"&&selectedCase!="archive-admission-batch"{t.Fatal("different isolated source admission case")}
+			if selectedCase!="canonical-donor-retract"&&selectedCase!="canonical-donor-inert"&&selectedCase!="archive-admission-batch"{t.Fatal("different isolated source admission case")}
 			cases=slices.DeleteFunc(cases,func(row archiveTestStartupCase)bool{return row.name!=selectedCase})
 			if len(cases)!=1{t.Fatal("different source admission case roster")}
 		}
@@ -316,6 +328,14 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		}
 		cases=archiveTestActionOrderCases()
 	}
+	selectedFixedNativePath:=os.Getenv("RG_ORDINARY_ARCHIVE_SELECTED_FIXED_RETAINED_NATIVE")
+	if selectedFixedNativePath!=""&&(!selectionOnly||!selectionFixedOnly||len(cases)!=1||cases[0].name!="actual-selected-go-fixed-slots"){
+		t.Fatal("retained fixed-slot evidence requires its exact source selection witness")
+	}
+	inertNativePath:=os.Getenv("RG_ORDINARY_ARCHIVE_INERT_RETAINED_NATIVE")
+	if inertNativePath!=""&&(!admissionOnly||len(cases)!=1||cases[0].name!="archive-admission-batch"){
+		t.Fatal("retained donor metadata native evidence requires its exact prior case")
+	}
 	for _, row := range cases {
 		if resume!=""&&!slices.Contains([]string{"historic-implicit-donor","modern-explicit-language-twin","modern-implicit-donor-twin","historic-panicnil-sensitive"},row.name){continue}
 		name := row.name
@@ -339,9 +359,22 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		reuseHistorical:=resume!=""&&name=="historic-implicit-donor"
 		reuseRuntime:=runtimeResume!=""&&name=="independent-owned-stock"
 		reuseAction:=actionResume!=""&&actionNative[name]!=nil
-		reuseNative:=reuseHistorical||reuseRuntime||reuseAction
+		reuseInert:=inertNativePath!=""&&name=="archive-admission-batch"
+		reuseFixed:=selectedFixedNativePath!=""&&name=="actual-selected-go-fixed-slots"
+		reuseNative:=reuseHistorical||reuseRuntime||reuseAction||reuseInert||reuseFixed
 		var observed,stderr,buildLog []byte
-		if reuseHistorical{
+		var inertPrior,fixedPrior map[string][]byte
+		if reuseFixed{
+			fixedPrior=archiveTestSelectedFixedRetained(t,selectedFixedNativePath)
+			for label,body:=range fixedPrior{write("prior-fixed-"+label,body)}
+			write("fixed-native-reference.txt",[]byte("artifact 17853575520 exact fixed-slot native0 and successful translation0/checked FileVersions from prior #988; current native executable not built or run. Retrying translation only because prior emitted crate was not retained.\n"))
+			observed,stderr,buildLog=fixedPrior[name+"-go.stdout"],fixedPrior[name+"-go.stderr"],fixedPrior[name+"-go-build.stderr"]
+		}else if reuseInert{
+			inertPrior=archiveTestInertRetained(t,inertNativePath)
+			for label,body:=range inertPrior{write("prior-978-"+label,body)}
+			write("prior-native-reference.txt",[]byte("artifact 17851394911 exact negative native0 from #978; current native executable not built or run\n"))
+			observed,stderr,buildLog=inertPrior[name+"-go.stdout"],inertPrior[name+"-go.stderr"],inertPrior[name+"-go-build.stderr"]
+		}else if reuseHistorical{
 			// Exact retained actual native process and compile trace. There
 			// is no stock executable created or used in this retry.
 			observed,stderr,buildLog=retained["go.stdout"],retained["go.stderr"],retained["go-build.stderr"]
@@ -478,6 +511,7 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			raw,diagnostic:=run(name+"-selected-graph",app,native,0,goTool,"list","-mod=readonly","-deps","-compiled","-json",".")
 			selected,err:=typedIRArchiveSelectedRows(raw)
 			if len(diagnostic)!=0||err!=nil{t.Fatalf("invalid actual selected source admission graph: %v",err)}
+			if reuseInert{archiveTestInertJoinRetained(t,inertPrior,app,cache,raw)}
 			owners:=map[string]typedIRSelectedListPackage{}
 			for _,owner:=range selected{
 				if !owner.Standard&&owner.Module!=nil&&!owner.Module.Main{owners[owner.ImportPath]=owner}
@@ -507,6 +541,16 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 					evidence,err:=json.Marshal(proof);if err!=nil{t.Fatal(err)}
 					write(name+"-canonical-donor.json",evidence)
 				}
+				if name=="canonical-donor-inert"{
+					parser,err:=newTypedIRArchiveDonorManifestParser(app,archiveTestDonorParserProfile(t,app))
+					if err!=nil{t.Fatal(err)}
+					proof,err:=parser.parse(body,typedIRArchivedModulePin{Path:mod.path,Language:mod.language})
+					if err!=nil||proof==nil||proof.IgnoredExcludeCount!=([]int{1,0})[i]||proof.IgnoredReplaceCount!=([]int{0,1})[i]{
+						t.Fatalf("different actual ignored donor metadata proof: %+v %v",proof,err)
+					}
+					evidence,err:=json.Marshal(proof);if err!=nil{t.Fatal(err)}
+					write(fmt.Sprintf("%s-donor-%d-canonical.json",name,i),evidence)
+				}
 				if mod.path=="example.test/zeta"{
 					if !slices.Equal(owner.SFiles,[]string{"probe_amd64.s"}){t.Fatal("actual selected donor assembly source absent")}
 					for j,member:=range mod.members{
@@ -515,6 +559,23 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 						write(fmt.Sprintf("%s-zeta-%d.bin",name,j),body)
 					}
 				}
+			}
+		}
+		var actualSelectedGo map[string][]string
+		if selectionOnly{
+			raw,diagnostic:=run(name+"-selected-go-metadata",app,native,0,goTool,"list","-mod=readonly","-deps","-compiled","-json",".")
+			if len(diagnostic)!=0{t.Fatal("unexpected actual source selection diagnostic")}
+			actualSelectedGo=archiveTestSelectedGoMetadata(t,raw)
+			if reuseFixed{archiveTestSelectedFixedJoinRetained(t,fixedPrior,app,cache,row.variation,raw)}
+			for i,member:=range row.variation.baseMembers{
+				body:=read(filepath.Join(cache,"example.test/base@v1.0.0",member.name))
+				if !bytes.Equal(body,[]byte(member.body)){t.Fatal("different actual original selected/ignored/test source inventory bytes")}
+				write(fmt.Sprintf("%s-original-donor-%d.bin",name,i),body)
+			}
+			for i,member:=range row.variation.localMembers{
+				body:=read(filepath.Join(app,member.name))
+				if !bytes.Equal(body,[]byte(member.body)){t.Fatal("different actual selected original local file")}
+				write(fmt.Sprintf("%s-original-local-%d.bin",name,i),body)
 			}
 		}
 		if streamingOnly{
@@ -543,6 +604,13 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			if err!=nil{t.Fatal(err)}
 			write(name+"-streaming-custody.json",receipt)
 		}
+		assertNeverReadAbsent:=func(){
+			if name!="canonical-donor-inert"{return}
+			for _,abs:=range []string{filepath.Join(app,"never-read"),filepath.Join(cache,"example.test/middle@v1.0.0","never-read")}{
+				if _,err:=os.Lstat(abs);!os.IsNotExist(err){t.Fatal("ignored donor replacement destination exists or was materialized")}
+			}
+		}
+		assertNeverReadAbsent()
 		want := 0
 		if row.diagnostic != ""||row.variation.compatibilityNegative {
 			want = 2
@@ -555,6 +623,11 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			translateArgs=append(translateArgs,"--diagnostics",sourceAdmissionPath,"--diagnostic-scope","selected")
 		}
 		stdout, stderr := run(name+"-translate", work, goEnv, want, cli,translateArgs...)
+		assertNeverReadAbsent()
+		// Only the admitted selected-source variant can enter here.
+		// Keep the exact generated crate before any later witness
+		// assertions so a harness failure never loses the Rust inputs.
+		if selectionOnly&&want==0{archiveTestRetainSelectedCrate(t,crate,evidence,name)}
 		if want != 0 {
 			var why Reject
 			_, statErr := os.Lstat(crate)
@@ -573,6 +646,12 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		expected := map[string]original{
 			row.variation.mainName(): {row.variation.mainModulePath(), row.variation.main},
 		}
+		if selectionOnly{
+			for _,member:=range row.variation.localMembers{
+				if !slices.Contains(actualSelectedGo[row.variation.mainModulePath()],member.name){t.Fatal("missing actual selected local Go variant")}
+				expected[member.name]=original{row.variation.mainModulePath(),member.body}
+			}
+		}
 		for _, module := range modules {
 			for _, member := range module.members {
 				if !strings.HasSuffix(member.name,".go"){continue}
@@ -580,11 +659,20 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 				if dir := filepath.ToSlash(filepath.Dir(member.name)); dir != "." {
 					owner += "/" + dir
 				}
+				if selectionOnly&&!slices.Contains(actualSelectedGo[owner],filepath.Base(member.name)){continue}
 				expected["@modules/"+module.path+"@v1.0.0/"+member.name] = original{owner, member.body}
 			}
 		}
 		if !bytes.Equal(stdout, []byte(fmt.Sprintf("typed-ir: generated %d Go source counterparts\n", len(expected)))) || len(stderr) != 0 {
 			t.Fatal("unexpected CLI success output")
+		}
+		if selectionOnly{
+			versions:=archiveTestSelectedGoFileVersions(t,app)
+			write(name+"-checked-file-versions.json",versions)
+			if reuseFixed&&(!bytes.Equal(stdout,fixedPrior[name+"-translate.stdout"])||
+				!bytes.Equal(stderr,fixedPrior[name+"-translate.stderr"])||!bytes.Equal(versions,fixedPrior[name+"-checked-file-versions.json"])){
+				t.Fatal("current fixed-slot translation/source proof differs from retained actual")
+			}
 		}
 		origin := read(filepath.Join(crate,"go2rust-ordinary-archive-source.json"))
 		if reuseHistorical&&(!bytes.Equal(origin,retained["archive-origin.json"])||!bytes.Equal(stdout,retained["translate.stdout"])||!bytes.Equal(stderr,retained["translate.stderr"])){
@@ -596,9 +684,11 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			Sources                    []struct{ Go, Package, SHA256 string }
 		}
 		sum := read(filepath.Join(app, "go.sum"))
+		archiveExpected:=0
+		for logical:=range expected{if strings.HasPrefix(logical,"@modules/"){archiveExpected++}}
 		if json.Unmarshal(origin, &pins) != nil || pins.Schema != "go2rust-ordinary-archive-source/v1" ||
 			externalSHA(read(filepath.Join(app, "go.mod"))) != pins.GoModSHA || externalSHA(sum) != pins.GoSumSHA ||
-			len(pins.Modules) != len(modules) || len(pins.Sources) != len(expected)-1 {
+			len(pins.Modules) != len(modules) || len(pins.Sources) != archiveExpected {
 			t.Fatal("different ordinary module origin receipt")
 		}
 		var donorSumLines []string
@@ -609,7 +699,12 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			for _, member := range module.members {
 				if !strings.HasSuffix(member.name,".go"){continue}
 				logical := "@modules/" + module.path + "@v1.0.0/" + member.name
-				owner := expected[logical].owner
+				selected,ok:=expected[logical]
+				if !ok{
+					if selectionOnly{continue}
+					t.Fatalf("missing original expected archive source: %s",logical)
+				}
+				owner := selected.owner
 				if !slices.Contains(packages, owner) {
 					packages = append(packages, owner)
 				}
@@ -925,22 +1020,6 @@ func archiveTestRustDepInfo(t *testing.T, crate, depFile string, data []byte, ex
 	}
 }
 
-// The prior test independently selected original versioned sources.
-// Compare every decoded selected field, including original module sums
-// and linker-inclusive Deps. Only the test-owned temp cache/entry paths
-// and opaque compiler export path may differ across the two runs.
-func archiveTestNormalizedSelected(raw []byte)(map[string]typedIRSelectedListPackage,error){
-	rows,err:=typedIRArchiveSelectedRows(raw)
-	if err!=nil{return nil,err}
-	out:=map[string]typedIRSelectedListPackage{}
-	for _,row:=range rows{
-		if row.ImportPath==""||out[row.ImportPath].ImportPath!=""{return nil,fmt.Errorf("different selected original row identity")}
-		row.Dir,row.Export="",""
-		if row.Module!=nil{row.Module.Dir=""}
-		out[row.ImportPath]=row
-	}
-	return out,nil
-}
 
 func archiveTestActionPhysicalReceipt(t *testing.T,name,prefix string,roots *typedIRArchivedRuntimeRoots,raw,rootRust,iterRaw []byte){
 	t.Helper()
@@ -1000,4 +1079,24 @@ func archiveTestActionPhysicalReceipt(t *testing.T,name,prefix string,roots *typ
 	if name=="action-before-independent-source"{
 		if actionIndex>=baseIndex{t.Fatal("actual iter statement was not before independent original source initializer")}
 	}else if actionIndex<=middleIndex{t.Fatal("actual iter statement was not after independent original source initializer")}
+}
+
+func archiveTestRetainSelectedCrate(t *testing.T,crate,evidence,name string){
+	t.Helper()
+	leaves:=archiveTestCrateSources(t,crate)
+	dest:=filepath.Join(evidence,name+"-emitted-crate")
+	if err:=os.Mkdir(dest,0700);err!=nil{t.Fatal(err)}
+	// archiveTestCrateSources already rejects unknown/nonregular
+	// source and root entries; copy exact bytes without modifying crate.
+	roots,err:=os.ReadDir(crate);if err!=nil{t.Fatal(err)}
+	for _,entry:=range roots{
+		if !entry.IsDir(){leaves=append(leaves,entry.Name())}
+	}
+	for _,leaf:=range leaves{
+		src:=filepath.Join(crate,filepath.FromSlash(leaf))
+		raw,err:=os.ReadFile(src);if err!=nil{t.Fatal(err)}
+		dst:=filepath.Join(dest,filepath.FromSlash(leaf))
+		if err=os.MkdirAll(filepath.Dir(dst),0700);err!=nil{t.Fatal(err)}
+		if err=os.WriteFile(dst,raw,0600);err!=nil{t.Fatal(err)}
+	}
 }
