@@ -23,6 +23,7 @@ type irRustEmitter struct {
 	p *IRProgram
 	fn *IRFunction
 	interfaces *typedIRInterfacePlanner
+	sharedPointers *typedIRSharedPointerPlan // exact ordinary whole-entered typed pointer carrier
 	typePath map[IRTypeID]bool // active recursive type-rendering path
 	boundedAppendBlock IRBlockID // exact current ordinary instruction owner, never a supplied textual location
 	boundedAppendIndex int
@@ -304,7 +305,7 @@ func(e irRustEmitter) printOperand(id IRValueID)(string,error){
 		memory,handled,memoryErr:=e.memoryType(ty)
 		// Only the actual generic owned Ptr location has a proved address.
 		// Native/manual resources and zero-size Go pointees remain outside.
-		if concrete&&layout.Width>0&&typeErr==nil&&memoryErr==nil&&handled&&rt==memory&&strings.HasPrefix(rt,"crate::go_memory::Ptr<"){
+		if concrete&&layout.Width>0&&typeErr==nil&&memoryErr==nil&&handled&&rt==memory&&strings.HasPrefix(rt,e.pointerCarrier()+"<"){
 			return v+".diagnostic_address_bytes().as_slice()",nil
 		}
 	}
@@ -530,7 +531,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		rt,err:=e.rustType(s.Type);if err!=nil{return "",irUnsupported(s.Span,"%s",err)}
 		z,err:=e.zero(s.Type);if err!=nil{return "",irUnsupported(s.Span,"%s",err)}
 		init,handled,err:=e.memorySlotInit(id,z);if err!=nil{return "",err}
-		if handled{fmt.Fprintf(&b,"let mut %s: crate::go_memory::Place<%s> = %s;\n",e.local(id),rt,init)}else{fmt.Fprintf(&b,"let mut %s: %s = %s;\n",e.local(id),rt,z)}
+		if handled{fmt.Fprintf(&b,"let mut %s: %s<%s> = %s;\n",e.local(id),e.placeCarrier(),rt,init)}else{fmt.Fprintf(&b,"let mut %s: %s = %s;\n",e.local(id),rt,z)}
 	}
 	for _,v:=range fn.Values[1:]{
 		rt,err:=e.rustType(v.Type);if err!=nil{return "",irUnsupported(v.Span,"%s",err)}
@@ -641,7 +642,8 @@ func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner
 	if err!=nil{return err}
 	privateAppendPhases,err:=newTypedIRPrivateBoundedValueAppendPhasesPhysical(p,interfaces)
 	if err!=nil{return err}
-	e:=irRustEmitter{p:p,interfaces:interfaces,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases}
+	sharedPointers,err:=prepareTypedIRSharedPointers(p);if err!=nil{return err}
+	e:=irRustEmitter{p:p,interfaces:interfaces,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers}
 	ordinaryResource,err:=newTypedIRManualOrdinaryResourceEmission(e)
 	if err!=nil{return err}
 	e.ordinaryResource=ordinaryResource
@@ -792,6 +794,12 @@ func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner
 	if typedIRUsesChannel(p,roots){
 		root.WriteString("mod go_channel;\n")
 		out["src/go_channel.rs"]=[]byte(genericTypedChannelRuntime)
+	}
+	if sharedPointers!=nil{
+		if !typedIRUsesChannel(p,roots){return fmt.Errorf("shared pointer carrier lacks actual channel/runtime owner")}
+		root.WriteString("mod go_shared_memory;\nmod go_shared_memory_compat;\n")
+		out["src/go_shared_memory.rs"]=[]byte(typedIRSharedMemoryRuntime)
+		out["src/go_shared_memory_compat.rs"]=[]byte(typedIRSharedMemoryCompatRuntime)
 	}
 	rootPath:="src/lib.rs"
 	var archivedStartup *typedIRArchivedStartupCapture
