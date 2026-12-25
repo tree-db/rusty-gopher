@@ -1,0 +1,97 @@
+name: Typed-IR Linux raw lexical path leaf
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/typed-ir-linux-path-leaf.yml'
+      - 'internal/compiler/runtime/go_native_byte_lexical.rs'
+      - 'scripts/verify/verify-typed-ir-linux-path-leaf.py'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-linux-path-leaf-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  parity:
+    name: Optional / Linux raw lexical kernel differential
+    if: ${{ github.repository == 'tree-db/rusty-gopher' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dot/linux-raw-path-kernel' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOPROXY: 'off'
+      GONOPROXY: none
+      GOSUMDB: 'off'
+      GOVCS: '*:off'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Record exact prospective merge identity
+        shell: bash
+        env:
+          EXPECTED_BASE: 5c03e74d07f0e6f4d02cefaf521784da2b267a0e
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain)"
+          root="$(realpath "$RUNNER_TEMP")/linux-path-leaf-proof"
+          mkdir "$root"
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nbase=%s\nevent_base=%s\nhead=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_BASE" "$EVENT_HEAD" \
+            > "$root/provenance.txt"
+      - uses: ./.github/actions/toolchain
+      - name: Compare actual native Go and Rust kernel in debug and release
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(realpath "$RUNNER_TEMP")/linux-path-leaf-proof"
+          sha256sum internal/compiler/runtime/go_native_byte_lexical.rs scripts/verify/verify-typed-ir-linux-path-leaf.py \
+            >> "$root/provenance.txt"
+          python3 scripts/verify/verify-typed-ir-linux-path-leaf.py \
+            --kernel internal/compiler/runtime/go_native_byte_lexical.rs --evidence-dir "$root/evidence" \
+            | tee "$root/parity.stdout"
+          rustc --edition=2021 --test internal/compiler/runtime/go_native_byte_lexical.rs -o "$root/kernel-tests"
+          set +e
+          "$root/kernel-tests" > "$root/kernel-tests.stdout" 2> "$root/kernel-tests.stderr"
+          status=$?
+          set -e
+          printf '%s\n' "$status" > "$root/kernel-tests.status"
+          cat "$root/kernel-tests.stdout" "$root/kernel-tests.stderr"
+          test "$status" = 0
+          test -z "$(git status --porcelain)"
+      - name: Retain exact input and all process streams
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: linux-path-leaf-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/linux-path-leaf-proof/provenance.txt
+            ${{ runner.temp }}/linux-path-leaf-proof/parity.stdout
+            ${{ runner.temp }}/linux-path-leaf-proof/kernel-tests.stdout
+            ${{ runner.temp }}/linux-path-leaf-proof/kernel-tests.stderr
+            ${{ runner.temp }}/linux-path-leaf-proof/kernel-tests.status
+            ${{ runner.temp }}/linux-path-leaf-proof/evidence/*
