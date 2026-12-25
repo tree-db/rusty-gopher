@@ -143,7 +143,7 @@ func(e irRustEmitter) writeArchivedRunnableStartup(root *strings.Builder)([]type
  }
  rows:=[]typedIROwnedArchivedRunnableStartupRustRow{}
  entries:=[]IRPackageID{};seen:=map[IRSymbolID]bool{}
- appendRow:=func(step typedIROwnedArchivedActionStep,inst IRInstanceID,sym IRSymbolID,code string)error{
+ appendRow:=func(step typedIRArchivedActionStep,inst IRInstanceID,sym IRSymbolID,code string)error{
   if strings.TrimSpace(code)==""||!strings.HasSuffix(code,"\n"){return fmt.Errorf("actual nonempty original startup operation code")}
   start:=root.Len();root.WriteString(code);end:=root.Len()
   rows=append(rows,typedIROwnedArchivedRunnableStartupRustRow{NativeIndex:step.NativeIndex,Package:step.Owner,Kind:step.Kind,Source:step.Source,Instance:inst,Symbol:sym,ActionIndex:step.ActionIndex,Start:start,End:end,SHA256:typedIRManualDigest([]byte(root.String()[start:end]))})
