@@ -5,6 +5,7 @@ on:
       - '.github/workflows/typed-ir-builtin-float-print.yml'
       - 'internal/compiler/**'
       - 'scripts/verify/replay-measured-ordinary.py'
+      - 'scripts/verify/test-measured-ordinary-builtin-float-required-pass.py'
       - 'testdata/typed_ir/builtin-float-print/**'
 permissions:
   contents: read
