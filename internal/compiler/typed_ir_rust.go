@@ -25,6 +25,9 @@ type irRustEmitter struct {
 	interfaces *typedIRInterfacePlanner
 	typePath map[IRTypeID]bool // active recursive type-rendering path
 	privateAppend *typedIRPrivateBoundedValueAppendPhysical
+	ordinaryResource *typedIRManualOrdinaryResourceEmission
+	ordinaryResourceFile string
+	ordinaryResourceStart int
 	privateAppendPhases *typedIRPrivateBoundedValueAppendPhasesPhysical
 	privateAppendFile string
 	privateAppendStart int
@@ -59,6 +62,7 @@ func (e irRustEmitter) rustType(id IRTypeID)(string,error){
 	e.typePath[id]=true
 	defer delete(e.typePath,id)
 	if code,handled,err:=e.manualResourceType(id);handled||err!=nil{return code,err}
+	if code,handled,err:=e.manualLocalResourceType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.testingType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.interfaceType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.callableType(id);handled||err!=nil{return code,err}
@@ -346,6 +350,7 @@ func(e irRustEmitter) call(i IRInstr)(string,error){
 }
 
 func(e irRustEmitter) instruction(i IRInstr)(string,error){
+	if i.Op==IRManualLocalResourceInvoke{return renderTypedIRManualLocalResourceInvoke(e,i)}
 	if i.Op==IRManualInvoke{return renderTypedIRManualInvoke(e,i)}
 	if i.Op==IRManualInit{return renderTypedIRManualInit(e,i)}
 	if i.Op==IRDefer{return e.normalDeferredCall(i)}
@@ -539,6 +544,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 			if e.privateAppend!=nil{
 				if err:=e.privateAppend.record(e,block.ID,index,i,start,x);err!=nil{return "",err}
 			}
+			if e.ordinaryResource!=nil{if err:=e.ordinaryResource.record(e,block.ID,index,i,start,x);err!=nil{return "",err}}
 			if e.privateAppendPhases!=nil{
 				if err:=e.privateAppendPhases.record(e,block.ID,index,i,start,x);err!=nil{return "",err}
 			}
@@ -610,6 +616,9 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 	privateAppendPhases,err:=newTypedIRPrivateBoundedValueAppendPhasesPhysical(p,interfaces)
 	if err!=nil{return err}
 	e:=irRustEmitter{p:p,interfaces:interfaces,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases}
+	ordinaryResource,err:=newTypedIRManualOrdinaryResourceEmission(e)
+	if err!=nil{return err}
+	e.ordinaryResource=ordinaryResource
 	c:=p.Compiler
 	out:=map[string][]byte{}
 	var root strings.Builder
@@ -626,6 +635,7 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 	if interfaces.stock!=nil{if err:=interfaces.stock.appendAssets(p,interfaces,&root,out);err!=nil{return err}}
 	if err:=appendTypedIRDependencyCapsuleAssets(e,&root,out);err!=nil{return err}
 	if err:=appendTypedIRManualResourceAssets(e,&root,out);err!=nil{return err}
+	if ordinaryResource!=nil{if err:=ordinaryResource.appendEarly(e,&root,out);err!=nil{return err}}
 	out["src/go_string_range.rs"]=[]byte(genericStringRangeRuntime())
 	out["src/go_exit.rs"]=typedIRGoexitRuntime
 	testMode:=len(p.TestRoots)!=0
@@ -660,7 +670,7 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 					(dep==types.Unsafe&&!p.manualUnsafeRegions.owns(pkg.Source.Type,dep)){
 					return fmt.Errorf("unowned actual fixed dependency capsule import: %s",dep.Path())
 				}
-			}else if !interfaces.ownsStandardImport(pkg.Source.Type,dep)&&!p.testingOwnsStandardImport(pkg.Source.Type,dep)&&!p.manualUnsafeRegions.owns(pkg.Source.Type,dep)&&!p.ownsExternalManualImport(pkg.Source.Type,dep){
+			}else if !interfaces.ownsStandardImport(pkg.Source.Type,dep)&&!p.testingOwnsStandardImport(pkg.Source.Type,dep)&&!p.manualUnsafeRegions.owns(pkg.Source.Type,dep)&&!p.ownsExternalManualImport(pkg.Source.Type,dep)&&!(p.manualOrdinaryResources!=nil&&p.manualOrdinaryResources.host.owns(pkg.Source.Type,dep)){
 				return fmt.Errorf("typed-ir external package initialization not yet lowered: %s",dep.Path())
 			}
 		}
@@ -683,7 +693,9 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 				s:=p.Symbols[id];if s.Name=="_"||s.Span.File!=fid{continue}
 				rt,err:=e.rustType(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
 				z,err:=e.zero(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
+				rootStart:=code.Len()
 				fmt.Fprintf(&code,"thread_local! { pub static %s: crate::go_memory::Place<%s> = crate::go_memory::Place::new(%s); }\n",e.unqualified(id),rt,z)
+				if ordinaryResource!=nil{if err:=ordinaryResource.recordRoot(id,rustPath,rootStart,code.String()[rootStart:]);err!=nil{return err}}
 				fmt.Fprintf(&module,"pub use self::%s::%s;\n",moduleName,e.unqualified(id))
 			}
 			for _,fn:=range p.Functions{
@@ -701,6 +713,7 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 				if err!=nil{return err}
 				bodyEmitter:=e
 				if privateAppend!=nil||privateAppendPhases!=nil{bodyEmitter.privateAppendFile,bodyEmitter.privateAppendStart=rustPath,code.Len()}
+				if ordinaryResource!=nil{bodyEmitter.ordinaryResourceFile,bodyEmitter.ordinaryResourceStart=rustPath,code.Len()}
 				x,err:=bodyEmitter.functionWithCapsuleEmissions(fn,capture,external,capsule);if err!=nil{return err}
 				if capture!=nil{
 					if capture.functionEnd!=code.Len()+len(x){return fmt.Errorf("different actual initializer emitted function range")}
@@ -709,6 +722,7 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 				if sourceMap!=nil{
 					if err:=sourceMap.record(rustPath,fid,fn,code.Len(),x);err!=nil{return err}
 				}
+				if ordinaryResource!=nil{if err:=ordinaryResource.recordBody(fn,rustPath,code.Len(),x);err!=nil{return err}}
 				code.WriteString(x)
 				fmt.Fprintf(&module,"pub use self::%s::%s;\n",moduleName,e.unqualified(fn.Symbol))
 			}
@@ -743,10 +757,12 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 		rootPath="src/go_test_main.rs"
 	}else if p.Entry!=0{
 		fn:=p.Function(p.Entry);if fn==nil||len(fn.Params)!=0||len(fn.Results)!=0||fn.Receiver!=0{return fmt.Errorf("invalid command entry signature")}
+		mainStart:=root.Len()
 		root.WriteString("fn main() {\n")
 		if err:=e.writePackageInitializers(&root);err!=nil{return err}
 		fmt.Fprintf(&root,"    %s();\n}\n",e.symbol(p.Entry))
 		rootPath="src/main.rs"
+		if ordinaryResource!=nil{if err:=ordinaryResource.recordMain(rootPath,mainStart,root.String()[mainStart:]);err!=nil{return err}}
 	}
 	out[rootPath]=[]byte(root.String())
 	if err:=finishTypedIRExternalValueEmission(e,rootPath,out);err!=nil{return err}
@@ -764,6 +780,7 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 	if privateAppend!=nil{
 		if err:=privateAppend.finish(out);err!=nil{return err}
 	}
+	if ordinaryResource!=nil{if err:=ordinaryResource.finish(e,out);err!=nil{return err}}
 	if privateAppendPhases!=nil{
 		if err:=privateAppendPhases.finish(out);err!=nil{return err}
 	}

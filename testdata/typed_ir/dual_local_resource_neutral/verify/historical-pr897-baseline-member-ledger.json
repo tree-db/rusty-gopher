@@ -1,0 +1,303 @@
+{
+  "schema": "rustygopher-pr897-historical-native-guarded-success-member-ledger/v1",
+  "actual_h_proof": "2295cfc0",
+  "artifact": {
+    "id": 17817694985,
+    "run": 51708325460,
+    "job": 159846127559,
+    "bytes": 24038848,
+    "sha256": "13aba8264f77b425ad2a4fe0d6cf1c83093249858d89efc82f463b24e7f70eb0",
+    "head": "5beae0659b6e37708eea6b271ae90cce15c64fd2",
+    "tree": "a8d81211e2dc8e420dd537c67509431a6dd0790c",
+    "compiler_tree": "3f3de086dbf5e3389fdc6ecb75d70590f9c25ef6"
+  },
+  "members": [
+    [
+      "ordinary-local-resources-compiler",
+      41732300,
+      "965ed249c13ee60e805733e38dfaef37eb632cd26599dd223ebffb25931e4861",
+      "0o100755"
+    ],
+    [
+      "ordinary-local-resources-structure.stdout",
+      54,
+      "8cbfc0d345838523054c124712651e0bf308894a943f70f640e218f07ce20da6",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-structure.stderr",
+      0,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/PHASE.txt",
+      24,
+      "91614339179ec99635a0ae28fad215280bd2f39d6e32ed0b70924a7ecf2a73f9",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/STOP.json",
+      239,
+      "74f064989432d2630b8f280df81b9197d3551ca042cac8b92c53f5f323f320c5",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/TOOL-CUSTODY.json",
+      3105,
+      "0baacea546210301e4b5db95b41a716154cee526780aee68daf0f8a770372139",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/PHASE.txt",
+      52,
+      "82439d00736dd3a67f2fdd7e0c019d2666bd29b4dc9f8d22cc18c133fa051100",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/STAGED-INPUT.json",
+      2272,
+      "016419d94eb8a3f5fa121921309fe798ba16177d94d7ff0224e836c3a4bbe63d",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/go-profile.stderr",
+      0,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/go-profile.stdout",
+      591,
+      "9b7144d5a6442123c1668b648f2dadf6344875c2d081f25f283c33454b884b03",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/go-version.stderr",
+      0,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/go-version.stdout",
+      32,
+      "8ccf388c477b87cd5032fe803a73f16df6ed23ec5e3fcfea99800136c2d18bb7",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/native",
+      2367002,
+      "5a74b30ac6b1c73142fc0e17ebe49901e81963fa10e1d1847f25a477c7b77fc9",
+      "0o100755"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/native-build.stderr",
+      0,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/native-build.stdout",
+      0,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/native-input/blocks.bin",
+      16,
+      "e530e3221f08533d763c34e46296ea9e2328ca72ec6136d1213a0ef482ebd57a",
+      "0o100444"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/native-input/first/notes.txt",
+      7,
+      "3514cf816e5407a39cb7a1c1e1243f176dda121e06398a8934edb1dc426b0b34",
+      "0o100444"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/native-input/first/parcel-12.bin",
+      5,
+      "8ed3f6ad685b959ead7022518e1af76cd816f8e8ec7ccdda1ed4018e8f2223f8",
+      "0o100444"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/native-input/second/parcel-34.bin",
+      9,
+      "19cc02f26df43cc571bc9ed7b0c4d29224a3ec229529221725ef76d021c8326f",
+      "0o100444"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/native-run.stderr",
+      130,
+      "282387f240756d2ea59e383da73c11eea7908be77596e7f338ff4339d8018174",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/native-run.stdout",
+      0,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/source/blocksource/read.go",
+      1587,
+      "2f228945bb851a5171985f0c0389afb13a35499314776e43b84342877ddb373b",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/source/catalog/inventory.go",
+      5058,
+      "924b7b75c8781df4424d4a3f13207db32a2672cebc24a3ca4f583e72032bf492",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/source/cmd/probe/main.go",
+      140,
+      "1488a6ce3c0dbefb78436c5db6e3fd39ed4c5b2beebe97e99762379f89fce748",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/source/go.mod",
+      45,
+      "4dd6333e0c0bf8d5d0ade8acc2783c40e0070d1185d4d75267a6952683621cf7",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/source/hand/inventory-construct.rs",
+      1482,
+      "4284178276faeee1ee4ccf826a2b3bef426a52ba106c9bedf77f1fdfa9670583",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/source/hand/inventory-contains.rs",
+      365,
+      "18760334f211f3188fe140caae9f5aefef5cfee9613ac4278cb4e1d30566fc11",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/source/hand/inventory-retire.rs",
+      458,
+      "c242d9fbbbee9f5c9855e44004fdced623061497f38adaecbf6d399318232769",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/source/hand/inventory-scan.rs",
+      2027,
+      "56074e7855a084c6635bc31d662a039c98fee6092fa47755de2640ef733dd0be",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/source/hand/reader-close.rs",
+      325,
+      "6173fae174b31dea41dbf6d6b34d3c82d08789b7561a0e0b00dd50d374ebf24c",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/source/hand/reader-count.rs",
+      243,
+      "68c403e268ce3888d30bfd39d4f3f0e97ae48ed905fd2e1aeeaa7952d31e3f9d",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/source/hand/reader-get.rs",
+      2001,
+      "3eefdb3977c321231687f8b0d961f7040d1c14cf1ee3ee3edf312609e1211666",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/source/hand/reader-open.rs",
+      4586,
+      "8c50385fd80b79bcd52e979e4c98b758d6d720e6da0cda47956ed1e6eefe8140",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/source/hand/reader-verify.rs",
+      247,
+      "d404ad09c66be0f1653c42610b99b6523ddb7983aa9020ed1af15825cd6f1296",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/source/manual-local-resources.json",
+      12757,
+      "d36c846140894b5893877f5122921795bdfeb1e4b53bd339e199253c74641b7c",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/translate.stderr",
+      160,
+      "1846391aa892d9bdb6b25c2ac7d40d1e391fb972da022173bd5ea5622e5c6cda",
+      "0o100644"
+    ],
+    [
+      "ordinary-local-resources-proof/baseline/translate.stdout",
+      0,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "0o100644"
+    ]
+  ],
+  "source_driver": {
+    "file": "historical-pr897-baseline-process.py.txt",
+    "bytes": 21919,
+    "sha256": "d896a88d4c29e45d944950e5cc5588285ee7a803e0055664b16d202e14a2cff8"
+  },
+  "actual_log": {
+    "full_bytes": 57192,
+    "full_sha256": "0f33deedfcded39548630e14ce1125c72f29151fa57973cb3e49af22c83d4c6a",
+    "excerpts": [
+      {
+        "first_line": 388,
+        "last_line": 392,
+        "start": 33702,
+        "end": 34541,
+        "sha256": "0ea8b22121b0e0070e31d6773de69ead02954eed46587eed774d12368e8c49f7",
+        "bytes": 839,
+        "file": "historical-pr897-baseline-log-1.txt"
+      },
+      {
+        "first_line": 473,
+        "last_line": 477,
+        "start": 42194,
+        "end": 42643,
+        "sha256": "d3b303c5a68d9ce7d1f3f4f4a590d5b1122d1b82fbb8a92c38b00e52c4d17dcd",
+        "bytes": 449,
+        "file": "historical-pr897-baseline-log-2.txt"
+      },
+      {
+        "first_line": 542,
+        "last_line": 555,
+        "start": 46890,
+        "end": 48584,
+        "sha256": "09b535e5640fc9e17a1798562d886f90c7d3eb8c88b2fe5925273edef50fcb75",
+        "bytes": 1694,
+        "file": "historical-pr897-baseline-log-3.txt"
+      }
+    ]
+  },
+  "actual_native": {
+    "binary": [
+      "ordinary-local-resources-proof/baseline/native",
+      2367002,
+      "5a74b30ac6b1c73142fc0e17ebe49901e81963fa10e1d1847f25a477c7b77fc9",
+      "0o100755"
+    ],
+    "stdout": "",
+    "stderr": "scans true\npairs true true false false\nold-size true false true false\nnew-size false false false false\nclosed true true\ndone true\n",
+    "stderr_sha256": "282387f240756d2ea59e383da73c11eea7908be77596e7f338ff4339d8018174",
+    "prior_guarded_exit": 0,
+    "raw_status_available": false
+  },
+  "actual_stop": {
+    "schema": "go2rust-neutral-ordinary-dual-resource-process-stop/v1",
+    "phase": "actual_neutral_baseline",
+    "reason": "translate: exit 2; see captured stderr",
+    "variant_phase": "actual_ordinary_explicit_local_resource_translation"
+  },
+  "actual_translation": {
+    "exit": 2,
+    "stdout": "",
+    "stderr": "{\"code\":\"typed-ir-unsupported\",\"path\":\"\",\"line\":0,\"column\":0,\"detail\":\"unproved actual ordinary readonly constructor and retirement: actual error test result\"}\n",
+    "emitted_crate": false
+  },
+  "source_count": 14,
+  "native_input_count": 4
+}

@@ -176,6 +176,13 @@ func(r *typedIRImmutableTextErrorGlobalRoot) sourceCensus()(map[IRSpan]typedIRIm
 // object's header, never expose the global Place itself. Any raw
 // address, extra Store, capture or other storage use refuses.
 func(r *typedIRImmutableTextErrorGlobalRoot) irCensus(refs map[IRSpan]typedIRImmutableTextErrorSourceReference)error{
+    return r.irCensusWithLoadRequirement(refs,true)
+}
+
+// The ordinary resource root may be referenced only in the original
+// replaced checked body. Its generated original sole Store is still
+// independently verified; never manufacture an unused IRLoad.
+func(r *typedIRImmutableTextErrorGlobalRoot) irCensusWithLoadRequirement(refs map[IRSpan]typedIRImmutableTextErrorSourceReference,requireLoad bool)error{
     p:=r.program
     nstores:=0
     for _,f:=range p.Functions{
@@ -241,7 +248,7 @@ func(r *typedIRImmutableTextErrorGlobalRoot) irCensus(refs map[IRSpan]typedIRImm
         }
         if len(seen)!=len(places){return fmt.Errorf("unproved unused actual text-error global Place")}
     }
-    if nstores!=1||len(r.loads)==0{return fmt.Errorf("different actual text-error global Store/load census")}
+    if nstores!=1||(requireLoad&&len(r.loads)==0){return fmt.Errorf("different actual text-error global Store/load census")}
     return nil
 }
 

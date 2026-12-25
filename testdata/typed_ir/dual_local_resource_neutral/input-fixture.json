@@ -1,0 +1,43 @@
+{
+  "schema": "rustygopher-neutral-dual-local-resource-exact-authored-input-v1",
+  "scope": "Prospective exact independent authored ordinary source command input, no TreeDB, no previous native artifact. Raw bytes may only be materialized into future fresh isolated neutral fixture cwd by root-selected normal. No runtime materialization/execution performed here.",
+  "directories": [
+    "first",
+    "second"
+  ],
+  "files": {
+    "blocks.bin": {
+      "bytes": 16,
+      "hex": "05000000000000050501000000000006",
+      "sha256": "e530e3221f08533d763c34e46296ea9e2328ca72ec6136d1213a0ef482ebd57a"
+    },
+    "first/parcel-12.bin": {
+      "bytes": 5,
+      "hex": "616c706861",
+      "sha256": "8ed3f6ad685b959ead7022518e1af76cd816f8e8ec7ccdda1ed4018e8f2223f8"
+    },
+    "first/notes.txt": {
+      "bytes": 7,
+      "hex": "69676e6f726564",
+      "sha256": "3514cf816e5407a39cb7a1c1e1243f176dda121e06398a8934edb1dc426b0b34"
+    },
+    "second/parcel-34.bin": {
+      "bytes": 9,
+      "hex": "616263646566676869",
+      "sha256": "19cc02f26df43cc571bc9ed7b0c4d29224a3ec229529221725ef76d021c8326f"
+    }
+  },
+  "analytic_original_go_baseline": {
+    "stdout": "",
+    "stderr": "scans true\npairs true true false false\nold-size true false true false\nnew-size false false false false\nclosed true true\ndone true\n",
+    "stderr_sha256": "282387f240756d2ea59e383da73c11eea7908be77596e7f338ff4339d8018174",
+    "exit": 0
+  },
+  "analytic_parser_only_revision": {
+    "stdout": "",
+    "stderr": "scans true\npairs false false true true\nold-size false false false false\nnew-size true false true false\nclosed true true\ndone true\n",
+    "stderr_sha256": "933e0d39c7b8114958362c81145375025ce9ebf0ee94d28e91fac6546352aebf",
+    "exit": 0
+  },
+  "scope_limits": "Analytic source expectations only: actual source original parser recognizes parcel-12.bin and parcel-34.bin, skips notes, actual designated file sizes5/9, checksum-valid block snapshot last first byte5; exact generated parser revision changes IDs to112/134, not native or Rust proof. Capture tag callback yields distinct private metadata, not observed value claim."
+}

@@ -22,17 +22,27 @@ func(r *typedIRManualResourceUseProof) rootedForwardingSlots()(map[IRSymbolID]ty
 		r.root==nil||r.root.open==nil||r.root.close==nil||r.root.slot.function==nil||
 		r.root.slot.function!=r.root.open.function||r.root.slot.function!=r.root.close.function||
 		r.pointerType==0{return fail("owner")}
-	p,b,g:=r.program,r.bindings,r.bindings.Graph
-	owner:=r.root.slot
-	// Only the actual explicit selected v4 source transaction extends
-	// the original first (direct owner borrow) lifetime scope.
+	p:=r.program
+	// The legacy resource keeps its exact explicit selected v4
+	// bound; the independently selected local resource calls the
+	// shared theorem only after its own explicit source/use proof.
 	if p.dependencyCapsuleInput==nil||p.dependencyCapsuleInput.plan==nil||
 		!p.dependencyCapsuleInput.plan.localV4(){return fail("explicit-v4-owner")}
+	return typedIRManualResourceRootedForwardingSlots(p,r.bindings,r.root.slot,r.pointerType,r.forwards)
+}
+
+func typedIRManualResourceRootedForwardingSlots(p *IRProgram,b *typedIRInstanceBindings,
+	owner typedIRManualResourceSlot,pointerType IRTypeID,forwards []typedIRManualResourceForward)(map[IRSymbolID]typedIRManualResourceSlot,map[*IRFunction]bool,error){
+	fail:=func(reason string)(map[IRSymbolID]typedIRManualResourceSlot,map[*IRFunction]bool,error){
+		return nil,nil,fmt.Errorf("unproved actual resource owner-rooted forwarding (%s)",reason)
+	}
+	if p==nil||b==nil||b.Program!=p||b.Graph==nil||owner.function==nil||pointerType==0{return fail("owner")}
+	g:=b.Graph
 	if g.expanded!=len(g.instances){return fail("complete-graph")}
 	checked:=func(slot typedIRManualResourceSlot,formal bool)bool{
 		f:=slot.function
 		if f==nil||slot.variable==nil||slot.symbol==0||int(slot.symbol)>=len(p.Symbols)||
-			p.Symbols[slot.symbol].Type!=r.pointerType||p.Function(f.Symbol)!=f||
+			p.Symbols[slot.symbol].Type!=pointerType||p.Function(f.Symbol)!=f||
 			f.Closure!=0||f.InitOwner||f.ManualAdapter!=0||f.Receiver!=0||
 			f.Decl==nil||f.Body==nil||f.Body!=f.Decl.Body||f.Instance==0||b.functions[f.Instance]!=f.Symbol{return false}
 		x:=g.Instance(f.Instance)
@@ -47,7 +57,7 @@ func(r *typedIRManualResourceUseProof) rootedForwardingSlots()(map[IRSymbolID]ty
 			n:=0
 			for _,id:=range f.Params{
 				if id==0||int(id)>=len(p.Symbols){return false}
-				if p.Symbols[id].Type==r.pointerType{
+				if p.Symbols[id].Type==pointerType{
 					if id!=slot.symbol{return false}
 					n++
 				}
@@ -67,7 +77,7 @@ func(r *typedIRManualResourceUseProof) rootedForwardingSlots()(map[IRSymbolID]ty
 	// multiple direct incoming sites still has one exact source and IR
 	// slot. No other formal/local, including the owner's slot, may
 	// be installed as a borrowed destination.
-	for _,edge:=range r.forwards{
+	for _,edge:=range forwards{
 		if edge.from.function==nil||edge.location.function!=edge.from.function||
 			!checked(edge.to,true){return nil,nil,irUnsupported(edge.instruction.Span,"different actual resource forwarding source or borrowed formal")}
 		if edge.to.function==owner.function{
@@ -94,7 +104,7 @@ func(r *typedIRManualResourceUseProof) rootedForwardingSlots()(map[IRSymbolID]ty
 	// another handle, or an unrooted caller cannot acquire authority.
 	adj:=map[*IRFunction][]*IRFunction{}
 	indegree:=map[*IRFunction]int{}
-	for _,edge:=range r.forwards{
+	for _,edge:=range forwards{
 		from,ok:=byFunction[edge.from.function]
 		if !ok||from!=edge.from||allowed[edge.from.symbol]!=from||
 			!checked(from,from!=owner){
@@ -144,7 +154,7 @@ func(r *typedIRManualResourceUseProof) rootedForwardingSlots()(map[IRSymbolID]ty
 	// any resource-bearing instance, even via an ordinary helper
 	// that does not receive the header (e.g. owner reentry). Unrelated
 	// ordinary original cycles are not a new resource restriction.
-	if err:=r.resourceOriginalReferenceCycles(order);err!=nil{return nil,nil,err}
+	if err:=typedIRManualResourceOriginalReferenceCycles(p,b,order);err!=nil{return nil,nil,err}
 	return allowed,targets,nil
 }
 
@@ -153,9 +163,10 @@ type typedIRManualResourceOriginalReference struct{
 	expression ast.Expr
 }
 
-func(r *typedIRManualResourceUseProof) resourceOriginalReferenceCycles(slots []typedIRManualResourceSlot)error{
-	g,p:=r.bindings.Graph,r.program
+func typedIRManualResourceOriginalReferenceCycles(p *IRProgram,b *typedIRInstanceBindings,slots []typedIRManualResourceSlot)error{
 	fail:=func()error{return fmt.Errorf("different actual resource-bearing original graph reference")}
+	if p==nil||b==nil||b.Program!=p||b.Graph==nil{return fail()}
+	g:=b.Graph
 	cache:=map[IRInstanceID][]typedIRManualResourceOriginalReference{}
 	references:=func(id IRInstanceID)([]typedIRManualResourceOriginalReference,error){
 		if rows,ok:=cache[id];ok{return rows,nil}

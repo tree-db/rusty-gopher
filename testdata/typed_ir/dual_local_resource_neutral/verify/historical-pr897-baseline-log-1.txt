@@ -1,0 +1,5 @@
+2026-12-25T02:19:32.2978397Z [36;1m  '778468a4603aee37ee323f07225fa4731a9b744f1177a623769cb89969e4b16a' scripts/verify/neutral-dual-local-resource-custody.py \[0m
+2026-12-25T02:19:32.2979142Z [36;1m  'd896a88d4c29e45d944950e5cc5588285ee7a803e0055664b16d202e14a2cff8' scripts/verify/neutral-dual-local-resource-process.py \[0m
+2026-12-25T02:19:32.2979869Z [36;1m  '946f342cca7bd8754904d7cea7381c2f92687323bea5fe546ab767a81edd30f0' scripts/verify/neutral-dual-local-resource-typed-use.py \[0m
+2026-12-25T02:19:32.2980675Z [36;1m  '82864d6f20570dbc93fd5f293ad8430cc61b8e941ebd030b8cfe396f79e0d102' scripts/verify/neutral-dual-local-resource-physical.py \[0m
+2026-12-25T02:19:32.2981492Z [36;1m  '99bcb99f8c0f70e2fe4ff6810844b320c7f756fc652b2174ace9b7308cca43cd' scripts/verify/qualify-typed-ir-ordinary-dual-local-resources.py \[0m

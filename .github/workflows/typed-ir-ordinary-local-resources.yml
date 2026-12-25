@@ -1,0 +1,239 @@
+name: Typed-IR ordinary handwritten local resources
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-ordinary-local-resources.yml'
+      - '.github/actions/toolchain/**'
+      - 'internal/compiler/**'
+      - 'cli.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'scripts/verify/**'
+      - 'testdata/typed_ir/dual_local_resource_neutral/**'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: typed-ir-ordinary-local-resources-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  ordinary-local-resources:
+    name: Optional / standalone ordinary local resources and generated callback regeneration
+    if: ${{ github.head_ref == 'generic/ordinary-local-resources' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOFLAGS: ''
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOCACHEPROG: ''
+      GOFIPS140: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      GONOPROXY: 'none'
+      GOVCS: '*:off'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Authenticate current reviewed source, exact unchanged fixtures and pure retained proof verifiers
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:internal/compiler)" = '5a313f1dfea137938f611f59a411321756fdc1cc'
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = '2258951ff1e5d3865777b922bd48b9d56d6062e9'
+          test "$(git rev-parse HEAD:cli.go)" = '11a28ea72f57d1e03a247db323822e2a460efb6b'
+          test "$(git rev-parse HEAD:go.mod)" = '3223af785ef8fd36f09ed8c6fe066122929e8197'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          printf '%s  %s\n' \
+            '3757b7277f89752e7e1e4045ce28c10e4f2f14fc0e227693b52d6a97478ca1fd' internal/compiler/typed_ir.go \
+            '65c0b684f30dfbe1c0610ce9a3465e8cc6ea9ee69151b2d1786c5d9c012e1d01' internal/compiler/typed_ir_loader.go \
+            'b6b5a72f7cdc67ca2cbfe5b4a7e72a70f6247bf5553b76704f264ebd0c1f3180' internal/compiler/main.go \
+            '71be4bf65ec59dbb3c7f7eb74443f9c3003f4055751a6d8f9145d56b0e69397a' internal/compiler/typed_ir_instances.go \
+            '97a41fcb7ecb3a7ab68233743861da33c3ab1bb65c627785dc4b3f7fd2f779dc' internal/compiler/typed_ir_reachable_functions.go \
+            '36bc1ae35af95e66a2d0a1556f1a3c6dade6fb9085e461b679a1884c858abab6' internal/compiler/typed_ir_manual_local_resource_graph.go \
+            '016f56ef0596c1dde74ac934c49e95dc009882d8dcf1fb8a744aa5ae50d7719f' internal/compiler/typed_ir_manual_local_resource_body.go \
+            'b604e3f426845bda61f1cfc83e6372bce082e5fb5345015a6f7dd08e83c1bff8' internal/compiler/typed_ir_lower.go \
+            '9d11308f4713e1a4f1c27ff2771b02fac0a36f59d5e456a8a65d8fbe86bb1ce3' internal/compiler/typed_ir_verify.go \
+            '2c0c702b8bac2994e9b244789f1d5fe5b7b7493989697eccf096758100d09db1' internal/compiler/typed_ir_rust.go \
+            'f52d0d57efaa788a770fbc6e212513f4b2d7d0b50e2f7f6cdb9cea65a910b89a' internal/compiler/typed_ir_rust_memory.go \
+            'e3d6fcc316bb608b08b0fd711ff550e80f09162921ae68b1dd0fcf632a63b25b' internal/compiler/typed_ir_manual_local_resource_source.go \
+            'cabd8cbe04e10eb106f53698c6cf2a444fdad660cf501063b63eeea3fe42baa7' internal/compiler/typed_ir_manual_local_resource_source_test.go \
+            '8a70943a3ee63ad1937db35dd1c16155209a97ea5c47ac4c1146e7ea7bd5bd01' internal/compiler/typed_ir_manual_local_readonly_source.go \
+            '25621eceef14f8db3e753dba07c697ea35f073eafd6953f0d9d257ac9dc4ee69' internal/compiler/typed_ir_manual_local_readonly_source_test.go \
+            '062a0bbcbcdc256cda33cbf5e5a33f7d82476a255245ed6042e1725a70459f99' internal/compiler/typed_ir_manual_local_resource_site.go \
+            '43aefe01c10688affc31a65f8c8f79ec9339087fcb6c94a1b47f8780d73a5639' internal/compiler/typed_ir_manual_local_resource_lifetime_test.go \
+            '5f776ebc691e5785590277c96e01400414e2ac3cd61f8ea5c3dd6249c04a68c3' internal/compiler/typed_ir_manual_local_resource_use.go \
+            'b7fbf230ea3140fd271c708b1709374cb7d784ec56923fd630cc1424211396b5' internal/compiler/typed_ir_manual_local_resource_original_use.go \
+            '2a90d312d85dd815a5ca0b7d6e841fb5e72676f8e33f9c9e175fced1256dc293' internal/compiler/typed_ir_manual_dual_resource_use.go \
+            '0ca62aaedf6b22979515931a4d28010d6d56a97003140d17113673a769a15bd7' internal/compiler/typed_ir_manual_ordinary_guarded_root.go \
+            'ffeb8019c370b75a95204985e76a86458a285eb2ee760e377170ae85fb446527' internal/compiler/typed_ir_manual_ordinary_borrowed_view.go \
+            'fbdfa49baf6cd3c786c48cf9194a5398068a9f8ed0115ce2bcf72d36470bd58a' internal/compiler/typed_ir_manual_ordinary_resource_use.go \
+            '48d3a389c0ea3ea983c17b3df5b6b584accb5c211535a345cfbe4d9f5f09e637' internal/compiler/typed_ir_manual_ordinary_resource_use_receipt.go \
+            '2139a8db4d66496b4664cd815f6ca01ffbd1f4423b0b8a6537f8be1e74946f02' internal/compiler/typed_ir_manual_ordinary_resource_structural_test.go \
+            'd04b32248fec329e7a07cefe7bafa8327c7921a501359416262fbf8c40d4976b' internal/compiler/typed_ir_manual_ordinary_owned_types.go \
+            '9900b3a4f8b64a7efe7e004c4fb365b54b094fee8e386a49f4e7d1e3ae6f69e7' internal/compiler/typed_ir_manual_ordinary_owned_types_test.go \
+            '28a095de4bbef8707867f278dfe22bfc8b5533562db63ff7a2a876f1aa2d950a' internal/compiler/typed_ir_manual_resource_forwarding.go \
+            '47b0e19f3a8ca0276c5713be08cb271084aed383da28060a404a210c55a07ebc' internal/compiler/runtime/go_native_local_resource.rs \
+            'f7b22ba1119296fa431b136c628b93dca1662a9cda1411b2e8b6abdd2654b3b6' internal/compiler/runtime/go_native_local_inventory.rs \
+            '378137f4b0780812167dc20ccd6f0db79b604065f3b61bf88e9299bfb1f9825d' internal/compiler/runtime/go_native_readonly_snapshot.rs \
+            '7114666e346ba6ac356935b41ed1d8cba83d6f3c14a1bbfed97a02b863fd43da' internal/compiler/typed_ir_standard_string_reader.go \
+            'ac187f5e6d04ec35f7f981ae4edcb6cccfff5a6456f7625000c6511c680182fc' testdata/typed_ir/dual_local_resource_neutral/verify/readonly_snapshot_abi.rs \
+            '73fc2bea565e0983858374d3a315230ad627bc953a475cca6fe5b2b412ae91f7' scripts/verify/neutral-dual-local-resource-readonly-abi-process.py \
+            '7e41748c6f10e0cc8c948a2a7de776ccf1c22f414695f1d1e00e92fecdff0cd3' scripts/verify/neutral-dual-local-resource-readonly-abi-binding.py \
+            'e14cbfb38aa4bc476f93a1ec3c3ae880ebe3aa94e06d1376d4695ae6b921505a' scripts/verify/qualify-typed-ir-ordinary-readonly-resource-abi.py \
+            '4dd6333e0c0bf8d5d0ade8acc2783c40e0070d1185d4d75267a6952683621cf7' testdata/typed_ir/dual_local_resource_neutral/consumer/go.mod \
+            '2f228945bb851a5171985f0c0389afb13a35499314776e43b84342877ddb373b' testdata/typed_ir/dual_local_resource_neutral/consumer/blocksource/read.go \
+            '924b7b75c8781df4424d4a3f13207db32a2672cebc24a3ca4f583e72032bf492' testdata/typed_ir/dual_local_resource_neutral/consumer/catalog/inventory.go \
+            '1488a6ce3c0dbefb78436c5db6e3fd39ed4c5b2beebe97e99762379f89fce748' testdata/typed_ir/dual_local_resource_neutral/consumer/cmd/probe/main.go \
+            'a7f8350d9c6ea73f64ef78c6aa426413fd35b650d9e12a651650e4ac154c826e' testdata/typed_ir/dual_local_resource_neutral/revisions/catalog-v2.go.txt \
+            '4284178276faeee1ee4ccf826a2b3bef426a52ba106c9bedf77f1fdfa9670583' testdata/typed_ir/dual_local_resource_neutral/hand/inventory-construct.rs \
+            '56074e7855a084c6635bc31d662a039c98fee6092fa47755de2640ef733dd0be' testdata/typed_ir/dual_local_resource_neutral/hand/inventory-scan.rs \
+            '18760334f211f3188fe140caae9f5aefef5cfee9613ac4278cb4e1d30566fc11' testdata/typed_ir/dual_local_resource_neutral/hand/inventory-contains.rs \
+            'c242d9fbbbee9f5c9855e44004fdced623061497f38adaecbf6d399318232769' testdata/typed_ir/dual_local_resource_neutral/hand/inventory-retire.rs \
+            '8c50385fd80b79bcd52e979e4c98b758d6d720e6da0cda47956ed1e6eefe8140' testdata/typed_ir/dual_local_resource_neutral/hand/reader-open.rs \
+            'd404ad09c66be0f1653c42610b99b6523ddb7983aa9020ed1af15825cd6f1296' testdata/typed_ir/dual_local_resource_neutral/hand/reader-verify.rs \
+            '68c403e268ce3888d30bfd39d4f3f0e97ae48ed905fd2e1aeeaa7952d31e3f9d' testdata/typed_ir/dual_local_resource_neutral/hand/reader-count.rs \
+            '3eefdb3977c321231687f8b0d961f7040d1c14cf1ee3ee3edf312609e1211666' testdata/typed_ir/dual_local_resource_neutral/hand/reader-get.rs \
+            '6173fae174b31dea41dbf6d6b34d3c82d08789b7561a0e0b00dd50d374ebf24c' testdata/typed_ir/dual_local_resource_neutral/hand/reader-close.rs \
+            'd36c846140894b5893877f5122921795bdfeb1e4b53bd339e199253c74641b7c' testdata/typed_ir/dual_local_resource_neutral/ordinary-manifest-baseline.json.txt \
+            'bc476eaf02ca06be19e10682c9416d11deee9bca13da7064cd8a3f1dd9c62c30' testdata/typed_ir/dual_local_resource_neutral/ordinary-manifest-revised.json.txt \
+            '778468a4603aee37ee323f07225fa4731a9b744f1177a623769cb89969e4b16a' scripts/verify/neutral-dual-local-resource-custody.py \
+            '3e0b2b7f5acadbfc4fc6352583183d6eb7eed65c8642087fdf6aa5e892ceee80' scripts/verify/neutral-dual-local-resource-process.py \
+            '946f342cca7bd8754904d7cea7381c2f92687323bea5fe546ab767a81edd30f0' scripts/verify/neutral-dual-local-resource-typed-use.py \
+            'a8ca84c431831cf34666a6a350240fd1cd465a9d6c59e2688c10137a4b3852d5' scripts/verify/neutral-dual-local-resource-physical.py \
+            '1df465512035465ac5224031664eadd738ca6d557d8edb75375a0e07f0dbccae' scripts/verify/qualify-typed-ir-ordinary-dual-local-resources.py \
+            'ce046d51ae457eed8ccd54d9d2b0f659147288ca4b3e9e2aacb0074604eec8ac' internal/compiler/typed_ir_immutable_text_error_global.go \
+            'b7084e4f186bf5f64a2f59e8d1f1aafd010fb70bb44525c92630f0329434f240' internal/compiler/typed_ir_manual_ordinary_resource_input.go \
+            'c637d4f006b82dfb71c79817599c8c785b2838a0e834b1e674e8d1a63542e11a' internal/compiler/typed_ir_manual_ordinary_resource_plan.go \
+            '8eb1a55e777c89c437953186b82c6f84ce4dc6bacdae2bcf5ffcb6f66c67eee8' internal/compiler/typed_ir_manual_ordinary_resource_rust.go \
+            '05d7811170c332f8ed209525f3f63a76707002973e17db81e930d70aa65d750b' internal/compiler/typed_ir_manual_ordinary_resource_host.go \
+            '61ffd8630e07778d98451ff454514e2cd0612bb207e9ee6088eebdaebd5ea8d8' internal/compiler/typed_ir_manual_ordinary_resource_physical.go \
+            'b66c6fbd86cb0b1d36a686010814ba649d7d4d44ef29d47db112d1158c586989' testdata/typed_ir/dual_local_resource_neutral/input-fixture.json \
+            'd896a88d4c29e45d944950e5cc5588285ee7a803e0055664b16d202e14a2cff8' testdata/typed_ir/dual_local_resource_neutral/verify/historical-pr897-baseline-process.py.txt \
+            '0ea8b22121b0e0070e31d6773de69ead02954eed46587eed774d12368e8c49f7' testdata/typed_ir/dual_local_resource_neutral/verify/historical-pr897-baseline-log-1.txt \
+            'd3b303c5a68d9ce7d1f3f4f4a590d5b1122d1b82fbb8a92c38b00e52c4d17dcd' testdata/typed_ir/dual_local_resource_neutral/verify/historical-pr897-baseline-log-2.txt \
+            '09b535e5640fc9e17a1798562d886f90c7d3eb8c88b2fe5925273edef50fcb75' testdata/typed_ir/dual_local_resource_neutral/verify/historical-pr897-baseline-log-3.txt \
+            '0b2c528e915390432cc96b3490a51e0e8ca8400431c8e0239a73f243979fdb69' testdata/typed_ir/dual_local_resource_neutral/verify/historical-pr897-baseline-member-ledger.json \
+            '590bee8ddcb1397835c02dd0331d40d4d090c6583bc2f34f643fe9772ab0e828' scripts/verify/neutral-dual-local-resource-retained-native.py \
+            '1c990b83bcc43490182d0749b29755df1b4080ffa1a2850e41cce4cb6e5f094e' internal/compiler/typed_ir_manual_ordinary_iter_startup.go \
+            '13ea6356c60725f62d274791dc202f9f366632eceb677392574107d3ba89c676' testdata/typed_ir/dual_local_resource_neutral/verify/historical-pr897-fifth-baseline-generated-member-ledger.json \
+            'e0d3a54f54ba0753494fc764454a9f8d6fe60d4ca0fd37b22ff4d10aa38f8784' scripts/verify/neutral-dual-local-resource-retained-translation.py \
+            'e97631de915ea21ecf05801c2ee01d59818ba3e3479019a434266e0519e182e6' testdata/typed_ir/dual_local_resource_neutral/verify/historical-pr897-sixth-ordinary-positive-member-ledger.json \
+            'e6aa20f2c6a2055994d0972e9c5d91c1600a51b344bdd4e51f7ba47dcc378ea2' scripts/verify/restore-typed-ir-ordinary-dual-resource-positive.py \
+            'ed18ca3fab5704d9b64739c98069c5cd07b6a6c60fa9f1c01e7378f45bd98b69' internal/compiler/runtime/go_fmt_scalar.rs \
+            '2e1ee272dcb9fb3bcc2f05450286fc460bb8ee41184035edf5a9e579f0b4608a' internal/compiler/typed_ir_manual_ordinary_resource_asset_names_test.go \
+            'c3e2a93c501e57d89c22334e71e71aa073b3f49799bbfa8df3a867cda7f8869b' testdata/typed_ir/dual_local_resource_neutral/verify/historical-pr897-private-abi-member-ledger.json \
+            '1b7a1b06f93efb7e621fca221e47c6c40666bec1bbabf43a254dc1599c34a84e' scripts/verify/verify-typed-ir-ordinary-retained-readonly-resource-abi.py | sha256sum --strict --check
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: true
+          cache-dependency-path: go.mod
+      - name: Run current original checked-source alias and asset namespace regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(go env GOVERSION)" = go1.26.3
+          tmp="$(realpath "$RUNNER_TEMP")"
+          proof="$tmp/ordinary-local-resources-review-source"
+          mkdir -m 0700 "$proof"
+          set +e
+          go test -p=2 -mod=readonly -count=1 ./internal/compiler -run '^TestTypedIRManualOrdinary(LocalReadonlySnapshotOriginalSource|LocalReadonlySnapshotRefusesOtherSource|ResourceAssetNamespace)$' -v > "$proof/source-tests.stdout" 2> "$proof/source-tests.stderr"
+          result=$?
+          set -e
+          printf '%s\n' "$result" > "$proof/source-tests.status"
+          cat "$proof/source-tests.stdout"
+          cat "$proof/source-tests.stderr" >&2
+          test "$result" = 0
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Fetch the two exact previous ordinary and private ABI positive proofs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          artifact="$tmp/pr897-retained-positive-ordinary-dual-resource.zip"
+          test ! -e "$artifact" && test ! -e "$artifact.partial"
+          curl --fail --silent --show-error --proto '=https' --proto-redir '=https' \
+            --noproxy '*' --location --max-redirs 1 --retry 0 --max-time 180 --max-filesize 30637759 \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' \
+            --header 'X-GitHub-Api-Version: 2022-11-28' \
+            --output "$artifact.partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17820775881/zip"
+          test "$(wc -c < "$artifact.partial")" = 30637759
+          printf '%s  %s\n' 'c1d56ac65a4c1a0c57dfd218e135611c11877c2041ef88b081c4dcb706d0884c' "$artifact.partial" | sha256sum --check --strict
+          mv -- "$artifact.partial" "$artifact"
+          chmod 0444 "$artifact"
+          abi_artifact="$tmp/pr897-retained-positive-private-abi.zip"
+          test ! -e "$abi_artifact" && test ! -e "$abi_artifact.partial"
+          curl --fail --silent --show-error --proto '=https' --proto-redir '=https' \
+            --noproxy '*' --location --max-redirs 1 --retry 0 --max-time 180 --max-filesize 3764450 \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' \
+            --header 'X-GitHub-Api-Version: 2022-11-28' \
+            --output "$abi_artifact.partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17821072138/zip"
+          test "$(wc -c < "$abi_artifact.partial")" = 3764450
+          printf '%s  %s\n' '462a5ca0c08f8433e19a72aa35a610a50a4fbff498c44abc94eabe1fefc552e4' "$abi_artifact.partial" | sha256sum --check --strict
+          mv -- "$abi_artifact.partial" "$abi_artifact"
+          chmod 0444 "$abi_artifact"
+      - name: Rejoin both complete actual ordinary source, translated and Go/Rust transcript proofs without replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          prior="$tmp/ordinary-local-resources-proof"
+          evidence="$tmp/ordinary-local-resources-retained-positive"
+          python3 -IB scripts/verify/restore-typed-ir-ordinary-dual-resource-positive.py \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" \
+            --artifact "$tmp/pr897-retained-positive-ordinary-dual-resource.zip" \
+            --proof "$prior" --evidence "$evidence"
+          test "$(wc -c < "$prior/PROCESS-PROOF.json")" = 338485
+          printf '%s  %s\n' 'b10748eeef3a08aa3b42bb92e352076baf75d1aa735c994ba505eb248660ab02' "$prior/PROCESS-PROOF.json" | sha256sum --check --strict
+          test ! -e "$prior/STOP.json"
+          test -f "$evidence/RETAINED-POSITIVE-REFERENCE.json"
+      - name: Rejoin the completed private ABI and formatter tests without any executable replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          prior="$tmp/ordinary-local-resources-proof"
+          evidence="$tmp/ordinary-local-resources-retained-abi"
+          python3 -IB scripts/verify/verify-typed-ir-ordinary-retained-readonly-resource-abi.py \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" \
+            --prior-proof "$prior" \
+            --artifact "$tmp/pr897-retained-positive-private-abi.zip" \
+            --evidence "$evidence"
+          test -f "$evidence/RETAINED-ABI-REFERENCE.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Retain independent proof of exact earlier actual baseline and revised evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-ordinary-local-resources-retained-positive-proof
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/ordinary-local-resources-retained-positive/**
+            ${{ runner.temp }}/ordinary-local-resources-proof/PROCESS-PROOF.json
+      - name: Retain current checked-source regression logs and pure private ABI rejoin
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-ordinary-local-resources-reviewed-retained-abi-proof
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/ordinary-local-resources-review-source/**
+            ${{ runner.temp }}/ordinary-local-resources-retained-abi/**

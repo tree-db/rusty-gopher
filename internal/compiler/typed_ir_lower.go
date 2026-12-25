@@ -115,9 +115,14 @@ func lowerIRFunction(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction)error
     // its source body. Preserve the real shell and formal ABI; this
     // is not a fallback after failed ordinary lowering.
     if f.ManualAdapter!=0{
+        if f.localResource!=nil{return fmt.Errorf("conflicting manual local body and opaque resource operation")}
         if b==nil||p.manualPlan==nil{return fmt.Errorf("missing actual manual body authority")}
         if err:=lowerTypedIRManualBody(p,b,f);err!=nil{return err}
         return nil
+    }
+    if f.localResource!=nil{
+        if b==nil||p.localResourcePlanForMember(f.localResource)==nil{return fmt.Errorf("missing actual local opaque resource operation authority")}
+        return lowerTypedIRManualLocalResourceBody(p,b,f)
     }
     l:=&irASTLower{p:source,program:p,binding:b,fn:f,sig:sig,cur:f.Entry,local:make(map[IRSymbolID]bool),
         valueTypes:make(map[IRValueID]types.Type),placeTypes:make(map[IRPlaceID]types.Type),

@@ -73,7 +73,7 @@ func prepareTypedIRReachableFunctions(p *IRProgram,extraRoots ...typedIRRoot)(*t
 	}
 	if p.manualPlan!=nil&&p.manualPlan.program!=p{return nil,fmt.Errorf("different actual manual source plan")}
 	var selectedSource *IRProgram
-	if p.selectedSourceDispositions!=nil||p.privateInitializerPartition!=nil{selectedSource=p}
+	if p.selectedSourceDispositions!=nil||p.privateInitializerPartition!=nil||p.manualOrdinaryResources!=nil{selectedSource=p}
 	q,err:=buildTypedIRInstanceGraphWithSourcePolicies(order,roots,p.manualPlan,selectedSource)
 	if err!=nil {return nil,err}
 
@@ -205,6 +205,13 @@ func(b *typedIRInstanceBindings) functionShell(x *typedIRInstance,symbol IRSymbo
 		manual,err=b.Graph.checkedManualInstance(x)
 		if err!=nil{return nil,err}
 	}
+	var local *typedIRManualLocalResourceMember
+	if p.manualOrdinaryResources!=nil||x.LocalResource!=nil{
+		if b.Graph==nil||b.Graph.Instance(x.ID)!=x||b.Graph.selectedSourceProgram!=p{return nil,fmt.Errorf("different actual local resource instance graph")}
+		var err error
+		local,err=b.Graph.checkedLocalResourceInstance(x)
+		if err!=nil{return nil,err}
+	}
 	f:=&IRFunction{Symbol:symbol,Instance:x.ID,Package:p.packageIDs[x.Package.Type],Decl:x.Decl,InitOwner:x.InitOwner,
 		Values:make([]IRValue,1),Places:make([]IRPlace,1),Blocks:make([]IRBlock,1)}
 	if x.InitOwner {
@@ -242,6 +249,15 @@ func(b *typedIRInstanceBindings) functionShell(x *typedIRInstance,symbol IRSymbo
 			}
 		}
 		f.ManualAdapter=manual.id
+	}
+	if local!=nil{
+		if manual!=nil||f.ManualAdapter!=0||f.Decl!=local.Decl||f.Body!=local.Decl.Body||
+			f.Package!=p.packageIDs[local.Package.Type]||f.File!=b.sourceFile(local.Package,local.Decl)||
+			f.Closure!=0||f.InitOwner||len(f.Captures)!=0||len(f.CapturedCells)!=0||
+			(local.Signature.Recv()==nil)!=(f.Receiver==0){return nil,fmt.Errorf("local opaque operation lost its actual checked source shell")}
+		// The physical formals and result variables are ordinary typed
+		// symbols. Its dedicated one-op shell is verified independently.
+		f.localResource=local
 	}
 	if f.File==0 || f.Package==0 || f.Signature==0 {return nil,fmt.Errorf("incomplete function source/type shell")}
 	f.Entry=f.NewBlock()
