@@ -102,7 +102,7 @@ func (e irRustEmitter) memoryRecordDecl(id IRTypeID) (string, bool, error) {
 	}
 	b.WriteString("}\n")
 	if e.sharedPointers!=nil {
-		if !typedIRSharedPointerValue(e.p.Types[id].Go,e.p.GoSizes,map[types.Type]bool{},true){return "",true,fmt.Errorf("unproved shared pointer record carrier")}
+		if !e.sharedPointers.permits(e.p.Types[id].Go,true){return "",true,fmt.Errorf("unproved shared pointer record carrier")}
 		name:=e.memoryRecordName(id)
 		fmt.Fprintf(&b,"impl crate::go_shared_memory::structural::Sealed for %s {}\nimpl crate::go_shared_memory::SharedValue for %s { fn go_copy(&self) -> Self { Self {\n",name,name)
 		for k,f:=range t.Fields{field:=e.memoryFieldName(k,f.Name);fmt.Fprintf(&b,"    %s: crate::go_shared_memory::SharedValue::go_copy(&self.%s),\n",field,field)}

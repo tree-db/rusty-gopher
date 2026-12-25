@@ -15,7 +15,13 @@ func (e *irRustEmitter) interfaceType(id IRTypeID) (string,bool,error) {
     if id==0 || int(id)>=len(e.p.Types) { return "",false,nil }
     t:=e.p.Types[id].Go
     if t==nil{return "",false,nil} // synthetic IR state is not a Go runtime value
-    if _,ok:=typedIRRuntimeInterface(t);ok {return "crate::go_interface::InterfaceValue",true,nil}
+    if _,ok:=typedIRRuntimeInterface(t);ok {
+        if e.sharedPointers!=nil&&e.sharedPointers.emptyInterface{
+            if !typedIRSharedEmptyInterface(t){return "",true,fmt.Errorf("unproved shared interface type")}
+            return "crate::go_shared_empty_interface::SharedInterface",true,nil
+        }
+        return "crate::go_interface::InterfaceValue",true,nil
+    }
     if types.Identical(t,types.Typ[types.UntypedNil]) {
         // This temporary is never a boxed concrete value. Its typed
         // conversion produces the actual carrier or pointer zero.
@@ -28,7 +34,13 @@ func (e *irRustEmitter) interfaceZero(id IRTypeID) (string,bool,error) {
     if id==0 || int(id)>=len(e.p.Types) {return "",false,nil}
     t:=e.p.Types[id].Go
     if t==nil{return "",false,nil} // synthetic IR state is not a Go runtime value
-    if _,ok:=typedIRRuntimeInterface(t);ok {return "crate::go_interface::InterfaceValue::nil()",true,nil}
+    if _,ok:=typedIRRuntimeInterface(t);ok {
+        if e.sharedPointers!=nil&&e.sharedPointers.emptyInterface{
+            if !typedIRSharedEmptyInterface(t){return "",true,fmt.Errorf("unproved shared empty-interface zero")}
+            return "crate::go_shared_empty_interface::SharedInterface::nil()",true,nil
+        }
+        return "crate::go_interface::InterfaceValue::nil()",true,nil
+    }
     if types.Identical(t,types.Typ[types.UntypedNil]) { return "()",true,nil }
     return "",false,nil
 }
@@ -279,6 +291,7 @@ func (e *irRustEmitter) interfaceBoxExpression(plan *typedIRInterfaceBox,source 
 // are still actual dynamic operations; exact Go panic/recover text and
 // unwinding are a separate generic runtime integration.
 func (e *irRustEmitter) interfaceInstruction(i IRInstr)(string,bool,error){
+    if code,handled,err:=e.sharedInterfaceInstruction(i);handled||err!=nil{return code,handled,err}
     valueType:=func(v IRValueID)(types.Type,error){return irInterfaceValueType(e.p,e.fn,v)}
     if e.interfaces==nil{return "",false,nil}
     q:=e.interfaces

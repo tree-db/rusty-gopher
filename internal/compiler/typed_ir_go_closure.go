@@ -77,7 +77,7 @@ func typedIRGoImmutableCapture(pkg *Package,capture typedIRCapture)(typedIRImmut
     if pkg==nil||pkg.Info==nil||pkg.Type==nil||capture.Var==nil||capture.Var.IsField()||
         capture.Var.Pkg()!=pkg.Type||capture.Var.Parent()==pkg.Type.Scope()||
         capture.Owner==nil||capture.Declaration==nil||!capture.SharedCell||
-        capture.Iteration!=typedIRCaptureOrdinary||!typedIRThreadValue(capture.Type,map[types.Type]bool{}){
+        capture.Iteration!=typedIRCaptureOrdinary||!typedIRSharedCaptureCandidate(capture.Type){
         return bad,false
     }
     id,ok:=capture.Declaration.(*ast.Ident)
