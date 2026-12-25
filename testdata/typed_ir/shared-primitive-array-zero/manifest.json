@@ -1,0 +1,50 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 1014,
+    "run": 51811453708,
+    "artifact": 17859235180,
+    "artifact_sha256": "ced0c4b9bab1acb5939988f7d1e1999565bd1a1b6a4a626fd8cbf930a36c5432",
+    "receipt_path": "testdata/typed_ir/entry-global-channel/retained-1014.json",
+    "receipt_sha256": "a763fd8c4dca1df9125ea65d914b895e0e513c93ae4d524315c8db8a15105620"
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/entry-global-channel/retained-1014.json",
+    "sha256": "a763fd8c4dca1df9125ea65d914b895e0e513c93ae4d524315c8db8a15105620",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "detail": "go closure capture is not a checked immutable Send value",
+      "path": "issue13169.go",
+      "line": 32,
+      "column": 3
+    }
+  },
+  "cases": [
+    {
+      "id": "shared-primitive-array-zero",
+      "neutral_source": "package main\n\ntype Octet uint8\ntype Named [4]Octet\n\nfunc worker(p *int, c chan int) { c <- *p }\n\nfunc main() {\n    anchor:=7\n    c:=make(chan int)\n    go worker(&anchor,c)\n    println(<-c)\n    var bytes [1024]byte\n    var named Named\n    var flags [3]bool\n    var fs [2]float64\n    var signed [4]int16\n    var strs [2]string\n    var empty [0]bool\n    println(bytes[0],bytes[1023],named[3],flags[1],fs[0]==0.0,1.0/fs[1]>0.0,signed[1],len(strs[0]),len(empty))\n    copied:=bytes\n    copied[1023]=23\n    named[1]=9\n    flags[2]=true\n    signed[2]=-7\n    strs[0]=\"go\"\n    println(bytes[1023],copied[1023],named[1],flags[2],signed[2],strs[0],len(strs[1]))\n}\n",
+      "required_markers": [
+        "crate::go_memory::Array::<u8, 1024>([0; 1024])",
+        "crate::go_memory::Array::<u8, 4>([0; 4])",
+        "crate::go_memory::Array::<bool, 3>([false; 3])",
+        "crate::go_memory::Array::<f64, 2>([0.0; 2])",
+        "crate::go_memory::Array::<i16, 4>([0; 4])",
+        "crate::go_memory::Array::<bool, 0>([false; 0])",
+        "crate::go_memory::Array<Vec<u8>, 2>>::default()"
+      ]
+    },
+    {
+      "id": "ordinary-array-default",
+      "neutral_source": "package main\nfunc main(){var a [23]uint8;var b [2]string;a[1]=7;b[0]=\"a\";println(a[0],a[1],b[0],len(b[1]))}\n",
+      "required_markers": [
+        "crate::go_memory::Array<u8, 23>>::default()",
+        "crate::go_memory::Array<Vec<u8>, 2>>::default()"
+      ]
+    }
+  ]
+}
