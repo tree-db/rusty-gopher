@@ -31,7 +31,7 @@
             "declaration_sha256": "d3b1ed57945bb5c457a6815849339fd1f28f8cd2705b336cdd358cdf9ec0c9c5",
             "body_sha256": "ccae440a7597c664ce609598114f7ebd2add90c49ace41bf2311aeef5792be1f",
             "rust_file": "hand/ledger-accepts.rs",
-            "rust_sha256": "262f72b204f6aa33e247d438bb0c514775b02a9973771ea9c76764e250e0b17e"
+            "rust_sha256": "f53004cee32144f46953cbb17b5c0d59416f1528f2c3e1d18eab4cb5ffb973eb"
           },
           {
             "role": "retire",
