@@ -417,7 +417,7 @@ func loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,ca
 	l:=&typedIRLoader{c:c,sizes:sizes,captured:map[*ast.File][]byte{}}
 	var archive *typedIROrdinaryArchivedSource
 	if controlledArchiveDiscovery&&typedIRArchivedRowsContainDependency(raw){
-		raw,archive,err=prepareTypedIROrdinaryArchivedSource(root,dir,probe,environment,envArgs,listArgs)
+		raw,archive,err=prepareTypedIROrdinaryArchivedSource(root,dir,probe,environment,envArgs,listArgs,archiveDiagnostics...)
 		if err!=nil{return nil,err}
 		l=archive.graph.checker
 		c=l.c

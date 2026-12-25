@@ -269,7 +269,8 @@ func typedIROrdinaryArchiveEligible(root string, probe *exec.Cmd, env typedIRGoE
 	return err == nil && filepath.IsAbs(cache) && actual == cache && !in(root, cache) && !in(cache, root)
 }
 
-func prepareTypedIROrdinaryArchivedSource(root, dir string, probe *exec.Cmd, env typedIRGoEnvironment, args, listArgs []string) ([]byte, *typedIROrdinaryArchivedSource, error) {
+func prepareTypedIROrdinaryArchivedSource(root, dir string, probe *exec.Cmd, env typedIRGoEnvironment, args, listArgs []string, diagnostics ...*typedIRDiagnosticTxn) ([]byte, *typedIROrdinaryArchivedSource, error) {
+	if len(diagnostics)>1{return nil,nil,fmt.Errorf("different archive source admission diagnostic transaction")}
 	if !typedIROrdinaryArchiveEligible(root, probe, env) {
 		return nil, nil, fmt.Errorf("missing controlled archived ordinary package discovery profile")
 	}
@@ -287,7 +288,14 @@ func prepareTypedIROrdinaryArchivedSource(root, dir string, probe *exec.Cmd, env
 	if err != nil {
 		return nil, nil, err
 	}
-	s.graph, err = checkTypedIRArchivedSourceGraph(root, s.env, s.rows, s.pin)
+	var admission *typedIRArchiveAdmissionReport
+	if len(diagnostics)==1&&diagnostics[0]!=nil&&diagnostics[0].opts.Scope=="selected"{
+		d:=diagnostics[0]
+		if d.root!=root||d.archiveCache!=s.cache||d.archivePathUnsafe||d.archiveAdmission!=nil{return nil,nil,fmt.Errorf("different actual archive source admission diagnostic owner")}
+		admission=&typedIRArchiveAdmissionReport{}
+		d.archiveAdmission=admission
+	}
+	s.graph, err = checkTypedIRArchivedSourceGraph(root, s.env, s.rows, s.pin, admission)
 	if err != nil {
 		return nil, nil, err
 	}
