@@ -24,7 +24,8 @@ type irRustEmitter struct {
 	fn *IRFunction
 	interfaces *typedIRInterfacePlanner
 	sharedPointers *typedIRSharedPointerPlan // exact ordinary whole-entered typed pointer carrier
-	complexScalars bool // checked ordinary scalar-only complex profile
+	complexScalars bool // checked ordinary scalar/finite complex profile
+	recursiveSlices *typedIRRecursiveSlicePlan // exact checked nominal recursive slice SCC
 	typePath map[IRTypeID]bool // active recursive type-rendering path
 	boundedAppendBlock IRBlockID // exact current ordinary instruction owner, never a supplied textual location
 	boundedAppendIndex int
@@ -668,7 +669,8 @@ func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner
 	if err!=nil{return err}
 	sharedPointers,err:=prepareTypedIRSharedPointers(p,interfaces);if err!=nil{return err}
 	complexScalars,err:=prepareTypedIRComplexScalars(p,sharedPointers);if err!=nil{return err}
-	e:=irRustEmitter{p:p,interfaces:interfaces,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars}
+	recursiveSlices,err:=prepareTypedIRRecursiveSlices(p,sharedPointers);if err!=nil{return err}
+	e:=irRustEmitter{p:p,interfaces:interfaces,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars,recursiveSlices:recursiveSlices}
 	ordinaryResource,err:=newTypedIRManualOrdinaryResourceEmission(e)
 	if err!=nil{return err}
 	e.ordinaryResource=ordinaryResource
