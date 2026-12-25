@@ -139,7 +139,7 @@ def completed_case(row, held, pins):
          "different exact prior native oracle")
     rec={"id":row["id"],"source":pin(source),"module":pin(MODULE),"native_build":native_build,
          "native":oracle,"native_reexecution":False,"new_native_executed":False,"retained_prior_actual":True,
-         "historical_artifact":held["artifact"],"profiles":{}}
+         "historical_artifact":held["artifact"],"profiles":{},"new_batch_executed":False}
     if "refusal" in row:
         need(row["id"]==held["first_negative"]["id"],"different prior negative")
         neg=held["first_negative"];normal=neg["normal_stderr"].encode();stdout=neg["batch_stdout"].encode()
@@ -191,6 +191,81 @@ def completed_case(row, held, pins):
              "linked":sorted(links),"binary_unretained_in_prior_artifact":True}
     return rec
 
+
+SECOND_RETAINED_SHA="729380ad85ae6243908eedb5a9c34bd5b5aac664add3acd4f84f6c16b84c44e8"
+SECOND_RETAINED_BYTES=17539
+
+def read_second_completed(manifest, out, first):
+    raw=(manifest.parent/"retained-second-1079.json").read_bytes()
+    need(len(raw)==SECOND_RETAINED_BYTES and sha(raw)==SECOND_RETAINED_SHA,
+         "different second retained artifact custody")
+    held=json.loads(raw)
+    need(held["schema"]=="rusty-gopher-panic-context-second-artifact/v1" and
+         held["artifact"]==17876677155 and held["artifact_bytes"]==31391 and
+         held["artifact_sha256"]=="18acfa8c6a40ca2ca1dcbf06ca0fe2555135e611111f1ec65a048c3a60769b70" and
+         held["head"]=="3bd20d2d7b7e1ee57edcc99054b4153db1162f43" and
+         held["tree"]=="c87c86faba337423ff84fe734c0475404227d5e1" and
+         held["checkout"]=="313de1e4f389c9c259bdb74cb67dd3f0fe3c774f" and
+         held["run"]==51858695660 and held["job"]==160328337364,"different second prior actual artifact")
+    completed=["active-dynamic-ancestor","active-deferred-invocation","active-range-lexical-owner"]
+    need(held["completed"]==completed and held["pending_batch"]=="recover-boundary" and
+         set(held["completed_reports"])==set(held["completed_normal_stderr"])==set(completed),
+         "different second prior case roster")
+    pins=held["member_pins"]
+    need(len(pins)==79 and all(set(p)=={"bytes","sha256"} and type(p["bytes"]) is int and p["bytes"]>=0 and
+         re.fullmatch("[0-9a-f]{64}",p["sha256"]) for p in pins.values()) and
+         pins["panic-context-proof/retained-completed-1079.json"]=={"bytes":RETAINED_BYTES,"sha256":RETAINED_SHA},
+         "invalid second artifact inventory or first artifact custody")
+    for label in first["completed"]:
+        prefix="panic-context-proof/"+label+"/"
+        need({k[len(prefix):] for k in pins if k.startswith(prefix)}=={"source/main.go","source/go.mod"},
+             "prior completed case unexpectedly replayed")
+    need(not any(k.startswith("panic-context-proof/recover-boundary/batch") or
+                 k.startswith("panic-context-proof/worker-boundary/") or
+                 k.startswith("panic-context-proof/opaque-import-boundary/") for k in pins),
+         "different second stop boundary")
+    (out/"retained-second-1079.json").write_bytes(raw)
+    return held,pins
+
+def second_completed_case(row,held,pins):
+    label=row["id"]
+    prefix="panic-context-proof/"+label+"/"
+    old=lambda leaf:pins[prefix+leaf]
+    def result(name,code):
+        need(old(name+".status")==pin(f"{code}\n".encode()),"different second prior actual status "+name)
+        return {"exit":code,"stdout":old(name+".stdout"),"stderr":old(name+".stderr")}
+    source=row["source"].encode()
+    need("refusal" in row and old("source/main.go")==pin(source) and old("source/go.mod")==pin(MODULE),
+         "different second retained source/module")
+    native_build=result("native-build",0);oracle=result("native",row["exit"]);tr=result("translate",2)
+    pending=label==held["pending_batch"]
+    normal=(held["recover_normal_stderr"] if pending else held["completed_normal_stderr"][label]).encode()
+    reject=json.loads(normal)
+    need(native_build["stdout"]==native_build["stderr"]==oracle["stdout"]==tr["stdout"]==pin(b"") and
+         oracle["stderr"]==pin(row["stderr"].encode()) and tr["stderr"]==pin(normal) and
+         reject["code"]=="typed-ir-unsupported" and reject["detail"]==row["refusal"] and
+         not any(k.startswith(prefix+"generated/") or k.startswith(prefix+"batch-generated/") for k in pins),
+         "different exact second native or primary refusal custody")
+    rec={"id":label,"source":pin(source),"module":pin(MODULE),"native_build":native_build,
+         "native":oracle,"native_reexecution":False,"new_native_executed":False,"retained_prior_actual":True,
+         "historical_artifact":held["artifact"],"profiles":{},"translation":tr,
+         "diagnostic":reject,"status":"structured-refusal","new_batch_executed":False}
+    if pending:
+        need(label=="recover-boundary" and row["exit"]==0 and reject["line"]==2 and reject["column"]==69 and
+             pin(normal)=={"bytes":158,"sha256":"d7487c10950c480961afef3c32400cfd96b272f0e727782d7c4acde5bfcd115a"},
+             "different pending recover primary")
+    else:
+        batch=result("batch",2);report=held["completed_reports"][label]
+        need(batch["stderr"]==tr["stderr"] and batch["stdout"]["bytes"]>0 and
+             report["schema"]=="go2rust-typed-ir-diagnostics/v1" and report["status"]=="failed" and
+             report["scope"]=="reachable" and report["stage"]=="emit" and report["graph_state"]=="known_graph" and
+             report["normal_failure"]==reject and old("batch.json")["bytes"]>0,
+             "different second completed actual diagnostic report")
+        # The exact prior target already ran and passed full report-derived
+        # stdout checking for this case. Preserve the raw process/report pins.
+        rec.update(batch=old("batch.json"),batch_process=batch)
+    return rec,normal
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     for name in ("compiler","go","cargo","rustc","manifest","out"):
@@ -207,6 +282,10 @@ def main():
     rows=m["cases"]
     held,prior_pins=read_completed(manifest,out)
     need([r["id"] for r in rows[:4]]==held["completed"],"prior cases not exact manifest prefix")
+    second,second_pins=read_second_completed(manifest,out,held)
+    need([r["id"] for r in rows[4:7]]==second["completed"] and rows[7]["id"]==second["pending_batch"] and
+         [r["id"] for r in rows[8:]]==["worker-boundary","opaque-import-boundary"],
+         "different exact remaining first-native roster")
     need(len(rows)==10 and len({r["id"] for r in rows})==10 and
          sum("refusal" not in r for r in rows)==3,"different case roster")
     need(all(set(r) in ({"id","source","exit","stderr"},{"id","source","exit","stderr","refusal"}) and
@@ -257,6 +336,24 @@ def main():
         if label in held["completed"]:
             receipts.append(completed_case(row,held,prior_pins))
             continue
+        if label in second["completed"] or label==second["pending_batch"]:
+            rec,normal=second_completed_case(row,second,second_pins)
+            if label==second["pending_batch"]:
+                # Exact native and normal CLI already ran. Only the never
+                # executed batch invocation is new for this source.
+                batch_crate=root/"batch-generated";batch=root/"batch.json"
+                command=[compiler,"translate","--backend","typed-ir","--source",src,"--package",".",
+                    "--out",batch_crate,"--tests","omit","--postprocess","none","--diagnostics",batch,
+                    "--diagnostic-scope","reachable"]
+                probe=run(root,"batch",command,expected=2)
+                need(probe.stderr==normal and batch.is_file() and not batch.is_symlink() and
+                     not batch_crate.exists(),label+": current batch changed exact prior primary/output")
+                report_raw=batch.read_bytes();report=json.loads(report_raw)
+                need(report["normal_failure"]==rec["diagnostic"] and probe.stdout==render_batch_summary(report,batch),
+                     label+": current batch report or exact summary differs from retained primary")
+                rec.update(batch=pin(report_raw),batch_process=status(probe),new_batch_executed=True)
+            receipts.append(rec)
+            continue
         native=run(root,"native-build",[go,"build","-p=2","-mod=readonly","-o",root/"native","."],cwd=src)
         oracle=run(root,"native",[root/"native"],e=runtime,expected=row["exit"])
         need(not oracle.stdout and oracle.stderr==row["stderr"].encode(),label+": actual native bytes differ")
@@ -266,7 +363,7 @@ def main():
         tr=run(root,"translate",command,expected=2 if "refusal" in row else 0)
         rec={"id":label,"source":pin(source),"module":pin(MODULE),"native_build":status(native),
              "native":status(oracle),"native_reexecution":False,"new_native_executed":True,"retained_prior_actual":False,
-             "translation":status(tr),"profiles":{}}
+             "translation":status(tr),"profiles":{},"new_batch_executed":False}
         if "refusal" in row:
             need(not tr.stdout and not crate.exists(),label+": refusal generated output")
             reject=json.loads(tr.stderr)
@@ -282,7 +379,8 @@ def main():
             report_raw=batch.read_bytes();report=json.loads(report_raw)
             need(report["normal_failure"]==reject and probe.stdout==render_batch_summary(report,batch),
                  label+": different actual structured primary or reporter summary")
-            rec.update(status="structured-refusal",diagnostic=reject,batch=pin(report_raw),batch_process=status(probe))
+            rec.update(status="structured-refusal",diagnostic=reject,batch=pin(report_raw),batch_process=status(probe),
+                       new_batch_executed=True)
             receipts.append(rec)
             continue
         report=json.loads((crate/"go2rust-typed-ir.json").read_bytes())
@@ -341,8 +439,9 @@ def main():
         "runtime_GOTRACEBACK":"none","full_default_traceback_parity":False,
         "prior_context":m["prior_context"],"runtime_source_pins":RUNTIME_PINS,
         "retained_completed_artifact":held["artifact"],"retained_completed_sha256":RETAINED_SHA,
+        "retained_second_artifact":second["artifact"],"retained_second_sha256":SECOND_RETAINED_SHA,
         "cases":receipts},indent=2)+"\n")
-    print("PASS: 3 retained actual exact D/R positives, 1 retained actual structured refusal, 6 first-native structured refusals; no completed workload replay")
+    print("PASS: 3 retained exact D/R, 4 retained complete refusals, recover batch only on prior oracle, 2 first-native refusals; no completed workload replay")
 
 if __name__=="__main__":
     main()

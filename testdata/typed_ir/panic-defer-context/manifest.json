@@ -73,7 +73,7 @@
       "source": "package main\nfunc main(){defer func(){if recover()!=nil{println(\"recovered\")}}();panic(\"recover\")}\n",
       "exit": 0,
       "stderr": "recovered\n",
-      "refusal": "recover"
+      "refusal": "builtin panic with an actual deferred registration requires the unwind owner"
     },
     {
       "id": "worker-boundary",
