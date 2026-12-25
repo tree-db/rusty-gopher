@@ -742,7 +742,7 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 		fail("typed-ir-append-profile","private bounded value append requires a fresh ordinary command with --tests omit --postprocess none and no other source/manual/diagnostic profile")
 	}
 	if sourceManifest!=""&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenance.Enabled||rustSourceMap){fail("typed-ir-source-dispositions","selected source dispositions require an ordinary fresh typed-ir command, --tests omit --postprocess none, no maintenance/external/capsule/append/source-map profile")}
-	if rustSourceMap&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenance.Enabled){fail("typed-ir-rust-source-map","unsupported source map command profile")}
+	if rustSourceMap&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""){fail("typed-ir-rust-source-map","unsupported source map command profile")}
 	if diagnostics.Path!=""&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenance.Enabled){fail("typed-ir-diagnostics","unsupported diagnostic command profile")}
 	diagnosticTxn,diagnosticErr:=prepareTypedIRDiagnostics(src,out,diagnostics)
 	if diagnosticErr!=nil{fail("typed-ir-diagnostics",diagnosticErr.Error())}
@@ -973,10 +973,15 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 		if err!=nil{typedIRReport(program,err)}
 	}
 	progress.phase("rust.emit")
+	var deferredSourceMap *typedIRRustSourceMapCapture
 	if diagnosticTxn!=nil{diagnosticTxn.stage="emit"}
 	if rustSourceMap{
 		capture,mapErr:=newTypedIRRustSourceMapCapture(program,bindings)
 		if mapErr!=nil{fail("typed-ir-rust-source-map",mapErr.Error())}
+		if maintenanceTxn!=nil{
+			if mapErr=maintenanceTxn.attachRustSourceMap(capture);mapErr!=nil{fail("typed-ir-rust-source-map",mapErr.Error())}
+			deferredSourceMap=capture
+		}
 		if err=emitTypedIR(program,interfaces,capture);err!=nil{typedIRReport(program,err)}
 	}else if err=emitTypedIR(program,interfaces);err!=nil{typedIRReport(program,err)}
 	progress.phase("output.source_custody")
@@ -1020,7 +1025,7 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 		if err!=nil||checkedOut!=out{fail("typed-ir-manual-local-resources","ordinary resource output changed before publication")}
 	}
 	progress.phase("output.maintenance")
-	maintenanceReport,changes,err:=maintenanceTxn.finish(bindings)
+	maintenanceReport,changes,err:=maintenanceTxn.finish(bindings,deferredSourceMap)
 	if err!=nil{fail("typed-ir-manual-maintenance",err.Error())}
 	if diagnosticTxn!=nil{
 		diagnosticTxn.stage="publication"

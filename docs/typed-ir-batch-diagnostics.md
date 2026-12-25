@@ -117,15 +117,38 @@ Rust diagnostic mode below handles downstream Cargo checks.
 
 For a freshly generated ordinary executable crate, explicitly ask for
 exact physical Rust function ranges at translation time. The input may
-include explicitly selected local v1 manual bodies, but the first source
-map profile does not include maintenance, test, append, external or
-capsule profiles, or formatting/fix postprocessing.
+include explicitly selected local v1 manual bodies and ordinary v1
+function maintenance (including separate generation, regeneration and
+candidate output). The profile still excludes later maintenance ABIs,
+test, append, external or capsule profiles, and formatting/fix
+postprocessing.
 
 ```sh
 go2rust translate --backend typed-ir --source ./consumer --package . \
   --tests omit --postprocess none --rust-source-map --out ./generated
 go2rust diagnose-rust --generated ./generated --report ./rust-check.json
 ```
+
+For a maintained crate, keep the same function-level manifest and
+regeneration options, and add the map flag:
+
+```sh
+go2rust translate --backend typed-ir --source ./consumer --package . \
+  --tests omit --postprocess none --manual-maintain \
+  --manual-adapters ./consumer/owned/manual.json --manual-previous ./prior \
+  --rust-source-map --out ./next
+go2rust diagnose-rust --generated ./next --report ./next-rust-check.json
+```
+
+The source map and maintenance ownership ledger are deliberately
+acyclic. The map records the final maintenance report and every other
+generated member except itself and the outer ownership marker. The outer
+marker includes exactly those same rows plus the actual source-map
+digest. Diagnosis requires the exact reconstructed outer ledger and
+physical bytes. A missing or edited marker refuses before Cargo rather
+than weakening the source map or falling back to a legacy receipt.
+Generated candidate bodies remain candidates; neither mapping nor a
+successful Cargo check replaces, removes, or promotes handwritten code.
 
 The second command is an explicit check of a generated ordinary crate;
 it launches pinned local Cargo and Rust 1.93.1 in a fresh isolated build

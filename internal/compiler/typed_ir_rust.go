@@ -833,7 +833,13 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 		if err!=nil{return err};out["go2rust-original-test-roots.json"]=append(data,'\n')
 	}
 	if sourceMap!=nil{
-		if err:=sourceMap.finish(out,c.manifest);err!=nil{return err}
+		// The v1 maintenance transaction must first emit its report, then
+		// finish this map, then build the outer generated ownership ledger.
+		if sourceMap.maintenance==nil{
+			if err:=sourceMap.finish(out,c.manifest);err!=nil{return err}
+		}else if sourceMap.maintenance.p!=p||sourceMap.finished{
+			return fmt.Errorf("different deferred maintenance Rust source-map owner")
+		}
 	}
 	c.files=out
 	return nil

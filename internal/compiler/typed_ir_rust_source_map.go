@@ -50,6 +50,7 @@ type typedIRRustSourceMapCapture struct {
 	b *typedIRInstanceBindings
 	seen map[*IRFunction]bool
 	intervals map[string][]typedIRRustSourceMapInterval
+	maintenance *typedIRManualMaintenanceTxn // exact ordinary v1 deferred finalization only
 	finished bool
 }
 
@@ -236,6 +237,7 @@ func(c *typedIRRustSourceMapCapture) finish(out map[string][]byte,entries []Entr
 	}
 	for _,fn:=range c.p.Functions{if !c.seen[fn]{return fmt.Errorf("missing actual Rust source-map function")}}
 	if _,exists:=out[typedIRRustSourceMapPath];exists{return fmt.Errorf("duplicate actual Rust source-map receipt")}
+	if _,hasMaintenance:=out[typedIRManualMaintenancePath];hasMaintenance!=(c.maintenance!=nil){return fmt.Errorf("different actual maintenance Rust source-map receipt ordering")}
 	// Keep the first Cargo diagnostic profile dependency-free. The
 	// separate command must authenticate this exact generated pair.
 	if !typedIRRustSourceMapCargoPair(out){return fmt.Errorf("different ordinary dependency-free Cargo project")}
@@ -481,8 +483,27 @@ func typedIRReadRustSourceMap(dir string)(*typedIRRustSourceMap,map[string][]byt
 	if err!=nil{return nil,nil,err}
 	m,err:=typedIRRustSourceMapDecode(raw);if err!=nil{return nil,nil,err}
 	if m.Scope!="emitted"{return nil,nil,fmt.Errorf("source map is not an actual emitted receipt")}
-	files,err:=typedIRProjectReadInventory(actual,m.Ownership,typedIRRustSourceMapPath,raw)
-	if err!=nil{return nil,nil,err}
+	var files map[string][]byte
+	if typedIRRustSourceMapHasMaintenance(m){
+		// The map owns every other generated file, including the
+		// maintenance report. The outer ownership marker owns the map.
+		// Reconstruct the only possible outer marker; never follow an
+		// independently edited or weaker second ledger.
+		want,err:=typedIRRustSourceMapMaintenanceOwnership(m,raw)
+		if err!=nil{return nil,nil,err}
+		outerRaw,err:=typedIRProjectReadRegular(filepath.Join(actual,typedIRProjectOwnershipPath),int64(len(want)))
+		if err!=nil||!bytes.Equal(want,outerRaw){return nil,nil,fmt.Errorf("different exact maintenance source-map ownership envelope")}
+		outer,err:=typedIRProjectDecodeOwnership(outerRaw)
+		if err!=nil{return nil,nil,err}
+		files,err=typedIRProjectReadInventory(actual,outer,typedIRProjectOwnershipPath,outerRaw)
+		if err!=nil{return nil,nil,err}
+		if !bytes.Equal(files[typedIRRustSourceMapPath],raw){return nil,nil,fmt.Errorf("maintenance source map changed during inventory read")}
+		var header struct{Schema string `json:"schema"`}
+		if err=json.Unmarshal(files[typedIRManualMaintenancePath],&header);err!=nil||header.Schema!="go2rust-manual-maintenance/v1"{return nil,nil,fmt.Errorf("different actual ordinary v1 maintenance source-map receipt")}
+	}else{
+		files,err=typedIRProjectReadInventory(actual,m.Ownership,typedIRRustSourceMapPath,raw)
+		if err!=nil{return nil,nil,err}
+	}
 	if !typedIRRustSourceMapCargoPair(files){return nil,nil,fmt.Errorf("different actual ordinary dependency-free Cargo project")}
 	for i:=range m.Files{
 		f:=&m.Files[i]
