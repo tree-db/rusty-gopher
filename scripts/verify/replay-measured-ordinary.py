@@ -77,6 +77,32 @@ def pointer_address_shape(raw):
     return shape
 
 
+def required_original_pass(row, neutral):
+    if "required_pass" not in row:
+        return False
+    need(row["required_pass"] is True and not neutral and "expected_refusal_detail" not in row,
+         "required_pass must be true for an original success contract only")
+    return True
+
+
+def accepted_result(x):
+    if x.get("required_pass") is True:
+        profiles = x.get("profiles")
+        native = x.get("native")
+        return (not x.get("neutral") and "expected_refusal_detail" not in x and
+                x.get("status") == "pass" and isinstance(native, dict) and native.get("exit") == 0 and
+                isinstance(profiles, dict) and set(profiles) == {"debug", "release"} and
+                all(isinstance(p, dict) and p.get("status") == "pass" and
+                    isinstance(p.get("build"), dict) and p["build"].get("exit") == 0 and
+                    p.get("run") == native for p in profiles.values()))
+    if "expected_refusal_detail" in x:
+        return (x["status"] == "structured-refusal" and
+                x["expected_refusal_detail"] in x["diagnostic"]["detail"])
+    if x["neutral"]:
+        return x["status"] == "pass"
+    return x["status"] in ("pass", "structured-refusal")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     for name in ("compiler", "manifest", "go", "cargo", "rustc", "out"):
@@ -160,6 +186,7 @@ def main():
         key = row["id"]
         need(re.fullmatch(r"[a-z0-9-]+", key) is not None, "invalid selected case")
         neutral = "neutral_source" in row
+        must_pass = required_original_pass(row, neutral)
         stopped = None
         case = out / key
         case.mkdir()
@@ -247,6 +274,8 @@ def main():
                "neutral_native_executed": neutral and stopped is None, "retained_neutral_oracle": stopped is not None,
                "prior_primary": previous_diagnostic, "translation": streams(tr),
                "comparison": "implementation-specific-pointer-address-relations" if pointer_relations is not None else "exact-raw-streams-and-status"}
+        if must_pass:
+            rec["required_pass"] = True
         if pointer_relations is not None:
             rec["native_pointer_relations"] = pointer_address_shape(expected_err)
         if "expected_refusal_detail" in row:
@@ -381,14 +410,7 @@ def main():
         "go_compiler_source_pins": compiler_source_pins,
         "go": gv.stdout.decode().strip(), "rust": rv.stdout.decode(),
     }, sort_keys=True, indent=2) + "\n")
-    def accepted(x):
-        if "expected_refusal_detail" in x:
-            return (x["status"] == "structured-refusal" and
-                    x["expected_refusal_detail"] in x["diagnostic"]["detail"])
-        if x["neutral"]:
-            return x["status"] == "pass"
-        return x["status"] in ("pass", "structured-refusal")
-    return 0 if all(accepted(x) for x in results) else 1
+    return 0 if all(accepted_result(x) for x in results) else 1
 
 
 if __name__ == "__main__":

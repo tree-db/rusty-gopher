@@ -1,0 +1,128 @@
+name: Ordinary typed-IR shared immutable global channel
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-shared-global-channel.yml'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'scripts/verify/test-measured-ordinary-required-pass.py'
+      - 'internal/compiler/**'
+      - 'testdata/typed_ir/shared-global-channel/**'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-shared-global-channel-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  shared-global-channel:
+    name: Optional / ordinary shared immutable global channel
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-shared-global-channel' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Build exact prospective compiler
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 72ac29f7fee61fbf8b9751e08a400104bf16569b
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse "$EXPECTED_BASE:scripts/verify/replay-measured-ordinary.py")" = bf29fedd70a17df500e9efc72e2073d61ce817f0
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/shared-global-channel-compiler" .
+          {
+            printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nevent_base=%s\nactual_base=%s\nhead=%s\n' \
+              "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_BASE" "$EXPECTED_BASE" "$EVENT_HEAD"
+            sha256sum "$tmp/shared-global-channel-compiler"
+          } > "$tmp/shared-global-channel-provenance.txt"
+      - name: Actual native/Rust shared immutable global channels and retained original
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          python3 -IB scripts/verify/replay-measured-ordinary.py \
+            --compiler "$tmp/shared-global-channel-compiler" --manifest testdata/typed_ir/shared-global-channel/manifest.json --go "$(command -v go)" \
+            --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" \
+            --out "$tmp/shared-global-channel-proof"
+      - name: Retain exact source and actual execution evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-checked-shared-global-channel-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/shared-global-channel-provenance.txt
+            ${{ runner.temp }}/shared-global-channel-proof/*.json
+            ${{ runner.temp }}/shared-global-channel-proof/*.stdout
+            ${{ runner.temp }}/shared-global-channel-proof/*.stderr
+            ${{ runner.temp }}/shared-global-channel-proof/*.status
+            ${{ runner.temp }}/shared-global-channel-proof/*/*.json
+            ${{ runner.temp }}/shared-global-channel-proof/*/*.stdout
+            ${{ runner.temp }}/shared-global-channel-proof/*/*.stderr
+            ${{ runner.temp }}/shared-global-channel-proof/*/*.status
+            ${{ runner.temp }}/shared-global-channel-proof/*/*.d
+            ${{ runner.temp }}/shared-global-channel-proof/*/source/**/*.go
+            ${{ runner.temp }}/shared-global-channel-proof/*/source/go.mod
+            ${{ runner.temp }}/shared-global-channel-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/shared-global-channel-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/shared-global-channel-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/shared-global-channel-proof/*/*.out
+            ${{ runner.temp }}/shared-global-channel-proof/*/generated/**/LICENSE*
+            ${{ runner.temp }}/shared-global-channel-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/shared-global-channel-proof/*/generated/rustfmt.toml
+
+  shared-global-channel-pass-contract:
+    name: Optional / required original shared channel success contract
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'generic/typed-ir-shared-global-channel' || github.head_ref == 'integration/typed-ir-ninth-shared-channel-resource-bridge') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Qualify required-original gate against retained actual receipt
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          if test "$HEAD_REF" = integration/typed-ir-ninth-shared-channel-resource-bridge; then
+            test "$(git rev-parse HEAD^1)" = ba8dc76f87799301c8fac740e53e77e22ad1ad1a
+            git merge-base --is-ancestor ed363c5d9fdb8d56e0861ec30e31596b9b9716c2 "$EVENT_HEAD"
+          fi
+          python3 -IB scripts/verify/test-measured-ordinary-required-pass.py

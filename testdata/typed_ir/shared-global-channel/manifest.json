@@ -1,0 +1,82 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 998,
+    "run": 51801251780,
+    "artifact": 17854484272,
+    "artifact_sha256": "b9f39a895848469198c1e185a10d3c51f379907cc57c4542b7383bdef8b40db1",
+    "receipt_path": "testdata/typed_ir/shared-global-channel/retained-998.json",
+    "receipt_sha256": "8f779cb384604249ea98d2b9b8814aaad04e91f1e3e30e4bd164a061619d13cb"
+  },
+  "cases": [
+    {
+      "id": "immutable-global-channel-identities",
+      "neutral_source": "package main\nvar a=make(chan int,1)\nvar aCap=cap(a)\nvar b=(make(chan int))\nfunc producer(){a<-11;b<-12;close(a)}\nfunc main(){alias:=a;println(aCap,alias==a,a!=b,len(a),cap(a));go producer();select{case v:=<-b:println(v)};println(<-alias);_,ok:=<-a;println(ok)}\n",
+      "required_markers": [
+        "std::sync::OnceLock",
+        "OnceLock::new()",
+        ".get().cloned().unwrap_or_default()",
+        ".set(",
+        "std::thread::spawn",
+        ".commit_recv("
+      ]
+    },
+    {
+      "id": "global-channel-reassigned",
+      "neutral_source": "package main\nvar g=make(chan int)\nfunc worker(){g<-3}\nfunc main(){g=make(chan int);go worker();println(<-g)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go worker accesses shared source global storage"
+    },
+    {
+      "id": "global-channel-addressed",
+      "neutral_source": "package main\nvar g=make(chan int)\nfunc worker(){g<-4}\nfunc main(){p:=&g;println(*p==g);go worker();println(<-g)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go worker accesses shared source global storage"
+    },
+    {
+      "id": "global-channel-non-send-element",
+      "neutral_source": "package main\nvar g=make(chan *int)\nfunc worker(){v:=5;g<-&v}\nfunc main(){go worker();println(*<-g)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go worker accesses shared source global storage"
+    },
+    {
+      "id": "global-channel-nonmake-init",
+      "neutral_source": "package main\nfunc makeChannel()chan int{return make(chan int)}\nvar g=makeChannel()\nfunc worker(){g<-6}\nfunc main(){go worker();println(<-g)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go worker accesses shared source global storage"
+    },
+    {
+      "id": "global-channel-worker-during-startup",
+      "neutral_source": "package main\nvar g=make(chan int,1)\nfunc start(){go worker(g)}\nfunc init(){start()}\nfunc worker(c chan int){c<-1}\nfunc observer(){g<-2}\nfunc main(){println(<-g);go observer();println(<-g)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go worker accesses shared source global storage"
+    },
+    {
+      "id": "chan-select8",
+      "required_pass": true,
+      "source": {
+        "path": "test/chan/select8.go",
+        "bytes": 826,
+        "git": "20bca3a0f97ad9bb07fcaae8265d0a37c0ac1a73",
+        "sha256": "556756557e5f7392fdcbd7cc3f4b7e8ba7df22622f87a90e75c857bfd6417e2d"
+      },
+      "output": null
+    }
+  ],
+  "prior_candidate": {
+    "path": "testdata/typed_ir/shared-global-channel/retained-998.json",
+    "sha256": "8f779cb384604249ea98d2b9b8814aaad04e91f1e3e30e4bd164a061619d13cb",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 5,
+      "detail": "go worker accesses shared source global storage",
+      "line": 18,
+      "path": "select8.go"
+    }
+  }
+}
