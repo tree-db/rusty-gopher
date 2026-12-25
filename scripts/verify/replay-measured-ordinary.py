@@ -136,6 +136,19 @@ def main():
     need(gr.returncode == 0, "missing actual Go SDK")
     sdk = Path(gr.stdout.decode().strip()).resolve(strict=True)
     need(sha((sdk / "LICENSE").read_bytes()) == manifest["license_sha256"], "wrong original attribution")
+    compiler_source_pins = []
+    for expected_pin in manifest.get("go_compiler_source_pins", []):
+        rel = PurePosixPath(expected_pin["path"])
+        need(not rel.is_absolute() and ".." not in rel.parts and rel.parts[:3] == ("src", "cmd", "compile"),
+             "invalid pinned Go compiler source path")
+        physical = sdk.joinpath(*rel.parts)
+        need(physical.resolve(strict=True) == physical and physical.is_file(), "nonphysical compiler source pin")
+        raw = physical.read_bytes()
+        actual_pin = {"path": expected_pin["path"], "bytes": len(raw), "sha256": sha(raw), "git": git_blob(raw)}
+        need(actual_pin == expected_pin, "different actual Go compiler conversion source: " + str(rel))
+        compiler_source_pins.append(actual_pin)
+    if compiler_source_pins:
+        (out / "go-compiler-source-pins.json").write_text(json.dumps(compiler_source_pins, sort_keys=True, indent=2) + "\n")
 
     last_record = manifest["prior_candidate"]
     last_raw = (ROOT / last_record["path"]).read_bytes()
@@ -341,6 +354,7 @@ def main():
     (out / "receipt.json").write_text(json.dumps({
         "schema": SCHEMA, "compiler_sha256": sha(cli.read_bytes()), "selection_sha256": sha(selection),
         "prior_native": prior_record, "prior_candidate": last_record, "native_reexecution": False, "cases": results,
+        "go_compiler_source_pins": compiler_source_pins,
         "go": gv.stdout.decode().strip(), "rust": rv.stdout.decode(),
     }, sort_keys=True, indent=2) + "\n")
     def accepted(x):
