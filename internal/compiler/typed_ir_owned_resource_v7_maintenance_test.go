@@ -4,6 +4,7 @@ import (
  "encoding/json"
  "os"
  "path/filepath"
+ "strings"
  "testing"
 )
 
@@ -107,6 +108,15 @@ func TestTypedIROwnedMaintenanceReceiptRejectsMixedSemantics(t *testing.T) {
  toBytes:=func(r typedIRManualAssetReceipt)[]byte{raw,err:=json.MarshalIndent(r,"","  ");if err!=nil{t.Fatal(err)};return append(raw,'\n')}
  raw:=toBytes(rec);files["go2rust-manual-adapters.json"]=raw
  if err:=typedIROwnedReceiptJoin(files,r);err!=nil{t.Fatal(err)}
+ for name,bad:=range map[string]string{
+  "duplicate-key":strings.Replace(string(raw),"{\n","{\n  \"schema\": \"go2rust-manual-adapters/receipt-v6\",\n",1),
+  "case-variant-key":strings.Replace(string(raw),"\"schema\"","\"Schema\"",1),
+  "unknown-key":strings.Replace(string(raw),"{\n","{\n  \"unknown\": true,\n",1),
+  "trailing-value":string(raw)+"{}",
+ }{
+  var decoded typedIRManualAssetReceipt
+  if err:=typedIROwnedCanonical([]byte(bad),&decoded);err==nil{t.Fatalf("accepted %s physical receipt",name)}
+ }
  for _,name:=range []string{"duplicate-symbol","duplicate-instance","borrowed-receiver","wrong-abi","mixed-runtime"}{
   t.Run(name,func(t *testing.T){
    var changed typedIRManualAssetReceipt

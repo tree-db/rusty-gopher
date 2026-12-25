@@ -34,7 +34,7 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = "970e0d19b845eb97de3949bb41ff46e911e079f7"
-          test "$(git rev-parse HEAD:internal/compiler)" = "bf3c79a30e00345492df3bc71cd3497ce8dcf1fa"
+          test "$(git rev-parse HEAD:internal/compiler)" = "a33a449e7107123e02fbf4db0404655fbf6b7cf7"
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = "a0d72f129a31a17b67c8713dbb64175822ad8c0c"
           printf 'actual_base=%s\nevent_base=%s\nactual_head=%s\ncheckout_tree=%s\n' "$EXPECTED_BASE" "$EVENT_BASE" "$EVENT_HEAD" "$(git rev-parse HEAD^{tree})"
           expected_paths="$(printf '%s\n' '.github/workflows/typed-ir-owned-v7-maintenance.yml' 'scripts/verify/verify-owned-v7-maintenance.py' 'testdata/typed_ir/direct_owner_catalog_revision/main.go' 'internal/compiler/typed_ir_owned_resource_v7_maintenance.go' 'internal/compiler/typed_ir_owned_resource_v7_maintenance_test.go' 'internal/compiler/typed_ir_manual_maintenance.go' 'internal/compiler/typed_ir_manual_project_ownership.go' 'internal/compiler/typed_ir_loader.go' | sort)"
@@ -47,8 +47,8 @@ jobs:
             'b1871d07db9cf51c76989a9f0e75c3c46b645ca7931336fc9053872e62131062' testdata/typed_ir/direct_owner_catalog/hand_operations.rs \
             '4d39fd4c21fa9f239acdead7786089c6d89dc126bd9ab99e058aa706d4972f37' scripts/verify/verify-owned-v7-maintenance.py \
             '0709d6c5ad5decb31a7b239c94b891f8c9233fa04cbbb2b48eb220d56f4bec5d' testdata/typed_ir/direct_owner_catalog_revision/main.go \
-            '52f67e890379da8b4440a6674c8b54c59d109599355b3b19e24282245fe8316c' internal/compiler/typed_ir_owned_resource_v7_maintenance.go \
-            'a0ee8cad50329f50ceb37aed49f0875376d925b56a86514795c653b836d0de31' internal/compiler/typed_ir_owned_resource_v7_maintenance_test.go \
+            '367470699cae2096dd09c278622893651a717b7ad228f8d932c211b5918ecf1a' internal/compiler/typed_ir_owned_resource_v7_maintenance.go \
+            '2fbad4b376d29dc12a32ec4234b5e40bb96848126117757980840f852e5808fa' internal/compiler/typed_ir_owned_resource_v7_maintenance_test.go \
             'ed0e5123e2e96f02da675ea131ed51db72f61ae7f8ba71c903190e8605540e39' internal/compiler/typed_ir_manual_maintenance.go \
             'd6f49590d59134ad591393d356b5f21042d79f7a9e109a0257e4310a6c331d44' internal/compiler/typed_ir_manual_project_ownership.go \
             '63f324b810a52d9e8bf9b647e8e2bb06291375389f814bff834f26b5feab3ea6' internal/compiler/typed_ir_loader.go \

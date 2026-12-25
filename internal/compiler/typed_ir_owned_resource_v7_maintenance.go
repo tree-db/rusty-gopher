@@ -9,6 +9,7 @@ import (
  "encoding/json"
  "fmt"
  "go/version"
+ "io"
  "os"
  "path"
  "path/filepath"
@@ -54,10 +55,14 @@ type typedIROwnedProjectOwnership struct {
 
 func typedIROwnedCanonical(raw []byte, out any) error {
  if len(raw)==0||len(raw)>typedIRProjectMaxFileBytes{return fmt.Errorf("missing or oversized owned resource receipt")}
- d:=json.NewDecoder(bytes.NewReader(raw))
- if err:=typedIRManualJSONValue(d);err!=nil{return err}
- d=json.NewDecoder(bytes.NewReader(raw));d.DisallowUnknownFields()
+ // Actual generated receipts embed checked structs with canonical Go
+ // field spellings (for example IRSpan). The manifest-only lower-case
+ // key grammar is inappropriate here. Strict decoding, EOF and byte
+ // equality with the canonical re-encoding also reject duplicate,
+ // case-variant, unknown, trailing and noncanonical input.
+ d:=json.NewDecoder(bytes.NewReader(raw));d.DisallowUnknownFields()
  if err:=d.Decode(out);err!=nil{return err}
+ if _,err:=d.Token();err!=io.EOF{return fmt.Errorf("trailing owned resource receipt JSON")}
  canonical,err:=json.MarshalIndent(out,"","  ")
  if err!=nil||!bytes.Equal(raw,append(canonical,'\n')){return fmt.Errorf("different canonical owned resource receipt")}
  return nil
