@@ -779,7 +779,7 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 	if maintenance.Enabled{maintenanceModules=&typedIRMaintenanceModuleSnapshot{}}
 	allowArchives:=mode=="none"&&tests=="omit"&&appendProfile==""&&sourceManifest==""&&ordinaryManifest==""&&
 		externalManifest==""&&capsuleManifest==""&&nativeManifest==""&&!maintenance.Enabled&&
-		!rustSourceMap&&(len(manualOptions)==0||len(manualOptions)==1&&manualOptions[0]=="")
+		(len(manualOptions)==0||len(manualOptions)==1&&manualOptions[0]=="")
 	program,err:=loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives,diagnosticTxn)
 	if err!=nil{fail("typed-ir-source",err.Error())}
 	if program.archiveSource!=nil{
@@ -981,7 +981,7 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 		if err!=nil{typedIRReport(program,err)}
 	}
 	progress.phase("rust.emit")
-	var deferredSourceMap *typedIRRustSourceMapCapture
+	var deferredSourceMap, deferredArchiveMap *typedIRRustSourceMapCapture
 	if diagnosticTxn!=nil{diagnosticTxn.stage="emit"}
 	if rustSourceMap{
 		capture,mapErr:=newTypedIRRustSourceMapCapture(program,bindings)
@@ -989,6 +989,8 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 		if maintenanceTxn!=nil{
 			if mapErr=maintenanceTxn.attachRustSourceMap(capture);mapErr!=nil{fail("typed-ir-rust-source-map",mapErr.Error())}
 			deferredSourceMap=capture
+		}else if program.archiveSource!=nil{
+			deferredArchiveMap=capture
 		}
 		if err=emitTypedIR(program,interfaces,capture);err!=nil{typedIRReport(program,err)}
 	}else if err=emitTypedIR(program,interfaces);err!=nil{typedIRReport(program,err)}
@@ -1043,7 +1045,15 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 		checkedOut,err:=archive.output(out)
 		if err!=nil||checkedOut!=out{fail("typed-ir-source","archived ordinary output changed before publication")}
 		if err=archive.appendReceipt(program);err!=nil{fail("typed-ir-source",err.Error())}
-	}
+		if deferredArchiveMap!=nil{
+			if deferredArchiveMap.p!=program||deferredArchiveMap.b!=bindings||deferredArchiveMap.maintenance!=nil||deferredArchiveMap.finished{
+				fail("typed-ir-rust-source-map","different deferred archived source-map owner")
+			}
+			if err=deferredArchiveMap.finish(program.Compiler.files,program.Compiler.manifest);err!=nil{
+				fail("typed-ir-rust-source-map",err.Error())
+			}
+		}
+	}else if deferredArchiveMap!=nil{fail("typed-ir-rust-source-map","missing actual deferred archive source-map custody")}
 	progress.phase("output.publish")
 	if err=program.Compiler.publishFiles(out,mode);err!=nil{fail("typed-ir-publication",err.Error())}
 	progress.finish()
