@@ -111,8 +111,9 @@ qualify it against the original Go behavior.
 ### Concrete instance and batch ownership details
 
 An actual statically resolved local deferred function or checked direct
-Go invocation can be a known compile-body dependency (`direct_defer`
-or `direct_go`). Their evaluated argument calls remain ordinary independent
+Go invocation can be a known compile-body dependency (`direct_defer`,
+`direct_go`, or `direct_go_method` for an actual sampled value receiver).
+Their evaluated argument calls remain ordinary independent
 edges. An indirect or otherwise unproved invocation is not assigned a known
 target, and neither deferred nor concurrent use authorizes a manual adapter.
 These are compile-time body dependencies, not execution or thread-safety
