@@ -669,7 +669,7 @@ func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner
 	if err!=nil{return err}
 	sharedPointers,err:=prepareTypedIRSharedPointers(p,interfaces);if err!=nil{return err}
 	complexScalars,err:=prepareTypedIRComplexScalars(p,sharedPointers);if err!=nil{return err}
-	recursiveSlices,err:=prepareTypedIRRecursiveSlices(p,sharedPointers);if err!=nil{return err}
+	recursiveSlices,err:=prepareTypedIRRecursiveSlices(p,sharedPointers,interfaces.familyBindings);if err!=nil{return err}
 	e:=irRustEmitter{p:p,interfaces:interfaces,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars,recursiveSlices:recursiveSlices}
 	ordinaryResource,err:=newTypedIRManualOrdinaryResourceEmission(e)
 	if err!=nil{return err}
