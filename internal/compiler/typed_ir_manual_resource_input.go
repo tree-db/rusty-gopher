@@ -42,6 +42,7 @@ type typedIRManualResourceSpec struct {
     Operations []typedIRManualResourceOperationSpec `json:"operations"`
     ErrorRoots []typedIRManualResourceErrorRootSpec `json:"error_roots"`
     ViewCarrierMode string `json:"view_carrier_mode,omitempty"` // explicit v4 local record readonly carrier proof, never a provider grant
+    ViewCopyOutMode string `json:"view_copy_out_mode,omitempty"` // explicit v5 separately proven readonly no-growth copy-out only
 }
 
 var typedIRManualResourceRoles = []string{"open", "set_verify", "count", "get", "close"}
@@ -51,13 +52,19 @@ func typedIRManualResourceDecodeRows(raw json.RawMessage)error {
 }
 
 func typedIRManualResourceDecodeRowsVersion(raw json.RawMessage,subsetSchema bool)error {
+    return typedIRManualResourceDecodeRowsProfile(raw,subsetSchema,false)
+}
+
+func typedIRManualResourceDecodeRowsProfile(raw json.RawMessage,subsetSchema,localResourceSchema bool)error{
+    if subsetSchema&&localResourceSchema{return fmt.Errorf("different explicit resource source profile")}
     var rows []json.RawMessage
     if err:=json.Unmarshal(raw,&rows);err!=nil||rows==nil||len(rows)!=1 {
         return fmt.Errorf("explicit resource v1 requires exactly one selected resource owner")
     }
     for _,row:=range rows {
         keys:=[]string{"package","type","go_file","go_sha256","type_sha256","operations","error_roots"}
-        if subsetSchema{keys=append(keys,"view_carrier_mode")}
+        if subsetSchema||localResourceSchema{keys=append(keys,"view_carrier_mode")}
+        if localResourceSchema{keys=append(keys,"view_copy_out_mode")}
         fields,err:=typedIRDependencyCapsuleKeys(row,keys...)
         if err!=nil{return err}
         if err=typedIRDependencyCapsuleArray(fields["operations"],"role","function","go_file","go_sha256","declaration_sha256","body_sha256","rust_file","rust_sha256");err!=nil{return err}
@@ -65,7 +72,7 @@ func typedIRManualResourceDecodeRowsVersion(raw json.RawMessage,subsetSchema boo
     }
     var specs []typedIRManualResourceSpec
     if err:=json.Unmarshal(raw,&specs);err!=nil{return err}
-    return typedIRValidateManualResourceSpecsVersion(specs,subsetSchema)
+    return typedIRValidateManualResourceSpecsProfile(specs,subsetSchema,localResourceSchema)
 }
 
 func typedIRValidateManualResourceSpecs(specs []typedIRManualResourceSpec)error {
@@ -73,10 +80,19 @@ func typedIRValidateManualResourceSpecs(specs []typedIRManualResourceSpec)error 
 }
 
 func typedIRValidateManualResourceSpecsVersion(specs []typedIRManualResourceSpec,subsetSchema bool)error {
+    return typedIRValidateManualResourceSpecsProfile(specs,subsetSchema,false)
+}
+
+func typedIRValidateManualResourceSpecsProfile(specs []typedIRManualResourceSpec,subsetSchema,localResourceSchema bool)error{
+    if subsetSchema&&localResourceSchema{return fmt.Errorf("different explicit resource source profile")}
     if len(specs)!=1{return fmt.Errorf("explicit resource v1 requires exactly one selected resource owner")}
     spec:=specs[0]
     if subsetSchema&&spec.ViewCarrierMode!="local_record_field_readonly"||!subsetSchema&&spec.ViewCarrierMode!=""{
         return fmt.Errorf("different explicit resource readonly view carrier schema scope")
+    }
+    if localResourceSchema&&spec.ViewCopyOutMode!="bounded_spread_append_no_growth"||
+        !localResourceSchema&&spec.ViewCopyOutMode!=""{
+        return fmt.Errorf("different explicit resource readonly view copy-out schema scope")
     }
     if !typedIRExternalPackagePath(spec.Package)||!token.IsIdentifier(spec.Type)||spec.Type=="_"||
         !typedIRManualRelative(spec.GoFile,".go")||!typedIRManualCanonicalDigest(spec.GoSHA256)||
@@ -119,7 +135,7 @@ type typedIRManualResourceHandInput struct {
 
 func typedIRReadManualResourceHandInputs(plan *typedIRDependencyCapsulePlan,spec typedIRManualResourceSpec)(map[string]*typedIRManualResourceHandInput,error) {
     if plan==nil||spec.Package==""||plan.path==""||plan.root==""{return nil,fmt.Errorf("missing explicit resource hand input owner")}
-    if err:=typedIRValidateManualResourceSpecsVersion([]typedIRManualResourceSpec{spec},plan.localV4());err!=nil{return nil,err}
+    if err:=typedIRValidateManualResourceSpecsProfile([]typedIRManualResourceSpec{spec},plan.localV4(),plan.localV5());err!=nil{return nil,err}
     dir:=filepath.Dir(plan.path)
     out:=map[string]*typedIRManualResourceHandInput{}
     for _,op:=range spec.Operations {

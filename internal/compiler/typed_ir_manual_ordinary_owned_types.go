@@ -190,6 +190,17 @@ func prepareTypedIRManualOrdinaryOwnedTypes(c *Compiler,ordinary *typedIRManualO
 func typedIRManualOrdinaryOwnedTypesCheckedSource(c *Compiler,ordinary *typedIRManualOrdinaryResourceInput,
 	source *typedIRManualLocalResourceSource,rows []typedIRManualOrdinaryOwnedTypeSpec,
 	files map[*ast.File]typedIRManualResourceSourceFile)(*typedIRManualOrdinaryOwnedTypes,error){
+	return typedIRManualLocalResourceOwnedTypesCheckedSource(c,ordinary,source,rows,files,true)
+}
+
+// Common exact original canonical TypeSpec/physical layout binding.
+// The ordinary caller always requires its original full-source fence.
+// The separate capsule-v5 source candidate collects every other
+// original type-use region and must close all such actual dormant
+// declarations against the complete graph. This helper grants none.
+func typedIRManualLocalResourceOwnedTypesCheckedSource(c *Compiler,ordinary *typedIRManualOrdinaryResourceInput,
+	source *typedIRManualLocalResourceSource,rows []typedIRManualOrdinaryOwnedTypeSpec,
+	files map[*ast.File]typedIRManualResourceSourceFile,wholeOriginal bool)(*typedIRManualOrdinaryOwnedTypes,error){
 	fail:=func(reason string)(*typedIRManualOrdinaryOwnedTypes,error){
 		return nil,fmt.Errorf("unproved actual ordinary owned private layout source: %s",reason)
 	}
@@ -257,8 +268,10 @@ func typedIRManualOrdinaryOwnedTypesCheckedSource(c *Compiler,ordinary *typedIRM
 	// selected TypeSpecs and selected operation/owned declarations are
 	// authorized source regions. Callbacks/foreign host observers or
 	// inferred type uses outside those regions cannot be erased.
-	for _,file:=range source.owner.Files{
-		if err:=r.scan(source.owner,file,except);err!=nil{return nil,err}
+	if wholeOriginal{
+		for _,file:=range source.owner.Files{
+			if err:=r.scan(source.owner,file,except);err!=nil{return nil,err}
+		}
 	}
 	return r,nil
 }
@@ -293,6 +306,18 @@ func(r *typedIRManualOrdinaryOwnedTypes) verifyProgram(p *IRProgram,b *typedIRIn
 		return fail("actual complete ordinary source/IR/graph owner")
 	}
 	if err:=r.revalidate();err!=nil{return err}
+	return r.verifyRetainedProgram(p,b,q)
+}
+
+// Same final independent retained observer census in both explicit
+// source modes. Each outer proof authenticates its original source
+// and actual coordinator before invoking this pure graph/IR fence.
+func(r *typedIRManualOrdinaryOwnedTypes) verifyRetainedProgram(p *IRProgram,b *typedIRInstanceBindings,q *typedIRInterfacePlanner)error{
+	fail:=func(reason string)error{return fmt.Errorf("owned original private resource layout has an independent actual retained observer: %s",reason)}
+	if r==nil||p==nil||b==nil||b.Program!=p||b.Graph==nil||b.Graph.expanded!=len(b.Graph.instances)||
+		q==nil||q.program!=p||q.familyBindings!=b||q.inventoryPending||r.source==nil||!r.source.matchesProgram(p){
+		return fail("actual complete source/IR/graph owner")
+	}
 	if r.verifiedProgram!=nil&&(r.verifiedProgram!=p||r.verifiedBindings!=b||r.verifiedPlanner!=q){
 		return fail("different actual final program/bindings/planner")
 	}

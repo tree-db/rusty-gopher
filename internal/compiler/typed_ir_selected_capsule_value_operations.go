@@ -33,6 +33,7 @@ type typedIRSelectedCapsuleErrorfSite struct{
     cause *typedIRImmutableTextErrorGlobalRoot
     wrappedValue IRValueID
     plain *typedIRSelectedPlainErrorfProof
+    guarded *typedIRGuardedResourceErrorWrapSite // separate exact original sampled resource cause, not immutable local root
 }
 type typedIRSelectedCapsuleValueOperations struct{
     stock *preparedTypedIRStock
@@ -233,6 +234,16 @@ func(r *typedIRSelectedCapsuleValueOperations) errorfSite(f *IRFunction,block IR
         plain,err:=r.checkedPlainErrorf(f,block,index,i,source,call,pack,pos,pieces);if err!=nil{return out,err}
         return typedIRSelectedCapsuleErrorfSite{site:site,expression:call,importSite:edge,plain:plain},nil
     }
+    if q.guardedResourceWrap!=nil{
+        guard,found,err:=q.guardedResourceWrap.siteFor(f,i,site.wrapped,pack.Inputs[site.wrapped])
+        if err!=nil{return out,err}
+        if found{
+            if guard==nil||q.guardedResourceWrap.planner!=q||q.guardedResourceWrap.program!=s.program||
+                q.guardedResourceWrap.bindings!=s.bindings{return fail()}
+            return typedIRSelectedCapsuleErrorfSite{site:site,expression:call,importSite:edge,
+                guarded:guard,wrappedValue:pack.Inputs[site.wrapped]},nil
+        }
+    }
     cause,err:=r.rootForValue(f,pos.block,pos.index,pack.Inputs[site.wrapped]);if err!=nil{return out,err}
     return typedIRSelectedCapsuleErrorfSite{site:site,expression:call,importSite:edge,
         cause:cause,wrappedValue:pack.Inputs[site.wrapped]},nil
@@ -378,7 +389,7 @@ func prepareTypedIRSelectedCapsuleValueOperationsForScope(s *preparedTypedIRStoc
     if err!=nil{return nil,err}
     if err:=r.prepareRoots();err!=nil{return nil,err}
     counts:=map[*types.Func]int{}
-    plainCount,wrapCount:=0,0
+    plainCount,wrapCount,guardedCount:=0,0,0
     observedBytes:=map[*types.Package]bool{}
     for _,f:=range p.Functions{
         if f==nil{return nil,fmt.Errorf("missing actual selected value-operation caller")}
@@ -392,6 +403,7 @@ func prepareTypedIRSelectedCapsuleValueOperationsForScope(s *preparedTypedIRStoc
             if obj==r.errorf{
                 site,err:=r.errorfSite(f,b.ID,j,i);if err!=nil{return nil,err}
                 if site.plain!=nil{plainCount++}else{wrapCount++}
+                if site.guarded!=nil{guardedCount++}
                 r.errorfs=append(r.errorfs,site);counts[r.errorf]++;continue
             }
             fn,_:=obj.(*types.Func)
@@ -423,6 +435,11 @@ func prepareTypedIRSelectedCapsuleValueOperationsForScope(s *preparedTypedIRStoc
             r.direct=append(r.direct,row);counts[fn]++
         }}
     }
+    if q.guardedResourceWrap!=nil{
+        if guardedCount!=len(q.guardedResourceWrap.sites)||guardedCount==0||
+            s.program.dependencyCapsuleInput==nil||s.program.dependencyCapsuleInput.plan==nil||
+            !s.program.dependencyCapsuleInput.plan.localV5(){return nil,fmt.Errorf("different actual selected guarded resource Errorf census")}
+    }else if guardedCount!=0{return nil,fmt.Errorf("unowned actual guarded resource Errorf site")}
     if counts[r.bytesEqual]==0||counts[r.errorf]==0||counts[r.shaSum256]==0||wrapCount==0||
         (allowPlainErrorf!=(plainCount>0))||plainCount+wrapCount!=counts[r.errorf]||
         requiresIs&&(r.errorIs==nil||counts[r.errorIs]==0)||!requiresIs&&(r.errorIs!=nil||counts[r.errorIs]!=0)||
@@ -458,7 +475,7 @@ func(r *typedIRSelectedCapsuleValueOperations) revalidate(s *preparedTypedIRStoc
     for j,a:=range r.errorfs{
         b:=n.errorfs[j]
         if !a.site.same(b.site)||a.expression!=b.expression||a.importSite!=b.importSite||
-            !sameRoot(a.cause,b.cause)||a.wrappedValue!=b.wrappedValue||!reflect.DeepEqual(a.plain,b.plain){return fail()}
+            !sameRoot(a.cause,b.cause)||a.wrappedValue!=b.wrappedValue||a.guarded!=b.guarded||!reflect.DeepEqual(a.plain,b.plain){return fail()}
     }
     for j,a:=range r.roots{
         if !sameRoot(a,n.roots[j]){return fail()}
@@ -475,6 +492,7 @@ func(r *typedIRSelectedCapsuleValueOperations) appendSites(add func(*IRFunction,
     for _,v:=range r.errorfs{
         a:=v.site;role:="fmt-errorf-single-wrap"
         if v.plain!=nil{role="fmt-errorf-plain-scalar"}
+        if v.guarded!=nil{role="fmt-errorf-guarded-resource-wrap"}
         if err:=add(a.function,a.block,a.index,v.expression,role);err!=nil{return err}
     }
     for _,root:=range r.roots{for _,a:=range root.loads{

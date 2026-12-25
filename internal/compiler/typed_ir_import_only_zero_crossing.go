@@ -158,12 +158,20 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     add("interface.nativeNumError",q.nativeNumError)
     if len(q.fmtPieces)!=0||len(q.errorfWraps)!=0||len(q.fmtNestedMethods)!=0||
         len(q.fmtNestedRoots)!=0||len(q.deferredFmt)!=0{add("interface.fmt",q)}
+    // The guarded-wrap component is a source/SSA proof on the same
+    // fmt and outer resource owners, never a second native provider.
+    v5:=p.dependencyCapsuleInput!=nil&&p.dependencyCapsuleInput.plan!=nil&&p.dependencyCapsuleInput.plan.localV5()
+    guard:=q.guardedResourceWrap
+    if v5!=(guard!=nil)||guard!=nil&&(guard.program!=p||guard.bindings!=q.familyBindings||guard.planner!=q||
+        p.manualResourcePlan==nil||guard.resource!=p.manualResourcePlan){
+        return nil,fmt.Errorf("different actual guarded-wrap source proof owner")
+    }
     knownInterface:=map[string]bool{"program":true,"inventoryPending":true,"dynamic":true,"methods":true,
         "standardUses":true,"boxed":true,"demanded":true,"methodSymbols":true,"nativeStringReader":true,
         "nativeStringReaderError":true,"nativeStringReaderMethods":true,"nativeNumError":true,
         "nativeNumErrorMethods":true,"stock":true,"directFamilies":true,"familyBindings":true,"fmtPieces":true,
         "errorfWraps":true,"fmtNestedMethods":true,"fmtNestedRoots":true,"deferredFmt":true,
-        "testingShort":true,"deferredTesting":true}
+        "testingShort":true,"deferredTesting":true,"guardedResourceWrap":true}
     interfaceType:=reflect.TypeOf(*q)
     if interfaceType.NumField()!=len(knownInterface){return nil,fmt.Errorf("unclassified completed interface provider component")}
     for j:=0;j<interfaceType.NumField();j++{if !knownInterface[interfaceType.Field(j).Name]{return nil,fmt.Errorf("unclassified completed interface provider field")}}
@@ -220,6 +228,10 @@ type typedIRImportOnlyScan struct {
     // implementation layout. All other active types remain scanned.
     opaqueNamed *types.Named
     opaqueType IRTypeID
+    localOpaqueNamed *types.Named
+    localOpaqueType IRTypeID
+    localOpaqueSource *typedIRManualLocalResourceSource
+    localOpaqueUse *typedIRManualLocalResourceUseProof
     typeMetadata map[*ast.TypeSpec]bool // current exact physical TypeSpec -> actual retained
     inactiveTypeMetadataSHA string
     // The v4 subset source scan uses an already checked actual E
@@ -262,7 +274,40 @@ func(c *typedIRImportOnlyScan) prepareOpaqueResource()error{
     // There is no inactive private registry exemption for any other
     // actual retained type or a stock atomic implementation member.
     c.opaqueNamed=r.source.named;c.opaqueType=n.ID
+    if p.dependencyCapsuleInput.plan.localV5(){
+        local:=p.manualLocalResourcePlan
+        if local==nil||local.program!=p||local.input!=p.dependencyCapsuleInput||local.source==nil||
+            local.source!=p.manualLocalResourceSource||local.source.named==nil||local.source.named==r.source.named||
+            local.source.capsuleOwnedTypes==nil||local.use==nil||local.dual==nil||local.dual.outer!=r.use||
+            local.dual.local!=local.use||local.use.namedType==0||int(local.use.namedType)>=len(p.Types)||
+            !local.source.matchesProgram(p){return fmt.Errorf("different actual explicit local nominal resource observer transaction")}
+        if err:=local.source.capsuleOwnedTypes.verifyProgram(p,c.b,c.q,local.use,local.dual);err!=nil{return err}
+        v:=p.Types[local.use.namedType]
+        if v.ID==n.ID||v.ID!=local.use.namedType||v.Go!=local.source.named||v.Kind!=IRTypeNamed||
+            v.Underlying!=0||v.Elem!=0||v.Key!=0||v.Len!=0||v.Basic!=0||v.Receiver!=0||
+            v.RangeSource!=0||v.RangeKey!=0||v.RangeValue!=0||v.Variadic||
+            len(v.Fields)!=0||len(v.Params)!=0||len(v.Results)!=0{return fmt.Errorf("different actual second opaque resource terminal nominal identity")}
+        c.localOpaqueNamed,c.localOpaqueType,c.localOpaqueSource,c.localOpaqueUse=local.source.named,v.ID,local.source,local.use
+    }else if p.manualLocalResourcePlan!=nil||p.manualLocalResourceSource!=nil{return fmt.Errorf("unowned actual local nominal resource observer")}
     return nil
+}
+
+// Exactly selected resource original source is already source-owned,
+// typed, and replaced by one verified local shell. Its checked
+// signature remains an observer root, its original hand-owned AST
+// body and separately closed private source layout do not.
+func(c *typedIRImportOnlyScan) selectedLocalResourceShell(x *typedIRInstance)(bool,error){
+    if x==nil||x.LocalResource==nil{return false,nil}
+    s,use:=c.localOpaqueSource,c.localOpaqueUse
+    if s==nil||use==nil||c.p==nil||c.b==nil||c.b.Graph.Instance(x.ID)!=x||
+        x.Package!=s.owner||x.Origin==nil||s.members[x.Origin]!=x.LocalResource||
+        x.Decl!=x.LocalResource.Decl||x.Decl==nil||x.Decl.Body==nil||x.External||x.InitOwner{
+        return false,fmt.Errorf("different actual selected local resource original source shell")
+    }
+    f:=c.p.Function(c.b.functions[x.ID])
+    if f==nil||f.Instance!=x.ID||f.Decl!=x.Decl||f.localResource!=x.LocalResource||
+        use.shells[f]!=x.LocalResource{return false,fmt.Errorf("different actual selected local resource lowered shell observer")}
+    return true,nil
 }
 
 // Only the exact complete checked E no-live transaction can classify
@@ -431,7 +476,11 @@ func(c *typedIRImportOnlyScan) prepareTypeMetadata()error{
         if inst==nil{return fmt.Errorf("missing actual type metadata instance")}
         if inst.External||inst.InitOwner{continue}
         if inst.Decl==nil{return fmt.Errorf("missing actual retained type metadata declaration")}
-        if err:=refs(inst.Package,inst.Decl);err!=nil{return err}
+        selected,err:=c.selectedLocalResourceShell(inst);if err!=nil{return err}
+        if selected{
+            if err:=refs(inst.Package,inst.Decl.Type);err!=nil{return err}
+            if inst.Decl.Recv!=nil{if err:=refs(inst.Package,inst.Decl.Recv);err!=nil{return err}}
+        }else if err:=refs(inst.Package,inst.Decl);err!=nil{return err}
     }
     for _,cl:=range c.b.Graph.closures{
         if cl==nil||(cl.Literal==nil)==(cl.Range==nil){return fmt.Errorf("missing actual type metadata closure")}
@@ -440,7 +489,12 @@ func(c *typedIRImportOnlyScan) prepareTypeMetadata()error{
     }
     for j:=0;j<len(queue);j++{
         row:=ordered[queue[j]]
-        if err:=refs(row.pkg,row.spec);err!=nil{return err}
+        if c.localOpaqueSource!=nil&&c.localOpaqueSource.ownedTypeSpec(row.spec){
+            return fmt.Errorf("actual retained source metadata observes selected local private layout")
+        }
+        if c.localOpaqueSource==nil||row.spec!=c.localOpaqueSource.typeSpec{
+            if err:=refs(row.pkg,row.spec);err!=nil{return err}
+        }
         c.typeMetadata[row.spec]=true
     }
     parts:=[]string{"actual inactive checked original v3 type declaration metadata only"}
@@ -511,7 +565,7 @@ func(c *typedIRImportOnlyScan) goType(t types.Type) error {
         // records its real owner/member above. Its private layout is
         // not a crossing; E separately proves every retained pointer
         // use and rejects whole-value/field/boxed/escaping access.
-        if x==c.opaqueNamed{return nil}
+        if x==c.opaqueNamed||x==c.localOpaqueNamed{return nil}
         // Actual reached method declarations, selections and dynamic
         // method obligations are scanned separately. Do not expand an
         // arbitrary unused generic method set into infinitely many
@@ -630,7 +684,11 @@ func(c *typedIRImportOnlyScan) sourceAndGraph() error {
                         for _,raw:=range gd.Specs{
                             spec,ok:=raw.(*ast.TypeSpec);if !ok{return fmt.Errorf("different actual checked type metadata declaration")}
                             retained,found:=c.typeMetadata[spec];if !found{return fmt.Errorf("unclassified actual checked type metadata source")}
-                            if retained{if err:=c.source(pkg,spec);err!=nil{return err}}else{c.counts.inactiveTypeMetadata++}
+                            if retained{
+                                if c.localOpaqueSource==nil||spec!=c.localOpaqueSource.typeSpec{
+                                    if err:=c.source(pkg,spec);err!=nil{return err}
+                                }
+                            }else{c.counts.inactiveTypeMetadata++}
                         }
                     }else if gd.Tok==token.VAR&&c.subsetOmittedOwners[pkg]{
                         for _,raw:=range gd.Specs{
@@ -681,7 +739,11 @@ func(c *typedIRImportOnlyScan) sourceAndGraph() error {
                 if g.Initializer(x.Package.Type)!=x.ID{return fmt.Errorf("different actual source initializer instance")}
             }else{
                 if x.Decl==nil||x.Decl.Body==nil||x.Origin==nil{return fmt.Errorf("missing actual reached source declaration")}
-                if err:=c.source(x.Package,x.Decl);err!=nil{return err}
+                selected,err:=c.selectedLocalResourceShell(x);if err!=nil{return err}
+                if selected{
+                    if err:=c.source(x.Package,x.Decl.Type);err!=nil{return err}
+                    if x.Decl.Recv!=nil{if err:=c.source(x.Package,x.Decl.Recv);err!=nil{return err}}
+                }else if err:=c.source(x.Package,x.Decl);err!=nil{return err}
             }
             symbol:=c.b.functions[x.ID]
             fn:=p.Function(symbol)
@@ -757,7 +819,7 @@ func(c *typedIRImportOnlyScan) ir() error {
     for j,row:=range p.Types[1:]{
         if row.ID!=IRTypeID(j+1){return fmt.Errorf("noncanonical actual IR type inventory")}
         if err:=c.goType(row.Go);err!=nil{return err}
-        if row.ID==c.opaqueType{continue}
+        if row.ID==c.opaqueType||row.ID==c.localOpaqueType{continue}
         for _,field:=range row.Fields{if err:=c.object(field.Go);err!=nil{return err}}
     }
     for j:=range p.Symbols[1:]{c.counts.symbols++;if err:=c.symbol(IRSymbolID(j+1));err!=nil{return err}}

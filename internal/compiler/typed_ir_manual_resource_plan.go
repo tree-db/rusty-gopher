@@ -87,7 +87,7 @@ func prepareTypedIRManualResourcePlan(p *IRProgram,in *typedIRDependencyCapsuleI
         return nil,fmt.Errorf("missing actual explicit resource source plan")
     }
     specs:=in.plan.manifest.ManualResources
-    if err:=typedIRValidateManualResourceSpecsVersion(specs,in.plan.localV4());err!=nil{return nil,err}
+    if err:=typedIRValidateManualResourceSpecsProfile(specs,in.plan.localV4(),in.plan.localV5());err!=nil{return nil,err}
     spec:=specs[0]
     spec.Operations=append([]typedIRManualResourceOperationSpec(nil),spec.Operations...)
     spec.ErrorRoots=append([]typedIRManualResourceErrorRootSpec(nil),spec.ErrorRoots...)

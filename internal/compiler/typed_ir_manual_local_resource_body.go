@@ -117,14 +117,15 @@ func verifyTypedIRManualLocalResourceBody(p *IRProgram,f *IRFunction)error{
     fail:=func(msg string)error{return irUnsupported(IRSpan{File:f.File},"invalid typed local resource operation: "+msg)}
     r:=p.localResourcePlanForMember(f.localResource)
     if f.localResource==nil{
-        if ordinary:=p.manualOrdinaryResources;ordinary!=nil{
-            for _,source:=range ordinary.sources{
-                plan:=ordinary.plans[source]
-                if plan==nil||plan.shells[f.Symbol]!=nil{return fail("ordinary body has explicit operation receipt")}
-                if f.Symbol!=0&&int(f.Symbol)<len(p.Symbols){
-                    fn,_:=p.Symbols[f.Symbol].Object.(*types.Func)
-                    if fn!=nil&&(source.members[fn]!=nil||source.ownedBodies[fn]!=nil){return fail("selected original resource body has ordinary entry")}
-                }
+        var sources []*typedIRManualLocalResourceSource
+        if ordinary:=p.manualOrdinaryResources;ordinary!=nil{sources=ordinary.sources
+        }else if p.manualLocalResourceSource!=nil{sources=[]*typedIRManualLocalResourceSource{p.manualLocalResourceSource}}
+        for _,source:=range sources{
+            plan:=p.localResourcePlanForSource(source)
+            if plan==nil||plan.shells[f.Symbol]!=nil{return fail("ordinary body has explicit operation receipt")}
+            if f.Symbol!=0&&int(f.Symbol)<len(p.Symbols){
+                fn,_:=p.Symbols[f.Symbol].Object.(*types.Func)
+                if fn!=nil&&(source.members[fn]!=nil||source.ownedBodies[fn]!=nil){return fail("selected original resource body has ordinary entry")}
             }
         }
         for _,block:=range f.Blocks{for _,i:=range block.Instrs{
@@ -177,9 +178,18 @@ func verifyTypedIRManualLocalResourceBody(p *IRProgram,f *IRFunction)error{
 func verifyTypedIRManualLocalResourceProgram(p *IRProgram)error{
     if p==nil{return fmt.Errorf("missing actual local resource program")}
     ordinary:=p.manualOrdinaryResources
-    if p.manualLocalResourcePlan!=nil||p.manualLocalResourceSource!=nil{return fmt.Errorf("unexpected nonordinary local resource source")}
-    if ordinary!=nil&&(ordinary.program!=p||len(ordinary.sources)==0||len(ordinary.plans)!=len(ordinary.sources)){
-        return fmt.Errorf("different actual ordinary local resource input plan")
+    if ordinary!=nil{
+        if p.manualLocalResourcePlan!=nil||p.manualLocalResourceSource!=nil||
+            ordinary.program!=p||len(ordinary.sources)==0||len(ordinary.plans)!=len(ordinary.sources){
+            return fmt.Errorf("different actual ordinary local resource input plan")
+        }
+    }else if p.manualLocalResourcePlan!=nil||p.manualLocalResourceSource!=nil{
+        r,source:=p.manualLocalResourcePlan,p.manualLocalResourceSource
+        if r==nil||source==nil||r.program!=p||r.source!=source||r.ordinary!=nil||
+            r.input==nil||r.input!=p.dependencyCapsuleInput||r.input.plan==nil||!r.input.plan.localV5()||
+            !source.matchesProgram(p)||p.localResourcePlanForSource(source)!=r{
+            return fmt.Errorf("different actual selected capsule local resource input plan")
+        }
     }
     seen:=map[IRSymbolID]*typedIRManualLocalResourcePlan{}
     for _,f:=range p.Functions{
@@ -199,6 +209,13 @@ func verifyTypedIRManualLocalResourceProgram(p *IRProgram)error{
                 if seen[sym]!=r||bound==nil||p.Function(sym)!=bound.function{return fmt.Errorf("unowned local resource shell receipt")}
                 n++
             }
+        }
+    }
+    if ordinary==nil&&p.manualLocalResourcePlan!=nil{
+        r:=p.manualLocalResourcePlan
+        for sym,bound:=range r.shells{
+            if seen[sym]!=r||bound==nil||p.Function(sym)!=bound.function{return fmt.Errorf("unowned selected capsule local resource shell receipt")}
+            n++
         }
     }
     if len(seen)!=n{return fmt.Errorf("different actual selected local resource shell census")}

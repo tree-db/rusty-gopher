@@ -11,6 +11,8 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"reflect"
+	"sort"
 )
 
 type typedIRManualLocalResourceCallbackBoundary func(f *IRFunction,call *ast.CallExpr,target *typedIRInstance)(bool,error)
@@ -472,6 +474,117 @@ func (r *typedIRManualLocalResourceUseProof) checkCallbacks()error{
 	return nil
 }
 
+func prepareTypedIRManualLocalResourceUseProof(p *IRProgram,b *typedIRInstanceBindings,q *typedIRInterfacePlanner,
+	source *typedIRManualLocalResourceSource,callbackBoundary typedIRManualLocalResourceCallbackBoundary)(*typedIRManualLocalResourceUseProof,error){
+	fail:=func()(*typedIRManualLocalResourceUseProof,error){return nil,fmt.Errorf("unproved actual complete local opaque resource retained use")}
+	if p==nil||b==nil||b.Program!=p||b.Graph==nil||b.Graph.expanded!=len(b.Graph.instances)||
+		q==nil||q.program!=p||q.familyBindings!=b||q.inventoryPending||source==nil||!source.matchesProgram(p)||
+		p.manualLocalResourceSource!=source||p.manualLocalResourcePlan==nil||p.manualLocalResourcePlan.program!=p||
+		p.manualLocalResourcePlan.source!=source||p.dependencyCapsuleInput==nil||p.dependencyCapsuleInput.plan==nil||
+		!p.dependencyCapsuleInput.plan.localV5(){return fail()}
+	if err:=source.revalidate();err!=nil{return nil,err}
+	r:=&typedIRManualLocalResourceUseProof{program:p,bindings:b,planner:q,source:source,
+		shells:map[*IRFunction]*typedIRManualLocalResourceMember{},callbackBoundary:callbackBoundary}
+	for j:=1;j<len(p.Types);j++{
+		row:=p.Types[j]
+		if row.ID!=IRTypeID(j){return fail()}
+		if row.Go==source.named{
+			if row.Kind!=IRTypeNamed||r.namedType!=0||row.Underlying!=0||row.Elem!=0||row.Key!=0||row.Len!=0||
+				row.Basic!=0||len(row.Fields)!=0||len(row.Params)!=0||len(row.Results)!=0||row.Receiver!=0||
+				row.RangeSource!=0||row.RangeKey!=0||row.RangeValue!=0||row.Variadic{return fail()}
+			r.namedType=row.ID
+		}
+		if row.Go!=nil&&types.Identical(row.Go,types.NewPointer(source.named)){
+			if row.Kind!=IRTypePointer||r.pointerType!=0{return fail()}
+			r.pointerType=row.ID
+		}
+	}
+	if r.namedType==0||r.pointerType==0||p.Types[r.pointerType].Elem!=r.namedType{return fail()}
+	origins:=map[*types.Func]bool{}
+	for _,op:=range source.spec.Operations{
+		m:=source.byRole[op.Role]
+		if m==nil||source.members[m.Origin]!=m{return fail()}
+		f,_,err:=typedIRManualLocalResourceShell(p,b,source,m)
+		if err!=nil{return nil,err}
+		if r.shells[f]!=nil{return fail()}
+		r.shells[f]=m;origins[m.Origin]=true
+	}
+	for origin:=range source.ownedBodies{
+		if _,ok:=b.Graph.concreteOrigin(origin,nil);ok{return fail()}
+		origins[origin]=true
+	}
+	seenRoles:=map[*typedIRManualLocalResourceMember]int{}
+	var construct,retire *typedIRManualLocalResourceSite
+	selected:=map[typedIRManualResourceLocation]bool{}
+	expected:=map[typedIRManualResourceGraphUseKey]*types.Func{}
+	for _,f:=range p.Functions{
+		if f==nil||p.Function(f.Symbol)!=f||len(f.Blocks)<2||len(f.Values)==0||len(f.Places)==0{return fail()}
+		if f.localResource!=nil{
+			if r.shells[f]!=f.localResource{return fail()}
+			continue
+		}
+		for _,block:=range f.Blocks[1:]{
+			for j,i:=range block.Instrs{
+				if i.Symbol==0||int(i.Symbol)>=len(p.Symbols){continue}
+				origin,_:=p.Symbols[i.Symbol].Object.(*types.Func)
+				m:=source.members[origin]
+				if m==nil{continue}
+				site,err:=typedIRManualLocalResourceSiteForCall(p,b,source,f,block.ID,j,m)
+				if err!=nil{return nil,err}
+				key:=typedIRManualResourceGraphUseKey{f.Instance,ast.Unparen(site.expression.Fun)}
+				if expected[key]!=nil{return fail()}
+				expected[key]=origin
+				r.sites=append(r.sites,site)
+				selected[typedIRManualResourceLocation{f,block.ID,j}]=true
+				seenRoles[m]++
+				switch m.Mode{case "construct":construct=site;case "retire":retire=site}
+			}
+		}
+	}
+	if seenRoles[source.construct]!=1||seenRoles[source.retire]!=1||len(seenRoles)!=len(source.members){return fail()}
+	root,err:=typedIRManualLocalResourceRootFor(p,construct,retire)
+	if err!=nil{return nil,err}
+	r.root=root
+	for _,f:=range p.Functions{
+		if f.localResource!=nil{continue}
+		for _,block:=range f.Blocks[1:]{
+			for j,i:=range block.Instrs{
+				if i.Op!=IRCall||selected[typedIRManualResourceLocation{f,block.ID,j}]{continue}
+				has:=false
+				for _,v:=range i.Inputs{if v!=0&&int(v)<len(f.Values)&&f.Values[v].Type==r.pointerType{has=true}}
+				if !has{continue}
+				edge,err:=typedIRManualResourceForwardFor(p,b,f,block.ID,j,r.pointerType)
+				if err!=nil{return nil,err}
+				target:=b.Graph.Instance(edge.to.function.Instance)
+				if target==nil||target.Origin==nil||target.LocalResource!=nil||edge.to.function.localResource!=nil{return fail()}
+				origins[target.Origin]=true
+				key:=typedIRManualResourceGraphUseKey{f.Instance,ast.Unparen(edge.expression.Fun)}
+				if expected[key]!=nil{return fail()}
+				expected[key]=target.Origin
+				r.forwards=append(r.forwards,edge)
+			}
+		}
+	}
+	seen:=map[typedIRManualResourceGraphUseKey]bool{}
+	for instance,refs:=range b.Graph.refs{
+		for expression,ref:=range refs{
+			if !origins[ref.Origin]{continue}
+			if source.ownedBodies[ref.Origin]!=nil{return fail()}
+			key:=typedIRManualResourceGraphUseKey{instance,ast.Unparen(expression)}
+			if expected[key]!=ref.Origin||seen[key]{return fail()}
+			seen[key]=true
+		}
+	}
+	if len(seen)!=len(expected){return fail()}
+	if err:=r.checkHeaderUses();err!=nil{return nil,err}
+	if err:=r.checkOriginalSourceUses();err!=nil{return nil,err}
+	r.lifetime,err=root.lifetime(r.sites,r.forwards)
+	if err!=nil{return nil,err}
+	if err:=r.checkCallbacks();err!=nil{return nil,err}
+	if err:=r.interfaceScope(q);err!=nil{return nil,err}
+	return r,nil
+}
+
 func(r *typedIRManualLocalResourceUseProof) interfaceScope(q *typedIRInterfacePlanner)error{
 	if r==nil||q==nil||q!=r.planner||q.program!=r.program||q.familyBindings!=r.bindings||q.inventoryPending{
 		return fmt.Errorf("different actual final local resource interface scope")
@@ -499,6 +612,33 @@ func(r *typedIRManualLocalResourceUseProof) interfaceScope(q *typedIRInterfacePl
 		if method,ok:=selection.Obj().(*types.Func);ok&&r.source.resourceMethod(method.Origin()){
 			return fmt.Errorf("local opaque resource method cannot be dynamically selected")
 		}
+	}
+	return nil
+}
+
+func(r *typedIRManualLocalResourceUseProof) revalidate()error{
+	if r==nil||r.program==nil||r.program.manualLocalResourcePlan==nil||r.program.manualLocalResourcePlan.use!=r{
+		return fmt.Errorf("missing actual retained local resource proof")
+	}
+	now,err:=prepareTypedIRManualLocalResourceUseProof(r.program,r.bindings,r.planner,r.source,r.callbackBoundary)
+	if err!=nil{return err}
+	if now.namedType!=r.namedType||now.pointerType!=r.pointerType||len(now.sites)!=len(r.sites)||
+		len(now.forwards)!=len(r.forwards)||!reflect.DeepEqual(now.shells,r.shells)||!reflect.DeepEqual(now.slots,r.slots)||
+		!reflect.DeepEqual(now.forwardTargets,r.forwardTargets)||!reflect.DeepEqual(now.lifetime,r.lifetime)||
+		!reflect.DeepEqual(now.callbackRoots,r.callbackRoots)||!reflect.DeepEqual(now.callbackDemands,r.callbackDemands)||
+		!reflect.DeepEqual(now.callbackSites,r.callbackSites){
+		return fmt.Errorf("different actual complete local resource retained use")
+	}
+	for j,s:=range r.sites{if !s.same(now.sites[j]){return fmt.Errorf("different actual retained local resource call site")}}
+	for j,edge:=range r.forwards{
+		if !reflect.DeepEqual(edge,now.forwards[j]){return fmt.Errorf("different actual retained local resource positional borrow")}
+	}
+	a,b:=r.root,now.root
+	if a==nil||b==nil||!a.construct.same(b.construct)||!a.retire.same(b.retire)||
+		a.slot!=b.slot||a.retireErrorSlot!=b.retireErrorSlot||a.assignment!=b.assignment||
+		a.retireAssignment!=b.retireAssignment||a.declare!=b.declare||a.store!=b.store||a.place!=b.place||
+		a.retireDeclare!=b.retireDeclare||a.retireStore!=b.retireStore||a.retirePlace!=b.retirePlace{
+		return fmt.Errorf("different actual retained local resource owner and retirement")
 	}
 	return nil
 }
@@ -577,4 +717,81 @@ func typedIRManualLocalResourceReceiptFile(p *IRProgram,span IRSpan)(string,stri
 		return "","",fmt.Errorf("different local resource physical selected source")
 	}
 	return file.Path,typedIRManualDigest(file.Source),nil
+}
+func(r *typedIRManualLocalResourceUseProof) receipt()(any,error){
+	if err:=r.revalidate();err!=nil{return nil,err}
+	sites:=[]typedIRManualLocalResourceReceiptSite{}
+	for _,s:=range r.sites{
+		span:=s.instruction.Span
+		file,digest,err:=typedIRManualLocalResourceReceiptFile(r.program,span)
+		if err!=nil{return nil,err}
+		sites=append(sites,typedIRManualLocalResourceReceiptSite{Role:s.member.Role,Mode:s.member.Mode,ID:s.member.ID,
+			Function:s.function.Symbol,Instance:s.function.Instance,Target:s.target.Symbol,TargetInstance:s.instance.ID,
+			Block:s.block,Index:s.index,GoSpan:span,GoFile:file,GoSHA256:digest,ReceiverSymbol:s.receiver.symbol,
+			ReceiverValue:s.receiverValue,ReceiverPlace:s.receiverPlace,ReceiverIndex:s.receiverIndex})
+	}
+	forwards:=[]typedIRManualLocalResourceReceiptForward{}
+	for _,e:=range r.forwards{
+		span:=e.instruction.Span
+		file,digest,err:=typedIRManualLocalResourceReceiptFile(r.program,span)
+		if err!=nil{return nil,err}
+		forwards=append(forwards,typedIRManualLocalResourceReceiptForward{
+			Function:e.from.function.Symbol,Instance:e.from.function.Instance,Target:e.to.function.Symbol,TargetInstance:e.to.function.Instance,
+			Block:e.location.block,Index:e.location.index,Argument:e.argument,From:e.from.symbol,To:e.to.symbol,
+			Sample:e.sample,Place:e.place,LoadIndex:e.loadIndex,GoSpan:span,GoFile:file,GoSHA256:digest})
+	}
+	callbacks:=[]typedIRManualLocalResourceReceiptCallback{}
+	for _,row:=range r.source.spec.Callbacks{
+		m:=r.source.byRole[row.Role];f:=r.callbackRoots[m]
+		if f==nil{return nil,fmt.Errorf("missing actual retained generated callback root")}
+		callbacks=append(callbacks,typedIRManualLocalResourceReceiptCallback{m.Role,m.ID,m.ABI,f.Symbol,f.Instance})
+	}
+	callbackDemands:=[]typedIRManualLocalResourceReceiptCallbackDemand{}
+	for _,row:=range r.callbackDemands{
+		edge:=row.edge
+		callbackDemands=append(callbackDemands,typedIRManualLocalResourceReceiptCallbackDemand{
+			OwnerInstance:row.owner,TargetInstance:row.target,CallerID:edge.Caller.ID,TargetID:edge.Target.ID,
+			SignatureSHA256:edge.Target.ABI,GoFile:edge.GoFile,GoSHA256:edge.Caller.Source.GoSHA256,
+			Start:edge.Start,End:edge.End,CallSHA256:edge.SHA256})
+	}
+	callbackSites:=[]typedIRManualLocalResourceReceiptCallbackSite{}
+	for _,s:=range r.callbackSites{
+		span:=r.program.SpanNode(s.expression)
+		file,digest,err:=typedIRManualLocalResourceReceiptFile(r.program,span)
+		if err!=nil{return nil,err}
+		callbackSites=append(callbackSites,typedIRManualLocalResourceReceiptCallbackSite{
+			Function:s.function.Symbol,Instance:s.function.Instance,TargetInstance:s.target.ID,
+			TargetPackage:s.target.Origin.Pkg().Path(),TargetFunction:s.target.Origin.Name(),External:s.external,
+			GoSpan:span,GoFile:file,GoSHA256:digest})
+	}
+	sort.Slice(callbackSites,func(i,j int)bool{
+		a,b:=callbackSites[i],callbackSites[j]
+		if a.Function!=b.Function{return a.Function<b.Function}
+		if a.GoSpan.File!=b.GoSpan.File{return a.GoSpan.File<b.GoSpan.File}
+		return a.GoSpan.Start<b.GoSpan.Start
+	})
+	return struct{
+		Schema string `json:"schema"`
+		TypeID string `json:"type_id"`
+		NamedType IRTypeID `json:"named_type"`
+		PointerType IRTypeID `json:"pointer_type"`
+		OwnerFunction IRSymbolID `json:"owner_function"`
+		OwnerInstance IRInstanceID `json:"owner_instance"`
+		OwnerSymbol IRSymbolID `json:"owner_symbol"`
+		OwnerDeclare int `json:"owner_declare"`
+		OwnerStore int `json:"owner_store"`
+		OwnerPlace IRPlaceID `json:"owner_place"`
+		RetireErrorSymbol IRSymbolID `json:"retire_error_symbol"`
+		RetireDeclare int `json:"retire_declare"`
+		RetireStore int `json:"retire_store"`
+		RetirePlace IRPlaceID `json:"retire_place"`
+		Sites []typedIRManualLocalResourceReceiptSite `json:"sites"`
+		Forwards []typedIRManualLocalResourceReceiptForward `json:"forwards"`
+		Callbacks []typedIRManualLocalResourceReceiptCallback `json:"callbacks"`
+		CallbackDemands []typedIRManualLocalResourceReceiptCallbackDemand `json:"callback_demands"`
+		CallbackSites []typedIRManualLocalResourceReceiptCallbackSite `json:"callback_sites"`
+	}{"go2rust-local-nominal-resource-use/v1","go.type/v1:"+r.source.spec.Package+"#"+r.source.spec.Type,
+		r.namedType,r.pointerType,r.root.slot.function.Symbol,r.root.slot.function.Instance,r.root.slot.symbol,
+		r.root.declare,r.root.store,r.root.place,r.root.retireErrorSlot.symbol,r.root.retireDeclare,r.root.retireStore,r.root.retirePlace,
+		sites,forwards,callbacks,callbackDemands,callbackSites},nil
 }

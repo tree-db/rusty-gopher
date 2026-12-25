@@ -669,6 +669,9 @@ func (e irRustEmitter) memoryAppend(i IRInstr) (string, bool, error) {
 		code,err:=e.renderPrivateBoundedValueAppendPhases(i,x,base)
 		return code,true,err
 	}
+	if e.p.boundedSpreadAppend!=nil{
+		return e.renderCheckedBoundedSpreadAppend(i,x,base)
+	}
 	if e.p.Compiler == nil || e.p.IntBits != 64 || e.p.Compiler.heapClasses == "" {
 		return "", true, fmt.Errorf("typed memory: append needs the authenticated Go target heap-growth profile")
 	}

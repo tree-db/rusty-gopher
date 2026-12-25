@@ -201,10 +201,15 @@ func typedIRManualUnsafeFreeType(t types.Type,seen map[types.Type]bool)bool{
 // The original source type remains checked; its private layout is not
 // generated. The ordinary source/signature fence above passes nil.
 func typedIRManualUnsafeFreeActiveType(t types.Type,seen map[types.Type]bool,opaque *types.Named)bool{
+    if opaque==nil{return typedIRManualUnsafeFreeActiveTypeWithOpaqueTerminals(t,seen,nil)}
+    return typedIRManualUnsafeFreeActiveTypeWithOpaqueTerminals(t,seen,map[*types.Named]bool{opaque:true})
+}
+
+func typedIRManualUnsafeFreeActiveTypeWithOpaqueTerminals(t types.Type,seen map[types.Type]bool,opaque map[*types.Named]bool)bool{
     if t==nil{return false}
     t=types.Unalias(t)
     if seen[t]{return true};seen[t]=true
-    one:=func(x types.Type)bool{return typedIRManualUnsafeFreeActiveType(x,seen,opaque)}
+    one:=func(x types.Type)bool{return typedIRManualUnsafeFreeActiveTypeWithOpaqueTerminals(x,seen,opaque)}
     switch x:=t.(type){
     case *types.Basic:return x.Kind()!=types.UnsafePointer
     case *types.Named:
@@ -214,7 +219,7 @@ func typedIRManualUnsafeFreeActiveType(t types.Type,seen map[types.Type]bool,opa
         for j:=0;j<count;j++{if !one(args.At(j)){return false}}
         return one(x.Underlying())
     case *types.Pointer:
-        if opaque!=nil&&types.Unalias(x.Elem())==opaque{return true}
+        if named,ok:=types.Unalias(x.Elem()).(*types.Named);ok&&opaque[named]{return true}
         return one(x.Elem())
     case *types.Array:return one(x.Elem())
     case *types.Slice:return one(x.Elem())
@@ -245,6 +250,53 @@ func typedIRManualUnsafeObject(obj types.Object)bool{
     return types.Unsafe.Scope().Lookup(obj.Name())==obj
 }
 
+// The explicitly selected v5 local resource is a second, independent
+// terminal. The operation transaction must already have completed its
+// actual local/dual use and private-layout no-observer proofs. Recheck
+// those same proof objects, never admit an unsafe nominal by source name,
+// underlying shape, package membership, or a candidate layout receipt.
+func typedIRManualUnsafeCapsuleLocalOpaqueTerminal(p *IRProgram,q *typedIRInterfacePlanner,outer *types.Named)(*types.Named,error){
+    fail:=func()(*types.Named,error){return nil,fmt.Errorf("missing actual completed second opaque resource terminal for active raw Go unsafe fence")}
+    if p==nil{return fail()}
+    input:=p.dependencyCapsuleInput
+    selected:=input!=nil&&input.plan!=nil&&input.plan.localV5()
+    local,source:=p.manualLocalResourcePlan,p.manualLocalResourceSource
+    if !selected{
+        if local!=nil||source!=nil{return fail()}
+        return nil,nil
+    }
+    if q==nil||q.program!=p||q.familyBindings==nil||q.familyBindings.Program!=p||q.inventoryPending||
+        p.manualOrdinaryResources!=nil||outer==nil||p.manualResourcePlan==nil||
+        p.manualResourcePlan.source==nil||p.manualResourcePlan.source.named!=outer||
+        p.manualResourcePlan.use==nil||local==nil||source==nil||source.named==nil||
+        source.named==outer||types.Identical(source.named,outer)||local.ordinary!=nil||
+        local.program!=p||local.input!=input||local.local==nil||local.local!=p.localSourceDisposition||
+        local.source!=source||source.disposition!=local.local||!source.matchesProgram(p){return fail()}
+    b:=q.familyBindings
+    prepared:=p.dependencyCapsuleProgram
+    if prepared==nil||prepared.program!=p||prepared.input!=input||prepared.bindings!=b||
+        prepared.planner!=q||prepared.resource!=p.manualResourcePlan{return fail()}
+    use,dual,owned:=local.use,local.dual,source.capsuleOwnedTypes
+    if use==nil||use.program!=p||use.bindings!=b||use.planner!=q||use.source!=source||
+        dual==nil||dual.program!=p||dual.bindings!=b||dual.planner!=q||
+        dual.outer!=p.manualResourcePlan.use||dual.local!=use||owned==nil||owned.source!=source||
+        owned.verifiedProgram!=p||owned.verifiedBindings!=b||owned.verifiedPlanner!=q||
+        owned.verifiedUse!=use||owned.verifiedDual!=dual||
+        use.namedType==0||int(use.namedType)>=len(p.Types)||
+        use.pointerType==0||int(use.pointerType)>=len(p.Types){return fail()}
+    named,pointer:=p.Types[use.namedType],p.Types[use.pointerType]
+    if named.ID!=use.namedType||named.Go!=source.named||named.Kind!=IRTypeNamed||named.Underlying!=0||
+        pointer.ID!=use.pointerType||pointer.Kind!=IRTypePointer||pointer.Elem!=use.namedType||
+        pointer.Go==nil||!types.Identical(pointer.Go,types.NewPointer(source.named)){return fail()}
+    if err:=local.revalidateInputs();err!=nil{return nil,err}
+    // This rechecks the complete actual same dual lifetime/use,
+    // original checked source and independent private TypeSpec/graph/
+    // observer closure. The local use proof also revalidates the exact
+    // layout-empty nominal IR row, pointer identity and interface fence.
+    if err:=owned.verifyProgram(p,b,q,use,dual);err!=nil{return nil,err}
+    return source.named,nil
+}
+
 func typedIRManualUnsafeActiveIR(p *IRProgram,q *typedIRInterfacePlanner)error{
     var opaque *types.Named
     if p!=nil&&p.manualResourcePlan!=nil{
@@ -263,6 +315,11 @@ func typedIRManualUnsafeActiveIR(p *IRProgram,q *typedIRInterfacePlanner)error{
         if err:=use.interfaceScope(q);err!=nil{return err}
         opaque=resource.source.named
     }
+    local,err:=typedIRManualUnsafeCapsuleLocalOpaqueTerminal(p,q,opaque)
+    if err!=nil{return err}
+    var terminals map[*types.Named]bool
+    if opaque!=nil{terminals=map[*types.Named]bool{opaque:true}}
+    if local!=nil{terminals[local]=true}
     seen:=map[types.Type]bool{}
     ids:=map[IRTypeID]bool{}
     var typeID func(IRTypeID)bool
@@ -272,7 +329,7 @@ func typedIRManualUnsafeActiveIR(p *IRProgram,q *typedIRInterfacePlanner)error{
         if int(id)>=len(p.Types)||p.Types[id].ID!=id{return false}
         row:=p.Types[id];ids[id]=true
         if row.Kind==IRTypeRangeState{return typeID(row.RangeSource)&&typeID(row.RangeKey)&&typeID(row.RangeValue)}
-        return typedIRManualUnsafeFreeActiveType(row.Go,seen,opaque)
+        return typedIRManualUnsafeFreeActiveTypeWithOpaqueTerminals(row.Go,seen,terminals)
     }
     for _,sym:=range p.Symbols[1:]{
         if typedIRManualUnsafeObject(sym.Object)||!typeID(sym.Type){return irUnsupported(sym.Span,"active raw Go unsafe symbol/type cannot cross manual source disposition")}

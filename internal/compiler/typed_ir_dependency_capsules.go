@@ -8,6 +8,7 @@ package compiler
 import (
     "bytes"
     "fmt"
+    "go/ast"
     "go/types"
     "reflect"
     "strconv"
@@ -41,6 +42,8 @@ type preparedTypedIRDependencyCapsules struct {
     textErrors *typedIRSelectedTextErrorCalls
     endian *typedIRSelectedLittleEndianCalls
     values *typedIRSelectedCapsuleValueOperations
+    lexical *typedIRSelectedByteLexicalCalls
+    parseUint *typedIRSelectedParseUintCalls
     resource *typedIRManualResourcePlan
     final *typedIRDependencyCapsuleFinalEffects
     projection *typedIRFixedInitProjection
@@ -206,7 +209,26 @@ func(p *IRProgram) prepareDependencyCapsuleOperations(b *typedIRInstanceBindings
         }else{r.values,err=prepareTypedIRSelectedCapsuleValueOperationsNewOnly(q.stock,g,r.textErrors,bytesOwner,fmtOwner,errorOwner,shaOwner)}
         if err!=nil{return err}
         if r.values==nil{return fmt.Errorf("missing actual selected value-operation receipt")}
+        if in.plan.selectedLexicalScope(){
+            filepathOwner,err:=selected("path/filepath");if err!=nil{return err}
+            stringsOwner,err:=selected("strings");if err!=nil{return err}
+            strconvOwner,err:=selected("strconv");if err!=nil{return err}
+            r.lexical,err=prepareTypedIRSelectedByteLexicalCalls(q.stock,g,filepathOwner,stringsOwner)
+            if err!=nil{return err}
+            r.parseUint,err=prepareTypedIRSelectedParseUintCalls(q.stock,g,strconvOwner,r.textErrors,"nil_observed")
+            if err!=nil{return err}
+            if r.lexical==nil||r.parseUint==nil{return fmt.Errorf("missing actual selected lexical/numeric operation receipts")}
+        }
     }
+    if in.plan.selectedLexicalScope()!=(r.lexical!=nil&&r.parseUint!=nil){return fmt.Errorf("different actual selected lexical/numeric operation scope")}
+    if in.plan.localV5(){
+        if p.boundedSpreadAppend!=nil||in.plan.manifest.BoundedSpreadAppend!="checked_preallocated_no_growth"{
+            return fmt.Errorf("different actual explicit v5 bounded spread append scope")
+        }
+        p.boundedSpreadAppend,err=prepareTypedIRBoundedSpreadAppend(p,b,q)
+        if err!=nil{return err}
+        if p.boundedSpreadAppend==nil||len(p.boundedSpreadAppend.sites)==0{return fmt.Errorf("missing actual bounded spread append sites")}
+    }else if p.boundedSpreadAppend!=nil{return fmt.Errorf("unowned selected bounded spread append scope")}
     p.capsuleProgress.phase("capsule.resource_lifetime")
     if p.manualResourcePlan!=nil{
         if p.localSourceDisposition==nil||p.manualResourcePlan.program!=p||p.manualResourcePlan.input!=in||p.manualResourcePlan.use!=nil||r.values==nil{
@@ -220,6 +242,21 @@ func(p *IRProgram) prepareDependencyCapsuleOperations(b *typedIRInstanceBindings
         if err:=use.interfaceScope(q);err!=nil{return err}
         r.resource.use=use
     }else if p.localSourceDisposition!=nil{return fmt.Errorf("missing actual explicit resource plan")}
+    if in.plan.localV5(){
+        local:=p.manualLocalResourcePlan
+        if local==nil||local.program!=p||local.input!=in||local.source==nil||local.use!=nil||local.dual!=nil||
+            r.resource==nil||r.resource.use==nil||p.boundedSpreadAppend==nil||
+            in.plan.manifest.BoundedSpreadAppend!="checked_preallocated_no_growth"{
+            return fmt.Errorf("missing actual explicit v5 dual resource source and bounded append scope")
+        }
+        local.use,err=prepareTypedIRManualLocalResourceUseProof(p,b,q,local.source,r.localResourceCallbackBoundary)
+        if err!=nil{return err}
+        if local.use==nil{return fmt.Errorf("missing actual selected local nominal resource use")}
+        local.dual,err=prepareTypedIRManualDualResourceUseProof(p,b,q,r.resource.use,local.use)
+        if err!=nil{return err}
+        if local.dual==nil||local.source.capsuleOwnedTypes==nil{return fmt.Errorf("missing actual selected dual resource use/private source proof")}
+        if err:=local.source.capsuleOwnedTypes.verifyProgram(p,b,q,local.use,local.dual);err!=nil{return err}
+    }else if p.manualLocalResourcePlan!=nil||p.boundedSpreadAppend!=nil{return fmt.Errorf("unowned selected local/append scope")}
     p.capsuleProgress.phase("capsule.operation_sites")
     if err:=r.prepareSites();err!=nil{return err}
     p.dependencyCapsuleProgram=r
@@ -248,6 +285,16 @@ func(r *preparedTypedIRDependencyCapsules) verifyOperations()error{
         }
         if err:=r.values.revalidate(r.planner.stock);err!=nil{return err}
     }
+    if r.input.plan.selectedLexicalScope()!=(r.lexical!=nil&&r.parseUint!=nil)||
+        (r.lexical==nil)!=(r.parseUint==nil){return fmt.Errorf("different actual selected lexical/numeric scope")}
+    if r.lexical!=nil{
+        if r.lexical.stock!=r.planner.stock||r.lexical.graph!=r.stockGraph||
+            r.parseUint.stock!=r.planner.stock||r.parseUint.graph!=r.stockGraph||r.parseUint.constructors!=r.textErrors{
+            return fmt.Errorf("different actual selected lexical/numeric provider ownership")
+        }
+        if err:=r.lexical.revalidate(r.planner.stock);err!=nil{return err}
+        if err:=r.parseUint.revalidate(r.planner.stock);err!=nil{return err}
+    }
     if r.resource!=r.program.manualResourcePlan{return fmt.Errorf("different actual explicit resource operation source")}
     if r.resource!=nil{
         if r.resource.use==nil{return fmt.Errorf("missing actual readonly resource use proof")}
@@ -255,6 +302,20 @@ func(r *preparedTypedIRDependencyCapsules) verifyOperations()error{
         if err:=r.resource.use.revalidate();err!=nil{return err}
         if err:=r.resource.use.interfaceScope(r.planner);err!=nil{return err}
     }
+    if r.input.plan.localV5(){
+        local,spread:=r.program.manualLocalResourcePlan,r.program.boundedSpreadAppend
+        if local==nil||local.program!=r.program||local.input!=r.input||local.use==nil||local.dual==nil||
+            r.resource==nil||local.dual.outer!=r.resource.use||local.dual.local!=local.use||
+            spread==nil||spread.program!=r.program||spread.bindings!=r.bindings||spread.planner!=r.planner||len(spread.sites)==0{
+            return fmt.Errorf("different actual selected v5 dual resource and bounded append scope")
+        }
+        if err:=local.revalidateInputs();err!=nil{return err}
+        if err:=local.use.revalidate();err!=nil{return err}
+        if err:=local.dual.revalidate();err!=nil{return err}
+        if local.source==nil||local.source.capsuleOwnedTypes==nil{return fmt.Errorf("missing actual selected capsule owned private TypeSpec proof")}
+        if err:=local.source.capsuleOwnedTypes.verifyProgram(r.program,r.bindings,r.planner,local.use,local.dual);err!=nil{return err}
+        if err:=spread.revalidate();err!=nil{return err}
+    }else if r.program.manualLocalResourcePlan!=nil||r.program.boundedSpreadAppend!=nil{return fmt.Errorf("unowned selected v5 operation receipt")}
     return r.revalidateSites()
 }
 
@@ -537,6 +598,9 @@ func(e irRustEmitter) dependencyCapsuleInstruction(i IRInstr)(string,bool,error)
     if r.values!=nil{
         if text,handled,err:=r.values.instruction(e,i);handled||err!=nil{return text,handled,err}
     }
+    if r.lexical!=nil{
+        if text,handled,err:=r.lexical.instruction(e,i);handled||err!=nil{return text,handled,err}
+    }
     return r.crc.instruction(e,i)
 }
 
@@ -571,4 +635,28 @@ func(e irRustEmitter) writeDependencyCapsuleInitializers(root *strings.Builder)e
             Start:start,End:root.Len(),SHA256:typedIRManualDigest([]byte(code))})
     }
     return nil
+}
+
+// Hand-owned callbacks may enter exact generated functions, but an
+// external direct dependency at those generated call sites only when it
+// is the already selected, source-checked lexical/numeric operation.
+func(r *preparedTypedIRDependencyCapsules) localResourceCallbackBoundary(f *IRFunction,call *ast.CallExpr,target *typedIRInstance)(bool,error){
+    if r==nil||r.program==nil||r.bindings==nil||f==nil||call==nil||target==nil||
+        r.program.Function(f.Symbol)!=f||r.bindings.Graph.Instance(target.ID)!=target||
+        r.lexical==nil||r.parseUint==nil{return false,fmt.Errorf("different actual selected local resource generated callback boundary")}
+    match:=func(site *typedIRCheckedExternalFunctionSite)(bool,error){
+        if site==nil||site.caller!=f||site.expression!=call||site.instance!=target{return false,nil}
+        if site.program!=r.program||site.bindings!=r.bindings||site.origin!=target.Origin{
+            return false,fmt.Errorf("different actual selected local resource callback call identity")
+        }
+        now,err:=typedIRCheckedDirectDependencyFunctionCall(r.bindings,f,site.block,site.index,site.origin)
+        if err!=nil{return false,err}
+        if !now.same(site){return false,fmt.Errorf("changed actual selected local resource callback external site")}
+        return true,nil
+    }
+    count:=0
+    for _,row:=range r.lexical.sites{yes,err:=match(row.site);if err!=nil{return false,err};if yes{count++}}
+    for _,row:=range r.parseUint.sites{yes,err:=match(row.site);if err!=nil{return false,err};if yes{count++}}
+    if count>1{return false,fmt.Errorf("duplicate selected local resource callback boundary")}
+    return count==1,nil
 }

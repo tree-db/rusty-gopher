@@ -22,6 +22,7 @@ type typedIRManualResourceViews struct {
 	values,slots,rangeStates int
 	observations []typedIRManualResourceViewObservation
 	carriers *typedIRManualResourceCarriers // explicit local record field, never default
+	copyOut *typedIRManualResourceCopyOut // explicit proved no-growth spread append, never default
 }
 type typedIRManualResourceViewSlot struct{ function *IRFunction; symbol IRSymbolID }
 
@@ -189,7 +190,9 @@ func (r *typedIRManualResourceUseProof) checkViews(boundary typedIRManualResourc
 		if err!=nil{return nil,err}
 	default:return nil,fmt.Errorf("unsupported explicit readonly resource view carrier mode")
 	}
-	out:=&typedIRManualResourceViews{values:len(values),slots:len(slots),rangeStates:len(states),carriers:carriers}
+	copyOut,err:=prepareTypedIRManualResourceCopyOut(r)
+	if err!=nil{return nil,err}
+	out:=&typedIRManualResourceViews{values:len(values),slots:len(slots),rangeStates:len(states),carriers:carriers,copyOut:copyOut}
 	root:=r.root
 	owner:=root.open.function
 	beforeOpen,_,err:=typedIRManualResourceReach(owner,[]IRBlockID{owner.Entry},root.open.block)
@@ -279,6 +282,13 @@ func (r *typedIRManualResourceUseProof) checkViews(boundary typedIRManualResourc
 						if a!=1||len(i.Inputs)!=2||values[typedIRManualResourceValue{f,i.Inputs[0]}]{
 							return nil,fmt.Errorf("resource view used as mutation destination")
 						}
+					case IRAppend:
+						if copyOut==nil{return nil,fmt.Errorf("unsupported resource byte view consumer")}
+						if err:=copyOut.add(r,f,block.ID,j,a,v,i,values,slots);err!=nil{return nil,err}
+						// The proved append reads this suffix into the
+						// independent destination backing. The result is
+						// not a resource view. Observe the actual read
+						// below, within the same owner lifetime.
 					case IRCall:
 						_,local,err:=typedIRManualResourceLocalViewArgument(p,b,f,block.ID,j,a)
 						if err!=nil{return nil,err}
@@ -320,5 +330,8 @@ func (r *typedIRManualResourceUseProof) checkViews(boundary typedIRManualResourc
 	}
 	for v:=range values{if produced[v]!=1{return nil,fmt.Errorf("incomplete actual resource byte view producer census")}}
 	for v:=range states{if stateProduced[v]!=1{return nil,fmt.Errorf("incomplete actual resource byte range producer census")}}
+	if copyOut!=nil&&len(copyOut.receipt.Sites)==0{
+		return nil,fmt.Errorf("missing actual resource bounded spread append copy-out observation")
+	}
 	return out,nil
 }
