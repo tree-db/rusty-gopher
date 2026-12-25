@@ -32,6 +32,165 @@ def pin(raw):
 def status(q):
     return {"exit":q.returncode,"stdout":pin(q.stdout),"stderr":pin(q.stderr)}
 
+
+RETAINED_SHA="c9edfd3c1c1dcb374d3a0043815ddd73b6be9481b57094718c3941f8ae41feae"
+RETAINED_BYTES=31660
+
+def render_batch_summary(report, report_path):
+    """Exact current compiler reporter format, derived from its actual JSON."""
+    need(report["schema"]=="go2rust-typed-ir-diagnostics/v1" and report["status"]=="failed" and
+         report["scope"]=="reachable" and isinstance(report["graph_state"],str) and report["graph_state"],
+         "different actual diagnostic report schema")
+    order=("direct_failure","dependency_blocked","unprobed","manual_selected","local_ir_checked","not_selected")
+    summary=report["summary"]
+    need(isinstance(summary,dict) and all(type(v) is int and v>=0 for v in summary.values()),
+         "invalid diagnostic summary counts")
+    count=lambda k: summary.get(k,0)
+    lines=[f"typed-ir diagnostics: reachable scope, {count('direct_failure')} direct failures, "
+           f"{count('dependency_blocked')} dependency-blocked, {count('local_ir_checked')} locally checked, "
+           f"{count('unprobed')} unprobed, {count('not_selected')} not selected, {count('manual_selected')} manual"]
+    def at(f):
+        return f"{f['path']}:{f['line']}:{f['column']}"
+    if report.get("global_failure"):
+        lines.append(f"  global or unmatched {report['stage']}: {report['global_failure']['detail']}")
+    emission=report.get("emission")
+    if emission:
+        bodies=emission.get("bodies") or ([emission["original_body"]] if emission.get("original_body") else [])
+        failed=[b for b in bodies if b["status"]=="direct_emit_failure"]
+        lines.append(f"  Rust body rendering ({emission['status']}): {len(failed)} refusals, "
+                     f"{emission['attempted']} attempted, {emission['unmapped']} unmapped")
+        for body in failed:
+            inst=body["instance"]
+            line=f"    emit_failure {inst['declaration_id']} instance {inst['instance']} closure {inst.get('closure',0)}"
+            if body.get("failure"):line+=f" ({at(body['failure'])})"
+            lines.append(line+": "+body["detail"])
+    fmt=report.get("interface_fmt")
+    if fmt:
+        sites=fmt.get("sites") or ([fmt["original_site"]] if fmt.get("original_site") else [])
+        failed=[z for z in sites if z["status"]=="direct_fmt_domain_failure"]
+        lines.append(f"  Native formatter domains ({fmt['status']}): {len(failed)} refusals, "
+                     f"{fmt['attempted']} attempted, {fmt['unmapped']} unmapped")
+        for z in failed:
+            inst=z["instance"]
+            line=f"    interface_fmt_failure {inst['declaration_id']} instance {inst['instance']} block {z['block']} instruction {z['instruction']}"
+            if z.get("failure"):line+=f" ({at(z['failure'])})"
+            lines.append(line+": "+z["detail"])
+    # Potential override rows are diagnostic suggestions, never
+    # actual handwritten authority. This source profile supplies no
+    # overrides and can have no existing override replacement risk.
+    need(isinstance(report.get("override_candidates"),list) and not report.get("override_batch_risks"),
+         "unexpected actual override risk in plain ordinary control")
+    functions=report["functions"]
+    need(isinstance(functions,list) and all(f["status"] in order for f in functions),
+         "unknown diagnostic function status")
+    for kind in order:
+        for row in functions:
+            if row["status"]!=kind:continue
+            line=f"  {kind} {row['id']} ({row['go_file']}:{row['line']}:{row['column']})"
+            concrete=row.get("instance_diagnostics") or []
+            if concrete:line+=f": {len(concrete)} observed concrete instances"
+            elif row.get("failure"):line+=f": {at(row['failure'])}: {row['failure']['detail']}"
+            elif row.get("blocked_paths"):
+                line+=": ["+" ".join(sorted(x["failed_declaration_id"] for x in row["blocked_paths"]))+"]"
+            elif row.get("reason"):line+=": "+row["reason"]
+            lines.append(line)
+            for z in concrete:
+                inst=z["instance"]
+                args="["+" ".join(inst["type_arguments"] or [])+"]"
+                line=f"    concrete instance {inst['instance']} {z['status']} {args} ({inst['signature']})"
+                if z.get("failure"):line+=f": {at(z['failure'])}: {z['failure']['detail']}"
+                elif z.get("reason"):line+=": "+z["reason"]
+                lines.append(line)
+    lines.append("typed-ir diagnostics report: "+str(report_path))
+    return ("\n".join(lines)+"\n").encode()
+
+def read_completed(manifest, out):
+    raw=(manifest.parent/"retained-completed-1079.json").read_bytes()
+    need(len(raw)==RETAINED_BYTES and sha(raw)==RETAINED_SHA,"different prior completed artifact custody")
+    held=json.loads(raw)
+    need(held["schema"]=="rusty-gopher-panic-context-completed-artifact/v1" and
+         held["artifact"]==17876530840 and held["artifact_bytes"]==213322 and
+         held["artifact_sha256"]=="56d1705f070185cf11cfa999efd8a8e9b987c1771a573d35593a6c780e7e506f" and
+         held["head"]=="77644cf7ccf0776fa91e84d0d3c061d5f501520f" and
+         held["tree"]=="4faa222173d30c38d20f74cd699cb17fe0d27edc" and
+         held["checkout"]=="260b70ba1783bb33305ac09238ee73ae46067728" and
+         held["run"]==51857105029 and held["job"]==160323234972,"different prior actual artifact")
+    completed=["disjoint-direct-fatal","disjoint-range-fatal","disjoint-normal-return","active-transitive-caller"]
+    need(held["completed"]==completed,"different prior completed roster")
+    pins=held["member_pins"]
+    need(len(pins)==161 and all(set(p)=={"bytes","sha256"} and type(p["bytes"]) is int and p["bytes"]>=0 and
+        re.fullmatch("[0-9a-f]{64}",p["sha256"]) for p in pins.values()),"invalid exact prior member inventory")
+    (out/"retained-completed-1079.json").write_bytes(raw)
+    return held, pins
+
+def completed_case(row, held, pins):
+    prefix="panic-context-proof/"+row["id"]+"/"
+    old=lambda leaf:pins[prefix+leaf]
+    def result(name, code):
+        need(old(name+".status")==pin(f"{code}\n".encode()),"different actual prior status "+name)
+        return {"exit":code,"stdout":old(name+".stdout"),"stderr":old(name+".stderr")}
+    source=row["source"].encode()
+    need(old("source/main.go")==pin(source) and old("source/go.mod")==pin(MODULE),
+         "different exact retained source/module")
+    native_build=result("native-build",0)
+    oracle=result("native",row["exit"])
+    need(native_build["stdout"]==native_build["stderr"]==pin(b"") and
+         oracle["stdout"]==pin(b"") and oracle["stderr"]==pin(row["stderr"].encode()),
+         "different exact prior native oracle")
+    rec={"id":row["id"],"source":pin(source),"module":pin(MODULE),"native_build":native_build,
+         "native":oracle,"native_reexecution":False,"new_native_executed":False,"retained_prior_actual":True,
+         "historical_artifact":held["artifact"],"profiles":{}}
+    if "refusal" in row:
+        need(row["id"]==held["first_negative"]["id"],"different prior negative")
+        neg=held["first_negative"];normal=neg["normal_stderr"].encode();stdout=neg["batch_stdout"].encode()
+        tr=result("translate",2);batch=result("batch",2);reject=json.loads(normal)
+        need(tr["stdout"]==pin(b"") and tr["stderr"]==batch["stderr"]==pin(normal) and
+             batch["stdout"]==pin(stdout) and reject==neg["normal_failure"] and
+             reject["code"]=="typed-ir-unsupported" and row["refusal"] in reject["detail"] and
+             neg["report_schema"]=="go2rust-typed-ir-diagnostics/v1" and neg["report_status"]=="failed" and
+             neg["report_scope"]=="reachable" and neg["report_stage"]=="emit" and neg["graph_state"]=="known_graph" and
+             neg["emission_status"]=="complete" and neg["emission_attempted"]==5 and neg["emission_unmapped"]==0 and
+             neg["local_ir_checked"]==5 and stdout.startswith(
+                b"typed-ir diagnostics: reachable scope, 0 direct failures, 0 dependency-blocked, 5 locally checked, 0 unprobed, 0 not selected, 0 manual\n"
+                b"  Rust body rendering (complete): 1 refusals, 5 attempted, 0 unmapped\n") and
+             stdout.endswith(b"typed-ir diagnostics report: /home/runner/work/_temp/panic-context-proof/active-transitive-caller/batch.json\n") and
+             old("batch.json")=={"bytes":12556,"sha256":"14b2f6c970829a1992afc4d909a168e3840465ac8d33d22ccb8234b5e50c0651"} and
+             not any(k.startswith(prefix+"generated/") or k.startswith(prefix+"batch-generated/") for k in pins),
+             "prior actual structured refusal/report custody differs")
+        # Exercise the revised reporter formatter against the exact
+        # prior authenticated display projection (not a reconstructed
+        # full report; the actual full report is separately hash-pinned).
+        projection={"schema":neg["report_schema"],"status":neg["report_status"],"scope":neg["report_scope"],
+            "stage":neg["report_stage"],"graph_state":neg["graph_state"],"normal_failure":reject,
+            "summary":{"local_ir_checked":5},"override_candidates":[],
+            "emission":{"status":"complete","attempted":5,"unmapped":0,
+                "bodies":[{"status":"direct_emit_failure","instance":{
+                    "declaration_id":"go.func/v1:example.invalid/panic-defer-context#crash","instance":5},
+                    "failure":reject,"detail":reject["detail"]}]},
+            "functions":[{"status":"local_ir_checked","id":"go.func/v1:example.invalid/panic-defer-context#"+name,
+                          "go_file":"main.go","line":line,"column":6}
+                         for name,line in (("caller",5),("crash",3),("main",6),("mid",4),("note",2))]}
+        need(render_batch_summary(projection,Path("/home/runner/work/_temp/panic-context-proof/active-transitive-caller/batch.json"))==stdout,
+             "revised summary formatter does not reproduce exact retained actual display projection")
+        rec.update(status="structured-refusal",translation=tr,diagnostic=reject,batch=old("batch.json"),
+                   batch_process=batch)
+        return rec
+    tr=result("translate",0)
+    need(tr["stderr"]==pin(b""),"prior successful translation has different stderr")
+    links={k[len(prefix+"generated/"):]:v for k,v in pins.items()
+           if k.startswith(prefix+"generated/src/") and k.endswith(".rs")}
+    need(len(links)==13 and "src/go/main.rs" in links and "src/typed_ir_runtime.rs" in links,
+         "invalid prior independently authenticated linked source roster")
+    rec.update(status="pass",translation=tr,mapped={"path":"src/go/main.rs",**links["src/go/main.rs"]},
+               physical_links=links)
+    for mode in ("debug","release"):
+        build=result(mode+"-build",0);execution=result(mode,row["exit"])
+        dep=old(mode+"-actual-rustc.d")
+        need(execution==oracle and dep["bytes"]>0,"prior actual D/R does not match retained native")
+        rec["profiles"][mode]={"build":build,"run":execution,"dependencies":dep,
+             "linked":sorted(links),"binary_unretained_in_prior_artifact":True}
+    return rec
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     for name in ("compiler","go","cargo","rustc","manifest","out"):
@@ -46,6 +205,8 @@ def main():
          m["target"]=="linux/amd64" and m["rust"]=="1.93.1" and
          m["prior_context"]["no_original_execution"] is True,"incorrect scoped manifest")
     rows=m["cases"]
+    held,prior_pins=read_completed(manifest,out)
+    need([r["id"] for r in rows[:4]]==held["completed"],"prior cases not exact manifest prefix")
     need(len(rows)==10 and len({r["id"] for r in rows})==10 and
          sum("refusal" not in r for r in rows)==3,"different case roster")
     need(all(set(r) in ({"id","source","exit","stderr"},{"id","source","exit","stderr","refusal"}) and
@@ -93,6 +254,9 @@ def main():
         label=row["id"]; root=out/label;root.mkdir()
         src=root/"source";src.mkdir()
         source=row["source"].encode();(src/"main.go").write_bytes(source);(src/"go.mod").write_bytes(MODULE)
+        if label in held["completed"]:
+            receipts.append(completed_case(row,held,prior_pins))
+            continue
         native=run(root,"native-build",[go,"build","-p=2","-mod=readonly","-o",root/"native","."],cwd=src)
         oracle=run(root,"native",[root/"native"],e=runtime,expected=row["exit"])
         need(not oracle.stdout and oracle.stderr==row["stderr"].encode(),label+": actual native bytes differ")
@@ -101,7 +265,8 @@ def main():
                  "--out",crate,"--tests","omit","--postprocess","none"]
         tr=run(root,"translate",command,expected=2 if "refusal" in row else 0)
         rec={"id":label,"source":pin(source),"module":pin(MODULE),"native_build":status(native),
-             "native":status(oracle),"native_reexecution":False,"translation":status(tr),"profiles":{}}
+             "native":status(oracle),"native_reexecution":False,"new_native_executed":True,"retained_prior_actual":False,
+             "translation":status(tr),"profiles":{}}
         if "refusal" in row:
             need(not tr.stdout and not crate.exists(),label+": refusal generated output")
             reject=json.loads(tr.stderr)
@@ -112,9 +277,12 @@ def main():
                 "--out",batch_crate,"--tests","omit","--postprocess","none","--diagnostics",batch,
                 "--diagnostic-scope","reachable"]
             probe=run(root,"batch",batch_command,expected=2)
-            need(probe.stdout==tr.stdout and probe.stderr==tr.stderr and batch.is_file() and
-                 not batch_crate.exists(),label+": diagnostic mode changed actual refusal/output")
-            rec.update(status="structured-refusal",diagnostic=reject,batch=pin(batch.read_bytes()))
+            need(not tr.stdout and probe.stderr==tr.stderr and batch.is_file() and
+                 not batch.is_symlink() and not batch_crate.exists(),label+": diagnostic mode changed actual refusal/output")
+            report_raw=batch.read_bytes();report=json.loads(report_raw)
+            need(report["normal_failure"]==reject and probe.stdout==render_batch_summary(report,batch),
+                 label+": different actual structured primary or reporter summary")
+            rec.update(status="structured-refusal",diagnostic=reject,batch=pin(report_raw),batch_process=status(probe))
             receipts.append(rec)
             continue
         report=json.loads((crate/"go2rust-typed-ir.json").read_bytes())
@@ -171,8 +339,10 @@ def main():
     (out/"receipt.json").write_text(json.dumps({
         "compiler":pin(compiler.read_bytes()),"manifest":pin(manifest_raw),
         "runtime_GOTRACEBACK":"none","full_default_traceback_parity":False,
-        "prior_context":m["prior_context"],"runtime_source_pins":RUNTIME_PINS,"cases":receipts},indent=2)+"\n")
-    print("PASS: checked no-active-defer fatal/normal context, 3 fresh exact D/R positives and 7 native-valid structured refusals")
+        "prior_context":m["prior_context"],"runtime_source_pins":RUNTIME_PINS,
+        "retained_completed_artifact":held["artifact"],"retained_completed_sha256":RETAINED_SHA,
+        "cases":receipts},indent=2)+"\n")
+    print("PASS: 3 retained actual exact D/R positives, 1 retained actual structured refusal, 6 first-native structured refusals; no completed workload replay")
 
 if __name__=="__main__":
     main()

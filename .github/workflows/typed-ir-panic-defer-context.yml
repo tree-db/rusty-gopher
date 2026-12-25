@@ -39,7 +39,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
       - uses: ./.github/actions/toolchain
       - name: Qualify checked ordinary no-active-defer panic scope
         shell: bash
@@ -54,18 +54,28 @@ jobs:
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test -z "$(git status --porcelain --untracked-files=all)"
           test "$(git rev-parse HEAD^1^{tree})" = 209b616f2266de9e9fc24240012ab2018aca65f5
+          prior="77644cf7ccf0776fa91e84d0d3c061d5f501520f"
+          test "$(git rev-parse "$EVENT_HEAD^1")" = "$prior"
+          test "$(git rev-parse "$prior^{tree}")" = 4faa222173d30c38d20f74cd699cb17fe0d27edc
+          test "$(git rev-parse "HEAD:internal/compiler")" = "$(git rev-parse "$prior:internal/compiler")"
+          test "$(git diff --name-only "$prior" "$EVENT_HEAD")" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-panic-defer-context.yml' \
+            'scripts/verify/verify-typed-ir-panic-defer-context.py' \
+            'testdata/typed_ir/panic-defer-context/retained-completed-1079.json')"
           test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
             '.github/workflows/typed-ir-panic-defer-context.yml' \
             'internal/compiler/typed_ir_panic_defer_context.go' \
             'internal/compiler/typed_ir_panic_defer_context_test.go' \
             'internal/compiler/typed_ir_rust_plain_panic.go' \
             'scripts/verify/verify-typed-ir-panic-defer-context.py' \
-            'testdata/typed_ir/panic-defer-context/manifest.json')"
-          test "$(git rev-parse HEAD:scripts/verify/verify-typed-ir-panic-defer-context.py)" = d31692ea1a3af333c7f2f909a106f146bdef158b
+            'testdata/typed_ir/panic-defer-context/manifest.json' \
+            'testdata/typed_ir/panic-defer-context/retained-completed-1079.json')"
+          test "$(git rev-parse HEAD:scripts/verify/verify-typed-ir-panic-defer-context.py)" = e080b5f05b6bb9c889fa9e7b33fd6a08d0bcf611
+          test "$(git rev-parse HEAD:testdata/typed_ir/panic-defer-context/retained-completed-1079.json)" = b47c05b81a25816aa623eeb567653ac2536d0c3c
           test "$(git rev-parse HEAD:testdata/typed_ir/panic-defer-context/manifest.json)" = 8de897a8e403d949dff93bd8e65b494344b7394c
           tmp="$(realpath "$RUNNER_TEMP")"
           python3 -IB -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/verify-typed-ir-panic-defer-context.py").read_bytes())'
-          go test -p=2 -mod=readonly ./internal/compiler -run '^TestTypedIRPanicNoActiveDeferContexts$' -count=1
+          # Exact earlier focused source test passed on identical compiler subtree; no explicit replay.
           go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/panic-context-compiler" .
           printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/panic-context-provenance.txt"
           python3 -IB 'scripts/verify/verify-typed-ir-panic-defer-context.py' --compiler "$tmp/panic-context-compiler" --manifest 'testdata/typed_ir/panic-defer-context/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/panic-context-proof"
@@ -81,6 +91,17 @@ jobs:
           bad=[x for x in r["cases"] if x["status"]=="structured-refusal"]
           assert len(good)==3 and len(bad)==7 and sorted(x["native"]["exit"] for x in good)==[0,2,2]
           assert all(not x["native_reexecution"] for x in r["cases"])
+          retained=[x for x in r["cases"] if x["retained_prior_actual"]]
+          fresh=[x for x in r["cases"] if x["new_native_executed"]]
+          assert len(retained)==4 and len(fresh)==6 and all(x["status"]=="structured-refusal" for x in fresh)
+          assert all(not x["new_native_executed"] and x["historical_artifact"]==17876530840 for x in retained)
+          assert all(not x["retained_prior_actual"] for x in fresh)
+          assert r["retained_completed_artifact"]==17876530840
+          for x in retained:
+              case=root/x["id"]
+              assert not (case/"native.status").exists() and not (case/"translate.status").exists()
+              assert not (case/"debug.status").exists() and not (case/"release.status").exists()
+              assert not (case/"generated").exists()
           assert all(x["translation"]["exit"]==0 and set(x["profiles"])=={"debug","release"} and
                      all(x["profiles"][mode]["run"]==x["native"] for mode in ("debug","release")) for x in good)
           assert all(x["translation"]["exit"]==2 and not x["profiles"] and
