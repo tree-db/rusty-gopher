@@ -19,6 +19,7 @@ func typedIRNumErrorReturnFamilyCandidate(fn *types.Func,ordinal int)bool{
     return fn!=nil&&fn.Pkg()!=nil&&fn.Pkg().Path()=="strconv"&&fn.Name()=="ParseUint"&&ordinal==1
 }
 func prepareTypedIRNumErrorReturnFamily(q *typedIRInterfacePlanner,fn *types.Func)(*typedIRNumErrorReturnFamily,error){
+    if q==nil||!typedIRNativeReturnedOrdinaryProfile(q.program){return nil,fmt.Errorf("native returned family is outside ordinary generated ownership scope")}
     canonical,err:=q.actualStockPackage("strconv");if err!=nil{return nil,err}
     owner,err:=checkedTypedIRNumError(q,q.program.StockProfile,canonical);if err!=nil{return nil,err}
     if owner.parse!=fn{return nil,fmt.Errorf("different actual ParseUint return-family declaration")}
@@ -91,12 +92,7 @@ func(r *typedIRNumErrorReturnFamily) proveFormatter(d *typedIRFmtDomain)error{
 func(o *typedIRNumErrorOwner) closedFactoryResultProfile()error{
     const unsupported="native NumError returned family requires no concrete NumError/opaque memory exposure in selected source"
     p:=o.q.program
-    if p.manualPlan!=nil||p.externalPlan!=nil||p.dependencyCapsuleInput!=nil||
-        p.manualResourcePlan!=nil||p.manualOrdinaryResources!=nil||p.manualLocalResourcePlan!=nil||p.manualLocalResourceSource!=nil||
-        len(p.manualBodies)!=0||len(p.manualInitializers)!=0||p.manualUnsafeRegions!=nil||
-        p.selectedSourceDispositions!=nil||p.localSourceDisposition!=nil||p.selectedSubsetUse!=nil||p.privateInitializerPartition!=nil{
-        return fmt.Errorf(unsupported)
-    }
+    if !typedIRNativeReturnedOrdinaryProfile(p){return fmt.Errorf(unsupported)}
     // Canonical checked types, including aliases/recursive records and
     // actual generic instances, not a spelling scan. The provider's
     // private runtime type itself is not an original Go source use.

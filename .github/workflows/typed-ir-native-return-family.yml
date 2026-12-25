@@ -12,6 +12,8 @@ on:
       - 'internal/compiler/typed_ir_interface_plan.go'
       - 'internal/compiler/typed_ir_interface_inventory.go'
       - 'internal/compiler/typed_ir_native_stock_registry.go'
+      - 'internal/compiler/typed_ir_import_only_zero_crossing.go'
+      - 'internal/compiler/typed_ir_import_only_native_return_inactive_test.go'
 
 permissions:
   contents: read
@@ -59,14 +61,14 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^1^{tree})" = '52d9453e62737aeffd419594a286feaf1520a358'
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
-          expected=$(printf '%s\n' '.github/workflows/typed-ir-native-return-family.yml' 'scripts/verify/verify-typed-ir-native-return-family.py' 'internal/compiler/typed_ir_native_return_family.go' 'internal/compiler/typed_ir_stock_numerror_return_family.go' 'internal/compiler/typed_ir_direct_families.go' 'internal/compiler/typed_ir_interface_plan.go' 'internal/compiler/typed_ir_interface_inventory.go' 'internal/compiler/typed_ir_native_stock_registry.go' | LC_ALL=C sort)
+          expected=$(printf '%s\n' '.github/workflows/typed-ir-native-return-family.yml' 'scripts/verify/verify-typed-ir-native-return-family.py' 'internal/compiler/typed_ir_native_return_family.go' 'internal/compiler/typed_ir_stock_numerror_return_family.go' 'internal/compiler/typed_ir_direct_families.go' 'internal/compiler/typed_ir_interface_plan.go' 'internal/compiler/typed_ir_interface_inventory.go' 'internal/compiler/typed_ir_native_stock_registry.go' 'internal/compiler/typed_ir_import_only_zero_crossing.go' 'internal/compiler/typed_ir_import_only_native_return_inactive_test.go' | LC_ALL=C sort)
           test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
           test -z "$(git status --porcelain)"
           root="$(realpath "$RUNNER_TEMP")/native-family-candidate"
           mkdir "$root"
           printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nhead=%s\nevent_base=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_HEAD" "$EVENT_BASE" > "$root/provenance.txt"
       - uses: ./.github/actions/toolchain
-      - name: Restore only exact retained native positive oracles
+      - name: Restore all six exact retained native oracles
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -79,7 +81,13 @@ jobs:
             -o "$root/prior.zip"
           test "$(wc -c < "$root/prior.zip")" = '10087'
           printf '%s  %s\n' 'f8fd0f405812988e958f4dc187c557664a1e5a60d9fe5e7499ed0a2704752220' "$root/prior.zip" | sha256sum --check -
-      - name: Actual current Rust positives and new native adverse controls
+          curl --silent --show-error --fail --location --retry 2 \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17848129084/zip' \
+            -o "$root/prior-negatives.zip"
+          test "$(wc -c < "$root/prior-negatives.zip")" = '171537'
+          printf '%s  %s\n' 'c4d7ffcb5cabe619327b2f7a95169a30dcb665b4c78751eb8262e87cd465f86b' "$root/prior-negatives.zip" | sha256sum --check -
+      - name: Actual current Rust and adverse replay against retained native oracles
         shell: bash
         run: |
           set -euo pipefail
@@ -87,7 +95,7 @@ jobs:
           test "$(go version)" = 'go version go1.26.3 linux/amd64'
           go build -p=2 -mod=readonly -trimpath -buildvcs=true -o "$root/go2rust" .
           sha256sum "$root/go2rust" >> "$root/provenance.txt"
-          python3 -IB scripts/verify/verify-typed-ir-native-return-family.py "$root/go2rust" "$root/evidence" "$root/prior.zip" 2>&1 | tee "$root/replay.log"
+          python3 -IB scripts/verify/verify-typed-ir-native-return-family.py "$root/go2rust" "$root/evidence" "$root/prior.zip" "$root/prior-negatives.zip" 2>&1 | tee "$root/replay.log"
           test -z "$(git status --porcelain)"
       - name: Preserve actual evidence
         if: always()

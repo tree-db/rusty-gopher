@@ -57,6 +57,20 @@ type typedIRNativeReturnProof struct{
     receipts []*typedIRNativeReturnReceipt // deterministic actual source traversal
 }
 
+// This proof has no authority in any manually/externally owned or
+// fixed dependency-capsule profile. Test this before even interning
+// a provisional native dynamic type or allocating a family receipt.
+func typedIRNativeReturnedOrdinaryProfile(p *IRProgram)bool{
+    return p!=nil&&p.manualPlan==nil&&p.externalPlan==nil&&p.externalManualProvider==nil&&
+        p.externalValueStartup==nil&&p.externalValueEmission==nil&&len(p.externalManualEmissions)==0&&
+        p.dependencyCapsuleInput==nil&&p.dependencyCapsuleProgram==nil&&p.capsuleProgress==nil&&
+        p.privateBoundedValueAppend==nil&&p.privateBoundedValueAppendPhases==nil&&p.boundedSpreadAppend==nil&&
+        p.manualResourcePlan==nil&&p.manualOrdinaryResources==nil&&p.manualLocalResourcePlan==nil&&p.manualLocalResourceSource==nil&&
+        len(p.manualBodies)==0&&len(p.manualInitializers)==0&&p.manualUnsafeRegions==nil&&
+        p.selectedSourceDispositions==nil&&p.selectedSourceUse==nil&&p.localSourceDisposition==nil&&
+        p.selectedSubsetUse==nil&&p.selectedSubsetEndian==nil&&p.privateInitializerPartition==nil
+}
+
 // The complete, actual inventory must already have been validated by
 // the caller. A diagnostic caller uses its own private validated q;
 // it cannot turn these provisional facts into real provider ownership.
@@ -64,7 +78,7 @@ func(q *typedIRInterfacePlanner) withNativeReturnFamilyProof(prove func()error)e
     if q==nil||!q.inventoryPending||q.nativeReturnBuilding||q.stock!=nil||prove==nil{
         return fmt.Errorf("missing final checked interface proof phase")
     }
-    if q.familyBindings==nil{return prove()} // legacy source-only proof, no new native grant
+    if q.familyBindings==nil||!typedIRNativeReturnedOrdinaryProfile(q.program){return prove()} // no new native grant
     q.nativeReturnBuilding=true
     defer func(){q.nativeReturnBuilding=false}()
     return prove()
@@ -91,26 +105,26 @@ func(q *typedIRInterfacePlanner) checkedNativeReturnProducer(f *IRFunction,i IRI
 }
 
 func(q *typedIRInterfacePlanner) nativeReturnedFamily(f *IRFunction,i IRInstr,ordinal int)(typedIRDirectFamily,bool,error){
-    if q==nil||q.program==nil||!q.nativeReturnBuilding||q.familyBindings==nil||
+    if q==nil||!typedIRNativeReturnedOrdinaryProfile(q.program)||!q.nativeReturnBuilding||q.familyBindings==nil||
         i.Symbol==0||int(i.Symbol)>=len(q.program.Symbols)||!q.program.Symbols[i.Symbol].External{return nil,false,nil}
     candidate,_:=q.program.Symbols[i.Symbol].Object.(*types.Func)
     factory:=typedIRNativeReturnedFamilyFactoryFor(candidate,ordinal)
     if factory==nil{return nil,false,nil}
     src,fn,err:=q.checkedNativeReturnProducer(f,i,ordinal)
     if err!=nil{return nil,true,err}
-    if q.nativeReturned==nil{
-        q.nativeReturned=&typedIRNativeReturnProof{q:q,bindings:q.familyBindings,
+    p:=q.nativeReturned
+    if p==nil{
+        p=&typedIRNativeReturnProof{q:q,bindings:q.familyBindings,
             byDeclaration:map[typedIRNativeReturnDeclaration]*typedIRNativeReturnedFamilyContract{},
             sites:map[typedIRNativeReturnSite]*typedIRNativeReturnReceipt{}}
     }
-    p:=q.nativeReturned
     declaration:=typedIRNativeReturnDeclaration{fn:fn,ordinal:ordinal}
     contract:=p.byDeclaration[declaration]
-    if contract==nil{
+    newContract:=contract==nil
+    if newContract{
         provider,err:=factory(q,fn);if err!=nil{return nil,true,err}
         if provider==nil||provider.dynamicID()==0{return nil,true,fmt.Errorf("native return provider lacks checked concrete type")}
         contract=&typedIRNativeReturnedFamilyContract{provider:provider}
-        p.byDeclaration[declaration]=contract;p.contracts=append(p.contracts,contract)
     }
     if err:=contract.provider.checkProducer(f,i,ordinal);err!=nil{return nil,true,err}
     site:=typedIRNativeReturnSite{function:f,result:i.Results[ordinal]}
@@ -123,6 +137,8 @@ func(q *typedIRInterfacePlanner) nativeReturnedFamily(f *IRFunction,i IRInstr,or
             actual:typedIRInterfaceInventoryCloneInstruction(i)}
         p.sites[site]=receipt;p.receipts=append(p.receipts,receipt)
     }
+    if newContract{p.byDeclaration[declaration]=contract;p.contracts=append(p.contracts,contract)}
+    q.nativeReturned=p
     // Deliberately distinguish a provider-proved fresh nonnil payload
     // from an arbitrary concrete pointer box sharing the same type.
     family:=typedIRDirectFamily{typedIRDirectAtom{kind:directFamilyNativeReturned,typ:contract.provider.dynamicID(),native:contract}:true}

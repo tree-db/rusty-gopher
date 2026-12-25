@@ -173,10 +173,16 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
         p.manualResourcePlan==nil||guard.resource!=p.manualResourcePlan){
         return nil,fmt.Errorf("different actual guarded-wrap source proof owner")
     }
+    // Ordinary native-return facts are analysis only and never an
+    // admitted observer/provider in this fixed dependency capsule.
+    // No provisional or active receipt may cross this boundary.
+    if q.nativeReturned!=nil||q.nativeReturnBuilding{
+        return nil,fmt.Errorf("actual native returned family proof is outside dependency capsule scope")
+    }
     knownInterface:=map[string]bool{"program":true,"inventoryPending":true,"dynamic":true,"methods":true,
         "standardUses":true,"boxed":true,"demanded":true,"methodSymbols":true,"nativeStringReader":true,
         "nativeStringReaderError":true,"nativeStringReaderMethods":true,"nativeNumError":true,
-        "nativeNumErrorMethods":true,"stock":true,"directFamilies":true,"familyBindings":true,"fmtPieces":true,
+        "nativeNumErrorMethods":true,"stock":true,"nativeReturned":true,"nativeReturnBuilding":true,"directFamilies":true,"familyBindings":true,"fmtPieces":true,
         "errorfWraps":true,"fmtNestedMethods":true,"fmtNestedRoots":true,"deferredFmt":true,
         "testingShort":true,"deferredTesting":true,"guardedResourceWrap":true}
     interfaceType:=reflect.TypeOf(*q)
