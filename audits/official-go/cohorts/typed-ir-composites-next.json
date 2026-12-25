@@ -1,0 +1,36 @@
+{
+  "schema": "rusty-gopher-ordinary-plain-run-baseline/v1",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "version": "go1.26.3",
+  "platform": "linux/amd64",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "testdir_sha256": "a51e70082b44e158392dc4d99dfbd73b2abf2eb75caf17c8c99cd5f2035c781b",
+  "purpose": "Fresh independently frozen untouched ordinary official no-import array/slice aliasing/reslice, recursive linked-list pointer/interface method and rune conversion, and promoted value/pointer method sets with interface assertions. No compiler/runtime changes, each native original measured once.",
+  "cases": [
+    {
+      "id": "ken-array",
+      "path": "test/ken/array.go",
+      "bytes": 2326,
+      "git": "9412e3502dd950a12919dfedde52d797e824ed0a",
+      "sha256": "c32ee895426d5f2c063a7d31af03cd7742aa18a5773302a2e9a16c5d3de01c1b",
+      "output": null
+    },
+    {
+      "id": "ken-rob1",
+      "path": "test/ken/rob1.go",
+      "bytes": 1080,
+      "git": "3042a671bfbfd3d2bbb0bb2d93d21ceee354b0c6",
+      "sha256": "ed82bb5719fb73dc0ad79d967ddfc414fd6d560a2a4c5675d9cce8b847a7eff3",
+      "output": null
+    },
+    {
+      "id": "interface-receiver",
+      "path": "test/interface/receiver.go",
+      "bytes": 1292,
+      "git": "4511ab3b473c1e11786e2a59b4b43f72f56ba1c5",
+      "sha256": "5ef64b4a1127a16bccf2450451c6d4b45b9aa5e1156c0bfb7230f79a527762ad",
+      "output": null
+    }
+  ]
+}
