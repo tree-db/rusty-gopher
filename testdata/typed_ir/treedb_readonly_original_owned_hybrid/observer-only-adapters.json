@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-archived-owned-observer-only-experiment/v1",
+  "source_policy": "bounded-readonly-observer-selected-generated-startup-unentered-not-executed/v1",
+  "material_manifest_file": "material-startup-adapters.json",
+  "material_manifest_sha256": "7e2961094c3843be69a97a6d3d498ae587025cfa8df029046eba6f962296c24a",
+  "startup_disposition_file": "startup-disposition.json",
+  "startup_disposition_sha256": "9941f8bdbb5476c95a34863fe61ae40f7060f1d667bb8f57790af0ed0ef1fd5a",
+  "startup_hand_modules": [
+    {
+      "rust_file": "startup-bmi-pair.rs",
+      "rust_sha256": "b068c3edd5e1a7ef87f92b928892b2128861847f4cf9e4a7c876badc92d1e823",
+      "module": "startup_bmi_pair"
+    },
+    {
+      "rust_file": "startup-lz4-capabilities.rs",
+      "rust_sha256": "26493153056d5f9069561f17488c8947a6cfe39c845ebd639a31807c7577bbac",
+      "module": "startup_lz4_capabilities"
+    }
+  ]
+}
