@@ -284,7 +284,7 @@ func loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,ca
 	return loadTypedIRWithOwnedV7Intent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives,nil,archiveDiagnostics...)
 }
 func loadTypedIRWithOwnedV7Intent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool,maintenanceModules *typedIRMaintenanceModuleSnapshot,sourceManifest,ordinaryManifest string,allowArchives bool,owned *typedIROwnedV7Input,archiveDiagnostics ...*typedIRDiagnosticTxn)(*IRProgram,error){
-	if owned!=nil&&(allowArchives||tests!="omit"||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenanceModules!=nil||localV3Pending||sourceManifest!=""||ordinaryManifest!=""||len(archiveDiagnostics)>0&&archiveDiagnostics[0]!=nil){
+	if owned!=nil&&(allowArchives||tests!="omit"||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenanceModules!=nil&&owned.manifest.Schema!=typedIROwnedV7Schema||localV3Pending||sourceManifest!=""||ordinaryManifest!=""||len(archiveDiagnostics)>0&&archiveDiagnostics[0]!=nil){
 		return nil,fmt.Errorf("v7 owned resources require separate ordinary checked source")
 	}
 	if len(archiveDiagnostics)>1{return nil,fmt.Errorf("different archive diagnostic transaction")}
@@ -758,8 +758,8 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 	if len(manualOptions)==1&&manualOptions[0]!=""{
 		var err error;owned,err=prepareTypedIROwnedV7Input(src,manualOptions[0]);if err!=nil{fail("typed-ir-manual",err.Error())}
 	}
-	if owned!=nil&&(mode!="none"||tests!="omit"||appendProfile!=""||sourceManifest!=""||ordinaryManifest!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenance.Enabled||maintenance.Previous!=""||maintenance.Candidate!=""||diagnostics.Path!=""||rustSourceMap){
-		fail("typed-ir-manual","first v7 owned resources require fresh ordinary direct command without other source, maintenance, diagnostic or append profiles")
+	if owned!=nil&&(mode!="none"||tests!="omit"||appendProfile!=""||sourceManifest!=""||ordinaryManifest!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenance.Candidate!=""||maintenance.Previous!=""&&!maintenance.Enabled||maintenance.Enabled&&owned.manifest.Schema!=typedIROwnedV7Schema||diagnostics.Path!=""||rustSourceMap){
+		fail("typed-ir-manual","owned resources require fresh ordinary direct command or explicit v7 maintenance, without other source, diagnostic or append profiles")
 	}
 	ordinaryProfile:=ordinaryManifest!=""
 	if ordinaryProfile&&(mode!="none"||tests!="omit"||appendProfile!=""||sourceManifest!=""||externalManifest!=""||
