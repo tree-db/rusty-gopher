@@ -52,6 +52,7 @@ type archiveTestVariation struct {
 	emptyOutput bool
 	expectedStderr string
 	donorPrefix string
+	mainModule string // independent local module identity witness
 }
 
 type archiveTestMember struct{ name, body string }
@@ -122,11 +123,17 @@ func(v archiveTestVariation) moduleLanguage()string{
 	if v.language!=""{return v.language}
 	return "1.26.3"
 }
+func (v archiveTestVariation) mainModulePath() string {
+    if v.mainModule!=""{return v.mainModule}
+    return "example.test/command"
+}
+
 func (v archiveTestVariation) mainMod() string {
 	if v.diamond {
-		return archiveTestDiamondMod
+		return strings.Replace(archiveTestDiamondMod,"module example.test/command","module "+v.mainModulePath(),1)
 	}
 	mod:=strings.Replace(archiveTestMod,"go 1.26.3","go "+v.moduleLanguage(),1)
+	mod=strings.Replace(mod,"module example.test/command","module "+v.mainModulePath(),1)
 	if v.donorPrefix!=""{
 		mod=strings.ReplaceAll(mod,"example.test/base",v.donorPrefix+"/base")
 		mod=strings.ReplaceAll(mod,"example.test/middle",v.donorPrefix+"/middle")
@@ -238,6 +245,25 @@ func archiveTestProfile(t *testing.T) {
 	if err != nil || json.Unmarshal(raw, &version) != nil || version.GOVERSION != "go1.26.3" {
 		t.Fatalf("different runtime Go SDK: %v %s", err, raw)
 	}
+}
+
+func TestTypedIRArchivedOrdinaryRootMainModulePath(t *testing.T){
+    for _,name:=range []string{"example.test","example.test/command","a","a-b.test"}{
+        if !typedIRArchivedMainModulePath(name){t.Fatalf("valid safe local main path rejected: %q",name)}
+    }
+    for _,name:=range []string{"",".","..","../bad","a/../b","a//b","/a","a/","a\\b","a b","A","a.","%2e%2e"}{
+        if typedIRArchivedMainModulePath(name){t.Fatalf("noncanonical local main path admitted: %q",name)}
+    }
+    if wholeExternalPath.MatchString("example.test"){t.Fatal("a local root path unexpectedly granted external source ownership")}
+    // No new graph/process directives: same module-language grammar,
+    // exact actual source custody and the existing indirect marker.
+    pin:=typedIRArchivedModulePin{Path:"example.test",Language:"1.26.3"}
+    mod:=[]byte("module example.test\n\ngo 1.26.3\n\nrequire (\n example.test/base v1.0.0\n)\nrequire (\n example.test/middle v1.0.0 // indirect\n)\n")
+    cleaned:=bytes.ReplaceAll(mod,[]byte(" // indirect"),nil)
+    if !typedIRArchivedModuleLanguage(cleaned,pin){t.Fatal("ordinary root main module requirements refused")}
+    if typedIRArchivedModuleLanguage(append(append([]byte(nil),cleaned...),[]byte("replace example.test/base => ../bad\n")...),pin){
+        t.Fatal("local root-path classification granted a replacement directive")
+    }
 }
 
 func TestTypedIROrdinaryArchivedSourceProduction(t *testing.T) {

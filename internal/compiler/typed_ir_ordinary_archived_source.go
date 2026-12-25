@@ -15,10 +15,21 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
 )
+
+// The selected main module is a local Go graph identity, never an
+// external cache archive path. A valid root-domain module may consist
+// of just one safe component. Retain the existing lowercase segment
+// rules and actual Go driver authority; external archive paths still
+// require the already authenticated multi-component grammar.
+var typedIRArchivedMainRootPath = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]*[a-z0-9_-])?$`)
+func typedIRArchivedMainModulePath(name string)bool{
+    return wholeExternalPath.MatchString(name)||typedIRArchivedMainRootPath.MatchString(name)
+}
 
 type typedIROrdinaryArchivedOrigin struct {
 	logical, physical, owner string
@@ -118,7 +129,7 @@ func (s *typedIROrdinaryArchivedSource) pins(rows []typedIRSelectedListPackage, 
 	}
 	// No alternate graph or process directives. The accepted trailing
 	// indirect marker is standard Go syntax and grants no separate owner.
-	if mainPath == "" || !wholeExternalPath.MatchString(mainPath) ||
+	if !typedIRArchivedMainModulePath(mainPath) ||
 		!typedIRArchivedModuleLanguage(bytes.ReplaceAll(mod, []byte(" // indirect"), nil), typedIRArchivedModulePin{Path: mainPath, Language: mainLanguage}) {
 		return ret, fmt.Errorf("unsupported archived ordinary main module manifest")
 	}
