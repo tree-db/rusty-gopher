@@ -51,7 +51,7 @@ func (e irRustEmitter) memoryType(id IRTypeID) (string, bool, error) {
 	}
 	switch t.Kind {
 	case IRTypePointer:
-		return nested(t.Elem, "crate::go_memory::Ptr<%s>")
+		return nested(t.Elem, e.pointerCarrier()+"<%s>")
 	case IRTypeSlice:
 		return nested(t.Elem, "crate::go_memory::Slice<%s>")
 	case IRTypeChan:
@@ -101,6 +101,13 @@ func (e irRustEmitter) memoryRecordDecl(id IRTypeID) (string, bool, error) {
 		fmt.Fprintf(&b, "    pub %s: %s,\n", e.memoryFieldName(k, f.Name), ty)
 	}
 	b.WriteString("}\n")
+	if e.sharedPointers!=nil {
+		if !typedIRSharedPointerValue(e.p.Types[id].Go,e.p.GoSizes,map[types.Type]bool{},true){return "",true,fmt.Errorf("unproved shared pointer record carrier")}
+		name:=e.memoryRecordName(id)
+		fmt.Fprintf(&b,"impl crate::go_shared_memory::structural::Sealed for %s {}\nimpl crate::go_shared_memory::SharedValue for %s { fn go_copy(&self) -> Self { Self {\n",name,name)
+		for k,f:=range t.Fields{field:=e.memoryFieldName(k,f.Name);fmt.Fprintf(&b,"    %s: crate::go_shared_memory::SharedValue::go_copy(&self.%s),\n",field,field)}
+		b.WriteString("} } }\n")
+	}
 	return b.String(), true, nil
 }
 
@@ -119,6 +126,7 @@ func (e irRustEmitter) memoryUsesPlaces() bool {
 	if e.fn == nil {
 		return false
 	}
+	if e.sharedPointers!=nil{return true}
 	if len(e.fn.Captures) != 0 || len(e.fn.CapturedCells) != 0 {
 		return true
 	}
@@ -253,6 +261,7 @@ func (e irRustEmitter) memoryPlace(id IRPlaceID) (string, bool, error) {
 				return "", true, err
 			}
 			if x.Kind == IRTypeArray {
+				if e.sharedPointers!=nil{return "("+e.placeCarrier()+"::new(("+e.value(place.Base)+").clone())).array_index_place("+index+")",true,nil}
 				return "crate::go_memory::Array::index_place(&crate::go_memory::Place::new((" + e.value(place.Base) + ").clone()), " + index + ")", true, nil
 			}
 			return "(" + e.value(place.Base) + ").index_place(" + index + ")", true, nil
@@ -271,6 +280,7 @@ func (e irRustEmitter) memoryPlace(id IRPlaceID) (string, bool, error) {
 		if err != nil {
 			return "", true, err
 		}
+		if e.sharedPointers!=nil{return "("+base+").array_index_place("+index+")",true,nil}
 		return "crate::go_memory::Array::index_place(&(" + base + "), " + index + ")", true, nil
 	case IRPlaceField:
 		// Implicit pointer steps/promotions are separately lowered into
@@ -291,7 +301,7 @@ func (e irRustEmitter) memoryPlace(id IRPlaceID) (string, bool, error) {
 			if !ok || !ok2 || x.Kind != IRTypeStruct {
 				return "", true, fmt.Errorf("typed memory: missing evaluated struct value")
 			}
-			base = "crate::go_memory::Place::new((" + e.value(place.Base) + ").clone())"
+			base = e.placeCarrier()+"::new((" + e.value(place.Base) + ").clone())"
 		}
 		i := place.Field[0]
 		if x.Kind != IRTypeStruct || i < 0 || i >= len(x.Fields) || !same(x.Fields[i].Type, place.Type) {
@@ -443,9 +453,9 @@ func (e irRustEmitter) memoryOpExpr(i IRInstr) (string, bool, error) {
 			// records copy their values, slices/maps/functions/pointers
 			// copy their descriptor. Allocate a distinct Place each time
 			// the original Go new expression executes.
-			return "crate::go_memory::Ptr::new((" + e.value(i.Inputs[0]) + ").clone())", true, nil
+			return e.pointerCarrier()+"::new((" + e.value(i.Inputs[0]) + ").clone())", true, nil
 		}
-		return "crate::go_memory::Ptr::new(<" + ty + ">::default())", true, nil
+		return e.pointerCarrier()+"::new(<" + ty + ">::default())", true, nil
 	case IRMake:
 		x, ok := e.memoryShape(i.Type)
 		if !ok {
@@ -853,7 +863,7 @@ func (e irRustEmitter) memoryComposite(i IRInstr) (string, bool, error) {
 		}
 	}
 	if address {
-		fmt.Fprintf(&body, "crate::go_memory::Ptr::new(%s) }", v)
+		fmt.Fprintf(&body, "%s::new(%s) }",e.pointerCarrier(), v)
 	} else {
 		body.WriteString(v + " }")
 	}
@@ -890,7 +900,7 @@ func (e irRustEmitter) memorySlotInit(id IRSymbolID, value string) (string, bool
 	if value == "" {
 		value = "<" + ty + ">::default()"
 	}
-	return "crate::go_memory::Place::new(" + value + ")", true, nil
+	return e.placeCarrier()+"::new(" + value + ")", true, nil
 }
 
 func (e irRustEmitter) memoryInstruction(i IRInstr) (string, bool, error) {
