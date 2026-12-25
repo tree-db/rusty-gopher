@@ -1,8 +1,8 @@
 package compiler
 
-// Held exact final-only runnable renderer fragments. They remain
-// uninstalled until the actual same combined graph and distinct
-// complete startup/effect/root/observer proof are qualified.
+// Runnable renderer fragments require the same actual combined graph
+// and a distinct exact strict or observer-only active credential.
+// Unentered original startup is not executed in the experiment.
 import(
  "bytes"
  "fmt"
@@ -115,7 +115,15 @@ func(e irRustEmitter) writeArchivedRunnableStartup(root *strings.Builder)([]type
   sources[pkg.Path]=pkg.ID
  }
  selected:=map[string]typedIRSelectedListPackage{};for _,row:=range archive.rows{if row.ImportPath==""||selected[row.ImportPath].ImportPath!=""{return fail("actual unique original native selected owner")};selected[row.ImportPath]=row}
- actions:=r.startup.stockActions;expected:=e.interfaces.stock.initializationActions()
+ var actions []typedIRStockStartupAction
+ if r.experiment!=nil{
+  if r.startup!=nil||len(r.experiment.stockActions)!=0{return fail("observer-only original opaque startup actions are not executed")}
+  actions=r.experiment.stockActions
+ }else{
+  if r.startup==nil{return fail("missing strict exact startup action plan")}
+  actions=r.startup.stockActions
+ }
+ expected:=e.interfaces.stock.initializationActions()
  if len(actions)!=len(expected){return fail("exact final prepared stock action set")}
  bindings:=[]typedIRArchivedActionBinding{}
  for j,action:=range actions{
@@ -136,8 +144,9 @@ func(e irRustEmitter) writeArchivedRunnableStartup(root *strings.Builder)([]type
   case "candidate_original_generated_variable_initializer_owner","candidate_original_explicit_init_function":
    byPackage[step.Package]=append(byPackage[step.Package],step)
   case "opaque_original_startup_owner_unresolved","original_source_roots_unresolved_not_scheduled_or_omitted":
-   // Candidate ledger only. The independent sealed final C startup
-   // disposition has already discharged each exact root/owner.
+   // Candidate ledger only. The strict mode independently sealed
+   // each original row. The observer-only experiment instead records
+   // each unentered original row as NOT EXECUTED, without equivalence.
   default:return fail("unknown actual source schedule candidate step")
   }
  }

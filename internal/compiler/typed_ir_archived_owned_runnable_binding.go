@@ -1,9 +1,10 @@
 package compiler
 
-// Held eventual bounded runnable binder. Only a distinct sealed C
-// all-root startup/effect/provider proof may create this binding.
-// The actual combined candidate and private compile-only library are
-// not execution credentials. No ordinary emitter path is changed.
+// Bounded original runnable binder with two deliberately separate
+// credentials: strict all-root startup ownership, or an explicitly
+// requested observer-only active closure experiment. The actual
+// combined candidate and private compile-only library alone authorize
+// neither. No ordinary emitter path is changed.
 import (
  "bytes"
  "fmt"
@@ -20,6 +21,7 @@ type typedIROwnedArchivedRunnableBinding struct{
  combined *typedIROwnedArchivedCombinedStartupCandidate
  input *typedIROwnedArchiveRunnableInputs
  startup *typedIROwnedArchivedRunnableStartupDispositionPlan
+ experiment *typedIROwnedArchivedObserverOnlyPlan // separate explicit experimental execution credential, never a strict seal
  observation *typedIROwnedArchivedCombinedObservation
  carriers *typedIROwnedArchiveLibraryBinding // shared actual typed source/ABI carrier facts, distinct runnable status
  globals *typedIROwnedArchivedCombinedGlobalObservation
@@ -31,18 +33,23 @@ type typedIROwnedArchivedRunnableBinding struct{
 
 func typedIROwnedArchivedRunnableIRScope(binding *typedIROwnedArchivedRunnableBinding,p *IRProgram,b *typedIRInstanceBindings,source *IRProgram)bool{
  if binding==nil||binding.source!=source||binding.program!=p||binding.bindings!=b||binding.combined==nil||binding.input==nil||
- binding.carriers==nil||binding.carriers.Status!="actual_bounded_original_runnable_source_and_shell_binding"||
+ binding.carriers==nil||
  binding.carriers.source!=source||binding.carriers.scratch!=p||binding.carriers.bindings!=b||binding.carriers.planner!=binding.planner||
  !typedIROwnedArchivedCombinedIRScope(p,b,source)||b.Graph.archiveCutObservation.combinedStartup!=binding.combined||
- typedIROwnedArchivedCombinedIRPlanner(p,b,source)!=binding.planner||binding.startup==nil||!binding.startup.sealed||
- !binding.startup.matchesActual(source,p,b,binding.planner,binding.combined)||binding.globals==nil||binding.globals.Slots==nil||
+ typedIROwnedArchivedCombinedIRPlanner(p,b,source)!=binding.planner||binding.globals==nil||binding.globals.Slots==nil||
  binding.globals.Slots.scratch!=p||binding.globals.Slots.bindings!=b||binding.globals.Slots.source!=source||
  binding.globals.Status!="checked_actual_combined_global_and_original_initializer_store_ir_no_execution_authority"||len(binding.globals.MissingRootSlots)!=0||
  binding.schedule==nil||binding.boolStartup==nil||binding.boolStartup.source!=source||binding.boolStartup.program!=p||binding.boolStartup.bindings!=b||
  binding.errors==nil||binding.errors.source!=source||binding.errors.program!=p||binding.errors.bindings!=b||binding.errors.planner!=binding.planner||
- binding.startup.errorsPlan!=binding.errors||binding.startup.boolPlan!=binding.boolStartup||
  binding.observation==nil||binding.observation.candidate!=binding.combined||len(binding.observation.Failure)!=0{return false}
- return true
+ if binding.input.observerOnly(){
+  return binding.startup==nil&&binding.experiment!=nil&&binding.experiment.checked&&
+   binding.carriers.Status=="actual_observer_only_experiment_source_and_shell_binding"&&
+   binding.experiment.matchesActual(source,p,b,binding.planner,binding.combined)&&binding.experiment.errorsPlan==binding.errors&&binding.experiment.boolPlan==binding.boolStartup
+ }
+ return binding.experiment==nil&&binding.startup!=nil&&binding.startup.sealed&&
+  binding.carriers.Status=="actual_bounded_original_runnable_source_and_shell_binding"&&
+  binding.startup.matchesActual(source,p,b,binding.planner,binding.combined)&&binding.startup.errorsPlan==binding.errors&&binding.startup.boolPlan==binding.boolStartup
 }
 func typedIROwnedArchivedRunnableOwnsSingleViewProof(binding *typedIROwnedArchivedRunnableBinding,r *typedIROwnedArchivedSingleViewIRProof)bool{
  if binding==nil||r==nil||!typedIROwnedArchivedRunnableIRScope(binding,binding.program,binding.bindings,binding.source){return false}
@@ -53,6 +60,14 @@ func typedIROwnedArchivedRunnableOwnsSingleViewProof(binding *typedIROwnedArchiv
 
 func typedIROwnedArchivedRunnableBind(input *typedIROwnedArchiveRunnableInputs,source *IRProgram,
  observed *typedIROwnedV11CutRefusal,authority *typedIROwnedArchivedRunnableStartupDispositionPlan)(*typedIROwnedArchivedRunnableBinding,error){
+ return typedIROwnedArchivedRunnableBindMode(input,source,observed,authority,nil)
+}
+func typedIROwnedArchivedObserverOnlyBind(input *typedIROwnedArchiveRunnableInputs,source *IRProgram,
+ observed *typedIROwnedV11CutRefusal,experiment *typedIROwnedArchivedObserverOnlyPlan)(*typedIROwnedArchivedRunnableBinding,error){
+ return typedIROwnedArchivedRunnableBindMode(input,source,observed,nil,experiment)
+}
+func typedIROwnedArchivedRunnableBindMode(input *typedIROwnedArchiveRunnableInputs,source *IRProgram,
+ observed *typedIROwnedV11CutRefusal,authority *typedIROwnedArchivedRunnableStartupDispositionPlan,experiment *typedIROwnedArchivedObserverOnlyPlan)(*typedIROwnedArchivedRunnableBinding,error){
  fail:=func(detail string)(*typedIROwnedArchivedRunnableBinding,error){return nil,fmt.Errorf("unproved final bounded original read-only runnable binding: %s",detail)}
  if input==nil||input.combined==nil||input.combined.library==nil||source==nil||source.ownedV7==nil||
  source.ownedV7.archiveCombined!=input.combined||observed==nil||observed.Combined==nil||observed.Source==nil||len(observed.Source.Refusals)!=0||
@@ -70,8 +85,12 @@ func typedIROwnedArchivedRunnableBind(input *typedIROwnedArchiveRunnableInputs,s
   return fail("actual complete material generated and retained-init source/IR and operation observers")
  }
  d:=combined.Dynamic;p,b,q:=d.IR.scratch,d.IR.bindings,d.planner
- if typedIROwnedArchivedCombinedIRPlanner(p,b,source)!=q||authority==nil||!authority.sealed||
- !authority.matchesActual(source,p,b,q,combined.candidate){return fail("same exact complete sealed startup/effect/observer and runtime-owned source root dispositions")}
+ if typedIROwnedArchivedCombinedIRPlanner(p,b,source)!=q{return fail("same exact actual combined graph/IR")}
+ carrierStatus:="actual_bounded_original_runnable_source_and_shell_binding"
+ if input.observerOnly(){
+  if authority!=nil||experiment==nil||!experiment.checked||!experiment.matchesActual(source,p,b,q,combined.candidate){return fail("same exact explicitly approved observer-only experiment active execution proof, no strict startup seal")}
+  carrierStatus="actual_observer_only_experiment_source_and_shell_binding"
+ }else if experiment!=nil||authority==nil||!authority.sealed||!authority.matchesActual(source,p,b,q,combined.candidate){return fail("same exact complete sealed startup/effect/observer and runtime-owned source root dispositions")}
  for _,row:=range combined.ObservedBytesIR{if row==nil||row.Status!="checked_combined_observed_owned_bytes_ir_only"{return fail("actual combined observed byte source/IR proof")}}
  for _,row:=range combined.ReadonlyIR{if row.Status!="checked_combined_readonly_consumer_ir_only"{return fail("actual combined readonly observer IR")}}
  for _,row:=range combined.Lifecycle.Operations{if row.Status!="checked_source_only"{return fail("actual selected lifecycle source fact")}}
@@ -83,7 +102,7 @@ func typedIROwnedArchivedRunnableBind(input *typedIROwnedArchiveRunnableInputs,s
  child,e:=typedIROwnedV11CheckedNamed(source,library.source.Child.Package,library.source.Child.Type);if e!=nil{return nil,e}
  roots,e:=typedIRArchivedOwnedRequiredErrorRoots(source,&library.source);if e!=nil{return nil,e}
  if len(roots)!=len(library.source.ErrorRoots)||!reflect.DeepEqual(roots,observed.RequiredErrorRoots){return fail("same exact original source error roots")}
- carrier:=&typedIROwnedArchiveLibraryBinding{Status:"actual_bounded_original_runnable_source_and_shell_binding",inputs:library,source:source,scratch:p,bindings:b,planner:q,dynamic:d,
+ carrier:=&typedIROwnedArchiveLibraryBinding{Status:carrierStatus,inputs:library,source:source,scratch:p,bindings:b,planner:q,dynamic:d,
  Startup:append([]typedIROwnedV11StartupObservation(nil),observed.Source.Startup...),Projection:observed.Projection,RequiredErrorRoots:roots,
  ObservedByteIR:combined.ObservedBytesIR,ByteInputIR:combined.ByteInputIR,ReadonlyConsumerIR:combined.ReadonlyIR,SingleViewIR:combined.SingleViewIR}
  count:=0
@@ -124,7 +143,7 @@ func typedIROwnedArchivedRunnableBind(input *typedIROwnedArchiveRunnableInputs,s
  sort.Slice(carrier.Hand,func(i,j int)bool{return carrier.Hand[i].Source.ID<carrier.Hand[j].Source.ID})
  sort.Slice(carrier.Generated,func(i,j int)bool{return carrier.Generated[i].ID<carrier.Generated[j].ID})
  schedule,e:=typedIROwnedArchivedCombinedScheduleFor(source,d);if e!=nil{return nil,e}
- out:=&typedIROwnedArchivedRunnableBinding{source:source,program:p,bindings:b,planner:q,combined:combined.candidate,input:input,startup:authority,
+ out:=&typedIROwnedArchivedRunnableBinding{source:source,program:p,bindings:b,planner:q,combined:combined.candidate,input:input,startup:authority,experiment:experiment,
  observation:combined,carriers:carrier,globals:combined.Globals,schedule:schedule,boolStartup:combined.boolPlan,errors:combined.Errors,singleView:combined.SingleViewIR}
  if !typedIROwnedArchivedRunnableIRScope(out,p,b,source){return fail("complete actual final runnable proof pointer identity")}
  return out,nil

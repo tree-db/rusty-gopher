@@ -17,6 +17,9 @@ import (
 const typedIROwnedArchivedRunnableOwnershipPath="go2rust-archived-owned-runnable-ownership.json"
 const typedIROwnedArchivedRunnablePrimaryReceiptPath="go2rust-archived-owned-bounded-readonly-observer.json"
 const typedIROwnedArchivedRunnableOwnershipSchema="go2rust-archived-owned-runnable/ownership-v1"
+const typedIROwnedArchivedObserverOnlyOwnershipPath="go2rust-archived-owned-observer-only-ownership.json"
+const typedIROwnedArchivedObserverOnlyPrimaryReceiptPath="go2rust-archived-owned-observer-only-experiment.json"
+const typedIROwnedArchivedObserverOnlyOwnershipSchema="go2rust-archived-owned-observer-only/ownership-v1"
 
 type typedIROwnedArchivedRunnableStableDeclaration struct{
  ID string `json:"id"`
@@ -103,6 +106,23 @@ type typedIROwnedArchivedRunnableOwnership struct{
  RustRuntimeExecuted bool `json:"rust_runtime_executed"`
  ImplicitPromotion bool `json:"implicit_promotion"`
 }
+// Distinct observer-only ledger envelope. The strict v1 struct and its
+// decoder remain closed and unchanged; this profile explicitly records
+// no universal/original unentered startup execution authority.
+type typedIROwnedArchivedObserverOnlyOwnership struct{
+ typedIROwnedArchivedRunnableOwnership
+ ObserverOnlyExperiment bool `json:"observer_only_experiment"`
+ ActiveSelectedStartupAuthority bool `json:"active_selected_startup_authority"`
+ OriginalUnenteredStartupExecuted bool `json:"original_unentered_startup_executed"`
+ UniversalOriginalStartupEquivalence bool `json:"universal_original_startup_equivalence"`
+ StartupDispositionInputRole string `json:"startup_disposition_input_role"`
+ OriginalSourceRootCount int `json:"original_source_root_count"`
+ ActiveSelectedSourceRootCount int `json:"active_selected_source_root_count"`
+ OriginalUnenteredSourceRootCount int `json:"original_unentered_source_root_count"`
+ OriginalUnenteredOpaqueOwnerCount int `json:"original_unentered_opaque_owner_count"`
+ CanonicalActiveStockOperationOwnerCount int `json:"canonical_active_stock_operation_owner_count"`
+}
+
 func typedIROwnedArchivedRunnableDeclarationStable(row typedIRDiagnosticDeclaration)typedIROwnedArchivedRunnableStableDeclaration{
  return typedIROwnedArchivedRunnableStableDeclaration{row.ID,row.Package,row.Function,row.ReceiverType,row.Pointer,row.GoFile,row.GoSHA256,row.GoFileVersion,row.DeclarationSHA256,row.BodySHA256}
 }
@@ -122,13 +142,84 @@ func typedIROwnedArchivedRunnableStableValid(row typedIROwnedArchivedRunnableSta
 // includes this exact ledger as one physical emitted leaf.
 func appendTypedIROwnedArchivedRunnableOwnership(r *typedIROwnedArchivedRunnableBinding,receipt *typedIROwnedArchiveLibraryReceipt,
  out map[string][]byte,roles map[string]string)error{
+ return appendTypedIROwnedArchivedRunnableOwnershipFor(r,receipt,out,roles,false)
+}
+func appendTypedIROwnedArchivedObserverOnlyOwnership(r *typedIROwnedArchivedRunnableBinding,receipt *typedIROwnedArchiveLibraryReceipt,
+ out map[string][]byte,roles map[string]string)error{
+ return appendTypedIROwnedArchivedRunnableOwnershipFor(r,receipt,out,roles,true)
+}
+
+func appendTypedIROwnedArchivedRunnableOwnershipFor(r *typedIROwnedArchivedRunnableBinding,receipt *typedIROwnedArchiveLibraryReceipt,
+ out map[string][]byte,roles map[string]string,observerOnly bool)error{
  fail:=func(reason string)error{return fmt.Errorf("unproved actual bounded original runnable ownership: %s",reason)}
  if r==nil||r.source==nil||r.source.archiveSource==nil||r.program==nil||r.bindings==nil||r.carriers==nil||r.input==nil||r.input.spec==nil||
- !typedIROwnedArchivedRunnableIRScope(r,r.program,r.bindings,r.source)||receipt==nil||receipt.Binding!=r.carriers||receipt.RunnableStartupDisposition!=r.startup||
- receipt.Schema!="go2rust-archived-owned-bounded-readonly-observer/receipt-v1"||
- receipt.Status!="generated_bounded_readonly_original_observer_with_explicit_startup_authority_not_executed"||
- !receipt.Runnable||!receipt.StartupAuthority||!receipt.ReceiptExcludesSelf||receipt.RootPath!="src/main.rs"||
+ !typedIROwnedArchivedRunnableIRScope(r,r.program,r.bindings,r.source)||receipt==nil||receipt.Binding!=r.carriers||
+ !receipt.Runnable||!receipt.ReceiptExcludesSelf||receipt.RootPath!="src/main.rs"||
  receipt.RunnableEntrySource==""||len(receipt.PhysicalFiles)!=0||len(out)==0||len(out)!=len(roles){return fail("same actual final runnable binding and pending source byte emission")}
+ ledgerPath,primaryPath,ledgerSchema,ledgerStatus,ledgerRole:=typedIROwnedArchivedRunnableOwnershipPath,typedIROwnedArchivedRunnablePrimaryReceiptPath,
+ typedIROwnedArchivedRunnableOwnershipSchema,"actual_runnable_source_ownership_not_runtime_executed","compiler_generated_bounded_runnable_ownership"
+ startupAuthority:=true
+ rootRole:="compiler_generated_bounded_runnable_root"
+ sourceBackend:="typed-ir-bounded-readonly-runnable"
+ observerActive,observerUnentered,observerOpaque,observerCanonicalOwners:=0,0,0,0
+ var actualStartupProof any=r.startup
+ if observerOnly{
+  if r.experiment==nil||r.startup!=nil||receipt.ObserverOnlyExperiment!=r.experiment||receipt.RunnableStartupDisposition!=nil||
+   receipt.Schema!="go2rust-archived-owned-observer-only-experiment/receipt-v1"||
+   receipt.Status!="generated_observer_only_experiment_unentered_original_startup_not_executed_not_yet_observed"||
+   receipt.StartupAuthority||r.experiment.Status!=typedIROwnedArchivedObserverOnlyPlanStatus||
+   !r.experiment.ExperimentalRunnableCandidate||r.experiment.StartupAuthority||r.experiment.StrictStartupSealed||
+   r.experiment.UniversalStartupEquivalence||!r.experiment.RequiresActualFixtureParity||
+   r.experiment.ManifestSHA!=typedIRManualDigest(r.input.dispositionRaw){return fail("exact separate bounded observer-only active startup proof without original unentered startup authority")}
+  ledgerPath,primaryPath,ledgerSchema,ledgerStatus,ledgerRole=typedIROwnedArchivedObserverOnlyOwnershipPath,typedIROwnedArchivedObserverOnlyPrimaryReceiptPath,
+  typedIROwnedArchivedObserverOnlyOwnershipSchema,"actual_observer_only_source_ownership_unentered_startup_not_executed_not_yet_observed","compiler_generated_observer_only_runnable_ownership"
+  startupAuthority=false;actualStartupProof=r.experiment;rootRole="compiler_generated_observer_only_experiment_root";sourceBackend="typed-ir-bounded-observer-only-experiment"
+  rootIDs:=map[typedIROwnedArchivedRetainedRootRequest]bool{}
+  for _,row:=range r.experiment.RootRows{
+   if row.Spec.Source.Owner==""||rootIDs[row.Spec.Source]||row.OwnershipContract!=nil{return fail("unique exact original observer-only source-root identity without strict ownership")}
+   rootIDs[row.Spec.Source]=true
+   switch row.Status{
+   case typedIROwnedArchivedObserverOnlyGeneratedStatus:
+    if row.Failure!=""||row.Spec.Source.Kind!="variable_initializer"&&row.Spec.Source.Kind!="explicit_init_function"||
+     row.Spec.Source.Kind=="explicit_init_function"&&row.GeneratedInitFrame==0{return fail("exact active observer-only generated original startup root")}
+    // Blank-only variable RHS may have no store. The private exact experiment
+    // plan independently verifies its actual selected synthetic initializer frame.
+    observerActive++
+   case typedIROwnedArchivedObserverOnlyUnenteredStatus:
+    if len(row.GeneratedStores)!=0||row.GeneratedInitFrame!=0{return fail("observer-only unentered source root cannot own generated execution")}
+    observerUnentered++
+   default:return fail("explicit active or not-executed status for every original source root")
+   }
+  }
+  opaqueIDs,providerIDs:=map[string]bool{},map[string]bool{}
+  for _,name:=range r.experiment.CanonicalActiveStockOperationOwners{
+   if name==""||providerIDs[name]{return fail("exact active canonical operation provider owner roster")}
+   providerIDs[name]=true
+  }
+  for _,row:=range r.experiment.OpaqueRows{
+   if row.Spec.Package==""||opaqueIDs[row.Spec.Package]||row.OwnershipContract!=nil{return fail("unique explicit original opaque startup NOT EXECUTED without strict ownership")}
+   switch row.Status{
+   case typedIROwnedArchivedObserverOnlyOpaqueStatus:
+    if providerIDs[row.Spec.Package]{return fail("actual canonical operation provider needs distinct opaque startup not-executed status")}
+   case typedIROwnedArchivedObserverOnlyOpaqueProviderStatus:
+    if !providerIDs[row.Spec.Package]{return fail("unbound canonical operation provider cannot own active operations")}
+    observerCanonicalOwners++
+   default:return fail("explicit original opaque startup NOT EXECUTED status")
+   }
+   opaqueIDs[row.Spec.Package]=true;observerOpaque++
+  }
+  if observerActive==0||observerUnentered==0||observerOpaque==0||observerActive+observerUnentered!=len(r.experiment.RootRows)||
+    observerOpaque!=len(r.experiment.OpaqueRows)||observerCanonicalOwners!=len(providerIDs)||
+    len(r.experiment.RootRows)!=r.experiment.OriginalRootCount||observerActive!=r.experiment.GeneratedRootCount||
+    observerUnentered!=r.experiment.UnenteredRootCount||observerOpaque!=r.experiment.OpaqueNotExecutedCount{
+   return fail("complete actual observer-only active/unentered original startup identity ledger")
+  }
+ }else{
+  if r.experiment!=nil||r.startup==nil||receipt.ObserverOnlyExperiment!=nil||receipt.RunnableStartupDisposition!=r.startup||
+   receipt.Schema!="go2rust-archived-owned-bounded-readonly-observer/receipt-v1"||
+   receipt.Status!="generated_bounded_readonly_original_observer_with_explicit_startup_authority_not_executed"||
+   !receipt.StartupAuthority{return fail("exact original strict sealed startup ownership proof")}
+ }
  if e:=r.input.recheck();e!=nil{return e}
  if e:=typedIROwnedV11RecheckSourceOnly(r.source.ownedV7,r.source);e!=nil{return e}
  library:=r.carriers.inputs
@@ -138,17 +229,17 @@ func appendTypedIROwnedArchivedRunnableOwnership(r *typedIROwnedArchivedRunnable
  receipt.NilCopyMaximum!=library.spec.NilCopyMaximum||receipt.NilCopyMaximum<=0||
  r.input.spec.MaterialManifestSHA256!=typedIRManualDigest(r.input.combined.raw)||
  r.input.spec.StartupDispositionSHA256!=typedIRManualDigest(r.input.dispositionRaw){return fail("actual immutable original request, material, source and startup input identities")}
- if _,ok:=out[typedIROwnedArchivedRunnableOwnershipPath];ok{return fail("ownership output overlap")}
- if _,ok:=out[typedIROwnedArchivedRunnablePrimaryReceiptPath];ok{return fail("primary receipt output overlap")}
+ if _,ok:=out[ledgerPath];ok{return fail("ownership output overlap")}
+ if _,ok:=out[primaryPath];ok{return fail("primary receipt output overlap")}
  allowed:=map[string]bool{
   "compiler_runtime":true,"compiler_license":true,"compiler_generated_original_error_roles":true,
   "compiler_generated_hand_abi_wrapper":true,"compiler_generated_original_source_counterpart":true,
   "compiler_generated_package_module":true,"compiler_generated_selected_type_layouts":true,
   "user_owned_handwritten_source":true,"user_owned_explicit_startup_hand_source":true,
-  "user_owned_original_binary_cargo_manifest":true,"compiler_generated_bounded_runnable_root":true,
+  "user_owned_original_binary_cargo_manifest":true,rootRole:true,
   "user_owned_original_cargo_lock":true,"compiler_generated_source_mapping":true,
  }
- names:=[]string{typedIROwnedArchivedRunnableOwnershipPath,typedIROwnedArchivedRunnablePrimaryReceiptPath}
+ names:=[]string{ledgerPath,primaryPath}
  files:=make([]typedIROwnedArchiveLibraryPhysicalFile,0,len(out))
  for path,raw:=range out{
   role,ok:=roles[path]
@@ -162,7 +253,7 @@ func appendTypedIROwnedArchivedRunnableOwnership(r *typedIROwnedArchivedRunnable
  exact:=func(path,role,digest string)bool{
   row,ok:=physical[path];return ok&&row.Role==role&&typedIRManualCanonicalDigest(digest)&&row.SHA256==digest&&row.Bytes==len(out[path])
  }
- if !exact("src/main.rs","compiler_generated_bounded_runnable_root",typedIRManualDigest(out["src/main.rs"]))||
+ if !exact("src/main.rs",rootRole,typedIRManualDigest(out["src/main.rs"]))||
  !exact("Cargo.toml","user_owned_original_binary_cargo_manifest",receipt.CargoManifestSHA256)||
  !exact("Cargo.lock","user_owned_original_cargo_lock",receipt.CargoLockSHA256)||
  !exact("go2rust-manifest.json","compiler_generated_source_mapping",typedIRManualDigest(out["go2rust-manifest.json"])){
@@ -197,7 +288,7 @@ func appendTypedIROwnedArchivedRunnableOwnership(r *typedIROwnedArchivedRunnable
  var mapping struct{Schema string `json:"schema"`;Backend string `json:"backend"`;Files []mappingRow `json:"files"`;NotSelected []string `json:"not_selected"`}
  dec:=json.NewDecoder(bytes.NewReader(out["go2rust-manifest.json"]));dec.DisallowUnknownFields()
  if e:=dec.Decode(&mapping);e!=nil{return e};if _,e:=dec.Token();e!=io.EOF{return fail("trailing original source mapping")}
- if mapping.Schema!="go2rust-manifest/v1"||mapping.Backend!="typed-ir-bounded-readonly-runnable"||len(mapping.Files)!=len(counterparts){return fail("actual bounded source mapping schema")}
+ if mapping.Schema!="go2rust-manifest/v1"||mapping.Backend!=sourceBackend||len(mapping.Files)!=len(counterparts){return fail("actual bounded source mapping schema")}
  mapped,unselected:=map[string]bool{},map[string]bool{}
  for _,row:=range mapping.Files{
   key:=row.Package+"\x00"+row.Go;source:=sourceByFile[key]
@@ -305,11 +396,11 @@ func appendTypedIROwnedArchivedRunnableOwnership(r *typedIROwnedArchivedRunnable
  compiler,e:=typedIRMaintenanceCompilerSHA();if e!=nil{return e};if !typedIRManualCanonicalDigest(compiler){return fail("exact running compiler digest")}
  sourceRaw,e:=json.Marshal(sources);if e!=nil{return e}
  archiveRaw,e:=json.Marshal(r.source.archiveSource.pin);if e!=nil{return e}
- proofRaw,e:=json.Marshal(r.startup);if e!=nil{return e}
+ proofRaw,e:=json.Marshal(actualStartupProof);if e!=nil{return e}
  nativeRaw,e:=json.Marshal(receipt.ArchiveNativeInputs);if e!=nil{return e};if len(receipt.ArchiveNativeInputs)==0{return fail("complete actual archive native source custody")}
  boolIRRaw,e:=json.Marshal(r.boolStartup.Receipts);if e!=nil{return e}
  ledger:=typedIROwnedArchivedRunnableOwnership{
-  Schema:typedIROwnedArchivedRunnableOwnershipSchema,Status:"actual_runnable_source_ownership_not_runtime_executed",
+  Schema:ledgerSchema,Status:ledgerStatus,
   CompilerSHA256:compiler,RequestSHA256:receipt.RequestSHA256,MaterialManifestSHA256:r.input.spec.MaterialManifestSHA256,
   ResourceManifestSHA256:receipt.ResourceManifestSHA256,LibraryManifestSHA256:typedIRManualDigest(library.raw),
   RegistrationManifestSHA256:typedIRManualDigest(r.input.combined.registrationRaw),NilCopyMaximum:receipt.NilCopyMaximum,ActualArchiveNativeInputSHA256:typedIRManualDigest(nativeRaw),StartupDispositionSHA256:r.input.spec.StartupDispositionSHA256,
@@ -321,14 +412,23 @@ func appendTypedIROwnedArchivedRunnableOwnership(r *typedIROwnedArchivedRunnable
   Resource:manifest.Resource,Child:manifest.Child,ErrorRoots:append([]typedIROwnedV7RootSpec(nil),manifest.ErrorRoots...),
   Hand:manual,Generated:generated,Assets:assets,StartupAdapters:startupAdapters,CurrentStartupBoolIRSHA256:typedIRManualDigest(boolIRRaw),SourceFiles:sources,StartupRust:startup,Entry:receipt.RunnableEntrySource,
   Root:receipt.RootPath,OriginalEntryRustSHA256:physical["src/main.rs"].SHA256,Files:files,
-  ExcludedReceiptPaths:[]string{typedIROwnedArchivedRunnableOwnershipPath,typedIROwnedArchivedRunnablePrimaryReceiptPath},
-  Runnable:true,StartupAuthority:true,RustRuntimeExecuted:false,ImplicitPromotion:false,
+  ExcludedReceiptPaths:[]string{ledgerPath,primaryPath},
+  Runnable:true,StartupAuthority:startupAuthority,RustRuntimeExecuted:false,ImplicitPromotion:false,
  }
  if e:=r.input.recheck();e!=nil{return e}
  if e:=typedIROwnedV11RecheckSourceOnly(r.source.ownedV7,r.source);e!=nil{return e}
  if !typedIROwnedArchivedRunnableIRScope(r,r.program,r.bindings,r.source){return fail("different final actual runnable binding after ownership")}
- encoded,e:=json.MarshalIndent(ledger,"","  ");if e!=nil{return e}
- out[typedIROwnedArchivedRunnableOwnershipPath]=append(encoded,'\n')
- roles[typedIROwnedArchivedRunnableOwnershipPath]="compiler_generated_bounded_runnable_ownership"
+ var envelope any=ledger
+ if observerOnly{
+  envelope=typedIROwnedArchivedObserverOnlyOwnership{typedIROwnedArchivedRunnableOwnership:ledger,ObserverOnlyExperiment:true,
+   ActiveSelectedStartupAuthority:true,OriginalUnenteredStartupExecuted:false,UniversalOriginalStartupEquivalence:false,
+   StartupDispositionInputRole:"all_original_root_and_owner_identity_custody_only_unentered_startup_not_executed",
+   OriginalSourceRootCount:observerActive+observerUnentered,ActiveSelectedSourceRootCount:observerActive,
+   OriginalUnenteredSourceRootCount:observerUnentered,OriginalUnenteredOpaqueOwnerCount:observerOpaque,
+   CanonicalActiveStockOperationOwnerCount:observerCanonicalOwners}
+ }
+ encoded,e:=json.MarshalIndent(envelope,"","  ");if e!=nil{return e}
+ out[ledgerPath]=append(encoded,'\n')
+ roles[ledgerPath]=ledgerRole
  return nil
 }

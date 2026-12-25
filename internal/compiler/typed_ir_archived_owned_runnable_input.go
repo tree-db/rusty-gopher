@@ -1,10 +1,10 @@
 package compiler
 
-// Explicit bounded read-only original observer request, held until the
-// same actual combined final startup/effect authority exists. Original
-// source and hand ABI descriptor, exact original binary Cargo bytes,
-// per-root/opaque owner disposition and explicit startup hand source
-// modules are independent closed inputs. No inferred executable mode.
+// Explicit bounded read-only original observer input. Strict ownership
+// and observer-only experiment use different positive schema/policy
+// pairs. Both pin actual original source/hand ABI, original binary
+// Cargo, complete prior root/opaque identities and startup hand source;
+// only the strict mode uses the prior descriptor as ownership intent.
 import (
  "bytes"
  "encoding/json"
@@ -18,6 +18,8 @@ import (
 
 const typedIROwnedArchiveRunnableSchema="go2rust-archived-owned-readonly-observer/v1"
 const typedIROwnedArchiveRunnablePolicy="bounded-readonly-observer-explicit-original-startup-ownership/v1"
+const typedIROwnedArchiveObserverOnlySchema="go2rust-archived-owned-observer-only-experiment/v1"
+const typedIROwnedArchiveObserverOnlyPolicy="bounded-readonly-observer-selected-generated-startup-unentered-not-executed/v1"
 type typedIROwnedArchiveRunnableStartupHandModule struct{
  RustFile string `json:"rust_file"`
  RustSHA256 string `json:"rust_sha256"`
@@ -57,7 +59,7 @@ func typedIROwnedArchiveRunnableDecode(raw []byte)(*typedIROwnedArchiveRunnableS
  for _,row:=range rows{if _,err:=typedIRDependencyCapsuleKeys(row,"rust_file","rust_sha256","module");err!=nil{return nil,err}}
  var out typedIROwnedArchiveRunnableSpec
  d=json.NewDecoder(bytes.NewReader(raw));d.DisallowUnknownFields();if err:=d.Decode(&out);err!=nil{return nil,err}
- if out.Schema!=typedIROwnedArchiveRunnableSchema||out.SourcePolicy!=typedIROwnedArchiveRunnablePolicy||
+ if !(out.Schema==typedIROwnedArchiveRunnableSchema&&out.SourcePolicy==typedIROwnedArchiveRunnablePolicy||out.Schema==typedIROwnedArchiveObserverOnlySchema&&out.SourcePolicy==typedIROwnedArchiveObserverOnlyPolicy)||
  !typedIRManualRelative(out.MaterialManifestFile,".json")||filepath.Base(out.MaterialManifestFile)!=out.MaterialManifestFile||
  !typedIRManualRelative(out.StartupDispositionFile,".json")||filepath.Base(out.StartupDispositionFile)!=out.StartupDispositionFile||
  out.MaterialManifestFile==out.StartupDispositionFile||!typedIRManualCanonicalDigest(out.MaterialManifestSHA256)||
@@ -122,6 +124,11 @@ func typedIROwnedArchiveRunnableCapture(root,path string,raw []byte)(*typedIROwn
  return &typedIROwnedArchiveRunnableInputs{spec:spec,raw:append([]byte(nil),raw...),path:path,root:root,combined:combined,
  dispositionRaw:disposition,dispositionPath:dispositionPath,originalCargo:cargo,originalCargoPath:cargoPath,startupHand:hand,
  runtimeResult:runtimeResult,runtimeReceipt:runtimeReceipt,runtimeResultPath:runtimeResultPath,runtimeReceiptPath:runtimeReceiptPath},nil
+}
+// The experiment is a positively selected input policy; strict
+// startup ownership is not inferred from its retained row descriptor.
+func(in *typedIROwnedArchiveRunnableInputs) observerOnly()bool{
+ return in!=nil&&in.spec!=nil&&in.spec.Schema==typedIROwnedArchiveObserverOnlySchema&&in.spec.SourcePolicy==typedIROwnedArchiveObserverOnlyPolicy
 }
 func(in *typedIROwnedArchiveRunnableInputs) recheck()error{
  if in==nil{return fmt.Errorf("missing explicit bounded runnable input")}

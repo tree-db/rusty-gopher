@@ -12,6 +12,14 @@ func TestTypedIROwnedArchiveRunnableDecodeClosedOwnerBoundary(t *testing.T) {
  if err!=nil||current==nil||current.MaterialManifestFile!="material.json"||current.StartupDispositionFile!="startup.json"||len(current.StartupHandModules)!=1 {
   t.Fatalf("exact independent bounded runnable input: %v",err)
  }
+ // Explicit observer-only experiment is a separate closed policy
+ // pair; neither policy can silently promote the other.
+ experimentRaw:=strings.Replace(strings.Replace(raw,typedIROwnedArchiveRunnableSchema,typedIROwnedArchiveObserverOnlySchema,1),typedIROwnedArchiveRunnablePolicy,typedIROwnedArchiveObserverOnlyPolicy,1)
+ experiment,err:=typedIROwnedArchiveRunnableDecode([]byte(experimentRaw))
+ if err!=nil||experiment==nil||!(&typedIROwnedArchiveRunnableInputs{spec:experiment}).observerOnly(){t.Fatalf("exact observer-only request: %v",err)}
+ for _,mixed:=range []string{strings.Replace(raw,typedIROwnedArchiveRunnableSchema,typedIROwnedArchiveObserverOnlySchema,1),strings.Replace(raw,typedIROwnedArchiveRunnablePolicy,typedIROwnedArchiveObserverOnlyPolicy,1)}{
+  if got,err:=typedIROwnedArchiveRunnableDecode([]byte(mixed));err==nil||got!=nil{t.Fatal("implicit strict/experiment policy transition accepted")}
+ }
  for _,tc:=range []struct{name,old,new string}{
   {"wrong-schema","go2rust-archived-owned-readonly-observer/v1","go2rust-archived-owned-library/v1"},
   {"whole-go-startup","bounded-readonly-observer-explicit-original-startup-ownership/v1","universal-original-go-startup"},

@@ -1,10 +1,10 @@
 package compiler
 
-// Private archived owned compile-only library product. The common
-// function emitter renders every actual lowered original generated CFG;
-// selected hand functions get distinct compiler-owned ABI wrappers and
-// exact user-owned source files. No executable entrypoint, startup
-// scheduler, public callable exports or implicit ownership transition.
+// Shared archived owned emitter: private compile-only library, strict
+// bounded original runnable, or explicit observer-only runnable
+// experiment. Actual lowered CFG and separate user hand assets are
+// shared; each mode has its own credential, root and physical receipt.
+// The experiment never claims original unentered startup equivalence.
 import(
  _ "embed"
  "encoding/json"
@@ -59,6 +59,7 @@ type typedIROwnedArchiveLibraryReceipt struct{
  PhysicalFiles []typedIROwnedArchiveLibraryPhysicalFile `json:"physical_files"`
  ReceiptExcludesSelf bool `json:"receipt_excludes_self"`
  RunnableStartupDisposition *typedIROwnedArchivedRunnableStartupDispositionPlan `json:"runnable_startup_disposition,omitempty"`
+ ObserverOnlyExperiment *typedIROwnedArchivedObserverOnlyPlan `json:"observer_only_experiment,omitempty"`
  RunnableStartupRust []typedIROwnedArchivedRunnableStartupRustRow `json:"runnable_startup_rust,omitempty"`
  RunnableEntrySource string `json:"runnable_entry_source,omitempty"`
 }
@@ -102,7 +103,9 @@ func emitTypedIROwnedArchiveProduct(b *typedIROwnedArchiveLibraryBinding,assets 
  if err:=typedIROwnedV11RecheckSourceOnly(b.source.ownedV7,b.source);err!=nil{return nil,err}
  classes,err:=typedIROwnedArchiveLibraryStockClasses(b);if err!=nil{return nil,err}
  if runnable{
-  stock,err:=r.startup.preparedProvidersForActual(r.source,r.program,r.bindings,r.planner,r.combined,r.errors);if err!=nil{return nil,err}
+  var stock *preparedTypedIRStock;var err error
+  if r.experiment!=nil{stock,err=r.experiment.preparedProvidersForActual(r.source,r.program,r.bindings,r.planner,r.combined,r.errors)}else{stock,err=r.startup.preparedProvidersForActual(r.source,r.program,r.bindings,r.planner,r.combined,r.errors)}
+  if err!=nil{return nil,err}
   if stock==nil||r.planner.stock!=nil{return fail("same actual complete prepared bounded runtime provider plan")}
   r.planner.stock=stock;if !stock.matches(r.program,r.planner){return fail("different actual final stock provider credential")}
  }else if err:=typedIROwnedArchiveLibraryPrepareErrorSource(b);err!=nil{return nil,err}
@@ -117,7 +120,7 @@ func emitTypedIROwnedArchiveProduct(b *typedIROwnedArchiveLibraryBinding,assets 
  }
  var root strings.Builder
  root.WriteString("#![allow(non_snake_case, non_camel_case_types, unused_mut, unused_variables, unused_assignments, dead_code, unused_imports)]\n")
- if runnable{root.WriteString("// Bounded original read-only observer. Exact checked startup ownership and original generated main.\n")}else{root.WriteString("// PRIVATE COMPILE-ONLY LIBRARY. No runnable entry or original startup.\n")}
+ if runnable&&r.experiment!=nil{root.WriteString("// OBSERVER-ONLY EXPERIMENT: selected generated startup and actual caller; unentered original startup NOT EXECUTED, no full Go startup equivalence.\n")}else if runnable{root.WriteString("// Bounded original read-only observer. Exact checked startup ownership and original generated main.\n")}else{root.WriteString("// PRIVATE COMPILE-ONLY LIBRARY. No runnable entry or original startup.\n")}
  fmtAsset,err:=typedIRFmtRuntimeAssets(b.source.Compiler);if err!=nil{return nil,err}
  runtimes:=[]struct{name string;raw []byte}{
   {"typed_ir_runtime",[]byte(typedIRRustRuntime)},{"go_memory",[]byte(genericMemoryRuntime)},{"go_map",[]byte(genericMapRuntime)},
@@ -138,7 +141,14 @@ func emitTypedIROwnedArchiveProduct(b *typedIROwnedArchiveLibraryBinding,assets 
  CargoManifestSHA256:assets.CargoManifestSHA256,CargoLockSHA256:assets.CargoLockSHA256,Binding:b,GlobalSlots:globals,
  ArchiveNativeInputs:append([]typedIRArchivedOwnedNativePackage(nil),b.source.archiveSource.graph.ownedSource.native...),NilCopyMaximum:b.inputs.spec.NilCopyMaximum,
  SourceFiles:[]typedIROwnedArchiveLibrarySourceFile{},Wrappers:[]typedIROwnedArchiveLibraryWrapper{},PhysicalFiles:[]typedIROwnedArchiveLibraryPhysicalFile{},ReceiptExcludesSelf:true}
- if runnable{receipt.Schema="go2rust-archived-owned-bounded-readonly-observer/receipt-v1";receipt.Status="generated_bounded_readonly_original_observer_with_explicit_startup_authority_not_executed";receipt.Runnable=true;receipt.StartupAuthority=true;receipt.RootPath="src/main.rs";receipt.RequestSHA256=typedIRManualDigest(r.input.raw);receipt.CargoManifestSHA256=typedIRManualDigest(r.input.originalCargo);receipt.RunnableStartupDisposition=r.startup;
+ if runnable{
+  receipt.Runnable=true;receipt.RootPath="src/main.rs";receipt.RequestSHA256=typedIRManualDigest(r.input.raw);receipt.CargoManifestSHA256=typedIRManualDigest(r.input.originalCargo)
+  if r.experiment!=nil{
+   if r.startup!=nil{return fail("observer-only experiment cannot carry strict startup ownership")}
+   receipt.Schema="go2rust-archived-owned-observer-only-experiment/receipt-v1";receipt.Status="generated_observer_only_experiment_unentered_original_startup_not_executed_not_yet_observed";receipt.StartupAuthority=false;receipt.ObserverOnlyExperiment=r.experiment
+  }else{
+   receipt.Schema="go2rust-archived-owned-bounded-readonly-observer/receipt-v1";receipt.Status="generated_bounded_readonly_original_observer_with_explicit_startup_authority_not_executed";receipt.StartupAuthority=true;receipt.RunnableStartupDisposition=r.startup
+  }
   _,fid,decl,e:=typedIROwnedLifecycleSourceForMainObservation(r.source,r.combined.entry);if e!=nil{return nil,e}
   row,e:=typedIRDiagnosticDeclarationFor(r.source,fid,decl);if e!=nil{return nil,e};receipt.RunnableEntrySource=row.ID}
  handModule,err:=typedIROwnedArchiveLibraryHandModule(b);if err!=nil{return nil,err}
@@ -255,7 +265,8 @@ func emitTypedIROwnedArchiveProduct(b *typedIROwnedArchiveLibraryBinding,assets 
   startup,err:=e.writeArchivedRunnableStartup(&root);if err!=nil{return nil,err};receipt.RunnableStartupRust=startup
   main,err:=e.originalRunnableMainCall();if err!=nil{return nil,err};root.WriteString(main);root.WriteString("}\n")
   if receipt.RunnableEntrySource==""{return fail("actual original generated source entry identity")}
-  if err:=add("src/main.rs","compiler_generated_bounded_runnable_root",[]byte(root.String()));err!=nil{return nil,err}
+  entryRole:="compiler_generated_bounded_runnable_root";if r.experiment!=nil{entryRole="compiler_generated_observer_only_experiment_root"}
+  if err:=add("src/main.rs",entryRole,[]byte(root.String()));err!=nil{return nil,err}
  }else{
   if err:=add("Cargo.toml","user_owned_compile_only_cargo_manifest",b.inputs.cargo);err!=nil{return nil,err}
   if err:=add("src/lib.rs","compiler_generated_private_library_root",[]byte(root.String()));err!=nil{return nil,err}
@@ -263,10 +274,10 @@ func emitTypedIROwnedArchiveProduct(b *typedIROwnedArchiveLibraryBinding,assets 
  if err:=add("Cargo.lock","user_owned_original_cargo_lock",b.inputs.lock);err!=nil{return nil,err}
  sort.Slice(receipt.SourceFiles,func(i,j int)bool{return receipt.SourceFiles[i].GoFile<receipt.SourceFiles[j].GoFile})
  sort.Slice(manifest,func(i,j int)bool{return manifest[i].Go<manifest[j].Go});sort.Strings(notSelected)
- backend:="typed-ir-compile-only-library";if runnable{backend="typed-ir-bounded-readonly-runnable"}
+ backend:="typed-ir-compile-only-library";if runnable{if r.experiment!=nil{backend="typed-ir-bounded-observer-only-experiment"}else{backend="typed-ir-bounded-readonly-runnable"}}
  raw,err:=json.MarshalIndent(struct{Schema string `json:"schema"`;Backend string `json:"backend"`;Files []manifestRow `json:"files"`;NotSelected []string `json:"not_selected"`}{"go2rust-manifest/v1",backend,manifest,notSelected},"","  ")
  if err!=nil{return nil,err};if err:=add("go2rust-manifest.json","compiler_generated_source_mapping",append(raw,'\n'));err!=nil{return nil,err}
- if runnable{if err:=appendTypedIROwnedArchivedRunnableOwnership(r,receipt,out,roles);err!=nil{return nil,err}}
+ if runnable{if r.experiment!=nil{if err:=appendTypedIROwnedArchivedObserverOnlyOwnership(r,receipt,out,roles);err!=nil{return nil,err}}else if err:=appendTypedIROwnedArchivedRunnableOwnership(r,receipt,out,roles);err!=nil{return nil,err}}
  paths:=[]string{};for path:=range out{paths=append(paths,path)};sort.Strings(paths)
  for _,path:=range paths{
   if !runnable&&path=="src/main.rs"||runnable&&path=="src/lib.rs"||strings.HasPrefix(path,"src/bin/")||path=="build.rs"||strings.HasPrefix(path,"examples/")||strings.HasPrefix(path,"tests/")||strings.HasPrefix(path,"benches/"){return fail("unexpected runnable or auto-discovered Cargo target")}
@@ -274,7 +285,7 @@ func emitTypedIROwnedArchiveProduct(b *typedIROwnedArchiveLibraryBinding,assets 
  }
  raw,err=json.MarshalIndent(receipt,"","  ");if err!=nil{return nil,err}
  receiptPath,receiptRole:="go2rust-archived-owned-library.json","compiler_generated_compile_only_receipt"
- if runnable{receiptPath,receiptRole="go2rust-archived-owned-bounded-readonly-observer.json","compiler_generated_bounded_runnable_receipt"}
+ if runnable{if r.experiment!=nil{receiptPath,receiptRole="go2rust-archived-owned-observer-only-experiment.json","compiler_generated_observer_only_experiment_receipt"}else{receiptPath,receiptRole="go2rust-archived-owned-bounded-readonly-observer.json","compiler_generated_bounded_runnable_receipt"}}
  if err:=add(receiptPath,receiptRole,append(raw,'\n'));err!=nil{return nil,err}
  return out,nil
 }
