@@ -6,6 +6,8 @@ package compiler
 // mutation/escape, callable effect, pointer identity, cap or callback grant.
 import (
  "fmt"
+ "go/ast"
+ "go/constant"
  "go/types"
  "reflect"
 )
@@ -68,6 +70,33 @@ func typedIROwnedReadonlyByteConsumerIRFor(p *IRProgram,b *typedIRInstanceBindin
  outputStores:=map[*types.Var]typedIRManualResourceLocation{}
  outputLoad:=map[IRValueID]*types.Var{}
  outputMake:=map[IRValueID]*types.Var{}
+ // Ordinary checked Go permits indexing an immutable untyped string
+ // constant directly (e.g. a local digit alphabet). The actual lowered
+ // constant can retain the untyped carrier; do not infer a writable
+ // string or arbitrary untyped projected value from this type alone.
+ immutableStringBase:=func(f *IRFunction,pl IRPlace,load IRInstr,at typedIRManualResourceLocation)bool{
+  baseType:=typedIRMethodSiteValueType(p,f,pl.Base)
+  if types.Identical(baseType,types.Typ[types.String]){return true}
+  if !types.Identical(baseType,types.Typ[types.UntypedString]){return false}
+  var original *ast.IndexExpr
+  count:=0
+  ast.Inspect(f.Decl.Body,func(n ast.Node)bool{
+   x,ok:=n.(*ast.IndexExpr);if !ok{return true}
+   if p.SpanNode(x)==load.Span&&p.SpanNode(x)==pl.Span{original=x;count++}
+   return true
+  })
+  if count!=1||original==nil{return false}
+  pkg:=sourceProgram.SourcePackage(f.Package)
+  if pkg==nil||pkg.Info==nil{return false}
+  tv,ok:=pkg.Info.Types[original.X]
+  if !ok||tv.Value==nil||tv.Value.Kind()!=constant.String||!types.Identical(tv.Type,baseType){return false}
+  producer,op,ok:=typedIRManualResourceProducer(f,pl.Base)
+  if !ok||op.Op!=IRConst||op.Constant==nil||op.Constant.Kind()!=constant.String||
+   len(op.Inputs)!=0||len(op.Places)!=0||len(op.Results)!=1||op.Results[0]!=pl.Base||
+   op.Span!=p.SpanNode(original.X)||constant.StringVal(op.Constant)!=constant.StringVal(tv.Value)||
+   producer.block!=at.block||producer.index>=at.index{return false}
+  return true
+ }
  scalar:=func(id IRValueID)bool{
   t:=typedIRMethodSiteValueType(p,f,id)
   if t==nil{return false}
@@ -170,7 +199,7 @@ func typedIROwnedReadonlyByteConsumerIRFor(p *IRProgram,b *typedIRInstanceBindin
     if i.Op==IRStore{
      if !independent||len(i.Inputs)!=1||len(i.Places)!=1||!types.Identical(typedIRMethodSiteValueType(p,f,i.Inputs[0]),types.Typ[types.Uint8])||!dominates(outputStores[obj],at){return fail("actual consumer writes non-independent output")}
     }else if i.Op!=IRLoad||len(i.Results)!=1||len(i.Places)!=1||!types.Identical(typedIRMethodSiteValueType(p,f,i.Results[0]),types.Typ[types.Uint8])||
-     !independent&&!types.Identical(typedIRMethodSiteValueType(p,f,pl.Base),types.Typ[types.String]){
+     !independent&&!immutableStringBase(f,pl,i,at){
      return fail("actual unsupported consumer projected load")
     }
    }

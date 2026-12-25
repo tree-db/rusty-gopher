@@ -26,3 +26,14 @@ func TestTypedIROwnedV12DisposableTerminalIsolation(t *testing.T){
  copyProgram:=&IRProgram{Types:make([]IRType,1),archiveDisposableTerminal:scratch.archiveDisposableTerminal}
  if x:=copyProgram.TypeID(child);x==0||copyProgram.Types[x].Underlying==0{t.Fatal("different registry acquired scratch terminal")}
 }
+
+func TestTypedIROwnedV12CanonicalBuiltinErrorInterface(t *testing.T){
+ typ:=types.Universe.Lookup("error").Type()
+ iface:=typ.Underlying().(*types.Interface)
+ method:=iface.Method(0)
+ if !typedIROwnedV12CanonicalErrorInterfaceMethod(typ,method){t.Fatal("actual builtin error.Error rejected")}
+ impostor:=types.NewFunc(token.NoPos,nil,"Error",method.Type().(*types.Signature))
+ if typedIROwnedV12CanonicalErrorInterfaceMethod(typ,impostor)||typedIROwnedV12CanonicalErrorInterfaceMethod(iface,method){
+  t.Fatal("same spelling/signature or unnamed interface accepted as canonical builtin error")
+ }
+}

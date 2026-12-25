@@ -27,6 +27,16 @@ type typedIROwnedV12EntryDynamicMethod struct {
  Symbol IRSymbolID `json:"symbol"`
  ActualCallSites int `json:"actual_interface_call_sites"`
 }
+type typedIROwnedV12EntryOpaqueInterfaceSite struct{
+ File string `json:"go_file"`
+ Source IRSpan `json:"source"`
+ SHA256 string `json:"source_sha256"`
+ Caller IRInstanceID `json:"caller_instance"`
+ Block IRBlockID `json:"block"`
+ Index int `json:"instruction"`
+ Status string `json:"status"`
+}
+
 type typedIROwnedV12EntryManualShell struct {
  Declaration string `json:"declaration"`
  SourceABI string `json:"checked_source_abi_sha256"`
@@ -46,6 +56,7 @@ type typedIROwnedV12EntryDynamicReport struct {
  ChildTerminal IRTypeID `json:"child_terminal_type,omitempty"`
  Methods []typedIROwnedV12EntryDynamicMethod `json:"methods"`
  Sites []typedIROwnedV10DynamicSite `json:"sites"`
+ OpaqueErrorInterfaceSites []typedIROwnedV12EntryOpaqueInterfaceSite `json:"opaque_builtin_error_interface_sites"`
  HandShells []typedIROwnedV12EntryManualShell `json:"provisional_checked_hand_shells"`
  Failure string `json:"failure,omitempty"`
  planner *typedIRInterfacePlanner
@@ -74,13 +85,30 @@ func typedIROwnedV12ProvisionalEntryBox(scratch *IRProgram,roster *typedIROwnedV
  return q,box,nil
 }
 
+// The ordinary builtin error interface is not the selected child
+// interface. Observe its actual canonical Error call separately; no
+// concrete error type, native provider or initialized sentinel grant.
+func typedIROwnedV12CanonicalErrorInterfaceMethod(receiver types.Type,method *types.Func)bool{
+ obj:=types.Universe.Lookup("error")
+ if obj==nil||receiver==nil||method==nil||!types.Identical(receiver,obj.Type()){return false}
+ iface,ok:=obj.Type().Underlying().(*types.Interface)
+ if !ok||iface.NumMethods()!=1||iface.Method(0)!=method||method.Name()!="Error"||method.Pkg()!=nil{return false}
+ sig,ok:=method.Type().(*types.Signature)
+ return ok&&sig.Params().Len()==0&&sig.Results().Len()==1&&types.Identical(sig.Results().At(0).Type(),types.Typ[types.String])&&!sig.Variadic()
+}
+
 func typedIROwnedV12ObserveEntryDynamic(p *IRProgram,m typedIROwnedV11Manifest,roster *typedIROwnedV11InterfaceRoster,entry *typedIROwnedV11EntryIRReport)(*typedIROwnedV12EntryDynamicReport,error){
- fail:=func(reason string)(*typedIROwnedV12EntryDynamicReport,error){return nil,fmt.Errorf("unproved actual provisional dynamic entry observation: %s",reason)}
+ var out *typedIROwnedV12EntryDynamicReport
+ fail:=func(reason string)(*typedIROwnedV12EntryDynamicReport,error){
+  err:=fmt.Errorf("unproved actual provisional dynamic entry observation: %s",reason)
+  if out!=nil{out.Failure=err.Error();return out,nil}
+  return nil,err
+ }
  if p==nil||p.ownedV7==nil||p.ownedV7.program!=nil||roster==nil||entry==nil||entry.scratch==nil||entry.bindings==nil||
  entry.Status!="complete_entry_cfg_observation_not_execution"||entry.bindings.Graph==nil||
  entry.bindings.Graph.selectedSourceProgram!=p||entry.bindings.Graph.archiveCutObservation==nil||
  !entry.bindings.Graph.archiveCutObservation.entryOnly||entry.bindings.Graph.archiveCutObservation.dynamicRoots!=nil{return fail("actual complete original entry CFG with no terminal authority")}
- out:=&typedIROwnedV12EntryDynamicReport{Status:"refused",Methods:[]typedIROwnedV12EntryDynamicMethod{},Sites:[]typedIROwnedV10DynamicSite{},HandShells:[]typedIROwnedV12EntryManualShell{}}
+ out=&typedIROwnedV12EntryDynamicReport{Status:"refused",Methods:[]typedIROwnedV12EntryDynamicMethod{},Sites:[]typedIROwnedV10DynamicSite{},OpaqueErrorInterfaceSites:[]typedIROwnedV12EntryOpaqueInterfaceSite{},HandShells:[]typedIROwnedV12EntryManualShell{}}
  // Provisional Box in the prior disposable registry only; derive the
  // actual common planner roots, never guess method names or signatures.
  rootPlanner,_,e:=typedIROwnedV12ProvisionalEntryBox(entry.scratch,roster)
@@ -92,7 +120,7 @@ func typedIROwnedV12ObserveEntryDynamic(p *IRProgram,m typedIROwnedV11Manifest,r
  for _,fn:=range roster.byMethod{selected[fn]=true}
  for _,root:=range roots{if root.Func==nil||!selected[root.Func]||len(root.TypeArgs)!=0{return fail("exact distinct checked concrete method root")};delete(selected,root.Func)}
  owner,e:=typedIROwnedV11CheckedNamed(p,m.Resource.Package,m.Resource.Type)
- if e!=nil{return nil,e}
+ if e!=nil{return fail(e.Error())}
  selection:=&typedIROwnedV12EntryDynamicRoots{program:p,roster:roster,owner:owner,planner:rootPlanner,roots:roots}
  graph,e:=typedIROwnedV11ObserveGraphScopeWithDynamicRoots(p,m,true,nil,selection,nil)
  if e!=nil{out.Failure=e.Error();return out,nil}
@@ -125,7 +153,7 @@ func typedIROwnedV12ObserveEntryDynamic(p *IRProgram,m typedIROwnedV11Manifest,r
  byOrigin:=map[*types.Func]operation{}
  for _,spec:=range m.Adapters{
   now,row,e:=typedIROwnedV11CheckedOperation(p,owner,roster.child,spec)
-  if e!=nil{return nil,e}
+  if e!=nil{return fail(e.Error())}
   if row==nil||row.origin==nil||now.ID!=spec.ID||now.ABISHA256!=spec.ABISHA256||byOrigin[row.origin].row!=nil{return fail("exact checked source/ABI operation rejoin")}
   byOrigin[row.origin]=operation{spec,row}
  }
@@ -181,29 +209,41 @@ func typedIROwnedV12ObserveEntryDynamic(p *IRProgram,m typedIROwnedV11Manifest,r
    return true
   })
   if duplicate{return fail("actual unique physical call source spans")}
-  expectedSites:=map[IRSpan]bool{}
+  expectedSites:=map[IRSpan]int{}
   for span,call:=range calls{
    ref,ok:=b.Graph.Resolve(f.Instance,call.Fun)
    if !ok||!ref.DynamicInterface{continue}
-   if ref.Selection==nil||ref.Origin==nil||!types.Identical(ref.Selection.Recv(),roster.target)||roster.byMethod[ref.Origin]==nil{return fail("unexpected actual checked dynamic source call")}
-   expectedSites[span]=true
+   if ref.Selection==nil||ref.Origin==nil{return fail("actual checked dynamic call selection")}
+   if types.Identical(ref.Selection.Recv(),roster.target)&&roster.byMethod[ref.Origin]!=nil{expectedSites[span]=1
+   }else if typedIROwnedV12CanonicalErrorInterfaceMethod(ref.Selection.Recv(),ref.Origin){expectedSites[span]=2
+   }else{return fail("unexpected actual checked dynamic source call")}
   }
   seenSites:=map[IRSpan]bool{}
   for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
    if i.Op!=IRCallInterface{continue}
    if len(i.Inputs)==0||i.Receiver!=IRReceiverInterface||i.Callee!=0||i.Instance!=0||i.Closure!=0||len(i.FieldPath)!=0{return fail("actual direct interface call shape")}
-   recv,e:=irInterfaceValueType(scratch,f,i.Inputs[0]);if e!=nil{return nil,e}
-   if !types.Identical(recv,roster.target){return fail("unexpected actual interface receiver in provisional entry")}
-   call:=calls[i.Span];if call==nil||!expectedSites[i.Span]||seenSites[i.Span]{return fail("actual unique original interface call source")};seenSites[i.Span]=true
+   recv,e:=irInterfaceValueType(scratch,f,i.Inputs[0]);if e!=nil{return fail(e.Error())}
+   call:=calls[i.Span];kind:=expectedSites[i.Span]
+   if call==nil||kind==0||seenSites[i.Span]{return fail("actual unique original interface call source")};seenSites[i.Span]=true
    pkg,frame:=typedIRMethodSiteSourceOwner(b,f,call);selector,_:=ast.Unparen(call.Fun).(*ast.SelectorExpr)
    if pkg==nil||frame==nil||frame!=b.Graph.Instance(f.Instance)||selector==nil{return fail("actual checked interface source frame")}
    sel:=pkg.Info.Selections[selector]
-   method,e:=irInterfaceMethodObject(scratch,i.Symbol);if e!=nil{return nil,e}
-   if sel==nil||sel.Kind()!=types.MethodVal||sel.Obj()!=method||!types.Identical(sel.Recv(),roster.target)||roster.byMethod[method]==nil{return fail("actual exact interface MethodVal")}
+   method,e:=irInterfaceMethodObject(scratch,i.Symbol);if e!=nil{return fail(e.Error())}
+   if sel==nil||sel.Kind()!=types.MethodVal||sel.Obj()!=method||!types.Identical(sel.Recv(),recv){return fail("actual exact interface MethodVal")}
    ref,ok:=b.Graph.Resolve(f.Instance,call.Fun)
    if !ok||!ref.DynamicInterface||ref.Selection!=sel||ref.Origin!=method||ref.ReceiverBase!=selector.X||ref.Signature==nil{return fail("actual common graph dynamic reference")}
+   if kind==2{
+    sig:=typedIRSignatureWithoutReceiver(method.Type())
+    if !typedIROwnedV12CanonicalErrorInterfaceMethod(recv,method)||sig==nil||len(i.Inputs)!=1||len(i.Results)!=1||
+     !types.Identical(ref.Signature,sig)||!typedIRMethodSiteIdentical(typedIRMethodSiteType(scratch,i.Type),sig)||
+     !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(scratch,f,i.Results[0]),types.Typ[types.String]){return fail("actual canonical builtin error.Error interface ABI")}
+    sha,e:=typedIRManualMaintenanceRegionSHA(p,i.Span.File,call);if e!=nil{return fail(e.Error())}
+    out.OpaqueErrorInterfaceSites=append(out.OpaqueErrorInterfaceSites,typedIROwnedV12EntryOpaqueInterfaceSite{p.Files[i.Span.File].Path,i.Span,sha,f.Instance,block.ID,j,"actual_builtin_error_interface_unresolved_concrete_and_provider"})
+    continue
+   }
+   if kind!=1||!types.Identical(recv,roster.target)||roster.byMethod[method]==nil{return fail("actual selected child interface member")}
    beforeTypes,beforeMethods:=len(scratch.Types),len(planner.methods)
-   invoke,e:=planner.MethodFor(recv,method);if e!=nil{return nil,e}
+   invoke,e:=planner.MethodFor(recv,method);if e!=nil{return fail(e.Error())}
    if invoke==nil||len(scratch.Types)!=beforeTypes||len(planner.methods)!=beforeMethods{return fail("sealed provisional method identity")}
    k,ok:=byID[invoke.Method];if !ok{return fail("selected actual concrete target")}
    row:=&out.Methods[k]
@@ -211,7 +251,7 @@ func typedIROwnedV12ObserveEntryDynamic(p *IRProgram,m typedIROwnedV11Manifest,r
    !types.Identical(ref.Signature,invoke.Signature)||!typedIRMethodSiteIdentical(typedIRMethodSiteType(scratch,i.Type),invoke.Signature){return fail("actual typed dynamic invocation signature")}
    for a,v:=range i.Inputs[1:]{if !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(scratch,f,v),invoke.Signature.Params().At(a).Type()){return fail("actual dynamic argument type")}}
    for a,v:=range i.Results{if !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(scratch,f,v),invoke.Signature.Results().At(a).Type()){return fail("actual dynamic result type")}}
-   sha,e:=typedIRManualMaintenanceRegionSHA(p,i.Span.File,call);if e!=nil{return nil,e}
+   sha,e:=typedIRManualMaintenanceRegionSHA(p,i.Span.File,call);if e!=nil{return fail(e.Error())}
    row.ActualCallSites++
    out.Sites=append(out.Sites,typedIROwnedV10DynamicSite{File:p.Files[i.Span.File].Path,Span:i.Span,SHA256:sha,Declaration:row.Declaration,Caller:f.Instance,Block:block.ID,Index:j,Method:row.Method,Symbol:row.Symbol,call:call,function:f})
   }}
@@ -219,6 +259,7 @@ func typedIROwnedV12ObserveEntryDynamic(p *IRProgram,m typedIROwnedV11Manifest,r
  }
  if len(out.Sites)==0{return fail("actual nonempty interface sites")}
  sort.Slice(out.Sites,func(i,j int)bool{a,b:=out.Sites[i],out.Sites[j];if a.File!=b.File{return a.File<b.File};return a.Span.Start<b.Span.Start})
+ sort.Slice(out.OpaqueErrorInterfaceSites,func(i,j int)bool{a,b:=out.OpaqueErrorInterfaceSites[i],out.OpaqueErrorInterfaceSites[j];if a.File!=b.File{return a.File<b.File};return a.Source.Start<b.Source.Start})
  sort.Slice(out.HandShells,func(i,j int)bool{return out.HandShells[i].Instance<out.HandShells[j].Instance})
  out.Status="actual_provisional_dynamic_entry_cfg_bound_not_executable"
  return out,nil
