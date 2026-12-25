@@ -39,9 +39,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
       - uses: ./.github/actions/toolchain
-      - name: Qualify checked target-specific unsigned conversions
+      - name: Qualify corrected pinned unsigned grid against retained native digest
         shell: bash
         env:
           EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
@@ -54,41 +54,107 @@ jobs:
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test -z "$(git status --porcelain --untracked-files=all)"
           test "$(git rev-parse HEAD^1^{tree})" = c20f43ab007131df0d4ec1b84372fbfc71d2e477
+          test "$(git rev-parse HEAD^2^1)" = 70442f2b84bb78d5825e4b75f523cc174d111216
+          test "$(git rev-parse HEAD^2^1^{tree})" = 9369830cbc5779ac70bff0cf27e9f6d54fe14f6c
           test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
             '.github/workflows/typed-ir-unsigned-float.yml' \
             'internal/compiler/typed_ir_rust.go' \
             'internal/compiler/typed_ir_unsigned_float.go' \
             'internal/compiler/typed_ir_unsigned_float_test.go' \
+            'scripts/verify/replay-measured-ordinary.py' \
+            'testdata/typed_ir/unsigned-float/correction-manifest.json' \
             'testdata/typed_ir/unsigned-float/manifest.json' \
-            'testdata/typed_ir/unsigned-float/retained-1058.json')"
-          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 1f99661a6ad89887ca4ac2c3a403a0b553a05f37
-          test "$(sha256sum 'testdata/typed_ir/unsigned-float/retained-1058.json' | cut -d' ' -f1)" = 047eceb025189905d2901337bdf14ce33219f72a767c772bef45703491fd1420
+            'testdata/typed_ir/unsigned-float/retained-1058.json' \
+            'testdata/typed_ir/unsigned-float/retained-1060.json')"
+          test "$(git diff --name-only HEAD^2^1 HEAD^2)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-unsigned-float.yml' \
+            'internal/compiler/typed_ir_unsigned_float.go' \
+            'internal/compiler/typed_ir_unsigned_float_test.go' \
+            'scripts/verify/replay-measured-ordinary.py' \
+            'testdata/typed_ir/unsigned-float/correction-manifest.json' \
+            'testdata/typed_ir/unsigned-float/retained-1060.json')"
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
+          test "$(git rev-parse HEAD:testdata/typed_ir/unsigned-float/manifest.json)" = e20e7079e9e43e280f58edbdc2f382166540bb90
+          test "$(git rev-parse HEAD:testdata/typed_ir/unsigned-float/retained-1058.json)" = db7b2e407e3d329fbb76a28e0223a439174044cb
           tmp="$(realpath "$RUNNER_TEMP")"
+          python3 -IB - "$(go env GOROOT)" "$tmp/unsigned-bisect-pin.json" <<'PY'
+          import copy,hashlib,json,runpy,sys
+          from pathlib import Path
+          sdk=Path(sys.argv[1]).resolve(strict=True)
+          pin={"path":"src/internal/bisect/bisect.go","bytes":23489,"sha256":"978d518986ba6867f5f96356531f35bfa59b865fbb363b98eb9052e862a2160c","git":"a79bb8000daa0ea6d698de9278ed7026f04eff5e"}
+          path=sdk/pin["path"]; assert path.resolve(strict=True)==path and path.is_file()
+          b=path.read_bytes()
+          sha=lambda x:hashlib.sha256(x).hexdigest()
+          assert (len(b),sha(b),hashlib.sha1((f"blob {len(b)}\0").encode()+b).hexdigest())==(pin["bytes"],pin["sha256"],pin["git"])
+          Path(sys.argv[2]).write_text(json.dumps(pin,sort_keys=True,indent=2)+"\n")
+          root=Path("testdata/typed_ir/unsigned-float")
+          raw=(root/"retained-1060.json").read_bytes()
+          assert len(raw)==8837 and sha(raw)=="f44620da2fc41f3347bc93aeab48b27c424c2ca62a25d33745e9f34d20652c03"
+          prior=json.loads(raw)
+          old_selection=(root/"manifest.json").read_bytes()
+          assert sha(old_selection)==prior["selection_sha256"]
+          old_rows={r["id"]:r for r in json.loads(old_selection)["cases"]}
+          rows={r["id"]:r for r in prior["cases"]}
+          assert set(rows)==set(old_rows)=={"unsigned-float-width-grid","uintptr-float-still-refused","ken-convert"}
+          original=rows["ken-convert"]
+          original_native,=[r for r in json.loads((root/"retained-1058.json").read_bytes())["cases"] if r["id"]==original["id"]]
+          assert original["status"]=="pass" and original["source_sha256"]==original_native["source_sha256"] and original["native"]==original_native["native"] and original["native_reexecution"] is False and original["neutral_native_executed"] is False
+          assert set(original["profiles"])=={"debug","release"} and all(r["build"]["exit"]==0 and r["run"]==original["native"] and r["status"]=="pass" for r in original["profiles"].values())
+          control=rows["uintptr-float-still-refused"]
+          assert control["status"]=="structured-refusal" and control["translation"]["exit"]==2 and control["neutral_native_executed"] is True and control["native"]["exit"]==0
+          current,=json.loads((root/"correction-manifest.json").read_bytes())["cases"]
+          assert current["id"]=="unsigned-float-width-grid" and current["neutral_source"]==old_rows[current["id"]]["neutral_source"]
+          ref=current["retained_neutral_runtime_mismatch"]
+          source=current["neutral_source"].encode()
+          module=f"module example.invalid/official-ordinary/{current['id']}\n\ngo 1.26.3\n".encode()
+          check=runpy.run_path("scripts/verify/replay-measured-ordinary.py")["retained_neutral_runtime_mismatch"]
+          good=check(raw,ref,current["id"],source,module)
+          assert good["native"]==rows[current["id"]]["native"] and good["native_stderr_bytes"]==624282
+          rejected=0
+          for key in ("source","module","native_status","native_stderr","mapped","compiler_sha256","sha256"):
+              r=copy.deepcopy(ref)
+              if isinstance(r[key],dict):r[key]["sha256"]="0"*64
+              else:r[key]="0"*64
+              try:check(raw,r,current["id"],source,module)
+              except RuntimeError:rejected+=1
+              else:raise AssertionError("accepted false prior "+key)
+          for mode in ("debug","release"):
+              for key in ("build","run","status","matching"):
+                  p=copy.deepcopy(prior);g=next(x for x in p["cases"] if x["id"]==current["id"])
+                  if key in ("build","run"):g["profiles"][mode][key]["exit"]=2
+                  elif key=="status":g["profiles"][mode][key]="pass"
+                  else:g["profiles"][mode]["run"]["stderr"]=g["native"]["stderr"]
+                  bad=json.dumps(p).encode();r=copy.deepcopy(ref);r["sha256"]=sha(bad)
+                  try:check(bad,r,current["id"],source,module)
+                  except RuntimeError:rejected+=1
+                  else:raise AssertionError("accepted false previous profile")
+          assert rejected==15
+          print("PASS retained actual native digest and 15 false prior evidence controls")
+          PY
           go test -mod=readonly -p=2 ./internal/compiler -run '^TestTypedIRAMD64UnsignedFloatConversionWidthAndProfile$' -count=1
           go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/unsigned-float-compiler" .
           printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/unsigned-float-provenance.txt"
-          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/unsigned-float-compiler" --manifest 'testdata/typed_ir/unsigned-float/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/unsigned-float-proof"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/unsigned-float-compiler" --manifest 'testdata/typed_ir/unsigned-float/correction-manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/unsigned-float-proof"
           python3 -IB - "$tmp/unsigned-float-proof" <<'PY'
           import json,sys
           from pathlib import Path
-          out=Path(sys.argv[1])
-          receipt=json.loads((out/"receipt.json").read_bytes())
-          cases={x["id"]:x for x in receipt["cases"]}
-          assert set(cases)=={"unsigned-float-width-grid","uintptr-float-still-refused","ken-convert"}
-          assert len(receipt["go_compiler_source_pins"])==5
-          assert cases["unsigned-float-width-grid"]["status"]=="pass"
-          assert cases["uintptr-float-still-refused"]["status"]=="structured-refusal"
-          assert cases["ken-convert"]["neutral_native_executed"] is False and cases["ken-convert"]["native_reexecution"] is False
+          out=Path(sys.argv[1]);receipt=json.loads((out/"receipt.json").read_bytes());row,=receipt["cases"]
+          assert row["id"]=="unsigned-float-width-grid" and row["status"]=="pass" and row["neutral_native_executed"] is False and row["native_reexecution"] is False
+          assert row["comparison"]=="exact-retained-native-stream-digests-and-status" and len(receipt["go_compiler_source_pins"])==5
+          assert set(row["profiles"])=={"debug","release"} and all(p["build"]["exit"]==0 and p["run"]==row["native"] and p["status"]=="pass" for p in row["profiles"].values())
+          main=(out/row["id"]/"generated/src/go/main.rs").read_bytes()
+          assert b"__rg_source < 0.0" not in main and b"let __rg_cutoff = 2147483648.0" not in main
           PY
-      - name: Retain actual neutral and untouched original candidate evidence
+      - name: Retain corrected actual grid and historical original evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: typed-ir-unsigned-float-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          name: typed-ir-unsigned-float-corrected-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
           retention-days: 14
           if-no-files-found: warn
           path: |
             ${{ runner.temp }}/unsigned-float-provenance.txt
+            ${{ runner.temp }}/unsigned-bisect-pin.json
             ${{ runner.temp }}/unsigned-float-proof/*.json
             ${{ runner.temp }}/unsigned-float-proof/*/*.json
             ${{ runner.temp }}/unsigned-float-proof/*/*.stdout
