@@ -3,7 +3,8 @@ package compiler
 // Two canonical UTF-8 string operations over the ordinary Go byte carrier.
 // Startup is a separate checked projection of selected static data. Stock
 // function identity is from the actual IR and selected Go importer, never a
-// client spelling, position or fixture. Exact qualification pins live in proof.
+// client spelling, position or fixture. Versioned SDK source pins below
+// authenticate the matched stock implementation, not any user source.
 import (
 	"crypto/sha256"
 	"fmt"
@@ -11,7 +12,6 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
-	"os"
 	"path/filepath"
 	"strings"
 )
@@ -128,49 +128,74 @@ func typedIRCheckStaticStockSource(path, name string, raw []byte) error {
 	return nil
 }
 
+// Official Go tag go1.26.3 (commit 2dc996f71b0ebafb77e64433e58333e049488a3c).
+// These pins cover the complete selected stock package and the target
+// runtime decoder used by RuneCountInString's Go string range. ValidString
+// and its word scan, lead/continuation tables and all local helpers are in
+// utf8.go itself. Ordinary source still needs only canonical checked API
+// identity; none of the provider pins are matched against user code.
+const (
+	typedIRUTF8SDKSource = "3c145ee25fd7631ebbc670fd1236e8c163ca30ae8913c796489efbf3f267ad54"
+	typedIRUTF8SDKRange  = "08e09814d245742077592fe53a434a630c3067273fa88321f893627dfad81a6f"
+)
+
+type typedIRUTF8SDKSnapshot struct {
+	packageSource, runtimeRange [32]byte
+}
+
 type typedIRUTF8Provider struct {
 	transaction *preparedTypedIRStock
 	owner       *types.Package
-	digest      [32]byte // Same selected source until publication, not a version allowlist.
+	sdk         typedIRUTF8SDKSnapshot // Recheck the same selected inputs until publication.
 	inventory   *typedIRStockInventoryReceipt
 }
 
-func typedIRReadUTF8Profile(profile *typedIRStockProfile) ([32]byte, *typedIRStockInventoryReceipt, error) {
+func typedIRReadUTF8Profile(profile *typedIRStockProfile) (typedIRUTF8SDKSnapshot, *typedIRStockInventoryReceipt, error) {
+	var sdk typedIRUTF8SDKSnapshot
 	if profile == nil || profile.GoVersion != "go1.26.3" || profile.GoOS != "linux" || profile.GoArch != "amd64" {
-		return [32]byte{}, nil, fmt.Errorf("typed unicode/utf8 provider requires Go 1.26.3 linux/amd64")
+		return sdk, nil, fmt.Errorf("typed unicode/utf8 provider requires Go 1.26.3 linux/amd64")
 	}
 	metadata, err := typedIRPrivateInitActualStockMetadata(profile, typedIRUTF8Path, "utf8")
 	if err != nil {
-		return [32]byte{}, nil, err
+		return sdk, nil, err
 	}
 	if len(metadata.Imports)+len(metadata.ImportMap) != 0 {
-		return [32]byte{}, nil, fmt.Errorf("static unicode/utf8 startup has a selected dependency")
+		return sdk, nil, fmt.Errorf("static unicode/utf8 startup has a selected dependency")
 	}
-	root, err := filepath.EvalSymlinks(profile.GoRoot)
-	if err != nil {
-		return [32]byte{}, nil, err
-	}
-	name := filepath.Join(root, "src", "unicode", "utf8", "utf8.go")
-	st, err := os.Lstat(name)
-	if err != nil || !st.Mode().IsRegular() {
-		return [32]byte{}, nil, fmt.Errorf("static unicode/utf8 source is not regular")
-	}
-	raw, err := os.ReadFile(name)
-	if err != nil {
-		return [32]byte{}, nil, err
-	}
-	sum := sha256.Sum256(raw)
 	inventory, err := authenticateTypedIRStockInventory(profile, typedIRStockInventorySpec{
 		path: typedIRUTF8Path, name: "utf8", selected: []string{"utf8.go"},
-		sources: map[string]string{"utf8.go": fmt.Sprintf("%x", sum)},
+		sources: map[string]string{"utf8.go": typedIRUTF8SDKSource},
 	})
 	if err != nil {
-		return [32]byte{}, nil, err
+		return sdk, nil, err
 	}
-	if err := typedIRCheckStaticStockSource(typedIRUTF8Path, "utf8", raw); err != nil {
-		return [32]byte{}, nil, err
+	source, err := typedIRPrivateInitReadPinned(inventory.dir, "utf8.go", typedIRUTF8SDKSource)
+	if err != nil {
+		return sdk, nil, err
 	}
-	return sum, inventory, nil
+	if err := typedIRCheckStaticStockSource(typedIRUTF8Path, "utf8", source); err != nil {
+		return sdk, nil, err
+	}
+	sdk.packageSource = sha256.Sum256(source)
+
+	// This is custody of the stock decoder range invokes, not admission of
+	// runtime exports or a new startup substitute for the runtime package.
+	runtime, err := typedIRPrivateInitActualStockMetadata(profile, "runtime", "runtime")
+	if err != nil {
+		return sdk, nil, err
+	}
+	dir := filepath.Join(inventory.root, "src", "runtime")
+	compiled, err := typedIRStockInventoryNames(dir, profile.compiledGoFiles["runtime"], true)
+	if err != nil || !typedIRBytesContainsOnce(runtime.GoFiles, "utf8.go") ||
+		!typedIRBytesContainsOnce(compiled, "utf8.go") {
+		return sdk, nil, fmt.Errorf("missing selected runtime/utf8.go for stock string range")
+	}
+	rangeSource, err := typedIRPrivateInitReadPinned(dir, "utf8.go", typedIRUTF8SDKRange)
+	if err != nil {
+		return sdk, nil, fmt.Errorf("stock runtime/utf8.go range-helper source differs: %w", err)
+	}
+	sdk.runtimeRange = sha256.Sum256(rangeSource)
+	return sdk, inventory, nil
 }
 
 func (u *typedIRUTF8Provider) operation(f *IRFunction, i IRInstr) (string, error) {
@@ -276,7 +301,7 @@ func prepareTypedIRUTF8Provider(s *preparedTypedIRStock) (*typedIRUTF8Provider, 
 	if !active {
 		return nil, nil
 	}
-	u.digest, u.inventory, err = typedIRReadUTF8Profile(s.profile)
+	u.sdk, u.inventory, err = typedIRReadUTF8Profile(s.profile)
 	if err != nil {
 		return nil, err
 	}
@@ -310,7 +335,7 @@ func (u *typedIRUTF8Provider) asset() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if now != u.digest || !u.inventory.same(inv) {
+	if now != u.sdk || !u.inventory.same(inv) {
 		return nil, fmt.Errorf("selected unicode/utf8 startup source changed")
 	}
 	return []byte(typedIRUTF8Runtime), nil

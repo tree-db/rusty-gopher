@@ -9,6 +9,8 @@ import shutil
 import subprocess
 
 REPO = Path(__file__).resolve().parents[2]
+SDK_COMMIT = "2dc996f71b0ebafb77e64433e58333e049488a3c"
+RANGE_PIN = "08e09814d245742077592fe53a434a630c3067273fa88321f893627dfad81a6f"
 SOURCE_PIN = "3c145ee25fd7631ebbc670fd1236e8c163ca30ae8913c796489efbf3f267ad54"
 TEST_PIN = "e2ead5deda366af6a63227244f4a5f17a4dc7b25d6fc67a6f296809be19225d6"
 MARKER = b"altered utf8 startup ran\n"
@@ -56,7 +58,8 @@ def main():
     env["GOROOT"] = str(root)
     target = {**env, "GOOS": "linux", "GOARCH": "amd64", "GOAMD64": "v1"}
     production = root / "src/unicode/utf8/utf8.go"
-    need(digest(production.read_bytes()) == SOURCE_PIN and
+    range_source = root / "src/runtime/utf8.go"
+    need(digest(production.read_bytes()) == SOURCE_PIN and digest(range_source.read_bytes()) == RANGE_PIN and
          digest(production.with_name("utf8_test.go").read_bytes()) == TEST_PIN, "wrong unchanged Go UTF-8 source/tests")
     selected = json.loads(run("stock-selected", [go, "list", "-json", "-compiled", "-export", "unicode/utf8"], e=target).stdout)
     need(selected["GoFiles"] == selected["CompiledGoFiles"] == ["utf8.go"] and not selected.get("Imports"),
@@ -64,6 +67,9 @@ def main():
     nm = run("stock-nm", [go, "tool", "nm", selected["Export"]]).stdout
     need(b"unicode/utf8.first" in nm and b"unicode/utf8.acceptRanges" in nm and b"..inittask" not in nm,
          "unexpected compiled stock startup or missing private static data")
+    disassembly = run("stock-count-disassembly", [go, "tool", "objdump", "-s",
+                         r"^unicode/utf8\.RuneCountInString$", selected["Export"]], e=target).stdout
+    need(b"R_CALL:runtime.decoderune" in disassembly, "missing selected stock string-range helper relation")
     stock = run("stock-original-tests", [go, "test", "-p=2", "-json", "-count=1",
                                          "-run", "^(TestValid|TestRuneCount)$", "unicode/utf8"])
     need({x["Test"] for line in stock.stdout.splitlines() if (x := json.loads(line))["Action"] == "pass" and "Test" in x}
@@ -121,23 +127,50 @@ def main():
         need(rust.stdout == native.stdout and rust.stderr == native.stderr, f"{mode}: runtime stream mismatch")
     need((src / "main.go").read_bytes() == source, "original input modified")
 
-    # Test an actual selected production file with the same types and new
-    # startup work, without modifying the user's Go distribution.
-    alternate = out / "altered-goroot"
-    altpkg = alternate / "src/unicode/utf8"
-    altpkg.mkdir(parents=True)
-    for rel, keep in (("", "src"), ("src", "unicode"), ("src/unicode", "utf8")):
-        for sibling in (root / rel).iterdir():
-            if sibling.name != keep:
-                (alternate / rel / sibling.name).symlink_to(sibling)
-    (altpkg / "utf8.go").write_bytes(production.read_bytes() +
-                                   b'\nfunc init() { println("altered utf8 startup ran") }\n')
-    run("altered-native-build", [go, "build", "-p=2", "-o", out / "altered", "."],
-        cwd=src, e={**env, "GOROOT": str(alternate)})
-    altered = run("altered-native", [out / "altered"], e=runtime_env)
-    need(altered.stderr == MARKER + native.stderr and altered.stdout == native.stdout, "startup mutant was not live")
-    translate("altered", compiler, src, {**target, "GOROOT": str(alternate)},
-              fail=b"static stock startup has an initializer or foreign function")
+    # Modify only a physical SDK copy in fresh scratch, never the actual
+    # installation. Each altered native run must demonstrate a real change
+    # and each affected translation must refuse before publishing its crate.
+    stock_bytes, range_bytes = production.read_bytes(), range_source.read_bytes()
+
+    def altered_sdk(label, package_bytes, helper_bytes, fail):
+        alternate = out / (label + "-goroot")
+        (alternate / "src/unicode/utf8").mkdir(parents=True)
+        (alternate / "src/runtime").mkdir()
+        for rel, keep in (("", {"src"}), ("src", {"unicode", "runtime"}),
+                          ("src/unicode", {"utf8"}), ("src/unicode/utf8", {"utf8.go"}),
+                          ("src/runtime", {"utf8.go"})):
+            for sibling in (root / rel).iterdir():
+                if sibling.name not in keep:
+                    (alternate / rel / sibling.name).symlink_to(sibling)
+        (alternate / "src/unicode/utf8/utf8.go").write_bytes(package_bytes)
+        (alternate / "src/runtime/utf8.go").write_bytes(helper_bytes)
+        executable = out / (label + "-native")
+        run(label + "-native-build", [go, "build", "-p=2", "-o", executable, "."],
+            cwd=src, e={**env, "GOROOT": str(alternate)})
+        actual = run(label + "-native", [executable], e=runtime_env)
+        need(actual.stdout == native.stdout and actual.stderr != native.stderr,
+             f"{label}: altered native behavior was not observed")
+        translate(label, compiler, src, {**target, "GOROOT": str(alternate)}, fail=fail)
+        return actual.stderr
+
+    package_diagnostic = b"pinned stock startup source differs: unicode/utf8/utf8.go"
+    startup = altered_sdk("altered", stock_bytes + b'\nfunc init() { println("altered utf8 startup ran") }\n',
+                          range_bytes, package_diagnostic)
+    need(startup == MARKER + native.stderr, "altered startup was not executed ahead of the caller")
+    begin = stock_bytes.index(b"func ValidString(s string) bool {")
+    end = stock_bytes.index(b"\n}", begin) + 2
+    body = altered_sdk("altered-body", stock_bytes[:begin] +
+                       b"func ValidString(s string) bool { return false }" + stock_bytes[end:],
+                       range_bytes, package_diagnostic)
+    need(body.startswith(b"once\ninit 4 false\n") and body.endswith(b"pairs 0 1920 63616\n"),
+         "altered ValidString body was not executed")
+    anchor = b"func decoderune(s string, k int) (r rune, pos int) {\n"
+    need(range_bytes.count(anchor) == 1, "runtime range mutation anchor changed")
+    helper = altered_sdk("altered-range", stock_bytes, range_bytes.replace(
+        anchor, anchor + b"\tif k+1 < len(s) && s[k] == 0xc3 && s[k+1] == 0xa9 { return 0xfffd, k+1 }\n"),
+        b"stock runtime/utf8.go range-helper source differs")
+    need(helper.splitlines()[4] == b"true 5" and helper.endswith(b"pairs 18304 1919 63617\n"),
+         "altered runtime decoder did not change actual string-range counts")
 
     for label, main, fail in (
         ("unsupported", 'package main\nimport u "unicode/utf8"\nfunc main(){println(u.RuneLen(65))}\n',
@@ -172,11 +205,14 @@ def main():
     receipt = {"scope": "canonical ValidString and RuneCountInString only; no general strings or Uni startup",
                "platform": "Linux/amd64" if linux else "Darwin/arm64 local feedback only",
                "go_version": go_version, "rust_version": rust_version, "compiler_sha256": digest(compiler.read_bytes()),
-               "stock_source_sha256": SOURCE_PIN, "stock_test_source_sha256": TEST_PIN, "ordinary_source_sha256": digest(source),
+               "stock_sdk_commit": SDK_COMMIT, "stock_source_sha256": SOURCE_PIN,
+               "stock_range_helper_sha256": RANGE_PIN, "stock_test_source_sha256": TEST_PIN,
+               "ordinary_source_sha256": digest(source),
                "native_streams": {"stdout": digest(native.stdout), "stderr": digest(native.stderr)},
                "stock_original_tests_only": ["TestValid", "TestRuneCount"],
                "evaluated_byte_pairs": 65536,
-               "refused": ["source initializer", "unsupported canonical API", "blank import"],
+               "refused": ["source initializer", "SDK UTF-8 body change", "SDK string-range helper change",
+                           "unsupported canonical API", "blank import"],
                "baseline_checked": bool(a.baseline), "strings_reader_transitive_provider_unused": True}
     (out / "receipt.json").write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
     print(f"{receipt['platform']}: Go and Go-free Rust debug/release match; {out}")
