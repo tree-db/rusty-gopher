@@ -40,7 +40,7 @@ func(plan *typedIRDependencyCapsulePlan) prepareOperationSourceGraph(p *IRProgra
         case "external_crc32":
             if crc!=nil||owner.Source==nil||owner.Source!=owner.Package{return nil,nil,fmt.Errorf("different actual selected external CRC source owner")}
             crc=owner
-        case "implementation_private","stock_filepath_base_checked","stock_filepath_base_dir_fromslash_checked","stock_strings_byte_lexical","stock_strconv_parse_uint":
+        case "implementation_private","stock_filepath_base_checked","stock_filepath_base_dir_fromslash_checked",typedIRByteLexicalExtendedPathRuntimeRole,"stock_strings_byte_lexical","stock_strconv_parse_uint":
             selected,err:=plan.selectedLexicalPlainSourceOwner(owner);if err!=nil{return nil,nil,err}
             if !selected{
                 if owner.spec.Provider!="implementation_private"{return nil,nil,fmt.Errorf("unowned actual selected lexical source role")}
@@ -433,7 +433,7 @@ func(f *typedIRDependencyCapsuleFinalEffects) memberPolicy(o *typedIRDependencyC
             if r.values==nil||r.values.errorOwner!=actual{return nil,fmt.Errorf("different actual selected Is source owner")}
             if err:=add(r.values.errorIs);err!=nil{return nil,err}
         }
-    case "stock_filepath_base_checked","stock_filepath_base_dir_fromslash_checked","stock_strings_byte_lexical","stock_strconv_parse_uint":
+    case "stock_filepath_base_checked","stock_filepath_base_dir_fromslash_checked",typedIRByteLexicalExtendedPathRuntimeRole,"stock_strings_byte_lexical","stock_strconv_parse_uint":
         if f.lexicalScope==nil{return nil,fmt.Errorf("missing actual selected lexical/numeric member scope")}
         supported,metadata,matched,err:=f.lexicalScope.memberObjects(o)
         if err!=nil{return nil,err}
@@ -862,10 +862,19 @@ func(f *typedIRDependencyCapsuleFinalEffects) scanOuter()error{
     r:=f.prepared
     f.scanCounts=map[string]typedIRImportOnlyCounts{}
     f.zero=map[string]*typedIRImportOnlyZeroCrossingReceipt{}
+    // Fresh within this exact final bind only; subsequent binder
+    // revalidations must repeat the common source prelude.
+    var prelude *typedIRImportOnlyScanPrelude
+    profile:=r.program.capsuleProgress.outerScanProfile()
+    defer profile.finish()
     for _,o:=range f.graph.owners{
         if o.local!=0{continue}
+        ownerStarted:=profile.mark()
+        started:=profile.mark()
         owner:=f.plan.owner(o.path)
-        policy,err:=f.memberPolicy(owner);if err!=nil{return err}
+        policy,err:=f.memberPolicy(owner)
+        profile.record("member_policy",started)
+        if err!=nil{return err}
         if owner.spec.Provider=="type_only"{
             // Matching a type does not admit an external function or
             // a retained ordinary method call on that package.
@@ -879,11 +888,26 @@ func(f *typedIRDependencyCapsuleFinalEffects) scanOuter()error{
                 }
             }
         }
-        c:=&typedIRImportOnlyScan{p:r.program,b:r.bindings,q:r.planner,dep:o.checker,seen:map[types.Type]bool{},supported:policy,
-            subsetUse:f.subsetUse,subsetUseSHA:f.subsetUseSHA}
-        if err:=c.sourceAndGraph();err!=nil{return fmt.Errorf("capsule source observer %s: %w",o.path,err)}
-        if err:=c.ir();err!=nil{return fmt.Errorf("capsule IR observer %s: %w",o.path,err)}
-        if err:=c.dynamic();err!=nil{return fmt.Errorf("capsule dynamic observer %s: %w",o.path,err)}
+        if prelude==nil{
+            started=profile.mark()
+            prelude,err=prepareTypedIRImportOnlyScanPrelude(r.program,r.bindings,r.planner,f.subsetUse,f.subsetUseSHA)
+            profile.record("common_prelude",started)
+            if err!=nil{return fmt.Errorf("capsule source observer %s: %w",o.path,err)}
+        }
+        c,err:=prelude.forDependency(o.checker,policy)
+        if err!=nil{return fmt.Errorf("capsule source observer %s: %w",o.path,err)}
+        started=profile.mark()
+        err=c.sourceAndGraphPrepared()
+        profile.record("source_and_graph",started)
+        if err!=nil{return fmt.Errorf("capsule source observer %s: %w",o.path,err)}
+        started=profile.mark()
+        err=c.ir()
+        profile.record("ir",started)
+        if err!=nil{return fmt.Errorf("capsule IR observer %s: %w",o.path,err)}
+        started=profile.mark()
+        err=c.dynamic()
+        profile.record("dynamic",started)
+        if err!=nil{return fmt.Errorf("capsule dynamic observer %s: %w",o.path,err)}
         if f.plan.localV3(){
             if !typedIRManualCanonicalDigest(c.inactiveTypeMetadataSHA){return fmt.Errorf("missing actual inactive checked type metadata proof")}
             if f.inactiveTypeMetadataSHA!=""&&f.inactiveTypeMetadataSHA!=c.inactiveTypeMetadataSHA{return fmt.Errorf("different actual inactive type metadata scope")}
@@ -902,9 +926,13 @@ func(f *typedIRDependencyCapsuleFinalEffects) scanOuter()error{
         if owner.spec.Provider=="import_only"{
             node:=r.stockGraph.nodes[o.path]
             if node==nil||node.owner!=o.checker{return fmt.Errorf("missing actual direct import-only source node")}
-            receipt,err:=prepareTypedIRImportOnlyZeroCrossing(r.stockGraph,node,r.bindings,r.planner,f);if err!=nil{return err}
+            started=profile.mark()
+            receipt,err:=prepareTypedIRImportOnlyZeroCrossing(r.stockGraph,node,r.bindings,r.planner,f)
+            profile.record("standalone_zero_crossing",started)
+            if err!=nil{return err}
             f.zero[o.path]=receipt
         }
+        profile.ownerDone(o.path,ownerStarted)
     }
     return nil
 }

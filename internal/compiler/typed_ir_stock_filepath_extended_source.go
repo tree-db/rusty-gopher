@@ -12,6 +12,11 @@ import (
 )
 
 const typedIRByteLexicalExtendedPathRole = "stock_filepath_base_dir_fromslash_checked"
+// The runtime role is distinct: the measured empty-observer source role
+// retains its unconditional refusal to emit either instructions or assets.
+const typedIRByteLexicalExtendedPathRuntimeRole = "stock_filepath_base_dir_fromslash_runtime_checked"
+// Exact separately qualified pinned Linux raw-byte kernel from #903.
+const typedIRByteLexicalExtendedPathRuntimeKernelSHA = "b9bfc14af7e81c632308ec50125cbd5da5f8074c4afbfc9f0a3746dd86a72448"
 
 func typedIRByteLexicalOperationsForScope(extended bool)[]typedIRByteLexicalOperation{
     original:=typedIRByteLexicalOperations()

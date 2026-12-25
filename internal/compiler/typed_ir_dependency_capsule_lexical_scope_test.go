@@ -29,6 +29,7 @@ func TestTypedIRDependencyCapsuleLexicalExtendedPathSourceOnly(t *testing.T) {
     observed:=[]typedIRDependencyCapsuleProviderSpec{{Role:"actual-observer-unit",ObservedPackages:[]string{},Reason:"explicit nonempty unit"}}
     old:="stock_filepath_base_checked"
     extended:="stock_filepath_base_dir_fromslash_checked"
+    runtime:=typedIRByteLexicalExtendedPathRuntimeRole
     schema:="go2rust-dependency-capsules/v5"
     for _,tc:=range []struct{name string;p *typedIRDependencyCapsulePlan;ok,ext bool}{
         {"old_base",plan(old,schema,empty,"Base"),true,false},
@@ -39,15 +40,30 @@ func TestTypedIRDependencyCapsuleLexicalExtendedPathSourceOnly(t *testing.T) {
         {"extended_observer_refused",plan(extended,schema,observed,"Base","Dir","FromSlash"),false,false},
         {"extended_nil_observers_refused",plan(extended,schema,nil,"Base","Dir","FromSlash"),false,false},
         {"extended_wrong_schema",plan(extended,"go2rust-dependency-capsules/v4",empty,"Base","Dir","FromSlash"),false,false},
+        {"runtime_exact_request",plan(runtime,schema,observed,"Base","Dir","FromSlash"),true,true},
+        {"runtime_empty_refused",plan(runtime,schema,empty,"Base","Dir","FromSlash"),false,false},
+        {"runtime_nil_refused",plan(runtime,schema,nil,"Base","Dir","FromSlash"),false,false},
+        {"runtime_missing_dir",plan(runtime,schema,observed,"Base","FromSlash"),false,false},
+        {"runtime_extra_member",plan(runtime,schema,observed,"Base","Dir","FromSlash","Clean"),false,false},
+        {"runtime_wrong_schema",plan(runtime,"go2rust-dependency-capsules/v4",observed,"Base","Dir","FromSlash"),false,false},
         {"old_base_cannot_add_dir",plan(old,schema,empty,"Base","Dir"),false,false},
     }{
         t.Run(tc.name,func(t *testing.T){
             ok,err:=tc.p.checkedSelectedLexicalScope()
-            if (err==nil&&ok)!=tc.ok||tc.p.selectedLexicalExtendedPath()!=tc.ext{t.Fatalf("scope=%v, extended=%v, error=%v",ok,tc.p.selectedLexicalExtendedPath(),err)}
+            wantRuntime:=tc.ok&&tc.p.specs["path/filepath"].Provider==runtime
+            if (err==nil&&ok)!=tc.ok||tc.p.selectedLexicalExtendedPath()!=tc.ext||tc.p.selectedLexicalExtendedPathRuntime()!=wantRuntime{t.Fatalf("scope=%v, extended=%v, runtime=%v, error=%v",ok,tc.p.selectedLexicalExtendedPath(),tc.p.selectedLexicalExtendedPathRuntime(),err)}
         })
     }
     mixed:=plan(extended,schema,empty,"Base","Dir","FromSlash")
     mixed.manifest.Packages=append(mixed.manifest.Packages,typedIRDependencyCapsulePackageSpec{Path:"other",Name:"other",Role:"stock_checked",Provider:old})
     for i:=range mixed.manifest.Packages{r:=&mixed.manifest.Packages[i];mixed.specs[r.Path]=r}
     if yes,err:=mixed.checkedSelectedLexicalScope();err==nil||yes||mixed.selectedLexicalExtendedPath(){t.Fatalf("mixed source roles were not refused: %v %v",yes,err)}
+    // The shape-only request does not supply a checked provider or any
+    // final observer, source effect or linked startup projection.
+    for _,row:=range []*typedIRSelectedByteLexicalCalls{nil,{}, {extendedPath:true}, {extendedPath:true,extendedRuntime:true}}{
+        if row.extendedRuntimeReady(){t.Fatal("unbound extended lexical runtime emitted authority")}
+    }
+    for _,row:=range []*typedIRSelectedByteLexicalCalls{{extendedPath:true},{extendedPath:true,extendedRuntime:true}}{
+        if assets,err:=row.assets();err==nil||assets!=nil{t.Fatal("unbound extended lexical runtime emitted assets")}
+    }
 }
