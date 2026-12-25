@@ -33,6 +33,7 @@ pub(crate) enum ReadFault {
     Zstd(std::io::Error),
     Host(LocalInventoryReadFault),
     DifferentOwnerMetadata,
+    CheckpointFrontier,
 }
 
 fn record_len_hint(ptr: ReadPtr) -> u32 {
@@ -164,12 +165,34 @@ pub(crate) fn read_owned(
     owner:&LocalInventoryHandle<bool>,ptr:ReadPtr,verify_checksums:bool,
     max_record:i64,go_max_int:u64,maximum_physical_record:usize,maximum_decoded:usize,
 ) -> Result<Vec<u8>,ReadFault> {
+    read_owned_impl(owner,ptr,verify_checksums,max_record,go_max_int,maximum_physical_record,maximum_decoded,None)
+}
+
+/// Additional explicit selected-checkpoint bound for the independent local
+/// reader. No header/body read beyond the admitted segment frontier. Original
+/// standalone owned-read API remains identical and does not add this policy.
+pub(crate) fn read_owned_before(
+    owner:&LocalInventoryHandle<bool>,ptr:ReadPtr,verify_checksums:bool,
+    max_record:i64,go_max_int:u64,maximum_physical_record:usize,maximum_decoded:usize,frontier:u64,
+) -> Result<Vec<u8>,ReadFault> {
+    read_owned_impl(owner,ptr,verify_checksums,max_record,go_max_int,maximum_physical_record,maximum_decoded,Some(frontier))
+}
+fn read_owned_impl(
+    owner:&LocalInventoryHandle<bool>,ptr:ReadPtr,verify_checksums:bool,
+    max_record:i64,go_max_int:u64,maximum_physical_record:usize,maximum_decoded:usize,frontier:Option<u64>,
+) -> Result<Vec<u8>,ReadFault> {
     if ptr.offset<4 {return Err(ReadFault::Corrupt);}
     let start=ptr.offset-4;
+    if frontier.is_some_and(|f|start.checked_add(RECORD_HEADER as u64).is_none_or(|end|end>f)){
+        return Err(ReadFault::CheckpointFrontier);
+    }
     let (hdr,meta)=with_local_inventory_ref(owner,|r|r.read_exact_at(ptr.file_id,start,RECORD_HEADER,maximum_physical_record))
         .map_err(ReadFault::Host)?.into_parts();
     if hdr[4]!=1 || hdr[5]&!1!=0 {return Err(ReadFault::Corrupt);}
     let n=le32(&hdr[16..20])?;
+    if frontier.is_some_and(|f|start.checked_add(RECORD_HEADER as u64+u64::from(n)).is_none_or(|end|end>f)){
+        return Err(ReadFault::CheckpointFrontier);
+    }
     if exceeds_limit(RECORD_HEADER as u64+u64::from(n),max_record) {return Err(ReadFault::RecordTooLarge);}
     let hint=record_len_hint(ptr);
     if hint!=0 && hint!=16u32.wrapping_add(n) {return Err(ReadFault::Corrupt);}
@@ -279,6 +302,28 @@ mod grouped_read_tests {
         assert!(matches!(read_owned(&state,ptr(19),true,MAX,MAXINT,64,2),
             Err(ReadFault::DecodedBudget{length:3,maximum:2})));
         assert_eq!(read_owned(&state,ptr(19),true,MAX,MAXINT,64,3).unwrap(),b"xyz".to_vec());
+    }
+    #[test]
+    fn checkpoint_frontier_owned_read(){
+        use crate::go_native_local_inventory::{LocalDirectory,new_local_inventory};
+        use std::{fs,os::unix::ffi::OsStrExt,path::PathBuf};
+        struct Fixture(PathBuf);
+        impl Drop for Fixture {fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
+        let dir=Fixture(std::env::temp_dir().join(format!("vlog-frontier-unit-{}",std::process::id())));
+        fs::create_dir(&dir.0).unwrap();
+        let mut hdr=[0u8;20];hdr[4]=1;hdr[8..16].copy_from_slice(&9u64.to_le_bytes());
+        hdr[16..20].copy_from_slice(&3u32.to_le_bytes());let sum=crc_parts(&[&hdr[4..],b"xyz"]);
+        hdr[..4].copy_from_slice(&sum.to_le_bytes());
+        fs::write(dir.0.join("only"),[&hdr[..],&b"xyz"[..]].concat()).unwrap();
+        let d=LocalDirectory::from_canonical_path(dir.0.as_os_str().as_bytes().to_vec()).unwrap();
+        let f=d.list_complete().unwrap().pop().unwrap().classify().unwrap().open_regular().unwrap();
+        let owner=new_local_inventory::<bool>();with_local_inventory_ref(&owner,|r|r.insert(1,f,false)).unwrap();
+        for frontier in [0,19,20,22]{
+            assert!(matches!(read_owned_before(&owner,ptr(19),true,MAX,MAXINT,64,64,frontier),
+                Err(ReadFault::CheckpointFrontier)));
+        }
+        assert_eq!(read_owned_before(&owner,ptr(19),true,MAX,MAXINT,64,64,23).unwrap(),b"xyz".to_vec());
+        assert_eq!(read_owned(&owner,ptr(19),true,MAX,MAXINT,64,64).unwrap(),b"xyz".to_vec());
     }
     #[test]
     fn source_compact_reconstitution_template_and_empty_owned_result() {
