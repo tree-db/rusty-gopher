@@ -34,8 +34,10 @@ func(p *IRProgram) appendSelectedSourceDispositionsReceipt()error{
     source,err:=p.selectedSourceDispositions.receipt();if err!=nil{return err}
     proof,err:=p.selectedSourceUse.receipt();if err!=nil{return err}
     if source==nil||proof==nil{return fmt.Errorf("missing actual checked selected source receipt")}
+    schema:="go2rust-source-dispositions-receipt/v1"
+    if len(p.selectedSourceUse.checked.AdaptedBodyless)!=0{schema="go2rust-source-dispositions-receipt/v2"}
     raw,err:=json.MarshalIndent(map[string]any{
-        "schema":"go2rust-source-dispositions-receipt/v1",
+        "schema":schema,
         "source":source,"proof":proof,
         "unentered_assembly":true,"whole_init_order_preserved":true,
         "foreign_implementation_generated":false,"provider_grant":false,

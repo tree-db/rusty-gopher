@@ -1,0 +1,92 @@
+name: Explicit selected source bodyless bool manual adapter
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-manual-bodyless-bool.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/qualify-typed-ir-manual-bodyless-bool.py'
+      - 'testdata/typed_ir/manual_bodyless_bool_fixture/**'
+      - 'docs/typed-ir-manual-bodyless-adapters.md'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-manual-bodyless-bool-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  original-bodyless-abi:
+    name: Optional / native selected bodyless function with checked Rust adapter and original InitOrder
+    if: ${{ github.head_ref == 'generic/explicit-selected-source-bodyless-bool-adapter' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Authenticate exact selected source candidate and retained verifier tools
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = '42db2a16d6f464cb18ab24adfaad81cf99502aa8'
+          test "$(git rev-parse HEAD^1^{tree})" = 'e78f696342955b93d01802ad90cabda9104532a4'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          expected=$(printf '%s\n' '.github/workflows/typed-ir-manual-bodyless-bool.yml' 'docs/typed-ir-manual-bodyless-adapters.md' 'internal/compiler/typed_ir_instances.go' 'internal/compiler/typed_ir_manual_adapter.go' 'internal/compiler/typed_ir_manual_bodyless.go' 'internal/compiler/typed_ir_manual_bodyless_test.go' 'internal/compiler/typed_ir_manual_optin.go' 'internal/compiler/typed_ir_reachable_functions.go' 'internal/compiler/typed_ir_selected_source_output.go' 'internal/compiler/typed_ir_selected_source_use.go' 'scripts/verify/qualify-typed-ir-manual-bodyless-bool.py' 'testdata/typed_ir/manual_bodyless_bool_fixture/consumer/go.mod' 'testdata/typed_ir/manual_bodyless_bool_fixture/consumer/main.go' 'testdata/typed_ir/manual_bodyless_bool_fixture/consumer/probe_amd64.s' 'testdata/typed_ir/manual_bodyless_bool_fixture/revisions/reached-dormant.go.txt' 'testdata/typed_ir/manual_bodyless_bool_fixture/revisions/wrong-signature.go.txt' | LC_ALL=C sort)
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
+          printf '%s  %s\n' \
+            '1942a4e94a74b3da5dcf8c208c7a8d5a2526af688116a445b546f86e194a5f58' scripts/verify/qualify-typed-ir-manual-bodyless-bool.py \
+            'c7b2cac4c90036f6fa4ea9e747549f2cec683d10e52f57ed27acffa7715dca21' scripts/verify/qualify-typed-ir-manual-regeneration.py \
+            '9055b1fe33318a1a13c77983fb6ba42a3d21cd2f327b66350f5c8b19f436b42b' scripts/verify/capture-treedb-page-native-baseline.py \
+            'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
+            '5c29dd5e44b2e467990aee54d5a1661ac40d77f0a5d22eea0647a57a1fd071bf' scripts/verify/verify-typed-ir-manual.py | sha256sum --strict --check
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$RUNNER_TEMP/bodyless-bool-compiler" .
+      - name: Qualify three distinct native-valid source cases and original typed Rust bool adapter
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/manual-bodyless-bool-proof"
+          python3 -IB scripts/verify/qualify-typed-ir-manual-bodyless-bool.py \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" \
+            --compiler "$RUNNER_TEMP/bodyless-bool-compiler" \
+            --out "$proof"
+          test -f "$proof/RESULT.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: manual-selected-source-bodyless-bool-proof
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/bodyless-bool-compiler
+            ${{ runner.temp }}/manual-bodyless-bool-proof/*.json
+            ${{ runner.temp }}/manual-bodyless-bool-proof/*.stdout
+            ${{ runner.temp }}/manual-bodyless-bool-proof/*.stderr
+            ${{ runner.temp }}/manual-bodyless-bool-proof/*.d
+            ${{ runner.temp }}/manual-bodyless-bool-proof/native-positive
+            ${{ runner.temp }}/manual-bodyless-bool-proof/native-reached-dormant
+            ${{ runner.temp }}/manual-bodyless-bool-proof/native-wrong-signature
+            ${{ runner.temp }}/manual-bodyless-bool-proof/generated-positive/**
+            ${{ runner.temp }}/manual-bodyless-bool-proof/*-source/**
+            ${{ runner.temp }}/manual-bodyless-bool-proof/detached-inputs/*-source/**
+            ${{ runner.temp }}/manual-bodyless-bool-proof/target-positive/debug/go2rust-output
+            ${{ runner.temp }}/manual-bodyless-bool-proof/target-positive/release/go2rust-output
