@@ -1,0 +1,41 @@
+{
+  "schema": "rusty-gopher-ordinary-plain-run-baseline/v1",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "version": "go1.26.3",
+  "platform": "linux/amd64",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "testdir_sha256": "a51e70082b44e158392dc4d99dfbd73b2abf2eb75caf17c8c99cd5f2035c781b",
+  "purpose": "Frozen independently selected official whole-command regressions for ordinary typed IR after generic Unicode conversion and versioned archive loader. Direct native Go is the oracle; not a new unseen third-party denominator.",
+  "cases": [
+    {
+      "id": "utf",
+      "path": "test/utf.go",
+      "git": "3ac79447e635fcfcb43f819508b0f6bbf2558685",
+      "bytes": 1219,
+      "sha256": "9195b0299fbe5c193c2c03c536dff233d33e4e6b675b9f3d2bde4f2e3a35627c",
+      "output": null
+    },
+    {
+      "id": "stringrange",
+      "path": "test/stringrange.go",
+      "git": "d98013b876d1e6960d7eca2ee321c7610a162f2f",
+      "bytes": 1500,
+      "sha256": "ebe1011163fe02ff2cc1bebc298b3edbff807b28bee2d508d7426d734d0b79a4",
+      "output": null
+    },
+    {
+      "id": "ken-string",
+      "path": "test/ken/string.go",
+      "git": "7bb3cabbc2d12d58b3a8163007983af9b31c1067",
+      "bytes": 1837,
+      "sha256": "307c1b00298b86d2ce3bb50db40021de7dd548e31afa95f585418efcf46ec8f9",
+      "output": {
+        "path": "test/ken/string.out",
+        "git": "8bc36bc6f531e791c1d1ac67428def37ded2ef7e",
+        "bytes": 49,
+        "sha256": "16ff1d182b1c0f027c1d14c95b7afa6bc67e42ddc093ead21a5363d116e40d20"
+      }
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 package compiler
 
-// Two canonical UTF-8 string operations over the ordinary Go byte carrier.
+// Canonical UTF-8 validation, counting and first-rune decoding over the
+// ordinary Go byte string and read-only slice carriers.
 // Startup is a separate checked projection of selected static data. Stock
 // function identity is from the actual IR and selected Go importer, never a
 // client spelling, position or fixture. Versioned SDK source pins below
@@ -203,27 +204,35 @@ func (u *typedIRUTF8Provider) operation(f *IRFunction, i IRInstr) (string, error
 	p := s.program
 	obj, _ := p.Symbols[i.Symbol].Object.(*types.Func)
 	fail := func() (string, error) {
-		return "", irUnsupported(i.Span, "unicode/utf8 provider only supports direct canonical ValidString and RuneCountInString calls")
+		return "", irUnsupported(i.Span, "unicode/utf8 provider only supports direct canonical ValidString, RuneCountInString, DecodeRuneInString and DecodeRune calls")
 	}
 	if obj == nil || obj.Pkg() != u.owner || !p.Symbols[i.Symbol].External || i.Op != IRCall ||
 		i.Callee != 0 || i.Closure != 0 || i.Receiver != IRReceiverNone || i.Spread || i.Ellipsis ||
 		len(i.Inputs) != 1 || len(i.Places) != 0 || len(i.FieldPath) != 0 ||
-		len(i.Results) > 1 || i.Type == 0 || int(i.Type) >= len(p.Types) {
+		i.Type == 0 || int(i.Type) >= len(p.Types) {
 		return fail()
 	}
-	var output types.Type
+	var input types.Type = types.Typ[types.String]
+	var outputs []types.Type
 	var op string
 	switch obj.Name() {
 	case "ValidString":
-		op, output = "valid", types.Typ[types.Bool]
+		op, outputs = "valid", []types.Type{types.Typ[types.Bool]}
 	case "RuneCountInString":
-		op, output = "count", types.Typ[types.Int]
+		op, outputs = "count", []types.Type{types.Typ[types.Int]}
+	case "DecodeRuneInString":
+		op, outputs = "decode_string", []types.Type{types.Typ[types.Int32], types.Typ[types.Int]}
+	case "DecodeRune":
+		op, outputs = "decode_bytes", []types.Type{types.Typ[types.Int32], types.Typ[types.Int]}
+		input = types.NewSlice(types.Typ[types.Uint8])
 	default:
 		return fail()
 	}
-	input := types.Typ[types.String]
+	if len(i.Results) != 0 && len(i.Results) != len(outputs) {
+		return fail()
+	}
 	declared, callable := typedIRStockFunctionSignatures(obj, p.Types[i.Type].Go)
-	if !irStdSignature(declared, false, []types.Type{input}, []types.Type{output}) ||
+	if !irStdSignature(declared, false, []types.Type{input}, outputs) ||
 		!types.Identical(declared, callable) || typedIRParamLen(declared.TypeParams()) != 0 {
 		return fail()
 	}
@@ -231,9 +240,9 @@ func (u *typedIRUTF8Provider) operation(f *IRFunction, i IRInstr) (string, error
 	if err != nil || !types.Identical(arg, input) {
 		return fail()
 	}
-	if len(i.Results) == 1 {
-		result, err := irInterfaceValueType(p, f, i.Results[0])
-		if err != nil || !types.Identical(result, output) {
+	for n, id := range i.Results {
+		result, err := irInterfaceValueType(p, f, id)
+		if err != nil || !types.Identical(result, outputs[n]) {
 			return fail()
 		}
 	}
@@ -319,11 +328,20 @@ func (u *typedIRUTF8Provider) instruction(e irRustEmitter, i IRInstr) (string, b
 	if err != nil {
 		return "", true, err
 	}
-	code := fmt.Sprintf("crate::go_native_utf8_string::%s(&%s);\n", op, e.value(i.Inputs[0]))
-	if len(i.Results) == 1 {
-		code = e.value(i.Results[0]) + " = " + code
+	call := fmt.Sprintf("crate::go_native_utf8_string::%s(&%s)", op, e.value(i.Inputs[0]))
+	switch len(i.Results) {
+	case 0:
+		return call + ";\n", true, nil
+	case 1:
+		return e.value(i.Results[0]) + " = " + call + ";\n", true, nil
+	case 2:
+		// The checked canonical two-result call is evaluated once. Bind both
+		// components before publishing either IR result.
+		return fmt.Sprintf("{ let (__rg_rune, __rg_width) = %s; %s = __rg_rune; %s = __rg_width; }\n",
+			call, e.value(i.Results[0]), e.value(i.Results[1])), true, nil
+	default:
+		return "", true, fmt.Errorf("different checked unicode/utf8 result arity")
 	}
-	return code, true, nil
 }
 
 func (u *typedIRUTF8Provider) asset() ([]byte, error) {
@@ -341,7 +359,7 @@ func (u *typedIRUTF8Provider) asset() ([]byte, error) {
 	return []byte(typedIRUTF8Runtime), nil
 }
 
-const typedIRUTF8Runtime = `// unicode/utf8 string operations; private static decode tables represented
+const typedIRUTF8Runtime = `// unicode/utf8 byte-carrier operations; private static decode tables represented
 // by semantic UTF-8 decoding, not a Go runtime or UTF-8 String value.
 pub(crate) fn valid(bytes: &[u8]) -> bool {
     std::str::from_utf8(bytes).is_ok()
@@ -354,5 +372,27 @@ pub(crate) fn count(bytes: &[u8]) -> i64 {
         count += 1;
     }
     count
+}
+
+// The common decoder's input is nonempty. Go's two canonical DecodeRune
+// APIs additionally specify RuneError/width zero for an empty input.
+pub(crate) fn decode_string(bytes: &[u8]) -> (i32, i64) {
+    if bytes.is_empty() {
+        return (0xfffd, 0);
+    }
+    let (rune, width) = crate::go_string_range::raw_rune(bytes);
+    (rune, width as i64)
+}
+
+// A live Go slice is not its capacity or full backing allocation. Sample
+// only its visible first at most four bytes, with no heap/full-slice copy.
+// The shared decoder implements malformed/truncated width-one semantics.
+pub(crate) fn decode_bytes(bytes: &crate::go_memory::Slice<u8>) -> (i32, i64) {
+    let len = bytes.len().min(4);
+    let mut prefix = [0u8; 4];
+    for i in 0..len {
+        prefix[i as usize] = bytes.get(i);
+    }
+    decode_string(&prefix[..len as usize])
 }
 `

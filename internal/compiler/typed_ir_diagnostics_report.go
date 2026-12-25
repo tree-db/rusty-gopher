@@ -28,6 +28,7 @@ type typedIRDiagnosticFunctionRow struct {
     Failure *typedIRDiagnosticFailure `json:"failure,omitempty"`
     Dependencies *typedIRDiagnosticDependencies `json:"dependencies,omitempty"`
     BlockedPaths []typedIRDiagnosticBlockedPath `json:"blocked_paths,omitempty"`
+    InstanceDiagnostics []typedIRDiagnosticConcreteResult `json:"instance_diagnostics,omitempty"`
 }
 type typedIRDiagnosticOverrideCandidate struct {
     ID string `json:"id"`
@@ -50,6 +51,7 @@ type typedIRDiagnosticReport struct {
     GraphState string `json:"graph_state"`
     Functions []typedIRDiagnosticFunctionRow `json:"functions"`
     OverrideCandidates []typedIRDiagnosticOverrideCandidate `json:"override_candidates"`
+    OverrideBatchRisks []typedIRDiagnosticOverrideBatchRisk `json:"override_batch_risks,omitempty"`
     Limits []string `json:"limits"`
     Summary map[string]int `json:"summary"`
     SelectedSourceDispositionInput any `json:"selected_source_disposition_input,omitempty"` // actual checked source custody only, not a completed no-entry proof
@@ -65,6 +67,8 @@ type typedIRDiagnosticTxn struct {
     graphBound, graphCurrent, inventoryComplete bool
     instances map[string][]typedIRDiagnosticInstance
     directManualCandidates map[*types.Func]bool
+    manualReferenceOwners map[string][]string
+    concreteProbeRoots map[string][]typedIRDiagnosticConcreteRoot
     graphLimits []string
 }
 
@@ -162,6 +166,12 @@ func(t *typedIRDiagnosticTxn) graphReady(b *typedIRInstanceBindings){
     }
     t.instances=rows
     t.directManualCandidates=typedIRDiagnosticDirectManualCandidates(b)
+    t.manualReferenceOwners=nil
+    t.concreteProbeRoots=nil
+    if t.inventoryComplete{
+        t.manualReferenceOwners=typedIRDiagnosticManualReferenceOwners(b)
+        t.concreteProbeRoots=typedIRDiagnosticConcreteRoots(b)
+    }
 }
 func(t *typedIRDiagnosticTxn) snapshot()error{
     if t.program==nil||t.program.Compiler==nil||t.program.Compiler.root!=t.root{
@@ -235,6 +245,10 @@ func(t *typedIRDiagnosticTxn) report(normal Reject)typedIRDiagnosticReport{
     if !t.graphBound||!t.graphCurrent||!t.manualReady{
         r.Limits=append(r.Limits,"the original selected graph or manual setup was not completed; independent bodies remain unprobed")
     }
+    if t.graphCurrent&&t.inventoryComplete&&t.manualReady&&len(t.concreteProbeRoots)!=0{
+        r.Limits[1]="Ordinary receiverless nongeneric declarations and actual observed portable local concrete method/generic instances may be independently probed; unobserved generic instances are not guessed."
+        r.Limits=append(r.Limits,"Concrete instance diagnostics are grouped by original declaration; a checked instance is not coverage of every specialization and does not extend manual override eligibility.")
+    }
     for _,d:=range declarations{
         row:=typedIRDiagnosticFunctionRow{typedIRDiagnosticDeclaration:d,Reachability:"unknown",Status:"unprobed"}
         instances:=t.instances[d.ID]
@@ -257,6 +271,13 @@ func(t *typedIRDiagnosticTxn) report(normal Reject)typedIRDiagnosticReport{
             row.Reason="original graph or manual setup incomplete"
         case !d.ProbeEligible||d.origin==nil:
             row.Reason="method, generic, initializer, test or other non-ordinary body"
+            if (d.Role=="method"||d.Role=="generic_template")&&row.Reachability!="known_reachable"{
+                row.Reason="no actual observed concrete method/generic instance; no specialization guessed"
+            }
+            if row.Reachability=="known_reachable"&&t.inventoryComplete&&
+                (d.Role=="method"||d.Role=="generic_template"){
+                if typedIRDiagnosticGroupConcrete(&row,t.probeConcreteDiagnosticRows(d),normal,t.stage){r.GlobalFailure=nil}
+            }
         case row.Reachability=="known_reachable":
             // An independently rebuilt normal graph may not yet contain
             // a receiverless helper discovered by actual interface demand
@@ -319,6 +340,12 @@ func(t *typedIRDiagnosticTxn) report(normal Reject)typedIRDiagnosticReport{
         r.GlobalFailure=&normal;r.Limits=append(r.Limits,"diagnostic source changed: "+err.Error())
         return r
     }
+    if t.graphCurrent&&t.inventoryComplete&&manualProfile{
+        r.OverrideBatchRisks=typedIRDiagnosticOverrideBatchRisks(t.manualReferenceOwners,r.OverrideCandidates)
+        if len(r.OverrideBatchRisks)!=0{
+            r.Limits=append(r.Limits,"Batch override risks identify currently selected handwritten bodies whose observed references are all in proposed replacement owners; retain hand source and explicitly requalify a new manifest. This is not full transitive reachability or combined-build proof.")
+        }
+    }
     for _,row:=range r.Functions{r.Summary[row.Status]++}
     return r
 }
@@ -345,13 +372,24 @@ func(t *typedIRDiagnosticTxn) write(r typedIRDiagnosticReport)error{
         for _,row:=range r.Functions{
             if row.Status!=status{continue}
             fmt.Printf("  %s %s (%s:%d:%d)",status,row.ID,row.GoFile,row.Line,row.Column)
-            if row.Failure!=nil{fmt.Printf(": %s:%d:%d: %s",row.Failure.Path,row.Failure.Line,row.Failure.Column,row.Failure.Detail)
+            if len(row.InstanceDiagnostics)!=0{fmt.Printf(": %d observed concrete instances",len(row.InstanceDiagnostics))
+            }else if row.Failure!=nil{fmt.Printf(": %s:%d:%d: %s",row.Failure.Path,row.Failure.Line,row.Failure.Column,row.Failure.Detail)
             }else if len(row.BlockedPaths)!=0{
                 ids:=make([]string,0,len(row.BlockedPaths));for _,p:=range row.BlockedPaths{ids=append(ids,p.FailedDeclarationID)}
                 sort.Strings(ids);fmt.Printf(": %v",ids)
             }else if row.Reason!=""{fmt.Printf(": %s",row.Reason)}
             fmt.Println()
+            for _,instance:=range row.InstanceDiagnostics{
+                fmt.Printf("    concrete instance %d %s %v (%s)",instance.Instance.Instance,instance.Status,instance.Instance.TypeArguments,instance.Instance.Signature)
+                if instance.Failure!=nil{
+                    fmt.Printf(": %s:%d:%d: %s",instance.Failure.Path,instance.Failure.Line,instance.Failure.Column,instance.Failure.Detail)
+                }else if instance.Reason!=""{fmt.Printf(": %s",instance.Reason)}
+                fmt.Println()
+            }
         }
+    }
+    for _,risk:=range r.OverrideBatchRisks{
+        fmt.Printf("  existing override may become unreachable: %s (all observed references in %v)\n",risk.ExistingOverrideID,risk.ReplacingAllReferenceOwnerIDs)
     }
     fmt.Printf("typed-ir diagnostics report: %s\n",t.opts.Path)
     return nil

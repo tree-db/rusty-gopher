@@ -1,0 +1,141 @@
+name: Typed-IR current ordinary resource build-input rejoin
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-ordinary-resource-build-input-rejoin.yml'
+      - 'scripts/verify/verify-typed-ir-ordinary-resource-build-input-rejoin.py'
+
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: typed-ir-ordinary-resource-build-input-rejoin-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  ordinary-rejoin:
+    name: Optional / current ordinary resource translation against prior actual build input bytes
+    if: ${{ github.repository == 'tree-db/rusty-gopher' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dot/ordinary-898-retained-build-input-rejoin' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOFLAGS: ''
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GONOPROXY: none
+      GOSUMDB: 'off'
+      GOVCS: '*:off'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact current source-only reanchor compiler and rejoin inputs
+        shell: bash
+        env:
+          EXPECTED_BASE: cbdbe886a64a446f5651ec4d6245b302d1d19a37
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git rev-parse HEAD:internal/compiler)" = '1a265c811911456798a8e8c724a83b8a0f121d48'
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = '2710f4651c661db80beb420d2fae71d11c7cf2fe'
+          test "$(git rev-parse HEAD:cli.go)" = '11a28ea72f57d1e03a247db323822e2a460efb6b'
+          test "$(git rev-parse HEAD:go.mod)" = '3223af785ef8fd36f09ed8c6fe066122929e8197'
+          printf '%s  %s\n' \
+            '51a9ec547de51329e60b4c9c61669660cf67e27f26d1c285f937f4093f6c8ddb' scripts/verify/restore-v1-preflight-compiler-toolchain.py \
+            '7c80807e8642d47fd23debd3b3aad484333c45e33e062bed9c16144e711c54b2' scripts/verify/verify-typed-ir-ordinary-resource-build-input-rejoin.py \
+            'e97631de915ea21ecf05801c2ee01d59818ba3e3479019a434266e0519e182e6' testdata/typed_ir/dual_local_resource_neutral/verify/historical-pr897-sixth-ordinary-positive-member-ledger.json \
+            | sha256sum --strict --check
+          test -z "$(git status --porcelain)"
+          root="$RUNNER_TEMP/ordinary-build-input-rejoin"
+          mkdir "$root"
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nbase=%s\nevent_base=%s\nhead=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_BASE" "$EVENT_HEAD" \
+            > "$root/provenance.txt"
+      - name: Restore exact selected Go SDK and independent historical tool metadata
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/ordinary-build-input-rejoin"
+          fetch_exact() {
+            local id="$1" bytes="$2" sha="$3" out="$4"
+            test ! -e "$out"
+            curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 900 --max-filesize "$bytes" --noproxy '*' \
+              --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+              --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
+              --output "$out.partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$id/zip"
+            test "$(wc -c < "$out.partial")" = "$bytes"
+            printf '%s  %s\n' "$sha" "$out.partial" | sha256sum --strict --check
+            mv "$out.partial" "$out"; chmod 0444 "$out"
+          }
+          fetch_exact 17777774358 89017249 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$root/retained-go-preseed.zip"
+          fetch_exact 17820775881 30637759 'c1d56ac65a4c1a0c57dfd218e135611c11877c2041ef88b081c4dcb706d0884c' "$root/retained-tool-metadata.zip"
+          fetch_exact 17843330769 133394 '5d3b857aa5d666d2c2a266d242093201635273179a562b55e8111ce62aee47e6' "$root/retained-current-baseline-stop.zip"
+          python3 scripts/verify/restore-v1-preflight-compiler-toolchain.py --artifact "$root/retained-go-preseed.zip" --out "$root/sdk"
+      - name: Build current compiler and perform only revised current ordinary translation
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/ordinary-build-input-rejoin"
+          export GOROOT="$root/sdk/go"
+          go="$GOROOT/bin/go"
+          export PATH="$GOROOT/bin:/usr/bin:/bin"
+          export HOME="$root/build-home" GOPATH="$root/build-gopath" GOCACHE="$root/build-cache" GOMODCACHE="$root/build-modcache"
+          mkdir "$HOME" "$GOPATH" "$GOCACHE" "$GOMODCACHE"
+          test "$("$go" version)" = 'go version go1.26.3 linux/amd64'
+          set +e
+          "$go" build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$root/compiler" . \
+              > "$root/compiler-build.stdout" 2> "$root/compiler-build.stderr"
+          status=$?
+          set -e
+          printf '%s\n' "$status" > "$root/compiler-build.status"
+          cat "$root/compiler-build.stderr"
+          test "$status" = 0
+          sha256sum "$root/compiler" >> "$root/provenance.txt"
+          python3 scripts/verify/verify-typed-ir-ordinary-resource-build-input-rejoin.py \
+             --repository "$GITHUB_WORKSPACE" --compiler "$root/compiler" --go "$go" \
+             --go-toolchain-custody "$root/sdk/TOOLCHAIN-CUSTODY.json" \
+             --historical-artifact "$root/retained-tool-metadata.zip" --stopped-artifact "$root/retained-current-baseline-stop.zip" --evidence "$root/evidence"
+          test -f "$root/evidence/RESULT.json"
+          test -z "$(git status --porcelain)"
+      - name: Retain current explicit translation and exact prior build-input rejoin evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: ordinary-build-input-rejoin-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/ordinary-build-input-rejoin/provenance.txt
+            ${{ runner.temp }}/ordinary-build-input-rejoin/compiler-build.*
+            ${{ runner.temp }}/ordinary-build-input-rejoin/sdk/TOOLCHAIN-CUSTODY.json
+            ${{ runner.temp }}/ordinary-build-input-rejoin/evidence/*.json
+            ${{ runner.temp }}/ordinary-build-input-rejoin/evidence/baseline/*.json
+            ${{ runner.temp }}/ordinary-build-input-rejoin/evidence/revised/*.json
+            ${{ runner.temp }}/ordinary-build-input-rejoin/evidence/baseline/*.stdout
+            ${{ runner.temp }}/ordinary-build-input-rejoin/evidence/baseline/*.stderr
+            ${{ runner.temp }}/ordinary-build-input-rejoin/evidence/baseline/*.status
+            ${{ runner.temp }}/ordinary-build-input-rejoin/evidence/revised/*.stdout
+            ${{ runner.temp }}/ordinary-build-input-rejoin/evidence/revised/*.stderr
+            ${{ runner.temp }}/ordinary-build-input-rejoin/evidence/revised/*.status
+            ${{ runner.temp }}/ordinary-build-input-rejoin/evidence/baseline/generated/**
+            ${{ runner.temp }}/ordinary-build-input-rejoin/evidence/revised/generated/**
