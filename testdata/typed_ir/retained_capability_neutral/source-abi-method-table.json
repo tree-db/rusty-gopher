@@ -1,0 +1,809 @@
+{
+  "schema": "rustygopher-neutral-retained-capability-source-abi-method-table/v1",
+  "scope": "Exact authored ordinary Go source table for held a93578d6 only. Original lexical physical source and source-derived method signatures/dynamic outcomes; no actual compiler checked method set, TypeID, method key, Rust symbol, generated ownership/ABI, manual adapter, provider, runtime or parity grant.",
+  "fixture_manifest_sha256": "a93578d6d71e41a778b42e4d949493b6e477183f074f9374c4e70ccb43b7cf90",
+  "entry": "example.invalid/retaineddesk/cmd/probe",
+  "module": "example.invalid/retaineddesk",
+  "selected_go_source_files": [
+    {
+      "file": "cmd/probe/main.go",
+      "sha256": "6da4c46463f9a26769e962ca0363d89916af1e899c1dd22b8b87193a3b8eb840",
+      "bytes": 87
+    },
+    {
+      "file": "desk/capability.go",
+      "sha256": "6ac3aa8f4e7c8196880d528e7364857d4c04a6a138e076382dfe28341166716d",
+      "bytes": 1460
+    },
+    {
+      "file": "desk/probe.go",
+      "sha256": "86c7872ae4dadd512a747bd20fa3eb4367a74653eea30fdbcd82d982d669bd88",
+      "bytes": 1866
+    }
+  ],
+  "interfaces": [
+    {
+      "name": "reader",
+      "source_type_id": "go.type/v1:example.invalid/retaineddesk/desk#reader",
+      "physical": {
+        "go_file": "desk/capability.go",
+        "go_file_sha256": "6ac3aa8f4e7c8196880d528e7364857d4c04a6a138e076382dfe28341166716d",
+        "declaration": {
+          "start": 14,
+          "end": 58,
+          "sha256": "cbc95e869da3db42912d855fcec81b7363c6b4efe1e673354ed85631f2a01a24"
+        },
+        "body": {
+          "start": 36,
+          "end": 58,
+          "sha256": "2f4a3942236edd033ccd02a00d1f98d1b4ac027213c15239a6cd3a0757b41122"
+        },
+        "signature_source": "type reader interface"
+      },
+      "source_expected_method_signatures": [
+        {
+          "name": "At",
+          "params": [
+            "uint32"
+          ],
+          "results": [
+            "uint32"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "writer",
+      "source_type_id": "go.type/v1:example.invalid/retaineddesk/desk#writer",
+      "physical": {
+        "go_file": "desk/capability.go",
+        "go_file_sha256": "6ac3aa8f4e7c8196880d528e7364857d4c04a6a138e076382dfe28341166716d",
+        "declaration": {
+          "start": 60,
+          "end": 106,
+          "sha256": "ad1a6eb9bbc09514527046d6d493be5844bb3f743572c1a83966b94d81631c2f"
+        },
+        "body": {
+          "start": 82,
+          "end": 106,
+          "sha256": "af37e2a6a2082c22bb7c8e24b324294dcbc9bbff13a38b802ac9ff01f3d56a54"
+        },
+        "signature_source": "type writer interface"
+      },
+      "source_expected_method_signatures": [
+        {
+          "name": "Set",
+          "params": [
+            "uint32",
+            "uint32"
+          ],
+          "results": []
+        }
+      ]
+    },
+    {
+      "name": "sized",
+      "source_type_id": "go.type/v1:example.invalid/retaineddesk/desk#sized",
+      "physical": {
+        "go_file": "desk/capability.go",
+        "go_file_sha256": "6ac3aa8f4e7c8196880d528e7364857d4c04a6a138e076382dfe28341166716d",
+        "declaration": {
+          "start": 108,
+          "end": 147,
+          "sha256": "e8c5435f1f160924a6013c51c39812372f74b85023f8dd9a3b837b4335af0063"
+        },
+        "body": {
+          "start": 129,
+          "end": 147,
+          "sha256": "d767c2d2f879ae30413864173bb82b0552ffda0297a6e58b7d0588ce1492dc6b"
+        },
+        "signature_source": "type sized interface"
+      },
+      "source_expected_method_signatures": [
+        {
+          "name": "Size",
+          "params": [],
+          "results": [
+            "uint32"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "rich",
+      "source_type_id": "go.type/v1:example.invalid/retaineddesk/desk#rich",
+      "physical": {
+        "go_file": "desk/capability.go",
+        "go_file_sha256": "6ac3aa8f4e7c8196880d528e7364857d4c04a6a138e076382dfe28341166716d",
+        "declaration": {
+          "start": 149,
+          "end": 227,
+          "sha256": "3819592288a8d4b6318cf71cf02334420adfe2f08f602346076c652eea16bbb7"
+        },
+        "body": {
+          "start": 169,
+          "end": 227,
+          "sha256": "1f73ee5c2b2099ab189fb211e56100be3e6dcff01a882484db5670d757796e81"
+        },
+        "signature_source": "type rich interface"
+      },
+      "source_expected_method_signatures": [
+        {
+          "name": "At",
+          "params": [
+            "uint32"
+          ],
+          "results": [
+            "uint32"
+          ]
+        },
+        {
+          "name": "Set",
+          "params": [
+            "uint32",
+            "uint32"
+          ],
+          "results": []
+        },
+        {
+          "name": "Size",
+          "params": [],
+          "results": [
+            "uint32"
+          ]
+        }
+      ]
+    }
+  ],
+  "concrete_types": [
+    {
+      "name": "panel",
+      "id": "go.type/v1:example.invalid/retaineddesk/desk#panel",
+      "physical": {
+        "go_file": "desk/capability.go",
+        "go_file_sha256": "6ac3aa8f4e7c8196880d528e7364857d4c04a6a138e076382dfe28341166716d",
+        "declaration": {
+          "start": 229,
+          "end": 268,
+          "sha256": "e46901a75e0a44da133fe5a3b50a5c03f76a9bf6c492d9f6ade9ed547ae872a6"
+        },
+        "body": {
+          "start": 247,
+          "end": 268,
+          "sha256": "b566531ce3d5bb7986e2311fbbd50c25712d186f4b98cf31ff91b9434c1129fd"
+        },
+        "signature_source": "type panel struct"
+      }
+    },
+    {
+      "name": "simple",
+      "id": "go.type/v1:example.invalid/retaineddesk/desk#simple",
+      "physical": {
+        "go_file": "desk/capability.go",
+        "go_file_sha256": "6ac3aa8f4e7c8196880d528e7364857d4c04a6a138e076382dfe28341166716d",
+        "declaration": {
+          "start": 539,
+          "end": 575,
+          "sha256": "cd019ccb2a62393505008974013dc93659170245671424302f7f6cc579c46c2d"
+        },
+        "body": {
+          "start": 558,
+          "end": 575,
+          "sha256": "35853f618266109e31b4ed3feeeba10223b8b0ec8acf848b83b61721ce667486"
+        },
+        "signature_source": "type simple struct"
+      }
+    },
+    {
+      "name": "retained",
+      "id": "go.type/v1:example.invalid/retaineddesk/desk#retained",
+      "physical": {
+        "go_file": "desk/capability.go",
+        "go_file_sha256": "6ac3aa8f4e7c8196880d528e7364857d4c04a6a138e076382dfe28341166716d",
+        "declaration": {
+          "start": 635,
+          "end": 755,
+          "sha256": "53cfe458f26046077c8df1cb56d7f44ff17cbfc51bcee53ecee694c3d325a663"
+        },
+        "body": {
+          "start": 656,
+          "end": 755,
+          "sha256": "1f6fc32743cb71e1cca621f41567ece1fb791f83c109803e8a1e894ed2d07651"
+        },
+        "signature_source": "type retained struct"
+      }
+    }
+  ],
+  "concrete_methods": [
+    {
+      "source_id": "go.method/v1:example.invalid/retaineddesk/desk#panel.At",
+      "receiver": {
+        "package": "example.invalid/retaineddesk/desk",
+        "name": "panel",
+        "pointer": true
+      },
+      "method": "At",
+      "parameters": [
+        "uint32"
+      ],
+      "results": [
+        "uint32"
+      ],
+      "physical": {
+        "go_file": "desk/capability.go",
+        "go_file_sha256": "6ac3aa8f4e7c8196880d528e7364857d4c04a6a138e076382dfe28341166716d",
+        "declaration": {
+          "start": 270,
+          "end": 361,
+          "sha256": "c7f9230c41aad1de764c076cc21869f777eb5e1bc2d14f17d9639edc8034d523"
+        },
+        "body": {
+          "start": 306,
+          "end": 361,
+          "sha256": "bd0de6fdf302eca8a4120a8294f9203393be7245cdf515ce0ff3e0a8ca8db75e"
+        },
+        "signature_source": "func (p *panel) At(i uint32) uint32"
+      },
+      "candidate_disposition": "ordinary_generated_original_body_required"
+    },
+    {
+      "source_id": "go.method/v1:example.invalid/retaineddesk/desk#panel.Set",
+      "receiver": {
+        "package": "example.invalid/retaineddesk/desk",
+        "name": "panel",
+        "pointer": true
+      },
+      "method": "Set",
+      "parameters": [
+        "uint32",
+        "uint32"
+      ],
+      "results": [],
+      "physical": {
+        "go_file": "desk/capability.go",
+        "go_file_sha256": "6ac3aa8f4e7c8196880d528e7364857d4c04a6a138e076382dfe28341166716d",
+        "declaration": {
+          "start": 363,
+          "end": 443,
+          "sha256": "e7c5c864cd01abdb6a5f27ea93e6ec1f1092070bc075e81a047783c35fd66d7a"
+        },
+        "body": {
+          "start": 400,
+          "end": 443,
+          "sha256": "e46260fb4794ef1bed589fee4bbb53024d93e01d0090425c35246549f9c55630"
+        },
+        "signature_source": "func (p *panel) Set(i, value uint32)"
+      },
+      "candidate_disposition": "ordinary_generated_original_body_required"
+    },
+    {
+      "source_id": "go.method/v1:example.invalid/retaineddesk/desk#panel.Size",
+      "receiver": {
+        "package": "example.invalid/retaineddesk/desk",
+        "name": "panel",
+        "pointer": true
+      },
+      "method": "Size",
+      "parameters": [],
+      "results": [
+        "uint32"
+      ],
+      "physical": {
+        "go_file": "desk/capability.go",
+        "go_file_sha256": "6ac3aa8f4e7c8196880d528e7364857d4c04a6a138e076382dfe28341166716d",
+        "declaration": {
+          "start": 445,
+          "end": 537,
+          "sha256": "366608c60553507ed14aeed13529d877ce17741d7b4d5ac8e26934f4d36400f7"
+        },
+        "body": {
+          "start": 475,
+          "end": 537,
+          "sha256": "9794eac8da548669f96ab43ed2da43838fbf9a01c027b5370407b8959d981b5e"
+        },
+        "signature_source": "func (p *panel) Size() uint32"
+      },
+      "candidate_disposition": "ordinary_generated_original_body_required"
+    },
+    {
+      "source_id": "go.method/v1:example.invalid/retaineddesk/desk#simple.At",
+      "receiver": {
+        "package": "example.invalid/retaineddesk/desk",
+        "name": "simple",
+        "pointer": true
+      },
+      "method": "At",
+      "parameters": [
+        "uint32"
+      ],
+      "results": [
+        "uint32"
+      ],
+      "physical": {
+        "go_file": "desk/capability.go",
+        "go_file_sha256": "6ac3aa8f4e7c8196880d528e7364857d4c04a6a138e076382dfe28341166716d",
+        "declaration": {
+          "start": 577,
+          "end": 633,
+          "sha256": "33f3a404db548d4b39bc217c0bc92be835d5fa07a326335fb8af59449ba159fc"
+        },
+        "body": {
+          "start": 614,
+          "end": 633,
+          "sha256": "e256e9a97701f3f0c9d09b3286bb1fbf98214a9e192a0403f15c2f52a859dc7e"
+        },
+        "signature_source": "func (s *simple) At(_ uint32) uint32"
+      },
+      "candidate_disposition": "ordinary_generated_original_body_required"
+    }
+  ],
+  "other_original_functions": [
+    {
+      "source_id": "go.func/v1:example.invalid/retaineddesk/desk#hold",
+      "name": "hold",
+      "physical": {
+        "go_file": "desk/capability.go",
+        "go_file_sha256": "6ac3aa8f4e7c8196880d528e7364857d4c04a6a138e076382dfe28341166716d",
+        "declaration": {
+          "start": 757,
+          "end": 820,
+          "sha256": "e98b3c18ba0acd2bbec2b5f4552fdd0a30fc1d4ac80e7e00aa7e97b33cd5ba73"
+        },
+        "body": {
+          "start": 787,
+          "end": 820,
+          "sha256": "3b3c3e5f5472bfba813ec78c37c030587ab91c07bf9af0702665262672a01c95"
+        },
+        "signature_source": "func hold(r reader) *retained"
+      },
+      "candidate_disposition": "ordinary_generated_original_body_required"
+    },
+    {
+      "source_id": "go.func/v1:example.invalid/retaineddesk/desk#holdWithGate",
+      "name": "holdWithGate",
+      "physical": {
+        "go_file": "desk/capability.go",
+        "go_file_sha256": "6ac3aa8f4e7c8196880d528e7364857d4c04a6a138e076382dfe28341166716d",
+        "declaration": {
+          "start": 822,
+          "end": 1154,
+          "sha256": "0755e127fa18d9752b69b2dda8cc75eccd819e7daf982cf0d761c6cba0b3de02"
+        },
+        "body": {
+          "start": 878,
+          "end": 1154,
+          "sha256": "1a1e00c4737649fe7a5baa3780ed414784ddd2f53f98d9834e3bc9ba4493ca5e"
+        },
+        "signature_source": "func holdWithGate(r reader, fullEnabled bool) *retained"
+      },
+      "candidate_disposition": "ordinary_generated_original_body_required"
+    },
+    {
+      "source_id": "go.func/v1:example.invalid/retaineddesk/desk#pair",
+      "name": "pair",
+      "physical": {
+        "go_file": "desk/capability.go",
+        "go_file_sha256": "6ac3aa8f4e7c8196880d528e7364857d4c04a6a138e076382dfe28341166716d",
+        "declaration": {
+          "start": 1156,
+          "end": 1283,
+          "sha256": "5264c65f8fb52277c919d836cc4c4ea3f532c0851db765995cdd055a1d979177"
+        },
+        "body": {
+          "start": 1220,
+          "end": 1283,
+          "sha256": "0277d66a5a90a4b27efc6051ccd01826473f166f7457053fc4d3eca48d8e025a"
+        },
+        "signature_source": "func pair(r reader, w writer, i, value uint32) (uint32, uint32)"
+      },
+      "candidate_disposition": "ordinary_generated_original_body_required"
+    },
+    {
+      "source_id": "go.func/v1:example.invalid/retaineddesk/desk#sample",
+      "name": "sample",
+      "physical": {
+        "go_file": "desk/capability.go",
+        "go_file_sha256": "6ac3aa8f4e7c8196880d528e7364857d4c04a6a138e076382dfe28341166716d",
+        "declaration": {
+          "start": 1285,
+          "end": 1338,
+          "sha256": "6df75ac6efbb73584893f25c1ed9b9885d0cd07eafa00d86d1abfc6e6492c693"
+        },
+        "body": {
+          "start": 1317,
+          "end": 1338,
+          "sha256": "a8169a928d033f7b5f293eaa78ef08b53e6ac1417912a680aa0fb9fa6895a1ef"
+        },
+        "signature_source": "func sample(h *retained) reader"
+      },
+      "candidate_disposition": "ordinary_generated_original_body_required"
+    },
+    {
+      "source_id": "go.func/v1:example.invalid/retaineddesk/desk#repoint",
+      "name": "repoint",
+      "physical": {
+        "go_file": "desk/capability.go",
+        "go_file_sha256": "6ac3aa8f4e7c8196880d528e7364857d4c04a6a138e076382dfe28341166716d",
+        "declaration": {
+          "start": 1340,
+          "end": 1459,
+          "sha256": "bccfbc7701d7e27fe7cebd843e626e5708d4b63d5a2b7bd4465ed82f8b0e0b0e"
+        },
+        "body": {
+          "start": 1405,
+          "end": 1459,
+          "sha256": "3688a62a48783467e07e4d9afa4da6e8e5fe0272c0bb1e451e6d57189436cdbf"
+        },
+        "signature_source": "func repoint(h *retained, replacement reader, old writer) uint32"
+      },
+      "candidate_disposition": "ordinary_generated_original_body_required"
+    },
+    {
+      "source_id": "go.func/v1:example.invalid/retaineddesk/desk#Probe",
+      "name": "Probe",
+      "physical": {
+        "go_file": "desk/probe.go",
+        "go_file_sha256": "86c7872ae4dadd512a747bd20fa3eb4367a74653eea30fdbcd82d982d669bd88",
+        "declaration": {
+          "start": 14,
+          "end": 1865,
+          "sha256": "c80380f328d53b9c0bed79c30a0074192971357114633b7ba8e6af4ef30ba6a6"
+        },
+        "body": {
+          "start": 27,
+          "end": 1865,
+          "sha256": "5c02a49207d615cfe66352690c1490d9c3832a869c220b65613ff37698de7fe7"
+        },
+        "signature_source": "func Probe()"
+      },
+      "candidate_disposition": "ordinary_generated_original_body_required"
+    },
+    {
+      "source_id": "go.func/v1:example.invalid/retaineddesk/cmd/probe#main",
+      "name": "main",
+      "physical": {
+        "go_file": "cmd/probe/main.go",
+        "go_file_sha256": "6da4c46463f9a26769e962ca0363d89916af1e899c1dd22b8b87193a3b8eb840",
+        "declaration": {
+          "start": 58,
+          "end": 86,
+          "sha256": "70d149b15a11237433eaec2583b24688ef16d62b1fbd132281b976bddb85c2c8"
+        },
+        "body": {
+          "start": 70,
+          "end": 86,
+          "sha256": "93de5495ad13bb17fb20d79a2feb4fd0d28024b565a5d8970565ce155dda291a"
+        },
+        "signature_source": "func main()"
+      },
+      "candidate_disposition": "ordinary_generated_original_body_required"
+    }
+  ],
+  "assertions": [
+    {
+      "source": {
+        "file": "desk/capability.go",
+        "start": 911,
+        "end": 937,
+        "sha256": "447a1b76812df74ddf1f48ea88154c8c5381823da7c137bf5b10caddbfe912ac",
+        "literal": "if w, ok := r.(writer); ok"
+      },
+      "target": "writer",
+      "source_role": "unconditional_source",
+      "retained_field_store": {
+        "file": "desk/capability.go",
+        "start": 942,
+        "end": 956,
+        "sha256": "5ffaebcddd30cc8318934cbe9bd2edbcd4ac515b1154703c87d5a07f9c5af4e6",
+        "literal": "out.change = w"
+      }
+    },
+    {
+      "source": {
+        "file": "desk/capability.go",
+        "start": 982,
+        "end": 1007,
+        "sha256": "778205c2ffa8fca208394a07699c46356e5352784383b42ffedc46f350a4f467",
+        "literal": "if s, ok := r.(sized); ok"
+      },
+      "target": "sized",
+      "source_role": "unconditional_source",
+      "retained_field_store": {
+        "file": "desk/capability.go",
+        "start": 1012,
+        "end": 1026,
+        "sha256": "eb541db8302b502ea8f4ff029eaac192bfbc7e262e21a8d721769a89dc745255",
+        "literal": "out.extent = s"
+      }
+    },
+    {
+      "source": {
+        "file": "desk/capability.go",
+        "start": 1070,
+        "end": 1094,
+        "sha256": "91d22f214dfed8da54b3d647d724a3343282ee7010684f8dc6cb7a15568c7084",
+        "literal": "if f, ok := r.(rich); ok"
+      },
+      "target": "rich",
+      "source_role": "inside_fullEnabled_gate",
+      "retained_field_store": {
+        "file": "desk/capability.go",
+        "start": 1100,
+        "end": 1112,
+        "sha256": "5e413fb5bec2212366ee1799a92f4ddfa1a8f77eb9a67b02282a43de8d7b9479",
+        "literal": "out.full = f"
+      }
+    },
+    {
+      "source": {
+        "file": "desk/probe.go",
+        "start": 143,
+        "end": 177,
+        "sha256": "e6ed44775cdb383a604650963ae27811b6df7b2189163f05bed0e9b01a4985bc",
+        "literal": "orig, origOK := left.full.(*panel)"
+      },
+      "target": "*panel",
+      "source_role": "concrete",
+      "retained_field_store": null
+    },
+    {
+      "source": {
+        "file": "desk/probe.go",
+        "start": 646,
+        "end": 681,
+        "sha256": "eb68ced6d1839204fac3bdfe30c381706a940ea55bc3e0fdd22e28b74ab06913",
+        "literal": "now, nowOK := left.current.(*panel)"
+      },
+      "target": "*panel",
+      "source_role": "concrete",
+      "retained_field_store": null
+    },
+    {
+      "source": {
+        "file": "desk/probe.go",
+        "start": 683,
+        "end": 715,
+        "sha256": "e1aba35bf03b0bdd0ec4d998652bf1cffe819e6d1646fc3e49826d09866e02b6",
+        "literal": "old, oldOK := left.full.(*panel)"
+      },
+      "target": "*panel",
+      "source_role": "concrete",
+      "retained_field_store": null
+    },
+    {
+      "source": {
+        "file": "desk/probe.go",
+        "start": 963,
+        "end": 1002,
+        "sha256": "ed0185e4e257685b3904fda06575b2c0d7a558a8b6c8bf0ef9b643de289be837",
+        "literal": "check, found := disabled.current.(rich)"
+      },
+      "target": "rich",
+      "source_role": "independent_dynamic_after_gate",
+      "retained_field_store": null
+    },
+    {
+      "source": {
+        "file": "desk/probe.go",
+        "start": 1274,
+        "end": 1318,
+        "sha256": "15ee4c40389d6854bf3695391990af39771749da7b4f61259f0f9076cec756ab",
+        "literal": "typedPtr, typedOK := typedHeld.full.(*panel)"
+      },
+      "target": "*panel",
+      "source_role": "typed_nil_concrete",
+      "retained_field_store": null
+    },
+    {
+      "source": {
+        "file": "desk/probe.go",
+        "start": 1320,
+        "end": 1355,
+        "sha256": "289290c109c189761d8e6b517e2bdcfb0b4fb6e5bccbd30602cc352c3b77adf8",
+        "literal": "noneWriter, noneOK := none.(writer)"
+      },
+      "target": "writer",
+      "source_role": "nil_interface_failure",
+      "retained_field_store": null
+    },
+    {
+      "source": {
+        "file": "desk/probe.go",
+        "start": 1660,
+        "end": 1702,
+        "sha256": "3d88f0c00e602e3759cd5580b0a5be42ac2ce27d973beee662799d5525620e07",
+        "literal": "missing, missingOK := one.current.(*panel)"
+      },
+      "target": "*panel",
+      "source_role": "different_concrete_failure",
+      "retained_field_store": null
+    }
+  ],
+  "dynamic_method_call_source_sites": [
+    {
+      "source": {
+        "file": "desk/capability.go",
+        "start": 1223,
+        "end": 1240,
+        "sha256": "a168a232b58095d905b85a183be8682366f9644d62b21452dd7241be9b27d1cc",
+        "literal": "before := r.At(i)"
+      },
+      "source_interface": "reader",
+      "source_method": "At"
+    },
+    {
+      "source": {
+        "file": "desk/capability.go",
+        "start": 1242,
+        "end": 1257,
+        "sha256": "e11f957e95b887dabd64bb59aa9da5db0ced64a1f7f3507c98de3a947678b55a",
+        "literal": "w.Set(i, value)"
+      },
+      "source_interface": "writer",
+      "source_method": "Set"
+    },
+    {
+      "source": {
+        "file": "desk/capability.go",
+        "start": 1259,
+        "end": 1281,
+        "sha256": "d1e94397f5daaddd9dc4b03a41b98306d6f59bc94a2c3415fc36a777035078d9",
+        "literal": "return before, r.At(i)"
+      },
+      "source_interface": "reader",
+      "source_method": "At"
+    },
+    {
+      "source": {
+        "file": "desk/capability.go",
+        "start": 1433,
+        "end": 1447,
+        "sha256": "00360fcfa2a5ec7131504ca5684856683dcd04a88a6555688f51be864127dd78",
+        "literal": "old.Set(1, 29)"
+      },
+      "source_interface": "writer",
+      "source_method": "Set"
+    },
+    {
+      "source": {
+        "file": "desk/probe.go",
+        "start": 239,
+        "end": 257,
+        "sha256": "2aba339bf2addd4f937b9ea060d2dbbe54663dd2b0922a008b684e5fa0ba0c47",
+        "literal": "left.current.At(0)"
+      },
+      "source_interface": "reader",
+      "source_method": "At"
+    },
+    {
+      "source": {
+        "file": "desk/probe.go",
+        "start": 259,
+        "end": 277,
+        "sha256": "af0b586e49869010b6a68896cd0da848bc78f0952ca23a020574dce4db5fb41f",
+        "literal": "left.extent.Size()"
+      },
+      "source_interface": "sized",
+      "source_method": "Size"
+    },
+    {
+      "source": {
+        "file": "desk/probe.go",
+        "start": 586,
+        "end": 644,
+        "sha256": "56d53bf2ad632edd18960a359c78ac97603ef8f7a21d69bf05288983c81bc488",
+        "literal": "sample(left).At(repoint(left, right.current, left.change))"
+      },
+      "source_interface": "reader",
+      "source_method": "At"
+    },
+    {
+      "source": {
+        "file": "desk/probe.go",
+        "start": 744,
+        "end": 762,
+        "sha256": "cbd5e1cd8d3e7d11ad3eb1d7bef08422dbfd021296e2e8e4760ef817766607b4",
+        "literal": "left.current.At(1)"
+      },
+      "source_interface": "reader",
+      "source_method": "At"
+    },
+    {
+      "source": {
+        "file": "desk/probe.go",
+        "start": 764,
+        "end": 779,
+        "sha256": "fb1f44bedb2fc944e809b4775bcfd5f247822e75af8e0fbe311e7e3f3eb07945",
+        "literal": "left.full.At(1)"
+      },
+      "source_interface": "rich",
+      "source_method": "At"
+    },
+    {
+      "source": {
+        "file": "desk/probe.go",
+        "start": 1139,
+        "end": 1161,
+        "sha256": "f347c13a022d603f3bda3a12f963b27ab7d092a6cc58f391f75758e4b8e89300",
+        "literal": "disabled.current.At(0)"
+      },
+      "source_interface": "reader",
+      "source_method": "At"
+    },
+    {
+      "source": {
+        "file": "desk/probe.go",
+        "start": 1462,
+        "end": 1485,
+        "sha256": "ed97d6ae6156863f596d52d945f5502f9f208eaa4d16b15dfee3a317097992da",
+        "literal": "typedHeld.current.At(0)"
+      },
+      "source_interface": "reader",
+      "source_method": "At"
+    },
+    {
+      "source": {
+        "file": "desk/probe.go",
+        "start": 1487,
+        "end": 1510,
+        "sha256": "6e02a98e503efa267d4d90005a26ab398b088f586f11724249d742d4efbb670b",
+        "literal": "typedHeld.extent.Size()"
+      },
+      "source_interface": "sized",
+      "source_method": "Size"
+    },
+    {
+      "source": {
+        "file": "desk/probe.go",
+        "start": 1724,
+        "end": 1741,
+        "sha256": "a1d15f3a420edbfc4ca0046b78241e6de79a6668b30b37bf36f1a2b7b46ad5f1",
+        "literal": "one.current.At(0)"
+      },
+      "source_interface": "reader",
+      "source_method": "At"
+    }
+  ],
+  "source_expected_interface_method_set": [
+    {
+      "dynamic_pointer": "*panel",
+      "reader": true,
+      "writer": true,
+      "sized": true,
+      "rich": true,
+      "notes": "same method set even a typed nil pointer, actual ordinary method nil guards intentionally return1000/0; no nil interface conflation."
+    },
+    {
+      "dynamic_pointer": "*simple",
+      "reader": true,
+      "writer": false,
+      "sized": false,
+      "rich": false
+    },
+    {
+      "dynamic_pointer": null,
+      "reader": false,
+      "writer": false,
+      "sized": false,
+      "rich": false,
+      "notes": "nil Go interface has no actual dynamic type; direct comma-ok assertion fails and yields zero type."
+    }
+  ],
+  "source_expected_retained_fields": "out.current original source struct literal copies reader interface header, successful source assertions directly Store out.change/out.extent/out.full; full is control dependent on explicit source bool gate; gate false leaves nil interface even dynamic type can assert rich. Source not tied to Tree.New original predicate.",
+  "manual_adapter_policy": {
+    "mode": "ordinary-generated-only-first",
+    "manual_adapters": [],
+    "manual_runtime_assets": [],
+    "admission": false,
+    "notes": "No --manual-adapters or --manual-maintain. Actual future root-selected mixed mode requires real handwritten retained method, exact F/E separate schema; no unrelated manual leaf."
+  },
+  "physical_verification_requirement": "Do not use method-name suffix alone: *panel.At and *simple.At distinct canonical source methods, potentially identical Rust spelling suffix. Actual retained q MethodKey, source TypeID, dynamic method-set membership, generated concrete callable instance/symbol, source physical declaration and Rust interval must be joined from actual checked diagnostic/emitted-normalized ownership receipt before method-body/ABI claim. Unavailable rows produce unknown not fake proof. Base generated-only oracle remains separate output parity/custody.",
+  "analytic_expected": {
+    "exit": 0,
+    "stdout": "",
+    "stderr": "retained true true true 10 2 true true false true true\nalias 10 17 17 17 17 71\nsample 29 50 29 29 50 true true true true false true\ngate true true false true true true 17\nnil false false false true true 1000 0 true true true false true\noptional 91 false false false true true true false true\n",
+    "stderr_bytes": 292,
+    "stderr_sha256": "d892ddf0472c9fead68f65f759e83ed9de3caeb833f9f75e3e8f67ba5a136a5c",
+    "status": "analytic source-derived only, not measured"
+  }
+}
