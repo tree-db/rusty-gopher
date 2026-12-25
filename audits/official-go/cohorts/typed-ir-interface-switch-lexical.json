@@ -1,0 +1,36 @@
+{
+  "schema": "rusty-gopher-ordinary-plain-run-baseline/v1",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "version": "go1.26.3",
+  "platform": "linux/amd64",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "testdir_sha256": "a51e70082b44e158392dc4d99dfbd73b2abf2eb75caf17c8c99cd5f2035c781b",
+  "purpose": "Independently frozen untouched ordinary official no-import commands: nonempty interface-to-interface assertion and concrete pointer identity, runtime switch with rune/string conversion, nested function literal lexical scope. No compiler/runtime change; new native once each, no previous native replay.",
+  "cases": [
+    {
+      "id": "ken-interfun",
+      "path": "test/ken/interfun.go",
+      "bytes": 872,
+      "git": "9432181df2aeef625732c081959ea1a2fdf449aa",
+      "sha256": "5ecaa34129d1552470f86538f67de9256822016fea81e111432fa154ce70b097",
+      "output": null
+    },
+    {
+      "id": "ken-simpswitch",
+      "path": "test/ken/simpswitch.go",
+      "bytes": 487,
+      "git": "b28250b1d38132ebdd98ba6f1ce34c0c52e14be8",
+      "sha256": "a656ca081faa9c75bae5c3b63361e7af567d6994964307d0d573f45e0dafa505",
+      "output": null
+    },
+    {
+      "id": "ken-litfun",
+      "path": "test/ken/litfun.go",
+      "bytes": 410,
+      "git": "e241d4edb798a76c9493cc7169b27c842560ff8c",
+      "sha256": "add793739efa25b927447faaa1bb4adb53050a6cc604535749700db27ede3271f",
+      "output": null
+    }
+  ]
+}
