@@ -341,6 +341,7 @@ type IRProgram struct {
 	manualResourcePlan *typedIRManualResourcePlan // explicit checked opaque source-owned operations, before demand expansion
 	manualOrdinaryResources *typedIRManualOrdinaryResourceInput // exact ordinary user-selected resources
 	ownedV7 *typedIROwnedV7Input // explicit source-bound first v7 owned-resource plan
+ archiveDisposableTerminal *typedIROwnedV12DisposableTerminal // private diagnostic scratch only; never emission authority
 	manualLocalResourceSource *typedIRManualLocalResourceSource // reserved distinct capsule local source, nil in ordinary profile
 	manualLocalResourcePlan *typedIRManualLocalResourcePlan // reserved distinct capsule local plan, nil in ordinary profile
 	manualManifestPath string // same canonical physical manifest, re-read before publication
@@ -414,7 +415,7 @@ func (p *IRProgram) TypeID(t types.Type) IRTypeID {
 		// Go-by-value record. Its actual go/types source layout remains
 		// intact for source/effect custody and final use verification.
 		// Independently demanded private types still intern normally.
-		if !p.manualResourceNominalTerminal(v)&&!p.manualLocalResourceNominalTerminal(v)&&!p.ownedV7.terminal(p,v){r.Underlying=p.TypeID(v.Underlying())}
+		if !p.manualResourceNominalTerminal(v)&&!p.manualLocalResourceNominalTerminal(v)&&!p.ownedV7.terminal(p,v)&&!p.archiveDisposableTerminal.terminal(p,v){r.Underlying=p.TypeID(v.Underlying())}
 	case *types.Pointer:r.Kind=IRTypePointer;r.Elem=p.TypeID(v.Elem())
 	case *types.Slice:r.Kind=IRTypeSlice;r.Elem=p.TypeID(v.Elem())
 	case *types.Array:r.Kind=IRTypeArray;r.Elem=p.TypeID(v.Elem());r.Len=v.Len()
@@ -604,6 +605,17 @@ func newTypedIRProgramWithOwnedLifecycle(c *Compiler,d *typedIRDependencyCapsule
         p.InitPackages,err=archive.projectedStartupOrder(p)
         if err!=nil{return nil,err}
         if archive.ownedAuthor{return p,nil}
+        if owned!=nil&&owned.archiveLibrary!=nil{
+            input:=owned.archiveLibrary
+            if owned.manifest.Schema!=typedIROwnedV11Schema||owned.path!=input.sourcePath||owned.root!=input.root||
+                !bytes.Equal(owned.raw,input.sourceManifest)||owned.archiveCut!=&input.source||owned.program!=nil||
+                owned.archiveStartup!=nil||owned.archiveRegistration!=nil{return nil,fmt.Errorf("different explicit private compile-only archive source transaction")}
+            if err:=input.recheck();err!=nil{return nil,err}
+            // Keep the original full checked source and InitOrder registry.
+            // The separate sealed library route later consumes only actual
+            // private entry CFGs; never expose an ordinary executable p.
+            return p,nil
+        }
     }
 	if ordinary!=nil{if err:=ordinary.bindProgram(p);err!=nil{return nil,err}}
 	if owned!=nil{if err:=owned.bindSource(p);err!=nil{return nil,err}}

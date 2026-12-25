@@ -1,0 +1,89 @@
+{
+  "schema": "go2rust-archived-owned-library/v1",
+  "source_policy": "compile-only-private-entry-no-startup-authority/v1",
+  "resource_manifest_file": "adapters.json",
+  "resource_manifest_sha256": "8a42bf8f6b0f618e31ce8d55f83a2aa4ed0ed7236080c8c46e3d2a11df7ffecb",
+  "cargo_library_manifest_file": "Cargo.library.toml",
+  "cargo_library_manifest_sha256": "9623497bc846da1b210925a985c812d76ff01dacf92a2b5750889652d5410e2d",
+  "nil_copy_maximum": 67108864,
+  "operations": [
+    {
+      "declaration": "go.func/v1:treedb.dev/readonly#Open",
+      "checked_source_abi_sha256": "bd064172d3bbf0993a05ee7382c1d7fb26e3071fc1d5984a91b1fafe2f4439a4",
+      "hand": "open_fields",
+      "state_access": "construct_owner"
+    },
+    {
+      "declaration": "go.method/v1:treedb.dev/readonly#DB.Get",
+      "checked_source_abi_sha256": "9d070df4be24e89e91d9fc45fa2eaf433960e50eadcb8a4b715fc6705b1d902c",
+      "hand": "get",
+      "state_access": "owner_read"
+    },
+    {
+      "declaration": "go.method/v1:treedb.dev/readonly#DB.Has",
+      "checked_source_abi_sha256": "1ae7d4a1f443f151e20eb0999b5175413bf656bab9214e04116616d900f64523",
+      "hand": "has",
+      "state_access": "owner_read"
+    },
+    {
+      "declaration": "go.method/v1:treedb.dev/readonly#DB.Iterator",
+      "checked_source_abi_sha256": "98ab6fe2264694e1cccea71c879ad04ec7d4f85ad35a2217fc7908894d4bf31f",
+      "hand": "iterator",
+      "state_access": "owner_read_derive"
+    },
+    {
+      "declaration": "go.method/v1:treedb.dev/readonly#DB.ReverseIterator",
+      "checked_source_abi_sha256": "78879375b85447948cfbfd0c5f3ae68f9854a22cff0019bbb456f89e7935c53e",
+      "hand": "reverse_iterator",
+      "state_access": "owner_read_derive"
+    },
+    {
+      "declaration": "go.method/v1:treedb.dev/readonly#DB.Close",
+      "checked_source_abi_sha256": "b32023825aec8ea71730751974e1546191d5a23ac51669843c0b194304ca7ab6",
+      "hand": "close",
+      "state_access": "owner_retire"
+    },
+    {
+      "declaration": "go.method/v1:treedb.dev/internal/tree#Iterator.Valid",
+      "checked_source_abi_sha256": "16a8c9fff26d13865e341647dc24549660047c15ba9ba875f63639374685180f",
+      "hand": "valid",
+      "state_access": "parent_read_child_read"
+    },
+    {
+      "declaration": "go.method/v1:treedb.dev/internal/tree#Iterator.Next",
+      "checked_source_abi_sha256": "22af44b8032e092f67ad3522c0000f28f60b2cc8da507b41f646c3c72fabf6ca",
+      "hand": "next",
+      "state_access": "parent_read_child_write"
+    },
+    {
+      "declaration": "go.method/v1:treedb.dev/internal/tree#Iterator.Seek",
+      "checked_source_abi_sha256": "1740d38b310bd3523bf193451e5ba1c9767ae82d76584da26111837d2af21eb7",
+      "hand": "seek",
+      "state_access": "parent_read_child_write"
+    },
+    {
+      "declaration": "go.method/v1:treedb.dev/internal/tree#Iterator.Close",
+      "checked_source_abi_sha256": "bb090d58518a2c65f28e1d136391a3e2d794764c99dd3ee1e99105f14fc987db",
+      "hand": "close_cursor",
+      "state_access": "child_retire"
+    },
+    {
+      "declaration": "go.method/v1:treedb.dev/internal/tree#Iterator.Error",
+      "checked_source_abi_sha256": "32d94e5d32e33ff06585f17154d1787803d84c5b3672ec3f441dac3aa0356970",
+      "hand": "error",
+      "state_access": "parent_read_child_read"
+    },
+    {
+      "declaration": "go.method/v1:treedb.dev/internal/tree#Iterator.UnsafeKey",
+      "checked_source_abi_sha256": "e5d935f8a23bc57a8418b728c671e14358be39bc3fc51b2690e06f50ddc98fe2",
+      "hand": "unsafe_key",
+      "state_access": "parent_read_child_read"
+    },
+    {
+      "declaration": "go.method/v1:treedb.dev/internal/tree#Iterator.UnsafeValue",
+      "checked_source_abi_sha256": "ffe9c802390b87eeb23cd05dfe7080b58ca6260fb9414eba7018eabc151ba295",
+      "hand": "unsafe_value",
+      "state_access": "parent_read_child_write"
+    }
+  ]
+}

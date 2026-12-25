@@ -100,6 +100,13 @@ type typedIROwnedV7Input struct{
 	forwardIR *typedIROwnedForwardedIRProof
  derived *typedIROwnedV10Plan
  archiveCut *typedIROwnedV11Manifest
+ archiveStartup *typedIRArchivedOwnedStartupSupplement
+ archiveStartupRaw []byte
+ archiveResourceManifestPath string
+ archiveRegistration *typedIRArchivedOwnedCallableRegistrationSupplement
+ archiveRegistrationRaw []byte
+ archiveStartupManifestPath string
+ archiveLibrary *typedIROwnedArchiveLibraryInputs // explicit separate private compile-only source acquisition
 }
 
 func typedIROwnedV7Decode(raw []byte)(typedIROwnedV7Manifest,error){
@@ -193,6 +200,29 @@ func prepareTypedIROwnedV7Input(src,name string)(*typedIROwnedV7Input,error){
 	if err!=nil{return nil,nil}
 	var envelope struct{Schema string `json:"schema"`}
 	if err=json.Unmarshal(raw,&envelope);err!=nil{return nil,nil}
+ if envelope.Schema==typedIROwnedV13Schema{
+  registration,err:=typedIRDecodeArchivedOwnedCallableRegistrationSupplement(raw);if err!=nil{return nil,err}
+  root:=filepath.Dir(path)
+  startupRaw,startupPath,err:=typedIRReadArchivedOwnedCallableStartupManifest(root,registration);if err!=nil{return nil,err}
+  supplement,err:=typedIRDecodeArchivedOwnedStartupSupplement(startupRaw);if err!=nil{return nil,err}
+  sourceRaw,sourcePath,err:=typedIRReadArchivedOwnedStartupResourceManifest(root,supplement);if err!=nil{return nil,err}
+  m,err:=typedIROwnedV11Decode(sourceRaw);if err!=nil{return nil,err}
+  if sourcePath==path||startupPath==path||sourcePath==startupPath{return nil,fmt.Errorf("archive resource/startup/registration manifests must be physically distinct")}
+  return &typedIROwnedV7Input{path:path,root:root,raw:append([]byte(nil),sourceRaw...),
+   manifest:typedIROwnedV7Manifest{Schema:typedIROwnedV13Schema,Resource:m.Resource},archiveCut:&m,
+   archiveStartup:supplement,archiveStartupRaw:append([]byte(nil),startupRaw...),archiveResourceManifestPath:sourcePath,
+   archiveRegistration:registration,archiveRegistrationRaw:append([]byte(nil),raw...),archiveStartupManifestPath:startupPath},nil
+ }
+ if envelope.Schema==typedIROwnedV12Schema{
+  supplement,err:=typedIRDecodeArchivedOwnedStartupSupplement(raw);if err!=nil{return nil,err}
+  sourceRaw,sourcePath,err:=typedIRReadArchivedOwnedStartupResourceManifest(filepath.Dir(path),supplement)
+  if err!=nil{return nil,err}
+  m,err:=typedIROwnedV11Decode(sourceRaw);if err!=nil{return nil,err}
+  if sourcePath==path{return nil,fmt.Errorf("startup supplement and retained archived resource manifest must be distinct")}
+  return &typedIROwnedV7Input{path:path,root:filepath.Dir(path),raw:append([]byte(nil),sourceRaw...),
+   manifest:typedIROwnedV7Manifest{Schema:typedIROwnedV12Schema,Resource:m.Resource},archiveCut:&m,
+   archiveStartup:supplement,archiveStartupRaw:append([]byte(nil),raw...),archiveResourceManifestPath:sourcePath},nil
+ }
  if envelope.Schema==typedIROwnedV11Schema{
   m,err:=typedIROwnedV11Decode(raw);if err!=nil{return nil,err}
   return &typedIROwnedV7Input{path:path,root:filepath.Dir(path),raw:append([]byte(nil),raw...),manifest:typedIROwnedV7Manifest{Schema:m.Schema,Resource:m.Resource},archiveCut:&m},nil

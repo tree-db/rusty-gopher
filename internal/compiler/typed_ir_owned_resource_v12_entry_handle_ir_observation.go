@@ -1,0 +1,220 @@
+package compiler
+
+// Actual disposable lowered entry IR resource-handle use observation.
+// This is intentionally a narrow local-slot/direct-call profile. It
+// does not install a terminal or prove dynamic concrete dispatch,
+// private hand-body effects, startup ownership, or executable parity.
+import(
+ "fmt"
+ "go/ast"
+ "go/types"
+)
+
+type typedIROwnedV11EntryHandleCall struct{
+ Caller string `json:"caller"`
+ Source IRSpan `json:"source"`
+ Target string `json:"target"`
+ Kind string `json:"kind"`
+}
+type typedIROwnedV11EntryHandleIRReport struct{
+ Status string `json:"status"`
+ DirectHandCalls []typedIROwnedV11EntryHandleCall `json:"direct_hand_call_references"`
+ ForwardingCalls []typedIROwnedV11EntryHandleCall `json:"direct_forwarding_call_references"`
+ DynamicCalls []typedIROwnedV11EntryHandleCall `json:"dynamic_interface_calls_unresolved_concrete"`
+ DiscardedRetiredChildCalls []IRSpan `json:"discarded_after_same_owner_close_source_calls"`
+}
+
+func typedIROwnedV11EntryHandleIRFence(p *IRProgram,m typedIROwnedV11Manifest,entry *typedIROwnedV11EntryIRReport,forwarded *typedIROwnedForwardedBoundsSource)(*typedIROwnedV11EntryHandleIRReport,error){
+ fail:=func(reason string)(*typedIROwnedV11EntryHandleIRReport,error){return nil,fmt.Errorf("unproved actual disposable entry handle IR: %s",reason)}
+ if p==nil||entry==nil||entry.Status!="complete_entry_cfg_observation_not_execution"||entry.scratch==nil||entry.bindings==nil||
+ entry.bindings.Program!=entry.scratch||entry.bindings.Graph==nil||entry.bindings.Graph.selectedSourceProgram!=p||
+ entry.bindings.Graph.archiveCutObservation==nil||!entry.bindings.Graph.archiveCutObservation.entryOnly{return fail("actual complete disposable entry-only IR")}
+ scratch,q:=entry.scratch,entry.bindings.Graph
+ owner,err:=typedIROwnedV11CheckedNamed(p,m.Resource.Package,m.Resource.Type);if err!=nil{return nil,err}
+ child,err:=typedIROwnedV11CheckedNamed(p,m.Child.Package,m.Child.Type);if err!=nil{return nil,err}
+ roster,err:=typedIROwnedV11CheckedInterfaceRoster(p,m);if err!=nil{return nil,err}
+ ops:=map[*types.Func]typedIROwnedV11AdapterSpec{}
+ for _,spec:=range m.Adapters{now,source,e:=typedIROwnedV11CheckedOperation(p,owner,child,spec);if e!=nil{return nil,e};if source==nil||source.origin==nil||ops[source.origin].ID!=""||now.ABISHA256!=spec.ABISHA256{return fail("actual unique selected operation")};ops[source.origin]=spec}
+ parentType:=types.NewPointer(owner);childType:=types.NewPointer(child)
+ kind:=func(t types.Type)int{
+  if t==nil{return 0};switch{case types.Identical(t,parentType):return 1;case types.Identical(t,roster.target):return 2;case types.Identical(t,childType):return 3};return 0
+ }
+ // Exact handle types are allowed in local slots. Containers, address
+ // of a handle slot, function-valued owner captures and similar nested
+ // carriers are separate and refused in this initial entry profile.
+ var nested func(types.Type,map[types.Type]bool)bool
+ nested=func(t types.Type,seen map[types.Type]bool)bool{
+  if t==nil{return false}
+  switch x:=t.(type){case *types.Tuple:if x==nil{return false};case *types.Signature:if x==nil{return false}}
+  t=types.Unalias(t);if kind(t)!=0{return true};if seen[t]{return false};seen[t]=true
+  switch x:=t.(type){
+  case *types.Named:for j:=0;j<typedIRArgLen(x.TypeArgs());j++{if nested(x.TypeArgs().At(j),seen){return true}};return nested(x.Underlying(),seen)
+  case *types.Pointer:return nested(x.Elem(),seen)
+  case *types.Array:return nested(x.Elem(),seen)
+  case *types.Slice:return nested(x.Elem(),seen)
+  case *types.Map:return nested(x.Key(),seen)||nested(x.Elem(),seen)
+  case *types.Chan:return nested(x.Elem(),seen)
+  case *types.Struct:for j:=0;j<x.NumFields();j++{if nested(x.Field(j).Type(),seen){return true}}
+  case *types.Tuple:for j:=0;j<x.Len();j++{if nested(x.At(j).Type(),seen){return true}}
+  case *types.Signature:return nested(x.Params(),seen)||nested(x.Results(),seen)
+  case *types.Interface:x.Complete();for j:=0;j<x.NumMethods();j++{if nested(x.Method(j).Type(),seen){return true}};for j:=0;j<x.NumEmbeddeds();j++{if nested(x.EmbeddedType(j),seen){return true}}
+  case *types.TypeParam:return nested(x.Constraint(),seen)
+  case *types.Union:for j:=0;j<x.Len();j++{if nested(x.Term(j).Type(),seen){return true}}
+  }
+  return false
+ }
+ out:=&typedIROwnedV11EntryHandleIRReport{Status:"checked_disposable_entry_handle_ir_observer_only",DirectHandCalls:[]typedIROwnedV11EntryHandleCall{},ForwardingCalls:[]typedIROwnedV11EntryHandleCall{},DynamicCalls:[]typedIROwnedV11EntryHandleCall{},DiscardedRetiredChildCalls:[]IRSpan{}}
+ for _,f:=range scratch.Functions{
+  if f==nil||f.InitOwner||f.Instance==0{return fail("actual entry frame")}
+  if q.archiveCutObservation.seen[f.Instance]!=""{continue}
+  if f.Closure!=0||f.Decl==nil{return fail("entry closure frame requires its own actual owner capture proof")}
+  source,e:=typedIRDiagnosticDeclarationFor(p,f.File,f.Decl);if e!=nil{return nil,e}
+  typeAt:=func(id IRTypeID)types.Type{if id==0||int(id)>=len(scratch.Types){return nil};return scratch.Types[id].Go}
+  valueType:=func(id IRValueID)types.Type{if id==0||int(id)>=len(f.Values){return nil};return typeAt(f.Values[id].Type)}
+  vk:=func(id IRValueID)int{return kind(valueType(id))}
+  local:=map[IRSymbolID]bool{}
+  parameters:=map[IRSymbolID]bool{};for _,id:=range f.Params{parameters[id]=true}
+  for _,id:=range append(append(append([]IRSymbolID{},f.Params...),f.Results...),f.Locals...){
+   if id==0||int(id)>=len(scratch.Symbols){return fail("actual local symbol")}
+   row:=scratch.Symbols[id];t:=typeAt(row.Type)
+   if kind(t)!=0{if row.Global||row.External||kind(t)==3{return fail("opaque child concrete/global handle slot")};local[id]=true}else if nested(t,map[types.Type]bool{}){return fail("nested handle storage or callable capture")}
+  }
+  placeHandle:=func(id IRPlaceID)(IRSymbolID,int){
+   if id==0||int(id)>=len(f.Places){return 0,0};z:=f.Places[id]
+   k:=kind(typeAt(z.Type));if k==0{return 0,0}
+   if z.Kind!=IRPlaceSymbol||!local[z.Symbol]{return 0,k}
+   return z.Symbol,k
+  }
+  for _,place:=range f.Places[1:]{if k:=kind(typeAt(place.Type));k!=0{if place.Kind!=IRPlaceSymbol||!local[place.Symbol]{return fail("nonlocal or aggregate handle place")}}}
+  sourceCalls:=map[IRSpan]*ast.CallExpr{}
+  ast.Inspect(f.Body,func(n ast.Node)bool{if _,ok:=n.(*ast.FuncLit);ok{return false};if c,ok:=n.(*ast.CallExpr);ok{sourceCalls[p.SpanNode(c)]=c};return true})
+  type loc struct{block IRBlockID;index int;instr IRInstr}
+  producers:=map[IRValueID]loc{}
+  uses:=map[IRValueID]int{}
+  for _,block:=range f.Blocks[1:]{
+   for j,i:=range block.Instrs{
+    if len(i.SelectCases)!=0{return fail("asynchronous selected operands in entry handle frame")}
+    for _,v:=range i.Results{if _,exists:=producers[v];exists{return fail("duplicate actual IR value producer")};producers[v]=loc{block.ID,j,i}}
+    for _,v:=range i.Inputs{uses[v]++};if i.Callee!=0{uses[i.Callee]++}
+   }
+   for _,v:=range block.Term.Inputs{if vk(v)!=0{return fail("actual generated terminator escapes a resource handle")};uses[v]++}
+  }
+  for _,v:=range f.Values[1:]{
+   t:=typeAt(v.Type)
+   if kind(t)==0&&nested(t,map[types.Type]bool{}){
+    if _,ok:=types.Unalias(t).(*types.Signature);!ok{return fail("actual nested handle value carrier")}
+    prod,ok:=producers[v.ID];if !ok||prod.instr.Op!=IRMethodRef{return fail("actual unsupported callable value carrying resource handle")}
+   }
+  }
+  for _,z:=range f.Places[1:]{if vk(z.Base)!=0||vk(z.Index)!=0{return fail("actual resource handle used in a place projection")}}
+  receiverSlot:=func(method IRInstr)(IRSymbolID,bool){
+   if method.Op!=IRMethodRef||len(method.Inputs)!=1||vk(method.Inputs[0])!=1{return 0,false}
+   ld,ok:=producers[method.Inputs[0]];if !ok||ld.instr.Op!=IRLoad||len(ld.instr.Places)!=1{return 0,false}
+   sym,k:=placeHandle(ld.instr.Places[0]);return sym,sym!=0&&k==1
+  }
+  closeSites:=map[IRSymbolID][]typedIRStaticCallablePosition{}
+  ownerStores:=map[IRSymbolID]int{}
+  ownerStorePositions:=map[IRSymbolID]typedIRStaticCallablePosition{}
+  ownerConstructed:=map[IRSymbolID]bool{}
+  methodValues:=map[IRValueID]bool{}
+  methodCalls:=map[IRValueID]bool{}
+  type discarded struct{sym IRSymbolID;pos typedIRStaticCallablePosition;span IRSpan}
+  discardedChild:=[]discarded{}
+  for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
+   inHandles:=0;outHandles:=0
+   for _,v:=range i.Inputs{if vk(v)!=0{inHandles++}}
+   for _,v:=range i.Results{if vk(v)!=0{outHandles++}}
+   for _,place:=range i.Places{_,k:=placeHandle(place);if k!=0&&i.Op!=IRLoad&&i.Op!=IRStore{return fail("actual address or unsupported local handle place operation")}}
+   switch i.Op{
+   case IRZero:
+    if outHandles!=0&&(outHandles!=1||len(i.Results)!=1||vk(i.Results[0])==3){return fail("actual zero handle shape")}
+   case IRLoad:
+    if outHandles!=0{if len(i.Places)!=1||len(i.Results)!=1{return fail("actual local handle load")};sym,k:=placeHandle(i.Places[0]);if sym==0||k!=vk(i.Results[0]){return fail("different actual loaded local handle slot")}}
+   case IRStore:
+    if inHandles!=0{
+     if inHandles!=1||len(i.Inputs)!=1||len(i.Places)!=1{return fail("actual single local handle store")}
+     sym,k:=placeHandle(i.Places[0]);if sym==0||k!=vk(i.Inputs[0]){return fail("different actual local handle store")}
+     prod,ok:=producers[i.Inputs[0]];if !ok||prod.instr.Op!=IRCall&&prod.instr.Op!=IRZero{return fail("actual local handle must come from selected call result or nil")}
+     if k==1{
+      if parameters[sym]{return fail("actual forwarded owner formal reassignment")}
+      ownerStores[sym]++;ownerStorePositions[sym]=typedIRStaticCallablePosition{block.ID,j};ownerConstructed[sym]=prod.instr.Op==IRCall
+     }
+    }
+   case IRMethodRef:
+    if inHandles!=0{
+     if _,ok:=receiverSlot(i);!ok||len(i.Results)!=1||uses[i.Results[0]]!=1{return fail("actual immediate parent method value with one call use")}
+     methodValues[i.Results[0]]=true
+    }
+   case IRIsNil:
+    if inHandles!=0&&len(i.Inputs)!=1{return fail("actual direct nil handle test")}
+   case IRCall,IRCallInterface:
+    call:=sourceCalls[i.Span];if call==nil{if inHandles!=0||outHandles!=0{return fail("actual source-bound handle call span")};continue}
+    ref,ok:=q.Resolve(f.Instance,call.Fun);if !ok{if inHandles!=0||outHandles!=0{return fail("actual handle call reference")};continue}
+    if i.Op==IRCallInterface{
+     if inHandles==0&&outHandles==0{continue}
+     if !ref.DynamicInterface||len(i.Inputs)==0||vk(i.Inputs[0])!=2||inHandles!=1||outHandles!=0||ref.Origin==nil{return fail("actual selected interface receiver call without handle escape")}
+     concrete:=roster.byMethod[ref.Origin.Origin()];spec,ok:=ops[concrete];if !ok{return fail("actual checked interface member has no selected concrete source row")}
+     out.DynamicCalls=append(out.DynamicCalls,typedIROwnedV11EntryHandleCall{source.ID,i.Span,spec.ID,"actual_interface_call_unresolved_concrete"})
+     continue
+    }
+    if cutID:=q.archiveCutObservation.seen[ref.Instance];cutID!=""{
+     spec,ok:=ops[ref.Origin];if !ok||spec.ID!=cutID||spec.Owner!="parent"{return fail("actual selected direct parent hand call source")}
+     if spec.Mode=="construct_owned_projected"{
+      if i.Callee!=0||outHandles!=1||len(i.Results)!=2||vk(i.Results[0])!=1||inHandles!=0{return fail("actual owned constructor call result")}
+     }else{
+      prod,ok:=producers[i.Callee];if !ok||prod.block!=block.ID||prod.index>=j||prod.instr.Instance!=ref.Instance||
+     prod.instr.Symbol==0||int(prod.instr.Symbol)>=len(scratch.Symbols)||scratch.Symbols[prod.instr.Symbol].Object!=ref.Origin||
+     !methodValues[i.Callee]||methodCalls[i.Callee]{return fail("actual immediate source selected method call")}
+     methodCalls[i.Callee]=true
+      sym,ok:=receiverSlot(prod.instr);if !ok||inHandles!=0{return fail("actual selected parent method receiver local")}
+      if spec.Mode=="retire_idempotent_checked"{closeSites[sym]=append(closeSites[sym],typedIRStaticCallablePosition{block.ID,j})}
+      if spec.Mode=="derive_interface"{
+       if outHandles!=1||len(i.Results)!=2||vk(i.Results[0])!=2{return fail("actual derived interface call result")}
+       if uses[i.Results[0]]==0{discardedChild=append(discardedChild,discarded{sym,typedIRStaticCallablePosition{block.ID,j},i.Span})}
+      }else if outHandles!=0{return fail("unexpected actual handle result from selected operation")}
+     }
+     out.DirectHandCalls=append(out.DirectHandCalls,typedIROwnedV11EntryHandleCall{source.ID,i.Span,spec.ID,"actual_direct_proposed_hand_cut_reference"})
+    }else if inHandles!=0||outHandles!=0{
+     if forwarded==nil||forwarded.Helper.origin==nil||ref.Origin!=forwarded.Helper.origin||i.Callee!=0||i.Instance!=ref.Instance||
+     inHandles!=1||outHandles!=0||forwarded.OwnerParameter<0||forwarded.OwnerParameter>=len(i.Inputs)||vk(i.Inputs[forwarded.OwnerParameter])!=1{return fail("actual direct checked owner forwarding call")}
+     out.ForwardingCalls=append(out.ForwardingCalls,typedIROwnedV11EntryHandleCall{source.ID,i.Span,forwarded.Helper.ID,"actual_direct_owner_forwarding_reference"})
+    }
+   default:
+    if inHandles!=0||outHandles!=0{return fail("unsupported actual handle operation")}
+   }
+  }}
+  if len(methodValues)!=len(methodCalls){return fail("actual owner-bound method value escaped its immediate selected call")}
+  // A static single store may execute repeatedly in a loop. Require
+  // its constructor store to dominate the earlier closes and discard,
+  // and no reachable CFG successor from either close can reenter the
+  // store block (including a self-loop). Conservative by design.
+  storeReachableAfter:=func(from,store typedIRStaticCallablePosition)bool{
+   if from.block==store.block&&store.index>from.index{return true}
+   if from.block==0||int(from.block)>=len(f.Blocks){return true}
+   todo:=append([]IRBlockID(nil),f.Blocks[from.block].Term.Targets...)
+   seenBlocks:=map[IRBlockID]bool{}
+   for len(todo)>0{
+    k:=todo[len(todo)-1];todo=todo[:len(todo)-1]
+    if k==store.block{return true}
+    if seenBlocks[k]{continue};seenBlocks[k]=true
+    if k==0||int(k)>=len(f.Blocks){return true}
+    todo=append(todo,f.Blocks[k].Term.Targets...)
+   }
+   return false
+  }
+  for _,d:=range discardedChild{
+   store:=ownerStorePositions[d.sym]
+   if ownerStores[d.sym]!=1||!ownerConstructed[d.sym]||!typedIRStaticCallableDominates(f,store,d.pos){return fail("discarded derived result has ambiguous prior constructor slot identity")}
+   before:=0
+   for _,close:=range closeSites[d.sym]{
+    if typedIRStaticCallableDominates(f,close,d.pos){
+     if !typedIRStaticCallableDominates(f,store,close)||storeReachableAfter(close,store){return fail("possible owner slot reconstruction between selected close and discarded derive")}
+     before++
+    }
+   }
+   if before<2{return fail("discarded derived result not after two dominated same-owner closes")}
+   out.DiscardedRetiredChildCalls=append(out.DiscardedRetiredChildCalls,d.span)
+  }
+ }
+ return out,nil
+}

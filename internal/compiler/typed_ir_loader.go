@@ -660,6 +660,12 @@ func loadTypedIRWithOwnedArchiveIntent(src,selector,tests,externalManifest,capsu
             // binding/startup proof refuses. Preserve measured source-only
             // observations, never assign actual IR or emission coverage.
             if report.NormalFailure==""{report.NormalFailure=err.Error()}
+            if refusal,ok:=err.(*typedIROwnedV11CutRefusal);ok&&owned!=nil&&owned.archiveSourceIntent()&&archive!=nil&&
+                archive.graph!=nil&&archive.graph.ownedSource!=nil{
+                proposed,e:=typedIRArchivedOwnedStartupProposedCut(owned.archiveCut,refusal.Source)
+                if e==nil{report.OwnedStartupCandidates,e=typedIRArchivedOwnedStartupCandidateCensus(archive.graph.ownedSource.report,proposed)}
+                if e!=nil{report.OwnedStartupCandidateFailure=e.Error()}
+            }
         }
         return nil,err
     }
@@ -786,6 +792,17 @@ func runTypedIRWithSourceDispositions(src,selector,out,mode,appendProfile,tests,
 	return runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest,maintenance,diagnostics,rustSourceMap,sourceManifest,"",manualOptions...)
 }
 func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,diagnostics typedIRDiagnosticOptions,rustSourceMap bool,sourceManifest,ordinaryManifest string,manualOptions ...string)int{
+ if len(manualOptions)==1&&manualOptions[0]!=""{
+  library,err:=prepareTypedIROwnedArchiveLibraryInput(src,manualOptions[0]);if err!=nil{fail("typed-ir-owned-library",err.Error())}
+  if library!=nil{
+   if mode!="none"||tests!="omit"||appendProfile!=""||sourceManifest!=""||ordinaryManifest!=""||externalManifest!=""||
+    capsuleManifest!=""||nativeManifest!=""||maintenance.Enabled||maintenance.Previous!=""||maintenance.Candidate!=""||
+    diagnostics.Path!=""||rustSourceMap{
+    fail("typed-ir-owned-library","private compile-only library requires fresh explicit ordinary source, no executable/maintenance/diagnostic/append profile")
+   }
+   return runTypedIROwnedArchiveLibrary(src,selector,out,library)
+  }
+ }
 	var owned *typedIROwnedV7Input
 	if len(manualOptions)==1&&manualOptions[0]!=""{
 		var err error;owned,err=prepareTypedIROwnedV7Input(src,manualOptions[0]);if err!=nil{fail("typed-ir-manual",err.Error())}
