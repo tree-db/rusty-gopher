@@ -171,6 +171,7 @@ const (
 	IRSelectChoose // choose uniformly among ready checked communication cases
 	IRSelectDeadlock // no ready operation and no default in sole-source-thread select
 	IRGo // actual direct checked generated function with sampled thread-safe arguments
+	IRGoClosure // actual literal with proved immutable sampled Send captures and actual args
 )
 type IRReceiverMode uint8
 const (

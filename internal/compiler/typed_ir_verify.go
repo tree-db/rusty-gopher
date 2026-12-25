@@ -174,7 +174,7 @@ func verifyTypedIRFunction(p *IRProgram,f *IRFunction) error {
 	for n:=1;n<len(f.Blocks);n++{
 		b:=f.Blocks[n];if b.ID!=IRBlockID(n){return fail(b.Term.Span,"block identity")}
 		for i,x:=range b.Instrs{
-			if x.Op==IRInvalid||x.Op>IRGo{return fail(x.Span,"invalid operation")}
+			if x.Op==IRInvalid||x.Op>IRGoClosure{return fail(x.Span,"invalid operation")}
 			if x.Op==IRManualInvoke&&f.ManualAdapter==0{return fail(x.Span,"manual invocation without actual owned local body")}
 			if x.Op==IRManualLocalResourceInvoke&&f.localResource==nil{return fail(x.Span,"opaque local resource invocation without actual checked shell")}
 			if x.Op==IRManualInit{if _,err:=verifyTypedIRManualInitInstruction(p,f,x);err!=nil{return err}}
@@ -312,6 +312,11 @@ func verifyTypedIRFunction(p *IRProgram,f *IRFunction) error {
 				}
 			case IRGo:
                 if err:=verifyTypedIRGoInstruction(p,f,x);err!=nil{return fail(x.Span,"%s",err)}
+            case IRGoClosure:
+                if err:=verifyTypedIRGoClosureInstruction(p,f,x);err!=nil{return fail(x.Span,"%s",err)}
+                if !verifyTypedIRGoClosureSamples(f,x){
+                    return fail(x.Span,"go closure capture lacks its exact ordered sampled lexical value")
+                }
 			case IRSelectReady,IRSelectChoose,IRSelectDeadlock:
                 if err:=verifyTypedIRSelectInstruction(p,f,x);err!=nil{return fail(x.Span,"%s",err)}
                 if x.Op==IRSelectChoose{

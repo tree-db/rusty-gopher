@@ -13,6 +13,7 @@ import (
 func(l *irASTLower) goStmt(x *ast.GoStmt){
     if l.binding==nil||x.Call==nil{l.bad(x,"go invocation requires a direct checked generated function")}
     ref,ok:=l.binding.Graph.Resolve(l.fn.Instance,x.Call.Fun)
+    if ok&&ref.Kind==typedIRClosureValue{l.goClosureStmt(x,ref);return}
     if !ok||ref.Kind!=typedIRDirectFunction||ref.Origin==nil||ref.Instance==0||
         ref.Signature==nil||ref.Signature.Variadic()||ref.Signature.Recv()!=nil||
         ref.Closure!=0||ref.DynamicInterface||x.Call.Ellipsis.IsValid(){
@@ -87,12 +88,17 @@ func typedIRGoArgumentsSend(p *IRProgram,owner *IRFunction,i IRInstr)bool{
 // source globals, opaque native bodies, captured callbacks or unproved
 // effects; the existing Rc storage implementation is not thread safe.
 // A whitelist fails closed when future IR operations are introduced.
-func typedIRGoWorkerGraph(p *IRProgram,root *IRFunction)error{
+func typedIRGoWorkerGraph(p *IRProgram,root *IRFunction,closureRoot bool)error{
     seen:=map[IRSymbolID]bool{}
     var visit func(*IRFunction)error
     visit=func(fn *IRFunction)error{
-        if fn==nil||fn.Symbol==0||p.Function(fn.Symbol)!=fn||fn.Decl==nil||fn.Body==nil||fn.InitOwner||
-            fn.Receiver!=0||fn.Closure!=0||len(fn.Captures)!=0||len(fn.CapturedCells)!=0||
+        // Only the authenticated closure root can receive the fresh
+        // worker-local capture Places reconstructed by its spawn.
+        literal:=fn!=nil&&fn==root&&closureRoot
+        if fn==nil||fn.Symbol==0||p.Function(fn.Symbol)!=fn||fn.Body==nil||fn.InitOwner||
+            fn.Receiver!=0||len(fn.CapturedCells)!=0||
+            (!literal&&(fn.Decl==nil||fn.Closure!=0||len(fn.Captures)!=0))||
+            (literal&&(fn.Decl!=nil||fn.Closure==0))||
             fn.ManualAdapter!=0||fn.localResource!=nil||fn.RangeDeferOwner!=0||len(fn.Blocks)<2||
             fn.Entry==0||int(fn.Entry)>=len(fn.Blocks)||len(fn.Places)==0{
             return fmt.Errorf("go worker requires a direct generated body without captures or opaque/deferred ownership")
@@ -158,7 +164,14 @@ func(e irRustEmitter) memoryGoThread(i IRInstr)(string,bool,error){
         len(p.TestRoots)!=0||p.TestingPackage!=nil||p.TestingType!=nil{
         return "",true,fmt.Errorf("go invocation requires the ordinary generated command ownership profile")
     }
-    if err:=verifyTypedIRGoInstruction(p,e.fn,i);err!=nil{return "",true,err}
+    closureRoot:=i.Op==IRGoClosure
+    if closureRoot{
+        var bindings *typedIRInstanceBindings
+        if e.interfaces!=nil&&e.interfaces.stock!=nil&&e.interfaces.stock.program==p{
+            bindings=e.interfaces.stock.bindings
+        }
+        if err:=verifyTypedIRGoClosureBinding(bindings,e.fn,i,true);err!=nil{return "",true,err}
+    }else if err:=verifyTypedIRGoInstruction(p,e.fn,i);err!=nil{return "",true,err}
     target:=p.Function(i.Symbol)
     if !typedIRGoArgumentsSend(p,e.fn,i){return "",true,fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
     for _,v:=range i.Inputs{
@@ -166,7 +179,7 @@ func(e irRustEmitter) memoryGoThread(i IRInstr)(string,bool,error){
         if !ok{return "",true,fmt.Errorf("go invocation missing actual argument representation")}
         if _,err:=e.rustType(id);err!=nil{return "",true,err}
     }
-    if err:=typedIRGoWorkerGraph(p,target);err!=nil{return "",true,err}
+    if err:=typedIRGoWorkerGraph(p,target,closureRoot);err!=nil{return "",true,err}
     // Clones happen in the calling thread before launch. No Place or
     // caller temporary is implicitly captured. Dropping JoinHandle
     // detaches it, and source main return still terminates the process.
@@ -178,7 +191,11 @@ func(e irRustEmitter) memoryGoThread(i IRInstr)(string,bool,error){
     for n,v:=range i.Inputs{
         name:=fmt.Sprintf("__rg_thread_arg_%d",n)
         fmt.Fprintf(&out,"let %s = (%s).clone();\n",name,e.value(v))
-        args=append(args,name)
+        if closureRoot&&n<i.Index{
+            // Create the fresh lexical cell inside the worker, never
+            // capture the caller's Rc-based Place in the Rust closure.
+            args=append(args,"crate::go_memory::Place::new("+name+")")
+        }else{args=append(args,name)}
     }
     out.WriteString("let _ = std::thread::spawn(move || {\n")
     out.WriteString("if std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {\n")
