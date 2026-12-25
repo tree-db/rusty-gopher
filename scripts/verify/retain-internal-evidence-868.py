@@ -15,6 +15,9 @@ REPO="tree-db/rusty-gopher"
 API="https://api.github.com/repos/"+REPO
 TAG="internal-evidence-868-20261225"
 TARGET="d965fa3222a3319c6bfcc3c224ca3599a00aca16"
+EXACT_DRAFT_ID=497705681
+EXACT_DRAFT_BROWSER_SLUG="untagged-1a08e7bbe4a8ffba10a4"
+EXACT_HARMLESS_ASSET={"id":942666237,"name":"intent.json","bytes":5069,"sha256":"8bd0aec01a236f30c73021464e180b695148cccb798245fef5166f9bcd5f3076"}
 INTENT_SHA="42dee068447480afc8100932a764e9bd43e8ce98dca10bf28ab2c29a002dd43e"
 # Independently actual original ZIP metadata census could not finish:
 # exact malformed recognized nested ZIP after 54 nested archives/5859 members.
@@ -26,6 +29,8 @@ PREBLOCKED={
    "safe_detail":"actual prior independent credential-like pattern aws_access_key; member_path_sha256=a07e677da627d61506e51ab28cdb501e25b6a2d878489c8fcfbd42b1e238625c member_sha256=abead20ee1a6365efd78dd8c07057e965cc123886842439544e05ca166b7fc62; whole original archive blocked, no value or upload"},
  17787352416:{"bytes":329166554,"sha256":"bfc92bcf04f90637639aca717d5bbc1121219644cffecc9dd60e767fb283ffdb",
    "safe_detail":"actual prior unsafe archive member path sha256=0188ef69cf868d3feaa796f161e2bbcf9edf74ba6fe07aaa3b79dad70e939561; whole original archive blocked, no upload"},
+ 17789030735:{"bytes":145068479,"sha256":"ade0ef622e2746470bc417706f65ed79051207891e533f4a724b21c0e32c0a02",
+   "safe_detail":"actual prior exact original archive scanner exception zlib.error; whole original archive unverified and blocked, no upload"},
 }
 BRANCH="generic/evidence-868-draft-retention"
 MAX_MEMBER=512*1024*1024
@@ -247,17 +252,21 @@ def metadata(intent):
             and a["workflow_run"]["head_sha"]==row["head_sha"],"different authenticated artifact metadata")
 
 def draft_info(rid):
+    need(rid==EXACT_DRAFT_ID,"different exact authorized existing draft identity")
     r=json_request("/releases/"+str(rid))
     need(r["id"]==rid and r["draft"] is True and r["prerelease"] is False and r["published_at"] is None
-        and r["tag_name"]==TAG and r["target_commitish"]==TARGET and r["upload_url"]=="https://uploads.github.com/repos/"+REPO+"/releases/"+str(rid)+"/assets{?name,label}",
+        and r["tag_name"]==TAG and r["target_commitish"]==TARGET
+        and r["url"]==API+"/releases/"+str(rid)
+        and r["html_url"]=="https://github.com/"+REPO+"/releases/tag/"+EXACT_DRAFT_BROWSER_SLUG and r["upload_url"]=="https://uploads.github.com/repos/"+REPO+"/releases/"+str(rid)+"/assets{?name,label}",
         "not exact authorized unpublished evidence draft")
     no_tag();return r
 
 def asset_private(rid,asset):
     ident=asset["id"];name=asset["name"]
-    browser="https://github.com/"+REPO+"/releases/download/"+quote(TAG,safe="")+"/"+quote(name,safe="")
+    browser="https://github.com/"+REPO+"/releases/download/"+quote(EXACT_DRAFT_BROWSER_SLUG,safe="")+"/"+quote(name,safe="")
     need(asset["browser_download_url"]==browser,"different draft asset browser scope")
     expect_denied(API+"/releases/"+str(rid),"api")
+    expect_denied("https://github.com/"+REPO+"/releases/tag/"+EXACT_DRAFT_BROWSER_SLUG,"browser")
     expect_denied(API+"/releases/assets/"+str(ident),"api",accept="application/octet-stream")
     expect_denied(browser,"browser",accept="application/octet-stream")
 
@@ -338,23 +347,32 @@ def run_retention(intent_path,work,output):
     need(approved and len(approved)==len(scans) and len(excluded)==len(blocked) and not approved&excluded
         and approved|excluded=={x["artifact_id"] for x in intent["original_artifacts"]},
         "empty or incomplete independent safe/blocked archive partition")
-    # Existing published or draft objects are never reused/overwritten.
-    PHASE="create_new_restricted_evidence_draft_harmless_manifest_only"
+    # The sole exact existing draft was created in the prior actual
+    # qualification. Only its harmless metadata asset was uploaded; the
+    # GitHub-generated untagged browser path differed from the predicted
+    # tag-name route. Never create another draft, overwrite, or publish.
+    PHASE="authenticate_existing_exact_unpublished_draft_and_harmless_status_before_raw"
     no_tag()
-    need(not any(x.get("tag_name")==TAG for x in json_request("/releases?per_page=100")),"draft/release name already exists")
-    r=json_request("/releases",method="POST",expected=201,obj={"tag_name":TAG,"target_commitish":TARGET,"name":"INTERNAL evidence #868 – unpublished, not a product release","draft":True,
-        "prerelease":False,"make_latest":"false","generate_release_notes":False,
-        "body":"Internal exact original CI artifacts only. Remain unpublished; never publish or create a Git tag. Retain exact source/failed/successful receipt bytes. No native/application replay."})
-    rid=r["id"];need(isinstance(rid,int) and rid>0,"different new private draft identity")
-    draft_info(rid);expect_denied(API+"/releases/"+str(rid),"api")
+    identified=[x for x in json_request("/releases?per_page=100") if x.get("tag_name")==TAG]
+    need(len(identified)==1 and identified[0]["id"]==EXACT_DRAFT_ID,"different exact existing restricted evidence draft")
+    rid=EXACT_DRAFT_ID;r=draft_info(rid)
+    need(len(r["assets"])==1 and r["assets"][0]["id"]==EXACT_HARMLESS_ASSET["id"]
+        and r["assets"][0]["name"]==EXACT_HARMLESS_ASSET["name"]
+        and r["assets"][0]["size"]==EXACT_HARMLESS_ASSET["bytes"]
+        and r["assets"][0]["digest"]=="sha256:"+EXACT_HARMLESS_ASSET["sha256"]
+        and r["assets"][0]["state"]=="uploaded","different sole exact previously uploaded harmless status asset; no raw authorized")
     status_raw=harmless_status_manifest(intent,excluded)
-    harmless=write_new(work/"intent.json",status_raw);harmless_pin={"bytes":len(status_raw),"sha256":sha(status_raw)}
-    intent_asset=upload(rid,"intent.json",harmless,harmless_pin)
+    harmless=write_new(work/"intent.json",status_raw)
+    intent_asset=EXACT_HARMLESS_ASSET
+    need(exact_pin(harmless,intent_asset),"independently re-scanned exact original status partition differs from prior harmless asset")
+    # Use the actual same-repo draft-specific untagged URL, fixed from the
+    # authenticated prior metadata. Both anonymous API and browser paths
+    # must deny access; never upload raw before both checks and exact byte readback.
+    harmless_meta=json_request("/releases/assets/"+str(intent_asset["id"]))
+    asset_private(rid,harmless_meta)
     read_asset(intent_asset,work/"intent.readback.json",harmless)
-    # This harmless asset is the actual anonymous denial test preceding
-    # any raw archive; a draft that exposes either endpoint never receives raw.
-    asset_private(rid,json_request("/releases/assets/"+str(intent_asset["id"])))
-    draft_info(rid)
+    asset_private(rid,harmless_meta);draft_info(rid)
+    print("Authenticated exact prior harmless draft status and anonymous API/browser denial verified; raw scope may proceed",flush=True)
     PHASE="upload_already_scanned_exact_original_zip_assets_and_authenticated_byte_readback"
     assets=[intent_asset]
     by_id={x["artifact_id"]:x for x in scans}
@@ -369,7 +387,7 @@ def run_retention(intent_path,work,output):
     members_raw=canonical(members_doc);members_path=write_new(work/"members.json",members_raw)
     ma=upload(rid,"members.json",members_path,{"bytes":len(members_raw),"sha256":sha(members_raw)});assets.append(ma)
     read_asset(ma,work/"members.readback.json",members_path)
-    final={"schema":"rusty-gopher-internal-draft-retention-receipt/v1","draft_id":rid,"draft":True,"tag_created":False,
+    final={"schema":"rusty-gopher-internal-draft-retention-receipt/v1","draft_id":rid,"draft":True,"tag_created":False,"resumed_exact_prior_harmless_manifest":True,
         "intent_sha256":INTENT_SHA,"assets":assets,"original_zip_count":len(scans),
         "original_zip_bytes":sum(x["bytes"] for x in intent["original_artifacts"] if x["artifact_id"] in approved),
         "requested_original_zip_count":len(intent["original_artifacts"]),
@@ -400,7 +418,7 @@ def run_independent_readback(intent_path,work,rid,receipt_id,receipt_bytes,recei
     need(valid_hex(receipt_sha) and 0<receipt_bytes<=128*1024,"invalid exact retained draft receipt pin")
     read_asset(receipt_pin,work/"receipt.json");receipt=json.loads((work/"receipt.json").read_bytes())
     need(receipt["schema"]=="rusty-gopher-internal-draft-retention-receipt/v1" and receipt["draft_id"]==rid
-        and receipt["draft"] is True and receipt["tag_created"] is False and receipt["intent_sha256"]==INTENT_SHA
+        and receipt["draft"] is True and receipt["tag_created"] is False and receipt["resumed_exact_prior_harmless_manifest"] is True and receipt["intent_sha256"]==INTENT_SHA
         and receipt["requested_original_zip_count"]==len(intent["original_artifacts"]) and receipt["native_reexecution"] is False
         and receipt["requested_original_zip_bytes"]==sum(x["bytes"] for x in intent["original_artifacts"])
         and receipt["archived_original_exact_bytes_read_back"] is True,
@@ -419,6 +437,7 @@ def run_independent_readback(intent_path,work,rid,receipt_id,receipt_bytes,recei
     assets={x["name"]:x for x in receipt["assets"]}
     need(len(assets)==len(receipt["assets"])==len(expected)+2 and set(assets)==set(expected)|{"intent.json","members.json"},
         "different exact retained receipt asset roster")
+    need(assets["intent.json"]==EXACT_HARMLESS_ASSET,"different exact previously uploaded harmless status asset in receipt")
     actual={a["name"]:a for a in r["assets"]}
     need(len(actual)==len(r["assets"])==len(assets)+1 and set(actual)==set(assets)|{"receipt.json"} and actual["receipt.json"]["id"]==receipt_id,
         "different exact actual unpublished draft asset roster")

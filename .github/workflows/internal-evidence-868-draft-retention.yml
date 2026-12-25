@@ -31,27 +31,29 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 5
+          fetch-depth: 6
       - name: Authenticate exact isolated branch and harmless reviewed source pins
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD~1)" = '519ea46db8633c2243b869dfe2b1471e584d72b1'
-          test "$(git rev-parse HEAD~2)" = '3ef8f10d70b20c41f0d28d148d9b182a088d8acd'
-          test "$(git rev-parse HEAD~3)" = '88a78b66a3efa9da54c398e4c4cb9f2761c3e87a'
-          test "$(git rev-parse HEAD~4)" = 'cd67f5d86a864e80b4cb4d715a8fdb0fa1ae17b7'
-          test "$(git rev-parse HEAD~1^{tree})" = 'ab8d14abe567c1dc8534ffa862f48b377e0e5aa9'
-          test "$(git rev-parse HEAD~2^{tree})" = 'c58cb4d64839e2ab4333eb94a2d8029d9e30e752'
-          test "$(git rev-parse HEAD~3^{tree})" = 'cd19d4001824182df0be89bb45f6caf375c95d0b'
-          test "$(git rev-parse HEAD~4^{tree})" = 'c20f43ab007131df0d4ec1b84372fbfc71d2e477'
+          test "$(git rev-parse HEAD~1)" = '158675e48f16125aa539538980af9cd70416500c'
+          test "$(git rev-parse HEAD~2)" = '519ea46db8633c2243b869dfe2b1471e584d72b1'
+          test "$(git rev-parse HEAD~3)" = '3ef8f10d70b20c41f0d28d148d9b182a088d8acd'
+          test "$(git rev-parse HEAD~4)" = '88a78b66a3efa9da54c398e4c4cb9f2761c3e87a'
+          test "$(git rev-parse HEAD~5)" = 'cd67f5d86a864e80b4cb4d715a8fdb0fa1ae17b7'
+          test "$(git rev-parse HEAD~1^{tree})" = '26279d8e0a4ccd7349ec2542a1f2fdc6f08957c8'
+          test "$(git rev-parse HEAD~2^{tree})" = 'ab8d14abe567c1dc8534ffa862f48b377e0e5aa9'
+          test "$(git rev-parse HEAD~3^{tree})" = 'c58cb4d64839e2ab4333eb94a2d8029d9e30e752'
+          test "$(git rev-parse HEAD~4^{tree})" = 'cd19d4001824182df0be89bb45f6caf375c95d0b'
+          test "$(git rev-parse HEAD~5^{tree})" = 'c20f43ab007131df0d4ec1b84372fbfc71d2e477'
           expected="$(printf '%s\n' '.github/workflows/internal-evidence-868-draft-retention.yml' 'scripts/verify/retain-internal-evidence-868.py' 'scripts/verify/retention-intents/original597-evidence-868.json' | LC_ALL=C sort)"
-          actual="$(git diff --name-only HEAD~4 HEAD | LC_ALL=C sort)"
+          actual="$(git diff --name-only HEAD~5 HEAD | LC_ALL=C sort)"
           test "$actual" = "$expected"
           correction="$(printf '%s\n' '.github/workflows/internal-evidence-868-draft-retention.yml' 'scripts/verify/retain-internal-evidence-868.py' | LC_ALL=C sort)"
           test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$correction"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
-          printf '%s  %s\n' '41aa868351cdc374e583d5cc13b5f9c5d141265da3fba9c5be62430c16e6d264' scripts/verify/retain-internal-evidence-868.py '42dee068447480afc8100932a764e9bd43e8ce98dca10bf28ab2c29a002dd43e' scripts/verify/retention-intents/original597-evidence-868.json | sha256sum --strict --check
+          printf '%s  %s\n' '795f7cfd1b20bb4b231507e87e0b32e7516fb0327d47eef883fb74ee768c0826' scripts/verify/retain-internal-evidence-868.py '42dee068447480afc8100932a764e9bd43e8ce98dca10bf28ab2c29a002dd43e' scripts/verify/retention-intents/original597-evidence-868.json | sha256sum --strict --check
           test "$(df --output=avail -B1 "$RUNNER_TEMP" | tail -1)" -ge 6442450944
       - name: Bounded exact #868 draft-only archival and read-back (no source execution)
         id: retain
@@ -80,7 +82,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 5
+          fetch-depth: 6
       - name: Authenticate reviewed exact verifier and independently read back draft
         shell: bash
         env:
@@ -92,15 +94,17 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD~1)" = '519ea46db8633c2243b869dfe2b1471e584d72b1'
-          test "$(git rev-parse HEAD~2)" = '3ef8f10d70b20c41f0d28d148d9b182a088d8acd'
-          test "$(git rev-parse HEAD~3)" = '88a78b66a3efa9da54c398e4c4cb9f2761c3e87a'
-          test "$(git rev-parse HEAD~4)" = 'cd67f5d86a864e80b4cb4d715a8fdb0fa1ae17b7'
-          test "$(git rev-parse HEAD~1^{tree})" = 'ab8d14abe567c1dc8534ffa862f48b377e0e5aa9'
-          test "$(git rev-parse HEAD~2^{tree})" = 'c58cb4d64839e2ab4333eb94a2d8029d9e30e752'
-          test "$(git rev-parse HEAD~3^{tree})" = 'cd19d4001824182df0be89bb45f6caf375c95d0b'
-          test "$(git rev-parse HEAD~4^{tree})" = 'c20f43ab007131df0d4ec1b84372fbfc71d2e477'
-          printf '%s  %s\n' '41aa868351cdc374e583d5cc13b5f9c5d141265da3fba9c5be62430c16e6d264' scripts/verify/retain-internal-evidence-868.py '42dee068447480afc8100932a764e9bd43e8ce98dca10bf28ab2c29a002dd43e' scripts/verify/retention-intents/original597-evidence-868.json | sha256sum --strict --check
+          test "$(git rev-parse HEAD~1)" = '158675e48f16125aa539538980af9cd70416500c'
+          test "$(git rev-parse HEAD~2)" = '519ea46db8633c2243b869dfe2b1471e584d72b1'
+          test "$(git rev-parse HEAD~3)" = '3ef8f10d70b20c41f0d28d148d9b182a088d8acd'
+          test "$(git rev-parse HEAD~4)" = '88a78b66a3efa9da54c398e4c4cb9f2761c3e87a'
+          test "$(git rev-parse HEAD~5)" = 'cd67f5d86a864e80b4cb4d715a8fdb0fa1ae17b7'
+          test "$(git rev-parse HEAD~1^{tree})" = '26279d8e0a4ccd7349ec2542a1f2fdc6f08957c8'
+          test "$(git rev-parse HEAD~2^{tree})" = 'ab8d14abe567c1dc8534ffa862f48b377e0e5aa9'
+          test "$(git rev-parse HEAD~3^{tree})" = 'c58cb4d64839e2ab4333eb94a2d8029d9e30e752'
+          test "$(git rev-parse HEAD~4^{tree})" = 'cd19d4001824182df0be89bb45f6caf375c95d0b'
+          test "$(git rev-parse HEAD~5^{tree})" = 'c20f43ab007131df0d4ec1b84372fbfc71d2e477'
+          printf '%s  %s\n' '795f7cfd1b20bb4b231507e87e0b32e7516fb0327d47eef883fb74ee768c0826' scripts/verify/retain-internal-evidence-868.py '42dee068447480afc8100932a764e9bd43e8ce98dca10bf28ab2c29a002dd43e' scripts/verify/retention-intents/original597-evidence-868.json | sha256sum --strict --check
           python3 scripts/verify/retain-internal-evidence-868.py verify \
             --intent scripts/verify/retention-intents/original597-evidence-868.json \
             --work "$RUNNER_TEMP/internal-evidence-868-independent-readback" \
