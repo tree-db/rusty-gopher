@@ -22,13 +22,17 @@ func typedIRComplexKind(t types.Type) types.BasicKind {
     return types.Invalid
 }
 
-func typedIRContainsComplex(t types.Type,active map[types.Type]bool)bool{
+// Containment is reachability, not a recursive layout calculation. Keep
+// each type visited for this one search, including shared DAG subgraphs.
+// Start a fresh visited set for each independent root; a false result
+// reached through a cycle is not a globally reusable memo.
+func typedIRContainsComplex(t types.Type,visited map[types.Type]bool)bool{
     if t==nil{return false}
     t=types.Unalias(t)
-    if active[t]{return false}
-    active[t]=true;defer delete(active,t)
+    if visited[t]{return false}
+    visited[t]=true
     if typedIRComplexKind(t)!=types.Invalid{return true}
-    has:=func(x types.Type)bool{return typedIRContainsComplex(x,active)}
+    has:=func(x types.Type)bool{return typedIRContainsComplex(x,visited)}
     switch x:=t.Underlying().(type){
     case *types.Pointer:return has(x.Elem())
     case *types.Array:return has(x.Elem())

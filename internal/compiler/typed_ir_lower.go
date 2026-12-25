@@ -1526,11 +1526,20 @@ func(l *irASTLower) builtin(n *ast.CallExpr,b *types.Builtin,want int,op IROp)[]
             tv,known:=l.p.Info.Types[ast.Unparen(arg)]
             if !known||tv.Type==nil{l.bad(arg,"complex component lacks actual checked operand")}
             checked:=l.actual(tv.Type,arg)
-            if checked==nil||!types.AssignableTo(checked,target){l.bad(arg,"complex component differs from checked width")}
-            if irIsUntyped(checked)&&tv.Value!=nil{
+            if checked==nil{l.bad(arg,"complex component lacks actual checked type")}
+            if irIsUntyped(checked){
+                if tv.Value==nil||!types.AssignableTo(checked,target){l.bad(arg,"complex constant differs from checked component width")}
                 args=append(args,l.constValue(arg,target,tv.Value))
             }else{
-                args=append(args,l.coerce(arg,l.single(arg),target))
+                actual,ok:=types.Unalias(checked).Underlying().(*types.Basic)
+                want,known:=target.(*types.Basic)
+                if !ok||!known||actual.Kind()!=want.Kind()||actual.Info()&types.IsFloat==0{l.bad(arg,"complex component differs from checked width")}
+                // The actual checker admits a defined float type here.
+                // This is a builtin operand, not an assignment to the
+                // predeclared float type: keep its checked nominal type.
+                v:=l.single(arg)
+                if !types.Identical(l.valueTypes[v],checked){l.bad(arg,"complex sampled component differs from checked type")}
+                args=append(args,v)
             }
         }
         return l.emit(n,IRInstr{Op:IRCall,Symbol:l.symbol(b,n.Fun),Inputs:args,Type:l.typeID(result,n)},result)

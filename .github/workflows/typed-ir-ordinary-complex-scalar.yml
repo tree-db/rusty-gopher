@@ -122,12 +122,31 @@ jobs:
     name: Optional / retained cplx2 whole original required success
     if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/typed-ir-twentieth-complex-init-wrap-proof' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 8
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
           fetch-depth: 2
+      - uses: ./.github/actions/toolchain
       - name: Enforce actual retained cplx2 debug and release success without replay
         shell: bash
         env:
@@ -141,14 +160,17 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test -z "$(git status --porcelain --untracked-files=all)"
-          test "$(git diff --name-only HEAD^1 HEAD -- '.github/workflows/typed-ir-ordinary-complex-scalar.yml' 'internal/compiler/runtime/go_complex_scalar.rs' 'internal/compiler/typed_ir_complex_scalar.go' 'internal/compiler/typed_ir_lower.go' 'internal/compiler/typed_ir_rust.go' 'scripts/verify/test-measured-ordinary-cplx2-required-pass.py' 'testdata/typed_ir/retained-1045-ordinary-originals/')" = "$(printf '%s\n' \
+          test "$(git diff --name-only HEAD^1 HEAD -- '.github/workflows/typed-ir-ordinary-complex-scalar.yml' 'internal/compiler/runtime/go_complex_scalar.rs' 'internal/compiler/typed_ir_complex_scalar.go' 'internal/compiler/typed_ir_complex_scalar_review_test.go' 'internal/compiler/typed_ir_lower.go' 'internal/compiler/typed_ir_rust.go' 'scripts/verify/test-measured-ordinary-cplx2-required-pass.py' 'testdata/typed_ir/retained-1045-ordinary-originals/')" = "$(printf '%s\n' \
             '.github/workflows/typed-ir-ordinary-complex-scalar.yml' \
             'internal/compiler/runtime/go_complex_scalar.rs' \
             'internal/compiler/typed_ir_complex_scalar.go' \
+            'internal/compiler/typed_ir_complex_scalar_review_test.go' \
             'internal/compiler/typed_ir_lower.go' \
             'internal/compiler/typed_ir_rust.go' \
             'scripts/verify/test-measured-ordinary-cplx2-required-pass.py' \
             'testdata/typed_ir/retained-1045-ordinary-originals/complex-manifest.json' \
             'testdata/typed_ir/retained-1045-ordinary-originals/retained-cplx2-1051-actual.json')"
           test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 1f99661a6ad89887ca4ac2c3a403a0b553a05f37
+          test "$(git rev-parse HEAD:internal/compiler)" = 8c59b4699b8aa4b3e36780b245941aeb9c5b67d9
           python3 -IB scripts/verify/test-measured-ordinary-cplx2-required-pass.py
+          go test -mod=readonly -p=2 ./internal/compiler -run '^TestTypedIRComplex(ContainmentVisitsSharedTypesOnce|NamedFloatComponentsRetainCheckedType)$' -count=1
