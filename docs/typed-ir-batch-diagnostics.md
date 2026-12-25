@@ -110,11 +110,13 @@ qualify it against the original Go behavior.
 
 ### Concrete instance and batch ownership details
 
-An actual statically resolved local deferred function can be a known
-compile-body dependency (`direct_defer`). Its evaluated argument calls
-remain ordinary independent edges. Indirect or other unproved deferred
-calls are unresolved, and a deferred reference still does not authorize
-a manual adapter.
+An actual statically resolved local deferred function or checked direct
+Go invocation can be a known compile-body dependency (`direct_defer`
+or `direct_go`). Their evaluated argument calls remain ordinary independent
+edges. An indirect or otherwise unproved invocation is not assigned a known
+target, and neither deferred nor concurrent use authorizes a manual adapter.
+These are compile-time body dependencies, not execution or thread-safety
+receipts.
 
 One original method or generic declaration can have multiple observed
 concrete instances. When the current checked graph proves their source,

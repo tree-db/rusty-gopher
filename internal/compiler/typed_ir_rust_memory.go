@@ -891,6 +891,8 @@ func (e irRustEmitter) memoryInstruction(i IRInstr) (string, bool, error) {
 		return e.memoryChannelTransfer(i)
 	case IRSelectReady, IRSelectChoose, IRSelectDeadlock:
 		return e.memorySelect(i)
+	case IRGo:
+		return e.memoryGoThread(i)
 	case IRDeclare:
 		if i.Symbol != 0 && int(i.Symbol) < len(e.p.Symbols) && e.p.Symbols[i.Symbol].Global {
 			return "", false, nil
