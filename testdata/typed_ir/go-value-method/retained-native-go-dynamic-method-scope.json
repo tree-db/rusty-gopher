@@ -1,0 +1,31 @@
+{
+  "case": "go-dynamic-method-scope",
+  "prior_artifact": 17849964656,
+  "prior_artifact_sha256": "55da0e127f10c050ead7883b1982a3b4facfdba05a0328e7155c44a26db24e32",
+  "prior_status": "structured-refusal",
+  "rows": {
+    "native.status": {
+      "base64": "MAo=",
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "native.stderr": {
+      "base64": "NQo=",
+      "bytes": 2,
+      "sha256": "f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06"
+    },
+    "native.stdout": {
+      "base64": "",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "source/go.mod": {
+      "bytes": 76,
+      "sha256": "182867c8404544eb809cb19c96607ac7a440b50b74b8e039152d0eb5fc3e0fda"
+    },
+    "source/main.go": {
+      "bytes": 196,
+      "sha256": "69c673ec9ef4e36f3367457aa1acc83f2ff8ca0ab0e8f5318015b334a3dfc210"
+    }
+  }
+}

@@ -13,6 +13,7 @@ import (
 func(l *irASTLower) goStmt(x *ast.GoStmt){
     if l.binding==nil||x.Call==nil{l.bad(x,"go invocation requires a direct checked generated function")}
     ref,ok:=l.binding.Graph.Resolve(l.fn.Instance,x.Call.Fun)
+    if ok&&ref.Kind==typedIRBoundMethod{l.goMethodStmt(x,ref);return}
     if !ok||ref.Kind!=typedIRDirectFunction||ref.Origin==nil||ref.Instance==0||
         ref.Signature==nil||ref.Signature.Variadic()||ref.Signature.Recv()!=nil||
         ref.Closure!=0||ref.DynamicInterface||x.Call.Ellipsis.IsValid(){
@@ -87,12 +88,12 @@ func typedIRGoArgumentsSend(p *IRProgram,owner *IRFunction,i IRInstr)bool{
 // source globals, opaque native bodies, captured callbacks or unproved
 // effects; the existing Rc storage implementation is not thread safe.
 // A whitelist fails closed when future IR operations are introduced.
-func typedIRGoWorkerGraph(p *IRProgram,root *IRFunction)error{
+func typedIRGoWorkerGraph(p *IRProgram,root *IRFunction,valueReceiver bool,bindings *typedIRInstanceBindings)error{
     seen:=map[IRSymbolID]bool{}
-    var visit func(*IRFunction)error
-    visit=func(fn *IRFunction)error{
+    var visit func(*IRFunction,bool)error
+    visit=func(fn *IRFunction,allowReceiver bool)error{
         if fn==nil||fn.Symbol==0||p.Function(fn.Symbol)!=fn||fn.Decl==nil||fn.Body==nil||fn.InitOwner||
-            fn.Receiver!=0||fn.Closure!=0||len(fn.Captures)!=0||len(fn.CapturedCells)!=0||
+            (fn.Receiver!=0)!=allowReceiver||fn.Closure!=0||len(fn.Captures)!=0||len(fn.CapturedCells)!=0||
             fn.ManualAdapter!=0||fn.localResource!=nil||fn.RangeDeferOwner!=0||len(fn.Blocks)<2||
             fn.Entry==0||int(fn.Entry)>=len(fn.Blocks)||len(fn.Places)==0{
             return fmt.Errorf("go worker requires a direct generated body without captures or opaque/deferred ownership")
@@ -137,11 +138,15 @@ func typedIRGoWorkerGraph(p *IRProgram,root *IRFunction)error{
                     if s.External||target==nil||target.Instance!=i.Instance{
                         return fmt.Errorf("go worker has an opaque or unproved direct invocation")
                     }
-                    if err:=visit(target);err!=nil{return err}
+                    if err:=visit(target,false);err!=nil{return err}
                 case IRGo:
                     if err:=verifyTypedIRGoInstruction(p,fn,i);err!=nil{return err}
                     if !typedIRGoArgumentsSend(p,fn,i){return fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
-                    if err:=visit(p.Function(i.Symbol));err!=nil{return err}
+                    if err:=visit(p.Function(i.Symbol),false);err!=nil{return err}
+                case IRGoMethod:
+                    if err:=verifyTypedIRGoMethodBinding(bindings,fn,i);err!=nil{return err}
+                    if !typedIRGoArgumentsSend(p,fn,i){return fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
+                    if err:=visit(p.Function(i.Symbol),true);err!=nil{return err}
                 default:
                     return fmt.Errorf("go worker requires an unproved operation/effect %d",i.Op)
                 }
@@ -149,7 +154,7 @@ func typedIRGoWorkerGraph(p *IRProgram,root *IRFunction)error{
         }
         return nil
     }
-    return visit(root)
+    return visit(root,valueReceiver)
 }
 
 func(e irRustEmitter) memoryGoThread(i IRInstr)(string,bool,error){
@@ -158,7 +163,14 @@ func(e irRustEmitter) memoryGoThread(i IRInstr)(string,bool,error){
         len(p.TestRoots)!=0||p.TestingPackage!=nil||p.TestingType!=nil{
         return "",true,fmt.Errorf("go invocation requires the ordinary generated command ownership profile")
     }
-    if err:=verifyTypedIRGoInstruction(p,e.fn,i);err!=nil{return "",true,err}
+    valueReceiver:=i.Op==IRGoMethod
+    var bindings *typedIRInstanceBindings
+    if e.interfaces!=nil&&e.interfaces.stock!=nil&&e.interfaces.stock.program==p{
+        bindings=e.interfaces.stock.bindings
+    }
+    if valueReceiver{
+        if err:=verifyTypedIRGoMethodBinding(bindings,e.fn,i);err!=nil{return "",true,err}
+    }else if err:=verifyTypedIRGoInstruction(p,e.fn,i);err!=nil{return "",true,err}
     target:=p.Function(i.Symbol)
     if !typedIRGoArgumentsSend(p,e.fn,i){return "",true,fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
     for _,v:=range i.Inputs{
@@ -166,7 +178,7 @@ func(e irRustEmitter) memoryGoThread(i IRInstr)(string,bool,error){
         if !ok{return "",true,fmt.Errorf("go invocation missing actual argument representation")}
         if _,err:=e.rustType(id);err!=nil{return "",true,err}
     }
-    if err:=typedIRGoWorkerGraph(p,target);err!=nil{return "",true,err}
+    if err:=typedIRGoWorkerGraph(p,target,valueReceiver,bindings);err!=nil{return "",true,err}
     // Clones happen in the calling thread before launch. No Place or
     // caller temporary is implicitly captured. Dropping JoinHandle
     // detaches it, and source main return still terminates the process.
