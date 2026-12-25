@@ -1,0 +1,280 @@
+name: Original V1 exact measured runtime emission attempt
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-v1-manifest-runtime-emission.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/**'
+      - 'testdata/typed_ir/treedb_manifest_v1_capsule_policy/**'
+      - 'testdata/typed_ir/treedb_page_manifest_native/**'
+      - 'go.mod'
+      - 'cli.go'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: treedb-v1-manifest-runtime-emission-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  actual-v1-runtime-emission:
+    name: Optional / actual original V1 exact runtime request binding, no native replay
+    if: ${{ github.head_ref == 'generic/v1-manifest-exact-runtime-emission' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOFLAGS: ''
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GONOPROXY: 'none'
+      GOSUMDB: 'off'
+      GOVCS: '*:off'
+      GOPRIVATE: ''
+      GONOSUMDB: 'none'
+      GOINSECURE: ''
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact current shared compiler and V1 runtime candidate
+        shell: bash
+        env:
+          EXPECTED_BASE: cbdbe886a64a446f5651ec4d6245b302d1d19a37
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          printf 'actual_base=%s\nevent_base=%s\nactual_head=%s\ncheckout=%s\ncheckout_tree=%s\n' "$EXPECTED_BASE" "$EVENT_BASE" "$EVENT_HEAD" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})"
+          test "$(git rev-parse HEAD:internal/compiler)" = 'e5ca79e5fc91f0ef3d906d2419e17d49dd69aee2'
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = '2710f4651c661db80beb420d2fae71d11c7cf2fe'
+          test "$(git rev-parse HEAD:cli.go)" = '11a28ea72f57d1e03a247db323822e2a460efb6b'
+          test "$(git rev-parse HEAD:go.mod)" = '3223af785ef8fd36f09ed8c6fe066122929e8197'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          printf '%s  %s\n' \
+            'fbfdc907bbc251ab06279dd40016a2a94baf7d1e942018bdd31aebec93ca70e1' internal/compiler/typed_ir.go \
+            'ee6bdbf51b9a59ca66a311c0846c9332da5ea3b7c3d2f8e8f4ded985bb811542' internal/compiler/typed_ir_loader.go \
+            '3aa500e72829079bc687f35fc1abe07f13768d65ff54c6f4eefa61e375617d29' internal/compiler/main.go \
+            '8f3f4efdc8856b9133cf063b9a23c5fe98d93a6a06eac131b2061542c87c8a3f' internal/compiler/typed_ir_instances.go \
+            '41289421a6707d945afa45bf0032be594283e79c2ea83c097cbb54525f99eaf2' internal/compiler/typed_ir_reachable_functions.go \
+            'd7b19892a987c47415a929e5b50b4616a881e44e33dea439290a0a051cbdf31f' internal/compiler/typed_ir_manual_local_resource_graph.go \
+            'd0ed30adb8459d00673bc24b59531ef653a6818c4fe16c26aec1ab88908cb5f8' internal/compiler/typed_ir_manual_local_resource_body.go \
+            'b604e3f426845bda61f1cfc83e6372bce082e5fb5345015a6f7dd08e83c1bff8' internal/compiler/typed_ir_lower.go \
+            '9d11308f4713e1a4f1c27ff2771b02fac0a36f59d5e456a8a65d8fbe86bb1ce3' internal/compiler/typed_ir_verify.go \
+            '9171138c949b82f22dd4193921a18c5cdf892549d5f68ba52f0bb2ec96861ff0' internal/compiler/typed_ir_rust.go \
+            '7dd0f2d9d57bc2047de2a1d78a44cd47b0985e6e47a156b3cbef5ffa3656ab74' internal/compiler/typed_ir_rust_memory.go \
+            '1f124b6cf75297dc46502de9811e51893514dfe117cb9b092e7be92d973bf0d3' internal/compiler/typed_ir_manual_local_resource_source.go \
+            'cabd8cbe04e10eb106f53698c6cf2a444fdad660cf501063b63eeea3fe42baa7' internal/compiler/typed_ir_manual_local_resource_source_test.go \
+            '8a70943a3ee63ad1937db35dd1c16155209a97ea5c47ac4c1146e7ea7bd5bd01' internal/compiler/typed_ir_manual_local_readonly_source.go \
+            '25621eceef14f8db3e753dba07c697ea35f073eafd6953f0d9d257ac9dc4ee69' internal/compiler/typed_ir_manual_local_readonly_source_test.go \
+            '062a0bbcbcdc256cda33cbf5e5a33f7d82476a255245ed6042e1725a70459f99' internal/compiler/typed_ir_manual_local_resource_site.go \
+            '43aefe01c10688affc31a65f8c8f79ec9339087fcb6c94a1b47f8780d73a5639' internal/compiler/typed_ir_manual_local_resource_lifetime_test.go \
+            '249c0a7e571c330e3e12f1592ee59bd5148fe8adbc7b4542d966c393a85de465' internal/compiler/typed_ir_manual_local_resource_use.go \
+            'b7fbf230ea3140fd271c708b1709374cb7d784ec56923fd630cc1424211396b5' internal/compiler/typed_ir_manual_local_resource_original_use.go \
+            'eda3cf375d77f25930774a4d3e7fe23b5f237068bff93cfdbd478374da700ce2' internal/compiler/typed_ir_manual_dual_resource_use.go \
+            '0ca62aaedf6b22979515931a4d28010d6d56a97003140d17113673a769a15bd7' internal/compiler/typed_ir_manual_ordinary_guarded_root.go \
+            'ffeb8019c370b75a95204985e76a86458a285eb2ee760e377170ae85fb446527' internal/compiler/typed_ir_manual_ordinary_borrowed_view.go \
+            'fbdfa49baf6cd3c786c48cf9194a5398068a9f8ed0115ce2bcf72d36470bd58a' internal/compiler/typed_ir_manual_ordinary_resource_use.go \
+            '48d3a389c0ea3ea983c17b3df5b6b584accb5c211535a345cfbe4d9f5f09e637' internal/compiler/typed_ir_manual_ordinary_resource_use_receipt.go \
+            '2139a8db4d66496b4664cd815f6ca01ffbd1f4423b0b8a6537f8be1e74946f02' internal/compiler/typed_ir_manual_ordinary_resource_structural_test.go \
+            '65f98cd0921f3cbad7cc675295d913db08a1dc9c5aaf8d837b0de5b061b43894' internal/compiler/typed_ir_manual_ordinary_owned_types.go \
+            '9900b3a4f8b64a7efe7e004c4fb365b54b094fee8e386a49f4e7d1e3ae6f69e7' internal/compiler/typed_ir_manual_ordinary_owned_types_test.go \
+            '13ab2a671bebe3dc09ee9c55506ade1b12a49d2bfdc78a36e02655808a3bbbeb' internal/compiler/typed_ir_manual_resource_forwarding.go \
+            '47b0e19f3a8ca0276c5713be08cb271084aed383da28060a404a210c55a07ebc' internal/compiler/runtime/go_native_local_resource.rs \
+            'f7b22ba1119296fa431b136c628b93dca1662a9cda1411b2e8b6abdd2654b3b6' internal/compiler/runtime/go_native_local_inventory.rs \
+            '378137f4b0780812167dc20ccd6f0db79b604065f3b61bf88e9299bfb1f9825d' internal/compiler/runtime/go_native_readonly_snapshot.rs \
+            '7114666e346ba6ac356935b41ed1d8cba83d6f3c14a1bbfed97a02b863fd43da' internal/compiler/typed_ir_standard_string_reader.go \
+            'ce046d51ae457eed8ccd54d9d2b0f659147288ca4b3e9e2aacb0074604eec8ac' internal/compiler/typed_ir_immutable_text_error_global.go \
+            'b7084e4f186bf5f64a2f59e8d1f1aafd010fb70bb44525c92630f0329434f240' internal/compiler/typed_ir_manual_ordinary_resource_input.go \
+            '51a0dc7b170ea995ecbbffdf3699e37fa83dcbe43d2b7807a6384a46f76c9b28' internal/compiler/typed_ir_manual_ordinary_resource_plan.go \
+            'bd2a2f917cc96bc666237759119353439c5d20b659d70e32b0489c83e8aba0a1' internal/compiler/typed_ir_manual_ordinary_resource_rust.go \
+            '05d7811170c332f8ed209525f3f63a76707002973e17db81e930d70aa65d750b' internal/compiler/typed_ir_manual_ordinary_resource_host.go \
+            '61ffd8630e07778d98451ff454514e2cd0612bb207e9ee6088eebdaebd5ea8d8' internal/compiler/typed_ir_manual_ordinary_resource_physical.go \
+            '1c990b83bcc43490182d0749b29755df1b4080ffa1a2850e41cce4cb6e5f094e' internal/compiler/typed_ir_manual_ordinary_iter_startup.go \
+            '9952e76ce2ccfd609059654c52b92686bd05c8130486e45f71069fd3d005f67a' internal/compiler/typed_ir_dependency_capsule_source.go \
+            'd219730a11fcf5e7ac3ee88e4e50db9e7412fb46da9a8b8e57616ccd0ee65571' internal/compiler/typed_ir_dependency_capsule_local_source.go \
+            'aaf2270ccabf1627b5e19d7e85eb0bed38e242cfb604b0bd65ac5d69cea56c9f' internal/compiler/typed_ir_manual_resource_input.go \
+            '276b51b4527beac5e099f508fdf377cba10e600a608f125e024d7bd2cd24c8c3' internal/compiler/typed_ir_manual_resource_plan.go \
+            'f99dd94916dd767a1213825768b2ac93e4eb019576a9c74426fbb31850af90c5' internal/compiler/typed_ir_interface_plan.go \
+            'e4f8e053f48623df04ee064ad01c4f4e8b88e9dae14e114e03c7032475ae4aca' internal/compiler/typed_ir_interface_inventory.go \
+            '01e46893f76cb21fd7a0bfd8fb2053e988436511e78899e64a83df7b551d88ca' internal/compiler/typed_ir_standard_interface.go \
+            'bc9e4b624f4f553f324ec19d26c12003b9e90b3e4291921c5402036c64c4fd88' internal/compiler/typed_ir_selected_capsule_value_operations.go \
+            'b0b5d2fb3432df8c0acd8f2371abbd6ac49cf07f814ce87d9a367ccec47715c6' internal/compiler/typed_ir_bounded_spread_append_rust.go \
+            'b5e6c2f3ebf69dd1f483bdc0541ca5131ec2aea5c5d45fd843dc3dbb962be7df' internal/compiler/typed_ir_bounded_spread_append.go \
+            '9c7d1e1de341cbce5cec40c2db2a1cdff223acb73a270c30d48f5fd5541e86bc' internal/compiler/typed_ir_manual_capsule_local_owned_types.go \
+            '8b6f6b9825a3d91acf6006c1a233b67ffbb9c1bad9dab9abb0b16d40ab6d5598' internal/compiler/typed_ir_manual_capsule_local_owned_types_test.go \
+            '60990b26b9374a3cf031a4fac58a6138200f76b350ea435a654f1a27e4b6e9b3' internal/compiler/typed_ir_manual_resource_use.go \
+            'fc626b64386480b3f5da2ca626f71a2a27376608fc084ee31c4fc5bdcc281147' internal/compiler/typed_ir_manual_resource_view_copy_out.go \
+            '2294675e80cca26c51e3a48e5b45d85849bbbcd6037023fa16438e295e411817' internal/compiler/typed_ir_manual_resource_views.go \
+            '044d50109a4565f39e9e811285c855aa5fa8af12ce599bcf1ed3e1c41df0d7a2' internal/compiler/typed_ir_bounded_spread_append_sites.go \
+            '7e382a1892a3f2c7a4873c5e729ce2527e48e65aac376df18bcf5806c1e9efcb' internal/compiler/typed_ir_stock_byte_lexical.go \
+            'b9bfc14af7e81c632308ec50125cbd5da5f8074c4afbfc9f0a3746dd86a72448' internal/compiler/runtime/go_native_byte_lexical.rs \
+            '6701c537d8ebbf16b474aec135d3962c2e72f4daae8bcd1db7b1572b5cf87e34' internal/compiler/typed_ir_selected_parse_uint.go \
+            '19b13b4c5e3a14b1f1109b0d0962b164ff081c9bd1cb0cdadecae64234ede4dd' internal/compiler/typed_ir_guarded_resource_error_wrap.go \
+            '68da58eb62b0846d4161ff96e5100282e205fe8b1d0269049c6639af9c0921be' internal/compiler/typed_ir_guarded_resource_error_wrap_receipt.go \
+            '00ddc379b2eafa7d8d64dbb3d2b2a65ec2ebcb06b05f6a9fc6c451355db3445b' internal/compiler/typed_ir_selected_lexical_final.go \
+            '5ad836585820cfbdf09e07e14873b36f7768d4af9ad6acc67a2e258239a7faf4' internal/compiler/typed_ir_dependency_capsules.go \
+            'bcfdede4037a1d5c69eba3d32c1acb2712476b72e07671d20a4291ac532f1a8f' internal/compiler/typed_ir_dependency_capsule_final.go \
+            '729cf8ae9013a152fed370c48894b1bdd6acd02d36f5321e881c3716fda34c4b' internal/compiler/typed_ir_import_only_zero_crossing.go \
+            'b91f8cda6d3828eb1454861dcfcf08e1607208aa4fd1adfff4a31f3a85284d43' internal/compiler/typed_ir_import_only_utf8_inactive_test.go \
+            '7ce459a30847d7796fac20a818f252a344f05f0fbfb31120da620175c59f014f' internal/compiler/typed_ir_manual_capsule_resource_asset_names_test.go \
+            '2ded8276c1f486bd590bbd5b77b00068e39343d906af8e7ebfaf286e1b1f328e' internal/compiler/typed_ir_dependency_capsule_v5_preflight_source.go \
+            'a1d8ef79a70410ec3135487140698c900e0f52d70a8ef90939446a21e4dd4406' internal/compiler/typed_ir_dependency_capsule_emission.go \
+            '794e4ad5c4bdce8cc9ea92c03a00a4ebf44a88cfb51153ab8bd8097faafd1718' testdata/typed_ir/treedb_page_manifest_native/cmd/page_manifest_probe/manual-vlog-construct.rs \
+            '902b5a2859b4be6b9585e88789188c9fe1c5dff9a757541d3e57e4824b3b0b35' testdata/typed_ir/treedb_page_manifest_native/cmd/page_manifest_probe/manual-vlog-scan.rs \
+            '9311dfdcef1a80f4b202d3c9a215635e3f6a3bf8c2967100720169073b22e2a2' testdata/typed_ir/treedb_page_manifest_native/cmd/page_manifest_probe/manual-vlog-contains.rs \
+            'b7ab274535ef4f844ae6b254d08dc819c50b16c0ac723c6999ee1b66b18016e4' testdata/typed_ir/treedb_page_manifest_native/cmd/page_manifest_probe/manual-vlog-retire.rs \
+            'cfbbb417215b29ac7411e273970c168b3a3dc0acdd4c90c44939b5dcf0ecebc4' testdata/typed_ir/treedb_manifest_v1_capsule_policy/part-01.json.chunk \
+            'c8dacfd107c3329d5cd558bf04982193176b69f6ee1f5cdb6f96926988cf52aa' testdata/typed_ir/treedb_manifest_v1_capsule_policy/part-02.json.chunk \
+            'f99c1ae30e7129a7b8a6a20908c1f197bd17797506809f558f874f647a31e2e1' testdata/typed_ir/treedb_manifest_v1_capsule_policy/part-03.json.chunk \
+            '2e56d6c6aa144376329ae0a1d270c763da88876061f55df80ad442cdde07b044' testdata/typed_ir/treedb_manifest_v1_capsule_policy/part-04.json.chunk \
+            'e699391b272cce8f72a0adb556668fe5e39029bf5f51f17c831eb2a43d3abcda' testdata/typed_ir/treedb_manifest_v1_capsule_policy/part-05.json.chunk \
+            '54e5f127700a96fd1d06ec27cfc2aa4a8a3ec1525f8e4fa8b53f0b83429f5444' testdata/typed_ir/treedb_manifest_v1_capsule_policy/part-06.json.chunk \
+            '3ec6009d9e167f0a18c5912ab72e7a2e0b459e67337447d2064bfe8ce5cb408c' testdata/typed_ir/treedb_manifest_v1_capsule_policy/part-07.json.chunk \
+            'f0b60d6f56999e01fecffa18e634cd280fc14838edc6a0e932f92566dc3030c0' testdata/typed_ir/treedb_manifest_v1_capsule_policy/part-08.json.chunk \
+            'df520d2341eccc94c8270df1059f0d193f8facd26ee16c3621f454435ac15c96' testdata/typed_ir/treedb_manifest_v1_capsule_policy/part-09.json.chunk \
+            'f98346bfc7d96ecad7542c0c5645408fb004a45b95c3ffd40f00a683f2dcb91b' testdata/typed_ir/treedb_manifest_v1_capsule_policy/part-10.json.chunk \
+            'f72161401590dc5b1a76863d23faacaeb279cc5d98f90a425b9ade35f7dd6178' testdata/typed_ir/treedb_manifest_v1_capsule_policy/part-11.json.chunk \
+            'e2513292773f3da0b50902a44448fd0eef9f863f21ac50a3b8dfed46212e0acc' testdata/typed_ir/treedb_manifest_v1_capsule_policy/part-12.json.chunk \
+            '216b47e886d54f0e84e6865fef7403567d458b2ebaa1e97d53a704cb1d631fc9' testdata/typed_ir/treedb_manifest_v1_capsule_policy/part-13.json.chunk \
+            '6356b9d6777cdc2ebe4723d7c73e56236c68725aec8fb21f3c53df432221037c' testdata/typed_ir/treedb_manifest_v1_capsule_policy/index.json \
+            '5167dfee6240fb5722d4bab87ca71869e4ac1b3a3de1322dad7f398ef79d1a80' scripts/verify/prepare-treedb-manifest-v1-capsule-policy.py \
+            '1e2c7ced28878839bb517fff8fa9edf4ae2af01d2b7c221a91a24498dd12fe67' internal/compiler/typed_ir_bounded_spread_append_neutral_ir_test.go \
+            'adf92864291bd091aeba33d85f7b25ed39c2d67c993ec95cf448344b6b8e6e53' scripts/verify/restore-treedb-manifest-v1-capsule-source-custody.py \
+            '51a9ec547de51329e60b4c9c61669660cf67e27f26d1c285f937f4093f6c8ddb' scripts/verify/restore-v1-preflight-compiler-toolchain.py \
+            'a01eca7a1f703a6b6d9cc53f7db686ae543d3b11d42939346c7181212d1f2f2b' scripts/verify/verify-treedb-v1-no-grant-census.py \
+            'f5b5e206add04cb2ac01a38c9e921cfc3e1e6b34a1d5627dfeafe0aee548d3de' scripts/verify/qualify-treedb-manifest-v1-no-grant-source.py \
+            'ba2db224cda66a0f952b3c14d181e4831d818128ca83f341de70de1e697efb47' scripts/verify/qualify-treedb-manifest-v1-runtime-emission.py \
+            '8f17ba9e5d5162b76c55812bcb2749de3a8b5adba99ed62b5b515623d1851753' internal/compiler/typed_ir_stock_byte_lexical_source_test.go \
+            'ed18ca3fab5704d9b64739c98069c5cd07b6a6c60fa9f1c01e7378f45bd98b69' internal/compiler/runtime/go_fmt_scalar.rs \
+            '2e1ee272dcb9fb3bcc2f05450286fc460bb8ee41184035edf5a9e579f0b4608a' internal/compiler/typed_ir_manual_ordinary_resource_asset_names_test.go \
+            'dd2be8b0df0a3c56dc7ea6e15be7734567caa7ab5b3ab49f689504698c7faa26' internal/compiler/typed_ir_dependency_capsule_lexical_scope_test.go \
+            '7e245b47484176f21a35d3a2cadba8acf6e2f9980518671321298009072aff64' internal/compiler/typed_ir_stock_filepath_extended_source.go \
+            'f2428a87cc861d56359d8d921d1de94a494d4c2e521b303f006e1f714b22b91a' internal/compiler/typed_ir_stock_filepath_extended_source_test.go \
+            'd90fb467f3a8cfb39b90fdbc23c253632ed19c59e76eaf6872b8a20d802db7cc' internal/compiler/typed_ir_manual_unsafe_regions.go \
+            'f7bc4865f623cc0579ecb5ebfe9b6d76951f8fb9e38f302a5ecdcb039e0b92b8' internal/compiler/typed_ir_manual_unsafe_opaque_terminals_test.go | sha256sum --strict --check
+      - name: Fetch only exact retained original Go preseed before current compilation
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/retained-treedb-page-native-input.zip"
+          test ! -e "$out"
+          curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 900 --max-filesize 89017249 --noproxy '*' \
+            --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
+            --output "$out.partial" 'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17777774358/zip'
+          test "$(wc -c < "$out.partial")" = '89017249'
+          printf '%s  %s\n' 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$out.partial" | sha256sum --strict --check
+          mv "$out.partial" "$out"; chmod 0444 "$out"
+      - name: Build actual current compiler and check bounded spread, private layout, lexical and exact opaque pointer source units
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP"
+          restored="$tmp/v1-preflight-compiler-toolchain"
+          python3 scripts/verify/restore-v1-preflight-compiler-toolchain.py \
+            --artifact "$tmp/retained-treedb-page-native-input.zip" --out "$restored"
+          export GOROOT="$restored/go"
+          go="$GOROOT/bin/go"
+          export PATH="$GOROOT/bin:/usr/bin:/bin"
+          export HOME="$tmp/v1-preflight-compiler-home" GOPATH="$tmp/v1-preflight-compiler-gopath" \
+            GOCACHE="$tmp/v1-preflight-compiler-gocache" GOMODCACHE="$tmp/v1-preflight-compiler-modcache"
+          mkdir "$HOME" "$GOPATH" "$GOCACHE" "$GOMODCACHE"
+          test "$("$go" version)" = 'go version go1.26.3 linux/amd64'
+          set +e
+          "$go" build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/v1-preflight-compiler" . \
+            > "$tmp/v1-preflight-compiler-build.stdout" 2> "$tmp/v1-preflight-compiler-build.stderr"
+          status=$?
+          set -e
+          printf '%s\n' "$status" > "$tmp/v1-preflight-compiler-build.status"
+          cat "$tmp/v1-preflight-compiler-build.stderr"
+          test "$status" = 0
+          set +e
+          "$go" test -p=2 -mod=readonly -count=1 ./internal/compiler \
+            -run '^TestTypedIR(NeutralBoundedSpreadAppend|ManualCapsuleOwnedPrivateLayout|ByteLexicalLinuxVolumeSourceShape|DependencyCapsuleLexicalExtendedPathSourceOnly|ByteLexicalExtendedPathCheckedMethods|ByteLexicalLinuxExtendedPathReferenceCases|ManualUnsafeExactOpaquePointerTerminals|ImportOnlyUTF8MustBeInactive|ManualCapsuleLocalResourceAssetNamespace)' \
+            > "$tmp/v1-preflight-structure.stdout" 2> "$tmp/v1-preflight-structure.stderr"
+          status=$?
+          set -e
+          printf '%s\n' "$status" > "$tmp/v1-preflight-structure.status"
+          cat "$tmp/v1-preflight-structure.stdout" "$tmp/v1-preflight-structure.stderr"
+          test "$status" = 0
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Fetch exact remaining historical original source and native evidence, no new upstream acquisition
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP"
+          fetch_exact() {
+            local id="$1" bytes="$2" sha="$3" out="$4"
+            test ! -e "$out"
+            curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 900 --max-filesize "$bytes" --noproxy '*' \
+              --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
+              --output "$out.partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$id/zip"
+            test "$(wc -c < "$out.partial")" = "$bytes"
+            printf '%s  %s\n' "$sha" "$out.partial" | sha256sum --strict --check
+            mv "$out.partial" "$out"; chmod 0444 "$out"
+          }
+          fetch_exact 17796978066 59461154 'e8b428cf32ee60122f8788e3a48c1d62cbab310b435e9750961a144f4c544134' "$tmp/retained-root-record-native-proof.zip"
+          fetch_exact 17811071781 43549542 'bcee5426c7f7378cdbd734d87335b836498ef26449525c759f7cf484771c3b30' "$tmp/retained-original597-v1-manifest-native-positive.zip"
+          fetch_exact 17789030735 145068479 'ade0ef622e2746470bc417706f65ed79051207891e533f4a724b21c0e32c0a02' "$tmp/retained-treedb-writer-source-success.zip"
+          fetch_exact 17787352416 329166554 'bfc92bcf04f90637639aca717d5bbc1121219644cffecc9dd60e767fb283ffdb' "$tmp/retained-treedb-original-writer-source-stop.zip"
+          fetch_exact 17799517907 6620256 '897b77dd3e7b69ee9b431f3c15a9416fc25b89eed89f20dc448f353f22a9bba4' "$tmp/retained-root-record-selected-candidates.zip"
+          fetch_exact 17842568622 26124057 '097cfb2244a6861dcf6bd6ab2079a42de23328ad5f071392f6156fbcda9e1bc8' "$tmp/retained-actual-v1-no-grant-census.zip"
+      - name: Restore exact original source and perform one current explicit runtime binding attempt
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP"
+          proof="$tmp/v1-manifest-runtime-emission-proof"
+          python3 scripts/verify/qualify-treedb-manifest-v1-runtime-emission.py \
+            --repository "$GITHUB_WORKSPACE" --compiler "$tmp/v1-preflight-compiler" --evidence "$proof" \
+            --compiler-toolchain-custody "$tmp/v1-preflight-compiler-toolchain/TOOLCHAIN-CUSTODY.json" \
+            --native-artifact "$tmp/retained-root-record-native-proof.zip" \
+            --manifest-artifact "$tmp/retained-original597-v1-manifest-native-positive.zip" \
+            --latest-artifact "$tmp/retained-treedb-writer-source-success.zip" \
+            --eight-artifact "$tmp/retained-treedb-original-writer-source-stop.zip" \
+            --preseed-artifact "$tmp/retained-treedb-page-native-input.zip" \
+            --candidate-artifact "$tmp/retained-root-record-selected-candidates.zip" \
+            --no-grant-artifact "$tmp/retained-actual-v1-no-grant-census.zip"
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+          test -f "$proof/generated/go2rust-dependency-capsules.json"
+          test -f "$proof/GENERATED-SNAPSHOT.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: original-v1-manifest-runtime-emission-proof
+          path: |
+            ${{ runner.temp }}/v1-preflight-compiler
+            ${{ runner.temp }}/v1-preflight-compiler-build.stdout
+            ${{ runner.temp }}/v1-preflight-compiler-build.stderr
+            ${{ runner.temp }}/v1-preflight-compiler-build.status
+            ${{ runner.temp }}/v1-preflight-structure.stdout
+            ${{ runner.temp }}/v1-preflight-structure.stderr
+            ${{ runner.temp }}/v1-preflight-structure.status
+            ${{ runner.temp }}/v1-preflight-compiler-toolchain/TOOLCHAIN-CUSTODY.json
+            ${{ runner.temp }}/v1-manifest-runtime-emission-proof/**
+          if-no-files-found: warn
+          retention-days: 14
+          include-hidden-files: true
