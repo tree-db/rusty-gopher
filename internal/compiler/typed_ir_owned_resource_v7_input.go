@@ -18,6 +18,7 @@ import (
 
 const typedIROwnedV7Schema="go2rust-manual-adapters/v7"
 const typedIROwnedV8Schema="go2rust-manual-adapters/v8"
+const typedIROwnedV9Schema="go2rust-manual-adapters/v9"
 
 type typedIROwnedV7ResourceSpec struct{
 	Package string `json:"package"`
@@ -81,6 +82,8 @@ type typedIROwnedV7Input struct{
 	byOrigin map[*types.Func]*typedIROwnedV7Operation
 	construct,retire *typedIROwnedV7Operation
 	rootBindings map[*types.Var]*typedIROwnedV7ErrorRoot
+	forwardSource *typedIROwnedForwarderSourcePlan
+	forwardIR *typedIROwnedForwardedIRProof
 }
 
 func typedIROwnedV7Decode(raw []byte)(typedIROwnedV7Manifest,error){
@@ -91,7 +94,7 @@ func typedIROwnedV7Decode(raw []byte)(typedIROwnedV7Manifest,error){
 	if _,err:=d.Token();err!=io.EOF{return fail()}
 	var header struct{Schema string `json:"schema"`}
 	if err:=json.Unmarshal(raw,&header);err!=nil{return out,err}
-	if header.Schema!=typedIROwnedV7Schema&&header.Schema!=typedIROwnedV8Schema{return fail()}
+	if header.Schema!=typedIROwnedV7Schema&&header.Schema!=typedIROwnedV8Schema&&header.Schema!=typedIROwnedV9Schema{return fail()}
 	fields,err:=typedIRDependencyCapsuleKeys(raw,"schema","resource","adapters","error_roots")
 	if err!=nil{return out,err}
 	if _,err=typedIRDependencyCapsuleKeys(fields["resource"],"package","type","go_file","go_sha256","type_sha256","rust_file","rust_sha256","state");err!=nil{return out,err}
@@ -131,7 +134,7 @@ func typedIROwnedV7Decode(raw []byte)(typedIROwnedV7Manifest,error){
 			!typedIRManualCanonicalDigest(a.ABISHA256)||!typedIRManualLocalResourceRole(a.Hand)||!typedIROwnedLifecycleRustIdent(a.Hand){return fail()}
 		switch a.Mode{case "construct_owned","read_owned","retire_idempotent":default:return fail()}
 		if m:=a.VisibleByte;m!=nil{
-			if out.Schema!=typedIROwnedV8Schema||a.Mode!="read_owned"||m.Parameter<0||m.Maximum<=0||m.Maximum>64*1024*1024{return fail()}
+			if out.Schema!=typedIROwnedV8Schema&&out.Schema!=typedIROwnedV9Schema||a.Mode!="read_owned"||m.Parameter<0||m.Maximum<=0||m.Maximum>64*1024*1024{return fail()}
 			visibleCount++
 		}
 		seen[a.ID]=true;hand[a.Hand]=true;counts[a.Mode]++
@@ -156,7 +159,7 @@ func prepareTypedIROwnedV7Input(src,name string)(*typedIROwnedV7Input,error){
 	path,raw,err:=typedIRManualInputBytes(&IRProgram{Compiler:&Compiler{root:src}},name)
 	if err!=nil{return nil,nil}
 	var envelope struct{Schema string `json:"schema"`}
-	if err=json.Unmarshal(raw,&envelope);err!=nil||envelope.Schema!=typedIROwnedV7Schema&&envelope.Schema!=typedIROwnedV8Schema{return nil,nil}
+	if err=json.Unmarshal(raw,&envelope);err!=nil||envelope.Schema!=typedIROwnedV7Schema&&envelope.Schema!=typedIROwnedV8Schema&&envelope.Schema!=typedIROwnedV9Schema{return nil,nil}
 	m,err:=typedIROwnedV7Decode(raw);if err!=nil{return nil,err}
 	return &typedIROwnedV7Input{path:path,root:filepath.Dir(path),raw:append([]byte(nil),raw...),manifest:m},nil
 }
@@ -294,10 +297,13 @@ func (in *typedIROwnedV7Input) bindSource(p *IRProgram)error{
 		rootBindings[v]=&typedIROwnedV7ErrorRoot{spec:spec,variable:v}
 	}
 	if len(rootBindings)!=len(neededRoots){return fail("complete actual returned source error root roster")}
-	if err:=typedIROwnedLifecycleDirectHandleFence(p,owner,contracts);err!=nil{return err}
+	var forward *typedIROwnedForwarderSourcePlan
+	if in.manifest.Schema==typedIROwnedV9Schema{
+		forward,err=prepareTypedIROwnedForwarderSourcePlan(p,owner,contracts);if err!=nil{return err}
+	}else if err:=typedIROwnedLifecycleDirectHandleFence(p,owner,contracts);err!=nil{return err}
 	if err:=typedIROwnedLifecycleStableFields(p,owner,nil,contracts,nil,closed,nil);err!=nil{return err}
 	for _,op:=range ops{if op.spec.VisibleByte!=nil{
-		proof,err:=typedIROwnedLifecycleVisibleByteProofFor(p,op.contract,contracts,*op.spec.VisibleByte);if err!=nil{return err}
+		proof,err:=typedIROwnedLifecycleVisibleByteProofWithForward(p,op.contract,contracts,*op.spec.VisibleByte,forward);if err!=nil{return err}
 		op.visibleByte=proof
 	}}
 	// Stable wrapper numbering follows physical original source, not
@@ -310,6 +316,7 @@ func (in *typedIROwnedV7Input) bindSource(p *IRProgram)error{
 	in.operations,in.byOrigin,in.construct,in.retire=ops,by,construct,retire
 	in.physicalRust,in.rust=physical,append([]byte(nil),hand...)
 	in.rootBindings=rootBindings
+	in.forwardSource=forward
 	return nil
 }
 
