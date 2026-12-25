@@ -16,6 +16,10 @@ API="https://api.github.com/repos/"+REPO
 TAG="internal-evidence-868-20261225"
 TARGET="d965fa3222a3319c6bfcc3c224ca3599a00aca16"
 INTENT_SHA="42dee068447480afc8100932a764e9bd43e8ce98dca10bf28ab2c29a002dd43e"
+# Independently actual original ZIP metadata census could not finish:
+# exact malformed recognized nested ZIP after 54 nested archives/5859 members.
+# Do not download/upload this known blocked exact original again here.
+PREBLOCKED={17777774358:{"bytes":89017249,"sha256":"a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1","safe_detail":"independent bounded exact archive metadata census found malformed recognized nested ZIP (BadZipFile) after 54 nested archives and 5859 members; whole original archive blocked, no upload"}}
 BRANCH="generic/evidence-868-draft-retention"
 MAX_MEMBER=512*1024*1024
 MAX_EXPANDED=8*1024*1024*1024
@@ -127,8 +131,8 @@ def path_ok(name,directory=False):
     if directory:name=name.rstrip("/")
     p=PurePosixPath(name)
     need(name not in ("",".","..") and not name.startswith("/") and "/".join(p.parts)==name
-        and not any(c in name for c in (chr(0),chr(92),":")) and all(x not in ("",".","..") for x in p.parts),
-        "unsafe archive member path")
+        and not any(c in name for c in (chr(0),chr(92),chr(10),chr(13),":")) and all(x not in ("",".","..") for x in p.parts),
+        "unsafe archive member path sha256="+sha(name.encode("utf-8","surrogatepass")))
     need(all(x.lower() not in PRIVATE_PATHS for x in p.parts),"potential private credential path sha256="+sha(name.encode("utf-8")))
     return name
 
@@ -288,17 +292,45 @@ def validate_intent(path):
     return raw,m
 
 def asset_name(row):return "actions-artifact-"+str(row["artifact_id"])+".zip"
+def harmless_status_manifest(intent,blocked_ids):
+    # Harmless metadata only: exact intended archive IDs/digests and actual
+    # passed/skipped status; no member paths, source bytes or scan details.
+    rows=[dict(row,scan_status=("blocked_no_upload" if row["artifact_id"] in blocked_ids else "passed_bounded_independent_archive_privacy_pattern_scan"))
+        for row in intent["original_artifacts"]]
+    return canonical({"schema":"rusty-gopher-internal-harmless-archive-status/v1","repository":REPO,"issue":868,
+        "original_intent_sha256":INTENT_SHA,"original_artifacts":rows,"semantic_privacy_certification":False})
+
 def run_retention(intent_path,work,output):
     global PHASE
     raw,intent=validate_intent(intent_path)
     work.mkdir(mode=0o700);metadata(intent)
     PHASE="exact_original_archive_download_and_private_content_scan_before_any_draft"
-    scans=[]
+    scans=[];blocked=[]
     for row in intent["original_artifacts"]:
+        if row["artifact_id"] in PREBLOCKED:
+            known=PREBLOCKED[row["artifact_id"]]
+            need(row["bytes"]==known["bytes"] and row["sha256"]==known["sha256"],"different exact independently blocked archive identity")
+            blocked.append({"artifact_id":row["artifact_id"],"bytes":row["bytes"],"sha256":row["sha256"],
+                "status":"blocked_privacy_or_archive_metadata_no_upload","safe_detail":known["safe_detail"]})
+            print("BLOCKED original artifact",row["artifact_id"],known["safe_detail"],flush=True);continue
         p=work/asset_name(row)
         download(API+"/actions/artifacts/"+str(row["artifact_id"])+"/zip",p,row,api_accept="application/vnd.github+json")
-        scans.append(inspect_archive(p,row))
+        try:scans.append(inspect_archive(p,row))
+        except (Stop,zipfile.BadZipFile,tarfile.TarError,gzip.BadGzipFile,UnicodeError,EOFError) as e:
+            # A real unknown metadata/path/privacy ambiguity excludes this
+            # entire exact raw original archive, not only an individual name.
+            # Other authorized archives still undergo complete independent
+            # validation. Never repack or upload the refused archive.
+            detail=str(e) if isinstance(e,Stop) else type(e).__name__
+            blocked.append({"artifact_id":row["artifact_id"],"bytes":row["bytes"],"sha256":row["sha256"],
+                "status":"blocked_privacy_or_archive_metadata_no_upload","safe_detail":detail})
+            print("BLOCKED original artifact",row["artifact_id"],detail,flush=True)
+            p.unlink();continue
         print("Verified exact artifact",row["artifact_id"],"bytes",row["bytes"],"members",scans[-1]["member_count"],flush=True)
+    approved={x["artifact_id"] for x in scans};excluded={x["artifact_id"] for x in blocked}
+    need(approved and len(approved)==len(scans) and len(excluded)==len(blocked) and not approved&excluded
+        and approved|excluded=={x["artifact_id"] for x in intent["original_artifacts"]},
+        "empty or incomplete independent safe/blocked archive partition")
     # Existing published or draft objects are never reused/overwritten.
     PHASE="create_new_restricted_evidence_draft_harmless_manifest_only"
     no_tag()
@@ -308,7 +340,8 @@ def run_retention(intent_path,work,output):
         "body":"Internal exact original CI artifacts only. Remain unpublished; never publish or create a Git tag. Retain exact source/failed/successful receipt bytes. No native/application replay."})
     rid=r["id"];need(isinstance(rid,int) and rid>0,"different new private draft identity")
     draft_info(rid);expect_denied(API+"/releases/"+str(rid),"api")
-    harmless=write_new(work/"intent.json",raw);harmless_pin={"bytes":len(raw),"sha256":sha(raw)}
+    status_raw=harmless_status_manifest(intent,excluded)
+    harmless=write_new(work/"intent.json",status_raw);harmless_pin={"bytes":len(status_raw),"sha256":sha(status_raw)}
     intent_asset=upload(rid,"intent.json",harmless,harmless_pin)
     read_asset(intent_asset,work/"intent.readback.json",harmless)
     # This harmless asset is the actual anonymous denial test preceding
@@ -319,18 +352,22 @@ def run_retention(intent_path,work,output):
     assets=[intent_asset]
     by_id={x["artifact_id"]:x for x in scans}
     for row in intent["original_artifacts"]:
+        if row["artifact_id"] in excluded:continue
         p=work/asset_name(row)
         need(exact_pin(p,row) and row["artifact_id"] in by_id,"different pre-scanned archive before upload")
         a=upload(rid,p.name,p,row);assets.append(a)
         restored=work/(p.name+".readback");read_asset(a,restored,p);restored.unlink()
         print("Authenticated draft byte read-back verified original artifact",row["artifact_id"],"bytes",row["bytes"],flush=True)
-    members_doc={"schema":"rusty-gopher-internal-exact-member-custody/v1","intent_sha256":INTENT_SHA,"original_archives":scans}
+    members_doc={"schema":"rusty-gopher-internal-exact-member-custody/v1","intent_sha256":INTENT_SHA,"original_archives":scans,"blocked_original_archives":blocked}
     members_raw=canonical(members_doc);members_path=write_new(work/"members.json",members_raw)
     ma=upload(rid,"members.json",members_path,{"bytes":len(members_raw),"sha256":sha(members_raw)});assets.append(ma)
     read_asset(ma,work/"members.readback.json",members_path)
     final={"schema":"rusty-gopher-internal-draft-retention-receipt/v1","draft_id":rid,"draft":True,"tag_created":False,
         "intent_sha256":INTENT_SHA,"assets":assets,"original_zip_count":len(scans),
-        "original_zip_bytes":sum(x["bytes"] for x in intent["original_artifacts"]),
+        "original_zip_bytes":sum(x["bytes"] for x in intent["original_artifacts"] if x["artifact_id"] in approved),
+        "requested_original_zip_count":len(intent["original_artifacts"]),
+        "requested_original_zip_bytes":sum(x["bytes"] for x in intent["original_artifacts"]),
+        "blocked_original_archives":blocked,"all_requested_archives_retained":not blocked,
         "archived_original_exact_bytes_read_back":True,"native_reexecution":False}
     r=draft_info(rid)
     need({(x["id"],x["name"]) for x in r["assets"]}=={(x["id"],x["name"]) for x in assets} and len(r["assets"])==len(assets),
@@ -346,7 +383,7 @@ def run_retention(intent_path,work,output):
         =={(x["id"],x["name"],x["bytes"]) for x in all_assets},"different final restricted draft receipt and asset roster")
     with output.open("a") as f:
         f.write("draft_id="+str(rid)+"\nreceipt_id="+str(fa["id"])+"\nreceipt_bytes="+str(fa["bytes"])+"\nreceipt_sha256="+fa["sha256"]+"\n")
-    print("Verified unpublished draft evidence receipt",rid,"exact original archives",len(scans),flush=True)
+    print("Verified unpublished draft evidence receipt",rid,"exact original archives",len(scans),"blocked not uploaded",len(blocked),flush=True)
 
 def run_independent_readback(intent_path,work,rid,receipt_id,receipt_bytes,receipt_sha):
     global PHASE
@@ -357,11 +394,21 @@ def run_independent_readback(intent_path,work,rid,receipt_id,receipt_bytes,recei
     read_asset(receipt_pin,work/"receipt.json");receipt=json.loads((work/"receipt.json").read_bytes())
     need(receipt["schema"]=="rusty-gopher-internal-draft-retention-receipt/v1" and receipt["draft_id"]==rid
         and receipt["draft"] is True and receipt["tag_created"] is False and receipt["intent_sha256"]==INTENT_SHA
-        and receipt["original_zip_count"]==len(intent["original_artifacts"]) and receipt["native_reexecution"] is False
-        and receipt["original_zip_bytes"]==sum(x["bytes"] for x in intent["original_artifacts"])
+        and receipt["requested_original_zip_count"]==len(intent["original_artifacts"]) and receipt["native_reexecution"] is False
+        and receipt["requested_original_zip_bytes"]==sum(x["bytes"] for x in intent["original_artifacts"])
         and receipt["archived_original_exact_bytes_read_back"] is True,
         "different private retention receipt")
-    expected={asset_name(row):row for row in intent["original_artifacts"]}
+    intended={x["artifact_id"]:x for x in intent["original_artifacts"]}
+    blocked=receipt["blocked_original_archives"];excluded={x["artifact_id"] for x in blocked}
+    need(len(excluded)==len(blocked) and excluded<=set(intended) and all(x["status"]=="blocked_privacy_or_archive_metadata_no_upload"
+        and x["safe_detail"] and x["bytes"]==intended[x["artifact_id"]]["bytes"] and x["sha256"]==intended[x["artifact_id"]]["sha256"] for x in blocked)
+        and receipt["all_requested_archives_retained"] is (not blocked),
+        "different exact explicitly blocked original archive subset")
+    need(set(PREBLOCKED)<=excluded and all(any(x["artifact_id"]==ident and x["safe_detail"]==known["safe_detail"] for x in blocked)
+        for ident,known in PREBLOCKED.items()),"different exact previously independently blocked archive")
+    expected={asset_name(row):row for row in intent["original_artifacts"] if row["artifact_id"] not in excluded}
+    need(expected and receipt["original_zip_count"]==len(expected) and receipt["original_zip_bytes"]==sum(x["bytes"] for x in expected.values()),
+        "different exact independently archived safe subset totals")
     assets={x["name"]:x for x in receipt["assets"]}
     need(len(assets)==len(receipt["assets"])==len(expected)+2 and set(assets)==set(expected)|{"intent.json","members.json"},
         "different exact retained receipt asset roster")
@@ -373,9 +420,10 @@ def run_independent_readback(intent_path,work,rid,receipt_id,receipt_bytes,recei
             "different authenticated draft asset metadata")
         asset_private(rid,actual[name])
     asset_private(rid,actual["receipt.json"])
-    read_asset(assets["intent.json"],work/"intent.json");need((work/"intent.json").read_bytes()==raw,"different retained harmless intent")
+    read_asset(assets["intent.json"],work/"intent.json")
+    need((work/"intent.json").read_bytes()==harmless_status_manifest(intent,excluded),"different retained harmless exact passed/skipped intent metadata")
     read_asset(assets["members.json"],work/"members.json")
-    members=json.loads((work/"members.json").read_bytes());need(members["schema"]=="rusty-gopher-internal-exact-member-custody/v1" and members["intent_sha256"]==INTENT_SHA,"different private member custody")
+    members=json.loads((work/"members.json").read_bytes());need(members["schema"]=="rusty-gopher-internal-exact-member-custody/v1" and members["intent_sha256"]==INTENT_SHA and members["blocked_original_archives"]==blocked,"different private member custody and blocked archive subset")
     prior={x["artifact_id"]:x for x in members["original_archives"]}
     need(len(prior)==len(members["original_archives"])==len(expected),"different original archive member census")
     for name,row in expected.items():
@@ -387,7 +435,7 @@ def run_independent_readback(intent_path,work,rid,receipt_id,receipt_bytes,recei
         p.unlink()
         print("Independent authenticated exact byte/member read-back",row["artifact_id"],"bytes",row["bytes"],"members",observed["member_count"],flush=True)
     draft_info(rid);expect_denied(API+"/releases/"+str(rid),"api")
-    print("PASS #868 exact private draft retention read-back",rid,"original archives",len(expected),"bytes",sum(x["bytes"] for x in expected.values()),"unpublished; no native replay",flush=True)
+    print("PARTIAL #868" if blocked else "PASS #868","exact private draft retention read-back",rid,"original archives",len(expected),"bytes",sum(x["bytes"] for x in expected.values()),"blocked not uploaded",len(blocked),"unpublished; no native replay",flush=True)
 
 def main():
     p=argparse.ArgumentParser()
