@@ -47,6 +47,25 @@ setting before publication. Other old modules may proceed through ordinary
 source/IR checking, but cannot emit until their compatibility effects are
 proved; an explicit refusal is not a working application.
 
+For versioned dependency manifests, the authenticated original ZIP and cache
+go.mod bytes must agree with the selected module pin. The exact Go 1.26.3
+canonical module parser runs in a private cache-only, no-network scratch
+directory over those captured bytes. Selected module path and declared Go
+language must match. Requirements and retraction entries (including comments
+and ranges) describe an already pinned selected version; they give no new
+module selection or version-resolution authority. Other recognized directives
+such as replacement, exclusion, toolchain, GODEBUG, tool and ignore remain
+explicit refusals. Local main module policy is unchanged.
+
+If a selected-scope diagnostic fails during archive source admission, its
+`archive_source_admission` census additionally reports each actual selected
+dependency module's authentication/admission result and each original source
+owner's source-preflight status. A failed module blocks its own source owners,
+not independent modules or observation of actual selected foreign Go-list
+metadata. The normal first source refusal remains unchanged. A failed
+preflight never type-checks a partial graph or emits a crate; these rows are
+not function coverage or native/handwritten provider contracts.
+
 The pinned executable driver adds a distinct implicit `runtime` linker root,
 not a source import. The selected graph must be exactly the union of the main
 explicit import closure and the canonical stock runtime closure; actual Go-list
@@ -102,8 +121,9 @@ a Cargo type error to the exact archived declaration and handwritten source.
 ### Maintain archived v1 hand bodies across compiler regenerations
 
 The same current-runtime, cache-only `GOENV=off` archive command can use
-ordinary `--manual-maintain`, optionally with `--rust-source-map`. Pre-emit
-diagnostic mode remains a separate contract.
+ordinary `--manual-maintain`, optionally with `--rust-source-map` and
+an independent `--diagnostics` report for an active initial/regenerated
+generation (not candidate mode).
 The generated archive origin receipt is part of the complete managed output
 ownership ledger. The report schema is explicitly `go2rust-manual-maintenance/archive-v1`;
 its manual ABI remains ordinary v1. Older ordinary-only readers reject
@@ -146,9 +166,14 @@ origin/maintenance receipts in the same acyclic ownership envelope. Pass
 the map digest to `diagnose-rust --expected-source-map-sha256` to check the
 crate with pinned Cargo and map a real handwritten error back to the stable
 archived function ID. An older ordinary-only v2 reader refuses the explicit
-archive-v1 report before Cargo. Expanded manual schemas, archive maintenance
-combined with pre-emit diagnostics, and opaque provider effects remain
-separate unqualified contracts here.
+archive-v1 report before Cargo. On initial or active regeneration, add
+`--diagnostics ../failed.json --diagnostic-scope selected` to collect
+independent checked original failures without a partially generated crate.
+The report must be physically outside source, new output, previous active
+generation and actual module cache. Existing hand owners remain selected;
+no new archive adapter ABI or provider grant is inferred from the report.
+Expanded manual schemas, candidate-maintenance pre-emit mode, and opaque
+provider effects remain separate unqualified contracts here.
 
 For the dedicated native-vs-Rust witness, use
 `RG_ORDINARY_ARCHIVE_MANUAL_ONLY=1` with the replay command below and select

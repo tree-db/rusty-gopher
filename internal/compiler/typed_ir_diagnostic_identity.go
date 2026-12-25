@@ -483,6 +483,26 @@ func typedIRDiagnosticDirectDependencies(b *typedIRInstanceBindings, f *IRFuncti
 					continue
 				}
 				kind = "direct_go"
+            case IRGoMethod:
+                if err:=verifyTypedIRGoMethodBinding(b,f,op);err!=nil{
+                    unknown("go_method_invocation")
+                    continue
+                }
+                kind = "direct_go_method"
+            case IRGoClosure:
+                if err:=verifyTypedIRGoClosureBinding(b,f,op,false);err!=nil{
+                    unknown("go_closure_invocation")
+                    continue
+                }
+                target,err:=typedIRDiagnosticInstanceForFunction(b,p.Function(op.Symbol))
+                if err!=nil||target.Closure!=op.Closure||target.Instance!=op.Instance{
+                    unknown("go_closure_invocation")
+                    continue
+                }
+                result.Known=append(result.Known,typedIRDiagnosticDependency{
+                    Kind:"go_closure_reference",Target:target,Span:op.Span,Block:block.ID,Instruction:j,
+                })
+                continue
 			case IRRangeFuncCall:
 				unknown("range_function_call")
 				continue
@@ -560,7 +580,7 @@ func typedIRDiagnosticKnownBlocked(start string, graph map[string]typedIRDiagnos
 		targets := make([]string, 0)
 		for _, edge := range graph[id].Known {
 			target := edge.Target
-			if (edge.Kind != "direct_call" && edge.Kind != "function_reference" && edge.Kind != "direct_defer" && edge.Kind != "direct_go") ||
+			if (edge.Kind != "direct_call" && edge.Kind != "function_reference" && edge.Kind != "direct_defer" && edge.Kind != "direct_go" && edge.Kind != "direct_go_method") ||
 				!target.ProbeEligible || target.ManualOwned || len(target.TypeArguments) != 0 ||
 				target.Closure != 0 || target.DeclarationID == "" {
 				continue

@@ -26,7 +26,7 @@ jobs:
       - name: Authenticate exact protected base and all neutral/runtime source pins
         shell: bash
         env:
-          EXPECTED_BASE: 1c6f316633fa71c3d2c63b17a107cd123eefa910
+          EXPECTED_BASE: aa51636db6737e42331c7c6f73390c66ab9cce18
           EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
           EVENT_BASE: ${{ github.event.pull_request.base.sha }}
         run: |

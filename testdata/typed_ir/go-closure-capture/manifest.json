@@ -1,0 +1,91 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 969,
+    "run": 51789837209,
+    "artifact": 17849434358,
+    "artifact_sha256": "744297325ca07c70062793c00ae360ecc55780cd253842b3366eaf1f0556bd12",
+    "receipt_path": "testdata/typed_ir/go-closure-capture/retained-969.json",
+    "receipt_sha256": "8e786adb5cc33f5e05a3b2d23e709f064f9cfd905845c67d63069d507ff25d82"
+  },
+  "cases": [
+    {
+      "id": "immutable-closure-synchronized",
+      "neutral_source": "package main\ntype Pair struct{ n int }\nfunc sample(n int) int{println(n);return n}\nfunc launch(out chan<- int,n int){go func(){out<-n}()}\nfunc main(){\n    c:=make(chan int)\n    n:=7\n    go func(v int){c<-n+v;close(c)}(sample(3))\n    println(<-c)\n    _,ok:=<-c\n    println(ok)\n    pair:=Pair{9}\n    a:=[2]int{3,4}\n    d:=make(chan int)\n    go func(){d<-pair.n+a[1]}()\n    println(<-d)\n    shared:=make(chan int,2)\n    left,right:=11,12\n    go func(){shared<-left}()\n    go func(){shared<-right}()\n    println(<-shared + <-shared)\n    e:=make(chan int)\n    launch(e,20)\n    println(<-e)\n}\n",
+      "required_markers": [
+        "std::thread::spawn",
+        "crate::go_memory::Place::new(__rg_thread_arg_",
+        ".send(",
+        ".recv_with("
+      ]
+    },
+    {
+      "id": "mutable-closure-binding",
+      "neutral_source": "package main\nfunc main(){start:=make(chan struct{});done:=make(chan int);n:=3;go func(){<-start;done<-n}();n=9;close(start);println(<-done)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go closure capture is not a checked immutable Send value"
+    },
+    {
+      "id": "addressed-closure-binding",
+      "neutral_source": "package main\nfunc main(){n:=4;c:=make(chan int);go func(){c<-n}();p:=&n;println(*p);println(<-c)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go closure capture is not a checked immutable Send value"
+    },
+    {
+      "id": "pointer-closure-capture",
+      "neutral_source": "package main\nfunc main(){n:=5;p:=&n;done:=make(chan int);go func(){done<-*p}();println(<-done)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go closure capture is not a checked immutable Send value"
+    },
+    {
+      "id": "mutable-captured-field",
+      "neutral_source": "package main\ntype S struct{ n int }\nfunc main(){s:=S{7};start:=make(chan struct{});done:=make(chan int);go func(){<-start;done<-s.n}();s.n=9;close(start);println(<-done)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go closure capture is not a checked immutable Send value"
+    },
+    {
+      "id": "iteration-closure-binding",
+      "neutral_source": "package main\nfunc main(){done:=make(chan int,1);for i:=0;i<1;i++{go func(){done<-i}()};println(<-done)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go closure capture is not a checked immutable Send value"
+    },
+    {
+      "id": "implicit-address-closure-binding",
+      "neutral_source": "package main\ntype S struct{ n int }\nfunc(s *S) inspect()int{return s.n}\nfunc main(){s:=S{3};done:=make(chan int);go func(){done<-s.n}();println(s.inspect());println(<-done)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go closure capture is not a checked immutable Send value"
+    },
+    {
+      "id": "mixed-select-closure",
+      "neutral_source": "package main\nfunc main(){c:=make(chan int);go func(){c<-7}();select{case v:=<-c:println(v)}}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "typed select requires the complete sole-source-thread ordinary generated ownership profile"
+    },
+    {
+      "id": "chan-select6",
+      "source": {
+        "path": "test/chan/select6.go",
+        "bytes": 783,
+        "git": "6e8129f947737cc3670bc444630108d06066620b",
+        "sha256": "951d568f9c17023404f3f8f0fc26e8630a36e493f4aa81227b5c8306d363900e"
+      },
+      "output": null
+    }
+  ],
+  "prior_candidate": {
+    "path": "testdata/typed_ir/go-closure-capture/retained-969.json",
+    "sha256": "8e786adb5cc33f5e05a3b2d23e709f064f9cfd905845c67d63069d507ff25d82",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 2,
+      "detail": "go invocation requires a direct checked generated function",
+      "line": 20,
+      "path": "select6.go"
+    }
+  }
+}

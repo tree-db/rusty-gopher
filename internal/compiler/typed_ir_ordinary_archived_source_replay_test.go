@@ -280,6 +280,20 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			os.Getenv("RG_ORDINARY_ARCHIVE_SIDECARS_ONLY")=="1"{t.Fatal("streaming archive qualification requires its own pinned Linux run")}
 		cases=[]archiveTestStartupCase{{"streamed-large-archive",archiveTestVariation{base:archiveTestBase,main:archiveTestMain,baseMembers:archiveTestStreamingMembers(t)},""}}
 	}
+	admissionOnly:=os.Getenv("RG_ORDINARY_ARCHIVE_ADMISSION_ONLY")=="1"
+	if admissionOnly{
+		if rootDomainOnly||streamingOnly||resume!=""||runtimeResume!=""||actionResume!=""||localDarwin||
+			os.Getenv("RG_ORDINARY_ARCHIVE_MANUAL_ONLY")=="1"||
+			os.Getenv("RG_ORDINARY_ARCHIVE_PREPARED_STARTUP_ONLY")=="1"||os.Getenv("RG_ORDINARY_ARCHIVE_ACTIONS_ONLY")=="1"||
+			os.Getenv("RG_ORDINARY_ARCHIVE_SIDECARS_ONLY")=="1"{t.Fatal("archive source admission qualification requires its own pinned Linux run")}
+		cases=archiveTestAdmissionCases(t)
+		selectedCase:=os.Getenv("RG_ORDINARY_ARCHIVE_ADMISSION_CASE")
+		if selectedCase!=""{
+			if selectedCase!="canonical-donor-retract"&&selectedCase!="archive-admission-batch"{t.Fatal("different isolated source admission case")}
+			cases=slices.DeleteFunc(cases,func(row archiveTestStartupCase)bool{return row.name!=selectedCase})
+			if len(cases)!=1{t.Fatal("different source admission case roster")}
+		}
+	}
 	manualOnly:=os.Getenv("RG_ORDINARY_ARCHIVE_MANUAL_ONLY")=="1"
 	if manualOnly{
 		if resume!=""||runtimeResume!=""||actionResume!=""||localDarwin||
@@ -460,6 +474,49 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 				write(fmt.Sprintf("%s-member-%d.bin",name,i),body)
 			}
 		}
+		if admissionOnly{
+			raw,diagnostic:=run(name+"-selected-graph",app,native,0,goTool,"list","-mod=readonly","-deps","-compiled","-json",".")
+			selected,err:=typedIRArchiveSelectedRows(raw)
+			if len(diagnostic)!=0||err!=nil{t.Fatalf("invalid actual selected source admission graph: %v",err)}
+			owners:=map[string]typedIRSelectedListPackage{}
+			for _,owner:=range selected{
+				if !owner.Standard&&owner.Module!=nil&&!owner.Module.Main{owners[owner.ImportPath]=owner}
+			}
+			modules:=archiveTestModules(row.variation)
+			if len(owners)!=len(modules){t.Fatal("unexpected actual selected versioned donor roster")}
+			for i,mod:=range modules{
+				owner,ok:=owners[mod.path]
+				if !ok||owner.Module.Path!=mod.path||owner.Module.Version!="v1.0.0"||owner.Module.GoVersion!=mod.language||owner.Module.Replace!=nil{
+					t.Fatalf("different actual selected donor metadata: %s",mod.path)
+				}
+				physical:=filepath.Join(cache,"cache/download",filepath.FromSlash(mod.path),"@v","v1.0.0.mod")
+				body:=read(physical)
+				expected:="module "+mod.path+"\n"
+				if mod.language!=""{expected+="\ngo "+mod.language+"\n"}
+				expected+=mod.require
+				if !bytes.Equal(body,[]byte(expected)){t.Fatal("different actual authenticated source donor manifest")}
+				write(fmt.Sprintf("%s-donor-%d.mod",name,i),body)
+				if name=="canonical-donor-retract"&&mod.path=="example.test/base"{
+					if externalSHA(body)!=archiveTestDonorRetractSHA{t.Fatal("different independent base donor metadata bytes")}
+					// Check the actual canonical parser result on these same
+					// selected physical bytes, without another Go app run.
+					parser,err:=newTypedIRArchiveDonorManifestParser(app,archiveTestDonorParserProfile(t,app))
+					if err!=nil{t.Fatal(err)}
+					proof,err:=parser.parse(body,typedIRArchivedModulePin{Path:mod.path,Language:mod.language})
+					if err!=nil||proof==nil||proof.RetractCount!=3||proof.SHA256!=archiveTestDonorRetractSHA{t.Fatalf("canonical donor receipt differs: %v",err)}
+					evidence,err:=json.Marshal(proof);if err!=nil{t.Fatal(err)}
+					write(name+"-canonical-donor.json",evidence)
+				}
+				if mod.path=="example.test/zeta"{
+					if !slices.Equal(owner.SFiles,[]string{"probe_amd64.s"}){t.Fatal("actual selected donor assembly source absent")}
+					for j,member:=range mod.members{
+						body:=read(filepath.Join(cache,filepath.FromSlash(mod.path+"@v1.0.0"),member.name))
+						if !bytes.Equal(body,[]byte(member.body)){t.Fatal("different actual selected foreign source bytes")}
+						write(fmt.Sprintf("%s-zeta-%d.bin",name,j),body)
+					}
+				}
+			}
+		}
 		if streamingOnly{
 			raw,diagnostic:=run(name+"-selected-metadata",app,native,0,goTool,"list","-mod=readonly","-compiled","-json","example.test/base")
 			var selected typedIRSelectedListPackage
@@ -492,13 +549,22 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		}
 		translateArgs:=[]string{"translate", "--backend", "typed-ir", "--source", app, "--package", ".", "--tests", "omit", "--postprocess", "none", "--out", crate}
 		if manualOnly{translateArgs=append(translateArgs,"--manual-adapters",manualPath)}
+		var sourceAdmissionPath string
+		if admissionOnly&&name=="archive-admission-batch"{
+			sourceAdmissionPath=filepath.Join(work,"archive-admission-batch.json")
+			translateArgs=append(translateArgs,"--diagnostics",sourceAdmissionPath,"--diagnostic-scope","selected")
+		}
 		stdout, stderr := run(name+"-translate", work, goEnv, want, cli,translateArgs...)
 		if want != 0 {
 			var why Reject
 			_, statErr := os.Lstat(crate)
-			if len(stdout)!=0||!os.IsNotExist(statErr)||json.Unmarshal(stderr,&why)!=nil||why.Code==""||why.Detail==""||
+			if sourceAdmissionPath==""&&len(stdout)!=0||!os.IsNotExist(statErr)||json.Unmarshal(stderr,&why)!=nil||why.Code==""||why.Detail==""||
 				!row.variation.compatibilityNegative&&why.Detail!=row.diagnostic {
 				t.Fatalf("non-atomic or different startup refusal: %q %q", stdout, stderr)
+			}
+			if sourceAdmissionPath!=""{
+				raw:=read(sourceAdmissionPath);write(name+"-source-admission.json",raw)
+				archiveTestAdmissionReport(t,raw,why)
 			}
 			continue
 		}
