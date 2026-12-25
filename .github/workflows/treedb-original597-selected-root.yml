@@ -1,0 +1,105 @@
+name: Original frozen TreeDB selected root ordered scans all597
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-original597-selected-root.yml'
+      - 'scripts/verify/qualify-treedb-original597-selected-root.py'
+      - 'testdata/typed_ir/treedb_readonly_selected_root/**'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: treedb-original597-selected-root-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  actual-selected-root:
+    name: Optional / actual original selected root stored child refs and forward reverse all597
+    if: ${{ github.head_ref == 'generic/original597-selected-root' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact stored-leaf-read base and actual selected root source
+        shell: bash
+        env:
+          EXPECTED_BASE: aa15ab7f4281747438f064af105cb16dd5dc8dee
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          printf 'actual_base=%s\nevent_base=%s\nactual_head=%s\ncheckout_tree=%s\n' "$EXPECTED_BASE" "$EVENT_BASE" "$EVENT_HEAD" "$(git rev-parse HEAD^{tree})"
+          expected_paths="$(printf '%s\n' '.github/workflows/treedb-original597-selected-root.yml' 'scripts/verify/qualify-treedb-original597-selected-root.py' 'testdata/typed_ir/treedb_readonly_selected_root/root_read.rs' 'testdata/typed_ir/treedb_readonly_selected_root/main.rs' | sort)"
+          test "$(git diff --name-only HEAD^1 HEAD | sort)" = "$expected_paths"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          printf '%s  %s\n' \
+            'ead29b2f4e1f3bb00a82ed9b2fd795d28d09ac2a4c4270246948458a0d40f3ae' scripts/verify/qualify-treedb-original597-selected-root.py \
+            '50893426d94bcc0d6bfb5c9d8c648f52eadc5e946c717a8e8f1c33959825f7e7' scripts/verify/verify-treedb-retained-manifest-native-proof.py \
+            '15c2d46498c62d14f3d488bea235c8307d23ba9c601d9b3d7b2fd594609405e0' scripts/verify/qualify-treedb-original597-vlog-owned-read.py \
+            'f7b22ba1119296fa431b136c628b93dca1662a9cda1411b2e8b6abdd2654b3b6' internal/compiler/runtime/go_native_local_inventory.rs \
+            '996f4daefea2a27b565920eb9d21f172a0ae46d55a6a660c54e17841d127bd79' internal/compiler/runtime/go_memory.rs \
+            '7ca24a5c9ee6fafff5f4526b14eb94c82fe8d5e823e22458fc80a9255fc043d9' internal/compiler/runtime/go_native_local_inventory_read.rs \
+            '15a2277e8537a34915a109bec97e27c6ab3991b9bd92aa014e2f771cf1c1c527' testdata/typed_ir/treedb_readonly_codec_dict0/codec.rs \
+            'aab45b27bb64b904ce8ba6befccfdb2480b983d244d6bb23141a14113152bee1' testdata/typed_ir/treedb_readonly_vlog_owned_read/vlog_read.rs \
+            '9f8456d00e5cf54c23610f31387c527fe74d52ca78f79136b71cb53c50271120' testdata/typed_ir/treedb_readonly_stored_leaf_read/leaf_read.rs \
+            'a81180f83e1512a23a7c7d385150cf583d2f77df681ee575002ee2fa34929f15' testdata/typed_ir/treedb_readonly_stored_leaf_read/main.rs \
+            '4ffb9656b0ecbdffdb3a00faae8fafa3bad18af5ed38751c0b7287272e9096f7' testdata/typed_ir/treedb_readonly_selected_root/root_read.rs \
+            '09757d47faa3d9338159cc6e5923fd954421ede2e63a6f26bc60935560933215' testdata/typed_ir/treedb_readonly_selected_root/main.rs \
+            | sha256sum --strict --check
+      - name: Fetch only exact retained V1 closure, stored leaf and codec/host proofs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP"
+          fetch_exact() {
+            local id="$1" bytes="$2" sha="$3" out="$4"
+            test ! -e "$out"
+            curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 900 --max-filesize "$bytes" --noproxy '*' \
+              --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+              --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
+              --output "$out.partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$id/zip"
+            test "$(wc -c < "$out.partial")" = "$bytes"
+            printf '%s  %s\n' "$sha" "$out.partial" | sha256sum --strict --check
+            mv "$out.partial" "$out"; chmod 0444 "$out"
+          }
+          fetch_exact 17848944184 4943159 '13c847bc110695d607cfe4bc1006b31f8faa4e1093cdf78375ca7d650e1a86c4' "$tmp/retained-original597-dict0-codec.zip"
+          fetch_exact 17850711087 66538 '257dcf027417eb5012ac13438f63d2b1e4bd936f18c5f448d67d6c8221e95012' "$tmp/retained-original597-owned-file-read.zip"
+          fetch_exact 17847966301 4246016 '10756905cd4ec5cde83dcf5a8c8b2f1229e638c1509e06aa6ab9b76a19f1a426' "$tmp/retained-original597-v1-closure.zip"
+          fetch_exact 17790590179 23347868 '90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6' "$tmp/retained-original597-writer.zip"
+          fetch_exact 17851144975 251018 '3c68bc7f11cdc8ff223944ad5be00d19348821cd2efa85a0a057949d2821c2f2' "$tmp/retained-original597-stored-leaf.zip"
+      - name: Install pinned Rust toolchain (driver verifies physical binaries)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Offline Go-free actual selected root and both ordered scans all597
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/original597-selected-root-proof"
+          python3 scripts/verify/qualify-treedb-original597-selected-root.py \
+            --repository "$GITHUB_WORKSPACE" --evidence "$proof" \
+            --codec-artifact "$RUNNER_TEMP/retained-original597-dict0-codec.zip" \
+            --read-artifact "$RUNNER_TEMP/retained-original597-owned-file-read.zip" \
+            --root-artifact "$RUNNER_TEMP/retained-original597-v1-closure.zip" \
+            --writer-artifact "$RUNNER_TEMP/retained-original597-writer.zip" \
+            --leaf-artifact "$RUNNER_TEMP/retained-original597-stored-leaf.zip"
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: original597-selected-root-proof
+          path: ${{ runner.temp }}/original597-selected-root-proof/**
+          if-no-files-found: warn
+          retention-days: 14
+          include-hidden-files: true

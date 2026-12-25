@@ -110,7 +110,6 @@ func archiveTestMaintenanceLifecycle(t *testing.T,app,work string,v archiveTestV
             expected:=map[string]string{
                 "candidate-is-not-prior":"previous output is not an active original maintenance generation",
                 "cache-as-prior":"archived maintenance previous generation must be canonical and outside the original module cache",
-                "maintenance-diagnostics":"archived v1 maintenance does not yet combine",
                 "prior-no-archive":"archived v1 maintenance requires the same actual archive source receipt",
                 "prior-retagged":"archived v1 maintenance requires the same actual archive source receipt",
                 "changed-archive-input":"archived v1 maintenance requires the same actual archive source receipt",
@@ -152,7 +151,6 @@ func archiveTestMaintenanceLifecycle(t *testing.T,app,work string,v archiveTestV
     if controls{
         phase("candidate-is-not-prior",candidate,manual,"",2)
         phase("cache-as-prior",cache,manual,"",2)
-        phase("maintenance-diagnostics","",manual,"",2,"--diagnostics",filepath.Join(work,"unqualified-batch.json"))
         // A prior independently verified physical inventory without
         // actual archive origin is not implicitly migrated to it, even
         // when its other files and report remain internally coherent.

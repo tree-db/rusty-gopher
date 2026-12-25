@@ -1,0 +1,130 @@
+name: Ordinary typed-IR Go immutable closure
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-go-closure-capture.yml'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'internal/compiler/**'
+      - 'testdata/typed_ir/go-closure-capture/**'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-go-closure-capture-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  go-closure-capture:
+    name: Optional / ordinary Go immutable closure
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-go-closure-capture' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Build exact prospective compiler
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: d36e875d507237d8ca20c7f3b073cc0a57839215
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse "$EXPECTED_BASE:scripts/verify/replay-measured-ordinary.py")" = cd05e07b59c5f340a18526658bb13b7072d0ae15
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/go-closure-capture-compiler" .
+          {
+            printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nevent_base=%s\nactual_base=%s\nhead=%s\n' \
+              "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_BASE" "$EXPECTED_BASE" "$EVENT_HEAD"
+            sha256sum "$tmp/go-closure-capture-compiler"
+          } > "$tmp/go-closure-capture-provenance.txt"
+      - name: Actual native/Rust Go immutable closures and retained original
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          status=0
+          python3 -IB scripts/verify/replay-measured-ordinary.py \
+            --compiler "$tmp/go-closure-capture-compiler" --manifest testdata/typed_ir/go-closure-capture/manifest.json --go "$(command -v go)" \
+            --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" \
+            --out "$tmp/go-closure-capture-proof" || status=1
+          python3 -IB scripts/verify/replay-measured-ordinary.py \
+            --compiler "$tmp/go-closure-capture-compiler" --manifest testdata/typed_ir/go-closure-capture/bug320.json --go "$(command -v go)" \
+            --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" \
+            --out "$tmp/go-closure-capture-bug320-proof" || status=1
+          exit "$status"
+      - name: Retain exact source and actual execution evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-checked-go-closure-capture-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/go-closure-capture-provenance.txt
+            ${{ runner.temp }}/go-closure-capture-proof/*.json
+            ${{ runner.temp }}/go-closure-capture-proof/*.stdout
+            ${{ runner.temp }}/go-closure-capture-proof/*.stderr
+            ${{ runner.temp }}/go-closure-capture-proof/*.status
+            ${{ runner.temp }}/go-closure-capture-proof/*/*.json
+            ${{ runner.temp }}/go-closure-capture-proof/*/*.stdout
+            ${{ runner.temp }}/go-closure-capture-proof/*/*.stderr
+            ${{ runner.temp }}/go-closure-capture-proof/*/*.status
+            ${{ runner.temp }}/go-closure-capture-proof/*/*.d
+            ${{ runner.temp }}/go-closure-capture-proof/*/source/**/*.go
+            ${{ runner.temp }}/go-closure-capture-proof/*/source/go.mod
+            ${{ runner.temp }}/go-closure-capture-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/go-closure-capture-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/go-closure-capture-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/go-closure-capture-proof/*/*.out
+            ${{ runner.temp }}/go-closure-capture-proof/*/generated/**/LICENSE*
+            ${{ runner.temp }}/go-closure-capture-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/go-closure-capture-proof/*/generated/rustfmt.toml
+
+
+
+            ${{ runner.temp }}/go-closure-capture-bug320-proof/*.json
+            ${{ runner.temp }}/go-closure-capture-bug320-proof/*.stdout
+            ${{ runner.temp }}/go-closure-capture-bug320-proof/*.stderr
+            ${{ runner.temp }}/go-closure-capture-bug320-proof/*.status
+            ${{ runner.temp }}/go-closure-capture-bug320-proof/*/*.json
+            ${{ runner.temp }}/go-closure-capture-bug320-proof/*/*.stdout
+            ${{ runner.temp }}/go-closure-capture-bug320-proof/*/*.stderr
+            ${{ runner.temp }}/go-closure-capture-bug320-proof/*/*.status
+            ${{ runner.temp }}/go-closure-capture-bug320-proof/*/*.d
+            ${{ runner.temp }}/go-closure-capture-bug320-proof/*/source/**/*.go
+            ${{ runner.temp }}/go-closure-capture-bug320-proof/*/source/go.mod
+            ${{ runner.temp }}/go-closure-capture-bug320-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/go-closure-capture-bug320-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/go-closure-capture-bug320-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/go-closure-capture-bug320-proof/*/*.out
+            ${{ runner.temp }}/go-closure-capture-bug320-proof/*/generated/**/LICENSE*
+            ${{ runner.temp }}/go-closure-capture-bug320-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/go-closure-capture-bug320-proof/*/generated/rustfmt.toml
+
+
+
