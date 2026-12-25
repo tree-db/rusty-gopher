@@ -1,0 +1,93 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 998,
+    "run": 51801251780,
+    "artifact": 17854484272,
+    "artifact_sha256": "b9f39a895848469198c1e185a10d3c51f379907cc57c4542b7383bdef8b40db1",
+    "receipt_path": "testdata/typed_ir/indirect-go-direct-family/retained-998.json",
+    "receipt_sha256": "8f779cb384604249ea98d2b9b8814aaad04e91f1e3e30e4bd164a061619d13cb"
+  },
+  "cases": [
+    {
+      "id": "finite-direct-go-parameter-family",
+      "neutral_source": "package main\nfunc first(c <-chan int,d chan<- int){d<- <-c}\nfunc second(c <-chan int,d chan<- int){select{case v:=<-c:d<-v+1}}\nfunc third(c <-chan int,d chan<- int)int{d<- <-c+2;return 99}\nfunc run(f func(<-chan int,chan<- int),n int){c:=make(chan int);done:=make(chan int);go f(c,done);c<-n;println(<-done)}\nfunc runResult(f func(<-chan int,chan<- int)int,n int){c:=make(chan int);done:=make(chan int);go f(c,done);c<-n;println(<-done)}\nfunc plus(v int)int{return v+1}\nfunc main(){run(first,10);run(second,20);runResult(third,30);f:=plus;println(f(7));n:=4;local:=func(v int)int{return n+v};println(local(3));n=9;println(local(3))}\n",
+      "required_markers": [
+        "crate::go_callable::Func::direct(",
+        ".direct_target()",
+        "std::thread::spawn",
+        "crate::go_callable::Func::new(",
+        ".call_or(",
+        ".commit_recv("
+      ]
+    },
+    {
+      "id": "indirect-go-parameter-rebound",
+      "neutral_source": "package main\nfunc first(c chan int){c<-1}\nfunc second(c chan int){c<-2}\nfunc run(f func(chan int)){f=second;c:=make(chan int);go f(c);println(<-c)}\nfunc main(){run(first)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go indirect invocation requires an immutable checked function parameter"
+    },
+    {
+      "id": "indirect-go-copied-target",
+      "neutral_source": "package main\nfunc first(c chan int){c<-1}\nfunc run(f func(chan int)){c:=make(chan int);go f(c);println(<-c)}\nfunc main(){alias:=first;run(alias)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go indirect invocation requires a complete direct generated function parameter family"
+    },
+    {
+      "id": "indirect-go-captured-target",
+      "neutral_source": "package main\nfunc run(f func(chan int)){c:=make(chan int);go f(c);println(<-c)}\nfunc main(){n:=5;run(func(c chan int){c<-n})}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go indirect invocation requires a complete direct generated function parameter family"
+    },
+    {
+      "id": "indirect-go-nil-target",
+      "neutral_source": "package main\nfunc first(c chan int){c<-1}\nfunc run(f func(chan int),launch bool){if launch{c:=make(chan int);go f(c);println(<-c)}}\nfunc main(){run(nil,false);run(first,true)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go indirect invocation requires a complete direct generated function parameter family"
+    },
+    {
+      "id": "indirect-go-owner-callable-escape",
+      "neutral_source": "package main\nfunc first(c chan int){c<-1}\nfunc run(f func(chan int)){c:=make(chan int);go f(c);println(<-c)}\nfunc main(){alias:=run;alias(first)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go indirect invocation requires a complete direct generated function parameter family"
+    },
+    {
+      "id": "indirect-go-target-global-effect",
+      "neutral_source": "package main\nvar n=3\nfunc first(c chan int){c<-n}\nfunc run(f func(chan int)){c:=make(chan int);go f(c);println(<-c)}\nfunc main(){run(first)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go worker accesses shared source global storage"
+    },
+    {
+      "id": "indirect-go-non-send-argument",
+      "neutral_source": "package main\nfunc first(p *int,c chan int){c<-*p}\nfunc run(f func(*int,chan int)){v:=7;c:=make(chan int);go f(&v,c);println(<-c)}\nfunc main(){run(first)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go indirect invocation argument is not a Send-compatible generated value"
+    },
+    {
+      "id": "chan-select7",
+      "source": {
+        "path": "test/chan/select7.go",
+        "bytes": 932,
+        "git": "f7222ca35d583909e29c0942b44dfeb2fb715f9a",
+        "sha256": "a41914c019db90f29b18a3371aedea4b4eb197a17bbc8d2f861925e851a1db89"
+      },
+      "output": null
+    }
+  ],
+  "prior_candidate": {
+    "path": "testdata/typed_ir/indirect-go-direct-family/retained-998.json",
+    "sha256": "8f779cb384604249ea98d2b9b8814aaad04e91f1e3e30e4bd164a061619d13cb",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 2,
+      "detail": "go invocation requires a direct checked generated function",
+      "line": 33,
+      "path": "select7.go"
+    }
+  }
+}

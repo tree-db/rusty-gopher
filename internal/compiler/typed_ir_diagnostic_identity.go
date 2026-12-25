@@ -477,6 +477,9 @@ func typedIRDiagnosticDirectDependencies(b *typedIRInstanceBindings, f *IRFuncti
 					continue
 				}
 				kind = "direct_defer"
+			case IRGoIndirect:
+				unknown("indirect_go_invocation")
+				continue
 			case IRGo:
 				if err:=verifyTypedIRGoInstruction(p,f,op);err!=nil{
 					unknown("go_invocation")

@@ -296,6 +296,7 @@ func(e irRustEmitter) callableConstructor(i IRInstr)(string,error) {
 	actual:=append(extra,args...)
 	call:=e.symbol(fn.Symbol)+"("+strings.Join(actual,", ")+")"
 	ctor:="crate::go_callable::Func::new(move |"+pattern+"| "+call+")"
+	if i.Op==IRFuncRef{ctor="crate::go_callable::Func::direct(|"+pattern+"| "+call+")"}
 	if len(prefix)!=0 {ctor="{ "+strings.Join(prefix," ")+" "+ctor+" }"}
 	return e.callableAssign(i,ctor)
 }

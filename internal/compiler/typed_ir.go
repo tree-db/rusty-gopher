@@ -173,6 +173,7 @@ const (
 	IRGo // actual direct checked generated function with sampled thread-safe arguments
 	IRGoClosure // actual literal with proved immutable sampled Send captures and actual args
 	IRSelectCommit // one broker-owned sampled choice and atomic communication
+	IRGoIndirect // sampled callable from a certified finite direct function parameter family
 )
 type IRReceiverMode uint8
 const (
