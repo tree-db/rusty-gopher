@@ -6,6 +6,7 @@ on:
       - 'scripts/verify/verify-direct-owner-v9-forward.py'
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: direct-owner-v9-forward-${{ github.event.pull_request.number }}
   cancel-in-progress: false
@@ -34,10 +35,10 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = "fb004cef668084296ce1869853b3497aec2d5f2a"
-          test "$(git rev-parse HEAD:internal/compiler)" = "8efba7b242a356576f2d8d6bf58579bcf34f6e77"
+          test "$(git rev-parse HEAD:internal/compiler)" = "5c6f4f09bd10ba9b662f1083e77cabf7c070e3c5"
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = "a0d72f129a31a17b67c8713dbb64175822ad8c0c"
           printf 'actual_base=%s\nevent_base=%s\nactual_head=%s\ncheckout_tree=%s\n' "$EXPECTED_BASE" "$EVENT_BASE" "$EVENT_HEAD" "$(git rev-parse HEAD^{tree})"
-          expected_paths="$(printf '%s\n' '.github/workflows/typed-ir-direct-owner-v9-forward.yml' 'scripts/verify/verify-direct-owner-v9-forward.py' | sort)"
+          expected_paths="$(printf '%s\n' '.github/workflows/typed-ir-direct-owner-v9-forward.yml' 'scripts/verify/verify-direct-owner-v9-forward.py' 'internal/compiler/typed_ir_owned_resource_v9_manifest_author_test.go' 'testdata/typed_ir/direct_forward_owner_vault/hand_operations.rs' | sort)"
           test "$(git diff --name-only HEAD^1 HEAD | sort)" = "$expected_paths"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
           printf '%s  %s\n' \
@@ -45,12 +46,29 @@ jobs:
             '420f0cffcd90a3caa8aff70046a2fb4782442aab7cfc16b60d5a3bf9800eb258' testdata/typed_ir/direct_forward_owner_vault/vault/vault.go \
             'afe296a93d57432021307408c0fceeea260bd6299535f83c89aa0eefaae26ecb' testdata/typed_ir/direct_forward_owner_vault/relay/relay.go \
             'd32df1d07fdc4125d2bb0f7e4073375f5b5c016fa5950c80a8a720da1ed2ea41' testdata/typed_ir/direct_forward_owner_vault/cmd/probe/main.go \
-            '1607dda9ada9195cea1360b359a7877e2025307ad4f5ff8fa72a87409acaeef9' testdata/typed_ir/direct_forward_owner_vault/hand_operations.rs \
-            '735d84257218caf83e0ded343018fcd36e1e4016b4e6517ad000c9f358dfbc64' scripts/verify/verify-direct-owner-v9-forward.py \
+            '43917e4285ebd0f89aced64e20663674c7f2b6ec693369308d09d93a03649118' testdata/typed_ir/direct_forward_owner_vault/hand_operations.rs \
+            '545644debd86e51a118c3467d8aa428335b10f2ff0484cb422d609ad514684fb' scripts/verify/verify-direct-owner-v9-forward.py \
+            '969c4b28df604051e0185a8bfa7990b18ceddcbc5933a38dd944e685610a804b' internal/compiler/typed_ir_owned_resource_v9_manifest_author_test.go \
             'ea8d91351d1e67974024e4d7d1b3fe5b507ff9495fd9a7e5b8891ced28edc54b' internal/compiler/runtime/go_native_visible_byte_input.rs \
             '87851b4906e8703dc27e5c6e4287d1e3f30906b64b8e548db526e10c1cbd8135' cli.go \
             '8d807a5602f6345af7c9595ccd114ef86bb6187e882b010f23598e3b12a24b9f' go.mod \
             | sha256sum --strict --check
+      - name: Authenticate retained actual native and failed hand proof
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/retained-direct-owner-v9-proof.zip"
+          test ! -e "$out"
+          curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 60 --max-filesize 1259657 --noproxy '*' \
+            --proto '=https' --proto-redir '=https' --header "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
+            --output "$out.partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17858642697/zip"
+          test "$(wc -c < "$out.partial")" = 1259657
+          printf '%s  %s\n' 'a2f64083d330fef5c1dd67523290b9397284cc2e0d662c5ca698dfd21402c874' "$out.partial" | sha256sum --strict --check
+          mv "$out.partial" "$out"
+          chmod 0444 "$out"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version: '1.26.3'
@@ -61,13 +79,14 @@ jobs:
         run: |
           set -euo pipefail
           rustup toolchain install 1.93.1 --profile minimal --no-self-update
-      - name: Actual checked manifest, ordinary generated caller and new native/Rust parity
+      - name: Reauthor and rejoin actual ordinary generated caller; retained native and new Rust parity
         shell: bash
         run: |
           set -euo pipefail
           proof="$RUNNER_TEMP/direct-owner-v9-forward-proof"
           python3 scripts/verify/verify-direct-owner-v9-forward.py \
-            --repository "$GITHUB_WORKSPACE" --evidence "$proof"
+            --repository "$GITHUB_WORKSPACE" --evidence "$proof" \
+            --retained-native-proof "$RUNNER_TEMP/retained-direct-owner-v9-proof.zip"
           test -f "$proof/RESULT.json"
           test ! -e "$proof/STOP.json"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
