@@ -17,6 +17,9 @@ import (
 //go:embed runtime/go_native_owned_resource_lifecycle.rs
 var typedIROwnedV7Runtime []byte
 
+//go:embed runtime/go_native_visible_byte_input.rs
+var typedIROwnedVisibleByteRuntime []byte
+
 type typedIROwnedV7RootReceipt struct{
 	Spec typedIROwnedV7RootSpec `json:"source"`
 	ID string `json:"id"`
@@ -52,6 +55,14 @@ func (in *typedIROwnedV7Input) artifact(e irRustEmitter,b *typedIRManualBinding)
 	d:=b.decl
 	module:=fmt.Sprintf("manual_adapter_%d",d.id)
 	params,args:=[]string{},[]string{}
+	var visibleArg string
+	var visibleReceipt *typedIROwnedVisibleByteReceipt
+	if op.visibleByte!=nil{
+		var contracts []*typedIROwnedLifecycleContract
+		for _,part:=range in.operations{contracts=append(contracts,part.contract)}
+		if err:=op.visibleByte.revalidate(e.p,c,contracts);err!=nil{return nil,err}
+		visibleReceipt=&typedIROwnedVisibleByteReceipt{Mode:op.visibleByte.mode,SourceABI:c.ABI,ABI:op.spec.ABISHA256,RuntimeSHA:typedIRManualDigest(typedIROwnedVisibleByteRuntime),Sites:append([]typedIROwnedVisibleByteSite(nil),op.visibleByte.sites...)}
+	}
 	if b.receiver!=0{
 		r,err:=e.rustType(b.receiver);if err!=nil{return nil,err}
 		params=append(params,"receiver: "+r)
@@ -60,6 +71,10 @@ func (in *typedIROwnedV7Input) artifact(e irRustEmitter,b *typedIRManualBinding)
 		t,err:=e.rustType(id);if err!=nil{return nil,err}
 		arg:=fmt.Sprintf("a%d",j);params=append(params,arg+": "+t)
 		gotype:=c.Origin.Type().(*types.Signature).Params().At(j).Type()
+		if op.visibleByte!=nil&&op.visibleByte.mode.Parameter==j{
+			if visibleArg!=""||t!="crate::go_memory::Slice<u8>"||!types.Identical(gotype,types.NewSlice(types.Typ[types.Uint8])){return fail("actual checked visible byte carrier")}
+			visibleArg=arg;args=append(args,"visible_bytes");continue
+		}
 		if scalar,ok:=typedIROwnedLifecycleRustScalar(gotype);ok{
 			if scalar!=t{return fail("actual canonical scalar argument carrier")}
 			args=append(args,arg);continue
@@ -80,6 +95,7 @@ func (in *typedIROwnedV7Input) artifact(e irRustEmitter,b *typedIRManualBinding)
 			args=append(args,arg+"."+e.memoryFieldName(k,f.Name()))
 		}
 	}
+	if (visibleArg!="")!=(op.visibleByte!=nil){return fail("actual complete visible-byte formal binding")}
 	var results []string
 	for _,id:=range b.results{t,err:=e.rustType(id);if err!=nil{return nil,err};results=append(results,t)}
 	if len(results)==0||!typedIRImmutableTextErrorType(e.p,b.results[len(results)-1]){return fail("actual trailing Go error result")}
@@ -103,7 +119,14 @@ func (in *typedIROwnedV7Input) artifact(e irRustEmitter,b *typedIRManualBinding)
 		success="(new_local_resource(value), "+nilError+")"
 	case "read_owned":
 		if b.receiver==0||len(results)!=2||op.guard==nil||op.guard.SourceError==nil{return fail("actual owned read shape")}
-		invoke="checked_resource_read(&receiver, "+policy(op.guard)+", |state| "+hand+"("+joined("state")+"))"
+		call:=hand+"("+joined("state")+")"
+		if visibleArg!=""{
+			// Original nil/retired guard must execute before any input
+			// budget/sample effect. The checked fresh argument cannot
+			// alias resource state or survive in the generated caller.
+			call=fmt.Sprintf("crate::go_native_visible_byte_input::with_visible_readonly_bytes(&%s, %dusize, |visible_bytes| %s)",visibleArg,op.visibleByte.mode.Maximum,call)
+		}
+		invoke="checked_resource_read(&receiver, "+policy(op.guard)+", |state| "+call+")"
 		if types.Identical(c.Origin.Type().(*types.Signature).Results().At(0).Type(),types.NewSlice(types.Typ[types.Uint8])){
 			if results[0]!="crate::go_memory::Slice<u8>"{return fail("actual owned byte result carrier")}
 			success="(materialize_owned_bytes(value).unwrap_or_else(|fault| panic!(\"unsupported owned bytes: {:?}\", fault)), "+nilError+")"
@@ -140,7 +163,7 @@ func (in *typedIROwnedV7Input) artifact(e irRustEmitter,b *typedIRManualBinding)
 		WrapperSHA256:typedIRManualDigest(wrapper),Modes:append([]typedIRManualArgMode{},d.spec.Args...),Role:"manual",
 		Wrapper:wrapper,Source:append([]byte(nil),in.rust...),OwnedResourceID:"go.resource/v1:"+in.manifest.Resource.Package+"#"+in.manifest.Resource.Type,
 		DeclarationID:c.Declaration.ID,DeclarationSHA256:c.Declaration.DeclarationSHA256,BodySHA256:c.Declaration.BodySHA256,
-		OwnedABI:c.ABI,OwnedOperation:c.Mode,HandSymbol:op.spec.Hand},nil
+		OwnedABI:op.spec.ABISHA256,OwnedOperation:c.Mode,HandSymbol:op.spec.Hand,VisibleByteInput:visibleReceipt},nil
 }
 
 func appendTypedIROwnedV7Assets(e irRustEmitter,root *strings.Builder,out map[string][]byte)error{
@@ -160,6 +183,7 @@ func appendTypedIROwnedV7Assets(e irRustEmitter,root *strings.Builder,out map[st
 	rel,err:=filepath.Rel(p.Compiler.root,p.manualManifestPath)
 	if err!=nil||!inPathOwnedV7(p.Compiler.root,p.manualManifestPath){return fmt.Errorf("different actual v7 manifest custody")}
 	receipt:=typedIRManualAssetReceipt{Schema:"go2rust-manual-adapters/receipt-v6",ManifestPath:filepath.ToSlash(rel),ManifestSHA256:typedIRManualDigest(p.manualPlan.manifest)}
+	if in.manifest.Schema==typedIROwnedV8Schema{receipt.Schema="go2rust-manual-adapters/receipt-v7"}
 	resource:=&typedIROwnedV7ResourceReceipt{ID:"go.resource/v1:"+in.manifest.Resource.Package+"#"+in.manifest.Resource.Type,
 		Spec:in.manifest.Resource,HandPath:"src/hand_operations.rs",HandSHA256:typedIRManualDigest(in.rust),
 		RootModulePath:"src/generated_resource.rs",RuntimeSHA256:map[string]string{},ErrorRoots:[]typedIROwnedV7RootReceipt{}}
@@ -183,11 +207,13 @@ func appendTypedIROwnedV7Assets(e irRustEmitter,root *strings.Builder,out map[st
 	roleRaw:=[]byte(role.String());resource.RootModuleSHA256=typedIRManualDigest(roleRaw)
 	if err:=add(resource.RootModulePath,roleRaw);err!=nil{return err}
 	root.WriteString("mod generated_resource;\n")
-	for _,rt:=range []struct{name string;raw []byte}{
+	runtimes:=[]struct{name string;raw []byte}{
 		{"go_native_local_resource",typedIRManualLocalResourceRuntime},
 		{"go_native_readonly_snapshot",typedIRManualReadonlySnapshotRuntime},
 		{"go_native_owned_resource_lifecycle",typedIROwnedV7Runtime},
-	}{
+	}
+	if in.manifest.Schema==typedIROwnedV8Schema{runtimes=append(runtimes,struct{name string;raw []byte}{"go_native_visible_byte_input",typedIROwnedVisibleByteRuntime})}
+	for _,rt:=range runtimes{
 		path:="src/"+rt.name+".rs"
 		if err:=add(path,rt.raw);err!=nil{return err}
 		resource.RuntimeSHA256[path]=typedIRManualDigest(rt.raw)

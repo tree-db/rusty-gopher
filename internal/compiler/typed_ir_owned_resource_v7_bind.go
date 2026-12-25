@@ -44,6 +44,9 @@ func (in *typedIROwnedV7Input) revalidateOperation(d *typedIRManualDecl)error{
 		now.Declaration.decl!=d.decl||d.physicalRust!=in.physicalRust||!bytes.Equal(d.rust,in.rust){
 		return fmt.Errorf("different actual retained checked v7 declaration/ABI/hand asset")
 	}
+	if spec:=d.lifecycle.spec.VisibleByte;spec!=nil{
+		if in.manifest.Schema!=typedIROwnedV8Schema||d.lifecycle.visibleByte==nil||d.lifecycle.visibleByte.mode!=*spec||typedIROwnedVisibleByteABISHA(now.ABI,*spec)!=d.lifecycle.spec.ABISHA256{return fmt.Errorf("different actual retained visible-byte hand ABI")}
+	}else if d.lifecycle.visibleByte!=nil||d.lifecycle.spec.ABISHA256!=now.ABI{return fmt.Errorf("different actual retained direct hand ABI")}
 	return nil
 }
 func (in *typedIROwnedV7Input) recheckPlan(m *typedIRManualPlan)error{
@@ -67,6 +70,9 @@ func (in *typedIROwnedV7Input) recheckPlan(m *typedIRManualPlan)error{
 	if closed.Closed!=in.retire.guard.Closed||closed.Receiver!=in.retire.guard.Receiver||closed.Guard!=in.retire.guard.Guard{return fmt.Errorf("different retained actual owner lifecycle guard")}
 	if err:=typedIROwnedLifecycleDirectBoolRetire(in.program,closed);err!=nil{return err}
 	if err:=typedIROwnedLifecycleStableFields(in.program,in.owner,nil,contracts,nil,closed,nil);err!=nil{return err}
+	for _,d:=range m.decls{if d.lifecycle.visibleByte!=nil{
+		if err:=d.lifecycle.visibleByte.revalidate(in.program,d.lifecycle.contract,contracts);err!=nil{return err}
+	}}
 	return in.program.checkSourceSnapshot()
 }
 
