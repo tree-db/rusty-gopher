@@ -1,0 +1,74 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "purpose": "Fresh ordinary checked immediate receiver method invocations of finite nominal recursive named slices; prior ddd refusal contextual only, no old native or original execution; no first-class related method/callable, dynamic interface, promoted receiver, receiver/argument effects, worker or GC claim.",
+  "prior_native": {
+    "pr": 1070,
+    "run": 51846825431,
+    "artifact": 17871564636,
+    "artifact_sha256": "e3735bf5325703dba6800b9642b38b689b7f50c7b44dd0d8cd055d2473a08f12",
+    "receipt_path": "testdata/typed_ir/recursive-slice/retained-1070.json",
+    "receipt_sha256": "8e2445f0edf10db15ab2afce8a26973d10e173a09901fce31a6fda3f75a6bbfc"
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/recursive-slice/retained-1070.json",
+    "sha256": "8e2445f0edf10db15ab2afce8a26973d10e173a09901fce31a6fda3f75a6bbfc",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 13,
+      "detail": "recursive typed-ir Rust type expansion: 12",
+      "line": 165,
+      "path": "ddd.go"
+    }
+  },
+  "cases": [
+    {
+      "id": "recursive-actual-immediate-receivers",
+      "neutral_source": "package main\ntype T []T\nfunc (t T) Count(extra ...int)int{return len(t)+len(extra)}\nfunc (p *T) Sum(extra ...int)int{return len(extra)}\nfunc (*T) Unnamed(extra ...int)int{return len(extra)}\nfunc (p *T) Put(v T){*p=v}\nfunc (p *T) First()T{return (*p)[0]}\nfunc main(){\n    t:=make(T,2);p:=&t;var n *T\n    println(t.Count(1,2),T.Count(t,1))\n    println(n.Sum(3,4),(*T).Sum(nil,1,2),p.Sum(1))\n    println(((*T)(nil)).Unnamed(4,5),(*T).Unnamed(nil,1),n.Unnamed())\n    args:=[]int{5,6,7}\n    println(p.Sum(args...),(*T).Sum(p,args...))\n    z:=make(T,1)\n    p.Put(z)\n    t[0]=T{}\n    first:=p.First()\n    println(len(t),first==nil,len(z))\n    var nilT T\n    (*T).Put(p,nilT)\n    println(t==nil,len(z),first==nil)\n}\n",
+      "required_markers": [
+        "RecursiveSlice_"
+      ]
+    },
+    {
+      "id": "mutual-recursive-immediate-receivers",
+      "neutral_source": "package main\ntype A []B\ntype B []A\nfunc(a A) Set(b B){a[0]=b}\nfunc(a A) Size()int{return len(a)}\nfunc(p *A) Replace(a A){*p=a}\nfunc(b B) Child()A{return b[0]}\nfunc main(){\n    a:=make(A,1);b:=make(B,1)\n    a.Set(b)\n    alias:=a\n    a[0][0]=A{}\n    child:=B.Child(b)\n    println(child==nil,A.Size(alias),len(a[0]))\n    p:=&a;var nilA A\n    (*A).Replace(p,nilA)\n    println(a==nil,alias.Size(),len(alias[0]),child==nil)\n    a=make(A,1)\n    A.Set(a,b)\n    println(a[0][0]==nil,len(a[0]))\n}\n",
+      "required_markers": [
+        "RecursiveSlice_"
+      ]
+    },
+    {
+      "id": "recursive-bound-method-value-escape",
+      "neutral_source": "package main\ntype T []T\nfunc(p *T) Count(n int)int{return n}\nfunc main(){x:=make(T,1);p:=&x;f:=p.Count;println(f(1))}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile"
+    },
+    {
+      "id": "recursive-method-expression-escape",
+      "neutral_source": "package main\ntype T []T\nfunc(p *T) Count(n int)int{return n}\nfunc main(){x:=make(T,1);p:=&x;f:=(*T).Count;println(f(p,1))}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile"
+    },
+    {
+      "id": "recursive-promoted-bound-method",
+      "neutral_source": "package main\ntype T []T\ntype U struct{*T}\nfunc(p *T) Count(n int)int{return n}\nfunc main(){x:=make(T,1);u:=U{&x};println(u.Count(1))}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile"
+    },
+    {
+      "id": "recursive-method-argument-call",
+      "neutral_source": "package main\ntype T []T\nfunc(p *T) Count(n int)int{return n}\nfunc mark()int{return 7}\nfunc main(){x:=make(T,1);p:=&x;println(p.Count(mark()))}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile"
+    },
+    {
+      "id": "recursive-interface-method-carrier",
+      "neutral_source": "package main\ntype T []T\nfunc(p *T) Count(n int)int{return n}\ntype I interface{Count(int)int}\nfunc main(){x:=make(T,1);var v I=&x;println(v.Count(1))}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile"
+    },
+    {
+      "id": "recursive-method-effectful-receiver",
+      "neutral_source": "package main\ntype T []T\nvar m int\nfunc recv(p *T)*T{m=2;return p}\nfunc(p *T) Count(n int)int{return n}\nfunc main(){x:=make(T,1);p:=&x;m=1;println(recv(p).Count(m))}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile"
+    }
+  ]
+}
