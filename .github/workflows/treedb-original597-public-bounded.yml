@@ -1,0 +1,134 @@
+name: Original frozen TreeDB bounded handwritten public reader
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-original597-public-bounded.yml'
+      - 'scripts/verify/qualify-treedb-original597-public-bounded.py'
+      - 'testdata/typed_ir/treedb_readonly_public_bounded/**'
+      - 'testdata/typed_ir/treedb_readonly_selected_root/root_read.rs'
+      - 'testdata/typed_ir/treedb_readonly_vlog_owned_read/vlog_read.rs'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: treedb-original597-public-bounded-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  actual-public-reader:
+    name: Optional / actual bounded Rust Open Get Has scans Close native transcript
+    if: ${{ github.head_ref == 'generic/original597-public-bounded' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact selected-root base and actual public reader source
+        shell: bash
+        env:
+          EXPECTED_BASE: 565718e74fc11a510d157c764f2953e804cd01b2
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          printf 'actual_base=%s\nevent_base=%s\nactual_head=%s\ncheckout_tree=%s\n' "$EXPECTED_BASE" "$EVENT_BASE" "$EVENT_HEAD" "$(git rev-parse HEAD^{tree})"
+          expected_paths="$(printf '%s\n' '.github/workflows/treedb-original597-public-bounded.yml' 'scripts/verify/qualify-treedb-original597-public-bounded.py' 'testdata/typed_ir/treedb_readonly_selected_root/root_read.rs' 'testdata/typed_ir/treedb_readonly_vlog_owned_read/vlog_read.rs' 'testdata/typed_ir/treedb_readonly_public_bounded/root_v1.rs' 'testdata/typed_ir/treedb_readonly_public_bounded/reader.rs' 'testdata/typed_ir/treedb_readonly_public_bounded/main.rs' | sort)"
+          test "$(git diff --name-only HEAD^1 HEAD | sort)" = "$expected_paths"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          printf '%s  %s\n' \
+            '49d33a1d839607418e0bd0c6d6d6cfb8663d28996e61055daa35ee7aaa4eea72' scripts/verify/qualify-treedb-original597-public-bounded.py \
+            '15c2d46498c62d14f3d488bea235c8307d23ba9c601d9b3d7b2fd594609405e0' scripts/verify/qualify-treedb-original597-vlog-owned-read.py \
+            '77bb3db42310e66ae007424f5d4bf0cf6fd90ff714d3d9789492070a69328619' scripts/verify/restore-treedb-meta-sha256-cargo-custody.py \
+            '447ee2276165c85b60a66fb79f0cd891a95570c089e30398c28de0634d69f10b' scripts/verify/prepare-treedb-meta-sha256-sources.py \
+            'f7b22ba1119296fa431b136c628b93dca1662a9cda1411b2e8b6abdd2654b3b6' internal/compiler/runtime/go_native_local_inventory.rs \
+            '996f4daefea2a27b565920eb9d21f172a0ae46d55a6a660c54e17841d127bd79' internal/compiler/runtime/go_memory.rs \
+            '7ca24a5c9ee6fafff5f4526b14eb94c82fe8d5e823e22458fc80a9255fc043d9' internal/compiler/runtime/go_native_local_inventory_read.rs \
+            '15a2277e8537a34915a109bec97e27c6ab3991b9bd92aa014e2f771cf1c1c527' testdata/typed_ir/treedb_readonly_codec_dict0/codec.rs \
+            '56b27e3092dc5bfd0d8f06824c185c1db39de71c1ba2ffea1f564368f2af3f71' testdata/typed_ir/treedb_readonly_vlog_owned_read/vlog_read.rs \
+            '9f8456d00e5cf54c23610f31387c527fe74d52ca78f79136b71cb53c50271120' testdata/typed_ir/treedb_readonly_stored_leaf_read/leaf_read.rs \
+            '4c0e22db5c70b71a33d25033cf083a1cf36ae6091ca14d84382f440f4ef3fc9e' testdata/typed_ir/treedb_readonly_selected_root/root_read.rs \
+            '874f0d340a9a60aa23e560934755a3cdd720866f644f0cf8fbb864e3184633c1' testdata/typed_ir/treedb_readonly_public_bounded/root_v1.rs \
+            '08e67399984c7a52123df6c5016799068b7bbbe1690f34a1f87d3be4fb3a7c2e' testdata/typed_ir/treedb_readonly_public_bounded/reader.rs \
+            '3c35ec7c84599b65da88c2f20fa6fb7651042290962cd46317cf2d6681cbb0b3' testdata/typed_ir/treedb_readonly_public_bounded/main.rs \
+            | sha256sum --strict --check
+      - name: Fetch exact retained native public and qualified codec SHA2 host custody
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP"
+          fetch_exact() {
+            local id="$1" bytes="$2" sha="$3" out="$4"
+            test ! -e "$out"
+            curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 900 --max-filesize "$bytes" --noproxy '*' \
+              --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+              --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
+              --output "$out.partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$id/zip"
+            test "$(wc -c < "$out.partial")" = "$bytes"
+            printf '%s  %s\n' "$sha" "$out.partial" | sha256sum --strict --check
+            mv "$out.partial" "$out"; chmod 0444 "$out"
+          }
+          fetch_exact 17848944184 4943159 '13c847bc110695d607cfe4bc1006b31f8faa4e1093cdf78375ca7d650e1a86c4' "$tmp/retained-original597-dict0-codec.zip"
+          fetch_exact 17850711087 66538 '257dcf027417eb5012ac13438f63d2b1e4bd936f18c5f448d67d6c8221e95012' "$tmp/retained-original597-owned-file-read.zip"
+          fetch_exact 17847394750 73612657 'ceb5af461c62d5996dee7e213cd7f70a7bc7052dc9bc23a5e1f185a450155ba4' "$tmp/retained-original597-native-public.zip"
+          fetch_exact 17792242242 2258282 '51a58da132c4f72c5c4a4e7357c91aab2e9b5bb4086ceb718aad4855abe94918' "$tmp/retained-original597-sha2-custody.zip"
+      - name: Acquire only exact pinned official serde JSON crate archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TEMP/original597-serde-archives"
+          mkdir "$dest"
+          fetch_crate() {
+            local name="$1" version="$2" checksum="$3" file="$dest/$1-$2.crate"
+            curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 180 --max-filesize 8388608 --noproxy '*' \
+              --proto '=https' --proto-redir '=https' --output "$file.partial" \
+              "https://static.crates.io/crates/$name/$name-$version.crate"
+            printf '%s  %s\n' "$checksum" "$file.partial" | sha256sum --strict --check
+            mv "$file.partial" "$file"; chmod 0444 "$file"
+          }
+          fetch_crate 'serde_json' '1.0.145' '402a6f66d8c709116cf22f558eab210f5a50187f702eb4d7e5ef38d9a7f1c79c'
+          fetch_crate 'serde' '1.0.228' '9a8e94ea7f378bd32cbbd37198a4a91436180c5bb472411e48b5ec2e2124ae9e'
+          fetch_crate 'serde_core' '1.0.228' '41d385c7d4ca58e59fc732af25c3983b67ac852c1a25000afe1175de458b67ad'
+          fetch_crate 'serde_derive' '1.0.228' 'd540f220d3187173da220f885ab66608367b6574e925011a9353e4badda91d79'
+          fetch_crate 'itoa' '1.0.15' '4a5f13b858c8d314ee3e8f639011f7ccefe71f97f96e50151fb991f267928e2c'
+          fetch_crate 'memchr' '2.7.6' 'f52b00d39961fc5b2736ea853c9cc86238e165017a493d1d5c8eac6bdc4cc273'
+          fetch_crate 'ryu' '1.0.20' '28d3b2b1366ec20994f1fd18c3c594f05c5dd4bc44d8bb0c1c632c8d6829481f'
+          fetch_crate 'proc-macro2' '1.0.101' '89ae43fd86e4158d6db51ad8e2b80f313af9cc74f5c0e03ccb87de09998732de'
+          fetch_crate 'quote' '1.0.41' 'ce25767e7b499d1b604768e7cde645d14cc8584231ea6b295e9c9eb22c02e1d1'
+          fetch_crate 'syn' '2.0.106' 'ede7c438028d4436d71104916910f5bb611972c5cfd7f89b8300a8186e6fada6'
+          fetch_crate 'unicode-ident' '1.0.19' 'f63a545481291138910575129486daeaf8ac54aee4387fe7906919f7830c7d9d'
+          chmod 0555 "$dest"
+      - name: Install pinned Rust toolchain (driver verifies physical binaries)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Offline Go-free actual public-equivalent reader and Open mutation controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/original597-public-bounded-proof"
+          python3 scripts/verify/qualify-treedb-original597-public-bounded.py \
+            --repository "$GITHUB_WORKSPACE" --evidence "$proof" \
+            --codec-artifact "$RUNNER_TEMP/retained-original597-dict0-codec.zip" \
+            --read-artifact "$RUNNER_TEMP/retained-original597-owned-file-read.zip" \
+            --native-artifact "$RUNNER_TEMP/retained-original597-native-public.zip" \
+            --sha-artifact "$RUNNER_TEMP/retained-original597-sha2-custody.zip" \
+            --serde-archives "$RUNNER_TEMP/original597-serde-archives"
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: original597-public-bounded-proof
+          path: ${{ runner.temp }}/original597-public-bounded-proof/**
+          if-no-files-found: warn
+          retention-days: 14
+          include-hidden-files: true
