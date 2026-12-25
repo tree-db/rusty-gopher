@@ -1,0 +1,36 @@
+{
+  "schema": "rusty-gopher-ordinary-plain-run-baseline/v1",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "version": "go1.26.3",
+  "platform": "linux/amd64",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "testdir_sha256": "a51e70082b44e158392dc4d99dfbd73b2abf2eb75caf17c8c99cd5f2035c781b",
+  "purpose": "Fresh independently frozen untouched official ordinary concurrency commands after checked direct/closure/finite indirect Go invocation, mixed select and canonical scheduler hint: post-startup global channel assignment and closure, pointer-bound method value retained in returned closure with nested worker and stack growth, and actual unchanged interface-channel pointer transport stress. Measure each native original once, no compiler/runtime change or test-size modification.",
+  "cases": [
+    {
+      "id": "fixedbugs-bug067",
+      "path": "test/fixedbugs/bug067.go",
+      "bytes": 266,
+      "git": "aaeefb0ba16fa53310c7ffffccc36e534ace7dee",
+      "sha256": "9151da8862a82fc6f6902425799bf886ea1c8707737b895cf3144f46ba681963",
+      "output": null
+    },
+    {
+      "id": "fixedbugs-issue10353",
+      "path": "test/fixedbugs/issue10353.go",
+      "bytes": 917,
+      "git": "87771d400d31c82176a18717f290659b7848d5ac",
+      "sha256": "45c43205031d69e62c9d2bc0962f553bff092f71887af03d3c3cc628cc6daf6c",
+      "output": null
+    },
+    {
+      "id": "fixedbugs-issue13169",
+      "path": "test/fixedbugs/issue13169.go",
+      "bytes": 703,
+      "git": "03c52e2951d7c132462841d3fbe104f506aeec69",
+      "sha256": "8b4a6fef5f628c9f7fe9bd047510731dbda7641e5e82b7acb3b52f86201df8d6",
+      "output": null
+    }
+  ]
+}
