@@ -1,4 +1,4 @@
-name: Original complete 597-key startup and source-call diagnostic
+name: Original complete 597-key checked source references and root facts
 on:
   pull_request:
     paths:
@@ -13,7 +13,7 @@ concurrency:
 jobs:
   actual-original597-full-diagnostic:
     name: Optional / original complete local readonly.Open ordinary archive diagnostic
-    if: ${{ github.head_ref == 'generic/original597-full-readonly-startup-calls-diagnostic' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.head_ref == 'generic/original597-full-readonly-refs-root-facts-diagnostic' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
     timeout-minutes: 85
     steps:
@@ -24,23 +24,24 @@ jobs:
       - name: Authenticate exact candidate and retained source custody
         shell: bash
         env:
-          EXPECTED_BASE: 1eef69ebe38f89c33498eda3e4638123882cbac3
+          EXPECTED_BASE: eac6ce02ef27f5c90049774d815085927ad75f55
           EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
           EVENT_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
-          test "$(git rev-parse HEAD^1^{tree})" = '5b8a5e36432dcb058075191201b9d72aa79bb481'
-          test "$(git rev-parse HEAD^1^1)" = '59b9534d320b179bf65e928033c533ab286487dd'
-          test "$(git rev-parse HEAD^1^1^1)" = '3402c950d70c24328bd387cf28589ba37ed22506'
+          test "$(git rev-parse HEAD^1^{tree})" = 'dc267586f2de6272d5dd5630ccb0c1c2059ee088'
+          test "$(git rev-parse HEAD^1^1)" = '6f92de4d5d6c095b28f705a45a766077e58c1bb4'
+          test "$(git rev-parse HEAD^1^1^1)" = 'ed363c5d9fdb8d56e0861ec30e31596b9b9716c2'
+          test "$(git rev-parse HEAD^1^1^1^1)" = 'ba8dc76f87799301c8fac740e53e77e22ad1ad1a'
           expected=$(printf '%s\n' '.github/workflows/treedb-original597-full-readonly-archive-diagnostic.yml' | LC_ALL=C sort)
           test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           printf 'actual_base=%s\nevent_base=%s\nactual_head=%s\ncheckout_tree=%s\n' "$EXPECTED_BASE" "$EVENT_BASE" "$EVENT_HEAD" "$(git rev-parse HEAD^{tree})"
-          test "$(git rev-parse HEAD:internal/compiler)" = 'c20798edb59a7d7b3157468455c117acd3886dbc'
-          test "$(git rev-parse HEAD:internal/compiler/runtime)" = '85414e2b23859d7273bce840e85503c400016361'
+          test "$(git rev-parse HEAD:internal/compiler)" = 'a899f33e2371cf104616e0cd5255169d0cfdf5ff'
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = 'a0d72f129a31a17b67c8713dbb64175822ad8c0c'
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
           printf '%s  %s\n' \
             '9a3629608a1acfd1c2da0dd9b65c6d6cdb2d319b230ebb11c555f3a53dc4fcd4' scripts/verify/qualify-treedb-original597-full-readonly-archive-diagnostic.py \
@@ -83,7 +84,7 @@ jobs:
           fetch_exact 17789030735 145068479 'ade0ef622e2746470bc417706f65ed79051207891e533f4a724b21c0e32c0a02' "$tmp/retained-treedb-writer-source-success.zip"
           fetch_exact 17787352416 329166554 'bfc92bcf04f90637639aca717d5bbc1121219644cffecc9dd60e767fb283ffdb' "$tmp/retained-treedb-original-writer-source-stop.zip"
           fetch_exact 17777774358 89017249 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$tmp/retained-treedb-page-native-input.zip"
-      - name: One actual checked-source calls and startup census with retained local v1 body
+      - name: One actual checked-source references and root facts census with retained local v1 body
         shell: bash
         run: |
           set -euo pipefail
@@ -92,25 +93,25 @@ jobs:
           python3 - "$tmp/checked-source-axis.json" "$(git rev-parse HEAD^1)" "$(git rev-parse HEAD^2)" "$(git rev-parse HEAD^{tree})" <<'PY'
           import json,sys
           result={
-              "schema":"rg-original597-startup-calls-retry-axis/v1",
+              "schema":"rg-original597-source-reference-root-facts-retry-axis/v1",
               "previous_actual":{
-                  "run":51798693406,
-                  "head":"4d7585de5aadea77590faf7ff03217a966f52104",
-                  "tree":"c2751e214d5b75898d009ff9d987c4f761fe6ed9",
-                  "artifact":17853703231,
-                  "artifact_bytes":24791941,
-                  "artifact_sha256":"1119d36d0aa8ce5766843c62091859248d332cd93c3a076d0a9c8246af0088e9",
-                  "report_sha256":"9040a67e990c1beb9d921a7fed785a2b74e26a031b2eebc10b960dfd867df2ef",
+                  "run":51801048585,
+                  "head":"53d5fa2b033b6eae856fb7d3b42e843fe1e10e32",
+                  "tree":"ed51d1ef35f02eef46e7552627fe9fd9137335c1",
+                  "artifact":17853688896,
+                  "artifact_bytes":26642323,
+                  "artifact_sha256":"e3a35384300e41b2a0c9c164fe4012b1ef550b5dfd86a13adfe95f471a84faca",
+                  "report_sha256":"e0438f617acbf8a91c4162ce129f0e9bc08400d3f270b8949b9df70c0aaa3b1a",
                   "source_snapshot_sha256":"4c54a81fcee0541bd7c3370e18612f46bad9f4fc711890f193bb06208d9a000b",
                   "selection_sha256":"8aba354fae323cc064e5412209baa97b306155bad2fd2dbc2bd5c7b64562a5ef",
                   "normal_failure":"invalid selected archived package metadata: github.com/klauspost/compress/huff0",
                   "function_rows":0,
-                  "actual_source_census":{"modules":8,"manifest_authenticated":8,"nonstandard_owners":54,"source_preflight_checked":25,"source_preflight_refused":29,"blocked_by_module":0,"typecheck_started":False,"diagnostic_source_checked":54,"checked_declarations":4415,"bodyless_declarations":299}
+                  "actual_source_census":{"modules":8,"manifest_authenticated":8,"nonstandard_owners":54,"source_preflight_checked":25,"source_preflight_refused":29,"blocked_by_module":0,"typecheck_started":False,"diagnostic_source_checked":54,"checked_declarations":4415,"bodyless_declarations":299,"startup_variable_roots":384,"explicit_init_roots":8,"checked_syntactic_calls":39209,"direct_bodyless_target_sites":912}
               },
               "actual_parent":sys.argv[2],"actual_head":sys.argv[3],"actual_checkout_tree":sys.argv[4],
-              "combined_compiler_source_axis":"actual checked original source syntactic call-site and Go/types InitOrder startup-root inventories; no runtime reachability, foreign/provider/body/IR or manual authority expansion",
-              "qualified_candidate_source_chain":["1eef69ebe38f89c33498eda3e4638123882cbac3","59b9534d320b179bf65e928033c533ab286487dd","3402c950d70c24328bd387cf28589ba37ed22506"],
-              "unchanged":"exact original source/cache/native #955, DecodeHeader v1 body and actual #991 unchanged #962 driver. Its CHANGED-AXIS.json records the earlier #959 transition; this receipt defines the current comparison.",
+              "combined_compiler_source_axis":"actual original checked global and callable-value syntax references plus checker constant and exact checked errors.New text-error constructor root facts; no runtime reachability, effect/no-observer, foreign/provider/body/IR or manual authority expansion",
+              "qualified_candidate_source_chain":["eac6ce02ef27f5c90049774d815085927ad75f55","6f92de4d5d6c095b28f705a45a766077e58c1bb4","ed363c5d9fdb8d56e0861ec30e31596b9b9716c2","ba8dc76f87799301c8fac740e53e77e22ad1ad1a"],
+              "unchanged":"exact original source/cache/native #955, DecodeHeader v1 body and actual #996 unchanged #962 driver. Its CHANGED-AXIS.json records the earlier #959 transition; this receipt defines the current comparison.",
               "native_reexecution":False
           }
           with open(sys.argv[1],"x") as f: json.dump(result,f,indent=2,sort_keys=True)
@@ -425,12 +426,121 @@ jobs:
           with (p/"DIAGNOSTIC-STARTUP-ROOTS-AND-CALLS-SUMMARY.json").open("x") as out:json.dump(observation,out,sort_keys=True,indent=2)
           with (p/"DIAGNOSTIC-COMMAND-ENTRY-AND-BODYLESS-SYNTAX.json").open("x") as out:json.dump({"entry_syntactic_calls":entry_sites,"bodyless_direct_syntactic_calls":bodyless_calls},out,sort_keys=True,indent=2)
           print("ACTUAL_DIAGNOSTIC_STARTUP_ROOTS_AND_CALLS",json.dumps(observation,sort_keys=True))
+          assert typechecked==54 and declarations==4415 and len(bodyless)==299
+          assert total_roots==384 and len(init_ids)==8 and len(seen_calls)==39209 and len(bodyless_calls)==912
+          refs=nested.get("source_references")
+          if not refs or not refs.get("complete"):
+              print("ACTUAL_SOURCE_REFERENCES_UNAVAILABLE",json.dumps((refs or {}).get("failure")))
+              raise SystemExit(1)
+          assert refs["schema"]=="go2rust-archive-diagnostic-source-references/v1" and not refs.get("failure")
+          global_by_id={}
+          for decl in refs["global_declarations"]:
+              owner,raw,digest=file_by_logical[decl["go_file"]]
+              lo,hi=decl["go_start"],decl["go_end"]
+              assert owner==decl["package"] and decl["id"]=="go.global/v1:"+owner+"#"+decl["name"]
+              assert decl["id"] not in global_by_id and decl["name"]!="_" and decl["checked_type"] and decl["go_sha256"]==digest
+              assert 0<=lo<hi<=len(raw) and sha(raw[lo:hi])==decl["declaration_sha256"]
+              global_by_id[decl["id"]]=decl
+          reference_kinds=collections.Counter();global_access=collections.Counter();root_global_access=collections.Counter()
+          cross_source_globals=collections.Counter();decl_reference_counts=collections.Counter();unknown_reference_counts=collections.Counter()
+          caller_owner="treedb.dev/cmd/readonly_full_probe"
+          caller_ids={f"go.func/v1:{caller_owner}#{name}" for name in ("hexBytes","scan","runReader","main")}
+          assert caller_ids<=set(decl_by_id)
+          caller_refs=[];display_flags_refs=[];flag_callable_refs=[];ref_seen=set()
+          watched_globals={"go.global/v1:github.com/klauspost/cpuid/v2#"+name for name in ("displayFeats","detectArmFlag","disableFlag")}
+          assert watched_globals<=set(global_by_id)
+          watched_function="go.func/v1:github.com/klauspost/cpuid/v2#Flags"
+          assert watched_function in decl_by_id
+          for ref in refs["sites"]:
+              file=ref["go_file"];owner,raw,digest=file_by_logical[file]
+              lo,hi=ref["go_start"],ref["go_end"];key=(file,lo,hi)
+              assert key not in ref_seen and digest==ref["go_sha256"] and 0<=lo<hi<=len(raw) and sha(raw[lo:hi])==ref["reference_sha256"]
+              ref_seen.add(key)
+              region=ref["owner"]
+              if region in decl_by_id:
+                  declared,decl=decl_by_id[region]
+                  assert declared==owner and decl["go_file"]==file and decl["go_start"]<=lo<hi<=decl["go_end"] and decl["status"]=="source_checked_unprobed"
+                  decl_reference_counts[region]+=1
+              else:
+                  assert region in by_region and any(a<=lo<hi<=b for a,b in by_region[region])
+              k=ref["kind"];target=ref.get("target");access=ref.get("syntactic_access")
+              reference_kinds[k]+=1
+              if region in caller_ids:caller_refs.append(ref)
+              if k=="global":
+                  assert target in global_by_id
+                  g=global_by_id[target]
+                  assert ref["target_package"]==g["package"] and ref["target_name"]==g["name"]
+                  if target in watched_globals:display_flags_refs.append(ref)
+                  if owner!=g["package"]:cross_source_globals[target]+=1
+              elif k=="opaque_global":
+                  assert not target and ref["target_package"] not in owners
+              elif k in ("function_value","method_value","method_expression"):
+                  assert target in decl_by_id
+                  target_owner,target_decl=decl_by_id[target]
+                  assert ref["target_package"]==target_owner and ref["target_name"]==target_decl["function"]
+                  if target==watched_function:flag_callable_refs.append(ref)
+              else:
+                  assert k in ("dynamic_interface_reference","opaque_callable_reference","unresolved_callable_reference") and not target
+                  unknown_reference_counts[k]+=1
+              if k in ("global","opaque_global"):
+                  assert access in ("read","write","write_derived","read_write","read_write_derived","address","address_derived")
+                  global_access[access]+=1
+                  if region in init_ids or region in by_region:root_global_access[access]+=1
+              else:assert not access
+          # Distinct literal caller identity obligation, not inferred
+          # from errors.Is string output or method names alone.
+          err_closed="go.global/v1:treedb.dev/readonly#ErrClosed"
+          assert err_closed in global_by_id
+          visible=[ref for ref in caller_refs if ref.get("target")==err_closed]
+          assert len(visible)==3 and all(r["kind"]=="global" and r["syntactic_access"]=="read" and r["owner"]==f"go.func/v1:{caller_owner}#runReader" for r in visible)
+          actual_flag_calls=[site for site in calls["sites"] if site.get("target")==watched_function]
+          constant_roots=[];text_error_roots=[]
+          source_roots_by_owner=collections.defaultdict(lambda:collections.Counter())
+          calls_by_region=collections.defaultdict(list)
+          for site in calls["sites"]:calls_by_region[site["owner"]].append(site)
+          for r in startup["packages"]:
+              for v in r["variable_initializers"]:
+                  owner=r["package"]
+                  assert type(v["rhs_is_checked_constant"])==bool and type(v["rhs_is_checked_text_error_constructor"])==bool
+                  assert not (v["rhs_is_checked_constant"] and v["rhs_is_checked_text_error_constructor"])
+                  source_roots_by_owner[owner]["actual_variable_roots"]+=1
+                  if v["rhs_is_checked_constant"]:
+                      constant_roots.append(v);source_roots_by_owner[owner]["checker_constant_roots"]+=1
+                  if v["rhs_is_checked_text_error_constructor"]:
+                      text_error_roots.append(v);source_roots_by_owner[owner]["checked_text_error_constructor_roots"]+=1
+                      assert len(v["lhs"])==1 and v["lhs"][0]["checked_type"]=="error"
+                      actual=[site for site in calls_by_region[v["owner"]]
+                          if site["kind"]=="opaque_callable" and site.get("target_package")=="errors" and site.get("target_name")=="New"
+                          and site["go_file"]==v["go_file"] and v["go_start"]<=site["go_start"]<site["go_end"]<=v["go_end"] and not site.get("closure_depth",0)]
+                      assert len(actual)==1
+          assert len(constant_roots)==startup["checker_constant_initializer_count"]
+          assert len(text_error_roots)==startup["checked_text_error_initializer_count"]
+          assert any(v["go_file"]=="readonly/readonly.go" and len(v["lhs"])==1 and v["lhs"][0]["name"]=="ErrClosed" for v in text_error_roots)
+          ref_summary={"schema":"rg-original597-checked-source-references-and-root-facts-observed/v1",
+              "checked_source_owners":len(owners),"source_global_declarations":len(global_by_id),"physical_syntactic_references":len(ref_seen),
+              "syntactic_reference_kinds":dict(reference_kinds),"syntactic_global_accesses":dict(global_access),
+              "startup_root_global_reference_accesses":dict(root_global_access),"unknown_syntactic_reference_kinds":dict(unknown_reference_counts),
+              "checked_constant_rhs_count":len(constant_roots),"checked_text_error_constructor_rhs_count":len(text_error_roots),
+              "source_root_facts_by_owner":{k:dict(v) for k,v in source_roots_by_owner.items()},
+              "actual_original_caller_errclosed_syntactic_loads":len(visible),"cpuid_flags_direct_call_sites":len(actual_flag_calls),
+              "cpuid_flags_callable_value_sites":len(flag_callable_refs),"cpuid_flag_global_syntactic_reference_sites":len(display_flags_refs),
+              "cross_source_global_targets":len(cross_source_globals),"source_effect_or_no_observer_proved":False,"foreign_or_manual_provider_grant":False}
+          with (p/"DIAGNOSTIC-SOURCE-REFERENCES-AND-ROOT-FACTS-SUMMARY.json").open("x") as out:json.dump(ref_summary,out,sort_keys=True,indent=2)
+          with (p/"DIAGNOSTIC-STARTUP-OBSERVER-EVIDENCE.json").open("x") as out:json.dump({
+              "original_caller_syntactic_references":caller_refs,"source_global_errclosed_declaration":global_by_id[err_closed],
+              "cpuid_flag_source_globals":[global_by_id[k] for k in sorted(watched_globals)],
+              "cpuid_flag_source_global_references":display_flags_refs,"cpuid_flags_direct_calls":actual_flag_calls,
+              "cpuid_flags_callable_value_references":flag_callable_refs,"cross_source_global_targets":dict(cross_source_globals),
+              "checked_constant_roots":constant_roots,"checked_text_error_constructor_roots":text_error_roots,
+              "limits":"syntactic evidence only; not proof of actual phase, mutation, no aliases, startup effects, or source-provider authority"
+          },out,sort_keys=True,indent=2)
+          print("ACTUAL_SOURCE_REFERENCES_AND_ROOT_FACTS",json.dumps(ref_summary,sort_keys=True))
           PY
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
-          name: original597-full-local-readonly-startup-calls-diagnostic-proof
+          name: original597-full-local-readonly-source-refs-root-facts-diagnostic-proof
           path: |
             ${{ runner.temp }}/treedb-original597-full-readonly-archive-diagnostic-proof/**
             ${{ runner.temp }}/checked-source-axis.json
