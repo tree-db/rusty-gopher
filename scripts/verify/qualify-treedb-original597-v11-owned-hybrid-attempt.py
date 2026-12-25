@@ -575,10 +575,10 @@ def main():
         "compiler-build.stderr":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
         "compiler-build.stdout":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
     }
-    prior_combined_zip=nd.raw(a.prior_attempt,102203503,"ee54071e6bf5793077cd4d053ddb6d889c742dc5731c88c8a2b723f88e8d9b07")
+    prior_combined_zip=nd.raw(a.prior_attempt,76316317,"7dd6853828608e81f02d4f23c6e319f50d7e8822acdd79db601513d2dd70676a")
     with zipfile.ZipFile(io.BytesIO(prior_combined_zip)) as z:
         rows=z.infolist();all_members={x.filename:x for x in rows}
-        req(len(rows)==len(all_members)==377,"different exact previous actual combined source/IR archive")
+        req(len(rows)==len(all_members)==384,"different exact previous actual combined source/IR archive")
         roster={}
         for name,zi in all_members.items():
             req(name and not name.startswith("/") and ".." not in Path(name).parts and not zi.is_dir()
@@ -587,8 +587,8 @@ def main():
             data=z.read(zi);req(len(data)==zi.file_size,"different complete prior raw member size")
             roster[name]={"bytes":len(data),"sha256":sha(data)}
         roster_digest=sha("".join(f"{name} {row['bytes']} {row['sha256']}\n" for name,row in sorted(roster.items())).encode("utf-8"))
-        req(roster_digest=="6fe0916d187e4745231962ee27bf6747effb07c6d792c38b35fb21bf74987d16",
-            "different independent exact prior actual reviewed V2 377-member raw roster")
+        req(roster_digest=="61897c0f9bb9c009e5caab062e00f58415333d04ccf79f2f955f985a356d35ec",
+            "different independent exact prior V2 registry compiler STOP 384-member raw roster")
         nd.emit_json(proof/"RETAINED-PREVIOUS-COMBINED-RAW-MEMBER-PINS.json",roster)
         lookup=all_members
         prefix="retained-actual-private-library/"
@@ -962,7 +962,7 @@ def main():
             ("candidate-runnable-assets/native-reference-process-receipt.json",(928886,"51c4d2888558075c4556232e815e27397806551aa71bf3250869d80d1ebc94ac")),
             ("candidate-runnable-assets/reviewed-startup-selection.json",(32282,"bcdb45e47783918cf9f7c10d6feb0e1ecbb7d3524ee0969d7016c6b2fa32db36")),
         ):
-            nd.emit(prior_actual_v2/name,retained_member(lookup[name],pin))
+            nd.emit(prior_actual_v2/name,retained_member(lookup["retained-actual-reviewed-v2-registration-refusal/"+name],pin))
         prior_v2_result=nd.object_json(nd.raw(prior_actual_v2/"RESULT.json"))
         prior_v2_status=nd.object_json(nd.raw(prior_actual_v2/"translation.status.json"))
         prior_v2_compiler_status=nd.object_json(nd.raw(prior_actual_v2/"compiler-build.status.json"))
@@ -1000,6 +1000,41 @@ def main():
             and prior_v2_source["status"]=="checked_actual_material_combined_source_ir_candidate_no_execution_or_omission_authority"
             and prior_v2_source["refusals"]==[],
             "different exact previously authored actual v2 input and measured next registry refusal")
+        previous_registry_compiler_stop=proof/"retained-v2-registry-compiler-stop"
+        for name,pin in (
+            ("STOP.json",(163,"3d82cd9ae932326d68f0d82528c46897dd41e9733fd3e187c5c6742d2fd461c6")),
+            ("EXACT-REVIEWED-V2-RUNNABLE-INPUT.json",(2789,"7b574c032ae9b461076b9a0c7957a73a10388ef225141abcc03587fe48a0e459")),
+            ("candidate-runnable-assets/startup-disposition.json",(269254,"9941f8bdbb5476c95a34863fe61ae40f7060f1d667bb8f57790af0ed0ef1fd5a")),
+            ("candidate-runnable-assets/runnable-adapters.json",(873,"43a47812ec527dba76cf20c390036ebf20a0f2db67e920b459b67f9fe755b28f")),
+            ("candidate-runnable-assets/native-reference-result.json",(3137,"ab82476918ceb697a789b0d9d21898e93b87a6427cfd6f8e97484b1f976948d1")),
+            ("candidate-runnable-assets/native-reference-process-receipt.json",(928886,"51c4d2888558075c4556232e815e27397806551aa71bf3250869d80d1ebc94ac")),
+            ("candidate-runnable-assets/reviewed-startup-selection.json",(32282,"bcdb45e47783918cf9f7c10d6feb0e1ecbb7d3524ee0969d7016c6b2fa32db36")),
+            ("compiler-build.request.json",(1655,"aa252e3be24ecff45f2a2b5c3a7b696e510845392256c9cf09c857072391fec1")),
+            ("compiler-build.status.json",(190,"e4c5fa8e736a668fb1a2bb3aade34ae02ffefedfee3b22d0a0b12215e0c8a4d8")),
+            ("compiler-build.stderr",(290,"42f7b2bc383bced7aec80c9c0c5e5efed703a6097fa646e6667cf63b20917976")),
+            ("compiler-build.stdout",(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")),
+            ("RETAINED-PREVIOUS-COMBINED-RAW-MEMBER-PINS.json",(65132,"c8b121a4f1008e820d7ffd870d693dd9ee99fae4a1c0cfeeed0474616d813584")),
+        ):
+            nd.emit(previous_registry_compiler_stop/name,retained_member(lookup[name],pin))
+        stop=nd.object_json(nd.raw(previous_registry_compiler_stop/"STOP.json"))
+        stop_status=nd.object_json(nd.raw(previous_registry_compiler_stop/"compiler-build.status.json"))
+        stop_err=nd.raw(previous_registry_compiler_stop/"compiler-build.stderr")
+        stop_out=nd.raw(previous_registry_compiler_stop/"compiler-build.stdout")
+        req(stop=={"phase":"build_current_explicit_archive_owned_runnable_compiler",
+            "reason":"failed actual native stage: compiler-build","translation_launched":False}
+            and stop_status["exit"]==1 and stop_status["stderr_sha256"]==sha(stop_err)
+            and stop_status["stdout_sha256"]==sha(stop_out) and not stop_out
+            and stop_err==b"# example.invalid/go2rust/internal/compiler\ninternal/compiler/typed_ir_archived_original_closed_env_default_source.go:76:22: cannot use source.Compiler.ext.Import(owner) (value of interface type error) as ast.Expr value in assignment: error does not implement ast.Expr (missing method End)\n"
+            and not any(name in lookup for name in ("RESULT.json","translation.request.json","translation.status.json","translation.stdout","translation.stderr"))
+            and not any(name.startswith("generated-runnable/") for name in lookup),
+            "different exact measured prior registry compiler-only STOP scope")
+        req(nd.raw(previous_registry_compiler_stop/"EXACT-REVIEWED-V2-RUNNABLE-INPUT.json")==prior_v2_input_raw
+            and nd.raw(previous_registry_compiler_stop/"candidate-runnable-assets/startup-disposition.json")==prior_v2_manifest_raw
+            and nd.raw(previous_registry_compiler_stop/"candidate-runnable-assets/runnable-adapters.json")==prior_v2_wrapper_raw
+            and nd.raw(previous_registry_compiler_stop/"candidate-runnable-assets/native-reference-result.json")==prior_v2_native_result
+            and nd.raw(previous_registry_compiler_stop/"candidate-runnable-assets/native-reference-process-receipt.json")==prior_v2_native_process
+            and nd.raw(previous_registry_compiler_stop/"candidate-runnable-assets/reviewed-startup-selection.json")==prior_v2_selection,
+            "different exact retained prior V2 input bytes before measured registry compiler STOP")
         for name,pin in emission_refusal_pins.items():
             item=lookup["retained-library-emission-refusal/"+name]
             req(not item.is_dir() and not item.flag_bits&1 and stat.S_IFMT(item.external_attr>>16) in (0,stat.S_IFREG) and item.file_size==pin[0],
@@ -1609,6 +1644,7 @@ def main():
         "explicit_reviewed_candidate_ids":53,"explicit_unresolved_remaining":remaining,
         "new_explicit_v2_profile_authored":False,
         "actual_exact_previous_v2_registry_refusal":nd.record(prior_actual_v2/"ACTUAL-RUNNABLE-OWNERSHIP-DETAIL-RAW.json"),
+        "retained_previous_v2_registry_compiler_stop":nd.record(previous_registry_compiler_stop/"STOP.json"),
         "retained_previous_v2_host_stop":nd.record(proof/"retained-previous-v2-host-stop/STOP.json"),
         "actual_author_report":nd.record(report),"actual_requested_operations":len(specs),"compiler":compiler_pin,
         "actual_current_refusal":nd.record(proof/"ACTUAL-RUNNABLE-OWNERSHIP-REFUSAL.json"),

@@ -10,6 +10,7 @@ on:
 permissions:
   contents: read
   actions: read
+  pull-requests: read
 concurrency:
   group: original597-combined-source-ir-${{ github.event.pull_request.number }}
   cancel-in-progress: false
@@ -40,9 +41,9 @@ jobs:
           test "$EVENT_BASE" = "$EXPECTED_BASE"
           expected="$(printf '%s\n' '.github/workflows/treedb-original597-v11-owned-hybrid-attempt.yml' 'internal/compiler/typed_ir_archived_blank_interface_assertion_source.go' 'internal/compiler/typed_ir_archived_blank_interface_assertion_source_test.go' 'internal/compiler/typed_ir_archived_bounded_language_runtime_bootstrap_contract.go' 'internal/compiler/typed_ir_archived_combined_candidate_input_route.go' 'internal/compiler/typed_ir_archived_combined_candidate_input_test.go' 'internal/compiler/typed_ir_archived_combined_candidate_observation.go' 'internal/compiler/typed_ir_archived_combined_startup_root_effect_candidates.go' 'internal/compiler/typed_ir_archived_combined_synthetic_init_resource_fence.go' 'internal/compiler/typed_ir_archived_deferred_closure_factory_source.go' 'internal/compiler/typed_ir_archived_deferred_closure_factory_source_test.go' 'internal/compiler/typed_ir_archived_finite_local_array_iife_source.go' 'internal/compiler/typed_ir_archived_finite_local_array_iife_source_test.go' 'internal/compiler/typed_ir_archived_fresh_bitset_constructor_source.go' 'internal/compiler/typed_ir_archived_fresh_bitset_constructor_source_test.go' 'internal/compiler/typed_ir_archived_local_endian_probe_source.go' 'internal/compiler/typed_ir_archived_local_endian_probe_source_test.go' 'internal/compiler/typed_ir_archived_opaque_no_local_known_directives.go' 'internal/compiler/typed_ir_archived_opaque_retained_stock_snapshot_census.go' 'internal/compiler/typed_ir_archived_opaque_stock_local_value_effects.go' 'internal/compiler/typed_ir_archived_opaque_stock_local_value_effects_test.go' 'internal/compiler/typed_ir_archived_original_closed_env_default_source.go' 'internal/compiler/typed_ir_archived_owned_combined_schedule.go' 'internal/compiler/typed_ir_archived_owned_library_emitter.go' 'internal/compiler/typed_ir_archived_owned_library_hand_wrapper.go' 'internal/compiler/typed_ir_archived_owned_private_initializer_effects.go' 'internal/compiler/typed_ir_archived_owned_runnable_binding.go' 'internal/compiler/typed_ir_archived_owned_runnable_bound_method_callee.go' 'internal/compiler/typed_ir_archived_owned_runnable_input.go' 'internal/compiler/typed_ir_archived_owned_runnable_input_test.go' 'internal/compiler/typed_ir_archived_owned_runnable_nil_copy_matcher.go' 'internal/compiler/typed_ir_archived_owned_runnable_ownership.go' 'internal/compiler/typed_ir_archived_owned_runnable_render.go' 'internal/compiler/typed_ir_archived_owned_runnable_route.go' 'internal/compiler/typed_ir_archived_runnable_canonical_error_metadata_effect.go' 'internal/compiler/typed_ir_archived_runnable_local_ownership_constructors.go' 'internal/compiler/typed_ir_archived_runnable_private_callable_registration_contract.go' 'internal/compiler/typed_ir_archived_runnable_startup_disposition_binder.go' 'internal/compiler/typed_ir_combined_canonical_signature_receiver_metadata_test.go' 'internal/compiler/typed_ir_loader.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_handle_ir_observation.go' 'internal/compiler/typed_ir_rust.go' 'internal/compiler/typed_ir_rust_memory.go' 'scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/combined-adapters.json' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/material-startup-adapters.json' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/reviewed-startup-selection.json' | LC_ALL=C sort)"
           test "$(git diff --name-only "$EXPECTED_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
-          test "$(git rev-parse HEAD:internal/compiler)" = '50c5e87468656221b0d41248ec2fe19ff5972764'
+          test "$(git rev-parse HEAD:internal/compiler)" = 'd1464f48da98e4d46bb9b5fac6174c05c863939d'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = '722ffac1de29ebbb1f0931dfdb51b6725d955934'
-          printf '%s  %s\n' '9baa6b4f86c076fcb307e7041a9206eeab0221aafbe705657422f635ff87f1e6' scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py \
+          printf '%s  %s\n' '6ef42fc59ca317a7a09728629208ad09e1c0630c7aec77d5485d8b208950a931' scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py \
             'e9d5907c9697b7bb61418bfd2712f9993eb3b6d193ed3de52e83fc415f7fd14c' testdata/typed_ir/treedb_readonly_original_owned_hybrid/combined-adapters.json \
             'f8c90c3d76c2c91a54883c245f549c1285aba2baf1dc3c1a1c22fa7562aefc23' testdata/typed_ir/treedb_readonly_original_owned_hybrid/library-adapters.json \
             '9623497bc846da1b210925a985c812d76ff01dacf92a2b5750889652d5410e2d' testdata/typed_ir/treedb_readonly_original_owned_hybrid/Cargo.library.toml \
@@ -74,7 +75,7 @@ jobs:
             '06ffd2d84d2f15b93565bb56cd74b2356a1ec29d06ab1c3362420275674a1945' internal/compiler/typed_ir_archived_opaque_retained_stock_snapshot_census.go \
             '934e3a71015e7adebeacbe01dc14d0a377de242d1b7377cee297191576243fe6' internal/compiler/typed_ir_archived_opaque_stock_local_value_effects.go \
             'adff81b0a8d2b2433fa0ed4ffbe73a8e3601e88c626dd863289a98b4b43dfe51' internal/compiler/typed_ir_archived_opaque_stock_local_value_effects_test.go \
-            '326391dbf23b25ae3792d27e864721c4464560f1e067050353e619f1aefbb501' internal/compiler/typed_ir_archived_original_closed_env_default_source.go \
+            '859010c073c94be4aeb16d151c8c00c0e3b0b0ebec0b5030496eb0c3f1f32cd7' internal/compiler/typed_ir_archived_original_closed_env_default_source.go \
             '496a4f36cfec4cde695b1f1a8688c37516959b5573abe1730c609b340748bc26' internal/compiler/typed_ir_archived_owned_combined_schedule.go \
             'ed3e223b7cb9408edb9461c2f82bdb439e76ad1b980229f4101c31b8a7fc786b' internal/compiler/typed_ir_archived_owned_library_emitter.go \
             '52ac38a71fef7df89301b5794313e55ae5e80a83c731fc649f2e51a513dd02ea' internal/compiler/typed_ir_archived_owned_library_hand_wrapper.go \
@@ -99,6 +100,89 @@ jobs:
             | sha256sum --strict --check
           python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py").read_text(encoding="utf-8"))'
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Wait for current exact Core B compiler and identity qualification before custody
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BRANCH: ${{ github.event.pull_request.head.ref }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' '4644150d0052159db0bb3550ee3d217434158f8b030684ab5ea9527babf8dcba' .github/workflows/ci.yml | sha256sum --strict --check
+          python3 - <<'PY'
+          import json, os, re, time, urllib.request
+          repo="tree-db/rusty-gopher"
+          head=os.environ["EVENT_HEAD"]
+          branch=os.environ["EVENT_BRANCH"]
+          base=os.environ["EVENT_BASE"];merge=os.environ["GITHUB_SHA"]
+          if (not re.fullmatch(r"[0-9a-f]{40}",head) or not re.fullmatch(r"[0-9a-f]{40}",merge)
+                  or branch!="generic/original597-combined-source-ir-attempt" or base!="3465c733ef9cf805acaa6ee606d8cd18857b4bf2"):
+              raise SystemExit("different exact preflight branch/head")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):
+                  raise ValueError("unexpected GitHub preflight API redirect")
+          opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+          def get(path):
+              if not path.startswith("/repos/"+repo+"/actions/") and path!="/repos/"+repo+"/pulls/1064":
+                  raise ValueError("unexpected preflight endpoint")
+              request=urllib.request.Request("https://api.github.com"+path,headers={
+                  "Authorization":"Bearer "+os.environ["GH_TOKEN"],"Accept":"application/vnd.github+json",
+                  "X-GitHub-Api-Version":"2022-11-28"})
+              with opener.open(request,timeout=30) as response:
+                  if response.status!=200:
+                      raise ValueError("unexpected preflight API status")
+                  return json.load(response)
+          def exact_pr():
+              pr=get("/repos/"+repo+"/pulls/1064")
+              if (pr["number"]!=1064 or pr["state"]!="open" or pr["head"]["sha"]!=head
+                      or pr["head"]["ref"]!=branch or pr["base"]["sha"]!=base or pr["merge_commit_sha"]!=merge
+                      or pr["head"]["repo"]["full_name"]!=repo or pr["base"]["repo"]["full_name"]!=repo):
+                  raise SystemExit("different current exact PR head/base/merge source custody")
+          exact_pr()
+          deadline=time.monotonic()+1200
+          while time.monotonic()<deadline:
+              runs=get("/repos/"+repo+"/actions/workflows/460719020/runs?event=pull_request&head_sha="+head+"&per_page=10")["workflow_runs"]
+              matching=[r for r in runs if r["head_sha"]==head and r["head_branch"]==branch
+                  and r["event"]=="pull_request" and r["path"]==".github/workflows/ci.yml"
+                  and r["name"]=="Rusty Gopher CI" and r["head_repository"]["full_name"]==repo
+                  and r["repository"]["full_name"]==repo
+                  and len(r["pull_requests"])==1 and r["pull_requests"][0]["number"]==1064
+                  and r["pull_requests"][0]["head"]["sha"]==head and r["pull_requests"][0]["head"]["ref"]==branch
+                  and r["pull_requests"][0]["base"]["sha"]==base and r["pull_requests"][0]["base"]["ref"]=="dot/owned-archived-combined-candidate-3465c733"
+                  and r["pull_requests"][0]["head"]["repo"]["id"]==1500155068 and r["pull_requests"][0]["base"]["repo"]["id"]==1500155068]
+              if len(matching)>1:
+                  raise SystemExit("ambiguous exact same-head normal compiler workflow")
+              if matching:
+                  run=matching[0];rid=run["id"];attempt=run["run_attempt"]
+                  if type(rid) is not int or type(attempt) is not int or rid<=0 or attempt<=0:
+                      raise SystemExit("invalid exact normal compiler run identity")
+                  rows=get("/repos/"+repo+"/actions/runs/"+str(rid)+"/attempts/"+str(attempt)+"/jobs?per_page=100")["jobs"]
+                  jobs=[j for j in rows if j["name"]=="Core qualification shard B"]
+                  if len(jobs)>1:
+                      raise SystemExit("ambiguous exact current Core B compiler job")
+                  if jobs:
+                      j=jobs[0]
+                      if j["head_sha"]!=head or j["run_id"]!=rid or j["run_attempt"]!=attempt:
+                          raise SystemExit("different exact same-head compiler job identity")
+                      steps={s["name"]:s for s in j.get("steps",[])}
+                      names=("Build the exact Core shard compiler","Record exact Core shard identity")
+                      observed=[steps.get(n) for n in names]
+                      if all(s is not None and s["status"]=="completed" and s["conclusion"]=="success" for s in observed):
+                          exact_pr()
+                          print(json.dumps({"status":"PASS_CURRENT_CORE_B_COMPILER_IDENTITY","head":head,
+                              "base":base,"merge":merge,"workflow_run":rid,"run_attempt":attempt,"job":j["id"],"steps":names}))
+                          break
+                      if any(s is not None and s["status"]=="completed" and s["conclusion"]!="success" for s in observed):
+                          raise SystemExit("current same-head Core B compiler or identity refused before source custody")
+                      if j["status"]=="completed":
+                          raise SystemExit("current same-head Core B completed without qualifying exact compiler steps")
+                  if run["status"]=="completed":
+                      raise SystemExit("current exact normal run completed without same-head Core B compiler proof")
+              time.sleep(15)
+          else:
+              raise SystemExit("timeout awaiting current exact normal compiler qualification; no source custody attempted")
+          PY
       - name: Fetch exact retained original source/cache/native and prior actual combined raw custody only
         shell: bash
         env:
@@ -122,7 +206,7 @@ jobs:
           fetch_exact 17787352416 329166554 'bfc92bcf04f90637639aca717d5bbc1121219644cffecc9dd60e767fb283ffdb' "$tmp/retained-treedb-original-writer-source-stop.zip"
           fetch_exact 17777774358 89017249 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$tmp/retained-treedb-page-native-input.zip"
           fetch_exact 17852943000 1487847 '3e9731bae0fa9198a678926a211fb06f22dc2640e602aba150f5bde379ad961c' "$tmp/retained-treedb-bounded-reader.zip"
-          fetch_exact 17875091011 102203503 'ee54071e6bf5793077cd4d053ddb6d889c742dc5731c88c8a2b723f88e8d9b07' "$tmp/retained-actual-combined-source-ir.zip"
+          fetch_exact 17876026285 76316317 '7dd6853828608e81f02d4f23c6e319f50d7e8822acdd79db601513d2dd70676a' "$tmp/retained-actual-combined-source-ir.zip"
       - name: Actual final route explicit reviewed 53 plus builtin and v2 original startup profile
         shell: bash
         run: |
