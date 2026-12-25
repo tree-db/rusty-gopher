@@ -137,6 +137,7 @@ func(e irRustEmitter) memoryChannelTransfer(i IRInstr)(string,bool,error){
 // Only reachable typed value/record/signature roots select the actual
 // generic runtime module. An unrelated source or name cannot select it.
 func typedIRUsesChannel(p *IRProgram,roots []IRTypeID)bool{
+    for _,fn:=range p.Functions{if fn!=nil{for _,block:=range fn.Blocks{for _,i:=range block.Instrs{if i.Op==IRSelectCommit{return true}}}}}
     seen:=map[IRTypeID]bool{}
     var visit func(IRTypeID)bool
     visit=func(id IRTypeID)bool{

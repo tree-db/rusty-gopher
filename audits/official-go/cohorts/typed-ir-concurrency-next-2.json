@@ -1,0 +1,36 @@
+{
+  "schema": "rusty-gopher-ordinary-plain-run-baseline/v1",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "version": "go1.26.3",
+  "platform": "linux/amd64",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "testdir_sha256": "a51e70082b44e158392dc4d99dfbd73b2abf2eb75caf17c8c99cd5f2035c781b",
+  "purpose": "Fresh independently frozen untouched ordinary official concurrency commands after checked atomic select and ignored private capture address support: FIFO direct/channel direction, indirect receiver function value with singleton/discard/multiple select and stock scheduling, global channel effects with break/default and mixed select. Measure actual unchanged sources once, no compiler or runtime change.",
+  "cases": [
+    {
+      "id": "chan-fifo",
+      "path": "test/chan/fifo.go",
+      "bytes": 896,
+      "git": "0001bcf8a29728b5a138490f93005b8cc7d2e2d5",
+      "sha256": "ff13919254858830202c1a4263bf6a03a1ce709ad1613caf8dad1e99bf43fa4a",
+      "output": null
+    },
+    {
+      "id": "chan-select7",
+      "path": "test/chan/select7.go",
+      "bytes": 932,
+      "git": "f7222ca35d583909e29c0942b44dfeb2fb715f9a",
+      "sha256": "a41914c019db90f29b18a3371aedea4b4eb197a17bbc8d2f861925e851a1db89",
+      "output": null
+    },
+    {
+      "id": "chan-select8",
+      "path": "test/chan/select8.go",
+      "bytes": 826,
+      "git": "20bca3a0f97ad9bb07fcaae8265d0a37c0ac1a73",
+      "sha256": "556756557e5f7392fdcbd7cc3f4b7e8ba7df22622f87a90e75c857bfd6417e2d",
+      "output": null
+    }
+  ]
+}

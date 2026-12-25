@@ -47,15 +47,32 @@ setting before publication. Other old modules may proceed through ordinary
 source/IR checking, but cannot emit until their compatibility effects are
 proved; an explicit refusal is not a working application.
 
+The normal production file inventory comes from the actual pinned Go driver.
+Its canonical GoFiles and CompiledGoFiles orders must agree, and every visible
+non-test Go file in the authenticated archive package must occur exactly once
+as a selected or ignored production member. Actual ignored-test and internal/
+external test names are checked against that same original member inventory
+but never selected or emitted in the tests-omit profile. Hidden Go leaves
+remain inert authenticated archive members. This avoids reconstructing the
+driver's build/release/tool-tag decisions. Selected build-constraint comments
+are parsed as selection metadata; the actual Go checker still supplies each
+file's effective language version. Go-generate comments do not execute.
+Other source pragmas, unsafe imports, and selected native/embed metadata are
+not admitted by this selection proof.
+
 For versioned dependency manifests, the authenticated original ZIP and cache
 go.mod bytes must agree with the selected module pin. The exact Go 1.26.3
 canonical module parser runs in a private cache-only, no-network scratch
 directory over those captured bytes. Selected module path and declared Go
 language must match. Requirements and retraction entries (including comments
 and ranges) describe an already pinned selected version; they give no new
-module selection or version-resolution authority. Other recognized directives
-such as replacement, exclusion, toolchain, GODEBUG, tool and ignore remain
-explicit refusals. Local main module policy is unchanged.
+module selection or version-resolution authority. The pinned Go dependency
+parser and MainModules-only replacement/exclusion lookup also prove that
+versioned donor replace/exclude directives are inert; retain their parsed
+counts without resolving, reading, or granting their destinations. Any
+actual selected Module.Replace or import remap remains refused, and main
+module replacement/exclusion policy is unchanged. Toolchain, GODEBUG, tool
+and ignore directives remain explicit refusals under this measured profile.
 
 If a selected-scope diagnostic fails during archive source admission, its
 `archive_source_admission` census additionally reports each actual selected
@@ -63,8 +80,18 @@ dependency module's authentication/admission result and each original source
 owner's source-preflight status. A failed module blocks its own source owners,
 not independent modules or observation of actual selected foreign Go-list
 metadata. The normal first source refusal remains unchanged. A failed
-preflight never type-checks a partial graph or emits a crate; these rows are
-not function coverage or native/handwritten provider contracts.
+normal preflight never type-checks a partial graph or emits a crate; these
+admission rows are not function coverage or native/handwritten provider contracts.
+The optional nested `diagnostic_checked_source` census uses a disposable
+Go-only checker for independently authenticated selected original Go source
+owners. It requires exact actual driver Go/compiled file membership and
+physical archive/local source bytes, checks dependency-closed available
+packages, and records blocked source owners/dependencies explicitly. Checked
+Go function declarations retain exact physical source and signature identity;
+bodyless declarations remain unprobed, and selected assembly/foreign metadata,
+build tags, unsafe imports and directives grant no native implementation.
+No local IR or Rust body is checked by this section, no new manual adapter
+contract is offered, and the original normal source refusal remains unchanged.
 
 The pinned executable driver adds a distinct implicit `runtime` linker root,
 not a source import. The selected graph must be exactly the union of the main

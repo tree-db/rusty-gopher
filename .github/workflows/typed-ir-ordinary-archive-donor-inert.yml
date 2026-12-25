@@ -1,0 +1,117 @@
+name: Ordinary donor-only ignored metadata
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [generic/original597-full-readonly-source-admission-diagnostic]
+    paths:
+      - '.github/workflows/typed-ir-ordinary-archive-donor-inert.yml'
+      - 'docs/typed-ir-ordinary-archived-source.md'
+      - 'internal/compiler/typed_ir_archive_donor_manifest.go'
+      - 'internal/compiler/typed_ir_archive_source_admission_test.go'
+      - 'internal/compiler/typed_ir_ordinary_archived_source_replay_test.go'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ordinary-archive-donor-inert-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  replay:
+    name: Optional / actual archive ignored donor metadata Go and Rust
+    if: ${{ github.repository == 'tree-db/rusty-gopher' && !github.event.repository.private && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dot/archive-donor-inert-1256ddc2' && github.run_attempt == '1' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Bind exact candidate checkout
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = '1256ddc29b19b8605ee6e8d6a01fb3d87db72328'
+          test "$(git rev-parse HEAD^1^{tree})" = '5bfa80afc9959fb6f129204a1a7c10be508ee92d'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git rev-parse "$EVENT_HEAD^")" = '1656aa628e4f2b37f1e23a87a473a2b4f1709d97'
+          fix_expected=$(printf '%s\n' '.github/workflows/typed-ir-ordinary-archive-donor-inert.yml' 'internal/compiler/typed_ir_archive_source_admission_test.go' 'internal/compiler/typed_ir_ordinary_archived_source_replay_test.go' | LC_ALL=C sort)
+          test "$(git diff --name-only --no-renames "$EVENT_HEAD^" "$EVENT_HEAD" | LC_ALL=C sort)" = "$fix_expected"
+          test "$(git rev-parse "$EVENT_HEAD^:internal/compiler/typed_ir_archive_donor_manifest.go")" = "$(git rev-parse "$EVENT_HEAD:internal/compiler/typed_ir_archive_donor_manifest.go")"
+          expected=$(printf '%s\n' '.github/workflows/typed-ir-ordinary-archive-donor-inert.yml' 'docs/typed-ir-ordinary-archived-source.md' 'internal/compiler/typed_ir_archive_donor_manifest.go' 'internal/compiler/typed_ir_archive_source_admission_test.go' 'internal/compiler/typed_ir_ordinary_archived_source_replay_test.go' | LC_ALL=C sort)
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain)"
+          root="$(realpath "$RUNNER_TEMP")/archive-donor-inert"
+          mkdir "$root"
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nhead=%s\nevent_base=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_HEAD" "$EVENT_BASE" > "$root/provenance.txt"
+      - uses: ./.github/actions/toolchain
+      - name: Authenticate prior successful actual donor and retained-negative tagged cases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$(realpath "$RUNNER_TEMP")/archive-donor-inert"
+          curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 120 --max-filesize 77307 --noproxy '*' \
+            --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+            -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
+            --output "$root/retained-successful-cases.zip" 'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17852079149/zip'
+          test "$(wc -c < "$root/retained-successful-cases.zip")" = 77307
+          printf '%s  %s\n' 'ec745ac3b18286bc3a4424b71b9ec8537f6313050001a947ae2d856e2483ae53' "$root/retained-successful-cases.zip" | sha256sum --strict --check
+          python3 - "$root" <<'PY'
+          import sys,zipfile
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          with zipfile.ZipFile(root/"retained-successful-cases.zip") as z:
+              assert len(z.namelist())==len(set(z.namelist()))==88
+              status=z.read("replay.status")
+              assert status==b"canonical-donor-inert 0\narchive-admission-batch 0\nparser_controls 1\n"
+              for name in ("canonical-donor-inert-replay.log","archive-admission-batch-replay.log"):
+                  raw=z.read(name)
+                  assert b"ok" in raw
+                  with (root/("prior-"+name)).open("xb") as out: out.write(raw)
+              with (root/"prior-replay.status").open("xb") as out:out.write(status)
+          (root/"prior-native-reference.txt").write_text("Exact prior #984 target artifact17852079149: both actual tagged cases succeeded; test-helper untagged build alone failed. This test-only correction does not rerun any previous native or generated Rust case.\n")
+          PY
+      - name: Corrected untagged parser controls and tagged test compilation only
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(realpath "$RUNNER_TEMP")/archive-donor-inert"
+          test "$(go version)" = 'go version go1.26.3 linux/amd64'
+          go test -p=2 -count=1 -run '^TestTypedIRArchivedDonorCanonicalManifest$' ./internal/compiler 2>&1 | tee "$root/path-controls.log"
+          go test -p=2 -count=1 -tags rg_ordinary_archive_replay -run '^$' ./internal/compiler 2>&1 | tee "$root/tagged-compile-only.log"
+          test -z "$(git status --porcelain)"
+      - name: Preserve actual evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: archive-donor-inert-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/archive-donor-inert/provenance.txt
+            ${{ runner.temp }}/archive-donor-inert/path-controls.log
+            ${{ runner.temp }}/archive-donor-inert/tagged-compile-only.log
+            ${{ runner.temp }}/archive-donor-inert/prior-*
