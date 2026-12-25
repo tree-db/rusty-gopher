@@ -1,0 +1,82 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 1045,
+    "run": 51830557128,
+    "artifact": 17865843690,
+    "artifact_sha256": "9303235edff836da84989ccfbd106f8328fcdd9c563ac6d78837bd22bfdb6aca",
+    "receipt_path": "testdata/typed_ir/retained-1045-ordinary-originals/receipt.json",
+    "receipt_sha256": "1b374269f95a03b6c496e95f8d1f9d7af0f38bb60cda15428edc25369efcc205"
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/retained-1045-ordinary-originals/receipt.json",
+    "sha256": "1b374269f95a03b6c496e95f8d1f9d7af0f38bb60cda15428edc25369efcc205",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 6,
+      "detail": "typed-ir type not yet lowered: complex64",
+      "line": 33,
+      "path": "cplx2.go"
+    }
+  },
+  "cases": [
+    {
+      "id": "complex-scalar-dynamic-grid",
+      "neutral_source": "package main\n\ntype Named64 complex64\ntype Named128 complex128\n\nfunc pair(a complex64, b complex128) (complex64, complex128) { return -a, b }\nfunc make64(a float32, b float32) complex64 { return complex(a,b) }\nfunc make128(a float64, b float64) complex128 { return complex(a,b) }\n\nfunc main() {\n    var z32 float32\n    nz32 := -z32\n    inf32 := float32(1)/z32\n    nan32 := z32/z32\n    var z64 float64\n    nz64 := -z64\n    inf64 := 1.0/z64\n    nan64 := z64/z64\n    a32 := [10]float32{z32,nz32,1,-1,0.1,1e20,1e-20,inf32,-inf32,nan32}\n    a64 := [10]float64{z64,nz64,1,-1,0.1,1e200,1e-200,inf64,-inf64,nan64}\n    for i:=0;i<len(a32);i++ {\n        for j:=0;j<len(a32);j++ {\n            a,b:=make64(a32[i],a32[j]),make64(a32[j],a32[i])\n            c,d:=make128(a64[i],a64[j]),make128(a64[j],a64[i])\n            println(\"64\",a,b,a+b,a-b,a*b,a/b,-a,a==b,a!=b,real(a),imag(a))\n            println(\"128\",c,d,c+d,c-d,c*d,c/d,-c,c==d,c!=d,real(c),imag(c))\n            u,v:=pair(a,c)\n            println(u,v,complex128(a),complex64(c))\n        }\n    }\n    var q Named64\n    var r Named128\n    q=Named64(complex(a32[2],a32[4]))\n    r=Named128(complex(a64[2],a64[4]))\n    println(q,r,q==1+0.1i,r==1+0.1i)\n    println(complex(a32[0],1+1.0/(1<<24)+1.0/(1<<60)))\n    println(complex64(1+0.1i),complex128(1+0.1i),1+2i)\n}\n",
+      "required_markers": [
+        "crate::go_complex_scalar::C64",
+        "crate::go_complex_scalar::C128",
+        ".mul(",
+        ".div(",
+        ".print_bytes()",
+        ".widen()",
+        ".narrow()"
+      ]
+    },
+    {
+      "id": "array-complex",
+      "neutral_source": "package main\nfunc main(){var a [2]complex64;println(a[0])}\n",
+      "expected_refusal_detail": "typed complex scalars require the checked ordinary scalar-only ownership profile"
+    },
+    {
+      "id": "map-complex",
+      "neutral_source": "package main\nfunc main(){var a map[complex64]int;println(len(a))}\n",
+      "expected_refusal_detail": "typed complex scalars require the checked ordinary scalar-only ownership profile"
+    },
+    {
+      "id": "pointer-complex",
+      "neutral_source": "package main\nfunc main(){var a *complex64;println(a==nil)}\n",
+      "expected_refusal_detail": "typed complex scalars require the checked ordinary scalar-only ownership profile"
+    },
+    {
+      "id": "boxed-complex",
+      "neutral_source": "package main\nfunc main(){var z complex64;var x any=z;_ = x;println(z)}\n",
+      "expected_refusal_detail": "typed complex scalars require the checked ordinary scalar-only ownership profile"
+    },
+    {
+      "id": "callback-complex",
+      "neutral_source": "package main\nfunc f(z complex64)complex64{return z};func main(){g:=f;println(g(1i))}\n",
+      "expected_refusal_detail": "typed complex scalars require the checked ordinary scalar-only ownership profile"
+    },
+    {
+      "id": "opaque-complex",
+      "neutral_source": "package main\nimport \"fmt\"\nfunc main(){var z complex64;if z!=0{fmt.Println(\"not reached\")};println(z)}\n",
+      "expected_refusal_detail": "typed complex scalars require the checked ordinary scalar-only ownership profile"
+    },
+    {
+      "id": "ken-cplx2",
+      "source": {
+        "path": "test/ken/cplx2.go",
+        "bytes": 1945,
+        "git": "eb1da7b8c0da13529f59c76329331d5536a721c7",
+        "sha256": "23df2e0785912fd6d8ca535b16597d5fc068dd5387de199a9605f0bf91c05d23"
+      },
+      "output": null
+    }
+  ]
+}
