@@ -58,6 +58,9 @@ type typedIROwnedArchiveLibraryReceipt struct{
  Wrappers []typedIROwnedArchiveLibraryWrapper `json:"wrappers"`
  PhysicalFiles []typedIROwnedArchiveLibraryPhysicalFile `json:"physical_files"`
  ReceiptExcludesSelf bool `json:"receipt_excludes_self"`
+ RunnableStartupDisposition *typedIROwnedArchivedRunnableStartupDispositionPlan `json:"runnable_startup_disposition,omitempty"`
+ RunnableStartupRust []typedIROwnedArchivedRunnableStartupRustRow `json:"runnable_startup_rust,omitempty"`
+ RunnableEntrySource string `json:"runnable_entry_source,omitempty"`
 }
 
 func(e irRustEmitter) renderArchivedLibraryNilCopy(i IRInstr,x IRType,base string)(string,bool,error){
@@ -77,17 +80,35 @@ func(e irRustEmitter) renderArchivedLibraryNilCopy(i IRInstr,x IRType,base strin
 }
 
 func emitTypedIROwnedArchiveLibrary(b *typedIROwnedArchiveLibraryBinding,assets *typedIROwnedArchiveLibraryAssetPlan,globals *typedIROwnedArchiveLibraryGlobalPlan)(map[string][]byte,error){
+ return emitTypedIROwnedArchiveProduct(b,assets,globals,nil)
+}
+func emitTypedIROwnedArchivedRunnable(r *typedIROwnedArchivedRunnableBinding)(map[string][]byte,error){
+ if r==nil||!typedIROwnedArchivedRunnableIRScope(r,r.program,r.bindings,r.source){return nil,fmt.Errorf("missing exact final bounded runnable credential")}
+ assets,err:=typedIROwnedArchiveLibraryCaptureAssets(r.carriers.inputs);if err!=nil{return nil,err}
+ return emitTypedIROwnedArchiveProduct(r.carriers,assets,r.globals.Slots,r)
+}
+func emitTypedIROwnedArchiveProduct(b *typedIROwnedArchiveLibraryBinding,assets *typedIROwnedArchiveLibraryAssetPlan,globals *typedIROwnedArchiveLibraryGlobalPlan,r *typedIROwnedArchivedRunnableBinding)(map[string][]byte,error){
  fail:=func(reason string)(map[string][]byte,error){return nil,fmt.Errorf("unproved private compile-only archive library emission: %s",reason)}
- if b==nil||b.Status!="actual_compile_only_source_and_shell_binding_not_executable"||b.inputs==nil||b.source==nil||b.scratch==nil||
+ runnable:=r!=nil
+ if b==nil||b.inputs==nil||b.source==nil||b.scratch==nil||
  b.bindings==nil||b.planner==nil||b.scratch.archiveDisposableTerminal==nil||b.scratch.archiveDisposableTerminal.graph!=b.bindings.Graph||
  b.scratch.Entry!=0||len(b.scratch.TestRoots)!=0||b.scratch.manualPlan!=nil||
- assets==nil||assets.input!=b.inputs||globals==nil||globals.binding!=b||globals.Startup==nil||!globals.Startup.Complete{return fail("same actual sealed uninitialized compile-only binding")}
+ assets==nil||assets.input!=b.inputs||globals==nil||globals.Startup==nil||!globals.Startup.Complete{return fail("same actual sealed source and generated global binding")}
+ if runnable{
+  if !typedIROwnedArchivedRunnableIRScope(r,b.scratch,b.bindings,b.source)||r.carriers!=b||r.globals.Slots!=globals{return fail("same actual complete bounded runnable authority")}
+  if err:=r.input.recheck();err!=nil{return nil,err}
+ }else if b.Status!="actual_compile_only_source_and_shell_binding_not_executable"||globals.binding!=b{return fail("same actual sealed uninitialized compile-only binding")}
  if err:=b.inputs.recheck();err!=nil{return nil,err}
  if err:=typedIROwnedV11RecheckSourceOnly(b.source.ownedV7,b.source);err!=nil{return nil,err}
  classes,err:=typedIROwnedArchiveLibraryStockClasses(b);if err!=nil{return nil,err}
- if err:=typedIROwnedArchiveLibraryPrepareErrorSource(b);err!=nil{return nil,err}
+ if runnable{
+  stock,err:=r.startup.preparedProvidersForActual(r.source,r.program,r.bindings,r.planner,r.combined,r.errors);if err!=nil{return nil,err}
+  if stock==nil||r.planner.stock!=nil{return fail("same actual complete prepared bounded runtime provider plan")}
+  r.planner.stock=stock;if !stock.matches(r.program,r.planner){return fail("different actual final stock provider credential")}
+ }else if err:=typedIROwnedArchiveLibraryPrepareErrorSource(b);err!=nil{return nil,err}
  p:=b.scratch
  e:=irRustEmitter{p:p,interfaces:b.planner,archiveLibrary:b,archiveLibraryClasses:classes}
+ if runnable{e.archiveLibrary=nil;e.archiveLibraryClasses=nil;e.archiveRunnable=r;e.archiveRunnableClasses=classes}
  out:=map[string][]byte{};roles:=map[string]string{}
  add:=func(path,role string,raw []byte)error{
   if !typedIRProjectRelative(path)||len(raw)==0||role==""{return fmt.Errorf("invalid actual compile-only emitted path %s",path)}
@@ -95,7 +116,8 @@ func emitTypedIROwnedArchiveLibrary(b *typedIROwnedArchiveLibraryBinding,assets 
   out[path]=append([]byte(nil),raw...);roles[path]=role;return nil
  }
  var root strings.Builder
- root.WriteString("#![allow(non_snake_case, non_camel_case_types, unused_mut, unused_variables, unused_assignments, dead_code, unused_imports)]\n// PRIVATE COMPILE-ONLY LIBRARY. No runnable entry or original startup.\n")
+ root.WriteString("#![allow(non_snake_case, non_camel_case_types, unused_mut, unused_variables, unused_assignments, dead_code, unused_imports)]\n")
+ if runnable{root.WriteString("// Bounded original read-only observer. Exact checked startup ownership and original generated main.\n")}else{root.WriteString("// PRIVATE COMPILE-ONLY LIBRARY. No runnable entry or original startup.\n")}
  fmtAsset,err:=typedIRFmtRuntimeAssets(b.source.Compiler);if err!=nil{return nil,err}
  runtimes:=[]struct{name string;raw []byte}{
   {"typed_ir_runtime",[]byte(typedIRRustRuntime)},{"go_memory",[]byte(genericMemoryRuntime)},{"go_map",[]byte(genericMapRuntime)},
@@ -116,9 +138,13 @@ func emitTypedIROwnedArchiveLibrary(b *typedIROwnedArchiveLibraryBinding,assets 
  CargoManifestSHA256:assets.CargoManifestSHA256,CargoLockSHA256:assets.CargoLockSHA256,Binding:b,GlobalSlots:globals,
  ArchiveNativeInputs:append([]typedIRArchivedOwnedNativePackage(nil),b.source.archiveSource.graph.ownedSource.native...),NilCopyMaximum:b.inputs.spec.NilCopyMaximum,
  SourceFiles:[]typedIROwnedArchiveLibrarySourceFile{},Wrappers:[]typedIROwnedArchiveLibraryWrapper{},PhysicalFiles:[]typedIROwnedArchiveLibraryPhysicalFile{},ReceiptExcludesSelf:true}
+ if runnable{receipt.Schema="go2rust-archived-owned-bounded-readonly-observer/receipt-v1";receipt.Status="generated_bounded_readonly_original_observer_with_explicit_startup_authority_not_executed";receipt.Runnable=true;receipt.StartupAuthority=true;receipt.RootPath="src/main.rs";receipt.RequestSHA256=typedIRManualDigest(r.input.raw);receipt.CargoManifestSHA256=typedIRManualDigest(r.input.originalCargo);receipt.RunnableStartupDisposition=r.startup;
+  _,fid,decl,e:=typedIROwnedLifecycleSourceForMainObservation(r.source,r.combined.entry);if e!=nil{return nil,e}
+  row,e:=typedIRDiagnosticDeclarationFor(r.source,fid,decl);if e!=nil{return nil,e};receipt.RunnableEntrySource=row.ID}
  handModule,err:=typedIROwnedArchiveLibraryHandModule(b);if err!=nil{return nil,err}
  var roleCode strings.Builder
- roleCode.WriteString("// Explicit original source roles; original startup is NOT run in this private library.\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub(crate) enum RootRole {\n")
+ if runnable{roleCode.WriteString("// Actual original initialized source error roles.\n")}else{roleCode.WriteString("// Explicit original source roles; original startup is NOT run in this private library.\n")}
+ roleCode.WriteString("#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub(crate) enum RootRole {\n")
  roots:=map[string]IRSymbolID{}
  owner:=p.archiveDisposableTerminal.selection.owner
  for _,spec:=range b.inputs.source.ErrorRoots{
@@ -133,11 +159,12 @@ func emitTypedIROwnedArchiveLibrary(b *typedIROwnedArchiveLibraryBinding,assets 
  names:=[]string{};for name:=range roots{names=append(names,name)};sort.Strings(names)
  for _,name:=range names{fmt.Fprintf(&roleCode,"        RootRole::%s => %s.with(|slot| slot.load()),\n",name,e.symbol(roots[name]))}
  roleCode.WriteString("    }\n}\n")
- if err:=add("src/generated_resource.rs","compiler_generated_root_roles_uninitialized",[]byte(roleCode.String()));err!=nil{return nil,err};root.WriteString("mod generated_resource;\n")
+ rootRole:="compiler_generated_root_roles_uninitialized";if runnable{rootRole="compiler_generated_original_error_roles"}
+ if err:=add("src/generated_resource.rs",rootRole,[]byte(roleCode.String()));err!=nil{return nil,err};root.WriteString("mod generated_resource;\n")
  byFile:=map[IRFileID][]*IRFunction{};globalByFile:=map[IRFileID][]typedIROwnedArchiveLibraryGlobal{}
  wrappers:=map[*IRFunction]string{}
  for _,f:=range p.Functions{
-  if f==nil||f.InitOwner||f.Closure!=0||f.File==0||int(f.File)>=len(p.Files){return fail("actual original compile-only function frame")}
+  if f==nil||f.InitOwner&&!runnable||f.Closure!=0||f.File==0||int(f.File)>=len(p.Files){return fail("actual original compile-only function frame")}
   byFile[f.File]=append(byFile[f.File],f)
  }
  for _,row:=range globals.Rows{if row.Symbol==0||int(row.Symbol)>=len(p.Symbols){return fail("actual original global symbol")};sym:=p.Symbols[row.Symbol];globalByFile[sym.Span.File]=append(globalByFile[sym.Span.File],row)}
@@ -168,18 +195,21 @@ func emitTypedIROwnedArchiveLibrary(b *typedIROwnedArchiveLibraryBinding,assets 
   for _,fid:=range pkg.Files{
    file:=p.Files[fid];sha:=typedIRManualDigest(file.Source)
    sourceRow:=typedIROwnedArchiveLibrarySourceFile{GoFile:file.Path,GoSHA256:sha,Package:pkg.Path,Status:"source_checked_no_compile_only_generated_frame"}
+   if runnable{sourceRow.Status="source_checked_no_actual_generated_runnable_frame"}
    if len(byFile[fid])==0&&len(globalByFile[fid])==0{receipt.SourceFiles=append(receipt.SourceFiles,sourceRow);notSelected=append(notSelected,file.Path);continue}
    usedSourceFiles[fid]=true;has=true
    rel:=strings.TrimSuffix(file.Path,".go")+".rs";rustPath:="src/go/"+rel;name:=fmt.Sprintf("source_%d",fid)
    fmt.Fprintf(&module,"#[path = %s]\nmod %s;\n",quote("go/"+rel),name)
    var code strings.Builder
-   code.WriteString("// Actual checked Go source counterpart (private compile-only): "+file.Path+"\n")
+   if runnable{code.WriteString("// Actual checked Go source counterpart (bounded read-only runnable): "+file.Path+"\n")}else{code.WriteString("// Actual checked Go source counterpart (private compile-only): "+file.Path+"\n")}
    for _,row:=range globalByFile[fid]{
     rt,err:=e.rustType(row.Type);if err!=nil{return nil,err};typeRoots=append(typeRoots,row.Type)
     // A thread-local of the actual Go type is only a compile-time slot.
     // Access explicitly refuses; original initializer/sentinel is never
     // substituted. There is no startup implementation or setter.
+    if runnable{zero,err:=e.originalRunnableGlobalSlot(row);if err!=nil{return nil,err};code.WriteString(zero)}else{
     fmt.Fprintf(&code,"thread_local! { pub(crate) static %s: crate::go_memory::Place<%s> = panic!(%s); }\n",e.unqualified(row.Symbol),rt,quote("compile-only original startup slot uninitialized: "+row.Source.ID))
+    }
     fmt.Fprintf(&module,"pub(crate) use self::%s::%s;\n",name,e.unqualified(row.Symbol))
    }
    for _,fn:=range byFile[fid]{
@@ -194,8 +224,10 @@ func emitTypedIROwnedArchiveLibrary(b *typedIROwnedArchiveLibraryBinding,assets 
     fmt.Fprintf(&module,"pub(crate) use self::%s::%s;\n",name,symbol)
    }
    if err:=add(rustPath,"compiler_generated_original_source_counterpart",[]byte(code.String()));err!=nil{return nil,err}
-   manifest=append(manifest,manifestRow{file.Path,rustPath,pkg.Path,"compile_only_source",sha})
-   sourceRow.Status="actual_compile_only_source_counterpart";sourceRow.RustPath=rustPath;receipt.SourceFiles=append(receipt.SourceFiles,sourceRow)
+   role:="compile_only_source";sourceRow.Status="actual_compile_only_source_counterpart"
+   if runnable{role="bounded_runnable_source";sourceRow.Status="actual_bounded_runnable_source_counterpart"}
+   manifest=append(manifest,manifestRow{file.Path,rustPath,pkg.Path,role,sha})
+   sourceRow.RustPath=rustPath;receipt.SourceFiles=append(receipt.SourceFiles,sourceRow)
   }
   if has{if err:=add("src/"+pn+".rs","compiler_generated_package_module",[]byte(module.String()));err!=nil{return nil,err};fmt.Fprintf(&root,"mod %s;\n",pn)}
  }
@@ -208,19 +240,41 @@ func emitTypedIROwnedArchiveLibrary(b *typedIROwnedArchiveLibraryBinding,assets 
  if typedIRUsesChannel(p,typeRoots){return fail("unproved channel runtime in private compile-only resource library")}
  if err:=assets.checkOutputs(out);err!=nil{return nil,err}
  for _,row:=range assets.Rows{if err:=add(row.Output,"user_owned_handwritten_source",row.raw);err!=nil{return nil,err};fmt.Fprintf(&root,"#[forbid(unsafe_code)]\nmod %s;\n",row.Module)}
- if err:=add("Cargo.toml","user_owned_compile_only_cargo_manifest",b.inputs.cargo);err!=nil{return nil,err}
+ if runnable{
+  for _,row:=range r.input.spec.StartupHandModules{
+   raw:=r.input.startupHand[row.RustFile]
+   if len(raw)==0||typedIRManualDigest(raw)!=row.RustSHA256{return fail("exact actual runnable startup hand module bytes")}
+   if err:=add("src/"+row.Module+".rs","user_owned_explicit_startup_hand_source",raw);err!=nil{return nil,err}
+   // Separately source-qualified host CPU providers may contain
+   // explicitly verified unsafe intrinsic calls; resource hand assets
+   // retain their original forbid(unsafe_code) boundary above.
+   fmt.Fprintf(&root,"mod %s;\n",row.Module)
+  }
+  if err:=add("Cargo.toml","user_owned_original_binary_cargo_manifest",r.input.originalCargo);err!=nil{return nil,err}
+  root.WriteString("fn main() {\n")
+  startup,err:=e.writeArchivedRunnableStartup(&root);if err!=nil{return nil,err};receipt.RunnableStartupRust=startup
+  main,err:=e.originalRunnableMainCall();if err!=nil{return nil,err};root.WriteString(main);root.WriteString("}\n")
+  if receipt.RunnableEntrySource==""{return fail("actual original generated source entry identity")}
+  if err:=add("src/main.rs","compiler_generated_bounded_runnable_root",[]byte(root.String()));err!=nil{return nil,err}
+ }else{
+  if err:=add("Cargo.toml","user_owned_compile_only_cargo_manifest",b.inputs.cargo);err!=nil{return nil,err}
+  if err:=add("src/lib.rs","compiler_generated_private_library_root",[]byte(root.String()));err!=nil{return nil,err}
+ }
  if err:=add("Cargo.lock","user_owned_original_cargo_lock",b.inputs.lock);err!=nil{return nil,err}
- if err:=add("src/lib.rs","compiler_generated_private_library_root",[]byte(root.String()));err!=nil{return nil,err}
  sort.Slice(receipt.SourceFiles,func(i,j int)bool{return receipt.SourceFiles[i].GoFile<receipt.SourceFiles[j].GoFile})
  sort.Slice(manifest,func(i,j int)bool{return manifest[i].Go<manifest[j].Go});sort.Strings(notSelected)
- raw,err:=json.MarshalIndent(struct{Schema string `json:"schema"`;Backend string `json:"backend"`;Files []manifestRow `json:"files"`;NotSelected []string `json:"not_selected"`}{"go2rust-manifest/v1","typed-ir-compile-only-library",manifest,notSelected},"","  ")
+ backend:="typed-ir-compile-only-library";if runnable{backend="typed-ir-bounded-readonly-runnable"}
+ raw,err:=json.MarshalIndent(struct{Schema string `json:"schema"`;Backend string `json:"backend"`;Files []manifestRow `json:"files"`;NotSelected []string `json:"not_selected"`}{"go2rust-manifest/v1",backend,manifest,notSelected},"","  ")
  if err!=nil{return nil,err};if err:=add("go2rust-manifest.json","compiler_generated_source_mapping",append(raw,'\n'));err!=nil{return nil,err}
+ if runnable{if err:=appendTypedIROwnedArchivedRunnableOwnership(r,receipt,out,roles);err!=nil{return nil,err}}
  paths:=[]string{};for path:=range out{paths=append(paths,path)};sort.Strings(paths)
  for _,path:=range paths{
-  if path=="src/main.rs"||strings.HasPrefix(path,"src/bin/")||path=="build.rs"||strings.HasPrefix(path,"examples/")||strings.HasPrefix(path,"tests/")||strings.HasPrefix(path,"benches/"){return fail("unexpected runnable or auto-discovered Cargo target")}
+  if !runnable&&path=="src/main.rs"||runnable&&path=="src/lib.rs"||strings.HasPrefix(path,"src/bin/")||path=="build.rs"||strings.HasPrefix(path,"examples/")||strings.HasPrefix(path,"tests/")||strings.HasPrefix(path,"benches/"){return fail("unexpected runnable or auto-discovered Cargo target")}
   raw:=out[path];receipt.PhysicalFiles=append(receipt.PhysicalFiles,typedIROwnedArchiveLibraryPhysicalFile{path,roles[path],typedIRManualDigest(raw),len(raw)})
  }
  raw,err=json.MarshalIndent(receipt,"","  ");if err!=nil{return nil,err}
- if err:=add("go2rust-archived-owned-library.json","compiler_generated_compile_only_receipt",append(raw,'\n'));err!=nil{return nil,err}
+ receiptPath,receiptRole:="go2rust-archived-owned-library.json","compiler_generated_compile_only_receipt"
+ if runnable{receiptPath,receiptRole="go2rust-archived-owned-bounded-readonly-observer.json","compiler_generated_bounded_runnable_receipt"}
+ if err:=add(receiptPath,receiptRole,append(raw,'\n'));err!=nil{return nil,err}
  return out,nil
 }

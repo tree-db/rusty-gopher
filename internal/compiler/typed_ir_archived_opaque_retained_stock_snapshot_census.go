@@ -6,10 +6,14 @@ package compiler
 // never creates a callable provider, runtime action or package omission.
 import (
     "bytes"
+    "crypto/sha256"
     "encoding/json"
     "fmt"
     "go/ast"
     "go/types"
+    "go/parser"
+    "go/token"
+    "os"
     "io"
     "path/filepath"
     "reflect"
@@ -63,12 +67,18 @@ type typedIROwnedArchivedStockLocalSourceReceipt struct {
     CompiledGoFiles []string `json:"authenticated_compiled_go_files,omitempty"`
     IgnoredGoFiles []string `json:"authenticated_ignored_production_go_files,omitempty"`
     SourceSHA map[string]string `json:"authenticated_production_sha256,omitempty"`
+    PhysicalSourceFiles []typedIROwnedArchivedRetainedStockSnapshotFile `json:"authenticated_original_physical_source_files,omitempty"`
+    NativeExportSHA string `json:"authenticated_original_selected_export_sha256,omitempty"`
+    PhysicalSourceAuthenticated bool `json:"actual_original_selected_source_export_physical_custody,omitempty"`
     DirectDependencies []string `json:"actual_direct_stock_source_dependencies,omitempty"`
     LocalSites []typedIROwnedArchivedStockLocalSite `json:"actual_stock_source_local_sites,omitempty"`
     Blockers []typedIROwnedArchivedStockLocalSite `json:"unmodeled_stock_source_blockers,omitempty"`
+    LocalValueEffects *typedIROwnedArchivedStockLocalValueEffects `json:"actual_checked_local_source_value_effects,omitempty"`
+    LocalValueEffectsFailure string `json:"local_source_value_effect_census_failure,omitempty"`
     CheckedSourceInitOrder bool `json:"actual_private_stock_source_typechecked_initorder"`
     InitializerCount int `json:"actual_checked_stock_variable_initializers"`
     ExplicitInitCount int `json:"actual_checked_stock_explicit_init_functions"`
+    BuiltinPseudoNoNativeStartupCandidate bool `json:"exact_builtin_pseudo_no_native_startup_candidate,omitempty"`
     NoLocalWorkCandidate bool `json:"exact_selected_source_no_local_work_candidate"`
 }
 type typedIROwnedArchivedStockLocalSourceCensus struct {
@@ -104,6 +114,73 @@ func typedIROwnedArchivedRetainedStockSnapshotDecode(raw []byte,sha string)(*typ
     return &out,nil
 }
 
+// Physical original source/export custody, separate from semantic local
+// effect proof. Rejoin the exact selected Go-list role groups used by
+// the retained original native source snapshot. Foreign text/objects
+// remain source bytes only; no assembler, linkage, provider or effect
+// authority is inferred.
+func typedIROwnedArchivedStockPhysicalCustody(profile *typedIRStockProfile,current typedIRSelectedListPackage,
+    old typedIROwnedArchivedRetainedStockSnapshotPackage,row *typedIROwnedArchivedStockLocalSourceReceipt,
+    totalSource,totalExport *int64)error{
+    fail:=func(detail string)error{return fmt.Errorf("different exact retained/current stock physical source custody %s: %s",old.Path,detail)}
+    if profile==nil||row==nil||totalSource==nil||totalExport==nil||old.Path!=current.ImportPath||
+        old.Dir!=current.Dir||old.Name!=current.Name||current.Export!=old.ExportPath||len(current.CgoFiles)!=0{return fail("actual selected metadata")}
+    root,e:=filepath.EvalSymlinks(profile.GoRoot);if e!=nil{return e}
+    directory:=filepath.Join(root,"src",filepath.FromSlash(old.Path))
+    actual,e:=filepath.EvalSymlinks(old.Dir);if e!=nil||actual!=directory{return fail("canonical actual stock directory")}
+    canonical,e:=filepath.EvalSymlinks(directory);if e!=nil||canonical!=directory{return fail("canonical physical SDK package")}
+    validName:=func(name string)bool{
+        return name!=""&&name!="."&&!filepath.IsAbs(name)&&filepath.Clean(name)==name&&name!=".."&&
+            !strings.HasPrefix(name,".."+string(filepath.Separator))&&!strings.ContainsAny(name,"\\\r\n\x00")
+    }
+    expected:=map[string]string{}
+    groups:=[]struct{role string;names []string}{
+        {"go",current.GoFiles},{"ignored_go",current.IgnoredGoFiles},{"assembly",current.SFiles},
+        {"header",current.HFiles},{"c",current.CFiles},{"cxx",current.CXXFiles},{"objc",current.MFiles},
+        {"fortran",current.FFiles},{"swig",current.SwigFiles},{"swigcxx",current.SwigCXXFiles},
+        {"syso",current.SysoFiles},{"embed",current.EmbedFiles},{"ignored_other",current.IgnoredOtherFiles},
+    }
+    for _,group:=range groups{for _,name:=range group.names{
+        if group.role=="ignored_go"&&strings.HasSuffix(name,"_test.go"){continue}
+        if !validName(name)||expected[name]!=""{return fail("unique actual selected physical file role")}
+        expected[name]=group.role
+    }}
+    compiled,e:=typedIRStockInventoryNames(old.Dir,current.CompiledGoFiles,true);if e!=nil{return e}
+    if !reflect.DeepEqual(current.GoFiles,old.GoFiles)||!typedIRStockInventorySameSet(compiled,old.CompiledGoFiles)||
+        len(expected)!=len(old.Files){return fail("exact selected and independently compiled source roster")}
+    imports:=[]string{}
+    for _,name:=range current.Imports{if to,ok:=current.ImportMap[name];ok{name=to};imports=append(imports,name)}
+    if !typedIRStockInventorySameSet(imports,old.Imports)||len(current.ImportMap)!=len(old.ImportMap){return fail("exact original direct dependencies")}
+    for key,value:=range current.ImportMap{if old.ImportMap[key]!=value{return fail("exact original checked import map")}}
+    for _,f:=range old.Files{
+        if !validName(f.Name)||expected[f.Name]!=f.Role||f.Physical!=filepath.Join(old.Dir,f.Name)||f.Bytes<0||f.Bytes>32<<20||
+            !typedIRManualCanonicalDigest(f.SHA){return fail("exact original selected physical file row")}
+        physical:=filepath.Join(directory,f.Name);now,e:=filepath.EvalSymlinks(f.Physical)
+        if e!=nil||now!=physical{return fail("different canonical selected physical file")}
+        fi,e:=os.Lstat(physical);if e!=nil||!fi.Mode().IsRegular()||fi.Size()!=f.Bytes{return fail("exact regular selected source file")}
+        raw,e:=os.ReadFile(physical);if e!=nil||int64(len(raw))!=f.Bytes||typedIRManualDigest(raw)!=f.SHA{return fail("actual selected original physical file digest")}
+        *totalSource+=f.Bytes;if *totalSource>256<<20{return fail("bounded total original stock source bytes")}
+        delete(expected,f.Name)
+        row.PhysicalSourceFiles=append(row.PhysicalSourceFiles,f)
+    }
+    if len(expected)!=0{return fail("complete selected physical source roster")}
+    if old.Path=="unsafe"{
+        if old.ExportPath!=""||old.ExportSHA!=""{return fail("canonical built-in pseudo-package has no native export")}
+    }else{
+        if old.ExportPath==""||!filepath.IsAbs(old.ExportPath)||filepath.Clean(old.ExportPath)!=old.ExportPath||
+            !typedIRManualCanonicalDigest(old.ExportSHA){return fail("exact selected retained native export row")}
+        physical,e:=filepath.EvalSymlinks(old.ExportPath);if e!=nil||physical!=old.ExportPath{return fail("canonical retained/current native export")}
+        fi,e:=os.Lstat(physical);if e!=nil||!fi.Mode().IsRegular()||fi.Size()<=0||fi.Size()>128<<20{return fail("bounded actual regular native export")}
+        file,e:=os.Open(physical);if e!=nil{return e}
+        digest:=sha256.New();n,e:=io.Copy(digest,io.LimitReader(file,fi.Size()+1));closeErr:=file.Close()
+        if e!=nil||closeErr!=nil||n!=fi.Size()||fmt.Sprintf("%x",digest.Sum(nil))!=old.ExportSHA{return fail("different actual selected original native export bytes")}
+        *totalExport+=n;if *totalExport>1<<30{return fail("bounded total original selected native exports")}
+        row.NativeExportSHA=old.ExportSHA
+    }
+    row.PhysicalSourceAuthenticated=true
+    return nil
+}
+
 func typedIROwnedArchivedStockLocalSourceCensusFor(source *IRProgram,dynamic *typedIROwnedV12EntryDynamicReport,
     snapshotRaw []byte,snapshotSHA string)(*typedIROwnedArchivedStockLocalSourceCensus,error){
     fail:=func(reason string)(*typedIROwnedArchivedStockLocalSourceCensus,error){return nil,fmt.Errorf("unproved original stock local startup source census: %s",reason)}
@@ -137,7 +214,7 @@ func typedIROwnedArchivedStockLocalSourceCensusFor(source *IRProgram,dynamic *ty
         specs:map[string]typedIRStockInventorySpec{},owners:map[string]*types.Package{},
         nodes:map[string]*typedIRStockStartupSourceNode{},unresolved:map[string]*types.Package{}}
     seen:=map[string]bool{}
-    var stockSourceBytes int64
+    var stockSourceBytes,retainedSourceBytes,retainedExportBytes int64
     for _,owner:=range cut.combinedStartup.disposition.OpaqueOwners{
         row:=typedIROwnedArchivedStockLocalSourceReceipt{Original:owner,Status:"original_opaque_owner_local_source_unprobed"}
         if seen[owner.Package]||owner.Disposition!="retained_opaque_original_startup_effect_unprobed"{return fail("actual unique original opaque owner")}
@@ -154,9 +231,55 @@ func typedIROwnedArchivedStockLocalSourceCensusFor(source *IRProgram,dynamic *ty
             out.SourceRefusedOwners++;out.Rows=append(out.Rows,row);continue
         }
         if !reflect.DeepEqual(current.GoPackage,meta){return fail("different actual current selected stock package metadata")}
+        if e:=typedIROwnedArchivedStockPhysicalCustody(p.StockProfile,current,old,&row,&retainedSourceBytes,&retainedExportBytes);e!=nil{return nil,e}
+        if owner.Package=="unsafe"{
+            // Canonical language pseudo-package has no runtime package
+            // init or native export. This is not a permission to lower
+            // an unsafe operation, nor a general missing-export waiver.
+            if current.Name!="unsafe"||current.Export!=""||owner.SelectedExportPresent||old.ExportPath!=""||old.ExportSHA!=""||
+                len(current.SFiles)+len(current.CgoFiles)+len(current.CFiles)+len(current.CXXFiles)+len(current.MFiles)+len(current.HFiles)+
+                len(current.FFiles)+len(current.SwigFiles)+len(current.SwigCXXFiles)+len(current.SysoFiles)+len(current.EmbedFiles)+len(current.EmbedPatterns)!=0||
+                len(current.Imports)!=0||len(old.Imports)!=0||len(current.ImportMap)!=0||len(old.ImportMap)!=0{
+                return fail("actual canonical built-in unsafe pseudo-package metadata")
+            }
+            canonical,e:=g.canonicalOwner(owner.Package)
+            if e!=nil||canonical!=types.Unsafe{return fail("actual canonical checked language unsafe identity")}
+            goFiles,e:=typedIRStockInventoryNames(old.Dir,current.GoFiles,false);if e!=nil{return nil,e}
+            compiled,e:=typedIRStockInventoryNames(old.Dir,current.CompiledGoFiles,true);if e!=nil{return nil,e}
+            if len(goFiles)!=1||goFiles[0]!="unsafe.go"||!reflect.DeepEqual(goFiles,old.GoFiles)||
+                !typedIRStockInventorySameSet(compiled,old.CompiledGoFiles)||len(compiled)>1||
+                len(compiled)==1&&compiled[0]!="unsafe.go"{return fail("exact built-in pseudo-package source selection")}
+            var pin *typedIROwnedArchivedRetainedStockSnapshotFile
+            for i:=range old.Files{
+                f:=&old.Files[i]
+                if f.Role=="go"||f.Role=="ignored_go"{
+                    if pin!=nil||f.Role!="go"||f.Name!="unsafe.go"||f.Physical!=filepath.Join(old.Dir,f.Name)||
+                        !typedIRManualCanonicalDigest(f.SHA)||f.Bytes<=0||f.Bytes>1<<20{return fail("exact retained built-in pseudo-package production file")}
+                    pin=f
+                }
+            }
+            if pin==nil{return fail("missing retained built-in pseudo-package source")}
+            root,e:=filepath.EvalSymlinks(p.StockProfile.GoRoot);if e!=nil{return nil,e}
+            physical:=filepath.Join(root,"src","unsafe","unsafe.go")
+            actual,e:=filepath.EvalSymlinks(pin.Physical);if e!=nil||actual!=physical{return fail("canonical current built-in pseudo-package physical source")}
+            fi,e:=os.Lstat(physical);if e!=nil||!fi.Mode().IsRegular()||fi.Size()!=pin.Bytes{return fail("exact regular current built-in pseudo-package source")}
+            raw,e:=os.ReadFile(physical);if e!=nil||int64(len(raw))!=pin.Bytes||typedIRManualDigest(raw)!=pin.SHA{return fail("different retained/current built-in pseudo-package source")}
+            file,e:=parser.ParseFile(token.NewFileSet(),physical,raw,parser.ParseComments)
+            if e!=nil||file==nil||file.Name.Name!="unsafe"||len(file.Imports)!=0{return fail("actual selected pseudo-package source syntax")}
+            for _,decl:=range file.Decls{
+                switch d:=decl.(type){
+                case *ast.GenDecl:if d.Tok!=token.TYPE&&d.Tok!=token.CONST{return fail("unexpected built-in pseudo-package local startup declaration")}
+                case *ast.FuncDecl:if d.Body!=nil||d.Recv!=nil||d.Name==nil||d.Name.Name=="init"{return fail("unexpected built-in pseudo-package source body")}
+                default:return fail("unexpected built-in pseudo-package declaration")
+                }
+            }
+            row.SelectedGoFiles=goFiles;row.CompiledGoFiles=compiled;row.SourceSHA=map[string]string{"unsafe.go":pin.SHA}
+            row.BuiltinPseudoNoNativeStartupCandidate=true
+            row.Status="actual_canonical_builtin_pseudo_package_no_native_startup_action_candidate_no_operation_authority"
+            out.AuthenticatedSourceOwners++;out.Rows=append(out.Rows,row);continue
+        }
         if len(current.SFiles)+len(current.CgoFiles)+len(current.CFiles)+len(current.CXXFiles)+len(current.MFiles)+len(current.HFiles)+
-            len(current.FFiles)+len(current.SwigFiles)+len(current.SwigCXXFiles)+len(current.SysoFiles)+len(current.EmbedFiles)+len(current.EmbedPatterns)!=0||
-            owner.Package=="unsafe"{
+            len(current.FFiles)+len(current.SwigFiles)+len(current.SwigCXXFiles)+len(current.SysoFiles)+len(current.EmbedFiles)+len(current.EmbedPatterns)!=0{
             row.Failure="selected stock foreign/embedded/pseudo-package source effect outside pure-Go local inventory scope"
             out.SourceRefusedOwners++;out.Rows=append(out.Rows,row);continue
         }
@@ -215,6 +338,10 @@ func typedIROwnedArchivedStockLocalSourceCensusFor(source *IRProgram,dynamic *ty
                     fn,ok:=checked.info.Defs[d.Name].(*types.Func);if !ok||fn==nil||fn.Pkg()!=checked.checked||d.Body==nil{return fail("actual checked stock explicit init declaration")}
                     row.ExplicitInitCount++
                 }}
+                if row.InitializerCount!=0{
+                    effects,e:=typedIROwnedArchivedStockLocalValueEffectsFor(p,checked,row)
+                    if e!=nil{row.LocalValueEffectsFailure=e.Error()}else{row.LocalValueEffects=effects}
+                }
                 if node.noLocalInit()&&row.InitializerCount==0&&row.ExplicitInitCount==0{
                     row.NoLocalWorkCandidate=true;out.LocalNoWorkCandidates++
                     row.Status="actual_checked_stock_owner_no_local_initializers_variables_or_source_blockers_direct_dependencies_retained"

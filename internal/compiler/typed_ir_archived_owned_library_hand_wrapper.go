@@ -14,9 +14,12 @@ import(
 
 func(e irRustEmitter) typedIROwnedArchiveLibraryHandWrapper(b *typedIROwnedArchiveLibraryBinding,own *typedIROwnedArchiveLibraryBoundHand)(string,error){
  fail:=func(reason string)(string,error){return "",fmt.Errorf("unproved actual compile-only hand wrapper: %s",reason)}
- if b==nil||b.Status!="actual_compile_only_source_and_shell_binding_not_executable"||b.scratch!=e.p||b.planner!=e.interfaces||
+ if b==nil||b.scratch!=e.p||b.planner!=e.interfaces||
  b.inputs==nil||own==nil||own.function==nil||e.fn!=own.function||e.p.Function(own.Shell.Symbol)!=e.fn||
  own.Source.origin==nil||own.Source.decl!=e.fn.Decl||e.fn.Instance!=own.Shell.Instance{return fail("same actual checked compile-only operation shell")}
+ if b.Status!="actual_compile_only_source_and_shell_binding_not_executable"{
+  r:=e.archiveRunnable;if r==nil||r.carriers!=b||!typedIROwnedArchivedRunnableIRScope(r,e.p,b.bindings,b.source){return fail("same actual final bounded runnable source operation shell")}
+ }else if e.archiveRunnable!=nil{return fail("compile-only hand wrapper credential cannot authorize runtime")}
  var exact *typedIROwnedArchiveLibraryBoundHand
  for j:=range b.Hand{if &b.Hand[j]==own{exact=own;break}}
  if exact==nil||b.inputs.byID[own.Source.ID]!=own.Descriptor{return fail("exact retained explicit hand operation descriptor")}
