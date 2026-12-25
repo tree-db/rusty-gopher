@@ -94,10 +94,31 @@ func typedIRComplexStorageType(t types.Type, sizes types.Sizes, active, complete
     return ok
 }
 
+// Only a direct checked scalar map is added to the ordinary complex
+// profile. The existing Go map emitter owns its copied header, sampled
+// key/value pseudo-place and equality-driven KeyOps. Nested maps or
+// aggregate keys/values are not established by this scalar proof.
+func typedIRComplexScalarMap(t types.Type,sizes types.Sizes)(*types.Map,bool){
+    if t==nil{return nil,false}
+    t=types.Unalias(t)
+    if n,ok:=t.(*types.Named);ok{
+        if n.TypeParams().Len()!=0||n.TypeArgs().Len()!=0{return nil,false}
+    }
+    m,ok:=t.Underlying().(*types.Map)
+    if !ok||!types.Comparable(m.Key()){return nil,false}
+    scalar:=func(v types.Type)bool{
+        if _,ok:=types.Unalias(v).Underlying().(*types.Basic);!ok{return false}
+        return typedIRComplexStorageType(v,sizes,map[types.Type]bool{},map[types.Type]bool{})
+    }
+    if !scalar(m.Key())||!scalar(m.Elem())||
+        typedIRComplexKind(m.Key())==types.Invalid&&typedIRComplexKind(m.Elem())==types.Invalid{return nil,false}
+    return m,true
+}
+
 // This profile admits actual selected ordinary scalar computations and
-// finite array/slice/record/pointer storage under the existing Go memory
-// emitter. No boxing, dispatch, map/channel transport or cross-thread
-// ownership follows from the storage proof.
+// finite array/slice/record/pointer storage and direct scalar maps under
+// the existing Go memory emitter. No nested map, map range/order, boxing,
+// dispatch, channel or cross-thread ownership follows from the proof.
 func prepareTypedIRComplexScalars(p *IRProgram,shared *typedIRSharedPointerPlan)(bool,error){
     if p==nil{return false,fmt.Errorf("missing actual typed complex program")}
     // No ordinary non-complex program pays for the recursive ownership
@@ -114,12 +135,16 @@ func prepareTypedIRComplexScalars(p *IRProgram,shared *typedIRSharedPointerPlan)
         }
         return true
     }
-    storage:=func(t types.Type)bool{return simple(t)||typedIRComplexStorageType(t,p.GoSizes,map[types.Type]bool{},map[types.Type]bool{})}
+    mapType:=func(t types.Type)(*types.Map,bool){return typedIRComplexScalarMap(t,p.GoSizes)}
+    storage:=func(t types.Type)bool{
+        if simple(t)||typedIRComplexStorageType(t,p.GoSizes,map[types.Type]bool{},map[types.Type]bool{}){return true}
+        _,ok:=mapType(t);return ok
+    }
     tuple:=func(t *types.Tuple)bool{
         for j:=0;j<t.Len();j++{if !storage(t.At(j).Type()){return false}}
         return true
     }
-    bad:=func()error{return fmt.Errorf("typed complex values require the checked ordinary finite-storage ownership profile")}
+    bad:=func()error{return fmt.Errorf("typed complex values require the checked ordinary finite-storage and scalar-map ownership profile")}
     for _,t:=range p.Types{
         if !has(t.Go){continue}
         if storage(t.Go){continue}
@@ -182,19 +207,43 @@ func prepareTypedIRComplexScalars(p *IRProgram,shared *typedIRSharedPointerPlan)
                 if !storage(typ(pl.Type)){return false,bad()}
                 switch pl.Kind{case IRPlaceSymbol,IRPlaceBlank,IRPlaceField,IRPlaceIndex,IRPlaceDeref:default:return false,bad()}
             }
-            if pl.Index!=0&&(!valueOK(pl.Index)||valueHas(pl.Index)){return false,bad()}
+            if pl.Index!=0&&!valueOK(pl.Index){return false,bad()}
+            mapIndex:=false
             if pl.Base!=0{
                 if !valueOK(pl.Base){return false,bad()}
                 if valueHas(pl.Base){
                     t:=typ(f.Values[pl.Base].Type)
-                    if simple(t)||!storage(t){return false,bad()}
+                    if m,ok:=mapType(t);ok{
+                        // A map element is not an addressable projection.
+                        // Rejoin the actual checked sampled descriptor,
+                        // exact key, value type and pseudo-place shape.
+                        if pl.Kind!=IRPlaceIndex||pl.Parent!=0||pl.Index==0||
+                            !types.Identical(m.Key(),typ(f.Values[pl.Index].Type))||
+                            !types.Identical(m.Elem(),typ(pl.Type)){return false,bad()}
+                        mapIndex=true
+                    }else if simple(t)||!storage(t){return false,bad()}
                 }
             }
+            if pl.Index!=0&&valueHas(pl.Index)&&!mapIndex{return false,bad()}
             if pl.Parent!=0{
                 if int(pl.Parent)>=len(f.Places){return false,bad()}
                 t:=typ(f.Places[pl.Parent].Type)
-                if has(t)&&(simple(t)||!storage(t)){return false,bad()}
+                if has(t){
+                    _,mapParent:=mapType(t)
+                    if simple(t)||!storage(t)||mapParent{return false,bad()}
+                }
             }
+        }
+        // Recheck the exact sampled direct scalar map pseudo-place at
+        // each map-specific instruction, independently of the census.
+        mapPlace:=func(id IRPlaceID)(*types.Map,bool){
+            if id==0||int(id)>=len(f.Places){return nil,false}
+            pl:=f.Places[id]
+            if pl.ID!=id||pl.Kind!=IRPlaceIndex||pl.Parent!=0||!valueOK(pl.Base)||!valueOK(pl.Index){return nil,false}
+            m,ok:=mapType(typ(f.Values[pl.Base].Type))
+            if !ok||!types.Identical(m.Key(),typ(f.Values[pl.Index].Type))||
+                !types.Identical(m.Elem(),typ(pl.Type)){return nil,false}
+            return m,true
         }
         // A noncomplex field may still be part of a complex-bearing
         // place. Rejoin every exact parent and sampled base before deciding
@@ -254,7 +303,28 @@ func prepareTypedIRComplexScalars(p *IRProgram,shared *typedIRSharedPointerPlan)
                 if !used{continue}
                 switch i.Op{
                 case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRUnary,IRBinary,IRConvert,IRTuple,IRExtract,
-                    IRAddress,IRSliceView,IRLen,IRCap,IRMake,IRNew,IRComposite,IRCopy,IRClear,IRIsNil:
+                    IRSliceView,IRLen,IRCap,IRMake,IRNew,IRComposite,IRCopy,IRClear,IRIsNil:
+                case IRAddress:
+                    for _,id:=range i.Places{
+                        if _,ok:=mapPlace(id);ok{return false,bad()}
+                    }
+                case IRMapLookup:
+                    if len(i.Places)!=1||len(i.Inputs)!=0||len(i.Results)<1||len(i.Results)>2{return false,bad()}
+                    m,ok:=mapPlace(i.Places[0])
+                    if !ok||!types.Identical(m.Elem(),typ(f.Values[i.Results[0]].Type)){return false,bad()}
+                    if len(i.Results)==1{
+                        if i.Type!=f.Values[i.Results[0]].Type{return false,bad()}
+                    }else{
+                        status:=typ(f.Values[i.Results[1]].Type)
+                        if status==nil{return false,bad()}
+                        b,ok:=types.Unalias(status).Underlying().(*types.Basic)
+                        if i.Type!=0||!ok||(b.Kind()!=types.Bool&&b.Kind()!=types.UntypedBool){return false,bad()}
+                    }
+                case IRDelete:
+                    if len(i.Inputs)!=2||len(i.Results)!=0||len(i.Places)!=0||i.Symbol==0||
+                        p.Symbols[i.Symbol].Object!=types.Universe.Lookup("delete"){return false,bad()}
+                    m,ok:=mapType(typ(f.Values[i.Inputs[0]].Type))
+                    if !ok||!types.Identical(m.Key(),typ(f.Values[i.Inputs[1]].Type)){return false,bad()}
                 case IRCall:
                     if i.Callee!=0||i.Closure!=0||i.Receiver!=IRReceiverNone||i.Symbol==0||int(i.Symbol)>=len(p.Symbols){return false,bad()}
                     s:=p.Symbols[i.Symbol]
