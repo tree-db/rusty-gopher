@@ -18,6 +18,7 @@ import (
 type typedIRSelectedListPackage struct {
     GoPackage
     CompiledGoFiles []string
+    Deps []string // actual complete Go-list dependency closure, including linker roots for main
 }
 
 type typedIRStockInventorySpec struct {

@@ -566,13 +566,16 @@ func TestTypedIROrdinaryArchivedPreparedStartupSelection(t *testing.T) {
 			if err!=nil{t.Fatal(err)}
 			a,b:=slices.Index(schedule,"example.test/base"),slices.Index(schedule,"example.test/middle")
 			main:=slices.Index(schedule,"example.test/command")
-			stockPath:="math/bits"
 			wantAction:=row.name=="independent-explicit-stock-action"
-			if wantAction{stockPath="fmt"}
-			stock:=slices.Index(schedule,stockPath)
-			if a<0||b<=a||stock<=b||main<=stock{t.Fatalf("different independent checked source/stock order: %v",schedule)}
+			rootPos:=slices.Index(schedule,"runtime")
+			if rootPos<0||a<=rootPos||b<=a||main<=b{t.Fatalf("different effective runtime-first source order: %v",schedule)}
 			if slices.Contains(schedule,"iter")!=wantAction{
 				t.Fatalf("fixture does not isolate the actual selected stock action: %v",schedule)
+			}
+			if wantAction{
+				if i:=slices.Index(schedule,"fmt");i<=b||main<=i{t.Fatalf("explicit action fixture lacks later stock dependency: %v",schedule)}
+			}else if i:=slices.Index(schedule,"math/bits");i<0||i>=rootPos||!slices.Contains(s.graph.runtimeRoots.ImplicitOnly,"runtime"){
+				t.Fatalf("fixture lacks actual implicit runtime bootstrap (math/bits is in runtime closure): %v",schedule)
 			}
 			projected,err:=s.projectedStartupOrder(p)
 			if err!=nil||!slices.Equal(projected,p.InitPackages){t.Fatalf("source projection mismatch: %v",err)}
@@ -583,5 +586,38 @@ func TestTypedIROrdinaryArchivedPreparedStartupSelection(t *testing.T) {
 			// It is deliberately retained only for actual runtime actions.
 			if err=s.verifyStartupScope(s.graph);err==nil{t.Fatal("fixture did not exercise independent opaque startup")}
 		})
+	}
+}
+
+// The native runtime and main lists are computed independently, then
+// executed runtime-first. Pre-marking shared z as initialized in the
+// main ready queue would schedule a before b, contrary to native linker
+// ordering of the main list even though the z task is skipped at runtime.
+func TestTypedIRArchivedRuntimeRootSchedule(t *testing.T){
+	pkg:=func(path,name string,stock,depOnly bool,imports,deps []string)typedIRSelectedListPackage{
+		return typedIRSelectedListPackage{GoPackage:GoPackage{ImportPath:path,Name:name,
+			Standard:stock,Goroot:stock,DepOnly:depOnly,Imports:imports},Deps:deps}
+	}
+	base:=[]typedIRSelectedListPackage{
+		pkg("runtime","runtime",true,true,[]string{"zzstock"},[]string{"zzstock"}),
+		pkg("zzstock","zzstock",true,true,nil,nil),
+		pkg("example.test/a","a",false,true,[]string{"zzstock"},[]string{"zzstock"}),
+		pkg("example.test/b","b",false,true,nil,nil),
+		pkg("example.test/main","main",false,false,[]string{"example.test/a","example.test/b"},
+			[]string{"example.test/a","example.test/b","runtime","zzstock"}),
+	}
+	want:=[]string{"zzstock","runtime","example.test/b","example.test/a","example.test/main"}
+	if got,err:=typedIRArchivedStartupSchedule(base);err!=nil||!slices.Equal(got,want){
+		t.Fatalf("runtime/main independently ordered projection differs: %v %v",got,err)
+	}
+	orphan:=append(slices.Clone(base),pkg("unexpected","unexpected",true,true,nil,nil))
+	orphan[4].Deps=append(slices.Clone(orphan[4].Deps),"unexpected")
+	missing:=slices.Clone(base);missing[4].Deps=[]string{"example.test/a","example.test/b","zzstock"}
+	unproved:=slices.Clone(base);unproved[1].Standard=false
+	wrongRuntimeDeps:=slices.Clone(base);wrongRuntimeDeps[0].Deps=nil
+	for _,rows:=range [][]typedIRSelectedListPackage{orphan,missing,unproved,wrongRuntimeDeps}{
+		if got,err:=typedIRArchivedStartupSchedule(rows);err==nil||got!=nil{
+			t.Fatalf("invalid selected implicit root metadata accepted: %v",got)
+		}
 	}
 }
