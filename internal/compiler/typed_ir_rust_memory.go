@@ -340,7 +340,7 @@ func (e irRustEmitter) memoryPlaceLoad(id IRPlaceID) (string, bool, error) {
 			t, valid := e.memoryValueType(p.Base)
 			x, valid2 := e.memoryShape(t)
 			result, valid3 := e.memoryShape(p.Type)
-			if valid && valid2 && valid3 && x.Kind == IRTypeBasic && x.Basic == types.String &&
+			if valid && valid2 && valid3 && x.Kind == IRTypeBasic && (x.Basic == types.String || x.Basic == types.UntypedString) &&
 				result.Kind == IRTypeBasic && result.Basic == types.Uint8 {
 				index, err := e.memoryIndex(p.Index)
 				if err != nil { return "", true, err }
