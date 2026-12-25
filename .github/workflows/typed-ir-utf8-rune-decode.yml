@@ -1,0 +1,92 @@
+name: Typed-IR ordinary UTF-8 first-rune decoding
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-utf8-rune-decode.yml'
+      - 'internal/compiler/typed_ir_stock_utf8.go'
+      - 'scripts/verify/verify-typed-ir-utf8-rune-decode.py'
+      - 'testdata/typed_ir/utf8-rune-decode/**'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-utf8-rune-decode-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  parity:
+    name: Optional / ordinary first-rune decoding
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-utf8-rune-decode' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Build exact prospective compiler
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: ee9965df40d4f0bfad3ba74e612ea4138bc0e2cb
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/decode-compiler" .
+          {
+            printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nevent_base=%s\nactual_base=%s\nhead=%s\n' \
+              "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_BASE" "$EXPECTED_BASE" "$EVENT_HEAD"
+            sha256sum "$tmp/decode-compiler"
+          } > "$tmp/decode-provenance.txt"
+      - name: Actual native/Rust decoding and unchanged original retries
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          python3 -IB scripts/verify/verify-typed-ir-utf8-rune-decode.py \
+            --compiler "$tmp/decode-compiler" --go "$(command -v go)" \
+            --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" \
+            --out "$tmp/decode-proof"
+      - name: Retain actual original and neutral process/source evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-utf8-rune-decode-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/decode-provenance.txt
+            ${{ runner.temp }}/decode-proof/*.json
+            ${{ runner.temp }}/decode-proof/*.stdout
+            ${{ runner.temp }}/decode-proof/*.stderr
+            ${{ runner.temp }}/decode-proof/*.status
+            ${{ runner.temp }}/decode-proof/*.seconds
+            ${{ runner.temp }}/decode-proof/*/*.json
+            ${{ runner.temp }}/decode-proof/*/*.stdout
+            ${{ runner.temp }}/decode-proof/*/*.stderr
+            ${{ runner.temp }}/decode-proof/*/*.status
+            ${{ runner.temp }}/decode-proof/*/*.seconds
+            ${{ runner.temp }}/decode-proof/*/*.d
+            ${{ runner.temp }}/decode-proof/*/source/*
+            ${{ runner.temp }}/decode-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/decode-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/decode-proof/*/generated/Cargo.*
