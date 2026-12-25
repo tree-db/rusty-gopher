@@ -1,0 +1,39 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 909,
+    "run": 51769400185,
+    "artifact": 17842521729,
+    "artifact_sha256": "2d9b4ce4a4a3d0915f1b32cd6e814f5beb54d3a4b4fb1ee24b3aa5b877406571",
+    "receipt_path": "testdata/typed_ir/utf8-rune-decode/retained-909-native.json",
+    "receipt_sha256": "254e1d66159b06d8aca6fc79d572e307d4c2ef22e93f30b87784a65cb7b5391a"
+  },
+  "cases": [
+    {
+      "id": "utf",
+      "source": {
+        "path": "test/utf.go",
+        "bytes": 1219,
+        "sha256": "9195b0299fbe5c193c2c03c536dff233d33e4e6b675b9f3d2bde4f2e3a35627c",
+        "git": "3ac79447e635fcfcb43f819508b0f6bbf2558685"
+      },
+      "output": null
+    }
+  ],
+  "prior_candidate": {
+    "path": "testdata/typed_ir/retained-utf-plain-panic/retained-918.json",
+    "sha256": "d90909b36e8916494622a5eb5bf240832f8cd1385532101a326e1f85d8734154",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 4,
+      "detail": "builtin panic with opaque imported package unicode/utf8 requires the unwind owner",
+      "line": 30,
+      "path": "utf.go"
+    }
+  }
+}

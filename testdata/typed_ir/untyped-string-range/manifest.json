@@ -1,0 +1,50 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 909,
+    "run": 51769400185,
+    "artifact": 17842521729,
+    "artifact_sha256": "2d9b4ce4a4a3d0915f1b32cd6e814f5beb54d3a4b4fb1ee24b3aa5b877406571",
+    "receipt_path": "testdata/typed_ir/utf8-rune-decode/retained-909-native.json",
+    "receipt_sha256": "254e1d66159b06d8aca6fc79d572e307d4c2ef22e93f30b87784a65cb7b5391a"
+  },
+  "cases": [
+    {
+      "id": "untyped-range",
+      "neutral_source": "package main\ntype Text string\nfunc source() Text { println(\"source\"); return \"界x\" }\nfunc main() {\n    i,c := 12345,rune(23456)\n    for i,c = range \"\" { println(\"wrong\") }\n    println(i,c)\n    const literal = \"a\\xff界\"\n    for i,c = range literal { println(i,c) }\n    println(i,c)\n    for j,r := range (\"\\xf0\\x9fx\") { println(j,r) }\n    for j := range \"界z\" { println(j) }\n    for _,r := range \"\\xed\\xa0\\x80\" { println(r) }\n    for range \"ab\" { println(\"unit\") }\n    for i,c = range source() { println(i,c) }\n    println(i,c)\n}\n",
+      "required_markers": [
+        "StringRange::new"
+      ],
+      "retained_neutral": {
+        "path": "testdata/typed_ir/untyped-string-range/retained-stopped-neutral.json",
+        "sha256": "15c014aa565c3a11ce9db6f407121687708e2140b311bf3f06c574bb42191f07"
+      }
+    },
+    {
+      "id": "stringrange",
+      "source": {
+        "path": "test/stringrange.go",
+        "bytes": 1500,
+        "sha256": "ebe1011163fe02ff2cc1bebc298b3edbff807b28bee2d508d7426d734d0b79a4",
+        "git": "d98013b876d1e6960d7eca2ee321c7610a162f2f"
+      },
+      "output": null
+    }
+  ],
+  "prior_candidate": {
+    "path": "testdata/typed_ir/untyped-string-range/retained-917.json",
+    "sha256": "79581f692261f48317a22156516f5a96a06ba28061ca47c5296245bbcb06b50a",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 2,
+      "detail": "typed-ir type not yet lowered: %!s(<nil>)",
+      "line": 49,
+      "path": "stringrange.go"
+    }
+  }
+}

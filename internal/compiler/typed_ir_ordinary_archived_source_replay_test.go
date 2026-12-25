@@ -197,7 +197,12 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		}
 		write("historical-resume.txt",[]byte("prior run 51771329296 artifact 17843227187 sha256 3152e07e04f30f079c115c47f52b18e5aeb614997aff9e8bd015e18d0cdace57\nprevious native and four matched startup positives/two explicit negative controls retained; historic Rust not previously executed\n"))
 	}
-	for _, row := range archiveTestStartupCases() {
+	cases:=archiveTestStartupCases()
+	if os.Getenv("RG_ORDINARY_ARCHIVE_SIDECARS_ONLY")=="1"{
+		if resume!=""||localDarwin{t.Fatal("sidecar qualification requires its own pinned Linux run")}
+		cases=archiveTestSidecarCases()
+	}
+	for _, row := range cases {
 		if resume!=""&&!slices.Contains([]string{"historic-implicit-donor","modern-explicit-language-twin","modern-implicit-donor-twin","historic-panicnil-sensitive"},row.name){continue}
 		name := row.name
 		app := archiveTestMakeFixture(t, row.variation)
@@ -237,6 +242,29 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		if string(observed) != row.variation.expectedStdout() || len(stderr) != 0 {
 			t.Fatalf("different scoped Go startup witness: %q %q", observed, stderr)
 		}
+		if strings.HasPrefix(name,"sidecars-"){
+			// Authenticate the actual native selected metadata, not a
+			// guessed extension class. Retain the raw driver stdout.
+			raw,stderr:=run(name+"-selected-metadata",app,native,0,goTool,"list","-mod=readonly","-compiled","-json","example.test/base")
+			var selected typedIRSelectedListPackage
+			if len(stderr)!=0||json.Unmarshal(raw,&selected)!=nil||selected.ImportPath!="example.test/base"||
+				!slices.Equal(selected.GoFiles,[]string{"same.go"}){
+				t.Fatalf("wrong actual selected sidecar metadata: %s",raw)
+			}
+			switch name{
+			case "sidecars-ordinary":
+				if typedIRArchivedForeign(selected.GoPackage){t.Fatalf("arbitrary non-Go metadata has build effects: %s",raw)}
+			case "sidecars-embedded":
+				if !slices.Equal(selected.EmbedFiles,[]string{"settings.toml"})||!slices.Equal(selected.EmbedPatterns,[]string{"settings.toml"}){t.Fatalf("actual embed metadata missing: %s",raw)}
+			case "sidecars-native-assembly":
+				if !slices.Equal(selected.SFiles,[]string{"probe_amd64.s"}){t.Fatalf("actual assembly metadata missing: %s",raw)}
+			}
+			for i,m:=range row.variation.baseMembers{
+				body:=read(filepath.Join(cache,"example.test/base@v1.0.0",filepath.FromSlash(m.name)))
+				if !bytes.Equal(body,[]byte(m.body)){t.Fatalf("different actual selected archive member: %s",m.name)}
+				write(fmt.Sprintf("%s-member-%d.bin",name,i),body)
+			}
+		}
 		want := 0
 		if row.diagnostic != ""||row.variation.compatibilityNegative {
 			want = 2
@@ -259,6 +287,7 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		}
 		for _, module := range modules {
 			for _, member := range module.members {
+				if !strings.HasSuffix(member.name,".go"){continue}
 				owner := module.path
 				if dir := filepath.ToSlash(filepath.Dir(member.name)); dir != "." {
 					owner += "/" + dir
@@ -290,6 +319,7 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			m := pins.Modules[i]
 			packages := []string{}
 			for _, member := range module.members {
+				if !strings.HasSuffix(member.name,".go"){continue}
 				logical := "@modules/" + module.path + "@v1.0.0/" + member.name
 				owner := expected[logical].owner
 				if !slices.Contains(packages, owner) {

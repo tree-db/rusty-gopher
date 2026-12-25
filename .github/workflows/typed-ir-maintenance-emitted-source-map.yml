@@ -1,0 +1,83 @@
+name: Ordinary maintenance emitted Rust source-map diagnostics
+on:
+  pull_request:
+    branches: [main, 'dot/qualified-generic-integration-a6f2c6c0']
+    paths:
+      - '.github/workflows/typed-ir-maintenance-emitted-source-map.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/qualify-typed-ir-maintenance-emitted-source-map.py'
+      - 'go.mod'
+      - 'go.sum'
+      - 'cli.go'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-maintenance-emitted-map-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  actual:
+    name: Optional / actual ordinary v1 mapped maintenance Cargo checks
+    if: ${{ github.repository == 'tree-db/rusty-gopher' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/maintenance-emitted-source-map' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Record exact prospective source identity
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: '802dff5390f9c478509ba694af43817233397247'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain)"
+          printf 'checkout=%s\ntree=%s\nbase=%s\nevent_base=%s\nhead=%s\n' "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_BASE" "$EVENT_HEAD" > "$RUNNER_TEMP/maintenance-emitted-map-provenance.txt"
+      - uses: ./.github/actions/toolchain
+      - name: Build exact compiler and check actual maintenance map lifecycle
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/maintenance-emitted-map-compiler" .
+          sha256sum "$tmp/maintenance-emitted-map-compiler" >> "$tmp/maintenance-emitted-map-provenance.txt"
+          python3 -IB scripts/verify/qualify-typed-ir-maintenance-emitted-source-map.py \
+            --compiler "$tmp/maintenance-emitted-map-compiler" \
+            --out "$tmp/maintenance-emitted-map-proof"
+          test -f "$tmp/maintenance-emitted-map-proof/RESULT.json"
+          test -z "$(git status --porcelain)"
+      - name: Retain actual Cargo diagnostics, map and exact generated sources
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: ordinary-maintenance-emitted-map-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: error
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/maintenance-emitted-map-provenance.txt
+            ${{ runner.temp }}/maintenance-emitted-map-proof/**

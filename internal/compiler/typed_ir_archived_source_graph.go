@@ -208,9 +208,12 @@ func typedIRArchivedPackageFiles(cache string, row typedIRSelectedListPackage, p
 			continue
 		}
 		if !strings.HasSuffix(name, ".go") {
-			if !wholeExternalInertFile.MatchString(name) && name != "LICENSE" && name != "COPYING" {
-				return nil, fmt.Errorf("unproved archived package sidecar: %s", name)
-			}
+			// The actual selected package metadata above rejects foreign,
+			// embed and ignored native inputs. Only the exact selected and
+			// compiled Go files below are source counterparts. Every other
+			// regular member remains in the original authenticated module
+			// archive and the full extracted subtree comparison below; its
+			// basename or extension does not grant any build authority.
 			continue
 		}
 		if strings.HasSuffix(name, "_test.go") {

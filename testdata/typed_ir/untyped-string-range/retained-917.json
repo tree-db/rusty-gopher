@@ -1,0 +1,305 @@
+{
+  "compiler_sha256": "f49402d56e2a28e69e87936888ed649ca0569139e70631e9a8dbe0c0de6bede3",
+  "go": "go version go1.26.3 linux/amd64",
+  "neutral": {
+    "blank-fmt": {
+      "atomically_refused": true,
+      "native": {
+        "exit": 5,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "translation": {
+        "exit": 2,
+        "stderr": "c03ae3990d659bdf89ae729d126d5a3a7ff32e90dfb088eb6998d587784f935d",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "dynamic-deferred": {
+      "native": {
+        "exit": 73,
+        "stderr": "bcbcc57c54a9c1e31143f7ab9a59ef053a37e0aa7054f6a6c52b239bcc0105cf",
+        "stdout": "221622944c5972c930711906aaf879ddea66591de1bee971fbde1aa2e83af861"
+      },
+      "profiles": {
+        "debug": {
+          "binary_sha256": "6467b2086907595ae8255dfc0a90029ec532413f34148fdc933e4dbfd19e1554",
+          "build": {
+            "exit": 0,
+            "stderr": "31efdb536b61192eb55f027a8da1b18319d5b6f8a169b261f54f1884c8541d00",
+            "stdout": "76d6917986b1d1fe287197e99196dac2d500f8d97987a6ae90b59529445c0775"
+          },
+          "linked_sha256": "04d2cf5c1a3efe8d4809c50a9afc45c14e4deeec480a064b4f14eb211756cde1",
+          "run": {
+            "exit": 73,
+            "stderr": "bcbcc57c54a9c1e31143f7ab9a59ef053a37e0aa7054f6a6c52b239bcc0105cf",
+            "stdout": "221622944c5972c930711906aaf879ddea66591de1bee971fbde1aa2e83af861"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "c4c68a04c1522a35908a5e6c91eb843960412ceea6c6516045a92b4e757ca8af",
+          "build": {
+            "exit": 0,
+            "stderr": "47e69a5d5934b2bee5751f5294728bbcf45df265a72d55f26d160073c3a2fc31",
+            "stdout": "f643ca273ae2f60efe0c471e37766ffbb31b65d89a6460a46e901f300c7c1426"
+          },
+          "linked_sha256": "c56c60ebe39751e257a4a0f97266830f02165d97b95bfcd9e4222e9dc61b4df5",
+          "run": {
+            "exit": 73,
+            "stderr": "bcbcc57c54a9c1e31143f7ab9a59ef053a37e0aa7054f6a6c52b239bcc0105cf",
+            "stdout": "221622944c5972c930711906aaf879ddea66591de1bee971fbde1aa2e83af861"
+          },
+          "status": "pass"
+        }
+      },
+      "sha256": "cf919fb9a103f01bf1d5863cd9784dec15b8ff0d1bef25d0d326710ce92b675b"
+    },
+    "negative": {
+      "native": {
+        "exit": 255,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "02412e3090f7e0d9b3f969ac977ef0af0485a01a6322d7cd75f72ee777b5c1d6"
+      },
+      "profiles": {
+        "debug": {
+          "binary_sha256": "e2fb3f52cef4198245d0e07647ba3644164ee86d94ba4259ba9fd2bd156111c1",
+          "build": {
+            "exit": 0,
+            "stderr": "609d97fd82f5c9b7218fa10f6f4bf77d80fdec42042b18731e4a761488a9b097",
+            "stdout": "deaf405348e7108cc85e581f830ce2f798def5eae3f4c2bd91824269c4cbd551"
+          },
+          "linked_sha256": "67769ce30f4dc33c08556f401b9e036c805939784230cbd0e860deab637cf52e",
+          "run": {
+            "exit": 255,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "02412e3090f7e0d9b3f969ac977ef0af0485a01a6322d7cd75f72ee777b5c1d6"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "51645914b8214f5e631db30998fb7c046b3e1357b7d52fed6e7bc3c2bfc26266",
+          "build": {
+            "exit": 0,
+            "stderr": "cafd8af78c7db85fa7c7a4ab16f1dfeddeb14fe23dc6210805d8c028e1fbfaa6",
+            "stdout": "14cdb03a5e3143ad6564a0674aa1abba4e14a1f497c445724212d1dec7bd347f"
+          },
+          "linked_sha256": "848eb87829e0a4a6ae8955895d45674ed402ccf718417ba1568dfb3ac581399d",
+          "run": {
+            "exit": 255,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "02412e3090f7e0d9b3f969ac977ef0af0485a01a6322d7cd75f72ee777b5c1d6"
+          },
+          "status": "pass"
+        }
+      },
+      "sha256": "20175aeb44d067a20391d43c399b5654c4d9d7eaf7feb48cdeb0447b8684b90e"
+    },
+    "normal-return": {
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "3ac02b0eefe307a8ad2dbab165008b4ea559ce642b8d5781e62aeb8aa65b1d73"
+      },
+      "profiles": {
+        "debug": {
+          "binary_sha256": "1dff00240ab995ecc9f1142c60682da09aa87821703f86606d145e6bc166f409",
+          "build": {
+            "exit": 0,
+            "stderr": "d3cc0f97902d803a6788743f427e595c7f4f477109772104b1a3e6efe6ec9889",
+            "stdout": "b91a1c2dbd4b8e1ca53fdbb121cb37cfeec08f132688abf12da647b2effea4d3"
+          },
+          "linked_sha256": "e29539322a292d7bc56afa10decf89b3b75805a12520775a96d1eab139521b6b",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "3ac02b0eefe307a8ad2dbab165008b4ea559ce642b8d5781e62aeb8aa65b1d73"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "3289e06bd1da65b17199b1fadf363f89db4210532f4ac8dd0828b08efd2910dc",
+          "build": {
+            "exit": 0,
+            "stderr": "2e43d17286508b3f5606a27eee8500c429d6fe05e0c71819c47fb9c70d9e888e",
+            "stdout": "65b4fd03225036bf298b146e99965bfd96c9523c90a8306026920070435a7309"
+          },
+          "linked_sha256": "d559469cecad6602d7062d314ad48ebfbb62335c8209a94903bfd3a43b5f511a",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "3ac02b0eefe307a8ad2dbab165008b4ea559ce642b8d5781e62aeb8aa65b1d73"
+          },
+          "status": "pass"
+        }
+      },
+      "sha256": "06dadb2008aee8b76d2fab5127c79af0b71561615bf705d29f4e0c1bf931b0eb"
+    },
+    "os-only": {
+      "atomically_refused": true,
+      "native": {
+        "exit": 3,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "translation": {
+        "exit": 2,
+        "stderr": "8e047d03ccd0bb9a07b2e55a1a706f62ee885e0edd5bbb05bed4c2e7d7dbf3ae",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "other-os": {
+      "atomically_refused": true,
+      "native": {
+        "exit": 4,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "0ea38fd20bcc65b340e812335828db5d6cd9685485d39c8d3df68712e04e46b1"
+      },
+      "translation": {
+        "exit": 2,
+        "stderr": "3a14e8c0b1f508ccdf1e461dbaec1737cb15e29c0f2d2c5a2abd9302c004c501",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "other-package-fmt": {
+      "atomically_refused": true,
+      "native": {
+        "exit": 6,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "7e4fa2eb8c7ac089739d5defc4489fad68a100d92082ca35c6b40a4524821f87"
+      },
+      "translation": {
+        "exit": 2,
+        "stderr": "61373504aae115d9c78dd0326dee0bdd24bcd2f62322180352b0820475244170",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "retained-exit": {
+      "atomically_refused": true,
+      "native": {
+        "exit": 3,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "9160d4be34c8695bd172a76c7c7966587ea5a4d991ad22c87b2b91af54aa9ebb"
+      },
+      "translation": {
+        "exit": 2,
+        "stderr": "3a14e8c0b1f508ccdf1e461dbaec1737cb15e29c0f2d2c5a2abd9302c004c501",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "wide": {
+      "native": {
+        "exit": 5,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "cbda94fecc7e47c611296a22971ab8e8d8100ffaa274c5bc590db99686c16302"
+      },
+      "profiles": {
+        "debug": {
+          "binary_sha256": "7493713d7a8903b55085d31d7b46ccb09604ce44571bfbfaf858fc362cf85f10",
+          "build": {
+            "exit": 0,
+            "stderr": "110d3720df21943039184dc97f9e9b0143c2296ff3ac8081aeb0952d4e92dd68",
+            "stdout": "f2c28b45afe31753142a0538823c378299ed477cd0d0bce8bd2fc7cb32e86294"
+          },
+          "linked_sha256": "75d3a3fa0a20f402abc9d94efeebef17daf8cd04b097072059fd84aab635c39d",
+          "run": {
+            "exit": 5,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "cbda94fecc7e47c611296a22971ab8e8d8100ffaa274c5bc590db99686c16302"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "83e573e486a313d7954aa06fd76e72a5abed7e6ab7bb2b3687628a2ae02669e2",
+          "build": {
+            "exit": 0,
+            "stderr": "192b9948d8b564cb19521c1541b395efb950e056f7020f8002cd623c13c2ee69",
+            "stdout": "b5f232aaf19838f37ad7ef3579bbcf0a4c5f2a5365dd3528474508125655578a"
+          },
+          "linked_sha256": "d9c9d76bf99794ccde93f7df16ede451fbef87583e7e1af3799ac9f62372d008",
+          "run": {
+            "exit": 5,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "cbda94fecc7e47c611296a22971ab8e8d8100ffaa274c5bc590db99686c16302"
+          },
+          "status": "pass"
+        }
+      },
+      "sha256": "ff6295ef0aaddd8a0e2317fde81185de0b34414ae000531b710f1d89a95c9501"
+    },
+    "zero": {
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "ff9fb51036a15c5c92c8b80d3dac03262bfb9d081b1490f719ab4127e6069fce"
+      },
+      "profiles": {
+        "debug": {
+          "binary_sha256": "28ad9d3e99377436d66eb6b6ceb0a74eba478a60c4c8c42c76187adcfe3787b0",
+          "build": {
+            "exit": 0,
+            "stderr": "25a7e46ee596d294973e8ee254ce1be02aecfe3573a04f7bd669ef3eb9b594af",
+            "stdout": "f0884f8c83ba9d0731227433746cc2505a030c7fdcb04904c8b8a1445e6ec0e6"
+          },
+          "linked_sha256": "fcf98d377d16700fc62692423cb3907b8a7d060671118d8c5a44f26bca1a1823",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "ff9fb51036a15c5c92c8b80d3dac03262bfb9d081b1490f719ab4127e6069fce"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "bd47ae2ec3ca7b20754a590ef286be5149fda4637dc988f7cba655e767c44104",
+          "build": {
+            "exit": 0,
+            "stderr": "ce7136d881564029bfe6caf330a8d8712e20d57c28b8ae557e84a840f2078388",
+            "stdout": "997bedf3a9484c531f75a854d6d0a4b8fbad36bf0b01d7d3db28258765183c61"
+          },
+          "linked_sha256": "ce4b4d223b8fc99dd053c87cbfc1e942dd429711a57b5aaebb35f5ec822c0d7e",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "ff9fb51036a15c5c92c8b80d3dac03262bfb9d081b1490f719ab4127e6069fce"
+          },
+          "status": "pass"
+        }
+      },
+      "sha256": "6eb1630285449158673c9531cbd8cc1e012886f9ea2ba3dc949829c16bf81111"
+    }
+  },
+  "original": {
+    "batch_sha256": "6c2f1a0194916090905929134b0924cce1cab1a9b6fda169cf37ef20d2efaa3c",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 2,
+      "detail": "typed-ir type not yet lowered: %!s(<nil>)",
+      "line": 49,
+      "path": "stringrange.go"
+    },
+    "native_reexecuted": false,
+    "native_reference": {
+      "exit": 0,
+      "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "prior_911_diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 0,
+      "detail": "typed-ir external package initialization not yet lowered: os",
+      "line": 0,
+      "path": ""
+    },
+    "same_previous_os_startup": false,
+    "source_sha256": "ebe1011163fe02ff2cc1bebc298b3edbff807b28bee2d508d7426d734d0b79a4",
+    "status": "structured-refusal",
+    "translation": {
+      "exit": 2,
+      "stderr": "11f3f6d8f28b2b3b082ce621914594b342bcc1977b401402f54b548e0f0795f3",
+      "stdout": "f79d5947f05b64c77517e0aa6f26f5718d3e5eb63b282cfc8e6bc02500513979"
+    }
+  },
+  "retained_native_receipt_sha256": "254e1d66159b06d8aca6fc79d572e307d4c2ef22e93f30b87784a65cb7b5391a",
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "scope": "canonical os.Exit int32 Linux termination only under already admitted same-source fmt startup edge"
+}

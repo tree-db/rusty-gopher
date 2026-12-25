@@ -687,6 +687,11 @@ func(l *irASTLower) rangeStmt(x *ast.RangeStmt,label *types.Label){
         key,value=q.Key(),q.Elem()
     case *types.Basic:
         if q.Info()&types.IsString==0{l.bad(x,"unproved basic range source")}
+        // An untyped string constant is evaluated as its default string
+        // type by range. Keep the state and evaluated operand in that
+        // same checked runtime type rather than inventing an untyped
+        // iterator. A named string retains its actual checked type.
+        if q.Info()&types.IsUntyped!=0{t=types.Default(t)}
         key,value=types.Typ[types.Int],types.Typ[types.Rune]
     case *types.Chan:
         key=q.Elem()
@@ -706,6 +711,9 @@ func(l *irASTLower) rangeStmt(x *ast.RangeStmt,label *types.Label){
         l.countRange(x,label,types.Typ[types.Int],bound);return
     }
     source:=l.single(x.X)
+    if basic,ok:=t.Underlying().(*types.Basic);ok&&basic.Info()&types.IsString!=0{
+        source=l.coerce(x,source,t)
+    }
     if _,slice:=t.Underlying().(*types.Slice);slice&&arity<=1{
         bound:=l.emit(x,IRInstr{Op:IRLen,Inputs:[]IRValueID{source}},types.Typ[types.Int])[0]
         l.countRange(x,label,types.Typ[types.Int],bound);return
