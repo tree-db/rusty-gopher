@@ -1,0 +1,24 @@
+{
+  "schema": "rusty-gopher-derived-baseline-candidate-receipt/v1",
+  "raw_receipt_sha256": "33147d0b809f0c6b8049131d315041e0c2ba7d9df2936186fe2b41e51a20cff0",
+  "cases": [
+    {
+      "id": "generic-dictionary-capture",
+      "source_sha256": "287bfc8c5ae15a236b3602e04c64ea90518835d855ce5f217ef3e8bb99428dfa",
+      "native_reference": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 3,
+        "detail": "builtin panic with opaque imported package fmt requires the unwind owner",
+        "line": 96,
+        "path": "dictionaryCapture.go"
+      },
+      "status": "structured-refusal",
+      "native_reexecution": false
+    }
+  ]
+}

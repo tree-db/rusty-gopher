@@ -343,6 +343,20 @@ func prepareTypedIRManualPlan(p *IRProgram, adapterRoot string, raw []byte) (*ty
 	}
 	m, err := typedIRManualDecode(raw)
 	if err != nil { return nil, err }
+	// An authenticated archive graph does not grant a new manual ABI.
+	// Only the existing v1 receiverless body contract may target its
+	// selected original declarations; the authored Rust stays in the
+	// checked main module, never in the captured dependency cache.
+	if p.archiveSource!=nil{
+		archive:=p.archiveSource
+		if m.Schema!="go2rust-manual-adapters/v1"||len(m.Initializers)!=0||len(m.Omissions)!=0||
+			archive.graph==nil||archive.graph.checker==nil||archive.graph.checker.c!=p.Compiler||
+			archive.root!=p.Compiler.root||archive.compatibility!=nil||
+			!in(archive.root,root)||in(archive.cache,root)||in(root,archive.cache)||
+			p.externalPlan!=nil||p.dependencyCapsuleInput!=nil||p.localSourceDisposition!=nil||p.manualResourcePlan!=nil{
+			return nil,fmt.Errorf("archived ordinary source supports only explicit v1 body adapters owned by the selected main module with current runtime defaults")
+		}
+	}
 	if m.Schema=="go2rust-manual-adapters/v6"&&(p.externalPlan!=nil||p.dependencyCapsuleInput!=nil||p.localSourceDisposition!=nil||p.manualResourcePlan!=nil){return nil,fmt.Errorf("first explicit fresh-result mode requires an ordinary selected local command without external/capsule/opaque resource dispositions")}
 	out := &typedIRManualPlan{program:p, root:root, manifest:append([]byte(nil),raw...),
 		byOrigin:map[*types.Func]*typedIRManualDecl{},byInitializer:map[*types.Initializer]*typedIRManualInitializerDecl{},
@@ -420,6 +434,21 @@ func (m *typedIRManualPlan) match(spec typedIRManualEntry) (*typedIRManualDecl,e
 	}
 	if file == 0 { return nil, fmt.Errorf("manual Go file is not selected local source: %s",spec.GoFile) }
 	f := p.Files[file]
+	if archive:=p.archiveSource;archive!=nil{
+		if archive.graph==nil||archive.graph.checker==nil||archive.graph.checker.c!=p.Compiler||
+			f.Package==0||int(f.Package)>=len(p.Packages)||!bytes.Equal(f.Source,archive.graph.checker.captured[f.AST]){
+			return nil,fmt.Errorf("different actual checked archive manual file owner")
+		}
+		if origin,ok:=archive.origins[f.AST];ok{
+			if origin.logical!=f.Path||origin.physical!=f.Physical||origin.owner!=spec.Package||
+				p.Packages[f.Package].Path!=origin.owner||!in(archive.cache,f.Physical){
+				return nil,fmt.Errorf("different actual archived manual declaration source: %s",spec.GoFile)
+			}
+		}else if !typedIRSelectedSourceRelative(f.Path)||archive.pin.LocalSourceSHA[f.Path]!=spec.GoSHA256||
+			filepath.Join(archive.root,filepath.FromSlash(f.Path))!=f.Physical||!in(archive.root,f.Physical){
+			return nil,fmt.Errorf("different actual local manual declaration source in archive graph: %s",spec.GoFile)
+		}
+	}
 	pkg := p.SourcePackage(f.Package)
 	if pkg == nil || pkg.Info == nil || pkg.Type == nil || p.packageIDs[pkg.Type] != f.Package ||
 		pkg.Type.Path() != spec.Package || p.Packages[f.Package].Path != spec.Package {

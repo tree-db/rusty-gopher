@@ -1,0 +1,39 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 936,
+    "run": 51778747110,
+    "artifact": 17845118924,
+    "artifact_sha256": "417107000ad7e5b5c60c143347fb19b008100c1036bd1510b12b77207f922bd0",
+    "receipt_path": "testdata/typed_ir/retained-dictionary-capture/retained-936.json",
+    "receipt_sha256": "33147d0b809f0c6b8049131d315041e0c2ba7d9df2936186fe2b41e51a20cff0"
+  },
+  "cases": [
+    {
+      "id": "generic-dictionary-capture",
+      "source": {
+        "path": "test/typeparam/dictionaryCapture.go",
+        "bytes": 3341,
+        "git": "b503abb18f3560375b18b03352efe536e725c470",
+        "sha256": "287bfc8c5ae15a236b3602e04c64ea90518835d855ce5f217ef3e8bb99428dfa"
+      },
+      "output": null
+    }
+  ],
+  "prior_candidate": {
+    "path": "testdata/typed_ir/retained-dictionary-capture/derived-candidate-936.json",
+    "sha256": "c818285c1ab277d39729c2bf38ec8306f6b06f89a6cb550cd3326ac9733b37af",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 3,
+      "detail": "builtin panic with opaque imported package fmt requires the unwind owner",
+      "line": 96,
+      "path": "dictionaryCapture.go"
+    }
+  }
+}

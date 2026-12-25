@@ -72,6 +72,10 @@ impl Identity {
 trait Location<T> {
     fn read(&self, f: &mut dyn FnMut(&T));
     fn write(&self, f: &mut dyn FnMut(&mut T));
+    // Only a physically visited value may provide its own address.
+    // A slice-array view can visit a temporary value snapshot instead.
+    fn physical_read(&self) -> bool { false }
+    fn diagnostic_address(&self) -> usize;
 }
 
 struct Root<T>(RefCell<T>);
@@ -84,6 +88,12 @@ impl<T> Location<T> for Root<T> {
     fn write(&self, f: &mut dyn FnMut(&mut T)) {
         f(&mut self.0.borrow_mut());
     }
+
+    fn physical_read(&self) -> bool { true }
+
+    fn diagnostic_address(&self) -> usize {
+        self.0.as_ptr() as usize
+    }
 }
 
 struct Invalid(&'static str);
@@ -95,6 +105,10 @@ impl<T> Location<T> for Invalid {
 
     fn write(&self, _: &mut dyn FnMut(&mut T)) {
         panic!("{}", self.0);
+    }
+
+    fn diagnostic_address(&self) -> usize {
+        panic!("{}", self.0)
     }
 }
 
@@ -150,6 +164,37 @@ impl<S: 'static, T: 'static, P: Projection<S, T>> Location<T> for Projected<S, P
         self.owner
             .location
             .write(&mut |value| f(self.projection.get_mut(value)));
+    }
+
+    fn physical_read(&self) -> bool {
+        self.owner.location.physical_read()
+    }
+
+    fn diagnostic_address(&self) -> usize {
+        let mut result = None;
+        if self.physical_read() {
+            // The visit is a scoped actual reference, including Vec
+            // backing elements that are not inside their Vec header.
+            // No generated Go expression or user callback runs here.
+            self.read(&mut |v| result = Some(std::ptr::from_ref(v) as usize));
+            return result.expect("physical Go place did not provide an address");
+        }
+        // A projection into a copied slice-array window is not itself
+        // a real backing address. Its concrete Rust field/element offset
+        // is invariant for this typed value, so apply it to the actual
+        // parent backing address, never exposing a snapshot address.
+        self.owner.location.read(&mut |owner| {
+            let base = std::ptr::from_ref(owner) as usize;
+            let projected = std::ptr::from_ref(self.projection.get(owner)) as usize;
+            let offset = projected.checked_sub(base).expect("Go place projection is outside snapshot");
+            assert!(offset.checked_add(std::mem::size_of::<T>())
+                .is_some_and(|end| end <= std::mem::size_of::<S>()),
+                "Go place projection is outside snapshot");
+            result = Some(offset);
+        });
+        self.owner.location.diagnostic_address()
+            .checked_add(result.expect("Go place snapshot did not provide an offset"))
+            .expect("Go place diagnostic address overflow")
     }
 }
 
@@ -267,6 +312,21 @@ impl<T: 'static> Ptr<T> {
 
     pub fn is_nil(&self) -> bool {
         self.0.is_none()
+    }
+
+    /// Built-in print/println is implementation-specific. Report a real
+    /// address of this Rust representation (never an invented Go address)
+    /// using the pinned Go command's ordinary lowercase hexadecimal syntax.
+    /// The compiler admits only concrete nonzero-size typed Go pointees.
+    pub fn diagnostic_address_bytes(&self) -> Vec<u8> {
+        let address = match &self.0 {
+            None => 0,
+            Some(place) => {
+                assert!(std::mem::size_of::<T>() > 0, "zero-size Rust pointer diagnostic unsupported");
+                place.location.diagnostic_address()
+            }
+        };
+        format!("0x{address:x}").into_bytes()
     }
 
     pub fn deref_place(&self) -> Place<T> {
@@ -542,6 +602,14 @@ impl<T: Clone + 'static, const N: usize> Location<Array<T, N>> for SliceArrayLoc
         for (i, item) in value.0.into_iter().enumerate() {
             self.source.backing_element(i).store(item);
         }
+    }
+
+    fn diagnostic_address(&self) -> usize {
+        // A non-empty array view begins at the current live backing
+        // element, not at the temporary Array value that read() visits.
+        // Zero-size Go pointees are excluded from this first formatter.
+        assert!(N > 0, "zero-size Go array pointer diagnostic unsupported");
+        self.source.backing_element(0).location.diagnostic_address()
     }
 }
 

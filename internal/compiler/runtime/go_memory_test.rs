@@ -166,3 +166,42 @@ fn slice_to_array_value_and_array_pointer_have_distinct_copy_and_alias_semantics
     assert!(nil.array_ptr::<0>().is_nil());
     assert!(!Slice::<i64>::make(0, 0).array_ptr::<0>().is_nil());
 }
+
+#[test]
+fn pointer_diagnostic_address_is_actual_backing_and_alias_stable() {
+    let nil = Ptr::<i64>::default();
+    assert_eq!(nil.diagnostic_address_bytes().as_slice(), b"0x0");
+    let root = Ptr::new(7i64);
+    let another = Ptr::new(7i64);
+    assert_ne!(root.diagnostic_address_bytes().as_slice(), b"0x0");
+    assert_eq!(root.diagnostic_address_bytes(), root.clone().diagnostic_address_bytes());
+    assert_ne!(root.diagnostic_address_bytes(), another.diagnostic_address_bytes());
+
+    let backing = Slice::literal(vec![10i64, 20, 30, 40]);
+    let window = backing.view(Some(1), Some(3), None);
+    let array = window.array_ptr::<2>();
+    assert_eq!(array.diagnostic_address_bytes(), backing.index_place(1).address().diagnostic_address_bytes());
+    let second = Array::index_place(&array.deref_place(), 1).address();
+    assert_eq!(second.diagnostic_address_bytes(), backing.index_place(2).address().diagnostic_address_bytes());
+    assert_ne!(array.diagnostic_address_bytes(), second.diagnostic_address_bytes());
+
+    #[derive(Clone)]
+    struct Record { first: i32, second: i64 }
+    let nested = Slice::literal(vec![Record { first: 2, second: 3 }, Record { first: 4, second: 5 }]);
+    let owner = nested.array_ptr::<2>();
+    let view_element = Array::index_place(&owner.deref_place(), 1);
+    let view_field = view_element.field(1, |r| &r.second, |r| &mut r.second).address();
+    let actual_field = nested.index_place(1).field(1, |r| &r.second, |r| &mut r.second).address();
+    assert_eq!(view_field.diagnostic_address_bytes(), actual_field.diagnostic_address_bytes());
+    assert_eq!(actual_field.diagnostic_address_bytes(), actual_field.clone().diagnostic_address_bytes());
+
+    #[derive(Clone)]
+    struct Container { values: Slice<i64> }
+    let inner = Slice::literal(vec![7i64, 8]);
+    let containers = Slice::literal(vec![Container { values: inner.clone() }]);
+    let snapshot = containers.array_ptr::<1>();
+    let clone_header = Array::index_place(&snapshot.deref_place(), 0)
+        .field(0, |r| &r.values, |r| &mut r.values).load();
+    assert_eq!(clone_header.index_place(1).address().diagnostic_address_bytes(),
+        inner.index_place(1).address().diagnostic_address_bytes());
+}

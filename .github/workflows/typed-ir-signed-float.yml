@@ -1,0 +1,109 @@
+name: Ordinary typed-IR checked signed float conversion
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-signed-float.yml'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'internal/compiler/**'
+      - 'testdata/typed_ir/signed-float/**'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-signed-float-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  signed-float:
+    name: Optional / checked signed float conversion
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-signed-float' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GOCOMPILEDEBUG: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Build exact prospective compiler
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 0a493cb5caa958cdf4c7ba8f7a5ca0e390bb3cb4
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/signed-float-compiler" .
+          {
+            printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nevent_base=%s\nactual_base=%s\nhead=%s\n' \
+              "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_BASE" "$EXPECTED_BASE" "$EVENT_HEAD"
+            sha256sum "$tmp/signed-float-compiler"
+          } > "$tmp/signed-float-provenance.txt"
+      - name: Actual checked target/width unit
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go test -mod=readonly -count=1 -run '^TestTypedIRAMD64SignedFloatConversionProfileAndWidth$' ./internal/compiler >"$tmp/signed-float-unit.stdout" 2>"$tmp/signed-float-unit.stderr"
+          cat "$tmp/signed-float-unit.stdout"
+      - name: Actual native/Rust signed float grid and retained original
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          python3 -IB scripts/verify/replay-measured-ordinary.py \
+            --compiler "$tmp/signed-float-compiler" --manifest testdata/typed_ir/signed-float/manifest.json --go "$(command -v go)" \
+            --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" \
+            --out "$tmp/signed-float-proof"
+      - name: Retain exact source and actual execution evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-checked-signed-float-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/signed-float-provenance.txt
+            ${{ runner.temp }}/signed-float-proof/*.json
+            ${{ runner.temp }}/signed-float-proof/*.stdout
+            ${{ runner.temp }}/signed-float-proof/*.stderr
+            ${{ runner.temp }}/signed-float-proof/*.status
+            ${{ runner.temp }}/signed-float-proof/*/*.json
+            ${{ runner.temp }}/signed-float-proof/*/*.stdout
+            ${{ runner.temp }}/signed-float-proof/*/*.stderr
+            ${{ runner.temp }}/signed-float-proof/*/*.status
+            ${{ runner.temp }}/signed-float-proof/*/*.d
+            ${{ runner.temp }}/signed-float-proof/*/source/**/*.go
+            ${{ runner.temp }}/signed-float-proof/*/source/go.mod
+            ${{ runner.temp }}/signed-float-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/signed-float-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/signed-float-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/signed-float-proof/*/*.out
+            ${{ runner.temp }}/signed-float-proof/*/generated/**/LICENSE*
+            ${{ runner.temp }}/signed-float-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/signed-float-proof/*/generated/rustfmt.toml
+            ${{ runner.temp }}/signed-float-unit.stdout
+            ${{ runner.temp }}/signed-float-unit.stderr
