@@ -33,6 +33,7 @@ type typedIRArchiveAdmissionReport struct{
     NormalFailure string `json:"normal_failure"`
     Complete bool `json:"source_preflight_complete"`
     TypecheckStarted bool `json:"typecheck_started"`
+    DiagnosticCheckedSource *typedIRArchiveDiagnosticCheckedSource `json:"diagnostic_checked_source,omitempty"`
 }
 func(a *typedIRArchiveAdmissionReport) start(pin typedIRArchivedGraphPin){
     if a==nil{return}

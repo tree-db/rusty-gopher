@@ -324,7 +324,7 @@ func(t *typedIRDiagnosticTxn) report(normal Reject)typedIRDiagnosticReport{
         t.stage=="source"&&t.program==nil&&t.archiveCache!=""&&!t.archivePathUnsafe&&t.moduleErr==nil&&
         t.checkArchivePaths()==nil&&typedIRRecheckMaintenanceModules(t.root,&t.modules)==nil{
         r.ArchiveAdmission=a
-        r.Limits=append(r.Limits,"Archive source admission is the independently measured preflight of this actual selected module/package roster. Module-blocked owners are not source checked; selected foreign metadata is observation only. This is not a checked Go declaration inventory or Rust compilation.")
+        r.Limits=append(r.Limits,"Archive source admission is the independently measured normal preflight of this actual selected module/package roster. Module-blocked owners are not source checked; selected foreign metadata is observation only. Its optional separate diagnostic_checked_source census can identify actual Go-typechecked declarations, not IR or Rust compilation, and does not grant provider or manual authority.")
     }
     if err:=t.snapshot();err!=nil{
         r.Limits=append(r.Limits,"no checked declaration inventory: "+err.Error())

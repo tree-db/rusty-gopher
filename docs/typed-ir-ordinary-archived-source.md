@@ -63,8 +63,18 @@ dependency module's authentication/admission result and each original source
 owner's source-preflight status. A failed module blocks its own source owners,
 not independent modules or observation of actual selected foreign Go-list
 metadata. The normal first source refusal remains unchanged. A failed
-preflight never type-checks a partial graph or emits a crate; these rows are
-not function coverage or native/handwritten provider contracts.
+normal preflight never type-checks a partial graph or emits a crate; these
+admission rows are not function coverage or native/handwritten provider contracts.
+The optional nested `diagnostic_checked_source` census uses a disposable
+Go-only checker for independently authenticated selected original Go source
+owners. It requires exact actual driver Go/compiled file membership and
+physical archive/local source bytes, checks dependency-closed available
+packages, and records blocked source owners/dependencies explicitly. Checked
+Go function declarations retain exact physical source and signature identity;
+bodyless declarations remain unprobed, and selected assembly/foreign metadata,
+build tags, unsafe imports and directives grant no native implementation.
+No local IR or Rust body is checked by this section, no new manual adapter
+contract is offered, and the original normal source refusal remains unchanged.
 
 The pinned executable driver adds a distinct implicit `runtime` linker root,
 not a source import. The selected graph must be exactly the union of the main
