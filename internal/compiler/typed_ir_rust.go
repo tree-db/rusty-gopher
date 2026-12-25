@@ -25,6 +25,7 @@ type irRustEmitter struct {
 	interfaces *typedIRInterfacePlanner
 	typePath map[IRTypeID]bool // active recursive type-rendering path
 	privateAppend *typedIRPrivateBoundedValueAppendPhysical
+	privateAppendPhases *typedIRPrivateBoundedValueAppendPhasesPhysical
 	privateAppendFile string
 	privateAppendStart int
 	block IRBlockID
@@ -538,6 +539,9 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 			if e.privateAppend!=nil{
 				if err:=e.privateAppend.record(e,block.ID,index,i,start,x);err!=nil{return "",err}
 			}
+			if e.privateAppendPhases!=nil{
+				if err:=e.privateAppendPhases.record(e,block.ID,index,i,start,x);err!=nil{return "",err}
+			}
 			if capture!=nil{capture.boundaries=append(capture.boundaries,capture.functionStart+b.Len())}
 			if external!=nil{if err:=external.record(e,block.ID,index,i,start,x);err!=nil{return "",err}}
 			if capsule!=nil{if err:=capsule.record(e,block.ID,index,i,start,x);err!=nil{return "",err}}
@@ -603,7 +607,9 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 	if err:=p.beginDependencyCapsuleEmission(interfaces);err!=nil{return err}
 	privateAppend,err:=newTypedIRPrivateBoundedValueAppendPhysical(p,interfaces)
 	if err!=nil{return err}
-	e:=irRustEmitter{p:p,interfaces:interfaces,privateAppend:privateAppend}
+	privateAppendPhases,err:=newTypedIRPrivateBoundedValueAppendPhasesPhysical(p,interfaces)
+	if err!=nil{return err}
+	e:=irRustEmitter{p:p,interfaces:interfaces,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases}
 	c:=p.Compiler
 	out:=map[string][]byte{}
 	var root strings.Builder
@@ -694,7 +700,7 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 				capsule,err:=p.dependencyCapsuleCapture(fn,fid,code.Len(),e.unqualified(fn.Symbol))
 				if err!=nil{return err}
 				bodyEmitter:=e
-				if privateAppend!=nil{bodyEmitter.privateAppendFile,bodyEmitter.privateAppendStart=rustPath,code.Len()}
+				if privateAppend!=nil||privateAppendPhases!=nil{bodyEmitter.privateAppendFile,bodyEmitter.privateAppendStart=rustPath,code.Len()}
 				x,err:=bodyEmitter.functionWithCapsuleEmissions(fn,capture,external,capsule);if err!=nil{return err}
 				if capture!=nil{
 					if capture.functionEnd!=code.Len()+len(x){return fmt.Errorf("different actual initializer emitted function range")}
@@ -757,6 +763,9 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 	if err:=finishTypedIRDependencyCapsuleEmission(e,rootPath,out);err!=nil{return err}
 	if privateAppend!=nil{
 		if err:=privateAppend.finish(out);err!=nil{return err}
+	}
+	if privateAppendPhases!=nil{
+		if err:=privateAppendPhases.finish(out);err!=nil{return err}
 	}
 	sort.Slice(c.manifest,func(i,j int)bool{return c.manifest[i].Go<c.manifest[j].Go})
 	notSelected,err:=p.manualResourceNotSelected();if err!=nil{return err}

@@ -656,7 +656,9 @@ func runTypedIRWithMaintenanceDiagnosticsAndRustSourceMap(src,selector,out,mode,
 
 func runTypedIRWithSourceDispositions(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,diagnostics typedIRDiagnosticOptions,rustSourceMap bool,sourceManifest string,manualOptions ...string)int{
 	privateAppend:=appendProfile==typedIRPrivateBoundedValueAppendProfile
-	if privateAppend&&(mode!="none"||tests!="omit"||sourceManifest!=""||externalManifest!=""||capsuleManifest!=""||
+	privateAppendPhases:=appendProfile==typedIRPrivateBoundedValueAppendPhasesProfile
+	privateAppendProfile:=privateAppend||privateAppendPhases
+	if privateAppendProfile&&(mode!="none"||tests!="omit"||sourceManifest!=""||externalManifest!=""||capsuleManifest!=""||
 		nativeManifest!=""||maintenance.Enabled||maintenance.Previous!=""||maintenance.Candidate!=""||
 		diagnostics.Path!=""||rustSourceMap||len(manualOptions)>1||(len(manualOptions)==1&&manualOptions[0]!="")){
 		fail("typed-ir-append-profile","private bounded value append requires a fresh ordinary command with --tests omit --postprocess none and no other source/manual/diagnostic profile")
@@ -698,7 +700,7 @@ func runTypedIRWithSourceDispositions(src,selector,out,mode,appendProfile,tests,
 	if sourceManifest!=""{
 		out,err=typedIRSelectedSourceOutput(program.Compiler.root,out);if err!=nil{fail("typed-ir-source-dispositions",err.Error())}
 	}
-	if privateAppend{
+	if privateAppendProfile{
 		if program.Entry==0||program.IntBits!=64||len(program.TestRoots)!=0||program.StockProfile==nil||
 			program.StockProfile.GoVersion!="go1.26.3"||program.StockProfile.GoOS!="linux"||program.StockProfile.GoArch!="amd64"{
 			fail("typed-ir-append-profile","private bounded value append requires an ordinary 64-bit checked Go command")
@@ -745,8 +747,8 @@ func runTypedIRWithSourceDispositions(src,selector,out,mode,appendProfile,tests,
 	var heapReceipt []byte
 	// Observable slice capacity needs the actual Go target's heap oracle,
 	// exactly as on the legacy path, not a per-package growth guess.
-	if appendProfile!=""&&!privateAppend{
-		if appendProfile!=heapMode{fail("typed-ir-append-profile","expected "+heapMode+" or "+typedIRPrivateBoundedValueAppendProfile)}
+	if appendProfile!=""&&!privateAppendProfile{
+		if appendProfile!=heapMode{fail("typed-ir-append-profile","expected "+heapMode+", "+typedIRPrivateBoundedValueAppendProfile+" or "+typedIRPrivateBoundedValueAppendPhasesProfile)}
 		program.Compiler.heapClasses,heapReceipt,_,program.Compiler.heapGoRoot=loadHeapProfile(program.Compiler.root,appendProfile)
 		program.Compiler.heapProfileName=appendProfile
 	}
@@ -841,6 +843,12 @@ func runTypedIRWithSourceDispositions(src,selector,out,mode,appendProfile,tests,
 		if program.privateBoundedValueAppend==nil||len(program.privateBoundedValueAppend.sites)==0{
 			fail("typed-ir-append-profile","missing actual checked private bounded value append site")
 		}
+	}else if privateAppendPhases{
+		program.privateBoundedValueAppendPhases,err=prepareTypedIRPrivateBoundedValueAppendPhases(program,bindings,interfaces)
+		if err!=nil{typedIRReport(program,err)}
+		if program.privateBoundedValueAppendPhases==nil||len(program.privateBoundedValueAppendPhases.sites)==0{
+			fail("typed-ir-append-profile","missing actual checked grouped private bounded value append site")
+		}
 	}
 	// Only the completed actual graph may discharge explicit v3 source
 	// dispositions. Never use this proof to omit a newly reached body.
@@ -892,6 +900,11 @@ func runTypedIRWithSourceDispositions(src,selector,out,mode,appendProfile,tests,
 		if err=program.privateBoundedValueAppend.revalidate();err!=nil{typedIRReport(program,err)}
 		checkedOut,err:=typedIRSelectedSourceOutput(program.Compiler.root,out)
 		if err!=nil||checkedOut!=out{fail("typed-ir-append-profile","private bounded value append output changed before publication")}
+	}else if privateAppendPhases{
+		if program.privateBoundedValueAppendPhases==nil{fail("typed-ir-append-profile","missing final checked grouped private bounded append proof")}
+		if err=program.privateBoundedValueAppendPhases.revalidate();err!=nil{typedIRReport(program,err)}
+		checkedOut,err:=typedIRSelectedSourceOutput(program.Compiler.root,out)
+		if err!=nil||checkedOut!=out{fail("typed-ir-append-profile","grouped private bounded value append output changed before publication")}
 	}
 	progress.phase("output.maintenance")
 	maintenanceReport,changes,err:=maintenanceTxn.finish(bindings)
