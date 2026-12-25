@@ -51,6 +51,7 @@ type archiveTestVariation struct {
 	baseMembers []archiveTestMember
 	emptyOutput bool
 	expectedStderr string
+	donorPrefix string
 }
 
 type archiveTestMember struct{ name, body string }
@@ -96,9 +97,11 @@ func init(){fmt.Println("z")}
 	}
 	middle:=v.middle
 	if middle==""{middle=archiveTestMiddle}
+	prefix:=v.donorPrefix
+	if prefix==""{prefix="example.test"}
 	modules := []archiveTestModule{
-		{path: "example.test/base", language:v.moduleLanguage(), members: []archiveTestMember{{"same.go", v.base}}},
-		{path: "example.test/middle", language:v.moduleLanguage(), require: "\nrequire example.test/base v1.0.0\n", members: []archiveTestMember{{"same.go", middle}}},
+		{path: prefix+"/base", language:v.moduleLanguage(), members: []archiveTestMember{{"same.go", v.base}}},
+		{path: prefix+"/middle", language:v.moduleLanguage(), require: "\nrequire "+prefix+"/base v1.0.0\n", members: []archiveTestMember{{"same.go", middle}}},
 	}
 	modules[0].members = append(modules[0].members, v.baseMembers...)
 	if v.implicitBase{modules[0].language=""}
@@ -123,7 +126,12 @@ func (v archiveTestVariation) mainMod() string {
 	if v.diamond {
 		return archiveTestDiamondMod
 	}
-	return strings.Replace(archiveTestMod,"go 1.26.3","go "+v.moduleLanguage(),1)
+	mod:=strings.Replace(archiveTestMod,"go 1.26.3","go "+v.moduleLanguage(),1)
+	if v.donorPrefix!=""{
+		mod=strings.ReplaceAll(mod,"example.test/base",v.donorPrefix+"/base")
+		mod=strings.ReplaceAll(mod,"example.test/middle",v.donorPrefix+"/middle")
+	}
+	return mod
 }
 
 func (v archiveTestVariation) expectedStdout() string {
@@ -415,7 +423,7 @@ func init(){fmt.Println("peer", Value)}
 		{"ordered", archiveTestVariation{base: archiveTestBase, main: archiveTestMain}, ""},
 		{"unsupported-stock-startup", archiveTestVariation{base: strings.Replace(archiveTestBase, `import "fmt"`, `import ("fmt"; _ "strings")`, 1), main: archiveTestMain}, "typed-ir external package initialization not yet lowered: strings"},
 		{"incomparable-dependency-startup", archiveTestVariation{base: archiveTestBase, main: strings.Replace(archiveTestMain, entry, `import ("example.test/middle"; _ "example.test/middle/peer")`, 1), peer: peer}, ""},
-		{"unproved-opaque-predecessor", archiveTestVariation{base: archiveTestBase, main: strings.Replace(archiveTestMain, entry, `import ("example.test/middle"; _ "strings")`, 1)}, "ordinary archived prepared stock action ordering remains restricted: unproved opaque startup predecessor of archived source example.test/base: strings"},
+		{"unproved-opaque-predecessor", archiveTestVariation{base: archiveTestBase, main: strings.Replace(archiveTestMain, entry, `import ("example.test/middle"; _ "strings")`, 1)}, "typed-ir external package initialization not yet lowered: strings"},
 		{"diamond", archiveTestVariation{main: archiveTestDiamondMain, diamond: true}, ""},
 		{"diamond-import-twin", archiveTestVariation{main: archiveTestDiamondMainTwin, diamond: true}, ""},
 		{"historic-implicit-donor",archiveTestVariation{base:legacyBase,main:legacyMain,middle:legacyMiddle,language:"1.12",implicitBase:true,output:oldOutput},""},
@@ -547,7 +555,7 @@ func main(){
 	slices.SortFunc(values,func(a,b int)int{return a-b})
 	fmt.Println("state",middle.Value,"sorted",values[0],values[1],values[2])
 }
-`,output:"state 14 sorted 2 3 4\n"},"ordinary archived prepared stock action ordering remains restricted: unproved opaque startup predecessor of archived source example.test/base: fmt"},
+`,output:"state 14 sorted 2 3 4\n"},""},
 	}
 }
 
@@ -582,9 +590,6 @@ func TestTypedIROrdinaryArchivedPreparedStartupSelection(t *testing.T) {
 			// Preserve this unchanged order and actual source-only custody
 			// for all three variants, including the later final refusals.
 			if err=p.checkSourceSnapshot();err!=nil{t.Fatal(err)}
-			// All cases fail the older blanket reachability criterion.
-			// It is deliberately retained only for actual runtime actions.
-			if err=s.verifyStartupScope(s.graph);err==nil{t.Fatal("fixture did not exercise independent opaque startup")}
 		})
 	}
 }
@@ -618,6 +623,54 @@ func TestTypedIRArchivedRuntimeRootSchedule(t *testing.T){
 	for _,rows:=range [][]typedIRSelectedListPackage{orphan,missing,unproved,wrongRuntimeDeps}{
 		if got,err:=typedIRArchivedStartupSchedule(rows);err==nil||got!=nil{
 			t.Fatalf("invalid selected implicit root metadata accepted: %v",got)
+		}
+	}
+}
+
+func archiveTestActionOrderCases() []archiveTestStartupCase {
+	// First and second are exact predecessors with already retained
+	// native process oracles. The later-sorting donor is a new distinct
+	// source witness: iter's native node is before both generated donors,
+	// even though only the main command imports a dependent stock package.
+	return []archiveTestStartupCase{
+		{"action-after-independent-source",archiveTestVariation{base:archiveTestPreparedBase,middle:archiveTestPreparedMiddle,main:`package main
+import ("fmt";"math/bits";"example.test/middle")
+func main(){fmt.Println("state",middle.Value,"bits",bits.OnesCount64(7))}
+`,output:"state 14 bits 3\n"},""},
+		{"action-explicit-slices",archiveTestPreparedStartupCases()[2].variation,""},
+		{"action-before-independent-source",archiveTestVariation{
+			donorPrefix:"zz.example",base:archiveTestPreparedBase,
+			middle:strings.ReplaceAll(archiveTestPreparedMiddle,"example.test/base","zz.example/base"),
+			main:`package main
+import ("fmt";"zz.example/middle")
+func main(){fmt.Println("state",middle.Value)}
+`,output:"state 14\n"},""},
+	}
+}
+
+func TestTypedIRArchivedStockActionProjection(t *testing.T){
+	order:=[]string{"runtime","example.test/base","iter","example.test/middle","example.test/main"}
+	sources:=map[string]IRPackageID{"example.test/base":1,"example.test/middle":2,"example.test/main":3}
+	want:=[]typedIRArchivedActionStep{
+		{"source","example.test/base",1,1,-1},
+		{"stock-action","iter",2,0,0},
+		{"source","example.test/middle",3,2,-1},
+		{"source","example.test/main",4,3,-1},
+	}
+	// The due consumer is main, but the native owner is between the
+	// first two source nodes. The old "first due" writer would be wrong.
+	actual,err:=typedIRArchivedProjectActions(order,sources,[]typedIRArchivedActionBinding{{"iter",[]IRPackageID{3}}})
+	if err!=nil||!slices.Equal(actual,want){t.Fatalf("different exact action-node projection: %v %v",actual,err)}
+	for _,actions:=range [][]typedIRArchivedActionBinding{
+		{{"missing",[]IRPackageID{3}}},
+		{{"iter",[]IRPackageID{3}},{"iter",[]IRPackageID{2}}},
+		{{"iter",[]IRPackageID{1}}},
+		{{"iter",[]IRPackageID{3,3}}},
+		{{"iter",[]IRPackageID{}}},
+		{{"example.test/base",[]IRPackageID{3}}},
+	}{
+		if got,err:=typedIRArchivedProjectActions(order,sources,actions);err==nil||got!=nil{
+			t.Fatalf("unexpected actual stock action plan admitted: %v",got)
 		}
 	}
 }
