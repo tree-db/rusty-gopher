@@ -38,6 +38,7 @@ func (e irRustEmitter) memoryFieldName(index int, goName string) string {
 }
 
 func (e irRustEmitter) memoryType(id IRTypeID) (string, bool, error) {
+	if _,ok:=e.recursiveSliceMember(id);ok{return e.recursiveSliceCarrier(id),true,nil}
 	t, valid := e.memoryShape(id)
 	if !valid {
 		return "", true, fmt.Errorf("typed memory: invalid type ID %d", id)
@@ -495,7 +496,7 @@ func (e irRustEmitter) memoryOpExpr(i IRInstr) (string, bool, error) {
 				return "", true, err
 			}
 		}
-		return "crate::go_memory::Slice::make(" + length + ", " + capacity + ")", true, nil
+		return e.recursiveSliceWrap(i.Type,"crate::go_memory::Slice::make(" + length + ", " + capacity + ")"), true, nil
 	case IRCopy:
 		if len(i.Inputs) != 2 {
 			return "", true, fmt.Errorf("typed memory: copy needs two evaluated operands")
@@ -601,9 +602,9 @@ func (e irRustEmitter) memorySliceView(i IRInstr) (string, bool, error) {
 	}
 	args := strings.Join(bounds, ", ")
 	if array {
-		return "crate::go_memory::Slice::from_array(&(" + base + "), " + args + ")", true, nil
+		return e.recursiveSliceWrap(i.Type,"crate::go_memory::Slice::from_array(&(" + base + "), " + args + ")"), true, nil
 	}
-	return "(" + base + ").view(" + args + ")", true, nil
+	return e.recursiveSliceWrap(i.Type,"(" + base + ").view(" + args + ")"), true, nil
 }
 
 
@@ -653,6 +654,7 @@ func (e irRustEmitter) memoryConvert(i IRInstr) (string, bool, error) {
 	if !ok || !ok2 || !aok || !bok {
 		return "", false, nil
 	}
+	if code,handled,err:=e.recursiveSliceConvert(i,from,to,a,b);handled||err!=nil{return code,handled,err}
 	if a.Kind == IRTypeChan && b.Kind == IRTypeChan {
 		return e.memoryChannelConvert(i, from, to)
 	}
@@ -850,7 +852,7 @@ func (e irRustEmitter) memoryComposite(i IRInstr) (string, bool, error) {
 			if length < 0 || int64(i.Index) != length {
 				return "", true, fmt.Errorf("typed memory: slice literal length differs from checked index extent")
 			}
-			fmt.Fprintf(&body, "let %s: %s = crate::go_memory::Slice::make(%d, %d); ", v, ty, length, length)
+			fmt.Fprintf(&body, "let %s: %s = %s; ", v, ty, e.recursiveSliceWrap(id,fmt.Sprintf("crate::go_memory::Slice::make(%d, %d)",length,length)))
 			for k, path := range i.CompositeKeys {
 				value, err := clone(i.Inputs[k], x.Elem)
 				if err != nil {
@@ -1344,6 +1346,7 @@ func (e irRustEmitter) callableMethodReceiver(root string, rootTy, wantTy IRType
 func (e irRustEmitter) memoryRecordModule(roots []IRTypeID) (string, error) {
 	seen := map[IRTypeID]bool{}
 	var records []IRTypeID
+	var recursive []IRTypeID
 	var visit func(IRTypeID) error
 	visit = func(id IRTypeID) error {
 		if id == 0 || seen[id] {
@@ -1356,6 +1359,7 @@ func (e irRustEmitter) memoryRecordModule(roots []IRTypeID) (string, error) {
 		if e.testingOpaqueType(id) || e.seededRandOpaqueType(id) {
 			return nil
 		}
+		if _,ok:=e.recursiveSliceMember(id);ok{recursive=append(recursive,id)}
 		t, ok := e.memoryShape(id)
 		if !ok {
 			return fmt.Errorf("typed memory: invalid concrete layout type")
@@ -1388,7 +1392,12 @@ func (e irRustEmitter) memoryRecordModule(roots []IRTypeID) (string, error) {
 		if err := visit(id); err != nil { return "", err }
 	}
 	sort.Slice(records, func(i,j int)bool{return records[i]<records[j]})
+	sort.Slice(recursive,func(i,j int)bool{return recursive[i]<recursive[j]})
 	var out strings.Builder
+	for _,id:=range recursive{
+		code,err:=e.recursiveSliceDecl(id);if err!=nil{return "",err}
+		out.WriteString(code)
+	}
 	for _, id := range records {
 		code, handled, err := e.memoryRecordDecl(id)
 		if err != nil || !handled { return "", fmt.Errorf("typed memory: concrete record %d: %v", id, err) }
