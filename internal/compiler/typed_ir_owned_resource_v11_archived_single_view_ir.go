@@ -105,7 +105,7 @@ func typedIROwnedArchivedEntryDirectViewDispatch(p *IRProgram,b *typedIRInstance
  at,sample,ok:=typedIRManualResourceProducer(f,producer.Inputs[0])
  if !ok||sample.Op!=IRLoad||len(sample.Places)!=1||len(sample.Results)!=1||len(sample.Inputs)!=0||
   sample.Results[0]!=producer.Inputs[0]||at.block!=block||at.index>=pi||
-  sample.Span!=p.SpanNode(ident)||sample.Places[0]==0||int(sample.Places[0])>=len(f.Places)||
+  sample.Span!=producer.Span||sample.Span!=p.SpanNode(call.Fun)||sample.Places[0]==0||int(sample.Places[0])>=len(f.Places)||
   !typedIROwnedArchivedViewOneUse(f,producer.Inputs[0],typedIRManualResourceLocation{f,block,pi}){
   return fmt.Errorf("different actual provisional internal view receiver load")
  }

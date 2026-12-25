@@ -10,6 +10,7 @@ import(
  "encoding/json"
  "example.invalid/go2rust/licenses"
  "fmt"
+ "go/types"
  "sort"
  "strings"
 )
