@@ -37,6 +37,7 @@ type typedIROwnedArchivedCombinedObservation struct {
  Failure []string `json:"refusals"`
  candidate *typedIROwnedArchivedCombinedStartupCandidate
  boolPlan *typedIROwnedStartupBoolIRPlan // actual source/IR private pointer; never serialized or authority
+ sourceRegistration *typedIRArchivedOwnedCallableRegistrationPlan // exact original source-only V13 plan, explicitly not a selected graph target/provider
 }
 
 func typedIROwnedArchivedObserveCombinedCandidate(p *IRProgram,input *typedIROwnedArchiveCombinedInputs,
@@ -46,7 +47,7 @@ func typedIROwnedArchivedObserveCombinedCandidate(p *IRProgram,input *typedIROwn
  if p==nil||input==nil||input.library==nil||p.ownedV7==nil||p.ownedV7.archiveCombined!=input||
  sourceReport==nil||sourceReport.Source==nil||len(sourceReport.Source.Refusals)!=0||len(sourceReport.SourceProofRefusals)!=0||
  sourceReport.EntryIR==nil||sourceReport.EntryDynamic==nil||sourceReport.InterfaceRoster==nil||sourceReport.Projection==nil||
- startup==nil||registration==nil||!reflect.DeepEqual(m,input.library.source){return fail("actual exact current source ABI, root and prior descriptors")}
+ startup==nil||registration==nil||registration.program!=p||!reflect.DeepEqual(m,input.library.source){return fail("actual exact current source ABI, root and prior descriptors")}
  if err:=input.recheckOwned(p.ownedV7);err!=nil{return nil,err}
  globals,e:=typedIROwnedArchivedEntryGlobalObservation(p,sourceReport.EntryDynamic);if e!=nil{return nil,e}
  requests,e:=typedIROwnedArchivedStartupObservationRequests(p,globals,startup,nil);if e!=nil{return nil,e}
@@ -66,7 +67,7 @@ func typedIROwnedArchivedObserveCombinedCandidate(p *IRProgram,input *typedIROwn
  }
  out:=&typedIROwnedArchivedCombinedObservation{Schema:"go2rust-archived-owned-combined-candidate-observation/v1",Status:"refused",
  CandidateScope:"exact selected original visible/global and source-bound bool startup roots plus actual original caller/child demand; every unselected original effect remains unresolved",
- InputSHA256:typedIRManualDigest(input.raw),Disposition:disposition,AdditionalMaterialRoots:extraCount,Failure:[]string{}}
+ InputSHA256:typedIRManualDigest(input.raw),Disposition:disposition,AdditionalMaterialRoots:extraCount,Failure:[]string{},sourceRegistration:registration}
  if material{out.Schema="go2rust-archived-owned-material-startup-observation/v1";out.CandidateScope="explicit material source-checked scalar/error/finite aggregate roots plus actual visible/global/CPU and caller/child; every unselected original effect unresolved"}
  // Opaque function-value registrations are inventoried in the full
  // disposition; not implicitly selected in this visible+CPU candidate.
@@ -100,7 +101,12 @@ func typedIROwnedArchivedObserveCombinedCandidate(p *IRProgram,input *typedIROwn
  if boolPlan!=nil{if proof,e:=typedIROwnedArchivedCombinedErrorCalls(p,d,boolPlan);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.Errors=proof}}
  if material{
   if out.Errors==nil{out.Failure=append(out.Failure,"missing actual canonical source constructor proof for material root effect census")}else if proof,e:=typedIROwnedArchivedRootEffectsFor(p,d,out.Errors);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.SourceEffects=proof}
-  if proof,e:=typedIROwnedArchivedStockLocalSourceCensusFor(p,d,input.opaqueSnapshotRaw,input.spec.OpaqueSourceSnapshotSHA256);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.OpaqueSource=proof}
+  // Exact canonical error provider facts additionally bind the local
+  // stock source value grammar. If unavailable, retain the independent
+  // physical/local source census without a provider claim.
+  var opaqueProviders []*typedIROwnedArchivedCombinedErrorPlan
+  if out.Errors!=nil{opaqueProviders=append(opaqueProviders,out.Errors)}
+  if proof,e:=typedIROwnedArchivedStockLocalSourceCensusFor(p,d,input.opaqueSnapshotRaw,input.spec.OpaqueSourceSnapshotSHA256,opaqueProviders...);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.OpaqueSource=proof}
  }
  q:=d.IR.bindings.Graph
  if life,e:=typedIROwnedV11ObserveLifecycleSources(p,m,q);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.Lifecycle=life;for _,row:=range life.Operations{if row.Status!="checked_source_only"{out.Failure=append(out.Failure,row.Detail)}}}

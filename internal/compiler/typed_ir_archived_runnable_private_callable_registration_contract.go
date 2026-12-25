@@ -21,12 +21,13 @@ type typedIROwnedArchivedRunnablePrivateCallableRegistration struct{
 func typedIROwnedArchivedRunnablePrivateRegistrationsFor(source *IRProgram,observed *typedIROwnedArchivedCombinedObservation)([]typedIROwnedArchivedRunnablePrivateCallableRegistration,error){
     fail:=func(detail string)([]typedIROwnedArchivedRunnablePrivateCallableRegistration,error){return nil,fmt.Errorf("unproved exact bounded private startup callable registration: %s",detail)}
     if source==nil||observed==nil||observed.Dynamic==nil||observed.Dynamic.IR==nil||observed.Observers==nil||observed.candidate==nil||
-        observed.candidate.source!=source||observed.candidate.registration==nil||observed.candidate.registration.program!=source||
+        observed.candidate.source!=source||observed.candidate.registration!=nil||observed.sourceRegistration==nil||observed.sourceRegistration.program!=source||
         observed.candidate.disposition==nil||observed.candidate.disposition.program!=source||
         typedIROwnedArchivedCombinedIRPlanner(observed.Dynamic.IR.scratch,observed.Dynamic.IR.bindings,source)!=observed.Dynamic.planner{
         return fail("actual exact combined generated/retained source registry and V13 plan")
     }
-    c:=observed.candidate;q:=observed.Dynamic.IR.bindings.Graph;plan:=c.registration
+    c:=observed.candidate;q:=observed.Dynamic.IR.bindings.Graph;plan:=observed.sourceRegistration
+    if q==nil||q.archiveCutObservation==nil||q.archiveCutObservation.combinedStartup!=c||q.archiveCutObservation.registration!=nil{return fail("actual separate source registration custody, no graph registration authority")}
     if len(plan.rows)==0||len(plan.rows)!=len(plan.byOrigin){return fail("actual complete explicit source registration roster")}
     roots:=map[string]typedIROwnedArchivedStartupRootDisposition{}
     for _,row:=range c.disposition.AllOriginalRootRows{

@@ -184,7 +184,7 @@ func typedIROwnedArchivedStockPhysicalCustody(profile *typedIRStockProfile,curre
 }
 
 func typedIROwnedArchivedStockLocalSourceCensusFor(source *IRProgram,dynamic *typedIROwnedV12EntryDynamicReport,
-    snapshotRaw []byte,snapshotSHA string)(*typedIROwnedArchivedStockLocalSourceCensus,error){
+    snapshotRaw []byte,snapshotSHA string,providers ...*typedIROwnedArchivedCombinedErrorPlan)(*typedIROwnedArchivedStockLocalSourceCensus,error){
     fail:=func(reason string)(*typedIROwnedArchivedStockLocalSourceCensus,error){return nil,fmt.Errorf("unproved original stock local startup source census: %s",reason)}
     if source==nil||source.Compiler==nil||source.archiveSource==nil||source.archiveSource.graph==nil||
         dynamic==nil||dynamic.Status!="actual_provisional_dynamic_combined_cfg_bound_not_executable"||dynamic.IR==nil||
@@ -195,6 +195,15 @@ func typedIROwnedArchivedStockLocalSourceCensusFor(source *IRProgram,dynamic *ty
     cut:=dynamic.IR.bindings.Graph.archiveCutObservation
     if cut==nil||cut.combinedStartup==nil||cut.combinedStartup.disposition==nil||
         cut.combinedStartup.disposition.program!=source||cut.combinedStartup.disposition.executionReady{return fail("actual complete original source-only opaque owner plan")}
+    if len(providers)>1{return fail("one exact optional canonical source error provider")}
+    if len(providers)==1{
+        proof:=providers[0]
+        if proof==nil||proof.source!=source||proof.program!=p||proof.bindings!=dynamic.IR.bindings||proof.planner!=q||
+            proof.constructor==nil||proof.dependency==nil||proof.constructor.source==nil||proof.constructor.source.graph!=proof.dependency{
+            return fail("exact same current canonical source constructor operation proof")
+        }
+        if err:=proof.dependency.revalidateSource();err!=nil{return nil,err}
+    }
     if err:=typedIROwnedV11RecheckSourceOnly(source.ownedV7,source);err!=nil{return nil,err}
     snapshot,err:=typedIROwnedArchivedRetainedStockSnapshotDecode(snapshotRaw,snapshotSHA);if err!=nil{return nil,err}
     if snapshot.Root!=source.Compiler.root||snapshot.Main!=source.archiveSource.graph.main||len(snapshot.Packages)!=len(source.archiveSource.rows){
@@ -341,7 +350,7 @@ func typedIROwnedArchivedStockLocalSourceCensusFor(source *IRProgram,dynamic *ty
                     row.ExplicitInitCount++
                 }}
                 if row.InitializerCount!=0{
-                    effects,e:=typedIROwnedArchivedStockLocalValueEffectsFor(p,checked,row)
+                    effects,e:=typedIROwnedArchivedStockLocalValueEffectsFor(p,checked,row,providers...)
                     if e!=nil{row.LocalValueEffectsFailure=e.Error()}else{row.LocalValueEffects=effects}
                 }
                 if node.noLocalInit()&&row.InitializerCount==0&&row.ExplicitInitCount==0{

@@ -15,6 +15,19 @@ import (
     "sort"
 )
 
+type typedIROwnedArchivedStockLocalDependencyValue struct {
+    Package string `json:"actual_direct_stock_dependency"`
+    Name string `json:"actual_checked_dependency_object"`
+    Type string `json:"actual_checked_dependency_type"`
+    Kind string `json:"checked_dependency_read_or_deferred_callable"`
+    Start,End int
+    SHA256 string `json:"actual_physical_dependency_operand_sha256"`
+}
+type typedIROwnedArchivedStockLocalCanonicalError struct {
+    Message string `json:"actual_checked_constant_message"`
+    Start,End int
+    SHA256 string `json:"actual_physical_canonical_error_call_sha256"`
+}
 type typedIROwnedArchivedStockLocalValueEffect struct {
     Ordinal int `json:"checked_native_local_initorder_ordinal"`
     File string `json:"physical_source_file"`
@@ -22,6 +35,8 @@ type typedIROwnedArchivedStockLocalValueEffect struct {
     RHS_SHA256 string `json:"physical_rhs_sha256"`
     LHS []string `json:"actual_checked_local_global_names"`
     PriorStorageReads []string `json:"actual_prior_or_zero_local_storage_reads,omitempty"`
+    DirectDependencyValues []typedIROwnedArchivedStockLocalDependencyValue `json:"actual_direct_dependency_value_observations,omitempty"`
+    CanonicalTextErrorAllocations []typedIROwnedArchivedStockLocalCanonicalError `json:"actual_canonical_text_error_allocations,omitempty"`
     DeferredCallableValues int `json:"deferred_callable_source_values"`
     FreshStorageNodes int `json:"fresh_storage_nodes"`
     ExpressionNodes int `json:"checked_eager_expression_nodes"`
@@ -35,12 +50,27 @@ type typedIROwnedArchivedStockLocalValueEffects struct {
     AllLocalValueConstructionCandidate bool `json:"all_local_startup_roots_checked_value_construction_candidate"`
 }
 
-func typedIROwnedArchivedStockLocalValueEffectsFor(p *IRProgram,checked *typedIRCheckedStockStartupSource,receipt typedIROwnedArchivedStockLocalSourceReceipt)(*typedIROwnedArchivedStockLocalValueEffects,error){
+func typedIROwnedArchivedStockLocalValueEffectsFor(p *IRProgram,checked *typedIRCheckedStockStartupSource,receipt typedIROwnedArchivedStockLocalSourceReceipt,providers ...*typedIROwnedArchivedCombinedErrorPlan)(*typedIROwnedArchivedStockLocalValueEffects,error){
     fail:=func(detail string)(*typedIROwnedArchivedStockLocalValueEffects,error){return nil,fmt.Errorf("unproved exact selected stock local source value construction: %s",detail)}
     if p==nil||p.GoSizes==nil||checked==nil||checked.owner==nil||checked.checked==nil||checked.info==nil||checked.fs==nil||
         checked.owner.Path()!=receipt.Original.Package||checked.owner==checked.checked||!receipt.CheckedSourceInitOrder||
         len(checked.info.InitOrder)!=receipt.InitializerCount||len(receipt.Blockers)!=0||!receipt.PhysicalSourceAuthenticated{
         return fail("actual private stock source checker and physical custody")
+    }
+    if len(providers)>1{return fail("one exact optional canonical local error operation source proof")}
+    var provider *typedIROwnedArchivedCombinedErrorPlan
+    if len(providers)==1{provider=providers[0]}
+    if provider!=nil&&(provider.program!=p||provider.constructor==nil||provider.dependency==nil||
+        provider.constructor.source==nil||provider.constructor.source.graph!=provider.dependency||
+        provider.constructor.exportedNew==nil||provider.constructor.exportedNew.Pkg()!=provider.dependency.owners["errors"]){
+        return fail("actual exact canonical source constructor operation provider")
+    }
+    directDependencies:=map[string]*types.Package{}
+    if checked.node!=nil{
+        for _,dep:=range checked.node.deps{
+            if dep==nil||!dep.Complete()||directDependencies[dep.Path()]!=nil{return fail("actual unique canonical checked direct stock dependency")}
+            directDependencies[dep.Path()]=dep
+        }
     }
     out:=&typedIROwnedArchivedStockLocalValueEffects{Status:"all_local_source_effect_rows_classified_no_execution_or_omission_authority",
         Roots:[]typedIROwnedArchivedStockLocalValueEffect{},ExplicitInits:receipt.ExplicitInitCount}
@@ -92,6 +122,20 @@ func typedIROwnedArchivedStockLocalValueEffectsFor(p *IRProgram,checked *typedIR
             tv,ok:=checked.info.Types[e];if !ok||tv.Value==nil||tv.Value.Kind()!=constant.Int{return 0,false}
             n,ok:=constant.Uint64Val(tv.Value);return n,ok&&n<=max
         }
+        physical:=func(e ast.Expr)(int,int,string,bool){
+            if e==nil||checked.fs.File(e.Pos())!=tf||checked.fs.File(e.End())!=tf{return 0,0,"",false}
+            a,b:=tf.Offset(e.Pos()),tf.Offset(e.End())
+            if a<start||b>end||b<=a{return 0,0,"",false}
+            return a,b,typedIRManualDigest(raw[a:b]),true
+        }
+        importedObject:=func(sel *ast.SelectorExpr)types.Object{
+            id,ok:=sel.X.(*ast.Ident);if !ok{return nil}
+            pkg,ok:=checked.info.Uses[id].(*types.PkgName);if !ok||pkg.Imported()==nil{return nil}
+            dep:=pkg.Imported();if directDependencies[dep.Path()]!=dep{return nil}
+            obj:=checked.info.Uses[sel.Sel]
+            if obj==nil||obj.Pkg()!=dep||dep.Scope().Lookup(obj.Name())!=obj{return nil}
+            return obj
+        }
         var visit func(ast.Expr,int)bool
         visit=func(expr ast.Expr,depth int)bool{
             row.ExpressionNodes++;totalNodes++
@@ -112,6 +156,30 @@ func typedIROwnedArchivedStockLocalValueEffectsFor(p *IRProgram,checked *typedIR
                     if ok&&sig.Recv()==nil&&typedIRParamLen(sig.TypeParams())==0&&typedIRParamLen(sig.RecvTypeParams())==0{row.DeferredCallableValues++;return true}
                 }
                 return failExpr("unmodeled local or imported source value")
+            case *ast.SelectorExpr:
+                if obj:=importedObject(x);obj!=nil{
+                    a,b,digest,ok:=physical(x);if !ok{return failExpr("exact checked direct dependency operand source")}
+                    kind:=""
+                    switch o:=obj.(type){
+                    case *types.Var:
+                        if o.Parent()!=o.Pkg().Scope()||!typed||tv.Type==nil||!types.Identical(tv.Type,o.Type()){return failExpr("actual checked canonical direct dependency global value")}
+                        kind="direct_dependency_global_value_read"
+                    case *types.Func:
+                        sig,ok:=o.Type().(*types.Signature)
+                        if !ok||o.Origin()!=o||sig.Recv()!=nil||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0{return failExpr("unmodeled imported callable value")}
+                        row.DeferredCallableValues++;kind="direct_dependency_deferred_callable_value"
+                    default:return failExpr("unmodeled imported source value")
+                    }
+                    row.DirectDependencyValues=append(row.DirectDependencyValues,typedIROwnedArchivedStockLocalDependencyValue{
+                        obj.Pkg().Path(),obj.Name(),typedIRDiagnosticTypeDisplay(obj.Type()),kind,a,b,digest})
+                    return true
+                }
+                selected:=checked.info.Selections[x]
+                if selected==nil||selected.Kind()!=types.FieldVal||selected.Indirect()||!typed||tv.Type==nil{return failExpr("unmodeled runtime selector")}
+                recv:=checked.info.TypeOf(x.X)
+                if recv==nil{return failExpr("actual checked source record field receiver")}
+                if _,ok:=types.Unalias(recv).Underlying().(*types.Struct);!ok{return failExpr("only direct value record field reads")}
+                return visit(x.X,depth+1)
             case *ast.FuncLit:
                 if !typed||tv.Type==nil{return failExpr("untyped deferred callable")}
                 sig,ok:=tv.Type.(*types.Signature)
@@ -154,6 +222,16 @@ func typedIROwnedArchivedStockLocalValueEffectsFor(p *IRProgram,checked *typedIR
                 }
                 return true
             case *ast.CallExpr:
+                if sel,ok:=ast.Unparen(x.Fun).(*ast.SelectorExpr);ok&&provider!=nil&&importedObject(sel)==provider.constructor.exportedNew{
+                    if x.Ellipsis.IsValid()||len(x.Args)!=1||!typed||tv.Type==nil||types.Universe.Lookup("error")==nil||
+                        !types.Identical(tv.Type,types.Universe.Lookup("error").Type()){return failExpr("exact canonical local text error constructor ABI")}
+                    arg:=checked.info.Types[x.Args[0]]
+                    if arg.Value==nil||arg.Value.Kind()!=constant.String{return failExpr("actual canonical checked constant error message")}
+                    a,b,digest,ok:=physical(x);if !ok{return failExpr("exact canonical local error source extent")}
+                    message:=constant.StringVal(arg.Value);if len(message)>1<<20{return failExpr("bounded canonical local error text")}
+                    row.CanonicalTextErrorAllocations=append(row.CanonicalTextErrorAllocations,typedIROwnedArchivedStockLocalCanonicalError{message,a,b,digest})
+                    return true
+                }
                 if x.Ellipsis.IsValid()||len(x.Args)==0||!typed||tv.Type==nil{return failExpr("unmodeled call or spread")}
                 id,ok:=ast.Unparen(x.Fun).(*ast.Ident);if !ok{return failExpr("eager original function call")}
                 obj:=checked.info.Uses[id]

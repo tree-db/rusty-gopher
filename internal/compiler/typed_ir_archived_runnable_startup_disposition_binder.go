@@ -179,7 +179,7 @@ func typedIROwnedArchivedBindRunnableStartupDisposition(source *IRProgram,observ
     // copies supplied by a caller cannot create ownership.
     actualEffects,err:=typedIROwnedArchivedRootEffectsFor(source,dynamic,errorsPlan);if err!=nil{return nil,err}
     if !reflect.DeepEqual(actualEffects,effects){return fail("same actual complete root effect/observer census")}
-    actualOpaque,err:=typedIROwnedArchivedStockLocalSourceCensusFor(source,dynamic,stockSnapshotRaw,stockSnapshotSHA);if err!=nil{return nil,err}
+    actualOpaque,err:=typedIROwnedArchivedStockLocalSourceCensusFor(source,dynamic,stockSnapshotRaw,stockSnapshotSHA,errorsPlan);if err!=nil{return nil,err}
     if !reflect.DeepEqual(actualOpaque,opaque){return fail("same exact checked opaque startup source census")}
     global,err:=typedIROwnedArchivedCombinedGlobals(source,dynamic);if err!=nil{return nil,err}
     if global==nil||global.Status!="checked_actual_combined_global_and_original_initializer_store_ir_no_execution_authority"||
@@ -248,10 +248,14 @@ func typedIROwnedArchivedBindRunnableStartupDisposition(source *IRProgram,observ
                 effect.SourceEffect=="unresolved_original_source_effect"&&proof.contract.Mode!="hand-private-source-construction-replaced-dependency/v1"&&
                 proof.contract.Mode!="hand-private-opaque-callable-registration-replaced-dependency/v1"&&
                 proof.contract.Mode!="hand-unentered-exported-dependency-local-source-construction/v1"&&
-                proof.contract.Mode!="hand-discarded-interface-assertion-source/v1"&&proof.contract.Mode!="hand-unentered-finite-bitset-source-construction/v1"||seenHand[spec.ContractID]{row.Failure="missing exact independently sealed hand source/effect/observer ownership proof";break}
+                proof.contract.Mode!="hand-discarded-interface-assertion-source/v1"&&proof.contract.Mode!="hand-unentered-finite-bitset-source-construction/v1"&&
+                proof.contract.Mode!="hand-unentered-finite-local-array-iife/v1"&&proof.contract.Mode!="hand-unentered-local-endian-profile-state/v1"&&
+                proof.contract.Mode!="hand-unentered-deferred-closure-factory/v1"&&proof.contract.Mode!="hand-unentered-closed-env-default-state/v1"||seenHand[spec.ContractID]{row.Failure="missing exact independently sealed hand source/effect/observer ownership proof";break}
             for _,g:=range effect.ObserverJoin{
                 if g.ActualSource!=0||g.ActualIR!=0||
-                    g.Exported&&proof.contract.Mode!="hand-unentered-exported-dependency-local-source-construction/v1"&&proof.contract.Mode!="hand-unentered-finite-bitset-source-construction/v1"||
+                    g.Exported&&proof.contract.Mode!="hand-unentered-exported-dependency-local-source-construction/v1"&&proof.contract.Mode!="hand-unentered-finite-bitset-source-construction/v1"&&
+                    proof.contract.Mode!="hand-unentered-finite-local-array-iife/v1"&&proof.contract.Mode!="hand-unentered-local-endian-profile-state/v1"&&
+                    proof.contract.Mode!="hand-unentered-deferred-closure-factory/v1"&&proof.contract.Mode!="hand-unentered-closed-env-default-state/v1"||
                     proof.contract.Mode=="hand-private-finite-value/v1"&&g.NonReadSourceUses!=0{
                     row.Failure="original hand-owned private effect has generated/exported or unproved mutable/address observer";break
                 }
@@ -263,7 +267,11 @@ func typedIROwnedArchivedBindRunnableStartupDisposition(source *IRProgram,observ
                     proof.contract.Mode=="hand-private-opaque-callable-registration-replaced-dependency/v1"&&(proof.contract.PrivateRegistration==nil||proof.contract.PrivateRegistration.Root!=spec.Source)||
                     proof.contract.Mode=="hand-unentered-exported-dependency-local-source-construction/v1"&&(proof.contract.PrivateConstruction==nil||proof.contract.PrivateConstruction.Root!=spec.Source)||
                     proof.contract.Mode=="hand-discarded-interface-assertion-source/v1"&&(proof.contract.BlankAssertion==nil||proof.contract.BlankAssertion.Root!=spec.Source||len(effect.ObserverJoin)!=0)||
-                    proof.contract.Mode=="hand-unentered-finite-bitset-source-construction/v1"&&(proof.contract.FreshBitset==nil||proof.contract.FreshBitset.Root!=spec.Source){
+                    proof.contract.Mode=="hand-unentered-finite-bitset-source-construction/v1"&&(proof.contract.FreshBitset==nil||proof.contract.FreshBitset.Root!=spec.Source)||
+                    proof.contract.Mode=="hand-unentered-finite-local-array-iife/v1"&&(proof.contract.FiniteArrayIIFE==nil||proof.contract.FiniteArrayIIFE.Root!=spec.Source)||
+                    proof.contract.Mode=="hand-unentered-local-endian-profile-state/v1"&&(proof.contract.LocalEndianProbe==nil||proof.contract.LocalEndianProbe.Root!=spec.Source)||
+                    proof.contract.Mode=="hand-unentered-deferred-closure-factory/v1"&&(proof.contract.ClosureFactory==nil||proof.contract.ClosureFactory.Root!=spec.Source)||
+                    proof.contract.Mode=="hand-unentered-closed-env-default-state/v1"&&(proof.contract.ClosedEnvDefault==nil||proof.contract.ClosedEnvDefault.Root!=spec.Source||!proof.contract.ClosedEnvDefault.RequiresAllPriorStartupEffectsSealed){
                     row.Failure="different exact checked hand source ownership contract"
                 }else{seenHand[spec.ContractID]=true;row.Status="actual_explicit_sealed_hand_owned_private_effect";row.OwnershipContract=&proof.contract}
             }

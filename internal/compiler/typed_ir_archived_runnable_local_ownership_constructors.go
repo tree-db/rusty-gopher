@@ -30,6 +30,10 @@ type typedIROwnedArchivedRunnableOwnershipContract struct {
     PrivateRegistration *typedIROwnedArchivedRunnablePrivateCallableRegistration `json:"actual_private_callable_registration,omitempty"`
     BlankAssertion *typedIROwnedArchivedBlankInterfaceAssertionSource `json:"actual_discarded_blank_interface_assertion,omitempty"`
     FreshBitset *typedIROwnedArchivedFreshBitsetSource `json:"actual_fresh_finite_bitset_construction,omitempty"`
+    FiniteArrayIIFE *typedIROwnedArchivedFiniteArrayIIFESource `json:"actual_source_finite_local_array_iife,omitempty"`
+    LocalEndianProbe *typedIROwnedArchivedLocalEndianProbeSource `json:"actual_target_local_endian_probe,omitempty"`
+    ClosureFactory *typedIROwnedArchivedDeferredClosureFactorySource `json:"actual_source_deferred_closure_factory,omitempty"`
+    ClosedEnvDefault *typedIROwnedArchivedClosedEnvDefaultSource `json:"actual_closed_process_environment_default,omitempty"`
     UnenteredSourceObservers []typedIRArchiveDiagnosticSourceReference `json:"unentered_original_source_observers_owned_by_replacement,omitempty"`
     Opaque *typedIROwnedArchivedStockLocalSourceReceipt `json:"actual_private_opaque_local_storage,omitempty"`
     CanonicalErrors []typedIROwnedArchivedRunnableCanonicalErrorLocalAllocation `json:"actual_canonical_local_error_allocations,omitempty"`
@@ -156,6 +160,7 @@ func typedIROwnedArchivedRunnableOwnershipCandidatesFor(source *IRProgram,observ
     globals:=map[string]typedIROwnedArchivedCombinedGlobalObserver{}
     for _,row:=range observers.Globals{if globals[row.Source.ID].Source.ID!=""{return fail("unique original checked global observer row")};globals[row.Source.ID]=row}
     out:=[]typedIROwnedArchivedRunnableOwnershipCandidate{}
+    categoryFailures:=[]string{}
     emit:=func(contract typedIROwnedArchivedRunnableOwnershipContract)error{
         id,e:=typedIROwnedArchivedRunnableContractID(contract);if e!=nil{return e}
         out=append(out,typedIROwnedArchivedRunnableOwnershipCandidate{id,contract});return nil
@@ -300,7 +305,64 @@ func typedIROwnedArchivedRunnableOwnershipCandidatesFor(source *IRProgram,observ
         contract.UnenteredSourceObservers=append([]typedIRArchiveDiagnosticSourceReference(nil),g.OutsideSource...)
         if err:=emit(contract);err!=nil{return nil,err}
     }
-    registrations,err:=typedIROwnedArchivedRunnablePrivateRegistrationsFor(source,observed);if err!=nil{return nil,err}
+    // Separate exact source construction proofs for unentered
+    // dependency-local IIFE, pinned target local endian probe, and
+    // returned closure factories. Actual direct original hand source
+    // observers are refused for these narrower classes as well.
+    eligible:=func(root *typedIROwnedArchivedRootEffectCandidate)(typedIROwnedArchivedCombinedGlobalObserver,bool){
+        if root==nil||root.Selected||root.SourceEffect!="unresolved_original_source_effect"||len(root.ObserverJoin)!=1||
+            root.Source.Package==source.archiveSource.graph.main{return typedIROwnedArchivedCombinedGlobalObserver{},false}
+        ref:=root.ObserverJoin[0];g,ok:=globals[ref.GlobalID]
+        if !ok||ref.ActualSource!=0||ref.ActualIR!=0||ref.HandSource!=0||len(g.ActualSource)!=0||len(g.ActualIR)!=0||
+            len(g.HandSource)!=0||len(g.OutsideSource)!=ref.OutsideSource||g.SelectedInitializer||g.InitializerOwner!=root.Source.Owner{return g,false}
+        pkg:=source.Compiler.pkgs[g.Source.Package];if pkg==nil||pkg.Type==nil{return g,false}
+        v,ok:=pkg.Type.Scope().Lookup(g.Source.Name).(*types.Var)
+        if !ok||typedIRArchiveDiagnosticGlobalID(v)!=ref.GlobalID||v.Exported()!=ref.Exported||
+            linkAliases[v.Name()]||linkAliases[v.Pkg().Path()+"."+v.Name()]{return g,false}
+        return g,true
+    }
+    enteredSourceSpans:=[]IRSpan{}
+    for _,inst:=range b.Graph.Instances(){
+        if inst==nil{return fail("actual ordered combined source instances")}
+        if inst.InitOwner||inst.Decl==nil{continue}
+        span:=source.SpanNode(inst.Decl);if span.File==0{return fail("actual physical checked entered source declaration")}
+        enteredSourceSpans=append(enteredSourceSpans,span)
+    }
+    sourceFactoryUnentered:=func(fact *typedIROwnedArchivedDeferredClosureFactorySource)bool{
+        if fact==nil||fact.FactorySpan.File==0||fact.ClosureSpan.File!=fact.FactorySpan.File||
+            fact.ClosureSpan.Start<fact.FactorySpan.Start||fact.ClosureSpan.End>fact.FactorySpan.End||
+            fact.FactorySpan.End<=fact.FactorySpan.Start||fact.ClosureSpan.End<=fact.ClosureSpan.Start||
+            len(b.Graph.closures)!=0||observers.ClosureFrames!=0{return false}
+        for _,span:=range enteredSourceSpans{
+            if span.File==fact.FactorySpan.File&&span.Start<fact.FactorySpan.End&&fact.FactorySpan.Start<span.End{return false}
+            if span.File==fact.ClosureSpan.File&&span.Start<fact.ClosureSpan.End&&fact.ClosureSpan.Start<span.End{return false}
+        }
+        return true
+    }
+    for _,original:=range c.disposition.AllOriginalRootRows{
+        root:=byRoot[original.Source];g,ok:=eligible(root)
+        if !ok||original.Source.Kind!="variable_initializer"{continue}
+        var contract=base
+        contract.Root=root;contract.UnenteredSourceObservers=append([]typedIRArchiveDiagnosticSourceReference(nil),g.OutsideSource...)
+        if fact,e:=typedIROwnedArchivedFiniteArrayIIFESourceFor(source,original.root);e==nil&&fact!=nil&&fact.Root==root.Source&&fact.Global==g.Source.ID&&
+            fact.Status=="checked_actual_finite_local_array_iife_source_evaluation_only_no_ownership"&&fact.Length>0&&
+            fact.Iterations==fact.Length&&fact.IndexedWrites==fact.Length&&typedIRManualCanonicalDigest(fact.CanonicalValueSHA256){
+            contract.Mode="hand-unentered-finite-local-array-iife/v1";contract.FiniteArrayIIFE=fact
+            contract.Scope="bounded explicit hand-owned unentered exact local finite array source IIFE evaluation, actual checked fixed extent/index/write/evaluated value digest, no actual generated/retained/direct hand-source observer or eager external effect, no universal original dependency state identity"
+        }else if fact,e:=typedIROwnedArchivedLocalEndianProbeSourceFor(source,original.root);e==nil&&fact!=nil&&fact.Root==root.Source&&fact.Global==g.Source.ID&&
+            fact.Status=="checked_exact_local_uint16_byte_endian_probe_pinned_target_source_only_no_unsafe_provider"&&fact.ExpectedLittleEndian{
+            contract.Mode="hand-unentered-local-endian-profile-state/v1";contract.LocalEndianProbe=fact
+            contract.Scope="bounded explicit hand-owned unentered exact pinned-target local uint16 endian probe, same local address sampled and discarded, no actual generated/retained/direct hand-source observer or arbitrary unsafe provider"
+        }else if fact,e:=typedIROwnedArchivedDeferredClosureFactorySourceFor(source,original.root);e==nil&&fact!=nil&&fact.Root==root.Source&&fact.Global==g.Source.ID&&
+            fact.Status=="checked_actual_returned_closure_factory_eager_source_effect_only_no_ownership"&&fact.DeferredBodyInvocationUnresolved&&
+            sourceFactoryUnentered(fact){
+            contract.Mode="hand-unentered-deferred-closure-factory/v1";contract.ClosureFactory=fact
+            contract.Scope="bounded explicit hand-owned unentered actual constant/nil returned closure factory, exact eager source guard/capture and deferred source metadata, no actual generated/retained/direct hand-source observer or entered factory/closure invocation, no universal original callable behavior"
+        }else{continue}
+        if err:=emit(contract);err!=nil{return nil,err}
+    }
+    registrations,err:=typedIROwnedArchivedRunnablePrivateRegistrationsFor(source,observed)
+    if err!=nil{categoryFailures=append(categoryFailures,err.Error());registrations=nil}
     for i:=range registrations{
         registration:=&registrations[i];root:=byRoot[registration.Root]
         if root==nil||root.Selected||root.SourceEffect!="unresolved_original_source_effect"{continue}
@@ -378,8 +440,20 @@ func typedIROwnedArchivedRunnableOwnershipCandidatesFor(source *IRProgram,observ
     explicit,err:=typedIRDecodeArchivedRunnableStartupDisposition(handInputs.dispositionRaw);if err!=nil{return nil,err}
     if explicit.LanguageRuntimeProfile!=nil{
         bootstrap,err:=typedIROwnedArchivedLanguageRuntimeBootstrapFor(source,observed,handInputs,explicit.LanguageRuntimeProfile,activeOpaque,externalOwners)
-        if err!=nil{return nil,err}
-        if bootstrap==nil||!bootstrap.ScopeRequiresActualRuntimeAcceptance{return fail("actual explicit language runtime bootstrap profile")}
+        if err!=nil{categoryFailures=append(categoryFailures,err.Error())}else if bootstrap==nil||!bootstrap.ScopeRequiresActualRuntimeAcceptance{
+            categoryFailures=append(categoryFailures,"unproved actual explicit language runtime bootstrap profile")
+        }else{
+        for _,original:=range c.disposition.AllOriginalRootRows{
+            root:=byRoot[original.Source];g,ok:=eligible(root)
+            if !ok||original.Source.Kind!="variable_initializer"{continue}
+            fact,e:=typedIROwnedArchivedClosedEnvDefaultSourceFor(source,observed,original.root,bootstrap)
+            if e!=nil||fact==nil||fact.Root!=root.Source||fact.Global!=g.Source.ID||!fact.RequiresAllPriorStartupEffectsSealed||
+                fact.Status!="actual_checked_closed_process_absent_environment_key_returns_constant_default_before_parse_candidate_no_runtime_provider"{continue}
+            contract:=base;contract.Mode="hand-unentered-closed-env-default-state/v1";contract.Root=root;contract.ClosedEnvDefault=fact
+            contract.Scope="bounded explicit hand-owned unentered original dependency-local default value from exact checked absent-key closed native/current process profile, no actual generated/retained/direct hand-source observer, exact early default return before parsing; requires all prior original startup effects separately sealed, no arbitrary environment operation/provider or external effect waiver"
+            contract.UnenteredSourceObservers=append([]typedIRArchiveDiagnosticSourceReference(nil),g.OutsideSource...)
+            if err:=emit(contract);err!=nil{return nil,err}
+        }
         member:=map[string]bool{};for _,row:=range bootstrap.Closure{member[row.Package]=true}
         for i:=range observed.OpaqueSource.Rows{
             row:=&observed.OpaqueSource.Rows[i];name:=row.Original.Package
@@ -390,9 +464,11 @@ func typedIROwnedArchivedRunnableOwnershipCandidatesFor(source *IRProgram,observ
             contract.OriginalOpaqueSourceCallSites=originalOpaqueCallCounts[name]
             if err:=emit(contract);err!=nil{return nil,err}
         }
+        }
     }
     sort.Slice(out,func(i,j int)bool{return out[i].ContractID<out[j].ContractID})
     for i:=1;i<len(out);i++{if out[i-1].ContractID==out[i].ContractID{return fail("unique exact local ownership contracts")}}
+    if len(categoryFailures)!=0{sort.Strings(categoryFailures);return out,fmt.Errorf("unproved independent bounded startup ownership categories: %s",strings.Join(categoryFailures,"; "))}
     return out,nil
 }
 

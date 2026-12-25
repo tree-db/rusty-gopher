@@ -56,7 +56,7 @@ func runTypedIROwnedArchiveRunnable(src,selector,out string,input *typedIROwnedA
   typedIROwnedArchiveRunnableFail("actual_combined_source_ir",fmt.Errorf("original material combined source/IR/effect observation incomplete"),observed,nil)
  }
  candidates,err:=typedIROwnedArchivedRunnableOwnershipCandidatesFor(p,combined,input)
- if err!=nil{typedIROwnedArchiveRunnableFail("checked_bounded_ownership_candidates",err,observed,nil)}
+ if err!=nil{typedIROwnedArchiveRunnableFail("checked_bounded_ownership_candidates",err,observed,nil,candidates)}
  hand,runtime,err:=typedIROwnedArchivedPrepareRunnableOwnershipProofs(p,combined,input.dispositionRaw,input)
  if err!=nil{typedIROwnedArchiveRunnableFail("explicit_bounded_startup_owner_contracts",err,observed,nil,candidates)}
  authority,err:=typedIROwnedArchivedBindRunnableStartupDisposition(p,combined,combined.SourceEffects,combined.OpaqueSource,combined.Errors,combined.boolPlan,
