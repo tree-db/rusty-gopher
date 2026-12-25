@@ -70,6 +70,7 @@ type typedIRManualDecl struct {
 	signature *types.Signature
 	receiver *types.Named
 	freshResult *typedIRManualFreshResultSourceProof // explicit v6 only, original checked source ownership, never provider authority
+	lifecycle *typedIROwnedV7Operation // explicit prebound v7 owned resource only
 	physicalRust string
 	rust []byte
 }
@@ -83,6 +84,7 @@ type typedIRManualPlan struct {
 	initializers []*typedIRManualInitializerDecl
 	byInitializer map[*types.Initializer]*typedIRManualInitializerDecl
 	omissions []typedIRManualOmissionEntry // exact explicit original declaration omission entries, manifest order
+	ownedV7 *typedIROwnedV7Input
 }
 
 // A user manifest must be unambiguous. encoding/json by itself accepts
@@ -499,6 +501,7 @@ func (m *typedIRManualPlan) declaration(origin *types.Func) *typedIRManualDecl {
 // A changed manual file is not silently reread into this receipt.
 func (m *typedIRManualPlan) recheckSources() error {
 	if m == nil || m.program == nil { return fmt.Errorf("missing actual manual adapter plan") }
+	if m.ownedV7!=nil{return m.ownedV7.recheckPlan(m)}
 	manifest,err:=typedIRManualDecode(m.manifest)
 	if err!=nil{return err}
 	if len(manifest.Omissions)!=len(m.omissions){return fmt.Errorf("different explicit declaration omission set")}
@@ -560,7 +563,20 @@ func (m *typedIRManualPlan) bind(b *typedIRInstanceBindings,
 		return nil,fmt.Errorf("different actual manual adapter instance or source signature")
 	}
 	out:=&typedIRManualBinding{decl:d,bindings:b,function:f}
-	if d.receiver==nil{
+	if d.lifecycle!=nil{
+		if m.ownedV7==nil||m.ownedV7!=p.ownedV7{return nil,fmt.Errorf("missing actual v7 manual source plan")}
+		if err:=m.ownedV7.revalidateOperation(d);err!=nil{return nil,err}
+		if d.receiver==nil{
+			if f.Receiver!=0||d.signature.Recv()!=nil{return nil,fmt.Errorf("different v7 constructor receiver")}
+		}else{
+			if d.receiver!=m.ownedV7.owner||d.spec.ReceiverMode!=typedIROwnedV7ReceiverMode||f.Receiver==0||int(f.Receiver)>=len(p.Symbols)||d.signature.Recv()==nil{return nil,fmt.Errorf("missing actual v7 receiver slot")}
+			r:=p.Symbols[f.Receiver];obj:=d.signature.Recv()
+			if r.ID!=f.Receiver||r.Kind!=IRSymbolVar||r.Global||r.Object!=obj||r.Type==0||int(r.Type)>=len(p.Types)||!types.Identical(p.Types[r.Type].Go,obj.Type()){return nil,fmt.Errorf("different actual v7 receiver ABI")}
+			ptr:=p.Types[r.Type]
+			if ptr.Kind!=IRTypePointer||ptr.Elem==0||int(ptr.Elem)>=len(p.Types)||p.Types[ptr.Elem].Go!=m.ownedV7.owner||p.Types[ptr.Elem].Underlying!=0{return nil,fmt.Errorf("different actual v7 opaque terminal pointer")}
+			out.receiver=r.Type
+		}
+	}else if d.receiver==nil{
 		if f.Receiver!=0||d.signature.Recv()!=nil{return nil,fmt.Errorf("unexpected receiver on ordinary manual body")}
 		if err:=typedIRManualSignatureWithResultModes(d.signature,d.spec.Args,d.spec.Results);err!=nil{return nil,err}
 		if (d.spec.Results!=nil)!=(d.freshResult!=nil){return nil,fmt.Errorf("missing exact explicit fresh-result source ownership")}
@@ -640,6 +656,13 @@ type typedIRManualArtifact struct {
 	ResultModes []typedIRManualResultMode `json:"result_modes,omitempty"`
 	FreshResultSource *typedIRManualFreshResultReceipt `json:"fresh_result_source,omitempty"`
 	FreshResultErrorBridge *typedIRManualFreshResultErrorBridgeReceipt `json:"fresh_result_error_bridge,omitempty"`
+	OwnedResourceID string `json:"owned_resource_id,omitempty"`
+	DeclarationID string `json:"declaration_id,omitempty"`
+	DeclarationSHA256 string `json:"declaration_sha256,omitempty"`
+	BodySHA256 string `json:"body_sha256,omitempty"`
+	OwnedABI string `json:"owned_abi_sha256,omitempty"`
+	OwnedOperation string `json:"owned_operation,omitempty"`
+	HandSymbol string `json:"hand_symbol,omitempty"`
 	Wrapper,Source []byte `json:"-"`
 }
 
