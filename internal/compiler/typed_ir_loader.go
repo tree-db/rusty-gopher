@@ -280,7 +280,8 @@ func loadTypedIRWithSourceDispositionIntent(src,selector,tests,externalManifest,
 func loadTypedIRWithOrdinaryResourceIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool,maintenanceModules *typedIRMaintenanceModuleSnapshot,sourceManifest,ordinaryManifest string)(*IRProgram,error){
 	return loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,false)
 }
-func loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool,maintenanceModules *typedIRMaintenanceModuleSnapshot,sourceManifest,ordinaryManifest string,allowArchives bool)(*IRProgram,error){
+func loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool,maintenanceModules *typedIRMaintenanceModuleSnapshot,sourceManifest,ordinaryManifest string,allowArchives bool,archiveDiagnostics ...*typedIRDiagnosticTxn)(*IRProgram,error){
+	if len(archiveDiagnostics)>1{return nil,fmt.Errorf("different archive diagnostic transaction")}
 	if allowArchives&&(tests!="omit"||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||localV3Pending||maintenanceModules!=nil||sourceManifest!=""||ordinaryManifest!=""){
 		return nil,fmt.Errorf("archived ordinary source requires a distinct ordinary checked command")
 	}
@@ -393,6 +394,9 @@ func loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,ca
 	if tests=="unit"{listArgs=append(listArgs,"-test")}
 	listArgs=append(listArgs,selector)
 	controlledArchiveDiscovery:=allowArchives&&typedIROrdinaryArchiveEligible(root,probe,environment)
+	if controlledArchiveDiscovery&&len(archiveDiagnostics)==1&&archiveDiagnostics[0]!=nil{
+		if err=archiveDiagnostics[0].bindArchiveCache(environment.GOMODCACHE);err!=nil{return nil,err}
+	}
 	if fixedSourceProfile{
 		raw,err=typedIRGoCommandOutput(typedIRFrozenGoCommand(probe,frozenExternalEnv,listArgs...),"list")
 	}else if controlledArchiveDiscovery{
@@ -775,8 +779,8 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 	if maintenance.Enabled{maintenanceModules=&typedIRMaintenanceModuleSnapshot{}}
 	allowArchives:=mode=="none"&&tests=="omit"&&appendProfile==""&&sourceManifest==""&&ordinaryManifest==""&&
 		externalManifest==""&&capsuleManifest==""&&nativeManifest==""&&!maintenance.Enabled&&
-		diagnostics.Path==""&&!rustSourceMap&&(len(manualOptions)==0||len(manualOptions)==1&&manualOptions[0]=="")
-	program,err:=loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives)
+		!rustSourceMap&&(len(manualOptions)==0||len(manualOptions)==1&&manualOptions[0]=="")
+	program,err:=loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives,diagnosticTxn)
 	if err!=nil{fail("typed-ir-source",err.Error())}
 	if program.archiveSource!=nil{
 		out,err=program.archiveSource.output(out);if err!=nil{fail("typed-ir-source",err.Error())}

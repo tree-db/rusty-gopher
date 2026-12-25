@@ -45,6 +45,18 @@ language version, and checked signature. The report distinguishes:
 - **manual_selected:** an already explicitly selected checked local
   body adapter, not an attempted original-body probe.
 
+An ordinary command using the compiler's authenticated module-archive
+source profile can also request pre-emit diagnostics. Archived declaration
+paths retain their checked `@modules/<module>@<version>/...` identity and
+exact source hashes. The `archived_source_input` receipt describes the
+selected module/Go.sum identity and original local source pins; it is
+not a successful executable or a provider grant. Both the report and
+generated output must be physically outside the actual module cache.
+Manual adapter candidates are deliberately not granted under the archive
+profile. The output is an inventory of original source failures, not
+authorization to edit cache files. Archive source-map (post-emission Cargo
+diagnostic) compatibility is a separate target.
+
 The original normal failure remains visible even when no independent
 body accounts for it (e.g. a package/global/initializer/provider error).
 A source/type-check failure produces no invented checked declarations.
