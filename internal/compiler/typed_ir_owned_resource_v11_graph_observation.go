@@ -16,6 +16,8 @@ type typedIROwnedV11GraphObservation struct{
  program *IRProgram
  entryOnly bool // separately labeled diagnostic, cannot replace all-startup observation
  dynamicRoots *typedIROwnedV12EntryDynamicRoots // separately checked provisional concrete method demand; no emitter
+ deferredStartup *typedIRArchivedOwnedDeferredGraphObservation // separate projected source-only registration demand; no IR
+ retainedStartup *typedIROwnedArchivedRetainedStartupSelection // private nonemitting original root projection only
  startup *typedIRArchivedOwnedStartupAdapterPlan // verified source supplement, graph observation only
  registration *typedIRArchivedOwnedCallableRegistrationPlan // exact source-only unresolved opaque registration
  registrationUses map[*types.Func]string
@@ -67,6 +69,7 @@ type typedIROwnedV11GraphReport struct{
  FailureGoSHA256 string `json:"failure_go_sha256,omitempty"`
  FailureLine int `json:"failure_line,omitempty"`
  FailureColumn int `json:"failure_column,omitempty"`
+ ProjectedDeferredStartup *typedIRArchivedOwnedProjectedDeferredStartupReport `json:"projected_deferred_startup,omitempty"`
  graph *typedIRInstanceGraph // source observation only; never installed in ordinary compiler
 }
 
@@ -96,6 +99,7 @@ func(c *typedIROwnedV11GraphObservation) observe(q *typedIRInstanceGraph,x *type
  }
  row,selected:=c.rows[x.Origin]
  if !selected{return false,nil}
+ if c.retainedStartup!=nil{return false,fmt.Errorf("retained startup projection reached explicitly selected hand source body without startup authority: %s",row.ID)}
  actual,ok:=q.decls[x.Origin]
  if !ok||x.Origin!=row.origin||x.Origin.Origin()!=x.Origin||x.Decl!=row.decl||
  x.Package!=actual.p||x.Decl!=actual.decl||x.Decl==nil||x.Decl.Body==nil||x.External||x.InitOwner||
@@ -119,17 +123,29 @@ func typedIROwnedV11ObserveGraphScope(p *IRProgram,m typedIROwnedV11Manifest,ent
  return typedIROwnedV11ObserveGraphScopeWithDynamicRoots(p,m,entryOnly,startup,nil,nil)
 }
 
-func typedIROwnedV11ObserveGraphScopeWithDynamicRoots(p *IRProgram,m typedIROwnedV11Manifest,entryOnly bool,startup *typedIRArchivedOwnedStartupAdapterPlan,selection *typedIROwnedV12EntryDynamicRoots,registration *typedIRArchivedOwnedCallableRegistrationPlan)(*typedIROwnedV11GraphReport,error){
+func typedIROwnedV11ObserveProjectedDeferredStartupGraph(p *IRProgram,m typedIROwnedV11Manifest,startup *typedIRArchivedOwnedStartupAdapterPlan,registration *typedIRArchivedOwnedCallableRegistrationPlan)(*typedIROwnedV11GraphReport,error){
+ plan,err:=typedIRArchivedOwnedDeferredStartupCallables(p)
+ if err!=nil{return nil,err}
+ return typedIROwnedV11ObserveGraphScopeWithDynamicRoots(p,m,false,startup,nil,registration,plan)
+}
+
+func typedIROwnedV11ObserveGraphScopeWithDynamicRoots(p *IRProgram,m typedIROwnedV11Manifest,entryOnly bool,startup *typedIRArchivedOwnedStartupAdapterPlan,selection *typedIROwnedV12EntryDynamicRoots,registration *typedIRArchivedOwnedCallableRegistrationPlan,deferred ...*typedIRArchivedOwnedDeferredCallablePlan)(*typedIROwnedV11GraphReport,error){
  fail:=func(reason string)(*typedIROwnedV11GraphReport,error){return nil,fmt.Errorf("unproved actual archived owned graph observation: %s",reason)}
  if p==nil||p.Compiler==nil||p.archiveSource==nil||p.archiveSource.graph==nil||p.archiveSource.graph.ownedSource==nil||
  p.ownedV7==nil||!p.ownedV7.archiveSourceIntent()||p.ownedV7.program!=nil||p.manualPlan!=nil||
  entryOnly&&startup!=nil||!entryOnly&&(p.ownedV7.archiveStartup!=nil)!=(startup!=nil)||
  startup!=nil&&startup.program!=p||entryOnly&&registration!=nil||
  !entryOnly&&(p.ownedV7.archiveRegistration!=nil)!=(registration!=nil)||registration!=nil&&registration.program!=p{return fail("actual source-only original registry and explicit startup/registration supplements")}
+ if len(deferred)>1||len(deferred)==1&&(entryOnly||selection!=nil||deferred[0]==nil||deferred[0].program!=p){return fail("distinct nonemitting whole-startup deferred source-value projection")}
  owner,err:=typedIROwnedV11CheckedNamed(p,m.Resource.Package,m.Resource.Type);if err!=nil{return nil,err}
  child,err:=typedIROwnedV11CheckedNamed(p,m.Child.Package,m.Child.Type);if err!=nil{return nil,err}
  cut:=&typedIROwnedV11GraphObservation{program:p,entryOnly:entryOnly,startup:startup,registration:registration,registrationUses:map[*types.Func]string{},registrationPending:map[*types.Func]bool{},registrationSeen:map[IRInstanceID]string{},startupUses:map[*types.Func]string{},startupPending:map[*types.Func]bool{},startupSeen:map[IRInstanceID]string{},rows:map[*types.Func]typedIRDiagnosticDeclaration{},seen:map[IRInstanceID]string{}}
  scope:="whole_program_source_graph_all_startup";if entryOnly{scope="entry_only_diagnostic_without_startup_authority"}
+ if len(deferred)==1{
+  observed,e:=newTypedIRArchivedOwnedDeferredGraphObservation(p,deferred[0]);if e!=nil{return nil,e}
+  cut.deferredStartup=observed
+  scope="projected_source_demand_all_startup_roots_no_execution_authority"
+ }
  if selection!=nil{
   if !entryOnly||startup!=nil||registration!=nil||selection.program!=p||selection.owner!=owner||selection.roster==nil||selection.roster.child!=child||selection.planner==nil||len(selection.roots)!=len(selection.roster.byMethod)||len(selection.roots)==0{return fail("actual provisional entry-only concrete method roots")}
   checkedRoots:=map[*types.Func]bool{}
@@ -173,6 +189,10 @@ func typedIROwnedV11ObserveGraphScopeWithDynamicRoots(p *IRProgram,m typedIROwne
  graphRoots:=[]typedIRRoot{{Func:entry}}
  if selection!=nil{graphRoots=append(graphRoots,selection.roots...)}
  q,graphErr:=buildTypedIRInstanceGraphWithArchiveCutObservation(order,graphRoots,nil,p,cut)
+ if cut.deferredStartup!=nil{
+  projected,e:=cut.deferredStartup.report(q,graphErr);if e!=nil{return nil,e}
+  out.ProjectedDeferredStartup=projected
+ }
  out.StartupAdapterPendingCount=len(cut.startupPending)
  out.OpaqueCallableRegistrationPending=len(cut.registrationPending)
  for origin,id:=range cut.registrationUses{
@@ -211,8 +231,11 @@ func typedIROwnedV11ObserveGraphScopeWithDynamicRoots(p *IRProgram,m typedIROwne
    if span.File!=0&&int(span.File)<len(p.Files){f:=p.Files[span.File];out.FailureFile=f.Path;out.FailureGoSHA256=typedIRManualDigest(f.Source)}
   }
  }else{out.Status="complete_source_graph_observation_not_execution"}
- if q==nil{return out,nil}
- out.graph=q
+ if q==nil{
+  if out.ProjectedDeferredStartup!=nil{out.Status=out.ProjectedDeferredStartup.Status}
+  return out,nil
+ }
+ if cut.deferredStartup==nil{out.graph=q} // projected diagnostic never exports a graph for IR/lowering
  out.Expanded=q.expanded
  if graphErr!=nil{out.Status="partial_source_graph_refused"}else if startup!=nil&&!out.StartupAdapterObservationsComplete{
   out.Status="refused"
@@ -255,6 +278,10 @@ func typedIROwnedV11ObserveGraphScopeWithDynamicRoots(p *IRProgram,m typedIROwne
   out.Instances=append(out.Instances,r)
  }
  sort.Strings(out.StartupAdaptersObserved);sort.Strings(out.OpaqueCallableRegistrationsObserved)
+ if out.ProjectedDeferredStartup!=nil{
+  if out.Failure!=""{out.ProjectedDeferredStartup.Status="partial_projected_worklist_refused_runtime_demand_and_observers_unresolved_no_execution"}
+  out.Status=out.ProjectedDeferredStartup.Status
+ }
  return out,nil
 }
 

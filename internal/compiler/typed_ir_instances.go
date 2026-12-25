@@ -85,9 +85,17 @@ func buildTypedIRInstanceGraphWithSourcePolicies(order []*Package,roots []typedI
 // authority. The ordinary graph path always supplies nil.
 func buildTypedIRInstanceGraphWithArchiveCutObservation(order []*Package,roots []typedIRRoot,manual *typedIRManualPlan,sourceProgram *IRProgram,cut *typedIROwnedV11GraphObservation)(*typedIRInstanceGraph,error) {
  if cut!=nil{
+  if cut.retainedStartup!=nil&&cut.deferredStartup!=nil{return nil,fmt.Errorf("typed IR: retained and projected deferred startup observations must be separate")}
+  if cut.retainedStartup!=nil&&(cut.entryOnly||cut.startup!=nil||cut.registration!=nil||cut.dynamicRoots!=nil||
+   cut.retainedStartup.program!=sourceProgram||cut.retainedStartup.Status!="source_only_retained_root_projection_no_omission_or_execution_authority"||len(roots)!=0){
+   return nil,fmt.Errorf("different explicit nonemitting retained startup root projection")
+  }
   if manual!=nil||sourceProgram==nil||sourceProgram.manualPlan!=nil||cut.program!=sourceProgram||
    sourceProgram.ownedV7==nil||!sourceProgram.ownedV7.archiveSourceIntent()||sourceProgram.ownedV7.program!=nil||len(cut.rows)==0{
    return nil,fmt.Errorf("different nonemitting actual archived owned cut observation")
+  }
+  if cut.deferredStartup!=nil&&(cut.entryOnly||cut.dynamicRoots!=nil||cut.deferredStartup.program!=sourceProgram){
+   return nil,fmt.Errorf("different projected deferred startup source-only observation")
   }
  }
 	if sourceProgram!=nil{
@@ -216,15 +224,29 @@ func buildTypedIRInstanceGraphWithArchiveCutObservation(order []*Package,roots [
  // ordinary graph still queue every actual original startup root.
  if cut==nil||!cut.entryOnly{
 	for _,p:=range q.order {
-		if len(p.Info.InitOrder)!=0 {
+        selectedInitializer:=len(p.Info.InitOrder)!=0
+        if cut!=nil&&cut.retainedStartup!=nil{
+            selectedInitializer=false
+            for ordinal,root:=range p.Info.InitOrder{
+                selected,err:=cut.retainedStartup.checkedInitializer(p,ordinal,root);if err!=nil{return nil,err}
+                if selected{selectedInitializer=true}
+            }
+        }
+		if selectedInitializer {
 			id:=q.add(&typedIRInstance{Package:p,InitOwner:true,sub:q.substitution(nil,nil)})
 			q.initOwners[p.Type]=id
 		}
+        explicitOrdinal:=0
 		for _,f:=range p.Files {
 			for _,raw:=range f.Decls {
 				d,ok:=raw.(*ast.FuncDecl)
 				if !ok || d.Recv!=nil || d.Name.Name!="init" {continue}
 				fn,_:=p.Info.Defs[d.Name].(*types.Func)
+                ordinal:=explicitOrdinal;explicitOrdinal++
+                if cut!=nil&&cut.retainedStartup!=nil{
+                    selected,err:=cut.retainedStartup.checkedExplicit(p,ordinal,fn,d);if err!=nil{return nil,err}
+                    if !selected{continue}
+                }
 				if _,err:=q.intern(fn,nil);err!=nil {return nil,err}
 			}
 		}
@@ -355,6 +377,10 @@ func(q *typedIRInstanceGraph) expand()error {
 		if x.InitOwner {
 			for order,init:=range x.Package.Info.InitOrder {
 				if init==nil || init.Rhs==nil {return fmt.Errorf("instance graph: absent initializer RHS")}
+                if cut:=q.archiveCutObservation;cut!=nil&&cut.retainedStartup!=nil{
+                    selected,err:=cut.retainedStartup.checkedInitializer(x.Package,order,init);if err!=nil{return err}
+                    if !selected{continue}
+                }
 				omitted:=q.selectedSourceProgram!=nil&&q.selectedSourceProgram.privateInitializerPartition!=nil&&
 					q.selectedSourceProgram.privateInitializerPartition.omitsInitializer(x.Package,init,order)
 				if q.manualPlan!=nil {

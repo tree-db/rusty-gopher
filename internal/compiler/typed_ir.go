@@ -342,6 +342,7 @@ type IRProgram struct {
 	manualOrdinaryResources *typedIRManualOrdinaryResourceInput // exact ordinary user-selected resources
 	ownedV7 *typedIROwnedV7Input // explicit source-bound first v7 owned-resource plan
  archiveDisposableTerminal *typedIROwnedV12DisposableTerminal // private diagnostic scratch only; never emission authority
+ archiveStartupPreview *typedIROwnedArchivedRetainedStartupSelection // private retained-root CFG observation only
 	manualLocalResourceSource *typedIRManualLocalResourceSource // reserved distinct capsule local source, nil in ordinary profile
 	manualLocalResourcePlan *typedIRManualLocalResourcePlan // reserved distinct capsule local plan, nil in ordinary profile
 	manualManifestPath string // same canonical physical manifest, re-read before publication

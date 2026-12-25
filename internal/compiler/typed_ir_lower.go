@@ -220,6 +220,16 @@ func(l *irASTLower) packageInitializer(){
     var lastRepresented *types.Initializer
     for ordinal,init:=range order{
         if init==nil||init.Rhs==nil||len(init.Lhs)==0{l.bad(nil,"invalid checked package initializer")}
+        if l.binding!=nil&&l.binding.Graph!=nil{
+            cut:=l.binding.Graph.archiveCutObservation
+            if cut!=nil&&cut.retainedStartup!=nil{
+                if cut.retainedStartup.program!=l.binding.Graph.selectedSourceProgram||l.program==cut.retainedStartup.program||l.program.archiveSource!=nil||
+                    l.program.manualPlan!=nil||l.program.privateInitializerPartition!=nil||l.program.archiveStartupPreview!=cut.retainedStartup{l.bad(init.Rhs,"different private retained startup projection lowering")}
+                selected,err:=cut.retainedStartup.checkedInitializer(l.p,ordinal,init)
+                if err!=nil{l.bad(init.Rhs,err.Error())}
+                if !selected{continue}
+            }
+        }
         if part:=l.program.privateInitializerPartition;part!=nil&&part.omitsInitializer(l.p,init,ordinal){
             // This actual source candidate has no generated storage or
             // initializer operations; preserve the original ordinal and

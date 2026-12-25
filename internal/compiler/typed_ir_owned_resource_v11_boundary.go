@@ -87,6 +87,8 @@ type typedIROwnedV11CutRefusal struct{
  RequiredErrorRoots []typedIRArchivedOwnedRequiredErrorRoot `json:"required_error_roots,omitempty"`
  SourceProofRefusals []string `json:"source_proof_refusals"`
  InstanceGraph *typedIROwnedV11GraphReport `json:"instance_graph,omitempty"`
+ ProjectedDeferredStartupGraph *typedIROwnedV11GraphReport `json:"projected_deferred_startup_graph,omitempty"`
+ ProjectedDeferredStartupFailure string `json:"projected_deferred_startup_failure,omitempty"`
  EntryGraph *typedIROwnedV11GraphReport `json:"entry_only_graph,omitempty"`
  ObservedByteResults []*typedIROwnedObservedByteSource `json:"entry_only_observed_byte_results,omitempty"`
  SingleViewSources *typedIROwnedV11SingleViewSourceReport `json:"entry_only_single_view_sources,omitempty"`
@@ -95,6 +97,9 @@ type typedIROwnedV11CutRefusal struct{
  EntryLayout *typedIROwnedV11EntryLayoutReport `json:"entry_only_source_layout,omitempty"`
  EntryIR *typedIROwnedV11EntryIRReport `json:"entry_only_ir,omitempty"`
  EntryDynamic *typedIROwnedV12EntryDynamicReport `json:"entry_only_provisional_dynamic,omitempty"`
+ EntryGlobalObservation *typedIROwnedArchiveLibraryGlobalPlan `json:"entry_only_global_source_observation,omitempty"`
+ RetainedStartupPreview *typedIROwnedArchivedRetainedStartupPreview `json:"retained_startup_cfg_preview,omitempty"`
+ RetainedStartupPreviewRefusal string `json:"retained_startup_cfg_preview_refusal,omitempty"`
  EntryHandles *typedIROwnedV11EntryHandleIRReport `json:"entry_only_handle_ir,omitempty"`
  EntrySingleViewIR []*typedIROwnedArchivedSingleViewIRProof `json:"entry_only_single_view_ir,omitempty"`
  EntryIRLayout *typedIROwnedV11EntryIRLayoutReport `json:"entry_only_ir_layout,omitempty"`
@@ -227,6 +232,13 @@ func (in *typedIROwnedV7Input) observeArchiveSourceCut(p *IRProgram,libraryOnly 
    if !libraryOnly{
     graph,e:=typedIROwnedV11ObserveGraphScopeWithDynamicRoots(p,spec,false,startup,nil,registration)
     if e!=nil{out.SourceProofRefusals=append(out.SourceProofRefusals,e.Error())}else{out.InstanceGraph=graph}
+    // A distinct source-value demand projection retains all startup roots,
+    // but never replaces the actual eager graph above or qualifies IR.
+    // Only the explicit archived registration diagnostic profile opts in.
+    if in.archiveRegistration!=nil&&out.InstanceGraph!=nil{
+     projected,e:=typedIROwnedV11ObserveProjectedDeferredStartupGraph(p,spec,startup,registration)
+     if e!=nil{out.ProjectedDeferredStartupFailure=e.Error()}else{out.ProjectedDeferredStartupGraph=projected}
+    }
    }else{
     out.Stage="private_compile_only_source_observation"
     out.Startup="all original checked source initialization roots retained unexecuted; whole-program graph and execution not authorized by private library"
@@ -275,6 +287,21 @@ func (in *typedIROwnedV7Input) observeArchiveSourceCut(p *IRProgram,libraryOnly 
        dynamic,e:=typedIROwnedV12ObserveEntryDynamic(p,spec,out.InterfaceRoster,ir)
        if e!=nil{out.EntryIRRefusals=append(out.EntryIRRefusals,e.Error())}else{
         out.EntryDynamic=dynamic
+        // Separate nonemitting retained original startup root preview,
+        // derived only from actual generated global slot uses. The
+        // ordinary whole source graph and full original root inventory
+        // remain separately unresolved; no runtime startup permission.
+        if !libraryOnly&&in.archiveRegistration!=nil&&dynamic!=nil&&dynamic.Status=="actual_provisional_dynamic_entry_cfg_bound_not_executable"{
+         globalPlan,e:=typedIROwnedArchivedEntryGlobalObservation(p,dynamic)
+         if e!=nil{out.RetainedStartupPreviewRefusal=e.Error()}else{
+          out.EntryGlobalObservation=globalPlan
+          requests,e:=typedIROwnedArchivedRetainedStartupRequestsFromGlobals(globalPlan)
+          if e!=nil{out.RetainedStartupPreviewRefusal=e.Error()}else{
+           preview,e:=typedIROwnedArchivedObserveRetainedStartup(p,spec,requests)
+           if e!=nil{out.RetainedStartupPreviewRefusal=e.Error()}else{out.RetainedStartupPreview=preview}
+          }
+         }
+        }
         if dynamic!=nil&&dynamic.Status=="actual_provisional_dynamic_entry_cfg_bound_not_executable"&&out.SingleViewSources!=nil{
          for _,source:=range out.SingleViewSources.Observations{
           if source.Proof==nil{continue}

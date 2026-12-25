@@ -21,26 +21,45 @@ type typedIROwnedArchiveLibraryGlobal struct{
 }
 type typedIROwnedArchiveLibraryGlobalPlan struct{
  binding *typedIROwnedArchiveLibraryBinding
+ source *IRProgram
+ scratch *IRProgram
+ bindings *typedIRInstanceBindings
  Rows []typedIROwnedArchiveLibraryGlobal `json:"global_slots"`
  Startup *typedIRArchiveDiagnosticStartupRoots `json:"all_original_startup_roots_unexecuted"`
  OpaquePackageCount int `json:"opaque_startup_packages_unprobed"`
 }
 
 func typedIROwnedArchiveLibraryGlobals(b *typedIROwnedArchiveLibraryBinding)(*typedIROwnedArchiveLibraryGlobalPlan,error){
- fail:=func(reason string)(*typedIROwnedArchiveLibraryGlobalPlan,error){return nil,fmt.Errorf("unproved actual compile-only original global slots: %s",reason)}
- if b==nil||b.Status!="actual_compile_only_source_and_shell_binding_not_executable"||b.source==nil||b.scratch==nil||b.bindings==nil||
- b.bindings.Program!=b.scratch||b.source.archiveSource==nil||b.source.archiveSource.graph==nil||b.source.archiveSource.graph.ownedSource==nil||
- b.scratch.archiveDisposableTerminal==nil||b.scratch.archiveDisposableTerminal.graph!=b.bindings.Graph{return fail("actual compile-only source and terminal binding")}
- p,scratch:=b.source,b.scratch
+ if b==nil||b.Status!="actual_compile_only_source_and_shell_binding_not_executable"{return nil,fmt.Errorf("missing actual compile-only source and terminal binding")}
+ return typedIROwnedArchivedEntryGlobalSlots(b.source,b.scratch,b.bindings,b)
+}
+
+// Separate source-only actual entry global census for retained startup
+// projection; the library emission credential remains absent.
+func typedIROwnedArchivedEntryGlobalObservation(p *IRProgram,dynamic *typedIROwnedV12EntryDynamicReport)(*typedIROwnedArchiveLibraryGlobalPlan,error){
+ if dynamic==nil||dynamic.Status!="actual_provisional_dynamic_entry_cfg_bound_not_executable"||dynamic.IR==nil||
+ dynamic.IR.Status!="complete_entry_cfg_observation_not_execution"||dynamic.planner==nil||dynamic.planner.program!=dynamic.IR.scratch||
+ dynamic.planner.familyBindings!=dynamic.IR.bindings{return nil,fmt.Errorf("missing actual complete provisional generated entry global census")}
+ return typedIROwnedArchivedEntryGlobalSlots(p,dynamic.IR.scratch,dynamic.IR.bindings,nil)
+}
+func typedIROwnedArchivedEntryGlobalSlots(p,scratch *IRProgram,bindings *typedIRInstanceBindings,b *typedIROwnedArchiveLibraryBinding)(*typedIROwnedArchiveLibraryGlobalPlan,error){
+ fail:=func(reason string)(*typedIROwnedArchiveLibraryGlobalPlan,error){return nil,fmt.Errorf("unproved actual source-only original generated global slots: %s",reason)}
+ if p==nil||scratch==nil||bindings==nil||bindings.Program!=scratch||bindings.Graph==nil||bindings.Graph.selectedSourceProgram!=p||
+ p.archiveSource==nil||p.archiveSource.graph==nil||p.archiveSource.graph.ownedSource==nil||
+ scratch.archiveDisposableTerminal==nil||scratch.archiveDisposableTerminal.scratch!=scratch||scratch.archiveDisposableTerminal.graph!=bindings.Graph||
+ bindings.Graph.archiveCutObservation==nil||!bindings.Graph.archiveCutObservation.entryOnly||bindings.Graph.archiveCutObservation.dynamicRoots==nil||
+ bindings.Graph.expanded!=len(bindings.Graph.instances){return fail("actual provisional source and terminal registry")}
+ if b!=nil&&(b.source!=p||b.scratch!=scratch||b.bindings!=bindings){return fail("same actual private compile-only binding")}
+ if err:=typedIROwnedV11RecheckSourceOnly(p.ownedV7,p);err!=nil{return nil,err}
  report:=p.archiveSource.graph.ownedSource.report
  if report==nil||report.SourceReferences==nil||!report.SourceReferences.Complete||report.StartupRoots==nil||!report.StartupRoots.Complete{return fail("complete actual checked original source global/startup inventory")}
- out:=&typedIROwnedArchiveLibraryGlobalPlan{binding:b,Rows:[]typedIROwnedArchiveLibraryGlobal{},Startup:report.StartupRoots,OpaquePackageCount:len(p.StockPaths)}
+ out:=&typedIROwnedArchiveLibraryGlobalPlan{binding:b,source:p,scratch:scratch,bindings:bindings,Rows:[]typedIROwnedArchiveLibraryGlobal{},Startup:report.StartupRoots,OpaquePackageCount:len(p.StockPaths)}
  sourceRows:=map[string]typedIRArchiveDiagnosticGlobalDeclaration{}
  for _,row:=range report.SourceReferences.Globals{if row.ID==""||sourceRows[row.ID].ID!=""{return fail("unique actual physical source global identity")};sourceRows[row.ID]=row}
  slots:=map[IRSymbolID]int{}
  for _,f:=range scratch.Functions{
   if f==nil||f.InitOwner||f.Closure!=0{return fail("actual private generated library frame census")}
-  if b.bindings.Graph.archiveCutObservation.seen[f.Instance]!=""{continue}
+  if bindings.Graph.archiveCutObservation.seen[f.Instance]!=""{continue}
   for _,place:=range f.Places[1:]{
    if place.Kind!=IRPlaceSymbol{if place.Symbol!=0{return fail("unexpected symbol-bearing non-symbol place")};continue}
    if place.Symbol==0||int(place.Symbol)>=len(scratch.Symbols){return fail("invalid actual symbol place")}
@@ -88,7 +107,9 @@ func typedIROwnedArchiveLibraryGlobals(b *typedIROwnedArchiveLibraryBinding)(*ty
    }}
    if startup==nil{return fail("actual checked source startup assignment missing")}
   }
-  out.Rows=append(out.Rows,typedIROwnedArchiveLibraryGlobal{Source:row,Symbol:id,Type:sym.Type,Startup:startup,Status:"actual_source_slot_uninitialized_compile_only_no_startup_authority",Places:count})
+  status:="actual_source_slot_uninitialized_compile_only_no_startup_authority"
+  if b==nil{status="actual_generated_source_global_slot_observation_no_startup_authority"}
+  out.Rows=append(out.Rows,typedIROwnedArchiveLibraryGlobal{Source:row,Symbol:id,Type:sym.Type,Startup:startup,Status:status,Places:count})
  }
  sort.Slice(out.Rows,func(i,j int)bool{return out.Rows[i].Source.ID<out.Rows[j].Source.ID})
  return out,nil
