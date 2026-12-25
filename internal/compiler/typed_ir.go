@@ -172,6 +172,7 @@ const (
 	IRSelectDeadlock // no ready operation and no default in sole-source-thread select
 	IRGo // actual direct checked generated function with sampled thread-safe arguments
 	IRGoClosure // actual literal with proved immutable sampled Send captures and actual args
+	IRSelectCommit // one broker-owned sampled choice and atomic communication
 )
 type IRReceiverMode uint8
 const (
@@ -184,7 +185,16 @@ const (
 	IRReceiverConstraintInterface // bound actual T value; checked embedded interface dispatch at invocation
 )
 
+type IRSelectionCase struct {
+	Channel IRValueID
+	ChannelType IRTypeID
+	Send IRValueID // zero for a receive case
+}
+
 type IRInstr struct {
+	SelectCases []IRSelectionCase // source-order actual communication operands
+	SelectDefault bool // only IRSelectCommit
+
 	Op IROp
 	Results []IRValueID
 	Inputs []IRValueID

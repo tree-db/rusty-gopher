@@ -889,6 +889,8 @@ func (e irRustEmitter) memoryInstruction(i IRInstr) (string, bool, error) {
 	switch i.Op {
 	case IRChanSend, IRChanRecv:
 		return e.memoryChannelTransfer(i)
+	case IRSelectCommit:
+		return e.memorySelectCommit(i)
 	case IRSelectReady, IRSelectChoose, IRSelectDeadlock:
 		return e.memorySelect(i)
 	case IRGo, IRGoClosure:
