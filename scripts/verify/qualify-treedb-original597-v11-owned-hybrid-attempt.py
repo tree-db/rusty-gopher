@@ -133,10 +133,8 @@ def retained(nd,a,proof):
         "different retained full native reference")
     return out
 
-def provisional_original_startup_disposition(nd,proof,actual_material,material_raw,snapshot_raw):
-    """Author only explicit unresolved/source-qualified candidate rows from exact retained actual material.
-    This is not final effect omission or runnable authority; the current final route rechecks all rows.
-    """
+def rejoin_provisional_original_startup_disposition(nd,actual_material,material_raw,snapshot_raw,retained_raw,retained_outer_raw):
+    """Validate exact already-authored explicit provisional rows against retained actual material. Do not reauthor or alter bytes."""
     req(actual_material["schema"]=="go2rust-archived-owned-material-startup-observation/v1"
         and actual_material["status"]=="checked_actual_material_combined_source_ir_candidate_no_execution_or_omission_authority"
         and not actual_material.get("refusals",[])
@@ -172,8 +170,8 @@ def provisional_original_startup_disposition(nd,proof,actual_material,material_r
         "policy":"bounded-readonly-observer-explicit-original-startup-ownership/v1",
         "combined_input_sha256":sha(material_raw),"stock_source_snapshot_sha256":sha(snapshot_raw),
         "original_root_dispositions":roots,"opaque_owner_dispositions":owners}
-    raw=(json.dumps(spec,indent=2,ensure_ascii=False)+"\n").encode("utf-8")
-    nd.emit(proof/"candidate-runnable-assets/startup-disposition.json",raw)
+    req(nd.object_json(retained_raw)==spec,"different existing exact authored provisional startup disposition rows")
+    raw=retained_raw
     outer={"schema":"go2rust-archived-owned-readonly-observer/v1",
         "source_policy":"bounded-readonly-observer-explicit-original-startup-ownership/v1",
         "material_manifest_file":"material-startup-adapters.json","material_manifest_sha256":sha(material_raw),
@@ -182,9 +180,8 @@ def provisional_original_startup_disposition(nd,proof,actual_material,material_r
             {"rust_file":"startup-bmi-pair.rs","rust_sha256":STARTUP_HAND_SHA,"module":"startup_bmi_pair"},
             {"rust_file":"startup-lz4-capabilities.rs","rust_sha256":STARTUP_LZ4_SHA,"module":"startup_lz4_capabilities"},
         ]}
-    outer_raw=(json.dumps(outer,indent=2,ensure_ascii=False)+"\n").encode("utf-8")
-    nd.emit(proof/"candidate-runnable-assets/runnable-adapters.json",outer_raw)
-    return raw,outer_raw
+    req(nd.object_json(retained_outer_raw)==outer,"different existing exact authored runnable wrapper")
+    return retained_raw,retained_outer_raw
 
 def main():
     global PHASE,PROOF,LAUNCHED
@@ -443,10 +440,10 @@ def main():
         "compiler-build.stderr":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
         "compiler-build.stdout":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
     }
-    prior_combined_zip=nd.raw(a.prior_attempt,95179870,"d2aae84562065c6dc4e31b29c44954a1b8ed00449ddf942395e8240ddff791c6")
+    prior_combined_zip=nd.raw(a.prior_attempt,69544869,"35f0e96f9f492f019a77428cd064004794bebe738c5a254e74d0820a8dbd15ae")
     with zipfile.ZipFile(io.BytesIO(prior_combined_zip)) as z:
         rows=z.infolist();all_members={x.filename:x for x in rows}
-        req(len(rows)==len(all_members)==325,"different exact previous actual combined source/IR archive")
+        req(len(rows)==len(all_members)==332,"different exact previous actual combined source/IR archive")
         roster={}
         for name,zi in all_members.items():
             req(name and not name.startswith("/") and ".." not in Path(name).parts and not zi.is_dir()
@@ -455,8 +452,8 @@ def main():
             data=z.read(zi);req(len(data)==zi.file_size,"different complete prior raw member size")
             roster[name]={"bytes":len(data),"sha256":sha(data)}
         roster_digest=sha("".join(f"{name} {row['bytes']} {row['sha256']}\n" for name,row in sorted(roster.items())).encode("utf-8"))
-        req(roster_digest=="242b872cec9ab1ab130bc5011b6f10eca7a8f69ce43e845e397763b6dc15a8bd",
-            "different independent exact complete latest material 325-member raw roster")
+        req(roster_digest=="247008c23bcd06d3207b2ec235cfaa338e01d6ad8d0ab375085a92c5dda718f1",
+            "different independent exact prior provisional compiler-stop 332-member raw roster")
         nd.emit_json(proof/"RETAINED-PREVIOUS-COMBINED-RAW-MEMBER-PINS.json",roster)
         lookup=all_members
         prefix="retained-actual-private-library/"
@@ -657,7 +654,7 @@ def main():
             ("candidate-material-assets/material-startup-adapters.json",(654,"7e2961094c3843be69a97a6d3d498ae587025cfa8df029046eba6f962296c24a")),
             ("candidate-material-assets/opaque-stock-source-snapshot.json",(1287008,"4c54a81fcee0541bd7c3370e18612f46bad9f4fc711890f193bb06208d9a000b")),
         ):
-            nd.emit(latest_material_dir/name,retained_member(lookup[name],pin))
+            nd.emit(latest_material_dir/name,retained_member(lookup["retained-complete-actual-material/"+name],pin))
         latest_result=nd.object_json(nd.raw(latest_material_dir/"RESULT.json"))
         latest_status=nd.object_json(nd.raw(latest_material_dir/"translation.status.json"))
         latest_stdout=nd.raw(latest_material_dir/"translation.stdout")
@@ -687,6 +684,44 @@ def main():
             and actual_latest_material["actual_combined_dynamic_ir"]["ir"]["blocks"]==118
             and actual_latest_material["actual_combined_dynamic_ir"]["ir"]["operations"]==3290,
             "different exact retained actual complete material same graph/source/IR proof")
+        previous_provisional_stop=proof/"retained-provisional-compiler-stop"
+        for name,pin in (
+            ("STOP.json",(163,"3d82cd9ae932326d68f0d82528c46897dd41e9733fd3e187c5c6742d2fd461c6")),
+            ("EXACT-PROVISIONAL-RUNNABLE-INPUT.json",(1430,"c7232179f560abe6b4a1f054b1adfef3666c796091e3cff6664f951af418c70d")),
+            ("candidate-runnable-assets/startup-disposition.json",(260234,"131a73d3addca4588d89da5d4714131119bd7608d5a654b561f18005418fd34f")),
+            ("candidate-runnable-assets/runnable-adapters.json",(873,"e7baaab33d1206eb673ad5519d8f2431d595c5fdf4c88d9e4f431b256b20e90f")),
+            ("compiler-build.request.json",(1655,"aa252e3be24ecff45f2a2b5c3a7b696e510845392256c9cf09c857072391fec1")),
+            ("compiler-build.status.json",(190,"83e76d7eed8b2bf7e6a5b26efad15922248a6c14fa617602e57edbf3d97913df")),
+            ("compiler-build.stderr",(155,"42b499470468525f40dffaed331a4b2372c3886d74631a84072d6617cd3a255b")),
+            ("compiler-build.stdout",(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")),
+            ("RETAINED-PREVIOUS-COMBINED-RAW-MEMBER-PINS.json",(55860,"98662fd950fc22d43827ff9237eca46823931bce53a5cde48cbf028420ba9650")),
+        ):
+            nd.emit(previous_provisional_stop/name,retained_member(lookup[name],pin))
+        previous_stop=nd.object_json(nd.raw(previous_provisional_stop/"STOP.json"))
+        previous_status=nd.object_json(nd.raw(previous_provisional_stop/"compiler-build.status.json"))
+        previous_err=nd.raw(previous_provisional_stop/"compiler-build.stderr")
+        previous_out=nd.raw(previous_provisional_stop/"compiler-build.stdout")
+        req(previous_stop=={"phase":"build_current_explicit_archive_owned_runnable_compiler",
+            "reason":"failed actual native stage: compiler-build","translation_launched":False}
+            and previous_status["exit"]==1 and previous_status["stderr_sha256"]==sha(previous_err)
+            and previous_status["stdout_sha256"]==sha(previous_out) and not previous_out
+            and previous_err==b"# example.invalid/go2rust/internal/compiler\ninternal/compiler/typed_ir_archived_owned_runnable_render.go:146:23: undefined: typedIROwnedArchivedActionStep\n"
+            and not any(name in lookup for name in ("RESULT.json","translation.request.json","translation.status.json","translation.stdout","translation.stderr"))
+            and not any(name.startswith("generated-runnable/") for name in lookup),
+            "different exact measured prior compiler-only STOP or previous translation unexpectedly executed")
+        retained_provisional_raw=nd.raw(previous_provisional_stop/"candidate-runnable-assets/startup-disposition.json")
+        retained_runnable_raw=nd.raw(previous_provisional_stop/"candidate-runnable-assets/runnable-adapters.json")
+        retained_input_receipt_raw=nd.raw(previous_provisional_stop/"EXACT-PROVISIONAL-RUNNABLE-INPUT.json")
+        retained_input_receipt=nd.object_json(retained_input_receipt_raw)
+        req(retained_input_receipt["input"]["bytes"]==len(retained_runnable_raw)
+            and retained_input_receipt["input"]["sha256"]==sha(retained_runnable_raw)
+            and retained_input_receipt["disposition"]["bytes"]==len(retained_provisional_raw)
+            and retained_input_receipt["disposition"]["sha256"]==sha(retained_provisional_raw)
+            and retained_input_receipt["actual_original_material"]==nd.record(latest_material_dir/"ACTUAL-COMBINED-CANDIDATE-DETAIL-RAW.json")
+            and retained_input_receipt["native_reexecution"] is False and retained_input_receipt["manifest_author_reexecution"] is False
+            and retained_input_receipt["prior_graph_reexecution"] is False and retained_input_receipt["prior_library_reexecution"] is False
+            and retained_input_receipt["provisional_ownership_only"] is True,
+            "different exact previously authored provisional startup ownership input and actual material custody")
         for name,pin in emission_refusal_pins.items():
             item=lookup["retained-library-emission-refusal/"+name]
             req(not item.is_dir() and not item.flag_bits&1 and stat.S_IFMT(item.external_attr>>16) in (0,stat.S_IFREG) and item.file_size==pin[0],
@@ -1200,8 +1235,10 @@ def main():
         "retained_actual_previous_material":nd.record(previous_actual_material/"ACTUAL-COMBINED-CANDIDATE-DETAIL-RAW.json"),
         "original_source_rejoined":True,"native_reexecution":False,"manifest_author_reexecution":False,
         "prior_library_reexecution":False,"prior_graph_reexecution":False})
-    PHASE="author_explicit_provisional_original_startup_ownership_no_runtime_authority"
-    provisional_raw,runnable_raw=provisional_original_startup_disposition(nd,proof,actual_latest_material,material_raw,snapshot)
+    PHASE="restore_exact_previously_authored_provisional_original_startup_ownership_no_reauthor"
+    provisional_raw,runnable_raw=rejoin_provisional_original_startup_disposition(nd,actual_latest_material,material_raw,snapshot,retained_provisional_raw,retained_runnable_raw)
+    nd.emit(proof/"candidate-runnable-assets/startup-disposition.json",provisional_raw)
+    nd.emit(proof/"candidate-runnable-assets/runnable-adapters.json",runnable_raw)
     old_stage_mode=stat.S_IMODE(stage.lstat().st_mode);stage.chmod(old_stage_mode|stat.S_IWUSR)
     try:
         for name,data in (("startup-disposition.json",provisional_raw),("runnable-adapters.json",runnable_raw)):
@@ -1212,11 +1249,13 @@ def main():
     finally:stage.chmod(old_stage_mode)
     runnable_manifest=stage/"runnable-adapters.json"
     check_source()
-    nd.emit_json(proof/"EXACT-PROVISIONAL-RUNNABLE-INPUT.json",{"input":nd.record(runnable_manifest),
+    req(retained_input_receipt=={"input":nd.record(runnable_manifest),
         "disposition":nd.record(stage/"startup-disposition.json"),"opaque_stock_source_snapshot":nd.record(stage/"opaque-stock-source-snapshot.json"),
         "actual_original_material":nd.record(latest_material_dir/"ACTUAL-COMBINED-CANDIDATE-DETAIL-RAW.json"),
         "original_source_rejoined":True,"native_reexecution":False,"manifest_author_reexecution":False,
-        "prior_library_reexecution":False,"prior_graph_reexecution":False,"provisional_ownership_only":True})
+        "prior_library_reexecution":False,"prior_graph_reexecution":False,"provisional_ownership_only":True},
+        "different exact prior authored provisional physical input receipt")
+    nd.emit(proof/"EXACT-PROVISIONAL-RUNNABLE-INPUT.json",retained_input_receipt_raw)
     PHASE="build_current_explicit_archive_owned_runnable_compiler"
     for name in ("compiler-cache","compiler-gopath","compiler-modcache"):(work/name).mkdir()
     build_env=dict(env,GOCACHE=str(work/"compiler-cache"),GOPATH=str(work/"compiler-gopath"),GOMODCACHE=str(work/"compiler-modcache"))
@@ -1275,6 +1314,7 @@ def main():
         "actual_original_v11_manifest":nd.record(manifest),"actual_material_input":nd.record(material_manifest),
         "actual_provisional_runnable_input":nd.record(runnable_manifest),"actual_provisional_startup_disposition":nd.record(stage/"startup-disposition.json"),
         "actual_prior_material":nd.record(latest_material_dir/"ACTUAL-COMBINED-CANDIDATE-DETAIL-RAW.json"),
+        "retained_prior_provisional_compiler_stop":nd.record(previous_provisional_stop/"STOP.json"),"provisional_ownership_manifest_reauthored":False,
         "actual_author_report":nd.record(report),"actual_requested_operations":len(specs),"compiler":compiler_pin,
         "actual_current_refusal":nd.record(proof/"ACTUAL-RUNNABLE-OWNERSHIP-REFUSAL.json"),
         "actual_refusal_stage":refusal["stage"],"actual_bounded_ownership_candidate_count":None if ownership_candidates is None else len(ownership_candidates),

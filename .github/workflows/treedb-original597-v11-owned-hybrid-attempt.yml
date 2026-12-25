@@ -39,9 +39,9 @@ jobs:
           test "$EVENT_BASE" = "$EXPECTED_BASE"
           expected="$(printf '%s\n' '.github/workflows/treedb-original597-v11-owned-hybrid-attempt.yml' 'internal/compiler/typed_ir_archived_combined_candidate_input_route.go' 'internal/compiler/typed_ir_archived_combined_candidate_input_test.go' 'internal/compiler/typed_ir_archived_combined_candidate_observation.go' 'internal/compiler/typed_ir_archived_combined_startup_root_effect_candidates.go' 'internal/compiler/typed_ir_archived_combined_synthetic_init_resource_fence.go' 'internal/compiler/typed_ir_archived_opaque_retained_stock_snapshot_census.go' 'internal/compiler/typed_ir_archived_opaque_stock_local_value_effects.go' 'internal/compiler/typed_ir_archived_opaque_stock_local_value_effects_test.go' 'internal/compiler/typed_ir_archived_owned_combined_schedule.go' 'internal/compiler/typed_ir_archived_owned_library_emitter.go' 'internal/compiler/typed_ir_archived_owned_library_hand_wrapper.go' 'internal/compiler/typed_ir_archived_owned_private_initializer_effects.go' 'internal/compiler/typed_ir_archived_owned_runnable_binding.go' 'internal/compiler/typed_ir_archived_owned_runnable_bound_method_callee.go' 'internal/compiler/typed_ir_archived_owned_runnable_input.go' 'internal/compiler/typed_ir_archived_owned_runnable_input_test.go' 'internal/compiler/typed_ir_archived_owned_runnable_nil_copy_matcher.go' 'internal/compiler/typed_ir_archived_owned_runnable_ownership.go' 'internal/compiler/typed_ir_archived_owned_runnable_render.go' 'internal/compiler/typed_ir_archived_owned_runnable_route.go' 'internal/compiler/typed_ir_archived_runnable_local_ownership_constructors.go' 'internal/compiler/typed_ir_archived_runnable_startup_disposition_binder.go' 'internal/compiler/typed_ir_combined_canonical_signature_receiver_metadata_test.go' 'internal/compiler/typed_ir_loader.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_handle_ir_observation.go' 'internal/compiler/typed_ir_rust.go' 'internal/compiler/typed_ir_rust_memory.go' 'scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/combined-adapters.json' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/material-startup-adapters.json' | LC_ALL=C sort)"
           test "$(git diff --name-only "$EXPECTED_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
-          test "$(git rev-parse HEAD:internal/compiler)" = '28638dd95481843d54e45d3be9b4f0e6387b4fdb'
+          test "$(git rev-parse HEAD:internal/compiler)" = '82c31ad37e21a21586a2880fe18b2751014f04be'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = '722ffac1de29ebbb1f0931dfdb51b6725d955934'
-          printf '%s  %s\n' '7d94025db1dec0d2fedaa759d08d09e2862863c7d9fce6a2de64be062dd70e8b' scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py \
+          printf '%s  %s\n' 'ce7bde85bea525663e8ee5922a331f23cf1a961bc18a8007a9c25769cb10a5a5' scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py \
             'e9d5907c9697b7bb61418bfd2712f9993eb3b6d193ed3de52e83fc415f7fd14c' testdata/typed_ir/treedb_readonly_original_owned_hybrid/combined-adapters.json \
             'f8c90c3d76c2c91a54883c245f549c1285aba2baf1dc3c1a1c22fa7562aefc23' testdata/typed_ir/treedb_readonly_original_owned_hybrid/library-adapters.json \
             '9623497bc846da1b210925a985c812d76ff01dacf92a2b5750889652d5410e2d' testdata/typed_ir/treedb_readonly_original_owned_hybrid/Cargo.library.toml \
@@ -70,7 +70,7 @@ jobs:
             '7c8e6e237c1c44e1856c514469b4af47af15ceb5355201f96f9803d8d0df9091' internal/compiler/typed_ir_archived_owned_runnable_input_test.go \
             '867d1b08f3b3a45a126750cd82ec2c853e9a787c99ab882423176c7059f2e541' internal/compiler/typed_ir_archived_owned_runnable_nil_copy_matcher.go \
             '5576a506c4ca0ef10f2323de31a77cd4523578abfe508e1acb8798aa2f39e788' internal/compiler/typed_ir_archived_owned_runnable_ownership.go \
-            '0e550494ada26c3452d96aa6f145f8c56770fa4f75d2cf3334821402fe79ee29' internal/compiler/typed_ir_archived_owned_runnable_render.go \
+            '10ee5b422572b48ec585b7c85cd858e8b11482820f399e240c7237b8691ee1d9' internal/compiler/typed_ir_archived_owned_runnable_render.go \
             'b335dd1bf2cc01bff2c89b90bcbc91fe8bc283df271af09ba2f55f71033f0454' internal/compiler/typed_ir_archived_owned_runnable_route.go \
             '576c15902dc17e525ea072558a3f7768686696c3688445a8cd3356d33fd3a99c' internal/compiler/typed_ir_archived_runnable_local_ownership_constructors.go \
             '216da033d9c4fee63b21fa1a809f0634386ffbd8959b4cf966ed9f6c8f31927d' internal/compiler/typed_ir_archived_runnable_startup_disposition_binder.go \
@@ -104,7 +104,7 @@ jobs:
           fetch_exact 17787352416 329166554 'bfc92bcf04f90637639aca717d5bbc1121219644cffecc9dd60e767fb283ffdb' "$tmp/retained-treedb-original-writer-source-stop.zip"
           fetch_exact 17777774358 89017249 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$tmp/retained-treedb-page-native-input.zip"
           fetch_exact 17852943000 1487847 '3e9731bae0fa9198a678926a211fb06f22dc2640e602aba150f5bde379ad961c' "$tmp/retained-treedb-bounded-reader.zip"
-          fetch_exact 17872444071 95179870 'd2aae84562065c6dc4e31b29c44954a1b8ed00449ddf942395e8240ddff791c6' "$tmp/retained-actual-combined-source-ir.zip"
+          fetch_exact 17873411725 69544869 '35f0e96f9f492f019a77428cd064004794bebe738c5a254e74d0820a8dbd15ae' "$tmp/retained-actual-combined-source-ir.zip"
       - name: Actual final route explicit provisional original startup ownership candidate (no output/runtime)
         shell: bash
         run: |
