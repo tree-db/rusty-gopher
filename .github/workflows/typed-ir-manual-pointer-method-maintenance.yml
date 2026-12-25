@@ -1,0 +1,93 @@
+name: Typed-IR live pointer method manual maintenance
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-manual-pointer-method-maintenance.yml'
+      - '.github/actions/toolchain/**'
+      - 'internal/compiler/**'
+      - 'cli.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'scripts/verify/qualify-typed-ir-manual-pointer-method-regeneration.py'
+      - 'scripts/verify/qualify-typed-ir-manual-value-method-regeneration.py'
+      - 'scripts/verify/qualify-typed-ir-manual-regeneration.py'
+      - 'scripts/verify/capture-treedb-page-native-baseline.py'
+      - 'scripts/verify/verify-typed-ir.py'
+      - 'scripts/verify/verify-typed-ir-manual.py'
+      - 'testdata/typed_ir/manual_pointer_receiver_regeneration_fixture/**'
+      - 'docs/typed-ir-manual-maintenance.md'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-manual-pointer-method-maintenance-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  maintenance:
+    name: Optional / explicit live pointer method manual report and safe regeneration
+    if: ${{ github.head_ref == 'generic/manual-maintenance-pointer-method' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Authenticate exact ordinary verifier sources and build actual CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' 'a9bb36177f5c16f83bcaf7571d908a743fba82dfad4401790b84026bb3662782' scripts/verify/qualify-typed-ir-manual-pointer-method-regeneration.py \
+            '31865a507fc9ed62e17546ae26bfd8c8c0b8c5ff159012512e0aa15e7b411a3a' scripts/verify/qualify-typed-ir-manual-value-method-regeneration.py \
+            '031d2d00ec85ef2985f650817c399d3b9a2a642e974e235282faee1cdcd9bd70' internal/compiler/runtime/go_manual_receiver.rs \
+            'c7b2cac4c90036f6fa4ea9e747549f2cec683d10e52f57ed27acffa7715dca21' scripts/verify/qualify-typed-ir-manual-regeneration.py \
+            '9055b1fe33318a1a13c77983fb6ba42a3d21cd2f327b66350f5c8b19f436b42b' scripts/verify/capture-treedb-page-native-baseline.py \
+            'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
+            '5c29dd5e44b2e467990aee54d5a1661ac40d77f0a5d22eea0647a57a1fd071bf' scripts/verify/verify-typed-ir-manual.py | sha256sum --strict --check
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$RUNNER_TEMP/manual-pointer-method-compiler" .
+      - name: Qualify actual sampled live pointer receiver, alias visibility and valid nil result, fresh regeneration and same-file generated sibling edit
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          proof="$tmp/typed-ir-manual-pointer-method-proof"
+          python3 -IB scripts/verify/qualify-typed-ir-manual-pointer-method-regeneration.py \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" \
+            --compiler "$tmp/manual-pointer-method-compiler" \
+            --out "$proof"
+          test -f "$proof/RESULT.json"
+      - name: Retain actual source, individual ownership, native and Rust proof
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-manual-pointer-method-regeneration-proof
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/manual-pointer-method-compiler
+            ${{ runner.temp }}/typed-ir-manual-pointer-method-proof/*.json
+            ${{ runner.temp }}/typed-ir-manual-pointer-method-proof/*.stdout
+            ${{ runner.temp }}/typed-ir-manual-pointer-method-proof/*.stderr
+            ${{ runner.temp }}/typed-ir-manual-pointer-method-proof/*.d
+            ${{ runner.temp }}/typed-ir-manual-pointer-method-proof/native-baseline
+            ${{ runner.temp }}/typed-ir-manual-pointer-method-proof/native-updated
+            ${{ runner.temp }}/typed-ir-manual-pointer-method-proof/generated-*/**
+            ${{ runner.temp }}/typed-ir-manual-pointer-method-proof/final-detached-inputs/consumer/**
+            ${{ runner.temp }}/typed-ir-manual-pointer-method-proof/target-*/debug/go2rust-output
+            ${{ runner.temp }}/typed-ir-manual-pointer-method-proof/target-*/release/go2rust-output

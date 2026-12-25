@@ -81,7 +81,7 @@ func typedIRMaintenanceDecode(raw []byte) (*typedIRManualMaintenanceReport,error
 	var r typedIRManualMaintenanceReport
 	d:=json.NewDecoder(bytes.NewReader(raw));d.DisallowUnknownFields()
 	if err:=d.Decode(&r);err!=nil{return nil,err}
-	if (r.Schema!="go2rust-manual-maintenance/v1"&&r.Schema!="go2rust-manual-maintenance/v2"&&r.Schema!="go2rust-manual-maintenance/v3")||r.EntryPackage==""||!typedIRManualCanonicalDigest(r.SourceSHA256)||
+	if (r.Schema!="go2rust-manual-maintenance/v1"&&r.Schema!="go2rust-manual-maintenance/v2"&&r.Schema!="go2rust-manual-maintenance/v3"&&r.Schema!="go2rust-manual-maintenance/v4")||r.EntryPackage==""||!typedIRManualCanonicalDigest(r.SourceSHA256)||
 		!typedIRManualCanonicalDigest(r.CompilerSHA256)||r.CandidateID!=""||r.CandidateStatus!=""||
 		r.CandidateOriginalRust!=""||r.CandidateOriginalRustSHA256!=""||
 		r.ManualManifestSHA256!=""&&!typedIRManualCanonicalDigest(r.ManualManifestSHA256)||
@@ -96,7 +96,7 @@ func typedIRMaintenanceDecode(raw []byte) (*typedIRManualMaintenanceReport,error
 		_,hasType:=rawRows.Declarations[j]["receiver_type"];_,hasMode:=rawRows.Declarations[j]["receiver_mode"]
 		id:="go.func/v1:"+a.Package+"#"+a.Function
 		if hasType||hasMode{
-			if r.Schema!="go2rust-manual-maintenance/v3"||!hasType||!hasMode||!token.IsIdentifier(a.ReceiverType)||a.ReceiverType=="_"||a.ReceiverMode!=typedIRManualValueReceiverMode{return nil,fmt.Errorf("different previous explicit method receiver")}
+			if (r.Schema!="go2rust-manual-maintenance/v3"&&r.Schema!="go2rust-manual-maintenance/v4")||!hasType||!hasMode||!token.IsIdentifier(a.ReceiverType)||a.ReceiverType=="_"||(a.ReceiverMode!=typedIRManualValueReceiverMode&&(r.Schema!="go2rust-manual-maintenance/v4"||a.ReceiverMode!=typedIRManualPointerReceiverMode)){return nil,fmt.Errorf("different previous explicit method receiver")}
 			id="go.method/v1:"+a.Package+"#"+a.ReceiverType+"."+a.Function
 		}else if a.ReceiverType!=""||a.ReceiverMode!=""{return nil,fmt.Errorf("different previous explicit method receiver")}
 		if a.ID!=id||a.Package==""||a.Function==""||
@@ -206,7 +206,7 @@ func typedIRMaintenanceSourceSHA(p *IRProgram, modules *typedIRMaintenanceModule
 }
 
 func typedIRMaintenanceOrigin(p *IRProgram,row typedIRManualContractRow)(*types.Func,error){
-	if row.ReceiverType!=""&&row.ReceiverMode==typedIRManualValueReceiverMode{return typedIRManualValueMethodOrigin(p,row.Package,row.ReceiverType,row.Function)}
+	if row.ReceiverType!=""{return typedIRManualMethodOrigin(p,row.Package,row.ReceiverType,row.Function,row.ReceiverMode)}
 	var found *types.Func
 	for _,f:=range p.Files[1:]{
 		q:=p.SourcePackage(f.Package)
@@ -277,7 +277,8 @@ func prepareTypedIRManualMaintenance(p *IRProgram,opts typedIRMaintenanceOptions
 			if previous.Ownership!="manual"{continue}
 			o,err:=typedIRMaintenanceOrigin(p,previous.typedIRManualContractRow)
 			if err!=nil{return nil,fmt.Errorf("stale manual contract %s: declaration missing or changed",previous.ID)}
-			now,err:=typedIRManualMaintenanceContractForOrigin(p,o,previous.Modes)
+			var now typedIRManualContractRow
+			if previous.ReceiverMode==typedIRManualPointerReceiverMode{now,err=typedIRManualPointerMethodMaintenanceContractForOrigin(p,o,previous.Modes)}else{now,err=typedIRManualMaintenanceContractForOrigin(p,o,previous.Modes)}
 			if err!=nil{return nil,fmt.Errorf("stale manual contract %s: signature changed (%s)",previous.ID,err)}
 			if err=typedIRMaintenanceStale(previous.typedIRManualContractRow,now);err!=nil{return nil,err}
 		}
@@ -295,10 +296,11 @@ func prepareTypedIRManualMaintenance(p *IRProgram,opts typedIRMaintenanceOptions
 func(t *typedIRManualMaintenanceTxn) attach()error{
 	if t==nil{return nil}
 	p:=t.p
-	methodProfile:=false
+	methodProfile:=""
 	if p.manualPlan!=nil{
 		m,err:=typedIRManualDecode(p.manualPlan.manifest);if err!=nil{return err}
-		methodProfile=m.Schema=="go2rust-manual-adapters/v4"
+		if m.Schema=="go2rust-manual-adapters/v4"{methodProfile="go2rust-manual-maintenance/v3"}
+		if m.Schema=="go2rust-manual-adapters/v5"{methodProfile="go2rust-manual-maintenance/v4"}
 		if t.opts.Candidate!=""&&(m.Schema!="go2rust-manual-adapters/v1"||len(m.Initializers)!=0||len(m.Omissions)!=0){
 			return fmt.Errorf("candidate selection currently supports ordinary manual v1 function bodies only")
 		}
@@ -320,8 +322,11 @@ func(t *typedIRManualMaintenanceTxn) attach()error{
 			}
 		}
 	}
-	if t.prior!=nil&&(t.prior.Schema=="go2rust-manual-maintenance/v3")!=methodProfile{return fmt.Errorf("method maintenance selection requires a separate reviewed new baseline")}
-	if methodProfile&&t.opts.Candidate!=""{return fmt.Errorf("method maintenance is report/regeneration only")}
+	if t.prior!=nil{
+		priorMethod:=t.prior.Schema=="go2rust-manual-maintenance/v3"||t.prior.Schema=="go2rust-manual-maintenance/v4"
+		if priorMethod||methodProfile!=""{if t.prior.Schema!=methodProfile{return fmt.Errorf("method maintenance selection requires a separate reviewed new baseline")}}
+	}
+	if methodProfile!=""&&t.opts.Candidate!=""{return fmt.Errorf("method maintenance is report/regeneration only")}
 	if t.opts.Candidate==""{return nil}
 	if t.original==nil||t.prior==nil||t.prior.SourceSHA256!=t.sourceSHA||t.prior.ManualManifestSHA256!=t.manualSHA||t.prior.ManualBodies!=len(t.original.decls){
 		return fmt.Errorf("candidate requires the same original source and active manual manifest as its previous generation")
@@ -432,8 +437,15 @@ func(t *typedIRManualMaintenanceTxn) finish(b *typedIRInstanceBindings)(*typedIR
 		if len(p.manualPlan.initializers)!=0{wantSchema="go2rust-manual-adapters/receipt-v2"}
 		manifest,err:=typedIRManualDecode(p.manualPlan.manifest);if err!=nil{return nil,nil,err}
 		if manifest.Schema=="go2rust-manual-adapters/v4"{wantSchema="go2rust-manual-adapters/receipt-v3";r.Schema="go2rust-manual-maintenance/v3"}
+		if manifest.Schema=="go2rust-manual-adapters/v5"{wantSchema="go2rust-manual-adapters/receipt-v4";r.Schema="go2rust-manual-maintenance/v4"}
 		if receipt.Schema!=wantSchema||receipt.ManifestSHA256!=t.manualSHA||
 			len(receipt.Adapters)!=len(p.manualPlan.decls){return nil,nil,fmt.Errorf("different actual manual emission receipt")}
+		borrow:=false
+		for _,d:=range p.manualPlan.decls{borrow=borrow||d.spec.ReceiverMode==typedIRManualPointerReceiverMode}
+		if borrow{
+			if receipt.ReceiverRuntimePath!="src/go_manual_receiver.rs"||receipt.ReceiverRuntimeSHA256!=typedIRManualDigest(typedIRManualReceiverRuntime)||
+				typedIRManualDigest(files[receipt.ReceiverRuntimePath])!=receipt.ReceiverRuntimeSHA256{return nil,nil,fmt.Errorf("different actual scoped receiver runtime receipt")}
+		}else if receipt.ReceiverRuntimePath!=""||receipt.ReceiverRuntimeSHA256!=""{return nil,nil,fmt.Errorf("unexpected scoped receiver runtime receipt")}
 		for _,d:=range p.manualPlan.decls{
 			contract,err:=typedIRManualMaintenanceContract(d);if err!=nil{return nil,nil,err}
 			var actual *typedIRManualArtifact
@@ -447,7 +459,7 @@ func(t *typedIRManualMaintenanceTxn) finish(b *typedIRInstanceBindings)(*typedIR
 				return nil,nil,fmt.Errorf("different actual manual source ownership")
 			}
 			bound:=p.manualBodies[actual.Symbol]
-			if bound==nil||bound.decl!=d||bound.function==nil||bound.function.Instance!=actual.Instance||bound.bindings!=b{
+			if bound==nil||bound.decl!=d||bound.function==nil||bound.function.Instance!=actual.Instance||bound.bindings!=b||actual.NeedsReceiverBorrow!=(d.spec.ReceiverMode==typedIRManualPointerReceiverMode){
 				return nil,nil,fmt.Errorf("different actual manual source binding")
 			}
 			cp,err:=typedIRMaintenanceCounterpart(p,bound.function,contract.GoFile);if err!=nil{return nil,nil,err}
@@ -471,16 +483,25 @@ func(t *typedIRManualMaintenanceTxn) finish(b *typedIRInstanceBindings)(*typedIR
 		o,_:=p.Symbols[f.Symbol].Object.(*types.Func)
 		if o==nil||o.Origin()!=o{continue}
 		sig,_:=o.Type().(*types.Signature)
-		if sig==nil||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0||sig.Recv()!=nil&&r.Schema!="go2rust-manual-maintenance/v3"{continue}
+		if sig==nil||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0||sig.Recv()!=nil&&r.Schema!="go2rust-manual-maintenance/v3"&&r.Schema!="go2rust-manual-maintenance/v4"{continue}
 		modes:=make([]typedIRManualArgMode,sig.Params().Len())
 		for j:=range modes{if typedIRManualVisibleBytes(sig.Params().At(j).Type()){modes[j]=typedIRManualVisibleBytesArg}else{modes[j]=typedIRManualValueArg}}
+		pointerMethod:=false
 		if sig.Recv()==nil{
 			if err:=typedIRManualSignature(sig,modes);err!=nil{continue}
+		}else if pointer,ok:=types.Unalias(sig.Recv().Type()).(*types.Pointer);ok{
+			if r.Schema!="go2rust-manual-maintenance/v4"{continue}
+			receiver,_:=types.Unalias(pointer.Elem()).(*types.Named)
+			if err:=typedIRManualPointerMethodSignature(sig,receiver,modes);err!=nil{continue}
+			pointerMethod=true
 		}else{
 			receiver,_:=types.Unalias(sig.Recv().Type()).(*types.Named)
 			if err:=typedIRManualValueMethodSignature(sig,receiver,modes);err!=nil{continue}
 		}
-		contract,err:=typedIRManualMaintenanceContractForOrigin(p,o,modes);if err!=nil{continue} // generated but not a reported local ABI contract
+		var contract typedIRManualContractRow
+		var err error
+		if pointerMethod{contract,err=typedIRManualPointerMethodMaintenanceContractForOrigin(p,o,modes)}else{contract,err=typedIRManualMaintenanceContractForOrigin(p,o,modes)}
+		if err!=nil{continue} // generated but not a reported local ABI contract
 		if _,exists:=rows[contract.ID];exists{return nil,nil,fmt.Errorf("duplicate maintained body identity")}
 		if _,err=typedIRMaintenanceGenerated(p,b,o);err!=nil{return nil,nil,err}
 		cp,err:=typedIRMaintenanceCounterpart(p,f,contract.GoFile);if err!=nil{return nil,nil,err}
@@ -499,13 +520,13 @@ func(t *typedIRManualMaintenanceTxn) finish(b *typedIRInstanceBindings)(*typedIR
 		r.CandidateOriginalRustSHA256=t.candidate.spec.RustSHA256
 	}
 	if t.prior!=nil{
-		if r.Schema=="go2rust-manual-maintenance/v3"&&r.ManualBodies!=t.prior.ManualBodies{return nil,nil,fmt.Errorf("method maintenance ownership changed; explicit reviewed new baseline required")}
+		if (r.Schema=="go2rust-manual-maintenance/v3"||r.Schema=="go2rust-manual-maintenance/v4")&&r.ManualBodies!=t.prior.ManualBodies{return nil,nil,fmt.Errorf("method maintenance ownership changed; explicit reviewed new baseline required")}
 		for _,old:=range t.prior.Declarations{
 			if old.Ownership!="manual"{continue}
 			now,ok:=rows[old.ID];if !ok{return nil,nil,fmt.Errorf("previously manual declaration not reached: %s",old.ID)}
 			if err:=typedIRMaintenanceStale(old.typedIRManualContractRow,now.typedIRManualContractRow);err!=nil{return nil,nil,err}
 			if now.Ownership=="generated"{
-				if r.Schema=="go2rust-manual-maintenance/v3"{return nil,nil,fmt.Errorf("method maintenance promotion is not supported; explicit reviewed new baseline required: %s",old.ID)}
+				if r.Schema=="go2rust-manual-maintenance/v3"||r.Schema=="go2rust-manual-maintenance/v4"{return nil,nil,fmt.Errorf("method maintenance promotion is not supported; explicit reviewed new baseline required: %s",old.ID)}
 				if t.candidate!=nil&&old.ID!=t.opts.Candidate{return nil,nil,fmt.Errorf("candidate changed another manual owner")}
 				if t.candidate==nil{
 					physical,rust,err:=typedIRManualRustBytes(p.Compiler.root,old.RustInput)

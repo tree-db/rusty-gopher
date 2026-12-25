@@ -185,3 +185,38 @@ To change the selected method ownership or migrate from an older report
 schema, establish a separate reviewed new baseline. Compiler upgrades
 within each supported profile preserve stable source/ABI contracts
 rather than requiring the same executable hash.
+
+## Explicit scoped pointer receivers (v5 body-only)
+
+The separate `go2rust-manual-adapters/v5` body-only manifest also accepts
+`receiver_mode: "pointer_receiver_readwrite_borrow"` for an actual
+ordinary explicit `*T` method with the same canonical local named base
+`receiver_type`. The first pointer scope requires an owned finite
+referent, ordinary owned argument/result types, and a checked original
+receiver body with no pointer/interior-address/capture/escape grant.
+The call must be an actual immediate nonpromoted explicit-pointer
+MethodVal; implicit address selection, retained or deferred methods,
+dynamic/interface/generic dispatch and opaque resource types are not
+admitted by this profile. Value receiver and ordinary body entries keep
+their existing ABIs.
+
+The generated ABI supplies an invocation-local
+`Receiver<'a>` and separate owned `ReceiverValue` alias. Hand code uses
+the safe `is_nil()`, `load()` and `store(value)` operations. A load
+returns an owned copy; a store immediately changes the same original
+Go Place visible through other aliases, not a deferred snapshot
+writeback. Nil is not eagerly dereferenced by the wrapper. No raw
+pointer/Place is exposed by the view, and the actual borrowed receiver
+cannot outlive the call through its safe API. The wrapper uses a
+higher-ranked lifetime function pointer to check the handwritten ABI.
+
+The stable declaration key remains
+`go.method/v1:<package>#<receiver_type>.<function>`; the checked pointer
+mode and actual receiver contract are in the distinct typed ABI digest.
+The resulting manual body receipt uses `receipt-v4`, explicitly
+records the checked receiver mode and actual scoped receiver runtime,
+and keeps the handwritten source separate from generated wrappers.
+Maintenance uses `go2rust-manual-maintenance/v4` for the explicit v5
+profile, with the same report/regeneration-only rule and no automatic
+method promotion or profile migration. This scope does not grant
+opaque native/file/resource handles or arbitrary escaping Go pointers.

@@ -22,6 +22,12 @@ func typedIRManualMethodRefMatches(ref typedIRCallableRef, own *typedIRManualBin
 	}
 	d := own.decl
 	sel := ref.Selection
+	if d.spec.ReceiverMode == typedIRManualPointerReceiverMode {
+		return typedIRManualPointerMethodRefMatches(ref, own)
+	}
+	if d.spec.ReceiverMode != typedIRManualValueReceiverMode {
+		return false
+	}
 	if ref.Kind != typedIRBoundMethod || ref.Origin != d.origin ||
 		ref.Instance != own.function.Instance || ref.Closure != 0 ||
 		ref.DynamicInterface || ref.Indirect || ref.ReceiverMode != typedIRCopyReceiver ||
@@ -109,7 +115,11 @@ func typedIRCheckedManualValueMethodUse(p *IRProgram, b *typedIRInstanceBindings
 	}
 	i := f.Blocks[block].Instrs[index]
 	d := own.decl
-	if !typedIRCheckedMethodInstructionShape(i) || i.Receiver != IRReceiverCopy ||
+	mode := IRReceiverCopy
+	if d.spec.ReceiverMode == typedIRManualPointerReceiverMode {
+		mode = IRReceiverPointer
+	}
+	if !typedIRCheckedMethodInstructionShape(i) || i.Receiver != mode ||
 		len(i.FieldPath) != 0 || i.Symbol != own.function.Symbol ||
 		i.Instance != own.function.Instance || own.receiver == 0 ||
 		i.Span.File == 0 || int(i.Span.File) >= len(p.Files) {
@@ -121,14 +131,14 @@ func typedIRCheckedManualValueMethodUse(p *IRProgram, b *typedIRInstanceBindings
 		b.functions[i.Instance] != i.Symbol || p.Function(i.Symbol) != own.function ||
 		i.Symbol == 0 || int(i.Symbol) >= len(p.Symbols) ||
 		p.Symbols[i.Symbol].Object != d.origin || p.Symbols[i.Symbol].External ||
-		!typedIRMethodSiteIdentical(typedIRMethodSiteType(p, own.receiver), d.receiver) {
+		!typedIRMethodSiteIdentical(typedIRMethodSiteType(p, own.receiver), d.signature.Recv().Type()) {
 		return fail(i.Span)
 	}
 	sample, callable := i.Inputs[0], i.Results[0]
 	sampleOp, sb, si, ok := typedIRManualMethodValueProducer(f, sample)
 	if !ok || sb != block || si != index-1 || len(sampleOp.Results) != 1 ||
 		sampleOp.Results[0] != sample || f.Values[sample].Span != sampleOp.Span ||
-		!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p, f, sample), d.receiver) {
+		!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p, f, sample), d.signature.Recv().Type()) {
 		return fail(i.Span)
 	}
 	sb, si, sc, ok := typedIRManualMethodOnlyUse(f, sample)
@@ -185,7 +195,7 @@ func typedIRCheckedManualValueMethodUse(p *IRProgram, b *typedIRInstanceBindings
 	ref, ok := b.Graph.Resolve(f.Instance, call.Fun)
 	if !ok || !typedIRManualMethodRefMatches(ref, own) ||
 		ref.Selection != source.Info.Selections[selector] || ref.ReceiverBase != selector.X ||
-		!typedIRMethodSiteIdentical(source.Info.TypeOf(selector.X), d.receiver) ||
+		!typedIRMethodSiteIdentical(source.Info.TypeOf(selector.X), d.signature.Recv().Type()) ||
 		!typedIRMethodSiteIdentical(typedIRMethodSiteType(p, i.Type), ref.Signature) ||
 		!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p, f, callable), ref.Signature) ||
 		!typedIRMethodSiteIdentical(typedIRMethodSiteType(p, invoke.Type), ref.Signature) {
@@ -203,7 +213,7 @@ func typedIRCheckedManualValueMethodUse(p *IRProgram, b *typedIRInstanceBindings
 		id := sampleOp.Places[0]
 		if id == 0 || int(id) >= len(f.Places) || f.Places[id].ID != id ||
 			f.Places[id].Span != sourceSpan ||
-			!typedIRMethodSiteIdentical(typedIRMethodSiteType(p, f.Places[id].Type), d.receiver) {
+			!typedIRMethodSiteIdentical(typedIRMethodSiteType(p, f.Places[id].Type), d.signature.Recv().Type()) {
 			return fail(i.Span)
 		}
 	} else if sampleOp.Span != sourceSpan && sampleOp.Span != p.SpanNode(selector.X) {

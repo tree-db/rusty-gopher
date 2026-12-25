@@ -17,6 +17,19 @@ func typedIRMaintenanceTestProgram(t *testing.T, path, funcFile, function, recor
 
 func typedIRMaintenanceTestProgramVersion(t *testing.T, path, funcFile, function, record, language string) (*IRProgram, *types.Func) {
 	t.Helper()
+	p := typedIRMaintenanceCheckedTestProgramVersion(t, path, funcFile, function, record, language)
+	fn, ok := p.Packages[1].Source.Type.Scope().Lookup("Fold").(*types.Func)
+	if !ok {
+		t.Fatal("missing actual tested function")
+	}
+	return p, fn
+}
+
+// Shared actual checked source setup, independent of the ordinary
+// function-name assertion in the Fold-specific tests above. Method
+// source proofs also require the checker's real field selections.
+func typedIRMaintenanceCheckedTestProgramVersion(t *testing.T, path, funcFile, function, record, language string) *IRProgram {
+	t.Helper()
 	fs := token.NewFileSet()
 	names := []string{funcFile}
 	input := []string{function}
@@ -35,6 +48,7 @@ func typedIRMaintenanceTestProgramVersion(t *testing.T, path, funcFile, function
 	info := &types.Info{
 		Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{},
 		Types: map[ast.Expr]types.TypeAndValue{}, FileVersions: map[*ast.File]string{},
+		Selections: map[*ast.SelectorExpr]*types.Selection{},
 	}
 	conf := types.Config{GoVersion: language}
 	checked, err := conf.Check(path, fs, asts, info)
@@ -53,11 +67,7 @@ func typedIRMaintenanceTestProgramVersion(t *testing.T, path, funcFile, function
 		p.Files = append(p.Files, IRFile{ID: id, Package: 1, Path: names[j], Physical: names[j], AST: f, Source: []byte(input[j])})
 		p.Packages[1].Files = append(p.Packages[1].Files, id)
 	}
-	fn, ok := checked.Scope().Lookup("Fold").(*types.Func)
-	if !ok {
-		t.Fatal("missing actual tested function")
-	}
-	return p, fn
+	return p
 }
 
 func TestTypedIRManualMaintenanceContractIdentity(t *testing.T) {

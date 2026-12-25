@@ -428,14 +428,20 @@ jobs:
       - name: Verify three unchanged read-only integer matrix test tables
         id: verify-local-int-matrix-test-tables
         timeout-minutes: 5
+        env:
+          RG_PINNED_PUBLIC_BLOB_TOKEN: ${{ github.token }}
         run: |
+          set +x
+          rg_pinned_public_blob_token="$RG_PINNED_PUBLIC_BLOB_TOKEN"
+          unset RG_PINNED_PUBLIC_BLOB_TOKEN
           python3 -IB scripts/verify/verify-ordinary-pinned-input-mirror.py \
             --repository "$GITHUB_WORKSPACE" --manifest-sha256 fa5a631820a8c12c019a553807cf21371169cb8fcd64aae851ea003905e11ff1 \
             >"$RUNNER_TEMP/ordinary-input-mirror-core-a.json"
-          python3 -IB scripts/verify/verify-local-int-test-tables.py \
+          RG_PINNED_PUBLIC_BLOB_TOKEN="$rg_pinned_public_blob_token" python3 -IB scripts/verify/verify-local-int-test-tables.py \
             "$RUNNER_TEMP/go2rust" "$RUNNER_TEMP/local-int-matrix-test-tables" \
             --inputs "$GITHUB_WORKSPACE/oracle/ordinary-pinned-inputs" --online-owner minearithmeticop \
             --ci-checkout --compiler-sha256 "$(sha256sum "$RUNNER_TEMP/go2rust" | cut -d ' ' -f 1)"
+          unset rg_pinned_public_blob_token
       - name: Archive original matrix tests and generated evidence
         if: always() && (steps.verify-local-int-matrix-test-tables.outcome == 'success' || steps.verify-local-int-matrix-test-tables.outcome == 'failure')
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

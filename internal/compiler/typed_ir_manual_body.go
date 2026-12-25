@@ -181,7 +181,7 @@ func verifyTypedIRManualBody(p *IRProgram, f *IRFunction) error {
 	}
 	manual, err := graph.checkedManualInstance(graph.Instance(f.Instance))
 	if err != nil { return err }
-	if manual != bound.decl || actual.decl != bound.decl || actual.receiver!=bound.receiver ||
+	if manual != bound.decl || actual.decl != bound.decl || actual.receiver!=bound.receiver || actual.receiverValue!=bound.receiverValue ||
 		!typedIRManualSameTypeIDs(actual.params, bound.params) ||
 		!typedIRManualSameTypeIDs(actual.results, bound.results) {
 		return fail("different final checked Go declaration/ABI")

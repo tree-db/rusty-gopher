@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import urllib.error
 import urllib.request
 from urllib.parse import quote
 
@@ -128,7 +129,7 @@ class NoGitBlobRedirect(urllib.request.HTTPRedirectHandler):
         raise RuntimeError("exact pinned Git blob request redirected")
 
 
-def online_git_blob(spec, path, digest):
+def online_git_blob(spec, path, digest, blob_token=None):
     require(spec["slug"] == "minearithmeticop"
             and spec["repo"] == ONLINE_GIT_BLOB["repo"]
             and spec["commit"] == ONLINE_GIT_BLOB["commit"]
@@ -144,13 +145,29 @@ def online_git_blob(spec, path, digest):
         "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "rusty-gopher-pinned-original-test-input",
     })
-    # One exact public request for the same transient original input;
-    # no credentials, ref/tag resolution, redirects, retry or fallback.
-    opener = urllib.request.build_opener(NoGitBlobRedirect())
-    with opener.open(request, timeout=15) as response:
-        require(response.geturl() == url and response.status == 200,
-                "different exact public Git blob response")
-        raw = response.read(8193)
+    # One exact public request for the same transient original input.
+    # CI may supply its existing contents:read job token only for this
+    # exact owner and blob route. Never forward credentials on redirects
+    # or through environment proxies; do not retry or fall back.
+    if blob_token is None:
+        opener = urllib.request.build_opener(NoGitBlobRedirect())
+    else:
+        request.add_unredirected_header("Authorization", "Bearer " + blob_token)
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoGitBlobRedirect())
+    try:
+        with opener.open(request, timeout=15) as response:
+            require(response.geturl() == url and response.status == 200,
+                    "different exact public Git blob response")
+            raw = response.read(8193)
+    except Exception as failure:
+        if blob_token is None:
+            raise
+        # Keep authenticated transport failures precise but never
+        # expose request/header values or a server-controlled message.
+        code = failure.code if isinstance(failure, urllib.error.HTTPError) else None
+        if type(code) is int and 100 <= code <= 599:
+            raise RuntimeError(f"exact authenticated pinned Git blob request failed (HTTP {code})") from None
+        raise RuntimeError("exact authenticated pinned Git blob request failed") from None
     require(len(raw) <= 8192, "overlong pinned Git blob response")
     def closed_object(pairs):
         obj = {}
@@ -172,10 +189,11 @@ def online_git_blob(spec, path, digest):
     return data
 
 
-def original(spec, path, digest, checkouts, git_blob=False):
+def original(spec, path, digest, checkouts, git_blob=False, blob_token=None):
+    require(git_blob or blob_token is None, "unexpected credential outside exact online Git blob route")
     if git_blob:
         require(checkouts is None, "explicit online Git blob route cannot replace a supplied local input")
-        data = online_git_blob(spec, path, digest)
+        data = online_git_blob(spec, path, digest, blob_token)
     elif checkouts:
         data = (checkouts / spec["slug"] / path).read_bytes()
     else:
@@ -277,13 +295,13 @@ def verify_witness(label, spec, crate, test_file, out, native):
     return dict(kind="separate positive instrumentation", source_edits=changes, profiles=profiles)
 
 
-def verify(label, spec, c, out, g, native, checkouts, git_blob=False):
+def verify(label, spec, c, out, g, native, checkouts, git_blob=False, blob_token=None):
     src = out / (label + "-input")
     crate = out / (label + "-rust")
     for path, digest in spec["files"].items():
         dst = src / path
         dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_bytes(original(spec, path, digest, checkouts, git_blob))
+        dst.write_bytes(original(spec, path, digest, checkouts, git_blob, blob_token))
     target = "./" + spec["dir"]
     test = spec["unit"]
     result = run(label + "-go", ["go", "test", "-p=1", "-mod=readonly", "-json", "-count=1", "-run",
@@ -328,6 +346,10 @@ def verify(label, spec, c, out, g, native, checkouts, git_blob=False):
 
 
 def main():
+    # Isolate the private single-step CI credential before any child
+    # Go/Rust/native environment is constructed. Never pass it to a
+    # process, evidence file, or another source transport.
+    blob_token = os.environ.pop("RG_PINNED_PUBLIC_BLOB_TOKEN", None)
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("compiler", type=Path)
     p.add_argument("output", type=Path)
@@ -341,6 +363,16 @@ def main():
     online_owners = set(a.online_owner)
     require(len(online_owners) == len(a.online_owner) and (not online_owners or a.inputs is not None),
             "explicit online owner requires local --inputs and must be unique")
+    ci_blob_route = a.ci_checkout and "minearithmeticop" in online_owners
+    if ci_blob_route:
+        require(online_owners == {"minearithmeticop"} and a.inputs is not None
+                and os.environ.get("GITHUB_ACTIONS") == "true"
+                and os.environ.get("GITHUB_REPOSITORY") == "tree-db/rusty-gopher"
+                and isinstance(blob_token, str) and bool(blob_token)
+                and all(33 <= ord(ch) <= 126 for ch in blob_token),
+                "exact CI pinned public Git blob route requires its private read-only job token")
+    else:
+        require(blob_token is None, "unexpected private token outside exact CI pinned Git blob route")
     c = a.compiler.resolve(strict=True)
     compiler_sha = sha(c.read_bytes())
     require(not a.ci_checkout or a.compiler_sha256, "CI requires the compiler digest")
@@ -382,8 +414,10 @@ def main():
     inputs = a.inputs.resolve() if a.inputs else None
     results = {label: verify(label, spec, c, out, go, native,
                              None if spec["slug"] in online_owners else inputs,
-                             git_blob=(spec["slug"] == "minearithmeticop" and spec["slug"] in online_owners))
+                             git_blob=(spec["slug"] == "minearithmeticop" and spec["slug"] in online_owners),
+                             blob_token=blob_token if ci_blob_route and spec["slug"] == "minearithmeticop" else None)
                for label, spec in CORPUS.items()}
+    del blob_token
     require(sha(c.read_bytes()) == compiler_sha, "compiler changed during replay")
     receipt = dict(provenance=revtree, compiler_sha256=compiler_sha, profile="default", go_free_rust=True, results=results)
     if online_owners:
@@ -394,6 +428,8 @@ def main():
                            else "pinned_raw_https") if spec["slug"] in online_owners else "local_pinned"
             for spec in CORPUS.values()
         }
+    if ci_blob_route:
+        receipt["source_input_authentication"] = {"minearithmeticop": "github_actions_read_token"}
     (out/"receipt.json").write_text(json.dumps(receipt, sort_keys=True, indent=2)+"\n")
     print(json.dumps(receipt, sort_keys=True))
 

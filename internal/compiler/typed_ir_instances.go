@@ -222,10 +222,10 @@ func(q *typedIRInstanceGraph) checkedManualInstance(x *typedIRInstance)(*typedIR
 		return nil,fmt.Errorf("instance graph: different actual local manual function instance")
 	}
 	if d.receiver!=nil {
-		if d.spec.ReceiverType!=d.receiver.Obj().Name()||d.spec.ReceiverMode!=typedIRManualValueReceiverMode {
-			return nil,fmt.Errorf("instance graph: different actual manual value receiver declaration")
+		if d.spec.ReceiverType!=d.receiver.Obj().Name() {
+			return nil,fmt.Errorf("instance graph: different actual manual receiver declaration")
 		}
-		if err:=typedIRManualValueMethodSignature(x.Signature,d.receiver,d.spec.Args);err!=nil{return nil,err}
+		if err:=typedIRManualMethodSignature(x.Signature,d.receiver,d.spec.Args,d.spec.ReceiverMode);err!=nil{return nil,err}
 	}else{
 		if d.spec.ReceiverType!=""||d.spec.ReceiverMode!=""{return nil,fmt.Errorf("instance graph: receiverless manual declaration has receiver authority")}
 		if err:=typedIRManualSignature(x.Signature,d.spec.Args);err!=nil{return nil,err}
