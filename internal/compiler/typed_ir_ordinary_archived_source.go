@@ -491,6 +491,20 @@ func (s *typedIROrdinaryArchivedSource) appendReceipt(p *IRProgram) error {
 		if err!=nil{return err}
 		p.Compiler.files["go2rust-ordinary-archive-implicit-language.json"]=append(body,'\n')
 	}
+	body,err:=s.sourceReceipt(p)
+	if err!=nil{return err}
+	p.Compiler.files["go2rust-ordinary-archive-source.json"]=body
+	return nil
+}
+
+// This is only the deterministic receipt of an already checked source
+// selection, not a selection or provider grant. Ordinary emission and
+// maintained prior/current custody must agree on the exact same bytes.
+func (s *typedIROrdinaryArchivedSource) sourceReceipt(p *IRProgram)([]byte,error){
+	if s==nil||p==nil||p.Compiler==nil||p.archiveSource!=s||s.graph==nil||s.graph.checker==nil||
+		s.graph.checker.c!=p.Compiler||len(p.Files)<2{
+		return nil,fmt.Errorf("different actual archived ordinary source receipt owner")
+	}
 	type source struct{ Go, Package, SHA256 string }
 	src := []source{}
 	for _, f := range p.Files[1:] {
@@ -498,14 +512,12 @@ func (s *typedIROrdinaryArchivedSource) appendReceipt(p *IRProgram) error {
 			src = append(src, source{o.logical, o.owner, externalSHA(f.Source)})
 		}
 	}
+	if len(src)!=len(s.origins)||len(src)==0{return nil,fmt.Errorf("incomplete actual archived ordinary source receipt")}
 	body, err := json.MarshalIndent(struct {
 		Schema, GoModSHA, GoSumSHA string
 		Modules                    []typedIRArchivedModulePin
 		Sources                    []source
 	}{"go2rust-ordinary-archive-source/v1", s.pin.GoModSHA, s.pin.GoSumSHA, s.pin.Modules, src}, "", "  ")
-	if err != nil {
-		return err
-	}
-	p.Compiler.files["go2rust-ordinary-archive-source.json"] = append(body, '\n')
-	return nil
+	if err != nil {return nil,err}
+	return append(body,'\n'),nil
 }
