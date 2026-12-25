@@ -43,6 +43,22 @@ func typedIROwnedLifecycleRustIdent(s string)bool{
 	}
 	return s!="_"
 }
+// These concrete names are the existing generated module's imported
+// runtime helpers or declarations. Keep this exact roster in sync
+// with the emitted expressions/imports so a user-selected function
+// cannot shadow its own bridge. Valid existing roles emit identical
+// bytes; the renderer does not silently rename them.
+func typedIROwnedLifecycleWrapperRole(s string)bool{
+ if !typedIRManualLocalResourceRole(s)||!typedIROwnedLifecycleRustIdent(s){return false}
+ switch s{
+ case "new_local_resource","checked_resource_read","checked_resource_write","checked_idempotent_retire",
+  "construct_derived_resource","checked_derived_read","checked_derived_write","checked_derived_retire",
+  "materialize_owned_bytes","Outcome","ReceiverErrorPolicy","RetireAction","RetirePolicy","DerivedState","DerivedHandle","OwnedBytes",
+  "LocalResourceHandle","LocalResourceOperationFault","Slice","Owner","Child","RootRole":
+  return false
+ }
+ return true
+}
 func typedIROwnedLifecycleRustPath(s string)bool{
 	parts:=strings.Split(s,"::")
 	if len(parts)<2||parts[0]!="crate"{return false}
@@ -201,6 +217,7 @@ func typedIROwnedLifecycleRenderCandidate(p *IRProgram,in typedIROwnedLifecycleW
 	cc,err:=typedIROwnedLifecycleGuardFor(p,childClose,nil,nil);if err!=nil{return nil,err}
 	if err:=typedIROwnedLifecycleDirectBoolRetire(p,oc);err!=nil{return nil,err}
 	if err:=typedIROwnedLifecycleDirectBoolRetire(p,cc);err!=nil{return nil,err}
+	if err:=typedIROwnedLifecycleStableFields(p,in.Owner,in.Child,in.Contracts,parent,oc,cc);err!=nil{return nil,err}
 	names:=map[string]bool{}
 	seen:=map[*typedIROwnedLifecycleContract]bool{}
 	rootByName:=map[string]*types.Var{}
@@ -208,7 +225,7 @@ func typedIROwnedLifecycleRenderCandidate(p *IRProgram,in typedIROwnedLifecycleW
 	guardFor:=map[*typedIROwnedLifecycleContract]*typedIROwnedLifecycleGuard{}
 	for _,spec:=range in.Wrappers{
 		c:=spec.Contract
-		if !all[c]||seen[c]||!typedIRManualLocalResourceRole(spec.Role)||!typedIRManualLocalResourceRole(spec.Hand)||!typedIROwnedLifecycleRustIdent(spec.Role)||!typedIROwnedLifecycleRustIdent(spec.Hand)||names[spec.Role]{return fail("exact distinct selected wrapper role and hand operation")}
+		if !all[c]||seen[c]||!typedIROwnedLifecycleWrapperRole(spec.Role)||!typedIRManualLocalResourceRole(spec.Hand)||!typedIROwnedLifecycleRustIdent(spec.Hand)||names[spec.Role]{return fail("exact distinct selected wrapper role and hand operation")}
 		seen[c]=true;names[spec.Role]=true
 		switch c.Mode{
 		case "construct_owned":

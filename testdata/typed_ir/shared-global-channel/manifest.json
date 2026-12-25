@@ -58,6 +58,7 @@
     },
     {
       "id": "chan-select8",
+      "required_pass": true,
       "source": {
         "path": "test/chan/select8.go",
         "bytes": 826,

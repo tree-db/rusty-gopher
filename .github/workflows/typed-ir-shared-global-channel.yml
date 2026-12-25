@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/typed-ir-shared-global-channel.yml'
       - 'scripts/verify/replay-measured-ordinary.py'
+      - 'scripts/verify/test-measured-ordinary-required-pass.py'
       - 'internal/compiler/**'
       - 'testdata/typed_ir/shared-global-channel/**'
 
@@ -99,5 +100,29 @@ jobs:
             ${{ runner.temp }}/shared-global-channel-proof/*/generated/PATENTS-Go
             ${{ runner.temp }}/shared-global-channel-proof/*/generated/rustfmt.toml
 
-
-
+  shared-global-channel-pass-contract:
+    name: Optional / required original shared channel success contract
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'generic/typed-ir-shared-global-channel' || github.head_ref == 'integration/typed-ir-ninth-shared-channel-resource-bridge') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Qualify required-original gate against retained actual receipt
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          if test "$HEAD_REF" = integration/typed-ir-ninth-shared-channel-resource-bridge; then
+            test "$(git rev-parse HEAD^1)" = ba8dc76f87799301c8fac740e53e77e22ad1ad1a
+            git merge-base --is-ancestor ed363c5d9fdb8d56e0861ec30e31596b9b9716c2 "$EVENT_HEAD"
+          fi
+          python3 -IB scripts/verify/test-measured-ordinary-required-pass.py

@@ -28,8 +28,9 @@ func(c *cursor) Close()error{if c==nil||c.closed{return nil};c.closed=true;retur
 func main(){}
 `
 
-func TestTypedIROwnedLifecycleGeneratedWrapperCandidate(t *testing.T){
-	p:=diagnosticCheckedCommand(t,ownedLifecycleWrapperSource)
+func ownedLifecycleWrapperCandidateInput(t *testing.T,source string)(*IRProgram,typedIROwnedLifecycleWrapperInput,*typedIROwnedLifecycleContract){
+	t.Helper()
+	p:=diagnosticCheckedCommand(t,source)
 	scope:=p.SourcePackage(1).Type.Scope()
 	owner:=scope.Lookup("Roster").Type().(*types.Named)
 	child:=scope.Lookup("cursor").Type().(*types.Named)
@@ -61,6 +62,11 @@ func TestTypedIROwnedLifecycleGeneratedWrapperCandidate(t *testing.T){
 		if r.role!=""{input.Wrappers=append(input.Wrappers,typedIROwnedLifecycleWrapperSpec{c,r.role,r.hand})}
 		if r.mode=="read_view"{readonly=c}
 	}
+	return p,input,readonly
+}
+
+func TestTypedIROwnedLifecycleGeneratedWrapperCandidate(t *testing.T){
+	p,input,readonly:=ownedLifecycleWrapperCandidateInput(t,ownedLifecycleWrapperSource)
 	first,err:=typedIROwnedLifecycleRenderCandidate(p,input)
 	if err!=nil{t.Fatal(err)}
 	second,err:=typedIROwnedLifecycleRenderCandidate(p,input)
@@ -86,6 +92,54 @@ func TestTypedIROwnedLifecycleGeneratedWrapperCandidate(t *testing.T){
 	}
 	input.Wrappers=append(input.Wrappers,typedIROwnedLifecycleWrapperSpec{readonly,"view","view"})
 	if _,err:=typedIROwnedLifecycleRenderCandidate(p,input);err==nil{t.Fatal("borrowed view without actual consumer proof accepted")}
+}
+
+func TestTypedIROwnedLifecycleStableBridgeFields(t *testing.T){
+ // The actual checked source remains valid Go in every row. The
+ // existing initial guard is left intact, so these are precisely
+ // post-guard lifecycle mutations that the old fence skipped.
+ for _,row:=range []struct{before,after string}{
+  {"c.index=index;return nil","c.parent=&Roster{};c.index=index;return nil"},
+  {"c.index=index;return nil","c.parent=nil;c.index=index;return nil"},
+  {"c.index=index;return nil","c.closed=true;c.index=index;return nil"},
+  {"c.index=index;return nil","for c.closed=range map[bool]bool{true:true}{};c.index=index;return nil"},
+  {"c.index=index;return nil","c.parent.closed=true;c.index=index;return nil"},
+  {"c.index=index;return nil","alias:=c.parent;alias.closed=true;c.index=index;return nil"},
+  {"c.index=index;return nil","alias:=c;alias.parent=&Roster{};c.index=index;return nil"},
+  {"c.index=index;return nil","slot:=&c.parent;*slot=&Roster{};c.index=index;return nil"},
+  {"c.index=index;return nil","*c=cursor{parent:&Roster{}};c.index=index;return nil"},
+  {"c.index=index;return nil","fn:=c.parent.Read;_,_=fn(index);c.index=index;return nil"},
+  {"return []byte{9},nil","r.closed=true;return []byte{9},nil"},
+  {"return &Roster{},nil","return &Roster{closed:true},nil"},
+  {"return &cursor{parent:r},nil","return &cursor{parent:r,closed:true},nil"},
+ }{
+  src:=strings.Replace(ownedLifecycleWrapperSource,row.before,row.after,1)
+  if src==ownedLifecycleWrapperSource{t.Fatal("missing actual adverse fixture anchor")}
+  p,input,_:=ownedLifecycleWrapperCandidateInput(t,src)
+  if _,err:=typedIROwnedLifecycleRenderCandidate(p,input);err==nil||!strings.Contains(err.Error(),"stable bridge-owned resource lifecycle fields"){
+   t.Fatalf("accepted or misclassified altered original lifecycle state %q: %v",row.after,err)
+  }
+ }
+ // Unrelated data writes and direct reads through the actual checked
+ // captured parent remain admissible; no blanket field-write ban.
+ src:=strings.Replace(ownedLifecycleWrapperSource,"c.index=index;return nil","c.index=index+1;return nil",1)
+ src=strings.Replace(src,"return []byte{7},nil","return c.parent.Read(c.index)",1)
+ p,input,_:=ownedLifecycleWrapperCandidateInput(t,src)
+ if _,err:=typedIROwnedLifecycleRenderCandidate(p,input);err!=nil{t.Fatalf("unrelated data or direct parent read rejected: %v",err)}
+}
+func TestTypedIROwnedLifecycleWrapperRuntimeHelperCollision(t *testing.T){
+ p,input,_:=ownedLifecycleWrapperCandidateInput(t,ownedLifecycleWrapperSource)
+ first,err:=typedIROwnedLifecycleRenderCandidate(p,input)
+ if err!=nil{t.Fatal(err)}
+ for _,role:=range []string{"new_local_resource","checked_resource_read","checked_resource_write","checked_idempotent_retire",
+  "construct_derived_resource","checked_derived_read","checked_derived_write","checked_derived_retire","materialize_owned_bytes"}{
+  bad:=input;bad.Wrappers=append([]typedIROwnedLifecycleWrapperSpec(nil),input.Wrappers...);bad.Wrappers[0].Role=role
+  if _,err:=typedIROwnedLifecycleRenderCandidate(p,bad);err==nil{t.Fatalf("accepted runtime helper role collision %s",role)}
+ }
+ good:=input;good.Wrappers=append([]typedIROwnedLifecycleWrapperSpec(nil),input.Wrappers...);good.Wrappers[0].Hand="new_local_resource"
+ if _,err:=typedIROwnedLifecycleRenderCandidate(p,good);err!=nil{t.Fatalf("qualified separate hand function should not collide: %v",err)}
+ again,err:=typedIROwnedLifecycleRenderCandidate(p,input)
+ if err!=nil||string(again.Rust)!=string(first.Rust){t.Fatal("valid wrapper role bytes changed")}
 }
 
 func TestTypedIROwnedLifecycleActualFreshByteCapacity(t *testing.T){
