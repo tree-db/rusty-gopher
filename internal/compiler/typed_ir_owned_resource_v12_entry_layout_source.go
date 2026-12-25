@@ -1,0 +1,108 @@
+package compiler
+
+// Actual generated source-frame layout fence for the complete entry
+// observation only. The full original source registry remains checked;
+// selected hand bodies and unentered private source are explicitly
+// not claimed generated. Final executable scope also needs all actual
+// retained startup/dynamic/closure frames and IR use/effects proof.
+import(
+ "fmt"
+ "go/ast"
+ "go/types"
+ "sort"
+)
+
+type typedIROwnedV11EntryLayoutReport struct{
+ Status string `json:"status"`
+ CheckedGeneratedDeclarations []string `json:"checked_generated_declarations"`
+ HandCutDeclarations []string `json:"hand_cut_unprobed_bodies"`
+ OutsideSourceUnprobed bool `json:"outside_source_unprobed"`
+}
+func typedIROwnedV11EntryLayoutSourceFence(p *IRProgram,m typedIROwnedV11Manifest,q *typedIRInstanceGraph)(*typedIROwnedV11EntryLayoutReport,error){
+ fail:=func(reason string)(*typedIROwnedV11EntryLayoutReport,error){return nil,fmt.Errorf("unproved actual entry-only resource layout source: %s",reason)}
+ if p==nil||q==nil||q.selectedSourceProgram!=p||q.archiveCutObservation==nil||q.archiveCutObservation.program!=p||
+ !q.archiveCutObservation.entryOnly||q.manualPlan!=nil||q.expanded!=len(q.instances){return fail("actual complete entry-only common graph observation")}
+ owner,err:=typedIROwnedV11CheckedNamed(p,m.Resource.Package,m.Resource.Type);if err!=nil{return nil,err}
+ child,err:=typedIROwnedV11CheckedNamed(p,m.Child.Package,m.Child.Type);if err!=nil{return nil,err}
+ if _,_,err:=typedIROwnedProjectionNominal(p,owner);err!=nil{return nil,err}
+ if _,_,err:=typedIROwnedProjectionNominal(p,child);err!=nil{return nil,err}
+ selected:=map[*types.Func]bool{}
+ for _,spec:=range m.Adapters{
+  now,row,e:=typedIROwnedV11CheckedOperation(p,owner,child,spec);if e!=nil{return nil,e}
+  if row==nil||row.origin==nil||selected[row.origin]||now.ID!=spec.ID||now.ABISHA256!=spec.ABISHA256{return fail("actual distinct selected source operation")}
+  selected[row.origin]=true
+ }
+ isValue:=func(t types.Type)bool{return t!=nil&&(types.Identical(t,owner)||types.Identical(t,child))}
+ isHandle:=func(t types.Type)bool{if t==nil{return false};ptr,ok:=types.Unalias(t).(*types.Pointer);return ok&&isValue(ptr.Elem())}
+ fields:=map[*types.Var]bool{}
+ for _,n:=range []*types.Named{owner,child}{st,ok:=n.Underlying().(*types.Struct);if !ok{return fail("actual opaque checked original record")};for j:=0;j<st.NumFields();j++{fields[st.Field(j)]=true}}
+ cache:=map[types.Type]bool{}
+ containsLayout:=func(t types.Type)bool{
+  seen:=map[types.Type]bool{}
+  var visit func(types.Type)bool
+  visit=func(t types.Type)bool{
+   if t==nil{return false}
+   switch x:=t.(type){case *types.Tuple:if x==nil{return false};case *types.Signature:if x==nil{return false}}
+   t=types.Unalias(t)
+   if isValue(t){return true}
+   if isHandle(t)||seen[t]{return false};seen[t]=true
+   switch x:=t.(type){
+   case *types.Named:for j:=0;j<typedIRArgLen(x.TypeArgs());j++{if visit(x.TypeArgs().At(j)){return true}};return visit(x.Underlying())
+   case *types.Pointer:return visit(x.Elem())
+   case *types.Array:return visit(x.Elem())
+   case *types.Slice:return visit(x.Elem())
+   case *types.Map:return visit(x.Key())||visit(x.Elem())
+   case *types.Chan:return visit(x.Elem())
+   case *types.Struct:for j:=0;j<x.NumFields();j++{if visit(x.Field(j).Type()){return true}}
+   case *types.Tuple:for j:=0;j<x.Len();j++{if visit(x.At(j).Type()){return true}}
+   case *types.Signature:return visit(x.Params())||visit(x.Results())
+   case *types.Interface:x.Complete();for j:=0;j<x.NumMethods();j++{if visit(x.Method(j).Type()){return true}};for j:=0;j<x.NumEmbeddeds();j++{if visit(x.EmbeddedType(j)){return true}}
+   case *types.TypeParam:return visit(x.Constraint())
+   case *types.Union:for j:=0;j<x.Len();j++{if visit(x.Term(j).Type()){return true}}
+   }
+   return false
+  }
+  if known,ok:=cache[t];ok{return known};got:=visit(t);cache[t]=got;return got
+ }
+ out:=&typedIROwnedV11EntryLayoutReport{Status:"checked_entry_source_layout_only",CheckedGeneratedDeclarations:[]string{},HandCutDeclarations:[]string{},OutsideSourceUnprobed:true}
+ seen:=map[*ast.FuncDecl]bool{}
+ for _,x:=range q.Instances(){
+  if x==nil||x.InitOwner{return fail("actual entry-only frame roster")}
+  if cut:=q.archiveCutObservation.seen[x.ID];cut!=""{out.HandCutDeclarations=append(out.HandCutDeclarations,cut);continue}
+  if x.External{continue}
+  if x.Decl==nil||x.Package==nil||x.Package.Info==nil||x.Origin==nil||len(x.Args)!=0{return fail("actual nongeneric generated source frame")}
+  if seen[x.Decl]{continue};seen[x.Decl]=true
+  var file IRFileID
+  for _,f:=range x.Package.Files{for _,d:=range f.Decls{if d==x.Decl{file=p.fileIDs[f];break}};if file!=0{break}}
+  if file==0||int(file)>=len(p.Files){return fail("actual generated physical source frame")}
+  row,e:=typedIRDiagnosticDeclarationFor(p,file,x.Decl);if e!=nil{return nil,e}
+  info:=x.Package.Info;var violation ast.Node
+  ast.Inspect(x.Decl,func(n ast.Node)bool{
+   if n==nil||violation!=nil{return false}
+   switch a:=n.(type){
+   case *ast.FuncLit:
+    violation=n;return false // actual closure frame needs separate proof
+   case *ast.SelectorExpr:
+    if sel:=info.Selections[a];sel!=nil{
+     if f,ok:=sel.Obj().(*types.Var);ok&&fields[f]{violation=n;return false}
+     direct:=isValue(sel.Recv())||isHandle(sel.Recv())
+     fn,ok:=sel.Obj().(*types.Func);originReceiver:=false
+     if ok{sig,_:=fn.Type().(*types.Signature);if sig!=nil&&sig.Recv()!=nil{originReceiver=isValue(sig.Recv().Type())||isHandle(sig.Recv().Type())}}
+     if direct||originReceiver{if !ok||!selected[fn.Origin()]||len(sel.Index())!=1{violation=n;return false}}
+    }
+   case *ast.CallExpr:
+    if id,ok:=ast.Unparen(a.Fun).(*ast.Ident);ok&&info.Uses[id]==types.Universe.Lookup("new")&&isHandle(info.TypeOf(a)){violation=n;return false}
+   case *ast.Ident:
+    if v,ok:=info.Defs[a].(*types.Var);ok&&containsLayout(v.Type()){violation=n;return false}
+    if obj:=info.Uses[a];obj!=nil&&obj.Pkg()!=nil&&obj.Pkg().Path()=="unsafe"{violation=n;return false}
+   }
+   if e,ok:=n.(ast.Expr);ok{if tv,known:=info.Types[e];known&&!tv.IsType()&&containsLayout(tv.Type){violation=n;return false}}
+   return true
+  })
+  if violation!=nil{return fail(fmt.Sprintf("%s",p.Compiler.fs.PositionFor(violation.Pos(),false)))}
+  out.CheckedGeneratedDeclarations=append(out.CheckedGeneratedDeclarations,row.ID)
+ }
+ if len(out.CheckedGeneratedDeclarations)==0{return fail("actual nonempty generated frame roster")}
+ sort.Strings(out.CheckedGeneratedDeclarations);sort.Strings(out.HandCutDeclarations)
+ return out,nil
+}

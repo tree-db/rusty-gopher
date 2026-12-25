@@ -82,6 +82,14 @@ type typedIROwnedV11CutRefusal struct{
  ObservedByteResults []*typedIROwnedObservedByteSource `json:"entry_only_observed_byte_results,omitempty"`
  SingleViewSources *typedIROwnedV11SingleViewSourceReport `json:"entry_only_single_view_sources,omitempty"`
  ByteInputSources *typedIROwnedV11ByteInputSourceReport `json:"entry_only_byte_input_sources,omitempty"`
+ LifecycleSources *typedIROwnedV11LifecycleSourceReport `json:"entry_only_lifecycle_sources,omitempty"`
+ EntryLayout *typedIROwnedV11EntryLayoutReport `json:"entry_only_source_layout,omitempty"`
+ EntryIR *typedIROwnedV11EntryIRReport `json:"entry_only_ir,omitempty"`
+ EntryIRLayout *typedIROwnedV11EntryIRLayoutReport `json:"entry_only_ir_layout,omitempty"`
+ ObservedByteIR []*typedIROwnedV11ObservedByteIRReport `json:"entry_only_observed_byte_ir,omitempty"`
+ ByteInputIR *typedIROwnedV11ByteInputIRReport `json:"entry_only_byte_input_ir,omitempty"`
+ ReadonlyConsumerIR []typedIROwnedV11ReadonlyConsumerIRObservation `json:"entry_only_readonly_consumer_ir,omitempty"`
+ EntryIRRefusals []string `json:"entry_only_ir_refusals"`
  EntrySourceRefusals []string `json:"entry_only_source_refusals"`
  StartupSupplementSHA256 string `json:"startup_supplement_sha256,omitempty"`
  RetainedResourceManifestSHA256 string `json:"retained_resource_manifest_sha256,omitempty"`
@@ -110,7 +118,7 @@ func (in *typedIROwnedV7Input) bindArchiveSourceCut(p *IRProgram)error{
  want,err:=json.Marshal(in.archiveCut);if err!=nil{return err}
  got,err:=json.Marshal(recomputed);if err!=nil{return err}
  if !bytes.Equal(want,got){report.Refusals=append(report.Refusals,"actual checked source ABI/manifest differs")}
- out:=&typedIROwnedV11CutRefusal{Schema:"go2rust-owned-archive-cut-refusal/v1",Stage:"source_prebind",Emission:"refused_before_terminal_or_ir_grant",Source:report,Operations:[]typedIROwnedV11OperationObservation{},Startup:"all checked source initializers retained; no effect ownership or execution authority assigned",SourceProofRefusals:[]string{},EntrySourceRefusals:[]string{}}
+ out:=&typedIROwnedV11CutRefusal{Schema:"go2rust-owned-archive-cut-refusal/v1",Stage:"source_prebind",Emission:"refused_before_terminal_or_ir_grant",Source:report,Operations:[]typedIROwnedV11OperationObservation{},Startup:"all checked source initializers retained; no effect ownership or execution authority assigned",SourceProofRefusals:[]string{},EntrySourceRefusals:[]string{},EntryIRRefusals:[]string{}}
  owner,ownerErr:=typedIROwnedV11CheckedNamed(p,spec.Resource.Package,spec.Resource.Type)
  child,childErr:=typedIROwnedV11CheckedNamed(p,spec.Child.Package,spec.Child.Type)
  for j,op:=range spec.Adapters{
@@ -206,6 +214,31 @@ func (in *typedIROwnedV7Input) bindArchiveSourceCut(p *IRProgram)error{
      if e!=nil{out.EntrySourceRefusals=append(out.EntrySourceRefusals,e.Error())}else{out.SingleViewSources=views}
      inputs,e:=typedIROwnedV11ObserveByteInputs(p,spec,entry.graph)
      if e!=nil{out.EntrySourceRefusals=append(out.EntrySourceRefusals,e.Error())}else{out.ByteInputSources=inputs}
+     lifecycle,e:=typedIROwnedV11ObserveLifecycleSources(p,spec,entry.graph)
+     if e!=nil{out.EntrySourceRefusals=append(out.EntrySourceRefusals,e.Error())}else{out.LifecycleSources=lifecycle}
+     layout,e:=typedIROwnedV11EntryLayoutSourceFence(p,spec,entry.graph)
+     if e!=nil{out.EntrySourceRefusals=append(out.EntrySourceRefusals,e.Error())}else{out.EntryLayout=layout}
+     // Actual disposable CFG of the four generated entry frames;
+     // proposed hand source shells remain unlowered, no terminal or
+     // provider state installed. Whole startup refusal retained above.
+     ir,e:=typedIROwnedV11ObserveEntryIR(p,entry.graph)
+     if e!=nil{out.EntryIRRefusals=append(out.EntryIRRefusals,e.Error())}else{
+      out.EntryIR=ir
+      if ir.Status=="complete_entry_cfg_observation_not_execution"{
+       irLayout,e:=typedIROwnedV11EntryIRLayoutFence(p,spec,ir)
+       if e!=nil{out.EntryIRRefusals=append(out.EntryIRRefusals,e.Error())}else{out.EntryIRLayout=irLayout}
+       for _,source:=range out.ObservedByteResults{
+        proof,e:=typedIROwnedV11ObservedByteResultIRFor(p,ir,source)
+        if e!=nil{out.EntryIRRefusals=append(out.EntryIRRefusals,e.Error())}else{out.ObservedByteIR=append(out.ObservedByteIR,proof)}
+       }
+       if out.ByteInputSources!=nil{
+        proof,e:=typedIROwnedV11ByteInputIRFor(p,ir,out.ByteInputSources)
+        if e!=nil{out.EntryIRRefusals=append(out.EntryIRRefusals,e.Error())}else{out.ByteInputIR=proof}
+       }
+       consumers,e:=typedIROwnedV11ObserveReadonlyConsumerIR(ir,out.ObservedByteResults)
+       if e!=nil{out.EntryIRRefusals=append(out.EntryIRRefusals,e.Error())}else{out.ReadonlyConsumerIR=consumers}
+      }else{out.EntryIRRefusals=append(out.EntryIRRefusals,"actual disposable entry CFG incomplete; final entry IR use observations not probed")}
+     }
     }else{out.EntrySourceRefusals=append(out.EntrySourceRefusals,"actual entry-only graph incomplete; observer source census not probed")}
    }
   }

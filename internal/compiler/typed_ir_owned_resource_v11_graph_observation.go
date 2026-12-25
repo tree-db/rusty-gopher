@@ -43,6 +43,8 @@ type typedIROwnedV11GraphReport struct{
  ProposedHandCut []string `json:"proposed_hand_cut"`
  GeneratedSelected []string `json:"selected_original_generated"`
  StartupAdaptersObserved []string `json:"startup_adapters_observed"`
+ StartupAdapterSourceOperandsObserved []string `json:"startup_adapter_source_operands_observed"`
+ StartupAdaptersInterned []string `json:"startup_adapters_interned"`
  StartupAdaptersSelected int `json:"startup_adapters_selected"`
  StartupAdapterPendingCount int `json:"startup_adapter_pending_count"`
  StartupAdapterObservationsComplete bool `json:"startup_adapter_observations_complete"`
@@ -102,7 +104,7 @@ func typedIROwnedV11ObserveGraphScope(p *IRProgram,m typedIROwnedV11Manifest,ent
  child,err:=typedIROwnedV11CheckedNamed(p,m.Child.Package,m.Child.Type);if err!=nil{return nil,err}
  cut:=&typedIROwnedV11GraphObservation{program:p,entryOnly:entryOnly,startup:startup,startupUses:map[*types.Func]string{},startupPending:map[*types.Func]bool{},startupSeen:map[IRInstanceID]string{},rows:map[*types.Func]typedIRDiagnosticDeclaration{},seen:map[IRInstanceID]string{}}
  scope:="whole_program_source_graph_all_startup";if entryOnly{scope="entry_only_diagnostic_without_startup_authority"}
- out:=&typedIROwnedV11GraphReport{Schema:"go2rust-owned-archive-instance-graph-observation/v1",Status:"refused",RootScope:scope,StartupRootsQueued:!entryOnly,ProposedHandCut:[]string{},GeneratedSelected:[]string{},StartupAdaptersObserved:[]string{},Instances:[]typedIROwnedV11ObservedInstance{}}
+ out:=&typedIROwnedV11GraphReport{Schema:"go2rust-owned-archive-instance-graph-observation/v1",Status:"refused",RootScope:scope,StartupRootsQueued:!entryOnly,ProposedHandCut:[]string{},GeneratedSelected:[]string{},StartupAdaptersObserved:[]string{},StartupAdapterSourceOperandsObserved:[]string{},StartupAdaptersInterned:[]string{},Instances:[]typedIROwnedV11ObservedInstance{}}
  all:=map[*types.Func]bool{}
  for _,spec:=range m.Adapters{
   now,row,err:=typedIROwnedV11CheckedOperation(p,owner,child,spec);if err!=nil{return nil,err}
@@ -134,6 +136,19 @@ func typedIROwnedV11ObserveGraphScope(p *IRProgram,m typedIROwnedV11Manifest,ent
  if startup!=nil{out.StartupAdaptersSelected=len(startup.Receipts)}
  q,graphErr:=buildTypedIRInstanceGraphWithArchiveCutObservation(order,[]typedIRRoot{{Func:entry}},nil,p,cut)
  out.StartupAdapterPendingCount=len(cut.startupPending)
+ for origin,id:=range cut.startupUses{
+  out.StartupAdapterSourceOperandsObserved=append(out.StartupAdapterSourceOperandsObserved,id)
+  if q!=nil&&!cut.startupPending[origin]{
+   for _,instance:=range q.byOrigin[origin]{
+    x:=q.Instance(instance)
+    if x!=nil&&x.Origin==origin&&x.External&&x.Decl!=nil&&x.Decl.Body==nil{
+     out.StartupAdaptersInterned=append(out.StartupAdaptersInterned,id)
+     break
+    }
+   }
+  }
+ }
+ sort.Strings(out.StartupAdapterSourceOperandsObserved);sort.Strings(out.StartupAdaptersInterned)
  if startup!=nil&&graphErr==nil&&q!=nil{
   out.StartupAdapterObservationsComplete=len(cut.startupPending)==0&&len(cut.startupUses)==len(startup.Receipts)&&len(cut.startupSeen)==len(startup.Receipts)
  }
@@ -175,7 +190,11 @@ func typedIROwnedV11ObserveGraphScope(p *IRProgram,m typedIROwnedV11Manifest,ent
     if r.DeclarationCustodyRefusal!=""{r.Status="expanded_frame_source_identity_unprobed"}else{r.Status="actual_source_references_expanded"}
    }
   }else if j==q.expanded&&graphErr!=nil{r.Status="partial_failed_frame"}
-  if x.External&&j>=q.expanded&&r.Status=="queued_unexpanded"{r.Status="opaque_external_unprobed"}
+  if x.External&&j>=q.expanded&&r.Status=="queued_unexpanded"{
+   if id:=cut.startupUses[x.Origin];id!=""&&!cut.startupPending[x.Origin]{
+    r.Status="explicit_startup_bodyless_source_use_interned_unexpanded";r.Declaration=id
+   }else{r.Status="opaque_external_unprobed"}
+  }
   out.Instances=append(out.Instances,r)
  }
  sort.Strings(out.StartupAdaptersObserved)
