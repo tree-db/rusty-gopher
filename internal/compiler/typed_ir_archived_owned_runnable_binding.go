@@ -22,6 +22,7 @@ type typedIROwnedArchivedRunnableBinding struct{
  input *typedIROwnedArchiveRunnableInputs
  startup *typedIROwnedArchivedRunnableStartupDispositionPlan
  experiment *typedIROwnedArchivedObserverOnlyPlan // separate explicit experimental execution credential, never a strict seal
+ regeneration *typedIROwnedArchivedObserverOnlyRegeneration // only explicit caller-only successor
  observation *typedIROwnedArchivedCombinedObservation
  carriers *typedIROwnedArchiveLibraryBinding // shared actual typed source/ABI carrier facts, distinct runnable status
  globals *typedIROwnedArchivedCombinedGlobalObservation
@@ -42,6 +43,13 @@ func typedIROwnedArchivedRunnableIRScope(binding *typedIROwnedArchivedRunnableBi
  binding.schedule==nil||binding.boolStartup==nil||binding.boolStartup.source!=source||binding.boolStartup.program!=p||binding.boolStartup.bindings!=b||
  binding.errors==nil||binding.errors.source!=source||binding.errors.program!=p||binding.errors.bindings!=b||binding.errors.planner!=binding.planner||
  binding.observation==nil||binding.observation.candidate!=binding.combined||len(binding.observation.Failure)!=0{return false}
+ if (binding.regeneration==nil)!=(binding.input.regenRequest==nil){return false}
+ if binding.regeneration!=nil{
+  r:=binding.regeneration
+  if !binding.input.observerOnly()||r.input!=binding.input||r.source!=source||r.request!=binding.input.regenRequest||r.previous==nil||
+   r.request==nil||r.request.previous!=r.previous||r.revision==nil||
+   r.revision.SourceAuthority||r.revision.RuntimeAuthority||r.revision.HistoricalNativeExecutedForRevision{return false}
+ }
  if binding.input.observerOnly(){
   return binding.startup==nil&&binding.experiment!=nil&&binding.experiment.checked&&
    binding.carriers.Status=="actual_observer_only_experiment_source_and_shell_binding"&&
@@ -60,14 +68,14 @@ func typedIROwnedArchivedRunnableOwnsSingleViewProof(binding *typedIROwnedArchiv
 
 func typedIROwnedArchivedRunnableBind(input *typedIROwnedArchiveRunnableInputs,source *IRProgram,
  observed *typedIROwnedV11CutRefusal,authority *typedIROwnedArchivedRunnableStartupDispositionPlan)(*typedIROwnedArchivedRunnableBinding,error){
- return typedIROwnedArchivedRunnableBindMode(input,source,observed,authority,nil)
+ return typedIROwnedArchivedRunnableBindMode(input,source,observed,authority,nil,nil)
 }
 func typedIROwnedArchivedObserverOnlyBind(input *typedIROwnedArchiveRunnableInputs,source *IRProgram,
- observed *typedIROwnedV11CutRefusal,experiment *typedIROwnedArchivedObserverOnlyPlan)(*typedIROwnedArchivedRunnableBinding,error){
- return typedIROwnedArchivedRunnableBindMode(input,source,observed,nil,experiment)
+ observed *typedIROwnedV11CutRefusal,experiment *typedIROwnedArchivedObserverOnlyPlan,regeneration *typedIROwnedArchivedObserverOnlyRegeneration)(*typedIROwnedArchivedRunnableBinding,error){
+ return typedIROwnedArchivedRunnableBindMode(input,source,observed,nil,experiment,regeneration)
 }
 func typedIROwnedArchivedRunnableBindMode(input *typedIROwnedArchiveRunnableInputs,source *IRProgram,
- observed *typedIROwnedV11CutRefusal,authority *typedIROwnedArchivedRunnableStartupDispositionPlan,experiment *typedIROwnedArchivedObserverOnlyPlan)(*typedIROwnedArchivedRunnableBinding,error){
+ observed *typedIROwnedV11CutRefusal,authority *typedIROwnedArchivedRunnableStartupDispositionPlan,experiment *typedIROwnedArchivedObserverOnlyPlan,regeneration *typedIROwnedArchivedObserverOnlyRegeneration)(*typedIROwnedArchivedRunnableBinding,error){
  fail:=func(detail string)(*typedIROwnedArchivedRunnableBinding,error){return nil,fmt.Errorf("unproved final bounded original read-only runnable binding: %s",detail)}
  if input==nil||input.combined==nil||input.combined.library==nil||source==nil||source.ownedV7==nil||
  source.ownedV7.archiveCombined!=input.combined||observed==nil||observed.Combined==nil||observed.Source==nil||len(observed.Source.Refusals)!=0||
@@ -144,7 +152,7 @@ func typedIROwnedArchivedRunnableBindMode(input *typedIROwnedArchiveRunnableInpu
  sort.Slice(carrier.Generated,func(i,j int)bool{return carrier.Generated[i].ID<carrier.Generated[j].ID})
  schedule,e:=typedIROwnedArchivedCombinedScheduleFor(source,d);if e!=nil{return nil,e}
  out:=&typedIROwnedArchivedRunnableBinding{source:source,program:p,bindings:b,planner:q,combined:combined.candidate,input:input,startup:authority,experiment:experiment,
- observation:combined,carriers:carrier,globals:combined.Globals,schedule:schedule,boolStartup:combined.boolPlan,errors:combined.Errors,singleView:combined.SingleViewIR}
+ regeneration:regeneration,observation:combined,carriers:carrier,globals:combined.Globals,schedule:schedule,boolStartup:combined.boolPlan,errors:combined.Errors,singleView:combined.SingleViewIR}
  if !typedIROwnedArchivedRunnableIRScope(out,p,b,source){return fail("complete actual final runnable proof pointer identity")}
  return out,nil
 }

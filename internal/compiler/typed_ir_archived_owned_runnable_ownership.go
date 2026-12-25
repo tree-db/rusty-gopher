@@ -420,13 +420,17 @@ func appendTypedIROwnedArchivedRunnableOwnershipFor(r *typedIROwnedArchivedRunna
  if !typedIROwnedArchivedRunnableIRScope(r,r.program,r.bindings,r.source){return fail("different final actual runnable binding after ownership")}
  var envelope any=ledger
  if observerOnly{
-  envelope=typedIROwnedArchivedObserverOnlyOwnership{typedIROwnedArchivedRunnableOwnership:ledger,ObserverOnlyExperiment:true,
+  currentObserverOwnership:=typedIROwnedArchivedObserverOnlyOwnership{typedIROwnedArchivedRunnableOwnership:ledger,ObserverOnlyExperiment:true,
    ActiveSelectedStartupAuthority:true,OriginalUnenteredStartupExecuted:false,UniversalOriginalStartupEquivalence:false,
    StartupDispositionInputRole:"all_original_root_and_owner_identity_custody_only_unentered_startup_not_executed",
    OriginalSourceRootCount:observerActive+observerUnentered,ActiveSelectedSourceRootCount:observerActive,
    OriginalUnenteredSourceRootCount:observerUnentered,OriginalUnenteredOpaqueOwnerCount:observerOpaque,
    CanonicalActiveStockOperationOwnerCount:observerCanonicalOwners}
- }
+  if r.regeneration!=nil{
+   if e:=typedIROwnedArchivedObserverOnlyReconcile(r,&currentObserverOwnership,receipt,out,roles);e!=nil{return e}
+  }
+  envelope=currentObserverOwnership
+ }else if r.regeneration!=nil{return fail("observer-only regeneration cannot use strict runnable ownership")}
  encoded,e:=json.MarshalIndent(envelope,"","  ");if e!=nil{return e}
  out[ledgerPath]=append(encoded,'\n')
  roles[ledgerPath]=ledgerRole

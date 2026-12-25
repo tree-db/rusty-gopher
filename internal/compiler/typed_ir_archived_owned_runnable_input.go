@@ -46,6 +46,7 @@ type typedIROwnedArchiveRunnableInputs struct{
  startupHand map[string][]byte
  runtimeResult,runtimeReceipt []byte // immutable explicit retained native profile metadata only
  runtimeResultPath,runtimeReceiptPath string
+ regenRequest *typedIROwnedArchivedObserverOnlyRegenerationInput // explicit successor only
 }
 
 func typedIROwnedArchiveRunnableDecode(raw []byte)(*typedIROwnedArchiveRunnableSpec,error){
@@ -134,6 +135,11 @@ func(in *typedIROwnedArchiveRunnableInputs) recheck()error{
  if in==nil{return fmt.Errorf("missing explicit bounded runnable input")}
  current,err:=os.ReadFile(in.path);if err!=nil||!bytes.Equal(current,in.raw){return fmt.Errorf("changed exact original runnable request")}
  now,err:=typedIROwnedArchiveRunnableCapture(in.root,in.path,current);if err!=nil{return err}
- if !reflect.DeepEqual(now,in){return fmt.Errorf("changed exact original runnable input/source/hand transaction")}
+ original:=*in;original.regenRequest=nil
+ if !reflect.DeepEqual(now,&original){return fmt.Errorf("changed exact original runnable input/source/hand transaction")}
+ if in.regenRequest!=nil{
+  if !in.observerOnly()||in.regenRequest.spec.CurrentObserverManifestSHA256!=typedIRManualDigest(in.raw){return fmt.Errorf("different actual observer-only regeneration request")}
+  if err:=in.regenRequest.recheck();err!=nil{return err}
+ }
  return nil
 }

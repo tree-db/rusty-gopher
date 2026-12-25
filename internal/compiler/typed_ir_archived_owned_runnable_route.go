@@ -15,7 +15,9 @@ func prepareTypedIROwnedArchiveRunnableInput(src,name string)(*typedIROwnedArchi
  if name==""{return nil,nil}
  path,raw,err:=typedIRManualInputBytes(&IRProgram{Compiler:&Compiler{root:src}},name);if err!=nil{return nil,nil}
  var envelope struct{Schema string `json:"schema"`}
- if err:=json.Unmarshal(raw,&envelope);err!=nil||envelope.Schema!=typedIROwnedArchiveRunnableSchema&&envelope.Schema!=typedIROwnedArchiveObserverOnlySchema{return nil,nil}
+ if err:=json.Unmarshal(raw,&envelope);err!=nil{return nil,nil}
+ if envelope.Schema==typedIROwnedArchiveObserverOnlyRegenerationSchema{return typedIROwnedArchivedObserverOnlyRegenerationCapture(filepath.Dir(path),path,raw)}
+ if envelope.Schema!=typedIROwnedArchiveRunnableSchema&&envelope.Schema!=typedIROwnedArchiveObserverOnlySchema{return nil,nil}
  return typedIROwnedArchiveRunnableCapture(filepath.Dir(path),path,raw)
 }
 type typedIROwnedArchiveRunnableRefusal struct{
@@ -58,6 +60,12 @@ func runTypedIROwnedArchiveRunnable(src,selector,out string,input *typedIROwnedA
  }
  fresh,err:=p.archiveSource.output(out);if err!=nil{refuse("fresh_output",err,nil,nil)}
  fresh,err=typedIRSelectedSourceOutput(p.Compiler.root,fresh);if err!=nil{refuse("fresh_output",err,nil,nil)}
+ var regeneration *typedIROwnedArchivedObserverOnlyRegeneration
+ if input.regenRequest!=nil{
+  if err:=typedIROwnedArchivedObserverOnlyRegenerationPaths(p.Compiler.root,fresh,input.regenRequest);err!=nil{refuse("caller_regeneration_fresh_output",err,nil,nil)}
+  regeneration,err=typedIROwnedArchivedObserverOnlyRegenerationFor(p,input)
+  if err!=nil{refuse("caller_regeneration_archive_source_custody",err,nil,nil)}
+ }
  refused:=owned.observeArchiveSourceCut(p,true)
  observed,ok:=refused.(*typedIROwnedV11CutRefusal)
  if !ok||observed==nil{if refused==nil{refused=fmt.Errorf("missing actual original combined source/IR observation")};refuse("source_observation",refused,nil,nil)}
@@ -74,7 +82,7 @@ func runTypedIROwnedArchiveRunnable(src,selector,out string,input *typedIROwnedA
   experiment,err=typedIROwnedArchivedBindObserverOnly(p,combined,input)
   if err!=nil{refuse("observer_only_active_execution_closure",err,observed,nil)}
   if experiment==nil||!experiment.checked{refuse("observer_only_active_execution_closure",fmt.Errorf("missing actual explicitly approved observer-only active execution proof"),observed,nil)}
-  binding,err=typedIROwnedArchivedObserverOnlyBind(input,p,observed,experiment)
+  binding,err=typedIROwnedArchivedObserverOnlyBind(input,p,observed,experiment,regeneration)
   if err!=nil{refuse("observer_only_runnable_binding",err,observed,nil)}
  }else{
  candidates,err:=typedIROwnedArchivedRunnableOwnershipCandidatesFor(p,combined,input)
@@ -99,8 +107,16 @@ func runTypedIROwnedArchiveRunnable(src,selector,out string,input *typedIROwnedA
  if len(files)==0||len(files["src/main.rs"])==0||len(files["src/lib.rs"])!=0||len(files[primary])==0||len(files[ledger])==0||len(p.Compiler.files)!=0{
   refuse("final_output",fmt.Errorf("different actual bounded original runnable output/ownership receipt"),observed,authority)
  }
+ if regeneration!=nil{
+  if len(files[typedIROwnedArchivedObserverOnlyRegenerationPath])==0{refuse("caller_regeneration_ownership",fmt.Errorf("missing actual fresh caller-only reconciliation receipt"),observed,nil)}
+  if err:=typedIROwnedArchivedObserverOnlyRegenerationPaths(p.Compiler.root,fresh,input.regenRequest);err!=nil{refuse("caller_regeneration_fresh_output",err,observed,nil)}
+  if err:=input.regenRequest.recheck();err!=nil{refuse("caller_regeneration_prior_recheck",err,observed,nil)}
+ }else if len(files[typedIROwnedArchivedObserverOnlyRegenerationPath])!=0{refuse("final_output",fmt.Errorf("unexpected caller regeneration receipt"),observed,authority)}
  p.Compiler.files=files
  if err:=p.Compiler.publishFiles(fresh,"none");err!=nil{refuse("publication",err,observed,authority)}
+ if regeneration!=nil{
+  if err:=input.regenRequest.recheck();err!=nil{fail("typed-ir-owned-observer-regeneration-postpublication",fmt.Sprintf("fresh output was published, but previous immutable input post-publication recheck failed: %v",err))}
+ }
  if observerOnly{fmt.Printf("typed-ir: generated observer-only experiment (%d original generated bodies, %d explicit hand wrappers; unentered original startup NOT EXECUTED; fixture parity not yet observed)\n",len(binding.carriers.Generated),len(binding.carriers.Hand))}else{fmt.Printf("typed-ir: generated bounded original read-only observer (%d original generated bodies, %d explicit hand wrappers; actual explicit startup ownership, not yet executed)\n",len(binding.carriers.Generated),len(binding.carriers.Hand))}
  return 0
 }
