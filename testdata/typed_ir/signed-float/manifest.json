@@ -1,0 +1,87 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 936,
+    "run": 51778747110,
+    "artifact": 17845118924,
+    "artifact_sha256": "417107000ad7e5b5c60c143347fb19b008100c1036bd1510b12b77207f922bd0",
+    "receipt_path": "testdata/typed_ir/signed-float/retained-936.json",
+    "receipt_sha256": "33147d0b809f0c6b8049131d315041e0c2ba7d9df2936186fe2b41e51a20cff0"
+  },
+  "cases": [
+    {
+      "id": "dynamic-signed-float-grid",
+      "neutral_source": "package main\ntype Real float64\ntype Small int16\nfunc show64(x float64) { println(int8(x), int16(x), int32(x), int64(x), int(x)) }\nfunc show32(x float32) { println(int8(x), int16(x), int32(x), int64(x), int(x)) }\nfunc named(x Real) { println(Small(x),int64(x)) }\nfunc main() {\n    z64:=float64(0)\n    for _,x:=range []float64{\n        z64,-z64,0.25,-0.25,0.999,-0.999,1.9,-1.9,\n        127.9,128,-128.9,-129,255.9,256,-255.9,\n        32767.9,32768,-32768.9,-32769,\n        2147483647.875,2147483648,-2147483648.875,-2147483649,\n        9223372036854774784,9223372036854775808,9223372036854777856,\n        -9223372036854775808,-9223372036854777856,\n        1.7976931348623157e308,-1.7976931348623157e308,5e-324,-5e-324,\n        1/z64,-1/z64,z64/z64,-(z64/z64),\n    }{ show64(x); named(Real(x)) }\n    z32:=float32(0)\n    for _,x:=range []float32{\n        z32,-z32,0.25,-0.25,0.999,-0.999,1.9,-1.9,\n        127.9,128,-128.9,-129,255.9,256,-255.9,\n        32767.9,32768,-32768.9,-32769,\n        2147483520,2147483648,-2147483648,-2147483904,\n        9223371487098961920,9223372036854775808,9223373136366403584,\n        -9223372036854775808,-9223373136366403584,\n        3.4028234663852886e38,-3.4028234663852886e38,1e-45,-1e-45,\n        1/z32,-1/z32,z32/z32,-(z32/z32),\n    }{ show32(x) }\n    seed:=uint64(0x123456789abcdef0)\n    for i:=0;i<4096;i++ {\n        seed=seed*6364136223846793005+1\n        x:=float64(int64(seed))/float64(i%257+1)\n        show64(x)\n        show32(float32(x))\n    }\n}\n",
+      "required_markers": [
+        "__rg_float",
+        "i32::MIN",
+        "i64::MIN",
+        "__rg_wide as i8",
+        "__rg_wide as i16"
+      ]
+    },
+    {
+      "id": "unsigned-float-scope",
+      "neutral_source": "package main\nfunc main(){ n:=float64(1.25); println(uint64(n)) }\n",
+      "required_markers": [],
+      "expected_refusal_detail": "typed-ir conversion f64 -> u64 not yet lowered"
+    },
+    {
+      "id": "generic-typeswitch3",
+      "source": {
+        "path": "test/typeparam/typeswitch3.go",
+        "bytes": 837,
+        "git": "b84fdd02eaae3793b175bb6b1ee37c88e7133092",
+        "sha256": "5fcfea9924d088ff1e3df5a05ac137c2f7fd693790e9edf6d2f01951c29e12ce"
+      },
+      "output": {
+        "path": "test/typeparam/typeswitch3.out",
+        "bytes": 59,
+        "git": "05ed5331973bde1144d27c6948a96f4ece4f65bb",
+        "sha256": "e0b807b85ae3a0df85f5a1499f62b6e8721612fcea28d7de1c06eeda491b7b91"
+      }
+    }
+  ],
+  "go_compiler_source_pins": [
+    {
+      "path": "src/cmd/compile/internal/ssagen/ssa.go",
+      "bytes": 269878,
+      "sha256": "d83c6e8be402c91de44bd628edf3246478d4dc67ac08a11593c034e39355adbe",
+      "git": "3da43e715e7df6116c3b0df898b6283b8f2bdefa"
+    },
+    {
+      "path": "src/cmd/compile/internal/ssa/_gen/AMD64.rules",
+      "bytes": 107708,
+      "sha256": "ec81165464b683213b377da1c6b9be24abc630c463894b10196a77de8d970571",
+      "git": "956077d3924011b64df9653e508920a6dcdbf7f2"
+    },
+    {
+      "path": "src/cmd/compile/internal/base/flag.go",
+      "bytes": 22262,
+      "sha256": "796554ec94a3b6eae434ba0cacb4b5cf74c15b6323c593e71e4c818b44015c73",
+      "git": "4a2b7c5434f210dcae99603c606c58fb8dce0c21"
+    },
+    {
+      "path": "src/cmd/compile/internal/ssa/rewriteAMD64.go",
+      "bytes": 1911716,
+      "sha256": "8db64da12aa09b2c48f33e2f7b71ec9d9346fee8c49caf41f2387e59bef8f06d",
+      "git": "d005b15a5752640cd919512a742e076236be04d1"
+    }
+  ],
+  "prior_candidate": {
+    "path": "testdata/typed_ir/signed-float/retained-936.json",
+    "sha256": "33147d0b809f0c6b8049131d315041e0c2ba7d9df2936186fe2b41e51a20cff0",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 37,
+      "detail": "typed-ir conversion f64 -> i64 not yet lowered",
+      "line": 21,
+      "path": "typeswitch3.go"
+    }
+  }
+}

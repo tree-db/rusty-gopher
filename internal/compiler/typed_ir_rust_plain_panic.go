@@ -46,6 +46,96 @@ func typedIRPlainPanicUTF8Leaf(p *IRProgram, q *typedIRInterfacePlanner, importe
 	return active
 }
 
+// A prepared canonical fmt.Sprintf site may format a direct checked
+// builtin integer box without dispatching into any generated callback.
+// This does NOT admit the general native formatter family: named values,
+// interface loads, other fmt APIs, first-class functions and dynamic
+// arguments retain the conservative no-unwind refusal.
+func typedIRPlainPanicFmtLeaf(p *IRProgram, q *typedIRInterfacePlanner, source, imported *types.Package) bool {
+	if q == nil || q.stock == nil || !q.stock.matches(p, q) || imported == nil ||
+		imported.Path() != "fmt" || !imported.Complete() || !q.ownsStandardImport(source, imported) {
+		return false
+	}
+	actual, err := q.actualStockPackage("fmt")
+	if err != nil || actual != imported {
+		return false
+	}
+	fn, _ := imported.Scope().Lookup("Sprintf").(*types.Func)
+	if fn == nil || fn.Pkg() != imported || fn.Origin() != fn {
+		return false
+	}
+	sig, _ := fn.Type().(*types.Signature)
+	if !irStdSignature(sig, true, []types.Type{types.Typ[types.String], types.NewSlice(types.Universe.Lookup("any").Type())}, []types.Type{types.Typ[types.String]}) {
+		return false
+	}
+	active := false
+	for _, f := range p.Functions {
+		if f == nil || len(f.Blocks) == 0 {
+			return false
+		}
+		proof := &typedIRFmtDomain{q:q, fn:f, defs:map[IRValueID]IRInstr{}, uses:map[IRValueID]int{}}
+		for _, place := range f.Places {
+			if place.Base != 0 { proof.uses[place.Base]++ }
+			if place.Index != 0 { proof.uses[place.Index]++ }
+		}
+		for _, b := range f.Blocks {
+			for _, v := range b.Term.Inputs { proof.uses[v]++ }
+			for _, i := range b.Instrs {
+				for _, v := range i.Inputs { proof.uses[v]++ }
+				if i.Callee != 0 { proof.uses[i.Callee]++ }
+				for _, v := range i.Results {
+					if _, exists := proof.defs[v]; exists { return false }
+					proof.defs[v] = i
+				}
+			}
+		}
+		for _, b := range f.Blocks[1:] {
+			for _, i := range b.Instrs {
+				if i.Symbol == 0 || int(i.Symbol) >= len(p.Symbols) { continue }
+				obj := p.Symbols[i.Symbol].Object
+				if obj == nil || obj.Pkg() != imported { continue }
+				if obj != fn || i.Op != IRCall || i.Callee != 0 || i.Closure != 0 ||
+					i.Receiver != IRReceiverNone || i.Spread || i.Ellipsis ||
+					len(i.Inputs) != 2 || len(i.Results) > 1 || len(i.Places) != 0 {
+					return false
+				}
+				pieces, ok := q.fmtPieces[typedIRFmtSite{fn:f, format:i.Inputs[0], pack:i.Inputs[1], symbol:i.Symbol}]
+				if !ok { return false }
+				values, err := proof.packedValues(i.Inputs[1])
+				if err != nil { return false }
+				for _, piece := range pieces {
+					if piece.index < 0 { continue }
+					if piece.index >= len(values) || piece.spec.verb != 'd' ||
+						piece.spec.flags != 0 || piece.spec.width != -1 || piece.spec.precision != -1 {
+						return false
+					}
+				}
+				// Check every actual packed operand, including extras:
+				// Go can format extra arguments in its diagnostic suffix.
+				for _, value := range values {
+					box, ok := proof.defs[value]
+					if !ok || box.Op != IRBox || len(box.Inputs) != 1 || len(box.Results) != 1 ||
+						box.Results[0] != value { return false }
+					t, err := irInterfaceValueType(p, f, box.Inputs[0])
+					if err != nil || t == nil { return false }
+					basic, ok := types.Unalias(t).(*types.Basic)
+					if !ok || basic.Info()&types.IsInteger == 0 || basic.Info()&types.IsUntyped != 0 { return false }
+					target, err := irInterfaceValueType(p, f, value)
+					if err != nil { return false }
+					checked, err := q.Box(t, target)
+					if err != nil || checked.Nil || checked.Dynamic == nil ||
+						!types.Identical(checked.Dynamic.Go, t) { return false }
+				}
+				active = true
+			}
+		}
+	}
+	// Any real stock initialization actions remain owned by the
+	// existing checked startup transaction and final asset revalidation;
+	// no generated callback can be invoked by these builtin integer boxes.
+	return active
+}
+
 func typedIRPlainStringPanicScope(p *IRProgram, q *typedIRInterfacePlanner) error {
 	if p == nil || p.Entry == 0 || p.Function(p.Entry) == nil ||
 		len(p.TestRoots) != 0 || p.TestingPackage != nil || p.TestingType != nil ||
@@ -79,7 +169,8 @@ func typedIRPlainStringPanicScope(p *IRProgram, q *typedIRInterfacePlanner) erro
 			if imported == nil {
 				return fmt.Errorf("builtin panic requires the complete checked source package graph")
 			}
-			if !owners[imported] && !typedIRPlainPanicUTF8Leaf(p, q, imported) {
+			if !owners[imported] && !typedIRPlainPanicUTF8Leaf(p, q, imported) &&
+				!typedIRPlainPanicFmtLeaf(p, q, owner.Source.Type, imported) {
 				return fmt.Errorf("builtin panic with opaque imported package %s requires the unwind owner", imported.Path())
 			}
 		}

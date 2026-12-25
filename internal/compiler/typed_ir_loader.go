@@ -334,11 +334,11 @@ func loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,ca
 	}
 	dir,err:=filepath.EvalSymlinks(filepath.Join(root,selector))
 	if err!=nil||!in(root,dir){return nil,fmt.Errorf("selected package directory is outside the module")}
-	envArgs:=[]string{"env","-json","GOOS","GOARCH","GOFLAGS","GOVERSION","GOROOT","GOPROXY","GONOPROXY","GOSUMDB","GOVCS"}
+	envArgs:=[]string{"env","-json","GOOS","GOARCH","GOFLAGS","GOVERSION","GOROOT","GOPROXY","GONOPROXY","GOSUMDB","GOVCS","GOAMD64","GOEXPERIMENT"}
 	fixedExternalProfile:=externalPlan!=nil||capsulePlan!=nil
 	fixedSourceProfile:=fixedExternalProfile||maintenanceProfile||selectedSourceProfile||ordinaryProfile
 	if fixedSourceProfile||allowArchives{
-		envArgs=append(envArgs,"GOAMD64","CGO_ENABLED","GOEXPERIMENT","GOENV","GOPATH","GOMODCACHE","GOCACHE","GO111MODULE","GOFIPS140","GOCACHEPROG")
+		envArgs=append(envArgs,"CGO_ENABLED","GOENV","GOPATH","GOMODCACHE","GOCACHE","GO111MODULE","GOFIPS140","GOCACHEPROG")
 	}
 	if capsulePlan!=nil||maintenanceProfile||selectedSourceProfile||ordinaryProfile||allowArchives{envArgs=append(envArgs,"GODEBUG")}
 	probe:=typedIRGoCommand(root,envArgs...)
@@ -622,6 +622,7 @@ func loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,ca
 	p.StockPaths=stockPaths
 	p.StockProfile=&typedIRStockProfile{GoRoot:environment.GOROOT,GoVersion:environment.GOVERSION,
 		GoOS:environment.GOOS,GoArch:environment.GOARCH,GoFlags:environment.GOFLAGS,
+		GoAMD64:environment.GOAMD64,GoExperiment:environment.GOEXPERIMENT,
 		packages:stockMetadata,compiledGoFiles:stockCompiled}
 	if capsuleInput!=nil{
 		if p.Entry==0||int(p.Entry)>=len(p.Symbols){return nil,fmt.Errorf("missing actual dependency capsule command entry")}
@@ -778,12 +779,14 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 	var maintenanceModules *typedIRMaintenanceModuleSnapshot
 	if maintenance.Enabled{maintenanceModules=&typedIRMaintenanceModuleSnapshot{}}
 	allowArchives:=mode=="none"&&tests=="omit"&&appendProfile==""&&sourceManifest==""&&ordinaryManifest==""&&
-		externalManifest==""&&capsuleManifest==""&&nativeManifest==""&&!maintenance.Enabled&&
-		(len(manualOptions)==0||len(manualOptions)==1&&manualOptions[0]=="")
+		externalManifest==""&&capsuleManifest==""&&nativeManifest==""&&!maintenance.Enabled&&len(manualOptions)<=1
 	program,err:=loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives,diagnosticTxn)
 	if err!=nil{fail("typed-ir-source",err.Error())}
 	if program.archiveSource!=nil{
 		out,err=program.archiveSource.output(out);if err!=nil{fail("typed-ir-source",err.Error())}
+		if rustSourceMap&&len(manualOptions)==1&&manualOptions[0]!=""{
+			fail("typed-ir-rust-source-map","archive body adapters and emitted source maps require a separately qualified combined contract")
+		}
 	}
 	program.capsuleProgress=progress
 	progress.phase("manual.input")
@@ -992,8 +995,8 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 		}else if program.archiveSource!=nil{
 			deferredArchiveMap=capture
 		}
-		if err=emitTypedIR(program,interfaces,capture);err!=nil{typedIRReport(program,err)}
-	}else if err=emitTypedIR(program,interfaces);err!=nil{typedIRReport(program,err)}
+		if err=emitTypedIRWithDiagnostics(program,interfaces,diagnosticTxn,capture);err!=nil{typedIRReport(program,err)}
+	}else if err=emitTypedIRWithDiagnostics(program,interfaces,diagnosticTxn);err!=nil{typedIRReport(program,err)}
 	progress.phase("output.source_custody")
 	if diagnosticTxn!=nil{diagnosticTxn.stage="custody"}
 	if heapReceipt!=nil{program.Compiler.files["go2rust-append-profile.json"]=heapReceipt}

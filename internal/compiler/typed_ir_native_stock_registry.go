@@ -19,6 +19,7 @@ import (
 // probing a possibly different toolchain.
 type typedIRStockProfile struct {
     GoRoot,GoVersion,GoOS,GoArch,GoFlags string
+    GoAMD64,GoExperiment string // effective Go env, including persisted GOENV
     packages map[string]GoPackage
     compiledGoFiles map[string][]string
 }
@@ -85,6 +86,9 @@ type preparedTypedIRStock struct {
 // Each action authenticates its own source and exact dependent local
 // packages; the common command/test initializer emits it only once.
 type typedIRStockStartupAction interface {
+    // Exact checked stock owner of the prepared runtime action. The
+    // implementation authenticates its own canonical package identity.
+    startupOwner(*IRProgram,*typedIRInterfacePlanner)(*types.Package,error)
     dueFor(IRPackageID)bool
     startupCode(irRustEmitter)(string,error)
     revalidate()error

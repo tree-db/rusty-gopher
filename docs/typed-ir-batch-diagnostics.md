@@ -28,7 +28,22 @@ do not do the extra graph/body work.
 
 Each declaration row includes stable checked identity, original file,
 line/column, exact original source/region SHA-256, effective Go file
-language version, and checked signature. The report distinguishes:
+language version, and checked signature. The report distinguishes the existing local IR body checks from actual
+Rust body-render refusals. When normal emission stops in a checked function,
+the optional report records that exact original declaration / instance /
+lexical frame and original refusal. In the first plain ordinary profile with
+all source imports checked as generated local packages, the diagnostic pass
+also renders each actual bound body separately using a fresh renderer
+context. The first replay must match the original normal error exactly;
+otherwise additional body claims are discarded. The `emission.bodies` rows
+record `direct_emit_failure` or `body_render_checked` (not a Cargo pass).
+A mapped error includes its exact source span; a renderer error without
+a checked span retains the actual body owner but no invented location.
+Additional profiles may provide the original body owner only. Nothing
+is published after a normal refusal. These results do not extend manual
+replacement eligibility.
+
+The report distinguishes:
 
 - **direct_failure:** an independent actual body/lexical frame lowering
   or local IR verification refusal, with the exact source error and stage.

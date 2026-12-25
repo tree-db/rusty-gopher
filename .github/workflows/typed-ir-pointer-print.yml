@@ -1,0 +1,112 @@
+name: Ordinary typed-IR checked pointer diagnostic
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-pointer-print.yml'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'internal/compiler/**'
+      - 'testdata/typed_ir/pointer-print/**'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-pointer-print-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pointer-print:
+    name: Optional / checked pointer diagnostic
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-pointer-print' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Build exact prospective compiler
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 054d5a2f2a9626c930c65733444f8382df2743c7
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/pointer-print-compiler" .
+          {
+            printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nevent_base=%s\nactual_base=%s\nhead=%s\n' \
+              "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_BASE" "$EXPECTED_BASE" "$EVENT_HEAD"
+            sha256sum "$tmp/pointer-print-compiler"
+          } > "$tmp/pointer-print-provenance.txt"
+      - name: Actual runtime backing-address unit
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          rustc --edition=2021 --test internal/compiler/runtime/go_memory_test.rs -o "$tmp/pointer-memory-test" >"$tmp/pointer-memory-build.stdout" 2>"$tmp/pointer-memory-build.stderr"
+          "$tmp/pointer-memory-test" --exact pointer_diagnostic_address_is_actual_backing_and_alias_stable >"$tmp/pointer-memory-unit.stdout" 2>"$tmp/pointer-memory-unit.stderr"
+          cat "$tmp/pointer-memory-unit.stdout"
+          grep -F '1 passed' "$tmp/pointer-memory-unit.stdout"
+      - name: Actual native/Rust pointer relations and retained original
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          python3 -IB scripts/verify/replay-measured-ordinary.py \
+            --compiler "$tmp/pointer-print-compiler" --manifest testdata/typed_ir/pointer-print/manifest.json --go "$(command -v go)" \
+            --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" \
+            --out "$tmp/pointer-print-proof"
+      - name: Retain exact source and actual execution evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-checked-pointer-print-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/pointer-print-provenance.txt
+            ${{ runner.temp }}/pointer-print-proof/*.json
+            ${{ runner.temp }}/pointer-print-proof/*.stdout
+            ${{ runner.temp }}/pointer-print-proof/*.stderr
+            ${{ runner.temp }}/pointer-print-proof/*.status
+            ${{ runner.temp }}/pointer-print-proof/*/*.json
+            ${{ runner.temp }}/pointer-print-proof/*/*.stdout
+            ${{ runner.temp }}/pointer-print-proof/*/*.stderr
+            ${{ runner.temp }}/pointer-print-proof/*/*.status
+            ${{ runner.temp }}/pointer-print-proof/*/*.d
+            ${{ runner.temp }}/pointer-print-proof/*/source/**/*.go
+            ${{ runner.temp }}/pointer-print-proof/*/source/go.mod
+            ${{ runner.temp }}/pointer-print-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/pointer-print-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/pointer-print-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/pointer-print-proof/*/*.out
+            ${{ runner.temp }}/pointer-print-proof/*/generated/**/LICENSE*
+            ${{ runner.temp }}/pointer-print-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/pointer-print-proof/*/generated/rustfmt.toml
+            ${{ runner.temp }}/pointer-memory-build.stdout
+            ${{ runner.temp }}/pointer-memory-build.stderr
+            ${{ runner.temp }}/pointer-memory-unit.stdout
+            ${{ runner.temp }}/pointer-memory-unit.stderr

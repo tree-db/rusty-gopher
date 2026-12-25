@@ -178,74 +178,6 @@ func (s *typedIROrdinaryArchivedSource) pins(rows []typedIRSelectedListPackage, 
 	return ret, nil
 }
 
-// Use the shared source checker. The emitting profile additionally refuses
-// any opaque non-stock owner or opaque edge that could be scheduled after
-// source initialization. Independent source initializers use the exact
-// lexical-ready order over the complete authenticated package graph.
-func (s *typedIROrdinaryArchivedSource) verifyStartupScope(graph *typedIRArchivedGraph) error {
-	rows := map[string]typedIRSelectedListPackage{}
-	for _, r := range s.rows {
-		rows[r.ImportPath] = r
-	}
-	direct := map[string][]string{}
-	for _, r := range s.rows {
-		var err error
-		direct[r.ImportPath], err = typedIRArchivedDirect(r, rows)
-		if err != nil {
-			return err
-		}
-	}
-	reaches := func(start string) map[string]bool {
-		got := map[string]bool{}
-		seen := []string{start}
-		for len(seen) != 0 {
-			n := seen[len(seen)-1]
-			seen = seen[:len(seen)-1]
-			if got[n] {
-				continue
-			}
-			got[n] = true
-			seen = append(seen, direct[n]...)
-		}
-		return got
-	}
-	// Only opaque imports explicitly imported by generated source can have
-	// admitted operations; check them even if no operation runs at entry.
-	var opaqueEdges []string
-	var initialized []string
-	for _, id := range graph.checker.c.keys() {
-		p := graph.checker.c.pkgs[id]
-		for _, dep := range p.Type.Imports() {
-			n := dep.Path()
-			if graph.checker.c.pkgs[n] == nil && !slices.Contains(opaqueEdges, n) {
-				opaqueEdges = append(opaqueEdges, n)
-			}
-		}
-		hasStartup := len(p.Info.InitOrder) > 0
-		for _, f := range p.Files {
-			for _, decl := range f.Decls {
-				if f, ok := decl.(*ast.FuncDecl); ok && f.Recv == nil && f.Name.Name == "init" {
-					hasStartup = true
-				}
-			}
-		}
-		if hasStartup {
-			initialized = append(initialized, id)
-		}
-	}
-	sort.Strings(opaqueEdges)
-	for _, n := range initialized {
-		in := reaches(n)
-		for _, opaque := range opaqueEdges {
-			if !in[opaque] {
-				return fmt.Errorf("unproved opaque startup predecessor of archived source %s: %s", n, opaque)
-			}
-		}
-	}
-	_, err := typedIRArchivedStartupSchedule(s.rows)
-	return err
-}
-
 // Schedule all checked packages before projecting generated owners. A silent
 // package can unblock a lexically earlier initialized package, even if no
 // runtime task survives for that silent package. Opaque dependencies must
@@ -262,44 +194,27 @@ func typedIRArchivedStartupSchedule(input []typedIRSelectedListPackage) ([]strin
 	if len(rows) == 0 {
 		return nil, fmt.Errorf("missing archived startup graph")
 	}
-	names := typedIRArchivedMapKeys(rows)
-	sort.Strings(names)
-	edges := make(map[string][]string, len(rows))
-	for _, name := range names {
-		direct, err := typedIRArchivedDirect(rows[name], rows)
-		if err != nil {
-			return nil, err
-		}
-		edges[name] = direct
-	}
-	seen := make(map[string]bool, len(rows))
-	order := make([]string, 0, len(rows))
-	for len(order) < len(names) {
-		found := false
-		for _, name := range names {
-			if seen[name] {
-				continue
-			}
-			ready := true
-			for _, dep := range edges[name] {
-				if !seen[dep] {
-					ready = false
-					break
-				}
-			}
-			if !ready {
-				continue
-			}
-			seen[name] = true
-			order = append(order, name)
-			found = true
-			break
-		}
-		if !found {
-			return nil, fmt.Errorf("archived startup package cycle")
+	edges:=make(map[string][]string,len(rows))
+	all:=make(map[string]bool,len(rows))
+	main:=""
+	for name,row:=range rows{
+		direct,err:=typedIRArchivedDirect(row,rows)
+		if err!=nil{return nil,err}
+		edges[name]=direct
+		all[name]=true
+		if row.Name=="main"&&!row.DepOnly{
+			if main!=""{return nil,fmt.Errorf("multiple archived executable startup roots")}
+			main=name
 		}
 	}
-	return order, nil
+	if rows["runtime"].ImportPath!=""{
+		roots,err:=typedIRArchivedRuntimeRootPlan(rows,edges,main)
+		if err!=nil{return nil,err}
+		return roots.EffectiveOrder,nil
+	}
+	// Pure graph tests do not supply actual SDK/linker metadata; real
+	// archived command source custody always requires runtime root proof.
+	return typedIRArchivedLexicalOrder(all,edges)
 }
 
 func (s *typedIROrdinaryArchivedSource) projectedStartupOrder(p *IRProgram) ([]IRPackageID, error) {
@@ -375,8 +290,8 @@ func prepareTypedIROrdinaryArchivedSource(root, dir string, probe *exec.Cmd, env
 	}
 	s.compatibility,err=prepareTypedIRArchivedCompatibility(s.env,s.graph)
 	if err!=nil{return nil,nil,err}
-	if err = s.verifyStartupScope(s.graph); err != nil {
-		return nil, nil, err
+	if _,err=typedIRArchivedStartupSchedule(s.rows);err!=nil{
+		return nil,nil,err
 	}
 	s.origins = map[*ast.File]typedIROrdinaryArchivedOrigin{}
 	for _, id := range s.graph.checker.c.keys() {
@@ -427,7 +342,7 @@ func (s *typedIROrdinaryArchivedSource) verify(p *IRProgram) error {
 	if err != nil {
 		return err
 	}
-	if graph.main != s.graph.main || !slices.Equal(graph.opaque, s.graph.opaque) {
+	if graph.main != s.graph.main || !slices.Equal(graph.opaque, s.graph.opaque)||!reflect.DeepEqual(graph.runtimeRoots,s.graph.runtimeRoots) {
 		return fmt.Errorf("archived ordinary dependency graph changed")
 	}
 	compatibility,err:=prepareTypedIRArchivedCompatibility(s.env,graph)
@@ -437,9 +352,6 @@ func (s *typedIROrdinaryArchivedSource) verify(p *IRProgram) error {
 	if err!=nil{return err}
 	freshImplicit,err:=graph.implicitLanguageRows()
 	if err!=nil||!slices.Equal(firstImplicit,freshImplicit){return fmt.Errorf("archived implicit checked file language changed")}
-	if err = s.verifyStartupScope(graph); err != nil {
-		return err
-	}
 	projected, err := s.projectedStartupOrder(p)
 	if err != nil || !slices.Equal(projected, p.InitPackages) {
 		return fmt.Errorf("different actual archived ordinary package startup order")
@@ -462,6 +374,33 @@ func (s *typedIROrdinaryArchivedSource) verify(p *IRProgram) error {
 	return nil
 }
 
+// Source custody proves graph order, not native stock behavior. Only the
+// final prepared ordinary stock transaction may substitute an opaque
+// import's startup. Existing providers authenticate those owned effects;
+// no path spelling, lack of IR use or absent runtime action itself grants
+// an import. Each emitted stock startup action is bound to the actual
+// canonical checked package owner and projected at its exact native node.
+func(s *typedIROrdinaryArchivedSource) verifyPreparedStartupScope(p *IRProgram,q *typedIRInterfacePlanner)error{
+	if s==nil||p==nil||q==nil||p.archiveSource!=s||q.program!=p||
+		q.stock==nil||!q.stock.matches(p,q){
+		return fmt.Errorf("missing final prepared ordinary archived stock startup owner")
+	}
+	projected,err:=s.projectedStartupOrder(p)
+	if err!=nil||!slices.Equal(projected,p.InitPackages){
+		return fmt.Errorf("different actual archived prepared startup order")
+	}
+	if _,_,err=s.preparedStockActionProjection(p,q,q.stock.initializationActions());err!=nil{return err}
+	for _,owner:=range p.Packages[1:]{
+		if owner.Source==nil||owner.Source.Type==nil{return fmt.Errorf("missing final archived source startup owner")}
+		for _,dep:=range owner.Source.Type.Imports(){
+			if p.packageIDs[dep]==0&&!q.ownsStandardImport(owner.Source.Type,dep){
+				return fmt.Errorf("typed-ir external package initialization not yet lowered: %s",dep.Path())
+			}
+		}
+	}
+	return nil
+}
+
 func (s *typedIROrdinaryArchivedSource) output(out string) (string, error) {
 	dst, err := typedIRSelectedSourceOutput(s.root, out)
 	if err != nil {
@@ -476,6 +415,14 @@ func (s *typedIROrdinaryArchivedSource) output(out string) (string, error) {
 func (s *typedIROrdinaryArchivedSource) appendReceipt(p *IRProgram) error {
 	compatibility,err:=s.compatibilityReceipt(p)
 	if err!=nil{return err}
+	if s.graph==nil||s.graph.runtimeRoots==nil{return fmt.Errorf("missing actual archived executable runtime-root receipt")}
+	roots,err:=json.MarshalIndent(struct{
+		Schema string
+		*typedIRArchivedRuntimeRoots
+		SDKSourceSHA256 map[string]string
+	}{typedIRArchivedRuntimeRootSchema,s.graph.runtimeRoots,typedIRArchivedRuntimeRootPins},"","  ")
+	if err!=nil{return err}
+	p.Compiler.files["go2rust-ordinary-archive-runtime-roots.json"]=append(roots,'\n')
 	implicit,err:=s.graph.implicitLanguageRows()
 	if err!=nil{return err}
 	if compatibility!=nil{

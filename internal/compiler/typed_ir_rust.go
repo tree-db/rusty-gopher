@@ -284,8 +284,9 @@ func(e irRustEmitter) convert(from,to IRTypeID,x string)(string,error){
 	if e.isInteger(from)&&e.isString(to){
 		return "{ let n = "+x+" as i128; let ch = if n < 0 || n > 0x10ffff { '\\u{fffd}' } else { char::from_u32(n as u32).unwrap_or('\\u{fffd}') }; ch.to_string().into_bytes() }",nil
 	}
-	// Float->integer outside exactly represented values is target
-	// dependent in Go. Do not silently use Rust's saturating cast.
+	if code,handled,err:=e.checkedSignedFloatConvert(from,to,a,b,x);handled||err!=nil{return code,err}
+	// Other float->integer conversions remain target dependent in Go.
+	// Do not silently use Rust's saturating cast.
 	return "",fmt.Errorf("typed-ir conversion %s -> %s not yet lowered",a,b)
 }
 func(e irRustEmitter) printOperand(id IRValueID)(string,error){
@@ -295,6 +296,16 @@ func(e irRustEmitter) printOperand(id IRValueID)(string,error){
 	base,err:=e.base(ty);if err!=nil{return "",err}
 	if e.isInteger(ty)||base.Kind==IRTypeBasic&&(base.Basic==types.Bool||base.Basic==types.UntypedBool){
 		return v+".to_string().as_bytes()",nil
+	}
+	if base.Kind==IRTypePointer && base.Elem!=0 && int(base.Elem)<len(e.p.Types) {
+		layout,concrete:=concreteGoMemoryLayout(e.p.Types[base.Elem].Go,e.p.GoSizes)
+		rt,typeErr:=e.rustType(ty)
+		memory,handled,memoryErr:=e.memoryType(ty)
+		// Only the actual generic owned Ptr location has a proved address.
+		// Native/manual resources and zero-size Go pointees remain outside.
+		if concrete&&layout.Width>0&&typeErr==nil&&memoryErr==nil&&handled&&rt==memory&&strings.HasPrefix(rt,"crate::go_memory::Ptr<"){
+			return v+".diagnostic_address_bytes().as_slice()",nil
+		}
 	}
 	return "",fmt.Errorf("scalar print formatting not yet lowered for %s",base.Go)
 }
@@ -590,6 +601,10 @@ pub(crate) fn write_bytes(bytes: &[u8]) {
 `
 
 func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typedIRRustSourceMapCapture)error{
+	return emitTypedIRWithDiagnostics(p,interfaces,nil,maps...)
+}
+
+func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner,diagnostics *typedIRDiagnosticTxn,maps ...*typedIRRustSourceMapCapture)error{
 	if p==nil||p.Compiler==nil{return fmt.Errorf("missing typed IR source")}
 	if interfaces==nil{return fmt.Errorf("missing bound typed interface graph")}
 	var sourceMap *typedIRRustSourceMapCapture
@@ -643,6 +658,9 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 	out["src/go_fmt_scalar.rs"]=fmtAsset
 	license,patents:=licenses.Go1263();out["LICENSE-Go"],out["PATENTS-Go"]=license,patents
 	if interfaces.stock!=nil{if err:=interfaces.stock.appendAssets(p,interfaces,&root,out);err!=nil{return err}}
+	if p.archiveSource!=nil{
+		if err:=p.archiveSource.verifyPreparedStartupScope(p,interfaces);err!=nil{return err}
+	}
 	if err:=appendTypedIRDependencyCapsuleAssets(e,&root,out);err!=nil{return err}
 	if err:=appendTypedIRManualResourceAssets(e,&root,out);err!=nil{return err}
 	if err:=appendTypedIRManualLocalResourceAssets(e,&root,out);err!=nil{return err}
@@ -725,7 +743,11 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 				bodyEmitter:=e
 				if privateAppend!=nil||privateAppendPhases!=nil{bodyEmitter.privateAppendFile,bodyEmitter.privateAppendStart=rustPath,code.Len()}
 				if ordinaryResource!=nil{bodyEmitter.ordinaryResourceFile,bodyEmitter.ordinaryResourceStart=rustPath,code.Len()}
-				x,err:=bodyEmitter.functionWithCapsuleEmissions(fn,capture,external,capsule);if err!=nil{return err}
+				x,err:=bodyEmitter.functionWithCapsuleEmissions(fn,capture,external,capsule)
+				if err!=nil{
+					if diagnostics!=nil{diagnostics.noteEmissionFailure(bodyEmitter,fn,err)}
+					return err
+				}
 				if capture!=nil{
 					if capture.functionEnd!=code.Len()+len(x){return fmt.Errorf("different actual initializer emitted function range")}
 					capture.owner.emission=capture
@@ -763,6 +785,7 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 	layouts,err:=e.memoryRecordModule(roots);if err!=nil{return err}
 	out["src/go_memory_types.rs"]=[]byte(layouts)
 	rootPath:="src/lib.rs"
+	var archivedStartup *typedIRArchivedStartupCapture
 	if testMode{
 		if err:=e.writeOriginalTestMain(&root);err!=nil{return err}
 		rootPath="src/go_test_main.rs"
@@ -770,12 +793,18 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 		fn:=p.Function(p.Entry);if fn==nil||len(fn.Params)!=0||len(fn.Results)!=0||fn.Receiver!=0{return fmt.Errorf("invalid command entry signature")}
 		mainStart:=root.Len()
 		root.WriteString("fn main() {\n")
-		if err:=e.writePackageInitializers(&root);err!=nil{return err}
+		if p.archiveSource!=nil{
+			archivedStartup=&typedIRArchivedStartupCapture{}
+			if err:=e.writePackageInitializers(&root,archivedStartup);err!=nil{return err}
+		}else if err:=e.writePackageInitializers(&root);err!=nil{return err}
 		fmt.Fprintf(&root,"    %s();\n}\n",e.symbol(p.Entry))
 		rootPath="src/main.rs"
 		if ordinaryResource!=nil{if err:=ordinaryResource.recordMain(rootPath,mainStart,root.String()[mainStart:]);err!=nil{return err}}
 	}
 	out[rootPath]=[]byte(root.String())
+	if archivedStartup!=nil{
+		if err:=archivedStartup.appendReceipt(e,rootPath,out);err!=nil{return err}
+	}
 	if err:=finishTypedIRExternalValueEmission(e,rootPath,out);err!=nil{return err}
 	cargoManifest:="[package]\nname = \"go2rust-output\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n"
 	if testMode{cargoManifest+="autotests = false\n\n[[test]]\nname = \"original_go\"\npath = \"src/go_test_main.rs\"\nharness = false\n"}

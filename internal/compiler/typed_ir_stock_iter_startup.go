@@ -282,6 +282,17 @@ func (r *typedIRIterStartup) ownsStandardImport(p *IRProgram,source,dep *types.P
     }
     return false
 }
+func(r *typedIRIterStartup) startupOwner(p *IRProgram,q *typedIRInterfacePlanner)(*types.Package,error){
+    if r==nil||r.stock==nil||r.facts==nil||!r.stock.matches(p,q)||
+        r.facts.stock==nil||r.facts.program!=p||r.facts.planner!=q{
+        return nil,fmt.Errorf("different actual prepared iter startup owner")
+    }
+    actual,err:=typedIRStockPushIteratorPackage(q)
+    if err!=nil{return nil,err}
+    if actual!=r.facts.stock{return nil,fmt.Errorf("different checked iter startup package identity")}
+    return actual,nil
+}
+
 func (r *typedIRIterStartup) dueFor(id IRPackageID) bool {
     if r==nil||id==0{return false}
     for _,actual:=range r.due{if id==actual{return true}}
