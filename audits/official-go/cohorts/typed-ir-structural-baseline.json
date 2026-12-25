@@ -1,0 +1,28 @@
+{
+  "schema": "rusty-gopher-ordinary-plain-run-baseline/v1",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "version": "go1.26.3",
+  "platform": "linux/amd64",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "testdir_sha256": "a51e70082b44e158392dc4d99dfbd73b2abf2eb75caf17c8c99cd5f2035c781b",
+  "purpose": "Independently frozen unchanged official Go commands with structurally distinct composite initialization and embedded receiver/interface dispatch. Actual native Go oracle; no source-specific translator routing or substitute.",
+  "cases": [
+    {
+      "id": "ken-embed",
+      "path": "test/ken/embed.go",
+      "bytes": 4371,
+      "git": "f7ca0665e26f87f896be328f5c08737c3b16c317",
+      "sha256": "66678c52d0b49cc3225d97d347e1c7e24635069bf8663a6d268bee00c23e4a32",
+      "output": null
+    },
+    {
+      "id": "ken-complit",
+      "path": "test/ken/complit.go",
+      "bytes": 4370,
+      "git": "bc50bbe224c35278289513bfed53d2018e0496a4",
+      "sha256": "b548cdfea3b291a17c56531c83ac9dce30329918465dad5d95ad453c556fb3d0",
+      "output": null
+    }
+  ]
+}
