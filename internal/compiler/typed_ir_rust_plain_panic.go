@@ -1,0 +1,103 @@
+package compiler
+
+import (
+	"fmt"
+	"go/types"
+)
+
+// The current ordinary defer owner deliberately implements normal exits only.
+// An immediate unrecovered panic may terminate the process only when no
+// selected source callable can register a defer or recover the panic, and
+// no hand/native body could hide either operation. Leave all other panic
+// cases explicit until the actual unwind owner supports them.
+func typedIRPlainStringPanicScope(p *IRProgram) error {
+	if p == nil || p.Entry == 0 || p.Function(p.Entry) == nil ||
+		len(p.TestRoots) != 0 || p.TestingPackage != nil || p.TestingType != nil ||
+		p.manualPlan != nil || p.manualOrdinaryResources != nil ||
+		p.manualResourcePlan != nil || p.manualLocalResourceSource != nil ||
+		p.manualLocalResourcePlan != nil || p.manualUnsafeRegions != nil ||
+		p.externalPlan != nil || p.externalValueStartup != nil ||
+		p.externalValueEmission != nil || p.externalManualProvider != nil ||
+		len(p.externalManualEmissions) != 0 || len(p.manualBodies) != 0 ||
+		len(p.manualInitializers) != 0 ||
+		p.dependencyCapsuleInput != nil || p.dependencyCapsuleProgram != nil ||
+		p.localSourceDisposition != nil || p.selectedSourceDispositions != nil || p.privateInitializerPartition != nil ||
+		p.selectedSubsetUse != nil {
+		return fmt.Errorf("builtin panic requires an ordinary generated command without explicit body/resource/effect substitutions")
+	}
+	// Opaque stock/native code may call a generated callback while its own
+	// defers are active. The initial no-unwind proof must own every imported
+	// callable package; merely finding no local IRDefer is insufficient.
+	if len(p.Packages) < 2 {
+		return fmt.Errorf("builtin panic requires the complete checked source package graph")
+	}
+	owners := map[*types.Package]bool{}
+	for _, owner := range p.Packages[1:] {
+		if owner.Source == nil || owner.Source.Type == nil || owners[owner.Source.Type] {
+			return fmt.Errorf("builtin panic requires the complete checked source package graph")
+		}
+		owners[owner.Source.Type] = true
+	}
+	for _, owner := range p.Packages[1:] {
+		for _, imported := range owner.Source.Type.Imports() {
+			if imported == nil {
+				return fmt.Errorf("builtin panic requires the complete checked source package graph")
+			}
+			if !owners[imported] {
+				return fmt.Errorf("builtin panic with opaque imported package %s requires the unwind owner", imported.Path())
+			}
+		}
+	}
+	for _, f := range p.Functions {
+		if f == nil || len(f.Blocks) == 0 || f.ManualAdapter != 0 || f.localResource != nil {
+			return fmt.Errorf("builtin panic requires the complete entered generated source graph")
+		}
+		if f.RangeDeferOwner != 0 {
+			return fmt.Errorf("builtin panic with an actual deferred registration requires the unwind owner")
+		}
+		for _, b := range f.Blocks[1:] {
+			for _, i := range b.Instrs {
+				if i.Op == IRDefer {
+					return fmt.Errorf("builtin panic with an actual deferred registration requires the unwind owner")
+				}
+				if i.Symbol != 0 && int(i.Symbol) < len(p.Symbols) &&
+					p.Symbols[i.Symbol].Object == types.Universe.Lookup("recover") {
+					return fmt.Errorf("builtin panic with recover requires the unwind owner")
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func (e irRustEmitter) plainStringPanicCall(i IRInstr, s IRSymbol) (string, error) {
+	if e.p == nil || e.fn == nil || e.p.Function(e.fn.Symbol) != e.fn ||
+		s.Object != types.Universe.Lookup("panic") || s.Kind != IRSymbolBuiltin ||
+		i.Op != IRCall || i.Symbol != s.ID || i.Callee != 0 || i.Instance != 0 ||
+		i.Closure != 0 || i.Receiver != IRReceiverNone || i.DeclaringReceiver != 0 ||
+		len(i.FieldPath) != 0 || i.Spread || i.Ellipsis ||
+		len(i.Inputs) != 1 || len(i.Results) != 0 || len(i.Places) != 0 {
+		return "", irUnsupported(i.Span, "invalid direct checked builtin panic")
+	}
+	if err := typedIRPlainStringPanicScope(e.p); err != nil {
+		return "", irUnsupported(i.Span, "%s", err)
+	}
+	id, err := e.valueType(i.Inputs[0])
+	if err != nil {
+		return "", irUnsupported(i.Span, "%s", err)
+	}
+	t, err := e.typ(id)
+	if err != nil || t.Go == nil ||
+		(!types.Identical(t.Go, types.Typ[types.String]) &&
+			!types.Identical(t.Go, types.Typ[types.UntypedString])) {
+		return "", irUnsupported(i.Span, "builtin panic currently requires the exact ordinary string operand")
+	}
+	// Match the canonical Go panic message, including indentation after
+	// every embedded newline and the raw byte-string carrier. No stack
+	// traceback parity is claimed; normal Go fatal process status is 2.
+	// The original checked operand has already been evaluated exactly once.
+	v := e.value(i.Inputs[0])
+	return "{ let mut go_panic_message = b\"panic: \".to_vec();\n" +
+		"for &go_panic_byte in " + v + ".iter() { go_panic_message.push(go_panic_byte); if go_panic_byte == b'\\n' { go_panic_message.push(b'\\t'); } }\n" +
+		"go_panic_message.push(b'\\n');\ncrate::typed_ir_runtime::write_bytes(&go_panic_message);\nstd::process::exit(2);\n}\n", nil
+}
