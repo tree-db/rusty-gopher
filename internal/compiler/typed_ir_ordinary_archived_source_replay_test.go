@@ -223,6 +223,47 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		}
 		write("runtime-root-resume.txt",[]byte("prior run 51776576802 artifact 17845590162 sha256 21e649f72104dcc23d11a9e0d22e35c87075833399330f61d80510dfa6f09df1\nunchanged prior native executable not rebuilt; only current Rust candidate is executed\n"))
 	}
+	actionResume:=os.Getenv("RG_ORDINARY_ARCHIVE_ACTION_RESUME")
+	actionNative:=map[string]map[string][]byte{}
+	if actionResume!=""{
+		if localDarwin||resume!=""||runtimeResume!=""||!filepath.IsAbs(actionResume){
+			t.Fatal("stock-action resume requires its own exact pinned Linux receipt directory")
+		}
+		pins:=map[string]map[string]string{
+			"action-after-independent-source":{
+				"go-build.status":"9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+				"go-build.stderr":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+				"go-build.stdout":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+				"go.status":"9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+				"go.stderr":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+				"go.stdout":"195a5c8e97f8615dc7bddc79157ae633626778249ba798056d639abf2ca7f489",
+				"selected-graph.status":"9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+				"selected-graph.stderr":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+				"selected-graph.stdout":"a4647bba233911acee95f0c3fda181da98d467c55432f7241f1e0783f9da62e5",
+			},
+			"action-explicit-slices":{
+				"go-build.status":"9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+				"go-build.stderr":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+				"go-build.stdout":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+				"go.status":"9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+				"go.stderr":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+				"go.stdout":"745870127300b24c50dc8e0e85e38df206f8e9e65840495834492a7147f83fd1",
+				"selected-graph.status":"9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+				"selected-graph.stderr":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+				"selected-graph.stdout":"ce363a2adab3bb3737275b9fdb983e5b5a558f5f9e26a736ef62be1385275145",
+			},
+		}
+		for label,files:=range pins{
+			actionNative[label]=map[string][]byte{}
+			for name,digest:=range files{
+				raw,err:=os.ReadFile(filepath.Join(actionResume,label,name))
+				if err!=nil||externalSHA(raw)!=digest{t.Fatalf("different retained actual explicit action native receipt: %s/%s",label,name)}
+				actionNative[label][name]=raw
+				write("retained-"+label+"-"+name,raw)
+			}
+		}
+		write("stock-action-resume.txt",[]byte("prior fmt+bits run 51775975218 artifact 17845370685 SHA 5c6dc2897179468a7e4405ffafc4ceceea763dff73fbc51d7f4ec8170e4474ee\nprior SortFunc run 51778185938 artifact 17845327909 SHA 8729ad65f83a1508b01cbc51b5e65cf2b05f4117288065a667ab16af6c130ec2\nprior native executables not rebuilt or rerun\n"))
+	}
 	cases:=archiveTestStartupCases()
 	if os.Getenv("RG_ORDINARY_ARCHIVE_SIDECARS_ONLY")=="1"{
 		if resume!=""||localDarwin{t.Fatal("sidecar qualification requires its own pinned Linux run")}
@@ -231,6 +272,13 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 	if os.Getenv("RG_ORDINARY_ARCHIVE_PREPARED_STARTUP_ONLY")=="1"{
 		if resume!=""||localDarwin||os.Getenv("RG_ORDINARY_ARCHIVE_SIDECARS_ONLY")=="1"{t.Fatal("prepared startup qualification requires its own pinned Linux run")}
 		cases=archiveTestPreparedStartupCases()
+	}
+	if os.Getenv("RG_ORDINARY_ARCHIVE_ACTIONS_ONLY")=="1"{
+		if resume!=""||runtimeResume!=""||actionResume==""||localDarwin||
+			os.Getenv("RG_ORDINARY_ARCHIVE_PREPARED_STARTUP_ONLY")=="1"||os.Getenv("RG_ORDINARY_ARCHIVE_SIDECARS_ONLY")=="1"{
+			t.Fatal("stock-action qualification requires its own retained native pinned Linux run")
+		}
+		cases=archiveTestActionOrderCases()
 	}
 	for _, row := range cases {
 		if resume!=""&&!slices.Contains([]string{"historic-implicit-donor","modern-explicit-language-twin","modern-implicit-donor-twin","historic-panicnil-sensitive"},row.name){continue}
@@ -252,7 +300,8 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		}
 		reuseHistorical:=resume!=""&&name=="historic-implicit-donor"
 		reuseRuntime:=runtimeResume!=""&&name=="independent-owned-stock"
-		reuseNative:=reuseHistorical||reuseRuntime
+		reuseAction:=actionResume!=""&&actionNative[name]!=nil
+		reuseNative:=reuseHistorical||reuseRuntime||reuseAction
 		var observed,stderr,buildLog []byte
 		if reuseHistorical{
 			// Exact retained actual native process and compile trace. There
@@ -271,6 +320,20 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 				if err!=nil||externalSHA(raw)!=digest{t.Fatalf("different exact retained runtime-root native source: %s",path)}
 			}
 			observed,stderr,buildLog=runtimeNative["go.stdout"],runtimeNative["go.stderr"],runtimeNative["go-build.stderr"]
+		}else if reuseAction{
+			mainSHA:="3719bc592f8139139293b3ec47f94d19a46918c9f174bade3b1af5131d68c18e"
+			if name=="action-explicit-slices"{mainSHA="8d4c0d369554fa2895cf7ec1c0cd3d70ca109f5b65d0492e65f274a7b80cec86"}
+			for path,digest:=range map[string]string{
+				filepath.Join(app,"same.go"):mainSHA,
+				filepath.Join(app,"go.mod"):"172335a6bc022d8016806b6568ed93e7d9eaf24499e134607526309bfb189cdf",
+				filepath.Join(cache,"example.test/base@v1.0.0/same.go"):"3cec7b16b3aaabb86fa674faba54d575f5a79fc8965d57f30c126430b2ca0ded",
+				filepath.Join(cache,"example.test/middle@v1.0.0/same.go"):"a98333e9f5f2112b5902d3829972fd15a81c181885d596ed72708c247093dc02",
+			}{
+				raw,err:=os.ReadFile(path)
+				if err!=nil||externalSHA(raw)!=digest{t.Fatalf("different exact retained explicit action native source: %s",path)}
+			}
+			prior:=actionNative[name]
+			observed,stderr,buildLog=prior["go.stdout"],prior["go.stderr"],prior["go-build.stderr"]
 		}else{
 			buildArgs:=[]string{"build","-mod=readonly","-o",stock,"."}
 			if name=="historic-implicit-donor"{buildArgs=append([]string{"build","-x","-a"},buildArgs[1:]...)}
@@ -288,15 +351,17 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			t.Fatalf("different scoped Go startup witness: %q %q", observed, stderr)
 		}
 		var selectedRoots *typedIRArchivedRuntimeRoots
-		if strings.HasPrefix(name,"independent-"){
+		if strings.HasPrefix(name,"independent-")||strings.HasPrefix(name,"action-"){
 			// Retain the complete real native Go-list dependency graph
 			// and the deterministic lexical-ready order. This is source
 			// ordering evidence, not proof of stock native effects.
 			raw,stderr:=run(name+"-selected-graph",app,native,0,goTool,"list","-mod=readonly","-deps","-compiled","-json",".")
 			selected,err:=typedIRArchiveSelectedRows(raw)
 			if len(stderr)!=0||err!=nil{t.Fatalf("invalid actual selected startup graph: %v",err)}
-			if reuseRuntime{
-				old,err:=archiveTestNormalizedSelected(runtimeNative["selected-graph.stdout"])
+			if reuseRuntime||reuseAction{
+				priorRaw:=runtimeNative["selected-graph.stdout"]
+				if reuseAction{priorRaw=actionNative[name]["selected-graph.stdout"]}
+				old,err:=archiveTestNormalizedSelected(priorRaw)
 				now,err2:=archiveTestNormalizedSelected(raw)
 				if err!=nil||err2!=nil||!reflect.DeepEqual(old,now){
 					t.Fatalf("current actual selected runtime-root origin/metadata differs from retained native: %v %v",err,err2)
@@ -312,13 +377,17 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			selectedRoots,err=typedIRArchivedRuntimeRootPlan(rows,edges,"example.test/command")
 			if err!=nil{t.Fatal(err)}
 			order:=selectedRoots.EffectiveOrder
-			base,middle:=slices.Index(order,"example.test/base"),slices.Index(order,"example.test/middle")
+			prefix:=row.variation.donorPrefix
+			if prefix==""{prefix="example.test"}
+			base,middle:=slices.Index(order,prefix+"/base"),slices.Index(order,prefix+"/middle")
 			main,rootPos:=slices.Index(order,"example.test/command"),slices.Index(order,"runtime")
-			wantAction:=name=="independent-explicit-stock-action"
+			wantAction:=name=="independent-explicit-stock-action"||strings.HasPrefix(name,"action-")
 			if rootPos<0||base<=rootPos||middle<=base||main<=middle{t.Fatalf("different actual effective runtime-first source order: %v",order)}
 			if slices.Contains(order,"iter")!=wantAction{t.Fatalf("fixture does not isolate actual selected stock action: %v",order)}
-			if wantAction{
-				if i:=slices.Index(order,"fmt");i<=middle||main<=i{t.Fatalf("fixture lacks later explicit stock dependency: %v",order)}
+			if name=="action-before-independent-source"{
+				if i:=slices.Index(order,"iter");i<=rootPos||i>=base{t.Fatalf("fixture lacks actual stock action before independent source: %v",order)}
+			}else if wantAction{
+				if i:=slices.Index(order,"iter");i<=middle||i>=main{t.Fatalf("fixture lacks actual stock action after independent source: %v",order)}
 			}else if i:=slices.Index(order,"math/bits");i<0||i>=rootPos||!slices.Contains(selectedRoots.ImplicitOnly,"runtime"){
 				t.Fatalf("fixture lacks actual implicit runtime bootstrap: %v",order)
 			}
@@ -444,6 +513,17 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 				!reflect.DeepEqual(&receipt.typedIRArchivedRuntimeRoots,selectedRoots)||
 				!reflect.DeepEqual(receipt.SDKSourceSHA256,typedIRArchivedRuntimeRootPins){
 				t.Fatalf("different actual emitted executable-runtime-root receipt: %s",rootRaw)
+			}
+			if strings.HasPrefix(name,"action-"){
+				prefix:=row.variation.donorPrefix
+				if prefix==""{prefix="example.test"}
+				actionRaw:=read(filepath.Join(crate,"go2rust-ordinary-archive-stock-actions.json"))
+				rootRust:=read(filepath.Join(crate,"src/main.rs"))
+				iterRaw:=read(filepath.Join(crate,"go2rust-stock-iter-init.json"))
+				archiveTestActionPhysicalReceipt(t,name,prefix,selectedRoots,actionRaw,rootRust,iterRaw)
+				write(name+"-stock-actions.json",actionRaw)
+				write(name+"-actual-root.rs",rootRust)
+				write(name+"-stock-iter-init.json",iterRaw)
 			}
 		}
 		historical,err:=os.ReadFile(filepath.Join(crate,"go2rust-ordinary-archive-compatibility.json"))
@@ -677,4 +757,64 @@ func archiveTestNormalizedSelected(raw []byte)(map[string]typedIRSelectedListPac
 		out[row.ImportPath]=row
 	}
 	return out,nil
+}
+
+func archiveTestActionPhysicalReceipt(t *testing.T,name,prefix string,roots *typedIRArchivedRuntimeRoots,raw,rootRust,iterRaw []byte){
+	t.Helper()
+	var receipt struct{
+		Schema,Root,RustSHA256 string
+		EffectiveNativeOrder []string
+		Start,End int
+		Steps []typedIRArchivedStartupTraceRow
+	}
+	if json.Unmarshal(raw,&receipt)!=nil||receipt.Schema!="go2rust-ordinary-archive-stock-actions/v1"||
+		receipt.Root!="src/main.rs"||receipt.RustSHA256!=externalSHA(rootRust)||
+		!slices.Equal(receipt.EffectiveNativeOrder,roots.EffectiveOrder)||len(receipt.Steps)!=4||
+		receipt.Start<0||receipt.End>len(rootRust)||receipt.End<=receipt.Start{
+		t.Fatalf("different actual archived stock action receipt: %s",raw)
+	}
+	var iterProof struct{Package,PrivateVar,Initializer string;DuePackages []string}
+	if json.Unmarshal(iterRaw,&iterProof)!=nil||iterProof.Package!="iter"||
+		iterProof.Initializer!="new(int) boxed into any"||!slices.Equal(iterProof.DuePackages,[]string{"example.test/command"}){
+		t.Fatalf("different actual stock action dependency proof: %s",iterRaw)
+	}
+	at:=receipt.Start;rank:=-1;actions:=0
+	seen:=map[string]bool{}
+	baseIndex,middleIndex,actionIndex:=-1,-1,-1
+	for i,row:=range receipt.Steps{
+		if row.Start!=at||row.End<row.Start||row.End>receipt.End||row.NativeIndex<=rank||
+			row.NativeIndex>=len(roots.EffectiveOrder)||roots.EffectiveOrder[row.NativeIndex]!=row.Owner||
+			seen[row.Owner]||externalSHA(rootRust[row.Start:row.End])!=row.SHA256{
+			t.Fatalf("different actual archived startup physical step: %+v",row)
+		}
+		at,rank=row.End,row.NativeIndex;seen[row.Owner]=true
+		switch row.Kind{
+		case "source":
+			if row.Source==0||row.ActionIndex!=-1{t.Fatal("different actual source initializer binding")}
+			switch row.Owner{
+			case prefix+"/base":
+				baseIndex=i
+				if row.Start==row.End{t.Fatal("missing actual generated base initializer code")}
+			case prefix+"/middle":
+				middleIndex=i
+				if row.Start==row.End{t.Fatal("missing actual generated middle initializer code")}
+			case "example.test/command":
+			default:t.Fatalf("unexpected source owner in action trace: %s",row.Owner)
+			}
+		case "stock-action":
+			if row.Owner!="iter"||row.Source!=0||row.ActionIndex!=0||
+				string(rootRust[row.Start:row.End])!="    crate::go_iter_startup::initialize();\n"{
+				t.Fatal("wrong actual emitted iter initialization statement")
+			}
+			actions++;actionIndex=i
+		default:t.Fatalf("unexpected action trace kind: %s",row.Kind)
+		}
+	}
+	if at!=receipt.End||actions!=1||baseIndex<0||middleIndex<=baseIndex||
+		bytes.Count(rootRust,[]byte("crate::go_iter_startup::initialize();"))!=1{
+		t.Fatal("missing or duplicate actual stock/source startup statements")
+	}
+	if name=="action-before-independent-source"{
+		if actionIndex>=baseIndex{t.Fatal("actual iter statement was not before independent original source initializer")}
+	}else if actionIndex<=middleIndex{t.Fatal("actual iter statement was not after independent original source initializer")}
 }

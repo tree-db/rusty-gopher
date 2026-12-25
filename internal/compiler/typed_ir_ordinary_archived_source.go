@@ -178,74 +178,6 @@ func (s *typedIROrdinaryArchivedSource) pins(rows []typedIRSelectedListPackage, 
 	return ret, nil
 }
 
-// Until actual stock runtime actions are placed in the full original
-// schedule, retain this conservative dependency-order proof for any
-// prepared transaction that emits such actions. It is not a source
-// eligibility rule or a stock startup permission.
-func (s *typedIROrdinaryArchivedSource) verifyStartupScope(graph *typedIRArchivedGraph) error {
-	rows := map[string]typedIRSelectedListPackage{}
-	for _, r := range s.rows {
-		rows[r.ImportPath] = r
-	}
-	direct := map[string][]string{}
-	for _, r := range s.rows {
-		var err error
-		direct[r.ImportPath], err = typedIRArchivedDirect(r, rows)
-		if err != nil {
-			return err
-		}
-	}
-	reaches := func(start string) map[string]bool {
-		got := map[string]bool{}
-		seen := []string{start}
-		for len(seen) != 0 {
-			n := seen[len(seen)-1]
-			seen = seen[:len(seen)-1]
-			if got[n] {
-				continue
-			}
-			got[n] = true
-			seen = append(seen, direct[n]...)
-		}
-		return got
-	}
-	// Only opaque imports explicitly imported by generated source can have
-	// admitted operations; check them even if no operation runs at entry.
-	var opaqueEdges []string
-	var initialized []string
-	for _, id := range graph.checker.c.keys() {
-		p := graph.checker.c.pkgs[id]
-		for _, dep := range p.Type.Imports() {
-			n := dep.Path()
-			if graph.checker.c.pkgs[n] == nil && !slices.Contains(opaqueEdges, n) {
-				opaqueEdges = append(opaqueEdges, n)
-			}
-		}
-		hasStartup := len(p.Info.InitOrder) > 0
-		for _, f := range p.Files {
-			for _, decl := range f.Decls {
-				if f, ok := decl.(*ast.FuncDecl); ok && f.Recv == nil && f.Name.Name == "init" {
-					hasStartup = true
-				}
-			}
-		}
-		if hasStartup {
-			initialized = append(initialized, id)
-		}
-	}
-	sort.Strings(opaqueEdges)
-	for _, n := range initialized {
-		in := reaches(n)
-		for _, opaque := range opaqueEdges {
-			if !in[opaque] {
-				return fmt.Errorf("unproved opaque startup predecessor of archived source %s: %s", n, opaque)
-			}
-		}
-	}
-	_, err := typedIRArchivedStartupSchedule(s.rows)
-	return err
-}
-
 // Schedule all checked packages before projecting generated owners. A silent
 // package can unblock a lexically earlier initialized package, even if no
 // runtime task survives for that silent package. Opaque dependencies must
@@ -446,9 +378,8 @@ func (s *typedIROrdinaryArchivedSource) verify(p *IRProgram) error {
 // final prepared ordinary stock transaction may substitute an opaque
 // import's startup. Existing providers authenticate those owned effects;
 // no path spelling, lack of IR use or absent runtime action itself grants
-// an import. A real emitted stock startup action still needs the original
-// conservative dependency proof until native-order action placement is
-// separately implemented.
+// an import. Each emitted stock startup action is bound to the actual
+// canonical checked package owner and projected at its exact native node.
 func(s *typedIROrdinaryArchivedSource) verifyPreparedStartupScope(p *IRProgram,q *typedIRInterfacePlanner)error{
 	if s==nil||p==nil||q==nil||p.archiveSource!=s||q.program!=p||
 		q.stock==nil||!q.stock.matches(p,q){
@@ -458,11 +389,7 @@ func(s *typedIROrdinaryArchivedSource) verifyPreparedStartupScope(p *IRProgram,q
 	if err!=nil||!slices.Equal(projected,p.InitPackages){
 		return fmt.Errorf("different actual archived prepared startup order")
 	}
-	if len(q.stock.initializationActions())!=0{
-		if err=s.verifyStartupScope(s.graph);err!=nil{
-			return fmt.Errorf("ordinary archived prepared stock action ordering remains restricted: %w",err)
-		}
-	}
+	if _,_,err=s.preparedStockActionProjection(p,q,q.stock.initializationActions());err!=nil{return err}
 	for _,owner:=range p.Packages[1:]{
 		if owner.Source==nil||owner.Source.Type==nil{return fmt.Errorf("missing final archived source startup owner")}
 		for _,dep:=range owner.Source.Type.Imports(){

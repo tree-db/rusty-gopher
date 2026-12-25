@@ -45,10 +45,13 @@ order and original source projection retain those independent ready queues,
 with exact SDK source pins in a separate runtime-root receipt. Source custody alone grants no opaque startup authority. The
 final prepared ordinary stock provider transaction must own every directly
 imported opaque package by its existing checked startup-substitution proof,
-including blank imports. An unowned import still refuses. A transaction with
-an actual emitted stock initialization action retains the conservative
-dependency-predecessor fence until that action is placed in exact original
-order. No provider is admitted merely because no generated action appears.
+including blank imports. An unowned import still refuses. Each actual emitted stock initialization
+action identifies its canonical checked owner package; archive command emission
+projects the action at that exact native node alongside the generated source
+owner nodes, not merely before its first dependent source. Dependency consumers
+must all follow the action, each physical action and source owner is emitted
+once, and the actual Rust root statement spans are retained in a separate
+stock-action receipt. No provider is admitted merely because an action exists.
 This does not infer arbitrary opaque initialization effects or qualify an
 unchanged third-party application.
 It does not change what the ordinary loader does for ineligible profiles.
@@ -78,8 +81,11 @@ stock imports, including an independent opaque import, remain explicit final
 refusals. A separate prepared startup qualification checks an initialized stock-free
 archive with an actual main-only `math/bits` operation in the implicit runtime
 bootstrap closure (`println` avoids `fmt`'s transitive real `iter` initializer),
-plus an unowned blank `math/bits` import and a real emitted `slices.SortFunc` startup action that retains the
-conservative ordering refusal. The former incomparable source startup becomes a positive
+plus an unowned blank `math/bits` import. The actual private `iter` startup
+action is also qualified with transitive fmt and explicit `slices.SortFunc`
+predecessors, including an independent later-sorting archive whose source
+initializer runs after the actual native action rather than before the first
+dependent main command. The former incomparable source startup becomes a positive
 native-vs-Rust test, and a new external-module diamond with a silent package and
 import-order twin checks the exact lexical-ready order. New historical
 source cases use exactly mapped versioned donors with old and modern
