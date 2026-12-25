@@ -55,6 +55,7 @@ type archiveTestVariation struct {
 	mainModule string // independent local module identity witness
 	baseManifestExtra,middleManifestExtra,mainManifestExtra string
 	extraModules []archiveTestModule // independent versioned test-owned donors
+	localMembers []archiveTestMember // independent selected local source variants
 }
 
 type archiveTestMember struct{ name, body string }
@@ -205,6 +206,12 @@ func archiveTestMakeFixture(t *testing.T, variation archiveTestVariation) string
 	}
 	write(filepath.Join(app, "go.mod"), []byte(variation.mainMod()))
 	write(filepath.Join(app, variation.mainName()), []byte(variation.main))
+	for _,member:=range variation.localMembers{
+		if !typedIRArchiveVisibleGoMember(member.name)||member.name==variation.mainName(){t.Fatal("noncanonical local source variant fixture")}
+		name:=filepath.Join(app,member.name)
+		if _,err=os.Lstat(name);!os.IsNotExist(err){t.Fatal("duplicate local source variant fixture")}
+		write(name,[]byte(member.body))
+	}
 	t.Setenv("GOMODCACHE", cache)
 	// Go writes versioned module directories read-only; change only this
 	// disposable fixture's own permissions so testing can remove it.

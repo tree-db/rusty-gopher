@@ -47,6 +47,19 @@ setting before publication. Other old modules may proceed through ordinary
 source/IR checking, but cannot emit until their compatibility effects are
 proved; an explicit refusal is not a working application.
 
+The normal production file inventory comes from the actual pinned Go driver.
+Its canonical GoFiles and CompiledGoFiles orders must agree, and every visible
+non-test Go file in the authenticated archive package must occur exactly once
+as a selected or ignored production member. Actual ignored-test and internal/
+external test names are checked against that same original member inventory
+but never selected or emitted in the tests-omit profile. Hidden Go leaves
+remain inert authenticated archive members. This avoids reconstructing the
+driver's build/release/tool-tag decisions. Selected build-constraint comments
+are parsed as selection metadata; the actual Go checker still supplies each
+file's effective language version. Go-generate comments do not execute.
+Other source pragmas, unsafe imports, and selected native/embed metadata are
+not admitted by this selection proof.
+
 For versioned dependency manifests, the authenticated original ZIP and cache
 go.mod bytes must agree with the selected module pin. The exact Go 1.26.3
 canonical module parser runs in a private cache-only, no-network scratch
