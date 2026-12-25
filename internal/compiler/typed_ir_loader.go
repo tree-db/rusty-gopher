@@ -441,6 +441,7 @@ func loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,ca
 	}
 	var selectedSourceDispositions *typedIRSelectedSourceDispositions
 	var privateInitializerPartition *typedIRSelectedPrivateInitializerPartition
+	var localResourceSource *typedIRManualLocalResourceSource
 	if selectedSourceProfile{
 		selectedSourceDispositions,err=prepareTypedIRSelectedSourceDispositions(root,selector,environment,capsuleRows,sourceManifest)
 		if err!=nil{return nil,err};if selectedSourceDispositions==nil{return nil,fmt.Errorf("missing actual selected source disposition plan")}
@@ -574,6 +575,14 @@ func loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,ca
 		if err!=nil{return nil,err}
 		if sourceSHA!=capsuleInput.native.spec.SourceSHA256{return nil,fmt.Errorf("different actual native dependency source snapshot")}
 		capsuleInput.sourceSHA=sourceSHA
+		if capsulePlan.localV5(){
+			if selectedSourceDispositions!=nil||capsuleLocal==nil||len(capsulePlan.manifest.LocalResources)!=1{
+				return nil,fmt.Errorf("different explicit v5 local nominal resource checked source")
+			}
+			localResourceSource,err=prepareTypedIRManualLocalResourceCheckedSource(c,capsuleLocal,capsulePlan.manifest.LocalResources[0])
+			if err!=nil{return nil,err}
+			if localResourceSource==nil{return nil,fmt.Errorf("missing actual local nominal resource checked source")}
+		}
 		if capsulePlan.localV4(){
 			if selectedSourceDispositions!=nil{return nil,fmt.Errorf("conflicting actual ordinary and capsule source dispositions")}
 			selectedSourceDispositions,err=prepareTypedIRSelectedSourceDispositionsForCapsule(capsuleLocal,capsulePlan.localSubsetForeignSpecs())
@@ -592,7 +601,7 @@ func loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,ca
 	}
 	ordinary,err:=prepareTypedIRManualOrdinaryResourceInput(c,ordinaryManifest,l.captured)
 	if err!=nil{return nil,err}
-	p,err:=newTypedIRProgramWithSourceCustody(c,capsuleLocal,selectedSourceDispositions,privateInitializerPartition,ordinary,archive,l.captured)
+	p,err:=newTypedIRProgramWithSourceCustodyAndResources(c,capsuleLocal,selectedSourceDispositions,privateInitializerPartition,ordinary,archive,localResourceSource,l.captured)
 	if err!=nil{return nil,err}
 	if selectedSourceProfile||ordinaryProfile{
 		if p.Entry==0||selectedSourceModules==nil{return nil,fmt.Errorf("explicit selected source dispositions require the actual ordinary command")}
@@ -613,6 +622,12 @@ func loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,ca
 			p.manualResourcePlan,err=prepareTypedIRManualResourcePlan(p,capsuleInput,capsuleLocal)
 			if err!=nil{return nil,err}
 		}
+		if capsuleInput.plan.localV5(){
+			if localResourceSource==nil{return nil,fmt.Errorf("missing actual checked local nominal resource plan source")}
+			p.manualLocalResourcePlan,err=prepareTypedIRManualLocalResourcePlan(p,capsuleInput,capsuleLocal)
+			if err!=nil{return nil,err}
+			if p.manualLocalResourcePlan==nil{return nil,fmt.Errorf("missing actual explicit local nominal resource input plan")}
+		}else if localResourceSource!=nil{return nil,fmt.Errorf("legacy capsule contains local nominal resource source")}
 	}
 	if externalPlan!=nil{
 		if p.Entry==0||p.packageIDs[l.externalSource.Package.Type]!=0||p.StockPaths[externalPlan.spec.PackagePath]{return nil,fmt.Errorf("different explicit external source command ownership")}
@@ -649,6 +664,13 @@ func(p *IRProgram) checkSourceSnapshot()error{
 		if err:=p.localSourceDisposition.revalidate();err!=nil{return err}
 		if p.manualResourcePlan==nil{return fmt.Errorf("missing actual explicit manual resource source")}
 		if err:=p.manualResourcePlan.revalidateInputs();err!=nil{return err}
+	}
+	if p.manualLocalResourceSource!=nil||p.manualLocalResourcePlan!=nil{
+		if p.manualOrdinaryResources!=nil||p.manualLocalResourceSource==nil||p.manualLocalResourcePlan==nil||
+			p.dependencyCapsuleInput==nil||p.dependencyCapsuleInput.plan==nil||!p.dependencyCapsuleInput.plan.localV5(){
+			return fmt.Errorf("different exact explicit local nominal resource source snapshot")
+		}
+		if err:=p.manualLocalResourcePlan.revalidateInputs();err!=nil{return err}
 	}
 	if r:=p.manualOrdinaryResources;r!=nil{
 		if p.selectedSourceModules==nil{return fmt.Errorf("missing actual ordinary resource module custody")}

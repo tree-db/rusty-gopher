@@ -525,6 +525,7 @@ func (q *typedIRInterfacePlanner) proveNativeFmtDomain(fn *IRFunction,i IRInstr,
     for j:=range pieces{
         piece:=&pieces[j]
         if piece.index<0{continue}
+        guardedResource:=false
         if piece.spec.verb=='w'{
             // The admitted plain single %w has Go's ordinary %v
             // formatting semantics, and retains exactly this sampled
@@ -533,12 +534,30 @@ func (q *typedIRInterfacePlanner) proveNativeFmtDomain(fn *IRFunction,i IRInstr,
             if !errorf||wrapped>=0||piece.spec.flags!=0||piece.spec.width!=-1||piece.spec.precision!=-1{
                 return fmt.Errorf("typed fmt.Errorf requires at most one ordinary %%w directive")
             }
-            if err:=proof.wrapErrorOperand(args[piece.index],map[IRValueID]bool{});err!=nil{return err}
+            if q.guardedResourceWrap!=nil{
+                site,found,err:=q.guardedResourceWrap.siteFor(fn,i,piece.index,args[piece.index])
+                if err!=nil{return err}
+                if found{
+                    if site==nil||q.guardedResourceWrap.planner!=q||q.guardedResourceWrap.program!=q.program||
+                        q.guardedResourceWrap.bindings!=q.familyBindings{
+                        return fmt.Errorf("different actual selected guarded resource Errorf operand")
+                    }
+                    guardedResource=true
+                }
+            }
+            if !guardedResource{
+                if err:=proof.wrapErrorOperand(args[piece.index],map[IRValueID]bool{});err!=nil{return err}
+            }
             wrapped=piece.index
             piece.spec.verb='v'
         }
         spec:=piece.spec;proof.spec=&spec
-        if err:=proof.value(args[piece.index]);err!=nil{return err}
+        if guardedResource{
+            // Only this exact original nonnil sampled resource error
+            // has the explicit provisional singleton cause proof.
+            // Final resource use/static/native roots rejoin separately.
+            if err:=proof.nativeErrorFmt();err!=nil{return err}
+        }else if err:=proof.value(args[piece.index]);err!=nil{return err}
     }
     proof.spec=nil
     key:=typedIRFmtSite{fn:fn,format:i.Inputs[0],pack:i.Inputs[1],symbol:i.Symbol}

@@ -18,7 +18,9 @@ type typedIRManualLocalResourceCallbackRoot struct {
 
 func(q *typedIRInstanceGraph) localResourceSources()[]*typedIRManualLocalResourceSource{
     if q==nil||q.selectedSourceProgram==nil{return nil}
-    if p:=q.selectedSourceProgram;p.manualOrdinaryResources!=nil{return p.manualOrdinaryResources.sources}
+    p:=q.selectedSourceProgram
+    if p.manualOrdinaryResources!=nil{return p.manualOrdinaryResources.sources}
+    if p.manualLocalResourceSource!=nil{return []*typedIRManualLocalResourceSource{p.manualLocalResourceSource}}
     return nil
 }
 func(q *typedIRInstanceGraph) localResourceSourceFor(origin *types.Func)*typedIRManualLocalResourceSource{
@@ -31,7 +33,7 @@ func(q *typedIRInstanceGraph) localResourceMember(origin *types.Func)*typedIRMan
 }
 func(q *typedIRInstanceGraph) checkLocalResourceDeclarations()error{
     p:=q.selectedSourceProgram
-    if p==nil||p.manualOrdinaryResources==nil{return nil}
+    if p==nil||len(q.localResourceSources())==0{return nil}
     seen:=map[*types.Func]bool{}
     for _,s:=range q.localResourceSources(){
         r:=p.localResourcePlanForSource(s)

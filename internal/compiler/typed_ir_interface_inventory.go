@@ -144,6 +144,20 @@ func(i *typedIRInterfaceInventory) finish()(*typedIRInterfacePlanner,error){
         i.bodies=nil;i.pending=nil;i.types=nil;i.symbols=nil
         i.instances=nil;i.closures=nil;i.boundFunctions=nil;i.boundClosures=nil
     }()
+    // The inventory is scoped to the same complete lowered body
+    // set and q. A subsequent dynamic demand expansion creates a new
+    // inventory/q and re-proves these source/IR candidates; never keep
+    // an earlier guard across a changed graph.
+    if input:=q.program.dependencyCapsuleInput;input!=nil&&input.plan!=nil&&input.plan.localV5(){
+        if q.guardedResourceWrap!=nil||q.familyBindings!=i.bindings||q.program.manualResourcePlan==nil{
+            return nil,fmt.Errorf("different actual explicit selected guarded resource wrap inventory")
+        }
+        var err error
+        q.guardedResourceWrap,err=prepareTypedIRGuardedResourceErrorWrap(q.program,i.bindings,q,q.program.manualResourcePlan,
+            input.plan.manifest.GuardedResourceErrorWrap)
+        if err!=nil{return nil,err}
+        if q.guardedResourceWrap==nil{return nil,fmt.Errorf("missing actual explicit guarded resource wrap proof")}
+    }
     for _,pending:=range i.pending{
         f:=pending.function
         if f==nil||pending.block<0||pending.block>=len(f.Blocks)||

@@ -87,10 +87,18 @@ func typedIRDependencyCapsuleLocalDecodeRowsVersion(raw json.RawMessage,subsetSc
 // also required unchanged by v4. The subset and scalar Errorf cuts are
 // separate v4-only selectors.
 func(p *typedIRDependencyCapsulePlan) localV3() bool {
-    return p!=nil&&(p.manifest.Schema=="go2rust-dependency-capsules/v3"||p.localV4())
+    return p!=nil&&(p.manifest.Schema=="go2rust-dependency-capsules/v3"||p.localV4()||p.localV5())
 }
 func(p *typedIRDependencyCapsulePlan) localV4() bool {
     return p!=nil&&p.manifest.Schema=="go2rust-dependency-capsules/v4"
+}
+// v5 first local nominal resource keeps the exact complete local source
+// roles, without silently importing the v4 foreign/private-init subset.
+func(p *typedIRDependencyCapsulePlan) localV5()bool{
+    return p!=nil&&p.manifest.Schema=="go2rust-dependency-capsules/v5"
+}
+func(p *typedIRDependencyCapsulePlan) resourceBorrowDAG()bool{
+    return p!=nil&&(p.localV4()||p.localV5())
 }
 func typedIRDependencyCapsuleLocalGenerated(disposition string)bool{
     return disposition==typedIRLocalGenerated||disposition==typedIRDependencyCapsuleGeneratedSubset
@@ -204,7 +212,10 @@ func typedIRDependencyCapsuleValidateSubsetSpec(row *typedIRDependencyCapsuleLoc
 
 func(p *typedIRDependencyCapsulePlan) prepareLocalSpecs() error{
     if !p.localV3(){return nil}
-    if err:=typedIRValidateManualResourceSpecsVersion(p.manifest.ManualResources,p.localV4());err!=nil{return err}
+    if err:=typedIRValidateManualResourceSpecsProfile(p.manifest.ManualResources,p.localV4(),p.localV5());err!=nil{return err}
+    if p.localV5(){
+        if err:=typedIRValidateManualLocalResourceSpecs(p.manifest.LocalResources);err!=nil{return err}
+    }
     p.localSpecs=map[string]*typedIRDependencyCapsuleLocalSpec{}
     p.localPhysicalSpecs=map[string]*typedIRDependencyCapsulePackageSpec{}
     resource:=&p.manifest.ManualResources[0]
@@ -300,6 +311,14 @@ func(p *typedIRDependencyCapsulePlan) prepareLocalSpecs() error{
     }
     if resourceCount!=1{return fmt.Errorf("missing exact source-only local resource owner")}
     if p.localV4()!=(subsetCount>0){return fmt.Errorf("missing exact explicit generated local subset roster")}
+    if p.localV5(){
+        selected:=p.manifest.LocalResources[0]
+        owner:=p.localSpecs[selected.Package]
+        if owner==nil||owner.Disposition!=typedIRLocalGenerated||owner.Provider!="generated_local"||
+            selected.Package==resource.Package||owner.Name=="main"{
+            return fmt.Errorf("different explicit v5 local nominal resource generated owner")
+        }
+    }
     return nil
 }
 

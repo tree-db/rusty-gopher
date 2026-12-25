@@ -79,7 +79,13 @@ func buildTypedIRInstanceGraphWithSourcePolicies(order []*Package,roots []typedI
 	if sourceProgram!=nil{
 		plan:=sourceProgram.selectedSourceDispositions
 		ordinary:=sourceProgram.manualOrdinaryResources
-		if sourceProgram.manualPlan!=manual||(plan==nil&&ordinary==nil)||(plan!=nil&&!plan.matchesCompiler(sourceProgram.Compiler)){return nil,fmt.Errorf("instance graph: different actual selected source disposition")}
+		capsule:=sourceProgram.manualLocalResourcePlan
+		capsuleSource:=sourceProgram.manualLocalResourceSource
+		if sourceProgram.manualPlan!=manual||(plan==nil&&ordinary==nil&&capsule==nil)||
+			(plan!=nil&&!plan.matchesCompiler(sourceProgram.Compiler))||
+			(capsule==nil)!=(capsuleSource==nil)||(ordinary!=nil&&capsule!=nil){
+			return nil,fmt.Errorf("instance graph: different actual selected source disposition")
+		}
 		if plan!=nil{
 			if err:=plan.revalidate();err!=nil{return nil,err}
 		}
@@ -90,6 +96,21 @@ func buildTypedIRInstanceGraphWithSourcePolicies(order []*Package,roots []typedI
 				if local==nil||local.program!=sourceProgram||local.source!=s{return nil,fmt.Errorf("instance graph: missing actual selected ordinary local source plan")}
 				if err:=local.revalidateInputs();err!=nil{return nil,err}
 			}
+		}
+		if capsule!=nil{
+			// A separately selected v5 local resource is attached to
+			// this same actual original source graph, not treated as an
+			// ordinary resource owner or a foreign source disposition.
+			if plan!=nil||sourceProgram.privateInitializerPartition!=nil||
+				sourceProgram.dependencyCapsuleInput==nil||sourceProgram.dependencyCapsuleInput.plan==nil||
+				!sourceProgram.dependencyCapsuleInput.plan.localV5()||
+				sourceProgram.localSourceDisposition==nil||capsuleSource.disposition!=sourceProgram.localSourceDisposition||
+				capsuleSource.ordinaryInput!=nil||capsuleSource.capsuleOwnedTypes==nil||
+				capsule.program!=sourceProgram||capsule.source!=capsuleSource||capsule.ordinary!=nil||
+				sourceProgram.localResourcePlanForSource(capsuleSource)!=capsule||!capsuleSource.matchesProgram(sourceProgram){
+				return nil,fmt.Errorf("instance graph: different actual explicit capsule local resource source plan")
+			}
+			if err:=capsule.revalidateInputs();err!=nil{return nil,err}
 		}
 		if partition:=sourceProgram.privateInitializerPartition;partition!=nil{
 			if sourceProgram.localSourceDisposition==nil||partition.disposition!=sourceProgram.localSourceDisposition||
@@ -356,7 +377,16 @@ func(q *typedIRInstanceGraph) foreignBodylessFailure(fn *types.Func,use ast.Node
 	if q==nil||q.selectedSourceProgram==nil||fn==nil{return nil}
 	p:=q.selectedSourceProgram;plan:=p.selectedSourceDispositions
 	if plan==nil{
-		if p.manualOrdinaryResources==nil{return fmt.Errorf("instance graph: missing actual selected source disposition")}
+		if p.manualOrdinaryResources==nil{
+			// The pre-entry graph constructor authenticated the distinct
+			// v5 local plan. It does not own a foreign bodyless source.
+			local,source:=p.manualLocalResourcePlan,p.manualLocalResourceSource
+			if local==nil||source==nil||local.program!=p||local.source!=source||local.ordinary!=nil||
+				p.localResourcePlanForSource(source)!=local||source.ordinaryInput!=nil||
+				p.dependencyCapsuleInput==nil||p.dependencyCapsuleInput.plan==nil||!p.dependencyCapsuleInput.plan.localV5(){
+				return fmt.Errorf("instance graph: missing actual selected source disposition")
+			}
+		}
 		// An exact local source plan does not create a foreign source
 		// disposition or grant any bodyless callable.
 		return nil

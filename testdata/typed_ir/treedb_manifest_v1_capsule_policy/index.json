@@ -1,0 +1,74 @@
+{
+  "schema": "treedb-v1-manifest-actual891-source-policy-custody-index/v1",
+  "compact_sha256": "b7a6b56b63a951462485238b8f74422139fd7f067f376713081dcc505a0dd603",
+  "compact_bytes": 307472,
+  "parts": [
+    {
+      "file": "part-01.json.chunk",
+      "bytes": 24000,
+      "sha256": "cfbbb417215b29ac7411e273970c168b3a3dc0acdd4c90c44939b5dcf0ecebc4"
+    },
+    {
+      "file": "part-02.json.chunk",
+      "bytes": 24000,
+      "sha256": "c8dacfd107c3329d5cd558bf04982193176b69f6ee1f5cdb6f96926988cf52aa"
+    },
+    {
+      "file": "part-03.json.chunk",
+      "bytes": 24000,
+      "sha256": "f99c1ae30e7129a7b8a6a20908c1f197bd17797506809f558f874f647a31e2e1"
+    },
+    {
+      "file": "part-04.json.chunk",
+      "bytes": 24000,
+      "sha256": "2e56d6c6aa144376329ae0a1d270c763da88876061f55df80ad442cdde07b044"
+    },
+    {
+      "file": "part-05.json.chunk",
+      "bytes": 24000,
+      "sha256": "e699391b272cce8f72a0adb556668fe5e39029bf5f51f17c831eb2a43d3abcda"
+    },
+    {
+      "file": "part-06.json.chunk",
+      "bytes": 24000,
+      "sha256": "54e5f127700a96fd1d06ec27cfc2aa4a8a3ec1525f8e4fa8b53f0b83429f5444"
+    },
+    {
+      "file": "part-07.json.chunk",
+      "bytes": 24000,
+      "sha256": "3ec6009d9e167f0a18c5912ab72e7a2e0b459e67337447d2064bfe8ce5cb408c"
+    },
+    {
+      "file": "part-08.json.chunk",
+      "bytes": 24000,
+      "sha256": "f0b60d6f56999e01fecffa18e634cd280fc14838edc6a0e932f92566dc3030c0"
+    },
+    {
+      "file": "part-09.json.chunk",
+      "bytes": 24000,
+      "sha256": "df520d2341eccc94c8270df1059f0d193f8facd26ee16c3621f454435ac15c96"
+    },
+    {
+      "file": "part-10.json.chunk",
+      "bytes": 24000,
+      "sha256": "f98346bfc7d96ecad7542c0c5645408fb004a45b95c3ffd40f00a683f2dcb91b"
+    },
+    {
+      "file": "part-11.json.chunk",
+      "bytes": 24000,
+      "sha256": "f72161401590dc5b1a76863d23faacaeb279cc5d98f90a425b9ade35f7dd6178"
+    },
+    {
+      "file": "part-12.json.chunk",
+      "bytes": 24000,
+      "sha256": "e2513292773f3da0b50902a44448fd0eef9f863f21ac50a3b8dfed46212e0acc"
+    },
+    {
+      "file": "part-13.json.chunk",
+      "bytes": 19472,
+      "sha256": "216b47e886d54f0e84e6865fef7403567d458b2ebaa1e97d53a704cb1d631fc9"
+    }
+  ],
+  "authority": "H d76c8494 and e8619b32 exact current native metadata",
+  "manifest_output_authorized": false
+}

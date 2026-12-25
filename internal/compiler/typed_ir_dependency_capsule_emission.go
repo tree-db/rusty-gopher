@@ -113,7 +113,11 @@ func(r *preparedTypedIRDependencyCapsules) makeSites()(map[typedIRDependencyCaps
         if err:=add(site.function,site.block,call.invokeIndex,call.call,role+"-invoke");err!=nil{return nil,err}
     }
     if r.values!=nil{if err:=r.values.appendSites(add);err!=nil{return nil,err}}
+    if r.lexical!=nil{if err:=r.lexical.appendSites(add);err!=nil{return nil,err}}
+    if r.parseUint!=nil{if err:=r.parseUint.appendSites(add);err!=nil{return nil,err}}
+    if p.boundedSpreadAppend!=nil{if err:=p.boundedSpreadAppend.appendSites(add);err!=nil{return nil,err}}
     if r.resource!=nil{if err:=r.resource.appendSites(add);err!=nil{return nil,err}}
+    if p.manualLocalResourcePlan!=nil{if err:=p.manualLocalResourcePlan.appendSites(add);err!=nil{return nil,err}}
     if len(out)==0{return nil,fmt.Errorf("missing actual fixed dependency capsule physical operation census")}
     return out,nil
 }
@@ -277,6 +281,13 @@ func appendTypedIRDependencyCapsuleAssets(e irRustEmitter,root *strings.Builder,
         assets[name]=extra[name]
         names=append(names,name)
     }
+    if r.lexical!=nil{
+        extra,err:=r.lexical.assets();if err!=nil{return err}
+        const name="go_native_byte_lexical.rs"
+        if len(extra)!=1||len(extra[name])==0||assets[name]!=nil{return fmt.Errorf("different actual selected lexical runtime asset set")}
+        assets[name]=extra[name]
+        names=append(names,name)
+    }
     for _,name:=range names{
         data:=assets[name]
         path:="src/"+name
@@ -410,6 +421,20 @@ type typedIRDependencyCapsuleReceipt struct {
     CargoAssets []typedIRDependencyCapsuleFileReceipt `json:"cargo_assets,omitempty"`
     ResourceAssets []typedIRDependencyCapsuleFileReceipt `json:"resource_assets,omitempty"`
     ResourceReceiptSHA256 string `json:"resource_receipt_sha256,omitempty"`
+    LocalResourceAssets []typedIRDependencyCapsuleFileReceipt `json:"local_resource_assets,omitempty"`
+    LocalResourceReceiptSHA256 string `json:"local_resource_receipt_sha256,omitempty"`
+    GuardedResourceErrorWrapSHA256 string `json:"guarded_resource_error_wrap_sha256,omitempty"`
+    GuardedResourceErrorWrap any `json:"guarded_resource_error_wrap,omitempty"`
+    BoundedSpreadAppendSHA256 string `json:"bounded_spread_append_sha256,omitempty"`
+    BoundedSpreadAppend any `json:"bounded_spread_append,omitempty"`
+    CopyOutReceiptSHA256 string `json:"copyout_receipt_sha256,omitempty"`
+    CopyOutReceipt any `json:"copyout_receipt,omitempty"`
+    LocalOwnedTypesSHA256 string `json:"local_owned_types_sha256,omitempty"`
+    LocalOwnedTypes any `json:"local_owned_types,omitempty"`
+    SelectedByteLexicalSourceSHA256 string `json:"selected_byte_lexical_source_sha256,omitempty"`
+    SelectedByteLexicalSource any `json:"selected_byte_lexical_source,omitempty"`
+    SelectedParseUintSHA256 string `json:"selected_parse_uint_sha256,omitempty"`
+    SelectedParseUint any `json:"selected_parse_uint,omitempty"`
     InactiveTypeMetadataSHA256 string `json:"inactive_type_metadata_sha256,omitempty"`
     OriginalNativeManifestSHA256 string `json:"original_native_manifest_sha256,omitempty"`
     NativeProcessCWD string `json:"native_process_cwd,omitempty"`
@@ -491,6 +516,48 @@ func(r *preparedTypedIRDependencyCapsules) makeReceipt(rootPath string,out map[s
     }else if final.subsetUse!=nil||final.subsetUseSHA!=""||r.carrierPhysical!=nil{
         return nil,fmt.Errorf("unowned actual generated subset receipt")
     }
+    if r.input.plan.localV5(){
+        local:=r.program.manualLocalResourcePlan
+        if r.resource==nil||local==nil||local.program!=r.program||local.use==nil||local.dual==nil||
+            local.use.planner!=r.planner||local.dual.local!=local.use||local.dual.outer!=r.resource.use||
+            receipt.Schema!="go2rust-dependency-capsules/receipt-v3"||r.carrierPhysical!=nil{
+            return nil,fmt.Errorf("missing actual explicit dual resource final asset receipt")
+        }
+        var err error
+        receipt.LocalResourceAssets,receipt.LocalResourceReceiptSHA256,err=local.receiptAssets(out)
+        if err!=nil{return nil,err}
+        guard:=r.planner.guardedResourceWrap
+        if guard==nil||guard.program!=r.program||guard.bindings!=r.bindings||final.guardedResourceWrap==nil||
+            !typedIRManualCanonicalDigest(final.guardedResourceWrapSHA){return nil,fmt.Errorf("missing actual final guarded resource wrap receipt")}
+        guardSHA,err:=typedIRDependencyCapsuleJSONDigest(final.guardedResourceWrap);if err!=nil{return nil,err}
+        if guardSHA!=final.guardedResourceWrapSHA{return nil,fmt.Errorf("different actual guarded resource wrap receipt digest")}
+        receipt.GuardedResourceErrorWrapSHA256,receipt.GuardedResourceErrorWrap=guardSHA,final.guardedResourceWrap
+        if r.program.boundedSpreadAppend==nil||final.boundedSpreadAppend==nil||
+            !typedIRManualCanonicalDigest(final.boundedSpreadAppendSHA){return nil,fmt.Errorf("missing actual selected bounded spread append receipt")}
+        spreadSHA,err:=typedIRDependencyCapsuleJSONDigest(final.boundedSpreadAppend);if err!=nil{return nil,err}
+        if spreadSHA!=final.boundedSpreadAppendSHA{return nil,fmt.Errorf("different actual bounded spread append receipt digest")}
+        receipt.BoundedSpreadAppendSHA256,receipt.BoundedSpreadAppend=spreadSHA,final.boundedSpreadAppend
+        if final.copyOut==nil||!typedIRManualCanonicalDigest(final.copyOutSHA){return nil,fmt.Errorf("missing actual selected readonly copy-out receipt")}
+        copySHA,err:=typedIRDependencyCapsuleJSONDigest(final.copyOut);if err!=nil{return nil,err}
+        if copySHA!=final.copyOutSHA{return nil,fmt.Errorf("different actual selected readonly copy-out receipt digest")}
+        receipt.CopyOutReceiptSHA256,receipt.CopyOutReceipt=copySHA,final.copyOut
+        if final.localOwnedTypes==nil||!typedIRManualCanonicalDigest(final.localOwnedTypesSHA){return nil,fmt.Errorf("missing actual selected local owned types receipt")}
+        ownedSHA,err:=typedIRDependencyCapsuleJSONDigest(final.localOwnedTypes);if err!=nil{return nil,err}
+        if ownedSHA!=final.localOwnedTypesSHA{return nil,fmt.Errorf("different actual selected local owned types receipt digest")}
+        receipt.LocalOwnedTypesSHA256,receipt.LocalOwnedTypes=ownedSHA,final.localOwnedTypes
+        if r.input.plan.selectedLexicalScope(){
+            if r.lexical==nil||r.parseUint==nil||final.lexicalSource==nil||final.parseUintSource==nil||
+                !typedIRManualCanonicalDigest(final.lexicalSourceSHA)||!typedIRManualCanonicalDigest(final.parseUintSourceSHA){
+                return nil,fmt.Errorf("missing actual selected lexical/numeric source receipts")
+            }
+            lexicalSHA,err:=typedIRDependencyCapsuleJSONDigest(final.lexicalSource);if err!=nil{return nil,err}
+            parseSHA,err:=typedIRDependencyCapsuleJSONDigest(final.parseUintSource);if err!=nil{return nil,err}
+            if lexicalSHA!=final.lexicalSourceSHA||parseSHA!=final.parseUintSourceSHA{return nil,fmt.Errorf("different actual selected lexical/numeric source receipt digest")}
+            receipt.SelectedByteLexicalSourceSHA256,receipt.SelectedByteLexicalSource=lexicalSHA,final.lexicalSource
+            receipt.SelectedParseUintSHA256,receipt.SelectedParseUint=parseSHA,final.parseUintSource
+        }
+        receipt.Schema="go2rust-dependency-capsules/receipt-v5"
+    }else if r.program.manualLocalResourcePlan!=nil{return nil,fmt.Errorf("unowned actual local resource asset receipt")}
     // The exact actual pointer-owner/observed-package scope has already
     // been bound to the explicit final manifest and revalidated. Its
     // receipt is not inferred from the pre-emission refusal census.
@@ -575,6 +642,14 @@ func(r *preparedTypedIRDependencyCapsules) makeReceipt(rootPath string,out map[s
         }
         runtimeNames=append(runtimeNames,name)
     }
+    if r.lexical!=nil{
+        extra,err:=r.lexical.assets();if err!=nil{return nil,err}
+        const name="go_native_byte_lexical.rs"
+        if len(extra)!=1||len(extra[name])==0||!bytes.Equal(out["src/"+name],extra[name]){
+            return nil,fmt.Errorf("different actual selected lexical runtime bytes")
+        }
+        runtimeNames=append(runtimeNames,name)
+    }
     for _,name:=range runtimeNames{
         path:="src/"+name
         raw:=out[path]
@@ -641,6 +716,7 @@ func finishTypedIRDependencyCapsuleEmission(e irRustEmitter,rootPath string,out 
     if err:=r.verifyEmittedStartup(e,rootPath,out);err!=nil{return err}
     if err:=r.appendManualResourceAssetsAfterBodies(out);err!=nil{return err}
     if err:=r.verifyManualResourceAssets(out);err!=nil{return err}
+    if err:=verifyTypedIRManualLocalResourceAssets(e,out);err!=nil{return err}
     proof,err:=r.makeReceipt(rootPath,out)
     if err!=nil{return err}
     path:="go2rust-dependency-capsules.json"

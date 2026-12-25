@@ -27,7 +27,7 @@ func(r *typedIRManualResourceUseProof) rootedForwardingSlots()(map[IRSymbolID]ty
 	// bound; the independently selected local resource calls the
 	// shared theorem only after its own explicit source/use proof.
 	if p.dependencyCapsuleInput==nil||p.dependencyCapsuleInput.plan==nil||
-		!p.dependencyCapsuleInput.plan.localV4(){return fail("explicit-v4-owner")}
+		!p.dependencyCapsuleInput.plan.resourceBorrowDAG(){return fail("explicit-v4-owner")}
 	return typedIRManualResourceRootedForwardingSlots(p,r.bindings,r.root.slot,r.pointerType,r.forwards)
 }
 
