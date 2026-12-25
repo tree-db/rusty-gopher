@@ -31,6 +31,7 @@ type typedIRLoader struct {
 	sizes types.Sizes
 	captured map[*ast.File][]byte
 	logical map[string]string // actual go list package ID -> Go source nominal path in test mode
+	archivedImplicitLanguage map[*Package]string // only authenticated archive donor with absent declared Go language
 }
 
 type typedIRPackageImporter struct {
@@ -79,8 +80,13 @@ func(l *typedIRLoader) check(path string)(*types.Package,error){
 		FileVersions:map[*ast.File]string{},
 	}
 	cfg:=types.Config{Importer:typedIRPackageImporter{l,p},Sizes:l.sizes}
-	if p.Module==nil||p.Module.GoVersion==""{return nil,fmt.Errorf("typed-ir requires an explicit Go source language version: %s",path)}
-	cfg.GoVersion="go"+p.Module.GoVersion
+	if p.Module==nil{return nil,fmt.Errorf("typed-ir requires an explicit Go source language version: %s",path)}
+	language:=p.Module.GoVersion
+	if language==""{
+		language=l.archivedImplicitLanguage[p]
+		if p.Module.Main||language!="1.16"{return nil,fmt.Errorf("typed-ir requires an explicit Go source language version: %s",path)}
+	}else if l.archivedImplicitLanguage[p]!=""{return nil,fmt.Errorf("different actual archived implicit language owner: %s",path)}
+	cfg.GoVersion="go"+language
 	if !version.IsValid(cfg.GoVersion){return nil,fmt.Errorf("invalid Go module version: %s",path)}
 	checkedPath:=path
 	if logical:=l.logical[path];logical!=""{checkedPath=logical}

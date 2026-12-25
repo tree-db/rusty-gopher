@@ -32,6 +32,7 @@ type typedIROrdinaryArchivedSource struct {
 	rows              []typedIRSelectedListPackage
 	pin               typedIRArchivedGraphPin
 	graph             *typedIRArchivedGraph
+	compatibility     *typedIRArchivedCompatibility
 	origins           map[*ast.File]typedIROrdinaryArchivedOrigin
 }
 
@@ -110,8 +111,8 @@ func (s *typedIROrdinaryArchivedSource) pins(rows []typedIRSelectedListPackage, 
 			continue
 		}
 		if mainPath != "" || row.Module == nil || !row.Module.Main || row.Module.Replace != nil ||
-			row.Name != "main" || row.DefaultGODEBUG != "" || row.Module.GoVersion != "1.26.3" {
-			return ret, fmt.Errorf("unsupported archived ordinary command module or GODEBUG compatibility profile: %s", row.ImportPath)
+			row.Name != "main" || !typedIRArchivedLanguageValid(row.Module.GoVersion) {
+			return ret, fmt.Errorf("unsupported archived ordinary command module or declared language: %s", row.ImportPath)
 		}
 		mainPath, mainLanguage = row.Module.Path, row.Module.GoVersion
 	}
@@ -372,6 +373,8 @@ func prepareTypedIROrdinaryArchivedSource(root, dir string, probe *exec.Cmd, env
 	if p := s.graph.checker.c.pkgs[s.graph.main]; p == nil || p.Dir != dir {
 		return nil, nil, fmt.Errorf("different actual archived ordinary selected command directory")
 	}
+	s.compatibility,err=prepareTypedIRArchivedCompatibility(s.env,s.graph)
+	if err!=nil{return nil,nil,err}
 	if err = s.verifyStartupScope(s.graph); err != nil {
 		return nil, nil, err
 	}
@@ -427,6 +430,13 @@ func (s *typedIROrdinaryArchivedSource) verify(p *IRProgram) error {
 	if graph.main != s.graph.main || !slices.Equal(graph.opaque, s.graph.opaque) {
 		return fmt.Errorf("archived ordinary dependency graph changed")
 	}
+	compatibility,err:=prepareTypedIRArchivedCompatibility(s.env,graph)
+	if err!=nil{return err}
+	if !typedIRSameArchivedCompatibility(compatibility,s.compatibility){return fmt.Errorf("archived historical runtime defaults changed")}
+	firstImplicit,err:=s.graph.implicitLanguageRows()
+	if err!=nil{return err}
+	freshImplicit,err:=graph.implicitLanguageRows()
+	if err!=nil||!slices.Equal(firstImplicit,freshImplicit){return fmt.Errorf("archived implicit checked file language changed")}
 	if err = s.verifyStartupScope(graph); err != nil {
 		return err
 	}
@@ -464,6 +474,23 @@ func (s *typedIROrdinaryArchivedSource) output(out string) (string, error) {
 }
 
 func (s *typedIROrdinaryArchivedSource) appendReceipt(p *IRProgram) error {
+	compatibility,err:=s.compatibilityReceipt(p)
+	if err!=nil{return err}
+	implicit,err:=s.graph.implicitLanguageRows()
+	if err!=nil{return err}
+	if compatibility!=nil{
+		body,err:=json.MarshalIndent(compatibility,"","  ")
+		if err!=nil{return err}
+		p.Compiler.files["go2rust-ordinary-archive-compatibility.json"]=append(body,'\n')
+	}
+	if len(implicit)!=0{
+		body,err:=json.MarshalIndent(struct{
+			Schema, DriverSourceSHA string
+			Files []typedIRArchivedImplicitLanguageRow
+		}{"go2rust-ordinary-archive-implicit-language/v1",typedIRArchivedImplicitLanguageSHA,implicit},"","  ")
+		if err!=nil{return err}
+		p.Compiler.files["go2rust-ordinary-archive-implicit-language.json"]=append(body,'\n')
+	}
 	type source struct{ Go, Package, SHA256 string }
 	src := []source{}
 	for _, f := range p.Files[1:] {

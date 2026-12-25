@@ -191,13 +191,22 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		run(name+"-go-build", app, native, 0, goTool, "build", "-mod=readonly", "-o", stock, ".")
+		buildArgs:=[]string{"build","-mod=readonly","-o",stock,"."}
+		if name=="historic-implicit-donor"{buildArgs=append([]string{"build","-x","-a"},buildArgs[1:]...)}
+		_,buildLog:=run(name+"-go-build",app,native,0,goTool,buildArgs...)
+		if name=="historic-implicit-donor"{
+			matched:=false
+			for _,line:=range bytes.Split(buildLog,[]byte{'\n'}){
+				if bytes.Contains(line,[]byte("-p example.test/base "))&&bytes.Contains(line,[]byte("-lang=go1.16 ")){matched=true}
+			}
+			if !matched{t.Fatal("actual native donor compile did not use the pinned implicit Go1.16 language")}
+		}
 		observed, stderr := run(name+"-go", work, direct, 0, stock)
 		if string(observed) != row.variation.expectedStdout() || len(stderr) != 0 {
 			t.Fatalf("different scoped Go startup witness: %q %q", observed, stderr)
 		}
 		want := 0
-		if row.diagnostic != "" {
+		if row.diagnostic != ""||row.variation.compatibilityNegative {
 			want = 2
 		}
 		stdout, stderr := run(name+"-translate", work, goEnv, want, cli,
@@ -205,7 +214,8 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		if want != 0 {
 			var why Reject
 			_, statErr := os.Lstat(crate)
-			if len(stdout) != 0 || !os.IsNotExist(statErr) || json.Unmarshal(stderr, &why) != nil || why.Detail != row.diagnostic {
+			if len(stdout)!=0||!os.IsNotExist(statErr)||json.Unmarshal(stderr,&why)!=nil||why.Code==""||why.Detail==""||
+				!row.variation.compatibilityNegative&&why.Detail!=row.diagnostic {
 				t.Fatalf("non-atomic or different startup refusal: %q %q", stdout, stderr)
 			}
 			continue
@@ -252,7 +262,7 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 				}
 			}
 			slices.Sort(packages)
-			if m.Path != module.path || m.Version != "v1.0.0" || m.Language != "1.26.3" ||
+			if m.Path != module.path || m.Version != "v1.0.0" || m.Language != module.language ||
 				!slices.Equal(m.Packages, packages) || !typedIRExternalSum(m.Sum) || !typedIRExternalSum(m.GoModSum) {
 				t.Fatalf("different physical module provenance: %s", module.path)
 			}
@@ -275,6 +285,26 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			t.Fatal("receipt disagrees with exact ordinary Go sum entries")
 		}
 		write(name+"-archive-origin.json", origin)
+		historical,err:=os.ReadFile(filepath.Join(crate,"go2rust-ordinary-archive-compatibility.json"))
+		if row.variation.language=="1.12"{
+			var proof typedIRArchivedCompatibilityReceipt
+			if err!=nil||json.Unmarshal(historical,&proof)!=nil||proof.Schema!="go2rust-ordinary-archive-compatibility/v1"||
+				proof.Language!="1.12"||proof.TableSHA!=typedIRArchivedGodebugTableSHA||len(proof.Effects)!=30||
+				!strings.Contains(proof.EffectiveDefaults,"panicnil=1")||!slices.Equal(proof.OpaqueImports,[]string{"fmt"}){
+				t.Fatalf("different actual historical compatibility receipt: %v",err)
+			}
+			write(name+"-compatibility.json",historical)
+		}else if !os.IsNotExist(err){t.Fatalf("unexpected historical runtime compatibility receipt: %v",err)}
+		implicit,err:=os.ReadFile(filepath.Join(crate,"go2rust-ordinary-archive-implicit-language.json"))
+		if row.variation.implicitBase{
+			var proof struct{Schema,DriverSourceSHA string;Files []typedIRArchivedImplicitLanguageRow}
+			if err!=nil||json.Unmarshal(implicit,&proof)!=nil||
+				proof.Schema!="go2rust-ordinary-archive-implicit-language/v1"||proof.DriverSourceSHA!=typedIRArchivedImplicitLanguageSHA||
+				len(proof.Files)!=1||proof.Files[0]!=(typedIRArchivedImplicitLanguageRow{Package:"example.test/base",File:"same.go",DeclaredLanguage:"",EffectiveLanguage:"go1.16"}){
+				t.Fatalf("different actual donor implicit language receipt: %v",err)
+			}
+			write(name+"-implicit-language.json",implicit)
+		}else if !os.IsNotExist(err){t.Fatalf("unexpected implicit language receipt: %v",err)}
 		manifest := read(filepath.Join(crate, "go2rust-manifest.json"))
 		var rows struct {
 			Files []Entry `json:"files"`
