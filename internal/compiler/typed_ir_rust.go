@@ -872,7 +872,7 @@ func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner
 		if sourceMap.maintenance==nil&&p.archiveSource==nil{
 			if err:=sourceMap.finish(out,c.manifest);err!=nil{return err}
 		}else if sourceMap.p!=p||sourceMap.finished||sourceMap.maintenance!=nil&&
-			(sourceMap.maintenance.p!=p||p.archiveSource!=nil){
+			(sourceMap.maintenance.p!=p||p.archiveSource!=nil&&p.archiveSource.compatibility!=nil){
 			return fmt.Errorf("different deferred Rust source-map owner")
 		}
 	}

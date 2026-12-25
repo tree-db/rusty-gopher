@@ -80,9 +80,10 @@ when present. It can be passed to `diagnose-rust` with its exact
 caller-pinned map SHA to attribute actual Rust errors to archived source
 function IDs and separate handwritten/bridge ownership. The combined
 archive maintenance lifecycle holds its authenticated source closure fixed,
-retains explicit v1 hand ownership and manages fresh outputs, but is not
-yet combined with pre-emit diagnostics or emitted maps. Emitted mapping
-grants no new adapter or provider eligibility.
+retains explicit v1 hand ownership and manages fresh outputs. Its optional
+emitted v2 map covers the exact archive receipt and archive-v1 maintenance
+report in the same acyclic ownership envelope. It is not yet combined with
+pre-emit diagnostics. Emitted mapping grants no new adapter or provider eligibility.
 
 The original normal failure remains visible even when no independent
 body accounts for it (e.g. a package/global/initializer/provider error).
@@ -202,9 +203,9 @@ provider stages.
 
 For a freshly generated ordinary executable crate, explicitly ask for
 exact physical Rust function ranges at translation time. The input may
-include explicitly selected local v1 manual bodies and ordinary v1
-function maintenance (including separate generation, regeneration and
-candidate output). The profile still excludes later maintenance ABIs,
+include explicitly selected local v1 manual bodies and ordinary or
+archived v1 function maintenance (including separate generation,
+regeneration and candidate output). The profile still excludes later maintenance ABIs,
 test, append, external or capsule profiles, and formatting/fix
 postprocessing.
 
@@ -230,7 +231,11 @@ An emitted maintained crate uses `go2rust-rust-source-map/v2`, with
 Ordinary emitted maps and the legacy derived hand-only map remain v1.
 An older v1-only reader deliberately refuses v2 before Cargo; rolling
 back that reader independently requires restoring a compatible reader
-to diagnose a v2 crate. If an older hand-only reader is necessary,
+to diagnose a v2 crate. Older ordinary-only v2 readers also refuse the
+explicit archive-v1 maintenance report before Cargo. The current reader
+requires the exact archive receipt and checks its original source roster
+against the archived counterpart hashes; it does not reauthenticate the
+module cache or broaden source/provider authority. If an older hand-only reader is necessary,
 regenerate a separate fresh maintenance output without `--rust-source-map`
 using the same original hand manifest. Never delete or retag an existing
 artifact's ledgers to force compatibility.

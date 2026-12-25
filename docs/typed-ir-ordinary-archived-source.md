@@ -10,6 +10,19 @@ The selected main module declares a valid Go language version no later
 than 1.26.3, without explicit compatibility `GODEBUG` overrides. Source
 language selection and historical process defaults are separately checked.
 
+Module archive authentication streams every regular ZIP member into the exact
+Go H1 hash, with path, size, CRC, and case-fold collision checks. Compressed
+and total uncompressed bytes are bounded at the Go module ZIP limit (500 MiB);
+the ordinary archive profile still limits module/member counts, central-directory
+metadata (32 MiB), and retained
+selected Go source bytes. Only selected direct Go source candidates and original
+module manifests are retained in memory. Every other member is represented by
+its authenticated size and SHA-256. Confined reads of the complete extracted
+selected package subtree must match that inventory, including inert binary
+sidecars and nested directories. Unexpected native, embed and foreign build
+inputs still refuse; this changes no legacy external-source bounds or provider
+authority.
+
 The ordinary Go driver selects the closed package graph. External owners must
 have ordinary original Go files in a versioned module archive and corresponding
 `go.sum` entries. No replacement, import remap, arbitrary external source
@@ -89,7 +102,8 @@ a Cargo type error to the exact archived declaration and handwritten source.
 ### Maintain archived v1 hand bodies across compiler regenerations
 
 The same current-runtime, cache-only `GOENV=off` archive command can use
-ordinary `--manual-maintain` without emitted source-map or diagnostic mode.
+ordinary `--manual-maintain`, optionally with `--rust-source-map`. Pre-emit
+diagnostic mode remains a separate contract.
 The generated archive origin receipt is part of the complete managed output
 ownership ledger. The report schema is explicitly `go2rust-manual-maintenance/archive-v1`;
 its manual ABI remains ordinary v1. Older ordinary-only readers reject
@@ -126,9 +140,15 @@ go2rust translate --backend typed-ir --source . --package . --tests omit --postp
 The candidate and every previous generated directory remain intact; the
 original local authored Rust source must still exist unchanged when the
 candidate is explicitly promoted. Compiler progress never silently removes
-an adapter or modifies Go cache source. Expanded manual schemas, archive
-maintenance combined with pre-emit diagnostics or emitted Rust source maps,
-and opaque provider effects remain separate unqualified contracts here.
+an adapter or modifies Go cache source. Add `--rust-source-map` to any
+of these fresh generations to retain the emitted v2 map and exact archived
+origin/maintenance receipts in the same acyclic ownership envelope. Pass
+the map digest to `diagnose-rust --expected-source-map-sha256` to check the
+crate with pinned Cargo and map a real handwritten error back to the stable
+archived function ID. An older ordinary-only v2 reader refuses the explicit
+archive-v1 report before Cargo. Expanded manual schemas, archive maintenance
+combined with pre-emit diagnostics, and opaque provider effects remain
+separate unqualified contracts here.
 
 For the dedicated native-vs-Rust witness, use
 `RG_ORDINARY_ARCHIVE_MANUAL_ONLY=1` with the replay command below and select
