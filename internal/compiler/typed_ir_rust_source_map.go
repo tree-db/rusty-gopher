@@ -62,6 +62,9 @@ func newTypedIRRustSourceMapCapture(p *IRProgram,b *typedIRInstanceBindings)(*ty
 		p.Compiler.heapProfileName!=""{
 		return nil,fmt.Errorf("Rust source mapping requires the completed ordinary command binding")
 	}
+	if p.archiveSource!=nil&&(p.manualPlan!=nil||p.archiveSource.graph==nil||p.archiveSource.cache==""){
+		return nil,fmt.Errorf("archived Rust source mapping requires actual ordinary source-only custody")
+	}
 	if p.manualPlan!=nil{
 		spec,err:=typedIRManualDecode(p.manualPlan.manifest)
 		if err!=nil{return nil,err}
@@ -237,6 +240,9 @@ func(c *typedIRRustSourceMapCapture) finish(out map[string][]byte,entries []Entr
 	}
 	for _,fn:=range c.p.Functions{if !c.seen[fn]{return fmt.Errorf("missing actual Rust source-map function")}}
 	if _,exists:=out[typedIRRustSourceMapPath];exists{return fmt.Errorf("duplicate actual Rust source-map receipt")}
+	if c.p.archiveSource!=nil&&(c.maintenance!=nil||len(out["go2rust-ordinary-archive-source.json"])==0){
+		return fmt.Errorf("missing actual final archived source receipt before Rust mapping")
+	}
 	if _,hasMaintenance:=out[typedIRManualMaintenancePath];hasMaintenance!=(c.maintenance!=nil){return fmt.Errorf("different actual maintenance Rust source-map receipt ordering")}
 	// Keep the first Cargo diagnostic profile dependency-free. The
 	// separate command must authenticate this exact generated pair.

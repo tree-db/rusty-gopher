@@ -54,8 +54,12 @@ not a successful executable or a provider grant. Both the report and
 generated output must be physically outside the actual module cache.
 Manual adapter candidates are deliberately not granted under the archive
 profile. The output is an inventory of original source failures, not
-authorization to edit cache files. Archive source-map (post-emission Cargo
-diagnostic) compatibility is a separate target.
+authorization to edit cache files. Archive source-map compatibility is also available for that plain ordinary
+archive profile using `--rust-source-map`: the map is finalized after the
+actual archive source receipt and covers the complete unchanged generated
+crate. It can be passed to `diagnose-rust` with its exact caller-pinned map
+SHA to attribute actual Rust errors to archived source function IDs. This
+emitted mapping does not authorize handwritten archive replacements.
 
 The original normal failure remains visible even when no independent
 body accounts for it (e.g. a package/global/initializer/provider error).
