@@ -280,6 +280,14 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			os.Getenv("RG_ORDINARY_ARCHIVE_SIDECARS_ONLY")=="1"{t.Fatal("streaming archive qualification requires its own pinned Linux run")}
 		cases=[]archiveTestStartupCase{{"streamed-large-archive",archiveTestVariation{base:archiveTestBase,main:archiveTestMain,baseMembers:archiveTestStreamingMembers(t)},""}}
 	}
+	selectionOnly:=os.Getenv("RG_ORDINARY_ARCHIVE_SELECTED_GO_ONLY")=="1"
+	if selectionOnly{
+		if rootDomainOnly||streamingOnly||resume!=""||runtimeResume!=""||actionResume!=""||localDarwin||
+			os.Getenv("RG_ORDINARY_ARCHIVE_ADMISSION_ONLY")=="1"||os.Getenv("RG_ORDINARY_ARCHIVE_MANUAL_ONLY")=="1"||
+			os.Getenv("RG_ORDINARY_ARCHIVE_PREPARED_STARTUP_ONLY")=="1"||os.Getenv("RG_ORDINARY_ARCHIVE_ACTIONS_ONLY")=="1"||
+			os.Getenv("RG_ORDINARY_ARCHIVE_SIDECARS_ONLY")=="1"{t.Fatal("selected Go source qualification requires its own pinned Linux run")}
+		cases=[]archiveTestStartupCase{archiveTestSelectedGoCase(t)}
+	}
 	admissionOnly:=os.Getenv("RG_ORDINARY_ARCHIVE_ADMISSION_ONLY")=="1"
 	if admissionOnly{
 		if rootDomainOnly||streamingOnly||resume!=""||runtimeResume!=""||actionResume!=""||localDarwin||
@@ -539,6 +547,22 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 				}
 			}
 		}
+		var actualSelectedGo map[string][]string
+		if selectionOnly{
+			raw,diagnostic:=run(name+"-selected-go-metadata",app,native,0,goTool,"list","-mod=readonly","-deps","-compiled","-json",".")
+			if len(diagnostic)!=0{t.Fatal("unexpected actual source selection diagnostic")}
+			actualSelectedGo=archiveTestSelectedGoMetadata(t,raw)
+			for i,member:=range row.variation.baseMembers{
+				body:=read(filepath.Join(cache,"example.test/base@v1.0.0",member.name))
+				if !bytes.Equal(body,[]byte(member.body)){t.Fatal("different actual original selected/ignored/test source inventory bytes")}
+				write(fmt.Sprintf("%s-original-donor-%d.bin",name,i),body)
+			}
+			for i,member:=range row.variation.localMembers{
+				body:=read(filepath.Join(app,member.name))
+				if !bytes.Equal(body,[]byte(member.body)){t.Fatal("different actual selected original local file")}
+				write(fmt.Sprintf("%s-original-local-%d.bin",name,i),body)
+			}
+		}
 		if streamingOnly{
 			raw,diagnostic:=run(name+"-selected-metadata",app,native,0,goTool,"list","-mod=readonly","-compiled","-json","example.test/base")
 			var selected typedIRSelectedListPackage
@@ -603,6 +627,12 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		expected := map[string]original{
 			row.variation.mainName(): {row.variation.mainModulePath(), row.variation.main},
 		}
+		if selectionOnly{
+			for _,member:=range row.variation.localMembers{
+				if !slices.Contains(actualSelectedGo[row.variation.mainModulePath()],member.name){t.Fatal("missing actual selected local Go variant")}
+				expected[member.name]=original{row.variation.mainModulePath(),member.body}
+			}
+		}
 		for _, module := range modules {
 			for _, member := range module.members {
 				if !strings.HasSuffix(member.name,".go"){continue}
@@ -610,12 +640,14 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 				if dir := filepath.ToSlash(filepath.Dir(member.name)); dir != "." {
 					owner += "/" + dir
 				}
+				if selectionOnly&&!slices.Contains(actualSelectedGo[owner],filepath.Base(member.name)){continue}
 				expected["@modules/"+module.path+"@v1.0.0/"+member.name] = original{owner, member.body}
 			}
 		}
 		if !bytes.Equal(stdout, []byte(fmt.Sprintf("typed-ir: generated %d Go source counterparts\n", len(expected)))) || len(stderr) != 0 {
 			t.Fatal("unexpected CLI success output")
 		}
+		if selectionOnly{write(name+"-checked-file-versions.json",archiveTestSelectedGoFileVersions(t,app))}
 		origin := read(filepath.Join(crate,"go2rust-ordinary-archive-source.json"))
 		if reuseHistorical&&(!bytes.Equal(origin,retained["archive-origin.json"])||!bytes.Equal(stdout,retained["translate.stdout"])||!bytes.Equal(stderr,retained["translate.stderr"])){
 			t.Fatal("current retranslation does not match the exact retained native source/module origin")
