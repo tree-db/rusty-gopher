@@ -213,3 +213,21 @@ func archiveTestInertJoinRetained(t *testing.T,prior map[string][]byte,app,cache
         }
     }
 }
+
+// The prior test independently selected original versioned sources.
+// Compare every decoded selected field, including original module sums
+// and linker-inclusive Deps. Only the test-owned temp cache/entry paths
+// and opaque compiler export path may differ across the two runs.
+func archiveTestNormalizedSelected(raw []byte)(map[string]typedIRSelectedListPackage,error){
+	rows,err:=typedIRArchiveSelectedRows(raw)
+	if err!=nil{return nil,err}
+	out:=map[string]typedIRSelectedListPackage{}
+	for _,row:=range rows{
+		if row.ImportPath==""||out[row.ImportPath].ImportPath!=""{return nil,fmt.Errorf("different selected original row identity")}
+		row.Dir,row.Export="",""
+		if row.Module!=nil{row.Module.Dir=""}
+		out[row.ImportPath]=row
+	}
+	return out,nil
+}
+

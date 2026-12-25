@@ -955,22 +955,6 @@ func archiveTestRustDepInfo(t *testing.T, crate, depFile string, data []byte, ex
 	}
 }
 
-// The prior test independently selected original versioned sources.
-// Compare every decoded selected field, including original module sums
-// and linker-inclusive Deps. Only the test-owned temp cache/entry paths
-// and opaque compiler export path may differ across the two runs.
-func archiveTestNormalizedSelected(raw []byte)(map[string]typedIRSelectedListPackage,error){
-	rows,err:=typedIRArchiveSelectedRows(raw)
-	if err!=nil{return nil,err}
-	out:=map[string]typedIRSelectedListPackage{}
-	for _,row:=range rows{
-		if row.ImportPath==""||out[row.ImportPath].ImportPath!=""{return nil,fmt.Errorf("different selected original row identity")}
-		row.Dir,row.Export="",""
-		if row.Module!=nil{row.Module.Dir=""}
-		out[row.ImportPath]=row
-	}
-	return out,nil
-}
 
 func archiveTestActionPhysicalReceipt(t *testing.T,name,prefix string,roots *typedIRArchivedRuntimeRoots,raw,rootRust,iterRaw []byte){
 	t.Helper()
