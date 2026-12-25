@@ -1,0 +1,157 @@
+name: Ordinary donor-only ignored metadata
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [generic/original597-full-readonly-source-admission-diagnostic]
+    paths:
+      - '.github/workflows/typed-ir-ordinary-archive-donor-inert.yml'
+      - 'docs/typed-ir-ordinary-archived-source.md'
+      - 'internal/compiler/typed_ir_archive_donor_manifest.go'
+      - 'internal/compiler/typed_ir_archive_source_admission_test.go'
+      - 'internal/compiler/typed_ir_ordinary_archived_source_replay_test.go'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ordinary-archive-donor-inert-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  replay:
+    name: Optional / actual archive ignored donor metadata Go and Rust
+    if: ${{ github.repository == 'tree-db/rusty-gopher' && !github.event.repository.private && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dot/archive-donor-inert-1256ddc2' && github.run_attempt == '1' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Bind exact candidate checkout
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = '1256ddc29b19b8605ee6e8d6a01fb3d87db72328'
+          test "$(git rev-parse HEAD^1^{tree})" = '5bfa80afc9959fb6f129204a1a7c10be508ee92d'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          expected=$(printf '%s\n' '.github/workflows/typed-ir-ordinary-archive-donor-inert.yml' 'docs/typed-ir-ordinary-archived-source.md' 'internal/compiler/typed_ir_archive_donor_manifest.go' 'internal/compiler/typed_ir_archive_source_admission_test.go' 'internal/compiler/typed_ir_ordinary_archived_source_replay_test.go' | LC_ALL=C sort)
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain)"
+          root="$(realpath "$RUNNER_TEMP")/archive-donor-inert"
+          mkdir "$root"
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nhead=%s\nevent_base=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_HEAD" "$EVENT_BASE" > "$root/provenance.txt"
+      - uses: ./.github/actions/toolchain
+      - name: Authenticate only prior exact negative native reference
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$(realpath "$RUNNER_TEMP")/archive-donor-inert"
+          curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 120 --max-filesize 56541 --noproxy '*' \
+            --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+            -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
+            --output "$root/retained.zip" 'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17851394911/zip'
+          test "$(wc -c < "$root/retained.zip")" = 56541
+          printf '%s  %s\n' '1eeb6272a45ed0138770109291849cef23a669aaef864850dd6099de39061d93' "$root/retained.zip" | sha256sum --strict --check
+          python3 - "$root" <<'PY'
+          import hashlib,stat,sys,zipfile
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          expected={
+              "evidence/archive-admission-batch/archive-admission-batch-donor-0.mod":(72,"ae0e8188f1364196e6d0bdc418d0239db3801d5f2c06f84433b2d4aeda96c084"),
+              "evidence/archive-admission-batch/archive-admission-batch-donor-1.mod":(136,"2a004ccf2baa2826f90e4fc1c6410a1b30c715e18467653ffa7e451d012d172c"),
+              "evidence/archive-admission-batch/archive-admission-batch-donor-2.mod":(36,"d5f5994b3eff5ee3593b2b57a453f76343aedf53de178fccb52f98bd3be57f70"),
+              "evidence/archive-admission-batch/archive-admission-batch-go-build.status":(2,"9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"),
+              "evidence/archive-admission-batch/archive-admission-batch-go-build.stderr":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "evidence/archive-admission-batch/archive-admission-batch-go-build.stdout":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "evidence/archive-admission-batch/archive-admission-batch-go.status":(2,"9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"),
+              "evidence/archive-admission-batch/archive-admission-batch-go.stderr":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "evidence/archive-admission-batch/archive-admission-batch-go.stdout":(92,"b506358edf6c9bad36299d468e76b5f14129132c3d00073389e5646011096942"),
+              "evidence/archive-admission-batch/archive-admission-batch-selected-graph.status":(2,"9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"),
+              "evidence/archive-admission-batch/archive-admission-batch-selected-graph.stderr":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "evidence/archive-admission-batch/archive-admission-batch-selected-graph.stdout":(124728,"7e1c08f86ef6fa6d85624830307d07d3190ff0352773c1abce105164c9e35fbe"),
+              "evidence/archive-admission-batch/archive-admission-batch-source-admission.json":(6354,"6c813055e9ad58abc391bd32bbda5bfa65921dcbe00931972dbde17b9fd4a9e5"),
+              "evidence/archive-admission-batch/archive-admission-batch-zeta-0.bin":(47,"8342700c9de22c42cf88129ddfe17bb3d7dded617b18076ed47abd901bdfaa98"),
+              "evidence/archive-admission-batch/archive-admission-batch-zeta-1.bin":(59,"09adab8ba01eda51bd7f78202fd1d691c4f93c31586c34cc69520c58cc43d93b"),
+              "evidence/archive-admission-batch/identity.txt":(251,"3c56d4336c3e479dd2327e844bc2f65e34ce563caa1e214d5299844c7d8db6c1"),
+          }
+          with zipfile.ZipFile(root/"retained.zip") as z:
+              names=z.namelist()
+              assert len(names)==len(set(names))==76
+              rows=[]
+              for name,(size,digest) in expected.items():
+                  row=z.getinfo(name)
+                  assert not row.is_dir() and stat.S_IFMT(row.external_attr>>16) in (0,stat.S_IFREG) and not row.flag_bits&1 and row.file_size==size
+                  raw=z.read(row)
+                  assert len(raw)==size and hashlib.sha256(raw).hexdigest()==digest
+                  rows.append((Path(name).name,raw))
+          target=root/"retained-negative"
+          target.mkdir(mode=0o700)
+          for name,raw in rows:
+              with (target/name).open("xb") as out:out.write(raw)
+          (root/"retained.ok").write_text("prior native artifact and all fixed selected members exact\n")
+          PY
+      - name: Actual ignored donor metadata qualification with retained negative
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(realpath "$RUNNER_TEMP")/archive-donor-inert"
+          test "$(go version)" = 'go version go1.26.3 linux/amd64'
+          go build -p=2 -mod=readonly -trimpath -buildvcs=true -o "$root/go2rust" .
+          sha256sum "$root/go2rust" >> "$root/provenance.txt"
+          if go test -p=2 -count=1 -run '^TestTypedIRArchivedDonorCanonicalManifest$' ./internal/compiler 2>&1 | tee "$root/path-controls.log"; then controls=0; else controls=$?; fi
+          mkdir "$root/evidence"
+          overall=0
+          for case in canonical-donor-inert archive-admission-batch; do
+            retained=''
+            if test "$case" = archive-admission-batch; then
+              if ! test -f "$root/retained.ok"; then
+                printf '%s %s\n' "$case" 'prior-reference-unavailable' >> "$root/replay.status"
+                overall=1
+                continue
+              fi
+              retained="$root/retained-negative"
+            fi
+            if RG_ORDINARY_ARCHIVE_ADMISSION_ONLY=1 RG_ORDINARY_ARCHIVE_ADMISSION_CASE="$case" RG_ORDINARY_ARCHIVE_INERT_RETAINED_NATIVE="$retained" RG_ORDINARY_ARCHIVE_CLI="$root/go2rust" RG_ORDINARY_ARCHIVE_EVIDENCE="$root/evidence/$case" \
+              go test -p=2 -count=1 -tags rg_ordinary_archive_replay -run '^TestTypedIROrdinaryArchivedSourceReplay$' ./internal/compiler 2>&1 | tee "$root/$case-replay.log"; then status=0; else status=$?; overall=1; fi
+            printf '%s %s\n' "$case" "$status" >> "$root/replay.status"
+          done
+          printf 'parser_controls %s\n' "$controls" >> "$root/replay.status"
+          test -z "$(git status --porcelain)"
+          test "$controls" = 0 && test "$overall" = 0
+      - name: Preserve actual evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: archive-donor-inert-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/archive-donor-inert/provenance.txt
+            ${{ runner.temp }}/archive-donor-inert/path-controls.log
+            ${{ runner.temp }}/archive-donor-inert/*-replay.log
+            ${{ runner.temp }}/archive-donor-inert/replay.status
+            ${{ runner.temp }}/archive-donor-inert/evidence/

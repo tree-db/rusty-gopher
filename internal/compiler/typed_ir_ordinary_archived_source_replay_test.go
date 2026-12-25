@@ -289,7 +289,7 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		cases=archiveTestAdmissionCases(t)
 		selectedCase:=os.Getenv("RG_ORDINARY_ARCHIVE_ADMISSION_CASE")
 		if selectedCase!=""{
-			if selectedCase!="canonical-donor-retract"&&selectedCase!="archive-admission-batch"{t.Fatal("different isolated source admission case")}
+			if selectedCase!="canonical-donor-retract"&&selectedCase!="canonical-donor-inert"&&selectedCase!="archive-admission-batch"{t.Fatal("different isolated source admission case")}
 			cases=slices.DeleteFunc(cases,func(row archiveTestStartupCase)bool{return row.name!=selectedCase})
 			if len(cases)!=1{t.Fatal("different source admission case roster")}
 		}
@@ -316,6 +316,10 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		}
 		cases=archiveTestActionOrderCases()
 	}
+	inertNativePath:=os.Getenv("RG_ORDINARY_ARCHIVE_INERT_RETAINED_NATIVE")
+	if inertNativePath!=""&&(!admissionOnly||len(cases)!=1||cases[0].name!="archive-admission-batch"){
+		t.Fatal("retained donor metadata native evidence requires its exact prior case")
+	}
 	for _, row := range cases {
 		if resume!=""&&!slices.Contains([]string{"historic-implicit-donor","modern-explicit-language-twin","modern-implicit-donor-twin","historic-panicnil-sensitive"},row.name){continue}
 		name := row.name
@@ -339,9 +343,16 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		reuseHistorical:=resume!=""&&name=="historic-implicit-donor"
 		reuseRuntime:=runtimeResume!=""&&name=="independent-owned-stock"
 		reuseAction:=actionResume!=""&&actionNative[name]!=nil
-		reuseNative:=reuseHistorical||reuseRuntime||reuseAction
+		reuseInert:=inertNativePath!=""&&name=="archive-admission-batch"
+		reuseNative:=reuseHistorical||reuseRuntime||reuseAction||reuseInert
 		var observed,stderr,buildLog []byte
-		if reuseHistorical{
+		var inertPrior map[string][]byte
+		if reuseInert{
+			inertPrior=archiveTestInertRetained(t,inertNativePath)
+			for label,body:=range inertPrior{write("prior-978-"+label,body)}
+			write("prior-native-reference.txt",[]byte("artifact 17851394911 exact negative native0 from #978; current native executable not built or run\n"))
+			observed,stderr,buildLog=inertPrior[name+"-go.stdout"],inertPrior[name+"-go.stderr"],inertPrior[name+"-go-build.stderr"]
+		}else if reuseHistorical{
 			// Exact retained actual native process and compile trace. There
 			// is no stock executable created or used in this retry.
 			observed,stderr,buildLog=retained["go.stdout"],retained["go.stderr"],retained["go-build.stderr"]
@@ -478,6 +489,7 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			raw,diagnostic:=run(name+"-selected-graph",app,native,0,goTool,"list","-mod=readonly","-deps","-compiled","-json",".")
 			selected,err:=typedIRArchiveSelectedRows(raw)
 			if len(diagnostic)!=0||err!=nil{t.Fatalf("invalid actual selected source admission graph: %v",err)}
+			if reuseInert{archiveTestInertJoinRetained(t,inertPrior,app,cache,raw)}
 			owners:=map[string]typedIRSelectedListPackage{}
 			for _,owner:=range selected{
 				if !owner.Standard&&owner.Module!=nil&&!owner.Module.Main{owners[owner.ImportPath]=owner}
@@ -506,6 +518,16 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 					if err!=nil||proof==nil||proof.RetractCount!=3||proof.SHA256!=archiveTestDonorRetractSHA{t.Fatalf("canonical donor receipt differs: %v",err)}
 					evidence,err:=json.Marshal(proof);if err!=nil{t.Fatal(err)}
 					write(name+"-canonical-donor.json",evidence)
+				}
+				if name=="canonical-donor-inert"{
+					parser,err:=newTypedIRArchiveDonorManifestParser(app,archiveTestDonorParserProfile(t,app))
+					if err!=nil{t.Fatal(err)}
+					proof,err:=parser.parse(body,typedIRArchivedModulePin{Path:mod.path,Language:mod.language})
+					if err!=nil||proof==nil||proof.IgnoredExcludeCount!=([]int{1,0})[i]||proof.IgnoredReplaceCount!=([]int{0,1})[i]{
+						t.Fatalf("different actual ignored donor metadata proof: %+v %v",proof,err)
+					}
+					evidence,err:=json.Marshal(proof);if err!=nil{t.Fatal(err)}
+					write(fmt.Sprintf("%s-donor-%d-canonical.json",name,i),evidence)
 				}
 				if mod.path=="example.test/zeta"{
 					if !slices.Equal(owner.SFiles,[]string{"probe_amd64.s"}){t.Fatal("actual selected donor assembly source absent")}
@@ -543,6 +565,13 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			if err!=nil{t.Fatal(err)}
 			write(name+"-streaming-custody.json",receipt)
 		}
+		assertNeverReadAbsent:=func(){
+			if name!="canonical-donor-inert"{return}
+			for _,abs:=range []string{filepath.Join(app,"never-read"),filepath.Join(cache,"example.test/middle@v1.0.0","never-read")}{
+				if _,err:=os.Lstat(abs);!os.IsNotExist(err){t.Fatal("ignored donor replacement destination exists or was materialized")}
+			}
+		}
+		assertNeverReadAbsent()
 		want := 0
 		if row.diagnostic != ""||row.variation.compatibilityNegative {
 			want = 2
@@ -555,6 +584,7 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			translateArgs=append(translateArgs,"--diagnostics",sourceAdmissionPath,"--diagnostic-scope","selected")
 		}
 		stdout, stderr := run(name+"-translate", work, goEnv, want, cli,translateArgs...)
+		assertNeverReadAbsent()
 		if want != 0 {
 			var why Reject
 			_, statErr := os.Lstat(crate)
