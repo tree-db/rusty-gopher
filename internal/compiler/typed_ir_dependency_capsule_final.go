@@ -40,7 +40,7 @@ func(plan *typedIRDependencyCapsulePlan) prepareOperationSourceGraph(p *IRProgra
         case "external_crc32":
             if crc!=nil||owner.Source==nil||owner.Source!=owner.Package{return nil,nil,fmt.Errorf("different actual selected external CRC source owner")}
             crc=owner
-        case "implementation_private","stock_filepath_base_checked","stock_filepath_base_dir_fromslash_checked","stock_strings_byte_lexical","stock_strconv_parse_uint":
+        case "implementation_private","stock_filepath_base_checked","stock_filepath_base_dir_fromslash_checked",typedIRByteLexicalExtendedPathRuntimeRole,"stock_strings_byte_lexical","stock_strconv_parse_uint":
             selected,err:=plan.selectedLexicalPlainSourceOwner(owner);if err!=nil{return nil,nil,err}
             if !selected{
                 if owner.spec.Provider!="implementation_private"{return nil,nil,fmt.Errorf("unowned actual selected lexical source role")}
@@ -433,7 +433,7 @@ func(f *typedIRDependencyCapsuleFinalEffects) memberPolicy(o *typedIRDependencyC
             if r.values==nil||r.values.errorOwner!=actual{return nil,fmt.Errorf("different actual selected Is source owner")}
             if err:=add(r.values.errorIs);err!=nil{return nil,err}
         }
-    case "stock_filepath_base_checked","stock_filepath_base_dir_fromslash_checked","stock_strings_byte_lexical","stock_strconv_parse_uint":
+    case "stock_filepath_base_checked","stock_filepath_base_dir_fromslash_checked",typedIRByteLexicalExtendedPathRuntimeRole,"stock_strings_byte_lexical","stock_strconv_parse_uint":
         if f.lexicalScope==nil{return nil,fmt.Errorf("missing actual selected lexical/numeric member scope")}
         supported,metadata,matched,err:=f.lexicalScope.memberObjects(o)
         if err!=nil{return nil,err}

@@ -63,7 +63,8 @@ type typedIRSelectedByteLexicalCalls struct {
     stock *preparedTypedIRStock
     graph *typedIRStockDependencyGraph
     filepathOwner,stringsOwner *types.Package
-    extendedPath bool // explicit v5 empty-observer source-only operation profile
+    extendedPath bool // v5 exact three-member Linux path operation proof
+    extendedRuntime bool // separate explicit runtime request, never sufficient on its own
     operations map[*types.Func]typedIRByteLexicalOperation
     source typedIRByteLexicalSourceProof
     sites []typedIRByteLexicalSite
@@ -967,17 +968,24 @@ func prepareTypedIRSelectedByteLexicalCalls(s *preparedTypedIRStock,g *typedIRSt
     }
     plan:=s.program.dependencyCapsuleInput.plan
     extendedPath:=plan.selectedLexicalExtendedPath()
+    extendedRuntime:=plan.selectedLexicalExtendedPathRuntime()
     pathRole:="stock_filepath_base_checked"
     if extendedPath{
-        if !plan.localV5()||len(plan.manifest.ProviderObservers)!=0||filepathOwner==nil||stringsOwner==nil{
-            return nil,fmt.Errorf("different explicit source-only extended Linux filepath preflight")
+        if !plan.localV5()||extendedRuntime!=(len(plan.manifest.ProviderObservers)!=0)||filepathOwner==nil||stringsOwner==nil{
+            return nil,fmt.Errorf("different explicit extended Linux filepath source/runtime scope")
         }
         pathRole=typedIRByteLexicalExtendedPathRole
+        if extendedRuntime{
+            pathRole=typedIRByteLexicalExtendedPathRuntimeRole
+            if typedIRManualDigest(typedIRByteLexicalRust)!=typedIRByteLexicalExtendedPathRuntimeKernelSHA{
+                return nil,fmt.Errorf("different independently qualified extended Linux filepath runtime kernel")
+            }
+        }
     }
     ops:=typedIRByteLexicalOperationsForScope(extendedPath)
     pathOps,err:=typedIRByteLexicalOwnerMembers(plan,filepathOwner,"path/filepath",pathRole,ops);if err!=nil{return nil,err}
     stringOps,err:=typedIRByteLexicalOwnerMembers(plan,stringsOwner,"strings","stock_strings_byte_lexical",ops);if err!=nil{return nil,err}
-    r:=&typedIRSelectedByteLexicalCalls{stock:s,graph:g,filepathOwner:filepathOwner,stringsOwner:stringsOwner,extendedPath:extendedPath,
+    r:=&typedIRSelectedByteLexicalCalls{stock:s,graph:g,filepathOwner:filepathOwner,stringsOwner:stringsOwner,extendedPath:extendedPath,extendedRuntime:extendedRuntime,
         operations:map[*types.Func]typedIRByteLexicalOperation{}}
     selected:=map[string]typedIRByteLexicalOperation{}
     for _,group:=range []map[*types.Func]typedIRByteLexicalOperation{pathOps,stringOps}{for fn,op:=range group{
@@ -1040,7 +1048,7 @@ func(r *typedIRSelectedByteLexicalCalls) revalidate(s *preparedTypedIRStock)erro
     }
     fresh,err:=prepareTypedIRSelectedByteLexicalCalls(s,r.graph,r.filepathOwner,r.stringsOwner);if err!=nil{return err}
     fail:=func()error{return fmt.Errorf("different final actual selected byte lexical receipt")}
-    if fresh.extendedPath!=r.extendedPath||!reflect.DeepEqual(fresh.operations,r.operations)||!reflect.DeepEqual(fresh.source,r.source)||
+    if fresh.extendedPath!=r.extendedPath||fresh.extendedRuntime!=r.extendedRuntime||!reflect.DeepEqual(fresh.operations,r.operations)||!reflect.DeepEqual(fresh.source,r.source)||
         len(fresh.sites)!=len(r.sites){return fail()}
     for j,a:=range r.sites{
         b:=fresh.sites[j]
@@ -1069,12 +1077,39 @@ func typedIRByteLexicalRustType(kind types.BasicKind)string{
     return ""
 }
 
+// The final source/observer/effect binder and linked startup projection
+// must already have completed on this exact transaction. A nonempty
+// manifest alone is not authority, and the older measured source-only
+// role can never use the independently qualified kernel to emit Rust.
+func(r *typedIRSelectedByteLexicalCalls) extendedRuntimeReady()bool{
+    if r==nil||!r.extendedPath||!r.extendedRuntime||r.stock==nil||r.stock.program==nil||
+        typedIRManualDigest(typedIRByteLexicalRust)!=typedIRByteLexicalExtendedPathRuntimeKernelSHA{return false}
+    p:=r.stock.program
+    prepared:=p.dependencyCapsuleProgram
+    if prepared==nil||prepared.program!=p||prepared.lexical!=r||prepared.input==nil||
+        prepared.input!=p.dependencyCapsuleInput||prepared.input.plan==nil||
+        prepared.planner!=r.stock.owner||prepared.stockGraph!=r.graph||
+        prepared.final==nil||prepared.projection==nil{return false}
+    plan,final:=prepared.input.plan,prepared.final
+    if !plan.selectedLexicalExtendedPathRuntime()||final.plan!=plan||final.prepared!=prepared||
+        final.graph==nil||prepared.projection.graphSHA!=final.graph.receiptSHA||
+        final.lexicalScope==nil||!final.lexicalScope.matches(plan,prepared)||
+        final.lexicalSource==nil||final.parseUintSource==nil||
+        len(final.observers)==0||len(final.observers)!=len(plan.manifest.ProviderObservers)||
+        !typedIRManualCanonicalDigest(final.observerSHA)||!typedIRManualCanonicalDigest(final.scopeSHA)||
+        !typedIRManualCanonicalDigest(final.lexicalSourceSHA)||!typedIRManualCanonicalDigest(final.parseUintSourceSHA)||
+        !typedIRManualCanonicalDigest(final.guardedResourceWrapSHA)||!typedIRManualCanonicalDigest(final.localOwnedTypesSHA)||
+        !typedIRManualCanonicalDigest(final.boundedSpreadAppendSHA)||!typedIRManualCanonicalDigest(final.copyOutSHA){return false}
+    return true
+}
+
 func(r *typedIRSelectedByteLexicalCalls) instruction(e irRustEmitter,i IRInstr)(string,bool,error){
     if r==nil||e.p==nil||e.fn==nil||i.Symbol==0||int(i.Symbol)>=len(e.p.Symbols){return "",false,nil}
     obj:=e.p.Symbols[i.Symbol].Object
     if obj==nil||obj.Pkg()==nil||obj.Pkg()!=r.filepathOwner&&obj.Pkg()!=r.stringsOwner{return "",false,nil}
     fail:=func()(string,bool,error){return "",true,irUnsupported(i.Span,"unproved actual selected byte lexical operation")}
-    if r.extendedPath{return "",true,irUnsupported(i.Span,"explicit extended Linux filepath source-only preflight cannot emit Rust")}
+    if r.extendedPath&&!r.extendedRuntime{return "",true,irUnsupported(i.Span,"explicit extended Linux filepath source-only preflight cannot emit Rust")}
+    if r.extendedRuntime&&!r.extendedRuntimeReady(){return fail()}
     if e.p!=r.stock.program||e.interfaces!=r.stock.owner||i.Op!=IRCall{return fail()}
     // The enclosing final transaction revalidates the complete source
     // receipt and assets. Rebind this exact physical call rather than
@@ -1115,7 +1150,8 @@ func(r *typedIRSelectedByteLexicalCalls) instruction(e irRustEmitter,i IRInstr)(
 
 func(r *typedIRSelectedByteLexicalCalls) assets()(map[string][]byte,error){
     if r==nil||len(typedIRByteLexicalRust)==0{return nil,fmt.Errorf("missing actual selected byte lexical kernel")}
-    if r.extendedPath{return nil,fmt.Errorf("explicit extended Linux filepath source-only preflight has no Rust asset authority")}
+    if r.extendedPath&&!r.extendedRuntime{return nil,fmt.Errorf("explicit extended Linux filepath source-only preflight has no Rust asset authority")}
+    if r.extendedRuntime&&!r.extendedRuntimeReady(){return nil,fmt.Errorf("extended Linux filepath runtime lacks complete final source/effect/observer authority")}
     if err:=r.revalidate(r.stock);err!=nil{return nil,err}
     raw:=append([]byte(nil),typedIRByteLexicalRust...)
     if len(r.source.spaces)!=0{
