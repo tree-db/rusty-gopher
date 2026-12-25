@@ -102,7 +102,11 @@ func typedIRGoArgumentsSend(p *IRProgram,owner *IRFunction,i IRInstr)bool{
 // source globals, opaque native bodies, captured callbacks or unproved
 // effects; the existing Rc storage implementation is not thread safe.
 // A whitelist fails closed when future IR operations are introduced.
-func typedIRGoWorkerGraph(p *IRProgram,root *IRFunction,closureRoot bool)error{
+func typedIRGoWorkerGraph(p *IRProgram,root *IRFunction,closureRoot bool,schedulers ...*typedIRRuntimeTargetProvider)error{
+    if len(schedulers)>1{return fmt.Errorf("multiple runtime scheduler authorities")}
+    var scheduler *typedIRRuntimeTargetProvider
+    if len(schedulers)==1{scheduler=schedulers[0]}
+    if scheduler!=nil&&(scheduler.program!=p||scheduler.scheduler==nil){return fmt.Errorf("different prepared Go worker scheduler authority")}
     seen:=map[IRSymbolID]bool{}
     var visit func(*IRFunction)error
     visit=func(fn *IRFunction)error{
@@ -150,6 +154,10 @@ func typedIRGoWorkerGraph(p *IRProgram,root *IRFunction,closureRoot bool)error{
                         return fmt.Errorf("go worker has an indirect or receiver invocation")
                     }
                     s:=p.Symbols[i.Symbol]
+                    if scheduler!=nil&&scheduler.schedulerSymbol(i.Symbol){
+                        if err:=scheduler.checkSchedulerCall(fn,i);err!=nil{return err}
+                        continue
+                    }
                     if s.Kind==IRSymbolBuiltin{
                         if s.Object!=types.Universe.Lookup(s.Name){return fmt.Errorf("go worker has an unproved builtin invocation")}
                         switch s.Name{
@@ -198,7 +206,7 @@ func(e irRustEmitter) memoryGoThread(i IRInstr)(string,bool,error){
         if !ok{return "",true,fmt.Errorf("go invocation missing actual argument representation")}
         if _,err:=e.rustType(id);err!=nil{return "",true,err}
     }
-    if err:=typedIRGoWorkerGraph(p,target,closureRoot);err!=nil{return "",true,err}
+    if err:=typedIRGoWorkerGraph(p,target,closureRoot,e.concurrencyRuntimeLeaf());err!=nil{return "",true,err}
     // Clones happen in the calling thread before launch. No Place or
     // caller temporary is implicitly captured. Dropping JoinHandle
     // detaches it, and source main return still terminates the process.

@@ -1,0 +1,115 @@
+name: Ordinary typed-IR canonical runtime Gosched
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-runtime-gosched.yml'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'internal/compiler/**'
+      - 'testdata/typed_ir/runtime-gosched/**'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-runtime-gosched-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  runtime-gosched:
+    name: Optional / ordinary canonical runtime Gosched
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-runtime-gosched' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Build exact prospective compiler
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 30d34d1c6ccfca1dab1c287dedce580887396e3a
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-runtime-gosched.yml' \
+            'internal/compiler/typed_ir_go_indirect.go' \
+            'internal/compiler/typed_ir_go_thread.go' \
+            'internal/compiler/typed_ir_native_stock_registry.go' \
+            'internal/compiler/typed_ir_runtime_gosched.go' \
+            'internal/compiler/typed_ir_runtime_target.go' \
+            'internal/compiler/typed_ir_select_broker.go' \
+            'internal/compiler/typed_ir_standard_interface.go' \
+            'testdata/typed_ir/runtime-gosched/manifest.json')"
+          test "$(git rev-parse "$EXPECTED_BASE:scripts/verify/replay-measured-ordinary.py")" = bf29fedd70a17df500e9efc72e2073d61ce817f0
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/runtime-gosched-compiler" .
+          {
+            printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nevent_base=%s\nactual_base=%s\nhead=%s\n' \
+              "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_BASE" "$EXPECTED_BASE" "$EVENT_HEAD"
+            sha256sum "$tmp/runtime-gosched-compiler"
+          } > "$tmp/runtime-gosched-provenance.txt"
+      - name: Actual native/Rust canonical runtime Gosched and retained original
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          python3 -IB scripts/verify/replay-measured-ordinary.py \
+            --compiler "$tmp/runtime-gosched-compiler" --manifest testdata/typed_ir/runtime-gosched/manifest.json --go "$(command -v go)" \
+            --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" \
+            --out "$tmp/runtime-gosched-proof"
+      - name: Retain exact source and actual execution evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-checked-runtime-gosched-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/runtime-gosched-provenance.txt
+            ${{ runner.temp }}/runtime-gosched-proof/*.json
+            ${{ runner.temp }}/runtime-gosched-proof/*.stdout
+            ${{ runner.temp }}/runtime-gosched-proof/*.stderr
+            ${{ runner.temp }}/runtime-gosched-proof/*.status
+            ${{ runner.temp }}/runtime-gosched-proof/*/*.json
+            ${{ runner.temp }}/runtime-gosched-proof/*/*.stdout
+            ${{ runner.temp }}/runtime-gosched-proof/*/*.stderr
+            ${{ runner.temp }}/runtime-gosched-proof/*/*.status
+            ${{ runner.temp }}/runtime-gosched-proof/*/*.d
+            ${{ runner.temp }}/runtime-gosched-proof/*/source/**/*.go
+            ${{ runner.temp }}/runtime-gosched-proof/*/source/go.mod
+            ${{ runner.temp }}/runtime-gosched-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/runtime-gosched-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/runtime-gosched-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/runtime-gosched-proof/*/*.out
+            ${{ runner.temp }}/runtime-gosched-proof/*/generated/**/LICENSE*
+            ${{ runner.temp }}/runtime-gosched-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/runtime-gosched-proof/*/generated/rustfmt.toml
+
+
+

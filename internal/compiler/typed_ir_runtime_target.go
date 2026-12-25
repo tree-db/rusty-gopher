@@ -1,10 +1,10 @@
 package compiler
 
-// Generic runtime target constants, not a native Go runtime provider.
-// An explicit import for GOARCH/GOOS only observes compile-time target
-// facts of the already selected Go compiler/runtime. It must not grant
-// runtime calls, types, state, a blank import, or an unproved package
-// initializer. The ordinary frontend still folds actual checker values.
+// Generic runtime target constants, plus a distinct, narrowly checked
+// advisory Gosched operation where the generated Go-thread profile owns
+// the whole source. An explicit GOARCH/GOOS-only import still grants no
+// runtime calls/types/state/blank import or unproved initializer. The
+// ordinary frontend folds the actual checker constant values.
 
 import (
     "crypto/sha256"
@@ -96,13 +96,16 @@ func authenticateTypedIRRuntimeTarget(profile *typedIRStockProfile)(*typedIRRunt
 }
 
 type typedIRRuntimeTargetReceipt struct {
-    imports,goos,goarch int
+    imports,goos,goarch,gosched int
 }
 
 type typedIRRuntimeTargetProvider struct {
     program *IRProgram
     profile *typedIRStockProfile
     source *typedIRRuntimeTargetSource
+    bindings *typedIRInstanceBindings
+    scheduler *typedIRRuntimeSchedulerSource
+    schedulerCalls map[*ast.CallExpr]*types.Package
     stock *types.Package
     owners map[*types.Package]typedIRRuntimeTargetReceipt
 }
@@ -194,6 +197,7 @@ func(q *typedIRRuntimeTargetProvider) census(pkg IRPackage)(typedIRRuntimeTarget
                 dot=pn
             }
         }
+        parents:=parentNodes(f.AST)
         qualifiers:=map[*ast.Ident]bool{}
         selectors:=map[*ast.Ident]bool{}
         var failure error
@@ -212,11 +216,17 @@ func(q *typedIRRuntimeTargetProvider) census(pkg IRPackage)(typedIRRuntimeTarget
                     failure=fmt.Errorf("runtime selector lacks its actual checked qualifier")
                     return false
                 }
-                c,err:=q.checkedExpression(info,x,info.Uses[x.Sel])
-                if err!=nil{failure=err;return false}
+                obj:=info.Uses[x.Sel]
+                if q.schedulerObject(obj){
+                    if err:=q.checkedSchedulerSourceUse(pkg.Source,parents,x,obj);err!=nil{failure=err;return false}
+                    receipt.gosched++
+                }else{
+                    c,err:=q.checkedExpression(info,x,obj)
+                    if err!=nil{failure=err;return false}
+                    count(c)
+                }
                 qualifiers[id],selectors[x.Sel]=true,true
                 imports[pn]++
-                count(c)
             case *ast.Ident:
                 obj:=info.Uses[x]
                 if pn,ok:=obj.(*types.PkgName);ok&&pn.Imported()==q.stock{
@@ -228,10 +238,15 @@ func(q *typedIRRuntimeTargetProvider) census(pkg IRPackage)(typedIRRuntimeTarget
                 seen[x]=true
                 if selectors[x]{return true}
                 if dot==nil{failure=fmt.Errorf("runtime declaration use lacks its actual target-constant import");return false}
-                c,err:=q.checkedExpression(info,x,obj)
-                if err!=nil{failure=err;return false}
+                if q.schedulerObject(obj){
+                    if err:=q.checkedSchedulerSourceUse(pkg.Source,parents,x,obj);err!=nil{failure=err;return false}
+                    receipt.gosched++
+                }else{
+                    c,err:=q.checkedExpression(info,x,obj)
+                    if err!=nil{failure=err;return false}
+                    count(c)
+                }
                 imports[dot]++
-                count(c)
             }
             return true
         })
@@ -249,7 +264,7 @@ func(q *typedIRRuntimeTargetProvider) census(pkg IRPackage)(typedIRRuntimeTarget
             return receipt,fmt.Errorf("uncensused actual runtime target import use")
         }
     }
-    if receipt.imports==0||receipt.goos+receipt.goarch==0{return receipt,fmt.Errorf("runtime import is not a proved target-constant-only use")}
+    if receipt.imports==0||receipt.goos+receipt.goarch+receipt.gosched==0{return receipt,fmt.Errorf("runtime import is not a proved target-constant-only use")}
     return receipt,nil
 }
 
@@ -260,10 +275,10 @@ func(q *typedIRRuntimeTargetProvider) runtimeObject(id IRSymbolID)types.Object{
     return nil
 }
 
-// No runtime call or storage operation may emerge from the concrete
-// IR under this proof. Normal constant folding uses IRConst without a
-// runtime symbol at all. If a constant symbol is retained, it can only
-// name the same checked string value in a pure constant instruction.
+// Normal constant folding uses IRConst without a runtime symbol.
+// If retained, a constant symbol can only name the checked string in a
+// pure constant instruction. The distinct scheduler receipt admits
+// only its exact checked direct call, never a runtime place/state.
 func(q *typedIRRuntimeTargetProvider) checkConcreteIR()error{
     for _,typ:=range q.program.Types[1:]{
         var obj *types.TypeName
@@ -275,7 +290,10 @@ func(q *typedIRRuntimeTargetProvider) checkConcreteIR()error{
     }
     for _,sym:=range q.program.Symbols[1:]{
         if obj:=sym.Object;obj!=nil&&obj.Pkg()==q.stock{
-            if _,err:=q.checkedConstant(obj);err!=nil{return err}
+            if q.schedulerObject(obj){
+                if q.scheduler==nil{return fmt.Errorf("runtime.Gosched lacks its actual scheduler source receipt")}
+                if _,err:=q.checkedSchedulerFunction(obj);err!=nil{return err}
+            }else if _,err:=q.checkedConstant(obj);err!=nil{return err}
         }
     }
     for _,f:=range q.program.Functions{
@@ -285,6 +303,10 @@ func(q *typedIRRuntimeTargetProvider) checkConcreteIR()error{
         for _,b:=range f.Blocks[1:]{for _,i:=range b.Instrs{
             obj:=q.runtimeObject(i.Symbol)
             if obj==nil{continue}
+            if q.schedulerObject(obj){
+                if err:=q.checkSchedulerCall(f,i);err!=nil{return err}
+                continue
+            }
             c,err:=q.checkedConstant(obj)
             if err!=nil{return irUnsupported(i.Span,"%s",err)}
             if i.Op!=IRConst||i.Callee!=0||i.Instance!=0||i.Closure!=0||i.Receiver!=IRReceiverNone||
@@ -306,17 +328,18 @@ func(q *typedIRRuntimeTargetProvider) checkConcreteIR()error{
     return nil
 }
 
-// Only actual local packages importing the canonical stock runtime and
-// observing its target constants obtain this proof. Runtime is special:
-// the Go runtime is an inherent part of Go execution, not an additional
-// user-package initializer introduced by a compile-time GOARCH/GOOS
-// reference. This is not a startup waiver, no-op initializer or runtime
-// provider: no runtime initialization code is translated, authenticated
-// or substituted here. No generic type/constant-only exemption for
-// other packages is granted.
-func prepareTypedIRRuntimeTargetProvider(p *IRProgram,profile *typedIRStockProfile)(*typedIRRuntimeTargetProvider,error){
-    if p==nil||len(p.Packages)==0{return nil,fmt.Errorf("missing actual runtime target typed IR program")}
-    q:=&typedIRRuntimeTargetProvider{program:p,profile:profile,owners:map[*types.Package]typedIRRuntimeTargetReceipt{}}
+// Actual local packages importing the canonical stock runtime obtain
+// the existing target-constant proof or the separate direct Gosched
+// receipt. The Go runtime is inherent in Go execution, not a user
+// initializer; the scheduler hint uses the existing generated OS-thread
+// execution profile. Neither receipt translates or admits arbitrary
+// runtime startup code, state, types, or another opaque package.
+func prepareTypedIRRuntimeTargetProvider(p *IRProgram,profile *typedIRStockProfile,concrete ...*typedIRInstanceBindings)(*typedIRRuntimeTargetProvider,error){
+    if p==nil||len(p.Packages)==0||len(concrete)>1{return nil,fmt.Errorf("missing actual runtime target typed IR program")}
+    var bindings *typedIRInstanceBindings
+    if len(concrete)==1{bindings=concrete[0]}
+    q:=&typedIRRuntimeTargetProvider{program:p,profile:profile,bindings:bindings,owners:map[*types.Package]typedIRRuntimeTargetReceipt{},
+        schedulerCalls:map[*ast.CallExpr]*types.Package{}}
     for _,pkg:=range p.Packages[1:]{
         if pkg.Source==nil||pkg.Source.Type==nil{return nil,fmt.Errorf("missing actual checked source package")}
         for _,dep:=range pkg.Source.Type.Imports(){
@@ -347,7 +370,7 @@ func prepareTypedIRRuntimeTargetProvider(p *IRProgram,profile *typedIRStockProfi
 func(q *typedIRRuntimeTargetProvider) ownsStandardImport(source,dep *types.Package)bool{
     if q==nil||q.source==nil||q.stock==nil||dep!=q.stock||source==nil{return false}
     r,ok:=q.owners[source]
-    return ok&&r.imports>0&&r.goos+r.goarch>0
+    return ok&&r.imports>0&&(r.goos+r.goarch>0||r.gosched>0&&q.scheduler!=nil)
 }
 
 // Final same-program check before publishing generated output. Do not
@@ -356,11 +379,15 @@ func(q *typedIRRuntimeTargetProvider) ownsStandardImport(source,dep *types.Packa
 // registry. No Rust runtime module is emitted for a compile-time fact.
 func(q *typedIRRuntimeTargetProvider) revalidate(p *IRProgram,profile *typedIRStockProfile)error{
     if q==nil||q.program!=p||q.profile!=profile{return fmt.Errorf("different runtime target provider transaction")}
-    current,err:=prepareTypedIRRuntimeTargetProvider(p,profile)
+    current,err:=prepareTypedIRRuntimeTargetProvider(p,profile,q.bindings)
     if err!=nil{return err}
     if current.stock!=q.stock||len(current.owners)!=len(q.owners){return fmt.Errorf("different actual runtime target import owners")}
     if (current.source==nil)!=(q.source==nil){return fmt.Errorf("different actual runtime target source")}
     if q.source!=nil&&*current.source!=*q.source{return fmt.Errorf("different actual runtime target source")}
+    if current.bindings!=q.bindings||(current.scheduler==nil)!=(q.scheduler==nil)||
+        len(current.schedulerCalls)!=len(q.schedulerCalls){return fmt.Errorf("different actual runtime scheduler receipt")}
+    if q.scheduler!=nil&&*current.scheduler!=*q.scheduler{return fmt.Errorf("different actual runtime scheduler source")}
+    for call,source:=range q.schedulerCalls{if current.schedulerCalls[call]!=source{return fmt.Errorf("different actual runtime scheduler call")}}
     for source,receipt:=range q.owners{
         if current.owners[source]!=receipt{return fmt.Errorf("different checked runtime target constant use receipt")}
     }
