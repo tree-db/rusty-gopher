@@ -10,6 +10,7 @@ on:
       - 'scripts/verify/verify-treedb-original-observer-only-rust.py'
       - 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/observer-only-adapters.json'
       - 'scripts/verify/restore-treedb-original-observer-only-emitted.py'
+      - 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/revised-caller-main.go'
 permissions:
   contents: read
   actions: read
@@ -19,7 +20,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   original-v11-source-attempt:
-    name: Optional / artifact-only actual prior emitted observer-only Rust frozen DB parity
+    name: Optional / actual caller-only observer-only regeneration and fresh Rust parity
     if: ${{ github.head_ref == 'generic/original597-combined-source-ir-attempt' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -42,11 +43,11 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$EVENT_BASE" = "$EXPECTED_BASE"
-          expected="$(printf '%s\n' '.github/workflows/treedb-original597-v11-owned-hybrid-attempt.yml' 'internal/compiler/typed_ir_archived_blank_interface_assertion_source.go' 'internal/compiler/typed_ir_archived_blank_interface_assertion_source_test.go' 'internal/compiler/typed_ir_archived_bounded_language_runtime_bootstrap_contract.go' 'internal/compiler/typed_ir_archived_combined_candidate_input_route.go' 'internal/compiler/typed_ir_archived_combined_candidate_input_test.go' 'internal/compiler/typed_ir_archived_combined_candidate_observation.go' 'internal/compiler/typed_ir_archived_combined_startup_root_effect_candidates.go' 'internal/compiler/typed_ir_archived_combined_synthetic_init_resource_fence.go' 'internal/compiler/typed_ir_archived_deferred_closure_factory_source.go' 'internal/compiler/typed_ir_archived_deferred_closure_factory_source_test.go' 'internal/compiler/typed_ir_archived_finite_local_array_iife_source.go' 'internal/compiler/typed_ir_archived_finite_local_array_iife_source_test.go' 'internal/compiler/typed_ir_archived_fresh_bitset_constructor_source.go' 'internal/compiler/typed_ir_archived_fresh_bitset_constructor_source_test.go' 'internal/compiler/typed_ir_archived_local_endian_probe_source.go' 'internal/compiler/typed_ir_archived_local_endian_probe_source_test.go' 'internal/compiler/typed_ir_archived_observer_only_active_original_root_plan.go' 'internal/compiler/typed_ir_archived_opaque_no_local_known_directives.go' 'internal/compiler/typed_ir_archived_opaque_retained_stock_snapshot_census.go' 'internal/compiler/typed_ir_archived_opaque_stock_local_value_effects.go' 'internal/compiler/typed_ir_archived_opaque_stock_local_value_effects_test.go' 'internal/compiler/typed_ir_archived_original_closed_env_default_source.go' 'internal/compiler/typed_ir_archived_owned_combined_schedule.go' 'internal/compiler/typed_ir_archived_owned_library_emitter.go' 'internal/compiler/typed_ir_archived_owned_library_hand_wrapper.go' 'internal/compiler/typed_ir_archived_owned_private_initializer_effects.go' 'internal/compiler/typed_ir_archived_owned_runnable_binding.go' 'internal/compiler/typed_ir_archived_owned_runnable_bound_method_callee.go' 'internal/compiler/typed_ir_archived_owned_runnable_input.go' 'internal/compiler/typed_ir_archived_owned_runnable_input_test.go' 'internal/compiler/typed_ir_archived_owned_runnable_nil_copy_matcher.go' 'internal/compiler/typed_ir_archived_owned_runnable_ownership.go' 'internal/compiler/typed_ir_archived_owned_runnable_render.go' 'internal/compiler/typed_ir_archived_owned_runnable_route.go' 'internal/compiler/typed_ir_archived_runnable_canonical_error_metadata_effect.go' 'internal/compiler/typed_ir_archived_runnable_local_ownership_constructors.go' 'internal/compiler/typed_ir_archived_runnable_private_callable_registration_contract.go' 'internal/compiler/typed_ir_archived_runnable_startup_disposition_binder.go' 'internal/compiler/typed_ir_combined_canonical_signature_receiver_metadata_test.go' 'internal/compiler/typed_ir_loader.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_handle_ir_observation.go' 'internal/compiler/typed_ir_rust.go' 'internal/compiler/typed_ir_rust_memory.go' 'scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py' 'scripts/verify/restore-treedb-original-observer-only-emitted.py' 'scripts/verify/verify-treedb-original-observer-only-rust.py' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/combined-adapters.json' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/material-startup-adapters.json' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/observer-only-adapters.json' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/reviewed-startup-selection.json' | LC_ALL=C sort)"
+          expected="$(printf '%s\n' '.github/workflows/treedb-original597-v11-owned-hybrid-attempt.yml' 'internal/compiler/typed_ir_archived_blank_interface_assertion_source.go' 'internal/compiler/typed_ir_archived_blank_interface_assertion_source_test.go' 'internal/compiler/typed_ir_archived_bounded_language_runtime_bootstrap_contract.go' 'internal/compiler/typed_ir_archived_combined_candidate_input_route.go' 'internal/compiler/typed_ir_archived_combined_candidate_input_test.go' 'internal/compiler/typed_ir_archived_combined_candidate_observation.go' 'internal/compiler/typed_ir_archived_combined_startup_root_effect_candidates.go' 'internal/compiler/typed_ir_archived_combined_synthetic_init_resource_fence.go' 'internal/compiler/typed_ir_archived_deferred_closure_factory_source.go' 'internal/compiler/typed_ir_archived_deferred_closure_factory_source_test.go' 'internal/compiler/typed_ir_archived_finite_local_array_iife_source.go' 'internal/compiler/typed_ir_archived_finite_local_array_iife_source_test.go' 'internal/compiler/typed_ir_archived_fresh_bitset_constructor_source.go' 'internal/compiler/typed_ir_archived_fresh_bitset_constructor_source_test.go' 'internal/compiler/typed_ir_archived_local_endian_probe_source.go' 'internal/compiler/typed_ir_archived_local_endian_probe_source_test.go' 'internal/compiler/typed_ir_archived_observer_only_active_original_root_plan.go' 'internal/compiler/typed_ir_archived_observer_only_caller_archive_revision.go' 'internal/compiler/typed_ir_archived_opaque_no_local_known_directives.go' 'internal/compiler/typed_ir_archived_opaque_retained_stock_snapshot_census.go' 'internal/compiler/typed_ir_archived_opaque_stock_local_value_effects.go' 'internal/compiler/typed_ir_archived_opaque_stock_local_value_effects_test.go' 'internal/compiler/typed_ir_archived_original_closed_env_default_source.go' 'internal/compiler/typed_ir_archived_owned_combined_schedule.go' 'internal/compiler/typed_ir_archived_owned_library_emitter.go' 'internal/compiler/typed_ir_archived_owned_library_hand_wrapper.go' 'internal/compiler/typed_ir_archived_owned_observer_only_previous.go' 'internal/compiler/typed_ir_archived_owned_observer_only_regeneration_input.go' 'internal/compiler/typed_ir_archived_owned_observer_only_regeneration_input_test.go' 'internal/compiler/typed_ir_archived_owned_private_initializer_effects.go' 'internal/compiler/typed_ir_archived_owned_runnable_binding.go' 'internal/compiler/typed_ir_archived_owned_runnable_bound_method_callee.go' 'internal/compiler/typed_ir_archived_owned_runnable_input.go' 'internal/compiler/typed_ir_archived_owned_runnable_input_test.go' 'internal/compiler/typed_ir_archived_owned_runnable_nil_copy_matcher.go' 'internal/compiler/typed_ir_archived_owned_runnable_ownership.go' 'internal/compiler/typed_ir_archived_owned_runnable_render.go' 'internal/compiler/typed_ir_archived_owned_runnable_route.go' 'internal/compiler/typed_ir_archived_runnable_canonical_error_metadata_effect.go' 'internal/compiler/typed_ir_archived_runnable_local_ownership_constructors.go' 'internal/compiler/typed_ir_archived_runnable_private_callable_registration_contract.go' 'internal/compiler/typed_ir_archived_runnable_startup_disposition_binder.go' 'internal/compiler/typed_ir_combined_canonical_signature_receiver_metadata_test.go' 'internal/compiler/typed_ir_loader.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_handle_ir_observation.go' 'internal/compiler/typed_ir_rust.go' 'internal/compiler/typed_ir_rust_memory.go' 'scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py' 'scripts/verify/restore-treedb-original-observer-only-emitted.py' 'scripts/verify/verify-treedb-original-observer-only-rust.py' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/combined-adapters.json' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/material-startup-adapters.json' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/observer-only-adapters.json' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/reviewed-startup-selection.json' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/revised-caller-main.go' | LC_ALL=C sort)"
           test "$(git diff --name-only "$EXPECTED_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
-          test "$(git rev-parse HEAD:internal/compiler)" = '3e51ae6404d1a28f2451553d665425f682dcca74'
+          test "$(git rev-parse HEAD:internal/compiler)" = 'bb4d0010d5a4ca901be17525e43c8cb3a945f88d'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = '722ffac1de29ebbb1f0931dfdb51b6725d955934'
-          printf '%s  %s\n' '9636208c118dcc69600c8e9ee373819faf9bf1ae6145e5e7d380a7774c8cb241' scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py \
+          printf '%s  %s\n' '0a9348f673c0ff90153263cae5fa9bf97ee46d4d580576652f57560ef19e48c6' scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py \
             'e9d5907c9697b7bb61418bfd2712f9993eb3b6d193ed3de52e83fc415f7fd14c' testdata/typed_ir/treedb_readonly_original_owned_hybrid/combined-adapters.json \
             'f8c90c3d76c2c91a54883c245f549c1285aba2baf1dc3c1a1c22fa7562aefc23' testdata/typed_ir/treedb_readonly_original_owned_hybrid/library-adapters.json \
             '9623497bc846da1b210925a985c812d76ff01dacf92a2b5750889652d5410e2d' testdata/typed_ir/treedb_readonly_original_owned_hybrid/Cargo.library.toml \
@@ -59,8 +60,9 @@ jobs:
             '7e2961094c3843be69a97a6d3d498ae587025cfa8df029046eba6f962296c24a' testdata/typed_ir/treedb_readonly_original_owned_hybrid/material-startup-adapters.json \
             'bcdb45e47783918cf9f7c10d6feb0e1ecbb7d3524ee0969d7016c6b2fa32db36' testdata/typed_ir/treedb_readonly_original_owned_hybrid/reviewed-startup-selection.json \
             '2c08e89d37990b575959772d0f0e3dd624df57fb0c6ffd6904cc82ec191561ba' scripts/verify/verify-treedb-original-observer-only-rust.py \
-            '8d8abef81b9e542d543e627c42d9ffa72c23bd81077e78bb5810e2c1dfa31651' scripts/verify/restore-treedb-original-observer-only-emitted.py \
             '59870acbb86cd26b35a24ffcc9289b1bb9e5952ca3ca589bf3496092e32f6951' testdata/typed_ir/treedb_readonly_original_owned_hybrid/observer-only-adapters.json \
+            '8d8abef81b9e542d543e627c42d9ffa72c23bd81077e78bb5810e2c1dfa31651' scripts/verify/restore-treedb-original-observer-only-emitted.py \
+            '79e5134f4c037e3601e0e29c130ee1e24a8dbade519ad6a81073574e75c5aa1a' testdata/typed_ir/treedb_readonly_original_owned_hybrid/revised-caller-main.go \
             '8dc82d54632dbebf76ca977eb42e137f2618771e258aa02362687fb395400e98' internal/compiler/typed_ir_archived_blank_interface_assertion_source.go \
             '4d4f347c6c0a2b447054d1de2c4eded52ff424da6e9bc8b873555c04f7afaa8e' internal/compiler/typed_ir_archived_blank_interface_assertion_source_test.go \
             'eac994ee89fbd0298742f9eedc19f58fccbb0de7ceb9a0581e9666ded3ccb704' internal/compiler/typed_ir_archived_bounded_language_runtime_bootstrap_contract.go \
@@ -78,6 +80,7 @@ jobs:
             '5a9b0741f22e753c02683b1f3c643c3851d437cb6eab517d86461f51025fc683' internal/compiler/typed_ir_archived_local_endian_probe_source.go \
             'ae2b2362252a1ebf3603c49be4fbf85070897f9d244f808be1596da0c59a1327' internal/compiler/typed_ir_archived_local_endian_probe_source_test.go \
             '57e505bba3ef53b8ad9fc12b97221bbce336dbab2ed32fcf609682b00ed5a171' internal/compiler/typed_ir_archived_observer_only_active_original_root_plan.go \
+            'd6cc55f9307eb19dd3d2e5fabd7e515d9fcf2d819d35c72f2e9b851b36c01500' internal/compiler/typed_ir_archived_observer_only_caller_archive_revision.go \
             '6c1e451fcaa15a401ac990e6068d7b06523baf6a417556864ec13ca8ce18b1b5' internal/compiler/typed_ir_archived_opaque_no_local_known_directives.go \
             '06ffd2d84d2f15b93565bb56cd74b2356a1ec29d06ab1c3362420275674a1945' internal/compiler/typed_ir_archived_opaque_retained_stock_snapshot_census.go \
             '934e3a71015e7adebeacbe01dc14d0a377de242d1b7377cee297191576243fe6' internal/compiler/typed_ir_archived_opaque_stock_local_value_effects.go \
@@ -86,15 +89,18 @@ jobs:
             '2640d2775b1eaa5ea97982f99c5c8cc369f040a69fad53e069f06f85bae28bc0' internal/compiler/typed_ir_archived_owned_combined_schedule.go \
             'c77eb08364636d3a3198c1abea016143a080ceb6b7838ca903f460733e21d4c9' internal/compiler/typed_ir_archived_owned_library_emitter.go \
             '52ac38a71fef7df89301b5794313e55ae5e80a83c731fc649f2e51a513dd02ea' internal/compiler/typed_ir_archived_owned_library_hand_wrapper.go \
+            '713c3f06a081c05370486d2018148c201191d06b8c0f44e8a62de1cc12451f2d' internal/compiler/typed_ir_archived_owned_observer_only_previous.go \
+            'c92e6846774924e7300f18aca8712658b392a387dc97ad1b5d8f650cbb176298' internal/compiler/typed_ir_archived_owned_observer_only_regeneration_input.go \
+            '40c56670f685ae7c5ad070fd89af646985060916f847cb1e567bb2bb942e4385' internal/compiler/typed_ir_archived_owned_observer_only_regeneration_input_test.go \
             'f4bcb6313d5e577665c8755c6ce6a50bca07488002c416b3b8320cfe63486ca1' internal/compiler/typed_ir_archived_owned_private_initializer_effects.go \
-            'd98c13109a1684d9aa97c478a84ee55dd5d7547bb9eee82720b00538fa4580a3' internal/compiler/typed_ir_archived_owned_runnable_binding.go \
+            '33524727525fe25dabd482d3d1544542d4527871f5286834f761c8d94611faf7' internal/compiler/typed_ir_archived_owned_runnable_binding.go \
             '4f48d1dbc6c9db74070d63c44e6a184e6f086c5333f1785c0ec8f45c3e16940f' internal/compiler/typed_ir_archived_owned_runnable_bound_method_callee.go \
-            '335172319272ed10c9f9f5c65c22268a8e731376bc70c29171bfab29c5a18494' internal/compiler/typed_ir_archived_owned_runnable_input.go \
+            'ea3bed1a9dd7d9535a4a1e7ee488a6f50b85c527a8c4190babf53058238e309b' internal/compiler/typed_ir_archived_owned_runnable_input.go \
             '7a68140b1b55aa2b57d2b3633b7589a9e2f1dcd54cc06c8267f13268cb14e602' internal/compiler/typed_ir_archived_owned_runnable_input_test.go \
             '867d1b08f3b3a45a126750cd82ec2c853e9a787c99ab882423176c7059f2e541' internal/compiler/typed_ir_archived_owned_runnable_nil_copy_matcher.go \
-            '07466cd64011b5879c3fb99629070f8bac30934d814436da4c8999fc666e3d08' internal/compiler/typed_ir_archived_owned_runnable_ownership.go \
+            'a0bbcf6b73078c1492074083c3b05d0ae3e618d6c5a64415c2f1cf74c26a38d5' internal/compiler/typed_ir_archived_owned_runnable_ownership.go \
             '887de68ca5a1827f3d03902c2a81454861dba8c72d38779720da517bd8e537b2' internal/compiler/typed_ir_archived_owned_runnable_render.go \
-            '7968e470b8a510363a3e8e5332fd0ea5c6a433d209f21a7309afbcbd070173ca' internal/compiler/typed_ir_archived_owned_runnable_route.go \
+            '33b230688bd11167acf1a7f493683e6c572f79ed78f148a3a5a6e833e96012a5' internal/compiler/typed_ir_archived_owned_runnable_route.go \
             'd623e96ac532aaff1658e91d600c3ed7af3695e6338629711102ebb619a42bb8' internal/compiler/typed_ir_archived_runnable_canonical_error_metadata_effect.go \
             'a55c74bea6e7072a7f42ca61bda898df2393cfb3771d218aab972c149ba0fd59' internal/compiler/typed_ir_archived_runnable_local_ownership_constructors.go \
             '37131b7ff5137c015502e0df23680f9afedcea428c7f6a274bc84e7e042ffbed' internal/compiler/typed_ir_archived_runnable_private_callable_registration_contract.go \
@@ -105,9 +111,92 @@ jobs:
             'bcbe68ed43dc9f82ac306604dda82722060ea3a6be8d620d74bbef35f3aabba4' internal/compiler/typed_ir_rust.go \
             'e34fa4fad231b4b610f5f2bf5f464b6a6640b09cdb7362a27018376179671b68' internal/compiler/typed_ir_rust_memory.go \
             | sha256sum --strict --check
-          python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py").read_text(encoding="utf-8")); ast.parse(pathlib.Path("scripts/verify/verify-treedb-original-observer-only-rust.py").read_text(encoding="utf-8")); ast.parse(pathlib.Path("scripts/verify/restore-treedb-original-observer-only-emitted.py").read_text(encoding="utf-8"))'
+          python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py").read_text(encoding="utf-8")); ast.parse(pathlib.Path("scripts/verify/verify-treedb-original-observer-only-rust.py").read_text(encoding="utf-8"))'
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
-      - name: Fetch exact previously emitted observer-only Rust artifact and measured runtime host STOP only
+      - name: Wait for current exact Core B compiler and identity qualification before custody
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BRANCH: ${{ github.event.pull_request.head.ref }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' '4644150d0052159db0bb3550ee3d217434158f8b030684ab5ea9527babf8dcba' .github/workflows/ci.yml | sha256sum --strict --check
+          python3 - <<'PY'
+          import json, os, re, time, urllib.request
+          repo="tree-db/rusty-gopher"
+          head=os.environ["EVENT_HEAD"]
+          branch=os.environ["EVENT_BRANCH"]
+          base=os.environ["EVENT_BASE"];merge=os.environ["GITHUB_SHA"]
+          if (not re.fullmatch(r"[0-9a-f]{40}",head) or not re.fullmatch(r"[0-9a-f]{40}",merge)
+                  or branch!="generic/original597-combined-source-ir-attempt" or base!="3465c733ef9cf805acaa6ee606d8cd18857b4bf2"):
+              raise SystemExit("different exact preflight branch/head")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):
+                  raise ValueError("unexpected GitHub preflight API redirect")
+          opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+          def get(path):
+              if not path.startswith("/repos/"+repo+"/actions/") and path!="/repos/"+repo+"/pulls/1064":
+                  raise ValueError("unexpected preflight endpoint")
+              request=urllib.request.Request("https://api.github.com"+path,headers={
+                  "Authorization":"Bearer "+os.environ["GH_TOKEN"],"Accept":"application/vnd.github+json",
+                  "X-GitHub-Api-Version":"2022-11-28"})
+              with opener.open(request,timeout=30) as response:
+                  if response.status!=200:
+                      raise ValueError("unexpected preflight API status")
+                  return json.load(response)
+          def exact_pr():
+              pr=get("/repos/"+repo+"/pulls/1064")
+              if (pr["number"]!=1064 or pr["state"]!="open" or pr["head"]["sha"]!=head
+                      or pr["head"]["ref"]!=branch or pr["base"]["sha"]!=base or pr["merge_commit_sha"]!=merge
+                      or pr["head"]["repo"]["full_name"]!=repo or pr["base"]["repo"]["full_name"]!=repo):
+                  raise SystemExit("different current exact PR head/base/merge source custody")
+          exact_pr()
+          deadline=time.monotonic()+1200
+          while time.monotonic()<deadline:
+              runs=get("/repos/"+repo+"/actions/workflows/460719020/runs?event=pull_request&head_sha="+head+"&per_page=10")["workflow_runs"]
+              matching=[r for r in runs if r["head_sha"]==head and r["head_branch"]==branch
+                  and r["event"]=="pull_request" and r["path"]==".github/workflows/ci.yml"
+                  and r["name"]=="Rusty Gopher CI" and r["head_repository"]["full_name"]==repo
+                  and r["repository"]["full_name"]==repo
+                  and len(r["pull_requests"])==1 and r["pull_requests"][0]["number"]==1064
+                  and r["pull_requests"][0]["head"]["sha"]==head and r["pull_requests"][0]["head"]["ref"]==branch
+                  and r["pull_requests"][0]["base"]["sha"]==base and r["pull_requests"][0]["base"]["ref"]=="dot/owned-archived-combined-candidate-3465c733"
+                  and r["pull_requests"][0]["head"]["repo"]["id"]==1500155068 and r["pull_requests"][0]["base"]["repo"]["id"]==1500155068]
+              if len(matching)>1:
+                  raise SystemExit("ambiguous exact same-head normal compiler workflow")
+              if matching:
+                  run=matching[0];rid=run["id"];attempt=run["run_attempt"]
+                  if type(rid) is not int or type(attempt) is not int or rid<=0 or attempt<=0:
+                      raise SystemExit("invalid exact normal compiler run identity")
+                  rows=get("/repos/"+repo+"/actions/runs/"+str(rid)+"/attempts/"+str(attempt)+"/jobs?per_page=100")["jobs"]
+                  jobs=[j for j in rows if j["name"]=="Core qualification shard B"]
+                  if len(jobs)>1:
+                      raise SystemExit("ambiguous exact current Core B compiler job")
+                  if jobs:
+                      j=jobs[0]
+                      if j["head_sha"]!=head or j["run_id"]!=rid or j["run_attempt"]!=attempt:
+                          raise SystemExit("different exact same-head compiler job identity")
+                      steps={s["name"]:s for s in j.get("steps",[])}
+                      names=("Build the exact Core shard compiler","Record exact Core shard identity")
+                      observed=[steps.get(n) for n in names]
+                      if all(s is not None and s["status"]=="completed" and s["conclusion"]=="success" for s in observed):
+                          exact_pr()
+                          print(json.dumps({"status":"PASS_CURRENT_CORE_B_COMPILER_IDENTITY","head":head,
+                              "base":base,"merge":merge,"workflow_run":rid,"run_attempt":attempt,"job":j["id"],"steps":names}))
+                          break
+                      if any(s is not None and s["status"]=="completed" and s["conclusion"]!="success" for s in observed):
+                          raise SystemExit("current same-head Core B compiler or identity refused before source custody")
+                      if j["status"]=="completed":
+                          raise SystemExit("current same-head Core B completed without qualifying exact compiler steps")
+                  if run["status"]=="completed":
+                      raise SystemExit("current exact normal run completed without same-head Core B compiler proof")
+              time.sleep(15)
+          else:
+              raise SystemExit("timeout awaiting current exact normal compiler qualification; no source custody attempted")
+          PY
+      - name: Fetch exact retained original source/cache/native and prior actual combined raw custody only
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -125,31 +214,49 @@ jobs:
             printf '%s  %s\n' "$sha" "$out.partial" | sha256sum --strict --check
             mv "$out.partial" "$out"; chmod 0444 "$out"
           }
-          fetch_exact 17878070968 109400502 'c8e6eb4ec86ea136950bd14b71fdd22c23f01390bc8f55633a284e5bddbb969b' "$tmp/retained-actual-observer-source.zip"
-          fetch_exact 17878340091 241 '072d2964c5007671385dbfdd2718dd75adf424634a4de4d348ad2de23c4f154c' "$tmp/retained-actual-observer-runtime-stop.zip"
-      - name: Rejoin exact prior actual emitted source without compiler or translation replay
+          fetch_exact 17847394750 73612657 'ceb5af461c62d5996dee7e213cd7f70a7bc7052dc9bc23a5e1f185a450155ba4' "$tmp/retained-treedb-original597-full-native-reference.zip"
+          fetch_exact 17789030735 145068479 'ade0ef622e2746470bc417706f65ed79051207891e533f4a724b21c0e32c0a02' "$tmp/retained-treedb-writer-source-success.zip"
+          fetch_exact 17787352416 329166554 'bfc92bcf04f90637639aca717d5bbc1121219644cffecc9dd60e767fb283ffdb' "$tmp/retained-treedb-original-writer-source-stop.zip"
+          fetch_exact 17777774358 89017249 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$tmp/retained-treedb-page-native-input.zip"
+          fetch_exact 17852943000 1487847 '3e9731bae0fa9198a678926a211fb06f22dc2640e602aba150f5bde379ad961c' "$tmp/retained-treedb-bounded-reader.zip"
+          fetch_exact 17878070968 109400502 'c8e6eb4ec86ea136950bd14b71fdd22c23f01390bc8f55633a284e5bddbb969b' "$tmp/retained-actual-combined-source-ir.zip"
+          fetch_exact 17878181943 9975659 'e06bc0b291d4c8a29b085d495da4f7878878676aa027bfe8a9562cd1e95caa8e' "$tmp/retained-actual-observer-baseline-runtime.zip"
+      - name: Actual exact revised original caller source regeneration or explicit refusal
         id: observer
         shell: bash
         run: |
           set -euo pipefail
           tmp="$RUNNER_TEMP"
           proof="$tmp/original597-v11-owned-hybrid-attempt-proof"
-          python3 scripts/verify/restore-treedb-original-observer-only-emitted.py \
-            --source-archive "$tmp/retained-actual-observer-source.zip" \
-            --stop-archive "$tmp/retained-actual-observer-runtime-stop.zip" --evidence "$proof"
-          test -f "$proof/ARTIFACT-ONLY-RESTORE.json"
+          python3 scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py \
+            --repository "$GITHUB_WORKSPACE" --evidence "$proof" \
+            --native-artifact "$tmp/retained-treedb-original597-full-native-reference.zip" \
+            --latest-artifact "$tmp/retained-treedb-writer-source-success.zip" \
+            --eight-artifact "$tmp/retained-treedb-original-writer-source-stop.zip" \
+            --preseed-artifact "$tmp/retained-treedb-page-native-input.zip" \
+            --reader-artifact "$tmp/retained-treedb-bounded-reader.zip" \
+            --prior-attempt "$tmp/retained-actual-combined-source-ir.zip" \
+            --prior-runtime-artifact "$tmp/retained-actual-observer-baseline-runtime.zip"
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+          test ! -e "$proof/combined-output"
+          test ! -e "$proof/generated-runnable"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
-          python3 - "$proof/ARTIFACT-ONLY-RESTORE.json" "$GITHUB_OUTPUT" <<'PY'
+          python3 - "$proof/RESULT.json" "$GITHUB_OUTPUT" <<'PY'
           import json,re,sys
           row=json.load(open(sys.argv[1]))
-          assert row["status"]=="ACTUAL_PREVIOUS_OBSERVER_ONLY_SOURCE_RESTORED_NOT_REEMITTED"
-          assert row["current_compiler_execution"] is False and row["current_translation_execution"] is False
-          assert row["prior_native_reexecution"] is False and row["current_rust_runtime_execution"] is False
+          assert row["source_startup_execution_authority"] is False and row["original_unentered_startup_executed"] is False
+          assert row["universal_original_startup_equivalence"] is False and row["original_runtime_parity"] is False
           with open(sys.argv[2],"a") as out:
-              for k,field in (("census","actual_source_census_sha256"),("primary","actual_primary_sha256"),("ownership","actual_ownership_sha256")):
-                  digest=row[field];assert re.fullmatch(r"[0-9a-f]{64}",digest)
-                  print(k+"="+digest,file=out)
-              print("emitted=true",file=out)
+              if row["status"]=="OBSERVER_ONLY_SOURCE_EMITTED_NOT_EXECUTED":
+                  assert row["runnable_entrypoint"] is True and row["rust_emitted"] is True and row["actual_caller_only_regenerated"] is True
+                  for k,field in (("census","actual_generated_census"),("primary","actual_primary_receipt"),("ownership","actual_ownership_ledger")):
+                      digest=row[field]["sha256"];assert re.fullmatch(r"[0-9a-f]{64}",digest)
+                      print(k+"="+digest,file=out)
+                  print("emitted=true",file=out)
+              else:
+                  assert row["status"]=="OBSERVER_ONLY_SOURCE_REFUSED_NO_EMISSION" and row["rust_emitted"] is False
+                  print("emitted=false",file=out)
           PY
       - name: Install pinned Rust only after genuine observer-only output
         if: steps.observer.outputs.emitted == 'true'
@@ -174,8 +281,6 @@ jobs:
             printf '%s  %s\n' "$sha" "$out.partial" | sha256sum --strict --check
             mv "$out.partial" "$out"; chmod 0444 "$out"
           }
-          fetch_exact 17847394750 73612657 'ceb5af461c62d5996dee7e213cd7f70a7bc7052dc9bc23a5e1f185a450155ba4' "$tmp/retained-treedb-original597-full-native-reference.zip"
-          fetch_exact 17852943000 1487847 '3e9731bae0fa9198a678926a211fb06f22dc2640e602aba150f5bde379ad961c' "$tmp/retained-treedb-bounded-reader.zip"
           fetch_exact 17848944184 4943159 '13c847bc110695d607cfe4bc1006b31f8faa4e1093cdf78375ca7d650e1a86c4' "$tmp/retained-original597-dict0-codec.zip"
           fetch_exact 17792242242 2258282 '51a58da132c4f72c5c4a4e7357c91aab2e9b5bb4086ceb718aad4855abe94918' "$tmp/retained-original597-sha2-custody.zip"
           fetch_exact 17790590179 23347868 '90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6' "$tmp/retained-original597-frozen-writer.zip"
@@ -190,9 +295,9 @@ jobs:
           set -euo pipefail
           tmp="$RUNNER_TEMP"
           proof="$tmp/original597-v11-owned-hybrid-attempt-proof"
-          build_proof="$tmp/original597-observer-only-offline-rust-proof"
+          build_proof="$tmp/original597-observer-only-regenerated-offline-rust-proof"
           python3 scripts/verify/verify-treedb-original-observer-only-rust.py \
-            --repository "$GITHUB_WORKSPACE" --generated "$proof/generated-observer-only" \
+            --repository "$GITHUB_WORKSPACE" --generated "$proof/generated-observer-only-regenerated" \
             --census "$proof/GENERATED-OBSERVER-ONLY-PHYSICAL-CENSUS.json" --census-sha256 "$CENSUS_SHA" \
             --trusted-primary-sha256 "$PRIMARY_SHA" --trusted-ownership-sha256 "$OWNERSHIP_SHA" --evidence "$build_proof" \
             --codec-artifact "$tmp/retained-original597-dict0-codec.zip" \
@@ -206,15 +311,15 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
-          name: original597-observer-only-offline-rust-proof
-          path: ${{ runner.temp }}/original597-observer-only-offline-rust-proof/**
+          name: original597-observer-only-regenerated-offline-rust-proof
+          path: ${{ runner.temp }}/original597-observer-only-regenerated-offline-rust-proof/**
           if-no-files-found: ignore
           retention-days: 14
           include-hidden-files: true
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
-          name: original597-observer-only-artifact-restored-source-proof
+          name: original597-observer-only-regenerated-source-proof
           path: ${{ runner.temp }}/original597-v11-owned-hybrid-attempt-proof/**
           if-no-files-found: warn
           retention-days: 14
