@@ -48,7 +48,7 @@ type typedIRArchivedGraph struct {
 	runtimeRoots *typedIRArchivedRuntimeRoots
 }
 
-func typedIRArchivedMembers(cache string, p typedIRArchivedModulePin, sum []byte, remainingRetained int64) (out *typedIRArchivedModuleSnapshot, err error) {
+func typedIRArchivedMembers(cache string, p typedIRArchivedModulePin, sum []byte, remainingRetained int64, parser *typedIRArchiveDonorManifestParser) (out *typedIRArchivedModuleSnapshot, err error) {
 	// The shared legacy H1 helper may report a bounded original-input
 	// refusal. Streaming archive custody never changes its authority.
 	defer func() {
@@ -92,13 +92,16 @@ func typedIRArchivedMembers(cache string, p typedIRArchivedModulePin, sum []byte
 	snapshot,hash,e:=typedIRArchiveReadModule(cache,base+".zip",prefix,dirs,remainingRetained)
 	if e!=nil{return nil,e}
 	if hash!=p.Sum{return nil,fmt.Errorf("archived dependency ZIP sum mismatch: %s",p.Path)}
+	snapshot.archiveH1=hash
 	mod,e:=externalSourceReadCache(cache,base+".mod",16<<10)
 	member,found:=snapshot.members["go.mod"]
 	if e!=nil||!found||!member.captured||!bytes.Equal(mod,member.source)||
-		wholeExternalHash1(map[string]string{"go.mod":externalSHA(mod)})!=p.GoModSum||
-		!typedIRArchivedModuleLanguage(mod,p){
-		return nil,fmt.Errorf("archived dependency Go language or module file mismatch: %s",p.Path)
+		wholeExternalHash1(map[string]string{"go.mod":externalSHA(mod)})!=p.GoModSum{
+		return snapshot,fmt.Errorf("archived dependency Go language or module file mismatch: %s",p.Path)
 	}
+	snapshot.modSHA=externalSHA(mod)
+	snapshot.manifest,e=parser.parse(mod,p)
+	if e!=nil{return snapshot,fmt.Errorf("archived dependency Go language or module file mismatch: %s: %w",p.Path,e)}
 	return snapshot,nil
 }
 
@@ -277,7 +280,13 @@ func typedIRArchivedPackageFiles(cache string, row typedIRSelectedListPackage, p
 // packages remain source-check-only Go export evidence; this routine is
 // deliberately not wired to the emitting CLI route.
 func checkTypedIRArchivedSourceGraph(root string, profile typedIRGoEnvironment, input []typedIRSelectedListPackage,
-	pin typedIRArchivedGraphPin) (*typedIRArchivedGraph, error) {
+	pin typedIRArchivedGraphPin, reports ...*typedIRArchiveAdmissionReport) (out *typedIRArchivedGraph, failure error) {
+	if len(reports)>1{return nil,fmt.Errorf("different archive source admission diagnostic transaction")}
+	var admission *typedIRArchiveAdmissionReport
+	if len(reports)==1{admission=reports[0]}
+	defer func(){
+		if admission!=nil&&admission.Schema!=""&&failure!=nil{admission.NormalFailure=failure.Error()}
+	}()
 	if !typedIRDependencyCapsuleProfile(profile) || len(input) == 0 || len(input) > 512 ||
 		len(pin.Modules) == 0 || len(pin.Modules) > 8 {
 		return nil, fmt.Errorf("archived source checker requires the fixed ordinary cached Go profile")
@@ -359,10 +368,24 @@ func checkTypedIRArchivedSourceGraph(root string, profile typedIRGoEnvironment, 
 	c := &Compiler{root: root, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}, workspaceOff: true}
 	l := &typedIRLoader{c: c, sizes: types.SizesFor("gc", "amd64"), captured: map[*ast.File][]byte{}, archivedImplicitLanguage: map[*Package]string{}}
 	result := &typedIRArchivedGraph{checker: l, main: main, capturedModules: map[string]*typedIRArchivedModuleSnapshot{}, defaultGODEBUG: rows[main].DefaultGODEBUG,runtimeRoots:runtimeRoots}
+	manifestParser,err:=newTypedIRArchiveDonorManifestParser(root,profile)
+	if err!=nil{return nil,err}
+	admission.start(pin)
 	var retained int64
+	var first error
+	failedModules:=map[string]error{}
 	for _,m:=range pin.Modules{
-		data,err:=typedIRArchivedMembers(profile.GOMODCACHE,m,sum,typedIRArchiveSelectedBytesMax-retained)
-		if err!=nil{return nil,err}
+		data,err:=typedIRArchivedMembers(profile.GOMODCACHE,m,sum,typedIRArchiveSelectedBytesMax-retained,manifestParser)
+		admission.module(m,data,err)
+		if err!=nil{
+			if admission==nil{return nil,err}
+			if first==nil{first=err}
+			failedModules[m.Path]=err
+			// No failed module supplies source or a retained byte grant.
+			// An authenticated ZIP whose manifest refused can still
+			// contribute observed H1/SHA evidence in its report row.
+			continue
+		}
 		retained+=data.retainedBytes
 		result.capturedModules[m.Path]=data
 	}
@@ -373,16 +396,24 @@ func checkTypedIRArchivedSourceGraph(root string, profile typedIRGoEnvironment, 
 			result.opaque = append(result.opaque, name)
 			continue
 		}
+		if authority,ok:=planned[name];ok&&failedModules[authority.Path]!=nil{
+			admission.pkg(row,"blocked_by_module",failedModules[authority.Path])
+			continue
+		}
+		// Isolate each selected owner's source-only preflight. A
+		// diagnostic census can keep measuring independent owners
+		// without publishing or type-checking any partial graph.
+		preflight:=func()error{
 		p := &Package{GoPackage: row.GoPackage}
 		var archived map[string][]byte
 		if authority, ok := planned[name]; ok {
 			var err error
 			archived, err = typedIRArchivedPackageFiles(profile.GOMODCACHE, row, authority, result.capturedModules[authority.Path])
 			if err != nil {
-				return nil, err
+				return err
 			}
 			if authority.Language==""{
-				if err=typedIRAuthenticateArchivedImplicitLanguage(profile);err!=nil{return nil,err}
+				if err=typedIRAuthenticateArchivedImplicitLanguage(profile);err!=nil{return err}
 				l.archivedImplicitLanguage[p]="1.16"
 			}
 		} else {
@@ -390,7 +421,7 @@ func checkTypedIRArchivedSourceGraph(root string, profile typedIRGoEnvironment, 
 			compiled, compErr := typedIRStockInventoryNames(row.Dir, row.CompiledGoFiles, true)
 			if e != nil || dir != row.Dir || !in(root, dir) || row.Module.Dir != root || typedIRArchivedForeign(row.GoPackage) ||
 				compErr != nil || !slices.Equal(row.GoFiles, compiled) || len(compiled) == 0 {
-				return nil, fmt.Errorf("different actual local source package inventory: %s", name)
+				return fmt.Errorf("different actual local source package inventory: %s", name)
 			}
 		}
 		for _, file := range row.GoFiles {
@@ -404,17 +435,17 @@ func checkTypedIRArchivedSourceGraph(root string, profile typedIRGoEnvironment, 
 				rel, err := filepath.Rel(root, filepath.Join(row.Dir, file))
 				logical = filepath.ToSlash(rel)
 				if err != nil || !typedIRSelectedSourceRelative(logical) || localFiles[logical] {
-					return nil, fmt.Errorf("invalid local archived graph source identity")
+					return fmt.Errorf("invalid local archived graph source identity")
 				}
 				localFiles[logical] = true
 				raw, err = externalSourceReadCache(root, logical, 8<<20)
 				if err != nil || externalSHA(raw) != pin.LocalSourceSHA[logical] {
-					return nil, fmt.Errorf("local archived graph source pin mismatch: %s", logical)
+					return fmt.Errorf("local archived graph source pin mismatch: %s", logical)
 				}
 			}
 			f, err := parser.ParseFile(c.fs, filepath.Join(root, filepath.FromSlash(logical)), raw, parser.ParseComments|parser.SkipObjectResolution)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			for _, group := range f.Comments {
 				for _, comment := range group.List {
@@ -426,24 +457,37 @@ func checkTypedIRArchivedSourceGraph(root string, profile typedIRGoEnvironment, 
 						continue
 					}
 					if strings.HasPrefix(comment.Text, "//go:") || strings.HasPrefix(comment.Text, "//line ") || strings.HasPrefix(comment.Text, "/*line ") {
-						return nil, fmt.Errorf("unproved selected source directive: %s", logical)
+						return fmt.Errorf("unproved selected source directive: %s", logical)
 					}
 				}
 			}
 			for _, im := range f.Imports {
 				dep, err := strconv.Unquote(im.Path.Value)
 				if err != nil || dep == "C" || dep == "unsafe" || !slices.Contains(direct[name], dep) {
-					return nil, fmt.Errorf("unproved selected source import: %s", logical)
+					return fmt.Errorf("unproved selected source import: %s", logical)
 				}
 			}
 			p.Files = append(p.Files, f)
 			l.captured[f] = bytes.Clone(raw)
 		}
 		c.pkgs[name] = p
+		return nil
+		}
+		err:=preflight()
+		if err!=nil{
+			admission.pkg(row,"refused",err)
+			if admission==nil{return nil,err}
+			if first==nil{first=err}
+		}else{
+			admission.pkg(row,"source_preflight_checked",nil)
+		}
 	}
+	if admission!=nil{admission.Complete=true}
+	if first!=nil{return nil,first}
 	if len(localFiles) != len(pin.LocalSourceSHA) {
 		return nil, fmt.Errorf("local archived graph source manifest not exact")
 	}
+	if admission!=nil{admission.TypecheckStarted=true}
 	l.external = importer.ForCompiler(c.fs, "gc", func(n string) (io.ReadCloser, error) {
 		if source[n] || !filepath.IsAbs(rows[n].Export) {
 			return nil, fmt.Errorf("missing opaque export or duplicate archived source owner: %s", n)

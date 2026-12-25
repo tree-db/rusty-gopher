@@ -47,6 +47,25 @@ setting before publication. Other old modules may proceed through ordinary
 source/IR checking, but cannot emit until their compatibility effects are
 proved; an explicit refusal is not a working application.
 
+For versioned dependency manifests, the authenticated original ZIP and cache
+go.mod bytes must agree with the selected module pin. The exact Go 1.26.3
+canonical module parser runs in a private cache-only, no-network scratch
+directory over those captured bytes. Selected module path and declared Go
+language must match. Requirements and retraction entries (including comments
+and ranges) describe an already pinned selected version; they give no new
+module selection or version-resolution authority. Other recognized directives
+such as replacement, exclusion, toolchain, GODEBUG, tool and ignore remain
+explicit refusals. Local main module policy is unchanged.
+
+If a selected-scope diagnostic fails during archive source admission, its
+`archive_source_admission` census additionally reports each actual selected
+dependency module's authentication/admission result and each original source
+owner's source-preflight status. A failed module blocks its own source owners,
+not independent modules or observation of actual selected foreign Go-list
+metadata. The normal first source refusal remains unchanged. A failed
+preflight never type-checks a partial graph or emits a crate; these rows are
+not function coverage or native/handwritten provider contracts.
+
 The pinned executable driver adds a distinct implicit `runtime` linker root,
 not a source import. The selected graph must be exactly the union of the main
 explicit import closure and the canonical stock runtime closure; actual Go-list

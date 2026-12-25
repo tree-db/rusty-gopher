@@ -56,6 +56,7 @@ type typedIRDiagnosticReport struct {
     Summary map[string]int `json:"summary"`
     SelectedSourceDispositionInput any `json:"selected_source_disposition_input,omitempty"` // actual checked source custody only, not a completed no-entry proof
     ArchivedSourceInput *typedIRArchivedGraphPin `json:"archived_source_input,omitempty"` // checked source only, not an executable or provider grant
+    ArchiveAdmission *typedIRArchiveAdmissionReport `json:"archive_source_admission,omitempty"` // actual source preflight census, not checked type/IR coverage
     Emission *typedIRDiagnosticEmissionReport `json:"emission,omitempty"` // actual body-local Rust render results, not Cargo results
 }
 type typedIRDiagnosticTxn struct {
@@ -68,6 +69,7 @@ type typedIRDiagnosticTxn struct {
     maintenance *typedIRManualMaintenanceTxn
     archiveCache string
     archivePathUnsafe bool
+    archiveAdmission *typedIRArchiveAdmissionReport
     modules typedIRMaintenanceModuleSnapshot
     moduleErr error
     manualReady bool
@@ -318,6 +320,12 @@ func(t *typedIRDiagnosticTxn) report(normal Reject)typedIRDiagnosticReport{
         if !t.graphCurrent||!t.inventoryComplete{r.GraphState="incomplete"}
     }
     r.Limits=append(r.Limits,t.graphLimits...)
+    if a:=t.archiveAdmission; a!=nil&&a.Complete&&a.NormalFailure==normal.Detail&&normal.Code=="typed-ir-source"&&
+        t.stage=="source"&&t.program==nil&&t.archiveCache!=""&&!t.archivePathUnsafe&&t.moduleErr==nil&&
+        t.checkArchivePaths()==nil&&typedIRRecheckMaintenanceModules(t.root,&t.modules)==nil{
+        r.ArchiveAdmission=a
+        r.Limits=append(r.Limits,"Archive source admission is the independently measured preflight of this actual selected module/package roster. Module-blocked owners are not source checked; selected foreign metadata is observation only. This is not a checked Go declaration inventory or Rust compilation.")
+    }
     if err:=t.snapshot();err!=nil{
         r.Limits=append(r.Limits,"no checked declaration inventory: "+err.Error())
         return r

@@ -1,0 +1,105 @@
+package compiler
+
+import (
+    "bytes"
+    "context"
+    "encoding/json"
+    "fmt"
+    "io"
+    "os"
+    "os/exec"
+    "path/filepath"
+    "time"
+)
+
+// The actual pinned Go driver exposes the canonical module parser via
+// its read-only mod edit -json path. In the archive route only the
+// independently selected, already authenticated exact original go.mod
+// bytes enter this parser. Requirements/retractions are metadata of an
+// already selected module, not authority to resolve or change versions.
+var typedIRArchiveModParserSources = []struct{rel,sha string}{
+    {"src/cmd/go/internal/modcmd/edit.go","8d52d0979859b4a7e3cb73e91376c246d05e93283287e42eb29d894d101d3b6d"},
+    {"src/cmd/vendor/golang.org/x/mod/modfile/rule.go","f2bdb140f6a94c5d3b9a11770d59205f7a6cf1882f3d745a440bac53dd34dd88"},
+    {"src/cmd/vendor/golang.org/x/mod/modfile/read.go","9d2aefbd87d5be050d2c70cddf35321c233253b06da9b1733495b7ef0fbeaa4a"},
+}
+type typedIRArchiveDonorManifestReceipt struct{
+    SHA256 string `json:"sha256"`
+    Language string `json:"language"`
+    RequireCount int `json:"require_count"`
+    RetractCount int `json:"retract_count"`
+}
+type typedIRArchiveDonorManifestParser struct{
+    root,temp,goTool string
+    profile typedIRGoEnvironment
+}
+func newTypedIRArchiveDonorManifestParser(root string,profile typedIRGoEnvironment)(*typedIRArchiveDonorManifestParser,error){
+    if !typedIRDependencyCapsuleProfile(profile)||profile.GOENV!=""{return nil,fmt.Errorf("missing pinned archived donor module parser profile")}
+    for _,source:=range typedIRArchiveModParserSources{
+        rel,expected:=source.rel,source.sha
+        raw,err:=externalSourceReadCache(profile.GOROOT,rel,1<<20)
+        if err!=nil||externalSHA(raw)!=expected{return nil,fmt.Errorf("different pinned Go donor module parser source: %s",rel)}
+    }
+    tool:=filepath.Join(profile.GOROOT,"bin","go")
+    actual,err:=filepath.EvalSymlinks(tool)
+    info,statErr:=os.Stat(tool)
+    if err!=nil||actual!=tool||statErr!=nil||!info.Mode().IsRegular()||info.Mode().Perm()&0111==0{
+        return nil,fmt.Errorf("missing canonical pinned Go donor module parser tool")
+    }
+    tmp,err:=filepath.EvalSymlinks(os.TempDir())
+    if err!=nil||!filepath.IsAbs(tmp)||in(root,tmp)||in(profile.GOMODCACHE,tmp){
+        return nil,fmt.Errorf("private archived donor parser scratch must be outside source and module cache")
+    }
+    return &typedIRArchiveDonorManifestParser{root:root,temp:tmp,goTool:tool,profile:profile},nil
+}
+type typedIRArchiveDonorModJSON struct{
+    Module struct{Path,Deprecated string}
+    Go,Toolchain string
+    GoDebug []struct{Key,Value string}
+    Require []struct{Path,Version string; Indirect bool}
+    Exclude []struct{Path,Version string}
+    Replace []struct{Old,New struct{Path,Version string}}
+    Retract []struct{Low,High,Rationale string}
+    Tool []struct{Path string}
+    Ignore []struct{Path string}
+}
+func(p *typedIRArchiveDonorManifestParser) parse(raw []byte,want typedIRArchivedModulePin)(*typedIRArchiveDonorManifestReceipt,error){
+    if p==nil||len(raw)>int(typedIRArchiveGoModMax){return nil,fmt.Errorf("missing bounded authenticated donor manifest")}
+    work,err:=os.MkdirTemp(p.temp,"go2rust-archive-manifest-")
+    if err!=nil{return nil,err}
+    defer os.RemoveAll(work)
+    name:=filepath.Join(work,"go.mod")
+    if err=os.WriteFile(name,raw,0400);err!=nil{return nil,err}
+    ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second)
+    defer cancel()
+    cmd:=exec.CommandContext(ctx,p.goTool,"mod","edit","-json",name)
+    cmd.Dir=work
+    cmd.Env=[]string{"HOME="+work,"PATH="+filepath.Dir(p.goTool),"GOROOT="+p.profile.GOROOT,
+        "GOMODCACHE="+p.profile.GOMODCACHE,"GOCACHE="+p.profile.GOCACHE,"GOPATH="+p.profile.GOPATH,
+        "GOENV=off","GO111MODULE=on","GOWORK=off","GOTOOLCHAIN=local","GOTELEMETRY=off","GOPROXY=off","GONOPROXY=none",
+        "GOSUMDB=off","GOVCS=*:off","GOFLAGS=","GOOS=linux","GOARCH=amd64","GOAMD64=v1",
+        "CGO_ENABLED=0","GOEXPERIMENT=","GODEBUG=","GOFIPS140=off","GOCACHEPROG="}
+    output,err:=cmd.Output()
+    if err!=nil||len(output)>256<<10{return nil,fmt.Errorf("pinned Go donor module parser refused syntax or extent")}
+    current,err:=os.ReadFile(name)
+    if err!=nil||!bytes.Equal(current,raw){return nil,fmt.Errorf("private donor module parser changed source input")}
+    var parsed typedIRArchiveDonorModJSON
+    decoder:=json.NewDecoder(bytes.NewReader(output))
+    decoder.DisallowUnknownFields()
+    if err=decoder.Decode(&parsed);err!=nil{return nil,fmt.Errorf("different pinned Go donor module parser output")}
+    if err=decoder.Decode(new(any));err!=io.EOF{return nil,fmt.Errorf("unexpected trailing donor module parser output")}
+    if parsed.Module.Path!=want.Path||parsed.Go!=want.Language{return nil,fmt.Errorf("different selected donor module identity or language")}
+    // The exact Go driver's strict parser checked the syntax of these
+    // fields. No replacement, exclude, toolchain, GODEBUG, tool or ignore
+    // directive is admitted even if Go ignored it for a dependency.
+    for _,row:=range []struct{name string; active bool}{
+        {"Toolchain",parsed.Toolchain!=""},
+        {"GoDebug",len(parsed.GoDebug)!=0},
+        {"Exclude",len(parsed.Exclude)!=0},
+        {"Replace",len(parsed.Replace)!=0},
+        {"Tool",len(parsed.Tool)!=0},
+        {"Ignore",len(parsed.Ignore)!=0},
+    }{
+        if row.active{return nil,fmt.Errorf("unsupported donor module directive: %s",row.name)}
+    }
+    return &typedIRArchiveDonorManifestReceipt{SHA256:externalSHA(raw),Language:parsed.Go,RequireCount:len(parsed.Require),RetractCount:len(parsed.Retract)},nil
+}

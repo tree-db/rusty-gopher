@@ -43,6 +43,8 @@ type typedIRArchivedModuleSnapshot struct{
     members map[string]typedIRArchivedMember
     zipBytes,uncompressedBytes,retainedBytes int64
     verifiedRoots []string // exact extracted subtree verification in this transaction only
+    archiveH1,modSHA string // verified original module ZIP and .mod identities
+    manifest *typedIRArchiveDonorManifestReceipt // selected donor metadata only
 }
 
 // Go module zip paths are unique under Unicode case-folding, including
