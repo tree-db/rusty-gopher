@@ -1,0 +1,105 @@
+name: Original V1 retained emission Go-free Rust parity
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-v1-manifest-go-free-rust.yml'
+      - 'scripts/verify/**'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: treedb-v1-manifest-go-free-rust-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  actual-v1-rust:
+    name: Optional / actual retained V1 emitted crate, Go-free Rust debug and release
+    if: ${{ github.head_ref == 'generic/v1-manifest-go-free-rust' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact current selected helper and retained candidate input
+        shell: bash
+        env:
+          EXPECTED_BASE: a274d626aee2c00aa6dc3a41e1447bedfdda343a
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          printf 'actual_base=%s\nevent_base=%s\nactual_head=%s\ncheckout_tree=%s\n' "$EXPECTED_BASE" "$EVENT_BASE" "$EVENT_HEAD" "$(git rev-parse HEAD^{tree})"
+          test "$(git rev-parse HEAD:internal/compiler)" = '485d68bb59d8eba793fc4a45b7e4bcdebf78cdfc'
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = '2710f4651c661db80beb420d2fae71d11c7cf2fe'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          printf '%s  %s\n' \
+            '9055b1fe33318a1a13c77983fb6ba42a3d21cd2f327b66350f5c8b19f436b42b' scripts/verify/capture-treedb-page-native-baseline.py \
+            '50893426d94bcc0d6bfb5c9d8c648f52eadc5e946c717a8e8f1c33959825f7e7' scripts/verify/verify-treedb-retained-manifest-native-proof.py \
+            '86cd66a57d9b659eac05d2205c30d821486b89c87fe92ec58237c9c8d1e667dc' scripts/verify/qualify-treedb-page-meta-frozen-reader.py \
+            'fd1c92b1e67ce310b1e099110ecbe46565cd8bba24b4509b15b8da20bc212766' scripts/verify/resume-treedb-page-meta-frozen-reader-rust.py \
+            'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
+            '77bb3db42310e66ae007424f5d4bf0cf6fd90ff714d3d9789492070a69328619' scripts/verify/restore-treedb-meta-sha256-cargo-custody.py \
+            '447ee2276165c85b60a66fb79f0cd891a95570c089e30398c28de0634d69f10b' scripts/verify/prepare-treedb-meta-sha256-sources.py \
+            '400635c38914b10e1f1abc90254be6b16cb91d178521f3397dfb5bebd1699358' testdata/typed_ir/treedb_page_manifest_native/proof/actual-891-native-positive-members.json \
+            '0d90069e4a83f310304b6d05d2a249ab8ed36d9c1ddf4f18f1a8ab7f4bc65b6d' scripts/verify/qualify-treedb-manifest-v1-retained-emission-rust.py \
+            | sha256sum --strict --check
+      - name: Fetch exact current emitted crate and retained native/Cargo inputs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP"
+          fetch_exact() {
+            local id="$1" bytes="$2" sha="$3" out="$4"
+            test ! -e "$out"
+            curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 900 --max-filesize "$bytes" --noproxy '*' \
+              --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+              --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
+              --output "$out.partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$id/zip"
+            test "$(wc -c < "$out.partial")" = "$bytes"
+            printf '%s  %s\n' "$sha" "$out.partial" | sha256sum --strict --check
+            mv "$out.partial" "$out"; chmod 0444 "$out"
+          }
+          fetch_exact 17846514166 27752948 '511c2d79816b85f9cfdbe95ed8fd856048e5e28fa2556de5273234eed789cf8d' "$tmp/retained-v1-emitted-crate.zip"
+          fetch_exact 17811071781 43549542 'bcee5426c7f7378cdbd734d87335b836498ef26449525c759f7cf484771c3b30' "$tmp/retained-v1-native-positive.zip"
+          fetch_exact 17792242242 2258282 '51a58da132c4f72c5c4a4e7357c91aab2e9b5bb4086ceb718aad4855abe94918' "$tmp/retained-sha256-cargo-vendor.zip"
+      - name: Install pinned Rust toolchain (binaries independently verified by driver)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Execute only current retained emitted Rust debug and release
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP"
+          proof="$tmp/v1-manifest-go-free-rust-proof"
+          python3 scripts/verify/qualify-treedb-manifest-v1-retained-emission-rust.py \
+            --repository "$GITHUB_WORKSPACE" --evidence "$proof" \
+            --emission-artifact "$tmp/retained-v1-emitted-crate.zip" \
+            --native-artifact "$tmp/retained-v1-native-positive.zip" \
+            --sha-artifact "$tmp/retained-sha256-cargo-vendor.zip"
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: original-v1-manifest-go-free-rust-proof
+          path: |
+            ${{ runner.temp }}/v1-manifest-go-free-rust-proof/*.json
+            ${{ runner.temp }}/v1-manifest-go-free-rust-proof/*.stdout
+            ${{ runner.temp }}/v1-manifest-go-free-rust-proof/*.stderr
+            ${{ runner.temp }}/v1-manifest-go-free-rust-proof/*.d
+            ${{ runner.temp }}/v1-manifest-go-free-rust-proof/*-go2rust-output
+            ${{ runner.temp }}/v1-manifest-go-free-rust-proof/*-build-script-content/**
+            ${{ runner.temp }}/v1-manifest-go-free-rust-proof/cargo-home/config.toml
+          if-no-files-found: warn
+          retention-days: 14
+          include-hidden-files: true
