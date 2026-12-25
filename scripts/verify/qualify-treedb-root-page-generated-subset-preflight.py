@@ -47,7 +47,7 @@ def load_exact(path,digest,name):
     exec(compile(raw,str(path),"exec"),obj.__dict__)
     return obj
 
-def prepare_root_page_inputs(a,repo,proof):
+def prepare_root_page_inputs(a,repo,proof,reviewed_scope=None):
     tools=repo/"scripts/verify"
     qual=load_exact(tools/"qualify-treedb-root-record-frozen-reader.py",ROOT_QUALIFIER_SHA,"prior_root_record_source_helpers")
     root_driver=load_exact(tools/"capture-treedb-root-record-native-baseline.py",qual.ROOT_DRIVER_SHA,"prior_root_native_driver")
@@ -104,8 +104,25 @@ def prepare_root_page_inputs(a,repo,proof):
     raw=policy.old_helper().canonical(current)
     req(current["schema"]=="go2rust-dependency-capsules/v4" and current["provider_observers"]==[]
         and (len(raw),sha(raw))==PREFLIGHT,"different exact independent original current empty-observer policy")
-    manifest=stage("dependency-capsules.json",raw)
-    nd.emit(proof/"PRE-EMISSION-SOURCE-MANIFEST.json",raw)
+    if reviewed_scope is None:
+        # Existing actual source/no-grant qualification is unchanged.
+        manifest=stage("dependency-capsules.json",raw)
+        nd.emit(proof/"PRE-EMISSION-SOURCE-MANIFEST.json",raw)
+    else:
+        # Separate final driver only, after exact retained prior structured
+        # no-grant census AND independently reviewed source policy are
+        # authenticated by the caller. Staging happens before freeze. No
+        # manifest or source root is subsequently unfrozen or rewritten.
+        nd.emit(proof/"PRE-EMISSION-SOURCE-MANIFEST.json",raw)
+        specs=reviewed_scope(nd,wire,policy,proof,raw,actual,candidate)
+        req(type(specs) is list and specs,"missing exact independently reviewed current observer scope")
+        req(current["provider_observers"]==[] and policy.old_helper().canonical(current)==raw,
+            "different original explicit no-grant manifest before final binding")
+        final=dict(current)
+        final["provider_observers"]=specs
+        final_raw=policy.old_helper().canonical(final)
+        manifest=stage("dependency-capsules.json",final_raw)
+        nd.emit(proof/"FINAL-DEPENDENCY-CAPSULE-MANIFEST.json",final_raw)
     actual["check_root_page_custody"](staged)
     nd.readonly(root)
     actual["check_root_page_custody"](staged)

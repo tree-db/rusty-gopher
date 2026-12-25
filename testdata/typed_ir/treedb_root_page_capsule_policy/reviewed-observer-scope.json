@@ -1,0 +1,290 @@
+{
+  "schema": "treedb-root-page-v4-reviewed-provider-observer-policy/v1",
+  "scope": "Root explicitly approved these exact current 25 measured provider-observer role/package rows only, following independent H/D/E review of actual no-grant pre-emission evidence. No subset ceiling, broad or new package observation, omitted source/effect exemption or final Rust/runtime claim. Actual whole checked original source/IR/provider/effect/native projection and later physical/Rust qualification remain mandatory.",
+  "reviewed_proposal_sha256": "851f69bd7b42bcde646170240a0a6d8d649d837d341a5f563b657c325209fdfd",
+  "approval": {
+    "decision": "root-approved-exact-current-measured-observer-rows",
+    "proposal_sha256": "851f69bd7b42bcde646170240a0a6d8d649d837d341a5f563b657c325209fdfd",
+    "census_sha256": "fbbc65ee4bb854b464974a6d715203bf170b4d5fbea51f40ba30aa0bb8d92108",
+    "role_count": 25
+  },
+  "current_census": {
+    "sha256": "fbbc65ee4bb854b464974a6d715203bf170b4d5fbea51f40ba30aa0bb8d92108",
+    "bytes": 2894,
+    "roles": 25,
+    "program_scope": "fixed_command_pre_emission_no_grant",
+    "actual_no_grant_exit": 2,
+    "actual_stdout_bytes": 0,
+    "actual_output_crate": false
+  },
+  "prior_census": {
+    "sha256": "8d5ec0350be65abc36a4c4f65531cbcafd95f5b4f5cb4e4a76623afa7a6a2ca2",
+    "bytes": 2820,
+    "roles": 24,
+    "unchanged_roles": 24,
+    "changed_roles": 0,
+    "removed_roles": 0,
+    "added_roles": [
+      {
+        "role": "manual.init.2",
+        "observed_packages": []
+      }
+    ]
+  },
+  "actual_current_no_grant": {
+    "head": "2984b27e981ec1775670ff8f8c7e69e851754ef6",
+    "tree": "5052ba8193945987ce600204b3df7f211ec062b7",
+    "compiler_tree": "d8b3533b99c7914bb79422b2c13867dd9603d6b4",
+    "parent": "3066df958f447b5513373eff74d5a7aac24d2661",
+    "run": 51689180492,
+    "job": 159783127925,
+    "artifact_id": 17810466763,
+    "artifact_bytes": 22235460,
+    "artifact_sha256": "27fae77d8c8398555d2f0c35490052110b0b1da39b6695b2a537e137c0ef56a2",
+    "compiler_sha256": "442484502b09085aa5a6922edc85a52d7fab0561ac2e874d5b5790f9305689d1",
+    "compiler_bytes": 40061634,
+    "proof_sha256": "96c38511af4479b1e2d44f627c6e5ce17e7fa78aef0e09eab0937b225ba57d09"
+  },
+  "source_scope": {
+    "source_sha256": "a0af5553ea4ef15d1325008b3120b1548cbb1147888abede621760bb82e39170",
+    "source_bytes": 1227501,
+    "native_binary_sha256": "ae280d91e0a170383d0f6e1297b99cd704619377a6930c6e49e9770de70ba29b",
+    "native_binary_bytes": 3434953,
+    "candidate_sha256": "6ab86b7dd585cac1069090e821c3e310ba224cf2d7c1cb88bac052088ba8e181",
+    "candidate_bytes": 15224232,
+    "native_listed_sha256": "4de0c5ad509b3c64df9501ce3f75406589251b80ab2a23fc9ee4fc92dcf4b001",
+    "native_listed_bytes": 440620,
+    "native_linked_sha256": "be91241acb4cab3b632e2680fb6b9d03bbcd1ec825363f99d391935839f75b1f",
+    "native_linked_bytes": 31860,
+    "observed_preflight_rejoin_list_sha256": "4194d77a9301d961cca7f18dc660a8819c9fd4dfdc56b6408da3262483c3b6ac",
+    "observed_preflight_rejoin_list_bytes": 440668,
+    "preflight_manifest_sha256": "bc2d2d98026d2629d6734b37184f741617b1046ed7d4a2d2f6d4134602c43096",
+    "preflight_manifest_bytes": 6683448
+  },
+  "roles": [
+    {
+      "role": "capsule.crc",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "github.com/tree-db/go-crc32-asm",
+        "hash/crc32"
+      ],
+      "reason": "Exact same measured canonical source/stock/external CRC owners and checked original scalar root/call ABI. Final current retained operation, startup and physical source proofs remain required; no additional native CRC, CPU feature or hidden global observer."
+    },
+    {
+      "role": "capsule.endian",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "encoding/binary"
+      ],
+      "reason": "Actual measured stateless canonical LittleEndian owner and original sampled visible read/write operation family. Exact source and physical IR receipts mandatory, no other endian/varint/native ABI."
+    },
+    {
+      "role": "capsule.resource",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "errors",
+        "treedb.dev/internal/pager"
+      ],
+      "reason": "Same actual checked source-only Pager nominal owner and canonical error roots only; five explicit original operation origins. Current v4 owner-rooted ordinary pointer forwarding DAG and local readonly record-field view carrier require separate exact source/IR/observer proof. Two original immutable resource roots and actual static rooted ownership remain mandatory. No private layout, hidden state, returned-resource fault or general API grant."
+    },
+    {
+      "role": "capsule.text_errors",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "errors"
+      ],
+      "reason": "Exact canonical errors.New only; actual selected ordinary generated New sites and original InitOrder including current generated subset represented error roots, with separate immutable root and startup projection proof. No errors.Is or arbitrary dynamic/singleton observation."
+    },
+    {
+      "role": "capsule.values",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "bytes",
+        "crypto/sha256",
+        "errors",
+        "fmt"
+      ],
+      "reason": "Exact measured canonical Equal, explicit plain scalar and single-wrap Errorf, one-shot SHA Sum256 and New-only error family. Current exported/private Errorf source pair and exact original selected SSA/argument/immutable wrap proof mandatory. No Is, returned-resource cause, arbitrary format/callback or extra value provider."
+    },
+    {
+      "role": "interface",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "bytes",
+        "encoding/binary",
+        "errors",
+        "fmt"
+      ],
+      "reason": "Exact current four-package canonical final q.standardUses observation, identical to stock. Separate SHA/runtime roles do not grant interface/stock direct use. Actual checked original calls, types and physical sites required."
+    },
+    {
+      "role": "interface.fmt",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "errors",
+        "fmt"
+      ],
+      "reason": "Exact current native error interface/formatting owners for original single-wrap and explicit ordinary plain scalar Errorf only. Exact current original source and selected argument/effect proof; no unknown dynamic Stringer/Formatter callback, nested/deferred format or broad fmt API."
+    },
+    {
+      "role": "manual.body.1",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Exact reviewed DecodeHeader readonly visible-byte typed implementation, only super ABI and owned fieldwise Rust little-endian values; no external dependency access. Explicitly reviewed exact hand source neither observes nor mutates any original local error global."
+    },
+    {
+      "role": "manual.init.1",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Exact reviewed original nativeLittleEndian hand value, only target_endian cfg and typed result carrier; no external dependency state. Exact reviewed hand source neither observes nor mutates any original local error global."
+    },
+    {
+      "role": "manual.init.2",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Exact distinct original local Node builderNativeLittleEndian checked source initializer and separately pinned hand bool for actual fixed target endian. Empty package observer only; no external provider state or original global mutation. Actual original InitOrder ordinal, hand asset, target source proof and real represented Node task-group projection remain mandatory."
+    },
+    {
+      "role": "manual.plan",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Exact pinned local manual-v3 plan: one original Page DecodeHeader readonly body, two explicit original bool target-endian initializers, and ten exact unsafe-body no-entry omissions (four Page and six Node). No hidden hand dependency/observer or mutation. Current eight private closure records and six foreign bodyless originals remain separate canonical source/no-live/effect proof, not a manual plan exemption."
+    },
+    {
+      "role": "stock",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "bytes",
+        "encoding/binary",
+        "errors",
+        "fmt"
+      ],
+      "reason": "Exact current four-package canonical final q.standardUses observation identical to interface; no subset ceiling or additional owner, checked member/source/operation/effect receipts mandatory."
+    },
+    {
+      "role": "stock.atomics",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual inert canonical directly imported sync/atomic stock owner and exact original checked Int64/Bool nominal metadata descriptors, with no source operation proof and no actual operation owners or uses. This does not admit any atomic API, private source implementation or runtime observer."
+    },
+    {
+      "role": "stock.bits",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual inert canonical directly imported math/bits stock owner and independently authenticated physical source profile, with no actual operation owners. Source metadata custody is not a bits API, implementation or runtime observer grant."
+    },
+    {
+      "role": "stock.bytesProvider",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "bytes"
+      ],
+      "reason": "Actual selected canonical direct Equal on two sampled visible slices with physical original source/comparator profile; exact complete retained call sites independently checked, no other bytes operation/owner/startup."
+    },
+    {
+      "role": "stock.endianUsed",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "encoding/binary"
+      ],
+      "reason": "Actual final sampled selected LittleEndian readonly and visible bounded write source/operation receipt. No other endian root or native varint/encode provider."
+    },
+    {
+      "role": "stock.errorWrapping",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "errors",
+        "fmt"
+      ],
+      "reason": "Exact existing canonical errors/fmt interface and selected single-wrap plus plain-scalar Errorf family, actual split exported/private original source and checked operands mandatory. No Is, returned-resource cause, arbitrary formatter/wrapper or additional provider."
+    },
+    {
+      "role": "stock.iterStartup",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "iter"
+      ],
+      "reason": "Actual selected same q original private allocation startup, actual native linked iter task, no public coroutine call."
+    },
+    {
+      "role": "stock.noopStartup",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual required allocated-empty cmp-only source descriptor, same p/q/profile, no nodes/edges and no old startup emission in fixed projection."
+    },
+    {
+      "role": "stock.order",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual required allocated-empty order plan, same p/q/bindings/profile, no canonical stock/inventory or calls/usedBy."
+    },
+    {
+      "role": "stock.pushIter",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual required allocated-empty push iterator provider; same s, no sites/source/iter owner."
+    },
+    {
+      "role": "stock.runtimeTarget",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [
+        "runtime"
+      ],
+      "reason": "Actual same checked canonical runtime.GOARCH target constant receipt, no other runtime observer."
+    },
+    {
+      "role": "stock.slices",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual allocated-empty slices equality plan; same p, no calls/usedBy/operation sites."
+    },
+    {
+      "role": "stock.sorts",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual required allocated-empty sort provider; same s, no source owner/inventory/spec/calls/usedBy."
+    },
+    {
+      "role": "stock.varints",
+      "required": true,
+      "match": "exact",
+      "observed_packages": [],
+      "reason": "Actual direct original page binary source import prepares canonical stock owner only; no varint source profile or call owners."
+    }
+  ],
+  "forbidden_roles": [
+    "stock.ioStartup",
+    "stock.randUsed",
+    "interface.nativeStringReader",
+    "interface.nativeNumError",
+    "manual.body.2",
+    "external.provider",
+    "manual.init.3"
+  ],
+  "contract": "Current raw actual roles must equal complete exact separately root-approved rows, ordered and unique, identical stock/interface lists and no subset allowance, fallback, unknown/added/removed role. Whole original checked source/IR/member/provider/opaque resource/no-live/immutable root/native startup effects, physical Rust emission and later actual Rust qualification separately mandatory."
+}

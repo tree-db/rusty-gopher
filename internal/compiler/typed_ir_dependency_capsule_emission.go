@@ -639,6 +639,7 @@ func finishTypedIRDependencyCapsuleEmission(e irRustEmitter,rootPath string,out 
     if r==nil||r.finished{return fmt.Errorf("different actual final dependency capsule emission")}
     if err:=e.p.verifyDependencyCapsulePhysicalSites(out);err!=nil{return err}
     if err:=r.verifyEmittedStartup(e,rootPath,out);err!=nil{return err}
+    if err:=r.appendManualResourceAssetsAfterBodies(out);err!=nil{return err}
     if err:=r.verifyManualResourceAssets(out);err!=nil{return err}
     proof,err:=r.makeReceipt(rootPath,out)
     if err!=nil{return err}
