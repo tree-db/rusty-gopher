@@ -34,7 +34,7 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = "952cdec093460478ce438bdeea1dc3cb2302e109"
-          test "$(git rev-parse HEAD:internal/compiler)" = "03059dbe91914c619cde846a38690aa739b42e8e"
+          test "$(git rev-parse HEAD:internal/compiler)" = "ed7cb8df0cabf00039268917ac28ce67e1c38e10"
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = "35f9cb3febc30fc02ce727c6ca05f5c7755dac12"
           printf 'actual_base=%s\nevent_base=%s\nactual_head=%s\ncheckout_tree=%s\n' "$EXPECTED_BASE" "$EVENT_BASE" "$EVENT_HEAD" "$(git rev-parse HEAD^{tree})"
           expected_paths="$(printf '%s\n' '.github/workflows/typed-ir-owned-v10-derived-maintenance.yml' 'internal/compiler/typed_ir_owned_resource_v10_maintenance_physical.go' 'internal/compiler/typed_ir_owned_resource_v10_maintenance.go' 'internal/compiler/typed_ir_owned_resource_v10_maintenance_test.go' 'internal/compiler/typed_ir_manual_maintenance.go' 'internal/compiler/typed_ir_loader.go' 'internal/compiler/main.go' 'testdata/typed_ir/neutral_owned_resource/derived_maintenance_revision/main.go' 'scripts/verify/verify-owned-v10-derived-maintenance.py' | LC_ALL=C sort)"
@@ -42,8 +42,8 @@ jobs:
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
           printf '%s  %s\n' \
             '0350c9a102249fbffe504a12e8b5bc75588127e270975116c1feb0ae27ae471a' internal/compiler/typed_ir_owned_resource_v10_maintenance_physical.go \
-            '76a7e1f84942341f535047cf6c88e4491ff2ed210d604cb654baa1b5abc56eef' internal/compiler/typed_ir_owned_resource_v10_maintenance.go \
-            'd340b64bf42c9e54280aa63d7a369e5755c7eae3c009f5080417f6b8edf08232' internal/compiler/typed_ir_owned_resource_v10_maintenance_test.go \
+            'e29b43a884b9dfec9f4b7dc28ddc198a23d652d0e679875a3e04f03d800952a6' internal/compiler/typed_ir_owned_resource_v10_maintenance.go \
+            'b9e73ebdc83cbbb1f3c32a7709b49979d604e95fc542971f423731bc00f60daa' internal/compiler/typed_ir_owned_resource_v10_maintenance_test.go \
             '506980a46e3acc250d2e4d63573dddc58e7cceec99bb62f19dbde9f2f85afcac' internal/compiler/typed_ir_manual_maintenance.go \
             'b44e76790c44f81e03eac6624a176fb058f30d73bbab581b748ce67841069cc7' internal/compiler/typed_ir_loader.go \
             '9ef0f303d2bf43b9b126e24e2e76e1b6eece4570a963174a2ed7b10d9599763b' internal/compiler/main.go \

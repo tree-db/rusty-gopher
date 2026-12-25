@@ -9,6 +9,19 @@ import (
 )
 
 func TestTypedIROwnedDerivedMaintenanceOwnership(t *testing.T){
+ t.Run("effective checked direct and delegated ABI",func(t *testing.T){
+  base:=typedIRManualDigest([]byte("base lifecycle ABI"))
+  combined:=typedIRManualDigest([]byte("actual delegated parent source ABI"))
+  parent:="go.method/v1:example.com/p#Owner.Read"
+  for _,tc:=range []struct{declared,delegate,delegated,want string}{
+   {base,"","",base},{combined,parent,combined,combined},
+   {combined,"","",""},{base,"",combined,""},
+   {base,parent,combined,""},{combined,parent,"",""},
+  }{
+   got,e:=typedIROwnedDerivedMaintenanceABI(base,tc.declared,tc.delegate,tc.delegated)
+   if tc.want==""{if e==nil||got!=""{t.Fatalf("accepted contradictory effective ABI: %s",got)}}else if e!=nil||got!=tc.want{t.Fatalf("different exact effective ABI: %s %v",got,e)}
+  }
+ })
  t.Run("trusted digest only explicit V10 previous",func(t *testing.T){
   digest:=typedIRManualDigest([]byte("trusted ledger"))
   for _,tc:=range []struct{schema string;enabled bool;previous,pin,want string}{

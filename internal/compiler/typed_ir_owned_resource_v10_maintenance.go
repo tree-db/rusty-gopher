@@ -153,14 +153,27 @@ func(t *typedIRManualMaintenanceTxn) attachDerived()error{
  }
  return nil
 }
+// The original base lifecycle source ABI and a separately checked
+// delegated parent operation ABI are distinct in V10. Revalidation of
+// the actual checked operation is required before choosing the effective
+// manifest/receipt ABI; direct operations retain exact base equality.
+func typedIROwnedDerivedMaintenanceABI(base,declared,delegate,delegated string)(string,error){
+ if !typedIRManualCanonicalDigest(base)||!typedIRManualCanonicalDigest(declared){return "",fmt.Errorf("different actual checked derived maintenance source ABI")}
+ if delegate==""{
+  if delegated!=""||base!=declared{return "",fmt.Errorf("different actual direct derived source ABI")}
+  return base,nil
+ }
+ if !typedIRManualCanonicalDigest(delegated)||delegated!=declared{return "",fmt.Errorf("different actual checked delegated source ABI")}
+ return delegated,nil
+}
 func(t *typedIRManualMaintenanceTxn) finishDerived(b *typedIRInstanceBindings)(*typedIRManualMaintenanceReport,[]typedIRProjectChange,error){
  p:=t.p;v:=p.ownedV7;files:=p.Compiler.files
- fail:=func()(*typedIRManualMaintenanceReport,[]typedIRProjectChange,error){return nil,nil,fmt.Errorf("different actual checked derived maintenance emission")}
+ fail:=func(reason string)(*typedIRManualMaintenanceReport,[]typedIRProjectChange,error){return nil,nil,fmt.Errorf("different actual checked derived maintenance emission: %s",reason)}
  if v==nil||v.manifest.Schema!=typedIROwnedV10Schema||v.derived==nil||v.derived.irViews==nil||
- b==nil||b.Program!=p||t.original!=p.manualPlan||t.opts.Candidate!=""{return fail()}
+ b==nil||b.Program!=p||t.original!=p.manualPlan||t.opts.Candidate!=""{return fail("actual program/derived IR/plan custody")}
  if e:=t.recheck();e!=nil{return nil,nil,e}
  physical,e:=typedIROwnedDerivedReceiptPhysical(files,v.manifest,t.manualSHA);if e!=nil{return nil,nil,e}
- input,e:=filepath.Rel(p.Compiler.root,v.physicalRust);if e!=nil||!in(p.Compiler.root,v.physicalRust)||filepath.ToSlash(input)!=physical.Stable.Input{return fail()}
+ input,e:=filepath.Rel(p.Compiler.root,v.physicalRust);if e!=nil||!in(p.Compiler.root,v.physicalRust)||filepath.ToSlash(input)!=physical.Stable.Input{return fail("actual physical shared hand input identity")}
  r:=&typedIROwnedDerivedMaintenanceReport{typedIRManualMaintenanceReport:typedIRManualMaintenanceReport{Schema:typedIROwnedDerivedMaintenanceSchema,
  EntryPackage:t.entryPackage,SourceSHA256:t.sourceSHA,CompilerSHA256:t.compilerSHA,ManualManifestSHA256:t.manualSHA,
  Promoted:[]string{},Declarations:[]typedIRManualMaintenanceRow{}},DerivedGroup:physical.Stable,
@@ -171,27 +184,31 @@ func(t *typedIRManualMaintenanceTxn) finishDerived(b *typedIRInstanceBindings)(*
  for _,f:=range p.Functions{if f==nil{continue};if f.ManualAdapter!=0{r.ManualBodies++}else{r.GeneratedBodies++}}
  for _,d:=range t.original.decls{
   if e:=v.revalidateOperation(d);e!=nil{return nil,nil,e}
-  op:=d.lifecycle;spec:=op.spec;a:=byID[spec.ID]
-  if a==nil||op.contract.ABI!=spec.ABISHA256||spec.Mode=="generated_method"{return fail()}
+  op:=d.lifecycle;if op==nil||op.contract==nil{return fail("actual checked selected lifecycle operation")}
+  spec:=op.spec;a:=byID[spec.ID]
+  if a==nil||spec.Mode=="generated_method"{return fail("exact manual operation, generated method excluded")}
+  delegated:="";if op.delegated!=nil{delegated=op.delegated.ABISHA256}
+  effective,e:=typedIROwnedDerivedMaintenanceABI(op.contract.ABI,spec.ABISHA256,spec.Delegate,delegated);if e!=nil{return nil,nil,e}
+  if a.OwnedABI!=effective{return fail("actual emitted operation effective ABI")}
   bound,e:=t.original.bind(b,p.Function(a.Symbol));if e!=nil{return nil,nil,e}
-  if bound==nil||bound.decl!=d{return fail()}
+  if bound==nil||bound.decl!=d{return fail("actual selected manual wrapper binding")}
   cp,e:=typedIRMaintenanceCounterpart(p,bound.function,spec.GoFile);if e!=nil{return nil,nil,e}
   pkg,file,_,e:=typedIROwnedLifecycleSource(p,d.origin);if e!=nil{return nil,nil,e}
   row:=typedIRManualContractRow{ID:spec.ID,Package:pkg.Type.Path(),Function:spec.Function,ReceiverType:d.spec.ReceiverType,ReceiverMode:d.spec.ReceiverMode,
   GoFile:spec.GoFile,GoSHA256:spec.GoSHA256,GoFileVersion:pkg.Info.FileVersions[p.Files[file].AST],DeclarationSHA256:spec.DeclarationSHA256,
-  BodySHA256:spec.BodySHA256,SignatureSHA256:op.contract.ABI,GoSignature:a.GoSignature,Modes:d.spec.Args}
+  BodySHA256:spec.BodySHA256,SignatureSHA256:effective,GoSignature:a.GoSignature,Modes:d.spec.Args}
   r.Declarations=append(r.Declarations,typedIRManualMaintenanceRow{typedIRManualContractRow:row,Ownership:"manual",Counterpart:cp,
   RustInput:physical.Stable.Input,RustSHA256:physical.Stable.SharedSHA256,WrapperPath:a.WrapperPath,SnapshotPath:physical.Stable.Snapshot})
  }
  sort.Slice(r.Declarations,func(i,j int)bool{return r.Declarations[i].ID<r.Declarations[j].ID})
  if t.prior!=nil{
-  old:=t.derivedPrior;if old==nil||t.derivedPriorPhysical==nil{return fail()}
+  old:=t.derivedPrior;if old==nil||t.derivedPriorPhysical==nil{return fail("actual trusted prior physical receipt")}
   if e:=typedIROwnedDerivedStableRejoin(t.derivedPriorPhysical,physical);e!=nil{return nil,nil,e}
-  if len(old.Declarations)!=len(r.Declarations){return fail()}
+  if len(old.Declarations)!=len(r.Declarations){return fail("actual stable manual declaration roster")}
   // The same exact compiler binary cannot silently change the claimed
   // runtime contents of the previous generation. A later compiler may
   // legitimately emit improved runtime and wrapper bytes.
-  if old.CompilerSHA256==r.CompilerSHA256&&!reflect.DeepEqual(old.RuntimeSHA256,r.RuntimeSHA256){return fail()}
+  if old.CompilerSHA256==r.CompilerSHA256&&!reflect.DeepEqual(old.RuntimeSHA256,r.RuntimeSHA256){return fail("same actual compiler changed runtime bytes")}
   for j,row:=range r.Declarations{
    prev,current:=old.Declarations[j].typedIRManualContractRow,row.typedIRManualContractRow
    prev.GoSignature="";current.GoSignature=""
@@ -200,7 +217,7 @@ func(t *typedIRManualMaintenanceTxn) finishDerived(b *typedIRInstanceBindings)(*
    }
   }
  }
- if _,exists:=files[typedIRManualMaintenancePath];exists{return fail()}
+ if _,exists:=files[typedIRManualMaintenancePath];exists{return fail("maintenance report path already emitted")}
  raw,e:=json.MarshalIndent(r,"","  ");if e!=nil{return nil,nil,e}
  files[typedIRManualMaintenancePath]=append(raw,'\n')
  if _,_,e=typedIROwnedDerivedReportRead(files);e!=nil{return nil,nil,e}
@@ -214,6 +231,6 @@ func(t *typedIRManualMaintenanceTxn) finishDerived(b *typedIRInstanceBindings)(*
   changes,e=typedIRProjectCompareRows(current,t.previousFiles[typedIRProjectOwnershipPath],old.Files,next.Files);if e!=nil{return nil,nil,e}
  }
  files[typedIRProjectOwnershipPath]=ownership
- if _,e=os.Lstat(t.out);!os.IsNotExist(e){return fail()}
+ if _,e=os.Lstat(t.out);!os.IsNotExist(e){return fail("fresh output path changed")}
  return &r.typedIRManualMaintenanceReport,changes,nil
 }
