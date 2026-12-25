@@ -7,9 +7,11 @@ import (
 
 // The current ordinary defer owner deliberately implements normal exits only.
 // An immediate unrecovered panic may terminate the process only when no
-// selected source callable can register a defer or recover the panic, and
-// no hand/native body could hide either operation. Leave all other panic
-// cases explicit until the actual unwind owner supports them.
+// current/ancestor source frame can have a pending defer or recover the panic,
+// and no hand/native body could hide either operation. For a graph with
+// registrations, an independent conservative entered call-context proof
+// is required. Leave all other panic cases explicit until the actual
+// unwind owner supports them.
 // The existing UTF-8 provider proves an import-free static startup, exact
 // selected SDK bytes and direct scalar/byte-slice calls with no callbacks.
 // Rejoin that same prepared transaction; never grant an opaque import by name.
@@ -136,7 +138,7 @@ func typedIRPlainPanicFmtLeaf(p *IRProgram, q *typedIRInterfacePlanner, source, 
 	return active
 }
 
-func typedIRPlainStringPanicScope(p *IRProgram, q *typedIRInterfacePlanner) error {
+func typedIRPlainStringPanicScope(p *IRProgram, q *typedIRInterfacePlanner, panicOwners ...*IRFunction) error {
 	if p == nil || p.Entry == 0 || p.Function(p.Entry) == nil ||
 		len(p.TestRoots) != 0 || p.TestingPackage != nil || p.TestingType != nil ||
 		p.manualPlan != nil || p.manualOrdinaryResources != nil ||
@@ -175,24 +177,35 @@ func typedIRPlainStringPanicScope(p *IRProgram, q *typedIRInterfacePlanner) erro
 			}
 		}
 	}
+	const deferReason = "builtin panic with an actual deferred registration requires the unwind owner"
+	const recoverReason = "builtin panic with recover requires the unwind owner"
+	hasDefer,hasRecover:=false,false
+	firstUnwindReason:=""
 	for _, f := range p.Functions {
 		if f == nil || len(f.Blocks) == 0 || f.ManualAdapter != 0 || f.localResource != nil {
 			return fmt.Errorf("builtin panic requires the complete entered generated source graph")
 		}
 		if f.RangeDeferOwner != 0 {
-			return fmt.Errorf("builtin panic with an actual deferred registration requires the unwind owner")
+			hasDefer=true
+			if firstUnwindReason==""{firstUnwindReason=deferReason}
 		}
 		for _, b := range f.Blocks[1:] {
 			for _, i := range b.Instrs {
 				if i.Op == IRDefer {
-					return fmt.Errorf("builtin panic with an actual deferred registration requires the unwind owner")
+					hasDefer=true
+					if firstUnwindReason==""{firstUnwindReason=deferReason}
 				}
 				if i.Symbol != 0 && int(i.Symbol) < len(p.Symbols) &&
 					p.Symbols[i.Symbol].Object == types.Universe.Lookup("recover") {
-					return fmt.Errorf("builtin panic with recover requires the unwind owner")
+					hasRecover=true
+					if firstUnwindReason==""{firstUnwindReason=recoverReason}
 				}
 			}
 		}
+	}
+	if hasRecover{return fmt.Errorf("%s",firstUnwindReason)}
+	if hasDefer&&(len(panicOwners)!=1||!typedIRPlainPanicNoActiveDefer(p,q,panicOwners[0])){
+		return fmt.Errorf("%s",deferReason)
 	}
 	return nil
 }
@@ -206,7 +219,7 @@ func (e irRustEmitter) plainStringPanicCall(i IRInstr, s IRSymbol) (string, erro
 		len(i.Inputs) != 1 || len(i.Results) != 0 || len(i.Places) != 0 {
 		return "", irUnsupported(i.Span, "invalid direct checked builtin panic")
 	}
-	if err := typedIRPlainStringPanicScope(e.p, e.interfaces); err != nil {
+	if err := typedIRPlainStringPanicScope(e.p, e.interfaces,e.fn); err != nil {
 		return "", irUnsupported(i.Span, "%s", err)
 	}
 	id, err := e.valueType(i.Inputs[0])
