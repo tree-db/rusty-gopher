@@ -1,0 +1,36 @@
+{
+  "schema": "rusty-gopher-ordinary-plain-run-baseline/v1",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "version": "go1.26.3",
+  "platform": "linux/amd64",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "testdir_sha256": "a51e70082b44e158392dc4d99dfbd73b2abf2eb75caf17c8c99cd5f2035c781b",
+  "purpose": "Independently frozen untouched ordinary official no-import whole commands: named/interface global conversion and typed nil, uninvoked channel-select closure passed to ordinary function, and global aggregate initialization/trailing commas. No compiler/runtime change; new native once each, no previous native replay.",
+  "cases": [
+    {
+      "id": "convt2x",
+      "path": "test/convT2X.go",
+      "bytes": 3409,
+      "git": "7e27f06b0cbe4f1830a264f0d040328b45f8e405",
+      "sha256": "4ce77c3ce7ab554a7ef92c7eb4f8452558f2fa11749335bbcaaf64b8ce3078d2",
+      "output": null
+    },
+    {
+      "id": "closure7",
+      "path": "test/closure7.go",
+      "bytes": 373,
+      "git": "823333f45fd25694714e0a509a1c8fa9c79a95bd",
+      "sha256": "843f45e3dd15d983164445b13d336657029379bcd9e5bd0f87ba2c0696af1055",
+      "output": null
+    },
+    {
+      "id": "initcomma",
+      "path": "test/initcomma.go",
+      "bytes": 1253,
+      "git": "a54fce4280236a164459681347ee274902ddd039",
+      "sha256": "7084820d0c34d5327d6758c39a60912bef17b3a1532e9087d2c9918a39e99896",
+      "output": null
+    }
+  ]
+}
