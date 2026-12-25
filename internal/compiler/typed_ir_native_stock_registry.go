@@ -72,6 +72,7 @@ type preparedTypedIRStock struct {
     bits *typedIRBitsProvider
     bytesProvider *typedIRBytesProvider
     varints *typedIRVarintProvider
+    utf8 *typedIRUTF8Provider
     slices *preparedTypedIRSlicesEqual
     endianUsed bool
     randUsed bool
@@ -192,6 +193,7 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
     // direct-site proof. Endian methods retain their existing owner.
     s.varints,err=prepareTypedIRVarintProvider(p,profile);if err!=nil{return nil,err}
     s.slices,err=q.prepareStandardSlices(profile.GoRoot,profile.GoVersion);if err!=nil{return nil,err}
+    s.utf8,err=prepareTypedIRUTF8Provider(s);if err!=nil{return nil,err}
     // Bind every claimed native function or method use to the very same
     // checked external instance. The providers still own their precise
     // operation-specific receiver/signature/operand checks.
@@ -337,6 +339,9 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
     if s.slices!=nil{
         if code,handled,err:=s.slices.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
+    if s.utf8!=nil{
+        if code,handled,err:=s.utf8.instruction(e,i);handled||err!=nil{return code,handled,err}
+    }
     return "",false,nil
 }
 
@@ -372,6 +377,10 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         if _,exists:=out[path];exists{return fmt.Errorf("duplicate prepared native module %s",path)}
         fmt.Fprintf(root,"mod %s;\n",module);out[path]=body
         return nil
+    }
+    if s.utf8!=nil{
+        body,err:=s.utf8.asset();if err!=nil{return err}
+        if err=add("go_native_utf8_string",body);err!=nil{return err}
     }
     if s.pushIter!=nil&&s.pushIter.used(){
         if s.iterStartup==nil{return fmt.Errorf("missing final push iterator startup action")}
