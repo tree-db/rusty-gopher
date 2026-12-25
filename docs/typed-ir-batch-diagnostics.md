@@ -51,12 +51,31 @@ A source/type-check failure produces no invented checked declarations.
 An absent ordinary source root still reports its original source-stage
 failure when the separate report destination is safe and fresh. An
 existing symlinked output parent uses the same canonical physical
-fresh output directory for diagnostics and ordinary publication.
+fresh output directory for diagnostics and ordinary publication; the stricter
+maintenance output path must already be canonical.
 Unknown/dynamic calls and incomplete coverage are explicitly reported;
 the inventory is best effort, not a complete list of everything the
 compiler could reject. This first mode excludes test, external/capsule,
-append-profile and maintenance modes. Existing explicit local v1
-function adapters can stay active.
+append-profile, manual-candidate and later-version maintenance modes.
+Existing explicit local v1 function adapters can stay active. Active v1
+maintenance can collect failure batches directly during regeneration:
+
+```sh
+go2rust translate --backend typed-ir --source ./consumer --package . \
+  --tests omit --postprocess none --out ./generated-next \
+  --manual-maintain --manual-previous ./generated-old \
+  --manual-adapters ./consumer/owned/manual.json \
+  --diagnostics ./regeneration-failures.json --diagnostic-scope selected
+```
+
+The diagnostic path must also be outside the canonical previous managed
+generation. Its exact ownership inventory, original Go source and original
+handwritten inputs are checked before and after independent probes. If
+maintenance setup itself fails, the original global refusal remains visible;
+no unsupported body is invented and no previous output or hand file is
+modified. Candidate selection and later maintenance ABIs have no batch
+pre-emit support under this profile; the regular maintenance mode itself
+remains unchanged.
 
 The `override_candidates` array is an actionable **incomplete** list
 of directly refused functions with an actual eligible concrete owner in
