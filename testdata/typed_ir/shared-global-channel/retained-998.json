@@ -1,0 +1,150 @@
+{
+  "cases": [
+    {
+      "batch_diagnostics": {
+        "global_failure": {
+          "code": "typed-ir-unsupported",
+          "column": 0,
+          "detail": "ordinary os.Exit requires the actual canonical fmt import and its existing os startup edge",
+          "line": 0,
+          "path": ""
+        },
+        "sha256": "768ac2103fa5c467f24a205c6b99212ae9cf369f4f43e89cdabad97e5350cfbe",
+        "summary": {
+          "dependency_blocked": 0,
+          "direct_failure": 0,
+          "local_ir_checked": 4,
+          "manual_selected": 0,
+          "not_selected": 0,
+          "unprobed": 0
+        }
+      },
+      "diagnostics": [
+        {
+          "code": "typed-ir-unsupported",
+          "column": 0,
+          "detail": "ordinary os.Exit requires the actual canonical fmt import and its existing os startup edge",
+          "line": 0,
+          "path": ""
+        }
+      ],
+      "id": "chan-fifo",
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_build": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "profiles": {},
+      "source_sha256": "ff13919254858830202c1a4263bf6a03a1ce709ad1613caf8dad1e99bf43fa4a",
+      "status": "structured-compiler-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "8e047d03ccd0bb9a07b2e55a1a706f62ee885e0edd5bbb05bed4c2e7d7dbf3ae",
+        "stdout": "b24bcb5da7423601a7b8e51b2d8a78b0d28cdff0ffb6b6fa88ed65389c8821f7"
+      },
+      "upstream": "test/chan/fifo.go"
+    },
+    {
+      "batch_diagnostics": {
+        "global_failure": null,
+        "sha256": "66ca9ea0fb67b100299c24dfca70ecf1a2ad8d6f35e7fd63773d2f918ed0fcd8",
+        "summary": {
+          "dependency_blocked": 1,
+          "direct_failure": 3,
+          "local_ir_checked": 3,
+          "manual_selected": 0,
+          "not_selected": 0,
+          "unprobed": 0
+        }
+      },
+      "diagnostics": [
+        {
+          "code": "typed-ir-unsupported",
+          "column": 2,
+          "detail": "go invocation requires a direct checked generated function",
+          "line": 33,
+          "path": "select7.go"
+        }
+      ],
+      "id": "chan-select7",
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_build": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "profiles": {},
+      "source_sha256": "a41914c019db90f29b18a3371aedea4b4eb197a17bbc8d2f861925e851a1db89",
+      "status": "structured-compiler-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "953b1db17188cddd76ed715502d2dcd8b0e166cdc89f7d5360ddacaa10ceeb9b",
+        "stdout": "a02737a0f7955e7cab3fdad4cdafd4ea596ed6f085d72dbd38c4849bc72e6c3e"
+      },
+      "upstream": "test/chan/select7.go"
+    },
+    {
+      "batch_diagnostics": {
+        "global_failure": {
+          "code": "typed-ir-unsupported",
+          "column": 5,
+          "detail": "go worker accesses shared source global storage",
+          "line": 18,
+          "path": "select8.go"
+        },
+        "sha256": "113af0b320e8fe58564ef183d9cb2091bfb4dfcf78ec1e71c894a6c6388e7eb4",
+        "summary": {
+          "dependency_blocked": 0,
+          "direct_failure": 0,
+          "local_ir_checked": 1,
+          "manual_selected": 0,
+          "not_selected": 0,
+          "unprobed": 0
+        }
+      },
+      "diagnostics": [
+        {
+          "code": "typed-ir-unsupported",
+          "column": 5,
+          "detail": "go worker accesses shared source global storage",
+          "line": 18,
+          "path": "select8.go"
+        }
+      ],
+      "id": "chan-select8",
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_build": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "profiles": {},
+      "source_sha256": "556756557e5f7392fdcbd7cc3f4b7e8ba7df22622f87a90e75c857bfd6417e2d",
+      "status": "structured-compiler-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "25a8cda22514d6dcc66b31e2ebb126f022e2cecceb01ca0014fd69aa5642554e",
+        "stdout": "72eba3fd13a16642386e7aa73942f8d71e5e49046909ed4518d10aa4160586ff"
+      },
+      "upstream": "test/chan/select8.go"
+    }
+  ],
+  "compiler_sha256": "21524675da1c8e8003efc118c2f45dae7bd5052994b6812df709618403a0012e",
+  "go": "go version go1.26.3 linux/amd64",
+  "manifest_sha256": "db7c0fe7883a2e45996207def1d0aee45aaa40789d7dd79f7c53ea34ef265543",
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "schema": "rusty-gopher-ordinary-plain-run-baseline/v1"
+}
