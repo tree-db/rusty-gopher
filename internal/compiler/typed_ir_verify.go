@@ -174,7 +174,7 @@ func verifyTypedIRFunction(p *IRProgram,f *IRFunction) error {
 	for n:=1;n<len(f.Blocks);n++{
 		b:=f.Blocks[n];if b.ID!=IRBlockID(n){return fail(b.Term.Span,"block identity")}
 		for i,x:=range b.Instrs{
-			if x.Op==IRInvalid||x.Op>IRManualLocalResourceInvoke{return fail(x.Span,"invalid operation")}
+			if x.Op==IRInvalid||x.Op>IRChanRecv{return fail(x.Span,"invalid operation")}
 			if x.Op==IRManualInvoke&&f.ManualAdapter==0{return fail(x.Span,"manual invocation without actual owned local body")}
 			if x.Op==IRManualLocalResourceInvoke&&f.localResource==nil{return fail(x.Span,"opaque local resource invocation without actual checked shell")}
 			if x.Op==IRManualInit{if _,err:=verifyTypedIRManualInitInstruction(p,f,x);err!=nil{return err}}
@@ -310,6 +310,38 @@ func verifyTypedIRFunction(p *IRProgram,f *IRFunction) error {
 				if producer.block!=b.ID||producer.index+1!=index{
 					return fail(x.Span,"native receiver formation guard must immediately follow its sample")
 				}
+			case IRChanSend,IRChanRecv:
+                if !hasType(x.Type)||p.Types[x.Type].Go==nil||len(x.Inputs)==0||
+                    !same(x.Type,f.Values[x.Inputs[0]].Type)||len(x.Places)!=0||
+                    x.Symbol!=0||x.Callee!=0||x.Instance!=0||x.Closure!=0||x.Receiver!=IRReceiverNone||
+                    x.DeclaringReceiver!=0||len(x.FieldPath)!=0||x.Spread||x.Ellipsis||x.BoundMask!=0||
+                    len(x.CompositeKeys)!=0||x.Token!=0||x.Constant!=nil||x.Index!=0{
+                    return fail(x.Span,"malformed sampled channel operation")
+                }
+                q,ok:=p.Types[x.Type].Go.Underlying().(*types.Chan)
+                if !ok{return fail(x.Span,"channel operation requires an actual checked channel")}
+                isElem:=func(v IRValueID)bool{
+                    t:=p.Types[f.Values[v].Type].Go
+                    return t!=nil&&types.Identical(t,q.Elem())
+                }
+                if x.Op==IRChanSend{
+                    if q.Dir()==types.RecvOnly||len(x.Inputs)!=2||len(x.Results)!=0||!isElem(x.Inputs[1]){
+                        return fail(x.Span,"invalid checked send direction or element")
+                    }
+                }else{
+                    if q.Dir()==types.SendOnly||len(x.Inputs)!=1||len(x.Results)>2||
+                        len(x.Results)>0&&!isElem(x.Results[0]){
+                        return fail(x.Span,"invalid checked receive direction or element")
+                    }
+                    if len(x.Results)==2{
+                        t:=p.Types[f.Values[x.Results[1]].Type].Go
+                        if t==nil{return fail(x.Span,"missing checked receive status")}
+                        b,ok:=t.Underlying().(*types.Basic)
+                        if !ok||b.Info()&types.IsBoolean==0||b.Info()&types.IsUntyped!=0{
+                            return fail(x.Span,"invalid checked receive status")
+                        }
+                    }
+                }
 			case IRRangeFuncCall:
 				if len(x.Inputs)!=2||len(x.Results)!=0||len(x.Places)!=0||x.Symbol!=0||x.Callee!=0||
 					x.Closure==0||x.Instance==0||x.Instance!=f.Instance{
