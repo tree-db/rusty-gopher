@@ -38,11 +38,11 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$EVENT_BASE" = "$EXPECTED_BASE"
-          expected="$(printf '%s\n' '.github/workflows/treedb-original597-v11-owned-hybrid-attempt.yml' 'internal/compiler/typed_ir_archived_blank_interface_assertion_source.go' 'internal/compiler/typed_ir_archived_blank_interface_assertion_source_test.go' 'internal/compiler/typed_ir_archived_bounded_language_runtime_bootstrap_contract.go' 'internal/compiler/typed_ir_archived_combined_candidate_input_route.go' 'internal/compiler/typed_ir_archived_combined_candidate_input_test.go' 'internal/compiler/typed_ir_archived_combined_candidate_observation.go' 'internal/compiler/typed_ir_archived_combined_startup_root_effect_candidates.go' 'internal/compiler/typed_ir_archived_combined_synthetic_init_resource_fence.go' 'internal/compiler/typed_ir_archived_fresh_bitset_constructor_source.go' 'internal/compiler/typed_ir_archived_fresh_bitset_constructor_source_test.go' 'internal/compiler/typed_ir_archived_opaque_no_local_known_directives.go' 'internal/compiler/typed_ir_archived_opaque_retained_stock_snapshot_census.go' 'internal/compiler/typed_ir_archived_opaque_stock_local_value_effects.go' 'internal/compiler/typed_ir_archived_opaque_stock_local_value_effects_test.go' 'internal/compiler/typed_ir_archived_owned_combined_schedule.go' 'internal/compiler/typed_ir_archived_owned_library_emitter.go' 'internal/compiler/typed_ir_archived_owned_library_hand_wrapper.go' 'internal/compiler/typed_ir_archived_owned_private_initializer_effects.go' 'internal/compiler/typed_ir_archived_owned_runnable_binding.go' 'internal/compiler/typed_ir_archived_owned_runnable_bound_method_callee.go' 'internal/compiler/typed_ir_archived_owned_runnable_input.go' 'internal/compiler/typed_ir_archived_owned_runnable_input_test.go' 'internal/compiler/typed_ir_archived_owned_runnable_nil_copy_matcher.go' 'internal/compiler/typed_ir_archived_owned_runnable_ownership.go' 'internal/compiler/typed_ir_archived_owned_runnable_render.go' 'internal/compiler/typed_ir_archived_owned_runnable_route.go' 'internal/compiler/typed_ir_archived_runnable_canonical_error_metadata_effect.go' 'internal/compiler/typed_ir_archived_runnable_local_ownership_constructors.go' 'internal/compiler/typed_ir_archived_runnable_private_callable_registration_contract.go' 'internal/compiler/typed_ir_archived_runnable_startup_disposition_binder.go' 'internal/compiler/typed_ir_combined_canonical_signature_receiver_metadata_test.go' 'internal/compiler/typed_ir_loader.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_handle_ir_observation.go' 'internal/compiler/typed_ir_rust.go' 'internal/compiler/typed_ir_rust_memory.go' 'scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/combined-adapters.json' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/material-startup-adapters.json' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/reviewed-startup-selection.json' | LC_ALL=C sort)"
+          expected="$(printf '%s\n' '.github/workflows/treedb-original597-v11-owned-hybrid-attempt.yml' 'internal/compiler/typed_ir_archived_blank_interface_assertion_source.go' 'internal/compiler/typed_ir_archived_blank_interface_assertion_source_test.go' 'internal/compiler/typed_ir_archived_bounded_language_runtime_bootstrap_contract.go' 'internal/compiler/typed_ir_archived_combined_candidate_input_route.go' 'internal/compiler/typed_ir_archived_combined_candidate_input_test.go' 'internal/compiler/typed_ir_archived_combined_candidate_observation.go' 'internal/compiler/typed_ir_archived_combined_startup_root_effect_candidates.go' 'internal/compiler/typed_ir_archived_combined_synthetic_init_resource_fence.go' 'internal/compiler/typed_ir_archived_deferred_closure_factory_source.go' 'internal/compiler/typed_ir_archived_deferred_closure_factory_source_test.go' 'internal/compiler/typed_ir_archived_finite_local_array_iife_source.go' 'internal/compiler/typed_ir_archived_finite_local_array_iife_source_test.go' 'internal/compiler/typed_ir_archived_fresh_bitset_constructor_source.go' 'internal/compiler/typed_ir_archived_fresh_bitset_constructor_source_test.go' 'internal/compiler/typed_ir_archived_local_endian_probe_source.go' 'internal/compiler/typed_ir_archived_local_endian_probe_source_test.go' 'internal/compiler/typed_ir_archived_opaque_no_local_known_directives.go' 'internal/compiler/typed_ir_archived_opaque_retained_stock_snapshot_census.go' 'internal/compiler/typed_ir_archived_opaque_stock_local_value_effects.go' 'internal/compiler/typed_ir_archived_opaque_stock_local_value_effects_test.go' 'internal/compiler/typed_ir_archived_original_closed_env_default_source.go' 'internal/compiler/typed_ir_archived_owned_combined_schedule.go' 'internal/compiler/typed_ir_archived_owned_library_emitter.go' 'internal/compiler/typed_ir_archived_owned_library_hand_wrapper.go' 'internal/compiler/typed_ir_archived_owned_private_initializer_effects.go' 'internal/compiler/typed_ir_archived_owned_runnable_binding.go' 'internal/compiler/typed_ir_archived_owned_runnable_bound_method_callee.go' 'internal/compiler/typed_ir_archived_owned_runnable_input.go' 'internal/compiler/typed_ir_archived_owned_runnable_input_test.go' 'internal/compiler/typed_ir_archived_owned_runnable_nil_copy_matcher.go' 'internal/compiler/typed_ir_archived_owned_runnable_ownership.go' 'internal/compiler/typed_ir_archived_owned_runnable_render.go' 'internal/compiler/typed_ir_archived_owned_runnable_route.go' 'internal/compiler/typed_ir_archived_runnable_canonical_error_metadata_effect.go' 'internal/compiler/typed_ir_archived_runnable_local_ownership_constructors.go' 'internal/compiler/typed_ir_archived_runnable_private_callable_registration_contract.go' 'internal/compiler/typed_ir_archived_runnable_startup_disposition_binder.go' 'internal/compiler/typed_ir_combined_canonical_signature_receiver_metadata_test.go' 'internal/compiler/typed_ir_loader.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_handle_ir_observation.go' 'internal/compiler/typed_ir_rust.go' 'internal/compiler/typed_ir_rust_memory.go' 'scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/combined-adapters.json' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/material-startup-adapters.json' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/reviewed-startup-selection.json' | LC_ALL=C sort)"
           test "$(git diff --name-only "$EXPECTED_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
-          test "$(git rev-parse HEAD:internal/compiler)" = '0605e126d69952e1bbe1eeda5bafb1224849f7e3'
+          test "$(git rev-parse HEAD:internal/compiler)" = '50c5e87468656221b0d41248ec2fe19ff5972764'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = '722ffac1de29ebbb1f0931dfdb51b6725d955934'
-          printf '%s  %s\n' 'a266c346110e13cca59d698c893a894230cb7c3ac7dfffbba7336f1e6ddf30a3' scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py \
+          printf '%s  %s\n' '9baa6b4f86c076fcb307e7041a9206eeab0221aafbe705657422f635ff87f1e6' scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py \
             'e9d5907c9697b7bb61418bfd2712f9993eb3b6d193ed3de52e83fc415f7fd14c' testdata/typed_ir/treedb_readonly_original_owned_hybrid/combined-adapters.json \
             'f8c90c3d76c2c91a54883c245f549c1285aba2baf1dc3c1a1c22fa7562aefc23' testdata/typed_ir/treedb_readonly_original_owned_hybrid/library-adapters.json \
             '9623497bc846da1b210925a985c812d76ff01dacf92a2b5750889652d5410e2d' testdata/typed_ir/treedb_readonly_original_owned_hybrid/Cargo.library.toml \
@@ -59,15 +59,22 @@ jobs:
             'eac994ee89fbd0298742f9eedc19f58fccbb0de7ceb9a0581e9666ded3ccb704' internal/compiler/typed_ir_archived_bounded_language_runtime_bootstrap_contract.go \
             '84738c7556f93851f7a286a9c8d08f88ed79fd1476f3adf4f78389d9aa9db383' internal/compiler/typed_ir_archived_combined_candidate_input_route.go \
             '4edd2424830a82c41ea7de103573b7faf8058453b0c59baee57325043b149010' internal/compiler/typed_ir_archived_combined_candidate_input_test.go \
-            '3a01ea8b2f70df609a3fbf0f84b127bdef8001e58e6f3de66ebb7ac2a8937c79' internal/compiler/typed_ir_archived_combined_candidate_observation.go \
+            'b2a45d185b2424b8da5fa298ceca759359add8c21f8c1d47b013b6b37fcc2d9b' internal/compiler/typed_ir_archived_combined_candidate_observation.go \
             '5d3d719aa9ebf012173c2e98e8d90117092562cf16aab3b426c117af6953bed1' internal/compiler/typed_ir_archived_combined_startup_root_effect_candidates.go \
             'fdb65b068070a7d2eb71f5beeb8d16b77f359b49d7d37f1b115c72a59fcd2724' internal/compiler/typed_ir_archived_combined_synthetic_init_resource_fence.go \
+            '89a01ec824b9f180c558aa07bf13044698c097110dfb322535142a067e428ab4' internal/compiler/typed_ir_archived_deferred_closure_factory_source.go \
+            '11d6c3de7f8d62ccfe45a0df93e5e740f18734669ff5514b8e7c23824d925098' internal/compiler/typed_ir_archived_deferred_closure_factory_source_test.go \
+            '68200dae6662868f8fe5dbb40aa38d0444ce30cab62d75cc25dfb59697d6dbc3' internal/compiler/typed_ir_archived_finite_local_array_iife_source.go \
+            'a20abeac40557d670be0bde49ad703f5a6dc012cb1a1490ec71c174b0fbc0432' internal/compiler/typed_ir_archived_finite_local_array_iife_source_test.go \
             '2fc1ebbd992317c36cdf41ae17ae54cb413058fd84f389102a775c42d1ebca37' internal/compiler/typed_ir_archived_fresh_bitset_constructor_source.go \
             '11a78bd7605fb51378d161851ae48640758faf202ae03331a452e6438d5e7233' internal/compiler/typed_ir_archived_fresh_bitset_constructor_source_test.go \
+            '5a9b0741f22e753c02683b1f3c643c3851d437cb6eab517d86461f51025fc683' internal/compiler/typed_ir_archived_local_endian_probe_source.go \
+            'ae2b2362252a1ebf3603c49be4fbf85070897f9d244f808be1596da0c59a1327' internal/compiler/typed_ir_archived_local_endian_probe_source_test.go \
             '6c1e451fcaa15a401ac990e6068d7b06523baf6a417556864ec13ca8ce18b1b5' internal/compiler/typed_ir_archived_opaque_no_local_known_directives.go \
-            '7a6744a5e0fe1770d840a16f226e845fe914c456f6e58f229c7e9523e87ee640' internal/compiler/typed_ir_archived_opaque_retained_stock_snapshot_census.go \
-            '66bc33966a231b1d9f813243862672c089842f2747c14fdbe56bede3438d60f3' internal/compiler/typed_ir_archived_opaque_stock_local_value_effects.go \
+            '06ffd2d84d2f15b93565bb56cd74b2356a1ec29d06ab1c3362420275674a1945' internal/compiler/typed_ir_archived_opaque_retained_stock_snapshot_census.go \
+            '934e3a71015e7adebeacbe01dc14d0a377de242d1b7377cee297191576243fe6' internal/compiler/typed_ir_archived_opaque_stock_local_value_effects.go \
             'adff81b0a8d2b2433fa0ed4ffbe73a8e3601e88c626dd863289a98b4b43dfe51' internal/compiler/typed_ir_archived_opaque_stock_local_value_effects_test.go \
+            '326391dbf23b25ae3792d27e864721c4464560f1e067050353e619f1aefbb501' internal/compiler/typed_ir_archived_original_closed_env_default_source.go \
             '496a4f36cfec4cde695b1f1a8688c37516959b5573abe1730c609b340748bc26' internal/compiler/typed_ir_archived_owned_combined_schedule.go \
             'ed3e223b7cb9408edb9461c2f82bdb439e76ad1b980229f4101c31b8a7fc786b' internal/compiler/typed_ir_archived_owned_library_emitter.go \
             '52ac38a71fef7df89301b5794313e55ae5e80a83c731fc649f2e51a513dd02ea' internal/compiler/typed_ir_archived_owned_library_hand_wrapper.go \
@@ -79,11 +86,11 @@ jobs:
             '867d1b08f3b3a45a126750cd82ec2c853e9a787c99ab882423176c7059f2e541' internal/compiler/typed_ir_archived_owned_runnable_nil_copy_matcher.go \
             '5576a506c4ca0ef10f2323de31a77cd4523578abfe508e1acb8798aa2f39e788' internal/compiler/typed_ir_archived_owned_runnable_ownership.go \
             '10ee5b422572b48ec585b7c85cd858e8b11482820f399e240c7237b8691ee1d9' internal/compiler/typed_ir_archived_owned_runnable_render.go \
-            'b335dd1bf2cc01bff2c89b90bcbc91fe8bc283df271af09ba2f55f71033f0454' internal/compiler/typed_ir_archived_owned_runnable_route.go \
+            'b694f8ea8ae713d7527b60956e6fef48266b9bbe43595753da6bb90e7e22d5c3' internal/compiler/typed_ir_archived_owned_runnable_route.go \
             'd623e96ac532aaff1658e91d600c3ed7af3695e6338629711102ebb619a42bb8' internal/compiler/typed_ir_archived_runnable_canonical_error_metadata_effect.go \
-            '2530f7b29a00103c7674feef1dced02574db16299aa57ea32ca8b423a1e40c8a' internal/compiler/typed_ir_archived_runnable_local_ownership_constructors.go \
-            '2c6597bea5b98700024a3db9544dcc7b1feae066f6deac4b7c67b18bfc8faf25' internal/compiler/typed_ir_archived_runnable_private_callable_registration_contract.go \
-            'edd6d5eb6448fb4d14ebf4ff7edc78a73b43c19859a05e84fec48d7a89e21501' internal/compiler/typed_ir_archived_runnable_startup_disposition_binder.go \
+            'a55c74bea6e7072a7f42ca61bda898df2393cfb3771d218aab972c149ba0fd59' internal/compiler/typed_ir_archived_runnable_local_ownership_constructors.go \
+            '37131b7ff5137c015502e0df23680f9afedcea428c7f6a274bc84e7e042ffbed' internal/compiler/typed_ir_archived_runnable_private_callable_registration_contract.go \
+            '2c89dfd7067fd38638e479f7b1cc9356836ddbd8554a6842e5df9c08b694aa7b' internal/compiler/typed_ir_archived_runnable_startup_disposition_binder.go \
             '86aa521e868be88770414b672fa4b818e16b8c349355700442ef777a2357f635' internal/compiler/typed_ir_combined_canonical_signature_receiver_metadata_test.go \
             '6b3271711108393f5653a05da07dd69cfbfca4aacc23b8a2d56a949a30d11328' internal/compiler/typed_ir_loader.go \
             '7fd70b5e0e2ffc2bf52c0700627e65d3dced8b171fbb6da914e42915b02b78ca' internal/compiler/typed_ir_owned_resource_v12_entry_handle_ir_observation.go \
@@ -115,8 +122,7 @@ jobs:
           fetch_exact 17787352416 329166554 'bfc92bcf04f90637639aca717d5bbc1121219644cffecc9dd60e767fb283ffdb' "$tmp/retained-treedb-original-writer-source-stop.zip"
           fetch_exact 17777774358 89017249 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$tmp/retained-treedb-page-native-input.zip"
           fetch_exact 17852943000 1487847 '3e9731bae0fa9198a678926a211fb06f22dc2640e602aba150f5bde379ad961c' "$tmp/retained-treedb-bounded-reader.zip"
-          fetch_exact 17874270993 99385005 '46c74720178c01c53f6c5f0a54790086e1c91f549952de2a87629b0584d6afb8' "$tmp/retained-actual-combined-source-ir.zip"
-          fetch_exact 17874631446 10882194 'ee40af9adc69065279cb79513d20f2c9b063968d92f2ef1213b8a98a411caf4a' "$tmp/retained-v2-host-stop.zip"
+          fetch_exact 17875091011 102203503 'ee54071e6bf5793077cd4d053ddb6d889c742dc5731c88c8a2b723f88e8d9b07' "$tmp/retained-actual-combined-source-ir.zip"
       - name: Actual final route explicit reviewed 53 plus builtin and v2 original startup profile
         shell: bash
         run: |
@@ -130,8 +136,7 @@ jobs:
             --eight-artifact "$tmp/retained-treedb-original-writer-source-stop.zip" \
             --preseed-artifact "$tmp/retained-treedb-page-native-input.zip" \
             --reader-artifact "$tmp/retained-treedb-bounded-reader.zip" \
-            --prior-attempt "$tmp/retained-actual-combined-source-ir.zip" \
-            --previous-v2-stop "$tmp/retained-v2-host-stop.zip"
+            --prior-attempt "$tmp/retained-actual-combined-source-ir.zip"
           test -f "$proof/RESULT.json"
           test ! -e "$proof/STOP.json"
           test ! -e "$proof/combined-output"
@@ -140,7 +145,7 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
-          name: original597-reviewed53-v2-runnable-startup-ownership-proof
+          name: original597-reviewed53-v2-registry-source-effect-proof
           path: ${{ runner.temp }}/original597-v11-owned-hybrid-attempt-proof/**
           if-no-files-found: warn
           retention-days: 14

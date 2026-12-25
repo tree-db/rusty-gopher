@@ -269,22 +269,15 @@ def selected_original_startup_disposition(nd,proof,prior_manifest_raw,prior_rout
     outer_raw=(json.dumps(outer,indent=2,ensure_ascii=False)+"\n").encode("utf-8")
     return raw,outer_raw,remaining
 
-def add_explicit_language_runtime_bootstrap_profile(nd,proof,a,old,provisional_raw,runnable_raw):
-    """Future v2 explicit profile input only. Read exact already-approved native metadata,
-    no native binary materialization or process execution. Existing v1 root/opaque rows unchanged.
-    """
+def rejoin_explicit_language_runtime_bootstrap_profile(nd,old,provisional_raw,runnable_raw,retained_raw,retained_outer_raw,retained_result,retained_process):
+    """Rejoin existing exact authored v2 metadata and prior explicitly reviewed root/opaque rows. Do not author or change bytes."""
     result=old["RESULT.json"]
     req((len(result),sha(result))==(3137,"ab82476918ceb697a789b0d9d21898e93b87a6427cfd6f8e97484b1f976948d1"),
         "different exact retained native reference RESULT")
-    with zipfile.ZipFile(io.BytesIO(nd.raw(a.native_artifact,*FULL_NATIVE_ZIP))) as z:
-        rows=z.infolist();lookup={x.filename:x for x in rows}
-        req(len(rows)==len(lookup)==4428,"different exact retained original native source/archive census")
-        row=lookup["reader-proof/process-receipt.json"]
-        req(not row.is_dir() and not row.flag_bits&1 and stat.S_IFMT(row.external_attr>>16) in (0,stat.S_IFREG)
-            and row.file_size==928886,"different exact retained native process receipt source")
-        process=z.read(row)
-        req((len(process),sha(process))==(928886,"51c4d2888558075c4556232e815e27397806551aa71bf3250869d80d1ebc94ac"),
-            "different exact retained native process receipt bytes")
+    req(retained_result==result,"different prior actually staged native RESULT")
+    process=retained_process
+    req((len(process),sha(process))==(928886,"51c4d2888558075c4556232e815e27397806551aa71bf3250869d80d1ebc94ac"),
+        "different exact prior actually staged native process receipt")
     parsed=nd.object_json(process)
     req(parsed["schema"]=="treedb-original597-full-local-native-process/v1" and parsed["exit"]==0
         and parsed["process_environment"]=={"PATH":"/usr/bin:/bin","HOME":"/home/runner/work/_temp/treedb-original597-full-readonly-native-proof-work/home",
@@ -304,10 +297,10 @@ def add_explicit_language_runtime_bootstrap_profile(nd,proof,a,old,provisional_r
         "native_reference_result_file":"native-reference-result.json","native_reference_result_sha256":sha(result),
         "native_reference_process_receipt_file":"native-reference-process-receipt.json","native_reference_process_receipt_sha256":sha(process),
         "rust_process_environment_policy":"closed-go-free-path-empty-isolated-home-tmp-c-utc/v1"}
-    raw=(json.dumps(spec,indent=2,ensure_ascii=False)+"\n").encode("utf-8")
-    outer["startup_disposition_sha256"]=sha(raw)
-    outer_raw=(json.dumps(outer,indent=2,ensure_ascii=False)+"\n").encode("utf-8")
-    return raw,outer_raw,result,process
+    req(nd.object_json(retained_raw)==spec,"different existing exact authored reviewed v2 startup disposition")
+    outer["startup_disposition_sha256"]=sha(retained_raw)
+    req(nd.object_json(retained_outer_raw)==outer,"different existing exact authored reviewed v2 runnable wrapper")
+    return retained_raw,retained_outer_raw,retained_result,retained_process
 
 def exact_candidate_list(raw):
     def unique(pairs):
@@ -325,42 +318,10 @@ def exact_candidate_list(raw):
         "different exact actual prior checked 53 candidate list")
     return rows
 
-def retain_exact_previous_v2_host_stop(nd,a,proof):
-    raw=nd.raw(a.previous_v2_stop,10882194,"ee40af9adc69065279cb79513d20f2c9b063968d92f2ef1213b8a98a411caf4a")
-    with zipfile.ZipFile(io.BytesIO(raw)) as z:
-        rows=z.infolist();lookup={x.filename:x for x in rows}
-        req(len(rows)==len(lookup)==175,"different exact measured v2 host STOP raw artifact")
-        roster={}
-        for name,zi in lookup.items():
-            req(name and not name.startswith("/") and ".." not in Path(name).parts and not zi.is_dir()
-                and not zi.flag_bits&1 and stat.S_IFMT(zi.external_attr>>16) in (0,stat.S_IFREG),
-                "different prior v2 host STOP physical regular member")
-            data=z.read(zi);req(len(data)==zi.file_size,"different preceding raw v2 STOP member size")
-            roster[name]={"bytes":len(data),"sha256":sha(data)}
-        req(sha("".join(f"{name} {row['bytes']} {row['sha256']}\n" for name,row in sorted(roster.items())).encode("utf-8"))
-            =="ad17571540d07b41d4678c5b96132f46b579189e81ec7ffa589b31fbec5b6978",
-            "different independently expected exact 175 v2 STOP raw member roster")
-        stop=z.read(lookup["STOP.json"])
-        req((len(stop),sha(stop))==(151,"8901c9f311351800cb2816ca72863e2ccd22e52c4f53f92340447c03c252985e")
-            and nd.object_json(stop)=={"phase":"reuse_exact_actual_checked_archived_owned_cut_manifest",
-                "reason":"different retained JSON object","translation_launched":False}
-            and not any(name in lookup for name in ("RESULT.json","compiler-build.request.json","compiler-build.status.json",
-                "translation.request.json","translation.status.json","EXACT-REVIEWED-V2-RUNNABLE-INPUT.json"))
-            and not any(name.startswith(("candidate-runnable-assets/","generated-runnable/")) for name in lookup),
-            "different measured prior v2 host STOP scope (no compiler, author, translator or output)")
-        candidate=z.read(lookup["retained-actual-provisional-ownership/ACTUAL-CHECKED-BOUNDED-OWNERSHIP-CANDIDATES.json"])
-        req((len(candidate),sha(candidate))==(1014589,"afa6429a6efa388a32bff34b2e9d32af4d7336a444a50164d979482b6b62d44c")
-            and len(exact_candidate_list(candidate))==53,"different actual prior measured candidate list retained before STOP")
-    nd.emit(proof/"retained-previous-v2-host-stop/STOP.json",stop)
-    nd.emit_json(proof/"retained-previous-v2-host-stop/RAW-MEMBER-PINS.json",roster)
-    nd.emit_json(proof/"retained-previous-v2-host-stop/CUSTODY.json",{"artifact":nd.record(a.previous_v2_stop),
-        "stop":nd.record(proof/"retained-previous-v2-host-stop/STOP.json"),"actual_compiler_or_translation_launched":False,
-        "actual_selected_v2_manifest_authored":False,"native_reexecution":False})
-
 def main():
     global PHASE,PROOF,LAUNCHED
     parser=argparse.ArgumentParser(description=__doc__)
-    for name in ("repository","native-artifact","latest-artifact","eight-artifact","preseed-artifact","reader-artifact","prior-attempt","previous-v2-stop","evidence"):
+    for name in ("repository","native-artifact","latest-artifact","eight-artifact","preseed-artifact","reader-artifact","prior-attempt","evidence"):
         parser.add_argument("--"+name,type=Path,required=True)
     a=parser.parse_args()
     req(sys.platform=="linux" and os.uname().machine=="x86_64","different pinned native reader host")
@@ -381,7 +342,6 @@ def main():
     eight=nd.module(tools/"prepare-treedb-writer-missing-module-cache.py",replay.EIGHT_SHA,"old_eight_cache_only")
     checker=load_exact(tools/"verify-treedb-original597-full-readonly-transcript.py",CHECKER_SHA,"independent_full_reader_checker")
 
-    retain_exact_previous_v2_host_stop(nd,a,proof)
     old=retained(nd,a,proof)
     reference=old["expected-reference.tsv"]
     req(len(checker.reference_rows(reference))==597,"different actual writer reference")
@@ -615,10 +575,10 @@ def main():
         "compiler-build.stderr":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
         "compiler-build.stdout":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
     }
-    prior_combined_zip=nd.raw(a.prior_attempt,99385005,"46c74720178c01c53f6c5f0a54790086e1c91f549952de2a87629b0584d6afb8")
+    prior_combined_zip=nd.raw(a.prior_attempt,102203503,"ee54071e6bf5793077cd4d053ddb6d889c742dc5731c88c8a2b723f88e8d9b07")
     with zipfile.ZipFile(io.BytesIO(prior_combined_zip)) as z:
         rows=z.infolist();all_members={x.filename:x for x in rows}
-        req(len(rows)==len(all_members)==355,"different exact previous actual combined source/IR archive")
+        req(len(rows)==len(all_members)==377,"different exact previous actual combined source/IR archive")
         roster={}
         for name,zi in all_members.items():
             req(name and not name.startswith("/") and ".." not in Path(name).parts and not zi.is_dir()
@@ -627,8 +587,8 @@ def main():
             data=z.read(zi);req(len(data)==zi.file_size,"different complete prior raw member size")
             roster[name]={"bytes":len(data),"sha256":sha(data)}
         roster_digest=sha("".join(f"{name} {row['bytes']} {row['sha256']}\n" for name,row in sorted(roster.items())).encode("utf-8"))
-        req(roster_digest=="12013230a575715c5b0e38e9f888365737fe31b370f665b8ee7a3085f298b5a4",
-            "different independent exact prior actual provisional 355-member raw roster")
+        req(roster_digest=="6fe0916d187e4745231962ee27bf6747effb07c6d792c38b35fb21bf74987d16",
+            "different independent exact prior actual reviewed V2 377-member raw roster")
         nd.emit_json(proof/"RETAINED-PREVIOUS-COMBINED-RAW-MEMBER-PINS.json",roster)
         lookup=all_members
         prefix="retained-actual-private-library/"
@@ -918,7 +878,7 @@ def main():
             ("candidate-runnable-assets/startup-disposition.json",(260234,"131a73d3addca4588d89da5d4714131119bd7608d5a654b561f18005418fd34f")),
             ("candidate-runnable-assets/runnable-adapters.json",(873,"e7baaab33d1206eb673ad5519d8f2431d595c5fdf4c88d9e4f431b256b20e90f")),
         ):
-            nd.emit(retained_actual_provisional/name,retained_member(lookup[name],pin))
+            nd.emit(retained_actual_provisional/name,retained_member(lookup["retained-actual-provisional-ownership/"+name],pin))
         actual_provisional_result=nd.object_json(nd.raw(retained_actual_provisional/"RESULT.json"))
         actual_provisional_status=nd.object_json(nd.raw(retained_actual_provisional/"translation.status.json"))
         actual_provisional_compiler_status=nd.object_json(nd.raw(retained_actual_provisional/"compiler-build.status.json"))
@@ -960,6 +920,86 @@ def main():
             and nd.raw(retained_actual_provisional/"candidate-runnable-assets/runnable-adapters.json")==retained_runnable_raw
             and nd.raw(retained_actual_provisional/"EXACT-PROVISIONAL-RUNNABLE-INPUT.json")==retained_input_receipt_raw,
             "different exact actual prior final-route 53 candidate ownership list/source and retained v1 provisional raw")
+        retained_v2_host_stop=proof/"retained-previous-v2-host-stop"
+        for name,pin in (
+            ("STOP.json",(151,"8901c9f311351800cb2816ca72863e2ccd22e52c4f53f92340447c03c252985e")),
+            ("RAW-MEMBER-PINS.json",(30822,"3920eefb6f7429c47e1b9255c15ec312e02340e796ba9a77d3a56c6bab972648")),
+            ("CUSTODY.json",(564,"0fd9c6705ab6429c2f158edab43e1bd53a112b0c61416831c69925411888814c")),
+        ):
+            nd.emit(retained_v2_host_stop/name,retained_member(lookup["retained-previous-v2-host-stop/"+name],pin))
+        host_stop=nd.object_json(nd.raw(retained_v2_host_stop/"STOP.json"))
+        host_stop_roster=nd.object_json(nd.raw(retained_v2_host_stop/"RAW-MEMBER-PINS.json"))
+        host_stop_custody=nd.object_json(nd.raw(retained_v2_host_stop/"CUSTODY.json"))
+        req(host_stop=={"phase":"reuse_exact_actual_checked_archived_owned_cut_manifest",
+            "reason":"different retained JSON object","translation_launched":False}
+            and len(host_stop_roster)==175
+            and sha("".join(f"{name} {row['bytes']} {row['sha256']}\n" for name,row in sorted(host_stop_roster.items())).encode("utf-8"))
+                =="ad17571540d07b41d4678c5b96132f46b579189e81ec7ffa589b31fbec5b6978"
+            and host_stop_custody["artifact"]["bytes"]==10882194
+            and host_stop_custody["artifact"]["sha256"]=="ee40af9adc69065279cb79513d20f2c9b063968d92f2ef1213b8a98a411caf4a"
+            and host_stop_custody["actual_compiler_or_translation_launched"] is False
+            and host_stop_custody["actual_selected_v2_manifest_authored"] is False,
+            "different exact retained prior V2 host STOP custody and no prior compiler/author/translation")
+        prior_actual_v2=proof/"retained-actual-reviewed-v2-registration-refusal"
+        for name,pin in (
+            ("ACTUAL-RUNNABLE-OWNERSHIP-DETAIL-RAW.json",(5430478,"8b1ee5dc46f1f7db34e387cd2b9b93610aac8d7b5f03cf08b3b80c522f15fe65")),
+            ("ACTUAL-RUNNABLE-OWNERSHIP-REFUSAL.json",(5819769,"37f7643af640855506b8e634d9978034c53b01fd073d5b11993d20fe689ffce8")),
+            ("ACTUAL-RUNNABLE-OWNERSHIP-SOURCE-OBSERVATION.json",(7822202,"99c650910a10f5e6aceeb72664f97763bcfb53c1c49fd25aec6b4c2fac163969")),
+            ("EXACT-REVIEWED-V2-RUNNABLE-INPUT.json",(2789,"7b574c032ae9b461076b9a0c7957a73a10388ef225141abcc03587fe48a0e459")),
+            ("RESULT.json",(4061,"7663bfe1f3b2d6ebbbbb1041627561e627fc92636ae5af9b4a0f455fef8b1c24")),
+            ("compiler-build.request.json",(1655,"aa252e3be24ecff45f2a2b5c3a7b696e510845392256c9cf09c857072391fec1")),
+            ("compiler-build.status.json",(190,"cb233e98d61327609367ce482aebd9efa1c657721f56d86f54038563404a6895")),
+            ("compiler-build.stderr",(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")),
+            ("compiler-build.stdout",(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")),
+            ("translation.request.json",(2034,"86d363928a557640131048bc08af79ee56e12c3e42954306a1c565b75483967e")),
+            ("translation.status.json",(220,"018376ea78f15f82aededb7d735bd219f9d372fdf529f83cf9323e445fb1f63d")),
+            ("translation.stderr",(5819748,"bbe12092efb00268ea3241bca929d11237df7597093b53ec3706def4771ee08c")),
+            ("translation.stdout",(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")),
+            ("RETAINED-PREVIOUS-COMBINED-RAW-MEMBER-PINS.json",(61150,"972eeaf66468e8021a172d20dc847593211b36ef92f7b6101631d91ef4a37f7d")),
+            ("candidate-runnable-assets/startup-disposition.json",(269254,"9941f8bdbb5476c95a34863fe61ae40f7060f1d667bb8f57790af0ed0ef1fd5a")),
+            ("candidate-runnable-assets/runnable-adapters.json",(873,"43a47812ec527dba76cf20c390036ebf20a0f2db67e920b459b67f9fe755b28f")),
+            ("candidate-runnable-assets/native-reference-result.json",(3137,"ab82476918ceb697a789b0d9d21898e93b87a6427cfd6f8e97484b1f976948d1")),
+            ("candidate-runnable-assets/native-reference-process-receipt.json",(928886,"51c4d2888558075c4556232e815e27397806551aa71bf3250869d80d1ebc94ac")),
+            ("candidate-runnable-assets/reviewed-startup-selection.json",(32282,"bcdb45e47783918cf9f7c10d6feb0e1ecbb7d3524ee0969d7016c6b2fa32db36")),
+        ):
+            nd.emit(prior_actual_v2/name,retained_member(lookup[name],pin))
+        prior_v2_result=nd.object_json(nd.raw(prior_actual_v2/"RESULT.json"))
+        prior_v2_status=nd.object_json(nd.raw(prior_actual_v2/"translation.status.json"))
+        prior_v2_compiler_status=nd.object_json(nd.raw(prior_actual_v2/"compiler-build.status.json"))
+        prior_v2_out=nd.raw(prior_actual_v2/"translation.stdout")
+        prior_v2_err=nd.raw(prior_actual_v2/"translation.stderr")
+        prior_v2_outer=nd.object_json(prior_v2_err)
+        prior_v2_detail_raw=nd.raw(prior_actual_v2/"ACTUAL-RUNNABLE-OWNERSHIP-DETAIL-RAW.json")
+        prior_v2_detail=nd.object_json(prior_v2_detail_raw)
+        prior_v2_source=prior_v2_detail["source_observation"]["combined_candidate"]
+        prior_v2_manifest_raw=nd.raw(prior_actual_v2/"candidate-runnable-assets/startup-disposition.json")
+        prior_v2_wrapper_raw=nd.raw(prior_actual_v2/"candidate-runnable-assets/runnable-adapters.json")
+        prior_v2_native_result=nd.raw(prior_actual_v2/"candidate-runnable-assets/native-reference-result.json")
+        prior_v2_native_process=nd.raw(prior_actual_v2/"candidate-runnable-assets/native-reference-process-receipt.json")
+        prior_v2_selection=nd.raw(prior_actual_v2/"candidate-runnable-assets/reviewed-startup-selection.json")
+        prior_v2_input_raw=nd.raw(prior_actual_v2/"EXACT-REVIEWED-V2-RUNNABLE-INPUT.json")
+        prior_v2_input=nd.object_json(prior_v2_input_raw)
+        req(prior_v2_result["status"]=="ACTUAL_REVIEWED_V2_FINAL_ROUTE_REFUSED_NO_EMISSION"
+            and prior_v2_result["actual_refusal_stage"]=="checked_bounded_ownership_candidates"
+            and prior_v2_result["actual_bounded_ownership_candidate_count"] is None
+            and prior_v2_result["actual_startup_disposition_present"] is False
+            and prior_v2_result["new_explicit_v2_profile_authored"] is True
+            and prior_v2_result["explicit_reviewed_candidate_ids"]==53 and prior_v2_result["explicit_unresolved_remaining"]==164
+            and prior_v2_result["native_reexecution"] is False and prior_v2_result["manifest_author_reexecution"] is False
+            and prior_v2_result["prior_graph_reexecution"] is False and prior_v2_result["prior_library_reemission"] is False
+            and prior_v2_result["prior_library_rust_reexecution"] is False and prior_v2_result["rust_emitted"] is False
+            and prior_v2_compiler_status["exit"]==0 and prior_v2_status["exit"]==2
+            and prior_v2_status["stderr_sha256"]==sha(prior_v2_err) and prior_v2_status["stdout_sha256"]==sha(prior_v2_out) and not prior_v2_out
+            and prior_v2_outer==nd.object_json(nd.raw(prior_actual_v2/"ACTUAL-RUNNABLE-OWNERSHIP-REFUSAL.json"))
+            and prior_v2_outer["code"]=="typed-ir-owned-runnable" and prior_v2_outer["detail"].encode("utf-8")==prior_v2_detail_raw
+            and prior_v2_detail["schema"]=="go2rust-archived-owned-readonly-observer-refusal/v1"
+            and prior_v2_detail["stage"]=="checked_bounded_ownership_candidates" and prior_v2_detail["emission"]=="refused_no_runnable_output"
+            and prior_v2_detail["failure"]=="unproved exact bounded private startup callable registration: actual exact combined generated/retained source registry and V13 plan"
+            and "checked_bounded_ownership_candidates" not in prior_v2_detail and "startup_disposition" not in prior_v2_detail
+            and prior_v2_detail["source_observation"]==nd.object_json(nd.raw(prior_actual_v2/"ACTUAL-RUNNABLE-OWNERSHIP-SOURCE-OBSERVATION.json"))
+            and prior_v2_source["status"]=="checked_actual_material_combined_source_ir_candidate_no_execution_or_omission_authority"
+            and prior_v2_source["refusals"]==[],
+            "different exact previously authored actual v2 input and measured next registry refusal")
         for name,pin in emission_refusal_pins.items():
             item=lookup["retained-library-emission-refusal/"+name]
             req(not item.is_dir() and not item.flag_bits&1 and stat.S_IFMT(item.external_attr>>16) in (0,stat.S_IFREG) and item.file_size==pin[0],
@@ -1473,13 +1513,15 @@ def main():
         "retained_actual_previous_material":nd.record(previous_actual_material/"ACTUAL-COMBINED-CANDIDATE-DETAIL-RAW.json"),
         "original_source_rejoined":True,"native_reexecution":False,"manifest_author_reexecution":False,
         "prior_library_reexecution":False,"prior_graph_reexecution":False})
-    PHASE="author_explicit_reviewed_actual53_and_native_language_bootstrap_profile"
+    PHASE="restore_exact_previously_authored_reviewed_v2_ownership_profile_no_reauthor"
     prior_raw,prior_outer=rejoin_provisional_original_startup_disposition(nd,actual_latest_material,material_raw,snapshot,retained_provisional_raw,retained_runnable_raw)
     selection_raw=nd.raw(repo/"testdata/typed_ir/treedb_readonly_original_owned_hybrid/reviewed-startup-selection.json",
         digest="bcdb45e47783918cf9f7c10d6feb0e1ecbb7d3524ee0969d7016c6b2fa32db36")
     selected_raw,selected_outer,remaining=selected_original_startup_disposition(nd,proof,prior_raw,actual_provisional_detail_raw,selection_raw,material_raw,snapshot)
     req(remaining==164,"different exact explicit reviewed 53 candidates plus one checked builtin pseudo owner and remaining unresolved count")
-    provisional_raw,runnable_raw,native_result_raw,native_process_raw=add_explicit_language_runtime_bootstrap_profile(nd,proof,a,old,selected_raw,selected_outer)
+    req(selection_raw==prior_v2_selection,"different existing exact prior reviewed 53/builtin selection bytes")
+    provisional_raw,runnable_raw,native_result_raw,native_process_raw=rejoin_explicit_language_runtime_bootstrap_profile(nd,old,selected_raw,selected_outer,
+        prior_v2_manifest_raw,prior_v2_wrapper_raw,prior_v2_native_result,prior_v2_native_process)
     nd.emit(proof/"candidate-runnable-assets/reviewed-startup-selection.json",selection_raw)
     old_stage_mode=stat.S_IMODE(stage.lstat().st_mode);stage.chmod(old_stage_mode|stat.S_IWUSR)
     try:
@@ -1492,7 +1534,7 @@ def main():
             nd.emit(proof/"candidate-runnable-assets"/name,data)
     finally:stage.chmod(old_stage_mode)
     runnable_manifest=stage/"runnable-adapters.json";check_source()
-    nd.emit_json(proof/"EXACT-REVIEWED-V2-RUNNABLE-INPUT.json",{"input":nd.record(runnable_manifest),
+    req(prior_v2_input=={"input":nd.record(runnable_manifest),
         "disposition":nd.record(stage/"startup-disposition.json"),"opaque_stock_source_snapshot":nd.record(stage/"opaque-stock-source-snapshot.json"),
         "native_reference_result":nd.record(stage/"native-reference-result.json"),
         "native_reference_process_receipt":nd.record(stage/"native-reference-process-receipt.json"),
@@ -1501,7 +1543,9 @@ def main():
         "exact_reviewed_selection":nd.record(proof/"candidate-runnable-assets/reviewed-startup-selection.json"),
         "explicit_reviewed_candidate_ids":53,"explicit_checked_builtin_pseudo_owners":1,"explicit_unresolved_remaining":remaining,
         "original_source_rejoined":True,"native_reexecution":False,"manifest_author_reexecution":False,
-        "prior_graph_reexecution":False,"prior_library_reexecution":False,"provisional_ownership_only":True})
+        "prior_graph_reexecution":False,"prior_library_reexecution":False,"provisional_ownership_only":True},
+        "different exact previously authored v2 startup profile physical input receipt")
+    nd.emit(proof/"EXACT-REVIEWED-V2-RUNNABLE-INPUT.json",prior_v2_input_raw)
     PHASE="build_current_explicit_archive_owned_runnable_compiler"
     for name in ("compiler-cache","compiler-gopath","compiler-modcache"):(work/name).mkdir()
     build_env=dict(env,GOCACHE=str(work/"compiler-cache"),GOPATH=str(work/"compiler-gopath"),GOMODCACHE=str(work/"compiler-modcache"))
@@ -1563,7 +1607,8 @@ def main():
         "retained_prior_provisional_compiler_stop":nd.record(previous_provisional_stop/"STOP.json"),"provisional_ownership_manifest_reauthored":False,
         "actual_prior_provisional_detail":nd.record(retained_actual_provisional/"ACTUAL-RUNNABLE-OWNERSHIP-DETAIL-RAW.json"),
         "explicit_reviewed_candidate_ids":53,"explicit_unresolved_remaining":remaining,
-        "new_explicit_v2_profile_authored":True,
+        "new_explicit_v2_profile_authored":False,
+        "actual_exact_previous_v2_registry_refusal":nd.record(prior_actual_v2/"ACTUAL-RUNNABLE-OWNERSHIP-DETAIL-RAW.json"),
         "retained_previous_v2_host_stop":nd.record(proof/"retained-previous-v2-host-stop/STOP.json"),
         "actual_author_report":nd.record(report),"actual_requested_operations":len(specs),"compiler":compiler_pin,
         "actual_current_refusal":nd.record(proof/"ACTUAL-RUNNABLE-OWNERSHIP-REFUSAL.json"),
