@@ -1,0 +1,75 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 946,
+    "run": 51781189163,
+    "artifact": 17845994453,
+    "artifact_sha256": "c1bb1919c14e0ccb80edc3210e1c936393da1b870b9e09add9f164bf5e70404f",
+    "receipt_path": "testdata/typed_ir/channel-core/retained-946.json",
+    "receipt_sha256": "0ab861ff0f4946cbb27368bbb57dbb9ba2ea9c673426bb7997c036847c08e8be"
+  },
+  "cases": [
+    {
+      "id": "channel-header-identity",
+      "neutral_source": "package main\ntype Q chan int\ntype Pair struct { c chan int; z chan [0]byte }\nvar global = make(chan int,1)\nfunc main() {\n    var nilc chan int\n    var nil2 chan int\n    println(len(nilc),cap(nilc),nilc==nil,nilc==nil2)\n    z:=make(chan [0]byte)\n    z2:=make(chan [0]byte)\n    z3:=make(chan [0]byte,2)\n    zs:=make(chan struct{},3)\n    println(len(z),cap(z),z==z2,z==nil,len(z3),cap(z3),len(zs),cap(zs))\n    c:=make(chan int,3)\n    other:=make(chan int,3)\n    alias:=c\n    var recv <-chan int=c\n    var send chan<- int=c\n    var named Q=Q(c)\n    println(alias==c,recv==c,send==c,named==c,alias==other,cap(recv),cap(send))\n    close(send)\n    close(zs)\n    println(len(c),cap(c),c==alias,len(zs),cap(zs),len(global),cap(global))\n    keys:=map[chan int]int{c:7,other:8}\n    println(keys[alias],keys[other],len(keys))\n    first:=Pair{c:c,z:z}\n    copy:=first\n    changed:=Pair{c:other,z:z}\n    println(first==copy,first==changed)\n    close(global)\n}\n",
+      "required_markers": [
+        "crate::go_channel::Chan::make",
+        ".is_nil()",
+        ".same(",
+        ".cap()",
+        ".len()",
+        ".close()"
+      ]
+    },
+    {
+      "id": "send-scope",
+      "neutral_source": "package main\nfunc main(){ c:=make(chan int,1); c<-7 }\n",
+      "required_markers": [],
+      "expected_refusal_detail": "channel send needs the IR channel runtime"
+    },
+    {
+      "id": "receive-scope",
+      "neutral_source": "package main\nfunc main(){ c:=make(chan int,1); close(c); println(<-c) }\n",
+      "required_markers": [],
+      "expected_refusal_detail": "channel receive needs the common channel runtime"
+    },
+    {
+      "id": "select-scope",
+      "neutral_source": "package main\nfunc main(){ select { default: println(1) } }\n",
+      "required_markers": [],
+      "expected_refusal_detail": "select needs the IR channel selection runtime"
+    },
+    {
+      "id": "go-invocation-scope",
+      "neutral_source": "package main\nfunc worker(){}\nfunc main(){ go worker() }\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go call needs the IR concurrent invocation runtime"
+    },
+    {
+      "id": "chan-zerosize",
+      "source": {
+        "path": "test/chan/zerosize.go",
+        "bytes": 349,
+        "git": "50aca857cbed5f049c6ea6176d691da8caaae7ce",
+        "sha256": "690f0d35dac9b6643165724c29f0b2176a4dae8977f30ce73c2457588d265a51"
+      },
+      "output": null
+    }
+  ],
+  "prior_candidate": {
+    "path": "testdata/typed_ir/channel-core/retained-946.json",
+    "sha256": "0ab861ff0f4946cbb27368bbb57dbb9ba2ea9c673426bb7997c036847c08e8be",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 6,
+      "detail": "typed-ir type not yet lowered: chan [0]byte",
+      "line": 12,
+      "path": "zerosize.go"
+    }
+  }
+}

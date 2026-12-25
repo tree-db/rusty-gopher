@@ -8,12 +8,12 @@ import (
 func TestTypedIRDiagnosticObservedConcreteMethodAndGenericInstances(t *testing.T) {
 	const source=`package main
 type Gauge[T any] struct { Value T }
-func (g Gauge[T]) Broken() T { select { default: return g.Value } }
+func (g Gauge[T]) Broken() T { go println(); return g.Value }
 func (g *Gauge[T]) Fine() T { return g.Value }
-func Generic[T any](v T) T { select { default: return v } }
+func Generic[T any](v T) T { go println(); return v }
 func Pass[T any](v T) T { return v }
 type Plain struct { Value int }
-func (p Plain) Broken() int { select { default: return p.Value } }
+func (p Plain) Broken() int { go println(); return p.Value }
 func (p *Plain) Fine() int { return p.Value }
 func local() { type Local int; println(Generic(Local(1))) }
 func main() {
@@ -58,10 +58,10 @@ func main() {
 			switch row.Status{
 			case "direct_failure":
 				f:=row.Failure
-				if f==nil||f.Stage!="lower"||f.Reject.Detail!="select needs the IR channel selection runtime"||
+				if f==nil||f.Stage!="lower"||f.Reject.Detail!="go invocation requires a direct checked generated function"||
 					f.Span.File==0||int(f.Span.File)>=len(p.Files)||f.Span.Start<0||
 					f.Span.End>len(p.Files[f.Span.File].Source)||f.Span.End<=f.Span.Start||
-					!strings.HasPrefix(string(p.Files[f.Span.File].Source[f.Span.Start:f.Span.End]),"select {"){
+					!strings.HasPrefix(string(p.Files[f.Span.File].Source[f.Span.Start:f.Span.End]),"go println("){
 					t.Fatalf("different actual independent concrete source refusal: %+v",row)
 				}
 			case "local_ir_checked":

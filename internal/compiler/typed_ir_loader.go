@@ -282,7 +282,7 @@ func loadTypedIRWithOrdinaryResourceIntent(src,selector,tests,externalManifest,c
 }
 func loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool,maintenanceModules *typedIRMaintenanceModuleSnapshot,sourceManifest,ordinaryManifest string,allowArchives bool,archiveDiagnostics ...*typedIRDiagnosticTxn)(*IRProgram,error){
 	if len(archiveDiagnostics)>1{return nil,fmt.Errorf("different archive diagnostic transaction")}
-	if allowArchives&&(tests!="omit"||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||localV3Pending||maintenanceModules!=nil||sourceManifest!=""||ordinaryManifest!=""){
+	if allowArchives&&(tests!="omit"||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||localV3Pending||sourceManifest!=""||ordinaryManifest!=""){
 		return nil,fmt.Errorf("archived ordinary source requires a distinct ordinary checked command")
 	}
 
@@ -394,6 +394,13 @@ func loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,ca
 	if tests=="unit"{listArgs=append(listArgs,"-test")}
 	listArgs=append(listArgs,selector)
 	controlledArchiveDiscovery:=allowArchives&&typedIROrdinaryArchiveEligible(root,probe,environment)
+	if controlledArchiveDiscovery&&maintenanceProfile{
+		// The archive's repeated source selections use exactly the
+		// already verified frozen maintenance environment (GOENV=off),
+		// not the unfrozen original launcher or a released config file.
+		probe=typedIRFrozenGoCommand(probe,frozenExternalEnv,envArgs...)
+		if !typedIROrdinaryArchiveEligible(root,probe,environment){return nil,fmt.Errorf("different controlled archived maintenance launch profile")}
+	}
 	if controlledArchiveDiscovery&&len(archiveDiagnostics)==1&&archiveDiagnostics[0]!=nil{
 		if err=archiveDiagnostics[0].bindArchiveCache(environment.GOMODCACHE);err!=nil{return nil,err}
 	}
@@ -407,6 +414,9 @@ func loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,ca
 	if err!=nil{return nil,err}
 	if maintenanceProfile{
 		if err=typedIRRecheckMaintenanceModules(root,maintenanceModules);err!=nil{return nil,err}
+		if allowArchives&&!controlledArchiveDiscovery&&typedIRArchivedRowsContainDependency(raw){
+			return nil,fmt.Errorf("archived maintenance requires the actual controlled cache-only GOENV=off source profile")
+		}
 	}
 	if selectedSourceModules!=nil{if err=typedIRRecheckMaintenanceModules(root,selectedSourceModules);err!=nil{return nil,err}}
 	if releaseExternalEnv!=nil{
@@ -779,13 +789,13 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 	var maintenanceModules *typedIRMaintenanceModuleSnapshot
 	if maintenance.Enabled{maintenanceModules=&typedIRMaintenanceModuleSnapshot{}}
 	allowArchives:=mode=="none"&&tests=="omit"&&appendProfile==""&&sourceManifest==""&&ordinaryManifest==""&&
-		externalManifest==""&&capsuleManifest==""&&nativeManifest==""&&!maintenance.Enabled&&len(manualOptions)<=1
+		externalManifest==""&&capsuleManifest==""&&nativeManifest==""&&len(manualOptions)<=1
 	program,err:=loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives,diagnosticTxn)
 	if err!=nil{fail("typed-ir-source",err.Error())}
 	if program.archiveSource!=nil{
 		out,err=program.archiveSource.output(out);if err!=nil{fail("typed-ir-source",err.Error())}
-		if rustSourceMap&&len(manualOptions)==1&&manualOptions[0]!=""{
-			fail("typed-ir-rust-source-map","archive body adapters and emitted source maps require a separately qualified combined contract")
+		if maintenance.Enabled&&(rustSourceMap||diagnostics.Path!=""){
+			fail("typed-ir-manual-maintenance","archived v1 maintenance does not yet combine with emitted maps or pre-emit diagnostics")
 		}
 	}
 	program.capsuleProgress=progress
@@ -890,7 +900,7 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 		}
 		if diagnosticTxn!=nil{diagnosticTxn.graphReady(bindings);diagnosticTxn.stage="interface"}
 		progress.phase("graph.interface_finish")
-		interfaces,err=inventory.finish()
+		interfaces,err=inventory.finishWithDiagnostics(diagnosticTxn)
 		if err!=nil{typedIRReport(program,err)}
 		if diagnosticTxn!=nil{diagnosticTxn.stage="stock"}
 		progress.phase("graph.stock_providers")
@@ -1037,6 +1047,15 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 		checkedOut,err:=typedIRSelectedSourceOutput(program.Compiler.root,out)
 		if err!=nil||checkedOut!=out{fail("typed-ir-manual-local-resources","ordinary resource output changed before publication")}
 	}
+	// A maintained archive generation owns its actual archive receipt
+	// along with every emitted/copied file. Append it before the
+	// independent maintenance ledger seals the physical inventory.
+	if archive:=program.archiveSource;archive!=nil&&maintenanceTxn!=nil{
+		if deferredSourceMap!=nil||deferredArchiveMap!=nil{fail("typed-ir-rust-source-map","different archived maintenance map ownership")}
+		checkedOut,err:=archive.output(out)
+		if err!=nil||checkedOut!=out{fail("typed-ir-source","archived maintenance output changed before publication")}
+		if err=archive.appendReceipt(program);err!=nil{fail("typed-ir-source",err.Error())}
+	}
 	progress.phase("output.maintenance")
 	maintenanceReport,changes,err:=maintenanceTxn.finish(bindings,deferredSourceMap)
 	if err!=nil{fail("typed-ir-manual-maintenance",err.Error())}
@@ -1044,7 +1063,7 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 		diagnosticTxn.stage="publication"
 		if err=diagnosticTxn.ensureOutput();err!=nil{fail("typed-ir-publication",err.Error())}
 	}
-	if archive:=program.archiveSource;archive!=nil{
+	if archive:=program.archiveSource;archive!=nil&&maintenanceTxn==nil{
 		checkedOut,err:=archive.output(out)
 		if err!=nil||checkedOut!=out{fail("typed-ir-source","archived ordinary output changed before publication")}
 		if err=archive.appendReceipt(program);err!=nil{fail("typed-ir-source",err.Error())}

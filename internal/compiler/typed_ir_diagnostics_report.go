@@ -57,6 +57,7 @@ type typedIRDiagnosticReport struct {
     SelectedSourceDispositionInput any `json:"selected_source_disposition_input,omitempty"` // actual checked source custody only, not a completed no-entry proof
     ArchivedSourceInput *typedIRArchivedGraphPin `json:"archived_source_input,omitempty"` // checked source only, not an executable or provider grant
     Emission *typedIRDiagnosticEmissionReport `json:"emission,omitempty"` // actual body-local Rust render results, not Cargo results
+    InterfaceFmt *typedIRDiagnosticInterfaceFmtReport `json:"interface_fmt,omitempty"` // actual independent checked formatter domain sites, not provider or emission
 }
 type typedIRDiagnosticTxn struct {
     opts typedIRDiagnosticOptions
@@ -74,6 +75,7 @@ type typedIRDiagnosticTxn struct {
     graphBound, graphCurrent, inventoryComplete bool
     bindings *typedIRInstanceBindings
     emission *typedIRDiagnosticEmissionReport
+    interfaceFmt *typedIRDiagnosticInterfaceFmtReport
     instances map[string][]typedIRDiagnosticInstance
     directManualCandidates map[*types.Func]bool
     manualReferenceOwners map[string][]string
@@ -328,6 +330,12 @@ func(t *typedIRDiagnosticTxn) report(normal Reject)typedIRDiagnosticReport{
             r.GlobalFailure=nil // first normal refusal has an exact actual emitter body and source owner
         }
     }
+    if t.interfaceFmt!=nil&&t.stage=="interface"{
+        r.InterfaceFmt=t.interfaceFmt
+        if first:=t.interfaceFmt.Original;first!=nil&&first.Failure!=nil&&first.Failure.Reject==normal{
+            r.GlobalFailure=nil // exact original formatter-domain source owner and failure
+        }
+    }
     if p:=t.program;p.selectedSourceDispositions!=nil{
         actual,err:=p.selectedSourceDispositions.receipt()
         if err!=nil{r.Limits=append(r.Limits,"no verified selected source disposition input: "+err.Error());return r}
@@ -444,7 +452,7 @@ func(t *typedIRDiagnosticTxn) report(normal Reject)typedIRDiagnosticReport{
     }
     // A source/module edit invalidates all point-in-time body claims.
     if err:=t.snapshot();err!=nil{
-        r.Functions=[]typedIRDiagnosticFunctionRow{};r.OverrideCandidates=[]typedIRDiagnosticOverrideCandidate{};r.ArchivedSourceInput=nil;r.Emission=nil
+        r.Functions=[]typedIRDiagnosticFunctionRow{};r.OverrideCandidates=[]typedIRDiagnosticOverrideCandidate{};r.ArchivedSourceInput=nil;r.Emission=nil;r.InterfaceFmt=nil
         r.GlobalFailure=&normal;r.Limits=append(r.Limits,"diagnostic source changed: "+err.Error())
         return r
     }
@@ -496,6 +504,20 @@ func(t *typedIRDiagnosticTxn) write(r typedIRDiagnosticReport)error{
                 fmt.Printf(" (%s:%d:%d)",body.Failure.Path,body.Failure.Line,body.Failure.Column)
             }
             fmt.Printf(": %s\n",body.Detail)
+        }
+    }
+    if r.InterfaceFmt!=nil{
+        sites:=r.InterfaceFmt.Sites
+        if len(sites)==0&&r.InterfaceFmt.Original!=nil{sites=[]typedIRDiagnosticInterfaceFmtSite{*r.InterfaceFmt.Original}}
+        failed:=0
+        for _,site:=range sites{if site.Status=="direct_fmt_domain_failure"{failed++}}
+        fmt.Printf("  Native formatter domains (%s): %d refusals, %d attempted, %d unmapped\n",
+            r.InterfaceFmt.Status,failed,r.InterfaceFmt.Attempted,r.InterfaceFmt.Unmapped)
+        for _,site:=range sites{
+            if site.Status!="direct_fmt_domain_failure"{continue}
+            fmt.Printf("    interface_fmt_failure %s instance %d block %d instruction %d",site.Instance.DeclarationID,site.Instance.Instance,site.Block,site.Instruction)
+            if site.Failure!=nil{fmt.Printf(" (%s:%d:%d)",site.Failure.Path,site.Failure.Line,site.Failure.Column)}
+            fmt.Printf(": %s\n",site.Detail)
         }
     }
     for _,status:=range []string{"direct_failure","dependency_blocked","unprobed","manual_selected","local_ir_checked","not_selected"}{

@@ -6,7 +6,7 @@ import (
 
 func TestTypedIRDiagnosticStaticDeferredDependency(t *testing.T) {
 	const source = `package main
-func broken(v int) int { select { default: return v } }
+func broken(v int) int { go println(); return v }
 func plain(v int) int { return v+2 }
 func direct(v int) { defer broken(plain(v)) }
 func indirect(f func(int)int,v int) { defer f(v) }

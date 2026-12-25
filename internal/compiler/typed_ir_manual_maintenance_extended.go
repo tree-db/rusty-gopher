@@ -54,7 +54,7 @@ func typedIRMaintenanceOmissionID(pkg,receiver,name string)string{
 func typedIRMaintenanceValidateExtendedReport(r *typedIRManualMaintenanceReport)error{
 	extended:=r.ManualInitializers!=0||r.MixedInitializerOwners!=0||len(r.Initializers)!=0||
 		len(r.Omissions)!=0||r.OmissionReceiptSHA256!=""||r.DependencyCapsule!=nil
-	if r.Schema=="go2rust-manual-maintenance/v1"{
+	if r.Schema=="go2rust-manual-maintenance/v1"||r.Schema==typedIRArchivedMaintenanceSchema{
 		if extended{return fmt.Errorf("v1 report claims extended maintenance ownership")}
 		return nil
 	}

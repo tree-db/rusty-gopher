@@ -12,11 +12,12 @@ import (
 
 const archiveTestManualGoFile = "@modules/example.test/base@v1.0.0/same.go"
 const archiveTestManualHand = "use super::{Arg0, Result0};\npub(super) fn invoke(v: Arg0) -> Result0 { v.wrapping_mul(2) }\n"
+const archiveTestManualUnsupportedScale = "func Scale(v int) int { go func(){}(); return v*2 }"
 
 func archiveTestManualVariation()archiveTestVariation{
-    // Valid original Go; the checked select body is deliberately outside
+    // Valid original Go; the checked anonymous goroutine body is deliberately outside
     // current generic lowering. The explicit hand body is the sole gap.
-    base:=archiveTestBase+"\nfunc Scale(v int) int { select { default: return v*2 } }\nfunc Unused(v int) int { return v }\n"
+    base:=archiveTestBase+"\n"+archiveTestManualUnsupportedScale+"\nfunc Unused(v int) int { return v }\n"
     middle:=archiveTestMiddle+"\nfunc Scale(v int) int { return base.Scale(v) }\n"
     main:=strings.Replace(archiveTestMain,"middle.Run(n)","middle.Run(middle.Scale(n))",1)
     return archiveTestVariation{base:base,middle:middle,main:main,output:strings.Replace(archiveTestOutput,"entry 238","entry 476",1),
@@ -97,7 +98,9 @@ func TestTypedIRArchivedSourceManualV1(t *testing.T){
     if err=json.Unmarshal(raw,&original);err!=nil||original.ArchivedSourceInput==nil{t.Fatalf("different original archive failure receipt: %v",err)}
     found:=false
     for _,row:=range original.Functions{
-        if row.ID=="go.func/v1:example.test/base#Scale"&&row.Status=="direct_failure"&&row.Failure!=nil&&row.GoFile==archiveTestManualGoFile{
+        if row.ID=="go.func/v1:example.test/base#Scale"&&row.Status=="direct_failure"&&row.Failure!=nil&&row.GoFile==archiveTestManualGoFile&&
+            row.Failure.Reject.Detail=="go invocation requires a direct checked generated function"&&row.Failure.Span.Start>=0&&
+            row.Failure.Span.End>row.Failure.Span.Start&&row.Failure.Span.End<=len(v.base)&&v.base[row.Failure.Span.Start:row.Failure.Span.End]=="go func(){}()"{
             found=true
         }
     }
@@ -124,9 +127,12 @@ func TestTypedIRArchivedSourceManualV1(t *testing.T){
     if got:=run("cache-alias",path);got!=2{t.Fatalf("archive-owned Rust asset admitted as local hand: %d",got)}
     if err=os.Remove(hand);err!=nil{t.Fatal(err)}
     path=archiveTestManualWrite(t,app,archiveTestManualSpec(v))
-    if got:=run("unqualified-map",path,"--rust-source-map");got!=2{t.Fatalf("unqualified archive+manual source map admitted: %d",got)}
     if got:=run("manual",path);got!=0{t.Fatalf("actual explicit archive body replacement refused: %d",got)}
-    archiveTestManualReceipt(t,app,filepath.Join(outputs,"manual"),v)
+    plain:=filepath.Join(outputs,"manual")
+    archiveTestManualReceipt(t,app,plain,v)
+    if got:=run("mapped",path,"--rust-source-map");got!=0{t.Fatalf("actual explicit archive body source mapping refused: %d",got)}
+    mapped:=filepath.Join(outputs,"mapped")
+    archiveTestManualSourceMap(t,app,plain,mapped,v)
     if data,err:=os.ReadFile(filepath.Join(cache,"example.test/base@v1.0.0","same.go"));err!=nil||!bytes.Equal(data,[]byte(v.base)){
         t.Fatalf("original archived Go source was edited: %v",err)
     }
@@ -134,7 +140,7 @@ func TestTypedIRArchivedSourceManualV1(t *testing.T){
     // The same actual adapter can coexist with ordinary archive diagnostics
     // of another body, without advertising automatic ABI/replacement authority.
     failedMain:=strings.Replace(v.main,"middle.Run(middle.Scale(n))","middle.Run(middle.Scale(n)); localBad(1)",1)+
-        "\nfunc localBad(v int) int { select { default: return v+1 } }\n"
+        "\nfunc localBad(v int) int { go println(); return v+1 }\n"
     if err=os.WriteFile(filepath.Join(app,v.mainName()),[]byte(failedMain),0600);err!=nil{t.Fatal(err)}
     mixedReport:=filepath.Join(outputs,"mixed.json")
     if got:=run("mixed",path,"--diagnostics",mixedReport,"--diagnostic-scope","selected");got!=2{t.Fatalf("different actual remaining archive failure %d",got)}
@@ -143,7 +149,14 @@ func TestTypedIRArchivedSourceManualV1(t *testing.T){
     if err=json.Unmarshal(raw,&mixed);err!=nil||mixed.ArchivedSourceInput==nil||mixed.Summary["direct_failure"]!=1||
         mixed.Summary["manual_selected"]!=1||len(mixed.OverrideCandidates)!=0{t.Fatalf("different mixed archive batch evidence: %v %+v",err,mixed.Summary)}
     seen:=map[string]string{}
-    for _,row:=range mixed.Functions{seen[row.ID]=row.Status;if row.ManualContract!=nil{t.Fatal("unqualified automatic archive manual contract")}}
+    for _,row:=range mixed.Functions{
+        seen[row.ID]=row.Status
+        if row.ManualContract!=nil{t.Fatal("unqualified automatic archive manual contract")}
+        if row.ID=="go.func/v1:example.test/command#localBad"&&(row.Failure==nil||row.Failure.Reject.Detail!="go invocation requires a direct checked generated function"||
+            row.Failure.Span.Start<0||row.Failure.Span.End<=row.Failure.Span.Start||row.Failure.Span.End>len(failedMain)||failedMain[row.Failure.Span.Start:row.Failure.Span.End]!="go println()"){
+            t.Fatal("local failure lost exact current unsupported Go invocation")
+        }
+    }
     if seen["go.func/v1:example.test/base#Scale"]!="manual_selected"||seen["go.func/v1:example.test/command#localBad"]!="direct_failure"{
         t.Fatalf("different actual mixed archive declaration projection: %+v",seen)
     }
