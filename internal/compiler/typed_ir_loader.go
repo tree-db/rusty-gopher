@@ -743,10 +743,13 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 	}
 	if sourceManifest!=""&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenance.Enabled||rustSourceMap){fail("typed-ir-source-dispositions","selected source dispositions require an ordinary fresh typed-ir command, --tests omit --postprocess none, no maintenance/external/capsule/append/source-map profile")}
 	if rustSourceMap&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""){fail("typed-ir-rust-source-map","unsupported source map command profile")}
-	if diagnostics.Path!=""&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenance.Enabled){fail("typed-ir-diagnostics","unsupported diagnostic command profile")}
+	if diagnostics.Path!=""&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenance.Candidate!=""){fail("typed-ir-diagnostics","unsupported diagnostic command profile")}
 	diagnosticTxn,diagnosticErr:=prepareTypedIRDiagnostics(src,out,diagnostics)
 	if diagnosticErr!=nil{fail("typed-ir-diagnostics",diagnosticErr.Error())}
-	if diagnosticTxn!=nil{out=diagnosticTxn.out;defer diagnosticTxn.finishFailure()}
+	if diagnosticTxn!=nil{
+		if err:=diagnosticTxn.prepareMaintenance(maintenance,out);err!=nil{fail("typed-ir-diagnostics",err.Error())}
+		out=diagnosticTxn.out;defer diagnosticTxn.finishFailure()
+	}
 	switch mode{case "none","fmt","check","fix":default:fail("typed-ir","expected postprocess none, fmt, check, or fix")}
 	if maintenance.Enabled&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""){
 		fail("typed-ir-manual-maintenance","maintenance requires an ordinary typed-ir command, --tests omit, --postprocess none, no external manual or append profile")
@@ -822,6 +825,7 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 			m,err:=typedIRManualDecode(program.manualPlan.manifest)
 			if err!=nil||m.Schema!="go2rust-manual-adapters/v1"||len(m.Initializers)!=0||len(m.Omissions)!=0{fail("typed-ir-diagnostics","diagnostic profile supports only explicit local v1 body adapters")}
 		}
+		if err=diagnosticTxn.bindMaintenance(maintenanceTxn);err!=nil{fail("typed-ir-diagnostics",err.Error())}
 		diagnosticTxn.manualReady=true;diagnosticTxn.stage="graph"
 	}
 	// The source-only pending shape allowed no import/startup authority.

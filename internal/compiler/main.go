@@ -1002,8 +1002,8 @@ func Run() (exit int) {
 	}
 	if diagnosticSpecified||diagnosticScopeSpecified{
 		if !diagnosticSpecified||*diagnosticReport==""||*backend!="typed-ir"||(*diagnosticScope!="reachable"&&*diagnosticScope!="selected")||
-			*tests!="omit"||*mode!="none"||*appendProfile!=""||*manualMaintain||*externalManualAdapters!=""||*dependencyCapsules!=""||*nativeInitEvidence!=""{
-			fail("typed-ir-diagnostics","diagnostics require a fresh explicit JSON path, ordinary typed-ir command, --tests omit, --postprocess none, no maintenance/external/capsule/append profile, and scope reachable or selected")
+			*tests!="omit"||*mode!="none"||*appendProfile!=""||*manualCandidate!=""||*externalManualAdapters!=""||*dependencyCapsules!=""||*nativeInitEvidence!=""{
+			fail("typed-ir-diagnostics","diagnostics require a fresh explicit JSON path, ordinary typed-ir command, --tests omit, --postprocess none, no candidate/external/capsule/append profile (maintenance is ordinary active v1 only), and scope reachable or selected")
 		}
 	}
 	if *rustSourceMap&&(*backend!="typed-ir"||*tests!="omit"||*mode!="none"||*appendProfile!=""||*externalManualAdapters!=""||*dependencyCapsules!=""||*nativeInitEvidence!=""){fail("typed-ir-rust-source-map","source mapping requires an ordinary typed-ir command with --tests omit --postprocess none and no external/capsule/append profile; maintenance is ordinary v1 only")}

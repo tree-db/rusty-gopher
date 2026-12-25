@@ -61,6 +61,9 @@ type typedIRDiagnosticTxn struct {
     root, sourceArg, out string
     stage string
     program *IRProgram
+    maintenanceExpected bool
+    maintenancePrevious string
+    maintenance *typedIRManualMaintenanceTxn
     modules typedIRMaintenanceModuleSnapshot
     moduleErr error
     manualReady bool
@@ -141,6 +144,66 @@ func prepareTypedIRDiagnostics(src,out string,opts typedIRDiagnosticOptions)(*ty
     t.modules,t.moduleErr=typedIRCaptureMaintenanceModules(root)
     return t,nil
 }
+// Maintenance diagnostics never write into the preceding managed generation.
+func(t *typedIRDiagnosticTxn) prepareMaintenance(opts typedIRMaintenanceOptions,out string)error{
+    if t==nil||!opts.Enabled{return nil}
+    if opts.Candidate!=""{return fmt.Errorf("diagnostic candidate maintenance is not supported")}
+    original,err:=filepath.Abs(out);if err!=nil||original!=t.out{return fmt.Errorf("diagnostic maintenance output parent must be canonical")}
+    t.maintenanceExpected=true
+    if opts.Previous!=""{
+        previous,err:=filepath.Abs(opts.Previous);if err!=nil{return err}
+        t.maintenancePrevious=previous
+        if err=t.checkMaintenancePaths();err!=nil{return err}
+    }
+    return nil
+}
+func(t *typedIRDiagnosticTxn) checkMaintenancePaths()error{
+    if t.maintenancePrevious==""{return nil}
+    previous:=t.maintenancePrevious
+    // A missing or non-directory prior is still an ordinary maintenance
+    // refusal, not a different diagnostic admission decision. Project
+    // its intended canonical physical path without creating it. An
+    // unresolved symlink remains an unsafe report-path refusal.
+    actual,err:=typedIRDiagnosticSourceProjection(previous)
+    if err!=nil||actual!=previous{return fmt.Errorf("diagnostic previous generation must be canonical")}
+    if in(previous,t.opts.Path)||in(t.opts.Path,previous){
+        return fmt.Errorf("diagnostic report must be outside previous managed generation")
+    }
+    return nil
+}
+func(t *typedIRDiagnosticTxn) bindMaintenance(tx *typedIRManualMaintenanceTxn)error{
+    if t==nil||!t.maintenanceExpected{return nil}
+    if t.program==nil||tx==nil||tx.p!=t.program||tx.out!=t.out||tx.previous!=t.maintenancePrevious||
+        tx.opts.Candidate!=""||tx.prior!=nil&&tx.prior.Schema!="go2rust-manual-maintenance/v1"||
+        tx.original!=t.program.manualPlan{
+        return fmt.Errorf("maintenance diagnostics require active ordinary v1 generation")
+    }
+    if tx.original!=nil{
+        spec,err:=typedIRManualDecode(tx.original.manifest)
+        if err!=nil{return err}
+        if tx.original.program!=t.program||tx.manualSHA!=typedIRManualDigest(tx.original.manifest)||
+            spec.Schema!="go2rust-manual-adapters/v1"||len(spec.Initializers)!=0||len(spec.Omissions)!=0{
+            return fmt.Errorf("maintenance diagnostics require original explicit ordinary v1 body selection")
+        }
+    }else if tx.manualSHA!=""||tx.candidate!=nil{
+        return fmt.Errorf("maintenance diagnostics original manual input is incomplete")
+    }
+    t.maintenance=tx
+    return nil
+}
+func(t *typedIRDiagnosticTxn) checkMaintenanceSnapshot()error{
+    if !t.maintenanceExpected{return nil}
+    if t.maintenance==nil{return fmt.Errorf("active ordinary maintenance setup incomplete")}
+    if err:=t.checkMaintenancePaths();err!=nil{return err}
+    tx:=t.maintenance
+    if err:=tx.recheck();err!=nil{return err}
+    if tx.previous!=""{
+        actual,err:=typedIRProjectReadPrevious(tx.previous);if err!=nil{return err}
+        if !typedIRRustCheckSame(actual,tx.previousFiles){return fmt.Errorf("previous maintenance generation changed during diagnostic inventory")}
+    }
+    return nil
+}
+
 func(t *typedIRDiagnosticTxn) graphPending(){
     if t!=nil{t.graphCurrent=false}
 }
@@ -181,7 +244,7 @@ func(t *typedIRDiagnosticTxn) snapshot()error{
     if err:=typedIRRecheckMaintenanceModules(t.root,&t.modules);err!=nil{return err}
     if err:=t.program.checkSourceSnapshot();err!=nil{return err}
     if t.program.manualPlan!=nil{if err:=t.program.recheckManualInput();err!=nil{return err}}
-    return nil
+    return t.checkMaintenanceSnapshot()
 }
 func(t *typedIRDiagnosticTxn) probeFailure(d typedIRDiagnosticDeclaration, result typedIRBodyDiagnosticResult)*typedIRDiagnosticFailure{
     var r Reject
@@ -354,6 +417,10 @@ func(t *typedIRDiagnosticTxn) report(normal Reject)typedIRDiagnosticReport{
 // probes. An existing report or a changed path is never overwritten.
 func(t *typedIRDiagnosticTxn) write(r typedIRDiagnosticReport)error{
     if err:=t.ensureOutput();err!=nil{return err}
+    if err:=t.checkMaintenancePaths();err!=nil{return err}
+    if t.maintenanceExpected&&len(r.Functions)!=0{
+        if err:=t.checkMaintenanceSnapshot();err!=nil{return err}
+    }
     current,err:=typedIRDiagnosticSourceProjection(t.sourceArg)
     if err!=nil||current!=t.root||t.program!=nil&&t.program.Compiler!=nil&&t.program.Compiler.root!=t.root{return fmt.Errorf("diagnostic source path changed during translation")}
     parent:=filepath.Dir(t.opts.Path)
