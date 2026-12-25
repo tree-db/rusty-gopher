@@ -17,6 +17,9 @@ import (
 //go:embed runtime/go_native_owned_resource_lifecycle.rs
 var typedIROwnedV7Runtime []byte
 
+//go:embed runtime/go_native_derived_copy.rs
+var typedIROwnedV10CopyRuntime []byte
+
 //go:embed runtime/go_native_visible_byte_input.rs
 var typedIROwnedVisibleByteRuntime []byte
 
@@ -250,7 +253,8 @@ func appendTypedIROwnedV7Assets(e irRustEmitter,root *strings.Builder,out map[st
 		{"go_native_readonly_snapshot",typedIRManualReadonlySnapshotRuntime},
 		{"go_native_owned_resource_lifecycle",typedIROwnedV7Runtime},
 	}
-	hasVisible:=false
+	if in.manifest.Schema==typedIROwnedV10Schema{runtimes=append(runtimes,struct{name string;raw []byte}{"go_native_derived_copy",typedIROwnedV10CopyRuntime})}
+ hasVisible:=false
 	for _,op:=range in.operations{if op.visibleByte!=nil{hasVisible=true}}
 	if in.manifest.Schema==typedIROwnedV8Schema||in.manifest.Schema==typedIROwnedV9Schema&&hasVisible{runtimes=append(runtimes,struct{name string;raw []byte}{"go_native_visible_byte_input",typedIROwnedVisibleByteRuntime})}
 	for _,rt:=range runtimes{

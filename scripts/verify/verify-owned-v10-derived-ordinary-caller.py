@@ -227,7 +227,8 @@ ERROR_ROOTS=[
 RUNTIME={
  "src/go_native_local_resource.rs":"47b0e19f3a8ca0276c5713be08cb271084aed383da28060a404a210c55a07ebc",
  "src/go_native_readonly_snapshot.rs":"378137f4b0780812167dc20ccd6f0db79b604065f3b61bf88e9299bfb1f9825d",
- "src/go_native_owned_resource_lifecycle.rs":"2a1b3de98e23bd4043a544bb13f6a99c70c244fb5003ac2fb35e7e0b2d695678"
+ "src/go_native_owned_resource_lifecycle.rs":"2a1b3de98e23bd4043a544bb13f6a99c70c244fb5003ac2fb35e7e0b2d695678",
+ "src/go_native_derived_copy.rs":"aad5ea7869489d398005c25105fcf10d4ab6eca410a188adb0450850cc26fa87"
 }
 WRAPPER_ORDER=[child_id(x) for x in ("Read","Has","Next","Seek","View","Close")]+[parent_id(x) for x in ("Open","Read","Has","Cursor","Close")]
 WRAPPERS={decl:"src/manual_adapter_"+str(j+1)+".rs" for j,decl in enumerate(WRAPPER_ORDER)}
@@ -440,6 +441,30 @@ def check_receipts(out,manifest,manifest_bytes,physical,data):
         "different actual exact destination alias window")
     req(iv["Views"]==2 and iv["Copies"]==1 and iv["LocalViewSlots"]==2 and iv["ScalarObservations"]==3
         and iv["IndependentCopies"]==1 and iv["ViewLoads"]>=4,"different final actual IR transient consumer proof")
+    bound=iv["copy_bound"];append_site=iv["copy_append"]
+    req(iv["copy_growth_policy"]=="checked-source-no-growth-runtime-fenced"
+        and bound["constructor"]==parent_id("Open") and bound["row_field"]=="rows" and bound["parent_field"]=="parent"
+        and bound["max_view_bytes"]==2 and bound["min_destination_capacity"]==8 and bound["requires_runtime_no_growth"] is True,
+        "different actual source and IR bounded Copy growth policy")
+    req(span_source(data,"roster/roster.go",bound["constructor_literal"],bound["constructor_literal_sha256"])
+        ==b"[][]byte{{opts.Seed, opts.Seed + 1}, {}, {opts.Seed + 2}}",
+        "different exact source constructor row bound")
+    ids={bound["constructor_literal"]["File"]:"roster/roster.go",append_site["span"]["File"]:"roster/cursor.go"}
+    row_refs=[]
+    for span in bound["row_read_sites"]:
+        req(set(span)=={"File","Start","End"} and span["File"] in ids and 0<=span["Start"]<span["End"]<=len(data[ids[span["File"]]]),
+            "different actual checked row reference span")
+        row_refs.append(data[ids[span["File"]]][span["Start"]:span["End"]])
+    req(sorted(row_refs)==sorted([b"r.rows",b"r.rows",b"r.rows",b"c.parent.rows",b"c.parent.rows"]),
+        "different complete source outer row reference census")
+    span=append_site["span"]
+    req(append_site["instance"]==method_map[child_id("Copy")]["instance"] and append_site["block"]>0 and append_site["instruction"]>=0
+        and data["roster/cursor.go"][span["Start"]:span["End"]]==b"append(dst[:0], v...)",
+        "different actual generated Copy append site")
+    counterpart=raw(out/"src/go/roster/cursor.rs")
+    req(counterpart.count(b"crate::go_native_derived_copy::checked_copy(")==1
+        and re.search(rb"crate::go_native_derived_copy::checked_copy\([^\n]+, 2i64, 8i64\)",counterpart),
+        "missing exact generated bounded Copy no-growth runtime call")
     required={"src/main.rs","src/generated_resource.rs","src/hand_operations.rs"}|set(RUNTIME)|set(WRAPPERS.values())|{x["rust"] for x in expected_files.values()}
     req(required<=set(physical),"missing actual original generated caller/counterparts/shared hand and derived wrappers")
     return required,receipt
@@ -566,6 +591,10 @@ def main():
     meta=strict_json(run(proof,"cargo-metadata",[cargo,"metadata","--offline","--locked","--format-version","1"],out,rust_env)[0])
     req(len(meta["packages"])==len(meta["workspace_members"])==1,"unexpected external dependency in neutral derived output")
     bins=[t for t in meta["packages"][0]["targets"] if t["kind"]==["bin"]];req(len(bins)==1,"different generated binary target")
+    units,_=run(proof,"actual-generated-bounded-copy-units",[cargo,"test","--offline","--locked","go_native_derived_copy::tests::"],out,rust_env,timeout=300)
+    req(b"2 passed; 0 failed" in units and b"exact_non_growing_copy_preserves_destination_and_empty_identity ... ok" in units
+        and b"out_of_bound_or_growth_refuses_before_destination_write ... ok" in units,
+        "missing actual generated helper no-growth/rejection tests")
     name=bins[0]["name"];profiles=[]
     for mode in ("debug","release"):
         flags=["--release"] if mode=="release" else []

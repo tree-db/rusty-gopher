@@ -34,10 +34,10 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = "c6bf94f34eb4c049ce0e6e4a1f3c8573332ea323"
-          test "$(git rev-parse HEAD:internal/compiler)" = "ff76bb7edf90a1e07e8d2ee9733160fe824bd372"
-          test "$(git rev-parse HEAD:internal/compiler/runtime)" = "d7fd1d72c5b1a2a6ce826f6c08ae21fc3acf9409"
+          test "$(git rev-parse HEAD:internal/compiler)" = "2f36792823a3bccfbbe58440ea0d98b51b4dfce0"
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = "35f9cb3febc30fc02ce727c6ca05f5c7755dac12"
           printf 'actual_base=%s\nevent_base=%s\nactual_head=%s\ncheckout_tree=%s\n' "$EXPECTED_BASE" "$EVENT_BASE" "$EVENT_HEAD" "$(git rev-parse HEAD^{tree})"
-          expected_paths="$(printf '%s\n' '.github/workflows/typed-ir-owned-v10-derived-ordinary-caller.yml' 'scripts/verify/verify-owned-v10-derived-ordinary-caller.py' 'internal/compiler/typed_ir_owned_resource_v7_input.go' 'internal/compiler/typed_ir_owned_resource_transient_view_ir.go' 'internal/compiler/typed_ir_owned_resource_transient_view_ir_test.go' | sort)"
+          expected_paths="$(printf '%s\n' '.github/workflows/typed-ir-owned-v10-derived-ordinary-caller.yml' 'scripts/verify/verify-owned-v10-derived-ordinary-caller.py' 'internal/compiler/typed_ir_owned_resource_v7_input.go' 'internal/compiler/typed_ir_owned_resource_transient_view_ir.go' 'internal/compiler/typed_ir_owned_resource_transient_view_ir_test.go' 'internal/compiler/runtime/go_native_derived_copy.rs' 'internal/compiler/typed_ir_owned_resource_v10_copy_render.go' 'internal/compiler/typed_ir_rust_memory.go' 'internal/compiler/typed_ir_owned_resource_v7_render.go' 'internal/compiler/typed_ir_owned_resource_v10_final_proof.go' 'docs/typed-ir-owned-resource-derived-v10.md' 'internal/compiler/typed_ir_owned_resource_transient_copy_bound.go' 'internal/compiler/typed_ir_owned_resource_transient_copy_bound_test.go' | sort)"
           test "$(git diff --name-only HEAD^1 HEAD | sort)" = "$expected_paths"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
           printf '%s  %s\n' \
@@ -51,10 +51,18 @@ jobs:
             '378137f4b0780812167dc20ccd6f0db79b604065f3b61bf88e9299bfb1f9825d' internal/compiler/runtime/go_native_readonly_snapshot.rs \
             '9821f46dcc1683fbf91633cb2716a3d90567f32a6bdf2a1196e439718f8353a6' testdata/typed_ir/neutral_owned_resource/derived_ordinary/hand_operations.rs \
             '8d807a5602f6345af7c9595ccd114ef86bb6187e882b010f23598e3b12a24b9f' go.mod \
-            'bcdecdedf14bf01df71227957394eed68c7ae4012fbf6e43384bd79d703400a8' scripts/verify/verify-owned-v10-derived-ordinary-caller.py \
+            '3244f4bf66e20ab7cb01ae4758c9a510e71e1cf7935e8add1bb70d74eb9077e0' scripts/verify/verify-owned-v10-derived-ordinary-caller.py \
             'c3161b962f8215abd57bef5243fdda57119711b2f1f0fdaf5cdcaa15a9aad113' internal/compiler/typed_ir_owned_resource_v7_input.go \
-            '8fe6ce099480cf8e0add41804b7fea92e41e4c0e102c5a4ad1031ebdd92b6ece' internal/compiler/typed_ir_owned_resource_transient_view_ir.go \
+            'c94d085db233d8915d62c75956fd47257d520dda840390f819e25e5fd96b33ff' internal/compiler/typed_ir_owned_resource_transient_view_ir.go \
             '27cd88a3e2fcbceb9a378eab4f60bf69b46e92988baa5424fae953d28380b6c7' internal/compiler/typed_ir_owned_resource_transient_view_ir_test.go \
+            'aad5ea7869489d398005c25105fcf10d4ab6eca410a188adb0450850cc26fa87' internal/compiler/runtime/go_native_derived_copy.rs \
+            '725186354676990974bb100d270618ecbfb47239f062ab761a696e50f2acaf0d' internal/compiler/typed_ir_owned_resource_v10_copy_render.go \
+            'cce567a525bbf0009a456669eac23329ff3d889f3905ce131ebbbf35493b18ef' internal/compiler/typed_ir_rust_memory.go \
+            '8c287a54c4aa215b438dca4f49a01b92f899808b6a80650352f570fba292d00e' internal/compiler/typed_ir_owned_resource_v7_render.go \
+            '6de8372bb849970a3ad660d6703e2481c639c70cefe95ea978bc15c1e66192fa' internal/compiler/typed_ir_owned_resource_v10_final_proof.go \
+            '9e298f427eeb96f96022db9a4733061d896a503dfd16356e0acece937a1b40a0' docs/typed-ir-owned-resource-derived-v10.md \
+            '14d437786124aae6cd830ca9b7e64bbe5e2779c189c1f45727d506cd295d7ec6' internal/compiler/typed_ir_owned_resource_transient_copy_bound.go \
+            'eff4c85fd34b52a9f97668dccd76ca8d6b830fff8f3c73ae429f119be8244b73' internal/compiler/typed_ir_owned_resource_transient_copy_bound_test.go \
             | sha256sum --strict --check
       - name: Authenticate exact retained neutral native artifact
         shell: bash

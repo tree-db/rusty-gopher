@@ -19,7 +19,33 @@ type typedIROwnedTransientDispatchProof func(f *IRFunction,block IRBlockID,index
 type typedIROwnedTransientIRProof struct {
  Views, Copies, LocalViewSlots, ScalarObservations, IndependentCopies int
  ViewLoads int
+ CopyGrowthPolicy string `json:"copy_growth_policy"`
+ CopyBound *typedIROwnedTransientCopyBound `json:"copy_bound"`
+ CopyAppend typedIROwnedTransientCopyAppendSite `json:"copy_append"`
+ copyAppendFunction *IRFunction
+ copyAppendInstruction IRInstr
 }
+
+type typedIROwnedTransientCopyAppendSite struct {
+ Instance IRInstanceID `json:"instance"`
+ Block IRBlockID `json:"block"`
+ Instruction int `json:"instruction"`
+ Span IRSpan `json:"span"`
+}
+
+func typedIROwnedTransientCopyCloneInstruction(i IRInstr) IRInstr {
+ i=typedIRBoundedAppendCopyInstruction(i)
+ if i.SelectCases!=nil{i.SelectCases=append([]IRSelectionCase{},i.SelectCases...)}
+ return i
+}
+
+func(r *typedIROwnedTransientIRProof) matchesCopyAppend(f *IRFunction,block IRBlockID,index int,i IRInstr)bool{
+ return r!=nil&&r.CopyBound!=nil&&r.CopyBound.RequiresRuntimeNoGrowth&&r.CopyGrowthPolicy=="checked-source-no-growth-runtime-fenced"&&
+  r.CopyBound.MaxViewBytes<=r.CopyBound.MinDestinationCapacity&&r.copyAppendFunction==f&&f!=nil&&
+  r.CopyAppend.Instance==f.Instance&&r.CopyAppend.Block==block&&r.CopyAppend.Instruction==index&&r.CopyAppend.Span==i.Span&&
+  i.Op==IRAppend&&i.Spread&&reflect.DeepEqual(r.copyAppendInstruction,typedIROwnedTransientCopyCloneInstruction(i))
+}
+
 
 func typedIROwnedTransientIRConstant(f *IRFunction,v IRValueID)(int64,bool){
  _,i,ok:=typedIRManualResourceProducer(f,v)
@@ -106,9 +132,9 @@ func typedIROwnedTransientViewOperands(i IRInstr)bool{
 }
 
 func typedIROwnedTransientViewIRFence(p *IRProgram,b *typedIRInstanceBindings,derive,view,copyMethod *typedIROwnedLifecycleContract,
- source *typedIROwnedTransientSourceViews,dispatch typedIROwnedTransientDispatchProof)(*typedIROwnedTransientIRProof,error){
+ source *typedIROwnedTransientSourceViews,bound *typedIROwnedTransientCopyBound,dispatch typedIROwnedTransientDispatchProof)(*typedIROwnedTransientIRProof,error){
  fail:=func(reason string)(*typedIROwnedTransientIRProof,error){return nil,fmt.Errorf("unproved actual transient derived view IR: %s",reason)}
- if p==nil||b==nil||b.Program!=p||b.Graph==nil||source==nil||dispatch==nil{return fail("exact source and dynamic dispatch proof required")}
+ if p==nil||b==nil||b.Program!=p||b.Graph==nil||source==nil||bound==nil||!bound.RequiresRuntimeNoGrowth||bound.MaxViewBytes<0||bound.MaxViewBytes>bound.MinDestinationCapacity||dispatch==nil{return fail("exact source and dynamic dispatch proof required")}
  checked,err:=typedIROwnedTransientViewSourceFence(p,derive,view,copyMethod)
  if err!=nil||!reflect.DeepEqual(checked,source){return fail("current exact source consumer receipt rejoin")}
  find:=func(span IRSpan,call *ast.CallExpr,decl string)(typedIRManualResourceLocation,IRInstr,error){
@@ -129,7 +155,7 @@ func typedIROwnedTransientViewIRFence(p *IRProgram,b *typedIRInstanceBindings,de
  dominates:=func(f *IRFunction,a,z typedIRManualResourceLocation)bool{
   return a.function==f&&z.function==f&&typedIRStaticCallableDominates(f,typedIRStaticCallablePosition{a.block,a.index},typedIRStaticCallablePosition{z.block,z.index})
  }
- out:=&typedIROwnedTransientIRProof{}
+ out:=&typedIROwnedTransientIRProof{CopyBound:bound,CopyGrowthPolicy:"checked-source-no-growth-runtime-fenced"}
  errorType:=types.Universe.Lookup("error").Type()
  // Actual Copy call-site destinations must still be independent
  // allocated ordinary Go slices after IR lowering, not reconstructed
@@ -145,7 +171,7 @@ func typedIROwnedTransientViewIRFence(p *IRProgram,b *typedIRInstanceBindings,de
    if op.Op==IRMake&&op.Span==site.Allocation{
     if len(op.Inputs)!=2||len(op.Results)!=1||!typedIROwnedTransientBytes(typedIRMethodSiteValueType(p,f,op.Results[0])){return fail("actual independent byte allocation")}
     length,ok:=typedIROwnedTransientIRConstant(f,op.Inputs[0]);capacity,capOK:=typedIROwnedTransientIRConstant(f,op.Inputs[1])
-    if !ok||!capOK||length!=0||capacity!=site.DestinationCapacity{return fail("actual independent allocation length/capacity")}
+    if !ok||!capOK||length!=0||capacity!=site.DestinationCapacity||capacity<bound.MinDestinationCapacity||capacity<bound.MaxViewBytes{return fail("actual independent allocation length/capacity")}
     makeLoc=typedIRManualResourceLocation{f,block.ID,j};makeValue=op.Results[0];makers++
    }
   }}
@@ -286,6 +312,9 @@ func typedIROwnedTransientViewIRFence(p *IRProgram,b *typedIRInstanceBindings,de
       obj,_,ok:=typedIROwnedTransientIRPlaceObject(p,f,pl)
       if ok&&obj==param&&parameterUse.Op!=IRLoad{return fail("actual generated Copy parameter rebinding or address escape")}
      }}}
+     if out.copyAppendFunction!=nil{return fail("duplicate actual generated bounded Copy append site")}
+     out.copyAppendFunction=f;out.copyAppendInstruction=typedIROwnedTransientCopyCloneInstruction(op)
+     out.CopyAppend=typedIROwnedTransientCopyAppendSite{Instance:f.Instance,Block:block.ID,Instruction:j,Span:op.Span}
      copyOut[at]=true
      if err=semantic(at,op,"independent_copy_out");err!=nil{return nil,err}
     default:return fail("view escapes unsupported actual IR operation")
@@ -310,6 +339,6 @@ func typedIROwnedTransientViewIRFence(p *IRProgram,b *typedIRInstanceBindings,de
   }
   out.Views++;out.LocalViewSlots++
  }
- if out.Views!=len(source.Views)||out.Copies!=len(source.Copies)||out.IndependentCopies!=1{return fail("incomplete final actual source/IR view/copy census")}
+ if out.Views!=len(source.Views)||out.Copies!=len(source.Copies)||out.IndependentCopies!=1||out.copyAppendFunction==nil{return fail("incomplete final actual source/IR view/copy census")}
  return out,nil
 }
