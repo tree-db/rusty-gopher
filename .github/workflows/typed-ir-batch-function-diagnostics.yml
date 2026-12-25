@@ -19,7 +19,7 @@ concurrency:
 jobs:
   diagnostics:
     name: Optional / ordinary typed-IR batch function diagnostics
-    if: ${{ github.head_ref == 'generic/typed-ir-batch-function-diagnostics' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.head_ref == 'generic/typed-ir-batch-function-diagnostics-current' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -40,15 +40,39 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Record exact prospective diagnostic source identity
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = 'f4b60abbf49d55806d518deaeccee68add09ca7f'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain)"
+          expected="$(printf '%s\n' .github/workflows/typed-ir-batch-function-diagnostics.yml scripts/verify/qualify-typed-ir-batch-function-diagnostics.py testdata/typed_ir/manual_batch_failures_fixture/functions.go testdata/typed_ir/manual_batch_global_initializer_fixture/main.go | LC_ALL=C sort)"
+          actual="$(git diff --name-only HEAD^1 HEAD | LC_ALL=C sort)"
+          test "$actual" = "$expected"
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nbase=%s\nhead=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_BASE" "$EVENT_HEAD" \
+            > "$RUNNER_TEMP/batch-diagnostics-provenance.txt"
       - uses: ./.github/actions/toolchain
       - name: Authenticate ordinary diagnostic source and build actual CLI
         shell: bash
         run: |
           set -euo pipefail
-          printf '%s  %s\n' '640b3f61accdbab098b15183972a68afa26cd07f11205b50017a0b249111f80f' scripts/verify/qualify-typed-ir-batch-function-diagnostics.py \
+          printf '%s  %s\n' '84182cd3da2c92e63a63aaf9e3e0004de32f7b340ccd1ec659643f492757e04e' scripts/verify/qualify-typed-ir-batch-function-diagnostics.py \
             'c7b2cac4c90036f6fa4ea9e747549f2cec683d10e52f57ed27acffa7715dca21' scripts/verify/qualify-typed-ir-manual-regeneration.py \
             '9055b1fe33318a1a13c77983fb6ba42a3d21cd2f327b66350f5c8b19f436b42b' scripts/verify/capture-treedb-page-native-baseline.py | sha256sum --strict --check
-          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$RUNNER_TEMP/batch-diagnostics-compiler" .
+          go build -p=2 -mod=readonly -trimpath -buildvcs=true -o "$RUNNER_TEMP/batch-diagnostics-compiler" .
+          sha256sum "$RUNNER_TEMP/batch-diagnostics-compiler" >> "$RUNNER_TEMP/batch-diagnostics-provenance.txt"
+          go version -m "$RUNNER_TEMP/batch-diagnostics-compiler" > "$RUNNER_TEMP/batch-diagnostics-buildinfo.txt"
+          grep -F "vcs.revision=$GITHUB_SHA" "$RUNNER_TEMP/batch-diagnostics-buildinfo.txt"
+          grep -F "vcs.modified=false" "$RUNNER_TEMP/batch-diagnostics-buildinfo.txt"
+          test -z "$(git status --porcelain)"
       - name: Qualify actual batch body and global initializer diagnostics without partial output
         shell: bash
         run: |
@@ -69,6 +93,8 @@ jobs:
           if-no-files-found: warn
           include-hidden-files: true
           path: |
+            ${{ runner.temp }}/batch-diagnostics-provenance.txt
+            ${{ runner.temp }}/batch-diagnostics-buildinfo.txt
             ${{ runner.temp }}/batch-diagnostics-compiler
             ${{ runner.temp }}/typed-ir-batch-diagnostics-proof/*.json
             ${{ runner.temp }}/typed-ir-batch-diagnostics-proof/*.stdout

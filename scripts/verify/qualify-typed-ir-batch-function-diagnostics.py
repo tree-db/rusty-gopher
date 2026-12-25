@@ -20,36 +20,37 @@ import types
 OLD_SHA = "c7b2cac4c90036f6fa4ea9e747549f2cec683d10e52f57ed27acffa7715dca21"
 FIXTURE = {
   "go.mod": "6496c577749ecc13b7c04921aa4f5233562b4c2b5066d82ca9651c1cc04c427b",
-  "functions.go": "3238477141a240bb8e99511fe771e8f205fbfc9400ee09eded7388bde1aa4b12",
+  "functions.go": "f243e8c6c654f3c20b2c422fe396aa3f6442123b924e4b73194de7288b5b3b8a",
   "main.go": "1b16a46217ce3d4a3acea5abd0835c7bc4478e247528bcb564af303ddd247503"
 }
 GLOBAL_FIXTURE = {
   "go.mod": "74962f3cbfcfd0116fcf42c72d8dd8e8cdfbcd09cfc44531ea794b4b8751c627",
-  "main.go": "27cb0c37cca945d0d8433f177f1a05a10251718671684309c54b8c3a500d03d3"
+  "main.go": "fcdf858d242201dceafb983af9129b6c2d0dcb642f9f675d80f428084801240d"
 }
 MODULE = "example.invalid/manualbatchgaps"
 GLOBAL_MODULE = "example.invalid/manualglobalgap"
 ABI = "d8c1e427d5acddd0099fd5e015f29b1a85c9a7efc82d059db77f2791d021f743"
 SOURCE = {
     "Choose": ("functions.go",3,6,"func(value int) int"),
-    "discard": ("functions.go",10,6,"func(value int)"),
-    "Launch": ("functions.go",12,6,"func(value int) int"),
-    "Combine": ("functions.go",17,6,"func(value int) int"),
-    "Plain": ("functions.go",21,6,"func(value int) int"),
-    "Dormant": ("functions.go",25,6,"func(value int) int"),
-    "Generic": ("functions.go",32,6,"func[T ~int](value T) T"),
+    "discard": ("functions.go",8,6,"func(value int)"),
+    "Launch": ("functions.go",10,6,"func(value int) int"),
+    "Combine": ("functions.go",16,6,"func(value int) int"),
+    "Plain": ("functions.go",20,6,"func(value int) int"),
+    "Dormant": ("functions.go",24,6,"func(value int) int"),
+    "Generic": ("functions.go",29,6,"func[T ~int](value T) T"),
     "main": ("main.go",3,6,"func()"),
 }
 GLOBAL_SOURCE = {
     "init": ("main.go",5,6,"func()"),
-    "Plain": ("main.go",12,6,"func(value int) int"),
-    "main": ("main.go",16,6,"func()"),
+    "Plain": ("main.go",10,6,"func(value int) int"),
+    "main": ("main.go",14,6,"func()"),
 }
 GLOBAL_INIT_ID = "go.source-region/v1:example.invalid/manualglobalgap#main.go:29"
+UNSUPPORTED_GO = "go invocation requires a direct checked generated function"
 FAILURES = {
-    "Choose": (4,2,"select needs the IR channel selection runtime"),
-    "Launch": (13,2,"go call needs the IR concurrent invocation runtime"),
-    "Dormant": (26,2,"select needs the IR channel selection runtime"),
+    "Choose": (4,2,UNSUPPORTED_GO),
+    "Launch": (12,2,UNSUPPORTED_GO),
+    "Dormant": (25,2,UNSUPPORTED_GO),
 }
 _PROOF = None
 _PHASE = "prerequisite"
@@ -159,7 +160,7 @@ def original_region(nd,source,file,name):
 
 def primary_choices(module):
     if module==GLOBAL_MODULE:
-        return [("main.go",6,2,"select needs the IR channel selection runtime")]
+        return [("main.go",6,2,UNSUPPORTED_GO)]
     return [("functions.go",)+FAILURES[name] for name in ("Choose","Launch")]
 
 
@@ -295,7 +296,7 @@ def verify_report(nd,doc,scope,primary,source,stdout,path,module=MODULE):
             require(row["reason"]=="not in the known original demand graph (use selected scope)",
                     "different explicit unselected declaration disposition")
         if status=="unprobed":
-            require(row["reason"]=="method, generic, initializer, test or other non-ordinary body",
+            require(row["reason"]==("no actual observed concrete method/generic instance; no specialization guessed" if name=="Generic" else "method, generic, initializer, test or other non-ordinary body"),
                     "different explicit unprobed declaration disposition")
         if status=="direct_failure":
             f=row["failure"]
@@ -304,13 +305,9 @@ def verify_report(nd,doc,scope,primary,source,stdout,path,module=MODULE):
                     and f["stage"]=="lower" and f["code"]=="typed-ir-unsupported"
                     and f["path"]==file and f["line"]==fl and f["column"]==fc and f["detail"]==detail,
                     "different actual independent original source failure: "+name)
-            if name=="Launch":
-                statement=raw.index(b"go discard(value)",body,end)
-                statement_end=statement+len(b"go discard(value)")
-            else:
-                statement=raw.index(b"select",body,end)
-                # Each exact original SelectStmt contains one case block.
-                statement_end=raw.index(b"\n\t}",statement,end)+len(b"\n\t}")
+            expression=b"go println(value)" if name=="Launch" else b"go println()"
+            statement=raw.index(expression,body,end)
+            statement_end=statement+len(expression)
             span(f["span"],file,statement,statement_end)
             span(f["frame_span"],file,start,end)
         if status in ("local_ir_checked","dependency_blocked"):
@@ -460,7 +457,7 @@ def main():
                 for name in ("normal","reachable","selected","global-normal","global-selected")),
             "diagnostic produced a partial crate")
     nd.emit_json(proof/"RESULT.json",{
-        "schema":"go2rust-manual-batch-function-diagnostics-author/v1","status":"PASS",
+        "schema":"go2rust-manual-batch-function-diagnostics-author/v2","status":"PASS",
         "compiler":compiler_pin,"original_reject":primary,"original_reject_sha256":sha(raw),
         "global_original_reject":gprimary,"global_original_reject_sha256":sha(graw),
         "reports":reports,"partial_crate":False,"native_application_run":False,
@@ -471,7 +468,7 @@ if __name__=="__main__":
     try:
         main()
     except (OSError,ValueError,KeyError,TypeError,subprocess.TimeoutExpired) as exc:
-        stop={"schema":"go2rust-manual-batch-function-diagnostics-author/stop-v1","phase":_PHASE,"reason":str(exc)}
+        stop={"schema":"go2rust-manual-batch-function-diagnostics-author/stop-v2","phase":_PHASE,"reason":str(exc)}
         if _PROOF is not None:
             with (_PROOF/"STOP.json").open("x",encoding="utf-8") as f:
                 json.dump(stop,f,sort_keys=True,indent=2)

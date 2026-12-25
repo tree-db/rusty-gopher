@@ -3,10 +3,8 @@ package main
 var state int
 
 func init() {
-	select {
-	default:
-		state = 7
-	}
+	go println()
+	state = 7
 }
 
 func Plain(value int) int {
