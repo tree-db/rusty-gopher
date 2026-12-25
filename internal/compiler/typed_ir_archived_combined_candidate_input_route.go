@@ -17,6 +17,8 @@ import (
 
 const typedIROwnedArchiveCombinedSchema="go2rust-archived-owned-combined-candidate/v1"
 const typedIROwnedArchiveCombinedPolicy="original-caller-retained-startup-combined-observation-no-execution/v1"
+const typedIROwnedArchiveMaterialSchema="go2rust-archived-owned-material-startup-candidate/v1"
+const typedIROwnedArchiveMaterialPolicy="original-caller-generated-source-value-startup-observation-no-execution/v1"
 type typedIROwnedArchiveCombinedSpec struct{
  Schema string `json:"schema"`
  SourcePolicy string `json:"source_policy"`
@@ -24,6 +26,8 @@ type typedIROwnedArchiveCombinedSpec struct{
  LibraryManifestSHA256 string `json:"library_manifest_sha256"`
  RegistrationManifestFile string `json:"registration_manifest_file"`
  RegistrationManifestSHA256 string `json:"registration_manifest_sha256"`
+ OpaqueSourceSnapshotFile string `json:"opaque_source_snapshot_file,omitempty"`
+ OpaqueSourceSnapshotSHA256 string `json:"opaque_source_snapshot_sha256,omitempty"`
 }
 type typedIROwnedArchiveCombinedInputs struct{
  spec *typedIROwnedArchiveCombinedSpec
@@ -32,20 +36,30 @@ type typedIROwnedArchiveCombinedInputs struct{
  library *typedIROwnedArchiveLibraryInputs
  registrationRaw []byte
  registrationPath string
+ opaqueSnapshotRaw []byte
+ opaqueSnapshotPath string
 }
 
 func typedIROwnedArchiveCombinedDecode(raw []byte)(*typedIROwnedArchiveCombinedSpec,error){
  fail:=func()(*typedIROwnedArchiveCombinedSpec,error){return nil,fmt.Errorf("invalid explicit archived owned combined source candidate")}
  d:=json.NewDecoder(bytes.NewReader(raw));if err:=typedIRManualJSONValue(d);err!=nil{return nil,err}
  if _,err:=d.Token();err!=io.EOF{return fail()}
- if _,err:=typedIRDependencyCapsuleKeys(raw,"schema","source_policy","library_manifest_file","library_manifest_sha256","registration_manifest_file","registration_manifest_sha256");err!=nil{return nil,err}
+ var envelope struct{Schema string `json:"schema"`}
+ if err:=json.Unmarshal(raw,&envelope);err!=nil{return fail()}
+ keys:=[]string{"schema","source_policy","library_manifest_file","library_manifest_sha256","registration_manifest_file","registration_manifest_sha256"}
+ if envelope.Schema==typedIROwnedArchiveMaterialSchema{keys=append(keys,"opaque_source_snapshot_file","opaque_source_snapshot_sha256")}
+ if _,err:=typedIRDependencyCapsuleKeys(raw,keys...);err!=nil{return nil,err}
  var out typedIROwnedArchiveCombinedSpec
  d=json.NewDecoder(bytes.NewReader(raw));d.DisallowUnknownFields();if err:=d.Decode(&out);err!=nil{return nil,err}
- if out.Schema!=typedIROwnedArchiveCombinedSchema||out.SourcePolicy!=typedIROwnedArchiveCombinedPolicy||
+ if !(out.Schema==typedIROwnedArchiveCombinedSchema&&out.SourcePolicy==typedIROwnedArchiveCombinedPolicy||out.Schema==typedIROwnedArchiveMaterialSchema&&out.SourcePolicy==typedIROwnedArchiveMaterialPolicy)||
  !typedIRManualRelative(out.LibraryManifestFile,".json")||filepath.Base(out.LibraryManifestFile)!=out.LibraryManifestFile||
  !typedIRManualRelative(out.RegistrationManifestFile,".json")||filepath.Base(out.RegistrationManifestFile)!=out.RegistrationManifestFile||
  out.LibraryManifestFile==out.RegistrationManifestFile||!typedIRManualCanonicalDigest(out.LibraryManifestSHA256)||
  !typedIRManualCanonicalDigest(out.RegistrationManifestSHA256){return fail()}
+ if out.Schema==typedIROwnedArchiveMaterialSchema{
+  if !typedIRManualRelative(out.OpaqueSourceSnapshotFile,".json")||filepath.Base(out.OpaqueSourceSnapshotFile)!=out.OpaqueSourceSnapshotFile||
+   !typedIRManualCanonicalDigest(out.OpaqueSourceSnapshotSHA256)||out.OpaqueSourceSnapshotFile==out.LibraryManifestFile||out.OpaqueSourceSnapshotFile==out.RegistrationManifestFile{return fail()}
+ }else if out.OpaqueSourceSnapshotFile!=""||out.OpaqueSourceSnapshotSHA256!=""{return fail()}
  return &out,nil
 }
 func typedIROwnedArchiveCombinedCapture(root,path string,raw []byte)(*typedIROwnedArchiveCombinedInputs,error){
@@ -63,11 +77,17 @@ func typedIROwnedArchiveCombinedCapture(root,path string,raw []byte)(*typedIROwn
  supplement,err:=typedIRDecodeArchivedOwnedStartupSupplement(startup);if err!=nil{return nil,err}
  resource,rp,err:=typedIRReadArchivedOwnedStartupResourceManifest(root,supplement);if err!=nil{return nil,err}
  if rp!=library.sourcePath||!bytes.Equal(resource,library.sourceManifest){return fail("same actual original V11 resource manifest in both explicit inputs")}
+ var snapshot []byte;var snapshotPath string
+ paths:=[]string{path,libraryPath,registrationPath,sp,rp,library.cargoPath,filepath.Join(root,library.source.Cargo.ManifestFile),filepath.Join(root,library.source.Cargo.LockFile)}
+ if spec.Schema==typedIROwnedArchiveMaterialSchema{
+  snapshot,snapshotPath,err=typedIROwnedArchiveLibraryReadFile(root,spec.OpaqueSourceSnapshotFile,spec.OpaqueSourceSnapshotSHA256);if err!=nil{return nil,err}
+  if len(snapshot)==0{return fail("actual exact retained opaque stock source snapshot")};paths=append(paths,snapshotPath)
+ }
  seen:=map[string]bool{}
- for _,p:=range []string{path,libraryPath,registrationPath,sp,rp,library.cargoPath,filepath.Join(root,library.source.Cargo.ManifestFile),filepath.Join(root,library.source.Cargo.LockFile)}{
+ for _,p:=range paths{
   if seen[p]{return fail("distinct physical manifest and Cargo inputs")};seen[p]=true
  }
- return &typedIROwnedArchiveCombinedInputs{spec:spec,raw:append([]byte(nil),raw...),path:path,root:root,library:library,registrationRaw:registration,registrationPath:registrationPath},nil
+ return &typedIROwnedArchiveCombinedInputs{spec:spec,raw:append([]byte(nil),raw...),path:path,root:root,library:library,registrationRaw:registration,registrationPath:registrationPath,opaqueSnapshotRaw:snapshot,opaqueSnapshotPath:snapshotPath},nil
 }
 func (in *typedIROwnedArchiveCombinedInputs) recheck()error{
  if in==nil{return fmt.Errorf("missing explicit combined archive input")}
@@ -90,7 +110,7 @@ func prepareTypedIROwnedArchiveCombinedInput(src,name string)(*typedIROwnedArchi
  if name==""{return nil,nil}
  path,raw,err:=typedIRManualInputBytes(&IRProgram{Compiler:&Compiler{root:src}},name);if err!=nil{return nil,nil}
  var envelope struct{Schema string `json:"schema"`}
- if err:=json.Unmarshal(raw,&envelope);err!=nil||envelope.Schema!=typedIROwnedArchiveCombinedSchema{return nil,nil}
+ if err:=json.Unmarshal(raw,&envelope);err!=nil||envelope.Schema!=typedIROwnedArchiveCombinedSchema&&envelope.Schema!=typedIROwnedArchiveMaterialSchema{return nil,nil}
  return typedIROwnedArchiveCombinedCapture(filepath.Dir(path),path,raw)
 }
 type typedIROwnedArchiveCombinedRefusal struct{

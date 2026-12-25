@@ -21,17 +21,26 @@ type typedIROwnedV11EntryHandleIRReport struct{
  DirectHandCalls []typedIROwnedV11EntryHandleCall `json:"direct_hand_call_references"`
  ForwardingCalls []typedIROwnedV11EntryHandleCall `json:"direct_forwarding_call_references"`
  DynamicCalls []typedIROwnedV11EntryHandleCall `json:"dynamic_interface_calls_unresolved_concrete"`
+ ConcreteChildCalls []typedIROwnedV11EntryHandleCall `json:"actual_generated_child_direct_view_receiver_calls,omitempty"`
  DiscardedRetiredChildCalls []IRSpan `json:"discarded_after_same_owner_close_source_calls"`
 }
 
 func typedIROwnedV11EntryHandleIRFence(p *IRProgram,m typedIROwnedV11Manifest,entry *typedIROwnedV11EntryIRReport,forwarded *typedIROwnedForwardedBoundsSource)(*typedIROwnedV11EntryHandleIRReport,error){
+ return typedIROwnedV11HandleIRFenceScope(p,m,entry,forwarded,nil,nil)
+}
+func typedIROwnedV11CombinedHandleIRFence(p *IRProgram,m typedIROwnedV11Manifest,entry *typedIROwnedV11EntryIRReport,forwarded *typedIROwnedForwardedBoundsSource,
+ views *typedIROwnedV11SingleViewSourceReport,proofs []*typedIROwnedArchivedSingleViewIRProof)(*typedIROwnedV11EntryHandleIRReport,error){
+ return typedIROwnedV11HandleIRFenceScope(p,m,entry,forwarded,views,proofs)
+}
+func typedIROwnedV11HandleIRFenceScope(p *IRProgram,m typedIROwnedV11Manifest,entry *typedIROwnedV11EntryIRReport,forwarded *typedIROwnedForwardedBoundsSource,
+ views *typedIROwnedV11SingleViewSourceReport,proofs []*typedIROwnedArchivedSingleViewIRProof)(*typedIROwnedV11EntryHandleIRReport,error){
  fail:=func(reason string)(*typedIROwnedV11EntryHandleIRReport,error){return nil,fmt.Errorf("unproved actual disposable entry handle IR: %s",reason)}
  if p==nil||entry==nil||entry.scratch==nil||entry.bindings==nil||
  entry.bindings.Program!=entry.scratch||entry.bindings.Graph==nil||entry.bindings.Graph.selectedSourceProgram!=p||
  entry.bindings.Graph.archiveCutObservation==nil{return fail("actual complete disposable IR")}
  scratch,q:=entry.scratch,entry.bindings.Graph
  combined:=typedIROwnedArchivedCombinedIRScope(scratch,entry.bindings,p)
- if combined{if entry.Status!="complete_combined_cfg_observation_not_execution"{return fail("actual complete combined CFG")}}else if !q.archiveCutObservation.entryOnly||entry.Status!="complete_entry_cfg_observation_not_execution"{return fail("actual complete entry-only CFG")}
+ if combined{if entry.Status!="complete_combined_cfg_observation_not_execution"||views==nil||views.Status!="combined_source_observations_only_no_execution_or_omission_authority"||len(proofs)==0||len(proofs)!=len(views.Observations){return fail("actual complete combined CFG and exact selected generated child view proofs")}}else if !q.archiveCutObservation.entryOnly||entry.Status!="complete_entry_cfg_observation_not_execution"{return fail("actual complete entry-only CFG")}
  owner,err:=typedIROwnedV11CheckedNamed(p,m.Resource.Package,m.Resource.Type);if err!=nil{return nil,err}
  child,err:=typedIROwnedV11CheckedNamed(p,m.Child.Package,m.Child.Type);if err!=nil{return nil,err}
  roster,err:=typedIROwnedV11CheckedInterfaceRoster(p,m);if err!=nil{return nil,err}
@@ -74,6 +83,12 @@ func typedIROwnedV11EntryHandleIRFence(p *IRProgram,m typedIROwnedV11Manifest,en
   if f.Closure!=0||f.Decl==nil{return fail("entry closure frame requires its own actual owner capture proof")}
   source,e:=typedIRDiagnosticDeclarationFor(p,f.File,f.Decl);if e!=nil{return nil,e}
   typeAt:=func(id IRTypeID)types.Type{if id==0||int(id)>=len(scratch.Types){return nil};return scratch.Types[id].Go}
+  if combined&&f.Receiver!=0&&int(f.Receiver)<len(scratch.Symbols)&&kind(typeAt(scratch.Symbols[f.Receiver].Type))==3{
+   actual,e:=typedIROwnedArchivedCombinedConcreteChildHandle(p,entry.bindings,source,f,ops,views,proofs,kind,nested)
+   if e!=nil{return nil,e}
+   out.ConcreteChildCalls=append(out.ConcreteChildCalls,actual)
+   continue
+  }
   valueType:=func(id IRValueID)types.Type{if id==0||int(id)>=len(f.Values){return nil};return typeAt(f.Values[id].Type)}
   vk:=func(id IRValueID)int{return kind(valueType(id))}
   local:=map[IRSymbolID]bool{}
@@ -89,7 +104,7 @@ func typedIROwnedV11EntryHandleIRFence(p *IRProgram,m typedIROwnedV11Manifest,en
    if z.Kind!=IRPlaceSymbol||!local[z.Symbol]{return 0,k}
    return z.Symbol,k
   }
-  for _,place:=range f.Places[1:]{if k:=kind(typeAt(place.Type));k!=0{if place.Kind!=IRPlaceSymbol||!local[place.Symbol]{return fail("nonlocal or aggregate handle place")}}}
+  for _,place:=range f.Places[1:]{if k:=kind(typeAt(place.Type));k!=0{if place.Kind!=IRPlaceSymbol||!local[place.Symbol]{return fail(fmt.Sprintf("nonlocal or aggregate handle place caller=%s instance=%d place=%d kind=%d symbol=%d source=%v",source.ID,f.Instance,place.ID,place.Kind,place.Symbol,place.Span))}}}
   sourceCalls:=map[IRSpan]*ast.CallExpr{}
   ast.Inspect(f.Body,func(n ast.Node)bool{if _,ok:=n.(*ast.FuncLit);ok{return false};if c,ok:=n.(*ast.CallExpr);ok{sourceCalls[p.SpanNode(c)]=c};return true})
   type loc struct{block IRBlockID;index int;instr IRInstr}
@@ -221,4 +236,152 @@ func typedIROwnedV11EntryHandleIRFence(p *IRProgram,m typedIROwnedV11Manifest,en
   }
  }
  return out,nil
+}
+
+
+// The actual combined graph includes generated concrete child method
+// bodies, unlike the prior caller-only handle observation. Their sole
+// original direct view receiver is a checked distinct IR storage role.
+// Rejoin the actual combined View/Copy proof, then independently
+// census ALL resource-valued slots/places/values/uses in this frame;
+// no general concrete child handle or receiver escape is admitted.
+func typedIROwnedArchivedCombinedConcreteChildHandle(source *IRProgram,b *typedIRInstanceBindings,row typedIRDiagnosticDeclaration,f *IRFunction,
+ ops map[*types.Func]typedIROwnedV11AdapterSpec,views *typedIROwnedV11SingleViewSourceReport,proofs []*typedIROwnedArchivedSingleViewIRProof,
+ kind func(types.Type)int,nested func(types.Type,map[types.Type]bool)bool)(typedIROwnedV11EntryHandleCall,error){
+ var out typedIROwnedV11EntryHandleCall
+ fail:=func(reason string)(typedIROwnedV11EntryHandleCall,error){return out,fmt.Errorf("unproved actual combined generated child receiver %s: %s",row.ID,reason)}
+ if source==nil||b==nil||b.Program==nil||!typedIROwnedArchivedCombinedIRScope(b.Program,b,source)||f==nil||f.Receiver==0||f.Closure!=0||
+ f.InitOwner||f.ManualAdapter!=0||f.Decl==nil||row.origin==nil||row.decl!=f.Decl||views==nil||len(proofs)!=len(views.Observations){return fail("same actual combined source/frame/view proof roster")}
+ p,q:=b.Program,b.Graph
+ inst:=q.Instance(f.Instance);spec,ok:=ops[row.origin]
+ if !ok||spec.ID!=row.ID||spec.Owner!="child"||spec.Mode!="generated_method"||inst==nil||inst.Origin!=row.origin||
+ inst.Decl!=f.Decl||inst.External||inst.Signature==nil||inst.Signature.Recv()==nil||p.Function(f.Symbol)!=f||
+ q.archiveCutObservation.seen[f.Instance]!=""||int(f.Receiver)>=len(p.Symbols){return fail("actual selected original generated child declaration")}
+ originalSignature,ok:=inst.Origin.Type().(*types.Signature)
+ if !ok||originalSignature.Recv()==nil||!types.Identical(originalSignature,inst.Signature)||!types.Identical(originalSignature.Recv().Type(),inst.Signature.Recv().Type()){return fail("actual selected source declaration receiver ABI")}
+ recv:=p.Symbols[f.Receiver]
+ if recv.ID!=f.Receiver||recv.Object!=originalSignature.Recv()||recv.Kind!=IRSymbolVar||recv.Global||recv.External||
+ recv.Type==0||int(recv.Type)>=len(p.Types)||kind(p.Types[recv.Type].Go)!=3||!types.Identical(p.Types[recv.Type].Go,inst.Signature.Recv().Type()){
+  return fail("actual direct concrete child receiver formal identity")
+ }
+ var view *typedIROwnedSingleViewSource
+ var site *typedIROwnedArchivedSingleViewSite
+ seen:=0;unobservedForward:=false
+ for _,obs:=range views.Observations{
+  if obs.Proof==nil||obs.Status!="checked_source_only"{return fail("actual complete checked combined view source roster")}
+  src:=obs.Proof
+  if src.program!=source||src.forward!=inst.Origin&&src.copyMethod!=inst.Origin{continue}
+  for _,proof:=range proofs{
+   if proof==nil||proof.Policy!="combined-source-and-ir-nil-copy-checked-observer-no-execution"||
+    proof.combinedProgram!=p||proof.combinedSource!=source||proof.combinedBindings!=b{continue}
+   chosen:=proof.CopyViewSite;unobserved:=false
+   if src.forward==inst.Origin{
+    chosen=proof.ForwardSite
+    if chosen==nil&&proof.CopyViewSite!=nil&&proof.CopyViewSite.Declaration==src.View.ID{
+     // A required concrete interface table method can be generated
+     // even when the current original observer never calls it. Prove
+     // its real source forward return/receiver separately; do not
+     // fabricate a caller observer in the observed copy proof.
+     copyInstance:=q.Instance(proof.CopyViewSite.Instance)
+     if copyInstance!=nil&&copyInstance.Origin==src.copyMethod{
+      var err error
+      chosen,err=typedIROwnedArchivedCombinedUnobservedForwardSite(source,b,f,src,proof)
+      if err!=nil{return out,err};unobserved=true
+     }
+    }
+   }
+   if chosen==nil||chosen.Instance!=f.Instance||chosen.Declaration!=src.View.ID{continue}
+   seen++;view=src;site=chosen;unobservedForward=unobserved
+  }
+ }
+ if seen!=1||view==nil||site==nil{return fail("unique same actual direct generated child view/copy site")}
+ call:=view.copyViewCall;if inst.Origin==view.forward{call=view.forwardViewCall}
+ if call==nil||source.SpanNode(call)!=site.Span{return fail("actual original physical direct view call")}
+ if site.Block==0||int(site.Block)>=len(f.Blocks)||site.Instruction<0||site.Instruction>=len(f.Blocks[site.Block].Instrs){return fail("actual direct view call location")}
+ if err:=typedIROwnedArchivedDirectViewDispatchScope(p,b,view,f,site.Block,site.Instruction,call,site.Declaration,true);err!=nil{return out,err}
+ direct:=f.Blocks[site.Block].Instrs[site.Instruction]
+ method,methodBlock,methodIndex,ok:=typedIRManualMethodValueProducer(f,direct.Callee)
+ if !ok||methodBlock!=site.Block||methodIndex>=site.Instruction||len(method.Inputs)!=1{return fail("actual selected MethodRef receiver sample")}
+ sampled:=method.Inputs[0]
+ at,load,ok:=typedIRManualResourceProducer(f,sampled)
+ if !ok||load.Op!=IRLoad||len(load.Places)!=1||len(load.Results)!=1||load.Results[0]!=sampled||
+  load.Places[0]==0||int(load.Places[0])>=len(f.Places){return fail("actual sole receiver load")}
+ receiverPlace:=load.Places[0]
+ typeAt:=func(id IRTypeID)types.Type{if id==0||int(id)>=len(p.Types){return nil};return p.Types[id].Go}
+ for _,group:=range [][]IRSymbolID{f.Params,f.Results,f.Locals,f.Captures,f.CapturedCells}{
+  for _,id:=range group{
+   if id==0||id==f.Receiver||int(id)>=len(p.Symbols){return fail("unexpected resource receiver storage role")}
+   t:=typeAt(p.Symbols[id].Type);if t==nil||nested(t,map[types.Type]bool{}){return fail("other local storage contains resource handle")}
+  }
+ }
+ values,places,loads,uses:=0,0,0,0
+ for _,v:=range f.Values[1:]{
+  t:=typeAt(v.Type);if t==nil{return fail("unknown actual value type")}
+  if k:=kind(t);k!=0{if k!=3||v.ID!=sampled{return fail("additional resource-typed SSA value")};values++}else if nested(t,map[types.Type]bool{}){return fail("nested actual resource SSA value")}
+ }
+ for _,pl:=range f.Places[1:]{
+  t:=typeAt(pl.Type);if pl.Kind==IRPlaceBlank&&pl.Type==0{continue}
+  if t==nil{return fail("unknown actual place type")}
+  if k:=kind(t);k!=0{
+   if k!=3||pl.ID!=receiverPlace||pl.Kind!=IRPlaceSymbol||pl.Symbol!=f.Receiver||pl.Parent!=0||pl.Base!=0||pl.Index!=0||len(pl.Field)!=0{return fail("additional resource-typed place")}
+   places++
+  }else if nested(t,map[types.Type]bool{}){return fail("nested actual resource place")}
+  if pl.Base==sampled||pl.Index==sampled{return fail("sampled child receiver used as projected place")}
+ }
+ for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
+  if i.Symbol==f.Receiver||len(i.SelectCases)!=0{return fail("unexpected direct receiver storage or asynchronous operation")}
+  for _,pl:=range i.Places{if pl==receiverPlace{if i.Op!=IRLoad||block.ID!=at.block||j!=at.index{return fail("unexpected receiver place use")};loads++}}
+  for _,v:=range i.Inputs{if v==sampled{if i.Op!=IRMethodRef||block.ID!=methodBlock||j!=methodIndex{return fail("unexpected actual sampled handle use")};uses++}}
+  if i.Callee==sampled{return fail("sampled resource used as callable")}
+  for _,v:=range i.Results{if v==sampled&&(i.Op!=IRLoad||block.ID!=at.block||j!=at.index){return fail("redefined sampled receiver")}}
+ }}
+ for _,block:=range f.Blocks[1:]{for _,v:=range block.Term.Inputs{if v==sampled||v==direct.Callee{return fail("actual concrete receiver/callable escape")}}}
+ if values!=1||places!=1||loads!=1||uses!=1{return fail("complete sole original checked receiver place/value/load/use census")}
+ status:="actual_generated_concrete_child_direct_view_receiver_reference"
+ if unobservedForward{status="actual_unobserved_generated_concrete_child_forward_receiver_reference"}
+ return typedIROwnedV11EntryHandleCall{row.ID,site.Span,site.Declaration,status},nil
+}
+
+
+func typedIROwnedArchivedCombinedUnobservedForwardSite(source *IRProgram,b *typedIRInstanceBindings,f *IRFunction,
+ view *typedIROwnedSingleViewSource,proof *typedIROwnedArchivedSingleViewIRProof)(*typedIROwnedArchivedSingleViewSite,error){
+ fail:=func(detail string)(*typedIROwnedArchivedSingleViewSite,error){return nil,fmt.Errorf("unproved actual unobserved generated child forward body: %s",detail)}
+ if source==nil||b==nil||b.Program==nil||!typedIROwnedArchivedCombinedIRScope(b.Program,b,source)||f==nil||view==nil||view.program!=source||
+ view.forward==nil||view.forwardViewCall==nil||view.copyMethod==nil||view.view==nil||
+ proof==nil||proof.Policy!="combined-source-and-ir-nil-copy-checked-observer-no-execution"||
+ proof.combinedSource!=source||proof.combinedBindings!=b||proof.combinedProgram!=b.Program||proof.ForwardSite!=nil||
+ proof.CopyViewSite==nil||proof.CopyAppendSite==nil||proof.CopyViewSite.Instance!=proof.CopyAppendSite.Instance||
+ proof.CopyViewSite.Declaration!=view.View.ID{return fail("same actual combined selected source pair/observed Copy proof")}
+ p,q:=b.Program,b.Graph
+ if q.archiveCutObservation==nil||q.archiveCutObservation.dynamicRoots==nil||q.archiveCutObservation.dynamicRoots.roster==nil{return fail("actual required concrete method table source credential")}
+ inst:=q.Instance(f.Instance);copyInstance:=q.Instance(proof.CopyViewSite.Instance)
+ if inst==nil||inst.Origin!=view.forward||inst.Decl!=view.Forward.decl||f.Decl!=inst.Decl||
+ f.InitOwner||f.Closure!=0||f.Receiver==0||q.archiveCutObservation.seen[f.Instance]!=""||
+ copyInstance==nil||copyInstance.Origin!=view.copyMethod||proof.appendFunction==nil||proof.appendFunction.Instance!=copyInstance.ID{
+  return fail("actual generated forward and same family observed generated Copy frame")
+ }
+ demanded:=0
+ for _,root:=range q.archiveCutObservation.dynamicRoots.roots{if root.Func==inst.Origin&&len(root.TypeArgs)==0{demanded++}}
+ if demanded!=1{return fail("exact unobserved generated forward still demanded by checked concrete method table")}
+ for _,call:=range view.Calls{if call.Method==view.Forward.ID{return fail("actual forward caller observer already exists")}}
+ for _,refs:=range q.refs{for _,ref:=range refs{
+  if ref.Origin==inst.Origin||ref.DynamicInterface&&ref.Origin!=nil&&q.archiveCutObservation.dynamicRoots.roster.byMethod[ref.Origin.Origin()]==inst.Origin{
+   return fail("unexpected direct/dynamic actual source reference to unobserved generated forward")
+  }
+ }}
+ span:=source.SpanNode(view.forwardViewCall)
+ if span!=view.ForwardCall{return fail("same checked original forward source call span")}
+ var chosen *typedIROwnedArchivedSingleViewSite
+ for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
+  if i.Op!=IRCall||i.Span!=span{continue}
+  if chosen!=nil||!typedIROwnedTransientViewOperands(i)||len(i.Results)!=1||
+   !typedIROwnedTransientBytes(typedIRMethodSiteValueType(p,f,i.Results[0])){return fail("actual unique forward direct view call result carrier")}
+  if e:=typedIROwnedArchivedDirectViewDispatchScope(p,b,view,f,block.ID,j,view.forwardViewCall,view.View.ID,true);e!=nil{return nil,e}
+  uses,terms,e:=typedIROwnedArchivedViewValueUses(f,i.Results[0]);if e!=nil{return nil,e}
+  if len(uses)!=0||len(terms)!=1||terms[0]!=block.ID||block.Term.Kind!=IRReturn||block.Term.UseResultSlots||
+   len(block.Term.Inputs)!=1||block.Term.Inputs[0]!=i.Results[0]||j+1!=len(block.Instrs){return fail("actual original forward sole immediate return and value epoch")}
+  chosen=&typedIROwnedArchivedSingleViewSite{Declaration:view.View.ID,Instance:f.Instance,Block:block.ID,Instruction:j,Span:i.Span}
+ }}
+ if chosen==nil{return fail("actual demanded generated forward body lacks direct view return")}
+ return chosen,nil
 }

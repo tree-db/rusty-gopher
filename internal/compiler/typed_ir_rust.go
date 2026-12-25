@@ -25,6 +25,8 @@ type irRustEmitter struct {
 	interfaces *typedIRInterfacePlanner
  archiveLibrary *typedIROwnedArchiveLibraryBinding // explicit private compile-only per-function renderer only
  archiveLibraryClasses []byte // exact stock default table, never global append profile
+ archiveRunnable *typedIROwnedArchivedRunnableBinding // distinct exact final bounded original runtime proof only
+ archiveRunnableClasses []byte // exact stock default nil-Copy classes for actual final selected sites
 	typePath map[IRTypeID]bool // active recursive type-rendering path
 	boundedAppendBlock IRBlockID // exact current ordinary instruction owner, never a supplied textual location
 	boundedAppendIndex int
@@ -69,7 +71,7 @@ func (e irRustEmitter) rustType(id IRTypeID)(string,error){
 	if code,handled,err:=e.manualResourceType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.manualLocalResourceType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.ownedV7Type(id);handled||err!=nil{return code,err}
- if code,handled,err:=typedIROwnedArchiveLibraryNominalType(e.archiveLibrary,e.p,id);handled||err!=nil{return code,err}
+ if code,handled,err:=typedIROwnedArchiveLibraryNominalType(e.archivedOwnedCarrierBinding(),e.p,id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.testingType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.interfaceType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.callableType(id);handled||err!=nil{return code,err}
@@ -369,6 +371,7 @@ func(e irRustEmitter) call(i IRInstr)(string,error){
 }
 
 func(e irRustEmitter) instruction(i IRInstr)(string,error){
+ if e.archiveRunnable!=nil{if code,handled,err:=e.renderArchivedRunnableStartupCall(i);handled||err!=nil{return code,err}}
 	if i.Op==IRManualLocalResourceInvoke{return renderTypedIRManualLocalResourceInvoke(e,i)}
 	if i.Op==IRManualInvoke{return renderTypedIRManualInvoke(e,i)}
 	if i.Op==IRManualInit{return renderTypedIRManualInit(e,i)}
