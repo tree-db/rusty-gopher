@@ -1509,6 +1509,41 @@ func(l *irASTLower) builtin(n *ast.CallExpr,b *types.Builtin,want int,op IROp)[]
     spread:=n.Ellipsis.IsValid()
     if spread&&b.Name()!="append"{l.bad(n,"unproved builtin spread")}
     if b.Name()=="min"||b.Name()=="max"{return l.minMaxBuiltin(n,b,want,op)}
+    // The actual Go checker determines the component width of a
+    // nonconstant complex construction. Contextual untyped constants
+    // round directly to that component type before materialization.
+    if b.Name()=="complex"&&op==IRCall{
+        if spread||want!=1||len(n.Args)!=2{l.bad(n,"checked dynamic complex construction requires two scalar operands")}
+        result:=l.goType(n)
+        var target types.Type
+        switch typedIRComplexKind(result){
+        case types.Complex64:target=types.Typ[types.Float32]
+        case types.Complex128:target=types.Typ[types.Float64]
+        default:l.bad(n,"checked dynamic complex construction lacks concrete component width")
+        }
+        var args []IRValueID
+        for _,arg:=range n.Args{
+            tv,known:=l.p.Info.Types[ast.Unparen(arg)]
+            if !known||tv.Type==nil{l.bad(arg,"complex component lacks actual checked operand")}
+            checked:=l.actual(tv.Type,arg)
+            if checked==nil{l.bad(arg,"complex component lacks actual checked type")}
+            if irIsUntyped(checked){
+                if tv.Value==nil||!types.AssignableTo(checked,target){l.bad(arg,"complex constant differs from checked component width")}
+                args=append(args,l.constValue(arg,target,tv.Value))
+            }else{
+                actual,ok:=types.Unalias(checked).Underlying().(*types.Basic)
+                want,known:=target.(*types.Basic)
+                if !ok||!known||actual.Kind()!=want.Kind()||actual.Info()&types.IsFloat==0{l.bad(arg,"complex component differs from checked width")}
+                // The actual checker admits a defined float type here.
+                // This is a builtin operand, not an assignment to the
+                // predeclared float type: keep its checked nominal type.
+                v:=l.single(arg)
+                if !types.Identical(l.valueTypes[v],checked){l.bad(arg,"complex sampled component differs from checked type")}
+                args=append(args,v)
+            }
+        }
+        return l.emit(n,IRInstr{Op:IRCall,Symbol:l.symbol(b,n.Fun),Inputs:args,Type:l.typeID(result,n)},result)
+    }
     var args []IRValueID
     // make/new carry their checked result type, not a runtime evaluation
     // of the syntactic type operand. Their source argument order is kept.

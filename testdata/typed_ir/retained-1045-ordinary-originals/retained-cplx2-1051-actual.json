@@ -1,0 +1,336 @@
+{
+  "cases": [
+    {
+      "comparison": "exact-raw-streams-and-status",
+      "id": "complex-scalar-dynamic-grid",
+      "mapped": {
+        "path": "src/go/main.rs",
+        "sha256": "54cecf3955a42dc06fb84ce838c4aaefe24cd7355c9d16a6c0cd9233f7276163"
+      },
+      "native": {
+        "exit": 0,
+        "stderr": "51202281a2ffbdfad05a1907560a0de4cc7dc307f2dd04d91e40e6c9cfa7f0b5",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "profiles": {
+        "debug": {
+          "binary_sha256": "ed456b1649678d9a3571f3ec3a4d554d99bbf91924c2d9a00cf3b81a8e6aac9f",
+          "build": {
+            "exit": 0,
+            "stderr": "313dce93cf31387e1fc4007b0e6648974312c2dff8451a1901a83cede8365476",
+            "stdout": "48cf2b2f4de8060168191cb796fae9e089d152c1aa9ba32a72c6d91a628fc71f"
+          },
+          "dep_info_sha256": "b9befcf9e35e974784f5a7c6f8b080d37f9813f6302450435bff76329ad10698",
+          "run": {
+            "exit": 0,
+            "stderr": "51202281a2ffbdfad05a1907560a0de4cc7dc307f2dd04d91e40e6c9cfa7f0b5",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "70774f9bbc32578c1013a2ec7d4fe26aac936597b0960344bb3154b55ba3ffdf",
+          "build": {
+            "exit": 0,
+            "stderr": "0fce8755b674f383c99d36c3caf72f52cf663994b387fa1f64b1fd5f325ba977",
+            "stdout": "eec695bc9ff0fa404b360003ccbb556276a2494e782fa1d79cd90c94084c4f4e"
+          },
+          "dep_info_sha256": "af902c7b1ad00d203dd59d03260a08c93e4e60146d4b1f91c1a0258a927e8788",
+          "run": {
+            "exit": 0,
+            "stderr": "51202281a2ffbdfad05a1907560a0de4cc7dc307f2dd04d91e40e6c9cfa7f0b5",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        }
+      },
+      "retained_neutral_oracle": false,
+      "source_sha256": "72269299816701223afc64d811adb34df0c681c78fc2fb83267a3d5fda5cdb59",
+      "status": "pass",
+      "translation": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+      }
+    },
+    {
+      "batch_sha256": "5c3c642f5c954d3b7e8d0901dbbc851e421de23dc55c2ba06700bbb2177e417e",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 0,
+        "detail": "typed complex scalars require the checked ordinary scalar-only ownership profile",
+        "line": 0,
+        "path": ""
+      },
+      "expected_refusal_detail": "typed complex scalars require the checked ordinary scalar-only ownership profile",
+      "id": "array-complex",
+      "native": {
+        "exit": 0,
+        "stderr": "f5b2f0e5e05da6bef304bd871a0bfdfa5f7a91676fdd47035983361a79c57858",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "0f02e2604f286b80a9bf97d2374e16dbce350158ccda1615b0b13c423e2f1cd4",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "4884ae44cd89dc9f7e16321b53fb1deac61608351a6c8b32e06acc6fe5bd024a",
+        "stdout": "275b537b0371266cebdc1f34f0eab5f71183c4e6be34ae980b139a7a6acc1c71"
+      }
+    },
+    {
+      "batch_sha256": "fd382bb86f379f1cd375db71db6098a23ff59fe90a3455e357e63005aae28393",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 0,
+        "detail": "typed complex scalars require the checked ordinary scalar-only ownership profile",
+        "line": 0,
+        "path": ""
+      },
+      "expected_refusal_detail": "typed complex scalars require the checked ordinary scalar-only ownership profile",
+      "id": "map-complex",
+      "native": {
+        "exit": 0,
+        "stderr": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "c7b5d1d56ff8cacfd1b4ff4360072e6e6a598efc6cf8c0ebde37879d54c4f755",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "4884ae44cd89dc9f7e16321b53fb1deac61608351a6c8b32e06acc6fe5bd024a",
+        "stdout": "fec6d64d9e51c333dd9403195f45e5be8fbe2dff751c7da92f43defff2b6c189"
+      }
+    },
+    {
+      "batch_sha256": "444daee0d7bc660b14c9e3bc372b3bebc81bcab75852f962607aab9fa5f82784",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 0,
+        "detail": "typed complex scalars require the checked ordinary scalar-only ownership profile",
+        "line": 0,
+        "path": ""
+      },
+      "expected_refusal_detail": "typed complex scalars require the checked ordinary scalar-only ownership profile",
+      "id": "pointer-complex",
+      "native": {
+        "exit": 0,
+        "stderr": "a17fcf0a2f50e2d495e4f90ce263410edc183add6c62699a2facbccf60410f74",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "c856392d19889a82c27461b9aa3658c895b0b7e196edf973c271d645d21866b9",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "4884ae44cd89dc9f7e16321b53fb1deac61608351a6c8b32e06acc6fe5bd024a",
+        "stdout": "76543ce9838ed46f802fdc527242078380e9b57308ecce065dc9da893f3a1aab"
+      }
+    },
+    {
+      "batch_sha256": "131b2ad1c16df5b5f2b6f8620f154c1c18f36da74fb9cd737f088bab351905c8",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 0,
+        "detail": "typed complex scalars require the checked ordinary scalar-only ownership profile",
+        "line": 0,
+        "path": ""
+      },
+      "expected_refusal_detail": "typed complex scalars require the checked ordinary scalar-only ownership profile",
+      "id": "boxed-complex",
+      "native": {
+        "exit": 0,
+        "stderr": "f5b2f0e5e05da6bef304bd871a0bfdfa5f7a91676fdd47035983361a79c57858",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "1599f3bde6a08a2c94d85f93f19a195107343b0e6c5f44620ca4fe24b8f7f052",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "4884ae44cd89dc9f7e16321b53fb1deac61608351a6c8b32e06acc6fe5bd024a",
+        "stdout": "b1788d40621c4187250783277948d8d1fe7a95874ef913b6bd6aafc3c9d5ea31"
+      }
+    },
+    {
+      "batch_sha256": "4adcc3e2027a8c6ce212fb1d100ef28abda2c521a8f328d8e90cdd4fab67b4d4",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 0,
+        "detail": "typed complex scalars require the checked ordinary scalar-only ownership profile",
+        "line": 0,
+        "path": ""
+      },
+      "expected_refusal_detail": "typed complex scalars require the checked ordinary scalar-only ownership profile",
+      "id": "callback-complex",
+      "native": {
+        "exit": 0,
+        "stderr": "988999f89a8f99889be3f2d3904e47bac31e869a448af72781999f89635bd9d9",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "4e7c37e7c76066b593683df79dbad9a67f5c27d9a63d3c28657ca91afa7c3280",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "4884ae44cd89dc9f7e16321b53fb1deac61608351a6c8b32e06acc6fe5bd024a",
+        "stdout": "a461a2a448162dde67b802d5547c48c9b2f8e0a2ef23d9d6dd0135b8f6dd271e"
+      }
+    },
+    {
+      "batch_sha256": "6d7e786e9ee4621a47d0eff30c31c56920a2ed1bdf8bbf3f6f0ecf2a5e7c7629",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 0,
+        "detail": "typed complex scalars require the checked ordinary scalar-only ownership profile",
+        "line": 0,
+        "path": ""
+      },
+      "expected_refusal_detail": "typed complex scalars require the checked ordinary scalar-only ownership profile",
+      "id": "opaque-complex",
+      "native": {
+        "exit": 0,
+        "stderr": "f5b2f0e5e05da6bef304bd871a0bfdfa5f7a91676fdd47035983361a79c57858",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "73d9ddd655fed335771af4222f875bea16575bbda2862627176fa708d9bc2386",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "4884ae44cd89dc9f7e16321b53fb1deac61608351a6c8b32e06acc6fe5bd024a",
+        "stdout": "1d34512e740a0eeca2b2a84bcac1d844909d86533240cea696e2b47da72bd516"
+      }
+    },
+    {
+      "comparison": "exact-raw-streams-and-status",
+      "id": "ken-cplx2",
+      "mapped": {
+        "path": "src/go/cplx2.rs",
+        "sha256": "524b4fb92694094e28fdd525c0c83892def2b8fc899a3333fec093c1fa0fbb92"
+      },
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": false,
+      "neutral_native_executed": false,
+      "prior_primary": {
+        "code": "typed-ir-unsupported",
+        "column": 6,
+        "detail": "typed-ir type not yet lowered: complex64",
+        "line": 33,
+        "path": "cplx2.go"
+      },
+      "profiles": {
+        "debug": {
+          "binary_sha256": "20da2d84928af9b81d2e399c8e87e41ccce38b9bd3c8c0f2ea196c0681ad524a",
+          "build": {
+            "exit": 0,
+            "stderr": "1e5e0b3653851702e31a8170bdb9a19b461f9299d87e464523161ca2715c5f1e",
+            "stdout": "7fb4e8bf1b34222b159d19390060010d48ce0884718370e9033f5b2ede416417"
+          },
+          "dep_info_sha256": "c4edb03b6faa7b44727f55f14e031939ce6c3e4b3ba37993dc3274a2a69f6817",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "5a108d2b96457a2cb05a8a9b056bbe0cd92165d503d2411e4ca96a5724fa5866",
+          "build": {
+            "exit": 0,
+            "stderr": "ac49b9c7687a6bbf0642795207f5365bfe76da575da88f860d4a80b5a72f94df",
+            "stdout": "ca9fbdd520610bf73f32bdba5dba50bfbfe3af8ed813557e983c748e5e502f69"
+          },
+          "dep_info_sha256": "6f66fff10b7ac37b555d046ed78df00cc4dd135a3678a3a1e039bd124eae215f",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        }
+      },
+      "retained_neutral_oracle": false,
+      "source_sha256": "23df2e0785912fd6d8ca535b16597d5fc068dd5387de199a9605f0bf91c05d23",
+      "status": "pass",
+      "translation": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+      }
+    }
+  ],
+  "compiler_sha256": "f62d436208090241b6cd3ff4ab4caab9e76d4cd0f6efe3273a6eb74ed81d7759",
+  "go": "go version go1.26.3 linux/amd64",
+  "go_compiler_source_pins": [],
+  "native_reexecution": false,
+  "prior_candidate": {
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 6,
+      "detail": "typed-ir type not yet lowered: complex64",
+      "line": 33,
+      "path": "cplx2.go"
+    },
+    "path": "testdata/typed_ir/retained-1045-ordinary-originals/receipt.json",
+    "sha256": "1b374269f95a03b6c496e95f8d1f9d7af0f38bb60cda15428edc25369efcc205"
+  },
+  "prior_native": {
+    "artifact": 17865843690,
+    "artifact_sha256": "9303235edff836da84989ccfbd106f8328fcdd9c563ac6d78837bd22bfdb6aca",
+    "pr": 1045,
+    "receipt_path": "testdata/typed_ir/retained-1045-ordinary-originals/receipt.json",
+    "receipt_sha256": "1b374269f95a03b6c496e95f8d1f9d7af0f38bb60cda15428edc25369efcc205",
+    "run": 51830557128
+  },
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "selection_sha256": "e3177c7cc2b2d5b9b8c64a56090210130ce1dec03bf8fedfdb7b877ea009b781"
+}

@@ -1,0 +1,294 @@
+package compiler
+
+import (
+    _ "embed"
+    "fmt"
+    "go/constant"
+    "go/token"
+    "go/types"
+    "math"
+)
+
+//go:embed runtime/go_complex_scalar.rs
+var typedIRComplexScalarRuntime string
+
+func typedIRComplexKind(t types.Type) types.BasicKind {
+    if t==nil{return types.Invalid}
+    b,ok:=types.Unalias(t).Underlying().(*types.Basic)
+    if !ok{return types.Invalid}
+    switch b.Kind(){
+    case types.Complex64,types.Complex128,types.UntypedComplex:return b.Kind()
+    }
+    return types.Invalid
+}
+
+// Containment is reachability, not a recursive layout calculation. Keep
+// each type visited for this one search, including shared DAG subgraphs.
+// Start a fresh visited set for each independent root; a false result
+// reached through a cycle is not a globally reusable memo.
+func typedIRContainsComplex(t types.Type,visited map[types.Type]bool)bool{
+    if t==nil{return false}
+    t=types.Unalias(t)
+    if visited[t]{return false}
+    visited[t]=true
+    if typedIRComplexKind(t)!=types.Invalid{return true}
+    has:=func(x types.Type)bool{return typedIRContainsComplex(x,visited)}
+    switch x:=t.Underlying().(type){
+    case *types.Pointer:return has(x.Elem())
+    case *types.Array:return has(x.Elem())
+    case *types.Slice:return has(x.Elem())
+    case *types.Chan:return has(x.Elem())
+    case *types.Map:return has(x.Key())||has(x.Elem())
+    case *types.Struct:
+        for j:=0;j<x.NumFields();j++{if has(x.Field(j).Type()){return true}}
+    case *types.Tuple:
+        for j:=0;j<x.Len();j++{if has(x.At(j).Type()){return true}}
+    case *types.Signature:
+        return (x.Recv()!=nil&&has(x.Recv().Type()))||has(x.Params())||has(x.Results())
+    case *types.Interface:
+        for j:=0;j<x.NumMethods();j++{if has(x.Method(j).Type()){return true}}
+        for j:=0;j<x.NumEmbeddeds();j++{if has(x.EmbeddedType(j)){return true}}
+    case *types.Union:
+        for j:=0;j<x.Len();j++{if has(x.Term(j).Type()){return true}}
+    }
+    return false
+}
+
+// The first complex scalar profile admits the actual selected ordinary
+// source command, checked scalar computations, direct local function calls
+// and tuples of those values. It establishes no storage/boxing/dispatch or
+// cross-thread ownership for a complex-containing aggregate or handle.
+func prepareTypedIRComplexScalars(p *IRProgram,shared *typedIRSharedPointerPlan)(bool,error){
+    if p==nil{return false,fmt.Errorf("missing actual typed complex program")}
+    // No ordinary non-complex program pays for the recursive ownership
+    // census. Actual scalar type rows are interned before rendering.
+    selected:=false
+    for _,t:=range p.Types{if typedIRComplexKind(t.Go)!=types.Invalid{selected=true;break}}
+    if !selected{return false,nil}
+    has:=func(t types.Type)bool{return typedIRContainsComplex(t,map[types.Type]bool{})}
+    simple:=func(t types.Type)bool{
+        if !has(t){return true}
+        if typedIRComplexKind(t)==types.Invalid{return false}
+        if n,ok:=types.Unalias(t).(*types.Named);ok{
+            if n.TypeParams().Len()!=0||n.TypeArgs().Len()!=0{return false}
+        }
+        return true
+    }
+    tuple:=func(t *types.Tuple)bool{
+        for j:=0;j<t.Len();j++{if !simple(t.At(j).Type()){return false}}
+        return true
+    }
+    bad:=func()error{return fmt.Errorf("typed complex scalars require the checked ordinary scalar-only ownership profile")}
+    for _,t:=range p.Types{
+        if !has(t.Go){continue}
+        if simple(t.Go){continue}
+        switch x:=types.Unalias(t.Go).Underlying().(type){
+        case *types.Tuple:
+            if t.Kind!=IRTypeTuple||!tuple(x){return false,bad()}
+        case *types.Signature:
+            // Receiver identity is deliberately not inferred from a
+            // canonical interned signature. The actual functions below
+            // prove receiver absence.
+            if t.Kind!=IRTypeSignature||x.Variadic()||x.TypeParams().Len()!=0||!tuple(x.Params())||!tuple(x.Results()){return false,bad()}
+        default:return false,bad()
+        }
+    }
+    if !typedIRAMD64SignedFloatProfile(p)||shared!=nil||p.Entry==0||len(p.TestRoots)!=0||
+        p.archiveSource!=nil||p.manualPlan!=nil||p.manualResourcePlan!=nil||p.manualOrdinaryResources!=nil||
+        p.manualLocalResourcePlan!=nil||p.externalPlan!=nil||p.externalManualProvider!=nil||
+        p.dependencyCapsuleInput!=nil||p.dependencyCapsuleProgram!=nil||p.ownedV7!=nil||
+        p.selectedSourceUse!=nil||p.selectedSubsetUse!=nil||p.privateBoundedValueAppend!=nil||
+        p.privateBoundedValueAppendPhases!=nil||p.boundedSpreadAppend!=nil{
+        return false,bad()
+    }
+    for i,pkg:=range p.Packages{
+        if i==0{continue}
+        if pkg.Source==nil||pkg.Source.Type==nil||len(pkg.Source.Type.Imports())!=0{return false,bad()}
+    }
+    typ:=func(id IRTypeID)types.Type{
+        if id==0||int(id)>=len(p.Types){return nil}
+        return p.Types[id].Go
+    }
+    for _,s:=range p.Symbols{
+        if s.Kind==IRSymbolVar&&s.Global&&has(typ(s.Type)){return false,bad()}
+    }
+    for _,f:=range p.Functions{
+        if f==nil||f.ManualAdapter!=0||f.localResource!=nil||f.Receiver!=0||
+            f.Closure!=0||len(f.Captures)!=0||len(f.CapturedCells)!=0||
+            (!f.InitOwner&&(f.Decl==nil||f.Decl.Recv!=nil||f.Decl.Type==nil||f.Decl.Type.TypeParams!=nil&&f.Decl.Type.TypeParams.NumFields()!=0||f.Body==nil)){return false,bad()}
+        valueOK:=func(v IRValueID)bool{return v!=0&&int(v)<len(f.Values)&&f.Values[v].ID==v&&f.Values[v].Type!=0&&int(f.Values[v].Type)<len(p.Types)}
+        valueHas:=func(v IRValueID)bool{return valueOK(v)&&has(typ(f.Values[v].Type))}
+        for index,v:=range f.Values{
+            if index==0{continue}
+            if v.ID!=IRValueID(index)||!valueOK(v.ID){return false,bad()}
+            t:=typ(v.Type)
+            if !has(t)||simple(t){continue}
+            if x,ok:=types.Unalias(t).Underlying().(*types.Tuple);!ok||!tuple(x){return false,bad()}
+        }
+        for _,group:=range [][]IRSymbolID{f.Params,f.Results,f.Locals}{
+            for _,id:=range group{
+                if id==0||int(id)>=len(p.Symbols){return false,bad()}
+                if has(typ(p.Symbols[id].Type))&&!simple(typ(p.Symbols[id].Type)){return false,bad()}
+            }
+        }
+        for _,pl:=range f.Places{
+            if has(typ(pl.Type))&&(pl.Kind!=IRPlaceSymbol&&pl.Kind!=IRPlaceBlank){return false,bad()}
+            for _,v:=range []IRValueID{pl.Base,pl.Index}{
+                if v!=0&&(!valueOK(v)||valueHas(v)){return false,bad()}
+            }
+            if pl.Parent!=0&&(int(pl.Parent)>=len(f.Places)||has(typ(f.Places[pl.Parent].Type))){return false,bad()}
+        }
+        for _,block:=range f.Blocks{
+            if block.Term.UseResultSlots{return false,bad()}
+            for _,v:=range block.Term.Inputs{
+                if !valueOK(v)||valueHas(v)&&block.Term.Kind!=IRReturn{return false,bad()}
+            }
+            for _,i:=range block.Instrs{
+                switch i.Op{case IRGo,IRGoClosure,IRGoMethod,IRGoIndirect,IRDefer:return false,bad()}
+                if i.Type!=0&&int(i.Type)>=len(p.Types)||i.DeclaringReceiver!=0&&int(i.DeclaringReceiver)>=len(p.Types){return false,bad()}
+                used:=has(typ(i.Type))||has(typ(i.DeclaringReceiver))
+                for _,v:=range append(append([]IRValueID(nil),i.Inputs...),i.Results...){
+                    if !valueOK(v){return false,bad()}
+                    used=used||valueHas(v)
+                }
+                if i.Callee!=0{
+                    if !valueOK(i.Callee){return false,bad()}
+                    used=used||valueHas(i.Callee)
+                }
+                for _,choice:=range i.SelectCases{
+                    if !valueOK(choice.Channel)||choice.ChannelType==0||int(choice.ChannelType)>=len(p.Types){return false,bad()}
+                    used=used||valueHas(choice.Channel)||has(typ(choice.ChannelType))
+                    if choice.Send!=0{
+                        if !valueOK(choice.Send){return false,bad()}
+                        used=used||valueHas(choice.Send)
+                    }
+                }
+                for _,pl:=range i.Places{
+                    if pl==0||int(pl)>=len(f.Places)||f.Places[pl].ID!=pl{return false,bad()}
+                    used=used||has(typ(f.Places[pl].Type))
+                }
+                if i.Symbol!=0{
+                    if int(i.Symbol)>=len(p.Symbols){return false,bad()}
+                    used=used||has(typ(p.Symbols[i.Symbol].Type))
+                }
+                if !used{continue}
+                switch i.Op{
+                case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRUnary,IRBinary,IRConvert,IRTuple,IRExtract:
+                case IRCall:
+                    if i.Callee!=0||i.Closure!=0||i.Receiver!=IRReceiverNone||i.Symbol==0||int(i.Symbol)>=len(p.Symbols){return false,bad()}
+                    s:=p.Symbols[i.Symbol]
+                    if s.Kind==IRSymbolBuiltin{
+                        switch s.Name{case "complex","real","imag","print","println":default:return false,bad()}
+                        if s.Object!=types.Universe.Lookup(s.Name){return false,bad()}
+                    }else if s.Kind!=IRSymbolFunc||s.External||p.Function(s.ID)==nil{return false,bad()}
+                default:return false,bad()
+                }
+            }
+        }
+    }
+    return true,nil
+}
+
+func(e irRustEmitter) complexKind(id IRTypeID)types.BasicKind{
+    if !e.complexScalars||id==0||int(id)>=len(e.p.Types){return types.Invalid}
+    k:=typedIRComplexKind(e.p.Types[id].Go)
+    base,err:=e.base(id)
+    if err!=nil||base.Kind!=IRTypeBasic||base.Basic!=k||typedIRComplexKind(base.Go)!=k{return types.Invalid}
+    return k
+}
+func(e irRustEmitter) complexRustType(id IRTypeID)(string,bool){
+    switch e.complexKind(id){
+    case types.Complex64:return "crate::go_complex_scalar::C64",true
+    case types.Complex128,types.UntypedComplex:return "crate::go_complex_scalar::C128",true
+    }
+    return "",false
+}
+
+func(e irRustEmitter) complexConstant(id IRTypeID,v constant.Value)(string,bool,error){
+    rt,ok:=e.complexRustType(id);if !ok{return "",false,nil}
+    if v==nil{return "",true,fmt.Errorf("missing actual checked complex constant")}
+    switch v.Kind(){case constant.Int,constant.Float,constant.Complex:default:return "",true,fmt.Errorf("invalid checked complex constant")}
+    re,im:=constant.Real(v),constant.Imag(v)
+    if e.complexKind(id)==types.Complex64{
+        a,_:=constant.Float32Val(re);b,_:=constant.Float32Val(im)
+        if math.IsInf(float64(a),0)||math.IsInf(float64(b),0){return "",true,fmt.Errorf("complex64 constant not representable")}
+        return fmt.Sprintf("%s::new(f32::from_bits(0x%08xu32), f32::from_bits(0x%08xu32))",rt,math.Float32bits(a),math.Float32bits(b)),true,nil
+    }
+    a,_:=constant.Float64Val(re);b,_:=constant.Float64Val(im)
+    if math.IsInf(a,0)||math.IsInf(b,0){return "",true,fmt.Errorf("complex128 constant not representable")}
+    return fmt.Sprintf("%s::new(f64::from_bits(0x%016xu64), f64::from_bits(0x%016xu64))",rt,math.Float64bits(a),math.Float64bits(b)),true,nil
+}
+func(e irRustEmitter) complexUnary(op token.Token,t IRTypeID,x string)(string,bool,error){
+    if _,ok:=e.complexRustType(t);!ok{return "",false,nil}
+    switch op{
+    case token.ADD:return x+".clone()",true,nil
+    case token.SUB:return x+".neg()",true,nil
+    }
+    return "",true,fmt.Errorf("unsupported checked complex unary operator")
+}
+func(e irRustEmitter) complexBinary(op token.Token,l,r IRTypeID,a,b string)(string,bool,error){
+    lt,lok:=e.complexRustType(l);rt,rok:=e.complexRustType(r)
+    if !lok&&!rok{return "",false,nil}
+    if !lok||!rok||lt!=rt||!types.Identical(e.p.Types[l].Go,e.p.Types[r].Go){return "",true,fmt.Errorf("different checked complex operand types")}
+    if op==token.EQL||op==token.NEQ{return "("+a+" "+op.String()+" "+b+")",true,nil}
+    method:=map[token.Token]string{token.ADD:"add",token.SUB:"sub",token.MUL:"mul",token.QUO:"div"}[op]
+    if method==""{return "",true,fmt.Errorf("unsupported checked complex binary operator")}
+    return a+"."+method+"("+b+")",true,nil
+}
+func(e irRustEmitter) complexConvert(i IRInstr,from,to IRTypeID,x string)(string,bool,error){
+    a,aok:=e.complexRustType(from);b,bok:=e.complexRustType(to)
+    if !aok&&!bok{return "",false,nil}
+    if from==0||int(from)>=len(e.p.Types)||to==0||int(to)>=len(e.p.Types){return "",true,fmt.Errorf("invalid checked complex conversion identity")}
+    source,target:=e.p.Types[from].Go,e.p.Types[to].Go
+    if !bok||!types.ConvertibleTo(source,target)&&!types.AssignableTo(source,target){return "",true,fmt.Errorf("unproved checked complex conversion")}
+    // Exact untyped numeric constants use the destination rounding once,
+    // not a pre-rounded complex128 temporary when narrowing to complex64.
+    if base,ok:=types.Unalias(source).Underlying().(*types.Basic);ok&&base.Info()&types.IsUntyped!=0{
+        if e.fn==nil||len(i.Inputs)!=1{return "",true,fmt.Errorf("missing checked complex constant producer")}
+        var found *IRInstr
+        for _,block:=range e.fn.Blocks{
+            for _,candidate:=range block.Instrs{
+                for _,v:=range candidate.Results{
+                    if v==i.Inputs[0]{
+                        if found!=nil||candidate.Op!=IRConst||len(candidate.Results)!=1{return "",true,fmt.Errorf("different checked complex constant producer")}
+                        exact:=candidate;found=&exact
+                    }
+                }
+            }
+        }
+        if found==nil{return "",true,fmt.Errorf("missing checked complex constant producer")}
+        return e.complexConstant(to,found.Constant)
+    }
+    if !aok{return "",true,fmt.Errorf("nonconstant real to complex conversion is outside checked scope")}
+    if a==b{return x+".clone()",true,nil}
+    if e.complexKind(from)==types.Complex64&&e.complexKind(to)==types.Complex128{return x+".widen()",true,nil}
+    if e.complexKind(from)==types.Complex128&&e.complexKind(to)==types.Complex64{return x+".narrow()",true,nil}
+    return "",true,fmt.Errorf("unsupported checked complex conversion width")
+}
+func(e irRustEmitter) complexBuiltin(i IRInstr,s IRSymbol)(string,error){
+    bad:=func()error{return irUnsupported(i.Span,"complex builtin differs from checked scalar operands/results")}
+    if !e.complexScalars||s.Object!=types.Universe.Lookup(s.Name)||len(i.Results)!=1||i.Spread||i.Callee!=0{return "",bad()}
+    result,err:=e.valueType(i.Results[0]);if err!=nil{return "",bad()}
+    to:=e.value(i.Results[0])
+    switch s.Name{
+    case "complex":
+        if len(i.Inputs)!=2{return "",bad()}
+        rt,ok:=e.complexRustType(result);if !ok||e.complexKind(result)==types.UntypedComplex{return "",bad()}
+        width:=types.Float64
+        if e.complexKind(result)==types.Complex64{width=types.Float32}
+        for _,id:=range i.Inputs{
+            t,err:=e.valueType(id);if err!=nil{return "",bad()}
+            b,err:=e.base(t);if err!=nil||b.Kind!=IRTypeBasic||b.Basic!=width{return "",bad()}
+        }
+        return fmt.Sprintf("%s = %s::new(%s, %s);\n",to,rt,e.value(i.Inputs[0]),e.value(i.Inputs[1])),nil
+    case "real","imag":
+        if len(i.Inputs)!=1{return "",bad()}
+        t,err:=e.valueType(i.Inputs[0]);if err!=nil{return "",bad()}
+        kind:=e.complexKind(t);if kind!=types.Complex64&&kind!=types.Complex128{return "",bad()}
+        width:=types.Float64;if kind==types.Complex64{width=types.Float32}
+        b,err:=e.base(result);if err!=nil||b.Kind!=IRTypeBasic||b.Basic!=width{return "",bad()}
+        field:="re";if s.Name=="imag"{field="im"}
+        return fmt.Sprintf("%s = %s.%s;\n",to,e.value(i.Inputs[0]),field),nil
+    }
+    return "",bad()
+}
