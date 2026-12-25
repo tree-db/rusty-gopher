@@ -1,0 +1,139 @@
+name: Original Uni ordinary typed-IR first refusal
+on:
+  pull_request:
+    types: [opened]
+    branches: [main]
+    paths:
+      - '.github/workflows/typed-ir-original-uni-first-refusal.yml'
+      - 'scripts/verify/typed-ir-original-uni-pins.json'
+      - 'scripts/verify/verify-typed-ir-original-uni.py'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-original-uni-first-refusal-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    # One optional standard runner after approval of this exact draft/launch.
+    if: ${{ github.repository == 'tree-db/rusty-gopher' && !github.event.repository.private && github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dot/ordinary-uni-first-refusal-ba8dc76f' && github.run_attempt == '1' }}
+    name: Optional / unchanged Uni first compiler refusal
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOPROXY: 'off'
+      GONOPROXY: none
+      GOSUMDB: 'off'
+      GOVCS: '*:off'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify exact evidence-only prospective tree and hold the script
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          anchor='ba8dc76f87799301c8fac740e53e77e22ad1ad1a'
+          root="$(realpath "$RUNNER_TEMP")/original-uni-first-refusal"
+          mkdir "$root"
+          test "$EVENT_BASE" = "$anchor"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$anchor"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          expected=$(printf '%s\n' '.github/workflows/typed-ir-original-uni-first-refusal.yml' 'scripts/verify/typed-ir-original-uni-pins.json' 'scripts/verify/verify-typed-ir-original-uni.py' | LC_ALL=C sort)
+          changed=$(git diff --no-renames --name-only "$anchor" HEAD | LC_ALL=C sort)
+          added=$(git diff --no-renames --name-only --diff-filter=A "$anchor" HEAD | LC_ALL=C sort)
+          test "$expected" = "$changed"
+          test "$changed" = "$added"
+          test -z "$(git status --porcelain)"
+          git diff --check "$anchor" HEAD
+          printf 'run=%s\nattempt=%s\npreview=%s\npreview_tree=%s\nbase=%s\nhead=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$anchor" "$EVENT_HEAD" > "$root/provenance.txt"
+          cp scripts/verify/typed-ir-original-uni-pins.json "$root/pins.json"
+          cp scripts/verify/verify-typed-ir-original-uni.py "$root/probe.py"
+          sha256sum "$root/pins.json" "$root/probe.py" >> "$root/provenance.txt"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - name: Build the exact clean protected compiler (no Rust or original native build)
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(realpath "$RUNNER_TEMP")/original-uni-first-refusal"
+          anchor='ba8dc76f87799301c8fac740e53e77e22ad1ad1a'
+          git switch --detach "$anchor"
+          test "$(git rev-parse HEAD)" = "$anchor"
+          test "$(git rev-parse HEAD^{tree})" = 'e78f696342955b93d01802ad90cabda9104532a4'
+          test -z "$(git status --porcelain)"
+          test "$(go version)" = 'go version go1.26.3 linux/amd64'
+          go build -p=2 -mod=readonly -trimpath -buildvcs=true -o "$root/go2rust" .
+          test -z "$(git status --porcelain)"
+          printf 'compiler_checkout=%s\ncompiler_tree=%s\n' "$anchor" "$(git rev-parse HEAD^{tree})" >> "$root/provenance.txt"
+          sha256sum "$root/go2rust" >> "$root/provenance.txt"
+      - name: Acquire only the authorized original Git object and five module versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(realpath "$RUNNER_TEMP")/original-uni-first-refusal"
+          upstream='ff8b123ce5337e5901a004951a63775b780e9239'
+          mkdir "$root/app" "$root/module-fetch" "$root/modcache"
+          export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0
+          git -C "$root/app" init -q
+          git -C "$root/app" -c transfer.fsckObjects=true fetch --quiet --no-tags --depth=1 https://github.com/arp242/uni.git "$upstream"
+          test "$(git -C "$root/app" rev-parse FETCH_HEAD)" = "$upstream"
+          test "$(git -C "$root/app" rev-parse 'FETCH_HEAD^{tree}')" = '02e9367347e34163d3d09e3ce6facd1ad25231a2'
+          git -C "$root/app" switch --quiet --detach "$upstream"
+          test -z "$(git -C "$root/app" status --porcelain)"
+          printf 'source_checkout=%s\nsource_tree=%s\n' "$upstream" "$(git -C "$root/app" rev-parse HEAD^{tree})" >> "$root/provenance.txt"
+          python3 -IB -c 'import json,sys; print("\n".join(x["module"]+"@"+x["version"] for x in json.load(open(sys.argv[1]))["modules"]))' "$root/pins.json" > "$root/specs.txt"
+          test "$(wc -l < "$root/specs.txt" | tr -d ' ')" = 5
+          (
+            cd "$root/module-fetch"
+            while IFS= read -r spec; do
+              GOPROXY=https://proxy.golang.org GOMODCACHE="$root/modcache" go mod download -json "$spec"
+            done < "$root/specs.txt"
+          ) > "$root/module-download.json"
+      - name: Observe one actual ordinary typed-IR attempt, offline and without native replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(realpath "$RUNNER_TEMP")/original-uni-first-refusal"
+          python3 -IB "$root/probe.py" --pins "$root/pins.json" --source "$root/app" \
+            --cache "$root/modcache" --compiler "$root/go2rust" --go "$(command -v go)" \
+            --evidence "$root/evidence" 2>&1 | tee "$root/replay.log"
+          test -z "$(git -C "$root/app" status --porcelain)"
+          test -z "$(git status --porcelain)"
+          test -f "$root/evidence/result.json"
+      - name: Retain exact source/target/translation evidence only
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: original-uni-first-refusal-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/original-uni-first-refusal/provenance.txt
+            ${{ runner.temp }}/original-uni-first-refusal/replay.log
+            ${{ runner.temp }}/original-uni-first-refusal/evidence/
