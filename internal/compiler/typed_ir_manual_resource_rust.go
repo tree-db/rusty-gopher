@@ -224,20 +224,62 @@ func(r *preparedTypedIRDependencyCapsules) manualResourceAssets()(map[string][]b
     return out,nil
 }
 
+// Scalar resources have no physical body-dependent sidecar and keep
+// their original early asset phase. A local record carrier has a
+// nonempty checked source site census which can only become physical
+// after the ordinary function/terminator emission.
+func typedIRManualResourceAssetPhase(carrier,afterBodies bool)bool{
+    return carrier==afterBodies
+}
+
+func(r *preparedTypedIRDependencyCapsules) appendManualResourceAssetMap(out map[string][]byte)error{
+    if out==nil{return fmt.Errorf("missing actual manual resource output map")}
+    assets,err:=r.manualResourceAssets();if err!=nil{return err}
+    for path:=range assets{
+        if _,exists:=out[path];exists{return fmt.Errorf("duplicate actual explicit resource asset")}
+    }
+    for path,raw:=range assets{out[path]=raw}
+    return nil
+}
+
 func appendTypedIRManualResourceAssets(e irRustEmitter,root *strings.Builder,out map[string][]byte)error{
     if e.p==nil||e.p.manualResourcePlan==nil{return nil}
     r:=e.p.dependencyCapsuleProgram
     if root==nil||out==nil||r==nil||r.planner!=e.interfaces||r.resource!=e.p.manualResourcePlan{
         return fmt.Errorf("different actual resource asset emitter")
     }
-    assets,err:=r.manualResourceAssets();if err!=nil{return err}
-    for path,raw:=range assets{
-        if _,exists:=out[path];exists{return fmt.Errorf("duplicate actual explicit resource asset")}
-        out[path]=raw
+    carrier:=r.resource.spec.ViewCarrierMode!=""
+    if carrier&&(r.resource.spec.ViewCarrierMode!=typedIRManualResourceLocalRecordViewMode||
+        !r.started||r.finished||r.carrierPhysical==nil||r.carrierPhysical.program!=r||
+        len(r.carrierPhysical.expected)==0||len(r.carrierPhysical.emitted)!=0){
+        return fmt.Errorf("different actual pending resource carrier physical asset phase")
     }
+    if typedIRManualResourceAssetPhase(carrier,false){
+        if err:=r.appendManualResourceAssetMap(out);err!=nil{return err}
+    }
+    // These declarations need no physical Rust receipt and stay in
+    // precisely the same root-module position for both resource modes.
     root.WriteString("mod go_native_readonly_resource;\nmod go_manual_resource_errors;\n")
     for _,role:=range typedIRManualResourceRoles{fmt.Fprintf(root,"mod manual_resource_%s;\n",role)}
     return nil
+}
+
+// Called only after the actual counterpart bytes and physical operation
+// census exist, before the same final asset/sidecar verification. No
+// incomplete carrier receipt or placeholder is emitted in the early phase.
+func(r *preparedTypedIRDependencyCapsules) appendManualResourceAssetsAfterBodies(out map[string][]byte)error{
+    if r==nil||r.resource==nil{return nil}
+    carrier:=r.resource.spec.ViewCarrierMode!=""
+    if !typedIRManualResourceAssetPhase(carrier,true){return nil}
+    if !r.started||r.finished||r.program==nil||r.program.dependencyCapsuleProgram!=r||
+        r.program.manualResourcePlan!=r.resource||r.resource.spec.ViewCarrierMode!=typedIRManualResourceLocalRecordViewMode||
+        r.carrierPhysical==nil||r.carrierPhysical.program!=r{
+        return fmt.Errorf("different actual completed resource carrier physical asset phase")
+    }
+    // Retain the full exact source census, physical ranges and receipt
+    // guard. A missing or stale operation still refuses output.
+    if err:=r.verifyCarrierPhysical(out);err!=nil{return err}
+    return r.appendManualResourceAssetMap(out)
 }
 
 func(r *preparedTypedIRDependencyCapsules) verifyManualResourceAssets(out map[string][]byte)error{

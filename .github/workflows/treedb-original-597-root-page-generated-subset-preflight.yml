@@ -114,7 +114,7 @@ jobs:
             'afb0677d57c2594dbebd2f4c773df5a6e807d79ec0059e7fd4a77884f2fa6d72' scripts/verify/prepare-treedb-root-page-capsule-policy.py \
             '40c19264f61955bf777e6ffe33dce255721177904f790d8feb00aece51083d97' scripts/verify/restore-treedb-root-page-rust-source-custody.py \
             'ec2434135eaed44f037d9d82df8c9007f7f9a72dcc31b76c4055b41ce3530912' testdata/typed_ir/treedb_page_root_page_native/cmd/page_root_page_probe/page-local-adapters.json \
-            '530a57619e3ec931d7a4df4f1b9c6ae64796bc4e9ebe1876d45eecae38f91490' scripts/verify/qualify-treedb-root-page-generated-subset-preflight.py \
+            '2d8d6d1fbccd67172fe003e1c794183f3dfb9c47f405a7be299eb9aca1676347' scripts/verify/qualify-treedb-root-page-generated-subset-preflight.py \
             'cc88bb4a169b53033b3581f494614c9bc5e80c9c5b12f05b009a358e9d4f4a81' testdata/typed_ir/treedb_root_page_capsule_policy/node-physical-source-evidence.json | sha256sum --check --strict
       - name: Restore only exact previously retained source and original native evidence
         shell: bash
