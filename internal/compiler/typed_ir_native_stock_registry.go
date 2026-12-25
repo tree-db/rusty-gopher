@@ -282,18 +282,21 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
     if err!=nil{return nil,err}
     s.processExit,err=prepareTypedIRProcessExit(s)
     if err!=nil{return nil,err}
+    if err=q.nativeReturned.revalidate(s);err!=nil{return nil,err}
     q.stock=s
     return s,nil
 }
 
 func(s *preparedTypedIRStock) checkExternalInstance(i IRInstr)error{
-    p:=s.program
-    if i.Symbol==0||int(i.Symbol)>=len(p.Symbols)||i.Instance==0||s.bindings.functions[i.Instance]!=i.Symbol{
+    return checkTypedIRStockExternalInstance(s.program,s.bindings,i)
+}
+func checkTypedIRStockExternalInstance(p *IRProgram,b *typedIRInstanceBindings,i IRInstr)error{
+    if p==nil||b==nil||b.Program!=p||b.Graph==nil||i.Symbol==0||int(i.Symbol)>=len(p.Symbols)||i.Instance==0||b.functions[i.Instance]!=i.Symbol{
         return irUnsupported(i.Span,"native stock operation lacks its actual bound graph instance")
     }
     row:=p.Symbols[i.Symbol]
     fn,_:=row.Object.(*types.Func)
-    instance:=s.bindings.Graph.Instance(i.Instance)
+    instance:=b.Graph.Instance(i.Instance)
     if fn==nil||instance==nil||instance.Signature==nil||!instance.External||!row.External||instance.Origin!=fn.Origin()||
         row.Type==0||int(row.Type)>=len(p.Types)||p.Types[row.Type].Go==nil||
         !types.Identical(instance.Signature,p.Types[row.Type].Go){
@@ -362,6 +365,7 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
 // their own exact selected-source rechecks.
 func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlanner,root *strings.Builder,out map[string][]byte)error{
     if !s.matches(p,q){return fmt.Errorf("stock runtime assets have different prepared owner")}
+    if err:=q.nativeReturned.revalidate(s);err!=nil{return err}
     if s.runtimeTarget==nil{return fmt.Errorf("missing actual runtime target constant receipt")}
     if err:=s.runtimeTarget.revalidate(p,s.profile);err!=nil{return err}
     if s.errorWrapping==nil{return fmt.Errorf("missing actual error wrapping receipt")}

@@ -91,6 +91,8 @@ type typedIRInterfacePlanner struct {
     nativeNumError *typedIRNumErrorOwner
     nativeNumErrorMethods map[*types.Selection]typedIRNumErrorMethod
     stock *preparedTypedIRStock
+    nativeReturned *typedIRNativeReturnProof // exact provisional native return producers, rejoined to final stock
+    nativeReturnBuilding bool // private complete final interface proof only
     directFamilies *typedIRDirectFamilies
     familyBindings *typedIRInstanceBindings // same actual lowered graph, optional only for legacy direct proof
     fmtPieces map[typedIRFmtSite][]typedIRFmtPiece
