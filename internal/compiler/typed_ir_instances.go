@@ -228,7 +228,9 @@ func(q *typedIRInstanceGraph) checkedManualInstance(x *typedIRInstance)(*typedIR
 		if err:=typedIRManualMethodSignature(x.Signature,d.receiver,d.spec.Args,d.spec.ReceiverMode);err!=nil{return nil,err}
 	}else{
 		if d.spec.ReceiverType!=""||d.spec.ReceiverMode!=""{return nil,fmt.Errorf("instance graph: receiverless manual declaration has receiver authority")}
-		if err:=typedIRManualSignature(x.Signature,d.spec.Args);err!=nil{return nil,err}
+		if err:=typedIRManualSignatureWithResultModes(x.Signature,d.spec.Args,d.spec.Results);err!=nil{return nil,err}
+		if (d.spec.Results!=nil)!=(d.freshResult!=nil){return nil,fmt.Errorf("instance graph: missing actual explicit fresh-result proof")}
+		if d.freshResult!=nil{if err:=d.freshResult.revalidate();err!=nil{return nil,err}}
 	}
 	return d,nil
 }

@@ -143,6 +143,8 @@ type typedIRManualAssetReceipt struct {
     ReadOnlyRuntimeSHA256 string `json:"readonly_runtime_sha256,omitempty"`
     ReceiverRuntimePath string `json:"receiver_runtime_path,omitempty"`
     ReceiverRuntimeSHA256 string `json:"receiver_runtime_sha256,omitempty"`
+    ResultRuntimePath string `json:"result_runtime_path,omitempty"`
+    ResultRuntimeSHA256 string `json:"result_runtime_sha256,omitempty"`
     Adapters []*typedIRManualArtifact `json:"adapters"`
 }
 
@@ -170,6 +172,7 @@ func appendTypedIRManualAssets(e irRustEmitter,root *strings.Builder,out map[str
     manifest,err:=typedIRManualDecode(p.manualPlan.manifest);if err!=nil{return err}
     if manifest.Schema=="go2rust-manual-adapters/v4"{receipt.Schema="go2rust-manual-adapters/receipt-v3"}
     if manifest.Schema=="go2rust-manual-adapters/v5"{receipt.Schema="go2rust-manual-adapters/receipt-v4"}
+    if manifest.Schema=="go2rust-manual-adapters/v6"{receipt.Schema="go2rust-manual-adapters/receipt-v5"}
     byID:=map[int]*typedIRManualBinding{}
     for _,f:=range p.Functions{
         count:=0;for _,b:=range f.Blocks[1:]{count+=len(b.Instrs)}
@@ -189,7 +192,7 @@ func appendTypedIRManualAssets(e irRustEmitter,root *strings.Builder,out map[str
         if _,ok:=out[path];ok{return fmt.Errorf("duplicate actual manual asset %s",path)}
         out[path]=append([]byte(nil),data...);return nil
     }
-    readonly,receiverBorrow:=false,false
+    readonly,receiverBorrow,mediatedResult:=false,false,false
     for _,decl:=range p.manualPlan.decls{
         bound:=byID[decl.id]
         if bound==nil||bound.decl!=decl{return fmt.Errorf("missing actual emitted manual adapter")}
@@ -203,6 +206,10 @@ func appendTypedIRManualAssets(e irRustEmitter,root *strings.Builder,out map[str
         fmt.Fprintf(root,"mod %s;\n",artifact.Module)
         readonly=readonly||artifact.NeedsReadOnlyBytes
         receiverBorrow=receiverBorrow||artifact.NeedsReceiverBorrow
+        if artifact.ResultModes!=nil{
+            if !typedIRManualFreshBytesErrorModes(artifact.ResultModes)||artifact.FreshResultSource==nil||artifact.FreshResultErrorBridge==nil{return fmt.Errorf("different actual emitted mediated result bridge")}
+            mediatedResult=true
+        }else if artifact.FreshResultSource!=nil||artifact.FreshResultErrorBridge!=nil{return fmt.Errorf("unexpected actual mediated result bridge")}
         receipt.Adapters=append(receipt.Adapters,artifact)
     }
     if readonly{
@@ -218,6 +225,13 @@ func appendTypedIRManualAssets(e irRustEmitter,root *strings.Builder,out map[str
         if err:=add(receipt.ReceiverRuntimePath,typedIRManualReceiverRuntime);err!=nil{return err}
         root.WriteString("mod go_manual_receiver;\n")
     }
+    if mediatedResult{
+        if manifest.Schema!="go2rust-manual-adapters/v6"{return fmt.Errorf("different explicit mediated result manifest")}
+        receipt.ResultRuntimePath="src/go_manual_results.rs"
+        receipt.ResultRuntimeSHA256=typedIRManualDigest(typedIRManualResultRuntime)
+        if err:=add(receipt.ResultRuntimePath,typedIRManualResultRuntime);err!=nil{return err}
+        root.WriteString("mod go_manual_results;\n")
+    }else if manifest.Schema=="go2rust-manual-adapters/v6"{return fmt.Errorf("missing actual emitted mediated result body")}
     if len(p.manualPlan.initializers)!=0{
         v2,err:=appendTypedIRManualInitializerAssets(e,root,out,receipt,add);if err!=nil{return err}
         raw,err:=json.MarshalIndent(v2,"","  ");if err!=nil{return err}

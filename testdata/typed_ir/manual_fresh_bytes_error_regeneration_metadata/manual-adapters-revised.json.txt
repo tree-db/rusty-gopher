@@ -1,0 +1,20 @@
+{
+  "schema": "go2rust-manual-adapters/v6",
+  "adapters": [
+    {
+      "package": "example.org/manualresults/sample",
+      "go_file": "sample/sample.go",
+      "go_sha256": "f2f7ae3488dd2c16ca204fcbaa446563fc468becd85385b2ec7db0d626c0e479",
+      "function": "Fresh",
+      "rust_file": "manual-fresh.rs",
+      "rust_sha256": "2aa301ffa88e6599633f90a55d2b9a4e90960f9ef699611b86545a1501756f1f",
+      "args": [
+        "value"
+      ],
+      "results": [
+        "owned_fresh_bytes",
+        "checked_error"
+      ]
+    }
+  ]
+}
