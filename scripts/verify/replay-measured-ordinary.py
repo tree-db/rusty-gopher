@@ -301,8 +301,32 @@ def main():
             rs = dest / want_rs
             if stopped is not None:
                 previous_rust = stopped["rows"]["generated/src/go/main.rs"]
-                need((len(rs.read_bytes()), sha(rs.read_bytes())) == (previous_rust["bytes"], previous_rust["sha256"]),
-                     "actual retranslated mapped Rust differs from stopped candidate")
+                previous_mapping = (previous_rust["bytes"], previous_rust["sha256"])
+                actual_mapping = (len(rs.read_bytes()), sha(rs.read_bytes()))
+                correction = row["retained_neutral"].get("regenerated_after_build_failure")
+                if correction is None:
+                    need(actual_mapping == previous_mapping,
+                         "actual retranslated mapped Rust differs from stopped candidate")
+                else:
+                    # A real compiler correction is distinct from a harness-only
+                    # replay. Keep the exact original native oracle and require
+                    # proof of both prior failed Cargo builds, not a guessed
+                    # reason or a permissive changed-source flag.
+                    need(isinstance(correction, dict) and set(correction) == {"prior_mapped_sha256"} and
+                         correction["prior_mapped_sha256"] == previous_rust["sha256"] and
+                         previous_rust["bytes"] > 0 and actual_mapping != previous_mapping,
+                         "different stopped mapping or no actual regenerated Rust correction")
+                    for leaf, expected in (("translate.status", b"0\n"),
+                                           ("debug-build.status", b"101\n"),
+                                           ("release-build.status", b"101\n")):
+                        stored_status = stopped["rows"][leaf]
+                        raw_status = base64.b64decode(stored_status["base64"], validate=True)
+                        need((len(raw_status), sha(raw_status)) ==
+                             (stored_status["bytes"], stored_status["sha256"]) and raw_status == expected,
+                             "different exact prior compiler/Cargo process status")
+                    rec["retained_neutral_previous_mapping"] = {"bytes": previous_mapping[0],
+                                                                  "sha256": previous_mapping[1]}
+                    rec["retained_neutral_regenerated_after_build_failure"] = True
             if neutral:
                 need(all(marker.encode() in rs.read_bytes() for marker in row["required_markers"]), "missing actual generic feature emitter")
             profiles = {}

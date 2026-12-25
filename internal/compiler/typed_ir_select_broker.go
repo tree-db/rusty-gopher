@@ -173,7 +173,7 @@ func(e irRustEmitter) memorySelectCommit(i IRInstr)(string,bool,error){
             ready=append(ready,info.ch+".ready_send(&__rg_guard)")
         }else{
             info.slot=fmt.Sprintf("__rg_slot_%d",k)
-            line("let %s = crate::go_channel::ReceiveSlot::new();",info.slot)
+            if !i.SelectDefault{line("let %s = crate::go_channel::ReceiveSlot::new();",info.slot)}
             info.value,info.status=e.value(i.Results[r]),e.value(i.Results[r+1]);r+=2
             shape,_:=e.memoryShape(row.ChannelType)
             info.zero,err=e.zero(shape.Elem);if err!=nil{return "",true,err}
@@ -181,7 +181,7 @@ func(e irRustEmitter) memorySelectCommit(i IRInstr)(string,bool,error){
         }
         rows=append(rows,info)
     }
-    line("let __rg_ticket = crate::go_channel::SelectTicket::new();")
+    if !i.SelectDefault{line("let __rg_ticket = crate::go_channel::SelectTicket::new();")}
     line("let __rg_guard = crate::go_channel::select_lock();")
     line("let __rg_choice = crate::go_channel::select_ready_case(&[%s]);",strings.Join(ready,", "))
     recv:=func(row rowInfo,expr string){

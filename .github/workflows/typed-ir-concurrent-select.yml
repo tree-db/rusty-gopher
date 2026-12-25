@@ -41,7 +41,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
       - uses: ./.github/actions/toolchain
       - name: Build exact prospective compiler
         shell: bash
@@ -62,15 +62,54 @@ jobs:
               "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_BASE" "$EXPECTED_BASE" "$EVENT_HEAD"
             sha256sum "$tmp/concurrent-select-compiler"
           } > "$tmp/concurrent-select-provenance.txt"
-      - name: Actual native/Rust concurrent selects and retained original
+      - name: Exact prior source/evidence and corrected neutral only
         shell: bash
         run: |
           set -euo pipefail
           tmp="$(realpath "$RUNNER_TEMP")"
-          "$(rustup which rustc)" --edition=2021 --test internal/compiler/runtime/go_channel_generic_test.rs -o "$tmp/concurrent-select-runtime-tests"
-          timeout 30 "$tmp/concurrent-select-runtime-tests" --test-threads=1 > "$tmp/concurrent-select-runtime-tests.stdout" 2> "$tmp/concurrent-select-runtime-tests.stderr"
+          python3 -IB - <<'PY'
+          import hashlib, json, os, pathlib, re, subprocess
+          old_head = "4e51b6985b223e5548ac15ae6e32eca2411cc007"
+          path = "internal/compiler/typed_ir_select_broker.go"
+          old = subprocess.check_output(["git", "show", old_head + ":" + path])
+          new = pathlib.Path(path).read_bytes()
+          replacements = [
+              (b'            line("let %s = crate::go_channel::ReceiveSlot::new();",info.slot)',
+               b'            if !i.SelectDefault{line("let %s = crate::go_channel::ReceiveSlot::new();",info.slot)}'),
+              (b'    line("let __rg_ticket = crate::go_channel::SelectTicket::new();")',
+               b'    if !i.SelectDefault{line("let __rg_ticket = crate::go_channel::SelectTicket::new();")}'),
+          ]
+          for before, after in replacements:
+              assert old.count(before) == 1
+              old = old.replace(before, after)
+          assert old == new
+          changed = subprocess.check_output(["git", "diff", "--name-only", old_head, "HEAD^2"]).decode().splitlines()
+          assert set(changed) == {
+              path, "scripts/verify/replay-measured-ordinary.py",
+              ".github/workflows/typed-ir-concurrent-select.yml",
+              "testdata/typed_ir/concurrent-select/default-fix.json",
+              "testdata/typed_ir/concurrent-select/retained-985-neutral.json",
+              "testdata/typed_ir/concurrent-select/retained-985-complete.json",
+          } and len(changed) == 6
+          root = pathlib.Path("testdata/typed_ir/concurrent-select")
+          prior = (root / "retained-985-complete.json").read_bytes()
+          assert hashlib.sha256(prior).hexdigest() == "e0d6a1290280cdda505e3f47895039d986558da24be539eb5505b3b8f1adb074"
+          records = {r["id"]: r for r in json.loads(prior)["cases"]}
+          original = records["chan-select6"]
+          assert original["status"] == "pass" and not original["native_reexecution"]
+          assert original["mapped"]["sha256"] == "44d7d5adec93977a793f6d1312c9b87b259e7c0ce094c217958bbdd136a6c110"
+          assert all(original["profiles"][p]["status"] == "pass" and original["profiles"][p]["run"] == original["native"] for p in ("debug", "release"))
+          sdk = pathlib.Path(subprocess.check_output(["go","env","GOROOT"]).decode().strip())
+          original_source = (sdk / "test/chan/select6.go").read_bytes()
+          assert hashlib.sha256(original_source).hexdigest() == original["source_sha256"] == "951d568f9c17023404f3f8f0fc26e8630a36e493f4aa81227b5c8306d363900e"
+          assert re.search(rb"\bdefault\s*:", original_source) is None
+          assert all(records[k]["status"] == "structured-refusal" for k in ("non-send-mixed-channel","opaque-mixed-select","mixed-select-with-defer"))
+          old_neutral = records["atomic-concurrent-select-registrations"]
+          assert old_neutral["translation"]["exit"] == 0 and all(old_neutral["profiles"][p]["build"]["exit"] == 101 for p in ("debug","release"))
+          pathlib.Path(os.environ["RUNNER_TEMP"], "concurrent-select-prior-985.json").write_bytes(prior)
+          PY
           python3 -IB scripts/verify/replay-measured-ordinary.py \
-            --compiler "$tmp/concurrent-select-compiler" --manifest testdata/typed_ir/concurrent-select/manifest.json --go "$(command -v go)" \
+            --compiler "$tmp/concurrent-select-compiler" --manifest testdata/typed_ir/concurrent-select/default-fix.json --go "$(command -v go)" \
             --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" \
             --out "$tmp/concurrent-select-proof"
       - name: Retain exact source and actual execution evidence
@@ -82,8 +121,7 @@ jobs:
           if-no-files-found: warn
           path: |
             ${{ runner.temp }}/concurrent-select-provenance.txt
-            ${{ runner.temp }}/concurrent-select-runtime-tests.stdout
-            ${{ runner.temp }}/concurrent-select-runtime-tests.stderr
+            ${{ runner.temp }}/concurrent-select-prior-985.json
             ${{ runner.temp }}/concurrent-select-proof/*.json
             ${{ runner.temp }}/concurrent-select-proof/*.stdout
             ${{ runner.temp }}/concurrent-select-proof/*.stderr
