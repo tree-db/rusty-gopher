@@ -1,0 +1,91 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "go_compiler_source_pins": [
+    {
+      "path": "src/cmd/compile/internal/ssagen/ssa.go",
+      "bytes": 269878,
+      "sha256": "d83c6e8be402c91de44bd628edf3246478d4dc67ac08a11593c034e39355adbe",
+      "git": "3da43e715e7df6116c3b0df898b6283b8f2bdefa"
+    },
+    {
+      "path": "src/cmd/compile/internal/ssa/_gen/AMD64.rules",
+      "bytes": 107708,
+      "sha256": "ec81165464b683213b377da1c6b9be24abc630c463894b10196a77de8d970571",
+      "git": "956077d3924011b64df9653e508920a6dcdbf7f2"
+    },
+    {
+      "path": "src/cmd/compile/internal/base/flag.go",
+      "bytes": 22262,
+      "sha256": "796554ec94a3b6eae434ba0cacb4b5cf74c15b6323c593e71e4c818b44015c73",
+      "git": "4a2b7c5434f210dcae99603c606c58fb8dce0c21"
+    },
+    {
+      "path": "src/cmd/compile/internal/ssa/rewriteAMD64.go",
+      "bytes": 1911716,
+      "sha256": "8db64da12aa09b2c48f33e2f7b71ec9d9346fee8c49caf41f2387e59bef8f06d",
+      "git": "d005b15a5752640cd919512a742e076236be04d1"
+    },
+    {
+      "path": "src/cmd/compile/internal/base/hashdebug.go",
+      "bytes": 13378,
+      "sha256": "4c70e684bf3c5fe50c280eea5e717f527d44708bb8f64bdbb04f67ba5b74982c",
+      "git": "edf567457cb04bd39979288438770eae58a0ba75"
+    }
+  ],
+  "prior_native": {
+    "pr": 1058,
+    "run": 51838751326,
+    "artifact": 17869272717,
+    "artifact_sha256": "04ca410e6d11603cbc8fbea7dad8181683817a5d6b1df20cc1bb0e819e6909f3",
+    "receipt_path": "testdata/typed_ir/unsigned-float/retained-1058.json",
+    "receipt_sha256": "047eceb025189905d2901337bdf14ce33219f72a767c772bef45703491fd1420"
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/unsigned-float/retained-1058.json",
+    "sha256": "047eceb025189905d2901337bdf14ce33219f72a767c772bef45703491fd1420",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 9,
+      "detail": "typed-ir conversion f64 -> u8 not yet lowered",
+      "line": 242,
+      "path": "convert.go"
+    }
+  },
+  "cases": [
+    {
+      "id": "unsigned-float-width-grid",
+      "neutral_source": "package main\n\ntype F32 float32\ntype F64 float64\ntype U8 uint8\ntype U16 uint16\ntype U32 uint32\ntype U64 uint64\ntype U uint\n\nfunc show32(x float32) {\n    y:=F32(x)\n    println(\"f32\",uint8(x),uint16(x),uint32(x),uint64(x),uint(x),U8(y),U16(y),U32(y),U64(y),U(y))\n}\nfunc show64(x float64) {\n    y:=F64(x)\n    println(\"f64\",uint8(x),uint16(x),uint32(x),uint64(x),uint(x),U8(y),U16(y),U32(y),U64(y),U(y))\n}\nfunc main() {\n    var z float64\n    inf:=1/z\n    nan:=z/z\n    edges:=[...]float64{\n        z,-z,0.1,-0.1,0.99,-0.99,1,-1,1.9,-1.9,255,255.9,256,257,-255,-256,-257,\n        65535,65535.9,65536,65537,-65535,-65536,-65537,\n        -2147483904,-2147483649,-2147483648,-2147483647.9,-2147483520,\n        2147483520,2147483647,2147483647.9,2147483648,2147483649,2147483904,\n        4294967040,4294967295,4294967295.9,4294967296,4294967552,\n        -4294967296, -9223372036854777856,-9223372036854775808,-9223372036854774784,\n        9223371487098961920,9223372036854774784,9223372036854775808,9223372036854777856,\n        18446742974197923840,18446744073709549568,18446744073709551616,18446744073709555712,\n        1e-45,-1e-45,5e-324,-5e-324,1e-30,-1e-30,\n        1e20,-1e20,1e38,-1e38,1e100,-1e100,inf,-inf,nan,-nan,\n    }\n    for _,x:=range edges{show32(float32(x));show64(x)}\n    var seed uint64=0x243f6a8885a308d3\n    for j:=0;j<4096;j++{\n        seed=seed*6364136223846793005+1442695040888963407\n        x:=float64(int64(seed))/float64((j%63)+1)\n        if j%3==0{x/=1e30}else if j%3==1{x*=1e12}\n        show32(float32(x));show64(x)\n    }\n}\n",
+      "required_markers": [
+        "2147483648.0f32",
+        "2147483648.0f64",
+        "9223372036854775808.0f32",
+        "9223372036854775808.0f64",
+        "__rg_source - __rg_cutoff",
+        "0x80000000u32",
+        "0x8000000000000000u64",
+        "i32::MIN",
+        "i64::MIN"
+      ]
+    },
+    {
+      "id": "uintptr-float-still-refused",
+      "neutral_source": "package main\nfunc main(){var x float64=3.5;println(uintptr(x))}\n",
+      "expected_refusal_detail": "typed-ir conversion f64 -> u64 not yet lowered"
+    },
+    {
+      "id": "ken-convert",
+      "source": {
+        "path": "test/ken/convert.go",
+        "bytes": 15301,
+        "git": "33acbd8cd2184f70bab6a6b2c7d4aeac74520132",
+        "sha256": "bce037e733f2a8b1af1b5d7bf654b06e56750342836234d9c19392d39b129eef"
+      },
+      "output": null
+    }
+  ]
+}

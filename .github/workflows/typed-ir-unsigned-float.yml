@@ -1,0 +1,104 @@
+name: Ordinary typed-IR checked unsigned float conversions
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-unsigned-float.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/unsigned-float/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-unsigned-float-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  unsigned-float:
+    name: Optional / pinned Go dynamic unsigned float conversion
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-unsigned-float' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify checked target-specific unsigned conversions
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: cd67f5d86a864e80b4cb4d715a8fdb0fa1ae17b7
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = c20f43ab007131df0d4ec1b84372fbfc71d2e477
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-unsigned-float.yml' \
+            'internal/compiler/typed_ir_rust.go' \
+            'internal/compiler/typed_ir_unsigned_float.go' \
+            'internal/compiler/typed_ir_unsigned_float_test.go' \
+            'testdata/typed_ir/unsigned-float/manifest.json' \
+            'testdata/typed_ir/unsigned-float/retained-1058.json')"
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 1f99661a6ad89887ca4ac2c3a403a0b553a05f37
+          test "$(sha256sum 'testdata/typed_ir/unsigned-float/retained-1058.json' | cut -d' ' -f1)" = 047eceb025189905d2901337bdf14ce33219f72a767c772bef45703491fd1420
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go test -mod=readonly -p=2 ./internal/compiler -run '^TestTypedIRAMD64UnsignedFloatConversionWidthAndProfile$' -count=1
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/unsigned-float-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/unsigned-float-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/unsigned-float-compiler" --manifest 'testdata/typed_ir/unsigned-float/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/unsigned-float-proof"
+          python3 -IB - "$tmp/unsigned-float-proof" <<'PY'
+          import json,sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          receipt=json.loads((out/"receipt.json").read_bytes())
+          cases={x["id"]:x for x in receipt["cases"]}
+          assert set(cases)=={"unsigned-float-width-grid","uintptr-float-still-refused","ken-convert"}
+          assert len(receipt["go_compiler_source_pins"])==5
+          assert cases["unsigned-float-width-grid"]["status"]=="pass"
+          assert cases["uintptr-float-still-refused"]["status"]=="structured-refusal"
+          assert cases["ken-convert"]["neutral_native_executed"] is False and cases["ken-convert"]["native_reexecution"] is False
+          PY
+      - name: Retain actual neutral and untouched original candidate evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-unsigned-float-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/unsigned-float-provenance.txt
+            ${{ runner.temp }}/unsigned-float-proof/*.json
+            ${{ runner.temp }}/unsigned-float-proof/*/*.json
+            ${{ runner.temp }}/unsigned-float-proof/*/*.stdout
+            ${{ runner.temp }}/unsigned-float-proof/*/*.stderr
+            ${{ runner.temp }}/unsigned-float-proof/*/*.status
+            ${{ runner.temp }}/unsigned-float-proof/*/*.d
+            ${{ runner.temp }}/unsigned-float-proof/*/source/*
+            ${{ runner.temp }}/unsigned-float-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/unsigned-float-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/unsigned-float-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/unsigned-float-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/unsigned-float-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/unsigned-float-proof/*/generated/rustfmt.toml
