@@ -89,6 +89,7 @@ func(l *irASTLower) callableValue(n ast.Expr,ref typedIRCallableRef)IRValueID{
             Receiver:irCallableReceiverMode(ref.ReceiverMode),DeclaringReceiver:declaringReceiver,
             FieldPath:append([]int(nil),ref.ReceiverPath...)},ref.Signature)[0]
         l.binding.rememberCheckedBoundMethodSite(l.fn,l.cur,len(l.current().Instrs)-1,n,ref,result)
+        l.binding.rememberWorkerLocalBoundMethodSite(l.fn,l.cur,len(l.current().Instrs)-1,n,ref,result)
         return result
     case typedIRClosureValue:
         closure:=l.binding.Graph.Closure(ref.Closure)

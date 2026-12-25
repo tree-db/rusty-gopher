@@ -18,6 +18,7 @@ type typedIRInstanceBindings struct {
 	closures map[IRClosureID]IRSymbolID
 	interfaceMethods []typedIRInterfaceMethodSymbol
 	methodSites map[*IRFunction]map[IRValueID]*typedIRCheckedMethodSite
+	workerLocalMethodSites map[*IRFunction]map[IRValueID]*typedIRCheckedMethodSite // distinct generated worker-local source custody
 	rangeReturnOwners map[*IRFunction]*typedIRRangeReturnPlan
 	rangeReturnFrames map[IRClosureID]*typedIRRangeReturnFrame
 	rangeDeferOwners map[*IRFunction]*typedIRRangeDeferPlan
