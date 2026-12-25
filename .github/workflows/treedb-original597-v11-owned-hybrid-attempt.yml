@@ -47,7 +47,7 @@ jobs:
           test "$(git diff --name-only "$EXPECTED_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
           test "$(git rev-parse HEAD:internal/compiler)" = 'bb4d0010d5a4ca901be17525e43c8cb3a945f88d'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = '722ffac1de29ebbb1f0931dfdb51b6725d955934'
-          printf '%s  %s\n' '0a9348f673c0ff90153263cae5fa9bf97ee46d4d580576652f57560ef19e48c6' scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py \
+          printf '%s  %s\n' 'c481acb29917acd41a8844eec42058e78468c8b1ac8253484520da1319ea7a67' scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py \
             'e9d5907c9697b7bb61418bfd2712f9993eb3b6d193ed3de52e83fc415f7fd14c' testdata/typed_ir/treedb_readonly_original_owned_hybrid/combined-adapters.json \
             'f8c90c3d76c2c91a54883c245f549c1285aba2baf1dc3c1a1c22fa7562aefc23' testdata/typed_ir/treedb_readonly_original_owned_hybrid/library-adapters.json \
             '9623497bc846da1b210925a985c812d76ff01dacf92a2b5750889652d5410e2d' testdata/typed_ir/treedb_readonly_original_owned_hybrid/Cargo.library.toml \
@@ -219,9 +219,9 @@ jobs:
           fetch_exact 17787352416 329166554 'bfc92bcf04f90637639aca717d5bbc1121219644cffecc9dd60e767fb283ffdb' "$tmp/retained-treedb-original-writer-source-stop.zip"
           fetch_exact 17777774358 89017249 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$tmp/retained-treedb-page-native-input.zip"
           fetch_exact 17852943000 1487847 '3e9731bae0fa9198a678926a211fb06f22dc2640e602aba150f5bde379ad961c' "$tmp/retained-treedb-bounded-reader.zip"
-          fetch_exact 17878070968 109400502 'c8e6eb4ec86ea136950bd14b71fdd22c23f01390bc8f55633a284e5bddbb969b' "$tmp/retained-actual-combined-source-ir.zip"
+          fetch_exact 17878238409 147956515 'aaaf0b619e1d7e0a84c6a752a74a27dc48b0ba6086054cc20547551b9bbf11f3' "$tmp/retained-actual-combined-source-ir.zip"
           fetch_exact 17878181943 9975659 'e06bc0b291d4c8a29b085d495da4f7878878676aa027bfe8a9562cd1e95caa8e' "$tmp/retained-actual-observer-baseline-runtime.zip"
-      - name: Actual exact revised original caller source regeneration or explicit refusal
+      - name: Actual current caller archive custody resume and exact same compiler CLI
         id: observer
         shell: bash
         run: |

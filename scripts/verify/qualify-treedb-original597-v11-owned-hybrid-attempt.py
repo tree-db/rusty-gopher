@@ -575,10 +575,10 @@ def main():
         "compiler-build.stderr":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
         "compiler-build.stdout":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
     }
-    prior_combined_zip=nd.raw(a.prior_attempt,109400502,"c8e6eb4ec86ea136950bd14b71fdd22c23f01390bc8f55633a284e5bddbb969b")
+    prior_combined_zip=nd.raw(a.prior_attempt,147956515,"aaaf0b619e1d7e0a84c6a752a74a27dc48b0ba6086054cc20547551b9bbf11f3")
     with zipfile.ZipFile(io.BytesIO(prior_combined_zip)) as z:
         rows=z.infolist();all_members={x.filename:x for x in rows}
-        req(len(rows)==len(all_members)==621,"different exact previous actual combined source/IR archive")
+        req(len(rows)==len(all_members)==3745,"different exact previous actual combined source/IR archive")
         roster={}
         for name,zi in all_members.items():
             req(name and not name.startswith("/") and ".." not in Path(name).parts and not zi.is_dir()
@@ -587,8 +587,8 @@ def main():
             data=z.read(zi);req(len(data)==zi.file_size,"different complete prior raw member size")
             roster[name]={"bytes":len(data),"sha256":sha(data)}
         roster_digest=sha("".join(f"{name} {row['bytes']} {row['sha256']}\n" for name,row in sorted(roster.items())).encode("utf-8"))
-        req(roster_digest=="dbb3e98f0757d35f201937115ffce93145f607e862596858d6bc4b6d4c228bef",
-            "different independent exact previous genuine observer-only 621-member raw roster")
+        req(roster_digest=="3f254c51e5fa65a5b03ed570ad2ba7e94d27f3bd2b56cfc30e0d0e7d4c948796",
+            "different independent exact previous current caller regeneration 3745-member raw roster")
         nd.emit_json(proof/"RETAINED-PREVIOUS-COMBINED-RAW-MEMBER-PINS.json",roster)
         lookup=all_members
         prefix="retained-actual-private-library/"
@@ -1168,7 +1168,7 @@ def main():
             ("translation.stderr",(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")),
             ("candidate-observer-only-assets/observer-only-adapters.json",(894,"59870acbb86cd26b35a24ffcc9289b1bb9e5952ca3ca589bf3496092e32f6951")),
         ):
-            nd.emit(baseline/name,retained_member(lookup[name],pin))
+            nd.emit(baseline/name,retained_member(lookup["retained-actual-baseline-observer/"+name],pin))
         baseline_result=nd.object_json(nd.raw(baseline/"RESULT.json"))
         baseline_census=nd.object_json(nd.raw(baseline/"GENERATED-OBSERVER-ONLY-PHYSICAL-CENSUS.json"))
         baseline_crate=baseline/"generated-observer-only"
@@ -1181,10 +1181,10 @@ def main():
             and nd.object_json(nd.raw(baseline/"compiler-build.status.json"))["exit"]==0
             and nd.object_json(nd.raw(baseline/"translation.status.json"))["exit"]==0
             and not nd.raw(baseline/"translation.stderr")
-            and set(n[len("generated-observer-only/"):] for n in lookup if n.startswith("generated-observer-only/"))==set(baseline_census),
+            and set(n[len("retained-actual-baseline-observer/generated-observer-only/"):] for n in lookup if n.startswith("retained-actual-baseline-observer/generated-observer-only/"))==set(baseline_census),
             "different exact prior genuine observer-only emitted source")
         for name,pin in sorted(baseline_census.items()):
-            nd.emit(baseline_crate/name,retained_member(lookup["generated-observer-only/"+name],(pin["bytes"],pin["sha256"])))
+            nd.emit(baseline_crate/name,retained_member(lookup["retained-actual-baseline-observer/generated-observer-only/"+name],(pin["bytes"],pin["sha256"])))
         req(nd.census(baseline_crate)==baseline_census,"different exact immutable previous emitted observer-only crate")
         baseline_primary=baseline_crate/"go2rust-archived-owned-observer-only-experiment.json"
         baseline_ledger=baseline_crate/"go2rust-archived-owned-observer-only-ownership.json"
@@ -1192,6 +1192,92 @@ def main():
             and sha(nd.raw(baseline_ledger))=="6f8f41e6a2186d2dee2901b2d0db1aba73ef11b79a01078d7b067a67db162f25",
             "different exact previous actual primary and ownership trust anchors")
         nd.readonly(baseline_crate)
+        previous_regen=proof/"retained-previous-actual-caller-regeneration-refusal"
+        for name,pin in (
+            ("RESULT.json",(4332,"d48b91da2cfe32708d62cd3d44d4d293e6fbfdf9c67e6f72b3c1feadfae5e992")),
+            ("translation.status.json",(218,"5ccc2269f3c125098975cd5ddcfaacd033d83409f6d37ab7fa3eefb29fdc5b42")),
+            ("EXACT-CALLER-ONLY-REGENERATION-INPUT.json",(2961,"e071b7512943a2c91f749fc84598e7d80c553edbf91c47a54911d6c36f844c92")),
+            ("ACTUAL-OBSERVER-ONLY-DETAIL-RAW.json",(225,"31cf951140106dd8731a25b43afe67d6d38e47b76f66fae55a390299f9143810")),
+            ("ACTUAL-OBSERVER-ONLY-REFUSAL.json",(344,"c8ca5387e0602926b31dc678fdfdff862848886ffb297db221f9dff6c1363995")),
+            ("ACTUAL-REVISED-CALLER-SOURCE-SNAPSHOT.json",(1287008,"bc1a78a5de5df6aa80a5f585841fbbe4f690617e88a0164eb7ef47d1db518a33")),
+            ("actual-caller-regeneration-inputs/material-startup-adapters.json",(654,"b5f3f5b6154e5671166d48cddf8b2dad2113d9f30902f6fd6aea9252bba1cdbd")),
+            ("actual-caller-regeneration-inputs/observer-only-adapters.json",(894,"842947749b113965f5085de848953b5d949306a8a28554e858284d0aaa573377")),
+            ("actual-caller-regeneration-inputs/observer-only-regeneration-adapters.json",(1727,"e331e195e7f00b924a49508df5f63946a94e592293aa66596a32a1350dc84620")),
+            ("actual-caller-regeneration-inputs/opaque-stock-source-snapshot.json",(1287008,"bc1a78a5de5df6aa80a5f585841fbbe4f690617e88a0164eb7ef47d1db518a33")),
+            ("actual-caller-regeneration-inputs/prior-caller.go",(3919,"a52613099eb9d238502df3829d3e5e347ee3a87e1553590c3ac4932bb1a97e65")),
+            ("actual-caller-regeneration-inputs/prior-material-startup-adapters.json",(654,"7e2961094c3843be69a97a6d3d498ae587025cfa8df029046eba6f962296c24a")),
+            ("actual-caller-regeneration-inputs/prior-observer-adapters.json",(894,"59870acbb86cd26b35a24ffcc9289b1bb9e5952ca3ca589bf3496092e32f6951")),
+            ("actual-caller-regeneration-inputs/prior-source-snapshot.json",(1287008,"4c54a81fcee0541bd7c3370e18612f46bad9f4fc711890f193bb06208d9a000b")),
+            ("actual-caller-regeneration-inputs/prior-startup-disposition.json",(269254,"9941f8bdbb5476c95a34863fe61ae40f7060f1d667bb8f57790af0ed0ef1fd5a")),
+            ("actual-caller-regeneration-inputs/startup-disposition.json",(269254,"8a473d2947e70c5f830142a2471644a047f9d5790973dd8dbe148483a2f361a8")),
+            ("actual-revised-caller-source-selection.request.json",(1623,"4fd17271e20127121ecce75bdb140c0a0e2ea89a619067f2817d640a4020a6b9")),
+            ("actual-revised-caller-source-selection.status.json",(190,"bd66dc7a8fa08f82118f269ad058071c6052b00954ec4a31ee3796c92c2e1bcf")),
+            ("actual-revised-caller-source-selection.stderr",(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")),
+            ("actual-revised-caller-source-selection.stdout",(462451,"28bb648302c7797a1081b7053da3ca054edbd6de0b694ea167b7db61ec8e5a9e")),
+            ("actual-revised-go-caller/main.go",(3981,"79e5134f4c037e3601e0e29c130ee1e24a8dbade519ad6a81073574e75c5aa1a")),
+            ("compiler-build.request.json",(1655,"aa252e3be24ecff45f2a2b5c3a7b696e510845392256c9cf09c857072391fec1")),
+            ("compiler-build.status.json",(190,"cb233e98d61327609367ce482aebd9efa1c657721f56d86f54038563404a6895")),
+            ("compiler-build.stderr",(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")),
+            ("compiler-build.stdout",(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")),
+            ("translation.request.json",(2069,"8e6f74783f803a7353575620271a053d6ca0e7b097abf0485a6230c0a7d67fe2")),
+            ("translation.stderr",(323,"d0a43f5e564a386b995ed3209d2500c97da8cb7d30caa7baac207c81417be000")),
+            ("translation.stdout",(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")),
+        ):
+            nd.emit(previous_regen/name,retained_member(lookup[name],pin))
+        previous_regen_result=nd.object_json(nd.raw(previous_regen/"RESULT.json"))
+        previous_regen_status=nd.object_json(nd.raw(previous_regen/"translation.status.json"))
+        previous_regen_outer=nd.object_json(nd.raw(previous_regen/"translation.stderr"))
+        previous_regen_detail_raw=nd.raw(previous_regen/"ACTUAL-OBSERVER-ONLY-DETAIL-RAW.json")
+        previous_regen_detail=nd.object_json(previous_regen_detail_raw)
+        req(previous_regen_result["status"]=="OBSERVER_ONLY_SOURCE_REFUSED_NO_EMISSION"
+            and previous_regen_result["actual_refusal_stage"]=="caller_regeneration_archive_source_custody"
+            and previous_regen_result["native_reexecution"] is False and previous_regen_result["prior_baseline_rust_reexecution"] is False
+            and previous_regen_result["runnable_entrypoint"] is False and previous_regen_result["rust_emitted"] is False
+            and previous_regen_status["exit"]==2 and previous_regen_status["stderr_sha256"]==sha(nd.raw(previous_regen/"translation.stderr"))
+            and previous_regen_status["stdout_sha256"]==sha(nd.raw(previous_regen/"translation.stdout")) and not nd.raw(previous_regen/"translation.stdout")
+            and nd.object_json(nd.raw(previous_regen/"compiler-build.status.json"))["exit"]==0
+            and previous_regen_outer==nd.object_json(nd.raw(previous_regen/"ACTUAL-OBSERVER-ONLY-REFUSAL.json"))
+            and previous_regen_outer["code"]=="typed-ir-owned-observer-only"
+            and previous_regen_outer["detail"].encode("utf-8")==previous_regen_detail_raw
+            and previous_regen_detail=={"schema":"go2rust-archived-owned-observer-only-experiment-refusal/v1",
+                "stage":"caller_regeneration_archive_source_custody","failure":"different canonical selected export archive","emission":"refused_no_observer_only_output"}
+            and nd.object_json(nd.raw(previous_regen/"actual-revised-caller-source-selection.status.json"))["exit"]==0
+            and not nd.raw(previous_regen/"actual-revised-caller-source-selection.stderr")
+            and not any(n.startswith("generated-observer-only-regenerated/") for n in lookup),
+            "different actual previous current caller-only early archive refusal with successful fresh source selection")
+        previous_current_snapshot=nd.raw(previous_regen/"ACTUAL-REVISED-CALLER-SOURCE-SNAPSHOT.json")
+        req(previous_current_snapshot==nd.raw(previous_regen/"actual-caller-regeneration-inputs/opaque-stock-source-snapshot.json"),
+            "different actual retained current selected-source snapshot raw bytes")
+        prior_current_selected=nd.object_json(previous_current_snapshot)
+        cache_root=Path(env["GOCACHE"])
+        req(cache_root.is_absolute() and cache_root.resolve(strict=True)==cache_root and prior_current_selected["root"]==str(root),
+            "different actual restored current selected cache physical root")
+        restored_current_exports={}
+        for row in prior_current_selected["packages"]:
+            epath=row["export_path"];digest=row["export_sha256"]
+            if not epath:
+                req(not digest,"different current selected archive empty export identity");continue
+            target=Path(epath)
+            req(target.is_absolute() and cache_root in target.parents and target==Path(os.path.normpath(target))
+                and digest and len(digest)==64,"different canonical exact current selected cache export target")
+            member_name="native-selected-content/"+digest
+            member=lookup[member_name];data=z.read(member)
+            req(len(data)==member.file_size and sha(data)==digest and data.startswith(b"!<arch>\n"),
+                "different actual previously selected current cache archive bytes")
+            req(str(target) not in restored_current_exports,"duplicate actual current selected export path")
+            target.parent.mkdir(parents=True,exist_ok=True)
+            req(target.parent.resolve(strict=True)==target.parent and not os.path.lexists(target),"different fresh actual selected current cache export path")
+            nd.emit(target,data);target.chmod(0o444)
+            req(target.resolve(strict=True)==target and nd.raw(target)==data,"different actual restored current selected cache export physical bytes")
+            kept=previous_regen/"selected-export-content"/digest
+            if os.path.lexists(kept):req(nd.raw(kept)==data,"different repeated selected export content identity")
+            else:nd.emit(kept,data)
+            restored_current_exports[str(target)]={"bytes":len(data),"sha256":digest,"package":row["path"]}
+        req(restored_current_exports,"no exact actual retained current selected export archives restored")
+        nd.emit_json(previous_regen/"ACTUAL-RESTORED-CURRENT-SELECTED-EXPORTS.json",restored_current_exports)
+        prior_compiler_data=retained_member(lookup["go2rust"],(49375183,"73b25ce46198901d7582d5b2a75e890fd8d53d786cc2ef4e7ea7d312badee427"))
+        req(prior_compiler_data.startswith(b"\x7fELF"),"different exact same-current actual previously built compiler executable")
+        nd.emit(proof/"go2rust",prior_compiler_data);(proof/"go2rust").chmod(0o500)
         for name,pin in emission_refusal_pins.items():
             item=lookup["retained-library-emission-refusal/"+name]
             req(not item.is_dir() and not item.flag_bits&1 and stat.S_IFMT(item.external_attr>>16) in (0,stat.S_IFREG) and item.file_size==pin[0],
@@ -1856,8 +1942,21 @@ def main():
     expected[go_file]={"bytes":len(new_caller),"sha256":sha(new_caller)}
     nd.emit(proof/"actual-revised-go-caller/main.go",new_caller)
     check_source()
-    current_selection_raw=nd.command(proof,"actual-revised-caller-source-selection",[go,"list","-mod=readonly","-deps","-export","-compiled","-json",nd_full.SELECTOR],root,env,timeout=900)[0]
-    current_selected=nd.snapshot(proof,scope,current_selection_raw,root,nd_full.SELECTOR,env)
+    # Reuse exact actual successful current selection/custody from the
+    # measured prior attempt, not a second host Go list or source author.
+    current_selection_raw=nd.raw(previous_regen/"actual-revised-caller-source-selection.stdout")
+    expected_go_list=[str(x) for x in (go,"list","-mod=readonly","-deps","-export","-compiled","-json",nd_full.SELECTOR)]
+    selection_request=nd.object_json(nd.raw(previous_regen/"actual-revised-caller-source-selection.request.json"))
+    req(selection_request["argv"]==expected_go_list and selection_request["cwd"]==str(root) and selection_request["environment"]==env,
+        "different exact actual previous successfully selected current caller request")
+    current_selected=nd.object_json(previous_current_snapshot)
+    for row in current_selected["packages"]:
+        for file in row["files"]:
+            nd.raw(Path(file["physical"]),file["bytes"],file["sha256"])
+        if row["export_path"]:
+            req(row["export_path"] in restored_current_exports and sha(nd.raw(Path(row["export_path"])))==row["export_sha256"],
+                "different exact restored actual current selected export archive")
+    nd.emit(proof/"RETAINED-ACTUAL-REVISED-CALLER-SOURCE-SELECTION.stdout",current_selection_raw)
     req(current_selected["root"]==selected["root"] and current_selected["main"]==selected["main"] and len(current_selected["packages"])==len(selected["packages"])==168,
         "different actual revised caller selected archive package roster")
     old_pkgs={row["path"]:row for row in selected["packages"]};current_pkgs={row["path"]:row for row in current_selected["packages"]}
@@ -1876,7 +1975,44 @@ def main():
             "different actual fresh changed caller export archive")
         expected_main["export_path"]=new_main["export_path"];expected_main["export_sha256"]=new_main["export_sha256"]
     req(new_main==expected_main,"different revised main package outside one caller source/export change")
-    nd.emit_json(proof/"ACTUAL-REVISED-CALLER-SOURCE-SNAPSHOT.json",current_selected)
+    # Only the old original main export differs from current selected
+    # archives. Rejoin the exact historical raw original export if it is
+    # not physically present; neither old nor revised Go application runs.
+    old_export=Path(old_main["export_path"]);new_export=Path(new_main["export_path"])
+    old_export_sha=old_main["export_sha256"];new_export_sha=new_main["export_sha256"]
+    req(old_export_sha=="c1b2a1e912d6a80f037d6939c99a9e6b0a4fedf3fa20d48b6e9f7054e95402fb"
+        and new_export_sha=="1d7e6f9693542a7b5a1a01438419c9157f7f7538fb1a056e6e3cc732d6e2fb6d"
+        and old_export!=new_export and old_export==cache_root/"c1"/(old_export_sha+"-d")
+        and new_export==cache_root/"1d"/(new_export_sha+"-d") and new_export.resolve(strict=True)==new_export
+        and sha(nd.raw(new_export))==new_export_sha and new_export.as_posix() in restored_current_exports,
+        "different exact independently measured historical/current caller export identities")
+    old_export_existed=os.path.lexists(old_export)
+    if not old_export_existed:
+        with zipfile.ZipFile(io.BytesIO(nd.raw(a.native_artifact,*FULL_NATIVE_ZIP))) as archive:
+            raw_members=archive.infolist();lookup_old={m.filename:m for m in raw_members}
+            req(len(raw_members)==len(lookup_old)==4428,"different exact historical native source archive roster")
+            old_member=lookup_old["native-selected-content/"+old_export_sha]
+            req(not old_member.is_dir() and not old_member.flag_bits&1 and stat.S_IFMT(old_member.external_attr>>16) in (0,stat.S_IFREG)
+                and 8<=old_member.file_size<=128*1024*1024,"different exact historical caller Go archive content member")
+            historical_export=archive.read(old_member)
+            req(len(historical_export)==old_member.file_size and sha(historical_export)==old_export_sha
+                and historical_export.startswith(b"!<arch>\n"),"different exact historical caller export raw bytes")
+        old_export.parent.mkdir(parents=True,exist_ok=True)
+        req(old_export.parent.resolve(strict=True)==old_export.parent and not os.path.lexists(old_export),
+            "different fresh canonical historical caller export target")
+        with old_export.open("xb") as f:
+            f.write(historical_export);f.flush();os.fsync(f.fileno())
+        old_export.chmod(0o444)
+    req(old_export.resolve(strict=True)==old_export and stat.S_ISREG(old_export.lstat().st_mode)
+        and sha(nd.raw(old_export))==old_export_sha and nd.raw(old_export).startswith(b"!<arch>\n")
+        and new_export.resolve(strict=True)==new_export and sha(nd.raw(new_export))==new_export_sha,
+        "different physical historical/current caller export bytes before actual revised CLI")
+    nd.emit_json(proof/"ACTUAL-HISTORICAL-AND-CURRENT-CALLER-EXPORT-CUSTODY.json",{
+        "previous_actual_old_export_existed_in_current_fresh_cache_before_restore":old_export_existed,
+        "prior_historical_export":nd.record(old_export),"actual_retained_revised_export":nd.record(new_export),
+        "current_selected_export_count":len(restored_current_exports),"previous_historical_export_copied_from_original_native_content":not old_export_existed,
+        "old_go_compilation":False,"current_source_selection_replayed":False,"native_execution":False})
+    nd.emit(proof/"ACTUAL-REVISED-CALLER-SOURCE-SNAPSHOT.json",previous_current_snapshot)
     current_snapshot=nd.raw(proof/"ACTUAL-REVISED-CALLER-SOURCE-SNAPSHOT.json")
     req(sha(current_snapshot)!=sha(snapshot),"different actual revised checked caller source snapshot")
     old_material_raw=nd.raw(material_manifest);old_disposition_raw=nd.raw(stage/"startup-disposition.json")
@@ -1887,15 +2023,18 @@ def main():
     def encoded(obj):
         return (json.dumps(obj,indent=2,sort_keys=True)+"\n").encode("utf-8")
     new_material=nd.object_json(old_material_raw);new_material["opaque_source_snapshot_sha256"]=sha(current_snapshot)
-    new_material_raw=encoded(new_material)
+    new_material_raw=nd.raw(previous_regen/"actual-caller-regeneration-inputs/material-startup-adapters.json")
+    req(nd.object_json(new_material_raw)==new_material,"different exact retained actual current material descriptor")
     new_disposition=nd.object_json(old_disposition_raw)
     new_disposition["combined_input_sha256"]=sha(new_material_raw)
     new_disposition["stock_source_snapshot_sha256"]=sha(current_snapshot)
-    new_disposition_raw=encoded(new_disposition)
+    new_disposition_raw=nd.raw(previous_regen/"actual-caller-regeneration-inputs/startup-disposition.json")
+    req(nd.object_json(new_disposition_raw)==new_disposition,"different exact retained actual current startup identity descriptor")
     new_observer=nd.object_json(old_observer_raw)
     new_observer["material_manifest_sha256"]=sha(new_material_raw)
     new_observer["startup_disposition_sha256"]=sha(new_disposition_raw)
-    new_observer_raw=encoded(new_observer)
+    new_observer_raw=nd.raw(previous_regen/"actual-caller-regeneration-inputs/observer-only-adapters.json")
+    req(nd.object_json(new_observer_raw)==new_observer,"different exact retained actual current observer descriptor")
     prior_files={"prior-observer-adapters.json":old_observer_raw,"prior-material-startup-adapters.json":old_material_raw,
         "prior-startup-disposition.json":old_disposition_raw,"prior-source-snapshot.json":snapshot,"prior-caller.go":old_caller}
     revision={"schema":"go2rust-archived-owned-observer-only-regeneration/v1",
@@ -1909,7 +2048,9 @@ def main():
         "prior_source_snapshot_file":"prior-source-snapshot.json","prior_source_snapshot_sha256":sha(snapshot),
         "prior_caller_file":"prior-caller.go","go_file":go_file,"prior_go_sha256":sha(old_caller),"current_go_sha256":sha(new_caller),
         "changed_generated_declarations":["go.func/v1:treedb.dev/cmd/readonly_full_probe#main"]}
-    regeneration_raw=encoded(revision);regeneration_manifest=stage/"observer-only-regeneration-adapters.json"
+    regeneration_raw=nd.raw(previous_regen/"actual-caller-regeneration-inputs/observer-only-regeneration-adapters.json")
+    req(nd.object_json(regeneration_raw)==revision,"different exact retained actual outer caller regeneration descriptor")
+    regeneration_manifest=stage/"observer-only-regeneration-adapters.json"
     stage_mode=stat.S_IMODE(stage.lstat().st_mode);stage.chmod(stage_mode|stat.S_IWUSR)
     try:
         for name,data in prior_files.items():
@@ -1940,12 +2081,22 @@ def main():
         "prior_actual_primary":nd.record(baseline_primary),"prior_actual_ownership":nd.record(baseline_ledger),
         "prior_actual_runtime":nd.record(baseline_runtime/"RESULT.json"),"native_reexecution":False,
         "prior_rust_runtime_reexecution":False,"prior_translation_reexecution":False})
-    PHASE="build_current_explicit_archive_owned_observer_only_compiler"
-    for name in ("compiler-cache","compiler-gopath","compiler-modcache"):(work/name).mkdir()
+    req(nd.raw(proof/"EXACT-CALLER-ONLY-REGENERATION-INPUT.json")==nd.raw(previous_regen/"EXACT-CALLER-ONLY-REGENERATION-INPUT.json"),"different exact retained actual current revision physical input receipt")
+    PHASE="reuse_exact_same_current_actual_previous_compiler_no_rebuild"
     build_env=dict(env,GOCACHE=str(work/"compiler-cache"),GOPATH=str(work/"compiler-gopath"),GOMODCACHE=str(work/"compiler-modcache"))
     compiler=proof/"go2rust"
-    nd.command(proof,"compiler-build",[go,"build","-p=2","-trimpath","-buildvcs=false","-mod=readonly","-o",compiler,"."],repo,build_env,timeout=600)
+    expected_build=[str(x) for x in (go,"build","-p=2","-trimpath","-buildvcs=false","-mod=readonly","-o",compiler,".")]
+    old_build_request=nd.object_json(nd.raw(previous_regen/"compiler-build.request.json"))
+    old_build_status=nd.object_json(nd.raw(previous_regen/"compiler-build.status.json"))
     compiler_pin=nd.record(compiler);check_source()
+    req(old_build_request["argv"]==expected_build and old_build_request["cwd"]==str(repo) and old_build_request["environment"]==build_env
+        and old_build_status["exit"]==0 and not nd.raw(previous_regen/"compiler-build.stdout") and not nd.raw(previous_regen/"compiler-build.stderr")
+        and compiler_pin["bytes"]==49375183 and compiler_pin["sha256"]=="73b25ce46198901d7582d5b2a75e890fd8d53d786cc2ef4e7ea7d312badee427"
+        and previous_regen_result["compiler"]==compiler_pin and nd.record(go)==go_pin,
+        "different exact previous successfully built same-current compiler request/binary/SDK")
+    nd.emit_json(proof/"RETAINED-SAME-CURRENT-COMPILER-REUSE.json",{"actual_prior_compiler_build_request":nd.record(previous_regen/"compiler-build.request.json"),
+        "actual_prior_compiler_build_status":nd.record(previous_regen/"compiler-build.status.json"),"actual_current_compiler":compiler_pin,
+        "actual_checked_sdk":go_pin,"current_compiler_build_replayed":False,"current_translation_replayed":False})
     PHASE="actual_distinct_observer_only_original_runnable_source_attempt"
     output=proof/"generated-observer-only-regenerated"
     argv=[str(x) for x in (compiler,"translate","--backend","typed-ir","--source",root,"--package",nd_full.SELECTOR,
@@ -1968,7 +2119,8 @@ def main():
         "actual_observer_only_input":nd.record(observer_manifest),"prior_v2_all_row_identity_custody":nd.record(stage/"startup-disposition.json"),
         "actual_prior_final_strict_refusal":nd.record(last_strict/"ACTUAL-RUNNABLE-OWNERSHIP-DETAIL-RAW.json"),
         "actual_previous_observer_refusal":nd.record(previous_observer/"ACTUAL-OBSERVER-ONLY-DETAIL-RAW.json"),
-        "actual_regeneration_input":nd.record(regeneration_manifest),"actual_prior_baseline_runtime":nd.record(baseline_runtime/"RESULT.json"),
+        "actual_regeneration_input":nd.record(regeneration_manifest),"actual_previous_regeneration_refusal":nd.record(previous_regen/"ACTUAL-OBSERVER-ONLY-DETAIL-RAW.json"),
+        "current_caller_source_selection_replayed":False,"current_regeneration_manifest_reauthored":False,"current_compiler_build_replayed":False,"actual_prior_baseline_runtime":nd.record(baseline_runtime/"RESULT.json"),
         "actual_prior_baseline_census":nd.record(baseline/"GENERATED-OBSERVER-ONLY-PHYSICAL-CENSUS.json"),"prior_baseline_rust_reexecution":False,
         "actual_author_report":nd.record(report),"actual_requested_operations":len(specs),"compiler":compiler_pin,
         "native_reexecution":False,"manifest_author_reexecution":False,"original_source_rejoined":True,
