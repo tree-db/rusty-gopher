@@ -309,10 +309,58 @@ def add_explicit_language_runtime_bootstrap_profile(nd,proof,a,old,provisional_r
     outer_raw=(json.dumps(outer,indent=2,ensure_ascii=False)+"\n").encode("utf-8")
     return raw,outer_raw,result,process
 
+def exact_candidate_list(raw):
+    def unique(pairs):
+        out={}
+        for key,value in pairs:
+            req(key not in out,"duplicate actual retained candidate JSON key")
+            out[key]=value
+        return out
+    rows=json.loads(raw,object_pairs_hook=unique)
+    req(isinstance(rows,list) and len(rows)==53
+        and all(isinstance(row,dict) and set(row)=={"contract_id","checked_contract"}
+            and isinstance(row["contract_id"],str) and row["contract_id"]
+            and isinstance(row["checked_contract"],dict) for row in rows)
+        and len({row["contract_id"] for row in rows})==53,
+        "different exact actual prior checked 53 candidate list")
+    return rows
+
+def retain_exact_previous_v2_host_stop(nd,a,proof):
+    raw=nd.raw(a.previous_v2_stop,10882194,"ee40af9adc69065279cb79513d20f2c9b063968d92f2ef1213b8a98a411caf4a")
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        rows=z.infolist();lookup={x.filename:x for x in rows}
+        req(len(rows)==len(lookup)==175,"different exact measured v2 host STOP raw artifact")
+        roster={}
+        for name,zi in lookup.items():
+            req(name and not name.startswith("/") and ".." not in Path(name).parts and not zi.is_dir()
+                and not zi.flag_bits&1 and stat.S_IFMT(zi.external_attr>>16) in (0,stat.S_IFREG),
+                "different prior v2 host STOP physical regular member")
+            data=z.read(zi);req(len(data)==zi.file_size,"different preceding raw v2 STOP member size")
+            roster[name]={"bytes":len(data),"sha256":sha(data)}
+        req(sha("".join(f"{name} {row['bytes']} {row['sha256']}\n" for name,row in sorted(roster.items())).encode("utf-8"))
+            =="ad17571540d07b41d4678c5b96132f46b579189e81ec7ffa589b31fbec5b6978",
+            "different independently expected exact 175 v2 STOP raw member roster")
+        stop=z.read(lookup["STOP.json"])
+        req((len(stop),sha(stop))==(151,"8901c9f311351800cb2816ca72863e2ccd22e52c4f53f92340447c03c252985e")
+            and nd.object_json(stop)=={"phase":"reuse_exact_actual_checked_archived_owned_cut_manifest",
+                "reason":"different retained JSON object","translation_launched":False}
+            and not any(name in lookup for name in ("RESULT.json","compiler-build.request.json","compiler-build.status.json",
+                "translation.request.json","translation.status.json","EXACT-REVIEWED-V2-RUNNABLE-INPUT.json"))
+            and not any(name.startswith(("candidate-runnable-assets/","generated-runnable/")) for name in lookup),
+            "different measured prior v2 host STOP scope (no compiler, author, translator or output)")
+        candidate=z.read(lookup["retained-actual-provisional-ownership/ACTUAL-CHECKED-BOUNDED-OWNERSHIP-CANDIDATES.json"])
+        req((len(candidate),sha(candidate))==(1014589,"afa6429a6efa388a32bff34b2e9d32af4d7336a444a50164d979482b6b62d44c")
+            and len(exact_candidate_list(candidate))==53,"different actual prior measured candidate list retained before STOP")
+    nd.emit(proof/"retained-previous-v2-host-stop/STOP.json",stop)
+    nd.emit_json(proof/"retained-previous-v2-host-stop/RAW-MEMBER-PINS.json",roster)
+    nd.emit_json(proof/"retained-previous-v2-host-stop/CUSTODY.json",{"artifact":nd.record(a.previous_v2_stop),
+        "stop":nd.record(proof/"retained-previous-v2-host-stop/STOP.json"),"actual_compiler_or_translation_launched":False,
+        "actual_selected_v2_manifest_authored":False,"native_reexecution":False})
+
 def main():
     global PHASE,PROOF,LAUNCHED
     parser=argparse.ArgumentParser(description=__doc__)
-    for name in ("repository","native-artifact","latest-artifact","eight-artifact","preseed-artifact","reader-artifact","prior-attempt","evidence"):
+    for name in ("repository","native-artifact","latest-artifact","eight-artifact","preseed-artifact","reader-artifact","prior-attempt","previous-v2-stop","evidence"):
         parser.add_argument("--"+name,type=Path,required=True)
     a=parser.parse_args()
     req(sys.platform=="linux" and os.uname().machine=="x86_64","different pinned native reader host")
@@ -333,6 +381,7 @@ def main():
     eight=nd.module(tools/"prepare-treedb-writer-missing-module-cache.py",replay.EIGHT_SHA,"old_eight_cache_only")
     checker=load_exact(tools/"verify-treedb-original597-full-readonly-transcript.py",CHECKER_SHA,"independent_full_reader_checker")
 
+    retain_exact_previous_v2_host_stop(nd,a,proof)
     old=retained(nd,a,proof)
     reference=old["expected-reference.tsv"]
     req(len(checker.reference_rows(reference))==597,"different actual writer reference")
@@ -878,7 +927,7 @@ def main():
         actual_provisional_outer=nd.object_json(actual_provisional_stderr)
         actual_provisional_detail_raw=nd.raw(retained_actual_provisional/"ACTUAL-RUNNABLE-OWNERSHIP-DETAIL-RAW.json")
         actual_provisional_detail=nd.object_json(actual_provisional_detail_raw)
-        actual_provisional_candidates=nd.object_json(nd.raw(retained_actual_provisional/"ACTUAL-CHECKED-BOUNDED-OWNERSHIP-CANDIDATES.json"))
+        actual_provisional_candidates=exact_candidate_list(nd.raw(retained_actual_provisional/"ACTUAL-CHECKED-BOUNDED-OWNERSHIP-CANDIDATES.json"))
         actual_provisional_plan=nd.object_json(nd.raw(retained_actual_provisional/"ACTUAL-PROVISIONAL-STARTUP-DISPOSITION.json"))
         actual_provisional_source=actual_provisional_detail["source_observation"]["combined_candidate"]
         req(actual_provisional_result["status"]=="ACTUAL_PROVISIONAL_FINAL_ROUTE_REFUSED_NO_EMISSION"
@@ -1515,6 +1564,7 @@ def main():
         "actual_prior_provisional_detail":nd.record(retained_actual_provisional/"ACTUAL-RUNNABLE-OWNERSHIP-DETAIL-RAW.json"),
         "explicit_reviewed_candidate_ids":53,"explicit_unresolved_remaining":remaining,
         "new_explicit_v2_profile_authored":True,
+        "retained_previous_v2_host_stop":nd.record(proof/"retained-previous-v2-host-stop/STOP.json"),
         "actual_author_report":nd.record(report),"actual_requested_operations":len(specs),"compiler":compiler_pin,
         "actual_current_refusal":nd.record(proof/"ACTUAL-RUNNABLE-OWNERSHIP-REFUSAL.json"),
         "actual_refusal_stage":refusal["stage"],"actual_bounded_ownership_candidate_count":None if ownership_candidates is None else len(ownership_candidates),
