@@ -1,0 +1,86 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "purpose": "Fresh direct scalar complex-map ordinary equality and sampled operation qualification; prior untouched cplx5 contextual only, not selected. No iteration-order/concurrency/boxing/panic claim.",
+  "prior_native": {
+    "pr": 1057,
+    "run": 51837271854,
+    "artifact": 17868891581,
+    "artifact_sha256": "c1863046594fdb4778ef6c6909bd9c737732284e3720c3f0d4a90dc99fd7bc51",
+    "receipt_path": "testdata/typed_ir/complex-storage/retained-1057.json",
+    "receipt_sha256": "b3b97148cb67fc542cfae2db478b91acd505bf917b3ae5bd04b91831571d8ae7"
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/complex-storage/retained-1057.json",
+    "sha256": "b3b97148cb67fc542cfae2db478b91acd505bf917b3ae5bd04b91831571d8ae7",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 0,
+      "detail": "typed complex scalars require the checked ordinary scalar-only ownership profile",
+      "line": 0,
+      "path": ""
+    }
+  },
+  "cases": [
+    {
+      "id": "complex-map-scalar-equality",
+      "neutral_source": "package main\ntype C complex64\ntype D complex128\nfunc get(m map[C]D) map[C]D { println(21);return m }\nfunc key(v C) C { println(22);return v }\nfunc value(v D) D { println(23);return v }\nfunc main(){\n    var z float32\n    nz:=-z\n    nan:=z/z\n    a:=C(complex(z,nz))\n    b:=C(complex(nz,z))\n    m:=map[C]D{1+2i:3+4i}\n    m[a]=5+6i\n    alias:=m\n    alias[b]=7+8i\n    v,ok:=m[a]\n    println(len(m),v,ok,m[b])\n    k:=C(complex(nan,1))\n    m[k]=9+10i\n    m[k]=11+12i\n    v,ok=m[k]\n    println(len(m),v,ok)\n    delete(m,k)\n    println(len(m))\n    get(alias)[key(1+2i)]=value(13+14i)\n    println(m[1+2i],len(m))\n    delete(alias,1+2i)\n    println(len(m))\n    clear(alias)\n    println(len(m),len(alias))\n    var n map[C]D\n    v,ok=n[b]\n    println(n==nil,len(n),v,ok,n[b])\n    delete(n,b)\n    clear(n)\n    println(len(n))\n}\n",
+      "required_markers": [
+        "crate::go_complex_scalar::C64",
+        "crate::go_complex_scalar::C128",
+        "crate::go_map::Map::make",
+        "crate::go_map::KeyOps::new",
+        ".lookup(",
+        ".delete(",
+        ".clear("
+      ]
+    },
+    {
+      "id": "complex-map-nominal-and-width",
+      "neutral_source": "package main\ntype A complex128\ntype B complex64\ntype M map[A]int\nfunc main(){\n    var z float64\n    nz:=-z\n    nan:=z/z\n    m:=make(M,3)\n    m[A(complex(z,nz))]=1\n    m[A(complex(nz,z))]=2\n    n:=A(complex(2,nan))\n    m[n]=3\n    m[n]=4\n    k,ok:=m[n]\n    println(len(m),m[A(0)],k,ok)\n    delete(m,n)\n    println(len(m))\n    v:=map[int]B{1:7+8i}\n    x,found:=v[2]\n    println(v[1],x,found)\n    a:=v\n    a[2]=9+10i\n    println(v[2],len(v))\n    clear(v)\n    println(len(a))\n}\n",
+      "required_markers": [
+        "crate::go_complex_scalar::C64",
+        "crate::go_complex_scalar::C128",
+        "crate::go_map::Map::make",
+        "crate::go_map::KeyOps::new",
+        ".lookup(",
+        ".delete(",
+        ".clear("
+      ]
+    },
+    {
+      "id": "complex-map-aggregate-key-boundary",
+      "neutral_source": "package main\nfunc main(){m:=map[[1]complex64]int{{1+2i}:3};println(len(m))}\n",
+      "expected_refusal_detail": "typed complex values require the checked ordinary finite-storage and scalar-map ownership profile"
+    },
+    {
+      "id": "complex-map-aggregate-value-boundary",
+      "neutral_source": "package main\nfunc main(){m:=map[complex64][1]complex64{1+2i:{3+4i}};println(m[1+2i][0])}\n",
+      "expected_refusal_detail": "typed complex values require the checked ordinary finite-storage and scalar-map ownership profile"
+    },
+    {
+      "id": "complex-map-nested-boundary",
+      "neutral_source": "package main\nfunc main(){var r struct{m map[complex64]int};r.m=make(map[complex64]int);r.m[1+2i]=3;println(r.m[1+2i])}\n",
+      "expected_refusal_detail": "typed complex values require the checked ordinary finite-storage and scalar-map ownership profile"
+    },
+    {
+      "id": "complex-map-interface-value-boundary",
+      "neutral_source": "package main\nfunc main(){m:=map[complex64]any{1+2i:3};println(m[1+2i].(int))}\n",
+      "expected_refusal_detail": "typed complex values require the checked ordinary finite-storage and scalar-map ownership profile"
+    },
+    {
+      "id": "complex-map-range-boundary",
+      "neutral_source": "package main\nfunc main(){m:=map[complex64]int{1+2i:3};for _,v:=range m{println(v)}}\n",
+      "expected_refusal_detail": "typed complex values require the checked ordinary finite-storage and scalar-map ownership profile"
+    },
+    {
+      "id": "complex-map-worker-boundary",
+      "neutral_source": "package main\nfunc work(c chan bool){m:=map[complex64]int{1+2i:3};println(m[1+2i]);c<-true}\nfunc main(){c:=make(chan bool);go work(c);<-c}\n",
+      "expected_refusal_detail": "typed complex values require the checked ordinary finite-storage and scalar-map ownership profile"
+    }
+  ]
+}
