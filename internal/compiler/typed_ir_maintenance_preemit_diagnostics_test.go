@@ -23,7 +23,8 @@ func TestTypedIRMaintenancePreemitBatchDiagnostics(t *testing.T){
     }
     write("go.mod","module "+pkg+"\n\ngo 1.26.0\n")
     write("score.go",score)
-    write("main.go","package main\nfunc main(){ println(score(4)) }\n")
+    const initialMain="package main\nfunc main(){ println(score(4)) }\n"
+    write("main.go",initialMain)
     write("owned/bridge.rs",hand)
     m:=typedIRManualManifest{Schema:"go2rust-manual-adapters/v1",Adapters:[]typedIRManualEntry{{
         Package:pkg,GoFile:"score.go",GoSHA256:typedIRManualDigest([]byte(score)),Function:"score",
@@ -45,12 +46,13 @@ func TestTypedIRMaintenancePreemitBatchDiagnostics(t *testing.T){
     if _,err=os.Lstat(unsafeReport);!os.IsNotExist(err){t.Fatal("unsafe report path changed")}
     // Real source changes introduce two independent unsupported bodies;
     // the preserved manual function remains in its separate source file.
-    write("main.go",`package main
+    const revisedMain=`package main
 func discard(v int) {}
 func first(v int) int { go discard(v); return v }
 func second(v int) int { select { default: return v+1 } }
 func main(){ println(first(score(4))+second(5)) }
-`)
+`
+    write("main.go",revisedMain)
     diag,err:=prepareTypedIRDiagnostics(root,out,typedIRDiagnosticOptions{Path:reportPath,Scope:"selected"})
     if err!=nil{t.Fatal(err)}
     if err=diag.prepareMaintenance(opts,out);err!=nil{t.Fatal(err)}
@@ -122,8 +124,21 @@ func main(){ println(first(score(4))+second(5)) }
         cliOut:=filepath.Join(outputs,"cli-next")
         oldArgs:=os.Args
         defer func(){os.Args=oldArgs}()
+        // Construct the CLI prior through the actual source loader, not
+        // the source-only helper above. Its effective Go file language
+        // version must come from the same real driver as regeneration.
+        cliPrior:=filepath.Join(outputs,"cli-prior")
+        successReport:=filepath.Join(outputs,"must-not-exist-success.json")
+        write("main.go",initialMain)
         os.Args=[]string{"go2rust","translate","--backend","typed-ir","--source",root,"--package",".",
-            "--tests","omit","--postprocess","none","--manual-maintain","--manual-previous",prior,
+            "--tests","omit","--postprocess","none","--manual-maintain","--manual-adapters",manual,
+            "--diagnostics",successReport,"--diagnostic-scope","selected","--out",cliPrior}
+        if code:=Run();code!=0{t.Fatalf("could not create actual CLI prior: %d",code)}
+        if _,err=os.Lstat(successReport);!os.IsNotExist(err){t.Fatal("successful CLI emitted a failure report")}
+        actualPrior,err:=typedIRProjectReadPrevious(cliPrior);if err!=nil{t.Fatal(err)}
+        write("main.go",revisedMain)
+        os.Args=[]string{"go2rust","translate","--backend","typed-ir","--source",root,"--package",".",
+            "--tests","omit","--postprocess","none","--manual-maintain","--manual-previous",cliPrior,
             "--manual-adapters",manual,"--diagnostics",cliReport,"--diagnostic-scope","selected","--out",cliOut}
         if code:=Run();code!=2{t.Fatalf("different real CLI refusal status %d",code)}
         cliRaw,err:=os.ReadFile(cliReport);if err!=nil{t.Fatal(err)}
@@ -134,6 +149,7 @@ func main(){ println(first(score(4))+second(5)) }
             t.Fatalf("CLI lost independent maintenance failure inventory: %+v",cli)
         }
         if _,err=os.Lstat(cliOut);!os.IsNotExist(err){t.Fatal("CLI created partial output")}
+        keptPrior,err:=typedIRProjectReadPrevious(cliPrior);if err!=nil||!typedIRRustCheckSame(keptPrior,actualPrior){t.Fatal("real CLI prior changed")}
         missing:=filepath.Join(outputs,"missing-prior")
         missingReport:=filepath.Join(outputs,"missing-diagnostics.json")
         os.Args=[]string{"go2rust","translate","--backend","typed-ir","--source",root,"--package",".",
