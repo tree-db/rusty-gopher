@@ -16,7 +16,7 @@ concurrency:
 jobs:
   parity:
     name: Optional / ordinary archived source Linux startup
-    if: ${{ github.repository == 'tree-db/rusty-gopher' && !github.event.repository.private && github.event.pull_request.number == 901 && github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dot/ordinary-archived-source-8e5aedeb' && github.event.pull_request.base.sha == '0780367009e40ca2e5ab2f8120ecb4938a29cc16' && github.run_attempt == '1' }}
+    if: ${{ github.repository == 'tree-db/rusty-gopher' && !github.event.repository.private && github.event.pull_request.number == 901 && github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dot/ordinary-archived-source-8e5aedeb' && github.event.pull_request.base.sha == '62ee3945adfb8a723efab8f87c68acb17cca241d' && github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:
