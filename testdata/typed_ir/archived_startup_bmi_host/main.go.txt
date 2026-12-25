@@ -1,0 +1,7 @@
+package main
+
+import "github.com/klauspost/compress/internal/cpuinfo"
+
+func main() {
+    println("bmi1", cpuinfo.HasBMI1(), "bmi2", cpuinfo.HasBMI2(), "both", cpuinfo.HasBMI())
+}
