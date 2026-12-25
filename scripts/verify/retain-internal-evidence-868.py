@@ -88,9 +88,9 @@ def no_tag():
     with request(API+"/git/ref/tags/"+quote(TAG,safe="")) as r:
         need(r.status==404,"a real Git tag exists or could not be ruled out")
 
-def download(url,path,expected,compare=None):
+def download(url,path,expected,compare=None,api_accept="application/octet-stream"):
     # Never forward the bearer credential through the signed blob redirect.
-    first=request(url,accept="application/octet-stream")
+    first=request(url,accept=api_accept)
     try:
         if first.status in (302,303,307,308):
             signed=first.headers.get("Location","");url_scope(signed,"blob")
@@ -296,7 +296,7 @@ def run_retention(intent_path,work,output):
     scans=[]
     for row in intent["original_artifacts"]:
         p=work/asset_name(row)
-        download(API+"/actions/artifacts/"+str(row["artifact_id"])+"/zip",p,row)
+        download(API+"/actions/artifacts/"+str(row["artifact_id"])+"/zip",p,row,api_accept="application/vnd.github+json")
         scans.append(inspect_archive(p,row))
         print("Verified exact artifact",row["artifact_id"],"bytes",row["bytes"],"members",scans[-1]["member_count"],flush=True)
     # Existing published or draft objects are never reused/overwritten.
