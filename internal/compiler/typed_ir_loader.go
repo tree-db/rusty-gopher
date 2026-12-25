@@ -992,8 +992,8 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 		}else if program.archiveSource!=nil{
 			deferredArchiveMap=capture
 		}
-		if err=emitTypedIR(program,interfaces,capture);err!=nil{typedIRReport(program,err)}
-	}else if err=emitTypedIR(program,interfaces);err!=nil{typedIRReport(program,err)}
+		if err=emitTypedIRWithDiagnostics(program,interfaces,diagnosticTxn,capture);err!=nil{typedIRReport(program,err)}
+	}else if err=emitTypedIRWithDiagnostics(program,interfaces,diagnosticTxn);err!=nil{typedIRReport(program,err)}
 	progress.phase("output.source_custody")
 	if diagnosticTxn!=nil{diagnosticTxn.stage="custody"}
 	if heapReceipt!=nil{program.Compiler.files["go2rust-append-profile.json"]=heapReceipt}

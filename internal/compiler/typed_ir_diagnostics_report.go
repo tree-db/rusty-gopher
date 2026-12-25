@@ -56,6 +56,7 @@ type typedIRDiagnosticReport struct {
     Summary map[string]int `json:"summary"`
     SelectedSourceDispositionInput any `json:"selected_source_disposition_input,omitempty"` // actual checked source custody only, not a completed no-entry proof
     ArchivedSourceInput *typedIRArchivedGraphPin `json:"archived_source_input,omitempty"` // checked source only, not an executable or provider grant
+    Emission *typedIRDiagnosticEmissionReport `json:"emission,omitempty"` // actual body-local Rust render results, not Cargo results
 }
 type typedIRDiagnosticTxn struct {
     opts typedIRDiagnosticOptions
@@ -71,6 +72,8 @@ type typedIRDiagnosticTxn struct {
     moduleErr error
     manualReady bool
     graphBound, graphCurrent, inventoryComplete bool
+    bindings *typedIRInstanceBindings
+    emission *typedIRDiagnosticEmissionReport
     instances map[string][]typedIRDiagnosticInstance
     directManualCandidates map[*types.Func]bool
     manualReferenceOwners map[string][]string
@@ -241,6 +244,7 @@ func(t *typedIRDiagnosticTxn) graphReady(b *typedIRInstanceBindings){
     }
     t.graphBound=true
     t.graphCurrent=true
+    t.bindings=b
     t.inventoryComplete=true
     rows:=map[string][]typedIRDiagnosticInstance{}
     for _,fn:=range t.program.Functions{
@@ -317,6 +321,12 @@ func(t *typedIRDiagnosticTxn) report(normal Reject)typedIRDiagnosticReport{
     if err:=t.snapshot();err!=nil{
         r.Limits=append(r.Limits,"no checked declaration inventory: "+err.Error())
         return r
+    }
+    if t.emission!=nil&&t.stage=="emit"{
+        r.Emission=t.emission
+        if first:=t.emission.Original;first!=nil&&first.Failure!=nil&&first.Failure.Reject==normal{
+            r.GlobalFailure=nil // first normal refusal has an exact actual emitter body and source owner
+        }
     }
     if p:=t.program;p.selectedSourceDispositions!=nil{
         actual,err:=p.selectedSourceDispositions.receipt()
@@ -434,7 +444,7 @@ func(t *typedIRDiagnosticTxn) report(normal Reject)typedIRDiagnosticReport{
     }
     // A source/module edit invalidates all point-in-time body claims.
     if err:=t.snapshot();err!=nil{
-        r.Functions=[]typedIRDiagnosticFunctionRow{};r.OverrideCandidates=[]typedIRDiagnosticOverrideCandidate{};r.ArchivedSourceInput=nil
+        r.Functions=[]typedIRDiagnosticFunctionRow{};r.OverrideCandidates=[]typedIRDiagnosticOverrideCandidate{};r.ArchivedSourceInput=nil;r.Emission=nil
         r.GlobalFailure=&normal;r.Limits=append(r.Limits,"diagnostic source changed: "+err.Error())
         return r
     }
@@ -472,6 +482,22 @@ func(t *typedIRDiagnosticTxn) write(r typedIRDiagnosticReport)error{
     fmt.Printf("typed-ir diagnostics: %s scope, %d direct failures, %d dependency-blocked, %d locally checked, %d unprobed, %d not selected, %d manual\n",
         r.Scope,r.Summary["direct_failure"],r.Summary["dependency_blocked"],r.Summary["local_ir_checked"],r.Summary["unprobed"],r.Summary["not_selected"],r.Summary["manual_selected"])
     if r.GlobalFailure!=nil{fmt.Printf("  global or unmatched %s: %s\n",r.Stage,r.GlobalFailure.Detail)}
+    if r.Emission!=nil{
+        bodies:=r.Emission.Bodies
+        if len(bodies)==0&&r.Emission.Original!=nil{bodies=[]typedIRDiagnosticEmissionBody{*r.Emission.Original}}
+        failed:=0
+        for _,body:=range bodies{if body.Status=="direct_emit_failure"{failed++}}
+        fmt.Printf("  Rust body rendering (%s): %d refusals, %d attempted, %d unmapped\n",
+            r.Emission.Status,failed,r.Emission.Attempted,r.Emission.Unmapped)
+        for _,body:=range bodies{
+            if body.Status!="direct_emit_failure"{continue}
+            fmt.Printf("    emit_failure %s instance %d closure %d",body.Instance.DeclarationID,body.Instance.Instance,body.Instance.Closure)
+            if body.Failure!=nil{
+                fmt.Printf(" (%s:%d:%d)",body.Failure.Path,body.Failure.Line,body.Failure.Column)
+            }
+            fmt.Printf(": %s\n",body.Detail)
+        }
+    }
     for _,status:=range []string{"direct_failure","dependency_blocked","unprobed","manual_selected","local_ir_checked","not_selected"}{
         for _,row:=range r.Functions{
             if row.Status!=status{continue}
