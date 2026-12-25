@@ -1,0 +1,104 @@
+{
+  "schema": "go2rust-manual-adapters/v12",
+  "source_policy": "ordinary-archived-owned-cut-with-startup-v1",
+  "source_manifest_file": "adapters.json",
+  "source_manifest_sha256": "8a42bf8f6b0f618e31ce8d55f83a2aa4ed0ed7236080c8c46e3d2a11df7ffecb",
+  "startup_adapters": [
+    {
+      "source": {
+        "package": "github.com/klauspost/compress/internal/cpuinfo",
+        "native_package_index": 34,
+        "root_kind": "explicit_init_function",
+        "root_ordinal": 0,
+        "root_owner": "go.source-region/v1:github.com/klauspost/compress/internal/cpuinfo#@modules/github.com/klauspost/compress@v1.20.5/internal/cpuinfo/cpuinfo_amd64.go:106",
+        "root_go_file": "@modules/github.com/klauspost/compress@v1.20.5/internal/cpuinfo/cpuinfo_amd64.go",
+        "root_go_sha256": "658efd106048f250f3b5da1a3e7e9178537a8deeba76c3930f246ea45253649a",
+        "root_extent_sha256": "4b52f15fb862d8815eb95bcbe84372f565da163dcfcee29bfbdf22950d703806",
+        "call_start": 140,
+        "call_end": 155,
+        "call_sha256": "2beda03d28e7203ab1c3188061a20534f44a56193c89e0f39077bc0650d31f1c",
+        "bodyless_id": "go.func/v1:github.com/klauspost/compress/internal/cpuinfo#x86extensions",
+        "bodyless_go_file": "@modules/github.com/klauspost/compress@v1.20.5/internal/cpuinfo/cpuinfo_amd64.go",
+        "bodyless_go_sha256": "658efd106048f250f3b5da1a3e7e9178537a8deeba76c3930f246ea45253649a",
+        "bodyless_declaration_sha256": "a2fe94eb232932d387248552fc00ed1609c7c613c1400d306a22eae5cd694fe8",
+        "bodyless_declaration_start": 66,
+        "bodyless_declaration_end": 104,
+        "go_signature": "func() (bmi1 bool, bmi2 bool)",
+        "result_global_ids": [
+          "go.global/v1:github.com/klauspost/compress/internal/cpuinfo#hasBMI1",
+          "go.global/v1:github.com/klauspost/compress/internal/cpuinfo#hasBMI2"
+        ],
+        "result_global_declaration_sha256": [
+          "91ff2de3ffe9db68a43a9b2dc52b99c8594e9edc633a29e2e86ff3affc194a7f",
+          "7a6880c0cfe6c7d4a16244b0cb6b6581acd940a9897c1fe33e698f5fdc503ccd"
+        ],
+        "bool_result_count": 2
+      },
+      "object": {
+        "assembly_go_path": "@modules/github.com/klauspost/compress@v1.20.5/internal/cpuinfo/cpuinfo_amd64.s",
+        "assembly_sha256": "9422b450916400e575ade7341e6e344bbf78716349da2013707168acd15b2988",
+        "assembly_bytes": 535,
+        "go_archive_sha256": "02062e0d26f6d5abad5e7a2d7d0bc18e8352cae980c4d5914fa3f9527022a877",
+        "go_archive_bytes": 13264,
+        "object_member": "cpuinfo_amd64.o",
+        "object_sha256": "851eeec3befb74a13ab8777b5457587cf5d0e69bba5d553084f8defb92dec77d",
+        "object_bytes": 1447,
+        "nm_stdout_sha256": "f32c6ab9f8b840e9887ab6be323a89ccaae34007e0909819cb03445fca555556",
+        "own_text_symbol": "github.com/klauspost/compress/internal/cpuinfo.x86extensions"
+      },
+      "hand": {
+        "rust_file": "startup-bmi-pair.rs",
+        "rust_sha256": "b068c3edd5e1a7ef87f92b928892b2128861847f4cf9e4a7c876badc92d1e823",
+        "rust_symbol": "bmi_pair"
+      }
+    },
+    {
+      "source": {
+        "package": "github.com/tree-db/compress/internal/cpuinfo",
+        "native_package_index": 38,
+        "root_kind": "explicit_init_function",
+        "root_ordinal": 0,
+        "root_owner": "go.source-region/v1:github.com/tree-db/compress/internal/cpuinfo#@modules/github.com/tree-db/compress@v1.20.5-treedb.1/internal/cpuinfo/cpuinfo_amd64.go:106",
+        "root_go_file": "@modules/github.com/tree-db/compress@v1.20.5-treedb.1/internal/cpuinfo/cpuinfo_amd64.go",
+        "root_go_sha256": "658efd106048f250f3b5da1a3e7e9178537a8deeba76c3930f246ea45253649a",
+        "root_extent_sha256": "4b52f15fb862d8815eb95bcbe84372f565da163dcfcee29bfbdf22950d703806",
+        "call_start": 140,
+        "call_end": 155,
+        "call_sha256": "2beda03d28e7203ab1c3188061a20534f44a56193c89e0f39077bc0650d31f1c",
+        "bodyless_id": "go.func/v1:github.com/tree-db/compress/internal/cpuinfo#x86extensions",
+        "bodyless_go_file": "@modules/github.com/tree-db/compress@v1.20.5-treedb.1/internal/cpuinfo/cpuinfo_amd64.go",
+        "bodyless_go_sha256": "658efd106048f250f3b5da1a3e7e9178537a8deeba76c3930f246ea45253649a",
+        "bodyless_declaration_sha256": "a2fe94eb232932d387248552fc00ed1609c7c613c1400d306a22eae5cd694fe8",
+        "bodyless_declaration_start": 66,
+        "bodyless_declaration_end": 104,
+        "go_signature": "func() (bmi1 bool, bmi2 bool)",
+        "result_global_ids": [
+          "go.global/v1:github.com/tree-db/compress/internal/cpuinfo#hasBMI1",
+          "go.global/v1:github.com/tree-db/compress/internal/cpuinfo#hasBMI2"
+        ],
+        "result_global_declaration_sha256": [
+          "91ff2de3ffe9db68a43a9b2dc52b99c8594e9edc633a29e2e86ff3affc194a7f",
+          "7a6880c0cfe6c7d4a16244b0cb6b6581acd940a9897c1fe33e698f5fdc503ccd"
+        ],
+        "bool_result_count": 2
+      },
+      "object": {
+        "assembly_go_path": "@modules/github.com/tree-db/compress@v1.20.5-treedb.1/internal/cpuinfo/cpuinfo_amd64.s",
+        "assembly_sha256": "9422b450916400e575ade7341e6e344bbf78716349da2013707168acd15b2988",
+        "assembly_bytes": 535,
+        "go_archive_sha256": "4d29885f68f4b085fd22bf5ddc371fe5a6c98600223e18786111746fe03c0476",
+        "go_archive_bytes": 13232,
+        "object_member": "cpuinfo_amd64.o",
+        "object_sha256": "9d0e88b77bbc6a43c924ddcf23e21af96f91a5c4ca967d279639d03771d8e17c",
+        "object_bytes": 1446,
+        "nm_stdout_sha256": "25f335cf2d0152844a96015f580029c268add8116df85043a5d3b8a2e5673ac0",
+        "own_text_symbol": "github.com/tree-db/compress/internal/cpuinfo.x86extensions"
+      },
+      "hand": {
+        "rust_file": "startup-bmi-pair.rs",
+        "rust_sha256": "b068c3edd5e1a7ef87f92b928892b2128861847f4cf9e4a7c876badc92d1e823",
+        "rust_symbol": "bmi_pair"
+      }
+    }
+  ]
+}

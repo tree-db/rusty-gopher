@@ -69,6 +69,10 @@ ASSET_SOURCES=[
 ]
 INTENT_PATH="testdata/typed_ir/treedb_readonly_original_owned_hybrid/intent.json"
 INTENT_SHA="b793e8d54d9d0a61a6616c9d947b20446ac0edbdf52c842d845da176ea62f946"
+STARTUP_SUPPLEMENT_PATH="testdata/typed_ir/treedb_readonly_original_owned_hybrid/startup-adapters.json"
+STARTUP_SUPPLEMENT_SHA="34615d4c897f5a46a21672034bae2daad77b8adf19d514aef1c20965c976d5e2"
+STARTUP_HAND_PATH="testdata/typed_ir/archived_startup_bmi_host/bmi_pair.rs"
+STARTUP_HAND_SHA="b068c3edd5e1a7ef87f92b928892b2128861847f4cf9e4a7c876badc92d1e823"
 
 def req(ok,reason):
     if not ok:
@@ -279,15 +283,46 @@ def main():
         "f44d2ef899de5b2ddf00fabd8828e78672c8820658b85a2d5076e4b8bd2cc97a"
     ]
 }
-    with zipfile.ZipFile(io.BytesIO(nd.raw(a.prior_attempt,25645954,"e95d174be3bd0c721448ecd29816a8e85c5e3cf2f64fa9170decf7afaac49fc0"))) as z:
+    # Latest exact graph attempt embeds all fourteen first-author raw
+    # members. Authenticate that whole archive once, then retain both
+    # generations of actual source evidence without executing either.
+    graph_pins={
+        "actual-v11-selected-diagnostics.json":(33489442,"9c762a690e2aac15116c74a3adc1fa8d6deff107b77ba1e15f1648d2971e0723"),
+        "ACTUAL-V11-BOUNDARY-REFUSAL.json":(103131,"da04cc1c2ccdcf5ef6d3744523b43dfa4b768184c404faf3ecd7f4e3307d9cfa"),
+        "translation.status.json":(219,"99cfbaa20488f9e107b13761fd30d840a43b4e20ad99898d7d6bb0e322dd1a74"),
+        "translation.stderr":(80428,"19a6556bf640c0cce6948de0b5eea2bda92428395208dd39aaf20e27b83b2955"),
+        "translation.stdout":(74134,"c447384b4b7df4e8e39734e79e465c3e1bfbc8066d82fd21782e142b97522fb9"),
+        "translation.request.json":(2190,"6b10ee8e74601afc26e77d3613ff7696364ad0fd77ddd319499b3c5c531a9718"),
+        "RESULT.json":(1582,"45615ab9b91a6fff907a17645317fef06c826c66734169dd72d73951bc2a7fa9"),
+    }
+    with zipfile.ZipFile(io.BytesIO(nd.raw(a.prior_attempt,28667754,"acd9633b5d4d102ff074fd72c14a43a80d07e45ce43b71867589d5aa1e2e8250"))) as z:
         rows=z.infolist();lookup={x.filename:x for x in rows}
-        req(len(rows)==len(lookup)==52,"different exact previous original V11 archive census")
-        for name,pin in prior_pins.items():
+        req(len(rows)==len(lookup)==63,"different exact previous original V11 graph archive census")
+        for name,pin in graph_pins.items():
             item=lookup[name]
+            req(not item.is_dir() and not item.flag_bits&1 and stat.S_IFMT(item.external_attr>>16) in (0,stat.S_IFREG) and item.file_size==pin[0],
+                "different previous actual V11 graph member")
+            data=z.read(item);req((len(data),sha(data))==pin,"different previous actual V11 graph member bytes")
+            nd.emit(proof/"retained-v11-graph-attempt"/name,data)
+        for name,pin in prior_pins.items():
+            item=lookup["retained-v11-attempt/"+name]
             req(not item.is_dir() and not item.flag_bits&1 and stat.S_IFMT(item.external_attr>>16) in (0,stat.S_IFREG) and item.file_size==pin[0],
                 "different previous actual V11 physical member")
             data=z.read(item);req((len(data),sha(data))==tuple(pin),"different previous actual V11 member bytes")
             nd.emit(proof/"retained-v11-attempt"/name,data)
+    previous_graph=proof/"retained-v11-graph-attempt"
+    graph_status=nd.object_json(nd.raw(previous_graph/"translation.status.json"))
+    req(graph_status["exit"]==2 and graph_status["stdout_sha256"]==sha(nd.raw(previous_graph/"translation.stdout"))
+        and graph_status["stderr_sha256"]==sha(nd.raw(previous_graph/"translation.stderr")),
+        "different retained previous actual graph translation process")
+    prior_graph=nd.object_json(nd.raw(previous_graph/"ACTUAL-V11-BOUNDARY-REFUSAL.json"))
+    req(prior_graph["schema"]=="go2rust-owned-archive-cut-refusal/v1" and prior_graph["stage"]=="instance_graph_observation"
+        and prior_graph["instance_graph"]["status"]=="partial_source_graph_refused"
+        and prior_graph["instance_graph"]["expanded_instances"]==0
+        and len(prior_graph["instance_graph"]["observed_instances"])==44
+        and "github.com/klauspost/compress/internal/cpuinfo#x86extensions" in prior_graph["instance_graph"]["failure"],
+        "different retained previous actual startup/instance graph refusal")
+    req(nd.object_json(nd.raw(previous_graph/"RESULT.json"))["status"]=="TRANSLATION_REFUSED","different retained actual graph result")
     prev=proof/"retained-v11-attempt"
     req(nd.raw(prev/"EXACT-ORIGINAL-HAND-ASSETS.json")==nd.raw(proof/"EXACT-ORIGINAL-HAND-ASSETS.json")
         and nd.raw(prev/"RETAINED-SOURCE-REJOIN.json")==nd.raw(proof/"RETAINED-SOURCE-REJOIN.json"),
@@ -307,7 +342,7 @@ def main():
         nd.emit(proof/"actual-v11-manifest.json",data)
     finally:stage.chmod(old_stage_mode)
     check_source()
-    result=types.SimpleNamespace(returncode=0)
+    result=types.SimpleNamespace(returncode=nd.object_json(nd.raw(prev/"author.status.json"))["exit"])
     req(nd.effective(proof,"go-env-after-retained-author",go,root,env)==profile,"different actual retained Go profile")
     authored=nd.object_json(nd.raw(report))
     req(authored["schema"]=="go2rust-owned-archive-cut-author-report/v1" and isinstance(authored["operations"],list)
@@ -358,6 +393,37 @@ def main():
         row=actual[ident]
         req(all(row[k]==spec[k] for k in spec if k!="abi_sha256") and re.fullmatch(r"[0-9a-f]{64}",row["abi_sha256"]) is not None,
             "different exact checked source/operation policy for "+ident)
+    PHASE="stage_explicit_v12_startup_supplement_preserving_v11"
+    startup_raw=nd.raw(repo/STARTUP_SUPPLEMENT_PATH,digest=STARTUP_SUPPLEMENT_SHA)
+    startup_hand=nd.raw(repo/STARTUP_HAND_PATH,digest=STARTUP_HAND_SHA)
+    supplement=nd.object_json(startup_raw)
+    req(supplement["schema"]=="go2rust-manual-adapters/v12"
+        and supplement["source_policy"]=="ordinary-archived-owned-cut-with-startup-v1"
+        and supplement["source_manifest_file"]=="adapters.json"
+        and supplement["source_manifest_sha256"]==sha(nd.raw(manifest))
+        and len(supplement["startup_adapters"])==2,"different exact explicit startup supplement")
+    selected_startup={x["source"]["bodyless_id"]:x for x in supplement["startup_adapters"]}
+    req(len(selected_startup)==2 and all(x["source"]["root_kind"]=="explicit_init_function"
+        and x["source"]["root_ordinal"]==0 and x["source"]["bool_result_count"]==2
+        and x["hand"]=={"rust_file":"startup-bmi-pair.rs","rust_sha256":STARTUP_HAND_SHA,"rust_symbol":"bmi_pair"}
+        for x in selected_startup.values()),"different exact startup source ABI/hand roster")
+    unchanged=dict(expected)
+    old_stage_mode=stat.S_IMODE(stage.lstat().st_mode);stage.chmod(old_stage_mode|stat.S_IWUSR)
+    try:
+        for name,raw_bytes in (("startup-adapters.json",startup_raw),("startup-bmi-pair.rs",startup_hand)):
+            p=stage/name;req(not os.path.lexists(p),"startup supplement overlaps prior source/hand input")
+            nd.emit(p,raw_bytes);p.chmod(0o444)
+            expected[p.relative_to(root).as_posix()]={"bytes":len(raw_bytes),"sha256":sha(raw_bytes)}
+            nd.emit(proof/"candidate-startup-assets"/name,raw_bytes)
+    finally:stage.chmod(old_stage_mode)
+    req(all(expected[n]==v for n,v in unchanged.items()) and len(expected)==len(unchanged)+2
+        and sha(nd.raw(manifest))==supplement["source_manifest_sha256"],"V12 changed prior original/source/hand manifest custody")
+    check_source()
+    cli_manifest=stage/"startup-adapters.json"
+    nd.emit_json(proof/"EXACT-V12-STARTUP-SUPPLEMENT.json",{
+        "retained_v11_manifest":nd.record(manifest),"explicit_v12_supplement":nd.record(cli_manifest),
+        "startup_hand":nd.record(stage/"startup-bmi-pair.rs"),"selected_source_adapter_ids":sorted(selected_startup),
+        "native_reexecution":False,"source_or_startup_execution_authority":False})
     PHASE="build_current_explicit_archive_owned_compiler"
     for name in ("compiler-cache","compiler-gopath","compiler-modcache"):(work/name).mkdir()
     build_env=dict(env,GOCACHE=str(work/"compiler-cache"),GOPATH=str(work/"compiler-gopath"),GOMODCACHE=str(work/"compiler-modcache"))
@@ -367,7 +433,7 @@ def main():
     PHASE="actual_original_archived_owned_cut_ordinary_translation"
     diagnostic_path=proof/"actual-v11-selected-diagnostics.json"
     argv=[str(x) for x in (compiler,"translate","--backend","typed-ir","--source",root,"--package",nd_full.SELECTOR,
-        "--tests","omit","--postprocess","none","--manual-adapters",manifest,"--diagnostics",diagnostic_path,"--diagnostic-scope","selected","--out",proof/"generated")]
+        "--tests","omit","--postprocess","none","--manual-adapters",cli_manifest,"--diagnostics",diagnostic_path,"--diagnostic-scope","selected","--out",proof/"generated")]
     nd.emit_json(proof/"translation.request.json",{"argv":argv,"cwd":str(root),"environment":env})
     started=time.monotonic_ns();LAUNCHED=True
     try:
@@ -419,6 +485,21 @@ def main():
                 req(all(row.get(k)==first.get(k) for k in ("owner","id","function","source","abi_sha256"))
                     and row["status"] in ("refused_unimplemented_executable_contract","refused") and bool(row.get("detail")),
                     "different actual explicit refused executable boundary row")
+            req(nested.get("startup_supplement_sha256")==sha(nd.raw(cli_manifest)) and nested.get("retained_resource_manifest_sha256")==sha(nd.raw(manifest)),
+                "different explicit V12 supplement and retained V11 source manifest custody")
+            startup_receipts=nested.get("startup_adapters_source_observations") or []
+            req(isinstance(startup_receipts,list),"different actual startup source observation array")
+            if startup_receipts:
+                by_startup={x["source"]["bodyless_id"]:x for x in startup_receipts}
+                req(len(startup_receipts)==len(by_startup)==2 and set(by_startup)==set(selected_startup),
+                    "different exact current checked startup source/object/hand roster")
+                for ident,row in by_startup.items():
+                    req(row["status"]=="source_bound_startup_only_observation_no_provider_or_execution"
+                        and all(row[k]==selected_startup[ident][k] for k in ("source","object","hand")),
+                        "different actual explicit startup source/object/hand rejoin")
+            else:
+                req(nested["stage"]=="source_prebind" and bool(nested.get("source_proof_refusals")),
+                    "unprobed startup adapter source without explicit refusal")
             graph=nested.get("instance_graph")
             if graph is not None:
                 req(nested["stage"]=="instance_graph_observation" and graph["schema"]=="go2rust-owned-archive-instance-graph-observation/v1"
@@ -440,6 +521,70 @@ def main():
             else:
                 req(nested["stage"]=="source_prebind" or bool(nested.get("source_proof_refusals")),
                     "instance observation stage missing physical report or explicit observation refusal")
+            if graph is not None:
+                req(graph.get("startup_roots_queued") is True and graph.get("root_scope")=="whole_program_source_graph_all_startup",
+                    "whole original graph did not retain actual startup roots")
+                observed_startup=graph.get("startup_adapters_observed") or []
+                req(graph.get("startup_adapters_selected")==2 and len(observed_startup)==len(set(observed_startup))
+                    and set(observed_startup)<=set(selected_startup)
+                    and type(graph.get("startup_adapter_pending_count")) is int and 0<=graph["startup_adapter_pending_count"]<=2-len(observed_startup)
+                    and graph.get("startup_adapter_observations_complete") is (graph["status"]=="complete_source_graph_observation_not_execution" and len(observed_startup)==2 and graph["startup_adapter_pending_count"]==0),
+                    "different explicit selected startup occurrence observations; no provider authority")
+            entry=nested.get("entry_only_graph")
+            if entry is not None:
+                req(entry["schema"]=="go2rust-owned-archive-instance-graph-observation/v1"
+                    and entry["status"] in ("refused","partial_source_graph_refused","complete_source_graph_observation_not_execution")
+                    and entry["root_scope"]=="entry_only_diagnostic_without_startup_authority"
+                    and entry["startup_roots_queued"] is False and entry["actual_main"]
+                    and not (entry.get("startup_adapters_observed") or []) and not entry.get("startup_adapters_selected",0)
+                    and entry["checked_startup_packages"]==54 and entry["checked_variable_initializers"]==384
+                    and entry["checked_explicit_init_functions"]==8,
+                    "different explicitly diagnostic-only entry root scope")
+                proposed={x["id"] for x in m["adapters"] if x["mode"]!="generated_method"}
+                generated={x["id"] for x in m["adapters"] if x["mode"]=="generated_method"}
+                req(len(entry["proposed_hand_cut"])==13 and set(entry["proposed_hand_cut"])==proposed
+                    and len(entry["selected_original_generated"])==4 and set(entry["selected_original_generated"])==generated,
+                    "different exact entry-only proposed source cut")
+                observed=entry.get("observed_instances") or []
+                req(isinstance(observed,list) and len({x["instance"] for x in observed})==len(observed)
+                    and all(x["status"]!="actual_startup_references_expanded" for x in observed)
+                    and entry["expanded_instances"]>=0,
+                    "different actual entry-only instance observation")
+                complete=entry["status"]=="complete_source_graph_observation_not_execution"
+                req(complete or bool(entry.get("failure")),"missing actual entry-only refusal")
+                if complete:
+                    req(entry["expanded_instances"]==len(observed),"complete entry-only graph missing exact actual expanded census")
+            else:
+                complete=False
+            view_sources=nested.get("entry_only_single_view_sources")
+            get_sources=nested.get("entry_only_observed_byte_results") or []
+            if view_sources is not None:
+                req(complete and view_sources["schema"]=="go2rust-owned-archive-single-view-source-observation/v1"
+                    and view_sources["status"]=="source_observations_only_no_execution_or_omission_authority"
+                    and view_sources["expanded_entry_only_frames"]==entry["expanded_instances"],
+                    "single-view source observation not joined to complete actual entry-only graph")
+                vr=view_sources["observations"];view_specs={x["id"] for x in m["adapters"] if x["mode"]=="read_view_single"}
+                req(len(vr)==len(view_specs) and {x["view"] for x in vr}==view_specs,
+                    "different exact original view source observation roster")
+                for item in vr:
+                    req(item["status"] in ("checked_source_only","refused","unprobed_no_expanded_observer"),
+                        "unsupported original view source observation result")
+                    if item["status"]=="checked_source_only":
+                        proof_source=item["source_proof"]
+                        req(proof_source["view_declaration"]["id"]==item["view"]
+                            and proof_source["generated_forward_declaration"]["id"]==item["forward"]
+                            and proof_source["generated_copy_declaration"]["id"]==item["copy"]
+                            and proof_source["calls"] and proof_source["observer_declarations"],
+                            "different exact checked original view/copy source observation")
+                    else:
+                        req(bool(item.get("detail")) and not item.get("source_proof"),
+                            "view refusal or unprobed site carries fake source grant")
+            req(not get_sources or complete,"Get source observation without complete actual entry-only graph")
+            input_source=nested.get("entry_only_byte_input_sources")
+            if input_source is not None:
+                req(complete and isinstance(input_source.get("sites"),list)
+                    and isinstance(input_source.get("unobserved_selected_input_operations"),list),
+                    "byte-input source observation without complete actual entry-only graph")
             nd.emit_json(proof/"ACTUAL-V11-BOUNDARY-REFUSAL.json",nested)
             details={"actual_cut_boundary_refusal":nd.record(proof/"ACTUAL-V11-BOUNDARY-REFUSAL.json")}
         else:
@@ -480,7 +625,7 @@ def main():
                 "different exact retained startup source census")
     details["actual_selected_diagnostics"]=nd.record(diagnostic_path)
     nd.emit_json(proof/"RESULT.json",{"status":status,"schema":"treedb-original-v11-owned-hybrid-attempt/v1",
-        "actual_author_report":nd.record(report),"actual_manifest":nd.record(manifest),"actual_requested_operations":len(specs),
+        "actual_author_report":nd.record(report),"actual_manifest":nd.record(manifest),"actual_v12_startup_supplement":nd.record(cli_manifest),"actual_requested_operations":len(specs),
         "compiler":compiler_pin,"native_reexecution":False,"manifest_author_reexecution":False,"original_source_rejoined":True,
         "rust_runtime_executed":False,"original_runtime_parity":False,**details})
 
