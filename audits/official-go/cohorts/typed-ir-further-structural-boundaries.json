@@ -1,0 +1,36 @@
+{
+  "schema": "rusty-gopher-ordinary-plain-run-baseline/v1",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "version": "go1.26.3",
+  "platform": "linux/amd64",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "testdir_sha256": "a51e70082b44e158392dc4d99dfbd73b2abf2eb75caf17c8c99cd5f2035c781b",
+  "purpose": "Independently frozen untouched ordinary official no-import structural boundaries: nil deferred invocation/recover and global observation, complex-bearing aggregate/map/channel storage, mutable closure captures of aggregate/embedded/array places. No compiler/runtime changes; new native once each, no previous native replay.",
+  "cases": [
+    {
+      "id": "defernil",
+      "path": "test/defernil.go",
+      "bytes": 563,
+      "git": "5be3abd2f508e64d2af4d159e73cb9982a4167c2",
+      "sha256": "c71c2f98e6c7882c599d102b2dbd201aa29e413256f5ac38fcdf0abb8d2b3519",
+      "output": null
+    },
+    {
+      "id": "ken-cplx5",
+      "path": "test/ken/cplx5.go",
+      "bytes": 1158,
+      "git": "4e8f4433d3cb2e076dd6b021608ee6d8de202ac3",
+      "sha256": "98549fb9acc3ea1bb52f8a4a0f8ee5ec1c6fb94d035729a80ca6b22a6e3fdde1",
+      "output": null
+    },
+    {
+      "id": "closure2",
+      "path": "test/closure2.go",
+      "bytes": 1915,
+      "git": "081d2e2d3d178595cc60028722a6aec07c11ef46",
+      "sha256": "1d2ecdbb24c896cebf3e066c3fec79bc8cd84b3d44a6ef5636b8e18ba52f89bb",
+      "output": null
+    }
+  ]
+}
