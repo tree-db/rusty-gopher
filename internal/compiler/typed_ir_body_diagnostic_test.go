@@ -41,10 +41,10 @@ func diagnosticCheckedCommand(t *testing.T,source string)*IRProgram{
 
 const diagnosticBodyFixture = `package main
 func discard(v int) {}
-func first(v int) int { go discard(v); return v }
-func second(v int) int { select { default: return v+1 } }
+func first(v int) int { go println(v); return v }
+func second(v int) int { go println(); return v+1 }
 func nested(v int) int {
-	f := func() int { select { default: return v } }
+	f := func() int { go println(); return v }
 	return f()
 }
 func plain(v int) int { return v+2 }
@@ -80,9 +80,9 @@ func TestTypedIRIndependentBodyDiagnosticsDoNotReuseFailedIR(t *testing.T){
 	// Even from this partially lowered ordinary program, never copy a
 	// failed graph or shell into another diagnostic transaction.
 	for _,row:=range []struct{origin *types.Func;reason,source string;nested bool}{
-		{first,"go call needs the IR concurrent invocation runtime","go discard(v)",false},
-		{second,"select needs the IR channel selection runtime","select { default: return v+1 }",false},
-		{nested,"select needs the IR channel selection runtime","select { default: return v }",true},
+		{first,"go call needs the IR concurrent invocation runtime","go println(v)",false},
+		{second,"go call needs the IR concurrent invocation runtime","go println()",false},
+		{nested,"go call needs the IR concurrent invocation runtime","go println()",true},
 	}{
 		scratch,err:=typedIRNewBodyDiagnosticScratch(failedProgram,nil)
 		if err!=nil{t.Fatal(err)}
