@@ -1,0 +1,109 @@
+name: Frozen further ordinary typed-IR pointer, tuple and slice Go commands
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-ordinary-composites-further.yml'
+      - 'audits/official-go/cohorts/typed-ir-composites-further.json'
+      - 'scripts/verify/verify-ordinary-plain-run-baseline.py'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-ordinary-composites-further-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  baseline:
+    name: Optional / frozen further ordinary composite commands
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/ordinary-composites-further' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Build exact locked candidate compiler
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: b3406083bb65df444589bdb806e248cfcdd4d31e
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 314bc37985ea7ee620c3927027ead991609a30f5
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          # This is evidence-only: no compiler, runtime or required CI change.
+          printf '%s\n' .github/workflows/typed-ir-ordinary-composites-further.yml audits/official-go/cohorts/typed-ir-composites-further.json > "$RUNNER_TEMP/expected-changes.txt"
+          git diff --name-only "$EXPECTED_BASE" HEAD | LC_ALL=C sort > "$RUNNER_TEMP/actual-changes.txt"
+          cmp "$RUNNER_TEMP/expected-changes.txt" "$RUNNER_TEMP/actual-changes.txt"
+          test "$(git rev-parse "$EXPECTED_BASE:scripts/verify/verify-ordinary-plain-run-baseline.py")" = aac2d14a9429b317d7ec008f8a64387c95683077
+          tmp="$(realpath "$RUNNER_TEMP")"
+          git worktree add --detach "$tmp/plain-locked-source" "$EXPECTED_BASE"
+          (cd "$tmp/plain-locked-source"; go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/plain-compiler" .)
+          test "$(sha256sum "$tmp/plain-compiler" | cut -d' ' -f1)" = fb3a2f7032f65235c35b6e25528791cd14c08056773f536916df0fc90b55fe3d
+          {
+            printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nevent_base=%s\nactual_base=%s\nhead=%s\n' \
+              "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_BASE" "$EXPECTED_BASE" "$EVENT_HEAD"
+            sha256sum "$tmp/plain-compiler"
+          } > "$tmp/plain-provenance.txt"
+      - name: Exercise all frozen unchanged commands through ordinary typed IR
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          python3 -IB scripts/verify/verify-ordinary-plain-run-baseline.py \
+            --compiler "$tmp/plain-compiler" \
+            --manifest audits/official-go/cohorts/typed-ir-composites-further.json \
+            --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" \
+            --out "$tmp/plain-proof"
+      - name: Retain actual original source, diagnostic and process evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-ordinary-composites-further-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/plain-provenance.txt
+            ${{ runner.temp }}/plain-proof/*.json
+            ${{ runner.temp }}/plain-proof/*.stdout
+            ${{ runner.temp }}/plain-proof/*.stderr
+            ${{ runner.temp }}/plain-proof/*.status
+            ${{ runner.temp }}/plain-proof/LICENSE-Go
+            ${{ runner.temp }}/plain-proof/*/*.json
+            ${{ runner.temp }}/plain-proof/*/*.stdout
+            ${{ runner.temp }}/plain-proof/*/*.stderr
+            ${{ runner.temp }}/plain-proof/*/*.status
+            ${{ runner.temp }}/plain-proof/*/*.out
+            ${{ runner.temp }}/plain-proof/*/*.d
+            ${{ runner.temp }}/plain-proof/*/source/*
+            ${{ runner.temp }}/plain-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/plain-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/plain-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/plain-proof/*/generated/**/LICENSE*
+            ${{ runner.temp }}/plain-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/plain-proof/*/generated/rustfmt.toml
