@@ -1,0 +1,92 @@
+name: Original CPU startup BMI host capability witness
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [generic/owned-archive-startup-object-source]
+    paths:
+      - '.github/workflows/typed-ir-original-startup-bmi-host.yml'
+      - 'scripts/verify/qualify-archived-startup-bmi-host.py'
+      - 'testdata/typed_ir/archived_startup_bmi_host/**'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: archived-startup-bmi-host-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  host-witness:
+    if: ${{ github.repository == 'tree-db/rusty-gopher' && !github.event.repository.private && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/original-startup-bmi-host-witness' && github.run_attempt == '1' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact immutable host-witness candidate
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = 85c32a71cea8d59873aec26dffd06ff3448c5b3d
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = de98da8cc225d980e86a259fb48af1378d123fc7
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          expected=$(printf '%s\n' '.github/workflows/typed-ir-original-startup-bmi-host.yml' 'scripts/verify/qualify-archived-startup-bmi-host.py' 'testdata/typed_ir/archived_startup_bmi_host/UPSTREAM-LICENSE' 'testdata/typed_ir/archived_startup_bmi_host/bmi_pair.rs' 'testdata/typed_ir/archived_startup_bmi_host/main.go.txt' 'testdata/typed_ir/archived_startup_bmi_host/main.rs' | LC_ALL=C sort)
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
+          printf '%s  %s\n' 'efbc4e419e67f56593b4ceb480ee09be0d8c6d97d8f125bd729edc26b3fa8bfd' scripts/verify/qualify-archived-startup-bmi-host.py 'b068c3edd5e1a7ef87f92b928892b2128861847f4cf9e4a7c876badc92d1e823' testdata/typed_ir/archived_startup_bmi_host/bmi_pair.rs 'b67bf83e0149914e6d3ad31d4e4ccfa7f4a9ad4bd40b6e8cda3ccda1c3129f2f' testdata/typed_ir/archived_startup_bmi_host/main.go.txt 'e704d43965591eea2fe8b3906c4c40b5caeabd13ecd67bb6c7fee9ffc443ac52' testdata/typed_ir/archived_startup_bmi_host/main.rs '0d9e582ee4bff57bf1189c9e514e6da7ce277f9cd3bc2d488b22fbb39a6d87cf' testdata/typed_ir/archived_startup_bmi_host/UPSTREAM-LICENSE | sha256sum --strict --check
+          test -z "$(git status --porcelain)"
+          root="$(realpath "$RUNNER_TEMP")/original-startup-bmi-host"
+          mkdir "$root"
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nhead=%s\nevent_base=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_HEAD" "$EVENT_BASE" > "$root/provenance.txt"
+      - uses: ./.github/actions/toolchain
+      - name: Acquire only exact retained original source/object evidence
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          out="$(realpath "$RUNNER_TEMP")/retained-startup-bmi-source.zip"
+          test ! -e "$out"
+          curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 900 --max-filesize 73612657 --noproxy '*' \
+            --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
+            --output "$out.partial" 'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17847394750/zip'
+          test "$(wc -c < "$out.partial")" = 73612657
+          printf '%s  %s\n' 'ceb5af461c62d5996dee7e213cd7f70a7bc7052dc9bc23a5e1f185a450155ba4' "$out.partial" | sha256sum --strict --check
+          mv "$out.partial" "$out"; chmod 0444 "$out"
+      - name: Fresh exact-source BMI startup observer and handwritten host kernel
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(realpath "$RUNNER_TEMP")/original-startup-bmi-host"
+          if python3 -IB scripts/verify/qualify-archived-startup-bmi-host.py --repo "$(pwd -P)" --native-artifact "$(realpath "$RUNNER_TEMP")/retained-startup-bmi-source.zip" --out "$root/proof" 2>&1 | tee "$root/host-witness.log"; then status=0; else status=$?; fi
+          printf '%s\n' "$status" > "$root/host-witness.status"
+          test -z "$(git status --porcelain)"
+          test "$status" = 0 && test -s "$root/proof/RESULT.json"
+      - name: Preserve actual host/source/object evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: original-startup-bmi-host-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/original-startup-bmi-host/provenance.txt
+            ${{ runner.temp }}/original-startup-bmi-host/host-witness.log
+            ${{ runner.temp }}/original-startup-bmi-host/host-witness.status
+            ${{ runner.temp }}/original-startup-bmi-host/proof/*.json
+            ${{ runner.temp }}/original-startup-bmi-host/proof/*.stdout
+            ${{ runner.temp }}/original-startup-bmi-host/proof/*.stderr
+            ${{ runner.temp }}/original-startup-bmi-host/proof/*.d
+            ${{ runner.temp }}/original-startup-bmi-host/proof/UPSTREAM-LICENSE
+            ${{ runner.temp }}/original-startup-bmi-host/proof/original-owner-*/
+            ${{ runner.temp }}/original-startup-bmi-host/proof/fresh-go-host-witness/
+            ${{ runner.temp }}/original-startup-bmi-host/proof/fresh-rust-host-witness/
+            ${{ runner.temp }}/original-startup-bmi-host/proof/fresh-host-native
+            ${{ runner.temp }}/original-startup-bmi-host/proof/fresh-rust-debug
+            ${{ runner.temp }}/original-startup-bmi-host/proof/fresh-rust-release
