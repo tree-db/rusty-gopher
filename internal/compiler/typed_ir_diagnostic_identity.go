@@ -483,6 +483,20 @@ func typedIRDiagnosticDirectDependencies(b *typedIRInstanceBindings, f *IRFuncti
 					continue
 				}
 				kind = "direct_go"
+            case IRGoClosure:
+                if err:=verifyTypedIRGoClosureBinding(b,f,op,false);err!=nil{
+                    unknown("go_closure_invocation")
+                    continue
+                }
+                target,err:=typedIRDiagnosticInstanceForFunction(b,p.Function(op.Symbol))
+                if err!=nil||target.Closure!=op.Closure||target.Instance!=op.Instance{
+                    unknown("go_closure_invocation")
+                    continue
+                }
+                result.Known=append(result.Known,typedIRDiagnosticDependency{
+                    Kind:"go_closure_reference",Target:target,Span:op.Span,Block:block.ID,Instruction:j,
+                })
+                continue
 			case IRRangeFuncCall:
 				unknown("range_function_call")
 				continue

@@ -1,0 +1,39 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 969,
+    "run": 51789837209,
+    "artifact": 17849434358,
+    "artifact_sha256": "744297325ca07c70062793c00ae360ecc55780cd253842b3366eaf1f0556bd12",
+    "receipt_path": "testdata/typed_ir/go-closure-capture/retained-969.json",
+    "receipt_sha256": "8e786adb5cc33f5e05a3b2d23e709f064f9cfd905845c67d63069d507ff25d82"
+  },
+  "cases": [
+    {
+      "id": "fixedbugs-bug320",
+      "source": {
+        "path": "test/fixedbugs/bug320.go",
+        "bytes": 963,
+        "git": "0406b965616d289beab55dd9ebef4b486ae3ad3c",
+        "sha256": "52ee0e91f9be707294d29be605798ef1e5ca46baa6be0fc9662e998931b45358"
+      },
+      "output": null
+    }
+  ],
+  "prior_candidate": {
+    "path": "testdata/typed_ir/go-closure-capture/retained-969.json",
+    "sha256": "8e786adb5cc33f5e05a3b2d23e709f064f9cfd905845c67d63069d507ff25d82",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 4,
+      "detail": "go invocation requires a direct checked generated function",
+      "line": 27,
+      "path": "bug320.go"
+    }
+  }
+}
