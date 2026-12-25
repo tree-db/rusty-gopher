@@ -222,6 +222,17 @@ func typedIROwnedProjectionContains(record *types.Named,root types.Type)bool{
 }
 
 func typedIROwnedProjectionSourceFence(p *IRProgram,owner *types.Named,origin *types.Func,specs []typedIROwnedProjectionFieldSpec)(*typedIROwnedProjectionSource,error){
+ return typedIROwnedProjectionSourceFenceWithArchiveObservation(p,owner,origin,specs,false)
+}
+
+// The explicit V11 source-only original archive observation performs
+// the same exact projected constructor source checks. Its final source
+// custody is the authenticated archive and module snapshot, not a
+// fabricated already-bound v7 terminal or provider.
+func typedIROwnedProjectionSourceFenceWithArchiveObservation(p *IRProgram,owner *types.Named,origin *types.Func,specs []typedIROwnedProjectionFieldSpec,archiveObservation bool)(*typedIROwnedProjectionSource,error){
+ if archiveObservation&&(p==nil||p.ownedV7==nil||!p.ownedV7.archiveSourceIntent()||p.ownedV7.program!=nil){
+  return nil,fmt.Errorf("different explicit source-only archived owned projection observation")
+ }
  fail:=func(reason string)(*typedIROwnedProjectionSource,error){return nil,fmt.Errorf("unproved checked constructor field projection: %s",reason)}
  ownerID,ok:=typedIROwnedLifecycleNominal(owner)
  if !ok||p==nil||origin==nil||origin.Origin()!=origin||origin.Pkg()!=owner.Obj().Pkg()||
@@ -385,6 +396,8 @@ func typedIROwnedProjectionSourceFence(p *IRProgram,owner *types.Named,origin *t
  }
  if len(r.Calls)==0{return fail("missing actual direct checked constructor call")}
  sort.Slice(r.Calls,func(i,j int)bool{if r.Calls[i].GoFile!=r.Calls[j].GoFile{return r.Calls[i].GoFile<r.Calls[j].GoFile};return r.Calls[i].Call.Start<r.Calls[j].Call.Start})
- if err:=p.checkSourceSnapshot();err!=nil{return nil,err}
+ if archiveObservation{
+  if err:=typedIROwnedV11RecheckSourceOnly(p.ownedV7,p);err!=nil{return nil,err}
+ }else if err:=p.checkSourceSnapshot();err!=nil{return nil,err}
  return r,nil
 }

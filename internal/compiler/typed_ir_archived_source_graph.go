@@ -361,6 +361,7 @@ func checkTypedIRArchivedSourceGraphWithPolicies(root string,profile typedIRGoEn
         checked,registry:=typedIRArchiveCheckedSourceRegistry(root,profile,rows,source,planned,direct,pin,result.capturedModules,failedModules,main)
         if admission!=nil{
             admission.DiagnosticCheckedSource=checked
+            admission.OwnedSourcePolicy=typedIROwnedV11SourcePolicy
             admission.Complete=true
             if checked!=nil{for _,owner:=range checked.Packages{
                 status:="owned_archive_source_refused";var e error
@@ -380,7 +381,12 @@ func checkTypedIRArchivedSourceGraphWithPolicies(root string,profile typedIRGoEn
         if e!=nil{return nil,e}
         result.checker=registry;result.ownedSource=evidence
         for _,name:=range names{if !source[name]{result.opaque=append(result.opaque,name)}}
-        if admission!=nil{admission.TypecheckStarted=true}
+        if admission!=nil{
+            admission.TypecheckStarted=true
+            // Actual source-only custody of selected native inputs and
+            // export archive bytes. No object is executed or linked.
+            admission.OwnedSourceNativeInputs=evidence.native
+        }
         return result,nil
     }
 	localFiles := map[string]bool{}

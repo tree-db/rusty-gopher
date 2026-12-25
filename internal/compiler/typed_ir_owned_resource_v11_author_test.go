@@ -16,7 +16,12 @@ import (
 // runs the original target. Physical report is retained on refusal.
 func TestTypedIROwnedV11ActualArchiveCutAuthor(t *testing.T){
  root:=os.Getenv("RG_OWNED_V11_ROOT")
- if root==""{t.Skip("explicit retained archived source author not requested")}
+ if root==""{
+  // Normal first-party execution exercises the real closed schema and
+  // adverse input controls; the retained-source author is opt-in.
+  TestTypedIROwnedV11ClosedSourceCutSchema(t)
+  return
+ }
  selector:=os.Getenv("RG_OWNED_V11_SELECTOR")
  intentPath:=os.Getenv("RG_OWNED_V11_INTENT")
  manifestPath:=os.Getenv("RG_OWNED_V11_MANIFEST")

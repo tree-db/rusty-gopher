@@ -660,6 +660,12 @@ func loadTypedIRWithOwnedArchiveIntent(src,selector,tests,externalManifest,capsu
             // binding/startup proof refuses. Preserve measured source-only
             // observations, never assign actual IR or emission coverage.
             if report.NormalFailure==""{report.NormalFailure=err.Error()}
+            if refusal,ok:=err.(*typedIROwnedV11CutRefusal);ok&&owned!=nil&&owned.archiveSourceIntent()&&archive!=nil&&
+                archive.graph!=nil&&archive.graph.ownedSource!=nil{
+                proposed,e:=typedIRArchivedOwnedStartupProposedCut(owned.archiveCut,refusal.Source)
+                if e==nil{report.OwnedStartupCandidates,e=typedIRArchivedOwnedStartupCandidateCensus(archive.graph.ownedSource.report,proposed)}
+                if e!=nil{report.OwnedStartupCandidateFailure=e.Error()}
+            }
         }
         return nil,err
     }

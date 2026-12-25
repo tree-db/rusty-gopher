@@ -37,6 +37,7 @@ type typedIRDeclaration struct {
 	decl *ast.FuncDecl
 }
 type typedIRInstanceGraph struct {
+ archiveCutObservation *typedIROwnedV11GraphObservation // nonemitting exact source-cut probe only
 	context *types.Context
 	// One exact user-opt-in plan authenticated against this program.
 	// A nil plan preserves ordinary reachability behavior.
@@ -76,6 +77,19 @@ func buildTypedIRInstanceGraphWithManual(order []*Package,roots []typedIRRoot,ma
 }
 
 func buildTypedIRInstanceGraphWithSourcePolicies(order []*Package,roots []typedIRRoot,manual *typedIRManualPlan,sourceProgram *IRProgram)(*typedIRInstanceGraph,error) {
+ return buildTypedIRInstanceGraphWithArchiveCutObservation(order,roots,manual,sourceProgram,nil)
+}
+
+// Nonemitting observation of the actual shared demand graph. The cut
+// is not a manual plan, terminal TypeID, native provider, or emitter
+// authority. The ordinary graph path always supplies nil.
+func buildTypedIRInstanceGraphWithArchiveCutObservation(order []*Package,roots []typedIRRoot,manual *typedIRManualPlan,sourceProgram *IRProgram,cut *typedIROwnedV11GraphObservation)(*typedIRInstanceGraph,error) {
+ if cut!=nil{
+  if manual!=nil||sourceProgram==nil||sourceProgram.manualPlan!=nil||cut.program!=sourceProgram||
+   sourceProgram.ownedV7==nil||!sourceProgram.ownedV7.archiveSourceIntent()||sourceProgram.ownedV7.program!=nil||len(cut.rows)==0{
+   return nil,fmt.Errorf("different nonemitting actual archived owned cut observation")
+  }
+ }
 	if sourceProgram!=nil{
 		plan:=sourceProgram.selectedSourceDispositions
 		ordinary:=sourceProgram.manualOrdinaryResources
@@ -126,7 +140,7 @@ func buildTypedIRInstanceGraphWithSourcePolicies(order []*Package,roots []typedI
 		return nil,fmt.Errorf("instance graph: different actual manual source plan")
 	}
 	q:=&typedIRInstanceGraph{
-		context:types.NewContext(),manualPlan:manual,selectedSourceProgram:sourceProgram,order:append([]*Package(nil),order...),
+		context:types.NewContext(),manualPlan:manual,selectedSourceProgram:sourceProgram,archiveCutObservation:cut,order:append([]*Package(nil),order...),
 		packages:map[*types.Package]*Package{},decls:map[*types.Func]typedIRDeclaration{},
 		byOrigin:map[*types.Func][]IRInstanceID{},initOwners:map[*types.Package]IRInstanceID{},
 		refs:map[IRInstanceID]map[ast.Expr]typedIRCallableRef{},closureIDs:map[IRInstanceID]map[*ast.FuncLit]IRClosureID{},rangeIDs:map[IRInstanceID]map[*ast.RangeStmt]IRClosureID{},
@@ -217,7 +231,10 @@ func buildTypedIRInstanceGraphWithSourcePolicies(order []*Package,roots []typedI
 	for _,root:=range roots {
 		if _,err:=q.intern(root.Func,root.TypeArgs);err!=nil {return nil,err}
 	}
-	if err:=q.expand();err!=nil {return nil,err}
+	if err:=q.expand();err!=nil {
+  if cut!=nil{return q,err} // observed partial graph, never a successful executable graph
+  return nil,err
+ }
 	return q,nil
 }
 
@@ -307,6 +324,11 @@ func(q *typedIRInstanceGraph) expand()error {
 	// cycles; no arbitrary silent recursion-depth cutoff is used.
 	for q.expanded<len(q.instances) {
 		x:=q.instances[q.expanded]
+  if q.archiveCutObservation!=nil{
+   selected,err:=q.archiveCutObservation.observe(q,x)
+   if err!=nil{return err}
+   if selected{q.expanded++;continue}
+  }
 		manual,err:=q.checkedManualInstance(x)
 		if err!=nil{return err}
 		if manual!=nil {

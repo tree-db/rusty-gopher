@@ -37,6 +37,17 @@ func typedIROwnedV11CheckAssets(root string,m typedIROwnedV11Manifest)error{
  return typedIROwnedV11PhysicalInput(root,m.Cargo.LockFile,m.Cargo.LockSHA256)
 }
 
+func typedIROwnedV11RecheckSourceOnly(in *typedIROwnedV7Input,p *IRProgram)error{
+ if in==nil||!in.archiveSourceIntent()||p==nil||p.Compiler==nil||p.ownedV7!=in||
+ in.program!=nil||in.owner!=nil||in.typeNode!=nil||in.typeFile!=0||in.derived!=nil||len(in.operations)!=0||in.modules==nil||
+ p.archiveSource==nil||p.archiveSource.graph==nil||p.archiveSource.graph.ownedSource==nil{
+  return fmt.Errorf("different actual source-only archived owned resource snapshot")
+ }
+ if err:=typedIRRecheckMaintenanceModules(p.Compiler.root,in.modules);err!=nil{return fmt.Errorf("archived owned source module snapshot: %w",err)}
+ if err:=p.archiveSource.verify(p);err!=nil{return fmt.Errorf("archived owned authenticated source snapshot: %w",err)}
+ return nil
+}
+
 type typedIROwnedV11CutRefusal struct{
  Schema string `json:"schema"`
  Stage string `json:"stage"`
@@ -44,6 +55,11 @@ type typedIROwnedV11CutRefusal struct{
  Source *typedIROwnedV11AuthorReport `json:"source"`
  Operations []typedIROwnedV11OperationObservation `json:"operation_boundaries"`
  Startup string `json:"startup"`
+ Projection *typedIROwnedProjectionSource `json:"projection_source,omitempty"`
+ InterfaceRoster *typedIROwnedV11InterfaceRoster `json:"interface_roster,omitempty"`
+ RequiredErrorRoots []typedIRArchivedOwnedRequiredErrorRoot `json:"required_error_roots,omitempty"`
+ SourceProofRefusals []string `json:"source_proof_refusals"`
+ InstanceGraph *typedIROwnedV11GraphReport `json:"instance_graph,omitempty"`
 }
 func (r *typedIROwnedV11CutRefusal)Error()string{
  raw,err:=json.Marshal(r);if err!=nil{return "refused explicit archived resource cut before emission"}
@@ -59,16 +75,16 @@ func (in *typedIROwnedV7Input) bindArchiveSourceCut(p *IRProgram)error{
  if !in.archiveSourceIntent()||p==nil||p.Compiler==nil||p.ownedV7!=in||in.program!=nil||in.owner!=nil||
  p.archiveSource==nil||in.modules==nil||p.manualOrdinaryResources!=nil||len(p.Files)<2{return fmt.Errorf("missing exact archived owned source registry")}
  if err:=typedIROwnedV11CheckAssets(in.root,*in.archiveCut);err!=nil{return err}
- if err:=typedIRRecheckMaintenanceModules(p.Compiler.root,in.modules);err!=nil{return fmt.Errorf("archived owned source module snapshot: %w",err)}
- if err:=p.archiveSource.verify(p);err!=nil{return fmt.Errorf("archived owned authenticated source snapshot: %w",err)}
+ if err:=typedIROwnedV11RecheckSourceOnly(in,p);err!=nil{return err}
  // Deep-copy input through the closed decoded form. Author observations
  // must not mutate the authenticated input or grant an emitter profile.
  spec,err:=typedIROwnedV11Decode(in.raw);if err!=nil{return err}
  recomputed,report:=typedIROwnedV11Author(p,spec)
+ if report==nil||len(report.Operations)!=len(spec.Adapters){return fmt.Errorf("incomplete actual archived owned source operation observations")}
  want,err:=json.Marshal(in.archiveCut);if err!=nil{return err}
  got,err:=json.Marshal(recomputed);if err!=nil{return err}
  if !bytes.Equal(want,got){report.Refusals=append(report.Refusals,"actual checked source ABI/manifest differs")}
- out:=&typedIROwnedV11CutRefusal{Schema:"go2rust-owned-archive-cut-refusal/v1",Stage:"source_prebind",Emission:"refused_before_terminal_or_ir_grant",Source:report,Operations:[]typedIROwnedV11OperationObservation{},Startup:"all checked source initializers retained; no effect ownership or execution authority assigned"}
+ out:=&typedIROwnedV11CutRefusal{Schema:"go2rust-owned-archive-cut-refusal/v1",Stage:"source_prebind",Emission:"refused_before_terminal_or_ir_grant",Source:report,Operations:[]typedIROwnedV11OperationObservation{},Startup:"all checked source initializers retained; no effect ownership or execution authority assigned",SourceProofRefusals:[]string{}}
  owner,ownerErr:=typedIROwnedV11CheckedNamed(p,spec.Resource.Package,spec.Resource.Type)
  child,childErr:=typedIROwnedV11CheckedNamed(p,spec.Child.Package,spec.Child.Type)
  for j,op:=range spec.Adapters{
@@ -79,7 +95,12 @@ func (in *typedIROwnedV7Input) bindArchiveSourceCut(p *IRProgram)error{
   case "construct_owned_projected":
    obs.Detail="actual projected-constructor source proof does not yet authorize original fresh-owner callback/cleanup effects or actual projected IR"
    if ownerErr==nil&&obs.Source!=nil{
-    if _,e:=typedIROwnedProjectionSourceFence(p,owner,obs.Source.origin,op.ProjectedFields);e!=nil{obs.Detail="existing projection source/snapshot theorem at prebind: "+e.Error()+"; "+obs.Detail}
+    projection,e:=typedIROwnedProjectionSourceFenceWithArchiveObservation(p,owner,obs.Source.origin,op.ProjectedFields,true)
+    if e!=nil{obs.Detail="existing projection source/snapshot theorem at prebind: "+e.Error()+"; "+obs.Detail;out.SourceProofRefusals=append(out.SourceProofRefusals,e.Error())}else{
+     if out.Projection!=nil{return fmt.Errorf("duplicate actual archived owned projected constructor proof")}
+     out.Projection=projection
+     obs.Detail="actual original projected constructor field/literal source and archived source snapshot checked; fresh-owner callback/cleanup effects and actual projected IR remain unproved"
+    }
    }
   case "read_owned_observed":obs.Detail="actual observer-bounded byte result ownership and synchronous argument IR proof required"
   case "read_scalar_error":obs.Detail="actual checked atomic lifecycle/error and synchronous argument IR proof required"
@@ -122,6 +143,21 @@ func (in *typedIROwnedV7Input) bindArchiveSourceCut(p *IRProgram)error{
    }
   }
   out.Operations=append(out.Operations,obs)
+ }
+ // The normal compiler cannot emit from this observation. Exact
+ // original source-interface and required error-root identity facts
+ // precede a graph exploration with the proposed hand body cut. No
+ // startup root or opaque owner is omitted.
+ if len(report.Refusals)==0{
+  roster,e:=typedIROwnedV11CheckedInterfaceRoster(p,spec)
+  if e!=nil{out.SourceProofRefusals=append(out.SourceProofRefusals,e.Error())}else{out.InterfaceRoster=roster}
+  roots,e:=typedIRArchivedOwnedRequiredErrorRoots(p,in.archiveCut)
+  if e!=nil{out.SourceProofRefusals=append(out.SourceProofRefusals,e.Error())}else{out.RequiredErrorRoots=roots}
+  if out.InterfaceRoster!=nil&&len(out.RequiredErrorRoots)==len(spec.ErrorRoots){
+   out.Stage="instance_graph_observation"
+   graph,e:=typedIROwnedV11ObserveGraph(p,spec)
+   if e!=nil{out.SourceProofRefusals=append(out.SourceProofRefusals,e.Error())}else{out.InstanceGraph=graph}
+  }
  }
  return out
 }
