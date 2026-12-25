@@ -1,16 +1,15 @@
 package main
 
 func Choose(value int) int {
-	select {
-	default:
-		return value + 1
-	}
+	go println()
+	return value + 1
 }
 
 func discard(value int) {}
 
 func Launch(value int) int {
-	go discard(value)
+	discard(value)
+	go println(value)
 	return value + 2
 }
 
@@ -23,10 +22,8 @@ func Plain(value int) int {
 }
 
 func Dormant(value int) int {
-	select {
-	default:
-		return value - 1
-	}
+	go println()
+	return value - 1
 }
 
 func Generic[T ~int](value T) T {
