@@ -45,6 +45,7 @@ type typedIROrdinaryArchivedSource struct {
 	graph             *typedIRArchivedGraph
 	compatibility     *typedIRArchivedCompatibility
 	origins           map[*ast.File]typedIROrdinaryArchivedOrigin
+	resourceForeignUse *typedIRSelectedSourceUseProof // final explicit resource v2 no-entry proof
 }
 
 func typedIRArchiveSelectedRows(raw []byte) ([]typedIRSelectedListPackage, error) {
@@ -269,7 +270,12 @@ func typedIROrdinaryArchiveEligible(root string, probe *exec.Cmd, env typedIRGoE
 	return err == nil && filepath.IsAbs(cache) && actual == cache && !in(root, cache) && !in(cache, root)
 }
 
-func prepareTypedIROrdinaryArchivedSource(root, dir string, probe *exec.Cmd, env typedIRGoEnvironment, args, listArgs []string, diagnostics ...*typedIRDiagnosticTxn) ([]byte, *typedIROrdinaryArchivedSource, error) {
+func prepareTypedIROrdinaryArchivedSource(root,dir string,probe *exec.Cmd,env typedIRGoEnvironment,args,listArgs []string,
+    diagnostics ...*typedIRDiagnosticTxn)([]byte,*typedIROrdinaryArchivedSource,error){
+    return prepareTypedIROrdinaryArchivedSourceWithResourceIntent(root,dir,probe,env,args,listArgs,false,diagnostics...)
+}
+func prepareTypedIROrdinaryArchivedSourceWithResourceIntent(root,dir string,probe *exec.Cmd,env typedIRGoEnvironment,args,listArgs []string,
+    resource bool,diagnostics ...*typedIRDiagnosticTxn)([]byte,*typedIROrdinaryArchivedSource,error){
 	if len(diagnostics)>1{return nil,nil,fmt.Errorf("different archive source admission diagnostic transaction")}
 	if !typedIROrdinaryArchiveEligible(root, probe, env) {
 		return nil, nil, fmt.Errorf("missing controlled archived ordinary package discovery profile")
@@ -295,7 +301,7 @@ func prepareTypedIROrdinaryArchivedSource(root, dir string, probe *exec.Cmd, env
 		admission=&typedIRArchiveAdmissionReport{}
 		d.archiveAdmission=admission
 	}
-	s.graph, err = checkTypedIRArchivedSourceGraph(root, s.env, s.rows, s.pin, admission)
+	s.graph, err = checkTypedIRArchivedSourceGraphWithResourceIntent(root,s.env,s.rows,s.pin,resource,admission)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -357,11 +363,12 @@ func (s *typedIROrdinaryArchivedSource) verify(p *IRProgram) error {
 	}
 	// Shared archive checker reopens archives and extracted complete
 	// package inventories, and authenticates the exact bytes again.
-	graph, err := checkTypedIRArchivedSourceGraph(s.root, s.env, rows, pin)
+	graph, err := checkTypedIRArchivedSourceGraphWithResourceIntent(s.root,s.env,rows,pin,s.graph.resourceForeign!=nil)
 	if err != nil {
 		return err
 	}
-	if graph.main != s.graph.main || !slices.Equal(graph.opaque, s.graph.opaque)||!reflect.DeepEqual(graph.runtimeRoots,s.graph.runtimeRoots) {
+	if graph.main != s.graph.main || !slices.Equal(graph.opaque, s.graph.opaque)||!reflect.DeepEqual(graph.runtimeRoots,s.graph.runtimeRoots)||
+        !typedIRSameArchivedResourceForeign(graph.resourceForeign,s.graph.resourceForeign) {
 		return fmt.Errorf("archived ordinary dependency graph changed")
 	}
 	compatibility,err:=prepareTypedIRArchivedCompatibility(s.env,graph)
@@ -431,7 +438,51 @@ func (s *typedIROrdinaryArchivedSource) output(out string) (string, error) {
 	return dst, nil
 }
 
+// A complete actual emitted resource transaction, not source custody
+// alone, discharges the original selected foreign no-entry demand.
+func(s *typedIROrdinaryArchivedSource) prepareResourceForeignUse(p *IRProgram,b *typedIRInstanceBindings,q *typedIRInterfacePlanner)error{
+    if s==nil||p==nil||p.archiveSource!=s||s.graph==nil||s.graph.resourceForeign==nil||
+        s.resourceForeignUse!=nil||p.ownedV7!=nil||p.manualPlan!=nil||s.compatibility!=nil||p.manualOrdinaryResources==nil||p.manualOrdinaryResources.program!=p||
+        p.manualOrdinaryResources.manifest.Schema!=typedIRManualArchivedResourceSchema||p.manualOrdinaryResources.host==nil||
+        p.manualOrdinaryResources.host.stockStartup!=nil{
+        return fmt.Errorf("different actual archived resource foreign no-entry transaction")
+    }
+    if q==nil||q.stock==nil||len(q.stock.initializationActions())!=0{return fmt.Errorf("archived resource v2 requires no prepared stock startup actions")}
+    a:=s.graph.resourceForeign
+    if len(a.bodylessOrigins)==0{
+        if len(a.files)!=0{return fmt.Errorf("missing actual archived resource bodyless source roster")}
+        return nil
+    }
+    r:=&typedIRSelectedSourceUseProof{program:p,bindings:b,planner:q,archive:a}
+    checked,err:=r.collect();if err!=nil{return err};r.checked=checked;s.resourceForeignUse=r
+    return nil
+}
+func(s *typedIROrdinaryArchivedSource) appendResourceForeignReceipt(p *IRProgram)error{
+    if s==nil||p==nil||p.archiveSource!=s||s.graph==nil{return fmt.Errorf("missing actual archived source receipt")}
+    a:=s.graph.resourceForeign
+    if a==nil{return nil}
+    if p.ownedV7!=nil||p.manualPlan!=nil||s.compatibility!=nil||p.manualOrdinaryResources==nil||p.manualOrdinaryResources.program!=p||
+        p.manualOrdinaryResources.manifest.Schema!=typedIRManualArchivedResourceSchema||p.manualOrdinaryResources.host==nil||
+        p.manualOrdinaryResources.host.stockStartup!=nil{
+        return fmt.Errorf("different actual archived resource foreign receipt")
+    }
+    var use any
+    if len(a.bodylessOrigins)!=0{
+        if s.resourceForeignUse==nil||s.resourceForeignUse.archive!=a{return fmt.Errorf("missing actual archived resource no-entry receipt")}
+        checked,err:=s.resourceForeignUse.receipt();if err!=nil{return err};use=checked
+    }else if s.resourceForeignUse!=nil||len(a.files)!=0{return fmt.Errorf("different empty archived resource foreign receipt")}
+    body,err:=json.MarshalIndent(map[string]any{
+        "schema":typedIRArchivedResourceForeignSchema,"sdk_source_sha256":typedIRArchivedResourceForeignSDKSourcePins,
+        "nm_sha256":a.nmSHA,"assembly_files":a.files,"unentered_bodyless":a.stableBodylessRows(),
+        "complete_actual_no_entry":use,"native_linked":false,"provider_authority":false,
+    },"","  ");if err!=nil{return err}
+    dst:="go2rust-archive-resource-foreign-custody.json"
+    if _,exists:=p.Compiler.files[dst];exists{return fmt.Errorf("duplicate archived resource foreign receipt")}
+    p.Compiler.files[dst]=append(body,'\n')
+    return nil
+}
 func (s *typedIROrdinaryArchivedSource) appendReceipt(p *IRProgram) error {
+    if err:=s.appendResourceForeignReceipt(p);err!=nil{return err}
 	compatibility,err:=s.compatibilityReceipt(p)
 	if err!=nil{return err}
 	if s.graph==nil||s.graph.runtimeRoots==nil{return fmt.Errorf("missing actual archived executable runtime-root receipt")}

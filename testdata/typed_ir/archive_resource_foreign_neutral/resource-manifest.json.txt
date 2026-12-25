@@ -1,0 +1,57 @@
+{
+  "schema": "go2rust-manual-local-resources/v2",
+  "resources": [
+    {
+      "id": "ledger",
+      "source": {
+        "kind": "local_nominal_resource_v1",
+        "package": "neutral.example/archiveresource/store",
+        "type": "ledger",
+        "go_file": "store/ledger.go",
+        "go_sha256": "d1635aec287364a736c86e664467b529697db817aaa175d6aa0d62b4f41599d7",
+        "type_sha256": "b9edd2e8b80ab1721432307b8bf05adeec8a1c1541cb50e1d543637c2663011a",
+        "operations": [
+          {
+            "role": "construct",
+            "mode": "construct",
+            "function": "openLedger",
+            "go_file": "store/ledger.go",
+            "go_sha256": "d1635aec287364a736c86e664467b529697db817aaa175d6aa0d62b4f41599d7",
+            "declaration_sha256": "733b3dbcedac347a4510a042bcd32a1e37bc560cb202a194a6295e9b2bd7082a",
+            "body_sha256": "d9bf018dd26a3b1554aa96f6c885962b47f957e4ce1f5b97a4a8f8843dcb345c",
+            "rust_file": "hand/ledger-construct.rs",
+            "rust_sha256": "9e73d9e566218ef16e77153ef5af16d05175b890414047145add43252b62bad4"
+          },
+          {
+            "role": "accepts",
+            "mode": "operation",
+            "function": "accepts",
+            "go_file": "store/ledger.go",
+            "go_sha256": "d1635aec287364a736c86e664467b529697db817aaa175d6aa0d62b4f41599d7",
+            "declaration_sha256": "d3b1ed57945bb5c457a6815849339fd1f28f8cd2705b336cdd358cdf9ec0c9c5",
+            "body_sha256": "ccae440a7597c664ce609598114f7ebd2add90c49ace41bf2311aeef5792be1f",
+            "rust_file": "hand/ledger-accepts.rs",
+            "rust_sha256": "262f72b204f6aa33e247d438bb0c514775b02a9973771ea9c76764e250e0b17e"
+          },
+          {
+            "role": "retire",
+            "mode": "retire",
+            "function": "close",
+            "go_file": "store/ledger.go",
+            "go_sha256": "d1635aec287364a736c86e664467b529697db817aaa175d6aa0d62b4f41599d7",
+            "declaration_sha256": "d9fd7cdb48f452f71a7a002c81008af871cdc4f061e9c0b0f5c819097358e7a2",
+            "body_sha256": "b2ce4718883ac3823de04b534f4b9485894f045f146a31923a96598e16b5145a",
+            "rust_file": "hand/ledger-retire.rs",
+            "rust_sha256": "4ee22e5acee8545dbbe9d08a871f74a8812bbdd6f9f28845fb286620dc1bfb45"
+          }
+        ],
+        "owned_bodies": [],
+        "callbacks": [],
+        "callback_calls": []
+      },
+      "host_imports": [],
+      "error_roots": [],
+      "owned_types": []
+    }
+  ]
+}
