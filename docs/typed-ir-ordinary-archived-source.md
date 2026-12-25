@@ -1,0 +1,53 @@
+# Ordinary archived module source
+
+A fresh ordinary typed-IR command can generate its selected dependencies as
+Go source, without a manual adapter or a native dependency capsule. This first
+profile requires `--tests omit --postprocess none`, Go 1.26.3 for
+Linux/amd64/v1, `CGO_ENABLED=0`, `GOENV=off`, and no alternate source metadata,
+Go flags, experiments, persistent configuration, or cache helper. Use a
+canonical existing module cache; the translator does not fetch dependencies.
+The selected main module explicitly uses Go 1.26.3 without compatibility
+`GODEBUG` overrides.
+
+The ordinary Go driver selects the closed package graph. External owners must
+have ordinary original Go files in a versioned module archive and corresponding
+`go.sum` entries. No replacement, import remap, arbitrary external source
+directory, opaque third-party owner or external initialization grant is
+accepted. External files retain distinct `@modules/<module>@<version>/...`
+source and Rust paths. The archive receipt and file manifest record the module
+and byte identities; local and extracted sources and metadata are checked again
+before publication.
+
+All source initializers must already be ordered by dependencies, and all
+selected opaque imports must already precede them. Existing stock startup
+checks still apply, including for blank imports. The profile does not infer a
+general Go linker schedule or qualify an unchanged third-party application.
+It does not change what the ordinary loader does for ineligible profiles.
+
+## Reproduce the scoped qualification
+
+From a clean ordinary Git checkout of the commit under test, use the repo's
+existing Linux/amd64 Go **1.26.3** and Rust/Cargo **1.93.1** toolchain. Use a clone
+rather than a linked worktree if Go does not stamp its VCS metadata. No new
+workflow is required:
+
+```sh
+work=$(mktemp -d)
+GOENV=off GOTOOLCHAIN=local CGO_ENABLED=0 go build -buildvcs=true -o "$work/go2rust" .
+GOENV=off GOTOOLCHAIN=local CGO_ENABLED=0 \
+  RG_ORDINARY_ARCHIVE_CLI="$work/go2rust" \
+  RG_ORDINARY_ARCHIVE_EVIDENCE="$work/evidence" \
+  go test ./internal/compiler -count=1 -run '^TestTypedIROrdinaryArchivedSource(Production|Replay)$' -v
+```
+
+The authored command uses two distinct versioned modules and observes their
+variable initialization, explicit `init` functions and command entry. It builds
+and runs real native Go and Go-free Rust debug/release. The replay retains process
+stdout, stderr and exit status; manifests; and rustc dependency records that name
+both external files. Three additional Go-valid CLI cases verify refusal of
+unrepresented stock startup, incomparable source initialization, and an opaque
+action that does not precede all source initializers. The non-opt-in compiler
+test checks canonical identity, replacement refusal, and invalidation after a local
+or extracted source change. An explicitly requested Darwin/arm64 run with Rust
+1.90.0 (`RG_ORDINARY_ARCHIVE_LOCAL_DARWIN=1`) is local feedback only, not this
+Linux qualification.

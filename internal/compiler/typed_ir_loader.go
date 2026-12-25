@@ -272,6 +272,13 @@ func loadTypedIRWithSourceDispositionIntent(src,selector,tests,externalManifest,
 	return loadTypedIRWithOrdinaryResourceIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,"")
 }
 func loadTypedIRWithOrdinaryResourceIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool,maintenanceModules *typedIRMaintenanceModuleSnapshot,sourceManifest,ordinaryManifest string)(*IRProgram,error){
+	return loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,false)
+}
+func loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool,maintenanceModules *typedIRMaintenanceModuleSnapshot,sourceManifest,ordinaryManifest string,allowArchives bool)(*IRProgram,error){
+	if allowArchives&&(tests!="omit"||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||localV3Pending||maintenanceModules!=nil||sourceManifest!=""||ordinaryManifest!=""){
+		return nil,fmt.Errorf("archived ordinary source requires a distinct ordinary checked command")
+	}
+
 	maintenanceProfile:=maintenanceModules!=nil
 	ordinaryProfile:=ordinaryManifest!=""
 	if ordinaryProfile&&(tests!="omit"||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenanceProfile||localV3Pending||sourceManifest!=""){
@@ -323,10 +330,10 @@ func loadTypedIRWithOrdinaryResourceIntent(src,selector,tests,externalManifest,c
 	envArgs:=[]string{"env","-json","GOOS","GOARCH","GOFLAGS","GOVERSION","GOROOT","GOPROXY","GONOPROXY","GOSUMDB","GOVCS"}
 	fixedExternalProfile:=externalPlan!=nil||capsulePlan!=nil
 	fixedSourceProfile:=fixedExternalProfile||maintenanceProfile||selectedSourceProfile||ordinaryProfile
-	if fixedSourceProfile{
+	if fixedSourceProfile||allowArchives{
 		envArgs=append(envArgs,"GOAMD64","CGO_ENABLED","GOEXPERIMENT","GOENV","GOPATH","GOMODCACHE","GOCACHE","GO111MODULE","GOFIPS140","GOCACHEPROG")
 	}
-	if capsulePlan!=nil||maintenanceProfile||selectedSourceProfile||ordinaryProfile{envArgs=append(envArgs,"GODEBUG")}
+	if capsulePlan!=nil||maintenanceProfile||selectedSourceProfile||ordinaryProfile||allowArchives{envArgs=append(envArgs,"GODEBUG")}
 	probe:=typedIRGoCommand(root,envArgs...)
 	raw,err:=typedIRGoCommandOutput(probe,"env")
 	if err!=nil{return nil,err}
@@ -379,8 +386,13 @@ func loadTypedIRWithOrdinaryResourceIntent(src,selector,tests,externalManifest,c
 	listArgs:=[]string{"list","-mod=readonly","-deps","-export","-compiled","-json"}
 	if tests=="unit"{listArgs=append(listArgs,"-test")}
 	listArgs=append(listArgs,selector)
+	controlledArchiveDiscovery:=allowArchives&&typedIROrdinaryArchiveEligible(root,probe,environment)
 	if fixedSourceProfile{
 		raw,err=typedIRGoCommandOutput(typedIRFrozenGoCommand(probe,frozenExternalEnv,listArgs...),"list")
+	}else if controlledArchiveDiscovery{
+		// No archive candidate can start from legacy ambient selection.
+		// Both probes use the same captured, cache-only, GOENV=off launcher.
+		raw,err=typedIRGoCommandOutput(typedIRFrozenGoCommand(probe,probe.Env,listArgs...),"list")
 	}else{raw,err=typedIRListOutput(root,environment.GOFLAGS,listArgs...)}
 	if err!=nil{return nil,err}
 	if maintenanceProfile{
@@ -393,6 +405,14 @@ func loadTypedIRWithOrdinaryResourceIntent(src,selector,tests,externalManifest,c
 	}
 	c:=&Compiler{root:root,workspaceOff:true,fs:token.NewFileSet(),pkgs:map[string]*Package{},files:map[string][]byte{}}
 	l:=&typedIRLoader{c:c,sizes:sizes,captured:map[*ast.File][]byte{}}
+	var archive *typedIROrdinaryArchivedSource
+	if controlledArchiveDiscovery&&typedIRArchivedRowsContainDependency(raw){
+		raw,archive,err=prepareTypedIROrdinaryArchivedSource(root,dir,probe,environment,envArgs,listArgs)
+		if err!=nil{return nil,err}
+		l=archive.graph.checker
+		c=l.c
+		environment=archive.env
+	}
 	exports:=map[string]string{}
 	listed:=map[string]bool{}
 	stockPaths:=map[string]bool{}
@@ -452,7 +472,7 @@ func loadTypedIRWithOrdinaryResourceIntent(src,selector,tests,externalManifest,c
 	}
 	selected:=0
 	for _,metadata:=range list{
-		if metadata.Standard&&metadata.Goroot{continue}
+		if archive!=nil||metadata.Standard&&metadata.Goroot{continue}
 		key:=metadata.ImportPath
 		if externalPlan!=nil&&key==externalPlan.spec.PackagePath{
 			if l.externalSource!=nil{return nil,fmt.Errorf("duplicate selected external source owner")}
@@ -514,21 +534,23 @@ func loadTypedIRWithOrdinaryResourceIntent(src,selector,tests,externalManifest,c
 		c.pkgs[key]=p
 		if selection==nil&&!metadata.DepOnly&&filepath.Clean(metadata.Dir)==filepath.Clean(dir){selected++}
 	}
-	if selection==nil&&selected!=1{return nil,fmt.Errorf("expected exactly one ordinary selected source package")}
+	if archive==nil&&selection==nil&&selected!=1{return nil,fmt.Errorf("expected exactly one ordinary selected source package")}
 	if selection!=nil&&len(c.pkgs)!=len(selection.source){return nil,fmt.Errorf("incomplete typed original test source graph")}
 	if externalPlan!=nil&&(l.externalSource==nil||externalPlan.owner!=l.externalSource){return nil,fmt.Errorf("explicit external source dependency was not selected")}
-	l.external=importer.ForCompiler(c.fs,"gc",func(path string)(io.ReadCloser,error){
-		// The independent export corroboration in the external source
-		// check does not become a second object in this stock importer.
-		if externalPlan!=nil&&path==externalPlan.spec.PackagePath{return nil,fmt.Errorf("external package must retain its actual canonical source checker identity")}
-		if capsuleSelection!=nil{
-			row:=capsuleSelection.byPath[path]
-			if row==nil||!row.Standard{return nil,fmt.Errorf("dependency capsule external package must retain its actual canonical source checker identity")}
-		}
-		if exports[path]==""{return nil,fmt.Errorf("missing selected stock package export: %s",path)}
-		return os.Open(exports[path])
-	})
-	c.ext=l.external
+	if archive==nil{
+		l.external=importer.ForCompiler(c.fs,"gc",func(path string)(io.ReadCloser,error){
+			// The independent export corroboration in the external source
+			// check does not become a second object in this stock importer.
+			if externalPlan!=nil&&path==externalPlan.spec.PackagePath{return nil,fmt.Errorf("external package must retain its actual canonical source checker identity")}
+			if capsuleSelection!=nil{
+				row:=capsuleSelection.byPath[path]
+				if row==nil||!row.Standard{return nil,fmt.Errorf("dependency capsule external package must retain its actual canonical source checker identity")}
+			}
+			if exports[path]==""{return nil,fmt.Errorf("missing selected stock package export: %s",path)}
+			return os.Open(exports[path])
+		})
+		c.ext=l.external
+	}
 	var capsuleInput *typedIRDependencyCapsuleInput
 	if capsulePlan!=nil{
 		if err=capsulePlan.prepareSelected(capsuleSelection,c.fs,sizes,l.external);err!=nil{return nil,err}
@@ -570,7 +592,7 @@ func loadTypedIRWithOrdinaryResourceIntent(src,selector,tests,externalManifest,c
 	}
 	ordinary,err:=prepareTypedIRManualOrdinaryResourceInput(c,ordinaryManifest,l.captured)
 	if err!=nil{return nil,err}
-	p,err:=newTypedIRProgramWithOrdinaryResources(c,capsuleLocal,selectedSourceDispositions,privateInitializerPartition,ordinary,l.captured)
+	p,err:=newTypedIRProgramWithSourceCustody(c,capsuleLocal,selectedSourceDispositions,privateInitializerPartition,ordinary,archive,l.captured)
 	if err!=nil{return nil,err}
 	if selectedSourceProfile||ordinaryProfile{
 		if p.Entry==0||selectedSourceModules==nil{return nil,fmt.Errorf("explicit selected source dispositions require the actual ordinary command")}
@@ -609,6 +631,7 @@ func loadTypedIRWithOrdinaryResourceIntent(src,selector,tests,externalManifest,c
 
 func(p *IRProgram) checkSourceSnapshot()error{
 	if p==nil{return fmt.Errorf("missing source snapshot")}
+	if p.archiveSource!=nil{if err:=p.archiveSource.verify(p);err!=nil{return err}}
 	if p.selectedSourceDispositions!=nil{
 		if !p.selectedSourceDispositions.matchesCompiler(p.Compiler){return fmt.Errorf("missing actual selected source disposition custody")}
 		if p.localSourceDisposition==nil{
@@ -637,6 +660,7 @@ func(p *IRProgram) checkSourceSnapshot()error{
 	}
 	for _,f:=range p.Files[1:]{
 		if f.Source==nil{return fmt.Errorf("missing physical parser bytes: %s",f.Path)}
+		if p.archiveSource!=nil&&p.archiveSource.origins[f.AST].owner!=""{continue}
 		actual,err:=filepath.EvalSymlinks(f.Physical)
 		if err!=nil||actual!=f.Physical||!in(p.Compiler.root,actual){return fmt.Errorf("source path changed during translation: %s",f.Path)}
 		info,err:=os.Stat(actual);if err!=nil||!info.Mode().IsRegular(){return fmt.Errorf("source file changed during translation: %s",f.Path)}
@@ -718,8 +742,14 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 	progress.phase("source.load")
 	var maintenanceModules *typedIRMaintenanceModuleSnapshot
 	if maintenance.Enabled{maintenanceModules=&typedIRMaintenanceModuleSnapshot{}}
-	program,err:=loadTypedIRWithOrdinaryResourceIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest)
+	allowArchives:=mode=="none"&&tests=="omit"&&appendProfile==""&&sourceManifest==""&&ordinaryManifest==""&&
+		externalManifest==""&&capsuleManifest==""&&nativeManifest==""&&!maintenance.Enabled&&
+		diagnostics.Path==""&&!rustSourceMap&&(len(manualOptions)==0||len(manualOptions)==1&&manualOptions[0]=="")
+	program,err:=loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives)
 	if err!=nil{fail("typed-ir-source",err.Error())}
+	if program.archiveSource!=nil{
+		out,err=program.archiveSource.output(out);if err!=nil{fail("typed-ir-source",err.Error())}
+	}
 	program.capsuleProgress=progress
 	progress.phase("manual.input")
 	if diagnosticTxn!=nil{diagnosticTxn.program=program;diagnosticTxn.stage="manual"}
@@ -967,6 +997,11 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 	if diagnosticTxn!=nil{
 		diagnosticTxn.stage="publication"
 		if err=diagnosticTxn.ensureOutput();err!=nil{fail("typed-ir-publication",err.Error())}
+	}
+	if archive:=program.archiveSource;archive!=nil{
+		checkedOut,err:=archive.output(out)
+		if err!=nil||checkedOut!=out{fail("typed-ir-source","archived ordinary output changed before publication")}
+		if err=archive.appendReceipt(program);err!=nil{fail("typed-ir-source",err.Error())}
 	}
 	progress.phase("output.publish")
 	if err=program.Compiler.publishFiles(out,mode);err!=nil{fail("typed-ir-publication",err.Error())}

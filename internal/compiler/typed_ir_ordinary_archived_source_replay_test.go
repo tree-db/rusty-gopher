@@ -1,0 +1,287 @@
+package compiler
+
+import (
+	"bytes"
+	"context"
+	"debug/buildinfo"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+// See docs/typed-ir-ordinary-archived-source.md. This opt-in test drives the
+// actual CLI and isolated native builds. Ordinary package tests cover custody
+// without requiring Cargo or provisioning an extra workflow/job.
+func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
+	cli, evidence := os.Getenv("RG_ORDINARY_ARCHIVE_CLI"), os.Getenv("RG_ORDINARY_ARCHIVE_EVIDENCE")
+	if cli == "" && evidence == "" {
+		t.Skip("opt-in archived ordinary CLI/Rust replay")
+	}
+	host, rustVersion := "x86_64-unknown-linux-gnu", "1.93.1"
+	localDarwin := os.Getenv("RG_ORDINARY_ARCHIVE_LOCAL_DARWIN") == "1"
+	if localDarwin {
+		if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+			t.Fatal("local feedback requires Darwin/arm64")
+		}
+		host, rustVersion = "aarch64-apple-darwin", "1.90.0"
+	} else if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Fatal("qualification requires Linux/amd64; local feedback is a separate opt-in")
+	}
+	if runtime.Version() != "go1.26.3" || !filepath.IsAbs(cli) || !filepath.IsAbs(evidence) {
+		t.Fatal("provide the exact Go1.26.3 compiler and fresh evidence directory as absolute paths")
+	}
+	archiveTestProfile(t)
+	cli, err := filepath.EvalSymlinks(cli)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := buildinfo.ReadFile(cli)
+	if err != nil || info.GoVersion != "go1.26.3" || info.Main.Path != "example.invalid/go2rust" {
+		t.Fatalf("unrecognized actual compiler build: %v", err)
+	}
+	gitField := func(ref string) string {
+		c := exec.Command("git", "--no-replace-objects", "rev-parse", ref)
+		out, err := c.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	rev, tree := gitField("HEAD"), gitField("HEAD^{tree}")
+	claimed := map[string]string{}
+	for _, s := range info.Settings {
+		claimed[s.Key] = s.Value
+	}
+	if claimed["vcs.revision"] != rev || claimed["vcs.modified"] != "false" {
+		t.Fatal("compiler was not built from the exact clean replay checkout")
+	}
+	if err = os.Mkdir(evidence, 0700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name string, body []byte) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(evidence, name), body, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(name string) []byte {
+		t.Helper()
+		body, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
+	write("identity.txt", []byte(fmt.Sprintf("commit %s\ntree %s\ncompiler SHA256 %s\nGo %s %s/%s\nRust host %s\nlocal only %t\n",
+		rev, tree, externalSHA(read(cli)), info.GoVersion, runtime.GOOS, runtime.GOARCH, host, localDarwin)))
+	run := func(label, cwd string, env []string, want int, bin string, args ...string) ([]byte, []byte) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, bin, args...)
+		cmd.Dir = cwd
+		cmd.Env = env
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		err := cmd.Run()
+		status := 0
+		if failure, ok := err.(*exec.ExitError); ok {
+			status = failure.ExitCode()
+		} else if err != nil {
+			status = -1
+		}
+		write(label+".stdout", stdout.Bytes())
+		write(label+".stderr", stderr.Bytes())
+		write(label+".status", []byte(fmt.Sprintf("%d\n", status)))
+		if ctx.Err() != nil || status != want {
+			t.Fatalf("%s: status %d (want %d): %v\n%s", label, status, want, err, stderr.Bytes())
+		}
+		return stdout.Bytes(), stderr.Bytes()
+	}
+	work := t.TempDir()
+	tools, home := filepath.Join(work, "rust-bin"), filepath.Join(work, "home")
+	for _, d := range []string{tools, home} {
+		if err = os.Mkdir(d, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	current, err := exec.LookPath("rustc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sysroot, _ := run("rust-sysroot", work, os.Environ(), 0, current, "--print", "sysroot")
+	rustbin := filepath.Join(strings.TrimSpace(string(sysroot)), "bin")
+	linkers := []string{"cc", "gcc", "as", "ar", "ld"}
+	if localDarwin {
+		linkers = []string{"cc", "clang", "ld", "xcrun"}
+	}
+	for _, name := range append([]string{"cargo", "rustc", "rustdoc"}, linkers...) {
+		bin := filepath.Join(rustbin, name)
+		if name != "cargo" && name != "rustc" && name != "rustdoc" {
+			bin, err = exec.LookPath(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		bin, err = filepath.EvalSymlinks(bin)
+		if err != nil || !filepath.IsAbs(bin) {
+			t.Fatalf("unavailable exact tool %s", name)
+		}
+		if err = os.Symlink(bin, filepath.Join(tools, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rustEnv := []string{"PATH=" + tools, "HOME=" + home, "CARGO_HOME=" + filepath.Join(home, "cargo"), "LANG=C", "CARGO_BUILD_JOBS=1", "CARGO_NET_OFFLINE=true", "CARGO_INCREMENTAL=0"}
+	output, _ := run("rustc-version", work, rustEnv, 0, filepath.Join(tools, "rustc"), "-vV")
+	if !bytes.Contains(output, []byte("release: "+rustVersion+"\n")) || !bytes.Contains(output, []byte("host: "+host+"\n")) {
+		t.Fatal("wrong Rust release or host")
+	}
+	output, _ = run("cargo-version", work, rustEnv, 0, filepath.Join(tools, "cargo"), "--version")
+	if !bytes.HasPrefix(output, []byte("cargo "+rustVersion+" ")) {
+		t.Fatal("wrong Cargo release")
+	}
+	direct := []string{"PATH=", "LANG=C"}
+	for _, row := range archiveTestStartupCases() {
+		name := row.name
+		app := archiveTestMakeFixture(t, row.variation)
+		cache := os.Getenv("GOMODCACHE") // created by this fixture, not caller source
+		crate, stock := filepath.Join(work, "crate-"+name), filepath.Join(work, "go-"+name)
+		goEnv := typedIRGoCommand(app, "version").Env
+		native := make([]string, 0, len(goEnv))
+		for _, kv := range goEnv {
+			if !strings.HasPrefix(kv, "GOOS=") && !strings.HasPrefix(kv, "GOARCH=") {
+				native = append(native, kv)
+			}
+		}
+		native = append(native, "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
+		goTool, err := exec.LookPath("go")
+		if err != nil {
+			t.Fatal(err)
+		}
+		run(name+"-go-build", app, native, 0, goTool, "build", "-mod=readonly", "-o", stock, ".")
+		observed, stderr := run(name+"-go", work, direct, 0, stock)
+		normal := observed
+		if row.variation.peer != "" {
+			if bytes.Count(normal, []byte("peer 1\n")) != 1 {
+				t.Fatal("native Go did not execute independent original initializer")
+			}
+			normal = bytes.Replace(normal, []byte("peer 1\n"), nil, 1)
+		}
+		if string(normal) != archiveTestOutput || len(stderr) != 0 {
+			t.Fatalf("different scoped Go startup witness: %q %q", observed, stderr)
+		}
+		want := 0
+		if row.diagnostic != "" {
+			want = 2
+		}
+		stdout, stderr := run(name+"-translate", work, goEnv, want, cli,
+			"translate", "--backend", "typed-ir", "--source", app, "--package", ".", "--tests", "omit", "--postprocess", "none", "--out", crate)
+		if want != 0 {
+			var why Reject
+			_, statErr := os.Lstat(crate)
+			if len(stdout) != 0 || !os.IsNotExist(statErr) || json.Unmarshal(stderr, &why) != nil || why.Detail != row.diagnostic {
+				t.Fatalf("non-atomic or different startup refusal: %q %q", stdout, stderr)
+			}
+			continue
+		}
+		if !bytes.Equal(stdout, []byte("typed-ir: generated 3 Go source counterparts\n")) || len(stderr) != 0 {
+			t.Fatal("unexpected CLI success output")
+		}
+		origin := read(filepath.Join(crate, "go2rust-ordinary-archive-source.json"))
+		var pins typedIRArchivedGraphPin
+		if json.Unmarshal(origin, &pins) != nil || externalSHA(read(filepath.Join(app, "go.mod"))) != pins.GoModSHA ||
+			externalSHA(read(filepath.Join(app, "go.sum"))) != pins.GoSumSHA || len(pins.Modules) != 2 {
+			t.Fatal("different ordinary module origin receipt")
+		}
+		write("archive-origin.json", origin)
+		manifest := read(filepath.Join(crate, "go2rust-manifest.json"))
+		var rows struct {
+			Files []Entry `json:"files"`
+		}
+		if json.Unmarshal(manifest, &rows) != nil || len(rows.Files) != 3 {
+			t.Fatal("wrong physical counterpart manifest")
+		}
+		write("manifest.json", manifest)
+		expected := map[string]string{"same.go": row.variation.main, "@modules/example.test/base@v1.0.0/same.go": row.variation.base,
+			"@modules/example.test/middle@v1.0.0/same.go": archiveTestMiddle}
+		var mapped []string
+		for _, e := range rows.Files {
+			raw, ok := expected[e.Go]
+			leaf := "src/go/" + strings.TrimSuffix(e.Go, ".go") + ".rs"
+			if !ok || e.Rust != leaf || e.Role != "production" || e.SHA256 != externalSHA([]byte(raw)) {
+				t.Fatalf("wrong retained counterpart: %+v", e)
+			}
+			delete(expected, e.Go)
+			mapped = append(mapped, e.Rust)
+		}
+		// Detach every original path, including both cache leaves and the
+		// local proxy. Only the checked emitted crate and Linux toolchain are
+		// visible on the Rust build path. Fixture cleanup remains test-owned.
+		t.Cleanup(func() {
+			// Restore the test-owned cache name so its cleanup restores
+			// permissions on the standard read-only module directories.
+			detached := filepath.Join(filepath.Dir(cache), "detached-cache")
+			if _, err := os.Lstat(detached); os.IsNotExist(err) {
+				return
+			}
+			if err := os.Rename(detached, cache); err != nil {
+				t.Error(err)
+			}
+		})
+		for _, src := range []string{app, cache, filepath.Join(filepath.Dir(app), "proxy")} {
+			if err = os.Rename(src, filepath.Join(filepath.Dir(src), "detached-"+filepath.Base(src))); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, profile := range []string{"debug", "release"} {
+			target := filepath.Join(work, "target-"+profile)
+			args := []string{"build", "--offline", "--locked", "--target-dir", target, "--message-format=json-render-diagnostics"}
+			if profile == "release" {
+				args = append(args, "--release")
+			}
+			cargoOutput, _ := run(profile+"-cargo", crate, rustEnv, 0, filepath.Join(tools, "cargo"), args...)
+			executable := ""
+			for _, line := range bytes.Split(bytes.TrimSpace(cargoOutput), []byte{'\n'}) {
+				var msg struct {
+					Reason, Executable string
+					Target             struct{ Kind []string }
+				}
+				if json.Unmarshal(line, &msg) != nil {
+					t.Fatalf("%s: invalid cargo artifact stream", profile)
+				}
+				if msg.Reason != "compiler-artifact" || msg.Executable == "" {
+					continue
+				}
+				if executable != "" || len(msg.Target.Kind) != 1 || msg.Target.Kind[0] != "bin" ||
+					filepath.Dir(msg.Executable) != filepath.Join(target, profile) {
+					t.Fatalf("%s: ambiguous or unconfined actual cargo executable", profile)
+				}
+				executable = msg.Executable
+			}
+			if executable == "" {
+				t.Fatalf("%s: missing actual cargo executable", profile)
+			}
+			out, stderr := run(profile, work, direct, 0, executable)
+			if !bytes.Equal(out, observed) || len(stderr) != 0 {
+				t.Fatalf("%s: different actual Rust stdout/stderr", profile)
+			}
+			files, err := filepath.Glob(filepath.Join(target, profile, "deps", "go2rust_output-*.d"))
+			if err != nil || len(files) != 1 {
+				t.Fatalf("%s: missing fresh actual Rust dep-info", profile)
+			}
+			deps := read(files[0])
+			for _, leaf := range mapped {
+				if !bytes.Contains(deps, []byte(leaf)) {
+					t.Fatalf("%s: rustc did not read %s", profile, leaf)
+				}
+			}
+			write(profile+".rustc-dep-info", deps)
+		}
+	}
+}
