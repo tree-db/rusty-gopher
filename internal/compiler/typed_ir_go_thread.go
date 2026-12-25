@@ -16,6 +16,13 @@ func(l *irASTLower) goStmt(x *ast.GoStmt){
     if ok&&ref.Kind==typedIRClosureValue{l.goClosureStmt(x,ref);return}
     if ok&&ref.Kind==typedIRIndirectFunction{
         if _,proved:=typedIRGoIndirectParameter(l.program,l.fn,x.Call);!proved||ref.Signature==nil||ref.Signature.Variadic()||ref.Signature.Recv()!=nil||x.Call.Ellipsis.IsValid(){
+            // Some unsupported builtin/non-variable callees are classified
+            // as indirect by the checked graph. Retain their established
+            // direct-function diagnostic; the parameter-specific reason
+            // applies only to an actual checked callable variable.
+            ident,_:=ast.Unparen(x.Call.Fun).(*ast.Ident)
+            if ident==nil{l.bad(x,"go invocation requires a direct checked generated function")}
+            if _,variable:=l.p.Info.Uses[ident].(*types.Var);!variable{l.bad(x,"go invocation requires a direct checked generated function")}
             l.bad(x,"go indirect invocation requires an immutable checked function parameter")
         }
         l.invokeResolved(x.Call,0,IRGoIndirect,ref)
