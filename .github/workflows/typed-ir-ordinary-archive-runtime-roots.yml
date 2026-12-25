@@ -1,0 +1,133 @@
+name: Ordinary archived executable implicit runtime roots
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main, 'dot/ordinary-archive-prepared-startup-bd89b40d']
+    paths:
+      - '.github/workflows/typed-ir-ordinary-archive-runtime-roots.yml'
+      - 'internal/compiler/typed_ir_archived_runtime_roots.go'
+      - 'internal/compiler/typed_ir_archived_source_graph.go'
+      - 'internal/compiler/typed_ir_stock_inventory.go'
+      - 'internal/compiler/typed_ir_ordinary_archived_source*.go'
+
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: typed-ir-ordinary-archive-runtime-roots-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  parity:
+    name: Optional / ordinary archived implicit runtime roots
+    if: ${{ github.repository == 'tree-db/rusty-gopher' && !github.event.repository.private && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dot/ordinary-archive-runtime-roots-afc8edcf' && github.run_attempt == '1' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOPROXY: 'off'
+      GONOPROXY: none
+      GOSUMDB: 'off'
+      GOVCS: '*:off'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Record exact prospective merge identity
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = 'afc8edcff1a202adada807800de363c3bb7e009d'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain)"
+          root="$(realpath "$RUNNER_TEMP")/ordinary-archive-proof"
+          mkdir "$root"
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nbase=%s\nhead=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_BASE" "$EVENT_HEAD" \
+            > "$root/provenance.txt"
+      - name: Restore exact prior native runtime-root oracle
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$(realpath "$RUNNER_TEMP")/ordinary-archive-proof"
+          curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 120 --max-filesize 14136 --noproxy '*' \
+            --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+            --output "$root/prior.zip" 'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17845590162/zip'
+          test "$(wc -c < "$root/prior.zip")" = 14136
+          printf '%s  %s\n' '21e649f72104dcc23d11a9e0d22e35c87075833399330f61d80510dfa6f09df1' "$root/prior.zip" | sha256sum --strict --check
+          python3 -IB - "$root" <<'PY'
+          import sys, zipfile
+          from pathlib import Path
+          root = Path(sys.argv[1])
+          dest = root / "prior"
+          dest.mkdir()
+          with zipfile.ZipFile(root / "prior.zip") as z:
+              names = z.namelist()
+              if len(names) != 26 or len(set(names)) != 26:
+                  raise RuntimeError("wrong exact retained native ZIP member census")
+              for proc in ("go-build", "go", "selected-graph"):
+                  for stream in ("stdout", "stderr", "status"):
+                      name = "independent-owned-stock-" + proc + "." + stream
+                      (dest / name).write_bytes(z.read("evidence/" + name))
+          PY
+      - uses: ./.github/actions/toolchain
+      - name: Native Go and Go-free Rust startup and refusal replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(realpath "$RUNNER_TEMP")/ordinary-archive-proof"
+          test "$(go version)" = 'go version go1.26.3 linux/amd64'
+          test "$(go env GOOS GOARCH GOAMD64 CGO_ENABLED | paste -sd : -)" = 'linux:amd64:v1:0'
+          go build -p=2 -mod=readonly -trimpath -buildvcs=true -o "$root/go2rust" .
+          sha256sum "$root/go2rust" >> "$root/provenance.txt"
+          RG_ORDINARY_ARCHIVE_CLI="$root/go2rust" \
+          RG_ORDINARY_ARCHIVE_EVIDENCE="$root/evidence" \
+          RG_ORDINARY_ARCHIVE_LOCAL_DARWIN=0 \
+          RG_ORDINARY_ARCHIVE_PREPARED_STARTUP_ONLY=1 \
+          RG_ORDINARY_ARCHIVE_RUNTIME_ROOT_RESUME="$root/prior" \
+            go test -p=2 -mod=readonly -tags=rg_ordinary_archive_replay ./internal/compiler -count=1 \
+              -run '^TestTypedIR(OrdinaryArchived(PreparedStartupSelection|SourceReplay)|ArchivedRuntimeRootSchedule)$' -v 2>&1 | tee "$root/replay.log"
+          grep -Fx "commit $GITHUB_SHA" "$root/evidence/identity.txt"
+          grep -Fx 'Rust host x86_64-unknown-linux-gnu' "$root/evidence/identity.txt"
+          grep -Fx 'local only false' "$root/evidence/identity.txt"
+          grep -Fx 'go-on-rust-path=false' "$root/evidence/rust-path.txt"
+          grep -Fx 'program-path=empty' "$root/evidence/rust-path.txt"
+          test -z "$(git status --porcelain)"
+      - name: Retain exact process and dep-info evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: ordinary-archive-runtime-roots-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/ordinary-archive-proof/provenance.txt
+            ${{ runner.temp }}/ordinary-archive-proof/replay.log
+            ${{ runner.temp }}/ordinary-archive-proof/evidence/*.json
+            ${{ runner.temp }}/ordinary-archive-proof/evidence/*.txt
+            ${{ runner.temp }}/ordinary-archive-proof/evidence/*.stdout
+            ${{ runner.temp }}/ordinary-archive-proof/evidence/*.stderr
+            ${{ runner.temp }}/ordinary-archive-proof/evidence/*.status
+            ${{ runner.temp }}/ordinary-archive-proof/evidence/*.rustc-dep-info
+            ${{ runner.temp }}/ordinary-archive-proof/evidence/*.bin

@@ -45,6 +45,7 @@ type typedIRArchivedGraph struct {
 	// Retain original process profile, even where ordinary generation
 	// would reject it. This is not a license to normalize GODEBUG.
 	defaultGODEBUG string
+	runtimeRoots *typedIRArchivedRuntimeRoots
 }
 
 func typedIRArchivedMembers(cache string, p typedIRArchivedModulePin, sum []byte) (out map[string][]byte, err error) {
@@ -364,22 +365,12 @@ func checkTypedIRArchivedSourceGraph(root string, profile typedIRGoEnvironment, 
 			}
 		}
 	}
-	seen := map[string]bool{}
-	stack := []string{main}
-	for len(stack) != 0 {
-		n := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		if !seen[n] {
-			seen[n] = true
-			stack = append(stack, direct[n]...)
-		}
-	}
-	if len(seen) != len(rows) {
-		return nil, fmt.Errorf("different actual reachable archived source graph")
-	}
+	runtimeRoots,err:=typedIRArchivedRuntimeRootPlan(rows,direct,main)
+	if err!=nil{return nil,err}
+	if err=typedIRAuthenticateArchivedRuntimeRoots(profile,rows,runtimeRoots);err!=nil{return nil,err}
 	c := &Compiler{root: root, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}, workspaceOff: true}
 	l := &typedIRLoader{c: c, sizes: types.SizesFor("gc", "amd64"), captured: map[*ast.File][]byte{}, archivedImplicitLanguage: map[*Package]string{}}
-	result := &typedIRArchivedGraph{checker: l, main: main, capturedModules: map[string]map[string][]byte{}, defaultGODEBUG: rows[main].DefaultGODEBUG}
+	result := &typedIRArchivedGraph{checker: l, main: main, capturedModules: map[string]map[string][]byte{}, defaultGODEBUG: rows[main].DefaultGODEBUG,runtimeRoots:runtimeRoots}
 	total := 0
 	for _, m := range pin.Modules {
 		data, err := typedIRArchivedMembers(profile.GOMODCACHE, m, sum)

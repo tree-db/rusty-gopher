@@ -643,6 +643,9 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 	out["src/go_fmt_scalar.rs"]=fmtAsset
 	license,patents:=licenses.Go1263();out["LICENSE-Go"],out["PATENTS-Go"]=license,patents
 	if interfaces.stock!=nil{if err:=interfaces.stock.appendAssets(p,interfaces,&root,out);err!=nil{return err}}
+	if p.archiveSource!=nil{
+		if err:=p.archiveSource.verifyPreparedStartupScope(p,interfaces);err!=nil{return err}
+	}
 	if err:=appendTypedIRDependencyCapsuleAssets(e,&root,out);err!=nil{return err}
 	if err:=appendTypedIRManualResourceAssets(e,&root,out);err!=nil{return err}
 	if err:=appendTypedIRManualLocalResourceAssets(e,&root,out);err!=nil{return err}
@@ -763,6 +766,7 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 	layouts,err:=e.memoryRecordModule(roots);if err!=nil{return err}
 	out["src/go_memory_types.rs"]=[]byte(layouts)
 	rootPath:="src/lib.rs"
+	var archivedStartup *typedIRArchivedStartupCapture
 	if testMode{
 		if err:=e.writeOriginalTestMain(&root);err!=nil{return err}
 		rootPath="src/go_test_main.rs"
@@ -770,12 +774,18 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 		fn:=p.Function(p.Entry);if fn==nil||len(fn.Params)!=0||len(fn.Results)!=0||fn.Receiver!=0{return fmt.Errorf("invalid command entry signature")}
 		mainStart:=root.Len()
 		root.WriteString("fn main() {\n")
-		if err:=e.writePackageInitializers(&root);err!=nil{return err}
+		if p.archiveSource!=nil{
+			archivedStartup=&typedIRArchivedStartupCapture{}
+			if err:=e.writePackageInitializers(&root,archivedStartup);err!=nil{return err}
+		}else if err:=e.writePackageInitializers(&root);err!=nil{return err}
 		fmt.Fprintf(&root,"    %s();\n}\n",e.symbol(p.Entry))
 		rootPath="src/main.rs"
 		if ordinaryResource!=nil{if err:=ordinaryResource.recordMain(rootPath,mainStart,root.String()[mainStart:]);err!=nil{return err}}
 	}
 	out[rootPath]=[]byte(root.String())
+	if archivedStartup!=nil{
+		if err:=archivedStartup.appendReceipt(e,rootPath,out);err!=nil{return err}
+	}
 	if err:=finishTypedIRExternalValueEmission(e,rootPath,out);err!=nil{return err}
 	cargoManifest:="[package]\nname = \"go2rust-output\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n"
 	if testMode{cargoManifest+="autotests = false\n\n[[test]]\nname = \"original_go\"\npath = \"src/go_test_main.rs\"\nharness = false\n"}

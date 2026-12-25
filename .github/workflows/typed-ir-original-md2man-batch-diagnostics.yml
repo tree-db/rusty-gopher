@@ -1,0 +1,109 @@
+name: Original go-md2man archive-aware batch diagnostics
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main, 'dot/qualified-generic-integration-b14ddf64']
+    paths:
+      - '.github/workflows/typed-ir-original-md2man-batch-diagnostics.yml'
+      - 'scripts/verify/verify-typed-ir-original-md2man-archive-batch.py'
+
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: typed-ir-original-md2man-batch-diagnostics-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  baseline:
+    name: Optional / unchanged go-md2man selected batch diagnostics
+    if: ${{ github.repository == 'tree-db/rusty-gopher' && !github.event.repository.private && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dot/md2man-archive-batch-493b1f16' && github.run_attempt == '1' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOPROXY: 'off'
+      GONOPROXY: none
+      GOSUMDB: 'off'
+      GOVCS: '*:off'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 4
+      - name: Bind one exact archive-aware diagnostic compiler and exact baseline-only tree
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          anchor='054d5a2f2a9626c930c65733444f8382df2743c7'
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$anchor"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          composite='493b1f16537094dead995e7f376a5774bdf78181'
+          test "$(git rev-parse "$EVENT_HEAD^1")" = "$composite"
+          test "$(git rev-parse "$composite^{tree}")" = '77d8656f908cd36cd536b87cfc88aeb7f693475b'
+          test "$(git rev-parse "$composite^1")" = "$anchor"
+          test "$(git rev-parse "$composite^2")" = '27e8c2af4930dd1496318221820f0739ccc58dbf'
+          expected=$(printf '%s\n' '.github/workflows/typed-ir-ordinary-archive-prepared-startup.yml' '.github/workflows/typed-ir-ordinary-archive-runtime-roots.yml' '.github/workflows/typed-ir-ordinary-archive-stock-actions.yml' 'docs/typed-ir-ordinary-archived-source.md' 'internal/compiler/typed_ir_archived_runtime_roots.go' 'internal/compiler/typed_ir_archived_source_graph.go' 'internal/compiler/typed_ir_archived_stock_actions.go' 'internal/compiler/typed_ir_native_stock_registry.go' 'internal/compiler/typed_ir_ordinary_archived_source.go' 'internal/compiler/typed_ir_ordinary_archived_source_replay_test.go' 'internal/compiler/typed_ir_ordinary_archived_source_test.go' 'internal/compiler/typed_ir_rust.go' 'internal/compiler/typed_ir_rust_test_harness.go' 'internal/compiler/typed_ir_stock_inventory.go' 'internal/compiler/typed_ir_stock_iter_startup.go' '.github/workflows/typed-ir-original-md2man-batch-diagnostics.yml' 'scripts/verify/verify-typed-ir-original-md2man-archive-batch.py' | LC_ALL=C sort)
+          changed=$(git diff --no-renames --name-only "$anchor" HEAD | LC_ALL=C sort)
+          test "$changed" = "$expected"
+          test -z "$(git status --porcelain)"
+          root="$(realpath "$RUNNER_TEMP")/original-md2man-retry-proof"
+          mkdir "$root"
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nbase=%s\nhead=%s\nevent_base=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$anchor" "$EVENT_HEAD" "$EVENT_BASE" \
+            > "$root/provenance.txt"
+      - name: Restore exact prior native/source artifact without native replay
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$(realpath "$RUNNER_TEMP")/original-md2man-retry-proof"
+          curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 120 --max-filesize 166311 --noproxy '*' \
+            --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+            --output "$root/prior.zip" 'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17841914456/zip'
+          test "$(wc -c < "$root/prior.zip")" = 166311
+          printf '%s  %s\n' '863a5ba76978a0e42ed402b2a64e9d44e2aeb7bc42b9f8bf31762f82bb4edfa2' "$root/prior.zip" | sha256sum --strict --check
+      - uses: ./.github/actions/toolchain
+      - name: Observe actual archive-aware selected failure batch with retained native oracle
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(realpath "$RUNNER_TEMP")/original-md2man-retry-proof"
+          test "$(go version)" = 'go version go1.26.3 linux/amd64'
+          test "$(go env GOOS GOARCH GOAMD64 CGO_ENABLED | paste -sd : -)" = 'linux:amd64:v1:0'
+          go build -p=2 -mod=readonly -trimpath -buildvcs=true -o "$root/go2rust" .
+          sha256sum "$root/go2rust" >> "$root/provenance.txt"
+          python3 -IB scripts/verify/verify-typed-ir-original-md2man-archive-batch.py \
+              "$root/go2rust" "$root/evidence" "$root/prior.zip" 2>&1 | tee "$root/replay.log"
+          test -f "$root/evidence/result.json"
+          test -z "$(git status --porcelain)"
+      - name: Retain actual original package, process and compiler evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: ordinary-md2man-retained-retry-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/original-md2man-retry-proof/provenance.txt
+            ${{ runner.temp }}/original-md2man-retry-proof/replay.log
+            ${{ runner.temp }}/original-md2man-retry-proof/evidence/
