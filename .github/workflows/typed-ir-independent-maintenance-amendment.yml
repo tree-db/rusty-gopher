@@ -1,0 +1,83 @@
+name: Independent amended hand-maintenance acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/typed-ir-independent-maintenance-amendment.yml'
+      - 'scripts/verify/qualify-typed-ir-independent-maintenance*.py'
+      - 'testdata/typed_ir/independent_manual_maintenance_v1/**'
+permissions:
+  contents: read
+concurrency:
+  group: independent-amended-maintenance-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  independent:
+    name: Optional / independent amended hand-maintenance lifecycle
+    if: ${{ github.repository == 'tree-db/rusty-gopher' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dot/independent-maintenance-amended-5c03e74d' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Record exact prospective identity
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: '5c03e74d07f0e6f4d02cefaf521784da2b267a0e'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain)"
+          printf 'checkout=%s\ntree=%s\nbase=%s\nevent_base=%s\nhead=%s\n' "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_BASE" "$EVENT_HEAD" > "$RUNNER_TEMP/independent-amended-provenance.txt"
+      - uses: ./.github/actions/toolchain
+      - name: Build exact prospective compiler and qualify separately amended hand identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/independent-amended-compiler" .
+          sha256sum "$tmp/independent-amended-compiler" >> "$tmp/independent-amended-provenance.txt"
+          python3 -IB scripts/verify/qualify-typed-ir-independent-maintenance-correction.py \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" \
+            --compiler "$tmp/independent-amended-compiler" \
+            --out "$tmp/independent-amended-proof"
+          test -f "$tmp/independent-amended-proof/RESULT.json"
+          test -z "$(git status --porcelain)"
+      - name: Retain amended case and actual process/ownership evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: independent-amended-maintenance-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: error
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/independent-amended-provenance.txt
+            ${{ runner.temp }}/independent-amended-proof/*.json
+            ${{ runner.temp }}/independent-amended-proof/case-*/*.json
+            ${{ runner.temp }}/independent-amended-proof/case-*/*.stdout
+            ${{ runner.temp }}/independent-amended-proof/case-*/*.stderr
+            ${{ runner.temp }}/independent-amended-proof/case-*/*.d
+            ${{ runner.temp }}/independent-amended-proof/case-*/generated-*/**
+            ${{ runner.temp }}/independent-amended-proof/case-*/detached-consumer/**
