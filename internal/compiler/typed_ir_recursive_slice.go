@@ -111,11 +111,14 @@ func(r *typedIRRecursiveSlicePlan)finite(t types.Type,active,done map[types.Type
     if ok{done[t]=true};return ok
 }
 
-func prepareTypedIRRecursiveSlices(p *IRProgram,shared *typedIRSharedPointerPlan)(*typedIRRecursiveSlicePlan,error){
+func prepareTypedIRRecursiveSlices(p *IRProgram,shared *typedIRSharedPointerPlan,bindings ...*typedIRInstanceBindings)(*typedIRRecursiveSlicePlan,error){
     members:=typedIRRecursiveSliceMembers(p)
     if len(members)==0{return nil,nil}
     r:=&typedIRRecursiveSlicePlan{program:p,members:members}
-    bad:=func()error{return fmt.Errorf("recursive named slices require the checked ordinary finite nominal-slice ownership profile")}
+    bad:=func()error{return fmt.Errorf("recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile")}
+    var b *typedIRInstanceBindings
+    if len(bindings)>1{return nil,bad()}
+    if len(bindings)==1{b=bindings[0];if b==nil||b.Program!=p{return nil,bad()}}
     if !typedIRChannelOrdinaryOwnership(p)||shared!=nil||p.ownedV7!=nil||p.Entry==0||len(p.TestRoots)!=0||
         p.GoSizes==nil||p.IntBits!=64{return nil,bad()}
     for j,pkg:=range p.Packages{
@@ -169,7 +172,12 @@ func prepareTypedIRRecursiveSlices(p *IRProgram,shared *typedIRSharedPointerPlan
     for _,f:=range p.Functions{
         if f==nil||f.ManualAdapter!=0||f.localResource!=nil||f.RangeDeferOwner!=0||len(f.Blocks)==0{return nil,bad()}
         symbolOK:=func(id IRSymbolID)bool{return id!=0&&int(id)<len(p.Symbols)&&p.Symbols[id].ID==id&&typeOK(p.Symbols[id].Type)}
-        if f.Receiver!=0&&(!symbolOK(f.Receiver)||related[p.Symbols[f.Receiver].Type]){return nil,bad()}
+        if f.Receiver!=0{
+            if !symbolOK(f.Receiver){return nil,bad()}
+            if related[p.Symbols[f.Receiver].Type]&&(!runtimeCarrier(typ(p.Symbols[f.Receiver].Type))||!typedIRRecursiveCheckedReceiver(b,f)){return nil,bad()}
+        }
+        sites,err:=typedIRRecursiveImmediateMethods(b,p,f,related)
+        if err!=nil{return nil,err}
         for _,group:=range [][]IRSymbolID{f.Params,f.Results,f.Locals,f.Captures,f.CapturedCells}{
             for _,id:=range group{
                 if !symbolOK(id)||related[p.Symbols[id].Type]&&!runtimeCarrier(typ(p.Symbols[id].Type)){return nil,bad()}
@@ -182,7 +190,8 @@ func prepareTypedIRRecursiveSlices(p *IRProgram,shared *typedIRSharedPointerPlan
         valueRelated:=func(v IRValueID)bool{return valueOK(v)&&related[f.Values[v].Type]}
         for index,v:=range f.Values{
             if index==0{continue}
-            if v.ID!=IRValueID(index)||!valueOK(v.ID)||related[v.Type]&&!runtimeCarrier(typ(v.Type)){return nil,bad()}
+            _,ephemeral:=sites[v.ID]
+            if v.ID!=IRValueID(index)||!valueOK(v.ID)||related[v.Type]&&!runtimeCarrier(typ(v.Type))&&!ephemeral{return nil,bad()}
         }
         placeRelated:=func(id IRPlaceID)(bool,bool){
             if id==0{return false,false}
@@ -212,7 +221,7 @@ func prepareTypedIRRecursiveSlices(p *IRProgram,shared *typedIRSharedPointerPlan
             for _,v:=range block.Term.Inputs{
                 if !valueOK(v)||valueRelated(v)&&block.Term.Kind!=IRReturn{return nil,bad()}
             }
-            for _,i:=range block.Instrs{
+            for index,i:=range block.Instrs{
                 switch i.Op{case IRGo,IRGoMethod,IRGoClosure,IRGoIndirect,IRDefer:return nil,bad()}
                 if i.Type!=0&&!typeOK(i.Type)||i.DeclaringReceiver!=0&&!typeOK(i.DeclaringReceiver){return nil,bad()}
                 used:=related[i.Type]||related[i.DeclaringReceiver]
@@ -220,7 +229,8 @@ func prepareTypedIRRecursiveSlices(p *IRProgram,shared *typedIRSharedPointerPlan
                     if !valueOK(v){return nil,bad()};used=used||valueRelated(v)
                 }
                 if i.Callee!=0{
-                    if !valueOK(i.Callee){return nil,bad()};used=used||valueRelated(i.Callee)
+                    if !valueOK(i.Callee){return nil,bad()}
+                    _,ephemeral:=sites[i.Callee];used=used||valueRelated(i.Callee)||ephemeral
                 }
                 for _,choice:=range i.SelectCases{
                     if !typeOK(choice.ChannelType)||!valueOK(choice.Channel)||choice.Send!=0&&!valueOK(choice.Send){return nil,bad()}
@@ -235,14 +245,26 @@ func prepareTypedIRRecursiveSlices(p *IRProgram,shared *typedIRSharedPointerPlan
                         p.Symbols[i.Symbol].Type!=0&&!typeOK(p.Symbols[i.Symbol].Type){return nil,bad()}
                     used=used||related[p.Symbols[i.Symbol].Type]
                 }
+                if i.Op==IRMethodRef&&len(i.Results)==1{
+                    _,ephemeral:=sites[i.Results[0]];used=used||ephemeral
+                }
                 if !used{continue}
                 switch i.Op{
                 case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRTuple,IRExtract,IRConvert,
                     IRAddress,IRLen,IRCap,IRMake,IRNew,IRComposite,IRSliceView,IRCopy,IRClear,IRIsNil:
                 case IRBinary:
                     if i.Token!=token.EQL&&i.Token!=token.NEQ{return nil,bad()}
+                case IRMethodRef:
+                    if len(i.Results)!=1{return nil,bad()}
+                    site,ok:=sites[i.Results[0]]
+                    if !ok||site.formBlock!=block.ID||site.formIndex!=index||site.target==nil||site.target.Symbol!=i.Symbol{return nil,bad()}
                 case IRCall:
-                    if i.Symbol==0||i.Callee!=0||i.Closure!=0||i.Receiver!=IRReceiverNone{return nil,bad()}
+                    if i.Callee!=0{
+                        site,ok:=sites[i.Callee]
+                        if !ok||site.callBlock!=block.ID||site.callIndex!=index{return nil,bad()}
+                        continue
+                    }
+                    if i.Symbol==0||i.Closure!=0||i.Receiver!=IRReceiverNone{return nil,bad()}
                     sym:=p.Symbols[i.Symbol]
                     target:=p.Function(i.Symbol)
                     origin,ok:=sym.Object.(*types.Func)
