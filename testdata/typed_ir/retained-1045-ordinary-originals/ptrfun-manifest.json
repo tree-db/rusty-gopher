@@ -1,0 +1,40 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 1045,
+    "run": 51830557128,
+    "artifact": 17865843690,
+    "artifact_sha256": "9303235edff836da84989ccfbd106f8328fcdd9c563ac6d78837bd22bfdb6aca",
+    "receipt_path": "testdata/typed_ir/retained-1045-ordinary-originals/receipt.json",
+    "receipt_sha256": "1b374269f95a03b6c496e95f8d1f9d7af0f38bb60cda15428edc25369efcc205"
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/retained-1045-ordinary-originals/receipt.json",
+    "sha256": "1b374269f95a03b6c496e95f8d1f9d7af0f38bb60cda15428edc25369efcc205",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 14,
+      "detail": "builtin panic currently requires the exact ordinary string operand",
+      "line": 30,
+      "path": "ptrfun.go"
+    }
+  },
+  "cases": [
+    {
+      "id": "ken-ptrfun",
+      "required_pass": true,
+      "source": {
+        "path": "test/ken/ptrfun.go",
+        "bytes": 617,
+        "git": "af806cfd9281af8386bfe42fe818a88825c99986",
+        "sha256": "7aa1a4c5739f41694257c2a72f55cedd77c66b2097199cbcb61bc983fa1e1210"
+      },
+      "output": null
+    }
+  ]
+}

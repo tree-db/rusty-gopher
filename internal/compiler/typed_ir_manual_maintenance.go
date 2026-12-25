@@ -19,6 +19,7 @@ import (
 type typedIRMaintenanceOptions struct {
 	Enabled bool
 	Previous, Candidate string
+	PreviousLedgerSHA256 string // explicit trusted prior V10-derived ownership ledger digest
 }
 const typedIRManualMaintenancePath = "go2rust-manual-maintenance.json"
 // The archive lifecycle has the same receiverless v1 body ABI, but
@@ -73,6 +74,8 @@ type typedIRManualMaintenanceTxn struct {
 	previousFiles map[string][]byte
 	prior *typedIRManualMaintenanceReport
 	ownedPrior *typedIROwnedMaintenanceReport
+	derivedPrior *typedIROwnedDerivedMaintenanceReport
+	derivedPriorPhysical *typedIROwnedDerivedPhysicalReceipt
 	sourceSHA, compilerSHA, entryPackage string
 	original *typedIRManualPlan
 	manifestPath, manualSHA string
@@ -270,7 +273,10 @@ func typedIRMaintenanceEntryPackage(p *IRProgram)(string,error){
 }
 
 func prepareTypedIRManualMaintenance(p *IRProgram,opts typedIRMaintenanceOptions,out string,modules *typedIRMaintenanceModuleSnapshot)(*typedIRManualMaintenanceTxn,error){
-	if !opts.Enabled{return nil,nil}
+	if !opts.Enabled{if opts.PreviousLedgerSHA256!=""{return nil,fmt.Errorf("trusted previous ledger digest requires explicit V10-derived maintenance")};return nil,nil}
+	derived:=p!=nil&&p.ownedV7!=nil&&p.ownedV7.manifest.Schema==typedIROwnedV10Schema
+	if derived&&opts.Previous!=""&&!typedIRManualCanonicalDigest(opts.PreviousLedgerSHA256){return nil,fmt.Errorf("V10-derived previous generation requires explicit trusted previous ownership ledger SHA256")}
+	if opts.PreviousLedgerSHA256!=""&&(!derived||opts.Previous==""){return nil,fmt.Errorf("trusted previous ledger digest is only for V10-derived previous generation")}
 	entryPackage,err:=typedIRMaintenanceEntryPackage(p);if err!=nil{return nil,err}
 	dst,err:=filepath.Abs(out);if err!=nil{return nil,err}
 	parent,err:=filepath.EvalSymlinks(filepath.Dir(dst));if err!=nil||parent!=filepath.Dir(dst){return nil,fmt.Errorf("maintenance output parent must be canonical")}
@@ -285,7 +291,7 @@ func prepareTypedIRManualMaintenance(p *IRProgram,opts typedIRMaintenanceOptions
 	source,err:=typedIRMaintenanceSourceSHA(p,modules);if err!=nil{return nil,err}
 	compilerSHA,err:=typedIRMaintenanceCompilerSHA();if err!=nil{return nil,err}
 	t:=&typedIRManualMaintenanceTxn{p:p,modules:modules,opts:opts,out:dst,sourceSHA:source,compilerSHA:compilerSHA,entryPackage:entryPackage}
-	if p.ownedV7!=nil&&(p.ownedV7.manifest.Schema!=typedIROwnedV7Schema||opts.Candidate!=""){return nil,fmt.Errorf("owned resource maintenance requires explicit v7 report/regeneration only")}
+	if p.ownedV7!=nil&&(!typedIROwnedMaintenanceSchemaSupported(p.ownedV7.manifest.Schema)||opts.Candidate!=""){return nil,fmt.Errorf("owned resource maintenance requires explicit v7 or V10-derived regeneration only")}
 	if opts.Previous!=""{
 		t.previous,err=filepath.Abs(opts.Previous);if err!=nil{return nil,err}
 		if in(t.previous,dst)||in(dst,t.previous)||in(t.previous,p.Compiler.root)||in(p.Compiler.root,t.previous){return nil,fmt.Errorf("maintenance original source, output and previous generation must be disjoint")}
@@ -295,7 +301,9 @@ func prepareTypedIRManualMaintenance(p *IRProgram,opts typedIRMaintenanceOptions
 				return nil,fmt.Errorf("archived maintenance previous generation must be canonical and outside the original module cache")
 			}
 		}
-		if p.ownedV7!=nil{if err=t.readOwnedPrior();err!=nil{return nil,err};return t,nil}
+		if p.ownedV7!=nil{
+			if p.ownedV7.manifest.Schema==typedIROwnedV10Schema{err=t.readDerivedPrior()}else{err=t.readOwnedPrior()};if err!=nil{return nil,err};return t,nil
+		}
 		t.previousFiles,err=typedIRProjectReadPrevious(t.previous);if err!=nil{return nil,err}
 		t.prior,err=typedIRMaintenanceDecode(t.previousFiles[typedIRManualMaintenancePath]);if err!=nil{return nil,err}
 		// In the first archived lifecycle, the selected module archive
@@ -335,7 +343,7 @@ func prepareTypedIRManualMaintenance(p *IRProgram,opts typedIRMaintenanceOptions
 func(t *typedIRManualMaintenanceTxn) attach()error{
 	if t==nil{return nil}
 	p:=t.p
-	if p.ownedV7!=nil{return t.attachOwned()}
+	if p.ownedV7!=nil{if p.ownedV7.manifest.Schema==typedIROwnedV10Schema{return t.attachDerived()};return t.attachOwned()}
 	methodProfile:=""
 	if p.manualPlan!=nil{
 		m,err:=typedIRManualDecode(p.manualPlan.manifest);if err!=nil{return err}
@@ -477,7 +485,7 @@ func(t *typedIRManualMaintenanceTxn) finish(b *typedIRInstanceBindings,maps ...*
 	}
 	if err:=t.recheck();err!=nil{return nil,nil,err}
 	p:=t.p;files:=p.Compiler.files
-	if p.ownedV7!=nil{if capture!=nil{return nil,nil,fmt.Errorf("owned resource maintenance does not admit Rust source-map profile")};return t.finishOwned(b)}
+	if p.ownedV7!=nil{if capture!=nil{return nil,nil,fmt.Errorf("owned resource maintenance does not admit Rust source-map profile")};if p.ownedV7.manifest.Schema==typedIROwnedV10Schema{return t.finishDerived(b)};return t.finishOwned(b)}
 	if archive:=p.archiveSource;archive!=nil{
 		if archive.compatibility!=nil{return nil,nil,fmt.Errorf("different archived v1 maintenance output profile")}
 		expected,err:=archive.sourceReceipt(p)

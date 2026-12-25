@@ -1,0 +1,121 @@
+name: Retained unchanged ptrfun original on integrated compiler
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-retained-ptrfun-integer-panic.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'scripts/verify/test-measured-ordinary-ptrfun-required-pass.py'
+      - 'testdata/typed_ir/retained-1045-ordinary-originals/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-retained-ptrfun-integer-panic-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  retained-shared-interface:
+    name: Optional / unchanged original ptrfun with existing integer panic
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/retained-ptrfun-integer-panic' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Measure current integrated compiler against retained original oracle
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: ec9550e66ddb6dfea5f895b64d67dba8d3b1fdce
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = a4510c761fed9b72185a051f981fe1eeaaf51c75
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-retained-ptrfun-integer-panic.yml' 'testdata/typed_ir/retained-1045-ordinary-originals/ptrfun-manifest.json' 'testdata/typed_ir/retained-1045-ordinary-originals/receipt.json')"
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 1f99661a6ad89887ca4ac2c3a403a0b553a05f37
+          test "$(sha256sum 'testdata/typed_ir/retained-1045-ordinary-originals/receipt.json' | cut -d' ' -f1)" = 1b374269f95a03b6c496e95f8d1f9d7af0f38bb60cda15428edc25369efcc205
+          tmp="$(realpath "$RUNNER_TEMP")"
+          git worktree add --detach "$tmp/ptrfun-compiler-source" "$EXPECTED_BASE"
+          (cd "$tmp/ptrfun-compiler-source" && go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/ptrfun-compiler" .)
+          {
+            printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD"
+            sha256sum "$tmp/ptrfun-compiler"
+          } > "$tmp/ptrfun-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/ptrfun-compiler" --manifest 'testdata/typed_ir/retained-1045-ordinary-originals/ptrfun-manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/ptrfun-proof"
+      - name: Retain actual current unchanged source and profile evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-retained-ptrfun-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/ptrfun-provenance.txt
+            ${{ runner.temp }}/ptrfun-proof/*.json
+            ${{ runner.temp }}/ptrfun-proof/*/*.json
+            ${{ runner.temp }}/ptrfun-proof/*/*.stdout
+            ${{ runner.temp }}/ptrfun-proof/*/*.stderr
+            ${{ runner.temp }}/ptrfun-proof/*/*.status
+            ${{ runner.temp }}/ptrfun-proof/*/*.d
+            ${{ runner.temp }}/ptrfun-proof/*/source/*
+            ${{ runner.temp }}/ptrfun-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/ptrfun-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/ptrfun-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/ptrfun-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/ptrfun-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/ptrfun-proof/*/generated/rustfmt.toml
+  strict-original:
+    name: Optional / retained ptrfun whole original required success
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/typed-ir-nineteenth-primitive-array-ptrfun-maintenance-proof' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Enforce retained actual ptrfun debug and release success without replay
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 4d74dc05b9d1c09e0012361edfeec67e9b6b9579
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 60c95f13c30d775613fab525ff7df989c8226a18
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD -- '.github/workflows/typed-ir-retained-ptrfun-integer-panic.yml' 'scripts/verify/test-measured-ordinary-ptrfun-required-pass.py' 'testdata/typed_ir/retained-1045-ordinary-originals/')" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-retained-ptrfun-integer-panic.yml' \
+            'scripts/verify/test-measured-ordinary-ptrfun-required-pass.py' \
+            'testdata/typed_ir/retained-1045-ordinary-originals/ptrfun-manifest.json' \
+            'testdata/typed_ir/retained-1045-ordinary-originals/receipt.json' \
+            'testdata/typed_ir/retained-1045-ordinary-originals/retained-ptrfun-1048-actual.json')"
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 1f99661a6ad89887ca4ac2c3a403a0b553a05f37
+          python3 -IB scripts/verify/test-measured-ordinary-ptrfun-required-pass.py

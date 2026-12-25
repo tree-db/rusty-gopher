@@ -1,0 +1,86 @@
+name: Retained original typed-IR affected shared array debug only
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-retained-issue13169-shared-array-debug.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'scripts/verify/verify-retained-issue13169-debug.py'
+      - 'testdata/typed_ir/retained-issue13169-shared-array-debug/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-retained-issue13169-shared-array-debug-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  retained-shared-interface:
+    name: Optional / unchanged original affected debug retry
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/retained-issue13169-shared-array-debug' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Retry exact current affected debug executable only
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: aa315b413d611c688cfb6794ac7b4156c734e718
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 22ee3b5d6febfed51ce25e3cea93ab7b964cd571
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-retained-issue13169-shared-array-debug.yml' 'scripts/verify/verify-retained-issue13169-debug.py' 'testdata/typed_ir/retained-issue13169-shared-array-debug/retained-1043-receipt.json' 'testdata/typed_ir/retained-issue13169-shared-array-debug/retained-1043-timing.json')"
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 1f99661a6ad89887ca4ac2c3a403a0b553a05f37
+          tmp="$(realpath "$RUNNER_TEMP")"
+          git worktree add --detach "$tmp/affected-compiler-source" "$EXPECTED_BASE"
+          (cd "$tmp/affected-compiler-source" && go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/affected-compiler" .)
+          test "$(sha256sum "$tmp/affected-compiler" | cut -d' ' -f1)" = 8438fafb8c5d5ca142e126b84397bdd1a96b60816948dfde4ad6e8621bd03a5d
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/affected-provenance.txt"
+          python3 -IB scripts/verify/verify-retained-issue13169-debug.py --compiler "$tmp/affected-compiler" --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/affected-proof"
+      - name: Retain actual affected debug and historical profile evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-retained-issue13169-affected-debug-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/affected-provenance.txt
+            ${{ runner.temp }}/affected-proof/*.json
+            ${{ runner.temp }}/affected-proof/*.stdout
+            ${{ runner.temp }}/affected-proof/*.stderr
+            ${{ runner.temp }}/affected-proof/*.status
+            ${{ runner.temp }}/affected-proof/*.d
+            ${{ runner.temp }}/affected-proof/source/*
+            ${{ runner.temp }}/affected-proof/generated/src/**/*.rs
+            ${{ runner.temp }}/affected-proof/generated/go2rust-*.json
+            ${{ runner.temp }}/affected-proof/generated/Cargo.*
+            ${{ runner.temp }}/affected-proof/generated/LICENSE*
+            ${{ runner.temp }}/affected-proof/generated/PATENTS-Go
+            ${{ runner.temp }}/affected-proof/generated/rustfmt.toml

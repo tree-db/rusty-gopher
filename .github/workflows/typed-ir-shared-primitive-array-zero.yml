@@ -1,0 +1,100 @@
+name: Ordinary typed-IR checked shared primitive array zero values
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-shared-primitive-array-zero.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/shared-primitive-array-zero/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-shared-primitive-array-zero-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  shared-primitive-array-zero:
+    name: Optional / checked primitive shared array repeat zero
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-shared-primitive-array-zero' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify exact checked primitive array repeat zero values
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 880d460cdab50b7890b94b75e1d2432bfb6c66ae
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = 87ad931c8123de733eb802fe20136e3bccc1b43d
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-shared-primitive-array-zero.yml' 'internal/compiler/typed_ir_rust_memory.go' 'testdata/typed_ir/shared-primitive-array-zero/manifest.json')"
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 1f99661a6ad89887ca4ac2c3a403a0b553a05f37
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_shared_memory.rs)" = 998c26e4b38df61253fa8be68757dd115a83a294
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_shared_memory_compat.rs)" = 21d3fcfd4f6491abb594f42a0597218864530620
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/primitive-array-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/primitive-array-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/primitive-array-compiler" --manifest testdata/typed_ir/shared-primitive-array-zero/manifest.json --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/primitive-array-proof"
+          python3 -IB - "$tmp/primitive-array-proof" <<'PY'
+          import json,sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          cases={x["id"]:x for x in json.loads((out/"receipt.json").read_bytes())["cases"]}
+          assert set(cases)=={"shared-primitive-array-zero","ordinary-array-default"} and all(x["status"]=="pass" for x in cases.values())
+          shared=out/"shared-primitive-array-zero"
+          local=out/"ordinary-array-default"
+          assert (shared/"generated/src/go_shared_memory.rs").read_bytes()==Path("internal/compiler/runtime/go_shared_memory.rs").read_bytes()
+          assert not (local/"generated/src/go_shared_memory.rs").exists()
+          for mode in ("debug","release"):
+              assert b"go_shared_memory.rs" in (shared/(mode+"-actual-rustc.d")).read_bytes()
+              assert b"go_shared_memory.rs" not in (local/(mode+"-actual-rustc.d")).read_bytes()
+          PY
+      - name: Retain actual generated neutral source and execution evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-shared-primitive-array-zero-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/primitive-array-provenance.txt
+            ${{ runner.temp }}/primitive-array-proof/*.json
+            ${{ runner.temp }}/primitive-array-proof/*/*.json
+            ${{ runner.temp }}/primitive-array-proof/*/*.stdout
+            ${{ runner.temp }}/primitive-array-proof/*/*.stderr
+            ${{ runner.temp }}/primitive-array-proof/*/*.status
+            ${{ runner.temp }}/primitive-array-proof/*/*.d
+            ${{ runner.temp }}/primitive-array-proof/*/source/*
+            ${{ runner.temp }}/primitive-array-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/primitive-array-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/primitive-array-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/primitive-array-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/primitive-array-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/primitive-array-proof/*/generated/rustfmt.toml
