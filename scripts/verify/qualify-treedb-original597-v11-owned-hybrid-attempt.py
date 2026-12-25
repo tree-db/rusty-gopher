@@ -133,7 +133,7 @@ def retained(nd,a,proof):
 def main():
     global PHASE,PROOF,LAUNCHED
     parser=argparse.ArgumentParser(description=__doc__)
-    for name in ("repository","native-artifact","latest-artifact","eight-artifact","preseed-artifact","reader-artifact","prior-attempt","prior-library-build","prior-projected","evidence"):
+    for name in ("repository","native-artifact","latest-artifact","eight-artifact","preseed-artifact","reader-artifact","prior-attempt","evidence"):
         parser.add_argument("--"+name,type=Path,required=True)
     a=parser.parse_args()
     req(sys.platform=="linux" and os.uname().machine=="x86_64","different pinned native reader host")
@@ -387,14 +387,27 @@ def main():
         "compiler-build.stderr":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
         "compiler-build.stdout":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
     }
-    with zipfile.ZipFile(io.BytesIO(nd.raw(a.prior_attempt,40688634,"2194ee6bc73e7cfe94cba78f34cf62bb440c6902a0a6515ff7e982b02d93f8a6"))) as z:
+    prior_combined_zip=nd.raw(a.prior_attempt,90151376,"54e97663cc13a2b65678e47e4cb83a2b533ee2376c6b8161a72c976e4412457d")
+    with zipfile.ZipFile(io.BytesIO(prior_combined_zip)) as z:
         rows=z.infolist();all_members={x.filename:x for x in rows}
-        req(len(rows)==len(all_members)==202,"different exact previous actual private library source resume archive")
-        prefix="retained-actual-library-emission/"
-        lookup={n[len(prefix):]:x for n,x in all_members.items() if n.startswith(prefix)}
-        req("translation.status.json" in lookup and "STOP.json" in lookup
-            and sum(n.startswith("generated-library/") for n in all_members)==52,
-            "different independent actual private library emission/source census")
+        req(len(rows)==len(all_members)==276,"different exact previous actual combined source/IR archive")
+        roster={}
+        for name,zi in all_members.items():
+            req(name and not name.startswith("/") and ".." not in Path(name).parts and not zi.is_dir()
+                and not zi.flag_bits&1 and stat.S_IFMT(zi.external_attr>>16) in (0,stat.S_IFREG),
+                "different complete prior actual source/IR raw member")
+            data=z.read(zi);req(len(data)==zi.file_size,"different complete prior raw member size")
+            roster[name]={"bytes":len(data),"sha256":sha(data)}
+        roster_digest=sha("".join(f"{name} {row['bytes']} {row['sha256']}\n" for name,row in sorted(roster.items())).encode("utf-8"))
+        req(roster_digest=="362f057b1a56d510743e543e1b915ef5a3058418bc81f5a97564280883338044",
+            "different independent exact prior combined 276-member raw roster")
+        nd.emit_json(proof/"RETAINED-PREVIOUS-COMBINED-RAW-MEMBER-PINS.json",roster)
+        lookup=all_members
+        prefix="retained-actual-private-library/"
+        library_lookup={n[len(prefix):]:x for n,x in all_members.items() if n.startswith(prefix)}
+        req("translation.status.json" in library_lookup and len(library_lookup)==58
+            and sum(n.startswith("generated-library/") for n in library_lookup)==52,
+            "different prior independently qualified exact private library emission/source census")
         def retained_member(zi,pin):
             req(not zi.is_dir() and not zi.flag_bits&1 and stat.S_IFMT(zi.external_attr>>16) in (0,stat.S_IFREG)
                 and zi.file_size==pin[0],"different exact prior retained member")
@@ -403,7 +416,7 @@ def main():
         for name,pin in (("RESULT.json",(2906,"6ec0c1f71571b5883b18089f021d5fe72d64d9915108477ecda45ec961b8a020")),
             ("GENERATED-LIBRARY-PHYSICAL-CENSUS.json",(7062,"c4b80ac88847f7d9cdace32e1bb11139c1dca0136273d5476cf6cf76387d279c")),
             ("RETAINED-EMISSION-ARCHIVE-MEMBER-PINS.json",(31488,"c61f7d67b9fbe1948d58d13e154f2c2dd29f99aacacd957a46c4675d1a425919"))):
-            nd.emit(kept/name,retained_member(all_members[name],pin))
+            nd.emit(kept/name,retained_member(library_lookup[name],pin))
         verified=nd.object_json(nd.raw(kept/"RESULT.json"))
         actual_census=nd.object_json(nd.raw(kept/"GENERATED-LIBRARY-PHYSICAL-CENSUS.json"))
         req(verified["status"]=="LIBRARY_EMITTED" and verified["actual_original_library_reemitted"] is False
@@ -412,11 +425,11 @@ def main():
             and verified["source_startup_execution_authority"] is False and verified["generated_source_files"]==52
             and len(actual_census)==52 and sum(n.endswith(".rs") for n in actual_census)==46,
             "different independently qualified actual previous private library emission")
-        req(set(n[len("generated-library/"):] for n in all_members if n.startswith("generated-library/"))==set(actual_census),
+        req(set(n[len("generated-library/"):] for n in library_lookup if n.startswith("generated-library/"))==set(actual_census),
             "different exact prior physical crate file set")
         for name,pin in sorted(actual_census.items()):
             req(name and not name.startswith("/") and ".." not in Path(name).parts,"different prior actual physical source path")
-            nd.emit(kept/"generated-library"/name,retained_member(all_members["generated-library/"+name],(pin["bytes"],pin["sha256"])))
+            nd.emit(kept/"generated-library"/name,retained_member(library_lookup["generated-library/"+name],(pin["bytes"],pin["sha256"])))
         req(nd.census(kept/"generated-library")==actual_census,
             "different exact prior preserved actual private library source bytes")
         prior_library_receipt=nd.object_json(nd.raw(kept/"generated-library/go2rust-archived-owned-library.json"))
@@ -427,8 +440,52 @@ def main():
         for name,pin in (("translation.status.json",(219,"a5342441d87c71efe3fec162a607996d109a58b163d9b9437ceb7c56f8157597")),
             ("translation.stdout",(143,"41c4cb35e4081ea44aa0775044e15993f07bdc82c94ca9e46b874a1cb5c8a544")),
             ("translation.stderr",(0,sha(b"")))):
-            nd.emit(kept/name,retained_member(lookup[name],pin))
+            nd.emit(kept/name,retained_member(library_lookup[name],pin))
         req(nd.object_json(nd.raw(kept/"translation.status.json"))["exit"]==0,"different previous actual successful library emission")
+        prior_combined=proof/"retained-previous-combined-candidate"
+        for name,pin in (
+            ("ACTUAL-COMBINED-CANDIDATE-DETAIL-RAW.json",(2978791,"404ceb4b580a8cc690ba886dffbbb01d17f1bf638054b53b0638c9dfac7d16d6")),
+            ("ACTUAL-COMBINED-CANDIDATE-OBSERVATION.json",(3742333,"04b371cdca46da12eac9d0d13f86cabd37a3a17c7f18701a8abdd1fd5f8108f8")),
+            ("ACTUAL-COMBINED-CANDIDATE-REFUSAL.json",(3198747,"71df1ddecc74457db83c6d7a6e4f96de4880e3ca813a7b6d077792a4ab5e3ebe")),
+            ("EXACT-COMBINED-CANDIDATE-INPUT.json",(1592,"4e7e280a205f01008e64da493f6e406002bdfef93212fdd78ceaa4533c6df639")),
+            ("RESULT.json",(1908,"0b08237e3d07c202cda0abd5f5e943853a9263dd2f5bc65a3ff17d59421e4d2b")),
+            ("compiler-build.request.json",(1655,"aa252e3be24ecff45f2a2b5c3a7b696e510845392256c9cf09c857072391fec1")),
+            ("compiler-build.status.json",(190,"cb233e98d61327609367ce482aebd9efa1c657721f56d86f54038563404a6895")),
+            ("compiler-build.stderr",(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")),
+            ("compiler-build.stdout",(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")),
+            ("translation.request.json",(2031,"efb6061ba4b8a8c05c9e2988de208ccd9fe142588b753f3c2b96e1a54e5fb6ee")),
+            ("translation.status.json",(220,"c5a8d4dc2bf5d8f0c7d094d5b2dad71444197039fc58c736db53fac3221490e2")),
+            ("translation.stderr",(3198726,"36ee16e44b5927bed16943ec2c7e4db8e40f32dfb0d41e5d2f13101f1189a7b7")),
+            ("translation.stdout",(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")),
+        ):
+            nd.emit(prior_combined/name,retained_member(lookup[name],pin))
+        nd.emit(prior_combined/"combined-adapters.json",retained_member(lookup["candidate-combined-assets/combined-adapters.json"],(468,COMBINED_MANIFEST_SHA)))
+        prev_combined_result=nd.object_json(nd.raw(prior_combined/"RESULT.json"))
+        prev_combined_status=nd.object_json(nd.raw(prior_combined/"translation.status.json"))
+        prev_combined_outer=nd.object_json(nd.raw(prior_combined/"translation.stderr"))
+        prev_combined_raw=nd.raw(prior_combined/"ACTUAL-COMBINED-CANDIDATE-DETAIL-RAW.json")
+        req(prev_combined_result["status"]=="ACTUAL_COMBINED_CANDIDATE_REFUSED_NO_EMISSION"
+            and prev_combined_result["native_reexecution"] is False and prev_combined_result["rust_emitted"] is False
+            and prev_combined_status["exit"]==2 and prev_combined_status["stderr_sha256"]==sha(nd.raw(prior_combined/"translation.stderr"))
+            and prev_combined_status["stdout_sha256"]==sha(nd.raw(prior_combined/"translation.stdout"))
+            and prev_combined_outer==nd.object_json(nd.raw(prior_combined/"ACTUAL-COMBINED-CANDIDATE-REFUSAL.json"))
+            and prev_combined_outer["code"]=="typed-ir-owned-combined" and prev_combined_outer["detail"].encode("utf-8")==prev_combined_raw,
+            "different exact previous actual combined refusal status and raw detail")
+        prev_detail=nd.object_json(prev_combined_raw)
+        previous_combined=prev_detail["source_observation"]["combined_candidate"]
+        req(prev_detail["schema"]=="go2rust-archived-owned-combined-refusal/v1"
+            and prev_detail["stage"]=="combined_graph_source_ir_candidate" and prev_detail["emission"]=="refused_no_runnable_or_library_output"
+            and previous_combined==nd.object_json(nd.raw(prior_combined/"ACTUAL-COMBINED-CANDIDATE-OBSERVATION.json"))
+            and previous_combined["status"]=="refused"
+            and previous_combined["actual_combined_graph"]["status"]=="complete_combined_source_graph_observation_not_execution"
+            and previous_combined["actual_combined_graph"]["expanded_instances"]==32
+            and previous_combined["actual_combined_graph"]["selected_original_startup_roots"]==6
+            and previous_combined["actual_combined_graph"]["startup_adapter_observations_complete"] is True
+            and previous_combined["actual_combined_dynamic_ir"]["status"]=="actual_provisional_dynamic_combined_cfg_bound_not_executable"
+            and previous_combined["actual_combined_dynamic_ir"]["ir"]["blocks"]==89
+            and previous_combined["actual_combined_dynamic_ir"]["ir"]["operations"]==1088
+            and previous_combined["refusals"]==["unproved actual combined synthetic initializer resource IR separation: actual synthetic initializer operation type"]*6,
+            "different exact measured six sibling synthetic initializer separation frontier")
         for name,pin in emission_refusal_pins.items():
             item=lookup["retained-library-emission-refusal/"+name]
             req(not item.is_dir() and not item.flag_bits&1 and stat.S_IFMT(item.external_attr>>16) in (0,stat.S_IFREG) and item.file_size==pin[0],
@@ -815,11 +872,13 @@ def main():
 
     PHASE="rejoin_actual_previous_private_library_rust_build_and_projected_startup_without_reexecution"
     retained_build=proof/"retained-actual-private-library-rust-build"
-    with zipfile.ZipFile(io.BytesIO(nd.raw(a.prior_library_build,1183614,"3d4cc6f0ab978ebfe5fb813b1115c9f2c1b5e3bb3e49c9697f5946abb2db19b2"))) as z:
-        rows=z.infolist();lookup={x.filename:x for x in rows}
-        req(len(rows)==len(lookup)==61,"different previous actual library D/R archive census")
+    with zipfile.ZipFile(io.BytesIO(prior_combined_zip)) as z:
+        prefix="retained-actual-private-library-rust-build/"
+        rows=[x for x in z.infolist() if x.filename.startswith(prefix)]
+        lookup={x.filename[len(prefix):]:x for x in rows}
+        req(len(rows)==len(lookup)==61,"different retained prior actual library D/R raw archive member census")
         for row in rows:
-            name=row.filename
+            name=row.filename[len(prefix):]
             req(name and not name.startswith("/") and ".." not in Path(name).parts and not row.is_dir()
                 and not row.flag_bits&1 and stat.S_IFMT(row.external_attr>>16) in (0,stat.S_IFREG)
                 and 0<=row.file_size<=64*1024*1024,"different exact prior Rust build archive member")
@@ -845,9 +904,11 @@ def main():
             "different exact retained actual D/R linked source/build evidence")
     req(len(previous_build["profiles"])==2,"different exact two retained private library builds")
     projected_dir=proof/"retained-actual-projected-startup"
-    with zipfile.ZipFile(io.BytesIO(nd.raw(a.prior_projected,43787725,"61b456bc7cb53d6d727fc1e83d1167a0863cdadbfb0fad6e6f203556bbf2958c"))) as z:
-        rows=z.infolist();lookup={x.filename:x for x in rows}
-        req(len(rows)==len(lookup)==2 and set(lookup)=={"PREVIOUS-ACTUAL.zip","RESULT.json"},"different exact prior projected source/CFG resume archive")
+    with zipfile.ZipFile(io.BytesIO(prior_combined_zip)) as z:
+        prefix="retained-actual-projected-startup/"
+        rows=[x for x in z.infolist() if x.filename.startswith(prefix)]
+        lookup={x.filename[len(prefix):]:x for x in rows}
+        req(len(rows)==len(lookup)==5 and {"PREVIOUS-ACTUAL.zip","RESULT.json"}<=set(lookup),"different exact retained prior projected source/CFG raw custody")
         for name,pin in (("PREVIOUS-ACTUAL.zip",(43909813,"c76d6a3eee6c358cf5c760b36185a799f197ff02ce6cafbec54e054a541941e7")),
             ("RESULT.json",(2026,"f431d3ab4aeb14c1dd689c934b28ce74bb15cb87b2d0f2871826d0821cb0f82d"))):
             zi=lookup[name]
@@ -885,6 +946,7 @@ def main():
         "different retained separately actual projected startup and two visible stores; no execution authority")
     PHASE="stage_exact_explicit_combined_source_ir_candidate"
     combined_raw=nd.raw(repo/COMBINED_MANIFEST_PATH,digest=COMBINED_MANIFEST_SHA)
+    req(nd.raw(prior_combined/"combined-adapters.json")==combined_raw,"different exact actual previous combined input")
     combined=nd.object_json(combined_raw)
     req(combined=={"schema":"go2rust-archived-owned-combined-candidate/v1",
         "source_policy":"original-caller-retained-startup-combined-observation-no-execution/v1",
@@ -904,6 +966,7 @@ def main():
         "retained_actual_library_result":nd.record(prior_library/"RESULT.json"),
         "retained_actual_library_rust_result":nd.record(retained_build/"RESULT.json"),
         "retained_actual_projected_result":nd.record(projected_dir/"RESULT.json"),
+        "retained_previous_combined_raw_refusal":nd.record(prior_combined/"ACTUAL-COMBINED-CANDIDATE-DETAIL-RAW.json"),
         "actual_original_v11":nd.record(manifest),"original_source_rejoined":True,"native_reexecution":False,
         "manifest_author_reexecution":False,"prior_library_reexecution":False,"prior_graph_reexecution":False})
     PHASE="build_current_explicit_archive_owned_compiler"
@@ -954,6 +1017,7 @@ def main():
         "actual_original_v11_manifest":nd.record(manifest),"actual_combined_input":nd.record(combined_manifest),
         "actual_author_report":nd.record(report),"actual_requested_operations":len(specs),"compiler":compiler_pin,
         "actual_current_refusal":nd.record(proof/"ACTUAL-COMBINED-CANDIDATE-REFUSAL.json"),
+        "retained_previous_combined_raw_refusal":nd.record(prior_combined/"ACTUAL-COMBINED-CANDIDATE-DETAIL-RAW.json"),
         "actual_combined_observation_present":combined_observation is not None,
         "native_reexecution":False,"manifest_author_reexecution":False,"original_source_rejoined":True,
         "prior_library_reemission":False,"prior_library_rust_reexecution":False,"prior_graph_reexecution":False,

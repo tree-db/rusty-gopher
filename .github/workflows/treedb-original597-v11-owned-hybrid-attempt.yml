@@ -36,11 +36,11 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$EVENT_BASE" = "$EXPECTED_BASE"
-          expected="$(printf '%s\n' '.github/workflows/treedb-original597-v11-owned-hybrid-attempt.yml' 'scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/combined-adapters.json' | LC_ALL=C sort)"
+          expected="$(printf '%s\n' '.github/workflows/treedb-original597-v11-owned-hybrid-attempt.yml' 'scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/combined-adapters.json' 'internal/compiler/typed_ir_archived_combined_synthetic_init_resource_fence.go' 'internal/compiler/typed_ir_combined_canonical_signature_receiver_metadata_test.go' | LC_ALL=C sort)"
           test "$(git diff --name-only "$EXPECTED_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
-          test "$(git rev-parse HEAD:internal/compiler)" = 'd8f32f2f2940fd9a33c16bb1e5f0396a6ababf24'
+          test "$(git rev-parse HEAD:internal/compiler)" = '0b30f070dcf511a65cc36947843fe8b89751a292'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = '722ffac1de29ebbb1f0931dfdb51b6725d955934'
-          printf '%s  %s\n' 'a0f07625423c31d27c8155afe980738c6a74047e5d6674d770a00ab2f740782f' scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py \
+          printf '%s  %s\n' 'f09def54f85a63f04019d6d9c21a6279de7b334e8acc13b9d994c8ec414969d8' scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py \
             'e9d5907c9697b7bb61418bfd2712f9993eb3b6d193ed3de52e83fc415f7fd14c' testdata/typed_ir/treedb_readonly_original_owned_hybrid/combined-adapters.json \
             'f8c90c3d76c2c91a54883c245f549c1285aba2baf1dc3c1a1c22fa7562aefc23' testdata/typed_ir/treedb_readonly_original_owned_hybrid/library-adapters.json \
             '9623497bc846da1b210925a985c812d76ff01dacf92a2b5750889652d5410e2d' testdata/typed_ir/treedb_readonly_original_owned_hybrid/Cargo.library.toml \
@@ -50,9 +50,11 @@ jobs:
             '34927b9670b71e191c08cae96063860dba4e9d13ce9b55dc7dc7f73bb488b8a9' testdata/typed_ir/treedb_readonly_original_owned_hybrid/reader.rs \
             'b068c3edd5e1a7ef87f92b928892b2128861847f4cf9e4a7c876badc92d1e823' testdata/typed_ir/archived_startup_bmi_host/bmi_pair.rs \
             '26493153056d5f9069561f17488c8947a6cfe39c845ebd639a31807c7577bbac' testdata/typed_ir/archived_startup_lz4_cpu_host/cpu_capabilities.rs \
+            'fdb65b068070a7d2eb71f5beeb8d16b77f359b49d7d37f1b115c72a59fcd2724' internal/compiler/typed_ir_archived_combined_synthetic_init_resource_fence.go \
+            '86aa521e868be88770414b672fa4b818e16b8c349355700442ef777a2357f635' internal/compiler/typed_ir_combined_canonical_signature_receiver_metadata_test.go \
             | sha256sum --strict --check
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
-      - name: Fetch exact retained original source/cache/native and actual library/projected custody only
+      - name: Fetch exact retained original source/cache/native and prior actual combined raw custody only
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -75,10 +77,8 @@ jobs:
           fetch_exact 17787352416 329166554 'bfc92bcf04f90637639aca717d5bbc1121219644cffecc9dd60e767fb283ffdb' "$tmp/retained-treedb-original-writer-source-stop.zip"
           fetch_exact 17777774358 89017249 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$tmp/retained-treedb-page-native-input.zip"
           fetch_exact 17852943000 1487847 '3e9731bae0fa9198a678926a211fb06f22dc2640e602aba150f5bde379ad961c' "$tmp/retained-treedb-bounded-reader.zip"
-          fetch_exact 17869921797 40688634 '2194ee6bc73e7cfe94cba78f34cf62bb440c6902a0a6515ff7e982b02d93f8a6' "$tmp/retained-private-library-source-resume.zip"
-          fetch_exact 17869931683 1183614 '3d4cc6f0ab978ebfe5fb813b1115c9f2c1b5e3bb3e49c9697f5946abb2db19b2' "$tmp/retained-private-library-rust-build.zip"
-          fetch_exact 17871045291 43787725 '61b456bc7cb53d6d727fc1e83d1167a0863cdadbfb0fad6e6f203556bbf2958c' "$tmp/retained-actual-projected-startup.zip"
-      - name: Actual explicit combined original source and IR candidate diagnostic (no output/runtime)
+          fetch_exact 17871063603 90151376 '54e97663cc13a2b65678e47e4cb83a2b533ee2376c6b8161a72c976e4412457d' "$tmp/retained-actual-combined-source-ir.zip"
+      - name: Actual explicit combined source and IR candidate after measured synthetic type fence correction (no output/runtime)
         shell: bash
         run: |
           set -euo pipefail
@@ -91,9 +91,7 @@ jobs:
             --eight-artifact "$tmp/retained-treedb-original-writer-source-stop.zip" \
             --preseed-artifact "$tmp/retained-treedb-page-native-input.zip" \
             --reader-artifact "$tmp/retained-treedb-bounded-reader.zip" \
-            --prior-attempt "$tmp/retained-private-library-source-resume.zip" \
-            --prior-library-build "$tmp/retained-private-library-rust-build.zip" \
-            --prior-projected "$tmp/retained-actual-projected-startup.zip"
+            --prior-attempt "$tmp/retained-actual-combined-source-ir.zip"
           test -f "$proof/RESULT.json"
           test ! -e "$proof/STOP.json"
           test ! -e "$proof/combined-output"
