@@ -39,7 +39,7 @@ jobs:
           test "$(git diff --name-only HEAD^1 HEAD | sort)" = "$expected_paths"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
           printf '%s  %s\n' \
-            '9e8fad594c6ef5f74fc4d4042cc2f36bd65f59e1c3d74a415b4428788b4e5fb8' scripts/verify/verify-neutral-owned-resource-lifecycle.py \
+            '2c2e7fa6d7ffaf91d621523a71ddf89ac42a0993f601b536a1a6ef46d635f684' scripts/verify/verify-neutral-owned-resource-lifecycle.py \
             '2a1b3de98e23bd4043a544bb13f6a99c70c244fb5003ac2fb35e7e0b2d695678' internal/compiler/runtime/go_native_owned_resource_lifecycle.rs \
             '16ac40bcf4b22ef058ddcc5390c0f0173a56b655e2cd88235a49fbf70165c2ca' testdata/typed_ir/neutral_owned_resource/go.mod \
             '89cae21dae43a7f84eadb3c46f2c232fc2d8364a90ee4ddb3f4aea296852d3e3' testdata/typed_ir/neutral_owned_resource/roster/roster.go \

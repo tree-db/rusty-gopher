@@ -126,6 +126,9 @@ def main():
     req(not shutil.which("go",path=rust_env["PATH"]) and not shutil.which("go",path=run_env["PATH"]),"unexpected Go on Rust PATH")
     out,e=run(proof,"go-version",[go,"version"],g,go_env)
     req(out==b"go version go1.26.3 linux/amd64\n" and not e,"different actual Go profile")
+    # Go's telemetry mode is persisted under the isolated HOME, not set by
+    # the GOTELEMETRY environment variable. Use the actual tool command.
+    run(proof,"go-telemetry-off",[go,"telemetry","off"],g,go_env)
     keys=sorted(k for k in go_env if (k.startswith("GO") and k!="GOMAXPROCS") or k=="CGO_ENABLED")+["GOVERSION","GOROOT"]
     observed=json.loads(run(proof,"go-effective-env",[go,"env","-json",*keys],g,go_env)[0])
     req(all(observed[k]==( "go1.26.3" if k=="GOVERSION" else str(go.parent.parent) if k=="GOROOT" else "" if k=="GOENV" else go_env[k]) for k in keys),
