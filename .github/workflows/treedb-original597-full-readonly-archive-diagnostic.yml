@@ -1,4 +1,4 @@
-name: Original complete 597-key source-admission archive diagnostic retry
+name: Original complete 597-key checked-source archive diagnostic retry
 on:
   pull_request:
     paths:
@@ -13,31 +13,33 @@ concurrency:
 jobs:
   actual-original597-full-diagnostic:
     name: Optional / original complete local readonly.Open ordinary archive diagnostic
-    if: ${{ github.head_ref == 'generic/original597-full-readonly-source-admission-diagnostic' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.head_ref == 'generic/original597-full-readonly-checked-source-diagnostic' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
     timeout-minutes: 85
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
       - name: Authenticate exact candidate and retained source custody
         shell: bash
         env:
-          EXPECTED_BASE: d0876af41b22f38687d6b8bc5a216a6a4e70a0d5
+          EXPECTED_BASE: 3402c950d70c24328bd387cf28589ba37ed22506
           EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
           EVENT_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
-          test "$(git rev-parse HEAD^1^{tree})" = 'bc7b303b62284baaf110c0ab3aeedae36371f637'
+          test "$(git rev-parse HEAD^1^{tree})" = '75dde2c3f990048791b88942481badbefd5f580c'
+          test "$(git rev-parse HEAD^1^1)" = '65cab2b8e3d31128f7a73e847e2c10a5376dfd43'
+          test "$(git rev-parse HEAD^1^2)" = '61bacd65d48844d78e02dc79441adce65b7128c9'
           expected=$(printf '%s\n' '.github/workflows/treedb-original597-full-readonly-archive-diagnostic.yml' | LC_ALL=C sort)
           test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           printf 'actual_base=%s\nevent_base=%s\nactual_head=%s\ncheckout_tree=%s\n' "$EXPECTED_BASE" "$EVENT_BASE" "$EVENT_HEAD" "$(git rev-parse HEAD^{tree})"
-          test "$(git rev-parse HEAD:internal/compiler)" = '5dfe086d72a0994ca3bdc3e9ca8910dc3d76a7f9'
+          test "$(git rev-parse HEAD:internal/compiler)" = 'c2603c065184b3de548af1440f350a8f374a44fe'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = '85414e2b23859d7273bce840e85503c400016361'
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
           printf '%s  %s\n' \
@@ -81,31 +83,32 @@ jobs:
           fetch_exact 17789030735 145068479 'ade0ef622e2746470bc417706f65ed79051207891e533f4a724b21c0e32c0a02' "$tmp/retained-treedb-writer-source-success.zip"
           fetch_exact 17787352416 329166554 'bfc92bcf04f90637639aca717d5bbc1121219644cffecc9dd60e767fb283ffdb' "$tmp/retained-treedb-original-writer-source-stop.zip"
           fetch_exact 17777774358 89017249 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$tmp/retained-treedb-page-native-input.zip"
-      - name: One actual selected source-admission archive retry with retained local v1 body
+      - name: One actual selected checked-source archive retry with retained local v1 body
         shell: bash
         run: |
           set -euo pipefail
           tmp="$RUNNER_TEMP"
           proof="$tmp/treedb-original597-full-readonly-archive-diagnostic-proof"
-          python3 - "$tmp/source-admission-axis.json" "$(git rev-parse HEAD^1)" "$(git rev-parse HEAD^2)" "$(git rev-parse HEAD^{tree})" <<'PY'
+          python3 - "$tmp/checked-source-axis.json" "$(git rev-parse HEAD^1)" "$(git rev-parse HEAD^2)" "$(git rev-parse HEAD^{tree})" <<'PY'
           import json,sys
           result={
-              "schema":"rg-original597-source-admission-retry-axis/v1",
+              "schema":"rg-original597-checked-source-retry-axis/v1",
               "previous_actual":{
-                  "run":51791617317,
-                  "head":"47e203c1bccf3509dfe2da1f49dd562ae135d65e",
-                  "tree":"d4367b1bd513ab66ff347fc3e600e318de9d6f7e",
-                  "artifact":17851610107,
-                  "artifact_bytes":24129595,
-                  "artifact_sha256":"c2abe7947993a7970018264d7f79c8cc268793509e13cfa95fe725fda4263048",
-                  "report_sha256":"e4ca1948bffc4399f5206ca257ff726a763af049deb6f3d991f50970ef32c98e",
-                  "normal_failure":"archived dependency Go language or module file mismatch: github.com/klauspost/compress",
+                  "run":51793940619,
+                  "head":"1256ddc29b19b8605ee6e8d6a01fb3d87db72328",
+                  "tree":"5bfa80afc9959fb6f129204a1a7c10be508ee92d",
+                  "artifact":17851382847,
+                  "artifact_bytes":24164675,
+                  "artifact_sha256":"eba25675cdee22356a13f82e4b73045dce5f15c4c4f87deb73d17f139fb68984",
+                  "report_sha256":"daa17130cb6c1afe6a4a3ea992487f40458fe789b6a67df7de59279e05e4f0c1",
+                  "normal_failure":"archived dependency Go language or module file mismatch: github.com/zeebo/xxh3: unsupported donor module directive: Replace",
                   "function_rows":0,
-                  "actual_donor_manifest":{"module":"github.com/klauspost/compress","version":"v1.20.5","language":"1.25","bytes":201,"sha256":"0d4e90d99acbc19eea5706e7390f8c925b26b1f5861385bb4f1321d454a1d48c","go_mod_sum":"h1:LUdAzn7YLVvxLpc7y3V1m40wESHTgc1422pwwBSKYuI=","prior_unadmitted_metadata":"retract block"}
+                  "actual_source_census":{"modules":8,"manifest_authenticated":7,"nonstandard_owners":54,"source_preflight_checked":15,"source_preflight_refused":38,"blocked_by_module":1,"typecheck_started":False}
               },
               "actual_parent":sys.argv[2],"actual_head":sys.argv[3],"actual_checkout_tree":sys.argv[4],
-              "sole_compiler_production_axis":"canonical donor manifest metadata plus isolated selected source admission census; no foreign/provider/body authority expansion",
-              "unchanged":"exact original source/cache/native #955, DecodeHeader v1 body and actual #962/#967/#975 driver. Its CHANGED-AXIS.json records the earlier #959 transition; this receipt defines the current comparison.",
+              "combined_compiler_source_axis":"qualified donor Replace/Exclude metadata, exact actual selected Go source/file-language metadata, and independent diagnostic-only source checker; no foreign/provider/body/IR authority expansion",
+              "qualified_candidate_ordered_parents":["65cab2b8e3d31128f7a73e847e2c10a5376dfd43","61bacd65d48844d78e02dc79441adce65b7128c9"],
+              "unchanged":"exact original source/cache/native #955, DecodeHeader v1 body and actual #962/#967/#975/#982 driver. Its CHANGED-AXIS.json records the earlier #959 transition; this receipt defines the current comparison.",
               "native_reexecution":False
           }
           with open(sys.argv[1],"x") as f: json.dump(result,f,indent=2,sort_keys=True)
@@ -121,7 +124,7 @@ jobs:
           # This is a report-only cross-check after the one actual
           # translation. No new Go or Rust workload and no report input
           # changes. Preserve truth if an earlier global gate prevented a
-          # complete source-admission census.
+          # complete checked-source census.
           python3 - "$proof" <<'PY'
           import json,sys,os
           from pathlib import Path
@@ -169,6 +172,9 @@ jobs:
               original=owners[row["package"]]
               assert row["module"]==original["Module"]["Path"]
               assert row["go_files"]==original.get("GoFiles",[])
+              assert row["ignored_go_files"]==original.get("IgnoredGoFiles",[])
+              assert row["test_go_files"]==original.get("TestGoFiles",[])
+              assert row["xtest_go_files"]==original.get("XTestGoFiles",[])
               assert [os.path.basename(x) for x in row["compiled_go_files"]]==[os.path.basename(x) for x in original.get("CompiledGoFiles",[])]
               assert row.get("selected_foreign_metadata",{})=={key:original[key] for key in all_foreign_keys if original.get(key)}
           summary={"schema":"rg-original597-source-admission-observed-summary/v1","module_rows":len(a["modules"]),"package_rows":len(a["packages"]),
@@ -177,15 +183,90 @@ jobs:
               "typecheck_started":a["typecheck_started"],"function_rows":0}
           with (p/"SOURCE-ADMISSION-SUMMARY.json").open("x") as out:json.dump(summary,out,sort_keys=True,indent=2)
           print("ACTUAL_ARCHIVE_ADMISSION",json.dumps(summary,sort_keys=True))
+          # Rejoin the nested source-only checked declaration inventory
+          # against the exact original selected source receipt and
+          # physical original bytes just restored/rechecked by the
+          # unchanged driver. This is not IR/reachability or provider proof.
+          nested=a.get("diagnostic_checked_source")
+          if nested is None:
+              print("DIAGNOSTIC_CHECKED_SOURCE unavailable; no declaration inventory")
+              raise SystemExit(0)
+          assert nested["schema"]=="go2rust-archive-diagnostic-checked-source/v1"
+          original_source=json.loads((p/"retained/reader-proof/source.json").read_text())
+          originals={r["path"]:r for r in original_source["packages"] if r["path"] in owners}
+          assert set(originals)==set(owners)
+          nested_owners={r["package"]:r for r in nested["packages"]}
+          assert len(nested_owners)==len(nested["packages"]) and set(nested_owners)<=set(owners)
+          if nested["diagnostic_roster_complete"]:
+              assert set(nested_owners)==set(owners)
+          import hashlib,re
+          def sha(raw): return hashlib.sha256(raw).hexdigest()
+          bodyless=[]; package_summary=[]; ids=set(); declarations=0; typechecked=0
+          for owner,row in nested_owners.items():
+              origin=originals[owner]
+              module=origin["module_path"]; modver=origin["module_version"]
+              assert owner==module or owner.startswith(module+"/")
+              suffix=owner[len(module):].lstrip("/")
+              prefix=("@modules/"+module+"@"+modver+"/"+suffix).rstrip("/") if modver else suffix
+              def logical(name):return prefix+"/"+name if prefix else name
+              expected={logical(f["name"]):f for f in origin["files"] if f["role"]=="go"}
+              actual={f["go_file"]:f for f in row["sources"]}
+              assert len(actual)==len(row["sources"]) and set(actual)<=set(expected)
+              if row["status"] in ("source_typechecked","source_typechecked_declaration_census_refused"):
+                  typechecked+=1
+                  assert set(actual)==set(expected)
+              raw_by_file={}; line_starts_by_file={}
+              for file,item in actual.items():
+                  original=expected[file]
+                  assert item["sha256"]==original["sha256"] and item["bytes"]==original["bytes"]
+                  physical=Path(original["physical"])
+                  assert physical.is_file() and physical.resolve(strict=True)==physical
+                  raw=physical.read_bytes()
+                  assert len(raw)==item["bytes"] and sha(raw)==item["sha256"]
+                  raw_by_file[file]=raw
+                  line_starts_by_file[file]=[0]+[i+1 for i,b in enumerate(raw) if b==10]
+              for decl in row["declarations"]:
+                  assert row["status"]=="source_typechecked" and decl["id"] and decl["id"] not in ids
+                  ids.add(decl["id"]); declarations+=1
+                  source=actual[decl["go_file"]]; raw=raw_by_file[decl["go_file"]]
+                  assert decl["go_sha256"]==source["sha256"] and decl["go_signature"] and decl["go_file_version"].startswith("go")
+                  start,end=decl["go_start"],decl["go_end"]
+                  assert isinstance(start,int) and isinstance(end,int) and 0<=start<end<=len(raw)
+                  assert sha(raw[start:end])==decl["declaration_sha256"]
+                  line_starts=line_starts_by_file[decl["go_file"]]
+                  assert 1<=decl["line"]<=len(line_starts) and decl["column"]>=1
+                  name_pos=line_starts[decl["line"]-1]+decl["column"]-1
+                  token_name=decl["function"].encode("utf-8")
+                  assert start<=name_pos<end and name_pos+len(token_name)<=end and raw[name_pos:name_pos+len(token_name)]==token_name
+                  line_end=line_starts[decl["line"]] if decl["line"]<len(line_starts) else len(raw)
+                  assert name_pos+len(token_name)<=line_end
+                  if decl["status"]=="bodyless_source_checked_unprobed":
+                      assert not decl.get("body_sha256")
+                      bodyless.append({"package":owner,**decl})
+                  else:
+                      assert decl["status"]=="source_checked_unprobed" and re.fullmatch("[0-9a-f]{64}",decl.get("body_sha256",""))
+              package_summary.append({"package":owner,"status":row["status"],"failure":row.get("failure",""),
+                  "blocking_dependencies":row.get("blocking_dependencies",[]),"source_files":len(row["sources"]),
+                  "source_checked_declarations":len(row["declarations"]),
+                  "bodyless_source_checked_declarations":sum(x["status"]=="bodyless_source_checked_unprobed" for x in row["declarations"])})
+          assert nested["typechecked_packages"]==typechecked and nested["checked_declarations"]==declarations and nested["bodyless_declarations"]==len(bodyless)
+          checked_summary={"schema":"rg-original597-diagnostic-source-declarations-observed/v1",
+              "roster_complete":nested["diagnostic_roster_complete"],"failure":nested.get("failure",""),
+              "selected_nonstandard_owners":len(owners),"diagnostic_owner_rows":len(nested_owners),
+              "source_typechecked_owners":typechecked,"source_checked_declarations":declarations,
+              "bodyless_source_checked_declarations":len(bodyless),"package_summary":package_summary,
+              "bodyless_declaration_inventory":bodyless,"body_or_ir_coverage":False,"native_or_manual_provider_grant":False}
+          with (p/"DIAGNOSTIC-CHECKED-SOURCE-SUMMARY.json").open("x") as out:json.dump(checked_summary,out,sort_keys=True,indent=2)
+          print("ACTUAL_DIAGNOSTIC_CHECKED_SOURCE",json.dumps({k:v for k,v in checked_summary.items() if k!="bodyless_declaration_inventory"},sort_keys=True))
           PY
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
-          name: original597-full-local-readonly-source-admission-diagnostic-proof
+          name: original597-full-local-readonly-checked-source-diagnostic-proof
           path: |
             ${{ runner.temp }}/treedb-original597-full-readonly-archive-diagnostic-proof/**
-            ${{ runner.temp }}/source-admission-axis.json
+            ${{ runner.temp }}/checked-source-axis.json
           if-no-files-found: warn
           retention-days: 14
           include-hidden-files: true
