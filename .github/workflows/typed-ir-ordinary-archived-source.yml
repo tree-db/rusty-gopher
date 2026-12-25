@@ -73,7 +73,7 @@ jobs:
           RG_ORDINARY_ARCHIVE_CLI="$root/go2rust" \
           RG_ORDINARY_ARCHIVE_EVIDENCE="$root/evidence" \
           RG_ORDINARY_ARCHIVE_LOCAL_DARWIN=0 \
-            go test -p=2 -mod=readonly ./internal/compiler -count=1 \
+            go test -p=2 -mod=readonly -tags=rg_ordinary_archive_replay ./internal/compiler -count=1 \
               -run '^TestTypedIROrdinaryArchivedSource(Production|Replay)$' -v 2>&1 | tee "$root/replay.log"
           grep -Fx "commit $GITHUB_SHA" "$root/evidence/identity.txt"
           grep -Fx 'Rust host x86_64-unknown-linux-gnu' "$root/evidence/identity.txt"

@@ -37,7 +37,7 @@ GOENV=off GOTOOLCHAIN=local CGO_ENABLED=0 go build -buildvcs=true -o "$work/go2r
 GOENV=off GOTOOLCHAIN=local CGO_ENABLED=0 \
   RG_ORDINARY_ARCHIVE_CLI="$work/go2rust" \
   RG_ORDINARY_ARCHIVE_EVIDENCE="$work/evidence" \
-  go test ./internal/compiler -count=1 -run '^TestTypedIROrdinaryArchivedSource(Production|Replay)$' -v
+  go test -tags=rg_ordinary_archive_replay ./internal/compiler -count=1 -run '^TestTypedIROrdinaryArchivedSource(Production|Replay)$' -v
 ```
 
 The authored command uses two distinct versioned modules and observes their
@@ -46,8 +46,9 @@ and runs real native Go and Go-free Rust debug/release. The replay retains proce
 stdout, stderr and exit status; manifests; and rustc dependency records that name
 both external files. Three additional Go-valid CLI cases verify refusal of
 unrepresented stock startup, incomparable source initialization, and an opaque
-action that does not precede all source initializers. The non-opt-in compiler
-test checks canonical identity, replacement refusal, and invalidation after a local
-or extracted source change. An explicitly requested Darwin/arm64 run with Rust
+action that does not precede all source initializers. The external-process replay
+is compiled only with `rg_ordinary_archive_replay` and fails if its required inputs
+are absent. The ordinary untagged compiler test checks canonical identity,
+replacement refusal, and invalidation after a local or extracted source change. An explicitly requested Darwin/arm64 run with Rust
 1.90.0 (`RG_ORDINARY_ARCHIVE_LOCAL_DARWIN=1`) is local feedback only, not this
 Linux qualification.

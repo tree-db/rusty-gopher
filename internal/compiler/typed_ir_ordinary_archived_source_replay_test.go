@@ -1,3 +1,5 @@
+//go:build rg_ordinary_archive_replay
+
 package compiler
 
 import (
@@ -22,9 +24,6 @@ import (
 // without requiring Cargo or provisioning an extra workflow/job.
 func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 	cli, evidence := os.Getenv("RG_ORDINARY_ARCHIVE_CLI"), os.Getenv("RG_ORDINARY_ARCHIVE_EVIDENCE")
-	if cli == "" && evidence == "" {
-		t.Skip("opt-in archived ordinary CLI/Rust replay")
-	}
 	host, rustVersion := "x86_64-unknown-linux-gnu", "1.93.1"
 	localDarwin := os.Getenv("RG_ORDINARY_ARCHIVE_LOCAL_DARWIN") == "1"
 	if localDarwin {
