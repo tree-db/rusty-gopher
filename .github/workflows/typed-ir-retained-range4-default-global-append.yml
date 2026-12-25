@@ -1,0 +1,123 @@
+name: Retained unchanged range4 original with checked default global append
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-retained-range4-default-global-append.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/retained-range4-default-global-append/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-retained-range4-default-global-append-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  retained-range4:
+    name: Optional / unchanged affected range4 candidate with retained native
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/retained-range4-default-global-append' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Measure current affected default append against exact retained source oracle
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 63bcde12d3c186cb99be6dc2241882541071f6bc
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 0750fcfcdbadbd2ff77043b915ff2376b09b5a0f
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-retained-range4-default-global-append.yml' 'testdata/typed_ir/retained-range4-default-global-append/manifest.json')"
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
+          test "$(git rev-parse HEAD:testdata/typed_ir/retained-range4-default-global-append/manifest.json)" = c88d5b5936d8ae96caa05ee64573d4109742ca5f
+          test "$(git rev-parse HEAD:testdata/typed_ir/default-global-append/retained-1063.json)" = dc2ec576a7db4da16625c45ec3be0fdac33a7562
+          test "$(git rev-parse HEAD:testdata/typed_ir/default-global-append/retained-1080.json)" = 9507992abe84a263a29d94b5a591772fb047464d
+          tmp="$(realpath "$RUNNER_TEMP")"
+          git worktree add --detach "$tmp/range4-compiler-source" "$EXPECTED_BASE"
+          (cd "$tmp/range4-compiler-source" && go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/range4-compiler" .)
+          test "$(sha256sum "$tmp/range4-compiler" | cut -d' ' -f1)" = 3fb5846fab659176d1ddf2e77dca28b330b351b56e791c60f774d803db57b10d
+          {
+            printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD"
+            sha256sum "$tmp/range4-compiler"
+          } > "$tmp/range4-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/range4-compiler" --manifest 'testdata/typed_ir/retained-range4-default-global-append/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/range4-proof"
+          python3 -IB - "$tmp/range4-proof" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          r=json.loads((root/"receipt.json").read_bytes())
+          prior=(root/"retained-native.json").read_bytes()
+          previous=(root/"retained-candidate.json").read_bytes()
+          assert hashlib.sha256(prior).hexdigest()=="8addcd9667ded3ed2af6463d5970a312fcc0567e24a4b25a5b00a70abdd9a3eb"
+          assert hashlib.sha256(previous).hexdigest()=="77577f4b0a58ce5d197ece1bca6072f41bc30c8865a3c386db187ed05b2e7946"
+          old,=[row for row in json.loads(prior)["cases"] if row["id"]=="range4"]
+          before,=json.loads(previous)["cases"]
+          assert before["diagnostic"]=={"code":"typed-ir-unsupported","column":10,"detail":"typed memory: append needs the authenticated Go target heap-growth profile","line":184,"path":"range4.go"}
+          assert before["translation"]["exit"]==2 and not before.get("profiles") and before["native"]==old["native"]
+          x,=r["cases"]
+          assert x["id"]=="range4" and x["source_sha256"]=="756d0d1be457e22f6efe95c579cf4f8685b6972e3a9328f1be8e0936fc81569a"
+          assert not x["neutral"] and not x["neutral_native_executed"] and x["native_reexecution"] is False
+          assert x["native"]==old["native"] and x["native"]["exit"]==0 and x["prior_primary"]==before["diagnostic"]
+          assert not (root/"range4"/"native.status").exists() and not (root/"range4"/"native-build.status").exists()
+          if x["status"]=="pass":
+              assert x["translation"]["exit"]==0 and set(x["profiles"])=={"debug","release"}
+              assert all(x["profiles"][k]["status"]=="pass" and x["profiles"][k]["run"]==x["native"] for k in ("debug","release"))
+              mapped=root/"range4"/"generated"/x["mapped"]["path"]
+              raw=mapped.read_bytes()
+              assert hashlib.sha256(raw).hexdigest()==x["mapped"]["sha256"] and b"qualified_heap_capacity(" in raw
+              for mode in ("debug","release"):
+                  dep=(root/"range4"/(mode+"-actual-rustc.d")).read_bytes()
+                  assert b"go_memory.rs" in dep and b"src/go/range4.rs" in dep
+          else:
+              assert x["status"]=="structured-refusal" and x["translation"]["exit"]==2 and not x.get("profiles")
+              assert not (root/"range4"/"generated").exists()
+          PY
+      - name: Retain current new candidate and prior exact oracle only
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-retained-range4-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/range4-provenance.txt
+            ${{ runner.temp }}/range4-proof/*.json
+            ${{ runner.temp }}/range4-proof/*/*.json
+            ${{ runner.temp }}/range4-proof/*/*.stdout
+            ${{ runner.temp }}/range4-proof/*/*.stderr
+            ${{ runner.temp }}/range4-proof/*/*.status
+            ${{ runner.temp }}/range4-proof/*/*.d
+            ${{ runner.temp }}/range4-proof/*/source/*
+            ${{ runner.temp }}/range4-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/range4-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/range4-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/range4-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/range4-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/range4-proof/*/generated/rustfmt.toml
