@@ -1,0 +1,36 @@
+{
+  "schema": "rusty-gopher-ordinary-plain-run-baseline/v1",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "version": "go1.26.3",
+  "platform": "linux/amd64",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "testdir_sha256": "a51e70082b44e158392dc4d99dfbd73b2abf2eb75caf17c8c99cd5f2035c781b",
+  "purpose": "Independently frozen untouched ordinary official no-import whole commands: worker dynamic call and global state, anonymous receiver interface method expressions and promoted pointer receivers, and range-over-function callback termination/control. No compiler/runtime change; new native once each, no previous native replay.",
+  "cases": [
+    {
+      "id": "func5",
+      "path": "test/func5.go",
+      "bytes": 1521,
+      "git": "2e058be7e6e19526fb24502964b5466d6e3fa86a",
+      "sha256": "704d721f8c593445d80aac62807bf7cd14ca50e2649873eb2449307394a892b8",
+      "output": null
+    },
+    {
+      "id": "method7",
+      "path": "test/method7.go",
+      "bytes": 1173,
+      "git": "05accb3ee04d8869dfdaf8006c057d9cd232e7be",
+      "sha256": "ccec532166719041bca198ac80914fa266646e72b2c1e466234e44d23ebc621d",
+      "output": null
+    },
+    {
+      "id": "range4",
+      "path": "test/range4.go",
+      "bytes": 5204,
+      "git": "e8c8da0ae36ef53df2106b1e4c06dd1e5c7e4c45",
+      "sha256": "756d0d1be457e22f6efe95c579cf4f8685b6972e3a9328f1be8e0936fc81569a",
+      "output": null
+    }
+  ]
+}
