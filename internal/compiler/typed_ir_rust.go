@@ -66,6 +66,7 @@ func (e irRustEmitter) rustType(id IRTypeID)(string,error){
 	defer delete(e.typePath,id)
 	if code,handled,err:=e.manualResourceType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.manualLocalResourceType(id);handled||err!=nil{return code,err}
+	if code,handled,err:=e.ownedV7Type(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.testingType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.interfaceType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.callableType(id);handled||err!=nil{return code,err}

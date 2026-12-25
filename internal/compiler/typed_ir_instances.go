@@ -258,6 +258,11 @@ func(q *typedIRInstanceGraph) checkedManualInstance(x *typedIRInstance)(*typedIR
 		x.Signature==nil||d.signature==nil||!types.Identical(x.Signature,d.signature){
 		return nil,fmt.Errorf("instance graph: different actual local manual function instance")
 	}
+	if d.lifecycle!=nil{
+		if q.manualPlan.ownedV7==nil{return nil,fmt.Errorf("missing actual v7 checked manual instance owner")}
+		if err:=q.manualPlan.ownedV7.revalidateOperation(d);err!=nil{return nil,err}
+		return d,nil
+	}
 	if d.receiver!=nil {
 		if d.spec.ReceiverType!=d.receiver.Obj().Name() {
 			return nil,fmt.Errorf("instance graph: different actual manual receiver declaration")

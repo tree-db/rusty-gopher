@@ -329,6 +329,7 @@ type IRProgram struct {
 	boundedSpreadAppend *typedIRBoundedSpreadAppendProof // future explicit checked no-growth source proof only, nil on existing profiles
 	manualResourcePlan *typedIRManualResourcePlan // explicit checked opaque source-owned operations, before demand expansion
 	manualOrdinaryResources *typedIRManualOrdinaryResourceInput // exact ordinary user-selected resources
+	ownedV7 *typedIROwnedV7Input // explicit source-bound first v7 owned-resource plan
 	manualLocalResourceSource *typedIRManualLocalResourceSource // reserved distinct capsule local source, nil in ordinary profile
 	manualLocalResourcePlan *typedIRManualLocalResourcePlan // reserved distinct capsule local plan, nil in ordinary profile
 	manualManifestPath string // same canonical physical manifest, re-read before publication
@@ -402,7 +403,7 @@ func (p *IRProgram) TypeID(t types.Type) IRTypeID {
 		// Go-by-value record. Its actual go/types source layout remains
 		// intact for source/effect custody and final use verification.
 		// Independently demanded private types still intern normally.
-		if !p.manualResourceNominalTerminal(v)&&!p.manualLocalResourceNominalTerminal(v){r.Underlying=p.TypeID(v.Underlying())}
+		if !p.manualResourceNominalTerminal(v)&&!p.manualLocalResourceNominalTerminal(v)&&!p.ownedV7.terminal(p,v){r.Underlying=p.TypeID(v.Underlying())}
 	case *types.Pointer:r.Kind=IRTypePointer;r.Elem=p.TypeID(v.Elem())
 	case *types.Slice:r.Kind=IRTypeSlice;r.Elem=p.TypeID(v.Elem())
 	case *types.Array:r.Kind=IRTypeArray;r.Elem=p.TypeID(v.Elem());r.Len=v.Len()
@@ -499,6 +500,15 @@ func newTypedIRProgramWithSourceCustodyAndResources(c *Compiler,d *typedIRDepend
 	dispositions *typedIRSelectedSourceDispositions,partition *typedIRSelectedPrivateInitializerPartition,
 	ordinary *typedIRManualOrdinaryResourceInput,archive *typedIROrdinaryArchivedSource,localResource *typedIRManualLocalResourceSource,
 	captured ...map[*ast.File][]byte)(*IRProgram,error) {
+	return newTypedIRProgramWithOwnedLifecycle(c,d,dispositions,partition,ordinary,archive,localResource,nil,captured...)
+}
+func newTypedIRProgramWithOwnedLifecycle(c *Compiler,d *typedIRDependencyCapsuleLocalDisposition,
+	dispositions *typedIRSelectedSourceDispositions,partition *typedIRSelectedPrivateInitializerPartition,
+	ordinary *typedIRManualOrdinaryResourceInput,archive *typedIROrdinaryArchivedSource,localResource *typedIRManualLocalResourceSource,
+	owned *typedIROwnedV7Input,captured ...map[*ast.File][]byte)(*IRProgram,error) {
+	if owned!=nil&&(archive!=nil||localResource!=nil||d!=nil||dispositions!=nil||partition!=nil||ordinary!=nil||len(captured)!=1){
+		return nil,fmt.Errorf("different explicit v7 ordinary source registry")
+	}
 	if archive!=nil&&(localResource!=nil||d!=nil||dispositions!=nil||partition!=nil||ordinary!=nil||archive.graph==nil||
 		archive.graph.checker==nil||archive.graph.checker.c!=c||len(captured)!=1){return nil,fmt.Errorf("different actual archived ordinary source registry")}
 	if c==nil||c.fs==nil{return nil,fmt.Errorf("missing typed Go source")}
@@ -530,7 +540,7 @@ func newTypedIRProgramWithSourceCustodyAndResources(c *Compiler,d *typedIRDepend
 	p:=&IRProgram{Compiler:c,Packages:make([]IRPackage,1),Files:make([]IRFile,1),Types:make([]IRType,1),
 		Symbols:make([]IRSymbol,1),IntBits:64,packageIDs:map[*types.Package]IRPackageID{},fileIDs:map[*ast.File]IRFileID{},
 		symbolIDs:map[types.Object]IRSymbolID{},funcBySymbol:map[IRSymbolID]*IRFunction{},localSourceDisposition:d,
-		selectedSourceDispositions:dispositions,privateInitializerPartition:partition,manualOrdinaryResources:ordinary,archiveSource:archive,manualLocalResourceSource:localResource}
+		selectedSourceDispositions:dispositions,privateInitializerPartition:partition,manualOrdinaryResources:ordinary,archiveSource:archive,manualLocalResourceSource:localResource,ownedV7:owned}
 	// Pass one: register all typed packages and physical files in stable
 	// metadata order, before interning any object that crosses imports.
 	for _,key:=range c.keys(){
@@ -569,6 +579,7 @@ func newTypedIRProgramWithSourceCustodyAndResources(c *Compiler,d *typedIRDepend
 		}
 	}
 	if ordinary!=nil{if err:=ordinary.bindProgram(p);err!=nil{return nil,err}}
+	if owned!=nil{if err:=owned.bindSource(p);err!=nil{return nil,err}}
 	if localResource!=nil{if err:=localResource.bindProgram(p);err!=nil{return nil,err}}
 	// Pass two: intern original declarations and function signatures;
 	// bodies belong to the common CFG front end, not this registry.
