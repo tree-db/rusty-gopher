@@ -1,0 +1,107 @@
+{
+  "cases": [
+    {
+      "batch_diagnostics": {
+        "global_failure": {
+          "code": "typed-ir-unsupported",
+          "column": 37,
+          "detail": "typed-ir conversion f64 -> i64 not yet lowered",
+          "line": 21,
+          "path": "typeswitch3.go"
+        },
+        "sha256": "daca6ab0396cf351259a49c05c3b2221991acf73f84f651a2ddad053a99240a7",
+        "summary": {
+          "dependency_blocked": 0,
+          "direct_failure": 0,
+          "local_ir_checked": 5,
+          "manual_selected": 0,
+          "not_selected": 1,
+          "unprobed": 0
+        }
+      },
+      "diagnostics": [
+        {
+          "code": "typed-ir-unsupported",
+          "column": 37,
+          "detail": "typed-ir conversion f64 -> i64 not yet lowered",
+          "line": 21,
+          "path": "typeswitch3.go"
+        }
+      ],
+      "id": "generic-typeswitch3",
+      "native": {
+        "exit": 0,
+        "stderr": "e0b807b85ae3a0df85f5a1499f62b6e8721612fcea28d7de1c06eeda491b7b91",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_build": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "profiles": {},
+      "source_sha256": "5fcfea9924d088ff1e3df5a05ac137c2f7fd693790e9edf6d2f01951c29e12ce",
+      "status": "structured-compiler-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "be45d058f195b3bf000adc5f598d430c69a27f0cb0084dd4566c085a04c0fe37",
+        "stdout": "cb9448bc753eba1eb1c01f3f07b737e611e6b1889f4146efa2ca09a92fe3fcb2"
+      },
+      "upstream": "test/typeparam/typeswitch3.go"
+    },
+    {
+      "batch_diagnostics": {
+        "global_failure": {
+          "code": "typed-ir-unsupported",
+          "column": 3,
+          "detail": "builtin panic with opaque imported package fmt requires the unwind owner",
+          "line": 96,
+          "path": "dictionaryCapture.go"
+        },
+        "sha256": "34f3d0470fec46afc48f3957c24fe94655e1ab9a4276ab36c3d74d2cecd34eaf",
+        "summary": {
+          "dependency_blocked": 0,
+          "direct_failure": 0,
+          "local_ir_checked": 19,
+          "manual_selected": 0,
+          "not_selected": 0,
+          "unprobed": 0
+        }
+      },
+      "diagnostics": [
+        {
+          "code": "typed-ir-unsupported",
+          "column": 3,
+          "detail": "builtin panic with opaque imported package fmt requires the unwind owner",
+          "line": 96,
+          "path": "dictionaryCapture.go"
+        }
+      ],
+      "id": "generic-dictionary-capture",
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_build": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "profiles": {},
+      "source_sha256": "287bfc8c5ae15a236b3602e04c64ea90518835d855ce5f217ef3e8bb99428dfa",
+      "status": "structured-compiler-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "b0c1908022481f2b4a0ff05ce50168bffa2ed59f5966640041266bd857f6140a",
+        "stdout": "5e5e1717a5c0ea02052e71aced34b5bff58f62f77f1aa70df8927fbf5189a07e"
+      },
+      "upstream": "test/typeparam/dictionaryCapture.go"
+    }
+  ],
+  "compiler_sha256": "0137a1e6976e4bdbfab4e827770a18d71c0550667af6f852b04ff8f8e3e29059",
+  "go": "go version go1.26.3 linux/amd64",
+  "manifest_sha256": "676e3d6622a91282140f5cbc9f1c2f04c13ea83e9037c01bfd2aa43075bfba61",
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "schema": "rusty-gopher-ordinary-plain-run-baseline/v1"
+}

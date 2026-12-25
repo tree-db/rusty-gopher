@@ -19,6 +19,7 @@ import (
 // probing a possibly different toolchain.
 type typedIRStockProfile struct {
     GoRoot,GoVersion,GoOS,GoArch,GoFlags string
+    GoAMD64,GoExperiment string // effective Go env, including persisted GOENV
     packages map[string]GoPackage
     compiledGoFiles map[string][]string
 }
