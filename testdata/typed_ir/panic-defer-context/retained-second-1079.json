@@ -1,0 +1,410 @@
+{
+  "schema": "rusty-gopher-panic-context-second-artifact/v1",
+  "artifact": 17876677155,
+  "artifact_sha256": "18acfa8c6a40ca2ca1dcbf06ca0fe2555135e611111f1ec65a048c3a60769b70",
+  "artifact_bytes": 31391,
+  "head": "3bd20d2d7b7e1ee57edcc99054b4153db1162f43",
+  "tree": "c87c86faba337423ff84fe734c0475404227d5e1",
+  "checkout": "313de1e4f389c9c259bdb74cb67dd3f0fe3c774f",
+  "run": 51858695660,
+  "job": 160328337364,
+  "completed": [
+    "active-dynamic-ancestor",
+    "active-deferred-invocation",
+    "active-range-lexical-owner"
+  ],
+  "pending_batch": "recover-boundary",
+  "member_pins": {
+    "panic-context-proof/active-deferred-invocation/batch.json": {
+      "bytes": 10486,
+      "sha256": "4a4556621be6bde00197a55b945bdf55a05b32abc1bb879d8e6ea89c6065fd9a"
+    },
+    "panic-context-proof/active-deferred-invocation/batch.status": {
+      "bytes": 2,
+      "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"
+    },
+    "panic-context-proof/active-deferred-invocation/batch.stderr": {
+      "bytes": 158,
+      "sha256": "4ce04ab8d94bf4a9228a1d0d998d1a915e20d191bdbf510f79ba2a6e6e397f60"
+    },
+    "panic-context-proof/active-deferred-invocation/batch.stdout": {
+      "bytes": 844,
+      "sha256": "ef313381a11a02c316a09ab08b449add28a98a5b8d37fbeeb61e735436138a02"
+    },
+    "panic-context-proof/active-deferred-invocation/native-build.status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "panic-context-proof/active-deferred-invocation/native-build.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "panic-context-proof/active-deferred-invocation/native-build.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "panic-context-proof/active-deferred-invocation/native.status": {
+      "bytes": 2,
+      "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"
+    },
+    "panic-context-proof/active-deferred-invocation/native.stderr": {
+      "bytes": 32,
+      "sha256": "399022f617b97d2c91c9b44dda5f5545a9a5a12d8b35f87ff906d4f26a49ac44"
+    },
+    "panic-context-proof/active-deferred-invocation/native.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "panic-context-proof/active-deferred-invocation/source/go.mod": {
+      "bytes": 54,
+      "sha256": "a3dc3bfde30e55c1406534d8132d553ae739dbbede294037d07dc98a77edca51"
+    },
+    "panic-context-proof/active-deferred-invocation/source/main.go": {
+      "bytes": 149,
+      "sha256": "8f6b95a27368727f86deb46b9b3e68919d230d1db51c692ca396af9c2ce58be3"
+    },
+    "panic-context-proof/active-deferred-invocation/translate.status": {
+      "bytes": 2,
+      "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"
+    },
+    "panic-context-proof/active-deferred-invocation/translate.stderr": {
+      "bytes": 158,
+      "sha256": "4ce04ab8d94bf4a9228a1d0d998d1a915e20d191bdbf510f79ba2a6e6e397f60"
+    },
+    "panic-context-proof/active-deferred-invocation/translate.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "panic-context-proof/active-dynamic-ancestor/batch.json": {
+      "bytes": 12835,
+      "sha256": "0453fc4d52bf7f27397811772cf608a50d9c5f00f1b6732ebba356bffaa35afb"
+    },
+    "panic-context-proof/active-dynamic-ancestor/batch.status": {
+      "bytes": 2,
+      "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"
+    },
+    "panic-context-proof/active-dynamic-ancestor/batch.stderr": {
+      "bytes": 158,
+      "sha256": "4ce04ab8d94bf4a9228a1d0d998d1a915e20d191bdbf510f79ba2a6e6e397f60"
+    },
+    "panic-context-proof/active-dynamic-ancestor/batch.stdout": {
+      "bytes": 928,
+      "sha256": "55aed908666a6fc4e3a4869746c9c340938363e995e411d8ba6c92404846927c"
+    },
+    "panic-context-proof/active-dynamic-ancestor/native-build.status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "panic-context-proof/active-dynamic-ancestor/native-build.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "panic-context-proof/active-dynamic-ancestor/native-build.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "panic-context-proof/active-dynamic-ancestor/native.status": {
+      "bytes": 2,
+      "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"
+    },
+    "panic-context-proof/active-dynamic-ancestor/native.stderr": {
+      "bytes": 25,
+      "sha256": "6f48259755768e71353273a77f82bbe76d6ccae21296e7cf8b37895d17b38a16"
+    },
+    "panic-context-proof/active-dynamic-ancestor/native.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "panic-context-proof/active-dynamic-ancestor/source/go.mod": {
+      "bytes": 54,
+      "sha256": "a3dc3bfde30e55c1406534d8132d553ae739dbbede294037d07dc98a77edca51"
+    },
+    "panic-context-proof/active-dynamic-ancestor/source/main.go": {
+      "bytes": 169,
+      "sha256": "f4418707c1a03f9c8968e34cce7f38dcc68a1db216057b3556e55558b8320b23"
+    },
+    "panic-context-proof/active-dynamic-ancestor/translate.status": {
+      "bytes": 2,
+      "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"
+    },
+    "panic-context-proof/active-dynamic-ancestor/translate.stderr": {
+      "bytes": 158,
+      "sha256": "4ce04ab8d94bf4a9228a1d0d998d1a915e20d191bdbf510f79ba2a6e6e397f60"
+    },
+    "panic-context-proof/active-dynamic-ancestor/translate.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "panic-context-proof/active-range-lexical-owner/batch.json": {
+      "bytes": 12663,
+      "sha256": "b8f23b2e362f4e6c8796d534e4310fc1f881db5ad5895cb8918dd5fdd70dd360"
+    },
+    "panic-context-proof/active-range-lexical-owner/batch.status": {
+      "bytes": 2,
+      "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"
+    },
+    "panic-context-proof/active-range-lexical-owner/batch.stderr": {
+      "bytes": 158,
+      "sha256": "ebccfe3342db07fcefb84a07620b2180673d1d948f39840a8e51d194a8d836fe"
+    },
+    "panic-context-proof/active-range-lexical-owner/batch.stdout": {
+      "bytes": 843,
+      "sha256": "ffbabfffde23c0661475ce686b285e0e462c2e4d88e3744caa8c9b5456faefb0"
+    },
+    "panic-context-proof/active-range-lexical-owner/native-build.status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "panic-context-proof/active-range-lexical-owner/native-build.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "panic-context-proof/active-range-lexical-owner/native-build.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "panic-context-proof/active-range-lexical-owner/native.status": {
+      "bytes": 2,
+      "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"
+    },
+    "panic-context-proof/active-range-lexical-owner/native.stderr": {
+      "bytes": 31,
+      "sha256": "5746db7bb636a6f5d468e293b665b512a162f59c3b941501a2347320fb2468de"
+    },
+    "panic-context-proof/active-range-lexical-owner/native.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "panic-context-proof/active-range-lexical-owner/source/go.mod": {
+      "bytes": 54,
+      "sha256": "a3dc3bfde30e55c1406534d8132d553ae739dbbede294037d07dc98a77edca51"
+    },
+    "panic-context-proof/active-range-lexical-owner/source/main.go": {
+      "bytes": 201,
+      "sha256": "0603fd0116da7918f729aed935e9049e5d91d912a02a0df285cebfef1c2cba9e"
+    },
+    "panic-context-proof/active-range-lexical-owner/translate.status": {
+      "bytes": 2,
+      "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"
+    },
+    "panic-context-proof/active-range-lexical-owner/translate.stderr": {
+      "bytes": 158,
+      "sha256": "ebccfe3342db07fcefb84a07620b2180673d1d948f39840a8e51d194a8d836fe"
+    },
+    "panic-context-proof/active-range-lexical-owner/translate.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "panic-context-proof/active-transitive-caller/source/go.mod": {
+      "bytes": 54,
+      "sha256": "a3dc3bfde30e55c1406534d8132d553ae739dbbede294037d07dc98a77edca51"
+    },
+    "panic-context-proof/active-transitive-caller/source/main.go": {
+      "bytes": 152,
+      "sha256": "d92bf5351eaa57a56c0dcc68d2351396c0bdd6524a36dab74dcc3b47bc1d4b5c"
+    },
+    "panic-context-proof/cargo-version.status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "panic-context-proof/cargo-version.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "panic-context-proof/cargo-version.stdout": {
+      "bytes": 36,
+      "sha256": "57d704d9ad73ec7cc1b1a79aed6703333615865be6e3dc1ce269ea4ca7068227"
+    },
+    "panic-context-proof/disjoint-direct-fatal/source/go.mod": {
+      "bytes": 54,
+      "sha256": "a3dc3bfde30e55c1406534d8132d553ae739dbbede294037d07dc98a77edca51"
+    },
+    "panic-context-proof/disjoint-direct-fatal/source/main.go": {
+      "bytes": 162,
+      "sha256": "bc4f14ecd4699761ab38c093818249f7a2dac4736c66b13a17c841e708d47957"
+    },
+    "panic-context-proof/disjoint-normal-return/source/go.mod": {
+      "bytes": 54,
+      "sha256": "a3dc3bfde30e55c1406534d8132d553ae739dbbede294037d07dc98a77edca51"
+    },
+    "panic-context-proof/disjoint-normal-return/source/main.go": {
+      "bytes": 185,
+      "sha256": "b03941e98066ff8eec2bb54801310e231f027b12c09eaa0654d44ed12a4295c9"
+    },
+    "panic-context-proof/disjoint-range-fatal/source/go.mod": {
+      "bytes": 54,
+      "sha256": "a3dc3bfde30e55c1406534d8132d553ae739dbbede294037d07dc98a77edca51"
+    },
+    "panic-context-proof/disjoint-range-fatal/source/main.go": {
+      "bytes": 248,
+      "sha256": "45a5d7a55e8a7678d086cdae6f85242073fcffd95e40226326fb9953eb693033"
+    },
+    "panic-context-proof/go-version.status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "panic-context-proof/go-version.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "panic-context-proof/go-version.stdout": {
+      "bytes": 32,
+      "sha256": "8ccf388c477b87cd5032fe803a73f16df6ed23ec5e3fcfea99800136c2d18bb7"
+    },
+    "panic-context-proof/goroot.status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "panic-context-proof/goroot.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "panic-context-proof/goroot.stdout": {
+      "bytes": 35,
+      "sha256": "9baa05df5e982ecb17e43044f24c3f4f6d20dacde7f765626394ad5be874c354"
+    },
+    "panic-context-proof/recover-boundary/native-build.status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "panic-context-proof/recover-boundary/native-build.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "panic-context-proof/recover-boundary/native-build.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "panic-context-proof/recover-boundary/native.status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "panic-context-proof/recover-boundary/native.stderr": {
+      "bytes": 10,
+      "sha256": "e209f13d112294680541219a291f2607710e7a2f61768cca9496b23a17e2201e"
+    },
+    "panic-context-proof/recover-boundary/native.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "panic-context-proof/recover-boundary/source/go.mod": {
+      "bytes": 54,
+      "sha256": "a3dc3bfde30e55c1406534d8132d553ae739dbbede294037d07dc98a77edca51"
+    },
+    "panic-context-proof/recover-boundary/source/main.go": {
+      "bytes": 99,
+      "sha256": "b6bd7d6e073a8f2ab32999e0673d986bc5d99b2dd97ecb5cfde98c88e63630a1"
+    },
+    "panic-context-proof/recover-boundary/translate.status": {
+      "bytes": 2,
+      "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"
+    },
+    "panic-context-proof/recover-boundary/translate.stderr": {
+      "bytes": 158,
+      "sha256": "d7487c10950c480961afef3c32400cfd96b272f0e727782d7c4acde5bfcd115a"
+    },
+    "panic-context-proof/recover-boundary/translate.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "panic-context-proof/retained-completed-1079.json": {
+      "bytes": 31660,
+      "sha256": "c9edfd3c1c1dcb374d3a0043815ddd73b6be9481b57094718c3941f8ae41feae"
+    },
+    "panic-context-proof/runtime-source-pins.json": {
+      "bytes": 405,
+      "sha256": "fe986c105cfe73f0b507d1b8557ecfef3357a5d5beb1a8a6c0f501d289c4ab57"
+    },
+    "panic-context-proof/rustc-version.status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "panic-context-proof/rustc-version.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "panic-context-proof/rustc-version.stdout": {
+      "bytes": 196,
+      "sha256": "b1008d5f7681db91d446d2bb0a07af00372bb6cb4d4599e95212e3a8edce4e11"
+    },
+    "panic-context-provenance.txt": {
+      "bytes": 221,
+      "sha256": "fb1700816892950b980826c12bd4d4d5942afdf5f8279cdcdedf8504286292bb"
+    }
+  },
+  "completed_reports": {
+    "active-deferred-invocation": {
+      "schema": "go2rust-typed-ir-diagnostics/v1",
+      "status": "failed",
+      "scope": "reachable",
+      "stage": "emit",
+      "normal_failure": {
+        "code": "typed-ir-unsupported",
+        "path": "main.go",
+        "line": 3,
+        "column": 14,
+        "detail": "builtin panic with an actual deferred registration requires the unwind owner"
+      },
+      "graph_state": "known_graph",
+      "summary": {
+        "dependency_blocked": 0,
+        "direct_failure": 0,
+        "local_ir_checked": 4,
+        "manual_selected": 0,
+        "not_selected": 0,
+        "unprobed": 0
+      }
+    },
+    "active-dynamic-ancestor": {
+      "schema": "go2rust-typed-ir-diagnostics/v1",
+      "status": "failed",
+      "scope": "reachable",
+      "stage": "emit",
+      "normal_failure": {
+        "code": "typed-ir-unsupported",
+        "path": "main.go",
+        "line": 3,
+        "column": 14,
+        "detail": "builtin panic with an actual deferred registration requires the unwind owner"
+      },
+      "graph_state": "known_graph",
+      "summary": {
+        "dependency_blocked": 0,
+        "direct_failure": 0,
+        "local_ir_checked": 5,
+        "manual_selected": 0,
+        "not_selected": 0,
+        "unprobed": 0
+      }
+    },
+    "active-range-lexical-owner": {
+      "schema": "go2rust-typed-ir-diagnostics/v1",
+      "status": "failed",
+      "scope": "reachable",
+      "stage": "emit",
+      "normal_failure": {
+        "code": "typed-ir-unsupported",
+        "path": "main.go",
+        "line": 4,
+        "column": 57,
+        "detail": "builtin panic with an actual deferred registration requires the unwind owner"
+      },
+      "graph_state": "known_graph",
+      "summary": {
+        "dependency_blocked": 0,
+        "direct_failure": 0,
+        "local_ir_checked": 4,
+        "manual_selected": 0,
+        "not_selected": 0,
+        "unprobed": 0
+      }
+    }
+  },
+  "completed_normal_stderr": {
+    "active-dynamic-ancestor": "{\"code\":\"typed-ir-unsupported\",\"path\":\"main.go\",\"line\":3,\"column\":14,\"detail\":\"builtin panic with an actual deferred registration requires the unwind owner\"}\n",
+    "active-deferred-invocation": "{\"code\":\"typed-ir-unsupported\",\"path\":\"main.go\",\"line\":3,\"column\":14,\"detail\":\"builtin panic with an actual deferred registration requires the unwind owner\"}\n",
+    "active-range-lexical-owner": "{\"code\":\"typed-ir-unsupported\",\"path\":\"main.go\",\"line\":4,\"column\":57,\"detail\":\"builtin panic with an actual deferred registration requires the unwind owner\"}\n"
+  },
+  "recover_normal_stderr": "{\"code\":\"typed-ir-unsupported\",\"path\":\"main.go\",\"line\":2,\"column\":69,\"detail\":\"builtin panic with an actual deferred registration requires the unwind owner\"}\n",
+  "evidence_scope": "Independent H exact actual 79 members; three fresh completed native+normal+batch valid and previous runner report-render summary checks passed. Recover native0 and actual normal CLI2 before batch, primary precise active defer unwind refusal. Only recover batch still unexecuted, worker/opaque entirely unexecuted. Prior first four native/Rust/control not rerun."
+}
