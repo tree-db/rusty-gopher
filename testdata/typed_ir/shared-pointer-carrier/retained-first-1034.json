@@ -1,0 +1,181 @@
+{
+  "artifact": 17863681165,
+  "artifact_sha256": "37cc4d76a6c01ab2653f47c28790ad582c2e488e043794ebf3ba8b4073404574",
+  "case": "shared-pointer-record-transfers",
+  "prior_head": "576d15d9704faf61ef3a18ac33788d2f13f50923",
+  "prior_tree": "341cd56a40f9bf7db110c321fbe98b28c86ef1df",
+  "rows": {
+    "generated/src/go/main.rs": {
+      "bytes": 32782,
+      "sha256": "97faf57c5575611bc75fd3ae51c32eb27bc53247cfb485f3b51dc402e6758d66"
+    },
+    "native-build.status": {
+      "base64": "MAo=",
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "native-build.stderr": {
+      "base64": "",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "native-build.stdout": {
+      "base64": "",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "native.status": {
+      "base64": "MAo=",
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "native.stderr": {
+      "base64": "dHJ1ZSB0cnVlIHRydWUgdHJ1ZSB0cnVlCnRydWUgMjEgNDMgMjEKOSAxMSB0cnVlCjc3CjY1IDY1CjY1IDcyCjcgOSB0cnVlIDczCnRydWUgNzMKdHJ1ZSB0cnVlIHRydWUKdHJ1ZSBmYWxzZQo=",
+      "bytes": 110,
+      "sha256": "b79106b3736ee0fc15cf24f19b2400d27d8f6e9448b39a88eb96c70283316321"
+    },
+    "native.stdout": {
+      "base64": "",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "source/go.mod": {
+      "base64": "bW9kdWxlIGV4YW1wbGUuaW52YWxpZC9vZmZpY2lhbC1vcmRpbmFyeS9zaGFyZWQtcG9pbnRlci1yZWNvcmQtdHJhbnNmZXJzCgpnbyAxLjI2LjMK",
+      "bytes": 84,
+      "sha256": "4713533a1f4a38f5d21841f11da9ec078bdaed4bd32e159c5134cef94fcd33dd"
+    },
+    "source/main.go": {
+      "base64": "cGFja2FnZSBtYWluCnR5cGUgSW5uZXIgc3RydWN0eyBBIFszXWludDY0IH0KdHlwZSBSZWNvcmQgc3RydWN0eyBOIGludDY0OyBJbm5lciBJbm5lciB9CnR5cGUgRW52ZWxvcGUgc3RydWN0eyBMaW5rICppbnQ2NDsgQ291bnQgaW50NjQgfQpmdW5jIHdvcmtlcihpbiA8LWNoYW4gKlJlY29yZCxvdXQgY2hhbjwtICpSZWNvcmQpewogcTo9PC1pbjsgcS5OPTIxOyBxLklubmVyLkFbMl09NDM7IG91dDwtcQp9CmZ1bmMgcHJvamVjdGVkKGluIDwtY2hhbiAqaW50NjQsZG9uZSBjaGFuPC0gYm9vbCl7cTo9PC1pbjsqcT02NTtkb25lPC10cnVlfQpmdW5jIG1haW4oKXsKIHJvb3Q6PVJlY29yZHsxLElubmVye1szXWludDY0ezIsMyw0fX19CiBwOj0mcm9vdDsgYWxpYXM6PXA7IGE6PSZyb290Lk47IGI6PSZyb290LklubmVyLkFbMV0KIHByaW50bG4ocD09YWxpYXMsYT09JnAuTixiPT0mcC5Jbm5lci5BWzFdLGIhPSZwLklubmVyLkFbMl0scCE9bmV3KFJlY29yZCkpCiBpbnB1dDo9bWFrZShjaGFuICpSZWNvcmQpOyBhY2s6PW1ha2UoY2hhbiAqUmVjb3JkKQogZ28gd29ya2VyKGlucHV0LGFjaykKIGlucHV0PC1wOyByZXR1cm5lZDo9PC1hY2sKIHByaW50bG4ocmV0dXJuZWQ9PXAscm9vdC5OLHJvb3QuSW5uZXIuQVsyXSwqYSkKIHJvb3Q9UmVjb3JkezksSW5uZXJ7WzNdaW50NjR7MTAsMTEsMTJ9fX0KIHByaW50bG4oKmEsKmIsYj09JnJvb3QuSW5uZXIuQVsxXSk7ICpiPTc3OyBwcmludGxuKHJvb3QuSW5uZXIuQVsxXSkKIGNoYW5uZWw6PW1ha2UoY2hhbiAqaW50NjQpOyBkb25lOj1tYWtlKGNoYW4gYm9vbCkKIGdvIHByb2plY3RlZChjaGFubmVsLGRvbmUpOyBjaGFubmVsPC1hOyA8LWRvbmU7IHByaW50bG4ocm9vdC5OLCphKQogc25hcHNob3Q6PXJvb3Q7IHJvb3QuTj03MjsgcHJpbnRsbihzbmFwc2hvdC5OLHJvb3QuTikKIGVudjo9RW52ZWxvcGV7YSw3fTsgY29weTo9ZW52OyBlbnYuQ291bnQ9OTsgKmNvcHkuTGluaz03MwogcHJpbnRsbihjb3B5LkNvdW50LGVudi5Db3VudCxjb3B5Lkxpbms9PWVudi5MaW5rLHJvb3QuTikKIGVudi5MaW5rPW5ldyhpbnQ2NCk7IHByaW50bG4oY29weS5MaW5rIT1lbnYuTGluaywqY29weS5MaW5rKQogdmFyIG5pbHAgKlJlY29yZDsgcHJpbnRsbihuaWxwPT1uaWwsbmlscD09bmlscCxuaWxwIT1wKQogY2xvc2UoaW5wdXQpOyB6LG9rOj08LWlucHV0OyBwcmludGxuKHo9PW5pbCxvaykKfQo=",
+      "bytes": 1211,
+      "sha256": "fe6043b2c8547885e3da6f6a474bbb872a36cb67f253f79f2efa41ffde494815"
+    },
+    "translate.status": {
+      "base64": "MAo=",
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "translate.stderr": {
+      "base64": "",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "translate.stdout": {
+      "base64": "dHlwZWQtaXI6IGdlbmVyYXRlZCAxIEdvIHNvdXJjZSBjb3VudGVycGFydHMK",
+      "bytes": 45,
+      "sha256": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+    }
+  },
+  "stop": "manifest missing required_markers after actual translation, no Cargo execution",
+  "generated_roster": [
+    {
+      "path": "Cargo.lock",
+      "bytes": 91,
+      "sha256": "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771"
+    },
+    {
+      "path": "LICENSE-Go",
+      "bytes": 1453,
+      "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
+    },
+    {
+      "path": "Cargo.toml",
+      "bytes": 85,
+      "sha256": "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7"
+    },
+    {
+      "path": "PATENTS-Go",
+      "bytes": 1303,
+      "sha256": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc"
+    },
+    {
+      "path": "go2rust-manifest.json",
+      "bytes": 367,
+      "sha256": "7837a71882ab592e46a63dce9f477e0ea8e042497990d69e6c61bd1cba5d01d5"
+    },
+    {
+      "path": "go2rust-typed-ir.json",
+      "bytes": 310,
+      "sha256": "40d67a00dc438da60f93a915f6f36ca67bca3e7cb22af647bb95781804aba350"
+    },
+    {
+      "path": "src/go/main.rs",
+      "bytes": 32782,
+      "sha256": "97faf57c5575611bc75fd3ae51c32eb27bc53247cfb485f3b51dc402e6758d66"
+    },
+    {
+      "path": "src/go_callable.rs",
+      "bytes": 4908,
+      "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+    },
+    {
+      "path": "src/go_channel.rs",
+      "bytes": 18335,
+      "sha256": "d318acb9e257e8cd2528fa802e51cdc7f539c8b2d9da7099aca9a6e2571f79c5"
+    },
+    {
+      "path": "src/go_exit.rs",
+      "bytes": 4859,
+      "sha256": "f5549c4bf4c456e3a59b3f6bb8e6606ee6dfad61582b8b2ae80bd86ecfe173e8"
+    },
+    {
+      "path": "src/go_fmt_scalar.rs",
+      "bytes": 77657,
+      "sha256": "4062d482d4a9953328e8ea13237871a3b87ceb3bddfc32afe29a3c3a258a897c"
+    },
+    {
+      "path": "src/go_interface.rs",
+      "bytes": 21738,
+      "sha256": "eff8c93f03585f9ab54bbb17414e7659bb4145c8df1ea8c3514c06166db5639a"
+    },
+    {
+      "path": "src/go_interface_std.rs",
+      "bytes": 12871,
+      "sha256": "eae27509cff21c9b9df41e8045daa65f48517d9f6fe97e48701519b829b4e254"
+    },
+    {
+      "path": "src/go_map.rs",
+      "bytes": 6971,
+      "sha256": "1db3049c45580454fc6a5c727bccb1caca6af397428fd1b0c3e5946087be1116"
+    },
+    {
+      "path": "src/go_memory.rs",
+      "bytes": 26913,
+      "sha256": "996f4daefea2a27b565920eb9d21f172a0ae46d55a6a660c54e17841d127bd79"
+    },
+    {
+      "path": "src/go_memory_types.rs",
+      "bytes": 1346,
+      "sha256": "2a1df2946c47f7094c6e4e47408038d07542813fbd62dbe07607fa041909de1b"
+    },
+    {
+      "path": "src/go_shared_memory_compat.rs",
+      "bytes": 1043,
+      "sha256": "e0b89df5021f6861de781d535ff8a62930907e788b4cb71e4497716d397ae738"
+    },
+    {
+      "path": "src/go_string_range.rs",
+      "bytes": 2044,
+      "sha256": "b2a6ac01924729dc83eebbc3070b9c4e4d4096f5c60ebd26fe445ebd1bfa86ee"
+    },
+    {
+      "path": "src/go_shared_memory.rs",
+      "bytes": 9292,
+      "sha256": "cf30ff0abcb5e408fab09bf11414951fc7af3baea3a7b9e9e4e204c4525b6633"
+    },
+    {
+      "path": "src/ir_pkg_1_g_main.rs",
+      "bytes": 152,
+      "sha256": "837f89b39fa439a51fd28ffd414dea7bbbaca4379886199848a2d64b3cb6e715"
+    },
+    {
+      "path": "src/main.rs",
+      "bytes": 488,
+      "sha256": "7069dfe1e55ec10cf122581768f7b96fde9f8d64e1217d83d9515edae6982f23"
+    },
+    {
+      "path": "src/typed_ir_runtime.rs",
+      "bytes": 279,
+      "sha256": "0071dc0b22ce381a10a3cba36bc162c88f9ed3b4289132f225e32d5c5c8aa6a1"
+    }
+  ]
+}

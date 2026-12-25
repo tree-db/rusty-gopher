@@ -39,13 +39,14 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 4
       - uses: ./.github/actions/toolchain
       - name: Qualify exact ordinary shared carrier and default local path
         shell: bash
         env:
           EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
           EXPECTED_BASE: a061b770bcda89202a1f31ce9923f8ad169e6e57
+          EXPECTED_PREVIOUS: 576d15d9704faf61ef3a18ac33788d2f13f50923
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -62,17 +63,97 @@ jobs:
             'internal/compiler/typed_ir_rust.go' \
             'internal/compiler/typed_ir_rust_memory.go' \
             'internal/compiler/typed_ir_shared_pointers.go' \
-            'testdata/typed_ir/shared-pointer-carrier/manifest.json')"
+            'testdata/typed_ir/shared-pointer-carrier/manifest.json' \
+            'testdata/typed_ir/shared-pointer-carrier/retained-first-1034.json')"
+          test "$(git rev-parse "$EVENT_HEAD^")" = "$EXPECTED_PREVIOUS"
+          test "$(git rev-parse "$EXPECTED_PREVIOUS^{tree}")" = 341cd56a40f9bf7db110c321fbe98b28c86ef1df
+          test "$(git diff --name-only "$EXPECTED_PREVIOUS" "$EVENT_HEAD")" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-shared-pointer-carrier.yml' \
+            'testdata/typed_ir/shared-pointer-carrier/manifest.json' \
+            'testdata/typed_ir/shared-pointer-carrier/retained-first-1034.json')"
           test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 1f99661a6ad89887ca4ac2c3a403a0b553a05f37
+          python3 -IB - <<'PY'
+          import base64, hashlib,json,os,subprocess
+          from pathlib import Path
+          root=Path("testdata/typed_ir/shared-pointer-carrier")
+          raw=(root/"retained-first-1034.json").read_bytes()
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          assert len(raw)==7566 and sha(raw)=="31fee59f94a7242bd7d4266f97e5c062a63e885576145e2a4ac8e61fec22fd38"
+          held=json.loads(raw)
+          assert held["artifact"]==17863681165 and held["artifact_sha256"]=="37cc4d76a6c01ab2653f47c28790ad582c2e488e043794ebf3ba8b4073404574"
+          assert len(held["generated_roster"])==22 and len({x["path"] for x in held["generated_roster"]})==22
+          data=held["rows"]
+          assert len(data)==12 and not any(x.startswith(("debug-","release-")) for x in data)
+          for path,r in data.items():
+              if path.startswith("generated/"):continue
+              b=base64.b64decode(r["base64"],validate=True)
+              assert (len(b),sha(b))==(r["bytes"],r["sha256"])
+          assert all(base64.b64decode(data[x]["base64"])==b"0\n" for x in ("native-build.status","native.status","translate.status"))
+          assert data["generated/src/go/main.rs"]=={"bytes":32782,"sha256":"97faf57c5575611bc75fd3ae51c32eb27bc53247cfb485f3b51dc402e6758d66"}
+          old_bytes=subprocess.check_output(["git","show",os.environ["EXPECTED_PREVIOUS"]+":testdata/typed_ir/shared-pointer-carrier/manifest.json"])
+          assert sha(old_bytes)=="f44150e5cd68b280dbdd37a3c99b9b2c1264b730ce91b5142b1b7199a9a79259"
+          old=json.loads(old_bytes)
+          current=json.loads((root/"manifest.json").read_bytes())
+          assert len(current["cases"])==9
+          for row in current["cases"]:
+              if row["id"].startswith("shared-pointer-"):
+                  assert row.pop("required_markers")==["crate::go_shared_memory::SharedPlace","crate::go_shared_memory::SharedPtr","std::thread::spawn"]
+              elif row["id"]=="ordinary-local-pointer-default":
+                  assert row.pop("required_markers")==["crate::go_memory::Ptr<"]
+              if row["id"]=="shared-pointer-record-transfers":
+                  assert row.pop("retained_neutral")=={"path":"testdata/typed_ir/shared-pointer-carrier/retained-first-1034.json","sha256":sha(raw)}
+          assert current==old
+          PY
           tmp="$(realpath "$RUNNER_TEMP")"
           go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/shared-pointer-carrier-compiler" .
           printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/shared-pointer-carrier-provenance.txt"
-          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/shared-pointer-carrier-compiler" --manifest testdata/typed_ir/shared-pointer-carrier/manifest.json --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/shared-pointer-carrier-proof"
+          python3 -IB - "$tmp/shared-pointer-carrier-compiler" "$(command -v go)" "$(rustup which cargo)" "$(rustup which rustc)" "$tmp/shared-pointer-carrier-proof" <<'PY'
+          import hashlib,json,pathlib,runpy,subprocess,sys
+          P=pathlib.Path
+          compiler,go,cargo,rustc,out=(P(x).resolve() for x in sys.argv[1:])
+          first=out/"shared-pointer-record-transfers/generated"
+          held=json.loads(P("testdata/typed_ir/shared-pointer-carrier/retained-first-1034.json").read_bytes())
+          expected={x["path"]:(x["bytes"],x["sha256"]) for x in held["generated_roster"]}
+          actual_run=subprocess.run
+          checked=set()
+          def guarded_run(args,*pos,**kw):
+              if len(args)>1 and P(args[0]).resolve()==cargo and args[1]=="build" and P(kw["cwd"]).resolve()==first:
+                  mode="release" if "--release" in args else "debug"
+                  assert mode not in checked
+                  actual={}
+                  for path in first.rglob("*"):
+                      rel=path.relative_to(first)
+                      if rel.parts[0]=="target" or not path.is_file():continue
+                      assert not path.is_symlink()
+                      raw=path.read_bytes()
+                      actual[rel.as_posix()]=(len(raw),hashlib.sha256(raw).hexdigest())
+                  assert actual==expected,"complete prior22 generated crate must match before any actual Cargo"
+                  checked.add(mode)
+              return actual_run(args,*pos,**kw)
+          subprocess.run=guarded_run
+          script="scripts/verify/replay-measured-ordinary.py"
+          sys.argv=[script,"--compiler",str(compiler),"--manifest","testdata/typed_ir/shared-pointer-carrier/manifest.json","--go",str(go),"--cargo",str(cargo),"--rustc",str(rustc),"--out",str(out)]
+          try:
+              runpy.run_path(script,run_name="__main__")
+          except SystemExit as exc:
+              if exc.code in (0,None):assert checked=={"debug","release"}
+              raise
+          PY
           python3 -IB - "$tmp/shared-pointer-carrier-proof" <<'PY'
           import json, hashlib, sys
           from pathlib import Path
           root=Path(sys.argv[1]);receipt=json.loads((root/"receipt.json").read_bytes())
           cases={row["id"]:row for row in receipt["cases"]}
+          first=root/"shared-pointer-record-transfers";prior=json.loads((first/"retained-neutral.json").read_bytes())
+          crate=first/"generated"
+          expected={x["path"]:(x["bytes"],x["sha256"]) for x in prior["generated_roster"]}
+          actual={}
+          for path in crate.rglob("*"):
+              rel=path.relative_to(crate)
+              if rel.parts[0]=="target" or not path.is_file():continue
+              assert not path.is_symlink()
+              b=path.read_bytes();actual[rel.as_posix()]=(len(b),hashlib.sha256(b).hexdigest())
+          assert actual==expected,"different physical output from prior complete22 generated candidate"
           assert len(cases)==9 and sum(x["status"]=="pass" for x in cases.values())==3
           for key in ("shared-pointer-record-transfers","shared-pointer-direct-worker-argument"):
               row=cases[key]; assert row["status"]=="pass"

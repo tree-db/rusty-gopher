@@ -27,15 +27,32 @@
   "cases": [
     {
       "id": "shared-pointer-record-transfers",
-      "neutral_source": "package main\ntype Inner struct{ A [3]int64 }\ntype Record struct{ N int64; Inner Inner }\ntype Envelope struct{ Link *int64; Count int64 }\nfunc worker(in <-chan *Record,out chan<- *Record){\n q:=<-in; q.N=21; q.Inner.A[2]=43; out<-q\n}\nfunc projected(in <-chan *int64,done chan<- bool){q:=<-in;*q=65;done<-true}\nfunc main(){\n root:=Record{1,Inner{[3]int64{2,3,4}}}\n p:=&root; alias:=p; a:=&root.N; b:=&root.Inner.A[1]\n println(p==alias,a==&p.N,b==&p.Inner.A[1],b!=&p.Inner.A[2],p!=new(Record))\n input:=make(chan *Record); ack:=make(chan *Record)\n go worker(input,ack)\n input<-p; returned:=<-ack\n println(returned==p,root.N,root.Inner.A[2],*a)\n root=Record{9,Inner{[3]int64{10,11,12}}}\n println(*a,*b,b==&root.Inner.A[1]); *b=77; println(root.Inner.A[1])\n channel:=make(chan *int64); done:=make(chan bool)\n go projected(channel,done); channel<-a; <-done; println(root.N,*a)\n snapshot:=root; root.N=72; println(snapshot.N,root.N)\n env:=Envelope{a,7}; copy:=env; env.Count=9; *copy.Link=73\n println(copy.Count,env.Count,copy.Link==env.Link,root.N)\n env.Link=new(int64); println(copy.Link!=env.Link,*copy.Link)\n var nilp *Record; println(nilp==nil,nilp==nilp,nilp!=p)\n close(input); z,ok:=<-input; println(z==nil,ok)\n}\n"
+      "neutral_source": "package main\ntype Inner struct{ A [3]int64 }\ntype Record struct{ N int64; Inner Inner }\ntype Envelope struct{ Link *int64; Count int64 }\nfunc worker(in <-chan *Record,out chan<- *Record){\n q:=<-in; q.N=21; q.Inner.A[2]=43; out<-q\n}\nfunc projected(in <-chan *int64,done chan<- bool){q:=<-in;*q=65;done<-true}\nfunc main(){\n root:=Record{1,Inner{[3]int64{2,3,4}}}\n p:=&root; alias:=p; a:=&root.N; b:=&root.Inner.A[1]\n println(p==alias,a==&p.N,b==&p.Inner.A[1],b!=&p.Inner.A[2],p!=new(Record))\n input:=make(chan *Record); ack:=make(chan *Record)\n go worker(input,ack)\n input<-p; returned:=<-ack\n println(returned==p,root.N,root.Inner.A[2],*a)\n root=Record{9,Inner{[3]int64{10,11,12}}}\n println(*a,*b,b==&root.Inner.A[1]); *b=77; println(root.Inner.A[1])\n channel:=make(chan *int64); done:=make(chan bool)\n go projected(channel,done); channel<-a; <-done; println(root.N,*a)\n snapshot:=root; root.N=72; println(snapshot.N,root.N)\n env:=Envelope{a,7}; copy:=env; env.Count=9; *copy.Link=73\n println(copy.Count,env.Count,copy.Link==env.Link,root.N)\n env.Link=new(int64); println(copy.Link!=env.Link,*copy.Link)\n var nilp *Record; println(nilp==nil,nilp==nilp,nilp!=p)\n close(input); z,ok:=<-input; println(z==nil,ok)\n}\n",
+      "required_markers": [
+        "crate::go_shared_memory::SharedPlace",
+        "crate::go_shared_memory::SharedPtr",
+        "std::thread::spawn"
+      ],
+      "retained_neutral": {
+        "path": "testdata/typed_ir/shared-pointer-carrier/retained-first-1034.json",
+        "sha256": "31fee59f94a7242bd7d4266f97e5c062a63e885576145e2a4ac8e61fec22fd38"
+      }
     },
     {
       "id": "shared-pointer-direct-worker-argument",
-      "neutral_source": "package main\ntype Small struct{ X int; P *int }\nfunc worker(p *Small, done chan<- bool){p.X=42; *p.P=19; done<-true}\nfunc main(){\n n:=4; v:=Small{7,&n}; p:=&v; done:=make(chan bool,1)\n go worker(p,done); <-done; println(v.X,n,p.P==&n)\n fresh:=new(Small); fresh.X=22; fresh.P=&n; println(fresh!=p,fresh.X,*fresh.P)\n}\n"
+      "neutral_source": "package main\ntype Small struct{ X int; P *int }\nfunc worker(p *Small, done chan<- bool){p.X=42; *p.P=19; done<-true}\nfunc main(){\n n:=4; v:=Small{7,&n}; p:=&v; done:=make(chan bool,1)\n go worker(p,done); <-done; println(v.X,n,p.P==&n)\n fresh:=new(Small); fresh.X=22; fresh.P=&n; println(fresh!=p,fresh.X,*fresh.P)\n}\n",
+      "required_markers": [
+        "crate::go_shared_memory::SharedPlace",
+        "crate::go_shared_memory::SharedPtr",
+        "std::thread::spawn"
+      ]
     },
     {
       "id": "ordinary-local-pointer-default",
-      "neutral_source": "package main\nfunc main(){ n:=3; p:=&n; *p=7; println(n) }\n"
+      "neutral_source": "package main\nfunc main(){ n:=3; p:=&n; *p=7; println(n) }\n",
+      "required_markers": [
+        "crate::go_memory::Ptr<"
+      ]
     },
     {
       "id": "zero-size",
