@@ -134,3 +134,27 @@ fn displaced_drop_reenters_after_shared_lock_released(){
     root.store(Probe(None));
     assert!(called.load(Ordering::SeqCst));
 }
+
+#[test]
+fn zero_sized_pointees_refuse_at_non_nil_construction_not_comparison(){
+    fn zero_pointee<T>(f: impl FnOnce()->T) {
+        let panic=catch_unwind(AssertUnwindSafe(f)).err().expect("non-nil zero-sized pointer unexpectedly constructed");
+        let message=panic.downcast_ref::<&str>().copied().or_else(||panic.downcast_ref::<String>().map(String::as_str));
+        assert_eq!(message,Some("zero-sized pointee outside shared prototype"));
+    }
+    zero_pointee(|| SharedPtr::new([0i64;0]));
+    let zero=SharedPlace::new([0i64;0]);
+    assert_eq!(zero.load(),[]);
+    zero.store([]);
+    zero_pointee(|| zero.address());
+    struct Container { zero:[i64;0], live:i64 }
+    let owner=SharedPlace::new(Container{zero:[],live:7});
+    zero_pointee(|| owner.field(0,|v|&v.zero,|v|&mut v.zero).address());
+    let live=owner.field(1,|v|&v.live,|v|&mut v.live).address();
+    assert!(live==live.clone()); assert_eq!(live.deref_place().load(),7);
+    let zero_array=SharedPlace::new([[0i64;0];2]);
+    zero_pointee(|| zero_array.index_place(1).address());
+    let nil=SharedPtr::<[i64;0]>::default();
+    assert!(nil.is_nil()&&nil==nil.clone());
+    assert_eq!(nil.diagnostic_address_bytes(),b"0x0");
+}

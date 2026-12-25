@@ -158,6 +158,7 @@ impl<T: Send + 'static> SharedPlace<T> {
         drop(displaced);
     }
     pub fn address(&self) -> SharedPtr<T> {
+        assert!(std::mem::size_of::<T>()>0,"zero-sized pointee outside shared prototype");
         self.validate();
         SharedPtr(Some(self.clone()))
     }
@@ -198,7 +199,9 @@ impl<T: Send+'static,const N:usize> SharedPlace<[T;N]> {
 }
 
 /// Nullable shared Go pointer. Cloning transfers identity, never
-/// pointee contents. Nil faults are deferred to the place access.
+/// pointee contents. Nonnil zero-sized pointees are outside this
+/// prototype and rejected at construction (ordinary zero-sized values
+/// and a nil pointer remain valid). Nil faults are deferred to access.
 pub struct SharedPtr<T: Send+'static>(Option<SharedPlace<T>>);
 impl<T: Send+'static> Clone for SharedPtr<T> {
     fn clone(&self) -> Self { Self(self.0.clone()) }
@@ -207,7 +210,10 @@ impl<T: Send+'static> Default for SharedPtr<T> {
     fn default() -> Self { Self(None) }
 }
 impl<T: Send+'static> SharedPtr<T> {
-    pub fn new(value:T)->Self { Self(Some(SharedPlace::new(value))) }
+    pub fn new(value:T)->Self {
+        assert!(std::mem::size_of::<T>()>0,"zero-sized pointee outside shared prototype");
+        Self(Some(SharedPlace::new(value)))
+    }
     pub fn is_nil(&self)->bool { self.0.is_none() }
     pub fn deref_place(&self)->SharedPlace<T> {
         self.0.clone().unwrap_or_else(||SharedPlace::invalid("nil Go pointer"))
