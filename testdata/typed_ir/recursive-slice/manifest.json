@@ -1,0 +1,98 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "purpose": "Fresh ordinary nominal recursive named-slice SCC carrier controls only. Prior ddd actual native/refusal contextual, no old original execution; no recursive map/opaque/interface/worker/range/append/GC claim.",
+  "prior_native": {
+    "pr": 1070,
+    "run": 51846825431,
+    "artifact": 17871564636,
+    "artifact_sha256": "e3735bf5325703dba6800b9642b38b689b7f50c7b44dd0d8cd055d2473a08f12",
+    "receipt_path": "testdata/typed_ir/recursive-slice/retained-1070.json",
+    "receipt_sha256": "8e2445f0edf10db15ab2afce8a26973d10e173a09901fce31a6fda3f75a6bbfc"
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/recursive-slice/retained-1070.json",
+    "sha256": "8e2445f0edf10db15ab2afce8a26973d10e173a09901fce31a6fda3f75a6bbfc",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 13,
+      "detail": "recursive typed-ir Rust type expansion: 12",
+      "line": 165,
+      "path": "ddd.go"
+    }
+  },
+  "cases": [
+    {
+      "id": "recursive-named-slice-alias",
+      "neutral_source": "package main\ntype T []T\nfunc count(args ...T)int{return len(args)}\nfunc spread(args []T)int{return count(args...)}\nfunc main(){\n    var z T\n    empty:=T{}\n    println(z==nil,len(z),cap(z),empty==nil,len(empty))\n    leaf:=make(T,1)\n    x:=make(T,2,3)\n    x[0]=leaf; x[1]=T{}\n    alias:=x\n    leaf[0]=T{}\n    println(x[0][0]==nil,alias[1]==nil)\n    view:=x[:1]\n    view[0]=T{nil}\n    println(len(x[0]),x[0][0]==nil,len(view),cap(view))\n    var raw []T=x\n    raw[0][0]=T{}\n    back:=T(raw)\n    back[1]=nil\n    println(x[0][0]==nil,x[1]==nil)\n    dst:=make(T,2)\n    println(copy(dst,x),dst[0][0]==nil,dst[1]==nil)\n    dst[0][0]=nil\n    clear(dst)\n    println(dst[0]==nil,x[0]==nil,x[0][0]==nil)\n    p:=&x; q:=p\n    other:=new(T); *other=x\n    println(p==q,p==other,(*other)[0]==nil)\n    (*other)[1]=T{}\n    println(x[1]==nil)\n    *p=T{}\n    println(len(x),len(*other),len(alias))\n    println(count(nil,nil,nil),count(T{}),spread([]T{nil,T{}}),count(alias...))\n}\n",
+      "required_markers": [
+        "RecursiveSlice_",
+        ".header_clone()",
+        ".copy_from(",
+        ".view(",
+        ".clear()"
+      ]
+    },
+    {
+      "id": "recursive-mutual-nominal-slices",
+      "neutral_source": "package main\ntype A []B\ntype B []A\ntype C []A\nfunc main(){\n    var a0 A;var b0 B\n    println(a0==nil,b0==nil)\n    a:=make(A,1,2);b:=make(B,1)\n    a[0]=b;b[0]=A{}\n    println(a[0][0]==nil,len(a),cap(a))\n    alias:=a\n    view:=a[:1]\n    view[0][0]=nil\n    println(alias[0][0]==nil)\n    raw:=[]B(a);back:=A(raw)\n    back[0]=B{}\n    println(len(a[0]),a[0]==nil)\n    c:=make(C,1)\n    c[0]=a\n    a[0]=B{A{}}\n    println(len(c[0][0]),c[0][0][0]==nil)\n}\n",
+      "required_markers": [
+        "RecursiveSlice_",
+        ".header_clone()",
+        ".view("
+      ]
+    },
+    {
+      "id": "nonrecursive-named-slice-control",
+      "neutral_source": "package main\ntype Plain []int\nfunc main(){a:=make(Plain,2,3);a[0]=7;a[1]=9;b:=a[:1];b[0]=8;dst:=make(Plain,2);println(copy(dst,a),a[0],dst[0],dst[1],len(b),cap(b))}\n",
+      "required_markers": [
+        "crate::go_memory::Slice<i64>",
+        ".copy_from("
+      ]
+    },
+    {
+      "id": "recursive-map-unproved-boundary",
+      "neutral_source": "package main\ntype M map[int]M\nfunc main(){var m M;println(m==nil)}\n",
+      "expected_refusal_detail": "recursive typed-ir Rust type expansion"
+    },
+    {
+      "id": "recursive-indirect-slice-cycle-boundary",
+      "neutral_source": "package main\ntype V [][]V\nfunc main(){var v V;println(v==nil)}\n",
+      "expected_refusal_detail": "recursive typed-ir Rust type expansion"
+    },
+    {
+      "id": "recursive-interface-box-boundary",
+      "neutral_source": "package main\ntype T []T\nfunc main(){var v any=T{};println(v.(T)==nil)}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice ownership profile"
+    },
+    {
+      "id": "recursive-callable-value-boundary",
+      "neutral_source": "package main\ntype T []T\nfunc main(){f:=func(t T)int{return len(t)};println(f(T{}))}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice ownership profile"
+    },
+    {
+      "id": "recursive-worker-boundary",
+      "neutral_source": "package main\ntype T []T\nfunc worker(c chan bool){var t T;println(t==nil);c<-true}\nfunc main(){c:=make(chan bool);go worker(c);<-c}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice ownership profile"
+    },
+    {
+      "id": "recursive-range-boundary",
+      "neutral_source": "package main\ntype T []T\nfunc main(){t:=T{nil,T{}};for _,v:=range t{println(v==nil)}}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice ownership profile"
+    },
+    {
+      "id": "recursive-append-profile-boundary",
+      "neutral_source": "package main\ntype T []T\nfunc main(){t:=make(T,0,2);t=append(t,T{});println(len(t))}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice ownership profile"
+    },
+    {
+      "id": "recursive-hidden-map-boundary",
+      "neutral_source": "package main\ntype T []T\ntype R struct{t T;m map[int]int}\nfunc main(){var r R;println(r.t==nil)}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice ownership profile"
+    }
+  ]
+}
