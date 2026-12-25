@@ -71,6 +71,8 @@ INTENT_PATH="testdata/typed_ir/treedb_readonly_original_owned_hybrid/intent.json
 INTENT_SHA="b793e8d54d9d0a61a6616c9d947b20446ac0edbdf52c842d845da176ea62f946"
 STARTUP_SUPPLEMENT_PATH="testdata/typed_ir/treedb_readonly_original_owned_hybrid/startup-adapters.json"
 STARTUP_SUPPLEMENT_SHA="af2b86558cee0c2bb15ce7d2a487eaeb82032b28c0680302ad2ebe78ce32a9aa"
+STARTUP_REGISTRATION_PATH="testdata/typed_ir/treedb_readonly_original_owned_hybrid/startup-registrations.json"
+STARTUP_REGISTRATION_SHA="da9c5f7ba4fac5d3879c464898a7820cd8aa944a89bc84f0a177ac57c76b57b3"
 STARTUP_HAND_PATH="testdata/typed_ir/archived_startup_bmi_host/bmi_pair.rs"
 STARTUP_HAND_SHA="b068c3edd5e1a7ef87f92b928892b2128861847f4cf9e4a7c876badc92d1e823"
 STARTUP_LZ4_PATH="testdata/typed_ir/archived_startup_lz4_cpu_host/cpu_capabilities.rs"
@@ -309,11 +311,30 @@ def main():
         "candidate-startup-assets/startup-adapters.json":(5859,"34615d4c897f5a46a21672034bae2daad77b8adf19d514aef1c20965c976d5e2"),
         "candidate-startup-assets/startup-bmi-pair.rs":(2290,STARTUP_HAND_SHA)
     }
-    with zipfile.ZipFile(io.BytesIO(nd.raw(a.prior_attempt,31555951,"df721c9f1b4dfa97914c17a90de327d4205ff339315b84045fc55b1482f9772e"))) as z:
+    four_pins={
+        "actual-v11-selected-diagnostics.json":(33839695,"0ffa15e53e06cfbb302471f4a108a377086ff5ce631fffb9f9b002c0c3b89e09"),
+        "ACTUAL-V11-BOUNDARY-REFUSAL.json":(271716,"a1c91af4727ebc8dbad2189b5f680a04cf53baf4295554fa220c305e4e6a16c8"),
+        "translation.status.json":(219,"597ac1fb0492b689773dd632743275844f5f693b5671eb64982ac6a8d584328e"),
+        "translation.stderr":(197179,"e6ae5cfc4c3374df015823ec311d08a9fd378fad650021966a0a4fd659e82114"),
+        "translation.stdout":(181771,"508614d5dc51f7598f4001564cca9b3996170dbbca70fc6e9d1acad4e7db46be"),
+        "translation.request.json":(2198,"4713cfdb64bba67dc1ad662e8da690e3244de11ea7bd12472622e079008bd4c1"),
+        "RESULT.json":(1894,"46222eae5623a91f3383efd354cc9d6139192c24bd8dc5eb808ab48f5703dd42"),
+        "EXACT-V12-STARTUP-SUPPLEMENT.json":(1628,"8547f1cd3ca864a57eac6fa8cf50043a0a5af6686dfdfb948bc654291a8b4bb4"),
+        "candidate-startup-assets/startup-adapters.json":(11255,"af2b86558cee0c2bb15ce7d2a487eaeb82032b28c0680302ad2ebe78ce32a9aa"),
+        "candidate-startup-assets/startup-bmi-pair.rs":(2290,"b068c3edd5e1a7ef87f92b928892b2128861847f4cf9e4a7c876badc92d1e823"),
+        "candidate-startup-assets/startup-lz4-capabilities.rs":(4143,"26493153056d5f9069561f17488c8947a6cfe39c845ebd639a31807c7577bbac"),
+    }
+    with zipfile.ZipFile(io.BytesIO(nd.raw(a.prior_attempt,34491891,"0293f429fce17f3022c4907d220a1a399d7bee87bbd4b460f57b82538e7ab6f4"))) as z:
         rows=z.infolist();lookup={x.filename:x for x in rows}
-        req(len(rows)==len(lookup)==73,"different exact previous original V12 paired graph archive census")
-        for name,pin in paired_pins.items():
+        req(len(rows)==len(lookup)==84,"different exact previous original V12 four-entry graph archive census")
+        for name,pin in four_pins.items():
             item=lookup[name]
+            req(not item.is_dir() and not item.flag_bits&1 and stat.S_IFMT(item.external_attr>>16) in (0,stat.S_IFREG) and item.file_size==pin[0],
+                "different previous actual V12 four-entry source/IR member")
+            data=z.read(item);req((len(data),sha(data))==pin,"different previous actual V12 four-entry source/IR member bytes")
+            nd.emit(proof/"retained-v12-four-entry-attempt"/name,data)
+        for name,pin in paired_pins.items():
+            item=lookup["retained-v12-paired-attempt/"+name]
             req(not item.is_dir() and not item.flag_bits&1 and stat.S_IFMT(item.external_attr>>16) in (0,stat.S_IFREG) and item.file_size==pin[0],
                 "different previous actual V12 paired graph member")
             data=z.read(item);req((len(data),sha(data))==pin,"different previous actual V12 paired graph member bytes")
@@ -359,6 +380,30 @@ def main():
         "different exact previous actual whole/entry source observation")
     req(nd.object_json(nd.raw(previous_paired/"RESULT.json"))["status"]=="TRANSLATION_REFUSED",
         "different previous exact paired V12 result")
+    previous_four=proof/"retained-v12-four-entry-attempt"
+    four_status=nd.object_json(nd.raw(previous_four/"translation.status.json"))
+    req(four_status["exit"]==2 and four_status["stdout_sha256"]==sha(nd.raw(previous_four/"translation.stdout"))
+        and four_status["stderr_sha256"]==sha(nd.raw(previous_four/"translation.stderr")),
+        "different exact previous actual V12 four-entry process")
+    four=nd.object_json(nd.raw(previous_four/"ACTUAL-V11-BOUNDARY-REFUSAL.json"))
+    req(four["schema"]=="go2rust-owned-archive-cut-refusal/v1" and four["stage"]=="instance_graph_observation"
+        and four["instance_graph"]["status"]=="partial_source_graph_refused"
+        and four["instance_graph"]["expanded_instances"]==20 and len(four["instance_graph"]["observed_instances"])==68
+        and "golang.org/x/sys/cpu#runtime_getAuxv" in four["instance_graph"]["failure"]
+        and four["instance_graph"]["startup_adapters_selected"]==4
+        and len(four["instance_graph"]["startup_adapter_source_operands_observed"])==4
+        and len(four["instance_graph"]["startup_adapters_interned"])==4
+        and not four["instance_graph"]["startup_adapters_observed"]
+        and four["entry_only_graph"]["status"]=="complete_source_graph_observation_not_execution"
+        and four["entry_only_graph"]["expanded_instances"]==11 and not four["entry_only_graph"]["startup_roots_queued"]
+        and four["entry_only_ir"]["status"]=="complete_entry_cfg_observation_not_execution"
+        and four["entry_only_ir"]["blocks"]==74 and four["entry_only_ir"]["operations"]==444
+        and len(four["entry_only_ir"]["frames"])==4 and not four["entry_only_source_refusals"]
+        and len(four["entry_only_readonly_consumer_ir"])==1 and four["entry_only_readonly_consumer_ir"][0]["status"]=="refused"
+        and "actual checked readonly source/parameter rejoin" in four["entry_only_readonly_consumer_ir"][0]["detail"],
+        "different previous exact four-entry source/IR and startup observation")
+    req(nd.object_json(nd.raw(previous_four/"RESULT.json"))["status"]=="TRANSLATION_REFUSED",
+        "different previous exact four-entry result")
     prev=proof/"retained-v11-attempt"
     req(nd.raw(prev/"EXACT-ORIGINAL-HAND-ASSETS.json")==nd.raw(proof/"EXACT-ORIGINAL-HAND-ASSETS.json")
         and nd.raw(prev/"RETAINED-SOURCE-REJOIN.json")==nd.raw(proof/"RETAINED-SOURCE-REJOIN.json"),
@@ -453,21 +498,39 @@ def main():
         and all(x["source"]["root_kind"]=="variable_initializer" and x["source"]["bool_result_count"]==1
             and x["hand"]["rust_file"]=="startup-lz4-capabilities.rs" and x["hand"]["rust_sha256"]==STARTUP_LZ4_SHA
             for x in supplement["startup_adapters"][2:]),"different explicit new LZ4 startup source ABI/hand roster")
+    registration_raw=nd.raw(repo/STARTUP_REGISTRATION_PATH,digest=STARTUP_REGISTRATION_SHA)
+    registration=nd.object_json(registration_raw)
+    req(registration["schema"]=="go2rust-manual-adapters/v13"
+        and registration["source_policy"]=="ordinary-archived-owned-cut-with-startup-registrations-v1"
+        and registration["startup_manifest_file"]=="startup-adapters.json"
+        and registration["startup_manifest_sha256"]==sha(startup_raw)
+        and len(registration["opaque_callable_registrations"])==1,"different explicit V13 opaque source registration")
+    selected_registration=registration["opaque_callable_registrations"][0]
+    req(selected_registration["package"]=="golang.org/x/sys/cpu"
+        and selected_registration["bodyless_id"]=="go.func/v1:golang.org/x/sys/cpu#runtime_getAuxv"
+        and selected_registration["global_id"]=="go.global/v1:golang.org/x/sys/cpu#getAuxvFn"
+        and selected_registration["link_package"]=="runtime" and selected_registration["link_name"]=="getAuxv"
+        and len(selected_registration["global_references"])==3,"different exact prior source-only opaque callable registration")
+    req(nd.raw(previous_four/"candidate-startup-assets/startup-adapters.json")==startup_raw
+        and nd.raw(previous_four/"candidate-startup-assets/startup-bmi-pair.rs")==startup_hand
+        and nd.raw(previous_four/"candidate-startup-assets/startup-lz4-capabilities.rs")==lz4_hand,
+        "different retained exact four startup rows and previously qualified hand files")
     unchanged=dict(expected)
     old_stage_mode=stat.S_IMODE(stage.lstat().st_mode);stage.chmod(old_stage_mode|stat.S_IWUSR)
     try:
-        for name,raw_bytes in (("startup-adapters.json",startup_raw),("startup-bmi-pair.rs",startup_hand),("startup-lz4-capabilities.rs",lz4_hand)):
+        for name,raw_bytes in (("startup-adapters.json",startup_raw),("startup-bmi-pair.rs",startup_hand),("startup-lz4-capabilities.rs",lz4_hand),("startup-registrations.json",registration_raw)):
             p=stage/name;req(not os.path.lexists(p),"startup supplement overlaps prior source/hand input")
             nd.emit(p,raw_bytes);p.chmod(0o444)
             expected[p.relative_to(root).as_posix()]={"bytes":len(raw_bytes),"sha256":sha(raw_bytes)}
             nd.emit(proof/"candidate-startup-assets"/name,raw_bytes)
     finally:stage.chmod(old_stage_mode)
-    req(all(expected[n]==v for n,v in unchanged.items()) and len(expected)==len(unchanged)+3
+    req(all(expected[n]==v for n,v in unchanged.items()) and len(expected)==len(unchanged)+4
         and sha(nd.raw(manifest))==supplement["source_manifest_sha256"],"V12 changed prior original/source/hand manifest custody")
     check_source()
-    cli_manifest=stage/"startup-adapters.json"
+    startup_manifest=stage/"startup-adapters.json"
+    cli_manifest=stage/"startup-registrations.json"
     nd.emit_json(proof/"EXACT-V12-STARTUP-SUPPLEMENT.json",{
-        "retained_v11_manifest":nd.record(manifest),"explicit_v12_supplement":nd.record(cli_manifest),
+        "retained_v11_manifest":nd.record(manifest),"explicit_v12_supplement":nd.record(startup_manifest),"explicit_v13_registration":nd.record(cli_manifest),
         "startup_hand":nd.record(stage/"startup-bmi-pair.rs"),"startup_lz4_hand":nd.record(stage/"startup-lz4-capabilities.rs"),"selected_source_adapter_ids":sorted(selected_startup),
         "native_reexecution":False,"source_or_startup_execution_authority":False})
     PHASE="build_current_explicit_archive_owned_compiler"
@@ -531,8 +594,21 @@ def main():
                 req(all(row.get(k)==first.get(k) for k in ("owner","id","function","source","abi_sha256"))
                     and row["status"] in ("refused_unimplemented_executable_contract","refused") and bool(row.get("detail")),
                     "different actual explicit refused executable boundary row")
-            req(nested.get("startup_supplement_sha256")==sha(nd.raw(cli_manifest)) and nested.get("retained_resource_manifest_sha256")==sha(nd.raw(manifest)),
+            req(nested.get("startup_supplement_sha256")==sha(nd.raw(startup_manifest)) and nested.get("retained_resource_manifest_sha256")==sha(nd.raw(manifest)),
                 "different explicit V12 supplement and retained V11 source manifest custody")
+            req(nested.get("opaque_registration_supplement_sha256")==sha(nd.raw(cli_manifest)),
+                "different actual V13 opaque registration wrapper custody")
+            registration_receipts=nested.get("opaque_callable_registration_source_observations") or []
+            req(isinstance(registration_receipts,list) and len(registration_receipts)<=1,
+                "different actual opaque registration source observation roster")
+            if registration_receipts:
+                rr=registration_receipts[0]
+                req(rr["source"]==selected_registration and rr["checked_signature"]=="func() []uintptr"
+                    and rr["status"]=="exact_checked_source_registration_opaque_callable_storage_and_effect_unresolved_no_linkage_or_provider",
+                    "different exact opaque registration source-only custody")
+            else:
+                req(nested["stage"]=="source_prebind" and bool(nested.get("source_proof_refusals")),
+                    "missing opaque registration source observation without explicit refusal")
             startup_receipts=nested.get("startup_adapters_source_observations") or []
             req(isinstance(startup_receipts,list),"different actual startup source observation array")
             if startup_receipts:
@@ -570,6 +646,20 @@ def main():
             if graph is not None:
                 req(graph.get("startup_roots_queued") is True and graph.get("root_scope")=="whole_program_source_graph_all_startup",
                     "whole original graph did not retain actual startup roots")
+                req(graph.get("opaque_callable_registrations_selected")==1 and graph.get("opaque_callable_registration_pending",0)>=0
+                    and isinstance(graph.get("opaque_callable_registration_observations_complete"),bool),
+                    "different whole graph opaque callable registration selection/count")
+                reg_id=selected_registration["bodyless_id"]
+                operands=graph.get("opaque_callable_registration_operands_observed") or []
+                interned=graph.get("opaque_callable_registrations_interned") or []
+                observed_registration=graph.get("opaque_callable_registrations_observed") or []
+                req(all(isinstance(x,list) and len(x)==len(set(x)) and set(x)<={reg_id} for x in (operands,interned,observed_registration))
+                    and set(observed_registration)<=set(interned)<=set(operands),
+                    "different actual opaque registration observation/terminal distinctions")
+                if graph["opaque_callable_registration_observations_complete"]:
+                    req(graph["status"]=="complete_source_graph_observation_not_execution" and observed_registration==[reg_id]
+                        and graph["opaque_callable_registration_pending"]==0,
+                        "incomplete opaque registration falsely reported complete")
                 observed_startup=graph.get("startup_adapters_observed") or []
                 operands=graph.get("startup_adapter_source_operands_observed") or []
                 interned=graph.get("startup_adapters_interned") or []
@@ -589,6 +679,12 @@ def main():
                     and entry["startup_roots_queued"] is False and entry["actual_main"]
                     and not (entry.get("startup_adapters_observed") or []) and not (entry.get("startup_adapter_source_operands_observed") or [])
                     and not (entry.get("startup_adapters_interned") or []) and not entry.get("startup_adapters_selected",0)
+                    and not entry.get("opaque_callable_registrations_selected",0)
+                    and not (entry.get("opaque_callable_registration_operands_observed") or [])
+                    and not (entry.get("opaque_callable_registrations_interned") or [])
+                    and not (entry.get("opaque_callable_registrations_observed") or [])
+                    and not entry.get("opaque_callable_registration_pending",0)
+                    and not entry.get("opaque_callable_registration_observations_complete",False)
                     and entry["checked_startup_packages"]==54 and entry["checked_variable_initializers"]==384
                     and entry["checked_explicit_init_functions"]==8,
                     "different explicitly diagnostic-only entry root scope")
@@ -663,6 +759,46 @@ def main():
                 req(not nested.get(key) or cfg is not None,"actual source/IR receipt without disposable CFG")
             if nested.get("entry_only_byte_input_ir") is not None:
                 req(cfg is not None and nested["entry_only_byte_input_ir"]["status"]=="checked_entry_byte_input_ir_only","different actual input IR observation scope")
+            dynamic=nested.get("entry_only_provisional_dynamic")
+            if dynamic is not None:
+                req(cfg is not None and dynamic["status"] in ("refused","actual_provisional_dynamic_entry_cfg_bound_not_executable"),
+                    "different explicit actual provisional dynamic entry status")
+                dgraph=dynamic.get("graph");dir_cfg=dynamic.get("ir")
+                if dgraph is not None:
+                    req(not dgraph["startup_roots_queued"] and dgraph["root_scope"].startswith("entry_only_")
+                        and dgraph["actual_main"]==entry["actual_main"] and not dgraph.get("startup_adapters_selected",0)
+                        and not (dgraph.get("startup_adapter_source_operands_observed") or [])
+                        and not (dgraph.get("startup_adapters_interned") or []) and not (dgraph.get("startup_adapters_observed") or [])
+                        and not dgraph.get("opaque_callable_registrations_selected",0)
+                        and not (dgraph.get("opaque_callable_registration_operands_observed") or [])
+                        and not (dgraph.get("opaque_callable_registrations_interned") or [])
+                        and not (dgraph.get("opaque_callable_registrations_observed") or [])
+                        and not dgraph.get("opaque_callable_registration_pending",0)
+                        and not dgraph.get("opaque_callable_registration_observations_complete",False),
+                        "different provisional entry-only root scope")
+                if dynamic["status"]=="actual_provisional_dynamic_entry_cfg_bound_not_executable":
+                    req(dgraph is not None and dir_cfg is not None
+                        and dgraph["status"]=="complete_source_graph_observation_not_execution"
+                        and dir_cfg["status"]=="complete_entry_cfg_observation_not_execution"
+                        and dynamic["owner_terminal_type"]>0 and dynamic["child_terminal_type"]>0
+                        and dynamic["owner_terminal_type"]!=dynamic["child_terminal_type"]
+                        and len(dynamic["methods"])>0 and len({x["declaration"] for x in dynamic["methods"]})==len(dynamic["methods"])
+                        and all(x["declaration"] in actual for x in dynamic["methods"])
+                        and all(x["declaration"] in actual and actual[x["declaration"]]["mode"]!="generated_method"
+                            and x["checked_source_abi_sha256"]==actual[x["declaration"]]["abi_sha256"]
+                            for x in dynamic["provisional_checked_hand_shells"]),
+                        "different exact provisional concrete method/hand-shell/source ABI scope")
+            view_ir=nested.get("entry_only_single_view_ir")
+            if view_ir is not None:
+                req(isinstance(view_ir,list) and (not view_ir or (dynamic is not None and dynamic["status"]=="actual_provisional_dynamic_entry_cfg_bound_not_executable")),
+                    "entry-only view IR without actual provisional dynamic dispatch")
+                for row in view_ir:
+                    req(row["policy"]=="entry-only-disposable-source-and-ir-nil-copy-observation-not-execution"
+                        and row["outside_discharged"]==0 and row.get("outside_entry_only_unentered",0)>=0
+                        and len(row["observer_sites"])==len(row["consumer_sites"])>0,
+                        "different actual entry-only view IR observation or false outside-source execution grant")
+            if nested.get("entry_only_handle_ir") is not None:
+                req(dynamic is not None,"entry-only handle IR without actual provisional source graph")
             nd.emit_json(proof/"ACTUAL-V11-BOUNDARY-REFUSAL.json",nested)
             details={"actual_cut_boundary_refusal":nd.record(proof/"ACTUAL-V11-BOUNDARY-REFUSAL.json")}
         else:
@@ -703,7 +839,7 @@ def main():
                 "different exact retained startup source census")
     details["actual_selected_diagnostics"]=nd.record(diagnostic_path)
     nd.emit_json(proof/"RESULT.json",{"status":status,"schema":"treedb-original-v11-owned-hybrid-attempt/v1",
-        "actual_author_report":nd.record(report),"actual_manifest":nd.record(manifest),"actual_v12_startup_supplement":nd.record(cli_manifest),"actual_requested_operations":len(specs),
+        "actual_author_report":nd.record(report),"actual_manifest":nd.record(manifest),"actual_v12_startup_supplement":nd.record(startup_manifest),"actual_v13_startup_registration":nd.record(cli_manifest),"actual_requested_operations":len(specs),
         "compiler":compiler_pin,"native_reexecution":False,"manifest_author_reexecution":False,"original_source_rejoined":True,
         "rust_runtime_executed":False,"original_runtime_parity":False,**details})
 

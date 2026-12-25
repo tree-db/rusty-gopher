@@ -1,0 +1,70 @@
+{
+  "schema": "go2rust-manual-adapters/v13",
+  "source_policy": "ordinary-archived-owned-cut-with-startup-registrations-v1",
+  "startup_manifest_file": "startup-adapters.json",
+  "startup_manifest_sha256": "af2b86558cee0c2bb15ce7d2a487eaeb82032b28c0680302ad2ebe78ce32a9aa",
+  "opaque_callable_registrations": [
+    {
+      "package": "golang.org/x/sys/cpu",
+      "native_package_index": 140,
+      "explicit_init_ordinal": 1,
+      "root_owner": "go.source-region/v1:golang.org/x/sys/cpu#@modules/golang.org/x/sys@v0.48.0/cpu/runtime_auxv_go121.go:312",
+      "go_file": "@modules/golang.org/x/sys@v0.48.0/cpu/runtime_auxv_go121.go",
+      "go_sha256": "6eee9d1a593dce53d22545dc5d5f6ed9127a43e6568ef5f5521920946510d445",
+      "root_start": 312,
+      "root_end": 356,
+      "root_sha256": "1c21397555f43bd49623f610ff1816c3e3555d05c553d126d98ba5057c8751c1",
+      "use_start": 339,
+      "use_end": 354,
+      "use_sha256": "b1b94920186bded79df2af3492e4c7df156f5055d5d345f2f134d189fc581007",
+      "bodyless_id": "go.func/v1:golang.org/x/sys/cpu#runtime_getAuxv",
+      "bodyless_start": 278,
+      "bodyless_end": 310,
+      "bodyless_sha256": "ee7d6c335916266e3dc4a12019320ca700c60cf8c2e50ae965311ed9fdffb948",
+      "global_id": "go.global/v1:golang.org/x/sys/cpu#getAuxvFn",
+      "global_go_file": "@modules/golang.org/x/sys@v0.48.0/cpu/runtime_auxv.go",
+      "global_go_sha256": "d898ace395866bed261d403c8cd0ea6eab6d6d77f52042204957e389c38938cf",
+      "global_start": 277,
+      "global_end": 303,
+      "global_sha256": "80e674ed2906ab5c000cdf577d79d85d1a5b4de48f38e157a9107fbabb0ee990",
+      "global_references": [
+        {
+          "owner": "go.func/v1:golang.org/x/sys/cpu#getAuxv",
+          "access": "read",
+          "go_file": "@modules/golang.org/x/sys@v0.48.0/cpu/runtime_auxv.go",
+          "go_sha256": "d898ace395866bed261d403c8cd0ea6eab6d6d77f52042204957e389c38938cf",
+          "start": 336,
+          "end": 345,
+          "sha256": "5d61191cf91129b52d4571edfa7185585248e779b1f02a47827f62c75d186c62"
+        },
+        {
+          "owner": "go.func/v1:golang.org/x/sys/cpu#getAuxv",
+          "access": "read",
+          "go_file": "@modules/golang.org/x/sys@v0.48.0/cpu/runtime_auxv.go",
+          "go_sha256": "d898ace395866bed261d403c8cd0ea6eab6d6d77f52042204957e389c38938cf",
+          "start": 379,
+          "end": 388,
+          "sha256": "5d61191cf91129b52d4571edfa7185585248e779b1f02a47827f62c75d186c62"
+        },
+        {
+          "owner": "go.source-region/v1:golang.org/x/sys/cpu#@modules/golang.org/x/sys@v0.48.0/cpu/runtime_auxv_go121.go:312",
+          "access": "write",
+          "go_file": "@modules/golang.org/x/sys@v0.48.0/cpu/runtime_auxv_go121.go",
+          "go_sha256": "6eee9d1a593dce53d22545dc5d5f6ed9127a43e6568ef5f5521920946510d445",
+          "start": 327,
+          "end": 336,
+          "sha256": "5d61191cf91129b52d4571edfa7185585248e779b1f02a47827f62c75d186c62"
+        }
+      ],
+      "go_archive_bytes": 179980,
+      "go_archive_sha256": "8207b983ab0d5b622944cd829ddba07a793de2c23d047cbd634166820c4289db",
+      "link_package": "runtime",
+      "link_name": "getAuxv",
+      "link_go_file": "runtime.go",
+      "link_go_sha256": "fe478d164989b5cd5783c9820d99879623780ba353f836f499238e76efb24fd8",
+      "link_declaration_start": 9599,
+      "link_declaration_end": 9639,
+      "link_declaration_sha256": "562508e4afb32c4efd22a36e7a9110c60e3963401cdf291227f08de92a793ffc"
+    }
+  ]
+}
