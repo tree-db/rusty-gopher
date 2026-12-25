@@ -299,6 +299,20 @@ func(e irRustEmitter) printOperand(id IRValueID)(string,error){
 	if e.isInteger(ty)||base.Kind==IRTypeBasic&&(base.Basic==types.Bool||base.Basic==types.UntypedBool){
 		return v+".to_string().as_bytes()",nil
 	}
+	if base.Kind==IRTypeBasic&&(base.Basic==types.Float32||base.Basic==types.Float64||base.Basic==types.UntypedFloat){
+		// The pinned Go 1.26.3 runtime.printfloat32/64 uses
+		// strconv.AppendFloat('g', -1, bits), not Rust Display
+		// or older Go versions' fixed scientific diagnostic.
+		if e.p==nil||e.p.StockProfile==nil||e.p.StockProfile.GoVersion!="go1.26.3"||
+			e.p.StockProfile.GoOS!="linux"||e.p.StockProfile.GoArch!="amd64"{
+			return "",fmt.Errorf("builtin float print requires Go 1.26.3 Linux/amd64 shortest diagnostic profile")
+		}
+		want,helper:="f64","shortest_f64"
+		if base.Basic==types.Float32{want,helper="f32","shortest_f32"}
+		actual,err:=e.rustType(ty)
+		if err!=nil||actual!=want{return "",fmt.Errorf("builtin float print has unsupported checked scalar representation")}
+		return "crate::go_fmt_scalar::"+helper+"(&"+v+").as_slice()",nil
+	}
 	if base.Kind==IRTypePointer && base.Elem!=0 && int(base.Elem)<len(e.p.Types) {
 		layout,concrete:=concreteGoMemoryLayout(e.p.Types[base.Elem].Go,e.p.GoSizes)
 		rt,typeErr:=e.rustType(ty)
