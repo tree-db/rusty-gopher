@@ -119,86 +119,146 @@ func typedIRGoWorkerGraph(p *IRProgram,root *IRFunction,valueReceiver,closureRoo
     var scheduler *typedIRRuntimeTargetProvider
     if len(schedulers)==1{scheduler=schedulers[0]}
     if scheduler!=nil&&(scheduler.program!=p||scheduler.scheduler==nil){return fmt.Errorf("different prepared Go worker scheduler authority")}
-    seen:=map[IRSymbolID]bool{}
-    var visit func(*IRFunction,bool)error
-    visit=func(fn *IRFunction,allowReceiver bool)error{
-        // Only the authenticated closure root can receive the fresh
-        // worker-local capture Places reconstructed by its spawn.
-        literal:=fn!=nil&&fn==root&&closureRoot
-        if fn==nil||fn.Symbol==0||p.Function(fn.Symbol)!=fn||fn.Body==nil||fn.InitOwner||
-            (fn.Receiver!=0)!=allowReceiver||len(fn.CapturedCells)!=0||
-            (!literal&&(fn.Decl==nil||fn.Closure!=0||len(fn.Captures)!=0))||
-            (literal&&(allowReceiver||fn.Decl!=nil||fn.Closure==0))||
-            fn.ManualAdapter!=0||fn.localResource!=nil||fn.RangeDeferOwner!=0||len(fn.Blocks)<2||
-            fn.Entry==0||int(fn.Entry)>=len(fn.Blocks)||len(fn.Places)==0{
-            return fmt.Errorf("go worker requires a direct generated body without captures or opaque/deferred ownership")
-        }
-        if seen[fn.Symbol]{return nil}
-        seen[fn.Symbol]=true
-        checkSymbol:=func(id IRSymbolID)error{
-            if id==0{return nil}
-            if int(id)>=len(p.Symbols){return fmt.Errorf("go worker has invalid checked symbol")}
-            s:=p.Symbols[id]
-            if s.Kind==IRSymbolVar&&(s.Global||s.External){
-                if _,shared:=typedIRProveSharedChannelGlobal(p,id);!shared{return fmt.Errorf("go worker accesses shared source global storage")}
+    // Only the complete ordinary generated source closure can prove
+    // local callable origins. In particular no unsafe, foreign/native,
+    // interface/opaque owner or unknown root may supply a callable.
+    localScope:=bindings!=nil&&bindings.Program==p&&bindings.Graph!=nil&&typedIRConcurrentSelectScopeWithRuntime(p,scheduler)
+    type frameKey struct{symbol IRSymbolID;receiver,literal,local bool}
+    type directEdge struct{owner *IRFunction;op IRInstr}
+    seenThreads:=map[frameKey]bool{}
+    var thread func(*IRFunction,bool,bool)error
+    thread=func(threadRoot *IRFunction,rootReceiver,rootLiteral bool)error{
+        if threadRoot==nil{return fmt.Errorf("go worker requires a direct generated body without captures or opaque/deferred ownership")}
+        threadKey:=frameKey{threadRoot.Symbol,rootReceiver,rootLiteral,false}
+        if seenThreads[threadKey]{return nil}
+        seenThreads[threadKey]=true
+        seen:=map[frameKey]bool{}
+        var formations,indirect []*types.Signature
+        var directEdges []directEdge
+        usesLocal:=false
+        var visit func(*IRFunction,bool,bool,bool)error
+        visit=func(fn *IRFunction,allowReceiver,literal,localLiteral bool)error{
+            if fn==nil||fn.Symbol==0||p.Function(fn.Symbol)!=fn||fn.Body==nil||fn.InitOwner||
+                (fn.Receiver!=0)!=allowReceiver||
+                (!literal&&(fn.Decl==nil||fn.Closure!=0||len(fn.Captures)!=0))||
+                (literal&&(allowReceiver||fn.Decl!=nil||fn.Closure==0))||
+                fn.ManualAdapter!=0||fn.localResource!=nil||fn.RangeDeferOwner!=0||len(fn.Blocks)<2||
+                fn.Entry==0||int(fn.Entry)>=len(fn.Blocks)||len(fn.Places)==0{
+                return fmt.Errorf("go worker requires a direct generated body without captures or opaque/deferred ownership")
+            }
+            if localLiteral||len(fn.CapturedCells)!=0{
+                if !localScope||!typedIRWorkerLocalCells(bindings,fn){
+                    return fmt.Errorf("go worker requires a direct generated body without captures or opaque/deferred ownership")
+                }
+                usesLocal=true
+            }
+            key:=frameKey{fn.Symbol,allowReceiver,literal,localLiteral}
+            if seen[key]{return nil};seen[key]=true
+            checkSymbol:=func(id IRSymbolID)error{
+                if id==0{return nil}
+                if int(id)>=len(p.Symbols){return fmt.Errorf("go worker has invalid checked symbol")}
+                s:=p.Symbols[id]
+                if s.Kind==IRSymbolVar&&(s.Global||s.External){
+                    if _,shared:=typedIRProveSharedChannelGlobal(p,id);!shared{return fmt.Errorf("go worker accesses shared source global storage")}
+                }
+                return nil
+            }
+            for _,place:=range fn.Places[1:]{if err:=checkSymbol(place.Symbol);err!=nil{return err}}
+            for _,block:=range fn.Blocks[1:]{
+                switch block.Term.Kind{
+                case IRJump,IRBranch,IRReturn,IRUnreachable:
+                default:return fmt.Errorf("go worker has an unproved terminator")
+                }
+                for _,i:=range block.Instrs{
+                    if err:=checkSymbol(i.Symbol);err!=nil{return err}
+                    switch i.Op{
+                    case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRUnary,IRBinary,IRConvert,IRTuple,IRExtract,
+                        IRAddress,IRSliceView,IRAppend,IRCopy,IRLen,IRCap,IRMake,IRNew,
+                        IRRangeInit,IRRangeNext,IRComposite,IRMapLookup,IRDelete,IRClear,IRIsNil,IRChanSend,IRChanRecv:
+                        // Existing checked local operations. No new
+                        // box/interface/unsafe/native effect is admitted.
+                    case IRSelectCommit:
+                        if err:=verifyTypedIRSelectCommit(p,fn,i);err!=nil{return err}
+                    case IRFuncRef,IRMethodRef,IRMakeClosure:
+                        if !localScope{return fmt.Errorf("go worker requires an unproved operation/effect %d",i.Op)}
+                        usesLocal=true
+                        var target *IRFunction
+                        var sig *types.Signature
+                        var err error
+                        switch i.Op{
+                        case IRFuncRef:target,sig,err=typedIRWorkerLocalFuncRef(bindings,fn,i)
+                        case IRMethodRef:target,sig,err=typedIRWorkerLocalMethod(bindings,fn,i)
+                        case IRMakeClosure:target,sig,err=typedIRWorkerLocalClosure(bindings,fn,i)
+                        }
+                        if err!=nil{return err}
+                        formations=append(formations,sig)
+                        // Every concrete local formation, even if not
+                        // invoked on this execution, closes its actual
+                        // generated body's effects in the same thread.
+                        if err:=visit(target,i.Op==IRMethodRef,i.Op==IRMakeClosure,i.Op==IRMakeClosure);err!=nil{return err}
+                    case IRCall:
+                        if i.Callee!=0{
+                            if !localScope{return fmt.Errorf("go worker has an indirect or receiver invocation")}
+                            sig,err:=typedIRWorkerLocalIndirect(bindings,fn,i);if err!=nil{return err}
+                            usesLocal=true;indirect=append(indirect,sig);continue
+                        }
+                        if i.Symbol==0||int(i.Symbol)>=len(p.Symbols)||i.Closure!=0||i.Receiver!=IRReceiverNone{
+                            return fmt.Errorf("go worker has an indirect or receiver invocation")
+                        }
+                        s:=p.Symbols[i.Symbol]
+                        if scheduler!=nil&&scheduler.schedulerSymbol(i.Symbol){
+                            if err:=scheduler.checkSchedulerCall(fn,i);err!=nil{return err}
+                            continue
+                        }
+                        if s.Kind==IRSymbolBuiltin{
+                            if s.Object!=types.Universe.Lookup(s.Name){return fmt.Errorf("go worker has an unproved builtin invocation")}
+                            switch s.Name{
+                            case "close","print","println","panic","min","max","len","cap":
+                            default:return fmt.Errorf("go worker has an unproved builtin effect")
+                            }
+                            continue
+                        }
+                        target:=p.Function(i.Symbol)
+                        if s.External||target==nil||target.Instance!=i.Instance{return fmt.Errorf("go worker has an opaque or unproved direct invocation")}
+                        if localScope{directEdges=append(directEdges,directEdge{fn,i})}
+                        if err:=visit(target,false,false,false);err!=nil{return err}
+                    case IRGo:
+                        if err:=verifyTypedIRGoInstruction(p,fn,i);err!=nil{return err}
+                        if !typedIRGoArgumentsSend(p,fn,i){return fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
+                        if err:=thread(p.Function(i.Symbol),false,false);err!=nil{return err}
+                    case IRGoMethod:
+                        if err:=verifyTypedIRGoMethodBinding(bindings,fn,i);err!=nil{return err}
+                        if !typedIRGoArgumentsSend(p,fn,i){return fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
+                        if err:=thread(p.Function(i.Symbol),true,false);err!=nil{return err}
+                    case IRGoClosure:
+                        if !localScope{return fmt.Errorf("go worker requires an unproved operation/effect %d",i.Op)}
+                        usesLocal=true
+                        if err:=verifyTypedIRGoClosureBinding(bindings,fn,i,true);err!=nil{return err}
+                        if !typedIRGoArgumentsSend(p,fn,i){return fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
+                        // Nested worker gets fresh Send-capture Places;
+                        // its callable origins may never justify a local
+                        // indirect call in this synchronous graph.
+                        if err:=thread(p.Function(i.Symbol),false,true);err!=nil{return err}
+                    default:
+                        return fmt.Errorf("go worker requires an unproved operation/effect %d",i.Op)
+                    }
+                }
             }
             return nil
         }
-        for _,place:=range fn.Places[1:]{if err:=checkSymbol(place.Symbol);err!=nil{return err}}
-        for _,block:=range fn.Blocks[1:]{
-            switch block.Term.Kind{
-            case IRJump,IRBranch,IRReturn,IRUnreachable:
-            default:return fmt.Errorf("go worker has an unproved terminator")
-            }
-            for _,i:=range block.Instrs{
-                if err:=checkSymbol(i.Symbol);err!=nil{return err}
-                switch i.Op{
-                case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRUnary,IRBinary,IRConvert,IRTuple,IRExtract,
-                    IRAddress,IRSliceView,IRAppend,IRCopy,IRLen,IRCap,IRMake,IRNew,
-                    IRRangeInit,IRRangeNext,IRComposite,IRMapLookup,IRDelete,IRClear,IRIsNil,IRChanSend,IRChanRecv:
-                    // Local ordinary operations retain their existing proof.
-                case IRSelectCommit:
-                    if err:=verifyTypedIRSelectCommit(p,fn,i);err!=nil{return err}
-                    // Ordinary local checked memory operations; an actual
-                    // spawned call independently authenticates every moved value.
-                case IRCall:
-                    if i.Symbol==0||int(i.Symbol)>=len(p.Symbols)||i.Callee!=0||i.Closure!=0||i.Receiver!=IRReceiverNone{
-                        return fmt.Errorf("go worker has an indirect or receiver invocation")
-                    }
-                    s:=p.Symbols[i.Symbol]
-                    if scheduler!=nil&&scheduler.schedulerSymbol(i.Symbol){
-                        if err:=scheduler.checkSchedulerCall(fn,i);err!=nil{return err}
-                        continue
-                    }
-                    if s.Kind==IRSymbolBuiltin{
-                        if s.Object!=types.Universe.Lookup(s.Name){return fmt.Errorf("go worker has an unproved builtin invocation")}
-                        switch s.Name{
-                        case "close","print","println","panic","min","max","len","cap":
-                        default:return fmt.Errorf("go worker has an unproved builtin effect")
-                        }
-                        continue
-                    }
-                    target:=p.Function(i.Symbol)
-                    if s.External||target==nil||target.Instance!=i.Instance{
-                        return fmt.Errorf("go worker has an opaque or unproved direct invocation")
-                    }
-                    if err:=visit(target,false);err!=nil{return err}
-                case IRGo:
-                    if err:=verifyTypedIRGoInstruction(p,fn,i);err!=nil{return err}
-                    if !typedIRGoArgumentsSend(p,fn,i){return fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
-                    if err:=visit(p.Function(i.Symbol),false);err!=nil{return err}
-                case IRGoMethod:
-                    if err:=verifyTypedIRGoMethodBinding(bindings,fn,i);err!=nil{return err}
-                    if !typedIRGoArgumentsSend(p,fn,i){return fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
-                    if err:=visit(p.Function(i.Symbol),true);err!=nil{return err}
-                default:
-                    return fmt.Errorf("go worker requires an unproved operation/effect %d",i.Op)
+        if err:=visit(threadRoot,rootReceiver,rootLiteral,false);err!=nil{return err}
+        if usesLocal{
+            for _,edge:=range directEdges{
+                target:=bindings.Graph.Instance(edge.op.Instance)
+                if target==nil||target.External||!typedIRDiagnosticDirectCallSource(bindings,edge.owner,edge.op,target){
+                    return fmt.Errorf("go worker has an unproved actual local callable graph edge")
                 }
             }
+            return typedIRWorkerLocalOriginClosed(formations,indirect)
         }
         return nil
     }
-    return visit(root,valueReceiver)
+    return thread(root,valueReceiver,closureRoot)
 }
 
 func(e irRustEmitter) memoryGoThread(i IRInstr)(string,bool,error){

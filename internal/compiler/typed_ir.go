@@ -520,7 +520,9 @@ func newTypedIRProgramWithOwnedLifecycle(c *Compiler,d *typedIRDependencyCapsule
 	if owned!=nil&&(archive!=nil||localResource!=nil||d!=nil||dispositions!=nil||partition!=nil||ordinary!=nil||len(captured)!=1){
 		return nil,fmt.Errorf("different explicit v7 ordinary source registry")
 	}
-	if archive!=nil&&(localResource!=nil||d!=nil||dispositions!=nil||partition!=nil||ordinary!=nil||archive.graph==nil||
+	if archive!=nil&&(localResource!=nil||d!=nil||dispositions!=nil||partition!=nil||archive.graph==nil||
+        (ordinary!=nil)!=(archive.graph.resourceForeign!=nil)||
+        ordinary!=nil&&(ordinary.manifest.Schema!=typedIRManualArchivedResourceSchema||archive.compatibility!=nil)||
 		archive.graph.checker==nil||archive.graph.checker.c!=c||len(captured)!=1){return nil,fmt.Errorf("different actual archived ordinary source registry")}
 	if c==nil||c.fs==nil{return nil,fmt.Errorf("missing typed Go source")}
 	if ordinary!=nil&&(localResource!=nil||d!=nil||dispositions!=nil||partition!=nil||ordinary.compiler!=c||ordinary.program!=nil||len(captured)!=1){
@@ -605,6 +607,7 @@ func newTypedIRProgramWithOwnedLifecycle(c *Compiler,d *typedIRDependencyCapsule
 					// Keep the actual original checker declaration and
 					// graph provenance, not an emitted body or callable.
 					if dispositions!=nil&&dispositions.bodyless(pkg,d,obj){continue}
+                    if archive!=nil&&archive.graph.resourceForeign!=nil&&archive.graph.resourceForeign.bodyless(pkg,d,obj){continue}
 					return nil,fmt.Errorf("untyped or external body in %s",file.Path)
 				}
 				if ordinary!=nil&&ordinary.ownedBody(obj.Origin())!=nil{continue}

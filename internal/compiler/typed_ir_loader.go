@@ -288,7 +288,7 @@ func loadTypedIRWithOwnedV7Intent(src,selector,tests,externalManifest,capsuleMan
 		return nil,fmt.Errorf("v7 owned resources require separate ordinary checked source")
 	}
 	if len(archiveDiagnostics)>1{return nil,fmt.Errorf("different archive diagnostic transaction")}
-	if allowArchives&&(tests!="omit"||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||localV3Pending||sourceManifest!=""||ordinaryManifest!=""){
+	if allowArchives&&(tests!="omit"||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||localV3Pending||sourceManifest!=""){
 		return nil,fmt.Errorf("archived ordinary source requires a distinct ordinary checked command")
 	}
 
@@ -312,6 +312,9 @@ func loadTypedIRWithOwnedV7Intent(src,selector,tests,externalManifest,capsuleMan
 		if err!=nil{return nil,err}
 		*maintenanceModules=captured
 	}
+	archiveResource,resourceManifestSHA,err:=typedIRManualOrdinaryArchiveIntent(root,ordinaryManifest)
+    if err!=nil{return nil,err}
+    if ordinaryProfile&&allowArchives!=archiveResource{return nil,fmt.Errorf("different explicit ordinary resource archive schema")}
 	var selectedSourceModules *typedIRMaintenanceModuleSnapshot
 	if selectedSourceProfile||ordinaryProfile||owned!=nil{
 		captured,err:=typedIRCaptureMaintenanceModules(root);if err!=nil{return nil,err}
@@ -402,6 +405,7 @@ func loadTypedIRWithOwnedV7Intent(src,selector,tests,externalManifest,capsuleMan
 	if tests=="unit"{listArgs=append(listArgs,"-test")}
 	listArgs=append(listArgs,selector)
 	controlledArchiveDiscovery:=allowArchives&&typedIROrdinaryArchiveEligible(root,probe,environment)
+    if archiveResource&&!controlledArchiveDiscovery{return nil,fmt.Errorf("explicit archived resource requires actual fixed GOENV=off cache-only selection")}
 	if controlledArchiveDiscovery&&maintenanceProfile{
 		// The archive's repeated source selections use exactly the
 		// already verified frozen maintenance environment (GOENV=off),
@@ -435,7 +439,7 @@ func loadTypedIRWithOwnedV7Intent(src,selector,tests,externalManifest,capsuleMan
 	l:=&typedIRLoader{c:c,sizes:sizes,captured:map[*ast.File][]byte{}}
 	var archive *typedIROrdinaryArchivedSource
 	if controlledArchiveDiscovery&&typedIRArchivedRowsContainDependency(raw){
-		raw,archive,err=prepareTypedIROrdinaryArchivedSource(root,dir,probe,environment,envArgs,listArgs,archiveDiagnostics...)
+		raw,archive,err=prepareTypedIROrdinaryArchivedSourceWithResourceIntent(root,dir,probe,environment,envArgs,listArgs,archiveResource,archiveDiagnostics...)
 		if err!=nil{return nil,err}
 		l=archive.graph.checker
 		c=l.c
@@ -629,6 +633,11 @@ func loadTypedIRWithOwnedV7Intent(src,selector,tests,externalManifest,capsuleMan
 	}
 	ordinary,err:=prepareTypedIRManualOrdinaryResourceInput(c,ordinaryManifest,l.captured)
 	if err!=nil{return nil,err}
+    if ordinaryProfile&&(ordinary==nil||archiveResource&&externalSHA(ordinary.raw)!=resourceManifestSHA||
+        archiveResource!=(ordinary.manifest.Schema==typedIRManualArchivedResourceSchema)||
+        archiveResource!=(archive!=nil)||archiveResource&&(archive.graph==nil||archive.graph.resourceForeign==nil||archive.compatibility!=nil)){
+        return nil,fmt.Errorf("different actual explicit archived resource source and manifest transaction")
+    }
 	p,err:=newTypedIRProgramWithOwnedLifecycle(c,capsuleLocal,selectedSourceDispositions,privateInitializerPartition,ordinary,archive,localResourceSource,owned,l.captured)
 	if err!=nil{return nil,err}
 	if selectedSourceProfile||ordinaryProfile{
@@ -807,7 +816,9 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 	progress.phase("source.load")
 	var maintenanceModules *typedIRMaintenanceModuleSnapshot
 	if maintenance.Enabled{maintenanceModules=&typedIRMaintenanceModuleSnapshot{}}
-	allowArchives:=owned==nil&&mode=="none"&&tests=="omit"&&appendProfile==""&&sourceManifest==""&&ordinaryManifest==""&&
+	resourceArchive,_,resourceErr:=typedIRManualOrdinaryArchiveIntent(src,ordinaryManifest)
+    if resourceErr!=nil{fail("typed-ir-source",resourceErr.Error())}
+	allowArchives:=owned==nil&&mode=="none"&&tests=="omit"&&appendProfile==""&&sourceManifest==""&&(ordinaryManifest==""||resourceArchive)&&
 		externalManifest==""&&capsuleManifest==""&&nativeManifest==""&&len(manualOptions)<=1
 	program,err:=loadTypedIRWithOwnedV7Intent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives,owned,diagnosticTxn)
 	if err!=nil{fail("typed-ir-source",err.Error())}
@@ -1020,6 +1031,10 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 		}
 		r.host,err=prepareTypedIRManualOrdinaryHostProof(program,bindings,interfaces,r)
 		if err!=nil{typedIRReport(program,err)}
+        if r.manifest.Schema==typedIRManualArchivedResourceSchema{
+            if program.archiveSource==nil{fail("typed-ir-manual-local-resources","missing actual archived resource source")}
+            if err=program.archiveSource.prepareResourceForeignUse(program,bindings,interfaces);err!=nil{typedIRReport(program,err)}
+        }
 	}
 	progress.phase("rust.emit")
 	var deferredSourceMap, deferredArchiveMap *typedIRRustSourceMapCapture

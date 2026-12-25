@@ -90,7 +90,10 @@ func buildTypedIRInstanceGraphWithSourcePolicies(order []*Package,roots []typedI
 			if err:=plan.revalidate();err!=nil{return nil,err}
 		}
 		if ordinary!=nil{
-			if ordinary.program!=sourceProgram||plan!=nil||sourceProgram.localSourceDisposition!=nil||manual!=nil{return nil,fmt.Errorf("instance graph: different actual ordinary resource source plan")}
+			if ordinary.program!=sourceProgram||plan!=nil||sourceProgram.localSourceDisposition!=nil||manual!=nil||
+                (ordinary.manifest.Schema==typedIRManualArchivedResourceSchema)!=(sourceProgram.archiveSource!=nil){
+                return nil,fmt.Errorf("instance graph: different actual ordinary resource source plan")
+            }
 			for _,s:=range ordinary.sources{
 				local:=sourceProgram.localResourcePlanForSource(s)
 				if local==nil||local.program!=sourceProgram||local.source!=s{return nil,fmt.Errorf("instance graph: missing actual selected ordinary local source plan")}
@@ -157,6 +160,15 @@ func buildTypedIRInstanceGraphWithSourcePolicies(order []*Package,roots []typedI
 				!sourceProgram.selectedSourceDispositions.bodyless(d.p,d.decl,origin){return nil,fmt.Errorf("instance graph: different actual selected source-only bodyless declaration")}
 		}
 	}
+	if sourceProgram!=nil&&sourceProgram.archiveSource!=nil&&sourceProgram.archiveSource.graph.resourceForeign!=nil{
+        a:=sourceProgram.archiveSource.graph.resourceForeign
+        if sourceProgram.manualOrdinaryResources==nil||a.compiler!=sourceProgram.Compiler{return nil,fmt.Errorf("different actual archived resource foreign graph")}
+        for origin,receipt:=range a.bodylessOrigins{
+            d,ok:=q.decls[origin]
+            if !ok||receipt==nil||receipt.origin!=origin||receipt.pkg!=d.p||receipt.decl!=d.decl||q.packages[origin.Pkg()]!=d.p||
+                !a.bodyless(d.p,d.decl,origin){return nil,fmt.Errorf("different actual archived resource bodyless declaration")}
+        }
+    }
 	if err:=q.checkLocalResourceDeclarations();err!=nil{return nil,err}
 	if manual!=nil {
 		// Check the entire declared receipt set against the exact graph
@@ -382,6 +394,18 @@ func typedIRSameArgs(a,b []types.Type)bool {
 func(q *typedIRInstanceGraph) foreignBodylessFailure(fn *types.Func,use ast.Node)error{
 	if q==nil||q.selectedSourceProgram==nil||fn==nil{return nil}
 	p:=q.selectedSourceProgram;plan:=p.selectedSourceDispositions
+    if p.archiveSource!=nil&&p.archiveSource.graph.resourceForeign!=nil{
+        a:=p.archiveSource.graph.resourceForeign;origin:=fn.Origin();row:=a.bodylessOrigins[origin]
+        if row==nil{return nil}
+        d,ok:=q.decls[origin]
+        if !ok||row.origin!=origin||row.pkg!=d.p||row.decl!=d.decl||!a.bodyless(d.p,d.decl,origin){
+            return fmt.Errorf("changed actual archived resource bodyless declaration")
+        }
+        if use==nil{use=row.decl.Name}
+        span:=p.SpanNode(use);pos:=p.Compiler.fs.PositionFor(use.Pos(),false)
+        if span.File==0||!pos.IsValid(){return fmt.Errorf("archived resource foreign body is reached: %s",row.id)}
+        return irLowerFailure{pos:use.Pos(),source:pos,span:span,reason:"archived resource foreign body is reached: "+row.id}
+    }
 	if plan==nil{
 		if p.manualOrdinaryResources==nil{
 			// The pre-entry graph constructor authenticated the distinct

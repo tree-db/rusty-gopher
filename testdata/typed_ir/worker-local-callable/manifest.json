@@ -1,0 +1,131 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 1014,
+    "run": 51811453708,
+    "artifact": 17859235180,
+    "artifact_sha256": "ced0c4b9bab1acb5939988f7d1e1999565bd1a1b6a4a626fd8cbf930a36c5432",
+    "receipt_path": "testdata/typed_ir/worker-local-callable/retained-1014.json",
+    "receipt_sha256": "a763fd8c4dca1df9125ea65d914b895e0e513c93ae4d524315c8db8a15105620"
+  },
+  "cases": [
+    {
+      "id": "worker-local-pointer-method-returned-closure",
+      "neutral_source": "package main\ntype Counter struct{n int}\nfunc(p *Counter)bump(v int)int{p.n+=v;return p.n}\nfunc relay(f func(int)int,base int)func(int)int{\n shift:=base\n return func(v int)int{shift+=v;return f(shift)}\n}\nfunc worker(out chan int){\n p:=&Counter{n:1}\n f:=p.bump\n g:=relay(f,2)\n out<-g(3)\n out<-g(1)\n out<-p.n\n done:=make(chan int)\n go func(){done<-9}()\n out<- <-done\n}\nfunc main(){out:=make(chan int);go worker(out);for i:=0;i<4;i++{println(<-out)}}\n",
+      "required_markers": [
+        "crate::go_callable::Func::new",
+        ".call_or(",
+        "std::thread::spawn"
+      ]
+    },
+    {
+      "id": "worker-local-value-method-direct-literal-mutable-cell",
+      "neutral_source": "package main\ntype V struct{n int}\nfunc(v V)read()int{return v.n}\nfunc seven()int{return 7}\nfunc main(){\n out:=make(chan int)\n go func(){\n  v:=V{3}\n  f:=v.read\n  v.n=9\n  out<-f()\n  local:=seven\n  out<-local()\n  g:=func(x int)int{return x+v.n}\n  out<-g(2)\n  v.n=10\n  out<-g(2)\n  out<-func()int{return 13}()\n }()\n for i:=0;i<5;i++{println(<-out)}\n}\n",
+      "required_markers": [
+        "crate::go_callable::Func::new",
+        "crate::go_callable::Func::direct",
+        ".call_or(",
+        "std::thread::spawn"
+      ]
+    },
+    {
+      "id": "worker-local-method-target-global",
+      "neutral_source": "package main\nvar shared=5\ntype T struct{}\nfunc(p *T)get()int{return shared}\nfunc worker(out chan int){p:=new(T);f:=p.get;out<-f()}\nfunc main(){out:=make(chan int);go worker(out);println(<-out)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go worker accesses shared source global storage"
+    },
+    {
+      "id": "worker-local-function-target-global",
+      "neutral_source": "package main\nvar shared=6\nfunc get()int{return shared}\nfunc worker(out chan int){f:=get;out<-f()}\nfunc main(){out:=make(chan int);go worker(out);println(<-out)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go worker accesses shared source global storage"
+    },
+    {
+      "id": "worker-local-function-valued-global",
+      "neutral_source": "package main\nvar callback=func()int{return 7}\nfunc worker(out chan int){out<-callback()}\nfunc main(){out:=make(chan int);go worker(out);println(<-out)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go worker accesses shared source global storage"
+    },
+    {
+      "id": "worker-local-opaque-source-owner",
+      "neutral_source": "package main\nimport \"fmt\"\nfunc one()int{return 1}\nfunc worker(out chan int){f:=one;out<-f()}\nfunc main(){if false{fmt.Println(0)};out:=make(chan int);go worker(out);println(<-out)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go worker requires an unproved operation/effect"
+    },
+    {
+      "id": "worker-local-method-cross-thread-capture",
+      "neutral_source": "package main\ntype T int\nfunc(p *T)get()int{return int(*p)}\nfunc worker(out chan int){p:=new(T);*p=8;f:=p.get;go func(){out<-f()}()}\nfunc main(){out:=make(chan int);go worker(out);println(<-out)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go closure capture is not a checked immutable Send value"
+    },
+    {
+      "id": "worker-local-interface-origin",
+      "neutral_source": "package main\ntype I interface{get()int}\ntype T struct{}\nfunc(p *T)get()int{return 9}\nfunc worker(out chan int){var x I=new(T);f:=x.get;out<-f()}\nfunc main(){out:=make(chan int);go worker(out);println(<-out)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go worker requires an unproved operation/effect"
+    },
+    {
+      "id": "worker-local-callable-channel-cross-thread",
+      "neutral_source": "package main\nfunc main(){c:=make(chan func()int,1);c<-func()int{return 10};out:=make(chan int);go func(){out<-(<-c)()}();println(<-out)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go closure capture is not a checked immutable Send value"
+    },
+    {
+      "id": "worker-local-originless-nil-call",
+      "neutral_source": "package main\nfunc worker(out chan int){var f func()int;if false{f()};out<-11}\nfunc main(){out:=make(chan int);go worker(out);println(<-out)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go worker indirect invocation lacks a checked local callable origin"
+    },
+    {
+      "id": "worker-local-callable-nested-go-argument",
+      "neutral_source": "package main\nfunc sub(f func()int,out chan int){out<-f()}\nfunc worker(out chan int){f:=func()int{return 12};go sub(f,out)}\nfunc main(){out:=make(chan int);go worker(out);println(<-out)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go invocation argument is not a Send-compatible generated value"
+    },
+    {
+      "id": "worker-local-dormant-same-signature-global-formation",
+      "neutral_source": "package main\nvar shared=9\nfunc safe()int{return 1}\nfunc forbidden()int{return shared}\nfunc worker(out chan int){f:=safe;unused:=forbidden;_=unused;out<-f()}\nfunc main(){out:=make(chan int);go worker(out);println(<-out)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go worker accesses shared source global storage"
+    },
+    {
+      "id": "worker-local-nested-origin-not-outer-origin",
+      "neutral_source": "package main\nfunc worker(out chan int){\n var f func()int\n done:=make(chan int)\n go func(){g:=func()int{return 2};done<-g()}()\n <-done\n if false{f()}\n out<-3\n}\nfunc main(){out:=make(chan int);go worker(out);println(<-out)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go worker indirect invocation lacks a checked local callable origin"
+    },
+    {
+      "id": "worker-local-promoted-method-unproved-path",
+      "neutral_source": "package main\ntype A struct{}\nfunc(p *A)get()int{return 4}\ntype B struct{*A}\nfunc worker(out chan int){b:=B{new(A)};f:=b.get;out<-f()}\nfunc main(){out:=make(chan int);go worker(out);println(<-out)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "unproved actual worker-local bound method formation"
+    },
+    {
+      "id": "fixedbugs-issue10353",
+      "required_pass": true,
+      "source": {
+        "path": "test/fixedbugs/issue10353.go",
+        "bytes": 917,
+        "git": "87771d400d31c82176a18717f290659b7848d5ac",
+        "sha256": "45c43205031d69e62c9d2bc0962f553bff092f71887af03d3c3cc628cc6daf6c"
+      },
+      "output": null
+    }
+  ],
+  "prior_candidate": {
+    "path": "testdata/typed_ir/worker-local-callable/retained-1014.json",
+    "sha256": "a763fd8c4dca1df9125ea65d914b895e0e513c93ae4d524315c8db8a15105620",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 5,
+      "detail": "go worker requires an unproved operation/effect 24",
+      "line": 15,
+      "path": "issue10353.go"
+    }
+  }
+}

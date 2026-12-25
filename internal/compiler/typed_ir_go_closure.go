@@ -158,7 +158,7 @@ func(l *irASTLower) goClosureStmt(x *ast.GoStmt,ref typedIRCallableRef){
     if err!=nil||target==nil||l.binding.actualRangeReturnShell(closure)!=target||
         !typedIRRangeReturnIDsSame(slots,sourceSlots)||!typedIRRangeReturnIDsSame(slots,target.Captures)||
         l.binding.RangeReturnClosure(closure.ID)!=nil||l.binding.RangeBranchClosure(closure.ID)!=nil||
-        target.RangeDeferOwner!=0||len(target.CapturedCells)!=0{l.bad(x,reject)}
+        target.RangeDeferOwner!=0||!typedIRWorkerLocalCells(l.binding,target){l.bad(x,reject)}
     l.current()
     captureBlock:=l.cur
     var places []IRPlaceID
@@ -238,7 +238,19 @@ func verifyTypedIRGoClosureInstruction(p *IRProgram,owner *IRFunction,i IRInstr)
     if target==nil||target.Symbol!=i.Symbol||target.Closure!=i.Closure||target.Instance!=i.Instance||
         target.Decl!=nil||target.Body==nil||target.InitOwner||target.Receiver!=0||
         target.Package!=owner.Package||target.ManualAdapter!=0||target.localResource!=nil||
-        len(target.Captures)!=i.Index||len(target.CapturedCells)!=0||target.RangeDeferOwner!=0{return bad()}
+        len(target.Captures)!=i.Index||target.RangeDeferOwner!=0{return bad()}
+    // Own cells are allocated by the invoked body inside its worker;
+    // they are not the outer capture Places sampled and moved by GoStmt.
+    // The concrete binding separately authenticates their lexical owner.
+    own:=map[IRSymbolID]bool{}
+    outer:=map[IRSymbolID]bool{}
+    for _,slot:=range target.Captures{outer[slot]=true}
+    for _,slot:=range target.CapturedCells{
+        if slot==0||int(slot)>=len(p.Symbols)||own[slot]||outer[slot]{return bad()}
+        v:=p.Symbols[slot]
+        if v.Global||v.External||v.Kind!=IRSymbolVar||v.Package!=target.Package{return bad()}
+        own[slot]=true
+    }
     typ:=func(id IRTypeID)types.Type{
         if id==0||int(id)>=len(p.Types){return nil}
         return p.Types[id].Go
@@ -391,6 +403,10 @@ func verifyTypedIRGoClosureBinding(b *typedIRInstanceBindings,owner *IRFunction,
         b.RangeReturnClosure(closure.ID)!=nil||b.RangeBranchClosure(closure.ID)!=nil{
         return fmt.Errorf("different actual checked Go closure literal or caller instance")
     }
+    // The body may have checked local cells for synchronous closures
+    // created within the new worker. Authenticate those separately;
+    // the exact sampled outer slots below remain immutable Send values.
+    if !typedIRWorkerLocalCells(b,target){return fmt.Errorf("go closure has unproved worker-local captured cell ownership")}
     slots,err:=b.ClosureCaptures(closure.ID)
     actual,sourceErr:=b.closureSourceCaptures(closure.ID)
     if err!=nil||sourceErr!=nil||!typedIRRangeReturnIDsSame(slots,actual)||

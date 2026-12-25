@@ -71,6 +71,7 @@ type typedIRSelectedSourceUseProof struct {
 	bindings *typedIRInstanceBindings
 	planner *typedIRInterfacePlanner
 	source *typedIRSelectedSourceDispositions
+	archive *typedIRArchivedResourceForeign // explicit archived resource v2 unentered foreign source only
 	partition *typedIRSelectedPrivateInitializerPartition // nil ordinary full-source mode
 	checked typedIRSelectedSourceUseReceipt
 }
@@ -138,16 +139,31 @@ func typedIRSelectedVisitSourceObjects(info *types.Info,n ast.Node,visit func(ty
 func (r *typedIRSelectedSourceUseProof) collect()(typedIRSelectedSourceUseReceipt,error){
 	var out typedIRSelectedSourceUseReceipt
 	fail:=func()(typedIRSelectedSourceUseReceipt,error){return typedIRSelectedSourceUseReceipt{},fmt.Errorf("different actual selected-source no-enter use proof")}
-	if r==nil||r.program==nil||r.bindings==nil||r.planner==nil||r.source==nil{return fail()}
+	if r==nil||r.program==nil||r.bindings==nil||r.planner==nil||(r.source==nil)==(r.archive==nil){return fail()}
 	p,b,q,d:=r.program,r.bindings,r.planner,r.source
 	partition:=r.partition
 	g:=b.Graph
-	if p.selectedSourceDispositions!=d||p.privateInitializerPartition!=partition||p.Compiler==nil||d.compiler!=p.Compiler||
+    var origins map[*types.Func]*typedIRSelectedBodylessReceipt
+    var bodyless func(*Package,*ast.FuncDecl,*types.Func)bool
+    var manifestSHA string
+    if d!=nil{
+        if p.selectedSourceDispositions!=d||d.compiler!=p.Compiler{return fail()}
+        if err:=d.revalidate();err!=nil{return out,err}
+        origins,bodyless,manifestSHA=d.bodylessOrigins,d.bodyless,d.manifestSHA
+    }else{
+        a:=r.archive
+        if partition!=nil||p.selectedSourceDispositions!=nil||p.ownedV7!=nil||p.manualPlan!=nil||p.archiveSource==nil||
+            p.archiveSource.graph==nil||p.archiveSource.graph.resourceForeign!=a||a.compiler!=p.Compiler||
+            p.manualOrdinaryResources==nil||p.manualOrdinaryResources.manifest.Schema!=typedIRManualArchivedResourceSchema||
+            p.manualOrdinaryResources.program!=p{return fail()}
+        if err:=p.archiveSource.verify(p);err!=nil{return out,err}
+        origins,bodyless,manifestSHA=a.bodylessOrigins,a.bodyless,externalSHA(p.manualOrdinaryResources.raw)
+    }
+	if p.privateInitializerPartition!=partition||p.Compiler==nil||
 		b.Program!=p||g==nil||g.selectedSourceProgram!=p||g.expanded!=len(g.instances)||
 		q.program!=p||q.inventoryPending||(q.familyBindings!=nil&&q.familyBindings!=b)||
 		(q.stock!=nil&&(q.stock.program!=p||q.stock.owner!=q||q.stock.bindings!=b))||
-		len(p.Packages)<2||len(p.Files)<2||len(p.Symbols)==0||len(d.bodylessOrigins)==0{return fail()}
-	if err:=d.revalidate();err!=nil{return out,err}
+		len(p.Packages)<2||len(p.Files)<2||len(p.Symbols)==0||len(origins)==0{return fail()}
 	omittedNodes:=map[ast.Node]*typedIRSelectedPrivateInitializerReceipt{}
 	omittedSpans:=map[IRFileID][]IRSpan{}
 	omittedRows:=map[*types.Initializer]bool{}
@@ -174,8 +190,8 @@ func (r *typedIRSelectedSourceUseProof) collect()(typedIRSelectedSourceUseReceip
 			if overlap{return fail()}
 		}
 	}
-	out.ManifestSHA256=d.manifestSHA
-	out.UnenteredBodyless=make([]typedIRSelectedSourceBodylessUseRow,0,len(d.bodylessOrigins))
+	out.ManifestSHA256=manifestSHA
+	out.UnenteredBodyless=make([]typedIRSelectedSourceBodylessUseRow,0,len(origins))
 	out.Packages=make([]typedIRSelectedSourcePackageUseRow,0,len(p.Packages)-1)
 	// In the explicit combined capsule v4 scope, the existing
 	// manual unsafe omission entries are also source-only original
@@ -192,7 +208,7 @@ func (r *typedIRSelectedSourceUseProof) collect()(typedIRSelectedSourceUseReceip
 			row,err:=typedIRManualUnsafeOmissionSource(p,g,entry)
 			if err!=nil{return out,err}
 			if row==nil||row.origin==nil||row.decl==nil||row.pkg==nil||
-				row.origin.Origin()!=row.origin||d.bodylessOrigins[row.origin]!=nil||
+				row.origin.Origin()!=row.origin||origins[row.origin]!=nil||
 				unsafeOrigins[row.origin]!=nil{return fail()}
 			unsafeOrigins[row.origin]=row
 			out.UnenteredUnsafe=append(out.UnenteredUnsafe,entry)
@@ -207,7 +223,7 @@ func (r *typedIRSelectedSourceUseProof) collect()(typedIRSelectedSourceUseReceip
 		}
 	}
 	bad:=func(fn *types.Func)bool{
-		return fn!=nil&&(d.bodylessOrigins[fn.Origin()]!=nil&&adapted[fn.Origin()]==nil||unsafeOrigins[fn.Origin()]!=nil)
+		return fn!=nil&&(origins[fn.Origin()]!=nil&&adapted[fn.Origin()]==nil||unsafeOrigins[fn.Origin()]!=nil)
 	}
 	badVar:=func(v *types.Var)bool{return partition!=nil&&v!=nil&&partition.byVar[v]!=nil}
 	badObject:=func(obj types.Object)bool{
@@ -243,12 +259,12 @@ func (r *typedIRSelectedSourceUseProof) collect()(typedIRSelectedSourceUseReceip
 	}
 	// First join the complete opt-in bodyless roster to original
 	// source declarations still retained by the actual graph.
-	for origin,row:=range d.bodylessOrigins{
+	for origin,row:=range origins{
 		if row==nil||origin==nil||origin!=origin.Origin()||row.origin!=origin||
 			row.pkg==nil||row.pkg.Type!=origin.Pkg()||row.pkg.Info==nil||row.decl==nil||
 			row.decl.Body!=nil||row.decl.Name==nil||row.pkg.Info.Defs[row.decl.Name]!=origin||
 			row.file==nil||p.packageIDs[row.pkg.Type]==0||g.packages[row.pkg.Type]!=row.pkg||
-			!d.bodyless(row.pkg,row.decl,origin){return fail()}
+			!bodyless(row.pkg,row.decl,origin){return fail()}
 		source,ok:=g.decls[origin]
 		if !ok||source.p!=row.pkg||source.decl!=row.decl{return fail()}
 		file,span,sha,err:=typedIRSelectedSourceUseRegion(p,row.pkg,row.decl)
@@ -273,7 +289,7 @@ func (r *typedIRSelectedSourceUseProof) collect()(typedIRSelectedSourceUseReceip
 	}
 	sort.Slice(out.UnenteredBodyless,func(i,j int)bool{return out.UnenteredBodyless[i].ID<out.UnenteredBodyless[j].ID})
 	for j:=1;j<len(out.UnenteredBodyless);j++{if out.UnenteredBodyless[j-1].ID==out.UnenteredBodyless[j].ID{return fail()}}
-	if len(out.AdaptedBodyless)!=len(adapted)||len(out.AdaptedBodyless)+len(out.UnenteredBodyless)!=len(d.bodylessOrigins){return fail()}
+	if len(out.AdaptedBodyless)!=len(adapted)||len(out.AdaptedBodyless)+len(out.UnenteredBodyless)!=len(origins){return fail()}
 	sort.Slice(out.AdaptedBodyless,func(i,j int)bool{return out.AdaptedBodyless[i].ID<out.AdaptedBodyless[j].ID})
 	for j:=1;j<len(out.AdaptedBodyless);j++{if out.AdaptedBodyless[j-1].ID==out.AdaptedBodyless[j].ID{return fail()}}
 
@@ -291,7 +307,7 @@ func (r *typedIRSelectedSourceUseProof) collect()(typedIRSelectedSourceUseReceip
 		if x==nil||x.ID!=IRInstanceID(j+1)||g.Instance(x.ID)!=x{return fail()}
 		if bad(x.Origin){
 			if row:=unsafeOrigins[x.Origin.Origin()];row!=nil{return out,refuse(x.Origin,row.decl.Name)}
-			return out,refuse(x.Origin,d.bodylessOrigins[x.Origin.Origin()].decl.Name)
+			return out,refuse(x.Origin,origins[x.Origin.Origin()].decl.Name)
 		}
 		refs,ok:=g.refs[x.ID]
 		if !ok||refs==nil{return fail()}
@@ -435,7 +451,7 @@ func (r *typedIRSelectedSourceUseProof) collect()(typedIRSelectedSourceUseReceip
 				case *ast.FuncDecl:
 					origin,_:=pkg.Info.Defs[decl.Name].(*types.Func)
 					if decl.Body==nil{
-						if origin==nil||!d.bodyless(pkg,decl,origin){return fail()}
+						if origin==nil||!bodyless(pkg,decl,origin){return fail()}
 						continue
 					}
 					if decl.Recv!=nil||decl.Name.Name!="init"{continue}

@@ -1,0 +1,150 @@
+{
+  "cases": [
+    {
+      "batch_diagnostics": {
+        "global_failure": {
+          "code": "typed-ir-unsupported",
+          "column": 5,
+          "detail": "go worker accesses shared source global storage",
+          "line": 13,
+          "path": "bug067.go"
+        },
+        "sha256": "041ad15150f0634920d74ccc2c964dc38853ac98483c444ae4b734bd0a2a8867",
+        "summary": {
+          "dependency_blocked": 0,
+          "direct_failure": 0,
+          "local_ir_checked": 1,
+          "manual_selected": 0,
+          "not_selected": 0,
+          "unprobed": 0
+        }
+      },
+      "diagnostics": [
+        {
+          "code": "typed-ir-unsupported",
+          "column": 5,
+          "detail": "go worker accesses shared source global storage",
+          "line": 13,
+          "path": "bug067.go"
+        }
+      ],
+      "id": "fixedbugs-bug067",
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_build": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "profiles": {},
+      "source_sha256": "9151da8862a82fc6f6902425799bf886ea1c8707737b895cf3144f46ba681963",
+      "status": "structured-compiler-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "db9acd36f10295b047c4a6591571f31f8d81a85658031ccde58d66b9cb196e05",
+        "stdout": "66c718a65b2a083dd38e72dc03a918fc938258affcc92087325b41fe5ead1a9d"
+      },
+      "upstream": "test/fixedbugs/bug067.go"
+    },
+    {
+      "batch_diagnostics": {
+        "global_failure": {
+          "code": "typed-ir-unsupported",
+          "column": 5,
+          "detail": "go worker requires an unproved operation/effect 24",
+          "line": 15,
+          "path": "issue10353.go"
+        },
+        "sha256": "349fa4f1cede2892a406c246957c2773c92df25cc7f6382ee24901a0eb65ef3b",
+        "summary": {
+          "dependency_blocked": 0,
+          "direct_failure": 0,
+          "local_ir_checked": 4,
+          "manual_selected": 0,
+          "not_selected": 0,
+          "unprobed": 0
+        }
+      },
+      "diagnostics": [
+        {
+          "code": "typed-ir-unsupported",
+          "column": 5,
+          "detail": "go worker requires an unproved operation/effect 24",
+          "line": 15,
+          "path": "issue10353.go"
+        }
+      ],
+      "id": "fixedbugs-issue10353",
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_build": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "profiles": {},
+      "source_sha256": "45c43205031d69e62c9d2bc0962f553bff092f71887af03d3c3cc628cc6daf6c",
+      "status": "structured-compiler-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "9c3276bca270c7cdab3b8b5b8de498a8fa9351603d34536d45ff74d00e5b35f2",
+        "stdout": "c9a0eef1fe5b2971ff455f2ee10374db9dd86a0e98d4ffc8f2747a880ea360d5"
+      },
+      "upstream": "test/fixedbugs/issue10353.go"
+    },
+    {
+      "batch_diagnostics": {
+        "global_failure": null,
+        "sha256": "68671c103d088e4c96b14b875651171d5068f93e132a9f527de4d8ce9338bfba",
+        "summary": {
+          "dependency_blocked": 0,
+          "direct_failure": 1,
+          "local_ir_checked": 2,
+          "manual_selected": 0,
+          "not_selected": 0,
+          "unprobed": 0
+        }
+      },
+      "diagnostics": [
+        {
+          "code": "typed-ir-unsupported",
+          "column": 3,
+          "detail": "go closure capture is not a checked immutable Send value",
+          "line": 32,
+          "path": "issue13169.go"
+        }
+      ],
+      "id": "fixedbugs-issue13169",
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_build": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "profiles": {},
+      "source_sha256": "8b4a6fef5f628c9f7fe9bd047510731dbda7641e5e82b7acb3b52f86201df8d6",
+      "status": "structured-compiler-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "d9945bc7d122bdd1e20efcc7ce8f69a8856bece05fa6e994d331eec1b3430b91",
+        "stdout": "fcc60882a155196b3b259a610b7e08fe1db97a2d542f2a9ee7f65726d1c85ccb"
+      },
+      "upstream": "test/fixedbugs/issue13169.go"
+    }
+  ],
+  "compiler_sha256": "158ccb3818aa5132eecc2739e00f4648295f126adc4342f10e3b8c173b8365e1",
+  "go": "go version go1.26.3 linux/amd64",
+  "manifest_sha256": "8e0f9e63892d3d562df0bfddaf2b9076d4613c969f6009dc8e7bf50416fd4566",
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "schema": "rusty-gopher-ordinary-plain-run-baseline/v1"
+}
