@@ -1,6 +1,7 @@
 package compiler
 
 import (
+    "bytes"
     "encoding/json"
     "fmt"
     "os"
@@ -170,4 +171,62 @@ func TestTypedIRArchiveSelectedGoOriginalSourceCheck(t *testing.T){
     // attempt to lower the previously measured unsupported append.
     proof:=archiveTestSelectedGoFileVersions(t,app)
     t.Logf("original frozen source-only checked file versions %s; no native or Rust application execution",proof)
+}
+
+type archiveTestSelectedFixedPin struct{bytes int;sha string}
+var archiveTestSelectedFixedPins=map[string]archiveTestSelectedFixedPin{
+    "actual-selected-go-fixed-slots-checked-file-versions.json":{37,"5ceea729efcaeb5b8072bf82da6739b75eadea6466aaa4b0acbb5a9134c80487"},
+    "actual-selected-go-fixed-slots-go.stdout":{152,"76e868b9847815ec7289e762641fdd153445f693cefab96a48f000d632b1d3b3"},
+    "actual-selected-go-fixed-slots-selected-go-metadata.stdout":{124113,"a7a150017068f5cee223c77ae0e0fb61439191e9aca69cfe17b25da932e392bc"},
+    "actual-selected-go-fixed-slots-translate.stdout":{45,"836a13b4bcbe8a1a475f66cdb1536274acd15ca90f7de48d42eedfcaf53b1841"},
+    "actual-selected-go-fixed-slots-go-build.status":{2,"9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"},
+    "actual-selected-go-fixed-slots-go.status":{2,"9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"},
+    "actual-selected-go-fixed-slots-selected-go-metadata.status":{2,"9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"},
+    "actual-selected-go-fixed-slots-translate.status":{2,"9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"},
+    "actual-selected-go-fixed-slots-go-build.stdout":{0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+    "actual-selected-go-fixed-slots-go-build.stderr":{0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+    "actual-selected-go-fixed-slots-go.stderr":{0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+    "actual-selected-go-fixed-slots-selected-go-metadata.stderr":{0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+    "actual-selected-go-fixed-slots-translate.stderr":{0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+    "actual-selected-go-fixed-slots-original-donor-0.bin":{181,"fb4033a1297f539db749fee9444471ff9f6923481a65c7944d557acf5a69f468"},
+    "actual-selected-go-fixed-slots-original-donor-1.bin":{181,"e35668fc47b689c40a49b11f9f9b871b3cb25b04b18c6cf9b4bb31c5bb10af68"},
+    "actual-selected-go-fixed-slots-original-donor-2.bin":{34,"7af63a4b437836e9c25eb2401f0af31b08d99bd14400ad7f8dfbbff033e056fb"},
+    "actual-selected-go-fixed-slots-original-donor-3.bin":{35,"62a0603199c71e6c7110e6e35e95eb1dc3fb8d664878a8efd85b179f7a363eae"},
+    "actual-selected-go-fixed-slots-original-donor-4.bin":{51,"5bff341b321ee5ebd66e731df76514af7e8ce0a0d59fa942b097c1e42d4cc80a"},
+    "actual-selected-go-fixed-slots-original-donor-5.bin":{30,"780622331415eef07e692edefb1e3e56424216c54832c38cd9cc624e78f401d3"},
+    "actual-selected-go-fixed-slots-original-donor-6.bin":{13,"057832e214e3982112b026cc1c0096580e8310d86c6343c328ee53791fe86824"},
+    "actual-selected-go-fixed-slots-original-donor-7.bin":{18,"e9f438c313269b08833b4fb7e15435dbfaa110d1cf3ef5e3fc81c410a306ae83"},
+    "actual-selected-go-fixed-slots-original-donor-8.bin":{32,"fd16773fdc57946663c67642d2b0d86a5873d4d9f55521a0cd246579f8ce0147"},
+    "actual-selected-go-fixed-slots-original-local-0.bin":{72,"e3c5d231339b04c5598ddf96c14fc956d33dbde51284ec023ac263336a75c26b"},
+}
+func archiveTestSelectedFixedRetained(t *testing.T,dir string)map[string][]byte{
+    t.Helper()
+    actual,err:=filepath.EvalSymlinks(dir)
+    if err!=nil||actual!=dir||!filepath.IsAbs(dir){t.Fatal("different canonical retained fixed-slot evidence directory")}
+    entries,err:=os.ReadDir(dir)
+    if err!=nil||len(entries)!=len(archiveTestSelectedFixedPins){t.Fatal("different exact retained fixed-slot evidence roster")}
+    result:=map[string][]byte{}
+    for _,entry:=range entries{
+        pin,ok:=archiveTestSelectedFixedPins[entry.Name()]
+        if !ok||!entry.Type().IsRegular(){t.Fatal("unowned retained fixed-slot evidence")}
+        raw,err:=os.ReadFile(filepath.Join(dir,entry.Name()))
+        if err!=nil||len(raw)!=pin.bytes||externalSHA(raw)!=pin.sha{t.Fatalf("different retained fixed-slot source/native receipt: %s",entry.Name())}
+        result[entry.Name()]=raw
+    }
+    return result
+}
+func archiveTestSelectedFixedJoinRetained(t *testing.T,prior map[string][]byte,app,cache string,v archiveTestVariation,selected []byte){
+    t.Helper()
+    const name="actual-selected-go-fixed-slots"
+    old,err:=archiveTestNormalizedSelected(prior[name+"-selected-go-metadata.stdout"])
+    now,err2:=archiveTestNormalizedSelected(selected)
+    if err!=nil||err2!=nil||!reflect.DeepEqual(old,now){t.Fatalf("different actual fixed-slot selected native metadata: %v %v",err,err2)}
+    for i,member:=range v.baseMembers{
+        raw,err:=os.ReadFile(filepath.Join(cache,"example.test/base@v1.0.0",member.name))
+        if err!=nil||!bytes.Equal(raw,prior[fmt.Sprintf("%s-original-donor-%d.bin",name,i)]){t.Fatal("different retained original fixed-slot donor bytes")}
+    }
+    for i,member:=range v.localMembers{
+        raw,err:=os.ReadFile(filepath.Join(app,member.name))
+        if err!=nil||!bytes.Equal(raw,prior[fmt.Sprintf("%s-original-local-%d.bin",name,i)]){t.Fatal("different retained original fixed-slot local bytes")}
+    }
 }
