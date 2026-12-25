@@ -137,7 +137,7 @@ func typedIROwnedLifecycleDirectHandleFence(p *IRProgram,owner *types.Named,
 					!types.Identical(errVar.Type(),types.Universe.Lookup("error").Type()){problem=n;return false}
 				return true
 			}
-			if isHandle(tv.Type()){
+			if isHandle(tv.Type){
 				// Parenthesized expression is checked at its original
 				// inner operand once; all parent context is retained.
 				if _,ok:=e.(*ast.ParenExpr);ok{return true}
