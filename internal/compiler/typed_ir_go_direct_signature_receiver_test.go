@@ -37,9 +37,24 @@ func TestTypedIRGoDirectSignatureReceiverInternOrder(t *testing.T){
             }}
             if count!=1{t.Fatal("missing unique actual nested direct go operation")}
             canonical,ok:=p.Types[op.Type].Go.(*types.Signature)
-            if !ok||(canonical.Recv()!=nil)!=methodFirst{t.Fatalf("different actual canonical receiver order: %v",canonical)}
+            if !ok||(methodFirst&&canonical.Recv()==nil){t.Fatalf("missing actual canonical receiver collision: %v",canonical)}
             if err=verifyTypedIRGoInstruction(p,outer,op);err!=nil{t.Fatal(err)}
             if err=typedIRGoWorkerGraph(p,outer,false,false,scratch.b);err!=nil{t.Fatal(err)}
+            // Reversing physical declarations does not promise which
+            // equivalent row the concrete graph interns first. Also
+            // exercise the other actual Go signature representative
+            // explicitly, without changing the checked target or shape.
+            origin,ok:=p.Symbols[op.Symbol].Object.(*types.Func)
+            if !ok||origin==nil{t.Fatal("missing actual direct checked symbol")}
+            receiverless,ok:=origin.Type().(*types.Signature)
+            if !ok||receiverless.Recv()!=nil||!types.Identical(canonical,receiverless){
+                t.Fatal("different actual receiverless signature shape")
+            }
+            p.Types[op.Type].Go=receiverless
+            directErr:=verifyTypedIRGoInstruction(p,outer,op)
+            workerErr:=typedIRGoWorkerGraph(p,outer,false,false,scratch.b)
+            p.Types[op.Type].Go=canonical
+            if directErr!=nil||workerErr!=nil{t.Fatalf("receiverless canonical representative failed: %v %v",directErr,workerErr)}
             // Same visible signature, real receiverful target: no receiver
             // grant even though the canonical shape compares identical.
             malformed:=op
