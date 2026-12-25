@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
       - uses: ./.github/actions/toolchain
       - name: Authenticate immutable source candidate and local verifier tools
         shell: bash
@@ -53,14 +53,15 @@ jobs:
           expected=$(printf '%s\n' 'internal/compiler/main.go' 'internal/compiler/typed_ir_manual_local_resource_original_use.go' 'internal/compiler/typed_ir_manual_archived_resource_startup.go' 'internal/compiler/typed_ir_manual_ordinary_resource_input.go' 'internal/compiler/typed_ir_loader.go' 'internal/compiler/typed_ir.go' 'internal/compiler/typed_ir_manual_adapter.go' 'internal/compiler/typed_ir_manual_bodyless.go' 'internal/compiler/typed_ir_instances.go' 'internal/compiler/typed_ir_selected_source_use.go' 'internal/compiler/typed_ir_manual_ordinary_resource_host.go' 'internal/compiler/typed_ir_ordinary_archived_source.go' 'internal/compiler/typed_ir_manual_archived_resource_startup_test.go' 'testdata/typed_ir/archive_resource_startup_neutral/donor/foreign.go' 'testdata/typed_ir/archive_resource_startup_neutral/donor/foreign_amd64.s' 'testdata/typed_ir/archive_resource_startup_neutral/revisions/main.go.txt' 'testdata/typed_ir/archive_resource_startup_neutral/manual/startup.rs' 'testdata/typed_ir/archive_resource_startup_neutral/manual/manifest.json' 'testdata/typed_ir/archive_resource_startup_neutral/resource-manifest.json.txt' 'docs/typed-ir-archive-resource-startup.md' 'scripts/verify/qualify-typed-ir-archive-resource-startup.py' '.github/workflows/typed-ir-archive-resource-startup.yml' | LC_ALL=C sort)
           test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
           printf '%s  %s\n' \
-            'a698d070a55527d0cdb3729b7772926c6181e05789062e1c59c983873392d6bc' scripts/verify/qualify-typed-ir-archive-resource-startup.py \
+            'fe079e8173251ee1d05f2dbc01caa28999e137a197c4b34379757d7f0f67b954' scripts/verify/qualify-typed-ir-archive-resource-startup.py \
             'c7b2cac4c90036f6fa4ea9e747549f2cec683d10e52f57ed27acffa7715dca21' scripts/verify/qualify-typed-ir-manual-regeneration.py \
             '9055b1fe33318a1a13c77983fb6ba42a3d21cd2f327b66350f5c8b19f436b42b' scripts/verify/capture-treedb-page-native-baseline.py \
             'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
             '5c29dd5e44b2e467990aee54d5a1661ac40d77f0a5d22eea0647a57a1fd071bf' scripts/verify/verify-typed-ir-manual.py | sha256sum --strict --check
-          go test ./internal/compiler -run '^TestTypedIRManualArchivedStartupManifest$' -count=1
-          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$RUNNER_TEMP/archive-startup-compiler" .
-      - name: Fetch exact prior qualified negative and retained native/object custody
+          test "$(git rev-parse HEAD^2^)" = '45463cf67cfd1b2b7627992391160c21b0fb2e10'
+          test "$(git rev-parse HEAD^2:internal/compiler)" = "$(git rev-parse 45463cf67cfd1b2b7627992391160c21b0fb2e10:internal/compiler)"
+          test "$(git diff --name-only --no-renames 45463cf67cfd1b2b7627992391160c21b0fb2e10 HEAD^2 | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/typed-ir-archive-resource-startup.yml' 'scripts/verify/qualify-typed-ir-archive-resource-startup.py')"
+      - name: Fetch exact previous successful emission and retained native/negative custody
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -68,21 +69,21 @@ jobs:
           set -euo pipefail
           prior="$RUNNER_TEMP/retained-archive-startup-first.zip"
           test ! -e "$prior"
-          curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 900 --max-filesize 24324129 --noproxy '*' \
+          curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 900 --max-filesize 24421890 --noproxy '*' \
             --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
             --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
-            --output "$prior.partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17862056170/zip"
-          test "$(wc -c < "$prior.partial")" = 24324129
-          printf '%s  %s\n' '95494c82ddc82a256dff2a8bc99cad840f6a7524ee46b0ea596b159ff9169f31' "$prior.partial" | sha256sum --strict --check
+            --output "$prior.partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17862910113/zip"
+          test "$(wc -c < "$prior.partial")" = 24421890
+          printf '%s  %s\n' '921f1b15f26c16b6ed44d227a4a83519e956c0947f5b15bd087bc5a2afcc0f1a' "$prior.partial" | sha256sum --strict --check
           mv "$prior.partial" "$prior"; chmod 0444 "$prior"
-      - name: Current positive startup-only translation and Rust qualification against retained native/object oracle
+      - name: Restore exact retained emitted crate and execute Go-free Rust debug/release only
         shell: bash
         run: |
           set -euo pipefail
           proof="$RUNNER_TEMP/archive-resource-startup-proof"
           python3 -IB scripts/verify/qualify-typed-ir-archive-resource-startup.py \
             --repository "$(realpath "$GITHUB_WORKSPACE")" \
-            --compiler "$RUNNER_TEMP/archive-startup-compiler" --out "$proof" \
+            --out "$proof" \
             --prior-artifact "$RUNNER_TEMP/retained-archive-startup-first.zip"
           test -f "$proof/RESULT.json"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
@@ -94,7 +95,6 @@ jobs:
           if-no-files-found: warn
           include-hidden-files: true
           path: |
-            ${{ runner.temp }}/archive-startup-compiler
             ${{ runner.temp }}/archive-resource-startup-proof/*.json
             ${{ runner.temp }}/archive-resource-startup-proof/*.stdout
             ${{ runner.temp }}/archive-resource-startup-proof/*.stderr
