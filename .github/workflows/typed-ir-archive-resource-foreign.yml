@@ -9,6 +9,7 @@ on:
       - 'docs/typed-ir-archive-resource-foreign.md'
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: archive-resource-foreign-${{ github.event.pull_request.number }}
   cancel-in-progress: false
@@ -52,14 +53,29 @@ jobs:
           expected=$(printf '%s\n' '.github/workflows/typed-ir-archive-resource-foreign.yml' 'docs/typed-ir-archive-resource-foreign.md' 'internal/compiler/typed_ir.go' 'internal/compiler/typed_ir_archived_resource_foreign.go' 'internal/compiler/typed_ir_archived_resource_foreign_test.go' 'internal/compiler/typed_ir_archived_source_graph.go' 'internal/compiler/typed_ir_instances.go' 'internal/compiler/typed_ir_loader.go' 'internal/compiler/typed_ir_manual_ordinary_resource_input.go' 'internal/compiler/typed_ir_ordinary_archived_source.go' 'internal/compiler/typed_ir_selected_source_use.go' 'scripts/verify/qualify-typed-ir-archive-resource-foreign.py' 'testdata/typed_ir/archive_resource_foreign_neutral/consumer/cmd/probe/main.go' 'testdata/typed_ir/archive_resource_foreign_neutral/consumer/go.mod' 'testdata/typed_ir/archive_resource_foreign_neutral/consumer/store/ledger.go' 'testdata/typed_ir/archive_resource_foreign_neutral/donor/foreign.go' 'testdata/typed_ir/archive_resource_foreign_neutral/donor/foreign_amd64.s' 'testdata/typed_ir/archive_resource_foreign_neutral/donor/go.mod' 'testdata/typed_ir/archive_resource_foreign_neutral/hand/ledger-accepts.rs' 'testdata/typed_ir/archive_resource_foreign_neutral/hand/ledger-construct.rs' 'testdata/typed_ir/archive_resource_foreign_neutral/hand/ledger-retire.rs' 'testdata/typed_ir/archive_resource_foreign_neutral/resource-manifest.json.txt' 'testdata/typed_ir/archive_resource_foreign_neutral/revisions/main.go.txt' | LC_ALL=C sort)
           test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
           printf '%s  %s\n' \
-            '1818eebbc78a73fc25b091d457875b5e5de31b1ad0841396edec7c44810d1e02' scripts/verify/qualify-typed-ir-archive-resource-foreign.py \
+            '487804c2cadbc3ab9a2831b90a041c5ecca79c99bda6e5dae6477fb8c06deb4e' scripts/verify/qualify-typed-ir-archive-resource-foreign.py \
             'c7b2cac4c90036f6fa4ea9e747549f2cec683d10e52f57ed27acffa7715dca21' scripts/verify/qualify-typed-ir-manual-regeneration.py \
             '9055b1fe33318a1a13c77983fb6ba42a3d21cd2f327b66350f5c8b19f436b42b' scripts/verify/capture-treedb-page-native-baseline.py \
             'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
             '5c29dd5e44b2e467990aee54d5a1661ac40d77f0a5d22eea0647a57a1fd071bf' scripts/verify/verify-typed-ir-manual.py | sha256sum --strict --check
           go test ./internal/compiler -run '^TestTypedIRArchivedResourceForeignObjectMetadata$' -count=1
           go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$RUNNER_TEMP/archive-resource-compiler" .
-      - name: One actual independent native and Go-free mixed archive proof with atomic adverse controls
+      - name: Fetch exact retained native and independent source/object custody from initial #1015
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          prior="$RUNNER_TEMP/retained-archive-resource-initial.zip"
+          test ! -e "$prior"
+          curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 900 --max-filesize 26449377 --noproxy '*' \
+            --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
+            --output "$prior.partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17858442965/zip"
+          test "$(wc -c < "$prior.partial")" = 26449377
+          printf '%s  %s\n' 'ffc9b7bfedee3a8bc6c2aab24e84a1fb898d8d19855408eaf4d4086a997ba286' "$prior.partial" | sha256sum --strict --check
+          mv "$prior.partial" "$prior"; chmod 0444 "$prior"
+      - name: Current archive resource translation against both retained native/object oracles
         shell: bash
         run: |
           set -euo pipefail
@@ -67,7 +83,8 @@ jobs:
           python3 -IB scripts/verify/qualify-typed-ir-archive-resource-foreign.py \
             --repository "$(realpath "$GITHUB_WORKSPACE")" \
             --compiler "$RUNNER_TEMP/archive-resource-compiler" \
-            --out "$proof"
+            --out "$proof" \
+            --prior-artifact "$RUNNER_TEMP/retained-archive-resource-initial.zip"
           test -f "$proof/RESULT.json"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
@@ -85,8 +102,7 @@ jobs:
             ${{ runner.temp }}/archive-resource-proof/*.d
             ${{ runner.temp }}/archive-resource-proof/*.a
             ${{ runner.temp }}/archive-resource-proof/*.o
-            ${{ runner.temp }}/archive-resource-proof/native-positive
-            ${{ runner.temp }}/archive-resource-proof/native-reached
+            ${{ runner.temp }}/archive-resource-proof/retained-prior/**
             ${{ runner.temp }}/archive-resource-proof/*-source/**
             ${{ runner.temp }}/archive-resource-proof/generated-positive/**
             ${{ runner.temp }}/archive-resource-proof/proxy/**

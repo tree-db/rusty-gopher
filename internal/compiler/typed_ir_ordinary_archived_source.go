@@ -473,7 +473,9 @@ func(s *typedIROrdinaryArchivedSource) appendResourceForeignReceipt(p *IRProgram
     }else if s.resourceForeignUse!=nil||len(a.files)!=0{return fmt.Errorf("different empty archived resource foreign receipt")}
     body,err:=json.MarshalIndent(map[string]any{
         "schema":typedIRArchivedResourceForeignSchema,"sdk_source_sha256":typedIRArchivedResourceForeignSDKSourcePins,
-        "nm_sha256":a.nmSHA,"assembly_files":a.files,"unentered_bodyless":a.stableBodylessRows(),
+        "nm_sha256":a.nmSHA,"go_driver_sha256":a.goDriverSHA,"nm_resolution_stdout_sha256":a.nmResolutionSHA,
+        "nm_resolution":"actual pinned Go driver builtin tool -n metadata, canonical SDK or selected GOCACHE executable",
+        "assembly_files":a.files,"unentered_bodyless":a.stableBodylessRows(),
         "complete_actual_no_entry":use,"native_linked":false,"provider_authority":false,
     },"","  ");if err!=nil{return err}
     dst:="go2rust-archive-resource-foreign-custody.json"

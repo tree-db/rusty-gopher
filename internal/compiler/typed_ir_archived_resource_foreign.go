@@ -45,7 +45,7 @@ type typedIRArchivedResourceForeign struct{
     files []typedIRArchivedResourceAsmFile
     bodylessOrigins map[*types.Func]*typedIRSelectedBodylessReceipt
     // The physical SDK reader is a custody verifier, not an emitter.
-    nmPath,nmSHA string
+    nmPath,nmSHA,goDriverSHA,nmResolutionSHA string
     profile typedIRGoEnvironment
 }
 
@@ -158,12 +158,15 @@ func typedIRArchivedResourceParseNM(raw []byte,owner string)([]typedIRArchivedRe
     var out []typedIRArchivedResourceAsmSymbol
     defined:=map[string]bool{};textCount:=0
     for _,line:=range strings.Split(string(raw[:len(raw)-1]),"\n"){
-        fields:=strings.Fields(line)
-        if len(fields)<2{return fail()}
-        if fields[0]=="U"{
-            name:=strings.Join(fields[1:]," ")
-            if name==""{return fail()};out=append(out,typedIRArchivedResourceAsmSymbol{name,"U"});continue
+        // Actual pinned nm's undefined address field is eight spaces
+        // followed by " U ". Its Go object reader preserves unnamed
+        // undefined references too; keep their exact empty name as
+        // observed, not a callable/defined symbol or authority.
+        if strings.HasPrefix(line,"         U "){
+            name:=strings.TrimPrefix(line,"         U ")
+            out=append(out,typedIRArchivedResourceAsmSymbol{name,"U"});continue
         }
+        fields:=strings.Fields(line)
         if len(fields)!=3||len(fields[1])!=1{return fail()}
         if _,err:=strconv.ParseUint(fields[0],16,64);err!=nil{return fail()}
         code,name:=fields[1],fields[2]
@@ -183,6 +186,60 @@ func typedIRArchivedResourceParseNM(raw []byte,owner string)([]typedIRArchivedRe
     return out,nil
 }
 
+// Go 1.26 can omit distributed builtin tool executables. The pinned
+// Go driver recognizes cmd/nm as a builtin, ignores project go.mod and
+// uses its cached executable for `go tool -n nm`. This is a scoped
+// read-only metadata tool setup, not permission to execute arbitrary
+// project tools or target code. Accept only its actual canonical
+// installed SDK or selected build-cache nm executable.
+func typedIRArchivedResourceResolveNM(root string,profile typedIRGoEnvironment)(tool,toolSHA,driverSHA,resolutionSHA string,err error){
+    fail:=func(reason string)(string,string,string,string,error){return "","","","",fmt.Errorf("different actual pinned Go nm tool: %s",reason)}
+    if profile.GOENV!=""||!typedIRDependencyCapsuleProfile(profile){return fail("effective cache-only GOENV profile")}
+    driver:=filepath.Join(profile.GOROOT,"bin","go")
+    raw,e:=typedIRSelectedSourceRead(driver,64<<20);if e!=nil{return fail("canonical selected SDK driver")}
+    driverSHA=externalSHA(raw)
+    temp,e:=filepath.EvalSymlinks(os.TempDir());if e!=nil||!filepath.IsAbs(temp){return fail("canonical private metadata temporary root")}
+    for _,protected:=range []string{root,profile.GOROOT,profile.GOCACHE,profile.GOMODCACHE}{
+        if !filepath.IsAbs(protected)||in(protected,temp){return fail("metadata temporary root overlaps protected inputs")}
+    }
+    work,e:=os.MkdirTemp(temp,"go2rust-archive-nm-driver-");if e!=nil{return fail("private metadata work directory")};defer os.RemoveAll(work)
+    env:=[]string{"PATH="+filepath.Join(profile.GOROOT,"bin")+":/usr/bin:/bin","HOME="+work,"TMPDIR="+work,"LANG=C","LC_ALL=C",
+        "GOENV=off","GOWORK=off","GOTOOLCHAIN=local","GOTELEMETRY=off","GOROOT="+profile.GOROOT,
+        "GOPATH="+profile.GOPATH,"GOMODCACHE="+profile.GOMODCACHE,"GOCACHE="+profile.GOCACHE,"GO111MODULE="+profile.GO111MODULE,
+        "GOOS=linux","GOARCH=amd64","GOAMD64=v1","CGO_ENABLED=0","GOEXPERIMENT=","GOFLAGS=","GOCACHEPROG=","GODEBUG=","GOFIPS140=off",
+        "GOPROXY=off","GONOPROXY=none","GOSUMDB=off","GOVCS=*:off","GOPRIVATE=","GONOSUMDB=none","GOINSECURE="}
+    command:=func(args ...string)([]byte,error){
+        ctx,cancel:=context.WithTimeout(context.Background(),180*time.Second);defer cancel()
+        cmd:=exec.CommandContext(ctx,driver,args...);cmd.Dir=work;cmd.Env=env
+        var out,stderr typedIRArchivedResourceBoundedOutput;cmd.Stdout=&out;cmd.Stderr=&stderr
+        if e:=cmd.Run();e!=nil||stderr.Len()!=0{return nil,fmt.Errorf("pinned builtin tool driver failed: %v",e)}
+        return bytes.Clone(out.Bytes()),nil
+    }
+    version,e:=command("version")
+    if e!=nil||string(version)!="go version go1.26.3 linux/amd64\n"{return fail("driver version")}
+    observed,e:=command("tool","-n","nm")
+    if e!=nil||len(observed)==0||observed[len(observed)-1]!='\n'{return fail("actual builtin tool resolution")}
+    path:=string(observed[:len(observed)-1])
+    if strings.ContainsAny(path,"\x00\r\n\t")||!filepath.IsAbs(path)||filepath.Clean(path)!=path||
+        filepath.Base(path)!="nm"||path!=filepath.Join(profile.GOROOT,"pkg","tool","linux_amd64","nm")&&!in(profile.GOCACHE,path){
+        return fail("unproved canonical SDK or selected build-cache nm executable")
+    }
+    bytes,e:=typedIRSelectedSourceRead(path,64<<20);if e!=nil{return fail("actual canonical resolved nm executable")}
+    toolSHA=externalSHA(bytes)
+    // The actual pinned disk cache names an executable directory by
+    // its content-addressed 64-hex output ID and retains a single nm
+    // leaf. Do not accept any other arbitrary file within GOCACHE.
+    if path!=filepath.Join(profile.GOROOT,"pkg","tool","linux_amd64","nm"){
+        rel,e:=filepath.Rel(profile.GOCACHE,path);if e!=nil{return fail("cached builtin tool location")}
+        parts:=strings.Split(filepath.ToSlash(rel),"/")
+        if len(parts)!=3||parts[0]!=toolSHA[:2]||parts[1]!=toolSHA+"-d"||parts[2]!="nm"{return fail("cached builtin tool content address")}
+        entries,e:=os.ReadDir(filepath.Dir(path))
+        if e!=nil||len(entries)!=1||entries[0].Name()!="nm"||!entries[0].Type().IsRegular(){return fail("cached builtin tool member roster")}
+    }
+    fresh,e:=typedIRSelectedSourceRead(driver,64<<20)
+    if e!=nil||externalSHA(fresh)!=driverSHA{return fail("changed actual SDK driver")}
+    return path,toolSHA,driverSHA,externalSHA(observed),nil
+}
 func newTypedIRArchivedResourceForeign(c *Compiler,profile typedIRGoEnvironment)(*typedIRArchivedResourceForeign,error){
     if c==nil||!typedIRDependencyCapsuleProfile(profile){return nil,fmt.Errorf("different explicit archived resource foreign source profile")}
     // Source pins filled from the independently reviewed actual SDK.
@@ -192,11 +249,10 @@ func newTypedIRArchivedResourceForeign(c *Compiler,profile typedIRGoEnvironment)
         raw,e:=typedIRSelectedSourceRead(filepath.Join(profile.GOROOT,filepath.FromSlash(rel)),2<<20)
         if e!=nil||externalSHA(raw)!=sha{return nil,fmt.Errorf("different archived resource assembly SDK source: %s",rel)}
     }
-    tool:=filepath.Join(profile.GOROOT,"pkg","tool","linux_amd64","nm")
-    raw,e:=typedIRSelectedSourceRead(tool,64<<20)
+    tool,toolSHA,driverSHA,resolutionSHA,e:=typedIRArchivedResourceResolveNM(c.root,profile)
     if e!=nil{return nil,e}
-    return &typedIRArchivedResourceForeign{compiler:c,profile:profile,nmPath:tool,nmSHA:externalSHA(raw),
-        bodylessOrigins:map[*types.Func]*typedIRSelectedBodylessReceipt{}},nil
+    return &typedIRArchivedResourceForeign{compiler:c,profile:profile,nmPath:tool,nmSHA:toolSHA,
+        goDriverSHA:driverSHA,nmResolutionSHA:resolutionSHA,bodylessOrigins:map[*types.Func]*typedIRSelectedBodylessReceipt{}},nil
 }
 func(f *typedIRArchivedResourceForeign) collectPackage(row typedIRSelectedListPackage,p typedIRArchivedModulePin,snapshot *typedIRArchivedModuleSnapshot)error{
     if f==nil||snapshot==nil||row.Module==nil||!typedIRArchivedResourceOnlyAssembly(row.GoPackage){
@@ -299,10 +355,13 @@ func(f *typedIRArchivedResourceForeign) stableBodylessRows()[]typedIRSelectedSou
 }
 func typedIRSameArchivedResourceForeign(a,b *typedIRArchivedResourceForeign)bool{
     if (a==nil)!=(b==nil){return false};if a==nil{return true}
-    return a.profile==b.profile&&a.nmPath==b.nmPath&&a.nmSHA==b.nmSHA&&reflect.DeepEqual(a.files,b.files)&&
+    return a.profile==b.profile&&a.nmPath==b.nmPath&&a.nmSHA==b.nmSHA&&a.goDriverSHA==b.goDriverSHA&&a.nmResolutionSHA==b.nmResolutionSHA&&reflect.DeepEqual(a.files,b.files)&&
         reflect.DeepEqual(a.stableBodylessRows(),b.stableBodylessRows())
 }
 var typedIRArchivedResourceForeignSDKSourcePins=map[string]string{
+    "src/cmd/go/internal/cache/cache.go":"22da4896758772a443d90dd148719866d20e811bfefd3668597eae083b6f39b2",
+    "src/cmd/go/internal/work/buildid.go":"6de8324513d2a5f9f629e8ae7ede623d1e87ef7b826fd1441265fc845a256555",
+    "src/cmd/go/internal/tool/tool.go":"8cf8cbcfb6c3ae5d726aa3b0b65afd6bbb7a2f9e141650fd7b7b5eff0c95219d",
     "src/cmd/internal/archive/archive.go":"7e7a3af16eef5c6140145f245ae21147b42a462def4d6e043a74b54710a083a1",
     "src/cmd/internal/objabi/util.go":"65dc4ce3e609b52ff9aa3e7456bed6d6bd2989260ec04e30ac80832c7a3f9455",
     "src/cmd/go/internal/work/gc.go":"7b91523777a11587412b7d4e35f965d771ca7bde60ca6d65d54206171544819f",

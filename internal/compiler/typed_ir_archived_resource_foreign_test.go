@@ -32,9 +32,9 @@ func TestTypedIRArchivedResourceForeignObjectMetadata(t *testing.T){
     if _,err:=typedIRArchivedResourceAssemblyMembers(valid,[]string{"abcdefghijklmnopX.s","abcdefghijklmnopY.s"});err==nil{
         t.Fatal("truncated Go driver archive member collision admitted")
     }
-    good:=[]byte("       0 T example.test/foreign.Dormant\n       0 r valueTable<1>\n         U runtime.morestack_noctxt\n")
+    good:=[]byte("       0 T example.test/foreign.Dormant\n       0 r valueTable<1>\n         U runtime.morestack_noctxt\n         U \n")
     symbols,err:=typedIRArchivedResourceParseNM(good,"example.test/foreign")
-    if err!=nil||len(symbols)!=3{t.Fatalf("different named object source custody: %v",err)}
+    if err!=nil||len(symbols)!=4||symbols[3].Code!="U"||symbols[3].Name!=""{t.Fatalf("different named object source custody: %v",err)}
     for _,bad:=range []string{
         "       0 T elsewhere.Dormant\n","       0 T example.test/foreign.init\n",
         "       0 T example.test/foreign..inittask\n",
