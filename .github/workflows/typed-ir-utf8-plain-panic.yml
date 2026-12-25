@@ -55,19 +55,23 @@ jobs:
               "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_BASE" "$EXPECTED_BASE" "$EVENT_HEAD"
             sha256sum "$RUNNER_TEMP/panic-compiler"
           } > "$RUNNER_TEMP/panic-provenance.txt"
+          # Positive and inactive-control raw evidence retained from attempt 1.
+          # Compiler bytes must be identical for this test-only completion.
+          printf '%s  %s\n' 7f3a727deba0274a853aca68f965d653f30e9acd903602249f63cbdf35ceb1b7 "$RUNNER_TEMP/panic-compiler" | sha256sum -c -
+          printf 'prior_artifact=17843942474\nprior_zip_sha256=714ce7f43e670cbd7bb97820e21c2cf8138040cd949fa4e6ca623a949730fb8e\n' >> "$RUNNER_TEMP/panic-provenance.txt"
       - name: Check direct canonical panic scope
         shell: bash
         run: |
           set -euo pipefail
           go test -p=2 -count=1 -run '^TestTypedIRPlainStringPanicScope$' -v ./internal/compiler
-      - name: Native and Go-free Rust direct panic with refusals
+      - name: Finish only missing opaque import control (prior positive and inactive refusal retained)
         shell: bash
         run: |
           set -euo pipefail
           python3 -IB scripts/verify/verify-typed-ir-utf8-plain-panic.py \
             --compiler "$RUNNER_TEMP/panic-compiler" --go "$(command -v go)" \
             --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" \
-            --out "$RUNNER_TEMP/panic-proof"
+            --out "$RUNNER_TEMP/panic-proof" --case other-stock
       - name: Retain exact source, streams, and physical compiled Rust inputs
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

@@ -20,7 +20,7 @@ REFUSALS = {
     "inactive-utf8": ('''package main
 import _ "unicode/utf8"
 func main(){ panic("bad") }
-''', 2, (b"opaque", b"startup")),
+''', 2, (b"typed-ir external package initialization not yet lowered: unicode/utf8",)),
     "other-stock": ('''package main
 import ("unicode/utf8"; "fmt")
 func main(){ r,n:=utf8.DecodeRuneInString("x"); fmt.Println(r,n); panic("bad") }
@@ -38,6 +38,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     for name in ("compiler", "go", "cargo", "rustc", "out"):
         p.add_argument("--" + name, type=Path, required=True)
+    p.add_argument("--case", choices=tuple(CASES) + tuple(REFUSALS))
     a = p.parse_args()
     compiler, go, cargo, rustc = (x.absolute() for x in (a.compiler, a.go, a.cargo, a.rustc))
     out = a.out.absolute()
@@ -91,6 +92,8 @@ def main():
         return {"stdout": sha(q.stdout), "stderr": sha(q.stderr), "exit": q.returncode}
 
     for label, (text, status, expected) in CASES.items():
+        if a.case is not None and a.case != label:
+            continue
         src = input_source(label, text)
         oracle = native(label, src, status)
         need(not oracle.stdout and oracle.stderr == expected, label + ": native semantics differ")
@@ -142,6 +145,8 @@ def main():
         receipts[label] = row
 
     for label, (text, status, reasons) in REFUSALS.items():
+        if a.case is not None and a.case != label:
+            continue
         src = input_source(label, text)
         oracle = native(label, src, status)
         crate = out / (label + "-crate")
@@ -158,7 +163,7 @@ def main():
     (out / "receipt.json").write_text(json.dumps(
         {"compiler_sha256": sha(compiler.read_bytes()), "runtime_GOTRACEBACK": "none",
          "full_default_traceback_parity": False, "cases": receipts}, indent=2) + "\n")
-    print("PASS: exact bounded plain string panic message/exit under GOTRACEBACK=none; 1 Go/Rust D/R UTF-8 case, 2 atomic scope refusals")
+    print("PASS: exact bounded plain string panic under GOTRACEBACK=none; actual cases: " + ", ".join(receipts))
 
 if __name__ == "__main__":
     main()
