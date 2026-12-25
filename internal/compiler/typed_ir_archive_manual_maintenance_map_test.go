@@ -130,6 +130,9 @@ func archiveTestMaintenanceMappedLifecycle(t *testing.T,app,work string,v archiv
         originRaw:=promoted.files["go2rust-ordinary-archive-source.json"]
         counterfeit("stale-origin-map","go2rust-ordinary-archive-source.json",bytes.Replace(originRaw,[]byte(typedIRManualDigest(origin)),[]byte(strings.Repeat("0",64)),1),"different archived maintenance source-map original counterpart")
         counterfeit("wrong-package-map","go2rust-ordinary-archive-source.json",bytes.Replace(originRaw,[]byte(`"Package": "example.test/base"`),[]byte(`"Package": "example.test/middle"`),1),"different archived maintenance source-map original counterpart")
+        field:=[]byte(`"Schema": "go2rust-ordinary-archive-source/v1",`)
+        duplicated:=append(append(append([]byte{},field...),'\n',' ',' '),field...)
+        counterfeit("duplicate-key-map","go2rust-ordinary-archive-source.json",bytes.Replace(originRaw,field,duplicated,1),"different canonical archived maintenance source-map receipt")
     }
 }
 

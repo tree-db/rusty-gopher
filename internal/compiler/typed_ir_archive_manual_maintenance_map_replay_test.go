@@ -137,7 +137,7 @@ func TestTypedIRArchivedMaintenanceMapCargoReplay(t *testing.T){
         }
     }
     archiveTestMaintenanceMappedLifecycle(t,app,work,v,invoke,observe,true)
-    for _,label:=range []string{"retagged-map","stale-origin-map","wrong-package-map"}{
+    for _,label:=range []string{"retagged-map","stale-origin-map","wrong-package-map","duplicate-key-map"}{
         crate:=filepath.Join(work,label)
         files:=archiveTestMappedPhysicalFiles(t,crate)
         for path,raw:=range files{write(label+"-generated/"+path,raw)}

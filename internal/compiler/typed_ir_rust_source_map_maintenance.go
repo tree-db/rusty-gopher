@@ -94,11 +94,13 @@ func typedIRRustSourceMapMaintenanceProfile(m typedIRRustSourceMap,files map[str
 		Modules []typedIRArchivedModulePin
 		Sources []struct{Go,Package,SHA256 string}
 	}
-	check:=json.NewDecoder(bytes.NewReader(raw))
-	if err:=typedIRManualJSONValue(check);err!=nil{return err}
-	if _,err:=check.Token();err!=io.EOF{return fmt.Errorf("trailing archived maintenance source-map receipt")}
+	// Archive receipt field spellings are the original exported Go
+	// names, not manual-app manifest lowercase keys. Closed decoding,
+	// EOF and exact canonical equality reject duplicates, alternate
+	// spellings or other noncanonical bytes without a different schema.
 	d:=json.NewDecoder(bytes.NewReader(raw));d.DisallowUnknownFields()
 	if err:=d.Decode(&receipt);err!=nil{return err}
+	if _,err:=d.Token();err!=io.EOF{return fmt.Errorf("trailing archived maintenance source-map receipt")}
 	canonical,err:=json.MarshalIndent(receipt,"","  ")
 	if err!=nil||!bytes.Equal(append(canonical,'\n'),raw)||receipt.Schema!="go2rust-ordinary-archive-source/v1"||!typedIRManualCanonicalDigest(receipt.GoModSHA)||!typedIRManualCanonicalDigest(receipt.GoSumSHA)||len(receipt.Modules)==0||len(receipt.Sources)==0{return fmt.Errorf("different canonical archived maintenance source-map receipt")}
 	if len(receipt.Modules)>8{return fmt.Errorf("different archived maintenance source-map module census")}
