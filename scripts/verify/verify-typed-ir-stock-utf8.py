@@ -97,7 +97,18 @@ def main():
     emitted = b"\n".join(p.read_bytes() for p in (crate / "src/go").rglob("*.rs"))
     need(all(b"crate::go_native_utf8_string::" + op in emitted for op in (b"valid(", b"count(")),
          "native provider is not on actual translated paths")
-    rust_env = {**env, "PATH": "/usr/bin:/bin"}
+    # A CI runner can expose Go even on /usr/bin:/bin. Give the
+    # absolute Cargo/rustc only explicitly selected system link tools,
+    # rather than assuming a system bin directory is Go-free.
+    link_tools = out / "rust-link-tools"
+    link_tools.mkdir()
+    for name in ("cc", "ld", "as", "ar", "strip", "ranlib", "nm", "objcopy",
+                 "xcrun", "dsymutil", "install_name_tool", "sh"):
+        path = shutil.which(name, path="/usr/bin:/bin")
+        if path is not None:
+            (link_tools / name).symlink_to(Path(path).resolve())
+    need((link_tools / "cc").exists() and (link_tools / "ld").exists(), "system C linker unavailable")
+    rust_env = {**env, "PATH": str(link_tools)}
     del rust_env["GOROOT"]
     need(shutil.which("go", path=rust_env["PATH"]) is None, "Rust build PATH contains Go")
     for mode in ("debug", "release"):
