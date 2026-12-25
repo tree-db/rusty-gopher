@@ -271,7 +271,7 @@ func typedIRDependencyCapsuleProvider(provider string)bool{
     switch provider{case "external_crc32","stock_crc32","stock_text_error","stock_little_endian","stock_iter",
         "runtime_target","import_only","type_only","implementation_private","unsafe_local_layout","launch_baseline",
         "stock_bytes_equal","stock_fmt_errorf_single_wrap","stock_fmt_errorf_scalar_and_single_wrap","stock_text_error_is","stock_sha256_sum256",
-        "stock_little_endian_read_write","stock_filepath_base_checked","stock_filepath_base_dir_fromslash_checked","stock_strings_byte_lexical",
+        "stock_little_endian_read_write","stock_filepath_base_checked","stock_filepath_base_dir_fromslash_checked",typedIRByteLexicalExtendedPathRuntimeRole,"stock_strings_byte_lexical",
         "stock_strconv_parse_uint":return true}
     return false
 }
@@ -374,25 +374,34 @@ func(p *typedIRDependencyCapsulePlan) checkedSelectedLexicalScope()(bool,error){
             "TrimSpace":true,"HasPrefix":true,"HasSuffix":true,"TrimSuffix":true,"TrimPrefix":true,"IndexByte":true}},
         "stock_strconv_parse_uint":{path:"strconv",name:"strconv",members:map[string]bool{"ParseUint":true}},
     }
-    // The measured Linux Dir/FromSlash expansion is a source-only
-    // preflight role. It neither changes the older Base-only contract
-    // nor permits supplied provider observers or eventual emission.
-    extended:=false
+    // The measured source-only preflight cannot be converted into
+    // runtime by attaching observers. The separately selected runtime
+    // role requests the same source/member proof and additionally needs
+    // a nonempty explicit observer roster. The final binder independently
+    // checks its exact actual roles, source effects and linked startup.
+    extendedRole:=""
     for _,spec:=range p.manifest.Packages{
-        if spec.Provider!="stock_filepath_base_dir_fromslash_checked"{continue}
-        if extended||!p.localV5()||p.manifest.ProviderObservers==nil||len(p.manifest.ProviderObservers)!=0{
-            return false,fmt.Errorf("extended selected filepath source requires explicit v5 empty provider observers")
+        switch spec.Provider{
+        case typedIRByteLexicalExtendedPathRole:
+            if extendedRole!=""||!p.localV5()||p.manifest.ProviderObservers==nil||len(p.manifest.ProviderObservers)!=0{
+                return false,fmt.Errorf("extended selected filepath source requires explicit v5 empty provider observers")
+            }
+        case typedIRByteLexicalExtendedPathRuntimeRole:
+            if extendedRole!=""||!p.localV5()||len(p.manifest.ProviderObservers)==0{
+                return false,fmt.Errorf("extended selected filepath runtime requires explicit v5 nonempty provider observers")
+            }
+        default:continue
         }
-        extended=true
+        extendedRole=spec.Provider
     }
-    if extended{
+    if extendedRole!=""{
         delete(expected,"stock_filepath_base_checked")
-        expected["stock_filepath_base_dir_fromslash_checked"]=contract{path:"path/filepath",name:"filepath",members:map[string]bool{"Base":true,"Dir":true,"FromSlash":true}}
+        expected[extendedRole]=contract{path:"path/filepath",name:"filepath",members:map[string]bool{"Base":true,"Dir":true,"FromSlash":true}}
     }
     seen:=map[string]bool{}
     for j:=range p.manifest.Packages{
         spec:=&p.manifest.Packages[j]
-        if extended&&spec.Provider=="stock_filepath_base_checked"{return false,fmt.Errorf("mixed Base-only and extended filepath source roles")}
+        if extendedRole!=""&&spec.Provider=="stock_filepath_base_checked"{return false,fmt.Errorf("mixed Base-only and extended filepath source roles")}
         want,ok:=expected[spec.Provider]
         if !ok{continue}
         if !p.localV5()||spec.Role!="stock_checked"||spec.Module!=nil||
@@ -420,9 +429,13 @@ func(p *typedIRDependencyCapsulePlan) selectedLexicalScope()bool{
     return err==nil&&yes
 }
 func(p *typedIRDependencyCapsulePlan) selectedLexicalExtendedPath()bool{
-    if p==nil||!p.selectedLexicalScope()||!p.localV5()||p.manifest.ProviderObservers==nil||len(p.manifest.ProviderObservers)!=0{return false}
+    if p==nil||!p.selectedLexicalScope()||!p.localV5(){return false}
     actual:=p.specs["path/filepath"]
-    return actual!=nil&&actual.Provider=="stock_filepath_base_dir_fromslash_checked"
+    return actual!=nil&&(actual.Provider==typedIRByteLexicalExtendedPathRole||
+        actual.Provider==typedIRByteLexicalExtendedPathRuntimeRole)
+}
+func(p *typedIRDependencyCapsulePlan) selectedLexicalExtendedPathRuntime()bool{
+    return p.selectedLexicalExtendedPath()&&p.specs["path/filepath"].Provider==typedIRByteLexicalExtendedPathRuntimeRole
 }
 func readTypedIRDependencyCapsulePlan(root,manifest string)(*typedIRDependencyCapsulePlan,error){
     actual,err:=typedIRExternalCanonicalDir(root);if err!=nil{return nil,err}
