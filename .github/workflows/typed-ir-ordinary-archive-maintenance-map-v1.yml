@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/typed-ir-ordinary-archive-maintenance-map-v1.yml'
       - 'internal/compiler/typed_ir_loader.go'
+      - 'internal/compiler/typed_ir_rust.go'
       - 'internal/compiler/typed_ir_rust_source_map*.go'
       - 'internal/compiler/typed_ir_manual_maintenance.go'
       - 'internal/compiler/typed_ir_archive_manual_maintenance_map*.go'
@@ -61,7 +62,7 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test -z "$(git status --porcelain)"
-          expected="$(printf '%s\n' internal/compiler/typed_ir_loader.go internal/compiler/typed_ir_manual_maintenance.go internal/compiler/typed_ir_rust_source_map.go internal/compiler/typed_ir_rust_source_map_maintenance.go internal/compiler/typed_ir_archive_manual_maintenance_test.go docs/typed-ir-batch-diagnostics.md docs/typed-ir-ordinary-archived-source.md internal/compiler/typed_ir_archive_manual_maintenance_map_test.go internal/compiler/typed_ir_archive_manual_maintenance_map_replay_test.go .github/workflows/typed-ir-ordinary-archive-maintenance-map-v1.yml | LC_ALL=C sort)"
+          expected="$(printf '%s\n' internal/compiler/typed_ir_loader.go internal/compiler/typed_ir_rust.go internal/compiler/typed_ir_manual_maintenance.go internal/compiler/typed_ir_rust_source_map.go internal/compiler/typed_ir_rust_source_map_maintenance.go internal/compiler/typed_ir_archive_manual_maintenance_test.go docs/typed-ir-batch-diagnostics.md docs/typed-ir-ordinary-archived-source.md internal/compiler/typed_ir_archive_manual_maintenance_map_test.go internal/compiler/typed_ir_archive_manual_maintenance_map_replay_test.go .github/workflows/typed-ir-ordinary-archive-maintenance-map-v1.yml | LC_ALL=C sort)"
           test "$(git diff --name-only HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
           root="$(realpath "$RUNNER_TEMP")/ordinary-archive-proof"
           mkdir "$root"
