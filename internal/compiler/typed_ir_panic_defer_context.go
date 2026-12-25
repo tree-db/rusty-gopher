@@ -230,10 +230,35 @@ func prepareTypedIRPanicDeferContexts(p *IRProgram,b *typedIRInstanceBindings)(*
     return &typedIRPanicDeferContexts{program:p,active:tainted},true
 }
 
-func typedIRPlainPanicNoActiveDefer(p *IRProgram,q *typedIRInterfacePlanner,owner *IRFunction)bool{
+// One transaction-local memo for the immutable entered graph. A failed
+// preparation is cached just like success; no result is stored on the
+// program, planner, bindings, or compiler for a later emission.
+type typedIRPanicDeferContextTransaction struct{
+    program *IRProgram
+    bindings *typedIRInstanceBindings
+    planner *typedIRInterfacePlanner
+    attempted bool
+    proof *typedIRPanicDeferContexts
+}
+
+func(t *typedIRPanicDeferContextTransaction) get(p *IRProgram,b *typedIRInstanceBindings)*typedIRPanicDeferContexts{
+    if t==nil||p==nil||b==nil||t.program!=p||t.bindings!=b||b.Program!=p{return nil}
+    if !t.attempted{
+        t.attempted=true
+        if proof,ok:=prepareTypedIRPanicDeferContexts(p,b);ok&&proof!=nil&&proof.program==p{t.proof=proof}
+    }
+    return t.proof
+}
+
+func typedIRPlainPanicNoActiveDefer(p *IRProgram,q *typedIRInterfacePlanner,owner *IRFunction,transaction *typedIRPanicDeferContextTransaction)bool{
     if p==nil||q==nil||q.program!=p||q.inventoryPending||q.familyBindings==nil||
         q.familyBindings.Program!=p||q.stock==nil||!q.stock.matches(p,q)||
         owner==nil||p.Function(owner.Symbol)!=owner{return false}
-    proof,ok:=prepareTypedIRPanicDeferContexts(p,q.familyBindings)
-    return ok&&proof!=nil&&proof.program==p&&!proof.active[owner]
+    if transaction==nil{
+        // Direct scope/unit queries have no emission transaction.
+        transaction=&typedIRPanicDeferContextTransaction{program:p,bindings:q.familyBindings,planner:q}
+    }
+    if transaction.planner!=q{return false}
+    proof:=transaction.get(p,q.familyBindings)
+    return proof!=nil&&proof.program==p&&!proof.active[owner]
 }

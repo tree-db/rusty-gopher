@@ -49,11 +49,23 @@ func main(){done();panic("after")}
             if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal(err)}
             if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
             proof,ok:=prepareTypedIRPanicDeferContexts(p,b)
+            tx:=&typedIRPanicDeferContextTransaction{program:p,bindings:b}
+            if tx.attempted||tx.proof!=nil{t.Fatal("new emission memo already prepared")}
+            cached:=tx.get(p,b)
+            if !tx.attempted||tx.get(p,b)!=cached||tx.get(p,nil)!=nil{
+                t.Fatal("actual transaction proof not reused or mismatched binding admitted")
+            }
+            other:=*b
+            if tx.get(p,&other)!=nil{t.Fatal("foreign binding reused prepared proof")}
             if row.reject{
+                if cached!=nil{t.Fatal("memo accepted rejected source graph")}
                 if ok||proof!=nil{t.Fatal("unproved source worker entered sole-thread defer proof")}
                 return
             }
-            if !ok||proof==nil||proof.program!=p{t.Fatal("missing complete checked ordinary call-context proof")}
+            if !ok||proof==nil||proof.program!=p||cached==nil||cached.program!=p{t.Fatal("missing complete checked ordinary call-context proof")}
+            independent:=&typedIRPanicDeferContextTransaction{program:p,bindings:b}
+            if next:=independent.get(p,b);next==nil||next==cached{t.Fatal("proof leaked across separate emission transactions")}
+            for _,f:=range p.Functions{if proof.active[f]!=cached.active[f]{t.Fatal("memoized proof changed actual taint")}}
             byName:=map[string]*IRFunction{}
             ranges:=0
             for _,f:=range p.Functions{

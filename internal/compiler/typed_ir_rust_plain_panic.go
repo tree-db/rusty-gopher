@@ -139,6 +139,10 @@ func typedIRPlainPanicFmtLeaf(p *IRProgram, q *typedIRInterfacePlanner, source, 
 }
 
 func typedIRPlainStringPanicScope(p *IRProgram, q *typedIRInterfacePlanner, panicOwners ...*IRFunction) error {
+    return typedIRPlainStringPanicScopeWithTransaction(p,q,nil,panicOwners...)
+}
+
+func typedIRPlainStringPanicScopeWithTransaction(p *IRProgram,q *typedIRInterfacePlanner,transaction *typedIRPanicDeferContextTransaction,panicOwners ...*IRFunction) error {
 	if p == nil || p.Entry == 0 || p.Function(p.Entry) == nil ||
 		len(p.TestRoots) != 0 || p.TestingPackage != nil || p.TestingType != nil ||
 		p.manualPlan != nil || p.manualOrdinaryResources != nil ||
@@ -204,7 +208,7 @@ func typedIRPlainStringPanicScope(p *IRProgram, q *typedIRInterfacePlanner, pani
 		}
 	}
 	if hasRecover{return fmt.Errorf("%s",firstUnwindReason)}
-	if hasDefer&&(len(panicOwners)!=1||!typedIRPlainPanicNoActiveDefer(p,q,panicOwners[0])){
+	if hasDefer&&(len(panicOwners)!=1||!typedIRPlainPanicNoActiveDefer(p,q,panicOwners[0],transaction)){
 		return fmt.Errorf("%s",deferReason)
 	}
 	return nil
@@ -219,7 +223,7 @@ func (e irRustEmitter) plainStringPanicCall(i IRInstr, s IRSymbol) (string, erro
 		len(i.Inputs) != 1 || len(i.Results) != 0 || len(i.Places) != 0 {
 		return "", irUnsupported(i.Span, "invalid direct checked builtin panic")
 	}
-	if err := typedIRPlainStringPanicScope(e.p, e.interfaces,e.fn); err != nil {
+	if err := typedIRPlainStringPanicScopeWithTransaction(e.p,e.interfaces,e.panicDeferContext,e.fn); err != nil {
 		return "", irUnsupported(i.Span, "%s", err)
 	}
 	id, err := e.valueType(i.Inputs[0])

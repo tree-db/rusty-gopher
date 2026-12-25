@@ -127,7 +127,7 @@ func(t *typedIRDiagnosticTxn) noteEmissionFailure(e irRustEmitter,fn *IRFunction
         if err!=nil{unmapped++;continue}
         // Fresh per body; never reuse the normal failed emitter or
         // append to its strings.Builder / source map / crate files.
-        fresh:=irRustEmitter{p:e.p,interfaces:e.interfaces,recursiveSlices:e.recursiveSlices}
+        fresh:=irRustEmitter{p:e.p,interfaces:e.interfaces,recursiveSlices:e.recursiveSlices,panicDeferContext:e.panicDeferContext}
         _,probe:=fresh.function(candidate)
         if candidate==fn{
             if !typedIRDiagnosticSameEmitError(normal,probe){

@@ -13,7 +13,9 @@ concurrency:
   cancel-in-progress: true
 jobs:
   no-active-defer-panic:
-    name: Optional / checked ordinary no-active-defer panic context
+    # Historical qualification of the isolated feature branch only.
+    # Integration overlays retain its receipts; this job must not rerun old workloads.
+    name: Optional / historical-only ordinary no-active-defer panic context
     if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-panic-no-active-defer-context' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
