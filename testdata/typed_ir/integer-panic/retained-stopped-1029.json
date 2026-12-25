@@ -1,0 +1,73 @@
+{
+  "artifact": 17860639895,
+  "artifact_sha256": "742561fdc8c03e110787582c08b1419a6382377b1d5d0783f150f10d15eedf93",
+  "prior_head": "11dc8348bb96577189d200ef80b3f7868007c0e8",
+  "prior_tree": "6dda5085f71bb125fc7861308053e36b34e01353",
+  "mapped": {
+    "path": "src/go/main.rs",
+    "bytes": 1235,
+    "sha256": "11e2f13bcff86fe506022416644cfcaeb00371131982b7829e84a5557cd8a561"
+  },
+  "rows": {
+    "native-build.status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "raw": "0\n"
+    },
+    "native-build.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw": ""
+    },
+    "native-build.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw": ""
+    },
+    "native.status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "raw": "0\n"
+    },
+    "native.stderr": {
+      "bytes": 2,
+      "sha256": "10159baf262b43a92d95db59dae1f72c645127301661e0a3ce4e38b295a97c58",
+      "raw": "7\n"
+    },
+    "native.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw": ""
+    },
+    "translate.status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "raw": "0\n"
+    },
+    "translate.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw": ""
+    },
+    "debug-build.status": {
+      "bytes": 4,
+      "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+      "raw": "101\n"
+    },
+    "debug-build.stderr": {
+      "bytes": 2647,
+      "sha256": "201e04baa5c112d5e2e0774f1ac6cb42aab4288cc074a02f9c365fe44ef5b4ab",
+      "raw": "   Compiling go2rust-output v0.0.0 (/home/runner/work/_temp/integer-panic-proof/ordinary-return-crate)\nwarning: unnecessary parentheses around method argument\n   --> src/go_fmt_scalar.rs:184:84\n    |\n184 |         if spec.has(ZERO)&&!spec.has(MINUS){spec.width.unwrap_or(0).saturating_sub((sign.is_some() as usize))}else{0}\n    |                                                                                    ^                       ^\n    |\n    = note: `#[warn(unused_parens)]` (part of `#[warn(unused)]`) on by default\nhelp: remove these parentheses\n    |\n184 -         if spec.has(ZERO)&&!spec.has(MINUS){spec.width.unwrap_or(0).saturating_sub((sign.is_some() as usize))}else{0}\n184 +         if spec.has(ZERO)&&!spec.has(MINUS){spec.width.unwrap_or(0).saturating_sub(sign.is_some() as usize)}else{0}\n    |\n\nwarning: unnecessary parentheses around assigned value\n --> src/go/main.rs:8:7\n  |\n8 | t_1 = (7i64);\n  |       ^    ^\n  |\nhelp: remove these parentheses\n  |\n8 - t_1 = (7i64);\n8 + t_1 = 7i64;\n  |\n\nwarning: unnecessary parentheses around assigned value\n  --> src/go/main.rs:27:7\n   |\n27 | t_2 = (0i64);\n   |       ^    ^\n   |\nhelp: remove these parentheses\n   |\n27 - t_2 = (0i64);\n27 + t_2 = 0i64;\n   |\n\nwarning: unnecessary parentheses around assigned value\n  --> src/go/main.rs:28:7\n   |\n28 | t_3 = (t_1 < t_2);\n   |       ^         ^\n   |\nhelp: remove these parentheses\n   |\n28 - t_3 = (t_1 < t_2);\n28 + t_3 = t_1 < t_2;\n   |\n\nerror[E0308]: mismatched types\n  --> src/go/main.rs:35:36\n   |\n35 | go_panic_message.extend_from_slice(b\")\\n\".to_vec());\n   |                  ----------------- ^^^^^^^^^^^^^^^ expected `&[u8]`, found `Vec<u8>`\n   |                  |\n   |                  arguments to this method are incorrect\n   |\n   = note: expected reference `&[u8]`\n                 found struct `Vec<u8>`\nnote: method defined here\n  --> /rustc/01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf/library/alloc/src/vec/mod.rs:3358:12\nhelp: try removing the method call\n   |\n35 - go_panic_message.extend_from_slice(b\")\\n\".to_vec());\n35 + go_panic_message.extend_from_slice(b\")\\n\");\n   |\n\nwarning: unreachable statement\n  --> src/go/main.rs:39:1\n   |\n37 | std::process::exit(2);\n   | --------------------- any code following this expression is unreachable\n38 | }\n39 | pc = 4;\n   | ^^^^^^^ unreachable statement\n   |\n   = note: `#[warn(unreachable_code)]` (part of `#[warn(unused)]`) on by default\n\nFor more information about this error, try `rustc --explain E0308`.\nwarning: `go2rust-output` (bin \"go2rust-output\") generated 5 warnings\nerror: could not compile `go2rust-output` (bin \"go2rust-output\") due to 1 previous error; 5 warnings emitted\n"
+    },
+    "source/main.go": {
+      "bytes": 111,
+      "sha256": "0a72e046850fcb3457da0ab76de56642d6c1bf2a16e6872fb0e2f0fcf446a926",
+      "raw": "package main\ntype Count int\nfunc check(n Count) { if n < 0 { panic(n) }; println(n) }\nfunc main() { check(7) }\n"
+    },
+    "source/go.mod": {
+      "bytes": 43,
+      "sha256": "502acdff68bcf2b59fc47351ec52cf043c407ba5235a5494746888aeb5d2a8a9",
+      "raw": "module example.com/integerpanic\n\ngo 1.26.3\n"
+    }
+  }
+}

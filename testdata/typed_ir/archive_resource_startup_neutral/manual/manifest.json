@@ -1,0 +1,14 @@
+{
+  "schema": "go2rust-manual-bodyless-adapters/v1",
+  "adapters": [
+    {
+      "package": "example.test/foreign",
+      "go_file": "@modules/example.test/foreign@v1.0.0/foreign.go",
+      "go_sha256": "9e521a47171adabee85fad1868c26a23123dd16f40419138e8f0cad3dcd9f694",
+      "function": "StartupCapability",
+      "rust_file": "startup.rs",
+      "rust_sha256": "81364832cd29d883a9ab544ff6969247944d5f97aec3f57a908b44e49c9f9950",
+      "args": []
+    }
+  ]
+}

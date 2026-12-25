@@ -40,6 +40,7 @@ type typedIRManualOrdinaryHostProof struct{
     memberRoots map[*typedIRManualLocalResourceMember][]*typedIRManualOrdinaryHostRoot
     startup []typedIRManualOrdinaryHostStartup
     stockStartup *typedIRManualOrdinaryIterStartup
+    startupBodyless *typedIRManualArchivedStartupReceipt
 }
 func typedIRManualOrdinaryOriginalRegion(source *typedIRManualLocalResourceSource,node ast.Node)bool{
     if source==nil||node==nil{return false}
@@ -142,6 +143,11 @@ func(h *typedIRManualOrdinaryHostProof) startupCensus()error{
             switch i.Op{
             case IRConst,IRLoad,IRStore,IRZero,IRDeclare,IRConvert,IRTuple,IRExtract:
             case IRCall:
+                if typedIRManualArchivedStartupProfile(p)&&p.manualBodies[i.Symbol]!=nil{
+                    if h.startupBodyless!=nil{return fmt.Errorf("duplicate explicit archived resource startup call")}
+                    action,err:=typedIRManualArchivedStartupIR(p,fn,block.ID,n);if err!=nil{return err}
+                    h.startupBodyless=action;continue
+                }
                 if ctor==nil||i.Symbol==0||int(i.Symbol)>=len(p.Symbols)||p.Symbols[i.Symbol].Object!=ctor||
                     !q.ownsStandardImport(owner.Source.Type,pkg){return fmt.Errorf("unproved actual ordinary resource startup operation")}
                 site,err:=typedIRCheckedDirectDependencyFunctionCall(b,fn,block.ID,n,ctor);if err!=nil{return err}
@@ -152,6 +158,7 @@ func(h *typedIRManualOrdinaryHostProof) startupCensus()error{
             }
         }}
     }
+    if typedIRManualArchivedStartupProfile(p)!=(h.startupBodyless!=nil){return fmt.Errorf("missing exact explicit archived resource startup call")}
     return nil
 }
 func(h *typedIRManualOrdinaryHostProof) rootFor(source *typedIRManualLocalResourceSource,
@@ -293,8 +300,10 @@ func(h *typedIRManualOrdinaryHostProof) receipt()any{
         "initializer_store_index":r.init.storeIndex,"initializer_rhs_span":h.program.SpanNode(r.init.initializer.Rhs)})}
     stockStartup:=[]any{}
     if h.stockStartup!=nil{stockStartup=append(stockStartup,h.stockStartup.receipt())}
-    return map[string]any{"schema":"go2rust-ordinary-local-resource-host/v1","host_imports":imports,"error_roots":roots,
+    receipt:=map[string]any{"schema":"go2rust-ordinary-local-resource-host/v1","host_imports":imports,"error_roots":roots,
         "ordinary_error_initializers":startup,"stock_startup":stockStartup,"host_fault_policy":"explicit_unsupported_no_close_errno_parity"}
+    if h.startupBodyless!=nil{receipt["explicit_archived_bodyless_startup"]=h.startupBodyless}
+    return receipt
 }
 func(h *typedIRManualOrdinaryHostProof) revalidate()error{
     if h==nil||h.input==nil||h.input.host!=h{return fmt.Errorf("different actual retained ordinary local host proof")}

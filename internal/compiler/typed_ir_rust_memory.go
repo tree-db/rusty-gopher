@@ -700,6 +700,10 @@ func (e irRustEmitter) memoryAppend(i IRInstr) (string, bool, error) {
 	if e.p.boundedSpreadAppend!=nil{
 		return e.renderCheckedBoundedSpreadAppend(i,x,base)
 	}
+ if in:=e.p.ownedV7;in!=nil&&in.manifest.Schema==typedIROwnedV10Schema&&in.derived!=nil&&in.derived.generated!=nil&&in.derived.generated.contract!=nil&&e.fn!=nil&&
+    e.fn.Decl==in.derived.generated.contract.Declaration.decl{
+  return e.renderOwnedDerivedCopyAppend(i,x,base)
+ }
 	if e.p.Compiler == nil || e.p.IntBits != 64 || e.p.Compiler.heapClasses == "" {
 		return "", true, fmt.Errorf("typed memory: append needs the authenticated Go target heap-growth profile")
 	}

@@ -1,0 +1,93 @@
+{
+  "cases": [
+    {
+      "comparison": "exact-raw-streams-and-status",
+      "id": "interface-receiver",
+      "mapped": {
+        "path": "src/go/receiver.rs",
+        "sha256": "132ad62a7cca39cee29b8ea27fab3aedd6ed120556adb82afb5a4a4e683a185b"
+      },
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": false,
+      "neutral_native_executed": false,
+      "prior_primary": {
+        "code": "typed-ir-unsupported",
+        "column": 3,
+        "detail": "builtin panic currently requires the exact ordinary string operand",
+        "line": 18,
+        "path": "receiver.go"
+      },
+      "profiles": {
+        "debug": {
+          "binary_sha256": "10f1789c11a702e3a4b6e180bec6a2c3c4ca9a4a97400bd3ab6eadef976686d3",
+          "build": {
+            "exit": 0,
+            "stderr": "32615ea990b55b41f6a82a9aef21b1bfc21b8bee23798a0faa1ce22c9bca418a",
+            "stdout": "1b10005b0feb0329dbaaeefdc9f69f34065db3205cc8c595724b9fd24ce4bdda"
+          },
+          "dep_info_sha256": "fbd7d9a5ec488e6145c82f4d65b2a6be72dcf111d906dbedb648b53513bc060d",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "6dfa16071b57f811a3c3f00a6ee8b0039794df84c3caef97e3b093a8f94ca9f0",
+          "build": {
+            "exit": 0,
+            "stderr": "e35fcadb65350d46984a011798b51115c91ed8ca1114d6a7cb7f412874125a34",
+            "stdout": "3bec59578ad8cb17721b9bc1da0a4f798af57da86b6f4c4787bc37b8993936f2"
+          },
+          "dep_info_sha256": "572061a9131e6b57cbb119f18f7e3175739542c1042e4487f7c44a4fa11ab010",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        }
+      },
+      "retained_neutral_oracle": false,
+      "source_sha256": "5ef64b4a1127a16bccf2450451c6d4b45b9aa5e1156c0bfb7230f79a527762ad",
+      "status": "pass",
+      "translation": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+      }
+    }
+  ],
+  "compiler_sha256": "fb3a2f7032f65235c35b6e25528791cd14c08056773f536916df0fc90b55fe3d",
+  "go": "go version go1.26.3 linux/amd64",
+  "go_compiler_source_pins": [],
+  "native_reexecution": false,
+  "prior_candidate": {
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 3,
+      "detail": "builtin panic currently requires the exact ordinary string operand",
+      "line": 18,
+      "path": "receiver.go"
+    },
+    "path": "testdata/typed_ir/integer-panic/derived-candidate-1026.json",
+    "sha256": "bc6c7592c105649e3b9570d6ebfb2031ea59cb4b1183d0b6d627bfbfeaba054d"
+  },
+  "prior_native": {
+    "artifact": 17861820107,
+    "artifact_sha256": "e3fa96f69776ceea1acede4658f41be257f791f2f9ef93f92e7d80877fdb7e75",
+    "pr": 1026,
+    "receipt_path": "testdata/typed_ir/integer-panic/retained-1026.json",
+    "receipt_sha256": "07a27285c20f5626648b872ce84752ec48b03ec841de66cf1d368d12659b0dfa",
+    "run": 51818642249
+  },
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "selection_sha256": "5fdcd1ac00c55b08111ebecc07431642be3a35e86768ac3a99741ae751088266"
+}

@@ -22,11 +22,14 @@ import (
 
 const typedIRManualOrdinaryResourceSchema = "go2rust-manual-local-resources/v1"
 const typedIRManualArchivedResourceSchema = "go2rust-manual-local-resources/v2" // explicit archived source + no hand-only opaque startup waiver
+const typedIRManualArchivedStartupResourceSchema = "go2rust-manual-local-resources/v3" // explicit one checked startup-only bodyless adapter
+func typedIRManualArchiveResourceSchema(schema string)bool{return schema==typedIRManualArchivedResourceSchema||schema==typedIRManualArchivedStartupResourceSchema}
 const typedIRManualOrdinaryHostImportMode = "hand_only_host_boundary"
 
 type typedIRManualOrdinaryResourceManifest struct {
     Schema string `json:"schema"`
     Resources []typedIRManualOrdinaryResourceSpec `json:"resources"`
+    Startup *typedIRManualArchivedStartupSpec `json:"startup,omitempty"`
 }
 type typedIRManualOrdinaryResourceSpec struct {
     ID string `json:"id"`
@@ -164,8 +167,15 @@ func typedIRManualOrdinaryResourceAssetNamespace(rows []typedIRManualOrdinaryRes
 
 func typedIRDecodeManualOrdinaryResourceInput(raw []byte)(typedIRManualOrdinaryResourceManifest,error){
     var out typedIRManualOrdinaryResourceManifest
-    fields,err:=typedIRDependencyCapsuleKeys(raw,"schema","resources")
+    var header struct{Schema string `json:"schema"`}
+    if err:=json.Unmarshal(raw,&header);err!=nil{return out,err}
+    keys:=[]string{"schema","resources"}
+    if header.Schema==typedIRManualArchivedStartupResourceSchema{keys=append(keys,"startup")}
+    fields,err:=typedIRDependencyCapsuleKeys(raw,keys...)
     if err!=nil{return out,err}
+    if header.Schema==typedIRManualArchivedStartupResourceSchema{
+        if _,err=typedIRDependencyCapsuleKeys(fields["startup"],"package","ordinal","variable","go_file","go_sha256","lhs_start","lhs_end","lhs_sha256","rhs_start","rhs_end","rhs_sha256","bodyless_id","declaration_sha256","assembly_go_file","assembly_sha256","manual_manifest_sha256");err!=nil{return out,err}
+    }
     var rows []json.RawMessage
     if err:=json.Unmarshal(fields["resources"],&rows);err!=nil||len(rows)==0||len(rows)>2{
         return out,fmt.Errorf("standalone ordinary resource profile requires one or two exact selected local owners")
@@ -179,14 +189,17 @@ func typedIRDecodeManualOrdinaryResourceInput(raw []byte)(typedIRManualOrdinaryR
         if err=typedIRDependencyCapsuleArray(fields["owned_types"],"type","go_file","go_sha256","type_sha256");err!=nil{return out,err}
     }
     if err:=json.Unmarshal(raw,&out);err!=nil{return out,err}
-    if (out.Schema!=typedIRManualOrdinaryResourceSchema&&out.Schema!=typedIRManualArchivedResourceSchema)||len(out.Resources)!=len(rows){return out,fmt.Errorf("different explicit standalone ordinary resource schema")}
+    if (out.Schema!=typedIRManualOrdinaryResourceSchema&&!typedIRManualArchiveResourceSchema(out.Schema))||len(out.Resources)!=len(rows){return out,fmt.Errorf("different explicit standalone ordinary resource schema")}
+    if out.Schema==typedIRManualArchivedStartupResourceSchema{
+        if out.Startup==nil||!out.Startup.valid(){return out,fmt.Errorf("invalid explicit archived resource startup row")}
+    }else if out.Startup!=nil{return out,fmt.Errorf("unexpected explicit archived resource startup row")}
     ids,pkgs,assets:=map[string]bool{},map[string]bool{},map[string]bool{}
     kinds:=map[string]int{}
     for _,row:=range out.Resources{
         s:=row.Source
         if !typedIRManualLocalResourceRole(row.ID)||ids[row.ID]||pkgs[s.Package]||
             row.HostImports==nil||row.ErrorRoots==nil||row.OwnedTypes==nil{return out,fmt.Errorf("different standalone ordinary resource input owner")}
-        if out.Schema==typedIRManualArchivedResourceSchema&&len(row.HostImports)!=0{
+        if typedIRManualArchiveResourceSchema(out.Schema)&&len(row.HostImports)!=0{
             return out,fmt.Errorf("archived resource profile requires actual prepared stock startup, no hand-only external import waiver")
         }
         ids[row.ID]=true;pkgs[s.Package]=true;kinds[s.Kind]++
@@ -355,19 +368,23 @@ func(r *typedIRManualOrdinaryResourceInput) checkSourceRows(owner *Package,files
 // physical custody gate, before deciding whether archive selection may
 // be used. Rejoin its exact bytes after the actual checked graph.
 func typedIRManualOrdinaryArchiveIntent(source,manifest string)(bool,string,error){
-    if manifest==""{return false,"",nil}
+    schema,digest,err:=typedIRManualOrdinaryArchiveSchemaIntent(source,manifest)
+    return typedIRManualArchiveResourceSchema(schema),digest,err
+}
+func typedIRManualOrdinaryArchiveSchemaIntent(source,manifest string)(string,string,error){
+    if manifest==""{return "","",nil}
     // The legacy v1 path retains its existing full-input check and
     // refusal ordering. Only a positively read v2 schema requests
     // archived source selection; the full strict decode is repeated
     // on these exact bytes before any new source authority.
-    root,err:=filepath.Abs(source);if err!=nil{return false,"",nil}
-    root,err=filepath.EvalSymlinks(root);if err!=nil{return false,"",nil}
-    p,err:=filepath.Abs(manifest);if err!=nil{return false,"",nil}
-    raw,err:=typedIRManualOrdinaryRead(root,p,1<<20);if err!=nil{return false,"",nil}
+    root,err:=filepath.Abs(source);if err!=nil{return "","",nil}
+    root,err=filepath.EvalSymlinks(root);if err!=nil{return "","",nil}
+    p,err:=filepath.Abs(manifest);if err!=nil{return "","",nil}
+    raw,err:=typedIRManualOrdinaryRead(root,p,1<<20);if err!=nil{return "","",nil}
     var header struct{Schema string `json:"schema"`}
-    if json.Unmarshal(raw,&header)!=nil||header.Schema!=typedIRManualArchivedResourceSchema{return false,"",nil}
-    spec,err:=typedIRDecodeManualOrdinaryResourceInput(raw);if err!=nil{return false,"",err}
-    return spec.Schema==typedIRManualArchivedResourceSchema,externalSHA(raw),nil
+    if json.Unmarshal(raw,&header)!=nil||!typedIRManualArchiveResourceSchema(header.Schema){return "","",nil}
+    spec,err:=typedIRDecodeManualOrdinaryResourceInput(raw);if err!=nil{return "","",err}
+    return spec.Schema,externalSHA(raw),nil
 }
 func prepareTypedIRManualOrdinaryResourceInput(c *Compiler,manifest string,captured map[*ast.File][]byte)(*typedIRManualOrdinaryResourceInput,error){
     if manifest==""{return nil,nil}
@@ -386,7 +403,7 @@ func prepareTypedIRManualOrdinaryResourceInput(c *Compiler,manifest string,captu
         row:=&r.manifest.Resources[j]
         owner:=c.pkgs[row.Source.Package]
         if owner==nil||owner.Type==nil||owner.Info==nil||owner.Type.Path()!=row.Source.Package||r.rows[owner]!=nil||
-            spec.Schema==typedIRManualArchivedResourceSchema&&(owner.Module==nil||!owner.Module.Main||owner.Module.Dir!=c.root){
+            typedIRManualArchiveResourceSchema(spec.Schema)&&(owner.Module==nil||!owner.Module.Main||owner.Module.Dir!=c.root){
             return nil,fmt.Errorf("different actual standalone ordinary generated owner")
         }
         r.rows[owner]=row
@@ -417,7 +434,7 @@ func(r *typedIRManualOrdinaryResourceInput) bindProgram(p *IRProgram)error{
     if r==nil||r.program!=nil||p==nil||p.Compiler!=r.compiler||p.manualOrdinaryResources!=r||
         p.localSourceDisposition!=nil||p.manualLocalResourcePlan!=nil||p.dependencyCapsuleInput!=nil||len(r.sources)==0||
         len(r.sources)>2||len(r.plans)!=len(r.sources)||
-        (r.manifest.Schema==typedIRManualArchivedResourceSchema)!=(p.archiveSource!=nil)||
+        typedIRManualArchiveResourceSchema(r.manifest.Schema)!=(p.archiveSource!=nil)||
         p.archiveSource!=nil&&(p.archiveSource.graph==nil||p.archiveSource.graph.resourceForeign==nil||p.archiveSource.compatibility!=nil){
         return fmt.Errorf("different actual standalone ordinary resource program")
     }
