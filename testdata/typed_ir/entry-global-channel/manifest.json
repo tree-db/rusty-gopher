@@ -1,0 +1,131 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 1014,
+    "run": 51811453708,
+    "artifact": 17859235180,
+    "artifact_sha256": "ced0c4b9bab1acb5939988f7d1e1999565bd1a1b6a4a626fd8cbf930a36c5432",
+    "receipt_path": "testdata/typed_ir/entry-global-channel/retained-1014.json",
+    "receipt_sha256": "a763fd8c4dca1df9125ea65d914b895e0e513c93ae4d524315c8db8a15105620"
+  },
+  "cases": [
+    {
+      "id": "entry-formed-global-channel-identity",
+      "neutral_source": "package main\nvar startup=make(chan int,1)\nvar g chan int\nvar initialNil=g==nil\nfunc direct(){g<-12}\nfunc main(){\n wasNil:=g==nil\n g=make(chan int)\n alias:=g\n println(initialNil,wasNil,g!=nil,alias==g,g!=startup,len(g),cap(g))\n go func(){g<-7}()\n println(<-alias)\n go direct()\n println(<-g)\n startup<-8\n println(<-startup)\n close(g)\n v,ok:=<-g\n println(v,ok)\n}\n",
+      "required_markers": [
+        "std::sync::OnceLock",
+        "OnceLock::new()",
+        ".get().cloned().unwrap_or_default()",
+        ".set(",
+        "std::thread::spawn"
+      ]
+    },
+    {
+      "id": "entry-formed-named-buffered-channel",
+      "neutral_source": "package main\ntype Q chan int\nvar g Q\nfunc send(){g<-5;close(g)}\nfunc main(){g=make(Q,2);go send();println(cap(g));for v:=range g{println(v)};_,ok:=<-g;println(ok)}\n",
+      "required_markers": [
+        "std::sync::OnceLock",
+        ".set(",
+        "std::thread::spawn"
+      ]
+    },
+    {
+      "id": "entry-global-second-write",
+      "neutral_source": "package main\nvar g chan int\nfunc worker(){g<-1}\nfunc main(){g=make(chan int);go worker();println(<-g);g=make(chan int)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go worker accesses shared source global storage"
+    },
+    {
+      "id": "entry-global-conditional-write",
+      "neutral_source": "package main\nvar g chan int\nfunc worker(){g<-2}\nfunc main(){if true{g=make(chan int)};go worker();println(<-g)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go worker accesses shared source global storage"
+    },
+    {
+      "id": "entry-global-loop-write",
+      "neutral_source": "package main\nvar g chan int\nfunc worker(){g<-3}\nfunc main(){for i:=0;i<1;i++{g=make(chan int)};go worker();println(<-g)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go worker accesses shared source global storage"
+    },
+    {
+      "id": "entry-global-nonentry-write",
+      "neutral_source": "package main\nvar g chan int\nfunc prepare(){g=make(chan int)}\nfunc worker(){g<-4}\nfunc main(){prepare();go worker();println(<-g)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go worker accesses shared source global storage"
+    },
+    {
+      "id": "entry-global-addressed",
+      "neutral_source": "package main\nvar g chan int\nfunc worker(){g<-5}\nfunc main(){g=make(chan int);p:=&g;println(*p==g);go worker();println(<-g)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go worker accesses shared source global storage"
+    },
+    {
+      "id": "entry-global-earlier-worker",
+      "neutral_source": "package main\nvar g chan int\nfunc warm(c chan int){c<-6}\nfunc worker(){g<-7}\nfunc main(){done:=make(chan int);go warm(done);println(<-done);g=make(chan int);go worker();println(<-g)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go worker accesses shared source global storage"
+    },
+    {
+      "id": "entry-global-earlier-call",
+      "neutral_source": "package main\nvar g chan int\nfunc earlier()int{return 8}\nfunc worker(){g<-9}\nfunc main(){v:=earlier();g=make(chan int);go worker();println(v,<-g)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go worker accesses shared source global storage"
+    },
+    {
+      "id": "entry-global-reentrant-main",
+      "neutral_source": "package main\nvar g chan int\nfunc worker(){g<-10}\nfunc main(){g=make(chan int);go worker();println(<-g);if false{main()}}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go worker accesses shared source global storage"
+    },
+    {
+      "id": "entry-global-non-send-element",
+      "neutral_source": "package main\nvar g chan *int\nfunc worker(){v:=11;g<-&v}\nfunc main(){g=make(chan *int);go worker();println(*<-g)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go worker accesses shared source global storage"
+    },
+    {
+      "id": "entry-global-nonmake-formation",
+      "neutral_source": "package main\nvar g chan int\nfunc create()chan int{return make(chan int)}\nfunc worker(){g<-12}\nfunc main(){g=create();go worker();println(<-g)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go worker accesses shared source global storage"
+    },
+    {
+      "id": "entry-global-earlier-startup-worker",
+      "neutral_source": "package main\nvar g chan int\nfunc init(){c:=make(chan int);go func(){c<-1}();<-c}\nfunc worker(){g<-13}\nfunc main(){g=make(chan int);go worker();println(<-g)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go worker accesses shared source global storage"
+    },
+    {
+      "id": "entry-global-earlier-startup-write",
+      "neutral_source": "package main\nvar g chan int\nfunc init(){g=make(chan int)}\nfunc worker(){g<-14}\nfunc main(){g=make(chan int);go worker();println(<-g)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go worker accesses shared source global storage"
+    },
+    {
+      "id": "fixedbugs-bug067",
+      "source": {
+        "path": "test/fixedbugs/bug067.go",
+        "bytes": 266,
+        "git": "aaeefb0ba16fa53310c7ffffccc36e534ace7dee",
+        "sha256": "9151da8862a82fc6f6902425799bf886ea1c8707737b895cf3144f46ba681963"
+      },
+      "output": null
+    }
+  ],
+  "prior_candidate": {
+    "path": "testdata/typed_ir/entry-global-channel/retained-1014.json",
+    "sha256": "a763fd8c4dca1df9125ea65d914b895e0e513c93ae4d524315c8db8a15105620",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 5,
+      "detail": "go worker accesses shared source global storage",
+      "line": 13,
+      "path": "bug067.go"
+    }
+  }
+}
