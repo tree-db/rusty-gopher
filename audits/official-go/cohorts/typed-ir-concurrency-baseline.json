@@ -1,0 +1,36 @@
+{
+  "schema": "rusty-gopher-ordinary-plain-run-baseline/v1",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "version": "go1.26.3",
+  "platform": "linux/amd64",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "testdir_sha256": "a51e70082b44e158392dc4d99dfbd73b2abf2eb75caf17c8c99cd5f2035c781b",
+  "purpose": "Independently frozen original official Go channel and goroutine commands, covering zero-sized channel elements, receive-select assignment evaluation, and dynamic channel pipelines. Measure unchanged ordinary source and actual native oracle; no source-specific lowering.",
+  "cases": [
+    {
+      "id": "chan-zerosize",
+      "path": "test/chan/zerosize.go",
+      "bytes": 349,
+      "git": "50aca857cbed5f049c6ea6176d691da8caaae7ce",
+      "sha256": "690f0d35dac9b6643165724c29f0b2176a4dae8977f30ce73c2457588d265a51",
+      "output": null
+    },
+    {
+      "id": "chan-select4",
+      "path": "test/chan/select4.go",
+      "bytes": 513,
+      "git": "500364038566baba9a65f953a01dabde30171212",
+      "sha256": "81c76a2927b32797f15ba99c8895f787890060dafea570845ad9f6e3be8e5b9f",
+      "output": null
+    },
+    {
+      "id": "chan-sieve1",
+      "path": "test/chan/sieve1.go",
+      "bytes": 1529,
+      "git": "acc310f6c79ae6ce958b656663d7184aeff0dbe5",
+      "sha256": "ddb8aa947eabbc8f11f759ed90d43e8e170ba14744b95aab5e33fadb505c5371",
+      "output": null
+    }
+  ]
+}
