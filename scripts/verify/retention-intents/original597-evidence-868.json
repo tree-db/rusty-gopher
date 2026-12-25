@@ -1,0 +1,134 @@
+{
+  "schema": "rusty-gopher-internal-evidence-retention-intent/v1",
+  "repository": "tree-db/rusty-gopher",
+  "issue": 868,
+  "scope": "authorized same-repository unpublished draft evidence; no product release or Git tag",
+  "original_artifacts": [
+    {
+      "artifact_id": 17777774358,
+      "run_id": 51611967426,
+      "name": "treedb-page-library-retained-source-selection",
+      "bytes": 89017249,
+      "sha256": "a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1",
+      "expires_at": "2027-01-07T15:11:51Z",
+      "head_sha": "344e133c25ded772557f5832d2ce7361fb78d7b8"
+    },
+    {
+      "artifact_id": 17786006252,
+      "run_id": 51629204053,
+      "name": "treedb-original-writer-source-selection",
+      "bytes": 24301719,
+      "sha256": "98526e09e491caea09a9dc6388c9a299a06afaa3d01abe02f7dca84eb9e59216",
+      "expires_at": "2027-01-07T16:55:25Z",
+      "head_sha": "e9efed11f98882a7bb88e8662701986939598114"
+    },
+    {
+      "artifact_id": 17787352416,
+      "run_id": 51633671018,
+      "name": "treedb-original-writer-source-replay",
+      "bytes": 329166554,
+      "sha256": "bfc92bcf04f90637639aca717d5bbc1121219644cffecc9dd60e767fb283ffdb",
+      "expires_at": "2027-01-07T17:23:29Z",
+      "head_sha": "d4d541662d8aa10cd9997a150fdabcc0bf942055"
+    },
+    {
+      "artifact_id": 17789030735,
+      "run_id": 51635883785,
+      "name": "treedb-original-writer-source-replay-one",
+      "bytes": 145068479,
+      "sha256": "ade0ef622e2746470bc417706f65ed79051207891e533f4a724b21c0e32c0a02",
+      "expires_at": "2027-01-07T17:37:47Z",
+      "head_sha": "a1baad3d53eeef048569a8c8a054af4e0dee7f8b"
+    },
+    {
+      "artifact_id": 17789239038,
+      "run_id": 51640981483,
+      "name": "treedb-original597-page-meta-native-proof",
+      "bytes": 18342110,
+      "sha256": "4855aa394ca68c9563636ce9a45ddc8cea81d6c432a4fab4485d873b2d1f4f1e",
+      "expires_at": "2027-01-07T18:10:11Z",
+      "head_sha": "2734a0eec2b3fbdac3fcccd2f3fd08c21d6ad9cd"
+    },
+    {
+      "artifact_id": 17790590179,
+      "run_id": 51638777680,
+      "name": "treedb-original-597-frozen-native-writer",
+      "bytes": 23347868,
+      "sha256": "90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6",
+      "expires_at": "2027-01-07T17:56:53Z",
+      "head_sha": "a9671885f2d126352400d892c27db78e18793104"
+    },
+    {
+      "artifact_id": 17792242242,
+      "run_id": 51646114275,
+      "name": "treedb-meta-sha256-locked-source-custody",
+      "bytes": 2258282,
+      "sha256": "51a58da132c4f72c5c4a4e7357c91aab2e9b5bb4086ceb718aad4855abe94918",
+      "expires_at": "2027-01-07T18:43:05Z",
+      "head_sha": "8274cf826b6126d309dfde2b170598a62a38b964"
+    },
+    {
+      "artifact_id": 17847394750,
+      "run_id": 51784807345,
+      "name": "original597-full-local-readonly-native-proof",
+      "bytes": 73612657,
+      "sha256": "ceb5af461c62d5996dee7e213cd7f70a7bc7052dc9bc23a5e1f185a450155ba4",
+      "expires_at": "2027-01-08T12:27:14Z",
+      "head_sha": "324dfb2702507a42f1700183876060bef46d58d6"
+    },
+    {
+      "artifact_id": 17848944184,
+      "run_id": 51788517765,
+      "name": "original597-dict0-codec-rust-proof",
+      "bytes": 4943159,
+      "sha256": "13c847bc110695d607cfe4bc1006b31f8faa4e1093cdf78375ca7d650e1a86c4",
+      "expires_at": "2027-01-08T12:57:40Z",
+      "head_sha": "8259154ed83989c1f3a1ca5d17cc6a4f782d0511"
+    },
+    {
+      "artifact_id": 17852943000,
+      "run_id": 51796615134,
+      "name": "original597-public-bounded-proof",
+      "bytes": 1487847,
+      "sha256": "3e9731bae0fa9198a678926a211fb06f22dc2640e602aba150f5bde379ad961c",
+      "expires_at": "2027-01-08T14:04:18Z",
+      "head_sha": "8efc9823b7bc6d41938e01d4471234a669394ae7"
+    },
+    {
+      "artifact_id": 17867696456,
+      "run_id": 51835006226,
+      "name": "original597-v11-owned-hybrid-attempt-proof",
+      "bytes": 40199540,
+      "sha256": "78660fc4cf96948b1f656b93bc925b12c6074fc861362d71a14a446161055bc6",
+      "expires_at": "2027-01-08T19:18:10Z",
+      "head_sha": "65e7c60e1096bd707ba76bea374c4eacc8cc0cc2"
+    },
+    {
+      "artifact_id": 17869477507,
+      "run_id": 51838913825,
+      "name": "original597-v11-owned-hybrid-attempt-proof",
+      "bytes": 40667311,
+      "sha256": "d57b8ae0606e5ea18e589026176b9432410a0f8cd4b9b08a0122ed50747c971f",
+      "expires_at": "2027-01-08T19:52:11Z",
+      "head_sha": "585bac2159b8dfd725f89816944f447f5d1739fe"
+    },
+    {
+      "artifact_id": 17869921797,
+      "run_id": 51839972735,
+      "name": "original597-v11-owned-hybrid-attempt-proof",
+      "bytes": 40688634,
+      "sha256": "2194ee6bc73e7cfe94cba78f34cf62bb440c6902a0a6515ff7e982b02d93f8a6",
+      "expires_at": "2027-01-08T19:58:41Z",
+      "head_sha": "d965fa3222a3319c6bfcc3c224ca3599a00aca16"
+    },
+    {
+      "artifact_id": 17869931683,
+      "run_id": 51839972735,
+      "name": "original597-private-library-offline-rust-proof",
+      "bytes": 1183614,
+      "sha256": "3d4cc6f0ab978ebfe5fb813b1115c9f2c1b5e3bb3e49c9697f5946abb2db19b2",
+      "expires_at": "2027-01-08T19:58:40Z",
+      "head_sha": "d965fa3222a3319c6bfcc3c224ca3599a00aca16"
+    }
+  ]
+}
