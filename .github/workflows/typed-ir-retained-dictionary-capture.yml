@@ -1,0 +1,128 @@
+name: Retained official dictionary capture after checked format panic
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-retained-dictionary-capture.yml'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/retained-dictionary-capture/**'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-retained-dictionary-capture-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  retry:
+    name: Optional / retained official dictionary capture
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-retained-dictionary-capture' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Build exact immutable measured candidate compiler
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: f653930e5d4baf70b870a64b520d98268323dc53
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          printf '%s\n' .github/workflows/typed-ir-retained-dictionary-capture.yml testdata/typed_ir/retained-dictionary-capture/derived-candidate-936.json testdata/typed_ir/retained-dictionary-capture/manifest.json testdata/typed_ir/retained-dictionary-capture/retained-936.json > "$RUNNER_TEMP/retry-expected-changes.txt"
+          git diff --name-only "$EXPECTED_BASE" HEAD | LC_ALL=C sort > "$RUNNER_TEMP/retry-actual-changes.txt"
+          cmp "$RUNNER_TEMP/retry-expected-changes.txt" "$RUNNER_TEMP/retry-actual-changes.txt"
+          test "$(git rev-parse "$EXPECTED_BASE:scripts/verify/replay-measured-ordinary.py")" = fdd02466a0091ff05ed147f517cdbae8d50dbdc0
+          tmp="$(realpath "$RUNNER_TEMP")"
+          git worktree add --detach "$tmp/retry-locked-source" "$EXPECTED_BASE"
+          (cd "$tmp/retry-locked-source"; go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/retry-compiler" .)
+          {
+            printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nevent_base=%s\nactual_base=%s\nhead=%s\n' \
+              "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_BASE" "$EXPECTED_BASE" "$EVENT_HEAD"
+            sha256sum "$tmp/retry-compiler"
+          } > "$tmp/retry-provenance.txt"
+      - name: Verify exact baseline receipt schema adaptation
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -IB - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+          root = Path("testdata/typed_ir/retained-dictionary-capture")
+          raw = (root / "retained-936.json").read_bytes()
+          digest = hashlib.sha256(raw).hexdigest()
+          if digest != "33147d0b809f0c6b8049131d315041e0c2ba7d9df2936186fe2b41e51a20cff0":
+              raise RuntimeError("different retained actual native/refusal receipt")
+          old, = [x for x in json.loads(raw)["cases"] if x["id"] == "generic-dictionary-capture"]
+          if old["status"] != "structured-compiler-refusal" or len(old["diagnostics"]) != 1:
+              raise RuntimeError("unexpected actual baseline refusal")
+          expected = {"schema": "rusty-gopher-derived-baseline-candidate-receipt/v1",
+                      "raw_receipt_sha256": digest,
+                      "cases": [{"id": old["id"], "source_sha256": old["source_sha256"],
+                                 "native_reference": old["native"], "diagnostic": old["diagnostics"][0],
+                                 "status": "structured-refusal", "native_reexecution": False}]}
+          derived = (root / "derived-candidate-936.json").read_bytes()
+          if json.loads(derived) != expected or hashlib.sha256(derived).hexdigest() != "c818285c1ab277d39729c2bf38ec8306f6b06f89a6cb550cd3326ac9733b37af":
+              raise RuntimeError("different explicit schema-only candidate receipt adaptation")
+          PY
+      - name: Retry only original Rust candidates; retain original native receipt
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          python3 -IB scripts/verify/replay-measured-ordinary.py \
+            --compiler "$tmp/retry-compiler" \
+            --manifest testdata/typed_ir/retained-dictionary-capture/manifest.json \
+            --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" \
+            --out "$tmp/retry-proof"
+      - name: Retain exact source and actual candidate outcomes
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-retained-dictionary-capture-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/retry-provenance.txt
+            ${{ runner.temp }}/retry-proof/*.json
+            ${{ runner.temp }}/retry-proof/*.stdout
+            ${{ runner.temp }}/retry-proof/*.stderr
+            ${{ runner.temp }}/retry-proof/*.status
+            ${{ runner.temp }}/retry-proof/*/*.json
+            ${{ runner.temp }}/retry-proof/*/*.stdout
+            ${{ runner.temp }}/retry-proof/*/*.stderr
+            ${{ runner.temp }}/retry-proof/*/*.status
+            ${{ runner.temp }}/retry-proof/*/*.out
+            ${{ runner.temp }}/retry-proof/*/*.d
+            ${{ runner.temp }}/retry-proof/*/source/*
+            ${{ runner.temp }}/retry-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/retry-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/retry-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/retry-proof/*/generated/**/LICENSE*
+            ${{ runner.temp }}/retry-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/retry-proof/*/generated/rustfmt.toml
