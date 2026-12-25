@@ -1,0 +1,120 @@
+name: Ordinary typed-IR integer panic
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-integer-panic.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/verify-typed-ir-integer-panic.py'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/integer-panic/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-integer-panic-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  integer-panic:
+    name: Optional / ordinary checked integer panic
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-integer-panic' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify exact integer fatal scope and retained original
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: d16728db2421bd2e9aa880e328d80bdeb36baf2d
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = 83562a8f4a5351ae8675d7d4e5599a9304499655
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-integer-panic.yml' \
+            'internal/compiler/typed_ir_rust_integer_panic.go' \
+            'internal/compiler/typed_ir_rust_plain_panic.go' \
+            'scripts/verify/verify-typed-ir-integer-panic.py' \
+            'testdata/typed_ir/integer-panic/derived-candidate-1026.json' \
+            'testdata/typed_ir/integer-panic/manifest.json' \
+            'testdata/typed_ir/integer-panic/retained-1026.json')"
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 1f99661a6ad89887ca4ac2c3a403a0b553a05f37
+          python3 -IB - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          root=Path("testdata/typed_ir/integer-panic")
+          raw=(root/"retained-1026.json").read_bytes()
+          assert len(raw)==7014 and hashlib.sha256(raw).hexdigest()=="07a27285c20f5626648b872ce84752ec48b03ec841de66cf1d368d12659b0dfa"
+          original=json.loads(raw)
+          assert original["compiler_sha256"]=="f1949fdfa7a6407ea17a7da066320520af6a3bb05b7b836714ad644de4ae07f6"
+          row,=[x for x in original["cases"] if x["id"]=="interface-receiver"]
+          assert row["status"]=="structured-compiler-refusal" and row["translation"]["exit"]==2 and not row["profiles"]
+          assert row["native"]["exit"]==0
+          diagnostic,=row["diagnostics"]
+          derived=json.loads((root/"derived-candidate-1026.json").read_bytes())
+          assert derived=={"schema":"rusty-gopher-derived-baseline-candidate-receipt/v1","raw_receipt_sha256":hashlib.sha256(raw).hexdigest(),"cases":[{"id":row["id"],"source_sha256":row["source_sha256"],"native_reference":row["native"],"diagnostic":diagnostic,"status":"structured-refusal","native_reexecution":False}]}
+          PY
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/integer-panic-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/integer-panic-provenance.txt"
+          a=0
+          python3 -IB scripts/verify/verify-typed-ir-integer-panic.py --compiler "$tmp/integer-panic-compiler" --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/integer-panic-proof" || a=$?
+          b=0
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/integer-panic-compiler" --manifest testdata/typed_ir/integer-panic/manifest.json --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/integer-panic-original" || b=$?
+          test "$a" = 0 && test "$b" = 0
+      - name: Retain exact fatal and original source/execution evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-checked-integer-panic-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/integer-panic-provenance.txt
+            ${{ runner.temp }}/integer-panic-proof/*.json
+            ${{ runner.temp }}/integer-panic-proof/*.stdout
+            ${{ runner.temp }}/integer-panic-proof/*.stderr
+            ${{ runner.temp }}/integer-panic-proof/*.status
+            ${{ runner.temp }}/integer-panic-proof/*.d
+            ${{ runner.temp }}/integer-panic-proof/*-source/*
+            ${{ runner.temp }}/integer-panic-proof/*-crate/src/**/*.rs
+            ${{ runner.temp }}/integer-panic-proof/*-crate/go2rust-*.json
+            ${{ runner.temp }}/integer-panic-proof/*-crate/Cargo.*
+            ${{ runner.temp }}/integer-panic-original/*.json
+            ${{ runner.temp }}/integer-panic-original/*/*.json
+            ${{ runner.temp }}/integer-panic-original/*/*.stdout
+            ${{ runner.temp }}/integer-panic-original/*/*.stderr
+            ${{ runner.temp }}/integer-panic-original/*/*.status
+            ${{ runner.temp }}/integer-panic-original/*/*.d
+            ${{ runner.temp }}/integer-panic-original/*/source/*
+            ${{ runner.temp }}/integer-panic-original/*/generated/src/**/*.rs
+            ${{ runner.temp }}/integer-panic-original/*/generated/go2rust-*.json
+            ${{ runner.temp }}/integer-panic-original/*/generated/Cargo.*
+            ${{ runner.temp }}/integer-panic-original/*/generated/LICENSE*
+            ${{ runner.temp }}/integer-panic-original/*/generated/PATENTS-Go
+            ${{ runner.temp }}/integer-panic-original/*/generated/rustfmt.toml
