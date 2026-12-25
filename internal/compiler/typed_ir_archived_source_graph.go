@@ -172,27 +172,38 @@ func typedIRArchivedForeign(row GoPackage) bool {
 		len(row.SwigFiles)+len(row.SwigCXXFiles)+len(row.SysoFiles)+len(row.EmbedFiles)+len(row.EmbedPatterns)+len(row.IgnoredOtherFiles) != 0
 }
 
-func typedIRArchivedPackageFiles(cache string, row typedIRSelectedListPackage, p typedIRArchivedModulePin, archive *typedIRArchivedModuleSnapshot) (map[string][]byte, error) {
+// Shared physical archive package identity. This proves only selected
+// location and module identity; the ordinary emitter preflight retains
+// its separate strict metadata/build/source rules below.
+func typedIRArchivedPackageLocation(cache string,row typedIRSelectedListPackage,p typedIRArchivedModulePin,archive *typedIRArchivedModuleSnapshot)(string,string,string,error){
 	pkg := row.GoPackage
 	m := pkg.Module
 	if archive==nil||m == nil || pkg.Standard || !pkg.DepOnly || pkg.Name == "main" || m.Main || m.Replace != nil || m.Path != p.Path || m.Version != p.Version ||
-		m.Sum != p.Sum || m.GoModSum != p.GoModSum || m.GoVersion != p.Language || len(row.ImportMap) != 0 || typedIRArchivedForeign(pkg) {
-		return nil, fmt.Errorf("invalid selected archived package metadata: %s", pkg.ImportPath)
+		m.Sum != p.Sum || m.GoModSum != p.GoModSum || m.GoVersion != p.Language || len(row.ImportMap) != 0 {
+		return "","","",fmt.Errorf("invalid selected archived package metadata: %s", pkg.ImportPath)
 	}
 	sub, root := p.Path+"@"+p.Version, p.Path+"@"+p.Version
 	prefix := ""
 	if pkg.ImportPath != p.Path {
 		suffix := strings.TrimPrefix(pkg.ImportPath, p.Path+"/")
 		if suffix == pkg.ImportPath || !typedIRSelectedSourceRelative(suffix) {
-			return nil, fmt.Errorf("archived source package outside module")
+			return "","","",fmt.Errorf("archived source package outside module")
 		}
 		sub += "/" + suffix
 		prefix = suffix + "/"
 	}
 	dir := filepath.Join(cache, filepath.FromSlash(sub))
 	if pkg.Dir != dir || m.Dir != filepath.Join(cache, filepath.FromSlash(root)) {
-		return nil, fmt.Errorf("different actual archived package directory")
+		return "","","",fmt.Errorf("different actual archived package directory")
 	}
+	return dir,sub,prefix,nil
+}
+
+func typedIRArchivedPackageFiles(cache string, row typedIRSelectedListPackage, p typedIRArchivedModulePin, archive *typedIRArchivedModuleSnapshot) (map[string][]byte, error) {
+	pkg:=row.GoPackage
+	if typedIRArchivedForeign(pkg){return nil,fmt.Errorf("invalid selected archived package metadata: %s",pkg.ImportPath)}
+	dir,sub,prefix,locationErr:=typedIRArchivedPackageLocation(cache,row,p,archive)
+	if locationErr!=nil{return nil,locationErr}
 	var selected, ignored []string
 	files := map[string][]byte{}
 	ctx := build.Context{GOOS: "linux", GOARCH: "amd64", Compiler: "gc", CgoEnabled: false}
@@ -483,7 +494,10 @@ func checkTypedIRArchivedSourceGraph(root string, profile typedIRGoEnvironment, 
 		}
 	}
 	if admission!=nil{admission.Complete=true}
-	if first!=nil{return nil,first}
+	if first!=nil{
+		if admission!=nil{admission.DiagnosticCheckedSource=typedIRArchiveDiagnosticCheckSource(root,profile,rows,source,planned,direct,pin,result.capturedModules,failedModules,main)}
+		return nil,first
+	}
 	if len(localFiles) != len(pin.LocalSourceSHA) {
 		return nil, fmt.Errorf("local archived graph source manifest not exact")
 	}
