@@ -24,6 +24,11 @@ type irRustEmitter struct {
 	fn *IRFunction
 	interfaces *typedIRInterfacePlanner
 	typePath map[IRTypeID]bool // active recursive type-rendering path
+	privateAppend *typedIRPrivateBoundedValueAppendPhysical
+	privateAppendFile string
+	privateAppendStart int
+	block IRBlockID
+	instructionIndex int
 }
 type irRustError struct{span IRSpan; message string}
 func (e *irRustError) Error()string{return e.message}
@@ -528,7 +533,11 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		}
 		for index,i:=range block.Instrs{
 			start:=b.Len()
+			e.block,e.instructionIndex=block.ID,index
 			x,err:=e.instruction(i);if err!=nil{return "",err};b.WriteString(x)
+			if e.privateAppend!=nil{
+				if err:=e.privateAppend.record(e,block.ID,index,i,start,x);err!=nil{return "",err}
+			}
 			if capture!=nil{capture.boundaries=append(capture.boundaries,capture.functionStart+b.Len())}
 			if external!=nil{if err:=external.record(e,block.ID,index,i,start,x);err!=nil{return "",err}}
 			if capsule!=nil{if err:=capsule.record(e,block.ID,index,i,start,x);err!=nil{return "",err}}
@@ -592,7 +601,9 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 		return fmt.Errorf("prepared stock initialization requires an actual command or test entry")
 	}
 	if err:=p.beginDependencyCapsuleEmission(interfaces);err!=nil{return err}
-	e:=irRustEmitter{p:p,interfaces:interfaces}
+	privateAppend,err:=newTypedIRPrivateBoundedValueAppendPhysical(p,interfaces)
+	if err!=nil{return err}
+	e:=irRustEmitter{p:p,interfaces:interfaces,privateAppend:privateAppend}
 	c:=p.Compiler
 	out:=map[string][]byte{}
 	var root strings.Builder
@@ -682,7 +693,9 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 				}
 				capsule,err:=p.dependencyCapsuleCapture(fn,fid,code.Len(),e.unqualified(fn.Symbol))
 				if err!=nil{return err}
-				x,err:=e.functionWithCapsuleEmissions(fn,capture,external,capsule);if err!=nil{return err}
+				bodyEmitter:=e
+				if privateAppend!=nil{bodyEmitter.privateAppendFile,bodyEmitter.privateAppendStart=rustPath,code.Len()}
+				x,err:=bodyEmitter.functionWithCapsuleEmissions(fn,capture,external,capsule);if err!=nil{return err}
 				if capture!=nil{
 					if capture.functionEnd!=code.Len()+len(x){return fmt.Errorf("different actual initializer emitted function range")}
 					capture.owner.emission=capture
@@ -742,6 +755,9 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 		out["Cargo.toml"],out["Cargo.lock"]=append([]byte(nil),manifest...),append([]byte(nil),lock...)
 	}
 	if err:=finishTypedIRDependencyCapsuleEmission(e,rootPath,out);err!=nil{return err}
+	if privateAppend!=nil{
+		if err:=privateAppend.finish(out);err!=nil{return err}
+	}
 	sort.Slice(c.manifest,func(i,j int)bool{return c.manifest[i].Go<c.manifest[j].Go})
 	notSelected,err:=p.manualResourceNotSelected();if err!=nil{return err}
 	manifest,err:=json.MarshalIndent(struct{

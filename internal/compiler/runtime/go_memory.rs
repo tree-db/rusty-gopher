@@ -721,6 +721,17 @@ impl<T: Clone + 'static, const N: usize> Iterator for ArrayPtrRange<T, N> {
     }
 }
 
+// The explicit checked private bounded value append profile proves
+// that chosen capacity and growth backing identity have no observer.
+// This is ample geometric capacity only, not an approximation of Go's
+// allocator or a general growth rule for ordinary append.
+pub(crate) fn private_bounded_value_capacity(old: usize, new_len: usize, maximum: usize) -> usize {
+    assert!(maximum > 0 && maximum <= 4096 && old < new_len && new_len <= maximum,
+        "unproved private bounded append length");
+    let doubled = old.checked_mul(2).expect("private bounded append capacity overflow");
+    doubled.max(1).min(maximum).max(new_len)
+}
+
 /// Go 1.26.3 linux/amd64 heap-growth policy, parameterized by the
 /// authenticated Go allocator size-class table and the concrete *Go* element
 /// width/scan property. The typed frontend selects the corresponding qualified
