@@ -442,8 +442,8 @@ func (s *typedIROrdinaryArchivedSource) output(out string) (string, error) {
 // alone, discharges the original selected foreign no-entry demand.
 func(s *typedIROrdinaryArchivedSource) prepareResourceForeignUse(p *IRProgram,b *typedIRInstanceBindings,q *typedIRInterfacePlanner)error{
     if s==nil||p==nil||p.archiveSource!=s||s.graph==nil||s.graph.resourceForeign==nil||
-        s.resourceForeignUse!=nil||p.ownedV7!=nil||p.manualPlan!=nil||s.compatibility!=nil||p.manualOrdinaryResources==nil||p.manualOrdinaryResources.program!=p||
-        p.manualOrdinaryResources.manifest.Schema!=typedIRManualArchivedResourceSchema||p.manualOrdinaryResources.host==nil||
+        s.resourceForeignUse!=nil||p.ownedV7!=nil||!typedIRManualArchivedResourcePlanAllowed(p)||s.compatibility!=nil||p.manualOrdinaryResources==nil||p.manualOrdinaryResources.program!=p||
+        !typedIRManualArchiveResourceSchema(p.manualOrdinaryResources.manifest.Schema)||p.manualOrdinaryResources.host==nil||
         p.manualOrdinaryResources.host.stockStartup!=nil{
         return fmt.Errorf("different actual archived resource foreign no-entry transaction")
     }
@@ -461,8 +461,8 @@ func(s *typedIROrdinaryArchivedSource) appendResourceForeignReceipt(p *IRProgram
     if s==nil||p==nil||p.archiveSource!=s||s.graph==nil{return fmt.Errorf("missing actual archived source receipt")}
     a:=s.graph.resourceForeign
     if a==nil{return nil}
-    if p.ownedV7!=nil||p.manualPlan!=nil||s.compatibility!=nil||p.manualOrdinaryResources==nil||p.manualOrdinaryResources.program!=p||
-        p.manualOrdinaryResources.manifest.Schema!=typedIRManualArchivedResourceSchema||p.manualOrdinaryResources.host==nil||
+    if p.ownedV7!=nil||!typedIRManualArchivedResourcePlanAllowed(p)||s.compatibility!=nil||p.manualOrdinaryResources==nil||p.manualOrdinaryResources.program!=p||
+        !typedIRManualArchiveResourceSchema(p.manualOrdinaryResources.manifest.Schema)||p.manualOrdinaryResources.host==nil||
         p.manualOrdinaryResources.host.stockStartup!=nil{
         return fmt.Errorf("different actual archived resource foreign receipt")
     }
@@ -471,13 +471,22 @@ func(s *typedIROrdinaryArchivedSource) appendResourceForeignReceipt(p *IRProgram
         if s.resourceForeignUse==nil||s.resourceForeignUse.archive!=a{return fmt.Errorf("missing actual archived resource no-entry receipt")}
         checked,err:=s.resourceForeignUse.receipt();if err!=nil{return err};use=checked
     }else if s.resourceForeignUse!=nil||len(a.files)!=0{return fmt.Errorf("different empty archived resource foreign receipt")}
-    body,err:=json.MarshalIndent(map[string]any{
+    receipt:=map[string]any{
         "schema":typedIRArchivedResourceForeignSchema,"sdk_source_sha256":typedIRArchivedResourceForeignSDKSourcePins,
         "nm_sha256":a.nmSHA,"go_driver_sha256":a.goDriverSHA,"nm_resolution_stdout_sha256":a.nmResolutionSHA,
         "nm_resolution":"actual pinned Go driver builtin tool -n metadata, canonical SDK or selected GOCACHE executable",
         "assembly_files":a.files,"unentered_bodyless":a.stableBodylessRows(),
         "complete_actual_no_entry":use,"native_linked":false,"provider_authority":false,
-    },"","  ");if err!=nil{return err}
+    }
+    if typedIRManualArchivedStartupProfile(p){
+        if s.resourceForeignUse==nil||p.manualOrdinaryResources.host.startupBodyless==nil{return fmt.Errorf("missing actual archived resource startup receipt")}
+        checked,err:=s.resourceForeignUse.receipt();if err!=nil{return err}
+        if len(checked.AdaptedBodyless)!=1{return fmt.Errorf("different explicit archived resource startup bodyless census")}
+        receipt["unentered_bodyless"]=checked.UnenteredBodyless
+        receipt["adapted_startup_bodyless"]=checked.AdaptedBodyless
+        receipt["explicit_startup_action"]=p.manualOrdinaryResources.host.startupBodyless
+    }
+    body,err:=json.MarshalIndent(receipt,"","  ");if err!=nil{return err}
     dst:="go2rust-archive-resource-foreign-custody.json"
     if _,exists:=p.Compiler.files[dst];exists{return fmt.Errorf("duplicate archived resource foreign receipt")}
     p.Compiler.files[dst]=append(body,'\n')

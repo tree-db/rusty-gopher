@@ -401,6 +401,13 @@ func(q *typedIRInstanceGraph) foreignBodylessFailure(fn *types.Func,use ast.Node
         if !ok||row.origin!=origin||row.pkg!=d.p||row.decl!=d.decl||!a.bodyless(d.p,d.decl,origin){
             return fmt.Errorf("changed actual archived resource bodyless declaration")
         }
+        if q.manualPlan!=nil&&typedIRManualArchivedStartupProfile(p){
+            if manual:=q.manualPlan.declaration(origin);manual!=nil&&manual.foreignBodyless==row{
+                if !q.manualPlan.validBodyless(manual){return fmt.Errorf("different actual archived startup bodyless manual receipt")}
+                source,err:=typedIRManualArchivedStartupSourceFor(q.manualPlan,manual);if err!=nil{return err}
+                if use==nil||use.Pos()>=source.call.Pos()&&use.End()<=source.call.End(){return nil}
+            }
+        }
         if use==nil{use=row.decl.Name}
         span:=p.SpanNode(use);pos:=p.Compiler.fs.PositionFor(use.Pos(),false)
         if span.File==0||!pos.IsValid(){return fmt.Errorf("archived resource foreign body is reached: %s",row.id)}

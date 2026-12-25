@@ -357,7 +357,8 @@ func prepareTypedIRManualPlan(p *IRProgram, adapterRoot string, raw []byte) (*ty
 	// checked main module, never in the captured dependency cache.
 	if p.archiveSource!=nil{
 		archive:=p.archiveSource
-		if m.Schema!="go2rust-manual-adapters/v1"||len(m.Initializers)!=0||len(m.Omissions)!=0||
+		startupBodyless:=typedIRManualArchivedStartupProfile(p)&&m.Schema==typedIRManualBodylessSchema&&len(m.Adapters)==1&&typedIRManualDigest(raw)==p.manualOrdinaryResources.manifest.Startup.ManualManifestSHA256
+		if (m.Schema!="go2rust-manual-adapters/v1"&&!startupBodyless)||len(m.Initializers)!=0||len(m.Omissions)!=0||
 			archive.graph==nil||archive.graph.checker==nil||archive.graph.checker.c!=p.Compiler||
 			archive.root!=p.Compiler.root||archive.compatibility!=nil||
 			!in(archive.root,root)||in(archive.cache,root)||in(root,archive.cache)||
@@ -369,7 +370,7 @@ func prepareTypedIRManualPlan(p *IRProgram, adapterRoot string, raw []byte) (*ty
 	bodyless:=m.Schema==typedIRManualBodylessSchema
 	if bodyless{
 		if !typedIRManualBodylessProfile(p){return nil,fmt.Errorf("explicit bodyless adapter requires actual ordinary selected foreign source disposition")}
-		if err:=p.selectedSourceDispositions.revalidate();err!=nil{return nil,err}
+		if typedIRManualArchivedStartupProfile(p){if err:=p.archiveSource.verify(p);err!=nil{return nil,err}}else if err:=p.selectedSourceDispositions.revalidate();err!=nil{return nil,err}
 	}
 	out := &typedIRManualPlan{program:p, root:root, manifest:append([]byte(nil),raw...),bodylessOnly:bodyless,
 		byOrigin:map[*types.Func]*typedIRManualDecl{},byInitializer:map[*types.Initializer]*typedIRManualInitializerDecl{},
@@ -500,7 +501,8 @@ func (m *typedIRManualPlan) match(spec typedIRManualEntry) (*typedIRManualDecl,e
 		signature:sig,physicalRust:physical,rust:rust}
 	if m.bodylessOnly{
 		if !typedIRManualBodylessProfile(p){return nil,fmt.Errorf("missing actual ordinary selected bodyless source")}
-		bound.foreignBodyless=p.selectedSourceDispositions.bodylessOrigins[origin]
+		if typedIRManualArchivedStartupProfile(p){bound.foreignBodyless=p.archiveSource.graph.resourceForeign.bodylessOrigins[origin]}else{bound.foreignBodyless=p.selectedSourceDispositions.bodylessOrigins[origin]}
+		if typedIRManualArchivedStartupProfile(p){if _,err:=typedIRManualArchivedStartupSourceFor(m,bound);err!=nil{return nil,err}}
 		if !m.validBodyless(bound){return nil,fmt.Errorf("unproved explicit selected source bodyless bool declaration: %s",spec.Function)}
 	}
 	if spec.Results!=nil{
@@ -528,7 +530,7 @@ func (m *typedIRManualPlan) recheckSources() error {
 	if (manifest.Schema==typedIRManualBodylessSchema)!=m.bodylessOnly{return fmt.Errorf("different explicit manual source bodyless schema")}
 	if m.bodylessOnly{
 		if !typedIRManualBodylessProfile(m.program){return fmt.Errorf("different explicit selected bodyless profile")}
-		if err=m.program.selectedSourceDispositions.revalidate();err!=nil{return err}
+		if typedIRManualArchivedStartupProfile(m.program){if err=m.program.archiveSource.verify(m.program);err!=nil{return err}}else if err=m.program.selectedSourceDispositions.revalidate();err!=nil{return err}
 	}
 	if len(manifest.Omissions)!=len(m.omissions){return fmt.Errorf("different explicit declaration omission set")}
 	for j,entry:=range manifest.Omissions{

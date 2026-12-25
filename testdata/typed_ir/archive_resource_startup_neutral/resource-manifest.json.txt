@@ -1,0 +1,75 @@
+{
+  "schema": "go2rust-manual-local-resources/v3",
+  "resources": [
+    {
+      "id": "ledger",
+      "source": {
+        "kind": "local_nominal_resource_v1",
+        "package": "neutral.example/archiveresource/store",
+        "type": "ledger",
+        "go_file": "store/ledger.go",
+        "go_sha256": "d1635aec287364a736c86e664467b529697db817aaa175d6aa0d62b4f41599d7",
+        "type_sha256": "b9edd2e8b80ab1721432307b8bf05adeec8a1c1541cb50e1d543637c2663011a",
+        "operations": [
+          {
+            "role": "construct",
+            "mode": "construct",
+            "function": "openLedger",
+            "go_file": "store/ledger.go",
+            "go_sha256": "d1635aec287364a736c86e664467b529697db817aaa175d6aa0d62b4f41599d7",
+            "declaration_sha256": "733b3dbcedac347a4510a042bcd32a1e37bc560cb202a194a6295e9b2bd7082a",
+            "body_sha256": "d9bf018dd26a3b1554aa96f6c885962b47f957e4ce1f5b97a4a8f8843dcb345c",
+            "rust_file": "hand/ledger-construct.rs",
+            "rust_sha256": "9e73d9e566218ef16e77153ef5af16d05175b890414047145add43252b62bad4"
+          },
+          {
+            "role": "accepts",
+            "mode": "operation",
+            "function": "accepts",
+            "go_file": "store/ledger.go",
+            "go_sha256": "d1635aec287364a736c86e664467b529697db817aaa175d6aa0d62b4f41599d7",
+            "declaration_sha256": "d3b1ed57945bb5c457a6815849339fd1f28f8cd2705b336cdd358cdf9ec0c9c5",
+            "body_sha256": "ccae440a7597c664ce609598114f7ebd2add90c49ace41bf2311aeef5792be1f",
+            "rust_file": "hand/ledger-accepts.rs",
+            "rust_sha256": "f53004cee32144f46953cbb17b5c0d59416f1528f2c3e1d18eab4cb5ffb973eb"
+          },
+          {
+            "role": "retire",
+            "mode": "retire",
+            "function": "close",
+            "go_file": "store/ledger.go",
+            "go_sha256": "d1635aec287364a736c86e664467b529697db817aaa175d6aa0d62b4f41599d7",
+            "declaration_sha256": "d9fd7cdb48f452f71a7a002c81008af871cdc4f061e9c0b0f5c819097358e7a2",
+            "body_sha256": "b2ce4718883ac3823de04b534f4b9485894f045f146a31923a96598e16b5145a",
+            "rust_file": "hand/ledger-retire.rs",
+            "rust_sha256": "4ee22e5acee8545dbbe9d08a871f74a8812bbdd6f9f28845fb286620dc1bfb45"
+          }
+        ],
+        "owned_bodies": [],
+        "callbacks": [],
+        "callback_calls": []
+      },
+      "host_imports": [],
+      "error_roots": [],
+      "owned_types": []
+    }
+  ],
+  "startup": {
+    "package": "example.test/foreign",
+    "ordinal": 1,
+    "variable": "ready",
+    "go_file": "@modules/example.test/foreign@v1.0.0/foreign.go",
+    "go_sha256": "9e521a47171adabee85fad1868c26a23123dd16f40419138e8f0cad3dcd9f694",
+    "lhs_start": 34,
+    "lhs_end": 39,
+    "lhs_sha256": "b24d6d33736ecd5604a4b17bc9c6481039fac362bb7df044ef1c10a2bfd21db6",
+    "rhs_start": 42,
+    "rhs_end": 61,
+    "rhs_sha256": "d5a4dc5e65312684342d24ec8247095254c6a810b9b239b0d6a8768469b0f9ab",
+    "bodyless_id": "go.func/v1:example.test/foreign#StartupCapability",
+    "declaration_sha256": "14307ca97ef99fbaf3fe5fd2ef4a878cf024dc5b5fd9069b87cbebcd4896684b",
+    "assembly_go_file": "@modules/example.test/foreign@v1.0.0/foreign_amd64.s",
+    "assembly_sha256": "0e0e94f9f8934aeb0776c4e41e3d82b5a6d87f6af7a87c855f93337e562daf56",
+    "manual_manifest_sha256": "10302bf4133a88661771fd8ce15b08625b1d43dd4a457b8280feb065a8840872"
+  }
+}

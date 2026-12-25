@@ -1,0 +1,95 @@
+name: Explicit archived resource startup-only bodyless adapter
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-archive-resource-startup.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/qualify-typed-ir-archive-resource-startup.py'
+      - 'testdata/typed_ir/archive_resource_startup_neutral/**'
+      - 'docs/typed-ir-archive-resource-startup.md'
+permissions:
+  contents: read
+concurrency:
+  group: archive-resource-startup-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  actual-archive-resource-startup:
+    name: Optional / checked startup-only bodyless hand adapter with original generated InitOrder
+    if: ${{ github.head_ref == 'generic/archive-resource-v3-startup-bodyless' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Authenticate immutable source candidate and local verifier tools
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = '1d8e631e40e9bd36a501fd26f74b5108c0d22290'
+          test "$(git rev-parse HEAD^1^{tree})" = 'bfb1c1a8e5d98e564ae899996b94c12d755dad3b'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          expected=$(printf '%s\n' 'internal/compiler/typed_ir_manual_archived_resource_startup.go' 'internal/compiler/typed_ir_manual_ordinary_resource_input.go' 'internal/compiler/typed_ir_loader.go' 'internal/compiler/typed_ir.go' 'internal/compiler/typed_ir_manual_adapter.go' 'internal/compiler/typed_ir_manual_bodyless.go' 'internal/compiler/typed_ir_instances.go' 'internal/compiler/typed_ir_selected_source_use.go' 'internal/compiler/typed_ir_manual_ordinary_resource_host.go' 'internal/compiler/typed_ir_ordinary_archived_source.go' 'internal/compiler/typed_ir_manual_archived_resource_startup_test.go' 'testdata/typed_ir/archive_resource_startup_neutral/donor/foreign.go' 'testdata/typed_ir/archive_resource_startup_neutral/donor/foreign_amd64.s' 'testdata/typed_ir/archive_resource_startup_neutral/revisions/main.go.txt' 'testdata/typed_ir/archive_resource_startup_neutral/manual/startup.rs' 'testdata/typed_ir/archive_resource_startup_neutral/manual/manifest.json' 'testdata/typed_ir/archive_resource_startup_neutral/resource-manifest.json.txt' 'docs/typed-ir-archive-resource-startup.md' 'scripts/verify/qualify-typed-ir-archive-resource-startup.py' '.github/workflows/typed-ir-archive-resource-startup.yml' | LC_ALL=C sort)
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
+          printf '%s  %s\n' \
+            '36ead2e31ce7fe1c139a97013b0b80681279a52f48c6d73c65838e1f514f3f02' scripts/verify/qualify-typed-ir-archive-resource-startup.py \
+            'c7b2cac4c90036f6fa4ea9e747549f2cec683d10e52f57ed27acffa7715dca21' scripts/verify/qualify-typed-ir-manual-regeneration.py \
+            '9055b1fe33318a1a13c77983fb6ba42a3d21cd2f327b66350f5c8b19f436b42b' scripts/verify/capture-treedb-page-native-baseline.py \
+            'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
+            '5c29dd5e44b2e467990aee54d5a1661ac40d77f0a5d22eea0647a57a1fd071bf' scripts/verify/verify-typed-ir-manual.py | sha256sum --strict --check
+          go test ./internal/compiler -run '^TestTypedIRManualArchivedStartupManifest$' -count=1
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$RUNNER_TEMP/archive-startup-compiler" .
+      - name: Independent new frozen neutral native cases and original startup-only Rust qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/archive-resource-startup-proof"
+          python3 -IB scripts/verify/qualify-typed-ir-archive-resource-startup.py \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" \
+            --compiler "$RUNNER_TEMP/archive-startup-compiler" --out "$proof"
+          test -f "$proof/RESULT.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: explicit-archive-resource-startup-only-bodyless-proof
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/archive-startup-compiler
+            ${{ runner.temp }}/archive-resource-startup-proof/*.json
+            ${{ runner.temp }}/archive-resource-startup-proof/*.stdout
+            ${{ runner.temp }}/archive-resource-startup-proof/*.stderr
+            ${{ runner.temp }}/archive-resource-startup-proof/*.d
+            ${{ runner.temp }}/archive-resource-startup-proof/*.a
+            ${{ runner.temp }}/archive-resource-startup-proof/*.o
+            ${{ runner.temp }}/archive-resource-startup-proof/native-positive
+            ${{ runner.temp }}/archive-resource-startup-proof/native-reached
+            ${{ runner.temp }}/archive-resource-startup-proof/*-source/**
+            ${{ runner.temp }}/archive-resource-startup-proof/generated-positive/**
+            ${{ runner.temp }}/archive-resource-startup-proof/proxy/**
+            ${{ runner.temp }}/archive-resource-startup-proof/detached-inputs/*-source/**
+            ${{ runner.temp }}/archive-resource-startup-proof/detached-inputs/proxy/**
+            ${{ runner.temp }}/archive-resource-startup-proof/target-positive/debug/go2rust-output
+            ${{ runner.temp }}/archive-resource-startup-proof/target-positive/release/go2rust-output
