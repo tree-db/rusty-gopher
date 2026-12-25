@@ -1,0 +1,84 @@
+{
+  "schema": "go2rust-retained-startup-cpuid-source-slices/v1",
+  "owner": "github.com/klauspost/cpuid/v2",
+  "module": "github.com/klauspost/cpuid/v2",
+  "version": "v2.4.2",
+  "go_language": "1.24.0",
+  "source_subset": [
+    {
+      "name": "cpuid.go",
+      "role": "go",
+      "bytes": 68468,
+      "sha256": "28cba3abc988fba8d2b5875ffe476c14a279569fee274c3f1dbde8b40b43120b"
+    },
+    {
+      "name": "detect_x86.go",
+      "role": "go",
+      "bytes": 1412,
+      "sha256": "81650eb16069016e77068a14f40bf09f72abbc6671c8eab46a10cf3ef1f4ec9d"
+    },
+    {
+      "name": "cpuid_amd64.s",
+      "role": "assembly",
+      "bytes": 1899,
+      "sha256": "163f645a202a3a7cc78d5a6e099edc02221f744e5e9227606eaf226c8c0a894b"
+    }
+  ],
+  "source_slices": [
+    {
+      "file": "detect_x86.go",
+      "start": 193,
+      "end": 433,
+      "sha256": "f619bf82a2fffaa78e26a8129707abbf0721b2fca96614f1d860b4a84d506539",
+      "role": "bodyless_declarations"
+    },
+    {
+      "file": "cpuid.go",
+      "start": 25946,
+      "end": 26209,
+      "sha256": "9d16e84e963eef2750df076513d950948a74b74fdad1e9eb0c592ea215cbe1ed",
+      "role": "private_callable_globals"
+    },
+    {
+      "file": "detect_x86.go",
+      "start": 433,
+      "end": 576,
+      "sha256": "cd80826958a21137a774146c980da4ffd0a60bd14de9c06d23f57e8a44854c48",
+      "role": "original_registration_helper"
+    }
+  ],
+  "object": {
+    "source": "cpuid_amd64.s",
+    "member": "cpuid_amd64.o",
+    "archive_bytes": 982504,
+    "archive_sha256": "265e308d463aa51ec3c9f4c3b0393b48949953df6779f9b28571fd19aee52783",
+    "object_bytes": 4761,
+    "object_sha256": "3ef3a3bdd03cf075329339eb705ff9732dcd82f75ed8766298491df3bb0ff4a9",
+    "prior_nm_bytes": 1191,
+    "prior_nm_sha256": "9cb7e6aeda76d1498d55e91a98da0a13f50cc000c115fac6c2254ec53f366c1a"
+  },
+  "historical_manifest": {
+    "go_mod_sha256": "4bd71f7c099dbf6aa86987c62ab49004366200ace82b8cf557694ccb3ddbed2d",
+    "module_h1": "h1:xRw7IZEsAgVCp6trS/DgWbTAqpixhmywgVgBjYGg1bQ=",
+    "go_mod_sum": "h1:19jmZ9mjzoF//ddRSUsv0zfBTJWh9FNxZTMrGxU="
+  },
+  "authored": {
+    "go_main": {
+      "file": "main.go.txt",
+      "sha256": "743163c37de3ff891bace589f506bc1cc8bc28527fa52d4fb84fbdc157c1e4f2"
+    },
+    "rust_kernel": {
+      "file": "cpuid_kernel.rs",
+      "sha256": "fbbfa22a61c6e03d1aaf21b6cb985508591063f03447ba0857ab3bdc91ebeb3d"
+    },
+    "rust_main": {
+      "file": "main.rs",
+      "sha256": "356fc51e6269e0b47ef1c7fddb2564dc3425c60c3bf2e9e68273b62efbf2942e"
+    },
+    "license": {
+      "file": "UPSTREAM-LICENSE",
+      "sha256": "5d966570d7a442d4e969892860a914e542c97f262c873baee8f0aa48e1f40212"
+    }
+  },
+  "scope": "fresh_exact_source_slices_two_cpuid_register_tuple_functions_same_logical_cpu_no_detect_or_other_foreign_calls"
+}
