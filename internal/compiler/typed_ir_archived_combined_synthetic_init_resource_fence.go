@@ -82,10 +82,66 @@ func typedIROwnedArchivedCombinedSyntheticResourceIRFence(p *IRProgram,b *typedI
  checked:=func(id IRTypeID)bool{return id>0&&int(id)<len(p.Types)&&p.Types[id].Go!=nil&&!typedIROwnedArchivedCombinedResourceType(c,p.Types[id].Go)}
  for _,v:=range f.Values[1:]{if !checked(v.Type){return fail("actual emitted synthetic initializer resource value type")}}
  for _,v:=range f.Places[1:]{if v.Kind==IRPlaceBlank&&v.Type==0{continue};if !checked(v.Type){return fail("actual synthetic initializer resource place type")}}
- for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
+ for _,block:=range f.Blocks[1:]{for index,i:=range block.Instrs{
   if i.Op==IRCallInterface||i.Op==IRMakeClosure||i.Op==IRManualInvoke||i.Op==IRManualLocalResourceInvoke||len(i.SelectCases)!=0{return fail("unexpected dynamic, closure or manual initializer resource IR")}
   if i.Instance!=0&&q.archiveCutObservation.seen[i.Instance]!=""{return fail("selected hand resource call in synthetic initializer")}
-  if i.Type!=0&&!checked(i.Type){return fail("actual synthetic initializer operation type")}
+  if i.Type!=0&&!checked(i.Type){
+   // Go signature identity ignores receiver metadata. TypeID may
+   // therefore retain the same-shaped checked method signature from
+   // an earlier concrete child shell even for a later actual direct
+   // receiverless startup bool call. Rejoin only this exact selected
+   // source/IR operation, not an arbitrary signature or method.
+   if !typedIROwnedArchivedCombinedSyntheticStartupCallType(p,b,source,f,i){
+    row:=IRType{};if int(i.Type)<len(p.Types){row=p.Types[i.Type]}
+    path:="";if i.Span.File!=0&&int(i.Span.File)<len(source.Files){path=source.Files[i.Span.File].Path}
+    name:="";if f.Symbol!=0&&int(f.Symbol)<len(p.Symbols){name=p.Symbols[f.Symbol].Name}
+    return fail(fmt.Sprintf("actual synthetic initializer operation type owner=%s source=%s:%d..%d instance=%d block=%d instruction=%d op=%d type=%d kind=%d Go=%v",name,path,i.Span.Start,i.Span.End,f.Instance,block.ID,index,i.Op,i.Type,row.Kind,row.Go))
+   }
+  }
  }}
  return nil
+}
+
+
+func typedIROwnedArchivedCombinedSyntheticStartupCallType(p *IRProgram,b *typedIRInstanceBindings,source *IRProgram,f *IRFunction,i IRInstr)bool{
+ if !typedIROwnedArchivedCombinedIRScope(p,b,source)||f==nil||!f.InitOwner||i.Op!=IRCall||i.Callee!=0||i.Receiver!=IRReceiverNone||
+ i.Closure!=0||i.DeclaringReceiver!=0||len(i.FieldPath)!=0||len(i.Places)!=0||len(i.Inputs)!=0||len(i.SelectCases)!=0||
+ i.Spread||i.Ellipsis||i.Type==0||int(i.Type)>=len(p.Types)||i.Instance==0||i.Symbol==0||int(i.Symbol)>=len(p.Symbols){return false}
+ q:=b.Graph;cut:=q.archiveCutObservation;c:=cut.combinedStartup
+ if c.startup==nil||cut.startup!=c.startup||c.startup.program!=source{return false}
+ callee:=q.Instance(i.Instance);owner:=q.Instance(f.Instance)
+ if callee==nil||callee.Origin==nil||callee.Signature==nil||callee.Signature.Recv()!=nil||callee.Signature.Variadic()||
+ callee.Signature.Params().Len()!=0||len(callee.Args)!=0||!callee.External||callee.Decl==nil||callee.Decl.Body!=nil||
+ owner==nil||!owner.InitOwner||owner.Package==nil||owner.Package.Info==nil||owner.Package.Type!=callee.Origin.Pkg()||
+ q.Initializer(owner.Package.Type)!=owner.ID||b.functions[i.Instance]!=i.Symbol||p.Symbols[i.Symbol].Object!=callee.Origin{return false}
+ selected:=c.startup.byOrigin[callee.Origin]
+ if selected==nil||selected.source==nil||selected.call==nil||callee.Decl!=selected.source.decl||
+ selected.receipt.Source.RootKind!="variable_initializer"||source.SpanNode(selected.call)!=i.Span{return false}
+ id,ok:=c.startup.checkUse(callee.Origin,selected.use)
+ if !ok||cut.startupSeen[i.Instance]!=id||cut.startupUses[callee.Origin]!=id{return false}
+ ordinal:=selected.receipt.Source.RootOrdinal
+ if ordinal<0||ordinal>=len(owner.Package.Info.InitOrder){return false}
+ root:=owner.Package.Info.InitOrder[ordinal]
+ keep,e:=cut.checkedProjectedInitializer(owner.Package,ordinal,root)
+ if e!=nil||!keep||root==nil||ast.Unparen(root.Rhs)!=selected.call{return false}
+ ref,ok:=q.Resolve(owner.ID,selected.call.Fun)
+ if !ok||ref.Kind!=typedIRDirectFunction||ref.Origin!=callee.Origin||ref.Instance!=callee.ID||ref.DynamicInterface||
+ ref.ReceiverMode!=typedIRNoReceiver||!types.Identical(ref.Signature,callee.Signature){return false}
+ row:=p.Types[i.Type]
+ retained,ok:=row.Go.(*types.Signature)
+ if !ok||retained.Recv()==nil||row.Kind!=IRTypeSignature||!typedIRStockBoundSignatureMatches(retained,callee.Signature){return false}
+ // The retained canonical signature object can hold unrelated
+ // receiver metadata. Only its callable shape and exact checked
+ // receiverless actual origin are relevant here.
+ canonical:=typedIRSignatureWithoutReceiver(retained)
+ if canonical==nil||typedIROwnedArchivedCombinedResourceType(c,canonical)||typedIROwnedArchivedCombinedResourceType(c,callee.Signature){return false}
+ count:=selected.receipt.Source.ResultCount
+ if count<1||count>2||callee.Signature.Results().Len()!=count||len(i.Results)!=count||len(row.Results)!=count||len(row.Params)!=0{return false}
+ for k,v:=range i.Results{
+  if v==0||int(v)>=len(f.Values){return false}
+  t:=f.Values[v].Type
+  if t==0||int(t)>=len(p.Types)||row.Results[k]!=t||!types.Identical(p.Types[t].Go,types.Typ[types.Bool])||
+   !types.Identical(callee.Signature.Results().At(k).Type(),types.Typ[types.Bool]){return false}
+ }
+ return true
 }
