@@ -434,11 +434,16 @@ func(l *irASTLower) stmt(n ast.Stmt,label *types.Label){
         // determines the owner queue used at registration.
         l.invoke(x.Call,0,IRDefer)
     case *ast.GoStmt:
-        l.bad(x,"go call needs the IR concurrent invocation runtime")
+        l.goStmt(x)
     case *ast.SendStmt:
-        l.bad(x,"channel send needs the IR channel runtime")
+        channel:=l.single(x.Chan)
+        t:=l.valueTypes[channel]
+        q,ok:=t.Underlying().(*types.Chan)
+        if !ok||q.Dir()==types.RecvOnly{l.bad(x,"send requires an actual checked send-capable channel")}
+        value:=l.coerce(x.Value,l.contextualValue(x.Value,q.Elem()),q.Elem())
+        l.emit(x,IRInstr{Op:IRChanSend,Inputs:[]IRValueID{channel,value},Type:l.typeID(t,x)})
     case *ast.SelectStmt:
-        l.bad(x,"select needs the IR channel selection runtime")
+        l.selectStmt(x,label)
     case *ast.TypeSwitchStmt:
         l.typeSwitchStmt(x,label)
     default:
@@ -521,6 +526,11 @@ func(l *irASTLower) assign(a *ast.AssignStmt){
         value:=l.emit(a,IRInstr{Op:IRBinary,Token:op,Inputs:[]IRValueID{left,right}},t)[0]
         l.store(a,p,value);return
     }
+    l.assignSampled(a,nil)
+}
+// For a selected receive, communication precedes address evaluation.
+// For ordinary assignment, nil requests the original staged RHS evaluation.
+func(l *irASTLower) assignSampled(a *ast.AssignStmt,sampled []IRValueID){
     // Go's assignment transaction evaluates all address operands of
     // left sides and all right sides before the first write. A variable
     // place is not a copied value; a pointer/map/slice place captures the
@@ -539,7 +549,9 @@ func(l *irASTLower) assign(a *ast.AssignStmt){
         }
         ps[i]=l.place(left);ts[i]=l.placeTypes[ps[i]]
     }
-    values:=l.exprList(a.Rhs,len(ps),ts)
+    values:=sampled
+    if values==nil{values=l.exprList(a.Rhs,len(ps),ts)}
+    if len(values)!=len(ps){l.bad(a,"assignment arity differs from sampled values")}
     // Complete assignment conversions before stores, too.
     for i,p:=range ps{if p!=0{values[i]=l.coerce(a,values[i],ts[i])}}
     for i,s:=range news{
@@ -694,7 +706,17 @@ func(l *irASTLower) rangeStmt(x *ast.RangeStmt,label *types.Label){
         if q.Info()&types.IsUntyped!=0{t=types.Default(t)}
         key,value=types.Typ[types.Int],types.Typ[types.Rune]
     case *types.Chan:
-        key=q.Elem()
+        if q.Dir()==types.SendOnly||arity>1{l.bad(x,"channel range requires a receive-capable source and at most one value")}
+        source:=l.single(x.X)
+        l.prepareRangeSlots(x)
+        next,body,done:=l.block(),l.block(),l.block()
+        l.current();l.jump(x,next);l.cur=next
+        row:=l.emit(x,IRInstr{Op:IRChanRecv,Inputs:[]IRValueID{source},Type:l.typeID(t,x)},q.Elem(),types.Typ[types.Bool])
+        l.branch(x,row[1],body,done);l.cur=body
+        l.bindRangeValues(x,row[:arity])
+        l.withFrame(irLowerFrame{label:label,exit:done,next:next},func(){l.stmts(x.Body.List)})
+        l.jump(x,next);l.cur=done
+        return
     case *types.Signature:
         l.rangeFunction(x)
         return
@@ -1269,7 +1291,15 @@ func(l *irASTLower) expr(n ast.Expr,want int)[]IRValueID{
             p:=l.place(x.X)
             return l.emit(x,IRInstr{Op:IRAddress,Places:[]IRPlaceID{p}},l.goType(x))
         case token.ARROW:
-            l.bad(x,"channel receive needs the common channel runtime")
+            channel:=l.single(x.X)
+            t:=l.valueTypes[channel]
+            q,ok:=t.Underlying().(*types.Chan)
+            if !ok||q.Dir()==types.SendOnly{l.bad(x,"receive requires an actual checked receive-capable channel")}
+            ins:=IRInstr{Op:IRChanRecv,Inputs:[]IRValueID{channel},Type:l.typeID(t,x)}
+            if want==0{return l.emit(x,ins)}
+            if want==2{value,status:=l.commaOKTypes(x,q.Elem());return l.emit(x,ins,value,status)}
+            if want!=1{l.bad(x,"receive requires zero, one, or two checked results")}
+            return l.emit(x,ins,q.Elem())
         default:
             v:=l.single(x.X)
             return l.emit(x,IRInstr{Op:IRUnary,Token:x.Op,Inputs:[]IRValueID{v}},l.goType(x))

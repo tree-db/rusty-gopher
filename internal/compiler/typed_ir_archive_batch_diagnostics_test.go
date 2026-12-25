@@ -18,9 +18,9 @@ func TestTypedIRArchivedSourceBatchDiagnostics(t *testing.T){
     }
     archiveTestProfile(t)
     base:=strings.Replace(archiveTestBase,"func Report(stage string, value int){ fmt.Println(stage, value) }",
-        "func discard(v int) {}\nfunc Report(stage string, value int){ go discard(value); fmt.Println(stage, value) }",1)
+        "func discard(v int) {}\nfunc Report(stage string, value int){ go println(value); fmt.Println(stage, value) }",1)
     main:=strings.Replace(archiveTestMain,"func main(){ middle.Run(n) }",
-        "func localBad(v int) int { select { default: return v+1 } }\nfunc main(){ middle.Run(n); localBad(2) }",1)
+        "func localBad(v int) int { go println(); return v+1 }\nfunc main(){ middle.Run(n); localBad(2) }",1)
     if base==archiveTestBase||main==archiveTestMain{t.Fatal("different original neutral archive fixture")}
     app:=archiveTestMakeFixture(t,archiveTestVariation{base:base,main:main})
     outputs,err:=filepath.EvalSymlinks(t.TempDir());if err!=nil{t.Fatal(err)}

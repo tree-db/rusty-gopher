@@ -784,6 +784,10 @@ func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner
 	if err:=appendTypedIRExternalManualAssets(e,&root,out);err!=nil{return err}
 	layouts,err:=e.memoryRecordModule(roots);if err!=nil{return err}
 	out["src/go_memory_types.rs"]=[]byte(layouts)
+	if typedIRUsesChannel(p,roots){
+		root.WriteString("mod go_channel;\n")
+		out["src/go_channel.rs"]=[]byte(genericTypedChannelRuntime)
+	}
 	rootPath:="src/lib.rs"
 	var archivedStartup *typedIRArchivedStartupCapture
 	if testMode{

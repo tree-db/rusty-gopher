@@ -1,0 +1,79 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 946,
+    "run": 51781189163,
+    "artifact": 17845994453,
+    "artifact_sha256": "c1bb1919c14e0ccb80edc3210e1c936393da1b870b9e09add9f164bf5e70404f",
+    "receipt_path": "testdata/typed_ir/channel-core/retained-946.json",
+    "receipt_sha256": "0ab861ff0f4946cbb27368bbb57dbb9ba2ea9c673426bb7997c036847c08e8be"
+  },
+  "cases": [
+    {
+      "id": "direct-thread-synchronized",
+      "neutral_source": "package main\ntype Pair struct { left,right int }\nfunc sample(n int) int { println(n);return n }\nfunc produce(out chan<- int, x,y int){ out<-x;out<-y;close(out) }\nfunc arrayWorker(out chan<- int,a [2]int){out<-a[0];out<-a[1];close(out)}\nfunc recordWorker(out chan<- int,p Pair){out<-p.left;out<-p.right;close(out)}\nfunc once(out chan<- int,n int){out<-n;close(out)}\nfunc sum(n int) int { if n==0{return 0};return n+sum(n-1) }\nfunc nested(out chan<- int){\n    inner:=make(chan int)\n    go once(inner,19)\n    out<-sum(<-inner)\n    close(out)\n}\nfunc discardResult(out chan<- int) int{out<-20;return 999}\nfunc transferChannel(out chan<- chan int, ch chan int){out<-ch}\nfunc signal(out chan<- struct{}){out<-struct{}{};close(out)}\nfunc main(){\n    c:=make(chan int)\n    go produce(c,sample(3),sample(4))\n    for n:=range c {println(n)}\n    a:=make(chan int)\n    value:=[2]int{7,8}\n    go arrayWorker(a,value)\n    value[0]=77\n    for n:=range a {println(n)}\n    println(value[0])\n    p:=make(chan int)\n    pair:=Pair{11,12}\n    go recordWorker(p,pair)\n    pair.left=111\n    for n:=range p {println(n)}\n    println(pair.left)\n    n:=make(chan int)\n    go nested(n)\n    println(<-n)\n    _,ok:=<-n\n    println(ok)\n    discarded:=make(chan int)\n    go discardResult(discarded)\n    println(<-discarded)\n    actual:=make(chan int,1)\n    actual<-21\n    carrier:=make(chan chan int)\n    go transferChannel(carrier,actual)\n    alias:=<-carrier\n    println(alias==actual,<-alias)\n    done:=make(chan struct{})\n    go signal(done)\n    _,ok=<-done\n    println(ok)\n    _,ok=<-done\n    println(ok)\n}\n",
+      "required_markers": [
+        "std::thread::spawn",
+        "std::panic::catch_unwind",
+        ".send(",
+        ".recv_with("
+      ]
+    },
+    {
+      "id": "shared-global-worker",
+      "neutral_source": "package main\nvar global=7\nfunc readGlobal() int {return global}\nfunc worker(done chan<- int){done<-readGlobal()}\nfunc main(){done:=make(chan int);go worker(done);println(<-done)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go worker accesses shared source global storage"
+    },
+    {
+      "id": "pointer-worker-argument",
+      "neutral_source": "package main\nfunc worker(p *int,done chan<- int){done<-*p}\nfunc main(){n:=3;done:=make(chan int);go worker(&n,done);println(<-done)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go invocation argument is not a Send-compatible generated value"
+    },
+    {
+      "id": "nested-pointer-channel-worker",
+      "neutral_source": "package main\nfunc worker(c chan<- *int){v:=17;c<-&v}\nfunc main(){c:=make(chan *int);go worker(c);println(*<-c)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go invocation argument is not a Send-compatible generated value"
+    },
+    {
+      "id": "captured-worker",
+      "neutral_source": "package main\nfunc main(){n:=3;done:=make(chan int);go func(){done<-n}();println(<-done)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go invocation requires a direct checked generated function"
+    },
+    {
+      "id": "mixed-select-worker",
+      "neutral_source": "package main\nfunc worker(c chan<- int){c<-9}\nfunc main(){c:=make(chan int);go worker(c);select{case n:=<-c:println(n)}}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "typed select requires the complete sole-source-thread ordinary generated ownership profile"
+    },
+    {
+      "id": "chan-sieve1",
+      "source": {
+        "path": "test/chan/sieve1.go",
+        "bytes": 1529,
+        "git": "acc310f6c79ae6ce958b656663d7184aeff0dbe5",
+        "sha256": "ddb8aa947eabbc8f11f759ed90d43e8e170ba14744b95aab5e33fadb505c5371"
+      },
+      "output": null
+    }
+  ],
+  "prior_candidate": {
+    "path": "testdata/typed_ir/channel-core/retained-946.json",
+    "sha256": "0ab861ff0f4946cbb27368bbb57dbb9ba2ea9c673426bb7997c036847c08e8be",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 2,
+      "detail": "go call needs the IR concurrent invocation runtime",
+      "line": 48,
+      "path": "sieve1.go"
+    }
+  }
+}

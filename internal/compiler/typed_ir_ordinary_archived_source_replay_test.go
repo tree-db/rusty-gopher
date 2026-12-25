@@ -265,6 +265,13 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		write("stock-action-resume.txt",[]byte("prior fmt+bits run 51775975218 artifact 17845370685 SHA 5c6dc2897179468a7e4405ffafc4ceceea763dff73fbc51d7f4ec8170e4474ee\nprior SortFunc run 51778185938 artifact 17845327909 SHA 8729ad65f83a1508b01cbc51b5e65cf2b05f4117288065a667ab16af6c130ec2\nprior native executables not rebuilt or rerun\n"))
 	}
 	cases:=archiveTestStartupCases()
+	rootDomainOnly:=os.Getenv("RG_ORDINARY_ARCHIVE_ROOT_DOMAIN_ONLY")=="1"
+	if rootDomainOnly{
+		if resume!=""||runtimeResume!=""||actionResume!=""||localDarwin||os.Getenv("RG_ORDINARY_ARCHIVE_MANUAL_ONLY")=="1"||
+			os.Getenv("RG_ORDINARY_ARCHIVE_PREPARED_STARTUP_ONLY")=="1"||os.Getenv("RG_ORDINARY_ARCHIVE_ACTIONS_ONLY")=="1"||
+			os.Getenv("RG_ORDINARY_ARCHIVE_SIDECARS_ONLY")=="1"{t.Fatal("root main-domain qualification requires its own pinned Linux run")}
+		cases=[]archiveTestStartupCase{{"root-domain-main",archiveTestVariation{base:archiveTestBase,main:archiveTestMain,mainModule:"example.test"},""}}
+	}
 	manualOnly:=os.Getenv("RG_ORDINARY_ARCHIVE_MANUAL_ONLY")=="1"
 	if manualOnly{
 		if resume!=""||runtimeResume!=""||actionResume!=""||localDarwin||
@@ -359,6 +366,26 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		if string(observed) != row.variation.expectedStdout() || string(stderr)!=row.variation.expectedStderr {
 			t.Fatalf("different scoped Go startup witness: %q %q", observed, stderr)
 		}
+		if rootDomainOnly{
+			// Actual selected command metadata and exact original module/source
+			// bytes, not a fabricated ImportPath or a rewritten donor module.
+			raw,stderr:=run(name+"-selected-main",app,native,0,goTool,"list","-mod=readonly","-compiled","-json",".")
+			var selected typedIRSelectedListPackage
+			if len(stderr)!=0||json.Unmarshal(raw,&selected)!=nil||selected.ImportPath!="example.test"||
+				selected.Module==nil||!selected.Module.Main||selected.Module.Path!="example.test"||
+				selected.Module.GoVersion!="1.26.3"||selected.Module.Replace!=nil||selected.Name!="main"||
+				selected.Dir!=app||selected.Module.Dir!=app||
+				!slices.Equal(selected.GoFiles,[]string{row.variation.mainName()}){
+				t.Fatalf("wrong actual selected root-domain main metadata: %s",raw)
+			}
+			if !bytes.Equal(read(filepath.Join(app,"go.mod")),[]byte(row.variation.mainMod()))||
+				!bytes.Equal(read(filepath.Join(app,row.variation.mainName())),[]byte(row.variation.main)){
+				t.Fatal("different exact original root-domain command/module bytes")
+			}
+			for _,name2:=range []string{"go.mod","go.sum",row.variation.mainName()}{
+				write(name+"-original-"+name2,read(filepath.Join(app,name2)))
+			}
+		}
 		var selectedRoots *typedIRArchivedRuntimeRoots
 		if strings.HasPrefix(name,"independent-")||strings.HasPrefix(name,"action-"){
 			// Retain the complete real native Go-list dependency graph
@@ -444,7 +471,7 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		modules := archiveTestModules(row.variation)
 		type original struct{ owner, raw string }
 		expected := map[string]original{
-			row.variation.mainName(): {"example.test/command", row.variation.main},
+			row.variation.mainName(): {row.variation.mainModulePath(), row.variation.main},
 		}
 		for _, module := range modules {
 			for _, member := range module.members {

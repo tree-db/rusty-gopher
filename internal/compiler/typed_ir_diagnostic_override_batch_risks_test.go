@@ -11,9 +11,9 @@ func TestTypedIRDiagnosticExistingHandBodyBatchRisk(t *testing.T) {
 	const source=`package main
 func already(v int) int { return v+3 }
 func retained(v int) int { return v-1 }
-func first(v int) int { select { default: return already(v)+retained(v) } }
+func first(v int) int { go println(); return already(v)+retained(v) }
 func discard(v int) {}
-func second(v int) int { go discard(v); return already(v) }
+func second(v int) int { go println(v); return already(v) }
 func stillUsed(v int) int { return retained(v) }
 func main(){ println(first(1),second(2),stillUsed(3)) }
 `

@@ -1,0 +1,189 @@
+package compiler
+
+import (
+    "fmt"
+    "go/ast"
+    "go/types"
+    "strings"
+)
+
+// Use the same actual concrete call binding and Go argument sampling as
+// an ordinary invocation. The first thread scope deliberately admits
+// direct generated functions only, never a remembered source name.
+func(l *irASTLower) goStmt(x *ast.GoStmt){
+    if l.binding==nil||x.Call==nil{l.bad(x,"go invocation requires a direct checked generated function")}
+    ref,ok:=l.binding.Graph.Resolve(l.fn.Instance,x.Call.Fun)
+    if !ok||ref.Kind!=typedIRDirectFunction||ref.Origin==nil||ref.Instance==0||
+        ref.Signature==nil||ref.Signature.Variadic()||ref.Signature.Recv()!=nil||
+        ref.Closure!=0||ref.DynamicInterface||x.Call.Ellipsis.IsValid(){
+        l.bad(x,"go invocation requires a direct checked generated function")
+    }
+    l.invokeResolved(x.Call,0,IRGo,ref)
+}
+
+func verifyTypedIRGoInstruction(p *IRProgram,owner *IRFunction,i IRInstr)error{
+    bad:=func()error{return fmt.Errorf("go invocation differs from the actual checked direct function descriptor")}
+    if i.Op!=IRGo||i.Symbol==0||int(i.Symbol)>=len(p.Symbols)||i.Instance==0||
+        i.Callee!=0||i.Closure!=0||i.Receiver!=IRReceiverNone||i.DeclaringReceiver!=0||
+        len(i.FieldPath)!=0||len(i.Places)!=0||len(i.Results)!=0||i.Spread||i.Ellipsis||
+        i.BoundMask!=0||len(i.CompositeKeys)!=0||i.Token!=0||i.Constant!=nil||i.Index!=0{return bad()}
+    target:=p.Function(i.Symbol)
+    symbol:=p.Symbols[i.Symbol]
+    if target==nil||target.Symbol!=i.Symbol||target.Instance!=i.Instance||symbol.Kind!=IRSymbolFunc||
+        symbol.External||target.InitOwner||target.Decl==nil||target.Body==nil||target.Receiver!=0||
+        len(target.Captures)!=0||target.Closure!=0||target.ManualAdapter!=0||target.localResource!=nil{return bad()}
+    typ:=func(id IRTypeID)types.Type{
+        if id==0||int(id)>=len(p.Types){return nil}
+        return p.Types[id].Go
+    }
+    t:=typ(i.Type)
+    if t==nil||!types.Identical(t,typ(target.Signature)){return bad()}
+    sig,ok:=t.Underlying().(*types.Signature)
+    if !ok||sig.Recv()!=nil||sig.Variadic()||len(i.Inputs)!=sig.Params().Len()||
+        len(i.Inputs)!=len(target.Params){return bad()}
+    for n,v:=range i.Inputs{
+        if v==0||int(v)>=len(owner.Values)||target.Params[n]==0||int(target.Params[n])>=len(p.Symbols){return bad()}
+        parameter:=sig.Params().At(n).Type()
+        if !types.Identical(typ(owner.Values[v].Type),parameter)||
+            !types.Identical(typ(p.Symbols[target.Params[n]].Type),parameter){return bad()}
+    }
+    return nil
+}
+
+// Cross-thread argument values may be copied primitive/by-value data or
+// actual channel identities whose element has the same structural proof.
+// Rc-based Go pointers, slices, maps, dynamic interfaces and callables
+// have no Send grant. Rust's own spawn Send bound is still a final check.
+func typedIRThreadValue(t types.Type,active map[types.Type]bool)bool{
+    if t==nil||active[t]{return false}
+    active[t]=true
+    defer delete(active,t)
+    switch v:=t.Underlying().(type){
+    case *types.Basic:
+        if v.Info()&types.IsUntyped!=0||v.Kind()==types.UnsafePointer{return false}
+        return v.Info()&(types.IsBoolean|types.IsInteger|types.IsFloat|types.IsString)!=0
+    case *types.Array:return typedIRThreadValue(v.Elem(),active)
+    case *types.Struct:
+        for n:=0;n<v.NumFields();n++{if !typedIRThreadValue(v.Field(n).Type(),active){return false}}
+        return true
+    case *types.Chan:return typedIRThreadValue(v.Elem(),active)
+    default:return false
+    }
+}
+
+func typedIRGoArgumentsSend(p *IRProgram,owner *IRFunction,i IRInstr)bool{
+    for _,v:=range i.Inputs{
+        if v==0||int(v)>=len(owner.Values){return false}
+        id:=owner.Values[v].Type
+        if id==0||int(id)>=len(p.Types)||!typedIRThreadValue(p.Types[id].Go,map[types.Type]bool{}){
+            return false
+        }
+    }
+    return true
+}
+
+// A generated worker creates its own Go Place cells inside its OS
+// thread. Its transitive actual invocation graph may not access shared
+// source globals, opaque native bodies, captured callbacks or unproved
+// effects; the existing Rc storage implementation is not thread safe.
+// A whitelist fails closed when future IR operations are introduced.
+func typedIRGoWorkerGraph(p *IRProgram,root *IRFunction)error{
+    seen:=map[IRSymbolID]bool{}
+    var visit func(*IRFunction)error
+    visit=func(fn *IRFunction)error{
+        if fn==nil||fn.Symbol==0||p.Function(fn.Symbol)!=fn||fn.Decl==nil||fn.Body==nil||fn.InitOwner||
+            fn.Receiver!=0||fn.Closure!=0||len(fn.Captures)!=0||len(fn.CapturedCells)!=0||
+            fn.ManualAdapter!=0||fn.localResource!=nil||fn.RangeDeferOwner!=0||len(fn.Blocks)<2||
+            fn.Entry==0||int(fn.Entry)>=len(fn.Blocks)||len(fn.Places)==0{
+            return fmt.Errorf("go worker requires a direct generated body without captures or opaque/deferred ownership")
+        }
+        if seen[fn.Symbol]{return nil}
+        seen[fn.Symbol]=true
+        checkSymbol:=func(id IRSymbolID)error{
+            if id==0{return nil}
+            if int(id)>=len(p.Symbols){return fmt.Errorf("go worker has invalid checked symbol")}
+            s:=p.Symbols[id]
+            if s.Kind==IRSymbolVar&&(s.Global||s.External){return fmt.Errorf("go worker accesses shared source global storage")}
+            return nil
+        }
+        for _,place:=range fn.Places[1:]{if err:=checkSymbol(place.Symbol);err!=nil{return err}}
+        for _,block:=range fn.Blocks[1:]{
+            switch block.Term.Kind{
+            case IRJump,IRBranch,IRReturn,IRUnreachable:
+            default:return fmt.Errorf("go worker has an unproved terminator")
+            }
+            for _,i:=range block.Instrs{
+                if err:=checkSymbol(i.Symbol);err!=nil{return err}
+                switch i.Op{
+                case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRUnary,IRBinary,IRConvert,IRTuple,IRExtract,
+                    IRAddress,IRSliceView,IRAppend,IRCopy,IRLen,IRCap,IRMake,IRNew,
+                    IRRangeInit,IRRangeNext,IRComposite,IRMapLookup,IRDelete,IRClear,IRIsNil,IRChanSend,IRChanRecv:
+                    // Ordinary local checked memory operations; an actual
+                    // spawned call independently authenticates every moved value.
+                case IRCall:
+                    if i.Symbol==0||int(i.Symbol)>=len(p.Symbols)||i.Callee!=0||i.Closure!=0||i.Receiver!=IRReceiverNone{
+                        return fmt.Errorf("go worker has an indirect or receiver invocation")
+                    }
+                    s:=p.Symbols[i.Symbol]
+                    if s.Kind==IRSymbolBuiltin{
+                        if s.Object!=types.Universe.Lookup(s.Name){return fmt.Errorf("go worker has an unproved builtin invocation")}
+                        switch s.Name{
+                        case "close","print","println","panic","min","max","len","cap":
+                        default:return fmt.Errorf("go worker has an unproved builtin effect")
+                        }
+                        continue
+                    }
+                    target:=p.Function(i.Symbol)
+                    if s.External||target==nil||target.Instance!=i.Instance{
+                        return fmt.Errorf("go worker has an opaque or unproved direct invocation")
+                    }
+                    if err:=visit(target);err!=nil{return err}
+                case IRGo:
+                    if err:=verifyTypedIRGoInstruction(p,fn,i);err!=nil{return err}
+                    if !typedIRGoArgumentsSend(p,fn,i){return fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
+                    if err:=visit(p.Function(i.Symbol));err!=nil{return err}
+                default:
+                    return fmt.Errorf("go worker requires an unproved operation/effect %d",i.Op)
+                }
+            }
+        }
+        return nil
+    }
+    return visit(root)
+}
+
+func(e irRustEmitter) memoryGoThread(i IRInstr)(string,bool,error){
+    p:=e.p
+    if !typedIRChannelOrdinaryOwnership(p)||p.Entry==0||p.Function(p.Entry)==nil||
+        len(p.TestRoots)!=0||p.TestingPackage!=nil||p.TestingType!=nil{
+        return "",true,fmt.Errorf("go invocation requires the ordinary generated command ownership profile")
+    }
+    if err:=verifyTypedIRGoInstruction(p,e.fn,i);err!=nil{return "",true,err}
+    target:=p.Function(i.Symbol)
+    if !typedIRGoArgumentsSend(p,e.fn,i){return "",true,fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
+    for _,v:=range i.Inputs{
+        id,ok:=e.memoryValueType(v)
+        if !ok{return "",true,fmt.Errorf("go invocation missing actual argument representation")}
+        if _,err:=e.rustType(id);err!=nil{return "",true,err}
+    }
+    if err:=typedIRGoWorkerGraph(p,target);err!=nil{return "",true,err}
+    // Clones happen in the calling thread before launch. No Place or
+    // caller temporary is implicitly captured. Dropping JoinHandle
+    // detaches it, and source main return still terminates the process.
+    // An uncaught runtime panic terminates the process with status 2;
+    // Go stack formatting and scheduler-wide deadlock are not claimed.
+    var out strings.Builder
+    out.WriteString("{\n")
+    var args []string
+    for n,v:=range i.Inputs{
+        name:=fmt.Sprintf("__rg_thread_arg_%d",n)
+        fmt.Fprintf(&out,"let %s = (%s).clone();\n",name,e.value(v))
+        args=append(args,name)
+    }
+    out.WriteString("let _ = std::thread::spawn(move || {\n")
+    out.WriteString("if std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {\n")
+    fmt.Fprintf(&out,"let _ = %s(%s);\n",e.symbol(i.Symbol),strings.Join(args,", "))
+    out.WriteString("})).is_err() { std::process::exit(2); }\n")
+    out.WriteString("});\n}\n")
+    return out.String(),true,nil
+}

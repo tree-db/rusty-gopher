@@ -68,13 +68,21 @@ selected module/Go.sum identity and original local source pins; it is
 not a successful executable or a provider grant. Both the report and
 generated output must be physically outside the actual module cache.
 Manual adapter candidates are deliberately not granted under the archive
-profile. The output is an inventory of original source failures, not
-authorization to edit cache files. Archive source-map compatibility is also available for that plain ordinary
-archive profile using `--rust-source-map`: the map is finalized after the
+profile. Existing explicitly selected v1 hand bodies can be marked
+`manual_selected`, without suggesting an automatic new replacement.
+The output is an inventory of original source failures, not authorization
+to edit cache files. Archive source-map compatibility is available for a
+plain ordinary or fresh explicit v1 hand archive command using
+`--rust-source-map`: the ordinary emitted v1 map is finalized after the
 actual archive source receipt and covers the complete unchanged generated
-crate. It can be passed to `diagnose-rust` with its exact caller-pinned map
-SHA to attribute actual Rust errors to archived source function IDs. This
-emitted mapping does not authorize handwritten archive replacements.
+crate, including the authored local Rust asset and generated ABI bridges
+when present. It can be passed to `diagnose-rust` with its exact
+caller-pinned map SHA to attribute actual Rust errors to archived source
+function IDs and separate handwritten/bridge ownership. The combined
+archive maintenance lifecycle holds its authenticated source closure fixed,
+retains explicit v1 hand ownership and manages fresh outputs, but is not
+yet combined with pre-emit diagnostics or emitted maps. Emitted mapping
+grants no new adapter or provider eligibility.
 
 The original normal failure remains visible even when no independent
 body accounts for it (e.g. a package/global/initializer/provider error).
@@ -125,11 +133,13 @@ qualify it against the original Go behavior.
 
 ### Concrete instance and batch ownership details
 
-An actual statically resolved local deferred function can be a known
-compile-body dependency (`direct_defer`). Its evaluated argument calls
-remain ordinary independent edges. Indirect or other unproved deferred
-calls are unresolved, and a deferred reference still does not authorize
-a manual adapter.
+An actual statically resolved local deferred function or checked direct
+Go invocation can be a known compile-body dependency (`direct_defer`
+or `direct_go`). Their evaluated argument calls remain ordinary independent
+edges. An indirect or otherwise unproved invocation is not assigned a known
+target, and neither deferred nor concurrent use authorizes a manual adapter.
+These are compile-time body dependencies, not execution or thread-safety
+receipts.
 
 One original method or generic declaration can have multiple observed
 concrete instances. When the current checked graph proves their source,
@@ -162,6 +172,31 @@ This implementation rebuilds a fresh checked graph per independent
 probe to avoid continuing after a partly mutated compiler state. It is
 opt-in on failure while cost/coverage are measured. The separate
 Rust diagnostic mode below handles downstream Cargo checks.
+
+### Native formatter-domain diagnostics
+
+Successful local IR lowering does not establish the final native
+formatter's argument and returned-value family proof. If its actual
+pending direct checked formatter call refuses, `interface_fmt` records
+the exact original concrete function, block/instruction, formatter
+call span and (where checked) the earlier failing argument producer
+span. This is distinct from local lower, Rust emission and Cargo
+results; an independently checked formatter site is not a successful
+provider or compiled program.
+
+For ordinary current checked local and authenticated archive graphs
+without explicit manual, maintenance, resource, testing or capsule
+effects, and without separate range-control ownership receipts, disposable
+discovery/planner transactions independently reprove the selected graph's actual native formatting sites. The first
+normal refusal must reproduce exactly before additional site claims are
+retained. `failed_declarations` lists distinct checked function identities
+for the detailed sites, without making them automatic replacement candidates.
+The original normal refusal and source ownership are preserved;
+if an exact original owner, current graph or independent proof is
+unavailable, the report stays owner-only or global as appropriate.
+The report does not prepare stock providers, publish a partial crate,
+invent a replacement contract or claim to batch arbitrary interface and
+provider stages.
 
 ## Downstream Rust compiler diagnostics
 

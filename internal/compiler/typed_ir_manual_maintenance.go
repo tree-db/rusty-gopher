@@ -21,6 +21,10 @@ type typedIRMaintenanceOptions struct {
 	Previous, Candidate string
 }
 const typedIRManualMaintenancePath = "go2rust-manual-maintenance.json"
+// The archive lifecycle has the same receiverless v1 body ABI, but
+// prior adoption requires the archived source envelope. Explicitly
+// distinguish it so an older ordinary reader fails closed on rollback.
+const typedIRArchivedMaintenanceSchema = "go2rust-manual-maintenance/archive-v1"
 
 type typedIRManualMaintenanceRow struct {
 	typedIRManualContractRow
@@ -81,7 +85,7 @@ func typedIRMaintenanceDecode(raw []byte) (*typedIRManualMaintenanceReport,error
 	var r typedIRManualMaintenanceReport
 	d:=json.NewDecoder(bytes.NewReader(raw));d.DisallowUnknownFields()
 	if err:=d.Decode(&r);err!=nil{return nil,err}
-	if (r.Schema!="go2rust-manual-maintenance/v1"&&r.Schema!="go2rust-manual-maintenance/v2"&&r.Schema!="go2rust-manual-maintenance/v3"&&r.Schema!="go2rust-manual-maintenance/v4"&&r.Schema!="go2rust-manual-maintenance/v5")||r.EntryPackage==""||!typedIRManualCanonicalDigest(r.SourceSHA256)||
+	if (r.Schema!="go2rust-manual-maintenance/v1"&&r.Schema!=typedIRArchivedMaintenanceSchema&&r.Schema!="go2rust-manual-maintenance/v2"&&r.Schema!="go2rust-manual-maintenance/v3"&&r.Schema!="go2rust-manual-maintenance/v4"&&r.Schema!="go2rust-manual-maintenance/v5")||r.EntryPackage==""||!typedIRManualCanonicalDigest(r.SourceSHA256)||
 		!typedIRManualCanonicalDigest(r.CompilerSHA256)||r.CandidateID!=""||r.CandidateStatus!=""||
 		r.CandidateOriginalRust!=""||r.CandidateOriginalRustSHA256!=""||
 		r.ManualManifestSHA256!=""&&!typedIRManualCanonicalDigest(r.ManualManifestSHA256)||
@@ -271,14 +275,36 @@ func prepareTypedIRManualMaintenance(p *IRProgram,opts typedIRMaintenanceOptions
 	parent,err:=filepath.EvalSymlinks(filepath.Dir(dst));if err!=nil||parent!=filepath.Dir(dst){return nil,fmt.Errorf("maintenance output parent must be canonical")}
 	if _,err=os.Lstat(dst);!os.IsNotExist(err){return nil,fmt.Errorf("maintenance output must be a new directory")}
 	if in(dst,p.Compiler.root)||in(p.Compiler.root,dst){return nil,fmt.Errorf("maintenance generated output must be separate from original source")}
+	var archiveReceipt []byte
+	if archive:=p.archiveSource;archive!=nil{
+		if archive.compatibility!=nil{return nil,fmt.Errorf("archived v1 maintenance requires current runtime defaults")}
+		checked,err:=archive.output(dst);if err!=nil||checked!=dst{return nil,fmt.Errorf("different archived maintenance output custody")}
+		archiveReceipt,err=archive.sourceReceipt(p);if err!=nil{return nil,err}
+	}
 	source,err:=typedIRMaintenanceSourceSHA(p,modules);if err!=nil{return nil,err}
 	compilerSHA,err:=typedIRMaintenanceCompilerSHA();if err!=nil{return nil,err}
 	t:=&typedIRManualMaintenanceTxn{p:p,modules:modules,opts:opts,out:dst,sourceSHA:source,compilerSHA:compilerSHA,entryPackage:entryPackage}
 	if opts.Previous!=""{
 		t.previous,err=filepath.Abs(opts.Previous);if err!=nil{return nil,err}
 		if in(t.previous,dst)||in(dst,t.previous)||in(t.previous,p.Compiler.root)||in(p.Compiler.root,t.previous){return nil,fmt.Errorf("maintenance original source, output and previous generation must be disjoint")}
+		if archive:=p.archiveSource;archive!=nil{
+			actual,e:=filepath.EvalSymlinks(t.previous)
+			if e!=nil||actual!=t.previous||in(archive.cache,t.previous)||in(t.previous,archive.cache){
+				return nil,fmt.Errorf("archived maintenance previous generation must be canonical and outside the original module cache")
+			}
+		}
 		t.previousFiles,err=typedIRProjectReadPrevious(t.previous);if err!=nil{return nil,err}
 		t.prior,err=typedIRMaintenanceDecode(t.previousFiles[typedIRManualMaintenancePath]);if err!=nil{return nil,err}
+		// In the first archived lifecycle, the selected module archive
+		// closure is held fixed. Local caller-only source edits remain
+		// permitted. Never silently cross the local/archive profile or
+		// upgrade a previous archived body to a different module version.
+		priorArchive,hasArchive:=t.previousFiles["go2rust-ordinary-archive-source.json"]
+		if p.archiveSource!=nil{
+			if t.prior.Schema!=typedIRArchivedMaintenanceSchema||!hasArchive||!bytes.Equal(priorArchive,archiveReceipt){
+				return nil,fmt.Errorf("archived v1 maintenance requires the same actual archive source receipt as the previous active generation")
+			}
+		}else if hasArchive||t.prior.Schema==typedIRArchivedMaintenanceSchema{return nil,fmt.Errorf("previous archived maintenance requires the actual same archive command profile")}
 		if t.prior.EntryPackage!=t.entryPackage{return nil,fmt.Errorf("previous maintenance command package changed")}
 		// Prior rows compare actual source, never grant a new owner.
 		for _,previous:=range t.prior.Declarations{
@@ -292,7 +318,9 @@ func prepareTypedIRManualMaintenance(p *IRProgram,opts typedIRMaintenanceOptions
 		}
 		if err=t.checkPriorInitializers();err!=nil{return nil,err}
 	}
-	if opts.Candidate!=""&&(t.prior==nil||t.prior.Schema!="go2rust-manual-maintenance/v1"){
+	candidateSchema:="go2rust-manual-maintenance/v1"
+	if p.archiveSource!=nil{candidateSchema=typedIRArchivedMaintenanceSchema}
+	if opts.Candidate!=""&&(t.prior==nil||t.prior.Schema!=candidateSchema){
 		return nil,fmt.Errorf("manual candidate requires a verified previous active v1 generation")
 	}
 	return t,nil
@@ -445,9 +473,15 @@ func(t *typedIRManualMaintenanceTxn) finish(b *typedIRInstanceBindings,maps ...*
 	}
 	if err:=t.recheck();err!=nil{return nil,nil,err}
 	p:=t.p;files:=p.Compiler.files
+	if archive:=p.archiveSource;archive!=nil{
+		if capture!=nil||archive.compatibility!=nil{return nil,nil,fmt.Errorf("different archived v1 maintenance output profile")}
+		expected,err:=archive.sourceReceipt(p)
+		if err!=nil||!bytes.Equal(files["go2rust-ordinary-archive-source.json"],expected){return nil,nil,fmt.Errorf("missing exact actual archived maintenance source receipt before ownership")}
+	}
 	r:=&typedIRManualMaintenanceReport{Schema:"go2rust-manual-maintenance/v1",EntryPackage:t.entryPackage,SourceSHA256:t.sourceSHA,
 		CompilerSHA256:t.compilerSHA,ManualManifestSHA256:t.manualSHA,CandidateID:t.opts.Candidate,
 		Promoted:[]string{},Declarations:[]typedIRManualMaintenanceRow{}}
+	if p.archiveSource!=nil{r.Schema=typedIRArchivedMaintenanceSchema}
 	rows:=map[string]typedIRManualMaintenanceRow{}
 	extras:=[]typedIRProjectArtifactOrigin{}
 	if p.manualPlan!=nil{
@@ -580,6 +614,7 @@ func(t *typedIRManualMaintenanceTxn) finish(b *typedIRInstanceBindings,maps ...*
 	sort.Slice(r.Declarations,func(i,j int)bool{return r.Declarations[i].ID<r.Declarations[j].ID})
 	sort.Strings(r.Promoted)
 	if err:=t.finishExtended(b,r,&extras);err!=nil{return nil,nil,err}
+	if p.archiveSource!=nil&&r.Schema!=typedIRArchivedMaintenanceSchema{return nil,nil,fmt.Errorf("different archived manual maintenance schema")}
 	if _,exists:=files[typedIRManualMaintenancePath];exists{return nil,nil,fmt.Errorf("duplicate maintenance report")}
 	raw,err:=json.MarshalIndent(r,"","  ");if err!=nil{return nil,nil,err}
 	files[typedIRManualMaintenancePath]=append(raw,'\n')
