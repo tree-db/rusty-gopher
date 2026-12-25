@@ -643,6 +643,9 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 	out["src/go_fmt_scalar.rs"]=fmtAsset
 	license,patents:=licenses.Go1263();out["LICENSE-Go"],out["PATENTS-Go"]=license,patents
 	if interfaces.stock!=nil{if err:=interfaces.stock.appendAssets(p,interfaces,&root,out);err!=nil{return err}}
+	if p.archiveSource!=nil{
+		if err:=p.archiveSource.verifyPreparedStartupScope(p,interfaces);err!=nil{return err}
+	}
 	if err:=appendTypedIRDependencyCapsuleAssets(e,&root,out);err!=nil{return err}
 	if err:=appendTypedIRManualResourceAssets(e,&root,out);err!=nil{return err}
 	if err:=appendTypedIRManualLocalResourceAssets(e,&root,out);err!=nil{return err}

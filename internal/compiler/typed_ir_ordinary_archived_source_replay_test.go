@@ -202,6 +202,10 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		if resume!=""||localDarwin{t.Fatal("sidecar qualification requires its own pinned Linux run")}
 		cases=archiveTestSidecarCases()
 	}
+	if os.Getenv("RG_ORDINARY_ARCHIVE_PREPARED_STARTUP_ONLY")=="1"{
+		if resume!=""||localDarwin||os.Getenv("RG_ORDINARY_ARCHIVE_SIDECARS_ONLY")=="1"{t.Fatal("prepared startup qualification requires its own pinned Linux run")}
+		cases=archiveTestPreparedStartupCases()
+	}
 	for _, row := range cases {
 		if resume!=""&&!slices.Contains([]string{"historic-implicit-donor","modern-explicit-language-twin","modern-implicit-donor-twin","historic-panicnil-sensitive"},row.name){continue}
 		name := row.name
@@ -241,6 +245,23 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		}
 		if string(observed) != row.variation.expectedStdout() || len(stderr) != 0 {
 			t.Fatalf("different scoped Go startup witness: %q %q", observed, stderr)
+		}
+		if strings.HasPrefix(name,"independent-"){
+			// Retain the complete real native Go-list dependency graph
+			// and the deterministic lexical-ready order. This is source
+			// ordering evidence, not proof of stock native effects.
+			raw,stderr:=run(name+"-selected-graph",app,native,0,goTool,"list","-mod=readonly","-deps","-compiled","-json",".")
+			selected,err:=typedIRArchiveSelectedRows(raw)
+			if len(stderr)!=0||err!=nil{t.Fatalf("invalid actual selected startup graph: %v",err)}
+			order,err:=typedIRArchivedStartupSchedule(selected)
+			if err!=nil{t.Fatal(err)}
+			base,middle:=slices.Index(order,"example.test/base"),slices.Index(order,"example.test/middle")
+			stock,main:=slices.Index(order,"fmt"),slices.Index(order,"example.test/command")
+			if base<0||middle<=base||stock<=middle||main<=stock{t.Fatalf("fixture lacks genuine later opaque stock startup: %v",order)}
+			if name=="independent-owned-stock"&&slices.Index(order,"math/bits")<=middle{
+				t.Fatalf("fixture lacks actual later math/bits package: %v",order)
+			}
+			write(name+"-selected-lexical-order.txt",[]byte(strings.Join(order,"\n")+"\n"))
 		}
 		if strings.HasPrefix(name,"sidecars-"){
 			// Authenticate the actual native selected metadata, not a
