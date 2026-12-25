@@ -19,7 +19,14 @@ INTENT_SHA="42dee068447480afc8100932a764e9bd43e8ce98dca10bf28ab2c29a002dd43e"
 # Independently actual original ZIP metadata census could not finish:
 # exact malformed recognized nested ZIP after 54 nested archives/5859 members.
 # Do not download/upload this known blocked exact original again here.
-PREBLOCKED={17777774358:{"bytes":89017249,"sha256":"a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1","safe_detail":"independent bounded exact archive metadata census found malformed recognized nested ZIP (BadZipFile) after 54 nested archives and 5859 members; whole original archive blocked, no upload"}}
+PREBLOCKED={
+ 17777774358:{"bytes":89017249,"sha256":"a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1",
+   "safe_detail":"independent bounded exact archive metadata census found malformed recognized nested ZIP (BadZipFile) after 54 nested archives and 5859 members; whole original archive blocked, no upload"},
+ 17786006252:{"bytes":24301719,"sha256":"98526e09e491caea09a9dc6388c9a299a06afaa3d01abe02f7dca84eb9e59216",
+   "safe_detail":"actual prior independent credential-like pattern aws_access_key; member_path_sha256=a07e677da627d61506e51ab28cdb501e25b6a2d878489c8fcfbd42b1e238625c member_sha256=abead20ee1a6365efd78dd8c07057e965cc123886842439544e05ca166b7fc62; whole original archive blocked, no value or upload"},
+ 17787352416:{"bytes":329166554,"sha256":"bfc92bcf04f90637639aca717d5bbc1121219644cffecc9dd60e767fb283ffdb",
+   "safe_detail":"actual prior unsafe archive member path sha256=0188ef69cf868d3feaa796f161e2bbcf9edf74ba6fe07aaa3b79dad70e939561; whole original archive blocked, no upload"},
+}
 BRANCH="generic/evidence-868-draft-retention"
 MAX_MEMBER=512*1024*1024
 MAX_EXPANDED=8*1024*1024*1024
@@ -316,12 +323,12 @@ def run_retention(intent_path,work,output):
         p=work/asset_name(row)
         download(API+"/actions/artifacts/"+str(row["artifact_id"])+"/zip",p,row,api_accept="application/vnd.github+json")
         try:scans.append(inspect_archive(p,row))
-        except (Stop,zipfile.BadZipFile,tarfile.TarError,gzip.BadGzipFile,UnicodeError,EOFError) as e:
+        except Exception as e:
             # A real unknown metadata/path/privacy ambiguity excludes this
             # entire exact raw original archive, not only an individual name.
             # Other authorized archives still undergo complete independent
             # validation. Never repack or upload the refused archive.
-            detail=str(e) if isinstance(e,Stop) else type(e).__name__
+            detail=str(e) if isinstance(e,Stop) else "unverified archive scanner exception "+type(e).__module__+"."+type(e).__name__
             blocked.append({"artifact_id":row["artifact_id"],"bytes":row["bytes"],"sha256":row["sha256"],
                 "status":"blocked_privacy_or_archive_metadata_no_upload","safe_detail":detail})
             print("BLOCKED original artifact",row["artifact_id"],detail,flush=True)
