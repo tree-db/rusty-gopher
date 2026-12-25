@@ -51,6 +51,30 @@ def json_records(raw):
     return result
 
 
+def validate_generated_source_leaves(dest, license_sha256):
+    """Admit canonical generated source and exact Go notices, not build inputs."""
+    notices = {
+        "LICENSE-Go": license_sha256,
+        "PATENTS-Go": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc",
+    }
+    seen = set()
+    for leaf in dest.rglob("*"):
+        rel = leaf.relative_to(dest)
+        need(not leaf.is_symlink(), "nonphysical generated source leaf: " + str(rel))
+        if leaf.is_dir():
+            continue
+        need(leaf.is_file(), "nonregular generated source leaf: " + str(rel))
+        if len(rel.parts) == 1:
+            allowed = leaf.name in ("Cargo.toml", "Cargo.lock", "rustfmt.toml", "LICENSE", *notices) or re.fullmatch(r"go2rust-[a-z0-9-]+\.json", leaf.name)
+            if leaf.name in notices:
+                need(sha(leaf.read_bytes()) == notices[leaf.name], "different canonical Go attribution: " + leaf.name)
+                seen.add(leaf.name)
+        else:
+            allowed = rel.parts[0] == "src" and leaf.suffix == ".rs"
+        need(allowed, "unexpected generated source leaf: " + str(rel))
+    need(seen == set(notices), "missing canonical Go attribution")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     for name in ("compiler", "manifest", "go", "cargo", "rustc", "out"):
@@ -171,10 +195,7 @@ def main():
             need(not any(cargo_manifest.get(k) for k in ("dependencies", "build-dependencies", "dev-dependencies", "target", "workspace")) and
                  len(cargo_lock.get("package", [])) == 1 and not cargo_lock["package"][0].get("dependencies") and
                  not (dest / "build.rs").exists() and not (dest / ".cargo").exists(), "unexpected generated build dependency/effect")
-            for leaf in dest.rglob("*"):
-                if leaf.is_file():
-                    allowed = leaf.name in ("Cargo.toml", "Cargo.lock", "LICENSE") or leaf.suffix in (".rs", ".json")
-                    need(allowed, "unexpected generated source leaf: " + str(leaf.relative_to(dest)))
+            validate_generated_source_leaves(dest, manifest["license_sha256"])
             mapping = json.loads((dest / "go2rust-manifest.json").read_bytes())
             ir = json.loads((dest / "go2rust-typed-ir.json").read_bytes())
             mapped, = mapping["files"]
