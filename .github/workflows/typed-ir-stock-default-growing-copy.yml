@@ -1,0 +1,76 @@
+name: Actual stock default Go escaping growing Copy
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-stock-default-growing-copy.yml'
+      - 'scripts/verify/verify-stock-default-growing-copy.py'
+      - 'testdata/typed_ir/default_stock_growing_copy/go.mod'
+      - 'testdata/typed_ir/default_stock_growing_copy/main.go'
+      - 'testdata/typed_ir/default_stock_growing_copy/main.rs'
+permissions:
+  contents: read
+concurrency:
+  group: stock-default-growing-copy-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  actual-default-growing-copy:
+    name: Optional / actual default Go growing Copy
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/stock-default-growing-copy-proof' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact immutable source candidate
+        shell: bash
+        env:
+          EXPECTED_BASE: 5a36247b9f8b5f4320850a1e58f252dc2836d742
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = "ef1c31196a67e895018ea5a9766350a9cfba67d9"
+          test "$(git rev-parse HEAD:internal/compiler)" = "8b0f191889dcc1e7d45116cbde6d0b1eef2b7d83"
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = "d7fd1d72c5b1a2a6ce826f6c08ae21fc3acf9409"
+          printf 'actual_base=%s\nevent_base=%s\nactual_head=%s\ncheckout_tree=%s\n' "$EXPECTED_BASE" "$EVENT_BASE" "$EVENT_HEAD" "$(git rev-parse HEAD^{tree})"
+          expected_paths="$(printf '%s\n' '.github/workflows/typed-ir-stock-default-growing-copy.yml' 'scripts/verify/verify-stock-default-growing-copy.py' 'testdata/typed_ir/default_stock_growing_copy/go.mod' 'testdata/typed_ir/default_stock_growing_copy/main.go' 'testdata/typed_ir/default_stock_growing_copy/main.rs' | sort)"
+          test "$(git diff --name-only HEAD^1 HEAD | sort)" = "$expected_paths"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          printf '%s  %s\n' \
+            'd94222386b724a6d63ccd26ab318dbda4632246963c5f88b03e42f226357b76c' scripts/verify/verify-stock-default-growing-copy.py \
+            'e41cd9fe6b234505fb3cbd244ab9090f4cb6df74df2f1d20114852f6265fa505' testdata/typed_ir/default_stock_growing_copy/go.mod \
+            '94a57262b9879887744d005172f5336e90ad0e4eb13e6bf63212c6829dd617c7' testdata/typed_ir/default_stock_growing_copy/main.go \
+            '765f6fb9bb1389e6ed9140be73ac354d6f63eb2fa9fb31deb89d40a9a5357fef' testdata/typed_ir/default_stock_growing_copy/main.rs \
+            '996f4daefea2a27b565920eb9d21f172a0ae46d55a6a660c54e17841d127bd79' internal/compiler/runtime/go_memory.rs \
+            | sha256sum --strict --check
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - name: Install pinned Rust
+        shell: bash
+        run: rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Actual new default Go native and Go-free Rust stock capacity witness
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/stock-default-growing-copy-proof"
+          python3 scripts/verify/verify-stock-default-growing-copy.py --repository "$GITHUB_WORKSPACE" --evidence "$proof"
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: stock-default-growing-copy-proof
+          path: ${{ runner.temp }}/stock-default-growing-copy-proof/**
+          if-no-files-found: warn
+          retention-days: 14
+          include-hidden-files: true
