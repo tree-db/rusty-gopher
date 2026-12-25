@@ -254,10 +254,11 @@ func(q *typedIRInstanceGraph) checkedManualInstance(x *typedIRInstance)(*typedIR
 		q.manualPlan.program==nil||q.manualPlan.program.manualPlan!=q.manualPlan||
 		d.program!=q.manualPlan.program||d.id<=0||d.id>len(q.manualPlan.decls)||q.manualPlan.decls[d.id-1]!=d||
 		x.Origin!=d.origin||x.Origin.Origin()!=d.origin||x.Package!=d.pkg||x.Decl!=d.decl||
-		x.Decl==nil||x.Decl.Body==nil||x.InitOwner||x.External||len(x.Args)!=0||
+		x.Decl==nil||(x.Decl.Body==nil)!=(d.foreignBodyless!=nil)||x.InitOwner||x.External||len(x.Args)!=0||
 		x.Signature==nil||d.signature==nil||!types.Identical(x.Signature,d.signature){
 		return nil,fmt.Errorf("instance graph: different actual local manual function instance")
 	}
+	if (d.foreignBodyless!=nil)!=q.manualPlan.bodylessOnly||d.foreignBodyless!=nil&&!q.manualPlan.validBodyless(d){return nil,fmt.Errorf("different actual checked bodyless manual instance")}
 	if d.receiver!=nil {
 		if d.spec.ReceiverType!=d.receiver.Obj().Name() {
 			return nil,fmt.Errorf("instance graph: different actual manual receiver declaration")
@@ -395,6 +396,14 @@ func(q *typedIRInstanceGraph) foreignBodylessFailure(fn *types.Func,use ast.Node
 	if r==nil{return nil}
 	d,ok:=q.decls[origin]
 	if !ok||r.origin!=origin||r.pkg!=d.p||r.decl!=d.decl||!plan.bodyless(d.p,d.decl,origin){return fmt.Errorf("instance graph: changed selected source-only foreign declaration")}
+	// Only the separate exact manual source receipt can replace a
+	// bodyless callable. Its native assembly remains never entered.
+	if q.manualPlan!=nil {
+		if manual:=q.manualPlan.declaration(origin);manual!=nil&&manual.foreignBodyless!=nil{
+			if manual.foreignBodyless!=r||!q.manualPlan.validBodyless(manual){return fmt.Errorf("different actual selected source bodyless manual receipt")}
+			return nil
+		}
+	}
 	if use==nil{use=r.decl.Name}
 	span:=p.SpanNode(use);pos:=p.Compiler.fs.PositionFor(use.Pos(),false)
 	if span.File==0||!pos.IsValid(){return fmt.Errorf("selected source-only foreign body is reached: %s",r.id)}
@@ -442,10 +451,12 @@ func(q *typedIRInstanceGraph) intern(fn *types.Func,args []types.Type)(IRInstanc
 		if err!=nil {return 0,fmt.Errorf("instance graph: instantiate receiver %s: %w",origin.FullName(),err)}
 		concrete=t.(*types.Signature)
 	}
+	var manual *typedIRManualDecl
+	if q.manualPlan!=nil{manual=q.manualPlan.declaration(origin)}
+	adaptedBodyless:=local&&manual!=nil&&manual.foreignBodyless!=nil&&q.manualPlan.validBodyless(manual)
 	x:=&typedIRInstance{Origin:origin,Args:actual,Signature:concrete,Package:d.p,Decl:d.decl,
-		External:!local || d.decl.Body==nil,sub:sub}
+		External:!local || d.decl.Body==nil&&!adaptedBodyless,sub:sub,Manual:manual}
 	if !local {x.Package=q.packages[origin.Pkg()]}
-	if q.manualPlan!=nil{x.Manual=q.manualPlan.declaration(origin)}
 	x.LocalResource=q.localResourceMember(origin)
 	if _,err:=q.checkedManualInstance(x);err!=nil{return 0,err}
 	if _,err:=q.checkedLocalResourceInstance(x);err!=nil{return 0,err}

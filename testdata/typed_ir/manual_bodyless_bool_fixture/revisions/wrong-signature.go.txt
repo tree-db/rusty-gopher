@@ -1,0 +1,13 @@
+package main
+
+//go:noescape
+func probeCapability() uint8
+
+//go:noescape
+func dormantCapability() bool
+
+var initialized = probeCapability()
+
+func main() {
+	println(initialized, probeCapability())
+}

@@ -173,6 +173,10 @@ func appendTypedIRManualAssets(e irRustEmitter,root *strings.Builder,out map[str
     if manifest.Schema=="go2rust-manual-adapters/v4"{receipt.Schema="go2rust-manual-adapters/receipt-v3"}
     if manifest.Schema=="go2rust-manual-adapters/v5"{receipt.Schema="go2rust-manual-adapters/receipt-v4"}
     if manifest.Schema=="go2rust-manual-adapters/v6"{receipt.Schema="go2rust-manual-adapters/receipt-v5"}
+    if manifest.Schema==typedIRManualBodylessSchema{
+        if !p.manualPlan.bodylessOnly||!typedIRManualBodylessProfile(p){return fmt.Errorf("different actual bodyless manual asset owner")}
+        receipt.Schema="go2rust-manual-bodyless-adapters/receipt-v1"
+    }
     byID:=map[int]*typedIRManualBinding{}
     for _,f:=range p.Functions{
         count:=0;for _,b:=range f.Blocks[1:]{count+=len(b.Instrs)}
