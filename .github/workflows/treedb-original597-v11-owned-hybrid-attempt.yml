@@ -47,7 +47,7 @@ jobs:
           test "$(git diff --name-only "$EXPECTED_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
           test "$(git rev-parse HEAD:internal/compiler)" = 'bb4d0010d5a4ca901be17525e43c8cb3a945f88d'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = '722ffac1de29ebbb1f0931dfdb51b6725d955934'
-          printf '%s  %s\n' 'c481acb29917acd41a8844eec42058e78468c8b1ac8253484520da1319ea7a67' scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py \
+          printf '%s  %s\n' 'a61e74f30af641c0019d39cd70b145c66254a5c02a94a11541cafb0039f6e1fc' scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py \
             'e9d5907c9697b7bb61418bfd2712f9993eb3b6d193ed3de52e83fc415f7fd14c' testdata/typed_ir/treedb_readonly_original_owned_hybrid/combined-adapters.json \
             'f8c90c3d76c2c91a54883c245f549c1285aba2baf1dc3c1a1c22fa7562aefc23' testdata/typed_ir/treedb_readonly_original_owned_hybrid/library-adapters.json \
             '9623497bc846da1b210925a985c812d76ff01dacf92a2b5750889652d5410e2d' testdata/typed_ir/treedb_readonly_original_owned_hybrid/Cargo.library.toml \
@@ -221,6 +221,7 @@ jobs:
           fetch_exact 17852943000 1487847 '3e9731bae0fa9198a678926a211fb06f22dc2640e602aba150f5bde379ad961c' "$tmp/retained-treedb-bounded-reader.zip"
           fetch_exact 17878238409 147956515 'aaaf0b619e1d7e0a84c6a752a74a27dc48b0ba6086054cc20547551b9bbf11f3' "$tmp/retained-actual-combined-source-ir.zip"
           fetch_exact 17878181943 9975659 'e06bc0b291d4c8a29b085d495da4f7878878676aa027bfe8a9562cd1e95caa8e' "$tmp/retained-actual-observer-baseline-runtime.zip"
+          fetch_exact 17878644782 911030 '1e28bdc4f4aed195ec1c4ff580f9d94e3bb7f0af277df1dbb559fd83752ef6c8' "$tmp/retained-actual-caller-archive-bound-stop.zip"
       - name: Actual current caller archive custody resume and exact same compiler CLI
         id: observer
         shell: bash
@@ -236,7 +237,8 @@ jobs:
             --preseed-artifact "$tmp/retained-treedb-page-native-input.zip" \
             --reader-artifact "$tmp/retained-treedb-bounded-reader.zip" \
             --prior-attempt "$tmp/retained-actual-combined-source-ir.zip" \
-            --prior-runtime-artifact "$tmp/retained-actual-observer-baseline-runtime.zip"
+            --prior-runtime-artifact "$tmp/retained-actual-observer-baseline-runtime.zip" \
+            --prior-archive-bound-stop "$tmp/retained-actual-caller-archive-bound-stop.zip"
           test -f "$proof/RESULT.json"
           test ! -e "$proof/STOP.json"
           test ! -e "$proof/combined-output"

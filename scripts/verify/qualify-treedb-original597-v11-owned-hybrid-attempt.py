@@ -321,7 +321,7 @@ def exact_candidate_list(raw,expected_count=53):
 def main():
     global PHASE,PROOF,LAUNCHED
     parser=argparse.ArgumentParser(description=__doc__)
-    for name in ("repository","native-artifact","latest-artifact","eight-artifact","preseed-artifact","reader-artifact","prior-attempt","prior-runtime-artifact","evidence"):
+    for name in ("repository","native-artifact","latest-artifact","eight-artifact","preseed-artifact","reader-artifact","prior-attempt","prior-runtime-artifact","prior-archive-bound-stop","evidence"):
         parser.add_argument("--"+name,type=Path,required=True)
     a=parser.parse_args()
     req(sys.platform=="linux" and os.uname().machine=="x86_64","different pinned native reader host")
@@ -575,7 +575,39 @@ def main():
         "compiler-build.stderr":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
         "compiler-build.stdout":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
     }
-    prior_combined_zip=nd.raw(a.prior_attempt,147956515,"aaaf0b619e1d7e0a84c6a752a74a27dc48b0ba6086054cc20547551b9bbf11f3")
+    # Retain the actual prior measured host-only STOP: normal physical
+    # source/metadata raw() stays 128 MiB, while this one exact known
+    # original prior archive is 147,956,515 bytes and has its own pin.
+    with zipfile.ZipFile(io.BytesIO(nd.raw(a.prior_archive_bound_stop,911030,"1e28bdc4f4aed195ec1c4ff580f9d94e3bb7f0af277df1dbb559fd83752ef6c8"))) as z:
+        rows=z.infolist();members={x.filename:x for x in rows}
+        req(len(rows)==len(members)==28,"different exact previous actual archive-bound STOP raw roster")
+        stop_roster={}
+        for name,row in members.items():
+            req(name and not name.startswith("/") and ".." not in Path(name).parts and not row.is_dir()
+                and not row.flag_bits&1 and stat.S_IFMT(row.external_attr>>16) in (0,stat.S_IFREG),"different exact previous archive-bound STOP regular raw member")
+            data=z.read(row);req(len(data)==row.file_size,"different previous archive-bound STOP member length")
+            stop_roster[name]={"bytes":len(data),"sha256":sha(data)}
+        req(sha("".join(f"{n} {p['bytes']} {p['sha256']}\n" for n,p in sorted(stop_roster.items())).encode("utf-8"))=="8def70b46e52f9e5f1e17bf7317563e399a7ee8852a164ac038c4494c1233668"
+            and "STOP.json" in members and "RESULT.json" not in members and "translation.status.json" not in members,
+            "different exact previous pretranslation archive-bound STOP raw roster")
+        stop_data=z.read(members["STOP.json"])
+        req((len(stop_data),sha(stop_data))==(151,"f266ab6836f82fe09715461abd6642b0fe0231142888491f869b15c35b59c516")
+            and nd.object_json(stop_data)=={"phase":"reuse_exact_actual_checked_archived_owned_cut_manifest","reason":"physical source/metadata bound","translation_launched":False},
+            "different actual previous pretranslation bound refusal")
+        nd.emit(proof/"retained-prior-archive-bound-STOP.json",stop_data)
+        nd.emit_json(proof/"RETAINED-PRIOR-ARCHIVE-BOUND-STOP-MEMBER-PINS.json",stop_roster)
+    pinned_archive=a.prior_attempt
+    req(pinned_archive.is_absolute() and pinned_archive.resolve(strict=True)==pinned_archive
+        and stat.S_ISREG(pinned_archive.lstat().st_mode),"different exact known prior caller archive canonical regular file")
+    before=pinned_archive.stat()
+    req(before.st_size==147956515,"different exact known large prior current source archive size")
+    with pinned_archive.open("rb") as f:
+        prior_combined_zip=f.read(147956516)
+    after=pinned_archive.stat()
+    req(len(prior_combined_zip)==147956515 and sha(prior_combined_zip)=="aaaf0b619e1d7e0a84c6a752a74a27dc48b0ba6086054cc20547551b9bbf11f3"
+        and (before.st_dev,before.st_ino,before.st_size,before.st_mtime_ns)==(after.st_dev,after.st_ino,after.st_size,after.st_mtime_ns)
+        and pinned_archive.resolve(strict=True)==pinned_archive,
+        "different exact known large prior current archive raw bytes/physical identity")
     with zipfile.ZipFile(io.BytesIO(prior_combined_zip)) as z:
         rows=z.infolist();all_members={x.filename:x for x in rows}
         req(len(rows)==len(all_members)==3745,"different exact previous actual combined source/IR archive")
