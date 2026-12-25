@@ -1,0 +1,86 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 1014,
+    "run": 51811453708,
+    "artifact": 17859235180,
+    "artifact_sha256": "ced0c4b9bab1acb5939988f7d1e1999565bd1a1b6a4a626fd8cbf930a36c5432",
+    "receipt_path": "testdata/typed_ir/entry-global-channel/retained-1014.json",
+    "receipt_sha256": "a763fd8c4dca1df9125ea65d914b895e0e513c93ae4d524315c8db8a15105620"
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/entry-global-channel/retained-1014.json",
+    "sha256": "a763fd8c4dca1df9125ea65d914b895e0e513c93ae4d524315c8db8a15105620",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "detail": "go closure capture is not a checked immutable Send value",
+      "path": "issue13169.go",
+      "line": 32,
+      "column": 3
+    }
+  },
+  "cases": [
+    {
+      "id": "shared-empty-interface-pointer-record-value",
+      "neutral_source": "package main\ntype Record struct{ N int }\ntype Envelope struct{ Link *int; Count int }\nfunc worker(in <-chan any,back chan<- any){\n x:=<-in; p:=x.(*Record);p.N=21;back<-x\n y:=<-in; e:=y.(Envelope);*e.Link=42;back<-e\n}\nfunc main(){\n root:=Record{7};p:=&root; alias:=&root.N\n in:=make(chan any);back:=make(chan any)\n go worker(in,back)\n in<-p; x:=<-back; q,ok:=x.(*Record)\n println(ok,q==p,root.N,*alias)\n env:=Envelope{alias,7};in<-env;env.Count=9\n y:=<-back; snapshot:=y.(Envelope)\n println(snapshot.Count,env.Count,snapshot.Link==alias,root.N)\n}\n",
+      "required_markers": [
+        "crate::go_shared_empty_interface::SharedInterface",
+        "assert_concrete",
+        "boxed::<",
+        "crate::go_shared_memory::SharedPlace",
+        "std::thread::spawn"
+      ]
+    },
+    {
+      "id": "shared-empty-interface-closure-nominal-nil-close",
+      "neutral_source": "package main\ntype A int\ntype B int\ntype R struct{N int}\nfunc main(){\n c:=make(chan any,4);d:=make(chan bool,1)\n var typedNil *R;var nilInterface any\n c<-A(17);c<-B(23);c<-typedNil;c<-nilInterface;close(c)\n go func(){\n  v,ok:=<-c;a,aok:=v.(A);b,bok:=v.(B);println(ok,a,aok,b,bok,v==nil)\n  w:=<-c;a,aok=w.(A);b,bok=w.(B);println(a,aok,b,bok,w==nil)\n  x,ok:=<-c;p,pok:=x.(*R);println(x==nil,p==nil,pok,ok)\n  y,ok:=<-c;println(y==nil,ok)\n  z,ok:=<-c;println(z==nil,ok)\n  d<-true\n }()\n <-d\n}\n",
+      "required_markers": [
+        "crate::go_shared_empty_interface::SharedInterface",
+        "assert_concrete",
+        "boxed::<",
+        "crate::go_shared_memory::SharedPlace",
+        "std::thread::spawn"
+      ]
+    },
+    {
+      "id": "method-interface",
+      "neutral_source": "package main\ntype I interface{M() int}\ntype R struct{}\nfunc (R) M()int{return 7}\nfunc worker(c <-chan I,d chan<- bool){v:=<-c;println(v.M());d<-true}\nfunc main(){c:=make(chan I,1);d:=make(chan bool,1);c<-R{};go worker(c,d);<-d}\n",
+      "expected_refusal_detail": "shared pointer worker requires closed ordinary generated storage"
+    },
+    {
+      "id": "dynamic-equality",
+      "neutral_source": "package main\nfunc worker(c <-chan any,d chan<- bool){a:=<-c;b:=<-c;println(a==b);d<-true}\nfunc main(){c:=make(chan any,2);d:=make(chan bool,1);c<-int(1);c<-int(1);go worker(c,d);<-d}\n",
+      "expected_refusal_detail": "unproved dynamic interface comparison"
+    },
+    {
+      "id": "interface-print",
+      "neutral_source": "package main\nfunc worker(c <-chan any,d chan<- bool){println(<-c);d<-true}\nfunc main(){c:=make(chan any,1);d:=make(chan bool,1);c<-int(1);go worker(c,d);<-d}\n",
+      "expected_refusal_detail": "scalar print formatting not yet lowered"
+    },
+    {
+      "id": "nested-interface-payload",
+      "neutral_source": "package main\ntype R struct{V any}\nfunc worker(c <-chan any,d chan<- bool){<-c;d<-true}\nfunc main(){c:=make(chan any,1);d:=make(chan bool,1);c<-R{V:int(1)};go worker(c,d);<-d}\n",
+      "expected_refusal_detail": "unproved finite empty-interface box or assertion"
+    },
+    {
+      "id": "mutable-capture",
+      "neutral_source": "package main\nfunc main(){c:=make(chan any,1);d:=make(chan bool,1);c<-int(1);go func(){<-c;d<-true}();<-d;c=make(chan any,1);println(cap(c))}\n",
+      "expected_refusal_detail": "go closure capture is not a checked immutable Send value"
+    },
+    {
+      "id": "direct-interface-capture",
+      "neutral_source": "package main\nfunc main(){var x any=int(1);d:=make(chan bool,1);go func(){if x==nil{println(\"nil\")};d<-true}();<-d}\n",
+      "expected_refusal_detail": "go closure capture is not a checked immutable Send value"
+    },
+    {
+      "id": "recursive-dynamic-payload",
+      "neutral_source": "package main\ntype R struct{Next *R}\nfunc worker(c <-chan any,d chan<- bool){<-c;d<-true}\nfunc main(){c:=make(chan any,1);d:=make(chan bool,1);c<-new(R);go worker(c,d);<-d}\n",
+      "expected_refusal_detail": "shared pointer worker requires closed ordinary generated storage"
+    }
+  ]
+}

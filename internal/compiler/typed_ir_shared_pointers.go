@@ -12,12 +12,18 @@ var typedIRSharedMemoryRuntime string
 //go:embed runtime/go_shared_memory_compat.rs
 var typedIRSharedMemoryCompatRuntime string
 
+//go:embed runtime/go_shared_empty_interface.rs
+var typedIRSharedEmptyInterfaceRuntime string
+
 // One coherent entered ordinary program carrier; never a per-call copy or
 // a permission inferred from a source name. The proof is renderer-local,
 // and the legacy local Rc carrier remains the default for other programs.
 type typedIRSharedPointerPlan struct {
     program *IRProgram
     values map[IRTypeID]bool
+    emptyInterface bool
+    spawned map[IRSymbolID]*IRFunction
+    interfaceSites map[typedIRSharedInterfaceSite]typedIRSharedInterfaceBinding
 }
 
 func typedIRContainsPointer(t types.Type, seen map[types.Type]bool) bool {
@@ -34,57 +40,66 @@ func typedIRContainsPointer(t types.Type, seen map[types.Type]bool) bool {
 }
 
 func typedIRSharedPointerValue(t types.Type, sizes types.Sizes, active map[types.Type]bool, storage bool) bool {
+    return typedIRSharedCarrierValue(t,sizes,active,storage,false)
+}
+
+func typedIRSharedCarrierValue(t types.Type, sizes types.Sizes, active map[types.Type]bool, storage, empty bool) bool {
     if t==nil || active[t] || sizes==nil { return false }
     active[t]=true
     defer delete(active,t)
     switch x:=t.Underlying().(type) {
     case *types.Basic:
-        if x.Kind()==types.UnsafePointer || x.Kind()==types.Uintptr || x.Kind()==types.UntypedNil { return false }
+        if x.Kind()==types.UntypedNil { return empty&&!storage }
+        if x.Kind()==types.UnsafePointer || x.Kind()==types.Uintptr { return false }
         if storage && x.Info()&types.IsUntyped!=0 { return false }
         return x.Info()&(types.IsBoolean|types.IsInteger|types.IsFloat|types.IsString)!=0
     case *types.Array:
-        return typedIRSharedPointerValue(x.Elem(),sizes,active,true)
+        return typedIRSharedCarrierValue(x.Elem(),sizes,active,true,empty)
     case *types.Struct:
-        for j:=0;j<x.NumFields();j++ { if !typedIRSharedPointerValue(x.Field(j).Type(),sizes,active,true) { return false } }
+        for j:=0;j<x.NumFields();j++ { if !typedIRSharedCarrierValue(x.Field(j).Type(),sizes,active,true,empty) { return false } }
         return true
     case *types.Pointer:
-        if !typedIRSharedPointerValue(x.Elem(),sizes,active,true) { return false }
+        if !typedIRSharedCarrierValue(x.Elem(),sizes,active,true,empty) { return false }
         layout,concrete:=concreteGoMemoryLayout(x.Elem(),sizes)
         return concrete && layout.Width>0
     case *types.Chan:
-        return typedIRSharedPointerValue(x.Elem(),sizes,active,true)
+        return typedIRSharedCarrierValue(x.Elem(),sizes,active,true,empty)
+    case *types.Interface:
+        return empty&&typedIRSharedEmptyInterface(t)
     case *types.Tuple:
         if storage { return false }
-        for j:=0;j<x.Len();j++ { if !typedIRSharedPointerValue(x.At(j).Type(),sizes,active,false) { return false } }
+        for j:=0;j<x.Len();j++ { if !typedIRSharedCarrierValue(x.At(j).Type(),sizes,active,false,empty) { return false } }
         return true
     }
     return false
 }
 
-func prepareTypedIRSharedPointers(p *IRProgram) (*typedIRSharedPointerPlan,error) {
+func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*typedIRSharedPointerPlan,error) {
     if p==nil { return nil,nil }
     // Activate only when the actual sampled direct thread argument needs
     // a pointer carrier. Ordinary local pointers and local channels
     // remain on the current local Rc pathway.
     var trigger *IRInstr
+    empty:=false
     for _, f:=range p.Functions {
         if f==nil { continue }
         for _,block:=range f.Blocks {
             for j:=range block.Instrs {
                 i:=&block.Instrs[j]
-                if i.Op!=IRGo { continue }
+                if i.Op!=IRGo&&i.Op!=IRGoClosure { continue }
                 for _,v:=range i.Inputs {
                     if v==0 || int(v)>=len(f.Values) { continue }
                     id:=f.Values[v].Type
-                    if id!=0 && int(id)<len(p.Types) && typedIRContainsPointer(p.Types[id].Go,map[types.Type]bool{}) {
-                        hit:=*i;trigger=&hit;break
+                    if id==0||int(id)>=len(p.Types){continue}
+                    t:=p.Types[id].Go
+                    hasEmpty:=typedIRContainsSharedInterface(t,map[types.Type]bool{})
+                    if hasEmpty || (i.Op==IRGo&&typedIRContainsPointer(t,map[types.Type]bool{})) {
+                        if trigger==nil{hit:=*i;trigger=&hit}
+                        empty=empty||hasEmpty
                     }
                 }
-                if trigger!=nil { break }
             }
-            if trigger!=nil { break }
         }
-        if trigger!=nil { break }
     }
     if trigger==nil { return nil,nil }
     fail:=func(detail string)(*typedIRSharedPointerPlan,error){return nil,irUnsupported(trigger.Span,"shared pointer worker requires closed ordinary generated storage: %s",detail)}
@@ -117,10 +132,28 @@ func prepareTypedIRSharedPointers(p *IRProgram) (*typedIRSharedPointerPlan,error
     // even a presently unreferenced source slot must not be emitted as
     // an alternate Rc root for a selected SharedPtr type.
     for _,sym:=range p.Symbols[1:] { if sym.Kind==IRSymbolVar && (sym.Global||sym.External) { return fail("global or external variable storage") } }
-    plan:=&typedIRSharedPointerPlan{program:p,values:map[IRTypeID]bool{}}
+    plan:=&typedIRSharedPointerPlan{program:p,values:map[IRTypeID]bool{},emptyInterface:empty,spawned:map[IRSymbolID]*IRFunction{},interfaceSites:map[typedIRSharedInterfaceSite]typedIRSharedInterfaceBinding{}}
+    outer:=map[*IRFunction]map[IRSymbolID]bool{}
+    if empty {
+        if q==nil||q.program!=p||q.stock==nil||q.stock.program!=p||q.stock.bindings==nil||q.inventoryPending{return fail("missing complete checked dynamic/closure owner")}
+        for _, f:=range p.Functions {
+            if f==nil {return fail("missing actual generated body")}
+            for _,block:=range f.Blocks {
+                for _,i:=range block.Instrs {
+                    if i.Op!=IRGoClosure{continue}
+                    if err:=verifyTypedIRGoClosureBinding(q.stock.bindings,f,i,true);err!=nil{return fail("unproved actual immutable Go closure: "+err.Error())}
+                    target:=p.Function(i.Symbol)
+                    if target==nil||target==f||target.Closure==0{return fail("different actual spawned literal owner")}
+                    plan.spawned[target.Symbol]=target
+                    if outer[f]==nil{outer[f]=map[IRSymbolID]bool{}}
+                    for _,slot:=range target.Captures{outer[f][slot]=true}
+                }
+            }
+        }
+    }
     checked:=func(id IRTypeID,storage bool)bool{
         if id==0 || int(id)>=len(p.Types) || p.Types[id].ID!=id ||
-            !typedIRSharedPointerValue(p.Types[id].Go,p.GoSizes,map[types.Type]bool{},storage) { return false }
+            !plan.permits(p.Types[id].Go,storage) { return false }
         plan.values[id]=true;return true
     }
     slot:=func(id IRSymbolID)bool{
@@ -131,12 +164,18 @@ func prepareTypedIRSharedPointers(p *IRProgram) (*typedIRSharedPointerPlan,error
     for _,f:=range p.Functions {
         if f==nil || f.Symbol==0 || p.Function(f.Symbol)!=f || len(f.Blocks)<2 || f.Entry==0 || len(f.Values)==0 || len(f.Places)==0 ||
             f.ManualAdapter!=0 || f.localResource!=nil || f.RangeDeferOwner!=0 || f.Receiver!=0 ||
-            f.Closure!=0 || len(f.Captures)!=0 || len(f.CapturedCells)!=0 ||
-            (!f.InitOwner && (f.Decl==nil || f.Body==nil)) {
+            (!empty&&(f.Closure!=0||len(f.Captures)!=0||len(f.CapturedCells)!=0)) || f.Body==nil&&!f.InitOwner {
             return fail("unproved function, capture, method, or defer owner")
         }
         owner:=p.SourcePackage(f.Package)
-        if owner==nil||owner.Type==nil||!owners[owner.Type]||(!f.InitOwner&&f.Decl.Recv!=nil){return fail("different actual generated function owner")}
+        literal:=empty&&plan.spawned[f.Symbol]==f
+        if owner==nil||owner.Type==nil||!owners[owner.Type]||
+            (literal&&(f.Decl!=nil||f.InitOwner||f.Closure==0))||
+            (!literal&&!f.InitOwner&&(f.Decl==nil||f.Decl.Recv!=nil||f.Closure!=0||len(f.Captures)!=0)) {return fail("different actual generated function owner")}
+        captured:=map[IRSymbolID]bool{}
+        for _,id:=range f.CapturedCells{if captured[id]||!outer[f][id]||!slot(id){return fail("different actual immutable captured root")};captured[id]=true}
+        if len(captured)!=len(outer[f]){return fail("incomplete actual immutable captured root census")}
+        for _,id:=range f.Captures{if !literal||!slot(id){return fail("unproved spawned lexical capture carrier")}}
         for _,ids:=range [][]IRSymbolID{f.Params,f.Results,f.Locals} { for _,id:=range ids { if !slot(id) { return fail("unproved local storage carrier") } } }
         for _,v:=range f.Values[1:] { if v.ID==0 || !checked(v.Type,false) { return fail("unproved evaluated value carrier") } }
         for _,place:=range f.Places[1:] {
@@ -156,9 +195,26 @@ func prepareTypedIRSharedPointers(p *IRProgram) (*typedIRSharedPointerPlan,error
                     ref:=p.Symbols[i.Symbol]
                     if ref.Kind==IRSymbolVar && !slot(i.Symbol){return fail("unproved instruction variable storage")}
                 }
+                if empty { for _,v:=range i.Inputs { if v==0||int(v)>=len(f.Values){return fail("unproved actual interface operand")};t:=p.Types[f.Values[v].Type].Go;if t!=nil&&types.Identical(t,types.Typ[types.UntypedNil])&&i.Op!=IRBox&&i.Op!=IRConvert{return fail("unproved untyped nil consumer")} } }
                 switch i.Op {
-                case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRUnary,IRBinary,IRConvert,IRTuple,IRExtract,
+                case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRUnary,IRTuple,IRExtract,
                     IRAddress,IRLen,IRCap,IRMake,IRNew,IRComposite,IRIsNil,IRChanSend,IRChanRecv:
+                case IRConvert:
+                    if empty {
+                        if len(i.Inputs)!=1||len(i.Results)!=1{return fail("unproved conversion operand")}
+                        src,err:=irInterfaceValueType(p,f,i.Inputs[0]);dst,err2:=irInterfaceValueType(p,f,i.Results[0]);if err!=nil||err2!=nil{return fail("unproved checked conversion type")}
+                        _,si:=typedIRRuntimeInterface(src);_,di:=typedIRRuntimeInterface(dst)
+                        // The only direct interface conversion may clone an
+                        // already empty header, preserving its nominal tag.
+                        // Concrete values and nil boxing use actual IRBox.
+                        if (si||di)&&(!typedIRSharedEmptyInterface(src)||!typedIRSharedEmptyInterface(dst)||!types.ConvertibleTo(src,dst)){return fail("direct shared interface conversion requires checked boxing")}
+                    }
+                case IRBinary:
+                    if empty { for _,v:=range i.Inputs { t,err:=irInterfaceValueType(p,f,v);if err!=nil||typedIRContainsSharedInterface(t,map[types.Type]bool{}){return fail("unproved dynamic interface comparison")} } }
+                case IRBox,IRTypeAssert:
+                    if !empty||!plan.bindInterfaceSite(q,f,i){return fail("unproved finite empty-interface box or assertion")}
+                case IRGoClosure:
+                    if !empty||plan.spawned[i.Symbol]==nil||f.InitOwner{return fail("unproved spawned empty-interface closure")}
                 case IRCall,IRGo:
                     if i.Callee!=0 || i.Receiver!=IRReceiverNone || i.Closure!=0 ||
                         i.Symbol==0 || int(i.Symbol)>=len(p.Symbols) { return fail("unproved actual callable") }
