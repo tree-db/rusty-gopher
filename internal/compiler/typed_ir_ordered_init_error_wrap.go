@@ -69,7 +69,7 @@ func typedIRInitWrapPhysicalCall(r *typedIRImmutableTextErrorGlobalRoot,f *IRFun
         r.program.Symbols[op.Symbol].Object!=fn{return fail()}
     if err:=checkTypedIRStockExternalInstance(r.program,r.bindings,op);err!=nil{return nil,err}
     sig,ok:=fn.Type().(*types.Signature)
-    if !ok||sig==nil||!typedIRStockBoundSignatureMatches(sig,r.program.Types[op.Type].Go){return fail()}
+    if !ok||sig==nil||!typedIRStockBoundSignatureMatches(r.program.Types[op.Type].Go,sig){return fail()}
     var call *ast.CallExpr
     count:=0
     for _,init:=range r.source.Info.InitOrder{
@@ -86,7 +86,7 @@ func typedIRInitWrapPhysicalCall(r *typedIRImmutableTextErrorGlobalRoot,f *IRFun
     ref,ok:=r.bindings.Graph.Resolve(f.Instance,call.Fun)
     if !ok||ref.Kind!=typedIRDirectFunction||ref.Origin!=fn||ref.Instance!=op.Instance||ref.Closure!=0||ref.Selection!=nil||
         ref.ReceiverMode!=typedIRNoReceiver||ref.Indirect||ref.DynamicInterface||ref.Signature==nil||
-        !typedIRStockBoundSignatureMatches(sig,ref.Signature){return fail()}
+        !typedIRStockBoundSignatureMatches(ref.Signature,sig){return fail()}
     return call,nil
 }
 

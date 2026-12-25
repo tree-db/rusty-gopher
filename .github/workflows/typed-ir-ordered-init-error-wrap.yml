@@ -39,17 +39,22 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - uses: ./.github/actions/toolchain
       - name: Authenticate neutral source and existing ordinary verifier
+        id: authenticate
         shell: bash
         run: |
           set -euo pipefail
           base=4d74dc05b9d1c09e0012361edfeec67e9b6b9579
           test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
-          test "$(git rev-parse HEAD^)" = "$base"
+          previous=cdf36a6cac7c4eb2a224af2b03c6f019797d7bce
+          test "$(git rev-parse HEAD^)" = "$previous"
+          test "$(git rev-parse HEAD^^)" = "$base"
+          test "$(git rev-parse "$previous^{tree}")" = 8c3f748be485b9e1331bced2a82891c48628121a
           test "$(git rev-parse "$base^{tree}")" = 60c95f13c30d775613fab525ff7df989c8226a18
+          printf '%s\n' .github/workflows/typed-ir-ordered-init-error-wrap.yml internal/compiler/typed_ir_ordered_init_error_wrap.go | LC_ALL=C sort | cmp - <(git diff --name-only "$previous" HEAD | LC_ALL=C sort)
           test "$(git rev-list --parents -n1 HEAD | wc -w)" = 2
           test -z "$(git status --porcelain)"
           printf '%s\n' .github/workflows/typed-ir-ordered-init-error-wrap.yml \
@@ -60,7 +65,7 @@ jobs:
             testdata/typed_ir/stock_ordered_init_error_wrap/main.go | LC_ALL=C sort | cmp - <(git diff --name-only "$base" HEAD | LC_ALL=C sort)
           printf '%s  %s\n' 'd89462864a8cab73072c651b0d7bb9865d997b53beb037580d8616c614295f70' internal/compiler/typed_ir_immutable_text_error_global.go \
             'bc663707741c529d74d80955c94a322f670f7dad34c26dacc94dcf23c822cfea' internal/compiler/typed_ir_error_wrapping.go \
-            '810c74e9cd4b3420d17f1b6564c1e835ee9043bac32a815720df3677aebba1fa' internal/compiler/typed_ir_ordered_init_error_wrap.go | sha256sum --strict --check
+            'b307f916be59ebab365e56a2ca6b07134ecbefb57c3a78355915a4e04e113fe1' internal/compiler/typed_ir_ordered_init_error_wrap.go | sha256sum --strict --check
           printf '%s  %s\n' 'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
             'f7477a0ce88581a30e45da418978f1086a73a4e62e8ae2c22ab8496903a9a821' testdata/typed_ir/stock_ordered_init_error_wrap/go.mod \
             'ba297c3f98a96b493bf4ad4b5890038a4fd442f63aff379ca7efbaf4d7239998' testdata/typed_ir/stock_ordered_init_error_wrap/main.go | sha256sum --strict --check
@@ -85,7 +90,7 @@ jobs:
           test ! -s "$proof/native-run.stdout"
           test "$(cat "$proof/native-run.status")" = 0
       - name: Independent compiler-only scope controls (no application execution)
-        if: always()
+        if: ${{ !cancelled() && steps.authenticate.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
