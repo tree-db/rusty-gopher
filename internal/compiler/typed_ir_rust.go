@@ -24,6 +24,7 @@ type irRustEmitter struct {
 	fn *IRFunction
 	interfaces *typedIRInterfacePlanner
 	sharedPointers *typedIRSharedPointerPlan // exact ordinary whole-entered typed pointer carrier
+	complexScalars bool // checked ordinary scalar-only complex profile
 	typePath map[IRTypeID]bool // active recursive type-rendering path
 	boundedAppendBlock IRBlockID // exact current ordinary instruction owner, never a supplied textual location
 	boundedAppendIndex int
@@ -73,6 +74,7 @@ func (e irRustEmitter) rustType(id IRTypeID)(string,error){
 	if code,handled,err:=e.callableType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.seededRandType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.memoryType(id);handled||err!=nil{return code,err}
+	if code,ok:=e.complexRustType(id);ok{return code,nil}
 	t,err:=e.base(id);if err!=nil{return "",err}
 	switch t.Kind{
 	case IRTypeBasic:
@@ -114,6 +116,7 @@ func(e irRustEmitter) zero(id IRTypeID)(string,error){
 	if code,handled,err:=e.callableZero(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.seededRandZero(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.memoryZero(id);handled||err!=nil{return code,err}
+	if code,ok:=e.complexRustType(id);ok{return code+"::default()",nil}
 	t,err:=e.base(id);if err!=nil{return "",err}
 	switch t.Kind{
 	case IRTypeBasic:
@@ -193,6 +196,7 @@ func irByteString(raw string)string{
 }
 func(e irRustEmitter) constantExpr(t IRTypeID,v constant.Value)(string,error){
 	if v==nil{return "",fmt.Errorf("IR constant without typed value")}
+	if code,handled,err:=e.complexConstant(t,v);handled||err!=nil{return code,err}
 	x,err:=e.base(t);if err!=nil{return "",err}
 	if x.Kind!=IRTypeBasic{return "",fmt.Errorf("nonbasic constant")}
 	rt,err:=e.rustType(t);if err!=nil{return "",err}
@@ -235,6 +239,7 @@ func(e irRustEmitter) isString(id IRTypeID)bool{
 	b,ok:=t.Go.(*types.Basic);return ok&&b.Info()&types.IsString!=0
 }
 func(e irRustEmitter) unary(op token.Token,t IRTypeID,x string)(string,error){
+	if code,handled,err:=e.complexUnary(op,t,x);handled||err!=nil{return code,err}
 	switch op{
 	case token.ADD:return x+".clone()",nil
 	case token.SUB:if e.isInteger(t){return x+".wrapping_neg()",nil};if e.isFloat(t){return "-"+x,nil}
@@ -246,6 +251,7 @@ func(e irRustEmitter) binary(op token.Token,left,right IRValueID)(string,error){
 	lt,err:=e.valueType(left);if err!=nil{return "",err}
 	rt,err:=e.valueType(right);if err!=nil{return "",err}
 	a,b:=e.value(left),e.value(right)
+	if code,handled,err:=e.complexBinary(op,lt,rt,a,b);handled||err!=nil{return code,err}
 	switch op{
 	case token.LSS,token.LEQ,token.GTR,token.GEQ,token.EQL,token.NEQ:
 		if lt!=rt && !types.Identical(e.p.Types[lt].Go,e.p.Types[rt].Go) { return "",fmt.Errorf("comparison operands were not converted to a common Go type") }
@@ -295,6 +301,7 @@ func(e irRustEmitter) printOperand(id IRValueID)(string,error){
 	ty,err:=e.valueType(id);if err!=nil{return "",err}
 	v:=e.value(id)
 	if e.isString(ty){return v+".as_slice()",nil}
+	if _,ok:=e.complexRustType(ty);ok{return v+".print_bytes().as_slice()",nil}
 	base,err:=e.base(ty);if err!=nil{return "",err}
 	if e.isInteger(ty)||base.Kind==IRTypeBasic&&(base.Basic==types.Bool||base.Basic==types.UntypedBool){
 		return v+".to_string().as_bytes()",nil
@@ -346,6 +353,7 @@ func(e irRustEmitter) call(i IRInstr)(string,error){
 		case "print","println":return e.printCall(i,s.Name=="println")
 		case "panic":return e.plainStringPanicCall(i,s)
 		case "min","max":return e.minMaxCall(i)
+		case "complex","real","imag":return e.complexBuiltin(i,s)
 		case "len":
 			if len(i.Inputs)!=1||len(i.Results)!=1{return "",irUnsupported(i.Span,"invalid len call")}
 			t,_:=e.valueType(i.Inputs[0]);if !e.isString(t){return "",irUnsupported(i.Span,"len of this value needs generic memory")}
@@ -432,6 +440,7 @@ func(e irRustEmitter) instruction(i IRInstr)(string,error){
 	case IRConvert:
 		if len(i.Inputs)!=1||len(i.Results)!=1{return "",irUnsupported(i.Span,"conversion operands/results")}
 		from,err:=e.valueType(i.Inputs[0]);if err!=nil{return "",err};to,err:=e.valueType(i.Results[0]);if err!=nil{return "",err}
+		if code,handled,err:=e.complexConvert(i,from,to,value(0));handled||err!=nil{if err!=nil{return "",irUnsupported(i.Span,"%s",err)};return single(code)}
 		x,err:=e.convert(from,to,value(0));if err!=nil{return "",irUnsupported(i.Span,"%s",err)};return single(x)
 	case IRFuncRef:
 		return "",irUnsupported(i.Span,"function source lacks generic callable lowering")
@@ -657,7 +666,8 @@ func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner
 	privateAppendPhases,err:=newTypedIRPrivateBoundedValueAppendPhasesPhysical(p,interfaces)
 	if err!=nil{return err}
 	sharedPointers,err:=prepareTypedIRSharedPointers(p,interfaces);if err!=nil{return err}
-	e:=irRustEmitter{p:p,interfaces:interfaces,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers}
+	complexScalars,err:=prepareTypedIRComplexScalars(p,sharedPointers);if err!=nil{return err}
+	e:=irRustEmitter{p:p,interfaces:interfaces,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars}
 	ordinaryResource,err:=newTypedIRManualOrdinaryResourceEmission(e)
 	if err!=nil{return err}
 	e.ordinaryResource=ordinaryResource
@@ -673,6 +683,7 @@ func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner
 	out["src/go_interface_std.rs"]=typedIRInterfaceStdRuntime
 	fmtAsset,err:=typedIRFmtRuntimeAssets(c);if err!=nil{return err}
 	out["src/go_fmt_scalar.rs"]=fmtAsset
+	if complexScalars{root.WriteString("mod go_complex_scalar;\n");out["src/go_complex_scalar.rs"]=[]byte(typedIRComplexScalarRuntime)}
 	license,patents:=licenses.Go1263();out["LICENSE-Go"],out["PATENTS-Go"]=license,patents
 	if interfaces.stock!=nil{if err:=interfaces.stock.appendAssets(p,interfaces,&root,out);err!=nil{return err}}
 	if p.archiveSource!=nil{
