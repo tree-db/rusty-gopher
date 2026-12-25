@@ -1,0 +1,424 @@
+{
+  "cases": [
+    {
+      "comparison": "exact-raw-streams-and-status",
+      "id": "canonical-gosched-alias-finite-worker-select",
+      "mapped": {
+        "path": "src/go/main.rs",
+        "sha256": "24a63140de9c3d9887e55ed181139a5856622bbba420468c876a397bfaf10829"
+      },
+      "native": {
+        "exit": 0,
+        "stderr": "5ce6aac5fef994886f885df2eb4447472168d062a4cb71a281e5e5cabd492c7c",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "profiles": {
+        "debug": {
+          "binary_sha256": "a0c19c94ce7054be409edafa1276c6060e9560c100dc4991ead03cfe3e5fe3f8",
+          "build": {
+            "exit": 0,
+            "stderr": "60ded1a5db164a047320a355e6176954e6e026fb2a85130c96fb702991b50778",
+            "stdout": "6eff9380ec94de6067891cbf05c306d96362e6f14644b53316bc38f7dbe1fef6"
+          },
+          "dep_info_sha256": "856e705e7dd44956f77feb74b51f39575f0d52e45839cd55bb7ae487c4b393fc",
+          "run": {
+            "exit": 0,
+            "stderr": "5ce6aac5fef994886f885df2eb4447472168d062a4cb71a281e5e5cabd492c7c",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "e0413603ad1046bdc9c155d21fac57a5f32cd240472fd49758a0c0dfd7926db7",
+          "build": {
+            "exit": 0,
+            "stderr": "38524075849e51f1d75afa963ac655a156c07da2b3343a82d1dc3f50a8e79cbe",
+            "stdout": "40b25f45bed3fd08003b2792bff485f664f07bc7842eceed2084c57de2fceebc"
+          },
+          "dep_info_sha256": "3c24135caba6498e36f2dbe9545a8953220c8fd2b7c1198a0cda963365cffc1c",
+          "run": {
+            "exit": 0,
+            "stderr": "5ce6aac5fef994886f885df2eb4447472168d062a4cb71a281e5e5cabd492c7c",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        }
+      },
+      "retained_neutral_oracle": false,
+      "source_sha256": "f27dfb4a9ce82fd3308df1632631359a3c7dac455fd2a7d50c774d4e93358235",
+      "status": "pass",
+      "translation": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+      }
+    },
+    {
+      "comparison": "exact-raw-streams-and-status",
+      "id": "canonical-gosched-dot-direct-worker",
+      "mapped": {
+        "path": "src/go/main.rs",
+        "sha256": "0489e290c5630a9536cbeb2c320f76dfff0e373dba9ea1d2110df2e6d5418551"
+      },
+      "native": {
+        "exit": 0,
+        "stderr": "2e6d31a5983a91251bfae5aefa1c0a19d8ba3cf601d0e8a706b4cfa9661a6b8a",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "profiles": {
+        "debug": {
+          "binary_sha256": "e66ff4f8306bc6322fe17e61a17fc8c95ad9be092923d26d20a2e0b6c493c7b9",
+          "build": {
+            "exit": 0,
+            "stderr": "400e4d20da02235f6f7204d8892b0d99233bdf8fd5df601607e4a262283852a5",
+            "stdout": "97152b58c6f895a9b7465602a4fe448895d122248ea252c3cbdb55389964c227"
+          },
+          "dep_info_sha256": "d2efb9b60a89d5a87e0c8e5fff596feb08ce604686b5866e46b79da7962d9676",
+          "run": {
+            "exit": 0,
+            "stderr": "2e6d31a5983a91251bfae5aefa1c0a19d8ba3cf601d0e8a706b4cfa9661a6b8a",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "8e78f7c2779f4f377e8e7938d66dd45d12b4b8441ae55f4d32ee1a4c27893bec",
+          "build": {
+            "exit": 0,
+            "stderr": "71af22ae0a3fed249f7f982734cb07c45e25fa43983c725101ff87f2b172fc03",
+            "stdout": "e1ed23112607a52f4c3216f77817981e28f2bcd8d972790c6340cff66580343e"
+          },
+          "dep_info_sha256": "78b85cea68aafe338bb843ebb153dce365f4a33b59c355a0fa91b399612ed4ca",
+          "run": {
+            "exit": 0,
+            "stderr": "2e6d31a5983a91251bfae5aefa1c0a19d8ba3cf601d0e8a706b4cfa9661a6b8a",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        }
+      },
+      "retained_neutral_oracle": false,
+      "source_sha256": "f9bcbf64729576e5a9a1295161d1800e1f8092999c654838c118a6d756eb3fd7",
+      "status": "pass",
+      "translation": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+      }
+    },
+    {
+      "batch_sha256": "65296121b9c7ef4f680b0e4657614105a52fc5636b19f2ac4383fe3c102dbc2d",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 0,
+        "detail": "runtime.Gosched requires an actual direct scheduler call",
+        "line": 0,
+        "path": ""
+      },
+      "expected_refusal_detail": "runtime.Gosched requires an actual direct scheduler call",
+      "id": "runtime-gosched-function-reference",
+      "native": {
+        "exit": 0,
+        "stderr": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "2672e64d07668a61587180c483a036a6a0c2d23078c1eae3951cb0888243cc5d",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "0940472dedcd627ef7cb3e83b5f6c98f8492709d5b499611fb4095f1c526ded8",
+        "stdout": "85a20fd02ea25587e22d3228e6068c5c2bcc61e530ffdc4b9a167c48dd71effa"
+      }
+    },
+    {
+      "batch_sha256": "dfa5da0a6c2a35bdc7052f597a90d37d1b5d077dc1e84e3c47af9b4ee675fde0",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 0,
+        "detail": "runtime target-only import cannot own a noncanonical constant, call, type or state",
+        "line": 0,
+        "path": ""
+      },
+      "expected_refusal_detail": "runtime target-only import cannot own a noncanonical constant, call, type or state",
+      "id": "runtime-other-state-call",
+      "native": {
+        "exit": 0,
+        "stderr": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "12a743e549646da98d9f2629a83b2a0d1f2b5fc04cf56f5aa94ac2cd56ae5d36",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "6ddcd877ca934368583604c920ed8ebd6c6d87be47dfcbf55d05db447594ede5",
+        "stdout": "a415eed73d0e55dbe69716cf55a593b76e25ad0f53fd828b217aafd434f9f3fb"
+      }
+    },
+    {
+      "batch_sha256": "57fd4a68b0e4b9963cebd9f18c8cba347a4b49bee31361267204becedf0158c2",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 0,
+        "detail": "runtime target-only import cannot own a noncanonical constant, call, type or state",
+        "line": 0,
+        "path": ""
+      },
+      "expected_refusal_detail": "runtime target-only import cannot own a noncanonical constant, call, type or state",
+      "id": "runtime-other-named-type",
+      "native": {
+        "exit": 0,
+        "stderr": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "76b5f2cf7e849387434a35cee25ea34855556252b8f4531c506669ff841422b6",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "6ddcd877ca934368583604c920ed8ebd6c6d87be47dfcbf55d05db447594ede5",
+        "stdout": "3739ba97e7ad917413f49d3a31e2bce52e837467acbecaadd1160507cfe34129"
+      }
+    },
+    {
+      "batch_sha256": "1b21959993183b8e6d05a0564770c6b92fc52840da9a1b545393cd0b3984c079",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 0,
+        "detail": "blank runtime import is outside target-constant-only ownership",
+        "line": 0,
+        "path": ""
+      },
+      "expected_refusal_detail": "blank runtime import is outside target-constant-only ownership",
+      "id": "runtime-blank-import",
+      "native": {
+        "exit": 0,
+        "stderr": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "9886c2df8d24c00f02788c74c50a4757d8ee12ad24d4744fe356cbabdefb3d3d",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "4ad34f17722de00598c799d02fee0edef13b0808a66cf4f8111d4f101a57f176",
+        "stdout": "646340d73440a840300ead5a23febe60f1c83d310f9ea0f86bd42dac6ba68530"
+      }
+    },
+    {
+      "batch_sha256": "05851661a6e0f7aca2206edce25de4dce42141f46cf9a0a06c1b121b77101441",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 0,
+        "detail": "runtime.Gosched requires an ordinary generated Go-thread command",
+        "line": 0,
+        "path": ""
+      },
+      "expected_refusal_detail": "runtime.Gosched requires an ordinary generated Go-thread command",
+      "id": "runtime-gosched-without-go-source",
+      "native": {
+        "exit": 0,
+        "stderr": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "094d7c2075e258c7836850ec7a19284165ff979e0a203e86b6062d78cd081082",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "72cedd7057ee01ff0db4b112d1252fbbedef1d7a72890c6de92582306a2200ab",
+        "stdout": "7a5dcd8a63ea3cba4297c64a486ba988fd3f9f3bbf843d9d2856c81bf1a1b91f"
+      }
+    },
+    {
+      "batch_sha256": "31816b2f886c621194e96deafdeb4bd3de35b2a830d2bd751c65154861d502bd",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 0,
+        "detail": "runtime.Gosched cannot own another opaque source import",
+        "line": 0,
+        "path": ""
+      },
+      "expected_refusal_detail": "runtime.Gosched cannot own another opaque source import",
+      "id": "runtime-gosched-other-opaque",
+      "native": {
+        "exit": 0,
+        "stderr": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "07d46c46b1443e7bc14c8cd86d2c33e40d4fe0843ce07dfc10a51378dbe14aca",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "9de16e0d1339739ec87b16205cccd0123b1f14dd044c82b7fa2d0b02fdfad5e6",
+        "stdout": "dee293aa15203b101abaa36a20dbe9755caadc01e9304ec97a29b86c4e1a7325"
+      }
+    },
+    {
+      "batch_sha256": "84d307b1d80dc54f292ab5ba97d0a672f75bc95997bd81ce43e1c7e5b3b46745",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 0,
+        "detail": "runtime.Gosched requires an actual direct scheduler call",
+        "line": 0,
+        "path": ""
+      },
+      "expected_refusal_detail": "runtime.Gosched requires an actual direct scheduler call",
+      "id": "runtime-gosched-deferred",
+      "native": {
+        "exit": 0,
+        "stderr": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "163527e5992cc86e5cd7df483e9156b2e686b257b4e98615d95d37fe13beb204",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "0940472dedcd627ef7cb3e83b5f6c98f8492709d5b499611fb4095f1c526ded8",
+        "stdout": "8bb289a46b3c24f6e52bde56c2cb2924f0b08a9fbfe57873135e4384615439bc"
+      }
+    },
+    {
+      "comparison": "exact-raw-streams-and-status",
+      "id": "chan-select7",
+      "mapped": {
+        "path": "src/go/select7.rs",
+        "sha256": "888cb101245d99953e3dd10f1d418134bf047904fb026f78abc90142440a2670"
+      },
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": false,
+      "neutral_native_executed": false,
+      "prior_primary": {
+        "code": "typed-ir-unsupported",
+        "column": 0,
+        "detail": "runtime target-only import cannot own a noncanonical constant, call, type or state",
+        "line": 0,
+        "path": ""
+      },
+      "profiles": {
+        "debug": {
+          "binary_sha256": "ddfb3c202531bc22a50f8407e9802d79f48338701dfb22de0faccf24aad3b354",
+          "build": {
+            "exit": 0,
+            "stderr": "4f406d03cb4b5f4ace41269adeb3489ba6bc6668e9c84070a5afce0ab50dc6ee",
+            "stdout": "a31333afa8172cfcfbdb5e14b37708a8c72b365d31914b388bff6d464d95d83d"
+          },
+          "dep_info_sha256": "0d584089a12cb841f335ebaf5fb7d7ff73d6500c87de7cd4af54ad531854b3cf",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "50e1ba5747931c83368f514cbc3f1404208b87827a92a0119814076b86323736",
+          "build": {
+            "exit": 0,
+            "stderr": "d80ee3805332ffd153f5b200405e5a31cdca6af0bcc07173b1ae6654e5cccc6f",
+            "stdout": "97d4d3bc8bc9d7af0f6f342792aa40dcb607da5d0d5c6e16c70d96cfffef7ffe"
+          },
+          "dep_info_sha256": "f516ccf1f45bc2edeb71adc752c32277543ad6605242af00e384064301d96a9b",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        }
+      },
+      "retained_neutral_oracle": false,
+      "source_sha256": "a41914c019db90f29b18a3371aedea4b4eb197a17bbc8d2f861925e851a1db89",
+      "status": "pass",
+      "translation": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+      }
+    }
+  ],
+  "compiler_sha256": "158ccb3818aa5132eecc2739e00f4648295f126adc4342f10e3b8c173b8365e1",
+  "go": "go version go1.26.3 linux/amd64",
+  "go_compiler_source_pins": [],
+  "native_reexecution": false,
+  "prior_candidate": {
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 0,
+      "detail": "runtime target-only import cannot own a noncanonical constant, call, type or state",
+      "line": 0,
+      "path": ""
+    },
+    "path": "testdata/typed_ir/indirect-go-direct-family/retained-1004-target.json",
+    "sha256": "09988bf2260854111e29059371a33fd175f921c2bae7aa019b99f82f3b8c7b72"
+  },
+  "prior_native": {
+    "artifact": 17854484272,
+    "artifact_sha256": "b9f39a895848469198c1e185a10d3c51f379907cc57c4542b7383bdef8b40db1",
+    "pr": 998,
+    "receipt_path": "testdata/typed_ir/indirect-go-direct-family/retained-998.json",
+    "receipt_sha256": "8f779cb384604249ea98d2b9b8814aaad04e91f1e3e30e4bd164a061619d13cb",
+    "run": 51801251780
+  },
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "selection_sha256": "558d5e22ecd34415b4f360d94f2078f3c1b12f542c72bb887da547ed01eb9df0"
+}

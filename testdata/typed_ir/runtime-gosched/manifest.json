@@ -1,0 +1,100 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 998,
+    "run": 51801251780,
+    "artifact": 17854484272,
+    "artifact_sha256": "b9f39a895848469198c1e185a10d3c51f379907cc57c4542b7383bdef8b40db1",
+    "receipt_path": "testdata/typed_ir/indirect-go-direct-family/retained-998.json",
+    "receipt_sha256": "8f779cb384604249ea98d2b9b8814aaad04e91f1e3e30e4bd164a061619d13cb"
+  },
+  "cases": [
+    {
+      "id": "canonical-gosched-alias-finite-worker-select",
+      "neutral_source": "package main\nimport rt \"runtime\"\nfunc recv(c <-chan int,out chan<- int){rt.Gosched();out<- <-c+1}\nfunc run(f func(<-chan int,chan<- int)){c:=make(chan int);out:=make(chan int);go f(c,out);rt.Gosched();select{case c<-7:};select{case v:=<-out:println(v)}}\nfunc main(){println(rt.GOOS,rt.GOARCH);run(recv)}\n",
+      "required_markers": [
+        "std::thread::yield_now()",
+        ".direct_target()",
+        "std::thread::spawn",
+        ".commit_recv("
+      ]
+    },
+    {
+      "id": "canonical-gosched-dot-direct-worker",
+      "neutral_source": "package main\nimport . \"runtime\"\nfunc worker(c chan int){Gosched();c<-9}\nfunc main(){c:=make(chan int);go worker(c);Gosched();println(<-c)}\n",
+      "required_markers": [
+        "std::thread::yield_now()",
+        "std::thread::spawn"
+      ]
+    },
+    {
+      "id": "runtime-gosched-function-reference",
+      "neutral_source": "package main\nimport \"runtime\"\nfunc worker(c chan int){c<-1}\nfunc main(){c:=make(chan int);go worker(c);f:=runtime.Gosched;f();println(<-c)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "runtime.Gosched requires an actual direct scheduler call"
+    },
+    {
+      "id": "runtime-other-state-call",
+      "neutral_source": "package main\nimport \"runtime\"\nfunc worker(c chan int){c<-1}\nfunc main(){c:=make(chan int);go worker(c);runtime.Gosched();_=runtime.NumGoroutine();println(<-c)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "runtime target-only import cannot own a noncanonical constant, call, type or state"
+    },
+    {
+      "id": "runtime-other-named-type",
+      "neutral_source": "package main\nimport \"runtime\"\nvar _ runtime.Frame\nfunc worker(c chan int){c<-1}\nfunc main(){c:=make(chan int);go worker(c);runtime.Gosched();println(<-c)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "runtime target-only import cannot own a noncanonical constant, call, type or state"
+    },
+    {
+      "id": "runtime-blank-import",
+      "neutral_source": "package main\nimport _ \"runtime\"\nfunc worker(c chan int){c<-1}\nfunc main(){c:=make(chan int);go worker(c);println(<-c)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "blank runtime import is outside target-constant-only ownership"
+    },
+    {
+      "id": "runtime-gosched-without-go-source",
+      "neutral_source": "package main\nimport \"runtime\"\nfunc main(){runtime.Gosched();println(1)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "runtime.Gosched requires an ordinary generated Go-thread command"
+    },
+    {
+      "id": "runtime-gosched-other-opaque",
+      "neutral_source": "package main\nimport(\"runtime\";\"fmt\")\nfunc worker(c chan int){c<-1}\nfunc main(){c:=make(chan int);go worker(c);runtime.Gosched();v:=<-c;if v!=1{fmt.Println(v)};println(v)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "runtime.Gosched cannot own another opaque source import"
+    },
+    {
+      "id": "runtime-gosched-deferred",
+      "neutral_source": "package main\nimport \"runtime\"\nfunc worker(c chan int){c<-1}\nfunc main(){c:=make(chan int);go worker(c);defer runtime.Gosched();println(<-c)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "runtime.Gosched requires an actual direct scheduler call"
+    },
+    {
+      "id": "chan-select7",
+      "required_pass": true,
+      "source": {
+        "path": "test/chan/select7.go",
+        "bytes": 932,
+        "git": "f7222ca35d583909e29c0942b44dfeb2fb715f9a",
+        "sha256": "a41914c019db90f29b18a3371aedea4b4eb197a17bbc8d2f861925e851a1db89"
+      },
+      "output": null
+    }
+  ],
+  "prior_candidate": {
+    "path": "testdata/typed_ir/indirect-go-direct-family/retained-1004-target.json",
+    "sha256": "09988bf2260854111e29059371a33fd175f921c2bae7aa019b99f82f3b8c7b72",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 0,
+      "detail": "runtime target-only import cannot own a noncanonical constant, call, type or state",
+      "line": 0,
+      "path": ""
+    }
+  }
+}

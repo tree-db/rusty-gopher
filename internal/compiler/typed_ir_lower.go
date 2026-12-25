@@ -110,7 +110,24 @@ func lowerIRFunction(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction)error
         sig,_=obj.Type().(*types.Signature)
         origin,body=f.Decl,f.Decl.Body
     }
-    if sig==nil||(!f.InitOwner&&body==nil){return fmt.Errorf("typed IR function lacks checked signature or body")}
+    if sig==nil{return fmt.Errorf("typed IR function lacks checked signature or body")}
+    if !f.InitOwner&&body==nil{
+        // Only an independently authenticated originally bodyless
+        // manual wrapper may have a nil original source Body. Keep
+        // the actual declaration and checked signature, never a fake
+        // AST body or a general foreign/nil-body exemption.
+        if b==nil||b.Program!=p||b.Graph==nil||p.manualPlan==nil||f.ManualAdapter<=0||
+            f.Decl==nil||f.Decl.Body!=nil||f.Body!=nil||f.Closure!=0||origin!=f.Decl {
+            return fmt.Errorf("typed IR function lacks checked signature or body")
+        }
+        manual,err:=b.Graph.checkedManualInstance(b.Graph.Instance(f.Instance))
+        if err!=nil{return err}
+        if manual==nil||manual.foreignBodyless==nil||manual.id!=f.ManualAdapter||
+            manual.decl!=f.Decl||manual.pkg!=source||!types.Identical(sig,manual.signature)||
+            !p.manualPlan.validBodyless(manual){
+            return fmt.Errorf("typed IR function lacks checked signature or body")
+        }
+    }
     // Only an explicit checked local manual declaration may replace
     // its source body. Preserve the real shell and formal ABI; this
     // is not a fallback after failed ordinary lowering.

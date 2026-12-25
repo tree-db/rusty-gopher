@@ -903,6 +903,8 @@ func (e irRustEmitter) memoryInstruction(i IRInstr) (string, bool, error) {
 		return e.memorySelectCommit(i)
 	case IRSelectReady, IRSelectChoose, IRSelectDeadlock:
 		return e.memorySelect(i)
+	case IRGoIndirect:
+		return e.memoryGoIndirect(i)
 	case IRGo, IRGoMethod, IRGoClosure:
 		return e.memoryGoThread(i)
 	case IRDeclare:
@@ -1268,6 +1270,7 @@ func (e irRustEmitter) memoryRecordModule(roots []IRTypeID) (string, error) {
 		seen[id] = true
 		if _,handled,err:=e.manualResourceType(id);handled||err!=nil{return err}
 		if _,handled,err:=e.manualLocalResourceType(id);handled||err!=nil{return err}
+		if _,handled,err:=e.ownedV7Type(id);handled||err!=nil{return err}
 		if e.testingOpaqueType(id) || e.seededRandOpaqueType(id) {
 			return nil
 		}

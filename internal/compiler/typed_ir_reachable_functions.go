@@ -220,7 +220,7 @@ func(b *typedIRInstanceBindings) functionShell(x *typedIRInstance,symbol IRSymbo
 		f.File=b.sourceFile(x.Package,x.Package.Info.InitOrder[0].Rhs)
 		f.Signature=p.Symbols[symbol].Type
 	} else {
-		if x.Decl==nil || x.Decl.Body==nil || x.Origin==nil || x.Signature==nil {
+		if x.Decl==nil || x.Origin==nil || x.Signature==nil || x.Decl.Body==nil&&(manual==nil||manual.foreignBodyless==nil||!p.manualPlan.validBodyless(manual)) {
 			return nil,fmt.Errorf("unresolved concrete function shell")
 		}
 		f.File=b.sourceFile(x.Package,x.Decl)

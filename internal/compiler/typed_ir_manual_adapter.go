@@ -32,6 +32,8 @@ var typedIRManualReceiverRuntime []byte
 //go:embed runtime/go_manual_results.rs
 var typedIRManualResultRuntime []byte
 
+const typedIRManualBodylessSchema = "go2rust-manual-bodyless-adapters/v1"
+
 type typedIRManualArgMode string
 
 const (
@@ -70,6 +72,8 @@ type typedIRManualDecl struct {
 	signature *types.Signature
 	receiver *types.Named
 	freshResult *typedIRManualFreshResultSourceProof // explicit v6 only, original checked source ownership, never provider authority
+	foreignBodyless *typedIRSelectedBodylessReceipt // explicit separately authenticated originally bodyless source
+	lifecycle *typedIROwnedV7Operation // explicit prebound v7 owned resource only
 	physicalRust string
 	rust []byte
 }
@@ -78,11 +82,13 @@ type typedIRManualPlan struct {
 	program *IRProgram
 	root string
 	manifest []byte
+	bodylessOnly bool // distinct explicit selected-source ABI; never inferred from nil Body
 	decls []*typedIRManualDecl
 	byOrigin map[*types.Func]*typedIRManualDecl
 	initializers []*typedIRManualInitializerDecl
 	byInitializer map[*types.Initializer]*typedIRManualInitializerDecl
 	omissions []typedIRManualOmissionEntry // exact explicit original declaration omission entries, manifest order
+	ownedV7 *typedIROwnedV7Input
 }
 
 // A user manifest must be unambiguous. encoding/json by itself accepts
@@ -216,8 +222,10 @@ func typedIRManualDecode(raw []byte) (typedIRManualManifest, error) {
 		if _,exists:=fields["initializers"];exists||len(m.Initializers)!=0||len(m.Adapters)==0||hasOmissions||len(m.Omissions)!=0{return m,fmt.Errorf("expected explicit nonempty v4/v5 ordinary body entries without initializer/omission fields")}
 	case "go2rust-manual-adapters/v6":
 		if _,exists:=fields["initializers"];exists||len(m.Initializers)!=0||len(m.Adapters)==0||hasOmissions||len(m.Omissions)!=0||resultRows==0{return m,fmt.Errorf("expected explicit v6 receiverless result-mode body entries, with at least one fresh bytes/error result pair and no initializer/omission fields")}
+	case typedIRManualBodylessSchema:
+		if _,exists:=fields["initializers"];exists||hasOmissions||len(m.Initializers)!=0||len(m.Omissions)!=0||len(m.Adapters)==0||resultRows!=0{return m,fmt.Errorf("expected explicit bodyless adapters without initializer or omission fields")}
 	default:
-		return m,fmt.Errorf("expected explicit v1 body entries, v2 initializer entries, v3 declaration omissions, v4 owned value methods, v5 scoped owned-reference method bodies or v6 mediated fresh byte/error result bodies")
+		return m,fmt.Errorf("expected explicit ordinary manual body, initializer, omission, receiver, mediated result or separate selected-source bodyless adapter schema")
 	}
 	return m, nil
 }
@@ -358,7 +366,12 @@ func prepareTypedIRManualPlan(p *IRProgram, adapterRoot string, raw []byte) (*ty
 		}
 	}
 	if m.Schema=="go2rust-manual-adapters/v6"&&(p.externalPlan!=nil||p.dependencyCapsuleInput!=nil||p.localSourceDisposition!=nil||p.manualResourcePlan!=nil){return nil,fmt.Errorf("first explicit fresh-result mode requires an ordinary selected local command without external/capsule/opaque resource dispositions")}
-	out := &typedIRManualPlan{program:p, root:root, manifest:append([]byte(nil),raw...),
+	bodyless:=m.Schema==typedIRManualBodylessSchema
+	if bodyless{
+		if !typedIRManualBodylessProfile(p){return nil,fmt.Errorf("explicit bodyless adapter requires actual ordinary selected foreign source disposition")}
+		if err:=p.selectedSourceDispositions.revalidate();err!=nil{return nil,err}
+	}
+	out := &typedIRManualPlan{program:p, root:root, manifest:append([]byte(nil),raw...),bodylessOnly:bodyless,
 		byOrigin:map[*types.Func]*typedIRManualDecl{},byInitializer:map[*types.Initializer]*typedIRManualInitializerDecl{},
 		omissions:append([]typedIRManualOmissionEntry(nil),m.Omissions...)}
 	usedRust := map[string]bool{}
@@ -412,6 +425,7 @@ func (m *typedIRManualPlan) match(spec typedIRManualEntry) (*typedIRManualDecl,e
 		spec.Function == "init" || spec.Function == "main" {
 		return nil, fmt.Errorf("invalid manual adapter source identity: %s",spec.Function)
 	}
+	if m.bodylessOnly&&(spec.ReceiverType!=""||spec.ReceiverMode!=""||spec.Results!=nil||len(spec.Args)!=0){return nil,fmt.Errorf("explicit bodyless adapter requires a receiverless zero-argument bool declaration")}
 	if spec.ReceiverType!=""||spec.ReceiverMode!=""{
 		if spec.Results!=nil{return nil,fmt.Errorf("first mediated fresh-result mode is receiverless")}
 		pkg,file,origin,decl,sig,receiver,err:=typedIRManualMethodSource(p,spec,spec.ReceiverMode)
@@ -460,7 +474,7 @@ func (m *typedIRManualPlan) match(spec typedIRManualEntry) (*typedIRManualDecl,e
 		d, ok := node.(*ast.FuncDecl)
 		if !ok || d.Recv != nil || d.Name.Name != spec.Function { continue }
 		obj,ok := pkg.Info.Defs[d.Name].(*types.Func)
-		if !ok || origin != nil || d.Body == nil || obj.Pkg() != pkg.Type ||
+		if !ok || origin != nil || (d.Body == nil)!=m.bodylessOnly || obj.Pkg() != pkg.Type ||
 			obj.Origin() != obj || obj.Parent() != pkg.Type.Scope() || pkg.Type.Scope().Lookup(obj.Name()) != obj {
 			return nil, fmt.Errorf("different actual manual Go function declaration")
 		}
@@ -484,6 +498,11 @@ func (m *typedIRManualPlan) match(spec typedIRManualEntry) (*typedIRManualDecl,e
 	if spec.Results!=nil{spec.Results=append([]typedIRManualResultMode{},spec.Results...)}
 	bound:=&typedIRManualDecl{program:p,spec:spec,pkg:pkg,file:file,origin:origin,decl:decl,
 		signature:sig,physicalRust:physical,rust:rust}
+	if m.bodylessOnly{
+		if !typedIRManualBodylessProfile(p){return nil,fmt.Errorf("missing actual ordinary selected bodyless source")}
+		bound.foreignBodyless=p.selectedSourceDispositions.bodylessOrigins[origin]
+		if !m.validBodyless(bound){return nil,fmt.Errorf("unproved explicit selected source bodyless bool declaration: %s",spec.Function)}
+	}
 	if spec.Results!=nil{
 		bound.freshResult,err=prepareTypedIRManualFreshResultSource(p,bound,spec.Results);if err!=nil{return nil,err}
 	}
@@ -499,8 +518,18 @@ func (m *typedIRManualPlan) declaration(origin *types.Func) *typedIRManualDecl {
 // A changed manual file is not silently reread into this receipt.
 func (m *typedIRManualPlan) recheckSources() error {
 	if m == nil || m.program == nil { return fmt.Errorf("missing actual manual adapter plan") }
+	if m.ownedV7!=nil{
+        if m.bodylessOnly{return fmt.Errorf("different explicit owned v7/bodyless source schema")}
+        for _,d:=range m.decls{if d==nil||d.foreignBodyless!=nil{return fmt.Errorf("different explicit owned v7/bodyless source identity")}}
+        return m.ownedV7.recheckPlan(m)
+    }
 	manifest,err:=typedIRManualDecode(m.manifest)
 	if err!=nil{return err}
+	if (manifest.Schema==typedIRManualBodylessSchema)!=m.bodylessOnly{return fmt.Errorf("different explicit manual source bodyless schema")}
+	if m.bodylessOnly{
+		if !typedIRManualBodylessProfile(m.program){return fmt.Errorf("different explicit selected bodyless profile")}
+		if err=m.program.selectedSourceDispositions.revalidate();err!=nil{return err}
+	}
 	if len(manifest.Omissions)!=len(m.omissions){return fmt.Errorf("different explicit declaration omission set")}
 	for j,entry:=range manifest.Omissions{
 		if entry!=m.omissions[j]{return fmt.Errorf("different explicit declaration omission identity")}
@@ -511,7 +540,7 @@ func (m *typedIRManualPlan) recheckSources() error {
 		if (now.freshResult==nil)!=(d.freshResult==nil){return fmt.Errorf("different explicit manual result ownership proof")}
 		if d.freshResult!=nil{if err:=d.freshResult.revalidate();err!=nil{return err}}
 		if now.pkg!=d.pkg || now.file!=d.file || now.origin!=d.origin || now.decl!=d.decl ||
-			now.signature!=d.signature || now.receiver!=d.receiver || now.physicalRust!=d.physicalRust || !bytes.Equal(now.rust,d.rust) {
+			now.signature!=d.signature || now.receiver!=d.receiver || now.foreignBodyless!=d.foreignBodyless || now.physicalRust!=d.physicalRust || !bytes.Equal(now.rust,d.rust) {
 			return fmt.Errorf("manual adapter source or declaration changed: %s",d.spec.Function)
 		}
 	}
@@ -559,8 +588,22 @@ func (m *typedIRManualPlan) bind(b *typedIRInstanceBindings,
 		len(f.Params)!=d.signature.Params().Len() || len(f.Results)!=d.signature.Results().Len() {
 		return nil,fmt.Errorf("different actual manual adapter instance or source signature")
 	}
+	if (d.foreignBodyless!=nil)!=m.bodylessOnly||m.bodylessOnly&&!m.validBodyless(d){return nil,fmt.Errorf("different actual manual bodyless source ABI")}
 	out:=&typedIRManualBinding{decl:d,bindings:b,function:f}
-	if d.receiver==nil{
+	if d.lifecycle!=nil{
+		if m.ownedV7==nil||m.ownedV7!=p.ownedV7{return nil,fmt.Errorf("missing actual v7 manual source plan")}
+		if err:=m.ownedV7.revalidateOperation(d);err!=nil{return nil,err}
+		if d.receiver==nil{
+			if f.Receiver!=0||d.signature.Recv()!=nil{return nil,fmt.Errorf("different v7 constructor receiver")}
+		}else{
+			if d.receiver!=m.ownedV7.owner||d.spec.ReceiverMode!=typedIROwnedV7ReceiverMode||f.Receiver==0||int(f.Receiver)>=len(p.Symbols)||d.signature.Recv()==nil{return nil,fmt.Errorf("missing actual v7 receiver slot")}
+			r:=p.Symbols[f.Receiver];obj:=d.signature.Recv()
+			if r.ID!=f.Receiver||r.Kind!=IRSymbolVar||r.Global||r.Object!=obj||r.Type==0||int(r.Type)>=len(p.Types)||!types.Identical(p.Types[r.Type].Go,obj.Type()){return nil,fmt.Errorf("different actual v7 receiver ABI")}
+			ptr:=p.Types[r.Type]
+			if ptr.Kind!=IRTypePointer||ptr.Elem==0||int(ptr.Elem)>=len(p.Types)||p.Types[ptr.Elem].Go!=m.ownedV7.owner||p.Types[ptr.Elem].Underlying!=0{return nil,fmt.Errorf("different actual v7 opaque terminal pointer")}
+			out.receiver=r.Type
+		}
+	}else if d.receiver==nil{
 		if f.Receiver!=0||d.signature.Recv()!=nil{return nil,fmt.Errorf("unexpected receiver on ordinary manual body")}
 		if err:=typedIRManualSignatureWithResultModes(d.signature,d.spec.Args,d.spec.Results);err!=nil{return nil,err}
 		if (d.spec.Results!=nil)!=(d.freshResult!=nil){return nil,fmt.Errorf("missing exact explicit fresh-result source ownership")}
@@ -635,11 +678,19 @@ type typedIRManualArtifact struct {
 	WrapperSHA256 string `json:"wrapper_sha256"`
 	Modes []typedIRManualArgMode `json:"argument_modes"`
 	Role string `json:"role"`
+	ForeignBodylessID string `json:"foreign_bodyless_id,omitempty"`
 	NeedsReadOnlyBytes bool `json:"readonly_bytes"`
 	NeedsReceiverBorrow bool `json:"receiver_borrow,omitempty"`
 	ResultModes []typedIRManualResultMode `json:"result_modes,omitempty"`
 	FreshResultSource *typedIRManualFreshResultReceipt `json:"fresh_result_source,omitempty"`
 	FreshResultErrorBridge *typedIRManualFreshResultErrorBridgeReceipt `json:"fresh_result_error_bridge,omitempty"`
+	OwnedResourceID string `json:"owned_resource_id,omitempty"`
+	DeclarationID string `json:"declaration_id,omitempty"`
+	DeclarationSHA256 string `json:"declaration_sha256,omitempty"`
+	BodySHA256 string `json:"body_sha256,omitempty"`
+	OwnedABI string `json:"owned_abi_sha256,omitempty"`
+	OwnedOperation string `json:"owned_operation,omitempty"`
+	HandSymbol string `json:"hand_symbol,omitempty"`
 	Wrapper,Source []byte `json:"-"`
 }
 
@@ -721,6 +772,11 @@ func (m *typedIRManualPlan) artifact(e irRustEmitter, b *typedIRManualBinding) (
 	fmt.Fprintf(&body,"pub(crate) fn call(%s) -> %s {\n    IMPLEMENTATION(%s)\n}\n",strings.Join(formals,", "),resultType,strings.Join(args,", "))
 	}
 	wrapper:=[]byte(body.String())
+	var foreignID string
+	if d.foreignBodyless!=nil{
+		if !m.validBodyless(d){return nil,fmt.Errorf("different actual emitted manual bodyless source")}
+		foreignID=d.foreignBodyless.id
+	}
 	return &typedIRManualArtifact{
 		Module:module,GoPackage:d.spec.Package,GoFile:d.spec.GoFile,GoSHA256:d.spec.GoSHA256,
 		Function:d.spec.Function,ReceiverType:d.spec.ReceiverType,ReceiverMode:d.spec.ReceiverMode,GoSignature:types.TypeString(d.signature,func(pkg *types.Package)string{if pkg==nil{return ""};return pkg.Path()}),
@@ -729,7 +785,7 @@ func (m *typedIRManualPlan) artifact(e irRustEmitter, b *typedIRManualBinding) (
 		WrapperPath:"src/"+module+".rs",SourcePath:"src/"+sourceName,
 		InputRustFile:d.spec.RustFile,RustSHA256:d.spec.RustSHA256,
 		WrapperSHA256:typedIRManualDigest(wrapper),Modes:append([]typedIRManualArgMode{},d.spec.Args...),
-		Role:"manual",NeedsReadOnlyBytes:readonly,NeedsReceiverBorrow:borrowReceiver,Wrapper:wrapper,Source:append([]byte(nil),d.rust...),
+		Role:"manual",ForeignBodylessID:foreignID,NeedsReadOnlyBytes:readonly,NeedsReceiverBorrow:borrowReceiver,Wrapper:wrapper,Source:append([]byte(nil),d.rust...),
 		ResultModes:append([]typedIRManualResultMode(nil),d.spec.Results...),FreshResultSource:resultSource,FreshResultErrorBridge:resultBridge,
 	},nil
 }
