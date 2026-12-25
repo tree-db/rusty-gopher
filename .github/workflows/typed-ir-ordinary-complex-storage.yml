@@ -1,0 +1,132 @@
+name: Ordinary typed-IR checked finite complex storage
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-ordinary-complex-storage.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/complex-storage/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-ordinary-complex-storage-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  ordinary-complex-storage:
+    name: Optional / checked ordinary finite complex storage
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-ordinary-complex-storage' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify checked ordinary finite complex storage
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: fba69c7e7504327cef08fd3e7c2e68561119815a
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = 88d23a7f491ffe0a1ca2fa10a5a224d416ad174c
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-ordinary-complex-storage.yml' \
+            'internal/compiler/typed_ir_complex_scalar.go' \
+            'internal/compiler/typed_ir_complex_storage_test.go' \
+            'testdata/typed_ir/complex-storage/manifest.json' \
+            'testdata/typed_ir/complex-storage/retained-1057.json')"
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_fmt_scalar.rs)" = 5409b8939565a69a8082a9e17c1c7608a60911fe
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_complex_scalar.rs)" = 64724c8a5825a587a8907ecfbcd0288d08542971
+          test "$(git rev-parse HEAD:testdata/typed_ir/complex-storage/manifest.json)" = f0a2c52ecad6649d14b4ed0b9a698a065449d131
+          test "$(git rev-parse HEAD:testdata/typed_ir/complex-storage/retained-1057.json)" = ed1d471d0738cdcd70a06ebf9b8732c8d8472206
+          tmp="$(realpath "$RUNNER_TEMP")"
+          python3 -IB - "$(go env GOROOT)" "$tmp/complex-sdk-pins.json" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1]).resolve(strict=True)
+          pins=[{"path":"src/runtime/complex.go","git":"07c596fc0bb19833ba4a739ef55e1a500573507b","bytes":1629,"sha256":"acb03107a1de5df055c14f0fefe0a5c8e33ff6658445d10e1eb23e8e99e1d8ad"},{"path":"src/runtime/print.go","git":"d65e457a033aaa249227ad267095f5713c6ec6d4","bytes":6615,"sha256":"28e2bbcd7e43215d955849acc00e9d65e7007ab12e061d853835cfb670ea2810"},{"path":"src/internal/strconv/ctoa.go","git":"89921c856c879b7608ab59548b5fbeb556b2d47e","bytes":1454,"sha256":"12e247aedfb8b2ede713f28aed0717770463e103886d63d595bf8fe09f445155"},{"path":"src/cmd/compile/internal/ssagen/ssa.go","git":"3da43e715e7df6116c3b0df898b6283b8f2bdefa","bytes":269878,"sha256":"d83c6e8be402c91de44bd628edf3246478d4dc67ac08a11593c034e39355adbe"},{"path":"src/cmd/compile/internal/walk/expr.go","git":"2794671c73bc7bf59ea8f713f1c4aa3b988b0cfd","bytes":30023,"sha256":"6741044782783f9ad9930d3f6111e6f6c4fe16993ad158d285e3233e8c55ef62"}]
+          for pin in pins:
+              path=root/pin["path"]; assert path.resolve(strict=True)==path and path.is_file()
+              b=path.read_bytes()
+              assert (len(b),hashlib.sha256(b).hexdigest(),hashlib.sha1((f"blob {len(b)}\0").encode()+b).hexdigest())==(pin["bytes"],pin["sha256"],pin["git"])
+          Path(sys.argv[2]).write_text(json.dumps(pins,sort_keys=True,indent=2)+"\n")
+          PY
+          go test -p=2 -mod=readonly ./internal/compiler -run '^TestTypedIRComplexOrdinaryFiniteStorageType$' -count=1
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/complex-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/complex-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/complex-compiler" --manifest 'testdata/typed_ir/complex-storage/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/complex-proof"
+          python3 -IB - "$tmp/complex-proof" <<'PY'
+          import json,sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          receipt=json.loads((out/"receipt.json").read_bytes())
+          prior=json.loads((out/"retained-native.json").read_bytes())
+          old,=[x for x in prior["cases"] if x["id"]=="ken-cplx5"]
+          assert old["source_sha256"]=="98549fb9acc3ea1bb52f8a4a0f8ee5ec1c6fb94d035729a80ca6b22a6e3fdde1"
+          assert old["native"]["exit"]==0 and old["translation"]["exit"]==2 and not old["profiles"]
+          assert old["diagnostics"][0]["detail"]=="typed complex scalars require the checked ordinary scalar-only ownership profile"
+          cases={x["id"]:x for x in receipt["cases"]}
+          positive=["finite-array-slice-pointer-record","finite-aggregate-component-equality"]
+          negative=["complex-map-boundary","complex-channel-boundary","complex-interface-boundary","complex-callable-boundary","complex-recursive-boundary","complex-worker-boundary","complex-opaque-boundary","complex-defer-boundary","complex-range-boundary","complex-zero-size-pointer-boundary"]
+          assert set(cases)==set(positive+negative) and len(receipt["cases"])==12
+          assert all(r["neutral"] and r["neutral_native_executed"] and r["native"]["exit"]==0 for r in cases.values())
+          assert all(cases[x]["status"]=="structured-refusal" and cases[x]["translation"]["exit"]==2 and not (out/x/"generated").exists() for x in negative)
+          for key in positive:
+              row=cases[key]
+              assert row["status"]=="pass" and set(row["profiles"])=={"debug","release"}
+              root=out/key
+              assert all(row["profiles"][mode]["status"]=="pass" and row["profiles"][mode]["run"]==row["native"] for mode in ("debug","release"))
+              assert (root/"generated/src/go_complex_scalar.rs").read_bytes()==Path("internal/compiler/runtime/go_complex_scalar.rs").read_bytes()
+              for mode in ("debug","release"):
+                  dep=(root/(mode+"-actual-rustc.d")).read_bytes()
+                  assert b"go_complex_scalar.rs" in dep and b"go_memory.rs" in dep
+          PY
+      - name: Retain actual only new neutral and contextual prior evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-ordinary-complex-storage-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/complex-provenance.txt
+            ${{ runner.temp }}/complex-sdk-pins.json
+            ${{ runner.temp }}/complex-proof/*.json
+            ${{ runner.temp }}/complex-proof/*/*.json
+            ${{ runner.temp }}/complex-proof/*/*.stdout
+            ${{ runner.temp }}/complex-proof/*/*.stderr
+            ${{ runner.temp }}/complex-proof/*/*.status
+            ${{ runner.temp }}/complex-proof/*/*.d
+            ${{ runner.temp }}/complex-proof/*/source/*
+            ${{ runner.temp }}/complex-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/complex-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/complex-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/complex-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/complex-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/complex-proof/*/generated/rustfmt.toml
