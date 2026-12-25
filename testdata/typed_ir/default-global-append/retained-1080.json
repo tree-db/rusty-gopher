@@ -1,0 +1,66 @@
+{
+  "cases": [
+    {
+      "batch_sha256": "2679f0c33a21a0c68a7244cc703e2a225de1f4ec4ce204a3f94eadb6a7461061",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 10,
+        "detail": "typed memory: append needs the authenticated Go target heap-growth profile",
+        "line": 184,
+        "path": "range4.go"
+      },
+      "id": "range4",
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": false,
+      "neutral_native_executed": false,
+      "prior_primary": {
+        "code": "typed-ir-unsupported",
+        "column": 3,
+        "detail": "builtin panic with an actual deferred registration requires the unwind owner",
+        "line": 36,
+        "path": "range4.go"
+      },
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "756d0d1be457e22f6efe95c579cf4f8685b6972e3a9328f1be8e0936fc81569a",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "4ac7db81cb8de199a77543eec37a62f92a52380590e583603727140018096e8c",
+        "stdout": "5e6f2764586695bdc4b95bfac5c8eb028e894db031b614759a8d4a036066c23d"
+      }
+    }
+  ],
+  "compiler_sha256": "18dfb56363a5e5a567b9d0a3f8ab7ce2869435edc6d4d042afa18581d886607a",
+  "go": "go version go1.26.3 linux/amd64",
+  "go_compiler_source_pins": [],
+  "native_reexecution": false,
+  "prior_candidate": {
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 3,
+      "detail": "builtin panic with an actual deferred registration requires the unwind owner",
+      "line": 36,
+      "path": "range4.go"
+    },
+    "path": "testdata/typed_ir/retained-range4-defer-context/receipt.json",
+    "sha256": "8addcd9667ded3ed2af6463d5970a312fcc0567e24a4b25a5b00a70abdd9a3eb"
+  },
+  "prior_native": {
+    "artifact": 17870752741,
+    "artifact_sha256": "6ee3e6783e3c71ce44d5fdac2d9cddf20bd6bd3bac27b0697ed16cb9982a8d09",
+    "pr": 1063,
+    "receipt_path": "testdata/typed_ir/retained-range4-defer-context/receipt.json",
+    "receipt_sha256": "8addcd9667ded3ed2af6463d5970a312fcc0567e24a4b25a5b00a70abdd9a3eb",
+    "run": 51843326908
+  },
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "selection_sha256": "31858a2375003b8f467bdb15209f04937e00ab4c19b4e070183412d9500bd425"
+}

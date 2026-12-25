@@ -1,0 +1,142 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "purpose": "Fresh native default profile single-source-thread ordinary package-global same-object fixed-count append: exact primitive elements, observed Go capacity and backing alias reuse/detach. No explicit heap mode, spread, ordinary local append, named slice, pointer-containing elements, worker or effectful arguments. Prior unchanged range4 source and actual old/new refusal receipts are contextual only; no original/native replay.",
+  "prior_native": {
+    "artifact": 17870752741,
+    "artifact_sha256": "6ee3e6783e3c71ce44d5fdac2d9cddf20bd6bd3bac27b0697ed16cb9982a8d09",
+    "pr": 1063,
+    "receipt_path": "testdata/typed_ir/default-global-append/retained-1063.json",
+    "receipt_sha256": "8addcd9667ded3ed2af6463d5970a312fcc0567e24a4b25a5b00a70abdd9a3eb",
+    "run": 51843326908
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/default-global-append/retained-1080.json",
+    "sha256": "77577f4b0a58ce5d197ece1bca6072f41bc30c8865a3c386db187ed05b2e7946",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 10,
+      "detail": "typed memory: append needs the authenticated Go target heap-growth profile",
+      "line": 184,
+      "path": "range4.go"
+    }
+  },
+  "go_compiler_source_pins": [
+    {
+      "path": "src/cmd/compile/internal/ssagen/ssa.go",
+      "bytes": 269878,
+      "sha256": "d83c6e8be402c91de44bd628edf3246478d4dc67ac08a11593c034e39355adbe",
+      "git": "3da43e715e7df6116c3b0df898b6283b8f2bdefa"
+    },
+    {
+      "path": "src/cmd/compile/internal/base/flag.go",
+      "bytes": 22262,
+      "sha256": "796554ec94a3b6eae434ba0cacb4b5cf74c15b6323c593e71e4c818b44015c73",
+      "git": "4a2b7c5434f210dcae99603c606c58fb8dce0c21"
+    },
+    {
+      "path": "src/cmd/compile/internal/walk/order.go",
+      "bytes": 45322,
+      "sha256": "abf222c7c12329e5ac311fb38f1379ee6c7702bf6a424532d85e3a402f6f77cd",
+      "git": "4b0e36da8592754c16e78362d6d7fa1eee5dfe08"
+    },
+    {
+      "path": "src/cmd/compile/internal/walk/assign.go",
+      "bytes": 20788,
+      "sha256": "ad64ad355f2dd92f9e240e4d31990ef704bcc8077157fc1f223205f66996ab31",
+      "git": "63b6a1d2c14163c216974daf9704e4f1c9dda8bb"
+    },
+    {
+      "path": "src/cmd/compile/internal/walk/builtin.go",
+      "bytes": 35683,
+      "sha256": "25feb9dedc767bf2564fb4e83b49162a2da6d6ad35f8d817f53f3fd9807049f9",
+      "git": "c698caddce91f2da4bb4248af77d41973b9238bb"
+    },
+    {
+      "path": "src/cmd/compile/internal/walk/expr.go",
+      "bytes": 30023,
+      "sha256": "6741044782783f9ad9930d3f6111e6f6c4fe16993ad158d285e3233e8c55ef62",
+      "git": "2794671c73bc7bf59ea8f713f1c4aa3b988b0cfd"
+    },
+    {
+      "path": "src/cmd/compile/internal/ir/expr.go",
+      "bytes": 33864,
+      "sha256": "a2f3c1809dfde0fbdd5d4c814b35ca6671b71709bc0a5a7d79ef8a7ed2e8fd50",
+      "git": "f32998f333ea46e7bca753ee068249e38e97d8e6"
+    },
+    {
+      "path": "src/cmd/compile/internal/ir/name.go",
+      "bytes": 14506,
+      "sha256": "4d382f61add33b9053c8702c8dc5dda16832ab612b87d0cc6d6e4a26578d7be5",
+      "git": "63f1b1c931c7b412d93760c899c24c07787f6e31"
+    },
+    {
+      "path": "src/cmd/compile/internal/noder/reader.go",
+      "bytes": 114646,
+      "sha256": "93ece30388d9e6ec2eb2d7e9bb42a08fa093467c5efc0daf56d98797f2b00ba4",
+      "git": "d7dd58d8caafe8beddda21690f4e30622811853f"
+    }
+  ],
+  "cases": [
+    {
+      "id": "global-int-capacity-and-alias",
+      "neutral_source": "package main\nvar g []int\nfunc push(v int){g=append(g,v)}\nfunc main(){\n println(g==nil,len(g),cap(g))\n for i:=0;i<1500;i++{old:=cap(g);push(i);if old!=cap(g){println(len(g),cap(g))}}\n println(g[0],g[1499])\n g=make([]int,1,4);g[0]=10;alias:=g;first:=&g[0]\n push(20);push(30);push(40)\n println(len(g),cap(g),&g[0]==first,len(alias),cap(alias),alias[:4][3])\n alias[0]=11;println(g[0])\n push(50)\n println(len(g),cap(g),&g[0]==first,g[0],alias[0])\n g[0]=80;println(g[0],alias[0])\n g=nil;push(9);println(len(g),cap(g),g[0])\n}\n",
+      "required_markers": [
+        ".append_values(vec!",
+        "qualified_heap_capacity"
+      ]
+    },
+    {
+      "id": "global-primitive-widths-fixed-count",
+      "neutral_source": "package main\ntype Byte uint8\nvar b []Byte\nvar w []uint64\nvar flags []bool\nvar doubles []float64\nfunc pushBytes(x,y Byte){b=append(b,x,y,3)}\nfunc pushWord(x uint64){w=append(w,x,x)}\nfunc pushFlag(x bool){flags=append(flags,x)}\nfunc pushDouble(x float64){doubles=append(doubles,x)}\nfunc main(){\n for i:=0;i<700;i++{\n  old:=cap(b);pushBytes(Byte(i),Byte(i+1));if cap(b)!=old{println(len(b),cap(b))}\n  ow:=cap(w);pushWord(uint64(i));if cap(w)!=ow{println(len(w),cap(w))}\n }\n pushFlag(true);pushFlag(false);pushDouble(0.0);pushDouble(-2.5)\n println(len(b),cap(b),b[0],b[2],b[2099],len(w),cap(w),w[1399])\n println(len(flags),cap(flags),flags[0],flags[1],len(doubles),cap(doubles),doubles[0],doubles[1])\n}\n",
+      "required_markers": [
+        ".append_values(vec!",
+        "qualified_heap_capacity"
+      ]
+    },
+    {
+      "id": "default-local-self-append",
+      "neutral_source": "package main\nfunc main(){var g []int;g=append(g,1);println(len(g),cap(g))}\n",
+      "expected_refusal_detail": "typed memory: append needs the authenticated Go target heap-growth profile"
+    },
+    {
+      "id": "different-global-append",
+      "neutral_source": "package main\nvar g,h []int\nfunc main(){h=append(g,1);println(len(h),cap(h))}\n",
+      "expected_refusal_detail": "typed memory: append needs the authenticated Go target heap-growth profile"
+    },
+    {
+      "id": "spread-global-append",
+      "neutral_source": "package main\nvar g []int\nfunc main(){a:=[]int{1,2};g=append(g,a...);println(len(g),cap(g))}\n",
+      "expected_refusal_detail": "typed memory: append needs the authenticated Go target heap-growth profile"
+    },
+    {
+      "id": "global-field-append",
+      "neutral_source": "package main\nvar s struct{items []int}\nfunc main(){s.items=append(s.items,1);println(len(s.items),cap(s.items))}\n",
+      "expected_refusal_detail": "typed memory: append needs the authenticated Go target heap-growth profile"
+    },
+    {
+      "id": "global-effectful-append-argument",
+      "neutral_source": "package main\nvar g []int\nfunc arg()int{g=nil;return 7}\nfunc main(){g=make([]int,1,3);g[0]=5;g=append(g,arg());println(len(g),cap(g))}\n",
+      "expected_refusal_detail": "typed memory: append needs the authenticated Go target heap-growth profile"
+    },
+    {
+      "id": "global-pointer-element-append",
+      "neutral_source": "package main\nvar g []*int\nfunc main(){v:=1;g=append(g,&v);println(len(g),cap(g),*g[0])}\n",
+      "expected_refusal_detail": "typed memory: append needs the authenticated Go target heap-growth profile"
+    },
+    {
+      "id": "global-named-slice-append",
+      "neutral_source": "package main\ntype S []int\nvar g S\nfunc main(){g=append(g,1);println(len(g),cap(g))}\n",
+      "expected_refusal_detail": "typed memory: append needs the authenticated Go target heap-growth profile"
+    },
+    {
+      "id": "global-append-source-worker",
+      "neutral_source": "package main\nvar g []int\nfunc push(v int){g=append(g,v)}\nfunc send(ch chan int){ch<-1}\nfunc main(){ch:=make(chan int);go send(ch);v:=<-ch;push(v);println(len(g),cap(g),g[0])}\n",
+      "expected_refusal_detail": "typed memory: append needs the authenticated Go target heap-growth profile"
+    }
+  ]
+}

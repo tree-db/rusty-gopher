@@ -27,6 +27,7 @@ type irRustEmitter struct {
 	complexScalars bool // checked ordinary scalar/finite complex profile
 	recursiveSlices *typedIRRecursiveSlicePlan // exact checked nominal recursive slice SCC
 	panicDeferContext *typedIRPanicDeferContextTransaction // immutable graph proof, one emission only
+	defaultGlobalAppend *typedIRDefaultGlobalAppendTransaction // exact default SDK profile, one emission only
 	typePath map[IRTypeID]bool // active recursive type-rendering path
 	boundedAppendBlock IRBlockID // exact current ordinary instruction owner, never a supplied textual location
 	boundedAppendIndex int
@@ -671,7 +672,7 @@ func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner
 	sharedPointers,err:=prepareTypedIRSharedPointers(p,interfaces);if err!=nil{return err}
 	complexScalars,err:=prepareTypedIRComplexScalars(p,sharedPointers);if err!=nil{return err}
 	recursiveSlices,err:=prepareTypedIRRecursiveSlices(p,sharedPointers,interfaces.familyBindings);if err!=nil{return err}
-	e:=irRustEmitter{p:p,interfaces:interfaces,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars,recursiveSlices:recursiveSlices,panicDeferContext:&typedIRPanicDeferContextTransaction{program:p,bindings:interfaces.familyBindings,planner:interfaces}}
+	e:=irRustEmitter{p:p,interfaces:interfaces,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars,recursiveSlices:recursiveSlices,panicDeferContext:&typedIRPanicDeferContextTransaction{program:p,bindings:interfaces.familyBindings,planner:interfaces},defaultGlobalAppend:&typedIRDefaultGlobalAppendTransaction{program:p}}
 	ordinaryResource,err:=newTypedIRManualOrdinaryResourceEmission(e)
 	if err!=nil{return err}
 	e.ordinaryResource=ordinaryResource

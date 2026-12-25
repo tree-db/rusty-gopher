@@ -716,15 +716,24 @@ func (e irRustEmitter) memoryAppend(i IRInstr) (string, bool, error) {
     e.fn.Decl==in.derived.generated.contract.Declaration.decl{
   return e.renderOwnedDerivedCopyAppend(i,x,base)
  }
-	if e.p.Compiler == nil || e.p.IntBits != 64 || e.p.Compiler.heapClasses == "" {
+	if e.p.Compiler == nil || e.p.IntBits != 64 {
+		return "", true, fmt.Errorf("typed memory: append needs the authenticated Go target heap-growth profile")
+	}
+	classes:=e.p.Compiler.heapClasses
+	defaultGlobal:=classes==""
+	if defaultGlobal{classes=e.defaultGlobalSelfAppendClasses(i)}
+	if classes==""{
 		return "", true, fmt.Errorf("typed memory: append needs the authenticated Go target heap-growth profile")
 	}
 	layout, ok := concreteGoMemoryLayout(e.p.Types[x.Elem].Go, types.SizesFor("gc", "amd64"))
 	if !ok {
 		return "", true, fmt.Errorf("typed memory: append element target layout is unresolved")
 	}
+	if defaultGlobal&&(layout.Width<=0||layout.Scan||e.p.GoSizes==nil||e.p.GoSizes.Sizeof(e.p.Types[x.Elem].Go)!=layout.Width){
+		return "", true, fmt.Errorf("typed memory: append needs the authenticated Go target heap-growth profile")
+	}
 	grow := fmt.Sprintf("|old, new_len| crate::go_memory::qualified_heap_capacity(old, new_len, %d, %t, &[%s])",
-		layout.Width, layout.Scan, e.p.Compiler.heapClasses)
+		layout.Width, layout.Scan, classes)
 	if i.Spread {
 		if len(i.Inputs) != 2 {
 			return "", true, fmt.Errorf("typed memory: append spread needs one evaluated sequence")
