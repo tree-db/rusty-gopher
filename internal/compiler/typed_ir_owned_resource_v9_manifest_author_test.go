@@ -23,7 +23,7 @@ func TestTypedIROwnedV9ActualDirectForwardOwnerManifest(t *testing.T){
   "vault/vault.go":"420f0cffcd90a3caa8aff70046a2fb4782442aab7cfc16b60d5a3bf9800eb258",
   "relay/relay.go":"afe296a93d57432021307408c0fceeea260bd6299535f83c89aa0eefaae26ecb",
   "cmd/probe/main.go":"d32df1d07fdc4125d2bb0f7e4073375f5b5c016fa5950c80a8a720da1ed2ea41",
-  "hand_operations.rs":"1607dda9ada9195cea1360b359a7877e2025307ad4f5ff8fa72a87409acaeef9",
+  "hand_operations.rs":"43917e4285ebd0f89aced64e20663674c7f2b6ec693369308d09d93a03649118",
  }
  for path,sha:=range want{raw,err:=os.ReadFile(filepath.Join(root,path));if err!=nil||typedIRManualDigest(raw)!=sha{t.Fatalf("fixture pin %s: %v",path,err)}}
  p,err:=loadTypedIR(root,"./cmd/probe","omit");if err!=nil{t.Fatal(err)}

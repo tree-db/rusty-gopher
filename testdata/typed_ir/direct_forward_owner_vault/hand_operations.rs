@@ -10,7 +10,7 @@ pub(crate) fn start_fields(base:u8,active:bool)->Outcome<State,RootRole>{
   .into_iter().map(|v|ReadonlyBytes::from_snapshot(v).unwrap()).collect();
  Outcome::Success(State{rows})
 }
-fn find(s:&State,key:Option<&[u8]>)->Option<&ReadonlyBytes>{
+fn find<'a>(s:&'a State,key:Option<&[u8]>)->Option<&'a ReadonlyBytes>{
  match key{Some([b'x'])=>s.rows.get(0),Some([])=>s.rows.get(1),Some([b'y'])=>s.rows.get(2),_=>None}
 }
 pub(crate) fn fetch(s:&State,key:Option<&[u8]>)->Outcome<OwnedBytes,RootRole>{
