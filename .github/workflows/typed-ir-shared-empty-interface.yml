@@ -1,0 +1,126 @@
+name: Ordinary typed-IR finite shared empty interface
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-shared-empty-interface.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'scripts/verify/verify-shared-interface-fatal.py'
+      - 'testdata/typed_ir/shared-empty-interface/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-shared-empty-interface-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  shared-empty-interface:
+    name: Optional / finite actual shared empty-interface carrier
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-shared-empty-interface' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify exact closed shared empty-interface carrier
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 50e99ca0fcea2c05ce43ef97aaac7bdfa24dad74
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = 651acac832276479a2dfb80b9ac82f1485bdace4
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-shared-empty-interface.yml' \
+            'internal/compiler/runtime/go_shared_empty_interface.rs' \
+            'internal/compiler/typed_ir_callable_rust.go' \
+            'internal/compiler/typed_ir_go_closure.go' \
+            'internal/compiler/typed_ir_go_thread.go' \
+            'internal/compiler/typed_ir_rust.go' \
+            'internal/compiler/typed_ir_rust_interface.go' \
+            'internal/compiler/typed_ir_rust_memory.go' \
+            'internal/compiler/typed_ir_shared_empty_interface.go' \
+            'internal/compiler/typed_ir_shared_pointers.go' \
+            'scripts/verify/verify-shared-interface-fatal.py' \
+            'testdata/typed_ir/shared-empty-interface/manifest.json')"
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 1f99661a6ad89887ca4ac2c3a403a0b553a05f37
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_shared_memory.rs)" = 998c26e4b38df61253fa8be68757dd115a83a294
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_shared_memory_compat.rs)" = 21d3fcfd4f6491abb594f42a0597218864530620
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/shared-empty-interface-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/shared-empty-interface-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/shared-empty-interface-compiler" --manifest testdata/typed_ir/shared-empty-interface/manifest.json --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/shared-empty-interface-proof"
+          python3 -IB - "$tmp/shared-empty-interface-proof" <<'PY'
+          import json, sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          cases={x["id"]:x for x in json.loads((out/"receipt.json").read_bytes())["cases"]}
+          assert len(cases)==9 and sum(x["status"]=="pass" for x in cases.values())==2
+          for id in ("shared-empty-interface-pointer-record-value","shared-empty-interface-closure-nominal-nil-close"):
+              crate=out/id/"generated"
+              physical=(crate/"src/go_shared_empty_interface.rs").read_bytes()
+              assert physical==Path("internal/compiler/runtime/go_shared_empty_interface.rs").read_bytes()
+              assert b"Any + Send + Sync" in physical and b"TypeId::of" not in physical and b"dynamic.tag!=tag" in physical
+              main=(crate/"src/go/main.rs").read_bytes()
+              assert b"crate::go_shared_empty_interface::SharedInterface" in main and b"crate::go_interface::InterfaceValue" not in main and b"crate::go_memory::Ptr<" not in main
+              for mode in ("debug","release"):
+                  d=(out/id/(mode+"-actual-rustc.d")).read_bytes()
+                  assert b"go_shared_empty_interface.rs" in d and b"go_shared_memory.rs" in d
+          PY
+          python3 -IB scripts/verify/verify-shared-interface-fatal.py --compiler "$tmp/shared-empty-interface-compiler" --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/shared-empty-interface-fatal"
+      - name: Retain actual generated source, scope refusals and execution evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-shared-empty-interface-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/shared-empty-interface-provenance.txt
+            ${{ runner.temp }}/shared-empty-interface-proof/*.json
+            ${{ runner.temp }}/shared-empty-interface-proof/*/*.json
+            ${{ runner.temp }}/shared-empty-interface-proof/*/*.stdout
+            ${{ runner.temp }}/shared-empty-interface-proof/*/*.stderr
+            ${{ runner.temp }}/shared-empty-interface-proof/*/*.status
+            ${{ runner.temp }}/shared-empty-interface-proof/*/*.d
+            ${{ runner.temp }}/shared-empty-interface-proof/*/source/*
+            ${{ runner.temp }}/shared-empty-interface-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/shared-empty-interface-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/shared-empty-interface-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/shared-empty-interface-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/shared-empty-interface-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/shared-empty-interface-proof/*/generated/rustfmt.toml
+            ${{ runner.temp }}/shared-empty-interface-fatal/*.json
+            ${{ runner.temp }}/shared-empty-interface-fatal/*.stdout
+            ${{ runner.temp }}/shared-empty-interface-fatal/*.stderr
+            ${{ runner.temp }}/shared-empty-interface-fatal/*.status
+            ${{ runner.temp }}/shared-empty-interface-fatal/*.d
+            ${{ runner.temp }}/shared-empty-interface-fatal/*-source/*
+            ${{ runner.temp }}/shared-empty-interface-fatal/*-crate/src/**/*.rs
+            ${{ runner.temp }}/shared-empty-interface-fatal/*-crate/go2rust-*.json
+            ${{ runner.temp }}/shared-empty-interface-fatal/*-crate/Cargo.*
