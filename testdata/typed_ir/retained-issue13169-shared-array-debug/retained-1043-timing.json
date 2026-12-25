@@ -1,0 +1,14 @@
+{
+  "debug": {
+    "budget_seconds": 300,
+    "elapsed_seconds": 300.101112687,
+    "exit": -9,
+    "timed_out": true
+  },
+  "release": {
+    "budget_seconds": 300,
+    "elapsed_seconds": 12.147581941999988,
+    "exit": 0,
+    "timed_out": false
+  }
+}

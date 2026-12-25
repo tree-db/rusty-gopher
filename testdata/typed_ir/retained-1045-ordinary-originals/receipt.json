@@ -1,0 +1,152 @@
+{
+  "cases": [
+    {
+      "id": "bigmap",
+      "mapped": {
+        "path": "src/go/bigmap.rs",
+        "sha256": "f7fbb17c1dd11d06d1a26a3c51b7c4ef912a679c61674dd4a4afbf74c7298f31"
+      },
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_build": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "profiles": {
+        "debug": {
+          "binary_sha256": "232c3bf86f623310cc4d1a6aa78bcd0cb7d48ae34278f31db78ea3d2ce1b473e",
+          "build": {
+            "exit": 0,
+            "stderr": "5f486d5632f1fa4fd2af170b5cbf9d730f4ab1004e64540b977e7704713a4982",
+            "stdout": "9e7c45225b283aa1e631255b7bc09875e65aed651adfeea4a7ce34f8dd77aaa4"
+          },
+          "dependencies_sha256": "04d20f24ab0f2f82ebf693a2ef9809f863a0e1e33e3f48d570819be735f7a674",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "6e8065acd42a1c8bae5ed2256061dd99df3f7494f30ff23fbe7d8659f1ee8f80",
+          "build": {
+            "exit": 0,
+            "stderr": "32d0fc44b42483bece56ac2bf9551b778699c1265fa2c4de5d3ceda3827f2a22",
+            "stdout": "4d0ca5dd278ed297f40852c63555183b40d4fa9315f16c97424172c3150432e9"
+          },
+          "dependencies_sha256": "f63fe56f7d3eff0ab76ea745dcb298f11956e6cfb6be91be8dc815703ec1a218",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        }
+      },
+      "source_sha256": "be1757ca05552921aa59210a3111558f524c3a5a0b970a22ead403455d7610dc",
+      "status": "pass",
+      "translation": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+      },
+      "upstream": "test/bigmap.go"
+    },
+    {
+      "batch_diagnostics": {
+        "global_failure": null,
+        "sha256": "4c2161c7c9590429f547513cab6a7ce6f681ee724155ab62b6331c5144df865c",
+        "summary": {
+          "dependency_blocked": 0,
+          "direct_failure": 0,
+          "local_ir_checked": 3,
+          "manual_selected": 0,
+          "not_selected": 0,
+          "unprobed": 0
+        }
+      },
+      "diagnostics": [
+        {
+          "code": "typed-ir-unsupported",
+          "column": 14,
+          "detail": "builtin panic currently requires the exact ordinary string operand",
+          "line": 30,
+          "path": "ptrfun.go"
+        }
+      ],
+      "id": "ken-ptrfun",
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_build": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "profiles": {},
+      "source_sha256": "7aa1a4c5739f41694257c2a72f55cedd77c66b2097199cbcb61bc983fa1e1210",
+      "status": "structured-compiler-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "5be59514a8a3baa0567d12104570a65eb556a1f5cca57193aa7f30be4ef74fa9",
+        "stdout": "2dd048e65c708dc2a3d92523d989941b4e4e75ae7c3f82c3fa6d1a70a138a30f"
+      },
+      "upstream": "test/ken/ptrfun.go"
+    },
+    {
+      "batch_diagnostics": {
+        "global_failure": null,
+        "sha256": "bf672725300545d7086585b46d9dc7ff3c608cf0a0673575be38d155c7e542cb",
+        "summary": {
+          "dependency_blocked": 0,
+          "direct_failure": 0,
+          "local_ir_checked": 1,
+          "manual_selected": 0,
+          "not_selected": 0,
+          "unprobed": 0
+        }
+      },
+      "diagnostics": [
+        {
+          "code": "typed-ir-unsupported",
+          "column": 6,
+          "detail": "typed-ir type not yet lowered: complex64",
+          "line": 33,
+          "path": "cplx2.go"
+        }
+      ],
+      "id": "ken-cplx2",
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_build": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "profiles": {},
+      "source_sha256": "23df2e0785912fd6d8ca535b16597d5fc068dd5387de199a9605f0bf91c05d23",
+      "status": "structured-compiler-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "7ac4fb5ac5cef5fa38a2efe609b4ed0c86a44fc8921ea33c9ed975c5123f0601",
+        "stdout": "1abb750aa7384656635e81647af044ec6d9aaa2186fd6c8dbc4221ee77ef44cc"
+      },
+      "upstream": "test/ken/cplx2.go"
+    }
+  ],
+  "compiler_sha256": "f0a978034e04dfd26f2c4eefd9f793bb5691997ada6792466f390bb5a92a5e71",
+  "go": "go version go1.26.3 linux/amd64",
+  "manifest_sha256": "980d3b20ce584e32bba8943ff72bd84f6c420a97bda67e3932aa9e3c65d3093f",
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "schema": "rusty-gopher-ordinary-plain-run-baseline/v1"
+}

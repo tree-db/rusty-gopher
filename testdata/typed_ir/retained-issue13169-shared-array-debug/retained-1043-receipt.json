@@ -1,0 +1,93 @@
+{
+  "cases": [
+    {
+      "comparison": "exact-raw-streams-and-status",
+      "id": "fixedbugs-issue13169",
+      "mapped": {
+        "path": "src/go/issue13169.rs",
+        "sha256": "48b4a1679a8ddaa5397f63cafa217bb97939a7dd0607e13817c2ff51e9e20606"
+      },
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": false,
+      "neutral_native_executed": false,
+      "prior_primary": {
+        "code": "typed-ir-unsupported",
+        "column": 3,
+        "detail": "go closure capture is not a checked immutable Send value",
+        "line": 32,
+        "path": "issue13169.go"
+      },
+      "profiles": {
+        "debug": {
+          "binary_sha256": "fa57bef63e43f05a8e98624ee5ca6dda11d92240c754a5041263955ca4b6d3cc",
+          "build": {
+            "exit": 0,
+            "stderr": "9447586c1b7c1d7487e38b841949eda64471b9403f3dc274a4788524a9a8d239",
+            "stdout": "720457bcc096c8aba095dcb49a96ca4c982ae43294222f92f1e75cce7d650664"
+          },
+          "dep_info_sha256": "f0a9b04400a9922ea0d0853610ba2e7fe449bca487d7cf64642108295d5b8f60",
+          "run": {
+            "exit": -9,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "runtime-mismatch"
+        },
+        "release": {
+          "binary_sha256": "5415513c95191e80d1f0a1df86d466e4bb99d9b2cef33f1baed210a767ef8ae3",
+          "build": {
+            "exit": 0,
+            "stderr": "63b9fdc067706e8f6d0d93cb0b717c41aa4260f035b0aaf1d068275c5c934f17",
+            "stdout": "46164dfb6e83134a2fefb0a5bf9ee4ff8a65844c1da866c3be8d434bf4f75edf"
+          },
+          "dep_info_sha256": "9c9b2c057c6771ce67f728de797a2623323e6be7c9555d10975d46cc2c76741a",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        }
+      },
+      "retained_neutral_oracle": false,
+      "source_sha256": "8b4a6fef5f628c9f7fe9bd047510731dbda7641e5e82b7acb3b52f86201df8d6",
+      "status": "rust-build-or-run-failed",
+      "translation": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+      }
+    }
+  ],
+  "compiler_sha256": "f0a978034e04dfd26f2c4eefd9f793bb5691997ada6792466f390bb5a92a5e71",
+  "go": "go version go1.26.3 linux/amd64",
+  "go_compiler_source_pins": [],
+  "native_reexecution": false,
+  "prior_candidate": {
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 3,
+      "detail": "go closure capture is not a checked immutable Send value",
+      "line": 32,
+      "path": "issue13169.go"
+    },
+    "path": "testdata/typed_ir/entry-global-channel/retained-1014.json",
+    "sha256": "a763fd8c4dca1df9125ea65d914b895e0e513c93ae4d524315c8db8a15105620"
+  },
+  "prior_native": {
+    "artifact": 17859235180,
+    "artifact_sha256": "ced0c4b9bab1acb5939988f7d1e1999565bd1a1b6a4a626fd8cbf930a36c5432",
+    "pr": 1014,
+    "receipt_path": "testdata/typed_ir/entry-global-channel/retained-1014.json",
+    "receipt_sha256": "a763fd8c4dca1df9125ea65d914b895e0e513c93ae4d524315c8db8a15105620",
+    "run": 51811453708
+  },
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "selection_sha256": "127cfb2d23c27931b9d1017844f20d0fdbcf8f06866a3042c7fee2acc1df58b4"
+}
