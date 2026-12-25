@@ -1,0 +1,166 @@
+{
+  "cases": [
+    {
+      "id": "ken-intervar",
+      "mapped": {
+        "path": "src/go/intervar.rs",
+        "sha256": "e9557d21b91f2e8f376088e96490710114abaad8120f7cd4e6b574482f68803a"
+      },
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_build": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "profiles": {
+        "debug": {
+          "binary_sha256": "25e328d07e911f0489abdc21e0f85399d0d6a4b0c5b8a5de89a21023f9f4dfa7",
+          "build": {
+            "exit": 0,
+            "stderr": "4ea7a6dcc12c412b37f7dc8082f3e3bedd625e9e488c33dd78e60a4e2344084e",
+            "stdout": "7f72eb2bebbc07ae8db8a05538cd4abcf9bb4c8fe08d3a5a6c82a182b519bab3"
+          },
+          "dependencies_sha256": "6b06d54ce7532bc0560056ca1c6ee7fedc3dc0ca94141924d5e7030e7d685fbc",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "8ea3557022459024199541792cb9ec3e2585b9f62659ad46b76989a02e640170",
+          "build": {
+            "exit": 0,
+            "stderr": "b2d8c10c39f951f8843d16c21baa9a43994ba565d2d4b900f886a1bf9e66cb87",
+            "stdout": "0088d690b7ebe0a852f8a7881cbc016cbe6bbe58a84e4caa7de1491ce9cf7fd1"
+          },
+          "dependencies_sha256": "d8741bb71d8cd731bc378e79e28c3ec9caad4b9b8a76e9d1fc846869435e64d6",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        }
+      },
+      "source_sha256": "e3b0cba4f235355e9bdbf8e793000dc45d7359efb0bdcca39ab1ca9dfec0e369",
+      "status": "pass",
+      "translation": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+      },
+      "upstream": "test/ken/intervar.go"
+    },
+    {
+      "id": "ken-slicearray",
+      "mapped": {
+        "path": "src/go/slicearray.rs",
+        "sha256": "14bbc25e2c54574a7bea63cdcc46ad1d6fa93172191de46b0355429b4e13ba46"
+      },
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_build": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "profiles": {
+        "debug": {
+          "binary_sha256": "60e4139fac1e9788d6132629ea3c21984f4be31a1405d49aeaa11a9a0e0fabd0",
+          "build": {
+            "exit": 0,
+            "stderr": "bf3b54a1a9791870854d727a9712cfef78b4f9bd281bc880ca4ef063f7358831",
+            "stdout": "bc18c5fa57c034de83ca6b5d3623604a0ef227f3bc14e2cb709f7ef4832cef91"
+          },
+          "dependencies_sha256": "2465ce355cb7b175e1b23e9fa460323d7a8506d33e1c76eb6db01ebf55d58055",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "5391403a71624ce6aa4d1e64fe02a03cf0265df7aad35889444683ab80250c7d",
+          "build": {
+            "exit": 0,
+            "stderr": "db7e8e2bbdc7a1d659f3dc8f99db7dd3157c095a6620609afacbc2f19a598284",
+            "stdout": "936cf37fc88b732e61148c3834f0e8458f8cf751796af26ce549ff31af4579e6"
+          },
+          "dependencies_sha256": "0f05822a509679870aa1c856084ab9227307421bb89d4b4a256ac19b8ec51627",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        }
+      },
+      "source_sha256": "20e31eb83d98fe39c366e925612c43af8e2cec88f818dcb9444813ca8046e9c8",
+      "status": "pass",
+      "translation": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+      },
+      "upstream": "test/ken/slicearray.go"
+    },
+    {
+      "batch_diagnostics": {
+        "global_failure": null,
+        "sha256": "40ac0949a4768e949725e6fa97557767bc0e793a3beb8c878b6b049bdf91a7da",
+        "summary": {
+          "dependency_blocked": 0,
+          "direct_failure": 0,
+          "local_ir_checked": 1,
+          "manual_selected": 0,
+          "not_selected": 0,
+          "unprobed": 0
+        }
+      },
+      "diagnostics": [
+        {
+          "code": "typed-ir-unsupported",
+          "column": 9,
+          "detail": "typed-ir conversion f64 -> u8 not yet lowered",
+          "line": 242,
+          "path": "convert.go"
+        }
+      ],
+      "id": "ken-convert",
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_build": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "profiles": {},
+      "source_sha256": "bce037e733f2a8b1af1b5d7bf654b06e56750342836234d9c19392d39b129eef",
+      "status": "structured-compiler-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "9f8defd8bb4426da4e078d8b6d4294cd8700483161e08bfc4bb83a1d5ccc6b1e",
+        "stdout": "f13e6fda5f7dcde102bd25fa26bb9328be23c9015e4cacc4119df92c22dc8c0f"
+      },
+      "upstream": "test/ken/convert.go"
+    }
+  ],
+  "compiler_sha256": "f62d436208090241b6cd3ff4ab4caab9e76d4cd0f6efe3273a6eb74ed81d7759",
+  "go": "go version go1.26.3 linux/amd64",
+  "manifest_sha256": "45def3d752450b6c8c734fa090b1c31f4222cb0280c1fb80f82b168bbadda29b",
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "schema": "rusty-gopher-ordinary-plain-run-baseline/v1"
+}
