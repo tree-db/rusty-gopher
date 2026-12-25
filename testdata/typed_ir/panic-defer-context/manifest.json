@@ -1,0 +1,93 @@
+{
+  "schema": "rusty-gopher-ordinary-panic-context/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "rust": "1.93.1",
+  "scope": "Fresh exact ordinary unrecovered process-fatal builtin panic under GOTRACEBACK=none and actual normal defer context; no unwind or default traceback parity; no prior source/native execution.",
+  "prior_context": {
+    "original": "test/range4.go",
+    "go_commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+    "sha256": "756d0d1be457e22f6efe95c579cf4f8685b6972e3a9328f1be8e0936fc81569a",
+    "git": "e8c8da0ae36ef53df2106b1e4c06dd1e5c7e4c45",
+    "bytes": 5204,
+    "prior_pr": 1063,
+    "artifact": 17870752741,
+    "receipt_sha256": "8addcd9667ded3ed2af6463d5970a312fcc0567e24a4b25a5b00a70abdd9a3eb",
+    "diagnostic": {
+      "path": "range4.go",
+      "line": 36,
+      "column": 3,
+      "detail": "builtin panic with an actual deferred registration requires the unwind owner"
+    },
+    "no_original_execution": true
+  },
+  "cases": [
+    {
+      "id": "disjoint-direct-fatal",
+      "source": "package main\nfunc note(v int){println(v)}\nfunc done(){defer note(2);println(1)}\nfunc crash(){println(3);panic(\"separate\");println(4)}\nfunc main(){done();crash()}\n",
+      "exit": 2,
+      "stderr": "1\n2\n3\npanic: separate\n"
+    },
+    {
+      "id": "disjoint-range-fatal",
+      "source": "package main\nfunc seq(yield func(int)bool){if !yield(1){return};yield(2)}\nfunc note(v int){println(v)}\nfunc done(){defer note(9);for i:=range seq {defer note(i)}}\nfunc crash(){println(7);panic(\"after range\");println(8)}\nfunc main(){done();crash()}\n",
+      "exit": 2,
+      "stderr": "2\n1\n9\n7\npanic: after range\n"
+    },
+    {
+      "id": "disjoint-normal-return",
+      "source": "package main\nfunc note(v int){println(v)}\nfunc done(){defer note(2);defer note(3);println(1)}\nfunc check(ok bool){if !ok{panic(\"bad check\")};println(4)}\nfunc main(){done();check(true)}\n",
+      "exit": 0,
+      "stderr": "1\n3\n2\n4\n"
+    },
+    {
+      "id": "active-transitive-caller",
+      "source": "package main\nfunc note(){println(\"deferred\")}\nfunc crash(){panic(\"inside\")}\nfunc mid(){crash()}\nfunc caller(){defer note();mid()}\nfunc main(){caller()}\n",
+      "exit": 2,
+      "stderr": "deferred\npanic: inside\n",
+      "refusal": "builtin panic with an actual deferred registration requires the unwind owner"
+    },
+    {
+      "id": "active-dynamic-ancestor",
+      "source": "package main\nfunc note(){println(\"deferred\")}\nfunc crash(){panic(\"indirect\")}\nfunc invoke(f func()){f()}\nfunc caller(){defer note();invoke(crash)}\nfunc main(){caller()}\n",
+      "exit": 2,
+      "stderr": "deferred\npanic: indirect\n",
+      "refusal": "builtin panic with an actual deferred registration requires the unwind owner"
+    },
+    {
+      "id": "active-deferred-invocation",
+      "source": "package main\nfunc note(){println(\"deferred\")}\nfunc crash(){panic(\"deferred target\")}\nfunc caller(){defer note();defer crash()}\nfunc main(){caller()}\n",
+      "exit": 2,
+      "stderr": "deferred\npanic: deferred target\n",
+      "refusal": "builtin panic with an actual deferred registration requires the unwind owner"
+    },
+    {
+      "id": "active-range-lexical-owner",
+      "source": "package main\nfunc seq(yield func(int)bool){if yield(1){yield(2)}}\nfunc note(){println(\"deferred\")}\nfunc caller(){defer note();for i:=range seq {println(i);panic(\"inside range\")}}\nfunc main(){caller()}\n",
+      "exit": 2,
+      "stderr": "1\ndeferred\npanic: inside range\n",
+      "refusal": "builtin panic with an actual deferred registration requires the unwind owner"
+    },
+    {
+      "id": "recover-boundary",
+      "source": "package main\nfunc main(){defer func(){if recover()!=nil{println(\"recovered\")}}();panic(\"recover\")}\n",
+      "exit": 0,
+      "stderr": "recovered\n",
+      "refusal": "recover"
+    },
+    {
+      "id": "worker-boundary",
+      "source": "package main\nfunc note(){println(\"deferred\")}\nfunc done(){defer note()}\nfunc worker(c chan int){c<-1}\nfunc main(){done();c:=make(chan int);go worker(c);println(<-c);panic(\"worker\")}\n",
+      "exit": 2,
+      "stderr": "deferred\n1\npanic: worker\n",
+      "refusal": "builtin panic with an actual deferred registration requires the unwind owner"
+    },
+    {
+      "id": "opaque-import-boundary",
+      "source": "package main\nimport \"fmt\"\nfunc note(){println(\"deferred\")}\nfunc done(){defer note()}\nfunc main(){done();println(fmt.Sprintf(\"%d\",1));panic(\"opaque\")}\n",
+      "exit": 2,
+      "stderr": "deferred\n1\npanic: opaque\n",
+      "refusal": "unwind owner"
+    }
+  ]
+}

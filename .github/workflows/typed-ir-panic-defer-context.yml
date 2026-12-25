@@ -1,0 +1,113 @@
+name: Ordinary typed-IR checked no-active-defer panic context
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-panic-defer-context.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/verify-typed-ir-panic-defer-context.py'
+      - 'testdata/typed_ir/panic-defer-context/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-panic-defer-context-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  no-active-defer-panic:
+    name: Optional / checked ordinary no-active-defer panic context
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-panic-no-active-defer-context' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify checked ordinary no-active-defer panic scope
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 1651e8fd8bfb418723d13e2ce129348b46583d8a
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = 209b616f2266de9e9fc24240012ab2018aca65f5
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-panic-defer-context.yml' \
+            'internal/compiler/typed_ir_panic_defer_context.go' \
+            'internal/compiler/typed_ir_panic_defer_context_test.go' \
+            'internal/compiler/typed_ir_rust_plain_panic.go' \
+            'scripts/verify/verify-typed-ir-panic-defer-context.py' \
+            'testdata/typed_ir/panic-defer-context/manifest.json')"
+          test "$(git rev-parse HEAD:scripts/verify/verify-typed-ir-panic-defer-context.py)" = d31692ea1a3af333c7f2f909a106f146bdef158b
+          test "$(git rev-parse HEAD:testdata/typed_ir/panic-defer-context/manifest.json)" = 8de897a8e403d949dff93bd8e65b494344b7394c
+          tmp="$(realpath "$RUNNER_TEMP")"
+          python3 -IB -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/verify-typed-ir-panic-defer-context.py").read_bytes())'
+          go test -p=2 -mod=readonly ./internal/compiler -run '^TestTypedIRPanicNoActiveDeferContexts$' -count=1
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/panic-context-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/panic-context-provenance.txt"
+          python3 -IB 'scripts/verify/verify-typed-ir-panic-defer-context.py' --compiler "$tmp/panic-context-compiler" --manifest 'testdata/typed_ir/panic-defer-context/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/panic-context-proof"
+          python3 -IB - "$tmp/panic-context-proof" <<'PY'
+          import json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          r=json.loads((root/"receipt.json").read_bytes())
+          assert r["runtime_GOTRACEBACK"]=="none" and r["full_default_traceback_parity"] is False
+          assert r["prior_context"]["no_original_execution"] is True
+          assert len(r["cases"])==10 and len({x["id"] for x in r["cases"]})==10
+          good=[x for x in r["cases"] if x["status"]=="pass"]
+          bad=[x for x in r["cases"] if x["status"]=="structured-refusal"]
+          assert len(good)==3 and len(bad)==7 and sorted(x["native"]["exit"] for x in good)==[0,2,2]
+          assert all(not x["native_reexecution"] for x in r["cases"])
+          assert all(x["translation"]["exit"]==0 and set(x["profiles"])=={"debug","release"} and
+                     all(x["profiles"][mode]["run"]==x["native"] for mode in ("debug","release")) for x in good)
+          assert all(x["translation"]["exit"]==2 and not x["profiles"] and
+                     not (root/x["id"]/"generated").exists() for x in bad)
+          PY
+      - name: Retain exact fresh native and Go-free Rust evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-panic-defer-context-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/panic-context-provenance.txt
+            ${{ runner.temp }}/panic-context-proof/*.json
+            ${{ runner.temp }}/panic-context-proof/*.stdout
+            ${{ runner.temp }}/panic-context-proof/*.stderr
+            ${{ runner.temp }}/panic-context-proof/*.status
+            ${{ runner.temp }}/panic-context-proof/*/*.json
+            ${{ runner.temp }}/panic-context-proof/*/*.stdout
+            ${{ runner.temp }}/panic-context-proof/*/*.stderr
+            ${{ runner.temp }}/panic-context-proof/*/*.status
+            ${{ runner.temp }}/panic-context-proof/*/*.d
+            ${{ runner.temp }}/panic-context-proof/*/source/*
+            ${{ runner.temp }}/panic-context-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/panic-context-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/panic-context-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/panic-context-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/panic-context-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/panic-context-proof/*/generated/rustfmt.toml
