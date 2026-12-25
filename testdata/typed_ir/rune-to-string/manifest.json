@@ -1,0 +1,61 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 909,
+    "run": 51769400185,
+    "artifact": 17842521729,
+    "artifact_sha256": "2d9b4ce4a4a3d0915f1b32cd6e814f5beb54d3a4b4fb1ee24b3aa5b877406571",
+    "receipt_path": "testdata/typed_ir/utf8-rune-decode/retained-909-native.json",
+    "receipt_sha256": "254e1d66159b06d8aca6fc79d572e307d4c2ef22e93f30b87784a65cb7b5391a"
+  },
+  "cases": [
+    {
+      "id": "rune-snapshot",
+      "neutral_source": "package main\ntype RuneAlias = int32\ntype RuneList []RuneAlias\ntype Text string\nfunc main() {\n    var empty []rune\n    println(string(empty))\n    values := RuneList{'a', 0, 0x80, 0xd800, -1, 0x10ffff, 0x110000, 'z'}\n    view := values[1:7]\n    before := Text(view)\n    values[2] = 'Q'\n    println(string(before))\n    println(string(view))\n    println(string([]rune{}))\n    var arr = [3]rune{'h', 0x1234, 'i'}\n    println(string(arr[:]))\n    println(string([]rune(\"a\\xed\\xa0\\x80\\xf0\\x9f\")))\n    println(string([]rune(\"\\xff\\x00x\")))\n}\n",
+      "required_markers": [
+        "__rg_runes.get",
+        "encode_utf8",
+        "StringRange::new"
+      ]
+    },
+    {
+      "id": "rune-scalar-grid",
+      "neutral_source": "package main\nfunc main() {\n    for n := 0; n <= 65535; n++ {\n        println(string([]rune{rune(n)}))\n    }\n    for _, n := range []rune{-2147483648,-1,0x10000,0x10ffff,0x110000,2147483647} {\n        println(string([]rune{n}))\n    }\n}\n",
+      "required_markers": [
+        "__rg_runes.get",
+        "encode_utf8"
+      ]
+    },
+    {
+      "id": "ken-string",
+      "source": {
+        "path": "test/ken/string.go",
+        "bytes": 1837,
+        "sha256": "307c1b00298b86d2ce3bb50db40021de7dd548e31afa95f585418efcf46ec8f9",
+        "git": "7bb3cabbc2d12d58b3a8163007983af9b31c1067"
+      },
+      "output": {
+        "path": "test/ken/string.out",
+        "git": "8bc36bc6f531e791c1d1ac67428def37ded2ef7e",
+        "bytes": 49,
+        "sha256": "16ff1d182b1c0f027c1d14c95b7afa6bc67e42ddc093ead21a5363d116e40d20"
+      }
+    }
+  ],
+  "prior_candidate": {
+    "path": "testdata/typed_ir/rune-to-string/retained-918.json",
+    "sha256": "d90909b36e8916494622a5eb5bf240832f8cd1385532101a326e1f85d8734154",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 6,
+      "detail": "typed-ir conversion crate::go_memory::Slice<i32> -> Vec<u8> not yet lowered",
+      "line": 100,
+      "path": "string.go"
+    }
+  }
+}
