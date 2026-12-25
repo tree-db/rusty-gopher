@@ -1006,7 +1006,7 @@ func Run() (exit int) {
 			fail("typed-ir-diagnostics","diagnostics require a fresh explicit JSON path, ordinary typed-ir command, --tests omit, --postprocess none, no maintenance/external/capsule/append profile, and scope reachable or selected")
 		}
 	}
-	if *rustSourceMap&&(*backend!="typed-ir"||*tests!="omit"||*mode!="none"||*appendProfile!=""||*manualMaintain||*externalManualAdapters!=""||*dependencyCapsules!=""||*nativeInitEvidence!=""){fail("typed-ir-rust-source-map","source mapping requires an ordinary typed-ir command with --tests omit --postprocess none and no maintenance/external/capsule/append profile")}
+	if *rustSourceMap&&(*backend!="typed-ir"||*tests!="omit"||*mode!="none"||*appendProfile!=""||*externalManualAdapters!=""||*dependencyCapsules!=""||*nativeInitEvidence!=""){fail("typed-ir-rust-source-map","source mapping requires an ordinary typed-ir command with --tests omit --postprocess none and no external/capsule/append profile; maintenance is ordinary v1 only")}
 	if selectedSourceSpecified&&(*selectedSourceDispositions==""||*backend!="typed-ir"||*tests!="omit"||*mode!="none"||*appendProfile!=""||*manualMaintain||*rustSourceMap||*externalManualAdapters!=""||*dependencyCapsules!=""||*nativeInitEvidence!=""){
 		fail("typed-ir-source-dispositions","explicit nonempty --source-dispositions requires ordinary typed-ir, --tests omit --postprocess none, no maintenance/external/capsule/append/source-map profile")
 	}
