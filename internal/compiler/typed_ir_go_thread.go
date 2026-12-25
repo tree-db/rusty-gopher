@@ -14,6 +14,13 @@ func(l *irASTLower) goStmt(x *ast.GoStmt){
     if l.binding==nil||x.Call==nil{l.bad(x,"go invocation requires a direct checked generated function")}
     ref,ok:=l.binding.Graph.Resolve(l.fn.Instance,x.Call.Fun)
     if ok&&ref.Kind==typedIRClosureValue{l.goClosureStmt(x,ref);return}
+    if ok&&ref.Kind==typedIRIndirectFunction{
+        if _,proved:=typedIRGoIndirectParameter(l.program,l.fn,x.Call);!proved||ref.Signature==nil||ref.Signature.Variadic()||ref.Signature.Recv()!=nil||x.Call.Ellipsis.IsValid(){
+            l.bad(x,"go indirect invocation requires an immutable checked function parameter")
+        }
+        l.invokeResolved(x.Call,0,IRGoIndirect,ref)
+        return
+    }
     if !ok||ref.Kind!=typedIRDirectFunction||ref.Origin==nil||ref.Instance==0||
         ref.Signature==nil||ref.Signature.Variadic()||ref.Signature.Recv()!=nil||
         ref.Closure!=0||ref.DynamicInterface||x.Call.Ellipsis.IsValid(){

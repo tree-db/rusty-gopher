@@ -903,6 +903,8 @@ func (e irRustEmitter) memoryInstruction(i IRInstr) (string, bool, error) {
 		return e.memorySelectCommit(i)
 	case IRSelectReady, IRSelectChoose, IRSelectDeadlock:
 		return e.memorySelect(i)
+	case IRGoIndirect:
+		return e.memoryGoIndirect(i)
 	case IRGo, IRGoClosure:
 		return e.memoryGoThread(i)
 	case IRDeclare:
