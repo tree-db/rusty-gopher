@@ -95,3 +95,5 @@ jobs:
             ${{ runner.temp }}/rune-to-string-proof/*/generated/Cargo.*
             ${{ runner.temp }}/rune-to-string-proof/*/*.out
             ${{ runner.temp }}/rune-to-string-proof/*/generated/**/LICENSE*
+            ${{ runner.temp }}/rune-to-string-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/rune-to-string-proof/*/generated/rustfmt.toml

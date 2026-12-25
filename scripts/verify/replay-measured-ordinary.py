@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Actual authored ordinary Go/Rust feature replay and retained-native original retry."""
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -121,6 +122,7 @@ def main():
         key = row["id"]
         need(re.fullmatch(r"[a-z0-9-]+", key) is not None, "invalid selected case")
         neutral = "neutral_source" in row
+        stopped = None
         case = out / key
         case.mkdir()
         src = case / "source"
@@ -131,14 +133,37 @@ def main():
             filename = "main.go"
             original = row["neutral_source"].encode()
             (src / filename).write_bytes(original)
-            exe = case / "native"
-            built = run(case, "native-build", [go, "build", "-p=2", "-trimpath", "-buildvcs=false",
-                                              "-mod=readonly", "-o", exe, "."], cwd=src)
-            need(built.returncode == 0, "neutral original native Go build failed")
-            actual = run(case, "native", [exe], cwd=empty, env=run_env, timeout=20)
-            need(actual.returncode == 0 and not actual.stdout, "neutral original native execution failed")
-            expected_err = actual.stderr
-            want = streams(actual)
+            if "retained_neutral" in row:
+                ref = row["retained_neutral"]
+                frozen = (ROOT / ref["path"]).read_bytes()
+                need(sha(frozen) == ref["sha256"], "different exact stopped neutral native receipt")
+                stopped = json.loads(frozen)
+                need(stopped["case"] == key, "different stopped neutral case")
+                (case / "retained-neutral.json").write_bytes(frozen)
+                data = stopped["rows"]
+                for path, raw in (("source/main.go", original), ("source/go.mod", module)):
+                    need((len(raw), sha(raw)) == (data[path]["bytes"], data[path]["sha256"]),
+                         "different retained neutral source/module bytes")
+                streams_raw = {}
+                for leaf in ("native.stdout", "native.stderr", "native.status"):
+                    r = data[leaf]
+                    raw = base64.b64decode(r["base64"], validate=True)
+                    need((len(raw), sha(raw)) == (r["bytes"], r["sha256"]), "different retained native stream bytes")
+                    streams_raw[leaf] = raw
+                    (case / ("retained-" + leaf)).write_bytes(raw)
+                need(not streams_raw["native.stdout"] and streams_raw["native.status"] == b"0\n",
+                     "retained neutral native execution not successful")
+                expected_err = streams_raw["native.stderr"]
+                want = {"exit": 0, "stdout": sha(b""), "stderr": sha(expected_err)}
+            else:
+                exe = case / "native"
+                built = run(case, "native-build", [go, "build", "-p=2", "-trimpath", "-buildvcs=false",
+                                                  "-mod=readonly", "-o", exe, "."], cwd=src)
+                need(built.returncode == 0, "neutral original native Go build failed")
+                actual = run(case, "native", [exe], cwd=empty, env=run_env, timeout=20)
+                need(actual.returncode == 0 and not actual.stdout, "neutral original native execution failed")
+                expected_err = actual.stderr
+                want = streams(actual)
             previous_diagnostic = None
         else:
             original = pin(sdk, row["source"])
@@ -171,7 +196,8 @@ def main():
                                     "--package", ".", "--out", dest, "--tests", "omit",
                                     "--postprocess", "none", "--diagnostics", batch,
                                     "--diagnostic-scope", "reachable"], cwd=src)
-        rec = {"id": key, "source_sha256": sha(original), "native": want, "native_reexecution": False, "neutral_native_executed": neutral,
+        rec = {"id": key, "source_sha256": sha(original), "native": want, "native_reexecution": False, "neutral": neutral,
+               "neutral_native_executed": neutral and stopped is None, "retained_neutral_oracle": stopped is not None,
                "prior_primary": previous_diagnostic, "translation": streams(tr)}
         results.append(rec)
         if tr.returncode:
@@ -197,10 +223,20 @@ def main():
             need(not any(cargo_manifest.get(k) for k in ("dependencies", "build-dependencies", "dev-dependencies", "target", "workspace")) and
                  len(cargo_lock.get("package", [])) == 1 and not cargo_lock["package"][0].get("dependencies") and
                  not (dest / "build.rs").exists() and not (dest / ".cargo").exists(), "unexpected generated build dependency/effect")
+            # Canonical compiler output leaves only. Go-derived runtime
+            # notices are actual attribution, not an executable input.
+            notices = {"LICENSE-Go": manifest["license_sha256"],
+                       "PATENTS-Go": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc"}
             for leaf in dest.rglob("*"):
                 if leaf.is_file():
-                    allowed = leaf.name in ("Cargo.toml", "Cargo.lock", "LICENSE") or leaf.suffix in (".rs", ".json")
-                    need(allowed, "unexpected generated source leaf: " + str(leaf.relative_to(dest)))
+                    rel = leaf.relative_to(dest)
+                    if len(rel.parts) == 1:
+                        allowed = leaf.name in ("Cargo.toml", "Cargo.lock", "rustfmt.toml", "LICENSE", *notices) or re.fullmatch(r"go2rust-[a-z0-9-]+\.json", leaf.name)
+                        if leaf.name in notices:
+                            need(sha(leaf.read_bytes()) == notices[leaf.name], "different canonical Go attribution: " + leaf.name)
+                    else:
+                        allowed = rel.parts[0] == "src" and leaf.suffix == ".rs"
+                    need(allowed, "unexpected generated source leaf: " + str(rel))
             mapping = json.loads((dest / "go2rust-manifest.json").read_bytes())
             ir = json.loads((dest / "go2rust-typed-ir.json").read_bytes())
             mapped, = mapping["files"]
@@ -209,6 +245,10 @@ def main():
                  mapped["go"] == filename and mapped["sha256"] == sha(original) and
                  mapped["rust"] == want_rs and mapped["role"] == "production", "wrong physical original mapping")
             rs = dest / want_rs
+            if stopped is not None:
+                previous_rust = stopped["rows"]["generated/src/go/main.rs"]
+                need((len(rs.read_bytes()), sha(rs.read_bytes())) == (previous_rust["bytes"], previous_rust["sha256"]),
+                     "actual retranslated mapped Rust differs from stopped candidate")
             if neutral:
                 need(all(marker.encode() in rs.read_bytes() for marker in row["required_markers"]), "missing actual generic feature emitter")
             profiles = {}
@@ -257,7 +297,7 @@ def main():
         "prior_native": prior_record, "prior_candidate": last_record, "native_reexecution": False, "cases": results,
         "go": gv.stdout.decode().strip(), "rust": rv.stdout.decode(),
     }, sort_keys=True, indent=2) + "\n")
-    return 0 if all(x["status"] == "pass" if x["neutral_native_executed"] else x["status"] in ("pass", "structured-refusal") for x in results) else 1
+    return 0 if all(x["status"] == "pass" if x["neutral"] else x["status"] in ("pass", "structured-refusal") for x in results) else 1
 
 
 if __name__ == "__main__":

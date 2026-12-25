@@ -21,7 +21,11 @@
         "__rg_runes.get",
         "encode_utf8",
         "StringRange::new"
-      ]
+      ],
+      "retained_neutral": {
+        "path": "testdata/typed_ir/rune-to-string/retained-stopped-neutral.json",
+        "sha256": "0a6ae35ada249cf310c5225b65c809daf33afd21402de5649ea0ce8ce363bc78"
+      }
     },
     {
       "id": "rune-scalar-grid",
