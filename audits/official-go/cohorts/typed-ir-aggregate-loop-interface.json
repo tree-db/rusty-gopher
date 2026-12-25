@@ -1,0 +1,36 @@
+{
+  "schema": "rusty-gopher-ordinary-plain-run-baseline/v1",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "version": "go1.26.3",
+  "platform": "linux/amd64",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "testdir_sha256": "a51e70082b44e158392dc4d99dfbd73b2abf2eb75caf17c8c99cd5f2035c781b",
+  "purpose": "Independently frozen untouched ordinary official no-import whole commands: aggregate maps/record/interface and global channel worker, pointer/array loops, and ordinary interface method/nil/type assertions. Exact global prior corpus and repository hash/basename exclusions, parent-tree native preflight; no compiler/runtime change, new native once each, no previous native replay.",
+  "cases": [
+    {
+      "id": "bigalg",
+      "path": "test/bigalg.go",
+      "bytes": 2169,
+      "git": "60e822942e2826367093350db4346f6556224c34",
+      "sha256": "ef8c95aee8f8abeb3579b8471333b900a9eeab518d6b60effe03085a96febbf0",
+      "output": null
+    },
+    {
+      "id": "ken-robfor",
+      "path": "test/ken/robfor.go",
+      "bytes": 881,
+      "git": "c6a420b39d7125b07c71dd9c8ab9255ef69059a7",
+      "sha256": "c85d29e86d743217a6eaae804c31066d14059a7b8157d3d7a16ce9db5a017920",
+      "output": null
+    },
+    {
+      "id": "ken-interbasic",
+      "path": "test/ken/interbasic.go",
+      "bytes": 2233,
+      "git": "d8fbb95a311b19be39796cf00d86db02862b118c",
+      "sha256": "f25202c618413d87de616595d3a1bc13ed277cc6fc1f9eeb4a6c67ceda5a8b4f",
+      "output": null
+    }
+  ]
+}
