@@ -10,7 +10,43 @@ import (
 // selected source callable can register a defer or recover the panic, and
 // no hand/native body could hide either operation. Leave all other panic
 // cases explicit until the actual unwind owner supports them.
-func typedIRPlainStringPanicScope(p *IRProgram) error {
+// The existing UTF-8 provider proves an import-free static startup, exact
+// selected SDK bytes and direct scalar/byte-slice calls with no callbacks.
+// Rejoin that same prepared transaction; never grant an opaque import by name.
+func typedIRPlainPanicUTF8Leaf(p *IRProgram, q *typedIRInterfacePlanner, imported *types.Package) bool {
+	if q == nil || q.program != p || q.stock == nil || q.stock.program != p ||
+		q.stock.owner != q || q.stock.utf8 == nil || imported == nil {
+		return false
+	}
+	u := q.stock.utf8
+	if u.transaction != q.stock || u.owner != imported || imported.Path() != typedIRUTF8Path ||
+		!imported.Complete() || imported.Name() != "utf8" || len(imported.Imports()) != 0 ||
+		u.inventory == nil || u.sdk.packageSource == ([32]byte{}) || u.sdk.runtimeRange == ([32]byte{}) {
+		return false
+	}
+	active := false
+	for _, f := range p.Functions {
+		if f == nil || len(f.Blocks) == 0 {
+			return false
+		}
+		for _, b := range f.Blocks[1:] {
+			for _, i := range b.Instrs {
+				if !u.matchesSymbol(i.Symbol) {
+					continue
+				}
+				if _, err := u.operation(f, i); err != nil {
+					return false
+				}
+				active = true
+			}
+		}
+	}
+	// The asset owner reauthenticates both SDK snapshots and selected
+	// stock inventory before any generated publication.
+	return active
+}
+
+func typedIRPlainStringPanicScope(p *IRProgram, q *typedIRInterfacePlanner) error {
 	if p == nil || p.Entry == 0 || p.Function(p.Entry) == nil ||
 		len(p.TestRoots) != 0 || p.TestingPackage != nil || p.TestingType != nil ||
 		p.manualPlan != nil || p.manualOrdinaryResources != nil ||
@@ -43,7 +79,7 @@ func typedIRPlainStringPanicScope(p *IRProgram) error {
 			if imported == nil {
 				return fmt.Errorf("builtin panic requires the complete checked source package graph")
 			}
-			if !owners[imported] {
+			if !owners[imported] && !typedIRPlainPanicUTF8Leaf(p, q, imported) {
 				return fmt.Errorf("builtin panic with opaque imported package %s requires the unwind owner", imported.Path())
 			}
 		}
@@ -79,7 +115,7 @@ func (e irRustEmitter) plainStringPanicCall(i IRInstr, s IRSymbol) (string, erro
 		len(i.Inputs) != 1 || len(i.Results) != 0 || len(i.Places) != 0 {
 		return "", irUnsupported(i.Span, "invalid direct checked builtin panic")
 	}
-	if err := typedIRPlainStringPanicScope(e.p); err != nil {
+	if err := typedIRPlainStringPanicScope(e.p, e.interfaces); err != nil {
 		return "", irUnsupported(i.Span, "%s", err)
 	}
 	id, err := e.valueType(i.Inputs[0])
