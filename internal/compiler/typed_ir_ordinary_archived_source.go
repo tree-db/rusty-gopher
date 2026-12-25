@@ -480,8 +480,8 @@ func(s *typedIROrdinaryArchivedSource) appendResourceForeignReceipt(p *IRProgram
     }
     if typedIRManualArchivedStartupProfile(p){
         if s.resourceForeignUse==nil||p.manualOrdinaryResources.host.startupBodyless==nil{return fmt.Errorf("missing actual archived resource startup receipt")}
-        checked,err:=s.resourceForeignUse.receipt();if err!=nil{return err}
-        if len(checked.AdaptedBodyless)!=1{return fmt.Errorf("different explicit archived resource startup bodyless census")}
+        checked,ok:=use.(typedIRSelectedSourceUseReceipt)
+        if !ok||len(checked.AdaptedBodyless)!=1{return fmt.Errorf("different explicit archived resource startup bodyless census")}
         receipt["unentered_bodyless"]=checked.UnenteredBodyless
         receipt["adapted_startup_bodyless"]=checked.AdaptedBodyless
         receipt["explicit_startup_action"]=p.manualOrdinaryResources.host.startupBodyless
