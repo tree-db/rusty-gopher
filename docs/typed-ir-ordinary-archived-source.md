@@ -76,8 +76,9 @@ a Cargo type error to the exact archived declaration and handwritten source.
 ### Maintain archived v1 hand bodies across compiler regenerations
 
 The same current-runtime, cache-only `GOENV=off` archive command can use
-ordinary `--manual-maintain`, optionally with `--rust-source-map`. Pre-emit
-diagnostic mode remains a separate contract.
+ordinary `--manual-maintain`, optionally with `--rust-source-map` and
+an independent `--diagnostics` report for an active initial/regenerated
+generation (not candidate mode).
 The generated archive origin receipt is part of the complete managed output
 ownership ledger. The report schema is explicitly `go2rust-manual-maintenance/archive-v1`;
 its manual ABI remains ordinary v1. Older ordinary-only readers reject
@@ -120,9 +121,14 @@ origin/maintenance receipts in the same acyclic ownership envelope. Pass
 the map digest to `diagnose-rust --expected-source-map-sha256` to check the
 crate with pinned Cargo and map a real handwritten error back to the stable
 archived function ID. An older ordinary-only v2 reader refuses the explicit
-archive-v1 report before Cargo. Expanded manual schemas, archive maintenance
-combined with pre-emit diagnostics, and opaque provider effects remain
-separate unqualified contracts here.
+archive-v1 report before Cargo. On initial or active regeneration, add
+`--diagnostics ../failed.json --diagnostic-scope selected` to collect
+independent checked original failures without a partially generated crate.
+The report must be physically outside source, new output, previous active
+generation and actual module cache. Existing hand owners remain selected;
+no new archive adapter ABI or provider grant is inferred from the report.
+Expanded manual schemas, candidate-maintenance pre-emit mode, and opaque
+provider effects remain separate unqualified contracts here.
 
 For the dedicated native-vs-Rust witness, use
 `RG_ORDINARY_ARCHIVE_MANUAL_ONLY=1` with the replay command below and select

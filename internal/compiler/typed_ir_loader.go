@@ -793,9 +793,6 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 	if err!=nil{fail("typed-ir-source",err.Error())}
 	if program.archiveSource!=nil{
 		out,err=program.archiveSource.output(out);if err!=nil{fail("typed-ir-source",err.Error())}
-		if maintenance.Enabled&&diagnostics.Path!=""{
-			fail("typed-ir-manual-maintenance","archived v1 maintenance does not yet combine with pre-emit diagnostics")
-		}
 	}
 	program.capsuleProgress=progress
 	progress.phase("manual.input")
