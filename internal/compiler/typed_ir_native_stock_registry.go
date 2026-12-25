@@ -73,6 +73,7 @@ type preparedTypedIRStock struct {
     bytesProvider *typedIRBytesProvider
     varints *typedIRVarintProvider
     utf8 *typedIRUTF8Provider
+    processExit *typedIRProcessExitProvider
     slices *preparedTypedIRSlicesEqual
     endianUsed bool
     randUsed bool
@@ -276,6 +277,8 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
     // same selected stock graph and physical production inventory.
     s.errorWrapping,err=prepareTypedIRErrorWrapping(s)
     if err!=nil{return nil,err}
+    s.processExit,err=prepareTypedIRProcessExit(s)
+    if err!=nil{return nil,err}
     q.stock=s
     return s,nil
 }
@@ -342,6 +345,9 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
     if s.utf8!=nil{
         if code,handled,err:=s.utf8.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
+    if s.processExit!=nil{
+        if code,handled,err:=s.processExit.instruction(e,i);handled||err!=nil{return code,handled,err}
+    }
     return "",false,nil
 }
 
@@ -357,6 +363,12 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
     if err:=s.runtimeTarget.revalidate(p,s.profile);err!=nil{return err}
     if s.errorWrapping==nil{return fmt.Errorf("missing actual error wrapping receipt")}
     if err:=s.errorWrapping.revalidate(s);err!=nil{return err}
+    if s.processExit!=nil{
+        receipt,err:=s.processExit.receipt(s);if err!=nil{return err}
+        path:="go2rust-stock-process-exit.json"
+        if _,exists:=out[path];exists{return fmt.Errorf("duplicate ordinary process-exit receipt")}
+        out[path]=receipt
+    }
     noopReceipt,err:=s.noopStartup.finalReceipt(p,q);if err!=nil{return err}
     if len(noopReceipt)!=0{
         path:="go2rust-stock-noop-init.json"

@@ -1,0 +1,99 @@
+name: Ordinary typed-IR untyped string range
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-untyped-string-range.yml'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'internal/compiler/**'
+      - 'testdata/typed_ir/untyped-string-range/**'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-untyped-string-range-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  untyped-string-range:
+    name: Optional / untyped-string-range
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-untyped-string-range' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Build exact prospective compiler
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 68d4edff57e23a89127a5c146ea70c8dccdc5db3
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/untyped-string-range-compiler" .
+          {
+            printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nevent_base=%s\nactual_base=%s\nhead=%s\n' \
+              "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_BASE" "$EXPECTED_BASE" "$EVENT_HEAD"
+            sha256sum "$tmp/untyped-string-range-compiler"
+          } > "$tmp/untyped-string-range-provenance.txt"
+      - name: Exact authored native/Rust replay and retained original candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          python3 -IB scripts/verify/replay-measured-ordinary.py \
+            --compiler "$tmp/untyped-string-range-compiler" --manifest testdata/typed_ir/untyped-string-range/manifest.json --go "$(command -v go)" \
+            --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" \
+            --out "$tmp/untyped-string-range-proof"
+      - name: Retain exact source and actual execution evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-checked-untyped-string-range-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/untyped-string-range-provenance.txt
+            ${{ runner.temp }}/untyped-string-range-proof/*.json
+            ${{ runner.temp }}/untyped-string-range-proof/*.stdout
+            ${{ runner.temp }}/untyped-string-range-proof/*.stderr
+            ${{ runner.temp }}/untyped-string-range-proof/*.status
+            ${{ runner.temp }}/untyped-string-range-proof/*/*.json
+            ${{ runner.temp }}/untyped-string-range-proof/*/*.stdout
+            ${{ runner.temp }}/untyped-string-range-proof/*/*.stderr
+            ${{ runner.temp }}/untyped-string-range-proof/*/*.status
+            ${{ runner.temp }}/untyped-string-range-proof/*/*.d
+            ${{ runner.temp }}/untyped-string-range-proof/*/source/**/*.go
+            ${{ runner.temp }}/untyped-string-range-proof/*/source/go.mod
+            ${{ runner.temp }}/untyped-string-range-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/untyped-string-range-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/untyped-string-range-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/untyped-string-range-proof/*/*.out
+            ${{ runner.temp }}/untyped-string-range-proof/*/generated/**/LICENSE*
+            ${{ runner.temp }}/untyped-string-range-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/untyped-string-range-proof/*/generated/rustfmt.toml

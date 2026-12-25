@@ -833,7 +833,15 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 		if err!=nil{return err};out["go2rust-original-test-roots.json"]=append(data,'\n')
 	}
 	if sourceMap!=nil{
-		if err:=sourceMap.finish(out,c.manifest);err!=nil{return err}
+		// Maintenance and authenticated archive source append their
+		// exact ownership receipts after ordinary emission. Finish the
+		// complete map only once those final bytes are available.
+		if sourceMap.maintenance==nil&&p.archiveSource==nil{
+			if err:=sourceMap.finish(out,c.manifest);err!=nil{return err}
+		}else if sourceMap.p!=p||sourceMap.finished||sourceMap.maintenance!=nil&&
+			(sourceMap.maintenance.p!=p||p.archiveSource!=nil){
+			return fmt.Errorf("different deferred Rust source-map owner")
+		}
 	}
 	c.files=out
 	return nil

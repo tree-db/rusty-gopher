@@ -1,0 +1,95 @@
+name: Ordinary typed-IR checked process exit
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-process-exit.yml'
+      - 'scripts/verify/verify-typed-ir-process-exit.py'
+      - 'internal/compiler/**'
+      - 'testdata/typed_ir/process-exit/**'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-process-exit-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  process-exit:
+    name: Optional / ordinary process exit
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-process-exit' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Build exact prospective compiler
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 802dff5390f9c478509ba694af43817233397247
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/exit-compiler" .
+          {
+            printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nevent_base=%s\nactual_base=%s\nhead=%s\n' \
+              "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_BASE" "$EXPECTED_BASE" "$EVENT_HEAD"
+            sha256sum "$tmp/exit-compiler"
+          } > "$tmp/exit-provenance.txt"
+      - name: Exact ordinary native versus Go-free Rust process status and streams
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          python3 -IB scripts/verify/verify-typed-ir-process-exit.py \
+            --compiler "$tmp/exit-compiler" --go "$(command -v go)" \
+            --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" \
+            --out "$tmp/exit-proof"
+      - name: Retain exact source and actual execution evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-checked-process-exit-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/exit-provenance.txt
+            ${{ runner.temp }}/exit-proof/*.json
+            ${{ runner.temp }}/exit-proof/*.stdout
+            ${{ runner.temp }}/exit-proof/*.stderr
+            ${{ runner.temp }}/exit-proof/*.status
+            ${{ runner.temp }}/exit-proof/*/*.json
+            ${{ runner.temp }}/exit-proof/*/*.stdout
+            ${{ runner.temp }}/exit-proof/*/*.stderr
+            ${{ runner.temp }}/exit-proof/*/*.status
+            ${{ runner.temp }}/exit-proof/*/*.d
+            ${{ runner.temp }}/exit-proof/*/source/**/*.go
+            ${{ runner.temp }}/exit-proof/*/source/go.mod
+            ${{ runner.temp }}/exit-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/exit-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/exit-proof/*/generated/Cargo.*

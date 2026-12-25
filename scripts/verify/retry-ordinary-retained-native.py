@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""Candidate-only ordinary typed-IR retry against authenticated retained native streams."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+import subprocess
+import tomllib
+
+ROOT = Path(__file__).resolve().parents[2]
+SCHEMA = "rusty-gopher-ordinary-retained-native-retry/v1"
+
+
+def sha(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+def need(ok, reason):
+    if not ok:
+        raise RuntimeError(reason)
+
+
+def git_blob(b):
+    return hashlib.sha1(b"blob " + str(len(b)).encode() + b"\0" + b).hexdigest()
+
+
+def pin(root, record):
+    path = PurePosixPath(record["path"])
+    need(path.parts and path.parts[0] == "test" and not path.is_absolute() and ".." not in path.parts,
+         "different official source scope")
+    source = root.joinpath(*path.parts)
+    need(source.resolve(strict=True) == source and source.is_file(), "nonphysical original source")
+    raw = source.read_bytes()
+    need((len(raw), sha(raw), git_blob(raw)) == (record["bytes"], record["sha256"], record["git"]),
+         "official original file identity differs")
+    return raw
+
+
+def json_records(raw):
+    result = []
+    for line in raw.splitlines():
+        try:
+            obj = json.loads(line)
+        except (ValueError, UnicodeError):
+            continue
+        if isinstance(obj, dict):
+            result.append(obj)
+    return result
+
+
+def validate_generated_source_leaves(dest, license_sha256):
+    """Admit canonical generated source and exact Go notices, not build inputs."""
+    notices = {
+        "LICENSE-Go": license_sha256,
+        "PATENTS-Go": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc",
+    }
+    seen = set()
+    for leaf in dest.rglob("*"):
+        rel = leaf.relative_to(dest)
+        need(not leaf.is_symlink(), "nonphysical generated source leaf: " + str(rel))
+        if leaf.is_dir():
+            continue
+        need(leaf.is_file(), "nonregular generated source leaf: " + str(rel))
+        if len(rel.parts) == 1:
+            allowed = leaf.name in ("Cargo.toml", "Cargo.lock", "rustfmt.toml", "LICENSE", *notices) or re.fullmatch(r"go2rust-[a-z0-9-]+\.json", leaf.name)
+            if leaf.name in notices:
+                need(sha(leaf.read_bytes()) == notices[leaf.name], "different canonical Go attribution: " + leaf.name)
+                seen.add(leaf.name)
+        else:
+            allowed = rel.parts[0] == "src" and leaf.suffix == ".rs"
+        need(allowed, "unexpected generated source leaf: " + str(rel))
+    need(seen == set(notices), "missing canonical Go attribution")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    for name in ("compiler", "manifest", "go", "cargo", "rustc", "out"):
+        p.add_argument("--" + name, type=Path, required=True)
+    a = p.parse_args()
+    cli, go, cargo, rustc = (x.resolve(strict=True) for x in (a.compiler, a.go, a.cargo, a.rustc))
+    out = a.out.resolve()
+    out.mkdir()
+    selection = a.manifest.read_bytes()
+    manifest = json.loads(selection)
+    need(manifest["schema"] == SCHEMA and manifest["go"] == "go1.26.3" and
+         manifest["target"] == "linux/amd64", "wrong retry profile")
+    (out / "selection.json").write_bytes(selection)
+    prior_record = manifest["prior_native"]
+    prior_path = ROOT / prior_record["receipt_path"]
+    need(prior_path.resolve(strict=True).is_relative_to(ROOT), "nonlocal retained receipt")
+    prior_raw = prior_path.read_bytes()
+    need(sha(prior_raw) == prior_record["receipt_sha256"], "wrong independently retained native receipt")
+    (out / "retained-native.json").write_bytes(prior_raw)
+    prior = json.loads(prior_raw)
+    previous = {row["id"]: row for row in prior["cases"]}
+    native_env = {k: v for k, v in os.environ.items()
+                  if not k.startswith(("GO", "CGO", "RUST", "CARGO"))}
+    native_env.update(PATH=os.pathsep.join((str(go.parent), str(cargo.parent), native_env.get("PATH", ""))),
+                      GOENV="off", GOWORK="off", GOTOOLCHAIN="local", GOFLAGS="", GOOS="linux",
+                      GOARCH="amd64", GOAMD64="v1", CGO_ENABLED="0", GOPROXY="off", GOSUMDB="off",
+                      GOMAXPROCS="2", GOTELEMETRY="off", GOEXPERIMENT="", GODEBUG="", GOFIPS140="off", GOCACHEPROG="", LC_ALL="C")
+    empty, tools, cargo_home = out / "empty", out / "link-tools", out / "cargo-home"
+    for x in (empty, tools, cargo_home):
+        x.mkdir()
+    for name in ("cc", "gcc", "ld", "as", "ar", "strip", "ranlib", "nm", "objcopy", "sh"):
+        path = shutil.which(name, path="/usr/bin:/bin")
+        if path:
+            (tools / name).symlink_to(Path(path).resolve())
+    need((tools / "cc").exists() and (tools / "ld").exists() and
+         shutil.which("go", path=str(tools)) is None, "not a Go-free Rust linker PATH")
+    rust_env = {"PATH": str(tools), "HOME": str(empty), "CARGO_HOME": str(cargo_home),
+                "RUSTC": str(rustc), "CARGO_NET_OFFLINE": "true", "CARGO_INCREMENTAL": "0", "LC_ALL": "C"}
+    run_env = {"PATH": "", "HOME": str(empty), "TZ": "UTC", "LC_ALL": "C"}
+
+    def run(folder, label, cmd, *, cwd=out, env=native_env, timeout=180):
+        r = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, timeout=timeout)
+        for suffix, data in (("stdout", r.stdout), ("stderr", r.stderr),
+                             ("status", f"{r.returncode}\n".encode())):
+            (folder / (label + "." + suffix)).write_bytes(data)
+        return r
+
+    def streams(r):
+        return {"exit": r.returncode, "stdout": sha(r.stdout), "stderr": sha(r.stderr)}
+
+    gv = run(out, "go-version", [go, "version"])
+    rv = run(out, "rustc-version", [rustc, "-Vv"])
+    need(gv.returncode == rv.returncode == 0 and gv.stdout == b"go version go1.26.3 linux/amd64\n" and
+         prior["go"] == gv.stdout.decode().strip() and b"\nrelease: 1.93.1\n" in rv.stdout and
+         b"\nhost: x86_64-unknown-linux-gnu\n" in rv.stdout, "changed retained/native target")
+    gr = run(out, "goroot", [go, "env", "GOROOT"])
+    need(gr.returncode == 0, "missing actual Go SDK")
+    sdk = Path(gr.stdout.decode().strip()).resolve(strict=True)
+    need(sha((sdk / "LICENSE").read_bytes()) == manifest["license_sha256"], "wrong original attribution")
+
+    results = []
+    for row in manifest["cases"]:
+        key = row["id"]
+        need(re.fullmatch(r"[a-z0-9-]+", key) is not None, "invalid selected case")
+        original = pin(sdk, row["source"])
+        filename = PurePosixPath(row["source"]["path"]).name
+        need(original.startswith(b"// run\n"), "not original ordinary plain-run source")
+        expected = row["output"]
+        output_path = (sdk / row["source"]["path"]).with_suffix(".out")
+        if expected is None:
+            need(not output_path.exists(), "unexpected actual .out")
+            expected_err = b""
+        else:
+            need(output_path == sdk / expected["path"], "different paired .out scope")
+            expected_err = pin(sdk, expected)
+        old = previous[key]
+        want = {"exit": 0, "stdout": sha(b""), "stderr": sha(expected_err)}
+        need(old["source_sha256"] == sha(original) and old["native"] == want and
+             old["status"] == "structured-compiler-refusal", "different exact retained original native source/streams")
+        case = out / key
+        case.mkdir()
+        src = case / "source"
+        src.mkdir()
+        (src / filename).write_bytes(original)
+        module = f"module example.invalid/official-ordinary/{key}\n\ngo 1.26.3\n".encode()
+        (src / "go.mod").write_bytes(module)
+        if expected is not None:
+            (case / "retained-native.out").write_bytes(expected_err)
+        dest = case / "generated"
+        batch = case / "batch-diagnostics.json"
+        tr = run(case, "translate", [cli, "translate", "--backend", "typed-ir", "--source", src,
+                                    "--package", ".", "--out", dest, "--tests", "omit",
+                                    "--postprocess", "none", "--diagnostics", batch,
+                                    "--diagnostic-scope", "reachable"], cwd=src)
+        rec = {"id": key, "source_sha256": sha(original), "native": want, "native_reexecution": False,
+               "prior_primary": old["diagnostics"][0], "translation": streams(tr)}
+        results.append(rec)
+        if tr.returncode:
+            need(not dest.exists() and not dest.is_symlink(), "refusal published partial generated source")
+            diagnostics = json_records(tr.stderr)
+            if tr.returncode != 2 or len(diagnostics) != 1 or not batch.is_file():
+                rec["status"] = "translation-failed"
+            else:
+                actual, = diagnostics
+                raw_report = batch.read_bytes()
+                report = json.loads(raw_report)
+                need(report["schema"] == "go2rust-typed-ir-diagnostics/v1" and report["scope"] == "reachable" and
+                     report["normal_failure"] == actual and actual.get("code", "").startswith("typed-ir"),
+                     "invalid actual retained-retry diagnostic")
+                rec.update({"status": "structured-refusal", "diagnostic": actual,
+                            "same_primary_as_prior": actual == old["diagnostics"][0],
+                            "batch_sha256": sha(raw_report)})
+        else:
+            need(not batch.exists() and not any(x.is_symlink() or x.suffix == ".go" for x in dest.rglob("*")),
+                 "successful generated crate had failure report/Go source")
+            cargo_manifest = tomllib.loads((dest / "Cargo.toml").read_text())
+            cargo_lock = tomllib.loads((dest / "Cargo.lock").read_text())
+            need(not any(cargo_manifest.get(k) for k in ("dependencies", "build-dependencies", "dev-dependencies", "target", "workspace")) and
+                 len(cargo_lock.get("package", [])) == 1 and not cargo_lock["package"][0].get("dependencies") and
+                 not (dest / "build.rs").exists() and not (dest / ".cargo").exists(), "unexpected generated build dependency/effect")
+            validate_generated_source_leaves(dest, manifest["license_sha256"])
+            mapping = json.loads((dest / "go2rust-manifest.json").read_bytes())
+            ir = json.loads((dest / "go2rust-typed-ir.json").read_bytes())
+            mapped, = mapping["files"]
+            want_rs = "src/go/" + filename.removesuffix(".go") + ".rs"
+            need(mapping["backend"] == ir["backend"] == "typed-ir" and ir["legacy_fallback"] is False and
+                 mapped["go"] == filename and mapped["sha256"] == sha(original) and
+                 mapped["rust"] == want_rs and mapped["role"] == "production", "wrong physical original mapping")
+            rs = dest / want_rs
+            profiles = {}
+            rec["profiles"] = profiles
+            rec["mapped"] = {"path": want_rs, "sha256": sha(rs.read_bytes())}
+            for mode in ("debug", "release"):
+                args = [cargo, "build", "--offline", "--locked", "--jobs", "1", "--message-format=json-render-diagnostics"]
+                if mode == "release":
+                    args.append("--release")
+                built = run(case, mode + "-build", args, cwd=dest, env=rust_env)
+                result = {"build": streams(built)}
+                profiles[mode] = result
+                if built.returncode:
+                    result["status"] = "rust-build-failed"
+                    continue
+                found, = [x for x in json_records(built.stdout) if x.get("reason") == "compiler-artifact" and
+                          x.get("executable") and x.get("target", {}).get("kind") == ["bin"]]
+                exe = Path(found["executable"])
+                need(found.get("fresh") is False and exe.parent == dest / "target" / mode and
+                     found.get("manifest_path") == str(dest / "Cargo.toml") and exe.is_file() and
+                     not exe.is_symlink(), "not actual fresh generated executable")
+                crate = found["target"]["name"].replace("-", "_")
+                linked, = [x for x in (exe.parent / "deps").iterdir()
+                           if re.fullmatch(re.escape(crate) + r"-[0-9a-f]+", x.name) and
+                           x.is_file() and not x.is_symlink() and x.samefile(exe)]
+                dep_path = linked.with_suffix(".d")
+                need(dep_path.is_file() and not dep_path.is_symlink(), "missing actual executable dep-info")
+                dep = dep_path.read_bytes()
+                escaped = str(linked).replace("\\", "\\\\").replace(" ", "\\ ") + ": "
+                rule, = [line[len(escaped):] for line in dep.decode().splitlines() if line.startswith(escaped)]
+                deps = {(dest / Path(re.sub(r"\\(.)", r"\1", token))).resolve()
+                        for token in re.findall(r"(?:\\[^\r\n]|[^\\\s])+", rule)}
+                need(rs.resolve() in deps, "actual mapped original absent from linked Rust dep-info")
+                (case / (mode + "-actual-rustc.d")).write_bytes(dep)
+                execution = run(case, mode, [exe], cwd=empty, env=run_env, timeout=20)
+                result.update({"run": streams(execution), "binary_sha256": sha(exe.read_bytes()),
+                               "dep_info_sha256": sha(dep),
+                               "status": "pass" if (execution.returncode, execution.stdout, execution.stderr) ==
+                                         (0, b"", expected_err) else "runtime-mismatch"})
+            rec["status"] = "pass" if all(x["status"] == "pass" for x in profiles.values()) else "rust-build-or-run-failed"
+        need((src / filename).read_bytes() == original and (src / "go.mod").read_bytes() == module, "original source modified")
+        print(key, rec["status"], rec.get("diagnostic", ""))
+
+    (out / "receipt.json").write_text(json.dumps({
+        "schema": SCHEMA, "compiler_sha256": sha(cli.read_bytes()), "selection_sha256": sha(selection),
+        "prior_native": prior_record, "native_reexecution": False, "cases": results,
+        "go": gv.stdout.decode().strip(), "rust": rv.stdout.decode(),
+    }, sort_keys=True, indent=2) + "\n")
+    return 0 if all(x["status"] in ("pass", "structured-refusal") for x in results) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

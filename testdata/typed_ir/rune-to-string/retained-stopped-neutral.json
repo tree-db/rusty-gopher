@@ -1,0 +1,55 @@
+{
+  "artifact": 17844786091,
+  "zip_sha256": "fe59dbe3f3d20184bef3392bf24736fac107349e0c9706317d3c5b108e510dd2",
+  "case": "rune-snapshot",
+  "members": 42,
+  "rows": {
+    "native.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "base64": ""
+    },
+    "native.stderr": {
+      "bytes": 64,
+      "sha256": "2e0d2b2dba5a857bea1f748951eb02438e4be9cb51d728e4ce2360947ab2a011",
+      "base64": "CgDCgO+/ve+/vfSPv7/vv70KAFHvv73vv730j7+/77+9Cgpo4Yi0aQph77+977+977+977+977+9Cu+/vQB4Cg=="
+    },
+    "native.status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "base64": "MAo="
+    },
+    "source/main.go": {
+      "bytes": 532,
+      "sha256": "ebc96ce56d26f72b00347af0e8ff335ab980bc68dde3e16cd8bf90228cdf1b11"
+    },
+    "source/go.mod": {
+      "bytes": 66,
+      "sha256": "75a499a061ae23f69f78c478099bac4af5f6b239f60240b980a5fc2366864692"
+    },
+    "translate.status": {
+      "bytes": 2,
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    "translate.stdout": {
+      "bytes": 45,
+      "sha256": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+    },
+    "translate.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "generated/src/go/main.rs": {
+      "bytes": 8586,
+      "sha256": "1c92c0a61a1a3cfdcc0bc9ac33b8dd38e8958fb641c82d4ce4795a4b0d990b04"
+    },
+    "generated/go2rust-manifest.json": {
+      "bytes": 349,
+      "sha256": "3a8f30980751687fe4231ec71bf43923a4f8616e5af024556b2beda80412a312"
+    },
+    "generated/go2rust-typed-ir.json": {
+      "bytes": 309,
+      "sha256": "e7be51808db2862bac994eb342f49f750573ade500c465126f5907f360bb760a"
+    }
+  }
+}
