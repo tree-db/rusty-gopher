@@ -9,6 +9,9 @@ from pathlib import Path
 import shutil
 import subprocess
 
+ROOT = Path(__file__).resolve().parents[2]
+RETAINED_SHA = "395de44c34a76830bbfd2ec02c2f924c272d4d5ede3cbdf1e47a1cc49a7106fb"
+RETAINED_BYTES = 5141
 MODULE = b"module example.com/integerpanic\n\ngo 1.26.3\n"
 CASES = {
     "ordinary-return": ('''package main
@@ -134,6 +137,24 @@ def main():
         (src / "main.go").write_bytes(text.encode())
         return src
     def native(label, src, status):
+        if label == "ordinary-return":
+            hold_path = ROOT / "testdata/typed_ir/integer-panic/retained-stopped-1029.json"
+            raw = hold_path.read_bytes()
+            need(sha(raw) == RETAINED_SHA and len(raw) == RETAINED_BYTES, "different retained stopped ordinary evidence")
+            receipt = json.loads(raw)
+            need(receipt["artifact"] == 17860639895 and receipt["artifact_sha256"] == "742561fdc8c03e110787582c08b1419a6382377b1d5d0783f150f10d15eedf93", "different retained artifact owner")
+            data = {}
+            for name, record in receipt["rows"].items():
+                b = record["raw"].encode()
+                need((len(b), sha(b)) == (record["bytes"], record["sha256"]), "damaged stopped raw member "+name)
+                data[name] = b
+            need(data["source/main.go"] == (src/"main.go").read_bytes() and data["source/go.mod"] == (src/"go.mod").read_bytes(), "different retained source or module")
+            need(data["native-build.status"] == data["native.status"] == data["translate.status"] == b"0\n" and data["debug-build.status"] == b"101\n", "not exact stopped native and Rust build failure")
+            need(data["debug-build.stderr"].count(b"error[E0308]") == 1 and b"extend_from_slice" in data["debug-build.stderr"] and b"found `Vec<u8>`" in data["debug-build.stderr"], "different stopped Cargo error")
+            need(data["native.stdout"] == b"" and data["native.stderr"] == b"7\n" and status == 0, "different retained native oracle")
+            (out / "retained-stopped-1029.json").write_bytes(raw)
+            (out / "ordinary-return-native-retained.json").write_text(json.dumps({"exit":0,"stdout":sha(data["native.stdout"]),"stderr":sha(data["native.stderr"]),"native_reexecution":False},indent=2)+"\n")
+            return subprocess.CompletedProcess([],0,data["native.stdout"],data["native.stderr"])
         exe = out / (label + "-native")
         run(label + "-native-build", [go, "build", "-p=2", "-mod=readonly", "-o", exe, "."], cwd=src)
         return run(label + "-native", [exe], e=runtime, status=status)
@@ -152,9 +173,12 @@ def main():
         report = json.loads((crate / "go2rust-typed-ir.json").read_bytes())
         need(report["backend"] == "typed-ir" and report["legacy_fallback"] is False, "not typed IR")
         generated = (crate / "src/go/main.rs").read_bytes()
+        if label == "ordinary-return":
+            prior_map=json.loads((out/"retained-stopped-1029.json").read_bytes())["mapped"]
+            need(prior_map["path"]=="src/go/main.rs" and sha(generated)!=prior_map["sha256"],"corrected mapping unexpectedly unchanged")
         need(b"std::process::exit(2)" in generated and b"go_panic_message" in generated,
              label + ": real lowered panic instruction missing")
-        row = {"source_sha256": sha(text.encode()), "native": streams(oracle), "translation": streams(translated),
+        row = {"source_sha256": sha(text.encode()), "native": streams(oracle), "native_reexecution": False, "new_native_executed": label != "ordinary-return", "translation": streams(translated),
                "mapped": {"path": "src/go/main.rs", "sha256": sha(generated)}}
         for mode in ("debug", "release"):
             extra = ["--release"] if mode == "release" else []

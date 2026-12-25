@@ -47,6 +47,7 @@ jobs:
         env:
           EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
           EXPECTED_BASE: d16728db2421bd2e9aa880e328d80bdeb36baf2d
+          EXPECTED_PREVIOUS: 11dc8348bb96577189d200ef80b3f7868007c0e8
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -62,7 +63,15 @@ jobs:
             'scripts/verify/verify-typed-ir-integer-panic.py' \
             'testdata/typed_ir/integer-panic/derived-candidate-1026.json' \
             'testdata/typed_ir/integer-panic/manifest.json' \
-            'testdata/typed_ir/integer-panic/retained-1026.json')"
+            'testdata/typed_ir/integer-panic/retained-1026.json' \
+            'testdata/typed_ir/integer-panic/retained-stopped-1029.json')"
+          test "$(git rev-parse "$EVENT_HEAD^")" = "$EXPECTED_PREVIOUS"
+          test "$(git rev-parse "$EXPECTED_PREVIOUS^{tree}")" = 6dda5085f71bb125fc7861308053e36b34e01353
+          test "$(git diff --name-only "$EXPECTED_PREVIOUS" "$EVENT_HEAD")" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-integer-panic.yml' \
+            'internal/compiler/typed_ir_rust_integer_panic.go' \
+            'scripts/verify/verify-typed-ir-integer-panic.py' \
+            'testdata/typed_ir/integer-panic/retained-stopped-1029.json')"
           test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 1f99661a6ad89887ca4ac2c3a403a0b553a05f37
           python3 -IB - <<'PY'
           import hashlib, json

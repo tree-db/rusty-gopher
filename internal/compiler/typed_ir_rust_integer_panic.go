@@ -90,6 +90,6 @@ func (e irRustEmitter) plainIntegerPanicOperand(id IRTypeID, t types.Type, v str
 	// pinned operand family; uintptr's hexadecimal form is excluded.
 	return "{ let mut go_panic_message = "+irByteString(prefix)+".to_vec();\n"+
 		"go_panic_message.extend_from_slice("+v+".to_string().as_bytes());\n"+
-		"go_panic_message.extend_from_slice("+irByteString(suffix)+");\n"+
+		"go_panic_message.extend_from_slice(&("+irByteString(suffix)+"));\n"+
 		"crate::typed_ir_runtime::write_bytes(&go_panic_message);\nstd::process::exit(2);\n}\n", true, nil
 }
