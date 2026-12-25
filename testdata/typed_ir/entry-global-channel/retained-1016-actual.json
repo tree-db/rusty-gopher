@@ -1,0 +1,579 @@
+{
+  "cases": [
+    {
+      "comparison": "exact-raw-streams-and-status",
+      "id": "entry-formed-global-channel-identity",
+      "mapped": {
+        "path": "src/go/main.rs",
+        "sha256": "53c331f2f8f55e2c8396203d3541f5bf95b23d409289e46033df961ef8dc4ba5"
+      },
+      "native": {
+        "exit": 0,
+        "stderr": "50470ac100fb9440f9d25ea49bbd1b940608699393446cd731c3d0cef5f71fce",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "profiles": {
+        "debug": {
+          "binary_sha256": "bf9e652a9d401ecd8da78317ea25d78ece71e01a56efc7e4c0c554890b8fdb36",
+          "build": {
+            "exit": 0,
+            "stderr": "cd14e3e71aa1c7b77a850c4caab5c7169905bd86ec67394987c957b20dcd41a7",
+            "stdout": "ead5ac8c4e3a5468166662ec229bdcd7c7601a107954b595dc17c64d716b8040"
+          },
+          "dep_info_sha256": "67cee15f0149fc939f7e3594c6a83f3b50d2ab2f1c436d52b47b5b09ad3c87fe",
+          "run": {
+            "exit": 0,
+            "stderr": "50470ac100fb9440f9d25ea49bbd1b940608699393446cd731c3d0cef5f71fce",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "0b4c1429346fec8d3343df9c7091c09e82ef8e731bd20106d399f1aede9decc1",
+          "build": {
+            "exit": 0,
+            "stderr": "8d816161b9e5b454642168fa4da59e2594a937fb3ef15da3faa8839a99c4aef1",
+            "stdout": "4a0929307b96c7761e856d6eb00ab902249d802b2e4c5701beedbffa8afce7ea"
+          },
+          "dep_info_sha256": "a1ea0ae9b3640d251061571b3622dc41cf730439b550d488d1732d86356c199a",
+          "run": {
+            "exit": 0,
+            "stderr": "50470ac100fb9440f9d25ea49bbd1b940608699393446cd731c3d0cef5f71fce",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        }
+      },
+      "retained_neutral_oracle": false,
+      "source_sha256": "1f46aaab32b533b425c2a27716fb0bb32d8dabaf2549089e7d3e8e3dc12f48f5",
+      "status": "pass",
+      "translation": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+      }
+    },
+    {
+      "comparison": "exact-raw-streams-and-status",
+      "id": "entry-formed-named-buffered-channel",
+      "mapped": {
+        "path": "src/go/main.rs",
+        "sha256": "178b6b5f069acde31207978acf076fc6b30df353bb0bc6903dcaa2972e15f837"
+      },
+      "native": {
+        "exit": 0,
+        "stderr": "738f65806753a16a5aa162de3a5fb1729f00d14917f419daf7190c6f66634e43",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "profiles": {
+        "debug": {
+          "binary_sha256": "615a4af698e330f1b1a40875f68d9d2a3c68b3aa49114ff64a60b3b494144ef5",
+          "build": {
+            "exit": 0,
+            "stderr": "10326d34a217d90c9c92e2b119f7740c8d7290c2d2a6f7c0d80bd5e83546a6f5",
+            "stdout": "dda47624b5978de9e40a13cc466eb30f6b171564abafc5a6ba0123f2c198da95"
+          },
+          "dep_info_sha256": "31e44c2e58fb8b3c8a17941f4e3230692850b225a537f6ec29dc201020e66cfb",
+          "run": {
+            "exit": 0,
+            "stderr": "738f65806753a16a5aa162de3a5fb1729f00d14917f419daf7190c6f66634e43",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "ff7ff60ca7c5de2afbd102b2ac81ccb037cb80e1b740fc4c70389a9295d48d7a",
+          "build": {
+            "exit": 0,
+            "stderr": "6da7e04d493a59d43da63d20199c6c096dfc91df4e9f44b3d62e8cea8c87e11c",
+            "stdout": "596e636dc8462acf7ae0bc72b6b926c54913f1124252c8b541a824e0e829b9ab"
+          },
+          "dep_info_sha256": "d58003be6c0a2cbcd7e21e5e60da713b3b5794a0a23eb71ea229cea72699fc25",
+          "run": {
+            "exit": 0,
+            "stderr": "738f65806753a16a5aa162de3a5fb1729f00d14917f419daf7190c6f66634e43",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        }
+      },
+      "retained_neutral_oracle": false,
+      "source_sha256": "c23e29d8f18f81a14a9a99109039c24d1f494047bfb58e4052a16507c9356a64",
+      "status": "pass",
+      "translation": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+      }
+    },
+    {
+      "batch_sha256": "193138c487f82db033c15b5d16fd6d36e350af4fb824d6772107a816d89a808a",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 33,
+        "detail": "go worker accesses shared source global storage",
+        "line": 4,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "go worker accesses shared source global storage",
+      "id": "entry-global-second-write",
+      "native": {
+        "exit": 0,
+        "stderr": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "8558a2749bcebc67dcb2e530ea93a2bb3ce40f06d8fd85f7b05d69dadaf6da34",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "8b89654bab9852fb911501939e337dd5e9b281197e6f1dd70da0786f2401eb56",
+        "stdout": "0ae8a64bd446bebfaed8c3ad5ae12ce4376b68a17e3724bb5bfd00a9814569ac"
+      }
+    },
+    {
+      "batch_sha256": "25cbbf8b82946ce26b1421b5da7a68cf2c1cea103c4d287982ca2caa1b596edb",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 42,
+        "detail": "go worker accesses shared source global storage",
+        "line": 4,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "go worker accesses shared source global storage",
+      "id": "entry-global-conditional-write",
+      "native": {
+        "exit": 0,
+        "stderr": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "497181140180a96ec17bac0ac5d2221d1f4afbb255c74a51cb0823222c434255",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "32793d9acfc0fb6f4c22a4f2dd089126b8e36408bd025456508c3f58015175b9",
+        "stdout": "983b07e691f0f3c66f0bdbc58cf598e3916a9a9bedf166b26ed5fa1ca4f83148"
+      }
+    },
+    {
+      "batch_sha256": "bacf854f280ef41852b857d6c9cb47ab5d0f61c4be842a22d6166d92a3f607ae",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 51,
+        "detail": "go worker accesses shared source global storage",
+        "line": 4,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "go worker accesses shared source global storage",
+      "id": "entry-global-loop-write",
+      "native": {
+        "exit": 0,
+        "stderr": "1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "3ddabdf75551757cda1b98cd51d1082de672cf8c826895188f3378a198dcec39",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "f05075c8095792b0f3f74a2dfbd332bc91cf123f75746c211a6ce320df717164",
+        "stdout": "cfa97d9b566912e530c607dfce8e4b6e23b1db2fd031958b4ee70327b8049b0d"
+      }
+    },
+    {
+      "batch_sha256": "71572de144f7100e33f4fa1eb573f6f3931f16acd93e2626765bf22d20a851f6",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 26,
+        "detail": "go worker accesses shared source global storage",
+        "line": 5,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "go worker accesses shared source global storage",
+      "id": "entry-global-nonentry-write",
+      "native": {
+        "exit": 0,
+        "stderr": "7de1555df0c2700329e815b93b32c571c3ea54dc967b89e81ab73b9972b72d1d",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "32e5392b052e77f3c1f3bbbb312c53a1692763258293989d4cda1d2b0cff4836",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "25fc51b317fed0e63b00e1797d6efdd63078dadad676f298058e8dca0538a626",
+        "stdout": "16251b43dd7ac8821c2d849bc7f2761da20c21ba9e1d68a7da48cf17be3b1e0e"
+      }
+    },
+    {
+      "batch_sha256": "1b3c14471d0c3bb0bc0165aff3036021525e3f4e311c6f3f0d9a98ec4a3dd56b",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 54,
+        "detail": "go worker accesses shared source global storage",
+        "line": 4,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "go worker accesses shared source global storage",
+      "id": "entry-global-addressed",
+      "native": {
+        "exit": 0,
+        "stderr": "6651dd03e14b420a955ea74d48cbb21a411add9a80077ecc9804522c6c557bc1",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "c60a5014243e3cba3c05a33a56ef75e2f2a5189e0875b2af7c2e58ce1087d1d6",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "5bf2e3a9d737bb03fc692604fed8ee401adcf8f9116df3510716bd1592e337ed",
+        "stdout": "9f0d8bc36cd6ba519e131137b90222aec8e8f403441c9274d46552387a13a68c"
+      }
+    },
+    {
+      "batch_sha256": "bbf8f242f7a8f7225334c1a34532611e455d3e2370ef9b7fe41a762ba03cab20",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 84,
+        "detail": "go worker accesses shared source global storage",
+        "line": 5,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "go worker accesses shared source global storage",
+      "id": "entry-global-earlier-worker",
+      "native": {
+        "exit": 0,
+        "stderr": "1322fe87c16c42c2de423402fee59e5a8babe12f8f6fa8c9fc7d3a9fd4f72953",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "454f2a0f8b0a57f92869bfde8dcd7945a325b75957642a1eff4391dbc902b84e",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "8a9b33161ddd166447a66120c73bd847c5f1580255e3e3fd32cdf79d95bb43a7",
+        "stdout": "3b2e12b5c492a93ade9dda26f7b3606479fbdae9a5db9053234bf6a42a4e3fd4"
+      }
+    },
+    {
+      "batch_sha256": "28855d61432c1b08228379e2d107171491470301fdbf4ddfc5229467a0296568",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 46,
+        "detail": "go worker accesses shared source global storage",
+        "line": 5,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "go worker accesses shared source global storage",
+      "id": "entry-global-earlier-call",
+      "native": {
+        "exit": 0,
+        "stderr": "be12e05037b050dcbbbd4339b8dbb0afb703874a46b0b8d209ec3e2c83fb8e80",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "e497f648ea13272d9a56647bfe3732bd86c342adfa8a4c7ccb16f96e176663c4",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "ab399a85f1a096c8aa7344c12fcf3f6d5e1a9e912401fb2a4bc6f1fc62a4d7cb",
+        "stdout": "fae64a65e5c9f1291de7ffab25f5d3e74ebe6ba85610b831229a4a24952a887d"
+      }
+    },
+    {
+      "batch_sha256": "4acf1f1f36e4f312868dc49f43e11db8372cb6c5d218d812d1c17a2044ead74c",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 33,
+        "detail": "go worker accesses shared source global storage",
+        "line": 4,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "go worker accesses shared source global storage",
+      "id": "entry-global-reentrant-main",
+      "native": {
+        "exit": 0,
+        "stderr": "917df3320d778ddbaa5c5c7742bc4046bf803c36ed2b050f30844ed206783469",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "2d5542db6fe3e2433e2711cb85bc9f1c0b338fff7094f85d320cf00d255ec2e4",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "8b89654bab9852fb911501939e337dd5e9b281197e6f1dd70da0786f2401eb56",
+        "stdout": "c3f30496ebfba124b8e9d0f92d0106948699be6a7a9450843eb079ac00a83565"
+      }
+    },
+    {
+      "batch_sha256": "51c382cd5b239520c424399d5ba93b50d120e08065c5f8f50d37db9b910289de",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 34,
+        "detail": "go worker accesses shared source global storage",
+        "line": 4,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "go worker accesses shared source global storage",
+      "id": "entry-global-non-send-element",
+      "native": {
+        "exit": 0,
+        "stderr": "25d4f2a86deb5e2574bb3210b67bb24fcc4afb19f93a7b65a057daa874a9d18e",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "55ab13a2e9a8488e8371949bf57f6f210d91e7b65222712638af8a67cedeb6f4",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "afffa00828f59093e0fc91261536f0ee18c8b1a86f38bdebcd2570820b3cfefd",
+        "stdout": "1acbd0d6c59ab258bb16dfc6c41ceb33f34e2a4ab7b4ca8ecd1d1aec47dcb26b"
+      }
+    },
+    {
+      "batch_sha256": "c2179f134a2a22a72dd7b81a8f3807c39e5069c3b2716a424b54d710a2459065",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 27,
+        "detail": "go worker accesses shared source global storage",
+        "line": 5,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "go worker accesses shared source global storage",
+      "id": "entry-global-nonmake-formation",
+      "native": {
+        "exit": 0,
+        "stderr": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "235fdbe40d9a7f1a9eb4cfd7b432df17415a86030239dbf7e836980679917c69",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "9ab9e4f0b2af358978aa6633422009097402178d297a661553d4862f1fa8300d",
+        "stdout": "063e5b3c0e30946bb862823c1d66d7d3fe457ad4032013487929ebe3cb5c9b87"
+      }
+    },
+    {
+      "batch_sha256": "25021ff532464ae0a89af32022e1bbd5a8dfb994890e2e79624f7ac0d611a1cd",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 33,
+        "detail": "go worker accesses shared source global storage",
+        "line": 5,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "go worker accesses shared source global storage",
+      "id": "entry-global-earlier-startup-worker",
+      "native": {
+        "exit": 0,
+        "stderr": "1a252402972f6057fa53cc172b52b9ffca698e18311facd0f3b06ecaaef79e17",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "5f7e789c8dad586f72a21b6a957cea0b6c0ca27d0422b80efe8fed5df6a258e1",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "2e40dc6c235d70130b7920f7ea3aa530bb624cf092158b105698fa8193ff0067",
+        "stdout": "50d64f647eae1db06f3d33c7f7aef8c4a353fbeae70ac14e0487cbe88122d16a"
+      }
+    },
+    {
+      "batch_sha256": "63fae687bad5ce07650410bccd33a386eb51e43e59178227bffe60057a37ceb1",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 33,
+        "detail": "go worker accesses shared source global storage",
+        "line": 5,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "go worker accesses shared source global storage",
+      "id": "entry-global-earlier-startup-write",
+      "native": {
+        "exit": 0,
+        "stderr": "9a92adbc0cee38ef658c71ce1b1bf8c65668f166bfb213644c895ccb1ad07a25",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "875c8982981ce9657180e890de3a981ef823db7567be44760c3f93e3781b9407",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "2e40dc6c235d70130b7920f7ea3aa530bb624cf092158b105698fa8193ff0067",
+        "stdout": "8ed4da9019fc5186ea55eb5f057f647d1d6264dcb76a411aa907f910d9153897"
+      }
+    },
+    {
+      "comparison": "exact-raw-streams-and-status",
+      "id": "fixedbugs-bug067",
+      "mapped": {
+        "path": "src/go/bug067.rs",
+        "sha256": "5c9a86fa8c240d7e21952ddd94d5ba6f8eeec7bad556f286d7cb7fcbe6098498"
+      },
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": false,
+      "neutral_native_executed": false,
+      "prior_primary": {
+        "code": "typed-ir-unsupported",
+        "column": 5,
+        "detail": "go worker accesses shared source global storage",
+        "line": 13,
+        "path": "bug067.go"
+      },
+      "profiles": {
+        "debug": {
+          "binary_sha256": "9631abc10d41d5969c97d4210cb23a39acfc312128dfcdf8a382dbb7a9a5b564",
+          "build": {
+            "exit": 0,
+            "stderr": "76124d0b61f46670c7ae8614f495153a503a0e551d22eefbdc4ad585b4417862",
+            "stdout": "9cb6d50e2422ba6b6ec8b2d52650fb2dfbc30af5cc84a22bad3f388917001246"
+          },
+          "dep_info_sha256": "93da58d7d1bbfbd1708afe893ac1ef0066a93aaa0f0cf128cd71974e006b4670",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "3d85679b0f4f1c1e01aeb4eaa0db65f1158d187155888a03c20f29d04f1c43d9",
+          "build": {
+            "exit": 0,
+            "stderr": "4f6dfe66d270b431c7daa0b34856e1fe976544bada14bad1cad019929159d498",
+            "stdout": "1d044d9131c9c7fabda7d435424c3413bc8b5013f157fc94e4817ceb9864736e"
+          },
+          "dep_info_sha256": "a32d683bc8150e1acf072da266976a60bb186ac60700bd78aa76fc8a2706b09c",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        }
+      },
+      "retained_neutral_oracle": false,
+      "source_sha256": "9151da8862a82fc6f6902425799bf886ea1c8707737b895cf3144f46ba681963",
+      "status": "pass",
+      "translation": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+      }
+    }
+  ],
+  "compiler_sha256": "aaa50b7eb23d2c8418289be59575a0ba3440ebe6d4558fb172075ff87c7241de",
+  "go": "go version go1.26.3 linux/amd64",
+  "go_compiler_source_pins": [],
+  "native_reexecution": false,
+  "prior_candidate": {
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 5,
+      "detail": "go worker accesses shared source global storage",
+      "line": 13,
+      "path": "bug067.go"
+    },
+    "path": "testdata/typed_ir/entry-global-channel/retained-1014.json",
+    "sha256": "a763fd8c4dca1df9125ea65d914b895e0e513c93ae4d524315c8db8a15105620"
+  },
+  "prior_native": {
+    "artifact": 17859235180,
+    "artifact_sha256": "ced0c4b9bab1acb5939988f7d1e1999565bd1a1b6a4a626fd8cbf930a36c5432",
+    "pr": 1014,
+    "receipt_path": "testdata/typed_ir/entry-global-channel/retained-1014.json",
+    "receipt_sha256": "a763fd8c4dca1df9125ea65d914b895e0e513c93ae4d524315c8db8a15105620",
+    "run": 51811453708
+  },
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "selection_sha256": "afba315b36d4372b49432c6f6bd4a7183dfbe0f58788397c71c00dc18489e886"
+}

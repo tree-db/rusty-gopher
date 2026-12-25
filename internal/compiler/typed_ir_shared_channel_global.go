@@ -7,9 +7,10 @@ import (
     "go/types"
 )
 
-// One original package-initialized channel binding, never reassigned or
-// addressed. The header identity is process-wide; only the channel's
-// existing typed synchronized queue is shared by generated workers.
+// One original channel binding formed by its certified package
+// initializer or by a unique pre-worker entry assignment, never
+// subsequently reassigned or addressed. Only the synchronized channel
+// header identity/queue is shared by generated workers.
 type typedIRSharedChannelGlobal struct {
     symbol IRSymbolID
     initializer *IRFunction
@@ -81,13 +82,11 @@ func typedIRProveSharedChannelGlobal(p *IRProgram,id IRSymbolID)(typedIRSharedCh
         symbol.Parent()!=source.Type.Scope()||source.Type.Scope().Lookup(symbol.Name())!=symbol{return bad,false}
     selected:=0
     for _,g:=range pkg.Globals{if g==id{selected++}}
-    if selected!=1||pkg.InitFunction==0||len(pkg.InitOrder)!=len(source.Info.InitOrder){return bad,false}
+    if selected!=1||len(pkg.InitOrder)!=len(source.Info.InitOrder){return bad,false}
     for j,entry:=range pkg.InitOrder{if entry!=source.Info.InitOrder[j]{return bad,false}}
-    initializer:=p.Function(pkg.InitFunction)
-    if initializer==nil||!initializer.InitOwner||initializer.Package!=s.Package||initializer.Decl!=nil||
-        initializer.ManualAdapter!=0||initializer.localResource!=nil{return bad,false}
     var call *ast.CallExpr
     var initialExpr ast.Expr
+    zeroDeclaration:=false
     declarations:=0
     for _,fid:=range pkg.Files{
         if fid==0||int(fid)>=len(p.Files)||p.Files[fid].AST==nil||p.Files[fid].Package!=s.Package{return bad,false}
@@ -98,42 +97,67 @@ func typedIRProveSharedChannelGlobal(p *IRProgram,id IRSymbolID)(typedIRSharedCh
                 for _,name:=range v.Names{
                     if source.Info.Defs[name]!=symbol{continue}
                     declarations++
-                    if len(v.Names)!=1||len(v.Values)!=1{return bad,false}
+                    if len(v.Names)!=1{return bad,false}
+                    if len(v.Values)==0{
+                        if v.Type==nil{return bad,false}
+                        declared,known:=source.Info.Types[v.Type]
+                        if !known||!declared.IsType()||declared.Type==nil||!types.Identical(declared.Type,symbol.Type()){return bad,false}
+                        zeroDeclaration=true
+                        continue
+                    }
+                    if len(v.Values)!=1{return bad,false}
                     initialExpr=v.Values[0]
                     call,_=ast.Unparen(initialExpr).(*ast.CallExpr)
-                    if call==nil||call.Ellipsis.IsValid()||len(call.Args)<1||len(call.Args)>2{return bad,false}
-                    fun,ok:=ast.Unparen(call.Fun).(*ast.Ident)
-                    if !ok||source.Info.Uses[fun]!=types.Universe.Lookup("make"){return bad,false}
-                    result,known:=source.Info.Types[call]
-                    if !known||result.Type==nil||!types.Identical(result.Type,symbol.Type()){return bad,false}
-                    if len(call.Args)==2{
-                        capacity,known:=source.Info.Types[ast.Unparen(call.Args[1])]
-                        if !known||capacity.Value==nil||capacity.Value.Kind()!=constant.Int||constant.Sign(capacity.Value)<0{return bad,false}
-                    }
                 }
             }
         }
     }
-    if declarations!=1||call==nil{return bad,false}
-    makeSpan,storeSpan:=p.SpanNode(call),p.SpanNode(initialExpr)
+    if declarations!=1{return bad,false}
+    var initializer *IRFunction
+    var storeNode ast.Node
+    var entryLHS *ast.Ident
+    if zeroDeclaration{
+        if initialExpr!=nil||call!=nil{return bad,false}
+        owner,assignment,maker,lhs,proved:=typedIRSharedChannelEntryFormation(p,source,symbol,s.Package)
+        if !proved{return bad,false}
+        initializer,storeNode,call,entryLHS=owner,assignment,maker,lhs
+    }else{
+        if pkg.InitFunction==0||initialExpr==nil{return bad,false}
+        initializer=p.Function(pkg.InitFunction)
+        if initializer==nil||!initializer.InitOwner||initializer.Package!=s.Package||initializer.Decl!=nil||
+            initializer.ManualAdapter!=0||initializer.localResource!=nil{return bad,false}
+        storeNode=initialExpr
+    }
+    if call==nil||call.Ellipsis.IsValid()||len(call.Args)<1||len(call.Args)>2{return bad,false}
+    fun,ok:=ast.Unparen(call.Fun).(*ast.Ident)
+    if !ok||source.Info.Uses[fun]!=types.Universe.Lookup("make"){return bad,false}
+    result,known:=source.Info.Types[call]
+    if !known||result.Type==nil||!types.Identical(result.Type,symbol.Type()){return bad,false}
+    if len(call.Args)==2{
+        capacity,known:=source.Info.Types[ast.Unparen(call.Args[1])]
+        if !known||capacity.Value==nil||capacity.Value.Kind()!=constant.Int||constant.Sign(capacity.Value)<0{return bad,false}
+    }
+    makeSpan,storeSpan:=p.SpanNode(call),p.SpanNode(storeNode)
     if makeSpan.File==0||storeSpan.File!=makeSpan.File{return bad,false}
     initRows:=0
     for _,entry:=range pkg.InitOrder{
         if entry==nil||entry.Rhs==nil{return bad,false}
         for _,v:=range entry.Lhs{
             if v!=symbol{continue}
-            if len(entry.Lhs)!=1||entry.Rhs!=initialExpr{return bad,false}
+            if zeroDeclaration||len(entry.Lhs)!=1||entry.Rhs!=initialExpr{return bad,false}
             initRows++
         }
     }
-    if initRows!=1{return bad,false}
-    // Complete original checker-use census; initial scope deliberately
-    // requires the binding's own package and no address/binding writes.
+    if (!zeroDeclaration&&initRows!=1)||(zeroDeclaration&&initRows!=0){return bad,false}
+    // Complete checker-use census: one exact entry LHS if applicable,
+    // otherwise no source writes at all; every other use is read-only.
+    entryWrites:=0
     for _,owner:=range p.Packages[1:]{
         if owner.Source==nil||owner.Source.Info==nil{return bad,false}
         for use,obj:=range owner.Source.Info.Uses{
             if obj!=symbol{continue}
             if owner.Source!=source{return bad,false}
+            if entryLHS!=nil&&use==entryLHS{entryWrites++;continue}
             var parents map[ast.Node]ast.Node
             for _,file:=range source.Files{
                 if file.Pos()<=use.Pos()&&use.End()<=file.End(){
@@ -144,6 +168,7 @@ func typedIRProveSharedChannelGlobal(p *IRProgram,id IRSymbolID)(typedIRSharedCh
             if parents==nil||!typedIRGoCaptureRead(source,parents,use){return bad,false}
         }
     }
+    if (entryLHS==nil&&entryWrites!=0)||(entryLHS!=nil&&entryWrites!=1){return bad,false}
     // Independent final checked IR census. No root address, indirect
     // storage observation, unknown root operation or worker-side write.
     var storePlace IRPlaceID
@@ -167,17 +192,18 @@ func typedIRProveSharedChannelGlobal(p *IRProgram,id IRSymbolID)(typedIRSharedCh
                     case IRStore:
                         if f!=initializer||op.Span!=storeSpan||len(op.Inputs)!=1||len(op.Results)!=0||
                             op.Inputs[0]==0||int(op.Inputs[0])>=len(f.Values)||f.Values[op.Inputs[0]].Type!=s.Type{return bad,false}
-                        defCount:=0
-                        for _,maker:=range block.Instrs[:at]{
+                        defCount,makerAt:=0,-1
+                        for k,maker:=range block.Instrs[:at]{
                             for _,v:=range maker.Results{
                                 if v!=op.Inputs[0]{continue}
                                 if maker.Op!=IRMake||maker.Span!=makeSpan||maker.Type!=s.Type||len(maker.Results)!=1||
                                     len(maker.Inputs)!=len(call.Args)-1||maker.Symbol==0||int(maker.Symbol)>=len(p.Symbols)||
                                     p.Symbols[maker.Symbol].Object!=types.Universe.Lookup("make"){return bad,false}
-                                defCount++
+                                defCount++;makerAt=k
                             }
                         }
                         if defCount!=1{return bad,false}
+                        if entryLHS!=nil&&!typedIRSharedChannelEntryPrefix(p,f,block,at,makerAt,id,op.Inputs[0]){return bad,false}
                         stores++;storePlace=place
                     default:return bad,false
                     }

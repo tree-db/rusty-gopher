@@ -34,6 +34,7 @@ type typedIROwnedV7ResourceReceipt struct{
 	RootModuleSHA256 string `json:"root_module_sha256"`
 	RuntimeSHA256 map[string]string `json:"runtime_sha256"`
 	ErrorRoots []typedIROwnedV7RootReceipt `json:"error_roots"`
+	OrdinaryForwarding *typedIROwnedForwardingReceipt `json:"ordinary_forwarding,omitempty"`
 }
 
 func(e irRustEmitter) ownedV7Type(id IRTypeID)(string,bool,error){
@@ -184,9 +185,14 @@ func appendTypedIROwnedV7Assets(e irRustEmitter,root *strings.Builder,out map[st
 	if err!=nil||!inPathOwnedV7(p.Compiler.root,p.manualManifestPath){return fmt.Errorf("different actual v7 manifest custody")}
 	receipt:=typedIRManualAssetReceipt{Schema:"go2rust-manual-adapters/receipt-v6",ManifestPath:filepath.ToSlash(rel),ManifestSHA256:typedIRManualDigest(p.manualPlan.manifest)}
 	if in.manifest.Schema==typedIROwnedV8Schema{receipt.Schema="go2rust-manual-adapters/receipt-v7"}
+	if in.manifest.Schema==typedIROwnedV9Schema{receipt.Schema="go2rust-manual-adapters/receipt-v8"}
 	resource:=&typedIROwnedV7ResourceReceipt{ID:"go.resource/v1:"+in.manifest.Resource.Package+"#"+in.manifest.Resource.Type,
 		Spec:in.manifest.Resource,HandPath:"src/hand_operations.rs",HandSHA256:typedIRManualDigest(in.rust),
 		RootModulePath:"src/generated_resource.rs",RuntimeSHA256:map[string]string{},ErrorRoots:[]typedIROwnedV7RootReceipt{}}
+	if in.manifest.Schema==typedIROwnedV9Schema{
+		if in.forwardIR==nil{return fmt.Errorf("missing actual generated forwarder receipt")}
+		forward,err:=in.forwardIR.receipt(p);if err!=nil{return err};resource.OrdinaryForwarding=forward
+	}
 	add:=func(path string,data []byte)error{
 		if len(data)==0{return fmt.Errorf("empty actual v7 asset %s",path)}
 		if _,ok:=out[path];ok{return fmt.Errorf("duplicate actual v7 asset %s",path)}
@@ -212,7 +218,9 @@ func appendTypedIROwnedV7Assets(e irRustEmitter,root *strings.Builder,out map[st
 		{"go_native_readonly_snapshot",typedIRManualReadonlySnapshotRuntime},
 		{"go_native_owned_resource_lifecycle",typedIROwnedV7Runtime},
 	}
-	if in.manifest.Schema==typedIROwnedV8Schema{runtimes=append(runtimes,struct{name string;raw []byte}{"go_native_visible_byte_input",typedIROwnedVisibleByteRuntime})}
+	hasVisible:=false
+	for _,op:=range in.operations{if op.visibleByte!=nil{hasVisible=true}}
+	if in.manifest.Schema==typedIROwnedV8Schema||in.manifest.Schema==typedIROwnedV9Schema&&hasVisible{runtimes=append(runtimes,struct{name string;raw []byte}{"go_native_visible_byte_input",typedIROwnedVisibleByteRuntime})}
 	for _,rt:=range runtimes{
 		path:="src/"+rt.name+".rs"
 		if err:=add(path,rt.raw);err!=nil{return err}

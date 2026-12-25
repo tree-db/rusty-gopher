@@ -13,6 +13,11 @@ import (
 
 func typedIROwnedLifecycleDirectHandleFence(p *IRProgram,owner *types.Named,
 	contracts []*typedIROwnedLifecycleContract)error{
+	return typedIROwnedLifecycleHandleFence(p,owner,contracts,nil)
+}
+
+func typedIROwnedLifecycleHandleFence(p *IRProgram,owner *types.Named,
+	contracts []*typedIROwnedLifecycleContract,forward *typedIROwnedForwarderSourcePlan)error{
 	fail:=func(reason string)error{return fmt.Errorf("unproved checked direct owned-resource handle use: %s",reason)}
 	if err:=typedIROwnedLifecycleLayoutFence(p,owner,nil,contracts);err!=nil{return err}
 	pointer:=types.NewPointer(owner)
@@ -28,38 +33,9 @@ func typedIROwnedLifecycleDirectHandleFence(p *IRProgram,owner *types.Named,
 		}
 	}
 	if construct==nil{return fail("actual checked owned constructor")}
-	containsHandle:=func(t types.Type)bool{
-		seen:=map[types.Type]bool{}
-		var visit func(types.Type)bool
-		visit=func(t types.Type)bool{
-			if t==nil{return false}
-			switch x:=t.(type){case *types.Tuple:if x==nil{return false};case *types.Signature:if x==nil{return false}}
-			t=types.Unalias(t)
-			if isHandle(t)||types.Identical(t,owner){return true}
-			if seen[t]{return false};seen[t]=true
-			switch x:=t.(type){
-			case *types.Named:
-				for j:=0;j<x.TypeArgs().Len();j++{if visit(x.TypeArgs().At(j)){return true}}
-				return visit(x.Underlying())
-			case *types.Pointer:return visit(x.Elem())
-			case *types.Array:return visit(x.Elem())
-			case *types.Slice:return visit(x.Elem())
-			case *types.Map:return visit(x.Key())||visit(x.Elem())
-			case *types.Chan:return visit(x.Elem())
-			case *types.Struct:for j:=0;j<x.NumFields();j++{if visit(x.Field(j).Type()){return true}}
-			case *types.Tuple:for j:=0;j<x.Len();j++{if visit(x.At(j).Type()){return true}}
-			case *types.Signature:
-				if x.Recv()!=nil&&visit(x.Recv().Type()){return true};return visit(x.Params())||visit(x.Results())
-			case *types.Interface:
-				x.Complete();for j:=0;j<x.NumMethods();j++{if visit(x.Method(j).Type()){return true}}
-				for j:=0;j<x.NumEmbeddeds();j++{if visit(x.EmbeddedType(j)){return true}}
-			case *types.TypeParam:return visit(x.Constraint())
-			case *types.Union:for j:=0;j<x.Len();j++{if visit(x.Term(j).Type()){return true}}
-			}
-			return false
-		}
-		return visit(t)
-	}
+	containsHandle:=func(t types.Type)bool{return typedIROwnedLifecycleMentions(owner,t)}
+	if forward!=nil&&(forward.program!=p||forward.owner!=owner||len(forward.byOrigin)==0){return fail("actual checked ordinary owner forwarding roster")}
+	isForwarder:=func(fn *types.Func)bool{return forward!=nil&&fn!=nil&&forward.byOrigin[fn.Origin()]!=nil}
 	for _,file:=range p.Files[1:]{
 		pkg:=p.SourcePackage(file.Package)
 		if pkg==nil||pkg.Info==nil||file.AST==nil{return fail("actual checked source file")}
@@ -79,7 +55,7 @@ func typedIROwnedLifecycleDirectHandleFence(p *IRProgram,owner *types.Named,
 			for ancestor:=parents.parent[call];ancestor!=nil;ancestor=parents.parent[ancestor]{
 				switch ancestor.(type){case *ast.FuncLit,*ast.GoStmt,*ast.DeferStmt:return false}
 			}
-			return selected[fn]!=nil
+			return selected[fn]!=nil||isForwarder(fn)
 		}
 		var problem ast.Node
 		ast.Inspect(file.AST,func(n ast.Node)bool{
@@ -88,7 +64,7 @@ func typedIROwnedLifecycleDirectHandleFence(p *IRProgram,owner *types.Named,
 			case *ast.FuncDecl:
 				if bodies[x]{return false}
 				fn,_:=info.Defs[x.Name].(*types.Func)
-				if fn!=nil&&containsHandle(fn.Type()){problem=n;return false}
+				if fn!=nil&&containsHandle(fn.Type())&&!isForwarder(fn){problem=n;return false}
 			case *ast.TypeSpec:
 				obj,_:=info.Defs[x.Name].(*types.TypeName)
 				if obj==owner.Obj(){return false}
@@ -101,7 +77,7 @@ func typedIROwnedLifecycleDirectHandleFence(p *IRProgram,owner *types.Named,
 				if v,ok:=info.Defs[x].(*types.Var);ok&&containsHandle(v.Type()){
 					if !isHandle(v.Type())||!local(x){problem=n;return false}
 				}
-				if fn,ok:=info.Uses[x].(*types.Func);ok&&selected[fn.Origin()]!=nil{
+				if fn,ok:=info.Uses[x].(*types.Func);ok&&(selected[fn.Origin()]!=nil||isForwarder(fn)){
 					ref:=ast.Expr(x)
 					if sel,ok:=parents.parent[x].(*ast.SelectorExpr);ok&&sel.Sel==x{ref=sel}
 					if !directCall(ref,fn.Origin()){problem=n;return false}
@@ -141,7 +117,17 @@ func typedIROwnedLifecycleDirectHandleFence(p *IRProgram,owner *types.Named,
 				// Parenthesized expression is checked at its original
 				// inner operand once; all parent context is retained.
 				if _,ok:=e.(*ast.ParenExpr);ok{return true}
-				if !local(e){problem=n;return false}
+				if !local(e){
+					if forward!=nil&&typedIROwnedLifecycleNil(info,e){
+						node:=climb(e)
+						if call,ok:=parents.parent[node].(*ast.CallExpr);ok{
+							if target:=forward.directTarget(info,call);target!=nil&&directCall(call.Fun,target.origin){
+								for j,arg:=range call.Args{if arg==node&&target.params[j]!=nil{return true}}
+							}
+						}
+					}
+					problem=n;return false
+				}
 				node:=climb(e)
 				for parent:=parents.parent[node];parent!=nil;parent=parents.parent[parent]{
 					if _,ok:=parent.(*ast.FuncLit);ok{problem=n;return false}
@@ -158,6 +144,12 @@ func typedIROwnedLifecycleDirectHandleFence(p *IRProgram,owner *types.Named,
 					if parent.Op==token.EQL||parent.Op==token.NEQ{
 						other:=parent.X;if parent.X==node{other=parent.Y}
 						if typedIROwnedLifecycleNil(info,other)||local(other){return true}
+					}
+				case *ast.CallExpr:
+					if forward!=nil{
+						if target:=forward.directTarget(info,parent);target!=nil&&directCall(parent.Fun,target.origin){
+							for j,arg:=range parent.Args{if arg==node&&target.params[j]!=nil{return true}}
+						}
 					}
 				case *ast.SelectorExpr:
 					if parent.X==node{
@@ -181,4 +173,40 @@ func typedIROwnedLifecycleDirectHandleFence(p *IRProgram,owner *types.Named,
 		if problem!=nil{return fail(p.Compiler.fs.PositionFor(problem.Pos(),false).String())}
 	}
 	return nil
+}
+
+func typedIROwnedLifecycleMentions(owner *types.Named,t types.Type)bool{
+	if owner==nil{return false}
+	pointer:=types.NewPointer(owner)
+	isHandle:=func(t types.Type)bool{return t!=nil&&types.Identical(t,pointer)}
+		seen:=map[types.Type]bool{}
+		var visit func(types.Type)bool
+		visit=func(t types.Type)bool{
+			if t==nil{return false}
+			switch x:=t.(type){case *types.Tuple:if x==nil{return false};case *types.Signature:if x==nil{return false}}
+			t=types.Unalias(t)
+			if isHandle(t)||types.Identical(t,owner){return true}
+			if seen[t]{return false};seen[t]=true
+			switch x:=t.(type){
+			case *types.Named:
+				for j:=0;j<x.TypeArgs().Len();j++{if visit(x.TypeArgs().At(j)){return true}}
+				return visit(x.Underlying())
+			case *types.Pointer:return visit(x.Elem())
+			case *types.Array:return visit(x.Elem())
+			case *types.Slice:return visit(x.Elem())
+			case *types.Map:return visit(x.Key())||visit(x.Elem())
+			case *types.Chan:return visit(x.Elem())
+			case *types.Struct:for j:=0;j<x.NumFields();j++{if visit(x.Field(j).Type()){return true}}
+			case *types.Tuple:for j:=0;j<x.Len();j++{if visit(x.At(j).Type()){return true}}
+			case *types.Signature:
+				if x.Recv()!=nil&&visit(x.Recv().Type()){return true};return visit(x.Params())||visit(x.Results())
+			case *types.Interface:
+				x.Complete();for j:=0;j<x.NumMethods();j++{if visit(x.Method(j).Type()){return true}}
+				for j:=0;j<x.NumEmbeddeds();j++{if visit(x.EmbeddedType(j)){return true}}
+			case *types.TypeParam:return visit(x.Constraint())
+			case *types.Union:for j:=0;j<x.Len();j++{if visit(x.Term(j).Type()){return true}}
+			}
+			return false
+		}
+		return visit(t)
 }
