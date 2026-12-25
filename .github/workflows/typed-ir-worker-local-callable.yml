@@ -1,0 +1,113 @@
+name: Ordinary typed-IR worker-local callable effect
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-worker-local-callable.yml'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'internal/compiler/**'
+      - 'testdata/typed_ir/worker-local-callable/**'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-worker-local-callable-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  worker-local-callable:
+    name: Optional / ordinary worker-local callable effect
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-worker-local-callable' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Build exact prospective compiler
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 108701edee1291fdd496871d203a08d97261e59d
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-worker-local-callable.yml' \
+            'internal/compiler/typed_ir_go_thread.go' \
+            'internal/compiler/typed_ir_instance_bindings.go' \
+            'internal/compiler/typed_ir_lower_instances.go' \
+            'internal/compiler/typed_ir_worker_local_callable.go' \
+            'testdata/typed_ir/worker-local-callable/manifest.json' \
+            'testdata/typed_ir/worker-local-callable/retained-1014.json')"
+          test "$(git rev-parse "$EXPECTED_BASE:scripts/verify/replay-measured-ordinary.py")" = 0f44515f8cb95de51c857e39f4f37a50e53ba527
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/worker-local-callable-compiler" .
+          {
+            printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nevent_base=%s\nactual_base=%s\nhead=%s\n' \
+              "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_BASE" "$EXPECTED_BASE" "$EVENT_HEAD"
+            sha256sum "$tmp/worker-local-callable-compiler"
+          } > "$tmp/worker-local-callable-provenance.txt"
+      - name: Actual native/Rust worker-local callable effects and retained original
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          python3 -IB scripts/verify/replay-measured-ordinary.py \
+            --compiler "$tmp/worker-local-callable-compiler" --manifest testdata/typed_ir/worker-local-callable/manifest.json --go "$(command -v go)" \
+            --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" \
+            --out "$tmp/worker-local-callable-proof"
+      - name: Retain exact source and actual execution evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-checked-worker-local-callable-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/worker-local-callable-provenance.txt
+            ${{ runner.temp }}/worker-local-callable-proof/*.json
+            ${{ runner.temp }}/worker-local-callable-proof/*.stdout
+            ${{ runner.temp }}/worker-local-callable-proof/*.stderr
+            ${{ runner.temp }}/worker-local-callable-proof/*.status
+            ${{ runner.temp }}/worker-local-callable-proof/*/*.json
+            ${{ runner.temp }}/worker-local-callable-proof/*/*.stdout
+            ${{ runner.temp }}/worker-local-callable-proof/*/*.stderr
+            ${{ runner.temp }}/worker-local-callable-proof/*/*.status
+            ${{ runner.temp }}/worker-local-callable-proof/*/*.d
+            ${{ runner.temp }}/worker-local-callable-proof/*/source/**/*.go
+            ${{ runner.temp }}/worker-local-callable-proof/*/source/go.mod
+            ${{ runner.temp }}/worker-local-callable-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/worker-local-callable-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/worker-local-callable-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/worker-local-callable-proof/*/*.out
+            ${{ runner.temp }}/worker-local-callable-proof/*/generated/**/LICENSE*
+            ${{ runner.temp }}/worker-local-callable-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/worker-local-callable-proof/*/generated/rustfmt.toml
+
+
+
