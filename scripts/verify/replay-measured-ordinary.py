@@ -77,6 +77,35 @@ def pointer_address_shape(raw):
     return shape
 
 
+def retained_neutral_prior_refusal(stopped, ref):
+    receipt = ref.get("regenerated_after_structured_refusal")
+    if receipt is None:
+        return None
+    need("regenerated_after_build_failure" not in ref and isinstance(receipt, dict) and
+         set(receipt) == {"prior_diagnostic", "prior_batch_sha256"},
+         "invalid exact stopped neutral structured-refusal contract")
+    rows = stopped["rows"]
+    need(not any(path.startswith("generated/") for path in rows),
+         "stopped structured refusal unexpectedly has generated source")
+    raw = {}
+    for leaf in ("translate.status", "translate.stderr", "batch-diagnostics.json"):
+        stored = rows[leaf]
+        value = base64.b64decode(stored["base64"], validate=True)
+        need((len(value), sha(value)) == (stored["bytes"], stored["sha256"]),
+             "different exact stopped neutral refusal evidence")
+        raw[leaf] = value
+    records = json_records(raw["translate.stderr"])
+    diagnostic = receipt["prior_diagnostic"]
+    report = json.loads(raw["batch-diagnostics.json"])
+    need(raw["translate.status"] == b"2\n" and records == [diagnostic] and
+         diagnostic.get("code", "").startswith("typed-ir") and
+         sha(raw["batch-diagnostics.json"]) == receipt["prior_batch_sha256"] and
+         report["schema"] == "go2rust-typed-ir-diagnostics/v1" and report["scope"] == "reachable" and
+         report["normal_failure"] == diagnostic,
+         "different actual stopped neutral structured refusal")
+    return receipt
+
+
 def required_original_pass(row, neutral):
     if "required_pass" not in row:
         return False
@@ -188,6 +217,7 @@ def main():
         neutral = "neutral_source" in row
         must_pass = required_original_pass(row, neutral)
         stopped = None
+        prior_neutral_refusal = None
         case = out / key
         case.mkdir()
         src = case / "source"
@@ -204,6 +234,7 @@ def main():
                 need(sha(frozen) == ref["sha256"], "different exact stopped neutral native receipt")
                 stopped = json.loads(frozen)
                 need(stopped["case"] == key, "different stopped neutral case")
+                prior_neutral_refusal = retained_neutral_prior_refusal(stopped, ref)
                 (case / "retained-neutral.json").write_bytes(frozen)
                 data = stopped["rows"]
                 for path, raw in (("source/main.go", original), ("source/go.mod", module)):
@@ -274,6 +305,8 @@ def main():
                "neutral_native_executed": neutral and stopped is None, "retained_neutral_oracle": stopped is not None,
                "prior_primary": previous_diagnostic, "translation": streams(tr),
                "comparison": "implementation-specific-pointer-address-relations" if pointer_relations is not None else "exact-raw-streams-and-status"}
+        if prior_neutral_refusal is not None:
+            rec["retained_neutral_previous_refusal"] = prior_neutral_refusal
         if must_pass:
             rec["required_pass"] = True
         if pointer_relations is not None:
@@ -328,7 +361,9 @@ def main():
                  mapped["go"] == filename and mapped["sha256"] == sha(original) and
                  mapped["rust"] == want_rs and mapped["role"] == "production", "wrong physical original mapping")
             rs = dest / want_rs
-            if stopped is not None:
+            if stopped is not None and prior_neutral_refusal is not None:
+                rec["retained_neutral_regenerated_after_structured_refusal"] = True
+            elif stopped is not None:
                 previous_rust = stopped["rows"]["generated/src/go/main.rs"]
                 previous_mapping = (previous_rust["bytes"], previous_rust["sha256"])
                 actual_mapping = (len(rs.read_bytes()), sha(rs.read_bytes()))
