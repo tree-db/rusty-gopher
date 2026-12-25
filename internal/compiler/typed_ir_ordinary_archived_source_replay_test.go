@@ -174,7 +174,31 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	direct := []string{"PATH=", "LANG=C"}
+	resume:=os.Getenv("RG_ORDINARY_ARCHIVE_RESUME_HISTORIC")
+	retained:=map[string][]byte{}
+	if resume!=""{
+		if localDarwin||!filepath.IsAbs(resume){t.Fatal("historical resume requires the exact pinned Linux receipt directory")}
+		const emptySHA="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+		const okSHA="9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+		pins:=map[string]string{
+			"go-build.stderr":"6fad8e57b7c9849aa66880591844d2743fb7392ffd099b35fd01734f4eacdf0e",
+			"go-build.stdout":emptySHA,"go-build.status":okSHA,
+			"go.stdout":"b3f7bf32b7a42c19689385549f3973b181cbf3ccd728e9a8a7e4a40f64be85ac",
+			"go.stderr":emptySHA,"go.status":okSHA,
+			"translate.stdout":"261433668971cc62eec412103a328e7633f6c4269c9ccb3bc7dd1f1eca5b1d7b",
+			"translate.stderr":emptySHA,"translate.status":okSHA,
+			"archive-origin.json":"c2051934e1c18b4a9a0a9f7ad5872815d55ca863dac6d0fd5bd47958734a4165",
+		}
+		for name,want:=range pins{
+			raw:=read(filepath.Join(resume,"historic-implicit-donor-"+name))
+			if externalSHA(raw)!=want{t.Fatalf("different exact retained historical native/source receipt: %s",name)}
+			retained[name]=raw
+			write("retained-historic-implicit-donor-"+name,raw)
+		}
+		write("historical-resume.txt",[]byte("prior run 51771329296 artifact 17843227187 sha256 3152e07e04f30f079c115c47f52b18e5aeb614997aff9e8bd015e18d0cdace57\nprevious native and four matched startup positives/two explicit negative controls retained; historic Rust not previously executed\n"))
+	}
 	for _, row := range archiveTestStartupCases() {
+		if resume!=""&&!slices.Contains([]string{"historic-implicit-donor","modern-explicit-language-twin","modern-implicit-donor-twin","historic-panicnil-sensitive"},row.name){continue}
 		name := row.name
 		app := archiveTestMakeFixture(t, row.variation)
 		cache := os.Getenv("GOMODCACHE") // created by this fixture, not caller source
@@ -191,9 +215,18 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		buildArgs:=[]string{"build","-mod=readonly","-o",stock,"."}
-		if name=="historic-implicit-donor"{buildArgs=append([]string{"build","-x","-a"},buildArgs[1:]...)}
-		_,buildLog:=run(name+"-go-build",app,native,0,goTool,buildArgs...)
+		reuseNative:=resume!=""&&name=="historic-implicit-donor"
+		var observed,stderr,buildLog []byte
+		if reuseNative{
+			// Exact retained actual native process and compile trace. There
+			// is no stock executable created or used in this retry.
+			observed,stderr,buildLog=retained["go.stdout"],retained["go.stderr"],retained["go-build.stderr"]
+		}else{
+			buildArgs:=[]string{"build","-mod=readonly","-o",stock,"."}
+			if name=="historic-implicit-donor"{buildArgs=append([]string{"build","-x","-a"},buildArgs[1:]...)}
+			_,buildLog=run(name+"-go-build",app,native,0,goTool,buildArgs...)
+			observed,stderr=run(name+"-go",work,direct,0,stock)
+		}
 		if name=="historic-implicit-donor"{
 			matched:=false
 			for _,line:=range bytes.Split(buildLog,[]byte{'\n'}){
@@ -201,7 +234,6 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			}
 			if !matched{t.Fatal("actual native donor compile did not use the pinned implicit Go1.16 language")}
 		}
-		observed, stderr := run(name+"-go", work, direct, 0, stock)
 		if string(observed) != row.variation.expectedStdout() || len(stderr) != 0 {
 			t.Fatalf("different scoped Go startup witness: %q %q", observed, stderr)
 		}
@@ -237,7 +269,10 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		if !bytes.Equal(stdout, []byte(fmt.Sprintf("typed-ir: generated %d Go source counterparts\n", len(expected)))) || len(stderr) != 0 {
 			t.Fatal("unexpected CLI success output")
 		}
-		origin := read(filepath.Join(crate, "go2rust-ordinary-archive-source.json"))
+		origin := read(filepath.Join(crate,"go2rust-ordinary-archive-source.json"))
+		if reuseNative&&(!bytes.Equal(origin,retained["archive-origin.json"])||!bytes.Equal(stdout,retained["translate.stdout"])||!bytes.Equal(stderr,retained["translate.stderr"])){
+			t.Fatal("current retranslation does not match the exact retained native source/module origin")
+		}
 		var pins struct {
 			Schema, GoModSHA, GoSumSHA string
 			Modules                    []typedIRArchivedModulePin
@@ -287,23 +322,30 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		write(name+"-archive-origin.json", origin)
 		historical,err:=os.ReadFile(filepath.Join(crate,"go2rust-ordinary-archive-compatibility.json"))
 		if row.variation.language=="1.12"{
+			if err==nil{write(name+"-compatibility.json",historical)}
+			const frozenDefaults="asynctimerchan=1,containermaxprocs=0,cryptocustomrand=1,decoratemappings=0,gotestjsonbuildtext=1,gotypesalias=0,httpcookiemaxnum=0,httplaxcontentlength=1,httpmuxgo121=1,httpservecontentkeepheaders=1,multipathtcp=0,netedns0=0,panicnil=1,randseednop=0,rsa1024min=0,tls10server=1,tls3des=1,tlsmlkem=0,tlsrsakex=1,tlssecpmlkem=0,tlssha1=1,tlsunsafeekm=1,updatemaxprocs=0,urlmaxqueryparams=0,urlstrictcolons=0,winreadlinkvolume=0,winsymlink=0,x509keypairleaf=0,x509negativeserial=1,x509rsacrt=0,x509sha256skid=0,x509usepolicies=0"
 			var proof typedIRArchivedCompatibilityReceipt
 			if err!=nil||json.Unmarshal(historical,&proof)!=nil||proof.Schema!="go2rust-ordinary-archive-compatibility/v1"||
-				proof.Language!="1.12"||proof.TableSHA!=typedIRArchivedGodebugTableSHA||len(proof.Effects)!=30||
-				!strings.Contains(proof.EffectiveDefaults,"panicnil=1")||!slices.Equal(proof.OpaqueImports,[]string{"fmt"}){
-				t.Fatalf("different actual historical compatibility receipt: %v",err)
+				proof.Language!="1.12"||proof.TableSHA!=typedIRArchivedGodebugTableSHA||len(proof.Effects)!=32||
+				proof.EffectiveDefaults!=frozenDefaults||!slices.Equal(proof.OpaqueImports,[]string{"fmt"}){
+				t.Fatalf("different actual historical compatibility receipt: %v %s",err,historical)
 			}
-			write(name+"-compatibility.json",historical)
+			var proved []typedIRArchivedDefaultSetting
+			for _,effect:=range proof.Effects{
+				if effect.Reason==""{t.Fatal("missing historical setting-specific proof reason")}
+				proved=append(proved,effect.typedIRArchivedDefaultSetting)
+			}
+			if typedIRArchivedDefaultString(proved)!=frozenDefaults{t.Fatalf("different exact proved historical settings: %s",typedIRArchivedDefaultString(proved))}
 		}else if !os.IsNotExist(err){t.Fatalf("unexpected historical runtime compatibility receipt: %v",err)}
 		implicit,err:=os.ReadFile(filepath.Join(crate,"go2rust-ordinary-archive-implicit-language.json"))
 		if row.variation.implicitBase{
+			if err==nil{write(name+"-implicit-language.json",implicit)}
 			var proof struct{Schema,DriverSourceSHA string;Files []typedIRArchivedImplicitLanguageRow}
 			if err!=nil||json.Unmarshal(implicit,&proof)!=nil||
 				proof.Schema!="go2rust-ordinary-archive-implicit-language/v1"||proof.DriverSourceSHA!=typedIRArchivedImplicitLanguageSHA||
 				len(proof.Files)!=1||proof.Files[0]!=(typedIRArchivedImplicitLanguageRow{Package:"example.test/base",File:"same.go",DeclaredLanguage:"",EffectiveLanguage:"go1.16"}){
 				t.Fatalf("different actual donor implicit language receipt: %v",err)
 			}
-			write(name+"-implicit-language.json",implicit)
 		}else if !os.IsNotExist(err){t.Fatalf("unexpected implicit language receipt: %v",err)}
 		manifest := read(filepath.Join(crate, "go2rust-manifest.json"))
 		var rows struct {
@@ -331,9 +373,9 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		}
 		// The stock reference process has already ended and its bytes/status
 		// are retained. Its executable is not present when testing Rust.
-		if err = os.Remove(stock); err != nil {
-			t.Fatal(err)
-		}
+		if reuseNative{
+			if _,err=os.Lstat(stock);!os.IsNotExist(err){t.Fatal("unexpected native executable in historical resume")}
+		}else if err=os.Remove(stock);err!=nil{t.Fatal(err)}
 		// Detach every original path, including both cache leaves and the
 		// local proxy. Only the checked emitted crate and Linux toolchain are
 		// visible on the Rust build path. Fixture cleanup remains test-owned.

@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: typed-ir-ordinary-archive-compatibility-${{ github.event.pull_request.number }}
   cancel-in-progress: true
@@ -45,7 +46,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
       - name: Record exact prospective merge identity
         shell: bash
         env:
@@ -57,12 +58,45 @@ jobs:
           test "$(git rev-parse HEAD^1)" = "$EVENT_BASE"
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          prior='3643cada32733489f91970b350bcdbd3c65fecb7'
+          test "$(git rev-parse HEAD^2^1)" = "$prior"
+          test "$(git rev-parse "$prior^{tree}")" = '13160989867a92952595675ecab2116db24e1606'
+          expected=$(printf '%s\n' '.github/workflows/typed-ir-ordinary-archive-compatibility.yml' 'internal/compiler/typed_ir_ordinary_archived_source_replay_test.go' | LC_ALL=C sort)
+          changed=$(git diff --no-renames --name-only "$prior" HEAD | LC_ALL=C sort)
+          test "$changed" = "$expected"
           test -z "$(git status --porcelain)"
           root="$(realpath "$RUNNER_TEMP")/ordinary-archive-proof"
           mkdir "$root"
           printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nbase=%s\nhead=%s\n' \
             "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_BASE" "$EVENT_HEAD" \
             > "$root/provenance.txt"
+      - name: Restore only exact retained historic native source and process oracle
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$(realpath "$RUNNER_TEMP")/ordinary-archive-proof"
+          curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 120 --max-filesize 58108 --noproxy '*' \
+            --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+            --output "$root/prior.zip" 'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17843227187/zip'
+          test "$(wc -c < "$root/prior.zip")" = 58108
+          printf '%s  %s\n' '3152e07e04f30f079c115c47f52b18e5aeb614997aff9e8bd015e18d0cdace57' "$root/prior.zip" | sha256sum --strict --check
+          mkdir "$root/retained"
+          python3 -IB - "$root/prior.zip" "$root/retained" <<'PY'
+          import sys, zipfile
+          from pathlib import Path
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              names = z.namelist()
+              if len(names) != 141 or len(set(names)) != 141:
+                  raise SystemExit("different exact historical receipt archive inventory")
+              for suffix in ("go-build.stderr","go-build.stdout","go-build.status",
+                             "go.stdout","go.stderr","go.status","translate.stdout","translate.stderr",
+                             "translate.status","archive-origin.json"):
+                  name = "historic-implicit-donor-"+suffix
+                  raw = z.read("evidence/"+name)
+                  (Path(sys.argv[2])/name).write_bytes(raw)
+          PY
       - uses: ./.github/actions/toolchain
       - name: Native Go and Go-free Rust startup and refusal replay
         shell: bash
@@ -76,6 +110,7 @@ jobs:
           RG_ORDINARY_ARCHIVE_CLI="$root/go2rust" \
           RG_ORDINARY_ARCHIVE_EVIDENCE="$root/evidence" \
           RG_ORDINARY_ARCHIVE_LOCAL_DARWIN=0 \
+          RG_ORDINARY_ARCHIVE_RESUME_HISTORIC="$root/retained" \
             go test -p=2 -mod=readonly -tags=rg_ordinary_archive_replay ./internal/compiler -count=1 \
               -run '^TestTypedIR(OrdinaryArchivedSource(Production|Replay)|ArchivedStartupSchedule)$' -v 2>&1 | tee "$root/replay.log"
           grep -Fx "commit $GITHUB_SHA" "$root/evidence/identity.txt"
