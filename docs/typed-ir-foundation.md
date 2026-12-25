@@ -42,7 +42,11 @@ checked N elements, whereas conversion to an array pointer retains the
 sampled actual backing window, shared element identity and nil/non-nil
 zero-length distinction. This is not arbitrary pointer reinterpretation
 or general fault/recovery/concurrency support. Raw Go strings stay
-byte-preserving, including rune range offsets.
+byte-preserving, including rune range offsets. Conversion from a string to a
+rune slice can use the same decoder for direct element reads, length, and
+range. The converted slice is a private carrier: observing capacity,
+retaining or reslicing the header, and taking or mutating an element place
+are outside this scope.
 
 Reachable concrete generic instances and closures are discovered from
 typed Go objects and actual type arguments. A single callable ABI

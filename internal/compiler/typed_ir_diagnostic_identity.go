@@ -384,9 +384,11 @@ func typedIRDiagnosticInstanceForFunction(b *typedIRInstanceBindings, f *IRFunct
 	return row, nil
 }
 
-// A physical direct call in a successfully lowered body is a known
-// dependency only when the original CallExpr, caller frame, checked
-// resolution and actual local target all agree.
+// A physical direct call (including registration of a static defer) in a
+// successfully lowered body is a known dependency only when the original
+// CallExpr, caller frame, checked resolution and actual local target all agree.
+// For a defer, additionally require the actual original DeferStmt to own
+// that exact CallExpr; a nested argument call is not the deferred callee.
 func typedIRDiagnosticDirectCallSource(b *typedIRInstanceBindings, f *IRFunction, op IRInstr, target *typedIRInstance) bool {
 	p := b.Program
 	if op.Span.File == 0 || int(op.Span.File) >= len(p.Files) || p.Files[op.Span.File].AST == nil {
@@ -395,8 +397,15 @@ func typedIRDiagnosticDirectCallSource(b *typedIRInstanceBindings, f *IRFunction
 	var expression *ast.CallExpr
 	count := 0
 	ast.Inspect(p.Files[op.Span.File].AST, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok || p.SpanNode(call) != op.Span {
+		var call *ast.CallExpr
+		if op.Op == IRDefer {
+			if stmt, ok := n.(*ast.DeferStmt); ok {
+				call = stmt.Call
+			}
+		} else if op.Op == IRCall {
+			call, _ = n.(*ast.CallExpr)
+		}
+		if call == nil || p.SpanNode(call) != op.Span {
 			return true
 		}
 		source, parent := typedIRMethodSiteSourceOwner(b, f, call)
@@ -456,8 +465,16 @@ func typedIRDiagnosticDirectDependencies(b *typedIRInstanceBindings, f *IRFuncti
 				unknown("interface_call")
 				continue
 			case IRDefer:
-				unknown("deferred_call")
-				continue
+				// The sampled callable and builtin routes remain unknown
+				// here. A direct local deferred function must pass the same
+				// exact target and source checks as an ordinary direct call.
+				if op.Callee != 0 || op.Symbol == 0 || int(op.Symbol) >= len(p.Symbols) ||
+					p.Symbols[op.Symbol].Kind == IRSymbolBuiltin || op.Receiver != 0 ||
+					op.Closure != 0 {
+					unknown("deferred_call")
+					continue
+				}
+				kind = "direct_defer"
 			case IRRangeFuncCall:
 				unknown("range_function_call")
 				continue
@@ -497,7 +514,7 @@ func typedIRDiagnosticDirectDependencies(b *typedIRInstanceBindings, f *IRFuncti
 				unknown("unproved_" + kind)
 				continue
 			}
-			if kind == "direct_call" && !typedIRDiagnosticDirectCallSource(b, f, op, target) {
+			if (kind == "direct_call" || kind == "direct_defer") && !typedIRDiagnosticDirectCallSource(b, f, op, target) {
 				unknown("unproved_" + kind)
 				continue
 			}
@@ -535,7 +552,7 @@ func typedIRDiagnosticKnownBlocked(start string, graph map[string]typedIRDiagnos
 		targets := make([]string, 0)
 		for _, edge := range graph[id].Known {
 			target := edge.Target
-			if (edge.Kind != "direct_call" && edge.Kind != "function_reference") ||
+			if (edge.Kind != "direct_call" && edge.Kind != "function_reference" && edge.Kind != "direct_defer") ||
 				!target.ProbeEligible || target.ManualOwned || len(target.TypeArguments) != 0 ||
 				target.Closure != 0 || target.DeclarationID == "" {
 				continue

@@ -193,14 +193,7 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		}
 		run(name+"-go-build", app, native, 0, goTool, "build", "-mod=readonly", "-o", stock, ".")
 		observed, stderr := run(name+"-go", work, direct, 0, stock)
-		normal := observed
-		if row.variation.peer != "" {
-			if bytes.Count(normal, []byte("peer 1\n")) != 1 {
-				t.Fatal("native Go did not execute independent original initializer")
-			}
-			normal = bytes.Replace(normal, []byte("peer 1\n"), nil, 1)
-		}
-		if string(normal) != archiveTestOutput || len(stderr) != 0 {
+		if string(observed) != row.variation.expectedStdout() || len(stderr) != 0 {
 			t.Fatalf("different scoped Go startup witness: %q %q", observed, stderr)
 		}
 		want := 0
@@ -217,7 +210,21 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			}
 			continue
 		}
-		if !bytes.Equal(stdout, []byte("typed-ir: generated 3 Go source counterparts\n")) || len(stderr) != 0 {
+		modules := archiveTestModules(row.variation)
+		type original struct{ owner, raw string }
+		expected := map[string]original{
+			row.variation.mainName(): {"example.test/command", row.variation.main},
+		}
+		for _, module := range modules {
+			for _, member := range module.members {
+				owner := module.path
+				if dir := filepath.ToSlash(filepath.Dir(member.name)); dir != "." {
+					owner += "/" + dir
+				}
+				expected["@modules/"+module.path+"@v1.0.0/"+member.name] = original{owner, member.body}
+			}
+		}
+		if !bytes.Equal(stdout, []byte(fmt.Sprintf("typed-ir: generated %d Go source counterparts\n", len(expected)))) || len(stderr) != 0 {
 			t.Fatal("unexpected CLI success output")
 		}
 		origin := read(filepath.Join(crate, "go2rust-ordinary-archive-source.json"))
@@ -229,42 +236,53 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		sum := read(filepath.Join(app, "go.sum"))
 		if json.Unmarshal(origin, &pins) != nil || pins.Schema != "go2rust-ordinary-archive-source/v1" ||
 			externalSHA(read(filepath.Join(app, "go.mod"))) != pins.GoModSHA || externalSHA(sum) != pins.GoSumSHA ||
-			len(pins.Modules) != 2 || len(pins.Sources) != 2 {
+			len(pins.Modules) != len(modules) || len(pins.Sources) != len(expected)-1 {
 			t.Fatal("different ordinary module origin receipt")
 		}
-		donorPackages := []string{"example.test/base", "example.test/middle"}
-		donorBytes := []string{row.variation.base, archiveTestMiddle}
-		donorSumLines := []string{}
-		for i, id := range donorPackages {
-			m, src := pins.Modules[i], pins.Sources[i]
-			leaf := id + "@v1.0.0/same.go"
-			expectedSHA := externalSHA([]byte(donorBytes[i]))
-			if m.Path != id || m.Version != "v1.0.0" || m.Language != "1.26.3" || !slices.Equal(m.Packages, []string{id}) ||
-				!typedIRExternalSum(m.Sum) || !typedIRExternalSum(m.GoModSum) ||
-				src.Package != id || src.Go != "@modules/"+leaf || src.SHA256 != expectedSHA ||
-				externalSHA(read(filepath.Join(cache, filepath.FromSlash(leaf)))) != expectedSHA {
-				t.Fatalf("different physical dependency provenance: %s", id)
+		var donorSumLines []string
+		seenArchive := map[string]bool{}
+		for i, module := range modules {
+			m := pins.Modules[i]
+			packages := []string{}
+			for _, member := range module.members {
+				logical := "@modules/" + module.path + "@v1.0.0/" + member.name
+				owner := expected[logical].owner
+				if !slices.Contains(packages, owner) {
+					packages = append(packages, owner)
+				}
 			}
-			donorSumLines = append(donorSumLines, id+" v1.0.0 "+m.Sum, id+" v1.0.0/go.mod "+m.GoModSum)
+			slices.Sort(packages)
+			if m.Path != module.path || m.Version != "v1.0.0" || m.Language != "1.26.3" ||
+				!slices.Equal(m.Packages, packages) || !typedIRExternalSum(m.Sum) || !typedIRExternalSum(m.GoModSum) {
+				t.Fatalf("different physical module provenance: %s", module.path)
+			}
+			donorSumLines = append(donorSumLines, module.path+" v1.0.0 "+m.Sum, module.path+" v1.0.0/go.mod "+m.GoModSum)
+		}
+		for _, src := range pins.Sources {
+			want, ok := expected[src.Go]
+			leaf, archived := strings.CutPrefix(src.Go, "@modules/")
+			if !ok || !archived || seenArchive[src.Go] || src.Package != want.owner ||
+				src.SHA256 != externalSHA([]byte(want.raw)) ||
+				externalSHA(read(filepath.Join(cache, filepath.FromSlash(leaf)))) != src.SHA256 {
+				t.Fatalf("different physical dependency provenance: %s", src.Go)
+			}
+			seenArchive[src.Go] = true
 		}
 		actualLines := strings.Split(strings.TrimSuffix(string(sum), "\n"), "\n")
+		slices.Sort(donorSumLines)
+		slices.Sort(actualLines)
 		if !slices.Equal(actualLines, donorSumLines) {
 			t.Fatal("receipt disagrees with exact ordinary Go sum entries")
 		}
-		write("archive-origin.json", origin)
+		write(name+"-archive-origin.json", origin)
 		manifest := read(filepath.Join(crate, "go2rust-manifest.json"))
 		var rows struct {
 			Files []Entry `json:"files"`
 		}
-		if json.Unmarshal(manifest, &rows) != nil || len(rows.Files) != 3 {
+		if json.Unmarshal(manifest, &rows) != nil || len(rows.Files) != len(expected) {
 			t.Fatal("wrong physical counterpart manifest")
 		}
-		write("manifest.json", manifest)
-		expected := map[string]struct{ owner, raw string }{
-			"same.go": {"example.test/command", row.variation.main},
-			"@modules/example.test/base@v1.0.0/same.go":   {"example.test/base", row.variation.base},
-			"@modules/example.test/middle@v1.0.0/same.go": {"example.test/middle", archiveTestMiddle},
-		}
+		write(name+"-manifest.json", manifest)
 		var mapped []string
 		for _, e := range rows.Files {
 			raw, ok := expected[e.Go]
@@ -306,12 +324,12 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			}
 		}
 		for _, profile := range []string{"debug", "release"} {
-			target := filepath.Join(work, "target-"+profile)
+			target := filepath.Join(work, "target-"+name+"-"+profile)
 			args := []string{"build", "--offline", "--locked", "--target-dir", target, "--message-format=json-render-diagnostics"}
 			if profile == "release" {
 				args = append(args, "--release")
 			}
-			cargoOutput, _ := run(profile+"-cargo", crate, rustEnv, 0, filepath.Join(tools, "cargo"), args...)
+			cargoOutput, _ := run(name+"-"+profile+"-cargo", crate, rustEnv, 0, filepath.Join(tools, "cargo"), args...)
 			executable := ""
 			for _, line := range bytes.Split(bytes.TrimSpace(cargoOutput), []byte{'\n'}) {
 				var msg struct {
@@ -337,7 +355,7 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			if err != nil || len(dirEntries) != 0 {
 				t.Fatal("Rust process working directory is not empty")
 			}
-			out, stderr := run(profile, rustRun, direct, 0, executable)
+			out, stderr := run(name+"-"+profile, rustRun, direct, 0, executable)
 			if !bytes.Equal(out, observed) || len(stderr) != 0 {
 				t.Fatalf("%s: different actual Rust stdout/stderr", profile)
 			}
@@ -347,7 +365,7 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			}
 			deps := read(files[0])
 			archiveTestRustDepInfo(t, crate, files[0], deps, rustLeaves)
-			write(profile+".rustc-dep-info", deps)
+			write(name+"-"+profile+".rustc-dep-info", deps)
 		}
 	}
 }

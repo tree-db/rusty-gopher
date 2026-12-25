@@ -177,10 +177,10 @@ func (s *typedIROrdinaryArchivedSource) pins(rows []typedIRSelectedListPackage, 
 	return ret, nil
 }
 
-// Use the shared source checker. The emitting pilot additionally refuses any
-// opaque non-stock owner or opaque edge that could be scheduled after source
-// initialization, and any incomparable source initializers. No assumption
-// about lexical order of module paths or Go linker mangling is needed.
+// Use the shared source checker. The emitting profile additionally refuses
+// any opaque non-stock owner or opaque edge that could be scheduled after
+// source initialization. Independent source initializers use the exact
+// lexical-ready order over the complete authenticated package graph.
 func (s *typedIROrdinaryArchivedSource) verifyStartupScope(graph *typedIRArchivedGraph) error {
 	rows := map[string]typedIRSelectedListPackage{}
 	for _, r := range s.rows {
@@ -233,20 +233,100 @@ func (s *typedIROrdinaryArchivedSource) verifyStartupScope(graph *typedIRArchive
 		}
 	}
 	sort.Strings(opaqueEdges)
-	for i, n := range initialized {
+	for _, n := range initialized {
 		in := reaches(n)
 		for _, opaque := range opaqueEdges {
 			if !in[opaque] {
 				return fmt.Errorf("unproved opaque startup predecessor of archived source %s: %s", n, opaque)
 			}
 		}
-		for _, other := range initialized[:i] {
-			if !in[other] && !reaches(other)[n] {
-				return fmt.Errorf("unproved relative order of archived source initializers: %s and %s", other, n)
+	}
+	_, err := typedIRArchivedStartupSchedule(s.rows)
+	return err
+}
+
+// Schedule all checked packages before projecting generated owners. A silent
+// package can unblock a lexically earlier initialized package, even if no
+// runtime task survives for that silent package. Opaque dependencies must
+// remain in the ordering graph, independently of their effect eligibility.
+func typedIRArchivedStartupSchedule(input []typedIRSelectedListPackage) ([]string, error) {
+	rows := make(map[string]typedIRSelectedListPackage, len(input))
+	for _, row := range input {
+		name := row.ImportPath
+		if name == "" || rows[name].ImportPath != "" {
+			return nil, fmt.Errorf("invalid or duplicate archived startup package: %s", name)
+		}
+		rows[name] = row
+	}
+	if len(rows) == 0 {
+		return nil, fmt.Errorf("missing archived startup graph")
+	}
+	names := typedIRArchivedMapKeys(rows)
+	sort.Strings(names)
+	edges := make(map[string][]string, len(rows))
+	for _, name := range names {
+		direct, err := typedIRArchivedDirect(rows[name], rows)
+		if err != nil {
+			return nil, err
+		}
+		edges[name] = direct
+	}
+	seen := make(map[string]bool, len(rows))
+	order := make([]string, 0, len(rows))
+	for len(order) < len(names) {
+		found := false
+		for _, name := range names {
+			if seen[name] {
+				continue
 			}
+			ready := true
+			for _, dep := range edges[name] {
+				if !seen[dep] {
+					ready = false
+					break
+				}
+			}
+			if !ready {
+				continue
+			}
+			seen[name] = true
+			order = append(order, name)
+			found = true
+			break
+		}
+		if !found {
+			return nil, fmt.Errorf("archived startup package cycle")
 		}
 	}
-	return nil
+	return order, nil
+}
+
+func (s *typedIROrdinaryArchivedSource) projectedStartupOrder(p *IRProgram) ([]IRPackageID, error) {
+	if s == nil || p == nil || p.archiveSource != s || s.graph == nil ||
+		s.graph.checker == nil || s.graph.checker.c != p.Compiler {
+		return nil, fmt.Errorf("different actual archived startup owner")
+	}
+	complete, err := typedIRArchivedStartupSchedule(s.rows)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]IRPackageID, 0, len(p.Packages)-1)
+	for _, name := range complete {
+		owner := p.Compiler.pkgs[name]
+		if owner == nil {
+			continue
+		}
+		id := p.packageIDs[owner.Type]
+		if id == 0 || int(id) >= len(p.Packages) ||
+			p.Packages[id].Path != name || p.Packages[id].Source != owner {
+			return nil, fmt.Errorf("different actual archived startup package: %s", name)
+		}
+		out = append(out, id)
+	}
+	if len(out) != len(p.Packages)-1 {
+		return nil, fmt.Errorf("incomplete actual archived startup projection")
+	}
+	return out, nil
 }
 
 // Discovery for the new ordinary route itself must use exactly this
@@ -349,6 +429,10 @@ func (s *typedIROrdinaryArchivedSource) verify(p *IRProgram) error {
 	}
 	if err = s.verifyStartupScope(graph); err != nil {
 		return err
+	}
+	projected, err := s.projectedStartupOrder(p)
+	if err != nil || !slices.Equal(projected, p.InitPackages) {
+		return fmt.Errorf("different actual archived ordinary package startup order")
 	}
 	n := 0
 	for _, f := range p.Files[1:] {

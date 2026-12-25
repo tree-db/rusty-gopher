@@ -98,7 +98,7 @@ It requires a fresh external report path and complete immutable generated
 file ownership. Cargo checks a private, byte-exact, read-only snapshot,
 not the live generated directory or its surrounding Cargo workspace.
 The report records the original project and the actual checked snapshot;
-both are authenticated before and after checking. The Cargo package
+both are checked for exact local byte consistency before and after checking. The Cargo package
 identity is bound by actual metadata of that isolated snapshot.
 The report preserves full raw Cargo stdout and stderr, process status,
 and each structured diagnostic and its primary/secondary spans. A failed
@@ -116,3 +116,27 @@ that has no source map, exact existing ownership and manual receipts can
 establish only the handwritten snapshots and generated wrappers; ordinary
 body ranges remain unmapped. No arbitrary dependency/build-script or
 whole-backend diagnostic-completeness claim is made.
+
+### Independently pinned source-map receipts
+
+Local consistency alone cannot detect a changed generated file accompanied by
+coherently edited ownership hashes and ranges. At translation time, keep the
+source-map SHA256 separately from the generated tree, for example:
+
+```sh
+sha256sum ./generated/go2rust-rust-source-map.json > ./translation-map.sha256
+go2rust diagnose-rust --generated ./generated --report ./rust-check-pinned.json \
+  --expected-source-map-sha256 "$(cut -d ' ' -f1 ./translation-map.sha256)"
+```
+
+Keep the expected digest independently from the generated output and do not
+recompute it from an output after an untrusted change. The report records
+`source_map_sha256`, `expected_source_map_sha256` and `map_integrity`.
+A mismatch exits 2 in source custody, before staging or starting any Cargo
+process, and exposes no source map for attribution. Without a pin, the
+report explicitly reports `local_consistency_only`. A matching caller pin
+of an emitted receipt reports `caller_pinned_emitted`; it does not authenticate
+where the caller actually got the expected digest. A legacy manual-only map
+can also be pinned using its separately retained derived receipt digest
+(the previous report's `source_map_sha256`), but explicitly reports
+`caller_pinned_legacy_derived` and is never upgraded to emitted body ownership.
