@@ -1,0 +1,144 @@
+{
+  "cases": [
+    {
+      "batch_diagnostics": {
+        "global_failure": {
+          "code": "typed-ir-unsupported",
+          "column": 6,
+          "detail": "typed-ir type not yet lowered: chan [0]byte",
+          "line": 12,
+          "path": "zerosize.go"
+        },
+        "sha256": "46cc713aacad8e9719bedd92415270e050c57d3edb58505fbeb9d42ea027221e",
+        "summary": {
+          "dependency_blocked": 0,
+          "direct_failure": 0,
+          "local_ir_checked": 1,
+          "manual_selected": 0,
+          "not_selected": 0,
+          "unprobed": 0
+        }
+      },
+      "diagnostics": [
+        {
+          "code": "typed-ir-unsupported",
+          "column": 6,
+          "detail": "typed-ir type not yet lowered: chan [0]byte",
+          "line": 12,
+          "path": "zerosize.go"
+        }
+      ],
+      "id": "chan-zerosize",
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_build": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "profiles": {},
+      "source_sha256": "690f0d35dac9b6643165724c29f0b2176a4dae8977f30ce73c2457588d265a51",
+      "status": "structured-compiler-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "e1a0cc64e58476669c2b7ae501e8d2cf33c968ba6974f811eb44fa1d0cd2c474",
+        "stdout": "ce0569f86a9a17f1335dbaff59c6f469da402600b5cf9505f6d61a8d30372ad7"
+      },
+      "upstream": "test/chan/zerosize.go"
+    },
+    {
+      "batch_diagnostics": {
+        "global_failure": null,
+        "sha256": "db630a88991047566d980e5a72b6636d106096a7de1e117c119b642f12ba4ee7",
+        "summary": {
+          "dependency_blocked": 0,
+          "direct_failure": 1,
+          "local_ir_checked": 1,
+          "manual_selected": 0,
+          "not_selected": 0,
+          "unprobed": 0
+        }
+      },
+      "diagnostics": [
+        {
+          "code": "typed-ir-unsupported",
+          "column": 2,
+          "detail": "channel send needs the IR channel runtime",
+          "line": 22,
+          "path": "select4.go"
+        }
+      ],
+      "id": "chan-select4",
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_build": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "profiles": {},
+      "source_sha256": "81c76a2927b32797f15ba99c8895f787890060dafea570845ad9f6e3be8e5b9f",
+      "status": "structured-compiler-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "323a85dbba12929e9f2e0c76f80bb4bb58418c2f12c0298a1c2302513eff6b35",
+        "stdout": "1a35b10e1ccb3ff7ef5d2aaaf9546fdf773f800fbfab23ab8b676049f8a4a625"
+      },
+      "upstream": "test/chan/select4.go"
+    },
+    {
+      "batch_diagnostics": {
+        "global_failure": null,
+        "sha256": "bd5dc5ec26c6a743a734697b33c1eb4fdcade8553f23c87b2c08527c1cd5121a",
+        "summary": {
+          "dependency_blocked": 0,
+          "direct_failure": 4,
+          "local_ir_checked": 0,
+          "manual_selected": 0,
+          "not_selected": 0,
+          "unprobed": 0
+        }
+      },
+      "diagnostics": [
+        {
+          "code": "typed-ir-unsupported",
+          "column": 2,
+          "detail": "go call needs the IR concurrent invocation runtime",
+          "line": 48,
+          "path": "sieve1.go"
+        }
+      ],
+      "id": "chan-sieve1",
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_build": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "profiles": {},
+      "source_sha256": "ddb8aa947eabbc8f11f759ed90d43e8e170ba14744b95aab5e33fadb505c5371",
+      "status": "structured-compiler-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "cf64f3de2a84c9665c9ae69305f181f9d4e4c5f78a25277ab1091fa4519082a1",
+        "stdout": "79e3f730e7c47887ab9448cae99b5ed91c7ff22581b79265b98454d35a56318b"
+      },
+      "upstream": "test/chan/sieve1.go"
+    }
+  ],
+  "compiler_sha256": "1c9a16b9f29c75f21e4872346979d3caf375978d022bab8f4b558d24537ffc64",
+  "go": "go version go1.26.3 linux/amd64",
+  "manifest_sha256": "e21ae45e091c03003039eb0223d04e217942a8f53935e7f4e4cac243e0c47971",
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "schema": "rusty-gopher-ordinary-plain-run-baseline/v1"
+}

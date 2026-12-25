@@ -54,6 +54,9 @@ func (e irRustEmitter) memoryType(id IRTypeID) (string, bool, error) {
 		return nested(t.Elem, "crate::go_memory::Ptr<%s>")
 	case IRTypeSlice:
 		return nested(t.Elem, "crate::go_memory::Slice<%s>")
+	case IRTypeChan:
+		if _,err:=e.checkedChannelType(id);err!=nil{return "",true,err}
+		return nested(t.Elem, "crate::go_channel::Chan<%s>")
 	case IRTypeArray:
 		if t.Len < 0 {
 			return "", true, fmt.Errorf("typed memory: negative array length")
@@ -401,7 +404,10 @@ func (e irRustEmitter) memoryOpExpr(i IRInstr) (string, bool, error) {
 				return fmt.Sprintf("%di64", arr.Len), true, nil
 			}
 		}
-		if x.Kind != IRTypeArray && x.Kind != IRTypeSlice && !(x.Kind == IRTypeMap && i.Op == IRLen) {
+		if x.Kind==IRTypeChan {
+			if _,err:=e.checkedChannelRepresentation(t);err!=nil{return "",true,err}
+		}
+		if x.Kind != IRTypeArray && x.Kind != IRTypeSlice && x.Kind != IRTypeChan && !(x.Kind == IRTypeMap && i.Op == IRLen) {
 			return "", false, nil
 		}
 		method := "len"
@@ -434,6 +440,9 @@ func (e irRustEmitter) memoryOpExpr(i IRInstr) (string, bool, error) {
 		x, ok := e.memoryShape(i.Type)
 		if !ok {
 			return "", true, fmt.Errorf("typed memory: invalid typed make result")
+		}
+		if x.Kind == IRTypeChan {
+			return e.memoryChannelMake(i)
 		}
 		if x.Kind == IRTypeMap {
 			if len(i.Inputs) > 1 {
@@ -623,6 +632,9 @@ func (e irRustEmitter) memoryConvert(i IRInstr) (string, bool, error) {
 	b, bok := e.memoryShape(to)
 	if !ok || !ok2 || !aok || !bok {
 		return "", false, nil
+	}
+	if a.Kind == IRTypeChan && b.Kind == IRTypeChan {
+		return e.memoryChannelConvert(i, from, to)
 	}
 	if a.Kind == IRTypeStruct && b.Kind == IRTypeStruct {
 		return e.memoryRecordValueConvert(i, from, to, a, b)
@@ -916,8 +928,11 @@ func (e irRustEmitter) memoryInstruction(i IRInstr) (string, bool, error) {
 		id, ok := e.memoryValueType(i.Inputs[0])
 		t, ok2 := e.memoryShape(id)
 		if !ok || !ok2 { return "", true, fmt.Errorf("typed memory: invalid nil comparison type") }
-		if t.Kind != IRTypePointer && t.Kind != IRTypeSlice && t.Kind != IRTypeMap {
+		if t.Kind != IRTypePointer && t.Kind != IRTypeSlice && t.Kind != IRTypeMap && t.Kind != IRTypeChan {
 			return "", false, nil // Other nil-capable representations are owned by their typed providers.
+		} 
+		if t.Kind==IRTypeChan {
+			if _,err:=e.checkedChannelRepresentation(id);err!=nil{return "",true,err}
 		}
 		expr := "(" + e.value(i.Inputs[0]) + ").is_nil()"
 		if i.Token == token.NEQ { expr = "!(" + expr + ")" }
@@ -933,6 +948,12 @@ func (e irRustEmitter) memoryInstruction(i IRInstr) (string, bool, error) {
 		t, ok := e.memoryValueType(i.Inputs[0])
 		other, ok2 := e.memoryValueType(i.Inputs[1])
 		x, ok3 := e.memoryShape(t)
+		if ok && ok2 && ok3 && x.Kind == IRTypeChan {
+			expr, err := e.memoryChannelComparablePair(t, other, "&("+e.value(i.Inputs[0])+")", "&("+e.value(i.Inputs[1])+")")
+			if err != nil { return "", true, err }
+			if i.Token == token.NEQ { expr = "!(" + expr + ")" }
+			return bind(expr)
+		}
 		if !ok || !ok2 || !ok3 ||
 			(x.Kind != IRTypePointer && x.Kind != IRTypeArray && x.Kind != IRTypeStruct) {
 			return "", false, nil
@@ -986,6 +1007,9 @@ func (e irRustEmitter) memoryInstruction(i IRInstr) (string, bool, error) {
 		if obj == types.Universe.Lookup("clear") && len(i.Inputs) == 1 {
 			code, err := e.memoryClear(i.Inputs[0])
 			return code, true, err
+		}
+		if obj == types.Universe.Lookup("close") {
+			return e.memoryChannelClose(i)
 		}
 		return "", false, nil
 	}

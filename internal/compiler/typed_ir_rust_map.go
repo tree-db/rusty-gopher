@@ -24,6 +24,8 @@ func (e irRustEmitter) memoryComparableExpr(id IRTypeID, left, right string) (st
 			return "", err
 		}
 		return "(" + left + " == " + right + ")", nil
+	case IRTypeChan:
+		return e.memoryChannelComparablePair(id,id,left,right)
 	case IRTypePointer:
 		// Pointer equality is defined by Go location identity; zero-sized
 		// pointees have implementation-dependent address comparison.
@@ -101,7 +103,7 @@ func (e irRustEmitter) memoryKeyValidation(id IRTypeID, value string) (string, e
 			}
 		}
 		return strings.Join(parts, " "), nil
-	case IRTypeBasic, IRTypePointer:
+	case IRTypeBasic, IRTypePointer, IRTypeChan:
 		return "", nil
 	default:
 		return "", fmt.Errorf("typed memory: key validation not ready for type %d", id)
