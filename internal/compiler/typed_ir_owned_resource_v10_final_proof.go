@@ -62,7 +62,9 @@ func(in *typedIROwnedV7Input) bindDerivedFinal(p *IRProgram,b *typedIRInstanceBi
  if in.derived.dynamic==nil||in.derived.dynamic.planner!=q||in.derived.dynamic.bindings!=b{return fmt.Errorf("missing actual final derived scope")}
  if err:=in.recheckDerivedSource();err!=nil{return err}
  plan:=in.derived
- proof,err:=typedIROwnedTransientViewIRFence(p,b,plan.derive.contract,plan.view.contract,plan.generated.contract,plan.sourceViews,plan.dynamic.dispatch)
+ bound,err:=typedIROwnedTransientCopyBoundFor(p,in.construct.contract,plan.derive.contract,plan.view.contract,plan.sourceViews)
+ if err!=nil{return err}
+ proof,err:=typedIROwnedTransientViewIRFence(p,b,plan.derive.contract,plan.view.contract,plan.generated.contract,plan.sourceViews,bound,plan.dynamic.dispatch)
  if err!=nil{return err}
  if plan.irViews!=nil&&!reflect.DeepEqual(plan.irViews,proof){return fmt.Errorf("different actual retained transient child view proof")}
  plan.irViews=proof
