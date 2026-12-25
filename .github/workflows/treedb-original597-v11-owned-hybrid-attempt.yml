@@ -4,6 +4,9 @@ on:
     paths:
       - '.github/workflows/treedb-original597-v11-owned-hybrid-attempt.yml'
       - 'scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py'
+      - 'scripts/verify/verify-treedb-original-compile-only-library-rust.py'
+      - 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/library-adapters.json'
+      - 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/Cargo.library.toml'
       - 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/intent.json'
       - 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/hand_operations.rs'
       - 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/reader.rs'
@@ -19,7 +22,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   original-v11-source-attempt:
-    name: Optional / actual original 597-key archived owned resource source attempt
+    name: Optional / actual original private compile-only library and Rust build attempt
     if: ${{ github.head_ref == 'generic/original597-v11-owned-hybrid-attempt' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -42,13 +45,13 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           printf 'actual_base=%s\nevent_base=%s\nactual_head=%s\ncheckout_tree=%s\n' "$EXPECTED_BASE" "$EVENT_BASE" "$EVENT_HEAD" "$(git rev-parse HEAD^{tree})"
-          expected="$(printf '%s\n' '.github/workflows/treedb-original597-v11-owned-hybrid-attempt.yml' 'internal/compiler/typed_ir.go' 'internal/compiler/typed_ir_archived_owned_callable_registration.go' 'internal/compiler/typed_ir_archived_owned_callable_registration_test.go' 'internal/compiler/typed_ir_archived_owned_required_error_roots.go' 'internal/compiler/typed_ir_archived_owned_startup_bodyless_candidates.go' 'internal/compiler/typed_ir_archived_owned_startup_candidates.go' 'internal/compiler/typed_ir_archived_owned_startup_candidates_test.go' 'internal/compiler/typed_ir_archived_owned_startup_object_candidates.go' 'internal/compiler/typed_ir_archived_owned_startup_object_candidates_test.go' 'internal/compiler/typed_ir_archived_owned_startup_supplement.go' 'internal/compiler/typed_ir_archived_owned_startup_supplement_test.go' 'internal/compiler/typed_ir_archived_source_graph.go' 'internal/compiler/typed_ir_diagnostic_archive_admission.go' 'internal/compiler/typed_ir_instances.go' 'internal/compiler/typed_ir_loader.go' 'internal/compiler/typed_ir_owned_projected_constructor_source.go' 'internal/compiler/typed_ir_owned_resource_atomic_guard_retire_source.go' 'internal/compiler/typed_ir_owned_resource_atomic_guard_retire_source_test.go' 'internal/compiler/typed_ir_owned_resource_factory_source_inventory.go' 'internal/compiler/typed_ir_owned_resource_factory_source_inventory_test.go' 'internal/compiler/typed_ir_owned_resource_forwarded_byte_bounds_source.go' 'internal/compiler/typed_ir_owned_resource_forwarded_byte_bounds_source_test.go' 'internal/compiler/typed_ir_owned_resource_single_result_view_source.go' 'internal/compiler/typed_ir_owned_resource_single_result_view_source_test.go' 'internal/compiler/typed_ir_owned_resource_v11_archived_single_view_ir.go' 'internal/compiler/typed_ir_owned_resource_v11_author_test.go' 'internal/compiler/typed_ir_owned_resource_v11_boundary.go' 'internal/compiler/typed_ir_owned_resource_v11_entry_observed_byte_source_join.go' 'internal/compiler/typed_ir_owned_resource_v11_graph_observation.go' 'internal/compiler/typed_ir_owned_resource_v11_interface_roster.go' 'internal/compiler/typed_ir_owned_resource_v11_lifecycle_source_observation.go' 'internal/compiler/typed_ir_owned_resource_v11_observed_byte_result_source.go' 'internal/compiler/typed_ir_owned_resource_v11_observed_byte_result_source_test.go' 'internal/compiler/typed_ir_owned_resource_v11_outside_view_unentered_ir.go' 'internal/compiler/typed_ir_owned_resource_v11_readonly_consumer_ir.go' 'internal/compiler/typed_ir_owned_resource_v11_single_view_source_observation.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_byte_input_ir.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_byte_input_source_observation.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_disposable_ir.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_dynamic_provisional.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_dynamic_terminal_test.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_handle_ir_observation.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_layout_ir.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_layout_source.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_observed_byte_result_ir.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_readonly_consumer_ir_join.go' 'internal/compiler/typed_ir_owned_resource_v7_input.go' 'internal/compiler/typed_ir_rust.go' 'scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py' 'testdata/typed_ir/archived_startup_bmi_host/bmi_pair.rs' 'testdata/typed_ir/archived_startup_lz4_cpu_host/cpu_capabilities.rs' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/hand_operations.rs' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/intent.json' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/reader.rs' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/startup-adapters.json' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/startup-registrations.json' | LC_ALL=C sort)"
+          expected="$(printf '%s\n' '.github/workflows/treedb-original597-v11-owned-hybrid-attempt.yml' 'internal/compiler/runtime/go_native_checked_nil_copy.rs' 'internal/compiler/typed_ir.go' 'internal/compiler/typed_ir_archived_owned_callable_registration.go' 'internal/compiler/typed_ir_archived_owned_callable_registration_test.go' 'internal/compiler/typed_ir_archived_owned_library_assets.go' 'internal/compiler/typed_ir_archived_owned_library_binding.go' 'internal/compiler/typed_ir_archived_owned_library_emitter.go' 'internal/compiler/typed_ir_archived_owned_library_global_census.go' 'internal/compiler/typed_ir_archived_owned_library_hand_wrapper.go' 'internal/compiler/typed_ir_archived_owned_library_input.go' 'internal/compiler/typed_ir_archived_owned_library_input_test.go' 'internal/compiler/typed_ir_archived_owned_library_nil_copy_matcher.go' 'internal/compiler/typed_ir_archived_owned_library_route.go' 'internal/compiler/typed_ir_archived_owned_library_rust_carriers.go' 'internal/compiler/typed_ir_archived_owned_library_stock_render.go' 'internal/compiler/typed_ir_archived_owned_required_error_roots.go' 'internal/compiler/typed_ir_archived_owned_startup_bodyless_candidates.go' 'internal/compiler/typed_ir_archived_owned_startup_candidates.go' 'internal/compiler/typed_ir_archived_owned_startup_candidates_test.go' 'internal/compiler/typed_ir_archived_owned_startup_object_candidates.go' 'internal/compiler/typed_ir_archived_owned_startup_object_candidates_test.go' 'internal/compiler/typed_ir_archived_owned_startup_supplement.go' 'internal/compiler/typed_ir_archived_owned_startup_supplement_test.go' 'internal/compiler/typed_ir_archived_source_graph.go' 'internal/compiler/typed_ir_diagnostic_archive_admission.go' 'internal/compiler/typed_ir_instances.go' 'internal/compiler/typed_ir_loader.go' 'internal/compiler/typed_ir_owned_projected_constructor_source.go' 'internal/compiler/typed_ir_owned_resource_atomic_guard_retire_source.go' 'internal/compiler/typed_ir_owned_resource_atomic_guard_retire_source_test.go' 'internal/compiler/typed_ir_owned_resource_factory_source_inventory.go' 'internal/compiler/typed_ir_owned_resource_factory_source_inventory_test.go' 'internal/compiler/typed_ir_owned_resource_forwarded_byte_bounds_source.go' 'internal/compiler/typed_ir_owned_resource_forwarded_byte_bounds_source_test.go' 'internal/compiler/typed_ir_owned_resource_single_result_view_source.go' 'internal/compiler/typed_ir_owned_resource_single_result_view_source_test.go' 'internal/compiler/typed_ir_owned_resource_v11_archived_single_view_ir.go' 'internal/compiler/typed_ir_owned_resource_v11_author_test.go' 'internal/compiler/typed_ir_owned_resource_v11_boundary.go' 'internal/compiler/typed_ir_owned_resource_v11_entry_observed_byte_source_join.go' 'internal/compiler/typed_ir_owned_resource_v11_graph_observation.go' 'internal/compiler/typed_ir_owned_resource_v11_interface_roster.go' 'internal/compiler/typed_ir_owned_resource_v11_lifecycle_source_observation.go' 'internal/compiler/typed_ir_owned_resource_v11_observed_byte_result_source.go' 'internal/compiler/typed_ir_owned_resource_v11_observed_byte_result_source_test.go' 'internal/compiler/typed_ir_owned_resource_v11_outside_view_unentered_ir.go' 'internal/compiler/typed_ir_owned_resource_v11_readonly_consumer_ir.go' 'internal/compiler/typed_ir_owned_resource_v11_single_view_source_observation.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_byte_input_ir.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_byte_input_source_observation.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_disposable_ir.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_dynamic_provisional.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_dynamic_terminal_test.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_handle_ir_observation.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_layout_ir.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_layout_source.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_observed_byte_result_ir.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_readonly_consumer_ir_join.go' 'internal/compiler/typed_ir_owned_resource_v7_input.go' 'internal/compiler/typed_ir_rust.go' 'internal/compiler/typed_ir_rust_memory.go' 'scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py' 'scripts/verify/verify-treedb-original-compile-only-library-rust.py' 'testdata/typed_ir/archived_startup_bmi_host/bmi_pair.rs' 'testdata/typed_ir/archived_startup_lz4_cpu_host/cpu_capabilities.rs' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/Cargo.library.toml' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/hand_operations.rs' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/intent.json' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/library-adapters.json' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/reader.rs' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/startup-adapters.json' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/startup-registrations.json' | LC_ALL=C sort)"
           test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
-          test "$(git rev-parse HEAD:internal/compiler)" = '055114df766a1bfbbedfc1e8e1d1196510f47f70'
-          test "$(git rev-parse HEAD:internal/compiler/runtime)" = 'f1c631683269a51c1f0aebf4ab1381d4929ae3e8'
+          test "$(git rev-parse HEAD:internal/compiler)" = 'bb44b5d1af8f6284fde12ab8b0c0335867951170'
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = '722ffac1de29ebbb1f0931dfdb51b6725d955934'
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
           printf '%s  %s\n' \
-            '8c1dab667dab504ebe420fca6026591e665d5030091ed4fa042376a58df06648' scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py \
+            '16d744f2129776ab85a3bb667f598a129be68f407869e23525463b2e9c2c624c' scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py \
             'b793e8d54d9d0a61a6616c9d947b20446ac0edbdf52c842d845da176ea62f946' testdata/typed_ir/treedb_readonly_original_owned_hybrid/intent.json \
             '729bd6142e1ecec4cc9585ea4e91781746cb0507735678facc14bed060e7e7ac' testdata/typed_ir/treedb_readonly_original_owned_hybrid/hand_operations.rs \
             '34927b9670b71e191c08cae96063860dba4e9d13ce9b55dc7dc7f73bb488b8a9' testdata/typed_ir/treedb_readonly_original_owned_hybrid/reader.rs \
@@ -82,7 +85,7 @@ jobs:
             '74be185f3b3848f27c421e76853c3587e500c8c5b40045205c0462b76d22ae15' internal/compiler/typed_ir_archived_source_graph.go \
             '9db7cdb9d320589beb02c41f18b921b7704f0bb735564bdb29b8b3f16043db6c' internal/compiler/typed_ir_diagnostic_archive_admission.go \
             '9738466cd07b91c708465f7e2a7d1564809234fdc7dd3363902592d0de360bdd' internal/compiler/typed_ir_instances.go \
-            '56a266903cde8627cad177aa9d5f996027cd4486a8e40458bf6fbe0897dc04f6' internal/compiler/typed_ir_loader.go \
+            'd4028fb436f9f75b1076b80ba3b12fab12c62dd898af47a6a86185ebddc7f619' internal/compiler/typed_ir_loader.go \
             'dd7dc28f12549917876aac6443ebf2c11b92c6c7c384e10daf2c2d4cb58f1114' internal/compiler/typed_ir_owned_projected_constructor_source.go \
             '859ea9079f4542f0b0996a8ad9d2c719f8dbfe1250de7b61f5afd43f63e8f03a' internal/compiler/typed_ir_owned_resource_atomic_guard_retire_source.go \
             'fe8fddf09108bdbef17e5b8ad4919ab77183d4eebae8e89fa68562b79053cf90' internal/compiler/typed_ir_owned_resource_atomic_guard_retire_source_test.go \
@@ -93,7 +96,7 @@ jobs:
             'd7e75af628a565f4607e6443a21cd18a016d87416ae7ff97841b120f0a0ad23a' internal/compiler/typed_ir_owned_resource_single_result_view_source.go \
             'eb874f85363a56f3793d89c3725368cf2197875279b66a3e7a3435f6347f8479' internal/compiler/typed_ir_owned_resource_single_result_view_source_test.go \
             'b144c5d4bc8b96fa17df70011185d3f617f5a03850d2f1e0dc9e92e86f215893' internal/compiler/typed_ir_owned_resource_v11_author_test.go \
-            '479dbbf4d518b53fada39e87877c005b9071374758bdd41adc2519b3aa09cc4f' internal/compiler/typed_ir_owned_resource_v11_boundary.go \
+            'c16cb5af972a0369f0ab9919d24cadb644c20288a297619daa0da180db1f74f6' internal/compiler/typed_ir_owned_resource_v11_boundary.go \
             '0d31d7416c6628a87e95dbe3ba2a77d4be26cec0d5547cc9c89dd8687152fdd8' internal/compiler/typed_ir_owned_resource_v11_entry_observed_byte_source_join.go \
             'b382a190dd82d11ab68c3fc38434a5a478ceb3d58791a3ad664f2392e976090e' internal/compiler/typed_ir_owned_resource_v11_graph_observation.go \
             '4268a3c92c39dbc09d88b263c911b7fec9f9b15aa3f4a7b8fec68faa45a5b247' internal/compiler/typed_ir_owned_resource_v11_interface_roster.go \
@@ -109,16 +112,36 @@ jobs:
             '7699bc2f43d21f58239739495dc9dd0fce5fb2000854cd1553483ec0c588bf54' internal/compiler/typed_ir_owned_resource_v12_entry_layout_source.go \
             '85bc8f4119bb23f47701de1fd4b64fe9f7601d16b23910bc202ca14d3c916e84' internal/compiler/typed_ir_owned_resource_v12_entry_observed_byte_result_ir.go \
             '1789acdb3291a2407a40df703e163ce3ae90a3aba8d672a0c8f8bf2a3a5c92c4' internal/compiler/typed_ir_owned_resource_v12_entry_readonly_consumer_ir_join.go \
-            '07d22ba4c4921fcceff41e069391b33df0b98a43a3fa2ef5295419baf6418e37' internal/compiler/typed_ir_owned_resource_v7_input.go \
-            'a28d8ec48470fe64e135581fa4c5ea3ba04cccbde54352ef769287dba3c174e4' internal/compiler/typed_ir.go \
+            'ece719949f788659ded6a278c4ed151a8673ba10e463f14c9726c237a97204ec' internal/compiler/typed_ir_owned_resource_v7_input.go \
+            '4936078d4e1a5d876916539b43adc8884bc25a619b9e491a38cec13be8d6ab97' internal/compiler/typed_ir.go \
             '1c403a1ac30183d7886e2d768efe0248ebd037b6f2d4cfe7509ed0eb8d012029' internal/compiler/typed_ir_archived_owned_callable_registration.go \
             'eab63d282a6c9e3e83fee08d86d27bb32a6d6f612215547f4d3bd1f2ea6816cf' internal/compiler/typed_ir_archived_owned_callable_registration_test.go \
-            '3a7692f9298131d5986a294825a9403a4b2276aa4056020ad44ec041cf2a4bdb' internal/compiler/typed_ir_owned_resource_v11_archived_single_view_ir.go \
+            '01892af61e0e0c17ab7d977aef605e9c197220e9be25c51faaa6f9d70079115c' internal/compiler/typed_ir_owned_resource_v11_archived_single_view_ir.go \
             '6665a95a39741d41b5b6ad5f015c5e70e91437364383364d8ddacfb3f05519d5' internal/compiler/typed_ir_owned_resource_v11_outside_view_unentered_ir.go \
             '4dba86c29cf332e5b3805beff05d9ba5f721178ef731f014c64e95ccdaa57941' internal/compiler/typed_ir_owned_resource_v12_entry_dynamic_provisional.go \
             'fb0cf24f536550a7dc04a1c18b746129d2621a75147753e8d1a7a1a0cdbc42f3' internal/compiler/typed_ir_owned_resource_v12_entry_dynamic_terminal_test.go \
             'b33572032e2bbe6a53e6dbfb43494ea89311bfc7716cb9a93480fc13f64bdb7f' internal/compiler/typed_ir_owned_resource_v12_entry_handle_ir_observation.go \
-            '558bf7d19538d62e15d6e541530a08c90319b173cd077d240aca44521445d3ce' internal/compiler/typed_ir_rust.go \
+            '8d3d632e465152c04f77e759cbe1855a7e930010c8f3b8013e5a8dd100c1fdd3' internal/compiler/typed_ir_rust.go \
+            'ba02e29aff6009e55607227fe717eeaab1f761faca162fff629ec299e26ad539' scripts/verify/verify-treedb-original-compile-only-library-rust.py \
+            'f8c90c3d76c2c91a54883c245f549c1285aba2baf1dc3c1a1c22fa7562aefc23' testdata/typed_ir/treedb_readonly_original_owned_hybrid/library-adapters.json \
+            '9623497bc846da1b210925a985c812d76ff01dacf92a2b5750889652d5410e2d' testdata/typed_ir/treedb_readonly_original_owned_hybrid/Cargo.library.toml \
+            '49d33a1d839607418e0bd0c6d6d6cfb8663d28996e61055daa35ee7aaa4eea72' scripts/verify/qualify-treedb-original597-public-bounded.py \
+            '15c2d46498c62d14f3d488bea235c8307d23ba9c601d9b3d7b2fd594609405e0' scripts/verify/qualify-treedb-original597-vlog-owned-read.py \
+            '77bb3db42310e66ae007424f5d4bf0cf6fd90ff714d3d9789492070a69328619' scripts/verify/restore-treedb-meta-sha256-cargo-custody.py \
+            '447ee2276165c85b60a66fb79f0cd891a95570c089e30398c28de0634d69f10b' scripts/verify/prepare-treedb-meta-sha256-sources.py \
+            'c888e428b0c0ff1fd1e38a64f479a0d6f68f010531f27486f7ef8649aa6381ae' internal/compiler/runtime/go_native_checked_nil_copy.rs \
+            '347be6c235ff5184089fa15e440d35c39ca5cda64208df7e03bc7bde32a3ec98' internal/compiler/typed_ir_archived_owned_library_assets.go \
+            'd87d06f10582e18a7b62d1c109940f75ea11d32b6c25daf75fede7dba153623f' internal/compiler/typed_ir_archived_owned_library_binding.go \
+            'a10f3ccce3342efe87633163d0316ff79433edf89969ddb25fbab6040c54da5e' internal/compiler/typed_ir_archived_owned_library_emitter.go \
+            '26266a380b867d3570de605579d2f157725c2e783ae96005304956487dae56c0' internal/compiler/typed_ir_archived_owned_library_global_census.go \
+            'ad08103e0bacf0752b3a8451dda486999cd032bbbd027f59dc2476a2b1c1ef5a' internal/compiler/typed_ir_archived_owned_library_hand_wrapper.go \
+            'd48f3f26a9cf276d5e77443fce96c12b87f60d6ef931ad89aa3b921cf87c7a28' internal/compiler/typed_ir_archived_owned_library_input.go \
+            '6fa55ffe4ed60d6f698799a0ea684a3825c75d972983f743b8b38664b6cf9c7c' internal/compiler/typed_ir_archived_owned_library_input_test.go \
+            '270a2201cdbccc53b61f420336fb393ae99b065398b6e3ad9272dd3a280227cd' internal/compiler/typed_ir_archived_owned_library_nil_copy_matcher.go \
+            '80b1649d71064fc4d64217873b0fbdc19630d5d7c7f3816852aa64e993418480' internal/compiler/typed_ir_archived_owned_library_route.go \
+            '8a4755f2dde774ad4b3aafd0ac104580427ff7eb38b025792b1d653bdf414125' internal/compiler/typed_ir_archived_owned_library_rust_carriers.go \
+            '53bfa8421c330ac25273942420b577f38c5845f9f2c9f3bdf7405b040903e67c' internal/compiler/typed_ir_archived_owned_library_stock_render.go \
+            'b76a72c46d0f049feabf761741de85ebf6a123d74abbfe64aa107444425c6e95' internal/compiler/typed_ir_rust_memory.go \
             'af2b86558cee0c2bb15ce7d2a487eaeb82032b28c0680302ad2ebe78ce32a9aa' testdata/typed_ir/treedb_readonly_original_owned_hybrid/startup-adapters.json \
             'da9c5f7ba4fac5d3879c464898a7820cd8aa944a89bc84f0a177ac57c76b57b3' testdata/typed_ir/treedb_readonly_original_owned_hybrid/startup-registrations.json \
             'b068c3edd5e1a7ef87f92b928892b2128861847f4cf9e4a7c876badc92d1e823' testdata/typed_ir/archived_startup_bmi_host/bmi_pair.rs \
@@ -147,8 +170,9 @@ jobs:
           fetch_exact 17787352416 329166554 'bfc92bcf04f90637639aca717d5bbc1121219644cffecc9dd60e767fb283ffdb' "$tmp/retained-treedb-original-writer-source-stop.zip"
           fetch_exact 17777774358 89017249 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$tmp/retained-treedb-page-native-input.zip"
           fetch_exact 17852943000 1487847 '3e9731bae0fa9198a678926a211fb06f22dc2640e602aba150f5bde379ad961c' "$tmp/retained-treedb-bounded-reader.zip"
-          fetch_exact 17867171812 37387273 'af1b6b29b6b4820881548860f3050a8051425205d4f4d85e2e4dafa6dc5ef199' "$tmp/retained-v13-measured-host-stopped-attempt.zip"
-      - name: Actual retained V13 measured readonly and dynamic entry correction
+          fetch_exact 17867696456 40199540 '78660fc4cf96948b1f656b93bc925b12c6074fc861362d71a14a446161055bc6' "$tmp/retained-v13-dynamic-readonly-attempt.zip"
+      - name: Actual explicit private original archived owned library translation
+        id: library
         shell: bash
         run: |
           set -euo pipefail
@@ -161,10 +185,77 @@ jobs:
             --eight-artifact "$tmp/retained-treedb-original-writer-source-stop.zip" \
             --preseed-artifact "$tmp/retained-treedb-page-native-input.zip" \
             --reader-artifact "$tmp/retained-treedb-bounded-reader.zip" \
-            --prior-attempt "$tmp/retained-v13-measured-host-stopped-attempt.zip"
+            --prior-attempt "$tmp/retained-v13-dynamic-readonly-attempt.zip"
           test -f "$proof/RESULT.json"
           test ! -e "$proof/STOP.json"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          flag="$(python3 - "$proof/RESULT.json" <<'PY'
+          import json,sys
+          row=json.load(open(sys.argv[1]))
+          assert row["status"] in ("LIBRARY_EMITTED","LIBRARY_TRANSLATION_REFUSED")
+          print("true" if row["status"]=="LIBRARY_EMITTED" else "false")
+          PY
+          )"
+          printf 'emitted=%s\n' "$flag" >> "$GITHUB_OUTPUT"
+      - name: Install pinned Rust only after an actual private library emitted
+        if: steps.library.outputs.emitted == 'true'
+        shell: bash
+        run: rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Restore exact retained Rust dependencies only after actual library emission
+        if: steps.library.outputs.emitted == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP"
+          fetch_exact() {
+            local id="$1" bytes="$2" sha="$3" out="$4"
+            test ! -e "$out"
+            curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 900 --max-filesize "$bytes" --noproxy '*' \
+              --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+              --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
+              --output "$out.partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$id/zip"
+            test "$(wc -c < "$out.partial")" = "$bytes"
+            printf '%s  %s\n' "$sha" "$out.partial" | sha256sum --strict --check
+            mv "$out.partial" "$out"; chmod 0444 "$out"
+          }
+          fetch_exact 17848944184 4943159 '13c847bc110695d607cfe4bc1006b31f8faa4e1093cdf78375ca7d650e1a86c4' "$tmp/retained-original597-dict0-codec.zip"
+          fetch_exact 17792242242 2258282 '51a58da132c4f72c5c4a4e7357c91aab2e9b5bb4086ceb718aad4855abe94918' "$tmp/retained-original597-sha2-custody.zip"
+      - name: Actual Go-free Rust private library-only debug and release build, no executable
+        if: steps.library.outputs.emitted == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP"
+          proof="$tmp/original597-v11-owned-hybrid-attempt-proof"
+          build_proof="$tmp/original597-private-library-offline-rust-proof"
+          census="$proof/GENERATED-LIBRARY-PHYSICAL-CENSUS.json"
+          digest="$(python3 - "$proof/RESULT.json" <<'PY'
+          import json,sys
+          row=json.load(open(sys.argv[1]))
+          assert row["status"]=="LIBRARY_EMITTED"
+          print(row["actual_generated_library_census"]["sha256"])
+          PY
+          )"
+          printf '%s  %s\n' "$digest" "$census" | sha256sum --strict --check
+          python3 scripts/verify/verify-treedb-original-compile-only-library-rust.py \
+            --repository "$GITHUB_WORKSPACE" --generated "$proof/generated-library" \
+            --census "$census" --census-sha256 "$digest" --evidence "$build_proof" \
+            --codec-artifact "$tmp/retained-original597-dict0-codec.zip" \
+            --sha-artifact "$tmp/retained-original597-sha2-custody.zip" \
+            --reader-artifact "$tmp/retained-treedb-bounded-reader.zip"
+          test -f "$build_proof/RESULT.json"
+          test ! -e "$build_proof/STOP.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: original597-private-library-offline-rust-proof
+          path: ${{ runner.temp }}/original597-private-library-offline-rust-proof/**
+          if-no-files-found: ignore
+          retention-days: 14
+          include-hidden-files: true
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
