@@ -7,6 +7,36 @@ import (
     "testing"
 )
 
+// Go's checked selection signature can be reconstructed on each call
+// to Selection.Type(). Distinct actual pointer allocation for those
+// unnamed types is not a different observer census. Match each actual
+// type occurrence by semantic identity and concrete type kind, retaining
+// exact checked object identity for nominal/alias types.
+func typedIRImportOnlySameVisitedTypes(a,b map[types.Type]bool)bool{
+    if len(a)!=len(b){return false}
+    pending:=make([]types.Type,0,len(b))
+    for t,seen:=range b{if !seen{return false};pending=append(pending,t)}
+    qualifier:=func(pkg *types.Package)string{return pkg.Path()}
+    for t,seen:=range a{
+        if !seen{return false}
+        found:=-1
+        for j,u:=range pending{
+            if reflect.TypeOf(t)!=reflect.TypeOf(u)||!types.Identical(t,u)||
+                types.TypeString(t,qualifier)!=types.TypeString(u,qualifier){continue}
+            switch x:=t.(type){
+            case *types.Named:if x.Obj()!=u.(*types.Named).Obj(){continue}
+            case *types.Alias:if x.Obj()!=u.(*types.Alias).Obj(){continue}
+            case *types.TypeParam:if x.Obj()!=u.(*types.TypeParam).Obj(){continue}
+            }
+            found=j;break
+        }
+        if found<0{return false}
+        pending[found]=pending[len(pending)-1]
+        pending=pending[:len(pending)-1]
+    }
+    return len(pending)==0
+}
+
 // A checked ordinary command with real source, reached callables, lowered
 // IR, and a completed interface planner. Compare every observed per-owner
 // count and error against independent full-prelude scans. No capsule or
@@ -34,8 +64,8 @@ func TestTypedIRImportOnlySharedPreludeMatchesIndependentScans(t *testing.T){
         if shared.counts!=fresh.counts||shared.counts.sourceRegions==0||
             shared.counts.instructions==0||shared.counts.functions==0||
             shared.inactiveTypeMetadataSHA!=fresh.inactiveTypeMetadataSHA||
-            !reflect.DeepEqual(shared.seen,fresh.seen){
-            t.Fatalf("shared and independent actual observer censuses differ: %+v %+v",shared.counts,fresh.counts)
+            !typedIRImportOnlySameVisitedTypes(shared.seen,fresh.seen){
+            t.Fatalf("shared and independent actual observer censuses differ: %+v %+v, visited %d/%d",shared.counts,fresh.counts,len(shared.seen),len(fresh.seen))
         }
     }
     if prelude.common.seen!=nil||prelude.common.counts!=(typedIRImportOnlyCounts{}){

@@ -61,7 +61,7 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           printf 'actual_base=%s\nevent_base=%s\nactual_head=%s\ncheckout=%s\ncheckout_tree=%s\n' "$EXPECTED_BASE" "$EVENT_BASE" "$EVENT_HEAD" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})"
-          test "$(git rev-parse HEAD:internal/compiler)" = '69cb8448bb45d8cf022bb8782c084fd714fe003d'
+          test "$(git rev-parse HEAD:internal/compiler)" = '485d68bb59d8eba793fc4a45b7e4bcdebf78cdfc'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = '2710f4651c661db80beb420d2fae71d11c7cf2fe'
           test "$(git rev-parse HEAD:cli.go)" = '11a28ea72f57d1e03a247db323822e2a460efb6b'
           test "$(git rev-parse HEAD:go.mod)" = '3223af785ef8fd36f09ed8c6fe066122929e8197'
@@ -131,7 +131,7 @@ jobs:
             '5ad836585820cfbdf09e07e14873b36f7768d4af9ad6acc67a2e258239a7faf4' internal/compiler/typed_ir_dependency_capsules.go \
             '1100d06c8241c12637e8ea44a0fd049b94d99a19cb66f58500dfb70a35a53f4f' internal/compiler/typed_ir_dependency_capsule_final.go \
             '825200f6267ce47851ef418a0df76071125d35cc723e15b332bab4465f868136' internal/compiler/typed_ir_import_only_zero_crossing.go \
-            '88dc46f1a396b7e8d37472e22ce53a616a6e00c0dcad6edcbdf4b36fa8cd4276' internal/compiler/typed_ir_import_only_shared_prelude_test.go \
+            '913b02d500ddd978b9ddbc6e9e331eaf9dc2bc68f902a873238fe64b504564bf' internal/compiler/typed_ir_import_only_shared_prelude_test.go \
             '3a3bec93831a2bb6bf8c0cbdb10a2b66838bbcb8ed181a1cc67f0a6e7bdd504f' internal/compiler/typed_ir_capsule_progress.go \
             '181fd4070716290253ea5a087df5fead73a748223b152ddf239a0fa5ecbac3cc' internal/compiler/typed_ir_import_only_process_exit_inactive_test.go \
             'b91f8cda6d3828eb1454861dcfcf08e1607208aa4fd1adfff4a31f3a85284d43' internal/compiler/typed_ir_import_only_utf8_inactive_test.go \
