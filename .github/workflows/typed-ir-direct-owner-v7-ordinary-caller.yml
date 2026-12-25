@@ -33,10 +33,10 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = "d444f1c786015479066dcd2714519c5a02a4c01f"
-          test "$(git rev-parse HEAD:internal/compiler)" = "6a8ffba8ed3697bec142b43d696026a146c7c63b"
+          test "$(git rev-parse HEAD:internal/compiler)" = "c27d96d6f3b0483a20a29bc385bb3ba11edf56f1"
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = "ba5a5a1be0e9f1bf95527997017d174d6a18d62e"
           printf 'actual_base=%s\nevent_base=%s\nactual_head=%s\ncheckout_tree=%s\n' "$EXPECTED_BASE" "$EVENT_BASE" "$EVENT_HEAD" "$(git rev-parse HEAD^{tree})"
-          expected_paths="$(printf '%s\n' '.github/workflows/typed-ir-direct-owner-v7-ordinary-caller.yml' 'scripts/verify/verify-direct-owner-v7-ordinary-caller.py' | sort)"
+          expected_paths="$(printf '%s\n' '.github/workflows/typed-ir-direct-owner-v7-ordinary-caller.yml' 'scripts/verify/verify-direct-owner-v7-ordinary-caller.py' 'internal/compiler/typed_ir_owned_resource_v7_direct_handle_fence.go' | sort)"
           test "$(git diff --name-only HEAD^1 HEAD | sort)" = "$expected_paths"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
           printf '%s  %s\n' \
@@ -45,6 +45,7 @@ jobs:
             '3c200ce56bcbe6b81be16abcfa8e6e6404ad5a9a4d4fa14770f94692a6a72425' testdata/typed_ir/direct_owner_catalog/cmd/probe/main.go \
             'b1871d07db9cf51c76989a9f0e75c3c46b645ca7931336fc9053872e62131062' testdata/typed_ir/direct_owner_catalog/hand_operations.rs \
             'c8d8b1fd004035239fd9a56ed5ea4c1da4249f28cec676bdecb22193e33968fd' scripts/verify/verify-direct-owner-v7-ordinary-caller.py \
+            '3a041c04d4a7a53ddb6eab272fdf2b1868c987d71bd39c00b9ce72aea198f2ce' internal/compiler/typed_ir_owned_resource_v7_direct_handle_fence.go \
             '87851b4906e8703dc27e5c6e4287d1e3f30906b64b8e548db526e10c1cbd8135' cli.go \
             '8d807a5602f6345af7c9595ccd114ef86bb6187e882b010f23598e3b12a24b9f' go.mod \
             | sha256sum --strict --check
