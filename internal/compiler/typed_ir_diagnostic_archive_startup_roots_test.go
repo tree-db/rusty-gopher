@@ -2,11 +2,15 @@ package compiler
 
 import (
 	"go/ast"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"testing"
 )
 
 func TestTypedIRArchiveDiagnosticActualStartupRoots(t *testing.T){
+	if runtime.Version()!="go1.26.3"||(runtime.GOOS!="linux"&&runtime.GOOS!="darwin"){t.Skip("requires pinned Go1.26.3 Unix source checker")}
 	source:="package main\nimport \"errors\"\n"+
 		"var a = b+1\n"+
 		"var b = value(2)\n"+
@@ -25,7 +29,16 @@ func TestTypedIRArchiveDiagnosticActualStartupRoots(t *testing.T){
 		"func init(){value(9)}\n"+
 		"func init(){value(10)}\n"+
 		"func main(){println(a,b,left,right,d,e,zero);callback()}\n"
-	p:=diagnosticCheckedCommand(t,source)
+	// Use the existing ordinary source loader with its actual selected
+	// standard archive export importer; the synthetic no-import test
+	// helper cannot establish canonical errors.New identity.
+	archiveTestProfile(t)
+	for k,v:=range map[string]string{"GOPROXY":"off","GONOPROXY":"none","GOSUMDB":"off","GOVCS":"*:off"}{t.Setenv(k,v)}
+	root:=t.TempDir()
+	if err:=os.WriteFile(filepath.Join(root,"go.mod"),[]byte("module arbitrary/diagnostics\n\ngo 1.26.3\n"),0600);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(filepath.Join(root,"program.go"),[]byte(source),0600);err!=nil{t.Fatal(err)}
+	p,err:=loadTypedIR(root,".","omit")
+	if err!=nil||p==nil||len(p.Compiler.pkgs)!=1||p.Compiler.pkgs["errors"]!=nil{t.Fatalf("different actual source+stock checker: %v",err)}
 	owner:=p.SourcePackage(1);l:=&typedIRLoader{c:p.Compiler};name:=owner.Type.Path();f:=owner.Files[0]
 	files:=map[*ast.File]typedIRArchiveDiagnosticPhysicalFile{f:{logical:"program.go",raw:[]byte(source)}}
 	item:=&typedIRArchiveDiagnosticSourcePackage{Package:name,Status:"source_typechecked"}
