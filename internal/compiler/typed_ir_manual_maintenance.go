@@ -474,7 +474,7 @@ func(t *typedIRManualMaintenanceTxn) finish(b *typedIRInstanceBindings,maps ...*
 	if err:=t.recheck();err!=nil{return nil,nil,err}
 	p:=t.p;files:=p.Compiler.files
 	if archive:=p.archiveSource;archive!=nil{
-		if capture!=nil||archive.compatibility!=nil{return nil,nil,fmt.Errorf("different archived v1 maintenance output profile")}
+		if archive.compatibility!=nil{return nil,nil,fmt.Errorf("different archived v1 maintenance output profile")}
 		expected,err:=archive.sourceReceipt(p)
 		if err!=nil||!bytes.Equal(files["go2rust-ordinary-archive-source.json"],expected){return nil,nil,fmt.Errorf("missing exact actual archived maintenance source receipt before ownership")}
 	}
@@ -619,7 +619,9 @@ func(t *typedIRManualMaintenanceTxn) finish(b *typedIRInstanceBindings,maps ...*
 	raw,err:=json.MarshalIndent(r,"","  ");if err!=nil{return nil,nil,err}
 	files[typedIRManualMaintenancePath]=append(raw,'\n')
 	if capture!=nil{
-		if r.Schema!="go2rust-manual-maintenance/v1"{return nil,nil,fmt.Errorf("Rust source mapping requires ordinary v1 maintenance output")}
+		wantSchema:="go2rust-manual-maintenance/v1"
+		if p.archiveSource!=nil{wantSchema=typedIRArchivedMaintenanceSchema}
+		if r.Schema!=wantSchema{return nil,nil,fmt.Errorf("Rust source mapping requires the actual v1 maintenance output profile")}
 		if err=capture.finish(files,p.Compiler.manifest);err!=nil{return nil,nil,err}
 	}
 	ownership,err:=typedIRProjectBuildOwnership(files,p.Compiler.manifest,extras);if err!=nil{return nil,nil,err}

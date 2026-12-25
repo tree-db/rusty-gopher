@@ -793,8 +793,8 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 	if err!=nil{fail("typed-ir-source",err.Error())}
 	if program.archiveSource!=nil{
 		out,err=program.archiveSource.output(out);if err!=nil{fail("typed-ir-source",err.Error())}
-		if maintenance.Enabled&&(rustSourceMap||diagnostics.Path!=""){
-			fail("typed-ir-manual-maintenance","archived v1 maintenance does not yet combine with emitted maps or pre-emit diagnostics")
+		if maintenance.Enabled&&diagnostics.Path!=""{
+			fail("typed-ir-manual-maintenance","archived v1 maintenance does not yet combine with pre-emit diagnostics")
 		}
 	}
 	program.capsuleProgress=progress
@@ -1050,7 +1050,7 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 	// along with every emitted/copied file. Append it before the
 	// independent maintenance ledger seals the physical inventory.
 	if archive:=program.archiveSource;archive!=nil&&maintenanceTxn!=nil{
-		if deferredSourceMap!=nil||deferredArchiveMap!=nil{fail("typed-ir-rust-source-map","different archived maintenance map ownership")}
+		if deferredArchiveMap!=nil||deferredSourceMap!=nil&&deferredSourceMap.maintenance!=maintenanceTxn{fail("typed-ir-rust-source-map","different archived maintenance map ownership")}
 		checkedOut,err:=archive.output(out)
 		if err!=nil||checkedOut!=out{fail("typed-ir-source","archived maintenance output changed before publication")}
 		if err=archive.appendReceipt(program);err!=nil{fail("typed-ir-source",err.Error())}
