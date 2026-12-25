@@ -164,10 +164,21 @@ def main():
         "different explicit active generated root and NOT EXECUTED original source/opaque startup statuses")
     actual_map=json.loads(raw(source/"go2rust-manifest.json"))
     req(actual_map["backend"]=="typed-ir-bounded-observer-only-experiment","different exact separate observer-only source-map backend")
-    req(primary["source_files"]==ownership["actual_source_files"]
-        and primary["runnable_startup_rust"]==ownership["current_startup_rust_spans"]
+    # The actual primary emitter orders by GoFile; its independently
+    # constructed ownership ledger orders the same full rows by package
+    # then GoFile. Rejoin exact keyed row values, not unequal list order.
+    primary_sources=primary["source_files"];owned_sources=ownership["actual_source_files"]
+    source_key=lambda row:(row["package"],row["go_file"])
+    primary_source_rows={source_key(row):row for row in primary_sources}
+    owned_source_rows={source_key(row):row for row in owned_sources}
+    req(len(primary_source_rows)==len(primary_sources) and len(owned_source_rows)==len(owned_sources)
+        and primary_source_rows==owned_source_rows
+        and primary_sources==sorted(primary_sources,key=lambda row:row["go_file"])
+        and owned_sources==sorted(owned_sources,key=source_key),
+        "different actual complete source mapping rows or canonical primary/ledger order")
+    req(primary["runnable_startup_rust"]==ownership["current_startup_rust_spans"]
         and ownership["source_mapping_sha256"]==census["go2rust-manifest.json"]["sha256"],
-        "different actual source mapping or startup span ownership")
+        "different actual startup span ownership or mapping file digest")
     startup_spans=primary["runnable_startup_rust"];root_bytes=raw(source/"src/main.rs")
     last_end=-1;last_index=-1
     req(startup_spans and ownership["actual_runnable_root_sha256"]==sha(root_bytes),"different actual emitted original runnable root")
