@@ -49,6 +49,8 @@ type archiveTestVariation struct {
 	language, output string
 	implicitBase, compatibilityNegative bool
 	baseMembers []archiveTestMember
+	emptyOutput bool
+	expectedStderr string
 }
 
 type archiveTestMember struct{ name, body string }
@@ -125,6 +127,7 @@ func (v archiveTestVariation) mainMod() string {
 }
 
 func (v archiveTestVariation) expectedStdout() string {
+	if v.emptyOutput{return ""}
 	if v.output!=""{return v.output}
 	if v.diamond {
 		return archiveTestDiamondOutput
@@ -334,7 +337,7 @@ func TestTypedIROrdinaryArchivedSourceProduction(t *testing.T) {
 				}
 				return
 			}
-			if row.diagnostic != "" {
+			if row.diagnostic != "" && row.name!="unproved-opaque-predecessor" {
 				if out != nil || err == nil || !strings.Contains(err.Error(), row.diagnostic) {
 					t.Fatalf("unproved startup not refused: %v", err)
 				}
@@ -412,7 +415,7 @@ func init(){fmt.Println("peer", Value)}
 		{"ordered", archiveTestVariation{base: archiveTestBase, main: archiveTestMain}, ""},
 		{"unsupported-stock-startup", archiveTestVariation{base: strings.Replace(archiveTestBase, `import "fmt"`, `import ("fmt"; _ "strings")`, 1), main: archiveTestMain}, "typed-ir external package initialization not yet lowered: strings"},
 		{"incomparable-dependency-startup", archiveTestVariation{base: archiveTestBase, main: strings.Replace(archiveTestMain, entry, `import ("example.test/middle"; _ "example.test/middle/peer")`, 1), peer: peer}, ""},
-		{"unproved-opaque-predecessor", archiveTestVariation{base: archiveTestBase, main: strings.Replace(archiveTestMain, entry, `import ("example.test/middle"; _ "strings")`, 1)}, "unproved opaque startup predecessor of archived source example.test/base: strings"},
+		{"unproved-opaque-predecessor", archiveTestVariation{base: archiveTestBase, main: strings.Replace(archiveTestMain, entry, `import ("example.test/middle"; _ "strings")`, 1)}, "ordinary archived prepared stock action ordering remains restricted: unproved opaque startup predecessor of archived source example.test/base: strings"},
 		{"diamond", archiveTestVariation{main: archiveTestDiamondMain, diamond: true}, ""},
 		{"diamond-import-twin", archiveTestVariation{main: archiveTestDiamondMainTwin, diamond: true}, ""},
 		{"historic-implicit-donor",archiveTestVariation{base:legacyBase,main:legacyMain,middle:legacyMiddle,language:"1.12",implicitBase:true,output:oldOutput},""},
@@ -513,6 +516,72 @@ func TestTypedIROrdinaryArchivedSidecarSelection(t *testing.T) {
 			}
 			if err=os.WriteFile(donor,[]byte(member.body),0600);err!=nil{t.Fatal(err)}
 			if err=p.checkSourceSnapshot();err!=nil{t.Fatal(err)}
+		})
+	}
+}
+
+const archiveTestPreparedBase = `package base
+var Seed = 3
+func init(){Seed *= 2}
+`
+const archiveTestPreparedMiddle = `package middle
+import "example.test/base"
+var Value=base.Seed+1
+func init(){Value*=2}
+`
+
+func archiveTestPreparedStartupCases() []archiveTestStartupCase {
+	return []archiveTestStartupCase{
+		{"independent-owned-stock",archiveTestVariation{base:archiveTestPreparedBase,middle:archiveTestPreparedMiddle,main:`package main
+import ("math/bits";"example.test/middle")
+func main(){println("state",middle.Value,"bits",bits.OnesCount64(7))}
+`,emptyOutput:true,expectedStderr:"state 14 bits 3\n"},""},
+		{"independent-unowned-stock",archiveTestVariation{base:archiveTestPreparedBase,middle:archiveTestPreparedMiddle,main:`package main
+import (_ "math/bits";"example.test/middle")
+func main(){println("state",middle.Value)}
+`,emptyOutput:true,expectedStderr:"state 14\n"},"typed-ir external package initialization not yet lowered: math/bits"},
+		{"independent-explicit-stock-action",archiveTestVariation{base:archiveTestPreparedBase,middle:archiveTestPreparedMiddle,main:`package main
+import ("fmt";"slices";"example.test/middle")
+func main(){
+	values:=[]int{4,2,3}
+	slices.SortFunc(values,func(a,b int)int{return a-b})
+	fmt.Println("state",middle.Value,"sorted",values[0],values[1],values[2])
+}
+`,output:"state 14 sorted 2 3 4\n"},"ordinary archived prepared stock action ordering remains restricted: unproved opaque startup predecessor of archived source example.test/base: fmt"},
+	}
+}
+
+func TestTypedIROrdinaryArchivedPreparedStartupSelection(t *testing.T) {
+	if runtime.Version()!="go1.26.3"||(runtime.GOOS!="linux"&&runtime.GOOS!="darwin"){
+		t.Skip("ordinary archive source uses the pinned local Go1.26.3 Unix SDK")
+	}
+	archiveTestProfile(t)
+	for _,row:=range archiveTestPreparedStartupCases(){
+		t.Run(row.name,func(t *testing.T){
+			app:=archiveTestMakeFixture(t,row.variation)
+			p,err:=loadTypedIRWithOrdinaryArchiveIntent(app,".","omit","","","",false,nil,"","",true)
+			if err!=nil||p==nil||p.archiveSource==nil{t.Fatalf("source-only checking incorrectly required prepared stock effects: %v",err)}
+			s:=p.archiveSource
+			schedule,err:=typedIRArchivedStartupSchedule(s.rows)
+			if err!=nil{t.Fatal(err)}
+			a,b:=slices.Index(schedule,"example.test/base"),slices.Index(schedule,"example.test/middle")
+			main:=slices.Index(schedule,"example.test/command")
+			stockPath:="math/bits"
+			wantAction:=row.name=="independent-explicit-stock-action"
+			if wantAction{stockPath="fmt"}
+			stock:=slices.Index(schedule,stockPath)
+			if a<0||b<=a||stock<=b||main<=stock{t.Fatalf("different independent checked source/stock order: %v",schedule)}
+			if slices.Contains(schedule,"iter")!=wantAction{
+				t.Fatalf("fixture does not isolate the actual selected stock action: %v",schedule)
+			}
+			projected,err:=s.projectedStartupOrder(p)
+			if err!=nil||!slices.Equal(projected,p.InitPackages){t.Fatalf("source projection mismatch: %v",err)}
+			// Preserve this unchanged order and actual source-only custody
+			// for all three variants, including the later final refusals.
+			if err=p.checkSourceSnapshot();err!=nil{t.Fatal(err)}
+			// All cases fail the older blanket reachability criterion.
+			// It is deliberately retained only for actual runtime actions.
+			if err=s.verifyStartupScope(s.graph);err==nil{t.Fatal("fixture did not exercise independent opaque startup")}
 		})
 	}
 }

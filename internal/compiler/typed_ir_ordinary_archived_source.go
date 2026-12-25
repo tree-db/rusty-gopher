@@ -178,10 +178,10 @@ func (s *typedIROrdinaryArchivedSource) pins(rows []typedIRSelectedListPackage, 
 	return ret, nil
 }
 
-// Use the shared source checker. The emitting profile additionally refuses
-// any opaque non-stock owner or opaque edge that could be scheduled after
-// source initialization. Independent source initializers use the exact
-// lexical-ready order over the complete authenticated package graph.
+// Until actual stock runtime actions are placed in the full original
+// schedule, retain this conservative dependency-order proof for any
+// prepared transaction that emits such actions. It is not a source
+// eligibility rule or a stock startup permission.
 func (s *typedIROrdinaryArchivedSource) verifyStartupScope(graph *typedIRArchivedGraph) error {
 	rows := map[string]typedIRSelectedListPackage{}
 	for _, r := range s.rows {
@@ -375,8 +375,8 @@ func prepareTypedIROrdinaryArchivedSource(root, dir string, probe *exec.Cmd, env
 	}
 	s.compatibility,err=prepareTypedIRArchivedCompatibility(s.env,s.graph)
 	if err!=nil{return nil,nil,err}
-	if err = s.verifyStartupScope(s.graph); err != nil {
-		return nil, nil, err
+	if _,err=typedIRArchivedStartupSchedule(s.rows);err!=nil{
+		return nil,nil,err
 	}
 	s.origins = map[*ast.File]typedIROrdinaryArchivedOrigin{}
 	for _, id := range s.graph.checker.c.keys() {
@@ -437,9 +437,6 @@ func (s *typedIROrdinaryArchivedSource) verify(p *IRProgram) error {
 	if err!=nil{return err}
 	freshImplicit,err:=graph.implicitLanguageRows()
 	if err!=nil||!slices.Equal(firstImplicit,freshImplicit){return fmt.Errorf("archived implicit checked file language changed")}
-	if err = s.verifyStartupScope(graph); err != nil {
-		return err
-	}
 	projected, err := s.projectedStartupOrder(p)
 	if err != nil || !slices.Equal(projected, p.InitPackages) {
 		return fmt.Errorf("different actual archived ordinary package startup order")
@@ -458,6 +455,38 @@ func (s *typedIROrdinaryArchivedSource) verify(p *IRProgram) error {
 	}
 	if n != len(s.origins) {
 		return fmt.Errorf("incomplete archived ordinary file custody")
+	}
+	return nil
+}
+
+// Source custody proves graph order, not native stock behavior. Only the
+// final prepared ordinary stock transaction may substitute an opaque
+// import's startup. Existing providers authenticate those owned effects;
+// no path spelling, lack of IR use or absent runtime action itself grants
+// an import. A real emitted stock startup action still needs the original
+// conservative dependency proof until native-order action placement is
+// separately implemented.
+func(s *typedIROrdinaryArchivedSource) verifyPreparedStartupScope(p *IRProgram,q *typedIRInterfacePlanner)error{
+	if s==nil||p==nil||q==nil||p.archiveSource!=s||q.program!=p||
+		q.stock==nil||!q.stock.matches(p,q){
+		return fmt.Errorf("missing final prepared ordinary archived stock startup owner")
+	}
+	projected,err:=s.projectedStartupOrder(p)
+	if err!=nil||!slices.Equal(projected,p.InitPackages){
+		return fmt.Errorf("different actual archived prepared startup order")
+	}
+	if len(q.stock.initializationActions())!=0{
+		if err=s.verifyStartupScope(s.graph);err!=nil{
+			return fmt.Errorf("ordinary archived prepared stock action ordering remains restricted: %w",err)
+		}
+	}
+	for _,owner:=range p.Packages[1:]{
+		if owner.Source==nil||owner.Source.Type==nil{return fmt.Errorf("missing final archived source startup owner")}
+		for _,dep:=range owner.Source.Type.Imports(){
+			if p.packageIDs[dep]==0&&!q.ownsStandardImport(owner.Source.Type,dep){
+				return fmt.Errorf("typed-ir external package initialization not yet lowered: %s",dep.Path())
+			}
+		}
 	}
 	return nil
 }
