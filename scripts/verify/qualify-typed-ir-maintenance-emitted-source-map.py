@@ -76,7 +76,7 @@ def verify_map(project, has_hand, compiler_sha):
     mapping = doc(project / MAP)
     ownership = doc(project / OWNER)
     maintenance = doc(project / MAINT)
-    need(mapping["scope"] == "emitted" and mapping["schema"] == "go2rust-rust-source-map/v1"
+    need(mapping["scope"] == "emitted" and mapping["schema"] == "go2rust-rust-source-map/v2"
          and maintenance["schema"] == "go2rust-manual-maintenance/v1"
          and maintenance["compiler_sha256"] == compiler_sha, "different emitted v1 maintenance map/compiler")
     inner = mapping["ownership"]["files"]
@@ -210,9 +210,39 @@ def main():
     need(sr["status"]=="failed" and sr["phase"]=="source_custody" and "cargo_check" not in sr and
          "checked_project" not in sr and census(candidate)==candidate_snap,
          "missing maintenance envelope reached a tool or changed genuine candidate")
-    emit_json(out/"RESULT.json",{"schema":"typed-ir-emitted-maintenance-source-map/v1","status":"PASS",
+    # Retagging the authenticated v2 envelope as v1, even with a
+    # coherent rewritten outer hash and caller pin, must not fall back
+    # to the old map-only contract. Never edit the genuine candidate.
+    downgraded=out/"counterfeit-v1-envelope";shutil.copytree(candidate,downgraded)
+    original_map=raw(downgraded/MAP)
+    old_schema=b'"schema": "go2rust-rust-source-map/v2"'
+    new_schema=b'"schema": "go2rust-rust-source-map/v1"'
+    need(original_map.count(old_schema)==1, "different exact original schema token")
+    map_raw=original_map.replace(old_schema,new_schema,1)
+    need(len(map_raw)==len(original_map), "different counterfeit schema byte length")
+    (downgraded/MAP).write_bytes(map_raw)
+    original_outer=raw(downgraded/OWNER)
+    old_hash=sha(original_map).encode()
+    new_hash=sha(map_raw).encode()
+    need(original_outer.count(old_hash)==1, "different exact outer map digest")
+    (downgraded/OWNER).write_bytes(original_outer.replace(old_hash,new_hash,1))
+    forged=doc(downgraded/OWNER)
+    forged_rows={row["path"]:row for row in forged["files"]}
+    need(forged_rows[MAP]["bytes"]==len(map_raw) and forged_rows[MAP]["sha256"]==sha(map_raw)
+         and set(census(downgraded))==set(candidate_snap)
+         and all(value==candidate_snap[path] for path,value in census(downgraded).items() if path not in {MAP,OWNER}),
+         "counterfeit outer digest or non-envelope source changed")
+    downgrade_report=out/"counterfeit-v1-envelope-rust-check.json"
+    record(out,"counterfeit-v1-envelope-diagnose",[compiler,"diagnose-rust","--generated",downgraded,
+           "--report",downgrade_report,"--expected-source-map-sha256",sha(map_raw)],out,env,2)
+    dr=doc(downgrade_report)
+    need(dr["status"]=="failed" and dr["phase"]=="source_custody" and "cargo_check" not in dr and
+         "checked_project" not in dr and census(candidate)==candidate_snap,
+         "retagged maintenance envelope reached a tool or changed genuine candidate")
+    emit_json(out/"RESULT.json",{"schema":"typed-ir-emitted-maintenance-source-map/v2","status":"PASS",
         "compiler_sha256":compiler_sha,"active":good,"regenerated_actual_hand_error":error,"candidate":fresh,
-        "missing_envelope_refused_before_cargo":True,"source_unchanged_after_candidate":True,
+        "missing_envelope_refused_before_cargo":True,"counterfeit_v1_envelope_refused_before_cargo":True,
+        "source_unchanged_after_candidate":True,
         "prior_active_generations_preserved":True,"native_application_execution":False,"rust_application_execution":False,
         "actual_cargo_checks":3,"active_snapshot":active_snap,"regenerated_snapshot":wrong_snap,"candidate_snapshot":candidate_snap})
 

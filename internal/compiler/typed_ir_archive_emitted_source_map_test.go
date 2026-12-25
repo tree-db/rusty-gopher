@@ -41,7 +41,7 @@ func TestTypedIRArchivedEmittedRustSourceMap(t *testing.T){
         }
         n++;return nil
     });err!=nil{t.Fatal(err)}
-    if n+1!=len(files)||m.Scope!="emitted"{t.Fatal("map added unexpected extra archive output")}
+    if n+1!=len(files)||m.Scope!="emitted"||m.Schema!=typedIRRustSourceMapSchema{t.Fatal("map added unexpected extra archive output")}
     const receiptName="go2rust-ordinary-archive-source.json"
     if len(files[receiptName])==0{t.Fatal("missing final archived receipt in mapped inventory")}
     seenReceipt:=false
