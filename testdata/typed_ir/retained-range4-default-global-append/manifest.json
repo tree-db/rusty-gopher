@@ -1,0 +1,40 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "purpose": "Candidate-only affected unchanged official range4 whole command after actual qualified default global same-object fixed-count append. Retain exact native and measured previous line184 append refusal; first current affected translation and genuinely new Go-free Rust if emitted, no prior native or Rust execution.",
+  "prior_native": {
+    "pr": 1063,
+    "run": 51843326908,
+    "artifact": 17870752741,
+    "artifact_sha256": "6ee3e6783e3c71ce44d5fdac2d9cddf20bd6bd3bac27b0697ed16cb9982a8d09",
+    "receipt_path": "testdata/typed_ir/default-global-append/retained-1063.json",
+    "receipt_sha256": "8addcd9667ded3ed2af6463d5970a312fcc0567e24a4b25a5b00a70abdd9a3eb"
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/default-global-append/retained-1080.json",
+    "sha256": "77577f4b0a58ce5d197ece1bca6072f41bc30c8865a3c386db187ed05b2e7946",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 10,
+      "detail": "typed memory: append needs the authenticated Go target heap-growth profile",
+      "line": 184,
+      "path": "range4.go"
+    }
+  },
+  "cases": [
+    {
+      "id": "range4",
+      "source": {
+        "path": "test/range4.go",
+        "bytes": 5204,
+        "git": "e8c8da0ae36ef53df2106b1e4c06dd1e5c7e4c45",
+        "sha256": "756d0d1be457e22f6efe95c579cf4f8685b6972e3a9328f1be8e0936fc81569a"
+      },
+      "output": null
+    }
+  ]
+}
