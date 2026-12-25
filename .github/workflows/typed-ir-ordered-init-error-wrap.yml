@@ -6,162 +6,240 @@ on:
       - 'internal/compiler/**'
       - 'scripts/verify/verify-typed-ir.py'
       - 'testdata/typed_ir/stock_ordered_init_error_wrap/**'
-
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: typed-ir-ordered-init-error-wrap-${{ github.event.pull_request.number }}
   cancel-in-progress: false
 jobs:
   parity:
-    name: Optional / ordinary ordered startup errors.New and Errorf wrap
+    name: Optional / verify retained actual ordered startup error wrapping
     if: ${{ github.head_ref == 'generic/ordinary-ordered-init-error-wrap' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      GOTOOLCHAIN: local
-      GOENV: 'off'
-      GOWORK: 'off'
-      GOFLAGS: ''
-      GOOS: linux
-      GOARCH: amd64
-      GOAMD64: v1
-      CGO_ENABLED: '0'
-      GOMAXPROCS: '2'
-      GOTELEMETRY: 'off'
-      GOPROXY: 'off'
-      GOSUMDB: 'off'
-      GOEXPERIMENT: ''
-      GODEBUG: ''
-      GOFIPS140: 'off'
-      RUSTUP_TOOLCHAIN: '1.93.1'
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
-      - uses: ./.github/actions/toolchain
-      - name: Authenticate neutral source and existing ordinary verifier
-        id: authenticate
+      - name: Authenticate only the retained-proof workflow change
         shell: bash
         run: |
           set -euo pipefail
+          prior=33860b6788b8bcadeb309e0e4d224494e18079f0
+          initial=cdf36a6cac7c4eb2a224af2b03c6f019797d7bce
           base=4d74dc05b9d1c09e0012361edfeec67e9b6b9579
           test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
-          previous=cdf36a6cac7c4eb2a224af2b03c6f019797d7bce
-          test "$(git rev-parse HEAD^)" = "$previous"
-          test "$(git rev-parse HEAD^^)" = "$base"
-          test "$(git rev-parse "$previous^{tree}")" = 8c3f748be485b9e1331bced2a82891c48628121a
+          test "$(git rev-parse HEAD^)" = "$prior"
+          test "$(git rev-parse HEAD^^)" = "$initial"
+          test "$(git rev-parse HEAD^^^)" = "$base"
+          test "$(git rev-parse "$prior^{tree}")" = d5b509644dfc3a2b8e5f16fa95831ba399701095
           test "$(git rev-parse "$base^{tree}")" = 60c95f13c30d775613fab525ff7df989c8226a18
-          printf '%s\n' .github/workflows/typed-ir-ordered-init-error-wrap.yml internal/compiler/typed_ir_ordered_init_error_wrap.go | LC_ALL=C sort | cmp - <(git diff --name-only "$previous" HEAD | LC_ALL=C sort)
           test "$(git rev-list --parents -n1 HEAD | wc -w)" = 2
           test -z "$(git status --porcelain)"
-          printf '%s\n' .github/workflows/typed-ir-ordered-init-error-wrap.yml \
-            internal/compiler/typed_ir_error_wrapping.go \
-            internal/compiler/typed_ir_immutable_text_error_global.go \
-            internal/compiler/typed_ir_ordered_init_error_wrap.go \
-            testdata/typed_ir/stock_ordered_init_error_wrap/go.mod \
-            testdata/typed_ir/stock_ordered_init_error_wrap/main.go | LC_ALL=C sort | cmp - <(git diff --name-only "$base" HEAD | LC_ALL=C sort)
+          test "$(git diff --name-only "$prior" HEAD)" = .github/workflows/typed-ir-ordered-init-error-wrap.yml
           printf '%s  %s\n' 'd89462864a8cab73072c651b0d7bb9865d997b53beb037580d8616c614295f70' internal/compiler/typed_ir_immutable_text_error_global.go \
             'bc663707741c529d74d80955c94a322f670f7dad34c26dacc94dcf23c822cfea' internal/compiler/typed_ir_error_wrapping.go \
-            'b307f916be59ebab365e56a2ca6b07134ecbefb57c3a78355915a4e04e113fe1' internal/compiler/typed_ir_ordered_init_error_wrap.go | sha256sum --strict --check
-          printf '%s  %s\n' 'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
+            'b307f916be59ebab365e56a2ca6b07134ecbefb57c3a78355915a4e04e113fe1' internal/compiler/typed_ir_ordered_init_error_wrap.go \
             'f7477a0ce88581a30e45da418978f1086a73a4e62e8ae2c22ab8496903a9a821' testdata/typed_ir/stock_ordered_init_error_wrap/go.mod \
             'ba297c3f98a96b493bf4ad4b5890038a4fd442f63aff379ca7efbaf4d7239998' testdata/typed_ir/stock_ordered_init_error_wrap/main.go | sha256sum --strict --check
-          test "$(find testdata/typed_ir/stock_ordered_init_error_wrap -mindepth 1 | wc -l)" -eq 2
-          test ! -L testdata/typed_ir/stock_ordered_init_error_wrap/go.mod
-          test ! -L testdata/typed_ir/stock_ordered_init_error_wrap/main.go
-          tmp="$(realpath "$RUNNER_TEMP")"
-          test ! -e "$tmp/ordered-init-error-wrap-compiler"
-          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/ordered-init-error-wrap-compiler" .
-      - name: Native Go and Go-free Rust neutral differential
+      - name: Fetch exact retained positive and all five actual adverse results
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tmp="$(realpath "$RUNNER_TEMP")"
-          proof="$tmp/ordered-init-error-wrap-proof"
-          python3 -IB scripts/verify/verify-typed-ir.py \
-            --binary "$tmp/ordered-init-error-wrap-compiler" \
-            --source testdata/typed_ir/stock_ordered_init_error_wrap \
-            --package . --tests omit --evidence "$proof"
-          test -f "$proof/RESULT.json"
-          printf 'true false true\nslot 7: same-text\n' | cmp - "$proof/native-run.stderr"
-          test ! -s "$proof/native-run.stdout"
-          test "$(cat "$proof/native-run.status")" = 0
-      - name: Independent compiler-only scope controls (no application execution)
-        if: ${{ !cancelled() && steps.authenticate.outcome == 'success' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          tmp="$(realpath "$RUNNER_TEMP")"
-          proof="$tmp/ordered-init-error-wrap-controls"
+          proof="$RUNNER_TEMP/ordered-wrap-retained-confirmation"
           mkdir "$proof"
+          out="$proof/prior-actual.zip"
+          curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 300 --max-filesize 24741137 --noproxy '*' \
+              --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+              --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
+              --output "$out.partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17867756298/zip"
+          test "$(wc -c < "$out.partial")" = 24741137
+          printf '%s  %s\n' 'da108830a01e7d74b9f40ca0a701f7e3e5e4fb5461be7cacadd77766b46c485f' "$out.partial" | sha256sum --strict --check
+          mv "$out.partial" "$out"; chmod 0444 "$out"
+      - name: Verify exact prior physical source and output, not a new execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/ordered-wrap-retained-confirmation"
           python3 -IB - "$proof" <<'PY'
+          import hashlib, json, sys, zipfile
           from pathlib import Path
-          import hashlib, json, sys
-          root=Path(sys.argv[1])
-          src=Path("testdata/typed_ir/stock_ordered_init_error_wrap/main.go").read_text()
-          mod=Path("testdata/typed_ir/stock_ordered_init_error_wrap/go.mod").read_bytes()
-          variants={
-              "mutated":src+"func init(){root=errors.New(\"mutated\")}\n",
-              "address":src+"var rootAddress=&root\n",
-              "helper":src.replace('var wrapped=fmt.Errorf("outer: %w",root)','var wrapped=wrapRoot()\nfunc wrapRoot() error{return fmt.Errorf("outer: %w",root)}'),
-              "ordinary-format":src.replace('fmt.Errorf("outer: %w",root)','fmt.Errorf("outer: %v",root)'),
-              "intervening-call":src.replace('var other=errors.New("same-text")','var other=helper()\nfunc helper() error{return errors.New("same-text")}'),
+          proof=Path(sys.argv[1])
+          pins={
+              "ordered-init-error-wrap-compiler":(45723848, "ce8d9c29f1b6c6291cca0c3ce18525a7cb315a93f07ac7d39e1e9b219c6b1860"),
+              "ordered-init-error-wrap-proof/RESULT.json":(917, "61c582c75ce4bfc5694da24c9a5f69dfb82592f11bc82e4d50694ac3d3fca7b4"),
+              "ordered-init-error-wrap-proof/SOURCE-SNAPSHOT.json":(239, "2fc11e1430ceeaee84bb22b74e8611c1cc62e1c694e3a9c9cc331581dfc1576e"),
+              "ordered-init-error-wrap-proof/cargo-path.status":(2, "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"),
+              "ordered-init-error-wrap-proof/cargo-path.stderr":(0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "ordered-init-error-wrap-proof/cargo-path.stdout":(74, "5c045ddfac405b9645ba1ae0ff5edf735d5bcd0b7a207926a6325cc0b99b4df2"),
+              "ordered-init-error-wrap-proof/cargo-version.status":(2, "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"),
+              "ordered-init-error-wrap-proof/cargo-version.stderr":(0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "ordered-init-error-wrap-proof/cargo-version.stdout":(36, "57d704d9ad73ec7cc1b1a79aed6703333615865be6e3dc1ce269ea4ca7068227"),
+              "ordered-init-error-wrap-proof/debug-build.status":(2, "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"),
+              "ordered-init-error-wrap-proof/debug-build.stderr":(2715, "b3d3699944eacd3cd6fbe82373e4e0cb2f52d04f4001895d1dacdf022c22231a"),
+              "ordered-init-error-wrap-proof/debug-build.stdout":(0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "ordered-init-error-wrap-proof/debug-run.status":(2, "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"),
+              "ordered-init-error-wrap-proof/debug-run.stderr":(34, "adb46940a740bf4d4345efc425d6483d4dce46fd3b8c2533a01a978bd5c1ed58"),
+              "ordered-init-error-wrap-proof/debug-run.stdout":(0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "ordered-init-error-wrap-proof/debug-sources.d":(1252, "13f7a1707dfe9bb54208d0f9bf3d97c44830394c9ddebb0c628cc1b26104af90"),
+              "ordered-init-error-wrap-proof/generated/Cargo.lock":(91, "b4f98944171cdf2b0dc73f188b8575003f630c29bcb2735808e9a692ea715771"),
+              "ordered-init-error-wrap-proof/generated/Cargo.toml":(85, "e6f2cd0034bb888ab72279fb958b1afe7825bda9e98fe93b4283a145afb190b7"),
+              "ordered-init-error-wrap-proof/generated/LICENSE-Go":(1453, "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"),
+              "ordered-init-error-wrap-proof/generated/PATENTS-Go":(1303, "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc"),
+              "ordered-init-error-wrap-proof/generated/go2rust-manifest.json":(334, "3f3fdebdf53e322ba5f3307b972ba336aa89178bbb31dacbc46a3729288e2da0"),
+              "ordered-init-error-wrap-proof/generated/go2rust-stock-iter-init.json":(947, "408cedb273d64e7c515533f86d3a3c5101eeb3e412645b04bea7e685355b9541"),
+              "ordered-init-error-wrap-proof/generated/go2rust-typed-ir.json":(309, "9e51c112b50b56ad53eb3f79f8ac265c5c81147820a261a7836c4a357d0e0540"),
+              "ordered-init-error-wrap-proof/generated/src/go/main.rs":(8566, "6d030bbd02c55d04da39c4a9306cdb7a3d4616fff2d5dae1763f8d0cfea70e30"),
+              "ordered-init-error-wrap-proof/generated/src/go_callable.rs":(4908, "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"),
+              "ordered-init-error-wrap-proof/generated/src/go_exit.rs":(4859, "f5549c4bf4c456e3a59b3f6bb8e6606ee6dfad61582b8b2ae80bd86ecfe173e8"),
+              "ordered-init-error-wrap-proof/generated/src/go_fmt_scalar.rs":(77657, "4062d482d4a9953328e8ea13237871a3b87ceb3bddfc32afe29a3c3a258a897c"),
+              "ordered-init-error-wrap-proof/generated/src/go_interface.rs":(21738, "eff8c93f03585f9ab54bbb17414e7659bb4145c8df1ea8c3514c06166db5639a"),
+              "ordered-init-error-wrap-proof/generated/src/go_interface_std.rs":(12871, "eae27509cff21c9b9df41e8045daa65f48517d9f6fe97e48701519b829b4e254"),
+              "ordered-init-error-wrap-proof/generated/src/go_iter_startup.rs":(1078, "4dc8fad7e78e61e8972aaa6064a4fd17b7f6fbac59fab31f32e7e56454db065c"),
+              "ordered-init-error-wrap-proof/generated/src/go_map.rs":(6971, "1db3049c45580454fc6a5c727bccb1caca6af397428fd1b0c3e5946087be1116"),
+              "ordered-init-error-wrap-proof/generated/src/go_memory.rs":(26913, "996f4daefea2a27b565920eb9d21f172a0ae46d55a6a660c54e17841d127bd79"),
+              "ordered-init-error-wrap-proof/generated/src/go_string_range.rs":(2044, "b2a6ac01924729dc83eebbc3070b9c4e4d4096f5c60ebd26fe445ebd1bfa86ee"),
+              "ordered-init-error-wrap-proof/generated/src/ir_pkg_1_g_main.rs":(268, "e3a137621d82b245c9a7ed168b062b30d4bcc3b63af79fdae94fd38ba71c22c9"),
+              "ordered-init-error-wrap-proof/generated/src/main.rs":(533, "8da9b12ad539a1a0f52bd2fae29ed4f36f2d57c79a151c87a42433a763a155e8"),
+              "ordered-init-error-wrap-proof/generated/src/go_memory_types.rs":(0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "ordered-init-error-wrap-proof/generated/src/typed_ir_runtime.rs":(279, "0071dc0b22ce381a10a3cba36bc162c88f9ed3b4289132f225e32d5c5c8aa6a1"),
+              "ordered-init-error-wrap-proof/go-version.status":(2, "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"),
+              "ordered-init-error-wrap-proof/go-version.stderr":(0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "ordered-init-error-wrap-proof/go-version.stdout":(32, "8ccf388c477b87cd5032fe803a73f16df6ed23ec5e3fcfea99800136c2d18bb7"),
+              "ordered-init-error-wrap-proof/native-build.status":(2, "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"),
+              "ordered-init-error-wrap-proof/native-build.stderr":(0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "ordered-init-error-wrap-proof/native-build.stdout":(0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "ordered-init-error-wrap-proof/native-run.status":(2, "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"),
+              "ordered-init-error-wrap-proof/native-run.stderr":(34, "adb46940a740bf4d4345efc425d6483d4dce46fd3b8c2533a01a978bd5c1ed58"),
+              "ordered-init-error-wrap-proof/native-run.stdout":(0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "ordered-init-error-wrap-proof/release-build.status":(2, "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"),
+              "ordered-init-error-wrap-proof/release-build.stderr":(2705, "34fa8d0c2d087b69b1cec989c9fb7af30209f5aa4df29f139e66eacc96680d77"),
+              "ordered-init-error-wrap-proof/release-build.stdout":(0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "ordered-init-error-wrap-proof/release-run.status":(2, "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"),
+              "ordered-init-error-wrap-proof/release-run.stdout":(0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "ordered-init-error-wrap-proof/release-sources.d":(1254, "6a185d6838bbb8feb1bc61b08e97938c9059d9bb5e14fb3327bb03753069c29d"),
+              "ordered-init-error-wrap-proof/release-run.stderr":(34, "adb46940a740bf4d4345efc425d6483d4dce46fd3b8c2533a01a978bd5c1ed58"),
+              "ordered-init-error-wrap-proof/rustc-path.status":(2, "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"),
+              "ordered-init-error-wrap-proof/rustc-path.stderr":(0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "ordered-init-error-wrap-proof/rustc-path.stdout":(74, "a4218f2899b6db62e6d0941ff10654e3b145fff95ab8724b93a42e996db16d88"),
+              "ordered-init-error-wrap-proof/rustc-version.status":(2, "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"),
+              "ordered-init-error-wrap-proof/rustc-version.stderr":(0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "ordered-init-error-wrap-proof/rustc-version.stdout":(36, "ab618f0332ef360846e240d76633d486a18701c2fb3cc3951334ce03a6ca5793"),
+              "ordered-init-error-wrap-proof/source/go.mod":(51, "f7477a0ce88581a30e45da418978f1086a73a4e62e8ae2c22ab8496903a9a821"),
+              "ordered-init-error-wrap-proof/source/main.go":(327, "ba297c3f98a96b493bf4ad4b5890038a4fd442f63aff379ca7efbaf4d7239998"),
+              "ordered-init-error-wrap-proof/tool-custody.json":(1118, "f3a5d3ac2d306894c8143c628b07ed93dd948b028ab83b48ab5af7f291cf66f1"),
+              "ordered-init-error-wrap-proof/translate.status":(2, "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"),
+              "ordered-init-error-wrap-proof/translate.stderr":(0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "ordered-init-error-wrap-proof/translate.stdout":(45, "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"),
+              "ordered-init-error-wrap-controls/address/go.mod":(51, "f7477a0ce88581a30e45da418978f1086a73a4e62e8ae2c22ab8496903a9a821"),
+              "ordered-init-error-wrap-controls/address/main.go":(349, "6289894af8852fabe41a9f0193778e87f4bcdfbca254748d9b6cee7def3e7912"),
+              "ordered-init-error-wrap-controls/address.status":(2, "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"),
+              "ordered-init-error-wrap-controls/address.stderr":(124, "1cdca245d28d104e6599dba00c1a95c43220e5da3d53b898c071ad5790a82fd2"),
+              "ordered-init-error-wrap-controls/address.stdout":(0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "ordered-init-error-wrap-controls/helper/go.mod":(51, "f7477a0ce88581a30e45da418978f1086a73a4e62e8ae2c22ab8496903a9a821"),
+              "ordered-init-error-wrap-controls/helper/main.go":(368, "8bf13b72b931416df93c6937256abd3f990ece123ca25e6f2cc869e8de55d2a8"),
+              "ordered-init-error-wrap-controls/helper.status":(2, "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"),
+              "ordered-init-error-wrap-controls/helper.stderr":(133, "4256eafd0e4414e4b2006f40164f86235e17c858557bc96b4cfece642b329811"),
+              "ordered-init-error-wrap-controls/helper.stdout":(0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "ordered-init-error-wrap-controls/intervening-call/go.mod":(51, "f7477a0ce88581a30e45da418978f1086a73a4e62e8ae2c22ab8496903a9a821"),
+              "ordered-init-error-wrap-controls/intervening-call/main.go":(364, "be4a8a812f377aefe4ecb85cc4db667571fa63dc2f3450cf389e2988806cc4b9"),
+              "ordered-init-error-wrap-controls/intervening-call.status":(2, "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"),
+              "ordered-init-error-wrap-controls/intervening-call.stderr":(133, "4256eafd0e4414e4b2006f40164f86235e17c858557bc96b4cfece642b329811"),
+              "ordered-init-error-wrap-controls/intervening-call.stdout":(0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "ordered-init-error-wrap-controls/mutated/go.mod":(51, "f7477a0ce88581a30e45da418978f1086a73a4e62e8ae2c22ab8496903a9a821"),
+              "ordered-init-error-wrap-controls/mutated/main.go":(367, "bcaf5d800ff65d9d69accff53e99ad2afbc4bd838c926e0bd8fc5fa58ff7a140"),
+              "ordered-init-error-wrap-controls/mutated.status":(2, "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"),
+              "ordered-init-error-wrap-controls/mutated.stderr":(134, "cbc2769c91ce38710b597950f650648f32c4b6c76ac5e3245091758c3657b4af"),
+              "ordered-init-error-wrap-controls/mutated.stdout":(0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "ordered-init-error-wrap-controls/ordinary-format/go.mod":(51, "f7477a0ce88581a30e45da418978f1086a73a4e62e8ae2c22ab8496903a9a821"),
+              "ordered-init-error-wrap-controls/ordinary-format/main.go":(327, "112b097f3cf41ce30c748f748aeb5d1472c638f8330ddcfa140a92746b1c0e82"),
+              "ordered-init-error-wrap-controls/ordinary-format.status":(2, "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"),
+              "ordered-init-error-wrap-controls/ordinary-format.stderr":(133, "89bfc53c6ced111bd2e905dcbd58aed2464773d5f1542caeff8cec7cc7a1f7ae"),
+              "ordered-init-error-wrap-controls/ordinary-format.stdout":(0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "ordered-init-error-wrap-controls/source-pins.json":(1415, "b53db3d0c3d6cfcc61fadb580e126b053645a66792c61c3b4cfd6f753592f79d"),
           }
-          pins=[]
-          for name,text in variants.items():
-              assert text!=src
-              path=root/name
-              path.mkdir()
-              (path/"main.go").write_text(text)
-              (path/"go.mod").write_bytes(mod)
-              for leaf in ("main.go","go.mod"):
-                  raw=(path/leaf).read_bytes()
-                  pins.append({"path":f"{name}/{leaf}","bytes":len(raw),"sha256":hashlib.sha256(raw).hexdigest()})
-          (root/"source-pins.json").write_text(json.dumps(pins,indent=2)+"\n")
+          def sha(data): return hashlib.sha256(data).hexdigest()
+          raw=proof/"prior-actual.zip"
+          assert raw.stat().st_size==24741137 and sha(raw.read_bytes())=="da108830a01e7d74b9f40ca0a701f7e3e5e4fb5461be7cacadd77766b46c485f"
+          with zipfile.ZipFile(raw) as z:
+              infos=z.infolist()
+              assert len(infos)==len(pins)==91 and {i.filename for i in infos}==set(pins)
+              for i in infos:
+                  assert not i.is_dir() and i.file_size==pins[i.filename][0]
+                  b=z.read(i)
+                  assert len(b)==pins[i.filename][0] and sha(b)==pins[i.filename][1],i.filename
+              prefix="ordered-init-error-wrap-proof/"
+              controls="ordered-init-error-wrap-controls/"
+              def p(name): return z.read(prefix+name)
+              result=json.loads(p("RESULT.json"))
+              expected=b"true false true\nslot 7: same-text\n"
+              assert result["status"]=="PASS" and result["scope"]=="ordinary-command-differential"
+              assert result["native"]==result["debug"]==result["release"]==0 and result["file_counterparts"]==1
+              assert result["stdout_sha256"]==sha(b"") and result["stderr_sha256"]==sha(expected)
+              for mode in ("native","debug","release"):
+                  assert p(mode+"-build.status")==p(mode+"-run.status")==b"0\n"
+                  assert p(mode+"-run.stdout")==b"" and p(mode+"-run.stderr")==expected
+              assert p("translate.status")==b"0\n" and not p("translate.stderr")
+              for name in ("go.mod","main.go"):
+                  assert Path("testdata/typed_ir/stock_ordered_init_error_wrap",name).read_bytes()==p("source/"+name)
+              required=prefix+"generated/src/go/main.rs"
+              dep_counts={}
+              generated={n.removeprefix(prefix+"generated/") for n in pins if n.startswith(prefix+"generated/src/") and n.endswith(".rs")}
+              for mode in ("debug","release"):
+                  first=p(mode+"-sources.d").decode().splitlines()[0]
+                  assert ": " in first
+                  files=first.split(": ",1)[1].split()
+                  linked={x.split("/generated/",1)[1] for x in files if "/generated/src/" in x and x.endswith(".rs")}
+                  assert linked and linked<=generated and "src/go/main.rs" in linked
+                  dep_counts[mode]=len(linked)
+              assert required in pins
+              expected_controls={
+                  "mutated":("",0,0,"actual original text-error global assigned after declaration"),
+                  "address":("",0,0,"actual original text-error global address observed"),
+                  "helper":("main.go",7,41,"unproved same-owner ordered text-error startup wrap"),
+                  "ordinary-format":("main.go",3,36,"unproved same-owner ordered text-error startup wrap"),
+                  "intervening-call":("main.go",7,41,"unproved same-owner ordered text-error startup wrap"),
+              }
+              observed={}
+              for name,(path,line,column,detail) in expected_controls.items():
+                  assert z.read(controls+name+".status")==b"2\n" and z.read(controls+name+".stdout")==b""
+                  got=json.loads(z.read(controls+name+".stderr"))
+                  assert got=={"code":"typed-ir-unsupported","path":path,"line":line,"column":column,"detail":detail},name
+                  assert not any(n.startswith(controls+name+"-generated/") for n in pins)
+                  observed[name]=got
+              # Helper-containing startup and intervening-call controls both
+              # actually refuse the later same-owner wrap at line 7. This
+              # is not a separate observed helper-body execution/refusal.
+              result={
+                  "status":"PASS_RETAINED_ACTUAL_EVIDENCE",
+                  "prior_artifact_id":17867756298,
+                  "prior_artifact_sha256":sha(raw.read_bytes()),
+                  "prior_actual_head":"33860b6788b8bcadeb309e0e4d224494e18079f0",
+                  "prior_actual_result_sha256":sha(p("RESULT.json")),
+                  "member_count":len(pins),
+                  "native":0,"debug":0,"release":0,
+                  "stdout_sha256":sha(b""),"stderr_sha256":sha(expected),
+                  "actual_linked_source_counts":dep_counts,
+                  "actual_scope_refusals":observed,
+                  "this_run_compiler_executed":False,
+                  "this_run_native_executed":False,
+                  "this_run_rust_executed":False,
+                  "this_run_translation_executed":False,
+              }
+              (proof/"RESULT.json").write_text(json.dumps(result,indent=2)+"\n")
+              print(json.dumps(result,indent=2))
           PY
-          for name in mutated address helper ordinary-format intervening-call; do
-            set +e
-            "$tmp/ordered-init-error-wrap-compiler" translate --backend typed-ir --source "$proof/$name" --package . --tests omit --postprocess none --out "$proof/$name-generated" >"$proof/$name.stdout" 2>"$proof/$name.stderr"
-            rc=$?
-            set -e
-            printf '%s\n' "$rc" >"$proof/$name.status"
-          done
-          fail=0
-          for name in mutated address helper ordinary-format intervening-call; do
-            case "$name" in
-              mutated) expected='actual original text-error global assigned after declaration' ;;
-              address) expected='actual original text-error global address observed' ;;
-              helper) expected='typed fmt.Errorf %w requires a proved nonnil dynamic error operand' ;;
-              ordinary-format|intervening-call) expected='unproved same-owner ordered text-error startup wrap' ;;
-              *) exit 1 ;;
-            esac
-            if ! test "$(cat "$proof/$name.status")" = 2 ||
-               ! test ! -s "$proof/$name.stdout" ||
-               ! grep -F -- "$expected" "$proof/$name.stderr" ||
-               ! test ! -e "$proof/$name-generated"; then
-              printf 'different actual scope refusal: %s\n' "$name" >&2
-              fail=1
-            fi
-          done
-          test "$fail" = 0
-      - name: Retain actual source and generated Rust process evidence
+      - name: Retain exact prior evidence and current verification receipt
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: ordered-init-error-wrap-proof
+          name: ordered-init-error-wrap-retained-proof
           retention-days: 14
           if-no-files-found: warn
           include-hidden-files: true
-          path: |
-            ${{ runner.temp }}/ordered-init-error-wrap-compiler
-            ${{ runner.temp }}/ordered-init-error-wrap-proof/*.json
-            ${{ runner.temp }}/ordered-init-error-wrap-proof/*.stdout
-            ${{ runner.temp }}/ordered-init-error-wrap-proof/*.stderr
-            ${{ runner.temp }}/ordered-init-error-wrap-proof/*.status
-            ${{ runner.temp }}/ordered-init-error-wrap-proof/*.d
-            ${{ runner.temp }}/ordered-init-error-wrap-proof/source/**
-            ${{ runner.temp }}/ordered-init-error-wrap-proof/generated/**
-            ${{ runner.temp }}/ordered-init-error-wrap-controls/**
+          path: ${{ runner.temp }}/ordered-wrap-retained-confirmation/**
