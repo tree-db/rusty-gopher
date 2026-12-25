@@ -137,6 +137,9 @@ func(i *typedIRInterfaceInventory) localRoots()([]typedIRRoot,error){
 // native provider is prepared here. Failure leaves this inventory
 // consumed; the coordinator may not reuse a partially authorized q.
 func(i *typedIRInterfaceInventory) finish()(*typedIRInterfacePlanner,error){
+    return i.finishWithDiagnostics(nil)
+}
+func(i *typedIRInterfaceInventory) finishWithDiagnostics(diagnostics *typedIRDiagnosticTxn)(*typedIRInterfacePlanner,error){
     if err:=i.validate();err!=nil{return nil,err}
     i.finished=true
     q:=i.q
@@ -158,7 +161,7 @@ func(i *typedIRInterfaceInventory) finish()(*typedIRInterfacePlanner,error){
         if err!=nil{return nil,err}
         if q.guardedResourceWrap==nil{return nil,fmt.Errorf("missing actual explicit guarded resource wrap proof")}
     }
-    for _,pending:=range i.pending{
+    for pendingIndex,pending:=range i.pending{
         f:=pending.function
         if f==nil||pending.block<0||pending.block>=len(f.Blocks)||
             pending.index<0||pending.index>=len(f.Blocks[pending.block].Instrs){
@@ -176,7 +179,10 @@ func(i *typedIRInterfaceInventory) finish()(*typedIRInterfacePlanner,error){
             }
             if plan!=nil{
                 q.demandStandardMethods(plan)
-                if err:=q.proveNativeFmtDomain(f,op,plan);err!=nil{return nil,err}
+                if err:=q.proveNativeFmtDomain(f,op,plan);err!=nil{
+                    if diagnostics!=nil{diagnostics.noteInterfaceFmtFailure(i,pendingIndex,err)}
+                    return nil,err
+                }
                 if err:=q.recordStandardUse(f.Package,op.Symbol);err!=nil{return nil,err}
             }
         case IRDefer:

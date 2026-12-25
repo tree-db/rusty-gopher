@@ -163,6 +163,31 @@ probe to avoid continuing after a partly mutated compiler state. It is
 opt-in on failure while cost/coverage are measured. The separate
 Rust diagnostic mode below handles downstream Cargo checks.
 
+### Native formatter-domain diagnostics
+
+Successful local IR lowering does not establish the final native
+formatter's argument and returned-value family proof. If its actual
+pending direct checked formatter call refuses, `interface_fmt` records
+the exact original concrete function, block/instruction, formatter
+call span and (where checked) the earlier failing argument producer
+span. This is distinct from local lower, Rust emission and Cargo
+results; an independently checked formatter site is not a successful
+provider or compiled program.
+
+For ordinary current checked local and authenticated archive graphs
+without explicit manual, maintenance, resource, testing or capsule
+effects, and without separate range-control ownership receipts, disposable
+discovery/planner transactions independently reprove the selected graph's actual native formatting sites. The first
+normal refusal must reproduce exactly before additional site claims are
+retained. `failed_declarations` lists distinct checked function identities
+for the detailed sites, without making them automatic replacement candidates.
+The original normal refusal and source ownership are preserved;
+if an exact original owner, current graph or independent proof is
+unavailable, the report stays owner-only or global as appropriate.
+The report does not prepare stock providers, publish a partial crate,
+invent a replacement contract or claim to batch arbitrary interface and
+provider stages.
+
 ## Downstream Rust compiler diagnostics
 
 For a freshly generated ordinary executable crate, explicitly ask for
