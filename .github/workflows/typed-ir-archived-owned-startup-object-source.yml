@@ -1,0 +1,98 @@
+name: Archived owned startup object source-only qualification
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [generic/original597-v11-owned-hybrid-attempt]
+    paths:
+      - '.github/workflows/typed-ir-archived-owned-startup-object-source.yml'
+      - 'internal/compiler/typed_ir_archived_owned_startup_bodyless_candidates.go'
+      - 'internal/compiler/typed_ir_archived_owned_startup_object_candidates.go'
+      - 'internal/compiler/typed_ir_archived_owned_startup_object_candidates_test.go'
+permissions:
+  contents: read
+concurrency:
+  group: archive-owned-startup-object-source-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  source-only:
+    if: ${{ github.repository == 'tree-db/rusty-gopher' && !github.event.repository.private && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/owned-archive-startup-object-source' && github.run_attempt == '1' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOPROXY: 'off'
+      GONOPROXY: 'none'
+      GOSUMDB: 'off'
+      GOVCS: '*:off'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate immutable source-only candidate
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = ea416c70abb46cfdd65a5a1e50ca2939cea322c0
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 4a57ed052a07cef25074a8b478407f9aec5ac11d
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          expected=$(printf '%s\n' '.github/workflows/typed-ir-archived-owned-startup-object-source.yml' 'internal/compiler/typed_ir_archived_owned_startup_bodyless_candidates.go' 'internal/compiler/typed_ir_archived_owned_startup_object_candidates.go' 'internal/compiler/typed_ir_archived_owned_startup_object_candidates_test.go' | LC_ALL=C sort)
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain)"
+          root="$(realpath "$RUNNER_TEMP")/owned-archive-startup-object-source"
+          mkdir "$root" "$root/evidence"
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nhead=%s\nevent_base=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_HEAD" "$EVENT_BASE" > "$root/provenance.txt"
+          git ls-tree HEAD internal/compiler/typed_ir_archived_owned_startup_bodyless_candidates.go internal/compiler/typed_ir_archived_owned_startup_object_candidates.go internal/compiler/typed_ir_archived_owned_startup_object_candidates_test.go >> "$root/provenance.txt"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - name: Actual source-only checked startup shapes and selected object metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(realpath "$RUNNER_TEMP")/owned-archive-startup-object-source"
+          test "$(go version)" = 'go version go1.26.3 linux/amd64'
+          go telemetry off
+          go env -json GOENV GOTELEMETRY GOVERSION GOOS GOARCH GOAMD64 CGO_ENABLED GOEXPERIMENT GOFLAGS GOROOT > "$root/go-profile.json"
+          # This executes only the compiler's source-checking unit test.
+          # Its local file proxy and actual Go-list/export metadata select
+          # one donor assembly archive; no original/native app is linked
+          # or executed, no generated Rust or database is involved.
+          if RG_ARCHIVED_OWNED_STARTUP_EVIDENCE="$root/evidence" go test -mod=readonly -p=2 -count=1 -tags rg_archived_owned_startup_objects -run '^TestTypedIRArchivedOwnedStartupObjectSourceOnly$' -v ./internal/compiler 2>&1 | tee "$root/source-only.log"; then status=0; else status=$?; fi
+          printf '%s\n' "$status" > "$root/source-only.status"
+          printf '{"schema":"go2rust-archived-owned-startup-object-source-qualification/v1","go_test_status":%s,"native_app_executed":false,"original_source_restored":false,"rust_executed":false}\n' "$status" > "$root/result.json"
+          test -z "$(git status --porcelain)"
+          test "$status" = 0
+          test -s "$root/evidence/startup-object-candidates.json"
+          test -s "$root/evidence/selected-export.a"
+          test -s "$root/evidence/selected-assembly.o"
+          test -s "$root/evidence/selected-nm.stdout"
+      - name: Preserve actual source/object evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: owned-archive-startup-object-source-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: error
+          path: ${{ runner.temp }}/owned-archive-startup-object-source/
