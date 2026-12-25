@@ -360,7 +360,7 @@ func (e irRustEmitter) memoryPlaceLoad(id IRPlaceID) (string, bool, error) {
 
 func (e irRustEmitter) memoryPlaceStore(id IRPlaceID, value string) (string, bool, error) {
 	if shared,ok:=typedIRSharedChannelGlobalPlace(e.p,e.fn,id);ok{
-		if e.fn!=shared.initializer||id!=shared.storePlace{return "",true,fmt.Errorf("shared channel binding may be stored only by its certified startup owner")}
+		if e.fn!=shared.initializer||id!=shared.storePlace{return "",true,fmt.Errorf("shared channel binding may be stored only by its certified one-time formation owner")}
 		return "if "+e.symbol(shared.symbol)+".set("+value+").is_err() { panic!(\"shared channel binding already initialized\"); }\n",true,nil
 	}
 	if e.memoryReadOnlyPlace(id) {

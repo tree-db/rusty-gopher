@@ -33,6 +33,7 @@ type typedIROwnedVisibleByteProof struct {
  contract *typedIROwnedLifecycleContract
  mode typedIROwnedVisibleByteMode
  sites []typedIROwnedVisibleByteSite
+ forward *typedIROwnedForwarderSourcePlan
 }
 
 func typedIROwnedVisibleNil(info *types.Info,e ast.Expr)bool{
@@ -113,6 +114,10 @@ func typedIROwnedVisibleByteOriginalUses(info *types.Info,file *ast.File,decl *a
 
 func typedIROwnedLifecycleVisibleByteProofFor(p *IRProgram,op *typedIROwnedLifecycleContract,
  all []*typedIROwnedLifecycleContract,mode typedIROwnedVisibleByteMode)(*typedIROwnedVisibleByteProof,error){
+ return typedIROwnedLifecycleVisibleByteProofWithForward(p,op,all,mode,nil)
+}
+func typedIROwnedLifecycleVisibleByteProofWithForward(p *IRProgram,op *typedIROwnedLifecycleContract,
+ all []*typedIROwnedLifecycleContract,mode typedIROwnedVisibleByteMode,forward *typedIROwnedForwarderSourcePlan)(*typedIROwnedVisibleByteProof,error){
  fail:=func(reason string)(*typedIROwnedVisibleByteProof,error){return nil,fmt.Errorf("unproved checked visible-byte resource input: %s",reason)}
  if p==nil||p.Compiler==nil||op==nil||op.Origin==nil||op.Owner==nil||op.Derived!=nil||
   op.Mode!="read_owned"||mode.Maximum<=0||mode.Maximum>64*1024*1024{return fail("actual read operation and explicit bounded input budget")}
@@ -130,12 +135,15 @@ func typedIROwnedLifecycleVisibleByteProofFor(p *IRProgram,op *typedIROwnedLifec
   if c==op{found=true};selected[c.Declaration.decl]=true
  }
  if !found{return fail("selected original read declaration")}
- if err:=typedIROwnedLifecycleDirectHandleFence(p,op.Owner,all);err!=nil{return nil,err}
+ if forward!=nil{
+  if forward.program!=p||forward.owner!=op.Owner{return fail("actual checked ordinary forwarding source owner")}
+  if err:=forward.revalidate(p,all);err!=nil{return nil,err}
+ }else if err:=typedIROwnedLifecycleDirectHandleFence(p,op.Owner,all);err!=nil{return nil,err}
  pkg,file,decl,err:=typedIROwnedLifecycleSource(p,op.Origin)
  if err!=nil{return nil,err}
  if pkg==nil||pkg.Info==nil||file==0||int(file)>=len(p.Files)||p.Files[file].AST==nil||decl!=op.Declaration.decl{return fail("actual original read body owner")}
  if err:=typedIROwnedVisibleByteOriginalUses(pkg.Info,p.Files[file].AST,decl,sig.Params().At(mode.Parameter));err!=nil{return nil,err}
- proof:=&typedIROwnedVisibleByteProof{program:p,contract:op,mode:mode}
+ proof:=&typedIROwnedVisibleByteProof{program:p,contract:op,mode:mode,forward:forward}
  for _,f:=range p.Files[1:]{
   pkg:=p.SourcePackage(f.Package)
   if pkg==nil||pkg.Info==nil||f.AST==nil||p.fileIDs[f.AST]!=f.ID{return fail("actual checked caller file")}
@@ -195,7 +203,7 @@ type typedIROwnedVisibleByteReceipt struct{
 }
 func(q *typedIROwnedVisibleByteProof) revalidate(p *IRProgram,op *typedIROwnedLifecycleContract,all []*typedIROwnedLifecycleContract)error{
  if q==nil||q.program!=p||q.contract!=op{return fmt.Errorf("different retained visible-byte input source owner")}
- now,err:=typedIROwnedLifecycleVisibleByteProofFor(p,op,all,q.mode)
+ now,err:=typedIROwnedLifecycleVisibleByteProofWithForward(p,op,all,q.mode,q.forward)
  if err!=nil{return err}
  if len(now.sites)!=len(q.sites){return fmt.Errorf("different actual visible-byte source call roster")}
  for j,r:=range now.sites{if r!=q.sites[j]{return fmt.Errorf("different actual visible-byte source call site")}}

@@ -138,6 +138,34 @@ func TestTypedIROwnedMaintenanceReceiptRejectsMixedSemantics(t *testing.T) {
   var decoded typedIRManualAssetReceipt
   if err:=typedIROwnedCanonical([]byte(bad),&decoded);err==nil{t.Fatalf("accepted %s physical receipt",name)}
  }
+ t.Run("coherent-retagged-ordinary-forwarding",func(t *testing.T){
+  // The baseline receipt already joins every physical hand,
+  // wrapper and counterpart member. A later-known extension must
+  // not be accepted merely because the v6 schema token is unchanged.
+  var changed typedIRManualAssetReceipt
+  if err:=json.Unmarshal(raw,&changed);err!=nil{t.Fatal(err)}
+  caller:="go.func/v1:example.com/p#main"
+  target:="go.func/v1:example.com/p#Forward"
+  digest:=typedIRManualDigest([]byte("checked original forwarding source"))
+  source:=typedIROwnedForwarderCallReceipt{Caller:caller,Target:target,GoFile:"owner.go",GoSHA256:digest,CallSHA256:digest,Start:1,End:2}
+  changed.OwnedResource.OrdinaryForwarding=&typedIROwnedForwardingReceipt{
+   Schema:"go2rust-ordinary-owned-forwarding/v1",
+   Declarations:[]typedIROwnedForwarderDeclReceipt{{ID:target,GoFile:"owner.go",GoSHA256:digest,DeclarationSHA256:digest,BodySHA256:digest,OwnerParameters:[]typedIROwnedForwarderParamReceipt{{Index:0,Name:"owner"}}}},
+   SourceCalls:[]typedIROwnedForwarderCallReceipt{source},
+   ReachedCalls:[]typedIROwnedForwarderReachedReceipt{{Source:source,CallerInstance:7,TargetInstance:8,CallerSymbol:9,TargetSymbol:10,Block:1,Instruction:1}},
+  }
+  forged:=toBytes(changed)
+  var canonical typedIRManualAssetReceipt
+  if err:=typedIROwnedCanonical(forged,&canonical);err!=nil||canonical.Schema!=rec.Schema||canonical.OwnedResource.OrdinaryForwarding==nil{
+   t.Fatalf("wrong canonical retag control: %v",err)
+  }
+  files["go2rust-manual-adapters.json"]=forged
+  if err:=typedIROwnedReceiptJoin(files,r);err==nil||!strings.Contains(err.Error(),"different physical owned resource emission/report join"){
+   t.Fatalf("coherent later forwarding receipt accepted as v6: %v",err)
+  }
+  files["go2rust-manual-adapters.json"]=raw
+  if err:=typedIROwnedReceiptJoin(files,r);err!=nil{t.Fatal("baseline no longer joins",err)}
+ })
  for _,name:=range []string{"duplicate-symbol","duplicate-instance","borrowed-receiver","wrong-abi","mixed-runtime"}{
   t.Run(name,func(t *testing.T){
    var changed typedIRManualAssetReceipt

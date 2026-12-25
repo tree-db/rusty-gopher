@@ -192,6 +192,7 @@ func typedIROwnedReceiptJoin(files map[string][]byte,r *typedIROwnedMaintenanceR
  if err:=typedIROwnedCanonical(files["go2rust-manual-adapters.json"],&rec);err!=nil{return err}
  a:=rec.OwnedResource
  if rec.Schema!="go2rust-manual-adapters/receipt-v6"||rec.ManifestSHA256!=r.ManualManifestSHA256||a==nil||
+ a.OrdinaryForwarding!=nil||
  rec.ReadOnlyRuntimePath!=""||rec.ReadOnlyRuntimeSHA256!=""||rec.ReceiverRuntimePath!=""||rec.ReceiverRuntimeSHA256!=""||
  rec.ResultRuntimePath!=""||rec.ResultRuntimeSHA256!=""||rec.ManualWrapperOperations<=0||rec.GeneratedOperations<=0||rec.GeneratedPackageInitializers<=0||
  a.ID!=g.ID||a.Spec!=g.Manifest.Resource||a.HandPath!=g.Snapshot||a.HandSHA256!=g.HandSHA256||
