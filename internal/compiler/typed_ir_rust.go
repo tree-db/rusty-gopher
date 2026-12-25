@@ -716,7 +716,11 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 				rt,err:=e.rustType(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
 				z,err:=e.zero(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
 				rootStart:=code.Len()
-				fmt.Fprintf(&code,"thread_local! { pub static %s: crate::go_memory::Place<%s> = crate::go_memory::Place::new(%s); }\n",e.unqualified(id),rt,z)
+				if _,shared:=typedIRProveSharedChannelGlobal(p,id);shared{
+					fmt.Fprintf(&code,"pub static %s: std::sync::OnceLock<%s> = std::sync::OnceLock::new();\n",e.unqualified(id),rt)
+				}else{
+					fmt.Fprintf(&code,"thread_local! { pub static %s: crate::go_memory::Place<%s> = crate::go_memory::Place::new(%s); }\n",e.unqualified(id),rt,z)
+				}
 				if ordinaryResource!=nil{if err:=ordinaryResource.recordRoot(id,rustPath,rootStart,code.String()[rootStart:]);err!=nil{return err}}
 				fmt.Fprintf(&module,"pub use self::%s::%s;\n",moduleName,e.unqualified(id))
 			}

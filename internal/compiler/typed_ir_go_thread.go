@@ -109,7 +109,9 @@ func typedIRGoWorkerGraph(p *IRProgram,root *IRFunction,closureRoot bool)error{
             if id==0{return nil}
             if int(id)>=len(p.Symbols){return fmt.Errorf("go worker has invalid checked symbol")}
             s:=p.Symbols[id]
-            if s.Kind==IRSymbolVar&&(s.Global||s.External){return fmt.Errorf("go worker accesses shared source global storage")}
+            if s.Kind==IRSymbolVar&&(s.Global||s.External){
+                if _,shared:=typedIRProveSharedChannelGlobal(p,id);!shared{return fmt.Errorf("go worker accesses shared source global storage")}
+            }
             return nil
         }
         for _,place:=range fn.Places[1:]{if err:=checkSymbol(place.Symbol);err!=nil{return err}}
