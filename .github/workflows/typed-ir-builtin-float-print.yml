@@ -1,0 +1,153 @@
+name: Ordinary typed-IR builtin float print
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-builtin-float-print.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/builtin-float-print/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-builtin-float-print-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  builtin-float-print:
+    name: Optional / Go 1.26.3 builtin float shortest print
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-builtin-float-print' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify exact built-in float output and retained original
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 5434068af113ef44da58ce66c85554ace4b39448
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = ee9c61b49f2095f440a6a0be75992df4407c0768
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-builtin-float-print.yml' \
+            'internal/compiler/typed_ir_rust.go' \
+            'testdata/typed_ir/builtin-float-print/derived-candidate-1033.json' \
+            'testdata/typed_ir/builtin-float-print/manifest.json' \
+            'testdata/typed_ir/builtin-float-print/retained-1033.json')"
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 1f99661a6ad89887ca4ac2c3a403a0b553a05f37
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_fmt_scalar.rs)" = 5409b8939565a69a8082a9e17c1c7608a60911fe
+          tmp="$(realpath "$RUNNER_TEMP")"
+          python3 -IB - "$(go env GOROOT)" "$tmp/float-print-runtime-pins.json" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          sdk=Path(sys.argv[1]).resolve(strict=True)
+          pins=[{"path":"src/runtime/print.go","bytes":6615,"sha256":"28e2bbcd7e43215d955849acc00e9d65e7007ab12e061d853835cfb670ea2810","git":"d65e457a033aaa249227ad267095f5713c6ec6d4"},{"path":"src/internal/strconv/ftoa.go","bytes":14958,"sha256":"2c12d1c3a17b9a978266a7c761862a4be8dd1f2fae14ad5bbdf6ff2dd8f3493d","git":"c8c98c138040b73fbf68cc3cf04eb4fdfa3a75ee"}]
+          for p in pins:
+              path=sdk/p["path"];assert path.resolve(strict=True)==path
+              b=path.read_bytes();assert (len(b),hashlib.sha256(b).hexdigest(),hashlib.sha1((f"blob {len(b)}\0").encode()+b).hexdigest())==(p["bytes"],p["sha256"],p["git"])
+          Path(sys.argv[2]).write_text(json.dumps(pins,indent=2)+"\n")
+          root=Path("testdata/typed_ir/builtin-float-print")
+          raw=(root/"retained-1033.json").read_bytes()
+          digest=hashlib.sha256(raw).hexdigest()
+          assert len(raw)==7006 and digest=="5fc75816da584cbb4f8d36cb30bb1d09bcef2299cbd24462b8f2b7e1832cfc57"
+          prior=json.loads(raw)
+          row,=[x for x in prior["cases"] if x["id"]=="ken-sliceslice"]
+          assert row["status"]=="structured-compiler-refusal" and row["translation"]["exit"]==2 and not row["profiles"] and row["native"]["exit"]==0
+          diagnostic,=row["diagnostics"]
+          derived=json.loads((root/"derived-candidate-1033.json").read_bytes())
+          assert derived=={"schema":"rusty-gopher-derived-baseline-candidate-receipt/v1","raw_receipt_sha256":digest,"cases":[{"id":row["id"],"source_sha256":row["source_sha256"],"native_reference":row["native"],"diagnostic":diagnostic,"status":"structured-refusal","native_reexecution":False}]}
+          PY
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/float-print-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/float-print-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/float-print-compiler" --manifest testdata/typed_ir/builtin-float-print/manifest.json --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/float-print-proof"
+          python3 -IB - "$tmp/float-print-proof" <<'PY'
+          import sys
+          from pathlib import Path
+          root=Path(sys.argv[1])/"builtin-float-shortest"
+          physical=(root/"generated/src/go_fmt_scalar.rs").read_bytes()
+          assert b"append_go_shortest_f32" in physical and b"append_go_shortest_f64" in physical
+          for profile in ("debug","release"):
+              assert b"go_fmt_scalar.rs" in (root/(profile+"-actual-rustc.d")).read_bytes()
+          PY
+      - name: Retain actual builtin float native and generated evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-builtin-float-print-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/float-print-provenance.txt
+            ${{ runner.temp }}/float-print-runtime-pins.json
+            ${{ runner.temp }}/float-print-proof/*.json
+            ${{ runner.temp }}/float-print-proof/*/*.json
+            ${{ runner.temp }}/float-print-proof/*/*.stdout
+            ${{ runner.temp }}/float-print-proof/*/*.stderr
+            ${{ runner.temp }}/float-print-proof/*/*.status
+            ${{ runner.temp }}/float-print-proof/*/*.d
+            ${{ runner.temp }}/float-print-proof/*/source/*
+            ${{ runner.temp }}/float-print-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/float-print-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/float-print-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/float-print-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/float-print-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/float-print-proof/*/generated/rustfmt.toml
+  strict-original:
+    name: Optional / retained unchanged sliceslice required success
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/typed-ir-seventeenth-float-print-original-pass' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Enforce exact unchanged original success without prior workload replay
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 081830bb4f9ac15472d54321248a86633ade4e34
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 250b4d388a0042616bdc1d518de58ceabe10aaa2
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-builtin-float-print.yml' \
+            'internal/compiler/typed_ir_rust.go' \
+            'scripts/verify/test-measured-ordinary-builtin-float-required-pass.py' \
+            'testdata/typed_ir/builtin-float-print/derived-candidate-1033.json' \
+            'testdata/typed_ir/builtin-float-print/manifest.json' \
+            'testdata/typed_ir/builtin-float-print/retained-1033.json' \
+            'testdata/typed_ir/builtin-float-print/retained-1037-actual.json')"
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 1f99661a6ad89887ca4ac2c3a403a0b553a05f37
+          python3 -IB scripts/verify/test-measured-ordinary-builtin-float-required-pass.py
