@@ -243,7 +243,7 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			}
 			if !matched{t.Fatal("actual native donor compile did not use the pinned implicit Go1.16 language")}
 		}
-		if string(observed) != row.variation.expectedStdout() || len(stderr) != 0 {
+		if string(observed) != row.variation.expectedStdout() || string(stderr)!=row.variation.expectedStderr {
 			t.Fatalf("different scoped Go startup witness: %q %q", observed, stderr)
 		}
 		if strings.HasPrefix(name,"independent-"){
@@ -256,10 +256,13 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 			order,err:=typedIRArchivedStartupSchedule(selected)
 			if err!=nil{t.Fatal(err)}
 			base,middle:=slices.Index(order,"example.test/base"),slices.Index(order,"example.test/middle")
-			stock,main:=slices.Index(order,"fmt"),slices.Index(order,"example.test/command")
+			stockPath:="math/bits"
+			wantAction:=name=="independent-explicit-stock-action"
+			if wantAction{stockPath="fmt"}
+			stock,main:=slices.Index(order,stockPath),slices.Index(order,"example.test/command")
 			if base<0||middle<=base||stock<=middle||main<=stock{t.Fatalf("fixture lacks genuine later opaque stock startup: %v",order)}
-			if name=="independent-owned-stock"&&slices.Index(order,"math/bits")<=middle{
-				t.Fatalf("fixture lacks actual later math/bits package: %v",order)
+			if slices.Contains(order,"iter")!=wantAction{
+				t.Fatalf("fixture does not isolate the actual selected stock action: %v",order)
 			}
 			write(name+"-selected-lexical-order.txt",[]byte(strings.Join(order,"\n")+"\n"))
 		}
@@ -479,7 +482,7 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 				t.Fatal("Rust process working directory is not empty")
 			}
 			out, stderr := run(name+"-"+profile, rustRun, direct, 0, executable)
-			if !bytes.Equal(out, observed) || len(stderr) != 0 {
+			if !bytes.Equal(out, observed) || string(stderr)!=row.variation.expectedStderr {
 				t.Fatalf("%s: different actual Rust stdout/stderr", profile)
 			}
 			files, err := filepath.Glob(filepath.Join(target, profile, "deps", "go2rust_output-*.d"))

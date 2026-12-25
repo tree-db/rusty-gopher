@@ -49,6 +49,8 @@ type archiveTestVariation struct {
 	language, output string
 	implicitBase, compatibilityNegative bool
 	baseMembers []archiveTestMember
+	emptyOutput bool
+	expectedStderr string
 }
 
 type archiveTestMember struct{ name, body string }
@@ -125,6 +127,7 @@ func (v archiveTestVariation) mainMod() string {
 }
 
 func (v archiveTestVariation) expectedStdout() string {
+	if v.emptyOutput{return ""}
 	if v.output!=""{return v.output}
 	if v.diamond {
 		return archiveTestDiamondOutput
@@ -412,7 +415,7 @@ func init(){fmt.Println("peer", Value)}
 		{"ordered", archiveTestVariation{base: archiveTestBase, main: archiveTestMain}, ""},
 		{"unsupported-stock-startup", archiveTestVariation{base: strings.Replace(archiveTestBase, `import "fmt"`, `import ("fmt"; _ "strings")`, 1), main: archiveTestMain}, "typed-ir external package initialization not yet lowered: strings"},
 		{"incomparable-dependency-startup", archiveTestVariation{base: archiveTestBase, main: strings.Replace(archiveTestMain, entry, `import ("example.test/middle"; _ "example.test/middle/peer")`, 1), peer: peer}, ""},
-		{"unproved-opaque-predecessor", archiveTestVariation{base: archiveTestBase, main: strings.Replace(archiveTestMain, entry, `import ("example.test/middle"; _ "strings")`, 1)}, "typed-ir external package initialization not yet lowered: strings"},
+		{"unproved-opaque-predecessor", archiveTestVariation{base: archiveTestBase, main: strings.Replace(archiveTestMain, entry, `import ("example.test/middle"; _ "strings")`, 1)}, "ordinary archived prepared stock action ordering remains restricted: unproved opaque startup predecessor of archived source example.test/base: strings"},
 		{"diamond", archiveTestVariation{main: archiveTestDiamondMain, diamond: true}, ""},
 		{"diamond-import-twin", archiveTestVariation{main: archiveTestDiamondMainTwin, diamond: true}, ""},
 		{"historic-implicit-donor",archiveTestVariation{base:legacyBase,main:legacyMain,middle:legacyMiddle,language:"1.12",implicitBase:true,output:oldOutput},""},
@@ -530,13 +533,13 @@ func init(){Value*=2}
 func archiveTestPreparedStartupCases() []archiveTestStartupCase {
 	return []archiveTestStartupCase{
 		{"independent-owned-stock",archiveTestVariation{base:archiveTestPreparedBase,middle:archiveTestPreparedMiddle,main:`package main
-import ("fmt";"math/bits";"example.test/middle")
-func main(){fmt.Println("state",middle.Value,"bits",bits.OnesCount64(7))}
-`,output:"state 14 bits 3\n"},""},
+import ("math/bits";"example.test/middle")
+func main(){println("state",middle.Value,"bits",bits.OnesCount64(7))}
+`,emptyOutput:true,expectedStderr:"state 14 bits 3\n"},""},
 		{"independent-unowned-stock",archiveTestVariation{base:archiveTestPreparedBase,middle:archiveTestPreparedMiddle,main:`package main
-import ("fmt";_ "strings";"example.test/middle")
-func main(){fmt.Println("state",middle.Value)}
-`,output:"state 14\n"},"typed-ir external package initialization not yet lowered: strings"},
+import (_ "math/bits";"example.test/middle")
+func main(){println("state",middle.Value)}
+`,emptyOutput:true,expectedStderr:"state 14\n"},"typed-ir external package initialization not yet lowered: math/bits"},
 		{"independent-explicit-stock-action",archiveTestVariation{base:archiveTestPreparedBase,middle:archiveTestPreparedMiddle,main:`package main
 import ("fmt";"slices";"example.test/middle")
 func main(){
@@ -563,10 +566,13 @@ func TestTypedIROrdinaryArchivedPreparedStartupSelection(t *testing.T) {
 			if err!=nil{t.Fatal(err)}
 			a,b:=slices.Index(schedule,"example.test/base"),slices.Index(schedule,"example.test/middle")
 			main:=slices.Index(schedule,"example.test/command")
-			stock:=slices.Index(schedule,"fmt")
+			stockPath:="math/bits"
+			wantAction:=row.name=="independent-explicit-stock-action"
+			if wantAction{stockPath="fmt"}
+			stock:=slices.Index(schedule,stockPath)
 			if a<0||b<=a||stock<=b||main<=stock{t.Fatalf("different independent checked source/stock order: %v",schedule)}
-			if row.name=="independent-owned-stock"&&slices.Index(schedule,"math/bits")<=b{
-				t.Fatalf("positive fixture lacks actual later opaque stock dependency: %v",schedule)
+			if slices.Contains(schedule,"iter")!=wantAction{
+				t.Fatalf("fixture does not isolate the actual selected stock action: %v",schedule)
 			}
 			projected,err:=s.projectedStartupOrder(p)
 			if err!=nil||!slices.Equal(projected,p.InitPackages){t.Fatalf("source projection mismatch: %v",err)}

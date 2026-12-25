@@ -71,8 +71,9 @@ stdout, stderr and exit status; manifests; and rustc dependency records that nam
 all generated counterpart files, including the silent package. Go-valid blank
 stock imports, including an independent opaque import, remain explicit final
 refusals. A separate prepared startup qualification checks an initialized stock-free
-archive before an independent later admitted stock operation, plus an unowned blank
-import and a real emitted `slices.SortFunc` startup action that retains the
+archive before an independent later admitted `math/bits` operation (builtin
+`println` avoids `fmt`'s transitive real `iter` initializer), plus an unowned
+blank `math/bits` import and a real emitted `slices.SortFunc` startup action that retains the
 conservative ordering refusal. The former incomparable source startup becomes a positive
 native-vs-Rust test, and a new external-module diamond with a silent package and
 import-order twin checks the exact lexical-ready order. New historical
