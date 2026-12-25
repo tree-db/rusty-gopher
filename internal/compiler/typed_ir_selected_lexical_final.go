@@ -15,6 +15,7 @@ import (
 func typedIRSelectedLexicalProviderRole(plan *typedIRDependencyCapsulePlan,path string)string{
     switch path{
     case "path/filepath":
+        if plan!=nil&&plan.selectedLexicalExtendedPathRuntime(){return typedIRByteLexicalExtendedPathRuntimeRole}
         if plan!=nil&&plan.selectedLexicalExtendedPath(){return typedIRByteLexicalExtendedPathRole}
         return "stock_filepath_base_checked"
     case "strings":return "stock_strings_byte_lexical"
@@ -89,7 +90,8 @@ func prepareTypedIRSelectedLexicalFinalScope(plan *typedIRDependencyCapsulePlan,
         r.lexical==nil||r.parseUint==nil{return fail()}
     s,q:=r.planner.stock,r.planner
     l,u:=r.lexical,r.parseUint
-    if l.extendedPath!=plan.selectedLexicalExtendedPath()||l.extendedPath&&len(plan.manifest.ProviderObservers)!=0{return fail()}
+    if l.extendedPath!=plan.selectedLexicalExtendedPath()||l.extendedRuntime!=plan.selectedLexicalExtendedPathRuntime()||
+        l.extendedPath&&l.extendedRuntime!=(len(plan.manifest.ProviderObservers)!=0){return fail()}
     if !s.matches(r.program,q)||s.bindings!=r.bindings||
         l.stock!=s||u.stock!=s||l.graph!=r.stockGraph||u.graph!=r.stockGraph||
         u.constructors!=r.textErrors||u.mode!=typedIRSelectedParseUintNilObserved||
@@ -160,7 +162,8 @@ func prepareTypedIRSelectedLexicalFinalScope(plan *typedIRDependencyCapsulePlan,
 func(s *typedIRSelectedLexicalFinalScope) matches(plan *typedIRDependencyCapsulePlan,r *preparedTypedIRDependencyCapsules)bool{
     return s!=nil&&plan!=nil&&r!=nil&&s.plan==plan&&s.prepared==r&&plan.selectedLexicalScope()&&
         s.stock!=nil&&s.lexical!=nil&&s.lexical.extendedPath==plan.selectedLexicalExtendedPath()&&
-        (!s.lexical.extendedPath||len(plan.manifest.ProviderObservers)==0)&&
+        s.lexical.extendedRuntime==plan.selectedLexicalExtendedPathRuntime()&&
+        (!s.lexical.extendedPath||s.lexical.extendedRuntime==(len(plan.manifest.ProviderObservers)!=0))&&
         s.parse!=nil&&r.planner!=nil&&r.planner.stock==s.stock&&r.lexical==s.lexical&&r.parseUint==s.parse&&
         r.planner.nativeNumError==s.parse.native&&s.parse.constructors==r.textErrors&&
         s.lexical.stock==s.stock&&s.parse.stock==s.stock&&s.lexical.graph==r.stockGraph&&s.parse.graph==r.stockGraph
