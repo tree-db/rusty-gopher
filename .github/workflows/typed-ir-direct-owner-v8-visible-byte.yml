@@ -1,0 +1,80 @@
+name: Actual ordinary typed v8 owner visible byte inputs
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-direct-owner-v8-visible-byte.yml'
+      - 'scripts/verify/verify-direct-owner-v8-visible-byte.py'
+permissions:
+  contents: read
+concurrency:
+  group: direct-owner-v8-visible-byte-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  actual-direct-owner:
+    name: Optional / actual ordinary generated owner caller with checked visible byte inputs
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/direct-owner-v8-visible-byte-proof' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact immutable compiler candidate and original hand source
+        shell: bash
+        env:
+          EXPECTED_BASE: 396832ee6442fe25005e511dec9d8c10d0671a7c
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$EVENT_BASE" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = "bb7c1c2c2bc9103afdf9d07fcbe9ab2b7217b633"
+          test "$(git rev-parse HEAD:internal/compiler)" = "74d4a920063662268f61e43a387824ff5866f211"
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = "a0d72f129a31a17b67c8713dbb64175822ad8c0c"
+          printf 'actual_base=%s\nevent_base=%s\nactual_head=%s\ncheckout_tree=%s\n' "$EXPECTED_BASE" "$EVENT_BASE" "$EVENT_HEAD" "$(git rev-parse HEAD^{tree})"
+          expected_paths="$(printf '%s\n' '.github/workflows/typed-ir-direct-owner-v8-visible-byte.yml' 'scripts/verify/verify-direct-owner-v8-visible-byte.py' | sort)"
+          test "$(git diff --name-only HEAD^1 HEAD | sort)" = "$expected_paths"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          printf '%s  %s\n' \
+            '596282f00048acfbc7ddc5595d597e20a9fa14b2e06be83f2e44a54ed709860e' testdata/typed_ir/direct_byte_owner_catalog/go.mod \
+            'ea9577119157d3cde931a1acd8eeb456a3d622e661404099145eb6162ee5a6d1' testdata/typed_ir/direct_byte_owner_catalog/catalog/catalog.go \
+            'b62732361fc67943dcaa2914db49a834b67d1c145f416191c414dccc0320b673' testdata/typed_ir/direct_byte_owner_catalog/cmd/probe/main.go \
+            'b0114f04b1c2989684271276b2e8fbb830acb36f8d0a57a513a82aceae9038d0' testdata/typed_ir/direct_byte_owner_catalog/hand_operations.rs \
+            '0bdca899078675cde31739c67d3b2fb4ab709a00e80658c5aa31fc576d20a5e3' scripts/verify/verify-direct-owner-v8-visible-byte.py \
+            'ea8d91351d1e67974024e4d7d1b3fe5b507ff9495fd9a7e5b8891ced28edc54b' internal/compiler/runtime/go_native_visible_byte_input.rs \
+            '87851b4906e8703dc27e5c6e4287d1e3f30906b64b8e548db526e10c1cbd8135' cli.go \
+            '8d807a5602f6345af7c9595ccd114ef86bb6187e882b010f23598e3b12a24b9f' go.mod \
+            | sha256sum --strict --check
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - name: Install pinned Rust toolchain (driver authenticates physical tools)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Actual checked manifest, ordinary generated caller and new native/Rust parity
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/direct-owner-v8-visible-byte-proof"
+          python3 scripts/verify/verify-direct-owner-v8-visible-byte.py \
+            --repository "$GITHUB_WORKSPACE" --evidence "$proof"
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: direct-owner-v8-visible-byte-proof
+          path: ${{ runner.temp }}/direct-owner-v8-visible-byte-proof/**
+          if-no-files-found: warn
+          retention-days: 14
+          include-hidden-files: true

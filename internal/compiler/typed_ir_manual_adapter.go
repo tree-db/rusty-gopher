@@ -691,6 +691,7 @@ type typedIRManualArtifact struct {
 	OwnedABI string `json:"owned_abi_sha256,omitempty"`
 	OwnedOperation string `json:"owned_operation,omitempty"`
 	HandSymbol string `json:"hand_symbol,omitempty"`
+	VisibleByteInput *typedIROwnedVisibleByteReceipt `json:"visible_byte_input,omitempty"`
 	Wrapper,Source []byte `json:"-"`
 }
 

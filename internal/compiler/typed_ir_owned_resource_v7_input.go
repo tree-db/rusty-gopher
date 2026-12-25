@@ -17,6 +17,7 @@ import (
 )
 
 const typedIROwnedV7Schema="go2rust-manual-adapters/v7"
+const typedIROwnedV8Schema="go2rust-manual-adapters/v8"
 
 type typedIROwnedV7ResourceSpec struct{
 	Package string `json:"package"`
@@ -38,6 +39,7 @@ type typedIROwnedV7AdapterSpec struct{
 	DeclarationSHA256 string `json:"declaration_sha256"`
 	BodySHA256 string `json:"body_sha256"`
 	ABISHA256 string `json:"abi_sha256"`
+	VisibleByte *typedIROwnedVisibleByteMode `json:"visible_byte,omitempty"`
 }
 type typedIROwnedV7RootSpec struct{
 	Variable string `json:"variable"`
@@ -57,6 +59,7 @@ type typedIROwnedV7Operation struct{
 	contract *typedIROwnedLifecycleContract
 	guard *typedIROwnedLifecycleGuard
 	roots []*types.Var
+	visibleByte *typedIROwnedVisibleByteProof
 }
 type typedIROwnedV7ErrorRoot struct{
 	spec typedIROwnedV7RootSpec
@@ -86,30 +89,54 @@ func typedIROwnedV7Decode(raw []byte)(typedIROwnedV7Manifest,error){
 	d:=json.NewDecoder(bytes.NewReader(raw))
 	if err:=typedIRManualJSONValue(d);err!=nil{return out,err}
 	if _,err:=d.Token();err!=io.EOF{return fail()}
+	var header struct{Schema string `json:"schema"`}
+	if err:=json.Unmarshal(raw,&header);err!=nil{return out,err}
+	if header.Schema!=typedIROwnedV7Schema&&header.Schema!=typedIROwnedV8Schema{return fail()}
 	fields,err:=typedIRDependencyCapsuleKeys(raw,"schema","resource","adapters","error_roots")
 	if err!=nil{return out,err}
 	if _,err=typedIRDependencyCapsuleKeys(fields["resource"],"package","type","go_file","go_sha256","type_sha256","rust_file","rust_sha256","state");err!=nil{return out,err}
-	if err=typedIRDependencyCapsuleArray(fields["adapters"],"id","function","mode","hand","go_file","go_sha256","declaration_sha256","body_sha256","abi_sha256");err!=nil{return out,err}
+	adapterKeys:=[]string{"id","function","mode","hand","go_file","go_sha256","declaration_sha256","body_sha256","abi_sha256"}
+	if header.Schema==typedIROwnedV7Schema{
+		if err=typedIRDependencyCapsuleArray(fields["adapters"],adapterKeys...);err!=nil{return out,err}
+	}else{
+		var rows []json.RawMessage
+		if err=json.Unmarshal(fields["adapters"],&rows);err!=nil||rows==nil{return fail()}
+		for _,row:=range rows{
+			var shape map[string]json.RawMessage
+			if err=json.Unmarshal(row,&shape);err!=nil||shape==nil{return fail()}
+			if mode,ok:=shape["visible_byte"];ok{
+				keys:=append(append([]string{},adapterKeys...),"visible_byte")
+				if _,err=typedIRDependencyCapsuleKeys(row,keys...);err!=nil{return out,err}
+				mk,e:=typedIRDependencyCapsuleKeys(mode,"parameter","maximum");if e!=nil{return out,e}
+				for _,key:=range []string{"parameter","maximum"}{var value *int;if e=json.Unmarshal(mk[key],&value);e!=nil||value==nil{return fail()}}
+			}else if _,err=typedIRDependencyCapsuleKeys(row,adapterKeys...);err!=nil{return out,err}
+		}
+	}
 	if err=typedIRDependencyCapsuleArray(fields["error_roots"],"variable","go_file","go_sha256","declaration_sha256","rhs_sha256");err!=nil{return out,err}
 	decoder:=json.NewDecoder(bytes.NewReader(raw));decoder.DisallowUnknownFields()
 	if err=decoder.Decode(&out);err!=nil{return out,err}
 	r:=out.Resource
-	if out.Schema!=typedIROwnedV7Schema||!typedIRExternalPackagePath(r.Package)||!token.IsIdentifier(r.Type)||r.Type=="_"||
+	if out.Schema!=header.Schema||!typedIRExternalPackagePath(r.Package)||!token.IsIdentifier(r.Type)||r.Type=="_"||
 		!typedIRManualRelative(r.GoFile,".go")||!typedIRManualCanonicalDigest(r.GoSHA256)||!typedIRManualCanonicalDigest(r.TypeSHA256)||
 		!typedIRManualRelative(r.RustFile,".rs")||!typedIRManualCanonicalDigest(r.RustSHA256)||!typedIROwnedLifecycleRustIdent(r.State){
 		return fail()
 	}
 	seen,hand:=map[string]bool{},map[string]bool{}
 	counts:=map[string]int{}
+	visibleCount:=0
 	for _,a:=range out.Adapters{
 		if a.ID==""||seen[a.ID]||hand[a.Hand]||!token.IsIdentifier(a.Function)||a.Function=="_"||a.Function=="main"||a.Function=="init"||
 			!typedIRManualRelative(a.GoFile,".go")||!typedIRManualCanonicalDigest(a.GoSHA256)||
 			!typedIRManualCanonicalDigest(a.DeclarationSHA256)||!typedIRManualCanonicalDigest(a.BodySHA256)||
 			!typedIRManualCanonicalDigest(a.ABISHA256)||!typedIRManualLocalResourceRole(a.Hand)||!typedIROwnedLifecycleRustIdent(a.Hand){return fail()}
 		switch a.Mode{case "construct_owned","read_owned","retire_idempotent":default:return fail()}
+		if m:=a.VisibleByte;m!=nil{
+			if out.Schema!=typedIROwnedV8Schema||a.Mode!="read_owned"||m.Parameter<0||m.Maximum<=0||m.Maximum>64*1024*1024{return fail()}
+			visibleCount++
+		}
 		seen[a.ID]=true;hand[a.Hand]=true;counts[a.Mode]++
 	}
-	if counts["construct_owned"]!=1||counts["retire_idempotent"]!=1||counts["read_owned"]==0{return fail()}
+	if counts["construct_owned"]!=1||counts["retire_idempotent"]!=1||counts["read_owned"]==0||out.Schema==typedIROwnedV8Schema&&visibleCount==0{return fail()}
 	rootNames:=map[string]bool{}
 	for _,r:=range out.ErrorRoots{
 		if !token.IsIdentifier(r.Variable)||!typedIROwnedLifecycleRustIdent(r.Variable)||rootNames[r.Variable]||
@@ -129,7 +156,7 @@ func prepareTypedIROwnedV7Input(src,name string)(*typedIROwnedV7Input,error){
 	path,raw,err:=typedIRManualInputBytes(&IRProgram{Compiler:&Compiler{root:src}},name)
 	if err!=nil{return nil,nil}
 	var envelope struct{Schema string `json:"schema"`}
-	if err=json.Unmarshal(raw,&envelope);err!=nil||envelope.Schema!=typedIROwnedV7Schema{return nil,nil}
+	if err=json.Unmarshal(raw,&envelope);err!=nil||envelope.Schema!=typedIROwnedV7Schema&&envelope.Schema!=typedIROwnedV8Schema{return nil,nil}
 	m,err:=typedIROwnedV7Decode(raw);if err!=nil{return nil,err}
 	return &typedIROwnedV7Input{path:path,root:filepath.Dir(path),raw:append([]byte(nil),raw...),manifest:m},nil
 }
@@ -179,15 +206,21 @@ func (in *typedIROwnedV7Input) bindSource(p *IRProgram)error{
 		}
 		c,err:=typedIROwnedLifecycleContractFor(p,owner,fn,spec.Mode,nil)
 		if err!=nil{return err}
+		abi:=c.ABI
+		if spec.VisibleByte!=nil{abi=typedIROwnedVisibleByteABISHA(abi,*spec.VisibleByte)}
 		if c.Declaration.ID!=spec.ID||c.Declaration.GoFile!=spec.GoFile||c.Declaration.GoSHA256!=spec.GoSHA256||
 			c.Declaration.DeclarationSHA256!=spec.DeclarationSHA256||c.Declaration.BodySHA256!=spec.BodySHA256||
-			c.ABI!=spec.ABISHA256||by[fn]!=nil{return fail("exact selected stable declaration/body/ABI")}
+			abi==""||abi!=spec.ABISHA256||by[fn]!=nil{return fail("exact selected stable declaration/body/ABI")}
 		// First real generated wrapper profile accepts canonical
 		// scalar arguments and explicitly flattened scalar records.
 		// Visible byte/string/zero-only aggregates require later proof.
 		sig:=fn.Type().(*types.Signature)
+		if spec.VisibleByte!=nil&&(spec.VisibleByte.Parameter<0||spec.VisibleByte.Parameter>=sig.Params().Len()){return fail("actual visible-byte parameter index")}
 		for j:=0;j<sig.Params().Len();j++{
 			t:=sig.Params().At(j).Type()
+			if spec.VisibleByte!=nil&&spec.VisibleByte.Parameter==j{
+				if !types.Identical(t,types.NewSlice(types.Typ[types.Uint8])){return fail("actual canonical visible-byte input parameter")};continue
+			}
 			if _,ok:=typedIROwnedLifecycleRustScalar(t);ok{continue}
 			n,ok:=types.Unalias(t).(*types.Named)
 			if !ok{return fail("actual scalar or named scalar-record argument")}
@@ -263,6 +296,10 @@ func (in *typedIROwnedV7Input) bindSource(p *IRProgram)error{
 	if len(rootBindings)!=len(neededRoots){return fail("complete actual returned source error root roster")}
 	if err:=typedIROwnedLifecycleDirectHandleFence(p,owner,contracts);err!=nil{return err}
 	if err:=typedIROwnedLifecycleStableFields(p,owner,nil,contracts,nil,closed,nil);err!=nil{return err}
+	for _,op:=range ops{if op.spec.VisibleByte!=nil{
+		proof,err:=typedIROwnedLifecycleVisibleByteProofFor(p,op.contract,contracts,*op.spec.VisibleByte);if err!=nil{return err}
+		op.visibleByte=proof
+	}}
 	// Stable wrapper numbering follows physical original source, not
 	// user manifest order or an arbitrary Rust callable name.
 	sort.Slice(ops,func(i,j int)bool{

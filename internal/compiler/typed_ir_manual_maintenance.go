@@ -72,6 +72,7 @@ type typedIRManualMaintenanceTxn struct {
 	out, previous string
 	previousFiles map[string][]byte
 	prior *typedIRManualMaintenanceReport
+	ownedPrior *typedIROwnedMaintenanceReport
 	sourceSHA, compilerSHA, entryPackage string
 	original *typedIRManualPlan
 	manifestPath, manualSHA string
@@ -284,6 +285,7 @@ func prepareTypedIRManualMaintenance(p *IRProgram,opts typedIRMaintenanceOptions
 	source,err:=typedIRMaintenanceSourceSHA(p,modules);if err!=nil{return nil,err}
 	compilerSHA,err:=typedIRMaintenanceCompilerSHA();if err!=nil{return nil,err}
 	t:=&typedIRManualMaintenanceTxn{p:p,modules:modules,opts:opts,out:dst,sourceSHA:source,compilerSHA:compilerSHA,entryPackage:entryPackage}
+	if p.ownedV7!=nil&&(p.ownedV7.manifest.Schema!=typedIROwnedV7Schema||opts.Candidate!=""){return nil,fmt.Errorf("owned resource maintenance requires explicit v7 report/regeneration only")}
 	if opts.Previous!=""{
 		t.previous,err=filepath.Abs(opts.Previous);if err!=nil{return nil,err}
 		if in(t.previous,dst)||in(dst,t.previous)||in(t.previous,p.Compiler.root)||in(p.Compiler.root,t.previous){return nil,fmt.Errorf("maintenance original source, output and previous generation must be disjoint")}
@@ -293,6 +295,7 @@ func prepareTypedIRManualMaintenance(p *IRProgram,opts typedIRMaintenanceOptions
 				return nil,fmt.Errorf("archived maintenance previous generation must be canonical and outside the original module cache")
 			}
 		}
+		if p.ownedV7!=nil{if err=t.readOwnedPrior();err!=nil{return nil,err};return t,nil}
 		t.previousFiles,err=typedIRProjectReadPrevious(t.previous);if err!=nil{return nil,err}
 		t.prior,err=typedIRMaintenanceDecode(t.previousFiles[typedIRManualMaintenancePath]);if err!=nil{return nil,err}
 		// In the first archived lifecycle, the selected module archive
@@ -332,6 +335,7 @@ func prepareTypedIRManualMaintenance(p *IRProgram,opts typedIRMaintenanceOptions
 func(t *typedIRManualMaintenanceTxn) attach()error{
 	if t==nil{return nil}
 	p:=t.p
+	if p.ownedV7!=nil{return t.attachOwned()}
 	methodProfile:=""
 	if p.manualPlan!=nil{
 		m,err:=typedIRManualDecode(p.manualPlan.manifest);if err!=nil{return err}
@@ -473,6 +477,7 @@ func(t *typedIRManualMaintenanceTxn) finish(b *typedIRInstanceBindings,maps ...*
 	}
 	if err:=t.recheck();err!=nil{return nil,nil,err}
 	p:=t.p;files:=p.Compiler.files
+	if p.ownedV7!=nil{if capture!=nil{return nil,nil,fmt.Errorf("owned resource maintenance does not admit Rust source-map profile")};return t.finishOwned(b)}
 	if archive:=p.archiveSource;archive!=nil{
 		if archive.compatibility!=nil{return nil,nil,fmt.Errorf("different archived v1 maintenance output profile")}
 		expected,err:=archive.sourceReceipt(p)
