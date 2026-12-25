@@ -1,0 +1,174 @@
+name: Ordinary synchronized shared pointer runtime prototype
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-neutral-shared-pointer.yml'
+      - 'internal/compiler/runtime/go_shared_memory*.rs'
+      - 'internal/compiler/runtime/go_channel_generic.rs'
+      - 'scripts/verify/verify-neutral-shared-pointer.py'
+      - 'testdata/typed_ir/neutral_shared_pointer/**'
+permissions:
+  contents: read
+concurrency:
+  group: neutral-shared-pointer-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  neutral-shared-pointer:
+    name: Optional / synchronized shared pointer direct runtime
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-neutral-shared-pointer' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify exact prospective direct runtime and hand witness
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 5a36247b9f8b5f4320850a1e58f252dc2836d742
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = ef1c31196a67e895018ea5a9766350a9cfba67d9
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-neutral-shared-pointer.yml' \
+            'internal/compiler/runtime/go_shared_memory.rs' \
+            'internal/compiler/runtime/go_shared_memory_test.rs' \
+            'scripts/verify/verify-neutral-shared-pointer.py' \
+            'testdata/typed_ir/neutral_shared_pointer/go.mod' \
+            'testdata/typed_ir/neutral_shared_pointer/main.go' \
+            'testdata/typed_ir/neutral_shared_pointer/prototype/main.rs')"
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_channel_generic.rs)" = f52c13216d98fa97c5d41517fd8eff37eb79a445
+          tmp="$(realpath "$RUNNER_TEMP")"
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/neutral-shared-pointer-provenance.txt"
+          python3 -IB scripts/verify/verify-neutral-shared-pointer.py --go "$(command -v go)" --rustc "$(rustup which rustc)" --out "$tmp/neutral-shared-pointer-proof"
+      - name: Retain exact direct runtime evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: neutral-shared-pointer-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/neutral-shared-pointer-provenance.txt
+            ${{ runner.temp }}/neutral-shared-pointer-proof/*.json
+            ${{ runner.temp }}/neutral-shared-pointer-proof/*.stdout
+            ${{ runner.temp }}/neutral-shared-pointer-proof/*.stderr
+            ${{ runner.temp }}/neutral-shared-pointer-proof/*.status
+            ${{ runner.temp }}/neutral-shared-pointer-proof/*.d
+            ${{ runner.temp }}/neutral-shared-pointer-proof/source/**/*
+
+  shared-pointer-zst-construction:
+    name: Optional / shared pointer nonnil construction fence
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/typed-ir-fourteenth-composites-shared-pointer-prototype' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 4
+      - uses: ./.github/actions/toolchain
+      - name: Qualify exact construction guard in affected Rust runtime unit suite
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 66545cd69ad8006a7f08a29300ccda1b21d4ab42
+          EXPECTED_PREVIOUS: adc579bb834615aa31f4fa33b7322095239140c0
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse "$EVENT_HEAD^")" = "$EXPECTED_PREVIOUS"
+          test "$(git rev-parse "$EXPECTED_PREVIOUS^{tree}")" = b434d43756006b05c4f6721c572f5383cf364018
+          test "$(git diff --name-only "$EXPECTED_PREVIOUS" "$EVENT_HEAD")" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-neutral-shared-pointer.yml' \
+            'internal/compiler/runtime/go_shared_memory.rs' \
+            'internal/compiler/runtime/go_shared_memory_test.rs')"
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_channel_generic.rs)" = f52c13216d98fa97c5d41517fd8eff37eb79a445
+          tmp="$(realpath "$RUNNER_TEMP")"
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/shared-pointer-zst-provenance.txt"
+          python3 -IB - "$(rustup which rustc)" "$tmp/shared-pointer-zst-proof" <<'PY'
+          import hashlib, json, pathlib, shutil, subprocess, sys
+          P=pathlib.Path
+          rust=P(sys.argv[1]).resolve(strict=True);out=P(sys.argv[2]);out.mkdir()
+          root=P.cwd().resolve()
+          runtime=root/"internal/compiler/runtime"
+          names=("go_shared_memory.rs","go_shared_memory_test.rs","go_channel_generic.rs")
+          source={name:(runtime/name).read_bytes() for name in names}
+          captured=out/"source";captured.mkdir()
+          for name,b in source.items():(captured/name).write_bytes(b)
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          tools=out/"tools";tools.mkdir();home=out/"home";home.mkdir()
+          for name in ("cc","gcc","ld","as","ar","strip","ranlib","nm","objcopy","sh"):
+              found=shutil.which(name,path="/usr/bin:/bin")
+              if found:(tools/name).symlink_to(found)
+          assert (tools/"cc").exists() and (tools/"ld").exists() and shutil.which("go",path=str(tools)) is None
+          env={"PATH":str(tools),"HOME":str(home),"LANG":"C","LC_ALL":"C","TZ":"UTC","RUST_BACKTRACE":"0"}
+          rows={}
+          def run(label,args,timeout):
+              q=subprocess.run([str(x) for x in args],cwd=root,env=env,capture_output=True,timeout=timeout)
+              for kind,b in (("status",(str(q.returncode)+"\n").encode()),("stdout",q.stdout),("stderr",q.stderr)):(out/(label+"."+kind)).write_bytes(b)
+              rows[label]={"exit":q.returncode,"stdout":sha(q.stdout),"stderr":sha(q.stderr)}
+              assert q.returncode==0,label
+              return q
+          version=run("rust-version",[rust,"-Vv"],20)
+          assert b"release: 1.93.1\n" in version.stdout and b"host: x86_64-unknown-linux-gnu\n" in version.stdout
+          links={}
+          for mode,opt in (("debug","0"),("release","3")):
+              binary=out/mode;dep=out/(mode+".d")
+              run(mode+"-build",[rust,"--test","--edition=2021","-C","opt-level="+opt,"-C","linker="+str(tools/"cc"),"--emit=link="+str(binary)+",dep-info="+str(dep),runtime/"go_shared_memory_test.rs"],120)
+              raw=dep.read_bytes();tokens=raw.decode().splitlines()[0].split(": ",1)[1].split()
+              actual={P(x).resolve() for x in tokens}
+              assert len(tokens)==3 and len(set(tokens))==3 and actual=={runtime/name for name in names}
+              links[mode]={"dep_sha256":sha(raw),"binary_sha256":sha(binary.read_bytes()),"paths":sorted(x.relative_to(root).as_posix() for x in actual)}
+              q=run(mode,[binary,"--test-threads=1"],30)
+              assert b"zero_sized_pointees_refuse_at_non_nil_construction_not_comparison ... ok" in q.stdout and b"6 passed; 0 failed" in q.stdout
+          for name,b in source.items():assert (runtime/name).read_bytes()==b
+          (out/"receipt.json").write_text(json.dumps({"scope":"actual affected Rust runtime unit suite, no prior Go native or standalone witness rerun","source":{k:{"bytes":len(v),"sha256":sha(v)} for k,v in source.items()},"processes":rows,"linked":links},indent=2,sort_keys=True)+"\n")
+          PY
+      - name: Retain actual constructor fence unit proof
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: shared-pointer-zst-construction-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/shared-pointer-zst-provenance.txt
+            ${{ runner.temp }}/shared-pointer-zst-proof/*.json
+            ${{ runner.temp }}/shared-pointer-zst-proof/*.stdout
+            ${{ runner.temp }}/shared-pointer-zst-proof/*.stderr
+            ${{ runner.temp }}/shared-pointer-zst-proof/*.status
+            ${{ runner.temp }}/shared-pointer-zst-proof/*.d
+            ${{ runner.temp }}/shared-pointer-zst-proof/source/*
