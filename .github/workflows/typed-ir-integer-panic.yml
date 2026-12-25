@@ -40,14 +40,15 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 5
       - uses: ./.github/actions/toolchain
       - name: Qualify exact integer fatal scope and retained original
         shell: bash
         env:
           EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
           EXPECTED_BASE: d16728db2421bd2e9aa880e328d80bdeb36baf2d
-          EXPECTED_PREVIOUS: 11dc8348bb96577189d200ef80b3f7868007c0e8
+          EXPECTED_PREVIOUS: 05d9ebc8064395f4d8e038200d1ff713c23c08d7
+          EXPECTED_STOPPED: 11dc8348bb96577189d200ef80b3f7868007c0e8
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -66,8 +67,11 @@ jobs:
             'testdata/typed_ir/integer-panic/retained-1026.json' \
             'testdata/typed_ir/integer-panic/retained-stopped-1029.json')"
           test "$(git rev-parse "$EVENT_HEAD^")" = "$EXPECTED_PREVIOUS"
-          test "$(git rev-parse "$EXPECTED_PREVIOUS^{tree}")" = 6dda5085f71bb125fc7861308053e36b34e01353
-          test "$(git diff --name-only "$EXPECTED_PREVIOUS" "$EVENT_HEAD")" = "$(printf '%s\n' \
+          test "$(git rev-parse "$EXPECTED_PREVIOUS^{tree}")" = 854b5f8909da10a9829ceabe63570b517edf2708
+          test "$(git rev-parse "$EXPECTED_PREVIOUS^")" = "$EXPECTED_STOPPED"
+          test "$(git rev-parse "$EXPECTED_STOPPED^{tree}")" = 6dda5085f71bb125fc7861308053e36b34e01353
+          test "$(git diff --name-only "$EXPECTED_PREVIOUS" "$EVENT_HEAD")" = ".github/workflows/typed-ir-integer-panic.yml"
+          test "$(git diff --name-only "$EXPECTED_STOPPED" "$EXPECTED_PREVIOUS")" = "$(printf '%s\n' \
             '.github/workflows/typed-ir-integer-panic.yml' \
             'internal/compiler/typed_ir_rust_integer_panic.go' \
             'scripts/verify/verify-typed-ir-integer-panic.py' \
