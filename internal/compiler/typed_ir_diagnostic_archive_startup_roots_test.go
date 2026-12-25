@@ -7,7 +7,7 @@ import (
 )
 
 func TestTypedIRArchiveDiagnosticActualStartupRoots(t *testing.T){
-	source:="package main\n"+
+	source:="package main\nimport \"errors\"\n"+
 		"var a = b+1\n"+
 		"var b = value(2)\n"+
 		"var left, right = pair()\n"+
@@ -15,6 +15,11 @@ func TestTypedIRArchiveDiagnosticActualStartupRoots(t *testing.T){
 		"var _ = value(7)\n"+
 		"var zero int\n"+
 		"var callback = func(){value(8)}\n"+
+		"var literal = (9*3)\n"+
+		"var length = len([3]int{})\n"+
+		"var fixedErr = errors.New(\"a\"+\"b\")\n"+
+		"var variableErr = errors.New(word())\n"+
+		"func word() string{return \"dynamic\"}\n"+
 		"func value(x int) int{return x}\n"+
 		"func pair()(int,int){return 3,4}\n"+
 		"func init(){value(9)}\n"+
@@ -33,18 +38,20 @@ func TestTypedIRArchiveDiagnosticActualStartupRoots(t *testing.T){
 		if row.Role=="init"{initIDs=append(initIDs,row.ID)}
 	}
 	out,entry,err:=typedIRArchiveDiagnosticPackageInitRoots(l,owner,item,files,name)
-	if err!=nil||out.Status!="source_startup_roots_checked"||entry!="go.func/v1:"+name+"#main"||len(out.Initializers)!=7||
+	if err!=nil||out.Status!="source_startup_roots_checked"||entry!="go.func/v1:"+name+"#main"||len(out.Initializers)!=11||
 		len(out.InitFunctions)!=2||len(initIDs)!=2||out.InitFunctions[0]!=initIDs[0]||out.InitFunctions[1]!=initIDs[1]{
 		t.Fatalf("different checked startup roots: %+v, %s, %v",out,entry,err)
 	}
-	want:=[]struct{rhs string;lhs []string}{
-		{"value(2)",[]string{"b"}},{"b+1",[]string{"a"}},{"pair()",[]string{"left","right"}},
-		{"value(5)",[]string{"d"}},{"value(6)",[]string{"e"}},{"value(7)",[]string{"_"}},{"func(){value(8)}",[]string{"callback"}},
+	want:=[]struct{rhs string;lhs []string;constant bool;textError bool}{
+		{"value(2)",[]string{"b"},false,false},{"b+1",[]string{"a"},false,false},{"pair()",[]string{"left","right"},false,false},
+		{"value(5)",[]string{"d"},false,false},{"value(6)",[]string{"e"},false,false},{"value(7)",[]string{"_"},false,false},{"func(){value(8)}",[]string{"callback"},false,false},
+		{"(9*3)",[]string{"literal"},true,false},{"len([3]int{})",[]string{"length"},true,false},
+		{"errors.New(\"a\"+\"b\")",[]string{"fixedErr"},false,true},{"errors.New(word())",[]string{"variableErr"},false,false},
 	}
 	for i,row:=range out.Initializers{
 		if row.Index!=i||row.GoFile!="program.go"||row.GoSHA256!=externalSHA([]byte(source))||row.Start<0||
 			row.End<=row.Start||row.End>len(source)||row.SHA256!=externalSHA([]byte(source[row.Start:row.End]))||
-			source[row.Start:row.End]!=want[i].rhs||len(row.LHS)!=len(want[i].lhs){
+			source[row.Start:row.End]!=want[i].rhs||len(row.LHS)!=len(want[i].lhs)||row.RHSIsCheckerConstant!=want[i].constant||row.RHSIsCheckedTextErrorConstructor!=want[i].textError{
 			t.Fatalf("different actual checker init order: %+v want %+v",row,want[i])
 		}
 		for j,v:=range row.LHS{

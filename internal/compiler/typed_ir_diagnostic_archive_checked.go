@@ -65,6 +65,7 @@ type typedIRArchiveDiagnosticCheckedSource struct{
     CheckedDeclarations int `json:"checked_declarations"`
     BodylessDeclarations int `json:"bodyless_declarations"`
     SourceCalls *typedIRArchiveDiagnosticSourceCalls `json:"source_calls,omitempty"`
+    SourceReferences *typedIRArchiveDiagnosticSourceReferences `json:"source_references,omitempty"`
     StartupRoots *typedIRArchiveDiagnosticStartupRoots `json:"startup_roots,omitempty"`
 }
 
@@ -344,6 +345,7 @@ func typedIRArchiveDiagnosticCheckSource(root string,profile typedIRGoEnvironmen
     for _,name:=range names{if item:=entries[name];item!=nil{result.Packages=append(result.Packages,*item)}}
     result.Complete=true
     result.SourceCalls=typedIRArchiveDiagnosticCallSites(l,entries,physical,main)
+    result.SourceReferences=typedIRArchiveDiagnosticReferenceCensus(l,entries,physical,main)
     result.StartupRoots=typedIRArchiveDiagnosticStartupRootCensus(l,profile,rows,direct,entries,physical,main)
     return result
 }
