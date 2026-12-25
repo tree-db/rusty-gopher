@@ -70,7 +70,7 @@ def main():
             p.mkdir()
         gv,_=run(evidence,"go-version",[go,"version"],root,env)
         need(gv.returncode==0 and gv.stdout==b"go version go1.26.3 linux/amd64\n","different actual Go toolchain")
-        rustbin=Path(subprocess.check_output([rustup,"which","rustc"],env=env).decode().strip()).parent
+        rustbin=Path(subprocess.check_output([rustup,"which","--toolchain","1.93.1","rustc"],env=env).decode().strip()).parent
         for name in ("cargo","rustc","rustdoc","cc","gcc","as","ar","ld","strip","ranlib"):
             src=rustbin/name if name in {"cargo","rustc","rustdoc"} else Path(shutil.which(name,path="/usr/bin:/bin") or "")
             need(src.is_file() and src.is_absolute(),f"missing actual linker/tool {name}")
