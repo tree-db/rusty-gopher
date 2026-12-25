@@ -952,14 +952,14 @@ def main():
         "missing or conflicting actual projected source graph disposition")
     measured_unix=[]
     if projected is not None:
-        report=projected["projected_deferred_startup"]
+        projection_receipt=projected["projected_deferred_startup"]
         req(projected["root_scope"]=="projected_source_demand_all_startup_roots_no_execution_authority"
-            and projected["startup_roots_queued"] and report["schema"]=="go2rust-archived-owned-projected-deferred-startup-source/v1"
-            and report["all_original_source_startup_roots_retained"] and report["source_registrations_selected"]>=report["source_registration_operands_observed"]
+            and projected["startup_roots_queued"] and projection_receipt["schema"]=="go2rust-archived-owned-projected-deferred-startup-source/v1"
+            and projection_receipt["all_original_source_startup_roots_retained"] and projection_receipt["source_registrations_selected"]>=projection_receipt["source_registration_operands_observed"]
             and "graph" not in projected,"different explicit deferred projected source graph scope")
-        registrations=report["registrations"]
-        req(len(registrations)==report["source_registrations_selected"]
-            and sum(bool(x["registration_operand_observed"]) for x in registrations)==report["source_registration_operands_observed"],
+        registrations=projection_receipt["registrations"]
+        req(len(registrations)==projection_receipt["source_registrations_selected"]
+            and sum(bool(x["registration_operand_observed"]) for x in registrations)==projection_receipt["source_registration_operands_observed"],
             "different exact deferred source registration census")
         known={(7,474,478),(7,490,496),(7,511,517),(8,27762,27842)}
         for observation in registrations:
