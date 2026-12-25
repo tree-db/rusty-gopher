@@ -2,7 +2,6 @@ package compiler
 
 import(
     "fmt"
-    "go/ast"
     "go/token"
     "go/types"
     "sort"
