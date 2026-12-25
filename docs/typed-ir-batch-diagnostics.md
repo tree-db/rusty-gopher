@@ -175,6 +175,16 @@ go2rust translate --backend typed-ir --source ./consumer --package . \
 go2rust diagnose-rust --generated ./next --report ./next-rust-check.json
 ```
 
+An emitted maintained crate uses `go2rust-rust-source-map/v2`, with
+`scope: emitted`, to distinguish its complete outer ownership envelope.
+Ordinary emitted maps and the legacy derived hand-only map remain v1.
+An older v1-only reader deliberately refuses v2 before Cargo; rolling
+back that reader independently requires restoring a compatible reader
+to diagnose a v2 crate. If an older hand-only reader is necessary,
+regenerate a separate fresh maintenance output without `--rust-source-map`
+using the same original hand manifest. Never delete or retag an existing
+artifact's ledgers to force compatibility.
+
 The source map and maintenance ownership ledger are deliberately
 acyclic. The map records the final maintenance report and every other
 generated member except itself and the outer ownership marker. The outer

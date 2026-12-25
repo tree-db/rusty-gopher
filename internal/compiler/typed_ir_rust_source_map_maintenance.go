@@ -20,7 +20,7 @@ func typedIRRustSourceMapHasMaintenance(m typedIRRustSourceMap) bool {
 }
 
 func typedIRRustSourceMapMaintenanceOwnership(m typedIRRustSourceMap,raw []byte)([]byte,error){
-	if m.Scope!="emitted"||!typedIRRustSourceMapHasMaintenance(m){
+	if m.Schema!=typedIRRustSourceMapMaintenanceSchema||m.Scope!="emitted"||!typedIRRustSourceMapHasMaintenance(m){
 		return nil,fmt.Errorf("missing actual emitted maintenance source-map receipt")
 	}
 	if err:=typedIRRustSourceMapValidate(m);err!=nil{return nil,err}

@@ -1,7 +1,7 @@
 name: Ordinary maintenance emitted Rust source-map diagnostics
 on:
   pull_request:
-    branches: [main, 'dot/qualified-generic-integration-a6f2c6c0']
+    branches: [main, 'dot/qualified-generic-integration-b14ddf64']
     paths:
       - '.github/workflows/typed-ir-maintenance-emitted-source-map.yml'
       - 'internal/compiler/**'
@@ -17,7 +17,7 @@ concurrency:
 jobs:
   actual:
     name: Optional / actual ordinary v1 mapped maintenance Cargo checks
-    if: ${{ github.repository == 'tree-db/rusty-gopher' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/maintenance-emitted-source-map' }}
+    if: ${{ github.repository == 'tree-db/rusty-gopher' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/maintenance-map-envelope-v2' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -48,7 +48,7 @@ jobs:
         env:
           EVENT_BASE: ${{ github.event.pull_request.base.sha }}
           EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
-          EXPECTED_BASE: '802dff5390f9c478509ba694af43817233397247'
+          EXPECTED_BASE: '054d5a2f2a9626c930c65733444f8382df2743c7'
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"

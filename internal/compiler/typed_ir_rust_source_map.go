@@ -17,6 +17,9 @@ import (
 
 const typedIRRustSourceMapPath = "go2rust-rust-source-map.json"
 const typedIRRustSourceMapSchema = "go2rust-rust-source-map/v1"
+// The maintenance envelope is a different on-disk reader contract:
+// its canonical outer ownership marker is not an inner map member.
+const typedIRRustSourceMapMaintenanceSchema = "go2rust-rust-source-map/v2"
 
 type typedIRRustSourceMapUnmapped struct {
 	Path string `json:"path"`
@@ -250,7 +253,9 @@ func(c *typedIRRustSourceMapCapture) finish(out map[string][]byte,entries []Entr
 	extras,manualFiles,manualUnmapped,err:=c.manualOrigins(out);if err!=nil{return err}
 	ownershipRaw,err:=typedIRProjectBuildOwnership(out,entries,extras);if err!=nil{return err}
 	ownership,err:=typedIRProjectDecodeOwnership(ownershipRaw);if err!=nil{return err}
-	m:=typedIRRustSourceMap{Schema:typedIRRustSourceMapSchema,Scope:"emitted",EmittedFunctions:len(c.p.Functions),Ownership:ownership,
+	schema:=typedIRRustSourceMapSchema
+	if c.maintenance!=nil{schema=typedIRRustSourceMapMaintenanceSchema}
+	m:=typedIRRustSourceMap{Schema:schema,Scope:"emitted",EmittedFunctions:len(c.p.Functions),Ownership:ownership,
 		Files:manualFiles,Unmapped:manualUnmapped}
 	known:=map[string]bool{}
 	originals:=map[string]IRFileID{}
@@ -332,10 +337,17 @@ func typedIRRustSourceMapCargoPair(out map[string][]byte)bool{
 type typedIRRustSourceMapBounds struct{start,end int}
 
 func typedIRRustSourceMapValidate(m typedIRRustSourceMap)error{
-	if m.Schema!=typedIRRustSourceMapSchema||(m.Scope!="emitted"&&m.Scope!="legacy_manual_only")||
+	if (m.Schema!=typedIRRustSourceMapSchema&&m.Schema!=typedIRRustSourceMapMaintenanceSchema)||(m.Scope!="emitted"&&m.Scope!="legacy_manual_only")||
 		m.Files==nil||m.Unmapped==nil||m.Scope=="emitted"&&m.EmittedFunctions<=0||
 		m.Scope=="legacy_manual_only"&&m.EmittedFunctions!=0{
 		return fmt.Errorf("different Rust source-map schema")
+	}
+	maintenance:=typedIRRustSourceMapHasMaintenance(m)
+	// The new envelope is explicit rather than inferred from a v1 map.
+	// The derived legacy hand-only map remains v1 with its existing ledger.
+	if m.Schema==typedIRRustSourceMapMaintenanceSchema&&(m.Scope!="emitted"||!maintenance)||
+		m.Schema==typedIRRustSourceMapSchema&&m.Scope=="emitted"&&maintenance{
+		return fmt.Errorf("different emitted maintenance Rust source-map schema/envelope")
 	}
 	if err:=typedIRProjectCheckOwnership(m.Ownership);err!=nil{return err}
 	owners:=map[string]typedIRProjectOwnedFile{}
@@ -490,8 +502,8 @@ func typedIRReadRustSourceMap(dir string)(*typedIRRustSourceMap,map[string][]byt
 	m,err:=typedIRRustSourceMapDecode(raw);if err!=nil{return nil,nil,err}
 	if m.Scope!="emitted"{return nil,nil,fmt.Errorf("source map is not an actual emitted receipt")}
 	var files map[string][]byte
-	if typedIRRustSourceMapHasMaintenance(m){
-		// The map owns every other generated file, including the
+	if m.Schema==typedIRRustSourceMapMaintenanceSchema{
+		// The v2 map owns every other generated file, including the
 		// maintenance report. The outer ownership marker owns the map.
 		// Reconstruct the only possible outer marker; never follow an
 		// independently edited or weaker second ledger.
