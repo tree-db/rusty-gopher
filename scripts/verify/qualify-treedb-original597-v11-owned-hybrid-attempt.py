@@ -359,11 +359,29 @@ def main():
         "candidate-startup-assets/startup-lz4-capabilities.rs":(4143,"26493153056d5f9069561f17488c8947a6cfe39c845ebd639a31807c7577bbac"),
         "candidate-startup-assets/startup-registrations.json":(3452,"da9c5f7ba4fac5d3879c464898a7820cd8aa944a89bc84f0a177ac57c76b57b3"),
     }
-    with zipfile.ZipFile(io.BytesIO(nd.raw(a.prior_attempt,40199540,"78660fc4cf96948b1f656b93bc925b12c6074fc861362d71a14a446161055bc6"))) as z:
+    compile_stop_pins={
+        "EXACT-COMPILE-ONLY-LIBRARY-INPUT.json":(2033,"f70707c1d406121e7b7e39f09457421dc548e3a08d958c9c81e675ec77d77050"),
+        "candidate-library-assets/Cargo.library.toml":(315,"9623497bc846da1b210925a985c812d76ff01dacf92a2b5750889652d5410e2d"),
+        "candidate-library-assets/library-adapters.json":(3819,"f8c90c3d76c2c91a54883c245f549c1285aba2baf1dc3c1a1c22fa7562aefc23"),
+        "compiler-build.request.json":(1655,"aa252e3be24ecff45f2a2b5c3a7b696e510845392256c9cf09c857072391fec1"),
+        "compiler-build.status.json":(190,"042ddf351520955a527bc8b5f19977d1bb3e6ab709f4e65f37d92b65dd939a56"),
+        "compiler-build.stderr":(130,"130c2922874715ce1c46850d6a2b0bca0cc0bf953bca601eee684f8b0437dd80"),
+        "compiler-build.stdout":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        "STOP.json":(154,"d54a65dcd0e880b49b5ae7b8e4a1bee37edeb066070808745919d89c5add2a1a"),
+    }
+    with zipfile.ZipFile(io.BytesIO(nd.raw(a.prior_attempt,14856122,"01f78c0c2d649ec96c2f3fe1fb16fead65f6605958b5fea42dff5268218b69b4"))) as z:
         rows=z.infolist();lookup={x.filename:x for x in rows}
-        req(len(rows)==len(lookup)==112,"different exact previous original V13 actual dynamic archive census")
-        for name,pin in dynamic_pins.items():
+        req(len(rows)==len(lookup)==116,"different exact previous compile-only compiler-build STOP archive census")
+        req("translation.status.json" not in lookup and "RESULT.json" not in lookup and not any(n.startswith("generated-library/") for n in lookup),
+            "previous compiler-build stop unexpectedly contains actual library translation")
+        for name,pin in compile_stop_pins.items():
             item=lookup[name]
+            req(not item.is_dir() and not item.flag_bits&1 and stat.S_IFMT(item.external_attr>>16) in (0,stat.S_IFREG) and item.file_size==pin[0],
+                "different exact previous compile-only compiler-build raw member")
+            data=z.read(item);req((len(data),sha(data))==pin,"different previous actual compiler-build STOP raw member bytes")
+            nd.emit(proof/"retained-library-compile-stop"/name,data)
+        for name,pin in dynamic_pins.items():
+            item=lookup["retained-v13-dynamic-attempt/"+name]
             req(not item.is_dir() and not item.flag_bits&1 and stat.S_IFMT(item.external_attr>>16) in (0,stat.S_IFREG) and item.file_size==pin[0],
                 "different previous actual dynamic entry proof member")
             data=z.read(item);req((len(data),sha(data))==pin,"different previous actual dynamic entry proof member bytes")
@@ -653,6 +671,19 @@ def main():
     PHASE="stage_exact_compile_only_private_original_caller_library"
     library_raw=nd.raw(repo/LIBRARY_MANIFEST_PATH,digest=LIBRARY_MANIFEST_SHA)
     library_cargo=nd.raw(repo/LIBRARY_CARGO_PATH,digest=LIBRARY_CARGO_SHA)
+    previous_library=proof/"retained-library-compile-stop"
+    old_build=nd.object_json(nd.raw(previous_library/"compiler-build.status.json"))
+    old_stop=nd.object_json(nd.raw(previous_library/"STOP.json"))
+    old_error=nd.raw(previous_library/"compiler-build.stderr")
+    req(old_build["exit"]==1 and nd.raw(previous_library/"compiler-build.stdout")==b""
+        and old_build["stdout_sha256"]==sha(nd.raw(previous_library/"compiler-build.stdout"))
+        and old_build["stderr_sha256"]==sha(old_error)
+        and old_error==b"# example.invalid/go2rust/internal/compiler\ninternal/compiler/typed_ir_archived_owned_library_emitter.go:124:58: undefined: types\n"
+        and old_stop=={"phase":"build_current_explicit_archive_owned_compiler",
+            "reason":"failed actual native stage: compiler-build","translation_launched":False}
+        and nd.raw(previous_library/"candidate-library-assets/library-adapters.json")==library_raw
+        and nd.raw(previous_library/"candidate-library-assets/Cargo.library.toml")==library_cargo,
+        "different actual prior compile-only early compiler failure or exact unchanged current input")
     library=nd.object_json(library_raw)
     req(library["schema"]=="go2rust-archived-owned-library/v1"
         and library["source_policy"]=="compile-only-private-entry-no-startup-authority/v1"
@@ -682,6 +713,8 @@ def main():
         "explicit_library_Cargo":nd.record(stage/"Cargo.library.toml"),"actual_hand_declarations":sorted(lib_ops),
         "retained_normal_original_refusal":nd.record(previous_dynamic/"ACTUAL-V11-BOUNDARY-REFUSAL.json"),
         "native_reexecution":False,"source_or_startup_execution_authority":False})
+    req(nd.raw(proof/"EXACT-COMPILE-ONLY-LIBRARY-INPUT.json")==nd.raw(previous_library/"EXACT-COMPILE-ONLY-LIBRARY-INPUT.json"),
+        "different exact previously staged compile-only reader/manifest/physical source custody")
     PHASE="build_current_explicit_archive_owned_compiler"
     for name in ("compiler-cache","compiler-gopath","compiler-modcache"):(work/name).mkdir()
     build_env=dict(env,GOCACHE=str(work/"compiler-cache"),GOPATH=str(work/"compiler-gopath"),GOMODCACHE=str(work/"compiler-modcache"))
