@@ -1,4 +1,4 @@
-name: Original complete 597-key root-domain archive diagnostic retry
+name: Original complete 597-key streaming-archive archive diagnostic retry
 on:
   pull_request:
     paths:
@@ -13,7 +13,7 @@ concurrency:
 jobs:
   actual-original597-full-diagnostic:
     name: Optional / original complete local readonly.Open ordinary archive diagnostic
-    if: ${{ github.head_ref == 'generic/original597-full-readonly-root-domain-diagnostic' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.head_ref == 'generic/original597-full-readonly-streaming-archive-diagnostic' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
     timeout-minutes: 85
     steps:
@@ -24,20 +24,20 @@ jobs:
       - name: Authenticate exact candidate and retained source custody
         shell: bash
         env:
-          EXPECTED_BASE: 212172113953e3ffad12b5914a392704a2246344
+          EXPECTED_BASE: 659f37f465e51add7a9a0363d29db7e9c710d187
           EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
           EVENT_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
-          test "$(git rev-parse HEAD^1^{tree})" = '7355889d33f9acc6c0eb7c2b99d2a0489b1519f0'
-          expected=$(printf '%s\n' '.github/workflows/treedb-original597-full-readonly-archive-diagnostic.yml' 'scripts/verify/capture-treedb-original597-full-readonly-native.py' 'scripts/verify/qualify-treedb-original597-full-readonly-archive-diagnostic.py' 'scripts/verify/verify-treedb-original597-full-readonly-transcript.py' 'testdata/typed_ir/treedb_readonly_full_native/cmd/readonly_full_probe/main.go' | LC_ALL=C sort)
+          test "$(git rev-parse HEAD^1^{tree})" = '3e83502143197f9d2881fdd7605a7bfb1727cdae'
+          expected=$(printf '%s\n' '.github/workflows/treedb-original597-full-readonly-archive-diagnostic.yml' | LC_ALL=C sort)
           test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           printf 'actual_base=%s\nevent_base=%s\nactual_head=%s\ncheckout_tree=%s\n' "$EXPECTED_BASE" "$EVENT_BASE" "$EVENT_HEAD" "$(git rev-parse HEAD^{tree})"
-          test "$(git rev-parse HEAD:internal/compiler)" = '3ab2999970d4827df3dcd7d45a53d2394faa9226'
+          test "$(git rev-parse HEAD:internal/compiler)" = 'bc643ff4bd832dc87876338388e14d186733ff8f'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = '85414e2b23859d7273bce840e85503c400016361'
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
           printf '%s  %s\n' \
@@ -81,30 +81,31 @@ jobs:
           fetch_exact 17789030735 145068479 'ade0ef622e2746470bc417706f65ed79051207891e533f4a724b21c0e32c0a02' "$tmp/retained-treedb-writer-source-success.zip"
           fetch_exact 17787352416 329166554 'bfc92bcf04f90637639aca717d5bbc1121219644cffecc9dd60e767fb283ffdb' "$tmp/retained-treedb-original-writer-source-stop.zip"
           fetch_exact 17777774358 89017249 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$tmp/retained-treedb-page-native-input.zip"
-      - name: One actual selected root-domain archive retry with retained local v1 body
+      - name: One actual selected streaming-archive archive retry with retained local v1 body
         shell: bash
         run: |
           set -euo pipefail
           tmp="$RUNNER_TEMP"
           proof="$tmp/treedb-original597-full-readonly-archive-diagnostic-proof"
-          python3 - "$tmp/root-domain-axis.json" "$(git rev-parse HEAD^1)" "$(git rev-parse HEAD^2)" "$(git rev-parse HEAD^{tree})" <<'PY'
+          python3 - "$tmp/streaming-archive-axis.json" "$(git rev-parse HEAD^1)" "$(git rev-parse HEAD^2)" "$(git rev-parse HEAD^{tree})" <<'PY'
           import json,sys
           result={
-              "schema":"rg-original597-root-domain-retry-axis/v1",
+              "schema":"rg-original597-streaming-archive-retry-axis/v1",
               "previous_actual":{
-                  "run":51786935619,
-                  "head":"e535dfb9f38dae169730c6175584934a37999305",
-                  "tree":"ce14e470b52000dd7a7c8f7ad25816fd91b2f096",
-                  "artifact":17849141709,
-                  "artifact_bytes":24096302,
-                  "artifact_sha256":"73d0b1887f23d97fdb7e61d97e5a06967bb7f002ee483b8778dc23455cb66e09",
-                  "report_sha256":"16d6a87debb28bdfba1d7e57dd5ad8d377b9fc3f6462e033cb571e2f8acdc431",
-                  "normal_failure":"unsupported archived ordinary main module manifest",
-                  "function_rows":0
+                  "run":51788812998,
+                  "head":"50bedcb6fc819eddf797a0ff816332788bfacf26",
+                  "tree":"33996615b815aa12b437b9b2cb8b959c87c21bf8",
+                  "artifact":17849104084,
+                  "artifact_bytes":24099914,
+                  "artifact_sha256":"bc4b6df466c8c801a2b98e40f4b9fdd7aeb88263ecf789734cfc38dddde67280",
+                  "report_sha256":"c64a73059f4045585a86165b42ce5737f7e3960ac8709b939b5f641cc957787a",
+                  "normal_failure":"source member exceeded bounds",
+                  "function_rows":0,
+                  "actual_first_oversized_archive":{"module":"github.com/klauspost/compress","version":"v1.20.5","bytes":40582210,"sha256":"2cb95c464f1c1522b3299759fe0dca47470451b0563274235f5910e5c8867847","prior_bound_bytes":16777216}
               },
               "actual_parent":sys.argv[2],"actual_head":sys.argv[3],"actual_checkout_tree":sys.argv[4],
-              "sole_compiler_production_axis":"admit canonical one-component local main module path; no dependency cache or directive/foreign/provider expansion",
-              "unchanged":"exact original source/cache/native #955, DecodeHeader v1 body and actual #962 driver. Its CHANGED-AXIS.json records the earlier #959 transition; this receipt defines the current comparison.",
+              "sole_compiler_production_axis":"stream actual original module archives and extracted subtree custody; no legacy/directive/foreign/provider authority expansion",
+              "unchanged":"exact original source/cache/native #955, DecodeHeader v1 body and actual #962/#967 driver. Its CHANGED-AXIS.json records the earlier #959 transition; this receipt defines the current comparison.",
               "native_reexecution":False
           }
           with open(sys.argv[1],"x") as f: json.dump(result,f,indent=2,sort_keys=True)
@@ -121,10 +122,10 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
-          name: original597-full-local-readonly-root-domain-diagnostic-proof
+          name: original597-full-local-readonly-streaming-archive-diagnostic-proof
           path: |
             ${{ runner.temp }}/treedb-original597-full-readonly-archive-diagnostic-proof/**
-            ${{ runner.temp }}/root-domain-axis.json
+            ${{ runner.temp }}/streaming-archive-axis.json
           if-no-files-found: warn
           retention-days: 14
           include-hidden-files: true
