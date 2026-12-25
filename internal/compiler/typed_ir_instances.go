@@ -211,6 +211,10 @@ func buildTypedIRInstanceGraphWithArchiveCutObservation(order []*Package,roots [
 	// Initializers are actual package-checker initialization order.
 	// Register one synthetic owner per selected package. Explicit init
 	// functions are ordinary roots even without a direct call site.
+ // Only the separately labeled source-only entry diagnostic can
+ // omit startup expansion. The whole-program observation and every
+ // ordinary graph still queue every actual original startup root.
+ if cut==nil||!cut.entryOnly{
 	for _,p:=range q.order {
 		if len(p.Info.InitOrder)!=0 {
 			id:=q.add(&typedIRInstance{Package:p,InitOwner:true,sub:q.substitution(nil,nil)})
@@ -225,6 +229,7 @@ func buildTypedIRInstanceGraphWithArchiveCutObservation(order []*Package,roots [
 			}
 		}
 	}
+ }
 	if manual!=nil {
 		if err:=q.checkManualInitializerRoots();err!=nil{return nil,err}
 	}
@@ -444,6 +449,26 @@ func(q *typedIRInstanceGraph) foreignBodylessFailure(fn *types.Func,use ast.Node
         d,ok:=q.decls[origin]
         if !ok||row.origin!=origin||row.pkg!=d.p||row.decl!=d.decl||!a.bodyless(d.p,d.decl,origin){
             return fmt.Errorf("changed actual archived owned source bodyless declaration")
+        }
+        // The separately authored startup supplement may mark only
+        // the exact actual checked call operand in a nonemitting
+        // whole-graph observation. A nil intern is allowed only after
+        // observing that same source operand in this transaction.
+        // Ordinary graphs and entry-only diagnostics retain refusal.
+        if cut:=q.archiveCutObservation;cut!=nil&&!cut.entryOnly&&cut.startup!=nil{
+            if id,selected:=cut.startup.matchOrigin(origin);selected&&id==row.id{
+                if use==nil{
+                    if cut.startupUses[origin]==id&&cut.startupPending[origin]{
+                        delete(cut.startupPending,origin)
+                        return nil
+                    }
+                }else if observed,ok:=cut.startup.checkUse(origin,use);ok&&observed==id{
+                    if cut.startupUses[origin]!=""||cut.startupPending[origin]{return fmt.Errorf("duplicate actual bodyless startup use in one observation")}
+                    cut.startupUses[origin]=id
+                    cut.startupPending[origin]=true
+                    return nil
+                }
+            }
         }
         if use==nil{use=row.decl.Name}
         span:=p.SpanNode(use);pos:=p.Compiler.fs.PositionFor(use.Pos(),false)

@@ -1,0 +1,52 @@
+package compiler
+
+// Join the byte-result source observer to an actual complete entry-only
+// common graph observation, never to arbitrary fixture names or a claimed
+// final executable graph. The whole startup graph remains independent.
+import(
+ "fmt"
+ "go/ast"
+ "go/types"
+)
+
+func typedIROwnedV11ObserveOwnedByteSources(p *IRProgram,m typedIROwnedV11Manifest,q *typedIRInstanceGraph)([]*typedIROwnedObservedByteSource,error){
+ if p==nil||q==nil||q.selectedSourceProgram!=p||q.archiveCutObservation==nil||q.archiveCutObservation.program!=p||
+ !q.archiveCutObservation.entryOnly||q.manualPlan!=nil||q.expanded!=len(q.instances){
+  return nil,fmt.Errorf("missing actual complete nonemitting entry-only graph for owned-byte source observation")
+ }
+ owner,err:=typedIROwnedV11CheckedNamed(p,m.Resource.Package,m.Resource.Type);if err!=nil{return nil,err}
+ child,err:=typedIROwnedV11CheckedNamed(p,m.Child.Package,m.Child.Type);if err!=nil{return nil,err}
+ byteType:=types.NewSlice(types.Typ[types.Uint8])
+ seen:=map[*ast.FuncDecl]bool{}
+ frames:=[]*ast.FuncDecl{}
+ var consumer *types.Func
+ for _,x:=range q.Instances(){
+  if x==nil||x.InitOwner{return nil,fmt.Errorf("different actual entry-only source graph frame")}
+  if x.External||q.archiveCutObservation.seen[x.ID]!=""{continue}
+  if x.Decl==nil||x.Origin==nil||x.Signature==nil||len(x.Args)!=0||x.Decl.Body==nil{
+   return nil,fmt.Errorf("unsupported actual concrete/generic entry-only source observer frame")
+  }
+  if !seen[x.Decl]{seen[x.Decl]=true;frames=append(frames,x.Decl)}
+  sig:=x.Signature
+  if sig.Recv()==nil&&!sig.Variadic()&&sig.Params().Len()==1&&sig.Results().Len()==1&&
+  types.Identical(sig.Params().At(0).Type(),byteType)&&types.Identical(sig.Results().At(0).Type(),types.Typ[types.String]){
+   if consumer!=nil&&consumer!=x.Origin{return nil,fmt.Errorf("multiple actual reached same-shape readonly byte consumers")}
+   consumer=x.Origin
+  }
+ }
+ if consumer==nil||len(frames)==0{return nil,fmt.Errorf("missing actual reached readonly byte consumer/source frame roster")}
+ out:=[]*typedIROwnedObservedByteSource{}
+ for _,row:=range m.Adapters{
+  if row.Mode!="read_owned_observed"{continue}
+  _,source,err:=typedIROwnedV11CheckedOperation(p,owner,child,row);if err!=nil{return nil,err}
+  if source==nil||source.origin==nil{return nil,fmt.Errorf("missing actual selected byte source declaration")}
+  proof,err:=typedIROwnedObservedByteResultSource(p,source.origin,consumer,frames)
+  if err!=nil{return nil,err}
+  used:=false
+  for _,call:=range proof.Calls{for _,use:=range call.Uses{if use.Kind=="direct_checked_readonly_consumer"{used=true}}}
+  if !used{return nil,fmt.Errorf("selected readonly consumer has no actual source use of this owned byte result")}
+  out=append(out,proof)
+ }
+ if len(out)==0{return nil,fmt.Errorf("missing actual selected observer-owned byte result contract")}
+ return out,nil
+}

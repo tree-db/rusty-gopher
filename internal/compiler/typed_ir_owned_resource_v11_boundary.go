@@ -8,9 +8,18 @@ import (
  "path/filepath"
 )
 
+const typedIROwnedV12Schema="go2rust-manual-adapters/v12"
+const typedIROwnedV12SourcePolicy="ordinary-archived-owned-cut-with-startup-v1"
+
 func (in *typedIROwnedV7Input) archiveSourceIntent()bool{
- return in!=nil&&in.archiveCut!=nil&&in.manifest.Schema==typedIROwnedV11Schema&&
- in.archiveCut.Schema==typedIROwnedV11Schema&&in.archiveCut.SourcePolicy==typedIROwnedV11SourcePolicy
+ if in==nil||in.archiveCut==nil||in.archiveCut.Schema!=typedIROwnedV11Schema||in.archiveCut.SourcePolicy!=typedIROwnedV11SourcePolicy{return false}
+ switch in.manifest.Schema{
+ case typedIROwnedV11Schema:return in.archiveStartup==nil&&len(in.archiveStartupRaw)==0&&in.archiveResourceManifestPath==""
+ case typedIROwnedV12Schema:
+  return in.archiveStartup!=nil&&in.archiveStartup.Schema==typedIROwnedV12Schema&&in.archiveStartup.SourcePolicy==typedIROwnedV12SourcePolicy&&
+   len(in.archiveStartupRaw)>0&&in.archiveResourceManifestPath!=""&&in.archiveResourceManifestPath!=in.path
+ default:return false
+ }
 }
 
 func typedIROwnedV11PhysicalInput(root,relative,sha string)error{
@@ -43,6 +52,15 @@ func typedIROwnedV11RecheckSourceOnly(in *typedIROwnedV7Input,p *IRProgram)error
  p.archiveSource==nil||p.archiveSource.graph==nil||p.archiveSource.graph.ownedSource==nil{
   return fmt.Errorf("different actual source-only archived owned resource snapshot")
  }
+ path,current,err:=typedIRManualInputBytes(p,in.path)
+ if err!=nil||path!=in.path{return fmt.Errorf("different actual archived owned manifest input path")}
+ if in.archiveStartup==nil{
+  if !bytes.Equal(current,in.raw){return fmt.Errorf("changed actual archived owned manifest input")}
+ }else{
+  if !bytes.Equal(current,in.archiveStartupRaw){return fmt.Errorf("changed explicit startup supplement input")}
+  actual,physical,e:=typedIRReadArchivedOwnedStartupResourceManifest(in.root,in.archiveStartup)
+  if e!=nil||physical!=in.archiveResourceManifestPath||!bytes.Equal(actual,in.raw){return fmt.Errorf("changed retained original archived resource manifest")}
+ }
  if err:=typedIRRecheckMaintenanceModules(p.Compiler.root,in.modules);err!=nil{return fmt.Errorf("archived owned source module snapshot: %w",err)}
  if err:=p.archiveSource.verify(p);err!=nil{return fmt.Errorf("archived owned authenticated source snapshot: %w",err)}
  return nil
@@ -60,6 +78,14 @@ type typedIROwnedV11CutRefusal struct{
  RequiredErrorRoots []typedIRArchivedOwnedRequiredErrorRoot `json:"required_error_roots,omitempty"`
  SourceProofRefusals []string `json:"source_proof_refusals"`
  InstanceGraph *typedIROwnedV11GraphReport `json:"instance_graph,omitempty"`
+ EntryGraph *typedIROwnedV11GraphReport `json:"entry_only_graph,omitempty"`
+ ObservedByteResults []*typedIROwnedObservedByteSource `json:"entry_only_observed_byte_results,omitempty"`
+ SingleViewSources *typedIROwnedV11SingleViewSourceReport `json:"entry_only_single_view_sources,omitempty"`
+ ByteInputSources *typedIROwnedV11ByteInputSourceReport `json:"entry_only_byte_input_sources,omitempty"`
+ EntrySourceRefusals []string `json:"entry_only_source_refusals"`
+ StartupSupplementSHA256 string `json:"startup_supplement_sha256,omitempty"`
+ RetainedResourceManifestSHA256 string `json:"retained_resource_manifest_sha256,omitempty"`
+ StartupAdapters []typedIRArchivedOwnedStartupAdapterReceipt `json:"startup_adapters_source_observations,omitempty"`
 }
 func (r *typedIROwnedV11CutRefusal)Error()string{
  raw,err:=json.Marshal(r);if err!=nil{return "refused explicit archived resource cut before emission"}
@@ -84,7 +110,7 @@ func (in *typedIROwnedV7Input) bindArchiveSourceCut(p *IRProgram)error{
  want,err:=json.Marshal(in.archiveCut);if err!=nil{return err}
  got,err:=json.Marshal(recomputed);if err!=nil{return err}
  if !bytes.Equal(want,got){report.Refusals=append(report.Refusals,"actual checked source ABI/manifest differs")}
- out:=&typedIROwnedV11CutRefusal{Schema:"go2rust-owned-archive-cut-refusal/v1",Stage:"source_prebind",Emission:"refused_before_terminal_or_ir_grant",Source:report,Operations:[]typedIROwnedV11OperationObservation{},Startup:"all checked source initializers retained; no effect ownership or execution authority assigned",SourceProofRefusals:[]string{}}
+ out:=&typedIROwnedV11CutRefusal{Schema:"go2rust-owned-archive-cut-refusal/v1",Stage:"source_prebind",Emission:"refused_before_terminal_or_ir_grant",Source:report,Operations:[]typedIROwnedV11OperationObservation{},Startup:"all checked source initializers retained; no effect ownership or execution authority assigned",SourceProofRefusals:[]string{},EntrySourceRefusals:[]string{}}
  owner,ownerErr:=typedIROwnedV11CheckedNamed(p,spec.Resource.Package,spec.Resource.Type)
  child,childErr:=typedIROwnedV11CheckedNamed(p,spec.Child.Package,spec.Child.Type)
  for j,op:=range spec.Adapters{
@@ -153,10 +179,35 @@ func (in *typedIROwnedV7Input) bindArchiveSourceCut(p *IRProgram)error{
   if e!=nil{out.SourceProofRefusals=append(out.SourceProofRefusals,e.Error())}else{out.InterfaceRoster=roster}
   roots,e:=typedIRArchivedOwnedRequiredErrorRoots(p,in.archiveCut)
   if e!=nil{out.SourceProofRefusals=append(out.SourceProofRefusals,e.Error())}else{out.RequiredErrorRoots=roots}
-  if out.InterfaceRoster!=nil&&len(out.RequiredErrorRoots)==len(spec.ErrorRoots){
+  var startup *typedIRArchivedOwnedStartupAdapterPlan
+  if in.archiveStartup!=nil{
+   out.StartupSupplementSHA256=typedIRManualDigest(in.archiveStartupRaw)
+   out.RetainedResourceManifestSHA256=typedIRManualDigest(in.raw)
+   selected,e:=typedIRBindArchivedOwnedStartupAdapters(p,in.root,in.archiveStartup,in.raw)
+   if e!=nil{out.SourceProofRefusals=append(out.SourceProofRefusals,e.Error())}else if selected==nil{
+    out.SourceProofRefusals=append(out.SourceProofRefusals,"missing actual source-bound startup adapter observation")
+   }else{startup=selected;out.StartupAdapters=append([]typedIRArchivedOwnedStartupAdapterReceipt(nil),selected.Receipts...)}
+  }
+  if out.InterfaceRoster!=nil&&len(out.RequiredErrorRoots)==len(spec.ErrorRoots)&&(in.archiveStartup==nil||startup!=nil){
    out.Stage="instance_graph_observation"
-   graph,e:=typedIROwnedV11ObserveGraph(p,spec)
+   graph,e:=typedIROwnedV11ObserveGraph(p,spec,startup)
    if e!=nil{out.SourceProofRefusals=append(out.SourceProofRefusals,e.Error())}else{out.InstanceGraph=graph}
+   // Separate entry-only diagnostic expressly excludes startup
+   // expansion. It does not replace or qualify the full graph above.
+   // Source observer candidates require an actual complete entry
+   // observation; an incomplete entry graph remains explicit.
+   entry,e:=typedIROwnedV11ObserveEntryGraph(p,spec)
+   if e!=nil{out.EntrySourceRefusals=append(out.EntrySourceRefusals,e.Error())}else{
+    out.EntryGraph=entry
+    if entry.Status=="complete_source_graph_observation_not_execution"&&entry.graph!=nil&&entry.RootScope=="entry_only_diagnostic_without_startup_authority"&&!entry.StartupRootsQueued{
+     bytes,e:=typedIROwnedV11ObserveOwnedByteSources(p,spec,entry.graph)
+     if e!=nil{out.EntrySourceRefusals=append(out.EntrySourceRefusals,e.Error())}else{out.ObservedByteResults=bytes}
+     views,e:=typedIROwnedV11ObserveSingleViewSources(p,spec,entry.graph)
+     if e!=nil{out.EntrySourceRefusals=append(out.EntrySourceRefusals,e.Error())}else{out.SingleViewSources=views}
+     inputs,e:=typedIROwnedV11ObserveByteInputs(p,spec,entry.graph)
+     if e!=nil{out.EntrySourceRefusals=append(out.EntrySourceRefusals,e.Error())}else{out.ByteInputSources=inputs}
+    }else{out.EntrySourceRefusals=append(out.EntrySourceRefusals,"actual entry-only graph incomplete; observer source census not probed")}
+   }
   }
  }
  return out
