@@ -53,9 +53,13 @@ canonical module parser runs in a private cache-only, no-network scratch
 directory over those captured bytes. Selected module path and declared Go
 language must match. Requirements and retraction entries (including comments
 and ranges) describe an already pinned selected version; they give no new
-module selection or version-resolution authority. Other recognized directives
-such as replacement, exclusion, toolchain, GODEBUG, tool and ignore remain
-explicit refusals. Local main module policy is unchanged.
+module selection or version-resolution authority. The pinned Go dependency
+parser and MainModules-only replacement/exclusion lookup also prove that
+versioned donor replace/exclude directives are inert; retain their parsed
+counts without resolving, reading, or granting their destinations. Any
+actual selected Module.Replace or import remap remains refused, and main
+module replacement/exclusion policy is unchanged. Toolchain, GODEBUG, tool
+and ignore directives remain explicit refusals under this measured profile.
 
 If a selected-scope diagnostic fails during archive source admission, its
 `archive_source_admission` census additionally reports each actual selected

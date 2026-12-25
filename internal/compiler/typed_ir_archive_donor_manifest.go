@@ -19,6 +19,7 @@ import (
 // already selected module, not authority to resolve or change versions.
 var typedIRArchiveModParserSources = []struct{rel,sha string}{
     {"src/cmd/go/internal/modcmd/edit.go","8d52d0979859b4a7e3cb73e91376c246d05e93283287e42eb29d894d101d3b6d"},
+    {"src/cmd/go/internal/modload/modfile.go","b0fa115f54bd91655a6307c9e1c3cd2296096fc7cc80a711454bd282b9e89104"},
     {"src/cmd/vendor/golang.org/x/mod/modfile/rule.go","f2bdb140f6a94c5d3b9a11770d59205f7a6cf1882f3d745a440bac53dd34dd88"},
     {"src/cmd/vendor/golang.org/x/mod/modfile/read.go","9d2aefbd87d5be050d2c70cddf35321c233253b06da9b1733495b7ef0fbeaa4a"},
 }
@@ -27,6 +28,8 @@ type typedIRArchiveDonorManifestReceipt struct{
     Language string `json:"language"`
     RequireCount int `json:"require_count"`
     RetractCount int `json:"retract_count"`
+    IgnoredReplaceCount int `json:"ignored_donor_replace_count,omitempty"`
+    IgnoredExcludeCount int `json:"ignored_donor_exclude_count,omitempty"`
 }
 type typedIRArchiveDonorManifestParser struct{
     root,temp,goTool string
@@ -88,18 +91,21 @@ func(p *typedIRArchiveDonorManifestParser) parse(raw []byte,want typedIRArchived
     if err=decoder.Decode(&parsed);err!=nil{return nil,fmt.Errorf("different pinned Go donor module parser output")}
     if err=decoder.Decode(new(any));err!=io.EOF{return nil,fmt.Errorf("unexpected trailing donor module parser output")}
     if parsed.Module.Path!=want.Path||parsed.Go!=want.Language{return nil,fmt.Errorf("different selected donor module identity or language")}
-    // The exact Go driver's strict parser checked the syntax of these
-    // fields. No replacement, exclude, toolchain, GODEBUG, tool or ignore
-    // directive is admitted even if Go ignored it for a dependency.
+    // The exact pinned modfile.ParseLax ignores replace and exclude
+    // directives for dependency modules; modload's replacement and
+    // exclusion lookup also consults MainModules only. These strict
+    // parsed donor rows are observed metadata, never executed or
+    // resolved. The ordinary source selection separately refuses any
+    // actual Module.Replace, import remap, or main/workspace directive;
+    // every selected owner still comes from its pinned physical ZIP.
+    // Other recognized fields remain outside this measured profile.
     for _,row:=range []struct{name string; active bool}{
         {"Toolchain",parsed.Toolchain!=""},
         {"GoDebug",len(parsed.GoDebug)!=0},
-        {"Exclude",len(parsed.Exclude)!=0},
-        {"Replace",len(parsed.Replace)!=0},
         {"Tool",len(parsed.Tool)!=0},
         {"Ignore",len(parsed.Ignore)!=0},
     }{
         if row.active{return nil,fmt.Errorf("unsupported donor module directive: %s",row.name)}
     }
-    return &typedIRArchiveDonorManifestReceipt{SHA256:externalSHA(raw),Language:parsed.Go,RequireCount:len(parsed.Require),RetractCount:len(parsed.Retract)},nil
+    return &typedIRArchiveDonorManifestReceipt{SHA256:externalSHA(raw),Language:parsed.Go,RequireCount:len(parsed.Require),RetractCount:len(parsed.Retract),IgnoredReplaceCount:len(parsed.Replace),IgnoredExcludeCount:len(parsed.Exclude)},nil
 }
