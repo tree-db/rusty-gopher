@@ -6,7 +6,6 @@ package compiler
 // manual adapters or admits a foreign implementation. The original
 // selection's first refusal is not replaced by this diagnostic census.
 import (
-    "bytes"
     "fmt"
     "go/ast"
     "go/importer"
