@@ -64,8 +64,10 @@ crate, including the authored local Rust asset and generated ABI bridges
 when present. It can be passed to `diagnose-rust` with its exact
 caller-pinned map SHA to attribute actual Rust errors to archived source
 function IDs and separate handwritten/bridge ownership. The combined
-archive maintenance profile remains unqualified; emitted mapping grants
-no new adapter or provider eligibility.
+archive maintenance lifecycle holds its authenticated source closure fixed,
+retains explicit v1 hand ownership and manages fresh outputs, but is not
+yet combined with pre-emit diagnostics or emitted maps. Emitted mapping
+grants no new adapter or provider eligibility.
 
 The original normal failure remains visible even when no independent
 body accounts for it (e.g. a package/global/initializer/provider error).
