@@ -1,0 +1,135 @@
+name: Retained original typed-IR shared interface stress
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-retained-issue13169-shared-interface.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/retained-issue13169-shared-interface/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-retained-issue13169-shared-interface-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  retained-shared-interface:
+    name: Optional / unchanged issue13169 full concurrency stress
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/retained-issue13169-shared-interface' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Execute only current candidate against retained native oracle
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 880d460cdab50b7890b94b75e1d2432bfb6c66ae
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 87ad931c8123de733eb802fe20136e3bccc1b43d
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-retained-issue13169-shared-interface.yml' 'testdata/typed_ir/retained-issue13169-shared-interface/manifest.json')"
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 1f99661a6ad89887ca4ac2c3a403a0b553a05f37
+          test "$(git rev-parse HEAD:testdata/typed_ir/entry-global-channel/retained-1014.json)" = 9a7cd9700cdce8a6f7403cc7de3bba2e3c1b220c
+          tmp="$(realpath "$RUNNER_TEMP")"
+          git worktree add --detach "$tmp/stress-compiler-source" "$EXPECTED_BASE"
+          (cd "$tmp/stress-compiler-source" && go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/stress-compiler" .)
+          test "$(sha256sum "$tmp/stress-compiler" | cut -d' ' -f1)" = f0a978034e04dfd26f2c4eefd9f793bb5691997ada6792466f390bb5a92a5e71
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/stress-provenance.txt"
+          python3 -IB - "$tmp/stress-compiler" "$tmp/stress-proof" "$(command -v go)" "$(rustup which cargo)" "$(rustup which rustc)" <<'PY'
+          import json,runpy,subprocess,sys,time
+          from pathlib import Path
+          cli,out,go,cargo,rustc=sys.argv[1:]
+          root=Path(out).resolve()
+          replay=Path("scripts/verify/replay-measured-ordinary.py").resolve()
+          manifest=Path("testdata/typed_ir/retained-issue13169-shared-interface/manifest.json").resolve()
+          real_run=subprocess.run
+          observed={}
+          target=root/"fixedbugs-issue13169"/"generated"/"target"
+          def scoped_run(cmd,*args,**kwargs):
+              if isinstance(cmd,(list,tuple)) and len(cmd)==1:
+                  exe=Path(cmd[0])
+                  if exe.parent in (target/"debug",target/"release"):
+                      mode=exe.parent.name
+                      assert not args and mode not in observed
+                      assert kwargs=={"cwd":root/"empty","env":{"PATH":"","HOME":str(root/"empty"),"TZ":"UTC","LC_ALL":"C"},"capture_output":True,"timeout":20}
+                      assert exe.is_file() and not exe.is_symlink() and exe.resolve(strict=True)==exe
+                      start=time.monotonic()
+                      with subprocess.Popen(cmd,cwd=kwargs["cwd"],env=kwargs["env"],stdout=subprocess.PIPE,stderr=subprocess.PIPE) as p:
+                          timed_out=False
+                          try:
+                              stdout,stderr=p.communicate(timeout=300)
+                          except subprocess.TimeoutExpired:
+                              timed_out=True
+                              p.kill()
+                              stdout,stderr=p.communicate()
+                          status=p.returncode
+                      observed[mode]={"elapsed_seconds":time.monotonic()-start,"budget_seconds":300,"timed_out":timed_out,"exit":status}
+                      (root/"actual-rust-run-timing.json").write_text(json.dumps(observed,sort_keys=True,indent=2)+"\n")
+                      return subprocess.CompletedProcess(cmd,status,stdout,stderr)
+              return real_run(cmd,*args,**kwargs)
+          sys.argv=[str(replay),"--compiler",cli,"--manifest",str(manifest),"--go",go,"--cargo",cargo,"--rustc",rustc,"--out",str(root)]
+          subprocess.run=scoped_run
+          try:
+              runpy.run_path(str(replay),run_name="__main__")
+          except SystemExit as e:
+              receipt=json.loads((root/"receipt.json").read_bytes())
+              row,=receipt["cases"]
+              assert row["id"]=="fixedbugs-issue13169" and row["native_reexecution"] is False and row["neutral_native_executed"] is False
+              for mode,result in row["profiles"].items():
+                  if "run" in result:
+                      assert mode in observed and observed[mode]["exit"]==result["run"]["exit"]
+              if row["status"]=="pass":
+                  assert set(observed)=={"debug","release"} and all(not x["timed_out"] for x in observed.values())
+              raise
+          finally:
+              subprocess.run=real_run
+          PY
+      - name: Retain current unchanged original candidate outcome
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-retained-issue13169-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/stress-provenance.txt
+            ${{ runner.temp }}/stress-proof/*.json
+            ${{ runner.temp }}/stress-proof/*/*.json
+            ${{ runner.temp }}/stress-proof/*/*.stdout
+            ${{ runner.temp }}/stress-proof/*/*.stderr
+            ${{ runner.temp }}/stress-proof/*/*.status
+            ${{ runner.temp }}/stress-proof/*/*.d
+            ${{ runner.temp }}/stress-proof/*/source/*
+            ${{ runner.temp }}/stress-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/stress-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/stress-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/stress-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/stress-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/stress-proof/*/generated/rustfmt.toml
