@@ -6,6 +6,7 @@ on:
       - 'scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py'
       - 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/combined-adapters.json'
       - 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/material-startup-adapters.json'
+      - 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/reviewed-startup-selection.json'
 permissions:
   contents: read
   actions: read
@@ -14,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   original-v11-source-attempt:
-    name: Optional / actual final original provisional startup ownership candidate only
+    name: Optional / actual explicit reviewed original startup ownership and v2 language profile candidate
     if: ${{ github.head_ref == 'generic/original597-combined-source-ir-attempt' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -37,11 +38,11 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$EVENT_BASE" = "$EXPECTED_BASE"
-          expected="$(printf '%s\n' '.github/workflows/treedb-original597-v11-owned-hybrid-attempt.yml' 'internal/compiler/typed_ir_archived_combined_candidate_input_route.go' 'internal/compiler/typed_ir_archived_combined_candidate_input_test.go' 'internal/compiler/typed_ir_archived_combined_candidate_observation.go' 'internal/compiler/typed_ir_archived_combined_startup_root_effect_candidates.go' 'internal/compiler/typed_ir_archived_combined_synthetic_init_resource_fence.go' 'internal/compiler/typed_ir_archived_opaque_retained_stock_snapshot_census.go' 'internal/compiler/typed_ir_archived_opaque_stock_local_value_effects.go' 'internal/compiler/typed_ir_archived_opaque_stock_local_value_effects_test.go' 'internal/compiler/typed_ir_archived_owned_combined_schedule.go' 'internal/compiler/typed_ir_archived_owned_library_emitter.go' 'internal/compiler/typed_ir_archived_owned_library_hand_wrapper.go' 'internal/compiler/typed_ir_archived_owned_private_initializer_effects.go' 'internal/compiler/typed_ir_archived_owned_runnable_binding.go' 'internal/compiler/typed_ir_archived_owned_runnable_bound_method_callee.go' 'internal/compiler/typed_ir_archived_owned_runnable_input.go' 'internal/compiler/typed_ir_archived_owned_runnable_input_test.go' 'internal/compiler/typed_ir_archived_owned_runnable_nil_copy_matcher.go' 'internal/compiler/typed_ir_archived_owned_runnable_ownership.go' 'internal/compiler/typed_ir_archived_owned_runnable_render.go' 'internal/compiler/typed_ir_archived_owned_runnable_route.go' 'internal/compiler/typed_ir_archived_runnable_local_ownership_constructors.go' 'internal/compiler/typed_ir_archived_runnable_startup_disposition_binder.go' 'internal/compiler/typed_ir_combined_canonical_signature_receiver_metadata_test.go' 'internal/compiler/typed_ir_loader.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_handle_ir_observation.go' 'internal/compiler/typed_ir_rust.go' 'internal/compiler/typed_ir_rust_memory.go' 'scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/combined-adapters.json' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/material-startup-adapters.json' | LC_ALL=C sort)"
+          expected="$(printf '%s\n' '.github/workflows/treedb-original597-v11-owned-hybrid-attempt.yml' 'internal/compiler/typed_ir_archived_blank_interface_assertion_source.go' 'internal/compiler/typed_ir_archived_blank_interface_assertion_source_test.go' 'internal/compiler/typed_ir_archived_bounded_language_runtime_bootstrap_contract.go' 'internal/compiler/typed_ir_archived_combined_candidate_input_route.go' 'internal/compiler/typed_ir_archived_combined_candidate_input_test.go' 'internal/compiler/typed_ir_archived_combined_candidate_observation.go' 'internal/compiler/typed_ir_archived_combined_startup_root_effect_candidates.go' 'internal/compiler/typed_ir_archived_combined_synthetic_init_resource_fence.go' 'internal/compiler/typed_ir_archived_fresh_bitset_constructor_source.go' 'internal/compiler/typed_ir_archived_fresh_bitset_constructor_source_test.go' 'internal/compiler/typed_ir_archived_opaque_no_local_known_directives.go' 'internal/compiler/typed_ir_archived_opaque_retained_stock_snapshot_census.go' 'internal/compiler/typed_ir_archived_opaque_stock_local_value_effects.go' 'internal/compiler/typed_ir_archived_opaque_stock_local_value_effects_test.go' 'internal/compiler/typed_ir_archived_owned_combined_schedule.go' 'internal/compiler/typed_ir_archived_owned_library_emitter.go' 'internal/compiler/typed_ir_archived_owned_library_hand_wrapper.go' 'internal/compiler/typed_ir_archived_owned_private_initializer_effects.go' 'internal/compiler/typed_ir_archived_owned_runnable_binding.go' 'internal/compiler/typed_ir_archived_owned_runnable_bound_method_callee.go' 'internal/compiler/typed_ir_archived_owned_runnable_input.go' 'internal/compiler/typed_ir_archived_owned_runnable_input_test.go' 'internal/compiler/typed_ir_archived_owned_runnable_nil_copy_matcher.go' 'internal/compiler/typed_ir_archived_owned_runnable_ownership.go' 'internal/compiler/typed_ir_archived_owned_runnable_render.go' 'internal/compiler/typed_ir_archived_owned_runnable_route.go' 'internal/compiler/typed_ir_archived_runnable_canonical_error_metadata_effect.go' 'internal/compiler/typed_ir_archived_runnable_local_ownership_constructors.go' 'internal/compiler/typed_ir_archived_runnable_private_callable_registration_contract.go' 'internal/compiler/typed_ir_archived_runnable_startup_disposition_binder.go' 'internal/compiler/typed_ir_combined_canonical_signature_receiver_metadata_test.go' 'internal/compiler/typed_ir_loader.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_handle_ir_observation.go' 'internal/compiler/typed_ir_rust.go' 'internal/compiler/typed_ir_rust_memory.go' 'scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/combined-adapters.json' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/material-startup-adapters.json' 'testdata/typed_ir/treedb_readonly_original_owned_hybrid/reviewed-startup-selection.json' | LC_ALL=C sort)"
           test "$(git diff --name-only "$EXPECTED_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
-          test "$(git rev-parse HEAD:internal/compiler)" = '82c31ad37e21a21586a2880fe18b2751014f04be'
+          test "$(git rev-parse HEAD:internal/compiler)" = '478697746276c24ece60fdb413789a3401b64fed'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = '722ffac1de29ebbb1f0931dfdb51b6725d955934'
-          printf '%s  %s\n' 'ce7bde85bea525663e8ee5922a331f23cf1a961bc18a8007a9c25769cb10a5a5' scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py \
+          printf '%s  %s\n' '4e202e4b8b9f2143ea38a9cec5120019c7b2c5aee816c0412347454c9482e478' scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py \
             'e9d5907c9697b7bb61418bfd2712f9993eb3b6d193ed3de52e83fc415f7fd14c' testdata/typed_ir/treedb_readonly_original_owned_hybrid/combined-adapters.json \
             'f8c90c3d76c2c91a54883c245f549c1285aba2baf1dc3c1a1c22fa7562aefc23' testdata/typed_ir/treedb_readonly_original_owned_hybrid/library-adapters.json \
             '9623497bc846da1b210925a985c812d76ff01dacf92a2b5750889652d5410e2d' testdata/typed_ir/treedb_readonly_original_owned_hybrid/Cargo.library.toml \
@@ -52,34 +53,44 @@ jobs:
             'b068c3edd5e1a7ef87f92b928892b2128861847f4cf9e4a7c876badc92d1e823' testdata/typed_ir/archived_startup_bmi_host/bmi_pair.rs \
             '26493153056d5f9069561f17488c8947a6cfe39c845ebd639a31807c7577bbac' testdata/typed_ir/archived_startup_lz4_cpu_host/cpu_capabilities.rs \
             '7e2961094c3843be69a97a6d3d498ae587025cfa8df029046eba6f962296c24a' testdata/typed_ir/treedb_readonly_original_owned_hybrid/material-startup-adapters.json \
+            'bcdb45e47783918cf9f7c10d6feb0e1ecbb7d3524ee0969d7016c6b2fa32db36' testdata/typed_ir/treedb_readonly_original_owned_hybrid/reviewed-startup-selection.json \
+            '8dc82d54632dbebf76ca977eb42e137f2618771e258aa02362687fb395400e98' internal/compiler/typed_ir_archived_blank_interface_assertion_source.go \
+            '4d4f347c6c0a2b447054d1de2c4eded52ff424da6e9bc8b873555c04f7afaa8e' internal/compiler/typed_ir_archived_blank_interface_assertion_source_test.go \
+            'eac994ee89fbd0298742f9eedc19f58fccbb0de7ceb9a0581e9666ded3ccb704' internal/compiler/typed_ir_archived_bounded_language_runtime_bootstrap_contract.go \
             '84738c7556f93851f7a286a9c8d08f88ed79fd1476f3adf4f78389d9aa9db383' internal/compiler/typed_ir_archived_combined_candidate_input_route.go \
             '4edd2424830a82c41ea7de103573b7faf8058453b0c59baee57325043b149010' internal/compiler/typed_ir_archived_combined_candidate_input_test.go \
             '3a01ea8b2f70df609a3fbf0f84b127bdef8001e58e6f3de66ebb7ac2a8937c79' internal/compiler/typed_ir_archived_combined_candidate_observation.go \
             '5d3d719aa9ebf012173c2e98e8d90117092562cf16aab3b426c117af6953bed1' internal/compiler/typed_ir_archived_combined_startup_root_effect_candidates.go \
             'fdb65b068070a7d2eb71f5beeb8d16b77f359b49d7d37f1b115c72a59fcd2724' internal/compiler/typed_ir_archived_combined_synthetic_init_resource_fence.go \
-            'e51bcebd902fc5907de7a00df18466b710aece8010464c69c0a75adf8d195e32' internal/compiler/typed_ir_archived_opaque_retained_stock_snapshot_census.go \
+            '2fc1ebbd992317c36cdf41ae17ae54cb413058fd84f389102a775c42d1ebca37' internal/compiler/typed_ir_archived_fresh_bitset_constructor_source.go \
+            '11a78bd7605fb51378d161851ae48640758faf202ae03331a452e6438d5e7233' internal/compiler/typed_ir_archived_fresh_bitset_constructor_source_test.go \
+            '6c1e451fcaa15a401ac990e6068d7b06523baf6a417556864ec13ca8ce18b1b5' internal/compiler/typed_ir_archived_opaque_no_local_known_directives.go \
+            '7a6744a5e0fe1770d840a16f226e845fe914c456f6e58f229c7e9523e87ee640' internal/compiler/typed_ir_archived_opaque_retained_stock_snapshot_census.go \
             '66bc33966a231b1d9f813243862672c089842f2747c14fdbe56bede3438d60f3' internal/compiler/typed_ir_archived_opaque_stock_local_value_effects.go \
             'adff81b0a8d2b2433fa0ed4ffbe73a8e3601e88c626dd863289a98b4b43dfe51' internal/compiler/typed_ir_archived_opaque_stock_local_value_effects_test.go \
             '496a4f36cfec4cde695b1f1a8688c37516959b5573abe1730c609b340748bc26' internal/compiler/typed_ir_archived_owned_combined_schedule.go \
             'ed3e223b7cb9408edb9461c2f82bdb439e76ad1b980229f4101c31b8a7fc786b' internal/compiler/typed_ir_archived_owned_library_emitter.go \
             '52ac38a71fef7df89301b5794313e55ae5e80a83c731fc649f2e51a513dd02ea' internal/compiler/typed_ir_archived_owned_library_hand_wrapper.go \
-            'be0fd65aa7965612a2b859762df88c549e725696c78225e8c78ddd69e8771580' internal/compiler/typed_ir_archived_owned_private_initializer_effects.go \
+            'f4bcb6313d5e577665c8755c6ce6a50bca07488002c416b3b8320cfe63486ca1' internal/compiler/typed_ir_archived_owned_private_initializer_effects.go \
             'd79a9cc5762427dc84c12dbe74dbd4ea8e6070900bbf0ad8aa035ce028fafd2c' internal/compiler/typed_ir_archived_owned_runnable_binding.go \
             '4f48d1dbc6c9db74070d63c44e6a184e6f086c5333f1785c0ec8f45c3e16940f' internal/compiler/typed_ir_archived_owned_runnable_bound_method_callee.go \
-            '4026ec07a599816218c2231cb700751a4e955df062b9c287526aac8d8ae61aa7' internal/compiler/typed_ir_archived_owned_runnable_input.go \
+            '1edc112dc54980c6e14c82a4b94441a116b1283a32f586088b52a2e35c5885b6' internal/compiler/typed_ir_archived_owned_runnable_input.go \
             '7c8e6e237c1c44e1856c514469b4af47af15ceb5355201f96f9803d8d0df9091' internal/compiler/typed_ir_archived_owned_runnable_input_test.go \
             '867d1b08f3b3a45a126750cd82ec2c853e9a787c99ab882423176c7059f2e541' internal/compiler/typed_ir_archived_owned_runnable_nil_copy_matcher.go \
             '5576a506c4ca0ef10f2323de31a77cd4523578abfe508e1acb8798aa2f39e788' internal/compiler/typed_ir_archived_owned_runnable_ownership.go \
             '10ee5b422572b48ec585b7c85cd858e8b11482820f399e240c7237b8691ee1d9' internal/compiler/typed_ir_archived_owned_runnable_render.go \
             'b335dd1bf2cc01bff2c89b90bcbc91fe8bc283df271af09ba2f55f71033f0454' internal/compiler/typed_ir_archived_owned_runnable_route.go \
-            '576c15902dc17e525ea072558a3f7768686696c3688445a8cd3356d33fd3a99c' internal/compiler/typed_ir_archived_runnable_local_ownership_constructors.go \
-            '216da033d9c4fee63b21fa1a809f0634386ffbd8959b4cf966ed9f6c8f31927d' internal/compiler/typed_ir_archived_runnable_startup_disposition_binder.go \
+            'd623e96ac532aaff1658e91d600c3ed7af3695e6338629711102ebb619a42bb8' internal/compiler/typed_ir_archived_runnable_canonical_error_metadata_effect.go \
+            '2530f7b29a00103c7674feef1dced02574db16299aa57ea32ca8b423a1e40c8a' internal/compiler/typed_ir_archived_runnable_local_ownership_constructors.go \
+            'cd663afecfa8e252cc44b6ea48460594cb6841e2ac9e678bec6b70ecc5f18a6b' internal/compiler/typed_ir_archived_runnable_private_callable_registration_contract.go \
+            'edd6d5eb6448fb4d14ebf4ff7edc78a73b43c19859a05e84fec48d7a89e21501' internal/compiler/typed_ir_archived_runnable_startup_disposition_binder.go \
             '86aa521e868be88770414b672fa4b818e16b8c349355700442ef777a2357f635' internal/compiler/typed_ir_combined_canonical_signature_receiver_metadata_test.go \
             '6b3271711108393f5653a05da07dd69cfbfca4aacc23b8a2d56a949a30d11328' internal/compiler/typed_ir_loader.go \
             '7fd70b5e0e2ffc2bf52c0700627e65d3dced8b171fbb6da914e42915b02b78ca' internal/compiler/typed_ir_owned_resource_v12_entry_handle_ir_observation.go \
             'bcbe68ed43dc9f82ac306604dda82722060ea3a6be8d620d74bbef35f3aabba4' internal/compiler/typed_ir_rust.go \
             'e34fa4fad231b4b610f5f2bf5f464b6a6640b09cdb7362a27018376179671b68' internal/compiler/typed_ir_rust_memory.go \
             | sha256sum --strict --check
+          python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py").read_text(encoding="utf-8"))'
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
       - name: Fetch exact retained original source/cache/native and prior actual combined raw custody only
         shell: bash
@@ -104,8 +115,8 @@ jobs:
           fetch_exact 17787352416 329166554 'bfc92bcf04f90637639aca717d5bbc1121219644cffecc9dd60e767fb283ffdb' "$tmp/retained-treedb-original-writer-source-stop.zip"
           fetch_exact 17777774358 89017249 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$tmp/retained-treedb-page-native-input.zip"
           fetch_exact 17852943000 1487847 '3e9731bae0fa9198a678926a211fb06f22dc2640e602aba150f5bde379ad961c' "$tmp/retained-treedb-bounded-reader.zip"
-          fetch_exact 17873411725 69544869 '35f0e96f9f492f019a77428cd064004794bebe738c5a254e74d0820a8dbd15ae' "$tmp/retained-actual-combined-source-ir.zip"
-      - name: Actual final route explicit provisional original startup ownership candidate (no output/runtime)
+          fetch_exact 17874270993 99385005 '46c74720178c01c53f6c5f0a54790086e1c91f549952de2a87629b0584d6afb8' "$tmp/retained-actual-combined-source-ir.zip"
+      - name: Actual final route explicit reviewed 53 plus builtin and v2 original startup profile
         shell: bash
         run: |
           set -euo pipefail
@@ -127,7 +138,7 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
-          name: original597-provisional-runnable-startup-ownership-proof
+          name: original597-reviewed53-v2-runnable-startup-ownership-proof
           path: ${{ runner.temp }}/original597-v11-owned-hybrid-attempt-proof/**
           if-no-files-found: warn
           retention-days: 14
