@@ -72,7 +72,26 @@ func typedIROwnedArchivedCombinedScheduleFor(source *IRProgram,dynamic *typedIRO
    if keep!=row.SelectedForObservation{return fail("exact original selected source disposition")}
    if keep{out.SelectedRoots++}else{out.UnresolvedRoots++;unresolved=append(unresolved,row.Source)}
   }
-  if initOrdinal!=len(pkg.Info.InitOrder)||explicitOrdinal!=len(selected.explicitByPackage[pkg.Type]){return fail("complete actual source startup root census")}
+  // The full original explicit-init inventory and selected-only
+  // schedule are different rosters. Rejoin both; never schedule a root
+  // simply because it appears in the full ledger.
+  allExplicitCount:=0
+  for fn,root:=range selected.allExplicit{
+   if root.pkg!=pkg{continue}
+   if fn==nil||root.explicit!=fn||root.Request.Ordinal<0||root.Request.Ordinal>=len(owner.InitFunctions)||
+    owner.InitFunctions[root.Request.Ordinal]!=root.Request.Owner{return fail("exact full original explicit init pointer and order census")}
+   allExplicitCount++
+  }
+  if initOrdinal!=len(pkg.Info.InitOrder)||initOrdinal!=len(owner.Initializers)||
+   explicitOrdinal!=len(owner.InitFunctions)||explicitOrdinal!=allExplicitCount{return fail("complete actual source startup root census")}
+  if len(selectedInit)!=len(selected.byPackage[pkg.Type])||len(selectedExplicit)!=len(selected.explicitByPackage[pkg.Type]){return fail("complete actual selected source startup root census")}
+  for i,x:=range selected.byPackage[pkg.Type]{
+   root,ok:=selected.allInitializers[x]
+   if !ok||root.pkg!=pkg||root.initializer!=x||root.Request!=selectedInit[i]{return fail("exact selected original initializer schedule order")}
+  }
+  for i,fn:=range selected.explicitByPackage[pkg.Type]{
+   if selectedExplicit[i].root.explicit!=fn{return fail("exact selected original explicit init schedule order")}
+  }
   if len(unresolved)!=0{out.Steps=append(out.Steps,typedIROwnedArchivedCombinedScheduleStep{NativeIndex:ordinal,Package:owner.Package,Kind:"original_source_roots_unresolved_not_scheduled_or_omitted",UnresolvedSource:unresolved})}
   if len(selectedInit)!=0{
    id:=q.Initializer(pkg.Type);sym:=b.functions[id];fn:=p.Function(sym)
