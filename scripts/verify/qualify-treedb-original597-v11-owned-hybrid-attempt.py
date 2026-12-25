@@ -119,7 +119,7 @@ def retained(nd,a,proof):
 def main():
     global PHASE,PROOF,LAUNCHED
     parser=argparse.ArgumentParser(description=__doc__)
-    for name in ("repository","native-artifact","latest-artifact","eight-artifact","preseed-artifact","reader-artifact","evidence"):
+    for name in ("repository","native-artifact","latest-artifact","eight-artifact","preseed-artifact","reader-artifact","prior-attempt","evidence"):
         parser.add_argument("--"+name,type=Path,required=True)
     a=parser.parse_args()
     req(sys.platform=="linux" and os.uname().machine=="x86_64","different pinned native reader host")
@@ -216,32 +216,99 @@ def main():
     nd.emit_json(proof/"EXACT-ORIGINAL-HAND-ASSETS.json",{"original_source":prior["source_census"],"added_candidate_inputs":staged,
         "intent_sha256":INTENT_SHA,"native_execution":False,"runtime_grant":False})
 
-    PHASE="actual_checked_archived_owned_cut_manifest_author"
-    report=proof/"actual-v11-author-report.json";manifest=stage/"adapters.json"
-    author_env=dict(env,RG_OWNED_V11_ROOT=str(root),RG_OWNED_V11_SELECTOR=nd_full.SELECTOR,
-        RG_OWNED_V11_INTENT=str(intent),RG_OWNED_V11_MANIFEST=str(manifest),RG_OWNED_V11_REPORT=str(report))
-    author_argv=[str(x) for x in (go,"test","-p=2","-buildvcs=false","-mod=readonly","-count=1",
-        "./internal/compiler","-run","^TestTypedIROwnedV11ActualArchiveCutAuthor$")]
-    nd.emit_json(proof/"author.request.json",{"argv":author_argv,"cwd":str(repo),"environment":author_env})
+    PHASE="reuse_exact_actual_checked_archived_owned_cut_manifest"
+    # Exact previous actual author success is retained as evidence only.
+    # The new actual compiler independently checks the manifest/source ABI
+    # and reaches/refuses the new material executable contract. Never replay
+    # the old author, original native reader, or old compiler binary.
+    prior_pins={
+    "EXACT-ORIGINAL-HAND-ASSETS.json": [
+        927433,
+        "f67a758a1b1cf7959086c82f84cea1978c3af41d26fbeb0af8632b75cb133480"
+    ],
+    "RETAINED-SOURCE-REJOIN.json": [
+        1539,
+        "29912ee68a29981ef69b3b796ccfaae8b43c520a3d8749877a89d250a642bb47"
+    ],
+    "RESULT.json": [
+        1278,
+        "cb92550e0bb87f32e91fb4b82d7c82467e6947b01e2d7587a2a6fc3d058a83a6"
+    ],
+    "actual-v11-author-report.json": [
+        47458,
+        "11f47ae5c2e662a2702a02a73450ba5c84787642f86f1d7eacf2e69a957508f3"
+    ],
+    "actual-v11-manifest.json": [
+        15121,
+        "8a42bf8f6b0f618e31ce8d55f83a2aa4ed0ed7236080c8c46e3d2a11df7ffecb"
+    ],
+    "author.request.json": [
+        2282,
+        "2f4977274aac89e03dc475aafba9f002c46e846dbfb57ea35c5e7fc56a9849b6"
+    ],
+    "author.status.json": [
+        219,
+        "274a986f10e59f76e3e65a85a360778e32f41759ca540c8d12090c84abe75b7d"
+    ],
+    "author.stderr": [
+        0,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "author.stdout": [
+        54,
+        "5daf5fe6a7ef9c94e30e6f0e052fe6ca52cf4f927f08aa426e1d32a137edd90f"
+    ],
+    "translation.request.json": [
+        2016,
+        "cc925b6cd91defc3ce67bd4d8476f6346b83ac2c898ad466d8902337d4a9acf4"
+    ],
+    "translation.status.json": [
+        218,
+        "cbdec370f36793f03902d1ddaaf62e8e706aca64ce1339a02900fbdf374ce8ea"
+    ],
+    "translation.stderr": [
+        57619,
+        "0b67f71894587270e6f9e2c15f3c32d4ab3c8edff807c9983494d5f644a770da"
+    ],
+    "translation.stdout": [
+        0,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "ACTUAL-V11-BOUNDARY-REFUSAL.json": [
+        70594,
+        "f44d2ef899de5b2ddf00fabd8828e78672c8820658b85a2d5076e4b8bd2cc97a"
+    ]
+}
+    with zipfile.ZipFile(io.BytesIO(nd.raw(a.prior_attempt,25645954,"e95d174be3bd0c721448ecd29816a8e85c5e3cf2f64fa9170decf7afaac49fc0"))) as z:
+        rows=z.infolist();lookup={x.filename:x for x in rows}
+        req(len(rows)==len(lookup)==52,"different exact previous original V11 archive census")
+        for name,pin in prior_pins.items():
+            item=lookup[name]
+            req(not item.is_dir() and not item.flag_bits&1 and stat.S_IFMT(item.external_attr>>16) in (0,stat.S_IFREG) and item.file_size==pin[0],
+                "different previous actual V11 physical member")
+            data=z.read(item);req((len(data),sha(data))==tuple(pin),"different previous actual V11 member bytes")
+            nd.emit(proof/"retained-v11-attempt"/name,data)
+    prev=proof/"retained-v11-attempt"
+    req(nd.raw(prev/"EXACT-ORIGINAL-HAND-ASSETS.json")==nd.raw(proof/"EXACT-ORIGINAL-HAND-ASSETS.json")
+        and nd.raw(prev/"RETAINED-SOURCE-REJOIN.json")==nd.raw(proof/"RETAINED-SOURCE-REJOIN.json"),
+        "different exact prior original source/candidate hand/native custody")
+    for tag,code in (("author",0),("translation",2)):
+        status=nd.object_json(nd.raw(prev/(tag+".status.json")))
+        req(status["exit"]==code and status["stdout_sha256"]==sha(nd.raw(prev/(tag+".stdout")))
+            and status["stderr_sha256"]==sha(nd.raw(prev/(tag+".stderr"))),"different previous actual process status")
+    req(nd.object_json(nd.raw(prev/"RESULT.json"))["status"]=="TRANSLATION_REFUSED","different previous actual boundary result")
+    report=proof/"actual-v11-author-report.json";nd.emit(report,nd.raw(prev/"actual-v11-author-report.json"))
+    manifest=stage/"adapters.json";data=nd.raw(prev/"actual-v11-manifest.json")
     old_stage_mode=stat.S_IMODE(stage.lstat().st_mode);stage.chmod(old_stage_mode|stat.S_IWUSR)
-    started=time.monotonic_ns()
     try:
-        try:result=subprocess.run(author_argv,cwd=repo,env=author_env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=2400,check=False)
-        except subprocess.TimeoutExpired as exc:
-            nd.emit(proof/"author.stdout",exc.stdout or b"");nd.emit(proof/"author.stderr",exc.stderr or b"")
-            nd.emit_json(proof/"author.status.json",{"timed_out":True,"elapsed_ns":time.monotonic_ns()-started});raise
-        nd.emit(proof/"author.stdout",result.stdout);nd.emit(proof/"author.stderr",result.stderr)
-        nd.emit_json(proof/"author.status.json",{"exit":result.returncode,"elapsed_ns":time.monotonic_ns()-started,
-            "stdout_sha256":sha(result.stdout),"stderr_sha256":sha(result.stderr)})
-        if manifest.exists():
-            req(not manifest.is_symlink() and stat.S_ISREG(manifest.lstat().st_mode),"different actual authored manifest physical identity")
-            data=nd.raw(manifest);manifest.chmod(0o444)
-            expected[manifest.relative_to(root).as_posix()]={"bytes":len(data),"sha256":sha(data)}
-            nd.emit(proof/"actual-v11-manifest.json",data)
+        req(not os.path.lexists(manifest),"candidate manifest already exists")
+        nd.emit(manifest,data);manifest.chmod(0o444)
+        expected[manifest.relative_to(root).as_posix()]={"bytes":len(data),"sha256":sha(data)}
+        nd.emit(proof/"actual-v11-manifest.json",data)
     finally:stage.chmod(old_stage_mode)
     check_source()
-    req(nd.effective(proof,"go-env-after-author",go,root,env)==profile,"different actual retained Go profile after author")
-    req(report.is_file() and not report.is_symlink(),"actual author did not record structured source/operation report")
+    result=types.SimpleNamespace(returncode=0)
+    req(nd.effective(proof,"go-env-after-retained-author",go,root,env)==profile,"different actual retained Go profile")
     authored=nd.object_json(nd.raw(report))
     req(authored["schema"]=="go2rust-owned-archive-cut-author-report/v1" and isinstance(authored["operations"],list)
         and isinstance(authored["startup"],list) and isinstance(authored["refusals"],list),"different actual checked archive author report")
@@ -298,8 +365,9 @@ def main():
     nd.command(proof,"compiler-build",[go,"build","-p=2","-trimpath","-buildvcs=false","-mod=readonly","-o",compiler,"."],repo,build_env,timeout=600)
     compiler_pin=nd.record(compiler);check_source()
     PHASE="actual_original_archived_owned_cut_ordinary_translation"
+    diagnostic_path=proof/"actual-v11-selected-diagnostics.json"
     argv=[str(x) for x in (compiler,"translate","--backend","typed-ir","--source",root,"--package",nd_full.SELECTOR,
-        "--tests","omit","--postprocess","none","--manual-adapters",manifest,"--out",proof/"generated")]
+        "--tests","omit","--postprocess","none","--manual-adapters",manifest,"--diagnostics",diagnostic_path,"--diagnostic-scope","selected","--out",proof/"generated")]
     nd.emit_json(proof/"translation.request.json",{"argv":argv,"cwd":str(root),"environment":env})
     started=time.monotonic_ns();LAUNCHED=True
     try:
@@ -331,7 +399,7 @@ def main():
         try:nested=nd.object_json(diag["detail"].encode())
         except (ValueError,TypeError):pass
         if isinstance(nested,dict) and nested.get("schema")=="go2rust-owned-archive-cut-refusal/v1":
-            req(nested["stage"]=="source_prebind" and nested["emission"]=="refused_before_terminal_or_ir_grant"
+            req(nested["stage"] in ("source_prebind","instance_graph_observation") and nested["emission"]=="refused_before_terminal_or_ir_grant"
                 and isinstance(nested["operation_boundaries"],list) and isinstance(nested["source"],dict),"different actual owned cut boundary refusal")
             current_source=nested["source"]
             req(current_source["schema"]==authored["schema"] and current_source["startup"]==authored["startup"],
@@ -351,15 +419,69 @@ def main():
                 req(all(row.get(k)==first.get(k) for k in ("owner","id","function","source","abi_sha256"))
                     and row["status"] in ("refused_unimplemented_executable_contract","refused") and bool(row.get("detail")),
                     "different actual explicit refused executable boundary row")
+            graph=nested.get("instance_graph")
+            if graph is not None:
+                req(nested["stage"]=="instance_graph_observation" and graph["schema"]=="go2rust-owned-archive-instance-graph-observation/v1"
+                    and graph["status"] in ("refused","partial_source_graph_refused","complete_source_graph_observation_not_execution")
+                    and graph["actual_main"] and graph["checked_startup_packages"]==54
+                    and graph["checked_variable_initializers"]==384 and graph["checked_explicit_init_functions"]==8,
+                    "different actual startup/instance graph observation")
+                proposed={x["id"] for x in m["adapters"] if x["mode"]!="generated_method"}
+                generated={x["id"] for x in m["adapters"] if x["mode"]=="generated_method"}
+                req(len(proposed)==13 and len(generated)==4 and len(graph["proposed_hand_cut"])==13
+                    and set(graph["proposed_hand_cut"])==proposed and len(graph["selected_original_generated"])==4
+                    and set(graph["selected_original_generated"])==generated,"different exact proposed source cut/retained generated source")
+                observed=graph.get("observed_instances") or []
+                req(isinstance(observed,list) and len({x["instance"] for x in observed})==len(observed)
+                    and all(isinstance(x.get("package"),str) and x.get("status") and isinstance(x.get("checked_callable_references"),int) for x in observed)
+                    and graph["expanded_instances"]>=0,"different actual unique instance observation")
+                req(graph["status"]=="complete_source_graph_observation_not_execution" or bool(graph.get("failure")),
+                    "noncomplete source graph missing actual refusal")
+            else:
+                req(nested["stage"]=="source_prebind" or bool(nested.get("source_proof_refusals")),
+                    "instance observation stage missing physical report or explicit observation refusal")
             nd.emit_json(proof/"ACTUAL-V11-BOUNDARY-REFUSAL.json",nested)
             details={"actual_cut_boundary_refusal":nd.record(proof/"ACTUAL-V11-BOUNDARY-REFUSAL.json")}
         else:
             nd.emit_json(proof/"ACTUAL-V11-GLOBAL-CLI-REFUSAL.json",diag)
             details={"actual_global_cli_refusal":nd.record(proof/"ACTUAL-V11-GLOBAL-CLI-REFUSAL.json")}
         status="TRANSLATION_REFUSED"
+    req(diagnostic_path.is_file() and not diagnostic_path.is_symlink(),"missing actual selected diagnostic report")
+    selected_report=nd.object_json(nd.raw(diagnostic_path))
+    if status=="TRANSLATION_REFUSED":
+        req(selected_report.get("stage")=="source" and selected_report.get("graph_state")=="not_built"
+            and selected_report.get("normal_failure")==selected_report.get("global_failure")
+            and selected_report.get("normal_failure")==diag,"different exact actual selected diagnostic global/normal refusal")
+    admission=selected_report.get("archive_source_admission")
+    if status=="TRANSLATION_REFUSED" and admission is not None:
+        req(admission.get("normal_failure")==diag["detail"],"different actual archive source normal refusal")
+    if admission is not None and admission.get("owned_source_policy") is not None:
+        req(admission["owned_source_policy"]=="ordinary-archived-owned-cut-v1","different explicit actual archive policy")
+        native_inputs=admission.get("owned_source_native_inputs") or []
+        req(isinstance(native_inputs,list) and len({x["package"] for x in native_inputs})==len(native_inputs),
+            "different actual native input source census")
+        for item in native_inputs:
+            req(item["disposition"]=="source_only_native_inputs_no_callable_or_linkage_authority"
+                and all(x["bytes"]>=0 and re.fullmatch(r"[0-9a-f]{64}",x["sha256"]) for x in item["files"]),
+                "different actual noncallable native input disposition")
+        candidates=admission.get("owned_startup_candidates")
+        if candidates is not None:
+            req(candidates["schema"]=="go2rust-archived-owned-startup-candidates/v1"
+                and candidates["status"]=="source_observations_only_no_execution_or_omission_authority",
+                "different explicit startup observation status")
+            proposed={x["id"] for x in m["adapters"] if x["mode"]!="generated_method"}
+            req(len(candidates["proposed_cut_source_ids"])==13 and set(candidates["proposed_cut_source_ids"])==proposed,
+                "different proposed source-only startup cut")
+            roots=candidates["original_startup_roots"]
+            req(len(roots)==392 and all(x["disposition"]=="retained_original_root_effect_ownership_unproved" for x in roots)
+                and len(candidates["opaque_startup_packages_unprobed"])==114
+                and sum(x["kind"]=="variable_initializer" for x in roots)==384
+                and sum(x["kind"]=="explicit_init_function" for x in roots)==8,
+                "different exact retained startup source census")
+    details["actual_selected_diagnostics"]=nd.record(diagnostic_path)
     nd.emit_json(proof/"RESULT.json",{"status":status,"schema":"treedb-original-v11-owned-hybrid-attempt/v1",
         "actual_author_report":nd.record(report),"actual_manifest":nd.record(manifest),"actual_requested_operations":len(specs),
-        "compiler":compiler_pin,"native_reexecution":False,"original_source_rejoined":True,
+        "compiler":compiler_pin,"native_reexecution":False,"manifest_author_reexecution":False,"original_source_rejoined":True,
         "rust_runtime_executed":False,"original_runtime_parity":False,**details})
 
 if __name__=="__main__":
