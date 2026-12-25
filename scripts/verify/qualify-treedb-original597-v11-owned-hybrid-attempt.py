@@ -369,13 +369,35 @@ def main():
         "compiler-build.stdout":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
         "STOP.json":(154,"d54a65dcd0e880b49b5ae7b8e4a1bee37edeb066070808745919d89c5add2a1a"),
     }
-    with zipfile.ZipFile(io.BytesIO(nd.raw(a.prior_attempt,14856122,"01f78c0c2d649ec96c2f3fe1fb16fead65f6605958b5fea42dff5268218b69b4"))) as z:
+    emission_refusal_pins={
+        "ACTUAL-COMPILE-ONLY-LIBRARY-REFUSAL.json":(220665,"e43422d748d8defc220a63a6844d38adf44065205b6e7972151f01ce1e20850b"),
+        "ACTUAL-COMPILE-ONLY-LIBRARY-REFUSAL-DETAIL-RAW.json":(202594,"5caf9c0b03aa2874caf9e5233f7219d25eb9b8cd722369e574b1a2c5fbbacad2"),
+        "RESULT.json":(1748,"ba2df8cae6104a03ce69f77f18898152065f32753e5a63b1fd4ad3a0771ae255"),
+        "translation.request.json":(2032,"e8a0f2f9ba5583c514147a66ee46ecc9815289c74b2c3fd31c8980b204ccb7e2"),
+        "translation.status.json":(219,"c3e1456e9945d6f98eec1f48a2bed0baaa58663f6aa21614d249ed149dd8d7d0"),
+        "translation.stderr":(220644,"c33089e34ffdb1431feecea1807fd74dd8fc5fd879cc8e4997eede4844d0f27e"),
+        "translation.stdout":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        "EXACT-COMPILE-ONLY-LIBRARY-INPUT.json":(2033,"f70707c1d406121e7b7e39f09457421dc548e3a08d958c9c81e675ec77d77050"),
+        "candidate-library-assets/Cargo.library.toml":(315,"9623497bc846da1b210925a985c812d76ff01dacf92a2b5750889652d5410e2d"),
+        "candidate-library-assets/library-adapters.json":(3819,"f8c90c3d76c2c91a54883c245f549c1285aba2baf1dc3c1a1c22fa7562aefc23"),
+        "compiler-build.request.json":(1655,"aa252e3be24ecff45f2a2b5c3a7b696e510845392256c9cf09c857072391fec1"),
+        "compiler-build.status.json":(190,"cb233e98d61327609367ce482aebd9efa1c657721f56d86f54038563404a6895"),
+        "compiler-build.stderr":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        "compiler-build.stdout":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+    }
+    with zipfile.ZipFile(io.BytesIO(nd.raw(a.prior_attempt,40450182,"9fa934fad23d175fc13b4159dd173dee52ed8c9cd4aca50cd55256ef0cb74a77"))) as z:
         rows=z.infolist();lookup={x.filename:x for x in rows}
-        req(len(rows)==len(lookup)==116,"different exact previous compile-only compiler-build STOP archive census")
-        req("translation.status.json" not in lookup and "RESULT.json" not in lookup and not any(n.startswith("generated-library/") for n in lookup),
-            "previous compiler-build stop unexpectedly contains actual library translation")
-        for name,pin in compile_stop_pins.items():
+        req(len(rows)==len(lookup)==135,"different exact previous actual compile-only library emission-refusal archive census")
+        req("translation.status.json" in lookup and "RESULT.json" in lookup and not any(n.startswith("generated-library/") for n in lookup),
+            "different actual previous no-output library emission refusal")
+        for name,pin in emission_refusal_pins.items():
             item=lookup[name]
+            req(not item.is_dir() and not item.flag_bits&1 and stat.S_IFMT(item.external_attr>>16) in (0,stat.S_IFREG) and item.file_size==pin[0],
+                "different exact previous actual library emission-refusal raw member")
+            data=z.read(item);req((len(data),sha(data))==pin,"different actual library emission-refusal raw member bytes")
+            nd.emit(proof/"retained-library-emission-refusal"/name,data)
+        for name,pin in compile_stop_pins.items():
+            item=lookup["retained-library-compile-stop/"+name]
             req(not item.is_dir() and not item.flag_bits&1 and stat.S_IFMT(item.external_attr>>16) in (0,stat.S_IFREG) and item.file_size==pin[0],
                 "different exact previous compile-only compiler-build raw member")
             data=z.read(item);req((len(data),sha(data))==pin,"different previous actual compiler-build STOP raw member bytes")
@@ -534,6 +556,39 @@ def main():
         "different measured exact previous V13 provisional dynamic/readonly observation")
     req(nd.object_json(nd.raw(previous_dynamic/"RESULT.json"))["status"]=="TRANSLATION_REFUSED",
         "different prior diagnostic-only V13 result")
+    previous_emission=proof/"retained-library-emission-refusal"
+    emission_status=nd.object_json(nd.raw(previous_emission/"translation.status.json"))
+    emission_stderr=nd.raw(previous_emission/"translation.stderr")
+    emission_outer=nd.object_json(emission_stderr)
+    emission_raw=nd.raw(previous_emission/"ACTUAL-COMPILE-ONLY-LIBRARY-REFUSAL-DETAIL-RAW.json")
+    req(emission_status["exit"]==2 and nd.raw(previous_emission/"translation.stdout")==b""
+        and emission_status["stdout_sha256"]==sha(nd.raw(previous_emission/"translation.stdout"))
+        and emission_status["stderr_sha256"]==sha(emission_stderr)
+        and emission_outer==nd.object_json(nd.raw(previous_emission/"ACTUAL-COMPILE-ONLY-LIBRARY-REFUSAL.json"))
+        and emission_outer["code"]=="typed-ir-owned-library"
+        and emission_outer["detail"].encode("utf-8")==emission_raw,
+        "different exact prior actual private library translation refusal bytes")
+    emission_refusal=nd.object_json(emission_raw)
+    es=emission_refusal["source_observation"]
+    ed=es["entry_only_provisional_dynamic"]
+    views=es["entry_only_single_view_ir"]
+    req(emission_refusal["schema"]=="go2rust-archived-owned-library-refusal/v1"
+        and emission_refusal["stage"]=="rust_library_emission"
+        and emission_refusal["failure"]=="typed memory: indexed descriptor is not a slice or array value"
+        and emission_refusal["emission"]=="refused_no_private_library_output"
+        and not es.get("instance_graph") and not es["entry_only_source_refusals"] and not es["entry_only_ir_refusals"]
+        and es["entry_only_readonly_consumer_ir"][0]["status"]=="checked_entry_readonly_consumer_ir_only"
+        and es["entry_only_handle_ir"]["status"]=="checked_disposable_entry_handle_ir_observer_only"
+        and ed["status"]=="actual_provisional_dynamic_entry_cfg_bound_not_executable"
+        and len(ed["methods"])==9 and len(ed["sites"])==7 and len(ed["provisional_checked_hand_shells"])==13
+        and len(ed["opaque_builtin_error_interface_sites"])==2
+        and len(views)==2 and all(x["policy"]=="entry-only-disposable-source-and-ir-nil-copy-observation-not-execution"
+            and x["outside_discharged"]==0 and x["copy_append_site"] and x["copy_view_site"] for x in views)
+        and {x["copy_append_site"]["declaration"] for x in views}
+            =={"go.method/v1:treedb.dev/internal/tree#Iterator.KeyCopy","go.method/v1:treedb.dev/internal/tree#Iterator.ValueCopy"},
+        "different exact actual source/IR passed and measured prior library renderer refusal")
+    req(nd.object_json(nd.raw(previous_emission/"RESULT.json"))["status"]=="LIBRARY_TRANSLATION_REFUSED",
+        "different previous actual private library emission refusal result")
     prev=proof/"retained-v11-attempt"
     req(nd.raw(prev/"EXACT-ORIGINAL-HAND-ASSETS.json")==nd.raw(proof/"EXACT-ORIGINAL-HAND-ASSETS.json")
         and nd.raw(prev/"RETAINED-SOURCE-REJOIN.json")==nd.raw(proof/"RETAINED-SOURCE-REJOIN.json"),
@@ -682,8 +737,10 @@ def main():
         and old_stop=={"phase":"build_current_explicit_archive_owned_compiler",
             "reason":"failed actual native stage: compiler-build","translation_launched":False}
         and nd.raw(previous_library/"candidate-library-assets/library-adapters.json")==library_raw
-        and nd.raw(previous_library/"candidate-library-assets/Cargo.library.toml")==library_cargo,
-        "different actual prior compile-only early compiler failure or exact unchanged current input")
+        and nd.raw(previous_library/"candidate-library-assets/Cargo.library.toml")==library_cargo
+        and nd.raw(previous_emission/"candidate-library-assets/library-adapters.json")==library_raw
+        and nd.raw(previous_emission/"candidate-library-assets/Cargo.library.toml")==library_cargo,
+        "different actual prior compile-only failures or exact unchanged current input")
     library=nd.object_json(library_raw)
     req(library["schema"]=="go2rust-archived-owned-library/v1"
         and library["source_policy"]=="compile-only-private-entry-no-startup-authority/v1"
@@ -713,7 +770,8 @@ def main():
         "explicit_library_Cargo":nd.record(stage/"Cargo.library.toml"),"actual_hand_declarations":sorted(lib_ops),
         "retained_normal_original_refusal":nd.record(previous_dynamic/"ACTUAL-V11-BOUNDARY-REFUSAL.json"),
         "native_reexecution":False,"source_or_startup_execution_authority":False})
-    req(nd.raw(proof/"EXACT-COMPILE-ONLY-LIBRARY-INPUT.json")==nd.raw(previous_library/"EXACT-COMPILE-ONLY-LIBRARY-INPUT.json"),
+    req(nd.raw(proof/"EXACT-COMPILE-ONLY-LIBRARY-INPUT.json")==nd.raw(previous_library/"EXACT-COMPILE-ONLY-LIBRARY-INPUT.json")
+        ==nd.raw(previous_emission/"EXACT-COMPILE-ONLY-LIBRARY-INPUT.json"),
         "different exact previously staged compile-only reader/manifest/physical source custody")
     PHASE="build_current_explicit_archive_owned_compiler"
     for name in ("compiler-cache","compiler-gopath","compiler-modcache"):(work/name).mkdir()
