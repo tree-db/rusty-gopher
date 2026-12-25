@@ -90,8 +90,16 @@ func buildTypedIRInstanceGraphWithSourcePolicies(order []*Package,roots []typedI
 			if err:=plan.revalidate();err!=nil{return nil,err}
 		}
 		if ordinary!=nil{
-			if ordinary.program!=sourceProgram||plan!=nil||sourceProgram.localSourceDisposition!=nil||manual!=nil||
-                (ordinary.manifest.Schema==typedIRManualArchivedResourceSchema)!=(sourceProgram.archiveSource!=nil){
+            // Existing ordinary/v2 plans retain their strict no-manual
+            // source gate. Only the exact explicit archived v3 startup
+            // transaction can coexist with its single checked bodyless
+            // plan; the source-only and capsule policies stay disjoint.
+            startup:=ordinary.manifest.Schema==typedIRManualArchivedStartupResourceSchema&&
+                typedIRManualArchivedResourcePlanAllowed(sourceProgram)
+			if ordinary.program!=sourceProgram||plan!=nil||sourceProgram.localSourceDisposition!=nil||
+                (manual!=nil)!=startup||
+                (ordinary.manifest.Schema==typedIRManualArchivedStartupResourceSchema)!=startup||
+                typedIRManualArchiveResourceSchema(ordinary.manifest.Schema)!=(sourceProgram.archiveSource!=nil){
                 return nil,fmt.Errorf("instance graph: different actual ordinary resource source plan")
             }
 			for _,s:=range ordinary.sources{
@@ -400,6 +408,13 @@ func(q *typedIRInstanceGraph) foreignBodylessFailure(fn *types.Func,use ast.Node
         d,ok:=q.decls[origin]
         if !ok||row.origin!=origin||row.pkg!=d.p||row.decl!=d.decl||!a.bodyless(d.p,d.decl,origin){
             return fmt.Errorf("changed actual archived resource bodyless declaration")
+        }
+        if q.manualPlan!=nil&&typedIRManualArchivedStartupProfile(p){
+            if manual:=q.manualPlan.declaration(origin);manual!=nil&&manual.foreignBodyless==row{
+                if !q.manualPlan.validBodyless(manual){return fmt.Errorf("different actual archived startup bodyless manual receipt")}
+                source,err:=typedIRManualArchivedStartupSourceFor(q.manualPlan,manual);if err!=nil{return err}
+                if use==nil||use.Pos()>=source.call.Pos()&&use.End()<=source.call.End(){return nil}
+            }
         }
         if use==nil{use=row.decl.Name}
         span:=p.SpanNode(use);pos:=p.Compiler.fs.PositionFor(use.Pos(),false)

@@ -634,7 +634,7 @@ func loadTypedIRWithOwnedV7Intent(src,selector,tests,externalManifest,capsuleMan
 	ordinary,err:=prepareTypedIRManualOrdinaryResourceInput(c,ordinaryManifest,l.captured)
 	if err!=nil{return nil,err}
     if ordinaryProfile&&(ordinary==nil||archiveResource&&externalSHA(ordinary.raw)!=resourceManifestSHA||
-        archiveResource!=(ordinary.manifest.Schema==typedIRManualArchivedResourceSchema)||
+        archiveResource!=(typedIRManualArchiveResourceSchema(ordinary.manifest.Schema))||
         archiveResource!=(archive!=nil)||archiveResource&&(archive.graph==nil||archive.graph.resourceForeign==nil||archive.compatibility!=nil)){
         return nil,fmt.Errorf("different actual explicit archived resource source and manifest transaction")
     }
@@ -771,9 +771,12 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 		fail("typed-ir-manual","first v7 owned resources require fresh ordinary direct command without other source, maintenance, diagnostic or append profiles")
 	}
 	ordinaryProfile:=ordinaryManifest!=""
+	resourceSchema,_,_:=typedIRManualOrdinaryArchiveSchemaIntent(src,ordinaryManifest) // only positively read v3 affects the old early profile guard
+	startupResource:=resourceSchema==typedIRManualArchivedStartupResourceSchema
+	if startupResource&&(len(manualOptions)!=1||manualOptions[0]==""){fail("typed-ir-manual-local-resources","explicit archived resource startup requires one bodyless adapter manifest")}
 	if ordinaryProfile&&(mode!="none"||tests!="omit"||appendProfile!=""||sourceManifest!=""||externalManifest!=""||
 		capsuleManifest!=""||nativeManifest!=""||maintenance.Enabled||maintenance.Previous!=""||maintenance.Candidate!=""||
-		diagnostics.Path!=""||rustSourceMap||len(manualOptions)>1||(len(manualOptions)==1&&manualOptions[0]!="")){
+		diagnostics.Path!=""||rustSourceMap||len(manualOptions)>1||(!startupResource&&len(manualOptions)==1&&manualOptions[0]!="")){
 		fail("typed-ir-manual-local-resources","standalone local resources require fresh ordinary typed-ir without other source, manual, test, append, diagnostic or postprocess profiles")
 	}
 	privateAppend:=appendProfile==typedIRPrivateBoundedValueAppendProfile
@@ -858,6 +861,7 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 		if mode!="none"||tests!="omit"||program.Entry==0||appendProfile!=""{fail("typed-ir-manual","first explicit manual adapter route requires an ordinary command, --tests omit, --postprocess none and no append profile")}
 		if err=prepareTypedIRManualInput(program,manualOptions[0]);err!=nil{fail("typed-ir-manual",err.Error())}
 	}
+	if startupResource&&!typedIRManualArchivedResourcePlanAllowed(program){fail("typed-ir-manual-local-resources","different explicit archived resource startup/bodyless adapter manifests")}
 	if sourceManifest!=""&&program.manualPlan!=nil{
 		plan:=program.manualPlan
 		m,err:=typedIRManualDecode(plan.manifest)
@@ -1031,7 +1035,7 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 		}
 		r.host,err=prepareTypedIRManualOrdinaryHostProof(program,bindings,interfaces,r)
 		if err!=nil{typedIRReport(program,err)}
-        if r.manifest.Schema==typedIRManualArchivedResourceSchema{
+        if typedIRManualArchiveResourceSchema(r.manifest.Schema){
             if program.archiveSource==nil{fail("typed-ir-manual-local-resources","missing actual archived resource source")}
             if err=program.archiveSource.prepareResourceForeignUse(program,bindings,interfaces);err!=nil{typedIRReport(program,err)}
         }

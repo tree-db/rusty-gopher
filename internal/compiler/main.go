@@ -1010,8 +1010,16 @@ func Run() (exit int) {
 	if selectedSourceSpecified&&(*selectedSourceDispositions==""||*backend!="typed-ir"||*tests!="omit"||*mode!="none"||*appendProfile!=""||*manualMaintain||*rustSourceMap||*externalManualAdapters!=""||*dependencyCapsules!=""||*nativeInitEvidence!=""){
 		fail("typed-ir-source-dispositions","explicit nonempty --source-dispositions requires ordinary typed-ir, --tests omit --postprocess none, no maintenance/external/capsule/append/source-map profile")
 	}
+	startupResourcePair:=false
+	if ordinaryResourceSpecified&&manualSpecified&&*ordinaryLocalResources!=""&&*manualAdapters!=""&&*backend=="typed-ir"{
+		// Only a positively parsed, explicitly versioned startup row
+		// may request the separate bodyless manifest. Inner source and
+		// actual checked root/ABI proofs remain the authorities.
+		schema,_,err:=typedIRManualOrdinaryArchiveSchemaIntent(*src,*ordinaryLocalResources)
+		startupResourcePair=err==nil&&schema==typedIRManualArchivedStartupResourceSchema
+	}
 	if ordinaryResourceSpecified&&(*ordinaryLocalResources==""||*backend!="typed-ir"||*tests!="omit"||*mode!="none"||
-		*appendProfile!=""||manualSpecified||maintenanceSpecified||previousSpecified||candidateSpecified||
+		*appendProfile!=""||(manualSpecified&&!startupResourcePair)||maintenanceSpecified||previousSpecified||candidateSpecified||
 		diagnosticSpecified||diagnosticScopeSpecified||*rustSourceMap||selectedSourceSpecified||externalManualSpecified||
 		capsulesSpecified||nativeEvidenceSpecified){
 		fail("typed-ir-manual-local-resources","explicit nonempty --manual-local-resources requires fresh ordinary typed-ir, tests omit, postprocess none and no other manual/source/diagnostic/append profile")
