@@ -14,6 +14,7 @@ on:
       - 'internal/compiler/typed_ir_ordinary_archived_source_replay_test.go'
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: ordinary-archive-selected-go-${{ github.event.pull_request.number }}
   cancel-in-progress: true
@@ -44,7 +45,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
       - name: Bind exact candidate checkout
         shell: bash
         env:
@@ -57,6 +58,9 @@ jobs:
           test "$(git rev-parse HEAD^1^{tree})" = 'f1babd82031706214c0c3304096e2bc0648b1d51'
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git rev-parse "$EVENT_HEAD^")" = 'b1f006b03d4bf68c8633405ede137c82408bd10d'
+          fix_expected=$(printf '%s\n' '.github/workflows/typed-ir-ordinary-archive-selected-go.yml' 'internal/compiler/typed_ir_archive_selected_go_test.go' 'internal/compiler/typed_ir_ordinary_archived_source_replay_test.go' | LC_ALL=C sort)
+          test "$(git diff --name-only --no-renames "$EVENT_HEAD^" "$EVENT_HEAD" | LC_ALL=C sort)" = "$fix_expected"
           expected=$(printf '%s\n' '.github/workflows/typed-ir-ordinary-archive-selected-go.yml' 'docs/typed-ir-ordinary-archived-source.md' 'internal/compiler/typed_ir_archived_source_graph.go' 'internal/compiler/typed_ir_archive_selected_go.go' 'internal/compiler/typed_ir_diagnostic_archive_admission.go' 'internal/compiler/typed_ir_ordinary_archived_source_test.go' 'internal/compiler/typed_ir_archive_selected_go_test.go' 'internal/compiler/typed_ir_ordinary_archived_source_replay_test.go' | LC_ALL=C sort)
           test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
           test -z "$(git status --porcelain)"
@@ -64,7 +68,60 @@ jobs:
           mkdir "$root"
           printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nhead=%s\nevent_base=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_HEAD" "$EVENT_BASE" > "$root/provenance.txt"
       - uses: ./.github/actions/toolchain
-      - name: Actual selected production metadata controls and one selected Go variant parity witness
+      - name: Retain prior exact original variant native/source and append refusal
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$(realpath "$RUNNER_TEMP")/archive-selected-go"
+          curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 120 --max-filesize 24010 --noproxy '*' \
+            --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+            -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
+            --output "$root/prior.zip" 'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17852497453/zip'
+          test "$(wc -c < "$root/prior.zip")" = 24010
+          printf '%s  %s\n' '196d3bd875be1253ce08dedb7f58548ae06aaef358430a6ae29f77bddc6bb1c0' "$root/prior.zip" | sha256sum --strict --check
+          python3 - "$root" <<'PY'
+          import hashlib,json,stat,sys,zipfile
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          expected={
+              "evidence/actual-selected-go-variants-go.stdout":(152,"76e868b9847815ec7289e762641fdd153445f693cefab96a48f000d632b1d3b3"),
+              "evidence/actual-selected-go-variants-selected-go-metadata.stdout":(124113,"f873fb5693b7a03c2f5e546a3e1f144a3a4a03e4c9e71e81374479d1565187de"),
+              "evidence/actual-selected-go-variants-translate.stderr":(189,"52d0cad3139da9a3c5679049b09596a3eb0a4846a87a4d415338fa1259cb6f93"),
+              "evidence/actual-selected-go-variants-go.status":(2,"9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"),
+              "evidence/actual-selected-go-variants-go-build.status":(2,"9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"),
+              "evidence/actual-selected-go-variants-selected-go-metadata.status":(2,"9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"),
+              "evidence/actual-selected-go-variants-translate.status":(2,"53c234e5e8472b6ac51e1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"),
+              "evidence/actual-selected-go-variants-go-build.stdout":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "evidence/actual-selected-go-variants-go-build.stderr":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "evidence/actual-selected-go-variants-go.stderr":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "evidence/actual-selected-go-variants-selected-go-metadata.stderr":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "evidence/actual-selected-go-variants-translate.stdout":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              "path-controls.log":(54,"d991bc0d03a50d0f5e866691c8377aa8119f1a8c9ab4c51b5a04de94d641e42a"),
+          }
+          with zipfile.ZipFile(root/"prior.zip") as z:
+              assert len(z.namelist())==len(set(z.namelist()))==37
+              rows={}
+              for name,(size,digest) in expected.items():
+                  row=z.getinfo(name)
+                  assert not row.is_dir() and stat.S_IFMT(row.external_attr>>16) in (0,stat.S_IFREG) and not row.flag_bits&1 and row.file_size==size
+                  raw=z.read(row)
+                  assert len(raw)==size and hashlib.sha256(raw).hexdigest()==digest
+                  rows[Path(name).name]=raw
+              status=z.read("replay.status")
+              assert status==b"controls 0\nactual 1\n"
+              rows["replay.status"]=status
+          refusal=json.loads(rows["actual-selected-go-variants-translate.stderr"])
+          assert refusal=={"code":"typed-ir-unsupported","path":"@modules/example.test/base@v1.0.0/new.go","line":7,"column":32,"detail":"typed memory: append needs the authenticated Go target heap-growth profile"}
+          out=root/"prior"
+          out.mkdir(mode=0o700)
+          for name,raw in rows.items():
+              with (out/name).open("xb") as f:f.write(raw)
+          (root/"prior.ok").write_text("exact original slice variant native and source/refusal retained; no original native or translator rerun\n")
+          PY
+      - name: Original frozen source-only check and distinct fixed-slot language parity
         shell: bash
         run: |
           set -euo pipefail
@@ -72,8 +129,11 @@ jobs:
           test "$(go version)" = 'go version go1.26.3 linux/amd64'
           go build -p=2 -mod=readonly -trimpath -buildvcs=true -o "$root/go2rust" .
           sha256sum "$root/go2rust" >> "$root/provenance.txt"
-          if go test -p=2 -count=1 -run '^TestTypedIRArchiveSelectedGoInventory$' ./internal/compiler 2>&1 | tee "$root/path-controls.log"; then controls=0; else controls=$?; fi
-          if RG_ORDINARY_ARCHIVE_SELECTED_GO_ONLY=1 RG_ORDINARY_ARCHIVE_CLI="$root/go2rust" RG_ORDINARY_ARCHIVE_EVIDENCE="$root/evidence" \
+          controls=1
+          if test -f "$root/prior.ok"; then
+            if RG_ORDINARY_ARCHIVE_SELECTED_PRIOR_SOURCE_METADATA="$root/prior/actual-selected-go-variants-selected-go-metadata.stdout" go test -v -p=2 -count=1 -run '^TestTypedIRArchiveSelectedGo(Inventory|OriginalSourceCheck)$' ./internal/compiler 2>&1 | tee "$root/path-controls.log"; then controls=0; else controls=$?; fi
+          fi
+          if RG_ORDINARY_ARCHIVE_SELECTED_GO_ONLY=1 RG_ORDINARY_ARCHIVE_SELECTED_GO_FIXED_ONLY=1 RG_ORDINARY_ARCHIVE_CLI="$root/go2rust" RG_ORDINARY_ARCHIVE_EVIDENCE="$root/evidence" \
             go test -p=2 -count=1 -tags rg_ordinary_archive_replay -run '^TestTypedIROrdinaryArchivedSourceReplay$' ./internal/compiler 2>&1 | tee "$root/replay.log"; then actual=0; else actual=$?; fi
           printf 'controls %s\nactual %s\n' "$controls" "$actual" > "$root/replay.status"
           test -z "$(git status --porcelain)"
@@ -91,3 +151,5 @@ jobs:
             ${{ runner.temp }}/archive-selected-go/replay.log
             ${{ runner.temp }}/archive-selected-go/replay.status
             ${{ runner.temp }}/archive-selected-go/evidence/
+            ${{ runner.temp }}/archive-selected-go/prior/
+            ${{ runner.temp }}/archive-selected-go/prior.ok

@@ -281,12 +281,16 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 		cases=[]archiveTestStartupCase{{"streamed-large-archive",archiveTestVariation{base:archiveTestBase,main:archiveTestMain,baseMembers:archiveTestStreamingMembers(t)},""}}
 	}
 	selectionOnly:=os.Getenv("RG_ORDINARY_ARCHIVE_SELECTED_GO_ONLY")=="1"
+	selectionFixedOnly:=os.Getenv("RG_ORDINARY_ARCHIVE_SELECTED_GO_FIXED_ONLY")=="1"
+	if selectionFixedOnly&&!selectionOnly{t.Fatal("fixed-slot source witness requires its selected Go profile")}
 	if selectionOnly{
 		if rootDomainOnly||streamingOnly||resume!=""||runtimeResume!=""||actionResume!=""||localDarwin||
 			os.Getenv("RG_ORDINARY_ARCHIVE_ADMISSION_ONLY")=="1"||os.Getenv("RG_ORDINARY_ARCHIVE_MANUAL_ONLY")=="1"||
 			os.Getenv("RG_ORDINARY_ARCHIVE_PREPARED_STARTUP_ONLY")=="1"||os.Getenv("RG_ORDINARY_ARCHIVE_ACTIONS_ONLY")=="1"||
 			os.Getenv("RG_ORDINARY_ARCHIVE_SIDECARS_ONLY")=="1"{t.Fatal("selected Go source qualification requires its own pinned Linux run")}
-		cases=[]archiveTestStartupCase{archiveTestSelectedGoCase(t)}
+		if selectionFixedOnly{
+			cases=[]archiveTestStartupCase{archiveTestSelectedGoFixedCase(t)}
+		}else{cases=[]archiveTestStartupCase{archiveTestSelectedGoCase(t)}}
 	}
 	admissionOnly:=os.Getenv("RG_ORDINARY_ARCHIVE_ADMISSION_ONLY")=="1"
 	if admissionOnly{

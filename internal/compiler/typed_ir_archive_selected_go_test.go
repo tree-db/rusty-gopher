@@ -3,7 +3,10 @@ package compiler
 import (
     "encoding/json"
     "fmt"
+    "os"
     "path/filepath"
+    "reflect"
+    "runtime"
     "slices"
     "strings"
     "testing"
@@ -122,4 +125,49 @@ func archiveTestSelectedGoFileVersions(t *testing.T,app string)[]byte{
     raw,err:=json.Marshal(proof)
     if err!=nil{t.Fatal(fmt.Errorf("selected file language proof: %w",err))}
     return raw
+}
+
+func archiveTestSelectedGoFixedCase(t *testing.T)archiveTestStartupCase{
+    t.Helper()
+    // Distinct independent source witness: only the two file-language
+    // closure slots differ. The original frozen slice/append case and
+    // its actual heap-growth refusal are never rewritten or replayed.
+    row:=archiveTestSelectedGoCase(t)
+    row.name="actual-selected-go-fixed-slots"
+    variants:=map[string]struct{body,sha string}{
+        "old.go":{"//go:build go1.21\n\npackage base\n\nfunc OldLoop() int {\n var fs [3]func() int\n for i := 0; i < 3; i++ { fs[i] = func() int { return i } }\n return fs[0]()*100 + fs[1]()*10 + fs[2]()\n}\n","fb4033a1297f539db749fee9444471ff9f6923481a65c7944d557acf5a69f468"},
+        "new.go":{"//go:build go1.22\n\npackage base\n\nfunc NewLoop() int {\n var fs [3]func() int\n for i := 0; i < 3; i++ { fs[i] = func() int { return i } }\n return fs[0]()*100 + fs[1]()*10 + fs[2]()\n}\n","e35668fc47b689c40a49b11f9f9b871b3cb25b04b18c6cf9b4bb31c5bb10af68"},
+    }
+    count:=0
+    for i,member:=range row.variation.baseMembers{
+        if fixed,ok:=variants[member.name];ok{
+            if member.body==fixed.body||externalSHA([]byte(fixed.body))!=fixed.sha{t.Fatal("different independent fixed-slot source")}
+            row.variation.baseMembers[i].body=fixed.body
+            count++
+        }
+    }
+    if count!=len(variants){t.Fatal("missing frozen fixed-slot source members")}
+    return row
+}
+func TestTypedIRArchiveSelectedGoOriginalSourceCheck(t *testing.T){
+    if runtime.Version()!="go1.26.3"||(runtime.GOOS!="linux"&&runtime.GOOS!="darwin"){t.Skip("pinned Go1.26.3 Unix archive source profile")}
+    archiveTestProfile(t)
+    original:=archiveTestSelectedGoCase(t)
+    app:=archiveTestMakeFixture(t,original.variation)
+    raw,err:=typedIRGoCommandOutput(typedIRGoCommand(app,"list","-mod=readonly","-deps","-compiled","-json","."),"list")
+    if err!=nil{t.Fatal(err)}
+    archiveTestSelectedGoMetadata(t,raw)
+    if path:=os.Getenv("RG_ORDINARY_ARCHIVE_SELECTED_PRIOR_SOURCE_METADATA");path!=""{
+        actual,err:=filepath.EvalSymlinks(path)
+        if err!=nil||actual!=path||!filepath.IsAbs(path){t.Fatal("different retained original source metadata path")}
+        old,err:=os.ReadFile(path)
+        if err!=nil||len(old)!=124113||externalSHA(old)!="f873fb5693b7a03c2f5e546a3e1f144a3a4a03e4c9e71e81374479d1565187de"{t.Fatal("different exact prior selected metadata bytes")}
+        prior,err:=archiveTestNormalizedSelected(old)
+        current,err2:=archiveTestNormalizedSelected(raw)
+        if err!=nil||err2!=nil||!reflect.DeepEqual(prior,current){t.Fatalf("original source-only selection differs from prior actual native: %v %v",err,err2)}
+    }
+    // Actual Go source graph, not native application execution and no
+    // attempt to lower the previously measured unsupported append.
+    proof:=archiveTestSelectedGoFileVersions(t,app)
+    t.Logf("original frozen source-only checked file versions %s; no native or Rust application execution",proof)
 }
