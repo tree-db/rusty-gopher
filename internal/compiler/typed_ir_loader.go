@@ -890,7 +890,7 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 		}
 		if diagnosticTxn!=nil{diagnosticTxn.graphReady(bindings);diagnosticTxn.stage="interface"}
 		progress.phase("graph.interface_finish")
-		interfaces,err=inventory.finish()
+		interfaces,err=inventory.finishWithDiagnostics(diagnosticTxn)
 		if err!=nil{typedIRReport(program,err)}
 		if diagnosticTxn!=nil{diagnosticTxn.stage="stock"}
 		progress.phase("graph.stock_providers")
