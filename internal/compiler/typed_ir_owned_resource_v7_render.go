@@ -35,12 +35,18 @@ type typedIROwnedV7ResourceReceipt struct{
 	RuntimeSHA256 map[string]string `json:"runtime_sha256"`
 	ErrorRoots []typedIROwnedV7RootReceipt `json:"error_roots"`
 	OrdinaryForwarding *typedIROwnedForwardingReceipt `json:"ordinary_forwarding,omitempty"`
+ Derived *typedIROwnedV10Receipt `json:"derived,omitempty"`
 }
 
 func(e irRustEmitter) ownedV7Type(id IRTypeID)(string,bool,error){
 	if e.p==nil||e.p.ownedV7==nil||id==0||int(id)>=len(e.p.Types){return "",false,nil}
 	in:=e.p.ownedV7;row:=e.p.Types[id]
-	if row.Go!=in.owner{return "",false,nil}
+	if in.manifest.Schema==typedIROwnedV10Schema&&in.derived!=nil&&row.Go==in.derived.child{
+  if !in.terminal(e.p,in.derived.child)||row.ID!=id||row.Kind!=IRTypeNamed||row.Underlying!=0||in.manifest.Child==nil||
+  !typedIROwnedLifecycleRustIdent(in.manifest.Resource.State)||!typedIROwnedLifecycleRustIdent(in.manifest.Child.State){return "",true,fmt.Errorf("unproved actual derived opaque resource nominal terminal")}
+  return "crate::go_native_local_resource::LocalResourceHeader<crate::go_native_owned_resource_lifecycle::DerivedState<crate::hand_operations::"+in.manifest.Resource.State+", crate::hand_operations::"+in.manifest.Child.State+">>",true,nil
+ }
+ if row.Go!=in.owner{return "",false,nil}
 	if !in.terminal(e.p,in.owner)||row.ID!=id||row.Kind!=IRTypeNamed||row.Underlying!=0||
 		!typedIROwnedLifecycleRustIdent(in.manifest.Resource.State){return "",true,fmt.Errorf("unproved actual v7 opaque resource nominal terminal")}
 	return "crate::go_native_local_resource::LocalResourceHeader<crate::hand_operations::"+in.manifest.Resource.State+">",true,nil
@@ -113,7 +119,9 @@ func (in *typedIROwnedV7Input) artifact(e irRustEmitter,b *typedIRManualBinding)
 		return "ReceiverErrorPolicy { nil: Some("+v+"), retired: Some("+v+") }"
 	}
 	var invoke,success string
-	switch c.Mode{
+ derived:=in.manifest.Schema==typedIROwnedV10Schema&&in.derived!=nil
+ child:=derived&&c.Owner==in.derived.child
+ switch c.Mode{
 	case "construct_owned":
 		if b.receiver!=0||len(results)!=2||op!=in.construct{return fail("actual owned constructor result shape")}
 		invoke=hand+"("+joined()+")"
@@ -127,7 +135,10 @@ func (in *typedIROwnedV7Input) artifact(e irRustEmitter,b *typedIRManualBinding)
 			// alias resource state or survive in the generated caller.
 			call=fmt.Sprintf("crate::go_native_visible_byte_input::with_visible_readonly_bytes(&%s, %dusize, |visible_bytes| %s)",visibleArg,op.visibleByte.mode.Maximum,call)
 		}
-		invoke="checked_resource_read(&receiver, "+policy(op.guard)+", |state| "+call+")"
+		if child{
+   if op.delegated==nil||visibleArg!=""||len(args)!=0{return fail("actual exact delegated child read")}
+   invoke="checked_derived_read(&receiver, "+policy(op.guard)+", "+policy(op.delegated.parentGuard)+", |parent, child| "+hand+"(parent, child))"
+  }else{invoke="checked_resource_read(&receiver, "+policy(op.guard)+", |state| "+call+")"}
 		if types.Identical(c.Origin.Type().(*types.Signature).Results().At(0).Type(),types.NewSlice(types.Typ[types.Uint8])){
 			if results[0]!="crate::go_memory::Slice<u8>"{return fail("actual owned byte result carrier")}
 			success="(materialize_owned_bytes(value).unwrap_or_else(|fault| panic!(\"unsupported owned bytes: {:?}\", fault)), "+nilError+")"
@@ -137,9 +148,25 @@ func (in *typedIROwnedV7Input) artifact(e irRustEmitter,b *typedIRManualBinding)
 			success="(value, "+nilError+")"
 		}
 	case "retire_idempotent":
-		if b.receiver==0||len(results)!=1||op!=in.retire||len(args)!=0{return fail("actual idempotent retire shape")}
-		invoke="checked_idempotent_retire(&receiver, RetirePolicy { nil: RetireAction::Success, retired: RetireAction::Success }, |state| "+hand+"(state))"
-		success=nilError
+  if b.receiver==0||len(results)!=1||len(args)!=0||(!child&&op!=in.retire)||(child&&op!=in.derived.childClose){return fail("actual idempotent retire shape")}
+  if child{invoke="checked_derived_retire(&receiver, RetirePolicy { nil: RetireAction::Success, retired: RetireAction::Success }, |state| "+hand+"(state))"}else{
+   invoke="checked_idempotent_retire(&receiver, RetirePolicy { nil: RetireAction::Success, retired: RetireAction::Success }, |state| "+hand+"(state))"}
+  success=nilError
+ case "derive_owned_interface":
+  if !derived||child||op!=in.derived.derive||in.derived.dynamic==nil||in.derived.dynamic.planner!=e.interfaces||
+   b.receiver==0||len(results)!=2||len(args)!=0||results[0]!="crate::go_interface::InterfaceValue"||op.guard==nil{return fail("actual checked derived interface construction")}
+  invoke="construct_derived_resource(&receiver, "+policy(op.guard)+", |state| "+hand+"(state))"
+  boxed,err:=e.interfaceBoxExpression(in.derived.dynamic.box,"value");if err!=nil{return nil,err}
+  success="("+boxed+", "+nilError+")"
+ case "read_view":
+  if !child||op!=in.derived.view||in.derived.irViews==nil||op.guard==nil||op.guard.Parent!=in.derived.parent||
+   b.receiver==0||len(args)!=0||len(results)!=2||results[0]!="crate::go_memory::Slice<u8>"{return fail("actual proved transient derived view")}
+  invoke="checked_derived_read(&receiver, "+policy(op.guard)+", "+policy(op.guard)+", |parent, child| "+hand+"(parent, child))"
+  success="(match value { Some(view) => crate::go_native_readonly_snapshot::materialize_readonly_view(view), None => crate::go_memory::Slice::default() }, "+nilError+")"
+ case "write_error":
+  if !child||op.guard==nil||op.guard.Parent!=in.derived.parent||b.receiver==0||len(results)!=1{return fail("actual checked derived write")}
+  invoke="checked_derived_write(&receiver, "+policy(op.guard)+", "+policy(op.guard)+", |parent, child| "+hand+"("+joined("parent","child")+"))"
+  success=nilError
 	default:return fail("actual first v7 operation mode")
 	}
 	var out strings.Builder
@@ -164,7 +191,8 @@ func (in *typedIROwnedV7Input) artifact(e irRustEmitter,b *typedIRManualBinding)
 		WrapperSHA256:typedIRManualDigest(wrapper),Modes:append([]typedIRManualArgMode{},d.spec.Args...),Role:"manual",
 		Wrapper:wrapper,Source:append([]byte(nil),in.rust...),OwnedResourceID:"go.resource/v1:"+in.manifest.Resource.Package+"#"+in.manifest.Resource.Type,
 		DeclarationID:c.Declaration.ID,DeclarationSHA256:c.Declaration.DeclarationSHA256,BodySHA256:c.Declaration.BodySHA256,
-		OwnedABI:op.spec.ABISHA256,OwnedOperation:c.Mode,HandSymbol:op.spec.Hand,VisibleByteInput:visibleReceipt},nil
+		OwnedABI:op.spec.ABISHA256,OwnedOperation:c.Mode,HandSymbol:op.spec.Hand,VisibleByteInput:visibleReceipt,
+  OperationOwner:op.spec.Owner,DelegatedRead:op.delegated},nil
 }
 
 func appendTypedIROwnedV7Assets(e irRustEmitter,root *strings.Builder,out map[string][]byte)error{
@@ -186,10 +214,14 @@ func appendTypedIROwnedV7Assets(e irRustEmitter,root *strings.Builder,out map[st
 	receipt:=typedIRManualAssetReceipt{Schema:"go2rust-manual-adapters/receipt-v6",ManifestPath:filepath.ToSlash(rel),ManifestSHA256:typedIRManualDigest(p.manualPlan.manifest)}
 	if in.manifest.Schema==typedIROwnedV8Schema{receipt.Schema="go2rust-manual-adapters/receipt-v7"}
 	if in.manifest.Schema==typedIROwnedV9Schema{receipt.Schema="go2rust-manual-adapters/receipt-v8"}
+ if in.manifest.Schema==typedIROwnedV10Schema{receipt.Schema="go2rust-manual-adapters/receipt-v9"}
 	resource:=&typedIROwnedV7ResourceReceipt{ID:"go.resource/v1:"+in.manifest.Resource.Package+"#"+in.manifest.Resource.Type,
 		Spec:in.manifest.Resource,HandPath:"src/hand_operations.rs",HandSHA256:typedIRManualDigest(in.rust),
 		RootModulePath:"src/generated_resource.rs",RuntimeSHA256:map[string]string{},ErrorRoots:[]typedIROwnedV7RootReceipt{}}
-	if in.manifest.Schema==typedIROwnedV9Schema{
+	if in.manifest.Schema==typedIROwnedV10Schema{
+  derived,err:=in.derivedReceipt(p,out);if err!=nil{return err};resource.Derived=derived
+ }
+ if in.manifest.Schema==typedIROwnedV9Schema{
 		if in.forwardIR==nil{return fmt.Errorf("missing actual generated forwarder receipt")}
 		forward,err:=in.forwardIR.receipt(p);if err!=nil{return err};resource.OrdinaryForwarding=forward
 	}

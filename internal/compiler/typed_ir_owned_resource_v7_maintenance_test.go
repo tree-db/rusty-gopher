@@ -166,6 +166,24 @@ func TestTypedIROwnedMaintenanceReceiptRejectsMixedSemantics(t *testing.T) {
   files["go2rust-manual-adapters.json"]=raw
   if err:=typedIROwnedReceiptJoin(files,r);err!=nil{t.Fatal("baseline no longer joins",err)}
  })
+ for _,name:=range []string{"derived-group","derived-operation-owner","derived-delegated-read"}{
+  t.Run(name,func(t *testing.T){
+   var changed typedIRManualAssetReceipt
+   if err:=json.Unmarshal(raw,&changed);err!=nil{t.Fatal(err)}
+   switch name{
+   case "derived-group":changed.OwnedResource.Derived=&typedIROwnedV10Receipt{ID:"go.resource/v1:example.com/p#Child"}
+   case "derived-operation-owner":changed.Adapters[0].OperationOwner="owner"
+   case "derived-delegated-read":changed.Adapters[0].DelegatedRead=&typedIROwnedDelegatedRead{ChildID:"go.method/v1:example.com/p#Child.Read"}
+   }
+   forged:=toBytes(changed)
+   var canonical typedIRManualAssetReceipt
+   if err:=typedIROwnedCanonical(forged,&canonical);err!=nil||canonical.Schema!=rec.Schema{t.Fatalf("wrong canonical control: %v",err)}
+   files["go2rust-manual-adapters.json"]=forged
+   if err:=typedIROwnedReceiptJoin(files,r);err==nil{t.Fatal("accepted later derived semantics as v6")}
+   files["go2rust-manual-adapters.json"]=raw
+   if err:=typedIROwnedReceiptJoin(files,r);err!=nil{t.Fatal(err)}
+  })
+ }
  for _,name:=range []string{"duplicate-symbol","duplicate-instance","borrowed-receiver","wrong-abi","mixed-runtime"}{
   t.Run(name,func(t *testing.T){
    var changed typedIRManualAssetReceipt
