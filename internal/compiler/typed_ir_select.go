@@ -64,6 +64,10 @@ func(l *irASTLower) selectStmt(x *ast.SelectStmt,label *types.Label){
         if sent!=nil{row.value=l.coerce(sent,l.contextualValue(sent,row.element),row.element)}
         cases=append(cases,row)
     }
+    if typedIRHasGoSource(l.program)&&(len(cases)!=0||fallback==nil){
+        l.concurrentSelect(x,label,done,cases,fallback)
+        return
+    }
     // A default-only select is just its checked body, no channel
     // runtime dependency. An empty select has no possible operation.
     if len(cases)==0{
@@ -173,20 +177,23 @@ func typedIRSelectScope(p *IRProgram)bool{
     for _,fn:=range p.Functions{
         if fn==nil||len(fn.Blocks)==0||fn.ManualAdapter!=0||fn.localResource!=nil{return false}
     }
-    // Explicitly census checked source as well as today's lowered graph:
-    // adding an independent Go invocation lowering cannot silently
-    // turn these non-reserving readiness probes into concurrent select.
-    if len(p.Files)<2{return false}
+    return !typedIRHasGoSource(p)
+}
+
+// Missing physical source is not an authority for sole-thread probing.
+func typedIRHasGoSource(p *IRProgram)bool{
+    if len(p.Files)<2{return true}
     for _,file:=range p.Files[1:]{
-        if file.AST==nil{return false}
+        if file.AST==nil{return true}
         spawn:=false
         ast.Inspect(file.AST,func(n ast.Node)bool{
             if _,ok:=n.(*ast.GoStmt);ok{spawn=true;return false}
             return !spawn
         })
-        if spawn{return false}
+        if spawn{return true}
     }
-    return true
+    return false
+
 }
 
 func(e irRustEmitter) memorySelect(i IRInstr)(string,bool,error){

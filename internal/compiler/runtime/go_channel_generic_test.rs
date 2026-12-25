@@ -110,3 +110,76 @@ fn close_wakes_unpaired_send_and_empty_receive() {
     assert_eq!(done.recv_timeout(Duration::from_secs(3)).unwrap(),(0,false));
     join.join().unwrap();
 }
+
+#[test]
+fn atomic_select_registration_claim_and_loser_cleanup() {
+    use go_channel::{select_lock, SelectTicket, ReceiveSlot, ReceiveResult, SendResult};
+    let a=Chan::<i64>::make(0);
+    let b=Chan::<i64>::make(0);
+    let slot_a=ReceiveSlot::new();
+    let slot_b=ReceiveSlot::new();
+    let t=SelectTicket::new();
+    let g=select_lock();
+    assert!(!a.ready_recv(&g)&&!b.ready_recv(&g));
+    assert!(a.register_recv(&g,&t,0,&slot_a));
+    assert!(b.register_recv(&g,&t,1,&slot_b));
+    drop(g);
+    let g=select_lock();
+    assert!(a.ready_send(&g)&&b.ready_send(&g));
+    assert!(matches!(b.commit_send(&g,23),SendResult::Sent));
+    assert!(!a.ready_send(&g)); // even before cancellation loser is inactive
+    drop(g);
+    assert_eq!(t.wait().index,1);
+    let g=select_lock();
+    let c1=a.cancel(&g,&t);let c2=b.cancel(&g,&t);
+    drop(g);drop(c1);drop(c2);
+    assert!(matches!(slot_b.take(),ReceiveResult::Value(23)));
+    let a2=a.clone();
+    let w=thread::spawn(move||a2.send(31));
+    assert_eq!(a.recv(),(31,true));
+    w.join().unwrap();
+}
+
+#[test]
+fn one_ticket_cannot_pair_with_itself() {
+    use go_channel::{select_lock, SelectTicket, ReceiveSlot, ReceiveResult};
+    let q=Chan::<i64>::make(0);
+    let slot=ReceiveSlot::new();
+    let t=SelectTicket::new();
+    let g=select_lock();
+    assert!(q.register_send(&g,&t,0,12).is_ok());
+    assert!(q.register_recv(&g,&t,1,&slot));
+    drop(g);
+    // A separate real operation is required to claim either registration.
+    assert_eq!(q.recv(),(12,true));
+    assert_eq!(t.wait().index,0);
+    let g=select_lock();
+    assert!(!q.ready_send(&g)&&!q.ready_recv(&g));
+    let c=q.cancel(&g,&t);drop(g);drop(c);
+    q.close();
+    let g=select_lock();
+    assert!(q.ready_send(&g)&&q.ready_recv(&g));
+    assert!(matches!(q.commit_recv(&g),ReceiveResult::Closed));
+    drop(g);
+}
+
+#[test]
+fn closed_send_and_receive_share_one_ticket() {
+    use go_channel::{select_lock,SelectTicket,ReceiveSlot,ReceiveResult,SendResult};
+    let q=Chan::<i64>::make(0);
+    let t=SelectTicket::new();
+    let slot=ReceiveSlot::new();
+    let g=select_lock();
+    assert!(q.register_send(&g,&t,0,7).is_ok());
+    assert!(q.register_recv(&g,&t,1,&slot));
+    drop(g);
+    q.close();
+    let chosen=t.wait();
+    if chosen.index==0 {assert!(chosen.closed_send);} else {
+        assert_eq!(chosen.index,1);assert!(!chosen.closed_send);
+        assert!(matches!(slot.take(),ReceiveResult::Closed));
+    }
+    let g=select_lock();
+    assert!(matches!(q.commit_send(&g,8),SendResult::Closed(8)));
+    let c=q.cancel(&g,&t); drop(g);drop(c);
+}
