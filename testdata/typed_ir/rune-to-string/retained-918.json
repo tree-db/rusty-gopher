@@ -1,0 +1,82 @@
+{
+  "cases": [
+    {
+      "batch_sha256": "33e60904d8faf4c29945d4140875695bef836c1aee9a03b6e8326a50aacdbf5c",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 4,
+        "detail": "builtin panic with opaque imported package unicode/utf8 requires the unwind owner",
+        "line": 30,
+        "path": "utf.go"
+      },
+      "id": "utf",
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "prior_primary": {
+        "code": "typed-ir-unsupported",
+        "column": 10,
+        "detail": "unicode/utf8 provider only supports direct canonical ValidString and RuneCountInString calls",
+        "line": 28,
+        "path": "utf.go"
+      },
+      "same_primary_as_prior": false,
+      "source_sha256": "9195b0299fbe5c193c2c03c536dff233d33e4e6b675b9f3d2bde4f2e3a35627c",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "922e9d578548022f5148cfc8c193d42a6646a6e921fded5c86f04f6c61fc2508",
+        "stdout": "df2c1a422ec14d08f1647f2b062ed9d62a30d018d2e8f7c4f63458021c497671"
+      }
+    },
+    {
+      "batch_sha256": "2a80679042440e8188e73ff4afea9fa28b021124bd7fc3530a1e8e429347f952",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 6,
+        "detail": "typed-ir conversion crate::go_memory::Slice<i32> -> Vec<u8> not yet lowered",
+        "line": 100,
+        "path": "string.go"
+      },
+      "id": "ken-string",
+      "native": {
+        "exit": 0,
+        "stderr": "16ff1d182b1c0f027c1d14c95b7afa6bc67e42ddc093ead21a5363d116e40d20",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "prior_primary": {
+        "code": "typed-ir-unsupported",
+        "column": 3,
+        "detail": "builtin panic not yet lowered",
+        "line": 31,
+        "path": "string.go"
+      },
+      "same_primary_as_prior": false,
+      "source_sha256": "307c1b00298b86d2ce3bb50db40021de7dd548e31afa95f585418efcf46ec8f9",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "92189da07ad97eef6dd6753c7151b0ef7d93b2dc20f436ed3c189a6afe673190",
+        "stdout": "f5a767efde79c4273bafb6ae4656d71ac7d5934c4b169cec9ebd1d9b93caa665"
+      }
+    }
+  ],
+  "compiler_sha256": "8e28b1e6136badb4cd105b9b14455a77c4dc1cafef49ed05a72c1422a508d825",
+  "go": "go version go1.26.3 linux/amd64",
+  "native_reexecution": false,
+  "prior_native": {
+    "artifact": 17842521729,
+    "artifact_sha256": "2d9b4ce4a4a3d0915f1b32cd6e814f5beb54d3a4b4fb1ee24b3aa5b877406571",
+    "pr": 909,
+    "receipt_path": "testdata/typed_ir/utf8-rune-decode/retained-909-native.json",
+    "receipt_sha256": "254e1d66159b06d8aca6fc79d572e307d4c2ef22e93f30b87784a65cb7b5391a",
+    "run": 51769400185
+  },
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "schema": "rusty-gopher-ordinary-retained-native-retry/v1",
+  "selection_sha256": "925e326c08f32ed2992a326448df12b49c0295901ad54e55b020534e8a130da4"
+}
