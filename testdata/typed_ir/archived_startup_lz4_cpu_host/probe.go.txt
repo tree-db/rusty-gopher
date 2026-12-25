@@ -1,0 +1,6 @@
+package lz4block
+
+// Authored witness only: observe the two exact original startup globals.
+func StartupCapabilityPair() (bool, bool) {
+    return hasAVX2, hasPrefetchW
+}

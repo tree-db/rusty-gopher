@@ -1,0 +1,57 @@
+{
+  "schema": "go2rust-retained-startup-host-source-subset/v1",
+  "owner": "github.com/pierrec/lz4/v4/internal/lz4block",
+  "module": "github.com/pierrec/lz4/v4",
+  "version": "v4.1.36-0.20261212211254-8812da3e29e4",
+  "go_language": "1.22",
+  "source_subset": [
+    {
+      "name": "cpu_amd64.go",
+      "role": "go",
+      "bytes": 596,
+      "sha256": "7893e1dec54c9490bd3b6465d5e008d68532465798c2e1e3e8bf7348617db651"
+    },
+    {
+      "name": "cpu_amd64.s",
+      "role": "assembly",
+      "bytes": 988,
+      "sha256": "333f68b00ebba99e19e91bcce2c5ab9d820a2fc663c06d51c330a6484a4b954c"
+    }
+  ],
+  "object": {
+    "source": "cpu_amd64.s",
+    "member": "cpu_amd64.o",
+    "archive_bytes": 592412,
+    "archive_sha256": "86580029ca505b0dabec94b19348d3625659ed2b5fdbcb9bf54b9d7ac5547cc5",
+    "object_bytes": 2467,
+    "object_sha256": "9b388f32a203544db95ad7b7da48d5d47689301e61d9e248cb567da8f19fc1b7",
+    "prior_nm_bytes": 703,
+    "prior_nm_sha256": "9573daac7ca3797ce2ba4a014ad6b97042be33002a0ef21f27f40a9f286030f5"
+  },
+  "authored": {
+    "go_observer": {
+      "file": "probe.go.txt",
+      "sha256": "f1892bf5db49fb9e9b709993ab11eb3fefbe3773b6069ae5c4d0cfd43ae0f2eb"
+    },
+    "go_main": {
+      "file": "main.go.txt",
+      "sha256": "5cf46670ec9b6d611b5fdb1ab369c8a7b9b10e4e2d291a3111ddd27c8a34f3b4"
+    },
+    "rust_kernel": {
+      "file": "cpu_capabilities.rs",
+      "sha256": "26493153056d5f9069561f17488c8947a6cfe39c845ebd639a31807c7577bbac"
+    },
+    "rust_main": {
+      "file": "main.rs",
+      "sha256": "e743829e2701c3faa6045db9baa9a8df60d26e2397552fd7245db58d9099bf8f"
+    },
+    "license": {
+      "file": "UPSTREAM-LICENSE",
+      "sha256": "6a358d2540ca14048f02d366f23787c0a480157e58f058113f0e27168dd4e447"
+    }
+  },
+  "result_labels": [
+    "avx2",
+    "prefetchw"
+  ]
+}

@@ -1,0 +1,8 @@
+package main
+
+import "github.com/pierrec/lz4/v4/internal/lz4block"
+
+func main() {
+    avx2, prefetchw := lz4block.StartupCapabilityPair()
+    println("avx2", avx2, "prefetchw", prefetchw)
+}
