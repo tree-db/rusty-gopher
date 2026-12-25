@@ -165,6 +165,8 @@ const (
 	IRManualInit // explicit verified local value initializer; Index is its manual initializer ID
 	IRNativeReceiverGuard // effect-only checked opaque receiver formation before deferred operands
 	IRManualLocalResourceInvoke // explicit ordinary checked local resource sole wrapper call
+	IRChanSend // sampled actual checked channel and Go element
+	IRChanRecv // sampled channel, zero/one/two results with optional status
 )
 type IRReceiverMode uint8
 const (

@@ -887,6 +887,8 @@ func (e irRustEmitter) memoryInstruction(i IRInstr) (string, bool, error) {
 		return e.value(i.Results[0]) + " = " + expr + ";\n", true, nil
 	}
 	switch i.Op {
+	case IRChanSend, IRChanRecv:
+		return e.memoryChannelTransfer(i)
 	case IRDeclare:
 		if i.Symbol != 0 && int(i.Symbol) < len(e.p.Symbols) && e.p.Symbols[i.Symbol].Global {
 			return "", false, nil

@@ -83,6 +83,55 @@ func(e irRustEmitter) memoryChannelClose(i IRInstr)(string,bool,error){
     return "("+e.value(i.Inputs[0])+").close();\n",true,nil
 }
 
+// Transfer uses the same checked Go copy and zero representation as ordinary
+// local values. The channel handle is sampled before the sent value and the
+// receiving runtime constructs its zero only when the closed buffer is drained.
+func(e irRustEmitter) memoryChannelTransfer(i IRInstr)(string,bool,error){
+    // New transfer operations may publish aliases to a live channel.
+    // Existing restricted ownership, capacity, and foreign-effect proofs
+    // have not been extended to account for that escape.
+    p:=e.p
+    if p==nil||p.archiveSource!=nil||p.privateBoundedValueAppend!=nil||p.privateBoundedValueAppendPhases!=nil||
+        p.manualPlan!=nil||p.localSourceDisposition!=nil||p.selectedSourceDispositions!=nil||
+        p.selectedSourceUse!=nil||p.privateInitializerPartition!=nil||p.selectedSubsetUse!=nil||p.selectedSubsetEndian!=nil||
+        p.boundedSpreadAppend!=nil||p.manualResourcePlan!=nil||p.manualOrdinaryResources!=nil||
+        p.manualLocalResourceSource!=nil||p.manualLocalResourcePlan!=nil||p.manualUnsafeRegions!=nil||
+        p.externalPlan!=nil||p.externalValueStartup!=nil||p.externalValueEmission!=nil||p.externalManualProvider!=nil||
+        p.dependencyCapsuleInput!=nil||p.dependencyCapsuleProgram!=nil||p.capsuleProgress!=nil{
+        return "",true,fmt.Errorf("typed channel transfer requires the ordinary generated ownership profile")
+    }
+    if len(i.Inputs)==0{return "",true,fmt.Errorf("typed channel: missing transfer operand")}
+    id,ok:=e.memoryValueType(i.Inputs[0])
+    if !ok||id!=i.Type{return "",true,fmt.Errorf("typed channel: different checked transfer type")}
+    q,err:=e.checkedChannelRepresentation(id);if err!=nil{return "",true,err}
+    shape,_:=e.memoryShape(id)
+    elem:=shape.Elem
+    sameElem:=func(v IRValueID)bool{
+        t,ok:=e.memoryValueType(v)
+        return ok&&int(t)<len(e.p.Types)&&e.p.Types[t].Go!=nil&&types.Identical(e.p.Types[t].Go,q.Elem())
+    }
+    ch:="("+e.value(i.Inputs[0])+")"
+    if i.Op==IRChanSend{
+        if len(i.Inputs)!=2||len(i.Results)!=0||q.Dir()==types.RecvOnly||!sameElem(i.Inputs[1]){
+            return "",true,fmt.Errorf("typed channel: invalid checked send")
+        }
+        return ch+".send(("+e.value(i.Inputs[1])+").clone());\n",true,nil
+    }
+    if i.Op!=IRChanRecv||len(i.Inputs)!=1||len(i.Results)>2||q.Dir()==types.SendOnly||
+        len(i.Results)>0&&!sameElem(i.Results[0]){
+        return "",true,fmt.Errorf("typed channel: invalid checked receive")
+    }
+    zero,err:=e.zero(elem);if err!=nil{return "",true,err}
+    call:=ch+".recv_with(|| "+zero+")"
+    switch len(i.Results){
+    case 0:return "let _ = "+call+";\n",true,nil
+    case 1:return e.value(i.Results[0])+" = "+call+".0;\n",true,nil
+    case 2:return fmt.Sprintf("{ let (__rg_channel_value, __rg_channel_ok) = %s; %s = __rg_channel_value; %s = __rg_channel_ok; }\n",
+        call,e.value(i.Results[0]),e.value(i.Results[1])),true,nil
+    }
+    return "",true,fmt.Errorf("typed channel: malformed result count")
+}
+
 // Only reachable typed value/record/signature roots select the actual
 // generic runtime module. An unrelated source or name cannot select it.
 func typedIRUsesChannel(p *IRProgram,roots []IRTypeID)bool{

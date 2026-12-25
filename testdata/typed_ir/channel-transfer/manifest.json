@@ -1,0 +1,48 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 946,
+    "run": 51781189163,
+    "artifact": 17845994453,
+    "artifact_sha256": "c1bb1919c14e0ccb80edc3210e1c936393da1b870b9e09add9f164bf5e70404f",
+    "receipt_path": "testdata/typed_ir/channel-core/retained-946.json",
+    "receipt_sha256": "0ab861ff0f4946cbb27368bbb57dbb9ba2ea9c673426bb7997c036847c08e8be"
+  },
+  "cases": [
+    {
+      "id": "buffered-transfer-range",
+      "neutral_source": "package main\ntype Truth bool\ntype Number int\nfunc put(c chan<- Number, n Number){ c<-n }\nfunc take(c <-chan Number) Number { return <-c }\nfunc get(c chan Number) chan Number { println(90); return c }\nfunc item(n Number) Number { println(91); return n }\nfunc main(){\n    c:=make(chan Number,5)\n    put(c,1)\n    get(c)<-item(2)\n    println(take(c),len(c),cap(c))\n    var ok Truth\n    var n Number\n    n,ok=<-c\n    println(n,ok,len(c))\n    c<-3\n    <-c\n    close(c)\n    n,ok=<-c\n    println(n,ok,<-c)\n    z:=make(chan [0]byte,2)\n    z<-[0]byte{}\n    z<-[0]byte{}\n    println(len(z),cap(z))\n    close(z)\n    _,ok=<-z\n    println(ok,len(z))\n    _,ok=<-z\n    println(ok,len(z))\n    _,ok=<-z\n    println(ok,len(z))\n    a:=make(chan [2]int,1)\n    value:=[2]int{3,4}\n    a<-value\n    value[0]=55\n    copied:=<-a\n    println(copied[0],value[0])\n    s:=make(chan []int,1)\n    slice:=[]int{6,7}\n    s<-slice\n    slice[0]=8\n    received:=<-s\n    println(received[0],len(received))\n    p:=make(chan *int,1)\n    local:=11\n    p<-&local\n    local=12\n    pointer:=<-p\n    println(*pointer)\n    close(p)\n    pointer,ok=<-p\n    println(pointer==nil,ok)\n    c2:=make(chan Number,3)\n    c2<-4; c2<-5; c2<-6; close(c2)\n    for x:=range get(c2){ println(x) }\n    n=99\n    for n=range c2{ println(88) }\n    println(n)\n    c3:=make(chan int,2)\n    c3<-1;c3<-2;close(c3)\n    for range c3{ println(77) }\n    println(len(c3))\n}\n",
+      "required_markers": [
+        ".send(",
+        ".recv_with(",
+        ".close()"
+      ]
+    },
+    {
+      "id": "chan-select4",
+      "source": {
+        "path": "test/chan/select4.go",
+        "bytes": 513,
+        "git": "500364038566baba9a65f953a01dabde30171212",
+        "sha256": "81c76a2927b32797f15ba99c8895f787890060dafea570845ad9f6e3be8e5b9f"
+      },
+      "output": null
+    }
+  ],
+  "prior_candidate": {
+    "path": "testdata/typed_ir/channel-core/retained-946.json",
+    "sha256": "0ab861ff0f4946cbb27368bbb57dbb9ba2ea9c673426bb7997c036847c08e8be",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 2,
+      "detail": "channel send needs the IR channel runtime",
+      "line": 22,
+      "path": "select4.go"
+    }
+  }
+}
