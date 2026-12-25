@@ -39,6 +39,8 @@ type typedIRRustCheckReport struct {
     MapScope string `json:"map_scope,omitempty"`
     SourceIntact bool `json:"source_intact"`
     SourceMapSHA256 string `json:"source_map_sha256,omitempty"`
+    ExpectedSourceMapSHA256 string `json:"expected_source_map_sha256,omitempty"`
+    MapIntegrity string `json:"map_integrity,omitempty"`
     ProjectSnapshotSHA256 string `json:"project_snapshot_sha256,omitempty"`
     SourceMap *typedIRRustSourceMap `json:"source_map,omitempty"`
     PackageID string `json:"package_id,omitempty"`
@@ -219,13 +221,35 @@ func typedIRRustCheckPackageID(raw []byte,dir,target string)(string,error){
     }
     return p.ID,nil
 }
+// A caller-pinned emitted map authenticates exact translation-time bytes
+// only if the caller obtained the pin independently. A legacy map is
+// derived, not emitted; even a matching pin never invents body intervals.
+func typedIRRustCheckMapIntegrity(scope, actual, expected string)(string,error){
+    if expected==""{return "local_consistency_only",nil}
+    if !typedIRManualCanonicalDigest(expected){
+        return "invalid_pin",fmt.Errorf("expected source-map SHA256 must be 64 lowercase hexadecimal characters")
+    }
+    if actual!=expected{
+        return "pin_mismatch",fmt.Errorf("source-map SHA256 differs from independently supplied expectation")
+    }
+    switch scope{
+    case "emitted":return "caller_pinned_emitted",nil
+    case "legacy_manual_only":return "caller_pinned_legacy_derived",nil
+    default:return "",fmt.Errorf("unrecognized source-map integrity scope")
+    }
+}
+
 func typedIRRunRustCheck(dir string)*typedIRRustCheckReport{
-    r:=&typedIRRustCheckReport{Schema:"go2rust-rust-check-diagnostics/v1",Project:dir,Phase:"source_custody",Status:"failed"}
+    return typedIRRunRustCheckWithExpectedSourceMap(dir,"")
+}
+
+func typedIRRunRustCheckWithExpectedSourceMap(dir,expected string)*typedIRRustCheckReport{
+    r:=&typedIRRustCheckReport{Schema:"go2rust-rust-check-diagnostics/v1",Project:dir,Phase:"source_custody",Status:"failed",
+        ExpectedSourceMapSHA256:expected}
     stop:=func(err error)*typedIRRustCheckReport{r.Failure=err.Error();return r}
     sourceMap,before,err:=typedIRRustCheckSnapshot(dir)
     if err!=nil{return stop(err)}
     r.MapScope=sourceMap.Scope
-    r.SourceMap=sourceMap
     r.SourceIntact=true
     // For legacy output this is the exact derived manual-only map bytes,
     // not a claim that the old compiler emitted a generated body map.
@@ -235,6 +259,11 @@ func typedIRRunRustCheck(dir string)*typedIRRustCheckReport{
         raw,err:=json.Marshal(sourceMap);if err!=nil{return stop(err)}
         r.SourceMapSHA256=typedIRManualDigest(raw)
     }
+    // Verify the external expectation before staging, selecting or running
+    // any tool, and before publishing or using a map for attribution.
+    r.MapIntegrity,err=typedIRRustCheckMapIntegrity(r.MapScope,r.SourceMapSHA256,expected)
+    if err!=nil{return stop(err)}
+    r.SourceMap=sourceMap
     r.ProjectSnapshotSHA256,err=typedIRRustCheckSnapshotSHA(before)
     if err!=nil{return stop(err)}
     recheckOriginal:=func()error{
@@ -348,6 +377,7 @@ func typedIRRustCheckWriteReport(path string,r *typedIRRustCheckReport)error{
 }
 func typedIRPrintRustCheckReport(path string,r *typedIRRustCheckReport){
     fmt.Printf("Rust diagnostics: %s (%s, %s)\n",r.Status,r.Phase,r.MapScope)
+    if r.MapIntegrity!=""{fmt.Printf("  Source-map integrity: %s\n",r.MapIntegrity)}
     if r.Failure!=""{fmt.Printf("  %s\n",r.Failure)}
     if r.Cargo!=nil{
         groups:=map[string][]typedIRCargoDiagnostic{}
@@ -378,7 +408,14 @@ func runTypedIRDiagnoseRust(args []string)int{
     f:=flag.NewFlagSet("diagnose-rust",flag.ContinueOnError)
     generated:=f.String("generated","","canonical existing generated ordinary crate")
     report:=f.String("report","","fresh JSON report outside generated crate")
+    expected:=f.String("expected-source-map-sha256","","independently retained exact source-map SHA256")
     if f.Parse(args)!=nil||*generated==""||*report==""||f.NArg()!=0{return 2}
+    expectedSpecified:=false
+    f.Visit(func(option *flag.Flag){if option.Name=="expected-source-map-sha256"{expectedSpecified=true}})
+    if expectedSpecified&&!typedIRManualCanonicalDigest(*expected){
+        fmt.Fprintln(os.Stderr,"expected source-map SHA256 must be 64 lowercase hexadecimal characters")
+        return 2
+    }
     dir,err:=typedIRProjectSnapshotDirectory(*generated)
     if err!=nil{fail("typed-ir-rust-diagnostics",err.Error())}
     dst,err:=filepath.Abs(*report)
@@ -388,7 +425,7 @@ func runTypedIRDiagnoseRust(args []string)int{
         fail("typed-ir-rust-diagnostics","fresh canonical external JSON report required")
     }
     if _,err=os.Lstat(dst);!os.IsNotExist(err){fail("typed-ir-rust-diagnostics","diagnostic report already exists or cannot be proved fresh")}
-    r:=typedIRRunRustCheck(dir)
+    r:=typedIRRunRustCheckWithExpectedSourceMap(dir,*expected)
     if err=typedIRRustCheckWriteReport(dst,r);err!=nil{fail("typed-ir-rust-diagnostics",err.Error())}
     typedIRPrintRustCheckReport(dst,r)
     if r.Status!="checked"{return 2};return 0

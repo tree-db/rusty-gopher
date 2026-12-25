@@ -595,6 +595,12 @@ func newTypedIRProgramWithSourceCustody(c *Compiler,d *typedIRDependencyCapsuleL
 			}
 		}
 	}
+	if archive!=nil{
+		var err error
+		p.InitPackages,err=archive.projectedStartupOrder(p)
+		if err!=nil{return nil,err}
+		return p,nil
+	}
 	// Go's package initialization order is dependency first, with source
 	// package import-path ordering independent of the Rust output layout.
 	seen:=map[IRPackageID]bool{}

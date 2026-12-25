@@ -630,6 +630,9 @@ func (e irRustEmitter) memoryConvert(i IRInstr) (string, bool, error) {
 	if a.Kind == IRTypeBasic && a.Basic == types.String && b.Kind == IRTypeSlice && e.memoryByteType(b.Elem) {
 		return "crate::go_memory::Slice::literal((" + e.value(i.Inputs[0]) + ").clone())", true, nil
 	}
+	if a.Kind == IRTypeBasic && a.Basic == types.String && b.Kind == IRTypeSlice {
+		return e.memoryRuneSliceConvert(i, from, to, b)
+	}
 	if a.Kind == IRTypeSlice && e.memoryByteType(a.Elem) && b.Kind == IRTypeBasic && b.Basic == types.String {
 		return "(" + e.value(i.Inputs[0]) + ").to_vec()", true, nil
 	}

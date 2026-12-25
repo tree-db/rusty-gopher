@@ -18,10 +18,13 @@ source and Rust paths. The archive receipt and file manifest record the module
 and byte identities; local and extracted sources and metadata are checked again
 before publication.
 
-All source initializers must already be ordered by dependencies, and all
-selected opaque imports must already precede them. Existing stock startup
-checks still apply, including for blank imports. The profile does not infer a
-general Go linker schedule or qualify an unchanged third-party application.
+All selected opaque imports must already precede source initialization.
+Independent source initializers follow the full checked package import graph:
+choose the lexically first currently-ready import path, including packages
+without an initializer and opaque packages, then project the order to generated
+source owners. Existing stock startup checks still apply, including for blank
+imports. This does not infer arbitrary opaque initialization effects or qualify
+an unchanged third-party application.
 It does not change what the ordinary loader does for ineligible profiles.
 
 ## Reproduce the scoped qualification
@@ -37,16 +40,18 @@ GOENV=off GOTOOLCHAIN=local CGO_ENABLED=0 go build -buildvcs=true -o "$work/go2r
 GOENV=off GOTOOLCHAIN=local CGO_ENABLED=0 \
   RG_ORDINARY_ARCHIVE_CLI="$work/go2rust" \
   RG_ORDINARY_ARCHIVE_EVIDENCE="$work/evidence" \
-  go test -tags=rg_ordinary_archive_replay ./internal/compiler -count=1 -run '^TestTypedIROrdinaryArchivedSource(Production|Replay)$' -v
+  go test -tags=rg_ordinary_archive_replay ./internal/compiler -count=1 -run '^TestTypedIR(OrdinaryArchivedSource(Production|Replay)|ArchivedStartupSchedule)$' -v
 ```
 
 The authored command uses two distinct versioned modules and observes their
 variable initialization, explicit `init` functions and command entry. It builds
 and runs real native Go and Go-free Rust debug/release. The replay retains process
 stdout, stderr and exit status; manifests; and rustc dependency records that name
-both external files. Three additional Go-valid CLI cases verify refusal of
-unrepresented stock startup, incomparable source initialization, and an opaque
-action that does not precede all source initializers. The external-process replay
+all generated counterpart files, including the silent package. Two additional Go-valid CLI cases verify refusal of
+unrepresented stock startup and an opaque action that does not precede all
+source initializers. The former incomparable source startup becomes a positive
+native-vs-Rust test, and a new external-module diamond with a silent package and
+import-order twin checks the exact lexical-ready order. The external-process replay
 is compiled only with `rg_ordinary_archive_replay` and fails if its required inputs
 are absent. The ordinary untagged compiler test checks canonical identity,
 replacement refusal, and invalidation after a local or extracted source change. An explicitly requested Darwin/arm64 run with Rust

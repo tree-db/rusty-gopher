@@ -43,7 +43,86 @@ const archiveTestMod = "module example.test/command\n\ngo 1.26.3\n\nrequire (\n\
 // Seed a local module proxy using authored original modules. The real Go
 // driver calculates all normal go.sum entries; neither replace nor an
 // alternate Go manifest participates. This never contacts a network proxy.
-type archiveTestVariation struct{ base, main, peer string }
+type archiveTestVariation struct {
+	base, main, peer string
+	diamond          bool
+}
+
+type archiveTestMember struct{ name, body string }
+type archiveTestModule struct {
+	path, require string
+	members       []archiveTestMember
+}
+
+const archiveTestDiamondMod = "module example.test/command\n\ngo 1.26.3\n\nrequire example.test/archive v1.0.0\n"
+const archiveTestDiamondMain = `package main
+import ("fmt"; _ "example.test/archive/a"; _ "example.test/archive/aa")
+func main(){fmt.Println("main")}
+`
+const archiveTestDiamondMainTwin = `package main
+import ("fmt"; _ "example.test/archive/aa"; _ "example.test/archive/a")
+func main(){fmt.Println("main")}
+`
+const archiveTestDiamondOutput = "b\naa\nz\na\nmain\n"
+
+func archiveTestModules(v archiveTestVariation) []archiveTestModule {
+	if v.diamond {
+		return []archiveTestModule{{path: "example.test/archive", members: []archiveTestMember{
+			{"a/node.go", `package a
+import ("fmt"; _ "example.test/archive/m")
+func init(){fmt.Println("a")}
+`},
+			{"aa/node.go", `package aa
+import ("fmt"; _ "example.test/archive/b")
+func init(){fmt.Println("aa")}
+`},
+			{"b/node.go", `package b
+import "fmt"
+func init(){fmt.Println("b")}
+`},
+			{"m/node.go", `package m
+import _ "example.test/archive/z"
+`},
+			{"z/node.go", `package z
+import "fmt"
+func init(){fmt.Println("z")}
+`},
+		}}}
+	}
+	modules := []archiveTestModule{
+		{path: "example.test/base", members: []archiveTestMember{{"same.go", v.base}}},
+		{path: "example.test/middle", require: "\nrequire example.test/base v1.0.0\n", members: []archiveTestMember{{"same.go", archiveTestMiddle}}},
+	}
+	if v.peer != "" {
+		modules[1].members = append(modules[1].members, archiveTestMember{"peer/same.go", v.peer})
+	}
+	return modules
+}
+
+func (v archiveTestVariation) mainName() string {
+	if v.diamond {
+		return "main.go"
+	}
+	return "same.go"
+}
+
+func (v archiveTestVariation) mainMod() string {
+	if v.diamond {
+		return archiveTestDiamondMod
+	}
+	return archiveTestMod
+}
+
+func (v archiveTestVariation) expectedStdout() string {
+	if v.diamond {
+		return archiveTestDiamondOutput
+	}
+	if v.peer != "" {
+		return strings.Replace(archiveTestOutput, "command var", "peer 1\ncommand var", 1)
+	}
+	return archiveTestOutput
+}
+
 
 func archiveTestMakeFixture(t *testing.T, variation archiveTestVariation) string {
 	t.Helper()
@@ -63,10 +142,7 @@ func archiveTestMakeFixture(t *testing.T, variation archiveTestVariation) string
 		}
 	}
 	const version = "v1.0.0"
-	for _, dep := range []struct{ path, src, require string }{
-		{"example.test/base", variation.base, ""},
-		{"example.test/middle", archiveTestMiddle, "\nrequire example.test/base v1.0.0\n"},
-	} {
+	for _, dep := range archiveTestModules(variation) {
 		dir := filepath.Join(proxy, filepath.FromSlash(dep.path), "@v")
 		if err = os.MkdirAll(dir, 0700); err != nil {
 			t.Fatal(err)
@@ -76,10 +152,7 @@ func archiveTestMakeFixture(t *testing.T, variation archiveTestVariation) string
 		write(filepath.Join(dir, version+".info"), []byte("{\"Version\":\"v1.0.0\",\"Time\":\"2026-01-01T00:00:00Z\"}\n"))
 		var out bytes.Buffer
 		zw := zip.NewWriter(&out)
-		members := []struct{ name, body string }{{"go.mod", mod}, {"same.go", dep.src}}
-		if dep.path == "example.test/middle" && variation.peer != "" {
-			members = append(members, struct{ name, body string }{"peer/same.go", variation.peer})
-		}
+		members := append([]archiveTestMember{{"go.mod", mod}}, dep.members...)
 		for _, member := range members {
 			f, err := zw.Create(dep.path + "@" + version + "/" + member.name)
 			if err != nil {
@@ -94,8 +167,8 @@ func archiveTestMakeFixture(t *testing.T, variation archiveTestVariation) string
 		}
 		write(filepath.Join(dir, version+".zip"), out.Bytes())
 	}
-	write(filepath.Join(app, "go.mod"), []byte(archiveTestMod))
-	write(filepath.Join(app, "same.go"), []byte(variation.main))
+	write(filepath.Join(app, "go.mod"), []byte(variation.mainMod()))
+	write(filepath.Join(app, variation.mainName()), []byte(variation.main))
 	t.Setenv("GOMODCACHE", cache)
 	// Go writes versioned module directories read-only; change only this
 	// disposable fixture's own permissions so testing can remove it.
@@ -240,8 +313,32 @@ func TestTypedIROrdinaryArchivedSourceProduction(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			app := archiveTestMakeFixture(t, row.variation)
 			out, err := loadTypedIRWithOrdinaryArchiveIntent(app, ".", "omit", "", "", "", false, nil, "", "", true)
-			if out != nil || err == nil || !strings.Contains(err.Error(), row.diagnostic) {
-				t.Fatalf("unproved startup not refused: %v", err)
+			if row.diagnostic != "" {
+				if out != nil || err == nil || !strings.Contains(err.Error(), row.diagnostic) {
+					t.Fatalf("unproved startup not refused: %v", err)
+				}
+				return
+			}
+			if err != nil || out == nil || out.archiveSource == nil {
+				t.Fatalf("complete known source startup refused: %v", err)
+			}
+			var owners []string
+			for _, id := range out.InitPackages {
+				owners = append(owners, out.Packages[id].Path)
+			}
+			want := []string{"example.test/base", "example.test/middle", "example.test/middle/peer", "example.test/command"}
+			if row.variation.diamond {
+				want = []string{"example.test/archive/b", "example.test/archive/aa", "example.test/archive/z", "example.test/archive/m", "example.test/archive/a", "example.test/command"}
+			}
+			if !slices.Equal(owners, want) {
+				t.Fatalf("different full graph source projection: %v, want %v", owners, want)
+			}
+			if err = out.checkSourceSnapshot(); err != nil {
+				t.Fatal(err)
+			}
+			out.InitPackages[0], out.InitPackages[1] = out.InitPackages[1], out.InitPackages[0]
+			if err = out.checkSourceSnapshot(); err == nil || !strings.Contains(err.Error(), "startup order") {
+				t.Fatalf("changed startup order accepted: %v", err)
 			}
 		})
 	}
@@ -263,7 +360,38 @@ func init(){fmt.Println("peer", Value)}
 	return []archiveTestStartupCase{
 		{"ordered", archiveTestVariation{base: archiveTestBase, main: archiveTestMain}, ""},
 		{"unsupported-stock-startup", archiveTestVariation{base: strings.Replace(archiveTestBase, `import "fmt"`, `import ("fmt"; _ "strings")`, 1), main: archiveTestMain}, "typed-ir external package initialization not yet lowered: strings"},
-		{"incomparable-dependency-startup", archiveTestVariation{base: archiveTestBase, main: strings.Replace(archiveTestMain, entry, `import ("example.test/middle"; _ "example.test/middle/peer")`, 1), peer: peer}, "unproved relative order of archived source initializers: example.test/base and example.test/middle/peer"},
+		{"incomparable-dependency-startup", archiveTestVariation{base: archiveTestBase, main: strings.Replace(archiveTestMain, entry, `import ("example.test/middle"; _ "example.test/middle/peer")`, 1), peer: peer}, ""},
 		{"unproved-opaque-predecessor", archiveTestVariation{base: archiveTestBase, main: strings.Replace(archiveTestMain, entry, `import ("example.test/middle"; _ "strings")`, 1)}, "unproved opaque startup predecessor of archived source example.test/base: strings"},
+		{"diamond", archiveTestVariation{main: archiveTestDiamondMain, diamond: true}, ""},
+		{"diamond-import-twin", archiveTestVariation{main: archiveTestDiamondMainTwin, diamond: true}, ""},
+	}
+}
+
+func TestTypedIRArchivedStartupSchedule(t *testing.T) {
+	pkg := func(name string, imports ...string) typedIRSelectedListPackage {
+		return typedIRSelectedListPackage{GoPackage: GoPackage{ImportPath: name, Imports: imports}}
+	}
+	// "zz" is opaque and "z" silent; projecting opaque nodes first
+	// would incorrectly schedule b before a.
+	input := []typedIRSelectedListPackage{
+		pkg("b", "zz"), pkg("a", "z", "zz"), pkg("zz"), pkg("z"),
+	}
+	want := []string{"z", "zz", "a", "b"}
+	for _, rows := range [][]typedIRSelectedListPackage{input, {input[3], input[2], input[1], input[0]}} {
+		got, err := typedIRArchivedStartupSchedule(rows)
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("different lexical-ready full order: %v %v", got, err)
+		}
+	}
+	for _, rows := range [][]typedIRSelectedListPackage{
+		nil,
+		{pkg("x"), pkg("x")},
+		{pkg("x", "x")},
+		{pkg("x", "absent")},
+		{pkg("x", "y"), pkg("y", "x")},
+	} {
+		if got, err := typedIRArchivedStartupSchedule(rows); err == nil || got != nil {
+			t.Fatalf("invalid complete startup graph accepted: %v %v", got, err)
+		}
 	}
 }

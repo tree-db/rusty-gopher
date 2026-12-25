@@ -1,0 +1,21 @@
+{
+  "schema": "rusty-gopher-independent-manual-correction/v1",
+  "historical": {
+    "pr": 862,
+    "head": "24bceb0a664689c40e288ac35253fe86e4568bac",
+    "run": 51647811318,
+    "artifact": 17793278466,
+    "archive_sha256": "b2e003fb02fe5dc439c55b9e95c45930d5182cc2ed6fcd6ad118a4f66c1186c3",
+    "placement": "case-2/manualEdit-debug-build",
+    "outcome": "FAIL: two E0308 in user-authored Rust, index type usize instead of readonly adapter i64"
+  },
+  "original_packet_sha256": "00ce7c43cc36fe616002efa7cc26deb04c45bdb31d66f381c36beea3504d2826",
+  "case_index": 1,
+  "declaration": "go.func/v1:example.invalid/independent/ridgestamps#Tally",
+  "file": "owned/bridge.rs",
+  "old_line": "    let mut i = 0usize;",
+  "new_line": "    let mut i = 0i64;",
+  "old_sha256": "01bb4429f7577814e3b55e7c9dce4397f10e6e7342b76a03d8d0526e92d50c23",
+  "new_sha256": "df10f20199e6c7e778bed788589295f354a426a92f9b0fb72951821f29c1b2b7",
+  "scope": "Only the erroneous handwritten index annotation and the corresponding exact Rust digest change; all original Go, all other hand bytes and analytic native expectations unchanged. Historical failed case remains immutable. Run a separate corrected case-2 lifecycle on the current exact compiler."
+}
