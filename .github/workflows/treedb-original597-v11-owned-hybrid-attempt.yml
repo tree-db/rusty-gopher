@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   original-v11-source-attempt:
-    name: Optional / actual original private compile-only library and Rust build attempt
+    name: Optional / retained actual emitted private library and Go-free Rust build
     if: ${{ github.head_ref == 'generic/original597-v11-owned-hybrid-attempt' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -31,7 +31,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Authenticate exact selected compiler and retained source custody
+      - name: Authenticate exact previously emitted compiler source and retained ownership
         shell: bash
         env:
           EXPECTED_BASE: 269abdb778f45148b69587a3f314b86f4be48721
@@ -51,7 +51,7 @@ jobs:
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = '722ffac1de29ebbb1f0931dfdb51b6725d955934'
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
           printf '%s  %s\n' \
-            '821e71e4a4166a4f6707c21df125e030d80a28a8d8e75f2e39a0de5e1811dd1f' scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py \
+            '4bb67011e25d41a68ed8722e1c6c90e43710463fb392d7d94d2c9b4432689e64' scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py \
             'b793e8d54d9d0a61a6616c9d947b20446ac0edbdf52c842d845da176ea62f946' testdata/typed_ir/treedb_readonly_original_owned_hybrid/intent.json \
             '729bd6142e1ecec4cc9585ea4e91781746cb0507735678facc14bed060e7e7ac' testdata/typed_ir/treedb_readonly_original_owned_hybrid/hand_operations.rs \
             '34927b9670b71e191c08cae96063860dba4e9d13ce9b55dc7dc7f73bb488b8a9' testdata/typed_ir/treedb_readonly_original_owned_hybrid/reader.rs \
@@ -148,7 +148,7 @@ jobs:
             'b068c3edd5e1a7ef87f92b928892b2128861847f4cf9e4a7c876badc92d1e823' testdata/typed_ir/archived_startup_bmi_host/bmi_pair.rs \
             '26493153056d5f9069561f17488c8947a6cfe39c845ebd639a31807c7577bbac' testdata/typed_ir/archived_startup_lz4_cpu_host/cpu_capabilities.rs \
             | sha256sum --strict --check
-      - name: Fetch exact retained source/cache/native custody and only prior Cargo metadata
+      - name: Fetch only exact prior actual compiler-emitted private library artifact
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -166,13 +166,8 @@ jobs:
             printf '%s  %s\n' "$sha" "$out.partial" | sha256sum --strict --check
             mv "$out.partial" "$out"; chmod 0444 "$out"
           }
-          fetch_exact 17847394750 73612657 'ceb5af461c62d5996dee7e213cd7f70a7bc7052dc9bc23a5e1f185a450155ba4' "$tmp/retained-treedb-original597-full-native-reference.zip"
-          fetch_exact 17789030735 145068479 'ade0ef622e2746470bc417706f65ed79051207891e533f4a724b21c0e32c0a02' "$tmp/retained-treedb-writer-source-success.zip"
-          fetch_exact 17787352416 329166554 'bfc92bcf04f90637639aca717d5bbc1121219644cffecc9dd60e767fb283ffdb' "$tmp/retained-treedb-original-writer-source-stop.zip"
-          fetch_exact 17777774358 89017249 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$tmp/retained-treedb-page-native-input.zip"
-          fetch_exact 17852943000 1487847 '3e9731bae0fa9198a678926a211fb06f22dc2640e602aba150f5bde379ad961c' "$tmp/retained-treedb-bounded-reader.zip"
-          fetch_exact 17868294198 40450182 '9fa934fad23d175fc13b4159dd173dee52ed8c9cd4aca50cd55256ef0cb74a77' "$tmp/retained-private-library-emission-refusal.zip"
-      - name: Actual explicit private original archived owned library translation after measured renderer correction
+          fetch_exact 17869477507 40667311 'd57b8ae0606e5ea18e589026176b9432410a0f8cd4b9b08a0122ed50747c971f' "$tmp/retained-actual-private-library-emission.zip"
+      - name: Resume exact actual previously emitted private library without retranslation
         id: library
         shell: bash
         run: |
@@ -181,20 +176,15 @@ jobs:
           proof="$tmp/original597-v11-owned-hybrid-attempt-proof"
           python3 scripts/verify/qualify-treedb-original597-v11-owned-hybrid-attempt.py \
             --repository "$GITHUB_WORKSPACE" --evidence "$proof" \
-            --native-artifact "$tmp/retained-treedb-original597-full-native-reference.zip" \
-            --latest-artifact "$tmp/retained-treedb-writer-source-success.zip" \
-            --eight-artifact "$tmp/retained-treedb-original-writer-source-stop.zip" \
-            --preseed-artifact "$tmp/retained-treedb-page-native-input.zip" \
-            --reader-artifact "$tmp/retained-treedb-bounded-reader.zip" \
-            --prior-attempt "$tmp/retained-private-library-emission-refusal.zip"
+            --prior-emission "$tmp/retained-actual-private-library-emission.zip"
           test -f "$proof/RESULT.json"
           test ! -e "$proof/STOP.json"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
           flag="$(python3 - "$proof/RESULT.json" <<'PY'
           import json,sys
           row=json.load(open(sys.argv[1]))
-          assert row["status"] in ("LIBRARY_EMITTED","LIBRARY_TRANSLATION_REFUSED")
-          print("true" if row["status"]=="LIBRARY_EMITTED" else "false")
+          assert row["status"]=="LIBRARY_EMITTED" and row["actual_original_library_reemitted"] is False
+          print("true")
           PY
           )"
           printf 'emitted=%s\n' "$flag" >> "$GITHUB_OUTPUT"
@@ -221,6 +211,7 @@ jobs:
             printf '%s  %s\n' "$sha" "$out.partial" | sha256sum --strict --check
             mv "$out.partial" "$out"; chmod 0444 "$out"
           }
+          fetch_exact 17852943000 1487847 '3e9731bae0fa9198a678926a211fb06f22dc2640e602aba150f5bde379ad961c' "$tmp/retained-treedb-bounded-reader.zip"
           fetch_exact 17848944184 4943159 '13c847bc110695d607cfe4bc1006b31f8faa4e1093cdf78375ca7d650e1a86c4' "$tmp/retained-original597-dict0-codec.zip"
           fetch_exact 17792242242 2258282 '51a58da132c4f72c5c4a4e7357c91aab2e9b5bb4086ceb718aad4855abe94918' "$tmp/retained-original597-sha2-custody.zip"
       - name: Actual Go-free Rust private library-only debug and release build, no executable
