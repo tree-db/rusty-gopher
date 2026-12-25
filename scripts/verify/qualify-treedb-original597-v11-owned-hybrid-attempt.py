@@ -324,11 +324,34 @@ def main():
         "candidate-startup-assets/startup-bmi-pair.rs":(2290,"b068c3edd5e1a7ef87f92b928892b2128861847f4cf9e4a7c876badc92d1e823"),
         "candidate-startup-assets/startup-lz4-capabilities.rs":(4143,"26493153056d5f9069561f17488c8947a6cfe39c845ebd639a31807c7577bbac"),
     }
-    with zipfile.ZipFile(io.BytesIO(nd.raw(a.prior_attempt,34491891,"0293f429fce17f3022c4907d220a1a399d7bee87bbd4b460f57b82538e7ab6f4"))) as z:
+    v13_pins={
+        "actual-v11-selected-diagnostics.json":(33887299,"0c621d29d3b62455d434533eba6e0d772b21b8e1a45fc2d0ed94b1171b1bff52"),
+        "translation.status.json":(219,"2987b89dd22a21bead33d39031f52b6c7172d3da966224bc7ae10f689645a674"),
+        "translation.stderr":(213047,"e69b1091adc41430f4e2d39e712a5e2254f4850223bbf0731438362ef108a693"),
+        "translation.stdout":(196461,"c43c647af673b0e2ce279bdbb4ec0430b3e0d81b347651348dce306ed0e637c8"),
+        "translation.request.json":(2203,"242e29c27969d625a56a3016c1b23dbcef5252b5c582fe5067c0474a1e146e31"),
+        "STOP.json":(181,"71b98c15e7e3c2a9d8a91467c9aa9c366d26f76c1169941f2281a6e0f6e46210"),
+        "EXACT-V12-STARTUP-SUPPLEMENT.json":(1940,"779e92c4d346b60d3759f2485b40c991152dc025715c4c642cb03a2629594e3c"),
+        "candidate-startup-assets/startup-adapters.json":(11255,"af2b86558cee0c2bb15ce7d2a487eaeb82032b28c0680302ad2ebe78ce32a9aa"),
+        "candidate-startup-assets/startup-bmi-pair.rs":(2290,"b068c3edd5e1a7ef87f92b928892b2128861847f4cf9e4a7c876badc92d1e823"),
+        "candidate-startup-assets/startup-lz4-capabilities.rs":(4143,"26493153056d5f9069561f17488c8947a6cfe39c845ebd639a31807c7577bbac"),
+        "candidate-startup-assets/startup-registrations.json":(3452,"da9c5f7ba4fac5d3879c464898a7820cd8aa944a89bc84f0a177ac57c76b57b3"),
+        "compiler-build.request.json":(1655,"aa252e3be24ecff45f2a2b5c3a7b696e510845392256c9cf09c857072391fec1"),
+        "compiler-build.status.json":(190,"cb233e98d61327609367ce482aebd9efa1c657721f56d86f54038563404a6895"),
+        "compiler-build.stdout":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        "compiler-build.stderr":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+    }
+    with zipfile.ZipFile(io.BytesIO(nd.raw(a.prior_attempt,37387273,"af1b6b29b6b4820881548860f3050a8051425205d4f4d85e2e4dafa6dc5ef199"))) as z:
         rows=z.infolist();lookup={x.filename:x for x in rows}
-        req(len(rows)==len(lookup)==84,"different exact previous original V12 four-entry graph archive census")
-        for name,pin in four_pins.items():
+        req(len(rows)==len(lookup)==95,"different exact previous original V13 host-stopped archive census")
+        for name,pin in v13_pins.items():
             item=lookup[name]
+            req(not item.is_dir() and not item.flag_bits&1 and stat.S_IFMT(item.external_attr>>16) in (0,stat.S_IFREG) and item.file_size==pin[0],
+                "different exact previous actual V13 raw member")
+            data=z.read(item);req((len(data),sha(data))==pin,"different previous actual V13 raw member bytes")
+            nd.emit(proof/"retained-v13-attempt"/name,data)
+        for name,pin in four_pins.items():
+            item=lookup["retained-v12-four-entry-attempt/"+name]
             req(not item.is_dir() and not item.flag_bits&1 and stat.S_IFMT(item.external_attr>>16) in (0,stat.S_IFREG) and item.file_size==pin[0],
                 "different previous actual V12 four-entry source/IR member")
             data=z.read(item);req((len(data),sha(data))==pin,"different previous actual V12 four-entry source/IR member bytes")
@@ -404,6 +427,44 @@ def main():
         "different previous exact four-entry source/IR and startup observation")
     req(nd.object_json(nd.raw(previous_four/"RESULT.json"))["status"]=="TRANSLATION_REFUSED",
         "different previous exact four-entry result")
+    previous_v13=proof/"retained-v13-attempt"
+    v13_status=nd.object_json(nd.raw(previous_v13/"translation.status.json"))
+    v13_stderr=nd.raw(previous_v13/"translation.stderr")
+    req(v13_status["exit"]==2 and v13_status["stdout_sha256"]==sha(nd.raw(previous_v13/"translation.stdout"))
+        and v13_status["stderr_sha256"]==sha(v13_stderr),"different exact previous actual V13 compiler process")
+    v13_stop=nd.object_json(nd.raw(previous_v13/"STOP.json"))
+    req(v13_stop=={"phase":"actual_original_archived_owned_cut_ordinary_translation",
+        "reason":"entry-only handle IR without actual provisional source graph","translation_launched":True},
+        "different actual previous V13 host-only validation stop")
+    v13_outer=[]
+    for line in v13_stderr.splitlines():
+        try:row=nd.object_json(line)
+        except (ValueError,TypeError):continue
+        if isinstance(row,dict) and set(row)=={"code","path","line","column","detail"} and isinstance(row["detail"],str):
+            v13_outer.append(row)
+    req(len(v13_outer)==1,"missing exact previous actual structured CLI refusal")
+    v13_boundary_raw=v13_outer[0]["detail"].encode("utf-8")
+    v13=nd.object_json(v13_boundary_raw)
+    req(v13["schema"]=="go2rust-owned-archive-cut-refusal/v1" and v13["stage"]=="instance_graph_observation"
+        and v13["emission"]=="refused_before_terminal_or_ir_grant"
+        and v13["instance_graph"]["status"]=="partial_source_graph_refused"
+        and v13["instance_graph"]["expanded_instances"]==48 and len(v13["instance_graph"]["observed_instances"])==89
+        and "Syscall6" in v13["instance_graph"]["failure"]
+        and v13["entry_only_graph"]["status"]=="complete_source_graph_observation_not_execution"
+        and v13["entry_only_graph"]["expanded_instances"]==11 and v13["entry_only_ir"]["blocks"]==74
+        and v13["entry_only_ir"]["operations"]==444
+        and v13["entry_only_handle_ir"]["status"]=="checked_disposable_entry_handle_ir_observer_only"
+        and v13.get("entry_only_provisional_dynamic") is None
+        and any("unexpected actual checked dynamic source call" in x for x in v13["entry_only_ir_refusals"])
+        and len(v13["entry_only_readonly_consumer_ir"])==1 and v13["entry_only_readonly_consumer_ir"][0]["status"]=="refused"
+        and "actual unsupported consumer projected load" in v13["entry_only_readonly_consumer_ir"][0]["detail"],
+        "different measured exact previous V13 source/IR/registration frontier")
+    selected_v13=nd.object_json(nd.raw(previous_v13/"actual-v11-selected-diagnostics.json"))
+    req(selected_v13["normal_failure"]==selected_v13["global_failure"]==v13_outer[0],
+        "different previous actual V13 selected diagnostic join")
+    # Preserve exact original JSON detail bytes directly from the actual
+    # retained CLI stderr, not a synthetic reserialized boundary.
+    nd.emit(previous_v13/"ACTUAL-BOUNDARY-DETAIL-RAW.json",v13_boundary_raw)
     prev=proof/"retained-v11-attempt"
     req(nd.raw(prev/"EXACT-ORIGINAL-HAND-ASSETS.json")==nd.raw(proof/"EXACT-ORIGINAL-HAND-ASSETS.json")
         and nd.raw(prev/"RETAINED-SOURCE-REJOIN.json")==nd.raw(proof/"RETAINED-SOURCE-REJOIN.json"),
@@ -514,7 +575,12 @@ def main():
     req(nd.raw(previous_four/"candidate-startup-assets/startup-adapters.json")==startup_raw
         and nd.raw(previous_four/"candidate-startup-assets/startup-bmi-pair.rs")==startup_hand
         and nd.raw(previous_four/"candidate-startup-assets/startup-lz4-capabilities.rs")==lz4_hand,
-        "different retained exact four startup rows and previously qualified hand files")
+        "different retained exact four startup rows and previously qualified hand bytes")
+    req(nd.raw(previous_v13/"candidate-startup-assets/startup-adapters.json")==startup_raw
+        and nd.raw(previous_v13/"candidate-startup-assets/startup-bmi-pair.rs")==startup_hand
+        and nd.raw(previous_v13/"candidate-startup-assets/startup-lz4-capabilities.rs")==lz4_hand
+        and nd.raw(previous_v13/"candidate-startup-assets/startup-registrations.json")==registration_raw,
+        "different retained exact V13 registration and four qualified startup hand rows")
     unchanged=dict(expected)
     old_stage_mode=stat.S_IMODE(stage.lstat().st_mode);stage.chmod(old_stage_mode|stat.S_IWUSR)
     try:
@@ -776,8 +842,17 @@ def main():
                         and not dgraph.get("opaque_callable_registration_pending",0)
                         and not dgraph.get("opaque_callable_registration_observations_complete",False),
                         "different provisional entry-only root scope")
+                opaque_errors=dynamic.get("opaque_builtin_error_interface_sites") or []
+                req(isinstance(opaque_errors,list) and len(opaque_errors)<=2
+                    and len({(x["source"]["Start"],x["source"]["End"]) for x in opaque_errors})==len(opaque_errors)
+                    and all(x["go_file"]=="cmd/readonly_full_probe/main.go"
+                        and (x["source"]["Start"],x["source"]["End"]) in ((838,849),(1581,1592))
+                        and x["status"]=="actual_builtin_error_interface_unresolved_concrete_and_provider"
+                        and re.fullmatch(r"[0-9a-f]{64}",x["source_sha256"]) is not None
+                        and x["caller_instance"]>0 and x["block"]>0 and x["instruction"]>=0 for x in opaque_errors),
+                    "different actual opaque builtin error-interface source observation")
                 if dynamic["status"]=="actual_provisional_dynamic_entry_cfg_bound_not_executable":
-                    req(dgraph is not None and dir_cfg is not None
+                    req(len(opaque_errors)==2 and dgraph is not None and dir_cfg is not None
                         and dgraph["status"]=="complete_source_graph_observation_not_execution"
                         and dir_cfg["status"]=="complete_entry_cfg_observation_not_execution"
                         and dynamic["owner_terminal_type"]>0 and dynamic["child_terminal_type"]>0
@@ -798,7 +873,11 @@ def main():
                         and len(row["observer_sites"])==len(row["consumer_sites"])>0,
                         "different actual entry-only view IR observation or false outside-source execution grant")
             if nested.get("entry_only_handle_ir") is not None:
-                req(dynamic is not None,"entry-only handle IR without actual provisional source graph")
+                handle_ir=nested["entry_only_handle_ir"]
+                req(cfg is not None and cfg["status"]=="complete_entry_cfg_observation_not_execution"
+                    and entry is not None and entry["status"]=="complete_source_graph_observation_not_execution"
+                    and handle_ir["status"]=="checked_disposable_entry_handle_ir_observer_only",
+                    "different actual prior entry-only handle IR scope")
             nd.emit_json(proof/"ACTUAL-V11-BOUNDARY-REFUSAL.json",nested)
             details={"actual_cut_boundary_refusal":nd.record(proof/"ACTUAL-V11-BOUNDARY-REFUSAL.json")}
         else:
