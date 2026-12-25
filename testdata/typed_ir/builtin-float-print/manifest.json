@@ -1,0 +1,57 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 1033,
+    "run": 51823467934,
+    "artifact": 17863651181,
+    "artifact_sha256": "532e693f60b774e99cf15b2b67c0c2c7674c26491c56e8aee3bf58c68c35df9b",
+    "receipt_path": "testdata/typed_ir/builtin-float-print/retained-1033.json",
+    "receipt_sha256": "5fc75816da584cbb4f8d36cb30bb1d09bcef2299cbd24462b8f2b7e1832cfc57"
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/builtin-float-print/derived-candidate-1033.json",
+    "sha256": "e537aa2c395e0ff267d91d10af89a3ea04d4118dade5a8bae7f11b04b21b5717",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 4,
+      "detail": "scalar print formatting not yet lowered for float64",
+      "line": 184,
+      "path": "sliceslice.go"
+    }
+  },
+  "cases": [
+    {
+      "id": "builtin-float-shortest",
+      "neutral_source": "package main\ntype Real64 float64\ntype Real32 float32\nfunc show64(x float64){ println(x,Real64(x)); print(x); println() }\nfunc show32(x float32){ println(x,Real32(x)); print(x); println() }\nfunc main(){\n z64:=float64(0)\n z32:=float32(0)\n for _,x:=range []float64{z64,-z64,1/z64,-1/z64,z64/z64,-(z64/z64),\n    1,1.25,-0.125,0.0001,0.00001,0.00009999999999999999,\n    99999,100000,999999,1000000,1000001,-1000000,\n    1.0000000000000002,1.2345678901234567,1.7976931348623157e308,\n    -1.7976931348623157e308,2.2250738585072014e-308,5e-324,-5e-324}{show64(x)}\n for _,x:=range []float32{z32,-z32,1/z32,-1/z32,z32/z32,-(z32/z32),\n    0.1,1.0000001,1.2345678,0.0001,0.00001,99999,100000,999999,1000000,\n    3.4028234663852886e38,-3.4028234663852886e38,1.1754943508222875e-38,1e-45,-1e-45}{show32(x)}\n println(\"mixed\",1,1.25,true,Real32(0.1))\n seed:=uint64(0x123456789abcdef0)\n for i:=0;i<2048;i++{\n   seed=seed*6364136223846793005+1\n   x:=float64(int64(seed))/float64(i%257+1)\n   scale:=float64(1)\n   for j:=0;j<i%320;j++{scale*=10}\n   show64(x/scale);show64(x*scale);show32(float32(x/scale));show32(float32(x*scale))\n }\n}\n",
+      "required_markers": [
+        "crate::go_fmt_scalar::shortest_f64",
+        "crate::go_fmt_scalar::shortest_f32"
+      ]
+    },
+    {
+      "id": "float-panic-still-refused",
+      "neutral_source": "package main\nfunc check(x float64){if x<0{panic(x)};println(\"ok\")}\nfunc main(){check(1)}\n",
+      "expected_refusal_detail": "exact ordinary string operand"
+    },
+    {
+      "id": "float-interface-print-still-refused",
+      "neutral_source": "package main\nfunc main(){var x any=float64(1.25);println(x)}\n",
+      "expected_refusal_detail": "scalar print formatting not yet lowered"
+    },
+    {
+      "id": "ken-sliceslice",
+      "source": {
+        "path": "test/ken/sliceslice.go",
+        "bytes": 2768,
+        "git": "c07c591252da9d69013a094df5715d1b1992f732",
+        "sha256": "4856711e6d5bfefb18bb02df9c853ab5677ebfd3c40019f254c5c00aa6a8a0b1"
+      },
+      "output": null
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "schema": "rusty-gopher-derived-baseline-candidate-receipt/v1",
+  "raw_receipt_sha256": "5fc75816da584cbb4f8d36cb30bb1d09bcef2299cbd24462b8f2b7e1832cfc57",
+  "cases": [
+    {
+      "id": "ken-sliceslice",
+      "source_sha256": "4856711e6d5bfefb18bb02df9c853ab5677ebfd3c40019f254c5c00aa6a8a0b1",
+      "native_reference": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 4,
+        "detail": "scalar print formatting not yet lowered for float64",
+        "line": 184,
+        "path": "sliceslice.go"
+      },
+      "status": "structured-refusal",
+      "native_reexecution": false
+    }
+  ]
+}
