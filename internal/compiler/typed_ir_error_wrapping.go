@@ -28,7 +28,13 @@ func(q *typedIRInterfacePlanner) nativeSingleErrorUnwrapMethod()(typedIRMethodID
 func(d *typedIRFmtDomain) selectedImmutableTextErrorLoad(op IRInstr,v IRValueID)(bool,error){
     if d==nil||d.q==nil||d.q.program==nil{return false,fmt.Errorf("missing actual immutable text-error formatting graph")}
     in:=d.q.program.dependencyCapsuleInput
-    if in==nil||in.plan==nil||!in.plan.selectedValueScope(){return false,nil}
+    if in==nil||in.plan==nil||!in.plan.selectedValueScope(){
+        if d.plan!=nil&&d.plan.kind==typedIRStdErrorf&&typedIRSameInitOrderedErrorWrapScope(d.q.program,d.fn){
+            _,found,err:=prepareTypedIRTextErrorGlobalLoadMode(d.q,d.fn,op,v,true)
+            return found,err
+        }
+        return false,nil
+    }
     root,found,err:=prepareTypedIRImmutableTextErrorGlobalLoad(d.q,d.fn,op,v)
     if err!=nil{return false,err}
     if !found{return false,nil}
@@ -217,6 +223,9 @@ func(s *preparedTypedIRStock) errorWrappingSite(f *IRFunction,block IRBlockID,in
         var ok bool
         wrap,ok=q.errorfWraps[key]
         if !ok||wrap< -1{return fail()}
+        if wrap>=0&&typedIRSameInitOrderedErrorWrapScope(p,f){
+            if err:=typedIRRecheckSameInitErrorWrapLoads(q,f,i);err!=nil{return out,err}
+        }
     default:return fail()
     }
     stored:=i

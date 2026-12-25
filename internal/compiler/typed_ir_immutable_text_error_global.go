@@ -346,6 +346,11 @@ func(r *typedIRImmutableTextErrorGlobalRoot) startupCensus()error{
 // text-error family merely by sharing the builtin error interface.
 func prepareTypedIRImmutableTextErrorGlobalLoad(q *typedIRInterfacePlanner,f *IRFunction,
     load IRInstr,value IRValueID)(*typedIRImmutableTextErrorGlobalRoot,bool,error){
+    return prepareTypedIRTextErrorGlobalLoadMode(q,f,load,value,false)
+}
+
+func prepareTypedIRTextErrorGlobalLoadMode(q *typedIRInterfacePlanner,f *IRFunction,
+    load IRInstr,value IRValueID,orderedInit bool)(*typedIRImmutableTextErrorGlobalRoot,bool,error){
     if q==nil||q.program==nil||q.familyBindings==nil||q.familyBindings.Program!=q.program||
         q.familyBindings.Graph==nil||q.familyBindings.Graph.expanded!=len(q.familyBindings.Graph.instances)||
         f==nil||q.program.Function(f.Symbol)!=f{return nil,false,fmt.Errorf("missing actual current error-root family graph")}
@@ -417,7 +422,9 @@ func prepareTypedIRImmutableTextErrorGlobalLoad(q *typedIRInterfacePlanner,f *IR
     root:=&typedIRImmutableTextErrorGlobalRoot{program:p,bindings:b,planner:q,source:source,variable:v,symbol:row.ID,constructor:ctor,site:rootSite,init:*receipt}
     refs,err:=root.sourceCensus();if err!=nil{return nil,false,err}
     if err:=root.irCensus(refs);err!=nil{return nil,false,err}
-    if err:=root.startupCensus();err!=nil{return nil,false,err}
+    if orderedInit {
+        if err:=root.sameOwnerOrderedWrapperLoad(f,load,value);err!=nil{return nil,false,err}
+    }else if err:=root.startupCensus();err!=nil{return nil,false,err}
     if !root.load(f,load,value){return nil,false,fmt.Errorf("different actual queried error-root load")}
     return root,true,nil
 }

@@ -1,0 +1,162 @@
+name: Typed-IR ordinary ordered startup error wrapping
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-ordered-init-error-wrap.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/verify-typed-ir.py'
+      - 'testdata/typed_ir/stock_ordered_init_error_wrap/**'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-ordered-init-error-wrap-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  parity:
+    name: Optional / ordinary ordered startup errors.New and Errorf wrap
+    if: ${{ github.head_ref == 'generic/ordinary-ordered-init-error-wrap' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Authenticate neutral source and existing ordinary verifier
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=4d74dc05b9d1c09e0012361edfeec67e9b6b9579
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          test "$(git rev-parse HEAD^)" = "$base"
+          test "$(git rev-parse "$base^{tree}")" = 60c95f13c30d775613fab525ff7df989c8226a18
+          test "$(git rev-list --parents -n1 HEAD | wc -w)" = 2
+          test -z "$(git status --porcelain)"
+          printf '%s\n' .github/workflows/typed-ir-ordered-init-error-wrap.yml \
+            internal/compiler/typed_ir_error_wrapping.go \
+            internal/compiler/typed_ir_immutable_text_error_global.go \
+            internal/compiler/typed_ir_ordered_init_error_wrap.go \
+            testdata/typed_ir/stock_ordered_init_error_wrap/go.mod \
+            testdata/typed_ir/stock_ordered_init_error_wrap/main.go | LC_ALL=C sort | cmp - <(git diff --name-only "$base" HEAD | LC_ALL=C sort)
+          printf '%s  %s\n' 'd89462864a8cab73072c651b0d7bb9865d997b53beb037580d8616c614295f70' internal/compiler/typed_ir_immutable_text_error_global.go \
+            'bc663707741c529d74d80955c94a322f670f7dad34c26dacc94dcf23c822cfea' internal/compiler/typed_ir_error_wrapping.go \
+            '810c74e9cd4b3420d17f1b6564c1e835ee9043bac32a815720df3677aebba1fa' internal/compiler/typed_ir_ordered_init_error_wrap.go | sha256sum --strict --check
+          printf '%s  %s\n' 'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
+            'f7477a0ce88581a30e45da418978f1086a73a4e62e8ae2c22ab8496903a9a821' testdata/typed_ir/stock_ordered_init_error_wrap/go.mod \
+            'ba297c3f98a96b493bf4ad4b5890038a4fd442f63aff379ca7efbaf4d7239998' testdata/typed_ir/stock_ordered_init_error_wrap/main.go | sha256sum --strict --check
+          test "$(find testdata/typed_ir/stock_ordered_init_error_wrap -mindepth 1 | wc -l)" -eq 2
+          test ! -L testdata/typed_ir/stock_ordered_init_error_wrap/go.mod
+          test ! -L testdata/typed_ir/stock_ordered_init_error_wrap/main.go
+          tmp="$(realpath "$RUNNER_TEMP")"
+          test ! -e "$tmp/ordered-init-error-wrap-compiler"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/ordered-init-error-wrap-compiler" .
+      - name: Native Go and Go-free Rust neutral differential
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          proof="$tmp/ordered-init-error-wrap-proof"
+          python3 -IB scripts/verify/verify-typed-ir.py \
+            --binary "$tmp/ordered-init-error-wrap-compiler" \
+            --source testdata/typed_ir/stock_ordered_init_error_wrap \
+            --package . --tests omit --evidence "$proof"
+          test -f "$proof/RESULT.json"
+          printf 'true false true\nslot 7: same-text\n' | cmp - "$proof/native-run.stderr"
+          test ! -s "$proof/native-run.stdout"
+          test "$(cat "$proof/native-run.status")" = 0
+      - name: Independent compiler-only scope controls (no application execution)
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          proof="$tmp/ordered-init-error-wrap-controls"
+          mkdir "$proof"
+          python3 -IB - "$proof" <<'PY'
+          from pathlib import Path
+          import hashlib, json, sys
+          root=Path(sys.argv[1])
+          src=Path("testdata/typed_ir/stock_ordered_init_error_wrap/main.go").read_text()
+          mod=Path("testdata/typed_ir/stock_ordered_init_error_wrap/go.mod").read_bytes()
+          variants={
+              "mutated":src+"func init(){root=errors.New(\"mutated\")}\n",
+              "address":src+"var rootAddress=&root\n",
+              "helper":src.replace('var wrapped=fmt.Errorf("outer: %w",root)','var wrapped=wrapRoot()\nfunc wrapRoot() error{return fmt.Errorf("outer: %w",root)}'),
+              "ordinary-format":src.replace('fmt.Errorf("outer: %w",root)','fmt.Errorf("outer: %v",root)'),
+              "intervening-call":src.replace('var other=errors.New("same-text")','var other=helper()\nfunc helper() error{return errors.New("same-text")}'),
+          }
+          pins=[]
+          for name,text in variants.items():
+              assert text!=src
+              path=root/name
+              path.mkdir()
+              (path/"main.go").write_text(text)
+              (path/"go.mod").write_bytes(mod)
+              for leaf in ("main.go","go.mod"):
+                  raw=(path/leaf).read_bytes()
+                  pins.append({"path":f"{name}/{leaf}","bytes":len(raw),"sha256":hashlib.sha256(raw).hexdigest()})
+          (root/"source-pins.json").write_text(json.dumps(pins,indent=2)+"\n")
+          PY
+          for name in mutated address helper ordinary-format intervening-call; do
+            set +e
+            "$tmp/ordered-init-error-wrap-compiler" translate --backend typed-ir --source "$proof/$name" --package . --tests omit --postprocess none --out "$proof/$name-generated" >"$proof/$name.stdout" 2>"$proof/$name.stderr"
+            rc=$?
+            set -e
+            printf '%s\n' "$rc" >"$proof/$name.status"
+          done
+          fail=0
+          for name in mutated address helper ordinary-format intervening-call; do
+            case "$name" in
+              mutated) expected='actual original text-error global assigned after declaration' ;;
+              address) expected='actual original text-error global address observed' ;;
+              helper) expected='typed fmt.Errorf %w requires a proved nonnil dynamic error operand' ;;
+              ordinary-format|intervening-call) expected='unproved same-owner ordered text-error startup wrap' ;;
+              *) exit 1 ;;
+            esac
+            if ! test "$(cat "$proof/$name.status")" = 2 ||
+               ! test ! -s "$proof/$name.stdout" ||
+               ! grep -F -- "$expected" "$proof/$name.stderr" ||
+               ! test ! -e "$proof/$name-generated"; then
+              printf 'different actual scope refusal: %s\n' "$name" >&2
+              fail=1
+            fi
+          done
+          test "$fail" = 0
+      - name: Retain actual source and generated Rust process evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: ordered-init-error-wrap-proof
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/ordered-init-error-wrap-compiler
+            ${{ runner.temp }}/ordered-init-error-wrap-proof/*.json
+            ${{ runner.temp }}/ordered-init-error-wrap-proof/*.stdout
+            ${{ runner.temp }}/ordered-init-error-wrap-proof/*.stderr
+            ${{ runner.temp }}/ordered-init-error-wrap-proof/*.status
+            ${{ runner.temp }}/ordered-init-error-wrap-proof/*.d
+            ${{ runner.temp }}/ordered-init-error-wrap-proof/source/**
+            ${{ runner.temp }}/ordered-init-error-wrap-proof/generated/**
+            ${{ runner.temp }}/ordered-init-error-wrap-controls/**
