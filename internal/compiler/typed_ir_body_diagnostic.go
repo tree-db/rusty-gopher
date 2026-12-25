@@ -113,7 +113,7 @@ func typedIRNewBodyDiagnosticScratchWithConcrete(checked *IRProgram,roots []type
 		roots=[]typedIRRoot{{Func:concrete.decl.origin,TypeArgs:append([]types.Type(nil),concrete.args...)}}
 	}
 	if checked.selectedSourceDispositions!=nil{if err:=checked.checkSourceSnapshot();err!=nil{return nil,err}}
-	p,err:=newTypedIRProgramWithSelectedSourceDispositions(checked.Compiler,checked.selectedSourceDispositions,captured)
+	p,err:=newTypedIRProgramWithSourceCustody(checked.Compiler,nil,checked.selectedSourceDispositions,nil,nil,checked.archiveSource,captured)
 	if err!=nil{return nil,err}
 	if p.Entry==0||int(p.Entry)>=len(p.Symbols)||p.Symbols[p.Entry].Object!=entry||
 		len(p.Packages)!=len(checked.Packages)||len(p.Files)!=len(checked.Files){
