@@ -214,9 +214,15 @@ func (e irRustEmitter) plainStringPanicCall(i IRInstr, s IRSymbol) (string, erro
 		return "", irUnsupported(i.Span, "%s", err)
 	}
 	t, err := e.typ(id)
-	if err != nil || t.Go == nil ||
-		(!types.Identical(t.Go, types.Typ[types.String]) &&
-			!types.Identical(t.Go, types.Typ[types.UntypedString])) {
+	if err != nil || t.Go == nil {
+		return "", irUnsupported(i.Span, "builtin panic currently requires the exact ordinary string operand")
+	}
+	if !types.Identical(t.Go, types.Typ[types.String]) &&
+		!types.Identical(t.Go, types.Typ[types.UntypedString]) {
+		if code, handled, failure := e.plainIntegerPanicOperand(id, t.Go, e.value(i.Inputs[0])); handled {
+			if failure != nil { return "", irUnsupported(i.Span, "%s", failure) }
+			return code, nil
+		}
 		return "", irUnsupported(i.Span, "builtin panic currently requires the exact ordinary string operand")
 	}
 	// Match the canonical Go panic message, including indentation after

@@ -23,7 +23,7 @@ func (in *typedIROwnedV7Input) prepareManualPlan(p *IRProgram)(*typedIRManualPla
 			Args:make([]typedIRManualArgMode,sig.Params().Len())}
 		for j:=range spec.Args{spec.Args[j]=typedIRManualValueArg}
 		var recv *types.Named
-		if sig.Recv()!=nil{recv=in.owner;spec.ReceiverType=in.owner.Obj().Name();spec.ReceiverMode=typedIROwnedV7ReceiverMode}
+		if sig.Recv()!=nil{recv=c.Owner;spec.ReceiverType=c.Owner.Obj().Name();spec.ReceiverMode=typedIROwnedV7ReceiverMode}
 		d:=&typedIRManualDecl{program:p,spec:spec,id:len(plan.decls)+1,pkg:pkg,file:file,origin:c.Origin,decl:decl,
 			signature:sig,receiver:recv,physicalRust:in.physicalRust,rust:in.rust,lifecycle:op}
 		plan.decls=append(plan.decls,d);plan.byOrigin[d.origin]=d
@@ -33,18 +33,25 @@ func (in *typedIROwnedV7Input) prepareManualPlan(p *IRProgram)(*typedIRManualPla
 
 func (in *typedIROwnedV7Input) revalidateOperation(d *typedIRManualDecl)error{
 	if in==nil||in.program==nil||in.program.ownedV7!=in||d==nil||d.program!=in.program||
-		d.lifecycle==nil||in.byOrigin[d.origin]!=d.lifecycle||d.lifecycle.contract.Owner!=in.owner{
+		d.lifecycle==nil||in.byOrigin[d.origin]!=d.lifecycle||d.lifecycle.contract==nil||!in.terminal(in.program,d.lifecycle.contract.Owner){
 		return fmt.Errorf("different actual retained v7 operation")
 	}
 	c:=d.lifecycle.contract
-	now,err:=typedIROwnedLifecycleContractFor(in.program,in.owner,d.origin,c.Mode,nil)
+	now,err:=typedIROwnedLifecycleContractFor(in.program,c.Owner,d.origin,c.Mode,c.Derived)
 	if err!=nil{return err}
 	if now.ABI!=c.ABI||now.Declaration.ID!=c.Declaration.ID||now.Declaration.GoSHA256!=c.Declaration.GoSHA256||
 		now.Declaration.DeclarationSHA256!=c.Declaration.DeclarationSHA256||now.Declaration.BodySHA256!=c.Declaration.BodySHA256||
 		now.Declaration.decl!=d.decl||d.physicalRust!=in.physicalRust||!bytes.Equal(d.rust,in.rust){
 		return fmt.Errorf("different actual retained checked v7 declaration/ABI/hand asset")
 	}
-	if spec:=d.lifecycle.spec.VisibleByte;spec!=nil{
+	if in.manifest.Schema==typedIROwnedV10Schema{
+  if in.derived==nil||d.lifecycle==in.derived.generated||d.lifecycle.visibleByte!=nil{return fmt.Errorf("different actual retained derived operation")}
+  if d.lifecycle.delegated!=nil{
+   if d.lifecycle.spec.Delegate==""||d.lifecycle.spec.ABISHA256!=d.lifecycle.delegated.ABISHA256{return fmt.Errorf("different retained delegated owner ABI")}
+  }else if d.lifecycle.spec.Delegate!=""||d.lifecycle.spec.ABISHA256!=now.ABI{return fmt.Errorf("different actual derived source ABI")}
+  return nil
+ }
+ if spec:=d.lifecycle.spec.VisibleByte;spec!=nil{
 		if in.manifest.Schema!=typedIROwnedV8Schema&&in.manifest.Schema!=typedIROwnedV9Schema||d.lifecycle.visibleByte==nil||d.lifecycle.visibleByte.mode!=*spec||typedIROwnedVisibleByteABISHA(now.ABI,*spec)!=d.lifecycle.spec.ABISHA256{return fmt.Errorf("different actual retained visible-byte hand ABI")}
 	}else if d.lifecycle.visibleByte!=nil||d.lifecycle.spec.ABISHA256!=now.ABI{return fmt.Errorf("different actual retained direct hand ABI")}
 	return nil
@@ -64,7 +71,8 @@ func (in *typedIROwnedV7Input) recheckPlan(m *typedIRManualPlan)error{
 		if err:=in.revalidateOperation(d);err!=nil{return err}
 		contracts=append(contracts,d.lifecycle.contract)
 	}
-	if in.manifest.Schema==typedIROwnedV9Schema{
+	if in.manifest.Schema==typedIROwnedV10Schema{return in.recheckDerivedSource()}
+ if in.manifest.Schema==typedIROwnedV9Schema{
 		if in.forwardSource==nil{return fmt.Errorf("missing retained actual ordinary owner forwarding proof")}
 		if err:=in.forwardSource.revalidate(in.program,contracts);err!=nil{return err}
 	}else{
@@ -122,7 +130,8 @@ func(in *typedIROwnedV7Input) bindErrorRoots(p *IRProgram,b *typedIRInstanceBind
 		if binding.root!=nil&&(binding.root.variable!=v||binding.root.symbol!=sym||binding.root.planner!=q||binding.root.bindings!=b){return fail("different actual retained source root")}
 		binding.root=root
 	}
-	if in.manifest.Schema==typedIROwnedV9Schema{
+	if in.manifest.Schema==typedIROwnedV10Schema{return in.bindDerivedFinal(p,b,q)}
+ if in.manifest.Schema==typedIROwnedV9Schema{
 		if in.forwardSource==nil{return fmt.Errorf("missing actual ordinary owner forwarding source")}
 		var contracts []*typedIROwnedLifecycleContract
 		for _,op:=range in.operations{if op==nil{return fmt.Errorf("missing actual owned resource operation")};contracts=append(contracts,op.contract)}

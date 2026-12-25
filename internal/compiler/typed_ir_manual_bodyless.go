@@ -10,6 +10,7 @@ import (
 )
 
 func typedIRManualBodylessProfile(p *IRProgram) bool {
+	if typedIRManualArchivedStartupProfile(p){return true}
 	if !typedIRManualProgramProfile(p)||p.Entry==0||len(p.TestRoots)!=0||
 		p.archiveSource!=nil||p.externalPlan!=nil||p.externalValueStartup!=nil||
 		p.dependencyCapsuleInput!=nil||p.localSourceDisposition!=nil||
@@ -28,8 +29,13 @@ func (m *typedIRManualPlan) validBodyless(d *typedIRManualDecl) bool {
 		d.spec.Args==nil||len(d.spec.Args)!=0||d.spec.Results!=nil||d.signature==nil{return false}
 	p:=m.program
 	row:=d.foreignBodyless
-	source:=p.selectedSourceDispositions
-	if source.bodylessOrigins[d.origin]!=row||!source.bodyless(d.pkg,d.decl,d.origin)||
+	var validSource bool
+	if typedIRManualArchivedStartupProfile(p){
+		a:=p.archiveSource.graph.resourceForeign
+		validSource=a.bodylessOrigins[d.origin]==row&&a.bodyless(d.pkg,d.decl,d.origin)
+		if validSource{_,err:=typedIRManualArchivedStartupSourceFor(m,d);validSource=err==nil}
+	}else{source:=p.selectedSourceDispositions;validSource=source.bodylessOrigins[d.origin]==row&&source.bodyless(d.pkg,d.decl,d.origin)}
+	if !validSource||
 		row.origin!=d.origin||row.pkg!=d.pkg||row.decl!=d.decl||row.id!="go.func/v1:"+d.pkg.Type.Path()+"#"+d.origin.Name()||
 		d.spec.Package!=d.pkg.Type.Path()||d.spec.Function!=d.origin.Name()||d.spec.GoFile!=row.goFile||
 		d.spec.GoSHA256!=row.goSHA256||d.origin.Origin()!=d.origin||d.origin.Pkg()!=d.pkg.Type||

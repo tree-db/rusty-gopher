@@ -192,7 +192,7 @@ func typedIROwnedReceiptJoin(files map[string][]byte,r *typedIROwnedMaintenanceR
  if err:=typedIROwnedCanonical(files["go2rust-manual-adapters.json"],&rec);err!=nil{return err}
  a:=rec.OwnedResource
  if rec.Schema!="go2rust-manual-adapters/receipt-v6"||rec.ManifestSHA256!=r.ManualManifestSHA256||a==nil||
- a.OrdinaryForwarding!=nil||
+ a.OrdinaryForwarding!=nil||a.Derived!=nil||
  rec.ReadOnlyRuntimePath!=""||rec.ReadOnlyRuntimeSHA256!=""||rec.ReceiverRuntimePath!=""||rec.ReceiverRuntimeSHA256!=""||
  rec.ResultRuntimePath!=""||rec.ResultRuntimeSHA256!=""||rec.ManualWrapperOperations<=0||rec.GeneratedOperations<=0||rec.GeneratedPackageInitializers<=0||
  a.ID!=g.ID||a.Spec!=g.Manifest.Resource||a.HandPath!=g.Snapshot||a.HandSHA256!=g.HandSHA256||
@@ -220,7 +220,7 @@ func typedIROwnedReceiptJoin(files map[string][]byte,r *typedIROwnedMaintenanceR
   if row==nil||row.Symbol==0||row.Instance==0||symbols[row.Symbol]||instances[row.Instance]||row.NeedsReadOnlyBytes||row.NeedsReceiverBorrow||row.ResultModes!=nil||row.FreshResultSource!=nil||row.FreshResultErrorBridge!=nil{return fail()}
   // A future compiler may know a different ABI extension, but this
   // resource-v7 maintenance reader may not adopt that receipt.
-  if _,exists:=physical.Adapters[i]["visible_byte_input"];exists{return fail()}
+  for _,key:=range []string{"visible_byte_input","operation_owner","delegated_read"}{if _,exists:=physical.Adapters[i][key];exists{return fail()}}
   symbols[row.Symbol]=true;instances[row.Instance]=true
   prev,ok:=rows[row.DeclarationID];spec:=specs[row.DeclarationID]
   if !ok||row.OwnedResourceID!=g.ID||row.OwnedOperation!=spec.Mode||row.HandSymbol!=spec.Hand||

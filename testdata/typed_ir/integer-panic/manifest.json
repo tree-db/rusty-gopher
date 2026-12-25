@@ -1,0 +1,40 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 1026,
+    "run": 51818642249,
+    "artifact": 17861820107,
+    "artifact_sha256": "e3fa96f69776ceea1acede4658f41be257f791f2f9ef93f92e7d80877fdb7e75",
+    "receipt_path": "testdata/typed_ir/integer-panic/retained-1026.json",
+    "receipt_sha256": "07a27285c20f5626648b872ce84752ec48b03ec841de66cf1d368d12659b0dfa"
+  },
+  "cases": [
+    {
+      "id": "interface-receiver",
+      "required_pass": true,
+      "source": {
+        "path": "test/interface/receiver.go",
+        "bytes": 1292,
+        "git": "4511ab3b473c1e11786e2a59b4b43f72f56ba1c5",
+        "sha256": "5ef64b4a1127a16bccf2450451c6d4b45b9aa5e1156c0bfb7230f79a527762ad"
+      },
+      "output": null
+    }
+  ],
+  "prior_candidate": {
+    "path": "testdata/typed_ir/integer-panic/derived-candidate-1026.json",
+    "sha256": "bc6c7592c105649e3b9570d6ebfb2031ea59cb4b1183d0b6d627bfbfeaba054d",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 3,
+      "detail": "builtin panic currently requires the exact ordinary string operand",
+      "line": 18,
+      "path": "receiver.go"
+    }
+  }
+}

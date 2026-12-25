@@ -522,7 +522,7 @@ func newTypedIRProgramWithOwnedLifecycle(c *Compiler,d *typedIRDependencyCapsule
 	}
 	if archive!=nil&&(localResource!=nil||d!=nil||dispositions!=nil||partition!=nil||archive.graph==nil||
         (ordinary!=nil)!=(archive.graph.resourceForeign!=nil)||
-        ordinary!=nil&&(ordinary.manifest.Schema!=typedIRManualArchivedResourceSchema||archive.compatibility!=nil)||
+        ordinary!=nil&&(!typedIRManualArchiveResourceSchema(ordinary.manifest.Schema)||archive.compatibility!=nil)||
 		archive.graph.checker==nil||archive.graph.checker.c!=c||len(captured)!=1){return nil,fmt.Errorf("different actual archived ordinary source registry")}
 	if c==nil||c.fs==nil{return nil,fmt.Errorf("missing typed Go source")}
 	if ordinary!=nil&&(localResource!=nil||d!=nil||dispositions!=nil||partition!=nil||ordinary.compiler!=c||ordinary.program!=nil||len(captured)!=1){

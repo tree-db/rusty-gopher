@@ -151,6 +151,23 @@ func(r *typedIRManualLocalResourceUseProof) checkOriginalSourceUses()error{
 		if f==nil{return fmt.Errorf("missing actual retained local resource original function")}
 		if r.shells[f]!=nil{continue}
 		if f.Body==nil{
+            // The explicit v3 startup-only original bodyless declaration
+            // has no Go body to scan. Its exact selected native source,
+            // single original InitOrder use, bool ABI and generated
+            // manual shell were independently bound. No resource type
+            // crosses that ABI. Ordinary handwritten Go bodies and all
+            // other absent body cases retain the original fence.
+            if f.ManualAdapter!=0&&typedIRManualArchivedStartupProfile(p){
+                if !typedIRManualArchivedResourcePlanAllowed(p){return fmt.Errorf("different actual explicit startup-only resource source observer")}
+                own:=p.manualBodies[f.Symbol]
+                if own==nil||own.bindings!=r.bindings||own.function!=f||own.decl!=p.manualPlan.decls[0]||
+                    f.Decl!=own.decl.decl||f.Decl==nil||f.Decl.Body!=nil||f.localResource!=nil||
+                    contains(own.decl.signature){
+                    return fmt.Errorf("different actual explicit startup-only bodyless local resource observer")
+                }
+                if err:=verifyTypedIRManualBody(p,f);err!=nil{return err}
+                continue
+            }
 			if f.Decl!=nil||f.ManualAdapter!=0{return fmt.Errorf("missing original retained local resource body")}
 			continue
 		}

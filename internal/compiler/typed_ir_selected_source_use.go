@@ -152,9 +152,9 @@ func (r *typedIRSelectedSourceUseProof) collect()(typedIRSelectedSourceUseReceip
         origins,bodyless,manifestSHA=d.bodylessOrigins,d.bodyless,d.manifestSHA
     }else{
         a:=r.archive
-        if partition!=nil||p.selectedSourceDispositions!=nil||p.ownedV7!=nil||p.manualPlan!=nil||p.archiveSource==nil||
+        if partition!=nil||p.selectedSourceDispositions!=nil||p.ownedV7!=nil||!typedIRManualArchivedResourcePlanAllowed(p)||p.archiveSource==nil||
             p.archiveSource.graph==nil||p.archiveSource.graph.resourceForeign!=a||a.compiler!=p.Compiler||
-            p.manualOrdinaryResources==nil||p.manualOrdinaryResources.manifest.Schema!=typedIRManualArchivedResourceSchema||
+            p.manualOrdinaryResources==nil||!typedIRManualArchiveResourceSchema(p.manualOrdinaryResources.manifest.Schema)||
             p.manualOrdinaryResources.program!=p{return fail()}
         if err:=p.archiveSource.verify(p);err!=nil{return out,err}
         origins,bodyless,manifestSHA=a.bodylessOrigins,a.bodyless,externalSHA(p.manualOrdinaryResources.raw)

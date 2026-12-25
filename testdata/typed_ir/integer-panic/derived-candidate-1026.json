@@ -1,0 +1,24 @@
+{
+  "schema": "rusty-gopher-derived-baseline-candidate-receipt/v1",
+  "raw_receipt_sha256": "07a27285c20f5626648b872ce84752ec48b03ec841de66cf1d368d12659b0dfa",
+  "cases": [
+    {
+      "id": "interface-receiver",
+      "source_sha256": "5ef64b4a1127a16bccf2450451c6d4b45b9aa5e1156c0bfb7230f79a527762ad",
+      "native_reference": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 3,
+        "detail": "builtin panic currently requires the exact ordinary string operand",
+        "line": 18,
+        "path": "receiver.go"
+      },
+      "status": "structured-refusal",
+      "native_reexecution": false
+    }
+  ]
+}
