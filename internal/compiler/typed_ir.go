@@ -5,6 +5,7 @@ package compiler
 // diagnostics and deterministic symbol names, never for admission.
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
 	"go/constant"
@@ -273,7 +274,7 @@ func (f *IRFunction) Terminate(b IRBlockID,t IRTerminator) {
 type IRFile struct {
 	ID IRFileID
 	Package IRPackageID
-	Path string // physical module-relative source identity
+	Path string // local relative path or checked module-qualified archive identity
 	Physical string
 	Source []byte // exact parser input; nil only for in-memory IR unit tests
 	AST *ast.File
@@ -290,6 +291,7 @@ type IRPackage struct {
 }
 type IRProgram struct {
 	Compiler *Compiler
+	archiveSource *typedIROrdinaryArchivedSource // authenticated original module archive/parser origin, ordinary only
 	Packages []IRPackage
 	Files []IRFile
 	Types []IRType
@@ -472,6 +474,13 @@ func newTypedIRProgramWithSourcePolicies(c *Compiler,d *typedIRDependencyCapsule
 func newTypedIRProgramWithOrdinaryResources(c *Compiler,d *typedIRDependencyCapsuleLocalDisposition,
 	dispositions *typedIRSelectedSourceDispositions,partition *typedIRSelectedPrivateInitializerPartition,
 	ordinary *typedIRManualOrdinaryResourceInput,captured ...map[*ast.File][]byte)(*IRProgram,error) {
+	return newTypedIRProgramWithSourceCustody(c,d,dispositions,partition,ordinary,nil,captured...)
+}
+func newTypedIRProgramWithSourceCustody(c *Compiler,d *typedIRDependencyCapsuleLocalDisposition,
+	dispositions *typedIRSelectedSourceDispositions,partition *typedIRSelectedPrivateInitializerPartition,
+	ordinary *typedIRManualOrdinaryResourceInput,archive *typedIROrdinaryArchivedSource,captured ...map[*ast.File][]byte)(*IRProgram,error) {
+	if archive!=nil&&(d!=nil||dispositions!=nil||partition!=nil||ordinary!=nil||archive.graph==nil||
+		archive.graph.checker==nil||archive.graph.checker.c!=c||len(captured)!=1){return nil,fmt.Errorf("different actual archived ordinary source registry")}
 	if c==nil||c.fs==nil{return nil,fmt.Errorf("missing typed Go source")}
 	if ordinary!=nil&&(d!=nil||dispositions!=nil||partition!=nil||ordinary.compiler!=c||ordinary.program!=nil||len(captured)!=1){
 		return nil,fmt.Errorf("different explicit standalone ordinary resource source registry")
@@ -494,7 +503,7 @@ func newTypedIRProgramWithOrdinaryResources(c *Compiler,d *typedIRDependencyCaps
 	p:=&IRProgram{Compiler:c,Packages:make([]IRPackage,1),Files:make([]IRFile,1),Types:make([]IRType,1),
 		Symbols:make([]IRSymbol,1),IntBits:64,packageIDs:map[*types.Package]IRPackageID{},fileIDs:map[*ast.File]IRFileID{},
 		symbolIDs:map[types.Object]IRSymbolID{},funcBySymbol:map[IRSymbolID]*IRFunction{},localSourceDisposition:d,
-		selectedSourceDispositions:dispositions,privateInitializerPartition:partition,manualOrdinaryResources:ordinary}
+		selectedSourceDispositions:dispositions,privateInitializerPartition:partition,manualOrdinaryResources:ordinary,archiveSource:archive}
 	// Pass one: register all typed packages and physical files in stable
 	// metadata order, before interning any object that crosses imports.
 	for _,key:=range c.keys(){
@@ -515,9 +524,20 @@ func newTypedIRProgramWithOrdinaryResources(c *Compiler,d *typedIRDependencyCaps
 			if filepath.IsAbs(rel)||!in(".",rel){return nil,fmt.Errorf("invalid module source path: %s",name)}
 			var source []byte
 			if len(captured)!=0 {raw,ok:=captured[0][a];if !ok{return nil,fmt.Errorf("missing exact parser source for %s",name)};source=append([]byte(nil),raw...)}
+			physical:=name
+			if archive!=nil{
+				origin,archived:=archive.origins[a]
+				if q.Module==nil||q.Module.Main==archived{return nil,fmt.Errorf("missing or unexpected archive file origin: %s",rel)}
+				if archived {
+					if origin.logical!=filepath.ToSlash(rel)||origin.owner!=key||!bytes.Equal(source,archive.graph.checker.captured[a]){
+						return nil,fmt.Errorf("different archived ordinary parser file: %s",rel)
+					}
+					physical=origin.physical
+				}
+			}
 			fid:=IRFileID(len(p.Files))
 			p.fileIDs[a]=fid
-			p.Files=append(p.Files,IRFile{ID:fid,Package:id,Path:filepath.ToSlash(rel),Physical:name,Source:source,AST:a})
+			p.Files=append(p.Files,IRFile{ID:fid,Package:id,Path:filepath.ToSlash(rel),Physical:physical,Source:source,AST:a})
 			p.Packages[id].Files=append(p.Packages[id].Files,fid)
 		}
 	}

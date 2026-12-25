@@ -1,0 +1,506 @@
+package compiler
+
+// Source-only authority. This internal entry binds an authenticated set of
+// ordinary module archives to one complete selected command graph and one
+// canonical checker. It installs no native provider, initialization
+// disposition or emitter option.
+
+import (
+	"bytes"
+	"fmt"
+	"go/ast"
+	"go/build"
+	"go/build/constraint"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"go/version"
+	"io"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+type typedIRArchivedModulePin struct {
+	Path, Version, Sum, GoModSum, Language string
+	Packages                               []string
+}
+
+type typedIRArchivedGraphPin struct {
+	GoModSHA, GoSumSHA string
+	LocalSourceSHA     map[string]string
+	Modules            []typedIRArchivedModulePin
+}
+
+type typedIRArchivedGraph struct {
+	checker         *typedIRLoader
+	main            string
+	opaque          []string
+	capturedModules map[string]map[string][]byte
+	// Retain original process profile, even where ordinary generation
+	// would reject it. This is not a license to normalize GODEBUG.
+	defaultGODEBUG string
+}
+
+func typedIRArchivedMembers(cache string, p typedIRArchivedModulePin, sum []byte) (out map[string][]byte, err error) {
+	// The shared legacy reader reports bounded ZIP or pathname refusals
+	// as compiler rejects. Do not swallow anything outside that scope.
+	defer func() {
+		if r := recover(); r != nil {
+			if reject, ok := r.(Reject); ok && reject.Code == externalSourceFeature {
+				out, err = nil, fmt.Errorf("%s", reject.Detail)
+			} else {
+				panic(r)
+			}
+		}
+	}()
+	if !wholeExternalPath.MatchString(p.Path) || !wholeExternalVersion.MatchString(p.Version) ||
+		!wholeExternalLanguage.MatchString(p.Language) || !version.IsValid("go"+p.Language) ||
+		version.Compare("go"+p.Language, "go1.26.3") > 0 || !typedIRExternalSum(p.Sum) || !typedIRExternalSum(p.GoModSum) {
+		return nil, fmt.Errorf("invalid archived dependency identity")
+	}
+	for suffix, digest := range map[string]string{p.Version: p.Sum, p.Version + "/go.mod": p.GoModSum} {
+		count := 0
+		for _, line := range strings.Split(string(sum), "\n") {
+			f := strings.Fields(line)
+			if len(f) >= 2 && f[0] == p.Path && f[1] == suffix {
+				if len(f) != 3 || f[2] != digest {
+					return nil, fmt.Errorf("archived dependency sum mismatch: %s", p.Path)
+				}
+				count++
+			}
+		}
+		if count != 1 {
+			return nil, fmt.Errorf("missing unique archived dependency sum: %s", p.Path)
+		}
+	}
+	base := "cache/download/" + p.Path + "/@v/" + p.Version
+	raw, e := externalSourceReadCache(cache, base+".zip", 16<<20)
+	if e != nil {
+		return nil, e
+	}
+	prefix := p.Path + "@" + p.Version + "/"
+	files := map[string][]byte{}
+	hash := scanExternalZip(raw, prefix, func(name string, body []byte) {
+		files[strings.TrimPrefix(name, prefix)] = body
+	})
+	if hash != p.Sum {
+		return nil, fmt.Errorf("archived dependency ZIP sum mismatch: %s", p.Path)
+	}
+	mod, e := externalSourceReadCache(cache, base+".mod", 16<<10)
+	if e != nil || !bytes.Equal(mod, files["go.mod"]) ||
+		wholeExternalHash1(map[string]string{"go.mod": externalSHA(mod)}) != p.GoModSum ||
+		!typedIRArchivedModuleLanguage(mod, p) {
+		return nil, fmt.Errorf("archived dependency Go language or module file mismatch: %s", p.Path)
+	}
+	return files, nil
+}
+
+// Narrow, directive-free module grammar. The actual pinned Go driver is
+// still authority for MVS. This check binds the language and rules out a
+// different module graph directive in the captured original bytes.
+func typedIRArchivedModuleLanguage(raw []byte, p typedIRArchivedModulePin) bool {
+	module, lang, inRequire := false, false, false
+	require := func(f []string) bool {
+		return len(f) == 2 && wholeExternalPath.MatchString(f[0]) && wholeExternalVersion.MatchString(f[1])
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		f := strings.Fields(line)
+		if len(f) == 0 {
+			continue
+		}
+		if inRequire {
+			if slices.Equal(f, []string{")"}) {
+				inRequire = false
+				continue
+			}
+			if !require(f) {
+				return false
+			}
+			continue
+		}
+		switch {
+		case slices.Equal(f, []string{"module", p.Path}) && !module:
+			module = true
+		case slices.Equal(f, []string{"go", p.Language}) && !lang:
+			lang = true
+		case slices.Equal(f, []string{"require", "("}):
+			inRequire = true
+		case f[0] == "require" && require(f[1:]):
+		default:
+			return false
+		}
+	}
+	return module && lang && !inRequire
+}
+
+func typedIRArchivedDirect(row typedIRSelectedListPackage, rows map[string]typedIRSelectedListPackage) ([]string, error) {
+	names := map[string]bool{}
+	for _, n := range append(slices.Clone(row.Imports), typedIRArchivedMapKeys(row.ImportMap)...) {
+		if v := row.ImportMap[n]; v != "" {
+			n = v
+		}
+		if n == "" || n == row.ImportPath || rows[n].ImportPath != n {
+			return nil, fmt.Errorf("incomplete canonical dependency edge: %s", row.ImportPath)
+		}
+		names[n] = true
+	}
+	out := typedIRArchivedMapKeys(names)
+	sort.Strings(out)
+	return out, nil
+}
+
+func typedIRArchivedMapKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	return keys
+}
+
+func typedIRArchivedForeign(row GoPackage) bool {
+	return len(row.CgoFiles)+len(row.SFiles)+len(row.CFiles)+len(row.CXXFiles)+len(row.MFiles)+len(row.HFiles)+len(row.FFiles)+
+		len(row.SwigFiles)+len(row.SwigCXXFiles)+len(row.SysoFiles)+len(row.EmbedFiles)+len(row.EmbedPatterns)+len(row.IgnoredOtherFiles) != 0
+}
+
+func typedIRArchivedPackageFiles(cache string, row typedIRSelectedListPackage, p typedIRArchivedModulePin, archive map[string][]byte) (map[string][]byte, error) {
+	pkg := row.GoPackage
+	m := pkg.Module
+	if m == nil || pkg.Standard || !pkg.DepOnly || pkg.Name == "main" || m.Main || m.Replace != nil || m.Path != p.Path || m.Version != p.Version ||
+		m.Sum != p.Sum || m.GoModSum != p.GoModSum || m.GoVersion != p.Language || len(row.ImportMap) != 0 || typedIRArchivedForeign(pkg) {
+		return nil, fmt.Errorf("invalid selected archived package metadata: %s", pkg.ImportPath)
+	}
+	sub, root := p.Path+"@"+p.Version, p.Path+"@"+p.Version
+	prefix := ""
+	if pkg.ImportPath != p.Path {
+		suffix := strings.TrimPrefix(pkg.ImportPath, p.Path+"/")
+		if suffix == pkg.ImportPath || !typedIRSelectedSourceRelative(suffix) {
+			return nil, fmt.Errorf("archived source package outside module")
+		}
+		sub += "/" + suffix
+		prefix = suffix + "/"
+	}
+	dir := filepath.Join(cache, filepath.FromSlash(sub))
+	if pkg.Dir != dir || m.Dir != filepath.Join(cache, filepath.FromSlash(root)) {
+		return nil, fmt.Errorf("different actual archived package directory")
+	}
+	var selected, ignored []string
+	files := map[string][]byte{}
+	ctx := build.Context{GOOS: "linux", GOARCH: "amd64", Compiler: "gc", CgoEnabled: false}
+	ctx.OpenFile = func(n string) (io.ReadCloser, error) {
+		if filepath.Dir(n) != "/sealed" {
+			return nil, fmt.Errorf("noncanonical archive build-source lookup")
+		}
+		raw, ok := archive[prefix+filepath.Base(n)]
+		if !ok {
+			return nil, fmt.Errorf("unbound archive build-source lookup")
+		}
+		return io.NopCloser(bytes.NewReader(raw)), nil
+	}
+	for key, raw := range archive {
+		name, ok := strings.CutPrefix(key, prefix)
+		if !ok || path.Base(name) != name {
+			continue
+		}
+		if !strings.HasSuffix(name, ".go") {
+			if !wholeExternalInertFile.MatchString(name) && name != "LICENSE" && name != "COPYING" {
+				return nil, fmt.Errorf("unproved archived package sidecar: %s", name)
+			}
+			continue
+		}
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		match, e := ctx.MatchFile("/sealed", name)
+		if e != nil {
+			return nil, e
+		}
+		f, e := parser.ParseFile(token.NewFileSet(), name, raw, parser.PackageClauseOnly|parser.ParseComments)
+		if e != nil {
+			return nil, e
+		}
+		count := 0
+		for _, group := range f.Comments {
+			for _, c := range group.List {
+				if constraint.IsGoBuild(c.Text) {
+					x, err := constraint.Parse(c.Text)
+					tag, simple := x.(*constraint.TagExpr)
+					if err != nil || !simple || tag.Tag != "generate" {
+						return nil, fmt.Errorf("unproved archive build constraint")
+					}
+					count++
+				} else if constraint.IsPlusBuild(c.Text) {
+					return nil, fmt.Errorf("alternate archive build constraint")
+				}
+			}
+		}
+		if !match {
+			if count != 1 || f.Name.Name != "main" {
+				return nil, fmt.Errorf("unproved inactive archived source: %s", name)
+			}
+			ignored = append(ignored, name)
+			continue
+		}
+		if count != 0 || f.Name.Name != pkg.Name {
+			return nil, fmt.Errorf("unproved archived production package name or variant")
+		}
+		selected = append(selected, name)
+		files[name] = raw
+	}
+	sort.Strings(selected)
+	sort.Strings(ignored)
+	compiled, e := typedIRStockInventoryNames(dir, row.CompiledGoFiles, true)
+	if e != nil || len(selected) == 0 || !slices.Equal(selected, row.GoFiles) || !slices.Equal(selected, compiled) ||
+		!slices.Equal(ignored, row.IgnoredGoFiles) {
+		return nil, fmt.Errorf("archived selected and compiled source order differs: %s", pkg.ImportPath)
+	}
+	// Compare the complete actual package subtree, including inert
+	// members, while keeping archive bytes as the parser input.
+	want := map[string][]byte{}
+	for n, body := range archive {
+		if rel, ok := strings.CutPrefix(n, prefix); ok {
+			want[rel] = body
+		}
+	}
+	names, e := externalSourceListWhole(cache, sub)
+	if e != nil || !wholeExternalSet(names, typedIRArchivedMapKeys(want)) {
+		return nil, fmt.Errorf("archived extracted package inventory differs: %s", pkg.ImportPath)
+	}
+	for _, name := range names {
+		raw, e := externalSourceReadCache(cache, sub+"/"+name, 8<<20)
+		if e != nil || !bytes.Equal(raw, want[name]) {
+			return nil, fmt.Errorf("archived extracted package bytes differ: %s/%s", pkg.ImportPath, name)
+		}
+	}
+	return files, nil
+}
+
+// The caller must obtain input from the ordinary readonly go-list driver
+// under profile, from the same stable trusted cache used below. Opaque
+// packages remain source-check-only Go export evidence; this routine is
+// deliberately not wired to the emitting CLI route.
+func checkTypedIRArchivedSourceGraph(root string, profile typedIRGoEnvironment, input []typedIRSelectedListPackage,
+	pin typedIRArchivedGraphPin) (*typedIRArchivedGraph, error) {
+	if !typedIRDependencyCapsuleProfile(profile) || len(input) == 0 || len(input) > 512 ||
+		len(pin.Modules) == 0 || len(pin.Modules) > 8 {
+		return nil, fmt.Errorf("archived source checker requires the fixed ordinary cached Go profile")
+	}
+	if q, e := filepath.EvalSymlinks(root); e != nil || q != root {
+		return nil, fmt.Errorf("different canonical archived source command root")
+	}
+	if _, e := os.Lstat(filepath.Join(root, "@modules")); !os.IsNotExist(e) {
+		return nil, fmt.Errorf("reserved archive source namespace occupied")
+	}
+	mod, e := externalSourceReadCache(root, "go.mod", 1<<20)
+	if e != nil || externalSHA(mod) != pin.GoModSHA {
+		return nil, fmt.Errorf("selected command go.mod pin mismatch")
+	}
+	sum, e := externalSourceReadCache(root, "go.sum", 1<<20)
+	if e != nil || externalSHA(sum) != pin.GoSumSHA {
+		return nil, fmt.Errorf("selected command go.sum pin mismatch")
+	}
+	rows := map[string]typedIRSelectedListPackage{}
+	source := map[string]bool{}
+	main := ""
+	for _, row := range input {
+		p := row.GoPackage
+		if p.ImportPath == "" || rows[p.ImportPath].ImportPath != "" || p.ForTest != "" || p.Standard != p.Goroot ||
+			(!p.Standard && (p.Module == nil || p.Module.Replace != nil)) {
+			return nil, fmt.Errorf("invalid original selected source graph row")
+		}
+		if p.Module != nil && p.Module.Main {
+			source[p.ImportPath] = true
+		}
+		if !p.DepOnly {
+			if main != "" || p.Name != "main" || p.Module == nil || !p.Module.Main {
+				return nil, fmt.Errorf("expected one actual selected main command")
+			}
+			main = p.ImportPath
+		}
+		rows[p.ImportPath] = row
+	}
+	if main == "" {
+		return nil, fmt.Errorf("missing actual selected main command")
+	}
+	planned := map[string]typedIRArchivedModulePin{}
+	modules := map[string]bool{}
+	for _, m := range pin.Modules {
+		if len(m.Packages) == 0 || len(m.Packages) > 16 || modules[m.Path] {
+			return nil, fmt.Errorf("invalid archived source module selection")
+		}
+		modules[m.Path] = true
+		for _, name := range m.Packages {
+			if source[name] || rows[name].ImportPath != name {
+				return nil, fmt.Errorf("invalid or duplicate archived source owner: %s", name)
+			}
+			planned[name] = m
+			source[name] = true
+		}
+	}
+	names := typedIRArchivedMapKeys(rows)
+	sort.Strings(names)
+	direct := map[string][]string{}
+	for _, n := range names {
+		r := rows[n]
+		edges, err := typedIRArchivedDirect(r, rows)
+		if err != nil {
+			return nil, err
+		}
+		direct[n] = edges
+		if source[n] && len(r.ImportMap) != 0 {
+			return nil, fmt.Errorf("mapped imports in selected source owner: %s", n)
+		}
+		for _, to := range edges {
+			if !source[n] && source[to] {
+				return nil, fmt.Errorf("opaque package imports selected archived source: %s -> %s", n, to)
+			}
+		}
+	}
+	seen := map[string]bool{}
+	stack := []string{main}
+	for len(stack) != 0 {
+		n := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if !seen[n] {
+			seen[n] = true
+			stack = append(stack, direct[n]...)
+		}
+	}
+	if len(seen) != len(rows) {
+		return nil, fmt.Errorf("different actual reachable archived source graph")
+	}
+	c := &Compiler{root: root, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}, workspaceOff: true}
+	l := &typedIRLoader{c: c, sizes: types.SizesFor("gc", "amd64"), captured: map[*ast.File][]byte{}}
+	result := &typedIRArchivedGraph{checker: l, main: main, capturedModules: map[string]map[string][]byte{}, defaultGODEBUG: rows[main].DefaultGODEBUG}
+	total := 0
+	for _, m := range pin.Modules {
+		data, err := typedIRArchivedMembers(profile.GOMODCACHE, m, sum)
+		if err != nil {
+			return nil, err
+		}
+		for _, b := range data {
+			total += len(b)
+			if total > 64<<20 {
+				return nil, fmt.Errorf("selected archive custody exceeds bound")
+			}
+		}
+		result.capturedModules[m.Path] = data
+	}
+	localFiles := map[string]bool{}
+	for _, name := range names {
+		row := rows[name]
+		if !source[name] {
+			result.opaque = append(result.opaque, name)
+			continue
+		}
+		p := &Package{GoPackage: row.GoPackage}
+		var archived map[string][]byte
+		if authority, ok := planned[name]; ok {
+			var err error
+			archived, err = typedIRArchivedPackageFiles(profile.GOMODCACHE, row, authority, result.capturedModules[authority.Path])
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			dir, e := filepath.EvalSymlinks(row.Dir)
+			compiled, compErr := typedIRStockInventoryNames(row.Dir, row.CompiledGoFiles, true)
+			if e != nil || dir != row.Dir || !in(root, dir) || row.Module.Dir != root || typedIRArchivedForeign(row.GoPackage) ||
+				compErr != nil || !slices.Equal(row.GoFiles, compiled) || len(compiled) == 0 {
+				return nil, fmt.Errorf("different actual local source package inventory: %s", name)
+			}
+		}
+		for _, file := range row.GoFiles {
+			var raw []byte
+			var logical string
+			if archived != nil {
+				authority := planned[name]
+				logical = path.Join("@modules", authority.Path+"@"+authority.Version, strings.TrimPrefix(strings.TrimPrefix(name, authority.Path), "/"), file)
+				raw = archived[file]
+			} else {
+				rel, err := filepath.Rel(root, filepath.Join(row.Dir, file))
+				logical = filepath.ToSlash(rel)
+				if err != nil || !typedIRSelectedSourceRelative(logical) || localFiles[logical] {
+					return nil, fmt.Errorf("invalid local archived graph source identity")
+				}
+				localFiles[logical] = true
+				raw, err = externalSourceReadCache(root, logical, 8<<20)
+				if err != nil || externalSHA(raw) != pin.LocalSourceSHA[logical] {
+					return nil, fmt.Errorf("local archived graph source pin mismatch: %s", logical)
+				}
+			}
+			f, err := parser.ParseFile(c.fs, filepath.Join(root, filepath.FromSlash(logical)), raw, parser.ParseComments|parser.SkipObjectResolution)
+			if err != nil {
+				return nil, err
+			}
+			for _, group := range f.Comments {
+				for _, comment := range group.List {
+
+					// The identical local source bytes retain go:generate
+					// notes. The checker never runs them, and there is no
+					// source-generation or runtime authority on this path.
+					if archived == nil && strings.HasPrefix(comment.Text, "//go:generate ") {
+						continue
+					}
+					if strings.HasPrefix(comment.Text, "//go:") || strings.HasPrefix(comment.Text, "//line ") || strings.HasPrefix(comment.Text, "/*line ") {
+						return nil, fmt.Errorf("unproved selected source directive: %s", logical)
+					}
+				}
+			}
+			for _, im := range f.Imports {
+				dep, err := strconv.Unquote(im.Path.Value)
+				if err != nil || dep == "C" || dep == "unsafe" || !slices.Contains(direct[name], dep) {
+					return nil, fmt.Errorf("unproved selected source import: %s", logical)
+				}
+			}
+			p.Files = append(p.Files, f)
+			l.captured[f] = bytes.Clone(raw)
+		}
+		c.pkgs[name] = p
+	}
+	if len(localFiles) != len(pin.LocalSourceSHA) {
+		return nil, fmt.Errorf("local archived graph source manifest not exact")
+	}
+	l.external = importer.ForCompiler(c.fs, "gc", func(n string) (io.ReadCloser, error) {
+		if source[n] || !filepath.IsAbs(rows[n].Export) {
+			return nil, fmt.Errorf("missing opaque export or duplicate archived source owner: %s", n)
+		}
+		return os.Open(rows[n].Export)
+	})
+	c.ext = l.external
+	for _, n := range names {
+		if source[n] {
+			p, err := l.check(n)
+			if err != nil {
+				return nil, err
+			}
+			if p == nil || p.Path() != n || !p.Complete() {
+				return nil, fmt.Errorf("different canonical archived checker identity: %s", n)
+			}
+		}
+	}
+	for _, n := range names {
+		p := c.pkgs[n]
+		if p == nil {
+			continue
+		}
+		actual := make([]string, 0, len(p.Type.Imports()))
+		for _, dep := range p.Type.Imports() {
+			im := dep.Path()
+			other, err := l.check(im)
+			if err != nil || other != dep {
+				return nil, fmt.Errorf("duplicate actual checked package identity: %s -> %s", n, im)
+			}
+			actual = append(actual, im)
+		}
+		sort.Strings(actual)
+		if !slices.Equal(actual, direct[n]) {
+			return nil, fmt.Errorf("different checked archive source import graph: %s", n)
+		}
+	}
+	return result, nil
+}
