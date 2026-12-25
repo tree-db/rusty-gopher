@@ -1,0 +1,100 @@
+name: Typed-IR ordinary retained capability and physical source ownership
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-neutral-retained-capability-ordinary.yml'
+      - '.github/actions/toolchain/**'
+      - 'internal/compiler/**'
+      - 'cli.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'scripts/verify/verify-typed-ir.py'
+      - 'scripts/verify/qualify-neutral-retained-capability.py'
+      - 'scripts/verify/verify-original-declaration-coverage.py'
+      - 'scripts/verify/test-original-declaration-coverage.py'
+      - 'testdata/typed_ir/retained_capability_neutral/**'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-neutral-retained-capability-ordinary-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  retained-capability:
+    name: Optional / generated-only retained capability ordinary Go-free Rust and per-body physical coverage
+    if: ${{ github.head_ref == 'generic/neutral-retained-capability-ordinary' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Authenticate exact independent source and per-body coverage verifier, run structural unit and build actual CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:internal/compiler)" = 'cf976c9d9ca2dbd7460499fd4b2ce4333ce60b6e'
+          printf '%s  %s\n' '608bb6973ef38ed8314ef7f6dfd8a868b7a4e9e43df3717f6c5b614c32defc9e' testdata/typed_ir/retained_capability_neutral/consumer/go.mod \
+            '6da4c46463f9a26769e962ca0363d89916af1e899c1dd22b8b87193a3b8eb840' testdata/typed_ir/retained_capability_neutral/consumer/cmd/probe/main.go \
+            '6ac3aa8f4e7c8196880d528e7364857d4c04a6a138e076382dfe28341166716d' testdata/typed_ir/retained_capability_neutral/consumer/desk/capability.go \
+            '86c7872ae4dadd512a747bd20fa3eb4367a74653eea30fdbcd82d982d669bd88' testdata/typed_ir/retained_capability_neutral/consumer/desk/probe.go \
+            '415417f6419b5ff296448cf378e2e21b3c49d8532970ac8d6ea8def7c4e2afeb' testdata/typed_ir/retained_capability_neutral/source-abi-method-table.json \
+            'e6b35b983b57f875380157896a9133e909222adda94e1c79fa004ea2312f123b' scripts/verify/qualify-neutral-retained-capability.py \
+            'cb63c1c124df0cce9ad6cdbe813b1f7e65bf3542312b0dac748a031638205b4f' scripts/verify/verify-original-declaration-coverage.py \
+            '1204d33a2ce6571c44eb2420c48ca73ec0485a9a30d16aee70e801f29e87daec' scripts/verify/test-original-declaration-coverage.py \
+            'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py | sha256sum --strict --check
+          python3 -IB scripts/verify/test-original-declaration-coverage.py
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$RUNNER_TEMP/neutral-retained-capability-compiler" .
+      - name: Compare original ordinary Go and actual Go-free Rust debug/release and verify physical source ownership
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          proof="$tmp/neutral-retained-capability-proof"
+          python3 -IB scripts/verify/qualify-neutral-retained-capability.py \
+            --binary "$tmp/neutral-retained-capability-compiler" \
+            --source "$(realpath "$GITHUB_WORKSPACE")/testdata/typed_ir/retained_capability_neutral/consumer" \
+            --evidence "$proof"
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+      - name: Retain actual original generated physical ownership and native/Rust binaries and process proof
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-neutral-retained-capability-ordinary-proof
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/neutral-retained-capability-compiler
+            ${{ runner.temp }}/neutral-retained-capability-proof/*.json
+            ${{ runner.temp }}/neutral-retained-capability-proof/*.status
+            ${{ runner.temp }}/neutral-retained-capability-proof/*.stdout
+            ${{ runner.temp }}/neutral-retained-capability-proof/*.stderr
+            ${{ runner.temp }}/neutral-retained-capability-proof/*.d
+            ${{ runner.temp }}/neutral-retained-capability-proof/native
+            ${{ runner.temp }}/neutral-retained-capability-proof/rust-debug
+            ${{ runner.temp }}/neutral-retained-capability-proof/rust-release
+            ${{ runner.temp }}/neutral-retained-capability-proof/rust-target/debug/go2rust-output
+            ${{ runner.temp }}/neutral-retained-capability-proof/rust-target/debug/go2rust-output.d
+            ${{ runner.temp }}/neutral-retained-capability-proof/rust-target/release/go2rust-output
+            ${{ runner.temp }}/neutral-retained-capability-proof/rust-target/release/go2rust-output.d
+            ${{ runner.temp }}/neutral-retained-capability-proof/source/**
+            ${{ runner.temp }}/neutral-retained-capability-proof/source-detached/**
+            ${{ runner.temp }}/neutral-retained-capability-proof/generated/**
