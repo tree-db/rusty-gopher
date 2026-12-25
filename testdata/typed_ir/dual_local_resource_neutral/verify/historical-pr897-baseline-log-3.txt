@@ -1,0 +1,14 @@
+2026-12-25T02:21:02.9664168Z Traceback (most recent call last):
+2026-12-25T02:21:02.9665189Z   File "/home/runner/work/rusty-gopher/rusty-gopher/scripts/verify/qualify-typed-ir-ordinary-dual-local-resources.py", line 68, in <module>
+2026-12-25T02:21:02.9665691Z     main()
+2026-12-25T02:21:02.9666150Z   File "/home/runner/work/rusty-gopher/rusty-gopher/scripts/verify/qualify-typed-ir-ordinary-dual-local-resources.py", line 64, in main
+2026-12-25T02:21:02.9666781Z     process.qualify(repo,args.evidence,args.binary,check,physical.verify_regeneration)
+2026-12-25T02:21:02.9667388Z   File "/home/runner/work/rusty-gopher/rusty-gopher/scripts/verify/neutral-dual-local-resource-process.py", line 336, in qualify
+2026-12-25T02:21:02.9668073Z     cases[variant]=qualify_variant(repository,work/variant,variant,binary,tools,custody,helper,verify_generated)
+2026-12-25T02:21:02.9668792Z                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-25T02:21:02.9669342Z   File "/home/runner/work/rusty-gopher/rusty-gopher/scripts/verify/neutral-dual-local-resource-process.py", line 221, in qualify_variant
+2026-12-25T02:21:02.9670016Z     helper.successful("translate",[binary,"translate","--backend","typed-ir","--source",source,
+2026-12-25T02:21:02.9670570Z   File "/home/runner/work/rusty-gopher/rusty-gopher/scripts/verify/verify-typed-ir.py", line 36, in successful
+2026-12-25T02:21:02.9671085Z     raise RuntimeError(f"{label}: exit {result.returncode}; see captured stderr")
+2026-12-25T02:21:02.9671419Z RuntimeError: translate: exit 2; see captured stderr
+2026-12-25T02:21:02.9835406Z ##[error]Process completed with exit code 1.

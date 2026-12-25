@@ -1,0 +1,268 @@
+{
+  "schema": "go2rust-manual-local-resources/v1",
+  "resources": [
+    {
+      "id": "reader",
+      "owned_types": [],
+      "source": {
+        "kind": "local_readonly_snapshot_v1",
+        "package": "example.invalid/dualparcel/blocksource",
+        "type": "Reader",
+        "go_file": "blocksource/read.go",
+        "go_sha256": "2f228945bb851a5171985f0c0389afb13a35499314776e43b84342877ddb373b",
+        "type_sha256": "5350e108058a02f508d5decaec823a2ad2c642c2790ac7b8ee25c72e37a58616",
+        "operations": [
+          {
+            "role": "reader_open",
+            "function": "OpenBlocks",
+            "go_file": "blocksource/read.go",
+            "go_sha256": "2f228945bb851a5171985f0c0389afb13a35499314776e43b84342877ddb373b",
+            "declaration_sha256": "d01f4e84dfec6f3065308cd8c3cb2b7b5c8a370023d3756fa2ea0d658fd5bb70",
+            "body_sha256": "00b0bc4536c55ce556c3b364bcbe7de482e6479218f634600bf24ea2b924b292",
+            "mode": "construct_checked",
+            "rust_file": "hand/reader-open.rs",
+            "rust_sha256": "8c50385fd80b79bcd52e979e4c98b758d6d720e6da0cda47956ed1e6eefe8140"
+          },
+          {
+            "role": "reader_verify",
+            "function": "EnableCheck",
+            "go_file": "blocksource/read.go",
+            "go_sha256": "2f228945bb851a5171985f0c0389afb13a35499314776e43b84342877ddb373b",
+            "declaration_sha256": "ca98f214d72b5133563ccd643f7042b0fc840993cc4320157f29750cb0e6fd8d",
+            "body_sha256": "cd5937693d559066c30fbb78f08479bab93bb600d5a0a6d970b2aac963d902f1",
+            "mode": "operation_void",
+            "rust_file": "hand/reader-verify.rs",
+            "rust_sha256": "d404ad09c66be0f1653c42610b99b6523ddb7983aa9020ed1af15825cd6f1296"
+          },
+          {
+            "role": "reader_count",
+            "function": "Blocks",
+            "go_file": "blocksource/read.go",
+            "go_sha256": "2f228945bb851a5171985f0c0389afb13a35499314776e43b84342877ddb373b",
+            "declaration_sha256": "1a2660b9a28b8bfb270999736ae5b65ea91c1d03b2c362f5914b7cb67ed519b8",
+            "body_sha256": "fc03a6061dfc830ed057176b5c3a453ad75cbaeb64a6c592788260617573556c",
+            "mode": "operation",
+            "rust_file": "hand/reader-count.rs",
+            "rust_sha256": "68c403e268ce3888d30bfd39d4f3f0e97ae48ed905fd2e1aeeaa7952d31e3f9d"
+          },
+          {
+            "role": "reader_get",
+            "function": "ReadBlock",
+            "go_file": "blocksource/read.go",
+            "go_sha256": "2f228945bb851a5171985f0c0389afb13a35499314776e43b84342877ddb373b",
+            "declaration_sha256": "553f6f7a1d10fd83d49a23aee3d381879c89f1451126624b8267b559160a3e4f",
+            "body_sha256": "a1d417afa59d40697e1d5fccb15a732d4ead2308c226c22388b6879c8c404012",
+            "mode": "read_view",
+            "rust_file": "hand/reader-get.rs",
+            "rust_sha256": "3eefdb3977c321231687f8b0d961f7040d1c14cf1ee3ee3edf312609e1211666"
+          },
+          {
+            "role": "reader_close",
+            "function": "Close",
+            "go_file": "blocksource/read.go",
+            "go_sha256": "2f228945bb851a5171985f0c0389afb13a35499314776e43b84342877ddb373b",
+            "declaration_sha256": "d54c857660473e781c08cc0f05b7b05438918bb75a238837311d6d7de0ef9be6",
+            "body_sha256": "757320c482101c2f2831da8195a197a7d9697772f12076c1716981564786f0e8",
+            "mode": "retire",
+            "rust_file": "hand/reader-close.rs",
+            "rust_sha256": "6173fae174b31dea41dbf6d6b34d3c82d08789b7561a0e0b00dd50d374ebf24c"
+          }
+        ],
+        "owned_bodies": [],
+        "callbacks": [],
+        "callback_calls": []
+      },
+      "host_imports": [
+        {
+          "go_file": "blocksource/read.go",
+          "go_sha256": "2f228945bb851a5171985f0c0389afb13a35499314776e43b84342877ddb373b",
+          "import_path": "os",
+          "import_sha256": "f29ed2551293cc18bc648da5c2b49c603e6c5f654e3cac66955c91cd66d51546",
+          "mode": "hand_only_host_boundary"
+        },
+        {
+          "go_file": "blocksource/read.go",
+          "go_sha256": "2f228945bb851a5171985f0c0389afb13a35499314776e43b84342877ddb373b",
+          "import_path": "io",
+          "import_sha256": "eb1352f51398cb2bb54432b03292505e19b74bd07aa3116bd841f5678159c1f1",
+          "mode": "hand_only_host_boundary"
+        }
+      ],
+      "error_roots": [
+        {
+          "role": "extent",
+          "variable": "ErrExtent",
+          "go_file": "blocksource/read.go",
+          "go_sha256": "2f228945bb851a5171985f0c0389afb13a35499314776e43b84342877ddb373b",
+          "declaration_sha256": "aeb6d77520463d6730c7e9a05ed1cee2f80687e225b19d2b2bed1aea77d30e67",
+          "rhs_sha256": "6cbc6c19eabb943efe64a242cbca654e52567b989648ad93ac5b738181c7a610"
+        },
+        {
+          "role": "bounds",
+          "variable": "ErrBounds",
+          "go_file": "blocksource/read.go",
+          "go_sha256": "2f228945bb851a5171985f0c0389afb13a35499314776e43b84342877ddb373b",
+          "declaration_sha256": "5e0ebc94e649f110068509b1e6c87c58db5cecf62ed0e4c6506e46d52589180b",
+          "rhs_sha256": "d771c92fda98594cc057fba48b9a973446f533f97d74648f3c4108a06a1eb0eb"
+        }
+      ]
+    },
+    {
+      "id": "inventory",
+      "owned_types": [
+        {
+          "type": "parcel",
+          "go_file": "catalog/inventory.go",
+          "go_sha256": "a7f8350d9c6ea73f64ef78c6aa426413fd35b650d9e12a651650e4ac154c826e",
+          "type_sha256": "e700af0189727a9ebe08892baa53142f26ac5fd68ad78e8fddc33d0d1e107ffd"
+        }
+      ],
+      "source": {
+        "kind": "local_nominal_resource_v1",
+        "package": "example.invalid/dualparcel/catalog",
+        "type": "inventory",
+        "go_file": "catalog/inventory.go",
+        "go_sha256": "a7f8350d9c6ea73f64ef78c6aa426413fd35b650d9e12a651650e4ac154c826e",
+        "type_sha256": "4824de7cd97b397672200c8361cfbbf55359b9f77476700378002db6f163710f",
+        "operations": [
+          {
+            "role": "construct",
+            "function": "newInventory",
+            "go_file": "catalog/inventory.go",
+            "go_sha256": "a7f8350d9c6ea73f64ef78c6aa426413fd35b650d9e12a651650e4ac154c826e",
+            "declaration_sha256": "a6f4e98b2d9421a2a6d8c1738fdcfde28f88aa88218c4c314b410250a55f28a3",
+            "body_sha256": "a46fe8c472a47f8d4021679d09de1cd7cb603e5ddf0a10b5814fd86937d75bdd",
+            "mode": "construct",
+            "rust_file": "hand/inventory-construct.rs",
+            "rust_sha256": "4284178276faeee1ee4ccf826a2b3bef426a52ba106c9bedf77f1fdfa9670583"
+          },
+          {
+            "role": "scan",
+            "function": "scan",
+            "go_file": "catalog/inventory.go",
+            "go_sha256": "a7f8350d9c6ea73f64ef78c6aa426413fd35b650d9e12a651650e4ac154c826e",
+            "declaration_sha256": "c39a69c8f9bc8e6a71dbdedf29af44bc776590fea0887781ea95d1221f0794ea",
+            "body_sha256": "83b2bc5d2a95a00ab9fcc6594c2a39b67f9e0f1f54b77648ba6390e3134430a9",
+            "mode": "operation",
+            "rust_file": "hand/inventory-scan.rs",
+            "rust_sha256": "56074e7855a084c6635bc31d662a039c98fee6092fa47755de2640ef733dd0be"
+          },
+          {
+            "role": "contains",
+            "function": "contains",
+            "go_file": "catalog/inventory.go",
+            "go_sha256": "a7f8350d9c6ea73f64ef78c6aa426413fd35b650d9e12a651650e4ac154c826e",
+            "declaration_sha256": "67fd02b6dc3f066dc053fbb22c65b74a5b5eb6490d4e706d53ea33a66a32ad91",
+            "body_sha256": "ff31a837d8ed06b2330f96ec948ac7ebb863620c9f1813f6f0ee76141355fe65",
+            "mode": "operation",
+            "rust_file": "hand/inventory-contains.rs",
+            "rust_sha256": "18760334f211f3188fe140caae9f5aefef5cfee9613ac4278cb4e1d30566fc11"
+          },
+          {
+            "role": "retire",
+            "function": "close",
+            "go_file": "catalog/inventory.go",
+            "go_sha256": "a7f8350d9c6ea73f64ef78c6aa426413fd35b650d9e12a651650e4ac154c826e",
+            "declaration_sha256": "188a975ac12bdb5c73820d095285b487aa516c1938ce8e682fcdddcebf7422fb",
+            "body_sha256": "a75fa9687a274a04fa20c47d1c442b733748188e2353b15207483d8cbe4e2d5e",
+            "mode": "retire",
+            "rust_file": "hand/inventory-retire.rs",
+            "rust_sha256": "c242d9fbbbee9f5c9855e44004fdced623061497f38adaecbf6d399318232769"
+          }
+        ],
+        "owned_bodies": [
+          {
+            "role": "register",
+            "function": "register",
+            "go_file": "catalog/inventory.go",
+            "go_sha256": "a7f8350d9c6ea73f64ef78c6aa426413fd35b650d9e12a651650e4ac154c826e",
+            "declaration_sha256": "9be888691e8304b5a77a39ee039e986d20d1c380e83b1796590a1a3eb250e2b5",
+            "body_sha256": "eb0d90fe23e0b0cb319761917428d807ceb79ec104dfa49d0617a396d6b2aa3a"
+          }
+        ],
+        "callbacks": [
+          {
+            "role": "parse_id",
+            "function": "parseParcelName",
+            "go_file": "catalog/inventory.go",
+            "go_sha256": "a7f8350d9c6ea73f64ef78c6aa426413fd35b650d9e12a651650e4ac154c826e",
+            "declaration_sha256": "0efa0d6bf139760289e7e83c6a288b28ecc735bda2c723c4186779586bb3490a",
+            "body_sha256": "9c256faf5f8ef33b0da4fe4e1ea530802012a8b0118df340320635c44d41ac14"
+          },
+          {
+            "role": "decode_id",
+            "function": "decodeParcelID",
+            "go_file": "catalog/inventory.go",
+            "go_sha256": "a7f8350d9c6ea73f64ef78c6aa426413fd35b650d9e12a651650e4ac154c826e",
+            "declaration_sha256": "aa567ff9108143fafd85139c91f4a5dede50fe71f5b0c5efdc8b4708f5f6481e",
+            "body_sha256": "20aad007541ee303abad054c3b2680f60c379ddf71ce99455671805a15ab29f3"
+          },
+          {
+            "role": "keep_tag",
+            "function": "keepTag",
+            "go_file": "catalog/inventory.go",
+            "go_sha256": "a7f8350d9c6ea73f64ef78c6aa426413fd35b650d9e12a651650e4ac154c826e",
+            "declaration_sha256": "d02ffa0876f8dfe6328f6790470a789bf07c4fc104b207392fd00196f55d0526",
+            "body_sha256": "4e1be7a423cf9103715e27e589452a7aebd7d24d264338b276b4613379554192"
+          }
+        ],
+        "callback_calls": [
+          {
+            "caller_role": "scan",
+            "callback_role": "parse_id",
+            "go_file": "catalog/inventory.go",
+            "go_sha256": "a7f8350d9c6ea73f64ef78c6aa426413fd35b650d9e12a651650e4ac154c826e",
+            "start": 1721,
+            "end": 1749,
+            "call_sha256": "f48289c9e96508cc910884f9762194ed88b9509c9d1742c833026099a598e282",
+            "signature_sha256": "e02a034dd21584d44f831c1c9d292a0c53bef7941393599bbdb2cbe145c51687"
+          },
+          {
+            "caller_role": "scan",
+            "callback_role": "decode_id",
+            "go_file": "catalog/inventory.go",
+            "go_sha256": "a7f8350d9c6ea73f64ef78c6aa426413fd35b650d9e12a651650e4ac154c826e",
+            "start": 1972,
+            "end": 1990,
+            "call_sha256": "c025d3e356ad7f5445c83ff073975e38adaf425b5b41f953e3029ed68d7a3fe7",
+            "signature_sha256": "f8237dc3c4e7f355965e5b62315a386269c094ecf17585d42579632962128ecc"
+          },
+          {
+            "caller_role": "scan",
+            "callback_role": "keep_tag",
+            "go_file": "catalog/inventory.go",
+            "go_sha256": "a7f8350d9c6ea73f64ef78c6aa426413fd35b650d9e12a651650e4ac154c826e",
+            "start": 2073,
+            "end": 2093,
+            "call_sha256": "f68d7ce7014e9d497ab640811b682937283517ae4262ef1f0b6889f22671c392",
+            "signature_sha256": "3d074d4a5d1f799f04cf3952c473fbabef38cfb067ffadbcfc91101d3e7a9723"
+          }
+        ]
+      },
+      "host_imports": [
+        {
+          "go_file": "catalog/inventory.go",
+          "go_sha256": "a7f8350d9c6ea73f64ef78c6aa426413fd35b650d9e12a651650e4ac154c826e",
+          "import_path": "os",
+          "import_sha256": "f29ed2551293cc18bc648da5c2b49c603e6c5f654e3cac66955c91cd66d51546",
+          "mode": "hand_only_host_boundary"
+        },
+        {
+          "go_file": "catalog/inventory.go",
+          "go_sha256": "a7f8350d9c6ea73f64ef78c6aa426413fd35b650d9e12a651650e4ac154c826e",
+          "import_path": "path/filepath",
+          "import_sha256": "2f3d20730296aaf2d81f96ec1ae48057bb8495e1dba24f60317bec65280b1eb2",
+          "mode": "hand_only_host_boundary"
+        },
+        {
+          "go_file": "catalog/inventory.go",
+          "go_sha256": "a7f8350d9c6ea73f64ef78c6aa426413fd35b650d9e12a651650e4ac154c826e",
+          "import_path": "sync",
+          "import_sha256": "5cfa1a73f845669922af31371796703a709a5489a6db9091aaf64d8d905aedde",
+          "mode": "hand_only_host_boundary"
+        }
+      ],
+      "error_roots": []
+    }
+  ]
+}

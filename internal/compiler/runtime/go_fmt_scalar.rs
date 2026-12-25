@@ -462,6 +462,6 @@ mod tests{
         assert_eq!(integer((-42i64)as u64,true,spec(b'd',ZERO,Some(5),None)).unwrap(),b"-0042");
         assert_eq!(string_value("αβγ".as_bytes(),spec(b's',MINUS,Some(4),Some(2))),"αβ  ".as_bytes());
         assert_eq!(quote_string(&[b'a',255,b'\n'],spec(b'q',0,None,None)),b"\"a\\xff\\n\"");
-        assert_eq!(unicode_value('Σ'as u64,spec(b'U',0,None,None)),b"U+03A3");
+        assert_eq!(unicode_value('Σ' as u64,spec(b'U',0,None,None)),b"U+03A3");
     }
 }

@@ -1,0 +1,5 @@
+2026-12-25T02:19:32.5506298Z scripts/verify/neutral-dual-local-resource-custody.py: OK
+2026-12-25T02:19:32.5506778Z scripts/verify/neutral-dual-local-resource-process.py: OK
+2026-12-25T02:19:32.5507208Z scripts/verify/neutral-dual-local-resource-typed-use.py: OK
+2026-12-25T02:19:32.5507605Z scripts/verify/neutral-dual-local-resource-physical.py: OK
+2026-12-25T02:19:32.5508062Z scripts/verify/qualify-typed-ir-ordinary-dual-local-resources.py: OK

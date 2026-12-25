@@ -269,7 +269,14 @@ func loadTypedIRWithMaintenanceIntent(src,selector,tests,externalManifest,capsul
 }
 
 func loadTypedIRWithSourceDispositionIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool,maintenanceModules *typedIRMaintenanceModuleSnapshot,sourceManifest string)(*IRProgram,error){
+	return loadTypedIRWithOrdinaryResourceIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,"")
+}
+func loadTypedIRWithOrdinaryResourceIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool,maintenanceModules *typedIRMaintenanceModuleSnapshot,sourceManifest,ordinaryManifest string)(*IRProgram,error){
 	maintenanceProfile:=maintenanceModules!=nil
+	ordinaryProfile:=ordinaryManifest!=""
+	if ordinaryProfile&&(tests!="omit"||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenanceProfile||localV3Pending||sourceManifest!=""){
+		return nil,fmt.Errorf("explicit ordinary local resources require a distinct ordinary checked command")
+	}
 	selectedSourceProfile:=sourceManifest!=""
 	if selectedSourceProfile&&(tests!="omit"||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenanceProfile||localV3Pending){return nil,fmt.Errorf("explicit selected source dispositions require an ordinary command without maintenance, external, capsule or test authority")}
 	if tests!="omit"&&tests!="unit"{return nil,fmt.Errorf("typed-ir supports production commands or all original Test roots under --tests unit")}
@@ -286,7 +293,7 @@ func loadTypedIRWithSourceDispositionIntent(src,selector,tests,externalManifest,
 		*maintenanceModules=captured
 	}
 	var selectedSourceModules *typedIRMaintenanceModuleSnapshot
-	if selectedSourceProfile{
+	if selectedSourceProfile||ordinaryProfile{
 		captured,err:=typedIRCaptureMaintenanceModules(root);if err!=nil{return nil,err}
 		selectedSourceModules=&captured
 	}
@@ -315,11 +322,11 @@ func loadTypedIRWithSourceDispositionIntent(src,selector,tests,externalManifest,
 	if err!=nil||!in(root,dir){return nil,fmt.Errorf("selected package directory is outside the module")}
 	envArgs:=[]string{"env","-json","GOOS","GOARCH","GOFLAGS","GOVERSION","GOROOT","GOPROXY","GONOPROXY","GOSUMDB","GOVCS"}
 	fixedExternalProfile:=externalPlan!=nil||capsulePlan!=nil
-	fixedSourceProfile:=fixedExternalProfile||maintenanceProfile||selectedSourceProfile
+	fixedSourceProfile:=fixedExternalProfile||maintenanceProfile||selectedSourceProfile||ordinaryProfile
 	if fixedSourceProfile{
 		envArgs=append(envArgs,"GOAMD64","CGO_ENABLED","GOEXPERIMENT","GOENV","GOPATH","GOMODCACHE","GOCACHE","GO111MODULE","GOFIPS140","GOCACHEPROG")
 	}
-	if capsulePlan!=nil||maintenanceProfile||selectedSourceProfile{envArgs=append(envArgs,"GODEBUG")}
+	if capsulePlan!=nil||maintenanceProfile||selectedSourceProfile||ordinaryProfile{envArgs=append(envArgs,"GODEBUG")}
 	probe:=typedIRGoCommand(root,envArgs...)
 	raw,err:=typedIRGoCommandOutput(probe,"env")
 	if err!=nil{return nil,err}
@@ -347,7 +354,7 @@ func loadTypedIRWithSourceDispositionIntent(src,selector,tests,externalManifest,
 	if capsulePlan!=nil&&!typedIRDependencyCapsuleProfile(environment){
 		return nil,fmt.Errorf("explicit dependency capsule requires the fixed ordinary cache-only non-FIPS launch profile")
 	}
-	if selectedSourceProfile&&!typedIRDependencyCapsuleProfile(environment){return nil,fmt.Errorf("explicit selected source dispositions require the fixed ordinary cache-only non-FIPS launch profile")}
+	if (selectedSourceProfile||ordinaryProfile)&&!typedIRDependencyCapsuleProfile(environment){return nil,fmt.Errorf("explicit selected source dispositions require the fixed ordinary cache-only non-FIPS launch profile")}
 	var frozenExternalEnv []string
 	var releaseExternalEnv func()error
 	if fixedSourceProfile{
@@ -561,9 +568,11 @@ func loadTypedIRWithSourceDispositionIntent(src,selector,tests,externalManifest,
 		if selectedSourceDispositions==nil{return nil,fmt.Errorf("missing actual ordinary selected source disposition")}
 		if err=selectedSourceDispositions.bindChecked(l);err!=nil{return nil,err}
 	}
-	p,err:=newTypedIRProgramWithSourcePolicies(c,capsuleLocal,selectedSourceDispositions,privateInitializerPartition,l.captured)
+	ordinary,err:=prepareTypedIRManualOrdinaryResourceInput(c,ordinaryManifest,l.captured)
 	if err!=nil{return nil,err}
-	if selectedSourceProfile{
+	p,err:=newTypedIRProgramWithOrdinaryResources(c,capsuleLocal,selectedSourceDispositions,privateInitializerPartition,ordinary,l.captured)
+	if err!=nil{return nil,err}
+	if selectedSourceProfile||ordinaryProfile{
 		if p.Entry==0||selectedSourceModules==nil{return nil,fmt.Errorf("explicit selected source dispositions require the actual ordinary command")}
 		p.selectedSourceModules=selectedSourceModules
 	}
@@ -618,6 +627,14 @@ func(p *IRProgram) checkSourceSnapshot()error{
 		if p.manualResourcePlan==nil{return fmt.Errorf("missing actual explicit manual resource source")}
 		if err:=p.manualResourcePlan.revalidateInputs();err!=nil{return err}
 	}
+	if r:=p.manualOrdinaryResources;r!=nil{
+		if p.selectedSourceModules==nil{return fmt.Errorf("missing actual ordinary resource module custody")}
+		if err:=typedIRRecheckMaintenanceModules(p.Compiler.root,p.selectedSourceModules);err!=nil{return err}
+		for _,source:=range r.sources{if err:=r.revalidatePlan(r.plans[source]);err!=nil{return err}}
+		if r.use==nil||r.host==nil{return fmt.Errorf("missing final actual ordinary local resource source/use proof")}
+		if err:=r.use.revalidate();err!=nil{return err}
+		if err:=r.host.revalidate();err!=nil{return err}
+	}
 	for _,f:=range p.Files[1:]{
 		if f.Source==nil{return fmt.Errorf("missing physical parser bytes: %s",f.Path)}
 		actual,err:=filepath.EvalSymlinks(f.Physical)
@@ -655,6 +672,15 @@ func runTypedIRWithMaintenanceDiagnosticsAndRustSourceMap(src,selector,out,mode,
 }
 
 func runTypedIRWithSourceDispositions(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,diagnostics typedIRDiagnosticOptions,rustSourceMap bool,sourceManifest string,manualOptions ...string)int{
+	return runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest,maintenance,diagnostics,rustSourceMap,sourceManifest,"",manualOptions...)
+}
+func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,diagnostics typedIRDiagnosticOptions,rustSourceMap bool,sourceManifest,ordinaryManifest string,manualOptions ...string)int{
+	ordinaryProfile:=ordinaryManifest!=""
+	if ordinaryProfile&&(mode!="none"||tests!="omit"||appendProfile!=""||sourceManifest!=""||externalManifest!=""||
+		capsuleManifest!=""||nativeManifest!=""||maintenance.Enabled||maintenance.Previous!=""||maintenance.Candidate!=""||
+		diagnostics.Path!=""||rustSourceMap||len(manualOptions)>1||(len(manualOptions)==1&&manualOptions[0]!="")){
+		fail("typed-ir-manual-local-resources","standalone local resources require fresh ordinary typed-ir without other source, manual, test, append, diagnostic or postprocess profiles")
+	}
 	privateAppend:=appendProfile==typedIRPrivateBoundedValueAppendProfile
 	privateAppendPhases:=appendProfile==typedIRPrivateBoundedValueAppendPhasesProfile
 	privateAppendProfile:=privateAppend||privateAppendPhases
@@ -692,13 +718,19 @@ func runTypedIRWithSourceDispositions(src,selector,out,mode,appendProfile,tests,
 	progress.phase("source.load")
 	var maintenanceModules *typedIRMaintenanceModuleSnapshot
 	if maintenance.Enabled{maintenanceModules=&typedIRMaintenanceModuleSnapshot{}}
-	program,err:=loadTypedIRWithSourceDispositionIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest)
+	program,err:=loadTypedIRWithOrdinaryResourceIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest)
 	if err!=nil{fail("typed-ir-source",err.Error())}
 	program.capsuleProgress=progress
 	progress.phase("manual.input")
 	if diagnosticTxn!=nil{diagnosticTxn.program=program;diagnosticTxn.stage="manual"}
 	if sourceManifest!=""{
 		out,err=typedIRSelectedSourceOutput(program.Compiler.root,out);if err!=nil{fail("typed-ir-source-dispositions",err.Error())}
+	}
+	if ordinaryProfile{
+		if program.Entry==0||program.IntBits!=64||len(program.TestRoots)!=0||program.manualOrdinaryResources==nil||program.manualOrdinaryResources.program!=program{
+			fail("typed-ir-manual-local-resources","missing actual checked ordinary 64-bit resource command")
+		}
+		out,err=typedIRSelectedSourceOutput(program.Compiler.root,out);if err!=nil{fail("typed-ir-manual-local-resources",err.Error())}
 	}
 	if privateAppendProfile{
 		if program.Entry==0||program.IntBits!=64||len(program.TestRoots)!=0||program.StockProfile==nil||
@@ -864,6 +896,24 @@ func runTypedIRWithSourceDispositions(src,selector,out,mode,appendProfile,tests,
 		if err!=nil{typedIRReport(program,err)}
 		if program.selectedSourceUse==nil{fail("typed-ir-source-dispositions","missing actual completed selected source use proof")}
 	}
+	if ordinaryProfile{
+		r:=program.manualOrdinaryResources
+		for _,source:=range r.sources{
+			private:=r.ownedTypes[source]
+			if private==nil{fail("typed-ir-manual-local-resources","missing selected private type metadata")}
+			if err=private.verifyProgram(program,bindings,interfaces);err!=nil{typedIRReport(program,err)}
+		}
+		r.use,err=prepareTypedIRManualOrdinaryResourceUseProof(program,bindings,interfaces,r)
+		if err!=nil{typedIRReport(program,err)}
+		if r.use==nil{fail("typed-ir-manual-local-resources","missing actual checked ordinary resource lifetime/use proof")}
+		for _,source:=range r.sources{
+			part:=r.use.resources[source]
+			if part==nil||part.base==nil||r.plans[source]==nil{fail("typed-ir-manual-local-resources","missing actual per-source resource lifetime proof")}
+			r.plans[source].use=part.base
+		}
+		r.host,err=prepareTypedIRManualOrdinaryHostProof(program,bindings,interfaces,r)
+		if err!=nil{typedIRReport(program,err)}
+	}
 	progress.phase("rust.emit")
 	if diagnosticTxn!=nil{diagnosticTxn.stage="emit"}
 	if rustSourceMap{
@@ -905,6 +955,11 @@ func runTypedIRWithSourceDispositions(src,selector,out,mode,appendProfile,tests,
 		if err=program.privateBoundedValueAppendPhases.revalidate();err!=nil{typedIRReport(program,err)}
 		checkedOut,err:=typedIRSelectedSourceOutput(program.Compiler.root,out)
 		if err!=nil||checkedOut!=out{fail("typed-ir-append-profile","grouped private bounded value append output changed before publication")}
+	}
+	if ordinaryProfile{
+		if err=program.verifyManualOrdinaryResourceOutput();err!=nil{typedIRReport(program,err)}
+		checkedOut,err:=typedIRSelectedSourceOutput(program.Compiler.root,out)
+		if err!=nil||checkedOut!=out{fail("typed-ir-manual-local-resources","ordinary resource output changed before publication")}
 	}
 	progress.phase("output.maintenance")
 	maintenanceReport,changes,err:=maintenanceTxn.finish(bindings)

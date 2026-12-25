@@ -288,6 +288,52 @@ func(q *typedIRInterfacePlanner) prepareStringReaderDynamicUses()error{
     return nil
 }
 
+// Only an explicit ordinary hand-owned source import may defer the
+// preliminary Reader metadata intern. This is not a host-use grant:
+// the same actual operation loop below still interns/records any
+// reached Reader use, and the final ordinary host proof will reject
+// generated observers of its hand-only canonical package.
+func(p *IRProgram) deferOrdinaryHandOnlyReaderMetadata(pkg *types.Package)(bool,error){
+    if p==nil||pkg==nil||pkg.Path()!="io"||p.manualOrdinaryResources==nil{return false,nil}
+    input:=p.manualOrdinaryResources
+    if p.dependencyCapsuleInput!=nil||input.program!=p||input.compiler!=p.Compiler{
+        return false,fmt.Errorf("different actual ordinary hand-only io metadata candidate")
+    }
+    direct:=0
+    for _,row:=range p.Packages[1:]{
+        owner:=row.Source
+        if owner==nil||owner.Type==nil{continue}
+        found:=false
+        for _,dep:=range owner.Type.Imports(){if dep==pkg{found=true;break}}
+        if !found{continue}
+        direct++
+        if row.ID==0||p.packageIDs[owner.Type]!=row.ID||p.SourcePackage(row.ID)!=owner{
+            return false,fmt.Errorf("different actual ordinary io import owner")
+        }
+        spec:=input.rows[owner]
+        if spec==nil{return false,nil} // retain the previous eager route
+        var selected *typedIRManualLocalResourceSource
+        for _,source:=range input.sources{
+            if source==nil||source.owner!=owner{continue}
+            if selected!=nil||source.ordinaryInput!=input||!input.containsSource(source)||!source.matchesProgram(p){
+                return false,fmt.Errorf("different actual ordinary checked io source owner")
+            }
+            selected=source
+        }
+        if selected==nil{return false,fmt.Errorf("missing actual ordinary checked io source owner")}
+        count:=0
+        for _,host:=range spec.HostImports{
+            if host.ImportPath!=pkg.Path(){continue}
+            if host.Mode!=typedIRManualOrdinaryHostImportMode{return false,nil}
+            count++
+        }
+        if count!=1{return false,nil} // no explicit unique hand-only candidate
+        files,err:=input.checkedFiles(owner);if err!=nil{return false,err}
+        if err=input.checkSourceRows(owner,files);err!=nil{return false,err}
+    }
+    return direct!=0,nil
+}
+
 // Exact canonical io.Reader type operations need only the common typed
 // interface runtime, even if no native strings.Reader is used. Only an
 // actual directly imported Reader used in a checked box, assertion or
@@ -313,11 +359,16 @@ func(q *typedIRInterfacePlanner) prepareStockIOReaderContract()error{
             []types.Type{types.Typ[types.Int],types.Universe.Lookup("error").Type()}){
         return fmt.Errorf("typed strings.Reader: different actual io.Reader signature")
     }
-    // Keep previous routes byte-for-byte. The explicit v3 owner census
-    // distinguishes a physical import from an actual Reader operation.
+    // Keep previous routes byte-for-byte. The explicit v3 and selected
+    // ordinary hand-only owner censuses distinguish a physical import
+    // from an actual Reader operation.
     var id IRSymbolID
     in:=p.dependencyCapsuleInput
-    if in==nil||in.plan==nil||!in.plan.localV3(){id=p.SymbolID(obj)}
+    deferred:=in!=nil&&in.plan!=nil&&in.plan.localV3()
+    if !deferred&&p.manualOrdinaryResources!=nil{
+        deferred,err=p.deferOrdinaryHandOnlyReaderMetadata(pkg);if err!=nil{return err}
+    }
+    if !deferred{id=p.SymbolID(obj)}
     for _,f:=range p.Functions{
         source:=p.SourcePackage(f.Package)
         if source==nil||source.Type==nil{continue}

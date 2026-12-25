@@ -46,6 +46,7 @@ func verifyTypedIR(p *IRProgram) error {
 		fn:=p.Function(r.Symbol);if fn==nil||fn.File!=r.File||fn.Package!=r.Package||len(fn.Params)!=1||len(fn.Results)!=0{return fmt.Errorf("original Test root lost concrete source body")}
 	}
 	if err:=verifyTypedIRManualProgram(p);err!=nil{return err}
+	if err:=verifyTypedIRManualLocalResourceProgram(p);err!=nil{return err}
 	if err:=p.verifyExternalManualProgram();err!=nil{return err}
 	return verifyTypedIRRangeDeferOwners(p)
 }
@@ -173,8 +174,9 @@ func verifyTypedIRFunction(p *IRProgram,f *IRFunction) error {
 	for n:=1;n<len(f.Blocks);n++{
 		b:=f.Blocks[n];if b.ID!=IRBlockID(n){return fail(b.Term.Span,"block identity")}
 		for i,x:=range b.Instrs{
-			if x.Op==IRInvalid||x.Op>IRNativeReceiverGuard{return fail(x.Span,"invalid operation")}
+			if x.Op==IRInvalid||x.Op>IRManualLocalResourceInvoke{return fail(x.Span,"invalid operation")}
 			if x.Op==IRManualInvoke&&f.ManualAdapter==0{return fail(x.Span,"manual invocation without actual owned local body")}
+			if x.Op==IRManualLocalResourceInvoke&&f.localResource==nil{return fail(x.Span,"opaque local resource invocation without actual checked shell")}
 			if x.Op==IRManualInit{if _,err:=verifyTypedIRManualInitInstruction(p,f,x);err!=nil{return err}}
 			for _,v:=range x.Results{
 				if !hasValue(v){return fail(x.Span,"invalid result")}

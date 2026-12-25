@@ -24,6 +24,9 @@ type typedIRInstance struct {
 	// Explicit local manual body receipt; still a real source instance.
 	// External remains reserved for a declaration without a local body.
 	Manual *typedIRManualDecl
+	// Explicit source-bound local opaque operation, not an external or
+	// ordinary manual function. The original checked declaration remains.
+	LocalResource *typedIRManualLocalResourceMember
 	// A package initialization owner has no declared function but can
 	// contain generic calls, method values and escaping closures.
 	InitOwner bool
@@ -39,6 +42,7 @@ type typedIRInstanceGraph struct {
 	// A nil plan preserves ordinary reachability behavior.
 	manualPlan *typedIRManualPlan
 	selectedSourceProgram *IRProgram // immutable checked original plan; no foreign callable admission
+	localResourceCallbacks []typedIRManualLocalResourceCallbackRoot // original owned source edges, not invented IR calls
 	order []*Package
 	packages map[*types.Package]*Package
 	decls map[*types.Func]typedIRDeclaration
@@ -74,8 +78,19 @@ func buildTypedIRInstanceGraphWithManual(order []*Package,roots []typedIRRoot,ma
 func buildTypedIRInstanceGraphWithSourcePolicies(order []*Package,roots []typedIRRoot,manual *typedIRManualPlan,sourceProgram *IRProgram)(*typedIRInstanceGraph,error) {
 	if sourceProgram!=nil{
 		plan:=sourceProgram.selectedSourceDispositions
-		if plan==nil||sourceProgram.manualPlan!=manual||!plan.matchesCompiler(sourceProgram.Compiler){return nil,fmt.Errorf("instance graph: different actual selected source disposition")}
-		if err:=plan.revalidate();err!=nil{return nil,err}
+		ordinary:=sourceProgram.manualOrdinaryResources
+		if sourceProgram.manualPlan!=manual||(plan==nil&&ordinary==nil)||(plan!=nil&&!plan.matchesCompiler(sourceProgram.Compiler)){return nil,fmt.Errorf("instance graph: different actual selected source disposition")}
+		if plan!=nil{
+			if err:=plan.revalidate();err!=nil{return nil,err}
+		}
+		if ordinary!=nil{
+			if ordinary.program!=sourceProgram||plan!=nil||sourceProgram.localSourceDisposition!=nil||manual!=nil{return nil,fmt.Errorf("instance graph: different actual ordinary resource source plan")}
+			for _,s:=range ordinary.sources{
+				local:=sourceProgram.localResourcePlanForSource(s)
+				if local==nil||local.program!=sourceProgram||local.source!=s{return nil,fmt.Errorf("instance graph: missing actual selected ordinary local source plan")}
+				if err:=local.revalidateInputs();err!=nil{return nil,err}
+			}
+		}
 		if partition:=sourceProgram.privateInitializerPartition;partition!=nil{
 			if sourceProgram.localSourceDisposition==nil||partition.disposition!=sourceProgram.localSourceDisposition||
 				!partition.matchesCompiler(sourceProgram.Compiler){return nil,fmt.Errorf("instance graph: different actual private initializer partition")}
@@ -114,13 +129,14 @@ func buildTypedIRInstanceGraphWithSourcePolicies(order []*Package,roots []typedI
 			if err:=q.collectLexicalOwners(p,f);err!=nil{return nil,err}
 		}
 	}
-	if sourceProgram!=nil{
+	if sourceProgram!=nil&&sourceProgram.selectedSourceDispositions!=nil{
 		for origin,receipt:=range sourceProgram.selectedSourceDispositions.bodylessOrigins{
 			d,ok:=q.decls[origin]
 			if !ok||receipt==nil||receipt.origin!=origin||receipt.pkg!=d.p||receipt.decl!=d.decl||q.packages[origin.Pkg()]!=d.p||
 				!sourceProgram.selectedSourceDispositions.bodyless(d.p,d.decl,origin){return nil,fmt.Errorf("instance graph: different actual selected source-only bodyless declaration")}
 		}
 	}
+	if err:=q.checkLocalResourceDeclarations();err!=nil{return nil,err}
 	if manual!=nil {
 		// Check the entire declared receipt set against the exact graph
 		// declarations before any ordinary entry/root is expanded.
@@ -250,6 +266,15 @@ func(q *typedIRInstanceGraph) expand()error {
 			// caller reference remain ordinary checked Go metadata.
 			q.expanded++;continue
 		}
+		local,err:=q.checkedLocalResourceInstance(x)
+		if err!=nil{return err}
+		if local!=nil{
+			// Only actual declared generated callback roots in the exact
+			// original owned body dependency graph are demanded. There is
+			// no synthetic ordinary call from the replaced body.
+			if err:=q.rootLocalResourceCallbacks(x,local);err!=nil{return err}
+			q.expanded++;continue
+		}
 		if x.External {q.expanded++;continue}
 		if x.InitOwner {
 			for order,init:=range x.Package.Info.InitOrder {
@@ -330,7 +355,12 @@ func typedIRSameArgs(a,b []types.Type)bool {
 func(q *typedIRInstanceGraph) foreignBodylessFailure(fn *types.Func,use ast.Node)error{
 	if q==nil||q.selectedSourceProgram==nil||fn==nil{return nil}
 	p:=q.selectedSourceProgram;plan:=p.selectedSourceDispositions
-	if plan==nil{return fmt.Errorf("instance graph: missing actual selected source disposition")}
+	if plan==nil{
+		if p.manualOrdinaryResources==nil{return fmt.Errorf("instance graph: missing actual selected source disposition")}
+		// An exact local source plan does not create a foreign source
+		// disposition or grant any bodyless callable.
+		return nil
+	}
 	origin:=fn.Origin();r:=plan.bodylessOrigins[origin]
 	if r==nil{return nil}
 	d,ok:=q.decls[origin]
@@ -345,6 +375,7 @@ func(q *typedIRInstanceGraph) intern(fn *types.Func,args []types.Type)(IRInstanc
 	if fn==nil {return 0,fmt.Errorf("instance graph: nil function")}
 	if err:=q.foreignBodylessFailure(fn,nil);err!=nil{return 0,err}
 	origin:=fn.Origin()
+	if err:=q.localResourceOwnedBodyFailure(origin);err!=nil{return 0,err}
 	sig,ok:=origin.Type().(*types.Signature)
 	if !ok {return 0,fmt.Errorf("instance graph: no signature for %s",origin.FullName())}
 	nr,nf:=typedIRParamLen(sig.RecvTypeParams()),typedIRParamLen(sig.TypeParams())
@@ -385,7 +416,9 @@ func(q *typedIRInstanceGraph) intern(fn *types.Func,args []types.Type)(IRInstanc
 		External:!local || d.decl.Body==nil,sub:sub}
 	if !local {x.Package=q.packages[origin.Pkg()]}
 	if q.manualPlan!=nil{x.Manual=q.manualPlan.declaration(origin)}
+	x.LocalResource=q.localResourceMember(origin)
 	if _,err:=q.checkedManualInstance(x);err!=nil{return 0,err}
+	if _,err:=q.checkedLocalResourceInstance(x);err!=nil{return 0,err}
 	id:=q.add(x)
 	q.byOrigin[origin]=append(q.byOrigin[origin],id)
 	return id,nil
