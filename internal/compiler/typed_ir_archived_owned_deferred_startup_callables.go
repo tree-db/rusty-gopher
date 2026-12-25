@@ -353,7 +353,7 @@ func typedIRArchivedOwnedDeferredStartupCallables(p *IRProgram)(*typedIRArchived
                         d,ok:=raw.(*ast.FuncDecl);if !ok||pkg.Info.Defs[d.Name]!=fn{continue}
                         if d.Body==nil{return fail()}
                         phys:=p.Files[p.fileIDs[f]]
-                        got,e:=typedIRArchiveDiagnosticSourceDeclarationFor(l,pkg,f,typedIRArchiveDiagnosticPhysicalFile{phys.Path,phys.Source},p.archiveSource.graph.main)
+                        got,e:=typedIRArchiveDiagnosticSourceDeclarationFor(l,pkg,f,typedIRArchiveDiagnosticPhysicalFile{phys.Path,phys.Source},d,p.archiveSource.graph.main)
                         if e!=nil||got!=want{return fail()}
                         n++
                     }}

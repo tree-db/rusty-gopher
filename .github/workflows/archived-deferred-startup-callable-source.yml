@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - uses: ./.github/actions/toolchain
       - name: Authenticate immutable source-only candidate and exact fixture
@@ -44,15 +44,19 @@ jobs:
           set -euo pipefail
           base=65e7c60e1096bd707ba76bea374c4eacc8cc0cc2
           test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
-          test "$(git rev-parse HEAD^)" = "$base"
+          previous=871018ed4c517053be4efc56e11387552644934f
+          test "$(git rev-parse HEAD^)" = "$previous"
+          test "$(git rev-parse HEAD^^)" = "$base"
+          test "$(git rev-parse "$previous^{tree}")" = e76bade79a16cc5419be10593370ec01ed72bca5
           test "$(git rev-parse "$base^{tree}")" = ca7f9cf55398db6474e2dbcfeb5013410af0a569
+          printf '%s\n' .github/workflows/archived-deferred-startup-callable-source.yml internal/compiler/typed_ir_archived_owned_deferred_startup_callables.go | LC_ALL=C sort | cmp - <(git diff --name-only "$previous" HEAD | LC_ALL=C sort)
           test "$(git rev-list --parents -n1 HEAD | wc -w)" = 2
           test -z "$(git status --porcelain)"
           printf '%s\n' .github/workflows/archived-deferred-startup-callable-source.yml \
             internal/compiler/typed_ir_archived_owned_deferred_startup_callables.go \
             internal/compiler/typed_ir_archived_owned_deferred_startup_callables_test.go \
             internal/compiler/typed_ir_archived_owned_deferred_startup_callables_actual_test.go | LC_ALL=C sort | cmp - <(git diff --name-only "$base" HEAD | LC_ALL=C sort)
-          printf '%s  %s\n' '948cf7c373bf6156bd84c879472b0c29405b15be6e738b0af64b4c97be80f50b' internal/compiler/typed_ir_archived_owned_deferred_startup_callables.go \
+          printf '%s  %s\n' '53d38ff8f1862ad125f3c51ed2b90092d259179c689752b4f2f109d5e30437ed' internal/compiler/typed_ir_archived_owned_deferred_startup_callables.go \
             '4d1ba1264d68d82fb354bf3296038dc52e5df6ddd33bd43fb6b69d933a7e1393' internal/compiler/typed_ir_archived_owned_deferred_startup_callables_test.go \
             'e4e159384be2ef04599ec032882d15117416cdbe1dc7e9a9e6cb31bc054cd9ca' internal/compiler/typed_ir_archived_owned_deferred_startup_callables_actual_test.go | sha256sum --strict --check
           test "$(go env GOVERSION)" = go1.26.3
