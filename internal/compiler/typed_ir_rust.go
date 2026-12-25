@@ -293,6 +293,7 @@ func(e irRustEmitter) convert(from,to IRTypeID,x string)(string,error){
 		return "{ let n = "+x+" as i128; let ch = if n < 0 || n > 0x10ffff { '\\u{fffd}' } else { char::from_u32(n as u32).unwrap_or('\\u{fffd}') }; ch.to_string().into_bytes() }",nil
 	}
 	if code,handled,err:=e.checkedSignedFloatConvert(from,to,a,b,x);handled||err!=nil{return code,err}
+	if code,handled,err:=e.checkedUnsignedFloatConvert(from,to,a,b,x);handled||err!=nil{return code,err}
 	// Other float->integer conversions remain target dependent in Go.
 	// Do not silently use Rust's saturating cast.
 	return "",fmt.Errorf("typed-ir conversion %s -> %s not yet lowered",a,b)

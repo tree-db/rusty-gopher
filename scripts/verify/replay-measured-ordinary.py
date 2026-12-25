@@ -106,6 +106,53 @@ def retained_neutral_prior_refusal(stopped, ref):
     return receipt
 
 
+def retained_neutral_runtime_mismatch(frozen, ref, key, original, module):
+    # A digest-only oracle is allowed only for a previously executed
+    # neutral case whose *both* actual Rust profiles built and ran but
+    # did not match its actual native raw stream. The old independently
+    # audited receipt and original source/module/member byte digests
+    # remain explicit. The ordinary raw-byte oracle is unchanged.
+    need(set(ref) == {"path","sha256","compiler_sha256","source","module","mapped",
+                      "native_stdout","native_stderr","native_status","artifact_id","artifact_sha256"},
+         "invalid prior neutral runtime-mismatch contract")
+    digest = lambda s: isinstance(s,str) and re.fullmatch(r"[0-9a-f]{64}",s) is not None
+    def member(row):
+        need(isinstance(row,dict) and set(row)=={"bytes","sha256"} and
+             type(row["bytes"]) is int and row["bytes"]>=0 and digest(row["sha256"]),
+             "invalid retained actual member digest")
+        return row["bytes"],row["sha256"]
+    need(type(ref["artifact_id"]) is int and ref["artifact_id"]>0 and digest(ref["artifact_sha256"]) and
+         digest(ref["sha256"]) and digest(ref["compiler_sha256"]) and sha(frozen)==ref["sha256"],
+         "different independently retained neutral runtime receipt")
+    need(member(ref["source"])==(len(original),sha(original)) and
+         member(ref["module"])==(len(module),sha(module)),
+         "different exact retained neutral source/module")
+    native_out=member(ref["native_stdout"]);native_err=member(ref["native_stderr"]);native_status=member(ref["native_status"])
+    need(native_out==(0,sha(b"")) and native_status==(2,sha(b"0\n")),
+         "prior neutral native execution not successful")
+    prior=json.loads(frozen)
+    need(prior["schema"]==SCHEMA and prior["compiler_sha256"]==ref["compiler_sha256"] and
+         prior["native_reexecution"] is False,"different prior actual neutral compiler scope")
+    old,=[x for x in prior["cases"] if x["id"]==key]
+    want={"exit":0,"stdout":native_out[1],"stderr":native_err[1]}
+    mapped=member(ref["mapped"])
+    need(mapped[0]>0 and old["source_sha256"]==ref["source"]["sha256"] and
+         old["neutral"] is True and old["neutral_native_executed"] is True and
+         old["native_reexecution"] is False and old["native"]==want and
+         old["translation"]["exit"]==0 and old["status"]=="rust-build-or-run-failed" and
+         old["mapped"]["sha256"]==mapped[1] and set(old["profiles"])=={"debug","release"},
+         "different actual stopped neutral runtime case")
+    for mode in ("debug","release"):
+        r=old["profiles"][mode]
+        need(r["build"]["exit"]==0 and r["run"]["exit"]==0 and r["run"]["stdout"]==native_out[1] and
+             digest(r["run"]["stderr"]) and r["run"]["stderr"]!=native_err[1] and
+             r["status"]=="runtime-mismatch",
+             "prior actual Rust profile not a successful runtime stream mismatch")
+    return {"native":want,"native_stderr_bytes":native_err[0],"mapped":ref["mapped"],
+            "prior_profiles":old["profiles"],"prior_receipt_sha256":ref["sha256"],
+            "prior_artifact_id":ref["artifact_id"],"prior_artifact_sha256":ref["artifact_sha256"]}
+
+
 def required_original_pass(row, neutral):
     if "required_pass" not in row:
         return False
@@ -218,6 +265,7 @@ def main():
         must_pass = required_original_pass(row, neutral)
         stopped = None
         prior_neutral_refusal = None
+        retained_mismatch = None
         case = out / key
         case.mkdir()
         src = case / "source"
@@ -228,7 +276,18 @@ def main():
             filename = "main.go"
             original = row["neutral_source"].encode()
             (src / filename).write_bytes(original)
-            if "retained_neutral" in row:
+            if "retained_neutral_runtime_mismatch" in row:
+                need("retained_neutral" not in row and "expected_refusal_detail" not in row and "pointer_address_relations" not in row,
+                     "digest oracle cannot combine with other neutral correction/refusal/relations")
+                ref = row["retained_neutral_runtime_mismatch"]
+                prior_path=(ROOT/ref["path"]).resolve(strict=True)
+                need(prior_path.is_relative_to(ROOT), "nonlocal retained neutral runtime receipt")
+                frozen=prior_path.read_bytes()
+                retained_mismatch=retained_neutral_runtime_mismatch(frozen,ref,key,original,module)
+                (case/"retained-neutral-runtime-mismatch.json").write_bytes(frozen)
+                want=retained_mismatch["native"]
+                expected_err=None
+            elif "retained_neutral" in row:
                 ref = row["retained_neutral"]
                 frozen = (ROOT / ref["path"]).read_bytes()
                 need(sha(frozen) == ref["sha256"], "different exact stopped neutral native receipt")
@@ -262,6 +321,7 @@ def main():
                 want = streams(actual)
             previous_diagnostic = None
         else:
+            need("retained_neutral_runtime_mismatch" not in row,"digest oracle requires a neutral source")
             original = pin(sdk, row["source"])
             filename = PurePosixPath(row["source"]["path"]).name
             need(original.startswith(b"// run\n"), "not original ordinary plain-run source")
@@ -302,9 +362,12 @@ def main():
                                     "--postprocess", "none", "--diagnostics", batch,
                                     "--diagnostic-scope", "reachable"], cwd=src)
         rec = {"id": key, "source_sha256": sha(original), "native": want, "native_reexecution": False, "neutral": neutral,
-               "neutral_native_executed": neutral and stopped is None, "retained_neutral_oracle": stopped is not None,
+               "neutral_native_executed": neutral and stopped is None and retained_mismatch is None, "retained_neutral_oracle": stopped is not None or retained_mismatch is not None,
                "prior_primary": previous_diagnostic, "translation": streams(tr),
-               "comparison": "implementation-specific-pointer-address-relations" if pointer_relations is not None else "exact-raw-streams-and-status"}
+               "comparison": ("exact-retained-native-stream-digests-and-status" if retained_mismatch is not None else
+                              "implementation-specific-pointer-address-relations" if pointer_relations is not None else "exact-raw-streams-and-status")}
+        if retained_mismatch is not None:
+            rec["retained_neutral_runtime_mismatch"]=retained_mismatch
         if prior_neutral_refusal is not None:
             rec["retained_neutral_previous_refusal"] = prior_neutral_refusal
         if must_pass:
@@ -391,6 +454,9 @@ def main():
                     rec["retained_neutral_previous_mapping"] = {"bytes": previous_mapping[0],
                                                                   "sha256": previous_mapping[1]}
                     rec["retained_neutral_regenerated_after_build_failure"] = True
+            if retained_mismatch is not None:
+                need(sha(rs.read_bytes())!=retained_mismatch["mapped"]["sha256"],
+                     "prior runtime mismatch requires a changed actual mapped compiler result")
             if neutral:
                 need(all(marker.encode() in rs.read_bytes() for marker in row["required_markers"]), "missing actual generic feature emitter")
             profiles = {}
@@ -430,6 +496,9 @@ def main():
                     norm = pointer_address_shape(execution.stderr)
                     matches = execution.returncode == 0 and not execution.stdout and norm == pointer_relations
                     result["pointer_address_relations"] = norm
+                elif retained_mismatch is not None:
+                    matches=(streams(execution)==want and len(execution.stdout)==0 and
+                             len(execution.stderr)==retained_mismatch["native_stderr_bytes"])
                 else:
                     matches = (execution.returncode, execution.stdout, execution.stderr) == (0, b"", expected_err)
                 result.update({"run": streams(execution), "binary_sha256": sha(exe.read_bytes()),
