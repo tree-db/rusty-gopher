@@ -24,6 +24,9 @@ type irRustEmitter struct {
 	fn *IRFunction
 	interfaces *typedIRInterfacePlanner
 	typePath map[IRTypeID]bool // active recursive type-rendering path
+	boundedAppendBlock IRBlockID // exact current ordinary instruction owner, never a supplied textual location
+	boundedAppendIndex int
+	boundedAppendSite bool
 	privateAppend *typedIRPrivateBoundedValueAppendPhysical
 	ordinaryResource *typedIRManualOrdinaryResourceEmission
 	ordinaryResourceFile string
@@ -540,7 +543,9 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		for index,i:=range block.Instrs{
 			start:=b.Len()
 			e.block,e.instructionIndex=block.ID,index
-			x,err:=e.instruction(i);if err!=nil{return "",err};b.WriteString(x)
+			local:=e
+			if e.p.boundedSpreadAppend!=nil{local.boundedAppendBlock,local.boundedAppendIndex,local.boundedAppendSite=block.ID,index,true}
+			x,err:=local.instruction(i);if err!=nil{return "",err};b.WriteString(x)
 			if e.privateAppend!=nil{
 				if err:=e.privateAppend.record(e,block.ID,index,i,start,x);err!=nil{return "",err}
 			}
@@ -610,6 +615,10 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 	if interfaces.stock!=nil&&len(interfaces.stock.initializationActions())!=0&&p.Entry==0&&len(p.TestRoots)==0{
 		return fmt.Errorf("prepared stock initialization requires an actual command or test entry")
 	}
+	if p.boundedSpreadAppend!=nil{
+		if p.boundedSpreadAppend.program!=p||p.boundedSpreadAppend.planner!=interfaces||p.Compiler.heapClasses!=""||len(p.boundedSpreadAppend.sites)==0{return fmt.Errorf("missing exact explicit bounded append emission owner")}
+		if err:=p.boundedSpreadAppend.revalidate();err!=nil{return err}
+	}
 	if err:=p.beginDependencyCapsuleEmission(interfaces);err!=nil{return err}
 	privateAppend,err:=newTypedIRPrivateBoundedValueAppendPhysical(p,interfaces)
 	if err!=nil{return err}
@@ -635,6 +644,7 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 	if interfaces.stock!=nil{if err:=interfaces.stock.appendAssets(p,interfaces,&root,out);err!=nil{return err}}
 	if err:=appendTypedIRDependencyCapsuleAssets(e,&root,out);err!=nil{return err}
 	if err:=appendTypedIRManualResourceAssets(e,&root,out);err!=nil{return err}
+	if err:=appendTypedIRManualLocalResourceAssets(e,&root,out);err!=nil{return err}
 	if ordinaryResource!=nil{if err:=ordinaryResource.appendEarly(e,&root,out);err!=nil{return err}}
 	out["src/go_string_range.rs"]=[]byte(genericStringRangeRuntime())
 	out["src/go_exit.rs"]=typedIRGoexitRuntime

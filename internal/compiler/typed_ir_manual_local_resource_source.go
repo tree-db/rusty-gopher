@@ -30,6 +30,7 @@ type typedIRManualLocalResourceSpec struct {
 	OwnedBodies []typedIRManualLocalResourceSourceMemberSpec `json:"owned_bodies"`
 	Callbacks []typedIRManualLocalResourceSourceMemberSpec `json:"callbacks"`
 	CallbackCalls []typedIRManualLocalResourceCallbackCallSpec `json:"callback_calls"`
+	OwnedTypes []typedIRManualOrdinaryOwnedTypeSpec `json:"owned_types,omitempty"` // explicit nested layout only in actual capsule v5
 }
 
 type typedIRManualLocalResourceOperationSpec struct {
@@ -89,6 +90,7 @@ type typedIRManualLocalResourceSource struct {
 	program *IRProgram
 	disposition *typedIRDependencyCapsuleLocalDisposition
 	ordinaryInput *typedIRManualOrdinaryResourceInput
+	capsuleOwnedTypes *typedIRManualCapsuleLocalOwnedTypes
 	readonly *typedIRManualLocalReadonlySource
 	compiler *Compiler
 	owner *Package
@@ -245,6 +247,7 @@ func typedIRManualLocalResourceCheckedOwnerMode(c *Compiler,owner *Package,spec 
 	files map[*ast.File]typedIRManualResourceSourceFile,ordinary bool)(*typedIRManualLocalResourceSource,error){
 	fail:=func()(*typedIRManualLocalResourceSource,error){return nil,fmt.Errorf("unproved actual selected local opaque resource source: %s.%s",spec.Package,spec.Type)}
 	readonly:=ordinary&&spec.Kind==typedIRManualLocalReadonlySnapshotKind
+	if ordinary&&spec.OwnedTypes!=nil{return fail()} // ordinary owns its separate explicit outer roster
 	if c==nil||c.fs==nil||owner==nil||owner.Type==nil||owner.Info==nil||owner.Info.Selections==nil||
 		owner.State!=2||!owner.Type.Complete()||c.pkgs[spec.Package]!=owner||owner.ImportPath!=spec.Package||
 		owner.Type.Path()!=spec.Package||spec.Package==""||strings.Contains(spec.Package,"#")||
@@ -266,6 +269,7 @@ func typedIRManualLocalResourceCheckedOwnerMode(c *Compiler,owner *Package,spec 
 	if spec.OwnedBodies!=nil{s.spec.OwnedBodies=append([]typedIRManualLocalResourceSourceMemberSpec{},spec.OwnedBodies...)}
 	if spec.Callbacks!=nil{s.spec.Callbacks=append([]typedIRManualLocalResourceSourceMemberSpec{},spec.Callbacks...)}
 	if spec.CallbackCalls!=nil{s.spec.CallbackCalls=append([]typedIRManualLocalResourceCallbackCallSpec{},spec.CallbackCalls...)}
+	if spec.OwnedTypes!=nil{s.spec.OwnedTypes=append([]typedIRManualOrdinaryOwnedTypeSpec{},spec.OwnedTypes...)}
 	sourceByPath:=map[string]*ast.File{}
 	for _,f:=range owner.Files{
 		row,ok:=files[f]
@@ -523,7 +527,7 @@ func(s *typedIRManualLocalResourceSource) checkedEdges(order []*typedIRManualLoc
 // for the actual private source type or its operations.
 func prepareTypedIRManualLocalResourceCheckedSource(c *Compiler,d *typedIRDependencyCapsuleLocalDisposition,
 	spec typedIRManualLocalResourceSpec)(*typedIRManualLocalResourceSource,error){
-	if c==nil||d==nil||d.compiler!=c||spec.Kind!=typedIRManualLocalResourceKind{
+	if c==nil||d==nil||d.compiler!=c||spec.Kind!=typedIRManualLocalResourceKind||spec.OwnedTypes==nil{
 		return nil,fmt.Errorf("missing actual generated-local resource source owner")
 	}
 	if err:=d.revalidate();err!=nil{return nil,err}
@@ -540,6 +544,8 @@ func prepareTypedIRManualLocalResourceCheckedSource(c *Compiler,d *typedIRDepend
 	s,err:=typedIRManualLocalResourceCheckedOwner(c,owner,spec,files)
 	if err!=nil{return nil,err}
 	s.disposition=d
+	s.capsuleOwnedTypes,err=prepareTypedIRManualCapsuleLocalOwnedTypesSource(c,d,s,s.spec.OwnedTypes)
+	if err!=nil{return nil,err}
 	return s,nil
 }
 
@@ -610,7 +616,8 @@ func(s *typedIRManualLocalResourceSource) revalidate()error{
 		s.construct==nil||s.retire==nil||s.members[s.construct.Origin]!=s.construct||s.members[s.retire.Origin]!=s.retire||
 		s.byRole[s.construct.Role]!=s.construct||s.byRole[s.retire.Role]!=s.retire||
 		now.construct.Role!=s.construct.Role||now.retire.Role!=s.retire.Role||
-		now.ordinaryInput!=s.ordinaryInput||!reflect.DeepEqual(now.readonly,s.readonly){
+		now.ordinaryInput!=s.ordinaryInput||!reflect.DeepEqual(now.readonly,s.readonly)||
+		!s.capsuleOwnedTypes.sameSource(now.capsuleOwnedTypes){
 		return fmt.Errorf("different actual local resource source receipt")
 	}
 	for f,row:=range s.files{

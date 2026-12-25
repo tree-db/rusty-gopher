@@ -348,7 +348,7 @@ func (r *typedIRManualResourceUseProof) checkHeaderUses()error{
 	contains:=typedIRManualResourceTypeClosure(p,r.namedType)
 	allowedSlots:=map[IRSymbolID]typedIRManualResourceSlot{r.root.slot.symbol:r.root.slot}
 	forwardTargets:=map[*IRFunction]bool{}
-	nested:=p.dependencyCapsuleInput!=nil&&p.dependencyCapsuleInput.plan!=nil&&p.dependencyCapsuleInput.plan.localV4()
+	nested:=p.dependencyCapsuleInput!=nil&&p.dependencyCapsuleInput.plan!=nil&&p.dependencyCapsuleInput.plan.resourceBorrowDAG()
 	if nested{
 		var err error
 		allowedSlots,forwardTargets,err=r.rootedForwardingSlots()
@@ -624,12 +624,20 @@ func (r *typedIRManualResourceUseProof) revalidate()error{
 // Inert original private type metadata is not a runtime layout or
 // method grant; only active boxing/dispatch/formatting is relevant.
 func (r *typedIRManualResourceUseProof) interfaceScope(q *typedIRInterfacePlanner)error{
-	if r==nil||q==nil||q.program!=r.program||q.familyBindings!=r.bindings||q.inventoryPending{
+	if r==nil||q==nil||r.source==nil||q.program!=r.program||q.familyBindings!=r.bindings||q.inventoryPending{
 		return fmt.Errorf("missing actual final opaque resource interface scope")
 	}
 	contains:=typedIRManualResourceTypeClosure(r.program,r.namedType)
 	var carriers *typedIRManualResourceCarriers
-	if r.views!=nil{carriers=r.views.carriers}
+	var copyOut *typedIRManualResourceCopyOut
+	if r.views!=nil{carriers,copyOut=r.views.carriers,r.views.copyOut}
+	switch r.source.spec.ViewCopyOutMode{
+	case "":
+		if copyOut!=nil{return fmt.Errorf("unexpected actual readonly resource bounded spread append scope")}
+	case typedIRManualResourceBoundedSpreadCopyOutMode:
+		if err:=copyOut.interfaceScope(r,q);err!=nil{return err}
+	default:return fmt.Errorf("unsupported explicit readonly resource view copy-out mode")
+	}
 	seen:=map[IRTypeID]bool{}
 	for _,d:=range q.dynamic{
 		if d==nil||d.ID==0||seen[d.ID]||!typedIRMethodSiteIdentical(typedIRMethodSiteType(r.program,d.ID),d.Go){

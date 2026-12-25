@@ -318,6 +318,7 @@ type IRProgram struct {
 	privateInitializerPartition *typedIRSelectedPrivateInitializerPartition // actual original private closure-record source omission candidates
 	selectedSubsetUse *typedIRSelectedSubsetUseProof // actual v4 final whole source/graph/effect observer proof
 	selectedSubsetEndian *typedIRSelectedSubsetEndianProof // exact checked safe hand result in actual represented subset initializers
+	boundedSpreadAppend *typedIRBoundedSpreadAppendProof // future explicit checked no-growth source proof only, nil on existing profiles
 	manualResourcePlan *typedIRManualResourcePlan // explicit checked opaque source-owned operations, before demand expansion
 	manualOrdinaryResources *typedIRManualOrdinaryResourceInput // exact ordinary user-selected resources
 	manualLocalResourceSource *typedIRManualLocalResourceSource // reserved distinct capsule local source, nil in ordinary profile
@@ -479,10 +480,21 @@ func newTypedIRProgramWithOrdinaryResources(c *Compiler,d *typedIRDependencyCaps
 func newTypedIRProgramWithSourceCustody(c *Compiler,d *typedIRDependencyCapsuleLocalDisposition,
 	dispositions *typedIRSelectedSourceDispositions,partition *typedIRSelectedPrivateInitializerPartition,
 	ordinary *typedIRManualOrdinaryResourceInput,archive *typedIROrdinaryArchivedSource,captured ...map[*ast.File][]byte)(*IRProgram,error) {
-	if archive!=nil&&(d!=nil||dispositions!=nil||partition!=nil||ordinary!=nil||archive.graph==nil||
+	return newTypedIRProgramWithSourceCustodyAndResources(c,d,dispositions,partition,ordinary,archive,nil,captured...)
+}
+func newTypedIRProgramWithResourceSources(c *Compiler,d *typedIRDependencyCapsuleLocalDisposition,
+	dispositions *typedIRSelectedSourceDispositions,partition *typedIRSelectedPrivateInitializerPartition,
+	ordinary *typedIRManualOrdinaryResourceInput,localResource *typedIRManualLocalResourceSource,captured ...map[*ast.File][]byte)(*IRProgram,error) {
+	return newTypedIRProgramWithSourceCustodyAndResources(c,d,dispositions,partition,ordinary,nil,localResource,captured...)
+}
+func newTypedIRProgramWithSourceCustodyAndResources(c *Compiler,d *typedIRDependencyCapsuleLocalDisposition,
+	dispositions *typedIRSelectedSourceDispositions,partition *typedIRSelectedPrivateInitializerPartition,
+	ordinary *typedIRManualOrdinaryResourceInput,archive *typedIROrdinaryArchivedSource,localResource *typedIRManualLocalResourceSource,
+	captured ...map[*ast.File][]byte)(*IRProgram,error) {
+	if archive!=nil&&(localResource!=nil||d!=nil||dispositions!=nil||partition!=nil||ordinary!=nil||archive.graph==nil||
 		archive.graph.checker==nil||archive.graph.checker.c!=c||len(captured)!=1){return nil,fmt.Errorf("different actual archived ordinary source registry")}
 	if c==nil||c.fs==nil{return nil,fmt.Errorf("missing typed Go source")}
-	if ordinary!=nil&&(d!=nil||dispositions!=nil||partition!=nil||ordinary.compiler!=c||ordinary.program!=nil||len(captured)!=1){
+	if ordinary!=nil&&(localResource!=nil||d!=nil||dispositions!=nil||partition!=nil||ordinary.compiler!=c||ordinary.program!=nil||len(captured)!=1){
 		return nil,fmt.Errorf("different explicit standalone ordinary resource source registry")
 	}
 	if d!=nil&&d.subsetSchema!=(dispositions!=nil){return nil,fmt.Errorf("different explicit generated local subset source policies")}
@@ -500,10 +512,17 @@ func newTypedIRProgramWithSourceCustody(c *Compiler,d *typedIRDependencyCapsuleL
 		if d.compiler!=c||d.fset!=c.fs||len(captured)!=1{return nil,fmt.Errorf("different checked local source disposition registry")}
 		if err:=d.revalidate();err!=nil{return nil,err}
 	}
+	if localResource!=nil{
+		if ordinary!=nil||d==nil||d.subsetSchema||dispositions!=nil||partition!=nil||localResource.compiler!=c||
+			localResource.disposition!=d||localResource.owner==nil||!d.generated(localResource.owner)||
+			d.checked(localResource.spec.Package)!=localResource.owner||localResource.program!=nil||localResource.capsuleOwnedTypes==nil{
+			return nil,fmt.Errorf("different explicit local nominal resource original source registry")
+		}
+	}
 	p:=&IRProgram{Compiler:c,Packages:make([]IRPackage,1),Files:make([]IRFile,1),Types:make([]IRType,1),
 		Symbols:make([]IRSymbol,1),IntBits:64,packageIDs:map[*types.Package]IRPackageID{},fileIDs:map[*ast.File]IRFileID{},
 		symbolIDs:map[types.Object]IRSymbolID{},funcBySymbol:map[IRSymbolID]*IRFunction{},localSourceDisposition:d,
-		selectedSourceDispositions:dispositions,privateInitializerPartition:partition,manualOrdinaryResources:ordinary,archiveSource:archive}
+		selectedSourceDispositions:dispositions,privateInitializerPartition:partition,manualOrdinaryResources:ordinary,archiveSource:archive,manualLocalResourceSource:localResource}
 	// Pass one: register all typed packages and physical files in stable
 	// metadata order, before interning any object that crosses imports.
 	for _,key:=range c.keys(){
@@ -542,6 +561,7 @@ func newTypedIRProgramWithSourceCustody(c *Compiler,d *typedIRDependencyCapsuleL
 		}
 	}
 	if ordinary!=nil{if err:=ordinary.bindProgram(p);err!=nil{return nil,err}}
+	if localResource!=nil{if err:=localResource.bindProgram(p);err!=nil{return nil,err}}
 	// Pass two: intern original declarations and function signatures;
 	// bodies belong to the common CFG front end, not this registry.
 	for i:=1;i<len(p.Files);i++{
@@ -558,6 +578,7 @@ func newTypedIRProgramWithSourceCustody(c *Compiler,d *typedIRDependencyCapsuleL
 					return nil,fmt.Errorf("untyped or external body in %s",file.Path)
 				}
 				if ordinary!=nil&&ordinary.ownedBody(obj.Origin())!=nil{continue}
+				if localResource!=nil&&localResource.ownedBodies[obj.Origin()]!=nil{continue}
 				id:=p.SymbolID(obj);sig:=obj.Type().(*types.Signature)
 				fn:=&IRFunction{Symbol:id,Package:file.Package,File:file.ID,Decl:d,Body:d.Body,Signature:p.TypeID(sig),
 					Values:make([]IRValue,1),Places:make([]IRPlace,1),Blocks:make([]IRBlock,1)}
@@ -589,6 +610,7 @@ func newTypedIRProgramWithSourceCustody(c *Compiler,d *typedIRDependencyCapsuleL
 						}
 					case *ast.TypeSpec:
 						if ordinary!=nil&&ordinary.ownedTypeSpec(v){continue}
+						if localResource!=nil&&localResource.ownedTypeSpec(v){continue}
 						p.SymbolID(pkg.Info.Defs[v.Name])
 					}
 				}
@@ -632,6 +654,9 @@ func(p *IRProgram) nativeMethodReceiver(ref typedIRCallableRef)(types.Type,bool,
 	}
 	if p!=nil&&p.manualOrdinaryResources!=nil{
 		for _,source:=range p.manualOrdinaryResources.sources{if t,handled,err:=source.receiver(ref);handled||err!=nil{return t,handled,err}}
+	}
+	if p!=nil&&p.manualLocalResourcePlan!=nil{
+		if t,handled,err:=p.manualLocalResourcePlan.source.receiver(ref);handled||err!=nil{return t,handled,err}
 	}
 	if t,handled,err:=testingNativeReceiver(p,ref);handled||err!=nil{return t,handled,err}
 	return seededRandNativeReceiver(p,ref)

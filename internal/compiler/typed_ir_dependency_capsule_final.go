@@ -40,6 +40,13 @@ func(plan *typedIRDependencyCapsulePlan) prepareOperationSourceGraph(p *IRProgra
         case "external_crc32":
             if crc!=nil||owner.Source==nil||owner.Source!=owner.Package{return nil,nil,fmt.Errorf("different actual selected external CRC source owner")}
             crc=owner
+        case "implementation_private","stock_filepath_base_checked","stock_filepath_base_dir_fromslash_checked","stock_strings_byte_lexical","stock_strconv_parse_uint":
+            selected,err:=plan.selectedLexicalPlainSourceOwner(owner);if err!=nil{return nil,nil,err}
+            if !selected{
+                if owner.spec.Provider!="implementation_private"{return nil,nil,fmt.Errorf("unowned actual selected lexical source role")}
+                continue
+            }
+            fallthrough
         case "stock_text_error","stock_little_endian","import_only",
              "stock_text_error_is","stock_little_endian_read_write","stock_bytes_equal",
              "stock_fmt_errorf_single_wrap","stock_fmt_errorf_scalar_and_single_wrap","stock_sha256_sum256":
@@ -86,10 +93,17 @@ type typedIRDependencyCapsuleFinalEffects struct {
     inactiveTypeMetadataSHA string
     subsetUse *typedIRSelectedSubsetUseProof
     subsetUseSHA string
+    lexicalScope *typedIRSelectedLexicalFinalScope
     taskByOwner map[typedIRFixedInitOwnerID]typedIRNativeELFTask
     usedNativeTaskGroupOmissions map[string]bool
     immutableRootStartupSHA string
     resourceRoots []*typedIRManualResourceErrorRoot
+    guardedResourceWrapSHA string
+    guardedResourceWrap any
+    boundedSpreadAppendSHA,copyOutSHA,lexicalSourceSHA,parseUintSourceSHA string
+    boundedSpreadAppend,copyOut,lexicalSource,parseUintSource any
+    localOwnedTypesSHA string
+    localOwnedTypes any
     scopeSHA string
 }
 
@@ -419,6 +433,18 @@ func(f *typedIRDependencyCapsuleFinalEffects) memberPolicy(o *typedIRDependencyC
             if r.values==nil||r.values.errorOwner!=actual{return nil,fmt.Errorf("different actual selected Is source owner")}
             if err:=add(r.values.errorIs);err!=nil{return nil,err}
         }
+    case "stock_filepath_base_checked","stock_filepath_base_dir_fromslash_checked","stock_strings_byte_lexical","stock_strconv_parse_uint":
+        if f.lexicalScope==nil{return nil,fmt.Errorf("missing actual selected lexical/numeric member scope")}
+        supported,metadata,matched,err:=f.lexicalScope.memberObjects(o)
+        if err!=nil{return nil,err}
+        if !matched{return nil,fmt.Errorf("different actual selected lexical/numeric member scope")}
+        for _,obj:=range supported{if err:=add(obj);err!=nil{return nil,err}}
+        for _,obj:=range metadata{
+            if typedIRImportOnlyAbsent(obj)||obj.Pkg()!=actual||allowed[obj]||o.member(obj)!=nil{
+                return nil,fmt.Errorf("different actual lexical/numeric metadata-only object")
+            }
+            allowed[obj]=true
+        }
     case "stock_bytes_equal":
         if r.values==nil||r.values.bytesOwner!=actual{return nil,fmt.Errorf("different actual selected Equal source owner")}
         if err:=add(r.values.bytesEqual);err!=nil{return nil,err}
@@ -554,9 +580,12 @@ func(f *typedIRDependencyCapsuleFinalEffects) verifyV2PreparedObserverScope()err
     r:=f.prepared;p,q:=r.program,r.planner;s:=q.stock
     expanded:=f.plan.selectedValueScope()
     if expanded!=(r.values!=nil){return fmt.Errorf("different actual selected value observer scope")}
+    if f.plan.selectedLexicalScope()!=(f.lexicalScope!=nil)||
+        f.lexicalScope!=nil&&!f.lexicalScope.matches(f.plan,r){return fmt.Errorf("different actual selected lexical/numeric observer scope")}
+    numErrorUnexpected:=f.lexicalScope==nil&&(q.nativeNumError!=nil||len(q.nativeNumErrorMethods)!=0)
     if !s.matches(p,q)||s.bindings!=r.bindings||s.runtimeTarget==nil||s.iterStartup==nil||!s.endianUsed||
         s.ioStartup!=nil||s.randUsed||p.externalManualProvider!=nil||
-        q.nativeStringReader!=nil||len(q.nativeStringReaderMethods)!=0||q.nativeNumError!=nil||len(q.nativeNumErrorMethods)!=0||
+        q.nativeStringReader!=nil||len(q.nativeStringReaderMethods)!=0||numErrorUnexpected||
         len(q.fmtNestedMethods)!=0||len(q.fmtNestedRoots)!=0||len(q.deferredFmt)!=0||
         (!expanded&&(len(q.fmtPieces)!=0||len(q.errorfWraps)!=0))||
         (expanded&&(len(q.fmtPieces)==0||len(q.errorfWraps)==0))||
@@ -579,8 +608,8 @@ func(f *typedIRDependencyCapsuleFinalEffects) verifyV2PreparedObserverScope()err
             add("program.externalManualProvider_present",p.externalManualProvider!=nil)
             add("interface.nativeStringReader_present",q.nativeStringReader!=nil)
             add("interface.nativeStringReaderMethods_present",len(q.nativeStringReaderMethods)!=0)
-            add("interface.nativeNumError_present",q.nativeNumError!=nil)
-            add("interface.nativeNumErrorMethods_present",len(q.nativeNumErrorMethods)!=0)
+            add("interface.nativeNumError_present",f.lexicalScope==nil&&q.nativeNumError!=nil)
+            add("interface.nativeNumErrorMethods_present",f.lexicalScope==nil&&len(q.nativeNumErrorMethods)!=0)
             add("interface.fmtNestedMethods_present",len(q.fmtNestedMethods)!=0)
             add("interface.fmtNestedRoots_present",len(q.fmtNestedRoots)!=0)
             add("interface.deferredFmt_present",len(q.deferredFmt)!=0)
@@ -705,6 +734,13 @@ func(f *typedIRDependencyCapsuleFinalEffects) verifyV2PreparedObserverScope()err
         allowed[r.values.bytesOwner]=true;allowed[r.values.fmtOwner]=true;allowed[r.values.shaOwner]=true
         expectedOwners=6
     }
+    if f.lexicalScope!=nil{
+        for _,owner:=range f.lexicalScope.standardOwners(){
+            if owner==nil||allowed[owner]{return fmt.Errorf("different actual selected lexical/numeric standard observer owner")}
+            allowed[owner]=true
+            expectedOwners++
+        }
+    }
     if allowed[nil]||len(allowed)!=expectedOwners{return fmt.Errorf("different actual fixed capsule standard observer owners")}
     for source,used:=range q.standardUses{
         if source==nil||p.packageIDs[source]==0{return fmt.Errorf("different actual standard observer source owner")}
@@ -720,8 +756,15 @@ func(f *typedIRDependencyCapsuleFinalEffects) prepareObservers()error{
     f.additional=[]typedIRImportOnlyProviderOwner{{"capsule.crc",r.crc},{"capsule.text_errors",r.textErrors},{"capsule.endian",r.endian}}
     if f.plan.selectedValueScope(){f.additional=append(f.additional,typedIRImportOnlyProviderOwner{"capsule.values",r.values})}
     if f.plan.localV3(){f.additional=append(f.additional,typedIRImportOnlyProviderOwner{"capsule.resource",r.resource})}
-    all:=append(append([]typedIRImportOnlyProviderOwner{},known...),f.additional...)
-    sort.Slice(all,func(i,j int)bool{return all[i].role<all[j].role})
+    if f.plan.localV5(){
+        local:=r.program.manualLocalResourcePlan
+        if local==nil||local.input!=r.input||local.source==nil||local.use==nil||local.dual==nil||local.source.capsuleOwnedTypes==nil{
+            return fmt.Errorf("missing actual selected local handwritten resource observer owner")
+        }
+        // This is an explicit actual local hand owner, not a claim about
+        // unrepresented host effects or any transitive stock package.
+        f.additional=append(f.additional,typedIRImportOnlyProviderOwner{"capsule.local_resource",local})
+    }
     required:=map[string]map[*types.Package]bool{}
     add:=func(role string,dep *types.Package){if dep==nil{return};if required[role]==nil{required[role]=map[*types.Package]bool{}};required[role][dep]=true}
     for _,used:=range q.standardUses{for dep,yes:=range used{if yes{add("stock",dep);add("interface",dep)}}}
@@ -739,6 +782,12 @@ func(f *typedIRDependencyCapsuleFinalEffects) prepareObservers()error{
         add("stock.errorWrapping",v.fmtOwner);add("stock.errorWrapping",v.errorOwner)
         add("interface.fmt",v.fmtOwner);add("interface.fmt",v.errorOwner)
     }
+    if f.lexicalScope!=nil{
+        extra,err:=f.lexicalScope.observerOwners(add);if err!=nil{return err}
+        f.additional=append(f.additional,extra...)
+    }
+    all:=append(append([]typedIRImportOnlyProviderOwner{},known...),f.additional...)
+    sort.Slice(all,func(i,j int)bool{return all[i].role<all[j].role})
     if s.endianUsed{add("stock.endianUsed",r.endian.owner)}
     if s.runtimeTarget!=nil&&s.runtimeTarget.stock!=nil{add("stock.runtimeTarget",s.runtimeTarget.stock)}
     if s.iterStartup!=nil{add("stock.iterStartup",s.iterStartup.facts.stock)}
@@ -758,9 +807,13 @@ func(f *typedIRDependencyCapsuleFinalEffects) prepareObservers()error{
             NativeBinarySHA256 string `json:"native_binary_sha256"`
             ManifestSHA256 string `json:"manifest_sha256"`
             Roles []censusRole `json:"roles"`
+            V5SourceEvidence any `json:"v5_source_evidence,omitempty"`
         }
-        actual:=census{"typed-ir-dependency-capsule-observer-census/v1","fixed_command_pre_emission_no_grant",
-            f.sourceSHA,r.input.native.spec.BinarySHA256,f.plan.digest,[]censusRole{}}
+        actual:=census{Schema:"typed-ir-dependency-capsule-observer-census/v1",ProgramScope:"fixed_command_pre_emission_no_grant",
+            SourceSHA256:f.sourceSHA,NativeBinarySHA256:r.input.native.spec.BinarySHA256,ManifestSHA256:f.plan.digest,Roles:[]censusRole{}}
+        if f.plan.localV5(){
+            evidence,err:=f.v5PreflightSourceEvidence();if err!=nil{return err};actual.V5SourceEvidence=evidence
+        }
         seen:=map[string]bool{}
         for _,key:=range all{
             if key.role==""||seen[key.role]||!typedIRImportOnlyPointer(key.owner){return fmt.Errorf("different actual pre-emission provider role census")}
@@ -1229,6 +1282,9 @@ func(plan *typedIRDependencyCapsulePlan) bindFinal(r *preparedTypedIRDependencyC
     if err:=f.ready(r);err!=nil{return nil,err}
     progress.phase("capsule.final.operations")
     if err:=f.operationProofs();err!=nil{return nil,err}
+    var scopeErr error
+    f.lexicalScope,scopeErr=prepareTypedIRSelectedLexicalFinalScope(plan,r)
+    if scopeErr!=nil{return nil,scopeErr}
     progress.phase("capsule.final.selected_source_snapshot")
     snapshot,sha,err:=plan.checkedNativeSourceSnapshot(r.input.native.sourceSnapshot);if err!=nil{return nil,err}
     if sha!=r.input.sourceSHA{return nil,fmt.Errorf("different native/translation actual source snapshot")}
@@ -1267,6 +1323,63 @@ func(plan *typedIRDependencyCapsulePlan) bindFinal(r *preparedTypedIRDependencyC
         }
         f.scopeSHA=typedIRDependencyCapsuleDigest(f.scopeSHA,f.subsetUseSHA)
     }
+    if plan.localV5(){
+        guard:=r.planner.guardedResourceWrap
+        if guard==nil||guard.program!=r.program||guard.planner!=r.planner||guard.bindings!=r.bindings||
+            guard.resource!=r.resource||guard.mode!=plan.manifest.GuardedResourceErrorWrap{
+            return nil,fmt.Errorf("missing actual final selected guarded resource wrap scope")
+        }
+        receipt,err:=guard.receipt(r,f.resourceRoots);if err!=nil{return nil,err}
+        digest,err:=typedIRDependencyCapsuleJSONDigest(receipt);if err!=nil{return nil,err}
+        if !typedIRManualCanonicalDigest(digest){return nil,fmt.Errorf("missing actual final selected guarded resource wrap digest")}
+        f.guardedResourceWrapSHA,f.guardedResourceWrap=digest,receipt
+        f.scopeSHA=typedIRDependencyCapsuleDigest(f.scopeSHA,digest)
+        if r.program.manualLocalResourcePlan==nil||r.program.manualLocalResourcePlan.use==nil||
+            r.program.manualLocalResourcePlan.dual==nil||r.program.boundedSpreadAppend==nil{
+            return nil,fmt.Errorf("missing actual final selected local dual/bounded append scope")
+        }
+        local:=r.program.manualLocalResourcePlan
+        if local.dual.local!=local.use||local.dual.outer!=r.resource.use||local.dual.planner!=r.planner{
+            return nil,fmt.Errorf("different actual final selected dual resource scope")
+        }
+        localUse,err:=local.use.receipt();if err!=nil{return nil,err}
+        dualUse,err:=local.dual.receipt();if err!=nil{return nil,err}
+        if local.source==nil||local.source.capsuleOwnedTypes==nil{return nil,fmt.Errorf("missing actual final local owned types source proof")}
+        ownedTypes,err:=local.source.capsuleOwnedTypes.receipt();if err!=nil{return nil,err}
+        ownedSHA,err:=typedIRDependencyCapsuleJSONDigest(ownedTypes);if err!=nil{return nil,err}
+        if !typedIRManualCanonicalDigest(ownedSHA){return nil,fmt.Errorf("missing actual final local owned types digest")}
+        f.localOwnedTypesSHA,f.localOwnedTypes=ownedSHA,ownedTypes
+        localSHA,err:=typedIRDependencyCapsuleJSONDigest(localUse);if err!=nil{return nil,err}
+        dualSHA,err:=typedIRDependencyCapsuleJSONDigest(dualUse);if err!=nil{return nil,err}
+        if !typedIRManualCanonicalDigest(localSHA)||!typedIRManualCanonicalDigest(dualSHA){return nil,fmt.Errorf("missing actual selected local/dual use digest")}
+        spread,err:=r.program.boundedSpreadAppend.receipt();if err!=nil{return nil,err}
+        spreadSHA,err:=typedIRDependencyCapsuleJSONDigest(spread);if err!=nil{return nil,err}
+        if !typedIRManualCanonicalDigest(spreadSHA){return nil,fmt.Errorf("missing actual selected bounded spread append digest")}
+        f.boundedSpreadAppendSHA,f.boundedSpreadAppend=spreadSHA,spread
+        if r.resource.use.views==nil{return nil,fmt.Errorf("missing actual selected outer readonly view proof")}
+        copyOut:=r.resource.use.views.copyOut
+        if copyOut==nil||copyOut.proof!=r.program.boundedSpreadAppend||
+            copyOut.receipt.Mode!=typedIRManualResourceBoundedSpreadCopyOutMode||len(copyOut.receipt.Sites)==0{
+            return nil,fmt.Errorf("missing actual selected outer readonly bounded spread copy-out receipt")
+        }
+        copySHA,err:=typedIRDependencyCapsuleJSONDigest(copyOut.receipt);if err!=nil{return nil,err}
+        if !typedIRManualCanonicalDigest(copySHA){return nil,fmt.Errorf("missing actual selected readonly copy-out digest")}
+        f.copyOutSHA,f.copyOut=copySHA,copyOut.receipt
+        f.scopeSHA=typedIRDependencyCapsuleDigest(f.scopeSHA,localSHA,dualSHA,spreadSHA,copySHA,ownedSHA)
+        if plan.selectedLexicalScope(){
+            if r.lexical==nil||r.parseUint==nil{return nil,fmt.Errorf("missing actual selected lexical/numeric source proof")}
+            lexical,err:=r.lexical.sourceReceipt();if err!=nil{return nil,err}
+            numeric,err:=r.parseUint.receipt();if err!=nil{return nil,err}
+            lexicalSHA,err:=typedIRDependencyCapsuleJSONDigest(lexical);if err!=nil{return nil,err}
+            numericSHA,err:=typedIRDependencyCapsuleJSONDigest(numeric);if err!=nil{return nil,err}
+            if !typedIRManualCanonicalDigest(lexicalSHA)||!typedIRManualCanonicalDigest(numericSHA){return nil,fmt.Errorf("missing actual selected lexical/numeric source digest")}
+            f.lexicalSourceSHA,f.lexicalSource=lexicalSHA,lexical
+            f.parseUintSourceSHA,f.parseUintSource=numericSHA,numeric
+            f.scopeSHA=typedIRDependencyCapsuleDigest(f.scopeSHA,lexicalSHA,numericSHA)
+        }
+    }else if r.planner.guardedResourceWrap!=nil||r.program.manualLocalResourcePlan!=nil||r.program.boundedSpreadAppend!=nil{
+        return nil,fmt.Errorf("unowned actual guarded resource/selected v5 scope")
+    }
     return f,nil
 }
 
@@ -1289,9 +1402,16 @@ func(f *typedIRDependencyCapsuleFinalEffects) revalidate(r *preparedTypedIRDepen
     if now.scopeSHA!=f.scopeSHA||now.sourceSHA!=f.sourceSHA||now.observerSHA!=f.observerSHA||
         now.immutableRootStartupSHA!=f.immutableRootStartupSHA||now.inactiveTypeMetadataSHA!=f.inactiveTypeMetadataSHA||
         now.subsetUse!=f.subsetUse||now.subsetUseSHA!=f.subsetUseSHA||
+        now.guardedResourceWrapSHA!=f.guardedResourceWrapSHA||!reflect.DeepEqual(now.guardedResourceWrap,f.guardedResourceWrap)||
+        now.boundedSpreadAppendSHA!=f.boundedSpreadAppendSHA||!reflect.DeepEqual(now.boundedSpreadAppend,f.boundedSpreadAppend)||
+        now.copyOutSHA!=f.copyOutSHA||!reflect.DeepEqual(now.copyOut,f.copyOut)||
+        now.localOwnedTypesSHA!=f.localOwnedTypesSHA||!reflect.DeepEqual(now.localOwnedTypes,f.localOwnedTypes)||
+        now.lexicalSourceSHA!=f.lexicalSourceSHA||!reflect.DeepEqual(now.lexicalSource,f.lexicalSource)||
+        now.parseUintSourceSHA!=f.parseUintSourceSHA||!reflect.DeepEqual(now.parseUintSource,f.parseUintSource)||
         !reflect.DeepEqual(now.graph,f.graph)||!reflect.DeepEqual(now.effects,f.effects)||!reflect.DeepEqual(now.staticOrder,f.staticOrder)||
         !reflect.DeepEqual(now.actions,f.actions)||!reflect.DeepEqual(now.licenses,f.licenses)||!reflect.DeepEqual(now.scanCounts,f.scanCounts)||
         !reflect.DeepEqual(now.observers,f.observers)||!reflect.DeepEqual(now.additional,f.additional)||
+        !reflect.DeepEqual(now.lexicalScope,f.lexicalScope)||
         !reflect.DeepEqual(now.resourceRoots,f.resourceRoots)||
         !reflect.DeepEqual(now.usedNativeTaskGroupOmissions,f.usedNativeTaskGroupOmissions)||len(now.zero)!=len(f.zero){
         return fmt.Errorf("different final actual dependency effect/observer transaction")

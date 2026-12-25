@@ -98,6 +98,9 @@ type typedIRDependencyCapsuleManifest struct {
     NativeTaskGroupOmissions []typedIRDependencyCapsuleNativeTaskGroupOmissionSpec `json:"native_task_group_omissions,omitempty"`
     LocalPackages []typedIRDependencyCapsuleLocalSpec `json:"local_packages,omitempty"`
     ManualResources []typedIRManualResourceSpec `json:"manual_resources,omitempty"`
+    LocalResources []typedIRManualLocalResourceSpec `json:"local_resources,omitempty"`
+    BoundedSpreadAppend string `json:"bounded_spread_append,omitempty"`
+    GuardedResourceErrorWrap string `json:"guarded_resource_error_wrap,omitempty"`
 }
 type typedIRDependencyCapsuleFile struct {
     name,path,role,sha256 string
@@ -179,17 +182,23 @@ func typedIRDependencyCapsuleDecode(raw []byte)(typedIRDependencyCapsuleManifest
     case "go2rust-dependency-capsules/v1":
     case "go2rust-dependency-capsules/v2":keys=append(keys,"native_task_group_omissions")
     case "go2rust-dependency-capsules/v3","go2rust-dependency-capsules/v4":keys=append(keys,"native_task_group_omissions","local_packages","manual_resources")
+    case "go2rust-dependency-capsules/v5":
+        keys=append(keys,"native_task_group_omissions","local_packages","manual_resources","local_resources","bounded_spread_append","guarded_resource_error_wrap")
     default:return m,fmt.Errorf("different explicit dependency capsule schema")
     }
     obj,err:=typedIRDependencyCapsuleKeys(raw,keys...)
     if err!=nil{return m,err}
-    localSchema:=header.Schema=="go2rust-dependency-capsules/v3"||header.Schema=="go2rust-dependency-capsules/v4"
+    localResourceSchema:=header.Schema=="go2rust-dependency-capsules/v5"
+    localSchema:=header.Schema=="go2rust-dependency-capsules/v3"||header.Schema=="go2rust-dependency-capsules/v4"||localResourceSchema
     if header.Schema=="go2rust-dependency-capsules/v2"||localSchema{
         if err:=typedIRDependencyCapsuleArray(obj["native_task_group_omissions"],"package","task_symbol","native_task_sha256","reason");err!=nil{return m,err}
     }
     if localSchema{
         if err:=typedIRDependencyCapsuleLocalDecodeRowsVersion(obj["local_packages"],header.Schema=="go2rust-dependency-capsules/v4");err!=nil{return m,err}
-        if err:=typedIRManualResourceDecodeRowsVersion(obj["manual_resources"],header.Schema=="go2rust-dependency-capsules/v4");err!=nil{return m,err}
+        if err:=typedIRManualResourceDecodeRowsProfile(obj["manual_resources"],header.Schema=="go2rust-dependency-capsules/v4",localResourceSchema);err!=nil{return m,err}
+        if localResourceSchema {
+            if err:=typedIRManualLocalResourceDecodeRows(obj["local_resources"]);err!=nil{return m,err}
+        }
     }
     var packages []json.RawMessage
     if err:=json.Unmarshal(obj["packages"],&packages);err!=nil||packages==nil{return m,fmt.Errorf("missing explicit selected dependency packages")}
@@ -211,8 +220,17 @@ func typedIRDependencyCapsuleDecode(raw []byte)(typedIRDependencyCapsuleManifest
         m.Launch!="ordinary-sequential-non-fips"||len(m.Packages)==0||m.ProviderObservers==nil||
         (m.Schema!="go2rust-dependency-capsules/v1")!=(m.NativeTaskGroupOmissions!=nil)||
         localSchema!=(m.LocalPackages!=nil)||
-        localSchema!=(m.ManualResources!=nil){
+        localSchema!=(m.ManualResources!=nil)||
+        localResourceSchema!=(m.LocalResources!=nil){
         return m,fmt.Errorf("different explicit fixed dependency capsule profile")
+    }
+    if localResourceSchema{
+        if m.BoundedSpreadAppend!="checked_preallocated_no_growth"||
+            m.GuardedResourceErrorWrap!="direct_guarded_selected_resource_error"{
+            return m,fmt.Errorf("different explicit local resource v5 selected value/view scope")
+        }
+    }else if m.BoundedSpreadAppend!=""||m.GuardedResourceErrorWrap!=""{
+        return m,fmt.Errorf("unexpected explicit local resource v5 value/view scope")
     }
     return m,nil
 }
@@ -253,7 +271,8 @@ func typedIRDependencyCapsuleProvider(provider string)bool{
     switch provider{case "external_crc32","stock_crc32","stock_text_error","stock_little_endian","stock_iter",
         "runtime_target","import_only","type_only","implementation_private","unsafe_local_layout","launch_baseline",
         "stock_bytes_equal","stock_fmt_errorf_single_wrap","stock_fmt_errorf_scalar_and_single_wrap","stock_text_error_is","stock_sha256_sum256",
-        "stock_little_endian_read_write":return true}
+        "stock_little_endian_read_write","stock_filepath_base_checked","stock_filepath_base_dir_fromslash_checked","stock_strings_byte_lexical",
+        "stock_strconv_parse_uint":return true}
     return false
 }
 // A second explicit operation scope, not an inferred source/program
@@ -285,15 +304,16 @@ func(p *typedIRDependencyCapsulePlan) checkedSelectedValueScope()(bool,error){
         delete(expected,"stock_text_error_is")
         expected["stock_text_error"]=contract{path:"errors",name:"errors",members:map[string]string{"New":"function"}}
     }
-    if p.localV4(){
+    if p.localV4()||p.localV5(){
         delete(expected,"stock_fmt_errorf_single_wrap")
         expected["stock_fmt_errorf_scalar_and_single_wrap"]=contract{path:"fmt",name:"fmt",members:map[string]string{"Errorf":"function"}}
     }
     seen:=map[string]bool{}
     for j:=range p.manifest.Packages{
         spec:=&p.manifest.Packages[j]
-        if spec.Provider=="stock_fmt_errorf_scalar_and_single_wrap"&&!p.localV4()||
-            spec.Provider=="stock_fmt_errorf_single_wrap"&&p.localV4(){
+        plainSchema:=p.localV4()||p.localV5()
+        if spec.Provider=="stock_fmt_errorf_scalar_and_single_wrap"&&!plainSchema||
+            spec.Provider=="stock_fmt_errorf_single_wrap"&&plainSchema{
             return false,fmt.Errorf("different explicit scalar Errorf capsule schema scope")
         }
         want,ok:=expected[spec.Provider]
@@ -334,7 +354,75 @@ func(p *typedIRDependencyCapsulePlan) selectedValueErrorIs()bool{
     return p.selectedValueScope()&&!p.localV3()
 }
 func(p *typedIRDependencyCapsulePlan) selectedValuePlainErrorf()bool{
-    return p.localV4()&&p.selectedValueScope()
+    return (p.localV4()||p.localV5())&&p.selectedValueScope()
+}
+
+// A separate explicit v5 lexical operation selection. It names only
+// the canonical exported entry points used by the selected source graph.
+// Source/effect/startup and concrete operation/observer proof (including
+// ParseUint's internal typed error family) are still required later. In
+// particular this is not an exported NumError/cause-object permission.
+func(p *typedIRDependencyCapsulePlan) checkedSelectedLexicalScope()(bool,error){
+    if p==nil{return false,fmt.Errorf("missing explicit dependency capsule lexical scope")}
+    type contract struct{
+        path,name string
+        members map[string]bool
+    }
+    expected:=map[string]contract{
+        "stock_filepath_base_checked":{path:"path/filepath",name:"filepath",members:map[string]bool{"Base":true}},
+        "stock_strings_byte_lexical":{path:"strings",name:"strings",members:map[string]bool{
+            "TrimSpace":true,"HasPrefix":true,"HasSuffix":true,"TrimSuffix":true,"TrimPrefix":true,"IndexByte":true}},
+        "stock_strconv_parse_uint":{path:"strconv",name:"strconv",members:map[string]bool{"ParseUint":true}},
+    }
+    // The measured Linux Dir/FromSlash expansion is a source-only
+    // preflight role. It neither changes the older Base-only contract
+    // nor permits supplied provider observers or eventual emission.
+    extended:=false
+    for _,spec:=range p.manifest.Packages{
+        if spec.Provider!="stock_filepath_base_dir_fromslash_checked"{continue}
+        if extended||!p.localV5()||p.manifest.ProviderObservers==nil||len(p.manifest.ProviderObservers)!=0{
+            return false,fmt.Errorf("extended selected filepath source requires explicit v5 empty provider observers")
+        }
+        extended=true
+    }
+    if extended{
+        delete(expected,"stock_filepath_base_checked")
+        expected["stock_filepath_base_dir_fromslash_checked"]=contract{path:"path/filepath",name:"filepath",members:map[string]bool{"Base":true,"Dir":true,"FromSlash":true}}
+    }
+    seen:=map[string]bool{}
+    for j:=range p.manifest.Packages{
+        spec:=&p.manifest.Packages[j]
+        if extended&&spec.Provider=="stock_filepath_base_checked"{return false,fmt.Errorf("mixed Base-only and extended filepath source roles")}
+        want,ok:=expected[spec.Provider]
+        if !ok{continue}
+        if !p.localV5()||spec.Role!="stock_checked"||spec.Module!=nil||
+            spec.Path!=want.path||spec.Name!=want.name||p.specs[spec.Path]!=spec||
+            seen[spec.Provider]||len(spec.Supported)!=len(want.members){
+            return false,fmt.Errorf("different explicit selected dependency lexical provider declaration: %s",spec.Path)
+        }
+        members:=map[string]bool{}
+        for _,member:=range spec.Supported{
+            if !want.members[member.Name]||member.Kind!="function"||members[member.Name]{
+                return false,fmt.Errorf("different explicit dependency lexical provider member: %s.%s",spec.Path,member.Name)
+            }
+            members[member.Name]=true
+        }
+        seen[spec.Provider]=true
+    }
+    // A different v5 local resource scope may use none of these
+    // operations. A partial lexical declaration never requests a proof.
+    if len(seen)==0{return false,nil}
+    if len(seen)!=len(expected){return false,fmt.Errorf("incomplete explicit selected dependency lexical operation scope")}
+    return true,nil
+}
+func(p *typedIRDependencyCapsulePlan) selectedLexicalScope()bool{
+    yes,err:=p.checkedSelectedLexicalScope()
+    return err==nil&&yes
+}
+func(p *typedIRDependencyCapsulePlan) selectedLexicalExtendedPath()bool{
+    if p==nil||!p.selectedLexicalScope()||!p.localV5()||p.manifest.ProviderObservers==nil||len(p.manifest.ProviderObservers)!=0{return false}
+    actual:=p.specs["path/filepath"]
+    return actual!=nil&&actual.Provider=="stock_filepath_base_dir_fromslash_checked"
 }
 func readTypedIRDependencyCapsulePlan(root,manifest string)(*typedIRDependencyCapsulePlan,error){
     actual,err:=typedIRExternalCanonicalDir(root);if err!=nil{return nil,err}
@@ -413,6 +501,7 @@ func readTypedIRDependencyCapsulePlan(root,manifest string)(*typedIRDependencyCa
     }
     if err:=p.prepareLocalSpecs();err!=nil{return nil,err}
     if _,err:=p.checkedSelectedValueScope();err!=nil{return nil,err}
+    if _,err:=p.checkedSelectedLexicalScope();err!=nil{return nil,err}
     for j:=range p.manifest.NativeTaskGroupOmissions{
         group:=&p.manifest.NativeTaskGroupOmissions[j]
         local:=p.localSpecs[group.Package]
@@ -886,6 +975,7 @@ func(p *typedIRDependencyCapsulePlan) recheckManifest()error{
     for j:=range p.manifest.NativeTaskGroupOmissions{group:=&p.manifest.NativeTaskGroupOmissions[j];if p.nativeTaskGroupOmissions[group.Package]!=group{return fmt.Errorf("different native task-group omission declaration identity")}}
     if err:=p.recheckLocalSpecs();err!=nil{return err}
     if _,err:=p.checkedSelectedValueScope();err!=nil{return err}
+    if _,err:=p.checkedSelectedLexicalScope();err!=nil{return err}
     return nil
 }
 func(o *typedIRDependencyCapsuleOwner) revalidate()error{

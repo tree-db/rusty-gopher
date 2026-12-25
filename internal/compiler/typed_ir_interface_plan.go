@@ -95,6 +95,7 @@ type typedIRInterfacePlanner struct {
     familyBindings *typedIRInstanceBindings // same actual lowered graph, optional only for legacy direct proof
     fmtPieces map[typedIRFmtSite][]typedIRFmtPiece
     errorfWraps map[typedIRFmtSite]int // -1 fresh text error; one actual wrap operand otherwise
+    guardedResourceWrap *typedIRGuardedResourceErrorWrapProof // explicit v5 same actual checked graph; no arbitrary wrapping grant
     fmtNestedMethods map[IRTypeID]typedIRMethodID // actual selected static child callback only
     fmtNestedRoots map[IRTypeID]bool // actual proved ordinary aggregate formatting use
     testingShort *typedIRTestingShortPlan // exact final default original Test profile

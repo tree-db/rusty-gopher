@@ -73,7 +73,8 @@ func prepareTypedIRReachableFunctions(p *IRProgram,extraRoots ...typedIRRoot)(*t
 	}
 	if p.manualPlan!=nil&&p.manualPlan.program!=p{return nil,fmt.Errorf("different actual manual source plan")}
 	var selectedSource *IRProgram
-	if p.selectedSourceDispositions!=nil||p.privateInitializerPartition!=nil||p.manualOrdinaryResources!=nil{selectedSource=p}
+	if p.selectedSourceDispositions!=nil||p.privateInitializerPartition!=nil||p.manualOrdinaryResources!=nil||
+		p.manualLocalResourcePlan!=nil||p.manualLocalResourceSource!=nil{selectedSource=p}
 	q,err:=buildTypedIRInstanceGraphWithSourcePolicies(order,roots,p.manualPlan,selectedSource)
 	if err!=nil {return nil,err}
 
@@ -206,7 +207,7 @@ func(b *typedIRInstanceBindings) functionShell(x *typedIRInstance,symbol IRSymbo
 		if err!=nil{return nil,err}
 	}
 	var local *typedIRManualLocalResourceMember
-	if p.manualOrdinaryResources!=nil||x.LocalResource!=nil{
+	if p.manualOrdinaryResources!=nil||p.manualLocalResourcePlan!=nil||p.manualLocalResourceSource!=nil||x.LocalResource!=nil{
 		if b.Graph==nil||b.Graph.Instance(x.ID)!=x||b.Graph.selectedSourceProgram!=p{return nil,fmt.Errorf("different actual local resource instance graph")}
 		var err error
 		local,err=b.Graph.checkedLocalResourceInstance(x)
