@@ -273,9 +273,30 @@ func typedIRManualLocalResourceRootFor(p *IRProgram,construct,retire *typedIRMan
 	if f.Decl==nil||f.Body==nil||f.Body!=f.Decl.Body||f.Closure!=0||f.InitOwner||f.Receiver!=0{return fail()}
 	var start,end *ast.AssignStmt
 	startRow,endRow:=-1,-1
+	info:=construct.caller.Info
 	for j,node:=range f.Body.List{
 		a,ok:=node.(*ast.AssignStmt)
-		if !ok||len(a.Rhs)!=1{continue}
+		if !ok{
+			// A top-level if initializer retires before the conditional
+			// branch. Bind the same fresh checked error variable and nil
+			// comparison, then require the unchanged actual IR assignment
+			// geometry and normal CFG lifetime proof below.
+			conditional,ok:=node.(*ast.IfStmt)
+			if !ok{continue}
+			a,ok=conditional.Init.(*ast.AssignStmt)
+			if !ok||a.Tok!=token.DEFINE||len(a.Lhs)!=1||len(a.Rhs)!=1||
+				ast.Unparen(a.Rhs[0])!=retire.expression{continue}
+			errName,_:=ast.Unparen(a.Lhs[0]).(*ast.Ident)
+			test,_:=ast.Unparen(conditional.Cond).(*ast.BinaryExpr)
+			if errName==nil||test==nil||test.Op!=token.NEQ{return fail()}
+			left,_:=ast.Unparen(test.X).(*ast.Ident)
+			right,_:=ast.Unparen(test.Y).(*ast.Ident)
+			variable,_:=info.Defs[errName].(*types.Var)
+			if left==nil||right==nil||variable==nil||info.Uses[left]!=variable||
+				info.Uses[right]!=types.Universe.Lookup("nil")||
+				!typedIRMethodSiteIdentical(variable.Type(),types.Universe.Lookup("error").Type()){return fail()}
+		}
+		if len(a.Rhs)!=1{continue}
 		switch ast.Unparen(a.Rhs[0]){
 		case construct.expression:
 			if start!=nil||a.Tok!=token.DEFINE||len(a.Lhs)!=1{return fail()}
@@ -289,7 +310,6 @@ func typedIRManualLocalResourceRootFor(p *IRProgram,construct,retire *typedIRMan
 	name,_:=ast.Unparen(start.Lhs[0]).(*ast.Ident)
 	errName,_:=ast.Unparen(end.Lhs[0]).(*ast.Ident)
 	if name==nil||errName==nil||name.Name=="_"||errName.Name=="_"{return fail()}
-	info:=construct.caller.Info
 	variable,_:=info.Defs[name].(*types.Var)
 	errVar,_:=info.Defs[errName].(*types.Var)
 	if variable==nil||errVar==nil||variable!=retire.receiver.variable||
