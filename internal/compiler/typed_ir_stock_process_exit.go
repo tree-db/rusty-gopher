@@ -1,0 +1,537 @@
+package compiler
+
+// First ordinary direct os.Exit provider. The only newly admitted direct
+// os import must be a redundant dependency edge from the same source
+// package's existing checked fmt operation: actual stock fmt already
+// imports canonical os. This does not project, suppress, or authorize a
+// previously absent os initialization action.
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+type typedIRProcessExitSourcePin struct {
+	pkg, name, file, digest string
+	assembly                bool
+}
+
+var typedIRProcessExitPins = []typedIRProcessExitSourcePin{
+	{"fmt", "fmt", "print.go", "57250462a0d06d61f124b4530493bcdd150e9de29600bd60347e1c74457ac8a1", false},
+	{"os", "os", "proc.go", "54ed65b25fe5251adb4b7799117f38ba0b2176610f2d21b333a7a5745e988200", false},
+	{"internal/testlog", "testlog", "exit.go", "8f82410c509c4e38d801c9a022368050e878368400bc6a678b62e62ca5f1215c", false},
+	{"internal/testlog", "testlog", "log.go", "116a76747970a636a8888c7419486a3466385145a229cc5db7ca0b9ac7272348", false},
+	{"internal/runtime/exithook", "exithook", "hooks.go", "1ee8780b40bd8512ca2bbe16a50b9a4f0ab94e4362bd4c2017e0ac3446880243", false},
+	{"runtime", "runtime", "proc.go", "b0ea864c1dd251cd9146644863ae9126ca57761dff05862dc80ab0799925fec6", false},
+	{"runtime", "runtime", "runtime.go", "fe478d164989b5cd5783c9820d99879623780ba353f836f499238e76efb24fd8", false},
+	{"runtime", "runtime", "race0.go", "40cacda94f0feb4ffb47516bd5d88ac4c7bf988bad78ba375c749900c743ed96", false},
+	{"runtime", "runtime", "asan0.go", "34ffa01d044c5abbf40f0fcfa7634e94a7d7320070822fdd874c8c288e114f7e", false},
+	{"runtime", "runtime", "msan0.go", "a53ed6335e7b05d189b422b3503d2421203362754eaa7b0b73c7bab4780fc2e4", false},
+	{"syscall", "syscall", "syscall.go", "87f7daeec9dbf53bc2b2b2432f6014530218f1ca45ecc91bcb1c7e60858afd6e", false},
+	{"runtime", "runtime", "sys_linux_amd64.s", "98ec6f0afedcc07d64f94c299c201b1ca5e7d52f7ed284bf6782c5ca7b9760f2", true},
+}
+
+func typedIRProcessExitReadFile(dir, name string) ([]byte, error) {
+	if name == "" || name != filepath.Base(name) || strings.ContainsAny(name, "/\\\r\n\x00") {
+		return nil, fmt.Errorf("invalid selected process-exit source member")
+	}
+	path := filepath.Join(dir, name)
+	physical, err := filepath.EvalSymlinks(path)
+	if err != nil || physical != path {
+		return nil, fmt.Errorf("noncanonical selected process-exit member: %s", path)
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 8<<20 {
+		return nil, fmt.Errorf("invalid selected process-exit source member: %s", path)
+	}
+	return os.ReadFile(path)
+}
+
+func typedIRProcessExitContainsOnce(names []string, name string) bool {
+	n := 0
+	for _, item := range names {
+		if item == name {
+			n++
+		}
+	}
+	return n == 1
+}
+
+func typedIRProcessExitPinned(profile *typedIRStockProfile, pin typedIRProcessExitSourcePin) ([]byte, error) {
+	meta, err := typedIRPrivateInitActualStockMetadata(profile, pin.pkg, pin.name)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := filepath.EvalSymlinks(meta.Dir)
+	if err != nil {
+		return nil, err
+	}
+	if pin.assembly {
+		if !typedIRProcessExitContainsOnce(meta.SFiles, pin.file) {
+			return nil, fmt.Errorf("missing selected Linux process-exit assembly: %s", pin.file)
+		}
+	} else {
+		compiled, err := typedIRStockInventoryNames(dir, profile.compiledGoFiles[pin.pkg], true)
+		if err != nil || !typedIRProcessExitContainsOnce(meta.GoFiles, pin.file) ||
+			!typedIRProcessExitContainsOnce(compiled, pin.file) {
+			return nil, fmt.Errorf("missing actual selected/compiled process-exit source: %s/%s", pin.pkg, pin.file)
+		}
+	}
+	raw, err := typedIRProcessExitReadFile(dir, pin.file)
+	if err != nil || fmt.Sprintf("%x", sha256.Sum256(raw)) != pin.digest {
+		return nil, fmt.Errorf("different pinned process-exit source: %s/%s", pin.pkg, pin.file)
+	}
+	return raw, nil
+}
+
+// Only the actual runtime and os stock owners may import the hook
+// packages. Inspect their physical selected Go files for hook setters,
+// including renamed or retained selectors; no testing/coverage hook
+// registration may be silently omitted from a process exit.
+func typedIRProcessExitNoHookSetter(path, name string, raw []byte) error {
+	f, err := parser.ParseFile(token.NewFileSet(), name, raw, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		return err
+	}
+	aliases := map[string]string{}
+	for _, spec := range f.Imports {
+		dep, err := strconv.Unquote(spec.Path.Value)
+		if err != nil {
+			return err
+		}
+		var setter, alias string
+		switch dep {
+		case "internal/runtime/exithook":
+			setter, alias = "Add", "exithook"
+		case "internal/testlog":
+			setter, alias = "SetPanicOnExit0", "testlog"
+		default:
+			continue
+		}
+		if spec.Name != nil {
+			alias = spec.Name.Name
+		}
+		if alias == "_" || alias == "." {
+			return fmt.Errorf("unproved process-exit hook package import in %s/%s", path, name)
+		}
+		aliases[alias] = setter
+	}
+	var found bool
+	ast.Inspect(f, func(node ast.Node) bool {
+		if sel, ok := node.(*ast.SelectorExpr); ok {
+			if id, ok := sel.X.(*ast.Ident); ok && aliases[id.Name] == sel.Sel.Name {
+				found = true
+			}
+		}
+		return !found
+	})
+	if found {
+		return fmt.Errorf("unproved actual selected process-exit hook registration: %s/%s", path, name)
+	}
+	return nil
+}
+
+func authenticateTypedIRProcessExitSource(profile *typedIRStockProfile) (string, error) {
+	if profile == nil || profile.GoVersion != "go1.26.3" || profile.GoOS != "linux" ||
+		profile.GoArch != "amd64" || profile.GoFlags != "" {
+		return "", fmt.Errorf("ordinary os.Exit requires pinned default Linux/amd64 Go 1.26.3 without instrumentation")
+	}
+	for _, path := range []string{"testing", "internal/coverage/cfile", "runtime/cgo", "runtime/race", "runtime/asan", "runtime/msan"} {
+		if _, present := profile.packages[path]; present {
+			return "", fmt.Errorf("ordinary os.Exit cannot omit selected process/exit-hook instrumentation: %s", path)
+		}
+	}
+	fmtStock, err := typedIRPrivateInitActualStockMetadata(profile, "fmt", "fmt")
+	if err != nil || !typedIRProcessExitContainsOnce(fmtStock.Imports, "os") || len(fmtStock.ImportMap) != 0 {
+		return "", fmt.Errorf("ordinary os.Exit lacks the actual canonical fmt-to-os stock dependency edge")
+	}
+	osStock, err := typedIRPrivateInitActualStockMetadata(profile, "os", "os")
+	if err != nil || !typedIRProcessExitContainsOnce(osStock.Imports, "internal/testlog") ||
+		!typedIRProcessExitContainsOnce(osStock.Imports, "syscall") || len(osStock.ImportMap) != 0 {
+		return "", fmt.Errorf("different actual selected os.Exit dependency owners")
+	}
+	runtimeStock, err := typedIRPrivateInitActualStockMetadata(profile, "runtime", "runtime")
+	if err != nil || !typedIRProcessExitContainsOnce(runtimeStock.Imports, "internal/runtime/exithook") ||
+		len(runtimeStock.ImportMap) != 0 {
+		return "", fmt.Errorf("different actual runtime exit-hook dependency owner")
+	}
+	for _, row := range []struct {
+		path, name string
+		files      []string
+	}{
+		{"internal/testlog", "testlog", []string{"exit.go", "log.go"}},
+		{"internal/runtime/exithook", "exithook", []string{"hooks.go"}},
+	} {
+		meta, err := typedIRPrivateInitActualStockMetadata(profile, row.path, row.name)
+		if err != nil || !typedIRStockInventorySameSet(meta.GoFiles, row.files) {
+			return "", fmt.Errorf("different selected process-exit hook owner inventory: %s", row.path)
+		}
+	}
+	for _, pin := range typedIRProcessExitPins {
+		raw, err := typedIRProcessExitPinned(profile, pin)
+		if err != nil {
+			return "", err
+		}
+		if pin.pkg == "fmt" {
+			f, err := parser.ParseFile(token.NewFileSet(), pin.file, raw, parser.ImportsOnly)
+			if err != nil {
+				return "", err
+			}
+			found := false
+			for _, im := range f.Imports {
+				path, err := strconv.Unquote(im.Path.Value)
+				if err != nil {
+					return "", err
+				}
+				if path == "os" {
+					found = true
+				}
+			}
+			if !found {
+				return "", fmt.Errorf("missing pinned physical fmt-to-os source edge")
+			}
+		}
+	}
+
+	paths := make([]string, 0, len(profile.packages))
+	for path := range profile.packages {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	hash := sha256.New()
+	for _, path := range paths {
+		meta := profile.packages[path]
+		if meta.ForTest != "" || len(meta.CgoFiles)+len(meta.CFiles)+len(meta.CXXFiles)+len(meta.MFiles)+
+			len(meta.FFiles)+len(meta.SwigFiles)+len(meta.SwigCXXFiles)+len(meta.SysoFiles) != 0 {
+			return "", fmt.Errorf("unproved actual process-exit selected native/test effect: %s", path)
+		}
+		if len(meta.ImportMap) != 0 {
+			return "", fmt.Errorf("unproved actual process-exit selected import remap: %s", path)
+		}
+		for _, dep := range meta.Imports {
+			if (dep == "internal/runtime/exithook" && path != "runtime") ||
+				(dep == "internal/testlog" && path != "os") {
+				return "", fmt.Errorf("unproved actual selected process-exit hook importer: %s -> %s", path, dep)
+			}
+		}
+		if !meta.Standard || !meta.Goroot {
+			continue
+		}
+		// The canonical unsafe pseudo-package is an intrinsic compiler
+		// identity, not a linked stock object or runtime hook owner. Its
+		// existing ordinary layout-only source guard remains independent.
+		if path == "unsafe" {
+			fmt.Fprint(hash, "canonical-unsafe-pseudo-package\n")
+			continue
+		}
+		stock, err := typedIRPrivateInitActualStockMetadata(profile, path, meta.Name)
+		if err != nil {
+			return "", err
+		}
+		dir, err := filepath.EvalSymlinks(stock.Dir)
+		if err != nil {
+			return "", err
+		}
+		goNames, err := typedIRStockInventoryNames(dir, stock.GoFiles, false)
+		if err != nil {
+			return "", err
+		}
+		compiled, err := typedIRStockInventoryNames(dir, profile.compiledGoFiles[path], true)
+		if err != nil || !typedIRStockInventorySameSet(goNames, compiled) {
+			return "", fmt.Errorf("unproved actual selected/compiled process-exit stock source: %s", path)
+		}
+		names := append(append([]string{}, goNames...), stock.SFiles...)
+		names = append(names, stock.HFiles...)
+		seen := map[string]bool{}
+		for _, name := range names {
+			if seen[name] {
+				return "", fmt.Errorf("duplicate process-exit selected stock source: %s/%s", path, name)
+			}
+			seen[name] = true
+			raw, err := typedIRProcessExitReadFile(dir, name)
+			if err != nil {
+				return "", err
+			}
+			if strings.HasSuffix(name, ".go") {
+				if path == "runtime" || path == "os" {
+					if err := typedIRProcessExitNoHookSetter(path, name, raw); err != nil {
+						return "", err
+					}
+				}
+				// A selected stock linkname bypassing the ordinary imports
+				// must not bypass the checked hook-package importer census.
+				if bytes.Contains(raw, []byte("//go:linkname")) {
+					for _, line := range bytes.Split(raw, []byte("\n")) {
+						if bytes.HasPrefix(bytes.TrimSpace(line), []byte("//go:linkname")) &&
+							(bytes.Contains(line, []byte("internal/runtime/exithook.")) ||
+								bytes.Contains(line, []byte("internal/testlog."))) {
+							return "", fmt.Errorf("unproved selected stock process-exit hook linkname: %s/%s", path, name)
+						}
+					}
+				}
+			} else if bytes.Contains(raw, []byte("exithook")) || bytes.Contains(raw, []byte("testlog")) {
+				return "", fmt.Errorf("unproved selected stock process-exit assembly hook reference: %s/%s", path, name)
+			}
+			fmt.Fprintf(hash, "%s/%s\x00%x\n", path, name, sha256.Sum256(raw))
+		}
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil)), nil
+}
+
+type typedIRProcessExitProvider struct {
+	transaction *preparedTypedIRStock
+	os, console *types.Package
+	sourceProof string
+}
+
+func typedIRProcessExitOrdinary(p *IRProgram) bool {
+	return p != nil && p.Entry != 0 && p.Function(p.Entry) != nil && p.IntBits == 64 &&
+		len(p.TestRoots) == 0 && p.TestingPackage == nil && p.TestingType == nil &&
+		p.manualPlan == nil && p.manualOrdinaryResources == nil && p.manualResourcePlan == nil &&
+		p.manualLocalResourceSource == nil && p.manualLocalResourcePlan == nil &&
+		p.manualUnsafeRegions == nil && p.localSourceDisposition == nil &&
+		p.externalPlan == nil && p.externalValueStartup == nil && p.externalValueEmission == nil &&
+		p.externalManualProvider == nil && len(p.externalManualEmissions) == 0 &&
+		len(p.manualBodies) == 0 && len(p.manualInitializers) == 0 && len(p.manualInitializerOwners) == 0 &&
+		p.dependencyCapsuleInput == nil && p.dependencyCapsuleProgram == nil &&
+		p.selectedSourceDispositions == nil && p.selectedSourceUse == nil &&
+		p.privateInitializerPartition == nil && p.selectedSubsetUse == nil
+}
+
+func (u *typedIRProcessExitProvider) matches(id IRSymbolID) bool {
+	p := u.transaction.program
+	return id != 0 && int(id) < len(p.Symbols) && p.Symbols[id].Object != nil &&
+		p.Symbols[id].Object.Pkg() == u.os
+}
+
+func (u *typedIRProcessExitProvider) checkCall(f *IRFunction, i IRInstr) error {
+	s := u.transaction
+	p := s.program
+	obj, _ := p.Symbols[i.Symbol].Object.(*types.Func)
+	fail := func() error {
+		return irUnsupported(i.Span, "ordinary process exit supports only a direct canonical os.Exit(int) call")
+	}
+	if obj == nil || obj.Pkg() != u.os || obj.Name() != "Exit" || !p.Symbols[i.Symbol].External ||
+		i.Op != IRCall || i.Callee != 0 || i.Closure != 0 || i.Receiver != IRReceiverNone ||
+		i.DeclaringReceiver != 0 || i.Spread || i.Ellipsis || len(i.Inputs) != 1 ||
+		len(i.Results) != 0 || len(i.Places) != 0 || len(i.FieldPath) != 0 ||
+		i.Type == 0 || int(i.Type) >= len(p.Types) {
+		return fail()
+	}
+	origin, callable := typedIRStockFunctionSignatures(obj, p.Types[i.Type].Go)
+	if !irStdSignature(origin, false, []types.Type{types.Typ[types.Int]}, nil) ||
+		!types.Identical(origin, callable) || typedIRParamLen(origin.TypeParams()) != 0 {
+		return fail()
+	}
+	input, err := irInterfaceValueType(p, f, i.Inputs[0])
+	if err != nil || !types.Identical(input, types.Typ[types.Int]) {
+		return fail()
+	}
+	source := p.SourcePackage(f.Package)
+	if source == nil || source.Type == nil || !s.owner.ownsStandardImport(source.Type, u.console) {
+		return irUnsupported(i.Span, "ordinary os.Exit requires an actual admitted direct fmt dependency with the existing os startup edge")
+	}
+	return s.checkExternalInstance(i)
+}
+
+func (u *typedIRProcessExitProvider) checkedSourceCensus() error {
+	p := u.transaction.program
+	for _, row := range p.Packages[1:] {
+		pkg := row.Source
+		if pkg == nil || pkg.Type == nil || pkg.Info == nil {
+			return fmt.Errorf("missing actual generated process-exit source owner")
+		}
+		for _, file := range pkg.Files {
+			allowed := map[*ast.Ident]bool{}
+			for _, group := range file.Comments {
+				for _, comment := range group.List {
+					if strings.HasPrefix(comment.Text, "//go:linkname") {
+						return fmt.Errorf("ordinary os.Exit cannot omit an unproved source linkname effect")
+					}
+				}
+			}
+			ast.Inspect(file, func(node ast.Node) bool {
+				call, ok := node.(*ast.CallExpr)
+				if !ok || call.Ellipsis.IsValid() {
+					return true
+				}
+				var id *ast.Ident
+				switch fun := ast.Unparen(call.Fun).(type) {
+				case *ast.Ident:
+					id = fun
+				case *ast.SelectorExpr:
+					id = fun.Sel
+				}
+				if id != nil {
+					if obj, ok := pkg.Info.Uses[id].(*types.Func); ok && obj.Pkg() == u.os &&
+						obj.Origin() == u.os.Scope().Lookup("Exit") {
+						allowed[id] = true
+					}
+				}
+				return true
+			})
+			var invalid bool
+			ast.Inspect(file, func(node ast.Node) bool {
+				if id, ok := node.(*ast.Ident); ok {
+					if obj := pkg.Info.Uses[id]; obj != nil && obj.Pkg() == u.os && !allowed[id] {
+						invalid = true
+					}
+				}
+				return !invalid
+			})
+			if invalid {
+				return fmt.Errorf("ordinary os.Exit cannot admit any other checked os source observation or retained function value")
+			}
+		}
+	}
+	return nil
+}
+
+func prepareTypedIRProcessExit(s *preparedTypedIRStock) (*typedIRProcessExitProvider, error) {
+	p := s.program
+	var target *types.Package
+	for _, row := range p.Packages[1:] {
+		source := row.Source
+		if source == nil || source.Type == nil {
+			return nil, fmt.Errorf("missing generated process-exit source owner")
+		}
+		for _, dep := range source.Type.Imports() {
+			if dep != nil && dep.Path() == "os" && p.StockPaths["os"] && p.packageIDs[dep] == 0 {
+				if target != nil && target != dep {
+					return nil, fmt.Errorf("different checked os.Exit stock identity")
+				}
+				target = dep
+			}
+		}
+	}
+	if target == nil {
+		return nil, nil
+	}
+	active := false
+	for _, fn := range p.Functions {
+		for _, block := range fn.Blocks[1:] {
+			for _, i := range block.Instrs {
+				if i.Symbol == 0 || int(i.Symbol) >= len(p.Symbols) {
+					continue
+				}
+				if obj, ok := p.Symbols[i.Symbol].Object.(*types.Func); ok && obj.Pkg() == target && obj.Name() == "Exit" {
+					active = true
+				}
+			}
+		}
+	}
+	if !active {
+		return nil, nil // no new import or startup authority
+	}
+	if !typedIRProcessExitOrdinary(p) {
+		return nil, fmt.Errorf("ordinary os.Exit requires a complete ordinary command without test, manual or native source substitutions")
+	}
+	actual, err := s.owner.actualStockPackage("os")
+	if err != nil || actual != target || !target.Complete() || target.Name() != "os" {
+		return nil, fmt.Errorf("different actual canonical os.Exit stock package")
+	}
+	console, err := s.owner.actualStockPackage("fmt")
+	if err != nil || console == nil || !console.Complete() || console.Name() != "fmt" {
+		return nil, fmt.Errorf("ordinary os.Exit requires the actual canonical fmt import and its existing os startup edge")
+	}
+	u := &typedIRProcessExitProvider{transaction: s, os: target, console: console}
+	if err := u.checkedSourceCensus(); err != nil {
+		return nil, err
+	}
+	for _, fn := range p.Functions {
+		for _, block := range fn.Blocks[1:] {
+			for _, i := range block.Instrs {
+				if !u.matches(i.Symbol) {
+					continue
+				}
+				if err := u.checkCall(fn, i); err != nil {
+					return nil, err
+				}
+				if err := s.owner.recordStandardUse(fn.Package, i.Symbol); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	u.sourceProof, err = authenticateTypedIRProcessExitSource(s.profile)
+	if err != nil {
+		return nil, err
+	}
+	return u, nil
+}
+
+func (u *typedIRProcessExitProvider) instruction(e irRustEmitter, i IRInstr) (string, bool, error) {
+	if !u.matches(i.Symbol) {
+		return "", false, nil
+	}
+	s := u.transaction
+	if e.p != s.program || e.interfaces != s.owner || e.interfaces.stock != s {
+		return "", true, fmt.Errorf("different prepared os.Exit transaction")
+	}
+	if err := u.checkCall(e.fn, i); err != nil {
+		return "", true, err
+	}
+	// Go syscall.Exit calls exit(int32(code)); the pinned Linux amd64
+	// implementation terminates the whole process. Neither language's
+	// deferred/user destruction code may run; direct stdout/stderr are
+	// explicitly flushed, not Rust/Go user-defined buffered writers.
+	return fmt.Sprintf("{ let __rg_exit_status = %s as i32;\nlet _ = ::std::io::Write::flush(&mut ::std::io::stdout());\nlet _ = ::std::io::Write::flush(&mut ::std::io::stderr());\n::std::process::exit(__rg_exit_status);\n}\n",
+		e.value(i.Inputs[0])), true, nil
+}
+
+func (u *typedIRProcessExitProvider) revalidate(s *preparedTypedIRStock) error {
+	if u == nil {
+		return nil
+	}
+	if u.transaction != s || s.owner.stock != s || !typedIRProcessExitOrdinary(s.program) {
+		return fmt.Errorf("different final ordinary os.Exit transaction")
+	}
+	proof, err := authenticateTypedIRProcessExitSource(s.profile)
+	if err != nil || proof != u.sourceProof {
+		return fmt.Errorf("selected ordinary os.Exit source/exit-hook effect proof changed")
+	}
+	return u.checkedSourceCensus()
+}
+
+func (u *typedIRProcessExitProvider) receipt(s *preparedTypedIRStock) ([]byte, error) {
+	if err := u.revalidate(s); err != nil {
+		return nil, err
+	}
+	var owners []string
+	for source, deps := range s.owner.standardUses {
+		if deps[u.os] {
+			if !s.owner.ownsStandardImport(source, u.console) {
+				return nil, fmt.Errorf("different final admitted redundant fmt-to-os edge")
+			}
+			owners = append(owners, source.Path())
+		}
+	}
+	sort.Strings(owners)
+	if len(owners) == 0 {
+		return nil, fmt.Errorf("missing actual ordinary process-exit owner")
+	}
+	pins := make([]string, 0, len(typedIRProcessExitPins))
+	for _, pin := range typedIRProcessExitPins {
+		pins = append(pins, pin.pkg+"/"+pin.file+"="+pin.digest)
+	}
+	return json.MarshalIndent(map[string]any{
+		"schema": "go2rust-ordinary-process-exit/v1",
+		"operation": "os.Exit(int)",
+		"startup": "existing_admitted_direct_fmt_to_os_edge_redundant",
+		"owners": owners,
+		"selected_source_hook_census_sha256": u.sourceProof,
+		"pinned_operation_source": pins,
+		"test_coverage_and_race_hooks": "absent_in_selected_ordinary_profile",
+		"exit_status": "linux_amd64_int32_process_exit",
+	}, "", "  ")
+}

@@ -636,6 +636,9 @@ func (e irRustEmitter) memoryConvert(i IRInstr) (string, bool, error) {
 	if a.Kind == IRTypeSlice && e.memoryByteType(a.Elem) && b.Kind == IRTypeBasic && b.Basic == types.String {
 		return "(" + e.value(i.Inputs[0]) + ").to_vec()", true, nil
 	}
+	if a.Kind == IRTypeSlice && b.Kind == IRTypeBasic && b.Basic == types.String {
+		return e.memoryRuneSliceToString(i, from, to, a)
+	}
 	if a.Kind == IRTypeSlice && types.ConvertibleTo(e.p.Types[from].Go, e.p.Types[to].Go) {
 		if b.Kind == IRTypeArray && b.Elem == a.Elem {
 			return fmt.Sprintf("(%s).to_array::<%d>()", e.value(i.Inputs[0]), b.Len), true, nil

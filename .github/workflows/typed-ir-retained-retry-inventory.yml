@@ -1,0 +1,52 @@
+name: Retained ordinary retry generated attribution inventory
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-retained-retry-inventory.yml'
+      - 'scripts/verify/retry-ordinary-retained-native.py'
+      - 'scripts/verify/verify-retained-retry-generated-inventory.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inventory:
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dot/retained-retry-attribution-inventory' && github.base_ref == 'dot/qualified-generic-integration-b14ddf64' }}
+    name: Optional / exact retained generated attribution inventory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact evidence-only candidate and retained actual output
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EXPECTED_BASE: 054d5a2f2a9626c930c65733444f8382df2743c7
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse HEAD^2^{tree})"
+          printf 'checkout=%s\ntree=%s\nhead=%s\nevent_base=%s\nactual_base=%s\n' "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_HEAD" "$EVENT_BASE" "$EXPECTED_BASE" > "$RUNNER_TEMP/retained-inventory-provenance.txt"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" -o "$RUNNER_TEMP/retained-inventory.zip" \
+            "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17844268551/zip"
+          printf '3def3bb19a6cd70dc8ee8e79f59689846fb14a4df9fbbe6e08d88549e05aed26  %s\n' "$RUNNER_TEMP/retained-inventory.zip" | sha256sum -c -
+      - name: Validate actual prior generated inputs without running either program
+        run: |
+          python3 -IB scripts/verify/verify-retained-retry-generated-inventory.py \
+            --archive "$RUNNER_TEMP/retained-inventory.zip" \
+            --receipt "$RUNNER_TEMP/retained-inventory-result.json"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: retained-retry-attribution-inventory
+          retention-days: 14
+          path: |
+            ${{ runner.temp }}/retained-inventory-result.json
+            ${{ runner.temp }}/retained-inventory-provenance.txt

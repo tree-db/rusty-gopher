@@ -280,7 +280,8 @@ func loadTypedIRWithSourceDispositionIntent(src,selector,tests,externalManifest,
 func loadTypedIRWithOrdinaryResourceIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool,maintenanceModules *typedIRMaintenanceModuleSnapshot,sourceManifest,ordinaryManifest string)(*IRProgram,error){
 	return loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,false)
 }
-func loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool,maintenanceModules *typedIRMaintenanceModuleSnapshot,sourceManifest,ordinaryManifest string,allowArchives bool)(*IRProgram,error){
+func loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool,maintenanceModules *typedIRMaintenanceModuleSnapshot,sourceManifest,ordinaryManifest string,allowArchives bool,archiveDiagnostics ...*typedIRDiagnosticTxn)(*IRProgram,error){
+	if len(archiveDiagnostics)>1{return nil,fmt.Errorf("different archive diagnostic transaction")}
 	if allowArchives&&(tests!="omit"||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||localV3Pending||maintenanceModules!=nil||sourceManifest!=""||ordinaryManifest!=""){
 		return nil,fmt.Errorf("archived ordinary source requires a distinct ordinary checked command")
 	}
@@ -393,6 +394,9 @@ func loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,ca
 	if tests=="unit"{listArgs=append(listArgs,"-test")}
 	listArgs=append(listArgs,selector)
 	controlledArchiveDiscovery:=allowArchives&&typedIROrdinaryArchiveEligible(root,probe,environment)
+	if controlledArchiveDiscovery&&len(archiveDiagnostics)==1&&archiveDiagnostics[0]!=nil{
+		if err=archiveDiagnostics[0].bindArchiveCache(environment.GOMODCACHE);err!=nil{return nil,err}
+	}
 	if fixedSourceProfile{
 		raw,err=typedIRGoCommandOutput(typedIRFrozenGoCommand(probe,frozenExternalEnv,listArgs...),"list")
 	}else if controlledArchiveDiscovery{
@@ -742,11 +746,14 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 		fail("typed-ir-append-profile","private bounded value append requires a fresh ordinary command with --tests omit --postprocess none and no other source/manual/diagnostic profile")
 	}
 	if sourceManifest!=""&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenance.Enabled||rustSourceMap){fail("typed-ir-source-dispositions","selected source dispositions require an ordinary fresh typed-ir command, --tests omit --postprocess none, no maintenance/external/capsule/append/source-map profile")}
-	if rustSourceMap&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenance.Enabled){fail("typed-ir-rust-source-map","unsupported source map command profile")}
-	if diagnostics.Path!=""&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenance.Enabled){fail("typed-ir-diagnostics","unsupported diagnostic command profile")}
+	if rustSourceMap&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""){fail("typed-ir-rust-source-map","unsupported source map command profile")}
+	if diagnostics.Path!=""&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenance.Candidate!=""){fail("typed-ir-diagnostics","unsupported diagnostic command profile")}
 	diagnosticTxn,diagnosticErr:=prepareTypedIRDiagnostics(src,out,diagnostics)
 	if diagnosticErr!=nil{fail("typed-ir-diagnostics",diagnosticErr.Error())}
-	if diagnosticTxn!=nil{out=diagnosticTxn.out;defer diagnosticTxn.finishFailure()}
+	if diagnosticTxn!=nil{
+		if err:=diagnosticTxn.prepareMaintenance(maintenance,out);err!=nil{fail("typed-ir-diagnostics",err.Error())}
+		out=diagnosticTxn.out;defer diagnosticTxn.finishFailure()
+	}
 	switch mode{case "none","fmt","check","fix":default:fail("typed-ir","expected postprocess none, fmt, check, or fix")}
 	if maintenance.Enabled&&(mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""){
 		fail("typed-ir-manual-maintenance","maintenance requires an ordinary typed-ir command, --tests omit, --postprocess none, no external manual or append profile")
@@ -772,8 +779,8 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 	if maintenance.Enabled{maintenanceModules=&typedIRMaintenanceModuleSnapshot{}}
 	allowArchives:=mode=="none"&&tests=="omit"&&appendProfile==""&&sourceManifest==""&&ordinaryManifest==""&&
 		externalManifest==""&&capsuleManifest==""&&nativeManifest==""&&!maintenance.Enabled&&
-		diagnostics.Path==""&&!rustSourceMap&&(len(manualOptions)==0||len(manualOptions)==1&&manualOptions[0]=="")
-	program,err:=loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives)
+		(len(manualOptions)==0||len(manualOptions)==1&&manualOptions[0]=="")
+	program,err:=loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives,diagnosticTxn)
 	if err!=nil{fail("typed-ir-source",err.Error())}
 	if program.archiveSource!=nil{
 		out,err=program.archiveSource.output(out);if err!=nil{fail("typed-ir-source",err.Error())}
@@ -822,6 +829,7 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 			m,err:=typedIRManualDecode(program.manualPlan.manifest)
 			if err!=nil||m.Schema!="go2rust-manual-adapters/v1"||len(m.Initializers)!=0||len(m.Omissions)!=0{fail("typed-ir-diagnostics","diagnostic profile supports only explicit local v1 body adapters")}
 		}
+		if err=diagnosticTxn.bindMaintenance(maintenanceTxn);err!=nil{fail("typed-ir-diagnostics",err.Error())}
 		diagnosticTxn.manualReady=true;diagnosticTxn.stage="graph"
 	}
 	// The source-only pending shape allowed no import/startup authority.
@@ -973,10 +981,17 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 		if err!=nil{typedIRReport(program,err)}
 	}
 	progress.phase("rust.emit")
+	var deferredSourceMap, deferredArchiveMap *typedIRRustSourceMapCapture
 	if diagnosticTxn!=nil{diagnosticTxn.stage="emit"}
 	if rustSourceMap{
 		capture,mapErr:=newTypedIRRustSourceMapCapture(program,bindings)
 		if mapErr!=nil{fail("typed-ir-rust-source-map",mapErr.Error())}
+		if maintenanceTxn!=nil{
+			if mapErr=maintenanceTxn.attachRustSourceMap(capture);mapErr!=nil{fail("typed-ir-rust-source-map",mapErr.Error())}
+			deferredSourceMap=capture
+		}else if program.archiveSource!=nil{
+			deferredArchiveMap=capture
+		}
 		if err=emitTypedIR(program,interfaces,capture);err!=nil{typedIRReport(program,err)}
 	}else if err=emitTypedIR(program,interfaces);err!=nil{typedIRReport(program,err)}
 	progress.phase("output.source_custody")
@@ -1020,7 +1035,7 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 		if err!=nil||checkedOut!=out{fail("typed-ir-manual-local-resources","ordinary resource output changed before publication")}
 	}
 	progress.phase("output.maintenance")
-	maintenanceReport,changes,err:=maintenanceTxn.finish(bindings)
+	maintenanceReport,changes,err:=maintenanceTxn.finish(bindings,deferredSourceMap)
 	if err!=nil{fail("typed-ir-manual-maintenance",err.Error())}
 	if diagnosticTxn!=nil{
 		diagnosticTxn.stage="publication"
@@ -1030,7 +1045,15 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 		checkedOut,err:=archive.output(out)
 		if err!=nil||checkedOut!=out{fail("typed-ir-source","archived ordinary output changed before publication")}
 		if err=archive.appendReceipt(program);err!=nil{fail("typed-ir-source",err.Error())}
-	}
+		if deferredArchiveMap!=nil{
+			if deferredArchiveMap.p!=program||deferredArchiveMap.b!=bindings||deferredArchiveMap.maintenance!=nil||deferredArchiveMap.finished{
+				fail("typed-ir-rust-source-map","different deferred archived source-map owner")
+			}
+			if err=deferredArchiveMap.finish(program.Compiler.files,program.Compiler.manifest);err!=nil{
+				fail("typed-ir-rust-source-map",err.Error())
+			}
+		}
+	}else if deferredArchiveMap!=nil{fail("typed-ir-rust-source-map","missing actual deferred archive source-map custody")}
 	progress.phase("output.publish")
 	if err=program.Compiler.publishFiles(out,mode);err!=nil{fail("typed-ir-publication",err.Error())}
 	progress.finish()

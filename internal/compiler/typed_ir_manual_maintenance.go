@@ -432,8 +432,17 @@ func typedIRMaintenanceCounterpart(p *IRProgram,f *IRFunction,goFile string)(str
 	return "",fmt.Errorf("missing actual maintained source counterpart")
 }
 
-func(t *typedIRManualMaintenanceTxn) finish(b *typedIRInstanceBindings)(*typedIRManualMaintenanceReport,[]typedIRProjectChange,error){
-	if t==nil{return nil,nil,nil}
+func(t *typedIRManualMaintenanceTxn) finish(b *typedIRInstanceBindings,maps ...*typedIRRustSourceMapCapture)(*typedIRManualMaintenanceReport,[]typedIRProjectChange,error){
+	if len(maps)>1{return nil,nil,fmt.Errorf("duplicate maintenance Rust source-map capture")}
+	var capture *typedIRRustSourceMapCapture
+	if len(maps)==1{capture=maps[0]}
+	if t==nil{
+		if capture!=nil{return nil,nil,fmt.Errorf("deferred Rust source map has no maintenance owner")}
+		return nil,nil,nil
+	}
+	if capture!=nil&&(capture.maintenance!=t||capture.p!=t.p||capture.b!=b||capture.finished){
+		return nil,nil,fmt.Errorf("different actual deferred maintenance Rust source-map capture")
+	}
 	if err:=t.recheck();err!=nil{return nil,nil,err}
 	p:=t.p;files:=p.Compiler.files
 	r:=&typedIRManualMaintenanceReport{Schema:"go2rust-manual-maintenance/v1",EntryPackage:t.entryPackage,SourceSHA256:t.sourceSHA,
@@ -574,7 +583,17 @@ func(t *typedIRManualMaintenanceTxn) finish(b *typedIRInstanceBindings)(*typedIR
 	if _,exists:=files[typedIRManualMaintenancePath];exists{return nil,nil,fmt.Errorf("duplicate maintenance report")}
 	raw,err:=json.MarshalIndent(r,"","  ");if err!=nil{return nil,nil,err}
 	files[typedIRManualMaintenancePath]=append(raw,'\n')
+	if capture!=nil{
+		if r.Schema!="go2rust-manual-maintenance/v1"{return nil,nil,fmt.Errorf("Rust source mapping requires ordinary v1 maintenance output")}
+		if err=capture.finish(files,p.Compiler.manifest);err!=nil{return nil,nil,err}
+	}
 	ownership,err:=typedIRProjectBuildOwnership(files,p.Compiler.manifest,extras);if err!=nil{return nil,nil,err}
+	if capture!=nil{
+		mapRaw:=files[typedIRRustSourceMapPath]
+		actual,err:=typedIRRustSourceMapDecode(mapRaw);if err!=nil{return nil,nil,err}
+		expected,err:=typedIRRustSourceMapMaintenanceOwnership(actual,mapRaw)
+		if err!=nil||!bytes.Equal(expected,ownership){return nil,nil,fmt.Errorf("different independent maintenance source-map ownership envelopes")}
+	}
 	var changes []typedIRProjectChange
 	if t.prior!=nil{
 		current,err:=typedIRProjectReadPrevious(t.previous);if err!=nil{return nil,nil,err}

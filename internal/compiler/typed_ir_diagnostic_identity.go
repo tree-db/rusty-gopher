@@ -222,7 +222,7 @@ func typedIRDiagnosticDeclarationFor(p *IRProgram, fileID IRFileID, decl *ast.Fu
 	// The existing maintenance selector reserves the name main even
 	// when it belongs to an ordinary non-entry library function.
 	// Such a body remains probeable, but not a v1 override candidate.
-	if row.Role == "function" && row.ProbeEligible && name != "main" {
+	if p.archiveSource == nil && row.Role == "function" && row.ProbeEligible && name != "main" {
 		modes := make([]typedIRManualArgMode, sig.Params().Len())
 		for j := range modes {
 			if typedIRManualVisibleBytes(sig.Params().At(j).Type()) {

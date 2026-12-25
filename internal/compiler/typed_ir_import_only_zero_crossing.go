@@ -123,6 +123,9 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     // fixed command profile. An inactive descriptor has no observer role;
     // actual activation must refuse rather than expanding the census.
     if s.utf8!=nil{return nil,fmt.Errorf("actual unicode/utf8 provider is outside dependency capsule scope")}
+    // Direct process termination belongs only to the ordinary command
+    // provider; this fixed capsule cannot observe or authorize it.
+    if s.processExit!=nil{return nil,fmt.Errorf("actual os.Exit provider is outside dependency capsule scope")}
     // The fixed dependency capsule is an ordinary command scope. The
     // two newly retained testing-only proof fields must be actually
     // inert, not silently classified as additional provider authority.
@@ -151,7 +154,7 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     knownStock:=map[string]bool{"program":true,"owner":true,"bindings":true,"profile":true,
         "ioStartup":true,"runtimeTarget":true,"errorWrapping":true,"noopStartup":true,"iterStartup":true,
         "pushIter":true,"sorts":true,"order":true,"bits":true,"bytesProvider":true,"varints":true,
-        "slices":true,"endianUsed":true,"randUsed":true,"atomics":true,"utf8":true}
+        "slices":true,"endianUsed":true,"randUsed":true,"atomics":true,"utf8":true,"processExit":true}
     stockType:=reflect.TypeOf(*s)
     if stockType.NumField()!=len(knownStock){return nil,fmt.Errorf("unclassified prepared stock provider component")}
     for j:=0;j<stockType.NumField();j++{if !knownStock[stockType.Field(j).Name]{return nil,fmt.Errorf("unclassified prepared stock provider field")}}
