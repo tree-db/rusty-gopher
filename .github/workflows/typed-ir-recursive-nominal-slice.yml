@@ -1,0 +1,138 @@
+name: Ordinary typed-IR checked recursive nominal slices
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-recursive-nominal-slice.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/recursive-slice/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-recursive-nominal-slice-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  recursive-nominal-slice:
+    name: Optional / checked ordinary recursive nominal slices
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-recursive-nominal-slice' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify checked ordinary recursive nominal slices
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 061803592b9c06b29998ce5fb05ccc750d08d7f3
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = 63746c884c8b2507ca91765e8d5f1ee3b6377979
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-recursive-nominal-slice.yml' \
+            'internal/compiler/typed_ir_recursive_slice.go' \
+            'internal/compiler/typed_ir_recursive_slice_test.go' \
+            'internal/compiler/typed_ir_rust.go' \
+            'internal/compiler/typed_ir_rust_memory.go' \
+            'testdata/typed_ir/recursive-slice/manifest.json' \
+            'testdata/typed_ir/recursive-slice/retained-1070.json')"
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_memory.rs)" = 41b4bb6de55f386005eba880ab526ba6115c3445
+          test "$(git rev-parse HEAD:testdata/typed_ir/recursive-slice/manifest.json)" = 256dc11bac6c876eb75bd07893bfbf690ebaea2c
+          test "$(git rev-parse HEAD:testdata/typed_ir/recursive-slice/retained-1070.json)" = 15be3b4888393afb05670586d363c95a7e67a66d
+          tmp="$(realpath "$RUNNER_TEMP")"
+          python3 -IB - "$(go env GOROOT)" "$tmp/recursive-slice-sdk-pins.json" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1]).resolve(strict=True)
+          pins=[{"path":"src/go/types/sizes.go","bytes":9172,"sha256":"d097bbaba4237da84f93fd67c9133bcf2df7b429351283774895b7b909da5e93","git":"e2ff047bc859c3e80092f37f332935e157acf6a8"},{"path":"src/go/types/gcsizes.go","bytes":4474,"sha256":"129d9bc7a0fd76b818a8631fcbe8063a87236aa9ca6775280de29d96cf5ef6f7","git":"adc350a6c2d001f95347851958971d5d17bfc5e7"},{"path":"src/go/types/named.go","bytes":26820,"sha256":"b7f45d147a48cef386da325011fed9164b9f2c7a81d225f0bb78517c98807c15","git":"3b618f403dc629d11e23e36ff08c1388807e418d"},{"path":"src/go/types/slice.go","bytes":701,"sha256":"6bb5b2d67ef7f086604940953b46e7d481d8c5e65b23ff28da0d731ed61a02c9","git":"aad6450a6f6d03eecfaf0a5778840638ba50045b"}]
+          for pin in pins:
+              path=root/pin["path"]; assert path.resolve(strict=True)==path and path.is_file()
+              b=path.read_bytes()
+              assert (len(b),hashlib.sha256(b).hexdigest(),hashlib.sha1((f"blob {len(b)}\0").encode()+b).hexdigest())==(pin["bytes"],pin["sha256"],pin["git"])
+          Path(sys.argv[2]).write_text(json.dumps(pins,sort_keys=True,indent=2)+"\n")
+          PY
+          go test -p=2 -mod=readonly ./internal/compiler -run '^TestTypedIRRecursiveNominalSliceSCC$' -count=1
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/recursive-slice-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/recursive-slice-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/recursive-slice-compiler" --manifest 'testdata/typed_ir/recursive-slice/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/recursive-slice-proof"
+          python3 -IB - "$tmp/recursive-slice-proof" <<'PY'
+          import json,sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          receipt=json.loads((out/"receipt.json").read_bytes())
+          prior=json.loads((out/"retained-native.json").read_bytes())
+          old,=[x for x in prior["cases"] if x["id"]=="ddd"]
+          assert old["source_sha256"]=="0e9c86c4eadea76c23722194f33e91e2a1b80795fa175883dc1ee8d7003dfebb"
+          assert old["native"]["exit"]==0 and old["translation"]["exit"]==2 and not old["profiles"]
+          assert old["diagnostics"][0]["detail"]=="recursive typed-ir Rust type expansion: 12"
+          cases={x["id"]:x for x in receipt["cases"]}
+          positive=["recursive-named-slice-alias","recursive-mutual-nominal-slices","nonrecursive-named-slice-control"]
+          negative=["recursive-map-unproved-boundary","recursive-indirect-slice-cycle-boundary","recursive-interface-box-boundary","recursive-callable-value-boundary","recursive-worker-boundary","recursive-range-boundary","recursive-append-profile-boundary","recursive-hidden-map-boundary"]
+          assert set(cases)==set(positive+negative) and len(receipt["cases"])==11
+          assert all(r["neutral"] and r["neutral_native_executed"] and r["native"]["exit"]==0 for r in cases.values())
+          assert all(cases[x]["status"]=="structured-refusal" and cases[x]["translation"]["exit"]==2 and not (out/x/"generated").exists() for x in negative)
+          for key,num in zip(positive,(1,2,0)):
+              row=cases[key]
+              assert row["status"]=="pass" and set(row["profiles"])=={"debug","release"}
+              root=out/key
+              assert all(row["profiles"][mode]["status"]=="pass" and row["profiles"][mode]["run"]==row["native"] for mode in ("debug","release"))
+              assert (root/"generated/src/go_memory.rs").read_bytes()==Path("internal/compiler/runtime/go_memory.rs").read_bytes()
+              module=(root/"generated/src/go_memory_types.rs").read_text()
+              assert module.count("pub struct RecursiveSlice_")==num
+              assert module.count("impl Default for RecursiveSlice_")==num
+              assert module.count("impl Clone for RecursiveSlice_")==num
+              assert module.count("pub fn header_clone(")==num
+              for mode in ("debug","release"):
+                  dep=(root/(mode+"-actual-rustc.d")).read_bytes()
+                  assert b"go_memory_types.rs" in dep and b"go_memory.rs" in dep
+          PY
+      - name: Retain actual only new neutral and contextual prior evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-recursive-nominal-slice-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/recursive-slice-provenance.txt
+            ${{ runner.temp }}/recursive-slice-sdk-pins.json
+            ${{ runner.temp }}/recursive-slice-proof/*.json
+            ${{ runner.temp }}/recursive-slice-proof/*/*.json
+            ${{ runner.temp }}/recursive-slice-proof/*/*.stdout
+            ${{ runner.temp }}/recursive-slice-proof/*/*.stderr
+            ${{ runner.temp }}/recursive-slice-proof/*/*.status
+            ${{ runner.temp }}/recursive-slice-proof/*/*.d
+            ${{ runner.temp }}/recursive-slice-proof/*/source/*
+            ${{ runner.temp }}/recursive-slice-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/recursive-slice-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/recursive-slice-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/recursive-slice-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/recursive-slice-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/recursive-slice-proof/*/generated/rustfmt.toml
