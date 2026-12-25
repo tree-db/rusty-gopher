@@ -52,6 +52,31 @@ def json_records(raw):
     return result
 
 
+def pointer_address_shape(raw):
+    # Go's builtin print address is implementation-dependent. Observe
+    # exact nil/non-nil syntax and equality partitions separately per
+    # line, never equating numeric addresses from different processes.
+    text = raw.decode("ascii", "strict")
+    need(text.endswith("\n"), "pointer diagnostic missing newline")
+    shape = []
+    for line in text.splitlines():
+        label, *values = line.split(" ")
+        need(re.fullmatch(r"[a-z-]+", label) is not None and bool(values), "invalid pointer diagnostic row")
+        aliases = {}
+        row = [label]
+        for value in values:
+            need(re.fullmatch(r"0x(?:0|[1-9a-f][0-9a-f]*)", value) is not None,
+                 "invalid actual lowercase hexadecimal pointer diagnostic")
+            if value == "0x0":
+                row.append(0)
+            else:
+                if value not in aliases:
+                    aliases[value] = len(aliases) + 1
+                row.append(aliases[value])
+        shape.append(row)
+    return shape
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     for name in ("compiler", "manifest", "go", "cargo", "rustc", "out"):
@@ -183,13 +208,22 @@ def main():
             need(old["source_sha256"] == sha(original) and old["native"] == want and
                  old["status"] == "structured-compiler-refusal", "different exact retained original native source/streams")
             actual_last = last["original"] if "original" in last else next(x for x in last["cases"] if x["id"] == key)
+            last_diagnostic = actual_last.get("diagnostic")
+            if last_diagnostic is None:
+                old_diagnostics = actual_last.get("diagnostics", [])
+                need(len(old_diagnostics) == 1, "ambiguous prior measured refusal")
+                last_diagnostic = old_diagnostics[0]
             need(actual_last["source_sha256"] == sha(original) and
                  actual_last.get("native_reference", actual_last.get("native")) == want and
-                 actual_last["status"] == "structured-refusal" and
-                 actual_last["diagnostic"] == last_record["diagnostic"],
+                 actual_last["status"] in ("structured-refusal", "structured-compiler-refusal") and
+                 last_diagnostic == last_record["diagnostic"],
                  "different earlier actual measured original refusal")
-            previous_diagnostic = actual_last["diagnostic"]
+            previous_diagnostic = last_diagnostic
             (src / filename).write_bytes(original)
+        pointer_relations = row.get("pointer_address_relations")
+        if pointer_relations is not None:
+            need(neutral and pointer_address_shape(expected_err) == pointer_relations,
+                 "actual native pointer relation differs from authored invariant")
         dest = case / "generated"
         batch = case / "batch-diagnostics.json"
         tr = run(case, "translate", [cli, "translate", "--backend", "typed-ir", "--source", src,
@@ -198,7 +232,13 @@ def main():
                                     "--diagnostic-scope", "reachable"], cwd=src)
         rec = {"id": key, "source_sha256": sha(original), "native": want, "native_reexecution": False, "neutral": neutral,
                "neutral_native_executed": neutral and stopped is None, "retained_neutral_oracle": stopped is not None,
-               "prior_primary": previous_diagnostic, "translation": streams(tr)}
+               "prior_primary": previous_diagnostic, "translation": streams(tr),
+               "comparison": "implementation-specific-pointer-address-relations" if pointer_relations is not None else "exact-raw-streams-and-status"}
+        if pointer_relations is not None:
+            rec["native_pointer_relations"] = pointer_address_shape(expected_err)
+        if "expected_refusal_detail" in row:
+            need(neutral, "only authored neutral scope control may expect refusal")
+            rec["expected_refusal_detail"] = row["expected_refusal_detail"]
         results.append(rec)
         if tr.returncode:
             need(not dest.exists() and not dest.is_symlink(), "refusal published partial generated source")
@@ -216,6 +256,7 @@ def main():
                             "same_primary_as_prior": actual == previous_diagnostic,
                             "batch_sha256": sha(raw_report)})
         else:
+            need("expected_refusal_detail" not in row, "native-valid out-of-scope neutral unexpectedly admitted")
             need(not batch.exists() and not any(x.is_symlink() or x.suffix == ".go" for x in dest.rglob("*")),
                  "successful generated crate had failure report/Go source")
             cargo_manifest = tomllib.loads((dest / "Cargo.toml").read_text())
@@ -284,10 +325,15 @@ def main():
                 need(rs.resolve() in deps, "actual mapped original absent from linked Rust dep-info")
                 (case / (mode + "-actual-rustc.d")).write_bytes(dep)
                 execution = run(case, mode, [exe], cwd=empty, env=run_env, timeout=20)
+                if pointer_relations is not None:
+                    norm = pointer_address_shape(execution.stderr)
+                    matches = execution.returncode == 0 and not execution.stdout and norm == pointer_relations
+                    result["pointer_address_relations"] = norm
+                else:
+                    matches = (execution.returncode, execution.stdout, execution.stderr) == (0, b"", expected_err)
                 result.update({"run": streams(execution), "binary_sha256": sha(exe.read_bytes()),
                                "dep_info_sha256": sha(dep),
-                               "status": "pass" if (execution.returncode, execution.stdout, execution.stderr) ==
-                                         (0, b"", expected_err) else "runtime-mismatch"})
+                               "status": "pass" if matches else "runtime-mismatch"})
             rec["status"] = "pass" if all(x["status"] == "pass" for x in profiles.values()) else "rust-build-or-run-failed"
         need((src / filename).read_bytes() == original and (src / "go.mod").read_bytes() == module, "original source modified")
         print(key, rec["status"], rec.get("diagnostic", ""))
@@ -297,7 +343,14 @@ def main():
         "prior_native": prior_record, "prior_candidate": last_record, "native_reexecution": False, "cases": results,
         "go": gv.stdout.decode().strip(), "rust": rv.stdout.decode(),
     }, sort_keys=True, indent=2) + "\n")
-    return 0 if all(x["status"] == "pass" if x["neutral"] else x["status"] in ("pass", "structured-refusal") for x in results) else 1
+    def accepted(x):
+        if "expected_refusal_detail" in x:
+            return (x["status"] == "structured-refusal" and
+                    x["expected_refusal_detail"] in x["diagnostic"]["detail"])
+        if x["neutral"]:
+            return x["status"] == "pass"
+        return x["status"] in ("pass", "structured-refusal")
+    return 0 if all(accepted(x) for x in results) else 1
 
 
 if __name__ == "__main__":
