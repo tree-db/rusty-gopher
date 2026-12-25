@@ -23,6 +23,7 @@ type typedIRBodyDiagnosticResult struct {
 type typedIRBodyDiagnosticScratch struct {
 	p *IRProgram
 	b *typedIRInstanceBindings
+	concrete *typedIRDiagnosticConcreteRoot
 	used bool
 }
 
@@ -32,6 +33,14 @@ type typedIRBodyDiagnosticScratch struct {
 // binding map, generic substitution memo, or partially lowered shell.
 // A scratch is single-use, including on success, and never emitted.
 func typedIRNewBodyDiagnosticScratch(checked *IRProgram,roots []typedIRRoot)(*typedIRBodyDiagnosticScratch,error){
+	return typedIRNewBodyDiagnosticScratchWithConcrete(checked,roots,nil)
+}
+
+func typedIRNewConcreteBodyDiagnosticScratch(checked *IRProgram,root typedIRDiagnosticConcreteRoot)(*typedIRBodyDiagnosticScratch,error){
+	return typedIRNewBodyDiagnosticScratchWithConcrete(checked,nil,&root)
+}
+
+func typedIRNewBodyDiagnosticScratchWithConcrete(checked *IRProgram,roots []typedIRRoot,concrete *typedIRDiagnosticConcreteRoot)(*typedIRBodyDiagnosticScratch,error){
 	if checked==nil||checked.Compiler==nil||len(checked.Files)<2||len(checked.Packages)<2||
 		checked.Entry==0||int(checked.Entry)>=len(checked.Symbols)||
 		len(checked.TestRoots)!=0||checked.TestingPackage!=nil||checked.TestingType!=nil||
@@ -98,6 +107,11 @@ func typedIRNewBodyDiagnosticScratch(checked *IRProgram,roots []typedIRRoot)(*ty
 		}
 		if count!=1{return nil,fmt.Errorf("missing exact checked diagnostic root declaration")}
 	}
+	if concrete!=nil{
+		if len(roots)!=0||concrete.reason!=""{return nil,fmt.Errorf("different independent concrete diagnostic root scope")}
+		if err:=concrete.validate(checked);err!=nil{return nil,err}
+		roots=[]typedIRRoot{{Func:concrete.decl.origin,TypeArgs:append([]types.Type(nil),concrete.args...)}}
+	}
 	if checked.selectedSourceDispositions!=nil{if err:=checked.checkSourceSnapshot();err!=nil{return nil,err}}
 	p,err:=newTypedIRProgramWithSelectedSourceDispositions(checked.Compiler,checked.selectedSourceDispositions,captured)
 	if err!=nil{return nil,err}
@@ -133,7 +147,7 @@ func typedIRNewBodyDiagnosticScratch(checked *IRProgram,roots []typedIRRoot)(*ty
 	}
 	b,err:=prepareTypedIRReachableFunctions(p,roots...)
 	if err!=nil{return nil,err}
-	return &typedIRBodyDiagnosticScratch{p:p,b:b},nil
+	return &typedIRBodyDiagnosticScratch{p:p,b:b,concrete:concrete},nil
 }
 
 type typedIRDiagnosticFrame struct {
@@ -152,7 +166,15 @@ func typedIRDiagnosticPristine(f *IRFunction)bool{
 // caller may request the exact checked declaration as an additional
 // root in a fresh scratch; this is not a claim it was reached normally.
 // A nested source failure belongs to that original declaration.
-func(s *typedIRBodyDiagnosticScratch) probe(origin *types.Func)(result typedIRBodyDiagnosticResult,err error){
+func(s *typedIRBodyDiagnosticScratch) probe(origin *types.Func)(typedIRBodyDiagnosticResult,error){
+	return s.probeWithConcrete(origin,nil)
+}
+
+func(s *typedIRBodyDiagnosticScratch) probeConcrete(root typedIRDiagnosticConcreteRoot)(typedIRBodyDiagnosticResult,error){
+	return s.probeWithConcrete(root.decl.origin,&root)
+}
+
+func(s *typedIRBodyDiagnosticScratch) probeWithConcrete(origin *types.Func,concrete *typedIRDiagnosticConcreteRoot)(result typedIRBodyDiagnosticResult,err error){
 	if s==nil||s.used||s.p==nil||s.b==nil||s.b.Program!=s.p||s.b.Graph==nil{
 		return result,fmt.Errorf("body diagnostic scratch is missing or already used")
 	}
@@ -161,25 +183,52 @@ func(s *typedIRBodyDiagnosticScratch) probe(origin *types.Func)(result typedIRBo
 	// Only a successful result may retain the scratch graph. The
 	// scratch itself cannot expose or reuse a partly lowered probe.
 	s.p,s.b=nil,nil
+	selected:=s.concrete
+	s.concrete=nil
+	if (selected==nil)!=(concrete==nil)||concrete!=nil&&
+		(selected.program!=concrete.program||selected.decl.origin!=concrete.decl.origin||
+			selected.decl.ID!=concrete.decl.ID||selected.row.Instance!=concrete.row.Instance||
+			!typedIRSameArgs(selected.args,concrete.args)||
+			!typedIRDiagnosticSameConcreteSignature(selected.signature,concrete.signature)){
+		return result,fmt.Errorf("different single-use concrete diagnostic root")
+	}
 	if origin==nil||origin.Origin()!=origin||origin.Pkg()==nil||p.packageIDs[origin.Pkg()]==0{
 		return result,fmt.Errorf("body diagnostic origin is not an actual local declaration")
 	}
 	sig,_:=origin.Type().(*types.Signature)
-	if sig==nil||sig.Recv()!=nil||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0{
-		return result,fmt.Errorf("body diagnostic requires an ordinary receiverless nongeneric declaration")
+	if sig==nil{return result,fmt.Errorf("body diagnostic lacks checked declaration signature")}
+	var args []types.Type
+	expectedSignature:=sig
+	if concrete==nil{
+		if sig.Recv()!=nil||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0{
+			return result,fmt.Errorf("body diagnostic requires an ordinary receiverless nongeneric declaration")
+		}
+	}else{
+		if concrete.reason!=""||concrete.decl.origin!=origin||concrete.validate(concrete.program)!=nil{
+			return result,fmt.Errorf("body diagnostic lacks exact observed concrete root")
+		}
+		args=concrete.args
+		expectedSignature=concrete.signature
 	}
-	id,ok:=b.Graph.concreteOrigin(origin,nil)
+	id,ok:=b.Graph.concreteOrigin(origin,args)
 	if !ok{return result,fmt.Errorf("body diagnostic declaration is not in the fresh concrete graph")}
 	inst:=b.Graph.Instance(id)
 	root:=p.Function(b.functions[id])
 	if inst==nil||inst.Origin!=origin||inst.External||inst.InitOwner||inst.Manual!=nil||
-		len(inst.Args)!=0||inst.Decl==nil||inst.Decl.Body==nil||inst.Signature==nil||inst.Package==nil||inst.Package.Info==nil||
+		!typedIRSameArgs(inst.Args,args)||inst.Decl==nil||inst.Decl.Body==nil||inst.Signature==nil||inst.Package==nil||inst.Package.Info==nil||
 		inst.Package.Type!=origin.Pkg()||root==nil||root.Instance!=id||root.Closure!=0||
-		root.Decl!=inst.Decl||root.Body!=inst.Decl.Body||root.InitOwner||root.Receiver!=0||
+		root.Decl!=inst.Decl||root.Body!=inst.Decl.Body||root.InitOwner||(root.Receiver==0)!=(sig.Recv()==nil)||
 		root.ManualAdapter!=0||root.Symbol==0||int(root.Symbol)>=len(p.Symbols)||
-		p.Symbols[root.Symbol].Object!=origin||!types.Identical(inst.Signature,sig)||
+		p.Symbols[root.Symbol].Object!=origin||!typedIRDiagnosticSameConcreteSignature(inst.Signature,expectedSignature)||
 		inst.Package.Info.Defs[root.Decl.Name]!=origin{
 		return result,fmt.Errorf("body diagnostic lacks the exact unowned original concrete body")
+	}
+	if concrete!=nil{
+		row,err:=typedIRDiagnosticInstanceForFunction(b,root)
+		if err!=nil||!typedIRDiagnosticConcreteReceiver(p,root,inst)||row.origin!=concrete.decl.origin||row.DeclarationID!=concrete.decl.ID||
+			row.GoFile!=concrete.row.GoFile||row.Span!=concrete.row.Span||row.Role!=concrete.row.Role{
+			return result,fmt.Errorf("fresh concrete body differs from actual observed declaration identity")
+		}
 	}
 	var frames []typedIRDiagnosticFrame
 	for _,f:=range p.Functions{

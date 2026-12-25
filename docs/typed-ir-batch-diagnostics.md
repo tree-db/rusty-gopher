@@ -37,8 +37,9 @@ language version, and checked signature. The report distinguishes:
   is compile-body dependency evidence, not a runtime call trace.
 - **local_ir_checked:** a local IR check succeeded; this is not a claim
   that the emitted Rust compiles or that indirect dependencies pass.
-- **unprobed:** methods, generics, initializers or other declarations not
-  proved in this first body profile, or an incomplete checked graph.
+- **unprobed:** a declaration/instance not proved in this profile (such as
+  an initializer, unobserved generic specialization, or an instance with
+  an unproved local nominal type argument), or an incomplete checked graph.
 - **not_selected:** not in the known original demand graph in reachable
   scope.
 - **manual_selected:** an already explicitly selected checked local
@@ -71,6 +72,41 @@ the user-owned Rust implementation yourself and supply its exact path
 and hash. No Rust body or hash is fabricated, and no automatic
 replacement/admission occurs. Re-run the normal full translation and
 qualify it against the original Go behavior.
+
+### Concrete instance and batch ownership details
+
+An actual statically resolved local deferred function can be a known
+compile-body dependency (`direct_defer`). Its evaluated argument calls
+remain ordinary independent edges. Indirect or other unproved deferred
+calls are unresolved, and a deferred reference still does not authorize
+a manual adapter.
+
+One original method or generic declaration can have multiple observed
+concrete instances. When the current checked graph proves their source,
+receiver and portable concrete type arguments, the report independently
+probes each in a fresh graph. The declaration's `instance_diagnostics`
+array preserves every observed concrete identity, type argument display,
+status, exact original failure and locally checked dependency evidence.
+An instance that includes a function-local nominal type argument is
+explicitly unprobed; no unobserved specialization is guessed. The parent
+row reports a failure when at least one concrete instance fails, an
+all-observed local check when all were independently checked, or an
+unprobed result otherwise. A failure in one specialization is not
+projected onto every specialization or a different declaration's
+transitive dependency path. The legacy declaration-level `probe_eligible`
+flag still describes ordinary body-probe eligibility; the manual contract
+and `override_candidates` remain the narrower v1 replacement boundary.
+The new concrete instance results do not authorize additional overrides.
+
+The optional `override_batch_risks` array flags an existing selected
+handwritten body when all of its observed checked direct reference
+owners are included in the proposed replacement batch. The entry names
+that existing override and the set of candidate IDs owning every such
+reference. A combined replacement could remove the last reference and
+make the old override unnecessary. Review the manifest in a separate
+fresh qualification; keep all original handwritten source. This is
+advisory one-hop evidence, not a full reachability proof, an automatic
+manifest edit, or a guarantee that the candidate batch compiles.
 
 This implementation rebuilds a fresh checked graph per independent
 probe to avoid continuing after a partly mutated compiler state. It is

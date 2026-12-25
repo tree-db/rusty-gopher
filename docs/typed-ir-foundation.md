@@ -46,7 +46,13 @@ byte-preserving, including rune range offsets. Conversion from a string to a
 rune slice can use the same decoder for direct element reads, length, and
 range. The converted slice is a private carrier: observing capacity,
 retaining or reslicing the header, and taking or mutating an element place
-are outside this scope.
+are outside this scope. Canonical ordinary `unicode/utf8.DecodeRuneInString`
+and `DecodeRune` use that same decoder, producing the checked rune and Go
+integer width together. Empty input returns RuneError with width zero;
+malformed or truncated nonempty input consumes one byte. Byte-slice decoding
+samples only its visible first four bytes, never its capacity or full backing
+storage; nil and nonnil empty slices both return width zero. The existing stock source and static-initializer proof remains
+required; this does not authorize the rest of the UTF-8 package.
 
 Reachable concrete generic instances and closures are discovered from
 typed Go objects and actual type arguments. A single callable ABI

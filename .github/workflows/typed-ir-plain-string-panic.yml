@@ -1,0 +1,89 @@
+name: Typed-IR ordinary plain string panic
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-plain-string-panic.yml'
+      - 'internal/compiler/typed_ir_rust_plain_panic*.go'
+      - 'internal/compiler/typed_ir_rust.go'
+      - 'scripts/verify/verify-typed-ir-plain-string-panic.py'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-plain-string-panic-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  parity:
+    name: Optional / ordinary plain string panic
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dot/ordinary-plain-string-panic-ee9965df' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Exact protected parent and actual compiler
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: ee9965df40d4f0bfad3ba74e612ea4138bc0e2cb
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse HEAD^2^{tree})"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$RUNNER_TEMP/panic-compiler" .
+          {
+            printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nevent_base=%s\nactual_base=%s\nhead=%s\n' \
+              "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_BASE" "$EXPECTED_BASE" "$EVENT_HEAD"
+            sha256sum "$RUNNER_TEMP/panic-compiler"
+          } > "$RUNNER_TEMP/panic-provenance.txt"
+      - name: Check direct canonical panic scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -p=2 -count=1 -run '^TestTypedIRPlainStringPanicScope$' -v ./internal/compiler
+      - name: Native and Go-free Rust direct panic with refusals
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -IB scripts/verify/verify-typed-ir-plain-string-panic.py \
+            --compiler "$RUNNER_TEMP/panic-compiler" --go "$(command -v go)" \
+            --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" \
+            --out "$RUNNER_TEMP/panic-proof"
+      - name: Retain exact source, streams, and physical compiled Rust inputs
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-plain-string-panic-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/panic-provenance.txt
+            ${{ runner.temp }}/panic-proof/*.json
+            ${{ runner.temp }}/panic-proof/*.status
+            ${{ runner.temp }}/panic-proof/*.stdout
+            ${{ runner.temp }}/panic-proof/*.stderr
+            ${{ runner.temp }}/panic-proof/*.d
+            ${{ runner.temp }}/panic-proof/*-source/*.go
+            ${{ runner.temp }}/panic-proof/*-source/go.mod
+            ${{ runner.temp }}/panic-proof/*-crate/src/**/*.rs
+            ${{ runner.temp }}/panic-proof/*-crate/go2rust-typed-ir.json
+            ${{ runner.temp }}/panic-proof/*-crate/target/*/go2rust-output.d

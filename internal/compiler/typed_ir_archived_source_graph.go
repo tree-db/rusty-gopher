@@ -60,8 +60,8 @@ func typedIRArchivedMembers(cache string, p typedIRArchivedModulePin, sum []byte
 		}
 	}()
 	if !wholeExternalPath.MatchString(p.Path) || !wholeExternalVersion.MatchString(p.Version) ||
-		!wholeExternalLanguage.MatchString(p.Language) || !version.IsValid("go"+p.Language) ||
-		version.Compare("go"+p.Language, "go1.26.3") > 0 || !typedIRExternalSum(p.Sum) || !typedIRExternalSum(p.GoModSum) {
+		p.Language!=""&&(!wholeExternalLanguage.MatchString(p.Language)||!version.IsValid("go"+p.Language)||
+			version.Compare("go"+p.Language,"go1.26.3")>0) || !typedIRExternalSum(p.Sum) || !typedIRExternalSum(p.GoModSum) {
 		return nil, fmt.Errorf("invalid archived dependency identity")
 	}
 	for suffix, digest := range map[string]string{p.Version: p.Sum, p.Version + "/go.mod": p.GoModSum} {
@@ -136,7 +136,7 @@ func typedIRArchivedModuleLanguage(raw []byte, p typedIRArchivedModulePin) bool 
 			return false
 		}
 	}
-	return module && lang && !inRequire
+	return module && lang==(p.Language!="") && !inRequire
 }
 
 func typedIRArchivedDirect(row typedIRSelectedListPackage, rows map[string]typedIRSelectedListPackage) ([]string, error) {
@@ -375,7 +375,7 @@ func checkTypedIRArchivedSourceGraph(root string, profile typedIRGoEnvironment, 
 		return nil, fmt.Errorf("different actual reachable archived source graph")
 	}
 	c := &Compiler{root: root, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}, workspaceOff: true}
-	l := &typedIRLoader{c: c, sizes: types.SizesFor("gc", "amd64"), captured: map[*ast.File][]byte{}}
+	l := &typedIRLoader{c: c, sizes: types.SizesFor("gc", "amd64"), captured: map[*ast.File][]byte{}, archivedImplicitLanguage: map[*Package]string{}}
 	result := &typedIRArchivedGraph{checker: l, main: main, capturedModules: map[string]map[string][]byte{}, defaultGODEBUG: rows[main].DefaultGODEBUG}
 	total := 0
 	for _, m := range pin.Modules {
@@ -405,6 +405,10 @@ func checkTypedIRArchivedSourceGraph(root string, profile typedIRGoEnvironment, 
 			archived, err = typedIRArchivedPackageFiles(profile.GOMODCACHE, row, authority, result.capturedModules[authority.Path])
 			if err != nil {
 				return nil, err
+			}
+			if authority.Language==""{
+				if err=typedIRAuthenticateArchivedImplicitLanguage(profile);err!=nil{return nil,err}
+				l.archivedImplicitLanguage[p]="1.16"
 			}
 		} else {
 			dir, e := filepath.EvalSymlinks(row.Dir)

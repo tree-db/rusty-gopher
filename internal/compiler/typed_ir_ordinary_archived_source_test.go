@@ -44,13 +44,15 @@ const archiveTestMod = "module example.test/command\n\ngo 1.26.3\n\nrequire (\n\
 // driver calculates all normal go.sum entries; neither replace nor an
 // alternate Go manifest participates. This never contacts a network proxy.
 type archiveTestVariation struct {
-	base, main, peer string
+	base, main, peer, middle string
 	diamond          bool
+	language, output string
+	implicitBase, compatibilityNegative bool
 }
 
 type archiveTestMember struct{ name, body string }
 type archiveTestModule struct {
-	path, require string
+	path, require, language string
 	members       []archiveTestMember
 }
 
@@ -67,7 +69,7 @@ const archiveTestDiamondOutput = "b\naa\nz\na\nmain\n"
 
 func archiveTestModules(v archiveTestVariation) []archiveTestModule {
 	if v.diamond {
-		return []archiveTestModule{{path: "example.test/archive", members: []archiveTestMember{
+		return []archiveTestModule{{path: "example.test/archive", language:"1.26.3", members: []archiveTestMember{
 			{"a/node.go", `package a
 import ("fmt"; _ "example.test/archive/m")
 func init(){fmt.Println("a")}
@@ -89,10 +91,13 @@ func init(){fmt.Println("z")}
 `},
 		}}}
 	}
+	middle:=v.middle
+	if middle==""{middle=archiveTestMiddle}
 	modules := []archiveTestModule{
-		{path: "example.test/base", members: []archiveTestMember{{"same.go", v.base}}},
-		{path: "example.test/middle", require: "\nrequire example.test/base v1.0.0\n", members: []archiveTestMember{{"same.go", archiveTestMiddle}}},
+		{path: "example.test/base", language:v.moduleLanguage(), members: []archiveTestMember{{"same.go", v.base}}},
+		{path: "example.test/middle", language:v.moduleLanguage(), require: "\nrequire example.test/base v1.0.0\n", members: []archiveTestMember{{"same.go", middle}}},
 	}
+	if v.implicitBase{modules[0].language=""}
 	if v.peer != "" {
 		modules[1].members = append(modules[1].members, archiveTestMember{"peer/same.go", v.peer})
 	}
@@ -106,14 +111,19 @@ func (v archiveTestVariation) mainName() string {
 	return "same.go"
 }
 
+func(v archiveTestVariation) moduleLanguage()string{
+	if v.language!=""{return v.language}
+	return "1.26.3"
+}
 func (v archiveTestVariation) mainMod() string {
 	if v.diamond {
 		return archiveTestDiamondMod
 	}
-	return archiveTestMod
+	return strings.Replace(archiveTestMod,"go 1.26.3","go "+v.moduleLanguage(),1)
 }
 
 func (v archiveTestVariation) expectedStdout() string {
+	if v.output!=""{return v.output}
 	if v.diamond {
 		return archiveTestDiamondOutput
 	}
@@ -147,7 +157,9 @@ func archiveTestMakeFixture(t *testing.T, variation archiveTestVariation) string
 		if err = os.MkdirAll(dir, 0700); err != nil {
 			t.Fatal(err)
 		}
-		mod := "module " + dep.path + "\n\ngo 1.26.3\n" + dep.require
+		mod := "module "+dep.path+"\n"
+		if dep.language!=""{mod+="\ngo "+dep.language+"\n"}
+		mod+=dep.require
 		write(filepath.Join(dir, version+".mod"), []byte(mod))
 		write(filepath.Join(dir, version+".info"), []byte("{\"Version\":\"v1.0.0\",\"Time\":\"2026-01-01T00:00:00Z\"}\n"))
 		var out bytes.Buffer
@@ -313,6 +325,13 @@ func TestTypedIROrdinaryArchivedSourceProduction(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			app := archiveTestMakeFixture(t, row.variation)
 			out, err := loadTypedIRWithOrdinaryArchiveIntent(app, ".", "omit", "", "", "", false, nil, "", "", true)
+			if row.variation.compatibilityNegative{
+				if out==nil||err!=nil||out.archiveSource==nil{t.Fatalf("historical source selection refused prematurely: %v",err)}
+				if _,err=out.archiveSource.compatibilityReceipt(out);err==nil||!strings.Contains(err.Error(),"panicnil"){
+					t.Fatalf("historical panic/recover source proof not refused: %v",err)
+				}
+				return
+			}
 			if row.diagnostic != "" {
 				if out != nil || err == nil || !strings.Contains(err.Error(), row.diagnostic) {
 					t.Fatalf("unproved startup not refused: %v", err)
@@ -326,12 +345,23 @@ func TestTypedIROrdinaryArchivedSourceProduction(t *testing.T) {
 			for _, id := range out.InitPackages {
 				owners = append(owners, out.Packages[id].Path)
 			}
-			want := []string{"example.test/base", "example.test/middle", "example.test/middle/peer", "example.test/command"}
+			want := []string{"example.test/base", "example.test/middle", "example.test/command"}
+			if row.variation.peer!=""{want=[]string{"example.test/base","example.test/middle","example.test/middle/peer","example.test/command"}}
 			if row.variation.diamond {
 				want = []string{"example.test/archive/b", "example.test/archive/aa", "example.test/archive/z", "example.test/archive/m", "example.test/archive/a", "example.test/command"}
 			}
 			if !slices.Equal(owners, want) {
 				t.Fatalf("different full graph source projection: %v, want %v", owners, want)
+			}
+			if row.variation.language!=""{
+				receipt,err:=out.archiveSource.compatibilityReceipt(out)
+				if err!=nil{t.Fatal(err)}
+				if (row.variation.language=="1.12")!=(receipt!=nil){t.Fatal("different actual historical compatibility receipt")}
+			}
+			implicit,err:=out.archiveSource.graph.implicitLanguageRows()
+			if err!=nil||row.variation.implicitBase!=(len(implicit)>0){t.Fatalf("different implicit donor receipt: %v %v",implicit,err)}
+			if row.variation.implicitBase&&(len(implicit)!=1||implicit[0].Package!="example.test/base"||implicit[0].DeclaredLanguage!=""||implicit[0].EffectiveLanguage!="go1.16"){
+				t.Fatalf("different authenticated donor implicit language: %v",implicit)
 			}
 			if err = out.checkSourceSnapshot(); err != nil {
 				t.Fatal(err)
@@ -357,6 +387,25 @@ import "fmt"
 var Value=1
 func init(){fmt.Println("peer", Value)}
 `
+	const loop=`func Loop() int {
+	var f [3]func()int
+	for i:=0;i<3;i++{f[i]=func()int{return i}}
+	return f[0]()*100+f[1]()*10+f[2]()
+}
+`
+	legacyBase:=archiveTestBase+"\n"+loop
+	legacyMiddle:=archiveTestMiddle+"\nfunc Loop()int{return base.Loop()}\n"
+	legacyMain:=strings.Replace(archiveTestMain,"func main(){ middle.Run(n) }","func main(){ middle.Report(\"donor loop\",middle.Loop()); middle.Report(\"local loop\",Loop()); middle.Run(n) }",1)+"\n"+loop
+	oldOutput:=strings.Replace(archiveTestOutput,"entry 238","donor loop 333\nlocal loop 333\nentry 238",1)
+	modernOutput:=strings.Replace(archiveTestOutput,"entry 238","donor loop 12\nlocal loop 12\nentry 238",1)
+	implicitModern:=strings.Replace(archiveTestOutput,"entry 238","donor loop 333\nlocal loop 12\nentry 238",1)
+	const panicProbe=`func compatibilityProbe()(value int){
+	defer func(){if recover()==nil{value=1}else{value=2}}()
+	panic(nil)
+}
+`
+	panicMain:=strings.Replace(archiveTestMain,"func main(){ middle.Run(n) }","func main(){ middle.Report(\"panicnil\",compatibilityProbe()); middle.Run(n) }",1)+"\n"+panicProbe
+	panicOutput:=strings.Replace(archiveTestOutput,"entry 238","panicnil 1\nentry 238",1)
 	return []archiveTestStartupCase{
 		{"ordered", archiveTestVariation{base: archiveTestBase, main: archiveTestMain}, ""},
 		{"unsupported-stock-startup", archiveTestVariation{base: strings.Replace(archiveTestBase, `import "fmt"`, `import ("fmt"; _ "strings")`, 1), main: archiveTestMain}, "typed-ir external package initialization not yet lowered: strings"},
@@ -364,6 +413,10 @@ func init(){fmt.Println("peer", Value)}
 		{"unproved-opaque-predecessor", archiveTestVariation{base: archiveTestBase, main: strings.Replace(archiveTestMain, entry, `import ("example.test/middle"; _ "strings")`, 1)}, "unproved opaque startup predecessor of archived source example.test/base: strings"},
 		{"diamond", archiveTestVariation{main: archiveTestDiamondMain, diamond: true}, ""},
 		{"diamond-import-twin", archiveTestVariation{main: archiveTestDiamondMainTwin, diamond: true}, ""},
+		{"historic-implicit-donor",archiveTestVariation{base:legacyBase,main:legacyMain,middle:legacyMiddle,language:"1.12",implicitBase:true,output:oldOutput},""},
+		{"modern-explicit-language-twin",archiveTestVariation{base:legacyBase,main:legacyMain,middle:legacyMiddle,language:"1.26.3",output:modernOutput},""},
+		{"modern-implicit-donor-twin",archiveTestVariation{base:legacyBase,main:legacyMain,middle:legacyMiddle,language:"1.26.3",implicitBase:true,output:implicitModern},""},
+		{"historic-panicnil-sensitive",archiveTestVariation{base:archiveTestBase,main:panicMain,language:"1.12",output:panicOutput,compatibilityNegative:true},""},
 	}
 }
 

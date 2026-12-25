@@ -2,12 +2,13 @@
 
 A fresh ordinary typed-IR command can generate its selected dependencies as
 Go source, without a manual adapter or a native dependency capsule. This first
-profile requires `--tests omit --postprocess none`, Go 1.26.3 for
+profile requires `--tests omit --postprocess none`, Go 1.26.3 SDK for
 Linux/amd64/v1, `CGO_ENABLED=0`, `GOENV=off`, and no alternate source metadata,
 Go flags, experiments, persistent configuration, or cache helper. Use a
 canonical existing module cache; the translator does not fetch dependencies.
-The selected main module explicitly uses Go 1.26.3 without compatibility
-`GODEBUG` overrides.
+The selected main module declares a valid Go language version no later
+than 1.26.3, without explicit compatibility `GODEBUG` overrides. Source
+language selection and historical process defaults are separately checked.
 
 The ordinary Go driver selects the closed package graph. External owners must
 have ordinary original Go files in a versioned module archive and corresponding
@@ -16,7 +17,22 @@ directory, opaque third-party owner or external initialization grant is
 accepted. External files retain distinct `@modules/<module>@<version>/...`
 source and Rust paths. The archive receipt and file manifest record the module
 and byte identities; local and extracted sources and metadata are checked again
-before publication.
+before publication. A donor whose actual original module file has no
+go directive and whose Go-list module language is absent retains that raw
+metadata, but its exact checked file language uses Go 1.26.3's pinned
+default Go 1.16 rule. A separate receipt identifies the authenticated
+implicit-language source and checked file versions.
+
+For a historical main language, the effective defaults from the actual
+Go driver must agree exactly with the pinned Go `internal/godebugs`
+table. The first historical runtime emission profile permits pure generated
+source and direct canonical `fmt.Print` / `fmt.Println` with concrete basic
+operands only. It does not grant arbitrary stock operations, concurrency,
+panic/recover, timer use, or process introspection. Selected-package absence
+and the exact limited runtime/console effect proof are recorded per changed
+setting before publication. Other old modules may proceed through ordinary
+source/IR checking, but cannot emit until their compatibility effects are
+proved; an explicit refusal is not a working application.
 
 All selected opaque imports must already precede source initialization.
 Independent source initializers follow the full checked package import graph:
@@ -51,7 +67,12 @@ all generated counterpart files, including the silent package. Two additional Go
 unrepresented stock startup and an opaque action that does not precede all
 source initializers. The former incomparable source startup becomes a positive
 native-vs-Rust test, and a new external-module diamond with a silent package and
-import-order twin checks the exact lexical-ready order. The external-process replay
+import-order twin checks the exact lexical-ready order. New historical
+source cases use exactly mapped versioned donors with old and modern
+loop-capture semantics, including a donor with no original go directive.
+The native compiler's actual implicit `-lang=go1.16` is retained, and a
+Go-valid historical panic(nil)/recover witness remains an explicit
+translation refusal. The external-process replay
 is compiled only with `rg_ordinary_archive_replay` and fails if its required inputs
 are absent. The ordinary untagged compiler test checks canonical identity,
 replacement refusal, and invalidation after a local or extracted source change. An explicitly requested Darwin/arm64 run with Rust
