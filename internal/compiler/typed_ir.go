@@ -605,6 +605,17 @@ func newTypedIRProgramWithOwnedLifecycle(c *Compiler,d *typedIRDependencyCapsule
         p.InitPackages,err=archive.projectedStartupOrder(p)
         if err!=nil{return nil,err}
         if archive.ownedAuthor{return p,nil}
+        if owned!=nil&&owned.archiveLibrary!=nil{
+            input:=owned.archiveLibrary
+            if owned.manifest.Schema!=typedIROwnedV11Schema||owned.path!=input.sourcePath||owned.root!=input.root||
+                !bytes.Equal(owned.raw,input.sourceManifest)||owned.archiveCut!=&input.source||owned.program!=nil||
+                owned.archiveStartup!=nil||owned.archiveRegistration!=nil{return nil,fmt.Errorf("different explicit private compile-only archive source transaction")}
+            if err:=input.recheck();err!=nil{return nil,err}
+            // Keep the original full checked source and InitOrder registry.
+            // The separate sealed library route later consumes only actual
+            // private entry CFGs; never expose an ordinary executable p.
+            return p,nil
+        }
     }
 	if ordinary!=nil{if err:=ordinary.bindProgram(p);err!=nil{return nil,err}}
 	if owned!=nil{if err:=owned.bindSource(p);err!=nil{return nil,err}}

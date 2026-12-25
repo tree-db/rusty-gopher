@@ -61,52 +61,73 @@ func typedIROwnedArchivedSingleViewIREntryObservation(p *IRProgram,b *typedIRIns
 // forward/Copy body, separately from the provisional concrete interface box.
 func typedIROwnedArchivedEntryDirectViewDispatch(p *IRProgram,b *typedIRInstanceBindings,source *typedIROwnedSingleViewSource,
  f *IRFunction,block IRBlockID,index int,call *ast.CallExpr,declaration string)error{
- fail:=func()error{return fmt.Errorf("different actual provisional direct internal view dispatch")}
+ fail:=func(reason string)error{return fmt.Errorf("different actual provisional direct internal view dispatch: %s",reason)}
  if p==nil||b==nil||b.Program!=p||b.Graph==nil||source==nil||source.view==nil||call==nil||declaration!=source.View.ID||
  f==nil||f.InitOwner||f.Closure!=0||f.ManualAdapter!=0||block==0||int(block)>=len(f.Blocks)||
- index<0||index>=len(f.Blocks[block].Instrs){return fail()}
+ index<0||index>=len(f.Blocks[block].Instrs){return fail("checked function and view source identity")}
  q:=b.Graph
  if q.selectedSourceProgram!=source.program||q.archiveCutObservation==nil||!q.archiveCutObservation.entryOnly||
-  q.archiveCutObservation.program!=source.program||q.manualPlan!=nil||q.expanded!=len(q.instances){return fail()}
+  q.archiveCutObservation.program!=source.program||q.manualPlan!=nil||q.expanded!=len(q.instances){return fail("complete private entry-only graph")}
  i:=f.Blocks[block].Instrs[index]
- if i.Op!=IRCall||!typedIROwnedTransientViewOperands(i)||i.Span!=p.SpanNode(call){return fail()}
+ if i.Op!=IRCall||!typedIROwnedTransientViewOperands(i)||i.Span!=p.SpanNode(call){return fail("direct bound call operand/span")}
  pkg,frame:=typedIRMethodSiteSourceOwner(b,f,call)
  sel,ok:=ast.Unparen(call.Fun).(*ast.SelectorExpr)
  if pkg==nil||frame==nil||!ok||frame.Origin!=source.forward&&frame.Origin!=source.copyMethod||f.Receiver==0||
- int(f.Receiver)>=len(p.Symbols){return fail()}
+ int(f.Receiver)>=len(p.Symbols){return fail("actual original forward/Copy source frame")}
  ref,ok:=q.Resolve(f.Instance,call.Fun)
  selected:=pkg.Info.Selections[sel]
  if !ok||ref.DynamicInterface||ref.Kind!=typedIRBoundMethod||ref.Origin!=source.view||ref.Instance==0||
   ref.Selection!=selected||selected==nil||selected.Obj()!=source.view||ref.ReceiverBase!=sel.X||
-  ref.ReceiverMode!=typedIRPointerReceiver||len(ref.ReceiverPath)!=0||len(selected.Index())!=1||ref.Signature==nil{return fail()}
+  ref.ReceiverMode!=typedIRPointerReceiver||len(ref.ReceiverPath)!=0||len(selected.Index())!=1||ref.Signature==nil{return fail("actual exact selected concrete view reference")}
  target:=q.Instance(ref.Instance)
  sym:=b.functions[ref.Instance]
  if target==nil||target.External||target.Origin!=source.view||target.Signature==nil||target.Signature.Recv()==nil||
   q.archiveCutObservation.seen[ref.Instance]!=declaration||sym==0||int(sym)>=len(p.Symbols)||
-  p.Symbols[sym].Object!=source.view{return fail()}
+  p.Symbols[sym].Object!=source.view{return fail("actual concrete hand cut shell and symbol")}
  producer,pb,pi,ok:=typedIRManualMethodValueProducer(f,i.Callee)
  if !ok||pb!=block||pi>=index||!typedIRCheckedMethodInstructionShape(producer)||producer.Receiver!=IRReceiverPointer||
   producer.Instance!=ref.Instance||producer.Symbol!=sym||producer.Span!=p.SpanNode(call.Fun)||
   len(producer.FieldPath)!=0||producer.Results[0]!=i.Callee||
   !typedIRMethodSiteIdentical(typedIRMethodSiteType(p,producer.Type),ref.Signature)||
   !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,i.Callee),ref.Signature)||
-  !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,producer.Inputs[0]),target.Signature.Recv().Type()){return fail()}
- receiver,_:=p.Symbols[f.Receiver].Object.(*types.Var)
+  !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,producer.Inputs[0]),target.Signature.Recv().Type()){return fail("actual checked same-block bound MethodRef producer")}
+ receiverSym:=p.Symbols[f.Receiver]
+ receiver,_:=receiverSym.Object.(*types.Var)
  ident,_:=ast.Unparen(sel.X).(*ast.Ident)
- sampled,at,ok:=typedIROwnedTransientIRLoadObject(p,f,producer.Inputs[0])
- if receiver==nil||ident==nil||pkg.Info.Uses[ident]!=receiver||!ok||sampled!=receiver||at.block!=block||at.index>=pi{return fail()}
+ if receiver==nil||ident==nil||pkg.Info.Uses[ident]!=receiver||receiverSym.ID!=f.Receiver||
+  receiverSym.Global||receiverSym.External||receiverSym.Kind!=IRSymbolVar||receiverSym.Type==0||
+  !typedIRMethodSiteIdentical(typedIRMethodSiteType(p,receiverSym.Type),target.Signature.Recv().Type()){
+  return fmt.Errorf("different actual provisional internal view receiver source slot")
+ }
+ // The generic transient local-load helper deliberately excludes
+ // f.Receiver (as it must for borrowed result/destination aliases).
+ // Here authenticate only the actual explicit bound receiver place.
+ at,sample,ok:=typedIRManualResourceProducer(f,producer.Inputs[0])
+ if !ok||sample.Op!=IRLoad||len(sample.Places)!=1||len(sample.Results)!=1||len(sample.Inputs)!=0||
+  sample.Results[0]!=producer.Inputs[0]||at.block!=block||at.index>=pi||
+  sample.Span!=p.SpanNode(ident)||sample.Places[0]==0||int(sample.Places[0])>=len(f.Places)||
+  !typedIROwnedArchivedViewOneUse(f,producer.Inputs[0],typedIRManualResourceLocation{f,block,pi}){
+  return fmt.Errorf("different actual provisional internal view receiver load")
+ }
+ place:=f.Places[sample.Places[0]]
+ if place.ID!=sample.Places[0]||place.Kind!=IRPlaceSymbol||place.Symbol!=f.Receiver||
+  place.Parent!=0||place.Base!=0||place.Index!=0||len(place.Field)!=0||place.Type!=receiverSym.Type||
+  place.Span!=p.SpanNode(ident){return fmt.Errorf("different actual provisional internal view direct receiver place")}
+ for _,group:=range [][]IRSymbolID{f.Captures,f.CapturedCells,f.Params,f.Results,f.Locals}{
+  for _,id:=range group{if id==f.Receiver{return fmt.Errorf("actual provisional receiver reused in another checked storage role")}}
+ }
  // The checked bound callable is sampled once and invoked once.
  count:=0
- for _,pl:=range f.Places[1:]{if pl.Base==i.Callee||pl.Index==i.Callee{return fail()}}
+ for _,pl:=range f.Places[1:]{if pl.Base==i.Callee||pl.Index==i.Callee{return fail("bound callable escapes through place")}}
  for _,bb:=range f.Blocks[1:]{
   for j,op:=range bb.Instrs{
-   for _,v:=range op.Inputs{if v==i.Callee{return fail()}}
-   for _,c:=range op.SelectCases{if c.Channel==i.Callee||c.Send==i.Callee{return fail()}}
-   if op.Callee==i.Callee{if bb.ID!=block||j!=index{return fail()};count++}
+   for _,v:=range op.Inputs{if v==i.Callee{return fail("bound callable escapes through input")}}
+   for _,c:=range op.SelectCases{if c.Channel==i.Callee||c.Send==i.Callee{return fail("bound callable escapes through select")}}
+   if op.Callee==i.Callee{if bb.ID!=block||j!=index{return fail("bound callable reused at another callsite")};count++}
   }
-  for _,v:=range bb.Term.Inputs{if v==i.Callee{return fail()}}
+  for _,v:=range bb.Term.Inputs{if v==i.Callee{return fail("bound callable escapes through terminator")}}
  }
- if count!=1{return fail()}
+ if count!=1{return fail("bound callable not uniquely invoked")}
  return nil
 }
 

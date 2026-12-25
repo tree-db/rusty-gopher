@@ -23,6 +23,8 @@ type irRustEmitter struct {
 	p *IRProgram
 	fn *IRFunction
 	interfaces *typedIRInterfacePlanner
+ archiveLibrary *typedIROwnedArchiveLibraryBinding // explicit private compile-only per-function renderer only
+ archiveLibraryClasses []byte // exact stock default table, never global append profile
 	typePath map[IRTypeID]bool // active recursive type-rendering path
 	boundedAppendBlock IRBlockID // exact current ordinary instruction owner, never a supplied textual location
 	boundedAppendIndex int
@@ -67,6 +69,7 @@ func (e irRustEmitter) rustType(id IRTypeID)(string,error){
 	if code,handled,err:=e.manualResourceType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.manualLocalResourceType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.ownedV7Type(id);handled||err!=nil{return code,err}
+ if code,handled,err:=typedIROwnedArchiveLibraryNominalType(e.archiveLibrary,e.p,id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.testingType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.interfaceType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.callableType(id);handled||err!=nil{return code,err}

@@ -120,6 +120,10 @@ func (r *typedIROwnedV11CutRefusal)Error()string{
 // startup roots as unresolved. Future operation-specific executable
 // proofs must replace these precise refusal boundaries, not bypass them.
 func (in *typedIROwnedV7Input) bindArchiveSourceCut(p *IRProgram)error{
+ return in.observeArchiveSourceCut(p,false)
+}
+func (in *typedIROwnedV7Input) observeArchiveSourceCut(p *IRProgram,libraryOnly bool)error{
+ if in==nil||libraryOnly!=(in.archiveLibrary!=nil){return fmt.Errorf("different explicit private compile-only source observation mode")}
  if !in.archiveSourceIntent()||p==nil||p.Compiler==nil||p.ownedV7!=in||in.program!=nil||in.owner!=nil||
  p.archiveSource==nil||in.modules==nil||p.manualOrdinaryResources!=nil||len(p.Files)<2{return fmt.Errorf("missing exact archived owned source registry")}
  if err:=typedIROwnedV11CheckAssets(in.root,*in.archiveCut);err!=nil{return err}
@@ -220,8 +224,13 @@ func (in *typedIROwnedV7Input) bindArchiveSourceCut(p *IRProgram)error{
   }
   if out.InterfaceRoster!=nil&&len(out.RequiredErrorRoots)==len(spec.ErrorRoots)&&(in.archiveStartup==nil||startup!=nil)&&(in.archiveRegistration==nil||registration!=nil){
    out.Stage="instance_graph_observation"
-   graph,e:=typedIROwnedV11ObserveGraphScopeWithDynamicRoots(p,spec,false,startup,nil,registration)
-   if e!=nil{out.SourceProofRefusals=append(out.SourceProofRefusals,e.Error())}else{out.InstanceGraph=graph}
+   if !libraryOnly{
+    graph,e:=typedIROwnedV11ObserveGraphScopeWithDynamicRoots(p,spec,false,startup,nil,registration)
+    if e!=nil{out.SourceProofRefusals=append(out.SourceProofRefusals,e.Error())}else{out.InstanceGraph=graph}
+   }else{
+    out.Stage="private_compile_only_source_observation"
+    out.Startup="all original checked source initialization roots retained unexecuted; whole-program graph and execution not authorized by private library"
+   }
    // Separate entry-only diagnostic expressly excludes startup
    // expansion. It does not replace or qualify the full graph above.
    // Source observer candidates require an actual complete entry
