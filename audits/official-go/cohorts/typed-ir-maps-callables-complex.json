@@ -1,0 +1,36 @@
+{
+  "schema": "rusty-gopher-ordinary-plain-run-baseline/v1",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "version": "go1.26.3",
+  "platform": "linux/amd64",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "testdir_sha256": "a51e70082b44e158392dc4d99dfbd73b2abf2eb75caf17c8c99cd5f2035c781b",
+  "purpose": "Fresh independently frozen untouched ordinary official no-import commands: large map key/value copying, pointer receiver and function-valued field, complex arithmetic and exact conversions. No compiler or runtime changes; each new native actual once, no old original replay.",
+  "cases": [
+    {
+      "id": "bigmap",
+      "path": "test/bigmap.go",
+      "bytes": 2516,
+      "git": "c5e4f91e11951964d5889363edcf002e7a3cdc46",
+      "sha256": "be1757ca05552921aa59210a3111558f524c3a5a0b970a22ead403455d7610dc",
+      "output": null
+    },
+    {
+      "id": "ken-ptrfun",
+      "path": "test/ken/ptrfun.go",
+      "bytes": 617,
+      "git": "af806cfd9281af8386bfe42fe818a88825c99986",
+      "sha256": "7aa1a4c5739f41694257c2a72f55cedd77c66b2097199cbcb61bc983fa1e1210",
+      "output": null
+    },
+    {
+      "id": "ken-cplx2",
+      "path": "test/ken/cplx2.go",
+      "bytes": 1945,
+      "git": "eb1da7b8c0da13529f59c76329331d5536a721c7",
+      "sha256": "23df2e0785912fd6d8ca535b16597d5fc068dd5387de199a9605f0bf91c05d23",
+      "output": null
+    }
+  ]
+}
