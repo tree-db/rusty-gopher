@@ -90,8 +90,16 @@ func buildTypedIRInstanceGraphWithSourcePolicies(order []*Package,roots []typedI
 			if err:=plan.revalidate();err!=nil{return nil,err}
 		}
 		if ordinary!=nil{
-			if ordinary.program!=sourceProgram||plan!=nil||sourceProgram.localSourceDisposition!=nil||manual!=nil||
-                (ordinary.manifest.Schema==typedIRManualArchivedResourceSchema)!=(sourceProgram.archiveSource!=nil){
+            // Existing ordinary/v2 plans retain their strict no-manual
+            // source gate. Only the exact explicit archived v3 startup
+            // transaction can coexist with its single checked bodyless
+            // plan; the source-only and capsule policies stay disjoint.
+            startup:=ordinary.manifest.Schema==typedIRManualArchivedStartupResourceSchema&&
+                typedIRManualArchivedResourcePlanAllowed(sourceProgram)
+			if ordinary.program!=sourceProgram||plan!=nil||sourceProgram.localSourceDisposition!=nil||
+                (manual!=nil)!=startup||
+                (ordinary.manifest.Schema==typedIRManualArchivedStartupResourceSchema)!=startup||
+                typedIRManualArchiveResourceSchema(ordinary.manifest.Schema)!=(sourceProgram.archiveSource!=nil){
                 return nil,fmt.Errorf("instance graph: different actual ordinary resource source plan")
             }
 			for _,s:=range ordinary.sources{
