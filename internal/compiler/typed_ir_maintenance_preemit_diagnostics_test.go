@@ -48,8 +48,8 @@ func TestTypedIRMaintenancePreemitBatchDiagnostics(t *testing.T){
     // the preserved manual function remains in its separate source file.
     const revisedMain=`package main
 func discard(v int) {}
-func first(v int) int { go discard(v); return v }
-func second(v int) int { select { default: return v+1 } }
+func first(v int) int { go println(v); return v }
+func second(v int) int { go println(); return v+1 }
 func main(){ println(first(score(4))+second(5)) }
 `
     write("main.go",revisedMain)
