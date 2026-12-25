@@ -1,4 +1,4 @@
-name: Original complete 597-key streaming-archive archive diagnostic retry
+name: Original complete 597-key source-admission archive diagnostic retry
 on:
   pull_request:
     paths:
@@ -13,7 +13,7 @@ concurrency:
 jobs:
   actual-original597-full-diagnostic:
     name: Optional / original complete local readonly.Open ordinary archive diagnostic
-    if: ${{ github.head_ref == 'generic/original597-full-readonly-streaming-archive-diagnostic' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.head_ref == 'generic/original597-full-readonly-source-admission-diagnostic' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
     timeout-minutes: 85
     steps:
@@ -24,20 +24,20 @@ jobs:
       - name: Authenticate exact candidate and retained source custody
         shell: bash
         env:
-          EXPECTED_BASE: 659f37f465e51add7a9a0363d29db7e9c710d187
+          EXPECTED_BASE: d0876af41b22f38687d6b8bc5a216a6a4e70a0d5
           EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
           EVENT_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
-          test "$(git rev-parse HEAD^1^{tree})" = '3e83502143197f9d2881fdd7605a7bfb1727cdae'
+          test "$(git rev-parse HEAD^1^{tree})" = 'bc7b303b62284baaf110c0ab3aeedae36371f637'
           expected=$(printf '%s\n' '.github/workflows/treedb-original597-full-readonly-archive-diagnostic.yml' | LC_ALL=C sort)
           test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           printf 'actual_base=%s\nevent_base=%s\nactual_head=%s\ncheckout_tree=%s\n' "$EXPECTED_BASE" "$EVENT_BASE" "$EVENT_HEAD" "$(git rev-parse HEAD^{tree})"
-          test "$(git rev-parse HEAD:internal/compiler)" = 'bc643ff4bd832dc87876338388e14d186733ff8f'
+          test "$(git rev-parse HEAD:internal/compiler)" = '5dfe086d72a0994ca3bdc3e9ca8910dc3d76a7f9'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = '85414e2b23859d7273bce840e85503c400016361'
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
           printf '%s  %s\n' \
@@ -81,31 +81,31 @@ jobs:
           fetch_exact 17789030735 145068479 'ade0ef622e2746470bc417706f65ed79051207891e533f4a724b21c0e32c0a02' "$tmp/retained-treedb-writer-source-success.zip"
           fetch_exact 17787352416 329166554 'bfc92bcf04f90637639aca717d5bbc1121219644cffecc9dd60e767fb283ffdb' "$tmp/retained-treedb-original-writer-source-stop.zip"
           fetch_exact 17777774358 89017249 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$tmp/retained-treedb-page-native-input.zip"
-      - name: One actual selected streaming-archive archive retry with retained local v1 body
+      - name: One actual selected source-admission archive retry with retained local v1 body
         shell: bash
         run: |
           set -euo pipefail
           tmp="$RUNNER_TEMP"
           proof="$tmp/treedb-original597-full-readonly-archive-diagnostic-proof"
-          python3 - "$tmp/streaming-archive-axis.json" "$(git rev-parse HEAD^1)" "$(git rev-parse HEAD^2)" "$(git rev-parse HEAD^{tree})" <<'PY'
+          python3 - "$tmp/source-admission-axis.json" "$(git rev-parse HEAD^1)" "$(git rev-parse HEAD^2)" "$(git rev-parse HEAD^{tree})" <<'PY'
           import json,sys
           result={
-              "schema":"rg-original597-streaming-archive-retry-axis/v1",
+              "schema":"rg-original597-source-admission-retry-axis/v1",
               "previous_actual":{
-                  "run":51788812998,
-                  "head":"50bedcb6fc819eddf797a0ff816332788bfacf26",
-                  "tree":"33996615b815aa12b437b9b2cb8b959c87c21bf8",
-                  "artifact":17849104084,
-                  "artifact_bytes":24099914,
-                  "artifact_sha256":"bc4b6df466c8c801a2b98e40f4b9fdd7aeb88263ecf789734cfc38dddde67280",
-                  "report_sha256":"c64a73059f4045585a86165b42ce5737f7e3960ac8709b939b5f641cc957787a",
-                  "normal_failure":"source member exceeded bounds",
+                  "run":51791617317,
+                  "head":"47e203c1bccf3509dfe2da1f49dd562ae135d65e",
+                  "tree":"d4367b1bd513ab66ff347fc3e600e318de9d6f7e",
+                  "artifact":17851610107,
+                  "artifact_bytes":24129595,
+                  "artifact_sha256":"c2abe7947993a7970018264d7f79c8cc268793509e13cfa95fe725fda4263048",
+                  "report_sha256":"e4ca1948bffc4399f5206ca257ff726a763af049deb6f3d991f50970ef32c98e",
+                  "normal_failure":"archived dependency Go language or module file mismatch: github.com/klauspost/compress",
                   "function_rows":0,
-                  "actual_first_oversized_archive":{"module":"github.com/klauspost/compress","version":"v1.20.5","bytes":40582210,"sha256":"2cb95c464f1c1522b3299759fe0dca47470451b0563274235f5910e5c8867847","prior_bound_bytes":16777216}
+                  "actual_donor_manifest":{"module":"github.com/klauspost/compress","version":"v1.20.5","language":"1.25","bytes":201,"sha256":"0d4e90d99acbc19eea5706e7390f8c925b26b1f5861385bb4f1321d454a1d48c","go_mod_sum":"h1:LUdAzn7YLVvxLpc7y3V1m40wESHTgc1422pwwBSKYuI=","prior_unadmitted_metadata":"retract block"}
               },
               "actual_parent":sys.argv[2],"actual_head":sys.argv[3],"actual_checkout_tree":sys.argv[4],
-              "sole_compiler_production_axis":"stream actual original module archives and extracted subtree custody; no legacy/directive/foreign/provider authority expansion",
-              "unchanged":"exact original source/cache/native #955, DecodeHeader v1 body and actual #962/#967 driver. Its CHANGED-AXIS.json records the earlier #959 transition; this receipt defines the current comparison.",
+              "sole_compiler_production_axis":"canonical donor manifest metadata plus isolated selected source admission census; no foreign/provider/body authority expansion",
+              "unchanged":"exact original source/cache/native #955, DecodeHeader v1 body and actual #962/#967/#975 driver. Its CHANGED-AXIS.json records the earlier #959 transition; this receipt defines the current comparison.",
               "native_reexecution":False
           }
           with open(sys.argv[1],"x") as f: json.dump(result,f,indent=2,sort_keys=True)
@@ -118,14 +118,74 @@ jobs:
             --preseed-artifact "$tmp/retained-treedb-page-native-input.zip"
           test -f "$proof/RESULT.json"
           test ! -e "$proof/STOP.json"
+          # This is a report-only cross-check after the one actual
+          # translation. No new Go or Rust workload and no report input
+          # changes. Preserve truth if an earlier global gate prevented a
+          # complete source-admission census.
+          python3 - "$proof" <<'PY'
+          import json,sys,os
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          result=json.loads((p/"RESULT.json").read_text())
+          if result["status"]!="REFUSED_WITH_DIAGNOSTICS":
+              print("source admission census unavailable", result["status"])
+              raise SystemExit(0)
+          d=json.loads((p/"diagnostics.json").read_text())
+          a=d.get("archive_source_admission")
+          if a is None:
+              print("source admission census unavailable",json.dumps(d["normal_failure"],sort_keys=True))
+              raise SystemExit(0)
+          assert a["schema"]=="go2rust-archive-source-admission/v1" and a["source_preflight_complete"]
+          assert a["normal_failure"]==d["normal_failure"]["detail"]
+          assert d["graph_state"]=="not_built" and not d["functions"] and not d["override_candidates"]
+          if a["typecheck_started"]:
+              assert all(r["status"]=="manifest_authenticated" for r in a["modules"])
+              assert all(r["status"]=="source_preflight_checked" for r in a["packages"])
+          raw=(p/"retained/reader-proof/selection.stdout").read_text()
+          decoder=json.JSONDecoder(); offset=0; rows=[]
+          while offset<len(raw):
+              while offset<len(raw) and raw[offset].isspace(): offset+=1
+              if offset==len(raw):break
+              row,offset=decoder.raw_decode(raw,offset);rows.append(row)
+          assert len(rows)==168
+          owners={r["ImportPath"]:r for r in rows if not r.get("Standard",False)}
+          mods={}
+          for row in owners.values():
+              m=row["Module"]
+              if not m.get("Main",False):mods[m["Path"]]=m
+          assert len(mods)==8 and len(a["modules"])==len(mods) and len(a["packages"])==len(owners)
+          pins={r["Path"]:r for r in a["selected_source_input"]["Modules"]}
+          assert set(pins)==set(mods) and len(pins)==len(a["selected_source_input"]["Modules"])
+          assert {r["path"] for r in a["modules"]}==set(mods)
+          for module,pin in pins.items():
+              assert pin["Packages"]==sorted(path for path,row in owners.items() if row["Module"]["Path"]==module)
+          for row in a["modules"]:
+              m=mods[row["path"]]; pin=pins[row["path"]]
+              assert row["version"]==m["Version"]==pin["Version"] and row["language"]==m.get("GoVersion","")==pin["Language"]
+              if row.get("archive_h1"): assert row["archive_h1"]==pin["Sum"] and (not m.get("Sum") or pin["Sum"]==m["Sum"])
+          all_foreign_keys=("CgoFiles","SFiles","CFiles","CXXFiles","MFiles","HFiles","FFiles","SwigFiles","SwigCXXFiles","SysoFiles","EmbedFiles","EmbedPatterns","IgnoredOtherFiles")
+          assert {r["package"] for r in a["packages"]}==set(owners)
+          for row in a["packages"]:
+              original=owners[row["package"]]
+              assert row["module"]==original["Module"]["Path"]
+              assert row["go_files"]==original.get("GoFiles",[])
+              assert [os.path.basename(x) for x in row["compiled_go_files"]]==[os.path.basename(x) for x in original.get("CompiledGoFiles",[])]
+              assert row.get("selected_foreign_metadata",{})=={key:original[key] for key in all_foreign_keys if original.get(key)}
+          summary={"schema":"rg-original597-source-admission-observed-summary/v1","module_rows":len(a["modules"]),"package_rows":len(a["packages"]),
+              "modules":a["modules"],"package_failures":[r for r in a["packages"] if r["status"]!="source_preflight_checked"],
+              "package_source_preflight_checked":sum(r["status"]=="source_preflight_checked" for r in a["packages"]),
+              "typecheck_started":a["typecheck_started"],"function_rows":0}
+          with (p/"SOURCE-ADMISSION-SUMMARY.json").open("x") as out:json.dump(summary,out,sort_keys=True,indent=2)
+          print("ACTUAL_ARCHIVE_ADMISSION",json.dumps(summary,sort_keys=True))
+          PY
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
-          name: original597-full-local-readonly-streaming-archive-diagnostic-proof
+          name: original597-full-local-readonly-source-admission-diagnostic-proof
           path: |
             ${{ runner.temp }}/treedb-original597-full-readonly-archive-diagnostic-proof/**
-            ${{ runner.temp }}/streaming-archive-axis.json
+            ${{ runner.temp }}/source-admission-axis.json
           if-no-files-found: warn
           retention-days: 14
           include-hidden-files: true

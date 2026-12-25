@@ -1,0 +1,104 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 969,
+    "run": 51789837209,
+    "artifact": 17849434358,
+    "artifact_sha256": "744297325ca07c70062793c00ae360ecc55780cd253842b3366eaf1f0556bd12",
+    "receipt_path": "testdata/typed_ir/go-value-method/retained-969.json",
+    "receipt_sha256": "8e786adb5cc33f5e05a3b2d23e709f064f9cfd905845c67d63069d507ff25d82"
+  },
+  "cases": [
+    {
+      "id": "go-value-method-safe-snapshot",
+      "neutral_source": "package main\ntype Pair struct{ n int }\nfunc (p Pair) report(out chan<- int, x int){out<-p.n;out<-x;close(out)}\nfunc receiver(n int) Pair {println(n);return Pair{n}}\nfunc arg(n int) int {println(n);return n}\nfunc main(){\n    c:=make(chan int)\n    v:=Pair{7}\n    go v.report(c,8)\n    v.n=99\n    for n:=range c{println(n)}\n    println(v.n)\n    d:=make(chan int)\n    go receiver(10).report(d,arg(11))\n    for n:=range d{println(n)}\n    e:=make(chan int)\n    q:=&Pair{12}\n    go q.report(e,13)\n    q.n=88\n    for n:=range e{println(n)}\n    println(q.n)\n}\n",
+      "required_markers": [
+        "std::thread::spawn",
+        ".send(",
+        ".recv_with("
+      ]
+    },
+    {
+      "id": "go-map-index-receiver-order-scope",
+      "neutral_source": "package main\ntype S struct{ n int }\nfunc(s S) report(out chan<- int,x int){out<-s.n+x}\nfunc mutate(m map[int]S) int {m[1]=S{77};return 8}\nfunc main(){m:=map[int]S{1:S{7}};out:=make(chan int);go m[1].report(out,mutate(m));println(<-out)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go value receiver evaluation order with effectful arguments needs a checked capture schedule"
+    },
+    {
+      "id": "go-value-method-snapshot",
+      "neutral_source": "package main\ntype Pair struct{ n int }\nfunc (p Pair) report(out chan<- int, x int){out<-p.n;out<-x;close(out)}\nfunc mutate(p *Pair,n int) int {p.n=77;println(n);return n}\nfunc receiver(n int) Pair {println(n);return Pair{n}}\nfunc arg(n int) int {println(n);return n}\nfunc main(){\n    c:=make(chan int)\n    v:=Pair{7}\n    go v.report(c,mutate(&v,8))\n    v.n=99\n    for n:=range c{println(n)}\n    println(v.n)\n    d:=make(chan int)\n    go receiver(10).report(d,arg(11))\n    for n:=range d{println(n)}\n    e:=make(chan int)\n    q:=&Pair{12}\n    go q.report(e,13)\n    q.n=88\n    for n:=range e{println(n)}\n    println(q.n)\n}\n",
+      "required_markers": [],
+      "retained_neutral": {
+        "path": "testdata/typed_ir/go-value-method/retained-native-go-value-method-snapshot.json",
+        "sha256": "28bffba3a775bfaa3b99d4776311026aa927104ad6c820188f38c2b7764b057f"
+      },
+      "expected_refusal_detail": "go value receiver evaluation order with effectful arguments needs a checked capture schedule"
+    },
+    {
+      "id": "go-pointer-receiver-scope",
+      "neutral_source": "package main\ntype S struct{ n int }\nfunc(s *S) report(c chan<- int){c<-s.n}\nfunc main(){s:=S{3};c:=make(chan int);go s.report(c);println(<-c)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go method invocation requires a direct checked by-value receiver",
+      "retained_neutral": {
+        "path": "testdata/typed_ir/go-value-method/retained-native-go-pointer-receiver-scope.json",
+        "sha256": "6374faa1bc61458f66a3cb244108719314ac86c555584bab965246040102a4a0"
+      }
+    },
+    {
+      "id": "go-retained-method-scope",
+      "neutral_source": "package main\ntype S struct{ n int }\nfunc(s S) report(c chan<- int){c<-s.n}\nfunc main(){s:=S{4};f:=s.report;c:=make(chan int);go f(c);println(<-c)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go invocation requires a direct checked generated function",
+      "retained_neutral": {
+        "path": "testdata/typed_ir/go-value-method/retained-native-go-retained-method-scope.json",
+        "sha256": "f2301515531a35826412672597132c00b9a60399f9bda447563dd1d52a4d2d12"
+      }
+    },
+    {
+      "id": "go-dynamic-method-scope",
+      "neutral_source": "package main\ntype S struct{ n int }\ntype Worker interface{ report(chan<- int) }\nfunc(s S) report(c chan<- int){c<-s.n}\nfunc main(){var w Worker=S{5};c:=make(chan int);go w.report(c);println(<-c)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go method invocation requires a direct checked by-value receiver",
+      "retained_neutral": {
+        "path": "testdata/typed_ir/go-value-method/retained-native-go-dynamic-method-scope.json",
+        "sha256": "713d55374953955c3531858bc9588b4120862d352ee08e3b63c108aa319f1da5"
+      }
+    },
+    {
+      "id": "go-promoted-method-scope",
+      "neutral_source": "package main\ntype S struct{ n int }\ntype Outer struct{ S }\nfunc(s S) report(c chan<- int){c<-s.n}\nfunc main(){o:=Outer{S{6}};c:=make(chan int);go o.report(c);println(<-c)}\n",
+      "required_markers": [],
+      "expected_refusal_detail": "go method invocation requires a direct checked by-value receiver",
+      "retained_neutral": {
+        "path": "testdata/typed_ir/go-value-method/retained-native-go-promoted-method-scope.json",
+        "sha256": "a5044d342f486ec9c9a2a2c843e27943132ad2dcd914fdf81933ffb4b9571347"
+      }
+    },
+    {
+      "id": "fixedbugs-bug512",
+      "source": {
+        "path": "test/fixedbugs/bug512.go",
+        "bytes": 793,
+        "git": "6be6eb98fe4c019ab761cfb9614343295e7cac1a",
+        "sha256": "0ae89caea1c7d303e6f229bc9cf74adb616f017bb2495d602a8ab3c5397486ce"
+      },
+      "output": null
+    }
+  ],
+  "prior_candidate": {
+    "path": "testdata/typed_ir/go-value-method/retained-969.json",
+    "sha256": "8e786adb5cc33f5e05a3b2d23e709f064f9cfd905845c67d63069d507ff25d82",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 2,
+      "detail": "go invocation requires a direct checked generated function",
+      "line": 42,
+      "path": "bug512.go"
+    }
+  }
+}

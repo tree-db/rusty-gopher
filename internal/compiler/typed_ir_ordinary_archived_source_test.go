@@ -53,6 +53,8 @@ type archiveTestVariation struct {
 	expectedStderr string
 	donorPrefix string
 	mainModule string // independent local module identity witness
+	baseManifestExtra,middleManifestExtra,mainManifestExtra string
+	extraModules []archiveTestModule // independent versioned test-owned donors
 }
 
 type archiveTestMember struct{ name, body string }
@@ -104,12 +106,14 @@ func init(){fmt.Println("z")}
 		{path: prefix+"/base", language:v.moduleLanguage(), members: []archiveTestMember{{"same.go", v.base}}},
 		{path: prefix+"/middle", language:v.moduleLanguage(), require: "\nrequire "+prefix+"/base v1.0.0\n", members: []archiveTestMember{{"same.go", middle}}},
 	}
+	modules[0].require+=v.baseManifestExtra
+	modules[1].require+=v.middleManifestExtra
 	modules[0].members = append(modules[0].members, v.baseMembers...)
 	if v.implicitBase{modules[0].language=""}
 	if v.peer != "" {
 		modules[1].members = append(modules[1].members, archiveTestMember{"peer/same.go", v.peer})
 	}
-	return modules
+	return append(modules,v.extraModules...)
 }
 
 func (v archiveTestVariation) mainName() string {
@@ -138,7 +142,7 @@ func (v archiveTestVariation) mainMod() string {
 		mod=strings.ReplaceAll(mod,"example.test/base",v.donorPrefix+"/base")
 		mod=strings.ReplaceAll(mod,"example.test/middle",v.donorPrefix+"/middle")
 	}
-	return mod
+	return mod+v.mainManifestExtra
 }
 
 func (v archiveTestVariation) expectedStdout() string {

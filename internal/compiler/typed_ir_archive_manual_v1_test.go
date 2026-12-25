@@ -12,10 +12,10 @@ import (
 
 const archiveTestManualGoFile = "@modules/example.test/base@v1.0.0/same.go"
 const archiveTestManualHand = "use super::{Arg0, Result0};\npub(super) fn invoke(v: Arg0) -> Result0 { v.wrapping_mul(2) }\n"
-const archiveTestManualUnsupportedScale = "func Scale(v int) int { go func(){}(); return v*2 }"
+const archiveTestManualUnsupportedScale = "func Scale(v int) int { go close(make(chan int)); return v*2 }"
 
 func archiveTestManualVariation()archiveTestVariation{
-    // Valid original Go; the checked anonymous goroutine body is deliberately outside
+    // Valid original Go; the checked builtin goroutine invocation is deliberately outside
     // current generic lowering. The explicit hand body is the sole gap.
     base:=archiveTestBase+"\n"+archiveTestManualUnsupportedScale+"\nfunc Unused(v int) int { return v }\n"
     middle:=archiveTestMiddle+"\nfunc Scale(v int) int { return base.Scale(v) }\n"
@@ -100,7 +100,7 @@ func TestTypedIRArchivedSourceManualV1(t *testing.T){
     for _,row:=range original.Functions{
         if row.ID=="go.func/v1:example.test/base#Scale"&&row.Status=="direct_failure"&&row.Failure!=nil&&row.GoFile==archiveTestManualGoFile&&
             row.Failure.Reject.Detail=="go invocation requires a direct checked generated function"&&row.Failure.Span.Start>=0&&
-            row.Failure.Span.End>row.Failure.Span.Start&&row.Failure.Span.End<=len(v.base)&&v.base[row.Failure.Span.Start:row.Failure.Span.End]=="go func(){}()"{
+            row.Failure.Span.End>row.Failure.Span.Start&&row.Failure.Span.End<=len(v.base)&&v.base[row.Failure.Span.Start:row.Failure.Span.End]=="go close(make(chan int))"{
             found=true
         }
     }

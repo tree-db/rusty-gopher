@@ -82,8 +82,14 @@ function IDs and separate handwritten/bridge ownership. The combined
 archive maintenance lifecycle holds its authenticated source closure fixed,
 retains explicit v1 hand ownership and manages fresh outputs. Its optional
 emitted v2 map covers the exact archive receipt and archive-v1 maintenance
-report in the same acyclic ownership envelope. It is not yet combined with
-pre-emit diagnostics. Emitted mapping grants no new adapter or provider eligibility.
+report in the same acyclic ownership envelope. The active archive-v1
+maintenance profile also supports pre-emit diagnostics on initial or
+regenerated commands. The authenticated archive closure and any prior
+physical generation are rechecked before retaining independent failure
+rows; the report remains outside source, output, prior and actual module
+cache. No automatic archive adapter contracts are suggested. Candidate
+maintenance retains its separate fresh-output contract. Emitted mapping
+and diagnostic reporting grant no new adapter or provider eligibility.
 
 The original normal failure remains visible even when no independent
 body accounts for it (e.g. a package/global/initializer/provider error).
@@ -135,8 +141,9 @@ qualify it against the original Go behavior.
 ### Concrete instance and batch ownership details
 
 An actual statically resolved local deferred function or checked direct
-Go invocation can be a known compile-body dependency (`direct_defer`
-or `direct_go`). Their evaluated argument calls remain ordinary independent
+Go invocation can be a known compile-body dependency (`direct_defer`,
+`direct_go`, or `direct_go_method` for an actual sampled value receiver).
+Their evaluated argument calls remain ordinary independent
 edges. An indirect or otherwise unproved invocation is not assigned a known
 target, and neither deferred nor concurrent use authorizes a manual adapter.
 These are compile-time body dependencies, not execution or thread-safety

@@ -4,6 +4,7 @@ package compiler
 // and owns its original error. Each additional local body probe uses a
 // disposable checked graph; no partial program is verified or published.
 import (
+    "bytes"
     "encoding/json"
     "fmt"
     "go/types"
@@ -56,6 +57,7 @@ type typedIRDiagnosticReport struct {
     Summary map[string]int `json:"summary"`
     SelectedSourceDispositionInput any `json:"selected_source_disposition_input,omitempty"` // actual checked source custody only, not a completed no-entry proof
     ArchivedSourceInput *typedIRArchivedGraphPin `json:"archived_source_input,omitempty"` // checked source only, not an executable or provider grant
+    ArchiveAdmission *typedIRArchiveAdmissionReport `json:"archive_source_admission,omitempty"` // actual source preflight census, not checked type/IR coverage
     Emission *typedIRDiagnosticEmissionReport `json:"emission,omitempty"` // actual body-local Rust render results, not Cargo results
     InterfaceFmt *typedIRDiagnosticInterfaceFmtReport `json:"interface_fmt,omitempty"` // actual independent checked formatter domain sites, not provider or emission
 }
@@ -69,6 +71,7 @@ type typedIRDiagnosticTxn struct {
     maintenance *typedIRManualMaintenanceTxn
     archiveCache string
     archivePathUnsafe bool
+    archiveAdmission *typedIRArchiveAdmissionReport
     modules typedIRMaintenanceModuleSnapshot
     moduleErr error
     manualReady bool
@@ -181,11 +184,11 @@ func(t *typedIRDiagnosticTxn) checkMaintenancePaths()error{
 }
 func(t *typedIRDiagnosticTxn) bindMaintenance(tx *typedIRManualMaintenanceTxn)error{
     if t==nil||!t.maintenanceExpected{return nil}
-    if t.program==nil||tx==nil||tx.p!=t.program||tx.out!=t.out||tx.previous!=t.maintenancePrevious||
-        tx.opts.Candidate!=""||tx.prior!=nil&&tx.prior.Schema!="go2rust-manual-maintenance/v1"||
-        tx.original!=t.program.manualPlan{
+    if t.program==nil||tx==nil||!tx.opts.Enabled||tx.p!=t.program||tx.out!=t.out||tx.previous!=t.maintenancePrevious||
+        tx.opts.Candidate!=""||tx.original!=t.program.manualPlan{
         return fmt.Errorf("maintenance diagnostics require active ordinary v1 generation")
     }
+    if err:=t.checkMaintenanceProfile(tx);err!=nil{return err}
     if tx.original!=nil{
         spec,err:=typedIRManualDecode(tx.original.manifest)
         if err!=nil{return err}
@@ -199,11 +202,30 @@ func(t *typedIRDiagnosticTxn) bindMaintenance(tx *typedIRManualMaintenanceTxn)er
     t.maintenance=tx
     return nil
 }
+// An archive-maintained source and its prior physical generation must
+// retain the already admitted archive-v1 lifecycle. Independent failure
+// probes get neither new archived source admission nor manual candidate
+// authority. Recheck this profile again when a report is formed.
+func(t *typedIRDiagnosticTxn) checkMaintenanceProfile(tx *typedIRManualMaintenanceTxn)error{
+    if t==nil||t.program==nil||tx==nil||tx.p!=t.program||(tx.previous!="")!=(tx.prior!=nil){return fmt.Errorf("different actual active v1 maintenance diagnostic transaction")}
+    want:="go2rust-manual-maintenance/v1"
+    if archive:=t.program.archiveSource;archive!=nil{
+        if archive.compatibility!=nil||archive.cache==""||archive.cache!=t.archiveCache||archive.graph==nil||archive.graph.checker==nil||archive.graph.checker.c!=t.program.Compiler||archive.root!=t.root{return fmt.Errorf("different actual archived v1 maintenance diagnostic profile")}
+        if err:=t.checkArchivePaths();err!=nil{return err}
+        receipt,err:=archive.sourceReceipt(t.program);if err!=nil{return err}
+        if tx.prior!=nil&&!bytes.Equal(receipt,tx.previousFiles["go2rust-ordinary-archive-source.json"]){return fmt.Errorf("different prior archived v1 maintenance diagnostic receipt")}
+        if tx.previous!=""&&(in(archive.cache,tx.previous)||in(tx.previous,archive.cache)){return fmt.Errorf("diagnostic prior must remain outside actual archive cache")}
+        want=typedIRArchivedMaintenanceSchema
+    }
+    if tx.prior!=nil&&tx.prior.Schema!=want{return fmt.Errorf("different actual prior v1 maintenance diagnostic profile")}
+    return nil
+}
 func(t *typedIRDiagnosticTxn) checkMaintenanceSnapshot()error{
     if !t.maintenanceExpected{return nil}
     if t.maintenance==nil{return fmt.Errorf("active ordinary maintenance setup incomplete")}
     if err:=t.checkMaintenancePaths();err!=nil{return err}
     tx:=t.maintenance
+    if err:=t.checkMaintenanceProfile(tx);err!=nil{return err}
     if err:=tx.recheck();err!=nil{return err}
     if tx.previous!=""{
         actual,err:=typedIRProjectReadPrevious(tx.previous);if err!=nil{return err}
@@ -320,6 +342,12 @@ func(t *typedIRDiagnosticTxn) report(normal Reject)typedIRDiagnosticReport{
         if !t.graphCurrent||!t.inventoryComplete{r.GraphState="incomplete"}
     }
     r.Limits=append(r.Limits,t.graphLimits...)
+    if a:=t.archiveAdmission; a!=nil&&a.Complete&&a.NormalFailure==normal.Detail&&normal.Code=="typed-ir-source"&&
+        t.stage=="source"&&t.program==nil&&t.archiveCache!=""&&!t.archivePathUnsafe&&t.moduleErr==nil&&
+        t.checkArchivePaths()==nil&&typedIRRecheckMaintenanceModules(t.root,&t.modules)==nil{
+        r.ArchiveAdmission=a
+        r.Limits=append(r.Limits,"Archive source admission is the independently measured preflight of this actual selected module/package roster. Module-blocked owners are not source checked; selected foreign metadata is observation only. This is not a checked Go declaration inventory or Rust compilation.")
+    }
     if err:=t.snapshot();err!=nil{
         r.Limits=append(r.Limits,"no checked declaration inventory: "+err.Error())
         return r
