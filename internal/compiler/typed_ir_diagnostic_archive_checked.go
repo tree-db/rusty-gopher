@@ -64,6 +64,7 @@ type typedIRArchiveDiagnosticCheckedSource struct{
     TypecheckedPackages int `json:"typechecked_packages"`
     CheckedDeclarations int `json:"checked_declarations"`
     BodylessDeclarations int `json:"bodyless_declarations"`
+    SourceCalls *typedIRArchiveDiagnosticSourceCalls `json:"source_calls,omitempty"`
 }
 
 type typedIRArchiveDiagnosticPhysicalFile struct{
@@ -341,5 +342,6 @@ func typedIRArchiveDiagnosticCheckSource(root string,profile typedIRGoEnvironmen
     }
     for _,name:=range names{if item:=entries[name];item!=nil{result.Packages=append(result.Packages,*item)}}
     result.Complete=true
+    result.SourceCalls=typedIRArchiveDiagnosticCallSites(l,entries,physical,main)
     return result
 }
