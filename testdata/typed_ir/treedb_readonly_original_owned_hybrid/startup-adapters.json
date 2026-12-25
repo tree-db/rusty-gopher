@@ -99,6 +99,98 @@
         "rust_sha256": "b068c3edd5e1a7ef87f92b928892b2128861847f4cf9e4a7c876badc92d1e823",
         "rust_symbol": "bmi_pair"
       }
+    },
+    {
+      "source": {
+        "package": "github.com/pierrec/lz4/v4/internal/lz4block",
+        "native_package_index": 130,
+        "root_kind": "variable_initializer",
+        "root_ordinal": 13,
+        "root_owner": "go.source-region/v1:github.com/pierrec/lz4/v4/internal/lz4block#@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/cpu_amd64.go:250",
+        "root_go_file": "@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/cpu_amd64.go",
+        "root_go_sha256": "7893e1dec54c9490bd3b6465d5e008d68532465798c2e1e3e8bf7348617db651",
+        "root_extent_sha256": "6785bbdaf4d380b83d9d453853d13405b31837e3e5e4d1ffcb8555b4487975e3",
+        "call_start": 265,
+        "call_end": 277,
+        "call_sha256": "6785bbdaf4d380b83d9d453853d13405b31837e3e5e4d1ffcb8555b4487975e3",
+        "bodyless_id": "go.func/v1:github.com/pierrec/lz4/v4/internal/lz4block#cpuHasAVX2",
+        "bodyless_go_file": "@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/cpu_amd64.go",
+        "bodyless_go_sha256": "7893e1dec54c9490bd3b6465d5e008d68532465798c2e1e3e8bf7348617db651",
+        "bodyless_declaration_sha256": "9445f49ceb063f9058a7e6d692a2e24f9a3dfb1980fecc3e259a33a577ace57b",
+        "bodyless_declaration_start": 423,
+        "bodyless_declaration_end": 445,
+        "go_signature": "func() bool",
+        "result_global_ids": [
+          "go.global/v1:github.com/pierrec/lz4/v4/internal/lz4block#hasAVX2"
+        ],
+        "result_global_declaration_sha256": [
+          "9b311f6bf31c0ac797a621e96027372e7dc903134a40e4974db8c21142b8ace3"
+        ],
+        "bool_result_count": 1
+      },
+      "object": {
+        "assembly_go_path": "@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/cpu_amd64.s",
+        "assembly_sha256": "333f68b00ebba99e19e91bcce2c5ab9d820a2fc663c06d51c330a6484a4b954c",
+        "assembly_bytes": 988,
+        "go_archive_sha256": "86580029ca505b0dabec94b19348d3625659ed2b5fdbcb9bf54b9d7ac5547cc5",
+        "go_archive_bytes": 592412,
+        "object_member": "cpu_amd64.o",
+        "object_sha256": "9b388f32a203544db95ad7b7da48d5d47689301e61d9e248cb567da8f19fc1b7",
+        "object_bytes": 2467,
+        "nm_stdout_sha256": "9573daac7ca3797ce2ba4a014ad6b97042be33002a0ef21f27f40a9f286030f5",
+        "own_text_symbol": "github.com/pierrec/lz4/v4/internal/lz4block.cpuHasAVX2"
+      },
+      "hand": {
+        "rust_file": "startup-lz4-capabilities.rs",
+        "rust_sha256": "26493153056d5f9069561f17488c8947a6cfe39c845ebd639a31807c7577bbac",
+        "rust_symbol": "avx2_available"
+      }
+    },
+    {
+      "source": {
+        "package": "github.com/pierrec/lz4/v4/internal/lz4block",
+        "native_package_index": 130,
+        "root_kind": "variable_initializer",
+        "root_ordinal": 14,
+        "root_owner": "go.source-region/v1:github.com/pierrec/lz4/v4/internal/lz4block#@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/cpu_amd64.go:279",
+        "root_go_file": "@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/cpu_amd64.go",
+        "root_go_sha256": "7893e1dec54c9490bd3b6465d5e008d68532465798c2e1e3e8bf7348617db651",
+        "root_extent_sha256": "190772ae153f545b877777a39a42ef070a3c06046ae14919da5620934476abc9",
+        "call_start": 294,
+        "call_end": 311,
+        "call_sha256": "190772ae153f545b877777a39a42ef070a3c06046ae14919da5620934476abc9",
+        "bodyless_id": "go.func/v1:github.com/pierrec/lz4/v4/internal/lz4block#cpuHasPrefetchW",
+        "bodyless_go_file": "@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/cpu_amd64.go",
+        "bodyless_go_sha256": "7893e1dec54c9490bd3b6465d5e008d68532465798c2e1e3e8bf7348617db651",
+        "bodyless_declaration_sha256": "7f4becb6af09a0cdce40366c5ce896459b597f7f88ca968dd582e497b3d7af0d",
+        "bodyless_declaration_start": 568,
+        "bodyless_declaration_end": 595,
+        "go_signature": "func() bool",
+        "result_global_ids": [
+          "go.global/v1:github.com/pierrec/lz4/v4/internal/lz4block#hasPrefetchW"
+        ],
+        "result_global_declaration_sha256": [
+          "1af7668adf750632cf8db50972785f8d4e5dac29482e29520186e183b183856d"
+        ],
+        "bool_result_count": 1
+      },
+      "object": {
+        "assembly_go_path": "@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/cpu_amd64.s",
+        "assembly_sha256": "333f68b00ebba99e19e91bcce2c5ab9d820a2fc663c06d51c330a6484a4b954c",
+        "assembly_bytes": 988,
+        "go_archive_sha256": "86580029ca505b0dabec94b19348d3625659ed2b5fdbcb9bf54b9d7ac5547cc5",
+        "go_archive_bytes": 592412,
+        "object_member": "cpu_amd64.o",
+        "object_sha256": "9b388f32a203544db95ad7b7da48d5d47689301e61d9e248cb567da8f19fc1b7",
+        "object_bytes": 2467,
+        "nm_stdout_sha256": "9573daac7ca3797ce2ba4a014ad6b97042be33002a0ef21f27f40a9f286030f5",
+        "own_text_symbol": "github.com/pierrec/lz4/v4/internal/lz4block.cpuHasPrefetchW"
+      },
+      "hand": {
+        "rust_file": "startup-lz4-capabilities.rs",
+        "rust_sha256": "26493153056d5f9069561f17488c8947a6cfe39c845ebd639a31807c7577bbac",
+        "rust_symbol": "prefetchw_available"
+      }
     }
   ]
 }

@@ -70,9 +70,11 @@ ASSET_SOURCES=[
 INTENT_PATH="testdata/typed_ir/treedb_readonly_original_owned_hybrid/intent.json"
 INTENT_SHA="b793e8d54d9d0a61a6616c9d947b20446ac0edbdf52c842d845da176ea62f946"
 STARTUP_SUPPLEMENT_PATH="testdata/typed_ir/treedb_readonly_original_owned_hybrid/startup-adapters.json"
-STARTUP_SUPPLEMENT_SHA="34615d4c897f5a46a21672034bae2daad77b8adf19d514aef1c20965c976d5e2"
+STARTUP_SUPPLEMENT_SHA="af2b86558cee0c2bb15ce7d2a487eaeb82032b28c0680302ad2ebe78ce32a9aa"
 STARTUP_HAND_PATH="testdata/typed_ir/archived_startup_bmi_host/bmi_pair.rs"
 STARTUP_HAND_SHA="b068c3edd5e1a7ef87f92b928892b2128861847f4cf9e4a7c876badc92d1e823"
+STARTUP_LZ4_PATH="testdata/typed_ir/archived_startup_lz4_cpu_host/cpu_capabilities.rs"
+STARTUP_LZ4_SHA="26493153056d5f9069561f17488c8947a6cfe39c845ebd639a31807c7577bbac"
 
 def req(ok,reason):
     if not ok:
@@ -295,11 +297,29 @@ def main():
         "translation.request.json":(2190,"6b10ee8e74601afc26e77d3613ff7696364ad0fd77ddd319499b3c5c531a9718"),
         "RESULT.json":(1582,"45615ab9b91a6fff907a17645317fef06c826c66734169dd72d73951bc2a7fa9"),
     }
-    with zipfile.ZipFile(io.BytesIO(nd.raw(a.prior_attempt,28667754,"acd9633b5d4d102ff074fd72c14a43a80d07e45ce43b71867589d5aa1e2e8250"))) as z:
+    paired_pins={
+        "actual-v11-selected-diagnostics.json":(33621553,"9f36e1d4b54676ea28e88d84cc81e02caa55e9bedbf126b61416bbd62b497629"),
+        "ACTUAL-V11-BOUNDARY-REFUSAL.json":(161698,"05412bfb86803a77215d49f447e016dd219b4d416ac6af553afe4ccd80fd6667"),
+        "translation.status.json":(219,"cf281832dcb2ea010084bf303c2d1c4de418f3cc53fec7253d9e0570fbe01494"),
+        "translation.stderr":(124465,"1371c96e47f41dd74becf59b504339ce0c1980aa773564bbbb46899bda9f49b4"),
+        "translation.stdout":(114835,"e5b693a6f057aa1a67a60b3cd4c5497bf19dd71725697b1d98bcdd1424bad057"),
+        "translation.request.json":(2198,"4713cfdb64bba67dc1ad662e8da690e3244de11ea7bd12472622e079008bd4c1"),
+        "RESULT.json":(1893,"7337f175b2b927c01540f9bfbd34934912c67c74abb47d603c4a91801834787c"),
+        "EXACT-V12-STARTUP-SUPPLEMENT.json":(1172,"8e4501b64e111ed2ad196f4c2d051783becfa73ede1e1547805fe15065e43437"),
+        "candidate-startup-assets/startup-adapters.json":(5859,"34615d4c897f5a46a21672034bae2daad77b8adf19d514aef1c20965c976d5e2"),
+        "candidate-startup-assets/startup-bmi-pair.rs":(2290,STARTUP_HAND_SHA)
+    }
+    with zipfile.ZipFile(io.BytesIO(nd.raw(a.prior_attempt,31555951,"df721c9f1b4dfa97914c17a90de327d4205ff339315b84045fc55b1482f9772e"))) as z:
         rows=z.infolist();lookup={x.filename:x for x in rows}
-        req(len(rows)==len(lookup)==63,"different exact previous original V11 graph archive census")
-        for name,pin in graph_pins.items():
+        req(len(rows)==len(lookup)==73,"different exact previous original V12 paired graph archive census")
+        for name,pin in paired_pins.items():
             item=lookup[name]
+            req(not item.is_dir() and not item.flag_bits&1 and stat.S_IFMT(item.external_attr>>16) in (0,stat.S_IFREG) and item.file_size==pin[0],
+                "different previous actual V12 paired graph member")
+            data=z.read(item);req((len(data),sha(data))==pin,"different previous actual V12 paired graph member bytes")
+            nd.emit(proof/"retained-v12-paired-attempt"/name,data)
+        for name,pin in graph_pins.items():
+            item=lookup["retained-v11-graph-attempt/"+name]
             req(not item.is_dir() and not item.flag_bits&1 and stat.S_IFMT(item.external_attr>>16) in (0,stat.S_IFREG) and item.file_size==pin[0],
                 "different previous actual V11 graph member")
             data=z.read(item);req((len(data),sha(data))==pin,"different previous actual V11 graph member bytes")
@@ -323,6 +343,22 @@ def main():
         and "github.com/klauspost/compress/internal/cpuinfo#x86extensions" in prior_graph["instance_graph"]["failure"],
         "different retained previous actual startup/instance graph refusal")
     req(nd.object_json(nd.raw(previous_graph/"RESULT.json"))["status"]=="TRANSLATION_REFUSED","different retained actual graph result")
+    previous_paired=proof/"retained-v12-paired-attempt"
+    paired_status=nd.object_json(nd.raw(previous_paired/"translation.status.json"))
+    req(paired_status["exit"]==2 and paired_status["stdout_sha256"]==sha(nd.raw(previous_paired/"translation.stdout"))
+        and paired_status["stderr_sha256"]==sha(nd.raw(previous_paired/"translation.stderr")),
+        "different exact previous actual V12 paired process")
+    paired=nd.object_json(nd.raw(previous_paired/"ACTUAL-V11-BOUNDARY-REFUSAL.json"))
+    req(paired["schema"]=="go2rust-owned-archive-cut-refusal/v1" and paired["stage"]=="instance_graph_observation"
+        and paired["instance_graph"]["status"]=="partial_source_graph_refused"
+        and paired["instance_graph"]["expanded_instances"]==10 and len(paired["instance_graph"]["observed_instances"])==57
+        and "github.com/pierrec/lz4/v4/internal/lz4block#cpuHasAVX2" in paired["instance_graph"]["failure"]
+        and paired["entry_only_graph"]["status"]=="complete_source_graph_observation_not_execution"
+        and paired["entry_only_graph"]["expanded_instances"]==11 and not paired["entry_only_graph"]["startup_roots_queued"]
+        and not paired["entry_only_source_refusals"] and len(paired["entry_only_single_view_sources"]["observations"])==2,
+        "different exact previous actual whole/entry source observation")
+    req(nd.object_json(nd.raw(previous_paired/"RESULT.json"))["status"]=="TRANSLATION_REFUSED",
+        "different previous exact paired V12 result")
     prev=proof/"retained-v11-attempt"
     req(nd.raw(prev/"EXACT-ORIGINAL-HAND-ASSETS.json")==nd.raw(proof/"EXACT-ORIGINAL-HAND-ASSETS.json")
         and nd.raw(prev/"RETAINED-SOURCE-REJOIN.json")==nd.raw(proof/"RETAINED-SOURCE-REJOIN.json"),
@@ -396,33 +432,43 @@ def main():
     PHASE="stage_explicit_v12_startup_supplement_preserving_v11"
     startup_raw=nd.raw(repo/STARTUP_SUPPLEMENT_PATH,digest=STARTUP_SUPPLEMENT_SHA)
     startup_hand=nd.raw(repo/STARTUP_HAND_PATH,digest=STARTUP_HAND_SHA)
+    lz4_hand=nd.raw(repo/STARTUP_LZ4_PATH,digest=STARTUP_LZ4_SHA)
     supplement=nd.object_json(startup_raw)
     req(supplement["schema"]=="go2rust-manual-adapters/v12"
         and supplement["source_policy"]=="ordinary-archived-owned-cut-with-startup-v1"
         and supplement["source_manifest_file"]=="adapters.json"
         and supplement["source_manifest_sha256"]==sha(nd.raw(manifest))
-        and len(supplement["startup_adapters"])==2,"different exact explicit startup supplement")
+        and len(supplement["startup_adapters"])==4,"different exact explicit startup supplement")
     selected_startup={x["source"]["bodyless_id"]:x for x in supplement["startup_adapters"]}
-    req(len(selected_startup)==2 and all(x["source"]["root_kind"]=="explicit_init_function"
-        and x["source"]["root_ordinal"]==0 and x["source"]["bool_result_count"]==2
+    old_supplement=nd.object_json(nd.raw(previous_paired/"candidate-startup-assets/startup-adapters.json"))
+    req(supplement["startup_adapters"][:2]==old_supplement["startup_adapters"] and len(selected_startup)==4
+        and nd.raw(previous_paired/"candidate-startup-assets/startup-bmi-pair.rs")==startup_hand,
+        "different retained exact two compressor startup rows/qualified hand bytes")
+    req(all(x["source"]["root_kind"]=="explicit_init_function" and x["source"]["root_ordinal"]==0
+        and x["source"]["bool_result_count"]==2
         and x["hand"]=={"rust_file":"startup-bmi-pair.rs","rust_sha256":STARTUP_HAND_SHA,"rust_symbol":"bmi_pair"}
-        for x in selected_startup.values()),"different exact startup source ABI/hand roster")
+        for x in supplement["startup_adapters"][:2]),"different exact prior startup source ABI/hand roster")
+    req({x["source"]["root_ordinal"] for x in supplement["startup_adapters"][2:]}=={13,14}
+        and {x["hand"]["rust_symbol"] for x in supplement["startup_adapters"][2:]}=={"avx2_available","prefetchw_available"}
+        and all(x["source"]["root_kind"]=="variable_initializer" and x["source"]["bool_result_count"]==1
+            and x["hand"]["rust_file"]=="startup-lz4-capabilities.rs" and x["hand"]["rust_sha256"]==STARTUP_LZ4_SHA
+            for x in supplement["startup_adapters"][2:]),"different explicit new LZ4 startup source ABI/hand roster")
     unchanged=dict(expected)
     old_stage_mode=stat.S_IMODE(stage.lstat().st_mode);stage.chmod(old_stage_mode|stat.S_IWUSR)
     try:
-        for name,raw_bytes in (("startup-adapters.json",startup_raw),("startup-bmi-pair.rs",startup_hand)):
+        for name,raw_bytes in (("startup-adapters.json",startup_raw),("startup-bmi-pair.rs",startup_hand),("startup-lz4-capabilities.rs",lz4_hand)):
             p=stage/name;req(not os.path.lexists(p),"startup supplement overlaps prior source/hand input")
             nd.emit(p,raw_bytes);p.chmod(0o444)
             expected[p.relative_to(root).as_posix()]={"bytes":len(raw_bytes),"sha256":sha(raw_bytes)}
             nd.emit(proof/"candidate-startup-assets"/name,raw_bytes)
     finally:stage.chmod(old_stage_mode)
-    req(all(expected[n]==v for n,v in unchanged.items()) and len(expected)==len(unchanged)+2
+    req(all(expected[n]==v for n,v in unchanged.items()) and len(expected)==len(unchanged)+3
         and sha(nd.raw(manifest))==supplement["source_manifest_sha256"],"V12 changed prior original/source/hand manifest custody")
     check_source()
     cli_manifest=stage/"startup-adapters.json"
     nd.emit_json(proof/"EXACT-V12-STARTUP-SUPPLEMENT.json",{
         "retained_v11_manifest":nd.record(manifest),"explicit_v12_supplement":nd.record(cli_manifest),
-        "startup_hand":nd.record(stage/"startup-bmi-pair.rs"),"selected_source_adapter_ids":sorted(selected_startup),
+        "startup_hand":nd.record(stage/"startup-bmi-pair.rs"),"startup_lz4_hand":nd.record(stage/"startup-lz4-capabilities.rs"),"selected_source_adapter_ids":sorted(selected_startup),
         "native_reexecution":False,"source_or_startup_execution_authority":False})
     PHASE="build_current_explicit_archive_owned_compiler"
     for name in ("compiler-cache","compiler-gopath","compiler-modcache"):(work/name).mkdir()
@@ -491,7 +537,7 @@ def main():
             req(isinstance(startup_receipts,list),"different actual startup source observation array")
             if startup_receipts:
                 by_startup={x["source"]["bodyless_id"]:x for x in startup_receipts}
-                req(len(startup_receipts)==len(by_startup)==2 and set(by_startup)==set(selected_startup),
+                req(len(startup_receipts)==len(by_startup)==4 and set(by_startup)==set(selected_startup),
                     "different exact current checked startup source/object/hand roster")
                 for ident,row in by_startup.items():
                     req(row["status"]=="source_bound_startup_only_observation_no_provider_or_execution"
@@ -525,10 +571,15 @@ def main():
                 req(graph.get("startup_roots_queued") is True and graph.get("root_scope")=="whole_program_source_graph_all_startup",
                     "whole original graph did not retain actual startup roots")
                 observed_startup=graph.get("startup_adapters_observed") or []
-                req(graph.get("startup_adapters_selected")==2 and len(observed_startup)==len(set(observed_startup))
+                operands=graph.get("startup_adapter_source_operands_observed") or []
+                interned=graph.get("startup_adapters_interned") or []
+                req(all(len(x)==len(set(x)) for x in (operands,interned,observed_startup))
+                    and set(observed_startup)<=set(interned)<=set(operands)<=set(selected_startup),
+                    "different actual source operand/interned/expanded startup observation distinction")
+                req(graph.get("startup_adapters_selected")==4 and len(observed_startup)==len(set(observed_startup))
                     and set(observed_startup)<=set(selected_startup)
-                    and type(graph.get("startup_adapter_pending_count")) is int and 0<=graph["startup_adapter_pending_count"]<=2-len(observed_startup)
-                    and graph.get("startup_adapter_observations_complete") is (graph["status"]=="complete_source_graph_observation_not_execution" and len(observed_startup)==2 and graph["startup_adapter_pending_count"]==0),
+                    and type(graph.get("startup_adapter_pending_count")) is int and 0<=graph["startup_adapter_pending_count"]<=4-len(observed_startup)
+                    and graph.get("startup_adapter_observations_complete") is (graph["status"]=="complete_source_graph_observation_not_execution" and len(observed_startup)==4 and graph["startup_adapter_pending_count"]==0),
                     "different explicit selected startup occurrence observations; no provider authority")
             entry=nested.get("entry_only_graph")
             if entry is not None:
@@ -536,7 +587,8 @@ def main():
                     and entry["status"] in ("refused","partial_source_graph_refused","complete_source_graph_observation_not_execution")
                     and entry["root_scope"]=="entry_only_diagnostic_without_startup_authority"
                     and entry["startup_roots_queued"] is False and entry["actual_main"]
-                    and not (entry.get("startup_adapters_observed") or []) and not entry.get("startup_adapters_selected",0)
+                    and not (entry.get("startup_adapters_observed") or []) and not (entry.get("startup_adapter_source_operands_observed") or [])
+                    and not (entry.get("startup_adapters_interned") or []) and not entry.get("startup_adapters_selected",0)
                     and entry["checked_startup_packages"]==54 and entry["checked_variable_initializers"]==384
                     and entry["checked_explicit_init_functions"]==8,
                     "different explicitly diagnostic-only entry root scope")
@@ -585,6 +637,32 @@ def main():
                 req(complete and isinstance(input_source.get("sites"),list)
                     and isinstance(input_source.get("unobserved_selected_input_operations"),list),
                     "byte-input source observation without complete actual entry-only graph")
+            lifecycle=nested.get("entry_only_lifecycle_sources")
+            if lifecycle is not None:
+                req(complete and lifecycle["schema"]=="go2rust-owned-archive-parent-lifecycle-source-observation/v1"
+                    and lifecycle["status"]=="source_observations_only_no_execution_or_omission_authority"
+                    and lifecycle["expanded_entry_only_frames"]==entry["expanded_instances"],"different actual lifecycle source scope")
+                expected_life={x["id"] for x in m["adapters"] if x["owner"]=="parent" and x["mode"]!="construct_owned_projected"}
+                req(len(lifecycle["operations"])==len(expected_life) and {x["operation"] for x in lifecycle["operations"]}==expected_life
+                    and all(x["status"] in ("checked_source_only","refused","unprobed_no_expanded_operation") for x in lifecycle["operations"]),
+                    "different actual parent lifecycle source roster")
+            cfg=nested.get("entry_only_ir")
+            if cfg is not None:
+                req(complete and cfg["schema"]=="go2rust-owned-archive-entry-ir-observation/v1"
+                    and cfg["root_scope"]=="entry_only_disposable_ir_without_startup_or_terminal_authority"
+                    and cfg["status"] in ("complete_entry_cfg_observation_not_execution","partial_entry_cfg_observation_refused","refused"),
+                    "different actual disposable entry CFG scope")
+                req(all(x["status"] in ("lowered_entry_cfg_not_executable","refused") and x["blocks"]>=0 and x["operations"]>=0 for x in cfg["frames"]),
+                    "different actual disposable CFG frame status")
+            if nested.get("entry_only_source_layout") is not None:
+                req(complete and nested["entry_only_source_layout"]["status"]=="checked_entry_source_layout_only"
+                    and nested["entry_only_source_layout"]["outside_source_unprobed"],"different actual entry-only source layout scope")
+            if nested.get("entry_only_ir_layout") is not None:
+                req(cfg is not None and nested["entry_only_ir_layout"]["status"]=="checked_disposable_entry_ir_layout_only","different actual entry CFG layout scope")
+            for key in ("entry_only_observed_byte_ir","entry_only_readonly_consumer_ir"):
+                req(not nested.get(key) or cfg is not None,"actual source/IR receipt without disposable CFG")
+            if nested.get("entry_only_byte_input_ir") is not None:
+                req(cfg is not None and nested["entry_only_byte_input_ir"]["status"]=="checked_entry_byte_input_ir_only","different actual input IR observation scope")
             nd.emit_json(proof/"ACTUAL-V11-BOUNDARY-REFUSAL.json",nested)
             details={"actual_cut_boundary_refusal":nd.record(proof/"ACTUAL-V11-BOUNDARY-REFUSAL.json")}
         else:
