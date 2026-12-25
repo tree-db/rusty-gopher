@@ -1,0 +1,33 @@
+{
+  "schema": "rusty-gopher-ordinary-plain-run-baseline/v1",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "version": "go1.26.3",
+  "platform": "linux/amd64",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "testdir_sha256": "a51e70082b44e158392dc4d99dfbd73b2abf2eb75caf17c8c99cd5f2035c781b",
+  "purpose": "Independent fresh unchanged official generic whole-command cases: type switch over nominal/interface constraints and dictionary-like capture of method expressions, values, globals, and recursion. Actual native Go oracle; no source-specific lowering.",
+  "cases": [
+    {
+      "id": "generic-typeswitch3",
+      "path": "test/typeparam/typeswitch3.go",
+      "bytes": 837,
+      "git": "b84fdd02eaae3793b175bb6b1ee37c88e7133092",
+      "sha256": "5fcfea9924d088ff1e3df5a05ac137c2f7fd693790e9edf6d2f01951c29e12ce",
+      "output": {
+        "path": "test/typeparam/typeswitch3.out",
+        "bytes": 59,
+        "git": "05ed5331973bde1144d27c6948a96f4ece4f65bb",
+        "sha256": "e0b807b85ae3a0df85f5a1499f62b6e8721612fcea28d7de1c06eeda491b7b91"
+      }
+    },
+    {
+      "id": "generic-dictionary-capture",
+      "path": "test/typeparam/dictionaryCapture.go",
+      "bytes": 3341,
+      "git": "b503abb18f3560375b18b03352efe536e725c470",
+      "sha256": "287bfc8c5ae15a236b3602e04c64ea90518835d855ce5f217ef3e8bb99428dfa",
+      "output": null
+    }
+  ]
+}
