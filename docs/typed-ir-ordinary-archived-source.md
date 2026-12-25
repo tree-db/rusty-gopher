@@ -10,6 +10,19 @@ The selected main module declares a valid Go language version no later
 than 1.26.3, without explicit compatibility `GODEBUG` overrides. Source
 language selection and historical process defaults are separately checked.
 
+Module archive authentication streams every regular ZIP member into the exact
+Go H1 hash, with path, size, CRC, and case-fold collision checks. Compressed
+and total uncompressed bytes are bounded at the Go module ZIP limit (500 MiB);
+the ordinary archive profile still limits module/member counts, central-directory
+metadata (32 MiB), and retained
+selected Go source bytes. Only selected direct Go source candidates and original
+module manifests are retained in memory. Every other member is represented by
+its authenticated size and SHA-256. Confined reads of the complete extracted
+selected package subtree must match that inventory, including inert binary
+sidecars and nested directories. Unexpected native, embed and foreign build
+inputs still refuse; this changes no legacy external-source bounds or provider
+authority.
+
 The ordinary Go driver selects the closed package graph. External owners must
 have ordinary original Go files in a versioned module archive and corresponding
 `go.sum` entries. No replacement, import remap, arbitrary external source

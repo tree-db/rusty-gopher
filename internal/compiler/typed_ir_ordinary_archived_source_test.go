@@ -531,7 +531,8 @@ func TestTypedIROrdinaryArchivedSidecarSelection(t *testing.T) {
 			s:=p.archiveSource
 			captured:=s.graph.capturedModules["example.test/base"]
 			for _,member:=range row.variation.baseMembers {
-				if !bytes.Equal(captured[member.name],[]byte(member.body)){
+				pin,found:=captured.members[member.name]
+				if !found||pin.size!=int64(len(member.body))||pin.sha!=externalSHA([]byte(member.body))||pin.captured||pin.source!=nil{
 					t.Fatalf("missing original sidecar custody: %s",member.name)
 				}
 				for _,file:=range p.Files[1:] {

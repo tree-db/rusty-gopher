@@ -41,16 +41,16 @@ type typedIRArchivedGraph struct {
 	checker         *typedIRLoader
 	main            string
 	opaque          []string
-	capturedModules map[string]map[string][]byte
+	capturedModules map[string]*typedIRArchivedModuleSnapshot
 	// Retain original process profile, even where ordinary generation
 	// would reject it. This is not a license to normalize GODEBUG.
 	defaultGODEBUG string
 	runtimeRoots *typedIRArchivedRuntimeRoots
 }
 
-func typedIRArchivedMembers(cache string, p typedIRArchivedModulePin, sum []byte) (out map[string][]byte, err error) {
-	// The shared legacy reader reports bounded ZIP or pathname refusals
-	// as compiler rejects. Do not swallow anything outside that scope.
+func typedIRArchivedMembers(cache string, p typedIRArchivedModulePin, sum []byte, remainingRetained int64) (out *typedIRArchivedModuleSnapshot, err error) {
+	// The shared legacy H1 helper may report a bounded original-input
+	// refusal. Streaming archive custody never changes its authority.
 	defer func() {
 		if r := recover(); r != nil {
 			if reject, ok := r.(Reject); ok && reject.Code == externalSourceFeature {
@@ -81,25 +81,25 @@ func typedIRArchivedMembers(cache string, p typedIRArchivedModulePin, sum []byte
 		}
 	}
 	base := "cache/download/" + p.Path + "/@v/" + p.Version
-	raw, e := externalSourceReadCache(cache, base+".zip", 16<<20)
-	if e != nil {
-		return nil, e
-	}
 	prefix := p.Path + "@" + p.Version + "/"
-	files := map[string][]byte{}
-	hash := scanExternalZip(raw, prefix, func(name string, body []byte) {
-		files[strings.TrimPrefix(name, prefix)] = body
-	})
-	if hash != p.Sum {
-		return nil, fmt.Errorf("archived dependency ZIP sum mismatch: %s", p.Path)
+	dirs:=map[string]bool{}
+	for _,pkg:=range p.Packages{
+		if pkg==p.Path{dirs[""]=true;continue}
+		rel,ok:=strings.CutPrefix(pkg,p.Path+"/")
+		if !ok||!typedIRSelectedSourceRelative(rel){return nil,fmt.Errorf("invalid selected archived source directory: %s",pkg)}
+		dirs[rel]=true
 	}
-	mod, e := externalSourceReadCache(cache, base+".mod", 16<<10)
-	if e != nil || !bytes.Equal(mod, files["go.mod"]) ||
-		wholeExternalHash1(map[string]string{"go.mod": externalSHA(mod)}) != p.GoModSum ||
-		!typedIRArchivedModuleLanguage(mod, p) {
-		return nil, fmt.Errorf("archived dependency Go language or module file mismatch: %s", p.Path)
+	snapshot,hash,e:=typedIRArchiveReadModule(cache,base+".zip",prefix,dirs,remainingRetained)
+	if e!=nil{return nil,e}
+	if hash!=p.Sum{return nil,fmt.Errorf("archived dependency ZIP sum mismatch: %s",p.Path)}
+	mod,e:=externalSourceReadCache(cache,base+".mod",16<<10)
+	member,found:=snapshot.members["go.mod"]
+	if e!=nil||!found||!member.captured||!bytes.Equal(mod,member.source)||
+		wholeExternalHash1(map[string]string{"go.mod":externalSHA(mod)})!=p.GoModSum||
+		!typedIRArchivedModuleLanguage(mod,p){
+		return nil,fmt.Errorf("archived dependency Go language or module file mismatch: %s",p.Path)
 	}
-	return files, nil
+	return snapshot,nil
 }
 
 // Narrow, directive-free module grammar. The actual pinned Go driver is
@@ -169,10 +169,10 @@ func typedIRArchivedForeign(row GoPackage) bool {
 		len(row.SwigFiles)+len(row.SwigCXXFiles)+len(row.SysoFiles)+len(row.EmbedFiles)+len(row.EmbedPatterns)+len(row.IgnoredOtherFiles) != 0
 }
 
-func typedIRArchivedPackageFiles(cache string, row typedIRSelectedListPackage, p typedIRArchivedModulePin, archive map[string][]byte) (map[string][]byte, error) {
+func typedIRArchivedPackageFiles(cache string, row typedIRSelectedListPackage, p typedIRArchivedModulePin, archive *typedIRArchivedModuleSnapshot) (map[string][]byte, error) {
 	pkg := row.GoPackage
 	m := pkg.Module
-	if m == nil || pkg.Standard || !pkg.DepOnly || pkg.Name == "main" || m.Main || m.Replace != nil || m.Path != p.Path || m.Version != p.Version ||
+	if archive==nil||m == nil || pkg.Standard || !pkg.DepOnly || pkg.Name == "main" || m.Main || m.Replace != nil || m.Path != p.Path || m.Version != p.Version ||
 		m.Sum != p.Sum || m.GoModSum != p.GoModSum || m.GoVersion != p.Language || len(row.ImportMap) != 0 || typedIRArchivedForeign(pkg) {
 		return nil, fmt.Errorf("invalid selected archived package metadata: %s", pkg.ImportPath)
 	}
@@ -197,13 +197,11 @@ func typedIRArchivedPackageFiles(cache string, row typedIRSelectedListPackage, p
 		if filepath.Dir(n) != "/sealed" {
 			return nil, fmt.Errorf("noncanonical archive build-source lookup")
 		}
-		raw, ok := archive[prefix+filepath.Base(n)]
-		if !ok {
-			return nil, fmt.Errorf("unbound archive build-source lookup")
-		}
-		return io.NopCloser(bytes.NewReader(raw)), nil
+		member,ok:=archive.members[prefix+filepath.Base(n)]
+		if !ok||!member.captured{return nil,fmt.Errorf("unbound archive build-source lookup")}
+		return io.NopCloser(bytes.NewReader(member.source)),nil
 	}
-	for key, raw := range archive {
+	for key, member := range archive.members {
 		name, ok := strings.CutPrefix(key, prefix)
 		if !ok || path.Base(name) != name {
 			continue
@@ -220,6 +218,8 @@ func typedIRArchivedPackageFiles(cache string, row typedIRSelectedListPackage, p
 		if strings.HasSuffix(name, "_test.go") {
 			continue
 		}
+		if !member.captured{return nil,fmt.Errorf("missing authenticated selected Go source member")}
+		raw:=member.source
 		match, e := ctx.MatchFile("/sealed", name)
 		if e != nil {
 			return nil, e
@@ -263,23 +263,11 @@ func typedIRArchivedPackageFiles(cache string, row typedIRSelectedListPackage, p
 		!slices.Equal(ignored, row.IgnoredGoFiles) {
 		return nil, fmt.Errorf("archived selected and compiled source order differs: %s", pkg.ImportPath)
 	}
-	// Compare the complete actual package subtree, including inert
-	// members, while keeping archive bytes as the parser input.
-	want := map[string][]byte{}
-	for n, body := range archive {
-		if rel, ok := strings.CutPrefix(n, prefix); ok {
-			want[rel] = body
-		}
-	}
-	names, e := externalSourceListWhole(cache, sub)
-	if e != nil || !wholeExternalSet(names, typedIRArchivedMapKeys(want)) {
-		return nil, fmt.Errorf("archived extracted package inventory differs: %s", pkg.ImportPath)
-	}
-	for _, name := range names {
-		raw, e := externalSourceReadCache(cache, sub+"/"+name, 8<<20)
-		if e != nil || !bytes.Equal(raw, want[name]) {
-			return nil, fmt.Errorf("archived extracted package bytes differ: %s/%s", pkg.ImportPath, name)
-		}
+	// Preserve the complete actual selected package subtree proof,
+	// including every inert member, without retaining non-source bodies.
+	// The exact original ZIP Go bytes remain the parser input.
+	if err:=archive.verifySubtree(cache,sub,prefix);err!=nil{
+		return nil,fmt.Errorf("archived extracted package inventory differs: %s: %w",pkg.ImportPath,err)
 	}
 	return files, nil
 }
@@ -370,20 +358,13 @@ func checkTypedIRArchivedSourceGraph(root string, profile typedIRGoEnvironment, 
 	if err=typedIRAuthenticateArchivedRuntimeRoots(profile,rows,runtimeRoots);err!=nil{return nil,err}
 	c := &Compiler{root: root, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}, workspaceOff: true}
 	l := &typedIRLoader{c: c, sizes: types.SizesFor("gc", "amd64"), captured: map[*ast.File][]byte{}, archivedImplicitLanguage: map[*Package]string{}}
-	result := &typedIRArchivedGraph{checker: l, main: main, capturedModules: map[string]map[string][]byte{}, defaultGODEBUG: rows[main].DefaultGODEBUG,runtimeRoots:runtimeRoots}
-	total := 0
-	for _, m := range pin.Modules {
-		data, err := typedIRArchivedMembers(profile.GOMODCACHE, m, sum)
-		if err != nil {
-			return nil, err
-		}
-		for _, b := range data {
-			total += len(b)
-			if total > 64<<20 {
-				return nil, fmt.Errorf("selected archive custody exceeds bound")
-			}
-		}
-		result.capturedModules[m.Path] = data
+	result := &typedIRArchivedGraph{checker: l, main: main, capturedModules: map[string]*typedIRArchivedModuleSnapshot{}, defaultGODEBUG: rows[main].DefaultGODEBUG,runtimeRoots:runtimeRoots}
+	var retained int64
+	for _,m:=range pin.Modules{
+		data,err:=typedIRArchivedMembers(profile.GOMODCACHE,m,sum,typedIRArchiveSelectedBytesMax-retained)
+		if err!=nil{return nil,err}
+		retained+=data.retainedBytes
+		result.capturedModules[m.Path]=data
 	}
 	localFiles := map[string]bool{}
 	for _, name := range names {
