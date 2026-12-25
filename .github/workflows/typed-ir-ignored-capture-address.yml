@@ -1,0 +1,103 @@
+name: Ordinary typed-IR ignored immutable capture address
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-ignored-capture-address.yml'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'internal/compiler/**'
+      - 'testdata/typed_ir/ignored-capture-address/**'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-ignored-capture-address-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  ignored-capture-address:
+    name: Optional / ordinary ignored immutable capture address
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-ignored-capture-address' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Build exact prospective compiler
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 256ce8f0b2e2de343a2a31ee132d0416b40e1673
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse "$EXPECTED_BASE:scripts/verify/replay-measured-ordinary.py")" = bf29fedd70a17df500e9efc72e2073d61ce817f0
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/ignored-capture-address-compiler" .
+          {
+            printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nevent_base=%s\nactual_base=%s\nhead=%s\n' \
+              "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_BASE" "$EXPECTED_BASE" "$EVENT_HEAD"
+            sha256sum "$tmp/ignored-capture-address-compiler"
+          } > "$tmp/ignored-capture-address-provenance.txt"
+      - name: Actual native/Rust ignored immutable capture addresss and retained original
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          python3 -IB scripts/verify/replay-measured-ordinary.py \
+            --compiler "$tmp/ignored-capture-address-compiler" --manifest testdata/typed_ir/ignored-capture-address/manifest.json --go "$(command -v go)" \
+            --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" \
+            --out "$tmp/ignored-capture-address-proof"
+      - name: Retain exact source and actual execution evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-checked-ignored-capture-address-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/ignored-capture-address-provenance.txt
+            ${{ runner.temp }}/ignored-capture-address-proof/*.json
+            ${{ runner.temp }}/ignored-capture-address-proof/*.stdout
+            ${{ runner.temp }}/ignored-capture-address-proof/*.stderr
+            ${{ runner.temp }}/ignored-capture-address-proof/*.status
+            ${{ runner.temp }}/ignored-capture-address-proof/*/*.json
+            ${{ runner.temp }}/ignored-capture-address-proof/*/*.stdout
+            ${{ runner.temp }}/ignored-capture-address-proof/*/*.stderr
+            ${{ runner.temp }}/ignored-capture-address-proof/*/*.status
+            ${{ runner.temp }}/ignored-capture-address-proof/*/*.d
+            ${{ runner.temp }}/ignored-capture-address-proof/*/source/**/*.go
+            ${{ runner.temp }}/ignored-capture-address-proof/*/source/go.mod
+            ${{ runner.temp }}/ignored-capture-address-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/ignored-capture-address-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/ignored-capture-address-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/ignored-capture-address-proof/*/*.out
+            ${{ runner.temp }}/ignored-capture-address-proof/*/generated/**/LICENSE*
+            ${{ runner.temp }}/ignored-capture-address-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/ignored-capture-address-proof/*/generated/rustfmt.toml
+
+
+

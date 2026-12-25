@@ -17,8 +17,9 @@ func irGoExprIn(xs []ast.Expr,n ast.Node)bool{
 // A source use of a captured lexical variable may read/copy its value or
 // operate on a copied channel identity. It may not modify the binding
 // or an addressable value field/array element, take an address, slice
-// its storage, or form an implicit receiver address. Unknown syntactic
-// uses fail closed rather than approximate Go's shared capture cells.
+// its storage, or form an implicit receiver address. A separate exact
+// direct-unused-parameter proof admits only a nonobserving bare address.
+// Unknown uses fail closed rather than approximate Go's shared capture cells.
 func typedIRGoCaptureRead(pkg *Package,parents map[ast.Node]ast.Node,id *ast.Ident)bool{
     var n ast.Node=id
     for n!=nil{
@@ -63,12 +64,14 @@ func typedIRGoCaptureRead(pkg *Package,parents map[ast.Node]ast.Node,id *ast.Ide
 type typedIRImmutableCaptureProof struct{
     declaration ast.Node
     parameter bool
+    ignoredAddresses []typedIRIgnoredCaptureAddress
 }
 
 // Prove the original checked object, its unique lexical declaration,
 // known iteration kind, and every actual checker use throughout the
 // declaring owner and all its nested bodies. A single post-spawn store
-// or any address observation makes an immutable snapshot illegitimate.
+// or any observable address use makes an immutable snapshot illegitimate.
+// A bare direct-unused parameter address has its own exact private proof.
 func typedIRGoImmutableCapture(pkg *Package,capture typedIRCapture)(typedIRImmutableCaptureProof,bool){
     var bad typedIRImmutableCaptureProof
     if pkg==nil||pkg.Info==nil||pkg.Type==nil||capture.Var==nil||capture.Var.IsField()||
@@ -127,7 +130,11 @@ func typedIRGoImmutableCapture(pkg *Package,capture typedIRCapture)(typedIRImmut
         if obj!=capture.Var{continue}
         inside:=false
         for x:=ast.Node(n);x!=nil;x=parents[x]{if x==capture.Owner{inside=true;break}}
-        if !inside||!typedIRGoCaptureRead(pkg,parents,n){return bad,false}
+        if !inside{return bad,false}
+        if typedIRGoCaptureRead(pkg,parents,n){continue}
+        ignored,ok:=typedIRGoIgnoredCaptureAddress(pkg,parents,capture,n)
+        if !ok{return bad,false}
+        proof.ignoredAddresses=append(proof.ignoredAddresses,ignored)
     }
     return proof,true
 }
@@ -292,10 +299,11 @@ func irGoCaptureOwnsSlot(f *IRFunction,capture typedIRCapture,slot IRSymbolID)bo
 // declaration can create/store the root; reads and proved captures
 // may observe the immutable value. In particular no rooted IRAddress,
 // subfield store or unknown place effect can enter this snapshot proof.
-func typedIRGoCaptureIRCensus(p *IRProgram,capture typedIRCapture,slot IRSymbolID,proof typedIRImmutableCaptureProof)bool{
+func typedIRGoCaptureIRCensus(b *typedIRInstanceBindings,p *IRProgram,capture typedIRCapture,slot IRSymbolID,proof typedIRImmutableCaptureProof)bool{
     declaration:=p.SpanNode(proof.declaration)
     if declaration.File==0{return false}
     owners,declares,stores:=0,0,0
+    ignored:=map[*ast.UnaryExpr]bool{}
     for _,f:=range p.Functions{
         if f==nil||len(f.Blocks)<2||f.Entry==0||int(f.Entry)>=len(f.Blocks){return false}
         owns:=irGoCaptureOwnsSlot(f,capture,slot)
@@ -318,13 +326,23 @@ func typedIRGoCaptureIRCensus(p *IRProgram,capture typedIRCapture,slot IRSymbolI
                         stores++
                     case IRMakeClosure,IRGoClosure:
                         if !root{return false}
+                    case IRAddress:
+                        if !root||!owns{return false}
+                        matches:=0
+                        for _,borrow:=range proof.ignoredAddresses{
+                            if p.SpanNode(borrow.address)!=i.Span{continue}
+                            if ignored[borrow.address]||!typedIRVerifyIgnoredCaptureAddress(b,p,f,slot,i,borrow){return false}
+                            ignored[borrow.address]=true
+                            matches++
+                        }
+                        if matches!=1{return false}
                     default:return false
                     }
                 }
             }
         }
     }
-    if owners!=1{return false}
+    if owners!=1||len(ignored)!=len(proof.ignoredAddresses){return false}
     if proof.parameter{return declares==0&&stores==0}
     return declares==1&&stores<=1
 }
@@ -384,7 +402,7 @@ func verifyTypedIRGoClosureBinding(b *typedIRInstanceBindings,owner *IRFunction,
         s:=p.Symbols[slot]
         proof,ok:=typedIRGoImmutableCapture(source,capture)
         if !ok||s.Object!=capture.Var||!types.Identical(p.Types[s.Type].Go,capture.Type)||
-            (final&&!typedIRGoCaptureIRCensus(p,capture,slot,proof)){
+            (final&&!typedIRGoCaptureIRCensus(b,p,capture,slot,proof)){
             return fmt.Errorf("%s",typedIRGoClosureCaptureRefusal)
         }
     }
