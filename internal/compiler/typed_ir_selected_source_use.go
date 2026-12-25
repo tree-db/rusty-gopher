@@ -22,6 +22,12 @@ type typedIRSelectedSourceBodylessUseRow struct {
 	DeclarationEnd int `json:"declaration_end"`
 	DeclarationSHA256 string `json:"declaration_sha256"`
 }
+type typedIRSelectedSourceAdaptedBodylessUseRow struct {
+	typedIRSelectedSourceBodylessUseRow
+	ManualAdapter int `json:"manual_adapter"`
+	Instance IRInstanceID `json:"instance"`
+	Symbol IRSymbolID `json:"symbol"`
+}
 type typedIRSelectedSourceInitUseRow struct {
 	Ordinal int `json:"ordinal"`
 	GoFile string `json:"go_file"`
@@ -51,6 +57,7 @@ type typedIRSelectedSourceUseReceipt struct {
 	ManifestSHA256 string `json:"manifest_sha256"`
 	PrivateInitializerPartitionSHA256 string `json:"private_initializer_partition_sha256,omitempty"`
 	UnenteredBodyless []typedIRSelectedSourceBodylessUseRow `json:"unentered_bodyless"`
+	AdaptedBodyless []typedIRSelectedSourceAdaptedBodylessUseRow `json:"adapted_bodyless,omitempty"`
 	UnenteredUnsafe []typedIRManualOmissionEntry `json:"unentered_unsafe,omitempty"`
 	CheckedInstances int `json:"checked_instances"`
 	CheckedCallableReferences int `json:"checked_callable_references"`
@@ -191,8 +198,16 @@ func (r *typedIRSelectedSourceUseProof) collect()(typedIRSelectedSourceUseReceip
 			out.UnenteredUnsafe=append(out.UnenteredUnsafe,entry)
 		}
 	}
+	adapted:=map[*types.Func]*typedIRManualDecl{}
+	if m:=p.manualPlan;m!=nil&&m.bodylessOnly{
+		if partition!=nil||m!=g.manualPlan||m.program!=p||!typedIRManualBodylessProfile(p)||len(m.decls)==0{return fail()}
+		for _,manual:=range m.decls{
+			if !m.validBodyless(manual)||m.declaration(manual.origin)!=manual||adapted[manual.origin]!=nil{return fail()}
+			adapted[manual.origin]=manual
+		}
+	}
 	bad:=func(fn *types.Func)bool{
-		return fn!=nil&&(d.bodylessOrigins[fn.Origin()]!=nil||unsafeOrigins[fn.Origin()]!=nil)
+		return fn!=nil&&(d.bodylessOrigins[fn.Origin()]!=nil&&adapted[fn.Origin()]==nil||unsafeOrigins[fn.Origin()]!=nil)
 	}
 	badVar:=func(v *types.Var)bool{return partition!=nil&&v!=nil&&partition.byVar[v]!=nil}
 	badObject:=func(obj types.Object)bool{
@@ -240,13 +255,27 @@ func (r *typedIRSelectedSourceUseProof) collect()(typedIRSelectedSourceUseReceip
 		if err!=nil{return out,err}
 		if file.AST!=row.file||file.Path!=row.goFile||typedIRManualDigest(file.Source)!=row.goSHA256||
 			span.Start!=row.declarationStart||span.End!=row.declarationEnd||sha!=row.declarationSHA256{return fail()}
-		if len(g.byOrigin[origin])!=0{return out,refuse(origin,row.decl.Name)}
-		out.UnenteredBodyless=append(out.UnenteredBodyless,typedIRSelectedSourceBodylessUseRow{
-			ID:row.id,Package:row.pkg.Type.Path(),GoFile:file.Path,
-			DeclarationStart:span.Start,DeclarationEnd:span.End,DeclarationSHA256:sha})
+		useRow:=typedIRSelectedSourceBodylessUseRow{ID:row.id,Package:row.pkg.Type.Path(),GoFile:file.Path,
+			DeclarationStart:span.Start,DeclarationEnd:span.End,DeclarationSHA256:sha}
+		if manual:=adapted[origin];manual!=nil{
+			inst,ok:=g.concreteOrigin(origin,nil);symbol:=b.functions[inst];f:=p.Function(symbol)
+			if !ok||len(g.byOrigin[origin])!=1||symbol==0||f==nil||f.ManualAdapter!=manual.id||
+				f.Decl!=row.decl||f.Body!=nil||f.Instance!=inst||f.Symbol!=symbol||
+				p.manualBodies[symbol]==nil||p.manualBodies[symbol].decl!=manual||
+				g.Instance(inst)==nil||g.Instance(inst).Manual!=manual||g.Instance(inst).External{return fail()}
+			if err:=verifyTypedIRManualBody(p,f);err!=nil{return out,err}
+			out.AdaptedBodyless=append(out.AdaptedBodyless,typedIRSelectedSourceAdaptedBodylessUseRow{
+				typedIRSelectedSourceBodylessUseRow:useRow,ManualAdapter:manual.id,Instance:inst,Symbol:symbol})
+		}else{
+			if len(g.byOrigin[origin])!=0{return out,refuse(origin,row.decl.Name)}
+			out.UnenteredBodyless=append(out.UnenteredBodyless,useRow)
+		}
 	}
 	sort.Slice(out.UnenteredBodyless,func(i,j int)bool{return out.UnenteredBodyless[i].ID<out.UnenteredBodyless[j].ID})
 	for j:=1;j<len(out.UnenteredBodyless);j++{if out.UnenteredBodyless[j-1].ID==out.UnenteredBodyless[j].ID{return fail()}}
+	if len(out.AdaptedBodyless)!=len(adapted)||len(out.AdaptedBodyless)+len(out.UnenteredBodyless)!=len(d.bodylessOrigins){return fail()}
+	sort.Slice(out.AdaptedBodyless,func(i,j int)bool{return out.AdaptedBodyless[i].ID<out.AdaptedBodyless[j].ID})
+	for j:=1;j<len(out.AdaptedBodyless);j++{if out.AdaptedBodyless[j-1].ID==out.AdaptedBodyless[j].ID{return fail()}}
 
 	// Independently inspect the original source of each actual
 	// reached instance, not just already-lowered direct call sites.
@@ -286,8 +315,10 @@ func (r *typedIRSelectedSourceUseProof) collect()(typedIRSelectedSourceUseReceip
 					if err:=sourceUses(x.Package,init.Rhs);err!=nil{return out,err}
 				}
 			}else{
-				if x.Decl==nil||x.Decl.Body==nil||x.Origin==nil||f.Body!=x.Decl.Body{return fail()}
-				if err:=sourceUses(x.Package,x.Decl.Body);err!=nil{return out,err}
+				if x.Decl==nil||x.Origin==nil||f.Body!=x.Decl.Body{return fail()}
+				if x.Decl.Body==nil{
+					if manual:=adapted[x.Origin];manual==nil||x.Manual!=manual||f.ManualAdapter!=manual.id||len(refs)!=0{return fail()}
+				}else if err:=sourceUses(x.Package,x.Decl.Body);err!=nil{return out,err}
 			}
 		}
 		out.CheckedInstances++

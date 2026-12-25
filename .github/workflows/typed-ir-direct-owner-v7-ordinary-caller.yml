@@ -1,0 +1,96 @@
+name: Actual ordinary typed v7 direct owner generated caller
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-direct-owner-v7-ordinary-caller.yml'
+      - 'scripts/verify/verify-direct-owner-v7-ordinary-caller.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: direct-owner-v7-ordinary-caller-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  actual-direct-owner:
+    name: Optional / actual ordinary generated owner caller and checked hand bodies
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/direct-owner-v7-ordinary-caller-proof' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact immutable compiler candidate and original hand source
+        shell: bash
+        env:
+          EXPECTED_BASE: d7a1136a324c6adc19b12eebd5bca2051c7074bf
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = "d444f1c786015479066dcd2714519c5a02a4c01f"
+          test "$(git rev-parse HEAD:internal/compiler)" = "c27d96d6f3b0483a20a29bc385bb3ba11edf56f1"
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = "ba5a5a1be0e9f1bf95527997017d174d6a18d62e"
+          printf 'actual_base=%s\nevent_base=%s\nactual_head=%s\ncheckout_tree=%s\n' "$EXPECTED_BASE" "$EVENT_BASE" "$EVENT_HEAD" "$(git rev-parse HEAD^{tree})"
+          expected_paths="$(printf '%s\n' '.github/workflows/typed-ir-direct-owner-v7-ordinary-caller.yml' 'scripts/verify/verify-direct-owner-v7-ordinary-caller.py' 'internal/compiler/typed_ir_owned_resource_v7_direct_handle_fence.go' | sort)"
+          test "$(git diff --name-only HEAD^1 HEAD | sort)" = "$expected_paths"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          printf '%s  %s\n' \
+            'ec63772eb3825187a3450c10f43c7ade3586f88cb573f85d60845e7c656fc3f4' testdata/typed_ir/direct_owner_catalog/go.mod \
+            '08135682db90ee82cd46fad2d9290512b2311428e5abd494ff0d63838a473493' testdata/typed_ir/direct_owner_catalog/catalog/catalog.go \
+            '3c200ce56bcbe6b81be16abcfa8e6e6404ad5a9a4d4fa14770f94692a6a72425' testdata/typed_ir/direct_owner_catalog/cmd/probe/main.go \
+            'b1871d07db9cf51c76989a9f0e75c3c46b645ca7931336fc9053872e62131062' testdata/typed_ir/direct_owner_catalog/hand_operations.rs \
+            'cb5f39def8751ed43d28fac066828db5467b6c8c8347da856d4d9ac97709aa70' scripts/verify/verify-direct-owner-v7-ordinary-caller.py \
+            '3a041c04d4a7a53ddb6eab272fdf2b1868c987d71bd39c00b9ce72aea198f2ce' internal/compiler/typed_ir_owned_resource_v7_direct_handle_fence.go \
+            '87851b4906e8703dc27e5c6e4287d1e3f30906b64b8e548db526e10c1cbd8135' cli.go \
+            '8d807a5602f6345af7c9595ccd114ef86bb6187e882b010f23598e3b12a24b9f' go.mod \
+            | sha256sum --strict --check
+      - name: Authenticate prior actual manifest, native, debug and generated source artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/retained-direct-owner-v7-proof.zip"
+          test ! -e "$out"
+          curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 60 --max-filesize 3020849 --noproxy '*' \
+            --proto '=https' --proto-redir '=https' --header "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
+            --output "$out.partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17857117668/zip"
+          test "$(wc -c < "$out.partial")" = 3020849
+          printf '%s  %s\n' '28cf8c3397bdf26ec97bacb3d05df72e878ef9ded80e62a6548b673acc10a4f0' "$out.partial" | sha256sum --strict --check
+          mv "$out.partial" "$out"; chmod 0444 "$out"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - name: Install pinned Rust toolchain (driver authenticates physical tools)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Exact emitted crate hash rejoin and release-only Go-free qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/direct-owner-v7-ordinary-caller-proof"
+          python3 scripts/verify/verify-direct-owner-v7-ordinary-caller.py \
+            --repository "$GITHUB_WORKSPACE" --evidence "$proof" \
+            --retained-direct-proof "$RUNNER_TEMP/retained-direct-owner-v7-proof.zip"
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: direct-owner-v7-ordinary-caller-proof
+          path: ${{ runner.temp }}/direct-owner-v7-ordinary-caller-proof/**
+          if-no-files-found: warn
+          retention-days: 14
+          include-hidden-files: true

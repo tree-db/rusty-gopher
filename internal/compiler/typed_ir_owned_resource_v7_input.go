@@ -1,0 +1,281 @@
+package compiler
+
+// Explicit first v7 direct owned-resource source input. Closed schema,
+// exactly one canonical owner, selected direct checked methods, one
+// checked constructor/retire, one shared source asset, no dynamic/escape/
+// startup omission. Existing v1-v6 manifest behavior stays independent.
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"io"
+	"path/filepath"
+	"sort"
+)
+
+const typedIROwnedV7Schema="go2rust-manual-adapters/v7"
+
+type typedIROwnedV7ResourceSpec struct{
+	Package string `json:"package"`
+	Type string `json:"type"`
+	GoFile string `json:"go_file"`
+	GoSHA256 string `json:"go_sha256"`
+	TypeSHA256 string `json:"type_sha256"`
+	RustFile string `json:"rust_file"`
+	RustSHA256 string `json:"rust_sha256"`
+	State string `json:"state"`
+}
+type typedIROwnedV7AdapterSpec struct{
+	ID string `json:"id"`
+	Function string `json:"function"`
+	Mode string `json:"mode"`
+	Hand string `json:"hand"`
+	GoFile string `json:"go_file"`
+	GoSHA256 string `json:"go_sha256"`
+	DeclarationSHA256 string `json:"declaration_sha256"`
+	BodySHA256 string `json:"body_sha256"`
+	ABISHA256 string `json:"abi_sha256"`
+}
+type typedIROwnedV7RootSpec struct{
+	Variable string `json:"variable"`
+	GoFile string `json:"go_file"`
+	GoSHA256 string `json:"go_sha256"`
+	DeclarationSHA256 string `json:"declaration_sha256"`
+	RHSSHA256 string `json:"rhs_sha256"`
+}
+type typedIROwnedV7Manifest struct{
+	Schema string `json:"schema"`
+	Resource typedIROwnedV7ResourceSpec `json:"resource"`
+	Adapters []typedIROwnedV7AdapterSpec `json:"adapters"`
+	ErrorRoots []typedIROwnedV7RootSpec `json:"error_roots"`
+}
+type typedIROwnedV7Operation struct{
+	spec typedIROwnedV7AdapterSpec
+	contract *typedIROwnedLifecycleContract
+	guard *typedIROwnedLifecycleGuard
+	roots []*types.Var
+}
+type typedIROwnedV7ErrorRoot struct{
+	spec typedIROwnedV7RootSpec
+	variable *types.Var
+	root *typedIRImmutableTextErrorGlobalRoot
+}
+type typedIROwnedV7Input struct{
+	path,root string
+	raw []byte
+	manifest typedIROwnedV7Manifest
+	program *IRProgram
+	modules *typedIRMaintenanceModuleSnapshot
+	owner *types.Named
+	typeNode *ast.TypeSpec
+	typeFile IRFileID
+	physicalRust string
+	rust []byte
+	operations []*typedIROwnedV7Operation
+	byOrigin map[*types.Func]*typedIROwnedV7Operation
+	construct,retire *typedIROwnedV7Operation
+	rootBindings map[*types.Var]*typedIROwnedV7ErrorRoot
+}
+
+func typedIROwnedV7Decode(raw []byte)(typedIROwnedV7Manifest,error){
+	var out typedIROwnedV7Manifest
+	fail:=func()(typedIROwnedV7Manifest,error){return typedIROwnedV7Manifest{},fmt.Errorf("invalid explicit v7 owned-resource manifest")}
+	d:=json.NewDecoder(bytes.NewReader(raw))
+	if err:=typedIRManualJSONValue(d);err!=nil{return out,err}
+	if _,err:=d.Token();err!=io.EOF{return fail()}
+	fields,err:=typedIRDependencyCapsuleKeys(raw,"schema","resource","adapters","error_roots")
+	if err!=nil{return out,err}
+	if _,err=typedIRDependencyCapsuleKeys(fields["resource"],"package","type","go_file","go_sha256","type_sha256","rust_file","rust_sha256","state");err!=nil{return out,err}
+	if err=typedIRDependencyCapsuleArray(fields["adapters"],"id","function","mode","hand","go_file","go_sha256","declaration_sha256","body_sha256","abi_sha256");err!=nil{return out,err}
+	if err=typedIRDependencyCapsuleArray(fields["error_roots"],"variable","go_file","go_sha256","declaration_sha256","rhs_sha256");err!=nil{return out,err}
+	decoder:=json.NewDecoder(bytes.NewReader(raw));decoder.DisallowUnknownFields()
+	if err=decoder.Decode(&out);err!=nil{return out,err}
+	r:=out.Resource
+	if out.Schema!=typedIROwnedV7Schema||!typedIRExternalPackagePath(r.Package)||!token.IsIdentifier(r.Type)||r.Type=="_"||
+		!typedIRManualRelative(r.GoFile,".go")||!typedIRManualCanonicalDigest(r.GoSHA256)||!typedIRManualCanonicalDigest(r.TypeSHA256)||
+		!typedIRManualRelative(r.RustFile,".rs")||!typedIRManualCanonicalDigest(r.RustSHA256)||!typedIROwnedLifecycleRustIdent(r.State){
+		return fail()
+	}
+	seen,hand:=map[string]bool{},map[string]bool{}
+	counts:=map[string]int{}
+	for _,a:=range out.Adapters{
+		if a.ID==""||seen[a.ID]||hand[a.Hand]||!token.IsIdentifier(a.Function)||a.Function=="_"||a.Function=="main"||a.Function=="init"||
+			!typedIRManualRelative(a.GoFile,".go")||!typedIRManualCanonicalDigest(a.GoSHA256)||
+			!typedIRManualCanonicalDigest(a.DeclarationSHA256)||!typedIRManualCanonicalDigest(a.BodySHA256)||
+			!typedIRManualCanonicalDigest(a.ABISHA256)||!typedIRManualLocalResourceRole(a.Hand)||!typedIROwnedLifecycleRustIdent(a.Hand){return fail()}
+		switch a.Mode{case "construct_owned","read_owned","retire_idempotent":default:return fail()}
+		seen[a.ID]=true;hand[a.Hand]=true;counts[a.Mode]++
+	}
+	if counts["construct_owned"]!=1||counts["retire_idempotent"]!=1||counts["read_owned"]==0{return fail()}
+	rootNames:=map[string]bool{}
+	for _,r:=range out.ErrorRoots{
+		if !token.IsIdentifier(r.Variable)||!typedIROwnedLifecycleRustIdent(r.Variable)||rootNames[r.Variable]||
+			!typedIRManualRelative(r.GoFile,".go")||!typedIRManualCanonicalDigest(r.GoSHA256)||
+			!typedIRManualCanonicalDigest(r.DeclarationSHA256)||!typedIRManualCanonicalDigest(r.RHSSHA256){return fail()}
+		rootNames[r.Variable]=true
+	}
+	if len(rootNames)==0{return fail()}
+	return out,nil
+}
+
+// Probe only the explicitly requested manifest, using its existing
+// canonical local module path rule. A non-v7 or unreadable old manifest
+// retains its original later loader/error path.
+func prepareTypedIROwnedV7Input(src,name string)(*typedIROwnedV7Input,error){
+	if name==""{return nil,nil}
+	path,raw,err:=typedIRManualInputBytes(&IRProgram{Compiler:&Compiler{root:src}},name)
+	if err!=nil{return nil,nil}
+	var envelope struct{Schema string `json:"schema"`}
+	if err=json.Unmarshal(raw,&envelope);err!=nil||envelope.Schema!=typedIROwnedV7Schema{return nil,nil}
+	m,err:=typedIROwnedV7Decode(raw);if err!=nil{return nil,err}
+	return &typedIROwnedV7Input{path:path,root:filepath.Dir(path),raw:append([]byte(nil),raw...),manifest:m},nil
+}
+
+func (in *typedIROwnedV7Input) bindSource(p *IRProgram)error{
+	fail:=func(reason string)error{return fmt.Errorf("unproved exact v7 owned-resource source: %s",reason)}
+	if in==nil||p==nil||p.Compiler==nil||p.Compiler.fs==nil||p.ownedV7!=in||in.program!=nil||len(p.Files)<2||
+		p.archiveSource!=nil||p.manualOrdinaryResources!=nil||p.selectedSourceDispositions!=nil||p.localSourceDisposition!=nil{
+		return fail("actual selected ordinary source registry")
+	}
+	r:=in.manifest.Resource
+	pkg:=p.Compiler.pkgs[r.Package]
+	if pkg==nil||pkg.Type==nil||pkg.Info==nil||pkg.Type.Path()!=r.Package||p.packageIDs[pkg.Type]==0{return fail("actual checked resource package")}
+	obj,_:=pkg.Type.Scope().Lookup(r.Type).(*types.TypeName)
+	if obj==nil||obj.IsAlias(){return fail("canonical original resource nominal")}
+	owner,_:=obj.Type().(*types.Named)
+	if _,ok:=typedIROwnedLifecycleNominal(owner);!ok{return fail("actual original resource type")}
+	if _,ok:=owner.Underlying().(*types.Struct);!ok{return fail("actual original owner record")}
+	var nominal *ast.TypeSpec;var fid IRFileID
+	for _,f:=range pkg.Files{
+		id:=p.fileIDs[f]
+		if id==0||int(id)>=len(p.Files){return fail("actual original physical owner file")}
+		for _,node:=range f.Decls{
+			d,ok:=node.(*ast.GenDecl);if !ok||d.Tok!=token.TYPE{continue}
+			for _,spec:=range d.Specs{
+				ts,ok:=spec.(*ast.TypeSpec)
+				if !ok||pkg.Info.Defs[ts.Name]!=obj{continue}
+				if nominal!=nil||len(d.Specs)!=1||ts.Assign.IsValid(){return fail("actual standalone resource TypeSpec")}
+				nominal,fid=ts,id
+			}
+		}
+	}
+	if nominal==nil||p.Files[fid].Path!=r.GoFile||typedIRManualDigest(p.Files[fid].Source)!=r.GoSHA256{return fail("exact original nominal source file")}
+	sha,err:=typedIRManualMaintenanceRegionSHA(p,fid,nominal)
+	if err!=nil||sha!=r.TypeSHA256{return fail("exact original nominal TypeSpec pin")}
+	physical,hand,err:=typedIRManualRustBytes(in.root,r.RustFile)
+	if err!=nil||typedIRManualDigest(hand)!=r.RustSHA256{return fail("exact shared user hand asset")}
+	var contracts []*typedIROwnedLifecycleContract
+	ops:=[]*typedIROwnedV7Operation{}
+	by:=map[*types.Func]*typedIROwnedV7Operation{}
+	var construct,retire *typedIROwnedV7Operation
+	for _,spec:=range in.manifest.Adapters{
+		var fn *types.Func
+		if spec.Mode=="construct_owned"{fn,_=pkg.Type.Scope().Lookup(spec.Function).(*types.Func)}else{
+			sel:=types.NewMethodSet(types.NewPointer(owner)).Lookup(pkg.Type,spec.Function)
+			if sel!=nil&&len(sel.Index())==1{fn,_=sel.Obj().(*types.Func)}
+		}
+		c,err:=typedIROwnedLifecycleContractFor(p,owner,fn,spec.Mode,nil)
+		if err!=nil{return err}
+		if c.Declaration.ID!=spec.ID||c.Declaration.GoFile!=spec.GoFile||c.Declaration.GoSHA256!=spec.GoSHA256||
+			c.Declaration.DeclarationSHA256!=spec.DeclarationSHA256||c.Declaration.BodySHA256!=spec.BodySHA256||
+			c.ABI!=spec.ABISHA256||by[fn]!=nil{return fail("exact selected stable declaration/body/ABI")}
+		// First real generated wrapper profile accepts canonical
+		// scalar arguments and explicitly flattened scalar records.
+		// Visible byte/string/zero-only aggregates require later proof.
+		sig:=fn.Type().(*types.Signature)
+		for j:=0;j<sig.Params().Len();j++{
+			t:=sig.Params().At(j).Type()
+			if _,ok:=typedIROwnedLifecycleRustScalar(t);ok{continue}
+			n,ok:=types.Unalias(t).(*types.Named)
+			if !ok{return fail("actual scalar or named scalar-record argument")}
+			st,ok:=n.Underlying().(*types.Struct)
+			if !ok||st.NumFields()==0{return fail("actual nonempty explicit scalar record")}
+			for k:=0;k<st.NumFields();k++{
+				field:=st.Field(k)
+				if field.Embedded()||!field.Exported(){return fail("actual direct exported scalar record field")}
+				if _,ok:=typedIROwnedLifecycleRustScalar(field.Type());!ok{return fail("actual canonical scalar record field ABI")}
+			}
+		}
+		op:=&typedIROwnedV7Operation{spec:spec,contract:c}
+		by[fn]=op;ops=append(ops,op);contracts=append(contracts,c)
+		if spec.Mode=="construct_owned"{construct=op}else if spec.Mode=="retire_idempotent"{retire=op}
+	}
+	if construct==nil||retire==nil{return fail("actual owner constructor/retire")}
+	closed,err:=typedIROwnedLifecycleGuardFor(p,retire.contract,nil,nil);if err!=nil{return err}
+	if err=typedIROwnedLifecycleDirectBoolRetire(p,closed);err!=nil{return err}
+	retire.guard=closed
+	for _,op:=range ops{
+		if op!=construct&&op!=retire{
+			g,err:=typedIROwnedLifecycleGuardFor(p,op.contract,nil,nil);if err!=nil{return err}
+			if g.Closed!=closed.Closed||g.SourceError==nil{return fail("actual common original owner closed-state/root identity")}
+			op.guard=g
+		}
+		roots,err:=typedIROwnedLifecycleReturnRoots(p,op.contract);if err!=nil{return err}
+		op.roots=roots
+		if op.contract.Mode=="read_owned"{
+			t:=op.contract.Origin.Type().(*types.Signature).Results().At(0).Type()
+			if types.Identical(t,types.NewSlice(types.Typ[types.Uint8])){
+				if err:=typedIROwnedLifecycleFreshByteReturns(p,op.contract);err!=nil{return err}
+			}else if _,ok:=typedIROwnedLifecycleRustScalar(t);!ok{return fail("actual direct scalar or fresh bytes result")}
+		}
+	}
+	// Exact actual global initialization declarations and RHS pins are
+	// separate from operation body/ABI custody, including when a root
+	// happens to live in another original file of the same package.
+	neededRoots:=map[*types.Var]bool{}
+	for _,op:=range ops{for _,v:=range op.roots{neededRoots[v]=true}}
+	rootBindings:=map[*types.Var]*typedIROwnedV7ErrorRoot{}
+	for _,spec:=range in.manifest.ErrorRoots{
+		v,_:=pkg.Type.Scope().Lookup(spec.Variable).(*types.Var)
+		if v==nil||!neededRoots[v]||rootBindings[v]!=nil||!types.Identical(v.Type(),types.Universe.Lookup("error").Type()){return fail("exact selected returned source root roster")}
+		var init *types.Initializer
+		for _,x:=range pkg.Info.InitOrder{
+			if x==nil{return fail("actual checked source initializer")}
+			for _,lhs:=range x.Lhs{if lhs==v{
+				if init!=nil||len(x.Lhs)!=1{return fail("exact single root initializer")};init=x
+			}}
+		}
+		if init==nil||init.Rhs==nil{return fail("actual selected source root initializer")}
+		found:=false
+		for _,f:=range pkg.Files{
+			id:=p.fileIDs[f];if id==0||int(id)>=len(p.Files){return fail("actual root source file")}
+			for _,node:=range f.Decls{
+				g,ok:=node.(*ast.GenDecl);if !ok||g.Tok!=token.VAR{continue}
+				for _,raw:=range g.Specs{
+					d,ok:=raw.(*ast.ValueSpec);if !ok{continue}
+					for _,name:=range d.Names{if pkg.Info.Defs[name]==v{
+						if found||len(d.Names)!=1||len(d.Values)!=1||d.Values[0]!=init.Rhs||
+							p.Files[id].Path!=spec.GoFile||typedIRManualDigest(p.Files[id].Source)!=spec.GoSHA256{return fail("exact original root declaration file")}
+						declSHA,e:=typedIRManualMaintenanceRegionSHA(p,id,d);if e!=nil{return e}
+						rhsSHA,e:=typedIRManualMaintenanceRegionSHA(p,id,init.Rhs);if e!=nil{return e}
+						if declSHA!=spec.DeclarationSHA256||rhsSHA!=spec.RHSSHA256{return fail("exact original root declaration/RHS pins")}
+						found=true
+					}}
+				}
+			}
+		}
+		if !found{return fail("actual original global root source")}
+		rootBindings[v]=&typedIROwnedV7ErrorRoot{spec:spec,variable:v}
+	}
+	if len(rootBindings)!=len(neededRoots){return fail("complete actual returned source error root roster")}
+	if err:=typedIROwnedLifecycleDirectHandleFence(p,owner,contracts);err!=nil{return err}
+	if err:=typedIROwnedLifecycleStableFields(p,owner,nil,contracts,nil,closed,nil);err!=nil{return err}
+	// Stable wrapper numbering follows physical original source, not
+	// user manifest order or an arbitrary Rust callable name.
+	sort.Slice(ops,func(i,j int)bool{
+		a,b:=ops[i].contract.Declaration,ops[j].contract.Declaration
+		if a.GoFile!=b.GoFile{return a.GoFile<b.GoFile};return a.decl.Pos()<b.decl.Pos()
+	})
+	in.program,in.owner,in.typeNode,in.typeFile=p,owner,nominal,fid
+	in.operations,in.byOrigin,in.construct,in.retire=ops,by,construct,retire
+	in.physicalRust,in.rust=physical,append([]byte(nil),hand...)
+	in.rootBindings=rootBindings
+	return nil
+}
+
+func (in *typedIROwnedV7Input) terminal(p *IRProgram,n *types.Named)bool{
+	return in!=nil&&p!=nil&&in.program==p&&p.ownedV7==in&&n!=nil&&n==in.owner&&in.typeNode!=nil&&len(in.operations)>0
+}

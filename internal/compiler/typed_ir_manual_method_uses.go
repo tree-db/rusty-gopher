@@ -22,7 +22,7 @@ func typedIRManualMethodRefMatches(ref typedIRCallableRef, own *typedIRManualBin
 	}
 	d := own.decl
 	sel := ref.Selection
-	if d.spec.ReceiverMode == typedIRManualPointerReceiverMode {
+	if d.spec.ReceiverMode == typedIRManualPointerReceiverMode || d.lifecycle!=nil&&d.spec.ReceiverMode==typedIROwnedV7ReceiverMode {
 		return typedIRManualPointerMethodRefMatches(ref, own)
 	}
 	if d.spec.ReceiverMode != typedIRManualValueReceiverMode {
@@ -116,7 +116,7 @@ func typedIRCheckedManualValueMethodUse(p *IRProgram, b *typedIRInstanceBindings
 	i := f.Blocks[block].Instrs[index]
 	d := own.decl
 	mode := IRReceiverCopy
-	if d.spec.ReceiverMode == typedIRManualPointerReceiverMode {
+	if d.spec.ReceiverMode == typedIRManualPointerReceiverMode || d.lifecycle!=nil&&d.spec.ReceiverMode==typedIROwnedV7ReceiverMode {
 		mode = IRReceiverPointer
 	}
 	if !typedIRCheckedMethodInstructionShape(i) || i.Receiver != mode ||

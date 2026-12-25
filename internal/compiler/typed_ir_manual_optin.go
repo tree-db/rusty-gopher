@@ -33,7 +33,12 @@ func prepareTypedIRManualInput(p *IRProgram,name string)error{
     if p==nil||p.manualPlan!=nil||p.manualManifestPath!=""||len(p.manualBodies)!=0||
         len(p.manualInitializers)!=0||len(p.manualInitializerOwners)!=0||p.Entry==0||len(p.TestRoots)!=0{return fmt.Errorf("invalid repeated or noncommand manual adapter opt-in")}
     path,raw,err:=typedIRManualInputBytes(p,name);if err!=nil{return err}
-    m,err:=prepareTypedIRManualPlan(p,filepath.Dir(path),raw);if err!=nil{return err}
+    var m *typedIRManualPlan
+    if p.ownedV7!=nil{
+        if path!=p.ownedV7.path||!bytes.Equal(raw,p.ownedV7.raw){return fmt.Errorf("different v7 prebound manifest source")}
+        m,err=p.ownedV7.prepareManualPlan(p)
+    }else{m,err=prepareTypedIRManualPlan(p,filepath.Dir(path),raw)}
+    if err!=nil{return err}
     p.manualPlan=m;p.manualManifestPath=path
     p.manualBodies=make(map[IRSymbolID]*typedIRManualBinding)
     if len(m.initializers)!=0{
@@ -146,6 +151,7 @@ type typedIRManualAssetReceipt struct {
     ResultRuntimePath string `json:"result_runtime_path,omitempty"`
     ResultRuntimeSHA256 string `json:"result_runtime_sha256,omitempty"`
     Adapters []*typedIRManualArtifact `json:"adapters"`
+    OwnedResource *typedIROwnedV7ResourceReceipt `json:"owned_resource,omitempty"`
 }
 
 // Emit manual ABI wrappers and the exact supplied Rust source as
@@ -155,6 +161,7 @@ type typedIRManualAssetReceipt struct {
 func appendTypedIRManualAssets(e irRustEmitter,root *strings.Builder,out map[string][]byte)error{
     p:=e.p
     if p==nil||p.manualPlan==nil||root==nil||out==nil{return fmt.Errorf("missing actual manual asset owner")}
+    if p.ownedV7!=nil{return appendTypedIROwnedV7Assets(e,root,out)}
     if err:=verifyTypedIRManualProgram(p);err!=nil{return err}
     for _,own:=range p.manualBodies{
         if own!=nil&&own.decl!=nil&&own.decl.receiver!=nil{
@@ -173,6 +180,10 @@ func appendTypedIRManualAssets(e irRustEmitter,root *strings.Builder,out map[str
     if manifest.Schema=="go2rust-manual-adapters/v4"{receipt.Schema="go2rust-manual-adapters/receipt-v3"}
     if manifest.Schema=="go2rust-manual-adapters/v5"{receipt.Schema="go2rust-manual-adapters/receipt-v4"}
     if manifest.Schema=="go2rust-manual-adapters/v6"{receipt.Schema="go2rust-manual-adapters/receipt-v5"}
+    if manifest.Schema==typedIRManualBodylessSchema{
+        if !p.manualPlan.bodylessOnly||!typedIRManualBodylessProfile(p){return fmt.Errorf("different actual bodyless manual asset owner")}
+        receipt.Schema="go2rust-manual-bodyless-adapters/receipt-v1"
+    }
     byID:=map[int]*typedIRManualBinding{}
     for _,f:=range p.Functions{
         count:=0;for _,b:=range f.Blocks[1:]{count+=len(b.Instrs)}

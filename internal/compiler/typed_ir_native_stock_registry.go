@@ -132,7 +132,7 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
     profile:=p.StockProfile
     s:=&preparedTypedIRStock{program:p,owner:q,bindings:b,profile:profile}
     var startupErr error
-    s.runtimeTarget,startupErr=prepareTypedIRRuntimeTargetProvider(p,profile)
+    s.runtimeTarget,startupErr=prepareTypedIRRuntimeTargetProvider(p,profile,b)
     if startupErr!=nil{return nil,startupErr}
     s.noopStartup,startupErr=prepareTypedIRStockNoopStartup(q,profile,typedIRStockCmpSourceSpec())
     if startupErr!=nil{return nil,startupErr}
@@ -206,6 +206,11 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
         for _,block:=range f.Blocks[1:]{
             for _,i:=range block.Instrs{
                 if err=s.bindDeferredFmt(f,i);err!=nil{return nil,err}
+                if s.runtimeTarget!=nil&&s.runtimeTarget.schedulerSymbol(i.Symbol){
+                    if err=s.runtimeTarget.checkSchedulerCall(f,i);err!=nil{return nil,err}
+                    if err=s.checkExternalInstance(i);err!=nil{return nil,err}
+                    if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
+                }
                 if s.atomics!=nil&&s.atomics.usedBy[f][i.Symbol]{
                     obj:=s.atomics.symbol(i.Symbol)
                     source:=p.SourcePackage(f.Package)
@@ -318,6 +323,9 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
     if e.interfaces==nil||e.interfaces.stock==nil{return "",false,nil}
     s:=e.interfaces.stock
     if !s.matches(e.p,e.interfaces){return "",true,fmt.Errorf("different prepared stock provider graph")}
+    if s.runtimeTarget!=nil{
+        if code,handled,err:=s.runtimeTarget.schedulerInstruction(e,i);handled||err!=nil{return code,handled,err}
+    }
     if s.order!=nil{if code,handled,err:=s.order.instruction(e,i);handled||err!=nil{return code,handled,err}}
     if s.pushIter!=nil&&s.pushIter.used(){
         if s.iterStartup==nil{return "",true,fmt.Errorf("missing prepared push iterator startup action")}

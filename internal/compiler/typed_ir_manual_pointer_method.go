@@ -207,7 +207,7 @@ func typedIRManualPointerMethodRefMatches(ref typedIRCallableRef, own *typedIRMa
 	}
 	d := own.decl
 	sel := ref.Selection
-	if d.spec.ReceiverMode != typedIRManualPointerReceiverMode || d.signature == nil ||
+	if (d.spec.ReceiverMode != typedIRManualPointerReceiverMode && !(d.lifecycle!=nil&&d.spec.ReceiverMode==typedIROwnedV7ReceiverMode)) || d.signature == nil ||
 		d.signature.Recv() == nil || typedIRManualPointerMethodSelection(d.receiver, d.origin) == nil {
 		return false
 	}

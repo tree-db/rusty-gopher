@@ -11,13 +11,21 @@
 use std::fmt;
 use std::rc::Rc;
 
+enum Target<A, R> {
+    Local(Rc<dyn Fn(A) -> R>),
+    Direct(fn(A) -> R),
+}
+
 pub struct Func<A, R> {
-    target: Option<Rc<dyn Fn(A) -> R>>,
+    target: Option<Target<A, R>>,
 }
 
 impl<A, R> Clone for Func<A, R> {
     fn clone(&self) -> Self {
-        Self { target: self.target.clone() }
+        Self { target: self.target.as_ref().map(|target| match target {
+            Target::Local(f) => Target::Local(f.clone()),
+            Target::Direct(f) => Target::Direct(*f),
+        }) }
     }
 }
 
@@ -39,7 +47,21 @@ impl<A, R> fmt::Debug for Func<A, R> {
 
 impl<A, R> Func<A, R> {
     pub fn new(f: impl Fn(A) -> R + 'static) -> Self {
-        Self { target: Some(Rc::new(f)) }
+        Self { target: Some(Target::Local(Rc::new(f))) }
+    }
+
+    /// A checked receiverless generated function with no environment.
+    /// A bare function pointer may be sampled on the caller thread; the
+    /// surrounding Func, which can retain Rc state, never crosses a thread.
+    pub fn direct(f: fn(A) -> R) -> Self {
+        Self { target: Some(Target::Direct(f)) }
+    }
+
+    pub fn direct_target(&self) -> Option<fn(A) -> R> {
+        match &self.target {
+            Some(Target::Direct(f)) => Some(*f),
+            _ => None,
+        }
     }
 
     pub fn is_nil(&self) -> bool {
@@ -52,8 +74,9 @@ impl<A, R> Func<A, R> {
     // call through the same captured mutable variable without retaining
     // a borrow of that variable or its containing record during effects.
     pub fn call_or(&self, args: A, on_nil: impl FnOnce() -> R) -> R {
-        match self.target.clone() {
-            Some(f) => f(args),
+        match Self::clone(self).target {
+            Some(Target::Local(f)) => f(args),
+            Some(Target::Direct(f)) => f(args),
             None => on_nil(),
         }
     }

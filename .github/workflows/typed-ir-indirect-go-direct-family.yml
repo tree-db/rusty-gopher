@@ -1,0 +1,101 @@
+name: Ordinary typed-IR finite direct Go callable family
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-indirect-go-direct-family.yml'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'internal/compiler/**'
+      - 'testdata/typed_ir/indirect-go-direct-family/**'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-indirect-go-direct-family-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  indirect-go-direct-family:
+    name: Optional / ordinary finite direct Go callable family
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-indirect-go-direct-family' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Exact previous target evidence and source-only diagnostic correction
+        shell: bash
+        env:
+          EXPECTED_BASE: 2c3d6bc7e6ea769899b6331de8ece06a21e1ed9c
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          PRIOR_HEAD: 335e32fcd96a6530dcc45f2673c0a5efa3c5e46b
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          git merge-base --is-ancestor "$PRIOR_HEAD" HEAD^2
+          python3 -IB - <<'PY'
+          import hashlib, json, os, pathlib, subprocess
+          path = "internal/compiler/typed_ir_go_thread.go"
+          prior = os.environ["PRIOR_HEAD"]
+          old = subprocess.check_output(["git", "show", prior + ":" + path])
+          new = pathlib.Path(path).read_bytes()
+          before = "        if _,proved:=typedIRGoIndirectParameter(l.program,l.fn,x.Call);!proved||ref.Signature==nil||ref.Signature.Variadic()||ref.Signature.Recv()!=nil||x.Call.Ellipsis.IsValid(){\n            l.bad(x,\"go indirect invocation requires an immutable checked function parameter\")\n        }".encode()
+          after = "        if _,proved:=typedIRGoIndirectParameter(l.program,l.fn,x.Call);!proved||ref.Signature==nil||ref.Signature.Variadic()||ref.Signature.Recv()!=nil||x.Call.Ellipsis.IsValid(){\n            // Some unsupported builtin/non-variable callees are classified\n            // as indirect by the checked graph. Retain their established\n            // direct-function diagnostic; the parameter-specific reason\n            // applies only to an actual checked callable variable.\n            ident,_:=ast.Unparen(x.Call.Fun).(*ast.Ident)\n            if ident==nil{l.bad(x,\"go invocation requires a direct checked generated function\")}\n            if _,variable:=l.p.Info.Uses[ident].(*types.Var);!variable{l.bad(x,\"go invocation requires a direct checked generated function\")}\n            l.bad(x,\"go indirect invocation requires an immutable checked function parameter\")\n        }".encode()
+          assert old.count(before) == 1 and old.replace(before, after) == new
+          expected = {
+              path, ".github/workflows/typed-ir-indirect-go-direct-family.yml",
+              "testdata/typed_ir/indirect-go-direct-family/retained-1004-target.json",
+          }
+          changed = subprocess.check_output(["git", "diff", "--name-only", prior, "HEAD^2"]).decode().splitlines()
+          assert len(changed) == len(expected) and set(changed) == expected
+          raw = pathlib.Path("testdata/typed_ir/indirect-go-direct-family/retained-1004-target.json").read_bytes()
+          assert len(raw) == 14399 and hashlib.sha256(raw).hexdigest() == "09988bf2260854111e29059371a33fd175f921c2bae7aa019b99f82f3b8c7b72"
+          old_receipt = json.loads(raw)
+          assert old_receipt["compiler_sha256"] == "2d216ab635a701f9099f32c358631f7e884c0c05c6ce14f36dd3097626427e08"
+          cases = {x["id"]: x for x in old_receipt["cases"]}
+          good = cases["finite-direct-go-parameter-family"]
+          assert good["status"] == "pass" and all(good["profiles"][m]["status"] == "pass" and good["profiles"][m]["run"] == good["native"] for m in ("debug", "release"))
+          assert cases["indirect-go-parameter-rebound"]["diagnostic"]["detail"] == "go indirect invocation requires an immutable checked function parameter"
+          assert sum(x["status"] == "structured-refusal" and x["neutral"] for x in cases.values()) == 7
+          original = cases["chan-select7"]
+          assert original["status"] == "structured-refusal" and not original["native_reexecution"]
+          assert original["diagnostic"]["detail"] == "runtime target-only import cannot own a noncanonical constant, call, type or state"
+          pathlib.Path(os.environ["RUNNER_TEMP"], "indirect-go-prior-target-receipt.json").write_bytes(raw)
+          PY
+          {
+            printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nevent_base=%s\nactual_base=%s\nhead=%s\nprior_head=%s\n' \
+              "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EVENT_BASE" "$EXPECTED_BASE" "$EVENT_HEAD" "$PRIOR_HEAD"
+            printf '%s\n' 'source-only diagnostic reason correction; no target compiler/native/Rust workload reexecution; prior actual receipt retained'
+          } > "$RUNNER_TEMP/indirect-go-reason-correction-provenance.txt"
+      - name: Retain exact prior actual evidence and source-only provenance
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-indirect-go-reason-only-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/indirect-go-prior-target-receipt.json
+            ${{ runner.temp }}/indirect-go-reason-correction-provenance.txt

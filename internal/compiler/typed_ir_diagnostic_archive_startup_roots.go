@@ -7,6 +7,7 @@ package compiler
 import (
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 )
@@ -25,6 +26,8 @@ type typedIRArchiveDiagnosticInitRoot struct {
 	Start int `json:"go_start"`
 	End int `json:"go_end"`
 	SHA256 string `json:"root_sha256"`
+	RHSIsCheckerConstant bool `json:"rhs_is_checked_constant"` // actual Go checker Value, not inert/omission grant
+	RHSIsCheckedTextErrorConstructor bool `json:"rhs_is_checked_text_error_constructor"` // exact source shape only, no provider/effect proof
 	LHS []typedIRArchiveDiagnosticInitVar `json:"lhs"`
 }
 type typedIRArchiveDiagnosticInitPackage struct {
@@ -43,12 +46,53 @@ type typedIRArchiveDiagnosticStartupRoots struct {
 	MainOrder []string `json:"main_order"`
 	Packages []typedIRArchiveDiagnosticInitPackage `json:"packages"`
 	VariableInitializers int `json:"variable_initializer_count"`
+	CheckerConstantInitializers int `json:"checker_constant_initializer_count"`
+	CheckedTextErrorInitializers int `json:"checked_text_error_initializer_count"`
 	ExplicitInitFunctions int `json:"explicit_init_function_count"`
 }
 type typedIRArchiveDiagnosticInitSource struct {
 	file *ast.File
 	value *ast.ValueSpec
 	vars []*ast.Ident
+}
+
+// The existing ordinary generated resource startup can retain exact
+// source-defined error identities. Record only the same checked source
+// constructor shape here; no final stock/IR authority exists in this
+// diagnostic scratch graph, and no observer/effect/omission is inferred.
+func typedIRArchiveDiagnosticCheckedTextErrorRoot(l *typedIRLoader,p *Package,init *types.Initializer) bool {
+	if l==nil||l.c==nil||l.c.pkgs["errors"]!=nil||p==nil||p.Type==nil||p.Info==nil||
+		init==nil||init.Rhs==nil||len(init.Lhs)!=1||init.Lhs[0]==nil{return false}
+	errorType:=types.Universe.Lookup("error").Type()
+	if !types.Identical(init.Lhs[0].Type(),errorType){return false}
+	call,ok:=ast.Unparen(init.Rhs).(*ast.CallExpr)
+	if !ok||call==nil||call.Ellipsis.IsValid()||len(call.Args)!=1{return false}
+	callType:=p.Info.TypeOf(call)
+	if callType==nil||!types.Identical(callType,errorType){return false}
+	var imported *types.Package
+	for _,pkg:=range p.Type.Imports(){
+		if pkg==nil{return false}
+		if pkg.Path()!="errors"{continue}
+		if imported!=nil||pkg.Name()!="errors"||!pkg.Complete(){return false}
+		imported=pkg
+	}
+	if imported==nil{return false}
+	ctor,ok:=imported.Scope().Lookup("New").(*types.Func)
+	if !ok||ctor==nil||ctor.Origin()!=ctor||ctor.Pkg()!=imported||ctor.Parent()!=imported.Scope(){return false}
+	sig,_:=ctor.Type().(*types.Signature)
+	if !irStdSignature(sig,false,[]types.Type{types.Typ[types.String]},[]types.Type{errorType}){return false}
+	var obj types.Object
+	switch fun:=ast.Unparen(call.Fun).(type){
+	case *ast.Ident:obj=p.Info.Uses[fun]
+	case *ast.SelectorExpr:
+		if p.Info.Selections[fun]!=nil{return false}
+		q,ok:=ast.Unparen(fun.X).(*ast.Ident);if !ok{return false}
+		owner,ok:=p.Info.Uses[q].(*types.PkgName)
+		if !ok||owner==nil||owner.Pkg()!=p.Type||owner.Imported()!=imported{return false}
+		obj=p.Info.Uses[fun.Sel]
+	}
+	value:=p.Info.Types[ast.Unparen(call.Args[0])].Value
+	return obj==ctor&&value!=nil&&value.Kind()==constant.String
 }
 
 // Preserve the actual checker assignment unit: n:n is one RHS per
@@ -118,6 +162,8 @@ func typedIRArchiveDiagnosticPackageInitRoots(l *typedIRLoader,p *Package,
 			l.c.fs.File(init.Rhs.Pos())!=tf||l.c.fs.File(init.Rhs.End())!=tf{return fail()}
 		row:=typedIRArchiveDiagnosticInitRoot{Index:i,Owner:fmt.Sprintf("go.source-region/v1:%s#%s:%d",item.Package,raw.logical,ownerStart),
 			GoFile:raw.logical,GoSHA256:externalSHA(raw.raw),Start:lo,End:hi,SHA256:externalSHA(raw.raw[lo:hi]),
+			RHSIsCheckerConstant:typedIRCheckerConstant(p,init.Rhs),
+			RHSIsCheckedTextErrorConstructor:typedIRArchiveDiagnosticCheckedTextErrorRoot(l,p,init),
 			LHS:[]typedIRArchiveDiagnosticInitVar{}}
 		for j,v:=range init.Lhs{
 			id:=src.vars[j];actual,ok:=p.Info.Defs[id].(*types.Var)
@@ -165,6 +211,10 @@ func typedIRArchiveDiagnosticStartupRootCensus(l *typedIRLoader,profile typedIRG
 		row.Index=i
 		out.Packages=append(out.Packages,row)
 		out.VariableInitializers+=len(row.Initializers)
+		for _,init:=range row.Initializers{
+			if init.RHSIsCheckerConstant{out.CheckerConstantInitializers++}
+			if init.RHSIsCheckedTextErrorConstructor{out.CheckedTextErrorInitializers++}
+		}
 		out.ExplicitInitFunctions+=len(row.InitFunctions)
 	}
 	for name:=range entries{if !seen[name]{return fail("unprojected selected source startup owner")}}
