@@ -60,7 +60,7 @@ jobs:
           test "$(git rev-parse HEAD:go.mod)" = '3223af785ef8fd36f09ed8c6fe066122929e8197'
           printf '%s  %s\n' \
             '51a9ec547de51329e60b4c9c61669660cf67e27f26d1c285f937f4093f6c8ddb' scripts/verify/restore-v1-preflight-compiler-toolchain.py \
-            '1889314ba97e546309f3a345f324f61daa68956c38b167b45e64e9535558ba15' scripts/verify/verify-typed-ir-ordinary-resource-build-input-rejoin.py \
+            '7c80807e8642d47fd23debd3b3aad484333c45e33e062bed9c16144e711c54b2' scripts/verify/verify-typed-ir-ordinary-resource-build-input-rejoin.py \
             'e97631de915ea21ecf05801c2ee01d59818ba3e3479019a434266e0519e182e6' testdata/typed_ir/dual_local_resource_neutral/verify/historical-pr897-sixth-ordinary-positive-member-ledger.json \
             | sha256sum --strict --check
           test -z "$(git status --porcelain)"
@@ -89,8 +89,9 @@ jobs:
           }
           fetch_exact 17777774358 89017249 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$root/retained-go-preseed.zip"
           fetch_exact 17820775881 30637759 'c1d56ac65a4c1a0c57dfd218e135611c11877c2041ef88b081c4dcb706d0884c' "$root/retained-tool-metadata.zip"
+          fetch_exact 17843330769 133394 '5d3b857aa5d666d2c2a266d242093201635273179a562b55e8111ce62aee47e6' "$root/retained-current-baseline-stop.zip"
           python3 scripts/verify/restore-v1-preflight-compiler-toolchain.py --artifact "$root/retained-go-preseed.zip" --out "$root/sdk"
-      - name: Build current compiler and perform only two current ordinary translations
+      - name: Build current compiler and perform only revised current ordinary translation
         shell: bash
         run: |
           set -euo pipefail
@@ -113,7 +114,7 @@ jobs:
           python3 scripts/verify/verify-typed-ir-ordinary-resource-build-input-rejoin.py \
              --repository "$GITHUB_WORKSPACE" --compiler "$root/compiler" --go "$go" \
              --go-toolchain-custody "$root/sdk/TOOLCHAIN-CUSTODY.json" \
-             --historical-artifact "$root/retained-tool-metadata.zip" --evidence "$root/evidence"
+             --historical-artifact "$root/retained-tool-metadata.zip" --stopped-artifact "$root/retained-current-baseline-stop.zip" --evidence "$root/evidence"
           test -f "$root/evidence/RESULT.json"
           test -z "$(git status --porcelain)"
       - name: Retain current explicit translation and exact prior build-input rejoin evidence
