@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 5
+          fetch-depth: 6
       - name: Authenticate exact original source projection candidate
         shell: bash
         env:
@@ -36,16 +36,17 @@ jobs:
           test "$(git rev-parse HEAD^1^{tree})" = 'b802c55b6961b542d254725d1a02b7f21a457456'
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
-          test "$(git rev-parse "$EVENT_HEAD^")" = 'fe004a6009ef4705c310ea5eda825e3995e62bc6'
-          test "$(git rev-parse "$EVENT_HEAD^1^{tree}")" = '869335677fa5fbb9812f76d918846dd4f2900484'
-          test "$(git rev-parse "$EVENT_HEAD^^")" = '59203907976bf2e7feef69a0cf3863b48f3f71a6'
-          test "$(git rev-parse "$EVENT_HEAD^^^")" = "$EXPECTED_BASE"
-          test "$(git rev-parse "$EVENT_HEAD^1^1^{tree}")" = 'b71dc4599a5df92487f7321d96e9771945b695e2'
+          test "$(git rev-parse "$EVENT_HEAD^")" = 'b01931572cd5ae5a30da1ea6b56b25377e585915'
+          test "$(git rev-parse "$EVENT_HEAD^1^{tree}")" = 'c7a3e975c17c9f3d3405606d62aeee2ce830627f'
+          test "$(git rev-parse "$EVENT_HEAD^^")" = 'fe004a6009ef4705c310ea5eda825e3995e62bc6'
+          test "$(git rev-parse "$EVENT_HEAD^^^")" = '59203907976bf2e7feef69a0cf3863b48f3f71a6'
+          test "$(git rev-parse "$EVENT_HEAD^1^1^1^{tree}")" = 'b71dc4599a5df92487f7321d96e9771945b695e2'
+          test "$(git rev-parse "$EVENT_HEAD^^^^")" = "$EXPECTED_BASE"
           printf 'actual_base=%s\nactual_head=%s\ncheckout_tree=%s\n' "$EVENT_BASE" "$EVENT_HEAD" "$(git rev-parse HEAD^{tree})"
           expected="$(printf '%s\n' '.github/workflows/treedb-original597-v13-startup-projection.yml' 'internal/compiler/typed_ir.go' 'internal/compiler/typed_ir_archived_owned_deferred_startup_callables.go' 'internal/compiler/typed_ir_archived_owned_deferred_startup_callables_actual_test.go' 'internal/compiler/typed_ir_archived_owned_deferred_startup_callables_test.go' 'internal/compiler/typed_ir_archived_owned_library_global_census.go' 'internal/compiler/typed_ir_archived_retained_startup_cfg_preview.go' 'internal/compiler/typed_ir_archived_retained_startup_source_selection.go' 'internal/compiler/typed_ir_archived_retained_startup_source_selection_test.go' 'internal/compiler/typed_ir_callable.go' 'internal/compiler/typed_ir_instances.go' 'internal/compiler/typed_ir_lower.go' 'internal/compiler/typed_ir_owned_resource_v11_boundary.go' 'internal/compiler/typed_ir_owned_resource_v11_graph_observation.go' 'internal/compiler/typed_ir_owned_resource_v14_deferred_graph.go' 'internal/compiler/typed_ir_reachable_functions.go' 'internal/compiler/typed_ir_rust.go' 'scripts/verify/qualify-treedb-original597-v13-startup-projection.py' | LC_ALL=C sort)"
           test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
-          test "$(git diff --name-only --no-renames "$EVENT_HEAD^" "$EVENT_HEAD")" = '.github/workflows/treedb-original597-v13-startup-projection.yml'
-          test "$(git rev-parse HEAD:internal/compiler)" = '2a540b7101d876c2f6702961f65e2667ed21ebc2'
+          test "$(git diff --name-only --no-renames "$EVENT_HEAD^" "$EVENT_HEAD" | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-original597-v13-startup-projection.yml' 'internal/compiler/typed_ir_lower.go' | LC_ALL=C sort)"
+          test "$(git rev-parse HEAD:internal/compiler)" = 'f5173896ad638601ac1b243121f2191552589a52'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = '722ffac1de29ebbb1f0931dfdb51b6725d955934'
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
           printf '%s  %s\n' \
@@ -64,7 +65,7 @@ jobs:
             '0a27783679ab415cd68cb4f94edfcb2c8b2f283b38fcf9f9e74d8eceb2e86e40' internal/compiler/typed_ir_reachable_functions.go \
             '37c836b60068ddc4481d429c71137ff069b12d9a9a0cd0526f126d6eb2fc347e' internal/compiler/typed_ir.go \
             'e0086f99fa86475f40dd47e1727a6125ab2e56f0a5b15a1e102465ef624cd742' internal/compiler/typed_ir_rust.go \
-            '1b1fb8b4d9897679751974ddbc9f7e2cb2b556dabdfe4f38312e8e31bb0193b0' internal/compiler/typed_ir_lower.go \
+            '0b7f5ab58f6ea42b8d17033f1a68b29f0f5efb46fbdd3fcd5e7cbadaf9f2af6f' internal/compiler/typed_ir_lower.go \
             'c9963a3445eda465ec5ff025618b7e06ef43684f01e05b3d5e58d3e1d3f34c60' internal/compiler/typed_ir_archived_owned_library_global_census.go \
             'b793e8d54d9d0a61a6616c9d947b20446ac0edbdf52c842d845da176ea62f946' testdata/typed_ir/treedb_readonly_original_owned_hybrid/intent.json \
             '729bd6142e1ecec4cc9585ea4e91781746cb0507735678facc14bed060e7e7ac' testdata/typed_ir/treedb_readonly_original_owned_hybrid/hand_operations.rs \

@@ -226,7 +226,7 @@ func(l *irASTLower) packageInitializer(){
                 if cut.retainedStartup.program!=l.binding.Graph.selectedSourceProgram||l.program==cut.retainedStartup.program||l.program.archiveSource!=nil||
                     l.program.manualPlan!=nil||l.program.privateInitializerPartition!=nil||l.program.archiveStartupPreview!=cut.retainedStartup{l.bad(init.Rhs,"different private retained startup projection lowering")}
                 selected,err:=cut.retainedStartup.checkedInitializer(l.p,ordinal,init)
-                if err!=nil{l.bad(init.Rhs,"%s",err)}
+                if err!=nil{l.bad(init.Rhs,err.Error())}
                 if !selected{continue}
             }
         }
