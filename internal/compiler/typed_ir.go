@@ -297,6 +297,7 @@ type IRProgram struct {
 	IntBits int // effective Go target int width
 	GoSizes types.Sizes // exact target Sizes used by the actual source checker
 	privateBoundedValueAppend *typedIRPrivateBoundedValueAppendProof // explicit ordinary unobserved-capacity profile only
+	privateBoundedValueAppendPhases *typedIRPrivateBoundedValueAppendPhasesProof // separate grouped bounded growth/prefix profile only
 	InitPackages []IRPackageID // dependency-first source initialization order
 	StockPaths map[string]bool // authoritative go list Standard/Goroot export identities
 	StockProfile *typedIRStockProfile // same frozen loader environment and stock metadata

@@ -1,0 +1,116 @@
+name: Typed-IR grouped private bounded value append phases
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-private-bounded-value-append-phases.yml'
+      - '.github/actions/toolchain/**'
+      - 'internal/compiler/**'
+      - 'cli.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'scripts/verify/verify-private-bounded-value-append-phases.py'
+      - 'scripts/verify/verify-private-bounded-value-append.py'
+      - 'scripts/verify/verify-typed-ir.py'
+      - 'scripts/verify/verify-typed-ir-manual.py'
+      - 'testdata/typed_ir/private_bounded_value_append_phases/**'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-private-bounded-value-append-phases-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  bounded-append-phases:
+    name: Optional / explicit grouped private value append phases, min prefix, and observer refusals
+    if: ${{ github.head_ref == 'generic/private-bounded-value-append-phases' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Authenticate exact grouped source, ordinary renderer and independent verifier inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:internal/compiler)" = '1f2ba4784d1ca856002ef630a7fd6df1b126377e'
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = '09f9021dd1fd110ec7f8915be0d91b30496f5039'
+          printf '%s  %s\n' \
+            '2b837d208585f2fbc236b6964a166229d40aefbbaae16379237caec56b86f0ed' internal/compiler/typed_ir.go \
+            '5fad0f39bc2f348e1d1f6c73c2d78abd69542d7295c92fea2d206cdde77def02' internal/compiler/typed_ir_rust_memory.go \
+            'a87fd06cdb4e2576d977456537b1dcdef767184d6ec326e972174e63396c1a30' internal/compiler/typed_ir_rust.go \
+            'cbaa5c9d0655bb475dfa835c972bf7c763e701820ba78713db1703617cb3984a' internal/compiler/typed_ir_loader.go \
+            '803aa9adc647e2b46cb2f3147e775d0a61fc5a5f3f0fd6f8ae3d2689c6a05a88' internal/compiler/main.go \
+            '7448cd688a996b2bd455167cc638b2484d1f530f0127f35015c2f6db3964ed35' internal/compiler/typed_ir_private_bounded_value_append_phases_rust.go \
+            '10ece25326d456a16466b794c026b814939e63a35058975035b2b4a0f1a48645' internal/compiler/typed_ir_private_bounded_value_append_phases.go \
+            'b2a6325961bbe440c97121de7c628dd332c615b5a37f7efb5f729d6d6d24620d' internal/compiler/typed_ir_private_bounded_value_append_phases_neutral_ir_test.go \
+            'c0826385020b2f11dd217845d520e580ed49f84e80c35da349b226799c920f6e' internal/compiler/typed_ir_private_bounded_value_append_phases_neutral_source_test.go \
+            '6efa934bf8857d405d1fb99b6b2c84c647a751ac4030e2f1c05d8f6ddc8f11dc' testdata/typed_ir/private_bounded_value_append_phases/go.mod \
+            '550503b0fbcbcc9c5d15a61bd103997cc7086b70382cba03e1cb7a3d1e315292' testdata/typed_ir/private_bounded_value_append_phases/main.go \
+            '840eeb4bbd5a6ae8e260ce17f366df3d7fc27d57ebe8decb0a564b84c93f2098' testdata/typed_ir/private_bounded_value_append_phases/paired.go \
+            '1875f174886241519d3144b82e7b9d694eb5afa6ce1913eae89da06a1ae57f71' scripts/verify/verify-private-bounded-value-append-phases.py \
+            '0434be597e183e74827f6529b3bf788de9c8c8792cbb512e26827cad3379f4a2' internal/compiler/typed_ir_private_bounded_value_append.go \
+            '2bf56f23e14d786fd3949ce730e31c64845b3ef8b394674823707c74f7390629' internal/compiler/typed_ir_private_bounded_value_append_neutral_ir_test.go \
+            'f81b4238f694e9bb87b2844d40f72dc9638374885789c6b4b6822c12eb07f847' internal/compiler/runtime/go_memory.rs \
+            '5ad87fbea525920863339d214c02ec29664a9389702fcc5f6df103ec64bc0ea7' scripts/verify/verify-private-bounded-value-append.py \
+            'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py \
+            '5c29dd5e44b2e467990aee54d5a1661ac40d77f0a5d22eea0647a57a1fd071bf' scripts/verify/verify-typed-ir-manual.py | sha256sum --strict --check
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$RUNNER_TEMP/private-bounded-append-phases-compiler" .
+      - name: Verify the new grouped original checked-source and actual ordinary IR structural tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -p=2 -mod=readonly -count=1 ./internal/compiler \
+            -run '^TestTypedIRNeutral(PrivateAppendPhasesSource|GroupedPrivateAppendPhases)' \
+            > "$RUNNER_TEMP/private-bounded-append-phases-structure.stdout" \
+            2> "$RUNNER_TEMP/private-bounded-append-phases-structure.stderr"
+      - name: Compare original grouped ordinary Go and actual Go-free Rust debug/release, then compiler-only refusals
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(realpath "$RUNNER_TEMP")"
+          proof="$tmp/private-bounded-append-phases-proof"
+          python3 -IB scripts/verify/verify-private-bounded-value-append-phases.py \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" \
+            --compiler "$tmp/private-bounded-append-phases-compiler" \
+            --out "$proof"
+          test -f "$proof/RESULT.json"
+          test -f "$proof/PRIVATE-BOUNDED-APPEND-PHASES-RESULT.json"
+          test -f "$proof/debug-sources.d"
+          test -f "$proof/release-sources.d"
+      - name: Retain actual new grouped native/Rust receipts, raw Cargo prerequisites, and observer refusals
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-private-bounded-value-append-phases-proof
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/private-bounded-append-phases-compiler
+            ${{ runner.temp }}/private-bounded-append-phases-structure.stdout
+            ${{ runner.temp }}/private-bounded-append-phases-structure.stderr
+            ${{ runner.temp }}/private-bounded-append-phases-proof/*.json
+            ${{ runner.temp }}/private-bounded-append-phases-proof/*.status
+            ${{ runner.temp }}/private-bounded-append-phases-proof/*.stdout
+            ${{ runner.temp }}/private-bounded-append-phases-proof/*.stderr
+            ${{ runner.temp }}/private-bounded-append-phases-proof/*-sources.d
+            ${{ runner.temp }}/private-bounded-append-phases-proof/source/**
+            ${{ runner.temp }}/private-bounded-append-phases-proof/generated/**
+            ${{ runner.temp }}/private-bounded-append-phases-proof/negative/**

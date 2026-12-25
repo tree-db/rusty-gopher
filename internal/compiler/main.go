@@ -951,7 +951,7 @@ func Run() (exit int) {
 	closedSharedValueUnits := f.Bool("closed-shared-scalar-slice-tests", false, "qualify selected unit files for a closed shared scalar slice record")
 	closedSharedExternal := f.Bool("closed-shared-scalar-slice-external-example", false, "also select the complete closed external Example of the same value-record family")
 	out := f.String("out", "", "new output directory")
-	appendProfile := f.String("append-profile", "", "explicit Go heap-capacity profile (go1.26.3-linux-amd64-v1-heap; -noinline opts into returned rune-byte capacities; -purego selects original pure-Go build variants), or typed-ir-only private-bounded-value-append-v1 (proved unobserved capacity)")
+	appendProfile := f.String("append-profile", "", "explicit Go heap-capacity profile (go1.26.3-linux-amd64-v1-heap; -noinline opts into returned rune-byte capacities; -purego selects original pure-Go build variants), or typed-ir-only private-bounded-value-append-v1 (proved unobserved capacity) or private-bounded-value-append-phases-v1 (proved grouped bounded growth and same-slot min prefix)")
 	mode := f.String("postprocess", "fix", "fix (default), check, fmt, or none")
 	manualAdapters := f.String("manual-adapters", "", "explicit typed-ir local manual body manifest, ordinary command with --postprocess none")
 	manualMaintain := f.Bool("manual-maintain", false, "report manual/generated ownership and stable source contracts for a fresh typed-ir command output")
