@@ -517,7 +517,9 @@ func newTypedIRProgramWithOwnedLifecycle(c *Compiler,d *typedIRDependencyCapsule
 	dispositions *typedIRSelectedSourceDispositions,partition *typedIRSelectedPrivateInitializerPartition,
 	ordinary *typedIRManualOrdinaryResourceInput,archive *typedIROrdinaryArchivedSource,localResource *typedIRManualLocalResourceSource,
 	owned *typedIROwnedV7Input,captured ...map[*ast.File][]byte)(*IRProgram,error) {
-	if owned!=nil&&(archive!=nil||localResource!=nil||d!=nil||dispositions!=nil||partition!=nil||ordinary!=nil||len(captured)!=1){
+	ownedArchive:=archive!=nil&&archive.graph!=nil&&archive.graph.ownedSource!=nil
+	if ownedArchive!=(owned!=nil&&owned.archiveSourceIntent()||archive!=nil&&archive.ownedAuthor&&owned==nil){return nil,fmt.Errorf("different explicit archived owned source registry")}
+	if owned!=nil&&(archive!=nil&&!ownedArchive||localResource!=nil||d!=nil||dispositions!=nil||partition!=nil||ordinary!=nil||len(captured)!=1){
 		return nil,fmt.Errorf("different explicit v7 ordinary source registry")
 	}
 	if archive!=nil&&(localResource!=nil||d!=nil||dispositions!=nil||partition!=nil||archive.graph==nil||
@@ -591,6 +593,18 @@ func newTypedIRProgramWithOwnedLifecycle(c *Compiler,d *typedIRDependencyCapsule
 			p.Packages[id].Files=append(p.Packages[id].Files,fid)
 		}
 	}
+	if ownedArchive{
+        // The actual archive source checker has already verified the
+        // complete selected stock-only closure. Expose this census before
+        // provisional owned source binding, not a stock provider grant.
+        p.StockPaths=map[string]bool{}
+        for _,name:=range archive.graph.opaque{p.StockPaths[name]=true}
+        p.GoSizes=archive.graph.checker.sizes
+        var err error
+        p.InitPackages,err=archive.projectedStartupOrder(p)
+        if err!=nil{return nil,err}
+        if archive.ownedAuthor{return p,nil}
+    }
 	if ordinary!=nil{if err:=ordinary.bindProgram(p);err!=nil{return nil,err}}
 	if owned!=nil{if err:=owned.bindSource(p);err!=nil{return nil,err}}
 	if localResource!=nil{if err:=localResource.bindProgram(p);err!=nil{return nil,err}}
@@ -608,6 +622,7 @@ func newTypedIRProgramWithOwnedLifecycle(c *Compiler,d *typedIRDependencyCapsule
 					// graph provenance, not an emitted body or callable.
 					if dispositions!=nil&&dispositions.bodyless(pkg,d,obj){continue}
                     if archive!=nil&&archive.graph.resourceForeign!=nil&&archive.graph.resourceForeign.bodyless(pkg,d,obj){continue}
+                    if ownedArchive&&archive.graph.ownedSource.bodyless(pkg,d,obj){continue}
 					return nil,fmt.Errorf("untyped or external body in %s",file.Path)
 				}
 				if ordinary!=nil&&ordinary.ownedBody(obj.Origin())!=nil{continue}

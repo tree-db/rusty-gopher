@@ -46,6 +46,7 @@ type typedIROrdinaryArchivedSource struct {
 	compatibility     *typedIRArchivedCompatibility
 	origins           map[*ast.File]typedIROrdinaryArchivedOrigin
 	resourceForeignUse *typedIRSelectedSourceUseProof // final explicit resource v2 no-entry proof
+    ownedAuthor bool // internal author-only checked source registry, never emission
 }
 
 func typedIRArchiveSelectedRows(raw []byte) ([]typedIRSelectedListPackage, error) {
@@ -276,11 +277,20 @@ func prepareTypedIROrdinaryArchivedSource(root,dir string,probe *exec.Cmd,env ty
 }
 func prepareTypedIROrdinaryArchivedSourceWithResourceIntent(root,dir string,probe *exec.Cmd,env typedIRGoEnvironment,args,listArgs []string,
     resource bool,diagnostics ...*typedIRDiagnosticTxn)([]byte,*typedIROrdinaryArchivedSource,error){
+    return prepareTypedIROrdinaryArchivedSourceWithPolicies(root,dir,probe,env,args,listArgs,resource,false,false,diagnostics...)
+}
+func prepareTypedIROrdinaryArchivedSourceWithOwnedIntent(root,dir string,probe *exec.Cmd,env typedIRGoEnvironment,args,listArgs []string,
+    author bool,diagnostics ...*typedIRDiagnosticTxn)([]byte,*typedIROrdinaryArchivedSource,error){
+    return prepareTypedIROrdinaryArchivedSourceWithPolicies(root,dir,probe,env,args,listArgs,false,true,author,diagnostics...)
+}
+func prepareTypedIROrdinaryArchivedSourceWithPolicies(root,dir string,probe *exec.Cmd,env typedIRGoEnvironment,args,listArgs []string,
+    resource,owned,author bool,diagnostics ...*typedIRDiagnosticTxn)([]byte,*typedIROrdinaryArchivedSource,error){
+    if resource&&owned||author&&!owned{return nil,nil,fmt.Errorf("different explicit archived source policies")}
 	if len(diagnostics)>1{return nil,nil,fmt.Errorf("different archive source admission diagnostic transaction")}
 	if !typedIROrdinaryArchiveEligible(root, probe, env) {
 		return nil, nil, fmt.Errorf("missing controlled archived ordinary package discovery profile")
 	}
-	s := &typedIROrdinaryArchivedSource{root: root, cache: env.GOMODCACHE, probe: probe, envArgs: slices.Clone(args), listArgs: slices.Clone(listArgs), env: env}
+	s := &typedIROrdinaryArchivedSource{root: root, cache: env.GOMODCACHE, probe: probe, envArgs: slices.Clone(args), listArgs: slices.Clone(listArgs), env: env,ownedAuthor:author}
 	mod, sum, err := s.captureInputs()
 	if err != nil {
 		return nil, nil, err
@@ -301,7 +311,7 @@ func prepareTypedIROrdinaryArchivedSourceWithResourceIntent(root,dir string,prob
 		admission=&typedIRArchiveAdmissionReport{}
 		d.archiveAdmission=admission
 	}
-	s.graph, err = checkTypedIRArchivedSourceGraphWithResourceIntent(root,s.env,s.rows,s.pin,resource,admission)
+	s.graph, err = checkTypedIRArchivedSourceGraphWithPolicies(root,s.env,s.rows,s.pin,resource,owned,admission)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -315,6 +325,7 @@ func prepareTypedIROrdinaryArchivedSourceWithResourceIntent(root,dir string,prob
 	}
 	s.compatibility,err=prepareTypedIRArchivedCompatibility(s.env,s.graph)
 	if err!=nil{return nil,nil,err}
+    if owned&&s.compatibility!=nil{return nil,nil,fmt.Errorf("explicit archived owned source requires current runtime defaults")}
 	if _,err=typedIRArchivedStartupSchedule(s.rows);err!=nil{
 		return nil,nil,err
 	}
@@ -326,6 +337,15 @@ func prepareTypedIROrdinaryArchivedSourceWithResourceIntent(root,dir string,prob
 		}
 		suffix := strings.TrimPrefix(strings.TrimPrefix(id, p.Module.Path), "/")
 		for i, f := range p.Files {
+            if owned{
+                logical,e:=filepath.Rel(root,s.graph.checker.c.fs.PositionFor(f.Pos(),false).Filename)
+                if e!=nil{return nil,nil,e}
+                logical=filepath.ToSlash(logical);base:=path.Base(logical)
+                rel:=path.Join(p.Module.Path+"@"+p.Module.Version,suffix,base)
+                if logical!="@modules/"+rel||!slices.Contains(p.GoFiles,base){return nil,nil,fmt.Errorf("different actual archived owned source origin")}
+                s.origins[f]=typedIROrdinaryArchivedOrigin{logical,filepath.Join(s.cache,filepath.FromSlash(rel)),id}
+                continue
+            }
 			rel := path.Join(p.Module.Path+"@"+p.Module.Version, suffix, p.GoFiles[i])
 			s.origins[f] = typedIROrdinaryArchivedOrigin{"@modules/" + rel, filepath.Join(s.cache, filepath.FromSlash(rel)), id}
 		}
@@ -363,12 +383,12 @@ func (s *typedIROrdinaryArchivedSource) verify(p *IRProgram) error {
 	}
 	// Shared archive checker reopens archives and extracted complete
 	// package inventories, and authenticates the exact bytes again.
-	graph, err := checkTypedIRArchivedSourceGraphWithResourceIntent(s.root,s.env,rows,pin,s.graph.resourceForeign!=nil)
+	graph, err := checkTypedIRArchivedSourceGraphWithPolicies(s.root,s.env,rows,pin,s.graph.resourceForeign!=nil,s.graph.ownedSource!=nil)
 	if err != nil {
 		return err
 	}
 	if graph.main != s.graph.main || !slices.Equal(graph.opaque, s.graph.opaque)||!reflect.DeepEqual(graph.runtimeRoots,s.graph.runtimeRoots)||
-        !typedIRSameArchivedResourceForeign(graph.resourceForeign,s.graph.resourceForeign) {
+        !typedIRSameArchivedResourceForeign(graph.resourceForeign,s.graph.resourceForeign)||!typedIRSameArchivedOwnedSource(graph.ownedSource,s.graph.ownedSource) {
 		return fmt.Errorf("archived ordinary dependency graph changed")
 	}
 	compatibility,err:=prepareTypedIRArchivedCompatibility(s.env,graph)
@@ -484,6 +504,7 @@ func(s *typedIROrdinaryArchivedSource) appendResourceForeignReceipt(p *IRProgram
     return nil
 }
 func (s *typedIROrdinaryArchivedSource) appendReceipt(p *IRProgram) error {
+    if s!=nil&&s.graph!=nil&&s.graph.ownedSource!=nil{return fmt.Errorf("explicit archived owned source emission requires complete actual reached-source and original startup ownership proof")}
     if err:=s.appendResourceForeignReceipt(p);err!=nil{return err}
 	compatibility,err:=s.compatibilityReceipt(p)
 	if err!=nil{return err}

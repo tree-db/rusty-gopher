@@ -74,7 +74,7 @@ func prepareTypedIRReachableFunctions(p *IRProgram,extraRoots ...typedIRRoot)(*t
 	if p.manualPlan!=nil&&p.manualPlan.program!=p{return nil,fmt.Errorf("different actual manual source plan")}
 	var selectedSource *IRProgram
 	if p.selectedSourceDispositions!=nil||p.privateInitializerPartition!=nil||p.manualOrdinaryResources!=nil||
-		p.manualLocalResourcePlan!=nil||p.manualLocalResourceSource!=nil{selectedSource=p}
+		p.manualLocalResourcePlan!=nil||p.manualLocalResourceSource!=nil||p.archiveSource!=nil&&p.archiveSource.graph!=nil&&p.archiveSource.graph.ownedSource!=nil{selectedSource=p}
 	q,err:=buildTypedIRInstanceGraphWithSourcePolicies(order,roots,p.manualPlan,selectedSource)
 	if err!=nil {return nil,err}
 

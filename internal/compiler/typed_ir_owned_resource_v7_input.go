@@ -19,6 +19,7 @@ import (
 const typedIROwnedV7Schema="go2rust-manual-adapters/v7"
 const typedIROwnedV8Schema="go2rust-manual-adapters/v8"
 const typedIROwnedV9Schema="go2rust-manual-adapters/v9"
+const typedIROwnedV10Schema="go2rust-manual-adapters/v10"
 
 type typedIROwnedV7ResourceSpec struct{
 	Package string `json:"package"`
@@ -30,7 +31,18 @@ type typedIROwnedV7ResourceSpec struct{
 	RustSHA256 string `json:"rust_sha256"`
 	State string `json:"state"`
 }
+type typedIROwnedV10ChildSpec struct{
+ Package string `json:"package"`
+ Type string `json:"type"`
+ GoFile string `json:"go_file"`
+ GoSHA256 string `json:"go_sha256"`
+ TypeSHA256 string `json:"type_sha256"`
+ State string `json:"state"`
+}
 type typedIROwnedV7AdapterSpec struct{
+ Owner string `json:"owner,omitempty"`
+ Delegate string `json:"delegate,omitempty"`
+ DelegateFields []string `json:"delegate_fields,omitempty"`
 	ID string `json:"id"`
 	Function string `json:"function"`
 	Mode string `json:"mode"`
@@ -52,6 +64,7 @@ type typedIROwnedV7RootSpec struct{
 type typedIROwnedV7Manifest struct{
 	Schema string `json:"schema"`
 	Resource typedIROwnedV7ResourceSpec `json:"resource"`
+ Child *typedIROwnedV10ChildSpec `json:"child,omitempty"`
 	Adapters []typedIROwnedV7AdapterSpec `json:"adapters"`
 	ErrorRoots []typedIROwnedV7RootSpec `json:"error_roots"`
 }
@@ -61,6 +74,7 @@ type typedIROwnedV7Operation struct{
 	guard *typedIROwnedLifecycleGuard
 	roots []*types.Var
 	visibleByte *typedIROwnedVisibleByteProof
+ delegated *typedIROwnedDelegatedRead
 }
 type typedIROwnedV7ErrorRoot struct{
 	spec typedIROwnedV7RootSpec
@@ -84,6 +98,8 @@ type typedIROwnedV7Input struct{
 	rootBindings map[*types.Var]*typedIROwnedV7ErrorRoot
 	forwardSource *typedIROwnedForwarderSourcePlan
 	forwardIR *typedIROwnedForwardedIRProof
+ derived *typedIROwnedV10Plan
+ archiveCut *typedIROwnedV11Manifest
 }
 
 func typedIROwnedV7Decode(raw []byte)(typedIROwnedV7Manifest,error){
@@ -94,12 +110,28 @@ func typedIROwnedV7Decode(raw []byte)(typedIROwnedV7Manifest,error){
 	if _,err:=d.Token();err!=io.EOF{return fail()}
 	var header struct{Schema string `json:"schema"`}
 	if err:=json.Unmarshal(raw,&header);err!=nil{return out,err}
-	if header.Schema!=typedIROwnedV7Schema&&header.Schema!=typedIROwnedV8Schema&&header.Schema!=typedIROwnedV9Schema{return fail()}
-	fields,err:=typedIRDependencyCapsuleKeys(raw,"schema","resource","adapters","error_roots")
+	if header.Schema!=typedIROwnedV7Schema&&header.Schema!=typedIROwnedV8Schema&&header.Schema!=typedIROwnedV9Schema&&header.Schema!=typedIROwnedV10Schema{return fail()}
+	manifestKeys:=[]string{"schema","resource","adapters","error_roots"}
+ if header.Schema==typedIROwnedV10Schema{manifestKeys=append(manifestKeys,"child")}
+ fields,err:=typedIRDependencyCapsuleKeys(raw,manifestKeys...)
 	if err!=nil{return out,err}
 	if _,err=typedIRDependencyCapsuleKeys(fields["resource"],"package","type","go_file","go_sha256","type_sha256","rust_file","rust_sha256","state");err!=nil{return out,err}
 	adapterKeys:=[]string{"id","function","mode","hand","go_file","go_sha256","declaration_sha256","body_sha256","abi_sha256"}
-	if header.Schema==typedIROwnedV7Schema{
+ if header.Schema==typedIROwnedV10Schema{
+  if _,err=typedIRDependencyCapsuleKeys(fields["child"],"package","type","go_file","go_sha256","type_sha256","state");err!=nil{return out,err}
+  var rows []json.RawMessage
+  if err=json.Unmarshal(fields["adapters"],&rows);err!=nil||rows==nil{return fail()}
+  for _,row:=range rows{
+   var shape map[string]json.RawMessage
+   if err=json.Unmarshal(row,&shape);err!=nil||shape==nil{return fail()}
+   keys:=append(append([]string{},adapterKeys...),"owner")
+   var role,mode string
+   if err=json.Unmarshal(shape["owner"],&role);err!=nil{return out,err}
+   if err=json.Unmarshal(shape["mode"],&mode);err!=nil{return out,err}
+   if role=="child"&&mode=="read_owned"{keys=append(keys,"delegate","delegate_fields")}
+   if _,err=typedIRDependencyCapsuleKeys(row,keys...);err!=nil{return out,err}
+  }
+ }else if header.Schema==typedIROwnedV7Schema{
 		if err=typedIRDependencyCapsuleArray(fields["adapters"],adapterKeys...);err!=nil{return out,err}
 	}else{
 		var rows []json.RawMessage
@@ -124,7 +156,8 @@ func typedIROwnedV7Decode(raw []byte)(typedIROwnedV7Manifest,error){
 		!typedIRManualRelative(r.RustFile,".rs")||!typedIRManualCanonicalDigest(r.RustSHA256)||!typedIROwnedLifecycleRustIdent(r.State){
 		return fail()
 	}
-	seen,hand:=map[string]bool{},map[string]bool{}
+	if out.Schema==typedIROwnedV10Schema{return typedIROwnedV10ValidateManifest(out)}
+ seen,hand:=map[string]bool{},map[string]bool{}
 	counts:=map[string]int{}
 	visibleCount:=0
 	for _,a:=range out.Adapters{
@@ -159,12 +192,18 @@ func prepareTypedIROwnedV7Input(src,name string)(*typedIROwnedV7Input,error){
 	path,raw,err:=typedIRManualInputBytes(&IRProgram{Compiler:&Compiler{root:src}},name)
 	if err!=nil{return nil,nil}
 	var envelope struct{Schema string `json:"schema"`}
-	if err=json.Unmarshal(raw,&envelope);err!=nil||envelope.Schema!=typedIROwnedV7Schema&&envelope.Schema!=typedIROwnedV8Schema&&envelope.Schema!=typedIROwnedV9Schema{return nil,nil}
+	if err=json.Unmarshal(raw,&envelope);err!=nil{return nil,nil}
+ if envelope.Schema==typedIROwnedV11Schema{
+  m,err:=typedIROwnedV11Decode(raw);if err!=nil{return nil,err}
+  return &typedIROwnedV7Input{path:path,root:filepath.Dir(path),raw:append([]byte(nil),raw...),manifest:typedIROwnedV7Manifest{Schema:m.Schema,Resource:m.Resource},archiveCut:&m},nil
+ }
+ if envelope.Schema!=typedIROwnedV7Schema&&envelope.Schema!=typedIROwnedV8Schema&&envelope.Schema!=typedIROwnedV9Schema&&envelope.Schema!=typedIROwnedV10Schema{return nil,nil}
 	m,err:=typedIROwnedV7Decode(raw);if err!=nil{return nil,err}
 	return &typedIROwnedV7Input{path:path,root:filepath.Dir(path),raw:append([]byte(nil),raw...),manifest:m},nil
 }
 
 func (in *typedIROwnedV7Input) bindSource(p *IRProgram)error{
+ if in!=nil&&in.archiveSourceIntent(){return in.bindArchiveSourceCut(p)}
 	fail:=func(reason string)error{return fmt.Errorf("unproved exact v7 owned-resource source: %s",reason)}
 	if in==nil||p==nil||p.Compiler==nil||p.Compiler.fs==nil||p.ownedV7!=in||in.program!=nil||len(p.Files)<2||
 		p.archiveSource!=nil||p.manualOrdinaryResources!=nil||p.selectedSourceDispositions!=nil||p.localSourceDisposition!=nil{
@@ -197,7 +236,20 @@ func (in *typedIROwnedV7Input) bindSource(p *IRProgram)error{
 	if err!=nil||sha!=r.TypeSHA256{return fail("exact original nominal TypeSpec pin")}
 	physical,hand,err:=typedIRManualRustBytes(in.root,r.RustFile)
 	if err!=nil||typedIRManualDigest(hand)!=r.RustSHA256{return fail("exact shared user hand asset")}
-	var contracts []*typedIROwnedLifecycleContract
+	if in.manifest.Schema==typedIROwnedV10Schema{
+  // The actual module snapshot is already captured by the loader.
+  // Source-only delegated/view proofs independently call the common
+  // snapshot check before a terminal type is admitted. Bind only the
+  // program identity provisionally; keep all terminal/ABI fields in
+  // a private staged input until every source proof succeeds.
+  if in.modules==nil||in.owner!=nil||in.typeNode!=nil||in.typeFile!=0||len(in.operations)!=0||in.derived!=nil{return fail("actual unbound derived source module snapshot")}
+  in.program=p
+  staged:=*in
+  if err:=staged.bindDerivedSource(p,pkg,owner,nominal,fid,physical,hand);err!=nil{in.program=nil;return err}
+  *in=staged
+  return nil
+ }
+ var contracts []*typedIROwnedLifecycleContract
 	ops:=[]*typedIROwnedV7Operation{}
 	by:=map[*types.Func]*typedIROwnedV7Operation{}
 	var construct,retire *typedIROwnedV7Operation
@@ -258,45 +310,8 @@ func (in *typedIROwnedV7Input) bindSource(p *IRProgram)error{
 			}else if _,ok:=typedIROwnedLifecycleRustScalar(t);!ok{return fail("actual direct scalar or fresh bytes result")}
 		}
 	}
-	// Exact actual global initialization declarations and RHS pins are
-	// separate from operation body/ABI custody, including when a root
-	// happens to live in another original file of the same package.
-	neededRoots:=map[*types.Var]bool{}
-	for _,op:=range ops{for _,v:=range op.roots{neededRoots[v]=true}}
-	rootBindings:=map[*types.Var]*typedIROwnedV7ErrorRoot{}
-	for _,spec:=range in.manifest.ErrorRoots{
-		v,_:=pkg.Type.Scope().Lookup(spec.Variable).(*types.Var)
-		if v==nil||!neededRoots[v]||rootBindings[v]!=nil||!types.Identical(v.Type(),types.Universe.Lookup("error").Type()){return fail("exact selected returned source root roster")}
-		var init *types.Initializer
-		for _,x:=range pkg.Info.InitOrder{
-			if x==nil{return fail("actual checked source initializer")}
-			for _,lhs:=range x.Lhs{if lhs==v{
-				if init!=nil||len(x.Lhs)!=1{return fail("exact single root initializer")};init=x
-			}}
-		}
-		if init==nil||init.Rhs==nil{return fail("actual selected source root initializer")}
-		found:=false
-		for _,f:=range pkg.Files{
-			id:=p.fileIDs[f];if id==0||int(id)>=len(p.Files){return fail("actual root source file")}
-			for _,node:=range f.Decls{
-				g,ok:=node.(*ast.GenDecl);if !ok||g.Tok!=token.VAR{continue}
-				for _,raw:=range g.Specs{
-					d,ok:=raw.(*ast.ValueSpec);if !ok{continue}
-					for _,name:=range d.Names{if pkg.Info.Defs[name]==v{
-						if found||len(d.Names)!=1||len(d.Values)!=1||d.Values[0]!=init.Rhs||
-							p.Files[id].Path!=spec.GoFile||typedIRManualDigest(p.Files[id].Source)!=spec.GoSHA256{return fail("exact original root declaration file")}
-						declSHA,e:=typedIRManualMaintenanceRegionSHA(p,id,d);if e!=nil{return e}
-						rhsSHA,e:=typedIRManualMaintenanceRegionSHA(p,id,init.Rhs);if e!=nil{return e}
-						if declSHA!=spec.DeclarationSHA256||rhsSHA!=spec.RHSSHA256{return fail("exact original root declaration/RHS pins")}
-						found=true
-					}}
-				}
-			}
-		}
-		if !found{return fail("actual original global root source")}
-		rootBindings[v]=&typedIROwnedV7ErrorRoot{spec:spec,variable:v}
-	}
-	if len(rootBindings)!=len(neededRoots){return fail("complete actual returned source error root roster")}
+	rootBindings,err:=in.sourceErrorRoots(p,pkg,ops)
+ if err!=nil{return err}
 	var forward *typedIROwnedForwarderSourcePlan
 	if in.manifest.Schema==typedIROwnedV9Schema{
 		forward,err=prepareTypedIROwnedForwarderSourcePlan(p,owner,contracts);if err!=nil{return err}
@@ -321,5 +336,5 @@ func (in *typedIROwnedV7Input) bindSource(p *IRProgram)error{
 }
 
 func (in *typedIROwnedV7Input) terminal(p *IRProgram,n *types.Named)bool{
-	return in!=nil&&p!=nil&&in.program==p&&p.ownedV7==in&&n!=nil&&n==in.owner&&in.typeNode!=nil&&len(in.operations)>0
+	return in!=nil&&p!=nil&&in.program==p&&p.ownedV7==in&&n!=nil&&(n==in.owner||in.manifest.Schema==typedIROwnedV10Schema&&in.derived!=nil&&n==in.derived.child)&&in.typeNode!=nil&&len(in.operations)>0
 }

@@ -596,11 +596,11 @@ func (m *typedIRManualPlan) bind(b *typedIRInstanceBindings,
 		if d.receiver==nil{
 			if f.Receiver!=0||d.signature.Recv()!=nil{return nil,fmt.Errorf("different v7 constructor receiver")}
 		}else{
-			if d.receiver!=m.ownedV7.owner||d.spec.ReceiverMode!=typedIROwnedV7ReceiverMode||f.Receiver==0||int(f.Receiver)>=len(p.Symbols)||d.signature.Recv()==nil{return nil,fmt.Errorf("missing actual v7 receiver slot")}
+			if !m.ownedV7.terminal(p,d.receiver)||d.spec.ReceiverMode!=typedIROwnedV7ReceiverMode||f.Receiver==0||int(f.Receiver)>=len(p.Symbols)||d.signature.Recv()==nil{return nil,fmt.Errorf("missing actual v7 receiver slot")}
 			r:=p.Symbols[f.Receiver];obj:=d.signature.Recv()
 			if r.ID!=f.Receiver||r.Kind!=IRSymbolVar||r.Global||r.Object!=obj||r.Type==0||int(r.Type)>=len(p.Types)||!types.Identical(p.Types[r.Type].Go,obj.Type()){return nil,fmt.Errorf("different actual v7 receiver ABI")}
 			ptr:=p.Types[r.Type]
-			if ptr.Kind!=IRTypePointer||ptr.Elem==0||int(ptr.Elem)>=len(p.Types)||p.Types[ptr.Elem].Go!=m.ownedV7.owner||p.Types[ptr.Elem].Underlying!=0{return nil,fmt.Errorf("different actual v7 opaque terminal pointer")}
+			if ptr.Kind!=IRTypePointer||ptr.Elem==0||int(ptr.Elem)>=len(p.Types)||p.Types[ptr.Elem].Go!=d.receiver||p.Types[ptr.Elem].Underlying!=0{return nil,fmt.Errorf("different actual v7 opaque terminal pointer")}
 			out.receiver=r.Type
 		}
 	}else if d.receiver==nil{
@@ -692,6 +692,8 @@ type typedIRManualArtifact struct {
 	OwnedOperation string `json:"owned_operation,omitempty"`
 	HandSymbol string `json:"hand_symbol,omitempty"`
 	VisibleByteInput *typedIROwnedVisibleByteReceipt `json:"visible_byte_input,omitempty"`
+ OperationOwner string `json:"operation_owner,omitempty"`
+ DelegatedRead *typedIROwnedDelegatedRead `json:"delegated_read,omitempty"`
 	Wrapper,Source []byte `json:"-"`
 }
 

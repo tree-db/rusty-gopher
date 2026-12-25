@@ -81,7 +81,8 @@ func buildTypedIRInstanceGraphWithSourcePolicies(order []*Package,roots []typedI
 		ordinary:=sourceProgram.manualOrdinaryResources
 		capsule:=sourceProgram.manualLocalResourcePlan
 		capsuleSource:=sourceProgram.manualLocalResourceSource
-		if sourceProgram.manualPlan!=manual||(plan==nil&&ordinary==nil&&capsule==nil)||
+		ownedArchive:=sourceProgram.archiveSource!=nil&&sourceProgram.archiveSource.graph!=nil&&sourceProgram.archiveSource.graph.ownedSource!=nil&&sourceProgram.ownedV7!=nil&&sourceProgram.ownedV7.archiveSourceIntent()
+		if sourceProgram.manualPlan!=manual||(plan==nil&&ordinary==nil&&capsule==nil&&!ownedArchive)||
 			(plan!=nil&&!plan.matchesCompiler(sourceProgram.Compiler))||
 			(capsule==nil)!=(capsuleSource==nil)||(ordinary!=nil&&capsule!=nil){
 			return nil,fmt.Errorf("instance graph: different actual selected source disposition")
@@ -167,6 +168,15 @@ func buildTypedIRInstanceGraphWithSourcePolicies(order []*Package,roots []typedI
             d,ok:=q.decls[origin]
             if !ok||receipt==nil||receipt.origin!=origin||receipt.pkg!=d.p||receipt.decl!=d.decl||q.packages[origin.Pkg()]!=d.p||
                 !a.bodyless(d.p,d.decl,origin){return nil,fmt.Errorf("different actual archived resource bodyless declaration")}
+        }
+    }
+	if sourceProgram!=nil&&sourceProgram.archiveSource!=nil&&sourceProgram.archiveSource.graph.ownedSource!=nil{
+        a:=sourceProgram.archiveSource.graph.ownedSource
+        if sourceProgram.ownedV7==nil||!sourceProgram.ownedV7.archiveSourceIntent()||a.compiler!=sourceProgram.Compiler{return nil,fmt.Errorf("different actual archived owned source foreign graph")}
+        for origin,receipt:=range a.bodylessOrigins{
+            d,ok:=q.decls[origin]
+            if !ok||receipt==nil||receipt.origin!=origin||receipt.pkg!=d.p||receipt.decl!=d.decl||q.packages[origin.Pkg()]!=d.p||
+                !a.bodyless(d.p,d.decl,origin){return nil,fmt.Errorf("different actual archived owned source bodyless declaration")}
         }
     }
 	if err:=q.checkLocalResourceDeclarations();err!=nil{return nil,err}
@@ -405,6 +415,18 @@ func(q *typedIRInstanceGraph) foreignBodylessFailure(fn *types.Func,use ast.Node
         span:=p.SpanNode(use);pos:=p.Compiler.fs.PositionFor(use.Pos(),false)
         if span.File==0||!pos.IsValid(){return fmt.Errorf("archived resource foreign body is reached: %s",row.id)}
         return irLowerFailure{pos:use.Pos(),source:pos,span:span,reason:"archived resource foreign body is reached: "+row.id}
+    }
+    if p.archiveSource!=nil&&p.archiveSource.graph.ownedSource!=nil{
+        a:=p.archiveSource.graph.ownedSource;origin:=fn.Origin();row:=a.bodylessOrigins[origin]
+        if row==nil{return nil}
+        d,ok:=q.decls[origin]
+        if !ok||row.origin!=origin||row.pkg!=d.p||row.decl!=d.decl||!a.bodyless(d.p,d.decl,origin){
+            return fmt.Errorf("changed actual archived owned source bodyless declaration")
+        }
+        if use==nil{use=row.decl.Name}
+        span:=p.SpanNode(use);pos:=p.Compiler.fs.PositionFor(use.Pos(),false)
+        if span.File==0||!pos.IsValid(){return fmt.Errorf("archived owned source foreign body is reached: %s",row.id)}
+        return irLowerFailure{pos:use.Pos(),source:pos,span:span,reason:"archived owned source foreign body is reached: "+row.id}
     }
 	if plan==nil{
 		if p.manualOrdinaryResources==nil{

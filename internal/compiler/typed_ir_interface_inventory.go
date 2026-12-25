@@ -223,6 +223,10 @@ func collectTypedIRInterfaceInventory(p *IRProgram,bindings ...*typedIRInstanceB
         for bi,b:=range f.Blocks{
             for oi,i:=range b.Instrs{
                 switch i.Op{
+                case IRManualInvoke:
+                    if p.ownedV7!=nil&&p.ownedV7.manifest.Schema==typedIROwnedV10Schema{
+                        if _,err:=p.ownedV7.derivedInventoryBox(p,q,f,i);err!=nil{return nil,err}
+                    }
                 case IRBox,IRTypeAssert:
                     if len(i.Inputs)!=1 || i.Type==0 || int(i.Type)>=len(p.Types) {
                         return nil,fmt.Errorf("malformed typed interface conversion or assertion")

@@ -329,9 +329,8 @@ func verifyTypedIRManualMethodUses(p *IRProgram, b *typedIRInstanceBindings, act
 			}
 		}
 	}
-	if len(seen) != len(expected) || len(seenMethods) != len(methods) {
-		return fmt.Errorf("incomplete actual direct manual value method use census")
-	}
+	if len(seen) != len(expected) {return fmt.Errorf("incomplete actual direct manual value method use census")}
+ for _,own:=range methods{if !seenMethods[own]&&(p.ownedV7==nil||!p.ownedV7.derivedMissingDirect(own)){return fmt.Errorf("incomplete actual direct manual value method use census")}}
 	return nil
 }
 
@@ -354,7 +353,11 @@ func verifyTypedIRManualMethodInterfaceScope(p *IRProgram, b *typedIRInstanceBin
 		q == nil || q.program != p || q.familyBindings != b || q.inventoryPending {
 		return fmt.Errorf("missing actual final interface scope for manual value method")
 	}
-	seen := map[IRTypeID]bool{}
+	var derived *typedIROwnedV10DynamicProof
+ if p.ownedV7!=nil&&p.ownedV7.manifest.Schema==typedIROwnedV10Schema{
+  var err error;derived,err=p.ownedV7.verifyDerivedDynamicScope(p,b,q);if err!=nil{return err}
+ }
+ seen := map[IRTypeID]bool{}
 	for _, d := range q.dynamic {
 		if d == nil || d.ID == 0 || seen[d.ID] ||
 			!typedIRMethodSiteIdentical(typedIRMethodSiteType(p, d.ID), d.Go) {
@@ -369,8 +372,8 @@ func verifyTypedIRManualMethodInterfaceScope(p *IRProgram, b *typedIRInstanceBin
 				return fmt.Errorf("missing actual dynamic method inventory")
 			}
 			if origins[m.Method.Origin()] && (q.boxed[d.ID] || q.fmtNestedMethods[d.ID] == m.ID) {
-				return fmt.Errorf("manual value method cannot be selected through a boxed or dynamic receiver")
-			}
+    if derived==nil||d.ID!=derived.childID||q.fmtNestedMethods[d.ID]!=0||!derived.selectedMethod(m.Selection,m.Method.Origin(),q.methodSymbols[m.Selection]){return fmt.Errorf("manual value method cannot be selected through a boxed or dynamic receiver")}
+   }
 		}
 	}
 	for id, boxed := range q.boxed {
@@ -388,8 +391,8 @@ func verifyTypedIRManualMethodInterfaceScope(p *IRProgram, b *typedIRInstanceBin
 			return fmt.Errorf("missing actual interface method selection")
 		}
 		if method, ok := selection.Obj().(*types.Func); ok && origins[method.Origin()] {
-			return fmt.Errorf("manual value method cannot be selected through an interface method")
-		}
+   if derived==nil||!derived.selectedMethod(selection,method.Origin(),q.methodSymbols[selection]){return fmt.Errorf("manual value method cannot be selected through an interface method")}
+  }
 	}
 	return nil
 }
