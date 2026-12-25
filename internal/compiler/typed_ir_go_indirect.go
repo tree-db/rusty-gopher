@@ -177,9 +177,9 @@ func typedIRGoIndirectSourceCalls(p *IRProgram,param typedIRGoIndirectParam)(map
 // Final source/IR authority for each actual entered owner call. The
 // complete literal family is checked before a bare fn pointer can be
 // extracted; local Rc callable values remain non-Send.
-func typedIRGoIndirectFamily(b *typedIRInstanceBindings,f *IRFunction,i IRInstr)([]*IRFunction,error){
+func typedIRGoIndirectFamily(b *typedIRInstanceBindings,scheduler *typedIRRuntimeTargetProvider,f *IRFunction,i IRInstr)([]*IRFunction,error){
     fail:=func()([]*IRFunction,error){return nil,fmt.Errorf("go indirect invocation requires a complete direct generated function parameter family")}
-    if b==nil||b.Program==nil||b.Graph==nil||!typedIRConcurrentSelectScope(b.Program){return fail()}
+    if b==nil||b.Program==nil||b.Graph==nil||!typedIRConcurrentSelectScopeWithRuntime(b.Program,scheduler){return fail()}
     p:=b.Program
     if err:=verifyTypedIRGoIndirectInstruction(p,f,i);err!=nil{return nil,err}
     sourceCall:=typedIRGoIndirectSource(p,f,i)
@@ -243,14 +243,14 @@ func typedIRGoIndirectFamily(b *typedIRInstanceBindings,f *IRFunction,i IRInstr)
         }}
     }
     if len(seen)!=len(sites)||len(result)==0{return fail()}
-    for _,target:=range result{if err:=typedIRGoWorkerGraph(p,target,false);err!=nil{return nil,err}}
+    for _,target:=range result{if err:=typedIRGoWorkerGraph(p,target,false,scheduler);err!=nil{return nil,err}}
     return result,nil
 }
 
 func(e irRustEmitter) memoryGoIndirect(i IRInstr)(string,bool,error){
     var bindings *typedIRInstanceBindings
     if e.interfaces!=nil&&e.interfaces.stock!=nil&&e.interfaces.stock.program==e.p{bindings=e.interfaces.stock.bindings}
-    if _,err:=typedIRGoIndirectFamily(bindings,e.fn,i);err!=nil{return "",true,err}
+    if _,err:=typedIRGoIndirectFamily(bindings,e.concurrencyRuntimeLeaf(),e.fn,i);err!=nil{return "",true,err}
     var out strings.Builder
     out.WriteString("{\n")
     fmt.Fprintf(&out,"let __rg_direct_target = %s.direct_target().expect(\"certified direct Go target\");\n",e.value(i.Callee))

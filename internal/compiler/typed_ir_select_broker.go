@@ -129,6 +129,9 @@ func verifyTypedIRSelectSource(p *IRProgram,f *IRFunction,i IRInstr)bool{
 // The mixed-source broker requires complete generated command ownership,
 // without hidden native workers or independently manual resource effects.
 func typedIRConcurrentSelectScope(p *IRProgram)bool{
+    return typedIRConcurrentSelectScopeWithRuntime(p,nil)
+}
+func typedIRConcurrentSelectScopeWithRuntime(p *IRProgram,scheduler *typedIRRuntimeTargetProvider)bool{
     if !typedIRChannelOrdinaryOwnership(p)||len(p.Packages)<2||p.Entry==0||p.Function(p.Entry)==nil||
         len(p.TestRoots)!=0||p.TestingPackage!=nil||p.TestingType!=nil||len(p.Files)<2||!typedIRHasGoSource(p){return false}
     for _,file:=range p.Files[1:]{if file.AST==nil{return false}}
@@ -137,13 +140,15 @@ func typedIRConcurrentSelectScope(p *IRProgram)bool{
         if pkg.Source==nil||pkg.Source.Type==nil||owners[pkg.Source.Type]{return false}
         owners[pkg.Source.Type]=true
     }
-    for _,pkg:=range p.Packages[1:]{for _,imp:=range pkg.Source.Type.Imports(){if !owners[imp]{return false}}}
+    for _,pkg:=range p.Packages[1:]{for _,imp:=range pkg.Source.Type.Imports(){
+        if !owners[imp]&&(scheduler==nil||!scheduler.ownsConcurrencyLeaf(p,pkg.Source.Type,imp)){return false}
+    }}
     for _,fn:=range p.Functions{if fn==nil||len(fn.Blocks)==0||fn.ManualAdapter!=0||fn.localResource!=nil{return false}}
     return true
 }
 
 func(e irRustEmitter) memorySelectCommit(i IRInstr)(string,bool,error){
-    if !typedIRConcurrentSelectScope(e.p){return "",true,fmt.Errorf("concurrent select requires complete ordinary generated command ownership")}
+    if !typedIRConcurrentSelectScopeWithRuntime(e.p,e.concurrencyRuntimeLeaf()){return "",true,fmt.Errorf("concurrent select requires complete ordinary generated command ownership")}
     if err:=verifyTypedIRSelectCommit(e.p,e.fn,i);err!=nil{return "",true,err}
     // A chosen closed-send is an unrecovered Go process panic, not a
     // worker-local Rust panic. Until the real unwind owner is available,
