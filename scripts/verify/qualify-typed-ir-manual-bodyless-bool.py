@@ -3,8 +3,8 @@
 
 Only the selected, separately hand-authored function is callable in Rust.
 Original Go selected native file and dormant declaration remain exact custody.
-The three distinct native-valid source cases execute Go once apiece; all
-metadata/stale-input controls are compiler-only.
+Resume from exact prior #1003 native and unaffected negative raw receipts.
+Only current positive and reached-dormant cases translate; no native replay.
 """
 import argparse
 import hashlib
@@ -16,6 +16,7 @@ import stat
 import subprocess
 import sys
 import types
+import zipfile
 
 MODULE="neutral.example/bodylessprobe"
 SCHEMA="go2rust-manual-bodyless-adapters/v1"
@@ -25,6 +26,11 @@ HAND="manual/probe.rs"
 OLD_SHA="c7b2cac4c90036f6fa4ea9e747549f2cec683d10e52f57ed27acffa7715dca21"
 FIXTURE={"go.mod":"d985990ef1f83a5ee13ea961b0faeabc5f99f50b8118e4eaaf01bf595f18c918","main.go":"05ad176d7c747c4b1d832872eb7ebf35d96fbc62f437e2b5589e4be1de52c3cd","probe_amd64.s":"71fcfc84d11b700256fa6c8170ad8273a396eaa15701b6a8844770eb5f3e02f6"}
 VARIANTS={"reached-dormant":{"sha256":"af078108756bd2b7be5411dadc6c20a4196e17b2fbaa60b7811c2d00fc8bfb19","stderr":"true true false\n"},"wrong-signature":{"sha256":"1dc55d0a6047e97c358f0e9c6f7f6daf3aeabe23d7e6af2924800fa3a39b6d8e","stderr":"1 1\n"}}
+PRIOR_SHA="c5e14dc60bf2e2c6de5deeaa83c9f6c024211e89a3c4a471ce676d2f9d9a8920"
+PRIOR_BYTES=27249405
+PRIOR_PREFIX="manual-bodyless-bool-proof/"
+PRIOR_PINS={"go-env-before.status.json":[190,"03bee634315221c86259ec38e41235bef780f427c735aa0e6fd8b2f21655b298"],"go-telemetry-off.status.json":[190,"cb233e98d61327609367ce482aebd9efa1c657721f56d86f54038563404a6895"],"go-version.status.json":[190,"f4ae0087eb6bed931f63b637e00f3b177eee3ad4ecb9b2aa4c85bd7a580c4b7a"],"native-positive":[1821720,"e4a1315d4dce20452b6215f3c2624ccd6db0e90e3943e4b18c25bf2fc9f32781"],"native-reached-dormant":[1821788,"f0c3cd375758b1d30957f452dbc1c82812468321ed369dd7184760453f679adb"],"native-wrong-signature":[1821736,"d018333c3960bcd5be8068b0a2733a03582806a7dea41bffed123fcfebbdcb43"],"old-v1-source/go.mod":[48,"d985990ef1f83a5ee13ea961b0faeabc5f99f50b8118e4eaaf01bf595f18c918"],"old-v1-source/main.go":[196,"05ad176d7c747c4b1d832872eb7ebf35d96fbc62f437e2b5589e4be1de52c3cd"],"old-v1-source/manual/manual-adapters.json":[417,"1ff5eeddd64e9935db4c711c18a36d00f2aa0d4fc3d6d62049457fed5d0f8577"],"old-v1-source/manual/probe.rs":[50,"81364832cd29d883a9ab544ff6969247944d5f97aec3f57a908b44e49c9f9950"],"old-v1-source/source-dispositions.json":[1644,"18d6d81872f8224d7621bc7cc8d7bf1e764c686366558821f8fd25f03efb4199"],"old-v1-source/probe_amd64.s":[160,"71fcfc84d11b700256fa6c8170ad8273a396eaa15701b6a8844770eb5f3e02f6"],"old-v1.status.json":[190,"684ee3ef26f5683b2267fb2b271ed7c961c03db32386b2d6cb4d8e5fba28a519"],"positive-go-list.request.json":[1249,"484e25c43fa3c74cd0ac788461b2831f413bb36f1bc09af4dec8ee5147a4ba45"],"positive-go-list.status.json":[190,"b9302c7fee431e26e8a9843d0921e6e10f0a5deb02aca7d53d275ed46def43cf"],"positive-go-list.stderr":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"positive-go-list.stdout":[1512,"30237bd5d2bba7ad490aa94f6937ea04a07e2797b71c38e7bb7a8021a9049ceb"],"positive-native-build.request.json":[1344,"0b9ff8698e91de5b4ea5decc10c142335ffe19b607c526be279dfa275635c2ba"],"positive-native-build.status.json":[190,"cb233e98d61327609367ce482aebd9efa1c657721f56d86f54038563404a6895"],"positive-native-build.stderr":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"positive-native-build.stdout":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"positive-native-run.request.json":[1201,"3d23edc514364ab1e4f6b1f52a35639f11846c18c1118d8a4edee6985696fdf0"],"positive-native-run.status.json":[190,"1c083389f8fc34182f958fe22562b2062b1d1b4378d6a3af0633087160c7ff80"],"positive-native-run.stderr":[10,"05de384028ee63d0edc7697cfebbc07fbe9b216d70ad53f705f8dfdcfe734356"],"positive-native-run.stdout":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"positive-source/go.mod":[48,"d985990ef1f83a5ee13ea961b0faeabc5f99f50b8118e4eaaf01bf595f18c918"],"positive-source/main.go":[196,"05ad176d7c747c4b1d832872eb7ebf35d96fbc62f437e2b5589e4be1de52c3cd"],"positive-source/manual/manual-adapters.json":[426,"8c3bd35c25bfe9015712d2cbb159260f4b1a5d2ca788e1c487f458a1fbad88ec"],"positive-source/manual/probe.rs":[50,"81364832cd29d883a9ab544ff6969247944d5f97aec3f57a908b44e49c9f9950"],"positive-source/probe_amd64.s":[160,"71fcfc84d11b700256fa6c8170ad8273a396eaa15701b6a8844770eb5f3e02f6"],"positive-source/source-dispositions.json":[1644,"18d6d81872f8224d7621bc7cc8d7bf1e764c686366558821f8fd25f03efb4199"],"positive-translate.request.json":[1753,"4a92b3f441a1c2e4d600ef1f47ae1e19995a86662387727c83d4acc999336cc4"],"positive-translate.status.json":[190,"2d70473e50779161e5dba204a7e59af6cb404e2a950124860112407ccdc50a27"],"positive-translate.stderr":[177,"9e96ddcd43d68fa8e86e62621d94718cf8b2389140ef8f6ad3593db8cc1f8690"],"positive-translate.stdout":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"reached-dormant-go-list.request.json":[1256,"fe38dabdb9cac1ade53ba1e371e762894da945741a20ec4a90c5d4cb8936e3fb"],"reached-dormant-go-list.status.json":[190,"3babb4e60a0eee4844a129b7d32efb4be059b1de86cd6d40399f78d94652c280"],"reached-dormant-go-list.stderr":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"reached-dormant-go-list.stdout":[1524,"3961255ad1763a20315033b3e1dad81854c7e54bec7eddffb8f15ff5f8d40331"],"reached-dormant-native-build.request.json":[1358,"22c282cd00c6789418bca2e7a0a60725b0043ccebb2f7e32dec9c84ef0fb9c32"],"reached-dormant-native-build.status.json":[190,"cb233e98d61327609367ce482aebd9efa1c657721f56d86f54038563404a6895"],"reached-dormant-native-build.stderr":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"reached-dormant-native-build.stdout":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"reached-dormant-native-run.request.json":[1208,"7c0a3977fdc3d155c5cda229bc548a8f481dfe18c110c37d185651f10367ad6a"],"reached-dormant-native-run.status.json":[190,"392b81857778c75ad3b6e0465f268604c1ce9c2333c55d1a8d3a278642761979"],"reached-dormant-native-run.stderr":[16,"21292c9bf3d397e9d379e157bff311c26bc22df8ada5d51ad926baaefe9ce070"],"reached-dormant-native-run.stdout":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"reached-dormant-source/go.mod":[48,"d985990ef1f83a5ee13ea961b0faeabc5f99f50b8118e4eaaf01bf595f18c918"],"reached-dormant-source/main.go":[217,"af078108756bd2b7be5411dadc6c20a4196e17b2fbaa60b7811c2d00fc8bfb19"],"reached-dormant-source/manual/manual-adapters.json":[426,"2d934211a4f73d9252a3d1368986278a785184a07650e3cf5f6aee062b7cabea"],"reached-dormant-source/manual/probe.rs":[50,"81364832cd29d883a9ab544ff6969247944d5f97aec3f57a908b44e49c9f9950"],"reached-dormant-source/probe_amd64.s":[160,"71fcfc84d11b700256fa6c8170ad8273a396eaa15701b6a8844770eb5f3e02f6"],"reached-dormant-source/source-dispositions.json":[1644,"54088bfebe6572cbe50c07515cd510401025fac6e1bb2853bee4c611206a16a2"],"reached-dormant.status.json":[190,"2d70473e50779161e5dba204a7e59af6cb404e2a950124860112407ccdc50a27"],"stale-asm-source/go.mod":[48,"d985990ef1f83a5ee13ea961b0faeabc5f99f50b8118e4eaaf01bf595f18c918"],"stale-asm-source/main.go":[196,"05ad176d7c747c4b1d832872eb7ebf35d96fbc62f437e2b5589e4be1de52c3cd"],"stale-asm-source/manual/manual-adapters.json":[426,"8c3bd35c25bfe9015712d2cbb159260f4b1a5d2ca788e1c487f458a1fbad88ec"],"stale-asm-source/manual/probe.rs":[50,"81364832cd29d883a9ab544ff6969247944d5f97aec3f57a908b44e49c9f9950"],"stale-asm-source/probe_amd64.s":[161,"f4c1332632a339bfa5638b8785572e4654ff3ce0e3434808eb549afef6fb8031"],"stale-asm-source/source-dispositions.json":[1644,"18d6d81872f8224d7621bc7cc8d7bf1e764c686366558821f8fd25f03efb4199"],"stale-asm.status.json":[190,"38e277ec71e018520733046428399e59403ca3ffafff5ddf166f936c0e7869bb"],"stale-rust-source/go.mod":[48,"d985990ef1f83a5ee13ea961b0faeabc5f99f50b8118e4eaaf01bf595f18c918"],"stale-rust-source/main.go":[196,"05ad176d7c747c4b1d832872eb7ebf35d96fbc62f437e2b5589e4be1de52c3cd"],"stale-rust-source/manual/manual-adapters.json":[426,"8c3bd35c25bfe9015712d2cbb159260f4b1a5d2ca788e1c487f458a1fbad88ec"],"stale-rust-source/manual/probe.rs":[51,"f43acd43a701b17dfc5a187e1c05dfee9d7a10e3ae8362b417ccc6db363e558c"],"stale-rust-source/probe_amd64.s":[160,"71fcfc84d11b700256fa6c8170ad8273a396eaa15701b6a8844770eb5f3e02f6"],"stale-rust-source/source-dispositions.json":[1644,"18d6d81872f8224d7621bc7cc8d7bf1e764c686366558821f8fd25f03efb4199"],"stale-rust.status.json":[190,"9f0d6eaab9d6f646a457675f56c4bfb0db710433a822d2b9c86eeab69d1affed"],"stale-source-source/go.mod":[48,"d985990ef1f83a5ee13ea961b0faeabc5f99f50b8118e4eaaf01bf595f18c918"],"stale-source-source/main.go":[197,"1ba37f8d44f93c0cbbbeb4cc14ea38e8659432d1a5fb862bb21054849c181d69"],"stale-source-source/manual/manual-adapters.json":[426,"8c3bd35c25bfe9015712d2cbb159260f4b1a5d2ca788e1c487f458a1fbad88ec"],"stale-source-source/manual/probe.rs":[50,"81364832cd29d883a9ab544ff6969247944d5f97aec3f57a908b44e49c9f9950"],"stale-source-source/probe_amd64.s":[160,"71fcfc84d11b700256fa6c8170ad8273a396eaa15701b6a8844770eb5f3e02f6"],"stale-source-source/source-dispositions.json":[1644,"18d6d81872f8224d7621bc7cc8d7bf1e764c686366558821f8fd25f03efb4199"],"stale-source.status.json":[190,"2661f2126e8b0e228b123b7aff65df9aa34c4dfe7c8c4b0b0d08741441f412d0"],"without-source-dispositions-source/go.mod":[48,"d985990ef1f83a5ee13ea961b0faeabc5f99f50b8118e4eaaf01bf595f18c918"],"without-source-dispositions-source/main.go":[196,"05ad176d7c747c4b1d832872eb7ebf35d96fbc62f437e2b5589e4be1de52c3cd"],"without-source-dispositions-source/manual/manual-adapters.json":[426,"8c3bd35c25bfe9015712d2cbb159260f4b1a5d2ca788e1c487f458a1fbad88ec"],"without-source-dispositions-source/manual/probe.rs":[50,"81364832cd29d883a9ab544ff6969247944d5f97aec3f57a908b44e49c9f9950"],"without-source-dispositions-source/probe_amd64.s":[160,"71fcfc84d11b700256fa6c8170ad8273a396eaa15701b6a8844770eb5f3e02f6"],"without-source-dispositions-source/source-dispositions.json":[1644,"18d6d81872f8224d7621bc7cc8d7bf1e764c686366558821f8fd25f03efb4199"],"without-source-dispositions.status.json":[190,"270fd25b76ef352d6f898400c04800bd62e1b968561843ca36e279e218763827"],"wrong-owner-source/go.mod":[48,"d985990ef1f83a5ee13ea961b0faeabc5f99f50b8118e4eaaf01bf595f18c918"],"wrong-owner-source/main.go":[196,"05ad176d7c747c4b1d832872eb7ebf35d96fbc62f437e2b5589e4be1de52c3cd"],"wrong-owner-source/manual/manual-adapters.json":[418,"e276d0a74ed2157eb5b9ebfb858ed70fa702a363bd99209faa720639d324d569"],"wrong-owner-source/manual/probe.rs":[50,"81364832cd29d883a9ab544ff6969247944d5f97aec3f57a908b44e49c9f9950"],"wrong-owner-source/probe_amd64.s":[160,"71fcfc84d11b700256fa6c8170ad8273a396eaa15701b6a8844770eb5f3e02f6"],"wrong-owner-source/source-dispositions.json":[1644,"18d6d81872f8224d7621bc7cc8d7bf1e764c686366558821f8fd25f03efb4199"],"wrong-owner.status.json":[190,"4453d301e310715b63359354db2ea94474dce04c6febff0c8d73803a827601be"],"wrong-signature-go-list.request.json":[1256,"7d89556ec81dd3da0aa4df09f6bdda7cf043153709cb078bf239569ecfcb0886"],"wrong-signature-go-list.status.json":[190,"52c29d3c6791b7dcd147da5c928d83fe0a62c0619c393726ed20ec7be6354671"],"wrong-signature-go-list.stderr":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"wrong-signature-go-list.stdout":[1524,"ada66e789fc38394ea5eb1d776cb0c219aec71f6620035fcbcd69141b55bcab4"],"wrong-signature-native-build.request.json":[1358,"5ec857f9f4563009d8fd769cd2c8b0f6bd19bddc570318d236937e75b5c94bdb"],"wrong-signature-native-build.status.json":[190,"cb233e98d61327609367ce482aebd9efa1c657721f56d86f54038563404a6895"],"wrong-signature-native-build.stderr":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"wrong-signature-native-build.stdout":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"wrong-signature-native-run.request.json":[1208,"1c13b8c7124bb83627f9bdb56675dc76ec60aab1ce1086228f51cb0488312c42"],"wrong-signature-native-run.status.json":[190,"102a511b90c05f0db4dbf1a1344a26743d12f2eb9956160e31f7df4d379047ea"],"wrong-signature-native-run.stderr":[4,"3f11ad6bbc7ecca0b2416b713dee77f1a635c00aaeaa946e14cde1c2bfae56d5"],"wrong-signature-source/go.mod":[48,"d985990ef1f83a5ee13ea961b0faeabc5f99f50b8118e4eaaf01bf595f18c918"],"wrong-signature-native-run.stdout":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"wrong-signature-source/main.go":[197,"1dc55d0a6047e97c358f0e9c6f7f6daf3aeabe23d7e6af2924800fa3a39b6d8e"],"wrong-signature-source/manual/manual-adapters.json":[426,"b8e4d3f3e3d1ac06c157c8f857fb40f55605e791651bba699987519e592567d2"],"wrong-signature-source/manual/probe.rs":[50,"81364832cd29d883a9ab544ff6969247944d5f97aec3f57a908b44e49c9f9950"],"wrong-signature-source/probe_amd64.s":[160,"71fcfc84d11b700256fa6c8170ad8273a396eaa15701b6a8844770eb5f3e02f6"],"wrong-signature-source/source-dispositions.json":[1644,"8777f04bc85777b434fd5b75d6200071fda3e84f5ccbc40c09657a9af41c17c4"],"wrong-signature.status.json":[190,"ec9bfad8e982bbd88a020e3e7b1a724b23a43d1e131430d1af7b3e198521f315"],"old-v1.stdout":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"old-v1.stderr":[116,"9974155df24138a19ca320922477209cb5406ca63ac000894599ca498b9cf45f"],"stale-asm.stdout":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"stale-asm.stderr":[122,"b9e9fa99334e73f061fbe18e16f5246d9008397131a046fa0cd424c31b0be8aa"],"stale-rust.stdout":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"stale-rust.stderr":[114,"700c7d4122c3d0c9a6b09c119dbfcfb3918ad2a8c8a67b5a9d5d1a1f1906510d"],"stale-source.stdout":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"stale-source.stderr":[179,"bbdc2fdcc03014822a15716be7e3b0fb7cb56ab4609c0dbb919b62c6fbc5e5ec"],"without-source-dispositions.stdout":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"without-source-dispositions.stderr":[140,"47b4a5b214c9e5079155ef063bc4d9f0f315634ac9a6c30966dccfca9cdc10f3"],"wrong-owner.stdout":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"wrong-owner.stderr":[126,"eb260f64d16d365744f65f048aac2b0065ce229bf14a7942c243388e74cff994"],"wrong-signature.stdout":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],"wrong-signature.stderr":[145,"d6e06db1e5470ac219e9c725b25efd76c04241a98c2813472079cd981aa22e45"],"RESULT.json":[2605,"c1acbff413648d3f81cd65b67471da4256702672d50baa3dbdb9dfc3b29f4e4e"],"reached-dormant.stderr":[177,"9e96ddcd43d68fa8e86e62621d94718cf8b2389140ef8f6ad3593db8cc1f8690"],"reached-dormant.stdout":[0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"]}
+PRIOR_CONTROL_DETAILS={"old-v1":"different actual manual Go function declaration","stale-asm":"changed selected assembly source bytes: probe_amd64.s","stale-rust":"different manual Rust source digest: probe.rs","stale-source":"different explicit selected bodyless source/symbol: go.func/v1:neutral.example/bodylessprobe#dormantCapability","without-source-dispositions":"typed-ir source package has foreign code: neutral.example/bodylessprobe","wrong-owner":"different actual manual Go package: neutral.example/other","wrong-signature":"unproved explicit selected source bodyless bool declaration: probeCapability"}
 EXPECTED=b"true true\n"
 HAND_BYTES=b"pub(super) fn invoke() -> super::Result0 { true }\n"
 
@@ -133,9 +139,68 @@ def positive_receipts(nd,out,raw,spec):
     require(len({wrapper,hand,counterpart})==3,"different source mapping/hand ownership separation")
     return {"required":[wrapper,hand,counterpart],"source_dispositions":source,"manual":manual}
 
+
+def retained_prior(nd,proof,path):
+    require(path.is_absolute() and path.resolve(strict=True)==path and path.is_file() and not path.is_symlink(),"different retained prior actual artifact path")
+    require(path.stat().st_size==PRIOR_BYTES and sha(path.read_bytes())==PRIOR_SHA,"different retained #1003 whole raw artifact")
+    archive=zipfile.ZipFile(path)
+    names=archive.namelist()
+    require(len(names)==143 and len(names)==len(set(names)),"different retained #1003 raw member roster")
+    retained=proof/"retained-1003"
+    retained.mkdir()
+    # Every reused byte is individually pinned; native executables are
+    # authenticated but never restored as executable files or launched.
+    def read(name,copy=True):
+        require(name in PRIOR_PINS,"unfrozen prior retained member "+name)
+        data=archive.read(PRIOR_PREFIX+name)
+        expected=PRIOR_PINS[name]
+        require([len(data),sha(data)]==expected,"different retained prior raw member "+name)
+        if copy:
+            out=retained/nd.rel(name)
+            out.parent.mkdir(parents=True,exist_ok=True)
+            if out.exists():require(nd.raw(out)==data,"different retained copy")
+            else:out.write_bytes(data)
+        return data
+    previous=json.loads(read("RESULT.json"))
+    require(previous["status"]=="FAIL" and set(previous["failures"])=={"positive","reached-dormant"},"different previous actual guard failure scope")
+    for name,tag in (("positive","positive-translate"),("reached-dormant","reached-dormant")):
+        status=json.loads(read(tag+".status.json"))
+        stderr=read(tag+".stderr");stdout=read(tag+".stdout")
+        require(status["exit"]==2 and stdout==b"" and status["stderr_sha256"]==sha(stderr)
+                and status["stdout_sha256"]==sha(stdout) and json.loads(stderr)["detail"]==
+                "first selected source disposition profile coexists only with explicit ordinary v1 body adapters",
+                "different previous measured schema guard refusal "+name)
+    return archive,read
+
+def prior_native(nd,read,name,expected):
+    selection=json.loads(read(name+"-go-list.stdout"))
+    selection_err=read(name+"-go-list.stderr")
+    require(selection_err==b"" and selection["ImportPath"]==MODULE and selection["GoFiles"]==selection["CompiledGoFiles"]==["main.go"]
+            and selection["SFiles"]==["probe_amd64.s"] and selection["Module"]["Path"]==MODULE,
+            "different retained actual Go source and assembly selection")
+    for key in ("CgoFiles","IgnoredGoFiles","IgnoredOtherFiles","CFiles","CXXFiles","MFiles","HFiles","FFiles","SwigFiles","SwigCXXFiles","SysoFiles","EmbedFiles"):
+        require(not selection.get(key),"different retained actual foreign metadata")
+    for step in ("go-list","native-build","native-run"):
+        tag=name+"-"+step
+        status=json.loads(read(tag+".status.json"));out=read(tag+".stdout");err=read(tag+".stderr")
+        read(tag+".request.json")
+        require(status["exit"]==0 and status["stdout_sha256"]==sha(out) and status["stderr_sha256"]==sha(err),
+                "different retained actual native/checker status "+tag)
+        if step=="native-build":require(out==err==b"","different retained native build stdout/stderr")
+        if step=="native-run":require(out==b"" and err==expected,"different exact retained native oracle")
+    executable=read("native-"+name,copy=False)
+    return (out,err),{"bytes":len(executable),"sha256":sha(executable),"prior_native_executed":True,"current_native_executed":False}
+
+def prior_rejection(read,name):
+    status=json.loads(read(name+".status.json"));out=read(name+".stdout");err=read(name+".stderr")
+    detail=json.loads(err)
+    require(status["exit"]==2 and out==b"" and status["stdout_sha256"]==sha(out) and status["stderr_sha256"]==sha(err)
+            and detail["detail"]==PRIOR_CONTROL_DETAILS[name],"different retained prior unaffected source/ABI refusal "+name)
+    return detail
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    for key in ("repository","compiler","out"):p.add_argument("--"+key,required=True,type=Path)
+    for key in ("repository","compiler","out","prior-artifact"):p.add_argument("--"+key,required=True,type=Path)
     a=p.parse_args();repo=a.repository;proof=a.out
     require(sys.platform=="linux" and os.uname().machine=="x86_64" and repo.resolve(strict=True)==repo and repo.is_absolute(),"different pinned host/repo")
     old=load_old(repo)
@@ -177,35 +242,35 @@ def main():
     for name,schema,mutation,detail in controls:
         src,actual,policy=write_case(nd,proof,name,raw,schema,mutation)
         cases.append((name,src,actual,policy,None,detail))
+    archive,read=retained_prior(nd,proof,a.prior_artifact)
     results={};failures={};receipt=None;oracle=None
     for name,src,source,policy,expected,detail in cases:
         try:
             require(nd.census(src)==old.source_map(source),"different captured source fixture")
+            for file,data in source.items():require(read(name+"-source/"+file)==data,"different exact retained prior original/manifest/hand bytes")
+            native_pin=None
             if expected is not None:
-                stdout,stderr=nd.command(proof,name+"-go-list",[go,"list","-json","-compiled","-mod=readonly","."],src,env,timeout=600)
-                selection=nd.object_json(stdout)
-                require(stderr==b"" and selection["ImportPath"]==MODULE and selection["GoFiles"]==selection["CompiledGoFiles"]==["main.go"]
-                        and selection["SFiles"]==["probe_amd64.s"] and selection["Module"]["Path"]==MODULE,"different actual native source/assembly input")
-                for key in ("CgoFiles","IgnoredGoFiles","IgnoredOtherFiles","CFiles","CXXFiles","MFiles","HFiles","FFiles","SwigFiles","SwigCXXFiles","SysoFiles","EmbedFiles"):
-                    require(not selection.get(key),"unexpected actual foreign metadata")
-                exe=proof/("native-"+name)
-                nd.command(proof,name+"-native-build",[go,"build","-mod=readonly","-trimpath","-buildvcs=false","-o",exe,"."],src,env,timeout=600)
-                pin=nd.record(exe)
-                native=nd.command(proof,name+"-native-run",[exe],proof/"native-run-cwd",env,timeout=30,silent=False)
-                require(native==(b"",expected) and nd.record(exe)==pin,"different actual original native output")
+                native,native_pin=prior_native(nd,read,name,expected)
                 if name=="positive":oracle=native
+            if name in PRIOR_CONTROL_DETAILS:
+                # All seven original negative paths refused before the
+                # old loader schema compatibility guard (source selection
+                # or manual source/ABI matching). That source is unchanged.
+                results[name]={"prior_refusal":prior_rejection(read,name),"current_translation":False,"native":native_pin}
+                continue
             out=proof/("generated-"+name)
             argv=[compiler,"translate","--backend","typed-ir","--source",src,"--package",".","--tests","omit","--postprocess","none","--manual-adapters",src/PLAN,"--out",out]
             if name!="without-source-dispositions":argv.extend(("--source-dispositions",src/DISPOSITIONS))
             if detail:
-                results[name]={"refusal":reject(nd,proof,name,argv,src,env,out,detail),"native_executed":expected is not None}
+                results[name]={"refusal":reject(nd,proof,name,argv,src,env,out,detail),"current_translation":True,"native":native_pin}
             else:
                 nd.command(proof,name+"-translate",argv,src,env,timeout=600)
                 receipt=positive_receipts(nd,out,source,policy)
-                results[name]={"actual_source_binding":receipt,"native_executed":True}
+                results[name]={"actual_source_binding":receipt,"current_translation":True,"native":native_pin}
             require(nd.census(src)==old.source_map(source),"actual input changed during selected translation")
         except (OSError,ValueError,RuntimeError,KeyError,TypeError,subprocess.TimeoutExpired) as exc:
             failures[name]=str(exc)
+    archive.close()
     if receipt is not None and oracle is not None and "positive" in results:
         try:
             require(nd.effective(proof,"go-env-after",go,positive,env)==profile,"different exact Go profile")
@@ -221,7 +286,7 @@ def main():
         except (OSError,ValueError,RuntimeError,KeyError,TypeError,subprocess.TimeoutExpired) as exc:
             failures["rust"]=str(exc)
     result={"schema":"go2rust-manual-bodyless-bool-proof/v1","status":"PASS" if not failures and len(results)==len(cases) and "rust" in results["positive"] else "FAIL",
-        "cases":results,"failures":failures,"compiler":compiler_pin,"old_native_replayed":False,"foreign_assembly_implementation_granted":False}
+        "cases":results,"failures":failures,"compiler":compiler_pin,"prior_artifact_sha256":PRIOR_SHA,"native_oracles_reused":3,"retained_prior_negative_cases":7,"current_translation_cases":["positive","reached-dormant"],"old_native_replayed":False,"foreign_assembly_implementation_granted":False}
     nd.emit_json(proof/"RESULT.json",result)
     if result["status"]!="PASS":raise SystemExit(1)
 

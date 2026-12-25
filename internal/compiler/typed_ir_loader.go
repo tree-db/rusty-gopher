@@ -825,8 +825,15 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 		if err=prepareTypedIRManualInput(program,manualOptions[0]);err!=nil{fail("typed-ir-manual",err.Error())}
 	}
 	if sourceManifest!=""&&program.manualPlan!=nil{
-		m,err:=typedIRManualDecode(program.manualPlan.manifest)
-		if err!=nil||m.Schema!="go2rust-manual-adapters/v1"||len(m.Initializers)!=0||len(m.Omissions)!=0{fail("typed-ir-source-dispositions","first selected source disposition profile coexists only with explicit ordinary v1 body adapters")}
+		plan:=program.manualPlan
+		m,err:=typedIRManualDecode(plan.manifest)
+		ordinary:=m.Schema=="go2rust-manual-adapters/v1"&&!plan.bodylessOnly
+		bodyless:=m.Schema==typedIRManualBodylessSchema&&plan.bodylessOnly&&typedIRManualBodylessProfile(program)&&len(plan.decls)!=0
+		if bodyless{
+			for _,d:=range plan.decls{if !plan.validBodyless(d)||plan.declaration(d.origin)!=d{bodyless=false;break}}
+		}
+		if m.Schema==typedIRManualBodylessSchema&&!bodyless{fail("typed-ir-source-dispositions","unproved explicit selected-source bodyless adapter plan")}
+		if err!=nil||(!ordinary&&!bodyless)||len(m.Initializers)!=0||len(m.Omissions)!=0{fail("typed-ir-source-dispositions","first selected source disposition profile coexists only with explicit ordinary v1 body adapters")}
 	}
 	if program.localSourceDisposition!=nil&&program.localSourceDisposition.subsetSchema{
 		program.selectedSubsetEndian,err=prepareTypedIRSelectedSubsetEndian(program)
