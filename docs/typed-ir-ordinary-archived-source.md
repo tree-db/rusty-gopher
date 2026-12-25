@@ -93,6 +93,26 @@ build tags, unsafe imports and directives grant no native implementation.
 No local IR or Rust body is checked by this section, no new manual adapter
 contract is offered, and the original normal source refusal remains unchanged.
 
+A complete selected checked-source roster can also carry separate source
+observations. `source_calls` records physically exact call syntax in function
+and method bodies and package var initializer expressions; known checked
+source declaration targets remain separate from opaque calls, interface or
+indirect dispatch, and lexical closures. `startup_roots` preserves actual
+checked Go InitOrder assignments, explicit init declarations and authenticated
+native package root order; opaque startup remains unprobed. The source-only
+root observations also distinguish an actual Go checker constant RHS from an
+exact checked `errors.New` constructor with a constant string and single error
+result variable. These facts describe source eligibility only, not an
+initialized error provider, emitted startup ownership, or an omission proof.
+`source_references`
+retains canonical checked source globals, read/write/derived-place/address
+syntax, and source function or method values not already represented by a
+call site. A syntactic read may still expose an implicitly addressed method
+receiver or a mutated alias. None of these inventories proves runtime
+reachability, absence of writes, bodyless implementation, or source effect
+omission. A complete inventory means the stated source syntax was observed,
+not that its execution or external effects were admitted.
+
 The pinned executable driver adds a distinct implicit `runtime` linker root,
 not a source import. The selected graph must be exactly the union of the main
 explicit import closure and the canonical stock runtime closure; actual Go-list
