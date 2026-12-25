@@ -296,6 +296,16 @@ func(e irRustEmitter) printOperand(id IRValueID)(string,error){
 	if e.isInteger(ty)||base.Kind==IRTypeBasic&&(base.Basic==types.Bool||base.Basic==types.UntypedBool){
 		return v+".to_string().as_bytes()",nil
 	}
+	if base.Kind==IRTypePointer && base.Elem!=0 && int(base.Elem)<len(e.p.Types) {
+		layout,concrete:=concreteGoMemoryLayout(e.p.Types[base.Elem].Go,e.p.GoSizes)
+		rt,typeErr:=e.rustType(ty)
+		memory,handled,memoryErr:=e.memoryType(ty)
+		// Only the actual generic owned Ptr location has a proved address.
+		// Native/manual resources and zero-size Go pointees remain outside.
+		if concrete&&layout.Width>0&&typeErr==nil&&memoryErr==nil&&handled&&rt==memory&&strings.HasPrefix(rt,"crate::go_memory::Ptr<"){
+			return v+".diagnostic_address_bytes().as_slice()",nil
+		}
+	}
 	return "",fmt.Errorf("scalar print formatting not yet lowered for %s",base.Go)
 }
 func(e irRustEmitter) printCall(i IRInstr,newline bool)(string,error){
