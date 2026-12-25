@@ -778,12 +778,14 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 	var maintenanceModules *typedIRMaintenanceModuleSnapshot
 	if maintenance.Enabled{maintenanceModules=&typedIRMaintenanceModuleSnapshot{}}
 	allowArchives:=mode=="none"&&tests=="omit"&&appendProfile==""&&sourceManifest==""&&ordinaryManifest==""&&
-		externalManifest==""&&capsuleManifest==""&&nativeManifest==""&&!maintenance.Enabled&&
-		(len(manualOptions)==0||len(manualOptions)==1&&manualOptions[0]=="")
+		externalManifest==""&&capsuleManifest==""&&nativeManifest==""&&!maintenance.Enabled&&len(manualOptions)<=1
 	program,err:=loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives,diagnosticTxn)
 	if err!=nil{fail("typed-ir-source",err.Error())}
 	if program.archiveSource!=nil{
 		out,err=program.archiveSource.output(out);if err!=nil{fail("typed-ir-source",err.Error())}
+		if rustSourceMap&&len(manualOptions)==1&&manualOptions[0]!=""{
+			fail("typed-ir-rust-source-map","archive body adapters and emitted source maps require a separately qualified combined contract")
+		}
 	}
 	program.capsuleProgress=progress
 	progress.phase("manual.input")
