@@ -186,6 +186,32 @@ func(q *typedIRAtomicUint64Provider) pointerSliceFrameWithField(f *IRFunction,fi
     }
     for _,local:=range result.locals{if local.decl==nil||local.lhs==nil{return sourceFail(f.Decl)}}
 
+    // The field-scoped source proof knows its admitted index syntax.
+    // Locate deliberate unsupported source forms here, while the
+    // later actual producer/order/place proof remains an invariant
+    // check and cannot relabel mismatched IR as source refusal.
+    indexSource:=func(expr ast.Expr)bool{
+        t:=info.TypeOf(expr)
+        if t==nil{return false}
+        basic,ok:=t.Underlying().(*types.Basic)
+        if !ok||basic.Info()&types.IsInteger==0{return false}
+        switch x:=expr.(type){
+        case *ast.BasicLit:
+            if x.Kind!=token.INT{return false}
+            cv:=info.Types[x].Value
+            if cv==nil{return false}
+            _,ok:=constant.Int64Val(cv)
+            return ok
+        case *ast.Ident:
+            obj,ok:=info.Uses[x].(*types.Var)
+            if !ok||obj==nil||!types.Identical(obj.Type(),t){return false}
+            id:=b.locals[f.Instance][obj]
+            row:=symbol(id)
+            if row==nil||row.Object!=obj||row.Global||row.External{return false}
+            for _,local:=range f.Locals{if local==id{return true}}
+        }
+        return false
+    }
     uses:=map[IRSpan]*typedIRAtomicPointerSliceUse{}
     for node,parent:=range parents{
         id,ok:=node.(*ast.Ident)
@@ -210,6 +236,7 @@ func(q *typedIRAtomicUint64Provider) pointerSliceFrameWithField(f *IRFunction,fi
             use.shape=x
         case *ast.IndexExpr:
             if x.X!=id||!types.Identical(info.TypeOf(x),local.owner.named){return sourceFail(node)}
+            if field!=nil&&!indexSource(x.Index){return sourceFail(x.Index)}
             // Only a checked address of an indexed owner or the direct
             // sampled canonical pointer method at that original index.
             switch a:=parents[x].(type){
@@ -250,6 +277,7 @@ func(q *typedIRAtomicUint64Provider) pointerSliceFrameWithField(f *IRFunction,fi
                 use.shape=x
             case *ast.IndexExpr:
                 if x.X!=selector||!types.Identical(info.TypeOf(x),header.parent.shape.owner.named){return sourceFail(x)}
+                if !indexSource(x.Index){return sourceFail(x.Index)}
                 switch a:=parents[x].(type){
                 case *ast.UnaryExpr:
                     if a.Op!=token.AND||a.X!=x||!types.Identical(info.TypeOf(a),header.parent.shape.owner.pointer){return sourceFail(a)}
