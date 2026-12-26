@@ -1,0 +1,11 @@
+package main
+
+import "example.test/libraryerrorsession/lib"
+
+func main(){
+    for _,code:=range []uint8{0,1,2,3,2}{
+        missing,other,nilValue:=lib.Classify(code)
+        println("status",code,missing,other,nilValue)
+    }
+    println("alias",lib.Alias())
+}

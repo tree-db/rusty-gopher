@@ -1,0 +1,26 @@
+package lib
+
+import (
+    "errors"
+    "example.test/libraryerrorsession/dep"
+)
+
+var alias=dep.Missing()
+
+func init(){
+    println("lib-alias",errors.Is(alias,dep.Missing()))
+}
+
+func Classify(code uint8) (bool,bool,bool) {
+    var value error
+    switch code{
+    case 1:
+        value=dep.Missing()
+    case 2:
+        value=dep.Other()
+    case 3:
+        value=alias
+    }
+    return errors.Is(value,dep.Missing()),errors.Is(value,dep.Other()),errors.Is(value,nil)
+}
+func Alias() bool { return errors.Is(alias,dep.Missing()) }

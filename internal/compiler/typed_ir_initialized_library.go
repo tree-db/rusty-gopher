@@ -27,6 +27,8 @@ type typedIRInitializedLibraryPlan struct {
     owner *Package
     names []string
     roots []typedIRInitializedLibraryRoot
+    initializedErrors *typedIRSelectedTextErrorCalls
+    errorIsCalls int
 }
 
 func typedIRInitializedLibraryOrdinary(p *IRProgram)bool{
@@ -58,12 +60,13 @@ func typedIRInitializedLibraryNames(p *IRProgram,names []string)(*Package,[]type
             owner=pkg
         }
         // The first initialized-session scope uses the existing
-        // canonical stateless byte-comparison provider only. It does
+        // canonical stateless byte-comparison and exact local initialized
+        // text-error singleton providers. This does
         // not turn a direct unknown or inactive stock import into a
         // package-startup grant; common stock ownership still applies.
         for _,dep:=range pkg.Type.Imports(){
             if p.packageIDs[dep]!=0{continue}
-            if dep.Path()!="bytes"||!p.StockPaths[dep.Path()]{return fail("unproved stock or nonlocal imported package "+dep.Path())}
+            if (dep.Path()!="bytes"&&dep.Path()!="errors")||!p.StockPaths[dep.Path()]{return fail("unproved stock or nonlocal imported package "+dep.Path())}
         }
     }
     if owner==nil{return fail("selected actual library package")}
@@ -98,6 +101,15 @@ func typedIRInitializedLibraryFor(p *IRProgram,b *typedIRInstanceBindings,q *typ
     if e=verifyTypedIR(p);e!=nil{return nil,e}
     if e=p.checkSourceSnapshot();e!=nil{return nil,e}
     for _,kind:=range p.Types[1:]{if kind.Kind==IRTypeChan{return fail("no channel storage in the single-thread session")}}
+    errorImported:=false
+    for _,row:=range p.Packages[1:]{
+        for _,dep:=range row.Source.Type.Imports(){
+            if p.packageIDs[dep]!=0{continue}
+            if !q.ownsStandardImport(row.Source.Type,dep){return fail("missing actual ordinary selected stock import owner")}
+            if dep.Path()=="errors"{errorImported=true}
+        }
+    }
+    newCalls,isCalls:=0,0
     for _,f:=range p.Functions{
         if f==nil||f.ManualAdapter!=0||f.localResource!=nil||f.Closure!=0||f.RangeDeferOwner!=0{
             return fail("ordinary sequential original body")
@@ -119,10 +131,31 @@ func typedIRInitializedLibraryFor(p *IRProgram,b *typedIRInstanceBindings,q *typ
                     sym:=p.Symbols[i.Symbol]
                     if builtin,ok:=sym.Object.(*types.Builtin);ok&&builtin.Name()=="recover"{return fail("no recovery in initialized session")}
                     if sym.External{
-                        f,ok:=sym.Object.(*types.Func)
-                        if !ok||f.Pkg()==nil||f.Pkg().Path()!="bytes"||q.stock.bytesProvider==nil||
-                            f.Pkg()!=q.stock.bytesProvider.stock||f.Name()!="Equal"&&f.Name()!="Compare"{
-                            return fail("only actual prepared canonical bytes operations")
+                        fn,ok:=sym.Object.(*types.Func)
+                        if !ok||fn.Pkg()==nil{return fail("actual direct stock function identity")}
+                        switch fn.Pkg().Path(){
+                        case "bytes":
+                            if q.stock.bytesProvider==nil||fn.Pkg()!=q.stock.bytesProvider.stock||
+                                fn.Name()!="Equal"&&fn.Name()!="Compare"{return fail("only actual prepared canonical bytes operations")}
+                        case "errors":
+                            if !errorImported||i.Op!=IRCall||i.Callee!=0||i.Receiver!=IRReceiverNone||
+                                fn.Origin()!=fn||fn.Pkg().Scope().Lookup(fn.Name())!=fn{
+                                return fail("actual direct checked initialized-library error call")
+                            }
+                            canonical,err:=q.actualStockPackage("errors")
+                            if err!=nil||canonical!=fn.Pkg(){return fail("actual canonical initialized-library errors owner")}
+                            source:=p.SourcePackage(f.Package)
+                            if source==nil||!q.ownsStandardImport(source.Type,canonical){return fail("actual initialized-library errors import edge")}
+                            call,err:=q.standardInterfaceCall(i.Symbol)
+                            if err!=nil||call==nil{return fail("actual existing canonical initialized-library error operation")}
+                            if err=q.stock.checkExternalInstance(i);err!=nil{return nil,err}
+                            if fn.Name()=="New"&&call.kind==typedIRStdErrorNew&&f.InitOwner&&len(i.Results)==1{
+                                newCalls++
+                            }else if fn.Name()=="Is"&&call.kind==typedIRStdErrorIs&&q.stock.errorWrapping!=nil&&
+                                q.stock.errorWrapping.owns(q.stock,f,i){
+                                isCalls++
+                            }else{return fail("only exact initialized text-error roots and actual canonical errors.Is")}
+                        default:return fail("only actual prepared canonical bytes and initialized error operations")
                         }
                     }
                 }
@@ -130,6 +163,21 @@ func typedIRInitializedLibraryFor(p *IRProgram,b *typedIRInstanceBindings,q *typ
         }
     }
     out:=&typedIRInitializedLibraryPlan{program:p,bindings:b,planner:q,owner:owner,names:append([]string(nil),names...)}
+    if errorImported{
+        if newCalls==0||isCalls==0{return fail("initialized error scope requires actual source initializer and errors.Is sites")}
+        graph,err:=prepareTypedIRStockDependencyGraph(q,p.StockProfile,typedIRStockErrorsSourceSpec())
+        if err!=nil{return nil,err}
+        constructor,err:=prepareTypedIRSelectedTextErrorCalls(q.stock,graph)
+        if err!=nil{return nil,err}
+        if constructor==nil||len(constructor.sites)!=newCalls{return fail("actual complete initialized text-error constructor census")}
+        seen:=map[*types.Var]bool{}
+        for _,row:=range constructor.sites{
+            init:=row.initializer
+            if init==nil||init.variable==nil||seen[init.variable]{return fail("each actual errors.New initializes one distinct original error-global slot")}
+            seen[init.variable]=true
+        }
+        out.initializedErrors=constructor;out.errorIsCalls=isCalls
+    }else if newCalls!=0||isCalls!=0{return fail("unexpected error operations outside actual direct import scope")}
     for _,root:=range roots{
         fn:=root.Func;ids:=b.Graph.byOrigin[fn]
         if len(ids)!=1{return fail("unique actual concrete public root frame")}
@@ -159,6 +207,12 @@ func (plan *typedIRInitializedLibraryPlan)recheck(p *IRProgram,q *typedIRInterfa
     actual,e:=typedIRInitializedLibraryFor(p,plan.bindings,q,plan.names)
     if e!=nil{return e}
     if actual.owner!=plan.owner||len(actual.roots)!=len(plan.roots){return fmt.Errorf("different actual explicit initialized library roots")}
+    if (actual.initializedErrors==nil)!=(plan.initializedErrors==nil)||actual.errorIsCalls!=plan.errorIsCalls{
+        return fmt.Errorf("different actual initialized-library error operation scope")
+    }
+    if plan.initializedErrors!=nil{
+        if err:=plan.initializedErrors.revalidate(q.stock);err!=nil{return err}
+    }
     for j,x:=range actual.roots{if x!=plan.roots[j]{return fmt.Errorf("changed actual initialized library root")}}
     return nil
 }
@@ -201,6 +255,27 @@ func (plan *typedIRInitializedLibraryPlan)write(e irRustEmitter,root *strings.Bu
         plan.owner.Type.Path(),plan.roots,append([]IRPackageID(nil),e.p.InitPackages...),false,false,false}
     data,err:=json.MarshalIndent(receipt,"","  ");if err!=nil{return err}
     out["go2rust-initialized-library.json"]=append(data,'\n')
+    if plan.initializedErrors!=nil{
+        type rootRow struct{
+            Package,Variable string
+            Ordinal int
+            Source IRSpan
+        }
+        selected:=[]rootRow{}
+        for _,row:=range plan.initializedErrors.sites{
+            init:=row.initializer
+            selected=append(selected,rootRow{init.source.Type.Path(),init.variable.Name(),init.ordinal,e.p.SpanNode(init.initializer.Rhs)})
+        }
+        receipt:=struct{
+            Schema,Status,CanonicalPackage string
+            LocalInitializers []rootRow
+            CanonicalIsCalls int
+            PublicErrorValues,AdditionalStockStartupAuthority bool
+        }{"go2rust-initialized-library-local-text-errors/v1","actual_checked_local_error_initializers_and_existing_canonical_is_sites_not_executed",
+            plan.initializedErrors.owner.Path(),selected,plan.errorIsCalls,false,false}
+        raw,err:=json.MarshalIndent(receipt,"","  ");if err!=nil{return err}
+        out["go2rust-initialized-library-errors.json"]=append(raw,'\n')
+    }
     return nil
 }
 
