@@ -216,12 +216,39 @@ func typedIRCheckedTerminalByteSpreadNilCallerFor(source,p *IRProgram,b *typedIR
  if !ok||method.point.Block!=actual.point.Block||method.point.Instruction>=actual.point.Instruction||method.op.Op!=IRMethodRef||
  method.op.Span!=source.SpanNode(call.Fun)||method.op.Instance!=proof.Caller||method.op.Symbol!=targetSymbol||method.op.Receiver!=irCallableReceiverMode(ref.ReceiverMode)||
  len(method.op.Results)!=1||method.op.Results[0]!=actual.op.Callee||len(method.op.Inputs)!=1||len(method.op.Places)!=0{return fail("actual immediate bound method reference and original receiver sample")}
+ // Admit only direct local samples. Address/dereference/promoted receiver
+ // forms and arbitrary forwarded expressions require their own checked proof.
+ receiverIdent,ok:=sel.X.(*ast.Ident)
+ if !ok{return fail("actual direct checked receiver identifier")}
+ receiverVar,ok:=info.Uses[receiverIdent].(*types.Var)
+ if !ok||receiverVar==nil||ref.DeclaredReceiver==nil||ref.ReceiverType==nil||
+ !types.Identical(receiverVar.Type(),ref.DeclaredReceiver)||!types.Identical(ref.ReceiverType,ref.DeclaredReceiver){
+ return fail("actual direct checked receiver type without implicit adaptation")}
+ if _,ok:=ref.DeclaredReceiver.(*types.Pointer);!ok{return fail("actual direct checked pointer receiver")}
+ forwardedIdent,ok:=call.Args[0].(*ast.Ident)
+ if !ok{return fail("actual direct checked forwarded argument identifier")}
+ forwardedVar,ok:=info.Uses[forwardedIdent].(*types.Var)
+ if !ok||forwardedVar==nil||!types.Identical(forwardedVar.Type(),ref.Signature.Params().At(0).Type()){
+ return fail("actual direct checked forwarded argument type")}
+ slots:=append(append([]IRSymbolID{},caller.Params...),caller.Locals...)
+ if caller.Receiver!=0{slots=append(slots,caller.Receiver)}
+ receiverSlot:=typedIRCheckedTupleSymbolFor(p,caller,receiverVar,slots)
+ forwardedSlot:=typedIRCheckedTupleSymbolFor(p,caller,forwardedVar,slots)
+ if receiverSlot==0||forwardedSlot==0{return fail("actual checked receiver and forwarded argument slots")}
+ census:=typedIRArchivedNilAppendGetCensus{source:source,p:p,f:caller,producers:producers,consumed:map[typedIRStaticCallablePosition]bool{},places:map[IRPlaceID]bool{}}
+ receiver,forwarded:=method.op.Inputs[0],actual.op.Inputs[0]
+ if !census.loadAt(receiver,call.Fun,sel.X,receiverSlot,method.point.Block)||
+ producers[receiver].point.Instruction>=method.point.Instruction{
+ return fail("actual original checked receiver SSA sample")}
+ if !census.load(forwarded,call.Args[0],forwardedSlot,actual.point.Block)||
+ producers[forwarded].point.Instruction<=method.point.Instruction||producers[forwarded].point.Instruction>=actual.point.Instruction{
+ return fail("actual original checked forwarded argument SSA sample")}
  v:=actual.op.Inputs[1];zero,ok:=producers[v]
  if !ok||zero.point.Block!=actual.point.Block||zero.point.Instruction>=actual.point.Instruction||zero.op.Op!=IRZero||zero.op.Span!=source.SpanNode(call.Args[1])||
  len(zero.op.Results)!=1||zero.op.Results[0]!=v||len(zero.op.Inputs)!=0||len(zero.op.Places)!=0||zero.op.Callee!=0||zero.op.Symbol!=0||zero.op.Instance!=0||
  !types.Identical(typedIRMethodSiteValueType(p,caller,v),bytes){return fail("actual exact typed nil byte-slice SSA argument")}
  uses:=typedIRCheckedTupleUseCounts(caller)
- if uses[v]!=1||uses[actual.op.Callee]!=1{return fail("actual literal nil argument and bound method reference each consumed once")}
+ if uses[v]!=1||uses[actual.op.Callee]!=1||uses[receiver]!=1||uses[forwarded]!=1{return fail("actual receiver, forwarded argument, literal nil argument and bound method reference each consumed once")}
  for j,v:=range actual.op.Inputs{if !types.Identical(typedIRMethodSiteValueType(p,caller,v),ref.Signature.Params().At(j).Type()){return fail("actual typed ordered caller arguments")}}
  for j,v:=range actual.op.Results{if !types.Identical(typedIRMethodSiteValueType(p,caller,v),ref.Signature.Results().At(j).Type()){return fail("actual typed ordered caller results")}}
  return &typedIRCheckedTerminalByteSpreadNilCaller{Status:"checked_actual_selected_literal_nil_byte_spread_caller_only_no_capacity_authority",Caller:caller.Instance,Target:proof.Caller,Call:actual.point,Method:method.point,NilArgument:zero.point,DestinationValue:v,source:source,p:p,bindings:b,frame:caller,proof:proof,sourceCall:call},nil

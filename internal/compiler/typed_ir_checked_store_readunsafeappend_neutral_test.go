@@ -161,3 +161,67 @@ func TestTypedIRStoreReadUnsafeAppendOrdinaryActualSource(t *testing.T){
         if e=os.WriteFile(out+".receipt.json",append(raw,'\n'),0600);e!=nil{t.Fatal(e)}
     }
 }
+
+ // This separate source/IR test does not emit or run the prior fixture.
+ // The first source call contributes independent dominating same-type SSA
+ // operands; replacing the second call's checked operands remains ordinary
+ // structurally valid SSA but loses its source provenance.
+func TestTypedIRStoreReadUnsafeAppendNilCallerOperandProvenance(t *testing.T){
+    dir:=filepath.Join("..","..","testdata","typed_ir","store_readunsafeappend_neutral")
+    mod,e:=os.ReadFile(filepath.Join(dir,"go.mod.txt"));if e!=nil||typedIRManualDigest(mod)!="7e454ebd47eead8b556f4c3f7a8f2862a16abd9a9f4b4c41655b9625f2ffe84f"{t.Fatal("exact neutral module",e)}
+    main,e:=os.ReadFile(filepath.Join(dir,"main.go.txt"));if e!=nil||typedIRManualDigest(main)!="5bdfb4035c5360b2c027a7028b4e29e618d369b41ad62053bb7ad5dd5bcc25c8"{t.Fatal("exact neutral source",e)}
+    old:="out,err:=s.ReadUnsafeAppend(ptr,nil)"
+    changed:=`other:=&Store{}
+    otherPtr:=ValuePtr{Offset:123,Length:1,FileID:3}
+    _,_=other.ReadUnsafeAppend(otherPtr,nil)
+    out,err:=s.ReadUnsafeAppend(ptr,nil)`
+    if strings.Count(string(main),old)!=1{t.Fatal("exact adjacent observer source")}
+    p,b,f,lower,_:=typedIRStoreAppendNeutralLoad(t,mod,[]byte(strings.Replace(string(main),old,changed,1)),false)
+    inst:=b.Graph.Instance(f.Instance)
+    checked,e:=typedIRCheckedTerminalByteSpreadSourceFor(inst.Package.Info,f.Decl,inst.Origin,lower)
+    if e!=nil{t.Fatal(e)}
+    semantic,e:=typedIRCheckedTerminalByteSpreadIRFor(p,p,b,f,checked)
+    if e!=nil{t.Fatal(e)}
+    observe,ok:=inst.Package.Type.Scope().Lookup("observe").(*types.Func)
+    if !ok{t.Fatal("checked observer origin")}
+    ids:=b.Graph.byOrigin[observe]
+    if len(ids)!=1{t.Fatal("unique observer instance")}
+    caller:=p.Function(b.functions[ids[0]])
+    if caller==nil{t.Fatal("actual observer caller")}
+    info:=b.Graph.Instance(caller.Instance).Package.Info
+    var calls []*ast.CallExpr
+    ast.Inspect(caller.Body,func(n ast.Node)bool{
+        call,ok:=n.(*ast.CallExpr);if !ok{return true}
+        sel,ok:=ast.Unparen(call.Fun).(*ast.SelectorExpr);if !ok{return true}
+        if s:=info.Selections[sel];s!=nil&&s.Obj()==inst.Origin{calls=append(calls,call)}
+        return true
+    })
+    if len(calls)!=2{t.Fatal("two actual source calls")}
+    first,e:=typedIRCheckedTerminalByteSpreadNilCallerFor(p,p,b,caller,calls[0],semantic)
+    if e!=nil||first==nil{t.Fatal("first actual original operand proof",e)}
+    second,e:=typedIRCheckedTerminalByteSpreadNilCallerFor(p,p,b,caller,calls[1],semantic)
+    if e!=nil||second==nil{t.Fatal("second actual original operand proof",e)}
+    if first.Call.Block!=second.Call.Block||first.Call.Instruction>=second.Method.Instruction{t.Fatal("same block independent dominating actual operand samples")}
+    firstMethod:=&caller.Blocks[first.Method.Block].Instrs[first.Method.Instruction]
+    secondMethod:=&caller.Blocks[second.Method.Block].Instrs[second.Method.Instruction]
+    firstCall:=&caller.Blocks[first.Call.Block].Instrs[first.Call.Instruction]
+    secondCall:=&caller.Blocks[second.Call.Block].Instrs[second.Call.Instruction]
+    for _,row:=range []struct{name,want string; from,to *IRInstr}{
+        {"receiver","actual original checked receiver SSA sample",firstMethod,secondMethod},
+        {"forwarded","actual original checked forwarded argument SSA sample",firstCall,secondCall},
+    }{
+        t.Run(row.name,func(t *testing.T){
+            prior,alternate:=row.to.Inputs[0],row.from.Inputs[0]
+            if prior==alternate||!types.Identical(typedIRMethodSiteValueType(p,caller,prior),typedIRMethodSiteValueType(p,caller,alternate)){t.Fatal("actual distinct same-type SSA samples")}
+            // Replace the input slice, rather than mutate the shared backing
+            // storage, and restore the exact checked original IR afterwards.
+            original:=row.to.Inputs
+            defer func(){row.to.Inputs=original}()
+            row.to.Inputs=append([]IRValueID{},original...)
+            row.to.Inputs[0]=alternate
+            if e:=verifyTypedIRFunction(p,caller);e!=nil{t.Fatal("adverse same-type dominating operand should remain structurally valid",e)}
+            if proof,e:=typedIRCheckedTerminalByteSpreadNilCallerFor(p,p,b,caller,calls[1],semantic);proof!=nil||e==nil||!strings.Contains(e.Error(),row.want){t.Fatal("must reject actual source operand substitution",row.want,e)}
+        })
+    }
+    if _,e:=typedIRCheckedTerminalByteSpreadNilCallerFor(p,p,b,caller,calls[1],semantic);e!=nil{t.Fatal("restored original source and IR",e)}
+}
