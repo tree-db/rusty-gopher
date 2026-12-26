@@ -5,6 +5,7 @@ import (
     "go/ast"
     "go/token"
     "go/types"
+    "sort"
 )
 
 // A recursive local node carrier contains strong runtime pointers. Go
@@ -237,6 +238,13 @@ func(q *typedIRAtomicUint64Provider) pointerRecursiveAcyclic(f *IRFunction,field
     for pid,index:=range slice.indices{
         pl:=place(pid)
         if pl==nil||index==nil{return fail()}
+        indexedOwner:=q.pointerOwnerID(pl.Type)
+        if indexedOwner==nil{return fail()}
+        // The shared slice proof covers every canonical instantiation
+        // in the frame. Only this recursive owner's element can store
+        // *Node. Other verified typed owners remain under their own
+        // ordinary source/IR proof, not this selected cycle graph.
+        if indexedOwner!=r.owner{continue}
         root:=backing(pl.Base,map[IRSymbolID]bool{})
         if root==nil{return fail()}
         if root.independentSlice==nil{continue}
@@ -322,6 +330,10 @@ func(q *typedIRAtomicUint64Provider) pointerRecursiveAcyclic(f *IRFunction,field
         for _,next:=range graph[from]{if reaches(next,to,seen){return true}}
         return false
     }
+    // Stable original source ordering makes a rejected closing
+    // edge's argument location deterministic, regardless of map
+    // iteration when the prior checked recursive call set was built.
+    sort.Slice(edges,func(i,j int)bool{return edges[i].source.Pos()<edges[j].source.Pos()})
     for _,e:=range edges{
         if reaches(e.to,e.from,map[*typedIRAtomicPointerFieldLocal]bool{}){return q.pointerRecursiveSourceReject(e.source)}
         graph[e.from]=append(graph[e.from],e.to)
