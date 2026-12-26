@@ -303,14 +303,19 @@ func(q *typedIRAtomicUint64Provider) checkPointerOwnerProgram()error{
         if q.pointerOwnerFieldShape(t)!=nil||q.pointerOwnerFieldPointer(t)!=nil{return q.pointerFieldSliceSymbolReject(id)}
         if !good(t)||mentions(t){return fmt.Errorf("stock Pointer ordinary scope refuses global owner or unsafe storage")}
     }}
+    borrowPlan,err:=q.pointerDirectBorrowPlan()
+    if err!=nil{return err}
     recursiveOwners:=map[*typedIRAtomicPointerOwner]int{}
     for _,f:=range p.Functions{
-        if f!=nil&&q.pointerOwnerFieldSignature(goType(f.Signature)){return q.pointerFieldSliceReject(f.Decl)}
-        if f==nil||f.ManualAdapter!=0||f.localResource!=nil||!good(goType(f.Signature)){
+        borrowed:=borrowPlan.formal(f)
+        if borrowed!=nil&&(!borrowed.sealed||borrowed.frame!=f){return fmt.Errorf("stock Pointer direct borrow formal proof differs")}
+        if f!=nil&&q.pointerOwnerFieldSignature(goType(f.Signature))&&borrowed==nil{return q.pointerFieldSliceReject(f.Decl)}
+        if f==nil||f.ManualAdapter!=0||f.localResource!=nil||(!good(goType(f.Signature))&&borrowed==nil){
             return fmt.Errorf("stock Pointer ordinary scope requires checked concrete function signature")
         }
         for _,group:=range [][]IRSymbolID{f.Params,f.Results}{
             for _,id:=range group{
+                if borrowed!=nil&&id==borrowed.slot{continue}
                 t:=symbolType(id)
                 if !good(t)||q.pointerBearingValue(t){return fmt.Errorf("stock Pointer refuses a by-value owner formal")}
             }
@@ -330,7 +335,7 @@ func(q *typedIRAtomicUint64Provider) checkPointerOwnerProgram()error{
         // A direct owner-element slice is not an ordinary recursive type.
         // Its exact local header/address proof is separate from all other
         // owner-bearing source/IR storage and never changes that type walk.
-        fieldProof,err:=q.pointerFieldSliceFrame(f)
+        fieldProof,err:=q.pointerFieldSliceFrameWithDirectBorrow(f,borrowPlan.frame(f))
         if err!=nil{return err}
         sliceProof,err:=q.pointerSliceFrameWithField(f,fieldProof)
         if err!=nil{return err}
@@ -413,6 +418,10 @@ func(q *typedIRAtomicUint64Provider) checkPointerOwnerProgram()error{
                     if v==0||int(v)>=len(f.Values){return irUnsupported(i.Span,"invalid ordinary call operand")}
                     if mentions(goType(f.Values[v].Type)){
                         if recursive!=nil&&recursive.allowsCallInput(f,block.ID,j,i,v){continue}
+                        if borrowPlan!=nil&&borrowPlan.targets[i.Instance]!=nil{
+                            if !borrowPlan.admitsCall(f,block.ID,j,i,v){return irUnsupported(i.Span,"stock Pointer direct borrowed call lacks exact caller ownership")}
+                            continue
+                        }
                         inst:=b.Graph.Instance(i.Instance)
                         if inst==nil||inst.External||inst.Manual!=nil||inst.LocalResource!=nil{
                             return irUnsupported(i.Span,"stock Pointer owner pointer cannot enter an opaque or indirect argument route")

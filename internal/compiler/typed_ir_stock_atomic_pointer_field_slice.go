@@ -31,6 +31,7 @@ type typedIRAtomicPointerFieldLocal struct {
     length int64
     alias *ast.Ident
     storeIndex int
+    borrowed *typedIRAtomicPointerDirectBorrowFormal
 }
 type typedIRAtomicPointerFieldHeader struct {
     selector *ast.SelectorExpr
@@ -45,6 +46,7 @@ type typedIRAtomicPointerFieldUse struct {
     header *typedIRAtomicPointerFieldHeader
     sibling *typedIRAtomicPointerFieldSibling
     recursive *typedIRAtomicPointerRecursiveUse
+    borrowCall *typedIRAtomicPointerDirectBorrowEdge
 }
 type typedIRAtomicPointerFieldFrame struct {
     locals map[IRSymbolID]*typedIRAtomicPointerFieldLocal
@@ -127,12 +129,20 @@ func(q *typedIRAtomicUint64Provider) pointerFieldSliceSymbolReject(id IRSymbolID
 }
 
 func(q *typedIRAtomicUint64Provider) pointerFieldSliceFrame(f *IRFunction)(*typedIRAtomicPointerFieldFrame,error){
+    // Rejoin the entire actual direct caller plan, not a retained
+    // signature waiver, on every ordinary renderer-facing proof.
+    plan,err:=q.pointerDirectBorrowPlan()
+    if err!=nil{return nil,err}
+    return q.pointerFieldSliceFrameWithDirectBorrow(f,plan.frame(f))
+}
+func(q *typedIRAtomicUint64Provider) pointerFieldSliceFrameWithDirectBorrow(f *IRFunction,borrow *typedIRAtomicPointerDirectBorrowFrame)(*typedIRAtomicPointerFieldFrame,error){
     fail:=func()(*typedIRAtomicPointerFieldFrame,error){
         return nil,fmt.Errorf("stock Pointer fixed owner field slice proof differs from actual checked source/IR")
     }
     sourceFail:=func(n ast.Node)(*typedIRAtomicPointerFieldFrame,error){return nil,q.pointerFieldSliceReject(n)}
     if q==nil||q.program==nil||q.bindings==nil||q.bindings.Graph==nil||q.bindings.Program!=q.program||f==nil{return fail()}
     p,b:=q.program,q.bindings
+    if borrow!=nil&&(borrow.frame!=f||borrow.formal!=nil&&(!borrow.formal.sealed||borrow.formal.frame!=f||len(borrow.calls)!=0)){return fail()}
     goType:=func(id IRTypeID)types.Type{
         if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return nil}
         return p.Types[id].Go
@@ -150,7 +160,13 @@ func(q *typedIRAtomicUint64Provider) pointerFieldSliceFrame(f *IRFunction)(*type
     }
     byObject:=map[*types.Var]*typedIRAtomicPointerFieldLocal{}
     candidate:=false
-    for _,id:=range f.Locals{
+    ids:=append([]IRSymbolID{},f.Locals...)
+    if borrow!=nil&&borrow.formal!=nil{
+        found:=false
+        for _,id:=range ids{if id==borrow.formal.slot{found=true}}
+        if !found{ids=append(ids,borrow.formal.slot)}
+    }
+    for _,id:=range ids{
         row:=symbol(id)
         if row==nil{continue}
         t:=goType(row.Type)
@@ -169,6 +185,13 @@ func(q *typedIRAtomicUint64Provider) pointerFieldSliceFrame(f *IRFunction)(*type
         }}
         if slice==0{return fail()}
         local:=&typedIRAtomicPointerFieldLocal{symbol:id,object:obj,tid:row.Type,record:record,slice:slice,shape:shape,storeIndex:-1}
+        if borrow!=nil{
+            if types.Identical(shape.owner.elem,shape.named){return sourceFail(f.Decl)}
+            if borrow.formal!=nil&&id==borrow.formal.slot{
+                if obj!=borrow.formal.object||shape.field!=borrow.formal.shape.field||shape.owner!=borrow.formal.shape.owner{return fail()}
+                local.borrowed=borrow.formal
+            }
+        }
         result.locals[id]=local;byObject[obj]=local
     }
     for _,v:=range f.Values[1:]{if q.pointerOwnerFieldPointer(goType(v.Type))!=nil||q.pointerOwnerFieldShape(goType(v.Type))!=nil{candidate=true}}
@@ -262,7 +285,13 @@ func(q *typedIRAtomicUint64Provider) pointerFieldSliceFrame(f *IRFunction)(*type
             }
         }
     }
-    for _,local:=range result.locals{if local.decl==nil||local.lhs==nil{return nil,q.pointerFieldSliceSymbolReject(local.symbol)}}
+    for _,local:=range result.locals{
+        if local.borrowed!=nil{
+            if local.decl!=nil||local.lhs!=nil||local.literal!=nil||local.alias!=nil{return fail()}
+            continue
+        }
+        if local.decl==nil||local.lhs==nil{return nil,q.pointerFieldSliceSymbolReject(local.symbol)}
+    }
     recursive,err:=q.pointerRecursiveFrameSource(f,parents,byObject,info)
     if err!=nil{return nil,err}
     result.recursive=recursive
@@ -281,7 +310,15 @@ func(q *typedIRAtomicUint64Provider) pointerFieldSliceFrame(f *IRFunction)(*type
             parentUses[span]=use
             continue
         }
+        if local.borrowed!=nil{
+            if _,ok:=parent.(*ast.SelectorExpr);!ok{return sourceFail(id)}
+        }
         switch x:=parent.(type){
+        case *ast.CallExpr:
+            if borrow==nil||local.borrowed!=nil{return sourceFail(id)}
+            edge:=borrow.calls[id]
+            if edge==nil||edge.caller!=f||edge.call!=x||edge.argument!=id||edge.object!=local.object||edge.slot!=local.symbol{return sourceFail(id)}
+            use.borrowCall=edge
         case *ast.AssignStmt:
             if len(x.Lhs)!=1||len(x.Rhs)!=1||x.Rhs[0]!=id||x.Tok!=token.DEFINE{return sourceFail(id)}
             lhs,ok:=x.Lhs[0].(*ast.Ident)
@@ -394,6 +431,7 @@ func(q *typedIRAtomicUint64Provider) pointerFieldSliceFrame(f *IRFunction)(*type
         for _,v:=range i.Inputs{if result.values[v]{usesCount[v]++}}
         if result.values[i.Callee]||len(i.SelectCases)!=0{return fail()}
         if local:=result.locals[i.Symbol];local!=nil{
+            if local.borrowed!=nil{return fail()}
             if i.Op!=IRDeclare||block.ID!=f.Entry||i.Type!=local.tid||i.Span!=p.SpanNode(local.decl)||
                 len(i.Results)!=0||len(i.Inputs)!=0||len(i.Places)!=0{return fail()}
             declarations[local.symbol]++
@@ -411,6 +449,7 @@ func(q *typedIRAtomicUint64Provider) pointerFieldSliceFrame(f *IRFunction)(*type
                 if use==nil||use.local!=local||place.Span!=i.Span||matched[use]{return fail()}
                 loaded[i.Results[0]]=use;matched[use]=true
             case IRStore:
+                if local.borrowed!=nil{return fail()}
                 if block.ID!=f.Entry||j<2||len(i.Places)!=1||len(i.Inputs)!=1||
                     !result.values[i.Inputs[0]]||i.Span!=p.SpanNode(local.decl)||place.Span!=p.SpanNode(local.lhs){return fail()}
                 d,prior:=block.Instrs[j-1],block.Instrs[j-2]
@@ -423,11 +462,18 @@ func(q *typedIRAtomicUint64Provider) pointerFieldSliceFrame(f *IRFunction)(*type
     }
         for _,v:=range block.Term.Inputs{if result.values[v]{return fail()}}
     }
-    for _,local:=range result.locals{if declarations[local.symbol]!=1||stores[local.symbol]!=1||local.storeIndex<2{return fail()}}
+    for _,local:=range result.locals{
+        if local.borrowed!=nil{
+            if declarations[local.symbol]!=0||stores[local.symbol]!=0||local.storeIndex!=-1{return fail()}
+            continue
+        }
+        if declarations[local.symbol]!=1||stores[local.symbol]!=1||local.storeIndex<2{return fail()}
+    }
     if len(valueSites)!=len(result.values)||len(matched)!=len(parentUses){return fail()}
     entry:=f.Blocks[f.Entry]
     accepted:=map[IRValueID]bool{}
     for _,local:=range result.locals{
+        if local.borrowed!=nil{continue}
         value:=entry.Instrs[local.storeIndex].Inputs[0]
         site:=valueSites[value]
         if site.block!=f.Entry||site.index!=local.storeIndex-2||accepted[value]{return fail()}
@@ -522,6 +568,22 @@ func(q *typedIRAtomicUint64Provider) pointerFieldSliceFrame(f *IRFunction)(*type
         usedDerefs[parent.ID]=true;accepted[parent.Base]=true
     }
     if len(usedDerefs)!=len(derefs)||len(result.headerValues)!=len(result.headers)||len(usedSiblings)!=len(result.siblings){return fail()}
+    // Provisional direct-call roles cannot establish initial ownership.
+    // Only the exact one-use sampled load of the already verified
+    // caller local is consumed at that original direct call edge.
+    for value,use:=range loaded{
+        edge:=use.borrowCall
+        if edge==nil{continue}
+        site:=valueSites[value]
+        if borrow==nil||borrow.calls[use.ident]!=edge||edge.caller!=f||edge.argument!=use.ident||edge.object!=use.local.object||
+            edge.slot!=use.local.symbol||edge.value!=value||edge.block!=site.block||edge.index<=site.index||
+            use.local.storeIndex>=site.index||accepted[value]||edge.block==0||int(edge.block)>=len(f.Blocks)||
+            edge.index<0||edge.index>=len(f.Blocks[edge.block].Instrs){return fail()}
+        call:=f.Blocks[edge.block].Instrs[edge.index]
+        if edge.formal==nil||call.Op!=IRCall||call.Callee!=0||call.Instance!=edge.formal.frame.Instance||
+            call.Symbol!=edge.formal.frame.Symbol||call.Span!=p.SpanNode(edge.call)||len(call.Inputs)!=1||call.Inputs[0]!=value{return fail()}
+        accepted[value]=true
+    }
     if recursive!=nil{
         if err:=q.pointerRecursiveFrameActual(recursive,info,allSites,valueSites,loaded,accepted,usesCount);err!=nil{return nil,err}
     }
