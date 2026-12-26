@@ -8,6 +8,11 @@ use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 #[derive(Debug)]
 struct Goexit;
 
+// A private checked Go language trap, not an arbitrary Rust panic or
+// a recoverable Go panic value. Only the qualified command consumes it.
+#[derive(Debug)]
+struct NegativeShift;
+
 pub(crate) type Deferred<'a> = Box<dyn FnOnce() + 'a>;
 
 pub(crate) fn goexit() -> ! {
@@ -15,9 +20,29 @@ pub(crate) fn goexit() -> ! {
     resume_unwind(Box::new(Goexit))
 }
 
+pub(crate) fn negative_shift() -> ! {
+    resume_unwind(Box::new(NegativeShift))
+}
+
+// Only actual qualified ordinary command entry points call this.
+// Preserve foreign Rust panic/Goexit as their original payloads.
+pub(crate) fn run_negative_shift_command(body: impl FnOnce()) {
+    if let Err(payload) = catch_unwind(AssertUnwindSafe(body)) {
+        if payload.is::<NegativeShift>() {
+            use std::io::Write;
+            // Go's fatal runtime output is best effort; failure to
+            // write the diagnostic must not replace the language exit.
+            let _ = std::io::stderr().lock().write_all(b"panic: runtime error: negative shift amount\n");
+            std::process::exit(2);
+        }
+        resume_unwind(payload);
+    }
+}
+
 // Each generated function with deferred invocations wraps its own body,
-// executes already sampled calls in LIFO order on ordinary return or
-// Goexit, and rethrows Goexit to the enclosing Go frame. A foreign
+// executes already sampled calls in LIFO order on ordinary return,
+// Goexit, or a known body-origin negative shift marker, and rethrows
+// the marker to the enclosing Go frame. A foreign
 // backend panic is never consumed or presented as normal Go termination.
 pub(crate) fn with_defers<'a, R>(
     body: impl FnOnce(&mut Vec<Deferred<'a>>) -> R,
@@ -27,7 +52,7 @@ pub(crate) fn with_defers<'a, R>(
     let mut exiting = match catch_unwind(AssertUnwindSafe(|| body(&mut deferred))) {
         Ok(value) => { returned = Some(value); None }
         Err(payload) => {
-            if !payload.is::<Goexit>() { resume_unwind(payload); }
+            if !payload.is::<Goexit>() && !payload.is::<NegativeShift>() { resume_unwind(payload); }
             Some(payload)
         }
     };
@@ -73,8 +98,8 @@ impl DeferredScope {
 }
 
 // The owner drains only after the complete original body leaves its
-// synchronous iterator calls. Share the same ordinary-return/Goexit
-// boundary as with_defers, without extending the backend's panic model.
+// synchronous iterator calls. Share the same ordinary-return and
+// private body marker boundary as with_defers, without arbitrary unwind.
 // No queue borrow is held while any Go callable executes.
 pub(crate) fn with_owned_defers<R>(
     body: impl FnOnce(DeferredScope) -> R,
@@ -90,7 +115,7 @@ pub(crate) fn with_owned_defers<R>(
     let mut exiting = match outcome {
         Ok(value) => { returned = Some(value); None }
         Err(payload) => {
-            if !payload.is::<Goexit>() { resume_unwind(payload); }
+            if !payload.is::<Goexit>() && !payload.is::<NegativeShift>() { resume_unwind(payload); }
             Some(payload)
         }
     };

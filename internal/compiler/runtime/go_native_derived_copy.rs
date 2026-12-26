@@ -4,7 +4,7 @@
 //! capacity. Unsupported values refuse before destination mutation.
 use crate::go_memory::Slice;
 pub(crate) fn checked_copy(dst: Slice<u8>, tail: &Slice<u8>, max_view: i64, min_capacity: i64) -> Slice<u8> {
-    assert!(max_view >= 0 && min_capacity >= max_view && !dst.is_nil() && !tail.is_nil()
+    assert!(max_view >= 0 && min_capacity >= max_view && !dst.is_nil()
         && dst.len() == 0 && dst.cap() >= min_capacity && tail.len() <= max_view,
         "unsupported checked derived copy source or destination capacity");
     dst.append_slice(tail, |_old, _new_len| panic!("unsupported checked derived copy growth"))
@@ -32,6 +32,16 @@ mod tests {
         assert_eq!((retained.len(), retained.cap()), (0, 8));
         retained.view(None, Some(8), None).set(0, 77);
         assert_eq!(base.get(0), 77);
+        // append(dst[:0], nil...) retains the exact existing nonnil
+        // zero-length destination header/backing and performs no write.
+        let nil = Slice::<u8>::default();
+        let before = base.to_vec();
+        let retained_nil = checked_copy(base.view(None, Some(0), None), &nil, 2, 8);
+        assert!(!retained_nil.is_nil());
+        assert_eq!((retained_nil.len(), retained_nil.cap()), (0, 8));
+        assert_eq!(base.to_vec(), before);
+        retained_nil.view(None, Some(8), None).set(1, 73);
+        assert_eq!(base.get(1), 73);
     }
 
     fn assert_capacity_refusal(result: std::thread::Result<Slice<u8>>) {
@@ -53,8 +63,14 @@ mod tests {
         let denied = catch_unwind(AssertUnwindSafe(|| checked_copy(small.view(None, Some(0), None), &two, 2, 8)));
         assert_capacity_refusal(denied);
         assert_eq!(small.to_vec(), vec![55u8]);
+        // A nil spread does not bypass the existing destination guards.
         let nil = Slice::<u8>::default();
-        let denied = catch_unwind(AssertUnwindSafe(|| checked_copy(base.view(None, Some(0), None), &nil, 2, 8)));
+        let denied = catch_unwind(AssertUnwindSafe(|| checked_copy(Slice::<u8>::default(), &nil, 2, 8)));
+        assert_capacity_refusal(denied);
+        let denied = catch_unwind(AssertUnwindSafe(|| checked_copy(small.view(None, Some(0), None), &nil, 2, 8)));
+        assert_capacity_refusal(denied);
+        assert_eq!(small.to_vec(), vec![55u8]);
+        let denied = catch_unwind(AssertUnwindSafe(|| checked_copy(base.view(None, Some(1), None), &nil, 2, 8)));
         assert_capacity_refusal(denied);
         assert_eq!(base.to_vec(), vec![99u8; 8]);
     }
