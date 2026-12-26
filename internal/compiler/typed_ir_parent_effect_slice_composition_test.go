@@ -97,7 +97,7 @@ func main(){
       if v!=index{continue};producers++
       if i.Op!=IRConst||len(i.Results)!=1||len(i.Inputs)!=0||len(i.Places)!=0||i.Constant==nil||i.Constant.Kind()!=constant.Int{t.Fatal("wrong actual indexed operand producer")}
       n,ok:=constant.Int64Val(i.Constant);if !ok||n!=1{t.Fatal("wrong physical constant index")}
-     }}}}
+     }}}
      if producers!=1{t.Fatal("actual index must have one producer")}
     }}
     if indexed!=1{t.Fatal("actual pick must have one checked indexed load")}
