@@ -78,7 +78,7 @@ func main(){
     returnLine:=func(i IRValueID)string{return fmt.Sprintf("return t_%d.clone();",i)}
     originalSlot:=func(f *IRFunction,id IRSymbolID,want string)string{
         if id==0||int(id)>=len(p.Symbols)||p.Symbols[id].Name!=want{t.Fatal("actual original ordinary local name",want)}
-        return fmt.Sprintf("v_%d_%s",id,want)
+        return fmt.Sprintf("v_%d_%s",id,name(want))
     }
     slotLoadLine:=func(result IRValueID,slot string)string{return fmt.Sprintf("t_%d = (%s).load();",result,slot)}
     funcs:=map[string]*IRFunction{}
@@ -278,7 +278,7 @@ func main(){
         fmt.Sprintf("t_%d = { let mut __rg_composite: crate::go_memory_types::Record_%d = Default::default();",composite.op.Results[0],composite.op.Type))
     for ordinal,fieldName:=range []string{"keys","refs"}{
         expectedPhysical[transfer]=append(expectedPhysical[transfer],
-            fmt.Sprintf("__rg_composite.f_%d_%s = (t_%d).clone();",ordinal,fieldName,composite.op.Inputs[ordinal]))
+            fmt.Sprintf("__rg_composite.f_%d_%s = (t_%d).clone();",ordinal,name(fieldName),composite.op.Inputs[ordinal]))
     }
     expectedPhysical[transfer]=append(expectedPhysical[transfer],"__rg_composite };",returnLine(composite.op.Results[0]))
     install:=funcs["install"]
@@ -315,16 +315,16 @@ func main(){
         field(install,info,dst,store.op.Places[0],install.Params[0],true,ordinal,store)
         fieldName:=[]string{"keys","refs"}[ordinal]
         if source.Sel.Name!=fieldName||dst.Sel.Name!=fieldName{t.Fatal("actual original matching field name",ordinal)}
-        name:=fmt.Sprintf("f_%d_%s",ordinal,fieldName)
+        fieldRust:=fmt.Sprintf("f_%d_%s",ordinal,name(fieldName))
         sourceSlot:=originalSlot(install,install.Params[1],"b")
         destField:=install.Places[store.op.Places[0]]
         destPointer:=install.Places[destField.Parent].Base
         expectedPhysical[install]=append(expectedPhysical[install],
-            fmt.Sprintf("t_%d = ((%s).field(%d, |v| &v.%s, |v| &mut v.%s)).load();",load.op.Results[0],sourceSlot,ordinal,name,name),
+            fmt.Sprintf("t_%d = ((%s).field(%d, |v| &v.%s, |v| &mut v.%s)).load();",load.op.Results[0],sourceSlot,ordinal,fieldRust,fieldRust),
             fmt.Sprintf("t_%d = (0i64);",zero.op.Results[0]),
             viewLine(v.op),
             fmt.Sprintf("(((t_%d).deref_place()).field(%d, |v| &v.%s, |v| &mut v.%s)).store((t_%d).clone());",
-                destPointer,ordinal,name,name,v.op.Results[0]))
+                destPointer,ordinal,fieldRust,fieldRust,v.op.Results[0]))
     }
     if e=verifyTypedIR(p);e!=nil{t.Fatal("actual ordinary aggregate typed IR",e)}
     if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual ordinary aggregate header transfer emission",e)}
