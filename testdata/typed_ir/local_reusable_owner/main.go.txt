@@ -1,0 +1,71 @@
+package main
+
+type Reusable struct {
+    New func() any
+    kept any
+}
+
+func (p *Reusable) Get() any {
+    if p.kept != nil {
+        value := p.kept
+        p.kept = nil
+        return value
+    }
+    if p.New != nil {
+        return p.New()
+    }
+    return nil
+}
+
+func (p *Reusable) Put(value any) {
+    if value != nil {
+        p.kept = value
+    }
+}
+
+type Scratch struct {
+    bytes []byte
+    revision int
+}
+
+var factoryCalls int
+
+func makeScratch() any {
+    factoryCalls++
+    return &Scratch{bytes: make([]byte, 0, 8)}
+}
+
+func (s *Scratch) reset() {
+    backing := s.bytes[:0]
+    *s = Scratch{bytes: backing}
+}
+
+func main() {
+    var p = Reusable{New: makeScratch}
+    first, ok := p.Get().(*Scratch)
+    println("fresh", ok, first != nil, factoryCalls, len(first.bytes), cap(first.bytes))
+    first.bytes = append(first.bytes, 5, 9)
+    first.revision = 7
+    borrowed := first.bytes
+    p.Put(first)
+    again, ok := p.Get().(*Scratch)
+    println("reuse", ok, again == first, again.revision, len(again.bytes), cap(again.bytes), factoryCalls)
+    again.reset()
+    println("reset", again.revision, len(again.bytes), cap(again.bytes), len(borrowed), borrowed[0], borrowed[1])
+    again.bytes = append(again.bytes, 3)
+    println("alias", borrowed[0], borrowed[1], again.bytes[0], len(again.bytes))
+    second := p.Get().(*Scratch)
+    println("miss", second != again, factoryCalls, len(second.bytes), cap(second.bytes))
+    var nilScratch *Scratch
+    p.Put(nilScratch)
+    value := p.Get()
+    typed, typedOK := value.(*Scratch)
+    println("typednil", value == nil, typedOK, typed == nil, factoryCalls)
+    p.New = nil
+    println("disabled", p.Get() == nil, factoryCalls)
+    p.Put(second)
+    p.Put(nil)
+    retained, ok := p.Get().(*Scratch)
+    println("nil-put", ok, retained == second, factoryCalls)
+    println("empty", p.Get() == nil)
+}
