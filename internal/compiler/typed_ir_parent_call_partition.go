@@ -46,17 +46,18 @@ func typedIRParentDirectTarget(b *typedIRInstanceBindings,f *IRFunction,i IRInst
 // Reject type declarations whose Rust record/global representation is shared
 // outside an individual function or requires a separately selected feature
 // profile. This is an ABI/effect boundary, not a new expression lowerer.
-func typedIRParentPureType(t types.Type,active map[types.Type]bool)bool{
+func typedIRParentPureType(t types.Type,active map[types.Type]bool)bool{return typedIRParentPureTypeMembership(t,active,false)}
+func typedIRParentPureTypeMembership(t types.Type,active map[types.Type]bool,membership bool)bool{
     if t==nil||active[t]{return false}
     active[t]=true;defer delete(active,t)
     switch x:=types.Unalias(t).Underlying().(type){
     case *types.Basic:return x.Kind()!=types.UnsafePointer&&x.Kind()!=types.Uintptr&&(x.Info()&(types.IsBoolean|types.IsInteger|types.IsFloat|types.IsString)!=0||x.Kind()==types.UntypedNil)
-    case *types.Array:return typedIRParentPureType(x.Elem(),active)
-    case *types.Slice:return typedIRParentPureType(x.Elem(),active)
-    case *types.Pointer:return typedIRParentPureType(x.Elem(),active)
-    case *types.Map:return typedIRParentPureType(x.Key(),active)&&typedIRParentPureType(x.Elem(),active)
-    case *types.Interface:return x.IsMethodSet()&&x.NumMethods()==0
-    case *types.Tuple:for j:=0;j<x.Len();j++{if !typedIRParentPureType(x.At(j).Type(),active){return false}};return true
+    case *types.Array:return typedIRParentPureTypeMembership(x.Elem(),active,membership)
+    case *types.Slice:return typedIRParentPureTypeMembership(x.Elem(),active,membership)
+    case *types.Pointer:return typedIRParentPureTypeMembership(x.Elem(),active,membership)
+    case *types.Map:return typedIRParentPureTypeMembership(x.Key(),active,membership)&&typedIRParentPureTypeMembership(x.Elem(),active,membership)
+    case *types.Interface:return x.IsMethodSet()&&(x.NumMethods()==0||membership)
+    case *types.Tuple:for j:=0;j<x.Len();j++{if !typedIRParentPureTypeMembership(x.At(j).Type(),active,membership){return false}};return true
     }
     return false
 }
@@ -66,16 +67,17 @@ func typedIRParentValueABI(p *IRProgram,f *IRFunction)bool{
     return true
 }
 func typedIRParentBodyEffects(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction)bool{return typedIRParentBodyEffectsWithGlobals(p,b,f,nil)}
-func typedIRParentBodyEffectsWithGlobals(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,globals map[IRSymbolID]bool)bool{
+func typedIRParentBodyEffectsWithGlobals(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,globals map[IRSymbolID]bool)bool{return typedIRParentBodyEffectsMembership(p,b,f,globals,false)}
+func typedIRParentBodyEffectsMembership(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,globals map[IRSymbolID]bool,membership bool)bool{
     synthetic:=f.InitOwner&&len(globals)>0&&int(f.Package)<len(p.Packages)&&p.Packages[f.Package].InitFunction==f.Symbol
     if !synthetic&&(!typedIRStaticCallableFamilyBody(b,f)||f.InitOwner)||f.Closure!=0||f.Receiver!=0||!synthetic&&(f.Decl==nil||f.Body==nil)||f.ManualAdapter!=0||f.localResource!=nil||f.RangeDeferOwner!=0||len(f.Captures)+len(f.CapturedCells)!=0{return false}
     source:=p.SourcePackage(f.Package);if source==nil||source.Info==nil||source.Type==nil||len(source.Type.Imports())!=0{return false}
     valueType:=func(id IRTypeID)bool{
         if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return false}
         row:=p.Types[id]
-        if row.Kind!=IRTypeRangeState{return typedIRParentPureType(row.Go,map[types.Type]bool{})}
+        if row.Kind!=IRTypeRangeState{return typedIRParentPureTypeMembership(row.Go,map[types.Type]bool{},membership)}
         if row.Go!=nil||row.RangeSource==0||row.RangeKey==0{return false}
-        for _,part:=range []IRTypeID{row.RangeSource,row.RangeKey,row.RangeValue}{if part!=0&&!typedIRParentPureType(typedIRMethodSiteType(p,part),map[types.Type]bool{}){return false}}
+        for _,part:=range []IRTypeID{row.RangeSource,row.RangeKey,row.RangeValue}{if part!=0&&!typedIRParentPureTypeMembership(typedIRMethodSiteType(p,part),map[types.Type]bool{},membership){return false}}
         return true
     }
     local:=map[IRSymbolID]bool{}
@@ -167,9 +169,15 @@ func prepareTypedIRParentCalls(p *IRProgram,q *typedIRInterfacePlanner)*typedIRP
         return seen
     }
     parent,worker,startup:=reach([]*IRFunction{entry}),reach(workerRoots),reach(initRoots)
-    if h:=typedIRExclusiveParentState(p,b,entry,edges,parent,worker,startup);h!=nil{return h}
+    // The actual interface inventory retains method-set membership without
+    // demanding a callable method body. This cut deliberately owns only
+    // boxing, copying, comparisons and checked assertions; actual dynamic
+    // invocation/adapters still need a separately closed method call graph.
+    membership:=true
+    for _,needed:=range q.demanded{if needed{membership=false;break}}
+    if h:=typedIRExclusiveParentStateMembership(p,b,entry,edges,parent,worker,startup,membership);h!=nil{return h}
     h:=&typedIRParentCalls{p:p,helper:map[*IRFunction]bool{},locals:map[IRSymbolID]bool{},edges:edges}
-    for f:=range parent{if f!=entry&&!worker[f]&&!startup[f]&&typedIRParentBodyEffects(p,b,f){h.helper[f]=true}}
+    for f:=range parent{if f!=entry&&!worker[f]&&!startup[f]&&typedIRParentBodyEffectsMembership(p,b,f,nil,membership){h.helper[f]=true}}
     // Closed under calls. Any crossing into this set must be the selected
     // ordinary entry call with a reference-free value boundary. A slice or
     // pointer ABI is allowed only between already isolated parent helpers.

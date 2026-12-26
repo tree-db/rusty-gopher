@@ -1,0 +1,64 @@
+name: Ordinary parent method-set membership without dispatch
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-parent-method-membership.yml'
+      - 'internal/compiler/**'
+      - 'testdata/typed_ir/parent-method-membership/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-parent-method-membership-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  parent-method-membership:
+    name: Optional / ordinary parent interface membership
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/ordinary-parent-method-membership' && github.base_ref == 'qualification/parent-membership-173b8b34' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify exact local method-set membership without invocation
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 173b8b345affe4bdf1daa7f444ecb415f694c72a
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = d5e03c8c0aa884b4c68c55f63cc8358a7dc9f33f
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-parent-method-membership.yml' 'internal/compiler/typed_ir_parent_call_partition.go' 'internal/compiler/typed_ir_parent_exclusive_state.go' 'internal/compiler/typed_ir_parent_membership_test.go' 'testdata/typed_ir/parent-method-membership/baseline.py' 'testdata/typed_ir/parent-method-membership/manifest.json')"
+          tmp="$(realpath "$RUNNER_TEMP")"
+          git worktree add --detach "$tmp/membership-before" "$EXPECTED_BASE"
+          (cd "$tmp/membership-before"; go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/membership-before-compiler" .)
+          python3 -IB testdata/typed_ir/parent-method-membership/baseline.py "$tmp/membership-before-compiler" "$tmp/membership-before-proof"
+          go test -count=1 -run '^TestTypedIRParentMethodMembership$' ./internal/compiler
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/parent-method-membership-compiler" .
+          python3 -IB scripts/verify/compare-fresh-typed-commands.py "$tmp/parent-method-membership-compiler" "$(command -v go)" "$(rustup which cargo)" "$(rustup which rustc)" "$tmp/parent-method-membership-proof" testdata/typed_ir/parent-method-membership/manifest.json
+          cat "$tmp/parent-method-membership-proof/summary.json"
