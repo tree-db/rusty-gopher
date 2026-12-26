@@ -8,6 +8,7 @@ package compiler
 import (
     "crypto/sha256"
     "fmt"
+    "go/token"
     "go/types"
     "os"
     "path/filepath"
@@ -101,50 +102,83 @@ type typedIRBytesSearchSourceProfile struct {
     bytes *typedIRBytesSourceProfile
 }
 
-func authenticateTypedIRBytesSearchSource(profile *typedIRStockProfile,source *typedIRBytesSourceProfile)(*typedIRBytesSearchSourceProfile,error){
+// Pin the complete actual selected source inventory: an additional
+// compiled Go or assembly file could otherwise add startup effects.
+// This is source custody only, not general bytealg or CPU authority.
+func authenticateTypedIRBytesSearchSelection(profile *typedIRStockProfile,source *typedIRBytesSourceProfile)error{
     if profile==nil||source==nil||profile.GoVersion!="go1.26.3"||profile.GoOS!="linux"||
         profile.GoArch!="amd64"||profile.GoAMD64!="v1"||profile.GoFlags!=""||profile.GoExperiment!=""||
         os.Getenv("GOCOMPILEDEBUG")!=""||os.Getenv("GOEXPERIMENT")!=""{
-        return nil,fmt.Errorf("byte search requires the pinned ordinary Go source profile")
+        return fmt.Errorf("byte search requires the pinned ordinary Go source profile")
     }
     root,err:=filepath.EvalSymlinks(profile.GoRoot)
-    if err!=nil||root!=source.root{return nil,fmt.Errorf("byte search source root differs")}
-    // The existing authenticated source profile binds bytes and bytealg
-    // directories and all selected public bytes source. Here independently
-    // bind the actual compiled selection for both packages.
-    for _,row:=range []struct{path,dir string}{{"bytes",source.dir},{"internal/bytealg",source.bytealgDir}}{
+    if err!=nil||root!=source.root{return fmt.Errorf("byte search source root differs")}
+    pins:=map[string]string{
+        "bytealg.go":"d13371f1998de1505505052cfdf98f27e7bd8840ce5aa4736235ec3f629a9ba1",
+        "compare_native.go":"a5de9fede104ba03d3c627fbb837ff870896d8a730359056c5e870147ea47023",
+        "compare_amd64.s":"9e9482d340d3ff9a4b2aae6350fe02e80938d2cffea2ddf7f209d9c77ea93c15",
+        "count_native.go":"d3eff88a61aafe415c85c0e9856bf1a22a3a0806ac116569cbc3451e8e01826f",
+        "count_amd64.s":"c8a0ddfc1cc2c278d3076003a2b4fc7c7786669cdcee9f782bd9ecfaa0bb07cc",
+        "equal_native.go":"1db4aa0b4f804a208dbe4e8894fe05949d72e9b4492ef9fcac517e00571fe02f",
+        "equal_amd64.s":"d5c88b17e90ab21582c77774684d90ca244f3224f09d05625de4d9c2d56b2b21",
+        "index_amd64.go":"77d0b48b8915657b09447ba36b163134a0e3fd08a776668dbf2dadfda6915bb4",
+        "index_native.go":"885de0c47293c3e4d7083972be04e365e66cc4e9411a59393b2b835fba3e3105",
+        "index_amd64.s":"f475516c44e8a0bcffbef3a08daec4842d42f0f5eb211857e8af0a81d2bdad8e",
+        "indexbyte_native.go":"3f9ee9987e6f71d2e7729feece762016488547d3762db2aa20030fe449898331",
+        "indexbyte_amd64.s":"362335dc6a582b92f6def9f118dbdbb492194862b322b94dcedde6d90717549f",
+        "lastindexbyte_generic.go":"632273eb2537352d9c14c6f37bf531bf95ff98431e212a24ce3777f436331c2d",
+    }
+    bytealgGo,bytealgAsm:=[]string{},[]string{}
+    for name:=range pins{
+        if filepath.Ext(name)==".s"{bytealgAsm=append(bytealgAsm,name)}else{bytealgGo=append(bytealgGo,name)}
+    }
+    for _,row:=range []struct{path,dir string;goFiles,asmFiles []string}{
+        {"bytes",source.dir,[]string{"bytes.go","buffer.go","reader.go","iter.go"},nil},
+        {"internal/bytealg",source.bytealgDir,bytealgGo,bytealgAsm},
+    }{
         meta,ok:=profile.packages[row.path]
-        if !ok||!meta.Goroot||!meta.Standard||meta.ImportPath!=row.path{return nil,fmt.Errorf("missing actual byte search source metadata: %s",row.path)}
+        if !ok||!meta.Goroot||!meta.Standard||meta.ImportPath!=row.path||meta.Name!=filepath.Base(row.path)||meta.ForTest!=""||meta.Export==""{
+            return fmt.Errorf("missing actual byte search source metadata: %s",row.path)
+        }
         selected,err:=filepath.EvalSymlinks(meta.Dir)
-        if err!=nil||selected!=row.dir{return nil,fmt.Errorf("byte search selected source directory differs: %s",row.path)}
-        goFiles,err:=typedIRStockInventoryNames(row.dir,meta.GoFiles,false);if err!=nil{return nil,err}
-        compiled,err:=typedIRStockInventoryNames(row.dir,profile.compiledGoFiles[row.path],true);if err!=nil{return nil,err}
-        if !typedIRStockInventorySameSet(goFiles,compiled){return nil,fmt.Errorf("byte search compiled source selection differs: %s",row.path)}
+        if err!=nil||selected!=row.dir{return fmt.Errorf("byte search selected source directory differs: %s",row.path)}
+        canonical,err:=filepath.EvalSymlinks(row.dir)
+        if err!=nil||canonical!=row.dir{return fmt.Errorf("noncanonical byte search source directory: %s",row.path)}
+        if len(meta.CgoFiles)+len(meta.CFiles)+len(meta.CXXFiles)+len(meta.MFiles)+len(meta.HFiles)+len(meta.FFiles)+
+            len(meta.SwigFiles)+len(meta.SwigCXXFiles)+len(meta.SysoFiles)+len(meta.EmbedFiles)+len(meta.EmbedPatterns)!=0{
+            return fmt.Errorf("unexpected byte search selected source category: %s",row.path)
+        }
+        goFiles,err:=typedIRStockInventoryNames(row.dir,meta.GoFiles,false);if err!=nil{return err}
+        compiled,err:=typedIRStockInventoryNames(row.dir,profile.compiledGoFiles[row.path],true);if err!=nil{return err}
+        if !typedIRStockInventorySameSet(goFiles,row.goFiles)||!typedIRStockInventorySameSet(compiled,row.goFiles)||
+            !typedIRStockInventorySameSet(meta.SFiles,row.asmFiles){
+            return fmt.Errorf("different actual Go/compiled/asm byte search selection: %s",row.path)
+        }
     }
     dep:=profile.packages["internal/bytealg"]
-    // CPU features choose different search kernels/cutoffs, but not the
-    // public result. Bind their actual package identity, without exposing
-    // CPU feature state or emitting any private dependency.
+    if !typedIRStockInventorySameSet(dep.Imports,[]string{"internal/cpu","unsafe"}){
+        return fmt.Errorf("different actual byte search bytealg dependencies")
+    }
+    for name,digest:=range pins{
+        if err:=typedIRBytesPinnedFile(source.bytealgDir,name,digest);err!=nil{return err}
+    }
+    // The existing exact CPU source checker supplies source custody
+    // independently of whether the user's command imports Math. It is
+    // not a Math provider receipt, execution, or private CPU call grant.
     cpu,ok:=profile.packages["internal/cpu"]
-    if !ok||!cpu.Standard||!cpu.Goroot||cpu.ImportPath!="internal/cpu"||!typedIRBytesContainsOnce(dep.Imports,"internal/cpu"){
-        return nil,fmt.Errorf("missing actual byte search CPU dependency")
+    if !ok||!typedIRStockInventorySameSet(cpu.Imports,[]string{"unsafe"}){
+        return fmt.Errorf("missing actual byte search CPU dependency")
     }
-    cpuDir,err:=filepath.EvalSymlinks(cpu.Dir)
-    if err!=nil||cpuDir!=filepath.Join(source.root,"src","internal","cpu"){return nil,fmt.Errorf("byte search CPU dependency directory differs")}
-    for _,pin:=range []struct{name,digest string;assembly bool}{
-        {"index_native.go","885de0c47293c3e4d7083972be04e365e66cc4e9411a59393b2b835fba3e3105",false},
-        {"index_amd64.go","77d0b48b8915657b09447ba36b163134a0e3fd08a776668dbf2dadfda6915bb4",false},
-        {"index_amd64.s","f475516c44e8a0bcffbef3a08daec4842d42f0f5eb211857e8af0a81d2bdad8e",true},
-        {"indexbyte_native.go","3f9ee9987e6f71d2e7729feece762016488547d3762db2aa20030fe449898331",false},
-        {"indexbyte_amd64.s","362335dc6a582b92f6def9f118dbdbb492194862b322b94dcedde6d90717549f",true},
-        {"bytealg.go","d13371f1998de1505505052cfdf98f27e7bd8840ce5aa4736235ec3f629a9ba1",false},
-        {"equal_native.go","1db4aa0b4f804a208dbe4e8894fe05949d72e9b4492ef9fcac517e00571fe02f",false},
-        {"equal_amd64.s","d5c88b17e90ab21582c77774684d90ca244f3224f09d05625de4d9c2d56b2b21",true},
-    }{
-        files:=dep.GoFiles;if pin.assembly{files=dep.SFiles}
-        if !typedIRBytesContainsOnce(files,pin.name){return nil,fmt.Errorf("missing selected byte search dependency: %s",pin.name)}
-        if err:=typedIRBytesPinnedFile(source.bytealgDir,pin.name,pin.digest);err!=nil{return nil,err}
+    _,selected,err:=typedIRMathPureSelected(profile,"internal/cpu",typedIRMathPurePins()["internal/cpu"],token.NewFileSet())
+    if err!=nil{return fmt.Errorf("byte search CPU selected source: %w",err)}
+    if selected.root!=source.root||selected.dir!=filepath.Join(source.root,"src","internal","cpu"){
+        return fmt.Errorf("byte search CPU dependency directory differs")
     }
+    return nil
+}
+
+func authenticateTypedIRBytesSearchSource(profile *typedIRStockProfile,source *typedIRBytesSourceProfile)(*typedIRBytesSearchSourceProfile,error){
+    if err:=authenticateTypedIRBytesSearchSelection(profile,source);err!=nil{return nil,err}
     return &typedIRBytesSearchSourceProfile{stock:profile,bytes:source},nil
 }
 

@@ -89,10 +89,56 @@ func main(){a:=[]byte{0x47};println(bytes.Equal(a,a),bytes.Compare(a,a))}
     if len(files)+1!=len(dep.SFiles){t.Fatal("missing actual selected search assembly control")}
     dep.SFiles=files;altered.packages["internal/bytealg"]=dep
     source,err:=authenticateTypedIRBytesSource(&altered);if err!=nil{t.Fatal("existing comparison source gate changed",err)}
-    if _,err:=authenticateTypedIRBytesSearchSource(&altered,source);err==nil||!strings.Contains(err.Error(),"missing selected byte search dependency: index_amd64.s"){
+    if _,err:=authenticateTypedIRBytesSearchSource(&altered,source);err==nil||!strings.Contains(err.Error(),"different actual Go/compiled/asm byte search selection: internal/bytealg"){
         t.Fatal("different selected search source accepted",err)
     }
     p.StockProfile=&altered
     q,err:=prepareTypedIRBytesProvider(p,source)
     if err!=nil||q.searchSource!=nil{t.Fatal("existing comparison unexpectedly needs search receipt",err)}
+}
+
+func TestTypedIRBytesSearchRejectsUnpinnedSelectedInventory(t *testing.T){
+    p,_:=typedIRBytesBoundarySourceProgram(t,`package main
+import "bytes"
+func main(){a:=[]byte{0x78,0x11};println(bytes.Index(a,a))}
+`)
+    original:=p.StockProfile
+    source,err:=authenticateTypedIRBytesSource(original);if err!=nil{t.Fatal(err)}
+    if _,err:=authenticateTypedIRBytesSearchSource(original,source);err!=nil{t.Fatal("actual bytes-only source receipt",err)}
+    for _,tc:=range []struct{name,path,kind,file,want string}{
+        {"extra-bytealg-go","internal/bytealg","go","extra_search_source.go","different actual Go/compiled/asm byte search selection: internal/bytealg"},
+        {"extra-bytealg-asm","internal/bytealg","asm","extra_search_source.s","different actual Go/compiled/asm byte search selection: internal/bytealg"},
+        {"extra-bytealg-header","internal/bytealg","header","extra_search_source.h","unexpected byte search selected source category: internal/bytealg"},
+        {"extra-cpu-go","internal/cpu","go","extra_cpu_source.go","byte search CPU selected source:"},
+        {"extra-cpu-asm","internal/cpu","asm","extra_cpu_source.s","byte search CPU selected source:"},
+    }{
+        t.Run(tc.name,func(t *testing.T){
+            // Copy metadata only. No installed source file is edited
+            // or introduced. Both independent Go inventories receive
+            // the same invented name to exercise the pinned exact set.
+            altered:=*original
+            altered.packages=make(map[string]GoPackage,len(original.packages))
+            for name,meta:=range original.packages{altered.packages[name]=meta}
+            altered.compiledGoFiles=make(map[string][]string,len(original.compiledGoFiles))
+            for name,files:=range original.compiledGoFiles{altered.compiledGoFiles[name]=files}
+            meta:=altered.packages[tc.path]
+            switch tc.kind{
+            case "go":
+                meta.GoFiles=append(append([]string(nil),meta.GoFiles...),tc.file)
+                altered.compiledGoFiles[tc.path]=append(append([]string(nil),altered.compiledGoFiles[tc.path]...),tc.file)
+            case "asm":meta.SFiles=append(append([]string(nil),meta.SFiles...),tc.file)
+            case "header":meta.HFiles=append(append([]string(nil),meta.HFiles...),tc.file)
+            }
+            altered.packages[tc.path]=meta
+            prior,err:=authenticateTypedIRBytesSource(&altered);if err!=nil{t.Fatal("legacy comparison receipt changed",err)}
+            if _,err:=authenticateTypedIRBytesSearchSource(&altered,prior);err==nil||!strings.Contains(err.Error(),tc.want){
+                t.Fatal("unowned selected byte search source accepted",err)
+            }
+            p.StockProfile=&altered
+            defer func(){p.StockProfile=original}()
+            if q,err:=prepareTypedIRBytesProvider(p,prior);err==nil||q!=nil||!strings.Contains(err.Error(),tc.want){
+                t.Fatal("actual byte search call gained unowned source authority",err)
+            }
+        })
+    }
 }
