@@ -78,7 +78,7 @@ func(w *typedIRGlobalRegionRegression) producer(f *IRFunction,v IRValueID)(IRIns
  for _,b:=range f.Blocks[1:]{for j,i:=range b.Instrs{for _,r:=range i.Results{if r==v{found=i;block=b.ID;at=j;count++}}}}
  return found,block,at,count==1
 }
-func(w *typedIRGlobalRegionRegression) localSlotStores(f *IRFunction,place IRPlaceID)([]IRValueID,bool){
+func(w *typedIRGlobalRegionRegression) localSlotStores(f *IRFunction,place IRPlaceID,loadBlock IRBlockID,loadAt int)([]IRValueID,bool){
  if place==0||int(place)>=len(f.Places){return nil,false}
  root:=f.Places[place];id:=root.Symbol
  if id==0||int(id)>=len(w.p.Symbols)||root.Kind!=IRPlaceSymbol||root.Parent!=0||root.Base!=0||root.Index!=0||len(root.Field)!=0{return nil,false}
@@ -93,19 +93,53 @@ func(w *typedIRGlobalRegionRegression) localSlotStores(f *IRFunction,place IRPla
   }
  }
  for _,pl:=range f.Places[1:]{if places[pl.Parent]{return nil,false}}
- declared:=0;var stores []IRValueID
- for _,b:=range f.Blocks[1:]{for _,i:=range b.Instrs{
-  if i.Symbol==id{if i.Op!=IRDeclare{return nil,false};declared++}
+ type site struct{b IRBlockID;at int}
+ decl,stored,load:=site{},site{},site{loadBlock,loadAt}
+ declared,foundLoad:=0,false;var stores []IRValueID
+ for _,b:=range f.Blocks[1:]{for j,i:=range b.Instrs{
+  here:=site{b.ID,j}
+  if i.Symbol==id{if i.Op!=IRDeclare{return nil,false};declared++;decl=here}
   for _,pl:=range i.Places{
    if !places[pl]{continue}
    switch{
    case i.Op==IRLoad&&len(i.Places)==1&&len(i.Inputs)==0&&len(i.Results)==1:
-   case i.Op==IRStore&&len(i.Places)==1&&len(i.Inputs)==1&&len(i.Results)==0:stores=append(stores,i.Inputs[0])
+    if here==load{if pl!=place||foundLoad{return nil,false};foundLoad=true}
+   case i.Op==IRStore&&len(i.Places)==1&&len(i.Inputs)==1&&len(i.Results)==0:
+    stores=append(stores,i.Inputs[0]);stored=here
    default:return nil,false
    }
   }
  }}
- return stores,declared==1
+ if declared!=1||len(stores)>1||!foundLoad{return nil,false}
+ // Prove that the same physical declaration and optional initializer
+ // reach every dynamic execution of this load. Re-entering a declaration
+ // clears its initialization state. Unlike an order-only census, this
+ // rejects a store on a different path, a store after the load, and an
+ // earlier loop iteration whose cell was subsequently reset.
+ const (undeclared=0;zero=1;initialized=2)
+ want:=zero;if len(stores)==1{want=initialized}
+ type step struct{block IRBlockID;state int}
+ todo:=[]step{{f.Entry,undeclared}};seen:=map[step]bool{};reached:=false
+ for len(todo)>0{
+  x:=todo[len(todo)-1];todo=todo[:len(todo)-1]
+  if seen[x]{continue};seen[x]=true
+  if x.block==0||int(x.block)>=len(f.Blocks)||f.Blocks[x.block].ID!=x.block{return nil,false}
+  block:=f.Blocks[x.block];state:=x.state
+  for j:=range block.Instrs{
+   here:=site{x.block,j}
+   if here==decl{state=zero}
+   if len(stores)==1&&here==stored{if state==undeclared{return nil,false};state=initialized}
+   if here==load{reached=true;if state!=want{return nil,false}}
+  }
+  switch block.Term.Kind{
+  case IRJump:if len(block.Term.Targets)!=1{return nil,false}
+  case IRBranch:if len(block.Term.Targets)!=2{return nil,false}
+  case IRReturn,IRUnreachable:if len(block.Term.Targets)!=0{return nil,false}
+  default:return nil,false
+  }
+  for _,dst:=range block.Term.Targets{todo=append(todo,step{dst,state})}
+ }
+ return stores,reached
 }
 func(w *typedIRGlobalRegionRegression) pointerZero(f *IRFunction,v IRValueID,seen map[IRValueID]bool)bool{
  if seen[v]{return false};seen[v]=true
@@ -113,7 +147,7 @@ func(w *typedIRGlobalRegionRegression) pointerZero(f *IRFunction,v IRValueID,see
  i,b,j,ok:=w.producer(f,v);if !ok||w.r.at(f,b,j,i)||w.r.value(f,v){return false}
  if i.Op==IRZero&&len(i.Inputs)==0&&len(i.Results)==1{return true}
  if i.Op==IRLoad&&len(i.Places)==1{
-  stores,ok:=w.localSlotStores(f,i.Places[0]);if !ok||len(stores)>1{return false}
+  stores,ok:=w.localSlotStores(f,i.Places[0],b,j);if !ok||len(stores)>1{return false}
   if len(stores)==0{return true}
   return w.pointerZero(f,stores[0],seen)
  }
@@ -129,7 +163,7 @@ func(w *typedIRGlobalRegionRegression) origin(f *IRFunction,v IRValueID,seen map
   t,e:=irInterfaceValueType(w.p,f,v);return bad,e==nil&&typedIRSharedEmptyInterface(t)&&len(i.Inputs)==0
  case IRLoad:
   if len(i.Places)!=1{return bad,false}
-  stores,ok:=w.localSlotStores(f,i.Places[0]);if !ok||len(stores)>1{return bad,false}
+  stores,ok:=w.localSlotStores(f,i.Places[0],b,j);if !ok||len(stores)>1{return bad,false}
   if len(stores)==0{return typedIRRegionRegressionSendOrigin{loaded:true},true}
   origin,ok:=w.origin(f,stores[0],seen);origin.loaded=true;return origin,ok
  case IRBox,IRTypeAssert:
