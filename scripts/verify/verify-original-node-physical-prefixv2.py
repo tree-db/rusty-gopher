@@ -19,7 +19,7 @@ HAND={"hand_operations.rs":"a2cd87f039bb9d366dc64f0b8b7261b5f7083e1e528a30dc493f
     "reader.rs":"7549c710eded56ddc9bd566657eff2077de98fd090464026bdc1e7a19d47daaa",
     "vlog_read.rs":"05fd498359d174cd3f2d2fba3f45d5d6dceb1bf20288f6d0f3b3898157340a9b"}
 MAIN=(4007,"c777970ccbdb4fb0e499bb6555745ffdb52ad8f397eacb03a77ffbe6c5e4175a")
-PREP=(3447,"b6458ca68c9f943ac3b74dfa5f07db101be01bf02966b981fa7ab7bea8f0c19b")
+PREP=(4152,"0c190187b2de06259d0e654977f475186cb1797783d9ef1494f9ab19e881e1a0")
 DRIVER=(2422,"c99376e7c8a1ea55d304e0205a62d461d2b289ba6034d6d38d52325d78ba8f83")
 NATIVE=(3615,"3a4ff59401ae8f2fedbbbd46beaabd401d54e9ab0e1634cd3b0cdb18ac90f4de")
 COMPONENT_RECEIPT="go2rust-original-node-physical-prefixv2-component.json"
@@ -172,19 +172,21 @@ def actual_build(nd,proof,label,cargo,env,target,crate,census,binname,mode,depen
 def leaf_fixture_receipt(proof,leafdir,stdout):
     lines=stdout.splitlines();req(len(lines)==4,"different exact four fixture leaf outputs")
     pat=rb"leaf=(\d+) page=(\d+) flags=([0-9a-f]{4}) count=(\d+) page_checksum=(\d+) offset=(\d+) length=(\d+) file_id=(\d+) bytes=(\d+) sha256=([a-f0-9]{64})"
-    rows=[];pages=set();pointers=set()
+    rows=[];record_offsets=set();pointers=set()
+    prior_headers={0:(0,0xf044,160,0x2deab519),3590:(0,0xf044,160,0x7b1bf428),6668:(0,0xf044,159,0x56970588),9727:(0,0xf044,118,0xc047c327)}
     for i,line in enumerate(lines):
         m=pat.fullmatch(line);req(m is not None,"different raw fixture leaf receipt row")
         a=m.groups();index,page,flags,count,crc,offset,length,file_id,size,digest=int(a[0]),int(a[1]),int(a[2],16),int(a[3]),int(a[4]),int(a[5]),int(a[6]),int(a[7]),int(a[8]),a[9].decode()
         path=leafdir/f"leaf-{i}.bin";raw=physical(path)
         req((index,size,len(raw),flags,count)==(i,4096,4096,0xf044,[160,160,159,118][i])
             and struct.unpack_from("<QIHH",raw)==(page,crc,flags,count) and zlib.crc32(raw[:8]+b"\0"*4+raw[12:])==crc
-            and sha(raw)==digest and ((file_id&0x7fffffff)>>23)==255 and page not in pages and (offset,length,file_id) not in pointers,
+            and sha(raw)==digest and ((file_id&0x7fffffff)>>23)==255 and (page,flags,count,crc)==prior_headers.get(offset-4)
+            and offset-4 not in record_offsets and (offset,length,file_id) not in pointers,
             "different actual selected leaf raw header/CRC/hash/pointer/count")
-        pages.add(page);pointers.add((offset,length,file_id))
+        record_offsets.add(offset-4);pointers.add((offset,length,file_id))
         rows.append({"path":path.name,"page":page,"crc":crc,"flags":flags,"count":count,"ptr":[offset,length,file_id],"raw":pin(raw)})
         path.chmod(0o400)
-    req(set(p.name for p in leafdir.iterdir())=={row["path"] for row in rows} and sum(r["count"] for r in rows)==597,
+    req(set(p.name for p in leafdir.iterdir())=={row["path"] for row in rows} and sum(r["count"] for r in rows)==597 and record_offsets==set(prior_headers),
         "different exact four authenticated physical leaf files")
     leafdir.chmod(0o500)
     js(proof/"RAW-PHYSICAL-LEAF-FIXTURE.json",{"rows":rows,"old_application_invoked":False,"user_value_record_reads":0,"selected_leaf_record_reads":4,"total_rows":597})

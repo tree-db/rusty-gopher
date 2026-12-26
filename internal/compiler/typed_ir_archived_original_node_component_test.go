@@ -270,7 +270,7 @@ func TestTypedIRArchivedOriginalNodePhysicalPrefixV2Component(t *testing.T){
         "40aa7d934bc9e034c4556fdea0dc4d1f8c0fa0ac0db225aed9a2eb442f36e006"}
     component,e:=typedIRArchivedDetachedOriginalComponentFor(source,*owned.archiveCut,specs,errorSpec)
     if e!=nil||component==nil{fail("actual selected metadata/revision/packed source IR",e)}
-    p,b:=component.p,component.b
+    p:=component.p
     emitter:=irRustEmitter{p:p,interfaces:component.planner}
     if len(component.roots)!=6||component.stock!=component.planner.stock||!component.stock.matches(p,component.planner){fail("exact component scope",nil)}
     modules:=map[IRFileID]*strings.Builder{}

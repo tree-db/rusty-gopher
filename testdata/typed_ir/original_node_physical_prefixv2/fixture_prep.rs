@@ -26,7 +26,7 @@ pub(crate) fn prepare_exact_node_leaf_fixture(dir:&Path,out:&Path)->R<()>{
         return Err(ReaderError::Unsupported("exact four compact raw leaf fixture children"));
     }
     let mut seen=HashSet::new();
-    let mut seen_pages=HashSet::new();
+    let mut seen_offsets=HashSet::new();
     let mut count=0usize;
     for (i,child) in children.iter().enumerate(){
         let p=child.pointer;
@@ -37,8 +37,17 @@ pub(crate) fn prepare_exact_node_leaf_fixture(dir:&Path,out:&Path)->R<()>{
         let raw=read_owned_before(&owner,p,true,64*1024*1024,i64::MAX as u64,64*1024*1024,4096,frontier).map_err(other)?;
         if raw.len()!=4096{return Err(ReaderError::InvalidFormat);}
         let (header,rows)=decode_leaf(&raw,true,4096).map_err(other)?;
-        if header.flags!=0xf044||!seen_pages.insert(header.page_id)||rows.len()!=usize::from(header.count)
-            ||rows.len()!=[160usize,160,159,118][i]{
+        // Leaf-log pages intentionally have PageID zero; physical identity
+        // is the stored record pointer, not the decoded page's PageID.
+        // These four exact headers are the previously qualified physical
+        // leaf record observations, now reached by the actual selected root.
+        let record_offset=p.offset.checked_sub(4).ok_or(ReaderError::InvalidFormat)?;
+        let (expected_count,expected_crc)=match record_offset{
+            0=>(160u16,0x2deab519u32),3590=>(160,0x7b1bf428),6668=>(159,0x56970588),9727=>(118,0xc047c327),
+            _=>return Err(ReaderError::InvalidFormat)
+        };
+        if header.page_id!=0||header.flags!=0xf044||header.count!=expected_count||header.checksum!=expected_crc||!seen_offsets.insert(record_offset)
+            ||rows.len()!=usize::from(header.count)||rows.len()!=[160usize,160,159,118][i]{
             return Err(ReaderError::InvalidFormat);
         }
         let first=rows.first().ok_or(ReaderError::InvalidFormat)?;
