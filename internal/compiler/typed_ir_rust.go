@@ -668,9 +668,22 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 }
 
 func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner,diagnostics *typedIRDiagnosticTxn,maps ...*typedIRRustSourceMapCapture)error{
+    return emitTypedIRWithInitializedLibrary(p,interfaces,diagnostics,nil,maps...)
+}
+
+func emitTypedIRInitializedLibrary(p *IRProgram,interfaces *typedIRInterfacePlanner,library *typedIRInitializedLibraryPlan)error{
+    if library==nil{return fmt.Errorf("missing explicit initialized library selection")}
+    return emitTypedIRWithInitializedLibrary(p,interfaces,nil,library)
+}
+
+func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterfacePlanner,diagnostics *typedIRDiagnosticTxn,library *typedIRInitializedLibraryPlan,maps ...*typedIRRustSourceMapCapture)error{
 	if p==nil||p.Compiler==nil{return fmt.Errorf("missing typed IR source")}
  if p.archiveDisposableTerminal!=nil||p.archiveStartupPreview!=nil{return fmt.Errorf("disposable archived source/terminal/startup observation cannot emit ordinary Rust")}
 	if interfaces==nil{return fmt.Errorf("missing bound typed interface graph")}
+    if library!=nil{
+        if diagnostics!=nil||len(maps)!=0{return fmt.Errorf("initialized library has a separate explicit ordinary emission route")}
+        if err:=library.recheck(p,interfaces);err!=nil{return err}
+    }
 	var sourceMap *typedIRRustSourceMapCapture
 	if len(maps)>1{return fmt.Errorf("multiple Rust source-map captures")}
 	if len(maps)==1{
@@ -692,7 +705,7 @@ func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner
 	if p.StockProfile!=nil&&(interfaces.stock==nil||!interfaces.stock.matches(p,interfaces)){
 		return fmt.Errorf("missing bound typed stock provider transaction")
 	}
-	if interfaces.stock!=nil&&len(interfaces.stock.initializationActions())!=0&&p.Entry==0&&len(p.TestRoots)==0{
+	if interfaces.stock!=nil&&len(interfaces.stock.initializationActions())!=0&&p.Entry==0&&len(p.TestRoots)==0&&library==nil{
 		return fmt.Errorf("prepared stock initialization requires an actual command or test entry")
 	}
 	if p.boundedSpreadAppend!=nil{
@@ -722,7 +735,8 @@ func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner
 	c:=p.Compiler
 	out:=map[string][]byte{}
 	var root strings.Builder
-	root.WriteString("#![allow(non_snake_case, non_camel_case_types, unused_mut, unused_variables, unused_assignments, dead_code, unused_imports)]\nmod typed_ir_runtime;\nmod go_memory;\nmod go_map;\nmod go_callable;\nmod go_interface;\nmod go_interface_std;\nmod go_fmt_scalar;\nmod go_string_range;\n#[path = \"go_exit.rs\"]\nmod typed_ir_goexit;\npub mod go_memory_types;\n")
+	root.WriteString("#![allow(non_snake_case, non_camel_case_types, unused_mut, unused_variables, unused_assignments, dead_code, unused_imports)]\nmod typed_ir_runtime;\nmod go_memory;\nmod go_map;\nmod go_callable;\nmod go_interface;\nmod go_interface_std;\nmod go_fmt_scalar;\nmod go_string_range;\n#[path = \"go_exit.rs\"]\nmod typed_ir_goexit;\n")
+    if library==nil{root.WriteString("pub mod go_memory_types;\n")}else{root.WriteString("mod go_memory_types;\n")}
 	out["src/typed_ir_runtime.rs"]=[]byte(typedIRRustRuntime)
 	out["src/go_memory.rs"]=[]byte(genericMemoryRuntime)
 	out["src/go_map.rs"]=[]byte(genericMapRuntime)
@@ -781,10 +795,10 @@ func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner
 			}
 		}
 		if len(pkg.InitOrder)!=0&&pkg.InitFunction==0{return fmt.Errorf("typed-ir package initializer missing: %s",pkg.Path)}
-		if p.Entry==0&&!testMode&&(pkg.InitFunction!=0||len(pkg.InitFuncs)!=0){return fmt.Errorf("typed-ir library initialization entry is not yet exposed: %s",pkg.Path)}
+		if p.Entry==0&&!testMode&&library==nil&&(pkg.InitFunction!=0||len(pkg.InitFuncs)!=0){return fmt.Errorf("typed-ir library initialization entry is not yet exposed: %s",pkg.Path)}
 		for _,id:=range pkg.Globals{roots=append(roots,p.Symbols[id].Type)}
 		pn:=e.packageName(pkg.ID)
-		fmt.Fprintf(&root,"pub mod %s;\n",pn)
+		if library==nil{fmt.Fprintf(&root,"pub mod %s;\n",pn)}else{fmt.Fprintf(&root,"mod %s;\n",pn)}
 		var module strings.Builder
 		for _,fid:=range pkg.Files{
 			file:=p.Files[fid]
@@ -902,7 +916,9 @@ func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner
 		}
 		rootPath="src/main.rs"
 		if ordinaryResource!=nil{if err:=ordinaryResource.recordMain(rootPath,mainStart,root.String()[mainStart:]);err!=nil{return err}}
-	}
+	}else if library!=nil{
+        if err:=library.write(e,&root,out);err!=nil{return err}
+    }
 	out[rootPath]=[]byte(root.String())
 	if archivedStartup!=nil{
 		if err:=archivedStartup.appendReceipt(e,rootPath,out);err!=nil{return err}
