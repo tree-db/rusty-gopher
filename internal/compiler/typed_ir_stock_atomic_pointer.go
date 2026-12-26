@@ -92,7 +92,7 @@ func(q *typedIRAtomicUint64Provider) preparePointerOwners()error{
     }
     if len(q.pointerOwners)==0{return nil}
     for _,o:=range q.pointerOwners{
-        if !q.pointerAllowedType(o.elem,false,map[types.Type]bool{}){
+        if !q.pointerAllowedType(o.elem,false,map[types.Type]bool{})&&!q.pointerRecursiveLocalOwner(o){
             return fmt.Errorf("stock Pointer pointee is outside ordinary concrete safe types")
         }
     }
@@ -298,6 +298,7 @@ func(q *typedIRAtomicUint64Provider) checkPointerOwnerProgram()error{
         if q.pointerOwnerFieldShape(t)!=nil||q.pointerOwnerFieldPointer(t)!=nil{return q.pointerFieldSliceSymbolReject(id)}
         if !good(t)||mentions(t){return fmt.Errorf("stock Pointer ordinary scope refuses global owner or unsafe storage")}
     }}
+    recursiveOwners:=map[*typedIRAtomicPointerOwner]int{}
     for _,f:=range p.Functions{
         if f!=nil&&q.pointerOwnerFieldSignature(goType(f.Signature)){return q.pointerFieldSliceReject(f.Decl)}
         if f==nil||f.ManualAdapter!=0||f.localResource!=nil||!good(goType(f.Signature)){
@@ -328,7 +329,16 @@ func(q *typedIRAtomicUint64Provider) checkPointerOwnerProgram()error{
         if err!=nil{return err}
         sliceProof,err:=q.pointerSliceFrameWithField(f,fieldProof)
         if err!=nil{return err}
+        var recursive *typedIRAtomicPointerRecursiveFrame
+        if fieldProof!=nil&&fieldProof.recursive!=nil{
+            recursive=fieldProof.recursive
+            if recursive.frame!=f||!q.pointerRecursiveLocalOwner(recursive.owner){return fmt.Errorf("stock Pointer recursive local frame proof differs")}
+            recursiveOwners[recursive.owner]++
+        }
         for _,id:=range f.Locals{
+            // Exact actual retained canonical recursive callable slot,
+            // not a general signature/type admission.
+            if recursive!=nil&&recursive.callableLocals[id]{continue}
             t:=symbolType(id)
             if q.pointerOwnerFieldPointer(t)!=nil{
                 if fieldProof==nil||fieldProof.locals[id]==nil{return fmt.Errorf("stock Pointer fixed owner field slice proof differs from actual checked local")}
@@ -338,6 +348,7 @@ func(q *typedIRAtomicUint64Provider) checkPointerOwnerProgram()error{
         }
         initialZeros:=q.pointerInitialOwnerZeros(f)
         for _,v:=range f.Values[1:]{
+            if recursive!=nil&&recursive.callableValues[v.ID]{continue}
             t:=goType(v.Type)
             if q.pointerOwnerFieldPointer(t)!=nil{
                 if fieldProof==nil||!fieldProof.values[v.ID]{return fmt.Errorf("stock Pointer fixed owner field slice proof differs from actual checked value")}
@@ -348,6 +359,7 @@ func(q *typedIRAtomicUint64Provider) checkPointerOwnerProgram()error{
             }
         }
         for _,place:=range f.Places[1:]{
+            if recursive!=nil&&recursive.callablePlaces[place.ID]{continue}
             placeGoType:=goType(place.Type)
             if q.pointerOwnerFieldPointer(placeGoType)!=nil||q.pointerOwnerFieldShape(placeGoType)!=nil{
                 if fieldProof==nil||!fieldProof.places[place.ID]{return fmt.Errorf("stock Pointer fixed owner field slice proof differs from actual checked place")}
@@ -371,7 +383,7 @@ func(q *typedIRAtomicUint64Provider) checkPointerOwnerProgram()error{
                 t=record.Field(index).Type()
             }
         }
-        for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
+        for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
             switch i.Op{
             case IRGo,IRGoMethod,IRGoClosure,IRGoIndirect,IRChanSend,IRChanRecv,IRSelectReady,IRSelectChoose,IRSelectDeadlock,IRSelectCommit:
                 return irUnsupported(i.Span,"stock Pointer private sequential owner does not admit concurrent/channel operations")
@@ -394,6 +406,7 @@ func(q *typedIRAtomicUint64Provider) checkPointerOwnerProgram()error{
                 for _,v:=range i.Inputs{
                     if v==0||int(v)>=len(f.Values){return irUnsupported(i.Span,"invalid ordinary call operand")}
                     if mentions(goType(f.Values[v].Type)){
+                        if recursive!=nil&&recursive.allowsCallInput(f,block.ID,j,i,v){continue}
                         inst:=b.Graph.Instance(i.Instance)
                         if inst==nil||inst.External||inst.Manual!=nil||inst.LocalResource!=nil{
                             return irUnsupported(i.Span,"stock Pointer owner pointer cannot enter an opaque or indirect argument route")
@@ -428,6 +441,15 @@ func(q *typedIRAtomicUint64Provider) checkPointerOwnerProgram()error{
             if block.Term.UseResultSlots{
                 for _,id:=range f.Results{if mentions(symbolType(id)){return irUnsupported(block.Term.Span,"stock Pointer owner result slot cannot escape")}}
             }
+        }
+    }
+    // The recursive carrier shape alone never creates source
+    // authority. Exactly one actual checked local recursive frame must
+    // rejoin every such selected owner, with all call/identity uses
+    // independently proved above; no unknown recursive dereference.
+    for _,owner:=range q.pointerOwners{
+        if q.pointerRecursiveLocalOwner(owner)&&recursiveOwners[owner]!=1{
+            return fmt.Errorf("stock Pointer recursive local owner has no unique actual fixed field frame")
         }
     }
     return nil

@@ -40,6 +40,7 @@ type typedIRAtomicPointerFieldUse struct {
     local *typedIRAtomicPointerFieldLocal
     alias *typedIRAtomicPointerFieldLocal
     header *typedIRAtomicPointerFieldHeader
+    recursive *typedIRAtomicPointerRecursiveUse
 }
 type typedIRAtomicPointerFieldFrame struct {
     locals map[IRSymbolID]*typedIRAtomicPointerFieldLocal
@@ -49,6 +50,7 @@ type typedIRAtomicPointerFieldFrame struct {
     headerValues map[IRValueID]*typedIRAtomicPointerFieldHeader
     headerPlaces map[IRPlaceID]*typedIRAtomicPointerFieldHeader
     makeValues map[IRValueID]bool
+    recursive *typedIRAtomicPointerRecursiveFrame
 }
 
 // A deliberately bounded ordinary record shape, not an admission
@@ -223,6 +225,9 @@ func(q *typedIRAtomicUint64Provider) pointerFieldSliceFrame(f *IRFunction)(*type
         }
     }
     for _,local:=range result.locals{if local.decl==nil||local.lhs==nil{return nil,q.pointerFieldSliceSymbolReject(local.symbol)}}
+    recursive,err:=q.pointerRecursiveFrameSource(f,parents,byObject,info)
+    if err!=nil{return nil,err}
+    result.recursive=recursive
     parentUses:=map[IRSpan]*typedIRAtomicPointerFieldUse{}
     for node,parent:=range parents{
         id,ok:=node.(*ast.Ident)
@@ -231,6 +236,13 @@ func(q *typedIRAtomicUint64Provider) pointerFieldSliceFrame(f *IRFunction)(*type
         local:=byObject[obj]
         if local==nil{continue}
         use:=&typedIRAtomicPointerFieldUse{ident:id,local:local}
+        if recursive!=nil&&recursive.sourceUses[id]!=nil{
+            use.recursive=recursive.sourceUses[id]
+            span:=p.SpanNode(id)
+            if parentUses[span]!=nil{return fail()}
+            parentUses[span]=use
+            continue
+        }
         switch x:=parent.(type){
         case *ast.AssignStmt:
             if len(x.Lhs)!=1||len(x.Rhs)!=1||x.Rhs[0]!=id||x.Tok!=token.DEFINE{return sourceFail(id)}
@@ -314,7 +326,8 @@ func(q *typedIRAtomicUint64Provider) pointerFieldSliceFrame(f *IRFunction)(*type
             if _,exists:=allSites[v];exists{return fail()}
             allSites[v]=site
             if result.values[v]{
-                if v==0||int(v)>=len(f.Values)||f.Values[v].ID!=v||i.Type!=f.Values[v].Type||
+                if v==0||int(v)>=len(f.Values)||f.Values[v].ID!=v||
+                    i.Type!=f.Values[v].Type&&(recursive==nil||i.Op!=IRCall)||
                     len(i.Results)!=1||block.ID!=f.Entry||valueSites[v].block!=0{return fail()}
                 valueSites[v]=site
             }
@@ -413,6 +426,9 @@ func(q *typedIRAtomicUint64Provider) pointerFieldSliceFrame(f *IRFunction)(*type
         usedDerefs[parent.ID]=true;accepted[parent.Base]=true
     }
     if len(usedDerefs)!=len(derefs)||len(result.headerValues)!=len(result.headers){return fail()}
+    if recursive!=nil{
+        if err:=q.pointerRecursiveFrameActual(recursive,info,allSites,valueSites,loaded,accepted,usesCount);err!=nil{return nil,err}
+    }
     for value:=range result.values{if !accepted[value]||usesCount[value]!=1{return fail()}}
     return result,nil
 }
