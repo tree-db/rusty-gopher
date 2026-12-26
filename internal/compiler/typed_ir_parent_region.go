@@ -28,6 +28,7 @@ type typedIRParentRegion struct{
  globals,blankGlobals,sharedStartup map[IRSymbolID]bool
  census *typedIRRegionGlobalCensus
  sites map[typedIRParentRegionSite]IRInstr
+ methodSites map[typedIRParentRegionSite]*IRFunction
  ordinaryRecords map[IRTypeID]bool
 }
 type typedIRParentRegionSite struct{f *IRFunction;b IRBlockID;j int}
@@ -50,6 +51,15 @@ func(r *typedIRParentRegion) at(f *IRFunction,b IRBlockID,j int,i IRInstr)bool{
  !slices.Equal(a.FieldPath,i.FieldPath)||!slices.Equal(a.SelectCases,i.SelectCases)||!slices.EqualFunc(a.CompositeKeys,i.CompositeKeys,func(x,y []int)bool{return slices.Equal(x,y)}){return false}
  if a.Constant==nil||i.Constant==nil{return a.Constant==i.Constant}
  return a.Constant.Kind()==i.Constant.Kind()&&a.Constant.ExactString()==i.Constant.ExactString()
+}
+// The independent frozen-global validator may reuse only an exact
+// ordinary site, bound to the same actual ordinary method frame. It
+// must still prove its own complete root-use/write and worker rosters.
+func(r *typedIRParentRegion) immediateMethodTarget(f *IRFunction,b IRBlockID,j int,i IRInstr)*IRFunction{
+ if !r.at(f,b,j,i)||i.Op!=IRMethodRef&&(i.Op!=IRCall||i.Callee==0){return nil}
+ target:=r.methodSites[typedIRParentRegionSite{f,b,j}]
+ if target==nil||!r.owns(target)||r.p.Function(target.Symbol)!=target||target.Receiver==0{return nil}
+ return target
 }
 func typedIRRegionCloneInstruction(i IRInstr)IRInstr{
  i.Inputs=slices.Clone(i.Inputs);i.Results=slices.Clone(i.Results);i.Places=slices.Clone(i.Places)
@@ -517,6 +527,12 @@ func prepareTypedIRParentRegionCandidate(p *IRProgram,q *typedIRInterfacePlanner
  reachable:=map[typedIRParentRegionSite]bool{}
  for f:=range mixed{actual,ok:=typedIRRegionReachable(f);if !ok{return nil};for k:=range actual{reachable[k]=true}}
  calls:=map[typedIRParentRegionSite]*IRFunction{};out:=map[*IRFunction][]*IRFunction{}
+ methodEdges,methodTargets,ok:=typedIRRegionImmediateMethods(b)
+ if !ok{return nil}
+ ordinaryEffect:=func(site typedIRParentRegionSite,i IRInstr)bool{
+  if methodEdges[site]!=nil{return true}
+  return typedIRRegionOrdinaryEffect(p,site.f,i)
+ }
  var parentRoots,workerRoots []*IRFunction
  if globals!=nil{for f:=range globals.explicit{parentRoots=append(parentRoots,f)}}
  for _,f:=range p.Functions{
@@ -529,15 +545,21 @@ func prepareTypedIRParentRegionCandidate(p *IRProgram,q *typedIRInterfacePlanner
     if f!=entry{return nil}
     if i.Op==IRGo&&verifyTypedIRGoInstruction(p,f,i)!=nil||i.Op==IRGoClosure&&verifyTypedIRGoClosureBinding(b,f,i,true)!=nil{return nil}
     target:=p.Function(i.Symbol);if target==nil||target==entry{return nil};workerRoots=append(workerRoots,target)
-   case IRCall:
-    if i.Callee!=0||i.Symbol==0||int(i.Symbol)>=len(p.Symbols){return nil}
-    if p.Symbols[i.Symbol].Kind==IRSymbolBuiltin{continue}
-    target,ok:=typedIRRegionDirectTarget(b,f,i);if !ok{return nil}
+   case IRCall,IRMethodRef:
+    // A formation and its sole immediate invocation share the exact
+    // callable SSA component, and both depend on the independently
+    // ordinary target. No other function origin enters this graph.
+    target:=methodEdges[site]
+    if target==nil{
+     if i.Op!=IRCall||i.Callee!=0||i.Symbol==0||int(i.Symbol)>=len(p.Symbols){return nil}
+     if p.Symbols[i.Symbol].Kind==IRSymbolBuiltin{continue}
+     var ok bool;target,ok=typedIRRegionDirectTarget(b,f,i);if !ok{return nil}
+    }
     calls[site]=target;out[f]=append(out[f],target)
     if mixed[f]{parentRoots=append(parentRoots,target)}
-   // Unknown, methodful, indirect or deferred callable effects cannot
-   // hide an alias to pre-launch state in this first region proof.
-   case IRGoIndirect,IRGoMethod,IRCallInterface,IRFuncRef,IRMethodRef,IRMakeClosure,IRRangeFuncCall,IRDefer,IRManualInvoke,IRManualInit,IRManualLocalResourceInvoke,IRNativeReceiverGuard:return nil
+   // Unknown, retained, dynamic or deferred callable effects cannot
+   // hide an alias to ordinary state across a worker boundary.
+   case IRGoIndirect,IRGoMethod,IRCallInterface,IRFuncRef,IRMakeClosure,IRRangeFuncCall,IRDefer,IRManualInvoke,IRManualInit,IRManualLocalResourceInvoke,IRNativeReceiverGuard:return nil
    }
   }}
  }
@@ -559,8 +581,8 @@ func prepareTypedIRParentRegionCandidate(p *IRProgram,q *typedIRInterfacePlanner
   return false
  }
  for f:=range parent{
-  if mixed[f]||worker[f]||f.Receiver!=0||f.Closure!=0||!typedIRStaticCallableFamilyBody(b,f)||len(f.Captures)+len(f.CapturedCells)!=0||!typedIRParentEqualityProof(p,q,f)||frameBlocked(f){continue}
-  good:=true;for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{if !typedIRRegionOrdinaryEffect(p,f,i){good=false}}}
+  if mixed[f]||worker[f]||f.Receiver!=0&&!methodTargets[f]||f.Closure!=0||!typedIRStaticCallableFamilyBody(b,f)||len(f.Captures)+len(f.CapturedCells)!=0||!typedIRParentEqualityProof(p,q,f)||frameBlocked(f){continue}
+  good:=true;for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{if !ordinaryEffect(typedIRParentRegionSite{f,block.ID,j},i){good=false}}}
   if good{ordinary[f]=true}
  }
  // Actual direct-call global effects are conservatively joined at each
@@ -650,7 +672,10 @@ func prepareTypedIRParentRegionCandidate(p *IRProgram,q *typedIRInterfacePlanner
    // storage components below; other non-ordinary callers have only
    // the common-value ABI available for a local-carrier target.
    if !mixed[site.f]&&!ordinary[site.f]&&ordinary[target]{
-    common:=true
+    // A bound-method constructor uses the ordinary callable carrier
+    // as well as the target's hidden receiver. Never admit a shared
+    // caller merely because its visible arguments are common values.
+    common:=target.Receiver==0
     for _,ids:=range [][]IRSymbolID{target.Params,target.Results}{for _,id:=range ids{
      if id==0||int(id)>=len(p.Symbols)||!sameValue(p.Symbols[id].Type){common=false}
     }}
@@ -672,7 +697,7 @@ func prepareTypedIRParentRegionCandidate(p *IRProgram,q *typedIRInterfacePlanner
   }
   if globals!=nil{for _,f:=range p.Functions{if !mixed[f]&&!ordinary[f]{for id:=range globals.uses[f]{mark(slotNode[id])}}}}
   eligible:=func(site typedIRParentRegionSite,i IRInstr)bool{
-   if !reachable[site]||blocked[i.Type]||!typedIRRegionOrdinaryEffect(p,site.f,i){return false}
+   if !reachable[site]||blocked[i.Type]||!ordinaryEffect(site,i){return false}
    if target:=calls[site];target!=nil{return ordinary[target]}
    return true
   }
@@ -688,7 +713,7 @@ func prepareTypedIRParentRegionCandidate(p *IRProgram,q *typedIRInterfacePlanner
  }
  r:=&typedIRParentRegion{p:p,entry:entry,functions:ordinary,mixed:mixed,slots:map[IRSymbolID]bool{},slotOwners:slotOwners,frameValues:map[*IRFunction]map[IRValueID]bool{},framePlaces:map[*IRFunction]map[IRPlaceID]bool{},
  globals:map[IRSymbolID]bool{},blankGlobals:map[IRSymbolID]bool{},sharedStartup:map[IRSymbolID]bool{},census:globals,
- sites:map[typedIRParentRegionSite]IRInstr{},ordinaryRecords:map[IRTypeID]bool{}}
+ sites:map[typedIRParentRegionSite]IRInstr{},methodSites:map[typedIRParentRegionSite]*IRFunction{},ordinaryRecords:map[IRTypeID]bool{}}
  // Local unused roots do not create a new grant. Package storage exists
  // even before its first load, so the independently complete package
  // census also seeds each root not connected to a shared effect.
@@ -720,6 +745,7 @@ func prepareTypedIRParentRegionCandidate(p *IRProgram,q *typedIRInterfacePlanner
  }
  for site:=range ordinarySites{
   i:=ins[site];r.sites[site]=typedIRRegionCloneInstruction(i)
+  if target:=methodEdges[site];target!=nil{if !r.owns(target){return nil};r.methodSites[site]=target}
   if typedIRRegionChannelBoxMaterial(p,q,site.f,i){material=true}
  }
  for f:=range ordinary{
@@ -748,6 +774,7 @@ func prepareTypedIRParentRegionCandidate(p *IRProgram,q *typedIRInterfacePlanner
   side:=uint8(2);if ordinary[f]{side=1}
   if !mixed[f]{
    walk(f.Signature,side)
+   if f.Receiver!=0{walk(p.Symbols[f.Receiver].Type,side)}
    for _,ids:=range [][]IRSymbolID{f.Params,f.Results,f.Locals,f.Captures,f.CapturedCells}{for _,id:=range ids{walk(p.Symbols[id].Type,side)}}
    for _,v:=range f.Values[1:]{walk(v.Type,side)};for _,pl:=range f.Places[1:]{if pl.Kind!=IRPlaceBlank{walk(pl.Type,side)}}
    continue
