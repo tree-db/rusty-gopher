@@ -1,0 +1,66 @@
+name: Ordinary typed-IR source-only slice scalar bounds proof
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-slice-scalar-bounds.yml'
+      - 'internal/compiler/typed_ir_slice_diagnostic_capacity.go'
+      - 'internal/compiler/typed_ir_slice_capacity_bound_proof_test.go'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-slice-scalar-bounds-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  source-bounds:
+    name: Optional / checked slice scalar-bound provenance (source only)
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-slice-scalar-bounds-proof' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Check exact current scalar provenance source controls
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 6b8e3ffe1929089d0203b1ff8aacd515a73491f8
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = cf11929a37652035c1619d69eedf942d75ad6b90
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-slice-scalar-bounds.yml' \
+            'internal/compiler/typed_ir_slice_capacity_bound_proof_test.go' \
+            'internal/compiler/typed_ir_slice_diagnostic_capacity.go')"
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_slice_diagnostic_capacity.go)" = 08b737ebcef4e0e624ce86a3ebc1827ec3d6b669
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_slice_capacity_bound_proof_test.go)" = c0428d9e9b15ed67ab0fee98ed7bc48bf1e6bfca
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_rust.go)" = 0e38bc7f3edbfac19afc5c34247437f6cd8c916f
+          test "$(go version)" = 'go version go1.26.3 linux/amd64'
+          test "$(go env GOOS GOARCH GOAMD64)" = "$(printf '%s\n' linux amd64 v1)"
+          # Current compiler source-only tests; no native original, Cargo or Rust execution.
+          go test -p=2 -mod=readonly -buildvcs=false ./internal/compiler -run '^(TestTypedIRBuiltinSliceDiagnosticScope|TestTypedIRBuiltinSliceCapacityProvenance|TestTypedIRBuiltinSliceScalarBounds)$' -count=1
