@@ -15,6 +15,17 @@ func score(n int) int {
 func emit(c chan any){c<-int16(5)}
 func main(){c:=make(chan any);go emit(c);n:=score(7);println(n,(<-c).(int16))}
 `,[]string{"score"}},
+  {"indexed-parent-histogram",`package main
+func tally(n int) int {
+ counts:=make(map[int]int)
+ values:=make([]int,n)
+ for i:=0;i<n;i++{v:=i%4;values[i]=v;counts[v]=counts[v]+1}
+ sum:=0;for _,v:=range values{sum+=counts[v]}
+ return sum
+}
+func worker(c chan any){c<-int32(-9)}
+func main(){c:=make(chan any);go worker(c);println(tally(11),(<-c).(int32))}
+`,[]string{"tally"}},
   {"parent-internal-pointer-slice-abi",`package main
 func bump(x *int,items []int) int { *x=*x+items[1];items[0]=items[0]+*x;return items[0]+items[1] }
 func calculate(input [2]int) int {
@@ -104,6 +115,13 @@ func main(){c:=make(chan any);go worker(c);println(calc(1),initN,m[1],(<-c).(int
      found:=false
      for fn:=range h.helper{if p.Symbols[fn.Symbol].Object==obj{expected[fn]=true;found=true}}
      if !found{t.Fatalf("missing exact checked helper %s",name)}
+   }
+   if row.name=="parent-histogram-and-range"{
+     // The ordinary renderer's Go heap-growth requirement is independent
+     // of the call graph. Preserve this exact first refusal as a real case.
+     err=emitTypedIR(p,q)
+     if err==nil||!strings.Contains(err.Error(),"append needs the authenticated Go target heap-growth profile"){t.Fatalf("lost the existing default-profile append boundary: %v",err)}
+     return
    }
    if err=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
    rs:=string(p.Compiler.files["src/go/program.rs"])

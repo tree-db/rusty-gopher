@@ -29,6 +29,11 @@
     {
       "id": "parent-histogram-and-range",
       "neutral_source": "package main\nfunc score(n int) int {\n counts:=make(map[int]int)\n values:=make([]int,0,6)\n for i:=0;i<n;i++{k:=i%3;counts[k]=counts[k]+1;values=append(values,k)}\n sum:=0;for _,v:=range values{sum+=counts[v]}\n return sum\n}\nfunc emit(c chan any){c<-int16(5)}\nfunc main(){c:=make(chan any);go emit(c);n:=score(7);println(n,(<-c).(int16))}\n",
+      "expected_refusal_detail": "append needs the authenticated Go target heap-growth profile"
+    },
+    {
+      "id": "indexed-parent-histogram",
+      "neutral_source": "package main\nfunc tally(n int) int {\n counts:=make(map[int]int)\n values:=make([]int,n)\n for i:=0;i<n;i++{v:=i%4;values[i]=v;counts[v]=counts[v]+1}\n sum:=0;for _,v:=range values{sum+=counts[v]}\n return sum\n}\nfunc worker(c chan any){c<-int32(-9)}\nfunc main(){c:=make(chan any);go worker(c);println(tally(11),(<-c).(int32))}\n",
       "required_markers": [
         "std::thread::spawn(move ||",
         "crate::go_shared_empty_interface::SharedInterface",

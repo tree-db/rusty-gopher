@@ -41,7 +41,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 2
       - uses: ./.github/actions/toolchain
-      - name: Qualify three fresh parent computations and six ownership/effect refusals
+      - name: Qualify three fresh parent computations and seven ownership/effect/heap refusals
         shell: bash
         env:
           EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
@@ -56,12 +56,12 @@ jobs:
           test "$(git rev-parse HEAD^1^{tree})" = 99988a9a15081e2c3172bf1f703660454bf6104a
           test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-parent-call-partition.yml' 'internal/compiler/typed_ir_parent_call_partition.go' 'internal/compiler/typed_ir_parent_call_partition_test.go' 'internal/compiler/typed_ir_parent_local_maps.go' 'internal/compiler/typed_ir_rust.go' 'internal/compiler/typed_ir_shared_pointers.go' 'internal/compiler/typed_ir_shared_worker_globals.go' 'testdata/typed_ir/parent-call-partition/manifest.json')"
           test "$(git rev-parse HEAD:internal/compiler/typed_ir_parent_call_partition.go)" = 0db3549ff5b50810f5ff05c6be59e25c4ec5c971
-          test "$(git rev-parse HEAD:internal/compiler/typed_ir_parent_call_partition_test.go)" = c2888b3f66b3bbe4f994124203aa7627d1dc7000
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_parent_call_partition_test.go)" = cd6645bd11d692a67b259d8c495e234c049bbdf5
           test "$(git rev-parse HEAD:internal/compiler/typed_ir_parent_local_maps.go)" = 51348772b604fb14d46db079e00469077fadac3d
           test "$(git rev-parse HEAD:internal/compiler/typed_ir_rust.go)" = ade7580d07945b21eea8d22c206318af089c4b14
           test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_pointers.go)" = c93051390e4cfbd6110b159b0c1a25a669783b3b
           test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_worker_globals.go)" = d7ef8172ccf82c83a0af740a286627b7d325d8e0
-          test "$(git rev-parse HEAD:testdata/typed_ir/parent-call-partition/manifest.json)" = b3a2824cb9041651eefc9f51edae7f1aa26eae06
+          test "$(git rev-parse HEAD:testdata/typed_ir/parent-call-partition/manifest.json)" = 15394457ac663219f160a79416f89c46ed37eb1e
           test "$(git rev-parse HEAD:internal/compiler/typed_ir_frozen_array.go)" = 693abc57da5e817fec18067619b9fd4bf09d96c3
           test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
           tmp="$(realpath "$RUNNER_TEMP")"
@@ -82,9 +82,9 @@ jobs:
           assert old["native"]["exit"]==0 and old["translation"]["exit"]==2 and not old["profiles"]
           assert old["diagnostics"][0]["detail"]=="invalid typed IR: concurrent select requires Send-compatible checked channel elements"
           cases={x["id"]:x for x in r["cases"]}
-          positive={"parent-histogram-and-range":"17 5\n","parent-internal-pointer-slice-abi":"28 11\n","parent-boxes-with-worker-input-snapshot":"8 14\n"}
-          negative={"helper-reached-by-both":"shared pointer worker requires closed ordinary generated storage","parent-boundary-slice":"shared pointer worker requires closed ordinary generated storage","parent-return-alias":"shared pointer worker requires closed ordinary generated storage","transitive-global-side-effect":"shared pointer worker requires closed ordinary generated storage","indirect-helper-target":"shared pointer worker requires closed ordinary generated storage","startup-helper-global-effect":"shared pointer worker requires closed ordinary generated storage"}
-          assert not r["native_reexecution"] and len(r["cases"])==9 and set(cases)==set(positive)|set(negative)
+          positive={"indexed-parent-histogram":"31 -9\n","parent-internal-pointer-slice-abi":"28 11\n","parent-boxes-with-worker-input-snapshot":"8 14\n"}
+          negative={"parent-histogram-and-range":"append needs the authenticated Go target heap-growth profile","helper-reached-by-both":"shared pointer worker requires closed ordinary generated storage","parent-boundary-slice":"shared pointer worker requires closed ordinary generated storage","parent-return-alias":"shared pointer worker requires closed ordinary generated storage","transitive-global-side-effect":"shared pointer worker requires closed ordinary generated storage","indirect-helper-target":"shared pointer worker requires closed ordinary generated storage","startup-helper-global-effect":"shared pointer worker requires closed ordinary generated storage"}
+          assert not r["native_reexecution"] and len(r["cases"])==10 and set(cases)==set(positive)|set(negative)
           assert all(x["neutral"] and x["neutral_native_executed"] and x["native"]["exit"]==0 for x in cases.values())
           for key,detail in negative.items():
               x=cases[key]
@@ -100,7 +100,7 @@ jobs:
               mapped=(crate/x["mapped"]["path"]).read_bytes()
               assert b"crate::go_shared_empty_interface::SharedInterface" in mapped and b"std::thread::spawn(move ||" in mapped
               assert b"crate::go_memory::Place" in mapped
-              if key=="parent-histogram-and-range":
+              if key=="indexed-parent-histogram":
                   assert b"crate::go_map::Map<" in mapped and b"crate::go_memory::Slice<" in mapped
               elif key=="parent-internal-pointer-slice-abi":
                   assert b"crate::go_memory::Ptr<" in mapped and b"crate::go_memory::Slice<" in mapped
