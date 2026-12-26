@@ -126,10 +126,10 @@ type typedIRArchivedProjectedOwnerCallbackStorage struct{
 }
 
 func typedIRArchivedProjectedOwnerCallbackStorageFor(p *IRProgram,pkg *Package,constructor *ast.FuncDecl,ownerIndex int,
- literal *ast.CompositeLit,owner,projected *types.Var,ownerUse *ast.Ident,parents typedIRDiagnosticSourceParents)(
+ literal *ast.CompositeLit,owner,projected,closed *types.Var,closedLoad *types.Func,ownerUse *ast.Ident,parents typedIRDiagnosticSourceParents)(
  *typedIRArchivedProjectedOwnerCallbackStorage,error){
  fail:=func(reason string)(*typedIRArchivedProjectedOwnerCallbackStorage,error){return nil,fmt.Errorf("unproved exact nonexecuting owner callback storage: %s",reason)}
- if p==nil||pkg==nil||pkg.Info==nil||constructor==nil||constructor.Body==nil||literal==nil||owner==nil||projected==nil||ownerUse==nil||
+ if p==nil||pkg==nil||pkg.Info==nil||constructor==nil||constructor.Body==nil||literal==nil||owner==nil||projected==nil||closed==nil||closedLoad==nil||ownerUse==nil||
   pkg.Info.Uses[ownerUse]!=owner||ownerIndex!=len(constructor.Body.List)-3{return fail("sole exact tail after fresh owner and before final return")}
  info:=pkg.Info
  // Both optional condition and setter receiver must already be distinct
@@ -174,6 +174,7 @@ func typedIRArchivedProjectedOwnerCallbackStorageFor(p *IRProgram,pkg *Package,c
  setterExpr,ok:=ast.Unparen(call.Fun).(*ast.SelectorExpr);if !ok{return fail("actual direct checked setter selector")}
  setterField,ok:=keyedField(setterExpr.X)
  if !ok{return fail("actual separate initialized local setter receiver")}
+ if _,ok:=types.Unalias(setterField.Type()).(*types.Pointer);!ok{return fail("actual checked setter pointer receiver, not a copied value")}
  sel:=info.Selections[setterExpr]
  if sel==nil||sel.Kind()!=types.MethodVal||len(sel.Index())!=1||!types.Identical(sel.Recv(),setterField.Type()){return fail("actual direct separate setter method")}
  setter,ok:=sel.Obj().(*types.Func)
@@ -202,6 +203,7 @@ func typedIRArchivedProjectedOwnerCallbackStorageFor(p *IRProgram,pkg *Package,c
  ownerPointer,ok:=types.Unalias(owner.Type()).(*types.Pointer)
  if !ok{return fail("actual callback owner pointer type")}
  valid:=true
+ failure:="callback receiver must only observe direct nonprojected fields or nil, no owner escape/mutation"
  ast.Inspect(cd.Body,func(n ast.Node)bool{
   if !valid{return false}
   if _,ok:=n.(*ast.FuncLit);ok{valid=false;return false}
@@ -217,11 +219,26 @@ func typedIRArchivedProjectedOwnerCallbackStorageFor(p *IRProgram,pkg *Package,c
     !types.Identical(field.Type(),owner.Type())&&!types.Identical(field.Type(),ownerPointer.Elem())&&selected!=nil&&selected.Obj()==field&&
     selected.Kind()==types.FieldVal&&len(selected.Index())==1&&types.Identical(selected.Recv(),owner.Type())&&
     typedIRArchiveDiagnosticGlobalAccess(x,cbParents)=="read"
+   // The protected lifecycle discriminant is not an ordinary field read.
+   // Preserve only the exact previously checked canonical bound Load
+   // operation, not Store/Swap/other methods. Other field method effects
+   // remain outside this noninvoking source receipt.
+   if valid&&field==closed{
+    method,ok:=cbParents.parent[x].(*ast.SelectorExpr)
+    valid=ok&&method.X==x
+    if valid{
+     selected:=info.Selections[method]
+     call,ok:=cbParents.parent[method].(*ast.CallExpr)
+     valid=selected!=nil&&selected.Kind()==types.MethodVal&&len(selected.Index())==1&&selected.Obj()==closedLoad&&
+      types.Identical(selected.Recv(),closed.Type())&&ok&&call.Fun==method&&!call.Ellipsis.IsValid()&&len(call.Args)==0
+    }
+    if !valid{failure="protected callback lifecycle field requires exact canonical checked Load"}
+   }
   default:valid=false
   }
   return valid
  })
- if !valid{return fail("callback receiver must only observe direct nonprojected fields or nil, no owner escape/mutation")}
+ if !valid{return fail(failure)}
  cr,e:=typedIRDiagnosticDeclarationFor(p,cf,cd);if e!=nil{return nil,e}
  cfID:=p.SpanNode(constructor).File
  if cfID==0{return fail("actual constructor source file")}
@@ -301,7 +318,7 @@ func typedIRNeutralProjectedOwnerNonNilSourceFor(p *IRProgram,projection *typedI
 func typedIRArchivedProjectedOwnerNonNilSourceCore(p *IRProgram,projection *typedIRArchivedGuardedOwnerProjectionSource,
  factories []*types.Func,neutral bool)(*typedIRArchivedProjectedOwnerNonNilSource,error){
  fail:=func(reason string)(*typedIRArchivedProjectedOwnerNonNilSource,error){return nil,fmt.Errorf("unproved original nonnil projected owner field: %s",reason)}
- if p==nil||projection==nil||projection.source!=p||projection.shape==nil||projection.constructor==nil||projection.constructorField==nil||len(factories)==0{return fail("exact original field source and explicit selected factories")}
+ if p==nil||projection==nil||projection.source!=p||projection.shape==nil||projection.SourceGuard==nil||projection.constructor==nil||projection.constructorField==nil||len(factories)==0{return fail("exact original field source and explicit selected factories")}
  status:="actual_original_projected_owner_non_nil_field_source_only"
  if neutral{
   if p.ownedV7!=nil||p.archiveSource!=nil||p.manualPlan!=nil||projection.Status!="actual_neutral_guarded_owner_projection_source_candidate_no_authority"{return fail("distinct ordinary neutral checked source")}
@@ -398,7 +415,7 @@ func typedIRArchivedProjectedOwnerNonNilSourceCore(p *IRProgram,projection *type
    if obj==owner{
     if x==final.Results[0]{return true}
     if out.CallbackStorage!=nil{problem=fmt.Errorf("multiple source owner pre-return uses");return false}
-    proof,e:=typedIRArchivedProjectedOwnerCallbackStorageFor(p,pkg,decl,ownerIndex,literal,owner,projection.shape.field,x,parents)
+    proof,e:=typedIRArchivedProjectedOwnerCallbackStorageFor(p,pkg,decl,ownerIndex,literal,owner,projection.shape.field,projection.SourceGuard.Closed.variable,projection.SourceGuard.Load.origin,x,parents)
     if e!=nil{problem=e;return false}
     out.CallbackStorage=proof
    }

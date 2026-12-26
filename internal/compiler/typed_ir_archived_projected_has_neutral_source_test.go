@@ -303,20 +303,25 @@ func TestTypedIRProjectedHasNeutralOwnerCallbackStorage(t *testing.T){
     const storageTail="    store:=&CallbackStore{}\n    owner := &Owner{view:view,store:store}\n    if store!=nil {store.setCallback(owner.callback)}\n    return owner,nil"
     const storeType="\ntype CallbackStore struct{ callback func(int)(int,error) }\n"
     const normalSetter="func (s *CallbackStore) setCallback(fn func(int)(int,error)){s.callback=fn}\n"
-    const normalCallback="func (o *Owner) callback(n int)(int,error){if o==nil||o.store==nil{return 0,nil};return n,nil}\n"
+    const normalCallback="func (o *Owner) callback(n int)(int,error){if o==nil||o.closed.Load()||o.store==nil{return 0,nil};return n,nil}\n"
     for _,tc:=range []struct{name,tail,declarations string;deny bool}{
         {"exact_noninvoking_storage",storageTail,normalSetter+normalCallback,false},
         {"direct_owner_mutator","    store:=&CallbackStore{}\n    owner := &Owner{view:view,store:store}\n    owner.clear()\n    return owner,nil",
             "func (o *Owner) clear(){*o=Owner{}}\n",true},
         {"invoking_setter",storageTail,"func (s *CallbackStore) setCallback(fn func(int)(int,error)){_,_=fn(0);s.callback=fn}\n"+normalCallback,true},
         {"whole_owner_callback_mutation",storageTail,normalSetter+"func (o *Owner) callback(n int)(int,error){*o=Owner{};return n,nil}\n",true},
+        {"value_receiver_setter","    store:=CallbackStore{}\n    owner := &Owner{view:view,store:store}\n    store.setCallback(owner.callback)\n    return owner,nil",
+            "func (s CallbackStore) setCallback(fn func(int)(int,error)){s.callback=fn}\nfunc (o *Owner) callback(n int)(int,error){if o==nil||o.closed.Load(){return 0,nil};return n,nil}\n",true},
+        {"protected_closed_store",storageTail,normalSetter+"func (o *Owner) callback(n int)(int,error){o.closed.Store(true);return n,nil}\n",true},
     }{
         t.Run(tc.name,func(t *testing.T){
             mutated:=map[string]string{}
             for k,v:=range files{mutated[k]=v}
             gate:=mutated["gate/gate.go"]
             if strings.Count(gate,structure)!=1||strings.Count(gate,ownerTail)!=1{t.Fatal("different exact owner callback source anchors")}
-            gate=strings.Replace(gate,structure,structure+"    store *CallbackStore\n",1)
+            storeField:="    store *CallbackStore\n"
+            if tc.name=="value_receiver_setter"{storeField="    store CallbackStore\n"}
+            gate=strings.Replace(gate,structure,structure+storeField,1)
             mutated["gate/gate.go"]=strings.Replace(gate,ownerTail,tc.tail,1)+storeType+tc.declarations
             p:=typedIRProjectedHasNeutralLoad(t,mutated)
             x:=typedIRProjectedHasNeutralObjects(t,p)
@@ -329,6 +334,8 @@ func TestTypedIRProjectedHasNeutralOwnerCallbackStorage(t *testing.T){
             proof,e:=typedIRNeutralProjectedOwnerNonNilSourceFor(p,projected,factories)
             if tc.deny{
                 if e==nil||proof!=nil||!strings.Contains(e.Error(),"unproved exact nonexecuting owner callback storage"){t.Fatal("unsupported owner callback/mutator must refuse",e)}
+                if tc.name=="value_receiver_setter"&&!strings.Contains(e.Error(),"setter pointer receiver"){t.Fatal("value-copy setter must specifically refuse",e)}
+                if tc.name=="protected_closed_store"&&!strings.Contains(e.Error(),"protected callback lifecycle field requires exact canonical checked Load"){t.Fatal("closed.Store must specifically refuse",e)}
             }else if e!=nil||proof==nil||proof.CallbackStorage==nil||proof.CallbackStorage.SetterOwnerField!="store"||proof.OwnershipAuthority{
                 t.Fatal("actual exact checked noninvoking owner callback storage proof",e)
             }
