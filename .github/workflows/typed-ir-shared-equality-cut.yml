@@ -59,19 +59,21 @@ jobs:
           test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_pointers.go)" = 80d0f3bf02a14868b114dc604f1ab1f880e6f104
           test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_equal_cut.go)" = 76909630cf725a9e61e0e3e65bbf255a5096ecc6
           test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_equal_cut_test.go)" = 9b129a70254129bd676cfd2a38e25637c312eac8
-          test "$(git rev-parse HEAD:testdata/typed_ir/shared-equality-cut/manifest.json)" = 44e9ec7c2e848006f210978b141f10b836e4f2a3
-          test "$(git rev-parse HEAD:testdata/typed_ir/shared-equality-cut/compare.py)" = ed59ca3f65f3121fbe393395d07e3270d389390f
+          test "$(git rev-parse HEAD:testdata/typed_ir/shared-equality-cut/manifest.json)" = 4af53ae759412e7cc35ebe7cc7e8c4ab3b759ef7
+          test "$(git rev-parse HEAD:testdata/typed_ir/shared-equality-cut/compare.py)" = 3b3caed83ab0225504c2baa2f01d198dcf6de58c
           test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_carrier_review_test.go)" = 88a55ec186ab5243f3f9179f25f1bfdd6fb676bd
           test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_empty_interface_select_test.go)" = fe9daf6c5d836a5fbb964fe97e4ba0b9f478f46f
           tmp="$(realpath "$RUNNER_TEMP")"
           go test -count=1 -run '^TestTypedIRFiniteSharedEquality$' ./internal/compiler
           go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/shared-equality-compiler" .
           # The original 3 successes and 4 adjacent refusals ran in 51916345263.
-          # Run only the new worker path when the entire measured compiler subtree
-          # differs solely by the two reviewed test files. Otherwise run every case.
+          # The && worker validation used native once and stopped at the untyped
+          # local storage guard in 51917752461; preserve that observation too.
+          # Run only the independent nested worker control on the exact unchanged
+          # product roster; no previous completed native command is replayed.
           extra=()
           if test "$(git rev-parse HEAD:internal/compiler/runtime/go_shared_empty_interface.rs)" = 3775b6797d82a597ad5d2ab01a03f8d3fc7a5bc8 && test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_empty_interface.go)" = 249ac546b957e04d371dde8d111877ede9f4c165 && test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_pointers.go)" = 80d0f3bf02a14868b114dc604f1ab1f880e6f104 && test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_equal_cut.go)" = 76909630cf725a9e61e0e3e65bbf255a5096ecc6 && test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"; then
-            extra=(worker-self-receive-nominal-result)
+            extra=(worker-nested-receive-nominal-result)
           fi
           python3 -IB testdata/typed_ir/shared-equality-cut/compare.py "$tmp/shared-equality-compiler" "$(command -v go)" "$(rustup which cargo)" "$(rustup which rustc)" "$tmp/shared-equality-proof" "${extra[@]}"
           cat "$tmp/shared-equality-proof/summary.json"

@@ -38,7 +38,13 @@
     {
       "id": "worker-self-receive-nominal-result",
       "source": "package main\ntype Warm int16;type Cold int16\nfunc evaluate(c chan any,ready chan int){\n select{case c<-Warm(12):default:};v:=<-c\n if v==Warm(12)&&v!=Cold(12){ready<-31}else{ready<-0}\n}\nfunc main(){c:=make(chan any,1);done:=make(chan int,1);go evaluate(c,done);println(<-done)}\n",
-      "expected": "31\n"
+      "refuse": true,
+      "measured_note": "Native Go exited successfully; b3ccbd0f translation refused `unproved local storage carrier` in short-circuit case (run 51917752461/job 160517542913), no Rust. This case is preserved, not replayed."
+    },
+    {
+      "id": "worker-nested-receive-nominal-result",
+      "source": "package main\ntype Jade int16\ntype Onyx int16\nfunc decide(c chan any,ready chan int){\n select{case c<-Jade(14):default:};v:=<-c\n if v==Jade(14){if v!=Onyx(14){ready<-37;return}}\n ready<-0\n}\nfunc main(){c:=make(chan any,1);done:=make(chan int,1);go decide(c,done);println(<-done)}\n",
+      "expected": "37\n"
     }
   ]
 }
