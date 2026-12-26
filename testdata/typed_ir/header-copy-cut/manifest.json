@@ -58,7 +58,10 @@
     {
       "id": "escapes-named-box-in-send",
       "neutral_source": "package main\ntype Label interface{}\nfunc main(){\n c:=make(chan any,2);go func(){c<-uint32(3)}()\n n:=2;var a any=&n;var b Label=a;c<-b\n for i:=0;i<2;i++{<-c}\n}\n",
-      "expected_refusal_detail": "shared pointer worker requires closed ordinary generated storage"
+      "required_markers": [
+        "std::thread::spawn(move ||",
+        "crate::go_shared_empty_interface::SharedInterface::boxed"
+      ]
     },
     {
       "id": "map-equality-through-named-copy",
@@ -68,6 +71,11 @@
     {
       "id": "capture-reboxed-map",
       "neutral_source": "package main\ntype Local interface{}\nfunc main(){\n m:=map[int]int{3:8};var v any=m;var h Local=v;c:=make(chan any)\n go func(){t,ok:=h.(map[int]int);if ok{c<-t[3]}else{c<-0}}()\n println((<-c).(int))\n}\n",
+      "expected_refusal_detail": "go closure capture is not a checked immutable Send value"
+    },
+    {
+      "id": "named-local-map-enters-channel",
+      "neutral_source": "package main\ntype ChannelValue interface{}\nvar dictionary=map[int]int{2:7}\nfunc pop(c chan any){<-c;c<-int(7)}\nfunc main(){x:=any(dictionary);var selected ChannelValue=x;c:=make(chan any);go pop(c);c<-selected;println((<-c).(int),dictionary[2])}\n",
       "expected_refusal_detail": "shared pointer worker requires closed ordinary generated storage"
     }
   ]

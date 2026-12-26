@@ -27,7 +27,7 @@ func main(){
  var ordinary any=&n;var a Label=ordinary;var b Stamp=a
  p,ok:=b.(*int);*p=11;var again any=&n;println(b==again,ok,n,(<-c).(int16))
 }
-`,2},
+`,3},
   {"named-local-map-rebox",`package main
 type Sample interface{}
 func task(c chan any){c<-int32(7)}
@@ -64,12 +64,24 @@ func main(){
  println((<-c).(int))
 }
 `,-1},
+  {"named-local-map-enters-channel",`package main
+type ChannelValue interface{}
+var dictionary=map[int]int{2:7}
+func pop(c chan any){<-c;c<-int(7)}
+func main(){x:=any(dictionary);var selected ChannelValue=x;c:=make(chan any);go pop(c);c<-selected;println((<-c).(int),dictionary[2])}
+`,-1},
  }
  for _,row:=range rows {t.Run(row.name,func(t *testing.T){
    p:=frozenArrayCheckedPhysicalCommand(t,row.source)
    p.StockProfile=&typedIRStockProfile{GoRoot:runtime.GOROOT(),GoVersion:"go1.26.3",GoOS:"linux",GoArch:"amd64",GoAMD64:"v1"}
    b,err:=prepareTypedIRReachableFunctions(p);if err!=nil{t.Fatal(err)}
-   if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal(err)}
+   err=lowerTypedIRInstances(p,b)
+   if row.name=="capture-reboxed-map" {
+     if err==nil||!strings.Contains(err.Error(),"go closure capture is not a checked immutable Send value"){t.Fatalf("missing exact earlier checked-capture refusal: %v",err)}
+     return
+   }
+   if err!=nil{t.Fatal(err)}
+
    inventory,err:=collectTypedIRInterfaceInventory(p,b);if err!=nil{t.Fatal(err)}
    roots,err:=inventory.localRoots();if err!=nil||len(roots)!=0{t.Fatalf("unexpected local dynamic roots: %v",err)}
    q,err:=inventory.finish();if err!=nil{t.Fatal(err)}
@@ -83,7 +95,18 @@ func main(){
 
    if row.copies<0 {
      root:=p.Function(p.Entry);cert:=prepareTypedIRParentHeaders(p,q,root)
-     if cert==nil||len(cert.sites)!=0||err==nil||shared!=nil {t.Fatal("unconfined or dynamically incomparable old value became local or emitted")}
+     if cert==nil||len(cert.sites)!=0||len(cert.slots)!=0||len(cert.values)!=0 {t.Fatal("unconfined or dynamically incomparable old value selected the ordinary interface representation")}
+     if row.name=="escapes-named-box-in-send" {
+       // Existing all-shared pointer carrier can carry this value. We must
+       // not downgrade it to Rc or reject an already accepted program.
+       if err!=nil||shared==nil{t.Fatalf("existing independent shared pointer transport lost: %v",err)}
+       if err=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
+       out:=string(p.Compiler.files["src/go/program.rs"])
+       if !strings.Contains(out,"crate::go_shared_empty_interface::SharedInterface::boxed")||strings.Contains(out,"crate::go_interface::BoxBuilder::<"){t.Fatal("map-free pointer send did not stay on shared carrier")}
+       return
+     }
+     if err==nil||shared!=nil{t.Fatal("unsupported boxed map crossed worker/equality boundary")}
+
      return
    }
    if err!=nil||shared==nil||shared.parentMaps==nil||shared.headers()==nil{t.Fatalf("missing exact local header certificate: %v",err)}
