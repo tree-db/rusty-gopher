@@ -115,7 +115,11 @@ func TestTypedIRReadableStraightSingleBlockActualSource(t *testing.T){
   want:=strings.Replace(strings.Replace(local,header,"",1),footer,"",1)
   if combined!=want{t.Fatalf("actual straight body/return differs beyond dispatch shell: %s\nwant: %s",combined,want)}
  }
- for _,name:=range []string{"choose","quotient","callOther","named","fromGlobal","dereference","main"}{
+ choose:=readableStraightActualFunction(t,emitted[3],"choose")
+ if typedIRReadableStraightBlock(emitted[3],choose,ownership[3])||typedIRReadableTerminalIf(emitted[3],choose,ownership[3])==nil{
+  t.Fatal("actual early return should use the distinct terminal conditional proof")
+ }
+ for _,name:=range []string{"quotient","callOther","named","fromGlobal","dereference","main"}{
   fn:=readableStraightActualFunction(t,emitted[3],name)
   if typedIRReadableStraightBlock(emitted[3],fn,ownership[3]){t.Fatalf("unsupported-to-straight actual source admitted: %s",name)}
   if text:=readableStraightFunctionText(t,emitted[3],fn);!strings.Contains(text,"match pc {"){
