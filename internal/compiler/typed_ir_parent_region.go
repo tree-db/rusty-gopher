@@ -129,30 +129,37 @@ func typedIRRegionFiniteRustType(p *IRProgram,id IRTypeID,active,done map[IRType
 // component is seeded shared by every actual transport/capture/opaque
 // effect and by any worker-visible root. Compound channel-bearing
 // pointers/aggregates remain outside this first identity-only profile.
-func typedIRRegionChannelShape(t types.Type,seen map[types.Type]bool)(found,valid bool){
- if t==nil||seen[t]{return false,true}
- seen[t]=true;defer delete(seen,t)
- combine:=func(items []types.Type,compound bool)(bool,bool){
-  any:=false
-  for _,x:=range items{hit,ok:=typedIRRegionChannelShape(x,seen);if !ok{return false,false};any=any||hit}
-  return any,!any||!compound
+func typedIRRegionChannelShape(t types.Type)(found,valid bool){
+ // Track each physical type and ancestry class once. A tuple does
+ // not create an aggregate carrier around its direct members, while
+ // any record/array/slice/map/pointer ancestor is compound. A reached
+ // channel is a header here: its element is not accessed by identity.
+ type step struct{typ types.Type;compound bool}
+ todo:=[]step{{t,false}};seen:=map[step]bool{}
+ for len(todo)>0{
+  x:=todo[len(todo)-1];todo=todo[:len(todo)-1]
+  if x.typ==nil{continue}
+  x.typ=types.Unalias(x.typ)
+  if seen[x]{continue};seen[x]=true
+  switch k:=x.typ.Underlying().(type){
+  case *types.Chan:
+   found=true
+   if x.compound{return true,false}
+  case *types.Pointer:todo=append(todo,step{k.Elem(),true})
+  case *types.Array:todo=append(todo,step{k.Elem(),true})
+  case *types.Slice:todo=append(todo,step{k.Elem(),true})
+  case *types.Map:todo=append(todo,step{k.Key(),true},step{k.Elem(),true})
+  case *types.Struct:for j:=0;j<k.NumFields();j++{todo=append(todo,step{k.Field(j).Type(),true})}
+  case *types.Tuple:for j:=0;j<k.Len();j++{todo=append(todo,step{k.At(j).Type(),x.compound})}
+  }
  }
- switch x:=types.Unalias(t).Underlying().(type){
- case *types.Chan:return true,true
- case *types.Pointer:return combine([]types.Type{x.Elem()},true)
- case *types.Array:return combine([]types.Type{x.Elem()},true)
- case *types.Slice:return combine([]types.Type{x.Elem()},true)
- case *types.Map:return combine([]types.Type{x.Key(),x.Elem()},true)
- case *types.Struct:var rows []types.Type;for j:=0;j<x.NumFields();j++{rows=append(rows,x.Field(j).Type())};return combine(rows,true)
- case *types.Tuple:var rows []types.Type;for j:=0;j<x.Len();j++{rows=append(rows,x.At(j).Type())};return combine(rows,false)
- }
- return false,true
+ return found,true
 }
 func typedIRRegionOrdinaryEffect(p *IRProgram,f *IRFunction,i IRInstr)bool{
  channel,compound:=false,false
  observe:=func(id IRTypeID)bool{
   if id==0||int(id)>=len(p.Types){return false}
-  hit,valid:=typedIRRegionChannelShape(p.Types[id].Go,map[types.Type]bool{})
+  hit,valid:=typedIRRegionChannelShape(p.Types[id].Go)
   if !valid{compound=true}else{channel=channel||hit}
   return true
  }
@@ -170,8 +177,8 @@ func typedIRRegionOrdinaryEffect(p *IRProgram,f *IRFunction,i IRInstr)bool{
   }
  }
  if i.Symbol!=0&&int(i.Symbol)<len(p.Symbols)&&p.Symbols[i.Symbol].Kind==IRSymbolVar&&!observe(p.Symbols[i.Symbol].Type){return false}
+ if compound{return false}
  if channel{
-  if compound{return false}
   switch i.Op{
   case IRDeclare,IRZero,IRLoad,IRStore,IRTuple,IRExtract,IRConvert,IRMake,IRBox,IRTypeAssert,IRIsNil,IRLen,IRCap:
   case IRBinary:if i.Token!=token.EQL&&i.Token!=token.NEQ{return false}
