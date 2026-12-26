@@ -112,6 +112,9 @@ func(r *typedIRRecursiveSlicePlan)finite(t types.Type,active,done map[types.Type
 }
 
 func prepareTypedIRRecursiveSlices(p *IRProgram,shared *typedIRSharedPointerPlan,bindings ...*typedIRInstanceBindings)(*typedIRRecursiveSlicePlan,error){
+    return prepareTypedIRRecursiveSlicesWithInterfaces(p,shared,nil,bindings...)
+}
+func prepareTypedIRRecursiveSlicesWithInterfaces(p *IRProgram,shared *typedIRSharedPointerPlan,interfaces *typedIRInterfacePlanner,bindings ...*typedIRInstanceBindings)(*typedIRRecursiveSlicePlan,error){
     members:=typedIRRecursiveSliceMembers(p)
     if len(members)==0{return nil,nil}
     r:=&typedIRRecursiveSlicePlan{program:p,members:members}
@@ -169,6 +172,8 @@ func prepareTypedIRRecursiveSlices(p *IRProgram,shared *typedIRSharedPointerPlan
         if !ok||sym.External||owner==nil||owner.Type==nil||v.Pkg()!=owner.Type||v.Parent()!=owner.Type.Scope()||
             !types.Identical(v.Type(),typ(sym.Type))||!finite(typ(sym.Type)){return nil,bad()}
     }
+    localInterfaces,ok:=prepareTypedIRRecursiveLocalInterfaces(r,interfaces,b,related)
+    if !ok{return nil,bad()}
     sourceFiles:=newTypedIRRecursiveMethodFileIndex(p)
     for _,f:=range p.Functions{
         if f==nil||f.ManualAdapter!=0||f.localResource!=nil||f.RangeDeferOwner!=0||len(f.Blocks)==0{return nil,bad()}
@@ -253,6 +258,8 @@ func prepareTypedIRRecursiveSlices(p *IRProgram,shared *typedIRSharedPointerPlan
                 switch i.Op{
                 case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRTuple,IRExtract,IRConvert,
                     IRAddress,IRLen,IRCap,IRMake,IRNew,IRComposite,IRSliceView,IRCopy,IRClear,IRIsNil:
+                case IRBox:
+                    if !localInterfaces.box(f,i){return nil,bad()}
                 case IRBinary:
                     if i.Token!=token.EQL&&i.Token!=token.NEQ{return nil,bad()}
                 case IRMethodRef:
