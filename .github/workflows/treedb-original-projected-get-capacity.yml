@@ -43,7 +43,7 @@ jobs:
           test "$(git diff --name-only HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
           printf '%s  %s\n' \
-            '8ebfc9af652469c1c1008367e9f9f57b9eda0a47c3244470d87365a8e154ec85' scripts/verify/verify-treedb-original-projected-get-capacity.py \
+            'bb3cd9653973a38e093b1159c0065062f90c4ba30907f86a71f33de6ff94664a' scripts/verify/verify-treedb-original-projected-get-capacity.py \
             'fa15e47954b6f56213ccc07c66da12533534615f380b81b635cd5c88814e992b' scripts/verify/verify-treedb-original-projected-get-rust.py \
             'ce58307164d5293696914d60d968e438ce6e722e9490dce27cc7d2bf965eb657' testdata/typed_ir/treedb_readonly_projected_get_capacity/native_fixture_test.go.txt \
             'fe4e5dd2e8c28fd5e94a1257d0a05b96294f39a98d6f191e9af477192a2a1257' testdata/typed_ir/treedb_readonly_projected_get_capacity/capacity_driver.rs \
@@ -120,6 +120,7 @@ jobs:
             printf '%s  %s\n' "$digest" "$out.partial" | sha256sum --strict --check
             mv "$out.partial" "$out"; chmod 0444 "$out"
           }
+          fetch_exact 17894422421 4998605 '19d2e23364fadf7775aa0f3997829e24d22f1dfb917dcf5491294ae5d8445af2' "$tmp/second-capacity-stop.zip"
           fetch_exact 17893158488 4422242 '534310df79b2daebead75670c5059c435c4a4dd23bf18e602c4f05eb6fa44f4a' "$tmp/previous-capacity-stop.zip"
           fetch_exact 17891632358 185070312 '4de8d82a5c3d951fd6460f09a9db8a5cfb927c65d28b7d3933f53999c93c01a6' "$tmp/qualified-original-get-source.zip"
           fetch_exact 17790590179 23347868 '90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6' "$tmp/frozen-original-writer.zip"
@@ -135,6 +136,7 @@ jobs:
           set -euo pipefail
           proof="$RUNNER_TEMP/original-projected-get-capacity-only-proof"
           python3 scripts/verify/verify-treedb-original-projected-get-capacity.py --repository "$GITHUB_WORKSPACE" --evidence "$proof" \
+            --second-capacity-stop-artifact "$RUNNER_TEMP/second-capacity-stop.zip" \
             --previous-capacity-stop-artifact "$RUNNER_TEMP/previous-capacity-stop.zip" \
             --current-artifact "$RUNNER_TEMP/qualified-original-get-source.zip" \
             --writer-artifact "$RUNNER_TEMP/frozen-original-writer.zip" \

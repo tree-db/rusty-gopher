@@ -92,15 +92,19 @@ def prepare_actual_cap_driver(ctx,crate,driver_template):
         and alias_ro.count(b"pub(crate) use self::source_386::s_73_g_Open;")==1
         and alias_ro.count(b"pub(crate) use self::source_386::s_90_g_Close;")==1,
         "different exact actual checked original wrapper reexport chain")
+    wrapper_pins={"manual_adapter_1":(1209,"92956bc28f1f7ce044ceecde957723b0492ff70a497ba63a7358b58dbb62336d"),
+        "manual_adapter_9":(1069,"178acb6ed53341672d0adf4665d32902786947824598ac10fb90a258900b3447")}
     def exact_signature(module):
         name="src/"+module+".rs"
-        data=physical(source/name);req(pin(data)==ctx.census[name],"different actual physical manual wrapper source")
+        data=exact(source/name,wrapper_pins[module]);req(pin(data)==ctx.census[name],"different actual physical manual wrapper source")
         sig=re.findall(rb"(?:pub(?:\(crate\))?\s+)?fn\s+invoke\s*\([^\{]*?\)\s*->\s*[^\{]+\{",data)
         req(len(sig)==1,"different unique actual checked wrapper invoke "+module);return sig[0]
     open_sig=exact_signature("manual_adapter_1");close_sig=exact_signature("manual_adapter_9")
-    req(b"Record_16" in open_sig and b"LocalResourceHandle" in open_sig and b"hand_operations::Database" in open_sig and b"InterfaceValue" in open_sig
-        and b"LocalResourceHandle" in close_sig and b"hand_operations::Database" in close_sig and b"InterfaceValue" in close_sig,
-        "different actual current checked original Open/Close wrapper invoke ABI")
+    req(open_sig==b"pub(crate) fn invoke(a0: crate::go_memory_types::Record_16) -> (crate::go_memory::Ptr<crate::go_native_local_resource::LocalResourceHeader<crate::hand_operations::Database>>, crate::go_interface::InterfaceValue) {"
+        and close_sig==b"pub(crate) fn invoke(receiver: crate::go_memory::Ptr<crate::go_native_local_resource::LocalResourceHeader<crate::hand_operations::Database>>) -> crate::go_interface::InterfaceValue {",
+        "different exact actual Open/Close manual wrapper pointer-header ABI")
+    handle_source=physical(source/"src/go_native_local_resource.rs")
+    req(re.search(rb"\btype\s+LocalResourceHandle\s*<[^>]+>\s*=\s*(?:crate::go_memory::)?Ptr\s*<\s*LocalResourceHeader\s*<[^>]+>\s*>\s*;",handle_source) is not None,"different actual equivalent LocalResourceHandle type alias")
     type_source=physical(source/"src/go_memory_types.rs")
     record=re.findall(rb"(?:pub(?:\(crate\))?\s+)?struct\s+Record_16\s*\{[^}]*\}",type_source)
     req(len(record)==1 and all(field in record[0] for field in (b"f_0_g_Dir",b"f_1_g_RemoteSegments",b"f_2_g_VerifyChecksums",b"f_3_g_RequireLatestRoot")),
@@ -212,6 +216,23 @@ def restore_previous_capacity_compile(ctx,a,root,go_raw,check_source):
     js(proof/"ACTUAL-REUSED-UNEXECUTED-NATIVE-CAPACITY-COMPILE.json",{"prior_raw_artifact":17893158488,"native_binary":pin(binary),"package_selection":pin(data["ACTUAL-CAPACITY-AUTHORED-ONLY-GO-PACKAGE.json"]),"build_status":pin(data["native-capacity-build.status.json"]),"prior_native_launched":False,"go_list_or_compile_reexecuted":False})
     return exe,pin(binary),{},immutable
 
+def retain_second_capacity_stop(ctx,a):
+    proof=ctx.proof
+    raw=exact(a.second_capacity_stop_artifact,(4998605,"19d2e23364fadf7775aa0f3997829e24d22f1dfb917dcf5491294ae5d8445af2"))
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        members=z.infolist();ix={m.filename:m for m in members};req(len(members)==len(ix)==24 and sum(m.file_size for m in members)==10152426,"different exact second capacity STOP raw roster")
+        pins={}
+        for name,m in ix.items():
+            assert_rel(name);req(not m.is_dir() and not m.flag_bits&1 and stat.S_IFMT(m.external_attr>>16) in (0,stat.S_IFREG) and 0<=m.file_size<=128*1024*1024,"different second retained regular capacity STOP member")
+            data=z.read(m);req(len(data)==m.file_size,"different second expanded member");pins[name]=pin(data)
+        req(sha("".join(f"{n} {v['bytes']} {v['sha256']}\n" for n,v in sorted(pins.items())).encode())=="68c8db4a03f7a3773257fcf8b55493b298f764626be3f5e561ee3cbb58eae23d","different independently authenticated second STOP roster")
+        stop=json.loads(z.read(ix["STOP.json"]))
+        req(stop["distinct_native_capacity_launched"] is False and stop["prior_native_or_rust_reexecution"] is False and stop["error"]=="different actual current checked original Open/Close wrapper invoke ABI","different measured second pre-Rust/pre-native STOP")
+        for name in ("RETAINED-FIRST-CAPACITY-STOP.zip","PRIOR-ACTUAL-GET-CENSUS.json","PRIOR-ACTUAL-GET-OWNERSHIP.json","PRIOR-ACTUAL-GET-PRIMARY.json","PRIOR-ACTUAL-GET-RAW-PINS.json","ACTUAL-REUSED-UNEXECUTED-NATIVE-CAPACITY-COMPILE.json"):
+            req(z.read(ix[name])==physical(proof/name),"different current exact previous authenticated STOP/native custody "+name)
+    write(proof/"RETAINED-SECOND-CAPACITY-STOP.zip",raw)
+    js(proof/"RETAINED-SECOND-CAPACITY-STOP-RAW-PINS.json",pins)
+
 def validate_cap_rows(stderr,reference_rows):
     lines=stderr.splitlines();req(len(lines)==30,"different exact new 30 actual capacity observations")
     index=0;observed=[]
@@ -302,7 +323,7 @@ def main():
     global PHASE,PROOF,NATIVE_STARTED
     p=argparse.ArgumentParser(description=__doc__)
     for k in ("repository","evidence","current-artifact","writer-artifact","latest-artifact","eight-artifact","preseed-artifact",
-        "codec-artifact","sha-artifact","reader-artifact","go-driver","rust-driver","previous-capacity-stop-artifact"):
+        "codec-artifact","sha-artifact","reader-artifact","go-driver","rust-driver","previous-capacity-stop-artifact","second-capacity-stop-artifact"):
         p.add_argument("--"+k,type=Path,required=True)
     a=p.parse_args()
     req(sys.platform=="linux" and os.uname().machine=="x86_64","different actual exact hosted reader profile")
@@ -340,6 +361,7 @@ def main():
     go_raw=exact(a.go_driver,GO_DRIVER)
     goexe,go_binary,native_env,check_native=restore_previous_capacity_compile(ctx,a,root,go_raw,check_source)
     check_native();check_input()
+    retain_second_capacity_stop(ctx,a)
     PHASE="derive_exact_generated_get_capacity_driver_and_fresh_rust_builds"
     crate=work/"generated-runnable";crate.mkdir()
     driver_template=exact(a.rust_driver,RUST_DRIVER)
