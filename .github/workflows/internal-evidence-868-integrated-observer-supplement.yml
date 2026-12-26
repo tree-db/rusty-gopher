@@ -1,0 +1,94 @@
+name: Internal evidence 868 exact integrated observer baseline supplement
+on:
+  push:
+    branches:
+      - generic/evidence-868-draft-retention
+    paths:
+      - '.github/workflows/internal-evidence-868-integrated-observer-supplement.yml'
+      - 'scripts/verify/retain-internal-evidence-868-integrated-observer-supplement.py'
+      - 'scripts/verify/retention-intents/original597-integrated-observer-supplement-868.json'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: internal-evidence-868-private-draft
+  cancel-in-progress: false
+jobs:
+  archive:
+    if: ${{ github.repository == 'tree-db/rusty-gopher' && github.event_name == 'push' && github.ref_name == 'generic/evidence-868-draft-retention' }}
+    name: Exact observer evidence supplement / private draft upload and read-back
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      actions: read
+    outputs:
+      receipt_id: ${{ steps.retain.outputs.receipt_id }}
+      receipt_bytes: ${{ steps.retain.outputs.receipt_bytes }}
+      receipt_sha256: ${{ steps.retain.outputs.receipt_sha256 }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate only the exact reviewed supplement paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = '2645c00010fc59758f33e413eacde90e6dc35c3e'
+          test "$(git rev-parse HEAD^1^{tree})" = '19f788a601fdbbb80e65fbbe92e88c05905dac79'
+          expected="$(printf '%s\n' '.github/workflows/internal-evidence-868-integrated-observer-supplement.yml' 'scripts/verify/retain-internal-evidence-868-integrated-observer-supplement.py' 'scripts/verify/retention-intents/original597-integrated-observer-supplement-868.json' | LC_ALL=C sort)"
+          test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          printf '%s  %s\n' '795f7cfd1b20bb4b231507e87e0b32e7516fb0327d47eef883fb74ee768c0826' scripts/verify/retain-internal-evidence-868.py '7610221de9287746839ed2c0cd9f807bc20ea79dc1157c7ad6a905191ef58784' scripts/verify/retain-internal-evidence-868-integrated-observer-supplement.py 'b48a2413598598a66986ba570999e6efd6166100abcd3969954fecf552d430c6' scripts/verify/retention-intents/original597-integrated-observer-supplement-868.json | sha256sum --strict --check
+          python3 -B -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/retain-internal-evidence-868-integrated-observer-supplement.py").read_text())'
+          test "$(df --output=avail -B1 "$RUNNER_TEMP" | tail -1)" -ge 6442450944
+      - name: Strict safety scan and exact existing unpublished draft supplement only
+        id: retain
+        shell: bash
+        env:
+          EVIDENCE_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -B scripts/verify/retain-internal-evidence-868-integrated-observer-supplement.py archive \
+            --intent scripts/verify/retention-intents/original597-integrated-observer-supplement-868.json \
+            --work "$RUNNER_TEMP/internal-evidence-868-integrated-observer-supplement" \
+            --output "$GITHUB_OUTPUT"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+  independent-readback:
+    if: ${{ github.repository == 'tree-db/rusty-gopher' && github.event_name == 'push' && github.ref_name == 'generic/evidence-868-draft-retention' }}
+    needs: archive
+    name: Independent hosted exact observer supplement GET-only verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      # GitHub permits reading unpublished draft assets only to repository writers.
+      # This job performs authenticated GET only; no uploads or publication.
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact reviewed verifier and independently read back
+        shell: bash
+        env:
+          EVIDENCE_TOKEN: ${{ github.token }}
+          RECEIPT_ID: ${{ needs.archive.outputs.receipt_id }}
+          RECEIPT_BYTES: ${{ needs.archive.outputs.receipt_bytes }}
+          RECEIPT_SHA256: ${{ needs.archive.outputs.receipt_sha256 }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = '2645c00010fc59758f33e413eacde90e6dc35c3e'
+          test "$(git rev-parse HEAD^1^{tree})" = '19f788a601fdbbb80e65fbbe92e88c05905dac79'
+          expected="$(printf '%s\n' '.github/workflows/internal-evidence-868-integrated-observer-supplement.yml' 'scripts/verify/retain-internal-evidence-868-integrated-observer-supplement.py' 'scripts/verify/retention-intents/original597-integrated-observer-supplement-868.json' | LC_ALL=C sort)"
+          test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$expected"
+          printf '%s  %s\n' '795f7cfd1b20bb4b231507e87e0b32e7516fb0327d47eef883fb74ee768c0826' scripts/verify/retain-internal-evidence-868.py '7610221de9287746839ed2c0cd9f807bc20ea79dc1157c7ad6a905191ef58784' scripts/verify/retain-internal-evidence-868-integrated-observer-supplement.py 'b48a2413598598a66986ba570999e6efd6166100abcd3969954fecf552d430c6' scripts/verify/retention-intents/original597-integrated-observer-supplement-868.json | sha256sum --strict --check
+          python3 -B scripts/verify/retain-internal-evidence-868-integrated-observer-supplement.py verify \
+            --intent scripts/verify/retention-intents/original597-integrated-observer-supplement-868.json \
+            --work "$RUNNER_TEMP/internal-evidence-868-observer-independent-readback" \
+            --receipt-id "$RECEIPT_ID" --receipt-bytes "$RECEIPT_BYTES" --receipt-sha "$RECEIPT_SHA256"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
