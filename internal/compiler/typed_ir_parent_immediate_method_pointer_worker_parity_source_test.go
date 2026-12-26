@@ -3,6 +3,7 @@ package compiler
 import (
  "crypto/sha1"
  "fmt"
+ "go/ast"
  "go/types"
  "os"
  "path/filepath"
@@ -15,9 +16,9 @@ import (
 // of the earlier structural fixtures or the chan-any runtime witness.
 func TestTypedIRParentImmediateMethodPointerWorkerParitySource(t *testing.T){
  raw,err:=os.ReadFile(filepath.Join("..","..","tooling","ci","testdata","parent-method-pointer-worker-parity","main.go"))
- if err!=nil||len(raw)!=413{t.Fatal("different fresh pointer-worker source fixture",err)}
+ if err!=nil||len(raw)!=458{t.Fatal("different fresh pointer-worker source fixture",err)}
  git:=fmt.Sprintf("%x",sha1.Sum(append([]byte(fmt.Sprintf("blob %d\x00",len(raw))),raw...)))
- if git!="c1605d75caac98e1958fa0f89d44dfa877b92032"{t.Fatal("different fresh checked method source identity")}
+ if git!="d74687e33b9164d371b045da50d0eb9f56ea350a"{t.Fatal("different fresh checked method source identity")}
  p,b,q:=typedIRCheckedParentDynamicRegionCommand(t,string(raw))
  edges,targets,ok:=typedIRRegionImmediateMethods(b)
  if !ok||len(edges)!=2||len(targets)!=1{t.Fatal("actual one immediate method formation/call pair missing")}
@@ -43,18 +44,47 @@ func TestTypedIRParentImmediateMethodPointerWorkerParitySource(t *testing.T){
  }}}
  if !mapWrite{t.Fatal("actual map mutation missing")}
  pairs:=0
+ var callBlock IRBlockID
+ var callIndex int
  for site,g:=range edges{
   i:=site.f.Blocks[site.b].Instrs[site.j]
   if site.f!=entry||g!=target||!r.at(entry,site.b,site.j,i)||r.immediateMethodTarget(entry,site.b,site.j,i)!=target{
    t.Fatal("actual method formation/call not independently ordinary")
   }
   if i.Op==IRMethodRef&&(!r.value(entry,i.Inputs[0])||!r.value(entry,i.Results[0])){t.Fatal("ordinary map receiver or callable left local component")}
+  if i.Op==IRCall{callBlock=site.b;callIndex=site.j}
   pairs++
  }
  if pairs!=2{t.Fatal("different actual method pair")}
- var basket,n IRSymbolID
- for _,id:=range entry.Locals{sy:=p.Symbols[id];if sy.Object==nil{continue};switch sy.Object.Name(){case "basket":basket=id;case "n":n=id}}
- if basket==0||n==0||!r.slot(entry,basket)||r.slot(entry,n){t.Fatal("actual ordinary map and shared integer storage not disjoint")}
+ var basket,n,callerAfter IRSymbolID
+ for _,id:=range entry.Locals{sy:=p.Symbols[id];if sy.Object==nil{continue};switch sy.Object.Name(){case "basket":basket=id;case "n":n=id;case "callerAfter":callerAfter=id}}
+ if basket==0||n==0||callerAfter==0||!r.slot(entry,basket)||r.slot(entry,n){t.Fatal("actual ordinary map and shared integer storage not disjoint")}
+ // The maintained output must directly observe the caller's map,
+ // not merely the method's return. Rejoin the post-call lookup to
+ // the caller's checked basket source and its actual result store.
+ if callBlock==0||int(callBlock)>=len(entry.Blocks){t.Fatal("actual method call block missing")}
+ observed:=false
+ var lookup IRValueID
+ for j,i:=range entry.Blocks[callBlock].Instrs{
+  if j<=callIndex{continue}
+  if i.Op==IRMapLookup&&len(i.Places)==1&&len(i.Results)==1{
+   expr,src,_,ok:=typedIRWorkerLocalSource(b,entry,i.Span,func(e ast.Expr)bool{_,yes:=e.(*ast.IndexExpr);return yes})
+   if !ok||src==nil{continue}
+   index:=expr.(*ast.IndexExpr);sel,ok:=ast.Unparen(index.X).(*ast.SelectorExpr)
+   if !ok||sel.Sel.Name!="Stock"{continue}
+   base,ok:=ast.Unparen(sel.X).(*ast.Ident)
+   if !ok||src.Info.Uses[base]!=p.Symbols[basket].Object{continue}
+   if lookup!=0||entry.Places[i.Places[0]].Kind!=IRPlaceIndex||!r.at(entry,callBlock,j,i)||!r.place(entry,i.Places[0]){
+    t.Fatal("actual unique ordinary caller map lookup after method differs")
+   }
+   lookup=i.Results[0]
+  }
+  if i.Op==IRStore&&lookup!=0&&len(i.Inputs)==1&&i.Inputs[0]==lookup&&len(i.Places)==1{
+   place:=entry.Places[i.Places[0]]
+   if place.Kind==IRPlaceSymbol&&place.Symbol==callerAfter{observed=true}
+  }
+ }
+ if !observed{t.Fatal("actual caller map post-call value not stored for observation")}
  var worker *IRFunction;var pointer IRValueID
  for _,block:=range entry.Blocks[1:]{for j,i:=range block.Instrs{
   if i.Op!=IRGo{continue}

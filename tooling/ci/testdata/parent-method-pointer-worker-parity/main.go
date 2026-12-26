@@ -21,6 +21,7 @@ func main() {
 	go worker(out, &n)
 	before := basket.Stock[1]
 	after := basket.Add(1, 5)
+	callerAfter := basket.Stock[1]
 	got := <-out
-	println(before, after, got, n)
+	println(before, after, callerAfter, got, n)
 }

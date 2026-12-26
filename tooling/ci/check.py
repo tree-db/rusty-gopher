@@ -189,7 +189,7 @@ def parity(cli):
                                         "src/go_shared_empty_interface.rs", "src/go_shared_memory.rs"))
         ordinary_parity(ROOT, cli, env, native, tools/"cargo", w, check,
                         fixture="parent-method-pointer-worker-parity",
-                        expected_stderr=b"4 9 15 15\n",
+                        expected_stderr=b"4 9 9 15 15\n",
                         markers=("crate::go_callable::Func<", "_g_receiver",
                                  "crate::go_map::Map<i64, i64>",
                                  "crate::go_shared_memory::SharedPtr<",
