@@ -111,7 +111,7 @@ def run_new_neutral_native_reference(nd,proof,go,source,go_env,source_census):
 
 def main():
     global PHASE,PROOF,NATIVE_STARTED
-    p=argparse.ArgumentParser();p.add_argument("--repository",type=Path,required=True);p.add_argument("--evidence",type=Path,required=True)
+    p=argparse.ArgumentParser();p.add_argument("--repository",type=Path,required=True);p.add_argument("--evidence",type=Path,required=True);p.add_argument("--diagnostic-only",action="store_true")
     a=p.parse_args();repo=a.repository.resolve(strict=True);proof=a.evidence
     req(sys.platform=="linux" and os.uname().machine=="x86_64" and proof.is_absolute()
         and proof.parent.resolve(strict=True)==proof.parent and not os.path.lexists(proof),"different exact fresh neutral qualification host")
@@ -141,6 +141,11 @@ def main():
         and nd.census(source)==source_census,"different actual emitted neutral output/source custody")
     census=nd.census(emitted);receipt,raw_receipt=validate_emission(nd,source,source_census,census,emitted)
     nd.emit(proof/"ACTUAL-GENERATED-NEUTRAL-PHYSICAL-CENSUS.json",census);nd.freeze(emitted)
+    if a.diagnostic_only:
+        nd.emit(proof/"RESULT.json",{"schema":"typed-ir-ordinary-no-growth-append-diagnostic-only/v1",
+            "status":"SOURCE_ONLY_PASS","actual_component_receipt":nd.pin(raw_receipt),"actual_component_census":census,
+            "rust_build_or_run":False,"native_execution":False})
+        return
     PHASE="actual_go_free_ordinary_generated_debug_release_build"
     rustup=Path(shutil.which("rustup") or "").resolve(strict=True)
     base={"PATH":"/usr/bin:/bin","HOME":os.environ["HOME"],"RUSTUP_TOOLCHAIN":"1.93.1"}
