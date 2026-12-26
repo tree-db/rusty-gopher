@@ -38,6 +38,7 @@ type typedIRInitializedLibraryPlan struct {
     initializedErrors *typedIRSelectedTextErrorCalls
     errorIsCalls int
     errorTupleScope *typedIRInitializedLibraryErrorTupleScope
+    resource *typedIRInitializedLibraryResourcePlan
 }
 
 func typedIRInitializedLibraryOrdinary(p *IRProgram)bool{
@@ -274,6 +275,7 @@ func typedIRInitializedLibraryFor(p *IRProgram,b *typedIRInstanceBindings,q *typ
 }
 func (plan *typedIRInitializedLibraryPlan)recheck(p *IRProgram,q *typedIRInterfacePlanner)error{
     if plan==nil||plan.program!=p||plan.planner!=q{return fmt.Errorf("different actual initialized library program/planner")}
+    if plan.resource!=nil{return plan.resource.recheck(p,plan.bindings,q)}
     actual,e:=typedIRInitializedLibraryFor(p,plan.bindings,q,plan.names,plan.snapshotNames,plan.inputNames,plan.errorTupleNames)
     if e!=nil{return e}
     if actual.owner!=plan.owner||len(actual.roots)!=len(plan.roots){return fmt.Errorf("different actual explicit initialized library roots")}
@@ -302,6 +304,7 @@ func (plan *typedIRInitializedLibraryPlan)write(e irRustEmitter,root *strings.Bu
     // raw generated function, package module, global or runtime value.
     if plan==nil||e.p!=plan.program||e.interfaces!=plan.planner||e.sharedPointers!=nil||e.recoverPlan!=nil||
         e.negativeShift!=nil&&e.negativeShift.enabled{return fmt.Errorf("unproved initialized library runtime/effect mode")}
+    if plan.resource!=nil{return plan.resource.write(e,root,out)}
     root.WriteString("\n// A single process-wide, single-thread initialized ordinary Go library.\n")
     root.WriteString("static GO_LIBRARY_CLAIMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);\n")
     if plan.errorTupleScope!=nil{
@@ -457,25 +460,31 @@ func (plan *typedIRInitializedLibraryPlan)write(e irRustEmitter,root *strings.Bu
 func prepareTypedIRInitializedLibrary(p *IRProgram,names []string,byteExports ...[]string)(*typedIRInitializedLibraryPlan,error){
     _,roots,err:=typedIRInitializedLibraryNames(p,names,byteExports...)
     if err!=nil{return nil,err}
-    b,err:=prepareTypedIRReachableFunctions(p,roots...)
+    b,planner,err:=typedIRInitializedLibraryBindingsForRoots(p,roots)
     if err!=nil{return nil,err}
-    if err=lowerTypedIRInstances(p,b);err!=nil{return nil,err}
-    if err=verifyTypedIR(p);err!=nil{return nil,err}
-    inventory,err:=collectTypedIRInterfaceInventory(p,b)
-    if err!=nil{return nil,err}
-    local,err:=inventory.localRoots()
-    if err!=nil{return nil,err}
-    if len(local)!=0{return nil,fmt.Errorf("initialized library requires a direct-only actual local call graph")}
-    planner,err:=inventory.finish()
-    if err!=nil{return nil,err}
-    if _,err=prepareTypedIRStock(planner,b);err!=nil{return nil,err}
-    dynamic,err:=planner.dynamicMethodRoots()
-    if err!=nil{return nil,err}
-    if len(dynamic)!=0{return nil,fmt.Errorf("initialized library requires no additional dynamic method roots")}
-    if err=b.Graph.AddRoots(dynamic);err!=nil{return nil,err}
-    if err=b.AddConcreteBodies();err!=nil{return nil,err}
-    if err=planner.bindDynamicMethods(b);err!=nil{return nil,err}
     return typedIRInitializedLibraryFor(p,b,planner,names,byteExports...)
+}
+
+func typedIRInitializedLibraryBindingsForRoots(p *IRProgram,roots []typedIRRoot)(*typedIRInstanceBindings,*typedIRInterfacePlanner,error){
+    b,err:=prepareTypedIRReachableFunctions(p,roots...)
+    if err!=nil{return nil,nil,err}
+    if err=lowerTypedIRInstances(p,b);err!=nil{return nil,nil,err}
+    if err=verifyTypedIR(p);err!=nil{return nil,nil,err}
+    inventory,err:=collectTypedIRInterfaceInventory(p,b)
+    if err!=nil{return nil,nil,err}
+    local,err:=inventory.localRoots()
+    if err!=nil{return nil,nil,err}
+    if len(local)!=0{return nil,nil,fmt.Errorf("initialized library requires a direct-only actual local call graph")}
+    planner,err:=inventory.finish()
+    if err!=nil{return nil,nil,err}
+    if _,err=prepareTypedIRStock(planner,b);err!=nil{return nil,nil,err}
+    dynamic,err:=planner.dynamicMethodRoots()
+    if err!=nil{return nil,nil,err}
+    if len(dynamic)!=0{return nil,nil,fmt.Errorf("initialized library requires no additional dynamic method roots")}
+    if err=b.Graph.AddRoots(dynamic);err!=nil{return nil,nil,err}
+    if err=b.AddConcreteBodies();err!=nil{return nil,nil,err}
+    if err=planner.bindDynamicMethods(b);err!=nil{return nil,nil,err}
+    return b,planner,nil
 }
 
 func runTypedIRInitializedLibrary(src,selector,out string,names []string,byteExports ...[]string)int{
