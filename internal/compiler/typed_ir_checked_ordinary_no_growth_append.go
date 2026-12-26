@@ -8,11 +8,12 @@ import (
     "reflect"
 )
 
-// This proof authorizes only a fixed ordinary reuse append on the true
-// edge of a checked cap(s)-len(s)>=N guard. It grants no allocator class
+// This proof authorizes only ordinary byte reuse append on the true
+// edge of a checked cap(dst)-len(dst)>=N or >=len(src) guard. It grants no allocator class
 // or default Go growth profile. All reachable callers of the selected
 // private ordinary command function must also supply an exact explicit
 // make or nil descriptor, including a stable dominating local make.
+// Spread also admits an exact constant-bounds view of that stable header.
 type typedIRCheckedNoGrowthAppendProof struct {
     Status string
     Frame IRInstanceID
@@ -20,6 +21,8 @@ type typedIRCheckedNoGrowthAppendProof struct {
     AppendInstruction int
     SliceSlot IRSymbolID
     Added int
+    DynamicSpread bool `json:"DynamicSpread,omitempty"`
+    SourceSliceSlot IRSymbolID `json:"SourceSliceSlot,omitempty"`
     CheckedDirectCallers int
 }
 type typedIRNoGrowthPoint struct{
@@ -128,10 +131,15 @@ func typedIRNoGrowthMake(p *IRProgram,f *IRFunction,v IRValueID,expr ast.Expr,in
     return row,ok&&yes&&lp.block==row.block&&cp.block==row.block&&lp.index<cp.index&&cp.index<row.index&&
         types.Identical(typedIRNoGrowthValueType(p,f,i.Inputs[0]),intType)&&types.Identical(typedIRNoGrowthValueType(p,f,i.Inputs[1]),intType)
 }
-func typedIRNoGrowthCallerDescriptor(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,i IRInstr,at typedIRNoGrowthPoint,call *ast.CallExpr,info *types.Info,slice types.Type,report func(string))bool{
+func typedIRNoGrowthCallerDescriptor(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,i IRInstr,at typedIRNoGrowthPoint,call *ast.CallExpr,info *types.Info,slice types.Type,spread bool,report func(string))bool{
     refuse:=func(reason string)bool{if report!=nil{report(reason)};return false}
     if f==nil||f.Decl==nil||f.Body!=f.Decl.Body||f.InitOwner||f.Closure!=0||f.ManualAdapter!=0||
         len(call.Args)<2||len(i.Inputs)!=len(call.Args){return refuse("caller descriptor guard 1")}
+    if spread{
+        if len(call.Args)!=2||len(i.Inputs)!=2{return refuse("spread caller requires two exact slice operands")}
+        return typedIRNoGrowthActualDescriptor(p,b,f,i.Inputs[0],call.Args[0],at,info,slice,true,report)&&
+            typedIRNoGrowthActualDescriptor(p,b,f,i.Inputs[1],call.Args[1],at,info,slice,true,report)
+    }
     // The other actual operands are pure checked scalar constants. No
     // unknown call may change an incoming descriptor while being formed.
     for j,arg:=range call.Args[1:]{
@@ -139,8 +147,14 @@ func typedIRNoGrowthCallerDescriptor(p *IRProgram,b *typedIRInstanceBindings,f *
         row,yes:=typedIRNoGrowthConst(p,f,i.Inputs[j+1],arg,value)
         if !ok||!yes||row.block!=at.block||row.index>=at.index||!types.Identical(typedIRNoGrowthValueType(p,f,i.Inputs[j+1]),types.Typ[types.Uint8]){return refuse("caller descriptor guard 2")}
     }
-    expr:=ast.Unparen(call.Args[0])
-    base:=i.Inputs[0]
+    return typedIRNoGrowthActualDescriptor(p,b,f,i.Inputs[0],call.Args[0],at,info,slice,false,report)
+}
+func typedIRNoGrowthActualDescriptor(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,base IRValueID,source ast.Expr,at typedIRNoGrowthPoint,info *types.Info,slice types.Type,allowView bool,report func(string))bool{
+    refuse:=func(reason string)bool{if report!=nil{report(reason)};return false}
+    expr:=ast.Unparen(source)
+    if view,ok:=expr.(*ast.SliceExpr);ok{
+        return allowView&&typedIRNoGrowthExactView(p,b,f,base,view,at,info,slice,report)
+    }
     if id,ok:=expr.(*ast.Ident);ok&&info.Uses[id]==types.Universe.Lookup("nil"){
         row,ok:=typedIRNoGrowthProducer(f,base)
         op:=row.op
@@ -217,6 +231,70 @@ func typedIRNoGrowthCallerDescriptor(p *IRProgram,b *typedIRInstanceBindings,f *
     // store is needed or admitted for this narrow source shape.
     return declares==1&&makeStores==1&&typedIRStaticCallableDominates(f,declared,makeStore)
 }
+// A header is known only after the corresponding descriptor producer
+// has separately passed the actual source/IR make/nil/local proof. This
+// helper reads those exact checked literal dimensions for a view bound;
+// it never infers capacity from observed Rust output.
+func typedIRNoGrowthSourceHeader(f *IRFunction,source ast.Expr,info *types.Info)(int64,int64,bool){
+    expr:=ast.Unparen(source)
+    if id,ok:=expr.(*ast.Ident);ok&&info.Uses[id]==types.Universe.Lookup("nil"){return 0,0,true}
+    if obj:=typedIRNoGrowthObject(info,expr);obj!=nil{
+        var initializer ast.Expr
+        count:=0
+        for _,stmt:=range f.Decl.Body.List{
+            assign,ok:=stmt.(*ast.AssignStmt)
+            if !ok||assign.Tok!=token.DEFINE||len(assign.Lhs)!=1||len(assign.Rhs)!=1{continue}
+            id,ok:=assign.Lhs[0].(*ast.Ident)
+            if ok&&info.Defs[id]==obj{initializer=assign.Rhs[0];count++}
+        }
+        if count!=1{return 0,0,false}
+        expr=ast.Unparen(initializer)
+    }
+    call,ok:=expr.(*ast.CallExpr)
+    if !ok||!typedIRNoGrowthBuiltin(info,call,"make")||len(call.Args)!=3{return 0,0,false}
+    length,ok:=typedIRNoGrowthLiteral(info,call.Args[1]);capacity,yes:=typedIRNoGrowthLiteral(info,call.Args[2])
+    return length,capacity,ok&&yes&&length<=capacity
+}
+func typedIRNoGrowthExactView(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,value IRValueID,view *ast.SliceExpr,at typedIRNoGrowthPoint,info *types.Info,slice types.Type,report func(string))bool{
+    refuse:=func(reason string)bool{if report!=nil{report(reason)};return false}
+    row,ok:=typedIRNoGrowthProducer(f,value)
+    i:=row.op
+    plain:=i;plain.BoundMask=0
+    if !ok||i.Op!=IRSliceView||!typedIRNoGrowthPlainOp(plain)||i.Symbol!=0||i.Token!=token.ILLEGAL||i.Constant!=nil||
+        len(i.Places)!=0||len(i.Inputs)<1||len(i.Results)!=1||i.Results[0]!=value||i.Span!=p.SpanNode(view)||
+        row.block!=at.block||row.index>=at.index||!types.Identical(info.TypeOf(view),slice)||
+        i.Type==0||int(i.Type)>=len(p.Types)||!types.Identical(p.Types[i.Type].Go,slice)||
+        !types.Identical(typedIRNoGrowthValueType(p,f,value),slice){return refuse("spread caller actual exact slice view producer")}
+    // Only a single view of an already proved nil/explicit make or
+    // stable local make header. No recursively unknown header/alias.
+    if !typedIRNoGrowthActualDescriptor(p,b,f,i.Inputs[0],view.X,row,info,slice,false,report){return refuse("spread caller view base header")}
+    length,capacity,ok:=typedIRNoGrowthSourceHeader(f,view.X,info)
+    if !ok{return refuse("spread caller source view base dimensions")}
+    sample,ok:=typedIRNoGrowthProducer(f,i.Inputs[0])
+    if !ok||sample.block!=row.block||sample.index>=row.index{return refuse("spread caller actual view base sample")}
+    values:=[3]int64{0,length,capacity}
+    mask:=uint8(0);next:=1;previous:=sample.index
+    for j,bound:=range []ast.Expr{view.Low,view.High,view.Max}{
+        if bound==nil{continue}
+        if next>=len(i.Inputs){return refuse("spread caller actual view bounds arity")}
+        number,ok:=typedIRNoGrowthLiteral(info,bound)
+        operand,yes:=typedIRNoGrowthConst(p,f,i.Inputs[next],bound,number)
+        actual:=typedIRNoGrowthValueType(p,f,i.Inputs[next]);sourceType:=info.TypeOf(bound)
+        if !ok||!yes||sourceType==nil||actual==nil||
+            !types.Identical(types.Default(sourceType),types.Typ[types.Int])||
+            (!types.Identical(actual,sourceType)&&!types.Identical(actual,types.Default(sourceType)))||
+            operand.block!=row.block||operand.index<=previous||operand.index>=row.index{
+            return refuse("spread caller exact literal view bound")
+        }
+        values[j]=number;mask|=1<<uint(j);next++;previous=operand.index
+    }
+    if next!=len(i.Inputs)||i.BoundMask!=mask||view.Slice3!=(mask&4!=0)||
+        view.Slice3&&mask&2==0||values[0]>values[1]||values[1]>values[2]||values[2]>capacity{
+        return refuse("spread caller exact valid source view header bounds")
+    }
+    return true
+}
+
 type typedIRNoGrowthSourceCall struct{
     caller *IRFunction
     call *ast.CallExpr
@@ -282,7 +360,7 @@ func typedIRNoGrowthSourceCalls(p *IRProgram,b *typedIRInstanceBindings,target *
     for id:=range refs{if !direct[id]{return refuse("source caller census non-direct target use")}}
     return sites,true
 }
-func typedIRNoGrowthCheckedCallers(p *IRProgram,b *typedIRInstanceBindings,target *IRFunction,slice types.Type,report func(string))(int,bool){
+func typedIRNoGrowthCheckedCallers(p *IRProgram,b *typedIRInstanceBindings,target *IRFunction,slice types.Type,spread bool,report func(string))(int,bool){
     refuse:=func(reason string)(int,bool){if report!=nil{report(reason)};return 0,false}
     sites,ok:=typedIRNoGrowthSourceCalls(p,b,target,report)
     if !ok{return refuse("closed callers independently checked source census")}
@@ -313,7 +391,7 @@ func typedIRNoGrowthCheckedCallers(p *IRProgram,b *typedIRInstanceBindings,targe
             if !ok||ref.Kind!=typedIRDirectFunction||ref.Origin!=inst.Origin||ref.Instance!=target.Instance||
                 ref.ReceiverMode!=typedIRNoReceiver||ref.Indirect||ref.DynamicInterface||ref.Signature==nil||
                 !types.Identical(ref.Signature,inst.Signature)||i.Type==0||int(i.Type)>=len(p.Types)||!types.Identical(p.Types[i.Type].Go,inst.Signature){return refuse("closed callers guard 6")}
-            if !typedIRNoGrowthCallerDescriptor(p,b,f,i,typedIRNoGrowthPoint{block.ID,index,i},site.call,site.info,slice,report){return refuse("closed callers guard 7")}
+            if !typedIRNoGrowthCallerDescriptor(p,b,f,i,typedIRNoGrowthPoint{block.ID,index,i},site.call,site.info,slice,spread,report){return refuse("closed callers guard 7")}
             matched[i.Span]=true
         }}
     }
@@ -327,13 +405,15 @@ func (e irRustEmitter) checkedOrdinaryNoGrowthAppend(i IRInstr)*typedIRCheckedNo
 func (e irRustEmitter) checkedOrdinaryNoGrowthAppendDiagnostic(i IRInstr,report func(string))*typedIRCheckedNoGrowthAppendProof{
     refuse:=func(reason string)*typedIRCheckedNoGrowthAppendProof{if report!=nil{report(reason)};return nil}
     p,f:=e.p,e.fn
+    spread:=i.Spread
+    plainAppend:=i;plainAppend.Spread=false
     if p==nil||f==nil||p.Compiler==nil||p.IntBits!=64||p.Entry==0||len(p.TestRoots)!=0||
         p.archiveSource!=nil||p.manualPlan!=nil||p.ownedV7!=nil||e.archiveLibrary!=nil||e.archiveRunnable!=nil||
         e.sharedPointers!=nil||e.interfaces==nil||e.interfaces.familyBindings==nil||
         f.InitOwner||f.Closure!=0||f.ManualAdapter!=0||f.Decl==nil||f.Body!=f.Decl.Body||
         e.block==0||int(e.block)>=len(f.Blocks)||e.instructionIndex<0||
         e.instructionIndex>=len(f.Blocks[e.block].Instrs)||!reflect.DeepEqual(f.Blocks[e.block].Instrs[e.instructionIndex],i)||
-        i.Op!=IRAppend||!typedIRNoGrowthPlainOp(i)||!typedIRNoGrowthIRBuiltin(p,i,"append")||
+        i.Op!=IRAppend||!typedIRNoGrowthPlainOp(plainAppend)||!typedIRNoGrowthIRBuiltin(p,i,"append")||
         i.Token!=token.ILLEGAL||i.Constant!=nil||len(i.Places)!=0||len(i.Inputs)<2||len(i.Results)!=1{return refuse("selected append guard 1")}
     b:=e.interfaces.familyBindings
     if b.Program!=p||b.Graph==nil||b.functions[f.Instance]!=f.Symbol||p.Function(f.Symbol)!=f{return refuse("selected append guard 2")}
@@ -348,7 +428,11 @@ func (e irRustEmitter) checkedOrdinaryNoGrowthAppendDiagnostic(i IRInstr,report 
     if !types.Identical(sig.Params().At(0).Type(),slice)||!types.Identical(sig.Results().At(0).Type(),slice)||
         i.Type==0||int(i.Type)>=len(p.Types)||!types.Identical(p.Types[i.Type].Go,slice)||
         !types.Identical(typedIRNoGrowthValueType(p,f,i.Results[0]),slice){return refuse("selected append guard 5")}
-    for j:=1;j<sig.Params().Len();j++{if !types.Identical(sig.Params().At(j).Type(),types.Typ[types.Uint8]){return refuse("selected append guard 6")}}
+    if spread{
+        if sig.Params().Len()!=2||len(i.Inputs)!=2||!types.Identical(sig.Params().At(1).Type(),slice){return refuse("selected spread exactly two actual slice formals")}
+    }else{
+        for j:=1;j<sig.Params().Len();j++{if !types.Identical(sig.Params().At(j).Type(),types.Typ[types.Uint8]){return refuse("selected append guard 6")}}
+    }
     info:=inst.Package.Info
     if len(f.Decl.Body.List)!=2{return refuse("selected append guard 7")}
     conditional,ok:=f.Decl.Body.List[0].(*ast.IfStmt)
@@ -358,8 +442,10 @@ func (e irRustEmitter) checkedOrdinaryNoGrowthAppendDiagnostic(i IRInstr,report 
     success,ok:=conditional.Body.List[0].(*ast.ReturnStmt)
     if !ok||len(success.Results)!=1{return refuse("selected append guard 9")}
     appendCall,ok:=ast.Unparen(success.Results[0]).(*ast.CallExpr)
-    if !ok||!typedIRNoGrowthBuiltin(info,appendCall,"append")||p.SpanNode(appendCall)!=i.Span||
+    if !ok||appendCall.Ellipsis.IsValid()!=spread||p.SpanNode(appendCall)!=i.Span||
         len(appendCall.Args)!=len(i.Inputs)||typedIRNoGrowthObject(info,appendCall.Args[0])!=sig.Params().At(0){return refuse("selected append guard 10")}
+    appendID,ok:=ast.Unparen(appendCall.Fun).(*ast.Ident)
+    if !ok||info.Uses[appendID]!=types.Universe.Lookup("append"){return refuse("selected actual canonical append source builtin")}
     for j:=1;j<len(appendCall.Args);j++{
         if typedIRNoGrowthObject(info,appendCall.Args[j])!=sig.Params().At(j){return refuse("selected append guard 11")}
     }
@@ -372,10 +458,20 @@ func (e irRustEmitter) checkedOrdinaryNoGrowthAppendDiagnostic(i IRInstr,report 
     if !ok||!yes||!typedIRNoGrowthBuiltin(info,capCall,"cap")||!typedIRNoGrowthBuiltin(info,lenCall,"len")||
         len(capCall.Args)!=1||len(lenCall.Args)!=1||typedIRNoGrowthObject(info,capCall.Args[0])!=sig.Params().At(0)||
         typedIRNoGrowthObject(info,lenCall.Args[0])!=sig.Params().At(0){return refuse("selected append guard 14")}
-    count,ok:=typedIRNoGrowthLiteral(info,ge.Y)
-    // cap and len are nonnegative Go ints, len <= cap. Subtraction does
-    // not overflow, unlike a len+N guard with unchecked addition.
-    if !ok||count<=0||count!=int64(len(i.Inputs)-1){return refuse("selected append guard 15")}
+    count:=int64(0)
+    var spreadLen *ast.CallExpr
+    // cap and len are nonnegative Go ints, len <= cap. Subtraction
+    // does not overflow, unlike a len+N guard with unchecked addition.
+    if spread{
+        spreadLen,ok=ast.Unparen(ge.Y).(*ast.CallExpr)
+        if !ok||!typedIRNoGrowthBuiltin(info,spreadLen,"len")||len(spreadLen.Args)!=1||
+            typedIRNoGrowthObject(info,spreadLen.Args[0])!=sig.Params().At(1){
+            return refuse("selected spread guard length of exact second formal")
+        }
+    }else{
+        count,ok=typedIRNoGrowthLiteral(info,ge.Y)
+        if !ok||count<=0||count!=int64(len(i.Inputs)-1){return refuse("selected append guard 15")}
+    }
 
     if e:=verifyTypedIRFunction(p,f);e!=nil{return refuse("selected append guard 16")}
     // Exact lowered control flow for the checked if-return; the true
@@ -426,8 +522,20 @@ func (e irRustEmitter) checkedOrdinaryNoGrowthAppendDiagnostic(i IRInstr,report 
     if !use(difference,ok,f.Entry,comparison.index)||d.Op!=IRBinary||!typedIRNoGrowthPlainOp(d)||
         d.Symbol!=0||d.Token!=token.SUB||d.Constant!=nil||d.Span!=p.SpanNode(sub)||len(d.Inputs)!=2||
         len(d.Results)!=1||len(d.Places)!=0||!types.Identical(typedIRNoGrowthValueType(p,f,d.Results[0]),types.Typ[types.Int]){return refuse("selected append guard 24")}
-    bound,ok:=typedIRNoGrowthConst(p,f,c.Inputs[1],ge.Y,count)
-    if !use(bound,ok,f.Entry,comparison.index)||!types.Identical(typedIRNoGrowthValueType(p,f,c.Inputs[1]),types.Typ[types.Int]){return refuse("selected append guard 25")}
+    if spread{
+        bound,ok:=typedIRNoGrowthProducer(f,c.Inputs[1]);op:=bound.op
+        if !use(bound,ok,f.Entry,comparison.index)||bound.index<=difference.index||op.Op!=IRLen||
+            !typedIRNoGrowthPlainOp(op)||!typedIRNoGrowthIRBuiltin(p,op,"len")||op.Constant!=nil||
+            op.Token!=token.ILLEGAL||len(op.Inputs)!=1||len(op.Results)!=1||len(op.Places)!=0||
+            op.Span!=p.SpanNode(spreadLen)||!types.Identical(typedIRNoGrowthValueType(p,f,op.Results[0]),types.Typ[types.Int]){
+            return refuse("selected spread actual right dynamic length producer")
+        }
+        load,ok:=typedIRNoGrowthDirectLoad(p,f,op.Inputs[0],spreadLen.Args[0],sig.Params().At(1),f.Params[1])
+        if !use(load,ok,f.Entry,bound.index)||load.index<=difference.index{return refuse("selected spread actual stable exact source header load")}
+    }else{
+        bound,ok:=typedIRNoGrowthConst(p,f,c.Inputs[1],ge.Y,count)
+        if !use(bound,ok,f.Entry,comparison.index)||!types.Identical(typedIRNoGrowthValueType(p,f,c.Inputs[1]),types.Typ[types.Int]){return refuse("selected append guard 25")}
+    }
     for j,call:=range []*ast.CallExpr{capCall,lenCall}{
         row,ok:=typedIRNoGrowthProducer(f,d.Inputs[j]);op:=row.op
         wantOp,wantName:=IRCap,"cap"
@@ -455,8 +563,11 @@ func (e irRustEmitter) checkedOrdinaryNoGrowthAppendDiagnostic(i IRInstr,report 
     total:=0
     for _,bb:=range f.Blocks[1:]{total+=len(bb.Instrs)}
     if len(seen)!=total{return refuse("selected append guard 31")}
-    callers,ok:=typedIRNoGrowthCheckedCallers(p,b,f,slice,report)
+    callers,ok:=typedIRNoGrowthCheckedCallers(p,b,f,slice,spread,report)
     if !ok{return refuse("selected append guard 32")}
+    sourceSlot:=IRSymbolID(0)
+    if spread{sourceSlot=f.Params[1]}
     return &typedIRCheckedNoGrowthAppendProof{Status:"checked_actual_ordinary_no_growth_append_no_allocator_authority",Frame:f.Instance,
-        GuardBlock:f.Entry,AppendBlock:e.block,AppendInstruction:e.instructionIndex,SliceSlot:f.Params[0],Added:int(count),CheckedDirectCallers:callers}
+        GuardBlock:f.Entry,AppendBlock:e.block,AppendInstruction:e.instructionIndex,SliceSlot:f.Params[0],Added:int(count),
+        DynamicSpread:spread,SourceSliceSlot:sourceSlot,CheckedDirectCallers:callers}
 }

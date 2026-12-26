@@ -1,0 +1,40 @@
+package main
+
+func extendSpread(dst, src []byte) []byte {
+    if cap(dst)-len(dst) >= len(src) {
+        return append(dst, src...)
+    }
+    return dst
+}
+
+func main() {
+    dst := make([]byte, 2, 8)
+    dst[0], dst[1] = 1, 2
+    src := make([]byte, 3, 3)
+    src[0], src[1], src[2] = 3, 4, 5
+    out := extendSpread(dst, src)
+    view := dst[:5]
+    println("reuse", len(out), cap(out), len(dst), cap(dst), view[0], view[1], view[2], view[3], view[4])
+    out[2] = 11
+    println("alias", view[2])
+
+    buf := make([]byte, 4, 8)
+    buf[0], buf[1], buf[2], buf[3] = 1, 2, 3, 4
+    overlap := extendSpread(buf[:2], buf[1:4])
+    all := buf[:5]
+    println("overlap", len(overlap), cap(overlap), len(buf), cap(buf), all[0], all[1], all[2], all[3], all[4])
+
+    small := extendSpread(make([]byte, 1, 1), make([]byte, 2, 2))
+    println("small", len(small), cap(small), small[0])
+    absent := extendSpread(nil, nil)
+    println("nil", absent == nil, len(absent), cap(absent))
+    nilEmpty := extendSpread(nil, make([]byte, 0, 0))
+    println("nil-empty", nilEmpty == nil, len(nilEmpty), cap(nilEmpty))
+    emptyNil := extendSpread(make([]byte, 0, 0), nil)
+    println("empty-nil", emptyNil == nil, len(emptyNil), cap(emptyNil))
+
+    fullbuf := make([]byte, 4, 8)
+    fullbuf[0], fullbuf[1], fullbuf[2], fullbuf[3] = 10, 20, 30, 40
+    full := extendSpread(fullbuf[1:2:5], fullbuf[:2:2])
+    println("full", len(full), cap(full), full[0], full[1], full[2], fullbuf[0], fullbuf[1], fullbuf[2], fullbuf[3])
+}
