@@ -79,7 +79,7 @@ func typedIRNoGrowthTestEmitter(t *testing.T,p *IRProgram,b *typedIRInstanceBind
 }
 func TestTypedIRCheckedOrdinaryNoGrowthAppendActualSource(t *testing.T){
     fixture:=filepath.Join("..","..","testdata","typed_ir","ordinary_no_growth_append")
-    mod,e:=os.ReadFile(filepath.Join(fixture,"go.mod.txt"));if e!=nil||len(mod)!=46||typedIRManualDigest(mod)!="6afbf386ea78d67788474bb83a8669d3abb1d3a512781fc136d6933eb77dfe52"{t.Fatal("exact ordinary no-growth module",e)}
+    mod,e:=os.ReadFile(filepath.Join(fixture,"go.mod.txt"));if e!=nil||len(mod)!=46||typedIRManualDigest(mod)!="6afbf386ea78d67788474bb83a8669d3abb1d3a512781fc136d6933eb87dfe52"{t.Fatal("exact ordinary no-growth module",e)}
     main,e:=os.ReadFile(filepath.Join(fixture,"main.go.txt"));if e!=nil||len(main)!=689||typedIRManualDigest(main)!="0a7f36cb6820f3ad040323a49e93b12176fd6576c03cfba687a3047d2062982c"{t.Fatal("exact ordinary no-growth source",e)}
     p,b,q,e:=typedIRNoGrowthPrepare(t,mod,main)
     if e!=nil{t.Fatal("actual common no-growth source graph",e)}
