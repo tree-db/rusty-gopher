@@ -150,11 +150,20 @@ func typedIRArchivedProjectedGetAppendSourceFor(source *IRProgram,get *typedIRAr
   if pin.GoFile!=spec.GoFile||pin.GoSHA256!=spec.GoSHA256||pin.TypeSHA256!=spec.TypeSHA256{return nil,fmt.Errorf("different exact original nominal source")}
   return n,nil
  }
- record,err:=nominal(s.ValuePtr);if err!=nil{return nil,err};revision,err:=nominal(s.EntryRevision);if err!=nil{return nil,err}
- st,ok:=record.Underlying().(*types.Struct)
- if !ok||st.NumFields()!=3||!types.Identical(st.Field(0).Type(),types.Typ[types.Uint64])||!types.Identical(st.Field(1).Type(),types.Typ[types.Uint32])||!types.Identical(st.Field(2).Type(),types.Typ[types.Uint32])||!types.Identical(revision.Underlying(),types.Typ[types.Uint64]){return fail("actual checked ordered forwarded record and revision scalar")}
+ record,err:=nominal(s.ValuePtr);if err!=nil{return nil,err}
  ls,ok:=lookup.origin.Type().(*types.Signature);ps,ok2:=pointer.origin.Type().(*types.Signature)
- if !ok||!ok2||ls.Results().Len()!=6||ps.Params().Len()!=3||ls.Results().At(1).Type()!=record||ls.Results().At(3).Type()!=revision||ps.Params().At(1).Type()!=record{return fail("same actual original selected lower tuple and forwarded record identities")}
+ if !ok||!ok2||ls.Results().Len()!=6||ps.Params().Len()!=3||ls.Results().At(1).Type()!=record||ps.Params().At(1).Type()!=record{return fail("same actual original selected lower tuple and forwarded record identities")}
+ // Unlike the checked resource record above, the revision is a named
+ // scalar. Bind it from the exact selected original tuple result rather
+ // than widening the existing struct-only checked resource lookup.
+ revision,ok:=ls.Results().At(3).Type().(*types.Named)
+ if !ok||revision.Obj()==nil||revision.Obj().IsAlias()||revision.Obj().Pkg()==nil||revision.Obj().Pkg().Path()!=s.EntryRevision.Package||
+ revision.Obj().Name()!=s.EntryRevision.Type||revision.Obj().Pkg().Scope().Lookup(s.EntryRevision.Type)!=revision.Obj()||
+ revision.Obj().Type()!=revision||!types.Identical(revision.Underlying(),types.Typ[types.Uint64]){return fail("actual checked original named revision scalar tuple identity")}
+ revisionPin,_,err:=typedIROwnedProjectionNominal(source,revision);if err!=nil{return nil,err}
+ if revisionPin.GoFile!=s.EntryRevision.GoFile||revisionPin.GoSHA256!=s.EntryRevision.GoSHA256||revisionPin.TypeSHA256!=s.EntryRevision.TypeSHA256{return fail("different exact original revision scalar nominal source")}
+ st,ok:=record.Underlying().(*types.Struct)
+ if !ok||st.NumFields()!=3||!types.Identical(st.Field(0).Type(),types.Typ[types.Uint64])||!types.Identical(st.Field(1).Type(),types.Typ[types.Uint32])||!types.Identical(st.Field(2).Type(),types.Typ[types.Uint32]){return fail("actual checked ordered forwarded record and revision scalar")}
  guard,_,_,err:=typedIRArchivedNilAppendExactConst(source,cap.StatsGuard);if err!=nil{return nil,err}
  hp:=s.HandProvider
  digest:=func(row *typedIRDiagnosticDeclaration,kind string)(string,error){
