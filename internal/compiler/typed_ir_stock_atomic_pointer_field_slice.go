@@ -15,6 +15,8 @@ type typedIRAtomicPointerFieldSliceShape struct {
     field *types.Var
     slice *types.Slice
     owner *typedIRAtomicPointerOwner
+    ordinal int
+    siblings map[int]*types.Var
 }
 type typedIRAtomicPointerFieldLocal struct {
     symbol IRSymbolID
@@ -24,6 +26,7 @@ type typedIRAtomicPointerFieldLocal struct {
     decl *ast.AssignStmt
     lhs *ast.Ident
     literal *ast.UnaryExpr
+    initializers []typedIRAtomicPointerFieldInitializer
     makeCall *ast.CallExpr
     length int64
     alias *ast.Ident
@@ -40,6 +43,7 @@ type typedIRAtomicPointerFieldUse struct {
     local *typedIRAtomicPointerFieldLocal
     alias *typedIRAtomicPointerFieldLocal
     header *typedIRAtomicPointerFieldHeader
+    sibling *typedIRAtomicPointerFieldSibling
     recursive *typedIRAtomicPointerRecursiveUse
 }
 type typedIRAtomicPointerFieldFrame struct {
@@ -47,6 +51,7 @@ type typedIRAtomicPointerFieldFrame struct {
     values map[IRValueID]bool
     places map[IRPlaceID]bool
     headers map[*ast.SelectorExpr]*typedIRAtomicPointerFieldHeader
+    siblings map[*ast.SelectorExpr]*typedIRAtomicPointerFieldSibling
     headerValues map[IRValueID]*typedIRAtomicPointerFieldHeader
     headerPlaces map[IRPlaceID]*typedIRAtomicPointerFieldHeader
     makeValues map[IRValueID]bool
@@ -54,22 +59,32 @@ type typedIRAtomicPointerFieldFrame struct {
 }
 
 // A deliberately bounded ordinary record shape, not an admission
-// rule: one actual local nongeneric named record with one checked
-// nonembedded field of direct unnamed []canonical Pointer[T].
+// rule: one actual local nongeneric named record with exactly one
+// checked owner-slice field and only explicitly admitted ordinary
+// scalar siblings. Actual checked field ordinals, never names.
 func(q *typedIRAtomicUint64Provider) pointerOwnerFieldShape(t types.Type)*typedIRAtomicPointerFieldSliceShape{
     if q==nil||t==nil{return nil}
     n,ok:=t.(*types.Named)
     if !ok||n==nil||n.Origin()!=n||n.Obj()==nil||n.Obj().Pkg()==nil||n.Obj().Pkg()==q.stock||
         typedIRParamLen(n.TypeParams())!=0||n.TypeArgs().Len()!=0{return nil}
     record,ok:=n.Underlying().(*types.Struct)
-    if !ok||record.NumFields()!=1||record.Tag(0)!=""{return nil}
-    field:=record.Field(0)
-    if field==nil||!field.IsField()||field.Embedded()||field.Pkg()!=n.Obj().Pkg(){return nil}
-    slice,ok:=field.Type().(*types.Slice)
-    if !ok{return nil}
-    owner:=q.pointerOwnerSlice(slice)
-    if owner==nil{return nil}
-    return &typedIRAtomicPointerFieldSliceShape{n,field,slice,owner}
+    if !ok||record.NumFields()==0{return nil}
+    shape:=&typedIRAtomicPointerFieldSliceShape{named:n,ordinal:-1,siblings:map[int]*types.Var{}}
+    for j:=0;j<record.NumFields();j++{
+        field:=record.Field(j)
+        if field==nil||!field.IsField()||field.Embedded()||field.Pkg()!=n.Obj().Pkg()||record.Tag(j)!=""{return nil}
+        if owner:=q.pointerOwnerSlice(field.Type());owner!=nil{
+            if shape.owner!=nil{return nil}
+            slice,ok:=field.Type().(*types.Slice)
+            if !ok{return nil}
+            shape.field=field;shape.slice=slice;shape.owner=owner;shape.ordinal=j
+        }else{
+            if !typedIRAtomicPointerSiblingType(field.Type()){return nil}
+            shape.siblings[j]=field
+        }
+    }
+    if shape.owner==nil||shape.ordinal<0||len(shape.siblings)>0&&!types.Identical(shape.owner.elem,n){return nil}
+    return shape
 }
 func(q *typedIRAtomicUint64Provider) pointerOwnerFieldPointer(t types.Type)*typedIRAtomicPointerFieldSliceShape{
     ptr,ok:=t.(*types.Pointer)
@@ -129,6 +144,7 @@ func(q *typedIRAtomicUint64Provider) pointerFieldSliceFrame(f *IRFunction)(*type
     result:=&typedIRAtomicPointerFieldFrame{
         locals:map[IRSymbolID]*typedIRAtomicPointerFieldLocal{},values:map[IRValueID]bool{},places:map[IRPlaceID]bool{},
         headers:map[*ast.SelectorExpr]*typedIRAtomicPointerFieldHeader{},
+        siblings:map[*ast.SelectorExpr]*typedIRAtomicPointerFieldSibling{},
         headerValues:map[IRValueID]*typedIRAtomicPointerFieldHeader{},
         headerPlaces:map[IRPlaceID]*typedIRAtomicPointerFieldHeader{},makeValues:map[IRValueID]bool{},
     }
@@ -168,7 +184,7 @@ func(q *typedIRAtomicUint64Provider) pointerFieldSliceFrame(f *IRFunction)(*type
         if local.shape.named.Obj().Pkg()!=caller.Package.Type{return sourceFail(f.Decl)}
     }
     // Source parent census. The parent pointer can arise only at
-    // its exact fresh one-field pointer composite or declaration
+    // its exact fresh checked keyed pointer composite or declaration
     // alias, and is used only as that original selected field base.
     parents:=map[ast.Node]ast.Node{}
     stack:=[]ast.Node{}
@@ -197,24 +213,46 @@ func(q *typedIRAtomicUint64Provider) pointerFieldSliceFrame(f *IRFunction)(*type
             switch rhs:=a.Rhs[0].(type){
             case *ast.UnaryExpr:
                 literal,ok:=rhs.X.(*ast.CompositeLit)
-                if rhs.Op!=token.AND||!ok||!types.Identical(info.TypeOf(literal),local.shape.named)||len(literal.Elts)!=1{return sourceFail(rhs)}
-                kv,ok:=literal.Elts[0].(*ast.KeyValueExpr)
-                if !ok{return sourceFail(literal)}
-                key,ok:=kv.Key.(*ast.Ident)
-                if !ok||info.Uses[key]!=local.shape.field{return sourceFail(kv)}
-                makeCall,ok:=kv.Value.(*ast.CallExpr)
-                if !ok{return sourceFail(kv.Value)}
-                fn,ok:=makeCall.Fun.(*ast.Ident)
-                if !ok||info.Uses[fn]!=types.Universe.Lookup("make")||len(makeCall.Args)!=2||
-                    !info.Types[makeCall.Args[0]].IsType()||!types.Identical(info.TypeOf(makeCall.Args[0]),local.shape.slice)||
-                    !types.Identical(info.TypeOf(makeCall),local.shape.slice)||makeCall.Ellipsis.IsValid(){return sourceFail(makeCall)}
-                lit,ok:=makeCall.Args[1].(*ast.BasicLit)
-                if !ok||lit.Kind!=token.INT{return sourceFail(makeCall)}
-                cv:=info.Types[lit].Value
-                if cv==nil{return fail()}
-                n,ok:=constant.Int64Val(cv)
-                if !ok||n<0||n>65536{return sourceFail(lit)}
-                local.literal=rhs;local.makeCall=makeCall;local.length=n
+                record,recordOK:=local.shape.named.Underlying().(*types.Struct)
+                if rhs.Op!=token.AND||!ok||!recordOK||!types.Identical(info.TypeOf(literal),local.shape.named)||
+                    len(literal.Elts)!=record.NumFields(){return sourceFail(rhs)}
+                seen:=map[int]bool{}
+                for _,element:=range literal.Elts{
+                    kv,ok:=element.(*ast.KeyValueExpr)
+                    if !ok{return sourceFail(literal)}
+                    key,ok:=kv.Key.(*ast.Ident)
+                    if !ok{return sourceFail(kv)}
+                    ordinal:=-1
+                    for j:=0;j<record.NumFields();j++{if info.Uses[key]==record.Field(j){ordinal=j;break}}
+                    if ordinal<0||seen[ordinal]{return sourceFail(kv)}
+                    seen[ordinal]=true
+                    field:=record.Field(ordinal)
+                    initializer:=typedIRAtomicPointerFieldInitializer{ordinal:ordinal,field:field,expr:kv.Value}
+                    if ordinal==local.shape.ordinal{
+                        if field!=local.shape.field{return fail()}
+                        makeCall,ok:=kv.Value.(*ast.CallExpr)
+                        if !ok{return sourceFail(kv.Value)}
+                        fn,ok:=makeCall.Fun.(*ast.Ident)
+                        if !ok||info.Uses[fn]!=types.Universe.Lookup("make")||len(makeCall.Args)!=2||
+                            !info.Types[makeCall.Args[0]].IsType()||!types.Identical(info.TypeOf(makeCall.Args[0]),local.shape.slice)||
+                            !types.Identical(info.TypeOf(makeCall),local.shape.slice)||makeCall.Ellipsis.IsValid(){return sourceFail(makeCall)}
+                        lit,ok:=makeCall.Args[1].(*ast.BasicLit)
+                        if !ok||lit.Kind!=token.INT{return sourceFail(makeCall)}
+                        cv:=info.Types[lit].Value
+                        if cv==nil{return fail()}
+                        n,ok:=constant.Int64Val(cv)
+                        if !ok||n<0||n>65536{return sourceFail(lit)}
+                        local.makeCall=makeCall;local.length=n
+                    }else{
+                        if local.shape.siblings[ordinal]!=field{return fail()}
+                        cv,ok:=typedIRAtomicPointerSiblingConstant(info,kv.Value,field)
+                        if !ok{return sourceFail(kv.Value)}
+                        initializer.scalar=cv
+                    }
+                    local.initializers=append(local.initializers,initializer)
+                }
+                if local.makeCall==nil||len(seen)!=record.NumFields(){return sourceFail(literal)}
+                local.literal=rhs
             case *ast.Ident:
                 object,_:=info.Uses[rhs].(*types.Var)
                 original:=byObject[object]
@@ -254,8 +292,29 @@ func(q *typedIRAtomicUint64Provider) pointerFieldSliceFrame(f *IRFunction)(*type
             use.alias=alias
         case *ast.SelectorExpr:
             selection:=info.Selections[x]
-            if x.X!=id||selection==nil||selection.Kind()!=types.FieldVal||selection.Obj()!=local.shape.field||
-                len(selection.Index())!=1||selection.Index()[0]!=0||!types.Identical(info.TypeOf(x),local.shape.slice){return sourceFail(x)}
+            if x.X!=id||selection==nil||selection.Kind()!=types.FieldVal||len(selection.Index())!=1{return sourceFail(x)}
+            ordinal:=selection.Index()[0]
+            if ordinal!=local.shape.ordinal{
+                field:=local.shape.siblings[ordinal]
+                if field==nil||selection.Obj()!=field||!types.Identical(info.TypeOf(x),field.Type()){return sourceFail(x)}
+                sibling:=&typedIRAtomicPointerFieldSibling{selector:x,ordinal:ordinal,field:field}
+                switch a:=parents[x].(type){
+                case *ast.UnaryExpr:if a.Op==token.AND{return sourceFail(a)}
+                case *ast.IncDecStmt:return sourceFail(a)
+                case *ast.RangeStmt:if a.Key==x||a.Value==x{return sourceFail(a)}
+                case *ast.AssignStmt:
+                    for _,lhs:=range a.Lhs{if lhs==x{
+                        if a.Tok!=token.ASSIGN||len(a.Lhs)!=1||len(a.Rhs)!=1{return sourceFail(a)}
+                        scalar,ok:=typedIRAtomicPointerSiblingConstant(info,a.Rhs[0],field)
+                        if !ok{return sourceFail(a)}
+                        sibling.write=a;sibling.scalar=scalar
+                    }}
+                }
+                if result.siblings[x]!=nil{return fail()}
+                result.siblings[x]=sibling;use.sibling=sibling
+                break
+            }
+            if selection.Obj()!=local.shape.field||!types.Identical(info.TypeOf(x),local.shape.slice){return sourceFail(x)}
             // The shared fixed-slice proof checks the actual selected
             // header use in detail. First reject all other source forms
             // rather than claiming a later unlocated IR invariant as
@@ -374,22 +433,37 @@ func(q *typedIRAtomicUint64Provider) pointerFieldSliceFrame(f *IRFunction)(*type
         if site.block!=f.Entry||site.index!=local.storeIndex-2||accepted[value]{return fail()}
         if local.literal!=nil{
             i:=site.instr
-            if i.Op!=IRComposite||i.Span!=p.SpanNode(local.literal)||i.Type!=local.tid||len(i.Inputs)!=1||
-                len(i.CompositeKeys)!=1||len(i.CompositeKeys[0])!=1||i.CompositeKeys[0][0]!=0{return fail()}
-            header:=i.Inputs[0]
-            makeSite:=allSites[header]
-            m:=makeSite.instr
-            if header==0||int(header)>=len(f.Values)||f.Values[header].Type!=local.slice||
-                makeSite.block!=f.Entry||makeSite.index!=site.index-1||m.Op!=IRMake||m.Type!=local.slice||
-                q.symbol(m.Symbol)!=types.Universe.Lookup("make")||m.Span!=p.SpanNode(local.makeCall)||
-                len(m.Inputs)!=1||len(m.Places)!=0||len(m.Results)!=1||m.Results[0]!=header||m.Spread||
-                result.makeValues[header]{return fail()}
-            length:=allSites[m.Inputs[0]]
-            if length.block!=f.Entry||length.index!=makeSite.index-1||length.instr.Op!=IRConst||length.instr.Constant==nil||
-                length.instr.Span!=p.SpanNode(local.makeCall.Args[1]){return fail()}
-            n,ok:=constant.Int64Val(length.instr.Constant)
-            if !ok||n!=local.length{return fail()}
-            result.makeValues[header]=true
+            if i.Op!=IRComposite||i.Span!=p.SpanNode(local.literal)||i.Type!=local.tid||
+                len(i.Inputs)!=len(local.initializers)||len(i.CompositeKeys)!=len(local.initializers){return fail()}
+            last:=-1
+            for j,init:=range local.initializers{
+                if len(i.CompositeKeys[j])!=1||i.CompositeKeys[j][0]!=init.ordinal{return fail()}
+                header:=i.Inputs[j]
+                var start,finish int
+                if init.scalar!=nil{
+                    var ok bool
+                    start,ok=q.pointerSiblingActualConstant(f,allSites,header,init.expr,init.field,init.scalar,info)
+                    if !ok{return fail()}
+                    finish=allSites[header].index
+                }else{
+                    makeSite:=allSites[header];m:=makeSite.instr
+                    if init.ordinal!=local.shape.ordinal||header==0||int(header)>=len(f.Values)||f.Values[header].Type!=local.slice||
+                        makeSite.block!=f.Entry||m.Op!=IRMake||m.Type!=local.slice||
+                        q.symbol(m.Symbol)!=types.Universe.Lookup("make")||m.Span!=p.SpanNode(local.makeCall)||
+                        len(m.Inputs)!=1||len(m.Places)!=0||len(m.Results)!=1||m.Results[0]!=header||m.Spread||
+                        result.makeValues[header]{return fail()}
+                    length:=allSites[m.Inputs[0]]
+                    if length.block!=f.Entry||length.index!=makeSite.index-1||length.instr.Op!=IRConst||length.instr.Constant==nil||
+                        length.instr.Span!=p.SpanNode(local.makeCall.Args[1]){return fail()}
+                    n,ok:=constant.Int64Val(length.instr.Constant)
+                    if !ok||n!=local.length{return fail()}
+                    start=length.index;finish=makeSite.index
+                    result.makeValues[header]=true
+                }
+                if j>0&&start!=last+1{return fail()}
+                last=finish
+            }
+            if last!=site.index-1{return fail()}
         }else{
             use:=loaded[value]
             if use==nil||use.alias!=local||use.ident!=local.alias||use.local.storeIndex>=site.index{return fail()}
@@ -398,6 +472,7 @@ func(q *typedIRAtomicUint64Provider) pointerFieldSliceFrame(f *IRFunction)(*type
     }
 
     usedDerefs:=map[IRPlaceID]bool{}
+    usedSiblings:=map[*typedIRAtomicPointerFieldSibling]bool{}
     for _,place:=range f.Places[1:]{
         if result.values[place.Index]{return fail()}
         if result.values[place.Base]{
@@ -407,25 +482,46 @@ func(q *typedIRAtomicUint64Provider) pointerFieldSliceFrame(f *IRFunction)(*type
         if !derefs[place.Parent]{continue}
         parent:=f.Places[place.Parent]
         use:=loaded[parent.Base]
-        if use==nil||use.header==nil||usedDerefs[parent.ID]||place.Kind!=IRPlaceField||place.Base!=0||place.Index!=0||
-            len(place.Field)!=1||place.Field[0]!=0||place.Type!=use.local.slice||parent.Type!=use.local.record||
-            parent.Span!=p.SpanNode(use.header.selector)||place.Span!=parent.Span||use.header.place!=0{return fail()}
+        if use==nil||(use.header==nil)==(use.sibling==nil)||usedDerefs[parent.ID]||
+            place.Kind!=IRPlaceField||place.Base!=0||place.Index!=0||len(place.Field)!=1||
+            parent.Type!=use.local.record{return fail()}
+        var selector *ast.SelectorExpr
+        if use.header!=nil{
+            selector=use.header.selector
+            if place.Field[0]!=use.local.shape.ordinal||place.Type!=use.local.slice||use.header.place!=0{return fail()}
+        }else{
+            sibling:=use.sibling;selector=sibling.selector
+            if place.Field[0]!=sibling.ordinal||!types.Identical(goType(place.Type),sibling.field.Type())||usedSiblings[sibling]{return fail()}
+        }
+        if parent.Span!=p.SpanNode(selector)||place.Span!=parent.Span{return fail()}
         base:=valueSites[parent.Base]
         if base.block!=f.Entry||use.local.storeIndex>=base.index{return fail()}
         count:=0
         for _,bb:=range f.Blocks[1:]{for j,i:=range bb.Instrs{for _,id:=range i.Places{
             if id!=place.ID{continue}
-            if bb.ID!=f.Entry||j!=base.index+1||i.Op!=IRLoad||i.Span!=place.Span||
-                len(i.Places)!=1||len(i.Inputs)!=0||len(i.Results)!=1||i.Type!=use.local.slice||
-                i.Results[0]==0||int(i.Results[0])>=len(f.Values)||f.Values[i.Results[0]].Type!=use.local.slice{return fail()}
-            use.header.place=place.ID;use.header.value=i.Results[0];count++
+            if bb.ID!=f.Entry||len(i.Places)!=1{return fail()}
+            if use.header!=nil||use.sibling.write==nil{
+                if j!=base.index+1||i.Op!=IRLoad||i.Span!=place.Span||len(i.Inputs)!=0||
+                    len(i.Results)!=1||i.Type!=place.Type||i.Results[0]==0||int(i.Results[0])>=len(f.Values)||
+                    f.Values[i.Results[0]].Type!=place.Type{return fail()}
+                if use.header!=nil{use.header.place=place.ID;use.header.value=i.Results[0]}
+            }else{
+                sibling:=use.sibling
+                if i.Op!=IRStore||i.Span!=p.SpanNode(sibling.write)||len(i.Inputs)!=1||len(i.Results)!=0{return fail()}
+                start,ok:=q.pointerSiblingActualConstant(f,allSites,i.Inputs[0],sibling.write.Rhs[0],sibling.field,sibling.scalar,info)
+                if !ok||start!=base.index+1||allSites[i.Inputs[0]].index!=j-1{return fail()}
+            }
+            count++
         }}}
-        if count!=1||result.headerValues[use.header.value]!=nil||result.headerPlaces[place.ID]!=nil{return fail()}
-        result.headerValues[use.header.value]=use.header
-        result.headerPlaces[place.ID]=use.header
+        if count!=1{return fail()}
+        if use.header!=nil{
+            if result.headerValues[use.header.value]!=nil||result.headerPlaces[place.ID]!=nil{return fail()}
+            result.headerValues[use.header.value]=use.header
+            result.headerPlaces[place.ID]=use.header
+        }else{usedSiblings[use.sibling]=true}
         usedDerefs[parent.ID]=true;accepted[parent.Base]=true
     }
-    if len(usedDerefs)!=len(derefs)||len(result.headerValues)!=len(result.headers){return fail()}
+    if len(usedDerefs)!=len(derefs)||len(result.headerValues)!=len(result.headers)||len(usedSiblings)!=len(result.siblings){return fail()}
     if recursive!=nil{
         if err:=q.pointerRecursiveFrameActual(recursive,info,allSites,valueSites,loaded,accepted,usesCount);err!=nil{return nil,err}
     }

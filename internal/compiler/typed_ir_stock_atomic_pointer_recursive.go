@@ -45,8 +45,9 @@ type typedIRAtomicPointerRecursiveFrame struct {
 }
 
 // Exact finite recursive carrier only: the original named local T
-// is itself the one-field checked record whose field is []Pointer[T]
-// of this very same canonical owner. Both recursive edges are
+// is itself the checked record with exactly one owner-slice field
+// []Pointer[T] of this very same canonical owner. Other admitted
+// fields, if any, are the independently proved ordinary scalars. Both recursive edges are
 // indirect existing runtime carriers (Slice backing and typed Ptr).
 // No general recursive named type or unsafe.Pointer storage grant.
 func(q *typedIRAtomicUint64Provider) pointerRecursiveLocalOwner(o *typedIRAtomicPointerOwner)bool{

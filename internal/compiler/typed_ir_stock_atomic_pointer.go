@@ -93,7 +93,7 @@ func(q *typedIRAtomicUint64Provider) preparePointerOwners()error{
     if len(q.pointerOwners)==0{return nil}
     for _,o:=range q.pointerOwners{
         if !q.pointerAllowedType(o.elem,false,map[types.Type]bool{})&&!q.pointerRecursiveLocalOwner(o){
-            return fmt.Errorf("stock Pointer pointee is outside ordinary concrete safe types")
+            return q.pointerRecursiveRecordShapeReject(o)
         }
     }
     return q.checkPointerOwnerProgram()
@@ -333,6 +333,7 @@ func(q *typedIRAtomicUint64Provider) checkPointerOwnerProgram()error{
         if fieldProof!=nil&&fieldProof.recursive!=nil{
             recursive=fieldProof.recursive
             if recursive.frame!=f||!q.pointerRecursiveLocalOwner(recursive.owner){return fmt.Errorf("stock Pointer recursive local frame proof differs")}
+            if err:=q.pointerRecursiveAcyclic(f,fieldProof,sliceProof);err!=nil{return err}
             recursiveOwners[recursive.owner]++
         }
         for _,id:=range f.Locals{
