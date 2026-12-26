@@ -1,0 +1,13 @@
+package dep
+
+var counter=initial()
+
+func initial() int64 {
+    println("dep-var",4)
+    return 4
+}
+func init() {
+    counter+=3
+    println("dep-init",counter)
+}
+func Value() int64 { return counter }
