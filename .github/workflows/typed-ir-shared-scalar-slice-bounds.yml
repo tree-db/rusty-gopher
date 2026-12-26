@@ -1,0 +1,57 @@
+name: Checked static shared scalar slice bounds
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-shared-scalar-slice-bounds.yml'
+      - 'internal/compiler/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-shared-scalar-slice-bounds-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  interface-pointer-copy-origin:
+    name: Optional / shared scalar slice static bounds
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/checked-shared-scalar-slice-bounds' && github.base_ref == 'qualification/shared-scalar-slice-bounds-4d923702' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify only static allocation, view and index bounds in source
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 4d9237029417c7036bc14dd5573bff9bbbc73a26
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = 0ca478cbfa29d368111aec562f5150220b92a7dd
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-shared-scalar-slice-bounds.yml' 'internal/compiler/typed_ir_shared_pointers.go' 'internal/compiler/typed_ir_shared_scalar_slice_bounds.go' 'internal/compiler/typed_ir_shared_scalar_slice_test.go')"
+          go test -count=1 -v -run '^TestTypedIRSharedScalarSliceTransport$/^bounds-' ./internal/compiler
