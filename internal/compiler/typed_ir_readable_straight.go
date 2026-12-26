@@ -1,13 +1,14 @@
 package compiler
 
 import (
+ "go/ast"
  "go/token"
  "go/types"
 )
 
 // Shared checked source/slot/value admission for the small structured
 // readable forms. This is not an alternate lowering or operation set.
-func typedIRReadableScalarBody(p *IRProgram,fn *IRFunction,plan *typedIRReadableModulePlan)(map[IRSymbolID]bool,bool){
+func typedIRReadableScalarBody(p *IRProgram,fn *IRFunction,plan *typedIRReadableModulePlan,branchOnly IRValueID)(map[IRSymbolID]bool,bool){
  if p==nil||p.Compiler==nil||p.Compiler.fs==nil||plan==nil||plan.program!=p||fn==nil||fn.Symbol==0||
   int(fn.Symbol)>=len(p.Symbols)||p.Function(fn.Symbol)!=fn||
   fn.Instance==0||fn.Closure!=0||fn.InitOwner||fn.Receiver!=0||fn.ManualAdapter!=0||fn.localResource!=nil||
@@ -48,7 +49,8 @@ func typedIRReadableScalarBody(p *IRProgram,fn *IRFunction,plan *typedIRReadable
  }
  for index:=1;index<len(fn.Values);index++{
   value:=fn.Values[index]
-  if value.ID!=IRValueID(index)||!typedIRReadableScalarType(p,value.Type){return nil,false}
+  if value.ID!=IRValueID(index){return nil,false}
+  if !typedIRReadableScalarType(p,value.Type)&&!(value.ID==branchOnly&&typedIRReadableUntypedBool(p,value.Type)){return nil,false}
  }
  return slots,true
 }
@@ -61,16 +63,55 @@ func typedIRReadableScalarType(p *IRProgram,id IRTypeID)bool{
  return ok&&b.Info()&types.IsUntyped==0&&b.Info()&(types.IsInteger|types.IsBoolean)!=0
 }
 
+// Go comparisons in conditions retain their actual checked untyped bool
+// type, which the ordinary Rust emitter already represents as bool.
+func typedIRReadableUntypedBool(p *IRProgram,id IRTypeID)bool{
+ return p!=nil&&id!=0&&int(id)<len(p.Types)&&p.Types[id].ID==id&&p.Types[id].Go!=nil&&
+  types.Identical(p.Types[id].Go,types.Typ[types.UntypedBool])
+}
+
+func typedIRReadableComparison(tok token.Token)bool{
+ switch tok{case token.EQL,token.NEQ,token.LSS,token.LEQ,token.GTR,token.GEQ:return true}
+ return false
+}
+
+// The narrow exception requires the actual checked source comparison
+// at the exact branch/condition span, with the original producer identity.
+func typedIRReadableBranchBoolSource(p *IRProgram,fn *IRFunction,entry IRBlock,id IRValueID)bool{
+ value:=fn.Values[id]
+ pkg:=p.SourcePackage(fn.Package)
+ if pkg==nil||pkg.Info==nil||!typedIRReadableUntypedBool(p,value.Type){return false}
+ for _,stmt:=range fn.Body.List{
+  q,ok:=stmt.(*ast.IfStmt)
+  if !ok||p.Span(fn.File,q)!=entry.Term.Span{continue}
+  expr,ok:=ast.Unparen(q.Cond).(*ast.BinaryExpr)
+  if !ok||!typedIRReadableComparison(expr.Op)||p.Span(fn.File,expr)!=value.Span||
+   pkg.Info.TypeOf(expr)==nil||!types.Identical(pkg.Info.TypeOf(expr),p.Types[value.Type].Go){return false}
+  producers:=0
+  for _,i:=range entry.Instrs{
+   for _,result:=range i.Results{
+    if result!=id{continue}
+    if i.Op!=IRBinary||i.Token!=expr.Op||i.Type!=value.Type||i.Span!=value.Span||len(i.Results)!=1{return false}
+    producers++
+   }
+  }
+  return producers==1
+ }
+ return false
+}
+
 // Local definitions authenticate the actual path order; the separate
 // complete census also forbids duplicate result IDs across two arms.
-func typedIRReadableScalarInstructions(p *IRProgram,fn *IRFunction,block IRBlock,slots map[IRSymbolID]bool,seen,all map[IRValueID]bool)bool{
+func typedIRReadableScalarInstructions(p *IRProgram,fn *IRFunction,block IRBlock,slots map[IRSymbolID]bool,seen,all map[IRValueID]bool,branchOnly IRValueID)bool{
  for _,i:=range block.Instrs{
   if i.Callee!=0||i.Instance!=0||i.Closure!=0||i.Receiver!=0||i.DeclaringReceiver!=0||
    len(i.FieldPath)!=0||i.Spread||i.Ellipsis||i.BoundMask!=0||len(i.CompositeKeys)!=0||
    len(i.SelectCases)!=0||i.SelectDefault||i.Index!=0||
-   i.Type!=0&&!typedIRReadableScalarType(p,i.Type)||i.Op!=IRConst&&i.Constant!=nil{return false}
+   i.Type!=0&&!typedIRReadableScalarType(p,i.Type)&&!(branchOnly!=0&&len(i.Results)==1&&i.Results[0]==branchOnly&&
+    i.Op==IRBinary&&typedIRReadableComparison(i.Token)&&typedIRReadableUntypedBool(p,i.Type))||
+   i.Op!=IRConst&&i.Constant!=nil{return false}
   for _,id:=range i.Places{if id==0||int(id)>=len(fn.Places){return false}}
-  for _,id:=range i.Inputs{if !seen[id]{return false}}
+  for _,id:=range i.Inputs{if !seen[id]||id==branchOnly{return false}}
   ni,nr,np:=len(i.Inputs),len(i.Results),len(i.Places)
   if i.Op!=IRDeclare&&i.Op!=IRZero&&i.Symbol!=0{return false}
   if i.Op!=IRUnary&&i.Op!=IRBinary&&i.Token!=token.ILLEGAL{return false}
@@ -109,9 +150,9 @@ func typedIRReadableScalarInstructions(p *IRProgram,fn *IRFunction,block IRBlock
  return true
 }
 
-func typedIRReadableScalarReturn(fn *IRFunction,block IRBlock,seen map[IRValueID]bool)bool{
+func typedIRReadableScalarReturn(fn *IRFunction,block IRBlock,seen map[IRValueID]bool,branchOnly IRValueID)bool{
  if block.Term.Kind!=IRReturn||block.Term.UseResultSlots||len(block.Term.Targets)!=0||len(block.Term.Inputs)!=len(fn.Results){return false}
- for _,id:=range block.Term.Inputs{if !seen[id]{return false}}
+ for _,id:=range block.Term.Inputs{if !seen[id]||id==branchOnly{return false}}
  return true
 }
 
@@ -119,11 +160,11 @@ func typedIRReadableScalarReturn(fn *IRFunction,block IRBlock,seen map[IRValueID
 // return; no physical tail is discarded.
 func typedIRReadableStraightBlock(p *IRProgram,fn *IRFunction,plan *typedIRReadableModulePlan)bool{
  if fn==nil||len(fn.Blocks)!=2{return false}
- slots,ok:=typedIRReadableScalarBody(p,fn,plan)
+ slots,ok:=typedIRReadableScalarBody(p,fn,plan,0)
  if !ok{return false}
  block:=fn.Blocks[1]
  seen:=make(map[IRValueID]bool)
- return typedIRReadableScalarInstructions(p,fn,block,slots,seen,seen)&&len(seen)==len(fn.Values)-1&&typedIRReadableScalarReturn(fn,block,seen)
+ return typedIRReadableScalarInstructions(p,fn,block,slots,seen,seen,0)&&len(seen)==len(fn.Values)-1&&typedIRReadableScalarReturn(fn,block,seen,0)
 }
 
 // The current Go IfStmt lowerer creates entry/yes/no/done. Admit only
@@ -138,11 +179,14 @@ type typedIRReadableTerminalIfPlan struct{
 
 func typedIRReadableTerminalIf(p *IRProgram,fn *IRFunction,plan *typedIRReadableModulePlan)*typedIRReadableTerminalIfPlan{
  if fn==nil||len(fn.Blocks)!=5{return nil}
- slots,ok:=typedIRReadableScalarBody(p,fn,plan)
- if !ok{return nil}
  entry:=fn.Blocks[1]
  t:=entry.Term
- if t.Kind!=IRBranch||t.UseResultSlots||len(t.Inputs)!=1||len(t.Targets)!=2{return nil}
+ if t.Kind!=IRBranch||t.UseResultSlots||len(t.Inputs)!=1||len(t.Targets)!=2||
+  t.Inputs[0]==0||int(t.Inputs[0])>=len(fn.Values){return nil}
+ var branchOnly IRValueID
+ if typedIRReadableUntypedBool(p,fn.Values[t.Inputs[0]].Type){branchOnly=t.Inputs[0]}
+ slots,ok:=typedIRReadableScalarBody(p,fn,plan,branchOnly)
+ if !ok||branchOnly!=0&&!typedIRReadableBranchBoolSource(p,fn,entry,branchOnly){return nil}
  yes,no:=t.Targets[0],t.Targets[1]
  if yes<2||no<2||int(yes)>=len(fn.Blocks)||int(no)>=len(fn.Blocks)||yes==no{return nil}
  var done IRBlockID
@@ -162,7 +206,7 @@ func typedIRReadableTerminalIf(p *IRProgram,fn *IRFunction,plan *typedIRReadable
  jump:=fn.Blocks[result.jump].Term
  if jump.UseResultSlots||len(jump.Inputs)!=0||len(jump.Targets)!=1||jump.Targets[0]!=done||fn.Blocks[done].Term.Kind!=IRReturn{return nil}
  entrySeen,all:=make(map[IRValueID]bool),make(map[IRValueID]bool)
- if !typedIRReadableScalarInstructions(p,fn,entry,slots,entrySeen,all)||!entrySeen[result.condition]{return nil}
+ if !typedIRReadableScalarInstructions(p,fn,entry,slots,entrySeen,all,branchOnly)||!entrySeen[result.condition]{return nil}
  value:=fn.Values[result.condition]
  b,ok:=p.Types[value.Type].Go.Underlying().(*types.Basic)
  if !ok||b.Info()&types.IsBoolean==0{return nil}
@@ -171,8 +215,8 @@ func typedIRReadableTerminalIf(p *IRProgram,fn *IRFunction,plan *typedIRReadable
   for id:=range entrySeen{seen[id]=true}
   for index,id:=range path{
    block:=fn.Blocks[id]
-   if !typedIRReadableScalarInstructions(p,fn,block,slots,seen,all){return nil}
-   if index+1==len(path)&&!typedIRReadableScalarReturn(fn,block,seen){return nil}
+   if !typedIRReadableScalarInstructions(p,fn,block,slots,seen,all,branchOnly){return nil}
+   if index+1==len(path)&&!typedIRReadableScalarReturn(fn,block,seen,branchOnly){return nil}
   }
  }
  if len(all)!=len(fn.Values)-1{return nil}

@@ -3,6 +3,8 @@ package compiler
 import (
  "bytes"
  "fmt"
+ "go/ast"
+ "go/types"
  "strings"
  "testing"
 )
@@ -10,12 +12,13 @@ import (
 const readableTerminalIfSource=`package main
 func early(n int64)int64{if n>0{return n};return -n}
 func alternate(a,b int64)int64{if a>b{a-=b}else{return b+a};return a*b}
+func typed(flag bool,n int64)int64{if flag{return n};return -n}
 func join(n int64)int64{value:=n;if n>0{value+=2};return value}
 func both(a,b int64)int64{if a>b{return a}else{return b}}
 func nested(n int64)int64{if n>0{if n>2{return n};return 2};return -n}
 func divideArm(a,b int64)int64{if a>0{return a/b};return b}
 func callArm(a,b int64)int64{if a>0{return early(b)};return b}
-func main(){println(early(3),alternate(4,1),join(2),both(3,2),nested(4),divideArm(4,2),callArm(2,3))}
+func main(){println(early(3),alternate(4,1),typed(true,5),join(2),both(3,2),nested(4),divideArm(4,2),callArm(2,3))}
 `
 
 // Test oracle only: retrieve the exact existing dispatcher body for each
@@ -81,11 +84,11 @@ func TestTypedIRReadableTerminalIfActualSource(t *testing.T){
   }
  }
  p:=programs[3]
- for _,name:=range []string{"early","alternate"}{
+ for _,name:=range []string{"early","alternate","typed"}{
   fn:=readableStraightActualFunction(t,p,name)
   q:=typedIRReadableTerminalIf(p,fn,plans[3])
   if q==nil||typedIRReadableStraightBlock(p,fn,plans[3]){t.Fatalf("actual terminal conditional not admitted: %s blocks=%+v",name,fn.Blocks)}
-  if (name=="early"&&(len(q.yes)!=1||len(q.no)!=2))||(name=="alternate"&&(len(q.yes)!=2||len(q.no)!=1)){
+  if ((name=="early"||name=="typed")&&(len(q.yes)!=1||len(q.no)!=2))||(name=="alternate"&&(len(q.yes)!=2||len(q.no)!=1)){
    t.Fatal("different actual checked terminal arm order",name)
   }
   combined:=readableStraightFunctionText(t,p,fn)
@@ -111,6 +114,18 @@ func TestTypedIRReadableTerminalIfActualSource(t *testing.T){
  // time. A sibling path's value is not a definition on this return path.
  fn:=readableStraightActualFunction(t,p,"early")
  q:=typedIRReadableTerminalIf(p,fn,plans[3])
+ if q==nil{t.Fatal("missing actual source conditional")}
+ branchType:=fn.Values[q.condition].Type
+ sourceIf,ok:=fn.Body.List[0].(*ast.IfStmt)
+ if !ok||!typedIRReadableUntypedBool(p,branchType)||
+  !types.Identical(p.SourcePackage(fn.Package).Info.TypeOf(sourceIf.Cond),types.Typ[types.UntypedBool]){
+  t.Fatalf("different actual checked branch-only Go comparison type %v",p.Types[branchType].Go)
+ }
+ typedFn:=readableStraightActualFunction(t,p,"typed")
+ typedPlan:=typedIRReadableTerminalIf(p,typedFn,plans[3])
+ if typedPlan==nil||typedIRReadableUntypedBool(p,typedFn.Values[typedPlan.condition].Type){
+  t.Fatal("typed boolean control did not keep its ordinary scalar type")
+ }
  if typedIRReadableTerminalIf(p,fn,nil)!=nil||typedIRReadableTerminalIf(p,fn,plans[0])!=nil{
   t.Fatal("missing or foreign actual source ownership admitted")
  }
@@ -120,7 +135,17 @@ func TestTypedIRReadableTerminalIfActualSource(t *testing.T){
  sibling:=fn.Blocks[done].Term.Inputs[0]
  fn.Blocks[terminal].Term.Inputs=[]IRValueID{sibling}
  if typedIRReadableTerminalIf(p,fn,plans[3])!=nil{t.Fatal("sibling-only value admitted in terminal return")}
+ fn.Blocks[terminal].Term.Inputs=[]IRValueID{q.condition}
+ if typedIRReadableTerminalIf(p,fn,plans[3])!=nil{t.Fatal("branch-only untyped result admitted at return")}
  fn.Blocks[terminal].Term.Inputs=before
+ siblingType:=fn.Values[sibling].Type
+ fn.Values[sibling].Type=branchType
+ if typedIRReadableTerminalIf(p,fn,plans[3])!=nil{t.Fatal("unrelated untyped bool result admitted")}
+ fn.Values[sibling].Type=siblingType
+ span:=fn.Values[q.condition].Span
+ fn.Values[q.condition].Span.Start++
+ if typedIRReadableTerminalIf(p,fn,plans[3])!=nil{t.Fatal("different branch-only actual source span admitted")}
+ fn.Values[q.condition].Span=span
  original:=fn.Blocks[q.jump].Term.Targets
  fn.Blocks[q.jump].Term.Targets=[]IRBlockID{terminal}
  if typedIRReadableTerminalIf(p,fn,plans[3])!=nil{t.Fatal("shared reachable terminal admitted")}
