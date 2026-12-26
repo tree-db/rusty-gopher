@@ -37,11 +37,28 @@ func typedIRProjectedGetAppendRecordRustFor(e irRustEmitter,assignment *typedIRC
  fieldKinds:=[]types.BasicKind{types.Uint64,types.Uint32,types.Uint32}
  again,err:=typedIRCheckedTupleForwardedRecordIRFor(assignment,tail,resultIndex,argumentIndex,nominal,fieldKinds)
  if err!=nil{return nil,err};if !reflect.DeepEqual(again,record){return fail("recomputed actual forwarded record proof")}
- shape,ok:=e.memoryShape(record.Type)
+ return typedIRProjectedGetAppendRecordRustForType(e,record.Type,nominal)
+}
+
+// Distinct checked direct by-value formal used by the projected pointer
+// helper. This grants no caller/witness/ABI authority; the exact actual
+// selected pointer helper proof and provider scope are checked separately.
+func typedIRProjectedGetAppendRecordRustForFormal(e irRustEmitter,f *IRFunction,position int,nominal *types.Named)(*typedIRProjectedGetAppendRecordRust,error){
+ if e.p==nil||e.fn!=f||f==nil||nominal==nil||position<0||position>=len(f.Params)||e.p.Function(f.Symbol)!=f{return nil,fmt.Errorf("different actual checked nominal record formal")}
+ id:=f.Params[position];if id==0||int(id)>=len(e.p.Symbols){return nil,fmt.Errorf("different actual formal record symbol")}
+ sym:=e.p.Symbols[id];v,ok:=sym.Object.(*types.Var)
+ if !ok||v==nil||v.Type()!=nominal||sym.Global||sym.External||sym.Type==0||int(sym.Type)>=len(e.p.Types)||e.p.Types[sym.Type].Go!=nominal{return nil,fmt.Errorf("different actual checked nominal record formal type")}
+ return typedIRProjectedGetAppendRecordRustForType(e,sym.Type,nominal)
+}
+func typedIRProjectedGetAppendRecordRustForType(e irRustEmitter,id IRTypeID,nominal *types.Named)(*typedIRProjectedGetAppendRecordRust,error){
+ fail:=func(reason string)(*typedIRProjectedGetAppendRecordRust,error){return nil,fmt.Errorf("unproved actual projected record Rust: %s",reason)}
+ if e.p==nil||id==0||int(id)>=len(e.p.Types)||nominal==nil||e.p.Types[id].Go!=nominal{return fail("actual same checked named record type")}
+ fieldKinds:=[]types.BasicKind{types.Uint64,types.Uint32,types.Uint32}
+ shape,ok:=e.memoryShape(id)
  goRecord,goOK:=nominal.Underlying().(*types.Struct)
  if !ok||!goOK||shape.Kind!=IRTypeStruct||goRecord.NumFields()!=3||len(shape.Fields)!=3{return fail("same actual checked ordered record layout")}
- rust,err:=e.rustType(record.Type);if err!=nil{return nil,err}
- if rust!="crate::go_memory_types::"+e.memoryRecordName(record.Type){return fail("actual common typed record carrier")}
+ rust,err:=e.rustType(id);if err!=nil{return nil,err}
+ if rust!="crate::go_memory_types::"+e.memoryRecordName(id){return fail("actual common typed record carrier")}
  fields:=[]string{}
  for j,f:=range shape.Fields{
   expected:=types.Typ[fieldKinds[j]]
@@ -52,7 +69,7 @@ func typedIRProjectedGetAppendRecordRustFor(e irRustEmitter,assignment *typedIRC
   name:=e.memoryFieldName(j,f.Name);if !typedIROwnedLifecycleRustIdent(name){return fail("same actual common typed record field name")}
   fields=append(fields,name)
  }
- return &typedIRProjectedGetAppendRecordRust{Type:record.Type,RustType:rust,Fields:fields},nil
+ return &typedIRProjectedGetAppendRecordRust{Type:id,RustType:rust,Fields:fields},nil
 }
 
 func (r *typedIRProjectedGetAppendRecordRust) fromRaw(raw string) string{

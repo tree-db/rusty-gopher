@@ -1,0 +1,109 @@
+{
+  "schema": "go2rust-neutral-projected-pointer-append-source-custody/v1",
+  "source_scope": "ordinary_local_checked_source_only_no_runtime_or_provider_authority",
+  "module": "example.test/pointerprobe",
+  "entry": ".",
+  "files": [
+    {
+      "path": "go.mod",
+      "fixture_path": "go.mod.txt",
+      "bytes": 44,
+      "sha256": "c7bd90010927cd8df2d87a01fe5d9c135647338c56630cf3bc077cc42dfa1c01"
+    },
+    {
+      "path": "main.go",
+      "fixture_path": "main.go.txt",
+      "bytes": 2193,
+      "sha256": "40530c9d5fff27b84f06971fda37590d6510235680d147fb6eacf10a3a08ada5"
+    }
+  ],
+  "runtime_authority": false,
+  "application_executed": false,
+  "source_roles": {
+    "source_error_roles": [
+      {
+        "package": "example.test/pointerprobe",
+        "variable": "Other",
+        "go_file": "main.go",
+        "go_sha256": "40530c9d5fff27b84f06971fda37590d6510235680d147fb6eacf10a3a08ada5",
+        "declaration_sha256": "c625dd7d6b877a1b89a04d5eed4bdfabd60ed2a1572665ba6ade02e3f9fe7ba6",
+        "rhs_sha256": "3e52a944a9e2dbf0f5f1fd810878188bbeca04eef8eae7459c9bf581964e0ed1"
+      }
+    ],
+    "declarations": [
+      {
+        "id": "go.method/v1:example.test/pointerprobe#Store.ReadUnsafeAppend",
+        "go_file": "main.go",
+        "go_sha256": "40530c9d5fff27b84f06971fda37590d6510235680d147fb6eacf10a3a08ada5",
+        "declaration_start": 412,
+        "declaration_end": 719,
+        "declaration_sha256": "1123333e0f96e4c9a08f493201fd53a7c6e2ca4605f1f6a673a5d0547de2369a",
+        "body_start": 482,
+        "body_end": 719,
+        "body_sha256": "66e3a0cf66031aacfe2242c03f37aba6116cffbd11f4fb26d1764a49c5753552"
+      },
+      {
+        "id": "go.func/v1:example.test/pointerprobe#New",
+        "go_file": "main.go",
+        "go_sha256": "40530c9d5fff27b84f06971fda37590d6510235680d147fb6eacf10a3a08ada5",
+        "declaration_start": 802,
+        "declaration_end": 864,
+        "declaration_sha256": "70b7939e7cba2b51ae121878c9e76e38743b5f34f168a650b76c7791f5f36555",
+        "body_start": 827,
+        "body_end": 864,
+        "body_sha256": "e00aa1dc5173ed3efcadc55099e728cc93eea7bb9be9aaa9eaed6156a1b2c7a7"
+      },
+      {
+        "id": "go.func/v1:example.test/pointerprobe#record",
+        "go_file": "main.go",
+        "go_sha256": "40530c9d5fff27b84f06971fda37590d6510235680d147fb6eacf10a3a08ada5",
+        "declaration_start": 865,
+        "declaration_end": 938,
+        "declaration_sha256": "c4238dc228b5d6a3a2e7979dee577f9e9fa1e2d556ac16f56bc3adadb44467fb",
+        "body_start": 883,
+        "body_end": 938,
+        "body_sha256": "98a839f464d209afccc55d03eb2e480e275811919008f127c565d07acb097de0"
+      },
+      {
+        "id": "go.method/v1:example.test/pointerprobe#Reader.appendPointer",
+        "go_file": "main.go",
+        "go_sha256": "40530c9d5fff27b84f06971fda37590d6510235680d147fb6eacf10a3a08ada5",
+        "declaration_start": 939,
+        "declaration_end": 1705,
+        "declaration_sha256": "622a4e40ccf953c5451fd031f89bad463dcc82481edb960722b37bf924d5c482",
+        "body_start": 1018,
+        "body_end": 1705,
+        "body_sha256": "0d897fa85d2bcb9a7fe505c1f2dddb18fe01813f32dd2d43a810cb2b6c660f4d"
+      },
+      {
+        "id": "go.func/v1:example.test/pointerprobe#observe",
+        "go_file": "main.go",
+        "go_sha256": "40530c9d5fff27b84f06971fda37590d6510235680d147fb6eacf10a3a08ada5",
+        "declaration_start": 1706,
+        "declaration_end": 1916,
+        "declaration_sha256": "5a84bc7602436a75cb433b1cbc5fa966d50141cf12b0103d75745e1262f97c43",
+        "body_start": 1775,
+        "body_end": 1916,
+        "body_sha256": "af6c9d8d67219adbe9930dbd886217dc208951aa43a6447c042cad422e063e21"
+      },
+      {
+        "id": "go.func/v1:example.test/pointerprobe#main",
+        "go_file": "main.go",
+        "go_sha256": "40530c9d5fff27b84f06971fda37590d6510235680d147fb6eacf10a3a08ada5",
+        "declaration_start": 1917,
+        "declaration_end": 2192,
+        "declaration_sha256": "188b07dc09f156c3698d9cb962671780b3901934c14f32a02f83f232eca3863e",
+        "body_start": 1928,
+        "body_end": 2192,
+        "body_sha256": "f72c139f3ef62756ecb765fc7c4d6484612bcd43478d97506703b424e05e642d"
+      }
+    ]
+  },
+  "observation_scope": {
+    "literal_nil_destination_only": true,
+    "raw_value_maximum": 65536,
+    "wrapped_error_provider": false,
+    "other_destination_supported": false,
+    "source_only_no_expected_output": true
+  }
+}
