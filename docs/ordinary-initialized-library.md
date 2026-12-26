@@ -114,7 +114,7 @@ go2rust translate \
 
 Both output paths must be fresh. This diagnostic mode does not apply to byte exports, resource selectors or manual maintenance. When the combined selection succeeds, the normal complete Rust crate is emitted and no failure report is created. If translation is refused, the original structured error on stderr and exit status are preserved, and no partial crate is published. On the supported Linux amd64 host, with checked stable source, effective Go profile and an available report-publication facility, the compiler also writes a `go2rust-initialized-library-diagnostics/v1` JSON failure report. If independent diagnostic evidence or safe report publication cannot be established, the report may be unavailable while the ordinary failure is preserved.
 
-The report records the original combined failure separately from independently checked single-export rows. In `exports[].status`:
+The report records the original combined failure separately from independently checked single-export rows. A source-stage report can have `combined_stage: "source"`, the actual `requested_exports` and `original_failure`, and an empty `exports` array: no independent per-export probes ran, so inspect `original_failure` instead. In `exports[].status`:
 
 | Status | Meaning |
 | --- | --- |
