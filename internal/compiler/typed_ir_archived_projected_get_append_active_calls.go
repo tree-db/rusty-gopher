@@ -10,6 +10,16 @@ import(
 
 func(x *typedIRArchivedNilAppendLowerCapacitySource)matchesActualGenerated(source,p *IRProgram,b *typedIRInstanceBindings,
     child *typedIRArchivedNilAppendGetIR,whole *typedIRArchivedGetAppendProjectedIR,plan *typedIRArchivedProjectedGetAppendPlan)bool{
+    return x.matchesActualGeneratedCore(source,p,b,child,whole,plan,nil)
+}
+func(x *typedIRArchivedNilAppendLowerCapacitySource)matchesActualGeneratedPointer(source,p *IRProgram,b *typedIRInstanceBindings,
+    child *typedIRArchivedNilAppendGetIR,whole *typedIRArchivedGetAppendProjectedIR,plan *typedIRArchivedProjectedGetAppendPlan,
+    pointer *typedIRArchivedProjectedPointerAppendActiveCalls)bool{
+    return pointer!=nil&&x.matchesActualGeneratedCore(source,p,b,child,whole,plan,pointer)
+}
+func(x *typedIRArchivedNilAppendLowerCapacitySource)matchesActualGeneratedCore(source,p *IRProgram,b *typedIRInstanceBindings,
+    child *typedIRArchivedNilAppendGetIR,whole *typedIRArchivedGetAppendProjectedIR,plan *typedIRArchivedProjectedGetAppendPlan,
+    pointerActive *typedIRArchivedProjectedPointerAppendActiveCalls)bool{
     if source==nil||p==nil||b==nil||b.Program!=p||b.Graph==nil||x==nil||
         x.Status!="checked_original_nil_append_capacity_source_profile_only_no_provider_authority"||x.SourceAuthority||
         x.source!=source||x.child==nil||x.owner==nil||x.nonnil==nil||x.spec==nil||x.Capacity==nil||
@@ -37,8 +47,22 @@ func(x *typedIRArchivedNilAppendLowerCapacitySource)matchesActualGenerated(sourc
     if lower==nil||lower.External||lower.Origin!=x.child.operation||lower.Decl!=plan.generated.decl||
         cut.seen[lower.ID]!=""||p.Function(b.functions[lower.ID])!=whole.frame||
         lookup==nil||lookup.External||lookup.Origin!=plan.lookup.origin||cut.seen[lookup.ID]!=plan.lookup.ID||
-        pointer==nil||pointer.External||pointer.Origin!=plan.pointer.origin||cut.seen[pointer.ID]!=plan.pointer.ID||
+        pointer==nil||pointer.External||pointer.Origin!=plan.pointer.origin||
         stats==nil||stats.External||stats.Origin!=plan.stats.origin||cut.seen[stats.ID]!=""||stats.Decl!=plan.stats.decl{return false}
+    var generated []*typedIRArchivedProjectedPointerAppendPlan
+    if pointerActive==nil{
+        if whole.generatedPointer!=nil||plan.PointerAppend!=nil||cut.seen[pointer.ID]!=plan.pointer.ID{return false}
+    }else{
+        next:=plan.PointerAppend
+        if next==nil||whole.generatedPointer!=next||pointerActive.plan!=next||pointerActive.whole!=whole||
+            pointerActive.source!=source||pointerActive.p!=p||pointerActive.bindings!=b||pointerActive.Caller!=pointer.ID||
+            next.provider==nil||next.stats==nil||next.provider.origin!=x.StoreAppend.origin||next.provider.ID!=x.StoreAppend.ID||
+            next.stats.origin!=x.StatsPointer.origin||next.stats.ID!=x.StatsPointer.ID||
+            next.generated!=plan.pointer||cut.seen[pointer.ID]!=""||pointerActive.proof==nil{return false}
+        rechecked,e:=typedIRArchivedProjectedPointerAppendActiveCallsFor(source,p,b,whole,pointerActive.proof,next)
+        if e!=nil||!reflect.DeepEqual(rechecked,pointerActive){return false}
+        generated=append(generated,next)
+    }
     for _,id:=range []IRInstanceID{lower.ID,lookup.ID,pointer.ID,stats.ID}{
         inst:=q.Instance(id)
         if len(q.byOrigin[inst.Origin])!=1{return false}
@@ -54,7 +78,7 @@ func(x *typedIRArchivedNilAppendLowerCapacitySource)matchesActualGenerated(sourc
     againChild,e:=typedIRArchivedNilAppendGetGeneratedIRFor(source,p,b,x.child,plan)
     if e!=nil||!reflect.DeepEqual(againChild,child){return false}
     againWhole,e:=typedIRArchivedGetAppendProjectedIRFor(source,p,b,whole.frame,plan.lookup.origin,plan.pointer.origin,plan.stats.origin,
-        missing,plan.statsGuard,plan.record,plan.revision,x.spec,false)
+        missing,plan.statsGuard,plan.record,plan.revision,x.spec,false,generated...)
     return e==nil&&reflect.DeepEqual(againWhole,whole)
 }
 
@@ -62,6 +86,7 @@ type typedIRArchivedProjectedGetAppendActiveCalls struct{
     Status string
     Lookup,Pointer typedIRArchivedProjectedHasCallSite
     Stats [3]typedIRArchivedNilAppendGetIRPoint
+    PointerActive *typedIRArchivedProjectedPointerAppendActiveCalls `json:"pointer_append_active,omitempty"`
     source,p *IRProgram
     bindings *typedIRInstanceBindings
     child *typedIRArchivedNilAppendGetIR
@@ -71,8 +96,17 @@ type typedIRArchivedProjectedGetAppendActiveCalls struct{
 }
 func typedIRArchivedProjectedGetAppendActiveCallsFor(source,p *IRProgram,b *typedIRInstanceBindings,child *typedIRArchivedNilAppendGetIR,
     whole *typedIRArchivedGetAppendProjectedIR,plan *typedIRArchivedProjectedGetAppendPlan)(*typedIRArchivedProjectedGetAppendActiveCalls,error){
+    return typedIRArchivedProjectedGetAppendActiveCallsCore(source,p,b,child,whole,plan,nil)
+}
+func typedIRArchivedProjectedGetAppendActiveCallsForGeneratedPointer(source,p *IRProgram,b *typedIRInstanceBindings,child *typedIRArchivedNilAppendGetIR,
+    whole *typedIRArchivedGetAppendProjectedIR,plan *typedIRArchivedProjectedGetAppendPlan,pointer *typedIRArchivedProjectedPointerAppendActiveCalls)(*typedIRArchivedProjectedGetAppendActiveCalls,error){
+    if pointer==nil{return nil,fmt.Errorf("missing actual generated pointer active source/IR credential")}
+    return typedIRArchivedProjectedGetAppendActiveCallsCore(source,p,b,child,whole,plan,pointer)
+}
+func typedIRArchivedProjectedGetAppendActiveCallsCore(source,p *IRProgram,b *typedIRInstanceBindings,child *typedIRArchivedNilAppendGetIR,
+    whole *typedIRArchivedGetAppendProjectedIR,plan *typedIRArchivedProjectedGetAppendPlan,pointerActive *typedIRArchivedProjectedPointerAppendActiveCalls)(*typedIRArchivedProjectedGetAppendActiveCalls,error){
     fail:=func(detail string)(*typedIRArchivedProjectedGetAppendActiveCalls,error){return nil,fmt.Errorf("unproved actual generated GetAppend active call sites: %s",detail)}
-    if plan==nil||plan.get==nil||plan.get.LowerCapacity==nil||!plan.get.LowerCapacity.matchesActualGenerated(source,p,b,child,whole,plan){
+    if plan==nil||plan.get==nil||plan.get.LowerCapacity==nil||!plan.get.LowerCapacity.matchesActualGeneratedCore(source,p,b,child,whole,plan,pointerActive){
         return fail("same exact current source, generated child, whole CFG and selected capacity profile")
     }
     f:=whole.frame
@@ -86,7 +120,7 @@ func typedIRArchivedProjectedGetAppendActiveCallsFor(source,p *IRProgram,b *type
     if !ok||r.method.Results[0]!=pointer.MethodValue||!reflect.DeepEqual(r.call.Inputs,pointer.Arguments)||
         !reflect.DeepEqual(r.call.Results,pointer.Results)||l.Target==r.Target||l.Source==r.Source{return fail("exact actual selected direct pointer tail call")}
     out:=&typedIRArchivedProjectedGetAppendActiveCalls{Status:"checked_actual_archived_generated_get_append_lower_and_stats_call_sites_only_no_provider_authority",
-        Lookup:l,Pointer:r,Stats:whole.StatsCalls,source:source,p:p,bindings:b,child:child,whole:whole,plan:plan}
+        Lookup:l,Pointer:r,Stats:whole.StatsCalls,PointerActive:pointerActive,source:source,p:p,bindings:b,child:child,whole:whole,plan:plan}
     seen:=map[IRSpan]bool{l.Source:true,r.Source:true,child.Call.Span:true}
     for j,site:=range whole.StatsCalls{
         if site.Block==0||int(site.Block)>=len(f.Blocks)||site.Instruction<0||site.Instruction>=len(f.Blocks[site.Block].Instrs)||

@@ -15,6 +15,7 @@ type typedIRArchivedProjectedGetAppendStatsReturn struct{
     source *IRProgram
     plan *typedIRArchivedProjectedGetAppendPlan
     checked *typedIRCheckedConstantEarlyReturnSource
+    row *typedIRDiagnosticDeclaration // exact selected inline or separately promoted pointer statistics role
 }
 func typedIRArchivedProjectedGetAppendStatsPlan(source *IRProgram,q *typedIRInstanceGraph)*typedIRArchivedProjectedGetAppendPlan{
     if source==nil||q==nil||q.selectedSourceProgram!=source||q.manualPlan!=nil||q.archiveCutObservation==nil{return nil}
@@ -30,6 +31,22 @@ func typedIRArchivedProjectedGetAppendStatsPlan(source *IRProgram,q *typedIRInst
     return plan
 }
 
+// A pointer-statistics role is eligible only for the explicit successor
+// attached to this same original generated GetAppend plan. The old inline
+// role and its actual original source pins remain unchanged.
+func typedIRArchivedProjectedGetAppendStatsRoleFor(source *IRProgram,q *typedIRInstanceGraph,origin *types.Func)(*typedIRArchivedProjectedGetAppendPlan,*typedIRDiagnosticDeclaration){
+    plan:=typedIRArchivedProjectedGetAppendStatsPlan(source,q)
+    if plan==nil||origin==nil{return nil,nil}
+    if plan.stats.origin==origin{return plan,plan.stats}
+    pointer:=plan.PointerAppend
+    if pointer==nil||pointer.source!=source||pointer.SourceAuthority||pointer.getAppend!=plan||
+        pointer.generated!=plan.pointer||pointer.stats==nil||pointer.stats.origin==nil||pointer.stats.decl==nil||
+        pointer.statsGuard!=plan.statsGuard||pointer.stats.origin!=origin||
+        pointer.stats.origin!=plan.get.LowerCapacity.StatsPointer.origin||pointer.stats.ID!=plan.get.LowerCapacity.StatsPointer.ID||
+        q.archiveCutObservation.rows[origin].origin!=nil||pointer.effectiveHand[pointer.stats.ID].Declaration!=""{return nil,nil}
+    return plan,pointer.stats
+}
+
 // Called during actual selected combined graph expansion, before c.graph
 // is sealed to the completed demand collection. Only the exact requested
 // original generated statistics declaration is eligible.
@@ -40,11 +57,15 @@ func(q *typedIRInstanceGraph) selectProjectedGetAppendStatsReturn(x *typedIRInst
     if c.projected==nil||c.projected.Get==nil||c.projected.Get.GetAppend==nil{return nil,nil}
     requested:=c.projected.Get.GetAppend
     if requested.stats==nil||requested.stats.origin==nil{return fail("actual requested original stats declaration")}
-    if x.Origin!=requested.stats.origin{return nil,nil}
+    if x.Origin!=requested.stats.origin{
+        if requested.PointerAppend==nil{return nil,nil}
+        if requested.PointerAppend.stats==nil||requested.PointerAppend.stats.origin==nil{return fail("actual requested original pointer stats declaration")}
+        if x.Origin!=requested.PointerAppend.stats.origin{return nil,nil}
+    }
     source:=q.selectedSourceProgram
-    plan:=typedIRArchivedProjectedGetAppendStatsPlan(source,q)
-    if plan!=requested||x.InitOwner||x.External||x.Manual!=nil||x.LocalResource!=nil||x.Origin==nil||
-        x.Origin.Origin()!=x.Origin||len(x.Args)!=0||x.Decl!=plan.stats.decl||x.Decl.Body==nil||
+    plan,selected:=typedIRArchivedProjectedGetAppendStatsRoleFor(source,q,x.Origin)
+    if plan!=requested||selected==nil||x.InitOwner||x.External||x.Manual!=nil||x.LocalResource!=nil||x.Origin==nil||
+        x.Origin.Origin()!=x.Origin||len(x.Args)!=0||x.Decl!=selected.decl||x.Decl.Body==nil||
         x.Package==nil||x.Package.Info==nil||x.Signature==nil||x.Signature.Recv()!=nil||
         !types.Identical(x.Signature,x.Origin.Type())||q.Instance(x.ID)!=x||
         q.archiveCutObservation.seen[x.ID]!=""||x.constantEarlyReturn!=nil{return fail("same exact generated checked statistics source instance")}
@@ -57,12 +78,12 @@ func(q *typedIRInstanceGraph) selectProjectedGetAppendStatsReturn(x *typedIRInst
     span:=source.SpanNode(x.Decl)
     row,e:=typedIRDiagnosticDeclarationFor(source,span.File,x.Decl)
     if e!=nil{return nil,e}
-    if row.origin!=plan.stats.origin||row.ID!=plan.stats.ID||row.GoSHA256!=plan.stats.GoSHA256||
-        row.DeclarationSHA256!=plan.stats.DeclarationSHA256||row.BodySHA256!=plan.stats.BodySHA256||
+    if row.origin!=selected.origin||row.ID!=selected.ID||row.GoSHA256!=selected.GoSHA256||
+        row.DeclarationSHA256!=selected.DeclarationSHA256||row.BodySHA256!=selected.BodySHA256||
         !typedIRArchivedNilAppendCheckStatsDisabled(x.Package,x.Decl,plan.statsGuard){return fail("same exact original disabled stats guard and physical source")}
     checked,e:=typedIRCheckedConstantEarlyReturnSourceFor(x.Package.Info,x.Decl,x.Origin)
     if e!=nil||checked==nil||!checked.matchesCheckedSource(x.Package.Info,x.Decl,x.Origin){return fail("actual checked pure constant true first guard")}
-    return &typedIRArchivedProjectedGetAppendStatsReturn{source:source,plan:plan,checked:checked},nil
+    return &typedIRArchivedProjectedGetAppendStatsReturn{source:source,plan:plan,checked:checked,row:selected},nil
 }
 func(q *typedIRInstanceGraph) recordProjectedGetAppendStatsReturn(x *typedIRInstance,proof *typedIRArchivedProjectedGetAppendStatsReturn)error{
     if x==nil||x.projectedGetAppendStatsReturn!=nil||proof==nil{return fmt.Errorf("different exact selected statistics source graph proof")}
@@ -80,7 +101,7 @@ func(q *typedIRInstanceGraph) recordProjectedGetAppendStatsReturn(x *typedIRInst
 func typedIRArchivedProjectedGetAppendActiveSourceBody(source *IRProgram,q *typedIRInstanceGraph,x *typedIRInstance)(ast.Node,error){
     if x==nil||x.Decl==nil{return nil,fmt.Errorf("missing actual generated source body")}
     if x.projectedGetAppendStatsReturn==nil{
-        if plan:=typedIRArchivedProjectedGetAppendStatsPlan(source,q);plan!=nil&&x.Origin==plan.stats.origin{
+        if plan,row:=typedIRArchivedProjectedGetAppendStatsRoleFor(source,q,x.Origin);plan!=nil&&row!=nil{
             return nil,fmt.Errorf("missing exact requested generated statistics early-return receipt")
         }
         return x.Decl.Body,nil
@@ -101,12 +122,13 @@ func typedIRArchivedProjectedGetAppendStatsReturnForLowering(p *IRProgram,b *typ
     q:=b.Graph;x:=q.Instance(f.Instance)
     if x==nil{return nil,nil,nil}
     if x.projectedGetAppendStatsReturn==nil{
-        if plan:=typedIRArchivedProjectedGetAppendStatsPlan(q.selectedSourceProgram,q);plan!=nil&&x.Origin==plan.stats.origin{return fail("missing actual selected generated statistics graph receipt")}
+        if plan,row:=typedIRArchivedProjectedGetAppendStatsRoleFor(q.selectedSourceProgram,q,x.Origin);plan!=nil&&row!=nil{return fail("missing actual selected generated statistics graph receipt")}
         return nil,nil,nil
     }
     proof:=x.projectedGetAppendStatsReturn
     source:=proof.source
-    if !typedIROwnedArchivedCombinedIRScope(p,b,source)||proof.plan!=typedIRArchivedProjectedGetAppendStatsPlan(source,q)||
+    plan,selected:=typedIRArchivedProjectedGetAppendStatsRoleFor(source,q,x.Origin)
+    if !typedIROwnedArchivedCombinedIRScope(p,b,source)||proof.plan!=plan||proof.row!=selected||selected==nil||
         f.InitOwner||f.Closure!=0||f.ManualAdapter!=0||f.localResource!=nil||len(f.Captures)!=0||len(f.CapturedCells)!=0||
         len(f.Results)!=0||f.RangeDeferOwner!=0||f.Decl!=x.Decl||f.Body!=x.Decl.Body||p.SourcePackage(f.Package)!=x.Package||
         b.functions[x.ID]!=f.Symbol||p.Function(f.Symbol)!=f||b.rangeReturnOwners[f]!=nil||
@@ -115,7 +137,7 @@ func typedIRArchivedProjectedGetAppendStatsReturnForLowering(p *IRProgram,b *typ
     again,e:=q.selectProjectedGetAppendStatsReturn(x)
     if e!=nil{return nil,nil,e}
     if !reflect.DeepEqual(again,proof){return fail("rejoin actual checked original selected disabled statistics source")}
-    row:=proof.plan.stats
+    row:=proof.row
     region:=func(n ast.Node)(typedIRCheckedConstantEarlyReturnSourceSpan,bool){
         var out typedIRCheckedConstantEarlyReturnSourceSpan
         if n==nil{return out,false}

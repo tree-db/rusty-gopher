@@ -48,6 +48,7 @@ type typedIROwnedArchiveRunnableInputs struct{
  projectedRequest *typedIRArchivedProjectedMethodsInput // explicit projected-method experiment only
  projectedGetRequest *typedIRArchivedProjectedGetInput // explicit additive bytes projection only
  projectedGetAppendRequest *typedIRArchivedProjectedGetAppendInput // explicit generated nil-only append successor only
+ projectedPointerAppendRequest *typedIRArchivedProjectedPointerAppendInput // explicit generated selected pointer helper successor only
 }
 
 func typedIROwnedArchiveRunnableDecode(raw []byte)(*typedIROwnedArchiveRunnableSpec,error){
@@ -136,11 +137,12 @@ func(in *typedIROwnedArchiveRunnableInputs) recheck()error{
  if in==nil{return fmt.Errorf("missing explicit bounded runnable input")}
  current,err:=os.ReadFile(in.path);if err!=nil||!bytes.Equal(current,in.raw){return fmt.Errorf("changed exact original runnable request")}
  now,err:=typedIROwnedArchiveRunnableCapture(in.root,in.path,current);if err!=nil{return err}
- original:=*in;original.regenRequest=nil;original.projectedRequest=nil;original.projectedGetRequest=nil;original.projectedGetAppendRequest=nil
+ original:=*in;original.regenRequest=nil;original.projectedRequest=nil;original.projectedGetRequest=nil;original.projectedGetAppendRequest=nil;original.projectedPointerAppendRequest=nil
  if !reflect.DeepEqual(now,&original){return fmt.Errorf("changed exact original runnable input/source/hand transaction")}
  if in.projectedRequest!=nil{if !in.observerOnly()||in.regenRequest!=nil||in.projectedRequest.observer!=in{return fmt.Errorf("different actual projected observer request")};if err:=in.projectedRequest.recheckDescriptor();err!=nil{return err}}
  if in.projectedGetRequest!=nil{if in.projectedRequest==nil||in.projectedGetRequest.has!=in.projectedRequest||in.regenRequest!=nil{return fmt.Errorf("different actual additive projected bytes request")};if err:=in.projectedGetRequest.recheckDescriptor();err!=nil{return err}}
  if in.projectedGetAppendRequest!=nil{if in.projectedGetRequest==nil||in.projectedGetAppendRequest.get!=in.projectedGetRequest||in.regenRequest!=nil{return fmt.Errorf("different actual generated GetAppend request")};if err:=in.projectedGetAppendRequest.recheckDescriptor();err!=nil{return err}}
+ if in.projectedPointerAppendRequest!=nil{if in.projectedGetAppendRequest==nil||in.projectedPointerAppendRequest.getAppend!=in.projectedGetAppendRequest||in.regenRequest!=nil{return fmt.Errorf("different actual generated pointer append request")};if err:=in.projectedPointerAppendRequest.recheckDescriptor();err!=nil{return err}}
  if in.regenRequest!=nil{
   if !in.observerOnly()||in.regenRequest.spec.CurrentObserverManifestSHA256!=typedIRManualDigest(in.raw){return fmt.Errorf("different actual observer-only regeneration request")}
   if err:=in.regenRequest.recheck();err!=nil{return err}

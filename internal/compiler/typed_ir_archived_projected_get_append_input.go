@@ -124,6 +124,7 @@ type typedIRArchivedProjectedGetAppendPlan struct{
  GeneratedABISHA256 string `json:"actual_generated_get_append_signature_sha256"`
  ValueMaximum int `json:"explicit_value_maximum"`
  SourceAuthority bool `json:"source_authority"`
+ PointerAppend *typedIRArchivedProjectedPointerAppendPlan `json:"additional_generated_pointer_append_source,omitempty"`
  input *typedIRArchivedProjectedGetAppendInput
  source *IRProgram
  get *typedIRArchivedProjectedGetPlan
@@ -214,7 +215,7 @@ func typedIRArchivedApplyProjectedGetAppendGraphCut(p *IRProgram,cut *typedIROwn
  cut.rows[plan.lookup.origin]=*plan.lookup;cut.rows[plan.pointer.origin]=*plan.pointer
  out.ProposedHandCut=append(retained,plan.Lookup.Declaration,plan.Pointer.Declaration)
  out.GeneratedSelected=append(out.GeneratedSelected,plan.Generated,plan.Stats)
- effective:=has.actualEffectiveHand()
+ effective:=plan.effectiveHand
  if len(effective)!=len(get.effectiveHand)+1||len(cut.rows)!=len(effective)||len(out.ProposedHandCut)!=len(effective){return fail("exact final three-promotion/two-raw-lower source roster")}
  for _,row:=range cut.rows{if op,ok:=effective[row.ID];!ok||op.Declaration!=row.ID{return fail("same exact final effective hand source descriptor")}}
  return nil

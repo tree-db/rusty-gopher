@@ -56,11 +56,14 @@ type typedIROwnedV12EntryDynamicReport struct {
  OwnerTerminal IRTypeID `json:"owner_terminal_type,omitempty"`
  ChildTerminal IRTypeID `json:"child_terminal_type,omitempty"`
  ProjectedTerminal IRTypeID `json:"projected_receiver_terminal_type,omitempty"`
+ PointerStoreTerminal IRTypeID `json:"projected_concrete_appender_terminal_type,omitempty"`
  ProjectedGuardIR *typedIRArchivedGuardedOwnerProjectionIR `json:"actual_projected_owner_guard_ir,omitempty"`
  ProjectedFieldIR *typedIRArchivedProjectedResultFieldIR `json:"actual_projected_result_field_ir,omitempty"`
  ProjectedGetGuardIR *typedIRArchivedGuardedOwnerProjectionIR `json:"actual_projected_bytes_owner_guard_ir,omitempty"`
  ProjectedGetChildIR *typedIRArchivedNilAppendGetIR `json:"actual_projected_nil_append_get_ir,omitempty"`
  ProjectedGetAppendIR *typedIRArchivedGetAppendProjectedIR `json:"actual_projected_generated_get_append_ir,omitempty"`
+ ProjectedPointerAppendIR *typedIRArchivedProjectedPointerAppendIR `json:"actual_projected_generated_pointer_append_ir,omitempty"`
+ ProjectedPointerInterfaceSites []typedIROwnedV12EntryOpaqueInterfaceSite `json:"actual_projected_pointer_interface_sites,omitempty"`
  Methods []typedIROwnedV12EntryDynamicMethod `json:"methods"`
  Sites []typedIROwnedV10DynamicSite `json:"sites"`
  OpaqueErrorInterfaceSites []typedIROwnedV12EntryOpaqueInterfaceSite `json:"opaque_builtin_error_interface_sites"`
@@ -159,12 +162,16 @@ func typedIROwnedV12BindDynamicGraph(p *IRProgram,m typedIROwnedV11Manifest,rost
  if terminal==nil||terminal.scratch!=scratch||terminal.selection!=selection||terminal.graph!=graph.graph{return fail("actual private provisional terminal credential")}
  var projected *typedIRArchivedProjectedMethodsPlan
  if combined{projected=graph.graph.archiveCutObservation.combinedStartup.projected}
+ var pointerPlan *typedIRArchivedProjectedPointerAppendPlan
+ if projected!=nil&&projected.Get!=nil&&projected.Get.GetAppend!=nil{pointerPlan=projected.Get.GetAppend.PointerAppend}
  for _,row:=range scratch.Types[1:]{
+  if pointerPlan!=nil&&row.Go==pointerPlan.store{if row.Kind!=IRTypeNamed||row.Underlying!=0||out.PointerStoreTerminal!=0{return fail("actual distinct concrete appender terminal row")};out.PointerStoreTerminal=row.ID}
   if projected!=nil&&row.Go==projected.child{if row.Kind!=IRTypeNamed||row.Underlying!=0||out.ProjectedTerminal!=0{return fail("actual distinct projected receiver terminal row")};out.ProjectedTerminal=row.ID}
   if row.Go==owner{if row.Kind!=IRTypeNamed||row.Underlying!=0||out.OwnerTerminal!=0{return fail("actual owner opaque terminal row")};out.OwnerTerminal=row.ID}
   if row.Go==roster.child{if row.Kind!=IRTypeNamed||row.Underlying!=0||out.ChildTerminal!=0{return fail("actual child opaque terminal row")};out.ChildTerminal=row.ID}
  }
  if out.OwnerTerminal==0||out.ChildTerminal==0{return fail("actual both nominal terminal rows interned")}
+ if (pointerPlan!=nil)!=(out.PointerStoreTerminal!=0)||pointerPlan!=nil&&(out.PointerStoreTerminal==out.OwnerTerminal||out.PointerStoreTerminal==out.ChildTerminal||out.PointerStoreTerminal==out.ProjectedTerminal){return fail("actual separate concrete appender shell-only terminal row")}
  if projected!=nil{
   if out.ProjectedTerminal==0||out.ProjectedTerminal==out.OwnerTerminal||out.ProjectedTerminal==out.ChildTerminal{return fail("actual additional projected-only receiver nominal, not ordinary resource")}
   c:=graph.graph.archiveCutObservation.combinedStartup
@@ -190,8 +197,24 @@ func typedIROwnedV12BindDynamicGraph(p *IRProgram,m typedIROwnedV11Manifest,rost
     plan:=get.GetAppend
     if plan.source!=p||plan.get!=get||plan.SourceAuthority||plan.lookup==nil||plan.pointer==nil||plan.stats==nil||plan.record==nil||plan.revision==nil||plan.statsGuard==nil||get.has.missingSource==nil||c.getAppendIR!=nil{return fail("exact additional generated GetAppend source")}
     appendFrame:=scratch.Function(b.functions[childProof.Lower]);if appendFrame==nil||appendFrame.Instance!=childProof.Lower||appendFrame.Decl!=plan.generated.decl{return fail("actual generated original GetAppend lower frame")}
-    appendProof,e:=typedIRArchivedGetAppendProjectedIRFor(p,scratch,b,appendFrame,plan.lookup.origin,plan.pointer.origin,plan.stats.origin,get.has.missingSource.variable,plan.statsGuard,plan.record,plan.revision,get.LowerCapacity.spec,false)
-    if e!=nil{return fail(e.Error())};if appendProof==nil||appendProof.Caller!=childProof.Lower||appendProof.frame!=appendFrame||!get.LowerCapacity.matchesActualGenerated(p,scratch,b,childProof,appendProof,plan){return fail("actual generated nil-only GetAppend and two selected raw lower capacity/source proofs")}
+    var pointerRequest []*typedIRArchivedProjectedPointerAppendPlan
+    if plan.PointerAppend!=nil{pointerRequest=append(pointerRequest,plan.PointerAppend)}
+    appendProof,e:=typedIRArchivedGetAppendProjectedIRFor(p,scratch,b,appendFrame,plan.lookup.origin,plan.pointer.origin,plan.stats.origin,get.has.missingSource.variable,plan.statsGuard,plan.record,plan.revision,get.LowerCapacity.spec,false,pointerRequest...)
+    if e!=nil{return fail(e.Error())};if appendProof==nil||appendProof.Caller!=childProof.Lower||appendProof.frame!=appendFrame{return fail("same actual generated nil-only GetAppend frame")}
+    if plan.PointerAppend==nil{
+     if !get.LowerCapacity.matchesActualGenerated(p,scratch,b,childProof,appendProof,plan){return fail("actual generated nil-only GetAppend and two selected raw lower capacity/source proofs")}
+    }else{
+     pointer:=plan.PointerAppend
+     if c.pointerAppendIR!=nil||c.pointerAppendActive!=nil||appendProof.PointerTail==nil||pointer.provider==nil||pointer.stats==nil||pointer.store==nil||pointer.statsGuard==nil{return fail("actual exact distinct generated pointer helper source")}
+     frame:=scratch.Function(b.functions[appendProof.PointerTail.Method.Target])
+     if frame==nil||frame.Decl!=pointer.generated.decl||frame.Instance!=appendProof.PointerTail.Method.Target{return fail("actual generated original pointer append frame")}
+     proof,e:=typedIRArchivedProjectedPointerAppendIRFor(p,scratch,b,frame,pointer.provider.origin,pointer.stats.origin,pointer.statsGuard,pointer.appender,pointer.keyAppender,pointer.keyReader,pointer.store,false)
+     if e!=nil{return fail(e.Error())}
+     active,e:=typedIRArchivedProjectedPointerAppendActiveCallsFor(p,scratch,b,appendProof,proof,pointer)
+     if e!=nil{return fail(e.Error())}
+     if proof==nil||active==nil||!get.LowerCapacity.matchesActualGeneratedPointer(p,scratch,b,childProof,appendProof,plan,active){return fail("actual generated nil-only GetAppend, pointer helper, conditional interface and source capacity proofs")}
+     c.pointerAppendIR,c.pointerAppendActive=proof,active;out.ProjectedPointerAppendIR=proof
+    }
     c.getAppendIR=appendProof;out.ProjectedGetAppendIR=appendProof
    }
    c.getGuardIR,c.getChildIR=ownerProof,childProof;out.ProjectedGetGuardIR,out.ProjectedGetChildIR=ownerProof,childProof
@@ -220,7 +243,11 @@ func typedIROwnedV12BindDynamicGraph(p *IRProgram,m typedIROwnedV11Manifest,rost
   if projected.Get!=nil{get:=projected.Get;if byOrigin[get.lower.origin].row!=nil||byOrigin[get.target.origin].row!=nil{return fail("distinct exact additional projected nil-only lower declaration")};if get.GetAppend==nil{byOrigin[get.lower.origin]=operation{spec:typedIROwnedV11AdapterSpec{ID:get.Lower.Declaration,ABISHA256:get.Lower.ABISHA256,Owner:"projected",Mode:"projected_nil_only_lower_hand"},row:get.lower}}else{
    plan:=get.GetAppend;if byOrigin[plan.lookup.origin].row!=nil||byOrigin[plan.pointer.origin].row!=nil||byOrigin[plan.stats.origin].row!=nil{return fail("distinct exact original new lower/statistics declarations")}
    byOrigin[plan.lookup.origin]=operation{spec:typedIROwnedV11AdapterSpec{ID:plan.Lookup.Declaration,ABISHA256:plan.Lookup.ABISHA256,Owner:"projected",Mode:"projected_get_append_lookup_hand"},row:plan.lookup}
-   byOrigin[plan.pointer.origin]=operation{spec:typedIROwnedV11AdapterSpec{ID:plan.Pointer.Declaration,ABISHA256:plan.Pointer.ABISHA256,Owner:"projected",Mode:"projected_get_append_pointer_hand"},row:plan.pointer}
+   if plan.PointerAppend==nil{byOrigin[plan.pointer.origin]=operation{spec:typedIROwnedV11AdapterSpec{ID:plan.Pointer.Declaration,ABISHA256:plan.Pointer.ABISHA256,Owner:"projected",Mode:"projected_get_append_pointer_hand"},row:plan.pointer}}else{
+    pointer:=plan.PointerAppend
+    if byOrigin[pointer.provider.origin].row!=nil||byOrigin[pointer.stats.origin].row!=nil{return fail("distinct exact selected concrete appender and generated pointer stats source declarations")}
+    byOrigin[pointer.provider.origin]=operation{spec:typedIROwnedV11AdapterSpec{ID:pointer.Provider.Declaration,ABISHA256:pointer.Provider.ABISHA256,Owner:"projected",Mode:"projected_pointer_concrete_interface_hand"},row:pointer.provider}
+   }
   }}
  }
  required:=map[typedIRMethodID]bool{}
@@ -263,6 +290,8 @@ func typedIROwnedV12BindDynamicGraph(p *IRProgram,m typedIROwnedV11Manifest,rost
   out.HandShells=append(out.HandShells,row)
  }
  if len(out.HandShells)!=ir.HandCutShells{return fail("complete checked hand shell census")}
+ var pointerActive *typedIRArchivedProjectedPointerAppendActiveCalls
+ if combined{pointerActive=graph.graph.archiveCutObservation.combinedStartup.pointerAppendActive}
  // Join actual dynamic instructions to the original checked MethodVal
  // and actual provisional planner method table; no inferred execution.
  for _,f:=range scratch.Functions{
@@ -288,6 +317,7 @@ func typedIROwnedV12BindDynamicGraph(p *IRProgram,m typedIROwnedV11Manifest,rost
    if ref.Selection==nil||ref.Origin==nil{return fail("actual checked dynamic call selection")}
    if types.Identical(ref.Selection.Recv(),roster.target)&&roster.byMethod[ref.Origin]!=nil{expectedSites[span]=1
    }else if typedIROwnedV12CanonicalErrorInterfaceMethod(ref.Selection.Recv(),ref.Origin){expectedSites[span]=2
+   }else if pointerActive!=nil&&f==pointerActive.proof.frame&&(pointerActive.isProviderSourceCall(b.Graph.Instance(f.Instance),call)||pointerActive.isInactiveSourceCall(b.Graph.Instance(f.Instance),call)){expectedSites[span]=3
    }else{return fail("unexpected actual checked dynamic source call")}
   }
   seenSites:=map[IRSpan]bool{}
@@ -313,6 +343,17 @@ func typedIROwnedV12BindDynamicGraph(p *IRProgram,m typedIROwnedV11Manifest,rost
     out.OpaqueErrorInterfaceSites=append(out.OpaqueErrorInterfaceSites,typedIROwnedV12EntryOpaqueInterfaceSite{p.Files[i.Span.File].Path,i.Span,sha,f.Instance,block.ID,j,"actual_builtin_error_interface_unresolved_concrete_and_provider"})
     continue
    }
+   if kind==3{
+    if pointerActive==nil||f!=pointerActive.proof.frame{return fail("actual complete conditional original pointer interface frame")}
+    sig:=typedIRSignatureWithoutReceiver(method.Type())
+    if sig==nil||!types.Identical(ref.Signature,sig)||!typedIRMethodSiteIdentical(typedIRMethodSiteType(scratch,i.Type),sig)||len(i.Inputs)!=sig.Params().Len()+1||len(i.Results)!=sig.Results().Len(){return fail("same actual checked originally typed pointer interface signature")}
+    for k,v:=range i.Inputs[1:]{if !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(scratch,f,v),sig.Params().At(k).Type()){return fail("actual checked pointer interface argument type")}}
+    for k,v:=range i.Results{if !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(scratch,f,v),sig.Results().At(k).Type()){return fail("actual checked pointer interface result type")}}
+    status:=""
+    if pointerActive.isProviderCall(f,block.ID,j,i)&&pointerActive.isProviderSourceCall(b.Graph.Instance(f.Instance),call){status="actual_conditional_selected_concrete_interface_provider_no_execution_authority"}else if pointerActive.isInactiveInstruction(f,block.ID,j,i)&&pointerActive.isInactiveSourceCall(b.Graph.Instance(f.Instance),call){status="actual_conditional_infeasible_interface_call_no_provider_authority"}else{return fail("same actual reached or conditionally infeasible pointer interface source and IR")}
+    sha,e:=typedIRManualMaintenanceRegionSHA(p,i.Span.File,call);if e!=nil{return fail(e.Error())}
+    out.ProjectedPointerInterfaceSites=append(out.ProjectedPointerInterfaceSites,typedIROwnedV12EntryOpaqueInterfaceSite{p.Files[i.Span.File].Path,i.Span,sha,f.Instance,block.ID,j,status});continue
+   }
    if kind!=1||!types.Identical(recv,roster.target)||roster.byMethod[method]==nil{return fail("actual selected child interface member")}
    beforeTypes,beforeMethods:=len(scratch.Types),len(planner.methods)
    invoke,e:=planner.MethodFor(recv,method);if e!=nil{return fail(e.Error())}
@@ -329,6 +370,7 @@ func typedIROwnedV12BindDynamicGraph(p *IRProgram,m typedIROwnedV11Manifest,rost
   }}
   if len(seenSites)!=len(expectedSites){return fail("actual complete original interface source/IR call census")}
  }
+ if pointerActive!=nil&&len(out.ProjectedPointerInterfaceSites)!=4{return fail("exact four actual original pointer interface sites, one reached and three infeasible")}
  if len(out.Sites)==0{return fail("actual nonempty interface sites")}
  sort.Slice(out.Sites,func(i,j int)bool{a,b:=out.Sites[i],out.Sites[j];if a.File!=b.File{return a.File<b.File};return a.Span.Start<b.Span.Start})
  sort.Slice(out.OpaqueErrorInterfaceSites,func(i,j int)bool{a,b:=out.OpaqueErrorInterfaceSites[i],out.OpaqueErrorInterfaceSites[j];if a.File!=b.File{return a.File<b.File};return a.Source.Start<b.Source.Start})
@@ -374,6 +416,10 @@ func (t *typedIROwnedV12DisposableTerminal) terminal(p *IRProgram,n *types.Named
   c:=t.graph.archiveCutObservation.combinedStartup
   if c!=nil&&c.projected!=nil&&c.projected.source==t.selection.program&&c.projected.child==n&&
    c.projected.SourceGuard!=nil&&c.projected.NonNil!=nil&&c.projected.ProjectedField!=nil{return true}
+  if c!=nil&&c.projected!=nil&&c.projected.source==t.selection.program&&c.projected.Get!=nil&&c.projected.Get.GetAppend!=nil&&c.projected.Get.GetAppend.PointerAppend!=nil{
+   pointer:=c.projected.Get.GetAppend.PointerAppend
+   if pointer.source==t.selection.program&&!pointer.SourceAuthority&&pointer.provider!=nil&&pointer.store==n&&t.graph.archiveCutObservation.rows[pointer.provider.origin].ID==pointer.Provider.Declaration{return true}
+  }
  }
  return n==t.selection.owner||n==t.selection.roster.child
 }

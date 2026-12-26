@@ -34,6 +34,7 @@ type typedIRArchivedGetAppendProjectedIR struct{
     missing *types.Var
     statsGuard *types.Const
     neutral bool
+    generatedPointer *typedIRArchivedProjectedPointerAppendPlan
 }
 
 func typedIRArchivedGetAppendMergeCensus(c,other *typedIRArchivedNilAppendGetCensus)bool{
@@ -147,7 +148,7 @@ func typedIRArchivedGetAppendComplete(c *typedIRArchivedNilAppendGetCensus,blank
 
 func typedIRArchivedGetAppendProjectedIRFor(source,p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,
     lookup,pointer,stats *types.Func,missing *types.Var,statsGuard *types.Const,record *types.Named,revision types.Type,
-    flagSpec *typedIRArchivedNilAppendCapacitySpec,neutral bool)(*typedIRArchivedGetAppendProjectedIR,error){
+    flagSpec *typedIRArchivedNilAppendCapacitySpec,neutral bool,generated ...*typedIRArchivedProjectedPointerAppendPlan)(*typedIRArchivedGetAppendProjectedIR,error){
     fail:=func(detail string)(*typedIRArchivedGetAppendProjectedIR,error){return nil,fmt.Errorf("unproved actual projected GetAppend source/IR: %s",detail)}
     if source==nil||p==nil||b==nil||b.Graph==nil||f==nil||f.Decl==nil||f.Decl.Body==nil||lookup==nil||pointer==nil||stats==nil||
         missing==nil||statsGuard==nil||record==nil||revision==nil||flagSpec==nil||flagSpec.PointerFlag<=0||flagSpec.PointerFlag>255||
@@ -170,7 +171,7 @@ func typedIRArchivedGetAppendProjectedIRFor(source,p *IRProgram,b *typedIRInstan
         inst.Signature.Results().Len()!=2||!types.Identical(inst.Signature.Results().At(0).Type(),byteSlice)||
         !types.Identical(inst.Signature.Results().At(1).Type(),errType){return fail("exact checked byte/error destination, revision and return types")}
     pointerRet:=body[4].(*ast.IfStmt).Body.List[0].(*ast.ReturnStmt)
-    tail,e:=typedIRCheckedTupleDirectReturnIRFor(source,p,b,f,pointerRet,pointer,neutral)
+    tail,e:=typedIRCheckedTupleDirectReturnIRFor(source,p,b,f,pointerRet,pointer,neutral,generated...)
     if e!=nil{return nil,e}
     forwarded,e:=typedIRCheckedTupleForwardedRecordIRFor(tuple,tail,1,1,record,[]types.BasicKind{types.Uint64,types.Uint32,types.Uint32})
     if e!=nil{return nil,e}
@@ -179,12 +180,12 @@ func typedIRArchivedGetAppendProjectedIRFor(source,p *IRProgram,b *typedIRInstan
     _,c,e:=typedIRCheckedTupleCallFor(source,p,b,f,ast.Unparen(assign.Rhs[0]).(*ast.CallExpr),lookup,neutral)
     if e!=nil{return nil,e}
     for i,slot:=range tuple.Slots{if slot!=0&&!c.declareStore(assign,assign.Lhs[i],slot,tuple.Method.Results[i],tuple.Method.Call.Block,tuple.Method.Call.Instruction){return fail("rejoin exact leaf tuple local stores")}}
-    _,tailC,e:=typedIRCheckedTupleCallFor(source,p,b,f,ast.Unparen(pointerRet.Results[0]).(*ast.CallExpr),pointer,neutral)
+    _,tailC,e:=typedIRCheckedTupleCallFor(source,p,b,f,ast.Unparen(pointerRet.Results[0]).(*ast.CallExpr),pointer,neutral,generated...)
     if e!=nil||!typedIRArchivedGetAppendMergeCensus(c,tailC){return fail("same actual pointer tail evaluation census")}
     out:=&typedIRArchivedGetAppendProjectedIR{Status:"checked_actual_projected_get_append_source_ir_no_provider_authority",Caller:f.Instance,Stats:statsID,
         LookupTuple:tuple,PointerTail:tail,ForwardedRecord:forwarded,ValueSlot:tuple.Slots[0],PointerSlot:tuple.Slots[1],FlagsSlot:tuple.Slots[2],
         DirectSlot:tuple.Slots[4],ErrorSlot:tuple.Slots[5],DestinationSlot:f.Params[1],TombstoneFlag:flagSpec.TombstoneFlag,PointerFlag:flagSpec.PointerFlag,
-        source:source,p:p,bindings:b,frame:f,lookup:lookup,pointer:pointer,stats:stats,missing:missing,statsGuard:statsGuard,neutral:neutral}
+        source:source,p:p,bindings:b,frame:f,lookup:lookup,pointer:pointer,stats:stats,missing:missing,statsGuard:statsGuard,neutral:neutral,generatedPointer:tail.Method.generatedPointer}
     if !neutral{
         receipt,e:=typedIRArchivedProjectedGetAppendStatsIRFor(p,b,p.Function(b.functions[statsID]))
         if e!=nil||receipt==nil||receipt.Status!="checked_actual_archived_projected_get_append_stats_source_graph_ir_unreachable_tail"||

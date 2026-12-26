@@ -24,6 +24,7 @@ type typedIRProjectedGetAppendRustReceipt struct{
  MissingRoot IRSymbolID `json:"actual_original_missing_root_symbol"`
  FinalAppend typedIRArchivedNilAppendGetIRPoint `json:"actual_final_nil_spread"`
  WitnessPrivate bool `json:"private_single_use_pointer_witness_not_go_value"`
+ ActualGeneratedPointerLower bool `json:"actual_generated_pointer_lower,omitempty"`
  ValueMaximum int `json:"actual_raw_value_upper_bound"`
  RustSHA256 string `json:"actual_emitted_rust_sha256"`
 }
@@ -51,7 +52,9 @@ func typedIRProjectedGetAppendRustCore(e irRustEmitter,proof *typedIRArchivedGet
  if recordID==0||int(recordID)>=len(e.p.Types)||revisionID==0||int(revisionID)>=len(e.p.Types){return fail("actual checked record/revision types")}
  recordNamed,ok:=e.p.Types[recordID].Go.(*types.Named);if !ok{return fail("actual forwarded named source record")}
  flagSpec:=&typedIRArchivedNilAppendCapacitySpec{PointerFlag:proof.PointerFlag,TombstoneFlag:proof.TombstoneFlag}
- fresh,err:=typedIRArchivedGetAppendProjectedIRFor(proof.source,proof.p,proof.bindings,f,proof.lookup,proof.pointer,proof.stats,proof.missing,proof.statsGuard,recordNamed,e.p.Types[revisionID].Go,flagSpec,proof.neutral)
+ var generatedPointer []*typedIRArchivedProjectedPointerAppendPlan
+ if proof.generatedPointer!=nil{if proof.neutral||lower.neutral{return fail("generated original pointer successor is not neutral")};generatedPointer=append(generatedPointer,proof.generatedPointer)}
+ fresh,err:=typedIRArchivedGetAppendProjectedIRFor(proof.source,proof.p,proof.bindings,f,proof.lookup,proof.pointer,proof.stats,proof.missing,proof.statsGuard,recordNamed,e.p.Types[revisionID].Go,flagSpec,proof.neutral,generatedPointer...)
  if err!=nil{return "",nil,err};if !reflect.DeepEqual(fresh,proof){return fail("recomputed complete actual original GetAppend CFG")}
  if missingRoot==nil||missingRoot.checked==nil||missingRoot.checked.variable!=proof.missing||missingRoot.OriginalStore.Symbol!=proof.MissingSlot{return fail("same actual selected original missing global")}
  missing,err:=typedIRProjectedGetAppendRootRust(e,proof.source,proof.bindings,missingRoot);if err!=nil{return "",nil,err}
@@ -63,7 +66,14 @@ func typedIRProjectedGetAppendRustCore(e irRustEmitter,proof *typedIRArchivedGet
  grow,err:=typedIRProjectedGetAppendCapacityRust(e,proof.source,capacity,lower.valueMaximum);if err!=nil{return "",nil,err}
  record,err:=typedIRProjectedGetAppendRecordRustFor(e,proof.LookupTuple,proof.PointerTail,proof.ForwardedRecord,1,1);if err!=nil{return "",nil,err}
  lookupCode,err:=typedIRProjectedGetAppendLookupRust(e,proof.LookupTuple,record,lower,grow,missing,other,proof.PointerFlag,proof.TombstoneFlag);if err!=nil{return "",nil,err}
- pointerCode,err:=typedIRProjectedGetAppendPointerRust(e,proof.PointerTail,record,lower,grow);if err!=nil{return "",nil,err}
+ var pointerCode string
+ if proof.generatedPointer==nil{pointerCode,err=typedIRProjectedGetAppendPointerRust(e,proof.PointerTail,record,lower,grow);if err!=nil{return "",nil,err}}else{
+  next:=proof.generatedPointer;site:=proof.PointerTail.Method
+  sym:=proof.bindings.functions[site.Target];target:=proof.p.Function(sym)
+  if next.source!=proof.source||next.SourceAuthority||next.generated==nil||target==nil||target.Instance!=site.Target||target.Decl!=next.generated.decl||proof.bindings.Graph.archiveCutObservation.seen[site.Target]!=""||len(site.Arguments)!=3||len(site.Results)!=2{return fail("same actual generated original pointer helper tail call and source frame")}
+  key,ptr,dst:=e.value(site.Arguments[0]),e.value(site.Arguments[1]),e.value(site.Arguments[2])
+  pointerCode=fmt.Sprintf("assert!(%s.is_nil(), \"unsupported projected pointer destination\");\nlet projected_witness = projected_pointer_witness.take().expect(\"missing exact selected pointer witness\");\nlet (projected_bytes, projected_error) = %s(projected_owner, (%s).clone(), (%s).clone(), (%s).clone(), projected_witness);\n%s = projected_bytes;\n%s = projected_error;\n",dst,e.symbol(sym),key,ptr,dst,e.value(site.Results[0]),e.value(site.Results[1]))
+ }
  if err:=verifyTypedIRFunction(e.p,f);err!=nil{return "",nil,err}
  type point struct{block IRBlockID;index int}
  producers:=map[IRValueID]point{}
@@ -141,5 +151,5 @@ func typedIRProjectedGetAppendRustCore(e irRustEmitter,proof *typedIRArchivedGet
  if calls!=2||appends!=1||stats!=3{return fail("complete actual two lower calls, original final spread and three generated stats calls")}
  code:=out.String()
  return code,&typedIRProjectedGetAppendRustReceipt{Function:f.Instance,Lookup:proof.LookupTuple.Method.Target,Pointer:proof.PointerTail.Method.Target,Stats:proof.Stats,
-  ResultTypes:append([]IRTypeID{},proof.LookupTuple.Method.ResultTypes...),BlankResult:proof.LookupTuple.BlankValue,RecordType:record.Type,MissingRoot:proof.MissingSlot,FinalAppend:proof.FinalAppend,WitnessPrivate:true,ValueMaximum:lower.valueMaximum,RustSHA256:typedIRManualDigest([]byte(code))},nil
+  ResultTypes:append([]IRTypeID{},proof.LookupTuple.Method.ResultTypes...),BlankResult:proof.LookupTuple.BlankValue,RecordType:record.Type,MissingRoot:proof.MissingSlot,FinalAppend:proof.FinalAppend,WitnessPrivate:true,ActualGeneratedPointerLower:proof.generatedPointer!=nil,ValueMaximum:lower.valueMaximum,RustSHA256:typedIRManualDigest([]byte(code))},nil
 }

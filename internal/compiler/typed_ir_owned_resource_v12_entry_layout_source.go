@@ -39,6 +39,7 @@ func typedIROwnedV11EntryLayoutSourceFence(p *IRProgram,m typedIROwnedV11Manifes
  var closedSelector,delegateSelector,lowerSelector *ast.SelectorExpr
  var getClosedSelector,getDelegateSelector,getLowerSelector *ast.SelectorExpr
  var appendLookupSelector,appendPointerSelector *ast.SelectorExpr
+ var pointerPlan *typedIRArchivedProjectedPointerAppendPlan
  if combined{projected=q.archiveCutObservation.combinedStartup.projected}
  if projected!=nil{
   if projected.source!=p||projected.owner!=owner||projected.child==nil||projected.SourceGuard==nil||projected.ProjectedField==nil||
@@ -68,6 +69,7 @@ func typedIROwnedV11EntryLayoutSourceFence(p *IRProgram,m typedIROwnedV11Manifes
     pointer,ok:=ast.Unparen(ret.Results[0]).(*ast.CallExpr);if !ok{return fail("actual exact pointer call source")}
     appendPointerSelector,ok=ast.Unparen(pointer.Fun).(*ast.SelectorExpr);if !ok{return fail("actual exact pointer receiver selector")}
     selected[plan.lookup.origin]=true;selected[plan.pointer.origin]=true
+    if plan.PointerAppend!=nil{pointerPlan=plan.PointerAppend;if pointerPlan.source!=p||pointerPlan.getAppend!=plan||pointerPlan.SourceAuthority||pointerPlan.generated!=plan.pointer||pointerPlan.appender==nil||pointerPlan.keyAppender==nil||pointerPlan.keyReader==nil||pointerPlan.reader==nil||pointerPlan.provider==nil{return fail("actual exact selected original pointer source fields")};selected[pointerPlan.provider.origin]=true}
    }
   }
  }
@@ -137,6 +139,14 @@ func typedIROwnedV11EntryLayoutSourceFence(p *IRProgram,m typedIROwnedV11Manifes
    nodes=append(nodes,x.Decl);ids=append(ids,row.ID)
   }
   info:=x.Package.Info;var violation ast.Node
+  pointerFrame:=pointerPlan!=nil&&x.Origin==pointerPlan.generated.origin&&x.Decl==pointerPlan.generated.decl&&x.Signature!=nil&&x.Signature.Recv()!=nil
+  pointerField:=func(expr *ast.SelectorExpr,sel *types.Selection)bool{
+   if !pointerFrame||expr==nil||sel==nil||sel.Kind()!=types.FieldVal||len(sel.Index())!=1||!types.Identical(sel.Recv(),types.NewPointer(projected.child)){return false}
+   field,ok:=sel.Obj().(*types.Var);receiver,yes:=ast.Unparen(expr.X).(*ast.Ident)
+   return ok&&yes&&info.Uses[receiver]==x.Signature.Recv()&&(field==pointerPlan.appender||field==pointerPlan.keyAppender||field==pointerPlan.keyReader||field==pointerPlan.reader)
+  }
+  pointerFieldOperands:=map[ast.Expr]bool{}
+  if pointerFrame{ast.Inspect(x.Decl.Body,func(n ast.Node)bool{if expr,ok:=n.(*ast.SelectorExpr);ok&&pointerField(expr,info.Selections[expr]){pointerFieldOperands[expr.X]=true};return true});if len(pointerFieldOperands)==0{return fail("actual original direct pointer-helper interface field operands")}}
   for _,node:=range nodes{
   ast.Inspect(node,func(n ast.Node)bool{
    if n==nil||violation!=nil{return false}
@@ -148,7 +158,7 @@ func typedIROwnedV11EntryLayoutSourceFence(p *IRProgram,m typedIROwnedV11Manifes
      if f,ok:=sel.Obj().(*types.Var);ok&&fields[f]{
       originalField:=projected!=nil&&x.Origin==projected.promote.origin&&(a==closedSelector||a==projected.SourceGuard.shape.fieldExpr)
       bytesField:=projected!=nil&&projected.Get!=nil&&x.Origin==projected.Get.promote.origin&&(a==getClosedSelector||a==projected.Get.SourceGuard.shape.fieldExpr)
-      if !originalField&&!bytesField||sel.Kind()!=types.FieldVal||!types.Identical(sel.Recv(),types.NewPointer(owner))||len(sel.Index())!=1{violation=n;return false}
+      if !pointerField(a,sel)&&(!originalField&&!bytesField||sel.Kind()!=types.FieldVal||!types.Identical(sel.Recv(),types.NewPointer(owner))||len(sel.Index())!=1){violation=n;return false}
       // The two exact projected field selectors are checked above,
       // and are fields rather than calls. Still descend into their
       // operands and apply the checked expression type census below.
@@ -170,6 +180,7 @@ func typedIROwnedV11EntryLayoutSourceFence(p *IRProgram,m typedIROwnedV11Manifes
    case *ast.Ident:
     if v,ok:=info.Defs[a].(*types.Var);ok&&containsLayout(v.Type()){
      allowedReceiver:=projected!=nil&&(x.Origin==projected.target.origin||projected.Get!=nil&&(x.Origin==projected.Get.target.origin||projected.Get.GetAppend!=nil&&x.Origin==projected.Get.GetAppend.generated.origin))
+     if pointerFrame{allowedReceiver=true}
      if !allowedReceiver||x.Signature==nil||v!=x.Signature.Recv()||!projectedHandle(v.Type()){violation=n;return false}
     }
     if obj:=info.Uses[a];obj!=nil&&obj.Pkg()!=nil&&obj.Pkg().Path()=="unsafe"{violation=n;return false}
@@ -183,7 +194,7 @@ func typedIROwnedV11EntryLayoutSourceFence(p *IRProgram,m typedIROwnedV11Manifes
     hasValue:=x.Origin==projected.promote.origin&&e==projected.SourceGuard.shape.fieldExpr||x.Origin==projected.target.origin&&e==lowerSelector.X
     getValue:=projected.Get!=nil&&(x.Origin==projected.Get.promote.origin&&e==projected.Get.SourceGuard.shape.fieldExpr||x.Origin==projected.Get.target.origin&&e==getLowerSelector.X)
     appendValue:=projected.Get!=nil&&projected.Get.GetAppend!=nil&&x.Origin==projected.Get.GetAppend.generated.origin&&(e==appendLookupSelector.X||e==appendPointerSelector.X)
-    if !hasValue&&!getValue&&!appendValue{violation=n;return false}
+    if !hasValue&&!getValue&&!appendValue&&!(pointerFrame&&pointerFieldOperands[e]){violation=n;return false}
    }}
    return true
   })

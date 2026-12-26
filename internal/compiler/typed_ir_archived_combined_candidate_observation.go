@@ -38,6 +38,7 @@ type typedIROwnedArchivedCombinedObservation struct {
  ProjectedActive *typedIRArchivedProjectedHasActiveCalls `json:"actual_projected_method_active_calls,omitempty"`
  ProjectedGetActive *typedIRArchivedProjectedGetActiveCalls `json:"actual_projected_get_method_active_calls,omitempty"`
  ProjectedGetAppendActive *typedIRArchivedProjectedGetAppendActiveCalls `json:"actual_projected_get_append_active_calls,omitempty"`
+ ProjectedPointerAppendActive *typedIRArchivedProjectedPointerAppendActiveCalls `json:"actual_projected_pointer_append_active_calls,omitempty"`
  ProjectedRoots *typedIRArchivedProjectedHasRootPlan `json:"actual_projected_original_error_roots,omitempty"`
  Failure []string `json:"refusals"`
  candidate *typedIROwnedArchivedCombinedStartupCandidate
@@ -113,7 +114,18 @@ func typedIROwnedArchivedObserveCombinedCandidate(p *IRProgram,input *typedIROwn
    var proof *typedIRArchivedProjectedGetActiveCalls;var e error
    if projection.Get.GetAppend==nil{proof,e=typedIRArchivedProjectedGetActiveCallsFor(p,d.IR.scratch,d.IR.bindings,d.ProjectedGetGuardIR,d.ProjectedGetChildIR)}else{proof,e=typedIRArchivedProjectedGetActiveCallsForGenerated(p,d.IR.scratch,d.IR.bindings,d.ProjectedGetGuardIR,d.ProjectedGetChildIR,projection.Get.GetAppend)}
    if e!=nil{out.Failure=append(out.Failure,e.Error())}else if out.ProjectedActive==nil||!proof.coexistsWith(out.ProjectedActive){out.Failure=append(out.Failure,"actual exact coexisting projected Get and Has active calls")}else{out.ProjectedGetActive=proof}
-   if projection.Get.GetAppend!=nil{if appendProof,e:=typedIRArchivedProjectedGetAppendActiveCallsFor(p,d.IR.scratch,d.IR.bindings,d.ProjectedGetChildIR,d.ProjectedGetAppendIR,projection.Get.GetAppend);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.ProjectedGetAppendActive=appendProof}}
+   if projection.Get.GetAppend!=nil{
+    plan:=projection.Get.GetAppend
+    var appendProof *typedIRArchivedProjectedGetAppendActiveCalls;var e error
+    if plan.PointerAppend==nil{appendProof,e=typedIRArchivedProjectedGetAppendActiveCallsFor(p,d.IR.scratch,d.IR.bindings,d.ProjectedGetChildIR,d.ProjectedGetAppendIR,plan)}else{
+     actual,e2:=typedIRArchivedProjectedPointerAppendActiveCallsFor(p,d.IR.scratch,d.IR.bindings,d.ProjectedGetAppendIR,d.ProjectedPointerAppendIR,plan.PointerAppend)
+     if e2!=nil{e=e2}else if actual==nil||c.pointerAppendActive==nil||!reflect.DeepEqual(actual,c.pointerAppendActive){e=fmt.Errorf("same actual current original conditional pointer interface source/IR scope")}else{
+      out.ProjectedPointerAppendActive=actual
+      appendProof,e=typedIRArchivedProjectedGetAppendActiveCallsForGeneratedPointer(p,d.IR.scratch,d.IR.bindings,d.ProjectedGetChildIR,d.ProjectedGetAppendIR,plan,actual)
+     }
+    }
+    if e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.ProjectedGetAppendActive=appendProof}
+   }
   }
  }
  if boolPlan!=nil&&(projection==nil||out.ProjectedActive!=nil&&(projection.Get==nil||out.ProjectedGetActive!=nil&&(projection.Get.GetAppend==nil||out.ProjectedGetAppendActive!=nil))){

@@ -6,6 +6,7 @@ package compiler
 // dynamic dispatch, startup, hand implementation or emission authority.
 import(
  "fmt"
+ "go/ast"
  "go/types"
  "sort"
 )
@@ -44,10 +45,15 @@ func typedIROwnedV11EntryIRLayoutFence(p *IRProgram,m typedIROwnedV11Manifest,ob
  var getReceiverBlock IRBlockID
  var getReceiverInstruction int
  var getAppend *typedIRArchivedGetAppendProjectedIR
+ var pointerIR *typedIRArchivedProjectedPointerAppendIR
+ var pointerPlan *typedIRArchivedProjectedPointerAppendPlan
  type appendPoint struct{block IRBlockID;instruction int}
  appendReceiverPlaces:=map[IRPlaceID]bool{}
  appendReceiverPoints:=map[appendPoint]bool{}
  appendReceiverValues:=map[IRValueID]bool{}
+ pointerReceiverPlaces:=map[IRPlaceID]bool{}
+ pointerReceiverPoints:=map[appendPoint]bool{}
+ pointerReceiverValues:=map[IRValueID]bool{}
  if combined{
   c:=q.archiveCutObservation.combinedStartup;projected=c.projected
   if projected!=nil{
@@ -84,6 +90,46 @@ func typedIROwnedV11EntryIRLayoutFence(p *IRProgram,m typedIROwnedV11Manifest,ob
        pt:=appendPoint{block.ID,j};if appendReceiverPoints[pt]{return fail("distinct actual GetAppend receiver load point")};appendReceiverPoints[pt]=true;appendReceiverPlaces[place.ID]=true;found++
       }}}}
       if found!=1{return fail("unique actual GetAppend receiver producer")}
+     }
+     if projected.Get.GetAppend.PointerAppend!=nil{
+      pointerPlan=projected.Get.GetAppend.PointerAppend;pointerIR=c.pointerAppendIR
+      if pointerIR==nil||pointerIR.SourceAuthority||pointerIR.frame==nil||pointerIR.source!=p||pointerIR.p!=scratch||pointerIR.bindings!=observation.bindings||
+       c.pointerAppendActive==nil||c.pointerAppendActive.proof!=pointerIR||c.pointerAppendActive.plan!=pointerPlan||
+       getAppend.PointerTail.Method.Target!=pointerIR.Caller||pointerIR.frame.Instance!=pointerIR.Caller{return fail("actual complete pointer conditional CFG and source field proof")}
+      f:=pointerIR.frame;inst:=q.Instance(f.Instance)
+      if inst==nil||inst.Origin!=pointerPlan.generated.origin||inst.Decl!=pointerPlan.generated.decl||inst.Package==nil||inst.Package.Info==nil||inst.Signature==nil||inst.Signature.Recv()==nil{return fail("actual checked pointer helper source frame")}
+      rec,ok:=projected.child.Underlying().(*types.Struct);if !ok{return fail("actual projected child checked field layout")}
+      typeAt:=func(id IRTypeID)types.Type{if id==0||int(id)>=len(scratch.Types){return nil};return scratch.Types[id].Go}
+      producers:=map[IRValueID]appendPoint{}
+      for _,bb:=range f.Blocks[1:]{for j,i:=range bb.Instrs{for _,v:=range i.Results{if v==0||producers[v].block!=0{return fail("actual unique original pointer helper SSA producer")};producers[v]=appendPoint{bb.ID,j}}}}
+      parentUse:=map[IRPlaceID]int{};fieldLoad:=map[IRPlaceID]int{};receiverDeref:=map[IRValueID]int{}
+      for _,pl:=range f.Places[1:]{if pl.Parent!=0{parentUse[pl.Parent]++};if pl.Kind==IRPlaceDeref{receiverDeref[pl.Base]++}}
+      for _,pl:=range f.Places[1:]{
+       if pl.Kind!=IRPlaceField||pl.Parent==0||int(pl.Parent)>=len(f.Places){continue}
+       d:=f.Places[pl.Parent];if d.Kind!=IRPlaceDeref||!types.Identical(typeAt(d.Type),projected.child){continue}
+       if d.Parent!=0||d.Base==0||int(d.Base)>=len(f.Values)||d.Index!=0||d.Symbol!=0||len(d.Field)!=0||parentUse[d.ID]!=1||
+        pl.Base!=0||pl.Index!=0||pl.Symbol!=0||len(pl.Field)!=1||pl.Field[0]<0||pl.Field[0]>=rec.NumFields()||d.Span!=pl.Span{return fail("actual direct pointer helper checked field and dereference place")}
+       v:=f.Values[d.Base];if !types.Identical(typeAt(v.Type),inst.Signature.Recv().Type())||receiverDeref[d.Base]!=1||pointerReceiverValues[d.Base]{return fail("actual unique original pointer receiver dereference")}
+       field:=rec.Field(pl.Field[0]);if field!=pointerPlan.appender&&field!=pointerPlan.keyAppender&&field!=pointerPlan.keyReader&&field!=pointerPlan.reader||!types.Identical(typeAt(pl.Type),field.Type()){return fail("actual exact one of four original interface field places")}
+       pt:=producers[d.Base];if pt.block==0||int(pt.block)>=len(f.Blocks)||pt.instruction<0||pt.instruction>=len(f.Blocks[pt.block].Instrs){return fail("actual pointer receiver load SSA origin")}
+       load:=f.Blocks[pt.block].Instrs[pt.instruction]
+       if load.Op!=IRLoad||len(load.Results)!=1||load.Results[0]!=d.Base||len(load.Places)!=1||load.Places[0]==0||int(load.Places[0])>=len(f.Places){return fail("actual direct pointer receiver load")}
+       slot:=f.Places[load.Places[0]]
+       if slot.Kind!=IRPlaceSymbol||slot.Symbol!=f.Receiver||slot.Parent!=0||slot.Base!=0||slot.Index!=0||len(slot.Field)!=0||slot.Span!=load.Span||!types.Identical(typeAt(slot.Type),inst.Signature.Recv().Type()){return fail("actual exact pointer receiver slot")}
+       matched:=0
+       ast.Inspect(f.Decl.Body,func(n ast.Node)bool{sel,ok:=n.(*ast.SelectorExpr);if !ok||p.SpanNode(sel)!=pl.Span{return true};id,ok:=ast.Unparen(sel.X).(*ast.Ident);selection:=inst.Package.Info.Selections[sel];if ok&&inst.Package.Info.Uses[id]==inst.Signature.Recv()&&selection!=nil&&selection.Kind()==types.FieldVal&&selection.Obj()==field&&len(selection.Index())==1&&selection.Index()[0]==pl.Field[0]&&load.Span==p.SpanNode(sel.X){matched++};return true})
+       if matched!=1{return fail("unique exact actual source receiver field selector")}
+       pointerReceiverPlaces[slot.ID]=true;pointerReceiverPlaces[d.ID]=true;pointerReceiverPlaces[pl.ID]=true
+       pointerReceiverValues[d.Base]=true;pointerReceiverPoints[pt]=true
+       for _,bb:=range f.Blocks[1:]{for _,i:=range bb.Instrs{for _,place:=range i.Places{if place==pl.ID{if i.Op!=IRLoad||len(i.Places)!=1||len(i.Results)!=1{return fail("actual pointer interface field place is read-only")};fieldLoad[pl.ID]++}}}}
+       if fieldLoad[pl.ID]!=1{return fail("actual sole original pointer helper interface field load")}
+      }
+      if len(pointerReceiverValues)==0{return fail("actual nonempty pointer receiver field census")}
+      for _,bb:=range f.Blocks[1:]{for _,i:=range bb.Instrs{
+       for _,v:=range i.Inputs{if pointerReceiverValues[v]{return fail("actual opaque pointer receiver sample does not escape into runtime operands")}}
+       if pointerReceiverValues[i.Callee]{return fail("actual opaque pointer receiver sample is not callable")}
+       for _,pl:=range i.Places{if pl!=0&&int(pl)<len(f.Places)&&f.Places[pl].Kind==IRPlaceDeref&&pointerReceiverPlaces[pl]{return fail("actual projected pointer receiver dereference has no direct by-value use")}}
+      };for _,v:=range bb.Term.Inputs{if pointerReceiverValues[v]{return fail("actual opaque pointer receiver sample not returned")}}}
      }
     }
    }
@@ -144,11 +190,11 @@ func typedIROwnedV11EntryIRLayoutFence(p *IRProgram,m typedIROwnedV11Manifest,ob
   if f.Receiver!=0{
    if int(f.Receiver)>=len(scratch.Symbols){return fail("generated receiver symbol")}
    id:=scratch.Symbols[f.Receiver].Type
-   if !checkType(id)&&!(projected!=nil&&(f==field.frame||getChild!=nil&&f==getChild.frame||getAppend!=nil&&f==getAppend.frame)&&projectedHandle(typeAt(id))){return fail("generated receiver resource layout")}
+   if !checkType(id)&&!(projected!=nil&&(f==field.frame||getChild!=nil&&f==getChild.frame||getAppend!=nil&&f==getAppend.frame||pointerIR!=nil&&f==pointerIR.frame)&&projectedHandle(typeAt(id))){return fail("generated receiver resource layout")}
   }
   for _,v:=range f.Values[1:]{
    if !checkType(v.Type)&&!(projected!=nil&&projectedHandle(typeAt(v.Type))&&
-    (f==guard.frame&&v.ID==guard.Delegate.FieldValue||f==field.frame&&v.ID==field.ReceiverValue||getGuard!=nil&&(f==getGuard.frame&&v.ID==getGuard.Delegate.FieldValue||f==getChild.frame&&v.ID==getChild.Receiver)||getAppend!=nil&&f==getAppend.frame&&appendReceiverValues[v.ID])){
+    (f==guard.frame&&v.ID==guard.Delegate.FieldValue||f==field.frame&&v.ID==field.ReceiverValue||getGuard!=nil&&(f==getGuard.frame&&v.ID==getGuard.Delegate.FieldValue||f==getChild.frame&&v.ID==getChild.Receiver)||getAppend!=nil&&f==getAppend.frame&&appendReceiverValues[v.ID]||pointerIR!=nil&&f==pointerIR.frame&&pointerReceiverValues[v.ID])){
     return fail(fmt.Sprintf("actual generated value %d contains opaque by-value layout",v.ID))}
 
    out.CheckedValues++
@@ -167,6 +213,7 @@ func typedIROwnedV11EntryIRLayoutFence(p *IRProgram,m typedIROwnedV11Manifest,ob
     if getGuard!=nil&&f==getGuard.frame&&(place.ID==getGuard.Load.DerefPlace||place.ID==getGuard.Load.FieldPlace||place.ID==getGuard.Delegate.DerefPlace||place.ID==getGuard.Delegate.FieldPlace){out.CheckedPlaces++;continue}
     if getChild!=nil&&f==getChild.frame&&place.ID==getReceiverPlace&&projectedHandle(typeAt(place.Type)){out.CheckedPlaces++;continue}
     if getAppend!=nil&&f==getAppend.frame&&appendReceiverPlaces[place.ID]&&projectedHandle(typeAt(place.Type)){out.CheckedPlaces++;continue}
+    if pointerIR!=nil&&f==pointerIR.frame&&pointerReceiverPlaces[place.ID]{out.CheckedPlaces++;continue}
    }
    if !checkType(place.Type){return fail(fmt.Sprintf("actual generated place %d contains opaque by-value layout",place.ID))}
    if place.Kind==IRPlaceDeref&&handleType(valueAt(place.Base)){return fail("actual generated dereference of opaque handle")}
@@ -189,7 +236,7 @@ func typedIROwnedV11EntryIRLayoutFence(p *IRProgram,m typedIROwnedV11Manifest,ob
      f==guard.frame&&block.ID==guard.Delegate.FieldSample.Block&&j==guard.Delegate.FieldSample.Instruction||
      f==field.frame&&block.ID==childReceiverBlock&&j==childReceiverInstruction||
      getGuard!=nil&&f==getGuard.frame&&block.ID==getGuard.Delegate.FieldSample.Block&&j==getGuard.Delegate.FieldSample.Instruction||
-     getChild!=nil&&f==getChild.frame&&block.ID==getReceiverBlock&&j==getReceiverInstruction||getAppend!=nil&&f==getAppend.frame&&appendReceiverPoints[appendPoint{block.ID,j}])
+     getChild!=nil&&f==getChild.frame&&block.ID==getReceiverBlock&&j==getReceiverInstruction||getAppend!=nil&&f==getAppend.frame&&appendReceiverPoints[appendPoint{block.ID,j}]||pointerIR!=nil&&f==pointerIR.frame&&pointerReceiverPoints[appendPoint{block.ID,j}])
     if i.Type!=0&&!checkType(i.Type)&&!(allowedProjection&&projectedHandle(typeAt(i.Type))){return fail("actual generated operation type contains opaque by-value layout")}
     if i.Op==IRNew{for _,v:=range i.Results{if handleType(valueAt(v)){return fail("actual generated allocation of opaque owner")}}}
     if len(i.FieldPath)!=0{for _,v:=range i.Inputs{if handleType(valueAt(v))||valueType(valueAt(v)){return fail("actual generated opaque receiver field projection")}}}
