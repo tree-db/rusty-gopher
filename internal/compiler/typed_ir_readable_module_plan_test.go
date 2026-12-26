@@ -114,6 +114,9 @@ func TestTypedIRReadableModulePlannerActualPackagesAndFiles(t *testing.T){
 	seen:=map[string]bool{}
 	edges:=map[string]bool{}
 	for _,fn:=range p.Functions{
+		if plan.program!=p.IRProgram||fn.Decl!=nil&&plan.declarations[fn.Decl]!=fn.File{
+			t.Fatal("actual checked declaration ownership was not retained in the plan",fn.Symbol)
+		}
 		s:=p.Symbols[fn.Symbol]
 		owner:=p.Packages[fn.Package].Path+"."+s.Name
 		seen[owner]=true

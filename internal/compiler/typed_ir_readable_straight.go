@@ -9,12 +9,12 @@ import (
 // The actual verified physical block owns every operation and immediate
 // return. Only plain scalar locals and total primitive operations are
 // admitted; anything else keeps the existing program-counter renderer.
-func typedIRReadableStraightBlock(p *IRProgram,fn *IRFunction)bool{
- if p==nil||p.Compiler==nil||p.Compiler.fs==nil||fn==nil||fn.Symbol==0||
+func typedIRReadableStraightBlock(p *IRProgram,fn *IRFunction,plan *typedIRReadableModulePlan)bool{
+ if p==nil||p.Compiler==nil||p.Compiler.fs==nil||plan==nil||plan.program!=p||fn==nil||fn.Symbol==0||
   int(fn.Symbol)>=len(p.Symbols)||p.Function(fn.Symbol)!=fn||
   fn.Instance==0||fn.Closure!=0||fn.InitOwner||fn.Receiver!=0||fn.ManualAdapter!=0||fn.localResource!=nil||
   fn.RangeDeferOwner!=0||len(fn.Captures)!=0||len(fn.CapturedCells)!=0||
-  fn.Decl==nil||fn.Decl.Name==nil||fn.Decl.Recv!=nil||fn.Body==nil||fn.Decl.Body!=fn.Body||
+  fn.Decl==nil||plan.declarations[fn.Decl]!=fn.File||fn.Decl.Name==nil||fn.Decl.Recv!=nil||fn.Body==nil||fn.Decl.Body!=fn.Body||
   fn.Decl.Type==nil||fn.Decl.Type.TypeParams!=nil&&len(fn.Decl.Type.TypeParams.List)!=0||
   fn.Entry!=1||len(fn.Blocks)!=2||fn.Blocks[0].ID!=0||len(fn.Blocks[0].Instrs)!=0||
   fn.Blocks[0].Term.Kind!=IRTermInvalid||len(fn.Blocks[0].Term.Inputs)!=0||len(fn.Blocks[0].Term.Targets)!=0||fn.Blocks[0].Term.UseResultSlots||fn.Blocks[1].ID!=1||
@@ -31,9 +31,8 @@ func typedIRReadableStraightBlock(p *IRProgram,fn *IRFunction)bool{
   p.Compiler.fs.File(fn.Decl.Pos())==nil||p.Compiler.fs.File(fn.Decl.Pos())!=p.Compiler.fs.File(file.AST.Pos()){
   return false
  }
- found:=false
- for _,decl:=range file.AST.Decls{if decl==fn.Decl{found=true;break}}
- if !found{return false}
+ // The actual immutable module plan already established declaration
+ // membership in the checked file in its single source-roster pass.
  block:=fn.Blocks[1]
  if block.Term.Kind!=IRReturn||block.Term.UseResultSlots||len(block.Term.Targets)!=0||len(block.Term.Inputs)!=len(fn.Results){return false}
  // No destructor-bearing Go values, untyped placeholders, or address

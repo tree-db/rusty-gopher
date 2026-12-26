@@ -711,7 +711,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 	// remains exclusive to the combined readable layout.
 	straight:=e.readableLocals&&e.p.readableModulePlan!=nil&&!e.memoryUsesPlaces()&&e.sharedPointers==nil&&e.recoverPlan==nil&&
 		e.negativeShift==nil&&!e.functionHasDefer()&&capture==nil&&external==nil&&capsule==nil&&e.archiveLibrary==nil&&
-		e.archiveRunnable==nil&&e.privateAppend==nil&&e.privateAppendPhases==nil&&e.ordinaryResource==nil&&typedIRReadableStraightBlock(e.p,fn)
+		e.archiveRunnable==nil&&e.privateAppend==nil&&e.privateAppendPhases==nil&&e.ordinaryResource==nil&&typedIRReadableStraightBlock(e.p,fn,e.p.readableModulePlan)
 	if e.functionHasDefer(){
 		if !e.functionNamedResults(){b.WriteString("return ")}
 		if e.recoverPlan!=nil{

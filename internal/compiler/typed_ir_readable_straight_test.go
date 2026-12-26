@@ -2,6 +2,7 @@ package compiler
 
 import(
  "bytes"
+ "go/ast"
  "os"
  "path/filepath"
  "strings"
@@ -40,15 +41,17 @@ func readableStraightActualSource(t *testing.T,source string)*IRProgram{
  return p
 }
 
-func readableStraightActualOutput(t *testing.T,source string,locals,modules bool)*IRProgram{
+func readableStraightActualOutput(t *testing.T,source string,locals,modules bool)(*IRProgram,*typedIRReadableModulePlan){
  t.Helper()
  p:=readableStraightActualSource(t,source)
- _,planner:=typedIRLocalReusablePrepare(t,p)
+ bindings,planner:=typedIRLocalReusablePrepare(t,p)
+ plan,err:=planTypedIRReadableModules(p,bindings,nil,nil)
+ if err!=nil||plan==nil{t.Fatal("actual checked declaration ownership plan",err)}
  p.Compiler.typedIRReadableLocals=locals
  p.Compiler.typedIRReadableModules=modules
  if err:=emitTypedIR(p,planner);err!=nil{t.Fatal("actual ordinary source emission",err)}
  if p.readableModulePlan!=nil{t.Fatal("temporary readable module plan leaked")}
- return p
+ return p,plan
 }
 
 func readableStraightActualFunction(t *testing.T,p *IRProgram,name string)*IRFunction{
@@ -82,14 +85,18 @@ func TestTypedIRReadableStraightSingleBlockActualSource(t *testing.T){
   {false,false},{true,false},{false,true},{true,true},
  }
  var emitted []*IRProgram
- for _,profile:=range profiles{emitted=append(emitted,readableStraightActualOutput(t,readableStraightSource,profile.locals,profile.modules))}
+ var ownership []*typedIRReadableModulePlan
+ for _,profile:=range profiles{
+  p,plan:=readableStraightActualOutput(t,readableStraightSource,profile.locals,profile.modules)
+  emitted=append(emitted,p);ownership=append(ownership,plan)
+ }
  defaultManifest:=emitted[0].Compiler.files["go2rust-manifest.json"]
  for _,p:=range emitted[1:]{if !bytes.Equal(defaultManifest,p.Compiler.files["go2rust-manifest.json"]){t.Fatal("straight presentation changed checked source manifest")}}
  const header="let mut pc: u32 = 1;\nloop {\nmatch pc {\n1 => {\n"
  const footer="}\n_ => unreachable!(\"invalid Go IR program counter\"),\n}\n}\n"
  for _,name:=range []string{"affine","less","invert"}{
   fn:=readableStraightActualFunction(t,emitted[3],name)
-  if !typedIRReadableStraightBlock(emitted[3],fn){t.Fatalf("actual straight primitive source not admitted: %s blocks=%+v",name,fn.Blocks)}
+  if !typedIRReadableStraightBlock(emitted[3],fn,ownership[3]){t.Fatalf("actual straight primitive source not admitted: %s blocks=%+v",name,fn.Blocks)}
   combined:=readableStraightFunctionText(t,emitted[3],fn)
   if strings.Contains(combined,"match pc {")||strings.Contains(combined,"invalid Go IR program counter")||readableLocalRawControl(combined){
    t.Fatalf("eligible combined source retained dispatch: %s",combined)
@@ -110,7 +117,7 @@ func TestTypedIRReadableStraightSingleBlockActualSource(t *testing.T){
  }
  for _,name:=range []string{"choose","quotient","callOther","named","fromGlobal","dereference","main"}{
   fn:=readableStraightActualFunction(t,emitted[3],name)
-  if typedIRReadableStraightBlock(emitted[3],fn){t.Fatalf("unsupported-to-straight actual source admitted: %s",name)}
+  if typedIRReadableStraightBlock(emitted[3],fn,ownership[3]){t.Fatalf("unsupported-to-straight actual source admitted: %s",name)}
   if text:=readableStraightFunctionText(t,emitted[3],fn);!strings.Contains(text,"match pc {"){
    t.Fatalf("ineligible actual combined source lost ordinary dispatch: %s",name)
   }
@@ -119,11 +126,18 @@ func TestTypedIRReadableStraightSingleBlockActualSource(t *testing.T){
  // that block is not reachable from this actual entry and return.
  p:=emitted[3]
  fn:=readableStraightActualFunction(t,p,"affine")
+ if typedIRReadableStraightBlock(p,fn,nil)||typedIRReadableStraightBlock(p,fn,ownership[0]){
+  t.Fatal("missing or independently checked foreign declaration ownership admitted")
+ }
+ missing:=*ownership[3]
+ missing.declarations=make(map[*ast.FuncDecl]IRFileID,len(ownership[3].declarations))
+ for decl,file:=range ownership[3].declarations{if decl!=fn.Decl{missing.declarations[decl]=file}}
+ if typedIRReadableStraightBlock(p,fn,&missing){t.Fatal("missing actual indexed declaration admitted")}
  original:=fn.Blocks
  fn.Blocks=append(append([]IRBlock(nil),original...),IRBlock{ID:2,Term:IRTerminator{Kind:IRUnreachable}})
- if typedIRReadableStraightBlock(p,fn){t.Fatal("extra physical tail block admitted")}
+ if typedIRReadableStraightBlock(p,fn,ownership[3]){t.Fatal("extra physical tail block admitted")}
  fn.Blocks=original
- if !typedIRReadableStraightBlock(p,fn){t.Fatal("restored actual source proof refused")}
+ if !typedIRReadableStraightBlock(p,fn,ownership[3]){t.Fatal("restored actual source proof refused")}
 }
 
 func TestTypedIRReadableStraightRejectsActualDeferredBody(t *testing.T){
@@ -132,9 +146,11 @@ func cleanup(){}
 func deferred(n int64)int64{defer cleanup();return n}
 func main(){println(deferred(3))}
 `)
- _,_ = typedIRLocalReusablePrepare(t,p)
+ bindings,_:=typedIRLocalReusablePrepare(t,p)
+ plan,err:=planTypedIRReadableModules(p,bindings,nil,nil)
+ if err!=nil||plan==nil{t.Fatal("actual checked deferred declaration ownership",err)}
  fn:=readableStraightActualFunction(t,p,"deferred")
  found:=false
  for _,block:=range fn.Blocks{for _,op:=range block.Instrs{if op.Op==IRDefer{found=true}}}
- if !found||typedIRReadableStraightBlock(p,fn){t.Fatal("exact actual deferred source was not refused by straight admission")}
+ if !found||typedIRReadableStraightBlock(p,fn,plan){t.Fatal("exact actual deferred source was not refused by straight admission")}
 }
