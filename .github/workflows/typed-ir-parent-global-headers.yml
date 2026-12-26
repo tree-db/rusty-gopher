@@ -1,0 +1,61 @@
+name: Parent-owned package header flow across checked startup and entry
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-parent-global-headers.yml'
+      - 'internal/compiler/**'
+      - 'testdata/typed_ir/parent-global-headers/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-parent-global-headers-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  parent-global-headers:
+    name: Optional / ordinary global header flow
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/parent-global-header-flow' && github.base_ref == 'qualification/parent-global-headers-1a20b7f' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify ordinary header global ownership and actual startup value dependencies
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 1a20b7f012a943e7183880dce5bc278f29074aa7
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = ff7f3269d9e856e4b2c9bc3a426bf85f86f6363f
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-parent-global-headers.yml' 'internal/compiler/typed_ir_parent_global_headers.go' 'internal/compiler/typed_ir_parent_global_headers_test.go' 'internal/compiler/typed_ir_parent_headers.go' 'internal/compiler/typed_ir_parent_local_maps.go' 'internal/compiler/typed_ir_rust.go' 'internal/compiler/typed_ir_shared_pointers.go' 'internal/compiler/typed_ir_shared_worker_globals.go' 'scripts/verify/compare-fresh-typed-commands.py' 'testdata/typed_ir/parent-global-headers/manifest.json')"
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go test -count=1 -run '^TestTypedIRGlobalParentHeaderFlow$' ./internal/compiler
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/parent-global-headers-compiler" .
+          python3 -IB scripts/verify/compare-fresh-typed-commands.py "$tmp/parent-global-headers-compiler" "$(command -v go)" "$(rustup which cargo)" "$(rustup which rustc)" "$tmp/parent-global-headers-proof" testdata/typed_ir/parent-global-headers/manifest.json
+          cat "$tmp/parent-global-headers-proof/summary.json"

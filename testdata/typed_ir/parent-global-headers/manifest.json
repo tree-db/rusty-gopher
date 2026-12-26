@@ -1,0 +1,69 @@
+{
+  "cases": [
+    {
+      "id": "global-header-init-copies-frozen-scalar",
+      "source": "package main\nvar seed int32=7\nvar header any=seed\nvar shadow any=header\nfunc worker(c chan any){c<-seed}\nfunc main(){c:=make(chan any,1);go worker(c);println(header==int32(7),shadow==header,(<-c).(int32))}\n",
+      "expected": "true true 7\n",
+      "markers": [
+        "crate::go_interface::InterfaceValue",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "std::thread::spawn(move ||",
+        "crate::go_memory::Place<crate::go_interface::InterfaceValue>"
+      ],
+      "linked_runtime": [
+        "go_interface.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "global-methodful-header-shares-only-value",
+      "source": "package main\ntype Tag interface{Mark()}\ntype Word uint32\nfunc(Word) Mark(){}\nvar seed=Word(19)\nvar first Tag=seed\nvar second any=first\nfunc worker(c chan any){c<-seed}\nfunc main(){\n c:=make(chan any,1);go worker(c)\n x,ok:=second.(Tag);v,exact:=x.(Word)\n println(ok,exact,first==Word(19),v,(<-c).(Word))\n}\n",
+      "expected": "true true true 19 19\n",
+      "markers": [
+        "crate::go_interface::InterfaceValue",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "std::thread::spawn(move ||",
+        "crate::go_memory::Place<crate::go_interface::InterfaceValue>"
+      ],
+      "linked_runtime": [
+        "go_interface.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "global-boxed-array-value-and-mutation",
+      "source": "package main\ntype Pair [2]int16\nvar data=Pair{2,3}\nvar saved any=data\nfunc worker(c chan any){c<-uint16(5)}\nfunc main(){\n c:=make(chan any,1);go worker(c)\n data=Pair{9,3}\n println(saved==Pair{2,3},saved==data)\n saved=Pair{9,3}\n println(saved==data,(<-c).(uint16))\n}\n",
+      "expected": "true false\ntrue 5\n",
+      "markers": [
+        "crate::go_interface::InterfaceValue",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "std::thread::spawn(move ||",
+        "crate::go_memory::Place<crate::go_interface::InterfaceValue>"
+      ],
+      "linked_runtime": [
+        "go_interface.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "global-header-does-not-cross-channel",
+      "source": "package main\nvar seed int16=3\nvar header any=seed\nfunc worker(c chan any,done chan int16){v:=<-c;done<-v.(int16)}\nfunc main(){c:=make(chan any,1);done:=make(chan int16,1);go worker(c,done);c<-header;println(<-done)}\n",
+      "refuse": true
+    },
+    {
+      "id": "global-header-does-not-cross-worker",
+      "source": "package main\nvar seed int16=3\nvar header any=seed\nfunc worker(c chan any){c<-header.(int16)}\nfunc main(){c:=make(chan any,1);go worker(c);println((<-c).(int16))}\n",
+      "refuse": true
+    },
+    {
+      "id": "global-boxed-pointer-not-a-plain-value",
+      "source": "package main\nvar n int=3\nvar header any=&n\nfunc deliver(c chan any){c<-uint16(5)}\nfunc main(){c:=make(chan any,1);go deliver(c);p,ok:=header.(*int);println(ok,*p,(<-c).(uint16))}\n",
+      "refuse": true
+    },
+    {
+      "id": "global-methodful-invocation-not-membership",
+      "source": "package main\ntype Badge interface{Code()uint16}\ntype Word uint16\nfunc(w Word)Code()uint16{return uint16(w)+1}\nvar header Badge=Word(3)\nfunc deliver(c chan any){c<-uint16(5)}\nfunc main(){c:=make(chan any,1);go deliver(c);println(header.Code(),(<-c).(uint16))}\n",
+      "refuse": true
+    }
+  ]
+}
