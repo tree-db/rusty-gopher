@@ -706,12 +706,16 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		fmt.Fprintf(&b,"let mut %s: %s = %s;\n",e.value(v.ID),rt,z)
 	}
 	if fn.Entry==0||int(fn.Entry)>=len(fn.Blocks){return "",fmt.Errorf("invalid IR entry")}
-	// The checked straight-block admission changes presentation only.
-	// It shares the actual ordinary body and return renderer below, and
-	// remains exclusive to the combined readable layout.
-	straight:=e.readableLocals&&e.p.readableModulePlan!=nil&&!e.memoryUsesPlaces()&&e.sharedPointers==nil&&e.recoverPlan==nil&&
+	// Checked structured admission changes presentation only, using
+	// the actual ordinary body and return renderer below. Both forms
+	// remain exclusive to the combined readable layout.
+	structured:=e.readableLocals&&e.p.readableModulePlan!=nil&&!e.memoryUsesPlaces()&&e.sharedPointers==nil&&e.recoverPlan==nil&&
 		e.negativeShift==nil&&!e.functionHasDefer()&&capture==nil&&external==nil&&capsule==nil&&e.archiveLibrary==nil&&
-		e.archiveRunnable==nil&&e.privateAppend==nil&&e.privateAppendPhases==nil&&e.ordinaryResource==nil&&typedIRReadableStraightBlock(e.p,fn,e.p.readableModulePlan)
+		e.archiveRunnable==nil&&e.privateAppend==nil&&e.privateAppendPhases==nil&&e.ordinaryResource==nil
+	straight:=structured&&typedIRReadableStraightBlock(e.p,fn,e.p.readableModulePlan)
+	var conditional *typedIRReadableTerminalIfPlan
+	if structured&&!straight{conditional=typedIRReadableTerminalIf(e.p,fn,e.p.readableModulePlan)}
+	dispatch:=!straight&&conditional==nil
 	if e.functionHasDefer(){
 		if !e.functionNamedResults(){b.WriteString("return ")}
 		if e.recoverPlan!=nil{
@@ -722,9 +726,23 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 			b.WriteString("crate::typed_ir_goexit::with_defers(|go_deferred| {\n")
 		}
 	}
-	if !straight{fmt.Fprintf(&b,"let mut pc: u32 = %d;\nloop {\nmatch pc {\n",fn.Entry)}
-	for _,block:=range fn.Blocks[1:]{
-		if !straight{fmt.Fprintf(&b,"%d => {\n",block.ID)}
+	if dispatch{fmt.Fprintf(&b,"let mut pc: u32 = %d;\nloop {\nmatch pc {\n",fn.Entry)}
+	blocks:=fn.Blocks[1:]
+	if conditional!=nil{
+		blocks=make([]IRBlock,0,4)
+		blocks=append(blocks,fn.Blocks[fn.Entry])
+		for _,path:=range [][]IRBlockID{conditional.yes,conditional.no}{
+			for _,id:=range path{blocks=append(blocks,fn.Blocks[id])}
+		}
+	}
+	for _,block:=range blocks{
+		if dispatch{fmt.Fprintf(&b,"%d => {\n",block.ID)}
+		if conditional!=nil{
+			switch block.ID{
+			case conditional.yes[0]:fmt.Fprintf(&b,"if %s {\n",e.value(conditional.condition))
+			case conditional.no[0]:b.WriteString("} else {\n")
+			}
+		}
 		if capture!=nil{
 			if block.ID!=fn.Entry||len(capture.boundaries)!=0{return "",fmt.Errorf("different actual initializer emitted entry block")}
 			capture.boundaries=append(capture.boundaries,capture.functionStart+b.Len())
@@ -753,6 +771,9 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 			if external!=nil{if err:=external.record(e,block.ID,index,i,start,x);err!=nil{return "",err}}
 			if capsule!=nil{if err:=capsule.record(e,block.ID,index,i,start,x);err!=nil{return "",err}}
 		}
+		// The exact proved branch/jump become the surrounding structured
+		// Rust syntax. Every return still uses the original terminator.
+		if conditional!=nil&&(block.ID==fn.Entry||block.ID==conditional.jump){continue}
 		termStart:=b.Len()
 		x,err:=e.terminator(block.Term);if err!=nil{
             if e.archiveLibrary!=nil{
@@ -764,9 +785,10 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		if capsule!=nil&&capsule.program.carrierPhysical!=nil{
 			if err:=capsule.program.carrierPhysical.record(capsule,e,block.ID,len(block.Instrs),block.Term.Span,true,termStart,x);err!=nil{return "",err}
 		}
-		if !straight{b.WriteString("}\n")}
+		if dispatch{b.WriteString("}\n")}
+		if conditional!=nil&&block.ID==conditional.no[len(conditional.no)-1]{b.WriteString("}\n")}
 	}
-	if !straight{b.WriteString("_ => unreachable!(\"invalid Go IR program counter\"),\n}\n}\n")}
+	if dispatch{b.WriteString("_ => unreachable!(\"invalid Go IR program counter\"),\n}\n}\n")}
 	if e.functionHasDefer(){
 		b.WriteString("});\n")
 		if e.functionNamedResults(){b.WriteString("return "+e.namedResultExpression()+";\n")}
