@@ -159,7 +159,7 @@ func main(){println(ledger.Normalize(3), dep.Adjust(2))}
             t.Fatal("missing actual overlapping prior maintained declaration evidence")
         }
         if _,ok:=declarations[localID];ok{t.Fatal("manual-cut source helper falsely requires a generated maintenance row")}
-        if _,ok:=typedIRManualDependencyReadPrevious(body,maintenance);!ok{t.Fatal("actual review sidecar cannot be read as prior evidence")}
+        if _,ok:=typedIRManualDependencyReadPrevious(body,maintenance,read(out,typedIRProjectOwnershipPath));!ok{t.Fatal("actual review sidecar cannot be read as prior evidence")}
         var ownership typedIRProjectOwnership
         if err=json.Unmarshal(read(out,typedIRProjectOwnershipPath),&ownership);err!=nil{t.Fatal(err)}
         found:=false
@@ -231,24 +231,25 @@ func main(){println(ledger.Normalize(3), dep.Adjust(2))}
     // The strict prior observation decoder must not turn unbound/invalid
     // sidecar content into checked previous evidence. No physical prior
     // tree is edited or re-pinned for this test.
+    thirdLedger:=read(refreshed,typedIRProjectOwnershipPath)
     var invalid typedIRManualDirectDependencyReport
     if err=json.Unmarshal(read(refreshed,typedIRManualDirectDependencyReviewPath),&invalid);err!=nil{t.Fatal(err)}
     invalid.SourceSHA256=strings.Repeat("0",64)
     bad,err:=json.Marshal(invalid);if err!=nil{t.Fatal(err)}
-    if _,ok:=typedIRManualDependencyReadPrevious(bad,thirdMaintenance);ok{t.Fatal("unbound previous review accepted")}
+    if _,ok:=typedIRManualDependencyReadPrevious(bad,thirdMaintenance,thirdLedger);ok{t.Fatal("unbound previous review accepted")}
     if err=json.Unmarshal(read(refreshed,typedIRManualDirectDependencyReviewPath),&invalid);err!=nil{t.Fatal(err)}
     invalid.Owners[0].Comparison="invented_comparison"
     bad,err=json.Marshal(invalid);if err!=nil{t.Fatal(err)}
-    if _,ok:=typedIRManualDependencyReadPrevious(bad,thirdMaintenance);ok{t.Fatal("invalid previous comparison state accepted")}
+    if _,ok:=typedIRManualDependencyReadPrevious(bad,thirdMaintenance,thirdLedger);ok{t.Fatal("invalid previous comparison state accepted")}
     if err=json.Unmarshal(read(refreshed,typedIRManualDirectDependencyReviewPath),&invalid);err!=nil{t.Fatal(err)}
     invalid.Owners[0].Changes[0].Status="invented_change"
     bad,err=json.Marshal(invalid);if err!=nil{t.Fatal(err)}
-    if _,ok:=typedIRManualDependencyReadPrevious(bad,thirdMaintenance);ok{t.Fatal("invalid previous change shape accepted")}
+    if _,ok:=typedIRManualDependencyReadPrevious(bad,thirdMaintenance,thirdLedger);ok{t.Fatal("invalid previous change shape accepted")}
     var partial map[string]json.RawMessage
     if err=json.Unmarshal(read(refreshed,typedIRManualDirectDependencyReviewPath),&partial);err!=nil{t.Fatal(err)}
     delete(partial,"transitive_dependencies_analyzed")
     bad,err=json.Marshal(partial);if err!=nil{t.Fatal(err)}
-    if _,ok:=typedIRManualDependencyReadPrevious(bad,thirdMaintenance);ok{t.Fatal("missing previous report scope flag accepted")}
+    if _,ok:=typedIRManualDependencyReadPrevious(bad,thirdMaintenance,thirdLedger);ok{t.Fatal("missing previous report scope flag accepted")}
     previousRaw:=read(refreshed,typedIRManualDirectDependencyReviewPath)
     decodePhysical:=func()map[string]any{
         var actual map[string]any
@@ -272,7 +273,7 @@ func main(){println(ledger.Normalize(3), dep.Adjust(2))}
                 if kind!="owner"{target=physicalSite(doc,kind)}
                 if omit{delete(target,key)}else{target[key]=nil}
                 changed,err:=json.Marshal(doc);if err!=nil{t.Fatal(err)}
-                if _,ok:=typedIRManualDependencyReadPrevious(changed,thirdMaintenance);ok{
+                if _,ok:=typedIRManualDependencyReadPrevious(changed,thirdMaintenance,thirdLedger);ok{
                     t.Fatal("missing/null required previous numeric observation accepted",kind,key,omit)
                 }
             }
@@ -284,7 +285,7 @@ func main(){println(ledger.Normalize(3), dep.Adjust(2))}
     physicalSite(zero,"direct")["start"]=0
     physicalSite(zero,"unknown")["start"]=0
     bad,err=json.Marshal(zero);if err!=nil{t.Fatal(err)}
-    if _,ok:=typedIRManualDependencyReadPrevious(bad,thirdMaintenance);!ok{t.Fatal("explicit structurally valid zero was mistaken for omitted/null")}
+    if _,ok:=typedIRManualDependencyReadPrevious(bad,thirdMaintenance,thirdLedger);!ok{t.Fatal("explicit structurally valid zero was mistaken for omitted/null")}
     // Contradictory but well-shaped source fields cannot be authenticated
     // by the independently verified prior ownership bytes. Bind them to
     // the actual overlapping generated Adjust maintenance row, without
@@ -304,7 +305,39 @@ func main(){println(ledger.Normalize(3), dep.Adjust(2))}
         }
         if !typedIRManualDependencyValidSource(*target){t.Fatal("adverse source row should be otherwise well-shaped",field)}
         bad,err=json.Marshal(contradiction);if err!=nil{t.Fatal(err)}
-        if _,ok:=typedIRManualDependencyReadPrevious(bad,thirdMaintenance);ok{t.Fatal("contradictory overlapping prior source evidence accepted",field)}
+        if _,ok:=typedIRManualDependencyReadPrevious(bad,thirdMaintenance,thirdLedger);ok{t.Fatal("contradictory overlapping prior source evidence accepted",field)}
+    }
+    // The source-only local helper's file has no maintenance
+    // declaration row, but its verified Go counterpart independently
+    // records the actual source file identity.
+    ownership,err:=typedIRProjectDecodeOwnership(thirdLedger)
+    if err!=nil{t.Fatal(err)}
+    const helperFile="ledger/helpers.go"
+    counterpartFound:=false
+    for _,row:=range ownership.Files{
+        if row.Role==typedIRProjectCounterpartRole&&row.Input==helperFile{
+            counterpartFound=true
+            if row.Owner!=module+"/ledger"||row.InputSHA256!=thirdOwner.Direct[1].Source.GoSHA256{
+                t.Fatal("different actual source-only helper counterpart evidence")
+            }
+        }
+    }
+    for _,row:=range thirdMaintenance.Declarations{if row.GoFile==helperFile{t.Fatal("source-only helper file unexpectedly maintained")}}
+    if !counterpartFound||thirdOwner.Direct[1].Source.ID!=localID{t.Fatal("missing actual source-only helper counterpart control")}
+    if !typedIRManualDependencyMatchesCounterpart(nil,helperFile,module+"/ledger",thirdOwner.Direct[1].Source.GoSHA256){
+        t.Fatal("source-only helper incorrectly requires a counterpart")
+    }
+    for _,alter:=range []func(*typedIRManualDependencySource){
+        func(s *typedIRManualDependencySource){s.GoSHA256=strings.Repeat("c",64)},
+        func(s *typedIRManualDependencySource){s.Package+="/different";s.ID="go.func/v1:"+s.Package+"#"+s.Function},
+    }{
+        var adverse typedIRManualDirectDependencyReport
+        if err=json.Unmarshal(previousRaw,&adverse);err!=nil{t.Fatal(err)}
+        target:=&adverse.Owners[0].Direct[1].Source
+        alter(target)
+        if *target==thirdOwner.Direct[1].Source||!typedIRManualDependencyValidSource(*target){t.Fatal("invalid source-only counterpart contradiction")}
+        bad,e:=json.Marshal(adverse);if e!=nil{t.Fatal(e)}
+        if _,ok:=typedIRManualDependencyReadPrevious(bad,thirdMaintenance,thirdLedger);ok{t.Fatal("contradictory verified source-only counterpart accepted")}
     }
     for j,options:=range [][]string{
         {"--manual-dependency-review"},
@@ -403,6 +436,7 @@ func Second(value int64)int64{return shared(value)+3}
     if err=cmd.Run();err!=nil{t.Fatal("actual two-owner ordinary source-only generation",err,stderr.String())}
     read:=func(name string)[]byte{raw,e:=os.ReadFile(filepath.Join(out,name));if e!=nil{t.Fatal(e)};return raw}
     sidecar:=read(typedIRManualDirectDependencyReviewPath)
+    ledgerRaw:=read(typedIRProjectOwnershipPath)
     prior,err:=typedIRMaintenanceDecode(read(typedIRManualMaintenancePath))
     if err!=nil{t.Fatal(err)}
     var report typedIRManualDirectDependencyReport
@@ -414,7 +448,7 @@ func Second(value int64)int64{return shared(value)+3}
         t.Fatal("actual independent owners did not observe one shared source with distinct sites")
     }
     for _,row:=range prior.Declarations{if row.ID==prefix+"shared"{t.Fatal("source-only shared target unexpectedly acquired maintenance row")}}
-    if _,ok:=typedIRManualDependencyReadPrevious(sidecar,prior);!ok{t.Fatal("consistent shared prior source refused")}
+    if _,ok:=typedIRManualDependencyReadPrevious(sidecar,prior,ledgerRaw);!ok{t.Fatal("consistent shared prior source refused")}
     // Alter one owner's evidence only in memory: each record individually
     // remains well-shaped but the repeated source ID cannot disagree.
     for _,alter:=range []func(*typedIRManualDependencySource){
@@ -427,7 +461,7 @@ func Second(value int64)int64{return shared(value)+3}
         alter(target)
         if *target==left.Direct[0].Source||!typedIRManualDependencyValidSource(*target){t.Fatal("invalid contradictory-source fixture")}
         bad,e:=json.Marshal(adverse);if e!=nil{t.Fatal(e)}
-        if _,ok:=typedIRManualDependencyReadPrevious(bad,prior);ok{t.Fatal("conflicting repeated source-only dependency accepted")}
+        if _,ok:=typedIRManualDependencyReadPrevious(bad,prior,ledgerRaw);ok{t.Fatal("conflicting repeated source-only dependency accepted")}
     }
     // Repeated direct source records can agree by declaration ID but
     // still contradict the same physical file's maintained owner rows.
@@ -446,7 +480,7 @@ func Second(value int64)int64{return shared(value)+3}
             t.Fatal("invalid agreeing contradictory-file fixture")
         }
         bad,e:=json.Marshal(adverse);if e!=nil{t.Fatal(e)}
-        if _,ok:=typedIRManualDependencyReadPrevious(bad,prior);ok{t.Fatal("conflicting same-file evidence accepted")}
+        if _,ok:=typedIRManualDependencyReadPrevious(bad,prior,ledgerRaw);ok{t.Fatal("conflicting same-file evidence accepted")}
     }
     if !bytes.Equal(sidecar,read(typedIRManualDirectDependencyReviewPath)){t.Fatal("in-memory control changed physical sidecar")}
     for rel,body:=range files{

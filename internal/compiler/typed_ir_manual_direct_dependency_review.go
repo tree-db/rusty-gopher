@@ -17,7 +17,7 @@ import (
 )
 
 const typedIRManualDirectDependencyReviewPath="go2rust-manual-direct-dependencies.json"
-const typedIRManualDirectDependencyReviewSchema="go2rust-manual-direct-dependencies/v2"
+const typedIRManualDirectDependencyReviewSchema="go2rust-manual-direct-dependencies/v3"
 
 type typedIRManualDependencySource struct{
     ID string `json:"id"`
@@ -29,6 +29,7 @@ type typedIRManualDependencySource struct{
     DeclarationSHA256 string `json:"declaration_sha256"`
     BodySHA256 string `json:"body_sha256"`
     GoSignature string `json:"go_signature"`
+    ResolvedSignatureState string `json:"resolved_signature_state"`
     ResolvedSignatureSHA256 string `json:"resolved_signature_sha256"`
 }
 type typedIRManualDependencySite struct{
@@ -75,9 +76,11 @@ type typedIRManualDirectDependencyReport struct{
 }
 
 func typedIRManualDependencySourceFor(row typedIRDiagnosticDeclaration,resolved string)typedIRManualDependencySource{
+    state:="available"
+    if resolved==""{state="unavailable"}
     return typedIRManualDependencySource{ID:row.ID,Package:row.Package,Function:row.Function,GoFile:row.GoFile,
         GoSHA256:row.GoSHA256,GoFileVersion:row.GoFileVersion,DeclarationSHA256:row.DeclarationSHA256,
-        BodySHA256:row.BodySHA256,GoSignature:row.GoSignature,ResolvedSignatureSHA256:resolved}
+        BodySHA256:row.BodySHA256,GoSignature:row.GoSignature,ResolvedSignatureState:state,ResolvedSignatureSHA256:resolved}
 }
 
 func typedIRManualDependencySiteFor(p *IRProgram,file IRFileID,node ast.Node)(typedIRManualDependencySite,error){
@@ -154,10 +157,8 @@ func typedIRManualObserveDirectDependencies(p *IRProgram,d *typedIRManualDecl,in
                 if e==nil{resolved=fingerprint}
                 resolvedSignatures[origin]=resolved
             }
-            if resolved==""{
-                review.UnknownSites=append(review.UnknownSites,typedIRManualUnknownDependency{Kind:"unproved_resolved_signature",Site:site})
-                return true
-            }
+            // Source identity/body/sites are checked independently of
+            // whether the resolved signature shape can be fingerprinted.
             dependency=&typedIRManualDirectDependency{Source:typedIRManualDependencySourceFor(target,resolved),Sites:[]typedIRManualDependencySite{}}
             deps[target.ID]=dependency
         }
@@ -176,12 +177,14 @@ func typedIRManualDependencyValidSite(site typedIRManualDependencySite)bool{
 func typedIRManualDependencyValidSource(s typedIRManualDependencySource)bool{
     return s.Package!=""&&!strings.Contains(s.Package,"#")&&token.IsIdentifier(s.Function)&&s.Function!="_"&&s.ID=="go.func/v1:"+s.Package+"#"+s.Function&&
         typedIRManualRelative(s.GoFile,".go")&&typedIRManualCanonicalDigest(s.GoSHA256)&&version.IsValid(s.GoFileVersion)&&
-        typedIRManualCanonicalDigest(s.DeclarationSHA256)&&typedIRManualCanonicalDigest(s.BodySHA256)&&s.GoSignature!=""&&typedIRManualCanonicalDigest(s.ResolvedSignatureSHA256)
+        typedIRManualCanonicalDigest(s.DeclarationSHA256)&&typedIRManualCanonicalDigest(s.BodySHA256)&&s.GoSignature!=""&&
+        (s.ResolvedSignatureState=="available"&&typedIRManualCanonicalDigest(s.ResolvedSignatureSHA256)||
+            s.ResolvedSignatureState=="unavailable"&&s.ResolvedSignatureSHA256=="")
 }
 func typedIRManualDependencyUnknownKind(kind string)bool{
     switch kind{
     case "nested_function_literal_not_traversed","method_or_interface_call","indexed_or_explicit_generic_call",
-        "indirect_or_unproved_call","generic_call_not_observed","stock_or_nonlocal_call","direct_body_not_observed","unproved_resolved_signature":
+        "indirect_or_unproved_call","generic_call_not_observed","stock_or_nonlocal_call","direct_body_not_observed":
         return true
     }
     return false
@@ -205,8 +208,9 @@ func typedIRManualDependencyValidPreviousChanges(row typedIRManualDependencyOwne
     }else if row.Comparison!=previousState{return false}
     if row.Comparison!="compared_direct_observations"&&len(row.Changes)!=0{return false}
     direct:=map[string]bool{}
-    for _,d:=range row.Direct{direct[d.Source.ID]=true}
-    fieldOrder:=map[string]int{"go_file":1,"go_file_version":2,"declaration_sha256":3,"body_sha256":4,"go_signature":5,"resolved_signature_sha256":6}
+    available:=map[string]bool{}
+    for _,d:=range row.Direct{direct[d.Source.ID]=true;available[d.Source.ID]=d.Source.ResolvedSignatureState=="available"}
+    fieldOrder:=map[string]int{"go_file":1,"go_file_version":2,"declaration_sha256":3,"body_sha256":4,"go_signature":5,"resolved_signature_state":6,"resolved_signature_sha256":7}
     for i,change:=range row.Changes{
         if !typedIRManualDependencyValidID(change.ID)||i>0&&row.Changes[i-1].ID>=change.ID{return false}
         switch change.Status{
@@ -217,8 +221,11 @@ func typedIRManualDependencyValidPreviousChanges(row typedIRManualDependencyOwne
         case "changed_direct_declaration":
             if !direct[change.ID]||len(change.ChangedFields)==0{return false}
             last:=0
+            stateChanged:=false
             for _,field:=range change.ChangedFields{
                 index:=fieldOrder[field];if index<=last{return false};last=index
+                if field=="resolved_signature_state"{stateChanged=true}
+                if field=="resolved_signature_sha256"&&(stateChanged||!available[change.ID]){return false}
             }
         default:return false
         }
@@ -238,7 +245,13 @@ type typedIRManualDependencyPhysicalSite struct{
 type typedIRManualDependencyPhysicalOwner struct{
     BuiltinCalls json.RawMessage `json:"builtin_calls"`
     TypeConversions json.RawMessage `json:"type_conversions"`
-    Direct []struct{Sites []typedIRManualDependencyPhysicalSite `json:"sites"`} `json:"direct"`
+    Direct []struct{
+        Source struct{
+            ResolvedSignatureState json.RawMessage `json:"resolved_signature_state"`
+            ResolvedSignatureSHA256 json.RawMessage `json:"resolved_signature_sha256"`
+        } `json:"source"`
+        Sites []typedIRManualDependencyPhysicalSite `json:"sites"`
+    } `json:"direct"`
     UnknownSites []struct{Site typedIRManualDependencyPhysicalSite `json:"site"`} `json:"unknown_sites"`
 }
 func typedIRManualDependencyExplicitNumber(raw json.RawMessage)bool{
@@ -250,11 +263,19 @@ func(s typedIRManualDependencyPhysicalSite) complete()bool{
     return typedIRManualDependencyExplicitNumber(s.Start)&&typedIRManualDependencyExplicitNumber(s.End)&&
         typedIRManualDependencyExplicitNumber(s.Line)&&typedIRManualDependencyExplicitNumber(s.Column)
 }
+func typedIRManualDependencyExplicitString(raw json.RawMessage,want string)bool{
+    if len(raw)==0||string(bytes.TrimSpace(raw))=="null"{return false}
+    var value string
+    return json.Unmarshal(raw,&value)==nil&&value==want
+}
+
 func typedIRManualDependencyCompleteNumericFields(physical typedIRManualDependencyPhysicalOwner,checked typedIRManualDependencyOwnerReview)bool{
     if !typedIRManualDependencyExplicitNumber(physical.BuiltinCalls)||!typedIRManualDependencyExplicitNumber(physical.TypeConversions)||
         len(physical.Direct)!=len(checked.Direct)||len(physical.UnknownSites)!=len(checked.UnknownSites){return false}
     for j,d:=range physical.Direct{
-        if len(d.Sites)!=len(checked.Direct[j].Sites){return false}
+        if len(d.Sites)!=len(checked.Direct[j].Sites)||
+            !typedIRManualDependencyExplicitString(d.Source.ResolvedSignatureState,checked.Direct[j].Source.ResolvedSignatureState)||
+            !typedIRManualDependencyExplicitString(d.Source.ResolvedSignatureSHA256,checked.Direct[j].Source.ResolvedSignatureSHA256){return false}
         for _,site:=range d.Sites{if !site.complete(){return false}}
     }
     for _,u:=range physical.UnknownSites{if !u.Site.complete(){return false}}
@@ -332,11 +353,23 @@ func typedIRManualDependencyBindFile(files map[string]typedIRManualDependencyFil
     return true
 }
 
+// Only existing counterpart rows from the already verified physical
+// generation are comparison evidence. No counterpart is required for an
+// observed source-only target; no new source or output is read here.
+func typedIRManualDependencyMatchesCounterpart(counterparts map[string]typedIRProjectOwnedFile,path,pkg,digest string)bool{
+    row,ok:=counterparts[path]
+    return !ok||row.Owner==pkg&&row.InputSHA256==digest
+}
+
 // Prior observations are only evidence from the already verified previous
 // owned file tree. Invalid or missing evidence never implies unchanged
 // dependencies, and does not participate in the active manual contract.
-func typedIRManualDependencyReadPrevious(raw []byte,prior *typedIRManualMaintenanceReport)(map[string]typedIRManualDependencyOwnerReview,bool){
+func typedIRManualDependencyReadPrevious(raw []byte,prior *typedIRManualMaintenanceReport,verifiedOwnership []byte)(map[string]typedIRManualDependencyOwnerReview,bool){
     if prior==nil||prior.Schema!="go2rust-manual-maintenance/v1"||len(raw)==0{return nil,false}
+    ownership,ownershipErr:=typedIRProjectDecodeOwnership(verifiedOwnership)
+    if ownershipErr!=nil{return nil,false}
+    counterparts:=map[string]typedIRProjectOwnedFile{}
+    for _,row:=range ownership.Files{if row.Role==typedIRProjectCounterpartRole{counterparts[row.Input]=row}}
     check:=json.NewDecoder(bytes.NewReader(raw))
     if err:=typedIRManualJSONValue(check);err!=nil{return nil,false}
     if _,err:=check.Token();err!=io.EOF{return nil,false}
@@ -366,7 +399,8 @@ func typedIRManualDependencyReadPrevious(raw []byte,prior *typedIRManualMaintena
     files:=map[string]typedIRManualDependencyFileEvidence{}
     for _,row:=range prior.Declarations{
         if _,exists:=maintained[row.ID];exists{return nil,false}
-        if !typedIRManualDependencyBindFile(files,row.GoFile,row.Package,row.GoSHA256,row.GoFileVersion){return nil,false}
+        if !typedIRManualDependencyBindFile(files,row.GoFile,row.Package,row.GoSHA256,row.GoFileVersion)||
+            !typedIRManualDependencyMatchesCounterpart(counterparts,row.GoFile,row.Package,row.GoSHA256){return nil,false}
         maintained[row.ID]=row
         if row.Ownership=="manual"{expected[row.ID]=row.BodySHA256}
     }
@@ -381,7 +415,8 @@ func typedIRManualDependencyReadPrevious(raw []byte,prior *typedIRManualMaintena
             if !typedIRManualDependencyValidSource(d.Source)||len(d.Sites)==0||j>0&&row.Direct[j-1].Source.ID>=d.Source.ID{return nil,false}
             if declaration,exists:=maintained[d.Source.ID];exists&&!typedIRManualDependencyMatchesMaintenance(d.Source,declaration){return nil,false}
             if previous,exists:=sources[d.Source.ID];exists&&previous!=d.Source{return nil,false}
-            if !typedIRManualDependencyBindFile(files,d.Source.GoFile,d.Source.Package,d.Source.GoSHA256,d.Source.GoFileVersion){return nil,false}
+            if !typedIRManualDependencyBindFile(files,d.Source.GoFile,d.Source.Package,d.Source.GoSHA256,d.Source.GoFileVersion)||
+                !typedIRManualDependencyMatchesCounterpart(counterparts,d.Source.GoFile,d.Source.Package,d.Source.GoSHA256){return nil,false}
             sources[d.Source.ID]=d.Source
             for _,site:=range d.Sites{if !typedIRManualDependencyValidSite(site){return nil,false}}
         }
@@ -401,7 +436,10 @@ func typedIRManualDependencyChangedFields(old,now typedIRManualDependencySource)
     if old.DeclarationSHA256!=now.DeclarationSHA256{fields=append(fields,"declaration_sha256")}
     if old.BodySHA256!=now.BodySHA256{fields=append(fields,"body_sha256")}
     if old.GoSignature!=now.GoSignature{fields=append(fields,"go_signature")}
-    if old.ResolvedSignatureSHA256!=now.ResolvedSignatureSHA256{fields=append(fields,"resolved_signature_sha256")}
+    if old.ResolvedSignatureState!=now.ResolvedSignatureState{fields=append(fields,"resolved_signature_state")}else if
+        old.ResolvedSignatureState=="available"&&now.ResolvedSignatureState=="available"&&old.ResolvedSignatureSHA256!=now.ResolvedSignatureSHA256{
+        fields=append(fields,"resolved_signature_sha256")
+    }
     return fields
 }
 
@@ -443,8 +481,9 @@ func(t *typedIRManualMaintenanceTxn) directDependencyReview(r *typedIRManualMain
         SourceSHA256:r.SourceSHA256,ManualManifestSHA256:r.ManualManifestSHA256,Scope:"checked_direct_local_receiverless_functions",
         Owners:[]typedIRManualDependencyOwnerReview{},PreviousObservation:"no_previous_generation",Limits:[]string{
             "Direct observations are checked original source calls, not the manually replaced generated IR or hand Rust behavior.",
-            "Unknown dynamic, method, generic, nonlocal, nested-literal and unproved resolved-signature sites do not establish a complete dependency list.",
+            "Unknown dynamic, method, generic, nonlocal and nested-literal sites do not establish a complete dependency list.",
             "Resolved source signature digests canonicalize checked aliases and concrete type shapes; nominal underlying definitions, layout and ABI are not established.",
+            "A direct target with unavailable signature evidence retains its checked source body and sites; unavailable signature evidence never establishes equality.",
             "Transitive calls, global or type dependencies and semantic behavior are not analyzed; unchanged direct observations are not equivalence.",
             "Previous direct observations are read from the verified prior owned generation; prior change labels are not used to infer current differences.",
             "This report neither changes manual admission nor grants candidate, promotion or provider authority.",
@@ -452,7 +491,7 @@ func(t *typedIRManualMaintenanceTxn) directDependencyReview(r *typedIRManualMain
     var prior map[string]typedIRManualDependencyOwnerReview
     if t.prior!=nil{
         previous,exists:=t.previousFiles[typedIRManualDirectDependencyReviewPath]
-        if !exists{report.PreviousObservation="previous_observations_missing"}else if checked,ok:=typedIRManualDependencyReadPrevious(previous,t.prior);ok{
+        if !exists{report.PreviousObservation="previous_observations_missing"}else if checked,ok:=typedIRManualDependencyReadPrevious(previous,t.prior,t.previousFiles[typedIRProjectOwnershipPath]);ok{
             prior=checked;report.PreviousObservation="verified_previous_observations"
         }else{report.PreviousObservation="previous_observations_unavailable"}
     }

@@ -40,10 +40,11 @@ func helper() Count{return 1}
 func nested() map[string][]Count{return nil}
 func nominalA() A{return 0}
 func nominalB() B{return 0}
-func unknown(value interface{ Check() }){}
+func unknown(value Interface){}
 `
     const aliases=`package ledger
 type Count = int32
+type Interface = interface{ Check() }
 type A int32
 type B int32
 `
@@ -95,21 +96,24 @@ type B int32
         if err!=nil{t.Fatal(err)}
         return found
     }
-    reportFor:=func(dir string)(typedIRManualDirectDependencyReport,*typedIRManualMaintenanceReport,map[string]typedIRManualDependencySource){
+    reportFor:=func(dir,wantSignatureState string)(typedIRManualDirectDependencyReport,*typedIRManualMaintenanceReport,map[string]typedIRManualDependencySource){
         var report typedIRManualDirectDependencyReport
         if err:=json.Unmarshal(read(dir,typedIRManualDirectDependencyReviewPath),&report);err!=nil||
-            report.Schema!="go2rust-manual-direct-dependencies/v2"||len(report.Owners)!=1||
+            report.Schema!="go2rust-manual-direct-dependencies/v3"||len(report.Owners)!=1||
             report.Owners[0].OwnerID!=prefix+"Normalize"||report.ManualAuthorityGranted||report.BehavioralQualification{
             t.Fatal("different actual resolved-signature review",err)
         }
         r:=report.Owners[0]
-        if len(r.UnknownSites)!=1||r.UnknownSites[0].Kind!="unproved_resolved_signature"{t.Fatal("unproved signature was not explicit")}
+        if len(r.UnknownSites)!=0{t.Fatal("known source target was lost as an unknown call")}
         targets:=map[string]typedIRManualDependencySource{}
         for _,d:=range r.Direct{
-            if !typedIRManualCanonicalDigest(d.Source.ResolvedSignatureSHA256)||len(d.Sites)!=1{t.Fatal("missing exact resolved signature evidence",d.Source.ID)}
+            if !typedIRManualDependencyValidSource(d.Source)||len(d.Sites)!=1{t.Fatal("missing exact checked direct source evidence",d.Source.ID)}
+            if d.Source.ID==prefix+"unknown"{
+                if d.Source.ResolvedSignatureState!=wantSignatureState{t.Fatal("wrong explicit signature availability",d.Source)}
+            }else if d.Source.ResolvedSignatureState!="available"{t.Fatal("missing expected resolved signature evidence",d.Source.ID)}
             targets[d.Source.ID]=d.Source
         }
-        if len(targets)!=4||targets[prefix+"nominalA"].ResolvedSignatureSHA256==targets[prefix+"nominalB"].ResolvedSignatureSHA256{
+        if len(targets)!=5||targets[prefix+"unknown"].ID==""||targets[prefix+"nominalA"].ResolvedSignatureSHA256==targets[prefix+"nominalB"].ResolvedSignatureSHA256{
             t.Fatal("distinct nominal source signature identity or source target census lost")
         }
         prior,err:=typedIRMaintenanceDecode(read(dir,typedIRManualMaintenancePath))
@@ -121,27 +125,56 @@ type B int32
     }
     firstDir:=filepath.Join(root,"first")
     run(firstDir,"")
-    first,prior,left:=reportFor(firstDir)
+    first,prior,left:=reportFor(firstDir,"unavailable")
     firstRaw:=read(firstDir,typedIRManualDirectDependencyReviewPath)
-    if _,ok:=typedIRManualDependencyReadPrevious(firstRaw,prior);!ok{t.Fatal("actual v2 resolved prior evidence refused")}
-    // A v1 or missing-digest prior observation has no canonical signature
-    // evidence; the decoder must not interpret it as unchanged.
-    for _,legacy:=range []bool{true,false}{
+    firstLedger:=read(firstDir,typedIRProjectOwnershipPath)
+    if _,ok:=typedIRManualDependencyReadPrevious(firstRaw,prior,firstLedger);!ok{t.Fatal("actual v3 prior evidence refused")}
+    // Older schemas do not establish the v3 explicit evidence state.
+    for _,legacy:=range []string{"go2rust-manual-direct-dependencies/v1","go2rust-manual-direct-dependencies/v2"}{
         var old map[string]any
         if err=json.Unmarshal(firstRaw,&old);err!=nil{t.Fatal(err)}
-        if legacy{old["schema"]="go2rust-manual-direct-dependencies/v1"}
-        owners:=old["owners"].([]any)
-        direct:=owners[0].(map[string]any)["direct"].([]any)
-        delete(direct[0].(map[string]any)["source"].(map[string]any),"resolved_signature_sha256")
+        old["schema"]=legacy
         altered,e:=json.Marshal(old);if e!=nil{t.Fatal(e)}
-        if _,ok:=typedIRManualDependencyReadPrevious(altered,prior);ok{t.Fatal("missing canonical signature evidence was accepted")}
+        if _,ok:=typedIRManualDependencyReadPrevious(altered,prior,firstLedger);ok{t.Fatal("legacy signature evidence was accepted")}
+    }
+    // Explicit unavailable is a legitimate direct observation. Omitted
+    // or null evidence, and contradictory digest/state combinations are
+    // malformed rather than another spelling for unavailable.
+    for _,field:=range []string{"resolved_signature_state","resolved_signature_sha256"}{
+        for _,omit:=range []bool{true,false}{
+            var doc map[string]any
+            if err=json.Unmarshal(firstRaw,&doc);err!=nil{t.Fatal(err)}
+            direct:=doc["owners"].([]any)[0].(map[string]any)["direct"].([]any)
+            var record map[string]any
+            for _,row:=range direct{
+                source:=row.(map[string]any)["source"].(map[string]any)
+                if source["id"]==prefix+"unknown"{record=source}
+            }
+            if record==nil{t.Fatal("missing actual unavailable direct source record")}
+            if omit{delete(record,field)}else{record[field]=nil}
+            altered,e:=json.Marshal(doc);if e!=nil{t.Fatal(e)}
+            if _,ok:=typedIRManualDependencyReadPrevious(altered,prior,firstLedger);ok{t.Fatal("missing/null required signature observation accepted",field,omit)}
+        }
+    }
+    for _,alter:=range []func(*typedIRManualDependencySource){
+        func(s *typedIRManualDependencySource){s.ResolvedSignatureState="available"},
+        func(s *typedIRManualDependencySource){s.ResolvedSignatureSHA256=strings.Repeat("f",64)},
+    }{
+        var adverse typedIRManualDirectDependencyReport
+        if err=json.Unmarshal(firstRaw,&adverse);err!=nil{t.Fatal(err)}
+        for i:=range adverse.Owners[0].Direct{
+            row:=&adverse.Owners[0].Direct[i].Source
+            if row.ID==prefix+"unknown"{alter(row)}
+        }
+        altered,e:=json.Marshal(adverse);if e!=nil{t.Fatal(e)}
+        if _,ok:=typedIRManualDependencyReadPrevious(altered,prior,firstLedger);ok{t.Fatal("contradictory signature availability accepted")}
     }
     firstCensus:=census(firstDir)
     files["ledger/types.go"]=strings.Replace(aliases,"Count = int32","Count = int64",1)
     write("ledger/types.go",files["ledger/types.go"])
     secondDir:=filepath.Join(root,"second")
     run(secondDir,firstDir)
-    second,_,right:=reportFor(secondDir)
+    second,_,right:=reportFor(secondDir,"unavailable")
     if second.PreviousObservation!="verified_previous_observations"||second.Owners[0].Comparison!="compared_direct_observations"||
         first.Owners[0].OwnerBodySHA256!=second.Owners[0].OwnerBodySHA256||first.ManualManifestSHA256!=second.ManualManifestSHA256{
         t.Fatal("alias-only regeneration changed actual owner binding or previous evidence")
@@ -160,7 +193,54 @@ type B int32
             t.Fatal("different actual resolved-signature change label",change)
         }
     }
-    if !reflect.DeepEqual(firstCensus,census(firstDir)){t.Fatal("prior owned generation changed")}
+    secondCensus:=census(secondDir)
+    // Keep the signature unavailable and edit only its known checked
+    // helper body. It remains a direct target; body evidence still changes.
+    files["ledger/helpers.go"]=strings.Replace(helpers,"func unknown(value Interface){}","func unknown(value Interface){_ = value}",1)
+    write("ledger/helpers.go",files["ledger/helpers.go"])
+    thirdDir:=filepath.Join(root,"third")
+    run(thirdDir,secondDir)
+    third,_,afterBody:=reportFor(thirdDir,"unavailable")
+    changes=third.Owners[0].Changes
+    if len(changes)!=1||changes[0].ID!=prefix+"unknown"||changes[0].Status!="changed_direct_declaration"||
+        !slices.Equal(changes[0].ChangedFields,[]string{"declaration_sha256","body_sha256"})||
+        right[prefix+"unknown"].BodySHA256==afterBody[prefix+"unknown"].BodySHA256{
+        t.Fatal("known direct helper body change lost when signature unavailable",changes)
+    }
+    thirdCensus:=census(thirdDir)
+    // Change only the separate alias target from unproved anonymous
+    // interface methods to an admitted empty interface. The same direct
+    // helper's signature evidence becomes available, not added/removed.
+    files["ledger/types.go"]=strings.Replace(files["ledger/types.go"],"Interface = interface{ Check() }","Interface = any",1)
+    write("ledger/types.go",files["ledger/types.go"])
+    fourthDir:=filepath.Join(root,"fourth")
+    run(fourthDir,thirdDir)
+    fourth,_,afterAvailability:=reportFor(fourthDir,"available")
+    changes=fourth.Owners[0].Changes
+    if len(changes)!=1||changes[0].ID!=prefix+"unknown"||changes[0].Status!="changed_direct_declaration"||
+        !slices.Equal(changes[0].ChangedFields,[]string{"resolved_signature_state"}){
+        t.Fatal("signature-evidence availability transition was not distinguished",changes)
+    }
+    // A previous change label cannot claim both a transition in
+    // evidence availability and an observed resolved digest difference.
+    // A digest-change label also requires an available current digest.
+    for _,dir:=range []string{thirdDir,fourthDir}{
+        var altered typedIRManualDirectDependencyReport
+        if err=json.Unmarshal(read(dir,typedIRManualDirectDependencyReviewPath),&altered);err!=nil{t.Fatal(err)}
+        altered.Owners[0].Changes[0].ChangedFields=append(altered.Owners[0].Changes[0].ChangedFields,"resolved_signature_sha256")
+        maintenance,e:=typedIRMaintenanceDecode(read(dir,typedIRManualMaintenancePath));if e!=nil{t.Fatal(e)}
+        bad,e:=json.Marshal(altered);if e!=nil{t.Fatal(e)}
+        if _,ok:=typedIRManualDependencyReadPrevious(bad,maintenance,read(dir,typedIRProjectOwnershipPath));ok{
+            t.Fatal("contradictory prior signature change label accepted")
+        }
+    }
+    old,newSource:=afterBody[prefix+"unknown"],afterAvailability[prefix+"unknown"]
+    old.ResolvedSignatureState=newSource.ResolvedSignatureState
+    old.ResolvedSignatureSHA256=newSource.ResolvedSignatureSHA256
+    if old!=newSource{t.Fatal("fixture changed direct helper body/display outside availability")}
+    if !reflect.DeepEqual(firstCensus,census(firstDir))||!reflect.DeepEqual(secondCensus,census(secondDir))||!reflect.DeepEqual(thirdCensus,census(thirdDir)){
+        t.Fatal("prior owned generation changed")
+    }
     for rel,body:=range files{
         got,e:=os.ReadFile(filepath.Join(source,filepath.FromSlash(rel)))
         if e!=nil||string(got)!=body{t.Fatal("source or hand asset changed",rel,e)}
