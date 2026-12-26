@@ -1,0 +1,3 @@
+module example.org/resourcefactoryadverse
+
+go 1.23
