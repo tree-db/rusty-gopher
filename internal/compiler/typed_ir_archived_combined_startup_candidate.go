@@ -25,6 +25,9 @@ type typedIROwnedArchivedCombinedStartupCandidate struct {
  planner *typedIRInterfacePlanner
  failure string
  report *typedIROwnedV11GraphReport
+ projected *typedIRArchivedProjectedMethodsPlan
+ projectedGuardIR *typedIRArchivedGuardedOwnerProjectionIR
+ projectedResultIR *typedIRArchivedProjectedResultFieldIR
 }
 
 func typedIROwnedArchivedCombinedSourceScope(source *IRProgram,q *typedIRInstanceGraph)bool{
@@ -36,6 +39,20 @@ func typedIROwnedArchivedCombinedSourceScope(source *IRProgram,q *typedIRInstanc
  c.disposition.selection.program!=source||cut.entryOnly||cut.deferredStartup!=nil||cut.dynamicRoots!=c.dynamic||
  c.dynamic==nil||c.dynamic.program!=source||c.dynamic.roster==nil||c.dynamic.owner==nil||
  cut.startup!=c.startup||cut.registration!=c.registration||c.entry==nil||c.failure!=""{return false}
+ if c.projected!=nil{
+  projected:=c.projected
+  if projected.promote==nil||projected.target==nil||projected.lower==nil||projected.promote.origin==nil||projected.target.origin==nil||projected.lower.origin==nil{return false}
+  row,ok:=cut.rows[projected.lower.origin]
+  if source.ownedV7==nil||projected.source!=source||projected.SourceAuthority||projected.input==nil||projected.input.observer.combined!=source.ownedV7.archiveCombined||
+   !ok||row.ID!=projected.Lower.Declaration||row.origin!=projected.lower.origin||cut.rows[projected.promote.origin].origin!=nil{
+    return false
+   }
+  for _,d:=range []*typedIRDiagnosticDeclaration{projected.promote,projected.target,projected.lower}{
+   ids:=q.byOrigin[d.origin];if len(ids)!=1{return false}
+   inst:=q.Instance(ids[0]);if inst==nil||inst.External||inst.Decl!=d.decl||inst.Origin!=d.origin{return false}
+   if d==projected.lower{if cut.seen[inst.ID]!=d.ID{return false}}else if cut.seen[inst.ID]!=""{return false}
+  }
+ }
  // The graph builder has already rejoined every retained source root
  // through C's exact source disposition and pointer selection.
  return true
@@ -55,7 +72,7 @@ func typedIROwnedArchivedCombinedIRPlanner(p *IRProgram,b *typedIRInstanceBindin
 
 func typedIROwnedArchivedBuildCombinedStartupCandidate(p *IRProgram,m typedIROwnedV11Manifest,
  disposition *typedIROwnedArchivedStartupDispositionPlan,dynamic *typedIROwnedV12EntryDynamicRoots,
- startup *typedIRArchivedOwnedStartupAdapterPlan,registration *typedIRArchivedOwnedCallableRegistrationPlan)(*typedIROwnedArchivedCombinedStartupCandidate,error){
+ startup *typedIRArchivedOwnedStartupAdapterPlan,registration *typedIRArchivedOwnedCallableRegistrationPlan,projections ...*typedIRArchivedProjectedMethodsPlan)(*typedIROwnedArchivedCombinedStartupCandidate,error){
  fail:=func(detail string)(*typedIROwnedArchivedCombinedStartupCandidate,error){return nil,fmt.Errorf("unproved actual combined original caller/startup graph candidate: %s",detail)}
  if p==nil||p.Compiler==nil||p.ownedV7==nil||!p.ownedV7.archiveSourceIntent()||p.ownedV7.program!=nil||p.manualPlan!=nil||
  disposition==nil||disposition.program!=p||disposition.executionReady||disposition.ExecutionAuthority||disposition.OmissionAuthority||disposition.Status!="complete_original_startup_source_disposition_observation_no_execution_or_omission_authority"||disposition.selection==nil||disposition.selection.program!=p||
@@ -67,7 +84,11 @@ func typedIROwnedArchivedBuildCombinedStartupCandidate(p *IRProgram,m typedIROwn
  owner,err:=typedIROwnedV11CheckedNamed(p,m.Resource.Package,m.Resource.Type);if err!=nil{return nil,err}
  child,err:=typedIROwnedV11CheckedNamed(p,m.Child.Package,m.Child.Type);if err!=nil{return nil,err}
  if owner!=dynamic.owner||child!=dynamic.roster.child{return fail("same exact checked nominal owner/child")}
- candidate:=&typedIROwnedArchivedCombinedStartupCandidate{source:p,disposition:disposition,dynamic:dynamic,startup:startup,registration:registration}
+ var projection *typedIRArchivedProjectedMethodsPlan
+ if len(projections)>1{return fail("distinct explicit original projected method overlay")}
+ if len(projections)==1{projection=projections[0];if projection==nil||projection.source!=p||projection.input==nil||
+  projection.input.observer.combined!=p.ownedV7.archiveCombined||projection.SourceAuthority||projection.owner!=owner{return fail("same exact original projected source overlay")}}
+ candidate:=&typedIROwnedArchivedCombinedStartupCandidate{source:p,disposition:disposition,dynamic:dynamic,startup:startup,registration:registration,projected:projection}
  cut:=&typedIROwnedV11GraphObservation{program:p,retainedStartup:disposition.selection,combinedStartup:candidate,dynamicRoots:dynamic,
  startup:startup,registration:registration,registrationUses:map[*types.Func]string{},registrationPending:map[*types.Func]bool{},registrationSeen:map[IRInstanceID]string{},
  startupUses:map[*types.Func]string{},startupPending:map[*types.Func]bool{},startupSeen:map[IRInstanceID]string{},
@@ -79,6 +100,10 @@ func typedIROwnedArchivedBuildCombinedStartupCandidate(p *IRProgram,m typedIROwn
   if row==nil||row.origin==nil||distinct[row.origin]||actual.ID!=op.ID||actual.ABISHA256!=op.ABISHA256{return fail("actual original distinct operation/source ABI pin")}
   distinct[row.origin]=true
   if op.Mode!="generated_method"{cut.rows[row.origin]=*row;out.ProposedHandCut=append(out.ProposedHandCut,row.ID)}else{out.GeneratedSelected=append(out.GeneratedSelected,row.ID)}
+ }
+ if projection!=nil{
+  if e:=typedIRArchivedApplyProjectedMethodsGraphCut(p,cut,out,projection);e!=nil{return nil,e}
+  out.RootScope="combined_actual_projected_methods_original_startup_no_execution_authority"
  }
  if len(cut.rows)==0||len(distinct)==len(cut.rows){return fail("actual explicit hand cut and original generated operations")}
  sort.Strings(out.ProposedHandCut);sort.Strings(out.GeneratedSelected)
@@ -139,7 +164,7 @@ func(cut *typedIROwnedV11GraphObservation) checkedProjectedExplicit(pkg *Package
 // symbols or IR). All combined identities are then rebuilt together.
 func typedIROwnedArchivedObserveCombinedStartup(p *IRProgram,m typedIROwnedV11Manifest,roster *typedIROwnedV11InterfaceRoster,
  entry *typedIROwnedV11EntryIRReport,disposition *typedIROwnedArchivedStartupDispositionPlan,
- startup *typedIRArchivedOwnedStartupAdapterPlan,registration *typedIRArchivedOwnedCallableRegistrationPlan)(*typedIROwnedArchivedCombinedStartupCandidate,*typedIROwnedV12EntryDynamicReport,error){
+ startup *typedIRArchivedOwnedStartupAdapterPlan,registration *typedIRArchivedOwnedCallableRegistrationPlan,projections ...*typedIRArchivedProjectedMethodsPlan)(*typedIROwnedArchivedCombinedStartupCandidate,*typedIROwnedV12EntryDynamicReport,error){
  fail:=func(reason string)(*typedIROwnedArchivedCombinedStartupCandidate,*typedIROwnedV12EntryDynamicReport,error){return nil,nil,fmt.Errorf("unproved actual combined source and IR candidate: %s",reason)}
  if p==nil||roster==nil||entry==nil||entry.scratch==nil||entry.bindings==nil||entry.Status!="complete_entry_cfg_observation_not_execution"||
   entry.bindings.Graph==nil||entry.bindings.Graph.selectedSourceProgram!=p||entry.bindings.Graph.archiveCutObservation==nil||
@@ -148,7 +173,7 @@ func typedIROwnedArchivedObserveCombinedStartup(p *IRProgram,m typedIROwnedV11Ma
  roots,err:=rootPlanner.dynamicMethodRoots();if err!=nil{return nil,nil,err}
  owner,err:=typedIROwnedV11CheckedNamed(p,m.Resource.Package,m.Resource.Type);if err!=nil{return nil,nil,err}
  selection:=&typedIROwnedV12EntryDynamicRoots{program:p,roster:roster,owner:owner,planner:rootPlanner,roots:roots}
- c,err:=typedIROwnedArchivedBuildCombinedStartupCandidate(p,m,disposition,selection,startup,registration)
+ c,err:=typedIROwnedArchivedBuildCombinedStartupCandidate(p,m,disposition,selection,startup,registration,projections...)
  if err!=nil{return nil,nil,err}
  if c==nil||c.report==nil{return fail("actual combined source report")}
  if c.failure!=""||!typedIROwnedArchivedCombinedSourceScope(p,c.graph){return c,nil,nil}

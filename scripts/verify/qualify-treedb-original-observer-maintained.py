@@ -282,12 +282,12 @@ def put_cache(nd,cache,path,digest,data):
         "different exact actual previously selected physical cache archive bytes")
     return existed
 
-def main():
-    global PHASE,PROOF,LAUNCHED
-    parser=argparse.ArgumentParser(description=__doc__)
+def add_retained_observer_source_arguments(parser):
     for name in ("repository","native-artifact","latest-artifact","eight-artifact","preseed-artifact",
         "revised-source-artifact","revised-runtime-artifact","evidence"):parser.add_argument("--"+name,type=Path,required=True)
-    a=parser.parse_args()
+
+def prepare_retained_observer_inputs(a):
+    global PHASE,PROOF,LAUNCHED
     req(sys.platform=="linux" and os.uname().machine=="x86_64","different pinned current integration host")
     repo=a.repository.resolve(strict=True);tools=repo/"scripts/verify";proof=a.evidence
     req(proof.is_absolute() and proof.parent.resolve(strict=True)==proof.parent and repo not in proof.parents
@@ -462,14 +462,72 @@ def main():
             and nd.census(proof/"retained-actual-prior-revised-runtime")==prior_revised_runtime_census,
             "different prior immutable actual source or executed ELF/receipt custody")
     immutable_prior()
+    return types.SimpleNamespace(
+        repo=repo,
+        tools=tools,
+        proof=proof,
+        nd_full=nd_full,
+        nd=nd,
+        native=native,
+        historical_snapshot_raw=historical_snapshot_raw,
+        historical_snapshot=historical_snapshot,
+        reference=reference,
+        work=work,
+        root=root,
+        go=go,
+        go_pin=go_pin,
+        env=env,
+        expected=expected,
+        check_source=check_source,
+        profile=profile,
+        baseline_crate=baseline_crate,
+        prior_revised_crate=prior_revised_crate,
+        baseline_census=baseline_census,
+        revised_census=revised_census,
+        revised_ledger=revised_ledger,
+        actual_inputs=actual_inputs,
+        stage=stage,
+        outer=outer,
+        descriptor=descriptor,
+        immutable_prior=immutable_prior,
+    )
+
+
+def stage_additional_explicit_inputs(ctx,files):
+    """Exact additional projection assets only; existing retained inputs remain immutable."""
+    req(isinstance(files,dict) and files and ctx.stage.is_absolute() and ctx.stage.resolve(strict=True)==ctx.stage
+        and not ctx.stage.is_symlink(),"different explicit projection input staging root")
+    ctx.check_source();ctx.immutable_prior()
+    mode=stat.S_IMODE(ctx.stage.lstat().st_mode)
+    req(mode==0o500,"different prior immutable explicit source input directory mode")
+    for name,data in files.items():
+        req(Path(name).name==name and name not in ctx.actual_inputs and isinstance(data,bytes) and data
+            and not os.path.lexists(ctx.stage/name),"different fresh explicit input path or prior input overwrite")
+    ctx.stage.chmod(mode|stat.S_IWUSR)
+    try:
+        for name,data in sorted(files.items()):
+            target=ctx.stage/name;ctx.nd.emit(target,data);target.chmod(0o444)
+            ctx.expected[target.relative_to(ctx.root).as_posix()]=pin(data)
+            ctx.nd.emit(ctx.proof/"ACTUAL-NEW-EXPLICIT-PROJECTION-INPUTS"/name,data)
+    finally:
+        ctx.stage.chmod(mode)
+    ctx.check_source();ctx.immutable_prior()
+
+def build_fresh_integrated_compiler(ctx):
+    global PHASE
+    nd,proof,work,env,go,repo,check_source,immutable_prior=(ctx.nd,ctx.proof,ctx.work,ctx.env,ctx.go,ctx.repo,ctx.check_source,ctx.immutable_prior)
     PHASE="build_fresh_actual_integrated_compiler_under_pinned_sdk"
     for name in ("compiler-cache","compiler-gopath","compiler-modcache"):(work/name).mkdir()
     build_env=dict(env,GOCACHE=str(work/"compiler-cache"),GOPATH=str(work/"compiler-gopath"),GOMODCACHE=str(work/"compiler-modcache"))
     compiler=proof/"go2rust"
     nd.command(proof,"compiler-build",[go,"build","-p=2","-trimpath","-buildvcs=false","-mod=readonly","-o",compiler,"."],repo,build_env,timeout=600)
     compiler_pin=nd.record(compiler);check_source();immutable_prior()
-    PHASE="actual_new_integrated_compiler_fresh_revised_observer_translation"
-    output=proof/"generated-observer-only-integrated-revised"
+    return compiler,compiler_pin
+
+def run_fresh_integrated_translation(ctx,compiler,outer,output,phase):
+    global PHASE,LAUNCHED
+    nd,proof,env,root,nd_full,check_source,immutable_prior=(ctx.nd,ctx.proof,ctx.env,ctx.root,ctx.nd_full,ctx.check_source,ctx.immutable_prior)
+    PHASE=phase
     argv=[str(x) for x in (compiler,"translate","--backend","typed-ir","--source",root,"--package",nd_full.SELECTOR,
         "--tests","omit","--postprocess","none","--manual-adapters",outer,"--out",output)]
     nd.emit_json(proof/"translation.request.json",{"argv":argv,"cwd":str(root),"environment":env})
@@ -482,6 +540,32 @@ def main():
     nd.emit_json(proof/"translation.status.json",{"exit":result.returncode,"elapsed_ns":time.monotonic_ns()-started,
         "stdout_sha256":sha(result.stdout),"stderr_sha256":sha(result.stderr)})
     check_source();immutable_prior()
+    return result
+
+def main():
+    global PHASE,PROOF,LAUNCHED
+    parser=argparse.ArgumentParser(description=__doc__)
+    add_retained_observer_source_arguments(parser)
+    a=parser.parse_args()
+    ctx=prepare_retained_observer_inputs(a)
+    proof=ctx.proof
+    nd=ctx.nd
+    nd_full=ctx.nd_full
+    root=ctx.root
+    env=ctx.env
+    go=ctx.go
+    profile=ctx.profile
+    actual_inputs=ctx.actual_inputs
+    descriptor=ctx.descriptor
+    baseline_census=ctx.baseline_census
+    revised_census=ctx.revised_census
+    revised_ledger=ctx.revised_ledger
+    baseline_crate=ctx.baseline_crate
+    prior_revised_crate=ctx.prior_revised_crate
+    immutable_prior=ctx.immutable_prior
+    compiler,compiler_pin=build_fresh_integrated_compiler(ctx)
+    output=proof/"generated-observer-only-integrated-revised"
+    result=run_fresh_integrated_translation(ctx,compiler,ctx.outer,output,"actual_new_integrated_compiler_fresh_revised_observer_translation")
     if result.returncode!=0:
         req(not os.path.lexists(output),"refused actual integrated compiler output must not emit source")
         raise ValueError("actual new integrated compiler refused current revised source; see exact raw translation status/stderr")

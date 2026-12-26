@@ -21,6 +21,8 @@ type typedIROwnedV11EntryHandleIRReport struct{
  DirectHandCalls []typedIROwnedV11EntryHandleCall `json:"direct_hand_call_references"`
  ForwardingCalls []typedIROwnedV11EntryHandleCall `json:"direct_forwarding_call_references"`
  DynamicCalls []typedIROwnedV11EntryHandleCall `json:"dynamic_interface_calls_unresolved_concrete"`
+ ProjectedFrames []string `json:"actual_projected_frame_declarations,omitempty"`
+ ProjectedParentCalls []typedIROwnedV11EntryHandleCall `json:"actual_projected_generated_parent_calls,omitempty"`
  ConcreteChildCalls []typedIROwnedV11EntryHandleCall `json:"actual_generated_child_direct_view_receiver_calls,omitempty"`
  DiscardedRetiredChildCalls []IRSpan `json:"discarded_after_same_owner_close_source_calls"`
 }
@@ -76,12 +78,19 @@ func typedIROwnedV11HandleIRFenceScope(p *IRProgram,m typedIROwnedV11Manifest,en
  }
  out:=&typedIROwnedV11EntryHandleIRReport{Status:"checked_disposable_entry_handle_ir_observer_only",DirectHandCalls:[]typedIROwnedV11EntryHandleCall{},ForwardingCalls:[]typedIROwnedV11EntryHandleCall{},DynamicCalls:[]typedIROwnedV11EntryHandleCall{},DiscardedRetiredChildCalls:[]IRSpan{}}
  if combined{out.Status="checked_disposable_combined_handle_ir_observer_only"}
+ var projection *typedIRArchivedProjectedMethodsPlan
+ var projectionGuard *typedIRArchivedGuardedOwnerProjectionIR
+ var projectionField *typedIRArchivedProjectedResultFieldIR
+ if combined{c:=q.archiveCutObservation.combinedStartup;projection=c.projected;projectionGuard=c.projectedGuardIR;projectionField=c.projectedResultIR;if projection!=nil&&(projectionGuard==nil||projectionField==nil||projectionGuard.source!=p||projectionGuard.program!=scratch||projectionGuard.bindings!=entry.bindings||projectionField.source!=p||projectionField.program!=scratch||projectionField.bindings!=entry.bindings||projectionGuard.frame==nil||projectionField.frame==nil||projectionGuard.Delegate==nil||projectionGuard.Delegate.Target!=projectionField.frame.Instance){return fail("exact separate projected terminal frame proofs")}}
  for _,f:=range scratch.Functions{
   if f==nil||f.Instance==0{return fail("actual source frame")}
   if f.InitOwner{if e:=typedIROwnedArchivedCombinedSyntheticResourceIRFence(scratch,entry.bindings,p,f);e!=nil{return nil,e};continue}
   if q.archiveCutObservation.seen[f.Instance]!=""{continue}
   if f.Closure!=0||f.Decl==nil{return fail("entry closure frame requires its own actual owner capture proof")}
   source,e:=typedIRDiagnosticDeclarationFor(p,f.File,f.Decl);if e!=nil{return nil,e}
+  if projection!=nil&&(f==projectionGuard.frame||f==projectionField.frame){
+   want:=projection.Promoted;if f==projectionField.frame{want=projection.Generated};if source.ID!=want{return fail("exact projected frame declaration")};out.ProjectedFrames=append(out.ProjectedFrames,want);continue
+  }
   typeAt:=func(id IRTypeID)types.Type{if id==0||int(id)>=len(scratch.Types){return nil};return scratch.Types[id].Go}
   if combined&&f.Receiver!=0&&int(f.Receiver)<len(scratch.Symbols)&&kind(typeAt(scratch.Symbols[f.Receiver].Type))==3{
    actual,e:=typedIROwnedArchivedCombinedConcreteChildHandle(p,entry.bindings,source,f,ops,views,proofs,kind,nested)
@@ -176,8 +185,11 @@ func typedIROwnedV11HandleIRFenceScope(p *IRProgram,m typedIROwnedV11Manifest,en
      out.DynamicCalls=append(out.DynamicCalls,typedIROwnedV11EntryHandleCall{source.ID,i.Span,spec.ID,"actual_interface_call_unresolved_concrete"})
      continue
     }
-    if cutID:=q.archiveCutObservation.seen[ref.Instance];cutID!=""{
-     spec,ok:=ops[ref.Origin];if !ok||spec.ID!=cutID||spec.Owner!="parent"{return fail("actual selected direct parent hand call source")}
+    cutID:=q.archiveCutObservation.seen[ref.Instance]
+    projectedCall:=projection!=nil&&cutID==""&&ref.Origin==projection.promote.origin&&ref.Instance==projectionGuard.frame.Instance
+    if cutID!=""||projectedCall{
+     wantID:=cutID;if projectedCall{wantID=projection.Promoted}
+     spec,ok:=ops[ref.Origin];if !ok||spec.ID!=wantID||spec.Owner!="parent"{return fail("actual selected direct parent hand call source")}
      if spec.Mode=="construct_owned_projected"{
       if i.Callee!=0||outHandles!=1||len(i.Results)!=2||vk(i.Results[0])!=1||inHandles!=0{return fail("actual owned constructor call result")}
      }else{
@@ -192,7 +204,7 @@ func typedIROwnedV11HandleIRFenceScope(p *IRProgram,m typedIROwnedV11Manifest,en
        if uses[i.Results[0]]==0{discardedChild=append(discardedChild,discarded{sym,typedIRStaticCallablePosition{block.ID,j},i.Span})}
       }else if outHandles!=0{return fail("unexpected actual handle result from selected operation")}
      }
-     out.DirectHandCalls=append(out.DirectHandCalls,typedIROwnedV11EntryHandleCall{source.ID,i.Span,spec.ID,"actual_direct_proposed_hand_cut_reference"})
+     if projectedCall{out.ProjectedParentCalls=append(out.ProjectedParentCalls,typedIROwnedV11EntryHandleCall{source.ID,i.Span,spec.ID,"actual_direct_generated_projected_parent_reference"})}else{out.DirectHandCalls=append(out.DirectHandCalls,typedIROwnedV11EntryHandleCall{source.ID,i.Span,spec.ID,"actual_direct_proposed_hand_cut_reference"})}
     }else if inHandles!=0||outHandles!=0{
      if forwarded==nil||forwarded.Helper.origin==nil||ref.Origin!=forwarded.Helper.origin||i.Callee!=0||i.Instance!=ref.Instance||
      inHandles!=1||outHandles!=0||forwarded.OwnerParameter<0||forwarded.OwnerParameter>=len(i.Inputs)||vk(i.Inputs[forwarded.OwnerParameter])!=1{return fail("actual direct checked owner forwarding call")}
@@ -235,6 +247,7 @@ func typedIROwnedV11HandleIRFenceScope(p *IRProgram,m typedIROwnedV11Manifest,en
    out.DiscardedRetiredChildCalls=append(out.DiscardedRetiredChildCalls,d.span)
   }
  }
+ if projection!=nil&&(len(out.ProjectedFrames)!=2||len(out.ProjectedParentCalls)==0){return fail("actual projected frame and parent call census")}
  return out,nil
 }
 

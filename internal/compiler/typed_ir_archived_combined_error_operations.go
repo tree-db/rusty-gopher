@@ -32,13 +32,17 @@ type typedIROwnedArchivedCombinedErrorPlan struct{
  dependency *typedIRStockDependencyGraph
 }
 
-func typedIROwnedArchivedCombinedErrorCalls(source *IRProgram,dynamic *typedIROwnedV12EntryDynamicReport,boolPlan *typedIROwnedStartupBoolIRPlan)(*typedIROwnedArchivedCombinedErrorPlan,error){
+func typedIROwnedArchivedCombinedErrorCalls(source *IRProgram,dynamic *typedIROwnedV12EntryDynamicReport,boolPlan *typedIROwnedStartupBoolIRPlan,projections ...*typedIRArchivedProjectedHasActiveCalls)(*typedIROwnedArchivedCombinedErrorPlan,error){
  fail:=func(detail string)(*typedIROwnedArchivedCombinedErrorPlan,error){return nil,fmt.Errorf("unproved actual combined canonical error operation source/IR: %s",detail)}
  if source==nil||source.StockProfile==nil||dynamic==nil||dynamic.Status!="actual_provisional_dynamic_combined_cfg_bound_not_executable"||
  dynamic.IR==nil||dynamic.IR.Status!="complete_combined_cfg_observation_not_execution"||dynamic.planner==nil||
  typedIROwnedArchivedCombinedIRPlanner(dynamic.IR.scratch,dynamic.IR.bindings,source)!=dynamic.planner{return fail("same actual combined provisional graph/IR planner")}
  p,b,q:=dynamic.IR.scratch,dynamic.IR.bindings,dynamic.planner
  if p.StockProfile!=nil||q.stock!=nil||boolPlan!=nil&&(boolPlan.source!=source||boolPlan.program!=p||boolPlan.bindings!=b){return fail("fresh private stock operation scope and exact selected bool plan")}
+ var projected *typedIRArchivedProjectedHasActiveCalls
+ if len(projections)>1{return fail("one projected active call scope")};if len(projections)==1{projected=projections[0]}
+ candidate:=b.Graph.archiveCutObservation.combinedStartup
+ if candidate.projected!=nil{if projected==nil||projected.source!=source||projected.program!=p||projected.bindings!=b||projected.guard!=dynamic.ProjectedGuardIR||projected.projected!=dynamic.ProjectedFieldIR{return fail("exact projected checked external call scope")}}else if projected!=nil{return fail("unexpected projected call scope")}
  p.StockProfile=source.StockProfile
  s:=&preparedTypedIRStock{program:p,owner:q,bindings:b,profile:p.StockProfile}
  out:=&typedIROwnedArchivedCombinedErrorPlan{Status:"checked_actual_combined_error_operations_source_only_no_startup_authority",source:source,program:p,bindings:b,planner:q,stock:s}
@@ -94,6 +98,7 @@ func typedIROwnedArchivedCombinedErrorCalls(source *IRProgram,dynamic *typedIROw
    if int(i.Symbol)>=len(p.Symbols){return fail("actual call symbol")}
    if !p.Symbols[i.Symbol].External{continue}
    if boolSites[f][block.ID][j]{continue}
+   if projected!=nil&&projected.isExternalSite(f,block.ID,j,i){continue}
    fn,ok:=p.Symbols[i.Symbol].Object.(*types.Func)
    if !ok||fn==nil||fn.Pkg()!=owner||fn.Origin()!=fn||i.Op!=IRCall||i.Callee!=0||i.Receiver!=IRReceiverNone||i.Closure!=0||
     i.Instance==0||len(i.Places)!=0||len(i.FieldPath)!=0||i.Spread||i.Ellipsis||len(i.SelectCases)!=0||i.Type==0||int(i.Type)>=len(p.Types){

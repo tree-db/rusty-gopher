@@ -1,0 +1,86 @@
+{
+  "schema": "go2rust-archived-owned-projected-methods-experiment/v1",
+  "source_policy": "bounded-readonly-checked-owner-result-projections/v1",
+  "projected_child": {
+    "package": "treedb.dev/internal/tree",
+    "type": "Tree",
+    "go_file": "internal/tree/tree.go",
+    "go_sha256": "ea6b6690eb6969d6dc8e35c9ef2229cafb3a520bdb84e02781983af6f4c0a097",
+    "type_sha256": "431a3c125a7ca6578db2e36f61d1236ba116721f766be03f6b3e0ad73d3ccb62"
+  },
+  "owner_field": {
+    "name": "tree",
+    "index": 3
+  },
+  "generated_method": {
+    "id": "go.method/v1:treedb.dev/internal/tree#Tree.Has",
+    "package": "treedb.dev/internal/tree",
+    "function": "Has",
+    "go_file": "internal/tree/tree.go",
+    "go_sha256": "ea6b6690eb6969d6dc8e35c9ef2229cafb3a520bdb84e02781983af6f4c0a097",
+    "declaration_sha256": "c85a443c852f3cfad17e03cf3cf0337b00b5c912efc77e85ab984a5319077596",
+    "body_sha256": "1b61ad37c88479aca45c03e651ee21e51824db71312d894f2f8b9f9c54166d75"
+  },
+  "lower_method": {
+    "id": "go.method/v1:treedb.dev/internal/tree#Tree.GetEntry",
+    "package": "treedb.dev/internal/tree",
+    "function": "GetEntry",
+    "go_file": "internal/tree/tree.go",
+    "go_sha256": "ea6b6690eb6969d6dc8e35c9ef2229cafb3a520bdb84e02781983af6f4c0a097",
+    "declaration_sha256": "879665cd1c0372469046159958e5d6195891af0e290bfc123d0d1ec9d370db0c",
+    "body_sha256": "90cf27bfa833fabd713d62c23dd69f325740438ebe8faa2d8b891f68e4ba6f94"
+  },
+  "result_record": {
+    "package": "treedb.dev/internal/node",
+    "type": "LeafEntry",
+    "go_file": "internal/node/leaf.go",
+    "go_sha256": "a44ac8d7febe22c1e43b72370db5089d855f072af3b50477694dff11000859e0",
+    "type_sha256": "561025144a15f43c842110d4244ec27fa3884cc821cf488c93d3fa0800eab066"
+  },
+  "result_field": {
+    "name": "Flags",
+    "index": 3
+  },
+  "missing_error_root": {
+    "package": "treedb.dev/internal/tree",
+    "variable": "ErrKeyNotFound",
+    "go_file": "internal/tree/tree.go",
+    "go_sha256": "ea6b6690eb6969d6dc8e35c9ef2229cafb3a520bdb84e02781983af6f4c0a097",
+    "declaration_sha256": "459cb6aa7d300612889260281553abe6e8820df8fb59b7b181e78dff76d00d54",
+    "rhs_sha256": "6af62be2d074843718af4392a73ebf3fa43ddee62d04f3d05d4c07bf24da78b9"
+  },
+  "factories": [
+    {
+      "id": "go.func/v1:treedb.dev/internal/tree#New",
+      "package": "treedb.dev/internal/tree",
+      "function": "New",
+      "go_file": "internal/tree/tree.go",
+      "go_sha256": "ea6b6690eb6969d6dc8e35c9ef2229cafb3a520bdb84e02781983af6f4c0a097",
+      "declaration_sha256": "ac95b9bd0bb2cf6d859500233af557c839b023774e46c025ab7a63a3c7438071",
+      "body_sha256": "89bdf276acdab151091648b5527399d38911bfd014bd5f8793b7c7f9fd837b7a"
+    },
+    {
+      "id": "go.func/v1:treedb.dev/internal/tree#NewWithPageLimit",
+      "package": "treedb.dev/internal/tree",
+      "function": "NewWithPageLimit",
+      "go_file": "internal/tree/tree.go",
+      "go_sha256": "ea6b6690eb6969d6dc8e35c9ef2229cafb3a520bdb84e02781983af6f4c0a097",
+      "declaration_sha256": "790591fc785d5cbb4516cafe88d4796238a8b999f6b0940b678b952ab8c895af",
+      "body_sha256": "5fd71006ad87959ddfbb2dd52d0785b266ee97fd474b34191b226db9c094336e"
+    }
+  ],
+  "promote_parent_id": "go.method/v1:treedb.dev/readonly#DB.Has",
+  "constructor_id": "go.func/v1:treedb.dev/readonly#Open",
+  "retire_id": "go.method/v1:treedb.dev/readonly#DB.Close",
+  "closed_error_root": "ErrClosed",
+  "closed_field": "closed",
+  "retirement_mutex_field": "closeMu",
+  "hand_provider": {
+    "module": "hand_operations",
+    "function": "lookup_entry_flags",
+    "result_enum": "EntryFlagsLookup",
+    "rust_file": "projected-hand-operations.rs",
+    "rust_sha256": "c4f07dbb744e19a9bf066ab3dd03cdcc27209bd9bea8082ed8c2097604659251",
+    "maximum": 65536
+  }
+}
