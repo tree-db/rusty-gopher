@@ -37,7 +37,7 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = '932e4811328ca905c7a076f1b6bd97a96bd8cec4'
-          test "$(git rev-parse HEAD:internal/compiler)" = 'f35039ca793a40bf869092d9797ef3b13767c529'
+          test "$(git rev-parse HEAD:internal/compiler)" = '3df6c6061cf48d352f633da62a5dafbeec005347'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = '8f8f12636a94ad6d5ea8fcbb3ec8d2ae518a2066'
           expected="$(printf '%s\n' '.github/workflows/typed-ir-ordinary-no-growth-append.yml' 'internal/compiler/typed_ir_checked_ordinary_no_growth_append.go' 'internal/compiler/typed_ir_checked_ordinary_no_growth_append_test.go' 'internal/compiler/typed_ir_rust_memory.go' 'scripts/verify/verify-ordinary-no-growth-append.py' 'testdata/typed_ir/ordinary_no_growth_append/go.mod.txt' 'testdata/typed_ir/ordinary_no_growth_append/main.go.txt' | LC_ALL=C sort)"
           test "$(git diff --name-only HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
