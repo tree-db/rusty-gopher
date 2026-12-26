@@ -1,4 +1,4 @@
-name: Ordinary deep finite errors.Join reclamation Rust-only qualification
+name: Ordinary errors.Join checked spread source owners qualification
 on:
   pull_request:
     paths:
@@ -6,6 +6,8 @@ on:
       - 'scripts/verify/verify-errors-join-neutral.py'
       - 'scripts/verify/verify-errors-join-deep-neutral.py'
       - 'scripts/verify/verify-errors-join-reclamation-rust-only.py'
+      - 'scripts/verify/verify-errors-join-spread-owners.py'
+      - 'testdata/typed_ir/errors_join_spread_owners/**'
       - 'testdata/typed_ir/errors_join_deep_neutral/**'
       - 'testdata/typed_ir/errors_join_neutral/**'
 permissions:
@@ -17,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   actual-ordinary-errors-join:
-    name: Optional / actual ordinary deep errors.Join reclamation Rust-only controls
+    name: Optional / actual ordinary errors.Join checked spread source owners
     if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'qualify/errors-join-neutral' && github.base_ref == 'qualify/frozen-errors-join-043b0a2b' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 55
@@ -40,15 +42,18 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = 'cd24cbfbb89ca185138cb685a4dde00ede989cb9'
-          test "$(git rev-parse HEAD:internal/compiler)" = '20a8afa4d0ec30563fa37e6d6c615ed986548c93'
+          test "$(git rev-parse HEAD:internal/compiler)" = '6d37dda12186deb2071545cb7c18d46150cadad2'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = '8f8f12636a94ad6d5ea8fcbb3ec8d2ae518a2066'
-          expected="$(printf '%s\n' '.github/workflows/typed-ir-errors-join-neutral.yml' 'internal/compiler/runtime/go_interface_std.rs' 'internal/compiler/typed_ir_error_is.go' 'internal/compiler/typed_ir_error_wrapping.go' 'internal/compiler/typed_ir_errors_join_deep_neutral_test.go' 'internal/compiler/typed_ir_errors_join_neutral_test.go' 'internal/compiler/typed_ir_standard_interface.go' 'scripts/verify/verify-errors-join-deep-neutral.py' 'scripts/verify/verify-errors-join-neutral.py' 'scripts/verify/verify-errors-join-reclamation-rust-only.py' 'testdata/typed_ir/errors_join_deep_neutral/go.mod.txt' 'testdata/typed_ir/errors_join_deep_neutral/main.go.txt' 'testdata/typed_ir/errors_join_neutral/go.mod.txt' 'testdata/typed_ir/errors_join_neutral/main.go.txt' | LC_ALL=C sort)"
+          expected="$(printf '%s\n' '.github/workflows/typed-ir-errors-join-neutral.yml' 'internal/compiler/runtime/go_interface_std.rs' 'internal/compiler/typed_ir_error_is.go' 'internal/compiler/typed_ir_error_wrapping.go' 'internal/compiler/typed_ir_errors_join_deep_neutral_test.go' 'internal/compiler/typed_ir_errors_join_neutral_test.go' 'internal/compiler/typed_ir_errors_join_spread_owners_test.go' 'internal/compiler/typed_ir_standard_interface.go' 'scripts/verify/verify-errors-join-deep-neutral.py' 'scripts/verify/verify-errors-join-neutral.py' 'scripts/verify/verify-errors-join-reclamation-rust-only.py' 'scripts/verify/verify-errors-join-spread-owners.py' 'testdata/typed_ir/errors_join_deep_neutral/go.mod.txt' 'testdata/typed_ir/errors_join_deep_neutral/main.go.txt' 'testdata/typed_ir/errors_join_neutral/go.mod.txt' 'testdata/typed_ir/errors_join_neutral/main.go.txt' 'testdata/typed_ir/errors_join_spread_owners/go.mod.txt' 'testdata/typed_ir/errors_join_spread_owners/main.go.txt' | LC_ALL=C sort)"
           test "$(git diff --name-only HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
           printf '%s  %s\n' \
             '290407f09da08658390c7ad15a512ec35eaab2cc5fec79dc19a4b5ffdf7a5465' scripts/verify/verify-errors-join-neutral.py \
             'd66806d6a36e3919b178819d3605cc4f1462213441e52c8ad974001785370ddd' scripts/verify/verify-errors-join-deep-neutral.py \
             '947c37ca77b489b2d8584958c33efe88404a4d6f777c2548ca581ce3ca94e386' scripts/verify/verify-errors-join-reclamation-rust-only.py \
+            '97e6583ffd6de2b5e432cf7cae0288c1975138373fd2db96a1ef5fec3186d653' scripts/verify/verify-errors-join-spread-owners.py \
+            'c3fa6cbb8d7815c526ecc75a735e145ef3cfa023bad97665498a0d4dacfe5682' testdata/typed_ir/errors_join_spread_owners/go.mod.txt \
+            'ecd8a921f03a30c1e4f94d904c8b46564a0a0d42f0a7997d699f17b638ae94c4' testdata/typed_ir/errors_join_spread_owners/main.go.txt \
             '6189490657dae0a2e021f181c0550be11ed58cdd8ec26aa4ed3710872813c610' testdata/typed_ir/errors_join_deep_neutral/go.mod.txt \
             'e873647d3e5a3b8b57a9712b1315afa39cbe2f6d3b22a0fd0254f72dfdf517bd' testdata/typed_ir/errors_join_deep_neutral/main.go.txt \
             'e18915b375d7a9dc00cc88633880d46e59de0263811e1730f79a4a574c5f5139' scripts/verify/verify-neutral-owned-resource-lifecycle.py \
@@ -57,7 +62,7 @@ jobs:
             | sha256sum --strict --check
           python3 - <<'PY'
           import ast,pathlib
-          ast.parse(pathlib.Path("scripts/verify/verify-errors-join-reclamation-rust-only.py").read_text())
+          ast.parse(pathlib.Path("scripts/verify/verify-errors-join-spread-owners.py").read_text())
           PY
       - name: Authenticate live exact current PR identity; normal CI independently concurrent
         shell: bash
@@ -114,20 +119,20 @@ jobs:
         run: |
           set -euo pipefail
           rustup toolchain install 1.93.1 --profile minimal --no-self-update
-      - name: Actual current compiler source, Rust D/R complete exits and new focused reclamation units only
+      - name: Actual current spread source owners and fresh Rust D/R plus one new native oracle
         shell: bash
         run: |
           set -euo pipefail
-          proof="$RUNNER_TEMP/errors-join-reclamation-rust-only-proof"
-          python3 scripts/verify/verify-errors-join-reclamation-rust-only.py --repository "$GITHUB_WORKSPACE" --evidence "$proof"
+          proof="$RUNNER_TEMP/errors-join-spread-owners-proof"
+          python3 scripts/verify/verify-errors-join-spread-owners.py --repository "$GITHUB_WORKSPACE" --evidence "$proof"
           test -f "$proof/RESULT.json"
           test ! -e "$proof/STOP.json"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
-          name: errors-join-reclamation-rust-only-proof
-          path: ${{ runner.temp }}/errors-join-reclamation-rust-only-proof/**
+          name: errors-join-spread-owners-proof
+          path: ${{ runner.temp }}/errors-join-spread-owners-proof/**
           if-no-files-found: warn
           retention-days: 14
           include-hidden-files: true
