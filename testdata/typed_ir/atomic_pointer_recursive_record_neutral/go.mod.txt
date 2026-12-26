@@ -1,0 +1,3 @@
+module example.test/atomic-pointer-recursive-record
+
+go 1.26.0
