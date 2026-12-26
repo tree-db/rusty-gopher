@@ -128,6 +128,7 @@ func(t *typedIRDiagnosticTxn) noteEmissionFailure(e irRustEmitter,fn *IRFunction
         // Fresh per body; never reuse the normal failed emitter or
         // append to its strings.Builder / source map / crate files.
         fresh:=irRustEmitter{p:e.p,interfaces:e.interfaces,recursiveSlices:e.recursiveSlices,panicDeferContext:e.panicDeferContext,negativeShift:e.negativeShift,recoverPlan:e.recoverPlan,defaultGlobalAppend:e.defaultGlobalAppend}
+        if e.frozenArrays!=nil{fresh.frozenArrays=e.frozenArrays;fresh.complexScalars=e.complexScalars}
         _,probe:=fresh.function(candidate)
         if candidate==fn{
             if !typedIRDiagnosticSameEmitError(normal,probe){

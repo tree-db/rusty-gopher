@@ -1,0 +1,169 @@
+name: Ordinary typed-IR frozen array worker and plain complex panic
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-frozen-array-worker-complex-panic.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/frozen-array-worker/**'
+      - 'testdata/typed_ir/plain-complex-panic/**'
+      - 'scripts/verify/verify-typed-ir-plain-complex-panic.py'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-frozen-array-worker-complex-panic-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  frozen-array-worker:
+    name: Optional / frozen array worker and plain complex panic
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-frozen-array-worker-complex-panic' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify new fixed scalar-array worker snapshots and predeclared complex fatal operands
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: a98a01ed030ea5019f8b9841dfbad7a0b4df7271
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 512b585a7b857d03e7b6e250a446f8c7a44ece4a
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-frozen-array-worker-complex-panic.yml' \
+            'internal/compiler/typed_ir_complex_scalar.go' \
+            'internal/compiler/typed_ir_diagnostic_emission.go' \
+            'internal/compiler/typed_ir_frozen_array.go' \
+            'internal/compiler/typed_ir_frozen_array_test.go' \
+            'internal/compiler/typed_ir_go_thread.go' \
+            'internal/compiler/typed_ir_rust.go' \
+            'internal/compiler/typed_ir_rust_plain_panic.go' \
+            'scripts/verify/verify-typed-ir-plain-complex-panic.py' \
+            'testdata/typed_ir/frozen-array-worker/manifest.json' \
+            'testdata/typed_ir/plain-complex-panic/manifest.json')"
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_complex_scalar.go)" = a520622ea34d020d16c5a84fae837a0e5bf98f5b
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_diagnostic_emission.go)" = 66b450733816c3ed5ee8a6fc38e3023b10d946a1
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_frozen_array.go)" = 693abc57da5e817fec18067619b9fd4bf09d96c3
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_frozen_array_test.go)" = 3c6683cb13c4d0a565f9f7e38192e0ec31789473
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_go_thread.go)" = 60e1a393ce189fdef933522325559229f41f6dd6
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_rust.go)" = 76e3897f0152d8771659f1337e3845e4f2dce861
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_rust_plain_panic.go)" = e62c8e9640eb08f26b0711876464a8402984c4ae
+          test "$(git rev-parse HEAD:scripts/verify/verify-typed-ir-plain-complex-panic.py)" = 1eca5a1c6ec0b55d6dc6e94225658961f4258893
+          test "$(git rev-parse HEAD:testdata/typed_ir/frozen-array-worker/manifest.json)" = f2b96e93666c9a71fe37949399674ae4151a1138
+          test "$(git rev-parse HEAD:testdata/typed_ir/plain-complex-panic/manifest.json)" = 7a64e6b394feda4558ddee6b5ee3cd54ed20b1a7
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
+          test "$(git rev-parse HEAD:testdata/typed_ir/complex-storage/retained-1057.json)" = ed1d471d0738cdcd70a06ebf9b8732c8d8472206
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_memory.rs)" = 41b4bb6de55f386005eba880ab526ba6115c3445
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_map.rs)" = 594a520969a018c4d260cc7a6aff79ee7e2028d9
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_channel_generic.rs)" = f52c13216d98fa97c5d41517fd8eff37eb79a445
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_complex_scalar.rs)" = 64724c8a5825a587a8907ecfbcd0288d08542971
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_fmt_scalar.rs)" = 5409b8939565a69a8082a9e17c1c7608a60911fe
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go test -p=2 -mod=readonly ./internal/compiler -run '^TestTypedIR(FrozenArrayWorkerScope|PlainComplexPanicOperand)$' -count=1
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/frozen-array-worker-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/frozen-array-worker-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/frozen-array-worker-compiler" --manifest 'testdata/typed_ir/frozen-array-worker/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/frozen-array-worker-proof"
+          python3 -IB - "$tmp/frozen-array-worker-proof" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          r=json.loads((out/"receipt.json").read_bytes())
+          prior=(out/"retained-native.json").read_bytes()
+          assert hashlib.sha256(prior).hexdigest()=="b3b97148cb67fc542cfae2db478b91acd505bf917b3ae5bd04b91831571d8ae7"
+          assert (out/"retained-candidate.json").read_bytes()==prior
+          old,=[x for x in json.loads(prior)["cases"] if x["id"]=="ken-cplx5"]
+          assert old["source_sha256"]=="98549fb9acc3ea1bb52f8a4a0f8ee5ec1c6fb94d035729a80ca6b22a6e3fdde1"
+          assert old["native"]["exit"]==0 and old["translation"]["exit"]==2 and not old["profiles"]
+          positive={"parent-complex-storage":"(6-2i) (6-2i) true\n","ordinary-int-frozen-array":"22 31\n"}
+          negative=["parent-postspawn-store","parent-projection-address","worker-store","alternate-worker-call","worker-dynamic-index","secondary-worker-global","parent-root-copy","worker-helper-global","entry-reentry-gated","aggregate-capture-budget"]
+          cases={x["id"]:x for x in r["cases"]}
+          assert not r["native_reexecution"] and len(r["cases"])==12 and set(cases)==set(positive)|set(negative)
+          for key,expected in positive.items():
+              x=cases[key];root=out/key;crate=root/"generated"
+              assert x["status"]=="pass" and x["native"]["exit"]==0 and x["translation"]["exit"]==0
+              assert (root/"native.stdout").read_bytes()==b""
+              assert (root/"native.stderr").read_bytes()==expected.encode()
+              assert set(x["profiles"])=={"debug","release"} and not (crate/"src/go_shared_memory.rs").exists()
+              runtime={"go_memory.rs":"go_memory.rs","go_channel.rs":"go_channel_generic.rs"}
+              if key=="parent-complex-storage":runtime.update({"go_complex_scalar.rs":"go_complex_scalar.rs","go_map.rs":"go_map.rs"})
+              for emitted,original in runtime.items():assert (crate/"src"/emitted).read_bytes()==(Path("internal/compiler/runtime")/original).read_bytes()
+              mapped=crate/x["mapped"]["path"];raw=mapped.read_bytes()
+              assert all(marker in raw for marker in (b"let __rg_frozen_array_0",b"slot.store(__rg_frozen_array_0)",b"std::thread::spawn"))
+              for mode in ("debug","release"):
+                  assert x["profiles"][mode]["build"]["exit"]==0 and x["profiles"][mode]["run"]==x["native"]
+                  dep=(root/(mode+"-actual-rustc.d")).read_bytes()
+                  assert b"go_memory.rs" in dep and b"go_channel.rs" in dep and b"src/go/main.rs" in dep
+                  assert (root/(mode+".stdout")).read_bytes()==b"" and (root/(mode+".stderr")).read_bytes()==expected.encode()
+                  if key=="parent-complex-storage":
+                      assert b"go_complex_scalar.rs" in dep and b"go_map.rs" in dep
+              if key=="parent-complex-storage":
+                  assert b".print_bytes()" in raw
+              else:
+                  assert not (crate/"src/go_complex_scalar.rs").exists()
+          for key in negative:
+              x=cases[key];root=out/key
+              assert x["status"]=="structured-refusal" and x["translation"]["exit"]==2 and x["native"]["exit"]==0 and not x.get("profiles")
+              assert x["diagnostic"]["detail"]=="go worker accesses shared source global storage"
+              assert not (root/"generated").exists()
+              if key=="entry-reentry-gated":
+                  assert (root/"native.stdout").read_bytes()==b"" and (root/"native.stderr").read_bytes()==b"17\n"
+              if key=="aggregate-capture-budget":
+                  assert (root/"native.stdout").read_bytes()==b"" and (root/"native.stderr").read_bytes()==b"7\n"
+          PY
+          python3 -IB scripts/verify/verify-typed-ir-plain-complex-panic.py --compiler "$tmp/frozen-array-worker-compiler" --manifest 'testdata/typed_ir/plain-complex-panic/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/plain-complex-panic-proof"
+      - name: Retain only fresh worker and complex fatal evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-frozen-array-worker-complex-panic-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/frozen-array-worker-provenance.txt
+            ${{ runner.temp }}/frozen-array-worker-proof/*.json
+            ${{ runner.temp }}/frozen-array-worker-proof/*/*.json
+            ${{ runner.temp }}/frozen-array-worker-proof/*/*.stdout
+            ${{ runner.temp }}/frozen-array-worker-proof/*/*.stderr
+            ${{ runner.temp }}/frozen-array-worker-proof/*/*.status
+            ${{ runner.temp }}/frozen-array-worker-proof/*/*.d
+            ${{ runner.temp }}/frozen-array-worker-proof/*/source/*
+            ${{ runner.temp }}/frozen-array-worker-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/frozen-array-worker-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/frozen-array-worker-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/plain-complex-panic-proof/*.json
+            ${{ runner.temp }}/plain-complex-panic-proof/*/*.json
+            ${{ runner.temp }}/plain-complex-panic-proof/*/*.stdout
+            ${{ runner.temp }}/plain-complex-panic-proof/*/*.stderr
+            ${{ runner.temp }}/plain-complex-panic-proof/*/*.status
+            ${{ runner.temp }}/plain-complex-panic-proof/*/*.d
+            ${{ runner.temp }}/plain-complex-panic-proof/*/source/*
+            ${{ runner.temp }}/plain-complex-panic-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/plain-complex-panic-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/plain-complex-panic-proof/*/generated/Cargo.*

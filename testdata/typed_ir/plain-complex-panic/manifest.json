@@ -1,0 +1,22 @@
+{
+  "schema": "rusty-gopher-plain-complex-panic/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "rust": "1.93.1",
+  "runtime_GOTRACEBACK": "none",
+  "purpose": "Fresh actual predeclared complex width/formatter fatal outputs under GOTRACEBACK=none only, no old workload or named/dynamic payload claim.",
+  "cases": [
+    {
+      "id": "complex64-signed-zero",
+      "source": "package main\nfunc main(){x:=float32(-7);zero:=float32(0);panic(complex(x,-zero))}\n",
+      "exit": 2,
+      "stderr": "panic: (-7-0i)\n"
+    },
+    {
+      "id": "complex128-fraction",
+      "source": "package main\nfunc main(){x:=float64(-5);y:=float64(1);panic(complex(x/2,y/8))}\n",
+      "exit": 2,
+      "stderr": "panic: (-2.5+0.125i)\n"
+    }
+  ]
+}
