@@ -1,0 +1,39 @@
+package main
+
+import (
+    "fmt"
+    "os"
+    "example.test/libraryerrorflow/dep"
+    "example.test/libraryerrorflow/lib"
+)
+func own(v []byte) []byte {
+    if v==nil{return nil}
+    out:=make([]byte,len(v));copy(out,v);return out
+}
+func classify(err error) string {
+    if err==nil{return "-"}
+    if err==dep.Missing{return "example.test/libraryerrorflow/dep.Missing"}
+    if err==dep.Other{return "example.test/libraryerrorflow/dep.Other"}
+    panic("unknown error")
+}
+func observe(label string,v []byte,err error) {
+    fmt.Fprintf(os.Stderr,"%s nil=%t len=%d bytes=%x error=%s\n",label,v==nil,len(v),v,classify(err))
+}
+func get(key []byte,mode int64)([]byte,error){
+    v,e:=lib.Get(own(key),mode);return own(v),e
+}
+func main() {
+    v,e:=get(nil,0);observe("nil-missing",v,e)
+    v,e=get([]byte{},0);observe("empty-ok",v,e)
+    source:=[]byte{0,255,3}
+    held,heldErr:=get(source,0);observe("partial-other",held,heldErr)
+    v,e=get(source,1);observe("override-missing",v,e)
+    v,e=get(source,2);observe("clear-error",v,e)
+    v,e=get(nil,2);observe("nil-ok",v,e)
+    v,e=lib.Relay(own(source));observe("relay-other",own(v),e)
+    v,e=lib.Local(false);observe("local-zero",own(v),e)
+    v,e=lib.Local(true);observe("local-branch",own(v),e)
+    source[0]=8
+    v,e=get(source,0);observe("reused-ok",v,e)
+    observe("old-partial",held,heldErr)
+}

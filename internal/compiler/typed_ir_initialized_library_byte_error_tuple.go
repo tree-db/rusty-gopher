@@ -10,6 +10,7 @@ import (
     "fmt"
     "go/ast"
     "go/types"
+    "reflect"
     "sort"
     "slices"
     "strings"
@@ -30,6 +31,7 @@ type typedIRInitializedLibraryErrorReturn struct {
 type typedIRInitializedLibraryErrorTupleScope struct {
     roots []typedIRInitializedLibraryErrorRoot
     returns map[IRSymbolID][]typedIRInitializedLibraryErrorReturn
+    flow *typedIRInitializedLibraryErrorFlow
 }
 
 func typedIRInitializedLibraryErrorTupleSignature(sig *types.Signature)bool{
@@ -52,7 +54,7 @@ func typedIRInitializedLibraryErrorReturnObject(expr ast.Expr,info *types.Info)t
     return nil
 }
 
-func typedIRInitializedLibraryErrorTupleFor(p *IRProgram,roots []typedIRInitializedLibraryRoot,constructors *typedIRSelectedTextErrorCalls)(*typedIRInitializedLibraryErrorTupleScope,error){
+func typedIRInitializedLibraryDirectErrorTupleFor(p *IRProgram,roots []typedIRInitializedLibraryRoot,constructors *typedIRSelectedTextErrorCalls)(*typedIRInitializedLibraryErrorTupleScope,error){
     fail:=func(detail string)(*typedIRInitializedLibraryErrorTupleScope,error){return nil,fmt.Errorf("unproved actual initialized library byte/error result: %s",detail)}
     selected:=[]typedIRInitializedLibraryRoot{}
     for _,row:=range roots{if row.ByteErrorTuple{selected=append(selected,row)}}
@@ -135,6 +137,15 @@ func typedIRInitializedLibraryErrorTupleFor(p *IRProgram,roots []typedIRInitiali
         scope.returns[row.Symbol]=actual
     }
     if len(used)==0{return fail("no actual selected returned initialized singleton")}
+    immutable,err:=typedIRInitializedLibraryImmutableErrorRoots(p,bySymbol,used)
+    if err!=nil{return nil,err}
+    scope.roots=immutable
+    return scope,nil
+}
+
+func typedIRInitializedLibraryImmutableErrorRoots(p *IRProgram,bySymbol map[IRSymbolID]*typedIRSelectedTextErrorInitStore,used map[IRSymbolID]bool)([]typedIRInitializedLibraryErrorRoot,error){
+    fail:=func(detail string)([]typedIRInitializedLibraryErrorRoot,error){return nil,fmt.Errorf("unproved actual initialized library byte/error result: %s",detail)}
+    var roots []typedIRInitializedLibraryErrorRoot
     // Complete actual lowered reachable ordinary source/initializer graph.
     // For selected original sentinel global slots only: one original
     // initialization store; all other uses must be loads. Address
@@ -173,29 +184,44 @@ func typedIRInitializedLibraryErrorTupleFor(p *IRProgram,roots []typedIRInitiali
     for symbol:=range used{
         init:=bySymbol[symbol]
         if stores[symbol]!=1{return fail("actual unique immutable singleton initializer store")}
-        scope.roots=append(scope.roots,typedIRInitializedLibraryErrorRoot{init.variable.Pkg().Path(),init.variable.Name(),symbol,p.SpanNode(init.initializer.Rhs),init.variable})
+        roots=append(roots,typedIRInitializedLibraryErrorRoot{init.variable.Pkg().Path(),init.variable.Name(),symbol,p.SpanNode(init.initializer.Rhs),init.variable})
     }
-    sort.Slice(scope.roots,func(i,j int)bool{
-        a,b:=scope.roots[i],scope.roots[j]
+    sort.Slice(roots,func(i,j int)bool{
+        a,b:=roots[i],roots[j]
         if a.Package!=b.Package{return a.Package<b.Package}
         return a.Variable<b.Variable
     })
-    return scope,nil
+    return roots,nil
 }
 
 func typedIRInitializedLibraryErrorTupleScopeSame(a,b *typedIRInitializedLibraryErrorTupleScope)bool{
     if a==nil||b==nil{return a==b}
-    if !slices.Equal(a.roots,b.roots)||len(a.returns)!=len(b.returns){return false}
+    if !slices.Equal(a.roots,b.roots)||len(a.returns)!=len(b.returns)||!reflect.DeepEqual(a.flow,b.flow){return false}
     for k,v:=range a.returns{if !slices.Equal(v,b.returns[k]){return false}}
     return true
 }
 
 func typedIRInitializedLibraryWriteErrorTuple(e irRustEmitter,root *strings.Builder,row typedIRInitializedLibraryRoot,scope *typedIRInitializedLibraryErrorTupleScope)error{
-    if scope==nil||!row.ByteErrorTuple||len(scope.returns[row.Symbol])==0{return fmt.Errorf("missing actual byte/error result proof")}
+    if scope==nil||!row.ByteErrorTuple{return fmt.Errorf("missing actual byte/error result proof")}
     allowed:=map[IRSymbolID]bool{}
-    for _,site:=range scope.returns[row.Symbol]{if site.Root!=0{allowed[site.Root]=true}}
+    allowNil:=true // preserve the previously qualified direct path exactly
+    if scope.flow==nil{
+        if len(scope.returns[row.Symbol])==0{return fmt.Errorf("missing actual direct byte/error return proof")}
+        for _,site:=range scope.returns[row.Symbol]{if site.Root!=0{allowed[site.Root]=true}}
+    }else{
+        allowNil=false
+        sites:=scope.flow.selected[row.Symbol]
+        if len(sites)==0{return fmt.Errorf("missing actual compositional byte/error return proof")}
+        for _,site:=range sites{for _,symbol:=range site.PossibleRoots{
+            if symbol==0{allowNil=true}else{allowed[symbol]=true}
+        }}
+    }
     root.WriteString("        let (value, error) = result;\n")
-    root.WriteString("        let error = if error.is_nil() { None }")
+    if allowNil{
+        root.WriteString("        let error = if error.is_nil() { None }")
+    }else{
+        root.WriteString("        let error = if error.is_nil() { panic!(\"nil outside checked Go library error result domain\") }")
+    }
     for _,sentinel:=range scope.roots{
         if !allowed[sentinel.Symbol]{continue}
         if sentinel.Symbol==0||int(sentinel.Symbol)>=len(e.p.Symbols)||e.p.Symbols[sentinel.Symbol].Object!=sentinel.origin{
@@ -228,6 +254,7 @@ func typedIRInitializedLibraryErrorTupleReceipt(plan *typedIRInitializedLibraryP
         Returns []typedIRInitializedLibraryErrorReturn
     }
     if plan==nil||plan.errorTupleScope==nil{return nil,fmt.Errorf("missing actual initialized library byte/error receipt")}
+    if plan.errorTupleScope.flow!=nil{return typedIRInitializedLibraryErrorFlowReceipt(plan)}
     exports:=[]exportRow{}
     for _,root:=range plan.roots{if root.ByteErrorTuple{
         exports=append(exports,exportRow{root.Name,append([]int{},root.byteInputParameters...),plan.errorTupleScope.returns[root.Symbol]})
