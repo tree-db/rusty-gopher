@@ -316,6 +316,21 @@ func main(){
         op:=find(transfer,IRCall,call)
         target:=b.Graph.Instance(op.op.Instance)
         sampled:=find(transfer,IRLoad,selector)
+        // The exact authored capacity limit is independent of the
+        // already authenticated header operand. Rewire the second
+        // argument to another same-typed literal and this must fail.
+        checkedLimit:=info.Types[call.Args[1]].Value
+        limitValue,exact:=int64(0),false
+        if checkedLimit!=nil&&checkedLimit.Kind()==constant.Int{limitValue,exact=constant.Int64Val(checkedLimit)}
+        if !exact||limitValue!=[]int64{4,3}[ordinal]{t.Fatal("actual original matching retain limit literal",ordinal)}
+        limit:=find(transfer,IRConst,call.Args[1])
+        if len(limit.op.Results)!=1||limit.op.Constant==nil||limit.op.Constant.Kind()!=constant.Int||
+            !constant.Compare(limit.op.Constant,token.EQL,checkedLimit)||
+            limit.op.Type==0||int(limit.op.Type)>=len(p.Types)||!types.Identical(p.Types[limit.op.Type].Go,types.Typ[types.Int])||
+            len(op.op.Inputs)!=2||op.op.Inputs[1]!=limit.op.Results[0]||
+            limit.block!=sampled.block||limit.block!=op.block||!(sampled.index<limit.index&&limit.index<op.index){
+            t.Fatal("actual original checked typed retain limit SSA and source order",ordinal)
+        }
         if target==nil||retained[op.op.Instance]==nil||!typedIRDiagnosticDirectCallSource(b,transfer,op.op,target)||
             len(sampled.op.Places)!=1||len(sampled.op.Results)!=1||len(op.op.Inputs)!=2||len(op.op.Results)!=1||
             op.op.Inputs[0]!=sampled.op.Results[0]||op.op.Results[0]!=composite.op.Inputs[ordinal]||
@@ -335,6 +350,7 @@ func main(){
             slotLoadLine(srcSample.op.Results[0],srcSlot),
             fmt.Sprintf("t_%d = (((t_%d).deref_place()).field(%d, |v| &v.%s, |v| &mut v.%s)).load();",
                 sampled.op.Results[0],srcSample.op.Results[0],ordinal,fieldRust,fieldRust),
+            fmt.Sprintf("t_%d = (%di64);",limit.op.Results[0],limitValue),
             fmt.Sprintf("t_%d = %s(t_%d.clone(), t_%d.clone());",op.op.Results[0],
                 renderer.symbol(op.op.Symbol),op.op.Inputs[0],op.op.Inputs[1]))
         previous=op.index
