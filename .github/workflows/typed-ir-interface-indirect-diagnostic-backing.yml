@@ -1,0 +1,57 @@
+name: Checked indirect interface diagnostic storage
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-interface-indirect-diagnostic-backing.yml'
+      - 'internal/compiler/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-interface-indirect-diagnostic-backing-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  interface-pointer-copy-origin:
+    name: Optional / interface indirect diagnostic backing
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/checked-interface-indirect-diagnostic-backing' && github.base_ref == 'qualification/interface-indirect-diagnostic-backing-c44d24f2' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify checked indirect storage and independent-header refusal source
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: c44d24f2314c9f594f0d5f33ca1953d052156737
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = b868feb7dd42a2242af32caf7f436e24a1d46801
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-interface-indirect-diagnostic-backing.yml' 'internal/compiler/runtime/go_interface.rs' 'internal/compiler/typed_ir_interface_indirect_diagnostic.go' 'internal/compiler/typed_ir_interface_indirect_diagnostic_test.go' 'internal/compiler/typed_ir_interface_print.go' 'internal/compiler/typed_ir_rust.go')"
+          go test -count=1 -v -run '^TestTypedIRInterfaceIndirectDiagnosticBacking$' ./internal/compiler

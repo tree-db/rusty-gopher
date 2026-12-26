@@ -92,6 +92,7 @@ func main(){var f func();var a any=f;println("direct-callable",a)}
   plan,err:=prepareTypedIRSharedPointers(p,q)
   if err!=nil{t.Fatal(err)}
   ordinaryPrints,sharedPrints,checkedOperands,diagnosticRefusals:=0,0,0,0
+  sampledShared,unprovedShared:=0,0
   // Directly audit the actual diagnostic emitter at each checked print
   // site. Other ordinary emitter setup can legitimately intern unrelated
   // types, so do not mistake that for diagnostic planner mutation.
@@ -113,6 +114,20 @@ func main(){var f func();var a any=f;println("direct-callable",a)}
     }else if diagnosticErr!=nil||!strings.Contains(expr,"crate::go_interface::diagnostic_header_bytes"){t.Fatal("actual interface diagnostic operand refused",diagnosticErr)}
    }
    if !actual{continue}
+   if row.name=="shared-interface-header-diagnostic-relations"{
+    // Keep the original measured experimental source. The current
+    // conservative proof still accepts the worker's same sampled
+    // header; independent received headers have unproved mixed
+    // direct/indirect origins and are explicitly held.
+    err:=local.interfaceHeaderPrintCallScope(i)
+    if f.Symbol==p.Entry{
+     if err==nil||!strings.Contains(err.Error(),"independent indirect storage relation not proved"){t.Fatal("independent mixed received headers not specifically held",err)}
+     unprovedShared++
+    }else{
+     if err!=nil{t.Fatal("same sampled worker header copy incorrectly held",err)}
+     sampledShared++
+    }
+   }
    if local.sharedPointers==nil{ordinaryPrints++}else{sharedPrints++}
   }}}
   if ordinaryPrints+sharedPrints==0||checkedOperands==0{t.Fatal("actual checked builtin diagnostic interface operands missing")}
@@ -125,6 +140,11 @@ func main(){var f func();var a any=f;println("direct-callable",a)}
   case "ordinary-interface-header-diagnostic-relations":if ordinaryPrints!=10||sharedPrints!=0||plan!=nil{t.Fatal("actual ordinary diagnostic sites mismatch")}
   case "shared-interface-header-diagnostic-relations":if ordinaryPrints!=0||sharedPrints!=4||plan==nil{t.Fatal("actual shared diagnostic sites mismatch")}
   case "mixed-ordinary-and-shared-interface-header-diagnostic-relations":if ordinaryPrints!=1||sharedPrints!=1||plan==nil||plan.region==nil{t.Fatal("actual mixed diagnostic sites lack independent representation")}
+  }
+  if row.name=="shared-interface-header-diagnostic-relations"{
+   if sampledShared!=1||unprovedShared!=3{t.Fatalf("actual shared sampled versus independent guard count %d/%d",sampledShared,unprovedShared)}
+   if err=emitTypedIR(p,q);err==nil||!strings.Contains(err.Error(),"independent indirect storage relation not proved"){t.Fatal("unproved mixed diagnostic command emitted or differently refused",err)}
+   return
   }
   if err=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
   rs:=string(p.Compiler.files["src/go/program.rs"])

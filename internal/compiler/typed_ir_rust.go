@@ -432,6 +432,15 @@ func(e irRustEmitter) printOperand(id IRValueID)(string,error){
 }
 func(e irRustEmitter) printCall(i IRInstr,newline bool)(string,error){
 	if len(i.Results)!=0{return "",irUnsupported(i.Span,"invalid builtin print result")}
+	for _,v:=range i.Inputs{
+		if v==0||int(v)>=len(e.fn.Values){continue}
+		id:=e.fn.Values[v].Type
+		if id==0||int(id)>=len(e.p.Types){continue}
+		if _,ok:=typedIRRuntimeInterface(e.p.Types[id].Go);ok{
+			if err:=e.interfaceHeaderPrintCallScope(i);err!=nil{return "",irUnsupported(i.Span,"%s",err)}
+			break
+		}
+	}
 	var b strings.Builder
 	b.WriteString("{ let mut output = Vec::<u8>::new();\n")
 	for j,arg:=range i.Inputs{

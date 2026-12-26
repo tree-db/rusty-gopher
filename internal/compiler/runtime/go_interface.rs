@@ -112,6 +112,33 @@ pub enum FormatFault {
 // process, never an invented numeric Go address or language comparator.
 static HEADER_DIAGNOSTIC_TYPES: OnceLock<Mutex<BTreeMap<(u32,u32),Box<u8>>>> = OnceLock::new();
 
+// Pinned Go uses a real static uint64 table for unconditional byte/bool
+// boxes and its escaping small scalar conversion fast paths. The
+// separate zero-sized and zero-value owners are stable real storage,
+// not guessed Go numeric addresses; nothing is dereferenced by print.
+const fn diagnostic_byte_storage()->[u64;256] {
+    let mut values=[0u64;256];
+    let mut j=0;
+    while j<256 { values[j]=j as u64; j+=1; }
+    values
+}
+static HEADER_DIAGNOSTIC_BYTES:[u64;256]=diagnostic_byte_storage();
+static HEADER_DIAGNOSTIC_ZERO_BASE:std::sync::atomic::AtomicU8=std::sync::atomic::AtomicU8::new(0);
+static HEADER_DIAGNOSTIC_ZERO_VALUE:std::sync::atomic::AtomicU8=std::sync::atomic::AtomicU8::new(0);
+
+pub fn diagnostic_static_byte_address(bits:u8)->usize{
+    &HEADER_DIAGNOSTIC_BYTES[bits as usize] as *const u64 as usize
+}
+pub fn diagnostic_zero_base_address()->usize{
+    &HEADER_DIAGNOSTIC_ZERO_BASE as *const _ as usize
+}
+pub fn diagnostic_small_integer_address(bits:u64,owned:usize)->usize{
+    if bits<256 { diagnostic_static_byte_address(bits as u8) } else { owned }
+}
+pub fn diagnostic_slice_address(nil:bool,owned:usize)->usize{
+    if nil { &HEADER_DIAGNOSTIC_ZERO_VALUE as *const _ as usize } else { owned }
+}
+
 pub fn diagnostic_header_bytes(static_key:u32,dynamic_key:Option<u32>,data:usize)->Vec<u8>{
     match dynamic_key{
         None=>{
