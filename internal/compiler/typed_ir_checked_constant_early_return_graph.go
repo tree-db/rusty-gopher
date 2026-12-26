@@ -19,13 +19,61 @@ import(
 // expansion that the common lowerer requires, rather than discovering a
 // disallowed archive only after the graph has omitted source demand.
 func typedIRCheckedConstantEarlyReturnOrdinaryProgram(p *IRProgram)bool{
-    return p!=nil&&p.manualPlan==nil&&p.archiveSource==nil&&p.ownedV7==nil&&p.selectedSourceDispositions==nil&&
+    return p!=nil&&p.Compiler!=nil&&!p.constantEarlyReturnExplicitAppend&&p.Compiler.heapProfileName==""&&
+        p.externalPlan==nil&&p.externalValueStartup==nil&&p.dependencyCapsuleInput==nil&&
+        p.TestingPackage==nil&&p.TestingType==nil&&len(p.TestRoots)==0&&p.TestingGoVersion==""&&len(p.TestingProfile)==0&&
+        p.manualPlan==nil&&p.archiveSource==nil&&p.ownedV7==nil&&p.selectedSourceDispositions==nil&&
         p.manualOrdinaryResources==nil&&p.manualLocalResourcePlan==nil&&p.manualLocalResourceSource==nil&&
         p.localSourceDisposition==nil&&p.privateInitializerPartition==nil&&p.archiveDisposableTerminal==nil&&p.archiveStartupPreview==nil
 }
 func(q *typedIRInstanceGraph) constantEarlyReturnOrdinaryGraph()bool{
     return q!=nil&&typedIRCheckedConstantEarlyReturnOrdinaryProgram(q.constantEarlyReturnProgram)&&
         q.manualPlan==nil&&q.selectedSourceProgram==nil&&q.archiveCutObservation==nil&&len(q.localResourceCallbacks)==0
+}
+
+// A direct checked call from the independently rooted command entry is
+// enough to guarantee demand for this exact separately reduced donor. The
+// entry itself must not have a checked constant-return proof: its full
+// source expansion therefore observes the direct call regardless of which
+// candidate is expanded first. No declaration found only in the tail
+// under consideration, indirect call, or lexical name may supply coverage.
+func(q *typedIRInstanceGraph) constantEarlyReturnEntryAtomicDonor(pkg *Package,dep *types.Package)bool{
+    if !q.constantEarlyReturnOrdinaryGraph()||pkg==nil||pkg.Info==nil||pkg.Type==nil||dep==nil{return false}
+    p:=q.constantEarlyReturnProgram
+    if p.Entry==0||int(p.Entry)>=len(p.Symbols){return false}
+    entry,ok:=p.Symbols[p.Entry].Object.(*types.Func)
+    if !ok||entry==nil||entry.Pkg()!=pkg.Type||entry.Origin()!=entry{return false}
+    row,ok:=q.decls[entry]
+    root:=q.byOrigin[entry]
+    if !ok||row.p!=pkg||row.decl==nil||row.decl.Body==nil||len(root)!=1{return false}
+    x:=q.Instance(root[0])
+    if x==nil||x.Origin!=entry||x.Package!=pkg||x.Decl!=row.decl||x.External||x.InitOwner||x.Manual!=nil||x.LocalResource!=nil||len(x.Args)!=0{return false}
+    if proof,e:=typedIRCheckedConstantEarlyReturnSourceFor(pkg.Info,row.decl,entry);e==nil||proof!=nil{return false}
+    for _,stmt:=range row.decl.Body.List{
+        es,ok:=stmt.(*ast.ExprStmt);if !ok{continue}
+        call,ok:=ast.Unparen(es.X).(*ast.CallExpr);if !ok||call.Ellipsis.IsValid(){continue}
+        id,ok:=ast.Unparen(call.Fun).(*ast.Ident);if !ok{continue}
+        fn,ok:=pkg.Info.Uses[id].(*types.Func)
+        if !ok||fn==nil||fn==entry||fn.Pkg()!=pkg.Type||fn.Origin()!=fn{continue}
+        sig,ok:=fn.Type().(*types.Signature)
+        if !ok||sig.Recv()!=nil||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0{continue}
+        d,ok:=q.decls[fn]
+        if !ok||d.p!=pkg||d.decl==nil||d.decl.Body==nil{continue}
+        donor,e:=typedIRCheckedConstantEarlyReturnSourceFor(pkg.Info,d.decl,fn)
+        if e!=nil||donor==nil||!donor.matchesCheckedSource(pkg.Info,d.decl,fn)||!typedIRCheckedConstantEarlyReturnAtomicTailRef(donor,dep){continue}
+        if q.expanded==len(q.instances){
+            // On the complete graph, the independently rooted donor
+            // must really have been demanded and reduced. No source-only
+            // assertion can substitute for the actual recorded proof.
+            ids:=q.byOrigin[fn]
+            if len(ids)!=1{continue}
+            actual:=q.Instance(ids[0])
+            if actual==nil||actual.Origin!=fn||actual.Package!=pkg||actual.Decl!=d.decl||actual.constantEarlyReturn==nil||
+                !actual.constantEarlyReturn.matchesCheckedSource(pkg.Info,d.decl,fn)||!typedIRCheckedConstantEarlyReturnAtomicTailRef(actual.constantEarlyReturn,dep){continue}
+        }
+        return true
+    }
+    return false
 }
 
 // Existing external startup ownership is not inferred from removing an
@@ -36,6 +84,13 @@ func(q *typedIRInstanceGraph) constantEarlyReturnOrdinaryGraph()bool{
 func(q *typedIRInstanceGraph) constantEarlyReturnStartupSafe(proof *typedIRCheckedConstantEarlyReturnSource)bool{
     if proof==nil{return false}
     unknownExternal:=false
+    atomicImporters:=0
+    for _,pkg:=range q.order{
+        if pkg==nil||pkg.Type==nil{return false}
+        for _,dep:=range pkg.Type.Imports(){
+            if dep!=nil&&q.packages[dep]==nil&&dep.Path()=="sync/atomic"{atomicImporters++}
+        }
+    }
     for _,pkg:=range q.order{
         if pkg==nil||pkg.Type==nil{return false}
         for _,dep:=range pkg.Type.Imports(){
@@ -45,22 +100,15 @@ func(q *typedIRInstanceGraph) constantEarlyReturnStartupSafe(proof *typedIRCheck
                 owner,e:=typedIRAtomicInt64CheckedOwner(dep)
                 if e==nil{
                     if _,e=typedIRAtomicBoolCheckedOwner(dep,owner);e==nil{
-                        // The source-only receipt belongs to this importer,
-                        // not to the whole program. A local/indirect tail
-                        // can remove the last transitive runtime operation;
-                        // retain its old expansion unless an exact same-
-                        // importer canonical tail independently supplies
-                        // the existing startup-only source credential.
-                        covered:=proof.origin!=nil&&proof.origin.Pkg()==pkg.Type&&
-                            typedIRCheckedConstantEarlyReturnAtomicTailRef(proof,dep)
-                        for _,x:=range q.instances{
-                            if covered{break}
-                            if x==nil||x.Package!=pkg||x.constantEarlyReturn==nil||x.Origin==nil||x.Decl==nil{continue}
-                            checked:=x.constantEarlyReturn
-                            if checked.matchesCheckedSource(pkg.Info,x.Decl,x.Origin)&&
-                                typedIRCheckedConstantEarlyReturnAtomicTailRef(checked,dep){covered=true}
-                        }
-                        if covered{continue}
+                        // This tail itself can supply the importer's
+                        // existing startup-only credential. For a single
+                        // canonical importer only, also allow a separate
+                        // exact canonical tail directly demanded by the
+                        // independently nonreduced command entry. Prior
+                        // traversal order is not an authority.
+                        if proof.origin!=nil&&proof.origin.Pkg()==pkg.Type&&
+                            typedIRCheckedConstantEarlyReturnAtomicTailRef(proof,dep){continue}
+                        if atomicImporters==1&&q.constantEarlyReturnEntryAtomicDonor(pkg,dep){continue}
                     }
                 }
             }

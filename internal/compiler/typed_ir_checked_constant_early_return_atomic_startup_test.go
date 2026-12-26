@@ -280,3 +280,101 @@ func main(){disabled();println(counter)}
         })
     }
 }
+
+// Independently rooted direct canonical-tail demand is deterministic with
+// respect to the order in which the entry's actual calls are scanned.
+// A donor reached only from the candidate's own tail does not qualify.
+func TestTypedIRCheckedConstantEarlyReturnIndependentRootDonor(t *testing.T){
+    typedIRConstantEarlyReturnRequireAtomicProfile(t,false)
+    for _,tc:=range []struct{name,main,wrapper string;reduced bool}{
+        {"direct_first","donor();wrapper()","hidden()",true},
+        {"wrapper_first","wrapper();donor()","hidden()",true},
+        {"donor_only_inside_tail","wrapper()","donor();hidden()",false},
+    }{
+        t.Run(tc.name,func(t *testing.T){
+            root:=t.TempDir()
+            raw:=`package main
+import "sync/atomic"
+func donor(){if true{return};var n uint64;atomic.AddUint64(&n,1)}
+func hidden(){var n atomic.Uint64;n.Add(1)}
+func wrapper(){if true{return};`+tc.wrapper+`}
+func main(){`+tc.main+`}
+`
+            if e:=os.WriteFile(filepath.Join(root,"go.mod"),[]byte("module example.test/atomicrootdonor\n\ngo 1.26.0\n"),0600);e!=nil{t.Fatal(e)}
+            if e:=os.WriteFile(filepath.Join(root,"main.go"),[]byte(raw),0600);e!=nil{t.Fatal(e)}
+            p,e:=loadTypedIR(root,".","omit")
+            if e!=nil||p==nil{t.Fatal("actual checked donor source",e)}
+            b,e:=prepareTypedIRReachableFunctions(p)
+            if e!=nil||b==nil||b.Graph==nil{t.Fatal("actual independent donor graph",e)}
+            pkg:=p.Compiler.pkgs["example.test/atomicrootdonor"]
+            if pkg==nil||pkg.Type==nil||len(pkg.Type.Imports())!=1{t.Fatal("actual sole canonical source importer")}
+            fn,_:=pkg.Type.Scope().Lookup("wrapper").(*types.Func)
+            donor,_:=pkg.Type.Scope().Lookup("donor").(*types.Func)
+            hidden,_:=pkg.Type.Scope().Lookup("hidden").(*types.Func)
+            ids,donors:=b.Graph.byOrigin[fn],b.Graph.byOrigin[donor]
+            if len(ids)!=1||len(donors)!=1||b.Graph.Instance(donors[0]).constantEarlyReturn==nil||
+                (b.Graph.Instance(ids[0]).constantEarlyReturn!=nil)!=tc.reduced||
+                (len(b.Graph.byOrigin[hidden])==0)!=tc.reduced{t.Fatal("different actual independent demanded donor and wrapper source decisions")}
+            if !tc.reduced{return} // genuine unsupported named storage remains demanded, no emission claim
+            if e=lowerTypedIRInstances(p,b);e!=nil{t.Fatal(e)}
+            if e=verifyTypedIR(p);e!=nil{t.Fatal(e)}
+            if proof,e:=typedIRCheckedConstantEarlyReturnIRFor(p,b,p.Function(b.functions[ids[0]]));e!=nil||proof==nil{t.Fatal("actual reduced wrapper IR",e)}
+            inventory,e:=collectTypedIRInterfaceInventory(p,b)
+            if e!=nil{t.Fatal(e)}
+            roots,e:=inventory.localRoots()
+            if e!=nil||len(roots)!=0{t.Fatal("unexpected local roots",e)}
+            planner,e:=inventory.finish()
+            if e!=nil{t.Fatal(e)}
+            stock,e:=prepareTypedIRStock(planner,b)
+            if e!=nil||stock==nil||stock.atomics==nil{t.Fatal("actual independently rooted atomic startup provider",e)}
+            atomic:=stock.atomics
+            if len(atomic.startupOnlyOwners)!=1||!atomic.startupOnlyOwners[pkg.Type]||len(atomic.owners)!=0||len(atomic.usedBy)!=0{t.Fatal("different actual independent canonical startup-only receipt")}
+            roots,e=planner.dynamicMethodRoots()
+            if e!=nil||len(roots)!=0{t.Fatal("unexpected dynamic roots",e)}
+            if e=b.Graph.AddRoots(roots);e!=nil{t.Fatal(e)}
+            if e=b.AddConcreteBodies();e!=nil{t.Fatal(e)}
+            if e=planner.bindDynamicMethods(b);e!=nil{t.Fatal(e)}
+            if e=verifyTypedIR(p);e!=nil{t.Fatal(e)}
+            if e=emitTypedIR(p,planner);e!=nil{t.Fatal("actual ordinary emitted independent donor and wrapper",e)}
+        })
+    }
+}
+
+// The actual checked selected-test route and the pre-demand configured
+// append marker (set by the CLI loader before graph preparation) must
+// retain the ordinary original branch and tail rather than acquire a
+// constant-return specialization. This is a source/IR control only.
+func TestTypedIRCheckedConstantEarlyReturnConfiguredRoutesKeepExpansion(t *testing.T){
+    for _,tc:=range []struct{name,tests string;appendConfigured bool}{
+        {"ordinary","omit",false},
+        {"explicit_append","omit",true},
+        {"selected_tests","unit",false},
+    }{
+        t.Run(tc.name,func(t *testing.T){
+            root:=t.TempDir()
+            if e:=os.WriteFile(filepath.Join(root,"go.mod"),[]byte("module example.test/configuredreturn\n\ngo 1.23.0\n"),0600);e!=nil{t.Fatal(e)}
+            if e:=os.WriteFile(filepath.Join(root,"main.go"),[]byte("package main\nfunc disabled(){if true{return};println(7)}\nfunc main(){disabled()}\n"),0600);e!=nil{t.Fatal(e)}
+            if tc.tests=="unit"{
+                typedIRConstantEarlyReturnRequireAtomicProfile(t,false)
+                if e:=os.WriteFile(filepath.Join(root,"main_test.go"),[]byte("package main\nimport \"testing\"\nfunc TestDisabled(t *testing.T){disabled()}\n"),0600);e!=nil{t.Fatal(e)}
+            }
+            p,e:=loadTypedIR(root,".",tc.tests)
+            if e!=nil||p==nil{t.Fatal("actual checked configured source",e)}
+            p.constantEarlyReturnExplicitAppend=tc.appendConfigured
+            expect:=tc.tests=="omit"&&!tc.appendConfigured
+            if typedIRCheckedConstantEarlyReturnOrdinaryProgram(p)!=expect{t.Fatal("different pre-demand ordinary route eligibility")}
+            roots:=[]typedIRRoot{}
+            for _,test:=range p.TestRoots{roots=append(roots,typedIRRoot{Func:test.Object})}
+            if tc.tests=="unit"&&(len(roots)==0||p.TestingGoVersion==""){t.Fatal("actual selected testing source/profile")}
+            b,e:=prepareTypedIRReachableFunctions(p,roots...)
+            if e!=nil||b==nil||b.Graph==nil{t.Fatal("actual configured source graph",e)}
+            var fn *types.Func
+            for origin:=range b.Graph.byOrigin{if origin!=nil&&origin.Name()=="disabled"&&origin.Pkg()!=nil&&origin.Pkg().Path()=="example.test/configuredreturn"{fn=origin}}
+            ids:=b.Graph.byOrigin[fn]
+            if len(ids)!=1||(b.Graph.Instance(ids[0]).constantEarlyReturn!=nil)!=expect{t.Fatal("different actual configured source reduction decision")}
+            if e=lowerTypedIRInstances(p,b);e!=nil{t.Fatal(e)}
+            if e=verifyTypedIR(p);e!=nil{t.Fatal(e)}
+            if proof,e:=typedIRCheckedConstantEarlyReturnIRFor(p,b,p.Function(b.functions[ids[0]]));e!=nil||(proof!=nil)!=expect{t.Fatal("different actual configured source/IR reduction decision",e)}
+        })
+    }
+}

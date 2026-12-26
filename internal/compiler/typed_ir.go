@@ -319,6 +319,7 @@ type IRProgram struct {
 	Entry IRSymbolID
 	IntBits int // effective Go target int width
 	GoSizes types.Sizes // exact target Sizes used by the actual source checker
+	constantEarlyReturnExplicitAppend bool // actual configured append route before demand expansion, never an ordinary reduction grant
 	privateBoundedValueAppend *typedIRPrivateBoundedValueAppendProof // explicit ordinary unobserved-capacity profile only
 	privateBoundedValueAppendPhases *typedIRPrivateBoundedValueAppendPhasesProof // separate grouped bounded growth/prefix profile only
 	InitPackages []IRPackageID // dependency-first source initialization order

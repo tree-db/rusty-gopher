@@ -963,6 +963,7 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 		program.Compiler.heapClasses,heapReceipt,_,program.Compiler.heapGoRoot=loadHeapProfile(program.Compiler.root,appendProfile)
 		program.Compiler.heapProfileName=appendProfile
 	}
+	program.constantEarlyReturnExplicitAppend=appendProfile!=""
 	roots:=[]typedIRRoot{}
 	for _,test:=range program.TestRoots{roots=append(roots,typedIRRoot{Func:test.Object})}
 	progress.phase("graph.reachability")
