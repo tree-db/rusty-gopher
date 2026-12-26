@@ -1,0 +1,95 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "purpose": "Fresh ordinary finite direct complex64/complex128 channel transport with exact prepared direct worker argument proof, no nested/bare complex Send or global/opaque/closure/defer/select authority. Prior untouched cplx5 contextual only, not selected or executed.",
+  "prior_native": {
+    "pr": 1057,
+    "run": 51837271854,
+    "artifact": 17868891581,
+    "artifact_sha256": "c1863046594fdb4778ef6c6909bd9c737732284e3720c3f0d4a90dc99fd7bc51",
+    "receipt_path": "testdata/typed_ir/complex-storage/retained-1057.json",
+    "receipt_sha256": "b3b97148cb67fc542cfae2db478b91acd505bf917b3ae5bd04b91831571d8ae7"
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/complex-storage/retained-1057.json",
+    "sha256": "b3b97148cb67fc542cfae2db478b91acd505bf917b3ae5bd04b91831571d8ae7",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 0,
+      "detail": "typed complex scalars require the checked ordinary scalar-only ownership profile",
+      "line": 0,
+      "path": ""
+    }
+  },
+  "cases": [
+    {
+      "id": "unbuffered-named",
+      "neutral_source": "package main\ntype Z complex64\ntype Link chan Z\nfunc worker(out chan<- Z){\n x:=float32(3);zero:=float32(0)\n out<-Z(complex(x,-zero))\n y:=Z(complex(x,2))\n out<-y+Z(1+1i)\n close(out)\n}\nfunc main(){\n c:=make(Link);go worker(c)\n a:=<-c;b:=<-c;<-c;z,ok:=<-c\n println(a,b,z,ok)\n println(real(a),imag(a),real(b),imag(b))\n}\n",
+      "required_markers": [
+        "std::thread::spawn",
+        ".send(",
+        ".recv_with(",
+        "crate::go_complex_scalar::"
+      ]
+    },
+    {
+      "id": "buffered-close",
+      "neutral_source": "package main\nfunc worker(c chan complex128,done chan bool){\n x:=float64(7);y:=float64(-2)\n c<-complex(x,y);c<-complex(-4,5);close(c);done<-true\n}\nfunc main(){\n c:=make(chan complex128,2);alias:=c;done:=make(chan bool,1)\n var n chan complex128\n go worker(c,done);<-done\n println(c==alias,c==n,len(c),cap(c))\n var r <-chan complex128=c\n a,ok:=<-r;println(a,ok)\n b,ok:=<-r;println(b,ok)\n z,ok:=<-r;println(z,ok)\n}\n",
+      "required_markers": [
+        "std::thread::spawn",
+        ".send(",
+        ".recv_with(",
+        "crate::go_complex_scalar::"
+      ]
+    },
+    {
+      "id": "aggregate-argument",
+      "neutral_source": "package main\nfunc worker(c chan complex64,a [1]complex64){c<-a[0]}\nfunc main(){c:=make(chan complex64);go worker(c,[1]complex64{2+3i});println(<-c)}\n",
+      "expected_refusal_detail": "typed complex values require the checked ordinary finite-storage and scalar-map ownership profile"
+    },
+    {
+      "id": "nested-carrier",
+      "neutral_source": "package main\nfunc worker(c chan [1]complex64){c<-[1]complex64{2+1i}}\nfunc main(){c:=make(chan [1]complex64);go worker(c);a:=<-c;println(a[0])}\n",
+      "expected_refusal_detail": "typed complex values require the checked ordinary finite-storage and scalar-map ownership profile"
+    },
+    {
+      "id": "bare-complex-argument",
+      "neutral_source": "package main\nfunc worker(c chan complex64,z complex64){c<-z}\nfunc main(){c:=make(chan complex64);go worker(c,2+1i);println(<-c)}\n",
+      "expected_refusal_detail": "typed complex values require the checked ordinary finite-storage and scalar-map ownership profile"
+    },
+    {
+      "id": "global-read",
+      "neutral_source": "package main\nvar z complex128=2+3i\nfunc worker(c chan complex128){c<-z}\nfunc main(){c:=make(chan complex128);go worker(c);println(<-c)}\n",
+      "expected_refusal_detail": "typed complex values require the checked ordinary finite-storage and scalar-map ownership profile"
+    },
+    {
+      "id": "ordinary-box",
+      "neutral_source": "package main\nfunc worker(c chan complex64){\n var x any=3\n println(x.(int));c<-2+3i\n}\nfunc main(){c:=make(chan complex64);go worker(c);println(<-c)}\n",
+      "expected_refusal_detail": "typed complex values require the checked ordinary finite-storage and scalar-map ownership profile"
+    },
+    {
+      "id": "closure-adjacent",
+      "neutral_source": "package main\nfunc worker(c chan complex64){c<-2+3i}\nfunc main(){c:=make(chan complex64);go worker(c);println(<-c)\n d:=make(chan bool,1);go func(){d<-true}();println(<-d)}\n",
+      "expected_refusal_detail": "typed complex values require the checked ordinary finite-storage and scalar-map ownership profile"
+    },
+    {
+      "id": "complex-select",
+      "neutral_source": "package main\nfunc worker(c chan complex64){select{case c<-2+3i:default:};close(c)}\nfunc main(){c:=make(chan complex64,1);go worker(c);println(<-c)}\n",
+      "expected_refusal_detail": "concurrent select requires Send-compatible checked channel elements"
+    },
+    {
+      "id": "defer-worker",
+      "neutral_source": "package main\nfunc noop(){}\nfunc worker(c chan complex64){defer noop();c<-2+3i}\nfunc main(){c:=make(chan complex64);go worker(c);println(<-c)}\n",
+      "expected_refusal_detail": "typed complex values require the checked ordinary finite-storage and scalar-map ownership profile"
+    },
+    {
+      "id": "no-transport-trigger",
+      "neutral_source": "package main\nfunc worker(c chan bool){c<-true}\nfunc main(){c:=make(chan bool);go worker(c);var z complex64=2+3i;println(z,<-c)}\n",
+      "expected_refusal_detail": "typed complex values require the checked ordinary finite-storage and scalar-map ownership profile"
+    }
+  ]
+}

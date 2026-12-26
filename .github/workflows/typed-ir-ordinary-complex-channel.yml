@@ -1,0 +1,137 @@
+name: Ordinary typed-IR finite direct complex channel
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-ordinary-complex-channel.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/complex-channel/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-ordinary-complex-channel-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  complex-channel:
+    name: Optional / finite direct complex channel
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-ordinary-complex-channel' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify fresh direct complex channel transport and adjacent refusals
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 60bf50c7b8018f1a0c2eb128839238c022b7e7d9
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = 7364a2b63a39619be75abe5bacbeb7f9a2f9823d
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-ordinary-complex-channel.yml' \
+            'internal/compiler/typed_ir_complex_channel_test.go' \
+            'internal/compiler/typed_ir_complex_scalar.go' \
+            'internal/compiler/typed_ir_go_thread.go' \
+            'testdata/typed_ir/complex-channel/manifest.json')"
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_channel_generic.rs)" = f52c13216d98fa97c5d41517fd8eff37eb79a445
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_complex_scalar.rs)" = 64724c8a5825a587a8907ecfbcd0288d08542971
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_complex_channel_test.go)" = de2a05455f6dcee9d8b1d51bffd991b57c113498
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_complex_scalar.go)" = 00eeb8aee64fb719e23652d3d3acf580441f4a1a
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_go_thread.go)" = 698aa4bdeb8d6970c65e7c8304bee6397c827e9a
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
+          test "$(git rev-parse HEAD:testdata/typed_ir/complex-channel/manifest.json)" = e0f2247f3974b7639e2917645f8a87a03b7700fb
+          test "$(git rev-parse HEAD:testdata/typed_ir/complex-storage/retained-1057.json)" = ed1d471d0738cdcd70a06ebf9b8732c8d8472206
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go test -p=2 -mod=readonly ./internal/compiler -run '^TestTypedIRDirectComplexChannelWorkerProfile$' -count=1
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/complex-channel-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/complex-channel-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/complex-channel-compiler" --manifest 'testdata/typed_ir/complex-channel/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/complex-channel-proof"
+          python3 -IB - "$tmp/complex-channel-proof" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          r=json.loads((out/"receipt.json").read_bytes())
+          prior=(out/"retained-native.json").read_bytes()
+          assert hashlib.sha256(prior).hexdigest()=="b3b97148cb67fc542cfae2db478b91acd505bf917b3ae5bd04b91831571d8ae7"
+          assert (out/"retained-candidate.json").read_bytes()==prior
+          old,=[x for x in json.loads(prior)["cases"] if x["id"]=="ken-cplx5"]
+          assert old["source_sha256"]=="98549fb9acc3ea1bb52f8a4a0f8ee5ec1c6fb94d035729a80ca6b22a6e3fdde1"
+          assert old["native"]["exit"]==0 and old["translation"]["exit"]==2 and not old["profiles"]
+          assert old["diagnostics"][0]["detail"]=="typed complex scalars require the checked ordinary scalar-only ownership profile"
+          cases={x["id"]:x for x in r["cases"]}
+          positive={"unbuffered-named":"(3-0i) (4+3i) (0+0i) false\n3 -0 4 3\n","buffered-close":"true false 2 2\n(7-2i) true\n(-4+5i) true\n(0+0i) false\n"}
+          negative={"aggregate-argument":"typed complex values require the checked ordinary finite-storage and scalar-map ownership profile","nested-carrier":"typed complex values require the checked ordinary finite-storage and scalar-map ownership profile","bare-complex-argument":"typed complex values require the checked ordinary finite-storage and scalar-map ownership profile","global-read":"typed complex values require the checked ordinary finite-storage and scalar-map ownership profile","ordinary-box":"typed complex values require the checked ordinary finite-storage and scalar-map ownership profile","closure-adjacent":"typed complex values require the checked ordinary finite-storage and scalar-map ownership profile","complex-select":"concurrent select requires Send-compatible checked channel elements","defer-worker":"typed complex values require the checked ordinary finite-storage and scalar-map ownership profile","no-transport-trigger":"typed complex values require the checked ordinary finite-storage and scalar-map ownership profile"}
+          assert not r["native_reexecution"] and len(r["cases"])==11 and set(cases)==set(positive)|set(negative)
+          assert all(x["neutral"] and x["neutral_native_executed"] and x["native"]["exit"]==0 for x in cases.values())
+          for key,detail in negative.items():
+              x=cases[key]
+              assert x["status"]=="structured-refusal" and x["translation"]["exit"]==2 and detail in x["diagnostic"]["detail"]
+              assert not x.get("profiles") and not (out/key/"generated").exists()
+          for key,want in positive.items():
+              x=cases[key];root=out/key;crate=root/"generated"
+              assert x["status"]=="pass" and x["translation"]["exit"]==0 and set(x["profiles"])=={"debug","release"}
+              assert all(y["status"]=="pass" and y["build"]["exit"]==0 and y["run"]==x["native"] for y in x["profiles"].values())
+              runtime={"go_channel.rs":"go_channel_generic.rs","go_complex_scalar.rs":"go_complex_scalar.rs"}
+              for emitted,original in runtime.items():
+                  assert (crate/"src"/emitted).read_bytes()==(Path("internal/compiler/runtime")/original).read_bytes()
+              assert not (crate/"src/go_shared_memory.rs").exists()
+              mapped=(crate/x["mapped"]["path"]).read_bytes()
+              assert mapped.count(b"std::thread::spawn")==1
+              assert (b"C64" if key=="unbuffered-named" else b"C128") in mapped
+              for mode in ("debug","release"):
+                  dep=(root/(mode+"-actual-rustc.d")).read_bytes()
+                  assert all(emitted.encode() in dep for emitted in runtime)
+                  assert b"go_shared_memory.rs" not in dep
+              for name in ("native","debug","release"):
+                  assert (root/(name+".stdout")).read_bytes()==b""
+                  assert (root/(name+".stderr")).read_bytes()==want.encode()
+          PY
+      - name: Retain actual fresh direct complex channel runtime and refusal evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-ordinary-complex-channel-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/complex-channel-provenance.txt
+            ${{ runner.temp }}/complex-channel-proof/*.json
+            ${{ runner.temp }}/complex-channel-proof/*/*.json
+            ${{ runner.temp }}/complex-channel-proof/*/*.stdout
+            ${{ runner.temp }}/complex-channel-proof/*/*.stderr
+            ${{ runner.temp }}/complex-channel-proof/*/*.status
+            ${{ runner.temp }}/complex-channel-proof/*/*.d
+            ${{ runner.temp }}/complex-channel-proof/*/source/*
+            ${{ runner.temp }}/complex-channel-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/complex-channel-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/complex-channel-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/complex-channel-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/complex-channel-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/complex-channel-proof/*/generated/rustfmt.toml
