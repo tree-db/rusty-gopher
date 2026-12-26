@@ -37,13 +37,13 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = 'ff608bc80648a7f5c6d7226f18366303cf9295e5'
-          test "$(git rev-parse HEAD:internal/compiler)" = '711c7f1d20f6f83a9705ed09c890a1e076537ca0'
+          test "$(git rev-parse HEAD:internal/compiler)" = '764cf99d815ad20947c577b0fce4355097776bbd'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = 'a2944a6335a58ebc4d770bdf36f0e64315fde584'
           expected="$(printf '%s\n' '.github/workflows/typed-ir-local-reusable-owner.yml' 'internal/compiler/typed_ir_local_reusable_owner_test.go' 'scripts/verify/verify-local-reusable-owner.py' 'testdata/typed_ir/local_reusable_owner/go.mod.txt' 'testdata/typed_ir/local_reusable_owner/main.go.txt' | LC_ALL=C sort)"
           test "$(git diff --name-only HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
           printf '%s  %s\n' \
-            '2f14c759676eddf97e7c7593fdbbfd5d18f38401af57ea3e9a1c82d3b8981590' scripts/verify/verify-local-reusable-owner.py \
+            '910d5e316d4dbd04f5a4595f4fa1c3e9c623f02f039cfcef2c36912d51c10f31' scripts/verify/verify-local-reusable-owner.py \
             'e18915b375d7a9dc00cc88633880d46e59de0263811e1730f79a4a574c5f5139' scripts/verify/verify-neutral-owned-resource-lifecycle.py \
             '536c9618ef621f1362f7ad84fd6aa48c9546688cd20421e2bf88f26f8eceb4f6' testdata/typed_ir/local_reusable_owner/go.mod.txt \
             '23d74cd1a05802f93036d1ab854a0326580583008bc14e0554b908ed0353e283' testdata/typed_ir/local_reusable_owner/main.go.txt \

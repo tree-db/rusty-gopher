@@ -15,6 +15,9 @@ INPUT_PINS={
     "go.mod.txt":(45,"536c9618ef621f1362f7ad84fd6aa48c9546688cd20421e2bf88f26f8eceb4f6"),
     "main.go.txt":(1859,"23d74cd1a05802f93036d1ab854a0326580583008bc14e0554b908ed0353e283"),
 }
+HEAP_PROFILE="go1.26.3-linux-amd64-v1-heap"
+HEAP_GO_FLAG="-gcflags=all=-d=variablemakethreshold=0"
+HEAP_SOURCES={"runtime/slice.go":"90e3cf05f3c055780fe5b8b9b1cdda27dbc5a4956c49c152fd8935b0c96375e0","runtime/msize.go":"0164d15295726608812842b429e241f553a314985a7c6aa48cb1ad24346a52dd","runtime/malloc.go":"67e74184452cc6cb5bedee04fbbd6f395822e1cffbb4f91ad4a484796d7f021f","internal/runtime/gc/sizeclasses.go":"7626b00bbb416c25c5279b29aa73a072d74ace3444e58b178a6ff855a2deec2c","internal/runtime/gc/malloc.go":"889e4ee48345fd246b261a9352a0f8b9deb2c595ab59629c0ca70f7eaf06462c","cmd/compile/internal/ssagen/ssa.go":"d83c6e8be402c91de44bd628edf3246478d4dc67ac08a11593c034e39355adbe","cmd/compile/internal/base/flag.go":"796554ec94a3b6eae434ba0cacb4b5cf74c15b6323c593e71e4c818b44015c73"}
 TEST_FILTER="^TestTypedIRLocalReusableOwnerActualSource$"
 PHASE="initial";PROOF=None;NATIVE_STARTED=False
 
@@ -79,6 +82,10 @@ def validate_emission(nd,source,source_files,census,emitted):
                 "different actual emitted source/IR frame role "+role)
             if role=="actual_indirect_stored_factory_call":
                 req(row["Callee"]>0 and row["Inputs"]==0 and row["Results"]==1,"different checked sampled stored factory callback")
+    heap=receipt["HeapProfile"];heap_raw=nd.raw(emitted/"go2rust-append-profile.json")
+    req(heap==checked_json(heap_raw) and heap["profile"]==HEAP_PROFILE and heap["oracle_go_flag"]==HEAP_GO_FLAG
+        and heap["go_source_sha256"]==HEAP_SOURCES and "go2rust-append-profile.json" in census
+        and nd.pin(heap_raw)==census["go2rust-append-profile.json"],"different exact existing authenticated heap profile")
     req("Cargo.toml" in census and "src/main.rs" in census and "go2rust-manifest.json" in census
         and all(nd.pin(nd.raw(emitted/n))==p for n,p in census.items()),"different complete actual ordinary runtime/source output")
     return receipt,raw_receipt
@@ -97,7 +104,7 @@ def run_new_neutral_native_reference(nd,proof,go,source,go_env,source_census):
     global NATIVE_STARTED
     req(nd.census(source)==source_census,"different actual neutral Go fixture before native build")
     binary=proof/"neutral-native"
-    nd.run(proof,"native-build",[go,"build","-p=2","-trimpath","-buildvcs=false","-mod=readonly",
+    nd.run(proof,"native-build",[go,"build","-p=2","-trimpath","-buildvcs=false","-mod=readonly",HEAP_GO_FLAG,
         "-o",binary,"."],source,go_env,timeout=600)
     native_raw=nd.raw(binary);req(native_raw.startswith(b"\x7fELF"),"different actual fresh native ELF")
     native_pin=nd.pin(native_raw)
@@ -143,6 +150,7 @@ def main():
     observed=checked_json(nd.run(proof,"go-effective-env",[go,"env","-json",*keys],repo,go_env)[0])
     req(all(observed[k]==("go1.26.3" if k=="GOVERSION" else str(go.parent.parent) if k=="GOROOT"
         else "" if k=="GOENV" else go_env[k]) for k in keys),"different exact current Go profile")
+    req(all(sha(nd.raw(go.parent.parent/"src"/rel))==pin for rel,pin in HEAP_SOURCES.items()),"different actual SDK heap source pins")
     PHASE="actual_current_ordinary_compiler_test_emits_local_reusable_owner"
     emitted=proof/"actual-generated-neutral-crate"
     nd.run(proof,"actual-compiler-ordinary-emission",[go,"test","-buildvcs=false","-count=1","-v","./internal/compiler",
@@ -247,7 +255,7 @@ def main():
     nd.emit(proof/"RESULT.json",{"schema":"typed-ir-ordinary-local-reusable-owner-actual-qualification/v1","status":"PASS",
         "ordinary_generated_original_main":True,"manual_hand_adapter":False,"stock_sync_pool_claim":False,
         "universal_equivalence":False,"actual_component_receipt":nd.pin(raw_receipt),"actual_component_census":census,
-        "actual_native_new_run_count":1,"prior_native_or_rust_reexecution":False,"expected_transcript_input":False,"profiles":profiles})
+        "actual_native_new_run_count":1,"explicit_existing_heap_profile":HEAP_PROFILE,"actual_native_go_flag":HEAP_GO_FLAG,"default_go_append_capacity_claim":False,"prior_native_or_rust_reexecution":False,"expected_transcript_input":False,"profiles":profiles})
 
 if __name__=="__main__":
     try:main()
