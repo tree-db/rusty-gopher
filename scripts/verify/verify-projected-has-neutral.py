@@ -4,7 +4,7 @@ Actual compiler-emitted owner/child methods and selected singleton init; explici
 hand construction, retirement, lower result boundary and observation driver.
 No original neutral main emission, TreeDB storage claim, or old workload replay.
 """
-import argparse, hashlib, json, os, shutil, stat, subprocess, sys, tomllib, types
+import argparse, hashlib, io, json, os, shutil, stat, subprocess, sys, tomllib, types, zipfile
 from pathlib import Path
 
 FIXTURE=Path("testdata/typed_ir/projected_has_neutral")
@@ -21,6 +21,23 @@ INPUT_PINS={
     "source-custody.json":(7953,"8453cea45e8dda8ee850042663e01b62ea2476428fce6088c776ec551755bbc9"),
     "neutral_hand.rs":(1884,"33e7b9896769cb62fbec97f0513d0b62fee41ff28400a03a755254d69f7da2ba"),
     "neutral_driver.rs":(3477,"81a298a2571fe3da1acccdf9fcfe52dffe19fd79a7df1879e792ffaac6998f2f"),
+}
+FIRST_STOP_ZIP=(5303,"95af84e3f5cb1a808aecd9ff18901506fdcb60c40a87cebaa930ee4f666fac16")
+FIRST_STOP_MEMBERS={
+    "ACTUAL-NEUTRAL-SOURCE-CUSTODY.json":(1534,"9164db7a7e32111198b1d2ee3575a248cd693b95522e632ae941a25d9591ba28"),
+    "STOP.json":(237,"a044790c5914e3e9b28b6e6e3d2744f6f36a240e5a6ce50261e7ad3d7dbbbfe7"),
+    "actual-compiler-projected-emission.request.json":(1422,"9e1d7d0b3b8afeae738837eb912b321098d16ec5b00dfb70db8da41d340a7ec2"),
+    "actual-compiler-projected-emission.status.json":(280,"e1ce99c40728fcf8ede682f7017d10b405fcbcd3ac9e9e0470e81c8f71e7898c"),
+    "actual-compiler-projected-emission.stderr":(291,"8a781fa4d9d806efc5559210a827f7985d5700bf6d8b4d477bcc834bba0b930e"),
+    "actual-compiler-projected-emission.stdout":(67,"01b04759ef37bb3ec9c10355ca7a62078ae61cf4a4e4e08d33000675fbc5184d"),
+    "go-effective-env.request.json":(1477,"8ad762812f4b1dfed2413c8836d206d2a42f06ec11765b1d80925e824a9f5c19"),
+    "go-effective-env.status.json":(275,"1d33e56d5587c9b4d687dcd21c78d78cc2de4b9b1c3fea295ed3603a6a410e88"),
+    "go-effective-env.stderr":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+    "go-effective-env.stdout":(676,"06de08b24cbf41ddfa25ee65065ccb328a582242fe0f149b5fe20e47e4c8f92a"),
+    "go-telemetry-off.request.json":(1132,"b9ff47129199bd4eda0050cda27031a6b60a3edc5e857092c1c4f1d4fb478bc6"),
+    "go-telemetry-off.status.json":(273,"f57e387727427f1e2c3422d3e5e1c59c107fa294bb32f159497349f02c0ef8ed"),
+    "go-telemetry-off.stderr":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+    "go-telemetry-off.stdout":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
 }
 RECEIPT="go2rust-projected-has-neutral-emission.json"
 BIN="projected_has_neutral"
@@ -96,6 +113,32 @@ def run_new_neutral_native_reference(nd,proof,go,source,go_env,source_census):
         "stderr":nd.pin(stderr),"observed":observed,"new_native_process_count":1,
         "prior_native_or_rust_reexecution":False,"expected_transcript_input":False})
     return stdout,stderr
+
+def retain_exact_previous_compiler_stop(nd,proof,path):
+    raw=nd.raw(path,FIRST_STOP_ZIP)
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        rows=z.infolist()
+        req(len(rows)==len(FIRST_STOP_MEMBERS) and {x.filename for x in rows}==set(FIRST_STOP_MEMBERS),
+            "different exact previous compiler-stop raw member roster")
+        values={}
+        for x in rows:
+            n=x.filename;pin=FIRST_STOP_MEMBERS[n];mode=x.external_attr>>16
+            req(not x.is_dir() and not (x.flag_bits&1) and stat.S_IFMT(mode) in (0,stat.S_IFREG)
+                and x.file_size==pin[0],"different exact previous compiler-stop regular member")
+            b=z.read(x)
+            req((len(b),sha(b))==pin,"different exact previous compiler-stop member bytes")
+            values[n]=b
+    stop=checked_json(values["STOP.json"]);status=checked_json(values["actual-compiler-projected-emission.status.json"])
+    req(stop=={"phase":"actual_current_compiler_test_emits_two_original_projected_methods",
+        "reason":"failed actual process actual-compiler-projected-emission","new_native_stage_started":False,
+        "prior_native_or_rust_reexecution":False} and status["exit"]==1
+        and b"m.SourceErrorRoles undefined" in values["actual-compiler-projected-emission.stderr"],
+        "different actual measured prior test compile refusal")
+    nd.write(proof/"RETAINED-FIRST-NEUTRAL-COMPILER-STOP.zip",raw)
+    nd.emit(proof/"ACTUAL-PRIOR-NEUTRAL-COMPILER-STOP-CUSTODY.json",{"archive":nd.pin(raw),
+        "unique_members":len(values),"actual_prior_test_compile_exit":1,"actual_prior_source_emitted":False,
+        "actual_prior_cargo_started":False,"actual_prior_native_started":False})
+    return values
 
 def source_inputs(nd,repo,proof,work):
     fixture=repo/FIXTURE
@@ -177,14 +220,18 @@ def validate_emission(nd,fixture,census,emitted):
 
 def main():
     global PHASE,PROOF,NATIVE_STARTED
-    p=argparse.ArgumentParser();p.add_argument("--repository",type=Path,required=True);p.add_argument("--evidence",type=Path,required=True)
+    p=argparse.ArgumentParser();p.add_argument("--repository",type=Path,required=True);p.add_argument("--evidence",type=Path,required=True);p.add_argument("--retained-stop",type=Path,required=True)
     a=p.parse_args();repo=a.repository.resolve(strict=True);proof=a.evidence
     req(sys.platform=="linux" and os.uname().machine=="x86_64" and proof.is_absolute()
         and proof.parent.resolve(strict=True)==proof.parent and not os.path.lexists(proof),"different exact fresh neutral qualification host")
     proof.mkdir();PROOF=proof;work=proof.with_name(proof.name+"-work");work.mkdir()
     nd=load_helpers(repo)
+    PHASE="retain_exact_previous_neutral_compiler_test_stop"
+    previous=retain_exact_previous_compiler_stop(nd,proof,a.retained_stop)
     PHASE="authenticate_exact_current_neutral_source_and_hand_assets"
     fixture,fixture_before,source,source_census=source_inputs(nd,repo,proof,work)
+    req(nd.raw(proof/"ACTUAL-NEUTRAL-SOURCE-CUSTODY.json")==previous["ACTUAL-NEUTRAL-SOURCE-CUSTODY.json"],
+        "different exact unchanged previously attempted neutral fixture/source bytes")
     go=Path(shutil.which("go") or "").resolve(strict=True);nd.raw(go,GO_PIN)
     home=work/"home";tmp=work/"tmp";gcache=work/"go-cache";gopath=work/"go-path";modcache=work/"go-modcache"
     for path in (home,tmp,gcache,gopath,modcache):path.mkdir()
@@ -283,7 +330,7 @@ def main():
 
 if __name__=="__main__":
     try:main()
-    except (OSError,ValueError,KeyError,TypeError,IndexError,AttributeError,RuntimeError,subprocess.TimeoutExpired) as e:
+    except (OSError,ValueError,KeyError,TypeError,IndexError,AttributeError,RuntimeError,subprocess.TimeoutExpired,zipfile.BadZipFile) as e:
         if PROOF is not None:
             (PROOF/"STOP.json").write_text(json.dumps({"phase":PHASE,"reason":str(e),"new_native_stage_started":NATIVE_STARTED,
                 "prior_native_or_rust_reexecution":False},indent=2)+"\n")
