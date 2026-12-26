@@ -1,0 +1,74 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 1014,
+    "run": 51811453708,
+    "artifact": 17859235180,
+    "artifact_sha256": "ced0c4b9bab1acb5939988f7d1e1999565bd1a1b6a4a626fd8cbf930a36c5432",
+    "receipt_path": "testdata/typed_ir/entry-global-channel/retained-1014.json",
+    "receipt_sha256": "a763fd8c4dca1df9125ea65d914b895e0e513c93ae4d524315c8db8a15105620"
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/entry-global-channel/retained-1014.json",
+    "sha256": "a763fd8c4dca1df9125ea65d914b895e0e513c93ae4d524315c8db8a15105620",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "detail": "go closure capture is not a checked immutable Send value",
+      "path": "issue13169.go",
+      "line": 32,
+      "column": 3
+    }
+  },
+  "cases": [
+    {
+      "id": "shared-identity-with-interface-bearing-referents",
+      "neutral_source": "package main\ntype R struct{V any;N int}\ntype Pair struct{P *R;C chan any}\nfunc worker(c chan any){c<-5}\nfunc main(){\n c:=make(chan any,1);alias:=c;other:=make(chan any,1)\n go worker(c)\n println(c==alias,c==other,(<-c).(int))\n r:=R{N:3};s:=R{N:3};p:=&r;q:=&r;z:=&s\n own:=13;r.V=&own\n println(p==q,p==z,*r.V.(*int))\n safe:=struct{A [2]int}{[2]int{4,6}};r.V=&safe.A[1]\n *r.V.(*int)=14;println(safe.A[0],safe.A[1])\n a:=[2]*R{p,z};b:=a;d:=[2]*R{q,q}\n x:=Pair{p,c};y:=Pair{q,alias};w:=Pair{z,other}\n println(a==b,a==d,x==y,x==w)\n}\n",
+      "required_markers": [
+        ".same(",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "assert_concrete",
+        "crate::go_shared_memory::SharedPlace",
+        "std::thread::spawn"
+      ]
+    },
+    {
+      "id": "shared-pointer-worker-channel-free",
+      "neutral_source": "package main\nfunc worker(p *int){if *p==42{return}}\nfunc main(){v:=42;println(v);go worker(&v)}\n",
+      "required_markers": [
+        "crate::go_shared_memory::SharedPlace",
+        "std::thread::spawn"
+      ]
+    },
+    {
+      "id": "shared-review-direct-cycle",
+      "neutral_source": "package main\ntype R struct{V any;N int}\nfunc worker(c chan any){c<-5}\nfunc main(){c:=make(chan any,1);go worker(c);println((<-c).(int));r:=R{N:9};r.V=&r.N;println(*r.V.(*int))}\n",
+      "expected_refusal_detail": "unproved address projection from interface-bearing shared storage"
+    },
+    {
+      "id": "shared-review-alias-cycle",
+      "neutral_source": "package main\ntype R struct{V any;N int}\nfunc worker(c chan any){c<-5}\nfunc project(p *R)*int{return &p.N}\nfunc main(){c:=make(chan any,1);go worker(c);println((<-c).(int));r:=R{N:9};q:=project(&r);r.V=q;println(*r.V.(*int))}\n",
+      "expected_refusal_detail": "unproved address projection from interface-bearing shared storage"
+    },
+    {
+      "id": "shared-review-nested-cycle",
+      "neutral_source": "package main\ntype R struct{V any;N [2]int}\nfunc worker(c chan any){c<-5}\nfunc main(){c:=make(chan any,1);go worker(c);println((<-c).(int));r:=R{N:[2]int{8,9}};q:=&r.N[1];r.V=q;println(*r.V.(*int))}\n",
+      "expected_refusal_detail": "unproved address projection from interface-bearing shared storage"
+    },
+    {
+      "id": "shared-review-direct-equal",
+      "neutral_source": "package main\nfunc worker(c chan any){c<-5}\nfunc main(){c:=make(chan any,1);go worker(c);a:=<-c;var b any=5;println(a==b)}\n",
+      "expected_refusal_detail": "unproved dynamic interface comparison"
+    },
+    {
+      "id": "shared-review-struct-equal",
+      "neutral_source": "package main\ntype R struct{V any;N int}\nfunc worker(c chan any){c<-5}\nfunc main(){c:=make(chan any,1);go worker(c);a:=R{V:<-c,N:3};b:=R{V:5,N:3};println(a==b)}\n",
+      "expected_refusal_detail": "unproved dynamic interface comparison"
+    }
+  ],
+  "purpose": "Fresh shared empty-interface pointer/channel identity comparisons without dynamic equality; conservative address projection fence for interface-bearing roots; channel-free direct pointer worker quiet parent observation. No heap GC, scheduling order, race or dynamic interface equality claim; old issue13169 contextual only."
+}

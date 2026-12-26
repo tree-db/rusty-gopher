@@ -839,15 +839,19 @@ func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner
 	if err:=appendTypedIRExternalManualAssets(e,&root,out);err!=nil{return err}
 	layouts,err:=e.memoryRecordModule(roots);if err!=nil{return err}
 	out["src/go_memory_types.rs"]=[]byte(layouts)
-	if typedIRUsesChannel(p,roots){
+	usesChannel:=typedIRUsesChannel(p,roots)
+	if usesChannel{
 		root.WriteString("mod go_channel;\n")
 		out["src/go_channel.rs"]=[]byte(genericTypedChannelRuntime)
 	}
 	if sharedPointers!=nil{
-		if !typedIRUsesChannel(p,roots){return fmt.Errorf("shared pointer carrier lacks actual channel/runtime owner")}
 		root.WriteString("mod go_shared_memory;\nmod go_shared_memory_compat;\n")
 		out["src/go_shared_memory.rs"]=[]byte(typedIRSharedMemoryRuntime)
 		out["src/go_shared_memory_compat.rs"]=[]byte(typedIRSharedMemoryCompatRuntime)
+		if usesChannel{
+			root.WriteString("mod go_shared_memory_channel_compat;\n")
+			out["src/go_shared_memory_channel_compat.rs"]=[]byte(typedIRSharedMemoryChannelCompatRuntime)
+		}
 		if sharedPointers.emptyInterface{
 			root.WriteString("mod go_shared_empty_interface;\n")
 			out["src/go_shared_empty_interface.rs"]=[]byte(typedIRSharedEmptyInterfaceRuntime)
