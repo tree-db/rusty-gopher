@@ -803,7 +803,9 @@ func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner
 				if _,shared:=typedIRProveSharedChannelGlobal(p,id);shared{
 					fmt.Fprintf(&code,"pub static %s: std::sync::OnceLock<%s> = std::sync::OnceLock::new();\n",e.unqualified(id),rt)
 				}else{
-					fmt.Fprintf(&code,"thread_local! { pub static %s: crate::go_memory::Place<%s> = crate::go_memory::Place::new(%s); }\n",e.unqualified(id),rt,z)
+                    carrier:="crate::go_memory::Place"
+                    if e.sharedPointers!=nil&&e.sharedPointers.workerGlobals.allows(id){carrier=e.placeCarrier()}
+                    fmt.Fprintf(&code,"thread_local! { pub static %s: %s<%s> = %s::new(%s); }\n",e.unqualified(id),carrier,rt,carrier,z)
 				}
 				if ordinaryResource!=nil{if err:=ordinaryResource.recordRoot(id,rustPath,rootStart,code.String()[rootStart:]);err!=nil{return err}}
 				fmt.Fprintf(&module,"pub use self::%s::%s;\n",moduleName,e.unqualified(id))

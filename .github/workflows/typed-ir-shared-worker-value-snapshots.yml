@@ -1,0 +1,131 @@
+name: Checked shared worker value snapshots
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-shared-worker-value-snapshots.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/shared-worker-value-snapshots/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-shared-worker-value-snapshots-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  shared-worker-value-snapshots:
+    name: Optional / finite shared empty-interface select
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/checked-shared-worker-value-snapshots' && github.base_ref == 'qualification/shared-worker-b28cf5c0' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify fresh shared worker value snapshots and adjacent refusals
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: b28cf5c057da8a53c84e669c05849c3e5d836908
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = 6ec427c052e61da484e3f0020409c6d7f82f5b6d
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-shared-worker-value-snapshots.yml' 'internal/compiler/typed_ir_go_thread.go' 'internal/compiler/typed_ir_rust.go' 'internal/compiler/typed_ir_shared_pointers.go' 'internal/compiler/typed_ir_shared_worker_globals.go' 'internal/compiler/typed_ir_shared_worker_globals_test.go' 'testdata/typed_ir/shared-worker-value-snapshots/manifest.json')"
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_rust.go)" = adf36673ebd02655ab81aac09d509b0b914a9e29
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_pointers.go)" = ae257f8e7d583924ababab473cf1b30c5e226aac
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_go_thread.go)" = e3bd59d76202319ac7c4eda49a432201b76f4537
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_worker_globals.go)" = 2a312709b6cc4bb84b17ced38e65e0deb1a2c594
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_worker_globals_test.go)" = 18a6e9ba80fe89bede80a9d0dca3570b796b7cac
+          test "$(git rev-parse HEAD:testdata/typed_ir/shared-worker-value-snapshots/manifest.json)" = c46e23e68a6a0d03139d94aa635208da398fa0af
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_frozen_array.go)" = 693abc57da5e817fec18067619b9fd4bf09d96c3
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go test -count=1 -run '^TestTypedIRSharedWorkerValueSnapshots$' ./internal/compiler
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/shared-worker-value-snapshots-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/shared-worker-value-snapshots-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/shared-worker-value-snapshots-compiler" --manifest 'testdata/typed_ir/shared-worker-value-snapshots/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/shared-worker-value-snapshots-proof"
+          python3 -IB - "$tmp/shared-worker-value-snapshots-proof" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          r=json.loads((out/"receipt.json").read_bytes())
+          prior=(out/"retained-native.json").read_bytes()
+          assert hashlib.sha256(prior).hexdigest()=="08b7cf5abe2cbe1f4cfc01e8574519e99ab40600183140316c7584ccd98916c4"
+          assert (out/"retained-candidate.json").read_bytes()==prior
+          old,=[x for x in json.loads(prior)["cases"] if x["id"]=="convt2x"]
+          assert old["source_sha256"]=="4ce77c3ce7ab554a7ef92c7eb4f8452558f2fa11749335bbcaaf64b8ce3078d2"
+          assert old["native"]["exit"]==0 and old["translation"]["exit"]==2 and not old["profiles"]
+          assert old["diagnostics"][0]["detail"]=="invalid typed IR: concurrent select requires Send-compatible checked channel elements"
+          cases={x["id"]:x for x in r["cases"]}
+          positive={"named-array-and-owner":"9 40 7 41\n","fresh-scalar-per-launch":"17\n"}
+          negative={"wrong-parent-after-spawn":"global or external variable storage","worker-writes":"global or external variable storage","root-address-escapes":"global or external variable storage","slice-is-not-a-snapshot":"global or external variable storage","nested-reference":"global or external variable storage","transitive-helper":"global or external variable storage"}
+          counts={"named-array-and-owner":2,"fresh-scalar-per-launch":1}
+          assert not r["native_reexecution"] and len(r["cases"])==8 and set(cases)==set(positive)|set(negative)
+          assert all(x["neutral"] and x["neutral_native_executed"] and x["native"]["exit"]==0 for x in cases.values())
+          for key,detail in negative.items():
+              x=cases[key]
+              assert x["status"]=="structured-refusal" and x["translation"]["exit"]==2 and detail in x["diagnostic"]["detail"]
+              assert not x.get("profiles") and not (out/key/"generated").exists()
+          runtime={"go_channel.rs":"go_channel_generic.rs","go_shared_memory.rs":"go_shared_memory.rs","go_shared_memory_compat.rs":"go_shared_memory_compat.rs","go_shared_memory_channel_compat.rs":"go_shared_memory_channel_compat.rs","go_shared_empty_interface.rs":"go_shared_empty_interface.rs"}
+          for key,want in positive.items():
+              x=cases[key];root=out/key;crate=root/"generated"
+              assert x["status"]=="pass" and x["translation"]["exit"]==0 and set(x["profiles"])=={"debug","release"}
+              assert all(y["status"]=="pass" and y["build"]["exit"]==0 and y["run"]==x["native"] for y in x["profiles"].values())
+              for emitted,original in runtime.items():
+                  assert (crate/"src"/emitted).read_bytes()==(Path("internal/compiler/runtime")/original).read_bytes()
+              mapped=(crate/x["mapped"]["path"]).read_bytes()
+              assert mapped.count(b"crate::go_channel::select_ready_case(")==counts[key]
+              assert mapped.count(b"let __rg_frozen_array_")==counts[key]
+              for mode in ("debug","release"):
+                  dep=(root/(mode+"-actual-rustc.d")).read_bytes()
+                  assert all(emitted.encode() in dep for emitted in runtime)
+              for name in ("native","debug","release"):
+                  assert (root/(name+".stdout")).read_bytes()==b""
+                  assert (root/(name+".stderr")).read_bytes()==want.encode()
+          PY
+      - name: Retain actual fresh shared select runtime and refusal evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-shared-worker-value-snapshots-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/shared-worker-value-snapshots-provenance.txt
+            ${{ runner.temp }}/shared-worker-value-snapshots-proof/*.json
+            ${{ runner.temp }}/shared-worker-value-snapshots-proof/*/*.json
+            ${{ runner.temp }}/shared-worker-value-snapshots-proof/*/*.stdout
+            ${{ runner.temp }}/shared-worker-value-snapshots-proof/*/*.stderr
+            ${{ runner.temp }}/shared-worker-value-snapshots-proof/*/*.status
+            ${{ runner.temp }}/shared-worker-value-snapshots-proof/*/*.d
+            ${{ runner.temp }}/shared-worker-value-snapshots-proof/*/source/*
+            ${{ runner.temp }}/shared-worker-value-snapshots-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/shared-worker-value-snapshots-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/shared-worker-value-snapshots-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/shared-worker-value-snapshots-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/shared-worker-value-snapshots-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/shared-worker-value-snapshots-proof/*/generated/rustfmt.toml

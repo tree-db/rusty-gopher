@@ -190,6 +190,10 @@ func typedIRGoWorkerGraphWithFrozenArrays(p *IRProgram,root *IRFunction,valueRec
                 if int(id)>=len(p.Symbols){return fmt.Errorf("go worker has invalid checked symbol")}
                 s:=p.Symbols[id]
                 if s.Kind==IRSymbolVar&&(s.Global||s.External){
+                    if shared!=nil&&shared.workerGlobals!=nil {
+                        if !shared.workerGlobals.frozen.root(fn,id){return fmt.Errorf("worker cannot access parent-only source global")}
+                        return nil
+                    }
                     if frozen!=nil{
                         if !frozen.root(fn,id){return fmt.Errorf("go worker accesses an unproved frozen source global")};return nil
                     }
@@ -331,7 +335,12 @@ func(e irRustEmitter) memoryGoThread(i IRInstr)(string,bool,error){
         if _,err:=e.rustType(id);err!=nil{return "",true,err}
     }
     if err:=typedIRGoWorkerGraphWithFrozenArrays(p,target,valueReceiver,closureRoot,bindings,e.sharedPointers,e.complexScalars,e.frozenArrays,e.concurrencyRuntimeLeaf());err!=nil{return "",true,err}
-    frozen,err:=e.frozenArrays.snapshot(e,i);if err!=nil{return "",true,err}
+    snapshotPlan:=e.frozenArrays
+    if e.sharedPointers!=nil&&e.sharedPointers.workerGlobals!=nil{
+        if snapshotPlan!=nil{return "",true,fmt.Errorf("conflicting frozen global ownership")}
+        snapshotPlan=e.sharedPointers.workerGlobals.frozen
+    }
+    frozen,err:=snapshotPlan.snapshot(e,i);if err!=nil{return "",true,err}
     // Clones happen in the calling thread before launch. No Place or
     // caller temporary is implicitly captured. Dropping JoinHandle
     // detaches it, and source main return still terminates the process.

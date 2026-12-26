@@ -26,6 +26,7 @@ type typedIRSharedPointerPlan struct {
     program *IRProgram
     values map[IRTypeID]bool
     emptyInterface bool
+    workerGlobals *typedIRWorkerGlobals
     spawned map[IRSymbolID]*IRFunction
     interfaceSites map[typedIRSharedInterfaceSite]typedIRSharedInterfaceBinding
     selectSites map[typedIRSharedInterfaceSite]typedIRSharedSelectBinding
@@ -133,11 +134,17 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
     for owner:=range owners {
         for _,imp:=range owner.Imports() { if !owners[imp] { return fail("opaque import") } }
     }
-    // The ordinary profile has no global addressable storage at all;
-    // even a presently unreferenced source slot must not be emitted as
-    // an alternate Rc root for a selected SharedPtr type.
-    for _,sym:=range p.Symbols[1:] { if sym.Kind==IRSymbolVar && (sym.Global||sym.External) { return fail("global or external variable storage") } }
-    plan:=&typedIRSharedPointerPlan{program:p,values:map[IRTypeID]bool{},emptyInterface:empty,spawned:map[IRSymbolID]*IRFunction{},interfaceSites:map[typedIRSharedInterfaceSite]typedIRSharedInterfaceBinding{},selectSites:map[typedIRSharedInterfaceSite]typedIRSharedSelectBinding{}}
+    // A separately checked immutable numeric snapshot is the only exception
+    // to the ordinary shared carrier's exclusion of global slots.
+    var workerGlobals *typedIRWorkerGlobals
+    if empty {
+        var ok bool
+        workerGlobals,ok=prepareTypedIRWorkerGlobals(p,q)
+        if !ok{return fail("global or external variable storage")}
+    }else{
+        for _,sym:=range p.Symbols[1:] { if sym.Kind==IRSymbolVar && (sym.Global||sym.External) { return fail("global or external variable storage") } }
+    }
+    plan:=&typedIRSharedPointerPlan{program:p,values:map[IRTypeID]bool{},emptyInterface:empty,workerGlobals:workerGlobals,spawned:map[IRSymbolID]*IRFunction{},interfaceSites:map[typedIRSharedInterfaceSite]typedIRSharedInterfaceBinding{},selectSites:map[typedIRSharedInterfaceSite]typedIRSharedSelectBinding{}}
     outer:=map[*IRFunction]map[IRSymbolID]bool{}
     if empty {
         if q==nil||q.program!=p||q.stock==nil||q.stock.program!=p||q.stock.bindings==nil||q.inventoryPending{return fail("missing complete checked dynamic/closure owner")}
@@ -164,7 +171,7 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
     slot:=func(id IRSymbolID)bool{
         if id==0 || int(id)>=len(p.Symbols) { return false }
         s:=p.Symbols[id]
-        return s.ID==id && s.Kind==IRSymbolVar && !s.Global && !s.External && checked(s.Type,true)
+        return s.ID==id && s.Kind==IRSymbolVar && !s.External && (!s.Global||workerGlobals.allows(id)) && checked(s.Type,true)
     }
     for _,f:=range p.Functions {
         if f==nil || f.Symbol==0 || p.Function(f.Symbol)!=f || len(f.Blocks)<2 || f.Entry==0 || len(f.Values)==0 || len(f.Places)==0 ||
