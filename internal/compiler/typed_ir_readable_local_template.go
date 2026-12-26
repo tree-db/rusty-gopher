@@ -226,18 +226,25 @@ func (t *typedIRReadableLocalTemplate) finish(p *IRProgram, fn *IRFunction, body
 		return nil
 	}
 	start,reserveStart:=0,0
+	literalEnd:=-1
 	for i:=0;i<len(body);{
 		if body[i]!=0{
 			end,handled,err:=readableLocalNonCodeToken(body,i)
 			if err!=nil{return "",err}
 			if handled{
 				if strings.IndexByte(body[i:end],0)>=0{return "",fmt.Errorf("readable local frame in Rust literal or comment")}
+				// Non-code tokens starting with slash are comments; all
+				// other handled tokens are actual character/string literals.
+				// A following bare identifier could be folded into the
+				// literal's suffix when the frame delimiters disappear.
+				if body[i]!='/'{literalEnd=end}
 				readableLocalReserve(body[reserveStart:i],reserved)
 				if readableLocalProvenDataToken(body,i){readableLocalReserve(body[i:end],softDataWords)}else{readableLocalReserve(body[i:end],reserved)}
 				i,reserveStart=end,end
 			}else{i++}
 			continue
 		}
+		if i==literalEnd{return "",fmt.Errorf("readable local frame would form a Rust literal suffix")}
 		if err:=appendText(body[start:i]);err!=nil{return "",err}
 		readableLocalReserve(body[reserveStart:i],reserved)
 		endOffset:=strings.IndexByte(body[i+1:],0)

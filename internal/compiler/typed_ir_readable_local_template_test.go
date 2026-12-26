@@ -107,6 +107,28 @@ func TestReadableLocalTemplateRejectsInvalidTransport(t *testing.T){
 	if _,err:=adjacent.finish(p,fn,joined.String());err==nil||!strings.Contains(err.Error(),"adjacent readable local frames"){
 		t.Fatalf("distinct adjacent issued local frames accepted: %v",err)
 	}
+	// A frame directly after the end of an actual quoted/raw/character
+	// literal is an identifier suffix after interpolation, not a new token.
+	// Whitespace and comments must continue separating those token kinds.
+	for _,literal:=range []string{`"text"`,`b"byte"`,`c"c string"`,`r"raw"`,`r##"raw # text"##`,`br#"byte raw"#`,`cr#"c raw"#`,`'a'`,`b'a'`}{
+		for _,separator:=range []string{""," ","/* separator */"}{
+			template:=&typedIRReadableLocalTemplate{owner:fn}
+			var body strings.Builder
+			body.WriteString("fn boundary(){\n")
+			body.WriteString(literal)
+			body.WriteString(separator)
+			body.WriteString(template.issue(fn,id))
+			body.WriteString(";\n")
+			for _,other:=range ids{if other!=id{fmt.Fprintf(&body,"let %s = 0;\n",template.issue(fn,other))}}
+			body.WriteString("}\n")
+			got,err:=template.finish(p,fn,body.String())
+			if separator==""{
+				if err==nil||!strings.Contains(err.Error(),"Rust literal suffix"){t.Fatalf("literal suffix boundary %q accepted: %v",literal,err)}
+			}else if err!=nil||!strings.Contains(got,literal+separator)||readableLocalRawControl(got){
+				t.Fatalf("separated literal boundary %q %q changed: %q %v",literal,separator,got,err)
+			}
+		}
+	}
 	unfinished:=&typedIRReadableLocalTemplate{owner:fn}
 	broken:=strings.TrimSuffix(unfinished.issue(fn,id),"\x00")
 	if _,err:=unfinished.finish(p,fn,broken);err==nil||!strings.Contains(err.Error(),"unclosed"){t.Fatalf("incomplete frame: %v",err)}
