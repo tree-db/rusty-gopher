@@ -1,6 +1,7 @@
 package compiler
 
 import (
+    "fmt"
     "go/ast"
     "go/constant"
     "go/token"
@@ -57,6 +58,29 @@ func main(){
     if e:=os.WriteFile(filepath.Join(root,"main.go"),[]byte(source),0600);e!=nil{t.Fatal(e)}
     p,b,q,_,e:=typedIRRecursiveAcyclicSourcePrepare(root)
     if e!=nil||p==nil||b==nil||q==nil{t.Fatal("actual ordinary typed aggregate source preparation",e)}
+    type point struct{ block IRBlockID; index int; op IRInstr }
+    find:=func(f *IRFunction,op IROp,n ast.Node)point{
+        count:=0
+        var found point
+        for _,bb:=range f.Blocks[1:]{for j,i:=range bb.Instrs{
+            if i.Op==op&&i.Span==p.SpanNode(n){found=point{bb.ID,j,i};count++}
+        }}
+        if count!=1{t.Fatalf("actual unique aggregate source operation %v, count %d",op,count)}
+        return found
+    }
+
+    expectedPhysical:=map[*IRFunction][]string{}
+    viewLine:=func(i IRInstr)string{
+        if i.Op!=IRSliceView||i.BoundMask!=2||len(i.Inputs)!=2||len(i.Results)!=1{t.Fatal("actual high-only source view")}
+        return fmt.Sprintf("t_%d = (t_%d).view(None, Some(i64::try_from(t_%d.clone()).unwrap_or(-1)), None);",
+            i.Results[0],i.Inputs[0],i.Inputs[1])
+    }
+    returnLine:=func(i IRValueID)string{return fmt.Sprintf("return t_%d.clone();",i)}
+    originalSlot:=func(f *IRFunction,id IRSymbolID,want string)string{
+        if id==0||int(id)>=len(p.Symbols)||p.Symbols[id].Name!=want{t.Fatal("actual original ordinary local name",want)}
+        return fmt.Sprintf("v_%d_%s",id,want)
+    }
+    slotLoadLine:=func(result IRValueID,slot string)string{return fmt.Sprintf("t_%d = (%s).load();",result,slot)}
     funcs:=map[string]*IRFunction{}
     retained:=map[IRInstanceID]*IRFunction{}
     nested,record:=0,0
@@ -69,7 +93,7 @@ func main(){
         }
         if name!="retain"{continue}
         inst:=b.Graph.Instance(f.Instance)
-        if inst==nil||inst.Decl!=f.Decl||inst.Origin==nil||len(inst.Args)!=1||retained[f.Instance]!=nil{
+        if inst==nil||inst.Decl!=f.Decl||inst.Origin==nil||inst.Package==nil||inst.Package.Info==nil||len(inst.Args)!=1||retained[f.Instance]!=nil{
             t.Fatal("actual concrete ordinary retained generic function")
         }
         retained[f.Instance]=f
@@ -80,32 +104,103 @@ func main(){
                 !types.Identical(st.Field(1).Type(),types.Typ[types.Uint32]){t.Fatal("actual ordinary stored record")}
             record++
         }
-        clears:=0
-        for _,bb:=range f.Blocks[1:]{for _,i:=range bb.Instrs{
-            if i.Op==IRClear{
-                if i.Symbol==0||p.Symbols[i.Symbol].Object!=types.Universe.Lookup("clear")||len(i.Inputs)!=1{t.Fatal("actual canonical concrete clear")}
-                value:=i.Inputs[0]
-                if value==0||int(value)>=len(f.Values)||
-                    !types.Identical(p.Types[f.Values[value].Type].Go,types.NewSlice(inst.Args[0])){
-                    t.Fatal("actual clear of concrete nested header or record slice")
+
+        info:=inst.Package.Info
+        if info==nil||len(f.Params)!=2{t.Fatal("actual generic checked retained frame")}
+        var declaration *ast.AssignStmt
+        var whole,zeroView *ast.SliceExpr
+        var capCall,clearCall *ast.CallExpr
+        var ret *ast.ReturnStmt
+        var wholeObj *types.Var
+        ast.Inspect(f.Body,func(n ast.Node)bool{
+            switch x:=n.(type){
+            case *ast.AssignStmt:
+                if x.Tok!=token.DEFINE||len(x.Lhs)!=1||len(x.Rhs)!=1{return true}
+                id,ok:=x.Lhs[0].(*ast.Ident)
+                view,ok2:=x.Rhs[0].(*ast.SliceExpr)
+                if ok&&ok2&&id.Name=="whole"{
+                    wholeObj,_=info.Defs[id].(*types.Var)
+                    declaration=x;whole=view;capCall,_=view.High.(*ast.CallExpr)
                 }
-                clears++
+            case *ast.CallExpr:
+                if id,ok:=x.Fun.(*ast.Ident);ok&&info.Uses[id]==types.Universe.Lookup("clear"){clearCall=x}
+            case *ast.ReturnStmt:
+                if len(x.Results)==1{if view,ok:=x.Results[0].(*ast.SliceExpr);ok{zeroView=view;ret=x}}
             }
-        }}
-        if clears!=1{t.Fatal("actual clear census in selected generic source")}
+            return true
+        })
+        if wholeObj==nil||declaration==nil||whole==nil||zeroView==nil||capCall==nil||clearCall==nil||ret==nil||
+            len(capCall.Args)!=1||len(clearCall.Args)!=1||whole.Low!=nil||zeroView.Low!=nil||whole.Slice3||zeroView.Slice3{
+            t.Fatal("actual original full-cap retain/clear/zero-length return source")
+        }
+        capFun,ok:=capCall.Fun.(*ast.Ident)
+        original,ok1:=whole.X.(*ast.Ident)
+        capArg,ok2:=capCall.Args[0].(*ast.Ident)
+        clearArg,ok3:=clearCall.Args[0].(*ast.Ident)
+        zeroArg,ok4:=zeroView.X.(*ast.Ident)
+        if !ok||!ok1||!ok2||!ok3||!ok4||info.Uses[capFun]!=types.Universe.Lookup("cap")||
+            info.Uses[original]==nil||info.Uses[original]!=info.Uses[capArg]||
+            p.Symbols[f.Params[0]].Object!=info.Uses[original]||info.Uses[clearArg]!=wholeObj||info.Uses[zeroArg]!=wholeObj{
+            t.Fatal("actual retained source objects for header sampling")
+        }
+        checkedZero:=info.Types[zeroView.High].Value
+        if checkedZero==nil||checkedZero.Kind()!=constant.Int||constant.Sign(checkedZero)!=0{t.Fatal("actual checked zero return high")}
+        wholeSlot:=b.locals[f.Instance][wholeObj]
+        if wholeSlot==0||p.Symbols[wholeSlot].Object!=wholeObj{t.Fatal("actual full-cap local header slot")}
+        originalLoad:=find(f,IRLoad,whole.X)
+        capLoad:=find(f,IRLoad,capCall.Args[0])
+        capIR:=find(f,IRCap,capCall)
+        full:=find(f,IRSliceView,whole)
+        save:=find(f,IRStore,declaration)
+        clearLoad:=find(f,IRLoad,clearCall.Args[0])
+        clearIR:=find(f,IRClear,clearCall)
+        zeroLoad:=find(f,IRLoad,zeroView.X)
+        zero:=find(f,IRConst,zeroView.High)
+        final:=find(f,IRSliceView,zeroView)
+        local:=func(x point,id IRSymbolID)bool{
+            if len(x.op.Places)!=1||x.op.Places[0]==0||int(x.op.Places[0])>=len(f.Places){return false}
+            pl:=f.Places[x.op.Places[0]]
+            return pl.Kind==IRPlaceSymbol&&pl.Symbol==id&&pl.Parent==0&&pl.Base==0
+        }
+        if !local(originalLoad,f.Params[0])||!local(capLoad,f.Params[0])||!local(save,wholeSlot)||
+            !local(clearLoad,wholeSlot)||!local(zeroLoad,wholeSlot)||
+            len(originalLoad.op.Results)!=1||len(capLoad.op.Results)!=1||len(capIR.op.Inputs)!=1||len(capIR.op.Results)!=1||
+            capIR.op.Symbol==0||p.Symbols[capIR.op.Symbol].Object!=types.Universe.Lookup("cap")||capIR.op.Inputs[0]!=capLoad.op.Results[0]||
+            full.op.BoundMask!=2||len(full.op.Inputs)!=2||len(full.op.Results)!=1||
+            full.op.Inputs[0]!=originalLoad.op.Results[0]||full.op.Inputs[1]!=capIR.op.Results[0]||
+            len(save.op.Inputs)!=1||save.op.Inputs[0]!=full.op.Results[0]||
+            len(clearLoad.op.Results)!=1||len(clearIR.op.Inputs)!=1||len(clearIR.op.Results)!=0||
+            clearIR.op.Symbol==0||p.Symbols[clearIR.op.Symbol].Object!=types.Universe.Lookup("clear")||clearIR.op.Inputs[0]!=clearLoad.op.Results[0]||
+            len(zeroLoad.op.Results)!=1||len(zero.op.Results)!=1||zero.op.Constant==nil||constant.Sign(zero.op.Constant)!=0||
+            final.op.BoundMask!=2||len(final.op.Inputs)!=2||len(final.op.Results)!=1||
+            final.op.Inputs[0]!=zeroLoad.op.Results[0]||final.op.Inputs[1]!=zero.op.Results[0]{
+            t.Fatal("actual full-cap sampled header/clear and zero-view dataflow")
+        }
+        order:=[]point{originalLoad,capLoad,capIR,full,save,clearLoad,clearIR,zeroLoad,zero,final}
+        last:=-1
+        for _,x:=range order{if x.block!=final.block||x.index<=last{t.Fatal("actual same-block retain selected source order")};last=x.index}
+        term:=f.Blocks[final.block].Term
+        if term.Kind!=IRReturn||term.Span!=p.SpanNode(ret)||len(term.Inputs)!=1||term.Inputs[0]!=final.op.Results[0]{
+            t.Fatal("actual successful returned zero view")
+        }
+        param:=originalSlot(f,f.Params[0],"s")
+        saved:=originalSlot(f,wholeSlot,"whole")
+        expectedPhysical[f]=[]string{
+            slotLoadLine(originalLoad.op.Results[0],param),
+            slotLoadLine(capLoad.op.Results[0],param),
+            fmt.Sprintf("t_%d = (t_%d).cap();",capIR.op.Results[0],capIR.op.Inputs[0]),
+            viewLine(full.op),
+            fmt.Sprintf("(%s).store((t_%d).clone());",saved,full.op.Results[0]),
+            slotLoadLine(clearLoad.op.Results[0],saved),
+            fmt.Sprintf("(t_%d).clear();",clearIR.op.Inputs[0]),
+            slotLoadLine(zeroLoad.op.Results[0],saved),
+            fmt.Sprintf("t_%d = (0i64);",zero.op.Results[0]),
+            viewLine(final.op),
+            returnLine(final.op.Results[0]),
+        }
     }
     if len(retained)!=2||nested!=1||record!=1||funcs["transfer"]==nil||funcs["install"]==nil{
         t.Fatal("actual distinct concrete retained source and aggregate transfer functions")
-    }
-    type point struct{ block IRBlockID; index int; op IRInstr }
-    find:=func(f *IRFunction,op IROp,n ast.Node)point{
-        count:=0
-        var found point
-        for _,bb:=range f.Blocks[1:]{for j,i:=range bb.Instrs{
-            if i.Op==op&&i.Span==p.SpanNode(n){found=point{bb.ID,j,i};count++}
-        }}
-        if count!=1{t.Fatalf("actual unique aggregate source operation %v, count %d",op,count)}
-        return found
     }
     // Authenticate the selected actual source field + concrete IR
     // ordinal and root. No same-typed unrelated field is evidence.
@@ -168,12 +263,24 @@ func main(){
             t.Fatal("actual evaluation order, typed local call and selected record field transfer")
         }
         field(transfer,info,selector,sampled.op.Places[0],transfer.Params[0],true,ordinal,sampled)
+        renderer:=irRustEmitter{p:p,interfaces:q,fn:transfer}
+        if op.op.Symbol!=retained[op.op.Instance].Symbol{t.Fatal("actual selected emitted concrete call target")}
+        expectedPhysical[transfer]=append(expectedPhysical[transfer],
+            fmt.Sprintf("t_%d = %s(t_%d.clone(), t_%d.clone());",op.op.Results[0],
+                renderer.symbol(op.op.Symbol),op.op.Inputs[0],op.op.Inputs[1]))
         previous=op.index
     }
     term:=transfer.Blocks[composite.block].Term
     if term.Kind!=IRReturn||len(term.Inputs)!=1||term.Inputs[0]!=composite.op.Results[0]||term.Span!=p.SpanNode(ret){
         t.Fatal("actual returned record value from the selected typed header inputs")
     }
+    expectedPhysical[transfer]=append(expectedPhysical[transfer],
+        fmt.Sprintf("t_%d = { let mut __rg_composite: crate::go_memory_types::Record_%d = Default::default();",composite.op.Results[0],composite.op.Type))
+    for ordinal,fieldName:=range []string{"keys","refs"}{
+        expectedPhysical[transfer]=append(expectedPhysical[transfer],
+            fmt.Sprintf("__rg_composite.f_%d_%s = (t_%d).clone();",ordinal,fieldName,composite.op.Inputs[ordinal]))
+    }
+    expectedPhysical[transfer]=append(expectedPhysical[transfer],"__rg_composite };",returnLine(composite.op.Results[0]))
     install:=funcs["install"]
     sourceInst=b.Graph.Instance(install.Instance)
     if sourceInst==nil||sourceInst.Package==nil||sourceInst.Package.Info==nil||len(install.Params)!=2||len(install.Body.List)!=2{
@@ -206,11 +313,40 @@ func main(){
         }
         field(install,info,source,load.op.Places[0],install.Params[1],false,ordinal,load)
         field(install,info,dst,store.op.Places[0],install.Params[0],true,ordinal,store)
+        fieldName:=[]string{"keys","refs"}[ordinal]
+        if source.Sel.Name!=fieldName||dst.Sel.Name!=fieldName{t.Fatal("actual original matching field name",ordinal)}
+        name:=fmt.Sprintf("f_%d_%s",ordinal,fieldName)
+        sourceSlot:=originalSlot(install,install.Params[1],"b")
+        destField:=install.Places[store.op.Places[0]]
+        destPointer:=install.Places[destField.Parent].Base
+        expectedPhysical[install]=append(expectedPhysical[install],
+            fmt.Sprintf("t_%d = ((%s).field(%d, |v| &v.%s, |v| &mut v.%s)).load();",load.op.Results[0],sourceSlot,ordinal,name,name),
+            fmt.Sprintf("t_%d = (0i64);",zero.op.Results[0]),
+            viewLine(v.op),
+            fmt.Sprintf("(((t_%d).deref_place()).field(%d, |v| &v.%s, |v| &mut v.%s)).store((t_%d).clone());",
+                destPointer,ordinal,name,name,v.op.Results[0]))
     }
     if e=verifyTypedIR(p);e!=nil{t.Fatal("actual ordinary aggregate typed IR",e)}
     if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual ordinary aggregate header transfer emission",e)}
     rust:=string(p.Compiler.files["src/go/main.rs"])
-    if strings.Count(rust,".clear()")<2||strings.Count(rust,".view(")<6{
-        t.Fatal("actual concrete retained views and clear Rust source")
+    // Check the physical selected concrete functions independently
+    // of the instruction renderer. Global counts could be satisfied
+    // by the caller or another specialization.
+    if len(expectedPhysical)!=4{t.Fatal("actual retained / transfer / install source roster")}
+    for f,lines:=range expectedPhysical{
+        renderer:=irRustEmitter{p:p,interfaces:q,fn:f}
+        marker:="pub fn "+renderer.unqualified(f.Symbol)+"("
+        if b.functions[f.Instance]!=f.Symbol||strings.Count(rust,marker)!=1{
+            t.Fatal("actual physical concrete function owner",marker)
+        }
+        body:=rust[strings.Index(rust,marker):]
+        if next:=strings.Index(body[len(marker):],"\npub fn ");next>=0{body=body[:len(marker)+next]}
+        at:=0
+        for _,line:=range lines{
+            if strings.Count(body,line)!=1{t.Fatal("actual independent selected emitted operation",marker,line)}
+            relative:=strings.Index(body[at:],line)
+            if relative<0{t.Fatal("actual independent selected emitted order",marker,line)}
+            at+=relative+len(line)
+        }
     }
 }
