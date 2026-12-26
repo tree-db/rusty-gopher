@@ -243,3 +243,66 @@ func main(){defer note();panic(complex(1.0,2.0))}
   })
  }
 }
+
+func TestTypedIRFrozenArrayParentOnlyComplexScope(t *testing.T){
+ rows:=[]struct{name,source string;want bool}{
+  {"parent-complex-map-integer-worker",`package main
+var table [3]int
+func worker(out chan<- int){out<-table[1]}
+func main(){
+    table[1]=4
+    out:=make(chan int);go worker(out);v:=<-out
+    cache:=make(map[int]complex128)
+    cache[v]=complex(float64(v),-2)
+    println(v,cache[v])
+}
+`,true},
+  {"parent-complex-channel-without-transport",`package main
+var table [2]int
+func worker(out chan<- int){out<-table[1]}
+func main(){
+    table[1]=5;out:=make(chan int);go worker(out);v:=<-out
+    local:=make(chan complex128,1);local<-complex(float64(v),2)
+    println(v,<-local)
+}
+`,false},
+  {"worker-complex-without-transport",`package main
+var table [2]int
+func worker(out chan<- int){z:=complex(float64(table[1]),2);out<-int(real(z))}
+func main(){table[1]=6;out:=make(chan int);go worker(out);println(<-out)}
+`,false},
+ }
+ for _,row:=range rows{
+  t.Run(row.name,func(t *testing.T){
+   p:=frozenArrayCheckedPhysicalCommand(t,row.source)
+   p.StockProfile=&typedIRStockProfile{GoRoot:runtime.GOROOT(),GoVersion:"go1.26.3",GoOS:"linux",GoArch:"amd64",GoAMD64:"v1"}
+   b,err:=prepareTypedIRReachableFunctions(p);if err!=nil{t.Fatal(err)}
+   if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal(err)}
+   inventory,err:=collectTypedIRInterfaceInventory(p,b);if err!=nil{t.Fatal(err)}
+   roots,err:=inventory.localRoots();if err!=nil||len(roots)!=0{t.Fatalf("unexpected local dynamic roots: %v",err)}
+   q,err:=inventory.finish();if err!=nil{t.Fatal(err)}
+   if _,err=prepareTypedIRStock(q,b);err!=nil{t.Fatal(err)}
+   roots,err=q.dynamicMethodRoots();if err!=nil||len(roots)!=0{t.Fatalf("unexpected dynamic method roots: %v",err)}
+   if err=b.Graph.AddRoots(roots);err!=nil{t.Fatal(err)}
+   if err=b.AddConcreteBodies();err!=nil{t.Fatal(err)}
+   if err=q.bindDynamicMethods(b);err!=nil{t.Fatal(err)}
+   if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
+   shared,err:=prepareTypedIRSharedPointers(p,q);if err!=nil||shared!=nil{t.Fatalf("unexpected shared authority: %v",err)}
+   frozen:=prepareTypedIRFrozenArrays(p,q,shared)
+   if frozen==nil{t.Fatal("control must pass actual frozen-array proof before complex admission")}
+   selected,err:=prepareTypedIRComplexScalarsWithFrozenArrays(p,shared,frozen)
+   if row.want{
+     if err!=nil||!selected{t.Fatalf("parent-only complex finite storage refused: %v",err)}
+     if err=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
+     mapped:=string(p.Compiler.files["src/go/program.rs"])
+     for _,mark:=range []string{"let __rg_frozen_array_0","std::thread::spawn(move ||",".print_bytes()"}{
+       if !strings.Contains(mapped,mark){t.Fatalf("missing actual parent-complex/frozen snapshot renderer %s",mark)}
+     }
+   }else{
+     if err==nil||selected||!strings.Contains(err.Error(),"typed complex values require the checked ordinary finite-storage and scalar-map ownership profile"){t.Fatalf("complex transport fence did not hold: %t %v",selected,err)}
+     if err=emitTypedIR(p,q);err==nil||!strings.Contains(err.Error(),"typed complex values require the checked ordinary finite-storage and scalar-map ownership profile"){t.Fatalf("different actual emitter refusal: %v",err)}
+     if _,exists:=p.Compiler.files["src/main.rs"];exists{t.Fatal("refused complex transport published crate")}
+   }
+  })
+ }
+}

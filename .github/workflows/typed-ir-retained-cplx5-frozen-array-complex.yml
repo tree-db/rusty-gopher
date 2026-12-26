@@ -160,6 +160,7 @@ jobs:
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test -z "$(git status --porcelain --untracked-files=all)"
           test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-frozen-array-parent-only-complex.yml' \
             '.github/workflows/typed-ir-frozen-array-worker-complex-panic.yml' \
             '.github/workflows/typed-ir-retained-cplx5-frozen-array-complex.yml' \
             'internal/compiler/typed_ir_complex_scalar.go' \
@@ -172,13 +173,14 @@ jobs:
             'internal/compiler/typed_ir_rust_plain_panic.go' \
             'scripts/verify/test-measured-ordinary-cplx5-required-pass.py' \
             'scripts/verify/verify-typed-ir-plain-complex-panic.py' \
+            'testdata/typed_ir/frozen-array-parent-only-complex/manifest.json' \
             'testdata/typed_ir/frozen-array-worker/manifest.json' \
             'testdata/typed_ir/frozen-array-worker/retained-1129-actual.json' \
             'testdata/typed_ir/plain-complex-panic/manifest.json' \
             'testdata/typed_ir/plain-complex-panic/retained-1129-actual.json' \
             'testdata/typed_ir/retained-cplx5-frozen-array-complex/manifest.json' \
             'testdata/typed_ir/retained-cplx5-frozen-array-complex/retained-1139-actual.json')"
-          test "$(git rev-parse HEAD:internal/compiler)" = eb4647fa5a5ae31d72a947a30eb47134da409db6
+          test "$(git rev-parse HEAD:internal/compiler)" = e7eea6b97e2278b101ce8efa7c10532e8df1912a
           test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
           test "$(git rev-parse HEAD:scripts/verify/test-measured-ordinary-cplx5-required-pass.py)" = 3993cc1dc76382e9d8f1e65fbb12ef88ce4697fa
           test "$(git rev-parse HEAD:testdata/typed_ir/complex-storage/retained-1057.json)" = ed1d471d0738cdcd70a06ebf9b8732c8d8472206

@@ -191,14 +191,16 @@ func prepareTypedIRComplexScalarsWithFrozenArrays(p *IRProgram,shared *typedIRSh
     selected:=false
     for _,t:=range p.Types{if typedIRComplexKind(t.Go)!=types.Invalid{selected=true;break}}
     if !selected{return false,nil}
-    // Only an actual selected direct Go operation can enter the new
-    // transport profile. A later exact typed argument census must prove
-    // at least one direct complex channel is actually sampled.
+    // A threaded complex channel profile must prove an actual sampled
+    // direct complex channel. A checked frozen-array profile may instead
+    // keep all complex values in the parent when no complex channel or
+    // worker complex runtime storage is selected.
     threaded:=false
     for _,f:=range p.Functions{if f!=nil{for _,block:=range f.Blocks{for _,i:=range block.Instrs{
         if i.Op==IRGo{threaded=true}
     }}}}
-    complexTransport:=false
+    complexTransport,complexChannelSelected,workerComplex:=false,false,false
+    for _,t:=range p.Types{if _,ok:=typedIRDirectComplexChannel(t.Go);ok{complexChannelSelected=true}}
     has:=func(t types.Type)bool{return typedIRContainsComplex(t,map[types.Type]bool{})}
     simple:=func(t types.Type)bool{
         if !has(t){return true}
@@ -285,12 +287,14 @@ func prepareTypedIRComplexScalarsWithFrozenArrays(p *IRProgram,shared *typedIRSh
             if index==0{continue}
             if v.ID!=IRValueID(index)||!valueOK(v.ID){return false,bad()}
             t:=typ(v.Type)
+            if worker&&has(t){workerComplex=true}
             if !has(t)||storageForFrame(t){continue}
             if x,ok:=types.Unalias(t).Underlying().(*types.Tuple);!ok||!tupleForFrame(x){return false,bad()}
         }
         for _,group:=range [][]IRSymbolID{f.Params,f.Results,f.Locals}{
             for _,id:=range group{
                 if id==0||int(id)>=len(p.Symbols){return false,bad()}
+                if worker&&has(typ(p.Symbols[id].Type)){workerComplex=true}
                 if has(typ(p.Symbols[id].Type))&&!storageForFrame(typ(p.Symbols[id].Type)){return false,bad()}
             }
         }
@@ -298,6 +302,7 @@ func prepareTypedIRComplexScalarsWithFrozenArrays(p *IRProgram,shared *typedIRSh
             if index==0{continue}
             if pl.ID!=IRPlaceID(index)||pl.Type==0||int(pl.Type)>=len(p.Types){return false,bad()}
             if has(typ(pl.Type)){
+                if worker{workerComplex=true}
                 if !storageForFrame(typ(pl.Type))&&!(worker&&pl.Kind==IRPlaceSymbol&&frozen.root(f,pl.Symbol)){return false,bad()}
                 switch pl.Kind{case IRPlaceSymbol,IRPlaceBlank,IRPlaceField,IRPlaceIndex,IRPlaceDeref:default:return false,bad()}
             }
@@ -479,7 +484,7 @@ func prepareTypedIRComplexScalarsWithFrozenArrays(p *IRProgram,shared *typedIRSh
             }
         }
     }
-    if threaded&&!complexTransport{return false,bad()}
+    if threaded&&!complexTransport&&(frozen==nil||complexChannelSelected||workerComplex){return false,bad()}
     return true,nil
 }
 

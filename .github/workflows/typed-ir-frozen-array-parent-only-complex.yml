@@ -1,0 +1,158 @@
+name: Ordinary typed-IR frozen-array parent-only complex storage
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-frozen-array-parent-only-complex.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/frozen-array-parent-only-complex/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-frozen-array-parent-only-complex-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  frozen-array-parent-only-complex:
+    name: Optional / checked frozen-array parent-only complex storage
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/typed-ir-thirtyeighth-frozen-array-complex-proof' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify checked frozen-array parent-only complex storage
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: c23ce1922b38121117cbafb94c843e45bfad0067
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = 955c6cf7afef28f179ce8d8500f760e6b6d4c5a4
+          test "$(git rev-parse "$EVENT_HEAD^1")" = 3d2a803f5161e9c688311a5457954ef7d4a3bbca
+          test "$(git diff --name-only "$EVENT_HEAD^1" "$EVENT_HEAD")" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-frozen-array-parent-only-complex.yml' \
+            '.github/workflows/typed-ir-retained-cplx5-frozen-array-complex.yml' \
+            'internal/compiler/typed_ir_complex_scalar.go' \
+            'internal/compiler/typed_ir_frozen_array_test.go' \
+            'testdata/typed_ir/frozen-array-parent-only-complex/manifest.json')"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-frozen-array-parent-only-complex.yml' \
+            '.github/workflows/typed-ir-frozen-array-worker-complex-panic.yml' \
+            '.github/workflows/typed-ir-retained-cplx5-frozen-array-complex.yml' \
+            'internal/compiler/typed_ir_complex_scalar.go' \
+            'internal/compiler/typed_ir_diagnostic_emission.go' \
+            'internal/compiler/typed_ir_diagnostic_emission_test.go' \
+            'internal/compiler/typed_ir_frozen_array.go' \
+            'internal/compiler/typed_ir_frozen_array_test.go' \
+            'internal/compiler/typed_ir_go_thread.go' \
+            'internal/compiler/typed_ir_rust.go' \
+            'internal/compiler/typed_ir_rust_plain_panic.go' \
+            'scripts/verify/test-measured-ordinary-cplx5-required-pass.py' \
+            'scripts/verify/verify-typed-ir-plain-complex-panic.py' \
+            'testdata/typed_ir/frozen-array-parent-only-complex/manifest.json' \
+            'testdata/typed_ir/frozen-array-worker/manifest.json' \
+            'testdata/typed_ir/frozen-array-worker/retained-1129-actual.json' \
+            'testdata/typed_ir/plain-complex-panic/manifest.json' \
+            'testdata/typed_ir/plain-complex-panic/retained-1129-actual.json' \
+            'testdata/typed_ir/retained-cplx5-frozen-array-complex/manifest.json' \
+            'testdata/typed_ir/retained-cplx5-frozen-array-complex/retained-1139-actual.json')"
+          test "$(git rev-parse HEAD:internal/compiler)" = e7eea6b97e2278b101ce8efa7c10532e8df1912a
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_complex_scalar.go)" = d9db502e20641ebcb96f92786b1d32632a22c44b
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_frozen_array_test.go)" = 5ae69bc27b8dcc1ddaecedd8f39c6cf582396eb8
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_channel_generic.rs)" = f52c13216d98fa97c5d41517fd8eff37eb79a445
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_complex_scalar.rs)" = 64724c8a5825a587a8907ecfbcd0288d08542971
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_memory.rs)" = 41b4bb6de55f386005eba880ab526ba6115c3445
+          test "$(git rev-parse HEAD:testdata/typed_ir/frozen-array-parent-only-complex/manifest.json)" = 18772fccb938c40f74207e968cc3040d1bd6912a
+          test "$(git rev-parse HEAD:testdata/typed_ir/complex-storage/retained-1057.json)" = ed1d471d0738cdcd70a06ebf9b8732c8d8472206
+          tmp="$(realpath "$RUNNER_TEMP")"
+          python3 -IB - "$(go env GOROOT)" "$tmp/parent-only-complex-sdk-pins.json" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1]).resolve(strict=True)
+          pins=[{"path":"src/go/types/sizes.go","bytes":9172,"sha256":"d097bbaba4237da84f93fd67c9133bcf2df7b429351283774895b7b909da5e93","git":"e2ff047bc859c3e80092f37f332935e157acf6a8"},{"path":"src/go/types/gcsizes.go","bytes":4474,"sha256":"129d9bc7a0fd76b818a8631fcbe8063a87236aa9ca6775280de29d96cf5ef6f7","git":"adc350a6c2d001f95347851958971d5d17bfc5e7"},{"path":"src/go/types/named.go","bytes":26820,"sha256":"b7f45d147a48cef386da325011fed9164b9f2c7a81d225f0bb78517c98807c15","git":"3b618f403dc629d11e23e36ff08c1388807e418d"},{"path":"src/go/types/slice.go","bytes":701,"sha256":"6bb5b2d67ef7f086604940953b46e7d481d8c5e65b23ff28da0d731ed61a02c9","git":"aad6450a6f6d03eecfaf0a5778840638ba50045b"}]
+          for pin in pins:
+              path=root/pin["path"]; assert path.resolve(strict=True)==path and path.is_file()
+              b=path.read_bytes()
+              assert (len(b),hashlib.sha256(b).hexdigest(),hashlib.sha1((f"blob {len(b)}\0").encode()+b).hexdigest())==(pin["bytes"],pin["sha256"],pin["git"])
+          Path(sys.argv[2]).write_text(json.dumps(pins,sort_keys=True,indent=2)+"\n")
+          PY
+          go test -p=2 -mod=readonly ./internal/compiler -run '^TestTypedIRFrozenArrayParentOnlyComplexScope$' -count=1
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/parent-only-complex-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/parent-only-complex-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/parent-only-complex-compiler" --manifest 'testdata/typed_ir/frozen-array-parent-only-complex/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/parent-only-complex-proof"
+          python3 -IB - "$tmp/parent-only-complex-proof" <<'PY'
+          import json,sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          receipt=json.loads((out/"receipt.json").read_bytes())
+          prior=json.loads((out/"retained-native.json").read_bytes())
+          old,=[x for x in prior["cases"] if x["id"]=="ken-cplx5"]
+          assert old["source_sha256"]=="98549fb9acc3ea1bb52f8a4a0f8ee5ec1c6fb94d035729a80ca6b22a6e3fdde1"
+          assert old["native"]["exit"]==0 and old["translation"]["exit"]==2 and not old["profiles"]
+          cases={x["id"]:x for x in receipt["cases"]}
+          positive="parent-complex-map-integer-worker"
+          negatives=["parent-complex-channel-without-transport","worker-complex-without-transport"]
+          assert set(cases)=={positive,*negatives} and len(receipt["cases"])==3
+          assert all(r["neutral"] and r["neutral_native_executed"] and r["native"]["exit"]==0 for r in cases.values())
+          assert all(cases[x]["status"]=="structured-refusal" and cases[x]["translation"]["exit"]==2 and not (out/x/"generated").exists() for x in negatives)
+          row=cases[positive];root=out/positive
+          assert row["status"]=="pass" and set(row["profiles"])=={"debug","release"}
+          assert all(row["profiles"][mode]["status"]=="pass" and row["profiles"][mode]["build"]["exit"]==0 and row["profiles"][mode]["run"]==row["native"] for mode in ("debug","release"))
+          assert (root/"native.stderr").read_bytes()==b"4 (4-2i)\n"
+          for emitted,original in {"go_channel.rs":"go_channel_generic.rs","go_complex_scalar.rs":"go_complex_scalar.rs","go_memory.rs":"go_memory.rs","go_map.rs":"go_map.rs"}.items():
+              assert (root/"generated/src"/emitted).read_bytes()==(Path("internal/compiler/runtime")/original).read_bytes()
+          assert not (root/"generated/src/go_shared_memory.rs").exists()
+          for mode in ("debug","release"):
+              dep=(root/(mode+"-actual-rustc.d")).read_bytes()
+              assert all(marker in dep for marker in (b"go_channel.rs",b"go_complex_scalar.rs",b"go_memory.rs",b"go_map.rs"))
+          PY
+      - name: Retain actual only new neutral and contextual prior evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-frozen-array-parent-only-complex-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/parent-only-complex-provenance.txt
+            ${{ runner.temp }}/parent-only-complex-sdk-pins.json
+            ${{ runner.temp }}/parent-only-complex-proof/*.json
+            ${{ runner.temp }}/parent-only-complex-proof/*/*.json
+            ${{ runner.temp }}/parent-only-complex-proof/*/*.stdout
+            ${{ runner.temp }}/parent-only-complex-proof/*/*.stderr
+            ${{ runner.temp }}/parent-only-complex-proof/*/*.status
+            ${{ runner.temp }}/parent-only-complex-proof/*/*.d
+            ${{ runner.temp }}/parent-only-complex-proof/*/source/*
+            ${{ runner.temp }}/parent-only-complex-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/parent-only-complex-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/parent-only-complex-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/parent-only-complex-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/parent-only-complex-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/parent-only-complex-proof/*/generated/rustfmt.toml
