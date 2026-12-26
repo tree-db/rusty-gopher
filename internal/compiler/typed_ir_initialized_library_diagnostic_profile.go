@@ -189,6 +189,57 @@ func typedIRInitializedLibraryDiagnosticSelectionSHA(raw []byte)(string,error){
     return typedIRManualDigest(canonical),nil
 }
 
+// Ordinary diagnostics can observe a final GOENV symlink when its
+// parent and resolved regular target are canonical and their identities
+// remain unchanged. The existing external/manual freezer's stricter
+// path contract is never relaxed; it receives the actual regular target
+// only after this diagnostic-specific proof.
+func typedIRInitializedLibraryDiagnosticFreezeGOENV(probe *exec.Cmd,actual typedIRGoEnvironment)(string,func()error,error){
+    original:=actual.GOENV
+    if original==""||!filepath.IsAbs(original)||filepath.Clean(original)!=original{
+        return typedIRFreezeGoEnvironmentFile(probe,actual)
+    }
+    link,err:=os.Lstat(original)
+    if err!=nil||link.Mode()&os.ModeSymlink==0{
+        return typedIRFreezeGoEnvironmentFile(probe,actual)
+    }
+    parent:=filepath.Dir(original)
+    physicalParent,err:=filepath.EvalSymlinks(parent)
+    if err!=nil||physicalParent!=parent{return "",nil,fmt.Errorf("unproved ordinary diagnostic GOENV symlink parent")}
+    linkText,err:=os.Readlink(original)
+    if err!=nil{return "",nil,fmt.Errorf("unproved ordinary diagnostic GOENV symlink")}
+    resolved,err:=filepath.EvalSymlinks(original)
+    if err!=nil||resolved==original||!filepath.IsAbs(resolved)||filepath.Clean(resolved)!=resolved{
+        return "",nil,fmt.Errorf("unproved ordinary diagnostic GOENV resolved target")
+    }
+    target,err:=os.Lstat(resolved)
+    if err!=nil||!target.Mode().IsRegular(){return "",nil,fmt.Errorf("unproved ordinary diagnostic GOENV regular target")}
+    stable:=func()bool{
+        nowParent,e:=filepath.EvalSymlinks(parent)
+        if e!=nil||nowParent!=parent{return false}
+        nowLink,e:=os.Lstat(original)
+        if e!=nil||nowLink.Mode()&os.ModeSymlink==0||!os.SameFile(link,nowLink)||link.Size()!=nowLink.Size()||!link.ModTime().Equal(nowLink.ModTime()){return false}
+        nowText,e:=os.Readlink(original)
+        if e!=nil||nowText!=linkText{return false}
+        nowResolved,e:=filepath.EvalSymlinks(original)
+        if e!=nil||nowResolved!=resolved{return false}
+        nowTarget,e:=os.Lstat(resolved)
+        return e==nil&&nowTarget.Mode().IsRegular()&&os.SameFile(target,nowTarget)&&target.Size()==nowTarget.Size()&&target.ModTime().Equal(nowTarget.ModTime())
+    }
+    if !stable(){return "",nil,fmt.Errorf("ordinary diagnostic GOENV identity changed before snapshot")}
+    regular:=actual
+    regular.GOENV=resolved
+    private,release,err:=typedIRFreezeGoEnvironmentFile(probe,regular)
+    if err!=nil{return "",nil,err}
+    if !stable(){_ = release();return "",nil,fmt.Errorf("ordinary diagnostic GOENV identity changed during snapshot")}
+    return private,func()error{
+        unchanged:=stable()
+        err:=release()
+        if !unchanged{return fmt.Errorf("ordinary diagnostic GOENV identity changed around selection")}
+        return err
+    },nil
+}
+
 // If a coherent ordinary profile cannot be established before list,
 // return launched=false and let the original normal loader run unchanged.
 // Once the actual list is launched, never repeat it just to make a report.
@@ -226,7 +277,7 @@ func typedIRInitializedLibraryDiagnosticList(probe *exec.Cmd,actual typedIRGoEnv
     if !ok{return nil,nil,false}
     actual.GOENV=envFile
     receipt.unavailableStage="freeze_original_GOENV"
-    private,release,e:=typedIRFreezeGoEnvironmentFile(probe,actual)
+    private,release,e:=typedIRInitializedLibraryDiagnosticFreezeGOENV(probe,actual)
     if e!=nil{return nil,nil,false}
     defer func(){
         if release()!=nil{*receipt=typedIRInitializedLibraryDiagnosticProfile{unavailableStage:"release_private_GOENV"}}

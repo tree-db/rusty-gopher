@@ -208,7 +208,8 @@ func TestTypedIRInitializedLibraryDiagnosticPreservesOriginalPanic(t *testing.T)
 }
 
 func TestTypedIRInitializedLibraryDiagnosticEffectiveProfileAndExplicitGenericCalls(t *testing.T){
-    root:=t.TempDir()
+    root,err:=filepath.EvalSymlinks(t.TempDir())
+    if err!=nil||!filepath.IsAbs(root){t.Fatal("could not establish canonical private source test root",err)}
     raw,err:=typedIRGoOutput(root,"env","-json","GOVERSION","GOOS","GOARCH")
     var env typedIRGoEnvironment
     if err!=nil||json.Unmarshal(raw,&env)!=nil||env.GOVERSION!="go1.26.3"||env.GOOS!="linux"||env.GOARCH!="amd64"{
@@ -251,17 +252,20 @@ func Bad(value float64)int{return int(value)}
     if e!=nil{t.Fatal("could not measure first actual effective Go environment")}
     two,e:=typedIRInitializedLibraryDiagnosticEffectiveEnv(typedIRFrozenGoCommand(launcher,launcher.Env,"env","-json"))
     if e!=nil{t.Fatal("could not measure second actual effective Go environment")}
-    if len(one)!=len(two)||one["GOGCCFLAGS"]==two["GOGCCFLAGS"]{
-        t.Fatal("missing distinct actual generated Go workdir flag observation")
-    }
+    if len(one)!=len(two){t.Fatal("different actual complete effective environment key census")}
     for key,value:=range one{
         other,ok:=two[key]
         if !ok||key!="GOGCCFLAGS"&&other!=value{t.Fatal("actual full environment differs outside generated Go flags")}
     }
-    firstFlags,firstOK:=typedIRInitializedLibraryDiagnosticGo1263Workdir(one["GOGCCFLAGS"])
-    secondFlags,secondOK:=typedIRInitializedLibraryDiagnosticGo1263Workdir(two["GOGCCFLAGS"])
-    if !firstOK||!secondOK||firstFlags!=secondFlags{
-        t.Fatal("actual generated Go flags differ outside the authenticated decimal suffix")
+    // Some pure-Go environments have no C prefix-map support. Equal raw
+    // flags need no normalization; distinct flags must prove the exact
+    // generated suffix. The deterministic normalizer controls cover both.
+    if one["GOGCCFLAGS"]!=two["GOGCCFLAGS"]{
+        firstFlags,firstOK:=typedIRInitializedLibraryDiagnosticGo1263Workdir(one["GOGCCFLAGS"])
+        secondFlags,secondOK:=typedIRInitializedLibraryDiagnosticGo1263Workdir(two["GOGCCFLAGS"])
+        if !firstOK||!secondOK||firstFlags!=secondFlags{
+            t.Fatal("actual generated Go flags differ outside the authenticated decimal suffix")
+        }
     }
     firstCanonical,e:=typedIRInitializedLibraryDiagnosticCanonicalEnvironment(one)
     if e!=nil{t.Fatal("could not compare first actual effective profile")}
@@ -305,14 +309,33 @@ func Bad(value float64)int{return int(value)}
     if _,err=tx.probe("Scale",digest,pkg);err==nil||!strings.Contains(err.Error(),"changed independent selected library effective Go profile or source selection"){
         t.Fatal("independent probe accepted different effective persisted profile",err)
     }
-    // A noncanonical original setting may still be accepted by the
-    // unchanged ordinary loader, but cannot support a comparison receipt.
+    // Ordinary diagnostics can now prove a final symlink to the actual
+    // regular persisted file. External/manual strict policy is separate.
     alias:=filepath.Join(root,"goenv-link")
     if err=os.Symlink(configuration,alias);err!=nil{t.Fatal(err)}
     t.Setenv("GOENV",alias)
-    var unproved typedIRInitializedLibraryDiagnosticProfile
-    q,err=loadTypedIRForLibraryDiagnostic(source,".",&unproved)
-    if err!=nil||q==nil||unproved.valid(){t.Fatal("uncertified configuration changed normal loading or invented a receipt",err,unproved)}
+    // The shared strict external/manual path still refuses a symlink.
+    probe:=typedIRGoCommand(source,"env","-json")
+    config:=typedIRGoEnvironment{GOENV:alias}
+    if _,release,e:=typedIRFreezeGoEnvironmentFile(probe,config);e==nil{
+        _=release()
+        t.Fatal("ordinary diagnostic support relaxed the strict external/manual freezer")
+    }
+    // An actual replacement link, even to the same regular target,
+    // must invalidate the private ordinary diagnostic snapshot.
+    private,release,e:=typedIRInitializedLibraryDiagnosticFreezeGOENV(probe,config)
+    if e!=nil||private==""||private=="off"||release==nil{t.Fatal("missing actual diagnostic symlink snapshot")}
+    retired:=filepath.Join(root,"retired-goenv-link")
+    if e=os.Rename(alias,retired);e!=nil{_ = release();t.Fatal(e)}
+    if e=os.Symlink(configuration,alias);e!=nil{_ = release();t.Fatal(e)}
+    if e=release();e==nil{t.Fatal("diagnostic snapshot accepted replaced GOENV symlink identity")}
+    if e=os.Remove(alias);e!=nil{t.Fatal(e)}
+    if e=os.Rename(retired,alias);e!=nil{t.Fatal(e)}
+    var linked typedIRInitializedLibraryDiagnosticProfile
+    q,err=loadTypedIRForLibraryDiagnostic(source,".",&linked)
+    if err!=nil||q==nil||!linked.valid()||q.StockProfile==nil||q.StockProfile.GoAMD64!="v2"||linked==second{
+        t.Fatal("actual persisted symlinked profile not independently certified",err)
+    }
     binary,err:=os.Executable();if err!=nil{t.Fatal(err)}
     call:=func(output string,extra ...string)(int,[]byte,[]byte){
         args:=[]string{"-test.run=^TestTypedIRInitializedLibraryBatchDiagnosticsCLIChild$","--","translate","--source",source,"--package",".","--backend","typed-ir","--tests","omit","--postprocess","none","--out",output,"--initialized-library-export","Bad"}
@@ -323,6 +346,33 @@ func Bad(value float64)int{return int(value)}
         if err!=nil{status,ok:=err.(*exec.ExitError);if !ok{t.Fatal(err)};code=status.ExitCode()}
         return code,stdout.Bytes(),stderr.Bytes()
     }
+    normalAlias:=filepath.Join(root,"normal-alias-refused")
+    linkedOut,linkedReport:=filepath.Join(root,"alias-refused"),filepath.Join(root,"alias-report.json")
+    code,_,aliasOriginal:=call(normalAlias)
+    if code!=2||!strings.Contains(string(aliasOriginal),"unsupported public non-scalar parameter Bad"){t.Fatal("actual ordinary symlink profile refusal",code,string(aliasOriginal))}
+    code,stdout,aliasDiagnostic:=call(linkedOut,"--diagnostics",linkedReport)
+    if code!=2||!bytes.Equal(aliasOriginal,aliasDiagnostic)||!strings.Contains(string(stdout),"1 requested exports; original combined prepare refusal"){
+        t.Fatal("actual symlink profile failed to preserve and report normal refusal",code,string(stdout),string(aliasDiagnostic))
+    }
+    raw,err=os.ReadFile(linkedReport);if err!=nil{t.Fatal("missing actual symlink profile report",err)}
+    var aliasReport typedIRInitializedLibraryFailureReport
+    var aliasFailure Reject
+    if err=json.Unmarshal(aliasOriginal,&aliasFailure);err!=nil{t.Fatal("different actual symlink original structured refusal")}
+    if err=json.Unmarshal(raw,&aliasReport);err!=nil||aliasReport.OriginalFailure!=aliasFailure||aliasReport.Package!=pkg||len(aliasReport.Exports)!=1||
+        aliasReport.Exports[0].Name!="Bad"||aliasReport.Exports[0].Status!="selection_refused"||
+        !typedIRManualCanonicalDigest(aliasReport.EffectiveGoProfileSHA256)||!typedIRManualCanonicalDigest(aliasReport.GoExecutableSHA256)||
+        !typedIRManualCanonicalDigest(aliasReport.GoSelectionSHA256){
+        t.Fatal("different actual symlink profile diagnostic evidence",err)
+    }
+    // A dangling final symlink has no regular source target to freeze.
+    // Go's ordinary loader may still use defaults; the optional report
+    // must fail closed without changing the original refusal.
+    dangling:=filepath.Join(root,"dangling-goenv")
+    if err=os.Symlink(filepath.Join(root,"absent-goenv"),dangling);err!=nil{t.Fatal(err)}
+    t.Setenv("GOENV",dangling)
+    var unproved typedIRInitializedLibraryDiagnosticProfile
+    q,err=loadTypedIRForLibraryDiagnostic(source,".",&unproved)
+    if err!=nil||q==nil||unproved.valid(){t.Fatal("uncertified configuration changed normal loading or invented a receipt",err)}
     normal:=filepath.Join(root,"normal-profile-refused")
     code,_,original:=call(normal)
     if code!=2||!strings.Contains(string(original),"unsupported public non-scalar parameter Bad"){t.Fatal("actual ordinary refusal",code,string(original))}
@@ -330,8 +380,8 @@ func Bad(value float64)int{return int(value)}
     if code!=2||!bytes.Equal(original,diagnostic)||!strings.Contains(string(stdout),"could not certify original selected library effective Go profile"){
         t.Fatal("uncertified profile replaced actual original refusal",code,string(stdout),string(diagnostic))
     }
-    for _,path:=range []string{normal,out,report}{
-        if _,err:=os.Lstat(path);!os.IsNotExist(err){t.Fatal("uncertified profile published output",path,err)}
+    for _,path:=range []string{normalAlias,linkedOut,normal,out,report}{
+        if _,err:=os.Lstat(path);!os.IsNotExist(err){t.Fatal("unexpected diagnostic crate/report",path,err)}
     }
 }
 
