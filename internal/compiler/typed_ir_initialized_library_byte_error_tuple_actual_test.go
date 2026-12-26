@@ -39,7 +39,6 @@ func TestTypedIRInitializedLibraryByteErrorTupleActualSource(t *testing.T){
     for _,bad:=range []struct{name,detail string}{
         {"BadWrite","immutable returned singleton"},
         {"BadAddress","immutable returned singleton"},
-        {"BadLocal","only actual direct initialized text-error singleton or nil return"},
         {"BadNew","only exact initialized text-error roots and actual canonical errors.Is"},
     }{
         selected,err:=loadTypedIR(root,"./lib","omit")
@@ -47,6 +46,12 @@ func TestTypedIRInitializedLibraryByteErrorTupleActualSource(t *testing.T){
         if _,err=prepareTypedIRInitializedLibrary(selected,nil,nil,nil,[]string{"Get",bad.name});err==nil||!strings.Contains(err.Error(),bad.detail){
             t.Fatal("missing exact result proof refusal",bad.name,err)
         }
+    }
+    compositional,err:=loadTypedIR(root,"./lib","omit")
+    if err!=nil||compositional==nil{t.Fatal("actual now-proved local error source",err)}
+    local,err:=prepareTypedIRInitializedLibrary(compositional,nil,nil,nil,[]string{"Get","BadLocal"})
+    if err!=nil||local==nil||local.errorTupleScope==nil||local.errorTupleScope.flow==nil{
+        t.Fatal("actual composed direct singleton local error result",err)
     }
     plan,e:=prepareTypedIRInitializedLibrary(p,nil,nil,nil,[]string{"Get","Status"})
     if e!=nil||plan==nil||len(plan.roots)!=2||plan.errorTupleScope==nil||len(plan.errorTupleScope.roots)!=2||

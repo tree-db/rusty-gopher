@@ -1,0 +1,50 @@
+package lib
+
+import "example.test/libraryerrorflow/dep"
+
+var Unknown=dep.Missing
+
+func lookup(key []byte) ([]byte,error) {
+    if key==nil {return nil,dep.Missing}
+    if len(key)==0 {return []byte{},nil}
+    if key[0]==0 {return key,dep.Other}
+    return key,nil
+}
+func Get(key []byte,mode int64) ([]byte,error) {
+    value,err:=lookup(key)
+    if mode==1 {err=dep.Missing}
+    if mode==2 {err=nil}
+    return value,err
+}
+func Relay(key []byte) ([]byte,error) {return Get(key,0)}
+func Local(other bool) ([]byte,error) {
+    var err error
+    if other {err=dep.Other}
+    return []byte{},err
+}
+func BadUnknown(flag bool) ([]byte,error) {
+    err:=dep.Missing
+    if flag {err=Unknown}
+    return nil,err
+}
+func BadMutation() ([]byte,error) {
+    err:=dep.Missing
+    dep.Missing=dep.Other
+    return nil,err
+}
+func BadAddress() ([]byte,error) {
+    err:=dep.Missing
+    address:=&err
+    if address==nil {return nil,nil}
+    return nil,err
+}
+func BadLoop(limit int) ([]byte,error) {
+    var err error
+    for i:=0;i<limit;i++ {err=dep.Missing}
+    return nil,err
+}
+func recurse(n int) ([]byte,error) {
+    if n==0 {return nil,dep.Other}
+    return recurse(n-1)
+}
+func BadRecursion(n int) ([]byte,error) {return recurse(n)}
