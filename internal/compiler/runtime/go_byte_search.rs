@@ -5,8 +5,8 @@ use crate::go_memory::Slice;
 // descriptor offsets and checked indexing in the existing Slice runtime.
 // Each fallback strictly decreases matched; across prefix construction
 // and scanning, successful increases bound the number of fallbacks.
-// O(n+m) equality comparisons (at most one first-byte comparison per
-// candidate plus eight deeper comparisons before a KMP restart),
+// O(n+m) equality comparisons (at most one full candidate, one first-byte
+// comparison per later candidate, plus eight deeper comparisons before a KMP restart),
 // O(m) index scratch when KMP is needed. This does not claim
 // allocation-free backing reads or timing bounds for every Place shape.
 fn byte_kmp_step<N, E>(
@@ -55,8 +55,8 @@ where
 
     // At most two legal starts cannot exceed 2*m comparisons. For
     // larger start counts, try an ordered probe before allocating the
-    // prefix table. First-byte misses cost one comparison per candidate;
-    // only deeper comparisons consume the fixed budget. If it expires partway
+    // prefix table. The first candidate is checked completely. On later
+    // candidates, only deeper comparisons consume the fixed budget. If it expires partway
     // through an unresolved candidate, restart KMP in the same order;
     // no unverified earlier candidate can be skipped.
     let starts = n - m + 1;
@@ -66,7 +66,7 @@ where
         let start = if reverse { starts - 1 - rank } else { rank };
         let mut matched = true;
         for j in 0..m {
-            if j > 0 {
+            if rank > 0 && j > 0 {
                 if let Some(remaining) = budget.as_mut() {
                     if *remaining == 0 {
                         exhausted = true;

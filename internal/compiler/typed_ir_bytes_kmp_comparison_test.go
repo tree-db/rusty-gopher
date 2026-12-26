@@ -76,7 +76,7 @@ func TestTypedIRBytesKMPComparisonBudget(t *testing.T){
         run.Dir=root
         run.Env=[]string{"PATH="+runtimePath,"HOME="+home,"TMPDIR="+tmp,"LC_ALL=C","LANG=C"}
         raw,err:=run.CombinedOutput()
-        if err!=nil||!strings.Contains(string(raw),"test result: ok. 1 passed")||strings.Count(string(raw),"comparison case ")!=22{
+        if err!=nil||!strings.Contains(string(raw),"test result: ok. 1 passed")||strings.Count(string(raw),"comparison case ")!=24{
             t.Fatalf("actual KMP %s comparison test failed: %v\n%s",profile.name,err,raw)
         }
         t.Logf("actual KMP %s comparison cases:\n%s",profile.name,raw)
@@ -105,12 +105,12 @@ mod byte_kmp_comparison_budget {
             assert_eq!((comparisons,hay_reads,pattern_reads),(0,0,0));
         } else {
             let starts = hay.len() - pat.len() + 1;
-            let bound = 2 * (hay.len() + pat.len()) + starts + 8;
+            let bound = 2 * (hay.len() + pat.len()) + pat.len() + starts + 8;
             assert!(comparisons <= bound, "comparison growth: {comparisons} > {bound}");
             if hay.len()-pat.len()+1 <= 2 {
                 assert!(hay_reads <= 2*pat.len());
             } else {
-                assert!(hay_reads <= hay.len() + starts + 8);
+                assert!(hay_reads <= hay.len() + pat.len() + starts + 8);
             }
         }
         println!("comparison case {label}: n={} m={} reverse={reverse} result={actual} comparisons={comparisons} hay_reads={hay_reads} pattern_reads={pattern_reads}",hay.len(),pat.len());
@@ -147,10 +147,15 @@ mod byte_kmp_comparison_budget {
         let mut long_pattern=vec![0x25;4096];long_pattern[0]=0xc7;
         assert_eq!(measure("nine-start-forward-cheap-miss",&nine_starts,&long_pattern,false,-1),9);
         assert_eq!(measure("nine-start-reverse-cheap-miss",&nine_starts,&long_pattern,true,-1),9);
-        let mut later=vec![0x22;64];later[63]=0x79;
+        let mut immediate_pattern=vec![0x6c;4096];immediate_pattern[4095]=0xa7;
+        let mut immediate_first=vec![0x13;4098];immediate_first[..4096].copy_from_slice(&immediate_pattern);
+        let mut immediate_last=vec![0x13;4098];immediate_last[2..].copy_from_slice(&immediate_pattern);
+        assert_eq!(measure("long-immediate-first",&immediate_first,&immediate_pattern,false,0),4096);
+        assert_eq!(measure("long-immediate-last",&immediate_last,&immediate_pattern,true,2),4096);
+        let mut later=vec![0x22;64];later[62]=0x79;
         let mut later_pattern=vec![0x22;10];later_pattern[9]=0x79;
-        assert!(measure("budget-fallback-forward-hit",&later,&later_pattern,false,54)>9);
-        assert!(measure("budget-fallback-reverse-hit",&later,&later_pattern,true,54)>9);
+        assert!(measure("budget-fallback-forward-hit",&later,&later_pattern,false,53)>9);
+        assert!(measure("budget-fallback-reverse-hit",&later,&later_pattern,true,53)>9);
         let small=[0x91,0x91,0x91];
         let both=[0x91,0x91];
         assert_eq!(measure("two-start-first-match",&small,&both,false,0),2);
