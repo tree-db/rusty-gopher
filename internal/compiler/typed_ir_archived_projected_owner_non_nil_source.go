@@ -40,6 +40,75 @@ func typedIRArchivedProjectedOwnerSourceSite(p *IRProgram,file IRFileID,owner,ki
  return typedIRArchivedOwnerProjectionSite{Owner:owner,Span:p.Span(file,n),SHA256:sha,Kind:kind,Target:target},nil
 }
 
+// Explicit return expressions are assigned to named result slots before
+// deferred calls run. A selected local pointer can therefore cease to be
+// the returned pointer even when that local never changes. Rejoin actual
+// checked named slots to their declaration objects and reject any source
+// use of a result slot (including by a nested/deferred call). Untouched
+// named slots and unrelated cleanup are not a separate refusal.
+func typedIRArchivedProjectedUnusedResultSlots(info *types.Info,typ *ast.FuncType,body *ast.BlockStmt,sig *types.Signature)bool{
+ if info==nil||typ==nil||typ.Results==nil||body==nil||sig==nil||sig.Results()==nil{return false}
+ named:=map[*types.Var]bool{}
+ ordinal:=0
+ for _,field:=range typ.Results.List{
+  if field==nil||field.Type==nil{return false}
+  checked:=info.TypeOf(field.Type)
+  if checked==nil{return false}
+  if len(field.Names)==0{
+   if ordinal>=sig.Results().Len(){return false}
+   slot:=sig.Results().At(ordinal)
+   if slot==nil||slot.Name()!=""||!types.Identical(slot.Type(),checked){return false}
+   ordinal++;continue
+  }
+  for _,name:=range field.Names{
+   if name==nil||ordinal>=sig.Results().Len(){return false}
+   slot:=sig.Results().At(ordinal)
+   if slot==nil||slot.Name()!=name.Name||info.Defs[name]!=slot||named[slot]||!types.Identical(slot.Type(),checked){return false}
+   named[slot]=true;ordinal++
+  }
+ }
+ if ordinal!=sig.Results().Len(){return false}
+ untouched:=true
+ ast.Inspect(body,func(n ast.Node)bool{
+  if !untouched{return false}
+  id,ok:=n.(*ast.Ident);if !ok{return true}
+  if v,ok:=info.Uses[id].(*types.Var);ok&&named[v]{untouched=false}
+  return untouched
+ })
+ return untouched
+}
+
+// A recovered panic can return zero result slots before any explicit
+// return. This proof-only profile permits deferred cleanup only when the
+// actual direct same-package source helper is body-backed and contains no
+// calls or further deferred/dynamic activations. No recovery semantics or
+// broader side-effect equivalence is inferred.
+func typedIRArchivedProjectedNoRecoveryDefers(p *IRProgram,pkg *Package,body *ast.BlockStmt)bool{
+ if p==nil||pkg==nil||pkg.Type==nil||pkg.Info==nil||body==nil{return false}
+ valid:=true
+ ast.Inspect(body,func(n ast.Node)bool{
+  if !valid{return false}
+  d,ok:=n.(*ast.DeferStmt);if !ok{return true}
+  if d.Call==nil||d.Call.Ellipsis.IsValid(){valid=false;return false}
+  id,ok:=ast.Unparen(d.Call.Fun).(*ast.Ident);if !ok{valid=false;return false}
+  fn,ok:=pkg.Info.Uses[id].(*types.Func)
+  if !ok||fn==nil||fn.Origin()!=fn||fn.Pkg()!=pkg.Type{valid=false;return false}
+  sig,ok:=fn.Type().(*types.Signature)
+  if !ok||sig.Recv()!=nil||sig.Variadic()||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0{valid=false;return false}
+  owner,_,decl,e:=typedIROwnedLifecycleSource(p,fn)
+  if e!=nil||owner!=pkg||decl==nil||decl.Name==nil||pkg.Info.Defs[decl.Name]!=fn||decl.Body==nil{valid=false;return false}
+  ast.Inspect(decl.Body,func(child ast.Node)bool{
+   if !valid{return false}
+   switch child.(type){
+   case *ast.CallExpr,*ast.FuncLit,*ast.DeferStmt,*ast.GoStmt:valid=false;return false
+   }
+   return true
+  })
+  return valid
+ })
+ return valid
+}
+
 func typedIRArchivedProjectedNonNilFactoryFor(p *IRProgram,origin *types.Func,nominal *types.Named,
  earlier map[*types.Func]*typedIRArchivedProjectedNonNilFactorySource)(*typedIRArchivedProjectedNonNilFactorySource,error){
  fail:=func(reason string)(*typedIRArchivedProjectedNonNilFactorySource,error){return nil,fmt.Errorf("unproved original projected nonnil pointer factory: %s",reason)}
@@ -49,6 +118,8 @@ func typedIRArchivedProjectedNonNilFactoryFor(p *IRProgram,origin *types.Func,no
  sig,ok:=origin.Type().(*types.Signature)
  if !ok||sig.Recv()!=nil||sig.Variadic()||typedIRParamLen(sig.TypeParams())!=0||sig.Results().Len()!=1||
  !types.Identical(sig.Results().At(0).Type(),types.NewPointer(nominal))||decl.Body==nil||len(decl.Body.List)<2{return fail("actual nongeneric single pointer result")}
+ if !typedIRArchivedProjectedUnusedResultSlots(pkg.Info,decl.Type,decl.Body,sig){return fail("actual checked result slots must not be directly referenced or captured")}
+ if !typedIRArchivedProjectedNoRecoveryDefers(p,pkg,decl.Body){return fail("unproved deferred recovery behavior before explicit nonnil return")}
  first,ok:=decl.Body.List[0].(*ast.AssignStmt);if !ok||first.Tok!=token.DEFINE||len(first.Lhs)!=1||len(first.Rhs)!=1{return fail("exact first local pointer definition")}
  id,ok:=first.Lhs[0].(*ast.Ident);if !ok{return fail("one checked local pointer definition")}
  local,ok:=pkg.Info.Defs[id].(*types.Var);if !ok||local==nil||!types.Identical(local.Type(),sig.Results().At(0).Type()){return fail("actual checked result local")}
@@ -126,6 +197,8 @@ func typedIRArchivedProjectedOwnerNonNilSourceCore(p *IRProgram,projection *type
  sig,ok:=projection.constructor.Type().(*types.Signature);parent:=projection.guardContract.Owner
  if !ok||sig.Recv()!=nil||sig.Results().Len()!=2||!types.Identical(sig.Results().At(0).Type(),types.NewPointer(parent))||
  !types.Identical(sig.Results().At(1).Type(),types.Universe.Lookup("error").Type())||decl.Body==nil{return fail("actual source owner constructor result ABI")}
+ if !typedIRArchivedProjectedUnusedResultSlots(pkg.Info,decl.Type,decl.Body,sig){return fail("actual checked result slots must not be directly referenced or captured")}
+ if !typedIRArchivedProjectedNoRecoveryDefers(p,pkg,decl.Body){return fail("unproved deferred recovery behavior before explicit nonnil return")}
  field:=projection.constructorField;value,ok:=ast.Unparen(field.Value).(*ast.Ident);if !ok{return fail("actual keyed projected field initialized from local")}
  local,ok:=pkg.Info.Uses[value].(*types.Var);if !ok||!types.Identical(local.Type(),projection.shape.field.Type()){return fail("actual exact projected pointer local")}
  parents:=typedIRDiagnosticParents(p.Files[file].AST)
@@ -187,7 +260,8 @@ func typedIRArchivedProjectedOwnerNonNilSourceCore(p *IRProgram,projection *type
   fn,ok:=pkg.Info.Defs[id].(*types.Var);if !ok{continue}
   lit,ok:=ast.Unparen(a.Rhs[0]).(*ast.FuncLit);if !ok||lit.Body==nil||len(lit.Body.List)!=1{continue}
   ret,ok:=lit.Body.List[0].(*ast.ReturnStmt);if !ok||len(ret.Results)!=2||!typedIROwnedLifecycleNil(pkg.Info,ret.Results[0]){continue}
-  typ,ok:=fn.Type().(*types.Signature);if !ok||!types.Identical(typ.Results(),sig.Results()){continue}
+  typ,ok:=fn.Type().(*types.Signature);if !ok||!types.Identical(typ.Results(),sig.Results())||
+   !typedIRArchivedProjectedUnusedResultSlots(pkg.Info,lit.Type,lit.Body,typ){continue}
   cleanup[fn]=lit
  }
  var problem error

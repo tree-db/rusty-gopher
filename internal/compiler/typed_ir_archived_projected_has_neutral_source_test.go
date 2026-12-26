@@ -5,6 +5,7 @@ package compiler
 // source-shape proofs, not a fake prior archive or an application.
 import (
     "encoding/json"
+    "go/ast"
     "go/types"
     "os"
     "path/filepath"
@@ -215,9 +216,14 @@ func TestTypedIRProjectedHasNeutralActualSource(t *testing.T){
                 closed:=x.gate.Type.Scope().Lookup("Closed").(*types.Var)
                 g,e:=typedIROwnedLifecycleAtomicNeutralProjectedGeneratedGuardFor(p,contract,"closed",closed)
                 if tc.kind=="owner_guard"{if e==nil{t.Fatal("unguarded atomic read admitted")};return}
-                if e!=nil{t.Fatal(e)}
+                // The strict generated guard can refuse this three-statement
+                // original body before delegation. Still independently verify
+                // the exact checked first IfStmt against the delegate checker.
+                if e==nil||g!=nil||!strings.Contains(e.Error(),"actual narrow neutral generated bool/error guard shape"){t.Fatal("owner alias must refuse at the exact earlier guard shape",e)}
                 _,_,decl,e:=typedIROwnedLifecycleSource(p,x.parentHas);if e!=nil{t.Fatal(e)}
-                if _,e=typedIRArchivedGuardedProjectedDelegateShapeFor(x.gate.Info,decl,x.parentHas,g.guard,x.field,x.view,x.childHas);e==nil{t.Fatal("owner field pointer alias admitted")}
+                if decl.Body==nil||len(decl.Body.List)!=3{t.Fatal("different actual alias source body")}
+                first,ok:=decl.Body.List[0].(*ast.IfStmt);if !ok{t.Fatal("missing original checked guard")}
+                if _,e=typedIRArchivedGuardedProjectedDelegateShapeFor(x.gate.Info,decl,x.parentHas,first,x.field,x.view,x.childHas);e==nil{t.Fatal("owner field pointer alias admitted")}
                 return
             }
             _,_,decl,e:=typedIROwnedLifecycleSource(p,x.childHas);if e!=nil{t.Fatal(e)}
@@ -228,3 +234,60 @@ func TestTypedIRProjectedHasNeutralActualSource(t *testing.T){
     }
 }
 
+
+
+// An explicit return of the verified local is not a nonnil guarantee if
+// the original source can mutate its implicit named result during defer.
+// These legal checked source cases also preserve an unrelated explicit
+// cleanup defer; no source body is executed in this proof test.
+func TestTypedIRProjectedHasNeutralNamedResultSlots(t *testing.T){
+    files,_:=typedIRProjectedHasNeutralFixture(t)
+    for _,tc:=range []struct{name,path,signature,revised,body,revisedBody,extra string;factory,deny bool}{
+        {"factory_named_result_mutation","lookup/lookup.go","func New(limit int) *View {","func New(limit int) (result *View) {",
+            "v := &View{limit: limit}\n    return v","v := &View{limit: limit}\n    defer resetView(&result)\n    return v",
+            "\nfunc resetView(slot **View){*slot=nil}\n",true,true},
+        {"factory_named_result_unobserved_cleanup","lookup/lookup.go","func New(limit int) *View {","func New(limit int) (result *View) {",
+            "v := &View{limit: limit}\n    return v","v := &View{limit: limit}\n    scratch:=1; defer clearTemp(&scratch)\n    return v",
+            "\nfunc clearTemp(slot *int){*slot=0}\n",true,false},
+        {"owner_named_result_mutation","gate/gate.go","func Open(opts Options) (*Owner,error) {","func Open(opts Options) (result *Owner, failure error) {",
+            "owner := &Owner{view:view}\n    return owner,nil","owner := &Owner{view:view}\n    defer resetOwner(&result)\n    return owner,nil",
+            "\nfunc resetOwner(slot **Owner){*slot=nil}\n",false,true},
+        {"owner_named_result_unobserved_cleanup","gate/gate.go","func Open(opts Options) (*Owner,error) {","func Open(opts Options) (result *Owner, failure error) {",
+            "owner := &Owner{view:view}\n    return owner,nil","owner := &Owner{view:view}\n    scratch:=1; defer clearTemp(&scratch)\n    return owner,nil",
+            "\nfunc clearTemp(slot *int){*slot=0}\n",false,false},
+        {"factory_recovered_panic","lookup/lookup.go","func New(limit int) *View {","func New(limit int) (result *View) {",
+            "v := &View{limit: limit}\n    return v","v := &View{limit: limit}\n    defer recoverView(); panic(\"before return\")\n    return v",
+            "\nfunc recoverView(){_ = recover()}\n",true,true},
+        {"owner_recovered_panic","gate/gate.go","func Open(opts Options) (*Owner,error) {","func Open(opts Options) (*Owner,error) {",
+            "owner := &Owner{view:view}\n    return owner,nil","owner := &Owner{view:view}\n    defer recoverOwner(); panic(\"before return\")\n    return owner,nil",
+            "\nfunc recoverOwner(){_ = recover()}\n",false,true},
+    }{
+        t.Run(tc.name,func(t *testing.T){
+            mutated:=map[string]string{}
+            for k,v:=range files{mutated[k]=v}
+            if strings.Count(mutated[tc.path],tc.signature)!=1||strings.Count(mutated[tc.path],tc.body)!=1{t.Fatal("different exact named result source anchor")}
+            mutated[tc.path]=strings.Replace(strings.Replace(mutated[tc.path],tc.signature,tc.revised,1),tc.body,tc.revisedBody,1)+tc.extra
+            p:=typedIRProjectedHasNeutralLoad(t,mutated)
+            x:=typedIRProjectedHasNeutralObjects(t,p)
+            newView:=x.lookup.Type.Scope().Lookup("New").(*types.Func)
+            refusal:="checked result slots must not be directly referenced or captured"
+            if strings.Contains(tc.name,"recovered_panic"){refusal="unproved deferred recovery behavior before explicit nonnil return"}
+            if tc.factory{
+                proof,e:=typedIRArchivedProjectedNonNilFactoryFor(p,newView,x.view,nil)
+                if tc.deny{
+                    if e==nil||proof!=nil||!strings.Contains(e.Error(),refusal){t.Fatal("named factory result mutation must refuse",e)}
+                }else if e!=nil||proof==nil{t.Fatal("untouched named factory result with unrelated cleanup defer",e)}
+                return
+            }
+            contract,e:=typedIROwnedLifecycleContractFor(p,x.owner,x.parentHas,"generated_method",nil);if e!=nil{t.Fatal(e)}
+            retire,e:=typedIROwnedLifecycleContractFor(p,x.owner,x.close,"retire_idempotent",nil);if e!=nil{t.Fatal(e)}
+            closed:=x.gate.Type.Scope().Lookup("Closed").(*types.Var)
+            projected,e:=typedIRNeutralGuardedOwnerProjectionSourceFor(p,contract,retire,"closed","closeMu",closed,x.open,x.field,x.view,x.childHas)
+            if e!=nil||projected==nil{t.Fatal("actual named original owner field source precondition",e)}
+            proof,e:=typedIRNeutralProjectedOwnerNonNilSourceFor(p,projected,[]*types.Func{newView,x.lookup.Type.Scope().Lookup("NewLimited").(*types.Func)})
+            if tc.deny{
+                if e==nil||proof!=nil||!strings.Contains(e.Error(),refusal){t.Fatal("named owner result mutation must refuse",e)}
+            }else if e!=nil||proof==nil{t.Fatal("untouched named owner result with unrelated cleanup defer",e)}
+        })
+    }
+}
