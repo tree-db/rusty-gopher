@@ -30,6 +30,14 @@ func (b *typedIRInstanceBindings) rememberWorkerLocalBoundMethodSite(f *IRFuncti
 }
 
 func typedIRWorkerLocalSource(b *typedIRInstanceBindings,f *IRFunction,span IRSpan,accept func(ast.Expr)bool)(ast.Expr,*Package,*typedIRInstance,bool){
+    return typedIRWorkerLocalSourceWithFileIndex(b,f,span,accept,nil)
+}
+
+// The optional file index changes only candidate enumeration. In
+// particular it does not use an ordinary function's frame as a proxy
+// for a synthetic initializer or a lifted closure: every exact-span
+// candidate is still rejoined to its original checked source owner.
+func typedIRWorkerLocalSourceWithFileIndex(b *typedIRInstanceBindings,f *IRFunction,span IRSpan,accept func(ast.Expr)bool,files *typedIRRecursiveMethodFileIndex)(ast.Expr,*Package,*typedIRInstance,bool){
     if b==nil||b.Program==nil||b.Graph==nil||f==nil||span.File==0||int(span.File)>=len(b.Program.Files){return nil,nil,nil,false}
     p:=b.Program
     file:=p.Files[span.File]
@@ -38,12 +46,19 @@ func typedIRWorkerLocalSource(b *typedIRInstanceBindings,f *IRFunction,span IRSp
     var source *Package
     var parent *typedIRInstance
     count:=0
-    ast.Inspect(file.AST,func(n ast.Node)bool{
-        e,ok:=n.(ast.Expr);if !ok||p.SpanNode(e)!=span||!accept(e){return true}
+    observe:=func(e ast.Expr){
+        if p.SpanNode(e)!=span||!accept(e){return}
         s,inst:=typedIRMethodSiteSourceOwner(b,f,e)
         if s!=nil&&inst!=nil{count++;found,source,parent=e,s,inst}
-        return true
-    })
+    }
+    if indexed:=files.expressions(p,span.File);indexed!=nil{
+        for _,e:=range indexed[span]{observe(e)}
+    }else{
+        ast.Inspect(file.AST,func(n ast.Node)bool{
+            if e,ok:=n.(ast.Expr);ok{observe(e)}
+            return true
+        })
+    }
     return found,source,parent,count==1
 }
 
