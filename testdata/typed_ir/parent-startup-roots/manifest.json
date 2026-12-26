@@ -1,0 +1,66 @@
+{
+  "cases": [
+    {
+      "id": "parent-scalar-state-with-effectful-blank",
+      "source": "package main\nvar base=4\nvar count=base+3\nvar _=configure()\nfunc configure()int{count*=2;return count}\nfunc init(){count+=3}\nfunc next()int{count++;return count}\nfunc deliver(c chan any){c<-int16(9)}\nfunc main(){c:=make(chan any,1);go deliver(c);println(next(),next(),(<-c).(int16))}\n",
+      "expected": "18 19 9\n",
+      "markers": [
+        "std::thread::spawn(move ||",
+        "crate::go_memory::Place<"
+      ],
+      "linked_runtime": [
+        "go_memory.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "parent-fixed-array-only-state",
+      "source": "package main\ntype Pair [2]int\nvar state=Pair{1,2}\nfunc next(n int)int{state[1]+=n;return state[0]+state[1]}\nfunc deliver(c chan any){c<-uint16(6)}\nfunc main(){c:=make(chan any,1);go deliver(c);println(next(3),next(2),(<-c).(uint16))}\n",
+      "expected": "6 8 6\n",
+      "markers": [
+        "std::thread::spawn(move ||",
+        "crate::go_memory::Place<"
+      ],
+      "linked_runtime": [
+        "go_memory.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "dependent-slice-init-and-explicit-order",
+      "source": "package main\nvar first=[]int{3,8}\nvar second=first\nvar _=len(second)\nfunc init(){second[1]+=7}\nfunc read(i int)int{first[i]++;return second[i]}\nfunc deliver(c chan any){c<-uint16(5)}\nfunc main(){c:=make(chan any,1);go deliver(c);println(read(1),read(1),(<-c).(uint16))}\n",
+      "expected": "16 17 5\n",
+      "markers": [
+        "std::thread::spawn(move ||",
+        "crate::go_memory::Place<"
+      ],
+      "linked_runtime": [
+        "go_memory.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "mixed-state-blank-initializer-keeps-effect",
+      "source": "package main\nvar seed int16=5\nvar memo=map[int]int16{0:seed}\nvar _=warm()\nfunc warm()int16{memo[0]+=3;return memo[0]}\nfunc score(i int)int16{memo[i]++;return memo[i]}\nfunc deliver(c chan any){c<-seed}\nfunc main(){c:=make(chan any,1);go deliver(c);println(score(0),(<-c).(int16))}\n",
+      "expected": "9 5\n",
+      "markers": [
+        "std::thread::spawn(move ||",
+        "crate::go_memory::Place<"
+      ],
+      "linked_runtime": [
+        "go_memory.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "blank-rhs-does-not-hide-shared-helper-root",
+      "source": "package main\nvar seed int16=5\nvar memo=map[int]int16{}\nvar _=warm()\nfunc warm()int16{seed++;memo[0]+=3;return memo[0]}\nfunc score(i int)int16{memo[i]++;return memo[i]}\nfunc deliver(c chan any){c<-seed}\nfunc main(){c:=make(chan any,1);go deliver(c);println(score(0),(<-c).(int16))}\n",
+      "refuse": true
+    },
+    {
+      "id": "blank-rhs-does-not-hide-indirect-effect",
+      "source": "package main\nvar values=[]int{2,7}\nvar _=warm()\nfunc warm()int{f:=func()int{values[0]++;return values[0]};return f()}\nfunc score(i int)int{return values[i]}\nfunc deliver(c chan any){c<-uint16(5)}\nfunc main(){c:=make(chan any,1);go deliver(c);println(score(0),(<-c).(uint16))}\n",
+      "refuse": true
+    }
+  ]
+}

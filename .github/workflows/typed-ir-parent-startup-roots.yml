@@ -1,0 +1,61 @@
+name: Ordinary stored roots and checked blank startup effects
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-parent-startup-roots.yml'
+      - 'internal/compiler/**'
+      - 'testdata/typed_ir/parent-startup-roots/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-parent-startup-roots-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  parent-startup-roots:
+    name: Optional / stored parent and blank startup roots
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/parent-stored-and-blank-startup-roots' && github.base_ref == 'qualification/parent-startup-roots-f6604588' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify parent stored values, dependent init, explicit init and blank RHS effects
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: f6604588f6efe5868690a1853593a2a87352b9fc
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = d9156293ba23f2c21af8a9780d18f9a2a2b29517
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-parent-startup-roots.yml' 'internal/compiler/typed_ir_parent_call_partition.go' 'internal/compiler/typed_ir_parent_exclusive_state.go' 'internal/compiler/typed_ir_parent_startup_roots_test.go' 'internal/compiler/typed_ir_shared_worker_globals.go' 'testdata/typed_ir/parent-startup-roots/manifest.json')"
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go test -count=1 -run '^TestTypedIRParentStartupStoredAndBlankRoots$' ./internal/compiler
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/parent-startup-roots-compiler" .
+          python3 -IB scripts/verify/compare-fresh-typed-commands.py "$tmp/parent-startup-roots-compiler" "$(command -v go)" "$(rustup which cargo)" "$(rustup which rustc)" "$tmp/parent-startup-roots-proof" testdata/typed_ir/parent-startup-roots/manifest.json
+          cat "$tmp/parent-startup-roots-proof/summary.json"

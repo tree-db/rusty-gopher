@@ -18,12 +18,14 @@ type typedIRParentCalls struct {
     edges map[typedIRParentCallSite]*IRFunction
     exclusive map[IRSymbolID]bool // ordinary globals accessed only by the certified parent and startup frames
     mixedStartup map[IRSymbolID]bool // remaining plain roots touched by the synthetic startup, owned by the frozen plan
+    blankGlobals map[IRSymbolID]bool // checked blank declaration, no physical root
 }
 type typedIRParentCallSite struct{ f *IRFunction;b IRBlockID;j int }
 func(h *typedIRParentCalls) owns(f *IRFunction)bool{return h!=nil&&h.helper[f]}
 func(h *typedIRParentCalls) slot(id IRSymbolID)bool{return h!=nil&&(h.locals[id]||h.exclusive[id])}
 func(h *typedIRParentCalls) ordinaryGlobal(id IRSymbolID)bool{return h!=nil&&h.exclusive[id]}
 func(h *typedIRParentCalls) startupShared(id IRSymbolID)bool{return h!=nil&&h.mixedStartup[id]}
+func(h *typedIRParentCalls) blankGlobal(id IRSymbolID)bool{return h!=nil&&h.blankGlobals[id]}
 func(h *typedIRParentCalls) call(f *IRFunction,b IRBlockID,j int,i IRInstr)bool{
     if h==nil||i.Op!=IRCall{return false};target:=h.edges[typedIRParentCallSite{f,b,j}]
     return target!=nil&&h.helper[target]&&target.Symbol==i.Symbol&&target.Instance==i.Instance&&h.p.Function(i.Symbol)==target
