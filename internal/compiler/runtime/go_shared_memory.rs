@@ -198,6 +198,71 @@ impl<T: Send+'static,const N:usize> SharedPlace<[T;N]> {
     }
 }
 
+/// The fixed-capacity shared slice provider is deliberately restricted
+/// to actual built-in Rust primitive element representations. Its backing
+/// never contains a reference, a callback, or a retained SharedPtr.
+pub trait SharedSliceScalar: SharedValue + Copy + Default {}
+macro_rules! slice_scalar {
+    ($($t:ty),* $(,)?) => {$(impl SharedSliceScalar for $t {})*};
+}
+slice_scalar!(bool,i8,i16,i32,i64,u8,u16,u32,u64,f32,f64);
+
+/// A Go value-copy of this header preserves the one actual synchronized
+/// backing; a view only adjusts header bounds. No growth or array alias
+/// provider is admitted by the compiler's separate scalar slice profile.
+pub struct SharedSlice<T: SharedSliceScalar> {
+    backing: Option<SharedPlace<Vec<T>>>,
+    offset: usize,
+    len: usize,
+    cap: usize,
+}
+impl<T: SharedSliceScalar> Clone for SharedSlice<T> {
+    fn clone(&self)->Self {
+        Self { backing:self.backing.clone(),offset:self.offset,len:self.len,cap:self.cap }
+    }
+}
+impl<T: SharedSliceScalar> Default for SharedSlice<T> {
+    fn default()->Self {
+        Self { backing:None,offset:0,len:0,cap:0 }
+    }
+}
+impl<T: SharedSliceScalar> structural::Sealed for SharedSlice<T> {}
+impl<T: SharedSliceScalar> SharedValue for SharedSlice<T> {
+    fn go_copy(&self)->Self { self.clone() }
+}
+impl<T: SharedSliceScalar> SharedSlice<T> {
+    pub fn make(len:i64,cap:i64)->Self {
+        let len=usize::try_from(len).expect("Go slice length out of range");
+        let cap=usize::try_from(cap).expect("Go slice capacity out of range");
+        assert!(len<=cap,"Go slice length exceeds capacity");
+        // Every accessible capacity slot is initialized, not merely
+        // Vec's reserved allocation. This backing never reallocates.
+        let mut items=Vec::with_capacity(cap);
+        items.resize(cap,T::default());
+        Self { backing:Some(SharedPlace::new(items)),offset:0,len,cap }
+    }
+    pub fn is_nil(&self)->bool { self.backing.is_none() }
+    pub fn len(&self)->i64 { i64::try_from(self.len).expect("Go slice length out of range") }
+    pub fn cap(&self)->i64 { i64::try_from(self.cap).expect("Go slice capacity out of range") }
+    pub fn index_place(&self,index:i64)->SharedPlace<T> {
+        let Ok(index)=usize::try_from(index) else { return SharedPlace::invalid("Go slice index out of range"); };
+        if index>=self.len { return SharedPlace::invalid("Go slice index out of range"); }
+        let at=self.offset.checked_add(index).expect("Go slice backing index overflow");
+        let backing=self.backing.as_ref().expect("nonnull Go slice element lacks backing");
+        backing.element(at,|source,i|&source[i],|source,i|&mut source[i])
+    }
+    pub fn get(&self,index:i64)->T { self.index_place(index).load() }
+    pub fn set(&self,index:i64,value:T) { self.index_place(index).store(value); }
+    pub fn view(&self,low:Option<i64>,high:Option<i64>,max:Option<i64>)->Self {
+        let low=usize::try_from(low.unwrap_or(0)).expect("Go slice low bound out of range");
+        let high=usize::try_from(high.unwrap_or_else(||self.len())).expect("Go slice high bound out of range");
+        let max=usize::try_from(max.unwrap_or_else(||self.cap())).expect("Go slice max bound out of range");
+        assert!(low<=high&&high<=max&&max<=self.cap,"Go slice bounds out of range");
+        let offset=self.offset.checked_add(low).expect("Go slice backing offset overflow");
+        Self { backing:self.backing.clone(),offset,len:high-low,cap:max-low }
+    }
+}
+
 /// Nullable shared Go pointer. Cloning transfers identity, never
 /// pointee contents. Nonnil zero-sized pointees are outside this
 /// prototype and rejected at construction (ordinary zero-sized values

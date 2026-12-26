@@ -26,6 +26,7 @@ type typedIRSharedPointerPlan struct {
     program *IRProgram
     values map[IRTypeID]bool
     emptyInterface bool
+    scalarSlices bool // separate fixed-capacity scalar transport proof
     workerGlobals *typedIRWorkerGlobals
     equal *typedIRSharedEqualPlan
     parentMaps *typedIRParentMaps
@@ -91,6 +92,7 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
     // remain on the current local Rc pathway.
     var trigger *IRInstr
     empty:=false
+    sliceTransport:=false
     for _, f:=range p.Functions {
         if f==nil { continue }
         for _,block:=range f.Blocks {
@@ -103,9 +105,11 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
                     if id==0||int(id)>=len(p.Types){continue}
                     t:=p.Types[id].Go
                     hasEmpty:=typedIRContainsSharedInterface(t,map[types.Type]bool{})
-                    if hasEmpty || (i.Op==IRGo&&typedIRContainsPointer(t,map[types.Type]bool{})) {
+                    hasSlice:=i.Op==IRGo&&typedIRSharedScalarSliceTransport(t,p.GoSizes)&&verifyTypedIRGoInstruction(p,f,*i)==nil
+                    if hasEmpty || hasSlice || (i.Op==IRGo&&typedIRContainsPointer(t,map[types.Type]bool{})) {
                         if trigger==nil{hit:=*i;trigger=&hit}
                         empty=empty||hasEmpty
+                        sliceTransport=sliceTransport||hasSlice
                     }
                 }
             }
@@ -137,6 +141,14 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
     }
     for owner:=range owners {
         for _,imp:=range owner.Imports() { if !owners[imp] { return fail("opaque import") } }
+    }
+    // A uniform separate shared scalar slice profile, triggered only by
+    // an actual checked direct transport argument. It gets no ordinary
+    // region/legacy map/global/interface authority or Rc conversions.
+    if sliceTransport {
+        if empty||len(p.Packages)!=2{return fail("mixed scalar slice transport profile")}
+        for _,sym:=range p.Symbols[1:] {if sym.Kind==IRSymbolVar&&(sym.Global||sym.External){return fail("scalar slice profile has global or external storage")}}
+        return validateTypedIRSharedCarrierWithScalarSlices(p,q,false,nil,nil,nil,nil,owners,fail,true)
     }
     // Prove each alternative end to end. A legacy numeric snapshot
     // certifies only its globals, not the rest of the carrier. Its
@@ -177,7 +189,11 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
 // Validate a complete isolated carrier candidate. No successful partial
 // candidate may widen another candidate's slots, descriptors or sites.
 func validateTypedIRSharedCarrier(p *IRProgram,q *typedIRInterfacePlanner,empty bool,workerGlobals *typedIRWorkerGlobals,parentMaps *typedIRParentMaps,parentCalls *typedIRParentCalls,region *typedIRParentRegion,owners map[*types.Package]bool,fail func(string)(*typedIRSharedPointerPlan,error))(*typedIRSharedPointerPlan,error){
-    plan:=&typedIRSharedPointerPlan{program:p,values:map[IRTypeID]bool{},emptyInterface:empty,workerGlobals:workerGlobals,parentMaps:parentMaps,parentCalls:parentCalls,region:region,spawned:map[IRSymbolID]*IRFunction{},interfaceSites:map[typedIRSharedInterfaceSite]typedIRSharedInterfaceBinding{},selectSites:map[typedIRSharedInterfaceSite]typedIRSharedSelectBinding{}}
+    return validateTypedIRSharedCarrierWithScalarSlices(p,q,empty,workerGlobals,parentMaps,parentCalls,region,owners,fail,false)
+}
+func validateTypedIRSharedCarrierWithScalarSlices(p *IRProgram,q *typedIRInterfacePlanner,empty bool,workerGlobals *typedIRWorkerGlobals,parentMaps *typedIRParentMaps,parentCalls *typedIRParentCalls,region *typedIRParentRegion,owners map[*types.Package]bool,fail func(string)(*typedIRSharedPointerPlan,error),scalarSlices bool)(*typedIRSharedPointerPlan,error){
+    if scalarSlices&&(empty||workerGlobals!=nil||parentMaps!=nil||parentCalls!=nil||region!=nil){return fail("different scalar slice carrier authority")}
+    plan:=&typedIRSharedPointerPlan{program:p,values:map[IRTypeID]bool{},emptyInterface:empty,scalarSlices:scalarSlices,workerGlobals:workerGlobals,parentMaps:parentMaps,parentCalls:parentCalls,region:region,spawned:map[IRSymbolID]*IRFunction{},interfaceSites:map[typedIRSharedInterfaceSite]typedIRSharedInterfaceBinding{},selectSites:map[typedIRSharedInterfaceSite]typedIRSharedSelectBinding{}}
     plan.equal=prepareTypedIRSharedEqual(plan,q)
     boolTemps:=prepareTypedIRSharedBoolTemps(p,q)
     outer:=map[*IRFunction]map[IRSymbolID]bool{}
@@ -250,11 +266,15 @@ func validateTypedIRSharedCarrier(p *IRProgram,q *typedIRInterfacePlanner,empty 
                 switch i.Op {
                 case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRUnary,IRTuple,IRExtract,
                     IRLen,IRCap,IRMake,IRNew,IRComposite,IRIsNil,IRChanSend,IRChanRecv:
+                case IRSliceView:
+                    if !scalarSlices{return fail(fmt.Sprintf("unproved typed operation %d",i.Op))}
+                    if !typedIRSharedScalarSliceView(p,f,i){return fail("unproved shared scalar slice view")}
                 case IRMapLookup:
                     if len(i.Places)!=1||!parentMaps.lookup(f,i.Places[0]){return fail("map access outside checked local parent")}
                 case IRAddress:
                     if empty&&!typedIRSharedAddressProjectionSafe(p,f,i){return fail("unproved address projection from interface-bearing shared storage")}
                 case IRConvert:
+                    if scalarSlices{if hit,ok:=typedIRSharedScalarSliceConversion(p,f,i);hit&&!ok{return fail("unproved shared scalar slice conversion")}}
                     if empty {
                         if len(i.Inputs)!=1||len(i.Results)!=1{return fail("unproved conversion operand")}
                         src,err:=irInterfaceValueType(p,f,i.Inputs[0]);dst,err2:=irInterfaceValueType(p,f,i.Results[0]);if err!=nil||err2!=nil{return fail("unproved checked conversion type")}
@@ -265,6 +285,10 @@ func validateTypedIRSharedCarrier(p *IRProgram,q *typedIRInterfacePlanner,empty 
                         if (si||di)&&(!typedIRSharedEmptyInterface(src)||!typedIRSharedEmptyInterface(dst)||!types.ConvertibleTo(src,dst)){return fail("direct shared interface conversion requires checked boxing")}
                     }
                 case IRBinary:
+                    if scalarSlices{for _,v:=range i.Inputs{
+                        t,e:=irInterfaceValueType(p,f,v);if e!=nil{return fail("different checked scalar slice operand")}
+                        if _,ok:=typedIRSharedScalarSlice(t,p.GoSizes);ok{return fail("unproved shared scalar slice binary operation")}
+                    }}
                     if plan.headers().site(f,block.ID,j,IRBinary){continue}
                     if _,ok:=plan.equal.at(f,block.ID,j,i);ok{continue}
                     if empty { for _,v:=range i.Inputs {
@@ -296,7 +320,7 @@ func validateTypedIRSharedCarrier(p *IRProgram,q *typedIRInterfacePlanner,empty 
                 }
             }
         }
-        if !typedIRSharedTransientProjectionSafeWithRegion(p,f,region){return fail("unproved retained-root projection escape in shared storage")}
+        if !typedIRSharedTransientProjectionSafeWithScalarSlices(p,f,region,scalarSlices){return fail("unproved retained-root projection escape in shared storage")}
     }
     return plan,nil
 }

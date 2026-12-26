@@ -95,6 +95,9 @@ func typedIRSharedProjectionRoot(p *IRProgram,f *IRFunction,i IRInstr)(bool,bool
 // unknown consumers refuse rather than assume two owners are distinct.
 func typedIRSharedTransientProjectionSafe(p *IRProgram,f *IRFunction)bool{return typedIRSharedTransientProjectionSafeWithRegion(p,f,nil)}
 func typedIRSharedTransientProjectionSafeWithRegion(p *IRProgram,f *IRFunction,r *typedIRParentRegion)bool{
+    return typedIRSharedTransientProjectionSafeWithScalarSlices(p,f,r,false)
+}
+func typedIRSharedTransientProjectionSafeWithScalarSlices(p *IRProgram,f *IRFunction,r *typedIRParentRegion,scalarSlices bool)bool{
     if p==nil||f==nil||p.Function(f.Symbol)!=f{return false}
     taint:=map[IRValueID]bool{}
     aliases:=map[IRSymbolID]bool{}
@@ -129,6 +132,7 @@ func typedIRSharedTransientProjectionSafeWithRegion(p *IRProgram,f *IRFunction,r
                 continue
             }
             risk,ok:=typedIRSharedProjectionRoot(p,f,i)
+            if scalarSlices&&typedIRSharedScalarSliceAddress(p,f,i){risk,ok=true,true} // exact local scalar backing projection; no new escape grant
             if !ok{return false}
             if risk{taint[i.Results[0]]=true}
         }
