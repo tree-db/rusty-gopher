@@ -34,29 +34,51 @@ func typedIRRegionImmediateMethodData(t types.Type)bool{
 // and call. The ownership solver treats all certified sites as effect
 // edges, granting neither if the receiver, data or target is shared.
 func typedIRRegionImmediateMethods(b *typedIRInstanceBindings)(map[typedIRParentRegionSite]*IRFunction,map[*IRFunction]bool,bool){
- fail:=func()(map[typedIRParentRegionSite]*IRFunction,map[*IRFunction]bool,bool){return nil,nil,false}
+ edges,targets,_,ok:=typedIRRegionMethodsWithFormalEvidence(b)
+ return edges,targets,ok
+}
+func typedIRRegionMethodsWithFormalEvidence(b *typedIRInstanceBindings)(map[typedIRParentRegionSite]*IRFunction,map[*IRFunction]bool,*typedIRRegionCallableFormalEvidence,bool){
+ fail:=func()(map[typedIRParentRegionSite]*IRFunction,map[*IRFunction]bool,*typedIRRegionCallableFormalEvidence,bool){return nil,nil,nil,false}
  if b==nil||b.Program==nil||b.Graph==nil{return fail()}
- p:=b.Program;edges:=map[typedIRParentRegionSite]*IRFunction{};targets:=map[*IRFunction]bool{}
- files:=newTypedIRRecursiveMethodFileIndex(p)
- var retainedCensus *typedIRRetainedMethodCensus
+ p:=b.Program
  for _,f:=range p.Functions{
   if f==nil||p.Function(f.Symbol)!=f||len(f.Blocks)<2||f.Entry==0||int(f.Entry)>=len(f.Blocks){return fail()}
+ }
+ files:=newTypedIRRecursiveMethodFileIndex(p)
+ indexes:=map[*IRFunction]*typedIRStaticCallableIndex{}
+ frames:=map[*IRFunction]*typedIRRetainedMethodFrame{}
+ var retainedCensus *typedIRRetainedMethodCensus
+ getIndex:=func(f *IRFunction)*typedIRStaticCallableIndex{
+  if index,ok:=indexes[f];ok{return index}
+  index:=newTypedIRStaticCallableIndex(b,f,files);indexes[f]=index
+  return index
+ }
+ getFrame:=func(f *IRFunction)*typedIRRetainedMethodFrame{
+  if frame,ok:=frames[f];ok{return frame}
+  index:=getIndex(f)
+  if retainedCensus==nil{retainedCensus=newTypedIRRetainedMethodCensus(p)}
+  frame:=newTypedIRRetainedMethodFrame(index,retainedCensus);frames[f]=frame
+  return frame
+ }
+ formal,ok:=prepareTypedIRRegionCallableFormals(b,getIndex,getFrame)
+ if !ok||formal==nil{return fail()}
+ // Copy only the actual method formation/invocation effect edges;
+ // the separately checked transfer and formal-load witnesses are not
+ // calls and cannot overwrite an existing direct-call effect edge.
+ edges:=map[typedIRParentRegionSite]*IRFunction{}
+ targets:=map[*IRFunction]bool{}
+ for site,target:=range formal.edges{edges[site]=target}
+ for target:=range formal.targets{targets[target]=true}
+ for _,f:=range p.Functions{
   var index *typedIRStaticCallableIndex
-  attemptedIndex:=false
-  getIndex:=func()*typedIRStaticCallableIndex{
-   if !attemptedIndex{index=newTypedIRStaticCallableIndex(b,f,files);attemptedIndex=true}
-   return index
-  }
-  var retained *typedIRRetainedMethodFrame
   // Only a real stored constructor can enter the new local-slot path.
   // Immediate constructor/call pairs continue through the old receipt.
   for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
-   if i.Op!=IRMethodRef||len(i.Results)!=1||getIndex()==nil||!index.base.uses[i.Results[0]].forbidden{continue}
-   if retained==nil{
-    if retainedCensus==nil{retainedCensus=newTypedIRRetainedMethodCensus(p)}
-    retained=newTypedIRRetainedMethodFrame(index,retainedCensus)
-    if retained==nil{return fail()}
-   }
+   if i.Op!=IRMethodRef||len(i.Results)!=1||edges[typedIRParentRegionSite{f,block.ID,j}]!=nil{continue}
+   index=getIndex(f)
+   if index==nil||!index.base.uses[i.Results[0]].forbidden{continue}
+   retained:=getFrame(f)
+   if retained==nil{return fail()}
    target,sites,ok:=retained.prove(i,typedIRStaticCallablePosition{block.ID,j})
    if !ok||target==nil||len(sites)<2{return fail()}
    for _,site:=range sites{if edges[site]!=nil{return fail()};edges[site]=target}
@@ -65,7 +87,7 @@ func typedIRRegionImmediateMethods(b *typedIRInstanceBindings)(map[typedIRParent
   for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
    if i.Op!=IRCall||i.Callee==0{continue}
    if edges[typedIRParentRegionSite{f,block.ID,j}]!=nil{continue} // complete retained-call receipt above
-   index=getIndex()
+   index=getIndex(f)
    edge,err:=typedIRCheckedStaticCallableEdgeWithIndex(b,f,i,index)
    if err!=nil||edge==nil||edge.bindings!=b||edge.caller!=f||edge.target==nil||
       edge.constructorBlock!=block.ID||edge.callBlock!=block.ID||edge.callIndex!=j||
@@ -105,7 +127,7 @@ func typedIRRegionImmediateMethods(b *typedIRInstanceBindings)(map[typedIRParent
  for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
   if i.Op==IRMethodRef&&edges[typedIRParentRegionSite{f,block.ID,j}]==nil{return fail()}
  }}}
- return edges,targets,true
+ return edges,targets,formal,true
 }
 
 // A record-layout conflict retries the region ownership fixed point.
@@ -116,6 +138,7 @@ type typedIRRegionMethodEvidence struct{
  b *typedIRInstanceBindings
  edges map[typedIRParentRegionSite]*IRFunction
  targets map[*IRFunction]bool
+ formal *typedIRRegionCallableFormalEvidence
  ok bool
  dynamicBound bool
  dynamicQ *typedIRInterfacePlanner
@@ -128,7 +151,7 @@ func(e *typedIRRegionMethodEvidence) resolve(b *typedIRInstanceBindings)(map[typ
   if e.b!=b{return nil,nil,false}
   return e.edges,e.targets,e.ok
  }
- e.b=b;e.edges,e.targets,e.ok=typedIRRegionImmediateMethods(b)
+ e.b=b;e.edges,e.targets,e.formal,e.ok=typedIRRegionMethodsWithFormalEvidence(b)
  return e.edges,e.targets,e.ok
 }
 

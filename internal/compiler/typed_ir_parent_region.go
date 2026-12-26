@@ -100,9 +100,14 @@ func typedIRRegionCommonValue(t types.Type,sizes types.Sizes,active map[types.Ty
 // frontend to its exact final slice formal, so an ordinary call region
 // need not replace or reinterpret that behavior.
 func typedIRRegionDirectTarget(b *typedIRInstanceBindings,f *IRFunction,i IRInstr)(*IRFunction,bool){
- if b==nil||i.Op!=IRCall||i.Callee!=0||i.Symbol==0||i.Instance==0||i.Closure!=0||i.Receiver!=IRReceiverNone||
+ return typedIRRegionDirectTargetWithLookup(b,f,i,func(span IRSpan,accept func(ast.Expr)bool)(ast.Expr,*Package,*typedIRInstance,bool){
+  return typedIRWorkerLocalSource(b,f,span,accept)
+ })
+}
+func typedIRRegionDirectTargetWithLookup(b *typedIRInstanceBindings,f *IRFunction,i IRInstr,lookup func(IRSpan,func(ast.Expr)bool)(ast.Expr,*Package,*typedIRInstance,bool))(*IRFunction,bool){
+ if b==nil||lookup==nil||i.Op!=IRCall||i.Callee!=0||i.Symbol==0||i.Instance==0||i.Closure!=0||i.Receiver!=IRReceiverNone||
  i.DeclaringReceiver!=0||len(i.FieldPath)!=0||len(i.Places)!=0||i.Spread||len(i.SelectCases)!=0{return nil,false}
- expr,src,_,ok:=typedIRWorkerLocalSource(b,f,i.Span,func(e ast.Expr)bool{_,ok:=e.(*ast.CallExpr);return ok})
+ expr,src,_,ok:=lookup(i.Span,func(e ast.Expr)bool{_,ok:=e.(*ast.CallExpr);return ok})
  if !ok||src==nil||src.Info==nil{return nil,false}
  call:=expr.(*ast.CallExpr)
  if call.Ellipsis.IsValid()!=i.Ellipsis{return nil,false}
@@ -541,8 +546,9 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
  reachable:=map[typedIRParentRegionSite]bool{}
  for f:=range mixed{actual,ok:=typedIRRegionReachable(f);if !ok{return nil};for k:=range actual{reachable[k]=true}}
  calls:=map[typedIRParentRegionSite][]*IRFunction{};out:=map[*IRFunction][]*IRFunction{}
+ if evidence==nil{evidence=&typedIRRegionMethodEvidence{}}
  methodEdges,methodTargets,ok:=evidence.resolve(b)
- if !ok{return nil}
+ if !ok||evidence.formal==nil{return nil}
  dynamic,ok:=evidence.resolveDynamic(b,q)
  if !ok{return nil}
  ordinaryEffect:=func(site typedIRParentRegionSite,i IRInstr)bool{
@@ -736,6 +742,18 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
   for site,targets:=range calls{if mixed[site.f]&&!ordinarySites[site]{for _,target:=range targets{if ordinary[target]{delete(ordinary,target);changed=true}}}}
   if globals!=nil{for f:=range ordinary{for id:=range funcGlobals[f]{if shared[find(slotNode[id])]{delete(ordinary,f);changed=true;break}}}}
   if !changed{break}
+ }
+ // A computed callable transfer crosses a real callable formal ABI.
+ // Require every actual constructor, direct transfer, whole formal
+ // load and indirect invocation to survive the independent ordinary
+ // fixed-point cut. An inherited scalar ABI or matching visible
+ // signature cannot grant this private callable header to a worker.
+ for helper,slot:=range evidence.formal.helpers{
+  if !ordinary[helper]||mixed[helper]||worker[helper]||slot==0{return nil}
+ }
+ for site,target:=range evidence.formal.required{
+  if mixed[site.f]{if !ordinarySites[site]{return nil}}else if !ordinary[site.f]{return nil}
+  if !ordinary[target]{return nil}
  }
  // The ordinary BoxBuilder emits every demanded adapter for a concrete
  // dynamic descriptor, not only targets seen at a later call. All
