@@ -36,6 +36,53 @@ struct JoinedError {
     causes: Slice<InterfaceValue>,
     error_method: MethodKey,
 }
+
+// Last-owner destruction of a private Join may release another Join
+// through its ordinary shared []error backing. Queue only those actual
+// slice descriptors, and drop each outside the queue borrow. Reentrant
+// Join destruction appends work instead of growing the Rust call stack.
+// An independently retained Unwrap slice remains an ordinary alias:
+// dropping the descriptor neither clears nor mutates its backing.
+struct JoinDropQueue {
+    draining: bool,
+    pending: Vec<Slice<InterfaceValue>>,
+}
+std::thread_local! {
+    static JOIN_DROP_QUEUE: std::cell::RefCell<JoinDropQueue> =
+        const { std::cell::RefCell::new(JoinDropQueue { draining:false, pending:Vec::new() }) };
+}
+impl Drop for JoinedError {
+    fn drop(&mut self){
+        let mut owned=Some(std::mem::take(&mut self.causes));
+        let _=JOIN_DROP_QUEUE.try_with(|queue|{
+            {
+                let mut state=queue.borrow_mut();
+                state.pending.push(owned.take().expect("one native Join child slice descriptor"));
+                if state.draining{return;}
+                state.draining=true;
+            }
+            loop{
+                // A child can synchronously destroy a second Join.
+                // Never keep the RefCell borrow across that destruction.
+                let next=queue.borrow_mut().pending.pop();
+                match next{
+                    Some(slice)=>drop(slice),
+                    None=>break,
+                }
+            }
+            let empty={
+                let mut state=queue.borrow_mut();
+                state.draining=false;
+                std::mem::take(&mut state.pending)
+            };
+            drop(empty);
+        });
+        // On an already-destroyed thread-local slot, retain ordinary
+        // ownership destruction rather than leak. The bounded live
+        // thread qualification does not grant TLS teardown/cycle parity.
+        drop(owned);
+    }
+}
 fn joined_error_message(owner: &Rc<JoinedError>, (): ()) -> Vec<u8> {
     let mut message=Vec::new();
     // One frame per exact native Join. Do not recursively enter the
@@ -362,6 +409,49 @@ pub fn read_full(reader:InterfaceValue,buf:Slice<u8>,keys:IoKeys)->(i64,Interfac
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn native_join_last_owner_deep_reclamation_preserves_shared_unwrap(){
+        let error=MethodKey(1);
+        let unwrap_many=MethodKey(2);
+        let keys=ErrorIsKeys {is_method:MethodKey(3),unwrap:MethodKey(4),unwrap_many};
+        let leaf=new_text_error(b"leaf".to_vec(),error);
+        let mut root=leaf.clone();
+        let mut owners=Vec::new();
+        for _ in 0..16384{
+            root=join_errors(Slice::literal(vec![root]),error,unwrap_many);
+            let owner=root.assert_concrete::<Rc<JoinedError>>(TypeKey::NATIVE_JOIN_ERROR).unwrap();
+            owners.push(Rc::downgrade(&owner));
+        }
+        assert_eq!(root.bind_method::<(),Vec<u8>>(error).unwrap().call(()),b"leaf".to_vec());
+        assert!(is_error(root.clone(),leaf.clone(),keys).unwrap());
+        // Only Weak probes remain outside this actual singleton chain.
+        // Complete last-owner release must destroy every native payload.
+        drop(root);
+        assert!(owners.iter().all(|owner|owner.upgrade().is_none()));
+        JOIN_DROP_QUEUE.with(|queue| {
+            let state=queue.borrow();
+            assert!(!state.draining&&state.pending.is_empty());
+        });
+
+        let replacement=new_text_error(b"replacement".to_vec(),error);
+        let joined=join_errors(Slice::literal(vec![leaf.clone()]),error,unwrap_many);
+        let owner=joined.assert_concrete::<Rc<JoinedError>>(TypeKey::NATIVE_JOIN_ERROR).unwrap();
+        let probe=Rc::downgrade(&owner);
+        drop(owner);
+        let alias=joined.bind_method::<(),Slice<InterfaceValue>>(unwrap_many).unwrap().call(());
+        drop(joined);
+        assert!(probe.upgrade().is_none());
+        assert_eq!((alias.len(),alias.cap()),(1,1));
+        assert_eq!(alias.get(0).go_equal(&leaf),Ok(true));
+        alias.set(0,replacement.clone());
+        assert_eq!(alias.get(0).go_equal(&replacement),Ok(true));
+        drop(alias);
+        JOIN_DROP_QUEUE.with(|queue| {
+            let state=queue.borrow();
+            assert!(!state.draining&&state.pending.is_empty());
+        });
+    }
+
     #[test]
     fn stock_error_new_identity_and_sentinel(){
         let error=MethodKey(1);
