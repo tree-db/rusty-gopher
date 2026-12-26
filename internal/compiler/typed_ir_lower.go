@@ -1280,10 +1280,25 @@ func(l *irASTLower) expr(n ast.Expr,want int)[]IRValueID{
     tv,known:=info.Types[n]
     if known&&tv.IsType(){l.bad(n,"a Go type is not a runtime expression")}
     if known&&tv.Value!=nil{
-        return []IRValueID{l.constValue(n,tv.Type,tv.Value)}
+        // A canonical direct layout call in the exact selected
+        // ordinary local-generic record frame uses the same checked
+        // target-value route as variable-layout queries below. Other
+        // folded checker constants and nonordinary graphs retain
+        // their existing constant path.
+        checkedLocalLayout:=false
+        if call,ok:=n.(*ast.CallExpr);ok&&l.binding!=nil&&l.binding.Graph!=nil&&
+            l.fn!=nil&&l.fn.Closure==0&&l.binding.Graph.localGenericProgram==l.program&&
+            typedIRLocalGenericOrdinaryProgram(l.program){
+            inst:=l.binding.Graph.Instance(l.fn.Instance)
+            if inst!=nil&&inst.Decl==l.fn.Decl&&inst.Package==l.p&&inst.sub!=nil&&
+                inst.sub.localGenericProgram==l.program&&len(inst.sub.localGenericOrigins)!=0{
+                _,checkedLocalLayout=typedIRGoLayoutCall(l.p,call)
+            }
+        }
+        if !checkedLocalLayout{return []IRValueID{l.constValue(n,tv.Type,tv.Value)}}
     }
-    // The checker-constant case above is already exact. A layout call
-    // in a generic body may instead have a variable-size source type.
+    // A canonical layout call uses the checked target value. A layout
+    // call in a generic body may have a variable-size source type.
     // Lower its actual specialized Go layout without evaluating the
     // operand, invoking a function, or loading a selected field.
     if call,ok:=n.(*ast.CallExpr);ok{
