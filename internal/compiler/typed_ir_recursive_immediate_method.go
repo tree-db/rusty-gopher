@@ -84,10 +84,13 @@ func typedIRRecursiveSimpleReceiver(source *Package,expr ast.Expr,actual types.T
 }
 
 func typedIRRecursiveExpressionSignature(actual *types.Signature,ref typedIRCallableRef)bool{
+    return typedIRRecursiveExpressionSignatureForPath(actual,ref,false)
+}
+func typedIRRecursiveExpressionSignatureForPath(actual *types.Signature,ref typedIRCallableRef,promoted bool)bool{
     if actual==nil||actual.Recv()==nil||ref.Signature==nil||ref.Signature.Recv()!=nil||
         ref.Kind!=typedIRMethodExpression||ref.ReceiverMode!=typedIRExplicitReceiver||
         !typedIRMethodSiteIdentical(actual.Recv().Type(),ref.DeclaredReceiver)||
-        !typedIRMethodSiteIdentical(ref.ReceiverType,ref.DeclaredReceiver)||
+        !promoted&&!typedIRMethodSiteIdentical(ref.ReceiverType,ref.DeclaredReceiver)||
         actual.Variadic()!=ref.Signature.Variadic()||
         ref.Signature.Params().Len()!=actual.Params().Len()+1||
         ref.Signature.Results().Len()!=actual.Results().Len()||
@@ -265,7 +268,7 @@ func typedIRRecursiveImmediateMethods(b *typedIRInstanceBindings,p *IRProgram,f 
                 target==nil||!typedIRRecursiveCheckedReceiver(b,target)||
                 !typedIRRecursiveDeclaringReceiver(p,members,p.Symbols[target.Receiver].Type)||
                 i.Symbol==0||i.Instance==0||i.Callee!=0||i.Closure!=0||i.DeclaringReceiver!=0||
-                len(i.FieldPath)!=0||len(i.Places)!=0||len(i.Results)!=1||!validValue(i.Results[0])||
+                len(i.FieldPath)>1||len(i.Places)!=0||len(i.Results)!=1||!validValue(i.Results[0])||
                 i.Spread||i.Ellipsis||i.BoundMask!=0||len(i.CompositeKeys)!=0||i.Token!=0||i.Constant!=nil||i.Index!=0{return nil,fail()}
             result:=i.Results[0]
             if _,exists:=sites[result];exists{return nil,fail()}
@@ -280,8 +283,10 @@ func typedIRRecursiveImmediateMethods(b *typedIRInstanceBindings,p *IRProgram,f 
             if !okSelector{return nil,fail()}
             ref,ok:=b.Graph.Resolve(f.Instance,selector)
             if !ok||ref.Origin==nil||ref.DynamicInterface||ref.Signature==nil||ref.Selection==nil||
-                ref.Selection!=source.Info.Selections[selector]||ref.Instance!=i.Instance||len(ref.ReceiverPath)!=0||
+                ref.Selection!=source.Info.Selections[selector]||ref.Instance!=i.Instance||!typedIRSameMethodSitePath(ref.ReceiverPath,i.FieldPath)||
                 irCallableReceiverMode(ref.ReceiverMode)!=i.Receiver{return nil,fail()}
+            promoted:=len(ref.ReceiverPath)!=0
+            if promoted&&!typedIRRecursivePromotedPath(p,ref,i,members){return nil,fail()}
             actualReceiver:=source.Info.TypeOf(selector.X)
             if actualReceiver==nil{return nil,fail()}
             expanded,err:=b.Graph.ActualType(f.Instance,actualReceiver)
@@ -290,15 +295,19 @@ func typedIRRecursiveImmediateMethods(b *typedIRInstanceBindings,p *IRProgram,f 
             switch ref.Kind{
             case typedIRBoundMethod:
                 if ref.Selection.Kind()!=types.MethodVal||ref.ReceiverBase!=selector.X||
-                    !typedIRRecursiveSimpleReceiver(source,selector.X,expanded)||
                     (i.Receiver!=IRReceiverCopy&&i.Receiver!=IRReceiverPointer)||len(i.Inputs)!=1{return nil,fail()}
-                actual,sig,err:=typedIRWorkerLocalMethodWithLookups(b,f,i,lookup.sourceLookup,lookup.resultLookup)
-                if err!=nil||actual!=target||sig==nil{return nil,fail()}
-                signature=sig
+                if promoted{
+                    actual,sig,ok:=typedIRRecursivePromotedBoundTarget(b,lookup,source,selector,ref,i,block.ID,index)
+                    if !ok||actual!=target||sig==nil{return nil,fail()};signature=sig
+                }else{
+                    if !typedIRRecursiveSimpleReceiver(source,selector.X,expanded){return nil,fail()}
+                    actual,sig,err:=typedIRWorkerLocalMethodWithLookups(b,f,i,lookup.sourceLookup,lookup.resultLookup)
+                    if err!=nil||actual!=target||sig==nil{return nil,fail()};signature=sig
+                }
             case typedIRMethodExpression:
                 if ref.Selection.Kind()!=types.MethodExpr||ref.ReceiverBase!=nil||i.Receiver!=IRReceiverExplicit||len(i.Inputs)!=0{return nil,fail()}
                 actual,inst,ok:=typedIRWorkerLocalGeneratedTarget(b,i,ref.Origin)
-                if !ok||actual!=target||!typedIRRecursiveExpressionSignature(inst.Signature,ref)||
+                if !ok||actual!=target||!typedIRRecursiveExpressionSignatureForPath(inst.Signature,ref,promoted)||
                     !lookup.resultLookup(i,ref.Signature){return nil,fail()}
                 signature=ref.Signature
             default:return nil,fail()
@@ -318,7 +327,11 @@ func typedIRRecursiveImmediateMethods(b *typedIRInstanceBindings,p *IRProgram,f 
             if !ok||callExpr==nil||owner!=source{return nil,fail()}
             actualCall,okCall:=ast.Unparen(callExpr).(*ast.CallExpr)
             if !okCall||actualCall.Ellipsis.IsValid()!=call.Ellipsis{return nil,fail()}
-            for _,arg:=range actualCall.Args{if !typedIRRecursiveSimpleMethodArg(arg){return nil,fail()}}
+            for k,arg:=range actualCall.Args{
+                if promoted&&ref.Kind==typedIRMethodExpression&&k==0{
+                    if len(call.Inputs)==0||!typedIRRecursivePromotedRootValue(lookup,source,arg,ref.ReceiverType,call.Inputs[0]){return nil,fail()}
+                }else if !typedIRRecursiveSimpleMethodArg(arg){return nil,fail()}
+            }
             for j,v:=range call.Inputs{
                 if !validValue(v)||!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,v),signature.Params().At(j).Type()){return nil,fail()}
             }
@@ -329,4 +342,130 @@ func typedIRRecursiveImmediateMethods(b *typedIRInstanceBindings,p *IRProgram,f 
         }
     }
     return sites,nil
+}
+
+// A promoted recursive method grants only one checked embedded field
+// whose actual pointer type is the declaring nominal SCC receiver. It
+// does not grant arbitrary record receiver methods or interface dispatch.
+func typedIRRecursivePromotedPath(p *IRProgram,ref typedIRCallableRef,i IRInstr,members map[IRTypeID]typedIRRecursiveSliceMember)bool{
+    if p==nil||ref.DynamicInterface||ref.Origin==nil||ref.Selection==nil||
+        len(ref.ReceiverPath)!=1||!typedIRSameMethodSitePath(ref.ReceiverPath,i.FieldPath)||
+        ref.ReceiverType==nil||ref.DeclaredReceiver==nil||!types.Identical(ref.Selection.Recv(),ref.ReceiverType){return false}
+    obj,ok:=ref.Selection.Obj().(*types.Func)
+    indices:=ref.Selection.Index()
+    if !ok||obj.Origin()!=ref.Origin||len(indices)!=2||indices[0]!=ref.ReceiverPath[0]{return false}
+    root:=ref.ReceiverType
+    if ptr,ok:=types.Unalias(root).(*types.Pointer);ok{root=ptr.Elem()}
+    record,ok:=types.Unalias(root).Underlying().(*types.Struct)
+    index:=indices[0]
+    if !ok||index<0||index>=record.NumFields(){return false}
+    field:=record.Field(index)
+    if !field.Embedded()||!types.Identical(field.Type(),ref.DeclaredReceiver){return false}
+    ptr,ok:=types.Unalias(field.Type()).(*types.Pointer)
+    if !ok{return false}
+    for _,m:=range members{
+        if m.named!=nil&&types.Identical(types.Unalias(ptr.Elem()),m.named){return true}
+    }
+    return false
+}
+
+// Only a concrete value identifier or the direct address of an actual
+// value/zero composite has the no-extra-panic root profile. In particular,
+// an arbitrary pointer-valued root variable can be nil and is fenced.
+func typedIRRecursivePromotedRoot(source *Package,expr ast.Expr,actual types.Type)bool{
+    if source==nil||source.Info==nil||expr==nil||actual==nil||!typedIRMethodSiteIdentical(source.Info.TypeOf(expr),actual){return false}
+    root:=ast.Unparen(expr)
+    switch x:=root.(type){
+    case *ast.Ident:
+        v,ok:=source.Info.Uses[x].(*types.Var)
+        _,pointer:=types.Unalias(actual).(*types.Pointer)
+        return ok&&!pointer&&types.Identical(v.Type(),actual)
+    case *ast.CompositeLit:
+        _,record:=types.Unalias(actual).Underlying().(*types.Struct)
+        return record&&len(x.Elts)==0
+    case *ast.UnaryExpr:
+        if x.Op!=token.AND{return false}
+        ptr,ok:=types.Unalias(actual).(*types.Pointer);if !ok{return false}
+        inner:=ast.Unparen(x.X)
+        if !typedIRMethodSiteIdentical(source.Info.TypeOf(inner),ptr.Elem()){return false}
+        switch y:=inner.(type){
+        case *ast.Ident:
+            v,ok:=source.Info.Uses[y].(*types.Var)
+            return ok&&types.Identical(v.Type(),ptr.Elem())
+        case *ast.CompositeLit:return len(y.Elts)==0
+        }
+    }
+    return false
+}
+func typedIRRecursivePromotedSymbolPlace(p *IRProgram,f *IRFunction,source *Package,id IRPlaceID,expr *ast.Ident,want types.Type)bool{
+    if p==nil||f==nil||source==nil||expr==nil||id==0||int(id)>=len(f.Places){return false}
+    pl:=f.Places[id]
+    if pl.ID!=id||pl.Kind!=IRPlaceSymbol||pl.Parent!=0||pl.Base!=0||pl.Index!=0||len(pl.Field)!=0||
+        pl.Symbol==0||int(pl.Symbol)>=len(p.Symbols)||!typedIRMethodSiteIdentical(typedIRMethodSiteType(p,pl.Type),want){return false}
+    row:=p.Symbols[pl.Symbol]
+    v,ok:=source.Info.Uses[expr].(*types.Var)
+    return ok&&row.ID==pl.Symbol&&row.Object==v&&row.Kind==IRSymbolVar&&!row.External&&
+        typedIRMethodSiteIdentical(typedIRMethodSiteType(p,row.Type),want)
+}
+func typedIRRecursivePromotedRootValue(x *typedIRRecursiveMethodIndex,source *Package,expr ast.Expr,actual types.Type,value IRValueID)bool{
+    if x==nil||!typedIRRecursivePromotedRoot(source,expr,actual)||!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(x.p,x.f,value),actual){return false}
+    r:=x.producers[value];op:=r.instruction
+    if r.count!=1||len(op.Results)!=1||op.Results[0]!=value||op.Span!=x.p.SpanNode(ast.Unparen(expr)){return false}
+    switch n:=ast.Unparen(expr).(type){
+    case *ast.Ident:
+        return op.Op==IRLoad&&len(op.Inputs)==0&&len(op.Places)==1&&typedIRRecursivePromotedSymbolPlace(x.p,x.f,source,op.Places[0],n,actual)
+    case *ast.CompositeLit:
+        return op.Op==IRComposite&&len(op.Inputs)==0&&len(op.Places)==0&&len(op.CompositeKeys)==0&&op.Index==0
+    case *ast.UnaryExpr:
+        ptr,ok:=types.Unalias(actual).(*types.Pointer);if !ok{return false}
+        switch y:=ast.Unparen(n.X).(type){
+        case *ast.Ident:
+            return op.Op==IRAddress&&len(op.Inputs)==0&&len(op.Places)==1&&typedIRRecursivePromotedSymbolPlace(x.p,x.f,source,op.Places[0],y,ptr.Elem())
+        case *ast.CompositeLit:
+            return op.Op==IRComposite&&len(op.Inputs)==0&&len(op.Places)==0&&len(op.CompositeKeys)==0&&op.Index==0
+        }
+    }
+    return false
+}
+func typedIRRecursivePromotedBoundReceiver(x *typedIRRecursiveMethodIndex,source *Package,selector *ast.SelectorExpr,ref typedIRCallableRef,i IRInstr,block IRBlockID,index int)bool{
+    if x==nil||source==nil||selector==nil||!typedIRRecursivePromotedRoot(source,selector.X,ref.ReceiverType)||len(i.Inputs)!=1||
+        block==0||int(block)>=len(x.f.Blocks)||index<=0||index>=len(x.f.Blocks[block].Instrs){return false}
+    value:=i.Inputs[0];r:=x.producers[value];op:=x.f.Blocks[block].Instrs[index-1]
+    if r.count!=1||r.instruction.Op!=IRLoad||op.Op!=IRLoad||op.Span!=i.Span||
+        len(op.Results)!=1||op.Results[0]!=value||len(op.Inputs)!=0||len(op.Places)!=1||
+        !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(x.p,x.f,value),ref.DeclaredReceiver){return false}
+    pid:=op.Places[0]
+    if pid==0||int(pid)>=len(x.f.Places){return false}
+    pl:=x.f.Places[pid]
+    if pl.ID!=pid||pl.Kind!=IRPlaceField||len(pl.Field)!=1||pl.Field[0]!=ref.ReceiverPath[0]||
+        pl.Symbol!=0||pl.Index!=0||!typedIRMethodSiteIdentical(typedIRMethodSiteType(x.p,pl.Type),ref.DeclaredReceiver){return false}
+    if ptr,ok:=types.Unalias(ref.ReceiverType).(*types.Pointer);ok{
+        if pl.Parent==0||pl.Base!=0||int(pl.Parent)>=len(x.f.Places){return false}
+        d:=x.f.Places[pl.Parent]
+        return d.ID==pl.Parent&&d.Kind==IRPlaceDeref&&d.Parent==0&&d.Base!=0&&d.Symbol==0&&d.Index==0&&len(d.Field)==0&&
+            typedIRMethodSiteIdentical(typedIRMethodSiteType(x.p,d.Type),ptr.Elem())&&
+            typedIRRecursivePromotedRootValue(x,source,selector.X,ref.ReceiverType,d.Base)
+    }
+    if id,ok:=ast.Unparen(selector.X).(*ast.Ident);ok{
+        return pl.Base==0&&typedIRRecursivePromotedSymbolPlace(x.p,x.f,source,pl.Parent,id,ref.ReceiverType)
+    }
+    return pl.Parent==0&&pl.Base!=0&&typedIRRecursivePromotedRootValue(x,source,selector.X,ref.ReceiverType,pl.Base)
+}
+
+func typedIRRecursivePromotedBoundTarget(b *typedIRInstanceBindings,x *typedIRRecursiveMethodIndex,source *Package,selector *ast.SelectorExpr,ref typedIRCallableRef,i IRInstr,block IRBlockID,index int)(*IRFunction,*types.Signature,bool){
+    if b==nil||x==nil||x.f==nil||b.Program!=x.p||!typedIRCheckedMethodInstructionShape(i)||i.Receiver!=IRReceiverPointer||
+        ref.Kind!=typedIRBoundMethod||ref.ReceiverMode!=typedIRPointerReceiver||!typedIRRecursivePromotedBoundReceiver(x,source,selector,ref,i,block,index){return nil,nil,false}
+    f:=x.f;saved:=b.workerLocalMethodSites[f][i.Results[0]]
+    if saved==nil||saved.program!=x.p||saved.bindings!=b||saved.function!=f||saved.instance!=f.Instance||
+        saved.source!=source||saved.parent!=x.parent||saved.selector!=selector||saved.expression!=selector&&ast.Unparen(saved.expression)!=selector||
+        saved.block!=block||saved.instructionIndex!=index||!typedIRSameCheckedMethodInstruction(saved.instruction,i)||
+        !typedIRSameBoundMethodRef(saved.ref,ref){return nil,nil,false}
+    target,inst,ok:=typedIRWorkerLocalGeneratedTarget(b,i,ref.Origin)
+    if !ok||inst!=saved.target||target.Receiver==0||int(target.Receiver)>=len(x.p.Symbols)||inst.Signature.Recv()==nil||
+        !typedIRMethodSiteIdentical(inst.Signature.Recv().Type(),ref.DeclaredReceiver)||
+        !typedIRMethodSiteIdentical(typedIRMethodSiteType(x.p,x.p.Symbols[target.Receiver].Type),ref.DeclaredReceiver)||
+        !x.resultLookup(i,ref.Signature){return nil,nil,false}
+    sig:=typedIRSignatureWithoutReceiver(inst.Signature)
+    if sig==nil||!types.Identical(sig,ref.Signature){return nil,nil,false}
+    return target,ref.Signature,true
 }

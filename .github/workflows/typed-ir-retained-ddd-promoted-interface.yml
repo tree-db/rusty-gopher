@@ -1,0 +1,183 @@
+name: Retained unchanged ddd original with promoted local interface proof
+# Historical isolated first candidate-only original measurement; source-only integration does not execute it.
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-retained-ddd-promoted-interface.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'scripts/verify/test-measured-ordinary-ddd-required-pass.py'
+      - 'testdata/typed_ir/retained-ddd-promoted-interface/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-retained-ddd-promoted-interface-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  retained-ddd:
+    name: Historical / unchanged affected ddd candidate with retained native
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/retained-ddd-promoted-interface' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Measure affected unchanged ddd against retained native source
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: d8d3d265697fe6c7412bb86a18ba6cc9b5bcee3f
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = fdf5efcfd25c691b6b5679137c7b0c6ac0258616
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-retained-ddd-promoted-interface.yml' 'internal/compiler/typed_ir_recursive_local_interface_test.go' 'testdata/typed_ir/retained-ddd-promoted-interface/manifest.json')"
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_recursive_local_interface_test.go)" = b7f2f659073f6c8aee83086cc95e12a38f2d9cab
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
+          test "$(git rev-parse HEAD:testdata/typed_ir/retained-ddd-promoted-interface/manifest.json)" = 4af4c0869655ced6244576f7d1e6300b226c7008
+          test "$(git rev-parse HEAD:testdata/typed_ir/recursive-slice/retained-1070.json)" = 15be3b4888393afb05670586d363c95a7e67a66d
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_recursive_slice.go)" = 30c9ef92a4af79648537f07ace933747b3d2fae5
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_recursive_immediate_method.go)" = 0e9810528cf3bcc700665b8d18dfa2d1384e6479
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_rust_memory.go)" = 1fad5db03f8f4459e55035f3524cbaefe94d1c34
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_recursive_local_interface.go)" = a1862c69dec78a4c48a894488af3983500066b43
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_interface.rs)" = af8651238c34a06ff19e25f8313a81b87d888fc0
+          go test -p=2 -mod=readonly -buildvcs=false ./internal/compiler -run '^TestTypedIRRecursiveLocalInterfaceBackedgeRefusal$' -count=1
+          tmp="$(realpath "$RUNNER_TEMP")"
+          git worktree add --detach "$tmp/ddd-compiler-source" "$EXPECTED_BASE"
+          (cd "$tmp/ddd-compiler-source" && go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/ddd-compiler" .)
+          test -s "$tmp/ddd-compiler"
+          test "$(sha256sum "$tmp/ddd-compiler" | cut -d' ' -f1)" = a7c670ba44f6e8272b841f03aaf4707475db07d06bff174610441dd093ed34c8
+          {
+            printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD"
+            sha256sum "$tmp/ddd-compiler"
+          } > "$tmp/ddd-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/ddd-compiler" --manifest 'testdata/typed_ir/retained-ddd-promoted-interface/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/ddd-proof"
+          python3 -IB - "$tmp/ddd-proof" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          r=json.loads((root/"receipt.json").read_bytes())
+          prior=(root/"retained-native.json").read_bytes()
+          previous=(root/"retained-candidate.json").read_bytes()
+          assert hashlib.sha256(prior).hexdigest()=="8e2445f0edf10db15ab2afce8a26973d10e173a09901fce31a6fda3f75a6bbfc"
+          assert previous==prior
+          old,=[row for row in json.loads(prior)["cases"] if row["id"]=="ddd"]
+          assert old["source_sha256"]=="0e9c86c4eadea76c23722194f33e91e2a1b80795fa175883dc1ee8d7003dfebb"
+          assert old["diagnostics"]==[{"code":"typed-ir-unsupported","column":13,"detail":"recursive typed-ir Rust type expansion: 12","line":165,"path":"ddd.go"}]
+          assert old["native"]["exit"]==0 and old["translation"]["exit"]==2 and not old.get("profiles")
+          x,=r["cases"]
+          assert x["id"]=="ddd" and x["source_sha256"]==old["source_sha256"]
+          assert not x["neutral"] and not x["neutral_native_executed"] and x["native_reexecution"] is False
+          assert x["native"]==old["native"] and x["native"]["exit"]==0 and x["prior_primary"]==old["diagnostics"][0]
+          case=root/"ddd"
+          assert not (case/"native.status").exists() and not (case/"native-build.status").exists()
+          if x["status"]=="pass":
+              assert x["translation"]["exit"]==0 and set(x["profiles"])=={"debug","release"}
+              assert all(x["profiles"][mode]["status"]=="pass" and x["profiles"][mode]["build"]["exit"]==0 and x["profiles"][mode]["run"]==x["native"] for mode in ("debug","release"))
+              crate=case/"generated";mapped=crate/x["mapped"]["path"];raw=mapped.read_bytes()
+              assert hashlib.sha256(raw).hexdigest()==x["mapped"]["sha256"]
+              assert (crate/"src/go_memory.rs").read_bytes()==(Path("internal/compiler/runtime")/"go_memory.rs").read_bytes()
+              assert (crate/"src/go_interface.rs").read_bytes()==(Path("internal/compiler/runtime")/"go_interface.rs").read_bytes()
+              assert x["mapped"]["path"]=="src/go/ddd.rs"
+              for mode in ("debug","release"):
+                  dep=(case/(mode+"-actual-rustc.d")).read_bytes()
+                  assert b"go_memory.rs" in dep and b"go_interface.rs" in dep and b"src/go/ddd.rs" in dep
+                  assert (case/(mode+".stdout")).read_bytes()==(case/(mode+".stderr")).read_bytes()==b""
+          else:
+              assert x["status"]=="structured-refusal" and x["translation"]["exit"]==2 and not x.get("profiles")
+              assert not (case/"generated").exists()
+          PY
+      - name: Retain current new candidate and prior exact oracle only
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-retained-ddd-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/ddd-provenance.txt
+            ${{ runner.temp }}/ddd-proof/*.json
+            ${{ runner.temp }}/ddd-proof/*/*.json
+            ${{ runner.temp }}/ddd-proof/*/*.stdout
+            ${{ runner.temp }}/ddd-proof/*/*.stderr
+            ${{ runner.temp }}/ddd-proof/*/*.status
+            ${{ runner.temp }}/ddd-proof/*/*.d
+            ${{ runner.temp }}/ddd-proof/*/source/*
+            ${{ runner.temp }}/ddd-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/ddd-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/ddd-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/ddd-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/ddd-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/ddd-proof/*/generated/rustfmt.toml
+  strict-retained-ddd:
+    name: Optional / ddd observed required-success source contract without workload replay
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/typed-ir-thirtyninth-recursive-promoted-interface-proof' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check current source-only retained baseline and observed qualification contract
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 043b0a2b2c66f8523c6d699382cf338d77d44ac9
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = cd24cbfbb89ca185138cb685a4dde00ede989cb9
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-recursive-local-promoted-interface.yml' \
+            '.github/workflows/typed-ir-recursive-promoted-receivers.yml' \
+            '.github/workflows/typed-ir-retained-ddd-promoted-interface.yml' \
+            'internal/compiler/typed_ir_recursive_immediate_method.go' \
+            'internal/compiler/typed_ir_recursive_immediate_method_test.go' \
+            'internal/compiler/typed_ir_recursive_local_interface.go' \
+            'internal/compiler/typed_ir_recursive_local_interface_test.go' \
+            'internal/compiler/typed_ir_recursive_slice.go' \
+            'internal/compiler/typed_ir_rust.go' \
+            'scripts/verify/test-measured-ordinary-ddd-required-pass.py' \
+            'testdata/typed_ir/recursive-local-interface/manifest.json' \
+            'testdata/typed_ir/recursive-promoted-method/manifest.json' \
+            'testdata/typed_ir/retained-ddd-promoted-interface/manifest.json' \
+            'testdata/typed_ir/retained-ddd-promoted-interface/reviewed-observed-metadata.json')"
+          test "$(git rev-parse HEAD:internal/compiler)" = 3be33aae564e0f57fe7c33f4c968d389fffc9237
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
+          test "$(git rev-parse HEAD:scripts/verify/test-measured-ordinary-ddd-required-pass.py)" = 72cc1c2dd9d32025d66336bd157f656532e6ff82
+          test "$(git rev-parse HEAD:testdata/typed_ir/recursive-slice/retained-1070.json)" = 15be3b4888393afb05670586d363c95a7e67a66d
+          test "$(git rev-parse HEAD:testdata/typed_ir/recursive-promoted-method/manifest.json)" = ed3a71122d37bbae59650df6a5402308b595cef6
+          test "$(git rev-parse HEAD:testdata/typed_ir/recursive-local-interface/manifest.json)" = 6d51d6c4771235d77f7895f08953f038995d473e
+          test "$(git rev-parse HEAD:testdata/typed_ir/retained-ddd-promoted-interface/manifest.json)" = 04bb9d42502f76ee8f67e0a1421870cda8e1842a
+          test "$(git rev-parse HEAD:testdata/typed_ir/retained-ddd-promoted-interface/reviewed-observed-metadata.json)" = 2f259f7765020b3b7dc9485757dd843c3afee510
+          python3 -IB scripts/verify/test-measured-ordinary-ddd-required-pass.py

@@ -1,0 +1,86 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "purpose": "Fresh local interface boxing and direct dispatch of finite records with one embedded nominal recursive slice pointer; exact prepared interface methods, local slot-only ownership and definitely nonnil checked CFG. No previous ddd/native execution, no interface escape/equality/assertion or general GC/scheduler scope.",
+  "prior_native": {
+    "pr": 1070,
+    "run": 51846825431,
+    "artifact": 17871564636,
+    "artifact_sha256": "e3735bf5325703dba6800b9642b38b689b7f50c7b44dd0d8cd055d2473a08f12",
+    "receipt_path": "testdata/typed_ir/recursive-slice/retained-1070.json",
+    "receipt_sha256": "8e2445f0edf10db15ab2afce8a26973d10e173a09901fce31a6fda3f75a6bbfc"
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/recursive-slice/retained-1070.json",
+    "sha256": "8e2445f0edf10db15ab2afce8a26973d10e173a09901fce31a6fda3f75a6bbfc",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 13,
+      "detail": "recursive typed-ir Rust type expansion: 12",
+      "line": 165,
+      "path": "ddd.go"
+    }
+  },
+  "cases": [
+    {
+      "id": "local-embedded-interface-value-pointer",
+      "neutral_source": "package main\ntype Chain []Chain\ntype Holder struct{*Chain; Mark int}\ntype View interface{Count(...int) int}\nfunc(p *Chain) Count(extra ...int)int{if p==nil{return 80+len(extra)};return len(*p)+len(extra)}\nfunc main(){\n    a:=make(Chain,3);b:=make(Chain,6);h:=Holder{Chain:&a,Mark:7}\n    var v View=h\n    println(v.Count(1,2))\n    v=&h\n    h.Chain=&b\n    println(v.Count(3))\n    var wrapped struct{View}\n    wrapped.View=&h\n    println(wrapped.Count(4,5),h.Mark)\n    var zero Holder\n    v=nil;v=zero\n    println(v.Count())\n}\n",
+      "required_markers": [
+        "RecursiveSlice_",
+        "go_interface"
+      ]
+    },
+    {
+      "id": "local-interface-definite-join-loop",
+      "neutral_source": "package main\ntype Node []Node\ntype Holder struct{*Node}\ntype Reader interface{Size() int}\nfunc(p *Node) Size()int{return len(*p)}\nfunc main(){\n    a:=make(Node,2);b:=make(Node,4);left:=Holder{&a};right:=Holder{&b}\n    var r Reader\n    if len(a)==2{r=left}else{r=&right}\n    println(r.Size())\n    for j:=0;j<2;j++{if j==0{r=&right}else{r=left};println(r.Size())}\n}\n",
+      "required_markers": [
+        "RecursiveSlice_",
+        "go_interface"
+      ]
+    },
+    {
+      "id": "related-interface-maybe-uninitialized",
+      "neutral_source": "package main\ntype R []R\ntype H struct{*R}\ntype I interface{Size()int}\nfunc(p *R) Size()int{return len(*p)}\nfunc main(){a:=make(R,2);h:=H{&a};var i I;if len(a)==2{i=h};println(i.Size())}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile"
+    },
+    {
+      "id": "related-interface-zero-reset-join",
+      "neutral_source": "package main\ntype R []R\ntype H struct{*R}\ntype I interface{Size()int}\nfunc(p *R) Size()int{return len(*p)}\nfunc main(){a:=make(R,2);h:=H{&a};var i I=h;i=nil;if len(a)==2{i=&h};println(i.Size())}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile"
+    },
+    {
+      "id": "related-interface-ordinary-call-escape",
+      "neutral_source": "package main\ntype R []R\ntype H struct{*R}\ntype I interface{Size()int}\nfunc(p *R) Size()int{return len(*p)}\nfunc call(i I){println(i.Size())}\nfunc main(){a:=make(R,3);h:=H{&a};var i I=h;call(i)}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile"
+    },
+    {
+      "id": "related-interface-global-storage",
+      "neutral_source": "package main\ntype R []R\ntype H struct{*R}\ntype I interface{Size()int}\nfunc(p *R) Size()int{return len(*p)}\nvar g I\nfunc main(){a:=make(R,4);h:=H{&a};g=h;println(g.Size())}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile"
+    },
+    {
+      "id": "related-interface-unknown-pointer-root",
+      "neutral_source": "package main\ntype R []R\ntype H struct{*R}\ntype I interface{Size()int}\nfunc(p *R) Size()int{return len(*p)}\nfunc main(){a:=make(R,5);h:=H{&a};p:=&h;var i I=p;println(i.Size())}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile"
+    },
+    {
+      "id": "related-interface-equality",
+      "neutral_source": "package main\ntype R []R\ntype H struct{*R}\ntype I interface{Size()int}\nfunc(p *R) Size()int{return len(*p)}\nfunc main(){a:=make(R,6);h:=H{&a};var i I=h;println(i==i,i.Size())}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile"
+    },
+    {
+      "id": "related-interface-assertion",
+      "neutral_source": "package main\ntype R []R\ntype H struct{*R}\ntype I interface{Size()int}\nfunc(p *R) Size()int{return len(*p)}\nfunc main(){a:=make(R,7);h:=H{&a};var i I=h;h2:=i.(H);println(h2.Size(),i.Size())}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile"
+    },
+    {
+      "id": "related-interface-method-value-escape",
+      "neutral_source": "package main\ntype R []R\ntype H struct{*R}\ntype I interface{Size()int}\nfunc(p *R) Size()int{return len(*p)}\nfunc main(){a:=make(R,8);h:=H{&a};var i I=h;f:=i.Size;println(f())}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile"
+    }
+  ]
+}

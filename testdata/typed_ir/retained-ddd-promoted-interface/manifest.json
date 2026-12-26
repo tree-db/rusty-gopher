@@ -1,0 +1,41 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "purpose": "Candidate-only unchanged Go1.26.3 official ddd after fresh checked direct promoted recursive pointer receivers and finite local promoted interface boxing/dispatch. Historical native #1070 retained; actual changed previous #1145 candidate refused recursive ownership profile, artifact 17895827861 SHA10b1961a8b417f8425945a7c618c55e93e33fda3835bd594d99cdaf85c38b241 receipt2689 SHAe8af11a0899d45e05afd25716c5438d537fb8c6c26eb3fc9a198bba048fb254f contextual only. First current translation and genuinely new Go-free Rust only if emitted, no previous native or Rust execution. No wider interface, GC, scheduler claim.",
+  "prior_native": {
+    "pr": 1070,
+    "run": 51846825431,
+    "artifact": 17871564636,
+    "artifact_sha256": "e3735bf5325703dba6800b9642b38b689b7f50c7b44dd0d8cd055d2473a08f12",
+    "receipt_path": "testdata/typed_ir/recursive-slice/retained-1070.json",
+    "receipt_sha256": "8e2445f0edf10db15ab2afce8a26973d10e173a09901fce31a6fda3f75a6bbfc"
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/recursive-slice/retained-1070.json",
+    "sha256": "8e2445f0edf10db15ab2afce8a26973d10e173a09901fce31a6fda3f75a6bbfc",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 13,
+      "detail": "recursive typed-ir Rust type expansion: 12",
+      "line": 165,
+      "path": "ddd.go"
+    }
+  },
+  "cases": [
+    {
+      "id": "ddd",
+      "source": {
+        "path": "test/ddd.go",
+        "bytes": 4330,
+        "git": "84503f7d5b182751a825ff42dc97e1cb01583e74",
+        "sha256": "0e9c86c4eadea76c23722194f33e91e2a1b80795fa175883dc1ee8d7003dfebb"
+      },
+      "output": null,
+      "required_pass": true
+    }
+  ]
+}
