@@ -1,0 +1,58 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "purpose": "Fresh bounded void-frame recover refinements: bare direct recover discards its observation while consuming permission; parenthesized directly deferred zero-capture literal joins actual outer callee span and unparenthesized literal identity. Two legal neighboring nonescaping/directness refusals. Prior defernil contextual only, no executed original or historical case replay.",
+  "prior_native": {
+    "pr": 1057,
+    "run": 51837271854,
+    "artifact": 17868891581,
+    "artifact_sha256": "c1863046594fdb4778ef6c6909bd9c737732284e3720c3f0d4a90dc99fd7bc51",
+    "receipt_path": "testdata/typed_ir/complex-storage/retained-1057.json",
+    "receipt_sha256": "b3b97148cb67fc542cfae2db478b91acd505bf917b3ae5bd04b91831571d8ae7"
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/complex-storage/retained-1057.json",
+    "sha256": "b3b97148cb67fc542cfae2db478b91acd505bf917b3ae5bd04b91831571d8ae7",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 10,
+      "detail": "builtin recover not yet lowered",
+      "line": 18,
+      "path": "defernil.go"
+    }
+  },
+  "cases": [
+    {
+      "id": "bare-direct-recover",
+      "neutral_source": "package main\nfunc note(n int){println(n)}\nfunc f(){\n defer note(1)\n defer func(){recover()}()\n println(2);panic(\"stop\");println(9)\n}\nfunc main(){f();println(3)}\n",
+      "required_markers": [
+        "crate::go_recover::RecoveryLiteral::formed()",
+        "crate::go_recover::observe_recovery(go_recovery)",
+        "crate::go_recover::with_recover_defers"
+      ]
+    },
+    {
+      "id": "parenthesized-direct-literal",
+      "neutral_source": "package main\nfunc note(n int){println(n)}\nfunc f(){\n defer note(4)\n defer ((func(){println(recover()!=nil)}))()\n panic(\"stop\")\n}\nfunc main(){f();println(5)}\n",
+      "required_markers": [
+        "crate::go_recover::RecoveryLiteral::formed()",
+        "crate::go_recover::observe_recovery(go_recovery)",
+        "crate::go_recover::with_recover_defers"
+      ]
+    },
+    {
+      "id": "parenthesized-escaped-literal",
+      "neutral_source": "package main\nfunc main(){f:=((func(){recover()}));defer f()}\n",
+      "expected_refusal_detail": "builtin recover not yet lowered"
+    },
+    {
+      "id": "named-bare-deferred-recover",
+      "neutral_source": "package main\nfunc f(){recover()}\nfunc main(){defer f()}\n",
+      "expected_refusal_detail": "builtin recover not yet lowered"
+    }
+  ]
+}
