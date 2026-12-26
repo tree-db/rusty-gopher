@@ -356,7 +356,7 @@ def initialized_library_public_guide_smoke(cli, go_env, rust_env, cargo, work):
 
 
 def generated_carrier_compile_only(cli, go_env, rust_env, cargo, work):
-    """Type-check the two tracked ordinary carrier witnesses; never run an application."""
+    """Type-check the tracked ordinary carrier witnesses; never run an application."""
     work = work.resolve(strict=True)
     check(work.is_dir(), "different compile-only physical work root")
     fixtures = ROOT / "testdata/typed_ir"
@@ -366,7 +366,8 @@ def generated_carrier_compile_only(cli, go_env, rust_env, cargo, work):
         return {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                 for p in paths if p.is_file()}
 
-    for fixture in ("record-demotion-fresh-check", "local-channel-address-compile"):
+    for fixture in ("record-demotion-fresh-check", "local-channel-address-compile",
+                    "parent-dynamic-method-compile"):
         original = fixtures / fixture
         check(original.is_dir() and not original.is_symlink(), "missing compile-only fixture")
         before = census(original)
@@ -394,9 +395,19 @@ def generated_carrier_compile_only(cli, go_env, rust_env, cargo, work):
         check("std::thread::spawn(move ||" in program, "independent worker emission missing")
         if fixture == "record-demotion-fresh-check":
             check("crate::go_memory::Slice<i64>" in program, "independent ordinary slice missing")
-        else:
+        elif fixture == "local-channel-address-compile":
             check(program.count(".address()") >= 2 and "crate::go_memory::Ptr<" in program,
                   "ordinary nested/whole local address emission missing")
+        elif fixture == "parent-dynamic-method-compile":
+            check(program.count(".method::<") >= 2 and ".bind_method::<" in program
+                  and "crate::go_interface::BoxBuilder" in program,
+                  "actual ordinary dynamic adapter targets or invocation missing")
+            check("crate::go_map::Map<i64, i64>" in program
+                  and "crate::go_memory::Slice<i64>" in program
+                  and "crate::go_shared_empty_interface::SharedInterface" in program,
+                  "independent ordinary map/slice and shared worker carriers missing")
+        else:
+            check(False, "unexpected compile-only carrier witness")
 
         # Cargo reads config files from its invocation cwd and ancestors,
         # not just the manifest directory. Keep this exact fresh cwd and

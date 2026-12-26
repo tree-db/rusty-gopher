@@ -1,0 +1,47 @@
+package main
+
+var scale uint16 = 11
+var totals = map[int]int{1: 2}
+
+type reducer interface {
+    Accumulate(int, int) int
+}
+
+type ledger struct {
+    values map[int]int
+}
+
+func (l ledger) Accumulate(key, delta int) int {
+    l.values[key] += delta
+    totals[key] += l.values[key]
+    return totals[key]
+}
+
+type window struct {
+    values []int
+}
+
+func (w window) Accumulate(key, delta int) int {
+    w.values[key] += delta
+    totals[key] += w.values[key]
+    return totals[key]
+}
+
+func choose(useWindow bool, n int) reducer {
+    if useWindow {
+        return window{values: []int{0, n}}
+    }
+    return ledger{values: map[int]int{1: n}}
+}
+
+func worker(out chan any) {
+    out <- scale
+}
+
+func main() {
+    out := make(chan any, 1)
+    go worker(out)
+    n := int((<-out).(uint16))
+    result := choose(n%2 == 1, n).Accumulate(1, 3)
+    println(result, totals[1], n)
+}
