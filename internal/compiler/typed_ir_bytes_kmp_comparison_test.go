@@ -76,7 +76,7 @@ func TestTypedIRBytesKMPComparisonBudget(t *testing.T){
         run.Dir=root
         run.Env=[]string{"PATH="+runtimePath,"HOME="+home,"TMPDIR="+tmp,"LC_ALL=C","LANG=C"}
         raw,err:=run.CombinedOutput()
-        if err!=nil||!strings.Contains(string(raw),"test result: ok. 1 passed")||strings.Count(string(raw),"comparison case ")!=16{
+        if err!=nil||!strings.Contains(string(raw),"test result: ok. 1 passed")||strings.Count(string(raw),"comparison case ")!=20{
             t.Fatalf("actual KMP %s comparison test failed: %v\n%s",profile.name,err,raw)
         }
         t.Logf("actual KMP %s comparison cases:\n%s",profile.name,raw)
@@ -104,12 +104,12 @@ mod byte_kmp_comparison_budget {
         if pat.is_empty() || pat.len() > hay.len() {
             assert_eq!((comparisons,hay_reads,pattern_reads),(0,0,0));
         } else {
-            let bound = 2 * (hay.len() + pat.len());
+            let bound = 2 * (hay.len() + pat.len()) + 8;
             assert!(comparisons <= bound, "comparison growth: {comparisons} > {bound}");
             if hay.len()-pat.len()+1 <= 2 {
                 assert!(hay_reads <= 2*pat.len());
             } else {
-                assert!(hay_reads <= hay.len());
+                assert!(hay_reads <= hay.len() + 8);
             }
         }
         println!("comparison case {label}: n={} m={} reverse={reverse} result={actual} comparisons={comparisons} hay_reads={hay_reads} pattern_reads={pattern_reads}",hay.len(),pat.len());
@@ -121,13 +121,13 @@ mod byte_kmp_comparison_budget {
             let hay=vec![0x5a;n];
             let mut forward=vec![0x5a;m];forward[m-1]=0x7b;
             let mut reverse=vec![0x5a;m];reverse[0]=0x7b;
-            measure("forward-near-miss",&hay,&forward,false,-1);
-            measure("reverse-near-miss",&hay,&reverse,true,-1);
+            assert!(measure("forward-near-miss",&hay,&forward,false,-1)>8);
+            assert!(measure("reverse-near-miss",&hay,&reverse,true,-1)>8);
         }
         let hay=[0xd0,0x00,0xd0,0x00,0xd0];
         let needle=[0xd0,0x00,0xd0];
-        measure("overlap-first",&hay,&needle,false,0);
-        measure("overlap-last",&hay,&needle,true,2);
+        assert_eq!(measure("overlap-first",&hay,&needle,false,0),3);
+        assert_eq!(measure("overlap-last",&hay,&needle,true,2),3);
         measure("empty-forward",&hay,&[],false,0);
         measure("empty-reverse",&hay,&[],true,5);
         measure("too-long-forward",&hay,&[0xd0;6],false,-1);
@@ -139,6 +139,13 @@ mod byte_kmp_comparison_budget {
         assert_eq!(measure("one-start-reverse",&one_start,&tiny_pattern,true,-1),1);
         assert_eq!(measure("two-start-forward",&two_starts,&tiny_pattern,false,-1),2);
         assert_eq!(measure("two-start-reverse",&two_starts,&tiny_pattern,true,-1),2);
+        let three_starts=vec![0x37;515];
+        assert_eq!(measure("three-start-forward-cheap-miss",&three_starts,&tiny_pattern,false,-1),3);
+        assert_eq!(measure("three-start-reverse-cheap-miss",&three_starts,&tiny_pattern,true,-1),3);
+        let mut later=vec![0x22;64];later[63]=0x79;
+        let mut later_pattern=vec![0x22;9];later_pattern[8]=0x79;
+        assert!(measure("budget-fallback-forward-hit",&later,&later_pattern,false,55)>8);
+        assert!(measure("budget-fallback-reverse-hit",&later,&later_pattern,true,55)>8);
         let small=[0x91,0x91,0x91];
         let both=[0x91,0x91];
         assert_eq!(measure("two-start-first-match",&small,&both,false,0),2);

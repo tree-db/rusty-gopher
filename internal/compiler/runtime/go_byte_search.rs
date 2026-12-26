@@ -5,7 +5,8 @@ use crate::go_memory::Slice;
 // descriptor offsets and checked indexing in the existing Slice runtime.
 // Each fallback strictly decreases matched; across prefix construction
 // and scanning, successful increases bound the number of fallbacks.
-// O(n+m) equality comparisons, O(m) index scratch. This does not claim
+// O(n+m) equality comparisons (at most eight extra on a larger direct
+// probe), O(m) index scratch when KMP is needed. This does not claim
 // allocation-free backing reads or timing bounds for every Place shape.
 fn byte_kmp_step<N, E>(
     prefix: &[i64],
@@ -51,24 +52,35 @@ where
         return -1;
     }
 
-    // At most two legal starts cannot exceed 2*m comparisons. Avoid
-    // building an O(m) prefix table in this bounded direct case; scan
-    // candidate starts in the requested order, not the byte order.
+    // At most two legal starts cannot exceed 2*m comparisons. For
+    // larger start counts, try a fixed cheap ordered probe before
+    // allocating the prefix table. If the budget expires partway
+    // through an unresolved candidate, restart KMP in the same order;
+    // no unverified earlier candidate can be skipped.
     let starts = n - m + 1;
-    if starts <= 2 {
-        for rank in 0..starts {
-            let start = if reverse { starts - 1 - rank } else { rank };
-            let mut matched = true;
-            for j in 0..m {
-                if !equal(haystack(start + j), needle(j)) {
-                    matched = false;
-                    break;
+    let mut budget = if starts <= 2 { None } else { Some(8usize) };
+    let mut exhausted = false;
+    'probe: for rank in 0..starts {
+        let start = if reverse { starts - 1 - rank } else { rank };
+        let mut matched = true;
+        for j in 0..m {
+            if let Some(remaining) = budget.as_mut() {
+                if *remaining == 0 {
+                    exhausted = true;
+                    break 'probe;
                 }
+                *remaining -= 1;
             }
-            if matched {
-                return start;
+            if !equal(haystack(start + j), needle(j)) {
+                matched = false;
+                break;
             }
         }
+        if matched {
+            return start;
+        }
+    }
+    if !exhausted {
         return -1;
     }
 
