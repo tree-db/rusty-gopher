@@ -87,6 +87,7 @@ func typedIRRegionGlobalRoots(p *IRProgram,src *Package,bindings ...*typedIRInst
  lexical:=map[typedIRRegionRootUse]bool{}
  for node,obj:=range src.Info.Uses{
   v,ok:=obj.(*types.Var);if !ok{continue};id:=byObject[v];if id==0{continue}
+  if typedIRGlobalDeclarationOnlyUse(p,checked,src,id,node,parents){continue}
   var frames []*IRFunction
   var lexicalOwner ast.Node
   for n:=ast.Node(node);n!=nil;n=parents[n]{

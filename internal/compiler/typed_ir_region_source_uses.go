@@ -2,6 +2,8 @@ package compiler
 
 import (
  "go/ast"
+ "go/constant"
+ "go/token"
  "go/types"
 )
 
@@ -38,6 +40,44 @@ func typedIRGlobalUnemittedLexicalOwner(p *IRProgram,b *typedIRInstanceBindings,
  return false
 }
 
+// Checked declaration-only expressions are not runtime constants at the
+// declaration's span. Rejoin the actual constant/type context and actual
+// checked value; the complete physical census still fences every use.
+func typedIRGlobalDeclarationOnlyUse(p *IRProgram,b *typedIRInstanceBindings,src *Package,id IRSymbolID,use *ast.Ident,parents map[ast.Node]ast.Node)bool{
+ if p==nil||b==nil||b.Program!=p||b.Graph==nil||src==nil||src.Type==nil||src.Info==nil||
+  b.Graph.packages[src.Type]!=src||b.Graph.expanded!=len(b.Graph.instances)||id==0||int(id)>=len(p.Symbols)||p.Symbols[id].ID!=id||
+  use==nil||src.Info.Uses[use]!=p.Symbols[id].Object{return false}
+ span:=p.SpanNode(use);if span.File==0{return false}
+ physicalAbsent:=func()bool{
+  for _,f:=range p.Functions{
+   if f==nil||p.Function(f.Symbol)!=f{return false}
+   for _,pl:=range f.Places[1:]{if pl.Symbol==id&&pl.Span==span{return false}}
+  }
+  return true
+ }
+ for n:=ast.Node(use);n!=nil;n=parents[n]{
+  switch n.(type){case *ast.FuncDecl,*ast.FuncLit:return false}
+  switch outer:=parents[n].(type){
+  case *ast.ArrayType:
+   if outer.Len!=n||outer.Len==nil{continue}
+   checked,ok:=src.Info.Types[outer.Len];if !ok||checked.Type==nil||checked.Value==nil||checked.Value.Kind()!=constant.Int||checked.IsType(){return false}
+   typ,ok:=src.Info.Types[outer];if !ok||typ.Type==nil||!typ.IsType(){return false}
+   a,ok:=types.Unalias(typ.Type).Underlying().(*types.Array);if !ok{return false}
+   length,ok:=constant.Int64Val(checked.Value)
+   return ok&&length>=0&&length==a.Len()&&physicalAbsent()
+  case *ast.ValueSpec:
+   gd,ok:=parents[outer].(*ast.GenDecl);if !ok||gd.Tok!=token.CONST||len(outer.Names)!=len(outer.Values){continue}
+   for j,expr:=range outer.Values{
+    if expr!=n{continue}
+    tv,ok:=src.Info.Types[expr];obj,ok2:=src.Info.Defs[outer.Names[j]].(*types.Const)
+    if !ok||!ok2||obj==nil||obj.Val()==nil||tv.Type==nil||tv.Value==nil||tv.IsType(){return false}
+    return obj.Val().Kind()==tv.Value.Kind()&&obj.Val().ExactString()==tv.Value.ExactString()&&physicalAbsent()
+   }
+  }
+ }
+ return false
+}
+
 // The common front end returns IRConst before visiting any operand of a
 // checker-folded expression. Require that exact physical expression,
 // its actual specialized checked constant type/value and actual IR row.
@@ -52,7 +92,22 @@ func typedIRFoldedGlobalUse(p *IRProgram,b *typedIRInstanceBindings,src *Package
   if ast.Unparen(expr)!=expr{continue}
   checked,ok:=src.Info.Types[expr]
   if !ok||checked.Type==nil||checked.Value==nil||checked.IsType(){continue}
-  ty,err:=b.Graph.ActualType(f.Instance,checked.Type);if err!=nil||ty==nil{return false}
+  ty:=checked.Type
+  if f.InitOwner{
+   if f.Instance!=0||f.Package==0||int(f.Package)>=len(p.Packages)||p.Packages[f.Package].Source!=src||p.Packages[f.Package].InitFunction!=f.Symbol{return false}
+   // Synthetic package startup lowers without an instance binding.
+   // Establish this actual expression is inside a checked InitOrder RHS.
+   inRHS:=false
+   for parent:=ast.Node(expr);parent!=nil;parent=parents[parent]{
+    for j,row:=range p.Packages[f.Package].InitOrder{
+     if j>=len(src.Info.InitOrder)||row==nil||row!=src.Info.InitOrder[j]{return false}
+     if row.Rhs==parent{inRHS=true}
+    }
+   }
+   if !inRHS||len(p.Packages[f.Package].InitOrder)!=len(src.Info.InitOrder){return false}
+  }else{
+   var err error;ty,err=b.Graph.ActualType(f.Instance,checked.Type);if err!=nil||ty==nil{return false}
+  }
   span:=p.SpanNode(expr);if span.File==0||span.File!=useSpan.File{return false}
   matches:=0
   for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{

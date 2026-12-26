@@ -96,9 +96,10 @@ func prepareTypedIRWorkerGlobalsWithRegion(p *IRProgram,q *typedIRInterfacePlann
         byBody[f.Body]=append(byBody[f.Body],f)
     }
     // Multiple physical generic instances may share one lexical Go
-    // body only when every one is independently ordinary. A lexical
-    // use of a frozen root in such a body is still outside this proof;
-    // the complete physical root census below visits every instance.
+    // body only when every one is independently ordinary. Evaluated
+    // frozen-root references in such a body remain outside this proof.
+    // A checker-folded reference must be proved in every physical
+    // instance; the complete physical root census visits every one.
     for _,frames:=range byBody{if len(frames)>1{for _,f:=range frames{if !region.owns(f){return nil,false}}}}
     // A mixed ordinary startup is allowed to consume plain worker snapshot
     // roots by value only at an exact original checked InitOrder RHS. It is
@@ -169,24 +170,31 @@ func prepareTypedIRWorkerGlobalsWithRegion(p *IRProgram,q *typedIRInterfacePlann
             }}
         }}
         if initial!=1{return nil,false}
+        lexicalUses:
         for use,actual:=range owner.Info.Uses{
             if actual!=obj{continue}
+            if typedIRGlobalDeclarationOnlyUse(p,q.familyBindings,owner,id,use,parents){continue}
             // Only uses that are independently tied to an emitted lexical owner.
             var f *IRFunction
             var lexicalOwner ast.Node
             for n:=ast.Node(use);n!=nil;n=parents[n]{
                 if body,yes:=n.(*ast.BlockStmt);yes&&len(byBody[body])!=0{
-                    if len(byBody[body])!=1{return nil,false}
-                    f=byBody[body][0];break
+                    frames:=byBody[body]
+                    if len(frames)>1{
+                        for _,frame:=range frames{if !region.owns(frame)||!typedIRFoldedGlobalUse(p,q.familyBindings,owner,frame,id,use,parents){return nil,false}}
+                        continue lexicalUses
+                    }
+                    f=frames[0];break
                 }
-                if mixedInit!=nil&&calls.startupShared(id)&&initExpr[n]{f=mixedInit;break}
+                if mixedInit!=nil&&initExpr[n]{f=mixedInit;break}
                 if headerInit!=nil&&headerRHS[n]{f=headerInit;break}
-                if regionInit!=nil&&region.startupShared(id)&&regionRHS[n]{f=regionInit;break}
+                if regionInit!=nil&&regionRHS[n]{f=regionInit;break}
                 switch n.(type){case *ast.FuncDecl,*ast.FuncLit:lexicalOwner=n;goto ownerFound}
             }
         ownerFound:
             if f==nil{if typedIRGlobalUnemittedLexicalOwner(p,q.familyBindings,owner,parents,lexicalOwner){continue};return nil,false}
             if typedIRFoldedGlobalUse(p,q.familyBindings,owner,f,id,use,parents){continue}
+            if f.InitOwner&&!(f==mixedInit&&calls.startupShared(id)||f==headerInit&&headerInit!=nil||f==regionInit&&region.startupShared(id)){return nil,false}
             var n ast.Node=use
             for{par,yes:=parents[n].(*ast.ParenExpr);if !yes||par.X!=n{break};n=par}
             write:=false
