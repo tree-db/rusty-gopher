@@ -121,6 +121,8 @@ def check_failure_classification():
         (2,"exit",raw,report,"SOURCE_REFUSED"),
         (2,"exit",json.dumps({**normal,"path":"","line":0,"column":0}).encode(),
          {**report,"stage":"stock","normal_failure":{**normal,"path":"","line":0,"column":0}},"UNLOCATED_TYPED_IR_REFUSAL"),
+        (2,"exit",json.dumps({**normal,"path":"","line":0,"column":0,"detail":"missing typed IR program tables"}).encode(),
+         {**report,"stage":"verify","normal_failure":{**normal,"path":"","line":0,"column":0,"detail":"missing typed IR program tables"}},"UNLOCATED_TYPED_IR_REFUSAL"),
         (2,"exit",json.dumps({**normal,"line":0,"column":0}).encode(),
          {**report,"normal_failure":{**normal,"line":0,"column":0}},"UNLOCATED_TYPED_IR_REFUSAL"),
         (2,"exit",json.dumps({**normal,"path":"../main.go"}).encode(),
