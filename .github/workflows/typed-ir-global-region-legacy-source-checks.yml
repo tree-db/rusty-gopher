@@ -1,0 +1,56 @@
+name: Checked global region prior conservative source controls
+on:
+  pull_request:
+    paths:
+      - 'internal/compiler/**'
+      - '.github/workflows/typed-ir-global-region-legacy-source-checks.yml'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-global-region-legacy-source-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  global-region-legacy-source-checks:
+    name: Optional / global region legacy source checks
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/checked-global-region-legacy-source-checks' && github.base_ref == 'qualification/global-region-legacy-source-checks-668dfe44' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Verify ordinary region and actual shared carrier distinctions
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 668dfe448ea4c0357e4625cf996d0a804c98cf5b
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git rev-parse HEAD^1^{tree})" = ce128d5ecec492b60f592375975aa53482d2c2dc
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-global-region-legacy-source-checks.yml' 'internal/compiler/typed_ir_parent_call_partition_test.go' 'internal/compiler/typed_ir_parent_global_headers_test.go' 'internal/compiler/typed_ir_parent_headers_test.go' 'internal/compiler/typed_ir_parent_local_maps_test.go' 'internal/compiler/typed_ir_parent_map_nil_test.go' 'internal/compiler/typed_ir_parent_region_global_regression_test.go')"
+          go test -count=1 -v -run '^(TestTypedIRParentOnlyCallPartition|TestTypedIRGlobalParentHeaderFlow|TestTypedIRParentInterfaceComponents|TestTypedIRSharedParentLocalMaps|TestTypedIRParentMapLiteralNilSends)$' ./internal/compiler
