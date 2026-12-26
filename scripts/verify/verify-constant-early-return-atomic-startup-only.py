@@ -15,7 +15,7 @@ INPUT_PINS={
     "go.mod.txt":(44,"94c5f9f018e934b71f08d397b4d731305231f53b4d742c2254dd6b152325fa0b"),
     "main.go.txt":(369,"b7746bb51e8efa4e8488f34006494563a10254a4d2b7000f29bdbdfce60ac6d3"),
 }
-TEST_FILTER="^TestTypedIRCheckedConstantEarlyReturnAtomicStartupOnlyActualEmit$"
+TEST_FILTER="^(TestTypedIRCheckedConstantEarlyReturnAtomicStartupOnlyActualEmit|TestTypedIRCheckedConstantEarlyReturnPlainArchiveKeepsExpansion)$"
 PHASE="initial";PROOF=None;NATIVE_STARTED=False
 
 def req(ok,msg):
@@ -76,6 +76,39 @@ def retain_previous_ordinary_actual(nd,proof,archive):
     nd.write(proof/"RETAINED-PRIOR-ACTUAL-ORDINARY-RESULT.json",result_raw)
     for name in ("RETAINED-PRIOR-ACTUAL-ORDINARY-PROOF.zip","RETAINED-PRIOR-ACTUAL-ORDINARY-RAW-PINS.json","RETAINED-PRIOR-ACTUAL-ORDINARY-RESULT.json"):
         (proof/name).chmod(0o400)
+
+PREVIOUS_STARTUP_REFUSAL=(3818901,"b97ac3ec059f2287709e385d8a3e3f5295bdeacb4db2d90e508ea333073c0394")
+def retain_previous_startup_refusal(nd,proof,archive):
+    raw=nd.raw(archive,PREVIOUS_STARTUP_REFUSAL)
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        members=z.infolist();ix={m.filename:m for m in members}
+        req(len(members)==len(ix)==17 and sum(m.file_size for m in members)==3843502,"different exact prior startup-only refusal raw roster")
+        pins={}
+        for name,row in ix.items():
+            path=Path(name);req(name and not path.is_absolute() and path.as_posix()==name and ".." not in path.parts
+                and "." not in path.parts and "\\" not in name and not row.is_dir() and not row.flag_bits&1
+                and stat.S_IFMT(row.external_attr>>16) in (0,stat.S_IFREG) and 0<=row.file_size<=128*1024*1024,
+                "different exact previous startup refusal archive member")
+            data=z.read(row);req(len(data)==row.file_size,"different exact previous startup expanded member");pins[name]=nd.pin(data)
+        req(sha("".join(f"{n} {p['bytes']} {p['sha256']}\n" for n,p in sorted(pins.items())).encode())=="21ceab1f7f01f11ce286f4d7941e36c6ea636e6e8d01f763ee3310e58fe8c88c",
+            "different exact previous startup-only raw roster")
+        stop=z.read(ix["STOP.json"]);status=z.read(ix["actual-compiler-ordinary-emission.status.json"])
+        stdout=z.read(ix["actual-compiler-ordinary-emission.stdout"])
+        req(len(stop)==238 and sha(stop)=="30a44c57b2ba4f15d6e5fcec78636513f76462de6f641bc4978e1f0e6c885e18"
+            and checked_json(stop)["new_native_stage_started"] is False
+            and len(status)==279 and sha(status)=="696f55301df2a56d3777eb5f1256fc0de86442ad024979b8dc54f1a6ff5a5b7a"
+            and checked_json(status)["exit"]==1 and len(stdout)==416 and sha(stdout)=="a5a05cf554e76a929c51ffb056a9284a7ec91df68ec46ce93677c9c9a0f7a5f7"
+            and b"typed-ir external package initialization not yet lowered: sync/atomic" in stdout
+            and z.read(ix["actual-compiler-ordinary-emission.stderr"])==b""
+            and not any(n.startswith("actual-generated-neutral-crate/") for n in ix),
+            "different exact prior actual startup-only compiler source refusal with no generated crate or native")
+        req(z.read(ix["RETAINED-PRIOR-ACTUAL-ORDINARY-PROOF.zip"])==nd.raw(proof/"RETAINED-PRIOR-ACTUAL-ORDINARY-PROOF.zip",PREVIOUS_ORDINARY)
+            and z.read(ix["ACTUAL-NEUTRAL-SOURCE-CUSTODY.json"])==nd.raw(proof/"ACTUAL-NEUTRAL-SOURCE-CUSTODY.json"),
+            "different exact prior actual source-only startup fixture or prior qualified ordinary raw evidence")
+    nd.write(proof/"RETAINED-PREVIOUS-STARTUP-ONLY-SOURCE-REFUSAL.zip",raw)
+    nd.emit(proof/"RETAINED-PREVIOUS-STARTUP-ONLY-SOURCE-REFUSAL-RAW-PINS.json",pins)
+    (proof/"RETAINED-PREVIOUS-STARTUP-ONLY-SOURCE-REFUSAL.zip").chmod(0o400)
+    (proof/"RETAINED-PREVIOUS-STARTUP-ONLY-SOURCE-REFUSAL-RAW-PINS.json").chmod(0o400)
 
 def source_inputs(nd,repo,proof,work):
     fixture=repo/FIXTURE;req(fixture.resolve(strict=True)==fixture,"different exact fixture root")
@@ -150,7 +183,7 @@ def run_new_neutral_native_reference(nd,proof,go,source,go_env,source_census):
 
 def main():
     global PHASE,PROOF,NATIVE_STARTED
-    p=argparse.ArgumentParser();p.add_argument("--repository",type=Path,required=True);p.add_argument("--evidence",type=Path,required=True);p.add_argument("--previous-ordinary-artifact",type=Path,required=True)
+    p=argparse.ArgumentParser();p.add_argument("--repository",type=Path,required=True);p.add_argument("--evidence",type=Path,required=True);p.add_argument("--previous-ordinary-artifact",type=Path,required=True);p.add_argument("--previous-startup-refusal-artifact",type=Path,required=True)
     a=p.parse_args();repo=a.repository.resolve(strict=True);proof=a.evidence
     req(sys.platform=="linux" and os.uname().machine=="x86_64" and proof.is_absolute()
         and proof.parent.resolve(strict=True)==proof.parent and not os.path.lexists(proof),"different exact fresh neutral qualification host")
@@ -160,6 +193,8 @@ def main():
     retain_previous_ordinary_actual(nd,proof,a.previous_ordinary_artifact)
     PHASE="authenticate_exact_current_ordinary_neutral_source"
     fixture,fixture_before,source,source_census=source_inputs(nd,repo,proof,work)
+    PHASE="retain_previous_actual_startup_only_compiler_refusal_without_execution"
+    retain_previous_startup_refusal(nd,proof,a.previous_startup_refusal_artifact)
     go=Path(shutil.which("go") or "").resolve(strict=True);nd.raw(go,GO_PIN)
     home=work/"home";tmp=work/"tmp";gcache=work/"go-cache";gopath=work/"go-path";modcache=work/"go-modcache"
     for path in (home,tmp,gcache,gopath,modcache):path.mkdir()
@@ -176,8 +211,10 @@ def main():
         else "" if k=="GOENV" else go_env[k]) for k in keys),"different exact current Go profile")
     PHASE="actual_current_ordinary_compiler_test_emits_checked_constant_return"
     emitted=proof/"actual-generated-neutral-crate"
-    nd.run(proof,"actual-compiler-ordinary-emission",[go,"test","-buildvcs=false","-count=1","-v","./internal/compiler",
+    compiler_stdout,_=nd.run(proof,"actual-compiler-ordinary-emission",[go,"test","-buildvcs=false","-count=1","-v","./internal/compiler",
         "-run",TEST_FILTER],repo,dict(go_env,RG_CONSTANT_EARLY_RETURN_STARTUP_OUT=str(emitted)),timeout=900)
+    req(all(compiler_stdout.count(b"--- PASS: "+name+b" ")==1 for name in (b"TestTypedIRCheckedConstantEarlyReturnAtomicStartupOnlyActualEmit",
+        b"TestTypedIRCheckedConstantEarlyReturnPlainArchiveKeepsExpansion")),"different actual two focused source/IR test pass identities")
     req(emitted.is_dir() and emitted.resolve(strict=True)==emitted and nd.census(fixture)==fixture_before
         and nd.census(source)==source_census,"different actual emitted neutral output/source custody")
     census=nd.census(emitted);receipt,raw_receipt=validate_emission(nd,source,source_census,census,emitted)
@@ -278,7 +315,7 @@ def main():
     req(nd.raw(proof/"RETAINED-PRIOR-ACTUAL-ORDINARY-PROOF.zip",PREVIOUS_ORDINARY)==nd.raw(a.previous_ordinary_artifact,PREVIOUS_ORDINARY),
         "different immutable retained prior actual ordinary source/runtime raw proof")
     nd.emit(proof/"RESULT.json",{"schema":"typed-ir-ordinary-atomic-startup-only-actual-qualification/v1","status":"PASS",
-        "ordinary_generated_original_main":True,"manual_hand_adapter":False,"actual_atomic_runtime_operation_observed":False,"historical_ordinary_actual_proof_retained":True,"original_unreachable_tail_executed":False,
+        "ordinary_generated_original_main":True,"manual_hand_adapter":False,"actual_atomic_runtime_operation_observed":False,"historical_ordinary_actual_proof_retained":True,"previous_startup_only_source_refusal_retained":True,"original_unreachable_tail_executed":False,
         "universal_equivalence":False,"actual_component_receipt":nd.pin(raw_receipt),"actual_component_census":census,
         "actual_native_new_run_count":1,"prior_native_or_rust_reexecution":False,"expected_transcript_input":False,"profiles":profiles})
 
