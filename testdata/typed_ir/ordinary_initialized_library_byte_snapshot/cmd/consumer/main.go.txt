@@ -1,0 +1,32 @@
+package main
+
+import (
+    "fmt"
+    "os"
+    "example.test/librarybytesnapshot/lib"
+)
+
+// Explicitly take the same owned value snapshot at the original Go
+// consumer boundary. Nil and nonnil empty remain different, but the
+// copy has no mutation alias to the original Go storage.
+func snapshot(value []byte) []byte {
+    if value==nil{return nil}
+    owned:=make([]byte,len(value))
+    copy(owned,value)
+    return owned
+}
+func observe(label string,value []byte){
+    fmt.Fprintf(os.Stderr,"%s nil=%t len=%d bytes=%x\n",label,value==nil,len(value),value)
+}
+func main(){
+    for code,label:=range []string{"nil","empty-literal","view","empty-view","fresh","full"}{
+        observe(label,snapshot(lib.Bytes(uint8(code))))
+    }
+    held:=snapshot(lib.Bytes(2))
+    if !lib.Mutate(1,42){panic("mutation failed")}
+    observe("held",held)
+    observe("after-source",snapshot(lib.Bytes(2)))
+    held[0]=11
+    observe("local-copy",held)
+    observe("after-local",snapshot(lib.Bytes(2)))
+}

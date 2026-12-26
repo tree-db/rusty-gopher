@@ -17,6 +17,7 @@ type typedIRInitializedLibraryRoot struct {
     Source IRSpan
     Instance IRInstanceID
     Symbol IRSymbolID
+    ByteSnapshot bool `json:",omitempty"`
     origin *types.Func
     frame *IRFunction
 }
@@ -26,6 +27,7 @@ type typedIRInitializedLibraryPlan struct {
     planner *typedIRInterfacePlanner
     owner *Package
     names []string
+    snapshotNames []string
     roots []typedIRInitializedLibraryRoot
     initializedErrors *typedIRSelectedTextErrorCalls
     errorIsCalls int
@@ -47,9 +49,17 @@ func typedIRInitializedLibraryScalar(t types.Type)bool{
     }
     return false
 }
-func typedIRInitializedLibraryNames(p *IRProgram,names []string)(*Package,[]typedIRRoot,error){
+func typedIRInitializedLibraryByteSlice(t types.Type)bool{
+    slice,ok:=types.Unalias(t).(*types.Slice)
+    return ok&&types.Identical(types.Unalias(slice.Elem()),types.Typ[types.Byte])
+}
+
+func typedIRInitializedLibraryNames(p *IRProgram,names []string,snapshotExports ...[]string)(*Package,[]typedIRRoot,error){
     fail:=func(detail string)(*Package,[]typedIRRoot,error){return nil,nil,fmt.Errorf("unproved ordinary initialized library source: %s",detail)}
-    if !typedIRInitializedLibraryOrdinary(p)||len(names)==0{return fail("actual unique ordinary library package and explicit roots")}
+    if len(snapshotExports)>1{return fail("one explicit byte snapshot export selection")}
+    var snapshots []string
+    if len(snapshotExports)==1{snapshots=snapshotExports[0]}
+    if !typedIRInitializedLibraryOrdinary(p)||len(names)+len(snapshots)==0{return fail("actual unique ordinary library package and explicit roots")}
     var owner *Package
     for _,row:=range p.Packages[1:]{
         pkg:=row.Source
@@ -72,7 +82,10 @@ func typedIRInitializedLibraryNames(p *IRProgram,names []string)(*Package,[]type
     if owner==nil{return fail("selected actual library package")}
     seen:=map[string]bool{}
     roots:=[]typedIRRoot{}
-    for _,name:=range names{
+    selected:=append(append([]string(nil),names...),snapshots...)
+    snapshotSet:=map[string]bool{}
+    for _,name:=range snapshots{snapshotSet[name]=true}
+    for _,name:=range selected{
         if name==""||seen[name]{return fail("distinct exact export names")};seen[name]=true
         for _,c:=range name{if !(c>='A'&&c<='Z'||c>='a'&&c<='z'||c>='0'&&c<='9'||c=='_'){return fail("bounded ASCII public scalar API name")}}
         fn,ok:=owner.Type.Scope().Lookup(name).(*types.Func)
@@ -81,18 +94,31 @@ func typedIRInitializedLibraryNames(p *IRProgram,names []string)(*Package,[]type
         if !ok||sig.Recv()!=nil||sig.Variadic()||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0{
             return fail("ordinary nongeneric receiverless fixed-arity scalar entry "+name)
         }
-        for _,tuple:=range []*types.Tuple{sig.Params(),sig.Results()}{for i:=0;i<tuple.Len();i++{
-            if !typedIRInitializedLibraryScalar(tuple.At(i).Type()){return fail("unsupported public non-scalar value "+name)}
-        }}
+        for i:=0;i<sig.Params().Len();i++{
+            if !typedIRInitializedLibraryScalar(sig.Params().At(i).Type()){return fail("unsupported public non-scalar parameter "+name)}
+        }
+        if snapshotSet[name]{
+            if sig.Results().Len()!=1||!typedIRInitializedLibraryByteSlice(sig.Results().At(0).Type()){
+                return fail("explicit owned byte snapshot requires exactly one actual []byte result "+name)
+            }
+        }else{
+            for i:=0;i<sig.Results().Len();i++{
+                if !typedIRInitializedLibraryScalar(sig.Results().At(i).Type()){return fail("unsupported public non-scalar value "+name)}
+            }
+        }
         roots=append(roots,typedIRRoot{Func:fn})
     }
     return owner,roots,nil
 }
 
-func typedIRInitializedLibraryFor(p *IRProgram,b *typedIRInstanceBindings,q *typedIRInterfacePlanner,names []string)(*typedIRInitializedLibraryPlan,error){
+func typedIRInitializedLibraryFor(p *IRProgram,b *typedIRInstanceBindings,q *typedIRInterfacePlanner,names []string,snapshotExports ...[]string)(*typedIRInitializedLibraryPlan,error){
     fail:=func(detail string)(*typedIRInitializedLibraryPlan,error){return nil,fmt.Errorf("unproved ordinary initialized library graph: %s",detail)}
-    owner,roots,e:=typedIRInitializedLibraryNames(p,names)
+    owner,roots,e:=typedIRInitializedLibraryNames(p,names,snapshotExports...)
     if e!=nil{return nil,e}
+    var snapshots []string
+    if len(snapshotExports)==1{snapshots=snapshotExports[0]}
+    snapshotSet:=map[string]bool{}
+    for _,name:=range snapshots{snapshotSet[name]=true}
     if b==nil||b.Program!=p||b.Graph==nil||b.Graph.expanded!=len(b.Graph.instances)||
         b.Graph.manualPlan!=nil||b.Graph.selectedSourceProgram!=nil||b.Graph.archiveCutObservation!=nil||
         q==nil||q.program!=p||q.stock==nil||!q.stock.matches(p,q)||len(p.Compiler.files)!=0{
@@ -162,7 +188,7 @@ func typedIRInitializedLibraryFor(p *IRProgram,b *typedIRInstanceBindings,q *typ
             }
         }
     }
-    out:=&typedIRInitializedLibraryPlan{program:p,bindings:b,planner:q,owner:owner,names:append([]string(nil),names...)}
+    out:=&typedIRInitializedLibraryPlan{program:p,bindings:b,planner:q,owner:owner,names:append([]string(nil),names...),snapshotNames:append([]string(nil),snapshots...)}
     if errorImported{
         if newCalls==0||isCalls==0{return fail("initialized error scope requires actual source initializer and errors.Is sites")}
         graph,err:=prepareTypedIRStockDependencyGraph(q,p.StockProfile,typedIRStockErrorsSourceSpec())
@@ -198,13 +224,13 @@ func typedIRInitializedLibraryFor(p *IRProgram,b *typedIRInstanceBindings,q *typ
                 }
             }
         }
-        out.roots=append(out.roots,typedIRInitializedLibraryRoot{Name:fn.Name(),Source:p.SpanNode(inst.Decl),Instance:f.Instance,Symbol:f.Symbol,origin:fn,frame:f})
+        out.roots=append(out.roots,typedIRInitializedLibraryRoot{Name:fn.Name(),Source:p.SpanNode(inst.Decl),Instance:f.Instance,Symbol:f.Symbol,ByteSnapshot:snapshotSet[fn.Name()],origin:fn,frame:f})
     }
     return out,nil
 }
 func (plan *typedIRInitializedLibraryPlan)recheck(p *IRProgram,q *typedIRInterfacePlanner)error{
     if plan==nil||plan.program!=p||plan.planner!=q{return fmt.Errorf("different actual initialized library program/planner")}
-    actual,e:=typedIRInitializedLibraryFor(p,plan.bindings,q,plan.names)
+    actual,e:=typedIRInitializedLibraryFor(p,plan.bindings,q,plan.names,plan.snapshotNames)
     if e!=nil{return e}
     if actual.owner!=plan.owner||len(actual.roots)!=len(plan.roots){return fmt.Errorf("different actual explicit initialized library roots")}
     if (actual.initializedErrors==nil)!=(plan.initializedErrors==nil)||actual.errorIsCalls!=plan.errorIsCalls{
@@ -240,9 +266,24 @@ func (plan *typedIRInitializedLibraryPlan)write(e irRustEmitter,root *strings.Bu
         }
         for _,id:=range f.Results{rt,err:=e.rustType(e.p.Symbols[id].Type);if err!=nil{return err};rets=append(rets,rt)}
         if len(params)!=0{params=append([]string{"&mut self"},params...)}else{params=[]string{"&mut self"}}
-        fmt.Fprintf(root,"    pub fn call_%s(%s) -> %s {\n",row.Name,strings.Join(params,", "),irResultType(rets))
+        if row.ByteSnapshot{
+            if len(rets)!=1||rets[0]!="crate::go_memory::Slice<u8>"||
+                !typedIRInitializedLibraryByteSlice(e.p.Types[e.p.Symbols[f.Results[0]].Type].Go){
+                return fmt.Errorf("different actual Go byte snapshot carrier")
+            }
+            fmt.Fprintf(root,"    pub fn snapshot_%s(%s) -> Option<Vec<u8>> {\n",row.Name,strings.Join(params,", "))
+        }else{
+            fmt.Fprintf(root,"    pub fn call_%s(%s) -> %s {\n",row.Name,strings.Join(params,", "),irResultType(rets))
+        }
         root.WriteString("        assert!(self.ready, \"Go library session poisoned\");\n        self.ready = false;\n")
         fmt.Fprintf(root,"        let result = %s(%s);\n",e.symbol(row.Symbol),strings.Join(args,", "))
+        if row.ByteSnapshot{
+            // Snapshot copies the actual visible Go byte values. A
+            // nil header becomes None; a live empty header becomes
+            // Some(empty). Rust Vec capacity and identity are not Go
+            // slice capacity or an alias to the original Go storage.
+            root.WriteString("        let result = if result.is_nil() { None } else { Some(result.to_vec()) };\n")
+        }
         root.WriteString("        self.ready = true;\n        result\n    }\n")
     }
     root.WriteString("}\n")
@@ -255,6 +296,16 @@ func (plan *typedIRInitializedLibraryPlan)write(e irRustEmitter,root *strings.Bu
         plan.owner.Type.Path(),plan.roots,append([]IRPackageID(nil),e.p.InitPackages...),false,false,false}
     data,err:=json.MarshalIndent(receipt,"","  ");if err!=nil{return err}
     out["go2rust-initialized-library.json"]=append(data,'\n')
+    if len(plan.snapshotNames)!=0{
+        receipt:=struct{
+            Schema,Status string
+            Exports []string
+            RustOwnedCopy,PreservesNilEmpty,GoSliceCapacityExposed,GoMutationAliasPreserved bool
+        }{"go2rust-initialized-library-byte-snapshots/v1","actual_checked_byte_result_copy_emission_not_executed",
+            append([]string(nil),plan.snapshotNames...),true,true,false,false}
+        raw,err:=json.MarshalIndent(receipt,"","  ");if err!=nil{return err}
+        out["go2rust-initialized-library-byte-snapshots.json"]=append(raw,'\n')
+    }
     if plan.initializedErrors!=nil{
         type rootRow struct{
             Package,Variable string
@@ -284,8 +335,8 @@ func (plan *typedIRInitializedLibraryPlan)write(e irRustEmitter,root *strings.Bu
 // stock imports. No command is fabricated and no alternate source or
 // startup mode is selected. In the first direct-only session scope
 // discovering any additional local dynamic method root is a refusal.
-func prepareTypedIRInitializedLibrary(p *IRProgram,names []string)(*typedIRInitializedLibraryPlan,error){
-    _,roots,err:=typedIRInitializedLibraryNames(p,names)
+func prepareTypedIRInitializedLibrary(p *IRProgram,names []string,snapshotExports ...[]string)(*typedIRInitializedLibraryPlan,error){
+    _,roots,err:=typedIRInitializedLibraryNames(p,names,snapshotExports...)
     if err!=nil{return nil,err}
     b,err:=prepareTypedIRReachableFunctions(p,roots...)
     if err!=nil{return nil,err}
@@ -305,15 +356,15 @@ func prepareTypedIRInitializedLibrary(p *IRProgram,names []string)(*typedIRIniti
     if err=b.Graph.AddRoots(dynamic);err!=nil{return nil,err}
     if err=b.AddConcreteBodies();err!=nil{return nil,err}
     if err=planner.bindDynamicMethods(b);err!=nil{return nil,err}
-    return typedIRInitializedLibraryFor(p,b,planner,names)
+    return typedIRInitializedLibraryFor(p,b,planner,names,snapshotExports...)
 }
 
-func runTypedIRInitializedLibrary(src,selector,out string,names []string)int{
+func runTypedIRInitializedLibrary(src,selector,out string,names []string,snapshotExports ...[]string)int{
     p,err:=loadTypedIR(src,selector,"omit")
     if err!=nil{fail("typed-ir-initialized-library",err.Error())}
     fresh,err:=typedIRSelectedSourceOutput(p.Compiler.root,out)
     if err!=nil{fail("typed-ir-initialized-library",err.Error())}
-    plan,err:=prepareTypedIRInitializedLibrary(p,names)
+    plan,err:=prepareTypedIRInitializedLibrary(p,names,snapshotExports...)
     if err!=nil{typedIRReport(p,err)}
     if err=emitTypedIRInitializedLibrary(p,plan.planner,plan);err!=nil{typedIRReport(p,err)}
     if err=p.checkSourceSnapshot();err!=nil{fail("typed-ir-initialized-library",err.Error())}
