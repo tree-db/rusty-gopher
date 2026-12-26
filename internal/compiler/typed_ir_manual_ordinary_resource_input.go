@@ -174,7 +174,12 @@ func typedIRDecodeManualOrdinaryResourceInput(raw []byte)(typedIRManualOrdinaryR
     fields,err:=typedIRDependencyCapsuleKeys(raw,keys...)
     if err!=nil{return out,err}
     if header.Schema==typedIRManualArchivedStartupResourceSchema{
-        if _,err=typedIRDependencyCapsuleKeys(fields["startup"],"package","ordinal","variable","go_file","go_sha256","lhs_start","lhs_end","lhs_sha256","rhs_start","rhs_end","rhs_sha256","bodyless_id","declaration_sha256","assembly_go_file","assembly_sha256","manual_manifest_sha256");err!=nil{return out,err}
+        startupFields,e:=typedIRDependencyCapsuleKeys(fields["startup"],"package","ordinal","variable","go_file","go_sha256","lhs_start","lhs_end","lhs_sha256","rhs_start","rhs_end","rhs_sha256","bodyless_id","declaration_sha256","assembly_go_file","assembly_sha256","manual_manifest_sha256")
+        if e!=nil{return out,e}
+        // JSON null must not silently become valid explicit InitOrder 0.
+        // The actual checked source root proof remains a separate guard.
+        var ordinal *int
+        if e=json.Unmarshal(startupFields["ordinal"],&ordinal);e!=nil||ordinal==nil{return out,fmt.Errorf("invalid explicit archived resource startup ordinal")}
     }
     var rows []json.RawMessage
     if err:=json.Unmarshal(fields["resources"],&rows);err!=nil||len(rows)==0||len(rows)>2{
