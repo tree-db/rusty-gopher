@@ -1,0 +1,39 @@
+{
+  "cases": [
+    {
+      "id": "nominal-tag-vs-same-rust-u32",
+      "source": "package main\ntype Red uint32\ntype Green uint32\ntype Same = Red\nfunc deliver(c chan any){select{case c<-Red(17):};c<-Green(17);close(c)}\nfunc main(){\n c:=make(chan any);go deliver(c)\n a:=<-c;b:=<-c;z:=<-c\n println(a==Same(17),a==Green(17),a==b,b==Green(17),z==nil,z!=a)\n}\n",
+      "expected": "true false false true true true\n"
+    },
+    {
+      "id": "copied-array-value-and-tag",
+      "source": "package main\ntype Pixel [2]int16\ntype Other [2]int16\nfunc publish(c chan any){a:=Pixel{6,-3};c<-a;a[0]=9;c<-a;c<-Other{6,-3}}\nfunc main(){\n c:=make(chan any);go publish(c);a:=<-c;b:=<-c;d:=<-c\n println(a==Pixel{6,-3},b!=a,b==Pixel{9,-3},d==a,d==Other{6,-3})\n}\n",
+      "expected": "true true true false true\n"
+    },
+    {
+      "id": "ieee-header-self-and-signed-zero",
+      "source": "package main\nfunc deliver(c chan any){z:=float64(0);c<-(z/z);c<-(-z)}\nfunc main(){c:=make(chan any);go deliver(c);a:=<-c;b:=<-c;println(a==a,a!=a,b==float64(0),a==b)}\n",
+      "expected": "false true true false\n"
+    },
+    {
+      "id": "typed-nil-pointers-not-empty-headers",
+      "source": "package main\nfunc put(c chan any){var p *int;c<-p;c<-p}\nfunc main(){c:=make(chan any);go put(c);a:=<-c;b:=<-c;println(a==nil,a==b)}\n",
+      "refuse": true
+    },
+    {
+      "id": "same-map-comparison-must-not-turn-false",
+      "source": "package main\ntype M map[int]int\nfunc give(c chan any){c<-int32(7);c<-M{1:7}}\nfunc main(){c:=make(chan any);go give(c);_ = <-c;v:=<-c;_,isInt:=v.(int);if isInt{println(v==v)};println(v!=nil)}\n",
+      "refuse": true
+    },
+    {
+      "id": "opaque-parameter-header-compared",
+      "source": "package main\nfunc give(c chan any){c<-int32(7)}\nfunc equal(c chan any,v any)bool{return (<-c)==v}\nfunc main(){c:=make(chan any);go give(c);println(equal(c,int32(7)))}\n",
+      "refuse": true
+    },
+    {
+      "id": "captured-receiver-header",
+      "source": "package main\nfunc feed(c chan any){c<-uint16(8)}\nfunc main(){\n c:=make(chan any);go feed(c);first:=<-c;second:=make(chan any)\n go func(){second<-first}();again:=<-second;println(again==first)\n}\n",
+      "refuse": true
+    }
+  ]
+}

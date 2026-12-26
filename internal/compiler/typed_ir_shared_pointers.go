@@ -27,6 +27,7 @@ type typedIRSharedPointerPlan struct {
     values map[IRTypeID]bool
     emptyInterface bool
     workerGlobals *typedIRWorkerGlobals
+    equal *typedIRSharedEqualPlan
     parentMaps *typedIRParentMaps
     spawned map[IRSymbolID]*IRFunction
     interfaceSites map[typedIRSharedInterfaceSite]typedIRSharedInterfaceBinding
@@ -148,6 +149,7 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
         for _,sym:=range p.Symbols[1:] { if sym.Kind==IRSymbolVar && (sym.Global||sym.External) { return fail("global or external variable storage") } }
     }
     plan:=&typedIRSharedPointerPlan{program:p,values:map[IRTypeID]bool{},emptyInterface:empty,workerGlobals:workerGlobals,parentMaps:parentMaps,spawned:map[IRSymbolID]*IRFunction{},interfaceSites:map[typedIRSharedInterfaceSite]typedIRSharedInterfaceBinding{},selectSites:map[typedIRSharedInterfaceSite]typedIRSharedSelectBinding{}}
+    plan.equal=prepareTypedIRSharedEqual(plan,q)
     outer:=map[*IRFunction]map[IRSymbolID]bool{}
     if empty {
         if q==nil||q.program!=p||q.stock==nil||q.stock.program!=p||q.stock.bindings==nil||q.inventoryPending{return fail("missing complete checked dynamic/closure owner")}
@@ -231,6 +233,7 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
                     }
                 case IRBinary:
                     if plan.headers().site(f,block.ID,j,IRBinary){continue}
+                    if _,ok:=plan.equal.at(f,block.ID,j,i);ok{continue}
                     if empty { for _,v:=range i.Inputs {
                         t,err:=irInterfaceValueType(p,f,v);if err!=nil{return fail("unproved dynamic interface comparison")}
                         dynamic:=false
