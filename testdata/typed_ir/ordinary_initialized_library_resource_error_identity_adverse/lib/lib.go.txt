@@ -1,0 +1,26 @@
+package library
+
+import "errors"
+var Missing=errors.New("same")
+var Other=errors.New("same")
+
+type Reader struct{ data []byte }
+func Open(ok bool)*Reader{
+    if !ok{return nil}
+    return &Reader{data:[]byte{3,255}}
+}
+func(r *Reader) Good(key []byte)([]byte,error){
+    if key==nil{return nil,Missing}
+    return r.data,Missing
+}
+func(r *Reader) Dynamic()([]byte,error){
+    return nil,errors.New("dynamic")
+}
+func(r *Reader) Local()([]byte,error){
+    err:=Missing
+    return r.data,err
+}
+func(r *Reader) Mutate()([]byte,error){
+    Missing=Other
+    return r.data,Missing
+}
