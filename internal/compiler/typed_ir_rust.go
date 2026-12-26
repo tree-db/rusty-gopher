@@ -803,7 +803,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
             // A certified package blank declaration owns no Rust storage.
             // Actual evaluated initializer values, places and function
             // signatures have their own roots above and remain unchanged.
-            if e.sharedPointers!=nil&&e.sharedPointers.parentCalls.blankGlobal(id){continue}
+            if e.sharedPointers.blankGlobal(id){continue}
             roots=append(roots,p.Symbols[id].Type)
         }
 		pn:=e.packageName(pkg.ID)

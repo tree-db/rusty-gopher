@@ -1,0 +1,32 @@
+{
+  "cases": [
+    {
+      "id": "type-only-blank-keeps-independent-global-header",
+      "source": "package main\ntype Shade uint16\nvar seed Shade=12\nvar stored any=seed\nvar _ struct{Never map[int][]int}\nfunc worker(c chan any){c<-seed}\nfunc main(){c:=make(chan any,1);go worker(c);var copied any=stored;v,ok:=copied.(Shade);println(ok,v==Shade(12),(<-c).(Shade))}\n",
+      "expected": "true true 12\n",
+      "markers": [
+        "crate::go_interface::InterfaceValue",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_interface.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "noncommutative-blank-rhs-before-explicit-init",
+      "source": "package main\ntype Token interface{Tag()}\ntype Stamp uint16\nfunc(Stamp)Tag(){}\nvar seed uint16=13\nvar base Stamp=7\nvar tag Token=base\nvar state uint16=2\nvar _=record()\nfunc record()uint16{state=state*3+1;return state}\nfunc init(){state=state*5+4}\nfunc result(n uint16)uint16{var v any=tag;x,ok:=v.(Stamp);if !ok{return 0};if tag!=Stamp(n){return 0};return state+uint16(base)*2+uint16(x)}\nfunc worker(c chan any){c<-seed}\nfunc main(){c:=make(chan any,1);go worker(c);println(result(7),(<-c).(uint16))}\n",
+      "expected": "60 13\n",
+      "markers": [
+        "crate::go_interface::InterfaceValue",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_interface.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    }
+  ]
+}
