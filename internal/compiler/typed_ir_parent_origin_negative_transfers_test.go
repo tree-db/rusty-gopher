@@ -44,17 +44,34 @@ func main(){c:=make(chan any,1);go worker(c);println(answer(8),(<-c).(uint8))}
    named,ok:=pkg.Type.Scope().Lookup("Stream").(*types.TypeName);if !ok{t.Fatal("missing actual named slice")}
    want=named.Type()
   }
+  var wantTag IRTypeID
+  for id,d:=range o.boxed{if d!=nil&&types.Identical(d.Go,want){if wantTag!=0{t.Fatal("duplicate actual boxed tag")};wantTag=id}}
+  if wantTag==0{t.Fatal("expected incomparable tag absent from checked inventory")}
+  // The intersection alone is not enough: an unknown left row could
+  // intersect the known right row in exactly this tag. Prove the actual
+  // transfer result and comparison-left use remain finite and precise.
+  known:=func(v IRValueID)bool{
+   actual:=o.rows[o.node(fn,v)]
+   if actual==nil||actual.top||!actual.tags[wantTag]{return false}
+   for id,set:=range actual.tags{if set&&id!=0&&id!=wantTag{return false}}
+   return true
+  }
   foundTransfer,foundEq:=false,false
   for _,block:=range fn.Blocks[1:]{for _,i:=range block.Instrs{
    if row.assertion&&i.Op==IRTypeAssert&&len(i.Results)==2{
-    x,e:=irInterfaceValueType(p,fn,i.Results[0]);if e==nil{if a,ok:=typedIRRuntimeInterface(x);ok&&a.NumMethods()==1{foundTransfer=true}}
+    x,e:=irInterfaceValueType(p,fn,i.Results[0]);if e==nil{if a,ok:=typedIRRuntimeInterface(x);ok&&a.NumMethods()==1{
+     if foundTransfer||!known(i.Results[0]){t.Fatal("actual assertion result lost precise incomparable origin")};foundTransfer=true
+    }}
    }
    if !row.assertion&&i.Op==IRCall{
     if called,ok:=typedIRParentDirectTarget(b,fn,i);ok{
-     if source,ok:=p.Symbols[called.Symbol].Object.(*types.Func);ok&&source.Name()=="echo"{foundTransfer=true}
+     if source,ok:=p.Symbols[called.Symbol].Object.(*types.Func);ok&&source.Name()=="echo"{
+      if foundTransfer||len(i.Results)!=1||!known(i.Results[0]){t.Fatal("actual call result lost precise incomparable origin")};foundTransfer=true
+     }
     }
    }
    if i.Op!=IRBinary||i.Token!=token.EQL||len(i.Inputs)!=2{continue}
+   if foundEq||!known(i.Inputs[0])||!known(i.Inputs[1]){t.Fatal("actual comparison operand lost precise incomparable origin")}
    common,ok:=o.common(fn,i)
    if !ok||len(common)!=1||!types.Identical(common[0],want)||types.Comparable(common[0]){t.Fatal("same actual incomparable type vanished through transfer")}
    foundEq=true
