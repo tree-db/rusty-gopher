@@ -174,8 +174,75 @@ def initialized_library_public_guide_smoke(cli, go_env, rust_env, cargo, work):
         return {p.relative_to(where).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                 for p in where.rglob("*") if p.is_file()}
 
+    dollar = chr(36)
+
+    def depfile_words(text):
+        words, word = [], []
+        i = 0
+        while i < len(text):
+            ch = text[i]
+            if ch == "\\":
+                check(i + 1 < len(text), "dangling Cargo dependency escape")
+                following = text[i + 1]
+                if following.isspace() or following in "\\#:":
+                    word.append(following)
+                    i += 2
+                    continue
+            if ch == "#":
+                break
+            if ch == dollar:
+                check(text[i:i + 2] == dollar * 2, "unescaped Cargo dependency Make variable")
+                word.append(dollar)
+                i += 2
+                continue
+            if ch.isspace():
+                if word:
+                    words.append("".join(word))
+                    word = []
+            else:
+                word.append(ch)
+            i += 1
+        if word:
+            words.append("".join(word))
+        return words
+
+    def depfile_rules(text):
+        rules, pending = [], ""
+        for physical in text.splitlines():
+            backslashes = len(physical) - len(physical.rstrip("\\"))
+            if backslashes % 2:
+                pending += physical[:-1] + " "
+                continue
+            line, pending = pending + physical, ""
+            i = 0
+            while i < len(line):
+                ch = line[i]
+                if ch == "\\" and i + 1 < len(line):
+                    following = line[i + 1]
+                    if following.isspace() or following in "\\#:":
+                        i += 2
+                        continue
+                if ch == "#":
+                    break
+                if ch == ":" and (i + 1 == len(line) or line[i + 1].isspace()):
+                    rules.append((depfile_words(line[:i]), depfile_words(line[i + 1:])))
+                    break
+                i += 1
+        check(not pending, "unterminated Cargo dependency continuation")
+        return rules
+
+    escaped_control = "/tmp/with\\ space/bin: /tmp/with\\ space/source.rs " + "\\\n" + " /tmp/second\\ source.rs\n"
+    escaped_control += "# ignored: /tmp/example\n/tmp/unrelated: /tmp/unrelated-source\n"
+    escaped_control += "/tmp/with" + dollar * 2 + "dollar: /tmp/dep" + dollar * 2 + "file\n"
+    check(depfile_rules(escaped_control) ==
+          [(["/tmp/with space/bin"], ["/tmp/with space/source.rs", "/tmp/second source.rs"]),
+           (["/tmp/unrelated"], ["/tmp/unrelated-source"]),
+           (["/tmp/with" + dollar + "dollar"], ["/tmp/dep" + dollar + "file"])],
+          "Cargo escaped target/prerequisite/continuation parser regression")
+    # This actual build root deliberately contains a space so Cargo must
+    # escape both the dependency target and the external/generated source paths.
     check(census(original) == pins, "different public guide source fixture")
-    where = work / "initialized-library-public-guide"
+    where = work / "initialized-library public-guide"
     where.mkdir()
     source, library, consumer, target, clean, empty = (where / name for name in
             ("go-source", "library", "consumer", "target", "clean", "empty-path"))
@@ -247,10 +314,11 @@ def initialized_library_public_guide_smoke(cli, go_env, rust_env, cargo, work):
           len(libs) == 1 and libs[0]["target"]["kind"] == ["lib"] and
           libs[0]["target"]["src_path"] == str(library / "src/lib.rs") and libs[0]["fresh"] is False,
           "wrong fresh actual documented external binary and generated library targets")
-    deps = (target / "debug/mailbox-consumer.d").read_text().splitlines()
-    rules = [line for line in deps if line.startswith(str(actual) + ": ")]
+    deps = (target / "debug/mailbox-consumer.d").read_text()
+    check(" " in str(actual) and "\\ " in deps, "Cargo dependency escaped-space regression not exercised")
+    rules = [sources for targets, sources in depfile_rules(deps) if targets == [str(actual)]]
     linked = {str(library / rel) for rel in emitted if rel.endswith(".rs")} | {str(consumer / "src/main.rs")}
-    check(len(rules) == 1 and set(rules[0].split(": ", 1)[1].split()) == linked,
+    check(len(rules) == 1 and set(rules[0]) == linked,
           "different actual external and generated physical Rust source links")
     clean.mkdir()
     empty.mkdir()
