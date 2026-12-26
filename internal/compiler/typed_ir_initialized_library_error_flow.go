@@ -48,12 +48,16 @@ func typedIRInitializedLibraryErrorTupleFor(p *IRProgram,b *typedIRInstanceBindi
     if p==nil{return typedIRInitializedLibraryDirectErrorTupleFor(p,roots,constructors)}
     globals:=map[types.Object]bool{}
     if constructors!=nil{for _,site:=range constructors.sites{if site.initializer!=nil{globals[site.initializer.variable]=true}}}
-    flow:=false
+    var directRows,flowRows []typedIRInitializedLibraryRoot
+    selected:=map[IRSymbolID]bool{}
     for _,row:=range roots{
         if !row.ByteErrorTuple{continue}
+        if row.Symbol==0||selected[row.Symbol]{return nil,typedIRInitializedLibraryErrorFlowFailure("distinct actual selected byte/error result roots")}
+        selected[row.Symbol]=true
         if row.frame==nil||row.frame.Body==nil{return typedIRInitializedLibraryDirectErrorTupleFor(p,roots,constructors)}
         source:=p.SourcePackage(row.frame.Package)
         if source==nil||source.Info==nil{return typedIRInitializedLibraryDirectErrorTupleFor(p,roots,constructors)}
+        flow:=false
         ast.Inspect(row.frame.Body,func(n ast.Node)bool{
             stmt,ok:=n.(*ast.ReturnStmt)
             if !ok{return true}
@@ -62,9 +66,50 @@ func typedIRInitializedLibraryErrorTupleFor(p *IRProgram,b *typedIRInstanceBindi
             if obj!=types.Universe.Lookup("nil")&&!globals[obj]{flow=true}
             return true
         })
+        if flow{flowRows=append(flowRows,row)}else{directRows=append(directRows,row)}
     }
-    if !flow{return typedIRInitializedLibraryDirectErrorTupleFor(p,roots,constructors)}
-    return typedIRInitializedLibraryErrorFlowFor(p,b,roots,constructors)
+    if len(flowRows)==0{return typedIRInitializedLibraryDirectErrorTupleFor(p,roots,constructors)}
+    if len(directRows)==0{return typedIRInitializedLibraryErrorFlowFor(p,b,roots,constructors)}
+    // Each selected frame uses its own original source/IR proof. A
+    // direct loop need not qualify the unrelated acyclic flow analyzer.
+    // Both subproofs examine the complete actual lowered program for
+    // mutable singleton roots; combining them does not weaken that
+    // census or let either subproof invent an origin.
+    direct,err:=typedIRInitializedLibraryDirectErrorTupleFor(p,directRows,constructors)
+    if err!=nil{return nil,err}
+    flow,err:=typedIRInitializedLibraryErrorFlowFor(p,b,flowRows,constructors)
+    if err!=nil{return nil,err}
+    if direct==nil||flow==nil||direct.flow!=nil||flow.flow==nil||
+        len(direct.returns)!=len(directRows)||len(flow.flow.selected)!=len(flowRows){
+        return nil,typedIRInitializedLibraryErrorFlowFailure("complete distinct actual direct and flow export proofs")
+    }
+    for _,row:=range directRows{
+        if len(direct.returns[row.Symbol])==0||flow.flow.selected[row.Symbol]!=nil{
+            return nil,typedIRInitializedLibraryErrorFlowFailure("same actual direct selected export")
+        }
+    }
+    for _,row:=range flowRows{
+        if len(flow.flow.selected[row.Symbol])==0||direct.returns[row.Symbol]!=nil{
+            return nil,typedIRInitializedLibraryErrorFlowFailure("same actual flow selected export")
+        }
+    }
+    bySymbol:=map[IRSymbolID]typedIRInitializedLibraryErrorRoot{}
+    for _,scope:=range []*typedIRInitializedLibraryErrorTupleScope{direct,flow}{
+        for _,root:=range scope.roots{
+            if previous,ok:=bySymbol[root.Symbol];ok&&previous!=root{
+                return nil,typedIRInitializedLibraryErrorFlowFailure("same actual immutable singleton root identity")
+            }
+            bySymbol[root.Symbol]=root
+        }
+    }
+    combined:=&typedIRInitializedLibraryErrorTupleScope{roots:[]typedIRInitializedLibraryErrorRoot{},returns:direct.returns,flow:flow.flow}
+    for _,root:=range bySymbol{combined.roots=append(combined.roots,root)}
+    sort.Slice(combined.roots,func(i,j int)bool{
+        a,b:=combined.roots[i],combined.roots[j]
+        if a.Package!=b.Package{return a.Package<b.Package}
+        return a.Variable<b.Variable
+    })
+    return combined,nil
 }
 
 func typedIRInitializedLibraryIsErrorType(p *IRProgram,id IRTypeID)bool{
@@ -365,6 +410,45 @@ func typedIRInitializedLibraryErrorFlowReceipt(plan *typedIRInitializedLibraryPl
         PreservesSimultaneousValueAndError,RustOwnedByteCopy,PreservesNilEmpty,ActualErrorIdentity,PostInitializationSessionOnly,PublicRawGoErrors bool
     }{"go2rust-initialized-library-byte-error-results/v2","actual_checked_compositional_error_flow_and_byte_result_emission_not_executed",
         exports,plan.errorTupleScope.roots,flow.frames,flow.calls,true,true,true,true,true,false}
+    raw,err:=json.MarshalIndent(receipt,"","  ");if err!=nil{return nil,err}
+    return append(raw,'\n'),nil
+}
+
+func typedIRInitializedLibraryMixedErrorReceipt(plan *typedIRInitializedLibraryPlan)([]byte,error){
+    type exportRow struct{
+        Name string
+        InputParameters []int
+        Proof string
+        DirectReturns []typedIRInitializedLibraryErrorReturn `json:",omitempty"`
+        FlowReturns []typedIRInitializedLibraryErrorFlowReturn `json:",omitempty"`
+    }
+    if plan==nil||plan.errorTupleScope==nil||plan.errorTupleScope.flow==nil||len(plan.errorTupleScope.returns)==0{
+        return nil,typedIRInitializedLibraryErrorFlowFailure("actual mixed direct/compositional receipt")
+    }
+    scope:=plan.errorTupleScope
+    exports:=[]exportRow{}
+    directCount,flowCount:=0,0
+    for _,root:=range plan.roots{
+        if !root.ByteErrorTuple{continue}
+        row:=exportRow{Name:root.Name,InputParameters:append([]int{},root.byteInputParameters...)}
+        direct,flow:=scope.returns[root.Symbol],scope.flow.selected[root.Symbol]
+        if len(direct)!=0&&len(flow)==0{
+            row.Proof="direct";row.DirectReturns=direct;directCount++
+        }else if len(flow)!=0&&len(direct)==0{
+            row.Proof="compositional";row.FlowReturns=flow;flowCount++
+        }else{return nil,typedIRInitializedLibraryErrorFlowFailure("distinct actual mixed selected proof receipt")}
+        exports=append(exports,row)
+    }
+    if directCount!=len(scope.returns)||flowCount!=len(scope.flow.selected){return nil,typedIRInitializedLibraryErrorFlowFailure("complete actual mixed selected proof receipt")}
+    receipt:=struct{
+        Schema,Status string
+        Exports []exportRow
+        SingletonRoots []typedIRInitializedLibraryErrorRoot
+        Frames []typedIRInitializedLibraryErrorFlowFrame
+        Calls []typedIRInitializedLibraryErrorFlowCall
+        PreservesSimultaneousValueAndError,RustOwnedByteCopy,PreservesNilEmpty,ActualErrorIdentity,PostInitializationSessionOnly,PublicRawGoErrors bool
+    }{"go2rust-initialized-library-byte-error-results/v3","actual_checked_mixed_direct_compositional_error_and_byte_result_emission_not_executed",
+        exports,scope.roots,scope.flow.frames,scope.flow.calls,true,true,true,true,true,false}
     raw,err:=json.MarshalIndent(receipt,"","  ");if err!=nil{return nil,err}
     return append(raw,'\n'),nil
 }

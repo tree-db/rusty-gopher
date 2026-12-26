@@ -208,10 +208,12 @@ func typedIRInitializedLibraryWriteErrorTuple(e irRustEmitter,root *strings.Buil
     if scope==nil||!row.ByteErrorTuple{return fmt.Errorf("missing actual byte/error result proof")}
     allowed:=map[IRSymbolID]bool{}
     allowNil:=true // preserve the previously qualified direct path exactly
-    if scope.flow==nil{
-        if len(scope.returns[row.Symbol])==0{return fmt.Errorf("missing actual direct byte/error return proof")}
-        for _,site:=range scope.returns[row.Symbol]{if site.Root!=0{allowed[site.Root]=true}}
+    direct,hasDirect:=scope.returns[row.Symbol]
+    if hasDirect{
+        if len(direct)==0||scope.flow!=nil&&scope.flow.selected[row.Symbol]!=nil{return fmt.Errorf("missing distinct actual direct byte/error return proof")}
+        for _,site:=range direct{if site.Root!=0{allowed[site.Root]=true}}
     }else{
+        if scope.flow==nil{return fmt.Errorf("missing actual direct byte/error return proof")}
         allowNil=false
         sites:=scope.flow.selected[row.Symbol]
         if len(sites)==0{return fmt.Errorf("missing actual compositional byte/error return proof")}
@@ -257,7 +259,10 @@ func typedIRInitializedLibraryErrorTupleReceipt(plan *typedIRInitializedLibraryP
         Returns []typedIRInitializedLibraryErrorReturn
     }
     if plan==nil||plan.errorTupleScope==nil{return nil,fmt.Errorf("missing actual initialized library byte/error receipt")}
-    if plan.errorTupleScope.flow!=nil{return typedIRInitializedLibraryErrorFlowReceipt(plan)}
+    if plan.errorTupleScope.flow!=nil{
+        if len(plan.errorTupleScope.returns)!=0{return typedIRInitializedLibraryMixedErrorReceipt(plan)}
+        return typedIRInitializedLibraryErrorFlowReceipt(plan)
+    }
     exports:=[]exportRow{}
     for _,root:=range plan.roots{if root.ByteErrorTuple{
         exports=append(exports,exportRow{root.Name,append([]int{},root.byteInputParameters...),plan.errorTupleScope.returns[root.Symbol]})

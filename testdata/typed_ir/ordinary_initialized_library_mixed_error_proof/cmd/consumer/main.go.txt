@@ -1,0 +1,18 @@
+package main
+import(
+ "fmt"
+ "os"
+ lib "example.org/mixederrorproof/lib"
+)
+func owned(x []byte) []byte {if x==nil{return nil};y:=make([]byte,len(x));copy(y,x);return y}
+func call(label string,v []byte,e error){c:="nil";if e==lib.Missing{c="Missing"}else if e==lib.Other{c="Other"}else if e!=nil{panic("unknown")}
+fmt.Fprintf(os.Stderr,"%s %t %x %s\n",label,v==nil,v,c)}
+func main(){
+ v,e:=lib.Direct(0);held:=owned(v);call("start",held,e)
+ key:=[]byte{8,255};v,e=lib.Via(owned(key),true);call("via other",owned(v),e);call("caller",key,nil)
+ v,e=lib.Direct(3);call("direct loop",owned(v),e);call("held original",held,nil)
+ key[0]=41;v,e=lib.Via(owned(key),false);call("via nil",owned(v),e);call("caller changed",key,nil)
+ v,e=lib.Direct(-1);call("direct nil",owned(v),e)
+ v,e=lib.Via(nil,true);call("via absent",owned(v),e)
+ call("held final",held,nil)
+}
