@@ -195,7 +195,7 @@ func typedIRGoWorkerGraphWithShared(p *IRProgram,root *IRFunction,valueReceiver,
                     case IRBox,IRTypeAssert:
                         if _,ok:=shared.interfaceBinding(fn,i);!ok{return fmt.Errorf("go worker has an unproved finite shared interface effect")}
                     case IRSelectCommit:
-                        if err:=verifyTypedIRSelectCommit(p,fn,i);err!=nil{return err}
+                        if err:=shared.verifySelectSite(p,fn,i);err!=nil{return err}
                     case IRFuncRef,IRMethodRef,IRMakeClosure:
                         if !localScope{return fmt.Errorf("go worker requires an unproved operation/effect %d",i.Op)}
                         usesLocal=true

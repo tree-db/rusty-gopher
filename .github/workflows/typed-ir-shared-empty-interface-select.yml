@@ -1,0 +1,143 @@
+name: Ordinary typed-IR finite shared empty-interface select
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-shared-empty-interface-select.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/shared-empty-interface-select/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-shared-empty-interface-select-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  shared-empty-interface-select:
+    name: Optional / finite shared empty-interface select
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-shared-empty-interface-select' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify fresh direct shared interface select and adjacent refusals
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: cd3dbec96b421f396a1bb42ddf110d5042a08c14
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = c220f6a7b8879c15cb8c3501146d7ebb819e6807
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-shared-empty-interface-select.yml' \
+            'internal/compiler/typed_ir_go_thread.go' \
+            'internal/compiler/typed_ir_select_broker.go' \
+            'internal/compiler/typed_ir_shared_empty_interface_select_test.go' \
+            'internal/compiler/typed_ir_shared_pointers.go' \
+            'internal/compiler/typed_ir_verify.go' \
+            'testdata/typed_ir/shared-empty-interface-select/manifest.json' \
+            'testdata/typed_ir/shared-empty-interface-select/retained-1068.json')"
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_channel_generic.rs)" = f52c13216d98fa97c5d41517fd8eff37eb79a445
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_shared_empty_interface.rs)" = 5b04b9dcdff97aefe3ea85d77e4044f3cfdedb5a
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_shared_memory.rs)" = 998c26e4b38df61253fa8be68757dd115a83a294
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_shared_memory_channel_compat.rs)" = 3dc9735efc7038de8a9f8659b19d130244ad33ca
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_shared_memory_compat.rs)" = d2673ae44472636ca7ecbb34ea4d55e2b2df3ef6
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_go_thread.go)" = d05c64ed7c9af613fb3e1e6ba1caa9bc777eabc4
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_select_broker.go)" = fef9e83d08a17f20bb1ef87f2107324840ff5a6e
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_empty_interface_select_test.go)" = c08bf9660f74d708767a14a82c64ef9270b30539
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_pointers.go)" = 8a80887ef3b57aefcd6145712c9674c433310ad4
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_verify.go)" = e258eb907164bbad27562ed47334d15e6b044009
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
+          test "$(git rev-parse HEAD:testdata/typed_ir/shared-empty-interface-select/manifest.json)" = 1c66c7cf67a9e103e70feec7519d7823c1ea4eb0
+          test "$(git rev-parse HEAD:testdata/typed_ir/shared-empty-interface-select/retained-1068.json)" = 2fdec24bf2c21dd700cc62f7eeaeb84ef97ac88b
+          tmp="$(realpath "$RUNNER_TEMP")"
+          # The first exact product source gate passed in run 51885693662 before any neutral case. Current mandatory CI retains the recurring test.
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/shared-empty-interface-select-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/shared-empty-interface-select-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/shared-empty-interface-select-compiler" --manifest 'testdata/typed_ir/shared-empty-interface-select/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/shared-empty-interface-select-proof"
+          python3 -IB - "$tmp/shared-empty-interface-select-proof" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          r=json.loads((out/"receipt.json").read_bytes())
+          prior=(out/"retained-native.json").read_bytes()
+          assert hashlib.sha256(prior).hexdigest()=="08b7cf5abe2cbe1f4cfc01e8574519e99ab40600183140316c7584ccd98916c4"
+          assert (out/"retained-candidate.json").read_bytes()==prior
+          old,=[x for x in json.loads(prior)["cases"] if x["id"]=="convt2x"]
+          assert old["source_sha256"]=="4ce77c3ce7ab554a7ef92c7eb4f8452558f2fa11749335bbcaaf64b8ce3078d2"
+          assert old["native"]["exit"]==0 and old["translation"]["exit"]==2 and not old["profiles"]
+          assert old["diagnostics"][0]["detail"]=="invalid typed IR: concurrent select requires Send-compatible checked channel elements"
+          cases={x["id"]:x for x in r["cases"]}
+          positive={"send-order":"1\n2\n3\n20\n2 8\n","receive-typed-nil":"8\ntrue true false\ntrue false\n30\n"}
+          negative={"mixed":"unproved finite shared empty-interface select","no-shared":"concurrent select requires Send-compatible checked channel elements","nonempty":"concurrent select requires Send-compatible checked channel elements","nested":"concurrent select requires Send-compatible checked channel elements","dynamic-equality":"unproved dynamic interface comparison","global-worker":"global or external variable storage"}
+          counts={"send-order":1,"receive-typed-nil":3}
+          assert not r["native_reexecution"] and len(r["cases"])==8 and set(cases)==set(positive)|set(negative)
+          assert all(x["neutral"] and x["neutral_native_executed"] and x["native"]["exit"]==0 for x in cases.values())
+          for key,detail in negative.items():
+              x=cases[key]
+              assert x["status"]=="structured-refusal" and x["translation"]["exit"]==2 and detail in x["diagnostic"]["detail"]
+              assert not x.get("profiles") and not (out/key/"generated").exists()
+          runtime={"go_channel.rs":"go_channel_generic.rs","go_shared_memory.rs":"go_shared_memory.rs","go_shared_memory_compat.rs":"go_shared_memory_compat.rs","go_shared_memory_channel_compat.rs":"go_shared_memory_channel_compat.rs","go_shared_empty_interface.rs":"go_shared_empty_interface.rs"}
+          for key,want in positive.items():
+              x=cases[key];root=out/key;crate=root/"generated"
+              assert x["status"]=="pass" and x["translation"]["exit"]==0 and set(x["profiles"])=={"debug","release"}
+              assert all(y["status"]=="pass" and y["build"]["exit"]==0 and y["run"]==x["native"] for y in x["profiles"].values())
+              for emitted,original in runtime.items():
+                  assert (crate/"src"/emitted).read_bytes()==(Path("internal/compiler/runtime")/original).read_bytes()
+              mapped=(crate/x["mapped"]["path"]).read_bytes()
+              assert mapped.count(b"crate::go_channel::select_ready_case(")==counts[key]
+              for mode in ("debug","release"):
+                  dep=(root/(mode+"-actual-rustc.d")).read_bytes()
+                  assert all(emitted.encode() in dep for emitted in runtime)
+              for name in ("native","debug","release"):
+                  assert (root/(name+".stdout")).read_bytes()==b""
+                  assert (root/(name+".stderr")).read_bytes()==want.encode()
+          PY
+      - name: Retain actual fresh shared select runtime and refusal evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-shared-empty-interface-select-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/shared-empty-interface-select-provenance.txt
+            ${{ runner.temp }}/shared-empty-interface-select-proof/*.json
+            ${{ runner.temp }}/shared-empty-interface-select-proof/*/*.json
+            ${{ runner.temp }}/shared-empty-interface-select-proof/*/*.stdout
+            ${{ runner.temp }}/shared-empty-interface-select-proof/*/*.stderr
+            ${{ runner.temp }}/shared-empty-interface-select-proof/*/*.status
+            ${{ runner.temp }}/shared-empty-interface-select-proof/*/*.d
+            ${{ runner.temp }}/shared-empty-interface-select-proof/*/source/*
+            ${{ runner.temp }}/shared-empty-interface-select-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/shared-empty-interface-select-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/shared-empty-interface-select-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/shared-empty-interface-select-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/shared-empty-interface-select-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/shared-empty-interface-select-proof/*/generated/rustfmt.toml

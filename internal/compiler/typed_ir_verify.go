@@ -323,7 +323,7 @@ func verifyTypedIRFunction(p *IRProgram,f *IRFunction) error {
                     return fail(x.Span,"go closure capture lacks its exact ordered sampled lexical value")
                 }
 			case IRSelectCommit:
-                if err:=verifyTypedIRSelectCommit(p,f,x);err!=nil{return fail(x.Span,"%s",err)}
+                if err:=verifyTypedIRSelectCommitCandidate(p,f,x);err!=nil{return fail(x.Span,"%s",err)}
 			case IRSelectReady,IRSelectChoose,IRSelectDeadlock:
                 if err:=verifyTypedIRSelectInstruction(p,f,x);err!=nil{return fail(x.Span,"%s",err)}
                 if x.Op==IRSelectChoose{
