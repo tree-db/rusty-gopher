@@ -1,6 +1,7 @@
 package compiler
 
 import (
+    "fmt"
     "go/ast"
     "go/constant"
     "go/token"
@@ -47,7 +48,7 @@ func main(){
     p,b,q,_,e:=typedIRRecursiveAcyclicSourcePrepare(root)
     if e!=nil||p==nil||b==nil||q==nil{t.Fatal("actual ordinary generic source preparation",e)}
     specializations:=map[IRInstanceID]types.Type{}
-    type selectedEmission struct{ fn *IRFunction; ops []IRInstr; term IRTerminator }
+    type selectedEmission struct{ fn *IRFunction; ops []IRInstr; term IRTerminator; views [2]IRInstr }
     selected:=map[IRInstanceID]selectedEmission{}
     for _,f:=range p.Functions{
         if f==nil||f.Decl==nil||f.Decl.Name==nil||f.Decl.Name.Name!="recycle"{continue}
@@ -176,7 +177,7 @@ func main(){
             zero.op.Results[0]!=zeroIR.op.Inputs[1]||zero.op.Constant==nil||constant.Sign(zero.op.Constant)!=0||
             stores!=1||returned!=1{t.Fatal("actual literal zero high bound and full-cap return")}
         if e=verifyTypedIRFunction(p,f);e!=nil{t.Fatal("actual ordinary generic concrete function",e)}
-        selected[f.Instance]=selectedEmission{f,[]IRInstr{fullLoad.op,capLoad.op,capIR.op,fullIR.op,fullStore,clearLoad.op,clearIR.op,zeroLoad.op,zero.op,zeroIR.op},returnTerm}
+        selected[f.Instance]=selectedEmission{f,[]IRInstr{fullLoad.op,capLoad.op,capIR.op,fullIR.op,fullStore,clearLoad.op,clearIR.op,zeroLoad.op,zero.op,zeroIR.op},returnTerm,[2]IRInstr{fullIR.op,zeroIR.op}}
     }
     if len(specializations)!=2{t.Fatal("actual distinct scalar and pointer element instantiations",len(specializations))}
     scalar,pointer:=0,0
@@ -206,6 +207,23 @@ func main(){
         }
         if strings.Count(body,".clear()")!=1||strings.Count(body,".view(")!=2{
             t.Fatal("actual distinct clear and two views in concrete specialization",id)
+        }
+        // Independent physical operand oracle: this expected syntax
+        // is not obtained from the production instruction renderer.
+        // The high-bound SSA values were individually authenticated
+        // above from the source cap and zero literal, respectively.
+        lastView:=-1
+        for _,view:=range plan.views{
+            if view.Op!=IRSliceView||view.BoundMask!=2||len(view.Inputs)!=2||len(view.Results)!=1{
+                t.Fatal("actual checked explicit high-only source view",id)
+            }
+            want:=fmt.Sprintf("t_%d = (t_%d).view(None, Some(i64::try_from(t_%d.clone()).unwrap_or(-1)), None);",
+                view.Results[0],view.Inputs[0],view.Inputs[1])
+            where:=strings.Index(body,want)
+            if strings.Count(body,want)!=1||where<=lastView{
+                t.Fatal("actual independent capacity/zero high-bound operands in specialization",id,want)
+            }
+            lastView=where
         }
         consumed:=0
         for _,op:=range plan.ops{
