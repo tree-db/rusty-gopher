@@ -126,6 +126,7 @@ func TestTypedIRReadableLocalTemplateActualOrdinaryBody(t *testing.T){
 	legacy,err:=e.function(fn)
 	if err!=nil{t.Fatal(err)}
 	e.readableLocals=true
+	e.readableStatics,err=prepareTypedIRReadableStaticNames(p);if err!=nil{t.Fatal(err)}
 	readable,err:=e.function(fn)
 	if err!=nil{t.Fatal(err)}
 	for _,part:=range []string{"mut pc_2: i64","mut match_: i64","let mut total: i64","let mut total_2: i64","let mut total_3: i64","let mut t_1_2: i64","let mut go_deferred_2: i64"}{
@@ -213,5 +214,27 @@ func TestTypedIRReadableLocalTemplateReservesActualModuleStatic(t *testing.T){
 	if string(readable["src/main.rs"])!=string(plain["src/main.rs"])||
 		string(readable["src/"+(irRustEmitter{p:p}).packageName(fn.Package)+".rs"])!=string(plain["src/"+(irRustEmitter{p:plainP}).packageName(plainFn.Package)+".rs"]){
 		t.Fatal("readable local static protection changed package ABI")
+	}
+}
+
+func TestTypedIRReadableLocalStaticsSharedActualPackageSet(t *testing.T){
+	probe:=diagnosticCheckedCommand(t,readableLocalModuleStaticFixture)
+	_,globalName:=readableLocalFixtureStatic(t,probe)
+	p,_:=readableLocalStaticOutput(t,strings.ReplaceAll(readableLocalModuleStaticFixture,"placeholderSlot",globalName),true)
+	cache,err:=prepareTypedIRReadableStaticNames(p);if err!=nil{t.Fatal(err)}
+	target,main:=ordinaryIRFunction(t,p,"target"),ordinaryIRFunction(t,p,"main")
+	a,err:=cache.forFunction(p,target);if err!=nil{t.Fatal(err)}
+	b,err:=cache.forFunction(p,main);if err!=nil{t.Fatal(err)}
+	if a!=b||!a.names[globalName]{t.Fatal("actual emitted package static set was not shared")}
+	size:=len(a.names)
+	plan,err:=typedIRReadableLocalNamesWithStatics(p,target,nil,a.names)
+	if err!=nil||plan[target.Params[0]]!=globalName+"_2"{t.Fatalf("actual shared static reservation: %v %v",plan,err)}
+	if len(a.names)!=size||!a.names[globalName]{t.Fatal("local allocation mutated shared static ownership")}
+	// Shared hard reservations have the same collision semantics as the
+	// explicit caller set, including an exact retained fallback.
+	unnamed:=target.Results[0]
+	fallback:=fmt.Sprintf("v_%d_%s",unnamed,name(p.Symbols[unnamed].Name))
+	if _,err=typedIRReadableLocalNamesWithStatics(p,target,nil,map[string]bool{fallback:true});err==nil||!strings.Contains(err.Error(),"retained fallback"){
+		t.Fatalf("shared reserved retained fallback accepted: %v",err)
 	}
 }

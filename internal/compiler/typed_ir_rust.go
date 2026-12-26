@@ -23,6 +23,7 @@ type irRustEmitter struct {
 	p *IRProgram
 	fn *IRFunction
 	readableLocals bool
+	readableStatics *typedIRReadableStaticNames // one immutable actual package census per emission
 	localTemplate *typedIRReadableLocalTemplate // one actual ordinary function only
 	interfaces *typedIRInterfacePlanner
 	sharedPointers *typedIRSharedPointerPlan // exact ordinary whole-entered typed pointer carrier
@@ -627,7 +628,8 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 			e.privateAppend!=nil||e.privateAppendPhases!=nil||e.ordinaryResource!=nil{
 			return "",fmt.Errorf("readable local template cannot own a physical or manual emission")
 		}
-		e.localTemplate=&typedIRReadableLocalTemplate{owner:fn}
+		set,err:=e.readableStatics.forFunction(e.p,fn);if err!=nil{return "",err}
+		e.localTemplate=&typedIRReadableLocalTemplate{owner:fn,staticNames:set.names}
 	}
 	if external!=nil&&(external.function!=fn||external.provider==nil||e.p.externalManualProvider!=external.provider||
 		external.file!=fn.File||external.rustSymbol!=e.unqualified(fn.Symbol)||external.functionStart<0){
@@ -847,7 +849,11 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 		recoverPlan=prepareTypedIRRecover(p,interfaces)
 		if recoverPlan==nil{negativeShift=prepareTypedIRNegativeShift(p,interfaces,panicContext)}
 	}
-	e:=irRustEmitter{p:p,interfaces:interfaces,readableLocals:p.Compiler.typedIRReadableLocals,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars,frozenArrays:frozenArrays,recursiveSlices:recursiveSlices,panicDeferContext:panicContext,negativeShift:negativeShift,recoverPlan:recoverPlan,defaultGlobalAppend:&typedIRDefaultGlobalAppendTransaction{program:p}}
+	var readableStatics *typedIRReadableStaticNames
+	if p.Compiler.typedIRReadableLocals{
+		readableStatics,err=prepareTypedIRReadableStaticNames(p);if err!=nil{return err}
+	}
+	e:=irRustEmitter{p:p,interfaces:interfaces,readableLocals:p.Compiler.typedIRReadableLocals,readableStatics:readableStatics,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars,frozenArrays:frozenArrays,recursiveSlices:recursiveSlices,panicDeferContext:panicContext,negativeShift:negativeShift,recoverPlan:recoverPlan,defaultGlobalAppend:&typedIRDefaultGlobalAppendTransaction{program:p}}
 	ordinaryResource,err:=newTypedIRManualOrdinaryResourceEmission(e)
 	if err!=nil{return err}
 	e.ordinaryResource=ordinaryResource

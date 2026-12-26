@@ -1,0 +1,30 @@
+package main
+
+import "sync/atomic"
+
+// Independent ordinary sequential recursive pointee shape. The recursive
+// owner carrier is indirect through a fixed slice and typed pointer.
+// All stored pointers come from these fresh local nodes. No returned
+// unknown pointer is dereferenced; no constructor/global/opaque escape,
+// owner copy, concurrency, GC or long-lived retention claim.
+type Node struct{ children []atomic.Pointer[Node] }
+
+func main(){
+ left:=&Node{children:make([]atomic.Pointer[Node],2)}
+ right:=&Node{children:make([]atomic.Pointer[Node],2)}
+ twin:=&Node{children:make([]atomic.Pointer[Node],2)}
+ header:=left.children
+ println("recursive-shape",len(header),cap(right.children),left.children[0].Load()==nil,right.children[1].Load()==nil,twin.children[0].Load()==nil)
+ println("first-link",left.children[0].CompareAndSwap(nil,right),header[0].Load()==right,header[0].Load()!=twin)
+ println("same-shape-fail",header[0].CompareAndSwap(twin,nil),left.children[0].Load()==right)
+ right.children[1].Store(twin)
+ println("second-link",right.children[1].Load()==twin,right.children[1].Load()!=left,left.children[0].Load()==right)
+ idx:=0
+ bound:=left.children[idx].CompareAndSwap
+ saved:=&header[idx]
+ idx=1
+ println("saved-index",saved==&left.children[0],saved!=&left.children[idx])
+ println("captured-node",bound(right,twin),left.children[0].Load()==twin,left.children[idx].Load()==nil)
+ println("occupied-node-swap",saved.Swap(nil)==twin,left.children[0].Load()==nil,right.children[1].Load()==twin)
+ println("other-node-clear",right.children[1].CompareAndSwap(twin,nil),right.children[1].Load()==nil,twin.children[0].Load()==nil)
+}

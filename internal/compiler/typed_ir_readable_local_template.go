@@ -2,7 +2,6 @@ package compiler
 
 import (
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -17,6 +16,7 @@ type typedIRReadableLocalTemplate struct {
 	owner *IRFunction
 	issued []IRSymbolID
 	badOwner bool
+	staticNames map[string]bool // immutable actual package set, not per-function copy
 }
 
 const readableLocalFramePrefix = "rg_local:"
@@ -155,38 +155,59 @@ func readableLocalCanonicalUint(s string,bits int)(uint64,error){
 }
 
 // Rust rejects a local binding that shadows a module static, even if the
-// function never references that static. The body template alone therefore
-// cannot supply the entire reservation set. Use the exact declaration
-// roster used by the ordinary file emitter, including other actual files of
-// the same package conservatively, and its canonical ABI spelling.
-func readableLocalReserveModuleStatics(p *IRProgram,fn *IRFunction,reserved map[string]bool)error{
-	if p==nil||fn==nil||fn.Package==0||int(fn.Package)>=len(p.Packages){
-		return fmt.Errorf("readable local template has no actual package")
-	}
-	pkg:=p.Packages[fn.Package]
-	if pkg.ID!=fn.Package{return fmt.Errorf("readable local template package identity differs")}
-	emitFiles:=make(map[IRFileID]bool,len(pkg.Files))
-	for _,fid:=range pkg.Files{
-		if fid==0||int(fid)>=len(p.Files)||p.Files[fid].ID!=fid||p.Files[fid].Package!=pkg.ID{
-			return fmt.Errorf("readable local template package file identity differs")
+// current function never references that static. Prepare the actual checked
+// package reservation once, before any function is emitted; each function
+// consults its shared read-only set in constant time.
+type typedIRReadableStaticSet struct {
+	names map[string]bool
+}
+type typedIRReadableStaticNames struct {
+	program *IRProgram
+	packages map[IRPackageID]*typedIRReadableStaticSet
+	fileOwners map[IRFileID]IRPackageID
+}
+func prepareTypedIRReadableStaticNames(p *IRProgram)(*typedIRReadableStaticNames,error){
+	if p==nil||len(p.Packages)<=1{return nil,fmt.Errorf("readable local template has no actual packages")}
+	out:=&typedIRReadableStaticNames{program:p,packages:make(map[IRPackageID]*typedIRReadableStaticSet),fileOwners:make(map[IRFileID]IRPackageID)}
+	for index:=1;index<len(p.Packages);index++{
+		pkg:=p.Packages[index]
+		if pkg.ID!=IRPackageID(index)||pkg.Source==nil||pkg.Source.Type==nil||p.packageIDs[pkg.Source.Type]!=pkg.ID{
+			return nil,fmt.Errorf("readable local template package identity differs")
 		}
-		emitFiles[fid]=true
+		out.packages[pkg.ID]=&typedIRReadableStaticSet{names:make(map[string]bool)}
+		for _,fid:=range pkg.Files{
+			if fid==0||int(fid)>=len(p.Files)||p.Files[fid].ID!=fid||p.Files[fid].Package!=pkg.ID||out.fileOwners[fid]!=0{
+				return nil,fmt.Errorf("readable local template package file identity differs")
+			}
+			out.fileOwners[fid]=pkg.ID
+		}
 	}
-	if !emitFiles[fn.File]{return fmt.Errorf("readable local template function file is not an emitted package file")}
 	e:=irRustEmitter{p:p}
-	for _,id:=range pkg.Globals{
-		if id==0||int(id)>=len(p.Symbols)||p.Symbols[id].ID!=id{return fmt.Errorf("readable local template global identity differs")}
-		s:=p.Symbols[id]
-		// Exactly the ordinary module-global emission boundary: blank
-		// declarations and source rows without an emitted owner file
-		// contribute no Rust static.
-		if s.Name=="_"||!emitFiles[s.Span.File]{continue}
-		if s.Kind!=IRSymbolVar||!s.Global||s.External||s.Package!=pkg.ID{
-			return fmt.Errorf("readable local template global is not an actual package static")
+	for index:=1;index<len(p.Packages);index++{
+		pkg:=p.Packages[index]
+		names:=out.packages[pkg.ID].names
+		for _,id:=range pkg.Globals{
+			if id==0||int(id)>=len(p.Symbols)||p.Symbols[id].ID!=id{return nil,fmt.Errorf("readable local template global identity differs")}
+			s:=p.Symbols[id]
+			// Exactly the ordinary module-global emission boundary. Blank
+			// declarations or source rows without an emitted owner file
+			// contribute no Rust static. Reserve all actual package files.
+			if s.Name=="_"||out.fileOwners[s.Span.File]!=pkg.ID{continue}
+			if s.Kind!=IRSymbolVar||!s.Global||s.External||s.Package!=pkg.ID{
+				return nil,fmt.Errorf("readable local template global is not an actual package static")
+			}
+			names[e.unqualified(id)]=true
 		}
-		reserved[e.unqualified(id)]=true
 	}
-	return nil
+	return out,nil
+}
+func(s *typedIRReadableStaticNames) forFunction(p *IRProgram,fn *IRFunction)(*typedIRReadableStaticSet,error){
+	if s==nil||s.program!=p||fn==nil||fn.Package==0||s.fileOwners[fn.File]!=fn.Package{
+		return nil,fmt.Errorf("readable local template function file is not an emitted package file")
+	}
+	set:=s.packages[fn.Package]
+	if set==nil{return nil,fmt.Errorf("readable local template function has no actual package static set")}
+	return set,nil
 }
 
 func (t *typedIRReadableLocalTemplate) finish(p *IRProgram, fn *IRFunction, body string) (string,error) {
@@ -260,11 +281,11 @@ func (t *typedIRReadableLocalTemplate) finish(p *IRProgram, fn *IRFunction, body
 		}
 	}
 	for n:=range softDataWords{if !fallbacks[n]{reserved[n]=true}}
-	if err:=readableLocalReserveModuleStatics(p,fn,reserved);err!=nil{return "",err}
 	namesToReserve:=make([]string,0,len(reserved))
 	for name:=range reserved{namesToReserve=append(namesToReserve,name)}
-	sort.Strings(namesToReserve)
-	names,err:=typedIRReadableLocalNames(p,fn,namesToReserve)
+	// Local reservations are membership-only: planner binding order is
+	// already deterministic, so sorting the keys cannot affect results.
+	names,err:=typedIRReadableLocalNamesWithStatics(p,fn,namesToReserve,t.staticNames)
 	if err!=nil{return "",err}
 	for id:=range names{if !bindingSeen[id]{return "",fmt.Errorf("missing readable local declaration %d",id)}}
 	var final strings.Builder
