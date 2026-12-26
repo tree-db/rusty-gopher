@@ -1,0 +1,3 @@
+module example.org/resourcerawstringmethodinputs
+
+go 1.23

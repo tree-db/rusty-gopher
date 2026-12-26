@@ -1,0 +1,28 @@
+package library
+import "errors"
+
+var Missing=errors.New("missing")
+type Alias=string
+type Named string
+type Record struct{ key,tag string; revision int }
+
+func Open(seed string,found bool)(*Record,error){
+    if !found{return nil,Missing}
+    return &Record{key:seed,tag:seed},nil
+}
+func ScalarOpen(found bool)(*Record,error){
+    if !found{return nil,Missing}
+    return &Record{},nil
+}
+func(r *Record) Put(key string,revision int,tag Alias)string{
+    old:=r.key;r.key=key;r.tag=tag;r.revision=revision
+    return old
+}
+func(r *Record) Match(key Alias,tag string)bool{return r.key==key&&r.tag==tag}
+func(r *Record) Key()string{return r.key}
+func(r *Record) Tag()Alias{return r.tag}
+func(r *Record) Revision()int{return r.revision}
+func(r *Record) NamedInput(key Named)bool{return false}
+func(r *Record) Mixed(key string,tag []byte)bool{return false}
+func(r *Record) ByteOutput(key string)[]byte{return []byte(key)}
+func(r *Record) ErrorOutput(key string)([]byte,error){return nil,Missing}
