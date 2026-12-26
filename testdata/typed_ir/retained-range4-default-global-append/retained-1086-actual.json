@@ -1,0 +1,93 @@
+{
+  "cases": [
+    {
+      "comparison": "exact-raw-streams-and-status",
+      "id": "range4",
+      "mapped": {
+        "path": "src/go/range4.rs",
+        "sha256": "00a697df7ba8a1047aab6e35be80f01e777ae4d64ecb982f3305d08992f1a52b"
+      },
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": false,
+      "neutral_native_executed": false,
+      "prior_primary": {
+        "code": "typed-ir-unsupported",
+        "column": 10,
+        "detail": "typed memory: append needs the authenticated Go target heap-growth profile",
+        "line": 184,
+        "path": "range4.go"
+      },
+      "profiles": {
+        "debug": {
+          "binary_sha256": "9e380f987312df6c35c5293efb2caab69c79dcd67d8d47838687e5eb8e96be35",
+          "build": {
+            "exit": 0,
+            "stderr": "ae1c27cde914fcad75b8362e8e1bc42c24327680c595ab37793582a3b0dd8ee6",
+            "stdout": "3cbf97c5e4d59a93277878f02150d314c4bdf8ecbdae8c0283eed2648ca57264"
+          },
+          "dep_info_sha256": "7ec04ded98a42381b1fef8fd1c6adc3880450eeaaceea7811db9a4f34e719c22",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "c9c1843ef0324c06a70e70d455a1a4bbb58ba63b7f2ab9183b490306adf7889b",
+          "build": {
+            "exit": 0,
+            "stderr": "34d824d805bfdcf18ddbd91b1ca6fb395ee3118c63637509186f7c6888e8bce5",
+            "stdout": "2e4aa1bedff6bca2804b015b7dc80d3b6518ec65e94abb1fe3b2c091732579bd"
+          },
+          "dep_info_sha256": "10d81006c94e70bca1d3de7236f901dd3a608ef3d3c983c02839cdb3dd28575f",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        }
+      },
+      "retained_neutral_oracle": false,
+      "source_sha256": "756d0d1be457e22f6efe95c579cf4f8685b6972e3a9328f1be8e0936fc81569a",
+      "status": "pass",
+      "translation": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+      }
+    }
+  ],
+  "compiler_sha256": "3fb5846fab659176d1ddf2e77dca28b330b351b56e791c60f774d803db57b10d",
+  "go": "go version go1.26.3 linux/amd64",
+  "go_compiler_source_pins": [],
+  "native_reexecution": false,
+  "prior_candidate": {
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 10,
+      "detail": "typed memory: append needs the authenticated Go target heap-growth profile",
+      "line": 184,
+      "path": "range4.go"
+    },
+    "path": "testdata/typed_ir/default-global-append/retained-1080.json",
+    "sha256": "77577f4b0a58ce5d197ece1bca6072f41bc30c8865a3c386db187ed05b2e7946"
+  },
+  "prior_native": {
+    "artifact": 17870752741,
+    "artifact_sha256": "6ee3e6783e3c71ce44d5fdac2d9cddf20bd6bd3bac27b0697ed16cb9982a8d09",
+    "pr": 1063,
+    "receipt_path": "testdata/typed_ir/default-global-append/retained-1063.json",
+    "receipt_sha256": "8addcd9667ded3ed2af6463d5970a312fcc0567e24a4b25a5b00a70abdd9a3eb",
+    "run": 51843326908
+  },
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "selection_sha256": "b57c8f62578b8f16eba892b7e24bcf4f0024eb0bc48428917cfa9dabb13ddc0d"
+}

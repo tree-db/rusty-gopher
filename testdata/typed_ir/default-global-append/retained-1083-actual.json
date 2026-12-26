@@ -1,0 +1,447 @@
+{
+  "cases": [
+    {
+      "comparison": "exact-raw-streams-and-status",
+      "id": "global-int-capacity-and-alias",
+      "mapped": {
+        "path": "src/go/main.rs",
+        "sha256": "5d6bf52faf7b1c5aa9c0546fb32f2edc0f57520a1bc8ae34d04f835b241ceb30"
+      },
+      "native": {
+        "exit": 0,
+        "stderr": "e59a36de54477ec6e573eed1179f2a3f41b9c339ccad7f442a05692e290798bf",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "profiles": {
+        "debug": {
+          "binary_sha256": "29359e995561853aa43c39f5cca162daca412de1a0175bf26d0a688d11dd4fad",
+          "build": {
+            "exit": 0,
+            "stderr": "2be9283b44d0336f1842df34f284eb743fdd1858d58fa7ac830d28a9f6a47138",
+            "stdout": "8ba9182364803a6ca1cdd5bd10d15611ef45bb3126c59a68abfbbb802b1bca84"
+          },
+          "dep_info_sha256": "2ff64ee88e7f6590f1dfc6b047e75a0343da93cd7593946acbf8eb33181e9e8f",
+          "run": {
+            "exit": 0,
+            "stderr": "e59a36de54477ec6e573eed1179f2a3f41b9c339ccad7f442a05692e290798bf",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "234e2a1883050a1b157e7603ab109e23f6c870243f9d3fd5e0d2cce8de9671b3",
+          "build": {
+            "exit": 0,
+            "stderr": "e37b259129741b513c32f45b10e2c0ed261ebdcd096e7d7450bf6f3f8b1714fe",
+            "stdout": "bd424b6c41895dd884a85e241dc7eb4109e4be3d7f0d4a1f89f9b126a9db2bb5"
+          },
+          "dep_info_sha256": "966c229beb52a000920c67e49bb2d29b0a54c54390062e9a289dbed0108f8a54",
+          "run": {
+            "exit": 0,
+            "stderr": "e59a36de54477ec6e573eed1179f2a3f41b9c339ccad7f442a05692e290798bf",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        }
+      },
+      "retained_neutral_oracle": false,
+      "source_sha256": "84f695280a5354a6752fe5bf52fa3ccdfbd72cdab5dffe4bc5bd06211ae72c0e",
+      "status": "pass",
+      "translation": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+      }
+    },
+    {
+      "comparison": "exact-raw-streams-and-status",
+      "id": "global-primitive-widths-fixed-count",
+      "mapped": {
+        "path": "src/go/main.rs",
+        "sha256": "f8e4572b632b36d9bde4b3f2d225d09a0640151446781935c1d21a32815a9bc3"
+      },
+      "native": {
+        "exit": 0,
+        "stderr": "203f639ff8c31fc500f456ef2fc6bf884abea4f0c70f151500ad2a362299e415",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "profiles": {
+        "debug": {
+          "binary_sha256": "e46a0156e2697e71f64e824dc407fe2e59b58d336d73d9af115e990d42243189",
+          "build": {
+            "exit": 0,
+            "stderr": "a57d58ee1f52302ce755e5a52438dc1b3e3cff512a8a6fced71daf925a991da2",
+            "stdout": "b535c0b4a676670480a917ae1637217225a5426405eb48fe29357f9250b04fde"
+          },
+          "dep_info_sha256": "489999bb4501c62baa276d3ed23bad0b7b8269142610bc6b51f2198258b96a67",
+          "run": {
+            "exit": 0,
+            "stderr": "203f639ff8c31fc500f456ef2fc6bf884abea4f0c70f151500ad2a362299e415",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "197e945aea1fc1097a5e1f03da6565688ab47edd91aee8677171a0fd27ff7347",
+          "build": {
+            "exit": 0,
+            "stderr": "6f8d2e87a5b91fe6c96884053b988a538ba151ee09785fde407cbd7c0421fe9d",
+            "stdout": "a05ff904fd7fdfd53290f523a5d475eedfa84577ed38120c603a072be4c08cd0"
+          },
+          "dep_info_sha256": "9cdd9fa5cfda4b19537990c6084bb339d55b78df9a5908eac8bef34d63494220",
+          "run": {
+            "exit": 0,
+            "stderr": "203f639ff8c31fc500f456ef2fc6bf884abea4f0c70f151500ad2a362299e415",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        }
+      },
+      "retained_neutral_oracle": false,
+      "source_sha256": "ffe518249fc5b1427361c9e7066fd6c9ec86549fde0ef626d0e34ac5b42a80dc",
+      "status": "pass",
+      "translation": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+      }
+    },
+    {
+      "batch_sha256": "ff19022c6b8c0a072969e5e05028a68c1c0cc379a1c62b3326698bdd11d8d080",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 27,
+        "detail": "typed memory: append needs the authenticated Go target heap-growth profile",
+        "line": 2,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "typed memory: append needs the authenticated Go target heap-growth profile",
+      "id": "default-local-self-append",
+      "native": {
+        "exit": 0,
+        "stderr": "aca8cbbe96ba89bf0fd068d4b4069213909923c48085dca9e63b124bc1544bcb",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "e11cebfc22bf61933fe604fc261fa67b283c8675304def738abc144062bb1263",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "c3a832bda8b98f6fb10f40aef570982519e99fb9b70f3524d866debdbcffad56",
+        "stdout": "294d34d91d18615c5da26e506cceeb5f6031b4b117a63cbf8b16bd5beae4265c"
+      }
+    },
+    {
+      "batch_sha256": "559050e5ee11ea9241e23c0ec2ffcbef25b24bfd968a627e206a0f6fa886fa5c",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 15,
+        "detail": "typed memory: append needs the authenticated Go target heap-growth profile",
+        "line": 3,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "typed memory: append needs the authenticated Go target heap-growth profile",
+      "id": "different-global-append",
+      "native": {
+        "exit": 0,
+        "stderr": "3f11ad6bbc7ecca0b2416b713dee77f1a635c00aaeaa946e14cde1c2bfae56d5",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "618bb6487305d79dbe0a025a9d7e65a8df68b910f4d60c28544974e136fef5ce",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "6b942b67d0ce01ab175ea2518f08ec860ec27b45c51f6601337a8a73b4cda5ec",
+        "stdout": "e67fa44083c74c61f6262808ef087e3fc62ea838c8bd003fc38e5d02f21b0fd0"
+      }
+    },
+    {
+      "batch_sha256": "20405b477958ba0bea6e03e51f36591908f97e5be1c00b0c2315077da434c82e",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 29,
+        "detail": "typed memory: append needs the authenticated Go target heap-growth profile",
+        "line": 3,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "typed memory: append needs the authenticated Go target heap-growth profile",
+      "id": "spread-global-append",
+      "native": {
+        "exit": 0,
+        "stderr": "f65ceaae246de02135c1326ff5188bdd166c9749c021c91e49c0b9a79f9c7262",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "fd18d8441e730c77c5b2ab06ad3b0e077a1cb3ff83d667c38aca273bfdf780f1",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "eb5fb789be043d466f997f7daf9ec6c0e6751d1a169fb2b9efdf2568f47035cc",
+        "stdout": "c6492b8db38d07fd3f9943b1dee32dae8e0626001ef4f2893ddcb9de4542f35e"
+      }
+    },
+    {
+      "batch_sha256": "938a89ae45ad7b31da95ba0159407946695f139b4f2c26ed8e0fdb4e05fa89df",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 21,
+        "detail": "typed memory: append needs the authenticated Go target heap-growth profile",
+        "line": 3,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "typed memory: append needs the authenticated Go target heap-growth profile",
+      "id": "global-field-append",
+      "native": {
+        "exit": 0,
+        "stderr": "3f11ad6bbc7ecca0b2416b713dee77f1a635c00aaeaa946e14cde1c2bfae56d5",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "7dd6f44c28e959154d86b69e58ba2020087749f71301b5a71c9a13594df3a367",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "b91a7be849cea04cf04b20c7f00656276e69f65726e9db1d22e61da26cfead8f",
+        "stdout": "f6d0801420135e4a1ac042661f2a2e71cb9e25de66d7d62cf5a77e7fe6dd67dc"
+      }
+    },
+    {
+      "batch_sha256": "484e9c79e6218c03c053bf6f6813be603a333a3196dc51c93f376d5c0c560440",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 40,
+        "detail": "typed memory: append needs the authenticated Go target heap-growth profile",
+        "line": 4,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "typed memory: append needs the authenticated Go target heap-growth profile",
+      "id": "global-effectful-append-argument",
+      "native": {
+        "exit": 0,
+        "stderr": "3f11ad6bbc7ecca0b2416b713dee77f1a635c00aaeaa946e14cde1c2bfae56d5",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "095d1574cad92112b1da3d9a5d48ff1e277855bab7684641a1c91d580f340ee5",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "812b9a485950a1a6fa0058ebe45e5811430128117b2791676f6dc74ee3362199",
+        "stdout": "b8ad6cf0bc381d8694102cd5a3249b4564ab2a3bbe423f4c2a2b56b4a14a23c5"
+      }
+    },
+    {
+      "batch_sha256": "abac75bbcce498b9a1957e7deb696d0804639b3c75e4301bba12e688de12c80d",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 20,
+        "detail": "typed memory: append needs the authenticated Go target heap-growth profile",
+        "line": 3,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "typed memory: append needs the authenticated Go target heap-growth profile",
+      "id": "global-pointer-element-append",
+      "native": {
+        "exit": 0,
+        "stderr": "a7c6882a45dbaefd37c17f1da98fee82c0ba4fa5d79908d624741725ff887328",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "7500e69eb92bdaaaa7399d357d7351476e376a34edb6f124589f489411691ff3",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "9efdaa544ae8fbe4bc988a3835c5aaf2e2786a5db5366804f1d037daf16075b6",
+        "stdout": "c400e7a55cf025c40c2ff1c049424b7be2ab5d38048f4e6e0284dde83c6cee97"
+      }
+    },
+    {
+      "batch_sha256": "1f6c2f2b75ed2986d4bc19b2895a176ed482621bda5541c3a0d38b2bbc4dfacf",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 15,
+        "detail": "typed memory: append needs the authenticated Go target heap-growth profile",
+        "line": 4,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "typed memory: append needs the authenticated Go target heap-growth profile",
+      "id": "global-named-slice-append",
+      "native": {
+        "exit": 0,
+        "stderr": "3f11ad6bbc7ecca0b2416b713dee77f1a635c00aaeaa946e14cde1c2bfae56d5",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "101ab0b9dc4ef0a786241207e795855f558421d81874fcf49b8050dcdb809bc6",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "765dcadbf3ad6c2714f52afbf41098936b3f835547ad882082d0d705071480a6",
+        "stdout": "15540fed8be0ec9f8c4cf32bf3fe61dd86b00f84a0aac4caa57d90a031223dac"
+      }
+    },
+    {
+      "batch_sha256": "ce8ea2f7337dd858f06e9a936b974352196cf1049f6366243b2708eb9ea79599",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 20,
+        "detail": "typed memory: append needs the authenticated Go target heap-growth profile",
+        "line": 3,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "typed memory: append needs the authenticated Go target heap-growth profile",
+      "id": "global-append-source-worker",
+      "native": {
+        "exit": 0,
+        "stderr": "a7c6882a45dbaefd37c17f1da98fee82c0ba4fa5d79908d624741725ff887328",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "23b1ec8b0577b117e5098f57ad507132a041e72a4b8acc355d1ae84577e4113e",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "9efdaa544ae8fbe4bc988a3835c5aaf2e2786a5db5366804f1d037daf16075b6",
+        "stdout": "bc480a0cd760ade2fc38d40209645c7b29694f5c98f13119a404feafc797f323"
+      }
+    }
+  ],
+  "compiler_sha256": "3fb5846fab659176d1ddf2e77dca28b330b351b56e791c60f774d803db57b10d",
+  "go": "go version go1.26.3 linux/amd64",
+  "go_compiler_source_pins": [
+    {
+      "bytes": 269878,
+      "git": "3da43e715e7df6116c3b0df898b6283b8f2bdefa",
+      "path": "src/cmd/compile/internal/ssagen/ssa.go",
+      "sha256": "d83c6e8be402c91de44bd628edf3246478d4dc67ac08a11593c034e39355adbe"
+    },
+    {
+      "bytes": 22262,
+      "git": "4a2b7c5434f210dcae99603c606c58fb8dce0c21",
+      "path": "src/cmd/compile/internal/base/flag.go",
+      "sha256": "796554ec94a3b6eae434ba0cacb4b5cf74c15b6323c593e71e4c818b44015c73"
+    },
+    {
+      "bytes": 45322,
+      "git": "4b0e36da8592754c16e78362d6d7fa1eee5dfe08",
+      "path": "src/cmd/compile/internal/walk/order.go",
+      "sha256": "abf222c7c12329e5ac311fb38f1379ee6c7702bf6a424532d85e3a402f6f77cd"
+    },
+    {
+      "bytes": 20788,
+      "git": "63b6a1d2c14163c216974daf9704e4f1c9dda8bb",
+      "path": "src/cmd/compile/internal/walk/assign.go",
+      "sha256": "ad64ad355f2dd92f9e240e4d31990ef704bcc8077157fc1f223205f66996ab31"
+    },
+    {
+      "bytes": 35683,
+      "git": "c698caddce91f2da4bb4248af77d41973b9238bb",
+      "path": "src/cmd/compile/internal/walk/builtin.go",
+      "sha256": "25feb9dedc767bf2564fb4e83b49162a2da6d6ad35f8d817f53f3fd9807049f9"
+    },
+    {
+      "bytes": 30023,
+      "git": "2794671c73bc7bf59ea8f713f1c4aa3b988b0cfd",
+      "path": "src/cmd/compile/internal/walk/expr.go",
+      "sha256": "6741044782783f9ad9930d3f6111e6f6c4fe16993ad158d285e3233e8c55ef62"
+    },
+    {
+      "bytes": 33864,
+      "git": "f32998f333ea46e7bca753ee068249e38e97d8e6",
+      "path": "src/cmd/compile/internal/ir/expr.go",
+      "sha256": "a2f3c1809dfde0fbdd5d4c814b35ca6671b71709bc0a5a7d79ef8a7ed2e8fd50"
+    },
+    {
+      "bytes": 14506,
+      "git": "63f1b1c931c7b412d93760c899c24c07787f6e31",
+      "path": "src/cmd/compile/internal/ir/name.go",
+      "sha256": "4d382f61add33b9053c8702c8dc5dda16832ab612b87d0cc6d6e4a26578d7be5"
+    },
+    {
+      "bytes": 114646,
+      "git": "d7dd58d8caafe8beddda21690f4e30622811853f",
+      "path": "src/cmd/compile/internal/noder/reader.go",
+      "sha256": "93ece30388d9e6ec2eb2d7e9bb42a08fa093467c5efc0daf56d98797f2b00ba4"
+    }
+  ],
+  "native_reexecution": false,
+  "prior_candidate": {
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 10,
+      "detail": "typed memory: append needs the authenticated Go target heap-growth profile",
+      "line": 184,
+      "path": "range4.go"
+    },
+    "path": "testdata/typed_ir/default-global-append/retained-1080.json",
+    "sha256": "77577f4b0a58ce5d197ece1bca6072f41bc30c8865a3c386db187ed05b2e7946"
+  },
+  "prior_native": {
+    "artifact": 17870752741,
+    "artifact_sha256": "6ee3e6783e3c71ce44d5fdac2d9cddf20bd6bd3bac27b0697ed16cb9982a8d09",
+    "pr": 1063,
+    "receipt_path": "testdata/typed_ir/default-global-append/retained-1063.json",
+    "receipt_sha256": "8addcd9667ded3ed2af6463d5970a312fcc0567e24a4b25a5b00a70abdd9a3eb",
+    "run": 51843326908
+  },
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "selection_sha256": "77253be387ffad29a39ba30087a6ca96e09698a7b43c623f308784212d2d360c"
+}

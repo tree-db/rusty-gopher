@@ -87,8 +87,22 @@ func runTypedIROwnedArchiveRunnable(src,selector,out string,input *typedIROwnedA
   if err:=typedIROwnedArchivedObserverOnlyRegenerationPaths(p.Compiler.root,fresh,input.regenRequest);err!=nil{refuse("caller_regeneration_fresh_output",err,observed)}
   if err:=input.regenRequest.recheck();err!=nil{refuse("caller_regeneration_prior_recheck",err,observed)}
  }else if len(files[typedIROwnedArchivedObserverOnlyRegenerationPath])!=0{refuse("final_output",fmt.Errorf("unexpected caller regeneration receipt"),observed)}
+ // Recheck the exact same transaction after all staging writes and
+ // immediately before the final rename, not just before staging.
+ // The publisher removes its stage and does not rename on failure.
+ beforeRename:=func()error{
+  if err:=input.recheck();err!=nil{return err}
+  if err:=typedIROwnedV11RecheckSourceOnly(owned,p);err!=nil{return err}
+  checked,err:=p.archiveSource.output(fresh);if err!=nil||checked!=fresh{return fmt.Errorf("changed exact fresh observer destination before final rename")}
+  checked,err=typedIRSelectedSourceOutput(p.Compiler.root,fresh);if err!=nil||checked!=fresh{return fmt.Errorf("changed exact source/output separation before final rename")}
+  if regeneration!=nil{
+   if err:=typedIROwnedArchivedObserverOnlyRegenerationPaths(p.Compiler.root,fresh,input.regenRequest);err!=nil{return err}
+   if err:=input.regenRequest.recheck();err!=nil{return err}
+  }
+  return nil
+ }
  p.Compiler.files=files
- if err:=p.Compiler.publishFiles(fresh,"none");err!=nil{refuse("publication",err,observed)}
+ if err:=p.Compiler.publishFilesChecked(fresh,"none",beforeRename);err!=nil{refuse("publication",err,observed)}
  if regeneration!=nil{
   if err:=input.regenRequest.recheck();err!=nil{fail("typed-ir-owned-observer-regeneration-postpublication",fmt.Sprintf("fresh output was published, but previous immutable input post-publication recheck failed: %v",err))}
  }
