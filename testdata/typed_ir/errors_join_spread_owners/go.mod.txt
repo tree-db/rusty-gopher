@@ -1,0 +1,3 @@
+module example.test/joinowners
+
+go 1.26.3

@@ -1,0 +1,96 @@
+package main
+
+import "errors"
+
+// Independent ordinary local capability control. No external provider,
+// archive path, files, locks, concurrency or storage are admitted.
+type Location struct {
+ Offset uint64
+ Length uint32
+ FileID uint32
+}
+type Reader interface {
+ Read(Location,[]byte)([]byte,bool,error)
+}
+type KeyReader interface {
+ ReadKey(Location,[]byte,[]byte)([]byte,bool,error)
+}
+var Missing=errors.New("read")
+var TypedNil=errors.New("read")
+var Other=errors.New("read")
+
+type Store struct {
+ raw []byte
+ reads int
+ keys int
+}
+
+func(s *Store) finish(loc Location,dst []byte)([]byte,bool,error){
+ if loc.Offset==0||loc.FileID==9{return nil,false,Other}
+ if loc.Length==0{return []byte{},false,nil}
+ if dst!=nil&&cap(dst)>=len(s.raw){
+  out:=dst[:len(s.raw)]
+  copy(out,s.raw)
+  return out,true,nil
+ }
+ return s.raw,false,nil
+}
+func(s *Store) Read(loc Location,dst []byte)([]byte,bool,error){
+ if s==nil{return nil,false,TypedNil}
+ s.reads++
+ return s.finish(loc,dst)
+}
+func(s *Store) ReadKey(loc Location,key,dst []byte)([]byte,bool,error){
+ if s==nil{return nil,false,TypedNil}
+ s.keys++
+ if key==nil{return nil,false,Missing}
+ if len(key)==0{return []byte{},false,nil}
+ return s.finish(loc,dst)
+}
+
+type Alternate struct { raw []byte }
+func(a Alternate) Read(loc Location,dst []byte)([]byte,bool,error){
+ if loc.FileID==9{return nil,false,Other}
+ return a.raw,false,nil
+}
+
+type Owner struct {
+ keyed KeyReader
+ primary Reader
+ fallback Reader
+}
+func(o *Owner) Fetch(loc Location,key,dst []byte)([]byte,bool,error){
+ if o==nil{return nil,false,Missing}
+ if o.keyed!=nil{return o.keyed.ReadKey(loc,key,dst)}
+ if o.primary!=nil{return o.primary.Read(loc,dst)}
+ if o.fallback!=nil{return o.fallback.Read(loc,dst)}
+ return nil,false,Missing
+}
+func sample(v []byte)int{
+ if len(v)==0{return -1}
+ return int(v[0])
+}
+func back(v []byte)int{
+ if cap(v)==0{return -1}
+ return int(v[:cap(v)][0])
+}
+func reads(s *Store)int{if s==nil{return 0};return s.reads}
+func keys(s *Store)int{if s==nil{return 0};return s.keys}
+func observe(label string,o *Owner,loc Location,key,dst,watch []byte,p,k *Store){
+ out,used,err:=o.Fetch(loc,key,dst)
+ println(label,out==nil,len(out),cap(out),used,err==nil,err==Missing,err==TypedNil,err==Other,sample(out),sample(watch),back(dst),reads(p),keys(k))
+ if len(out)>0{out[0]=90}
+ println("after",sample(out),sample(watch),back(dst))
+ println("raw",string(out))
+}
+func main(){
+ // One new dynamic dispatch scenario: the same owner and primary Read
+ // source site receive two different concrete dynamic receiver types.
+ loc:=Location{Offset:1099511627801,Length:2,FileID:1}
+ p:=&Store{raw:[]byte{101,102}}
+ a:=Alternate{raw:[]byte{103,104,105}}
+ o:=&Owner{primary:p}
+ observe("primary-pointer-new",o,loc,nil,nil,p.raw,p,nil)
+ o.primary=a
+ observe("primary-value-new",o,loc,nil,nil,a.raw,p,nil)
+}

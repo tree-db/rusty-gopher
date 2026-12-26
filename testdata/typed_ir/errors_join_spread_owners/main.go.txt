@@ -1,0 +1,30 @@
+package main
+
+import "errors"
+
+var initialized = errors.Join([]error{errors.New("init")}...)
+
+type Causes []error
+
+var indexCalls int
+func index(e error) int {
+    indexCalls++
+    if e.Error() == "range" { return 0 }
+    return 1
+}
+func seq(yield func(error) bool) {
+    if !yield(errors.New("payload")) { return }
+}
+
+func main() {
+    println("init", initialized.Error())
+    named := Causes{nil, errors.New("named")}
+    joined := errors.Join(named...)
+    println("named", joined.Error(), errors.Is(joined, named[1]))
+    nilSpread := errors.Join(nil...)
+    println("nilspread", nilSpread == nil)
+    xs := []error{errors.New("range")}
+    dst := make([]error, 2)
+    for dst[index(errors.Join(xs...))] = range seq {}
+    println("range", dst[0].Error(), dst[1] == nil, indexCalls)
+}

@@ -1,0 +1,70 @@
+package main
+
+import "errors"
+
+type marker struct {
+    calls int
+    message string
+}
+
+func (m *marker) Error() string {
+    if m == nil { return "typed-nil" }
+    m.calls++
+    return m.message
+}
+
+type many interface { Unwrap() []error }
+
+func observe(label string, e error) {
+    if e == nil {
+        println(label, true, 0)
+        return
+    }
+    text := e.Error()
+    println(label, false, len(text))
+    println("raw", text)
+}
+
+func main() {
+    var zero error
+    var nilMarker *marker
+    var typedNil error = nilMarker
+    a := errors.New("same")
+    b := errors.New("same")
+    c := errors.New("different")
+    empty := errors.Join()
+    allnil := errors.Join(nil, zero)
+    observe("empty", empty)
+    observe("allnil", allnil)
+    println("nil-is", errors.Is(empty, zero), errors.Is(a, zero), errors.Is(zero, a))
+    one := errors.Join(a)
+    otherOne := errors.Join(a)
+    observe("one", one)
+    println("one-id", one == a, one == otherOne, one == one, errors.Is(one, a), errors.Is(one, b), errors.Unwrap(one) == nil)
+    oneParts := one.(many).Unwrap()
+    println("one-parts", len(oneParts), cap(oneParts), oneParts[0] == a)
+
+    m := &marker{message: "mutable"}
+    var marked error = m
+    args := []error{nil, a, marked, a, typedNil}
+    joined := errors.Join(args...)
+    args[1] = c
+    println("before", m.calls)
+    parts := joined.(many).Unwrap()
+    println("parts", len(parts), cap(parts), parts[0] == a, parts[1] == marked, parts[2] == a, parts[3] == typedNil)
+    observe("joined", joined)
+    println("after", m.calls)
+    println("is", errors.Is(joined, a), errors.Is(joined, b), errors.Is(joined, c), errors.Is(joined, typedNil), errors.Is(joined, zero), errors.Is(joined, joined))
+    nested := errors.Join(joined, one, b)
+    nestParts := nested.(many).Unwrap()
+    println("nested-parts", len(nestParts), cap(nestParts), nestParts[0] == joined, nestParts[1] == one, nestParts[2] == b)
+    observe("nested", nested)
+    println("nested-calls", m.calls)
+    println("nested-is", errors.Is(nested, a), errors.Is(nested, b), errors.Is(nested, c), errors.Is(nested, typedNil), errors.Is(nested, one), errors.Is(nested, otherOne))
+    parts[0] = c
+    again := joined.(many).Unwrap()
+    println("shared", again[0] == c, again[2] == a, args[1] == c)
+    observe("mutated", joined)
+    println("mutated-calls", m.calls)
+    println("mutated-is", errors.Is(joined, a), errors.Is(joined, c), errors.Is(nested, c), errors.Is(joined, b), errors.Unwrap(nested) == nil)
+}
