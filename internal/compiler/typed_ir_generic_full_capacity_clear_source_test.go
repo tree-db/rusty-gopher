@@ -48,7 +48,7 @@ func main(){
     p,b,q,_,e:=typedIRRecursiveAcyclicSourcePrepare(root)
     if e!=nil||p==nil||b==nil||q==nil{t.Fatal("actual ordinary generic source preparation",e)}
     specializations:=map[IRInstanceID]types.Type{}
-    type selectedEmission struct{ fn *IRFunction; ops []IRInstr; term IRTerminator; views [2]IRInstr }
+    type selectedEmission struct{ fn *IRFunction; lines []string; views [2]IRInstr }
     selected:=map[IRInstanceID]selectedEmission{}
     for _,f:=range p.Functions{
         if f==nil||f.Decl==nil||f.Decl.Name==nil||f.Decl.Name.Name!="recycle"{continue}
@@ -177,7 +177,35 @@ func main(){
             zero.op.Results[0]!=zeroIR.op.Inputs[1]||zero.op.Constant==nil||constant.Sign(zero.op.Constant)!=0||
             stores!=1||returned!=1{t.Fatal("actual literal zero high bound and full-cap return")}
         if e=verifyTypedIRFunction(p,f);e!=nil{t.Fatal("actual ordinary generic concrete function",e)}
-        selected[f.Instance]=selectedEmission{f,[]IRInstr{fullLoad.op,capLoad.op,capIR.op,fullIR.op,fullStore,clearLoad.op,clearIR.op,zeroLoad.op,zero.op,zeroIR.op},returnTerm,[2]IRInstr{fullIR.op,zeroIR.op}}
+        // Build the expected physical operations independently from
+        // the exact source-authenticated SSA results and local slots.
+        // Only the repository's stable identifier naming convention
+        // is shared; no instruction or terminator renderer is used.
+        localName:=func(slot IRSymbolID)string{
+            return fmt.Sprintf("v_%d_%s",slot,name(p.Symbols[slot].Name))
+        }
+        original:=localName(f.Params[0])
+        saved:=localName(fullSlot)
+        loadLine:=func(result IRValueID,slot string)string{
+            return fmt.Sprintf("t_%d = (%s).load();",result,slot)
+        }
+        viewLine:=func(view IRInstr)string{
+            return fmt.Sprintf("t_%d = (t_%d).view(None, Some(i64::try_from(t_%d.clone()).unwrap_or(-1)), None);",
+                view.Results[0],view.Inputs[0],view.Inputs[1])
+        }
+        selected[f.Instance]=selectedEmission{f,[]string{
+            loadLine(fullLoad.op.Results[0],original),
+            loadLine(capLoad.op.Results[0],original),
+            fmt.Sprintf("t_%d = (t_%d).cap();",capIR.op.Results[0],capIR.op.Inputs[0]),
+            viewLine(fullIR.op),
+            fmt.Sprintf("(%s).store((t_%d).clone());",saved,fullStore.Inputs[0]),
+            loadLine(clearLoad.op.Results[0],saved),
+            fmt.Sprintf("(t_%d).clear();",clearIR.op.Inputs[0]),
+            loadLine(zeroLoad.op.Results[0],saved),
+            fmt.Sprintf("t_%d = (0i64);",zero.op.Results[0]),
+            viewLine(zeroIR.op),
+            fmt.Sprintf("return t_%d.clone();",returnTerm.Inputs[0]),
+        },[2]IRInstr{fullIR.op,zeroIR.op}}
     }
     if len(specializations)!=2{t.Fatal("actual distinct scalar and pointer element instantiations",len(specializations))}
     scalar,pointer:=0,0
@@ -226,21 +254,13 @@ func main(){
             lastView=where
         }
         consumed:=0
-        for _,op:=range plan.ops{
-            rendered,err:=renderer.instruction(op)
-            if err!=nil{t.Fatal("actual selected ordinary instruction re-render",err)}
-            line:=strings.TrimSpace(rendered)
+        for _,line:=range plan.lines{
             if line==""||strings.Count(body,line)!=1{
-                t.Fatal("actual single selected physical source operation",id,op.Op,line)
+                t.Fatal("actual single independently expected physical source operation",id,line)
             }
             relative:=strings.Index(body[consumed:],line)
-            if relative<0{t.Fatal("actual ordered physical source operation",id,op.Op,line)}
+            if relative<0{t.Fatal("actual ordered independently expected physical source operation",id,line)}
             consumed+=relative+len(line)
-        }
-        rendered,err:=renderer.terminator(plan.term)
-        line:=strings.TrimSpace(rendered)
-        if err!=nil||line==""||strings.Count(body,line)!=1||!strings.Contains(body[consumed:],line){
-            t.Fatal("actual physical zero-length selected result after clear",id,line,err)
         }
     }
 }
