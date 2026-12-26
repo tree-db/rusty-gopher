@@ -33,13 +33,16 @@ jobs:
           test "$(git rev-parse HEAD^1^{tree})" = '1eea7467716b67635ac73299ee85b5f3bcc5a372'
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
-          test "$(git rev-parse HEAD:internal/compiler)" = '3fec0f6c4f2ed8b5fc53796496f32f3d7349a925'
+          test "$(git rev-parse HEAD:internal/compiler)" = 'f25afaa200f37b8bc8039de950cdaa2f6b94cb77'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = 'a2944a6335a58ebc4d770bdf36f0e64315fde584'
-          paths="$(printf '%s\n' '.github/workflows/typed-ir-atomic-pointer-computed-index-neutral.yml' 'scripts/verify/verify-typed-ir-atomic-pointer-computed-index-neutral.py' 'testdata/typed_ir/atomic_pointer_computed_index_neutral/go.mod.txt' 'testdata/typed_ir/atomic_pointer_computed_index_neutral/main.go.txt')"
+          paths="$(printf '%s\n' '.github/workflows/typed-ir-atomic-pointer-computed-index-neutral.yml' 'internal/compiler/typed_ir_checked_pure_integer_expression_region.go' 'internal/compiler/typed_ir_stock_atomic_pointer_field_index_located_source_test.go' 'internal/compiler/typed_ir_stock_atomic_pointer_slice.go' 'scripts/verify/verify-typed-ir-atomic-pointer-computed-index-neutral.py' 'testdata/typed_ir/atomic_pointer_computed_index_neutral/go.mod.txt' 'testdata/typed_ir/atomic_pointer_computed_index_neutral/main.go.txt')"
           test "$(git diff --name-only --no-renames "$expected_base" "$EVENT_HEAD" | LC_ALL=C sort)" = "$paths"
           test "$(git hash-object testdata/typed_ir/atomic_pointer_computed_index_neutral/go.mod.txt)" = '6a3abf4282281eca62dba4c5a3aaceca5820d29a'
-          test "$(git hash-object testdata/typed_ir/atomic_pointer_computed_index_neutral/main.go.txt)" = 'a8ad03c4e1c5deaef00b0e16e7f58331e4c52637'
-          test "$(git hash-object scripts/verify/verify-typed-ir-atomic-pointer-computed-index-neutral.py)" = 'a3f15b6fbcaf846a5addb13ff3a0d16bc2e1cbc8'
+          test "$(git hash-object testdata/typed_ir/atomic_pointer_computed_index_neutral/main.go.txt)" = '08e0ebfb94c71d2487141ae9f0aec8d9b7cc6d3f'
+          test "$(git hash-object scripts/verify/verify-typed-ir-atomic-pointer-computed-index-neutral.py)" = '80ae35313c2febedd7a522356f02144154f6cca6'
+          test "$(git hash-object internal/compiler/typed_ir_checked_pure_integer_expression_region.go)" = 'f94bfab4705dfe6b9ff69ea212ced0b7db5f3061'
+          test "$(git hash-object internal/compiler/typed_ir_stock_atomic_pointer_slice.go)" = 'c48746cc85150511ad232e95d7eb26c9e0646604'
+          test "$(git hash-object internal/compiler/typed_ir_stock_atomic_pointer_field_index_located_source_test.go)" = '42984508a03bef737e36d9468ca8dcecbb5f815c'
           python3 -B -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/verify-typed-ir-atomic-pointer-computed-index-neutral.py").read_text(encoding="utf-8"))'
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
