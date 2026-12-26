@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "id": "ordinary-region-local-channel-identity-with-nonsend-element",
+      "source": "package main\ntype Local chan []int\nfunc worker(c chan any){c<-uint16(9)}\nfunc main(){wire:=make(chan any,1);go worker(wire);local:=make(Local,2);var a any=local;var b any=local;var other any=make(Local,2);var nilLocal Local;var boxedNil any=nilLocal;v,ok:=a.(Local);println(a==b,a==other,boxedNil==nil,boxedNil==any(nilLocal),ok,v==local,len(local),cap(local),(<-wire).(uint16))}\n",
+      "expected": "true false false true true true 0 2 9\n",
+      "markers": [
+        "crate::go_interface::InterfaceValue",
+        "crate::go_channel::Chan<",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_interface.rs",
+        "go_channel.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "ordinary-region-channel-direct-helper-directional-identity",
+      "source": "package main\ntype Box chan []int\nfunc convert(c Box)(chan<- []int,<-chan []int){return c,c}\nfunc worker(c chan any){c<-int16(4)}\nfunc main(){wire:=make(chan any,1);go worker(wire);local:=make(Box,1);s,r:=convert(local);var a any=s;var b any=r;var named any=local;x,ok:=a.(chan<- []int);_,bad:=a.(<-chan []int);println(a==b,a==named,a==any(s),ok,bad,x==s,(<-wire).(int16))}\n",
+      "expected": "false false true true false true 4\n",
+      "markers": [
+        "crate::go_interface::InterfaceValue",
+        "crate::go_channel::Chan<",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_interface.rs",
+        "go_channel.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "region-local-nonsend-channel-real-transport-remains-held",
+      "source": "package main\nfunc worker(c chan any){c<-int16(5)}\nfunc main(){wire:=make(chan any,1);go worker(wire);local:=make(chan []int,1);var a any=local;local<-[]int{8};println(a==any(local),(<-local)[0],(<-wire).(int16))}\n",
+      "refuse": true
+    }
+  ]
+}
