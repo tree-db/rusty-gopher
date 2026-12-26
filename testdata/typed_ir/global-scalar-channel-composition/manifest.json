@@ -1,0 +1,100 @@
+{
+  "cases": [
+    {
+      "id": "ordinary-complex-global-membership-and-independent-frozen-worker",
+      "source": "package main\ntype Mark interface{Tag()}\ntype Value complex64\nfunc(Value)Tag(){}\nvar seed uint16=11\nvar raw Value=Value(4+5i)\nvar stored Mark=raw\nvar erased any=stored\nfunc worker(c chan any){c<-seed}\nfunc main(){c:=make(chan any,1);go worker(c);v,ok:=erased.(Value);m,tag:=erased.(Mark);println(ok,tag,stored==m,int(real(complex64(v))),int(imag(complex64(v))),(<-c).(uint16))}\n",
+      "expected": "true true true 4 5 11\n",
+      "markers": [
+        "crate::go_interface::InterfaceValue",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "std::thread::spawn(move ||",
+        "let __rg_frozen_array_",
+        "crate::go_complex_scalar::"
+      ],
+      "linked_runtime": [
+        "go_interface.rs",
+        "go_shared_empty_interface.rs",
+        "go_channel.rs",
+        "go_complex_scalar.rs"
+      ]
+    },
+    {
+      "id": "ordinary-region-global-channel-header-identity-with-worker-snapshot",
+      "source": "package main\ntype Local chan int\nvar seed uint16=13\nvar local=make(Local,2)\nvar stored any=local\nfunc worker(c chan any){c<-seed}\nfunc main(){wire:=make(chan any,1);go worker(wire);var alias any=local;v,ok:=stored.(Local);println(stored==alias,ok,v==local,(<-wire).(uint16))}\n",
+      "expected": "true true true 13\n",
+      "markers": [
+        "crate::go_interface::InterfaceValue",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "std::thread::spawn(move ||",
+        "let __rg_frozen_array_",
+        "crate::go_channel::Chan<"
+      ],
+      "linked_runtime": [
+        "go_interface.rs",
+        "go_shared_empty_interface.rs",
+        "go_channel.rs"
+      ]
+    },
+    {
+      "id": "ordinary-global-complex-and-channel-identities-compose-with-frozen-select",
+      "source": "package main\ntype Complex complex128\ntype Local chan int\nvar frozen uint32=17\nvar z Complex=2+4i\nvar local=make(Local,3)\nvar first any=z\nvar second any=local\nfunc choose(a any,b any)any{return b}\nfunc worker(c chan any){select{case c<-frozen:}}\nfunc main(){wire:=make(chan any,1);go worker(wire);var copied any=z;v,ok:=first.(Complex);h,yes:=second.(Local);picked:=choose(first,second);y,got:=picked.(Local);println(copied==first,ok,int(real(complex128(v))),int(imag(complex128(v))),yes,h==local,got,y==h,len(y),cap(y),(<-wire).(uint32))}\n",
+      "expected": "true true 2 4 true true true true 0 3 17\n",
+      "markers": [
+        "crate::go_interface::InterfaceValue",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "std::thread::spawn(move ||",
+        "let __rg_frozen_array_",
+        "crate::go_complex_scalar::",
+        "crate::go_channel::Chan<"
+      ],
+      "linked_runtime": [
+        "go_interface.rs",
+        "go_shared_empty_interface.rs",
+        "go_channel.rs",
+        "go_complex_scalar.rs"
+      ]
+    },
+    {
+      "id": "global-complex-storage-read-by-worker-remains-held",
+      "source": "package main\ntype Number complex128\nvar raw Number=2+5i\nvar boxed any=raw\nfunc worker(c chan any){c<-int(real(complex128(raw)))}\nfunc main(){wire:=make(chan any,1);go worker(wire);x,ok:=boxed.(Number);println(ok,int(imag(complex128(x))),(<-wire).(int))}\n",
+      "refuse": true
+    },
+    {
+      "id": "region-global-channel-header-real-shared-transport-remains-held",
+      "source": "package main\nvar local=make(chan int,1)\nvar stored any=local\nfunc worker(c chan any,d chan bool){v,ok:=(<-c).(chan int);d<-ok&&v!=nil}\nfunc main(){wire:=make(chan any,1);d:=make(chan bool,1);go worker(wire,d);wire<-stored;println(<-d)}\n",
+      "refuse": true
+    },
+    {
+      "id": "ordinary-fallback-private-slice-after-legacy-snapshot",
+      "source": "package main\nvar seed uint16=7\nfunc worker(c chan any){c<-seed}\nfunc main(){data:=[]int{4,9};c:=make(chan any,1);go worker(c);data[0]++;println(data[0],data[1],(<-c).(uint16))}\n",
+      "expected": "5 9 7\n",
+      "markers": [
+        "crate::go_memory::Slice<",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "let __rg_frozen_array_",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_memory.rs",
+        "go_shared_empty_interface.rs",
+        "go_channel.rs"
+      ]
+    },
+    {
+      "id": "ordinary-fallback-two-generic-parent-instances",
+      "source": "package main\nvar seed uint16=8\nvar data=[]int{4}\nfunc score[T ~int|~int16](n T)int{data[0]+=int(n);return data[0]}\nfunc worker(c chan any){c<-seed}\nfunc main(){c:=make(chan any,1);go worker(c);println(score[int](2),score[int16](3),(<-c).(uint16))}\n",
+      "expected": "6 9 8\n",
+      "markers": [
+        "crate::go_memory::Slice<",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "let __rg_frozen_array_",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_memory.rs",
+        "go_shared_empty_interface.rs",
+        "go_channel.rs"
+      ]
+    }
+  ]
+}
