@@ -38,6 +38,7 @@ type typedIRDeclaration struct {
 	decl *ast.FuncDecl
 }
 type typedIRInstanceGraph struct {
+    constantEarlyReturnProgram *IRProgram // exact explicitly eligible ordinary graph/lower program only
  archiveCutObservation *typedIROwnedV11GraphObservation // nonemitting exact source-cut probe only
 	context *types.Context
 	// One exact user-opt-in plan authenticated against this program.
@@ -85,6 +86,22 @@ func buildTypedIRInstanceGraphWithSourcePolicies(order []*Package,roots []typedI
 // is not a manual plan, terminal TypeID, native provider, or emitter
 // authority. The ordinary graph path always supplies nil.
 func buildTypedIRInstanceGraphWithArchiveCutObservation(order []*Package,roots []typedIRRoot,manual *typedIRManualPlan,sourceProgram *IRProgram,cut *typedIROwnedV11GraphObservation)(*typedIRInstanceGraph,error) {
+ return buildTypedIRInstanceGraphWithOrdinaryProgram(order,roots,manual,sourceProgram,cut,nil)
+}
+
+// Existing source-policy and archive observers keep their original graph
+// expansion. Only the actual ordinary program preparation may explicitly
+// carry this matching ordinary-program eligibility, not a source policy.
+func buildTypedIRInstanceGraphWithOrdinaryProgram(order []*Package,roots []typedIRRoot,manual *typedIRManualPlan,sourceProgram *IRProgram,cut *typedIROwnedV11GraphObservation,ordinaryProgram *IRProgram)(*typedIRInstanceGraph,error) {
+ if ordinaryProgram!=nil{
+  if !typedIRCheckedConstantEarlyReturnOrdinaryProgram(ordinaryProgram)||manual!=nil||sourceProgram!=nil||cut!=nil||
+   len(order)!=len(ordinaryProgram.InitPackages){
+   return nil,fmt.Errorf("different actual ordinary constant-return program eligibility")
+  }
+  for i,id:=range ordinaryProgram.InitPackages{
+   if ordinaryProgram.SourcePackage(id)!=order[i]{return nil,fmt.Errorf("different actual ordinary constant-return package registry")}
+  }
+ }
  if cut!=nil{
   if cut.retainedStartup!=nil&&cut.deferredStartup!=nil{return nil,fmt.Errorf("typed IR: retained and projected deferred startup observations must be separate")}
   if c:=cut.combinedStartup;c!=nil{
@@ -166,7 +183,7 @@ func buildTypedIRInstanceGraphWithArchiveCutObservation(order []*Package,roots [
 		return nil,fmt.Errorf("instance graph: different actual manual source plan")
 	}
 	q:=&typedIRInstanceGraph{
-		context:types.NewContext(),manualPlan:manual,selectedSourceProgram:sourceProgram,archiveCutObservation:cut,order:append([]*Package(nil),order...),
+		context:types.NewContext(),manualPlan:manual,selectedSourceProgram:sourceProgram,archiveCutObservation:cut,constantEarlyReturnProgram:ordinaryProgram,order:append([]*Package(nil),order...),
 		packages:map[*types.Package]*Package{},decls:map[*types.Func]typedIRDeclaration{},
 		byOrigin:map[*types.Func][]IRInstanceID{},initOwners:map[*types.Package]IRInstanceID{},
 		refs:map[IRInstanceID]map[ast.Expr]typedIRCallableRef{},closureIDs:map[IRInstanceID]map[*ast.FuncLit]IRClosureID{},rangeIDs:map[IRInstanceID]map[*ast.RangeStmt]IRClosureID{},

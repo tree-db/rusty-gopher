@@ -13,8 +13,19 @@ import(
     "go/types"
 )
 
+// The ordinary reduction belongs only to the actual ordinary IR program.
+// In particular, a plain archive can have no selectedSourceProgram policy
+// but still be an archive. Match the same eligibility before graph
+// expansion that the common lowerer requires, rather than discovering a
+// disallowed archive only after the graph has omitted source demand.
+func typedIRCheckedConstantEarlyReturnOrdinaryProgram(p *IRProgram)bool{
+    return p!=nil&&p.manualPlan==nil&&p.archiveSource==nil&&p.ownedV7==nil&&p.selectedSourceDispositions==nil&&
+        p.manualOrdinaryResources==nil&&p.manualLocalResourcePlan==nil&&p.manualLocalResourceSource==nil&&
+        p.localSourceDisposition==nil&&p.privateInitializerPartition==nil&&p.archiveDisposableTerminal==nil&&p.archiveStartupPreview==nil
+}
 func(q *typedIRInstanceGraph) constantEarlyReturnOrdinaryGraph()bool{
-    return q!=nil&&q.manualPlan==nil&&q.selectedSourceProgram==nil&&q.archiveCutObservation==nil&&len(q.localResourceCallbacks)==0
+    return q!=nil&&typedIRCheckedConstantEarlyReturnOrdinaryProgram(q.constantEarlyReturnProgram)&&
+        q.manualPlan==nil&&q.selectedSourceProgram==nil&&q.archiveCutObservation==nil&&len(q.localResourceCallbacks)==0
 }
 
 // Existing external startup ownership is not inferred from removing an
@@ -142,7 +153,7 @@ func typedIRCheckedConstantEarlyReturnForLowering(p *IRProgram,b *typedIRInstanc
     x:=q.Instance(f.Instance)
     if x==nil||x.constantEarlyReturn==nil{return nil,nil,nil}
     proof:=x.constantEarlyReturn
-    if p==nil||b.Program!=p||!q.constantEarlyReturnOrdinaryGraph()||q.expanded!=len(q.instances)||
+    if p==nil||b.Program!=p||q.constantEarlyReturnProgram!=p||!q.constantEarlyReturnOrdinaryGraph()||q.expanded!=len(q.instances)||
         p.manualPlan!=nil||p.archiveSource!=nil||p.ownedV7!=nil||p.selectedSourceDispositions!=nil||
         p.manualOrdinaryResources!=nil||p.manualLocalResourcePlan!=nil||p.manualLocalResourceSource!=nil||
         p.localSourceDisposition!=nil||p.privateInitializerPartition!=nil||p.archiveDisposableTerminal!=nil||p.archiveStartupPreview!=nil||
