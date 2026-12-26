@@ -55,10 +55,25 @@ func typedIRInitializedLibraryErrorReturnObject(expr ast.Expr,info *types.Info)t
 }
 
 func typedIRInitializedLibraryDirectErrorTupleFor(p *IRProgram,roots []typedIRInitializedLibraryRoot,constructors *typedIRSelectedTextErrorCalls)(*typedIRInitializedLibraryErrorTupleScope,error){
-    fail:=func(detail string)(*typedIRInitializedLibraryErrorTupleScope,error){return nil,fmt.Errorf("unproved actual initialized library byte/error result: %s",detail)}
     selected:=[]typedIRInitializedLibraryRoot{}
     for _,row:=range roots{if row.ByteErrorTuple{selected=append(selected,row)}}
+    return typedIRInitializedLibraryDirectErrorResultsFor(p,selected,constructors,nil)
+}
+
+// Only the checked resource factory can request a pointer first result.
+// The ordinary byte-result wrapper above cannot set that authority.
+type typedIRInitializedLibraryResourceFactoryErrorSource struct {
+    root typedIRInitializedLibraryResourceRoot
+    pointer *types.Pointer
+    nominal *types.Named
+}
+func typedIRInitializedLibraryDirectErrorResultsFor(p *IRProgram,selected []typedIRInitializedLibraryRoot,constructors *typedIRSelectedTextErrorCalls,factory *typedIRInitializedLibraryResourceFactoryErrorSource)(*typedIRInitializedLibraryErrorTupleScope,error){
+    fail:=func(detail string)(*typedIRInitializedLibraryErrorTupleScope,error){return nil,fmt.Errorf("unproved actual initialized library byte/error result: %s",detail)}
     if len(selected)==0{return nil,nil}
+    if factory!=nil&&(len(selected)!=1||factory.pointer==nil||factory.nominal==nil||!factory.root.PointerErrorPair||
+        !types.Identical(types.Unalias(factory.pointer.Elem()),factory.nominal)){
+        return fail("actual unique checked resource pointer/error factory")
+    }
     if p==nil||constructors==nil||constructors.stock==nil||constructors.stock.program!=p{return fail("actual initialized singleton constructor proof")}
     if err:=constructors.revalidate(constructors.stock);err!=nil{return nil,err}
     byVar:=map[*types.Var]*typedIRSelectedTextErrorInitStore{}
@@ -78,7 +93,16 @@ func typedIRInitializedLibraryDirectErrorTupleFor(p *IRProgram,roots []typedIRIn
             f.Symbol!=row.Symbol||scope.returns[row.Symbol]!=nil{return fail("same unique actual checked return frame")}
         sig,_:=row.origin.Type().(*types.Signature)
         source:=p.SourcePackage(f.Package)
-        if source==nil||source.Info==nil||!typedIRInitializedLibraryErrorTupleSignature(sig){return fail("exact unnamed checked []byte,error result signature")}
+        if source==nil||source.Info==nil{return fail("actual checked error result source")}
+        if factory==nil{
+            if !typedIRInitializedLibraryErrorTupleSignature(sig){return fail("exact unnamed checked []byte,error result signature")}
+        }else{
+            root:=factory.root
+            if root.Symbol!=row.Symbol||root.Source!=row.Source||root.Instance!=row.Instance||root.origin!=row.origin||root.frame!=f||
+                f.Receiver!=0||!typedIRInitializedLibraryResourceFactoryErrorSignature(sig,factory.pointer){
+                return fail("same actual checked unnamed local pointer/error factory signature")
+            }
+        }
         // Enumerate every checked lexical return in the direct ordinary
         // root body; no nested callable receives this authority.
         returns:=map[IRSpan]*ast.ReturnStmt{}
@@ -203,20 +227,31 @@ func typedIRInitializedLibraryErrorTupleScopeSame(a,b *typedIRInitializedLibrary
 
 func typedIRInitializedLibraryWriteErrorTuple(e irRustEmitter,root *strings.Builder,row typedIRInitializedLibraryRoot,scope *typedIRInitializedLibraryErrorTupleScope)error{
     if scope==nil||!row.ByteErrorTuple{return fmt.Errorf("missing actual byte/error result proof")}
+    root.WriteString("        let (value, error) = result;\n")
+    if err:=typedIRInitializedLibraryWriteErrorIdentity(e,root,row.Symbol,scope);err!=nil{return err}
+    root.WriteString("        let value = if value.is_nil() { None } else { Some(value.to_vec()) };\n")
+    root.WriteString("        let result = (value, error);\n")
+    return nil
+}
+
+// Classify an actual already sampled checked Go error privately. The
+// enclosing selected result boundary keeps the session poisoned until
+// error identity and its independent result value are both sampled.
+func typedIRInitializedLibraryWriteErrorIdentity(e irRustEmitter,root *strings.Builder,symbol IRSymbolID,scope *typedIRInitializedLibraryErrorTupleScope)error{
+    if scope==nil||symbol==0{return fmt.Errorf("missing actual checked result error identity proof")}
     allowed:=map[IRSymbolID]bool{}
     allowNil:=true // preserve the previously qualified direct path exactly
     if scope.flow==nil{
-        if len(scope.returns[row.Symbol])==0{return fmt.Errorf("missing actual direct byte/error return proof")}
-        for _,site:=range scope.returns[row.Symbol]{if site.Root!=0{allowed[site.Root]=true}}
+        if len(scope.returns[symbol])==0{return fmt.Errorf("missing actual direct byte/error return proof")}
+        for _,site:=range scope.returns[symbol]{if site.Root!=0{allowed[site.Root]=true}}
     }else{
         allowNil=false
-        sites:=scope.flow.selected[row.Symbol]
+        sites:=scope.flow.selected[symbol]
         if len(sites)==0{return fmt.Errorf("missing actual compositional byte/error return proof")}
         for _,site:=range sites{for _,symbol:=range site.PossibleRoots{
             if symbol==0{allowNil=true}else{allowed[symbol]=true}
         }}
     }
-    root.WriteString("        let (value, error) = result;\n")
     if allowNil{
         root.WriteString("        let error = if error.is_nil() { None }")
     }else{
@@ -242,8 +277,6 @@ func typedIRInitializedLibraryWriteErrorTuple(e irRustEmitter,root *strings.Buil
     }
     if len(allowed)!=0{return fmt.Errorf("missing actual returned singleton classification")}
     root.WriteString(" else { panic!(\"unclassified Go library error result\") };\n")
-    root.WriteString("        let value = if value.is_nil() { None } else { Some(value.to_vec()) };\n")
-    root.WriteString("        let result = (value, error);\n")
     return nil
 }
 

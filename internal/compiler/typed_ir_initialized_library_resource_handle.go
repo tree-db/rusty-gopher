@@ -16,6 +16,7 @@ import (
 type typedIRInitializedLibraryResourceSelection struct {
     owner *Package
     factory *types.Func
+    factoryError bool
     pointer *types.Pointer
     nominal *types.Named
     methods []*types.Func
@@ -29,6 +30,7 @@ type typedIRInitializedLibraryResourceRoot struct {
     Symbol IRSymbolID
     ByteSnapshot bool `json:",omitempty"`
     ByteErrorTuple bool `json:",omitempty"`
+    PointerErrorPair bool `json:",omitempty"`
     ByteInputParameters []int `json:",omitempty"`
     origin *types.Func
     frame *IRFunction
@@ -41,6 +43,8 @@ type typedIRInitializedLibraryResourcePlan struct {
     pointer *types.Pointer
     nominal *types.Named
     factoryName string
+    factoryError bool
+    factoryErrorScope *typedIRInitializedLibraryErrorTupleScope
     methodNames []string
     copiedMethodNames []string
     errorMethodNames []string
@@ -78,7 +82,16 @@ func typedIRInitializedLibraryResourceMethodSnapshot(sig *types.Signature)(bool,
     return false,true
 }
 
+func typedIRInitializedLibraryResourceFactoryErrorSignature(sig *types.Signature,pointer *types.Pointer)bool{
+    if sig==nil||pointer==nil||sig.Recv()!=nil||sig.Results().Len()!=2{return false}
+    first,second:=sig.Results().At(0),sig.Results().At(1)
+    return first.Name()==""&&second.Name()==""&&types.Identical(first.Type(),pointer)&&
+        types.Identical(second.Type(),types.Universe.Lookup("error").Type())
+}
 func typedIRInitializedLibraryResourceNames(p *IRProgram,factoryName string,methodNames []string,byteMethods ...[]string)(*typedIRInitializedLibraryResourceSelection,[]typedIRRoot,error){
+    return typedIRInitializedLibraryResourceNamesFor(p,factoryName,false,methodNames,byteMethods...)
+}
+func typedIRInitializedLibraryResourceNamesFor(p *IRProgram,factoryName string,factoryError bool,methodNames []string,byteMethods ...[]string)(*typedIRInitializedLibraryResourceSelection,[]typedIRRoot,error){
     fail:=func(detail string)(*typedIRInitializedLibraryResourceSelection,[]typedIRRoot,error){return nil,nil,fmt.Errorf("unproved ordinary initialized library resource: %s",detail)}
     if len(byteMethods)>2{return fail("explicit copied-input/error receiver method selections")}
     var copied,errorMethods []string
@@ -101,7 +114,7 @@ func typedIRInitializedLibraryResourceNames(p *IRProgram,factoryName string,meth
         // ask for the prior canonical checked local errors proof.
         // No general stock/foreign dependency is admitted.
         for _,dep:=range pkg.Type.Imports(){if p.packageIDs[dep]==0&&
-            (len(errorMethods)==0||dep.Path()!="errors"||!p.StockPaths[dep.Path()]){
+            (!factoryError&&len(errorMethods)==0||dep.Path()!="errors"||!p.StockPaths[dep.Path()]){
                 return fail("no unproved stock or nonlocal resource dependency")
             }}
     }
@@ -109,16 +122,27 @@ func typedIRInitializedLibraryResourceNames(p *IRProgram,factoryName string,meth
     factory,ok:=owner.Type.Scope().Lookup(factoryName).(*types.Func)
     if !ok||!factory.Exported()||factory.Pkg()!=owner.Type||factory.Origin()!=factory{return fail("actual checked exported package factory "+factoryName)}
     sig,_:=factory.Type().(*types.Signature)
-    if sig==nil||sig.Recv()!=nil||!typedIRInitializedLibraryResourceScalarParams(sig)||sig.Results().Len()!=1||
-        sig.Results().At(0).Name()!=""{return fail("actual fixed scalar factory with one unnamed pointer result")}
+    if sig==nil||sig.Recv()!=nil||!typedIRInitializedLibraryResourceScalarParams(sig){
+        return fail("actual fixed scalar factory with one unnamed pointer result")
+    }
+    if factoryError{
+        if sig.Results().Len()!=2||sig.Results().At(0).Name()!=""||sig.Results().At(1).Name()!=""{
+            return fail("actual fixed scalar factory with unnamed pointer,error result")
+        }
+    }else if sig.Results().Len()!=1||sig.Results().At(0).Name()!=""{
+        return fail("actual fixed scalar factory with one unnamed pointer result")
+    }
     pointer,_:=types.Unalias(sig.Results().At(0).Type()).(*types.Pointer)
+    if factoryError&&!typedIRInitializedLibraryResourceFactoryErrorSignature(sig,pointer){
+        return fail("actual fixed scalar factory with one unnamed local pointer and canonical error result")
+    }
     if pointer==nil{return fail("actual local concrete pointer factory result")}
     nominal,_:=types.Unalias(pointer.Elem()).(*types.Named)
     if nominal==nil||nominal.Obj()==nil||nominal.Obj().Pkg()!=owner.Type||
         nominal.Obj().Parent()!=owner.Type.Scope()||!nominal.Obj().Exported()||
         typedIRParamLen(nominal.TypeParams())!=0{return fail("actual exported local nongeneric nominal receiver")}
     if _,ok=nominal.Underlying().(*types.Struct);!ok{return fail("actual local concrete struct receiver")}
-    selected:=&typedIRInitializedLibraryResourceSelection{owner:owner,factory:factory,pointer:pointer,nominal:nominal,
+    selected:=&typedIRInitializedLibraryResourceSelection{owner:owner,factory:factory,factoryError:factoryError,pointer:pointer,nominal:nominal,
         positions:map[*types.Func][]int{},errorTuples:map[*types.Func]bool{}}
     roots:=[]typedIRRoot{{Func:factory}}
     seen:=map[string]bool{}
@@ -156,8 +180,11 @@ func typedIRInitializedLibraryResourceNames(p *IRProgram,factoryName string,meth
 }
 
 func typedIRInitializedLibraryResourceFor(p *IRProgram,b *typedIRInstanceBindings,q *typedIRInterfacePlanner,factoryName string,methodNames []string,byteMethods ...[]string)(*typedIRInitializedLibraryResourcePlan,error){
+    return typedIRInitializedLibraryResourceForFactory(p,b,q,factoryName,false,methodNames,byteMethods...)
+}
+func typedIRInitializedLibraryResourceForFactory(p *IRProgram,b *typedIRInstanceBindings,q *typedIRInterfacePlanner,factoryName string,factoryError bool,methodNames []string,byteMethods ...[]string)(*typedIRInitializedLibraryResourcePlan,error){
     fail:=func(detail string)(*typedIRInitializedLibraryResourcePlan,error){return nil,fmt.Errorf("unproved actual initialized library resource: %s",detail)}
-    selected,_,err:=typedIRInitializedLibraryResourceNames(p,factoryName,methodNames,byteMethods...)
+    selected,_,err:=typedIRInitializedLibraryResourceNamesFor(p,factoryName,factoryError,methodNames,byteMethods...)
     if err!=nil{return nil,err}
     if b==nil||b.Program!=p||b.Graph==nil||b.Graph.expanded!=len(b.Graph.instances)||
         b.Graph.manualPlan!=nil||b.Graph.selectedSourceProgram!=nil||b.Graph.archiveCutObservation!=nil||
@@ -169,7 +196,7 @@ func typedIRInitializedLibraryResourceFor(p *IRProgram,b *typedIRInstanceBinding
     var copied,errorMethods []string
     if len(byteMethods)>=1{copied=byteMethods[0]}
     if len(byteMethods)==2{errorMethods=byteMethods[1]}
-    errorScope,err:=typedIRInitializedLibraryResourceErrorsFor(p,q,len(errorMethods)!=0)
+    errorScope,err:=typedIRInitializedLibraryResourceErrorsFor(p,q,factoryError||len(errorMethods)!=0)
     if err!=nil{return nil,err}
     for _,kind:=range p.Types[1:]{if kind.Kind==IRTypeChan{return fail("no channel storage in resource session")}}
     for _,f:=range p.Functions{
@@ -196,7 +223,7 @@ func typedIRInitializedLibraryResourceFor(p *IRProgram,b *typedIRInstanceBinding
         }
     }
     out:=&typedIRInitializedLibraryResourcePlan{program:p,bindings:b,planner:q,owner:selected.owner,pointer:selected.pointer,
-        nominal:selected.nominal,factoryName:factoryName,methodNames:append([]string(nil),methodNames...),
+        nominal:selected.nominal,factoryName:factoryName,factoryError:factoryError,methodNames:append([]string(nil),methodNames...),
         copiedMethodNames:append([]string(nil),copied...),errorMethodNames:append([]string(nil),errorMethods...),
         initializedErrors:errorScope.constructors,errorIsCalls:errorScope.isCalls}
     bind:=func(fn *types.Func,method bool)(typedIRInitializedLibraryResourceRoot,error){
@@ -230,9 +257,17 @@ func typedIRInitializedLibraryResourceFor(p *IRProgram,b *typedIRInstanceBinding
             if !errorTuple{var ok bool;snapshot,ok=typedIRInitializedLibraryResourceMethodSnapshot(sig);if !ok{return invalid()}}
         }
         return typedIRInitializedLibraryResourceRoot{Name:fn.Name(),Source:p.SpanNode(inst.Decl),Instance:f.Instance,Symbol:f.Symbol,
-            ByteSnapshot:snapshot,ByteErrorTuple:errorTuple,ByteInputParameters:positions,origin:fn,frame:f},nil
+            ByteSnapshot:snapshot,ByteErrorTuple:errorTuple,PointerErrorPair:!method&&selected.factoryError,ByteInputParameters:positions,origin:fn,frame:f},nil
     }
     out.factory,err=bind(selected.factory,false);if err!=nil{return nil,err}
+    if selected.factoryError{
+        root:=out.factory.errorRoot()
+        actual:=&typedIRInitializedLibraryResourceFactoryErrorSource{root:out.factory,pointer:selected.pointer,nominal:selected.nominal}
+        scope,err:=typedIRInitializedLibraryDirectErrorResultsFor(p,[]typedIRInitializedLibraryRoot{root},out.initializedErrors,actual)
+        if err!=nil{return nil,err}
+        if scope==nil||scope.flow!=nil||len(scope.returns)!=1{return fail("actual checked direct local pointer/error factory result scope")}
+        out.factoryErrorScope=scope
+    }
     for _,fn:=range selected.methods{
         row,err:=bind(fn,true);if err!=nil{return nil,err}
         out.methods=append(out.methods,row)
@@ -257,18 +292,19 @@ func (row typedIRInitializedLibraryResourceRoot)errorRoot()typedIRInitializedLib
 }
 func typedIRInitializedLibraryResourceRootSame(a,b typedIRInitializedLibraryResourceRoot)bool{
     return a.Name==b.Name&&a.Source==b.Source&&a.Instance==b.Instance&&a.Symbol==b.Symbol&&
-        a.ByteSnapshot==b.ByteSnapshot&&a.ByteErrorTuple==b.ByteErrorTuple&&
+        a.ByteSnapshot==b.ByteSnapshot&&a.ByteErrorTuple==b.ByteErrorTuple&&a.PointerErrorPair==b.PointerErrorPair&&
         slices.Equal(a.ByteInputParameters,b.ByteInputParameters)&&a.origin==b.origin&&a.frame==b.frame
 }
 
 func (r *typedIRInitializedLibraryResourcePlan)recheck(p *IRProgram,b *typedIRInstanceBindings,q *typedIRInterfacePlanner)error{
     if r==nil||r.program!=p||r.bindings!=b||r.planner!=q{return fmt.Errorf("different actual initialized resource session graph")}
-    actual,err:=typedIRInitializedLibraryResourceFor(p,b,q,r.factoryName,r.methodNames,r.copiedMethodNames,r.errorMethodNames)
+    actual,err:=typedIRInitializedLibraryResourceForFactory(p,b,q,r.factoryName,r.factoryError,r.methodNames,r.copiedMethodNames,r.errorMethodNames)
     if err!=nil{return err}
     if actual.owner!=r.owner||actual.nominal!=r.nominal||!types.Identical(actual.pointer,r.pointer)||
         !typedIRInitializedLibraryResourceRootSame(actual.factory,r.factory)||len(actual.methods)!=len(r.methods)||
         (actual.initializedErrors==nil)!=(r.initializedErrors==nil)||actual.errorIsCalls!=r.errorIsCalls||
-        !typedIRInitializedLibraryErrorTupleScopeSame(actual.errorTupleScope,r.errorTupleScope){
+        !typedIRInitializedLibraryErrorTupleScopeSame(actual.errorTupleScope,r.errorTupleScope)||
+        !typedIRInitializedLibraryErrorTupleScopeSame(actual.factoryErrorScope,r.factoryErrorScope){
         return fmt.Errorf("changed actual selected initialized resource roots")
     }
     if r.initializedErrors!=nil{if err:=r.initializedErrors.revalidate(q.stock);err!=nil{return err}}
@@ -279,7 +315,8 @@ func (r *typedIRInitializedLibraryResourcePlan)recheck(p *IRProgram,b *typedIRIn
 }
 
 func (r *typedIRInitializedLibraryResourcePlan)write(e irRustEmitter,root *strings.Builder,out map[string][]byte)error{
-    if r==nil||e.p!=r.program||e.interfaces!=r.planner||len(r.factory.frame.Results)!=1||len(r.methods)==0{
+    if r==nil||e.p!=r.program||e.interfaces!=r.planner||len(r.methods)==0||
+        r.factoryError&&len(r.factory.frame.Results)!=2||!r.factoryError&&len(r.factory.frame.Results)!=1{
         return fmt.Errorf("different actual initialized resource emission")
     }
     ptr,err:=e.rustType(e.p.Symbols[r.factory.frame.Results[0]].Type)
@@ -289,7 +326,7 @@ func (r *typedIRInitializedLibraryResourcePlan)write(e irRustEmitter,root *strin
     }
     root.WriteString("\n// One process-wide initialized ordinary resource library.\n")
     root.WriteString("static GO_LIBRARY_CLAIMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);\n")
-    if r.errorTupleScope!=nil{
+    if r.errorTupleScope!=nil||r.factoryErrorScope!=nil{
         root.WriteString("#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub struct GoLibraryErrorClass { pub package: &'static str, pub variable: &'static str }\n")
     }
     root.WriteString("pub struct GoLibrarySession { ready: bool, _thread: std::marker::PhantomData<std::rc::Rc<()>> }\n")
@@ -314,10 +351,22 @@ func (r *typedIRInitializedLibraryResourcePlan)write(e irRustEmitter,root *strin
         return args,params,nil
     }
     args,params,err:=paramsFor(r.factory.frame,nil);if err!=nil{return err}
-    fmt.Fprintf(root,"    pub fn open_%s(%s) -> Option<GoLibraryHandle<'_>> {\n",r.factory.Name,strings.Join(params,", "))
-    root.WriteString("        assert!(self.ready, \"Go library session poisoned\");\n        self.ready = false;\n")
-    fmt.Fprintf(root,"        let receiver = %s(%s);\n",e.symbol(r.factory.Symbol),strings.Join(args,", "))
-    root.WriteString("        let nil = receiver.is_nil();\n        self.ready = true;\n        if nil { None } else { Some(GoLibraryHandle { session: self, receiver }) }\n    }\n}\n")
+    if r.factoryError{
+        rt,err:=e.rustType(e.p.Symbols[r.factory.frame.Results[1]].Type)
+        if err!=nil||rt!="crate::go_interface::InterfaceValue"||r.factoryErrorScope==nil||!r.factory.PointerErrorPair{
+            return fmt.Errorf("different actual checked local pointer/error factory carrier")
+        }
+        fmt.Fprintf(root,"    pub fn open_error_%s(%s) -> (Option<GoLibraryHandle<'_>>, Option<GoLibraryErrorClass>) {\n",r.factory.Name,strings.Join(params,", "))
+        root.WriteString("        assert!(self.ready, \"Go library session poisoned\");\n        self.ready = false;\n")
+        fmt.Fprintf(root,"        let (receiver, error) = %s(%s);\n",e.symbol(r.factory.Symbol),strings.Join(args,", "))
+        if err:=typedIRInitializedLibraryWriteErrorIdentity(e,root,r.factory.Symbol,r.factoryErrorScope);err!=nil{return err}
+        root.WriteString("        let nil = receiver.is_nil();\n        self.ready = true;\n        let handle = if nil { None } else { Some(GoLibraryHandle { session: self, receiver }) };\n        (handle, error)\n    }\n}\n")
+    }else{
+        fmt.Fprintf(root,"    pub fn open_%s(%s) -> Option<GoLibraryHandle<'_>> {\n",r.factory.Name,strings.Join(params,", "))
+        root.WriteString("        assert!(self.ready, \"Go library session poisoned\");\n        self.ready = false;\n")
+        fmt.Fprintf(root,"        let receiver = %s(%s);\n",e.symbol(r.factory.Symbol),strings.Join(args,", "))
+        root.WriteString("        let nil = receiver.is_nil();\n        self.ready = true;\n        if nil { None } else { Some(GoLibraryHandle { session: self, receiver }) }\n    }\n}\n")
+    }
     root.WriteString("impl<'session> GoLibraryHandle<'session> {\n")
     for _,row:=range r.methods{
         f:=row.frame
@@ -359,6 +408,7 @@ func (r *typedIRInitializedLibraryResourcePlan)write(e irRustEmitter,root *strin
     extended:=len(r.copiedMethodNames)+len(r.errorMethodNames)!=0
     schema,status:="go2rust-ordinary-initialized-library-resource/v1","actual_checked_local_pointer_factory_and_receiver_emission_not_executed"
     if extended{schema,status="go2rust-ordinary-initialized-library-resource/v2","actual_checked_local_pointer_factory_and_extended_receiver_emission_not_executed"}
+    if r.factoryError{schema,status="go2rust-ordinary-initialized-library-resource/v3","actual_checked_local_pointer_error_factory_and_receiver_emission_not_executed"}
     copies:=false
     for _,row:=range r.methods{if len(row.ByteInputParameters)!=0{copies=true}}
     receipt:=struct{
@@ -371,9 +421,10 @@ func (r *typedIRInitializedLibraryResourcePlan)write(e irRustEmitter,root *strin
         IndependentByteInputCopies bool `json:",omitempty"`
         PreservesInputNilEmpty bool `json:",omitempty"`
         OwnedByteErrorPairs bool `json:",omitempty"`
+        PreservesPointerAndError bool `json:",omitempty"`
     }{schema,status,
         r.owner.Type.Path(),r.nominal.Obj().Name(),r.factory,r.methods,append([]IRPackageID(nil),e.p.InitPackages...),
-        true,true,true,true,false,false,false,false,false,false,copies,copies,r.errorTupleScope!=nil}
+        true,true,true,true,false,false,false,false,false,false,copies,copies,r.errorTupleScope!=nil,r.factoryError}
     raw,err:=json.MarshalIndent(receipt,"","  ");if err!=nil{return err}
     out["go2rust-initialized-library-resource.json"]=append(raw,'\n')
     general:=struct{
@@ -390,25 +441,35 @@ func (r *typedIRInitializedLibraryResourcePlan)write(e irRustEmitter,root *strin
         raw,err:=r.errorReceipt();if err!=nil{return err}
         out["go2rust-initialized-library-resource-byte-error-results.json"]=raw
     }
+    if r.factoryErrorScope!=nil{
+        raw,err:=r.factoryErrorReceipt();if err!=nil{return err}
+        out["go2rust-initialized-library-resource-factory-error-result.json"]=raw
+    }
     return nil
 }
 
 func prepareTypedIRInitializedLibraryResource(p *IRProgram,factory string,methods []string,byteMethods ...[]string)(*typedIRInitializedLibraryPlan,error){
-    _,roots,err:=typedIRInitializedLibraryResourceNames(p,factory,methods,byteMethods...)
+    return prepareTypedIRInitializedLibraryResourceForFactory(p,factory,false,methods,byteMethods...)
+}
+func prepareTypedIRInitializedLibraryResourceForFactory(p *IRProgram,factory string,factoryError bool,methods []string,byteMethods ...[]string)(*typedIRInitializedLibraryPlan,error){
+    _,roots,err:=typedIRInitializedLibraryResourceNamesFor(p,factory,factoryError,methods,byteMethods...)
     if err!=nil{return nil,err}
     b,q,err:=typedIRInitializedLibraryBindingsForRoots(p,roots)
     if err!=nil{return nil,err}
-    r,err:=typedIRInitializedLibraryResourceFor(p,b,q,factory,methods,byteMethods...)
+    r,err:=typedIRInitializedLibraryResourceForFactory(p,b,q,factory,factoryError,methods,byteMethods...)
     if err!=nil{return nil,err}
     return &typedIRInitializedLibraryPlan{program:p,bindings:b,planner:q,owner:r.owner,resource:r},nil
 }
 
 func runTypedIRInitializedLibraryResource(src,selector,out,factory string,methods []string,byteMethods ...[]string)int{
+    return runTypedIRInitializedLibraryResourceForFactory(src,selector,out,factory,false,methods,byteMethods...)
+}
+func runTypedIRInitializedLibraryResourceForFactory(src,selector,out,factory string,factoryError bool,methods []string,byteMethods ...[]string)int{
     p,err:=loadTypedIR(src,selector,"omit")
     if err!=nil{fail("typed-ir-initialized-library",err.Error())}
     fresh,err:=typedIRSelectedSourceOutput(p.Compiler.root,out)
     if err!=nil{fail("typed-ir-initialized-library",err.Error())}
-    plan,err:=prepareTypedIRInitializedLibraryResource(p,factory,methods,byteMethods...)
+    plan,err:=prepareTypedIRInitializedLibraryResourceForFactory(p,factory,factoryError,methods,byteMethods...)
     if err!=nil{typedIRReport(p,err)}
     if err=emitTypedIRInitializedLibrary(p,plan.planner,plan);err!=nil{typedIRReport(p,err)}
     if err=p.checkSourceSnapshot();err!=nil{fail("typed-ir-initialized-library",err.Error())}
@@ -417,4 +478,23 @@ func runTypedIRInitializedLibraryResource(src,selector,out,factory string,method
     if err=p.Compiler.publishFiles(fresh,"none");err!=nil{fail("typed-ir-initialized-library",err.Error())}
     fmt.Printf("typed-ir: generated initialized ordinary library with one local pointer factory and %d selected receiver methods\n",len(plan.resource.methods))
     return 0
+}
+
+func (r *typedIRInitializedLibraryResourcePlan)factoryErrorReceipt()([]byte,error){
+    if r==nil||!r.factoryError||!r.factory.PointerErrorPair||r.factoryErrorScope==nil||r.factoryErrorScope.flow!=nil||
+        len(r.factoryErrorScope.returns)!=1||len(r.factoryErrorScope.returns[r.factory.Symbol])==0{
+        return nil,fmt.Errorf("missing actual checked pointer/error factory result scope")
+    }
+    receipt:=struct{
+        Schema,Status,Package,Nominal string
+        Factory typedIRInitializedLibraryResourceRoot
+        Returns []typedIRInitializedLibraryErrorReturn
+        SingletonRoots []typedIRInitializedLibraryErrorRoot
+        PreservesSimultaneousPointerAndError,PreservesNilPointer,ActualErrorIdentity,
+            PrivateGoPointerCarrier,BorrowsInitializedSession,PublicRawGoErrors,PublicRawGoPointer bool
+    }{"go2rust-initialized-library-resource-factory-error-result/v1","actual_checked_local_pointer_and_initialized_error_factory_result_emission_not_executed",
+        r.owner.Type.Path(),r.nominal.Obj().Name(),r.factory,r.factoryErrorScope.returns[r.factory.Symbol],r.factoryErrorScope.roots,
+        true,true,true,true,true,false,false}
+    raw,err:=json.MarshalIndent(receipt,"","  ");if err!=nil{return nil,err}
+    return append(raw,'\n'),nil
 }

@@ -1,0 +1,26 @@
+package main
+import(
+ "fmt"
+ "os"
+ lib "example.org/resourcefactorypair/lib"
+)
+func open(mode int)*lib.Reader{
+ r,e:=lib.Open(mode)
+ cls:="nil"
+ if e==lib.Missing{cls="Missing"}else if e==lib.Other{cls="Other"}else if e!=nil{panic("unknown")}
+ fmt.Fprintln(os.Stderr,"open",mode,r==nil,cls)
+ return r
+}
+func main(){
+ if open(0)!=nil{panic("expected absent")}
+ r:=open(1)
+ fmt.Fprintln(os.Stderr,"partial read",r.Read())
+ fmt.Fprintln(os.Stderr,"partial divide",r.Divide(2))
+ fmt.Fprintln(os.Stderr,"partial set",r.Set(19))
+ fmt.Fprintln(os.Stderr,"partial new",r.Read())
+ fmt.Fprintln(os.Stderr,"partial close",r.Close(),r.Close())
+ r=open(2)
+ fmt.Fprintln(os.Stderr,"success read",r.Read())
+ fmt.Fprintln(os.Stderr,"success close",r.Close())
+ if open(3)!=nil{panic("expected nil success")}
+}
