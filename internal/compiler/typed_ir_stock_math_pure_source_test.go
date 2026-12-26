@@ -199,7 +199,7 @@ func Bits(value float64)uint64{return math.Float64bits(value)}
     }
     unit,err:=loadTypedIR(dir,".","unit")
     if err!=nil{t.Fatal(err)}
-    if unit.Entry==0||len(unit.TestRoots)!=1||unit.TestingGoVersion==""||len(unit.TestingProfile)==0{t.Fatal("different actual loaded testing profile")}
+    if unit.Entry!=0||len(unit.TestRoots)!=1||unit.TestingGoVersion==""||len(unit.TestingProfile)==0{t.Fatalf("different actual loaded testing profile: entry %d, roots %d, version %q, receipt bytes %d",unit.Entry,len(unit.TestRoots),unit.TestingGoVersion,len(unit.TestingProfile))}
     typedIRMathPureTestLower(t,unit)
     checkRefusal(unit)
 }
