@@ -55,6 +55,53 @@ fn owner_of<S: 'static>(
     Ok(handle.deref_place().load().owner)
 }
 
+/// Read only the private single-owner retirement discriminant. A
+/// missing Go pointer is not the same as a retired nonnil owner, and a
+/// conflicting borrow is not proof of either state. No user S is
+/// exposed and the temporary borrow ends before returning. The
+/// compiler must independently prove the selected source lifecycle
+/// field, nil short-circuit, and sequential retirement transition.
+pub(crate) fn local_resource_is_retired<S: 'static>(
+    handle: &LocalResourceHandle<S>,
+) -> Result<bool, LocalResourceFault> {
+    let owner = owner_of(handle)?;
+    let current = owner.try_borrow().map_err(|_| LocalResourceFault::BusyReceiver)?;
+    Ok(current.is_none())
+}
+
+/// An ephemeral read-only projection of the *same* owner, not a
+/// separately allocated source pointer or a new resource owner. This
+/// capability deliberately cannot clone, expose the handle, write or
+/// retire state. Only an exact source/IR-proven projected field may
+/// enter a generated direct method through the scoped callback.
+pub(crate) struct LocalResourceProjectedRef<'a, S: 'static> {
+    handle: &'a LocalResourceHandle<S>,
+}
+
+impl<S: 'static> LocalResourceProjectedRef<'_, S> {
+    pub(crate) fn with_state<R>(
+        &self,
+        operation: impl for<'b> FnOnce(&'b S) -> R,
+    ) -> Result<R, LocalResourceFault> {
+        LocalResourceRef { handle: self.handle }.with_state(operation)
+    }
+}
+
+/// Validate the same live owner, then release the discriminant
+/// borrow before calling the explicitly selected generated method.
+/// The HRTB prevents the projected reference from escaping in R.
+/// The source/IR proof must forbid storing, returning, asynchronously
+/// passing or invoking unproved methods through this projection.
+pub(crate) fn with_local_resource_projected_ref<S: 'static, R>(
+    handle: &LocalResourceHandle<S>,
+    invoke: impl for<'a> FnOnce(LocalResourceProjectedRef<'a, S>) -> R,
+) -> Result<R, LocalResourceFault> {
+    if local_resource_is_retired(handle)? {
+        return Err(LocalResourceFault::Retired);
+    }
+    Ok(invoke(LocalResourceProjectedRef { handle }))
+}
+
 /// A scoped view of the actual sampled receiver. No Clone, raw
 /// Ptr/Place, RefCell guard, state-owner clone or raw state accessor.
 pub(crate) struct LocalResourceRef<'a, S: 'static> {
@@ -175,4 +222,35 @@ mod tests {
         drop(remaining);
         assert_eq!(drops.get(), 2);
     }
+    #[test]
+    fn projected_owner_discriminant_distinguishes_nil_busy_and_retired() {
+        let drops = Rc::new(Cell::new(0));
+        let owner = new_local_resource(State { count: 9, drops: drops.clone() });
+        let alias = owner.clone();
+        let unrelated = new_local_resource(State { count: 17, drops: drops.clone() });
+        let nil: LocalResourceHandle<State> = Default::default();
+        assert_eq!(local_resource_is_retired(&nil), Err(LocalResourceFault::NilReceiver));
+        assert_eq!(local_resource_is_retired(&owner), Ok(false));
+        assert_eq!(local_resource_is_retired(&alias), Ok(false));
+        assert_eq!(with_local_resource_projected_ref(&nil, |_| 0), Err(LocalResourceFault::NilReceiver));
+        assert_eq!(with_local_resource_projected_ref(&alias, |view| view.with_state(|s| s.count)), Ok(Ok(9)));
+        assert_eq!(with_local_resource_projected_ref(&unrelated, |view| view.with_state(|s| s.count)), Ok(Ok(17)));
+
+        with_local_resource_ref(&owner, |receiver| {
+            receiver.with_state_mut(|state| {
+                assert_eq!(local_resource_is_retired(&alias), Err(LocalResourceFault::BusyReceiver));
+                assert_eq!(with_local_resource_projected_ref(&alias, |_| 0), Err(LocalResourceFault::BusyReceiver));
+                state.count += 1;
+            }).unwrap();
+        });
+        assert_eq!(with_local_resource_projected_ref(&alias, |view| view.with_state(|s| s.count)), Ok(Ok(10)));
+        let retired = take_local_resource_state(&owner).unwrap().unwrap();
+        assert_eq!(local_resource_is_retired(&alias), Ok(true));
+        assert_eq!(with_local_resource_projected_ref(&alias, |_| 0), Err(LocalResourceFault::Retired));
+        assert_eq!(local_resource_is_retired(&unrelated), Ok(false));
+        assert!(take_local_resource_state(&alias).unwrap().is_none());
+        drop(retired);
+        assert_eq!(drops.get(), 1);
+    }
+
 }

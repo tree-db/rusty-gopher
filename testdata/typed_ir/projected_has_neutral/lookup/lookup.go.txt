@@ -1,0 +1,68 @@
+package lookup
+
+import "errors"
+
+var Missing = errors.New("same")
+var Other = errors.New("same")
+
+const (
+    PointerFlag byte = 1
+    DeletedFlag byte = 2
+)
+
+type Record struct {
+    Key []byte
+    Value []byte
+    Flags byte
+    Revision uint64
+}
+
+type View struct { limit int }
+
+func New(limit int) *View {
+    v := &View{limit: limit}
+    return v
+}
+
+func NewLimited(limit int) *View {
+    v := New(limit)
+    v.limit = limit
+    return v
+}
+
+// This lower function is the sole later handwritten boundary. Its
+// Go source retains actual flags and exact error identity; it is not
+// a boolean Has implementation.
+func (v *View) GetEntry(key []byte) (Record,error) {
+    switch string(key) {
+    case "":
+        return Record{Key:key, Value:[]byte{}, Flags:0, Revision:7},nil
+    case "live":
+        return Record{Key:key, Value:[]byte{1}, Flags:0, Revision:8},nil
+    case "pointer":
+        return Record{Key:key, Value:[]byte{2}, Flags:PointerFlag, Revision:9},nil
+    case "other-flag":
+        return Record{Key:key, Value:[]byte{3}, Flags:8, Revision:10},nil
+    case "tombstone":
+        return Record{Key:key, Flags:DeletedFlag, Revision:11},nil
+    case "mixed":
+        return Record{Key:key, Flags:DeletedFlag|PointerFlag, Revision:12},nil
+    case "\xff\x00":
+        return Record{Key:key, Value:[]byte{4}, Flags:PointerFlag, Revision:13},nil
+    case "other":
+        return Record{},Other
+    default:
+        return Record{},Missing
+    }
+}
+
+func (v *View) Has(key []byte) (bool,error) {
+    entry,err := v.GetEntry(key)
+    if err == Missing {
+        return false,nil
+    }
+    if err != nil {
+        return false,err
+    }
+    return entry.Flags&DeletedFlag == 0,nil
+}
