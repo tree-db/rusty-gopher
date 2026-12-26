@@ -205,7 +205,7 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
         }
         for _,block:=range f.Blocks[1:] {
             switch block.Term.Kind { case IRJump,IRBranch,IRReturn,IRUnreachable: default:return fail("unproved control flow") }
-            for _,i:=range block.Instrs {
+            for j,i:=range block.Instrs {
                 if i.Symbol!=0 {
                     if int(i.Symbol)>=len(p.Symbols){return fail("unproved instruction symbol")}
                     ref:=p.Symbols[i.Symbol]
@@ -230,6 +230,7 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
                         if (si||di)&&(!typedIRSharedEmptyInterface(src)||!typedIRSharedEmptyInterface(dst)||!types.ConvertibleTo(src,dst)){return fail("direct shared interface conversion requires checked boxing")}
                     }
                 case IRBinary:
+                    if plan.headers().site(f,block.ID,j,IRBinary){continue}
                     if empty { for _,v:=range i.Inputs {
                         t,err:=irInterfaceValueType(p,f,v);if err!=nil{return fail("unproved dynamic interface comparison")}
                         dynamic:=false
@@ -239,6 +240,7 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
                         if dynamic{return fail("unproved dynamic interface comparison")}
                     } }
                 case IRBox,IRTypeAssert:
+                    if plan.headers().site(f,block.ID,j,i.Op){continue}
                     if !empty||!plan.bindInterfaceSite(q,f,i){return fail("unproved finite empty-interface box or assertion")}
                 case IRSelectCommit:
                     if !plan.bindSelectSite(f,i){return fail("unproved finite shared empty-interface select")}

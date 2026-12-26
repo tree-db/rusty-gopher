@@ -1,0 +1,136 @@
+name: Checked local interface values beside a shared channel
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-parent-header-components.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/parent-interface-components/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-parent-interface-components-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  parent-interface-components:
+    name: Optional / parent-local interface components
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/entry-interface-components' && github.base_ref == 'qualification/entry-header-97477c9d' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify five fresh ownership/nil programs and eight adjacent refusals
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 97477c9dce975e7341e4b9265775b8c877b9652c
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = 5ac08170831c4c0ae8ee6af1ceee471efddc0664
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-parent-header-components.yml' 'internal/compiler/typed_ir_parent_headers.go' 'internal/compiler/typed_ir_parent_headers_test.go' 'internal/compiler/typed_ir_parent_local_maps.go' 'internal/compiler/typed_ir_rust.go' 'internal/compiler/typed_ir_rust_interface.go' 'internal/compiler/typed_ir_shared_empty_interface.go' 'internal/compiler/typed_ir_shared_pointers.go' 'testdata/typed_ir/parent-interface-components/manifest.json')"
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_parent_headers.go)" = d2915102b7ba89ad620a2980bfca882c212f1c0d
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_parent_headers_test.go)" = 9d36d8ca6cf530321db60ecffa31e73cf3d3f197
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_parent_local_maps.go)" = 442dac5c2a732975bcc6e7b850eea3f4199cb5bf
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_rust.go)" = 406e14ec4a02ca7bb9d1572840705d14f3683217
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_rust_interface.go)" = eee2f222fec6c9bb6b5da5df4996d8ece4eeae79
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_empty_interface.go)" = 85dce86146c3f76c5e585d9438edcb955a35e468
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_pointers.go)" = 344ac55dd2f2750953fc6b428f2fd155fce811f7
+          test "$(git rev-parse HEAD:testdata/typed_ir/parent-interface-components/manifest.json)" = 050fbedac7b7b7a8ac89704eb141f17af5000eaa
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_frozen_array.go)" = 693abc57da5e817fec18067619b9fd4bf09d96c3
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go test -count=1 -run '^TestTypedIRParentInterfaceComponents$' ./internal/compiler
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/parent-interface-components-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/parent-interface-components-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/parent-interface-components-compiler" --manifest 'testdata/typed_ir/parent-interface-components/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/parent-interface-components-proof"
+          python3 -IB - "$tmp/parent-interface-components-proof" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          r=json.loads((out/"receipt.json").read_bytes())
+          prior=(out/"retained-native.json").read_bytes()
+          assert hashlib.sha256(prior).hexdigest()=="08b7cf5abe2cbe1f4cfc01e8574519e99ab40600183140316c7584ccd98916c4"
+          assert (out/"retained-candidate.json").read_bytes()==prior
+          old,=[x for x in json.loads(prior)["cases"] if x["id"]=="convt2x"]
+          assert old["source_sha256"]=="4ce77c3ce7ab554a7ef92c7eb4f8452558f2fa11749335bbcaaf64b8ce3078d2"
+          assert old["native"]["exit"]==0 and old["translation"]["exit"]==2 and not old["profiles"]
+          assert old["diagnostics"][0]["detail"]=="invalid typed IR: concurrent select requires Send-compatible checked channel elements"
+          cases={x["id"]:x for x in r["cases"]}
+          positive={"local-map-assert-and-startup-alias":"7 true 29 true\n","local-pointer-equality":"13 true true true 18 9 4\n","local-array-copies-and-channel":"5 true true 6 7 99 10\n","parenthesized-nil-direct-and-select":"true true 17\n","named-interface-nil-rebox":"true true 19\n"}
+          negative={"local-map-box-sent":"global or external variable storage","local-array-select-send":"global or external variable storage","mixed-local-and-received-header":"global or external variable storage","map-header-dynamic-comparison":"global or external variable storage","opaque-package-initializer":"global or external variable storage","function-return-escape":"global or external variable storage","named-loaded-nil-refused":"global or external variable storage","named-typed-nil-pointer-refused":"global or external variable storage"}
+          assert not r["native_reexecution"] and len(r["cases"])==13 and set(cases)==set(positive)|set(negative)
+          assert all(x["neutral"] and x["neutral_native_executed"] and x["native"]["exit"]==0 for x in cases.values())
+          for key,detail in negative.items():
+              x=cases[key]
+              assert x["status"]=="structured-refusal" and x["translation"]["exit"]==2 and detail in x["diagnostic"]["detail"]
+              assert not x.get("profiles") and not (out/key/"generated").exists()
+          runtime={"go_interface.rs":"go_interface.rs","go_map.rs":"go_map.rs","go_memory.rs":"go_memory.rs","go_channel.rs":"go_channel_generic.rs","go_shared_memory.rs":"go_shared_memory.rs","go_shared_memory_compat.rs":"go_shared_memory_compat.rs","go_shared_memory_channel_compat.rs":"go_shared_memory_channel_compat.rs","go_shared_empty_interface.rs":"go_shared_empty_interface.rs"}
+          for key,want in positive.items():
+              x=cases[key];root=out/key;crate=root/"generated"
+              assert x["status"]=="pass" and x["translation"]["exit"]==0 and set(x["profiles"])=={"debug","release"}
+              assert all(y["status"]=="pass" and y["build"]["exit"]==0 and y["run"]==x["native"] for y in x["profiles"].values())
+              for emitted,original in runtime.items():
+                  assert (crate/"src"/emitted).read_bytes()==(Path("internal/compiler/runtime")/original).read_bytes()
+              mapped=(crate/x["mapped"]["path"]).read_bytes()
+              assert b"crate::go_memory::Place<crate::go_map::Map<" in mapped and b"SharedPlace<crate::go_map::Map<" not in mapped
+              if key in ("parenthesized-nil-direct-and-select","named-interface-nil-rebox"):
+                  assert b"crate::go_shared_empty_interface::SharedInterface::nil()" in mapped
+              else:
+                  assert b"crate::go_interface::BoxBuilder::<" in mapped and b"crate::go_memory::Place<crate::go_interface::InterfaceValue>" in mapped and b"SharedPlace<crate::go_interface::InterfaceValue>" not in mapped
+                  assert b"crate::go_shared_empty_interface::SharedInterface::boxed" in mapped
+              for mode in ("debug","release"):
+                  dep=(root/(mode+"-actual-rustc.d")).read_bytes()
+                  assert all(emitted.encode() in dep for emitted in runtime)
+              for name in ("native","debug","release"):
+                  assert (root/(name+".stdout")).read_bytes()==b""
+                  assert (root/(name+".stderr")).read_bytes()==want.encode()
+          PY
+      - name: Retain Go / Rust comparisons and adjacent ownership refusals
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-parent-interface-components-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/parent-interface-components-provenance.txt
+            ${{ runner.temp }}/parent-interface-components-proof/*.json
+            ${{ runner.temp }}/parent-interface-components-proof/*/*.json
+            ${{ runner.temp }}/parent-interface-components-proof/*/*.stdout
+            ${{ runner.temp }}/parent-interface-components-proof/*/*.stderr
+            ${{ runner.temp }}/parent-interface-components-proof/*/*.status
+            ${{ runner.temp }}/parent-interface-components-proof/*/*.d
+            ${{ runner.temp }}/parent-interface-components-proof/*/source/*
+            ${{ runner.temp }}/parent-interface-components-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/parent-interface-components-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/parent-interface-components-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/parent-interface-components-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/parent-interface-components-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/parent-interface-components-proof/*/generated/rustfmt.toml
