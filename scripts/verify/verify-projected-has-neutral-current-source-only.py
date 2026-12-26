@@ -142,10 +142,52 @@ def restore_focused_actual(old,nd,repo,fixture,proof,archive):
     nd.write(proof/"RETAINED-ACTUAL-FOCUSED-BUSY-UNIT.json",unit_raw)
     return prior,census,result
 
+def restore_latest_source_only_actual(old,nd,repo,fixture,proof,archive):
+    raw=nd.raw(archive,(11646434,"ef125bf21de8fe65f97fc0617128cb89481458b5e742a1582176dad0687bcc8b"))
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        entries=z.infolist();by_name={x.filename:x for x in entries};records={}
+        req(len(entries)==len(by_name)==69 and sum(x.file_size for x in entries)==12002431,
+            "different exact most recent source-only actual count or expanded size")
+        for name,row in by_name.items():
+            p=Path(name);mode=row.external_attr>>16
+            req(name and p.as_posix()==name and not p.is_absolute() and ".." not in p.parts and "." not in p.parts
+                and "\\" not in name and not row.is_dir() and not row.flag_bits&1 and stat.S_IFMT(mode) in (0,stat.S_IFREG)
+                and 0<=row.file_size<=16*1024*1024,"different exact latest prior source-only raw member")
+            data=z.read(row);req(len(data)==row.file_size,"different exact latest prior expanded member extent");records[name]=nd.pin(data)
+        req(sha("".join(f"{n} {p['bytes']} {p['sha256']}\n" for n,p in sorted(records.items())).encode())
+            =="ca095c998e94bd58278b35a77f130e16b4c8e64e4da5b39b47de65a2af7f2bd0",
+            "different exact latest actual source-only raw roster")
+        latest_raw=z.read(by_name["RESULT.json"]);equivalence_raw=z.read(by_name["ACTUAL-CURRENT-SOURCE-ONLY-EQUIVALENCE.json"])
+        req(sha(latest_raw)=="09e16efb2eb66440bd29c1eaf565af25ba0b6b27ec4c83aa9ddadc58abf35fe5"
+            and sha(equivalence_raw)=="7249f2de9e5e39811f80209442da9d32593cd43f26a4c56cd9cf9dba291870bd",
+            "different prior latest actual source-only raw result/equivalence")
+        latest=old.checked_json(latest_raw);eq=old.checked_json(equivalence_raw)
+        req(latest["schema"]=="go2rust-neutral-projected-has-current-source-only-equivalence/v1" and latest["status"]=="PASS"
+            and latest["current_source_only_equivalence"]==eq and eq["actual_current_source_emitted"] is True
+            and eq["prior_actual_nonreceipt_physical_equivalence"] is True and not eq["actual_nonreceipt_changed_paths"]
+            and latest["prior_focused_busy_unit_reexecution"] is False and latest["previous_native_or_application_execution"] is False
+            and latest["prior_full_neutral_runtime_reexecution"] is False
+            and latest["current_generated_application_executed"] is False and latest["current_original_native_executed"] is False,
+            "different latest previous actual source-only no replay scope")
+        census=eq["actual_current_physical_census"];prefix="actual-current-neutral-source-only-component/"
+        req(len(census)==24 and {n[len(prefix):] for n in by_name if n.startswith(prefix)}==set(census),
+            "different exact latest emitted actual source census")
+        for name,pinrow in census.items():
+            req(nd.pin(z.read(by_name[prefix+name]))==pinrow,"different exact latest actual emitted source bytes")
+        nested=proof.with_name(proof.name+"-work")/"prior-focused-raw-for-restore.zip"
+        nd.write(nested,z.read(by_name["RETAINED-ACTUAL-FOCUSED-NEUTRAL-PROOF.zip"]));nested.chmod(0o444)
+    prior,prior_census,previous=restore_focused_actual(old,nd,repo,fixture,proof,nested)
+    req(census==prior_census and latest["prior_actual_focused_runtime_unit_retained_not_reexecuted"]==previous["focused_new_runtime_unit"],
+        "different latest actual source physical equality or prior exact Busy receipt")
+    nd.write(proof/"RETAINED-LATEST-ACTUAL-NEUTRAL-SOURCE-ONLY-PROOF.zip",raw)
+    nd.emit(proof/"RETAINED-LATEST-ACTUAL-NEUTRAL-SOURCE-ONLY-RAW-PINS.json",records)
+    nd.write(proof/"RETAINED-LATEST-ACTUAL-NEUTRAL-SOURCE-ONLY-RESULT.json",latest_raw)
+    return prior,prior_census,previous,latest
+
 def main():
     global PHASE,PROOF
     p=argparse.ArgumentParser();p.add_argument("--repository",type=Path,required=True);p.add_argument("--evidence",type=Path,required=True)
-    p.add_argument("--prior-focused-actual",type=Path,required=True)
+    p.add_argument("--prior-current-source-only-actual",type=Path,required=True)
     a=p.parse_args();repo=a.repository.resolve(strict=True);proof=a.evidence
     req(proof.is_absolute() and proof.parent.resolve(strict=True)==proof.parent and not os.path.lexists(proof),
         "different fresh current source-only follow-up proof path")
@@ -153,12 +195,13 @@ def main():
     old,nd=historical_helpers(repo)
     PHASE="restore_exact_prior_actual_focused_unit_and_emitted_neutral_crate"
     fixture,fixture_before,source,source_census=old.source_inputs(nd,repo,proof,work)
-    prior,census,previous=restore_focused_actual(old,nd,repo,fixture,proof,a.prior_focused_actual)
+    prior,census,previous,latest=restore_latest_source_only_actual(old,nd,repo,fixture,proof,a.prior_current_source_only_actual)
     PHASE="actual_current_focused_source_only_emission_equivalence"
     current=emit_current_source_only(old,nd,repo,proof,work,fixture,fixture_before,source,source_census,census)
     req(nd.census(prior)==census and nd.census(fixture)==fixture_before,"different final immutable prior emitted or fixture source")
     nd.emit(proof/"RESULT.json",{"schema":"go2rust-neutral-projected-has-current-source-only-equivalence/v1","status":"PASS",
         "prior_actual_focused_runtime_unit_retained_not_reexecuted":previous["focused_new_runtime_unit"],"current_source_only_equivalence":current,
+        "prior_latest_actual_source_only_proof_retained_not_reexecuted":True,
         "previous_native_or_application_execution":False,"prior_full_neutral_runtime_reexecution":False,
         "prior_focused_busy_unit_reexecution":False,"current_generated_application_executed":False,"current_original_native_executed":False})
 

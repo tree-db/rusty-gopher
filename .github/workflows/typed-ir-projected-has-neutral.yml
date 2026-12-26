@@ -272,8 +272,8 @@ jobs:
           retention-days: 14
           include-hidden-files: true
   actual-neutral-current-source-only:
-    name: Optional / neutral current callback source-only equivalence
-    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/projected-has-neutral-actual-reanchored' && github.event.pull_request.head.sha != '45f0b4d6533d909ac2659ac71f2958c1652907ab' && github.event.pull_request.head.sha != '52f50ea6ee2fcb3ac50a05f3c8ba3382b849b965' }}
+    name: Optional / neutral current checked source-only equivalence
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/projected-has-neutral-actual-reanchored' && github.event.pull_request.head.sha != '45f0b4d6533d909ac2659ac71f2958c1652907ab' && github.event.pull_request.head.sha != '52f50ea6ee2fcb3ac50a05f3c8ba3382b849b965' && github.event.pull_request.head.sha != '3177fabf3c55a40eaacb551821a962167a747bf9' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -295,13 +295,13 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = '3c16b713fa3ae2297dd857e99d60e6fe25e80347'
-          test "$(git rev-parse HEAD:internal/compiler)" = '23de0000e03b5bf4b17d61e68aa817876ae59efa'
+          test "$(git rev-parse HEAD:internal/compiler)" = '30f599eab80efafa3c7062cc9a741bd03e4f3700'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = '1ecf74eaf59faefa4d0fa18fcd6d1d1da28ab7c7'
           expected="$(printf '%s\n' '.github/workflows/typed-ir-projected-has-neutral.yml' 'internal/compiler/runtime/go_native_local_resource.rs' 'internal/compiler/typed_ir_archived_checked_singleton_error_ir.go' 'internal/compiler/typed_ir_archived_checked_singleton_error_ir_test.go' 'internal/compiler/typed_ir_archived_checked_singleton_error_source.go' 'internal/compiler/typed_ir_archived_checked_singleton_error_source_test.go' 'internal/compiler/typed_ir_archived_guarded_owner_projection_ir.go' 'internal/compiler/typed_ir_archived_guarded_owner_projection_rust.go' 'internal/compiler/typed_ir_archived_guarded_owner_projection_source.go' 'internal/compiler/typed_ir_archived_guarded_owner_projection_source_test.go' 'internal/compiler/typed_ir_archived_projected_child_common_ir_rust.go' 'internal/compiler/typed_ir_archived_projected_has_neutral_emitter_test.go' 'internal/compiler/typed_ir_archived_projected_has_neutral_error_provider.go' 'internal/compiler/typed_ir_archived_projected_has_neutral_source_test.go' 'internal/compiler/typed_ir_archived_projected_owner_non_nil_source.go' 'internal/compiler/typed_ir_archived_projected_result_field_ir.go' 'internal/compiler/typed_ir_archived_projected_result_field_ir_test.go' 'internal/compiler/typed_ir_archived_projected_result_field_source.go' 'internal/compiler/typed_ir_archived_projected_result_field_source_test.go' 'internal/compiler/typed_ir_owned_resource_atomic_guard_retire_source.go' 'scripts/verify/verify-projected-has-neutral-current-source-only.py' 'scripts/verify/verify-projected-has-neutral-focused-followup.py' 'scripts/verify/verify-projected-has-neutral.py' 'testdata/typed_ir/projected_has_neutral/cmd/probe/main.go.txt' 'testdata/typed_ir/projected_has_neutral/gate/gate.go.txt' 'testdata/typed_ir/projected_has_neutral/go.mod.txt' 'testdata/typed_ir/projected_has_neutral/lookup/lookup.go.txt' 'testdata/typed_ir/projected_has_neutral/neutral_driver.rs' 'testdata/typed_ir/projected_has_neutral/neutral_hand.rs' 'testdata/typed_ir/projected_has_neutral/source-custody.json' | LC_ALL=C sort)"
           test "$(git diff --name-only HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
           printf '%s  %s\n' \
-            'd4a619913213b20bb94673f12b263662c850f21a4b4581736143d8ae44004cbe' scripts/verify/verify-projected-has-neutral-current-source-only.py \
+            'e5f32d6de56050ffc827236893f6e65abb7b1e9a10b381bc961f5af9cea1d081' scripts/verify/verify-projected-has-neutral-current-source-only.py \
             'f3a94a0ea617dafe2f299ad09c7aefde981d081415c1765401c320d784769f5c' scripts/verify/verify-projected-has-neutral-focused-followup.py \
             '26ac01ba059fd1d00678085dd2b52a1c5379c0bdbdd442f6e1350f25269b117a' scripts/verify/verify-projected-has-neutral.py \
             'adf026b679b00f56f73a631f06522df1c9040db6c0fbeeac735124484d1d1e88' internal/compiler/runtime/go_native_local_resource.rs \
@@ -355,20 +355,20 @@ jobs:
           print(json.dumps({"status":"PASS_EXACT_CURRENT_PR_IDENTITY_NORMAL_CI_CONCURRENT",
               "head":head,"base":base,"merge":merge,"pr":pr_number}))
           PY
-      - name: Retain exact actual prior focused Busy unit and source equivalence without replay
+      - name: Retain exact latest source-only and nested prior focused/runtime evidence without replay
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          out="$RUNNER_TEMP/projected-has-neutral-focused-actual-retained.zip"
+          out="$RUNNER_TEMP/projected-has-neutral-latest-source-only-retained.zip"
           test ! -e "$out"
-          curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 90 --max-filesize 7236051 --noproxy '*' \
+          curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 90 --max-filesize 11646434 --noproxy '*' \
             --proto '=https' --proto-redir '=https' --header "Authorization: Bearer $GH_TOKEN" \
             --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
-            --output "$out.partial" 'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17885470968/zip'
-          test "$(wc -c < "$out.partial")" = 7236051
-          printf '%s  %s\n' '8061cd4fc6d651c24fc3de80f9de4d8abafbe8ee8f3ccaed7176d1cc8857d853' "$out.partial" | sha256sum --strict --check
+            --output "$out.partial" 'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17886175438/zip'
+          test "$(wc -c < "$out.partial")" = 11646434
+          printf '%s  %s\n' 'ef125bf21de8fe65f97fc0617128cb89481458b5e742a1582176dad0687bcc8b' "$out.partial" | sha256sum --strict --check
           mv "$out.partial" "$out"; chmod 0444 "$out"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
@@ -379,16 +379,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          proof="$RUNNER_TEMP/projected-has-neutral-current-source-only-proof"
-          python3 scripts/verify/verify-projected-has-neutral-current-source-only.py --repository "$GITHUB_WORKSPACE" --evidence "$proof" --prior-focused-actual "$RUNNER_TEMP/projected-has-neutral-focused-actual-retained.zip"
+          proof="$RUNNER_TEMP/projected-has-neutral-later-source-only-proof"
+          python3 scripts/verify/verify-projected-has-neutral-current-source-only.py --repository "$GITHUB_WORKSPACE" --evidence "$proof" --prior-current-source-only-actual "$RUNNER_TEMP/projected-has-neutral-latest-source-only-retained.zip"
           test -f "$proof/RESULT.json"
           test ! -e "$proof/STOP.json"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
-          name: projected-has-neutral-current-source-only-proof
-          path: ${{ runner.temp }}/projected-has-neutral-current-source-only-proof/**
+          name: projected-has-neutral-later-source-only-proof
+          path: ${{ runner.temp }}/projected-has-neutral-later-source-only-proof/**
           if-no-files-found: warn
           retention-days: 14
           include-hidden-files: true
