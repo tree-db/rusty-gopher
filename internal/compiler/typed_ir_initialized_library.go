@@ -492,7 +492,9 @@ func runTypedIRInitializedLibrary(src,selector,out string,names []string,byteExp
 }
 func runTypedIRInitializedLibraryWithFailureDiagnostics(src,selector,out string,diag *typedIRInitializedLibraryDiagnosticTxn,names []string,byteExports ...[]string)int{
     if diag!=nil{defer diag.finishFailure()}
-    p,err:=loadTypedIR(src,selector,"omit")
+    var p *IRProgram
+    var err error
+    if diag!=nil{p,err=loadTypedIRForLibraryDiagnostic(src,selector,&diag.profile)}else{p,err=loadTypedIR(src,selector,"omit")}
     if diag!=nil{diag.stage="source";if err==nil{diag.program=p}}
     if err!=nil{fail("typed-ir-initialized-library",err.Error())}
     if diag!=nil{diag.stage="output"}

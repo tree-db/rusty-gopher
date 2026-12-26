@@ -189,54 +189,60 @@ func typedIRFrozenGoCommand(probe *exec.Cmd,env []string,args ...string)*exec.Cm
 // the actual regular local configuration privately (or off if absent),
 // without modifying the original or dropping its other settings. The
 // caller checks effective values again before list uses the same env.
-func typedIRFreezeExternalGoEnvironment(probe *exec.Cmd,actual typedIRGoEnvironment)([]string,string,func()error,error){
-    if probe==nil{return nil,"",nil,fmt.Errorf("missing actual Go environment configuration")}
+func typedIRFreezeGoEnvironmentFile(probe *exec.Cmd,actual typedIRGoEnvironment)(string,func()error,error){
+    if probe==nil{return "",nil,fmt.Errorf("missing actual Go environment configuration")}
     // Go1.26.3 env reports an empty GOENV filename when the process
     // explicitly sets GOENV=off (cfg.EnvFile returns no filename).
     requested:=""
     for _,v:=range probe.Env{if strings.HasPrefix(v,"GOENV="){requested=strings.TrimPrefix(v,"GOENV=")}}
     disabled:=requested=="off"
-    if disabled!=(actual.GOENV==""){return nil,"",nil,fmt.Errorf("different effective Go environment configuration")}
+    if disabled!=(actual.GOENV==""){return "",nil,fmt.Errorf("different effective Go environment configuration")}
     frozenFile:="off"
     cleanup:=func()error{return nil}
     if !disabled{
-        if !filepath.IsAbs(actual.GOENV){return nil,"",nil,fmt.Errorf("external manual source requires a canonical Go environment configuration")}
+        if !filepath.IsAbs(actual.GOENV){return "",nil,fmt.Errorf("external manual source requires a canonical Go environment configuration")}
         info,err:=os.Lstat(actual.GOENV)
-        if err!=nil&&!os.IsNotExist(err){return nil,"",nil,fmt.Errorf("could not inspect effective Go environment configuration")}
+        if err!=nil&&!os.IsNotExist(err){return "",nil,fmt.Errorf("could not inspect effective Go environment configuration")}
         if err==nil{
             resolved,err:=filepath.EvalSymlinks(actual.GOENV)
             if err!=nil||resolved!=actual.GOENV||!info.Mode().IsRegular(){
-                return nil,"",nil,fmt.Errorf("external manual source requires a regular canonical Go environment configuration")
+                return "",nil,fmt.Errorf("external manual source requires a regular canonical Go environment configuration")
             }
             file,err:=os.Open(resolved)
-            if err!=nil{return nil,"",nil,fmt.Errorf("could not read effective Go environment configuration")}
+            if err!=nil{return "",nil,fmt.Errorf("could not read effective Go environment configuration")}
             opened,statErr:=file.Stat()
             if statErr!=nil||!opened.Mode().IsRegular()||!os.SameFile(info,opened){
-                file.Close();return nil,"",nil,fmt.Errorf("different effective Go environment configuration")
+                file.Close();return "",nil,fmt.Errorf("different effective Go environment configuration")
             }
             raw,readErr:=io.ReadAll(file)
             closedInfo,statErr:=file.Stat()
             closeErr:=file.Close()
             if readErr!=nil||statErr!=nil||closeErr!=nil||!os.SameFile(opened,closedInfo)||
                 opened.Size()!=int64(len(raw))||closedInfo.Size()!=opened.Size()||!closedInfo.ModTime().Equal(opened.ModTime()){
-                return nil,"",nil,fmt.Errorf("effective Go environment configuration changed while read")
+                return "",nil,fmt.Errorf("effective Go environment configuration changed while read")
             }
             dir,err:=os.MkdirTemp("","go2rust-external-goenv-")
-            if err!=nil{return nil,"",nil,fmt.Errorf("could not freeze effective Go environment configuration")}
+            if err!=nil{return "",nil,fmt.Errorf("could not freeze effective Go environment configuration")}
             cleanup=func()error{return os.RemoveAll(dir)}
             canonicalDir,err:=filepath.EvalSymlinks(dir)
             if err!=nil||!filepath.IsAbs(canonicalDir){
-                _=cleanup();return nil,"",nil,fmt.Errorf("could not freeze effective Go environment configuration")
+                _=cleanup();return "",nil,fmt.Errorf("could not freeze effective Go environment configuration")
             }
             frozenFile=filepath.Join(canonicalDir,"env")
             if err=os.WriteFile(frozenFile,raw,0600);err!=nil{
-                _=cleanup();return nil,"",nil,fmt.Errorf("could not freeze effective Go environment configuration")
+                _=cleanup();return "",nil,fmt.Errorf("could not freeze effective Go environment configuration")
             }
             if err=os.Chmod(frozenFile,0600);err!=nil{
-                _=cleanup();return nil,"",nil,fmt.Errorf("could not protect frozen Go environment configuration")
+                _=cleanup();return "",nil,fmt.Errorf("could not protect frozen Go environment configuration")
             }
         }
     }
+    return frozenFile,cleanup,nil
+}
+
+func typedIRFreezeExternalGoEnvironment(probe *exec.Cmd,actual typedIRGoEnvironment)([]string,string,func()error,error){
+    frozenFile,cleanup,err:=typedIRFreezeGoEnvironmentFile(probe,actual)
+    if err!=nil{return nil,"",nil,err}
     overrides:=map[string]string{
         "GOENV":frozenFile,"GOOS":actual.GOOS,"GOARCH":actual.GOARCH,
         "GOAMD64":"v1","CGO_ENABLED":"0","GOEXPERIMENT":"","GOFLAGS":"",
@@ -291,6 +297,22 @@ func loadTypedIROwnedArchiveAuthor(src,selector string)(*IRProgram,error){
 	return loadTypedIRWithOwnedArchiveIntent(src,selector,"omit","","","",false,nil,"","",true,nil,true)
 }
 func loadTypedIRWithOwnedArchiveIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool,maintenanceModules *typedIRMaintenanceModuleSnapshot,sourceManifest,ordinaryManifest string,allowArchives bool,owned *typedIROwnedV7Input,author bool,archiveDiagnostics ...*typedIRDiagnosticTxn)(*IRProgram,error){
+    return loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives,owned,author,nil,archiveDiagnostics...)
+}
+
+// Only selected receiverless scalar initialized-library diagnostics use the
+// optional ordinary source receipt. Existing loaders make no such request.
+func loadTypedIRForLibraryDiagnostic(src,selector string,profile *typedIRInitializedLibraryDiagnosticProfile)(*IRProgram,error){
+    return loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,"omit","","","",false,nil,"","",false,nil,false,profile)
+}
+func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool,maintenanceModules *typedIRMaintenanceModuleSnapshot,sourceManifest,ordinaryManifest string,allowArchives bool,owned *typedIROwnedV7Input,author bool,libraryDiagnostic *typedIRInitializedLibraryDiagnosticProfile,archiveDiagnostics ...*typedIRDiagnosticTxn)(*IRProgram,error){
+    if libraryDiagnostic!=nil{
+        *libraryDiagnostic=typedIRInitializedLibraryDiagnosticProfile{}
+        if tests!="omit"||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||localV3Pending||
+            maintenanceModules!=nil||sourceManifest!=""||ordinaryManifest!=""||allowArchives||owned!=nil||author||len(archiveDiagnostics)!=0{
+            return nil,fmt.Errorf("different ordinary initialized-library diagnostic source profile")
+        }
+    }
 	ownedArchive:=author||owned!=nil&&owned.archiveSourceIntent()
 	if ownedArchive&&(!allowArchives||author&&owned!=nil||tests!="omit"||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenanceModules!=nil||localV3Pending||sourceManifest!=""||ordinaryManifest!=""){return nil,fmt.Errorf("archived owned source requires a distinct explicit fresh ordinary profile")}
 
@@ -432,7 +454,11 @@ func loadTypedIRWithOwnedArchiveIntent(src,selector,tests,externalManifest,capsu
 		// No archive candidate can start from legacy ambient selection.
 		// Both probes use the same captured, cache-only, GOENV=off launcher.
 		raw,err=typedIRGoCommandOutput(typedIRFrozenGoCommand(probe,probe.Env,listArgs...),"list")
-	}else{raw,err=typedIRListOutput(root,environment.GOFLAGS,listArgs...)}
+	}else if libraryDiagnostic!=nil{
+        var certified bool
+        raw,err,certified=typedIRInitializedLibraryDiagnosticList(probe,environment,listArgs,libraryDiagnostic)
+        if !certified{raw,err=typedIRListOutput(root,environment.GOFLAGS,listArgs...)}
+    }else{raw,err=typedIRListOutput(root,environment.GOFLAGS,listArgs...)}
 	if err!=nil{return nil,err}
 	if maintenanceProfile{
 		if err=typedIRRecheckMaintenanceModules(root,maintenanceModules);err!=nil{return nil,err}

@@ -93,6 +93,7 @@ func Via(value int)int{return Deferred(value)+2}
     missing(out)
     r:=readReport(report)
     if r.Package!="example.test/librarybatchdiagnostic"||!typedIRManualCanonicalDigest(r.SourceSHA256)||
+        !typedIRManualCanonicalDigest(r.EffectiveGoProfileSHA256)||!typedIRManualCanonicalDigest(r.GoExecutableSHA256)||!typedIRManualCanonicalDigest(r.GoSelectionSHA256)||
         r.CombinedStage!="prepare"||r.OriginalFailure!=original||!slices.Equal(r.RequestedExports,names)||len(r.Exports)!=len(names){
         t.Fatal("different actual independent and combined report",r)
     }
@@ -204,4 +205,124 @@ func TestTypedIRInitializedLibraryDiagnosticPreservesOriginalPanic(t *testing.T)
         })
     }()
     if invoked||recovered!="unexpected-normal-panic"{t.Fatalf("diagnostics hid a non-Reject panic: %#v",recovered)}
+}
+
+func TestTypedIRInitializedLibraryDiagnosticEffectiveProfileAndExplicitGenericCalls(t *testing.T){
+    root:=t.TempDir()
+    raw,err:=typedIRGoOutput(root,"env","-json","GOVERSION","GOOS","GOARCH")
+    var env typedIRGoEnvironment
+    if err!=nil||json.Unmarshal(raw,&env)!=nil||env.GOVERSION!="go1.26.3"||env.GOOS!="linux"||env.GOARCH!="amd64"{
+        t.Skip("ordinary initialized-library diagnostic profile requires pinned Go source target")
+    }
+    source:=filepath.Join(root,"source")
+    if err=os.MkdirAll(filepath.Join(source,"dep"),0700);err!=nil{t.Fatal(err)}
+    write:=func(path,content string){
+        if err:=os.WriteFile(path,[]byte(content),0600);err!=nil{t.Fatal(err)}
+    }
+    const pkg="example.test/libraryprofile"
+    write(filepath.Join(source,"go.mod"),"module "+pkg+"\n\ngo 1.23\n")
+    write(filepath.Join(source,"dep","dep.go"),`package dep
+func Helper[T ~int,U ~string](value T, tag U) T { return value }
+`)
+    write(filepath.Join(source,"lib.go"),`package lib
+import "example.test/libraryprofile/dep"
+func helper[T ~int](value T) T { return value }
+func Direct(value int) int { return helper[int](value)+dep.Helper[int,string](value,"tag") }
+func Indexed(callers []func(int)int,value int)int {return callers[0](value)}
+type marker struct{}
+func(marker) Helper(value int)int{return value}
+func Method(value int)int{return (marker{}).Helper(value)}
+func Scale(value int)int{return value+1}
+func Bad(value float64)int{return int(value)}
+`)
+    // A real persisted configuration is not an artificial explicit fixed
+    // provider profile. The ordinary diagnostic launcher must freeze it
+    // exactly, including empty process values that fall back to GOENV.
+    configuration:=filepath.Join(root,"goenv")
+    write(configuration,"GOAMD64=v1\n")
+    t.Setenv("GOENV",configuration)
+    t.Setenv("GOAMD64","")
+    t.Setenv("GOFLAGS","")
+    t.Setenv("GOEXPERIMENT","")
+    var first typedIRInitializedLibraryDiagnosticProfile
+    p,err:=loadTypedIRForLibraryDiagnostic(source,".",&first)
+    if err!=nil||p==nil||!first.valid(){t.Fatal("actual persisted ordinary selected source profile",err,first)}
+    if p.StockProfile==nil||p.StockProfile.GoAMD64!="v1"{t.Fatal("actual first persisted effective target")}
+    declarations,err:=typedIRDiagnosticDeclarations(p);if err!=nil{t.Fatal(err)}
+    owner:=typedIRInitializedLibraryDiagnosticSelectedOwner(p);if owner==nil{t.Fatal("missing actual selected source owner")}
+    got:=map[string][]string{}
+    for _,row:=range declarations{
+        if row.Package==pkg&&row.ReceiverType==""{
+            got[row.Function]=typedIRInitializedLibraryDiagnosticCalls(owner,&row,declarations)
+        }
+    }
+    if !slices.Equal(got["Direct"],[]string{"go.func/v1:"+pkg+"#helper","go.func/v1:"+pkg+"/dep#Helper"})||
+        len(got["Indexed"])!=0||len(got["Method"])!=0{
+        t.Fatal("different checked explicit generic source relation or invented indexed/method relation",got)
+    }
+    out,report:=filepath.Join(root,"nonpublished"),filepath.Join(root,"failure.json")
+    paths,err:=prepareTypedIRDiagnostics(source,out,typedIRDiagnosticOptions{Path:report,Scope:"selected"})
+    if err!=nil{t.Fatal(err)}
+    tx:=&typedIRInitializedLibraryDiagnosticTxn{paths:paths,src:source,selector:".",profile:first,program:p}
+    digest,err:=tx.sourceDigest(p);if err!=nil{t.Fatal(err)}
+    row,err:=tx.probe("Scale",digest,pkg)
+    if err!=nil||row.Status!="selected_emission_checked"{t.Fatal("same persisted profile actual independent source check",err,row)}
+    // Source bytes remain unchanged, but the real effective persisted CPU
+    // profile changes. The old source digest alone cannot authorize a row.
+    write(configuration,"GOAMD64=v2\n")
+    var second typedIRInitializedLibraryDiagnosticProfile
+    q,err:=loadTypedIRForLibraryDiagnostic(source,".",&second)
+    if err!=nil||q==nil||!second.valid()||q.StockProfile==nil||q.StockProfile.GoAMD64!="v2"||second==first{
+        t.Fatal("actual distinct persisted source profile",err,second)
+    }
+    now,err:=tx.sourceDigest(q)
+    if err!=nil||now!=digest{t.Fatal("profile-only change unexpectedly changed ordinary source digest",err)}
+    if _,err=tx.probe("Scale",digest,pkg);err==nil||!strings.Contains(err.Error(),"changed independent selected library effective Go profile or source selection"){
+        t.Fatal("independent probe accepted different effective persisted profile",err)
+    }
+    // A noncanonical original setting may still be accepted by the
+    // unchanged ordinary loader, but cannot support a comparison receipt.
+    alias:=filepath.Join(root,"goenv-link")
+    if err=os.Symlink(configuration,alias);err!=nil{t.Fatal(err)}
+    t.Setenv("GOENV",alias)
+    var unproved typedIRInitializedLibraryDiagnosticProfile
+    q,err=loadTypedIRForLibraryDiagnostic(source,".",&unproved)
+    if err!=nil||q==nil||unproved.valid(){t.Fatal("uncertified configuration changed normal loading or invented a receipt",err,unproved)}
+    binary,err:=os.Executable();if err!=nil{t.Fatal(err)}
+    call:=func(output string,extra ...string)(int,[]byte,[]byte){
+        args:=[]string{"-test.run=^TestTypedIRInitializedLibraryBatchDiagnosticsCLIChild$","--","translate","--source",source,"--package",".","--backend","typed-ir","--tests","omit","--postprocess","none","--out",output,"--initialized-library-export","Bad"}
+        args=append(args,extra...)
+        cmd:=exec.Command(binary,args...);cmd.Env=append(os.Environ(),"RG_INITIALIZED_LIBRARY_BATCH_DIAGNOSTIC_CHILD=1")
+        var stdout,stderr bytes.Buffer;cmd.Stdout=&stdout;cmd.Stderr=&stderr
+        err:=cmd.Run();code:=0
+        if err!=nil{status,ok:=err.(*exec.ExitError);if !ok{t.Fatal(err)};code=status.ExitCode()}
+        return code,stdout.Bytes(),stderr.Bytes()
+    }
+    normal:=filepath.Join(root,"normal-profile-refused")
+    code,_,original:=call(normal)
+    if code!=2||!strings.Contains(string(original),"unsupported public non-scalar parameter Bad"){t.Fatal("actual ordinary refusal",code,string(original))}
+    code,stdout,diagnostic:=call(out,"--diagnostics",report)
+    if code!=2||!bytes.Equal(original,diagnostic)||!strings.Contains(string(stdout),"could not certify original selected library effective Go profile"){
+        t.Fatal("uncertified profile replaced actual original refusal",code,string(stdout),string(diagnostic))
+    }
+    for _,path:=range []string{normal,out,report}{
+        if _,err:=os.Lstat(path);!os.IsNotExist(err){t.Fatal("uncertified profile published output",path,err)}
+    }
+}
+
+func TestTypedIRInitializedLibraryDiagnosticExecutableIdentity(t *testing.T){
+    // Independent receipt control: same pathname and equal size are
+    // not sufficient across captures if the actual opened bytes differ.
+    path:=filepath.Join(t.TempDir(),"ordinary-go-command-identity")
+    if err:=os.WriteFile(path,[]byte("first"),0700);err!=nil{t.Fatal(err)}
+    info,err:=os.Stat(path);if err!=nil{t.Fatal(err)}
+    first,err:=typedIRInitializedLibraryDiagnosticExecutableSHA(path,info)
+    if err!=nil||!typedIRManualCanonicalDigest(first){t.Fatal(err,first)}
+    if err=os.WriteFile(path,[]byte("other"),0700);err!=nil{t.Fatal(err)}
+    info,err=os.Stat(path);if err!=nil{t.Fatal(err)}
+    second,err:=typedIRInitializedLibraryDiagnosticExecutableSHA(path,info)
+    if err!=nil||!typedIRManualCanonicalDigest(second)||second==first{t.Fatal("same path/size admitted different opened bytes",err,first,second)}
+    a:=typedIRInitializedLibraryDiagnosticProfile{path,first,first,first}
+    b:=typedIRInitializedLibraryDiagnosticProfile{path,second,first,first}
+    if !a.valid()||!b.valid()||a==b{t.Fatal("executable identity absent from the cross-probe receipt")}
 }

@@ -19,6 +19,7 @@ type typedIRInitializedLibraryDiagnosticTxn struct{
     src,selector string
     names []string
     program *IRProgram
+    profile typedIRInitializedLibraryDiagnosticProfile
     stage string
 }
 
@@ -53,6 +54,9 @@ type typedIRInitializedLibraryFailureReport struct{
     Package string `json:"package,omitempty"`
     RequestedExports []string `json:"requested_exports"`
     SourceSHA256 string `json:"source_sha256,omitempty"`
+    EffectiveGoProfileSHA256 string `json:"effective_go_profile_sha256,omitempty"`
+    GoExecutableSHA256 string `json:"go_executable_sha256,omitempty"`
+    GoSelectionSHA256 string `json:"go_selection_sha256,omitempty"`
     CombinedStage string `json:"combined_stage"`
     OriginalFailure Reject `json:"original_failure"`
     Exports []typedIRInitializedLibraryDiagnosticRow `json:"exports"`
@@ -128,14 +132,34 @@ func typedIRInitializedLibraryDiagnosticCalls(owner *Package,d *typedIRDiagnosti
         if _,nested:=node.(*ast.FuncLit);nested{return false}
         call,ok:=node.(*ast.CallExpr)
         if !ok{return true}
-        var fn *types.Func
-        switch x:=ast.Unparen(call.Fun).(type){
-        case *ast.Ident:fn,_=owner.Info.Uses[x].(*types.Func)
-        case *ast.SelectorExpr:fn,_=owner.Info.Uses[x.Sel].(*types.Func)
+        fun:=ast.Unparen(call.Fun)
+        base:=fun
+        explicit:=false
+        switch x:=fun.(type){
+        case *ast.IndexExpr:base=ast.Unparen(x.X);explicit=true
+        case *ast.IndexListExpr:base=ast.Unparen(x.X);explicit=true
         }
-        if fn!=nil&&fn.Origin()==fn{
-            if id:=targets[fn];id!=""{seen[id]=true}
+        var ident *ast.Ident
+        switch x:=base.(type){
+        case *ast.Ident:ident=x
+        case *ast.SelectorExpr:
+            if owner.Info.Selections[x]==nil{ident=x.Sel}
         }
+        if ident==nil{return true}
+        fn,ok:=owner.Info.Uses[ident].(*types.Func)
+        if !ok||fn==nil{return true}
+        origin:=fn.Origin()
+        sig,ok:=origin.Type().(*types.Signature)
+        if !ok||sig.Recv()!=nil{return true}
+        if explicit{
+            instance,ok:=owner.Info.Instances[ident]
+            if !ok||instance.TypeArgs==nil||instance.TypeArgs.Len()==0||sig.TypeParams()==nil||
+                instance.TypeArgs.Len()!=sig.TypeParams().Len()||!types.Identical(owner.Info.TypeOf(fun),instance.Type){
+                return true
+            }
+            if actual,ok:=instance.Type.(*types.Signature);!ok||actual.Recv()!=nil{return true}
+        }else if fn!=origin{return true}
+        if id:=targets[origin];id!=""{seen[id]=true}
         return true
     })
     out:=make([]string,0,len(seen))
@@ -185,8 +209,10 @@ func(t *typedIRInitializedLibraryDiagnosticTxn) sourceDigest(p *IRProgram)(strin
 
 func(t *typedIRInitializedLibraryDiagnosticTxn) probe(name,digest,packagePath string)(typedIRInitializedLibraryDiagnosticRow,error){
     row:=typedIRInitializedLibraryDiagnosticRow{Name:name,Status:"selection_refused",Stage:"selection"}
-    p,err:=loadTypedIR(t.src,t.selector,"omit")
+    var observed typedIRInitializedLibraryDiagnosticProfile
+    p,err:=loadTypedIRForLibraryDiagnostic(t.src,t.selector,&observed)
     if err!=nil{return row,fmt.Errorf("different fresh selected library source: %w",err)}
+    if !t.profile.valid()||observed!=t.profile{return row,fmt.Errorf("changed independent selected library effective Go profile or source selection")}
     now,err:=t.sourceDigest(p);if err!=nil||now!=digest{return row,fmt.Errorf("changed independent selected library source identity")}
     declarations,err:=typedIRDiagnosticDeclarations(p);if err!=nil{return row,err}
     owner:=typedIRInitializedLibraryDiagnosticSelectedOwner(p)
@@ -244,8 +270,12 @@ func(t *typedIRInitializedLibraryDiagnosticTxn) collect(original Reject)error{
         if t.stage!="source"{return fmt.Errorf("missing actual initialized library source for non-source failure")}
     }else{
         if t.stage!="prepare"&&t.stage!="emit"{return fmt.Errorf("normal initialized-library failure is outside independent selected prepare/emission scope")}
+        if !t.profile.valid(){return fmt.Errorf("could not certify original selected library effective Go profile and source selection")}
         digest,err:=t.sourceDigest(t.program);if err!=nil{return err}
         report.SourceSHA256=digest
+        report.EffectiveGoProfileSHA256=t.profile.environmentSHA256
+        report.GoExecutableSHA256=t.profile.executableSHA256
+        report.GoSelectionSHA256=t.profile.selectionSHA256
         if owner:=typedIRInitializedLibraryDiagnosticSelectedOwner(t.program);owner!=nil{report.Package=owner.Type.Path()}
         for _,name:=range t.names{
             row,err:=t.probe(name,digest,report.Package);if err!=nil{return err}
