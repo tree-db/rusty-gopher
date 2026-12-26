@@ -16,9 +16,9 @@ import (
 // is reentered; neither the complete may tags nor worker custody vanish.
 func TestTypedIRParentLocalDynamicReceiverParitySource(t *testing.T){
  raw,err:=os.ReadFile(filepath.Join("..","..","tooling","ci","testdata","parent-local-dynamic-receiver-parity","main.go"))
- if err!=nil||len(raw)!=810{t.Fatal("different fresh local receiver source fixture",err)}
+ if err!=nil||len(raw)!=929{t.Fatal("different fresh local receiver source fixture",err)}
  git:=fmt.Sprintf("%x",sha1.Sum(append([]byte(fmt.Sprintf("blob %d\x00",len(raw))),raw...)))
- if git!="df013028cbf961ac4908d198128b56fd3c1538d4"{t.Fatal("different fresh checked local receiver source identity")}
+ if git!="1782674628fb318187d6ccfaa4496ff3ddfc6b9a"{t.Fatal("different fresh checked local receiver source identity")}
  p,b,q:=typedIRCheckedParentDynamicRegionCommand(t,string(raw))
  o:=prepareTypedIRParentDynamicOrigins(p,q)
  methods,ok:=prepareTypedIRRegionDynamicEffects(b,q)

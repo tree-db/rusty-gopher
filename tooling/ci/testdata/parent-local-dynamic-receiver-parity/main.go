@@ -38,14 +38,21 @@ func main() {
 	}
 	a := strategy.Apply(n)
 	total := 0
+	first, second := 0, 0
 	for i := 0; i < 2; i++ {
 		var next Transform
 		if i == 0 {
 			next = Buffer{Values: []int{0, 3}}
 		} else {
-			next = Table{Values: map[int]int{2: 4}}
+			next = Table{Values: map[int]int{2: 5}}
 		}
-		total += next.Apply(i + 1)
+		value := next.Apply(i + 1)
+		if i == 0 {
+			first = value
+		} else {
+			second = value
+		}
+		total += value
 	}
-	println(a, total, n)
+	println(a, first, second, total, n)
 }
