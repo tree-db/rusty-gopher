@@ -785,11 +785,41 @@ func appendTypedIROwnedArchivedRunnableOwnershipCurrent(r *typedIROwnedArchivedR
       pointerRust.ProviderSymbol!=pointerIR.ProviderSymbol||pointerRust.ProviderSymbol!=pointerActive.InterfaceSymbol||
       !reflect.DeepEqual(pointerRust.ProviderCall,pointerIR.ProviderCall)||!reflect.DeepEqual(pointerRust.ProviderCall,pointerActive.ProviderCall)||
       !reflect.DeepEqual(pointerRust.Reached,pointerIR.Facts.Reachable)||!reflect.DeepEqual(pointerRust.Unsupported,pointerIR.Facts.Infeasible)||
-      pointerActive.Caller!=pointerRust.Instance||pointerActive.ConcreteProvider==0||pointerActive.Stats!=pointerRust.Stats||pointerActive.proof!=pointerIR||pointerActive.plan!=pointerProjection||len(pointerActive.InactiveCalls)!=3||
+      pointerActive.Caller!=pointerRust.Instance||pointerActive.ConcreteProvider==0||pointerActive.Stats!=pointerRust.Stats||pointerActive.proof!=pointerIR||pointerActive.plan!=pointerProjection||
       r.bindings.Graph.archiveCutObservation.seen[pointerRust.Instance]!=""||r.bindings.Graph.archiveCutObservation.seen[pointerRust.Stats]!=""||
       pointerProjection.ValueMaximum!=rendered.ValueMaximum{
       return fail("actual generated conditional pointer helper renderer and exact active concrete interface target")
      }
+     // InactiveCalls includes both alternative dynamic sites and the
+     // original disabled statistics calls in those infeasible CFG blocks.
+     // Preserve the complete actual checked token, but count only its
+     // distinct interface sites for the exact three-alternative proof.
+     inactivePoints:=map[typedIRStaticCallablePosition]bool{}
+     inactiveDynamic:=0
+     for _,point:=range pointerActive.InactiveCalls{
+      pos:=typedIRStaticCallablePosition{point.Block,point.Instruction}
+      if inactivePoints[pos]||point.Block==0||int(point.Block)>=len(pointerIR.frame.Blocks)||
+       point.Instruction<0||point.Instruction>=len(pointerIR.frame.Blocks[point.Block].Instrs){
+       return fail("actual unique inactive pointer append call points")
+      }
+      instr:=pointerIR.frame.Blocks[point.Block].Instrs[point.Instruction]
+      if instr.Span!=point.Span||!pointerActive.isInactiveInstruction(pointerIR.frame,point.Block,point.Instruction,instr){
+       return fail("actual inactive pointer append instruction/span token")
+      }
+      if instr.Op==IRCallInterface{
+       if instr.Instance!=0||instr.Callee!=0||instr.Symbol==0{return fail("actual inactive interface alternative")}
+       inactiveDynamic++
+      }else if instr.Op!=IRCall||instr.Instance!=pointerActive.Stats||instr.Symbol!=r.bindings.functions[pointerActive.Stats]||instr.Callee!=0{
+       return fail("actual inactive direct original statistics call")
+      }
+      inactivePoints[pos]=true
+     }
+     for _,bb:=range pointerIR.frame.Blocks[1:]{for j,instr:=range bb.Instrs{
+      if (instr.Op==IRCall||instr.Op==IRCallInterface)&&pointerActive.isInactiveInstruction(pointerIR.frame,bb.ID,j,instr)&&!inactivePoints[typedIRStaticCallablePosition{bb.ID,j}]{
+       return fail("complete actual inactive pointer append call token")
+      }
+     }}
+     if inactiveDynamic!=3{return fail("exact three inactive original interface alternative sites")}
      pointerRow,pointerStatsRow:=generatedByID[generatedPointer.ID],generatedByID[pointerStats.ID]
      if pointerRow.Source!=generatedPointer||pointerStatsRow.Source!=pointerStats||
       !spanOK(pointerRow,receipt.ProjectedPointerAppendRustSpan,pointerRust.RustSHA256)||

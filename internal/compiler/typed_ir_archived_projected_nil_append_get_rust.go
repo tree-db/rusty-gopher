@@ -76,7 +76,17 @@ func typedIRProjectedNilAppendGetRustCore(e irRustEmitter,owner *typedIRArchived
    lowerID=q.archiveCutObservation.seen[proof.Lower];if lowerID==""{return fail("actual explicit selected lower source shell")}
   }else{
    whole:=runnable.combined.getAppendIR
-   if generatedPlan!=get.GetAppend||whole==nil||whole.Caller!=proof.Lower||whole.frame==nil||whole.frame.Decl!=lower.Decl||q.archiveCutObservation.seen[proof.Lower]!=""||!get.LowerCapacity.matchesActualGenerated(proof.source,proof.program,proof.bindings,proof,whole,generatedPlan){return fail("same exact generated GetAppend child frame and actual two raw lower capacity proof")}
+   if generatedPlan!=get.GetAppend||whole==nil||whole.Caller!=proof.Lower||whole.frame==nil||whole.frame.Decl!=lower.Decl||q.archiveCutObservation.seen[proof.Lower]!=""{return fail("same exact generated GetAppend child frame")}
+   if generatedPlan.PointerAppend==nil{
+    if !get.LowerCapacity.matchesActualGenerated(proof.source,proof.program,proof.bindings,proof,whole,generatedPlan){return fail("same actual generated GetAppend with two raw lower capacity proofs")}
+   }else{
+    // Rejoin the same checked conditional pointer successor already
+    // bound by the final actual runnable credential; no nil fallback
+    // to the obsolete selected pointer helper hand contract.
+    active:=runnable.observation.ProjectedPointerAppendActive
+    if active==nil||runnable.experiment.ProjectedPointerAppendActive!=active||runnable.combined.pointerAppendIR==nil||active.proof!=runnable.combined.pointerAppendIR||active.plan!=generatedPlan.PointerAppend||
+     !get.LowerCapacity.matchesActualGeneratedPointer(proof.source,proof.program,proof.bindings,proof,whole,generatedPlan,active){return fail("same actual generated GetAppend child and conditional pointer successor capacity proof")}
+   }
   }
  }
  var fresh *typedIRArchivedNilAppendGetIR;var err error

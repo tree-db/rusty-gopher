@@ -111,8 +111,21 @@ func buildTypedIRInstanceGraphWithOrdinaryProgram(order []*Package,roots []typed
     cut.retainedStartup!=c.disposition.selection||cut.retainedStartup.program!=sourceProgram||
     cut.retainedStartup.Status!="source_only_retained_root_projection_no_omission_or_execution_authority"||
     cut.entryOnly||cut.deferredStartup!=nil||c.dynamic==nil||cut.dynamicRoots!=c.dynamic||c.dynamic.program!=sourceProgram||
-    cut.startup!=c.startup||cut.registration!=c.registration||c.entry==nil||len(roots)!=1+len(c.dynamic.roots)||
+    cut.startup!=c.startup||cut.registration!=c.registration||c.entry==nil||len(roots)==0||
     roots[0].Func!=c.entry||len(roots[0].TypeArgs)!=0{return nil,fmt.Errorf("different explicit private combined startup source candidate")}
+   // The selected original pointer helper retains its actual interface
+   // call. Its separately checked concrete hand shell is the sole
+   // optional semantic root, never an invented direct source call.
+   extra:=0
+   if c.projected!=nil&&c.projected.Get!=nil&&c.projected.Get.GetAppend!=nil&&c.projected.Get.GetAppend.PointerAppend!=nil{
+    parent:=c.projected.Get.GetAppend;pointer:=parent.PointerAppend
+    if pointer.source!=sourceProgram||pointer.getAppend!=parent||pointer.SourceAuthority||pointer.provider==nil||pointer.provider.origin==nil||pointer.provider.decl==nil||pointer.provider.ID!=pointer.Provider.Declaration||
+     cut.rows[pointer.provider.origin].origin!=pointer.provider.origin||cut.rows[pointer.provider.origin].decl!=pointer.provider.decl||cut.rows[pointer.provider.origin].ID!=pointer.Provider.Declaration||
+     len(roots)!=2+len(c.dynamic.roots)||roots[len(roots)-1].Func!=pointer.provider.origin||len(roots[len(roots)-1].TypeArgs)!=0||roots[0].Func==pointer.provider.origin{return nil,fmt.Errorf("different explicit concrete pointer append semantic hand root")}
+    for _,root:=range c.dynamic.roots{if root.Func==pointer.provider.origin{return nil,fmt.Errorf("duplicate concrete pointer append semantic hand root")}}
+    extra=1
+   }
+   if len(roots)!=1+len(c.dynamic.roots)+extra{return nil,fmt.Errorf("different explicit private combined startup source candidate")}
    for j,root:=range c.dynamic.roots{if roots[j+1].Func!=root.Func||len(root.TypeArgs)!=0||len(roots[j+1].TypeArgs)!=0{return nil,fmt.Errorf("different actual combined dynamic root order")}}
   }else if cut.retainedStartup!=nil&&(cut.entryOnly||cut.startup!=nil||cut.registration!=nil||cut.dynamicRoots!=nil||
    cut.retainedStartup.program!=sourceProgram||cut.retainedStartup.Status!="source_only_retained_root_projection_no_omission_or_execution_authority"||len(roots)!=0){
