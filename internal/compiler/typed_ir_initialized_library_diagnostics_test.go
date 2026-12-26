@@ -235,6 +235,16 @@ func TestTypedIRInitializedLibraryDiagnosticPreservesOriginalPanic(t *testing.T)
         })
     }()
     if !invoked||recovered!=original{t.Fatalf("independent probe panic changed original refusal: %#v",recovered)}
+    notice:=typedIRInitializedLibraryDiagnosticFailureNotice(errTypedIRInitializedLibraryDiagnosticReportCommittedUnverified)
+    if !strings.Contains(notice,"report link succeeded; requested pathname could not be verified")||strings.Contains(notice,"diagnostics unavailable"){
+        t.Fatal("committed unverified report was mislabeled prepublication unavailable")
+    }
+    recovered=nil
+    func(){
+        defer func(){recovered=recover()}()
+        typedIRInitializedLibraryDiagnosticRepanic(original,func(Reject)error{return errTypedIRInitializedLibraryDiagnosticReportCommittedUnverified})
+    }()
+    if recovered!=original{t.Fatal("committed-but-unverified status changed original refusal")}
     invoked=false
     recovered=nil
     func(){

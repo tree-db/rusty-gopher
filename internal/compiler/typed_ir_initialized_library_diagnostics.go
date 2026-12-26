@@ -17,6 +17,7 @@ import (
 // The ordinary refusal is authoritative even when the host cannot
 // provide the diagnostic-only anonymous report publication primitive.
 var errTypedIRInitializedLibraryDiagnosticReportCapability=errors.New("initialized library diagnostic report publication unavailable")
+var errTypedIRInitializedLibraryDiagnosticReportCommittedUnverified=errors.New("initialized library diagnostic report link succeeded; requested pathname could not be verified")
 
 type typedIRInitializedLibraryDiagnosticTxn struct{
     paths *typedIRDiagnosticTxn
@@ -97,10 +98,17 @@ func typedIRInitializedLibraryDiagnosticCollectSafely(collect func()error)(err e
 func typedIRInitializedLibraryDiagnosticRepanic(x any,collect func(Reject)error){
     if original,ok:=x.(Reject);ok{
         if err:=typedIRInitializedLibraryDiagnosticCollectSafely(func()error{return collect(original)});err!=nil{
-            fmt.Printf("typed-ir initialized library diagnostics unavailable: %s\n",err)
+            fmt.Println(typedIRInitializedLibraryDiagnosticFailureNotice(err))
         }
     }
     panic(x)
+}
+
+func typedIRInitializedLibraryDiagnosticFailureNotice(err error)string{
+    if errors.Is(err,errTypedIRInitializedLibraryDiagnosticReportCommittedUnverified){
+        return "typed-ir initialized library diagnostics: "+err.Error()
+    }
+    return fmt.Sprintf("typed-ir initialized library diagnostics unavailable: %s",err)
 }
 
 func typedIRInitializedLibraryDiagnosticSourceFor(p *IRProgram,d typedIRDiagnosticDeclaration)*typedIRInitializedLibraryDiagnosticSource{
