@@ -156,7 +156,279 @@ def parity(cli):
         recursive_list_capsule(cli, env, native, tools/"cargo", w, outer=True)
         initialized_library_cli_smoke(cli, env, native, tools/"cargo", w)
         initialized_library_cli_smoke(cli, env, native, tools/"cargo", w, owned=True)
+        guide_work = w / "public-guide-work"
+        guide_work.mkdir()
+        guide_alias = w / "public-guide-work-link"
+        guide_alias.symlink_to(guide_work, target_is_directory=True)
+        check(guide_alias.is_symlink() and guide_alias.resolve(strict=True) == guide_work.resolve(strict=True),
+              "public guide symlink work-root regression not exercised")
+        initialized_library_public_guide_smoke(cli, env, native, tools/"cargo", guide_alias)
         native_join_tls_smoke(cli, env, native, tools/"rustc", w)
+        generated_carrier_compile_only(cli, env, native, tools/"cargo", w)
+
+
+def initialized_library_public_guide_smoke(cli, go_env, rust_env, cargo, work):
+    """Compile the new documented ordinary resource API as an external consumer."""
+    original = ROOT / "tooling/ci/testdata/initialized-library-public-guide"
+    pins = {
+        "go.mod": "ac753ca1d5dd4a7ed28b45e02dfa88d547554695fed72ea87929317987286a6b",
+        "mailbox.go": "0c0276e00980a01551271111e4979c59d9c772f40a76d2e25761a1dbf7d6a1a6",
+        "cmd/reference/main.go": "4da48cbf82e8df4cff6376d707c52f3b157011dae0a63d5b316de5b2dca7591c",
+        "consumer.rs": "00520d74cd2906cf79845606eff7b6404c11833d5bc54f6836e4b816e866c99a",
+    }
+
+    def census(where):
+        return {p.relative_to(where).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in where.rglob("*") if p.is_file()}
+
+    dollar = chr(36)
+
+    def depfile_words(text):
+        words, word = [], []
+        i = 0
+        while i < len(text):
+            ch = text[i]
+            if ch == "\\":
+                check(i + 1 < len(text), "dangling Cargo dependency escape")
+                following = text[i + 1]
+                if following.isspace() or following in "\\#:":
+                    word.append(following)
+                    i += 2
+                    continue
+            if ch == "#":
+                break
+            if ch == dollar:
+                check(text[i:i + 2] == dollar * 2, "unescaped Cargo dependency Make variable")
+                word.append(dollar)
+                i += 2
+                continue
+            if ch.isspace():
+                if word:
+                    words.append("".join(word))
+                    word = []
+            else:
+                word.append(ch)
+            i += 1
+        if word:
+            words.append("".join(word))
+        return words
+
+    def depfile_rules(text):
+        rules, pending = [], ""
+        for physical in text.splitlines():
+            backslashes = len(physical) - len(physical.rstrip("\\"))
+            if backslashes % 2:
+                pending += physical[:-1] + " "
+                continue
+            line, pending = pending + physical, ""
+            i = 0
+            while i < len(line):
+                ch = line[i]
+                if ch == "\\" and i + 1 < len(line):
+                    following = line[i + 1]
+                    if following.isspace() or following in "\\#:":
+                        i += 2
+                        continue
+                if ch == "#":
+                    break
+                if ch == ":" and (i + 1 == len(line) or line[i + 1].isspace()):
+                    rules.append((depfile_words(line[:i]), depfile_words(line[i + 1:])))
+                    break
+                i += 1
+        check(not pending, "unterminated Cargo dependency continuation")
+        return rules
+
+    escaped_control = "/tmp/with\\ space/bin: /tmp/with\\ space/source.rs " + "\\\n" + " /tmp/second\\ source.rs\n"
+    escaped_control += "# ignored: /tmp/example\n/tmp/unrelated: /tmp/unrelated-source\n"
+    escaped_control += "/tmp/with" + dollar * 2 + "dollar: /tmp/dep" + dollar * 2 + "file\n"
+    check(depfile_rules(escaped_control) ==
+          [(["/tmp/with space/bin"], ["/tmp/with space/source.rs", "/tmp/second source.rs"]),
+           (["/tmp/unrelated"], ["/tmp/unrelated-source"]),
+           (["/tmp/with" + dollar + "dollar"], ["/tmp/dep" + dollar + "file"])],
+          "Cargo escaped target/prerequisite/continuation parser regression")
+    # This actual build root deliberately contains a space so Cargo must
+    # escape both the dependency target and the external/generated source paths.
+    check(census(original) == pins, "different public guide source fixture")
+    # Cargo canonicalizes source and manifest paths. Resolve the actual
+    # work root before deriving all expected physical paths, including
+    # the deliberately symlinked work argument used by the normal smoke.
+    where = work.resolve(strict=True) / "initialized-library public-guide"
+    where.mkdir()
+    source, library, consumer, target, clean, empty = (where / name for name in
+            ("go-source", "library", "consumer", "target", "clean", "empty-path"))
+    shutil.copytree(original, source)
+    check(census(source) == pins, "different public guide source copy")
+    command = [cli, "translate", "--source", source, "--package", ".",
+               "--backend", "typed-ir", "--tests", "omit", "--postprocess", "none",
+               "--initialized-library-resource-factory", "Open"]
+    selected = ["--initialized-library-resource-method", "Version",
+                "--initialized-library-resource-method", "Snapshot",
+                "--initialized-library-resource-method", "Close",
+                "--initialized-library-resource-byte-input-method", "Store",
+                "--initialized-library-resource-byte-error-method", "Read"]
+    run(*command, *selected, "--out", library, env=go_env)
+    invalid = where / "refused-output"
+    rejected = subprocess.run([str(x) for x in [*command, *selected,
+                              "--initialized-library-resource-method", "Absent", "--out", invalid]],
+                              cwd=source, env=go_env, capture_output=True, timeout=90)
+    check(rejected.returncode == 2 and rejected.stdout == b"" and not invalid.exists() and
+          "actual direct checked pointer receiver method Absent" in json.loads(rejected.stderr)["detail"],
+          "public guide unknown selected receiver method was not refused")
+    plan = json.loads((library / "go2rust-initialized-library.json").read_text())
+    resource = json.loads((library / "go2rust-initialized-library-resource.json").read_text())
+    check(plan["Schema"] == "go2rust-ordinary-initialized-library/v1" and
+          plan["Package"] == "example.invalid/initialized-library-public-guide" and
+          [row["Name"] for row in plan["Exports"]] ==
+          ["Open", "Version", "Snapshot", "Close", "Store", "Read"] and
+          plan["ResourceHandle"] is True and plan["PublicRawGeneratedFunctions"] is False and
+          len(plan["InitPackages"]) == 1 and not (library / "src/main.rs").exists(),
+          "wrong actual public guide selected library scope")
+    check(resource["Schema"] == "go2rust-ordinary-initialized-library-resource/v2" and
+          resource["Nominal"] == "Mailbox" and
+          [resource["Factory"], *resource["Methods"]] == plan["Exports"] and
+          [row.get("ByteInputParameters", []) for row in plan["Exports"]] == [[], [], [], [], [0], []] and
+          [row.get("ByteSnapshot", False) for row in plan["Exports"]] == [False, False, True, False, False, False] and
+          [row.get("ByteErrorTuple", False) for row in plan["Exports"]] == [False, False, False, False, False, True] and
+          resource["PrivateGoPointerCarrier"] is True and resource["BorrowsInitializedSession"] is True and
+          resource["IndependentByteInputCopies"] is True and resource["PreservesInputNilEmpty"] is True and
+          resource["OwnedByteErrorPairs"] is True and resource["PublicRawGoPointer"] is False and
+          resource["ImplicitCloseOnDrop"] is False and
+          (library / "go2rust-initialized-library-resource-byte-error-results.json").is_file(),
+          "wrong actual public guide resource ownership and error pair scope")
+    emitted = census(library)
+    check(not re.search(r"^pub mod ", (library / "src/lib.rs").read_text(), re.MULTILINE),
+          "public guide exposed raw generated package modules")
+    (consumer / "src").mkdir(parents=True)
+    shutil.copyfile(source / "consumer.rs", consumer / "src/main.rs")
+    (consumer / "Cargo.toml").write_text(
+        '[package]\nname = "mailbox-consumer"\nversion = "0.0.0"\nedition = "2021"\n'
+        '[dependencies]\ngo2rust-output = { path = "../library" }\n')
+    e = {**rust_env, "CARGO_TARGET_DIR": str(target)}
+    check(not shutil.which("go", path=e["PATH"]), "Go visible in public guide Rust build")
+    run(cargo, "generate-lockfile", "--offline", cwd=consumer, env=e)
+    meta = json.loads(run(cargo, "metadata", "--format-version=1", "--offline", "--locked",
+                          cwd=consumer, env=e, capture=True))
+    check({p["name"] for p in meta["packages"]} == {"go2rust-output", "mailbox-consumer"} and
+          all(p["source"] is None for p in meta["packages"]), "unexpected guide crate dependency")
+    frozen_consumer = census(consumer)
+    build = run(cargo, "build", "--offline", "--locked", "--message-format=json",
+                cwd=consumer, env=e, capture=True)
+    events = [json.loads(line) for line in build.splitlines()]
+    artifacts = [row for row in events if row.get("reason") == "compiler-artifact"]
+    bins = [row for row in artifacts if row.get("manifest_path") == str(consumer / "Cargo.toml")]
+    libs = [row for row in artifacts if row.get("manifest_path") == str(library / "Cargo.toml")]
+    actual = target / "debug/mailbox-consumer"
+    check(len(bins) == 1 and bins[0]["target"]["name"] == "mailbox-consumer" and
+          bins[0]["target"]["kind"] == ["bin"] and bins[0]["target"]["src_path"] == str(consumer / "src/main.rs") and
+          bins[0]["executable"] == str(actual) and bins[0]["fresh"] is False and
+          len(libs) == 1 and libs[0]["target"]["kind"] == ["lib"] and
+          libs[0]["target"]["src_path"] == str(library / "src/lib.rs") and libs[0]["fresh"] is False,
+          "wrong fresh actual documented external binary and generated library targets")
+    deps = (target / "debug/mailbox-consumer.d").read_text()
+    check(" " in str(actual) and "\\ " in deps, "Cargo dependency escaped-space regression not exercised")
+    rules = [sources for targets, sources in depfile_rules(deps) if targets == [str(actual)]]
+    linked = {str(library / rel) for rel in emitted if rel.endswith(".rs")} | {str(consumer / "src/main.rs")}
+    check(len(rules) == 1 and set(rules[0]) == linked,
+          "different actual external and generated physical Rust source links")
+    clean.mkdir()
+    empty.mkdir()
+    executable = clean / "consumer"
+    shutil.copyfile(actual, executable)
+    executable.chmod(0o500)
+    native = where / "native"
+    run("go", "build", "-mod=readonly", "-buildvcs=false", "-o", native,
+        "./cmd/reference", cwd=source, env=go_env)
+    go_run = subprocess.run([native], cwd=clean, env={**go_env, "PATH": str(empty)},
+                            capture_output=True, timeout=60)
+    rust_run = subprocess.run([executable], cwd=clean, env={**e, "PATH": str(empty)},
+                              capture_output=True, timeout=60)
+    expected = (b"nil factory true\nversion 11\ninitial true \nstore 3\nheld false 00ff35\n"
+                b"caller 4dff35 held 001135 retained 00ff35\npartial false 00ff35 Missing\n"
+                b"empty false \nok empty false  nil\nclose true false\nclosed true  Missing\n")
+    check((go_run.returncode, go_run.stdout, go_run.stderr) == (0, expected, b""),
+          "different independent fresh public guide native observations")
+    check((rust_run.returncode, rust_run.stdout, rust_run.stderr) ==
+          (go_run.returncode, go_run.stdout, go_run.stderr),
+          "different actual external public guide consumer")
+    check(census(source) == pins and census(original) == pins and census(library) == emitted and
+          census(consumer) == frozen_consumer, "public guide smoke changed sources or generated crate")
+    print("Initialized library production CLI: documented public Mailbox external consumer passed", flush=True)
+
+
+def generated_carrier_compile_only(cli, go_env, rust_env, cargo, work):
+    """Type-check the two tracked ordinary carrier witnesses; never run an application."""
+    work = work.resolve(strict=True)
+    check(work.is_dir(), "different compile-only physical work root")
+    fixtures = ROOT / "testdata/typed_ir"
+    def census(root):
+        paths = list(root.rglob("*"))
+        check(all(not p.is_symlink() for p in paths), "symlink in compile-only witness")
+        return {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in paths if p.is_file()}
+
+    for fixture in ("record-demotion-fresh-check", "local-channel-address-compile"):
+        original = fixtures / fixture
+        check(original.is_dir() and not original.is_symlink(), "missing compile-only fixture")
+        before = census(original)
+        check(set(before) == {"go.mod.txt", "main.go.txt"}, "unexpected compile-only fixture roster")
+        where = work / ("carrier-compile-only-" + fixture)
+        where.mkdir()
+        source, generated = where / "source", where / "generated"
+        source.mkdir()
+        for name in ("go.mod", "main.go"):
+            shutil.copyfile(original / (name + ".txt"), source / name)
+        copied = {name.removesuffix(".txt"): digest for name, digest in before.items()}
+        check(census(source) == copied, "compile-only Go source copy changed")
+        run(cli, "translate", "--backend", "typed-ir", "--source", source, "--package", ".",
+            "--out", generated, "--tests", "omit", "--postprocess", "none", cwd=source, env=go_env)
+        check(generated.is_dir() and not generated.is_symlink() and generated.resolve() == generated,
+              "different actual generated compile-only crate root")
+        emitted_before = census(generated)
+        check({"Cargo.toml", "Cargo.lock", "src/go/main.rs"} <= set(emitted_before),
+              "missing complete generated compile-only crate")
+        check(all(p.name not in {"build.rs", ".cargo"} for p in generated.rglob("*")),
+              "unexpected generated build script or Cargo config")
+        program = (generated / "src/go/main.rs").read_text(encoding="utf-8")
+        check("// Typed Go source counterpart: main.go" in program,
+              "different actual compile-only counterpart")
+        check("std::thread::spawn(move ||" in program, "independent worker emission missing")
+        if fixture == "record-demotion-fresh-check":
+            check("crate::go_memory::Slice<i64>" in program, "independent ordinary slice missing")
+        else:
+            check(program.count(".address()") >= 2 and "crate::go_memory::Ptr<" in program,
+                  "ordinary nested/whole local address emission missing")
+
+        # Cargo reads config files from its invocation cwd and ancestors,
+        # not just the manifest directory. Keep this exact fresh cwd and
+        # isolate HOME/CARGO_HOME/TMPDIR/target from checked-in inputs.
+        for parent in (generated, *generated.parents):
+            for config in (parent / ".cargo/config", parent / ".cargo/config.toml"):
+                check(not config.exists() and not config.is_symlink(), "unexpected ancestor Cargo config")
+        home, cargo_home, scratch, target = (where / name for name in ("home", "cargo-home", "scratch", "target"))
+        for d in (home, cargo_home, scratch, target):
+            d.mkdir()
+        e = dict(HOME=str(home), CARGO_HOME=str(cargo_home), TMPDIR=str(scratch),
+                 CARGO_TARGET_DIR=str(target), PATH=rust_env["PATH"], RUSTC=rust_env["RUSTC"],
+                 CARGO_NET_OFFLINE="true", CARGO_INCREMENTAL="0", CARGO_TERM_COLOR="never", LC_ALL="C")
+        check(not shutil.which("go", path=e["PATH"]), "Go visible in compile-only Rust check")
+        manifest = generated / "Cargo.toml"
+        metadata = json.loads(run(cargo, "metadata", "--format-version=1", "--no-deps", "--locked", "--offline",
+                                  "--manifest-path", manifest, cwd=generated, env=e, capture=True))
+        packages = metadata["packages"]
+        check(len(packages) == 1 and Path(metadata["workspace_root"]).resolve() == generated,
+              "unexpected generated compile-only workspace")
+        package = packages[0]
+        check(not package["dependencies"] and package["source"] is None and
+              Path(package["manifest_path"]).resolve() == manifest and metadata["workspace_members"] == [package["id"]],
+              "unexpected generated compile-only dependency or manifest")
+        check(all("custom-build" not in row["kind"] for row in package["targets"]),
+              "unexpected generated compile-only build target")
+        run(cargo, "check", "--locked", "--offline", "--jobs", "1", "--manifest-path", manifest,
+            cwd=generated, env=e)
+        check(census(original) == before and census(source) == copied and census(generated) == emitted_before,
+              "compile-only check changed original/copied source or complete generated crate")
+        print(f"{fixture}: complete crate checked; source SHA256 {before['main.go.txt']}; "
+              f"Rust counterpart SHA256 {emitted_before['src/go/main.rs']}; no application executed", flush=True)
 
 
 def native_join_tls_smoke(cli, go_env, rust_env, rustc, work):

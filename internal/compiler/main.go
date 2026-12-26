@@ -99,6 +99,7 @@ type Compiler struct {
 	defaultBytePrefixHasRecover bool
 	usesCheckedDefaultBytePrefix bool
 	rustLayout *rustLayout
+	typedIRReadableLocals bool // explicit ordinary typed-IR local naming only
 	recursiveZeroLocals map[*types.Var]*recursiveRecordShape
 	nativeLogging *nativeLoggingPlan
 	nativeSignalContext *nativeSignalContextPlan
@@ -1013,7 +1014,7 @@ func Run() (exit int) {
 	utcClock := f.Bool("utc-clock", false, "opt into the checked real-clock profile with a Go TZ=UTC reference")
 	wallCalendarUTC := f.Bool("closed-wall-calendar-utc", false, "opt into ordinary wall dates and immutable fixed locations under pinned Linux/amd64 Go and TZ=UTC")
 	wholeExternalPin := f.String("whole-external-source-pin", "", "authenticated whole dependency root for one offline selected command")
-	layout := f.String("rust-layout", "legacy", "legacy (default), or readable for ordinary builtin scalar packages")
+	layout := f.String("rust-layout", "legacy", "legacy (default), readable for legacy scalar packages, or readable-locals for ordinary typed-ir commands")
 	http1Profile := f.String("http1-profile", "", "opt into http1-static-hyper-v1 for bounded static net/http commands (pinned native Rust crates)")
 	stdlibCalls := f.Bool("stdlib-calls", false, "record the emitted source sites for audited standard library adapters")
 	if f.Parse(os.Args[2:]) != nil || *out == "" || f.NArg() != 0 {
@@ -1105,15 +1106,18 @@ func Run() (exit int) {
 	}
 	if *backend == "typed-ir" {
 		if *tests != "omit" && *tests != "unit" { fail("typed-ir", "expected --tests omit or --tests unit for the generic backend") }
+		readableLocals := *layout == "readable-locals"
 		f.Visit(func(option *flag.Flag) {
 			switch option.Name {
 			case "source", "out", "package", "tests", "postprocess", "backend", "append-profile", "manual-adapters", "manual-maintain", "manual-previous", "manual-previous-ledger-sha256", "manual-candidate", "diagnostics", "diagnostic-scope", "rust-source-map", "source-dispositions", "manual-local-resources", "external-manual-adapters", "manual-dependency-capsules", "native-init-evidence":
+			case "rust-layout":
+				if !readableLocals { fail("typed-ir", "typed-ir --rust-layout must be readable-locals when explicitly supplied") }
 			default: fail("typed-ir", "legacy-only option --"+option.Name+" is not available on this backend")
 			}
 		})
-		return runTypedIRWithOrdinaryResources(*src,*selector,*out,*mode,*appendProfile,*tests,*externalManualAdapters,*dependencyCapsules,*nativeInitEvidence,
+		return runTypedIRWithOrdinaryResourcesLayout(*src,*selector,*out,*mode,*appendProfile,*tests,*externalManualAdapters,*dependencyCapsules,*nativeInitEvidence,
 			typedIRMaintenanceOptions{Enabled:*manualMaintain,Previous:*manualPrevious,Candidate:*manualCandidate,PreviousLedgerSHA256:*manualPreviousLedgerSHA},
-			typedIRDiagnosticOptions{Path:*diagnosticReport,Scope:*diagnosticScope},*rustSourceMap,*selectedSourceDispositions,*ordinaryLocalResources,*manualAdapters)
+			typedIRDiagnosticOptions{Path:*diagnosticReport,Scope:*diagnosticScope},*rustSourceMap,*selectedSourceDispositions,*ordinaryLocalResources,readableLocals,*manualAdapters)
 	}
 	if *backend != "legacy" { fail("backend", "expected legacy or typed-ir") }
 	if entryFile != "" {

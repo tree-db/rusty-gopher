@@ -9,9 +9,9 @@ import(
  "testing"
 )
 
-// This fresh combined fixture is also translated and Cargo-checked by
-// its exact isolated compile-only gate; neither Go nor Rust application
-// is executed. Keep actual ownership witnesses independent of compilation.
+// This tracked combined fixture is also translated and Cargo-checked by
+// the maintained normal parity verifier; neither Go nor Rust application
+// for this fixture is executed. Keep actual ownership witnesses independent of compilation.
 func TestTypedIRRecordDemotionFreshCompileWitness(t *testing.T){
  source,err:=os.ReadFile(filepath.Join("..","..","testdata","typed_ir","record-demotion-fresh-check","main.go.txt"));if err!=nil{t.Fatal(err)}
   p:=frozenArrayCheckedPhysicalCommand(t,string(source))

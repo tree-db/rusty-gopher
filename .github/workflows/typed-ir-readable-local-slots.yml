@@ -1,0 +1,233 @@
+name: Ordinary typed-IR readable local names
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-readable-local-slots.yml'
+      - 'testdata/typed-ir-readable-local-slots/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-readable-local-slots-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  source-and-parity:
+    name: Optional / fresh ordinary readable local identifier parity
+    if: ${{ github.run_attempt == 1 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dot/typed-ir-readable-local-slots' && github.event.pull_request.base.sha == 'f9e5e6995d8b6efb7d9d7071b80eddcca69f63e3' && github.event.pull_request.head.sha == 'd4d5190fc134ac46014b39c9b2b750bd7ac92c0b' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+      CARGO_NET_OFFLINE: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify exact first-attempt checkout and changed source paths
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: f9e5e6995d8b6efb7d9d7071b80eddcca69f63e3
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$EVENT_BASE" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 210f252213b6924fa36d16a8753f0fa140129db3
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          tmp="$(realpath "$RUNNER_TEMP")"
+          mkdir "$tmp/local-proof"
+          printf '%s\n' \
+            '.github/workflows/typed-ir-readable-local-slots.yml' \
+            'internal/compiler/main.go' \
+            'internal/compiler/typed_ir_loader.go' \
+            'internal/compiler/typed_ir_readable_local_template.go' \
+            'internal/compiler/typed_ir_readable_local_template_test.go' \
+            'internal/compiler/typed_ir_rust.go' \
+            'testdata/typed-ir-readable-local-slots/go.mod' \
+            'testdata/typed-ir-readable-local-slots/main.go' | LC_ALL=C sort > "$tmp/local-proof/expected-paths.txt"
+          git diff --name-only "$EXPECTED_BASE" HEAD | LC_ALL=C sort > "$tmp/local-proof/actual-paths.txt"
+          cmp "$tmp/local-proof/expected-paths.txt" "$tmp/local-proof/actual-paths.txt"
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nbase=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/local-proof/provenance.txt"
+          cat "$tmp/local-proof/provenance.txt"
+      - uses: ./.github/actions/toolchain
+      - name: Check Go-free tool and run paths before fresh compiler/native workload
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          tmp="$(realpath "$RUNNER_TEMP")"
+          python3 -IB - "$tmp" "$(rustup which cargo)" "$(rustup which rustc)" <<'PY'
+          from pathlib import Path
+          import json, shutil, sys
+          root=Path(sys.argv[1])
+          cargo,rustc=(Path(x).resolve(strict=True) for x in sys.argv[2:])
+          assert cargo.is_file() and rustc.is_file()
+          tools,empty,cargo_home=(root/"local-link-tools",root/"local-empty",root/"local-cargo-home")
+          for folder in (tools,empty,cargo_home):
+              folder.mkdir()
+          for name in ("cc","gcc","ld","as","ar","strip","ranlib","nm","objcopy","sh"):
+              found=shutil.which(name,path="/usr/bin:/bin")
+              if found:
+                  (tools/name).symlink_to(Path(found).resolve(strict=True))
+          assert (tools/"cc").exists() and (tools/"ld").exists()
+          assert shutil.which("go",path=str(tools)) is None
+          assert not list(empty.iterdir()) and not (empty/"go").exists()
+          assert shutil.which("go",path="") is None
+          receipt={"cargo":str(cargo),"rustc":str(rustc),"link_path":str(tools),"run_path":"","run_cwd":str(empty),"cargo_home":str(cargo_home),
+                   "link_tools":{p.name:str(p.resolve(strict=True)) for p in sorted(tools.iterdir())},"go_free_link_path":True,"go_free_run_path":True}
+          (root/"local-proof/tool-paths.json").write_text(json.dumps(receipt,sort_keys=True,indent=2)+"\n")
+          print(json.dumps(receipt,sort_keys=True))
+          PY
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/compiler" .
+          cp -R testdata/typed-ir-readable-local-slots "$tmp/local-fixture"
+          (cd "$tmp/local-fixture"; go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/local-native" .)
+          python3 -IB - "$tmp" <<'PY'
+          from pathlib import Path
+          import json, subprocess, sys
+          root=Path(sys.argv[1]); proof=root/"local-proof"
+          receipt=json.loads((proof/"tool-paths.json").read_bytes())
+          empty=Path(receipt["run_cwd"])
+          assert not (empty/"go").exists()
+          r=subprocess.run([str(root/"local-native")],cwd=empty,env={"PATH":"","HOME":str(empty),"TZ":"UTC","LC_ALL":"C"},capture_output=True,timeout=20)
+          for suffix,data in (("stdout",r.stdout),("stderr",r.stderr),("status",f"{r.returncode}\n".encode())):
+              (proof/("native."+suffix)).write_bytes(data)
+          assert r.returncode==0
+          PY
+          sha256sum "$tmp/compiler" "$tmp/local-fixture/main.go" "$tmp/local-fixture/go.mod" "$tmp/local-native" "$tmp/local-proof/native."* | tee "$tmp/local-proof/native-sha256.txt"
+      - name: Generate ordinary readable and unchanged default typed Rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          tmp="$(realpath "$RUNNER_TEMP")"
+          "$tmp/compiler" translate --backend typed-ir --source "$tmp/local-fixture" --package . --tests omit --postprocess none --rust-layout readable-locals --out "$tmp/local-readable"
+          "$tmp/compiler" translate --backend typed-ir --source "$tmp/local-fixture" --package . --tests omit --postprocess none --out "$tmp/local-default"
+          python3 -IB - "$tmp" <<'PY'
+          from pathlib import Path
+          import hashlib,json,re,sys
+          root=Path(sys.argv[1]); proof=root/"local-proof"
+          readable=root/"local-readable"; default=root/"local-default"
+          source=root/"local-fixture/main.go"
+          src_hash=hashlib.sha256(source.read_bytes()).hexdigest()
+          assert source.read_bytes()==Path("testdata/typed-ir-readable-local-slots/main.go").read_bytes()
+          assert (root/"local-fixture/go.mod").read_bytes()==Path("testdata/typed-ir-readable-local-slots/go.mod").read_bytes()
+          mapped=readable/"src/go/main.rs"
+          manifest_raw=(readable/"go2rust-manifest.json").read_bytes()
+          assert manifest_raw==(default/"go2rust-manifest.json").read_bytes()
+          manifest=json.loads(manifest_raw)
+          assert (manifest["schema"],manifest["backend"])==("go2rust-manifest/v1","typed-ir")
+          assert manifest["files"]==[{"go":"main.go","rust":"src/go/main.rs","package":"example.test/readablelocals","role":"production","sha256":src_hash}]
+          rd=mapped.read_bytes(); old=(default/"src/go/main.rs").read_bytes()
+          for name in [b"mut pc_2: i64",b"mut match_: i64",b"let mut total",b"total_2",b"total_3",b"t_1_2",b"go_deferred_2",b"mut n: i64",b"n_2"]:
+              assert name in rd,name
+          assert b"\\x00rg_local:1:1\\x00 v_4_g_helper" in rd
+          assert b"\\x00rg_local:1:1\\x00 v_4_g_helper" in old
+          assert all(c>=32 or c in (9,10,13) for c in rd) and 127 not in rd
+          abi=rb"pub fn (s_[0-9]+_[a-zA-Z0-9_]+)\("
+          assert re.findall(abi,rd)==re.findall(abi,old)
+          assert re.findall(abi,rd)
+          mods=list((readable/"src").glob("ir_pkg_*.rs"));assert mods
+          for p in mods:
+              assert p.read_bytes()==(default/"src"/p.name).read_bytes()
+          assert (readable/"src/main.rs").read_bytes()==(default/"src/main.rs").read_bytes()
+          (proof/"go2rust-manifest.json").write_bytes(manifest_raw)
+          (proof/"source-receipt.json").write_text(json.dumps({"source_sha256":src_hash,"mapped_rust_sha256":hashlib.sha256(rd).hexdigest(),"default_rust_sha256":hashlib.sha256(old).hexdigest(),"manifest_sha256":hashlib.sha256(manifest_raw).hexdigest()},sort_keys=True,indent=2)+"\n")
+          print("readable local slot/source-literal/package ABI checks passed")
+          PY
+          if "$tmp/compiler" translate --backend typed-ir --source "$tmp/local-fixture" --package . --tests omit --postprocess none --rust-layout readable-locals --rust-source-map --out "$tmp/local-invalid" >"$tmp/local-proof/invalid.stdout" 2>"$tmp/local-proof/invalid.stderr"; then
+            echo 'readable-locals accepted an excluded source-map profile' >&2
+            exit 1
+          fi
+          grep -q 'typed-ir-readable-locals' "$tmp/local-proof/invalid.stderr"
+      - name: Build and execute readable Rust under fresh exact Go-free custody
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          tmp="$(realpath "$RUNNER_TEMP")"
+          python3 -IB - "$tmp" <<'PY'
+          from pathlib import Path
+          import hashlib,json,re,shutil,subprocess,sys
+          root=Path(sys.argv[1]); proof=root/"local-proof"; dest=root/"local-readable"
+          paths=json.loads((proof/"tool-paths.json").read_bytes())
+          cargo=Path(paths["cargo"]);rustc=Path(paths["rustc"])
+          tools=Path(paths["link_path"]);empty=Path(paths["run_cwd"])
+          assert shutil.which("go",path=str(tools)) is None and not (empty/"go").exists()
+          assert paths["run_path"]=="" and not (dest/"target").exists()
+          rust_env={"PATH":str(tools),"HOME":str(empty),"CARGO_HOME":paths["cargo_home"],"RUSTC":str(rustc),"CARGO_NET_OFFLINE":"true","CARGO_INCREMENTAL":"0","LC_ALL":"C"}
+          run_env={"PATH":"","HOME":str(empty),"TZ":"UTC","LC_ALL":"C"}
+          native=((proof/"native.status").read_bytes(),(proof/"native.stdout").read_bytes(),(proof/"native.stderr").read_bytes())
+          expected=b"12\n3\n3\n6 7\n\x00rg_local:1:1\x00 v_4_g_helper\n"
+          assert native==(b"0\n",b"",expected),native
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          result={}
+          for mode in ("debug","release"):
+              assert shutil.which("go",path=rust_env["PATH"]) is None and run_env["PATH"]=="" and not (empty/"go").exists()
+              args=[str(cargo),"build","--offline","--locked","--jobs","2","--message-format=json-render-diagnostics"]
+              if mode=="release":args.append("--release")
+              build=subprocess.run(args,cwd=dest,env=rust_env,capture_output=True,timeout=180)
+              for suffix,data in (("stdout",build.stdout),("stderr",build.stderr),("status",f"{build.returncode}\n".encode())):
+                  (proof/(mode+"-build."+suffix)).write_bytes(data)
+              assert build.returncode==0,build.stderr.decode(errors="replace")
+              records=[json.loads(line) for line in build.stdout.splitlines()]
+              artifact,=[x for x in records if x.get("reason")=="compiler-artifact" and x.get("executable") and x.get("target",{}).get("kind")==["bin"]]
+              exe=Path(artifact["executable"])
+              assert artifact.get("fresh") is False and exe.parent==dest/"target"/mode and artifact.get("manifest_path")==str(dest/"Cargo.toml")
+              assert exe.is_file() and not exe.is_symlink()
+              crate=artifact["target"]["name"].replace("-","_")
+              linked,=[x for x in (exe.parent/"deps").iterdir() if re.fullmatch(re.escape(crate)+r"-[0-9a-f]+",x.name) and x.is_file() and not x.is_symlink() and x.samefile(exe)]
+              dep_path=linked.with_suffix(".d");assert dep_path.is_file() and not dep_path.is_symlink()
+              dep=dep_path.read_bytes()
+              escaped=str(linked).replace("\\","\\\\").replace(" ","\\ ")+": "
+              rule,=[line[len(escaped):] for line in dep.decode().splitlines() if line.startswith(escaped)]
+              deps={(dest/Path(re.sub(r"\\(.)",r"\1",tok))).resolve() for tok in re.findall(r"(?:\\[^\r\n]|[^\\\s])+",rule)}
+              assert (dest/"src/go/main.rs").resolve() in deps and (dest/"src/main.rs").resolve() in deps
+              (proof/(mode+"-actual-rustc.d")).write_bytes(dep)
+              run=subprocess.run([str(exe)],cwd=empty,env=run_env,capture_output=True,timeout=20)
+              actual=(f"{run.returncode}\n".encode(),run.stdout,run.stderr)
+              for suffix,data in zip(("status","stdout","stderr"),actual):
+                  (proof/(mode+"."+suffix)).write_bytes(data)
+              assert actual==native,(mode,actual)
+              result[mode]={"manifest":str(dest/"Cargo.toml"),"binary_sha256":sha(exe.read_bytes()),"dep_info_sha256":sha(dep),"mapped_rust_sha256":sha((dest/"src/go/main.rs").read_bytes()),"stderr_sha256":sha(run.stderr),"go_free_link_path":True,"go_free_run_path":True}
+          assert (dest/"go2rust-manifest.json").read_bytes()==(proof/"go2rust-manifest.json").read_bytes()
+          assert (root/"local-fixture/main.go").read_bytes()==Path("testdata/typed-ir-readable-local-slots/main.go").read_bytes()
+          assert (root/"local-fixture/go.mod").read_bytes()==Path("testdata/typed-ir-readable-local-slots/go.mod").read_bytes()
+          (proof/"rust-profiles.json").write_text(json.dumps(result,sort_keys=True,indent=2)+"\n")
+          print("Native/Debug/Release exact stderr bytes:",repr(expected))
+          print(json.dumps(result,sort_keys=True))
+          PY
+      - name: Retain fresh source, manifest, dependency and process evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: readable-local-slots-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/local-proof/*
+            ${{ runner.temp }}/local-fixture/main.go
+            ${{ runner.temp }}/local-fixture/go.mod
+            ${{ runner.temp }}/local-readable/src/**/*.rs
+            ${{ runner.temp }}/local-readable/Cargo.*
+            ${{ runner.temp }}/local-readable/go2rust-*.json

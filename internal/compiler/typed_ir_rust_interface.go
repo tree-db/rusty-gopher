@@ -253,6 +253,9 @@ func (e *irRustEmitter) interfaceBoxExpression(plan *typedIRInterfaceBox,source 
     if plan.Nil{return "crate::go_interface::InterfaceValue::nil()",nil}
     if plan.ReuseDynamic{return "("+source+").rebox_interface()",nil}
     d:=plan.Dynamic;if d==nil{return "",fmt.Errorf("missing checked concrete dynamic type")}
+    if e.compoundChannelBox&&d.Comparable&&!typedIRRegionChannelCallbackBudget(d.Go){
+        return "",fmt.Errorf("boxed channel aggregate callback expansion exceeds checked budget")
+    }
     repr,err:=e.rustType(e.p.TypeID(d.Go));if err!=nil{return "",err}
     keys:=make([]typedIRMethodID,0,len(d.Methods))
     for _,m:=range d.Methods{keys=append(keys,m.ID)}
@@ -290,6 +293,9 @@ func (e *irRustEmitter) interfaceBoxExpression(plan *typedIRInterfaceBox,source 
     if d.Comparable{
         expr,err:=e.interfaceCompare(d.Go,"left","right",0);if err!=nil{return "",err}
         validate,err:=e.interfaceKeyValidation(d.Go,"key",0);if err!=nil{return "",err}
+        if e.compoundChannelBox&&(len(expr)>512*1024||len(validate)>512*1024-len(expr)){
+            return "",fmt.Errorf("boxed channel aggregate callback text exceeds checked budget")
+        }
         out+=fmt.Sprintf(".comparable(|left: &%s, right: &%s| -> Result<bool, crate::go_interface::EqualityFault> { %s }).key_validator(|key: &%s| -> Result<(), crate::go_interface::EqualityFault> { %s })",repr,repr,expr,repr,validate)
     }
     // Default scalar fmt adapters are chosen from the actual underlying

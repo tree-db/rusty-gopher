@@ -202,6 +202,45 @@ func typedIRRegionCompoundChannelComparable(t types.Type,active map[types.Type]b
  result,complete:=visit(t)
  return complete&&result
 }
+// Channel aggregate BoxBuilder callbacks expand record fields inline.
+// Count actual emitted occurrences, not distinct type nodes or runtime
+// array lengths. One array emits one loop body; a repeated record field
+// expands another callback expression. Both callbacks share this bound.
+func typedIRRegionChannelCallbackBudget(t types.Type)bool{
+ const combinedLimit=2048
+ const depthLimit=64
+ type cost struct{nodes,depth int}
+ completed:=map[types.Type]cost{}
+ active:=map[types.Type]bool{}
+ var visit func(types.Type)(cost,bool)
+ visit=func(actual types.Type)(cost,bool){
+  if actual==nil{return cost{},false};actual=types.Unalias(actual)
+  if active[actual]{return cost{},false}
+  if row,ok:=completed[actual];ok{return row,true}
+  active[actual]=true;defer delete(active,actual)
+  row:=cost{1,1}
+  add:=func(child types.Type)bool{
+   sub,ok:=visit(child)
+   if !ok||sub.nodes>combinedLimit/2-row.nodes||sub.depth>=depthLimit{return false}
+   row.nodes+=sub.nodes
+   if sub.depth+1>row.depth{row.depth=sub.depth+1}
+   return true
+  }
+  switch x:=actual.Underlying().(type){
+  case *types.Basic,*types.Chan:
+  case *types.Array:if !add(x.Elem()){return cost{},false}
+  case *types.Struct:
+   for j:=0;j<x.NumFields();j++{f:=x.Field(j);if f.Name()=="_"{continue};if !add(f.Type()){return cost{},false}}
+  default:return cost{},false
+  }
+  completed[actual]=row
+  return row,true
+ }
+ if !typedIRRegionCompoundChannelComparable(t,map[types.Type]bool{}){return false}
+ row,ok:=visit(t)
+ return ok&&row.nodes<=combinedLimit/2&&row.depth<=depthLimit
+}
+
 // Noncomparable slices of direct channel headers only need ordinary
 // header-copy boxing and checked comma-ok extraction, never a
 // comparable/key callback or a channel transport/projection grant.
