@@ -209,6 +209,24 @@ func irByteString(raw string)string{
 	b.WriteString("\".to_vec()")
 	return b.String()
 }
+// Go constants have no negative zero. Canonicalize at the constant's
+// actual checked source width, before any separate runtime conversion.
+func irGoConstantFloat32Bits(v constant.Value) uint32 {
+    n, _ := constant.Float32Val(v)
+    if n == 0 {
+        return 0
+    }
+    return math.Float32bits(n)
+}
+
+func irGoConstantFloat64Bits(v constant.Value) uint64 {
+    n, _ := constant.Float64Val(v)
+    if n == 0 {
+        return 0
+    }
+    return math.Float64bits(n)
+}
+
 func(e irRustEmitter) constantExpr(t IRTypeID,v constant.Value)(string,error){
 	if v==nil{return "",fmt.Errorf("IR constant without typed value")}
 	if code,handled,err:=e.complexConstant(t,v);handled||err!=nil{return code,err}
@@ -229,11 +247,11 @@ func(e irRustEmitter) constantExpr(t IRTypeID,v constant.Value)(string,error){
 			n,ok:=constant.Uint64Val(v);if !ok{return "",fmt.Errorf("constant does not fit selected unsigned int")}
 			return fmt.Sprintf("(%d%s)",n,rt),nil
 		}
-		if rt=="f32"{n,_:=constant.Float32Val(v);return fmt.Sprintf("f32::from_bits(0x%08xu32)",math.Float32bits(n)),nil}
-		if rt=="f64"{n,_:=constant.Float64Val(v);return fmt.Sprintf("f64::from_bits(0x%016xu64)",math.Float64bits(n)),nil}
+		if rt=="f32"{return fmt.Sprintf("f32::from_bits(0x%08xu32)",irGoConstantFloat32Bits(v)),nil}
+		if rt=="f64"{return fmt.Sprintf("f64::from_bits(0x%016xu64)",irGoConstantFloat64Bits(v)),nil}
 	case constant.Float:
-		if rt=="f32"{n,_:=constant.Float32Val(v);return fmt.Sprintf("f32::from_bits(0x%08xu32)",math.Float32bits(n)),nil}
-		if rt=="f64"{n,_:=constant.Float64Val(v);return fmt.Sprintf("f64::from_bits(0x%016xu64)",math.Float64bits(n)),nil}
+		if rt=="f32"{return fmt.Sprintf("f32::from_bits(0x%08xu32)",irGoConstantFloat32Bits(v)),nil}
+		if rt=="f64"{return fmt.Sprintf("f64::from_bits(0x%016xu64)",irGoConstantFloat64Bits(v)),nil}
 	}
 	return "",fmt.Errorf("typed-ir constant kind %s with type %s not yet lowered",v.Kind(),x.Go)
 }
