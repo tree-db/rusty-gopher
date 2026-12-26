@@ -1,0 +1,145 @@
+name: Ordinary typed-IR shared carrier identity and ownership review
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-shared-carrier-review-fixes.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/shared-carrier-review/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-shared-carrier-review-fixes-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  shared-carrier-review:
+    # Historical isolated branch qualification only; current integrations use recurring compiler tests, not old native/Rust workloads.
+    name: Optional / historical-only checked ordinary shared carrier identity and ownership
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-shared-carrier-review-fixes' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify checked shared carrier identity and ownership
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 4480eff1f4915ce03c2b1ec4ba586bb795ffa43a
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = 89724775c8ef646ea7425c540d78364a3dd85bc1
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-shared-carrier-review-fixes.yml' \
+            'internal/compiler/runtime/go_shared_memory_channel_compat.rs' \
+            'internal/compiler/runtime/go_shared_memory_compat.rs' \
+            'internal/compiler/typed_ir_rust.go' \
+            'internal/compiler/typed_ir_shared_carrier_review_test.go' \
+            'internal/compiler/typed_ir_shared_empty_interface.go' \
+            'internal/compiler/typed_ir_shared_pointers.go' \
+            'testdata/typed_ir/shared-carrier-review/manifest.json')"
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_shared_memory.rs)" = 998c26e4b38df61253fa8be68757dd115a83a294
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_shared_empty_interface.rs)" = 5b04b9dcdff97aefe3ea85d77e4044f3cfdedb5a
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_channel_generic.rs)" = f52c13216d98fa97c5d41517fd8eff37eb79a445
+          test "$(git rev-parse HEAD:testdata/typed_ir/entry-global-channel/retained-1014.json)" = 9a7cd9700cdce8a6f7403cc7de3bba2e3c1b220c
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_shared_memory_compat.rs)" = d2673ae44472636ca7ecbb34ea4d55e2b2df3ef6
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_shared_memory_channel_compat.rs)" = 3dc9735efc7038de8a9f8659b19d130244ad33ca
+          test "$(git rev-parse HEAD:testdata/typed_ir/shared-carrier-review/manifest.json)" = bbdc1b6e390256faea787d5073a2b02affceb051
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go test -p=2 -mod=readonly ./internal/compiler -run '^TestTypedIRSharedCarrierReviewScopes$' -count=1
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/shared-carrier-review-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/shared-carrier-review-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/shared-carrier-review-compiler" --manifest 'testdata/typed_ir/shared-carrier-review/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/shared-carrier-review-proof"
+          python3 -IB - "$tmp/shared-carrier-review-proof" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          r=json.loads((out/"receipt.json").read_bytes())
+          prior=(out/"retained-native.json").read_bytes()
+          assert hashlib.sha256(prior).hexdigest()=="a763fd8c4dca1df9125ea65d914b895e0e513c93ae4d524315c8db8a15105620"
+          old,=[x for x in json.loads(prior)["cases"] if x["id"]=="fixedbugs-issue13169"]
+          assert old["native"]["exit"]==0 and old["translation"]["exit"]==2 and not old["profiles"]
+          assert old["diagnostics"][0]["detail"]=="go closure capture is not a checked immutable Send value"
+          cases={x["id"]:x for x in r["cases"]}
+          positive=["shared-identity-with-interface-bearing-referents","shared-pointer-worker-channel-free"]
+          negative={"shared-review-direct-cycle","shared-review-alias-cycle","shared-review-nested-cycle","shared-review-direct-equal","shared-review-struct-equal"}
+          assert len(r["cases"])==7 and set(cases)==set(positive)|negative
+          assert all(x["neutral"] and x["neutral_native_executed"] and x["native"]["exit"]==0 for x in cases.values())
+          for key in negative:
+              x=cases[key]
+              reason="unproved address projection from interface-bearing shared storage" if key.endswith("-cycle") else "unproved dynamic interface comparison"
+              assert x["status"]=="structured-refusal" and x["translation"]["exit"]==2 and reason in x["diagnostic"]["detail"]
+              assert not x.get("profiles") and not (out/key/"generated").exists()
+          for key in positive:
+              x=cases[key];root=out/key;crate=root/"generated"
+              assert x["status"]=="pass" and x["translation"]["exit"]==0 and set(x["profiles"])=={"debug","release"}
+              assert all(y["status"]=="pass" and y["build"]["exit"]==0 and y["run"]==x["native"] for y in x["profiles"].values())
+              linked={"go_shared_memory.rs","go_shared_memory_compat.rs"}
+              channel=key==positive[0]
+              conditional={"go_channel.rs","go_shared_memory_channel_compat.rs","go_shared_empty_interface.rs"}
+              if channel:linked|=conditional
+              for name in linked:
+                  assert (crate/"src"/name).read_bytes()==Path("internal/compiler/runtime","go_channel_generic.rs" if name=="go_channel.rs" else name).read_bytes()
+              if not channel:
+                  assert not any((crate/"src"/name).exists() for name in conditional)
+              main=(crate/"src/main.rs").read_bytes()
+              mapped=(crate/x["mapped"]["path"]).read_bytes()
+              assert b"mod go_shared_memory;" in main and b"mod go_shared_memory_compat;" in main
+              assert (b"mod go_channel;" in main)==channel and (b"mod go_shared_memory_channel_compat;" in main)==channel
+              assert (b"mod go_shared_empty_interface;" in main)==channel
+              if channel:
+                  assert mapped.count(b".same(")>=4 and b".go_equal(" not in mapped
+              for mode in ("debug","release"):
+                  dep=(root/(mode+"-actual-rustc.d")).read_bytes()
+                  assert all(name.encode() in dep for name in linked)
+                  if not channel:assert not any(name.encode() in dep for name in conditional)
+          PY
+      - name: Retain actual fresh neutral, checked scope refusals and execution evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-shared-carrier-review-fixes-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/shared-carrier-review-provenance.txt
+            ${{ runner.temp }}/shared-carrier-review-proof/*.json
+            ${{ runner.temp }}/shared-carrier-review-proof/*/*.json
+            ${{ runner.temp }}/shared-carrier-review-proof/*/*.stdout
+            ${{ runner.temp }}/shared-carrier-review-proof/*/*.stderr
+            ${{ runner.temp }}/shared-carrier-review-proof/*/*.status
+            ${{ runner.temp }}/shared-carrier-review-proof/*/*.d
+            ${{ runner.temp }}/shared-carrier-review-proof/*/source/*
+            ${{ runner.temp }}/shared-carrier-review-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/shared-carrier-review-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/shared-carrier-review-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/shared-carrier-review-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/shared-carrier-review-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/shared-carrier-review-proof/*/generated/rustfmt.toml

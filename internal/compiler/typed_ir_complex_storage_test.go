@@ -50,3 +50,47 @@ func main(){}
         t.Fatalf("wrong shared complex storage proof: active %d done %d",len(active),len(done))
     }
 }
+
+// The source-scope refusal must precede the ordinary lowering that
+// turns a zero/index-only range into a counted loop. In particular a
+// constant nil array-pointer range need not evaluate its operand.
+func TestTypedIRComplexRangeSourceBoundaryBeforeCountedLowering(t *testing.T){
+    for _,row:=range []struct{name,decl,loop string}{
+        {"slice-index","var s []complex128",`for i:=range s{println(i)}`},
+        {"slice-zero","type C complex64;type R struct{V C};var s []R",`for range s{println(1)}`},
+        {"array-index","var a [2]complex64",`for i:=range a{println(i)}`},
+        {"array-zero","type C complex128;var a [2]C",`for range a{println(1)}`},
+        {"pointer-index","var p *[2]complex128",`for i:=range p{println(i)}`},
+        {"pointer-zero","type C complex64;var p *[2]C",`for range p{println(1)}`},
+    }{
+        t.Run(row.name,func(t *testing.T){
+            p:=diagnosticCheckedCommand(t,"package main\n"+row.decl+"\nfunc main(){"+row.loop+"}\n")
+            b,err:=prepareTypedIRReachableFunctions(p);if err!=nil{t.Fatal(err)}
+            err=lowerTypedIRInstances(p,b)
+            failure,ok:=err.(irLowerFailure)
+            if !ok||failure.reason!="typed complex values require the checked ordinary finite-storage and scalar-map ownership profile"||
+                failure.span.File==0||int(failure.span.File)>=len(p.Files)||failure.span.Start<0||
+                failure.span.End<failure.span.Start||failure.span.End>len(p.Files[failure.span.File].Source)||
+                string(p.Files[failure.span.File].Source[failure.span.Start:failure.span.End])!=row.loop{
+                t.Fatalf("complex source range bypassed checked prelower refusal: %v",err)
+            }
+        })
+    }
+    // Ordinary len of complex storage, and counted ranges over
+    // noncomplex storage, still lower and verify as before.
+    p:=diagnosticCheckedCommand(t,`package main
+var a [2]complex64
+var p *[2]complex64
+var s []complex128
+func main(){
+    println(len(a),len(p),len(s))
+    for i:=range []int{1,2}{println(i)}
+    for range [2]int{}{println(1)}
+    var nilp *[2]int
+    for i:=range nilp{println(i)}
+}
+`)
+    b,err:=prepareTypedIRReachableFunctions(p);if err!=nil{t.Fatal(err)}
+    if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatalf("ordinary len/noncomplex counted range regressed: %v",err)}
+    if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
+}

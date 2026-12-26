@@ -99,3 +99,121 @@ func main(){println(c32(F32(0.1)),c64(F64(0.2)),mixed(0))}
     }
     if len(found)!=3{t.Fatalf("missing checked scalar construction calls: %v",found)}
 }
+
+// The actual builtin call accepts a sole checked two-result expression.
+// Its evaluation is one concrete direct call and both ordered result IDs
+// are passed to the existing scalar complex renderer without erasing
+// defined floating-point component identity.
+func TestTypedIRComplexTupleComponentsEvaluatedOnce(t *testing.T) {
+    p:=diagnosticCheckedCommand(t,`package main
+type F32 float32
+var calls int
+func pair32()(F32,F32){calls++;return F32(0.25),F32(-0.5)}
+func pair64()(float64,float64){calls++;return 1.125,-2.25}
+func c32()complex64{return complex(pair32())}
+func c64()complex128{return complex(pair64())}
+func main(){println(c32(),c64(),calls)}
+`)
+    b,err:=prepareTypedIRReachableFunctions(p)
+    if err!=nil{t.Fatal(err)}
+    if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal(err)}
+    if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
+    scope:=p.SourcePackage(1).Type.Scope()
+    found:=map[string]bool{}
+    for _,f:=range p.Functions{
+        if f.Decl==nil||f.Decl.Name==nil{continue}
+        name:=f.Decl.Name.Name
+        if name!="c32"&&name!="c64"{continue}
+        pair:=scope.Lookup("pair32")
+        component:=scope.Lookup("F32").Type()
+        width:=types.Float32
+        representation:="C64::new("
+        if name=="c64"{pair=scope.Lookup("pair64");component=types.Typ[types.Float64];width=types.Float64;representation="C128::new("}
+        var outputs []IRValueID
+        calls,complexCalls:=0,0
+        e:=irRustEmitter{p:p,fn:f,complexScalars:true}
+        for _,block:=range f.Blocks{
+            for _,i:=range block.Instrs{
+                if i.Op!=IRCall||i.Symbol==0{continue}
+                object:=p.Symbols[i.Symbol].Object
+                if object==pair{
+                    calls++
+                    if len(i.Inputs)!=0||len(i.Results)!=2||i.Callee!=0||i.Instance==0{t.Fatal("different actual pair call shape")}
+                    outputs=append([]IRValueID(nil),i.Results...)
+                }
+                if object!=types.Universe.Lookup("complex"){continue}
+                complexCalls++
+                if calls!=1||len(outputs)!=2||len(i.Inputs)!=2||len(i.Results)!=1||
+                    i.Inputs[0]!=outputs[0]||i.Inputs[1]!=outputs[1]{
+                    t.Fatalf("complex did not consume one exact checked pair invocation: %s",name)
+                }
+                for _,v:=range i.Inputs{
+                    typ:=p.Types[f.Values[v].Type].Go
+                    basic,ok:=typ.Underlying().(*types.Basic)
+                    if !ok||basic.Kind()!=width||!types.Identical(typ,component){t.Fatalf("different tuple component %s: %s",name,typ)}
+                }
+                code,err:=e.complexBuiltin(i,p.Symbols[i.Symbol])
+                if err!=nil||!strings.Contains(code,representation){t.Fatalf("actual tuple-fed complex renderer %s: %q %v",name,code,err)}
+            }
+        }
+        if calls!=1||complexCalls!=1{t.Fatalf("pair/complex invocation census %s: %d/%d",name,calls,complexCalls)}
+        found[name]=true
+    }
+    if len(found)!=2{t.Fatalf("missing actual tuple constructors: %v",found)}
+}
+
+// Named result slots are ordinary no-defer value storage. Exercise
+// both bare/explicit source returns, including a noncomplex function in
+// the same actual program, with the unchanged scalar renderer.
+func TestTypedIRComplexNoDeferNamedResultSlots(t *testing.T) {
+    t.Setenv("GOCOMPILEDEBUG","")
+    t.Setenv("GOEXPERIMENT","")
+    check:=func(source string)*IRProgram{
+        t.Helper()
+        p:=diagnosticCheckedCommand(t,source)
+        p.StockProfile=&typedIRStockProfile{GoVersion:"go1.26.3",GoOS:"linux",GoArch:"amd64",GoAMD64:"v1"}
+        b,err:=prepareTypedIRReachableFunctions(p);if err!=nil{t.Fatal(err)}
+        if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal(err)}
+        if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
+        return p
+    }
+    p:=check(`package main
+func plain(v int)(out int){out=v+1;return}
+func explicit(v int)(out int,ok bool){return v,true}
+func c32(x float32)(z complex64){z=complex(x,x);return}
+func c64(x float64)(z complex128,n int){return complex(x,-x),plain(2)}
+func main(){println(plain(1));a,b:=explicit(3);println(a,b);println(c32(1));z,n:=c64(2);println(z,n)}
+`)
+    if ok,err:=prepareTypedIRComplexScalars(p,nil);err!=nil||!ok{t.Fatalf("actual no-defer named result profile refused: %v",err)}
+    seen:=map[string]bool{}
+    for _,f:=range p.Functions{
+        if f.Decl==nil||f.Decl.Name==nil{continue}
+        name:=f.Decl.Name.Name
+        if name!="plain"&&name!="explicit"&&name!="c32"&&name!="c64"{continue}
+        e:=irRustEmitter{p:p,fn:f,complexScalars:true}
+        for _,block:=range f.Blocks{
+            term:=block.Term
+            if !term.UseResultSlots{continue}
+            if seen[name]||!typedIRComplexNamedResultReturn(p,f,term)||e.functionHasDefer(){t.Fatalf("different checked no-defer named return %s",name)}
+            seen[name]=true
+            code,err:=e.terminator(term)
+            if err!=nil||code!="return "+e.namedResultExpression()+";\n"||code=="return ();\n"{t.Fatalf("different actual named value return %s: %q %v",name,code,err)}
+            malformed:=term;malformed.Inputs=[]IRValueID{1}
+            if typedIRComplexNamedResultReturn(p,f,malformed){t.Fatal("malformed slot return with value input admitted")}
+            if len(f.Results)==2{
+                f.Results[0],f.Results[1]=f.Results[1],f.Results[0]
+                if typedIRComplexNamedResultReturn(p,f,term){t.Fatal("reordered original result slots admitted")}
+                f.Results[0],f.Results[1]=f.Results[1],f.Results[0]
+            }
+        }
+    }
+    if len(seen)!=4{t.Fatalf("missing actual named-result returns: %v",seen)}
+    q:=check(`package main
+func note(){println(1)}
+func c(x float32)(z complex64){defer note();z=complex(x,x);return}
+func main(){println(c(2))}
+`)
+    if ok,err:=prepareTypedIRComplexScalars(q,nil);ok||err==nil||!strings.Contains(err.Error(),"ordinary finite-storage and scalar-map ownership profile"){
+        t.Fatalf("actual defer entered complex named result scope: %v",err)
+    }
+}
