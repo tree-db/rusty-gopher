@@ -5,8 +5,9 @@ use crate::go_memory::Slice;
 // descriptor offsets and checked indexing in the existing Slice runtime.
 // Each fallback strictly decreases matched; across prefix construction
 // and scanning, successful increases bound the number of fallbacks.
-// O(n+m) equality comparisons (at most eight extra on a larger direct
-// probe), O(m) index scratch when KMP is needed. This does not claim
+// O(n+m) equality comparisons (at most one first-byte comparison per
+// candidate plus eight deeper comparisons before a KMP restart),
+// O(m) index scratch when KMP is needed. This does not claim
 // allocation-free backing reads or timing bounds for every Place shape.
 fn byte_kmp_step<N, E>(
     prefix: &[i64],
@@ -53,8 +54,9 @@ where
     }
 
     // At most two legal starts cannot exceed 2*m comparisons. For
-    // larger start counts, try a fixed cheap ordered probe before
-    // allocating the prefix table. If the budget expires partway
+    // larger start counts, try an ordered probe before allocating the
+    // prefix table. First-byte misses cost one comparison per candidate;
+    // only deeper comparisons consume the fixed budget. If it expires partway
     // through an unresolved candidate, restart KMP in the same order;
     // no unverified earlier candidate can be skipped.
     let starts = n - m + 1;
@@ -64,12 +66,14 @@ where
         let start = if reverse { starts - 1 - rank } else { rank };
         let mut matched = true;
         for j in 0..m {
-            if let Some(remaining) = budget.as_mut() {
-                if *remaining == 0 {
-                    exhausted = true;
-                    break 'probe;
+            if j > 0 {
+                if let Some(remaining) = budget.as_mut() {
+                    if *remaining == 0 {
+                        exhausted = true;
+                        break 'probe;
+                    }
+                    *remaining -= 1;
                 }
-                *remaining -= 1;
             }
             if !equal(haystack(start + j), needle(j)) {
                 matched = false;
