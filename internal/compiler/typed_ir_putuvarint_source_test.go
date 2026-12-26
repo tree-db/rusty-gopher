@@ -147,6 +147,24 @@ func main(){v,n:=binary.Uvarint([]byte{0xb1,0x01});println(v,n)}
         t.Fatal("existing read acquired a new mutating operation")
     }
 
+    // A package variable initializer has no ordinary checked source
+    // function body. Refuse that frame with its actual call location;
+    // there is no new initializer behavior or emitted partial crate.
+    const packageInitializer=`package main
+import "encoding/binary"
+var n = binary.PutUvarint(make([]byte,12)[1:11],300)
+func main(){println(n)}
+`
+    out,code,stdout,stderr=run(t,"package-initializer",packageInitializer)
+    var initRefusal Reject
+    if code!=2||len(stdout)!=0||json.Unmarshal(stderr,&initRefusal)!=nil||
+        initRefusal.Code!="typed-ir-unsupported"||
+        initRefusal.Detail!="missing actual binary PutUvarint frame index owner"||
+        filepath.Base(initRefusal.Path)!="main.go"||initRefusal.Line!=3||initRefusal.Column!=9{
+        t.Fatalf("missing exact rejected package initializer call location: %d %s %s",code,stdout,stderr)
+    }
+    if _,err:=os.Lstat(out);!os.IsNotExist(err){t.Fatal("unexpected partial initializer output",err)}
+
     const need="canonical binary PutUvarint requires a proved sufficient explicit constant-bounds byte slice view"
     cases:=[]struct{name,body,detail string}{
         {"short-typed-dynamic",`package main

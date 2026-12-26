@@ -188,7 +188,7 @@ func prepareTypedIRVarintProvider(p *IRProgram,profile *typedIRStockProfile)(*ty
             if err!=nil{return nil,err}
             if op.put&&i.Op==IRCall&&q.putIndexes[f]==nil{
                 frame,err:=q.newPutFrameIndex(f,fn)
-                if err!=nil{return nil,err}
+                if err!=nil{return nil,irUnsupported(i.Span,err.Error())}
                 q.putIndexes[f]=frame
             }
             if _,err:=q.checkCall(f,block.ID,index,i);err!=nil{return nil,err}
