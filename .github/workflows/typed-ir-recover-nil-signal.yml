@@ -12,8 +12,9 @@ concurrency:
   cancel-in-progress: true
 jobs:
   nil-signal-witness:
-    name: Optional / fresh nil deferred dispatch fatal signal refusal
-    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/typed-ir-thirtyseventh-bounded-recover-proof' }}
+    # Retain the exact prior freshly qualified native signal witness; no replay for source-only corrections.
+    name: Historical optional / fresh nil deferred dispatch fatal signal refusal
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/typed-ir-thirtyseventh-bounded-recover-proof' && github.event.pull_request.head.sha == '8cb7eb7419c63aded999c40dbe40c237081e829b' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:

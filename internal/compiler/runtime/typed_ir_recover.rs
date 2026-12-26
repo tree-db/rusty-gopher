@@ -1,3 +1,6 @@
+#[cfg(not(panic = "unwind"))]
+compile_error!("generated Go recovery requires Rust panic=unwind");
+
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
 // Exact zero-capture, zero-argument directly deferred literal formation.
