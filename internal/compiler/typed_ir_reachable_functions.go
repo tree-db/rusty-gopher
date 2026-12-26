@@ -74,7 +74,7 @@ func prepareTypedIRReachableFunctions(p *IRProgram,extraRoots ...typedIRRoot)(*t
 	if p.manualPlan!=nil&&p.manualPlan.program!=p{return nil,fmt.Errorf("different actual manual source plan")}
 	var selectedSource *IRProgram
 	if p.selectedSourceDispositions!=nil||p.privateInitializerPartition!=nil||p.manualOrdinaryResources!=nil||
-		p.manualLocalResourcePlan!=nil||p.manualLocalResourceSource!=nil{selectedSource=p}
+		p.manualLocalResourcePlan!=nil||p.manualLocalResourceSource!=nil||p.archiveSource!=nil&&p.archiveSource.graph!=nil&&p.archiveSource.graph.ownedSource!=nil{selectedSource=p}
 	q,err:=buildTypedIRInstanceGraphWithSourcePolicies(order,roots,p.manualPlan,selectedSource)
 	if err!=nil {return nil,err}
 
@@ -217,7 +217,17 @@ func(b *typedIRInstanceBindings) functionShell(x *typedIRInstance,symbol IRSymbo
 		Values:make([]IRValue,1),Places:make([]IRPlace,1),Blocks:make([]IRBlock,1)}
 	if x.InitOwner {
 		if len(x.Package.Info.InitOrder)==0 {return nil,fmt.Errorf("empty initializer owner")}
-		f.File=b.sourceFile(x.Package,x.Package.Info.InitOrder[0].Rhs)
+        first:=x.Package.Info.InitOrder[0]
+        if cut:=b.Graph.archiveCutObservation;cut!=nil&&cut.retainedStartup!=nil{
+            if cut.retainedStartup.program!=b.Graph.selectedSourceProgram||b.Program==cut.retainedStartup.program||b.Program.archiveSource!=nil||b.Program.manualPlan!=nil||b.Program.archiveStartupPreview!=cut.retainedStartup{return nil,fmt.Errorf("different private retained startup projection shell")}
+            first=nil
+            for ordinal,init:=range x.Package.Info.InitOrder{
+                selected,err:=cut.checkedProjectedInitializer(x.Package,ordinal,init);if err!=nil{return nil,err}
+                if selected&&first==nil{first=init}
+            }
+            if first==nil{return nil,fmt.Errorf("private retained startup projection has no actual selected root")}
+        }
+		f.File=b.sourceFile(x.Package,first.Rhs)
 		f.Signature=p.Symbols[symbol].Type
 	} else {
 		if x.Decl==nil || x.Origin==nil || x.Signature==nil || x.Decl.Body==nil&&(manual==nil||manual.foreignBodyless==nil||!p.manualPlan.validBodyless(manual)) {

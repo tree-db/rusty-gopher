@@ -1,0 +1,122 @@
+package compiler
+
+// Actual lowered disposable-entry IR layout fence. This checks only
+// storage and value layouts in genuinely lowered generated frames, not
+// every type interned by the source registry. No escape/alias, concrete
+// dynamic dispatch, startup, hand implementation or emission authority.
+import(
+ "fmt"
+ "go/types"
+ "sort"
+)
+
+type typedIROwnedV11EntryIRLayoutReport struct{
+ Status string `json:"status"`
+ CheckedFrames []IRInstanceID `json:"checked_frames"`
+ CheckedValues int `json:"checked_values"`
+ CheckedPlaces int `json:"checked_places"`
+ CheckedOperations int `json:"checked_operations"`
+}
+
+func typedIROwnedV11EntryIRLayoutFence(p *IRProgram,m typedIROwnedV11Manifest,observation *typedIROwnedV11EntryIRReport)(*typedIROwnedV11EntryIRLayoutReport,error){
+ fail:=func(reason string)(*typedIROwnedV11EntryIRLayoutReport,error){return nil,fmt.Errorf("unproved actual entry-only IR opaque layout fence: %s",reason)}
+ if p==nil||observation==nil||
+ observation.scratch==nil||observation.bindings==nil||observation.bindings.Program!=observation.scratch||
+ observation.bindings.Graph==nil||observation.bindings.Graph.selectedSourceProgram!=p||
+ observation.bindings.Graph.archiveCutObservation==nil{
+  return fail("actual complete disposable lowered generated entry IR")
+ }
+ scratch:=observation.scratch;q:=observation.bindings.Graph
+ combined:=typedIROwnedArchivedCombinedIRScope(scratch,observation.bindings,p)
+ if combined{if observation.Status!="complete_combined_cfg_observation_not_execution"{return fail("actual complete combined IR candidate")}}else if observation.Status!="complete_entry_cfg_observation_not_execution"||!q.archiveCutObservation.entryOnly{return fail("actual complete disposable entry IR candidate")}
+ if scratch.Compiler!=p.Compiler||scratch.ownedV7!=nil||scratch.manualPlan!=nil||scratch.archiveSource!=nil{return fail("disposable nonterminal source/IR proof owner")}
+ owner,err:=typedIROwnedV11CheckedNamed(p,m.Resource.Package,m.Resource.Type);if err!=nil{return nil,err}
+ child,err:=typedIROwnedV11CheckedNamed(p,m.Child.Package,m.Child.Type);if err!=nil{return nil,err}
+ valueType:=func(t types.Type)bool{return t!=nil&&(types.Identical(t,owner)||types.Identical(t,child))}
+ handleType:=func(t types.Type)bool{if t==nil{return false};ptr,ok:=types.Unalias(t).(*types.Pointer);return ok&&valueType(ptr.Elem())}
+ cache:=map[types.Type]bool{}
+ containsLayout:=func(t types.Type)bool{
+  seen:=map[types.Type]bool{};var visit func(types.Type)bool
+  visit=func(t types.Type)bool{
+   if t==nil{return false}
+   switch x:=t.(type){case *types.Tuple:if x==nil{return false};case *types.Signature:if x==nil{return false}}
+   t=types.Unalias(t)
+   if valueType(t){return true};if handleType(t)||seen[t]{return false};seen[t]=true
+   switch x:=t.(type){
+   case *types.Named:for j:=0;j<typedIRArgLen(x.TypeArgs());j++{if visit(x.TypeArgs().At(j)){return true}};return visit(x.Underlying())
+   case *types.Pointer:return visit(x.Elem())
+   case *types.Array:return visit(x.Elem())
+   case *types.Slice:return visit(x.Elem())
+   case *types.Map:return visit(x.Key())||visit(x.Elem())
+   case *types.Chan:return visit(x.Elem())
+   case *types.Struct:for j:=0;j<x.NumFields();j++{if visit(x.Field(j).Type()){return true}}
+   case *types.Tuple:for j:=0;j<x.Len();j++{if visit(x.At(j).Type()){return true}}
+   case *types.Signature:return visit(x.Params())||visit(x.Results())
+   case *types.Interface:x.Complete();for j:=0;j<x.NumMethods();j++{if visit(x.Method(j).Type()){return true}};for j:=0;j<x.NumEmbeddeds();j++{if visit(x.EmbeddedType(j)){return true}}
+   case *types.TypeParam:return visit(x.Constraint())
+   case *types.Union:for j:=0;j<x.Len();j++{if visit(x.Term(j).Type()){return true}}
+   }
+   return false
+  }
+  if a,ok:=cache[t];ok{return a};a:=visit(t);cache[t]=a;return a
+ }
+ typeAt:=func(id IRTypeID)types.Type{if id==0||int(id)>=len(scratch.Types){return nil};return scratch.Types[id].Go}
+ // Some IR-only range state types have no standalone Go type. Their
+ // actual source/key/value constituent types are checked recursively.
+ var checkType func(IRTypeID)bool
+ checkType=func(id IRTypeID)bool{
+  if id==0||int(id)>=len(scratch.Types){return false}
+  row:=scratch.Types[id]
+  if row.Go!=nil{return !containsLayout(row.Go)}
+  if row.Kind==IRTypeRangeState{return checkType(row.RangeSource)&&checkType(row.RangeKey)&&checkType(row.RangeValue)}
+  return false
+ }
+ out:=&typedIROwnedV11EntryIRLayoutReport{Status:"checked_disposable_entry_ir_layout_only",CheckedFrames:[]IRInstanceID{}}
+ if combined{out.Status="checked_disposable_combined_ir_layout_only"}
+ seen:=map[IRInstanceID]bool{}
+ for _,f:=range scratch.Functions{
+  if f==nil||f.InitOwner&&!combined||f.Instance==0{return fail("actual disposable entry function")}
+  if q.archiveCutObservation.seen[f.Instance]!=""{continue}
+  if f.Closure!=0{return fail("closure frame requires its own actual layout and capture proof")}
+  if seen[f.Instance]{return fail("duplicate actual lowered generated instance")};seen[f.Instance]=true
+  if f.Entry==0||int(f.Entry)>=len(f.Blocks){return fail("actual CFG frame")}
+  for _,symbol:=range append(append(append([]IRSymbolID{},f.Params...),f.Results...),f.Locals...){
+   if symbol==0||int(symbol)>=len(scratch.Symbols)||!checkType(scratch.Symbols[symbol].Type){return fail("generated local/formal by-value resource layout")}
+  }
+  if f.Receiver!=0&&(int(f.Receiver)>=len(scratch.Symbols)||!checkType(scratch.Symbols[f.Receiver].Type)){return fail("generated receiver resource layout")}
+  for _,v:=range f.Values[1:]{
+   if !checkType(v.Type){return fail(fmt.Sprintf("actual generated value %d contains opaque by-value layout",v.ID))}
+   out.CheckedValues++
+  }
+  valueAt:=func(id IRValueID)types.Type{if id==0||int(id)>=len(f.Values){return nil};return typeAt(f.Values[id].Type)}
+  for _,place:=range f.Places[1:]{
+   if place.Kind==IRPlaceBlank&&place.Type==0{out.CheckedPlaces++;continue} // discarded result has no storage or invented layout
+   if !checkType(place.Type){return fail(fmt.Sprintf("actual generated place %d contains opaque by-value layout",place.ID))}
+   if place.Kind==IRPlaceDeref&&handleType(valueAt(place.Base)){return fail("actual generated dereference of opaque handle")}
+   if place.Kind==IRPlaceField||len(place.Field)!=0{
+    if handleType(valueAt(place.Base))||valueType(valueAt(place.Base)){return fail("actual generated direct opaque field place")}
+    for parent,childID:=place.Parent,place.ID;parent!=0;{
+     if int(parent)>=len(f.Places){return fail("actual field parent place identity")}
+     prior:=f.Places[parent]
+     if prior.ID!=parent||prior.ID>=childID{return fail("invalid actual field parent order")}
+     if handleType(typeAt(prior.Type))||valueType(typeAt(prior.Type)){return fail("actual generated opaque parent field place")}
+     childID,parent=prior.ID,prior.Parent
+    }
+   }
+   out.CheckedPlaces++
+  }
+  for _,block:=range f.Blocks[1:]{
+   if block.Term.Kind==IRTermInvalid{return fail("actual complete lowered CFG terminator")}
+   for _,i:=range block.Instrs{
+    if i.Type!=0&&!checkType(i.Type){return fail("actual generated operation type contains opaque by-value layout")}
+    if i.Op==IRNew{for _,v:=range i.Results{if handleType(valueAt(v)){return fail("actual generated allocation of opaque owner")}}}
+    if len(i.FieldPath)!=0{for _,v:=range i.Inputs{if handleType(valueAt(v))||valueType(valueAt(v)){return fail("actual generated opaque receiver field projection")}}}
+    out.CheckedOperations++
+   }
+  }
+  out.CheckedFrames=append(out.CheckedFrames,f.Instance)
+ }
+ if len(out.CheckedFrames)==0{return fail("actual nonempty lowered generated entry frame roster")}
+ sort.Slice(out.CheckedFrames,func(i,j int)bool{return out.CheckedFrames[i]<out.CheckedFrames[j]})
+ return out,nil
+}

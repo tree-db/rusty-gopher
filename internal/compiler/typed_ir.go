@@ -341,6 +341,8 @@ type IRProgram struct {
 	manualResourcePlan *typedIRManualResourcePlan // explicit checked opaque source-owned operations, before demand expansion
 	manualOrdinaryResources *typedIRManualOrdinaryResourceInput // exact ordinary user-selected resources
 	ownedV7 *typedIROwnedV7Input // explicit source-bound first v7 owned-resource plan
+ archiveDisposableTerminal *typedIROwnedV12DisposableTerminal // private diagnostic scratch only; never emission authority
+ archiveStartupPreview *typedIROwnedArchivedRetainedStartupSelection // private retained-root CFG observation only
 	manualLocalResourceSource *typedIRManualLocalResourceSource // reserved distinct capsule local source, nil in ordinary profile
 	manualLocalResourcePlan *typedIRManualLocalResourcePlan // reserved distinct capsule local plan, nil in ordinary profile
 	manualManifestPath string // same canonical physical manifest, re-read before publication
@@ -414,7 +416,7 @@ func (p *IRProgram) TypeID(t types.Type) IRTypeID {
 		// Go-by-value record. Its actual go/types source layout remains
 		// intact for source/effect custody and final use verification.
 		// Independently demanded private types still intern normally.
-		if !p.manualResourceNominalTerminal(v)&&!p.manualLocalResourceNominalTerminal(v)&&!p.ownedV7.terminal(p,v){r.Underlying=p.TypeID(v.Underlying())}
+		if !p.manualResourceNominalTerminal(v)&&!p.manualLocalResourceNominalTerminal(v)&&!p.ownedV7.terminal(p,v)&&!p.archiveDisposableTerminal.terminal(p,v){r.Underlying=p.TypeID(v.Underlying())}
 	case *types.Pointer:r.Kind=IRTypePointer;r.Elem=p.TypeID(v.Elem())
 	case *types.Slice:r.Kind=IRTypeSlice;r.Elem=p.TypeID(v.Elem())
 	case *types.Array:r.Kind=IRTypeArray;r.Elem=p.TypeID(v.Elem());r.Len=v.Len()
@@ -517,7 +519,9 @@ func newTypedIRProgramWithOwnedLifecycle(c *Compiler,d *typedIRDependencyCapsule
 	dispositions *typedIRSelectedSourceDispositions,partition *typedIRSelectedPrivateInitializerPartition,
 	ordinary *typedIRManualOrdinaryResourceInput,archive *typedIROrdinaryArchivedSource,localResource *typedIRManualLocalResourceSource,
 	owned *typedIROwnedV7Input,captured ...map[*ast.File][]byte)(*IRProgram,error) {
-	if owned!=nil&&(archive!=nil||localResource!=nil||d!=nil||dispositions!=nil||partition!=nil||ordinary!=nil||len(captured)!=1){
+	ownedArchive:=archive!=nil&&archive.graph!=nil&&archive.graph.ownedSource!=nil
+	if ownedArchive!=(owned!=nil&&owned.archiveSourceIntent()||archive!=nil&&archive.ownedAuthor&&owned==nil){return nil,fmt.Errorf("different explicit archived owned source registry")}
+	if owned!=nil&&(archive!=nil&&!ownedArchive||localResource!=nil||d!=nil||dispositions!=nil||partition!=nil||ordinary!=nil||len(captured)!=1){
 		return nil,fmt.Errorf("different explicit v7 ordinary source registry")
 	}
 	if archive!=nil&&(localResource!=nil||d!=nil||dispositions!=nil||partition!=nil||archive.graph==nil||
@@ -591,6 +595,35 @@ func newTypedIRProgramWithOwnedLifecycle(c *Compiler,d *typedIRDependencyCapsule
 			p.Packages[id].Files=append(p.Packages[id].Files,fid)
 		}
 	}
+	if ownedArchive{
+        // The actual archive source checker has already verified the
+        // complete selected stock-only closure. Expose this census before
+        // provisional owned source binding, not a stock provider grant.
+        p.StockPaths=map[string]bool{}
+        for _,name:=range archive.graph.opaque{p.StockPaths[name]=true}
+        p.GoSizes=archive.graph.checker.sizes
+        var err error
+        p.InitPackages,err=archive.projectedStartupOrder(p)
+        if err!=nil{return nil,err}
+        if archive.ownedAuthor{return p,nil}
+        if owned!=nil&&owned.archiveCombined!=nil{
+            if err:=owned.archiveCombined.recheckOwned(owned);err!=nil{return nil,err}
+            // Distinct exact preintern combined candidate route; no ordinary
+            // terminal, emitter or startup/provider grant.
+            return p,nil
+        }
+        if owned!=nil&&owned.archiveLibrary!=nil{
+            input:=owned.archiveLibrary
+            if owned.manifest.Schema!=typedIROwnedV11Schema||owned.path!=input.sourcePath||owned.root!=input.root||
+                !bytes.Equal(owned.raw,input.sourceManifest)||owned.archiveCut!=&input.source||owned.program!=nil||
+                owned.archiveStartup!=nil||owned.archiveRegistration!=nil{return nil,fmt.Errorf("different explicit private compile-only archive source transaction")}
+            if err:=input.recheck();err!=nil{return nil,err}
+            // Keep the original full checked source and InitOrder registry.
+            // The separate sealed library route later consumes only actual
+            // private entry CFGs; never expose an ordinary executable p.
+            return p,nil
+        }
+    }
 	if ordinary!=nil{if err:=ordinary.bindProgram(p);err!=nil{return nil,err}}
 	if owned!=nil{if err:=owned.bindSource(p);err!=nil{return nil,err}}
 	if localResource!=nil{if err:=localResource.bindProgram(p);err!=nil{return nil,err}}
@@ -608,6 +641,7 @@ func newTypedIRProgramWithOwnedLifecycle(c *Compiler,d *typedIRDependencyCapsule
 					// graph provenance, not an emitted body or callable.
 					if dispositions!=nil&&dispositions.bodyless(pkg,d,obj){continue}
                     if archive!=nil&&archive.graph.resourceForeign!=nil&&archive.graph.resourceForeign.bodyless(pkg,d,obj){continue}
+                    if ownedArchive&&archive.graph.ownedSource.bodyless(pkg,d,obj){continue}
 					return nil,fmt.Errorf("untyped or external body in %s",file.Path)
 				}
 				if ordinary!=nil&&ordinary.ownedBody(obj.Origin())!=nil{continue}

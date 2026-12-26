@@ -37,6 +37,10 @@ type typedIRArchiveAdmissionReport struct{
     Complete bool `json:"source_preflight_complete"`
     TypecheckStarted bool `json:"typecheck_started"`
     DiagnosticCheckedSource *typedIRArchiveDiagnosticCheckedSource `json:"diagnostic_checked_source,omitempty"`
+    OwnedSourcePolicy string `json:"owned_source_policy,omitempty"`
+    OwnedSourceNativeInputs []typedIRArchivedOwnedNativePackage `json:"owned_source_native_inputs,omitempty"`
+    OwnedStartupCandidates *typedIRArchivedOwnedStartupCandidateReport `json:"owned_startup_candidates,omitempty"`
+    OwnedStartupCandidateFailure string `json:"owned_startup_candidate_failure,omitempty"`
 }
 func(a *typedIRArchiveAdmissionReport) start(pin typedIRArchivedGraphPin){
     if a==nil{return}

@@ -284,7 +284,17 @@ func loadTypedIRWithOrdinaryArchiveIntent(src,selector,tests,externalManifest,ca
 	return loadTypedIRWithOwnedV7Intent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives,nil,archiveDiagnostics...)
 }
 func loadTypedIRWithOwnedV7Intent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool,maintenanceModules *typedIRMaintenanceModuleSnapshot,sourceManifest,ordinaryManifest string,allowArchives bool,owned *typedIROwnedV7Input,archiveDiagnostics ...*typedIRDiagnosticTxn)(*IRProgram,error){
-	if owned!=nil&&(allowArchives||tests!="omit"||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenanceModules!=nil&&!typedIROwnedMaintenanceSchemaSupported(owned.manifest.Schema)||localV3Pending||sourceManifest!=""||ordinaryManifest!=""||len(archiveDiagnostics)>0&&archiveDiagnostics[0]!=nil){
+	return loadTypedIRWithOwnedArchiveIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives,owned,false,archiveDiagnostics...)
+}
+// Internal author only: actual same checked archive source registry, never an emission plan.
+func loadTypedIROwnedArchiveAuthor(src,selector string)(*IRProgram,error){
+	return loadTypedIRWithOwnedArchiveIntent(src,selector,"omit","","","",false,nil,"","",true,nil,true)
+}
+func loadTypedIRWithOwnedArchiveIntent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest string,localV3Pending bool,maintenanceModules *typedIRMaintenanceModuleSnapshot,sourceManifest,ordinaryManifest string,allowArchives bool,owned *typedIROwnedV7Input,author bool,archiveDiagnostics ...*typedIRDiagnosticTxn)(*IRProgram,error){
+	ownedArchive:=author||owned!=nil&&owned.archiveSourceIntent()
+	if ownedArchive&&(!allowArchives||author&&owned!=nil||tests!="omit"||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenanceModules!=nil||localV3Pending||sourceManifest!=""||ordinaryManifest!=""){return nil,fmt.Errorf("archived owned source requires a distinct explicit fresh ordinary profile")}
+
+	if owned!=nil&&(allowArchives&&!ownedArchive||tests!="omit"||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenanceModules!=nil&&!typedIROwnedMaintenanceSchemaSupported(owned.manifest.Schema)||localV3Pending||sourceManifest!=""||ordinaryManifest!=""||len(archiveDiagnostics)>0&&archiveDiagnostics[0]!=nil&&!ownedArchive){
 		return nil,fmt.Errorf("v7 owned resources require separate ordinary checked source")
 	}
 	if len(archiveDiagnostics)>1{return nil,fmt.Errorf("different archive diagnostic transaction")}
@@ -316,7 +326,7 @@ func loadTypedIRWithOwnedV7Intent(src,selector,tests,externalManifest,capsuleMan
     if err!=nil{return nil,err}
     if ordinaryProfile&&allowArchives!=archiveResource{return nil,fmt.Errorf("different explicit ordinary resource archive schema")}
 	var selectedSourceModules *typedIRMaintenanceModuleSnapshot
-	if selectedSourceProfile||ordinaryProfile||owned!=nil{
+	if selectedSourceProfile||ordinaryProfile||owned!=nil||ownedArchive{
 		captured,err:=typedIRCaptureMaintenanceModules(root);if err!=nil{return nil,err}
 		selectedSourceModules=&captured
 		if owned!=nil{owned.modules=selectedSourceModules}
@@ -346,7 +356,7 @@ func loadTypedIRWithOwnedV7Intent(src,selector,tests,externalManifest,capsuleMan
 	if err!=nil||!in(root,dir){return nil,fmt.Errorf("selected package directory is outside the module")}
 	envArgs:=[]string{"env","-json","GOOS","GOARCH","GOFLAGS","GOVERSION","GOROOT","GOPROXY","GONOPROXY","GOSUMDB","GOVCS","GOAMD64","GOEXPERIMENT"}
 	fixedExternalProfile:=externalPlan!=nil||capsulePlan!=nil
-	fixedSourceProfile:=fixedExternalProfile||maintenanceProfile||selectedSourceProfile||ordinaryProfile||owned!=nil
+	fixedSourceProfile:=fixedExternalProfile||maintenanceProfile||selectedSourceProfile||ordinaryProfile||owned!=nil||ownedArchive
 	if fixedSourceProfile||allowArchives{
 		envArgs=append(envArgs,"CGO_ENABLED","GOENV","GOPATH","GOMODCACHE","GOCACHE","GO111MODULE","GOFIPS140","GOCACHEPROG")
 	}
@@ -379,7 +389,7 @@ func loadTypedIRWithOwnedV7Intent(src,selector,tests,externalManifest,capsuleMan
 		return nil,fmt.Errorf("explicit dependency capsule requires the fixed ordinary cache-only non-FIPS launch profile")
 	}
 	if (selectedSourceProfile||ordinaryProfile)&&!typedIRDependencyCapsuleProfile(environment){return nil,fmt.Errorf("explicit selected source dispositions require the fixed ordinary cache-only non-FIPS launch profile")}
-	if owned!=nil&&!typedIRDependencyCapsuleProfile(environment){return nil,fmt.Errorf("v7 owned resources require the fixed ordinary cache-only non-FIPS launch profile")}
+	if (owned!=nil||ownedArchive)&&!typedIRDependencyCapsuleProfile(environment){return nil,fmt.Errorf("v7 owned resources require the fixed ordinary cache-only non-FIPS launch profile")}
 	var frozenExternalEnv []string
 	var releaseExternalEnv func()error
 	if fixedSourceProfile{
@@ -405,7 +415,7 @@ func loadTypedIRWithOwnedV7Intent(src,selector,tests,externalManifest,capsuleMan
 	if tests=="unit"{listArgs=append(listArgs,"-test")}
 	listArgs=append(listArgs,selector)
 	controlledArchiveDiscovery:=allowArchives&&typedIROrdinaryArchiveEligible(root,probe,environment)
-    if archiveResource&&!controlledArchiveDiscovery{return nil,fmt.Errorf("explicit archived resource requires actual fixed GOENV=off cache-only selection")}
+    if (archiveResource||ownedArchive)&&!controlledArchiveDiscovery{return nil,fmt.Errorf("explicit archived resource requires actual fixed GOENV=off cache-only selection")}
 	if controlledArchiveDiscovery&&maintenanceProfile{
 		// The archive's repeated source selections use exactly the
 		// already verified frozen maintenance environment (GOENV=off),
@@ -439,12 +449,16 @@ func loadTypedIRWithOwnedV7Intent(src,selector,tests,externalManifest,capsuleMan
 	l:=&typedIRLoader{c:c,sizes:sizes,captured:map[*ast.File][]byte{}}
 	var archive *typedIROrdinaryArchivedSource
 	if controlledArchiveDiscovery&&typedIRArchivedRowsContainDependency(raw){
-		raw,archive,err=prepareTypedIROrdinaryArchivedSourceWithResourceIntent(root,dir,probe,environment,envArgs,listArgs,archiveResource,archiveDiagnostics...)
+		if ownedArchive{
+			raw,archive,err=prepareTypedIROrdinaryArchivedSourceWithOwnedIntent(root,dir,probe,environment,envArgs,listArgs,author,archiveDiagnostics...)
+		}else{
+			raw,archive,err=prepareTypedIROrdinaryArchivedSourceWithResourceIntent(root,dir,probe,environment,envArgs,listArgs,archiveResource,archiveDiagnostics...)
+		}
 		if err!=nil{return nil,err}
 		l=archive.graph.checker
 		c=l.c
 		environment=archive.env
-	}
+	}else if ownedArchive{return nil,fmt.Errorf("missing actual selected archived owned dependency graph")}
 	exports:=map[string]string{}
 	listed:=map[string]bool{}
 	stockPaths:=map[string]bool{}
@@ -639,7 +653,22 @@ func loadTypedIRWithOwnedV7Intent(src,selector,tests,externalManifest,capsuleMan
         return nil,fmt.Errorf("different actual explicit archived resource source and manifest transaction")
     }
 	p,err:=newTypedIRProgramWithOwnedLifecycle(c,capsuleLocal,selectedSourceDispositions,privateInitializerPartition,ordinary,archive,localResourceSource,owned,l.captured)
-	if err!=nil{return nil,err}
+	if err!=nil{
+        if ownedArchive&&len(archiveDiagnostics)==1&&archiveDiagnostics[0]!=nil&&archiveDiagnostics[0].archiveAdmission!=nil{
+            report:=archiveDiagnostics[0].archiveAdmission
+            // An original source acquisition can succeed while a manual
+            // binding/startup proof refuses. Preserve measured source-only
+            // observations, never assign actual IR or emission coverage.
+            if report.NormalFailure==""{report.NormalFailure=err.Error()}
+            if refusal,ok:=err.(*typedIROwnedV11CutRefusal);ok&&owned!=nil&&owned.archiveSourceIntent()&&archive!=nil&&
+                archive.graph!=nil&&archive.graph.ownedSource!=nil{
+                proposed,e:=typedIRArchivedOwnedStartupProposedCut(owned.archiveCut,refusal.Source)
+                if e==nil{report.OwnedStartupCandidates,e=typedIRArchivedOwnedStartupCandidateCensus(archive.graph.ownedSource.report,proposed)}
+                if e!=nil{report.OwnedStartupCandidateFailure=e.Error()}
+            }
+        }
+        return nil,err
+    }
 	if selectedSourceProfile||ordinaryProfile{
 		if p.Entry==0||selectedSourceModules==nil{return nil,fmt.Errorf("explicit selected source dispositions require the actual ordinary command")}
 		p.selectedSourceModules=selectedSourceModules
@@ -763,11 +792,40 @@ func runTypedIRWithSourceDispositions(src,selector,out,mode,appendProfile,tests,
 	return runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest,maintenance,diagnostics,rustSourceMap,sourceManifest,"",manualOptions...)
 }
 func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,diagnostics typedIRDiagnosticOptions,rustSourceMap bool,sourceManifest,ordinaryManifest string,manualOptions ...string)int{
+ if len(manualOptions)==1&&manualOptions[0]!=""{
+  runnable,err:=prepareTypedIROwnedArchiveRunnableInput(src,manualOptions[0]);if err!=nil{fail("typed-ir-owned-runnable",err.Error())}
+  if runnable!=nil{
+   if mode!="none"||tests!="omit"||appendProfile!=""||sourceManifest!=""||ordinaryManifest!=""||externalManifest!=""||
+    capsuleManifest!=""||nativeManifest!=""||maintenance.Enabled||maintenance.Previous!=""||maintenance.Candidate!=""||
+    diagnostics.Path!=""||rustSourceMap{fail("typed-ir-owned-runnable","explicit bounded original observer requires fresh ordinary route and exact source/startup ownership input")}
+   return runTypedIROwnedArchiveRunnable(src,selector,out,runnable)
+  }
+ }
+ if len(manualOptions)==1&&manualOptions[0]!=""{
+  combined,err:=prepareTypedIROwnedArchiveCombinedInput(src,manualOptions[0]);if err!=nil{fail("typed-ir-owned-combined",err.Error())}
+  if combined!=nil{
+   if mode!="none"||tests!="omit"||appendProfile!=""||sourceManifest!=""||ordinaryManifest!=""||externalManifest!=""||
+    capsuleManifest!=""||nativeManifest!=""||maintenance.Enabled||maintenance.Previous!=""||maintenance.Candidate!=""||
+    diagnostics.Path!=""||rustSourceMap{fail("typed-ir-owned-combined","explicit combined source candidate requires fresh source-only ordinary route")}
+   return runTypedIROwnedArchiveCombined(src,selector,out,combined)
+  }
+ }
+ if len(manualOptions)==1&&manualOptions[0]!=""{
+  library,err:=prepareTypedIROwnedArchiveLibraryInput(src,manualOptions[0]);if err!=nil{fail("typed-ir-owned-library",err.Error())}
+  if library!=nil{
+   if mode!="none"||tests!="omit"||appendProfile!=""||sourceManifest!=""||ordinaryManifest!=""||externalManifest!=""||
+    capsuleManifest!=""||nativeManifest!=""||maintenance.Enabled||maintenance.Previous!=""||maintenance.Candidate!=""||
+    diagnostics.Path!=""||rustSourceMap{
+    fail("typed-ir-owned-library","private compile-only library requires fresh explicit ordinary source, no executable/maintenance/diagnostic/append profile")
+   }
+   return runTypedIROwnedArchiveLibrary(src,selector,out,library)
+  }
+ }
 	var owned *typedIROwnedV7Input
 	if len(manualOptions)==1&&manualOptions[0]!=""{
 		var err error;owned,err=prepareTypedIROwnedV7Input(src,manualOptions[0]);if err!=nil{fail("typed-ir-manual",err.Error())}
 	}
-	if owned!=nil&&(mode!="none"||tests!="omit"||appendProfile!=""||sourceManifest!=""||ordinaryManifest!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenance.Candidate!=""||maintenance.Previous!=""&&!maintenance.Enabled||maintenance.Enabled&&!typedIROwnedMaintenanceSchemaSupported(owned.manifest.Schema)||diagnostics.Path!=""||rustSourceMap){
+	if owned!=nil&&(mode!="none"||tests!="omit"||appendProfile!=""||sourceManifest!=""||ordinaryManifest!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||maintenance.Candidate!=""||maintenance.Previous!=""&&!maintenance.Enabled||maintenance.Enabled&&!typedIROwnedMaintenanceSchemaSupported(owned.manifest.Schema)||diagnostics.Path!=""&&!(owned.archiveSourceIntent()&&diagnostics.Scope=="selected")||rustSourceMap){
 		fail("typed-ir-manual","owned resources require fresh ordinary direct command or explicit v7/V10-derived maintenance, without other source, diagnostic or append profiles")
 	}
 	ordinaryProfile:=ordinaryManifest!=""
@@ -821,7 +879,7 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 	if maintenance.Enabled{maintenanceModules=&typedIRMaintenanceModuleSnapshot{}}
 	resourceArchive,_,resourceErr:=typedIRManualOrdinaryArchiveIntent(src,ordinaryManifest)
     if resourceErr!=nil{fail("typed-ir-source",resourceErr.Error())}
-	allowArchives:=owned==nil&&mode=="none"&&tests=="omit"&&appendProfile==""&&sourceManifest==""&&(ordinaryManifest==""||resourceArchive)&&
+	allowArchives:=(owned==nil||owned.archiveSourceIntent())&&mode=="none"&&tests=="omit"&&appendProfile==""&&sourceManifest==""&&(ordinaryManifest==""||resourceArchive)&&
 		externalManifest==""&&capsuleManifest==""&&nativeManifest==""&&len(manualOptions)<=1
 	program,err:=loadTypedIRWithOwnedV7Intent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives,owned,diagnosticTxn)
 	if err!=nil{fail("typed-ir-source",err.Error())}

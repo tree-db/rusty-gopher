@@ -351,7 +351,7 @@ func (e irRustEmitter) memoryPlaceLoad(id IRPlaceID) (string, bool, error) {
 			t, valid := e.memoryValueType(p.Base)
 			x, valid2 := e.memoryShape(t)
 			result, valid3 := e.memoryShape(p.Type)
-			if valid && valid2 && valid3 && x.Kind == IRTypeBasic && x.Basic == types.String &&
+			if valid && valid2 && valid3 && x.Kind == IRTypeBasic && (x.Basic == types.String || x.Basic == types.UntypedString) &&
 				result.Kind == IRTypeBasic && result.Basic == types.Uint8 {
 				index, err := e.memoryIndex(p.Index)
 				if err != nil { return "", true, err }
@@ -716,6 +716,8 @@ func (e irRustEmitter) memoryAppend(i IRInstr) (string, bool, error) {
     e.fn.Decl==in.derived.generated.contract.Declaration.decl{
   return e.renderOwnedDerivedCopyAppend(i,x,base)
  }
+ if e.archiveLibrary!=nil{return e.renderArchivedLibraryNilCopy(i,x,base)}
+ if e.archiveRunnable!=nil{return e.renderArchivedRunnableNilCopy(i,x,base)}
 	if e.p.Compiler == nil || e.p.IntBits != 64 || e.p.Compiler.heapClasses == "" {
 		return "", true, fmt.Errorf("typed memory: append needs the authenticated Go target heap-growth profile")
 	}
@@ -1356,6 +1358,7 @@ func (e irRustEmitter) memoryRecordModule(roots []IRTypeID) (string, error) {
 		if _,handled,err:=e.manualResourceType(id);handled||err!=nil{return err}
 		if _,handled,err:=e.manualLocalResourceType(id);handled||err!=nil{return err}
 		if _,handled,err:=e.ownedV7Type(id);handled||err!=nil{return err}
+  if _,handled,err:=typedIROwnedArchiveLibraryNominalType(e.archivedOwnedCarrierBinding(),e.p,id);handled||err!=nil{return err}
 		if e.testingOpaqueType(id) || e.seededRandOpaqueType(id) {
 			return nil
 		}

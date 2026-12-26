@@ -131,6 +131,12 @@ func typedIROwnedAtomicNilReturn(info *types.Info,stmt *ast.IfStmt)bool{
 }
 
 func typedIROwnedLifecycleAtomicGuardFor(p *IRProgram,contract *typedIROwnedLifecycleContract,expectedClosed string,expectedRoot *types.Var)(*typedIROwnedAtomicGuard,error){
+ return typedIROwnedLifecycleAtomicGuardSource(p,contract,expectedClosed,expectedRoot,false)
+}
+func typedIROwnedLifecycleAtomicGuardForArchiveSource(p *IRProgram,contract *typedIROwnedLifecycleContract,expectedClosed string,expectedRoot *types.Var)(*typedIROwnedAtomicGuard,error){
+ return typedIROwnedLifecycleAtomicGuardSource(p,contract,expectedClosed,expectedRoot,true)
+}
+func typedIROwnedLifecycleAtomicGuardSource(p *IRProgram,contract *typedIROwnedLifecycleContract,expectedClosed string,expectedRoot *types.Var,archiveObservation bool)(*typedIROwnedAtomicGuard,error){
  fail:=func(reason string)(*typedIROwnedAtomicGuard,error){return nil,fmt.Errorf("unproved original atomic nil/closed guard: %s",reason)}
  c,err:=typedIROwnedAtomicContext(p,contract);if err!=nil{return nil,err}
  if contract.Mode=="retire_idempotent"||expectedClosed==""||expectedRoot==nil||len(c.decl.Body.List)==0{return fail("explicit checked closed field and source error root")}
@@ -158,12 +164,19 @@ func typedIROwnedLifecycleAtomicGuardFor(p *IRProgram,contract *typedIROwnedLife
  Guard:span,GuardSHA256:sha,RequiresSequentialCaller:true,contract:contract,receiver:c.receiver,errorRoot:root,guard:first}
  raw,err:=json.Marshal([]any{"go2rust-owned-atomic-source-guard/v1",contract.ABI,field.Name,field.Index,field.Nominal,load.Method,out.SourceError})
  if err!=nil{return nil,err};out.ABISHA256=typedIRManualDigest(raw)
- if err=p.checkSourceSnapshot();err!=nil{return nil,err};return out,nil
+ if archiveObservation{err=typedIROwnedV11RecheckSourceOnly(p.ownedV7,p)}else{err=p.checkSourceSnapshot()}
+ if err!=nil{return nil,err};return out,nil
 }
 
 // The retirement *prefix* is exact. The remaining original statements
 // and nested effect-bearing source are inventoried, not discharged.
 func typedIROwnedLifecycleAtomicRetirePrefixFor(p *IRProgram,contract *typedIROwnedLifecycleContract,expectedClosed,expectedMutex string)(*typedIROwnedAtomicRetirePrefix,error){
+ return typedIROwnedLifecycleAtomicRetirePrefixSource(p,contract,expectedClosed,expectedMutex,false)
+}
+func typedIROwnedLifecycleAtomicRetirePrefixForArchiveSource(p *IRProgram,contract *typedIROwnedLifecycleContract,expectedClosed,expectedMutex string)(*typedIROwnedAtomicRetirePrefix,error){
+ return typedIROwnedLifecycleAtomicRetirePrefixSource(p,contract,expectedClosed,expectedMutex,true)
+}
+func typedIROwnedLifecycleAtomicRetirePrefixSource(p *IRProgram,contract *typedIROwnedLifecycleContract,expectedClosed,expectedMutex string,archiveObservation bool)(*typedIROwnedAtomicRetirePrefix,error){
  fail:=func(reason string)(*typedIROwnedAtomicRetirePrefix,error){return nil,fmt.Errorf("unproved original atomic retirement prefix: %s",reason)}
  c,err:=typedIROwnedAtomicContext(p,contract);if err!=nil{return nil,err}
  sig:=contract.Origin.Type().(*types.Signature)
@@ -255,5 +268,6 @@ func typedIROwnedLifecycleAtomicRetirePrefixFor(p *IRProgram,contract *typedIROw
  if len(out.Cleanup)==0{return fail("missing original trailing cleanup inventory")}
  raw,err:=json.Marshal([]any{"go2rust-owned-atomic-retirement-prefix/v1",contract.ABI,closed.Name,closed.Index,closed.Nominal,mutex.Name,mutex.Index,mutex.Nominal,
  lock.Method,unlock.Method,swap.Method});if err!=nil{return nil,err};out.ABISHA256=typedIRManualDigest(raw)
- if err=p.checkSourceSnapshot();err!=nil{return nil,err};return out,nil
+ if archiveObservation{err=typedIROwnedV11RecheckSourceOnly(p.ownedV7,p)}else{err=p.checkSourceSnapshot()}
+ if err!=nil{return nil,err};return out,nil
 }

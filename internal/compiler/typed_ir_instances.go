@@ -37,6 +37,7 @@ type typedIRDeclaration struct {
 	decl *ast.FuncDecl
 }
 type typedIRInstanceGraph struct {
+ archiveCutObservation *typedIROwnedV11GraphObservation // nonemitting exact source-cut probe only
 	context *types.Context
 	// One exact user-opt-in plan authenticated against this program.
 	// A nil plan preserves ordinary reachability behavior.
@@ -76,12 +77,43 @@ func buildTypedIRInstanceGraphWithManual(order []*Package,roots []typedIRRoot,ma
 }
 
 func buildTypedIRInstanceGraphWithSourcePolicies(order []*Package,roots []typedIRRoot,manual *typedIRManualPlan,sourceProgram *IRProgram)(*typedIRInstanceGraph,error) {
+ return buildTypedIRInstanceGraphWithArchiveCutObservation(order,roots,manual,sourceProgram,nil)
+}
+
+// Nonemitting observation of the actual shared demand graph. The cut
+// is not a manual plan, terminal TypeID, native provider, or emitter
+// authority. The ordinary graph path always supplies nil.
+func buildTypedIRInstanceGraphWithArchiveCutObservation(order []*Package,roots []typedIRRoot,manual *typedIRManualPlan,sourceProgram *IRProgram,cut *typedIROwnedV11GraphObservation)(*typedIRInstanceGraph,error) {
+ if cut!=nil{
+  if cut.retainedStartup!=nil&&cut.deferredStartup!=nil{return nil,fmt.Errorf("typed IR: retained and projected deferred startup observations must be separate")}
+  if c:=cut.combinedStartup;c!=nil{
+   if c.source!=sourceProgram||c.graph!=nil||c.program!=nil||c.bindings!=nil||c.planner!=nil||c.failure!=""||
+    c.disposition==nil||c.disposition.program!=sourceProgram||c.disposition.executionReady||c.disposition.selection==nil||
+    cut.retainedStartup!=c.disposition.selection||cut.retainedStartup.program!=sourceProgram||
+    cut.retainedStartup.Status!="source_only_retained_root_projection_no_omission_or_execution_authority"||
+    cut.entryOnly||cut.deferredStartup!=nil||c.dynamic==nil||cut.dynamicRoots!=c.dynamic||c.dynamic.program!=sourceProgram||
+    cut.startup!=c.startup||cut.registration!=c.registration||c.entry==nil||len(roots)!=1+len(c.dynamic.roots)||
+    roots[0].Func!=c.entry||len(roots[0].TypeArgs)!=0{return nil,fmt.Errorf("different explicit private combined startup source candidate")}
+   for j,root:=range c.dynamic.roots{if roots[j+1].Func!=root.Func||len(root.TypeArgs)!=0||len(roots[j+1].TypeArgs)!=0{return nil,fmt.Errorf("different actual combined dynamic root order")}}
+  }else if cut.retainedStartup!=nil&&(cut.entryOnly||cut.startup!=nil||cut.registration!=nil||cut.dynamicRoots!=nil||
+   cut.retainedStartup.program!=sourceProgram||cut.retainedStartup.Status!="source_only_retained_root_projection_no_omission_or_execution_authority"||len(roots)!=0){
+   return nil,fmt.Errorf("different explicit nonemitting retained startup root projection")
+  }
+  if manual!=nil||sourceProgram==nil||sourceProgram.manualPlan!=nil||cut.program!=sourceProgram||
+   sourceProgram.ownedV7==nil||!sourceProgram.ownedV7.archiveSourceIntent()||sourceProgram.ownedV7.program!=nil||len(cut.rows)==0{
+   return nil,fmt.Errorf("different nonemitting actual archived owned cut observation")
+  }
+  if cut.deferredStartup!=nil&&(cut.entryOnly||cut.dynamicRoots!=nil||cut.deferredStartup.program!=sourceProgram){
+   return nil,fmt.Errorf("different projected deferred startup source-only observation")
+  }
+ }
 	if sourceProgram!=nil{
 		plan:=sourceProgram.selectedSourceDispositions
 		ordinary:=sourceProgram.manualOrdinaryResources
 		capsule:=sourceProgram.manualLocalResourcePlan
 		capsuleSource:=sourceProgram.manualLocalResourceSource
-		if sourceProgram.manualPlan!=manual||(plan==nil&&ordinary==nil&&capsule==nil)||
+		ownedArchive:=sourceProgram.archiveSource!=nil&&sourceProgram.archiveSource.graph!=nil&&sourceProgram.archiveSource.graph.ownedSource!=nil&&sourceProgram.ownedV7!=nil&&sourceProgram.ownedV7.archiveSourceIntent()
+		if sourceProgram.manualPlan!=manual||(plan==nil&&ordinary==nil&&capsule==nil&&!ownedArchive)||
 			(plan!=nil&&!plan.matchesCompiler(sourceProgram.Compiler))||
 			(capsule==nil)!=(capsuleSource==nil)||(ordinary!=nil&&capsule!=nil){
 			return nil,fmt.Errorf("instance graph: different actual selected source disposition")
@@ -133,7 +165,7 @@ func buildTypedIRInstanceGraphWithSourcePolicies(order []*Package,roots []typedI
 		return nil,fmt.Errorf("instance graph: different actual manual source plan")
 	}
 	q:=&typedIRInstanceGraph{
-		context:types.NewContext(),manualPlan:manual,selectedSourceProgram:sourceProgram,order:append([]*Package(nil),order...),
+		context:types.NewContext(),manualPlan:manual,selectedSourceProgram:sourceProgram,archiveCutObservation:cut,order:append([]*Package(nil),order...),
 		packages:map[*types.Package]*Package{},decls:map[*types.Func]typedIRDeclaration{},
 		byOrigin:map[*types.Func][]IRInstanceID{},initOwners:map[*types.Package]IRInstanceID{},
 		refs:map[IRInstanceID]map[ast.Expr]typedIRCallableRef{},closureIDs:map[IRInstanceID]map[*ast.FuncLit]IRClosureID{},rangeIDs:map[IRInstanceID]map[*ast.RangeStmt]IRClosureID{},
@@ -177,6 +209,15 @@ func buildTypedIRInstanceGraphWithSourcePolicies(order []*Package,roots []typedI
                 !a.bodyless(d.p,d.decl,origin){return nil,fmt.Errorf("different actual archived resource bodyless declaration")}
         }
     }
+	if sourceProgram!=nil&&sourceProgram.archiveSource!=nil&&sourceProgram.archiveSource.graph.ownedSource!=nil{
+        a:=sourceProgram.archiveSource.graph.ownedSource
+        if sourceProgram.ownedV7==nil||!sourceProgram.ownedV7.archiveSourceIntent()||a.compiler!=sourceProgram.Compiler{return nil,fmt.Errorf("different actual archived owned source foreign graph")}
+        for origin,receipt:=range a.bodylessOrigins{
+            d,ok:=q.decls[origin]
+            if !ok||receipt==nil||receipt.origin!=origin||receipt.pkg!=d.p||receipt.decl!=d.decl||q.packages[origin.Pkg()]!=d.p||
+                !a.bodyless(d.p,d.decl,origin){return nil,fmt.Errorf("different actual archived owned source bodyless declaration")}
+        }
+    }
 	if err:=q.checkLocalResourceDeclarations();err!=nil{return nil,err}
 	if manual!=nil {
 		// Check the entire declared receipt set against the exact graph
@@ -195,27 +236,49 @@ func buildTypedIRInstanceGraphWithSourcePolicies(order []*Package,roots []typedI
 	// Initializers are actual package-checker initialization order.
 	// Register one synthetic owner per selected package. Explicit init
 	// functions are ordinary roots even without a direct call site.
+ // Only the separately labeled source-only entry diagnostic can
+ // omit startup expansion. The whole-program observation and every
+ // ordinary graph still queue every actual original startup root.
+ if cut==nil||!cut.entryOnly{
 	for _,p:=range q.order {
-		if len(p.Info.InitOrder)!=0 {
+        selectedInitializer:=len(p.Info.InitOrder)!=0
+        if cut!=nil&&cut.retainedStartup!=nil{
+            selectedInitializer=false
+            for ordinal,root:=range p.Info.InitOrder{
+                selected,err:=cut.checkedProjectedInitializer(p,ordinal,root);if err!=nil{return nil,err}
+                if selected{selectedInitializer=true}
+            }
+        }
+		if selectedInitializer {
 			id:=q.add(&typedIRInstance{Package:p,InitOwner:true,sub:q.substitution(nil,nil)})
 			q.initOwners[p.Type]=id
 		}
+        explicitOrdinal:=0
 		for _,f:=range p.Files {
 			for _,raw:=range f.Decls {
 				d,ok:=raw.(*ast.FuncDecl)
 				if !ok || d.Recv!=nil || d.Name.Name!="init" {continue}
 				fn,_:=p.Info.Defs[d.Name].(*types.Func)
+                ordinal:=explicitOrdinal;explicitOrdinal++
+                if cut!=nil&&cut.retainedStartup!=nil{
+                    selected,err:=cut.checkedProjectedExplicit(p,ordinal,fn,d);if err!=nil{return nil,err}
+                    if !selected{continue}
+                }
 				if _,err:=q.intern(fn,nil);err!=nil {return nil,err}
 			}
 		}
 	}
+ }
 	if manual!=nil {
 		if err:=q.checkManualInitializerRoots();err!=nil{return nil,err}
 	}
 	for _,root:=range roots {
 		if _,err:=q.intern(root.Func,root.TypeArgs);err!=nil {return nil,err}
 	}
-	if err:=q.expand();err!=nil {return nil,err}
+	if err:=q.expand();err!=nil {
+  if cut!=nil{return q,err} // observed partial graph, never a successful executable graph
+  return nil,err
+ }
 	return q,nil
 }
 
@@ -305,6 +368,11 @@ func(q *typedIRInstanceGraph) expand()error {
 	// cycles; no arbitrary silent recursion-depth cutoff is used.
 	for q.expanded<len(q.instances) {
 		x:=q.instances[q.expanded]
+  if q.archiveCutObservation!=nil{
+   selected,err:=q.archiveCutObservation.observe(q,x)
+   if err!=nil{return err}
+   if selected{q.expanded++;continue}
+  }
 		manual,err:=q.checkedManualInstance(x)
 		if err!=nil{return err}
 		if manual!=nil {
@@ -326,6 +394,10 @@ func(q *typedIRInstanceGraph) expand()error {
 		if x.InitOwner {
 			for order,init:=range x.Package.Info.InitOrder {
 				if init==nil || init.Rhs==nil {return fmt.Errorf("instance graph: absent initializer RHS")}
+                if cut:=q.archiveCutObservation;cut!=nil&&cut.retainedStartup!=nil{
+                    selected,err:=cut.checkedProjectedInitializer(x.Package,order,init);if err!=nil{return err}
+                    if !selected{continue}
+                }
 				omitted:=q.selectedSourceProgram!=nil&&q.selectedSourceProgram.privateInitializerPartition!=nil&&
 					q.selectedSourceProgram.privateInitializerPartition.omitsInitializer(x.Package,init,order)
 				if q.manualPlan!=nil {
@@ -420,6 +492,57 @@ func(q *typedIRInstanceGraph) foreignBodylessFailure(fn *types.Func,use ast.Node
         span:=p.SpanNode(use);pos:=p.Compiler.fs.PositionFor(use.Pos(),false)
         if span.File==0||!pos.IsValid(){return fmt.Errorf("archived resource foreign body is reached: %s",row.id)}
         return irLowerFailure{pos:use.Pos(),source:pos,span:span,reason:"archived resource foreign body is reached: "+row.id}
+    }
+    if p.archiveSource!=nil&&p.archiveSource.graph.ownedSource!=nil{
+        a:=p.archiveSource.graph.ownedSource;origin:=fn.Origin();row:=a.bodylessOrigins[origin]
+        if row==nil{return nil}
+        d,ok:=q.decls[origin]
+        if !ok||row.origin!=origin||row.pkg!=d.p||row.decl!=d.decl||!a.bodyless(d.p,d.decl,origin){
+            return fmt.Errorf("changed actual archived owned source bodyless declaration")
+        }
+        // The separately authored startup supplement may mark only
+        // the exact actual checked call operand in a nonemitting
+        // whole-graph observation. A nil intern is allowed only after
+        // observing that same source operand in this transaction.
+        // Ordinary graphs and entry-only diagnostics retain refusal.
+        // A V13 source-only opaque callable registration is not a
+        // startup provider. Only its exact checked assignment operand
+        // may be interned, once. Other uses still fail closed.
+        if cut:=q.archiveCutObservation;cut!=nil&&!cut.entryOnly&&cut.registration!=nil{
+            if id,selected:=cut.registration.matchOrigin(origin);selected&&id==row.id{
+                if use==nil{
+                    if cut.registrationUses[origin]==id&&cut.registrationPending[origin]{
+                        delete(cut.registrationPending,origin)
+                        return nil
+                    }
+                }else if observed,ok:=cut.registration.checkUse(origin,use);ok&&observed==id{
+                    if cut.registrationUses[origin]!=""||cut.registrationPending[origin]{return fmt.Errorf("duplicate actual opaque registration use in one observation")}
+                    cut.registrationUses[origin]=id
+                    cut.registrationPending[origin]=true
+                    return nil
+                }
+                return fmt.Errorf("unproved use of explicitly registered opaque callable: %s",row.id)
+            }
+        }
+        if cut:=q.archiveCutObservation;cut!=nil&&!cut.entryOnly&&cut.startup!=nil{
+            if id,selected:=cut.startup.matchOrigin(origin);selected&&id==row.id{
+                if use==nil{
+                    if cut.startupUses[origin]==id&&cut.startupPending[origin]{
+                        delete(cut.startupPending,origin)
+                        return nil
+                    }
+                }else if observed,ok:=cut.startup.checkUse(origin,use);ok&&observed==id{
+                    if cut.startupUses[origin]!=""||cut.startupPending[origin]{return fmt.Errorf("duplicate actual bodyless startup use in one observation")}
+                    cut.startupUses[origin]=id
+                    cut.startupPending[origin]=true
+                    return nil
+                }
+            }
+        }
+        if use==nil{use=row.decl.Name}
+        span:=p.SpanNode(use);pos:=p.Compiler.fs.PositionFor(use.Pos(),false)
+        if span.File==0||!pos.IsValid(){return fmt.Errorf("archived owned source foreign body is reached: %s",row.id)}
+        return irLowerFailure{pos:use.Pos(),source:pos,span:span,reason:"archived owned source foreign body is reached: "+row.id}
     }
 	if plan==nil{
 		if p.manualOrdinaryResources==nil{

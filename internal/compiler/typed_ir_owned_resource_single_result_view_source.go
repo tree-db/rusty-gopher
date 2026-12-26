@@ -19,6 +19,7 @@ type typedIROwnedSingleViewSourceCall struct {
  GoFile string `json:"go_file"`
  GoSHA256 string `json:"go_sha256"`
  Method string `json:"method"`
+ ObserverDeclaration string `json:"observer_declaration,omitempty"`
  Call IRSpan `json:"call"`
  CallSHA256 string `json:"call_sha256"`
  Consume IRSpan `json:"consumer_call"`
@@ -26,6 +27,17 @@ type typedIROwnedSingleViewSourceCall struct {
  Destination string `json:"destination"`
  call *ast.CallExpr
  consumer *ast.CallExpr
+ observer *types.Func
+}
+type typedIROwnedSingleViewOutsideUse struct {
+ GoFile string `json:"go_file"`
+ GoSHA256 string `json:"go_sha256"`
+ Declaration string `json:"declaration,omitempty"`
+ Kind string `json:"kind"`
+ Span IRSpan `json:"span"`
+ SHA256 string `json:"sha256"`
+ origin *types.Func
+ node *ast.SelectorExpr
 }
 type typedIROwnedSingleViewSource struct {
  DeriveID string `json:"derive_declaration"`
@@ -39,24 +51,182 @@ type typedIROwnedSingleViewSource struct {
  CopyCallSHA256 string `json:"copy_view_call_sha256"`
  CopyAppend IRSpan `json:"copy_append"`
  CopyAppendSHA256 string `json:"copy_append_sha256"`
+ ObserverDeclarations []typedIRDiagnosticDeclaration `json:"observer_declarations,omitempty"`
+ OutsideUses []typedIROwnedSingleViewOutsideUse `json:"outside_observer_source_unresolved,omitempty"`
  ConsumerUses []typedIROwnedTransientViewUse `json:"readonly_consumer_parameter_uses"`
  Calls []typedIROwnedSingleViewSourceCall `json:"calls"`
  ABISHA256 string `json:"abi_sha256"`
  consumerParameter *types.Var
+ copyViewSlot,copyDestination *types.Var
+ forwardViewCall,copyViewCall,copyAppendCall *ast.CallExpr
+ copyNilGuard ast.Expr
+ copyNilReturn *ast.ReturnStmt
+ program *IRProgram
  view,forward,copyMethod,consumer *types.Func
+}
+
+// A separately reusable source-only readonly byte consumer. Actual
+// caller result ownership and final IR/epoch proof remain independent.
+type typedIROwnedReadonlyByteConsumerSource struct {
+ Declaration typedIRDiagnosticDeclaration `json:"declaration"`
+ Uses []typedIROwnedTransientViewUse `json:"parameter_uses"`
+ Parameter *types.Var `json:"-"`
+ origin *types.Func
+ freshOutput map[*types.Var]*ast.CallExpr
+}
+func typedIROwnedReadonlyByteConsumerSourceFor(p *IRProgram,consumer *types.Func)(*typedIROwnedReadonlyByteConsumerSource,error){
+ fail:=func(reason string)(*typedIROwnedReadonlyByteConsumerSource,error){return nil,fmt.Errorf("unproved checked single-result derived view source: %s",reason)}
+ if p==nil||consumer==nil||consumer.Origin()!=consumer{return fail("different actual checked readonly local consumer")}
+ pkg,file,decl,err:=typedIROwnedLifecycleSource(p,consumer);if err!=nil{return nil,err}
+ row,err:=typedIRDiagnosticDeclarationFor(p,file,decl);if err!=nil{return nil,err}
+ sig,ok:=consumer.Type().(*types.Signature)
+ if !ok||sig.Recv()!=nil||sig.Variadic()||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0||
+ row.origin!=consumer||row.BodySHA256==""||row.Generic||sig.Params().Len()!=1||!typedIROwnedTransientBytes(sig.Params().At(0).Type())||
+ sig.Results().Len()!=1||!types.Identical(sig.Results().At(0).Type(),types.Typ[types.String])||
+ consumer.Pkg()==nil||consumer.Parent()!=consumer.Pkg().Scope()||consumer.Pkg().Scope().Lookup(consumer.Name())!=consumer{return fail("different actual direct local byte consumer")}
+ consume:=struct{pkg *Package;file IRFileID;decl *ast.FuncDecl;sig *types.Signature}{pkg,file,decl,sig}
+ proof:=&typedIROwnedReadonlyByteConsumerSource{Declaration:row,Uses:[]typedIROwnedTransientViewUse{},Parameter:sig.Params().At(0),origin:consumer}
+ region:=func(file IRFileID,n ast.Node)(IRSpan,string,error){s:=p.Span(file,n);d,e:=typedIRManualMaintenanceRegionSHA(p,file,n);return s,d,e}
+ // Readonly local consumer: input parameter identity and all actual
+ // uses, no callable/dynamic effects or escaping address/alias. Its
+ // ordinary scalar transformation and independently allocated output
+ // remain generated rather than being recognized by a function name.
+ info:=consume.pkg.Info;parents:=typedIRDiagnosticParents(p.Files[consume.file].AST);param:=consume.sig.Params().At(0)
+ local:=func(e ast.Expr)*types.Var{
+  v:=typedIROwnedTransientIdent(info,e)
+  if v==nil||v.Pkg()!=consume.pkg.Type||v.Parent()==nil||v.Parent()==consume.pkg.Type.Scope(){return nil}
+  return v
+ }
+ climb:=func(n ast.Node)ast.Node{for{q,ok:=parents.parent[n].(*ast.ParenExpr);if !ok||q.X!=n{return n};n=q}}
+ fresh:=map[*types.Var]bool{};proof.freshOutput=map[*types.Var]*ast.CallExpr{};var problem error
+ reject:=func(reason string)bool{problem=fmt.Errorf("unproved checked single-result derived view source: %s",reason);return false}
+ ast.Inspect(consume.decl.Body,func(n ast.Node)bool{
+  if problem!=nil{return false}
+  switch x:=n.(type){
+  case *ast.FuncLit,*ast.GoStmt,*ast.DeferStmt,*ast.SendStmt,*ast.BranchStmt,*ast.LabeledStmt,*ast.SelectStmt,*ast.StarExpr,*ast.CompositeLit:
+   return reject("readonly consumer asynchronous, escaping or unsupported control")
+  case *ast.UnaryExpr:
+   if x.Op==token.ARROW||x.Op==token.AND{return reject("readonly consumer receive or address escape")}
+  case *ast.SelectorExpr:
+   if info.Selections[x]!=nil{return reject("readonly consumer field/method projection")}
+  case *ast.CallExpr:
+   tv,ok:=info.Types[x.Fun]
+   if ok&&tv.IsType(){
+    result:=info.TypeOf(x)
+    if _,ok:=typedIROwnedLifecycleRustScalar(result);!ok&&!types.Identical(result,types.Typ[types.String]){return reject("readonly consumer unsupported conversion carrier")}
+    return true
+   }
+   if !typedIROwnedTransientBuiltin(info,x,"make")&&!typedIROwnedTransientBuiltin(info,x,"len"){return reject("readonly consumer unknown external or dynamic call")}
+  case *ast.Ident:
+   if global,ok:=info.Uses[x].(*types.Var);ok&&global.Pkg()!=nil&&global.Parent()==global.Pkg().Scope(){return reject("readonly consumer observes external mutable state")}
+   if v,ok:=info.Defs[x].(*types.Var);ok&&v.Name()!="_"&&v!=param&&!typedIROwnedTransientBytes(v.Type())&&!types.Identical(v.Type(),types.Typ[types.String]){
+    if _,ok:=typedIROwnedLifecycleRustScalar(v.Type());!ok{return reject("unsupported readonly consumer local value")}
+   }
+   if info.Uses[x]!=param{return true}
+   arg:=climb(x);consumerNode:=parents.parent[arg];kind:=""
+   switch use:=consumerNode.(type){
+   case *ast.BinaryExpr:
+    if use.Op!=token.EQL&&use.Op!=token.NEQ{return reject("unsupported readonly view parameter comparison")}
+    other:=use.X;if other==arg{other=use.Y}else if use.Y!=arg{return reject("different view comparison")}
+    if !typedIROwnedLifecycleNil(info,other){return reject("readonly view identity comparison")};kind="nil_test"
+   case *ast.CallExpr:
+    if !typedIROwnedTransientBuiltin(info,use,"len")||len(use.Args)!=1||use.Args[0]!=arg||use.Ellipsis.IsValid(){return reject("readonly view passed to non-length callable")}
+    kind="length"
+   case *ast.RangeStmt:
+    if use.X!=arg||use.Tok!=token.DEFINE||use.Key==nil||use.Value==nil{return reject("readonly view range must copy scalar iteration values")}
+    for _,e:=range []ast.Expr{use.Key,use.Value}{
+     id,ok:=ast.Unparen(e).(*ast.Ident);if !ok{return reject("actual range local scalar")}
+     if id.Name=="_"{continue}
+     o,_:=info.Defs[id].(*types.Var);if o==nil{return reject("actual range local definition")}
+     if _,ok:=typedIROwnedLifecycleRustScalar(o.Type());!ok{return reject("range exposes non-scalar data")}
+    }
+    kind="range_scalar_copy"
+   case *ast.IndexExpr:
+    if use.X!=arg||!types.Identical(info.TypeOf(use),types.Typ[types.Uint8]){return reject("unsupported readonly view index")};kind="byte_read"
+   default:return reject("readonly view alias, address, escape or mutation")
+   }
+   span,sha,e:=region(consume.file,x);if e!=nil{problem=e;return false}
+   cspan,csha,e:=region(consume.file,consumerNode);if e!=nil{problem=e;return false}
+   proof.Uses=append(proof.Uses,typedIROwnedTransientViewUse{span,sha,cspan,csha,kind})
+  case *ast.AssignStmt:
+   for j,lhs:=range x.Lhs{
+    switch target:=ast.Unparen(lhs).(type){
+    case *ast.Ident:
+     if target.Name=="_"{continue}
+     obj:=local(target);if obj==nil||obj==param{return reject("readonly consumer parameter/global rebind")}
+     if typedIROwnedTransientBytes(obj.Type()){
+      if x.Tok!=token.DEFINE||len(x.Lhs)!=len(x.Rhs)||fresh[obj]{return reject("readonly consumer output slice rebind or alias")}
+      id,ok:=info.Defs[target].(*types.Var);if !ok||id!=obj{return reject("readonly consumer output not fresh local")}
+      makeCall,ok:=ast.Unparen(x.Rhs[j]).(*ast.CallExpr)
+      if !ok||!typedIROwnedTransientBuiltin(info,makeCall,"make")||!typedIROwnedTransientBytes(info.TypeOf(makeCall)){return reject("readonly consumer output not independent make")}
+      fresh[obj]=true;proof.freshOutput[obj]=makeCall
+     }else if _,ok:=typedIROwnedLifecycleRustScalar(obj.Type());!ok&&!types.Identical(obj.Type(),types.Typ[types.String]){return reject("unsupported readonly consumer local store")}
+    case *ast.IndexExpr:
+     base:=local(target.X)
+     if base==nil||!fresh[base]||base==param||!types.Identical(info.TypeOf(target),types.Typ[types.Uint8]){return reject("readonly consumer mutates non-independent output")}
+    default:return reject("readonly consumer nonlocal or aggregate write")
+    }
+   }
+  case *ast.IncDecStmt:
+   obj:=local(x.X);if obj==nil||obj==param{return reject("readonly consumer nonlocal increment")}
+   if _,ok:=typedIROwnedLifecycleRustScalar(obj.Type());!ok{return reject("readonly consumer nonscalar increment")}
+  case *ast.ReturnStmt:
+   if len(x.Results)!=1||!types.Identical(info.TypeOf(x.Results[0]),types.Typ[types.String]){return reject("readonly consumer not returned owned string")}
+  }
+  return true
+ })
+ if problem!=nil{return nil,problem}
+ if len(proof.Uses)==0||len(fresh)==0{return fail("missing actual readonly parameter use or independent output allocation")}
+ sort.Slice(proof.Uses,func(i,j int)bool{return proof.Uses[i].Span.Start<proof.Uses[j].Span.Start})
+
+ return proof,nil
 }
 
 func typedIROwnedSingleViewSourceFence(p *IRProgram,derive *typedIROwnedLifecycleContract,view,forward,copyMethod,consumer *types.Func)(*typedIROwnedSingleViewSource,error){
  fail:=func(reason string)(*typedIROwnedSingleViewSource,error){return nil,fmt.Errorf("unproved checked single-result derived view source: %s",reason)}
- if p==nil||derive==nil||derive.Mode!="derive_owned_interface"||derive.Derived==nil||derive.Interface==nil||
- view==nil||forward==nil||copyMethod==nil||consumer==nil||view==forward||view==copyMethod||forward==copyMethod{return fail("explicit checked derived method roster")}
+ if p==nil||derive==nil||derive.Mode!="derive_owned_interface"||derive.Derived==nil||derive.Interface==nil{return fail("explicit checked derived method roster")}
  checked,err:=typedIROwnedLifecycleContractFor(p,derive.Owner,derive.Origin,derive.Mode,derive.Derived)
  if err!=nil||checked.ABI!=derive.ABI||checked.Declaration.decl!=derive.Declaration.decl{return fail("current exact derived contract")}
- child:=derive.Derived;ptr:=types.NewPointer(child);ifaceType:=derive.Origin.Type().(*types.Signature).Results().At(0).Type()
+ return typedIROwnedSingleViewSourceFenceCore(p,derive.Declaration.ID,derive.ABI,derive.Derived,
+ derive.Origin.Type().(*types.Signature).Results().At(0).Type(),derive.Interface,view,forward,copyMethod,consumer,nil)
+}
+
+// Archived cross-package source-only inventory. The complete source
+// reference census is retained, including unresolved uses outside the
+// exact original generated observer scope. No omission or dynamic
+// authority follows until the final reached source/IR cut discharges each.
+func typedIROwnedArchivedSingleViewSourceFor(p *IRProgram,owner,child *types.Named,derive,view,forward,copyMethod,consumer *types.Func,
+ deriveABI string,observers []*types.Func)(*typedIROwnedSingleViewSource,error){
+ fail:=func(reason string)(*typedIROwnedSingleViewSource,error){return nil,fmt.Errorf("unproved checked archived single-result view source: %s",reason)}
+ if p==nil||owner==nil||child==nil||owner==child||derive==nil||len(observers)==0||!typedIRManualCanonicalDigest(deriveABI){return fail("explicit original factory and observer scope")}
+ if _,ok:=typedIROwnedLifecycleNominal(owner);!ok{return fail("actual original owner nominal")}
+ if _,ok:=typedIROwnedLifecycleNominal(child);!ok{return fail("actual original child nominal")}
+ src,file,decl,err:=typedIROwnedLifecycleSource(p,derive);if err!=nil{return nil,err}
+ row,err:=typedIRDiagnosticDeclarationFor(p,file,decl);if err!=nil{return nil,err}
+ sig,ok:=derive.Type().(*types.Signature)
+ if !ok||row.origin!=derive||row.Generic||row.BodySHA256==""||derive.Pkg()!=owner.Obj().Pkg()||src.Type!=derive.Pkg()||
+ sig.Recv()==nil||!types.Identical(sig.Recv().Type(),types.NewPointer(owner))||sig.Results().Len()!=2||
+ !types.Identical(sig.Results().At(1).Type(),types.Universe.Lookup("error").Type()){return fail("actual original factory source identity")}
+ ifaceType:=sig.Results().At(0).Type();iface,ok:=ifaceType.Underlying().(*types.Interface)
+ if !ok||!types.Implements(types.NewPointer(child),iface){return fail("actual selected concrete child and original interface")}
+ selected:=map[*types.Func]bool{}
+ for _,fn:=range observers{
+  if fn==nil||selected[fn]{return fail("duplicate/missing original observer")}
+  if _,_,_,err:=typedIROwnedLifecycleSource(p,fn);err!=nil{return nil,err}
+  selected[fn]=true
+ }
+ return typedIROwnedSingleViewSourceFenceCore(p,row.ID,deriveABI,child,ifaceType,iface,view,forward,copyMethod,consumer,selected)
+}
+func typedIROwnedSingleViewSourceFenceCore(p *IRProgram,deriveID,deriveABI string,child *types.Named,ifaceType types.Type,iface *types.Interface,
+ view,forward,copyMethod,consumer *types.Func,observers map[*types.Func]bool)(*typedIROwnedSingleViewSource,error){
+ fail:=func(reason string)(*typedIROwnedSingleViewSource,error){return nil,fmt.Errorf("unproved checked single-result derived view source: %s",reason)}
+ if p==nil||child==nil||iface==nil||ifaceType==nil||view==nil||forward==nil||copyMethod==nil||consumer==nil||
+ view==forward||view==copyMethod||forward==copyMethod||deriveID==""||!typedIRManualCanonicalDigest(deriveABI){return fail("explicit checked derived method roster")}
+ ptr:=types.NewPointer(child)
  methodSet:=types.NewMethodSet(ptr)
  var forwardInterface,copyInterface *types.Func
- for j:=0;j<derive.Interface.NumMethods();j++{
-  im:=derive.Interface.Method(j);sel:=methodSet.Lookup(im.Pkg(),im.Name())
+ for j:=0;j<iface.NumMethods();j++{
+  im:=iface.Method(j);sel:=methodSet.Lookup(im.Pkg(),im.Name())
   if sel==nil||len(sel.Index())!=1{return fail("actual direct concrete method set")}
   if sel.Obj()==view{return fail("single-result internal view not an exposed dynamic method")}
   if sel.Obj()==forward{forwardInterface=im}
@@ -129,104 +299,30 @@ func typedIROwnedSingleViewSourceFence(p *IRProgram,derive *typedIROwnedLifecycl
   };return true
  })
  if slotUses!=2||destinationUses!=1{return fail("copy view or destination alias/escape")}
- out:=&typedIROwnedSingleViewSource{DeriveID:derive.Declaration.ID,View:v.row,Forward:fw.row,Copy:cp.row,Consumer:consume.row,
+ out:=&typedIROwnedSingleViewSource{DeriveID:deriveID,View:v.row,Forward:fw.row,Copy:cp.row,Consumer:consume.row,
  ConsumerUses:[]typedIROwnedTransientViewUse{},Calls:[]typedIROwnedSingleViewSourceCall{},consumerParameter:consume.sig.Params().At(0),
+ copyViewSlot:slot,copyDestination:cp.sig.Params().At(0),forwardViewCall:fcall,copyViewCall:ccall,copyAppendCall:appendCall,copyNilGuard:test.Cond,copyNilReturn:nilRet,program:p,
  view:view,forward:forward,copyMethod:copyMethod,consumer:consumer}
  out.ForwardCall,out.ForwardCallSHA256,err=region(fw.file,fcall);if err!=nil{return nil,err}
  out.CopyCall,out.CopyCallSHA256,err=region(cp.file,ccall);if err!=nil{return nil,err}
  out.CopyAppend,out.CopyAppendSHA256,err=region(cp.file,appendCall);if err!=nil{return nil,err}
 
- // Readonly local consumer: input parameter identity and all actual
- // uses, no callable/dynamic effects or escaping address/alias. Its
- // ordinary scalar transformation and independently allocated output
- // remain generated rather than being recognized by a function name.
- info:=consume.pkg.Info;parents:=typedIRDiagnosticParents(p.Files[consume.file].AST);param:=consume.sig.Params().At(0)
- local:=func(e ast.Expr)*types.Var{
-  v:=typedIROwnedTransientIdent(info,e)
-  if v==nil||v.Pkg()!=consume.pkg.Type||v.Parent()==nil||v.Parent()==consume.pkg.Type.Scope(){return nil}
-  return v
+ // Reuse the same checked source-only readonly consumer for this
+ // single-result view and for separately checked owned byte outcomes.
+ readonly,err:=typedIROwnedReadonlyByteConsumerSourceFor(p,consumer);if err!=nil{return nil,err}
+ if readonly.Declaration.origin!=consume.row.origin||readonly.Declaration.BodySHA256!=consume.row.BodySHA256||
+ readonly.Parameter!=consume.sig.Params().At(0){return fail("different actual readonly local consumer rejoin")}
+ out.ConsumerUses=readonly.Uses
+ observerIDs:=map[*types.Func]string{}
+ for fn:=range observers{
+  _,file,decl,e:=typedIROwnedLifecycleSource(p,fn);if e!=nil{return nil,e}
+  r,e:=typedIRDiagnosticDeclarationFor(p,file,decl);if e!=nil{return nil,e}
+  if r.origin!=fn||r.Generic||r.BodySHA256==""{return fail("different checked original observer declaration")}
+  observerIDs[fn]=r.ID;out.ObserverDeclarations=append(out.ObserverDeclarations,r)
  }
- climb:=func(n ast.Node)ast.Node{for{q,ok:=parents.parent[n].(*ast.ParenExpr);if !ok||q.X!=n{return n};n=q}}
- fresh:=map[*types.Var]bool{};var problem error
+ sort.Slice(out.ObserverDeclarations,func(i,j int)bool{return out.ObserverDeclarations[i].ID<out.ObserverDeclarations[j].ID})
+ var problem error
  reject:=func(reason string)bool{problem=fmt.Errorf("unproved checked single-result derived view source: %s",reason);return false}
- ast.Inspect(consume.decl.Body,func(n ast.Node)bool{
-  if problem!=nil{return false}
-  switch x:=n.(type){
-  case *ast.FuncLit,*ast.GoStmt,*ast.DeferStmt,*ast.SendStmt,*ast.BranchStmt,*ast.LabeledStmt,*ast.SelectStmt,*ast.StarExpr,*ast.CompositeLit:
-   return reject("readonly consumer asynchronous, escaping or unsupported control")
-  case *ast.UnaryExpr:
-   if x.Op==token.ARROW||x.Op==token.AND{return reject("readonly consumer receive or address escape")}
-  case *ast.SelectorExpr:
-   if info.Selections[x]!=nil{return reject("readonly consumer field/method projection")}
-  case *ast.CallExpr:
-   tv,ok:=info.Types[x.Fun]
-   if ok&&tv.IsType(){
-    result:=info.TypeOf(x)
-    if _,ok:=typedIROwnedLifecycleRustScalar(result);!ok&&!types.Identical(result,types.Typ[types.String]){return reject("readonly consumer unsupported conversion carrier")}
-    return true
-   }
-   if !typedIROwnedTransientBuiltin(info,x,"make")&&!typedIROwnedTransientBuiltin(info,x,"len"){return reject("readonly consumer unknown external or dynamic call")}
-  case *ast.Ident:
-   if global,ok:=info.Uses[x].(*types.Var);ok&&global.Pkg()!=nil&&global.Parent()==global.Pkg().Scope(){return reject("readonly consumer observes external mutable state")}
-   if v,ok:=info.Defs[x].(*types.Var);ok&&v.Name()!="_"&&v!=param&&!typedIROwnedTransientBytes(v.Type())&&!types.Identical(v.Type(),types.Typ[types.String]){
-    if _,ok:=typedIROwnedLifecycleRustScalar(v.Type());!ok{return reject("unsupported readonly consumer local value")}
-   }
-   if info.Uses[x]!=param{return true}
-   arg:=climb(x);consumerNode:=parents.parent[arg];kind:=""
-   switch use:=consumerNode.(type){
-   case *ast.BinaryExpr:
-    if use.Op!=token.EQL&&use.Op!=token.NEQ{return reject("unsupported readonly view parameter comparison")}
-    other:=use.X;if other==arg{other=use.Y}else if use.Y!=arg{return reject("different view comparison")}
-    if !typedIROwnedLifecycleNil(info,other){return reject("readonly view identity comparison")};kind="nil_test"
-   case *ast.CallExpr:
-    if !typedIROwnedTransientBuiltin(info,use,"len")||len(use.Args)!=1||use.Args[0]!=arg||use.Ellipsis.IsValid(){return reject("readonly view passed to non-length callable")}
-    kind="length"
-   case *ast.RangeStmt:
-    if use.X!=arg||use.Tok!=token.DEFINE||use.Key==nil||use.Value==nil{return reject("readonly view range must copy scalar iteration values")}
-    for _,e:=range []ast.Expr{use.Key,use.Value}{
-     id,ok:=ast.Unparen(e).(*ast.Ident);if !ok{return reject("actual range local scalar")}
-     if id.Name=="_"{continue}
-     o,_:=info.Defs[id].(*types.Var);if o==nil{return reject("actual range local definition")}
-     if _,ok:=typedIROwnedLifecycleRustScalar(o.Type());!ok{return reject("range exposes non-scalar data")}
-    }
-    kind="range_scalar_copy"
-   case *ast.IndexExpr:
-    if use.X!=arg||!types.Identical(info.TypeOf(use),types.Typ[types.Uint8]){return reject("unsupported readonly view index")};kind="byte_read"
-   default:return reject("readonly view alias, address, escape or mutation")
-   }
-   span,sha,e:=region(consume.file,x);if e!=nil{problem=e;return false}
-   cspan,csha,e:=region(consume.file,consumerNode);if e!=nil{problem=e;return false}
-   out.ConsumerUses=append(out.ConsumerUses,typedIROwnedTransientViewUse{span,sha,cspan,csha,kind})
-  case *ast.AssignStmt:
-   for j,lhs:=range x.Lhs{
-    switch target:=ast.Unparen(lhs).(type){
-    case *ast.Ident:
-     if target.Name=="_"{continue}
-     obj:=local(target);if obj==nil||obj==param{return reject("readonly consumer parameter/global rebind")}
-     if typedIROwnedTransientBytes(obj.Type()){
-      if x.Tok!=token.DEFINE||len(x.Lhs)!=len(x.Rhs)||fresh[obj]{return reject("readonly consumer output slice rebind or alias")}
-      id,ok:=info.Defs[target].(*types.Var);if !ok||id!=obj{return reject("readonly consumer output not fresh local")}
-      makeCall,ok:=ast.Unparen(x.Rhs[j]).(*ast.CallExpr)
-      if !ok||!typedIROwnedTransientBuiltin(info,makeCall,"make")||!typedIROwnedTransientBytes(info.TypeOf(makeCall)){return reject("readonly consumer output not independent make")}
-      fresh[obj]=true
-     }else if _,ok:=typedIROwnedLifecycleRustScalar(obj.Type());!ok&&!types.Identical(obj.Type(),types.Typ[types.String]){return reject("unsupported readonly consumer local store")}
-    case *ast.IndexExpr:
-     base:=local(target.X)
-     if base==nil||!fresh[base]||base==param||!types.Identical(info.TypeOf(target),types.Typ[types.Uint8]){return reject("readonly consumer mutates non-independent output")}
-    default:return reject("readonly consumer nonlocal or aggregate write")
-    }
-   }
-  case *ast.IncDecStmt:
-   obj:=local(x.X);if obj==nil||obj==param{return reject("readonly consumer nonlocal increment")}
-   if _,ok:=typedIROwnedLifecycleRustScalar(obj.Type());!ok{return reject("readonly consumer nonscalar increment")}
-  case *ast.ReturnStmt:
-   if len(x.Results)!=1||!types.Identical(info.TypeOf(x.Results[0]),types.Typ[types.String]){return reject("readonly consumer not returned owned string")}
-  }
-  return true
- })
- if problem!=nil{return nil,problem}
- if len(out.ConsumerUses)==0||len(fresh)==0{return fail("missing actual readonly parameter use or independent output allocation")}
- sort.Slice(out.ConsumerUses,func(i,j int)bool{return out.ConsumerUses[i].Span.Start<out.ConsumerUses[j].Span.Start})
 
  // All selected borrowed/copy source occurrences outside their exact
  // original method bodies must be immediate arguments to the actual
@@ -243,9 +339,31 @@ func typedIROwnedSingleViewSourceFence(p *IRProgram,derive *typedIROwnedLifecycl
    if n==v.decl||n==fw.decl||n==cp.decl{return false}
    sel,ok:=n.(*ast.SelectorExpr);if !ok{return true}
    fn,_:=info.Uses[sel.Sel].(*types.Func)
-   if fn==view{return reject("internal borrowed view exposed outside exact generated forwarding")}
    isForward:=fn==forward||fn==forwardInterface;isCopy:=fn==copyMethod||fn==copyInterface
-   if !isForward&&!isCopy{return true}
+   if fn!=view&&!isForward&&!isCopy{return true}
+   var origin *types.Func
+   if observers!=nil{
+    kind:="outside_observer_declaration"
+    for anc:=parents.parent[sel];anc!=nil;anc=parents.parent[anc]{
+     switch enclosing:=anc.(type){
+     case *ast.FuncLit:kind="outside_observer_closure"
+     case *ast.FuncDecl:origin,_=info.Defs[enclosing.Name].(*types.Func)
+     }
+     if origin!=nil{break}
+    }
+    if !observers[origin]{
+     if origin==nil{kind="outside_observer_global_or_initializer"}
+     span,hash,e:=region(file.ID,sel);if e!=nil{problem=e;return false}
+     item:=typedIROwnedSingleViewOutsideUse{GoFile:file.Path,GoSHA256:typedIRManualDigest(file.Source),Kind:kind,Span:span,SHA256:hash,origin:origin,node:sel}
+     if origin!=nil&&origin.Name()!="init"&&origin.Name()!="main"{
+      _,fid,d,e:=typedIROwnedLifecycleSource(p,origin);if e!=nil{problem=e;return false}
+      declaration,e:=typedIRDiagnosticDeclarationFor(p,fid,d);if e!=nil{problem=e;return false};item.Declaration=declaration.ID
+     }
+     out.OutsideUses=append(out.OutsideUses,item)
+     return true
+    }
+   }
+   if fn==view{return reject("internal borrowed view exposed outside exact generated forwarding")}
    m:=info.Selections[sel]
    if m==nil||m.Kind()!=types.MethodVal||len(m.Index())!=1{return reject("borrowed/copy method not immediate selected method")}
    expected:=ptr;if fn==forwardInterface||fn==copyInterface{expected=nil}
@@ -279,7 +397,7 @@ func typedIROwnedSingleViewSourceFence(p *IRProgram,derive *typedIROwnedLifecycl
    }
    span,sha,e:=region(file.ID,call);if e!=nil{problem=e;return false}
    rs,rsha,e:=region(file.ID,read);if e!=nil{problem=e;return false}
-   out.Calls=append(out.Calls,typedIROwnedSingleViewSourceCall{file.Path,typedIRManualDigest(file.Source),methodID,span,sha,rs,rsha,destination,call,read})
+   out.Calls=append(out.Calls,typedIROwnedSingleViewSourceCall{GoFile:file.Path,GoSHA256:typedIRManualDigest(file.Source),Method:methodID,ObserverDeclaration:observerIDs[origin],Call:span,CallSHA256:sha,Consume:rs,ConsumeSHA256:rsha,Destination:destination,call:call,consumer:read,observer:origin})
    return true
   })
   if problem!=nil{return nil,problem}
@@ -288,9 +406,11 @@ func typedIROwnedSingleViewSourceFence(p *IRProgram,derive *typedIROwnedLifecycl
  for _,site:=range out.Calls{if site.Method==fw.row.ID{hasForward=true};if site.Method==cp.row.ID{hasCopy=true}}
  if !hasForward&&!hasCopy{return fail("missing actual selected immediate view/copy consumer")}
  sort.Slice(out.Calls,func(i,j int)bool{if out.Calls[i].GoFile!=out.Calls[j].GoFile{return out.Calls[i].GoFile<out.Calls[j].GoFile};return out.Calls[i].Call.Start<out.Calls[j].Call.Start})
- raw,err:=json.Marshal([]any{"go2rust-derived-single-byte-view-source/v1",derive.ABI,v.row.ID,fw.row.ID,cp.row.ID,consume.row.ID,
+ sort.Slice(out.OutsideUses,func(i,j int)bool{a,b:=out.OutsideUses[i],out.OutsideUses[j];if a.GoFile!=b.GoFile{return a.GoFile<b.GoFile};return a.Span.Start<b.Span.Start})
+ raw,err:=json.Marshal([]any{"go2rust-derived-single-byte-view-source/v1",deriveABI,v.row.ID,fw.row.ID,cp.row.ID,consume.row.ID,
  "single_readonly_bytes","generated_direct_forward","generated_nil_guard_spread_copy","local_readonly_byte_string_consumer","literal_nil_destination"})
  if err!=nil{return nil,err};out.ABISHA256=typedIRManualDigest(raw)
- if err=p.checkSourceSnapshot();err!=nil{return nil,err}
+ if observers==nil{err=p.checkSourceSnapshot()}else{err=typedIROwnedV11RecheckSourceOnly(p.ownedV7,p)}
+ if err!=nil{return nil,err}
  return out,nil
 }
