@@ -38,7 +38,10 @@ func typedIRInterfaceDiagnosticDirect(p *IRProgram,t types.Type,expr string,acti
  if p.GoSizes.Sizeof(t)!=8{return "",false,nil}
  active[t]=true;defer delete(active,t)
  switch x:=types.Unalias(t).Underlying().(type){
- case *types.Pointer,*types.Map,*types.Chan:
+ case *types.Pointer:
+  if !typedIRInterfaceDiagnosticPointerScope(p,t){return "",true,fmt.Errorf("builtin interface diagnostic pointer requires proved stable direct Go location")}
+  return "("+expr+").interface_diagnostic_data_address()",true,nil
+ case *types.Map,*types.Chan:
   return "("+expr+").interface_diagnostic_data_address()",true,nil
  case *types.Signature:
   return "",true,fmt.Errorf("builtin interface diagnostic direct callable carrier not yet lowered")
