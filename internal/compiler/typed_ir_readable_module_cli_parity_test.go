@@ -540,10 +540,13 @@ func Quotient(a,b int64)int64{return a/b}
    }
    oldFallback:=readFile(plain,"src/go/ops/fallback.rs")
    nowFallback:=readFile(readable,"src/go/ops/fallback.rs")
-   for _,name:=range []string{"Choose","Quotient"}{
-    if !strings.Contains(function(oldFallback,name),"match pc {")||!strings.Contains(function(nowFallback,name),"match pc {"){
-     t.Fatal("ordinary actual fallback dispatcher removed",name)
-    }
+   choose:=function(nowFallback,"Choose")
+   if !strings.Contains(function(oldFallback,"Choose"),"match pc {")||strings.Contains(choose,"match pc {")||
+    !strings.Contains(choose,"if t_")||!strings.Contains(choose,"} else {"){
+    t.Fatal("actual terminal conditional presentation changed")
+   }
+   if !strings.Contains(function(oldFallback,"Quotient"),"match pc {")||!strings.Contains(function(nowFallback,"Quotient"),"match pc {"){
+    t.Fatal("ordinary actual quotient fallback dispatcher removed")
    }
    main:=readFile(readable,"src/go/main.rs")
    for _,name:=range []string{"Affine","Less","Invert","Choose","Quotient"}{
