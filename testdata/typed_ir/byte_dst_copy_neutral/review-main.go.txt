@@ -1,0 +1,81 @@
+package main
+
+import (
+ "bytes"
+ "encoding/binary"
+ "errors"
+)
+
+var Corrupt=errors.New("value")
+var Unsupported=errors.New("value")
+
+// Independent authored ordinary Go control: no stored format, TreeDB,
+// append allocator or external provider is used.
+const areaSize=16
+func packed(v []byte)bool{
+ return len(v)>=8&&bytes.Equal(v[:2],[]byte{0xd1,0xa0})
+}
+func template(v []byte)bool{
+ return len(v)>=4&&v[0]==0x54&&v[1]==0x4d&&v[2]==1&&v[3]&1!=0
+}
+func inflate(payload,dst []byte)([]byte,bool,error){
+ prefix:=int(binary.LittleEndian.Uint16(payload[4:6]))
+ suffix:=int(binary.LittleEndian.Uint16(payload[6:8]))
+ compact:=8+prefix+suffix
+ if prefix<2||prefix+suffix>areaSize||compact!=len(payload){return nil,false,Corrupt}
+ var out []byte
+ used:=false
+ if cap(dst)>=areaSize{
+  out=dst[:areaSize]
+  used=true
+ }else{
+  out=make([]byte,areaSize)
+ }
+ copy(out[:prefix],payload[8:8+prefix])
+ clear(out[prefix:areaSize-suffix])
+ copy(out[areaSize-suffix:],payload[8+prefix:])
+ return out,used,nil
+}
+func normalize(allowPacked bool,val,dst []byte,copyResult bool)([]byte,bool,error){
+ if allowPacked&&packed(val){return inflate(val,dst)}
+ if template(val){return nil,false,Unsupported}
+ if cap(dst)>=len(val)&&dst!=nil{
+  out:=dst[:len(val)]
+  copy(out,val)
+  return out,true,nil
+ }
+ if copyResult{
+  if len(val)==0{return []byte{},false,nil}
+  out:=make([]byte,len(val))
+  copy(out,val)
+  return out,false,nil
+ }
+ return val,false,nil
+}
+func sample(v []byte)int{
+ if len(v)==0{return -1}
+ return int(v[0])
+}
+func back(v []byte)int{
+ if cap(v)==0{return -1}
+ return int(v[:cap(v)][0])
+}
+func observe(label string,allowPacked bool,val,dst []byte,copyResult bool){
+ out,used,err:=normalize(allowPacked,val,dst,copyResult)
+ println(label,out==nil,len(out),cap(out),used,err==nil,err==Corrupt,err==Unsupported,sample(out),sample(val),back(dst))
+ if len(out)>0{out[0]=99}
+ println("after",sample(out),sample(val),back(dst))
+ println("raw",string(out))
+}
+func main(){
+ // Full declared 17-byte compact body, so only the area guard fails.
+ observe("packed-area-only",true,[]byte{0xd1,0xa0,0,0,16,0,1,0,
+  21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37},nil,false)
+ // Same body framing, exactly at the 16-byte area boundary.
+ observe("packed-at-limit",true,[]byte{0xd1,0xa0,0,0,15,0,1,0,
+  21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36},nil,false)
+ // On a fresh backing, destination begins AFTER the source. Forward
+ // element-by-element copy is wrong; Go copy has overlap semantics.
+ shared:=[]byte{11,12,13,14,15}
+ observe("overlap-backward",false,shared[:3],shared[1:1:5],false)
+}

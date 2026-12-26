@@ -34,11 +34,12 @@ jobs:
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git rev-parse HEAD:internal/compiler)" = 'e7eea6b97e2278b101ce8efa7c10532e8df1912a'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = 'a2944a6335a58ebc4d770bdf36f0e64315fde584'
-          paths="$(printf '%s\n' '.github/workflows/typed-ir-byte-dst-copy-neutral.yml' 'scripts/verify/verify-typed-ir-byte-dst-copy-neutral.py' 'testdata/typed_ir/byte_dst_copy_neutral/go.mod.txt' 'testdata/typed_ir/byte_dst_copy_neutral/main.go.txt')"
+          paths="$(printf '%s\n' '.github/workflows/typed-ir-byte-dst-copy-neutral.yml' 'scripts/verify/verify-typed-ir-byte-dst-copy-neutral.py' 'testdata/typed_ir/byte_dst_copy_neutral/go.mod.txt' 'testdata/typed_ir/byte_dst_copy_neutral/main.go.txt' 'testdata/typed_ir/byte_dst_copy_neutral/review-main.go.txt')"
           test "$(git diff --name-only --no-renames "$expected_base" "$EVENT_HEAD" | LC_ALL=C sort)" = "$paths"
           test "$(git hash-object testdata/typed_ir/byte_dst_copy_neutral/go.mod.txt)" = '5381628296ab08c52d7ca0f0c1cce9d0faf03562'
           test "$(git hash-object testdata/typed_ir/byte_dst_copy_neutral/main.go.txt)" = 'c86bd4175cfc785e0e301f55069eec8a31053a6e'
-          test "$(git hash-object scripts/verify/verify-typed-ir-byte-dst-copy-neutral.py)" = '8d8fa14f35727a1e1324be7d4f3aad3e8e822bfe'
+          test "$(git hash-object testdata/typed_ir/byte_dst_copy_neutral/review-main.go.txt)" = 'b11425e99253889b1adbe416a427d9e542db268c'
+          test "$(git hash-object scripts/verify/verify-typed-ir-byte-dst-copy-neutral.py)" = '6d2781d955b9db81ddc2c6407d6f9b08223251a5'
           python3 -B -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/verify-typed-ir-byte-dst-copy-neutral.py").read_text(encoding="utf-8"))'
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
@@ -51,7 +52,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -B scripts/verify/verify-typed-ir-byte-dst-copy-neutral.py source \
+          python3 -B scripts/verify/verify-typed-ir-byte-dst-copy-neutral.py source --control focused-review \
             --repository "$GITHUB_WORKSPACE" --proof "$RUNNER_TEMP/byte-dst-copy-proof" \
             --work "$RUNNER_TEMP/byte-dst-copy-work"
           test -f "$RUNNER_TEMP/byte-dst-copy-proof/SOURCE-RESULT.json"
@@ -66,7 +67,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -B scripts/verify/verify-typed-ir-byte-dst-copy-neutral.py runtime \
+          python3 -B scripts/verify/verify-typed-ir-byte-dst-copy-neutral.py runtime --control focused-review \
             --repository "$GITHUB_WORKSPACE" --proof "$RUNNER_TEMP/byte-dst-copy-proof" \
             --work "$RUNNER_TEMP/byte-dst-copy-work"
           test -f "$RUNNER_TEMP/byte-dst-copy-proof/RESULT.json"

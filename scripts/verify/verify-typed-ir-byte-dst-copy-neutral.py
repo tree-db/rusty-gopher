@@ -14,6 +14,8 @@ PINS = {
     "main.go.txt": ("c86bd4175cfc785e0e301f55069eec8a31053a6e", 3060),
 }
 SCHEMA = "typed-ir-byte-dst-copy-ordinary-qualification/v1"
+FOCUSED_MAIN_PIN = ("b11425e99253889b1adbe416a427d9e542db268c", 2582)
+
 
 def require(ok, reason):
     if not ok:
@@ -40,11 +42,16 @@ def capture(proof, name, argv, cwd, env, timeout=180):
         done = subprocess.run([str(x) for x in argv], cwd=cwd, env=env,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False, timeout=timeout)
         out, err, status = done.stdout, done.stderr, done.returncode
+        process_outcome = "signal" if status < 0 else "exit"
     except subprocess.TimeoutExpired as e:
         out, err, status = e.stdout or b"", e.stderr or b"", 124
+        process_outcome = "timeout"
+    except OSError as e:
+        out, err, status = b"", str(e).encode("utf-8",errors="replace"), 125
+        process_outcome = "launch_error"
     write(proof/(name+".stdout"), out)
     write(proof/(name+".stderr"), err)
-    emit(proof/(name+".status.json"), {"exit": status, "stdout": digest(out), "stderr": digest(err)})
+    emit(proof/(name+".status.json"), {"exit": status, "process_outcome": process_outcome, "stdout": digest(out), "stderr": digest(err)})
     return status, out, err
 
 def enforce(result, name):
@@ -73,12 +80,59 @@ def go_environment():
     return {k:env[k] for k in ("PATH","HOME","TMPDIR","GOENV","GOWORK","GOFLAGS","GOEXPERIMENT","GOTOOLCHAIN",
                                "GOTELEMETRY","GOOS","GOARCH","GOAMD64","CGO_ENABLED","GOPROXY","GOSUMDB","LC_ALL","TZ") if k in env}
 
-def source_stage(repo, proof, work):
+def translation_failure(status, process_outcome, stderr, diagnostic):
+    if process_outcome == "timeout":
+        return "TRANSLATOR_TIMEOUT"
+    if process_outcome == "signal":
+        return "TRANSLATOR_ABNORMAL_SIGNAL"
+    if process_outcome == "launch_error":
+        return "TRANSLATOR_LAUNCH_FAILURE"
+    if process_outcome != "exit" or status != 2:
+        return "TRANSLATOR_FAILURE"
+    try:
+        normal = json.loads(stderr)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return "TRANSLATOR_FAILURE"
+    if (type(normal) is dict and set(normal) == {"code","path","line","column","detail"}
+            and type(normal["code"]) is str and normal["code"].startswith("typed-ir")
+            and type(normal["path"]) is str and type(normal["detail"]) is str and normal["detail"]
+            and type(normal["line"]) is int and type(normal["column"]) is int
+            and type(diagnostic) is dict and diagnostic.get("schema") == "go2rust-typed-ir-diagnostics/v1"
+            and diagnostic.get("status") == "failed" and diagnostic.get("scope") == "reachable"
+            and type(diagnostic.get("stage")) is str and diagnostic["stage"]
+            and diagnostic.get("normal_failure") == normal):
+        return "SOURCE_REFUSED"
+    return "TRANSLATOR_FAILURE"
+
+def check_failure_classification():
+    normal={"code":"typed-ir-unsupported","path":"main.go","line":7,"column":2,"detail":"checked refusal example"}
+    raw=json.dumps(normal).encode()
+    report={"schema":"go2rust-typed-ir-diagnostics/v1","status":"failed","scope":"reachable","stage":"lower","normal_failure":normal}
+    controls=[
+        (2,"exit",raw,report,"SOURCE_REFUSED"),
+        (2,"exit",raw,None,"TRANSLATOR_FAILURE"),
+        (2,"exit",b"not JSON",report,"TRANSLATOR_FAILURE"),
+        (2,"exit",raw,{**report,"normal_failure":{**normal,"detail":"different"}},"TRANSLATOR_FAILURE"),
+        (124,"timeout",raw,report,"TRANSLATOR_TIMEOUT"),
+        (-9,"signal",raw,report,"TRANSLATOR_ABNORMAL_SIGNAL"),
+        (125,"launch_error",raw,report,"TRANSLATOR_LAUNCH_FAILURE"),
+        (124,"exit",raw,report,"TRANSLATOR_FAILURE"),
+        (1,"exit",raw,report,"TRANSLATOR_FAILURE"),
+    ]
+    for status,outcome,stderr,diagnostic,want in controls:
+        require(translation_failure(status,outcome,stderr,diagnostic)==want,"incorrect translation failure classification")
+
+def source_stage(repo, proof, work, control):
+    check_failure_classification()
     require(not proof.exists() and not work.exists(), "source proof must be fresh")
     proof.mkdir(); work.mkdir()
     src = work/"source"; src.mkdir()
-    for name, (git, size) in PINS.items():
-        path = repo/"testdata"/"typed_ir"/"byte_dst_copy_neutral"/name
+    pins=dict(PINS)
+    if control == "focused-review":
+        pins["main.go.txt"]=FOCUSED_MAIN_PIN
+    for name, (git, size) in pins.items():
+        actual_name="review-main.go.txt" if control == "focused-review" and name == "main.go.txt" else name
+        path = repo/"testdata"/"typed_ir"/"byte_dst_copy_neutral"/actual_name
         require(path.is_file() and not path.is_symlink(), "actual regular pinned input")
         raw = path.read_bytes()
         require(len(raw)==size and git_blob(raw)==git, "different actual source fixture bytes: "+name)
@@ -103,10 +157,19 @@ def source_stage(repo, proof, work):
     code,_,err=capture(proof,"translate",[compiler,"translate","--source",src,"--package",".","--backend","typed-ir","--tests","omit","--postprocess","none","--diagnostics",diagnostics,"--diagnostic-scope","reachable","--out",out],repo,env,timeout=300)
     require(census(src)==source_before,"actual immutable source input changed")
     if code != 0:
-        emit(proof/"STOP.json",{"schema":SCHEMA,"status":"SOURCE_REFUSED","stage":"actual_checked_ordinary_typed_ir_source","exit":code,
+        process=json.loads((proof/"translate.status.json").read_bytes())["process_outcome"]
+        diagnostic=None
+        if diagnostics.is_file() and not diagnostics.is_symlink():
+            try:
+                diagnostic=json.loads(diagnostics.read_bytes())
+            except (UnicodeDecodeError,json.JSONDecodeError):
+                pass
+        status=translation_failure(code,process,err,diagnostic)
+        emit(proof/"STOP.json",{"schema":SCHEMA,"status":status,"control":control,"stage":"actual_checked_ordinary_typed_ir_source",
+                                  "exit":code,"process_outcome":process,"checked_diagnostic_corroborated":status=="SOURCE_REFUSED",
                                   "compiler":compiler_pin,"source":source_before,"emitted_output_exists":out.exists(),
                                   "native_started":False,"rust_started":False,"stderr":digest(err)})
-        raise RuntimeError("actual source refused; no native/Rust work: "+err[-2000:].decode(errors="replace"))
+        raise RuntimeError(status+"; no native/Rust work: "+err[-2000:].decode(errors="replace"))
     require(out.is_dir() and (out/"Cargo.toml").is_file() and (out/"Cargo.lock").is_file()
             and (out/"src"/"main.rs").is_file() and (out/"go2rust-manifest.json").is_file(),"genuine ordinary generated crate missing")
     manifest=json.loads((out/"go2rust-manifest.json").read_bytes())
@@ -114,14 +177,14 @@ def source_stage(repo, proof, work):
     emitted=census(out)
     require(any(n.endswith(".rs") for n in emitted),"actual generated Rust missing")
     emit(proof/"EMITTED-CENSUS.json",emitted)
-    emit(proof/"SOURCE-RESULT.json",{"schema":SCHEMA,"status":"ACTUAL_ORDINARY_SOURCE_EMITTED","compiler":compiler_pin,"source":source_before,
+    emit(proof/"SOURCE-RESULT.json",{"schema":SCHEMA,"status":"ACTUAL_ORDINARY_SOURCE_EMITTED","control":control,"compiler":compiler_pin,"source":source_before,
                                         "emitted":emitted,"native_started":False,"rust_started":False,"authored_ordinary_byte_slice_scope":True,
                                         "storage_claim":False,"default_append_allocator_claim":False})
 
-def runtime_stage(repo, proof, work):
+def runtime_stage(repo, proof, work, control):
     require((proof/"SOURCE-RESULT.json").is_file() and not (proof/"STOP.json").exists(),"actual source emission is mandatory")
     result=json.loads((proof/"SOURCE-RESULT.json").read_bytes())
-    require(result.get("schema")==SCHEMA and result.get("status")=="ACTUAL_ORDINARY_SOURCE_EMITTED","different actual source result")
+    require(result.get("schema")==SCHEMA and result.get("status")=="ACTUAL_ORDINARY_SOURCE_EMITTED" and result.get("control")==control,"different actual source result")
     src=work/"source"; out=proof/"emitted"
     source_before=result["source"]; emitted=result["emitted"]
     require(census(src)==source_before and census(out)==emitted,"different actual source or emitted bytes")
@@ -196,7 +259,8 @@ def runtime_stage(repo, proof, work):
     empty=work/"empty-path"; empty.mkdir()
     run_env={"PATH":str(empty),"HOME":str(run_home),"TMPDIR":str(run_tmp),"LC_ALL":"C","TZ":"UTC"}
     native_out,native_err=enforce(capture(proof,"native-run",[native],work,run_env,timeout=30),"one fresh native observation")
-    require(native_out==b"" and len(native_err.split(b"\n"))==49 and native_err.endswith(b"\n"),"actual sixteen complete binary-safe ordinary observation triples")
+    count=3 if control=="focused-review" else 16
+    require(native_out==b"" and len(native_err.split(b"\n"))==count*3+1 and native_err.endswith(b"\n"),"actual complete binary-safe ordinary observation triples")
     for mode,exe in bins.items():
         actual_out,actual_err=enforce(capture(proof,mode+"-run",[exe],exe.parent,run_env,timeout=30),mode+" detached Go-free observation")
         require(actual_out==native_out and actual_err==native_err,"actual "+mode+" differs from one new native ordinary baseline")
@@ -221,16 +285,23 @@ def runtime_stage(repo, proof, work):
       ("packed-disabled false 13 13 false true false false 209 209 -1","after 99 99 -1",[99,160,0,0,3,0,2,0,21,22,23,31,32]),
       ("packed-bounds true 0 0 false false true false -1 209 -1","after -1 209 -1",[]),
     ]
+    if control=="focused-review":
+        expected=[
+          ("packed-area-only true 0 0 false false true false -1 209 -1","after -1 209 -1",[]),
+          ("packed-at-limit false 16 16 false true false false 21 209 -1","after 99 209 -1",[99]+list(range(22,37))),
+          ("overlap-backward false 3 4 true true false false 11 11 11","after 99 11 99",[99,12,13]),
+        ]
     exact=b"".join(row.encode()+b"\n"+after.encode()+b"\nraw "+bytes(payload)+b"\n" for row,after,payload in expected)
     require(native_err==exact,"actual source semantic control differs (dst reuse/copy/alias/clear/error)")
     require(census(src)==source_before and census(out)==emitted,"actual immutable source and emitted crate changed")
-    emit(proof/"RESULT.json",{"schema":SCHEMA,"status":"PASS_ACTUAL_ORDINARY_BYTE_DST_COPY","source":source_before,
+    emit(proof/"RESULT.json",{"schema":SCHEMA,"status":"PASS_ACTUAL_ORDINARY_BYTE_DST_COPY","control":control,"source":source_before,
                               "emitted":emitted,"raw_stdout":digest(native_out),"raw_stderr":digest(native_err),"observations":len(expected),
                               "fresh_native_runs":1,"fresh_rust_debug_release_runs":2,"default_append_allocator_claim":False,"storage_claim":False})
 
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("stage",choices=("source","runtime"))
+    parser.add_argument("--control",choices=("original","focused-review"),default="original")
     parser.add_argument("--repository",type=Path,required=True)
     parser.add_argument("--proof",type=Path,required=True)
     parser.add_argument("--work",type=Path,required=True)
@@ -238,7 +309,7 @@ def main():
     repo=a.repository.resolve(strict=True); proof=a.proof.absolute(); work=a.work.absolute()
     require(repo not in proof.parents and repo not in work.parents and proof!=work and proof not in work.parents and work not in proof.parents,
             "distinct out-of-repository fresh work and proof roots")
-    if a.stage=="source":source_stage(repo,proof,work)
-    else:runtime_stage(repo,proof,work)
+    if a.stage=="source":source_stage(repo,proof,work,a.control)
+    else:runtime_stage(repo,proof,work,a.control)
 if __name__=="__main__":
     main()
