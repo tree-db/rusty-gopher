@@ -1,0 +1,34 @@
+package library
+
+import "errors"
+
+var Missing=errors.New("missing")
+
+type Alias = string
+type Named string
+
+type Record struct { value string; closed bool }
+
+func Open(value string,found bool)(*Record,error){
+    if !found{return nil,Missing}
+    return &Record{value:value},nil
+}
+func ScalarOpen(found bool)(*Record,error){
+    if !found{return nil,Missing}
+    return &Record{value:"scalar"},nil
+}
+func(r *Record) Value()string{
+    if r.closed{return ""}
+    return r.value
+}
+func(r *Record) AliasValue()Alias{return r.value}
+func(r *Record) Length()int{return len(r.value)}
+func(r *Record) Close()bool{
+    if r.closed{return false}
+    r.closed=true
+    return true
+}
+func(r *Record) NamedValue()Named{return Named(r.value)}
+func(r *Record) Pair()(string,string){return r.value,r.value}
+func(r *Record) NamedResult()(value string){return r.value}
+func(r *Record) BytesIn(input []byte)string{return string(input)}
