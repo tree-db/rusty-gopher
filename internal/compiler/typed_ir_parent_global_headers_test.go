@@ -79,6 +79,9 @@ func main(){c:=make(chan any,1);go deliver(c);println(header.Code(),(<-c).(uint1
    if len(roots)!=0&&!row.refuse{t.Fatal("unexpected method invocation")}
    if err=b.Graph.AddRoots(roots);err!=nil{t.Fatal(err)}
    if err=b.AddConcreteBodies();err!=nil{t.Fatal(err)}
+   // Actual invocation adverse adds concrete method shells; lower the
+   // newly reachable real bodies before common IR verification.
+   if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal(err)}
    if err=q.bindDynamicMethods(b);err!=nil{t.Fatal(err)}
    if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
    proof:=prepareTypedIRParentGlobalHeaders(p,q,p.Function(p.Entry))
