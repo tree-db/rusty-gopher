@@ -1,0 +1,127 @@
+name: Ordinary actual unequal-length lexical comparison qualification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-stock-bytes-length-order.yml'
+      - 'scripts/verify/verify-stock-bytes-unseen.py'
+      - 'testdata/typed_ir/stock_bytes_length_order/**'
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+concurrency:
+  group: stock-bytes-length-order-actual-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  actual-ordinary-stock-bytes-length-order:
+    name: Optional / actual ordinary unequal-length lexical comparison controls
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-stock-bytes-length-order' && github.base_ref == 'dot/stock-bytes-length-order-base-45267c73' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact current ordinary compiler and original source inputs
+        shell: bash
+        env:
+          EXPECTED_BASE: 45267c73e58e45fab89d95a9e51d36e18d9d6d1c
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = '23b7e92aef627f5b9d78a286e3575466fa28c9ef'
+          test "$(git rev-parse HEAD:internal/compiler)" = '5e12836e69dad8df11212621c801f10693fea9e6'
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = 'a2944a6335a58ebc4d770bdf36f0e64315fde584'
+          expected="$(printf '%s\n' '.github/workflows/typed-ir-stock-bytes-length-order.yml' 'internal/compiler/typed_ir_stock_bytes_length_order_actual_test.go' 'scripts/verify/verify-stock-bytes-unseen.py' 'testdata/typed_ir/stock_bytes_length_order/go.mod.txt' 'testdata/typed_ir/stock_bytes_length_order/main.go.txt' | LC_ALL=C sort)"
+          test "$(git diff --name-only HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          printf '%s  %s\n' \
+            '1fa3876e3cae7f0433b3d9254e810e4dc69ec6146e4a5b370c9382ccb61fc750' scripts/verify/verify-stock-bytes-unseen.py \
+            'e18915b375d7a9dc00cc88633880d46e59de0263811e1730f79a4a574c5f5139' scripts/verify/verify-neutral-owned-resource-lifecycle.py \
+            'b1ab5aabd778e75deaa62ac27255fe2dae385a75b2e373365bafa2af9bba683a' internal/compiler/typed_ir_stock_bytes_length_order_actual_test.go \
+            'cf26ef1dd20930ed11e94f5350a5baa12c4fcf5d188636a1a8dfb221ef5b968a' testdata/typed_ir/stock_bytes_length_order/go.mod.txt \
+            'ce9451af09ea88259f0cc756b3bfa5ac57309b4147301ecda7f6fd7a8dc52811' testdata/typed_ir/stock_bytes_length_order/main.go.txt \
+            | sha256sum --strict --check
+          python3 - <<'PY'
+          import ast,pathlib
+          ast.parse(pathlib.Path("scripts/verify/verify-stock-bytes-unseen.py").read_text())
+          PY
+      - name: Authenticate live exact current PR identity; normal CI independently concurrent
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BRANCH: ${{ github.event.pull_request.head.ref }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' '4644150d0052159db0bb3550ee3d217434158f8b030684ab5ea9527babf8dcba' .github/workflows/ci.yml | sha256sum --strict --check
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+          repo="tree-db/rusty-gopher"
+          head=os.environ["EVENT_HEAD"]
+          branch=os.environ["EVENT_BRANCH"]
+          base=os.environ["EVENT_BASE"];merge=os.environ["GITHUB_SHA"]
+          pr_number=int(os.environ["EVENT_PR"]);assert pr_number>0
+          if (not re.fullmatch(r"[0-9a-f]{40}",head) or not re.fullmatch(r"[0-9a-f]{40}",merge)
+                  or branch!="generic/typed-ir-stock-bytes-length-order" or base!="45267c73e58e45fab89d95a9e51d36e18d9d6d1c"):
+              raise SystemExit("different exact preflight branch/head")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):
+                  raise ValueError("unexpected GitHub preflight API redirect")
+          opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+          def get(path):
+              if path!="/repos/"+repo+"/pulls/"+str(pr_number):
+                  raise ValueError("unexpected preflight endpoint")
+              request=urllib.request.Request("https://api.github.com"+path,headers={
+                  "Authorization":"Bearer "+os.environ["GH_TOKEN"],"Accept":"application/vnd.github+json",
+                  "X-GitHub-Api-Version":"2022-11-28"})
+              with opener.open(request,timeout=30) as response:
+                  if response.status!=200:
+                      raise ValueError("unexpected preflight API status")
+                  return json.load(response)
+          def exact_pr():
+              pr=get("/repos/"+repo+"/pulls/"+str(pr_number))
+              if (pr["number"]!=pr_number or pr["state"]!="open" or pr["head"]["sha"]!=head
+                      or pr["head"]["ref"]!=branch or pr["base"]["ref"]!="dot/stock-bytes-length-order-base-45267c73" or pr["base"]["sha"]!=base or pr["merge_commit_sha"]!=merge
+                      or pr["head"]["repo"]["full_name"]!=repo or pr["base"]["repo"]["full_name"]!=repo):
+                  raise SystemExit("different current exact PR head/base/merge source custody")
+          exact_pr()
+          print(json.dumps({"status":"PASS_EXACT_CURRENT_PR_IDENTITY_NORMAL_CI_CONCURRENT",
+              "head":head,"base":base,"merge":merge,"pr":pr_number}))
+          PY
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - name: Install pinned Rust toolchain (driver independently authenticates binaries)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Actual current ordinary compiler source, fresh Rust D/R and one new original Go source oracle
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/stock-bytes-length-order-ordinary-actual-proof"
+          python3 scripts/verify/verify-stock-bytes-unseen.py --repository "$GITHUB_WORKSPACE" --evidence "$proof" --length-order-only
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: stock-bytes-length-order-ordinary-actual-proof
+          path: ${{ runner.temp }}/stock-bytes-length-order-ordinary-actual-proof/**
+          if-no-files-found: warn
+          retention-days: 14
+          include-hidden-files: true
