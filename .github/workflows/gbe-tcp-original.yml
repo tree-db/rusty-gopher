@@ -1,0 +1,75 @@
+name: Original tutorial TCP Server
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/gbe-tcp-original.yml'
+      - '.github/actions/toolchain/**'
+      - 'internal/compiler/main.go'
+      - 'internal/compiler/tcp_line.go'
+      - 'internal/compiler/runtime/tcp_line.rs'
+      - 'internal/compiler/string_runtime.go'
+      - 'scripts/verify/loopback_netns.py'
+      - 'scripts/verify/tcp_original_probe.py'
+      - 'scripts/verify/verify-gbe-tcp-original.py'
+      - 'scripts/verify/test-gbe-tcp-rustc.py'
+      - 'scripts/verify/test-gbe-tcp-provenance.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: original-gbe-tcp-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  original:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Check out the exact unchanged Go by Example lesson
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: mmcgrana/gobyexample
+          ref: 0383d41ee84bd75e07cd5603944af1613477f421
+          path: .ci-inputs/tcp-original-gbe
+          persist-credentials: false
+      - name: Prepare a local filesystem-only container for private loopback
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="rg-loopback-test:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          tar -cf - --files-from /dev/null |
+            docker --host unix:///var/run/docker.sock image import - "$image"
+          printf 'RG_ORIGINAL_NETNS_IMAGE=%s\n' "$image" >>"$GITHUB_ENV"
+      - name: Build and verify exact native Go and Rust binaries
+        shell: bash
+        env:
+          GOENV: 'off'
+          GOWORK: 'off'
+          GOFLAGS: ''
+          GOEXPERIMENT: ''
+          GOCOMPILEDEBUG: ''
+          CGO_ENABLED: '0'
+          GOOS: 'linux'
+          GOARCH: 'amd64'
+          GOAMD64: 'v1'
+          GOTOOLCHAIN: 'local'
+          GOTELEMETRY: 'off'
+          GOPROXY: 'off'
+          GOSUMDB: 'off'
+        run: |
+          set -euo pipefail
+          python3 -IB scripts/verify/test-gbe-tcp-rustc.py
+          python3 -IB scripts/verify/test-gbe-tcp-provenance.py
+          python3 -IB scripts/verify/verify-gbe-tcp-original.py --build-compiler \
+            .ci-inputs/tcp-original-gbe "$RUNNER_TEMP/tcp-original-proof"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: gbe-tcp-original-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/tcp-original-proof/result/
+          retention-days: 14
+          if-no-files-found: warn
