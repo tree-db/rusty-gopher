@@ -1,0 +1,115 @@
+name: Ordinary typed-IR bounded direct nil-call recovery
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-direct-nil-call-recovery.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/verify-typed-ir-direct-nil-call-recovery.py'
+      - 'testdata/typed_ir/direct-nil-call-recovery/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-direct-nil-call-recovery-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  direct-nil-recover:
+    name: Optional / actual bounded direct nil-call recovery
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-direct-nil-call-recovery' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Fresh checked direct nil-call recovery
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 7de1f627cc353fd49c71f9999bdb91237dc731e3
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 6345d3ece511fce23cda7eb8b8117878a2b4923d
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-direct-nil-call-recovery.yml' \
+            'internal/compiler/typed_ir_direct_nil_call_recover_test.go' \
+            'internal/compiler/typed_ir_recover_nil_signal_proof.go' \
+            'internal/compiler/typed_ir_recover_plan.go' \
+            'scripts/verify/verify-typed-ir-direct-nil-call-recovery.py' \
+            'testdata/typed_ir/direct-nil-call-recovery/manifest.json')"
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_recover_plan.go)" = bd9374183fe22755e59559e04635bff7f05cf55f
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_recover_nil_signal_proof.go)" = ef6337437a104fb5ffd20ec05111957d0b54595c
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_direct_nil_call_recover_test.go)" = 2fb6da07b0cd4193f354048bcb469d19e2c7b827
+          test "$(git rev-parse HEAD:scripts/verify/verify-typed-ir-direct-nil-call-recovery.py)" = 4ba108956bf898a3b2304b49b0251d0427f5b9be
+          test "$(git rev-parse HEAD:testdata/typed_ir/direct-nil-call-recovery/manifest.json)" = a78a6ca3c5400c69f6ce349d26a71b0eff582e15
+          test "$(git rev-parse HEAD:internal/compiler/runtime/typed_ir_recover.rs)" = d7002be989dfc88f99ce6ca11dd2ade68929bde9
+          test "$(go version)" = 'go version go1.26.3 linux/amd64'
+          test "$(go env GOOS GOARCH GOAMD64)" = "$(printf '%s\n' linux amd64 v1)"
+          go test -p=2 -mod=readonly -buildvcs=false ./internal/compiler -run '^TestTypedIRBoundedDirectNilCallableRecovery$' -count=1
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/direct-nil-recover-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/direct-nil-recover-provenance.txt"
+          python3 -IB scripts/verify/verify-typed-ir-direct-nil-call-recovery.py --compiler "$tmp/direct-nil-recover-compiler" --manifest testdata/typed_ir/direct-nil-call-recovery/manifest.json --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/direct-nil-recover-proof"
+          python3 -IB - "$tmp/direct-nil-recover-proof" <<'PY'
+          import json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          r=json.loads((root/"receipt.json").read_bytes())
+          assert all(r[k] is False for k in ("native_reexecution","historical_receipt_dependency","escaping_signal_parity"))
+          cases={x["id"]:x for x in r["cases"]}
+          positive={"direct-nil-same-frame-recovery","direct-nil-propagated-to-caller","ordinary-known-nonnil-call"}
+          negative={"nonzero-signature-nil-call-refused","callable-parameter-refused","multiple-ordinary-call-sites-refused","ordinary-nil-call-in-deferred-literal-refused"}
+          assert len(cases)==7 and set(cases)==positive|negative
+          assert all(x["new_native_executed"] and x["native_reexecution"] is False and x["native"]["exit"]==0 for x in cases.values())
+          for key in positive:
+              x=cases[key];assert x["status"]=="pass" and x["translation"]["exit"]==0 and set(x["profiles"])=={"debug","release"}
+              assert all(p["build"]["exit"]==0 and p["run"]==x["native"] for p in x["profiles"].values())
+          for key in negative:
+              x=cases[key];assert x["status"]=="structured-refusal" and x["translation"]["exit"]==2 and not x["profiles"] and not (root/key/"generated").exists()
+          PY
+      - name: Retain only newly authored direct nil-call recovery proof
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-direct-nil-call-recovery-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/direct-nil-recover-provenance.txt
+            ${{ runner.temp }}/direct-nil-recover-proof/*.json
+            ${{ runner.temp }}/direct-nil-recover-proof/*/*.json
+            ${{ runner.temp }}/direct-nil-recover-proof/*/*.stdout
+            ${{ runner.temp }}/direct-nil-recover-proof/*/*.stderr
+            ${{ runner.temp }}/direct-nil-recover-proof/*/*.status
+            ${{ runner.temp }}/direct-nil-recover-proof/*/*.d
+            ${{ runner.temp }}/direct-nil-recover-proof/*/source/*
+            ${{ runner.temp }}/direct-nil-recover-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/direct-nil-recover-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/direct-nil-recover-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/direct-nil-recover-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/direct-nil-recover-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/direct-nil-recover-proof/*/generated/rustfmt.toml

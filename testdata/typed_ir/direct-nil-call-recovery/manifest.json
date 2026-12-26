@@ -1,0 +1,57 @@
+{
+  "schema": "rusty-gopher-ordinary-direct-nil-call-recovery-fresh/v1",
+  "go": "go1.26.3",
+  "rust": "1.93.1",
+  "target": "linux/amd64",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "purpose": "Fresh ordinary checked zero-argument void indirect call, actual sampled nil/nonnil finite callable and bounded directly deferred signal recovery. No general dynamic callable/foreign panic, escaped signal, reentered or combined nil-defer authority. No historical closure4 native/Rust or receipt dependency.",
+  "cases": [
+    {
+      "id": "direct-nil-same-frame-recovery",
+      "source": "package main\nfunc note(){println(\"last\")}\nfunc main(){\n defer note()\n defer func(){\n  r:=recover();println(\"caught\",r!=nil)\n  if r==nil{panic(\"missing\")}\n  println(\"again\",recover()==nil)\n }()\n println(\"before\")\n var f func()\n f()\n println(\"unreached\")\n}\n",
+      "expected_stderr": "before\ncaught true\nagain true\nlast\n",
+      "required_markers": [
+        ".call_or((), crate::go_recover::recover_nil_call)",
+        "observe_recovery(go_recovery)"
+      ]
+    },
+    {
+      "id": "direct-nil-propagated-to-caller",
+      "source": "package main\nfunc child(){println(\"child\");var f func();f();println(\"unreached child\")}\nfunc parent(){defer func(){println(\"parent\",recover()!=nil)}();child();println(\"unreached parent\")}\nfunc main(){parent();println(\"continued\")}\n",
+      "expected_stderr": "child\nparent true\ncontinued\n",
+      "required_markers": [
+        ".call_or((), crate::go_recover::recover_nil_call)",
+        "observe_recovery(go_recovery)"
+      ]
+    },
+    {
+      "id": "ordinary-known-nonnil-call",
+      "source": "package main\nfunc hit(){println(\"hit\")}\nfunc main(){defer func(){println(\"recover\",recover()==nil)}();f:=hit;f();println(\"after\")}\n",
+      "expected_stderr": "hit\nafter\nrecover true\n",
+      "required_markers": [
+        ".call_or((), crate::go_recover::recover_nil_call)",
+        "observe_recovery(go_recovery)"
+      ]
+    },
+    {
+      "id": "nonzero-signature-nil-call-refused",
+      "source": "package main\nfunc main(){defer func(){println(recover()!=nil)}();var f func(int);f(2)}\n",
+      "refusal": "structured-unsupported"
+    },
+    {
+      "id": "callable-parameter-refused",
+      "source": "package main\nfunc invoke(f func()){f()}\nfunc main(){defer func(){println(recover()!=nil)}();var f func();invoke(f)}\n",
+      "refusal": "structured-unsupported"
+    },
+    {
+      "id": "multiple-ordinary-call-sites-refused",
+      "source": "package main\nfunc hit(){}\nfunc main(){defer func(){println(recover()!=nil)}();f:=hit;f();f=nil;f()}\n",
+      "refusal": "structured-unsupported"
+    },
+    {
+      "id": "ordinary-nil-call-in-deferred-literal-refused",
+      "source": "package main\nfunc body(){defer func(){var f func();f()}()}\nfunc main(){defer func(){println(recover()!=nil)}();body()}\n",
+      "refusal": "structured-unsupported"
+    }
+  ]
+}
