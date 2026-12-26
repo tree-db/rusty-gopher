@@ -65,7 +65,8 @@ def validate_emission(nd,source,source_files,census,emitted):
         "different actual checked append true-edge/direct caller proof")
     req(receipt["NegativeSourceControls"]==["insufficient_guard","overflow_prone_guard","write_header_inside_branch",
         "unknown_caller_capacity","wrong_guard_slot","caller_header_alias","escaped_callable"]
-        and receipt["StructuralControls"]==["swapped_same_type_formal","swapped_guard_edges","caller_make_capacity_changed"],
+        and receipt["StructuralControls"]==["swapped_same_type_formal","swapped_guard_edges","caller_make_capacity_changed",
+            "duplicate_actual_caller_source_site","missing_actual_caller_source_site"],
         "different actual adjacent source/IR refusal controls")
     req("Cargo.toml" in census and "src/main.rs" in census and "go2rust-manifest.json" in census
         and "go2rust-append-profile.json" not in census

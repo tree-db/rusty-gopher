@@ -37,13 +37,13 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = '932e4811328ca905c7a076f1b6bd97a96bd8cec4'
-          test "$(git rev-parse HEAD:internal/compiler)" = '3df6c6061cf48d352f633da62a5dafbeec005347'
+          test "$(git rev-parse HEAD:internal/compiler)" = '5a9d430fa06e44387f1d6d8bf105ce5b4ba2dbb8'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = '8f8f12636a94ad6d5ea8fcbb3ec8d2ae518a2066'
           expected="$(printf '%s\n' '.github/workflows/typed-ir-ordinary-no-growth-append.yml' 'internal/compiler/typed_ir_checked_ordinary_no_growth_append.go' 'internal/compiler/typed_ir_checked_ordinary_no_growth_append_test.go' 'internal/compiler/typed_ir_rust_memory.go' 'scripts/verify/verify-ordinary-no-growth-append.py' 'testdata/typed_ir/ordinary_no_growth_append/go.mod.txt' 'testdata/typed_ir/ordinary_no_growth_append/main.go.txt' | LC_ALL=C sort)"
           test "$(git diff --name-only HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
           printf '%s  %s\n' \
-            'ea65727ba255639e7ecf9f7f9cc175dc8ab037d6822d7cb409db950d90ae722f' scripts/verify/verify-ordinary-no-growth-append.py \
+            'f4f6f29dfd37a5d3becb3304255deed2761d36b21c3ed0742ca04f0d6316b7ea' scripts/verify/verify-ordinary-no-growth-append.py \
             'e18915b375d7a9dc00cc88633880d46e59de0263811e1730f79a4a574c5f5139' scripts/verify/verify-neutral-owned-resource-lifecycle.py \
             '6afbf386ea78d67788474bb83a8669d3abb1d3a512781fc136d6933eb87dfe52' testdata/typed_ir/ordinary_no_growth_append/go.mod.txt \
             '0a7f36cb6820f3ad040323a49e93b12176fd6576c03cfba687a3047d2062982c' testdata/typed_ir/ordinary_no_growth_append/main.go.txt \
@@ -102,12 +102,17 @@ jobs:
           go-version: '1.26.3'
           check-latest: false
           cache: false
-      - name: Actual current no-growth checked source/IR diagnostic only
+      - name: Install pinned Rust toolchain (driver independently authenticates binaries)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Actual current ordinary compiler source, fresh Rust D/R and one new original Go source oracle
         shell: bash
         run: |
           set -euo pipefail
           proof="$RUNNER_TEMP/ordinary-no-growth-append-actual-proof"
-          python3 scripts/verify/verify-ordinary-no-growth-append.py --repository "$GITHUB_WORKSPACE" --evidence "$proof" --diagnostic-only
+          python3 scripts/verify/verify-ordinary-no-growth-append.py --repository "$GITHUB_WORKSPACE" --evidence "$proof"
           test -f "$proof/RESULT.json"
           test ! -e "$proof/STOP.json"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
