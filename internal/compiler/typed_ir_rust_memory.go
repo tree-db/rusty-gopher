@@ -730,19 +730,25 @@ func (e irRustEmitter) memoryAppend(i IRInstr) (string, bool, error) {
 	}
 	classes:=e.p.Compiler.heapClasses
 	defaultGlobal:=classes==""
-	if defaultGlobal{classes=e.defaultGlobalSelfAppendClasses(i)}
-	if classes==""{
+	var noGrowth *typedIRCheckedNoGrowthAppendProof
+	if defaultGlobal{
+		noGrowth=e.checkedOrdinaryNoGrowthAppend(i)
+		if noGrowth==nil{classes=e.defaultGlobalSelfAppendClasses(i)}
+	}
+	if classes==""&&noGrowth==nil{
 		return "", true, fmt.Errorf("typed memory: append needs the authenticated Go target heap-growth profile")
 	}
 	layout, ok := concreteGoMemoryLayout(e.p.Types[x.Elem].Go, types.SizesFor("gc", "amd64"))
 	if !ok {
 		return "", true, fmt.Errorf("typed memory: append element target layout is unresolved")
 	}
-	if defaultGlobal&&(layout.Width<=0||layout.Scan||e.p.GoSizes==nil||e.p.GoSizes.Sizeof(e.p.Types[x.Elem].Go)!=layout.Width){
+	if defaultGlobal&&noGrowth==nil&&(layout.Width<=0||layout.Scan||e.p.GoSizes==nil||e.p.GoSizes.Sizeof(e.p.Types[x.Elem].Go)!=layout.Width){
 		return "", true, fmt.Errorf("typed memory: append needs the authenticated Go target heap-growth profile")
 	}
-	grow := fmt.Sprintf("|old, new_len| crate::go_memory::qualified_heap_capacity(old, new_len, %d, %t, &[%s])",
-		layout.Width, layout.Scan, classes)
+	grow := "|_, _| panic!(\"checked ordinary no-growth append proof reached growth\")"
+	if noGrowth==nil{
+		grow=fmt.Sprintf("|old, new_len| crate::go_memory::qualified_heap_capacity(old, new_len, %d, %t, &[%s])",layout.Width,layout.Scan,classes)
+	}
 	if i.Spread {
 		if len(i.Inputs) != 2 {
 			return "", true, fmt.Errorf("typed memory: append spread needs one evaluated sequence")

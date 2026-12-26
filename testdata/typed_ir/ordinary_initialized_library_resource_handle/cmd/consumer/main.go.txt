@@ -1,0 +1,39 @@
+package main
+
+import (
+    "fmt"
+    "os"
+    "example.test/libraryhandle/lib"
+)
+func own(v []byte) []byte {
+    if v==nil{return nil}
+    out:=make([]byte,len(v));copy(out,v);return out
+}
+func observe(label string,v []byte) {
+    fmt.Fprintf(os.Stderr,"%s nil=%t len=%d bytes=%x\n",label,v==nil,len(v),v)
+}
+func main() {
+    fmt.Fprintf(os.Stderr,"nil-open %t\n",lib.Open(0,false)==nil)
+    {
+        h:=lib.Open(7,true)
+        fmt.Fprintf(os.Stderr,"first-epoch %d\n",h.Epoch())
+        held:=own(h.Read());observe("held-before",held)
+        fmt.Fprintf(os.Stderr,"set %t\n",h.Set(42))
+        observe("new-after",own(h.Read()))
+        observe("held-after",held)
+        fmt.Fprintf(os.Stderr,"close %t %t\n",h.Close(),h.Close())
+        observe("post-close",own(h.Read()))
+        fmt.Fprintf(os.Stderr,"set-closed %t\n",h.Set(8))
+    }
+    {
+        h:=lib.Open(8,true)
+        fmt.Fprintf(os.Stderr,"second-epoch %d\n",h.Epoch())
+        observe("second",own(h.Read()))
+    }
+    {
+        h:=lib.Open(9,true)
+        fmt.Fprintf(os.Stderr,"third-epoch %d\n",h.Epoch())
+        observe("third",own(h.Read()))
+        fmt.Fprintf(os.Stderr,"third-close %t\n",h.Close())
+    }
+}

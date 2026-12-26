@@ -1,0 +1,39 @@
+package lib
+
+var retired int64
+type embedded struct{}
+func (*embedded) Promoted() int64 {return 99}
+
+type PromotedReader struct { embedded }
+func OpenPromoted() *PromotedReader {return nil}
+
+type Reader struct {
+    data []byte
+    closed bool
+    epoch int64
+}
+func Open(value byte, ok bool) *Reader {
+    if !ok{return nil}
+    return &Reader{data:[]byte{value,255},epoch:retired}
+}
+func (r *Reader) Set(value byte) bool {
+    if r.closed{return false}
+    r.data[0]=value
+    return true
+}
+func (r *Reader) Read() []byte {
+    if r.closed{return nil}
+    return r.data
+}
+func (r *Reader) Close() bool {
+    if r.closed{return false}
+    r.closed=true
+    retired++
+    return true
+}
+func (r *Reader) Epoch() int64 {return r.epoch}
+
+func (r Reader) ValueReceiver() int64 {return r.epoch}
+func (r *Reader) Raw() *Reader {return r}
+func NotPointer() int64 {return 0}
+func BadPointer() *int64 {return nil}
