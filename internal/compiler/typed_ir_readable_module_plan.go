@@ -60,10 +60,10 @@ type typedIRReadablePackageCandidate struct{
 	goPath,base string
 }
 
-func typedIRReadablePackageDisambiguation(c typedIRReadablePackageCandidate,used map[string]bool,preferPrefixed bool)string{
+func typedIRReadablePackageDisambiguation(c typedIRReadablePackageCandidate,availableRoot func(string)bool,preferPrefixed bool)string{
 	available:=func(n string)(string,bool){
 		n=typedIRReadableRootFit(n)
-		return n,typedIRReadableRootNameAllowed(n)&&!used[n]
+		return n,availableRoot(n)
 	}
 	if preferPrefixed{
 		if n,ok:=available("pkg_"+c.base);ok{return n}
@@ -101,7 +101,7 @@ type typedIRReadableModulePaths struct{
 	explicitCounterparts map[string]bool
 }
 
-func (paths typedIRReadableModulePaths) claim(file string,explicitCounterpart bool)error{
+func (paths typedIRReadableModulePaths) check(file string,explicitCounterpart bool)error{
 	if file==""||file=="."||file==".."||path.IsAbs(file)||path.Clean(file)!=file||
 		strings.HasPrefix(file,"../")||strings.Contains(file,"\\")||
 		strings.ContainsRune(file,0){
@@ -133,6 +133,10 @@ func (paths typedIRReadableModulePaths) claim(file string,explicitCounterpart bo
 	for dir:=path.Dir(file);dir!=".";dir=path.Dir(dir){
 		if paths.files[dir]{return fmt.Errorf("readable module plan generated file/directory collision at %q",dir)}
 	}
+	return nil
+}
+func (paths typedIRReadableModulePaths) claim(file string,explicitCounterpart bool)error{
+	if err:=paths.check(file,explicitCounterpart);err!=nil{return err}
 	paths.files[file]=true
 	if explicitCounterpart{paths.explicitCounterparts[file]=true}
 	for dir:=path.Dir(file);dir!=".";dir=path.Dir(dir){paths.dirs[dir]=true}
@@ -256,18 +260,29 @@ func planTypedIRReadableModules(p *IRProgram, reservedRoots, generatedPaths []st
 	}
 	if len(fileOwners)!=len(p.Files)-1{return nil,fmt.Errorf("readable module plan does not own all emitted source files")}
 	sort.Slice(candidates,func(i,j int)bool{return candidates[i].goPath<candidates[j].goPath})
+	// This is the common ancestor of all root filename candidates. Reject
+	// once rather than search indefinitely if an inventory occupies it.
+	if physical.files["src"]{return nil,fmt.Errorf("readable module plan generated file occupies root source directory")}
+	// Root aliases are physical filenames as well as module identifiers.
+	// A generated directory such as src/tiling.rs/data can occupy the
+	// desired filename without declaring any module named tiling.
+	// Test availability without mutating the path ledger, for EVERY
+	// fitted plain, prefix, path or digest/suffix candidate.
+	availableRoot:=func(name string)bool{
+		return typedIRReadableRootNameAllowed(name)&&!usedRoots[name]&&physical.check("src/"+name+".rs",false)==nil
+	}
 	// Reserve the unique uncontested names across the full graph before
 	// allocating any disambiguating suffixes.
 	for _,c:=range candidates{
 		plain:=typedIRReadableRootFit(c.base)
-		if bases[c.base]==1&&typedIRReadableRootNameAllowed(plain)&&!usedRoots[plain]{
+		if bases[c.base]==1&&availableRoot(plain){
 			plan.packages[c.id]=plain
 			usedRoots[plain]=true
 		}
 	}
 	for _,c:=range candidates{
 		if plan.packages[c.id]!=""{continue}
-		n:=typedIRReadablePackageDisambiguation(c,usedRoots,bases[c.base]==1)
+		n:=typedIRReadablePackageDisambiguation(c,availableRoot,bases[c.base]==1)
 		plan.packages[c.id]=n
 		usedRoots[n]=true
 	}

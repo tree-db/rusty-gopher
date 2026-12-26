@@ -230,6 +230,7 @@ func TestTypedIRReadableModulePlannerReservesActualGeneratedPaths(t *testing.T){
 	for _,bad:=range [][]string{
 		{"src/go/main.rs"}, // existing physical source counterpart
 		{"src/go"}, // existing physical source counterpart parent
+		{"src"}, // every possible physical root filename has a file ancestor
 		{"src/go/main.rs/foreign.rs"}, // existing counterpart becomes a directory
 		{"src/other.rs","src/other.rs/child.rs"}, // malformed generated assets
 		{"src/other.rs","src/other/mod.rs"}, // ambiguous root module assets
@@ -433,4 +434,24 @@ func main(){println(child.Value())}
 			t.Fatalf("nested generated implicit ambiguity accepted: %v",err)
 		}
 	}
+}
+
+func TestTypedIRReadableModulePlannerSkipsOccupiedRootFilenameDirectories(t *testing.T){
+	p:=readableModulePlannerSource(t,readableModulePlannerFixture(false))
+	assets:=[]string{"src/tiling.rs/data","src/right_util.rs/data","src/tiling_right_util.rs/data"}
+	plan,err:=planTypedIRReadableModules(p,nil,assets)
+	if err!=nil{t.Fatalf("physical asset directories have available readable root alternatives: %v",err)}
+	packages,_:=readableModulePlannerByPath(p,plan)
+	if packages["example.test/tiling"]!="pkg_tiling"||
+		packages["example.test/tiling/right/util"]!="example_test_tiling_right_util"||
+		packages["example.test/tiling/keeper"]!="left_util"{
+		t.Fatalf("physical root availability did not guide plain/path fallback names: %v",packages)
+	}
+	// Checking a candidate is non-mutating; failed and successful probes
+	// must not take a filename away from subsequent allocation.
+	ledger:=typedIRReadableModulePaths{files:map[string]bool{},dirs:map[string]bool{},explicitCounterparts:map[string]bool{}}
+	if err:=ledger.claim("src/occupied.rs/data",false);err!=nil{t.Fatal(err)}
+	if err:=ledger.check("src/occupied.rs",false);err==nil{t.Fatal("physical directory accepted as root file candidate")}
+	if err:=ledger.check("src/available.rs",false);err!=nil{t.Fatal(err)}
+	if err:=ledger.claim("src/available.rs",false);err!=nil{t.Fatalf("availability probe mutated actual path ownership: %v",err)}
 }
