@@ -278,13 +278,21 @@ func prepareTypedIRFrozenArraysAudited(p *IRProgram,q *typedIRInterfacePlanner,s
          if inst==nil||inst.External||inst.Decl!=worker.Decl||inst.Origin!=p.Symbols[i.Symbol].Object||len(inst.Args)!=0||inst.Package!=p.SourcePackage(worker.Package){return audit.reject("direct worker graph instance")}
          if _,known:=plan.workers[worker];!known{
            roots:=map[IRSymbolID]bool{}
+           // Bound all compiler-added inline snapshots captured by one
+           // worker together, not just each individual array.
+           remaining:=int64(16384)
            for _,pl:=range worker.Places[1:]{
              if pl.Symbol==0{continue}
              if int(pl.Symbol)>=len(p.Symbols){return audit.reject("worker place symbol identity")}
              sy:=p.Symbols[pl.Symbol]
              if sy.Kind!=IRSymbolVar||!sy.Global&&!sy.External{continue}
              if sy.External||sy.Type==0||int(sy.Type)>=len(p.Types)||sy.Package!=entry.Package{return audit.reject("worker nonlocal or external source global")}
-             if _,ok:=typedIRFrozenArrayType(p,p.Types[sy.Type].Go);!ok{return audit.reject("worker global not fixed scalar array")}
+             array,ok:=typedIRFrozenArrayType(p,p.Types[sy.Type].Go);if !ok{return audit.reject("worker global not fixed scalar array")}
+             if !roots[sy.ID]{
+               size:=p.GoSizes.Sizeof(array)
+               if size<=0||size>remaining{return audit.reject("worker frozen array capture budget")}
+               remaining-=size
+             }
              roots[sy.ID]=true;allRoots[sy.ID]=true
            }
            plan.workers[worker]=roots

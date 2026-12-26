@@ -1,10 +1,45 @@
 package compiler
 
 import(
+ "go/ast"
+ "go/parser"
+ "go/token"
+ "go/types"
+ "os"
+ "path/filepath"
  "runtime"
  "strings"
  "testing"
 )
+
+// Unlike the synthetic body-diagnostic fixture, this source proof
+// rechecks physical parser bytes. Create and read the exact Go file
+// before checking it, keeping the production snapshot gate mandatory.
+func frozenArrayCheckedPhysicalCommand(t *testing.T,source string)*IRProgram{
+ t.Helper()
+ root,err:=filepath.EvalSymlinks(t.TempDir());if err!=nil{t.Fatal(err)}
+ path:=filepath.Join(root,"program.go")
+ if err=os.WriteFile(path,[]byte(source),0600);err!=nil{t.Fatal(err)}
+ raw,err:=os.ReadFile(path);if err!=nil{t.Fatal(err)}
+ if string(raw)!=source{t.Fatal("different physical Go source fixture")}
+ fs:=token.NewFileSet()
+ file,err:=parser.ParseFile(fs,path,raw,parser.SkipObjectResolution);if err!=nil{t.Fatal(err)}
+ info:=&types.Info{
+  Types:map[ast.Expr]types.TypeAndValue{},Defs:map[*ast.Ident]types.Object{},
+  Uses:map[*ast.Ident]types.Object{},Selections:map[*ast.SelectorExpr]*types.Selection{},
+  Scopes:map[ast.Node]*types.Scope{},Implicits:map[ast.Node]types.Object{},
+  Instances:map[*ast.Ident]types.Instance{},FileVersions:map[*ast.File]string{},
+ }
+ sizes:=types.SizesFor("gc","amd64")
+ conf:=types.Config{GoVersion:"go1.26",Sizes:sizes}
+ pkg,err:=conf.Check("arbitrary/frozen-array",fs,[]*ast.File{file},info);if err!=nil{t.Fatal(err)}
+ q:=&Package{GoPackage:GoPackage{ImportPath:pkg.Path(),Name:pkg.Name(),Dir:root},Type:pkg,Info:info,Files:[]*ast.File{file},State:2}
+ compiler:=&Compiler{root:root,fs:fs,pkgs:map[string]*Package{pkg.Path():q}}
+ p,err:=newTypedIRProgram(compiler,map[*ast.File][]byte{file:raw});if err!=nil{t.Fatal(err)}
+ p.GoSizes=sizes;p.StockPaths=map[string]bool{}
+ if err=p.checkSourceSnapshot();err!=nil{t.Fatal(err)}
+ return p
+}
 
 func TestTypedIRFrozenArrayWorkerScope(t *testing.T){
  rows:=[]struct{name,source string;qualified,complex bool}{
@@ -101,6 +136,15 @@ func main(){
  println(<-out)
 }
 `,false,false},
+  {"aggregate-capture-budget",`package main
+var left [2048]int
+var right [2048]int
+func worker(out chan int){out<-left[0]+right[0]}
+func main(){
+ left[0]=3;right[0]=4
+ out:=make(chan int);go worker(out);println(<-out)
+}
+`,false,false},
   {"worker-helper-global",`package main
 var values [3]int
 func read()int{return values[1]}
@@ -110,7 +154,7 @@ func main(){values[1]=3;out:=make(chan int);go worker(out);println(<-out)}
  }
  for _,row:=range rows{
   t.Run(row.name,func(t *testing.T){
-   p:=diagnosticCheckedCommand(t,row.source)
+   p:=frozenArrayCheckedPhysicalCommand(t,row.source)
    p.StockProfile=&typedIRStockProfile{GoRoot:runtime.GOROOT(),GoVersion:"go1.26.3",GoOS:"linux",GoArch:"amd64",GoAMD64:"v1"}
    b,err:=prepareTypedIRReachableFunctions(p);if err!=nil{t.Fatal(err)}
    if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal(err)}
@@ -131,6 +175,7 @@ func main(){values[1]=3;out:=make(chan int);go worker(out);println(<-out)}
    if strings.HasPrefix(row.name,"entry-reentry-")&&audit.reason!="unknown callable route or alternate entry invocation"{
      t.Fatalf("reentry did not encounter the actual entry-call fence: %s",audit.reason)
    }
+   if row.name=="aggregate-capture-budget"&&audit.reason!="worker frozen array capture budget"{t.Fatalf("aggregate capture did not encounter the actual budget: %s",audit.reason)}
    if row.qualified{
      for site,spawn:=range plan.spawns{
        if len(spawn.roots)!=1||!plan.root(p.Function(spawn.instruction.Symbol),spawn.roots[0]){t.Fatal("different actual frozen root")}

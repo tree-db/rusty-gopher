@@ -5,7 +5,7 @@
   "upstream": "golang/go",
   "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
   "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
-  "purpose": "Fresh generic immutable parent array snapshots into direct worker TLS, exact source/IR no post-spawn write or alias, ordinary parent complex aggregate/map coexistence. Prior cplx5 contextual only; no old execution. Includes a fresh race-free gated alternate-entry adverse to enforce the no-reentry proof.",
+  "purpose": "Fresh generic immutable parent array snapshots into direct worker TLS, exact source/IR no post-spawn write or alias, ordinary parent complex aggregate/map coexistence. Prior cplx5 contextual only; no old execution. Includes a fresh race-free gated alternate-entry adverse to enforce the no-reentry proof. Bounds aggregate compiler-added physical snapshot bytes per worker, with a fresh multi-root adverse.",
   "prior_native": {
     "pr": 1057,
     "run": 51837271854,
@@ -93,6 +93,11 @@
     {
       "id": "entry-reentry-gated",
       "neutral_source": "package main\nvar values [2]int\nvar phase int\nfunc worker(out chan int,gate chan bool){<-gate;out<-values[1]}\nfunc main(){\n if phase!=0{values[1]=17;return}\n values[1]=4\n out:=make(chan int);gate:=make(chan bool)\n go worker(out,gate)\n phase=1;main()\n gate<-true\n println(<-out)\n}\n",
+      "expected_refusal_detail": "go worker accesses shared source global storage"
+    },
+    {
+      "id": "aggregate-capture-budget",
+      "neutral_source": "package main\nvar left [2048]int\nvar right [2048]int\nfunc worker(out chan int){out<-left[0]+right[0]}\nfunc main(){\n left[0]=3;right[0]=4\n out:=make(chan int);go worker(out);println(<-out)\n}\n",
       "expected_refusal_detail": "go worker accesses shared source global storage"
     }
   ]
