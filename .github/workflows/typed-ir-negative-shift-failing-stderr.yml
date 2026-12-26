@@ -1,0 +1,118 @@
+name: Ordinary typed-IR negative shift with failing diagnostic stderr
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-negative-shift-failing-stderr.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/verify-typed-ir-negative-shift-stderr.py'
+      - 'testdata/typed_ir/negative-shift-failing-stderr/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-negative-shift-failing-stderr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  negative-shift:
+    # Historical original integration qualification only; do not replay in later integration trains.
+    name: Historical / fresh checked negative shift failing stderr status
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/typed-ir-thirtysecond-negative-shift-proof' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - uses: ./.github/actions/toolchain
+      - name: Qualify a fresh signed runtime trap under failing stderr
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 652fb6a4c684d4dd60ad55effe3e71aaeb0b9067
+          EXPECTED_PREVIOUS_HEAD: 6df8e97af2c8094c61850ae23e434f29697d5be4
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 3c16b713fa3ae2297dd857e99d60e6fe25e80347
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^2^1)" = "$EXPECTED_PREVIOUS_HEAD"
+          test "$(git rev-parse "$EXPECTED_PREVIOUS_HEAD^{tree}")" = 544da834002909ca11faf1960a15e52b19fa9aa9
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only "$EXPECTED_PREVIOUS_HEAD" "$EVENT_HEAD")" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-negative-shift-failing-stderr.yml' \
+            'internal/compiler/runtime/typed_ir_goexit.rs' \
+            'scripts/verify/verify-typed-ir-negative-shift-stderr.py' \
+            'testdata/typed_ir/negative-shift-failing-stderr/main.go')"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-negative-shift-failing-stderr.yml' \
+            '.github/workflows/typed-ir-negative-shift-language-trap.yml' \
+            'internal/compiler/runtime/go_native_derived_copy.rs' \
+            'internal/compiler/runtime/typed_ir_goexit.rs' \
+            'internal/compiler/runtime/typed_ir_negative_shift_test.rs' \
+            'internal/compiler/typed_ir_archived_resource_foreign_test.go' \
+            'internal/compiler/typed_ir_diagnostic_emission.go' \
+            'internal/compiler/typed_ir_negative_shift.go' \
+            'internal/compiler/typed_ir_negative_shift_test.go' \
+            'internal/compiler/typed_ir_owned_projected_constructor_source.go' \
+            'internal/compiler/typed_ir_owned_projected_constructor_source_test.go' \
+            'internal/compiler/typed_ir_panic_defer_context_test.go' \
+            'internal/compiler/typed_ir_rust.go' \
+            'internal/compiler/typed_ir_selected_source_use.go' \
+            'scripts/verify/verify-typed-ir-negative-shift-stderr.py' \
+            'scripts/verify/verify-typed-ir-negative-shift.py' \
+            'testdata/typed_ir/negative-shift-failing-stderr/main.go' \
+            'testdata/typed_ir/negative-shift-language-trap/manifest.json')"
+          test "$(git rev-parse HEAD:.github/workflows/typed-ir-negative-shift-language-trap.yml)" = d2cbcb2cbe8618a0cdf681b8cbf50c24ae843577
+          test "$(git rev-parse HEAD:internal/compiler/runtime/typed_ir_goexit.rs)" = 89a66a6f2fbcab61d2dfe6db320be3f104744859
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_negative_shift.go)" = 593238854d2f108de6e92d77f3f3af5113e7fc64
+          test "$(git rev-parse HEAD:scripts/verify/verify-typed-ir-negative-shift-stderr.py)" = 480e0e0648b198b28c5ae3136d3467be2b897003
+          test "$(git rev-parse HEAD:testdata/typed_ir/negative-shift-failing-stderr/main.go)" = 9e8f5b4a05936c31433719832ee6045cb76403f0
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/negative-shift-stderr-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\nprevious_head=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" "$EXPECTED_PREVIOUS_HEAD" > "$tmp/negative-shift-stderr-provenance.txt"
+          python3 -IB scripts/verify/verify-typed-ir-negative-shift-stderr.py --compiler "$tmp/negative-shift-stderr-compiler" --source 'testdata/typed_ir/negative-shift-failing-stderr/main.go' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/negative-shift-stderr-proof"
+      - name: Retain actual fresh failing stderr process evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: negative-shift-failing-stderr-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/negative-shift-stderr-provenance.txt
+            ${{ runner.temp }}/negative-shift-stderr-proof/*.json
+            ${{ runner.temp }}/negative-shift-stderr-proof/*.stdout
+            ${{ runner.temp }}/negative-shift-stderr-proof/*.stderr
+            ${{ runner.temp }}/negative-shift-stderr-proof/*.status
+            ${{ runner.temp }}/negative-shift-stderr-proof/*/*.json
+            ${{ runner.temp }}/negative-shift-stderr-proof/*/*.stdout
+            ${{ runner.temp }}/negative-shift-stderr-proof/*/*.stderr
+            ${{ runner.temp }}/negative-shift-stderr-proof/*/*.status
+            ${{ runner.temp }}/negative-shift-stderr-proof/*/*.d
+            ${{ runner.temp }}/negative-shift-stderr-proof/*/source/*
+            ${{ runner.temp }}/negative-shift-stderr-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/negative-shift-stderr-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/negative-shift-stderr-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/negative-shift-stderr-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/negative-shift-stderr-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/negative-shift-stderr-proof/*/generated/rustfmt.toml

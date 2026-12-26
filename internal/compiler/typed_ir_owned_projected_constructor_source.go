@@ -241,6 +241,16 @@ func typedIROwnedProjectionSourceFenceWithArchiveObservation(p *IRProgram,owner 
  pkg,file,decl,err:=typedIROwnedLifecycleSource(p,origin);if err!=nil{return nil,err}
  d,err:=typedIRDiagnosticDeclarationFor(p,file,decl);if err!=nil{return nil,err}
  if d.origin!=origin||d.Role!="function"||d.BodySHA256==""||d.Generic{return fail("actual checked constructor declaration")}
+ // The hand-owned constructor body is intentionally outside the
+ // normal projected-record-use scan. Do not let that exclusion hide
+ // a checked self-call or self callable-value reference.
+ if pkg.Info==nil||decl.Body==nil{return fail("actual checked constructor source body")}
+ selfReference:=false
+ ast.Inspect(decl.Body,func(n ast.Node)bool{
+  if id,ok:=n.(*ast.Ident);ok&&pkg.Info.Uses[id]==origin{selfReference=true;return false}
+  return !selfReference
+ })
+ if selfReference{return fail("checked constructor self-reference outside fresh direct record projection")}
  sig,ok:=origin.Type().(*types.Signature)
  errorType:=types.Universe.Lookup("error").Type()
  if !ok||sig.Recv()!=nil||sig.Variadic()||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0||

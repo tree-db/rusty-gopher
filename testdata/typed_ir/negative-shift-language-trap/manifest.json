@@ -1,0 +1,69 @@
+{
+  "schema": "rusty-gopher-ordinary-negative-shift/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "rust": "1.93.1",
+  "runtime_GOTRACEBACK": "none",
+  "purpose": "Fresh body-origin signed negative shift with actual pending direct deferred calls (nested and argument-evaluation cases) and nonnegative direct ordinary return. Exact status/first-line stderr only; no recover/repanic/general unwind/default trace grant. Fresh adjacent unsupported active runtime shifts refuse before generated output. All source newly authored; no historical native or Rust.",
+  "cases": [
+    {
+      "id": "nested",
+      "source": "package main\nfunc note(n int){println(n)}\nfunc crash(n int){defer note(31);println(30);v:=int32(1);println(v<<n);println(32)}\nfunc caller(n int){defer note(21);println(20);crash(n);println(22)}\nfunc main(){defer note(11);println(10);caller(-1);println(12)}\n",
+      "exit": 2,
+      "stderr": "10\n20\n30\n31\n21\n11\npanic: runtime error: negative shift amount\n"
+    },
+    {
+      "id": "registration",
+      "source": "package main\nfunc note(n int){println(n)}\nfunc main(){defer note(1);x:=4;n:=int8(-1);println(7);defer note(x<<n);println(8)}\n",
+      "exit": 2,
+      "stderr": "7\n1\npanic: runtime error: negative shift amount\n"
+    },
+    {
+      "id": "named-right",
+      "source": "package main\ntype Count int8\nfunc note(n int){println(n)}\nfunc crash(n Count){v:=int64(-8);println(v>>n)}\nfunc main(){defer note(41);println(40);crash(-1);println(42)}\n",
+      "exit": 2,
+      "stderr": "40\n41\npanic: runtime error: negative shift amount\n"
+    },
+    {
+      "id": "normal",
+      "source": "package main\nfunc note(n int){println(n)}\nfunc plain(n int){v:=2;println(v<<n)}\nfunc normal(n int)(v int){defer note(3);base:=4;v=base<<n;return}\nfunc main(){plain(1);println(normal(2));v:=uint32(1);n:=uint(33);println(v<<n)}\n",
+      "exit": 0,
+      "stderr": "4\n3\n16\n0\n"
+    },
+    {
+      "id": "deferred-shift",
+      "source": "package main\nfunc note(n int){v:=1;println(v<<n)}\nfunc main(){defer note(1);x:=4;n:=-1;println(x<<n)}\n",
+      "exit": 2,
+      "stderr": "2\npanic: runtime error: negative shift amount\n",
+      "refusal": "negative signed shift may unwind a deferred source frame outside the checked language-trap profile"
+    },
+    {
+      "id": "deferred-division",
+      "source": "package main\nfunc note(n int){println(12/n)}\nfunc main(){defer note(1);x:=4;n:=-1;println(x<<n)}\n",
+      "exit": 2,
+      "stderr": "12\npanic: runtime error: negative shift amount\n",
+      "refusal": "negative signed shift may unwind a deferred source frame outside the checked language-trap profile"
+    },
+    {
+      "id": "dynamic-defer",
+      "source": "package main\nfunc note(n int){println(n)}\nfunc main(){f:=note;defer f(1);x:=4;n:=-1;println(x<<n)}\n",
+      "exit": 2,
+      "stderr": "1\npanic: runtime error: negative shift amount\n",
+      "refusal": "negative signed shift may unwind a deferred source frame outside the checked language-trap profile"
+    },
+    {
+      "id": "deferred-recursion",
+      "source": "package main\nfunc note(n int){if n>0{note(n-1)}}\nfunc main(){defer note(1);x:=4;n:=-1;println(x<<n)}\n",
+      "exit": 2,
+      "stderr": "panic: runtime error: negative shift amount\n",
+      "refusal": "negative signed shift may unwind a deferred source frame outside the checked language-trap profile"
+    },
+    {
+      "id": "pointer-storage",
+      "source": "package main\nfunc note(n int){println(n)}\nfunc main(){defer note(1);x:=4;p:=&x;n:=-1;println(*p<<n)}\n",
+      "exit": 2,
+      "stderr": "1\npanic: runtime error: negative shift amount\n",
+      "refusal": "negative signed shift may unwind a deferred source frame outside the checked language-trap profile"
+    }
+  ]
+}
