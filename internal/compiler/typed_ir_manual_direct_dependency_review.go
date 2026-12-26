@@ -260,6 +260,50 @@ func typedIRManualDependencyMatchesMaintenance(source typedIRManualDependencySou
         source.DeclarationSHA256==row.DeclarationSHA256&&source.BodySHA256==row.BodySHA256&&source.GoSignature==row.GoSignature
 }
 
+// The sidecar only observes checked source declaration identities. Index
+// actual package-file membership once and hash each captured file once;
+// do not compute an unused optional manual contract for these rows.
+// Standalone diagnostic admission and manual contract validation retain
+// their independent paths.
+func typedIRManualDependencyDiagnosticDeclarations(p *IRProgram)([]typedIRDiagnosticDeclaration,error){
+    fail:=func()([]typedIRDiagnosticDeclaration,error){return nil,fmt.Errorf("unproved actual checked diagnostic declaration")}
+    if p==nil||p.Compiler==nil||p.Compiler.fs==nil||len(p.Files)<2{return fail()}
+    memberships:=map[*Package]map[*ast.File]int{}
+    seen:=map[string]bool{}
+    rows:=[]typedIRDiagnosticDeclaration{}
+    for j,file:=range p.Files[1:]{
+        id:=IRFileID(j+1)
+        if file.ID!=id||file.AST==nil||file.Source==nil||p.fileIDs[file.AST]!=id{return fail()}
+        var pkg *Package
+        var fileSHA string
+        declarations:=map[*ast.FuncDecl]bool{}
+        for _,node:=range file.AST.Decls{
+            decl,ok:=node.(*ast.FuncDecl);if !ok{continue}
+            if decl==nil||decl.Name==nil||declarations[decl]{return fail()}
+            declarations[decl]=true
+            if pkg==nil{
+                pkg=p.SourcePackage(file.Package)
+                if file.Path==""||pkg==nil||pkg.Type==nil||pkg.Info==nil||p.packageIDs[pkg.Type]!=file.Package||p.Packages[file.Package].Path!=pkg.Type.Path(){return fail()}
+                members:=memberships[pkg]
+                if members==nil{
+                    members=map[*ast.File]int{}
+                    for _,selected:=range pkg.Files{members[selected]++}
+                    memberships[pkg]=members
+                }
+                if members[file.AST]!=1{return fail()}
+                fileSHA=typedIRManualDigest(file.Source)
+            }
+            row,err:=typedIRDiagnosticDeclarationChecked(p,id,decl,pkg,fileSHA,false)
+            if err!=nil{return nil,err}
+            if seen[row.ID]{return nil,fmt.Errorf("duplicate actual diagnostic declaration identity %s",row.ID)}
+            seen[row.ID]=true
+            rows=append(rows,row)
+        }
+    }
+    sort.Slice(rows,func(i,j int)bool{return rows[i].ID<rows[j].ID})
+    return rows,nil
+}
+
 // Prior observations are only evidence from the already verified previous
 // owned file tree. Invalid or missing evidence never implies unchanged
 // dependencies, and does not participate in the active manual contract.
@@ -298,6 +342,7 @@ func typedIRManualDependencyReadPrevious(raw []byte,prior *typedIRManualMaintena
     }
     if len(expected)==0||len(expected)!=prior.ManualBodies{return nil,false}
     found:=map[string]typedIRManualDependencyOwnerReview{}
+    sources:=map[string]typedIRManualDependencySource{}
     for i,row:=range r.Owners{
         if expected[row.OwnerID]==""||expected[row.OwnerID]!=row.OwnerBodySHA256||
             i>0&&r.Owners[i-1].OwnerID>=row.OwnerID||row.Direct==nil||row.UnknownSites==nil||row.Changes==nil||
@@ -305,6 +350,8 @@ func typedIRManualDependencyReadPrevious(raw []byte,prior *typedIRManualMaintena
         for j,d:=range row.Direct{
             if !typedIRManualDependencyValidSource(d.Source)||len(d.Sites)==0||j>0&&row.Direct[j-1].Source.ID>=d.Source.ID{return nil,false}
             if declaration,exists:=maintained[d.Source.ID];exists&&!typedIRManualDependencyMatchesMaintenance(d.Source,declaration){return nil,false}
+            if previous,exists:=sources[d.Source.ID];exists&&previous!=d.Source{return nil,false}
+            sources[d.Source.ID]=d.Source
             for _,site:=range d.Sites{if !typedIRManualDependencyValidSite(site){return nil,false}}
         }
         for _,u:=range row.UnknownSites{if !typedIRManualDependencyUnknownKind(u.Kind)||!typedIRManualDependencyValidSite(u.Site){return nil,false}}
@@ -353,7 +400,7 @@ func(t *typedIRManualMaintenanceTxn) directDependencyReview(r *typedIRManualMain
         t.original==nil||t.p.manualPlan!=t.original||t.candidate!=nil||t.opts.Candidate!=""||len(r.Promoted)!=0||r.ManualBodies!=len(t.original.decls){
         return nil,fmt.Errorf("direct dependency review requires actual active ordinary v1 manual body ownership")
     }
-    rows,err:=typedIRDiagnosticDeclarations(t.p);if err!=nil{return nil,err}
+    rows,err:=typedIRManualDependencyDiagnosticDeclarations(t.p);if err!=nil{return nil,err}
     inventory:=map[*types.Func]typedIRDiagnosticDeclaration{}
     for _,row:=range rows{
         if row.origin==nil{return nil,fmt.Errorf("different actual manual dependency source inventory")}

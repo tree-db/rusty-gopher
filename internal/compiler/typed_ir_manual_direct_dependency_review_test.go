@@ -319,3 +319,119 @@ func main(){println(ledger.Normalize(3), dep.Adjust(2))}
         missing(out)
     }
 }
+
+func TestTypedIRManualDirectDependencySharedTargetAndBulkInventory(t *testing.T){
+    root,err:=filepath.EvalSymlinks(t.TempDir())
+    if err!=nil||!filepath.IsAbs(root){t.Fatal("could not establish private physical source root",err)}
+    raw,err:=typedIRGoOutput(root,"env","-json","GOVERSION","GOOS","GOARCH","GOFLAGS","GOEXPERIMENT")
+    var env typedIRGoEnvironment
+    if err!=nil||json.Unmarshal(raw,&env)!=nil||env.GOVERSION!="go1.26.3"||env.GOOS!="linux"||env.GOARCH!="amd64"||
+        env.GOFLAGS!=""||env.GOEXPERIMENT!=""{t.Skip("ordinary manual direct dependency inventory requires pinned source profile")}
+    source:=filepath.Join(root,"source")
+    const module="example.test/manualsharedsource"
+    const prefix="go.func/v1:"+module+"/library#"
+    const goBody=`package library
+func shared(value int64)int64{return value+1}
+func First(value int64)int64{return shared(value)+2}
+func Second(value int64)int64{return shared(value)+3}
+`
+    const handFirst=`pub(super) fn invoke(value: super::Arg0) -> super::Result0 { value.wrapping_add(3) }
+`
+    const handSecond=`pub(super) fn invoke(value: super::Arg0) -> super::Result0 { value.wrapping_add(4) }
+`
+    files:=map[string]string{
+        "go.mod":"module "+module+"\n\ngo 1.23\n",
+        "cmd/demo/main.go":"package main\nimport \""+module+"/library\"\nfunc main(){println(library.First(2),library.Second(3))}\n",
+        "library/values.go":goBody,
+        "manual/first.rs":handFirst,
+        "manual/second.rs":handSecond,
+        "manual/adapters.json":`{"schema":"go2rust-manual-adapters/v1","adapters":[
+          {"package":"`+module+`/library","go_file":"library/values.go","go_sha256":"`+typedIRManualDigest([]byte(goBody))+`",
+           "function":"First","rust_file":"first.rs","rust_sha256":"`+typedIRManualDigest([]byte(handFirst))+`","args":["value"]},
+          {"package":"`+module+`/library","go_file":"library/values.go","go_sha256":"`+typedIRManualDigest([]byte(goBody))+`",
+           "function":"Second","rust_file":"second.rs","rust_sha256":"`+typedIRManualDigest([]byte(handSecond))+`","args":["value"]}]}`,
+    }
+    for rel,body:=range files{
+        path:=filepath.Join(source,filepath.FromSlash(rel))
+        if err=os.MkdirAll(filepath.Dir(path),0700);err!=nil{t.Fatal(err)}
+        if err=os.WriteFile(path,[]byte(body),0600);err!=nil{t.Fatal(err)}
+    }
+    for key,value:=range map[string]string{"GOENV":"off","GOWORK":"off","GOFLAGS":"","GOEXPERIMENT":"","GOOS":"linux","GOARCH":"amd64",
+        "GOAMD64":"v1","CGO_ENABLED":"0","GOTOOLCHAIN":"local","GOTELEMETRY":"off","GODEBUG":"","GOFIPS140":"off",
+        "GOCACHEPROG":"","GOPROXY":"off","GONOPROXY":"none","GOSUMDB":"off","GOVCS":"*:off"}{t.Setenv(key,value)}
+    p,err:=loadTypedIR(source,"./cmd/demo","omit")
+    if err!=nil{t.Fatal("actual checked source inventory",err)}
+    standard,err:=typedIRDiagnosticDeclarations(p)
+    if err!=nil{t.Fatal(err)}
+    bulk,err:=typedIRManualDependencyDiagnosticDeclarations(p)
+    if err!=nil||len(bulk)!=len(standard){t.Fatal("different bulk checked inventory",err)}
+    contracts:=0
+    for j,row:=range standard{
+        if row.ManualContract!=nil{contracts++}
+        row.ManualContract=nil
+        if bulk[j]!=row{t.Fatal("bulk row changed checked source evidence",row.ID)}
+    }
+    if contracts==0{t.Fatal("control did not exercise ordinary optional contract encoding")}
+    // Duplicate actual package membership or declaration membership must
+    // still fail closed in the bulk path, not be hidden by its index.
+    found:=false
+    for _,file:=range p.Files[1:]{
+        if file.Path!="library/values.go"{continue}
+        found=true
+        pkg:=p.SourcePackage(file.Package)
+        saved:=pkg.Files
+        pkg.Files=append(pkg.Files,file.AST)
+        _,bulkErr:=typedIRManualDependencyDiagnosticDeclarations(p)
+        pkg.Files=saved
+        if bulkErr==nil{t.Fatal("bulk accepted duplicate package file membership")}
+        savedDecls:=file.AST.Decls
+        file.AST.Decls=append(file.AST.Decls,file.AST.Decls[0])
+        _,bulkErr=typedIRManualDependencyDiagnosticDeclarations(p)
+        file.AST.Decls=savedDecls
+        if bulkErr==nil{t.Fatal("bulk accepted duplicate declaration membership")}
+    }
+    if !found{t.Fatal("missing actual checked shared source file")}
+
+    binary,err:=os.Executable();if err!=nil{t.Fatal(err)}
+    out:=filepath.Join(root,"review")
+    cmd:=exec.Command(binary,"-test.run=^TestTypedIRManualDirectDependencyReviewCLIChild$","--","translate",
+        "--source",source,"--package","./cmd/demo","--backend","typed-ir","--tests","omit","--postprocess","none",
+        "--out",out,"--manual-adapters","manual/adapters.json","--manual-maintain","--manual-dependency-review")
+    cmd.Env=append(os.Environ(),"RG_MANUAL_DIRECT_DEPENDENCY_REVIEW_CHILD=1")
+    var stderr bytes.Buffer
+    cmd.Stderr=&stderr
+    if err=cmd.Run();err!=nil{t.Fatal("actual two-owner ordinary source-only generation",err,stderr.String())}
+    read:=func(name string)[]byte{raw,e:=os.ReadFile(filepath.Join(out,name));if e!=nil{t.Fatal(e)};return raw}
+    sidecar:=read(typedIRManualDirectDependencyReviewPath)
+    prior,err:=typedIRMaintenanceDecode(read(typedIRManualMaintenancePath))
+    if err!=nil{t.Fatal(err)}
+    var report typedIRManualDirectDependencyReport
+    if err=json.Unmarshal(sidecar,&report);err!=nil||len(report.Owners)!=2{t.Fatal("missing actual two-owner observation",err)}
+    left,right:=report.Owners[0],report.Owners[1]
+    if left.OwnerID!=prefix+"First"||right.OwnerID!=prefix+"Second"||len(left.Direct)!=1||len(right.Direct)!=1||
+        left.Direct[0].Source.ID!=prefix+"shared"||left.Direct[0].Source!=right.Direct[0].Source||
+        len(left.Direct[0].Sites)!=1||len(right.Direct[0].Sites)!=1||left.Direct[0].Sites[0]==right.Direct[0].Sites[0]{
+        t.Fatal("actual independent owners did not observe one shared source with distinct sites")
+    }
+    for _,row:=range prior.Declarations{if row.ID==prefix+"shared"{t.Fatal("source-only shared target unexpectedly acquired maintenance row")}}
+    if _,ok:=typedIRManualDependencyReadPrevious(sidecar,prior);!ok{t.Fatal("consistent shared prior source refused")}
+    // Alter one owner's evidence only in memory: each record individually
+    // remains well-shaped but the repeated source ID cannot disagree.
+    for _,alter:=range []func(*typedIRManualDependencySource){
+        func(s *typedIRManualDependencySource){s.BodySHA256=strings.Repeat("a",64)},
+        func(s *typedIRManualDependencySource){s.GoSignature="func(value int64) bool"},
+    }{
+        var adverse typedIRManualDirectDependencyReport
+        if err=json.Unmarshal(sidecar,&adverse);err!=nil{t.Fatal(err)}
+        target:=&adverse.Owners[1].Direct[0].Source
+        alter(target)
+        if *target==left.Direct[0].Source||!typedIRManualDependencyValidSource(*target){t.Fatal("invalid contradictory-source fixture")}
+        bad,e:=json.Marshal(adverse);if e!=nil{t.Fatal(e)}
+        if _,ok:=typedIRManualDependencyReadPrevious(bad,prior);ok{t.Fatal("conflicting repeated source-only dependency accepted")}
+    }
+    if !bytes.Equal(sidecar,read(typedIRManualDirectDependencyReviewPath)){t.Fatal("in-memory control changed physical sidecar")}
+    for rel,body:=range files{
+        actual,e:=os.ReadFile(filepath.Join(source,filepath.FromSlash(rel)))
+        if e!=nil||string(actual)!=body{t.Fatal("source or hand asset modified",rel,e)}
+    }
+}
