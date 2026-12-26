@@ -1,6 +1,6 @@
 package compiler
 
-import ("runtime";"strings";"testing")
+import ("go/types";"runtime";"strings";"testing")
 
 // Exercise the real typed frontend against actual files. The separate target
 // runs fresh neutral programs through Go and independent Rust debug/release.
@@ -109,6 +109,32 @@ func main(){c:=make(chan any);go send(c);x:=(<-c).([2]int);println(x[1],m[1])}
    if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
    shared,err:=prepareTypedIRSharedPointers(p,q)
    if row.count<0{
+     switch row.name{
+     case "address-of-map-header":
+       w:=requireTypedIRGlobalRegionRegression(t,p,q,shared,err,"m")
+       entry:=p.Function(p.Entry)
+       w.op(entry,IRAddress,func(i IRInstr)bool{return len(i.Places)==1&&entry.Places[i.Places[0]].Symbol==w.globals["m"]})
+       w.emit("crate::go_memory::Ptr<","crate::go_map::Map<")
+       return
+     case "map-with-reference-value":
+       w:=requireTypedIRGlobalRegionRegression(t,p,q,shared,err,"m","n")
+       w.op(w.r.census.init,IRAddress,func(i IRInstr)bool{return len(i.Places)==1&&w.r.census.init.Places[i.Places[0]].Symbol==w.globals["n"]})
+       w.emit("crate::go_memory::Ptr<","crate::go_map::Map<")
+       return
+     case "map-escapes-to-unknown-call":
+       // Actual keep is an independently checked direct source helper.
+       w:=requireTypedIRGlobalRegionRegression(t,p,q,shared,err,"m")
+       w.call(p.Function(p.Entry),w.fn("keep"),true)
+       w.emit("crate::go_map::Map<")
+       return
+     case "array-payload-not-in-scalar-family":
+       // The ordinary map region is separate from the independently
+       // checked general shared array payload binding.
+       w:=requireTypedIRGlobalRegionRegression(t,p,q,shared,err,"m")
+       w.send(w.fn("send"),types.NewArray(types.Typ[types.Int],2),false,false,false,1)
+       w.emit("crate::go_map::Map<","crate::go_shared_empty_interface::SharedInterface::boxed")
+       return
+     }
      if err==nil||shared!=nil{t.Fatalf("unexpected admission of map escape: %v",err)}
      return
    }
