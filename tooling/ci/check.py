@@ -156,7 +156,13 @@ def parity(cli):
         recursive_list_capsule(cli, env, native, tools/"cargo", w, outer=True)
         initialized_library_cli_smoke(cli, env, native, tools/"cargo", w)
         initialized_library_cli_smoke(cli, env, native, tools/"cargo", w, owned=True)
-        initialized_library_public_guide_smoke(cli, env, native, tools/"cargo", w)
+        guide_work = w / "public-guide-work"
+        guide_work.mkdir()
+        guide_alias = w / "public-guide-work-link"
+        guide_alias.symlink_to(guide_work, target_is_directory=True)
+        check(guide_alias.is_symlink() and guide_alias.resolve(strict=True) == guide_work.resolve(strict=True),
+              "public guide symlink work-root regression not exercised")
+        initialized_library_public_guide_smoke(cli, env, native, tools/"cargo", guide_alias)
         native_join_tls_smoke(cli, env, native, tools/"rustc", w)
 
 
@@ -242,7 +248,10 @@ def initialized_library_public_guide_smoke(cli, go_env, rust_env, cargo, work):
     # This actual build root deliberately contains a space so Cargo must
     # escape both the dependency target and the external/generated source paths.
     check(census(original) == pins, "different public guide source fixture")
-    where = work / "initialized-library public-guide"
+    # Cargo canonicalizes source and manifest paths. Resolve the actual
+    # work root before deriving all expected physical paths, including
+    # the deliberately symlinked work argument used by the normal smoke.
+    where = work.resolve(strict=True) / "initialized-library public-guide"
     where.mkdir()
     source, library, consumer, target, clean, empty = (where / name for name in
             ("go-source", "library", "consumer", "target", "clean", "empty-path"))
