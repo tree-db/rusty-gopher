@@ -245,9 +245,13 @@ func(x *typedIRRecursiveMethodIndex) resultLookup(i IRInstr,sig *types.Signature
 }
 
 func typedIRRecursiveImmediateMethods(b *typedIRInstanceBindings,p *IRProgram,f *IRFunction,related map[IRTypeID]bool,members map[IRTypeID]typedIRRecursiveSliceMember,files *typedIRRecursiveMethodFileIndex)(map[IRValueID]typedIRRecursiveImmediateMethodSite,error){
+    return typedIRRecursiveImmediateMethodsAudit(b,p,f,related,members,files,nil)
+}
+
+func typedIRRecursiveImmediateMethodsAudit(b *typedIRInstanceBindings,p *IRProgram,f *IRFunction,related map[IRTypeID]bool,members map[IRTypeID]typedIRRecursiveSliceMember,files *typedIRRecursiveMethodFileIndex,audit *string)(map[IRValueID]typedIRRecursiveImmediateMethodSite,error){
     sites:=map[IRValueID]typedIRRecursiveImmediateMethodSite{}
-    fail:=func()error{return fmt.Errorf("recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile")}
-    if p==nil||f==nil{return nil,fail()}
+    fail:=func(reason string)error{if audit!=nil&&*audit==""{*audit=reason};return fmt.Errorf("recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile")}
+    if p==nil||f==nil{return nil,fail("method program")}
     var lookup *typedIRRecursiveMethodIndex
     validValue:=func(v IRValueID)bool{return v!=0&&int(v)<len(f.Values)&&f.Values[v].ID==v}
     for _,block:=range f.Blocks{
@@ -266,64 +270,64 @@ func typedIRRecursiveImmediateMethods(b *typedIRInstanceBindings,p *IRProgram,f 
                 !typedIRRecursiveDeclaringReceiver(p,members,p.Symbols[target.Receiver].Type)||
                 i.Symbol==0||i.Instance==0||i.Callee!=0||i.Closure!=0||i.DeclaringReceiver!=0||
                 len(i.FieldPath)!=0||len(i.Places)!=0||len(i.Results)!=1||!validValue(i.Results[0])||
-                i.Spread||i.Ellipsis||i.BoundMask!=0||len(i.CompositeKeys)!=0||i.Token!=0||i.Constant!=nil||i.Index!=0{return nil,fail()}
+                i.Spread||i.Ellipsis||i.BoundMask!=0||len(i.CompositeKeys)!=0||i.Token!=0||i.Constant!=nil||i.Index!=0{return nil,fail("method formation shape")}
             result:=i.Results[0]
-            if _,exists:=sites[result];exists{return nil,fail()}
-            if lookup==nil{lookup=newTypedIRRecursiveMethodIndex(b,p,f,files);if lookup==nil{return nil,fail()}}
+            if _,exists:=sites[result];exists{return nil,fail("duplicate ephemeral result")}
+            if lookup==nil{lookup=newTypedIRRecursiveMethodIndex(b,p,f,files);if lookup==nil{return nil,fail("method frame lookup")}}
             expr,source,_,ok:=lookup.sourceLookup(i.Span,func(x ast.Expr)bool{
                 selector,yes:=ast.Unparen(x).(*ast.SelectorExpr);if !yes{return false}
                 ref,valid:=b.Graph.Resolve(f.Instance,selector)
                 return valid&&(ref.Kind==typedIRBoundMethod||ref.Kind==typedIRMethodExpression)&&ref.Instance==i.Instance
             })
-            if !ok||expr==nil||source==nil||source.Info==nil{return nil,fail()}
+            if !ok||expr==nil||source==nil||source.Info==nil{return nil,fail("method source span")}
             selector,okSelector:=ast.Unparen(expr).(*ast.SelectorExpr)
-            if !okSelector{return nil,fail()}
+            if !okSelector{return nil,fail("method source selector")}
             ref,ok:=b.Graph.Resolve(f.Instance,selector)
             if !ok||ref.Origin==nil||ref.DynamicInterface||ref.Signature==nil||ref.Selection==nil||
                 ref.Selection!=source.Info.Selections[selector]||ref.Instance!=i.Instance||len(ref.ReceiverPath)!=0||
-                irCallableReceiverMode(ref.ReceiverMode)!=i.Receiver{return nil,fail()}
+                irCallableReceiverMode(ref.ReceiverMode)!=i.Receiver{return nil,fail("method selection identity")}
             actualReceiver:=source.Info.TypeOf(selector.X)
-            if actualReceiver==nil{return nil,fail()}
+            if actualReceiver==nil{return nil,fail("method receiver type")}
             expanded,err:=b.Graph.ActualType(f.Instance,actualReceiver)
-            if err!=nil||!typedIRMethodSiteIdentical(expanded,ref.ReceiverType){return nil,fail()}
+            if err!=nil||!typedIRMethodSiteIdentical(expanded,ref.ReceiverType){return nil,fail("method actual receiver")}
             var signature *types.Signature
             switch ref.Kind{
             case typedIRBoundMethod:
                 if ref.Selection.Kind()!=types.MethodVal||ref.ReceiverBase!=selector.X||
                     !typedIRRecursiveSimpleReceiver(source,selector.X,expanded)||
-                    (i.Receiver!=IRReceiverCopy&&i.Receiver!=IRReceiverPointer)||len(i.Inputs)!=1{return nil,fail()}
+                    (i.Receiver!=IRReceiverCopy&&i.Receiver!=IRReceiverPointer)||len(i.Inputs)!=1{return nil,fail("bound method source shape")}
                 actual,sig,err:=typedIRWorkerLocalMethodWithLookups(b,f,i,lookup.sourceLookup,lookup.resultLookup)
-                if err!=nil||actual!=target||sig==nil{return nil,fail()}
+                if err!=nil||actual!=target||sig==nil{return nil,fail("bound method actual target")}
                 signature=sig
             case typedIRMethodExpression:
-                if ref.Selection.Kind()!=types.MethodExpr||ref.ReceiverBase!=nil||i.Receiver!=IRReceiverExplicit||len(i.Inputs)!=0{return nil,fail()}
+                if ref.Selection.Kind()!=types.MethodExpr||ref.ReceiverBase!=nil||i.Receiver!=IRReceiverExplicit||len(i.Inputs)!=0{return nil,fail("method expression source shape")}
                 actual,inst,ok:=typedIRWorkerLocalGeneratedTarget(b,i,ref.Origin)
                 if !ok||actual!=target||!typedIRRecursiveExpressionSignature(inst.Signature,ref)||
-                    !lookup.resultLookup(i,ref.Signature){return nil,fail()}
+                    !lookup.resultLookup(i,ref.Signature){return nil,fail("method expression signature")}
                 signature=ref.Signature
-            default:return nil,fail()
+            default:return nil,fail("method kind")
             }
-            if signature==nil||signature.Recv()!=nil{return nil,fail()}
+            if signature==nil||signature.Recv()!=nil{return nil,fail("method runtime signature")}
             use:=lookup.uses[result]
-            if use.forbidden||use.calls!=1||use.block!=block.ID||use.index<=index{return nil,fail()}
+            if use.forbidden||use.calls!=1||use.block!=block.ID||use.index<=index{return nil,fail("method sole consumer")}
             callBlock,callIndex,call:=use.block,use.index,use.consumer
             if call.Op!=IRCall||call.Callee!=result||call.Symbol!=0||call.Instance!=0||call.Closure!=0||
                 call.Receiver!=IRReceiverNone||call.DeclaringReceiver!=0||len(call.FieldPath)!=0||
                 len(call.Places)!=0||call.Spread||call.BoundMask!=0||len(call.CompositeKeys)!=0||call.Token!=0||
                 call.Constant!=nil||call.Index!=0||!typedIRMethodSiteIdentical(typedIRMethodSiteType(p,call.Type),signature)||
-                len(call.Inputs)!=signature.Params().Len()||len(call.Results)!=0&&len(call.Results)!=signature.Results().Len(){return nil,fail()}
+                len(call.Inputs)!=signature.Params().Len()||len(call.Results)!=0&&len(call.Results)!=signature.Results().Len(){return nil,fail("method immediate call shape")}
             callExpr,owner,_,ok:=lookup.sourceLookup(call.Span,func(x ast.Expr)bool{
                 c,yes:=ast.Unparen(x).(*ast.CallExpr);return yes&&ast.Unparen(c.Fun)==selector
             })
-            if !ok||callExpr==nil||owner!=source{return nil,fail()}
+            if !ok||callExpr==nil||owner!=source{return nil,fail("method call source")}
             actualCall,okCall:=ast.Unparen(callExpr).(*ast.CallExpr)
-            if !okCall||actualCall.Ellipsis.IsValid()!=call.Ellipsis{return nil,fail()}
-            for _,arg:=range actualCall.Args{if !typedIRRecursiveSimpleMethodArg(arg){return nil,fail()}}
+            if !okCall||actualCall.Ellipsis.IsValid()!=call.Ellipsis{return nil,fail("method call ellipsis")}
+            for _,arg:=range actualCall.Args{if !typedIRRecursiveSimpleMethodArg(arg){return nil,fail("method call argument")}}
             for j,v:=range call.Inputs{
-                if !validValue(v)||!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,v),signature.Params().At(j).Type()){return nil,fail()}
+                if !validValue(v)||!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,v),signature.Params().At(j).Type()){return nil,fail("method actual argument type")}
             }
             for j,v:=range call.Results{
-                if !validValue(v)||!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,v),signature.Results().At(j).Type()){return nil,fail()}
+                if !validValue(v)||!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,v),signature.Results().At(j).Type()){return nil,fail("method actual result type")}
             }
             sites[result]=typedIRRecursiveImmediateMethodSite{block.ID,callBlock,index,callIndex,target}
         }

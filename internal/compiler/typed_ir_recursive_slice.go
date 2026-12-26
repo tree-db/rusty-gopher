@@ -112,18 +112,23 @@ func(r *typedIRRecursiveSlicePlan)finite(t types.Type,active,done map[types.Type
 }
 
 func prepareTypedIRRecursiveSlices(p *IRProgram,shared *typedIRSharedPointerPlan,bindings ...*typedIRInstanceBindings)(*typedIRRecursiveSlicePlan,error){
+    return prepareTypedIRRecursiveSlicesAudit(p,shared,nil,bindings...)
+}
+
+// Optional source-only audit reports the first conservative census refusal without changing normal diagnostics or admission.
+func prepareTypedIRRecursiveSlicesAudit(p *IRProgram,shared *typedIRSharedPointerPlan,audit *string,bindings ...*typedIRInstanceBindings)(*typedIRRecursiveSlicePlan,error){
     members:=typedIRRecursiveSliceMembers(p)
     if len(members)==0{return nil,nil}
     r:=&typedIRRecursiveSlicePlan{program:p,members:members}
-    bad:=func()error{return fmt.Errorf("recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile")}
+    bad:=func(reason string)error{if audit!=nil&&*audit==""{*audit=reason};return fmt.Errorf("recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile")}
     var b *typedIRInstanceBindings
-    if len(bindings)>1{return nil,bad()}
-    if len(bindings)==1{b=bindings[0];if b==nil||b.Program!=p{return nil,bad()}}
+    if len(bindings)>1{return nil,bad("binding count")}
+    if len(bindings)==1{b=bindings[0];if b==nil||b.Program!=p{return nil,bad("binding identity")}}
     if !typedIRChannelOrdinaryOwnership(p)||shared!=nil||p.ownedV7!=nil||p.Entry==0||len(p.TestRoots)!=0||
-        p.GoSizes==nil||p.IntBits!=64{return nil,bad()}
+        p.GoSizes==nil||p.IntBits!=64{return nil,bad("ordinary ownership")}
     for j,pkg:=range p.Packages{
         if j==0{continue}
-        if pkg.Source==nil||pkg.Source.Type==nil||len(pkg.Source.Type.Imports())!=0{return nil,bad()}
+        if pkg.Source==nil||pkg.Source.Type==nil||len(pkg.Source.Type.Imports())!=0{return nil,bad("source package imports")}
     }
     related:=map[IRTypeID]bool{}
     for _,t:=range p.Types{
@@ -131,7 +136,7 @@ func prepareTypedIRRecursiveSlices(p *IRProgram,shared *typedIRSharedPointerPlan
         if r.relatedGo(t.Go,map[types.Type]bool{}){related[t.ID]=true}
     }
     for _,t:=range p.Types{
-        if t.Kind==IRTypeRangeState&&(related[t.RangeSource]||related[t.RangeKey]||related[t.RangeValue]){return nil,bad()}
+        if t.Kind==IRTypeRangeState&&(related[t.RangeSource]||related[t.RangeKey]||related[t.RangeValue]){return nil,bad("recursive range state")}
     }
     typeOK:=func(id IRTypeID)bool{return id!=0&&int(id)<len(p.Types)&&p.Types[id].ID==id}
     typ:=func(id IRTypeID)types.Type{if !typeOK(id){return nil};return p.Types[id].Go}
@@ -153,13 +158,13 @@ func prepareTypedIRRecursiveSlices(p *IRProgram,shared *typedIRSharedPointerPlan
     }
     for id:=range related{
         t:=typ(id)
-        if t==nil{return nil,bad()}
+        if t==nil{return nil,bad(fmt.Sprintf("missing related type id=%d type=%v",id,t))}
         if finite(t){continue}
         switch x:=types.Unalias(t).Underlying().(type){
-        case *types.Tuple:if !tuple(x){return nil,bad()}
+        case *types.Tuple:if !tuple(x){return nil,bad("related tuple")}
         case *types.Signature:
-            if x.TypeParams().Len()!=0||!tuple(x.Params())||!tuple(x.Results()){return nil,bad()}
-        default:return nil,bad()
+            if x.TypeParams().Len()!=0||!tuple(x.Params())||!tuple(x.Results()){return nil,bad("related signature tuple")}
+        default:return nil,bad(fmt.Sprintf("related nonfinite runtime type id=%d type=%v",id,t))
         }
     }
     for _,sym:=range p.Symbols{
@@ -167,32 +172,32 @@ func prepareTypedIRRecursiveSlices(p *IRProgram,shared *typedIRSharedPointerPlan
         v,ok:=sym.Object.(*types.Var)
         owner:=p.SourcePackage(sym.Package)
         if !ok||sym.External||owner==nil||owner.Type==nil||v.Pkg()!=owner.Type||v.Parent()!=owner.Type.Scope()||
-            !types.Identical(v.Type(),typ(sym.Type))||!finite(typ(sym.Type)){return nil,bad()}
+            !types.Identical(v.Type(),typ(sym.Type))||!finite(typ(sym.Type)){return nil,bad("global storage")}
     }
     sourceFiles:=newTypedIRRecursiveMethodFileIndex(p)
     for _,f:=range p.Functions{
-        if f==nil||f.ManualAdapter!=0||f.localResource!=nil||f.RangeDeferOwner!=0||len(f.Blocks)==0{return nil,bad()}
+        if f==nil||f.ManualAdapter!=0||f.localResource!=nil||f.RangeDeferOwner!=0||len(f.Blocks)==0{return nil,bad("function ownership")}
         symbolOK:=func(id IRSymbolID)bool{return id!=0&&int(id)<len(p.Symbols)&&p.Symbols[id].ID==id&&typeOK(p.Symbols[id].Type)}
         if f.Receiver!=0{
-            if !symbolOK(f.Receiver){return nil,bad()}
-            if related[p.Symbols[f.Receiver].Type]&&(!runtimeCarrier(typ(p.Symbols[f.Receiver].Type))||!typedIRRecursiveDeclaringReceiver(p,members,p.Symbols[f.Receiver].Type)||!typedIRRecursiveCheckedReceiver(b,f)){return nil,bad()}
+            if !symbolOK(f.Receiver){return nil,bad("receiver symbol")}
+            if related[p.Symbols[f.Receiver].Type]&&(!runtimeCarrier(typ(p.Symbols[f.Receiver].Type))||!typedIRRecursiveDeclaringReceiver(p,members,p.Symbols[f.Receiver].Type)||!typedIRRecursiveCheckedReceiver(b,f)){return nil,bad("declaring receiver")}
         }
-        sites,err:=typedIRRecursiveImmediateMethods(b,p,f,related,members,sourceFiles)
+        sites,err:=typedIRRecursiveImmediateMethodsAudit(b,p,f,related,members,sourceFiles,audit)
         if err!=nil{return nil,err}
         for _,group:=range [][]IRSymbolID{f.Params,f.Results,f.Locals,f.Captures,f.CapturedCells}{
             for _,id:=range group{
-                if !symbolOK(id)||related[p.Symbols[id].Type]&&!runtimeCarrier(typ(p.Symbols[id].Type)){return nil,bad()}
+                if !symbolOK(id)||related[p.Symbols[id].Type]&&!runtimeCarrier(typ(p.Symbols[id].Type)){return nil,bad("runtime symbol")}
             }
         }
         for _,group:=range [][]IRSymbolID{f.Captures,f.CapturedCells}{
-            for _,id:=range group{if related[p.Symbols[id].Type]{return nil,bad()}}
+            for _,id:=range group{if related[p.Symbols[id].Type]{return nil,bad("related capture")}}
         }
         valueOK:=func(v IRValueID)bool{return v!=0&&int(v)<len(f.Values)&&f.Values[v].ID==v&&typeOK(f.Values[v].Type)}
         valueRelated:=func(v IRValueID)bool{return valueOK(v)&&related[f.Values[v].Type]}
         for index,v:=range f.Values{
             if index==0{continue}
             _,ephemeral:=sites[v.ID]
-            if v.ID!=IRValueID(index)||!valueOK(v.ID)||related[v.Type]&&!runtimeCarrier(typ(v.Type))&&!ephemeral{return nil,bad()}
+            if v.ID!=IRValueID(index)||!valueOK(v.ID)||related[v.Type]&&!runtimeCarrier(typ(v.Type))&&!ephemeral{return nil,bad(fmt.Sprintf("runtime value function=%d id=%d type=%d",f.Symbol,v.ID,v.Type))}
         }
         placeRelated:=func(id IRPlaceID)(bool,bool){
             if id==0{return false,false}
@@ -215,35 +220,35 @@ func prepareTypedIRRecursiveSlices(p *IRProgram,shared *typedIRSharedPointerPlan
         }
         for index,pl:=range f.Places{
             if index==0{continue}
-            if pl.ID!=IRPlaceID(index){return nil,bad()}
-            if _,ok:=placeRelated(pl.ID);!ok{return nil,bad()}
+            if pl.ID!=IRPlaceID(index){return nil,bad("place identity")}
+            if _,ok:=placeRelated(pl.ID);!ok{return nil,bad(fmt.Sprintf("place storage function=%d place=%d type=%d kind=%v",f.Symbol,pl.ID,pl.Type,pl.Kind))}
         }
         for _,block:=range f.Blocks{
             for _,v:=range block.Term.Inputs{
-                if !valueOK(v)||valueRelated(v)&&block.Term.Kind!=IRReturn{return nil,bad()}
+                if !valueOK(v)||valueRelated(v)&&block.Term.Kind!=IRReturn{return nil,bad("terminator operand")}
             }
             for index,i:=range block.Instrs{
-                switch i.Op{case IRGo,IRGoMethod,IRGoClosure,IRGoIndirect,IRDefer:return nil,bad()}
-                if i.Type!=0&&!typeOK(i.Type)||i.DeclaringReceiver!=0&&!typeOK(i.DeclaringReceiver){return nil,bad()}
+                switch i.Op{case IRGo,IRGoMethod,IRGoClosure,IRGoIndirect,IRDefer:return nil,bad("worker or defer")}
+                if i.Type!=0&&!typeOK(i.Type)||i.DeclaringReceiver!=0&&!typeOK(i.DeclaringReceiver){return nil,bad("instruction type")}
                 used:=related[i.Type]||related[i.DeclaringReceiver]
                 for _,v:=range append(append([]IRValueID(nil),i.Inputs...),i.Results...){
-                    if !valueOK(v){return nil,bad()};used=used||valueRelated(v)
+                    if !valueOK(v){return nil,bad("instruction value")};used=used||valueRelated(v)
                 }
                 if i.Callee!=0{
-                    if !valueOK(i.Callee){return nil,bad()}
+                    if !valueOK(i.Callee){return nil,bad("instruction callee")}
                     _,ephemeral:=sites[i.Callee];used=used||valueRelated(i.Callee)||ephemeral
                 }
                 for _,choice:=range i.SelectCases{
-                    if !typeOK(choice.ChannelType)||!valueOK(choice.Channel)||choice.Send!=0&&!valueOK(choice.Send){return nil,bad()}
+                    if !typeOK(choice.ChannelType)||!valueOK(choice.Channel)||choice.Send!=0&&!valueOK(choice.Send){return nil,bad("select operand")}
                     used=used||related[choice.ChannelType]||valueRelated(choice.Channel)||valueRelated(choice.Send)
                 }
                 for _,id:=range i.Places{
                     relatedPlace,valid:=placeRelated(id)
-                    if !valid{return nil,bad()};used=used||relatedPlace
+                    if !valid{return nil,bad("instruction place")};used=used||relatedPlace
                 }
                 if i.Symbol!=0{
                     if int(i.Symbol)>=len(p.Symbols)||p.Symbols[i.Symbol].ID!=i.Symbol||
-                        p.Symbols[i.Symbol].Type!=0&&!typeOK(p.Symbols[i.Symbol].Type){return nil,bad()}
+                        p.Symbols[i.Symbol].Type!=0&&!typeOK(p.Symbols[i.Symbol].Type){return nil,bad("instruction symbol")}
                     used=used||related[p.Symbols[i.Symbol].Type]
                 }
                 if i.Op==IRMethodRef&&len(i.Results)==1{
@@ -254,28 +259,28 @@ func prepareTypedIRRecursiveSlices(p *IRProgram,shared *typedIRSharedPointerPlan
                 case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRTuple,IRExtract,IRConvert,
                     IRAddress,IRLen,IRCap,IRMake,IRNew,IRComposite,IRSliceView,IRCopy,IRClear,IRIsNil:
                 case IRBinary:
-                    if i.Token!=token.EQL&&i.Token!=token.NEQ{return nil,bad()}
+                    if i.Token!=token.EQL&&i.Token!=token.NEQ{return nil,bad("binary operator")}
                 case IRMethodRef:
-                    if len(i.Results)!=1{return nil,bad()}
+                    if len(i.Results)!=1{return nil,bad("method result")}
                     site,ok:=sites[i.Results[0]]
-                    if !ok||site.formBlock!=block.ID||site.formIndex!=index||site.target==nil||site.target.Symbol!=i.Symbol{return nil,bad()}
+                    if !ok||site.formBlock!=block.ID||site.formIndex!=index||site.target==nil||site.target.Symbol!=i.Symbol{return nil,bad("method certificate")}
                 case IRCall:
                     if i.Callee!=0{
                         site,ok:=sites[i.Callee]
-                        if !ok||site.callBlock!=block.ID||site.callIndex!=index{return nil,bad()}
+                        if !ok||site.callBlock!=block.ID||site.callIndex!=index{return nil,bad("indirect certificate")}
                         continue
                     }
-                    if i.Symbol==0||i.Closure!=0||i.Receiver!=IRReceiverNone{return nil,bad()}
+                    if i.Symbol==0||i.Closure!=0||i.Receiver!=IRReceiverNone{return nil,bad("ordinary related call shape")}
                     sym:=p.Symbols[i.Symbol]
                     target:=p.Function(i.Symbol)
                     origin,ok:=sym.Object.(*types.Func)
                     if !ok||origin==nil||origin.Origin()!=origin||sym.Kind!=IRSymbolFunc||sym.External||
                         target==nil||target.Symbol!=i.Symbol||target.Decl==nil||target.Decl.Recv!=nil||target.Receiver!=0||
-                        target.Decl.Type==nil||target.Decl.Type.TypeParams!=nil&&target.Decl.Type.TypeParams.NumFields()!=0||target.Body==nil||target.Closure!=0||len(target.Captures)!=0{return nil,bad()}
+                        target.Decl.Type==nil||target.Decl.Type.TypeParams!=nil&&target.Decl.Type.TypeParams.NumFields()!=0||target.Body==nil||target.Closure!=0||len(target.Captures)!=0{return nil,bad("ordinary related call target")}
                     owner:=p.SourcePackage(target.Package)
                     if owner==nil||owner.Type!=origin.Pkg()||owner.Info==nil||target.Decl.Name==nil||
-                        owner.Info.Defs[target.Decl.Name]!=origin{return nil,bad()}
-                default:return nil,bad()
+                        owner.Info.Defs[target.Decl.Name]!=origin{return nil,bad("ordinary related call origin")}
+                default:return nil,bad(fmt.Sprintf("related instruction opcode function=%d op=%v",f.Symbol,i.Op))
                 }
             }
         }
