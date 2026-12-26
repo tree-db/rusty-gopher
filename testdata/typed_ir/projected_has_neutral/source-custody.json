@@ -1,0 +1,211 @@
+{
+  "schema": "go2rust-neutral-projected-has-source-custody/v1",
+  "source_scope": "ordinary_local_checked_source_only_no_runtime_or_provider_authority",
+  "module": "example.test/ownedprobe",
+  "entry": "./cmd/probe",
+  "files": [
+    {
+      "path": "go.mod",
+      "fixture_path": "go.mod.txt",
+      "bytes": 42,
+      "sha256": "83c9d5f1e8457a41dfa3f75e9b608e919bdfcef2ea4a3dc9ce8ba639ca2ea98a"
+    },
+    {
+      "path": "lookup/lookup.go",
+      "fixture_path": "lookup/lookup.go.txt",
+      "bytes": 1693,
+      "sha256": "c5a4e140e660d9b9401d8f7fcdf15cdd4c70021f2d7d37c953c29ace550c0361"
+    },
+    {
+      "path": "gate/gate.go",
+      "fixture_path": "gate/gate.go.txt",
+      "bytes": 855,
+      "sha256": "a0faf370a49716086e9eb7abbcff2b0cd2b6a16c9ea8981d08a632cf95a78da3"
+    },
+    {
+      "path": "cmd/probe/main.go",
+      "fixture_path": "cmd/probe/main.go.txt",
+      "bytes": 1023,
+      "sha256": "a51f3a50b22bec20b55542e6121d379641a17ceaaf7d554766dabf076474947f"
+    }
+  ],
+  "source_roles": {
+    "owner": {
+      "name": "Owner",
+      "file": "gate/gate.go",
+      "file_sha256": "a0faf370a49716086e9eb7abbcff2b0cd2b6a16c9ea8981d08a632cf95a78da3",
+      "type_start": 177,
+      "type_end": 261,
+      "type_sha256": "7fc9118013173b61ae96c97ac96540d4d92101efb3c7d122bbcb6a277ca3bbbf"
+    },
+    "options": {
+      "name": "Options",
+      "file": "gate/gate.go",
+      "file_sha256": "a0faf370a49716086e9eb7abbcff2b0cd2b6a16c9ea8981d08a632cf95a78da3",
+      "type_start": 143,
+      "type_end": 171,
+      "type_sha256": "62cc5b3f0cd199a7906c3858f47991d7e0ca0d0a8d82e204affa9de1c54e69e3"
+    },
+    "projected_child": {
+      "name": "View",
+      "file": "lookup/lookup.go",
+      "file_sha256": "c5a4e140e660d9b9401d8f7fcdf15cdd4c70021f2d7d37c953c29ace550c0361",
+      "type_start": 255,
+      "type_end": 280,
+      "type_sha256": "b0a089c31b40d3ef5eae468d265ccec2c056a180eb21ba64d4189d192a70c334"
+    },
+    "projected_result": {
+      "name": "Record",
+      "file": "lookup/lookup.go",
+      "file_sha256": "c5a4e140e660d9b9401d8f7fcdf15cdd4c70021f2d7d37c953c29ace550c0361",
+      "type_start": 164,
+      "type_end": 248,
+      "type_sha256": "662d1d2c9d5bff4a14b98c5324aea31b4a78b72012c0673e1925839639d3474f"
+    },
+    "constructor": {
+      "id": "go.func/v1:example.test/ownedprobe/gate#Open",
+      "file": "gate/gate.go",
+      "file_sha256": "a0faf370a49716086e9eb7abbcff2b0cd2b6a16c9ea8981d08a632cf95a78da3",
+      "declaration_start": 263,
+      "declaration_end": 509,
+      "declaration_sha256": "a63fb85e4aa9d956ba9b083115e302b58c71cfc4577ad0bf6f1a8afbf2694427",
+      "body_start": 302,
+      "body_end": 509,
+      "body_sha256": "5265968658ee9cdba45d937a336cf82431b7db40961309059a5a3e67690cae3b"
+    },
+    "retire": {
+      "id": "go.method/v1:example.test/ownedprobe/gate#Owner.Close",
+      "file": "gate/gate.go",
+      "file_sha256": "a0faf370a49716086e9eb7abbcff2b0cd2b6a16c9ea8981d08a632cf95a78da3",
+      "declaration_start": 659,
+      "declaration_end": 854,
+      "declaration_sha256": "fdd0be6dc59f91bae7b21e2f19d893ca263b0e20d7f91ae936d1ad75fa6e8c81",
+      "body_start": 689,
+      "body_end": 854,
+      "body_sha256": "f6c05c346b5d80dc3d56ce48c311b470aec9c987d27136b8f41df15fdf43cf61"
+    },
+    "generated_parent": {
+      "id": "go.method/v1:example.test/ownedprobe/gate#Owner.Has",
+      "file": "gate/gate.go",
+      "file_sha256": "a0faf370a49716086e9eb7abbcff2b0cd2b6a16c9ea8981d08a632cf95a78da3",
+      "declaration_start": 511,
+      "declaration_end": 657,
+      "declaration_sha256": "a43345558163fdc91c28fc395c2866f147a2a25561cc1e3390fc4b90c85612b2",
+      "body_start": 556,
+      "body_end": 657,
+      "body_sha256": "20c77c3512717e449c7cc94d3266ad891e29db3b2aa2ab42453314f4a044c2ec"
+    },
+    "generated_child": {
+      "id": "go.method/v1:example.test/ownedprobe/lookup#View.Has",
+      "file": "lookup/lookup.go",
+      "file_sha256": "c5a4e140e660d9b9401d8f7fcdf15cdd4c70021f2d7d37c953c29ace550c0361",
+      "declaration_start": 1462,
+      "declaration_end": 1692,
+      "declaration_sha256": "54cb77df4439a914fb4aecd82bec83d5ab2e1a36a185d68d267238833ed21be4",
+      "body_start": 1506,
+      "body_end": 1692,
+      "body_sha256": "8b5c3d4cd675ae5cded4408e2c20b2e4707f5fc67b4a23d13d22abd1a6468095"
+    },
+    "lower_source": {
+      "id": "go.method/v1:example.test/ownedprobe/lookup#View.GetEntry",
+      "file": "lookup/lookup.go",
+      "file_sha256": "c5a4e140e660d9b9401d8f7fcdf15cdd4c70021f2d7d37c953c29ace550c0361",
+      "declaration_start": 616,
+      "declaration_end": 1460,
+      "declaration_sha256": "3e486261a1ccdf3bde8f89a586bc69db5cbb206827797e06302e7478f951b4e1",
+      "body_start": 667,
+      "body_end": 1460,
+      "body_sha256": "4428243f7c3a7b9d4b97e9373089980ec83b223fca3846fd9b2e04ed4d8a8c9f"
+    },
+    "fresh_factory": {
+      "id": "go.func/v1:example.test/ownedprobe/lookup#New",
+      "file": "lookup/lookup.go",
+      "file_sha256": "c5a4e140e660d9b9401d8f7fcdf15cdd4c70021f2d7d37c953c29ace550c0361",
+      "declaration_start": 282,
+      "declaration_end": 353,
+      "declaration_sha256": "1d61c0be4cf79d1934b0631b4882d26926a6d42601e7815a2954baedfc37ad02",
+      "body_start": 308,
+      "body_end": 353,
+      "body_sha256": "7a1de90f06fe151024315bc168a72d4f207126d314e3344d1ed2fb6f997dfd06"
+    },
+    "delegating_factory": {
+      "id": "go.func/v1:example.test/ownedprobe/lookup#NewLimited",
+      "file": "lookup/lookup.go",
+      "file_sha256": "c5a4e140e660d9b9401d8f7fcdf15cdd4c70021f2d7d37c953c29ace550c0361",
+      "declaration_start": 355,
+      "declaration_end": 444,
+      "declaration_sha256": "72710ce8cb079b0610915fcf23c6fe22f421ef54db9dd721d9e66fbf7f67ff40",
+      "body_start": 388,
+      "body_end": 444,
+      "body_sha256": "b457eeef29ce6f6862c0a58b3769d98253fd46606f5713ff816f2c929b7d3118"
+    },
+    "projected_owner_field": {
+      "name": "view",
+      "index": 0
+    },
+    "closed_owner_field": {
+      "name": "closed",
+      "index": 2
+    },
+    "retire_mutex_field": {
+      "name": "closeMu",
+      "index": 1
+    },
+    "projected_result_field": {
+      "name": "Flags",
+      "index": 2,
+      "checked_type": "byte"
+    },
+    "source_error_roles": [
+      {
+        "package": "example.test/ownedprobe/gate",
+        "variable": "Closed",
+        "go_file": "gate/gate.go",
+        "go_sha256": "a0faf370a49716086e9eb7abbcff2b0cd2b6a16c9ea8981d08a632cf95a78da3",
+        "declaration_sha256": "5c97f57bb7e8f2fa6a09ad53cd6fa6a7806cc1371d1a9096266a50fb70571622",
+        "rhs_sha256": "3e52a944a9e2dbf0f5f1fd810878188bbeca04eef8eae7459c9bf581964e0ed1"
+      },
+      {
+        "package": "example.test/ownedprobe/lookup",
+        "variable": "Missing",
+        "go_file": "lookup/lookup.go",
+        "go_sha256": "c5a4e140e660d9b9401d8f7fcdf15cdd4c70021f2d7d37c953c29ace550c0361",
+        "declaration_sha256": "385e3a36c58a89c89b35bf90749f99d80197aac52854e0845a2fb3aef91b7968",
+        "rhs_sha256": "3e52a944a9e2dbf0f5f1fd810878188bbeca04eef8eae7459c9bf581964e0ed1"
+      },
+      {
+        "package": "example.test/ownedprobe/lookup",
+        "variable": "Other",
+        "go_file": "lookup/lookup.go",
+        "go_sha256": "c5a4e140e660d9b9401d8f7fcdf15cdd4c70021f2d7d37c953c29ace550c0361",
+        "declaration_sha256": "ca01a65864f2620a34bd54a5c3a33d5e5d1c27f100516862252286ff8d86986c",
+        "rhs_sha256": "3e52a944a9e2dbf0f5f1fd810878188bbeca04eef8eae7459c9bf581964e0ed1"
+      }
+    ]
+  },
+  "control_labels": [
+    "nil",
+    "open",
+    "nil-key",
+    "empty-key",
+    "live",
+    "pointer",
+    "other-flag",
+    "tombstone",
+    "mixed",
+    "missing",
+    "other",
+    "binary-hit",
+    "binary-reversed-miss",
+    "close",
+    "closed",
+    "repeated-close"
+  ],
+  "excluded_profiles": [
+    "wrapped-error-provider-unproved",
+    "busy-reentrant-owner-state-unsupported",
+    "whole-record-projection-unsupported"
+  ],
+  "runtime_authority": false,
+  "application_executed": false
+}

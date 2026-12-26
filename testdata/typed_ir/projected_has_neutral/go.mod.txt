@@ -1,0 +1,3 @@
+module example.test/ownedprobe
+
+go 1.26.0
