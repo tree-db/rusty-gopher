@@ -67,9 +67,12 @@ func main(){observe(0.25,-0.5,-1)}
 }
 func typedIRMathPureTestLower(t *testing.T,p *IRProgram){
     t.Helper()
-    binding,err:=prepareTypedIRReachableFunctions(p)
+    roots:=[]typedIRRoot{}
+    for _,test:=range p.TestRoots{roots=append(roots,typedIRRoot{Func:test.Object})}
+    binding,err:=prepareTypedIRReachableFunctions(p,roots...)
     if err!=nil{t.Fatal(err)}
     if err=lowerTypedIRInstances(p,binding);err!=nil{t.Fatal(err)}
+    if len(p.TestRoots)!=0{if err=bindTypedIRTestRoots(p,binding);err!=nil{t.Fatal(err)}}
     if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
 }
 
@@ -91,6 +94,7 @@ func main(){row(0xfff8000000000042,0x80000000,-3)}
 `
     p,dir,actual:=typedIRMathPureTestProgram(t,source)
     typedIRMathPureTestLower(t,p)
+    if !typedIRMathPureOrdinaryCommand(p,p.StockProfile){t.Fatal("actual bound ordinary command lost") }
     q,err:=prepareTypedIRMathPureProvider(p,p.StockProfile)
     if err!=nil||q.stock!=actual||!q.ownsStandardImport(p.SourcePackage(1).Type,actual){t.Fatal("different actual direct stock owner",err)}
     seen:=map[string]int{}
@@ -158,4 +162,44 @@ func TestTypedIRMathPureNoSelectedStockIsInert(t *testing.T){
     p:=&IRProgram{Packages:make([]IRPackage,2)}
     q,err:=prepareTypedIRMathPureProvider(p,nil)
     if err!=nil||q==nil||q.program!=p||q.stock!=nil||q.receipt!=nil||len(q.owners)!=0{t.Fatal("no-Math source path was affected",err)}
+}
+
+func TestTypedIRMathPureRequiresOrdinaryCommand(t *testing.T){
+    typedIRMathPureTestProfile(t)
+    library,_,_:=typedIRMathPureTestProgram(t,`package library
+import "math"
+func Bits(value float64)uint64{return math.Float64bits(value)}
+`)
+    if library.Entry!=0{t.Fatal("actual non-command library acquired an entry")}
+    typedIRMathPureTestLower(t,library)
+    checkRefusal:=func(program *IRProgram){
+        t.Helper()
+        // Verify a real selected direct Math call is present, rather
+        // than passing because the adjacent body was never reached.
+        count:=0
+        for _,f:=range program.Functions{for _,block:=range f.Blocks{for _,i:=range block.Instrs{
+            if i.Op==IRCall&&i.Symbol!=0&&int(i.Symbol)<len(program.Symbols){
+                obj:=program.Symbols[i.Symbol].Object
+                if obj!=nil&&obj.Pkg()!=nil&&obj.Pkg().Path()=="math"&&obj.Name()=="Float64bits"{count++}
+            }
+        }}}
+        if count!=1||typedIRMathPureOrdinaryCommand(program,program.StockProfile){t.Fatal("different actual adjacent source/body profile",count)}
+        if _,err:=prepareTypedIRMathPureProvider(program,program.StockProfile);err==nil||!strings.Contains(err.Error(),"ordinary checked stock command profile"){
+            t.Fatal("non-command or loaded testing profile acquired pure Math startup ownership",err)
+        }
+    }
+    checkRefusal(library)
+    dir:=t.TempDir()
+    for name,text:=range map[string]string{
+        "go.mod":"module example.invalid/math-tests-only\n\ngo 1.23\n",
+        "main.go":"package main\nfunc main(){}\n",
+        "main_test.go":"package main\nimport (\"testing\"; \"math\")\nfunc TestBits(t *testing.T){println(math.Float64bits(1.25))}\n",
+    }{
+        if err:=os.WriteFile(filepath.Join(dir,name),[]byte(text),0600);err!=nil{t.Fatal(err)}
+    }
+    unit,err:=loadTypedIR(dir,".","unit")
+    if err!=nil{t.Fatal(err)}
+    if unit.Entry==0||len(unit.TestRoots)!=1||unit.TestingGoVersion==""||len(unit.TestingProfile)==0{t.Fatal("different actual loaded testing profile")}
+    typedIRMathPureTestLower(t,unit)
+    checkRefusal(unit)
 }

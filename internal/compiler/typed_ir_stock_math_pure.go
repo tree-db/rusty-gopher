@@ -84,6 +84,24 @@ func(q *typedIRMathPureProvider) checkCall(f *IRFunction,i IRInstr)(typedIRMathP
     return op,nil
 }
 
+// Require the actual concrete command root and reject a loaded testing
+// profile, not only selected test calls. Libraries and tests have a
+// different initialization contract; neither inherits this receipt.
+func typedIRMathPureOrdinaryCommand(p *IRProgram,profile *typedIRStockProfile)bool{
+    if p==nil||profile==nil||profile!=p.StockProfile||p.Entry==0||int(p.Entry)>=len(p.Symbols)||
+        len(p.TestRoots)!=0||p.TestingPackage!=nil||p.TestingType!=nil||
+        len(p.TestingProfile)!=0||p.TestingGoVersion!=""||p.TestingGoRoot!=""||
+        p.archiveSource!=nil||p.manualPlan!=nil||p.ownedV7!=nil||p.manualOrdinaryResources!=nil||
+        p.localSourceDisposition!=nil||p.selectedSourceDispositions!=nil||p.manualUnsafeRegions!=nil||
+        p.externalPlan!=nil||p.dependencyCapsuleInput!=nil{return false}
+    entry:=p.Function(p.Entry)
+    if entry==nil||entry.Symbol!=p.Entry||entry.Instance==0||entry.Entry==0{return false}
+    obj,ok:=p.Symbols[p.Entry].Object.(*types.Func)
+    source:=p.SourcePackage(entry.Package)
+    return ok&&obj!=nil&&source!=nil&&source.Type!=nil&&source.Type.Name()=="main"&&
+        obj.Name()=="main"&&obj.Pkg()==source.Type&&source.Type.Scope().Lookup("main")==obj
+}
+
 // This proof is limited to ordinary direct commands. Every actual stock
 // Math use must be one of the eleven checked direct pure calls; no
 // import-only, retained-function, unknown-function, global or unsafe
@@ -121,10 +139,8 @@ func prepareTypedIRMathPureProvider(p *IRProgram,profile *typedIRStockProfile)(*
             if !imported[source.Type]{return nil,irUnsupported(i.Span,"pure math call lacks actual direct stock import")}
             if _,err:=q.checkCall(f,i);err!=nil{return nil,err}
             if q.receipt==nil{
-                if profile==nil||profile!=p.StockProfile||p.archiveSource!=nil||p.manualPlan!=nil||p.ownedV7!=nil||
-                    p.manualOrdinaryResources!=nil||p.localSourceDisposition!=nil||p.selectedSourceDispositions!=nil||
-                    p.manualUnsafeRegions!=nil||p.externalPlan!=nil||p.dependencyCapsuleInput!=nil{
-                    return nil,irUnsupported(i.Span,"pure math projection requires its ordinary checked stock source profile")
+                if !typedIRMathPureOrdinaryCommand(p,profile){
+                    return nil,irUnsupported(i.Span,"pure math projection requires its ordinary checked stock command profile")
                 }
                 receipt,err:=authenticateTypedIRMathPureSource(p,q.stock)
                 if err!=nil{return nil,err}
@@ -138,6 +154,7 @@ func prepareTypedIRMathPureProvider(p *IRProgram,profile *typedIRStockProfile)(*
 func(q *typedIRMathPureProvider) ownsStandardImport(source,dep *types.Package)bool{
     if q==nil||q.receipt==nil||q.program==nil||source==nil||dep==nil||dep!=q.stock||
         q.receipt.stock!=dep||q.receipt.program!=q.program||q.receipt.profile!=q.program.StockProfile||
+        !typedIRMathPureOrdinaryCommand(q.program,q.receipt.profile)||
         q.program.packageIDs[source]==0||q.program.packageIDs[dep]!=0||!q.owners[source]||!q.program.StockPaths["math"]{return false}
     for _,actual:=range source.Imports(){if actual==dep{return true}}
     return false
