@@ -1,0 +1,3 @@
+module example.org/mixedproofmutation
+
+go 1.23
