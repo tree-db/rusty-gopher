@@ -170,18 +170,37 @@ func typedIRRegionChannelShape(t types.Type)(found,valid bool){
 // independently proved ordinary. The direct/compound effect fence and
 // downstream shared-carrier checks still own every transport.
 func typedIRRegionCompoundChannelComparable(t types.Type,active map[types.Type]bool)bool{
- if t==nil||active[t]||!types.Comparable(t){return false}
- active[t]=true;defer delete(active,t)
- switch x:=types.Unalias(t).Underlying().(type){
- case *types.Chan:return true
- case *types.Array:return typedIRRegionCompoundChannelComparable(x.Elem(),active)
- case *types.Struct:
-  for j:=0;j<x.NumFields();j++{if !typedIRRegionCompoundChannelComparable(x.Field(j).Type(),active){return false}}
-  return true
- case *types.Basic:
-  switch x.Kind(){case types.Bool,types.Int,types.Int8,types.Int16,types.Int32,types.Int64,types.Uint,types.Uint8,types.Uint16,types.Uint32,types.Uint64,types.Float32,types.Float64,types.String:return true}
+ if t==nil||!types.Comparable(t){return false}
+ if active==nil{active=map[types.Type]bool{}}
+ completed:=map[types.Type]bool{}
+ var visit func(types.Type)(bool,bool)
+ visit=func(actual types.Type)(bool,bool){
+  if actual==nil{return false,true}
+  actual=types.Unalias(actual)
+  // A partial active-path cycle result must not be cached as a
+  // completed property of this nominal type.
+  if active[actual]{return false,false}
+  if result,ok:=completed[actual];ok{return result,true}
+  active[actual]=true;defer delete(active,actual)
+  result,complete:=false,true
+  switch x:=actual.Underlying().(type){
+  case *types.Chan:result=true
+  case *types.Array:result,complete=visit(x.Elem())
+  case *types.Struct:
+   result=true
+   for j:=0;j<x.NumFields();j++{
+    ok,done:=visit(x.Field(j).Type())
+    if !done{complete=false}
+    if !ok{result=false;break}
+   }
+  case *types.Basic:
+   switch x.Kind(){case types.Bool,types.Int,types.Int8,types.Int16,types.Int32,types.Int64,types.Uint,types.Uint8,types.Uint16,types.Uint32,types.Uint64,types.Float32,types.Float64,types.String:result=true}
+  }
+  if complete{completed[actual]=result}
+  return result,complete
  }
- return false
+ result,complete:=visit(t)
+ return complete&&result
 }
 // Noncomparable slices of direct channel headers only need ordinary
 // header-copy boxing and checked comma-ok extraction, never a
@@ -237,6 +256,46 @@ func typedIRRegionChannelBoxMaterial(p *IRProgram,q *typedIRInterfacePlanner,f *
  }
  return count==1
 }
+// Taking an address of a local channel-header place observes both the
+// compound containing storage and the direct header type. Only this
+// exact checked place/pointer operation may remain eligible; it does
+// not admit projected channel reads, opaque roots or worker transport.
+func typedIRRegionOrdinaryChannelAddress(p *IRProgram,f *IRFunction,i IRInstr)bool{
+ if p==nil||f==nil||p.Function(f.Symbol)!=f||i.Op!=IRAddress||len(i.Inputs)!=0||len(i.Results)!=1||len(i.Places)!=1||i.Symbol!=0||i.Callee!=0||
+  i.Type==0||int(i.Type)>=len(p.Types)||p.Types[i.Type].ID!=i.Type{return false}
+ v,err:=irInterfaceValueType(p,f,i.Results[0]);if err!=nil||v==nil||!types.Identical(v,p.Types[i.Type].Go){return false}
+ ptr,ok:=types.Unalias(v).Underlying().(*types.Pointer);if !ok{return false}
+ if _,ok:=types.Unalias(ptr.Elem()).Underlying().(*types.Chan);!ok{return false}
+ id:=i.Places[0]
+ seen:=map[IRPlaceID]bool{}
+ typ:=func(id IRTypeID)types.Type{
+  if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return nil};return p.Types[id].Go
+ }
+ for id!=0{
+  if int(id)>=len(f.Places)||seen[id]{return false};seen[id]=true
+  pl:=f.Places[id];actual:=typ(pl.Type)
+  if pl.ID!=id||actual==nil||pl.Base!=0||pl.Index!=0{return false}
+  if id==i.Places[0]&&!types.Identical(actual,ptr.Elem()){return false}
+  switch pl.Kind{
+  case IRPlaceSymbol:
+   if pl.Parent!=0||pl.Symbol==0||int(pl.Symbol)>=len(p.Symbols)||len(pl.Field)!=0{return false}
+   row:=p.Symbols[pl.Symbol]
+   if row.ID!=pl.Symbol||row.Kind!=IRSymbolVar||row.Type!=pl.Type||row.Global||row.External{return false}
+   count:=0
+   for _,ids:=range [][]IRSymbolID{f.Params,f.Results,f.Locals}{for _,slot:=range ids{if slot==pl.Symbol{count++}}}
+   return count==1
+  case IRPlaceField:
+   if pl.Parent==0||int(pl.Parent)>=len(f.Places)||pl.Symbol!=0||len(pl.Field)!=1{return false}
+   parent:=typ(f.Places[pl.Parent].Type);if parent==nil{return false}
+   record,ok:=types.Unalias(parent).Underlying().(*types.Struct)
+   j:=pl.Field[0]
+   if !ok||j<0||j>=record.NumFields()||record.Field(j).Name()=="_"||!types.Identical(record.Field(j).Type(),actual){return false}
+   id=pl.Parent
+  default:return false
+  }
+ }
+ return false
+}
 func typedIRRegionOrdinaryEffect(p *IRProgram,f *IRFunction,i IRInstr)bool{
  channel,compound:=false,false
  observe:=func(id IRTypeID)bool{
@@ -264,11 +323,13 @@ func typedIRRegionOrdinaryEffect(p *IRProgram,f *IRFunction,i IRInstr)bool{
  // new direct identity path does not authorize mixed direct/compound
  // operations. A wholly compound checked box/comma-ok assertion may
  // remain eligible, but the complete component cut still owns it.
- if compound&&channel{return false}
+ channelAddress:=compound&&channel&&typedIRRegionOrdinaryChannelAddress(p,f,i)
+ if compound&&channel&&!channelAddress{return false}
  if compound&&(i.Op==IRBox||i.Op==IRTypeAssert)&&!typedIRRegionCompoundChannelInterfaceEffect(p,f,i){return false}
  if channel{
   switch i.Op{
   case IRDeclare,IRZero,IRLoad,IRStore,IRTuple,IRExtract,IRConvert,IRMake,IRBox,IRTypeAssert,IRIsNil,IRLen,IRCap:
+  case IRAddress:if !channelAddress{return false}
   case IRBinary:if i.Token!=token.EQL&&i.Token!=token.NEQ{return false}
   case IRCall:
    if i.Callee!=0||i.Symbol==0||int(i.Symbol)>=len(p.Symbols){return false}
