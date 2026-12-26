@@ -458,105 +458,258 @@ func validateTypedIRLocalGenericStorage(p *IRProgram,b *typedIRInstanceBindings)
             }
             scanBoundQueries(maxKey,true)
         }
-        // A checked named call with an identical original result type
-        // has fixed source type provenance: unevaluated arguments do
-        // not determine its layout. A generic result whose original
-        // type differs from the actual result does not obtain this
-        // proof merely from the instantiated signature.
-        fixedCallResult:=func(call *ast.CallExpr,actual types.Type)bool{
-            if actual==nil{return false}
+        // Explicit checked source type projections. A pointer's own
+        // layout never observes its referent, but a checked dereference
+        // does. An indexed element or selected record field uses only
+        // the relevant component type, not a containing array's length
+        // or unrelated record fields.
+        type layoutProjection struct{
+            kind uint8
+            from,to types.Type
+            ordinal int
+        }
+        const projectPointer=1
+        const projectElement=2
+        const projectField=3
+        checkedProjection:=func(step layoutProjection)bool{
+            if step.from==nil||step.to==nil{return false}
+            source:=types.Unalias(step.from).Underlying()
+            var result types.Type
+            switch step.kind{
+            case projectPointer:
+                if ptr,ok:=source.(*types.Pointer);ok{result=ptr.Elem()}
+            case projectElement:
+                switch carrier:=source.(type){
+                case *types.Array:result=carrier.Elem()
+                case *types.Slice:result=carrier.Elem()
+                }
+            case projectField:
+                if record,ok:=source.(*types.Struct);ok&&step.ordinal>=0&&step.ordinal<record.NumFields(){result=record.Field(step.ordinal).Type()}
+            }
+            return result!=nil&&types.Identical(result,step.to)
+        }
+        checkedPath:=func(source types.Type,path []layoutProjection)bool{
+            if source==nil{return false}
+            for _,step:=range path{
+                if !types.Identical(source,step.from)||!checkedProjection(step){return false}
+                source=step.to
+            }
+            return true
+        }
+        exactTypeSyntax:=func(root ast.Expr,want types.Type)bool{
+            if root==nil||want==nil{return false}
+            tv,ok:=info.Types[root]
+            return ok&&tv.IsType()&&tv.Type!=nil&&types.Identical(tv.Type,want)
+        }
+        // Follow only the type constituent selected by the exact
+        // checked projection. The fallback is conservative where no
+        // explicit source type syntax could prove that projection.
+        var scanProjectedType func(ast.Expr,[]layoutProjection)bool
+        scanProjectedType=func(root ast.Expr,path []layoutProjection)bool{
+            if root==nil||failure!=nil{return false}
+            actual:=info.TypeOf(root)
+            if !exactTypeSyntax(root,actual)||!checkedPath(actual,path){return false}
+            if len(path)==0{scanCheckedBounds(root);return true}
+            step:=path[0]
+            var next ast.Expr
+            switch step.kind{
+            case projectPointer:
+                if star,ok:=ast.Unparen(root).(*ast.StarExpr);ok{next=star.X}
+            case projectElement:
+                if array,ok:=ast.Unparen(root).(*ast.ArrayType);ok{next=array.Elt}
+            case projectField:
+                if record,ok:=ast.Unparen(root).(*ast.StructType);ok&&record.Fields!=nil{
+                    ordinal:=0
+                    for _,field:=range record.Fields.List{
+                        count:=len(field.Names);if count==0{count=1}
+                        if step.ordinal>=ordinal&&step.ordinal<ordinal+count{next=field.Type;break}
+                        ordinal+=count
+                    }
+                }
+            }
+            if !exactTypeSyntax(next,step.to){return false}
+            return scanProjectedType(next,path[1:])
+        }
+        type namedLayoutCall struct{
+            original,actual *types.Signature
+            typeArgs *types.TypeList
+            explicit []ast.Expr
+        }
+        checkedNamedCall:=func(call *ast.CallExpr,actual types.Type)(namedLayoutCall,bool){
+            var out namedLayoutCall
+            if actual==nil{return out,false}
             callType:=info.TypeOf(call.Fun)
-            if callType==nil{return false}
+            if callType==nil{return out,false}
             sig,ok:=types.Unalias(callType).Underlying().(*types.Signature)
-            if !ok||sig.Results().Len()!=1||!types.Identical(sig.Results().At(0).Type(),actual){return false}
+            if !ok||sig.Results().Len()!=1||!types.Identical(sig.Results().At(0).Type(),actual){return out,false}
             fun:=ast.Unparen(call.Fun)
-            var explicit bool
             switch indexed:=fun.(type){
-            case *ast.IndexExpr:fun=ast.Unparen(indexed.X);explicit=true
-            case *ast.IndexListExpr:fun=ast.Unparen(indexed.X);explicit=true
+            case *ast.IndexExpr:out.explicit=[]ast.Expr{indexed.Index};fun=ast.Unparen(indexed.X)
+            case *ast.IndexListExpr:out.explicit=indexed.Indices;fun=ast.Unparen(indexed.X)
             }
             var identifier *ast.Ident
             var fn *types.Func
             switch x:=fun.(type){
-            case *ast.Ident:
-                identifier=x;fn,_=info.Uses[x].(*types.Func)
+            case *ast.Ident:identifier=x;fn,_=info.Uses[x].(*types.Func)
             case *ast.SelectorExpr:
                 identifier=x.Sel
                 if selection:=info.Selections[x];selection!=nil{fn,_=selection.Obj().(*types.Func)}else{fn,_=info.Uses[x.Sel].(*types.Func)}
             }
-            if fn==nil||identifier==nil{return false}
-            if explicit{
-                selected,ok:=info.Instances[identifier]
-                if !ok||selected.Type==nil||!types.Identical(selected.Type,callType){return false}
-            }
+            if fn==nil||identifier==nil{return out,false}
             origin:=fn.Origin()
-            if origin==nil{return false}
+            if origin==nil{return out,false}
             original,ok:=origin.Type().(*types.Signature)
-            if !ok||original.Results().Len()!=1||!types.Identical(original.Results().At(0).Type(),actual){return false}
+            if !ok||original.Results().Len()!=1{return out,false}
             if decl,ok:=graph.decls[origin];ok{
-                if decl.p==nil||decl.p.Info==nil||decl.decl==nil||decl.p.Info.Defs[decl.decl.Name]!=origin{return false}
+                if decl.p==nil||decl.p.Info==nil||decl.decl==nil||decl.p.Info.Defs[decl.decl.Name]!=origin{return out,false}
             }
-            return true
+            if len(out.explicit)!=0||typedIRParamLen(original.TypeParams())!=0{
+                selected,ok:=info.Instances[identifier]
+                if !ok||selected.Type==nil||!types.Identical(selected.Type,callType)||selected.TypeArgs==nil||
+                    selected.TypeArgs.Len()!=typedIRParamLen(original.TypeParams())||len(out.explicit)>selected.TypeArgs.Len(){return out,false}
+                out.typeArgs=selected.TypeArgs
+            }
+            out.original=original;out.actual=sig
+            return out,true
+        }
+        // Conservative type-syntax census for aggregate result origins
+        // whose precise source projection is not proven. Inferred
+        // arrays are still actual length-bearing type expressions, but
+        // their unrelated element values and function bodies are not.
+        scanUnprovedOperand:=func(expr ast.Expr){
+            ast.Inspect(expr,func(node ast.Node)bool{
+                if failure!=nil{return false}
+                if literal,ok:=node.(*ast.FuncLit);ok{
+                    if literal.Type!=nil&&literal.Type.Results!=nil{scanCheckedBounds(literal.Type.Results)}
+                    return false
+                }
+                if lit,ok:=node.(*ast.CompositeLit);ok{
+                    if lit.Type!=nil{scanInferredArray(lit);scanCheckedBounds(lit.Type)}
+                    return false
+                }
+                if x,ok:=node.(ast.Expr);ok&&exactTypeSyntax(x,info.TypeOf(x)){
+                    scanCheckedBounds(x);return false
+                }
+                return true
+            })
+        }
+        var scanProjectedOperand func(ast.Expr,[]layoutProjection)
+        // Authenticate a direct generic result parameter against the
+        // original signature and the actual checked instantiation.
+        // Explicit type arguments and exact direct inferred formal
+        // positions provide source type provenance, not emitted
+        // value execution or inferred name matching.
+        scanGenericResult:=func(call *ast.CallExpr,actual types.Type,selected namedLayoutCall,path []layoutProjection)bool{
+            if selected.original==nil||selected.actual==nil||selected.original.Recv()!=nil||selected.typeArgs==nil{return false}
+            param,ok:=types.Unalias(selected.original.Results().At(0).Type()).(*types.TypeParam)
+            if !ok{return false}
+            at:=-1
+            for j:=0;j<typedIRParamLen(selected.original.TypeParams());j++{
+                if selected.original.TypeParams().At(j)==param{at=j;break}
+            }
+            if at<0||at>=selected.typeArgs.Len()||!types.Identical(selected.typeArgs.At(at),actual){return false}
+            if at<len(selected.explicit){
+                root:=selected.explicit[at]
+                if !exactTypeSyntax(root,actual){return false}
+                return scanProjectedType(root,path)
+            }
+            if selected.original.Variadic()||call.Ellipsis.IsValid()||
+                selected.original.Params().Len()!=len(call.Args)||selected.actual.Params().Len()!=len(call.Args){return false}
+            matched:=false
+            for j,arg:=range call.Args{
+                if types.Unalias(selected.original.Params().At(j).Type())!=param{continue}
+                if !types.Identical(selected.actual.Params().At(j).Type(),actual)||
+                    info.TypeOf(arg)==nil||!types.Identical(info.TypeOf(arg),actual){return false}
+                scanProjectedOperand(arg,path)
+                matched=true
+            }
+            return matched
+        }
+        scanProjectedOperand=func(expr ast.Expr,path []layoutProjection){
+            if expr==nil||failure!=nil{return}
+            actual:=info.TypeOf(expr)
+            if !checkedPath(actual,path){scanUnprovedOperand(expr);return}
+            switch operand:=ast.Unparen(expr).(type){
+            case *ast.CompositeLit:
+                if exactTypeSyntax(operand.Type,actual){
+                    if len(path)==0{scanInferredArray(operand)}
+                    if scanProjectedType(operand.Type,path){return}
+                }
+            case *ast.CallExpr:
+                if exactTypeSyntax(operand.Fun,actual)&&scanProjectedType(operand.Fun,path){return}
+                if literal,ok:=ast.Unparen(operand.Fun).(*ast.FuncLit);ok&&literal.Type!=nil&&literal.Type.Results!=nil{
+                    if sig,ok:=info.TypeOf(literal).(*types.Signature);ok&&sig.Results().Len()==1&&
+                        types.Identical(sig.Results().At(0).Type(),actual)&&len(literal.Type.Results.List)==1{
+                        result:=literal.Type.Results.List[0].Type
+                        if exactTypeSyntax(result,actual)&&scanProjectedType(result,path){return}
+                    }
+                }
+                if selected,ok:=checkedNamedCall(operand,actual);ok{
+                    // An identical original result type proves that
+                    // unevaluated call arguments do not determine it.
+                    if types.Identical(selected.original.Results().At(0).Type(),actual){return}
+                    if scanGenericResult(operand,actual,selected,path){return}
+                }
+            case *ast.StarExpr:
+                from:=info.TypeOf(operand.X)
+                step:=layoutProjection{kind:projectPointer,from:from,to:actual}
+                if checkedProjection(step){scanProjectedOperand(operand.X,append([]layoutProjection{step},path...));return}
+            case *ast.IndexExpr:
+                tv,ok:=info.Types[operand]
+                from:=info.TypeOf(operand.X)
+                if ok&&tv.IsValue()&&from!=nil{
+                    var prefix []layoutProjection
+                    carrier:=from
+                    if ptr,ok:=types.Unalias(from).Underlying().(*types.Pointer);ok{
+                        step:=layoutProjection{kind:projectPointer,from:from,to:ptr.Elem()}
+                        if checkedProjection(step){prefix=append(prefix,step);carrier=ptr.Elem()}
+                    }
+                    step:=layoutProjection{kind:projectElement,from:carrier,to:actual}
+                    if checkedProjection(step){prefix=append(prefix,step);scanProjectedOperand(operand.X,append(prefix,path...));return}
+                }
+            case *ast.SelectorExpr:
+                selection:=info.Selections[operand]
+                from:=info.TypeOf(operand.X)
+                if selection!=nil&&selection.Kind()==types.FieldVal&&from!=nil&&
+                    selection.Recv()!=nil&&types.Identical(selection.Recv(),from)&&len(selection.Index())!=0{
+                    var prefix []layoutProjection
+                    carrier:=from
+                    valid:=true
+                    for _,ordinal:=range selection.Index(){
+                        if ptr,ok:=types.Unalias(carrier).Underlying().(*types.Pointer);ok{
+                            step:=layoutProjection{kind:projectPointer,from:carrier,to:ptr.Elem()}
+                            if !checkedProjection(step){valid=false;break}
+                            prefix=append(prefix,step);carrier=ptr.Elem()
+                        }
+                        record,ok:=types.Unalias(carrier).Underlying().(*types.Struct)
+                        if !ok||ordinal<0||ordinal>=record.NumFields(){valid=false;break}
+                        field:=record.Field(ordinal)
+                        step:=layoutProjection{kind:projectField,from:carrier,to:field.Type(),ordinal:ordinal}
+                        if !checkedProjection(step){valid=false;break}
+                        prefix=append(prefix,step);carrier=field.Type()
+                    }
+                    if valid&&types.Identical(carrier,actual)&&selection.Obj()!=nil&&
+                        types.Identical(selection.Obj().Type(),actual){
+                        scanProjectedOperand(operand.X,append(prefix,path...));return
+                    }
+                }
+            }
+            scanUnprovedOperand(expr)
         }
         scanOperandBounds:=func(expr ast.Expr,layoutType types.Type){
             if expr==nil||layoutType==nil||failure!=nil{return}
-            // A scalar or fixed descriptor result has no array-bound
-            // layout provenance. Unrelated arguments or unevaluated
-            // bodies cannot change that checked result layout.
             switch types.Unalias(layoutType).Underlying().(type){
             case *types.Array,*types.Struct:
             default:return
             }
             actual:=info.TypeOf(expr)
-            exact:=func(root ast.Expr)bool{
-                if root==nil||actual==nil{return false}
-                tv,ok:=info.Types[root]
-                return ok&&tv.IsType()&&tv.Type!=nil&&types.Identical(tv.Type,actual)
-            }
-            scanExact:=func(root ast.Expr){
-                // Only the Offsetof root can ask for an aggregate
-                // layout from an already checked pointer expression.
-                // Authenticate that one direct source type projection;
-                // nested descriptor fields still stop traversal.
-                if actual!=nil{
-                    if ptr,ok:=types.Unalias(actual).Underlying().(*types.Pointer);ok&&types.Identical(ptr.Elem(),layoutType){
-                        if star,ok:=ast.Unparen(root).(*ast.StarExpr);ok{
-                            tv,exists:=info.Types[star.X]
-                            if exists&&tv.IsType()&&tv.Type!=nil&&types.Identical(tv.Type,layoutType){
-                                scanCheckedBounds(star.X);return
-                            }
-                        }
-                        // A nonexplicit pointee type is established
-                        // elsewhere in checked source; preserve the
-                        // bounded conservative type-syntax check.
-                    }
-                }
-                scanCheckedBounds(root)
-            }
-            switch operand:=ast.Unparen(expr).(type){
-            case *ast.CompositeLit:
-                if exact(operand.Type){
-                    scanInferredArray(operand)
-                    scanExact(operand.Type);return
-                }
-            case *ast.CallExpr:
-                // A type conversion's target expression is the
-                // actual result type. An immediately written
-                // function's result type is similarly explicit.
-                if exact(operand.Fun){scanExact(operand.Fun);return}
-                if literal,ok:=ast.Unparen(operand.Fun).(*ast.FuncLit);ok&&literal.Type!=nil&&literal.Type.Results!=nil{
-                    if sig,ok:=info.TypeOf(literal).(*types.Signature);ok&&sig.Results().Len()==1&&
-                        types.Identical(sig.Results().At(0).Type(),actual)&&len(literal.Type.Results.List)==1{
-                        result:=literal.Type.Results.List[0].Type
-                        if exact(result){scanExact(result);return}
-                    }
-                }
-                if fixedCallResult(operand,actual){return}
-            }
-            // No unique explicit or fixed checked result-type
-            // provenance was proved. Conservatively inspect checked
-            // type-level bounds in the aggregate operand, not bodies.
-            scanCheckedBounds(expr)
+            if actual==nil{return}
+            if types.Identical(actual,layoutType){scanProjectedOperand(expr,nil);return}
+            // Offsetof alone supplies the checked containing layout
+            // from a source whose actual type can be a pointer.
+            step:=layoutProjection{kind:projectPointer,from:actual,to:layoutType}
+            if checkedProjection(step){scanProjectedOperand(expr,[]layoutProjection{step});return}
+            scanUnprovedOperand(expr)
         }
         checkQuery=func(call *ast.CallExpr,kind typedIRGoLayoutOp){
             if failure!=nil||len(call.Args)!=1{return}
