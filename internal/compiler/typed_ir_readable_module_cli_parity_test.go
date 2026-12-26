@@ -627,3 +627,80 @@ func Both(a,b int64)int64{if a>b{return a}else{return b}}
   },
  })
 }
+
+// Independent checked general acyclic region command. The prior four
+// maintained fixtures remain unchanged; this one exercises nested arms,
+// joins, sequential conditions and signed wrap plus legal fallback.
+func TestTypedIRReadableGeneralRegionCurrentCLIParity(t *testing.T){
+ const module="example.test/region_live"
+ source:=map[string]string{
+  "go.mod":"module "+module+"\n\ngo 1.26.0\n",
+  "main.go":`package main
+import "example.test/region_live/ops"
+func main(){
+ println(ops.Branches(4,2),ops.Branches(4,-2),ops.Branches(-4,2),ops.Branches(8,5),ops.Branches(8,-5),ops.Branches(9223372036854775807,1))
+ println(ops.Serial(true,4),ops.Serial(false,-4),ops.Serial(true,9),ops.Serial(false,12),ops.Serial(false,-9223372036854775808),ops.Serial(true,-2))
+ println(ops.Cycle(3),ops.Both(1,2))
+}
+`,
+  "ops/regions.go":`package ops
+func Branches(a,b int64)int64{
+ result:=a
+ if a>0{
+  if b>0{result+=b}else{result-=b}
+ }else{result=b}
+ if result>10{return result-1}
+ return result+1
+}
+func Serial(flag bool,n int64)int64{
+ if flag{n+=3}
+ if n<0{n=-n}
+ if n>9{n-=2}
+ return n
+}
+`,
+  "ops/fallback.go":`package ops
+func Cycle(n int64)int64{for n>0{n--};return n}
+func Both(a,b int64)int64{if a>b{return a}else{return b}}
+`,
+ }
+ aliases:=map[string]string{module:"region_live",module+"/ops":"ops"}
+ packages:=map[string]string{"main.go":module,"ops/regions.go":module+"/ops","ops/fallback.go":module+"/ops"}
+ typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
+  layout:"readable",source:source,aliases:aliases,packages:packages,
+  expectedStderr:"7 7 3 12 12 -9223372036854775807\n7 4 10 10 -9223372036854775808 1\n0 2\n",
+  verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
+   t.Helper()
+   function:=func(raw []byte,name string)string{
+    marker:=regexp.MustCompile("(?m)^pub fn s_[0-9]+_g_"+regexp.QuoteMeta(name)+"\\(")
+    matches:=marker.FindAllIndex(raw,-1)
+    if len(matches)!=1{t.Fatalf("different actual generated region function %s",name)}
+    body:=string(raw[matches[0][0]:])
+    if next:=strings.Index(body,"\npub fn ");next>=0{body=body[:next]}
+    return body
+   }
+   old:=readFile(plain,"src/go/ops/regions.rs")
+   now:=readFile(readable,"src/go/ops/regions.rs")
+   for _,name:=range []string{"Branches","Serial"}{
+    before,after:=function(old,name),function(now,name)
+    if !strings.Contains(before,"match pc {")||strings.Contains(after,"match pc {")||
+     strings.Contains(after,"invalid Go IR program counter")||strings.Count(after,"if t_")!=3||
+     strings.Count(after,"} else {")!=3||readableLocalRawControl(after){
+     t.Fatalf("different actual default/structured general function %s: %s",name,after)
+    }
+   }
+   for _,name:=range []string{"Cycle","Both"}{
+    if !strings.Contains(function(readFile(plain,"src/go/ops/fallback.rs"),name),"match pc {")||
+     !strings.Contains(function(readFile(readable,"src/go/ops/fallback.rs"),name),"match pc {"){
+     t.Fatal("ordinary actual cycle/tail fallback dispatcher removed",name)
+    }
+   }
+   main:=readFile(readable,"src/go/main.rs")
+   for _,name:=range []string{"Branches","Serial","Cycle","Both"}{
+    if !regexp.MustCompile("crate::ops::s_[0-9]+_g_"+regexp.QuoteMeta(name)+"\\b").Match(main){
+     t.Fatal("actual combined package call marker missing",name)
+    }
+   }
+  },
+ })
+}
