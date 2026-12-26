@@ -1,0 +1,27 @@
+package library
+
+import "errors"
+var Missing=errors.New("same")
+var Other=errors.New("same")
+type Reader struct { key,value []byte; closed bool }
+func Open(key []byte,mode int,value []byte)(*Reader,error){
+    if mode==0{return nil,Missing}
+    if mode==5 { mode=mode/(mode-5) }
+    if len(key)>0{key[0]=5}
+    if len(value)>0{value[0]+=2}
+    r:=&Reader{key:key,value:value}
+    if mode==1{return r,Other}
+    return r,nil
+}
+func(r *Reader) Key()[]byte{return r.key}
+func(r *Reader) Value()[]byte{return r.value}
+func(r *Reader) Close()bool{if r.closed{return false};r.closed=true;return true}
+type Named []byte
+func NamedKey(key Named)(*Reader,error){return nil,Missing}
+func OtherSlice(key []int)(*Reader,error){return nil,Missing}
+func NoCopies(mode int)(*Reader,error){return nil,Missing}
+func BadResult(key []byte)(int,error){return 0,nil}
+func Dynamic(key []byte)(*Reader,error){return nil,errors.New("dynamic")}
+var Unknown error
+func UnknownFactory(key []byte)(*Reader,error){return nil,Unknown}
+func Mutated(key []byte)(*Reader,error){Missing=Other;return nil,Missing}

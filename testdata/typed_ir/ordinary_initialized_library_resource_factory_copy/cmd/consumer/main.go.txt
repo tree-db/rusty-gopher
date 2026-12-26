@@ -1,0 +1,33 @@
+package main
+import(
+ "fmt"
+ "os"
+ lib "example.org/resourcefactorybytes/lib"
+)
+func owned(v []byte)[]byte{if v==nil{return nil};x:=make([]byte,len(v));copy(x,v);return x}
+func show(label string,v []byte){fmt.Fprintf(os.Stderr,"%s %t %x\n",label,v==nil,v)}
+func open(key []byte,mode int,value []byte)*lib.Reader{
+ r,e:=lib.Open(owned(key),mode,owned(value))
+ cls:="nil";if e==lib.Missing{cls="Missing"}else if e==lib.Other{cls="Other"}else if e!=nil{panic("unknown")}
+ fmt.Fprintln(os.Stderr,"open",mode,r==nil,cls)
+ return r
+}
+func main(){
+ if open(nil,0,[]byte{})!=nil{panic("expected nil")}
+ caller:=[]byte{0,255}
+ r:=open(caller,1,caller)
+ show("caller",caller)
+ heldKey,heldValue:=owned(r.Key()),owned(r.Value())
+ show("key",heldKey);show("value",heldValue)
+ caller[0]=77;show("caller changed",caller)
+ show("retained key",owned(r.Key()));show("retained value",owned(r.Value()))
+ fmt.Fprintln(os.Stderr,"close",r.Close(),r.Close())
+ r=open(nil,2,[]byte{})
+ show("nil key",owned(r.Key()));show("empty value",owned(r.Value()))
+ r=open([]byte{},3,nil)
+ show("empty key",owned(r.Key()));show("nil value",owned(r.Value()))
+ show("held key",heldKey);show("held value",heldValue)
+ r=open([]byte{9},4,[]byte{254})
+ show("new key",owned(r.Key()));show("new value",owned(r.Value()))
+ fmt.Fprintln(os.Stderr,"new close",r.Close())
+}

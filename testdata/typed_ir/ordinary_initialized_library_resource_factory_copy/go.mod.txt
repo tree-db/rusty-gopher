@@ -1,0 +1,3 @@
+module example.org/resourcefactorybytes
+
+go 1.23
