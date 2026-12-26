@@ -97,6 +97,34 @@ assert!(mailbox.call_Close());
 
 The maintained example compares a fresh native Go reference with an external, offline Rust consumer using this public crate. It exercises the initialized version, nil and nonnil empty byte values, caller and owned-result mutations, a simultaneous partial byte value and error, and explicit close behavior.
 
+## Diagnose several selected scalar exports
+
+For receiverless scalar exports only, add a fresh diagnostic report path to the normal translation command. For example, substitute the path and exported names from your own local Go package:
+
+```sh
+work="$(mktemp -d)"
+go2rust translate \
+  --source /path/to/go/module --package ./lib \
+  --backend typed-ir --tests omit --postprocess none \
+  --initialized-library-export First \
+  --initialized-library-export Second \
+  --diagnostic-scope selected --diagnostics "$work/refusals.json" \
+  --out "$work/library"
+```
+
+Both output paths must be fresh. This diagnostic mode does not apply to byte exports, resource selectors or manual maintenance. When the combined selection succeeds, the normal complete Rust crate is emitted and no failure report is created. If translation is refused, the original structured error on stderr and exit status are preserved, and no partial crate is published. On the supported Linux amd64 host, with checked stable source, effective Go profile and an available report-publication facility, the compiler also writes a `go2rust-initialized-library-diagnostics/v1` JSON failure report. If independent diagnostic evidence or safe report publication cannot be established, the report may be unavailable while the ordinary failure is preserved.
+
+The report records the original combined failure separately from independently checked single-export rows. In `exports[].status`:
+
+| Status | Meaning |
+| --- | --- |
+| `selection_refused` | This export could not be selected. |
+| `selected_graph_refused` | Its independent selected graph failed preparation. |
+| `selected_emit_refused` | Its independent in-memory Rust emission was refused. |
+| `selected_emission_checked` | Its independent in-memory emission succeeded; the combined selection may still fail. |
+
+Read the optional `source` and `failure_owner` identities, source locations and `observed_relation` alongside the original failure. A same-declaration or checked direct-source-callee observation can guide where to inspect next; it is not a complete dependency graph or proof of the cause. An unlocated failure may have no owner or relation. No diagnostic row compiles or executes a Rust consumer, grants a manual override, or promises that unsupported functions can be replaced automatically.
+
 ## Ownership and execution guarantees
 
 - **Session and initialization.** `GoLibrarySession::initialize() -> Option<Self>` claims initialization once in the process, executes the checked Go package initialization in generated Rust, and refuses a second attempt. The session is neither `Send` nor `Sync`. A panic during initialization has no retry guarantee. A panic during a generated public call leaves the session poisoned; do not try to resume it.
