@@ -1,0 +1,151 @@
+name: Ordinary typed-IR default package-global self append
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-default-global-self-append.yml'
+      - 'internal/compiler/**'
+      - 'testdata/typed_ir/default-global-append/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-default-global-self-append-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  default-global-self-append:
+    # Historical qualification of the isolated branch only; no replay on integration.
+    name: Optional / historical-only checked default global self append
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-default-global-self-append' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOCOMPILEDEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Fresh ordinary default-profile capacity and alias qualification
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 840e4e9ce0ad102e9939cc303620a01e1ab26945
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git rev-parse HEAD^1^{tree})" = d93c103315d136dd6ca5205e61c559efca0d4c5a
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-default-global-self-append.yml' \
+            'internal/compiler/typed_ir_default_global_append.go' \
+            'internal/compiler/typed_ir_default_global_append_test.go' \
+            'internal/compiler/typed_ir_diagnostic_emission.go' \
+            'internal/compiler/typed_ir_rust.go' \
+            'internal/compiler/typed_ir_rust_memory.go' \
+            'testdata/typed_ir/default-global-append/manifest.json' \
+            'testdata/typed_ir/default-global-append/retained-1063.json' \
+            'testdata/typed_ir/default-global-append/retained-1080.json')"
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_memory.rs)" = 41b4bb6de55f386005eba880ab526ba6115c3445
+          test "$(git rev-parse HEAD:testdata/typed_ir/default-global-append/manifest.json)" = 39469c63d2dd80a268caa5822074ceefa6d17a05
+          test "$(git rev-parse HEAD:testdata/typed_ir/default-global-append/retained-1063.json)" = dc2ec576a7db4da16625c45ec3be0fdac33a7562
+          test "$(git rev-parse HEAD:testdata/typed_ir/default-global-append/retained-1080.json)" = 9507992abe84a263a29d94b5a591772fb047464d
+          tmp="$(realpath "$RUNNER_TEMP")"
+          python3 -IB - "$(go env GOROOT)" "$tmp/default-global-append-sdk-pins.json" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1]).resolve(strict=True)
+          pins=[{"path":"src/runtime/slice.go","bytes":18967,"sha256":"90e3cf05f3c055780fe5b8b9b1cdda27dbc5a4956c49c152fd8935b0c96375e0","git":"2a44297754288815bdee82cf3db6f533937f403a"},{"path":"src/runtime/msize.go","bytes":1383,"sha256":"0164d15295726608812842b429e241f553a314985a7c6aa48cb1ad24346a52dd","git":"09da7459b24745d02bb52cb6f0a1e41d415f3d24"},{"path":"src/runtime/malloc.go","bytes":90694,"sha256":"67e74184452cc6cb5bedee04fbbd6f395822e1cffbb4f91ad4a484796d7f021f","git":"6a4ee5bd42007cfcf377901be3dc69d61b27c611"},{"path":"src/internal/runtime/gc/sizeclasses.go","bytes":9532,"sha256":"7626b00bbb416c25c5279b29aa73a072d74ace3444e58b178a6ff855a2deec2c","git":"befba425cc3bd52048b7997f78f4e5292c77add7"},{"path":"src/internal/runtime/gc/malloc.go","bytes":2397,"sha256":"889e4ee48345fd246b261a9352a0f8b9deb2c595ab59629c0ca70f7eaf06462c","git":"7c36a6bfbe942aaac1bbcba19223f330ce78fa79"},{"path":"src/cmd/compile/internal/ssagen/ssa.go","bytes":269878,"sha256":"d83c6e8be402c91de44bd628edf3246478d4dc67ac08a11593c034e39355adbe","git":"3da43e715e7df6116c3b0df898b6283b8f2bdefa"},{"path":"src/cmd/compile/internal/base/flag.go","bytes":22262,"sha256":"796554ec94a3b6eae434ba0cacb4b5cf74c15b6323c593e71e4c818b44015c73","git":"4a2b7c5434f210dcae99603c606c58fb8dce0c21"},{"path":"src/cmd/compile/internal/walk/order.go","bytes":45322,"sha256":"abf222c7c12329e5ac311fb38f1379ee6c7702bf6a424532d85e3a402f6f77cd","git":"4b0e36da8592754c16e78362d6d7fa1eee5dfe08"},{"path":"src/cmd/compile/internal/walk/assign.go","bytes":20788,"sha256":"ad64ad355f2dd92f9e240e4d31990ef704bcc8077157fc1f223205f66996ab31","git":"63b6a1d2c14163c216974daf9704e4f1c9dda8bb"},{"path":"src/cmd/compile/internal/walk/builtin.go","bytes":35683,"sha256":"25feb9dedc767bf2564fb4e83b49162a2da6d6ad35f8d817f53f3fd9807049f9","git":"c698caddce91f2da4bb4248af77d41973b9238bb"},{"path":"src/cmd/compile/internal/walk/expr.go","bytes":30023,"sha256":"6741044782783f9ad9930d3f6111e6f6c4fe16993ad158d285e3233e8c55ef62","git":"2794671c73bc7bf59ea8f713f1c4aa3b988b0cfd"},{"path":"src/cmd/compile/internal/ir/expr.go","bytes":33864,"sha256":"a2f3c1809dfde0fbdd5d4c814b35ca6671b71709bc0a5a7d79ef8a7ed2e8fd50","git":"f32998f333ea46e7bca753ee068249e38e97d8e6"},{"path":"src/cmd/compile/internal/ir/name.go","bytes":14506,"sha256":"4d382f61add33b9053c8702c8dc5dda16832ab612b87d0cc6d6e4a26578d7be5","git":"63f1b1c931c7b412d93760c899c24c07787f6e31"},{"path":"src/cmd/compile/internal/noder/reader.go","bytes":114646,"sha256":"93ece30388d9e6ec2eb2d7e9bb42a08fa093467c5efc0daf56d98797f2b00ba4","git":"d7dd58d8caafe8beddda21690f4e30622811853f"}]
+          for pin in pins:
+              path=root/pin["path"]; assert path.resolve(strict=True)==path and path.is_file()
+              b=path.read_bytes()
+              assert (len(b),hashlib.sha256(b).hexdigest(),hashlib.sha1((f"blob {len(b)}\0").encode()+b).hexdigest())==(pin["bytes"],pin["sha256"],pin["git"])
+          Path(sys.argv[2]).write_text(json.dumps(pins,sort_keys=True,indent=2)+"\n")
+          PY
+          go test -p=2 -mod=readonly ./internal/compiler -run '^TestTypedIRDefaultGlobalSelfAppendSite$' -count=1 -v
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/default-global-append-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/default-global-append-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/default-global-append-compiler" --manifest 'testdata/typed_ir/default-global-append/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/default-global-append-proof"
+          python3 -IB - "$tmp/default-global-append-proof" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          receipt=json.loads((out/"receipt.json").read_bytes())
+          old_raw=(out/"retained-native.json").read_bytes()
+          current_raw=(out/"retained-candidate.json").read_bytes()
+          assert hashlib.sha256(old_raw).hexdigest()=="8addcd9667ded3ed2af6463d5970a312fcc0567e24a4b25a5b00a70abdd9a3eb"
+          assert hashlib.sha256(current_raw).hexdigest()=="77577f4b0a58ce5d197ece1bca6072f41bc30c8865a3c386db187ed05b2e7946"
+          old,=[x for x in json.loads(old_raw)["cases"] if x["id"]=="range4"]
+          current,=json.loads(current_raw)["cases"]
+          assert old["source_sha256"]==current["source_sha256"]=="756d0d1be457e22f6efe95c579cf4f8685b6972e3a9328f1be8e0936fc81569a"
+          assert old["native"]==current["native"] and old["native"]["exit"]==0
+          assert old["translation"]["exit"]==current["translation"]["exit"]==2 and not old.get("profiles") and not current.get("profiles")
+          assert old["diagnostics"][0]==current["prior_primary"] and current["same_primary_as_prior"] is False
+          assert current["diagnostic"]=={"code":"typed-ir-unsupported","column":10,"detail":"typed memory: append needs the authenticated Go target heap-growth profile","line":184,"path":"range4.go"}
+          assert not current["native_reexecution"] and not receipt["native_reexecution"] and not (out/"range4").exists()
+          cases={x["id"]:x for x in receipt["cases"]}
+          positive=["global-int-capacity-and-alias","global-primitive-widths-fixed-count"]
+          negative=["default-local-self-append","different-global-append","spread-global-append","global-field-append","global-effectful-append-argument","global-pointer-element-append","global-named-slice-append","global-append-source-worker"]
+          assert set(cases)==set(positive+negative) and len(receipt["cases"])==10
+          assert all(r["neutral"] and r["neutral_native_executed"] and r["native"]["exit"]==0 for r in cases.values())
+          for key in negative:
+              row=cases[key]
+              assert row["status"]=="structured-refusal" and row["translation"]["exit"]==2 and not row.get("profiles") and not (out/key/"generated").exists()
+              assert row["diagnostic"]["detail"]=="typed memory: append needs the authenticated Go target heap-growth profile"
+          for key in positive:
+              row=cases[key]
+              assert row["status"]=="pass" and set(row["profiles"])=={"debug","release"}
+              root=out/key
+              assert all(row["profiles"][mode]["status"]=="pass" and row["profiles"][mode]["run"]==row["native"] for mode in ("debug","release"))
+              assert (root/"generated/src/go_memory.rs").read_bytes()==Path("internal/compiler/runtime/go_memory.rs").read_bytes()
+              mapped=root/"generated"/row["mapped"]["path"]
+              raw=mapped.read_bytes()
+              assert hashlib.sha256(raw).hexdigest()==row["mapped"]["sha256"] and b".append_values(vec![" in raw and b"qualified_heap_capacity(" in raw
+              for mode in ("debug","release"):
+                  dep=(root/(mode+"-actual-rustc.d")).read_bytes()
+                  assert b"go_memory.rs" in dep and b"src/go/main.rs" in dep
+          PY
+      - name: Retain fresh default profile neutral and contextual refusal evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-default-global-self-append-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/default-global-append-provenance.txt
+            ${{ runner.temp }}/default-global-append-sdk-pins.json
+            ${{ runner.temp }}/default-global-append-proof/*.json
+            ${{ runner.temp }}/default-global-append-proof/*/*.json
+            ${{ runner.temp }}/default-global-append-proof/*/*.stdout
+            ${{ runner.temp }}/default-global-append-proof/*/*.stderr
+            ${{ runner.temp }}/default-global-append-proof/*/*.status
+            ${{ runner.temp }}/default-global-append-proof/*/*.d
+            ${{ runner.temp }}/default-global-append-proof/*/source/*
+            ${{ runner.temp }}/default-global-append-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/default-global-append-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/default-global-append-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/default-global-append-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/default-global-append-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/default-global-append-proof/*/generated/rustfmt.toml
