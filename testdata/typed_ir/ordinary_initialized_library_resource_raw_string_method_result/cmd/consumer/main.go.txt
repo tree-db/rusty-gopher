@@ -1,0 +1,22 @@
+package main
+import(
+ "fmt"
+ "os"
+ lib "example.org/resourcerawstringmethodresult/lib"
+)
+func main(){
+ missing,e:=lib.Open("",false)
+ fmt.Fprintln(os.Stderr,"missing",missing==nil,e==lib.Missing)
+ caller:=[]byte{0xf4,0,0x83,0x7b}
+ r,e:=lib.Open(string(caller),true);if e!=nil{panic("unexpected")}
+ held:=[]byte(r.Value());alias:=[]byte(r.AliasValue())
+ fmt.Fprintf(os.Stderr,"initial %x alias %x len %d\n",held,alias,r.Length())
+ caller[0]=0x44;held[1]=0x55;alias[2]=0x66
+ fmt.Fprintf(os.Stderr,"caller %x held %x alias %x\n",caller,held,alias)
+ fmt.Fprintf(os.Stderr,"retained %x alias %x\n",r.Value(),r.AliasValue())
+ fmt.Fprintln(os.Stderr,"close",r.Close(),r.Close())
+ fmt.Fprintf(os.Stderr,"closed len %d alias %x\n",len(r.Value()),r.AliasValue())
+ empty,e:=lib.Open("",true);if e!=nil{panic("unexpected")}
+ fmt.Fprintf(os.Stderr,"empty %d %d\n",len(empty.Value()),len(empty.AliasValue()))
+ fmt.Fprintf(os.Stderr,"held %x alias %x\n",held,alias)
+}
