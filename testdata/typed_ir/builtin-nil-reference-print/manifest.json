@@ -1,0 +1,49 @@
+{
+  "schema": "rusty-gopher-ordinary-typed-nil-print-fresh/v1",
+  "go": "go1.26.3",
+  "rust": "1.93.1",
+  "target": "linux/amd64",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "purpose": "Fresh authored checked typed-zero chan/map/function builtin diagnostic printing; exact nil output and ordinary direct/deferred sampled argument/LIFO behavior only. No nonnil address parity, previous source/native/Rust or historical receipt dependency.",
+  "cases": [
+    {
+      "id": "deferred-nil-reference-sampling",
+      "source": "package main\nvar count int\nfunc next(x int)int{count+=x;println(\"eval\",count);return count}\nfunc main(){\n    defer println(\"first\",next(1),(chan int)(nil),(map[int]int)(nil),(func())(nil))\n    defer print(\"tail=\",next(2),\"\\n\")\n    println(\"body\",count)\n}\n",
+      "expected_stderr": "eval 1\neval 3\nbody 3\ntail=3\nfirst 1 0x0 0x0 0x0\n",
+      "required_markers": [
+        "go_deferred.push",
+        "b\"0x0\""
+      ]
+    },
+    {
+      "id": "named-nil-reference-and-slice-capture",
+      "source": "package main\ntype C chan int\ntype M map[string]int\ntype F func(int)\nfunc main(){\n    println(\"direct\",C(nil),M(nil),F(nil))\n    x:=[]int(nil)\n    defer println(\"held\",x,C(nil),M(nil),F(nil),1.5)\n    x=make([]int,2)\n    println(\"length\",len(x))\n}\n",
+      "expected_stderr": "direct 0x0 0x0 0x0\nlength 2\nheld [0/0]0x0 0x0 0x0 0x0 1.5\n",
+      "required_markers": [
+        "go_deferred.push",
+        "b\"0x0\"",
+        "diagnostic_header_bytes"
+      ]
+    },
+    {
+      "id": "nonnil-channel-print-refused",
+      "source": "package main\nfunc main(){c:=make(chan int);println(c)}\n",
+      "refusal": "scalar print formatting not yet lowered for chan int"
+    },
+    {
+      "id": "nonnil-map-deferred-print-refused",
+      "source": "package main\nfunc main(){m:=make(map[int]int);defer println(m)}\n",
+      "refusal": "scalar print formatting not yet lowered for map[int]int"
+    },
+    {
+      "id": "nonnil-function-print-refused",
+      "source": "package main\nfunc noop(){}\nfunc main(){println(noop)}\n",
+      "refusal": "scalar print formatting not yet lowered for func()"
+    },
+    {
+      "id": "loaded-nil-reference-print-refused",
+      "source": "package main\nfunc main(){var c chan int;defer println(c)}\n",
+      "refusal": "scalar print formatting not yet lowered for chan int"
+    }
+  ]
+}
