@@ -155,12 +155,12 @@ func typedIRArchivedGuardedOwnerBytesTailIRFor(source,p *IRProgram,b *typedIRIns
   v:=t.Inputs[index];s,ok:=producers[v]
   return ok&&s.b==block&&s.op.Op==IRZero&&s.op.Span==source.SpanNode(expr)&&len(s.op.Results)==1&&len(s.op.Inputs)==0&&
    typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,f,v),want)&&
-   typedIRArchivedOwnerProjectionOneUse(f,v,typedIRArchivedOwnerProjectionUse{block,len(f.Blocks[block].Instrs),"term",index})&&add(s)
+   typedIRArchivedOwnerProjectionOneUse(f,v,typedIRArchivedOwnerProjectionUse{block,len(f.Blocks[block].Instrs),"term",0})&&add(s)
  }
  localReturn:=func(block IRBlockID,t IRTerminator,index int,obj IRSymbolID,expr ast.Expr,want types.Type)bool{
   s,ok:=localLoad(obj,expr);v:=t.Inputs[index]
   return ok&&s.b==block&&reflect.DeepEqual(s.op.Results,[]IRValueID{v})&&
-   typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,f,v),want)&&typedIRArchivedOwnerProjectionOneUse(f,v,typedIRArchivedOwnerProjectionUse{block,len(f.Blocks[block].Instrs),"term",index})
+   typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,f,v),want)&&typedIRArchivedOwnerProjectionOneUse(f,v,typedIRArchivedOwnerProjectionUse{block,len(f.Blocks[block].Instrs),"term",0})
  }
  if !nilReturn(mid,mret,0,shape.missingReturn.Results[0],byteType)||!nilReturn(mid,mret,1,shape.missingReturn.Results[1],errorType)||
  !nilReturn(eid,eret,0,shape.errorReturn.Results[0],byteType)||!localReturn(eid,eret,1,errSlot,shape.errorReturn.Results[1],errorType)||
