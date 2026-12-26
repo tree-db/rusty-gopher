@@ -161,6 +161,10 @@ func (e irRustEmitter) local(id IRSymbolID)string{
 }
 func (e irRustEmitter) packageName(id IRPackageID)string{
 	if id==0||int(id)>=len(e.p.Packages){return fmt.Sprintf("ir_pkg_invalid_%d",id)}
+	if plan:=e.p.readableModulePlan;plan!=nil{
+		if n:=plan.packages[id];n!=""{return n}
+		return fmt.Sprintf("ir_pkg_invalid_readable_%d",id)
+	}
 	return fmt.Sprintf("ir_pkg_%d_%s",id,name(e.p.Packages[id].Name))
 }
 func (e irRustEmitter) unqualified(id IRSymbolID)string{
@@ -801,6 +805,23 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 		p.selectedSourceDispositions!=nil||p.privateBoundedValueAppend!=nil||p.privateBoundedValueAppendPhases!=nil||p.boundedSpreadAppend!=nil||p.Compiler.heapClasses!=""){
 		return fmt.Errorf("readable-locals cannot own a manual, archived, library, test, append or diagnostic emission")
 	}
+	if p.readableModulePlan!=nil{return fmt.Errorf("unexpected active readable module emission")}
+	var readableModules *typedIRReadableModuleEmission
+	if p.Compiler.typedIRReadableModules{
+		if p.Compiler.typedIRReadableLocals||diagnostics!=nil||library!=nil||len(maps)!=0||p.Entry==0||len(p.TestRoots)!=0||p.archiveSource!=nil||
+			p.manualPlan!=nil||p.manualOrdinaryResources!=nil||p.ownedV7!=nil||p.externalPlan!=nil||p.dependencyCapsuleInput!=nil||
+			p.selectedSourceDispositions!=nil||p.privateBoundedValueAppend!=nil||p.privateBoundedValueAppendPhases!=nil||p.boundedSpreadAppend!=nil||p.Compiler.heapClasses!=""{
+			return fmt.Errorf("readable-modules cannot own a manual, archived, library, test, append, diagnostic or other readable layout emission")
+		}
+		if interfaces==nil||interfaces.familyBindings==nil{return fmt.Errorf("missing actual bound readable module instance graph")}
+		var err error
+		readableModules,err=newTypedIRReadableModuleEmission(p,interfaces.familyBindings);if err!=nil{return err}
+		// Stock/startup emitters may construct fresh irRustEmitter values
+		// sharing this program. Install one plan for the entire actual
+		// ordinary emission, and never leak it to another emission.
+		p.readableModulePlan=readableModules.plan
+		defer func(){p.readableModulePlan=nil}()
+	}
  if p.archiveDisposableTerminal!=nil||p.archiveStartupPreview!=nil{return fmt.Errorf("disposable archived source/terminal/startup observation cannot emit ordinary Rust")}
 	if interfaces==nil{return fmt.Errorf("missing bound typed interface graph")}
     if library!=nil{
@@ -939,6 +960,10 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 			rustPath:="src/go/"+rel
 			if _,exists:=out[rustPath];exists{return fmt.Errorf("duplicate Rust source counterpart: %s",rustPath)}
 			moduleName:=fmt.Sprintf("source_%d",fid)
+			if readableModules!=nil{
+				moduleName=readableModules.plan.files[fid]
+				if moduleName==""{return fmt.Errorf("missing readable source module for actual file %d",fid)}
+			}
 			fmt.Fprintf(&module,"#[path = %s]\nmod %s;\n",quote("go/"+rel),moduleName)
 			var code strings.Builder
 			code.WriteString("// Typed Go source counterpart: "+file.Path+"\n")
@@ -996,13 +1021,17 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 				code.WriteString(x)
 				fmt.Fprintf(&module,"pub use self::%s::%s;\n",moduleName,e.unqualified(fn.Symbol))
 			}
-			out[rustPath]=[]byte(code.String())
+			if readableModules!=nil{
+				if err:=readableModules.put(out,rustPath,[]byte(code.String()));err!=nil{return err}
+			}else{out[rustPath]=[]byte(code.String())}
 			if file.Source==nil{return fmt.Errorf("missing source bytes for %s",file.Path)}
 			role:="production";if testMode&&strings.HasSuffix(file.Path,"_test.go"){role="test"}
 			c.manifest=append(c.manifest,Entry{Go:file.Path,Rust:rustPath,Package:pkg.Path,Role:role,
 				SHA256:fmt.Sprintf("%x",sha256.Sum256(file.Source))})
 		}
-		out["src/"+pn+".rs"]=[]byte(module.String())
+		if readableModules!=nil{
+			if err:=readableModules.put(out,"src/"+pn+".rs",[]byte(module.String()));err!=nil{return err}
+		}else{out["src/"+pn+".rs"]=[]byte(module.String())}
 	}
 	if err:=p.verifyDependencyCapsulePhysicalSites(out);err!=nil{return err}
 	if p.manualPlan!=nil&&p.externalValueStartup!=nil{
@@ -1131,6 +1160,9 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 			(sourceMap.maintenance.p!=p||p.archiveSource!=nil&&p.archiveSource.compatibility!=nil){
 			return fmt.Errorf("different deferred Rust source-map owner")
 		}
+	}
+	if readableModules!=nil{
+		if err:=readableModules.finish(rootPath,root.String(),out);err!=nil{return err}
 	}
 	c.files=out
 	return nil
