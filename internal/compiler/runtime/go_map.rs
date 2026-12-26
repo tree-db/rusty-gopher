@@ -101,6 +101,10 @@ impl<K, V> Map<K, V> {
         self.backing.is_none()
     }
 
+    pub fn interface_diagnostic_data_address(&self)->usize{
+        self.backing.as_ref().map_or(0,|backing|Rc::as_ptr(backing) as usize)
+    }
+
     pub fn len(&self) -> i64 {
         match &self.backing {
             None => 0,

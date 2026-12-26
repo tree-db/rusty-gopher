@@ -228,6 +228,13 @@ impl<T: Send+'static> SharedPtr<T> {
             _=>false,
         }
     }
+    pub fn interface_diagnostic_data_address(&self)->usize{
+        self.0.as_ref().map_or(0,|place|{
+            let address=place.diagnostic_address();
+            assert_ne!(address,0,"nonnull shared pointer diagnostic has no address");
+            address
+        })
+    }
     pub fn diagnostic_address_bytes(&self)->Vec<u8> {
         let address=match &self.0 {
             None=>0,

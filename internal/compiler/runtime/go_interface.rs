@@ -6,6 +6,7 @@
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
+use std::sync::{Mutex,OnceLock};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TypeKey(pub u32);
@@ -105,6 +106,30 @@ pub enum FormatFault {
     Unavailable(&'static str),
 }
 
+// Go's builtin interface diagnostic exposes implementation-specific
+// process-local type/itab and data addresses. A retained real allocation
+// stands for each actual checked runtime type/itab key in this Rust
+// process, never an invented numeric Go address or language comparator.
+static HEADER_DIAGNOSTIC_TYPES: OnceLock<Mutex<BTreeMap<(u32,u32),Box<u8>>>> = OnceLock::new();
+
+pub fn diagnostic_header_bytes(static_key:u32,dynamic_key:Option<u32>,data:usize)->Vec<u8>{
+    match dynamic_key{
+        None=>{
+            assert_eq!(data,0,"nil diagnostic interface has a data address");
+            b"(0x0,0x0)".to_vec()
+        }
+        Some(tag)=>{
+            assert_ne!(tag,0,"nonnull diagnostic interface lacks a checked type key");
+            let owner=HEADER_DIAGNOSTIC_TYPES.get_or_init(||Mutex::new(BTreeMap::new()));
+            let mut types=owner.lock().expect("internal interface diagnostic key ownership");
+            let token=types.entry((static_key,tag)).or_insert_with(||Box::new(0));
+            let type_address=&**token as *const u8 as usize;
+            drop(types);
+            format!("(0x{type_address:x},0x{data:x})").into_bytes()
+        }
+    }
+}
+
 impl InterfaceValue {
     pub fn nil() -> Self {
         Self(None)
@@ -114,6 +139,12 @@ impl InterfaceValue {
     }
     pub fn dynamic_type(&self) -> Option<TypeInfo> {
         self.0.as_ref().map(|value| value.info)
+    }
+
+    /// Actual owned indirect payload location. No dereference, host
+    /// formatting callback or Go equality is performed by this diagnostic.
+    pub fn diagnostic_payload_address(&self)->usize{
+        self.0.as_ref().map_or(0,|value|Rc::as_ptr(&value.payload) as *const () as usize)
     }
 
     // Static interface assignment (upcast) is checked by go/types before

@@ -354,6 +354,7 @@ func(e irRustEmitter) knownNilReferencePrint(id IRValueID,ty IRTypeID)bool{
 func(e irRustEmitter) printOperand(id IRValueID)(string,error){
 	ty,err:=e.valueType(id);if err!=nil{return "",err}
 	v:=e.value(id)
+	if ty!=0&&int(ty)<len(e.p.Types){if _,ok:=typedIRRuntimeInterface(e.p.Types[ty].Go);ok{return e.interfaceHeaderPrintOperand(id,ty)}}
 	if e.isString(ty){return v+".as_slice()",nil}
 	if _,ok:=e.complexRustType(ty);ok{return v+".print_bytes().as_slice()",nil}
 	base,err:=e.base(ty);if err!=nil{return "",err}

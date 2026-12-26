@@ -329,6 +329,17 @@ impl<T: 'static> Ptr<T> {
         format!("0x{address:x}").into_bytes()
     }
 
+    // A direct interface carries the actual pointer word, including a
+    // typed nil and a pointer to a zero-sized value. Standalone pointer
+    // diagnostic admission is unchanged.
+    pub fn interface_diagnostic_data_address(&self)->usize{
+        self.0.as_ref().map_or(0,|place|{
+            let address=place.location.diagnostic_address();
+            assert_ne!(address,0,"nonnull ordinary pointer diagnostic has no address");
+            address
+        })
+    }
+
     pub fn deref_place(&self) -> Place<T> {
         self.0
             .clone()
