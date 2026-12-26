@@ -28,6 +28,7 @@ type irRustEmitter struct {
 	recursiveSlices *typedIRRecursiveSlicePlan // exact checked nominal recursive slice SCC
 	panicDeferContext *typedIRPanicDeferContextTransaction // immutable graph proof, one emission only
 	negativeShift *typedIRNegativeShiftPlan // exact active-defer signed-shift language marker scope only
+	recoverPlan *typedIRRecoverPlan // exact bounded void recover observation and direct defer ownership
 	defaultGlobalAppend *typedIRDefaultGlobalAppendTransaction // exact default SDK profile, one emission only
  archiveLibrary *typedIROwnedArchiveLibraryBinding // explicit private compile-only per-function renderer only
  archiveLibraryClasses []byte // exact stock default table, never global append profile
@@ -79,6 +80,7 @@ func (e irRustEmitter) rustType(id IRTypeID)(string,error){
 	if code,handled,err:=e.ownedV7Type(id);handled||err!=nil{return code,err}
  if code,handled,err:=typedIROwnedArchiveLibraryNominalType(e.archivedOwnedCarrierBinding(),e.p,id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.testingType(id);handled||err!=nil{return code,err}
+	if e.recoverPlan.observation(e,id){return "crate::go_recover::RecoveryObservation",nil}
 	if code,handled,err:=e.interfaceType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.callableType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.seededRandType(id);handled||err!=nil{return code,err}
@@ -121,6 +123,7 @@ func irResultType(parts []string)string{
 }
 func(e irRustEmitter) zero(id IRTypeID)(string,error){
 	if code,handled,err:=e.testingZero(id);handled||err!=nil{return code,err}
+	if e.recoverPlan.observation(e,id){return "crate::go_recover::RecoveryObservation::default()",nil}
 	if code,handled,err:=e.interfaceZero(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.callableZero(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.seededRandZero(id);handled||err!=nil{return code,err}
@@ -410,6 +413,7 @@ func(e irRustEmitter) instruction(i IRInstr)(string,error){
 	if i.Op==IRManualInvoke{return renderTypedIRManualInvoke(e,i)}
 	if i.Op==IRManualInit{return renderTypedIRManualInit(e,i)}
 	if i.Op==IRDefer{return e.normalDeferredCall(i)}
+	if code,handled,err:=e.recoverInstruction(i);handled||err!=nil{return code,err}
 	for _,lower:=range []func(IRInstr)(string,bool,error){e.dependencyCapsuleInstruction,e.externalManualInstruction,e.stockInstruction,e.testingInstruction,e.interfaceInstruction,e.callableInstruction,e.memoryInstruction}{
 		code,handled,err:=lower(i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
 	}
@@ -554,6 +558,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		rt,err:=e.rustType(s.Type);if err!=nil{return "",irUnsupported(s.Span,"%s",err)}
 		params=append(params,"mut "+e.local(id)+": "+rt);seen[id]=true
 	}
+	if e.recoverPlan!=nil{if _,direct:=e.recoverPlan.literals[fn];direct{params=append(params,"go_recovery: &mut crate::go_recover::RecoverySlot")}}
 	rets:=[]string{}
 	for _,id:=range fn.Results{
 		s,err:=e.symbolRow(id);if err!=nil{return "",err}
@@ -574,6 +579,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		if handled{fmt.Fprintf(&b,"let mut %s: %s<%s> = %s;\n",e.local(id),e.placeCarrier(),rt,init)}else{fmt.Fprintf(&b,"let mut %s: %s = %s;\n",e.local(id),rt,z)}
 	}
 	for _,v:=range fn.Values[1:]{
+		if e.recoverPlan.literalValue(fn,v.ID){fmt.Fprintf(&b,"let mut %s: crate::go_recover::RecoveryLiteral = crate::go_recover::RecoveryLiteral::default();\n",e.value(v.ID));continue}
 		rt,err:=e.rustType(v.Type);if err!=nil{return "",irUnsupported(v.Span,"%s",err)}
 		z,err:=e.zero(v.Type);if err!=nil{return "",irUnsupported(v.Span,"%s",err)}
 		fmt.Fprintf(&b,"let mut %s: %s = %s;\n",e.value(v.ID),rt,z)
@@ -581,7 +587,9 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 	if fn.Entry==0||int(fn.Entry)>=len(fn.Blocks){return "",fmt.Errorf("invalid IR entry")}
 	if e.functionHasDefer(){
 		if !e.functionNamedResults(){b.WriteString("return ")}
-		if fn.RangeDeferOwner==fn.Symbol{
+		if e.recoverPlan!=nil{
+			b.WriteString("crate::go_recover::with_recover_defers(|go_deferred| {\n")
+		}else if fn.RangeDeferOwner==fn.Symbol{
 			b.WriteString("crate::typed_ir_goexit::with_owned_defers(|go_deferred| {\n")
 		}else{
 			b.WriteString("crate::typed_ir_goexit::with_defers(|go_deferred| {\n")
@@ -700,10 +708,12 @@ func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner
 	recursiveSlices,err:=prepareTypedIRRecursiveSlices(p,sharedPointers,interfaces.familyBindings);if err!=nil{return err}
 	panicContext:=&typedIRPanicDeferContextTransaction{program:p,bindings:interfaces.familyBindings,planner:interfaces}
 	var negativeShift *typedIRNegativeShiftPlan
+	var recoverPlan *typedIRRecoverPlan
 	if sharedPointers==nil&&!complexScalars&&recursiveSlices==nil{
-		negativeShift=prepareTypedIRNegativeShift(p,interfaces,panicContext)
+		recoverPlan=prepareTypedIRRecover(p,interfaces)
+		if recoverPlan==nil{negativeShift=prepareTypedIRNegativeShift(p,interfaces,panicContext)}
 	}
-	e:=irRustEmitter{p:p,interfaces:interfaces,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars,recursiveSlices:recursiveSlices,panicDeferContext:panicContext,negativeShift:negativeShift,defaultGlobalAppend:&typedIRDefaultGlobalAppendTransaction{program:p}}
+	e:=irRustEmitter{p:p,interfaces:interfaces,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars,recursiveSlices:recursiveSlices,panicDeferContext:panicContext,negativeShift:negativeShift,recoverPlan:recoverPlan,defaultGlobalAppend:&typedIRDefaultGlobalAppendTransaction{program:p}}
 	ordinaryResource,err:=newTypedIRManualOrdinaryResourceEmission(e)
 	if err!=nil{return err}
 	e.ordinaryResource=ordinaryResource
@@ -731,6 +741,7 @@ func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner
 	if ordinaryResource!=nil{if err:=ordinaryResource.appendEarly(e,&root,out);err!=nil{return err}}
 	out["src/go_string_range.rs"]=[]byte(genericStringRangeRuntime())
 	out["src/go_exit.rs"]=typedIRGoexitRuntime
+	if e.recoverPlan!=nil{root.WriteString("mod go_recover;\n");out["src/go_recover.rs"]=[]byte(typedIRRecoverRuntime)}
 	testMode:=len(p.TestRoots)!=0
 	if testMode{
 		root.WriteString("mod go_testing;\nmod go_test_report;\n")
@@ -879,12 +890,12 @@ func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner
 		fn:=p.Function(p.Entry);if fn==nil||len(fn.Params)!=0||len(fn.Results)!=0||fn.Receiver!=0{return fmt.Errorf("invalid command entry signature")}
 		mainStart:=root.Len()
 		root.WriteString("fn main() {\n")
-		if e.negativeShift!=nil&&e.negativeShift.enabled{root.WriteString("    crate::typed_ir_goexit::run_negative_shift_command(|| {\n")}
+		if e.recoverPlan!=nil{root.WriteString("    crate::go_recover::run_recover_command(|| {\n")}else if e.negativeShift!=nil&&e.negativeShift.enabled{root.WriteString("    crate::typed_ir_goexit::run_negative_shift_command(|| {\n")}
 		if p.archiveSource!=nil{
 			archivedStartup=&typedIRArchivedStartupCapture{}
 			if err:=e.writePackageInitializers(&root,archivedStartup);err!=nil{return err}
 		}else if err:=e.writePackageInitializers(&root);err!=nil{return err}
-		if e.negativeShift!=nil&&e.negativeShift.enabled{fmt.Fprintf(&root,"    %s();\n    });\n}\n",e.symbol(p.Entry))}else{
+		if e.recoverPlan!=nil||e.negativeShift!=nil&&e.negativeShift.enabled{fmt.Fprintf(&root,"    %s();\n    });\n}\n",e.symbol(p.Entry))}else{
 			fmt.Fprintf(&root,"    %s();\n}\n",e.symbol(p.Entry))
 		}
 		rootPath="src/main.rs"

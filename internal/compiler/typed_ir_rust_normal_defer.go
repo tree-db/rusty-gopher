@@ -37,6 +37,7 @@ func(e irRustEmitter) namedResultExpression()string{
 
 func(e irRustEmitter) normalDeferredCall(i IRInstr)(string,error){
 	if e.fn==nil||len(i.Results)!=0||len(i.Places)!=0{return "",irUnsupported(i.Span,"malformed captured deferred call")}
+	if e.recoverPlan!=nil{return e.recoverDeferredCall(i)}
 	// Ordinary local direct declarations and already constructed Func
 	// values share the exact common call ABI. External providers and
 	// interface receiver bindings require their own actual defer receipt.

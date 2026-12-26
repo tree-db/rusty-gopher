@@ -1,0 +1,22 @@
+{
+  "schema": "rusty-gopher-recover-fatal-history/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "rust": "1.93.1",
+  "runtime_GOTRACEBACK": "none",
+  "purpose": "Fresh bounded ordinary fatal replacement history; no prior source/native/Rust replay, general panic payload, or default traceback claim.",
+  "cases": [
+    {
+      "id": "escaped-replacement",
+      "source": "package main\nfunc note(){println(7)}\nfunc f(){\n defer note()\n defer func(){println(recover()!=nil);println(recover()==nil);panic(\"replacement\\ncontinued\")}()\n panic(\"initial\")\n}\nfunc main(){f()}\n",
+      "exit": 2,
+      "stderr": "true\ntrue\n7\npanic: initial [recovered]\n\tpanic: replacement\n\tcontinued\n"
+    },
+    {
+      "id": "separate-after-recovery",
+      "source": "package main\nfunc note(){println(8)}\nfunc f(){\n defer note()\n defer func(){println(recover()==nil);panic(\"separate\")}()\n defer func(){println(recover()!=nil)}()\n panic(\"consumed\")\n}\nfunc main(){f()}\n",
+      "exit": 2,
+      "stderr": "true\ntrue\n8\npanic: separate\n"
+    }
+  ]
+}

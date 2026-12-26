@@ -1,0 +1,93 @@
+{
+  "cases": [
+    {
+      "comparison": "exact-raw-streams-and-status",
+      "id": "defernil",
+      "mapped": {
+        "path": "src/go/defernil.rs",
+        "sha256": "dee8be2c96098f70a57322f2a11b294b7cd8917060bd2c641edee1e352af8bcf"
+      },
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": false,
+      "neutral_native_executed": false,
+      "prior_primary": {
+        "code": "typed-ir-unsupported",
+        "column": 10,
+        "detail": "builtin recover not yet lowered",
+        "line": 18,
+        "path": "defernil.go"
+      },
+      "profiles": {
+        "debug": {
+          "binary_sha256": "f323dbdf3fb2986c6ecf750d0e75758db199335701b034db5d8926e9bea96ebf",
+          "build": {
+            "exit": 0,
+            "stderr": "03401e697f56717cc5d08b95e092991601bc4e9bc129827b1bb23feca6c336ca",
+            "stdout": "95084f53dce84f4317ff99358238c868ffa9368f66edc36c5fcb7d76efb6ad2b"
+          },
+          "dep_info_sha256": "9f91794e4d1a4bfbde3dc92a019cc5f9d5097e650f7bfe6393b62f9a0763ccfb",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "90b5d2e2e8bf1230314bebc7a011e202c047dd0937731a88a20c9f7d3ca02533",
+          "build": {
+            "exit": 0,
+            "stderr": "9bf979403765b163ee3f2263a1b973d384b5b3eb5b449bdb8dcc8bbecdf8e53b",
+            "stdout": "d3eab4fe676ae4481923b3d180260dee33f09991ed1e8ad577b97adb31595cad"
+          },
+          "dep_info_sha256": "14e056e9d6c55975bb794f46c8f2cc51702e80655c4eed4855882e688bbf9013",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        }
+      },
+      "retained_neutral_oracle": false,
+      "source_sha256": "c71c2f98e6c7882c599d102b2dbd201aa29e413256f5ac38fcdf0abb8d2b3519",
+      "status": "pass",
+      "translation": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+      }
+    }
+  ],
+  "compiler_sha256": "da326cdef0886a4aad31f1244e5a0474d5045e28cc599c6e51dc586caf26f035",
+  "go": "go version go1.26.3 linux/amd64",
+  "go_compiler_source_pins": [],
+  "native_reexecution": false,
+  "prior_candidate": {
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 10,
+      "detail": "builtin recover not yet lowered",
+      "line": 18,
+      "path": "defernil.go"
+    },
+    "path": "testdata/typed_ir/complex-storage/retained-1057.json",
+    "sha256": "b3b97148cb67fc542cfae2db478b91acd505bf917b3ae5bd04b91831571d8ae7"
+  },
+  "prior_native": {
+    "artifact": 17868891581,
+    "artifact_sha256": "c1863046594fdb4778ef6c6909bd9c737732284e3720c3f0d4a90dc99fd7bc51",
+    "pr": 1057,
+    "receipt_path": "testdata/typed_ir/complex-storage/retained-1057.json",
+    "receipt_sha256": "b3b97148cb67fc542cfae2db478b91acd505bf917b3ae5bd04b91831571d8ae7",
+    "run": 51837271854
+  },
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "selection_sha256": "35e17e43603478f21cea7e5d0c95dba6087b6221ac48420346998ca59c98320a"
+}

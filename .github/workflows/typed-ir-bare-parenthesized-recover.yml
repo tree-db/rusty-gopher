@@ -1,0 +1,130 @@
+name: Ordinary typed-IR bare and parenthesized direct recover
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-bare-parenthesized-recover.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/bare-parenthesized-recover/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-bare-parenthesized-recover-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  # Historical candidate-only execution; the protected rejoin does not replay it.
+  bare-parenthesized-recover:
+    name: Historical optional / bare and parenthesized direct recover
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-bare-parenthesized-recover' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify fresh bare and parenthesized direct recover and adjacent refusals
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 7b0de41d7c575221cb7a44e11d5eb51e3edb1f99
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = 6293ce56a11d5b1a042000926cc65bf9ddea9581
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-bare-parenthesized-recover.yml' \
+            'internal/compiler/typed_ir_recover_plan.go' \
+            'internal/compiler/typed_ir_recover_test.go' \
+            'testdata/typed_ir/bare-parenthesized-recover/manifest.json')"
+          test "$(git rev-parse HEAD:internal/compiler/runtime/typed_ir_recover.rs)" = e05d9ad378fbba495dcbdd7cd6427f55b450e58f
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_recover_plan.go)" = 764dad24567f7e638cd19399fdf520efd6ad4d6d
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_recover_test.go)" = 52cf7cd0dd0811fb11b3e749fbef128220d5e1fb
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
+          test "$(git rev-parse HEAD:testdata/typed_ir/bare-parenthesized-recover/manifest.json)" = 763af8ae1d8e11812cd9be8da7d7f280ecea481d
+          test "$(git rev-parse HEAD:testdata/typed_ir/complex-storage/retained-1057.json)" = ed1d471d0738cdcd70a06ebf9b8732c8d8472206
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go test -p=2 -mod=readonly ./internal/compiler -run '^TestTypedIRBoundedVoidRecovery$/^(bare-direct-recover|parenthesized-direct-literal|parenthesized-escaped-literal|named-bare-deferred-recover)$' -count=1
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/bare-parenthesized-recover-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/bare-parenthesized-recover-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/bare-parenthesized-recover-compiler" --manifest 'testdata/typed_ir/bare-parenthesized-recover/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/bare-parenthesized-recover-proof"
+          python3 -IB - "$tmp/bare-parenthesized-recover-proof" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          r=json.loads((out/"receipt.json").read_bytes())
+          prior=(out/"retained-native.json").read_bytes()
+          assert hashlib.sha256(prior).hexdigest()=="b3b97148cb67fc542cfae2db478b91acd505bf917b3ae5bd04b91831571d8ae7"
+          assert (out/"retained-candidate.json").read_bytes()==prior
+          old,=[x for x in json.loads(prior)["cases"] if x["id"]=="defernil"]
+          assert old["native"]["exit"]==0 and old["translation"]["exit"]==2 and not old["profiles"]
+          cases={x["id"]:x for x in r["cases"]}
+          positive={"bare-direct-recover":"2\n1\n3\n","parenthesized-direct-literal":"true\n4\n5\n"}
+          negative={"parenthesized-escaped-literal":"builtin recover not yet lowered","named-bare-deferred-recover":"builtin recover not yet lowered"}
+          assert not r["native_reexecution"] and len(r["cases"])==4 and set(cases)==set(positive)|set(negative)
+          assert all(x["neutral"] and x["neutral_native_executed"] and x["native"]["exit"]==0 for x in cases.values())
+          for key,detail in negative.items():
+              x=cases[key]
+              assert x["status"]=="structured-refusal" and x["translation"]["exit"]==2 and detail in x["diagnostic"]["detail"]
+              assert not x.get("profiles") and not (out/key/"generated").exists()
+          for key,want in positive.items():
+              x=cases[key];root=out/key;crate=root/"generated"
+              assert x["status"]=="pass" and x["translation"]["exit"]==0 and set(x["profiles"])=={"debug","release"}
+              assert all(y["status"]=="pass" and y["build"]["exit"]==0 and y["run"]==x["native"] for y in x["profiles"].values())
+              assert (crate/"src/go_recover.rs").read_bytes()==Path("internal/compiler/runtime/typed_ir_recover.rs").read_bytes()
+              mapped=(crate/x["mapped"]["path"]).read_bytes()
+              assert b"crate::go_recover::RecoveryLiteral::formed()" in mapped and b"crate::go_recover::observe_recovery(go_recovery)" in mapped
+              if key=="bare-direct-recover":
+                  assert b"let _ = crate::go_recover::observe_recovery(go_recovery)" in mapped
+              for mode in ("debug","release"):
+                  dep=(root/(mode+"-actual-rustc.d")).read_bytes()
+                  assert b"go_recover.rs" in dep
+              for name in ("native","debug","release"):
+                  assert (root/(name+".stdout")).read_bytes()==b""
+                  assert (root/(name+".stderr")).read_bytes()==want.encode()
+          PY
+      - name: Retain actual fresh direct recover refinements and adjacent refusals
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-bare-parenthesized-recover-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/bare-parenthesized-recover-provenance.txt
+            ${{ runner.temp }}/bare-parenthesized-recover-proof/*.json
+            ${{ runner.temp }}/bare-parenthesized-recover-proof/*/*.json
+            ${{ runner.temp }}/bare-parenthesized-recover-proof/*/*.stdout
+            ${{ runner.temp }}/bare-parenthesized-recover-proof/*/*.stderr
+            ${{ runner.temp }}/bare-parenthesized-recover-proof/*/*.status
+            ${{ runner.temp }}/bare-parenthesized-recover-proof/*/*.d
+            ${{ runner.temp }}/bare-parenthesized-recover-proof/*/source/*
+            ${{ runner.temp }}/bare-parenthesized-recover-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/bare-parenthesized-recover-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/bare-parenthesized-recover-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/bare-parenthesized-recover-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/bare-parenthesized-recover-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/bare-parenthesized-recover-proof/*/generated/rustfmt.toml

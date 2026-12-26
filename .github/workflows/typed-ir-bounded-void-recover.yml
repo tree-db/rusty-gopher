@@ -1,0 +1,149 @@
+name: Ordinary typed-IR bounded void-frame recover
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-bounded-void-recover.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/bounded-void-recover/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-bounded-void-recover-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  # Historical candidate-only execution; the protected rejoin does not replay it.
+  bounded-void-recover:
+    name: Historical optional / bounded void-frame recover
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-bounded-void-recover' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify fresh bounded recovery observations and adjacent refusals
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: b4bb70ccd017f5095c97ebc070f6eef08b222463
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = 06fb042cfad2b35b2e32e630d61539281c6a8d47
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-bounded-void-recover.yml' \
+            'internal/compiler/runtime/typed_ir_recover.rs' \
+            'internal/compiler/runtime/typed_ir_recover_test.rs' \
+            'internal/compiler/typed_ir_diagnostic_emission.go' \
+            'internal/compiler/typed_ir_recover_plan.go' \
+            'internal/compiler/typed_ir_recover_test.go' \
+            'internal/compiler/typed_ir_rust.go' \
+            'internal/compiler/typed_ir_rust_normal_defer.go' \
+            'testdata/typed_ir/bounded-void-recover/manifest.json')"
+          test "$(git rev-parse HEAD:internal/compiler/runtime/typed_ir_callable.rs)" = eb70fa53d8757686ca6398009ed34cc52bdaedf8
+          test "$(git rev-parse HEAD:internal/compiler/runtime/typed_ir_goexit.rs)" = 89a66a6f2fbcab61d2dfe6db320be3f104744859
+          test "$(git rev-parse HEAD:internal/compiler/runtime/typed_ir_recover.rs)" = e05d9ad378fbba495dcbdd7cd6427f55b450e58f
+          test "$(git rev-parse HEAD:internal/compiler/runtime/typed_ir_recover_test.rs)" = 5eec82b5c21c254aee5ff41e096af26b842ccfd1
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_diagnostic_emission.go)" = 58e5421602c17e6ef8b154528d377b9996fb02e8
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_recover_plan.go)" = 119a92beb8f8a46034dd0e8b312e997e272b3eca
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_recover_test.go)" = 9d3b5a85aa2acdf2e449fa1697d031d4f079864d
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_rust.go)" = b98c45553e69af337a8564ae436d64f4cb24a8ac
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_rust_normal_defer.go)" = 647d617021116dc3a2b12f6e445f002645ef1442
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
+          test "$(git rev-parse HEAD:testdata/typed_ir/bounded-void-recover/manifest.json)" = 10a31923848e5c0ed6c28ac11281592a892a839c
+          test "$(git rev-parse HEAD:testdata/typed_ir/complex-storage/retained-1057.json)" = ed1d471d0738cdcd70a06ebf9b8732c8d8472206
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go test -p=2 -mod=readonly ./internal/compiler -run '^TestTypedIRBoundedVoidRecovery$' -count=1
+          "$(rustup which rustc)" --edition=2021 --test 'internal/compiler/runtime/typed_ir_recover_test.rs' -o "$tmp/bounded-recover-runtime-test" >"$tmp/bounded-recover-runtime-build.stdout" 2>"$tmp/bounded-recover-runtime-build.stderr"
+          timeout 30s "$tmp/bounded-recover-runtime-test" --exact bounded_recovery_lifo_and_foreign_payload --test-threads=1 >"$tmp/bounded-recover-runtime-unit.stdout" 2>"$tmp/bounded-recover-runtime-unit.stderr"
+          grep -F '1 passed; 0 failed' "$tmp/bounded-recover-runtime-unit.stdout"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/bounded-void-recover-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/bounded-void-recover-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/bounded-void-recover-compiler" --manifest 'testdata/typed_ir/bounded-void-recover/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/bounded-void-recover-proof"
+          python3 -IB - "$tmp/bounded-void-recover-proof" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          r=json.loads((out/"receipt.json").read_bytes())
+          prior=(out/"retained-native.json").read_bytes()
+          assert hashlib.sha256(prior).hexdigest()=="b3b97148cb67fc542cfae2db478b91acd505bf917b3ae5bd04b91831571d8ae7"
+          assert (out/"retained-candidate.json").read_bytes()==prior
+          old,=[x for x in json.loads(prior)["cases"] if x["id"]=="defernil"]
+          assert old["source_sha256"]=="c71c2f98e6c7882c599d102b2dbd201aa29e413256f5ac38fcdf0abb8d2b3519"
+          assert old["native"]["exit"]==0 and old["translation"]["exit"]==2 and not old["profiles"]
+          assert old["diagnostics"][0]["detail"]=="builtin recover not yet lowered"
+          cases={x["id"]:x for x in r["cases"]}
+          positive={"sampled-nil-and-nonnil":"10\n11\ntrue 9\n1\n2\n8\n70\n","direct-recover-only":"20\ntrue\ntrue true\n21\n22\n","normal-and-replacement":"true\ntrue\ntrue\n3\n"}
+          negative={"payload-assertion":"builtin recover not yet lowered","named-result":"builtin recover not yet lowered","unproved-implicit-trap":"builtin recover not yet lowered","multiple-nil-capable":"builtin recover not yet lowered","named-deferred-recover":"builtin recover not yet lowered","escaped-literal":"builtin recover not yet lowered","global-observation":"builtin recover not yet lowered","captured-literal":"builtin recover not yet lowered"}
+          assert not r["native_reexecution"] and len(r["cases"])==11 and set(cases)==set(positive)|set(negative)
+          assert all(x["neutral"] and x["neutral_native_executed"] and x["native"]["exit"]==0 for x in cases.values())
+          for key,detail in negative.items():
+              x=cases[key]
+              assert x["status"]=="structured-refusal" and x["translation"]["exit"]==2 and detail in x["diagnostic"]["detail"]
+              assert not x.get("profiles") and not (out/key/"generated").exists()
+          runtime={"go_recover.rs":"typed_ir_recover.rs","go_exit.rs":"typed_ir_goexit.rs","go_callable.rs":"typed_ir_callable.rs"}
+          for key,want in positive.items():
+              x=cases[key];root=out/key;crate=root/"generated"
+              assert x["status"]=="pass" and x["translation"]["exit"]==0 and set(x["profiles"])=={"debug","release"}
+              assert all(y["status"]=="pass" and y["build"]["exit"]==0 and y["run"]==x["native"] for y in x["profiles"].values())
+              for emitted,original in runtime.items():
+                  assert (crate/"src"/emitted).read_bytes()==(Path("internal/compiler/runtime")/original).read_bytes()
+              mapped=(crate/x["mapped"]["path"]).read_bytes()
+              assert b"crate::go_recover::RecoveryLiteral::formed()" in mapped and b"crate::go_recover::observe_recovery(go_recovery)" in mapped
+              assert b"run_recover_command" in (crate/"src/main.rs").read_bytes()
+              for mode in ("debug","release"):
+                  dep=(root/(mode+"-actual-rustc.d")).read_bytes()
+                  assert all(emitted.encode() in dep for emitted in runtime)
+              for name in ("native","debug","release"):
+                  assert (root/(name+".stdout")).read_bytes()==b""
+                  assert (root/(name+".stderr")).read_bytes()==want.encode()
+          PY
+      - name: Retain actual fresh bounded recovery and adjacent refusal evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-bounded-void-recover-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/bounded-recover-runtime-*.stdout
+            ${{ runner.temp }}/bounded-recover-runtime-*.stderr
+            ${{ runner.temp }}/bounded-void-recover-provenance.txt
+            ${{ runner.temp }}/bounded-void-recover-proof/*.json
+            ${{ runner.temp }}/bounded-void-recover-proof/*/*.json
+            ${{ runner.temp }}/bounded-void-recover-proof/*/*.stdout
+            ${{ runner.temp }}/bounded-void-recover-proof/*/*.stderr
+            ${{ runner.temp }}/bounded-void-recover-proof/*/*.status
+            ${{ runner.temp }}/bounded-void-recover-proof/*/*.d
+            ${{ runner.temp }}/bounded-void-recover-proof/*/source/*
+            ${{ runner.temp }}/bounded-void-recover-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/bounded-void-recover-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/bounded-void-recover-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/bounded-void-recover-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/bounded-void-recover-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/bounded-void-recover-proof/*/generated/rustfmt.toml

@@ -1,0 +1,41 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "purpose": "Candidate-only affected untouched official defernil whole command after actual bounded ordinary void recovery proof. Prior native and earlier recover refusal retained; first current translation and genuinely new Go-free Rust only if emitted. No old native or Rust execution or general panic payload/traceback parity.",
+  "prior_native": {
+    "pr": 1057,
+    "run": 51837271854,
+    "artifact": 17868891581,
+    "artifact_sha256": "c1863046594fdb4778ef6c6909bd9c737732284e3720c3f0d4a90dc99fd7bc51",
+    "receipt_path": "testdata/typed_ir/complex-storage/retained-1057.json",
+    "receipt_sha256": "b3b97148cb67fc542cfae2db478b91acd505bf917b3ae5bd04b91831571d8ae7"
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/complex-storage/retained-1057.json",
+    "sha256": "b3b97148cb67fc542cfae2db478b91acd505bf917b3ae5bd04b91831571d8ae7",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 10,
+      "detail": "builtin recover not yet lowered",
+      "line": 18,
+      "path": "defernil.go"
+    }
+  },
+  "cases": [
+    {
+      "id": "defernil",
+      "source": {
+        "path": "test/defernil.go",
+        "bytes": 563,
+        "git": "5be3abd2f508e64d2af4d159e73cb9982a4167c2",
+        "sha256": "c71c2f98e6c7882c599d102b2dbd201aa29e413256f5ac38fcdf0abb8d2b3519"
+      },
+      "required_pass": true,
+      "output": null
+    }
+  ]
+}
