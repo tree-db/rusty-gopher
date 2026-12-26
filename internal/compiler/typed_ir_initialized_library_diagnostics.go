@@ -212,7 +212,7 @@ func(t *typedIRInitializedLibraryDiagnosticTxn) probe(name,digest,packagePath st
     var observed typedIRInitializedLibraryDiagnosticProfile
     p,err:=loadTypedIRForLibraryDiagnostic(t.src,t.selector,&observed)
     if err!=nil{return row,fmt.Errorf("different fresh selected library source: %w",err)}
-    if !t.profile.valid()||observed!=t.profile{return row,fmt.Errorf("changed independent selected library effective Go profile or source selection")}
+    if !t.profile.valid()||observed!=t.profile{return row,fmt.Errorf("changed independent selected library effective Go profile or source selection (stage %q)",observed.unavailableStage)}
     now,err:=t.sourceDigest(p);if err!=nil||now!=digest{return row,fmt.Errorf("changed independent selected library source identity")}
     declarations,err:=typedIRDiagnosticDeclarations(p);if err!=nil{return row,err}
     owner:=typedIRInitializedLibraryDiagnosticSelectedOwner(p)
@@ -270,7 +270,7 @@ func(t *typedIRInitializedLibraryDiagnosticTxn) collect(original Reject)error{
         if t.stage!="source"{return fmt.Errorf("missing actual initialized library source for non-source failure")}
     }else{
         if t.stage!="prepare"&&t.stage!="emit"{return fmt.Errorf("normal initialized-library failure is outside independent selected prepare/emission scope")}
-        if !t.profile.valid(){return fmt.Errorf("could not certify original selected library effective Go profile and source selection")}
+        if !t.profile.valid(){return fmt.Errorf("could not certify original selected library effective Go profile and source selection (stage %q)",t.profile.unavailableStage)}
         digest,err:=t.sourceDigest(t.program);if err!=nil{return err}
         report.SourceSHA256=digest
         report.EffectiveGoProfileSHA256=t.profile.environmentSHA256

@@ -322,7 +322,7 @@ func TestTypedIRInitializedLibraryDiagnosticExecutableIdentity(t *testing.T){
     info,err=os.Stat(path);if err!=nil{t.Fatal(err)}
     second,err:=typedIRInitializedLibraryDiagnosticExecutableSHA(path,info)
     if err!=nil||!typedIRManualCanonicalDigest(second)||second==first{t.Fatal("same path/size admitted different opened bytes",err,first,second)}
-    a:=typedIRInitializedLibraryDiagnosticProfile{path,first,first,first}
-    b:=typedIRInitializedLibraryDiagnosticProfile{path,second,first,first}
+    a:=typedIRInitializedLibraryDiagnosticProfile{goExecutable:path,executableSHA256:first,environmentSHA256:first,selectionSHA256:first}
+    b:=typedIRInitializedLibraryDiagnosticProfile{goExecutable:path,executableSHA256:second,environmentSHA256:first,selectionSHA256:first}
     if !a.valid()||!b.valid()||a==b{t.Fatal("executable identity absent from the cross-probe receipt")}
 }
