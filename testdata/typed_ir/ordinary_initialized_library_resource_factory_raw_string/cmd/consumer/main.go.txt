@@ -1,0 +1,34 @@
+package main
+import(
+ "fmt"
+ "os"
+ lib "example.org/resourcefactoryrawstring/lib"
+)
+func owned(v []byte)[]byte{if v==nil{return nil};x:=make([]byte,len(v));copy(x,v);return x}
+func show(label string,v []byte){fmt.Fprintf(os.Stderr,"%s %t %x\n",label,v==nil,v)}
+func open(key []byte,mode int,tag []byte)*lib.Reader{
+ r,e:=lib.Open(string(key),mode,string(tag))
+ cls:="nil";if e==lib.Missing{cls="Missing"}else if e==lib.Other{cls="Other"}else if e!=nil{panic("unknown")}
+ fmt.Fprintln(os.Stderr,"open",mode,r==nil,cls)
+ return r
+}
+func main(){
+ if open([]byte{},0,[]byte{})!=nil{panic("expected nil")}
+ caller:=[]byte{255,0,128}
+ r:=open(caller,1,caller)
+ show("caller",caller)
+ heldKey,heldTag:=owned(r.RawKey()),owned(r.RawTag())
+ show("key",heldKey);show("tag",heldTag)
+ fmt.Fprintln(os.Stderr,"length",r.KeyLength(),r.TagLength())
+ fmt.Fprintln(os.Stderr,"first",r.First())
+ caller[0]=77;show("caller changed",caller)
+ show("retained key",owned(r.RawKey()));show("retained tag",owned(r.RawTag()))
+ fmt.Fprintln(os.Stderr,"close",r.Close(),r.Close())
+ show("closed key",owned(r.RawKey()))
+ r=open([]byte{},2,[]byte{0,254})
+ show("empty key",owned(r.RawKey()));show("new tag",owned(r.RawTag()))
+ fmt.Fprintln(os.Stderr,"length",r.KeyLength(),r.TagLength())
+ fmt.Fprintln(os.Stderr,"empty first",r.First())
+ show("held key",heldKey);show("held tag",heldTag)
+ fmt.Fprintln(os.Stderr,"new close",r.Close())
+}
