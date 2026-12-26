@@ -259,14 +259,30 @@ func authenticateTypedIRMathPureSource(p *IRProgram,actual *types.Package)(*type
     // known internal unsafe.Pointer type conversion, with no permission
     // to lower other unsafe source; Rust maps those four safely.
     roots:=typedIRMathPureRootNames()
+    // The private sqrt implementation is checked only as a
+    // transitive source dependency of the public Sqrt API. It is not
+    // a callable provider root or an export/admission authority.
+    sourceRoots:=map[string]bool{"sqrt":true}
+    for name:=range roots{sourceRoots[name]=true}
     seen:=map[string]bool{}
     info:=infos["math"]
     for _,file:=range files["math"]{
         for _,d:=range file.Decls{
             fn,ok:=d.(*ast.FuncDecl)
-            if !ok||!roots[fn.Name.Name]{continue}
+            if !ok||!sourceRoots[fn.Name.Name]{continue}
             name:=fn.Name.Name
             if fn.Body==nil||fn.Recv!=nil||info.Defs[fn.Name]!=mathPkg.Scope().Lookup(name)||seen[name]{return bad("different actual root declaration: "+name)}
+            if name=="sqrt"{
+                helper,ok:=info.Defs[fn.Name].(*types.Func)
+                if !ok||helper.Exported(){return bad("different private sqrt declaration")}
+                sig,ok:=helper.Type().(*types.Signature)
+                if !ok||sig.Recv()!=nil||sig.Variadic()||typedIRParamLen(sig.RecvTypeParams())!=0||
+                    typedIRParamLen(sig.TypeParams())!=0||sig.Params().Len()!=1||sig.Results().Len()!=1||
+                    !types.Identical(sig.Params().At(0).Type(),types.Typ[types.Float64])||
+                    !types.Identical(sig.Results().At(0).Type(),types.Typ[types.Float64]){
+                    return bad("different checked private sqrt signature")
+                }
+            }
             seen[name]=true
             var rootErr error
             ast.Inspect(fn.Body,func(n ast.Node)bool{
@@ -282,14 +298,14 @@ func authenticateTypedIRMathPureSource(p *IRProgram,actual *types.Package)(*type
                 case *types.Var:
                     if obj.Parent()==mathPkg.Scope(){rootErr=fmt.Errorf("root reaches package state: %s",obj)}
                 case *types.Func:
-                    if obj.Parent()==mathPkg.Scope()&&!roots[obj.Name()]{rootErr=fmt.Errorf("unproved transitive root: %s",obj)}
+                    if obj.Parent()==mathPkg.Scope()&&!sourceRoots[obj.Name()]{rootErr=fmt.Errorf("unproved transitive root: %s",obj)}
                 }
                 return rootErr==nil
             })
             if rootErr!=nil{return bad(rootErr.Error())}
         }
     }
-    if len(seen)!=len(roots){return bad("different canonical math root census")}
+    if len(seen)!=len(sourceRoots){return bad("different canonical math source closure census")}
     for name:=range roots{
         a,b:=actual.Scope().Lookup(name),mathPkg.Scope().Lookup(name)
         if a==nil||b==nil||!types.Identical(a.Type(),b.Type()){return bad("different actual selected export signature: "+name)}
