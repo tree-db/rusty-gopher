@@ -93,7 +93,7 @@ func main(){p:=new(Count);q:=new(Count);local:=map[int]int{1:3};out:=make(chan i
      if (r.immediateMethodTarget(f,block.ID,j,i)==target)!=row.positive{t.Fatal("frozen-validator method certificate differs from actual ordinary mixed site")}
      if row.positive&&i.Op==IRMethodRef{
       if !r.value(f,i.Results[0]){t.Fatal("ordinary callable header not in private component")}
-      if !typedIRRegionCommonValue(f.Values[i.Inputs[0]].Type,p.GoSizes,map[types.Type]bool{})&&!r.value(f,i.Inputs[0]){t.Fatal("ordinary reference-bearing receiver escaped private component")}
+      if !typedIRRegionCommonValue(p.Types[f.Values[i.Inputs[0]].Type].Go,p.GoSizes,map[types.Type]bool{})&&!r.value(f,i.Inputs[0]){t.Fatal("ordinary reference-bearing receiver escaped private component")}
      }
     }
    }
