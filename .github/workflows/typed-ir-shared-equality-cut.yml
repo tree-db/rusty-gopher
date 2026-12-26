@@ -1,0 +1,79 @@
+name: Finite Go equality of shared-interface channel results
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-shared-equality-cut.yml'
+      - 'internal/compiler/**'
+      - 'testdata/typed_ir/shared-equality-cut/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-shared-equality-cut-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  shared-equality-cut:
+    name: Optional / finite shared-interface comparisons
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/finite-shared-interface-equality' && github.base_ref == 'qualification/shared-equality-e9a270f4' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify nominal, value, floating-point and nil behavior for shared dynamic equality
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: e9a270f4737279677a8b2fc8cb99388a47867d27
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = 99988a9a15081e2c3172bf1f703660454bf6104a
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-shared-equality-cut.yml' 'internal/compiler/runtime/go_shared_empty_interface.rs' 'internal/compiler/typed_ir_shared_carrier_review_test.go' 'internal/compiler/typed_ir_shared_empty_interface.go' 'internal/compiler/typed_ir_shared_empty_interface_select_test.go' 'internal/compiler/typed_ir_shared_equal_cut.go' 'internal/compiler/typed_ir_shared_equal_cut_test.go' 'internal/compiler/typed_ir_shared_pointers.go' 'testdata/typed_ir/shared-equality-cut/compare.py' 'testdata/typed_ir/shared-equality-cut/manifest.json')"
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_shared_empty_interface.rs)" = 3775b6797d82a597ad5d2ab01a03f8d3fc7a5bc8
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_empty_interface.go)" = 249ac546b957e04d371dde8d111877ede9f4c165
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_pointers.go)" = 80d0f3bf02a14868b114dc604f1ab1f880e6f104
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_equal_cut.go)" = 76909630cf725a9e61e0e3e65bbf255a5096ecc6
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_equal_cut_test.go)" = 9b129a70254129bd676cfd2a38e25637c312eac8
+          test "$(git rev-parse HEAD:testdata/typed_ir/shared-equality-cut/manifest.json)" = 4af53ae759412e7cc35ebe7cc7e8c4ab3b759ef7
+          test "$(git rev-parse HEAD:testdata/typed_ir/shared-equality-cut/compare.py)" = 3b3caed83ab0225504c2baa2f01d198dcf6de58c
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_carrier_review_test.go)" = 88a55ec186ab5243f3f9179f25f1bfdd6fb676bd
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_empty_interface_select_test.go)" = fe9daf6c5d836a5fbb964fe97e4ba0b9f478f46f
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go test -count=1 -run '^TestTypedIRFiniteSharedEquality$' ./internal/compiler
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/shared-equality-compiler" .
+          # The original 3 successes and 4 adjacent refusals ran in 51916345263.
+          # The && worker validation used native once and stopped at the untyped
+          # local storage guard in 51917752461; preserve that observation too.
+          # Run only the independent nested worker control on the exact unchanged
+          # product roster; no previous completed native command is replayed.
+          extra=()
+          if test "$(git rev-parse HEAD:internal/compiler/runtime/go_shared_empty_interface.rs)" = 3775b6797d82a597ad5d2ab01a03f8d3fc7a5bc8 && test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_empty_interface.go)" = 249ac546b957e04d371dde8d111877ede9f4c165 && test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_pointers.go)" = 80d0f3bf02a14868b114dc604f1ab1f880e6f104 && test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_equal_cut.go)" = 76909630cf725a9e61e0e3e65bbf255a5096ecc6 && test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"; then
+            extra=(worker-nested-receive-nominal-result)
+          fi
+          python3 -IB testdata/typed_ir/shared-equality-cut/compare.py "$tmp/shared-equality-compiler" "$(command -v go)" "$(rustup which cargo)" "$(rustup which rustc)" "$tmp/shared-equality-proof" "${extra[@]}"
+          cat "$tmp/shared-equality-proof/summary.json"

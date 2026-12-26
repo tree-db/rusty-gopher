@@ -59,7 +59,7 @@ func main(){c:=make(chan any,1);go worker(c);println((<-c).(int));r:=R{N:[2]int{
         {"directEqual",`package main
 func worker(c chan any){c<-5}
 func main(){c:=make(chan any,1);go worker(c);a:=<-c;var b any=5;println(a==b)}
-`,true,true,true,"unproved dynamic interface comparison"},
+`,true,true,true,""},
         {"structEqual",`package main
 type R struct{V any;N int}
 func worker(c chan any){c<-5}
@@ -98,6 +98,10 @@ func main(){c:=make(chan any,1);go worker(c);a:=R{V:<-c,N:3};b:=R{V:5,N:3};print
                 "src/go_shared_memory_channel_compat.rs":row.shared&&row.channel,
             }{
                 if _,exists:=p.Compiler.files[path];exists!=want{t.Fatalf("different checked asset %s: %t want %t",path,exists,want)}
+            }
+            if row.name=="directEqual"{
+                if plan.equal==nil||len(plan.equal.sites)!=1||!strings.Contains(mapped,".equal_concrete::<")||!strings.Contains(mapped,".tag()"){t.Fatal("missing checked direct dynamic equality")}
+                for k,site:=range plan.equal.sites{if k.f!=p.Function(p.Entry)||len(site.common)!=1{t.Fatal("comparison is not the sole entry int-tag site")}}
             }
             if row.name=="identity"&&(strings.Count(mapped,".same(")<4||strings.Contains(mapped,".go_equal(")){t.Fatal("actual shared identity comparisons did not use checked identity leaves")}
             if row.name=="channelFree"&&(!strings.Contains(main,"mod go_shared_memory;")||strings.Contains(main,"mod go_channel;")||strings.Contains(main,"mod go_shared_memory_channel_compat;")){t.Fatal("channel-free shared module ownership differs")}
