@@ -16,7 +16,7 @@ func (e *irRustEmitter) interfaceType(id IRTypeID) (string,bool,error) {
     t:=e.p.Types[id].Go
     if t==nil{return "",false,nil} // synthetic IR state is not a Go runtime value
     if _,ok:=typedIRRuntimeInterface(t);ok {
-        if e.sharedPointers!=nil&&e.sharedPointers.emptyInterface{
+        if !e.parentHeader&&e.sharedPointers!=nil&&e.sharedPointers.emptyInterface{
             if !typedIRSharedEmptyInterface(t){return "",true,fmt.Errorf("unproved shared interface type")}
             return "crate::go_shared_empty_interface::SharedInterface",true,nil
         }
@@ -35,7 +35,7 @@ func (e *irRustEmitter) interfaceZero(id IRTypeID) (string,bool,error) {
     t:=e.p.Types[id].Go
     if t==nil{return "",false,nil} // synthetic IR state is not a Go runtime value
     if _,ok:=typedIRRuntimeInterface(t);ok {
-        if e.sharedPointers!=nil&&e.sharedPointers.emptyInterface{
+        if !e.parentHeader&&e.sharedPointers!=nil&&e.sharedPointers.emptyInterface{
             if !typedIRSharedEmptyInterface(t){return "",true,fmt.Errorf("unproved shared empty-interface zero")}
             return "crate::go_shared_empty_interface::SharedInterface::nil()",true,nil
         }

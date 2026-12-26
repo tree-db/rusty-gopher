@@ -16,6 +16,17 @@ pub struct SharedInterface(Option<Arc<Dynamic>>);
 impl SharedInterface {
     pub fn nil()->Self{Self(None)}
     pub fn is_nil(&self)->bool{self.0.is_none()}
+    // These helpers are emitted only by a checked, finite comparison site.
+    // Use the checked Go tag before inspecting Rust representation. Distinct
+    // named Go types may share the same Rust representation.
+    pub fn tag(&self)->Option<u32>{self.0.as_ref().map(|v|v.tag)}
+    pub fn equal_concrete<T:SharedValue+Sync>(&self,other:&Self,tag:u32,equal:impl FnOnce(&T,&T)->bool)->bool {
+        let a=self.0.as_ref().expect("proved nonnil left header");
+        let b=other.0.as_ref().expect("proved nonnil right header");
+        assert!(a.tag==tag && b.tag==tag,"different proved Go equality tag");
+        equal(a.value.downcast_ref::<T>().expect("wrong left equality representation"),
+              b.value.downcast_ref::<T>().expect("wrong right equality representation"))
+    }
     pub fn boxed<T:SharedValue+Sync>(tag:u32,value:T)->Self{
         assert!(tag!=0,"missing checked shared interface dynamic type");
         Self(Some(Arc::new(Dynamic{tag,value:Box::new(value)})))
