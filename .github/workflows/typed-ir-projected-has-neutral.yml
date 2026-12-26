@@ -15,7 +15,7 @@ concurrency:
 jobs:
   actual-neutral-projected-has:
     name: Optional / actual compiler-generated neutral projected Has
-    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/projected-has-neutral-actual' }}
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/projected-has-neutral-actual-reanchored' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
@@ -76,7 +76,7 @@ jobs:
           base=os.environ["EVENT_BASE"];merge=os.environ["GITHUB_SHA"]
           pr_number=int(os.environ["EVENT_PR"]);assert pr_number>0
           if (not re.fullmatch(r"[0-9a-f]{40}",head) or not re.fullmatch(r"[0-9a-f]{40}",merge)
-                  or branch!="generic/projected-has-neutral-actual" or base!="652fb6a4c684d4dd60ad55effe3e71aaeb0b9067"):
+                  or branch!="generic/projected-has-neutral-actual-reanchored" or base!="652fb6a4c684d4dd60ad55effe3e71aaeb0b9067"):
               raise SystemExit("different exact preflight branch/head")
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self,*args,**kwargs):
