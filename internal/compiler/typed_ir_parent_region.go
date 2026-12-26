@@ -286,6 +286,31 @@ func typedIRRegionReachable(f *IRFunction)(map[typedIRParentRegionSite]bool,bool
  return sites,true
 }
 
+// Match the actual memoryRecordModule declaration identity: a named
+// record is emitted under its own original type ID, not the interned
+// unnamed underlying struct. Follow its actual resolved fields directly.
+// Other existing type dependencies keep their prior conservative walk.
+func typedIRRegionTypeDependencies(p *IRProgram,id IRTypeID)([]IRTypeID,bool){
+ if p==nil||id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return nil,false}
+ t:=p.Types[id]
+ if t.Kind==IRTypeNamed&&t.Go!=nil{
+  if _,record:=types.Unalias(t.Go).Underlying().(*types.Struct);record{
+   shape:=t
+   for steps:=0;shape.Kind==IRTypeNamed;steps++{
+    if steps>=len(p.Types)||shape.Underlying==0||int(shape.Underlying)>=len(p.Types)||p.Types[shape.Underlying].ID!=shape.Underlying{return nil,false}
+    shape=p.Types[shape.Underlying]
+   }
+   if shape.Kind!=IRTypeStruct{return nil,false}
+   deps:=make([]IRTypeID,0,len(shape.Fields))
+   for _,f:=range shape.Fields{deps=append(deps,f.Type)}
+   return deps,true
+  }
+ }
+ deps:=[]IRTypeID{t.Underlying,t.Elem,t.Key,t.Receiver,t.RangeSource,t.RangeKey,t.RangeValue}
+ deps=append(deps,t.Params...);deps=append(deps,t.Results...)
+ for _,f:=range t.Fields{deps=append(deps,f.Type)}
+ return deps,true
+}
 // A Rust record declaration has one representation across the entire
 // generated command. Conflicting *shared-compatible* record types
 // monotonically seed only their containing ordinary components shared.
@@ -297,9 +322,7 @@ func typedIRRegionBlockedTypeClosure(p *IRProgram,records map[IRTypeID]bool)(map
  reverse:=map[IRTypeID][]IRTypeID{}
  for j,t:=range p.Types[1:]{
   id:=IRTypeID(j+1);if t.ID!=id{return nil,false}
-  deps:=[]IRTypeID{t.Underlying,t.Elem,t.Key,t.Receiver,t.RangeSource,t.RangeKey,t.RangeValue}
-  deps=append(deps,t.Params...);deps=append(deps,t.Results...)
-  for _,f:=range t.Fields{deps=append(deps,f.Type)}
+  deps,ok:=typedIRRegionTypeDependencies(p,id);if !ok{return nil,false}
   for _,d:=range deps{
    if d==0{continue}
    if int(d)>=len(p.Types)||p.Types[d].ID!=d{return nil,false}
@@ -560,13 +583,13 @@ func prepareTypedIRParentRegionCandidate(p *IRProgram,q *typedIRInterfacePlanner
  // record is demoted by exact type ancestry and reruns the full solver;
  // an unshared conflicting record still refuses the whole candidate.
  typesUsed:=map[IRTypeID]uint8{}
+ walkOK:=true
  var walk func(IRTypeID,uint8)
  walk=func(id IRTypeID,side uint8){
-  if id==0||int(id)>=len(p.Types)||typesUsed[id]&side!=0{return}
-  typesUsed[id]|=side;t:=p.Types[id]
-  for _,next:=range []IRTypeID{t.Underlying,t.Elem,t.Key,t.Receiver,t.RangeSource,t.RangeKey,t.RangeValue}{walk(next,side)}
-  for _,ids:=range [][]IRTypeID{t.Params,t.Results}{for _,next:=range ids{walk(next,side)}}
-  for _,field:=range t.Fields{walk(field.Type,side)}
+  if id==0||typesUsed[id]&side!=0{return}
+  deps,ok:=typedIRRegionTypeDependencies(p,id);if !ok{walkOK=false;return}
+  typesUsed[id]|=side
+  for _,next:=range deps{walk(next,side)}
  }
  for _,f:=range p.Functions{
   side:=uint8(2);if ordinary[f]{side=1}
@@ -581,6 +604,7 @@ func prepareTypedIRParentRegionCandidate(p *IRProgram,q *typedIRInterfacePlanner
   for _,pl:=range f.Places[1:]{if pl.Kind!=IRPlaceBlank{side:=uint8(2);if r.place(f,pl.ID){side=1};walk(pl.Type,side)}}
  }
  if globals!=nil{for id:=range globals.roots{side:=uint8(2);if r.globalSlot(id){side=1};walk(p.Symbols[id].Type,side)}}
+ if !walkOK{return nil}
  finite:=map[IRTypeID]bool{}
  conflicts:=map[IRTypeID]bool{}
  for id,side:=range typesUsed{
