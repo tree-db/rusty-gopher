@@ -1,9 +1,10 @@
-name: Original projected Has authentic auxiliary tombstone component
+name: Original projected Has authentic auxiliary corrected descriptor component
 on:
   pull_request:
     paths:
       - '.github/workflows/treedb-original-projected-has-auxiliary-tombstone.yml'
       - 'scripts/verify/qualify-treedb-original-projected-has-auxiliary-tombstone.py'
+      - 'scripts/verify/qualify-treedb-original-projected-has-auxiliary-descriptor-be.py'
       - 'scripts/verify/qualify-treedb-original-observer-maintained.py'
       - 'scripts/verify/verify-treedb-original-observer-only-rust.py'
       - 'scripts/verify/restore-treedb-original-observer-only-emitted.py'
@@ -44,7 +45,7 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$EVENT_BASE" = "$EXPECTED_BASE"
-          expected="$(printf '%s\n' '.github/workflows/treedb-original-projected-has-auxiliary-tombstone.yml' 'scripts/verify/qualify-treedb-original-projected-has-auxiliary-tombstone.py' 'testdata/typed_ir/treedb_readonly_original_projected_methods/auxiliary_component/hand_scope.rs' 'testdata/typed_ir/treedb_readonly_original_projected_methods/auxiliary_component/native_fixture_test.go.txt' 'testdata/typed_ir/treedb_readonly_original_projected_methods/auxiliary_component/reader_scope.rs' 'testdata/typed_ir/treedb_readonly_original_projected_methods/auxiliary_component/root_scope.rs' 'testdata/typed_ir/treedb_readonly_original_projected_methods/auxiliary_component/test_driver.rs')"
+          expected="$(printf '%s\n' '.github/workflows/treedb-original-projected-has-auxiliary-tombstone.yml' 'scripts/verify/qualify-treedb-original-projected-has-auxiliary-descriptor-be.py' 'scripts/verify/qualify-treedb-original-projected-has-auxiliary-tombstone.py' 'testdata/typed_ir/treedb_readonly_original_projected_methods/auxiliary_component/hand_scope.rs' 'testdata/typed_ir/treedb_readonly_original_projected_methods/auxiliary_component/native_fixture_descriptor_be_test.go.txt' 'testdata/typed_ir/treedb_readonly_original_projected_methods/auxiliary_component/native_fixture_test.go.txt' 'testdata/typed_ir/treedb_readonly_original_projected_methods/auxiliary_component/reader_scope.rs' 'testdata/typed_ir/treedb_readonly_original_projected_methods/auxiliary_component/root_scope.rs' 'testdata/typed_ir/treedb_readonly_original_projected_methods/auxiliary_component/test_driver.rs')"
           test "$(git diff --name-only --no-renames "$EXPECTED_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
           test "$(git rev-parse HEAD:internal/compiler)" = '05e3a0e45d63cb2631cd2844f39f74f549c3e308'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = '58c78105e34d9670590cf8c5b6890739188ee5f0'
@@ -52,6 +53,8 @@ jobs:
             '43650dd111674b0be7f2a7e78c58ead4956df01d1249c775e11aa5f0205d5b5b' docs/typed-ir-original-observer-reader.md \
             '0b01bdcaa1723ae1e2e861559b93137b9ad39c2a038078b04dd9de8cbeb02f82' scripts/verify/qualify-treedb-original-observer-maintained.py \
             '8b4d1b94454e252e43ab8d1a491edcf846081f483e4122ac349681b87961e743' scripts/verify/qualify-treedb-original-projected-has-auxiliary-tombstone.py \
+            'fdb69b3cd20a8b2b4b66acddeccea8e2e783286980ba50f250be9022e2386382' scripts/verify/qualify-treedb-original-projected-has-auxiliary-descriptor-be.py \
+            '58d659ad5d76d57e5b29f7c0a3fd0cc8e9497679d7c111e01f13451f528fb1c8' testdata/typed_ir/treedb_readonly_original_projected_methods/auxiliary_component/native_fixture_descriptor_be_test.go.txt \
             'c1a0a9bd6d8248a3d4db1342448e1d71a22e933974b620d2adbd891909cc0b50' testdata/typed_ir/treedb_readonly_original_projected_methods/auxiliary_component/native_fixture_test.go.txt \
             '09bf2eb865fb7fe0e2d2e343bdcc4ac7f172b996d4bdf367790ed107958accd9' testdata/typed_ir/treedb_readonly_original_projected_methods/auxiliary_component/root_scope.rs \
             'bdec8cf0c10343bed4e6f8aef1c626b84a019056ef5df25ad8432ddc02612485' testdata/typed_ir/treedb_readonly_original_projected_methods/auxiliary_component/reader_scope.rs \
@@ -77,7 +80,7 @@ jobs:
             'af2b86558cee0c2bb15ce7d2a487eaeb82032b28c0680302ad2ebe78ce32a9aa' testdata/typed_ir/treedb_readonly_original_owned_hybrid/startup-adapters.json \
             'da9c5f7ba4fac5d3879c464898a7820cd8aa944a89bc84f0a177ac57c76b57b3' testdata/typed_ir/treedb_readonly_original_owned_hybrid/startup-registrations.json \
             | sha256sum --strict --check
-          python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/qualify-treedb-original-projected-has-auxiliary-tombstone.py").read_text(encoding="utf-8")); ast.parse(pathlib.Path("scripts/verify/qualify-treedb-original-observer-maintained.py").read_text(encoding="utf-8")); ast.parse(pathlib.Path("scripts/verify/verify-treedb-original-observer-only-rust.py").read_text(encoding="utf-8")); ast.parse(pathlib.Path("scripts/verify/restore-treedb-original-observer-only-emitted.py").read_text(encoding="utf-8"))'
+          python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/qualify-treedb-original-projected-has-auxiliary-tombstone.py").read_text(encoding="utf-8")); ast.parse(pathlib.Path("scripts/verify/qualify-treedb-original-projected-has-auxiliary-descriptor-be.py").read_text(encoding="utf-8")); ast.parse(pathlib.Path("scripts/verify/qualify-treedb-original-observer-maintained.py").read_text(encoding="utf-8")); ast.parse(pathlib.Path("scripts/verify/verify-treedb-original-observer-only-rust.py").read_text(encoding="utf-8")); ast.parse(pathlib.Path("scripts/verify/restore-treedb-original-observer-only-emitted.py").read_text(encoding="utf-8"))'
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
       - name: Wait for current exact Core B compiler and identity qualification before custody
         shell: bash
@@ -192,17 +195,14 @@ jobs:
           fetch_exact 17852943000 1487847 '3e9731bae0fa9198a678926a211fb06f22dc2640e602aba150f5bde379ad961c' "$tmp/retained-treedb-bounded-reader.zip"
           fetch_exact 17848944184 4943159 '13c847bc110695d607cfe4bc1006b31f8faa4e1093cdf78375ca7d650e1a86c4' "$tmp/retained-original597-dict0-codec.zip"
           fetch_exact 17792242242 2258282 '51a58da132c4f72c5c4a4e7357c91aab2e9b5bb4086ceb718aad4855abe94918' "$tmp/retained-original597-sha2-custody.zip"
-          fetch_exact 17888192515 107664687 '9d260aa24ab965c97685d5b0ad67ef31fa1c0f6c5e80b354a0874567b9117751' "$tmp/retained-third-auxiliary-metadata-stop.zip"
-      - name: Install pinned Rust for two new test-only component harness builds
-        shell: bash
-        run: rustup toolchain install 1.93.1 --profile minimal --no-self-update
-      - name: Reuse exact successful unexecuted native compile; build new Rust harnesses and run new fixture
+          fetch_exact 17888947684 223020773 '0808e2284f3fb34315183e2060012d2e9c963340a8f5bd2a84663e8ac522bc4b' "$tmp/retained-failed-little-endian-auxiliary-native.zip"
+      - name: Compile one distinct corrected Go fixture and execute previously compiled unexecuted Rust harnesses
         shell: bash
         run: |
           set -euo pipefail
           tmp="$RUNNER_TEMP"
           proof="$tmp/original597-v11-owned-hybrid-attempt-proof"
-          python3 scripts/verify/qualify-treedb-original-projected-has-auxiliary-tombstone.py \
+          python3 scripts/verify/qualify-treedb-original-projected-has-auxiliary-descriptor-be.py \
             --repository "$GITHUB_WORKSPACE" --evidence "$proof" \
             --native-artifact "$tmp/retained-treedb-original597-full-native-reference.zip" \
             --latest-artifact "$tmp/retained-treedb-writer-source-success.zip" \
@@ -214,16 +214,17 @@ jobs:
             --codec-artifact "$tmp/retained-original597-dict0-codec.zip" \
             --sha-artifact "$tmp/retained-original597-sha2-custody.zip" \
             --reader-artifact "$tmp/retained-treedb-bounded-reader.zip" \
-            --prior-aux-metadata-stop "$tmp/retained-third-auxiliary-metadata-stop.zip"
+            --prior-failed-native-artifact "$tmp/retained-failed-little-endian-auxiliary-native.zip"
           test -f "$proof/RESULT.json"
           test ! -e "$proof/STOP.json"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
           python3 - "$proof/RESULT.json" <<'PY'
           import json,sys
           row=json.load(open(sys.argv[1]))
-          assert row["schema"]=="treedb-actual-auxiliary-persisted-tombstone-projected-has-component/v1" and row["status"]=="PASS"
-          assert row["actual_new_native_fixture_and_oracle_runs"]==1 and len(row["actual_new_go_free_test_harness_profiles"])==2
-          assert row["actual_prior_successful_go_list_and_compile_reused"] is True and row["new_go_list_or_native_compile_reexecution"] is False
+          assert row["schema"]=="treedb-actual-auxiliary-persisted-tombstone-projected-has-corrected-descriptor-component/v1" and row["status"]=="PASS"
+          assert row["actual_distinct_corrected_native_fixture_and_oracle_runs"]==1 and len(row["actual_go_free_test_harness_profiles"])==2
+          assert row["actual_prior_failed_native_executed_once_exit"]==1 and row["prior_failed_native_reexecuted"] is False
+          assert row["actual_previously_compiled_unexecuted_rust_harnesses_reused"] is True and row["current_rust_compiler_or_cargo_executed"] is False
           assert row["actual_native_persisted_tombstone_count"]==1 and row["actual_native_persisted_row_count"]==192
           assert row["actual_rust_checksum_mode_probe_count_per_profile"]==10 and row["actual_generated_original_owner_guard_controls_per_profile"]==3
           assert row["actual_user_value_record_reads"]==0 and row["actual_selected_generated_initializer_globals_per_profile"]==23
@@ -235,7 +236,7 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
-          name: original-projected-has-auxiliary-tombstone-component-proof
+          name: original-projected-has-auxiliary-corrected-descriptor-component-proof
           path: ${{ runner.temp }}/original597-v11-owned-hybrid-attempt-proof/**
           if-no-files-found: warn
           retention-days: 14
