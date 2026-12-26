@@ -1,12 +1,15 @@
-//go:build go1.25 && !js
+//go:build go1.25 && linux && amd64
 
 package compiler
 
 import (
-    "crypto/rand"
     "fmt"
     "os"
     "path/filepath"
+    "runtime"
+    "strconv"
+    "syscall"
+    "unsafe"
 )
 
 func typedIRInitializedLibraryDiagnosticWriteReport(parent,destination string,raw []byte)error{
@@ -39,28 +42,102 @@ func typedIRInitializedLibraryDiagnosticReportRoot(parent string)(*os.Root,func(
     return root,stable,nil
 }
 
+// Linux amd64's documented unnamed inode flags and self-descriptor link
+// require no additional capability. No path for a temporary directory
+// entry is ever created, resolved or removed. Other hosts and filesystems
+// must fail closed rather than falling back to named-temp publication.
+const (
+    typedIRDiagnosticLinuxUnnamedFile = 0x400000 | syscall.O_DIRECTORY
+    typedIRDiagnosticLinuxProcFSMagic = 0x9fa0
+    typedIRDiagnosticLinuxATFollow = 0x400
+)
+
+func typedIRInitializedLibraryDiagnosticAnonymousReport(dir *os.File)(*os.File,error){
+    if dir==nil{return nil,fmt.Errorf("missing opened diagnostic report directory")}
+    info,err:=dir.Stat()
+    if err!=nil||!info.IsDir(){return nil,fmt.Errorf("unproved opened diagnostic report directory")}
+    fd,err:=syscall.Openat(int(dir.Fd()),".",typedIRDiagnosticLinuxUnnamedFile|syscall.O_RDWR|syscall.O_CLOEXEC,0600)
+    runtime.KeepAlive(dir)
+    if err!=nil{return nil,fmt.Errorf("anonymous diagnostic report publication unavailable: %w",err)}
+    file:=os.NewFile(uintptr(fd),"anonymous-initialized-library-diagnostic")
+    if file==nil{_ = syscall.Close(fd);return nil,fmt.Errorf("missing opened anonymous diagnostic report")}
+    if _,err=typedIRInitializedLibraryDiagnosticAnonymousIdentity(file);err!=nil{file.Close();return nil,err}
+    return file,nil
+}
+
+func typedIRInitializedLibraryDiagnosticAnonymousIdentity(file *os.File)(os.FileInfo,error){
+    if file==nil{return nil,fmt.Errorf("missing opened anonymous diagnostic report")}
+    info,err:=file.Stat()
+    if err!=nil||!info.Mode().IsRegular()||info.Mode().Perm()&0077!=0{return nil,fmt.Errorf("unproved opened anonymous diagnostic report")}
+    stat,ok:=info.Sys().(*syscall.Stat_t)
+    if !ok||stat.Nlink!=0{return nil,fmt.Errorf("diagnostic report temporary inode is not anonymous")}
+    return info,nil
+}
+
+func typedIRInitializedLibraryDiagnosticLinkReport(dir,file *os.File,destination string)error{
+    if dir==nil||destination==""||destination=="."||destination==".."||filepath.Base(destination)!=destination{
+        return fmt.Errorf("unproved diagnostic report destination")
+    }
+    dirInfo,err:=dir.Stat()
+    if err!=nil||!dirInfo.IsDir(){return fmt.Errorf("unproved opened diagnostic report directory")}
+    expected,err:=typedIRInitializedLibraryDiagnosticAnonymousIdentity(file)
+    if err!=nil{return err}
+    // This single kernel-generated self descriptor is the documented
+    // unprivileged source for linkat of an O_TMPFILE inode. Never inspect
+    // another process, enumerate descriptors, or request AT_EMPTY_PATH
+    // capability. Verify the exact already opened file before linking.
+    const selfFD="/proc/self/fd"
+    var fs syscall.Statfs_t
+    if err=syscall.Statfs(selfFD,&fs);err!=nil||fs.Type!=typedIRDiagnosticLinuxProcFSMagic{
+        return fmt.Errorf("anonymous diagnostic report publication requires current process descriptor filesystem")
+    }
+    selfPath:=selfFD+"/"+strconv.FormatUint(uint64(file.Fd()),10)
+    actual,err:=os.Stat(selfPath)
+    if err!=nil||!actual.Mode().IsRegular()||!os.SameFile(expected,actual)||actual.Size()!=expected.Size(){
+        return fmt.Errorf("different current process anonymous diagnostic report descriptor")
+    }
+    oldPath,err:=syscall.BytePtrFromString(selfPath)
+    if err!=nil{return err}
+    newPath,err:=syscall.BytePtrFromString(destination)
+    if err!=nil{return err}
+    cwd:=-100 // Linux AT_FDCWD; source above is absolute and self-only.
+    _,_,errno:=syscall.Syscall6(syscall.SYS_LINKAT,uintptr(cwd),uintptr(unsafe.Pointer(oldPath)),
+        dir.Fd(),uintptr(unsafe.Pointer(newPath)),typedIRDiagnosticLinuxATFollow,0)
+    runtime.KeepAlive(file)
+    runtime.KeepAlive(dir)
+    if errno!=0{return fmt.Errorf("exclusive anonymous diagnostic report publication: %w",errno)}
+    return nil
+}
+
 func typedIRInitializedLibraryDiagnosticPublish(root *os.Root,stable func()bool,destination string,raw []byte)error{
     if root==nil||stable==nil||destination=="."||destination==".."||destination==""||filepath.Base(destination)!=destination||!stable(){
         return fmt.Errorf("diagnostic report parent identity changed")
     }
-    name:=".go2rust-library-diagnostics-"+rand.Text()
-    tmp,err:=root.OpenFile(name,os.O_WRONLY|os.O_CREATE|os.O_EXCL,0600)
+    dir,err:=root.Open(".")
     if err!=nil{return err}
-    original,statErr:=tmp.Stat()
-    if statErr!=nil||!original.Mode().IsRegular(){
-        tmp.Close()
-        return fmt.Errorf("could not establish initialized library diagnostic temporary report identity")
+    defer dir.Close()
+    directory,err:=dir.Stat()
+    rootInfo,e:=root.Stat(".")
+    if err!=nil||e!=nil||!directory.IsDir()||!os.SameFile(directory,rootInfo)||!stable(){
+        return fmt.Errorf("different opened diagnostic report directory")
     }
-    defer func(){
-        current,e:=root.Lstat(name)
-        if e==nil&&current.Mode().IsRegular()&&os.SameFile(original,current){_ = root.Remove(name)}
-    }()
+    tmp,err:=typedIRInitializedLibraryDiagnosticAnonymousReport(dir)
+    if err!=nil{return err}
+    defer tmp.Close() // Closing the anonymous inode needs no path cleanup.
+    original,err:=typedIRInitializedLibraryDiagnosticAnonymousIdentity(tmp)
+    if err!=nil{return err}
     n,err:=tmp.Write(raw)
-    closeErr:=tmp.Close()
-    if err!=nil{return err};if closeErr!=nil{return closeErr};if n!=len(raw){return fmt.Errorf("short initialized library diagnostic report write")}
-    current,err:=root.Lstat(name)
-    if err!=nil||!current.Mode().IsRegular()||!os.SameFile(original,current)||current.Size()!=int64(len(raw))||!stable(){
-        return fmt.Errorf("diagnostic report directory or temporary identity changed")
+    if err!=nil{return err};if n!=len(raw){return fmt.Errorf("short initialized library diagnostic report write")}
+    current,err:=typedIRInitializedLibraryDiagnosticAnonymousIdentity(tmp)
+    if err!=nil||!os.SameFile(original,current)||current.Size()!=int64(len(raw))||!stable(){
+        return fmt.Errorf("diagnostic report directory or anonymous inode identity changed")
     }
-    return root.Link(name,destination)
+    if err=typedIRInitializedLibraryDiagnosticLinkReport(dir,tmp,destination);err!=nil{return err}
+    published,err:=root.Lstat(destination)
+    if err!=nil||!published.Mode().IsRegular()||!os.SameFile(current,published)||published.Size()!=int64(len(raw))||!stable(){
+        return fmt.Errorf("different published initialized library diagnostic report identity")
+    }
+    // Do not remove a destination if the pathname changed after
+    // publication; the successful exclusive link was the only write.
+    return nil
 }
