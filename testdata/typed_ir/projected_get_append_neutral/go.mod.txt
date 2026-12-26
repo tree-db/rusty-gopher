@@ -1,0 +1,3 @@
+module example.test/appendprobe
+
+go 1.26.0

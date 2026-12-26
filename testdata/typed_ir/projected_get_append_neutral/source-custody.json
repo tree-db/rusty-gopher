@@ -1,0 +1,117 @@
+{
+  "schema": "go2rust-neutral-projected-get-append-source-custody/v1",
+  "source_scope": "ordinary_local_checked_source_only_no_runtime_or_provider_authority",
+  "module": "example.test/appendprobe",
+  "entry": ".",
+  "files": [
+    {
+      "path": "go.mod",
+      "fixture_path": "go.mod.txt",
+      "bytes": 43,
+      "sha256": "bda6867357317d9f8cd6246be72083bdec5cced54281769cceb323ca505a80e5"
+    },
+    {
+      "path": "main.go",
+      "fixture_path": "main.go.txt",
+      "bytes": 2905,
+      "sha256": "a3cd32e2e36f655f270d72d8b975ed735a0069a13195c079bc46841187911097"
+    }
+  ],
+  "runtime_authority": false,
+  "application_executed": false,
+  "source_roles": {
+    "source_error_roles": [
+      {
+        "package": "example.test/appendprobe",
+        "variable": "Missing",
+        "go_file": "main.go",
+        "go_sha256": "a3cd32e2e36f655f270d72d8b975ed735a0069a13195c079bc46841187911097",
+        "declaration_sha256": "385e3a36c58a89c89b35bf90749f99d80197aac52854e0845a2fb3aef91b7968",
+        "rhs_sha256": "3e52a944a9e2dbf0f5f1fd810878188bbeca04eef8eae7459c9bf581964e0ed1"
+      },
+      {
+        "package": "example.test/appendprobe",
+        "variable": "Other",
+        "go_file": "main.go",
+        "go_sha256": "a3cd32e2e36f655f270d72d8b975ed735a0069a13195c079bc46841187911097",
+        "declaration_sha256": "ca01a65864f2620a34bd54a5c3a33d5e5d1c27f100516862252286ff8d86986c",
+        "rhs_sha256": "3e52a944a9e2dbf0f5f1fd810878188bbeca04eef8eae7459c9bf581964e0ed1"
+      }
+    ],
+    "declarations": [
+      {
+        "id": "go.func/v1:example.test/appendprobe#record",
+        "go_file": "main.go",
+        "go_sha256": "a3cd32e2e36f655f270d72d8b975ed735a0069a13195c079bc46841187911097",
+        "declaration_start": 318,
+        "declaration_end": 406,
+        "declaration_sha256": "11faa52b44cc628c3e499e44b3e81f4fece0b855c9021502c21fdaea7134abe9",
+        "body_start": 337,
+        "body_end": 406,
+        "body_sha256": "1c0482b316f4331127a809e32e434b2a9b4805580009db1655c5847fd99fab3f"
+      },
+      {
+        "id": "go.method/v1:example.test/appendprobe#Reader.view",
+        "go_file": "main.go",
+        "go_sha256": "a3cd32e2e36f655f270d72d8b975ed735a0069a13195c079bc46841187911097",
+        "declaration_start": 408,
+        "declaration_end": 1446,
+        "declaration_sha256": "25933ce036b88b47f8a56af4c8e05cfe99f803ab1ab6a13436c6f5071e02e802",
+        "body_start": 499,
+        "body_end": 1446,
+        "body_sha256": "f539ff4bb3aae1621bd2a459963754d31bb859d43833dff47bdb6b68b8daebc6"
+      },
+      {
+        "id": "go.method/v1:example.test/appendprobe#Reader.pointer",
+        "go_file": "main.go",
+        "go_sha256": "a3cd32e2e36f655f270d72d8b975ed735a0069a13195c079bc46841187911097",
+        "declaration_start": 1448,
+        "declaration_end": 1714,
+        "declaration_sha256": "c2abca83219dea2138ab68818a71c172ddcc2e6c3bb724b3bd71d29e120afb30",
+        "body_start": 1524,
+        "body_end": 1714,
+        "body_sha256": "280c2f61faf1d618f10b7250f448c199137a98aaabce860e86dab781ab31524d"
+      },
+      {
+        "id": "go.method/v1:example.test/appendprobe#Reader.GetAppend",
+        "go_file": "main.go",
+        "go_sha256": "a3cd32e2e36f655f270d72d8b975ed735a0069a13195c079bc46841187911097",
+        "declaration_start": 1716,
+        "declaration_end": 2135,
+        "declaration_sha256": "31ca49b7d519075aa4a8ddf9c57602074f18fb9b2f7edc1b31cdc83158036e48",
+        "body_start": 1774,
+        "body_end": 2135,
+        "body_sha256": "39888b9fa9fe5968e34f43bfe13dbf39dc76f370c6f90084d37baf91d7c1c222"
+      },
+      {
+        "id": "go.func/v1:example.test/appendprobe#observe",
+        "go_file": "main.go",
+        "go_sha256": "a3cd32e2e36f655f270d72d8b975ed735a0069a13195c079bc46841187911097",
+        "declaration_start": 2137,
+        "declaration_end": 2359,
+        "declaration_sha256": "cbf50889e4dde3f4abe91cbe3080f8c505ca72ddcca8e240b9fd8c5329752de6",
+        "body_start": 2185,
+        "body_end": 2359,
+        "body_sha256": "996718c771d557685c45427a26d79eb6a1814bf38e69495f8940dcf7cfe01d02"
+      },
+      {
+        "id": "go.func/v1:example.test/appendprobe#main",
+        "go_file": "main.go",
+        "go_sha256": "a3cd32e2e36f655f270d72d8b975ed735a0069a13195c079bc46841187911097",
+        "declaration_start": 2361,
+        "declaration_end": 2904,
+        "declaration_sha256": "4c5f044045c70624350751944d35ae959305deb581deb59fb7becbfc09c6daab",
+        "body_start": 2373,
+        "body_end": 2904,
+        "body_sha256": "1e5a983428488d287e60235b9c768387f165b3a875847ef34399e64f272e406a"
+      }
+    ]
+  },
+  "observation_scope": {
+    "literal_nil_destination_only": true,
+    "raw_value_maximum": 65536,
+    "wrapped_error_provider": false,
+    "other_destination_supported": false,
+    "source_only_no_expected_output": true
+  }
+}

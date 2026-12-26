@@ -1,0 +1,90 @@
+package main
+
+import "errors"
+
+const (
+    Tombstone byte = 2
+    Pointer byte = 1
+    StatsEnabled = false
+)
+
+var Missing = errors.New("same")
+var Other = errors.New("same")
+
+type Location struct { Start uint64; Span uint32; Segment uint32 }
+type Revision uint64
+type Reader struct { lookups int; pointerReads int }
+
+func record(n int) {
+    if !StatsEnabled { return }
+    println("unexpected-stat", n)
+}
+
+func (r *Reader) view(key,dst []byte,mode bool) ([]byte,Location,byte,Revision,bool,error) {
+    r.lookups++
+    if !mode { return dst,Location{},0,0,false,Other }
+    if key==nil { return nil,Location{},0,0,false,Missing }
+    switch string(key) {
+    case "":
+        return nil,Location{},0,1,false,nil
+    case "direct":
+        return append(dst,[]byte{255,0,7}...),Location{},0,2,true,nil
+    case "direct-empty":
+        return append(dst,[]byte{}...),Location{},0,3,true,nil
+    case "fallback":
+        return []byte{9,0,255},Location{},0,4,false,nil
+    case "fallback-empty":
+        return []byte{},Location{},0,5,false,nil
+    case "ptr":
+        return nil,Location{Start:1099511627785,Span:17,Segment:23},Pointer,6,false,nil
+    case "tomb":
+        return nil,Location{},Tombstone|Pointer,7,false,nil
+    case "other":
+        return nil,Location{},0,0,false,Other
+    case "\xff\x00":
+        return append(dst,[]byte{0,255}...),Location{},0,8,true,nil
+    default:
+        return nil,Location{},0,0,false,Missing
+    }
+}
+
+func (r *Reader) pointer(key []byte,ptr Location,dst []byte) ([]byte,error) {
+    r.pointerReads++
+    if string(key)!="ptr" || ptr.Start!=1099511627785 || ptr.Span!=17 || ptr.Segment!=23 {
+        return dst,Other
+    }
+    return append(dst,[]byte{5,0,9}...),nil
+}
+
+func (r *Reader) GetAppend(key,dst []byte) ([]byte,error) {
+    val,ptr,flags,_,direct,err := r.view(key,dst,true)
+    if err!=nil { return dst,err }
+    if direct { record(len(val)-len(dst)); return val,nil }
+    if flags&Tombstone!=0 { return dst,Missing }
+    if flags&Pointer!=0 { return r.pointer(key,ptr,dst) }
+    if val==nil { record(0); return dst,nil }
+    record(len(val))
+    return append(dst,val...),nil
+}
+
+func observe(r *Reader,label string,key []byte) {
+    val,err := r.GetAppend(key,nil)
+    println(label,val==nil,len(val),cap(val),err==nil,err==Missing,err==Other,r.lookups,r.pointerReads)
+    println("raw",string(val))
+}
+
+func main() {
+    r := &Reader{}
+    observe(r,"nil-key",nil)
+    observe(r,"empty-key",[]byte{})
+    observe(r,"direct",[]byte("direct"))
+    observe(r,"direct-empty",[]byte("direct-empty"))
+    observe(r,"fallback",[]byte("fallback"))
+    observe(r,"fallback-empty",[]byte("fallback-empty"))
+    observe(r,"ptr",[]byte("ptr"))
+    observe(r,"tomb",[]byte("tomb"))
+    observe(r,"missing",[]byte("missing"))
+    observe(r,"other",[]byte("other"))
+    observe(r,"binary-hit",[]byte{255,0})
+    observe(r,"binary-reversed-miss",[]byte{0,255})
+}
