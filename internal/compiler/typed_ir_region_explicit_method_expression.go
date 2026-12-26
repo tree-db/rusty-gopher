@@ -94,24 +94,9 @@ func typedIRRegionImmediateExplicitMethod(b *typedIRInstanceBindings,f *IRFuncti
   if index.definitions[id]!=1||index.positions[id]!=invocation||
      !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,id),sig.Results().At(k).Type()){return fail()}
  }
- // Bind the explicit receiver to its own actual checked AST argument.
- // An addressable value uses the original checked place load; a
- // computed value/address must come from the exact source producer.
- // Both are evaluated after the receiver-less constructor and before
- // invocation. No implicit receiver conversion or early sampling.
- arg:=ce.Args[0];unparen:=ast.Unparen(arg);sourceType:=source.Info.TypeOf(unparen)
- if sourceType==nil{return fail()}
- actualType,e:=b.Graph.ActualType(f.Instance,sourceType)
- if e!=nil||!typedIRMethodSiteIdentical(actualType,ref.ReceiverType){return fail()}
- receiver:=call.Inputs[0];producer,ok:=index.producer(receiver)
- if !ok||!index.dominates(position,index.positions[receiver]){return fail()}
- span,bare:=p.SpanNode(arg),p.SpanNode(unparen)
- if source.Info.Types[unparen].Addressable(){
-  if producer.Op!=IRLoad||len(producer.Places)!=1{return fail()}
-  id:=producer.Places[0]
-  if id==0||int(id)>=len(f.Places){return fail()}
-  pl:=f.Places[id]
-  if pl.ID!=id||(pl.Span!=span&&pl.Span!=bare){return fail()}
- }else if producer.Span!=span&&producer.Span!=bare{return fail()}
+ // Bind the explicit receiver's original checked storage, including
+ // an address operand and exact field/index/deref projections, rather
+ // than accepting a same-typed physical place with its source span.
+ if !typedIRRegionExplicitReceiverStorage(b,f,index,source,ce.Args[0],call.Inputs[0],ref.ReceiverType,position,invocation){return fail()}
  return &typedIRRegionExplicitMethodEdge{target:target,constructor:position,invocation:invocation,source:ce},true
 }
