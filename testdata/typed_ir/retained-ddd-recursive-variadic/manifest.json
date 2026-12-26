@@ -1,0 +1,40 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "purpose": "Candidate-only unchanged official ddd after checked recursive nominal slice and immediate method support and existing ordinary variadic lowering. Exact prior native and structured refusal retained; first current translation and genuinely new Go-free Rust only if emitted, no old native/Rust or broad recursive/interface grant.",
+  "prior_native": {
+    "pr": 1070,
+    "run": 51846825431,
+    "artifact": 17871564636,
+    "artifact_sha256": "e3735bf5325703dba6800b9642b38b689b7f50c7b44dd0d8cd055d2473a08f12",
+    "receipt_path": "testdata/typed_ir/recursive-slice/retained-1070.json",
+    "receipt_sha256": "8e2445f0edf10db15ab2afce8a26973d10e173a09901fce31a6fda3f75a6bbfc"
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/recursive-slice/retained-1070.json",
+    "sha256": "8e2445f0edf10db15ab2afce8a26973d10e173a09901fce31a6fda3f75a6bbfc",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 13,
+      "detail": "recursive typed-ir Rust type expansion: 12",
+      "line": 165,
+      "path": "ddd.go"
+    }
+  },
+  "cases": [
+    {
+      "id": "ddd",
+      "source": {
+        "path": "test/ddd.go",
+        "bytes": 4330,
+        "git": "84503f7d5b182751a825ff42dc97e1cb01583e74",
+        "sha256": "0e9c86c4eadea76c23722194f33e91e2a1b80795fa175883dc1ee8d7003dfebb"
+      },
+      "output": null
+    }
+  ]
+}
