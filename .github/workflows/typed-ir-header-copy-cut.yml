@@ -83,7 +83,10 @@ jobs:
           p=subprocess.run(cmd,cwd=src,capture_output=True,timeout=60)
           (root/"translation.stderr").write_bytes(p.stderr);(root/"translation.stdout").write_bytes(p.stdout);(root/"translation.status").write_text(str(p.returncode)+"\n")
           assert p.returncode==0 and dest.is_dir()
-          rs=(dest/"src/go/program.rs").read_bytes()
+          mapping=json.loads((dest/"go2rust-manifest.json").read_bytes());ir=json.loads((dest/"go2rust-typed-ir.json").read_bytes());mapped,=mapping["files"]
+          assert mapping["backend"]==ir["backend"]=="typed-ir" and ir["legacy_fallback"] is False
+          assert mapped["go"]=="main.go" and mapped["sha256"]==hashlib.sha256(original).hexdigest() and mapped["role"]=="production" and mapped["rust"]=="src/go/main.rs"
+          rs=(dest/mapped["rust"]).read_bytes()
           assert b"crate::go_shared_empty_interface::SharedInterface::boxed" in rs and b"crate::go_interface::BoxBuilder::<" not in rs
           toml=tomllib.loads((dest/"Cargo.toml").read_text())
           assert not any(toml.get(k) for k in ("dependencies","build-dependencies","dev-dependencies","target","workspace")) and not (dest/"build.rs").exists() and not (dest/".cargo").exists()
