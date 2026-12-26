@@ -1,6 +1,8 @@
 package compiler
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -454,4 +456,61 @@ func TestTypedIRReadableModulePlannerSkipsOccupiedRootFilenameDirectories(t *tes
 	if err:=ledger.check("src/occupied.rs",false);err==nil{t.Fatal("physical directory accepted as root file candidate")}
 	if err:=ledger.check("src/available.rs",false);err!=nil{t.Fatal(err)}
 	if err:=ledger.claim("src/available.rs",false);err!=nil{t.Fatalf("availability probe mutated actual path ownership: %v",err)}
+}
+
+func TestTypedIRReadableModulePlannerSkipsSharedCanonicalSuffixes(t *testing.T){
+	const module="example.test/suffix_stage"
+	files:=map[string]string{
+		"go.mod":"module "+module+"\n\ngo 1.26.0\n",
+		"main.go":`package main
+import (
+ a "example.test/suffix_stage/a/shared/client"
+ b "example.test/suffix_stage/b/shared/client"
+ left "example.test/suffix_stage/left/name-part"
+ right "example.test/suffix_stage/right/name_part"
+ dashed "example.test/suffix_stage/path-part/client"
+ underscored "example.test/suffix_stage/path_part/client"
+)
+func main(){println(a.Value(),b.Value(),left.Value(),right.Value(),dashed.Value(),underscored.Value())}
+`,
+		"a/shared/client/value.go":"package util\nfunc Value()int{return 1}\n",
+		"b/shared/client/value.go":"package util\nfunc Value()int{return 2}\n",
+		"left/name-part/value.go":"package stage\nfunc Value()int{return 3}\n",
+		"right/name_part/value.go":"package stage\nfunc Value()int{return 4}\n",
+		"path-part/client/value.go":"package corepkg\nfunc Value()int{return 5}\n",
+		"path_part/client/value.go":"package corepkg\nfunc Value()int{return 6}\n",
+	}
+	p:=readableModulePlannerSource(t,files)
+	plan,err:=planTypedIRReadableModules(p,nil,nil)
+	if err!=nil{t.Fatal(err)}
+	packages,_:=readableModulePlannerByPath(p,plan)
+	want:=map[string]string{
+		module+"/a/shared/client":"a_shared_client_util",
+		module+"/b/shared/client":"b_shared_client_util",
+		module+"/left/name-part":"left_name_part_stage",
+		module+"/right/name_part":"right_name_part_stage",
+	}
+	for path,alias:=range want{if packages[path]!=alias{t.Fatalf("shared suffix was not skipped for %s: got %q want %q",path,packages[path],alias)}}
+	// All readable suffixes normalize to the same strings for these actual
+	// distinct canonical paths. The actual path digest, never a transient
+	// symbol or package ID, is therefore the distinguishing fallback.
+	for _,rel:=range []string{"/path-part/client","/path_part/client"}{
+		path:=module+rel
+		digest:=fmt.Sprintf("%x",sha256.Sum256([]byte(path)))
+		stem:="example_test_suffix_stage_path_part_client_corepkg_"
+		if !strings.HasPrefix(packages[path],stem+digest[:8]){
+			t.Fatalf("fully shared normalized suffix missing exact canonical path digest: %s -> %q",path,packages[path])
+		}
+	}
+	if packages[module+"/path-part/client"]==packages[module+"/path_part/client"]{t.Fatal("canonical digest fallback did not distinguish actual packages")}
+	// An unrelated same-base peer with a different suffix cannot force
+	// existing genuinely distinguishing aliases to change.
+	files["main.go"]=strings.Replace(files["main.go"],"import (","import (\n extra \""+module+"/extra\"",1)
+	files["main.go"]=strings.Replace(files["main.go"],"underscored.Value())","underscored.Value(),extra.Value())",1)
+	files["extra/value.go"]="package util\nfunc Value()int{return 7}\n"
+	other:=readableModulePlannerSource(t,files)
+	otherPlan,err:=planTypedIRReadableModules(other,nil,nil)
+	if err!=nil{t.Fatal(err)}
+	otherPackages,_:=readableModulePlannerByPath(other,otherPlan)
+	for path,alias:=range packages{if otherPackages[path]!=alias{t.Fatalf("unrelated same-base peer changed %s from %q to %q",path,alias,otherPackages[path])}}
 }

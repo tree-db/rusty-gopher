@@ -58,9 +58,32 @@ func typedIRReadableRootFit(n string)string{
 type typedIRReadablePackageCandidate struct{
 	id IRPackageID
 	goPath,base string
+	suffixes []string // distinct already-normalized and fitted candidates, shortest first
+	fallbackStem string
 }
 
-func typedIRReadablePackageDisambiguation(c typedIRReadablePackageCandidate,availableRoot func(string)bool,preferPrefixed bool)string{
+func typedIRReadablePackageSuffixes(c typedIRReadablePackageCandidate)([]string,string){
+	parts:=strings.Split(c.goPath,"/")
+	for i:=range parts{parts[i]=typedIRReadableModuleBase(parts[i])}
+	base:=typedIRReadableRootFit(c.base)
+	seen:=map[string]bool{}
+	var candidates []string
+	var stem string
+	for i:=len(parts)-1;i>=0;i--{
+		stem=strings.Join(parts[i:],"_")
+		if parts[len(parts)-1]!=c.base{stem+="_"+c.base}
+		if stem==c.base{continue}
+		n:=typedIRReadableRootFit(typedIRReadableRootCandidate(stem))
+		// A normalized/fitted candidate is counted only once for each
+		// canonical source path, even if multiple suffixes fit equally.
+		if n==base||seen[n]{continue}
+		seen[n]=true
+		candidates=append(candidates,n)
+	}
+	return candidates,typedIRReadableRootCandidate(stem)
+}
+
+func typedIRReadablePackageDisambiguation(c typedIRReadablePackageCandidate,sharedSuffixes map[string]int,availableRoot func(string)bool,preferPrefixed bool)string{
 	available:=func(n string)(string,bool){
 		n=typedIRReadableRootFit(n)
 		return n,availableRoot(n)
@@ -68,22 +91,17 @@ func typedIRReadablePackageDisambiguation(c typedIRReadablePackageCandidate,avai
 	if preferPrefixed{
 		if n,ok:=available("pkg_"+c.base);ok{return n}
 	}
-	// A declared package name collision should be intelligible from its
-	// actual import path, not its transient ID. Try shortest distinguishing
-	// path suffix first, avoiding preclaimed plain names for other packages.
-	parts:=strings.Split(c.goPath,"/")
-	for i:=range parts{parts[i]=typedIRReadableModuleBase(parts[i])}
-	var stem string
-	for i:=len(parts)-1;i>=0;i--{
-		stem=strings.Join(parts[i:],"_")
-		if parts[len(parts)-1]!=c.base{stem+="_"+c.base}
-		if stem==c.base{continue}
-		if n,ok:=available(typedIRReadableRootCandidate(stem));ok{return n}
+	// A suffix shared by another package with the same declared
+	// normalized base is not distinguishing, regardless of sort order.
+	// Select the shortest genuinely unique fitted suffix before checking
+	// other actual root names and filesystem availability.
+	for _,n:=range c.suffixes{
+		if sharedSuffixes[n]==1&&availableRoot(n){return n}
 	}
 	// The exact canonical paths may normalize to the same full Rust text,
 	// or all human-readable suffixes may already be occupied. Only then
 	// use a digest of the actual import path (never an ID or source offset).
-	stem=typedIRReadableRootCandidate(stem)
+	stem:=c.fallbackStem
 	digest:=fmt.Sprintf("%x",sha256.Sum256([]byte(c.goPath)))
 	for size:=8;size<=len(digest);size+=4{
 		if n,ok:=available(stem+"_"+digest[:size]);ok{return n}
@@ -195,7 +213,9 @@ func planTypedIRReadableModules(p *IRProgram, reservedRoots, generatedPaths []st
 		if name=="main"{name=path.Base(pkg.Path)}
 		base:=typedIRReadableModuleBase(name)
 		bases[base]++
-		candidates=append(candidates,typedIRReadablePackageCandidate{pkg.ID,pkg.Path,base})
+		candidate:=typedIRReadablePackageCandidate{id:pkg.ID,goPath:pkg.Path,base:base}
+		candidate.suffixes,candidate.fallbackStem=typedIRReadablePackageSuffixes(candidate)
+		candidates=append(candidates,candidate)
 		// Package name equality alone does not establish membership: two
 		// actual checked packages may both declare package util.
 		checkedFiles:=make(map[*ast.File]bool)
@@ -260,6 +280,12 @@ func planTypedIRReadableModules(p *IRProgram, reservedRoots, generatedPaths []st
 	}
 	if len(fileOwners)!=len(p.Files)-1{return nil,fmt.Errorf("readable module plan does not own all emitted source files")}
 	sort.Slice(candidates,func(i,j int)bool{return candidates[i].goPath<candidates[j].goPath})
+	sharedByBase:=make(map[string]map[string]int)
+	for _,c:=range candidates{
+		counts:=sharedByBase[c.base]
+		if counts==nil{counts=make(map[string]int);sharedByBase[c.base]=counts}
+		for _,n:=range c.suffixes{counts[n]++}
+	}
 	// This is the common ancestor of all root filename candidates. Reject
 	// once rather than search indefinitely if an inventory occupies it.
 	if physical.files["src"]{return nil,fmt.Errorf("readable module plan generated file occupies root source directory")}
@@ -282,7 +308,7 @@ func planTypedIRReadableModules(p *IRProgram, reservedRoots, generatedPaths []st
 	}
 	for _,c:=range candidates{
 		if plan.packages[c.id]!=""{continue}
-		n:=typedIRReadablePackageDisambiguation(c,availableRoot,bases[c.base]==1)
+		n:=typedIRReadablePackageDisambiguation(c,sharedByBase[c.base],availableRoot,bases[c.base]==1)
 		plan.packages[c.id]=n
 		usedRoots[n]=true
 	}
