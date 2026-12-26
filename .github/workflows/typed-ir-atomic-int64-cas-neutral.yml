@@ -32,10 +32,11 @@ jobs:
           test "$(git rev-parse HEAD^1^{tree})" = '1e70547ae90fa56866d03799562cb35db81aaa6b'
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
-          test "$(git rev-parse HEAD:internal/compiler)" = '3be33aae564e0f57fe7c33f4c968d389fffc9237'
+          test "$(git rev-parse HEAD:internal/compiler)" = '18f9207a8845d1c4abceaed5da07bde4d70d7d05'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = 'a2944a6335a58ebc4d770bdf36f0e64315fde584'
-          paths="$(printf '%s\n' '.github/workflows/typed-ir-atomic-int64-cas-neutral.yml' 'scripts/verify/verify-typed-ir-atomic-int64-cas-neutral.py' 'testdata/typed_ir/atomic_int64_cas_neutral/go.mod.txt' 'testdata/typed_ir/atomic_int64_cas_neutral/main.go.txt')"
+          paths="$(printf '%s\n' '.github/workflows/typed-ir-atomic-int64-cas-neutral.yml' 'internal/compiler/typed_ir_stock_atomic_int64.go' 'scripts/verify/verify-typed-ir-atomic-int64-cas-neutral.py' 'testdata/typed_ir/atomic_int64_cas_neutral/go.mod.txt' 'testdata/typed_ir/atomic_int64_cas_neutral/main.go.txt')"
           test "$(git diff --name-only --no-renames "$expected_base" "$EVENT_HEAD" | LC_ALL=C sort)" = "$paths"
+          test "$(git hash-object internal/compiler/typed_ir_stock_atomic_int64.go)" = '67c72ee92240cb0e9b7dc994cc30d2ccfced37a2'
           test "$(git hash-object testdata/typed_ir/atomic_int64_cas_neutral/go.mod.txt)" = '874f911f9e27c9210342beab2b30ce14fa9de1ad'
           test "$(git hash-object testdata/typed_ir/atomic_int64_cas_neutral/main.go.txt)" = '88bb450317be1536a9ce89d50e45fa7f60cbd009'
           test "$(git hash-object scripts/verify/verify-typed-ir-atomic-int64-cas-neutral.py)" = 'c5992e448263c36a5f45aa045fd454b85c8145b6'
