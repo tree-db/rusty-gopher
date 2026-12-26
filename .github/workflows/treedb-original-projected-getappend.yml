@@ -54,7 +54,7 @@ jobs:
             '05fd498359d174cd3f2d2fba3f45d5d6dceb1bf20288f6d0f3b3898157340a9b' testdata/typed_ir/treedb_readonly_original_projected_get/vlog_read.rs \
             | sha256sum --strict --check
           python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/qualify-treedb-original-projected-getappend.py").read_text(encoding="utf-8")); ast.parse(pathlib.Path("scripts/verify/verify-treedb-original-projected-getappend-rust.py").read_text(encoding="utf-8")); ast.parse(pathlib.Path("scripts/verify/qualify-treedb-original-observer-maintained.py").read_text(encoding="utf-8"))'
-          python3 - <<'PY'
+          python3 -B - <<'PY'
           import importlib.util, pathlib, types
           path=pathlib.Path("scripts/verify/verify-treedb-original-projected-getappend-rust.py")
           spec=importlib.util.spec_from_file_location("get_append_runtime_dispatch_contract",path)
