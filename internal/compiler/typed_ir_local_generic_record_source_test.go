@@ -150,6 +150,23 @@ func main(){println(gather[int](3),gather[string]("value"),gather[int](8))}
             }
         }
     }
+    // The recursive specialization example is itself rejected by
+    // the Go checker (the local declaration is implicitly scoped to
+    // its outer generic parameters). Exercise the actual existing
+    // graph admission boundary directly instead: a completed caller
+    // nominal cannot create even one new specialization of the
+    // original generic declaration.
+    existing:=append([]IRInstanceID{},graph.byOrigin[outer]...)
+    total:=len(graph.Instances())
+    for _,actualArg:=range []types.Type{observations[0].concrete,types.NewSlice(observations[0].concrete)}{
+        id,err:=graph.intern(outer,[]types.Type{actualArg})
+        if id!=0||err==nil||!strings.Contains(err.Error(),typedIRLocalGenericStorageRefusal+": type argument escapes the original outer instance before callee interning"){
+            t.Fatal("actual graph cannot intern a caller nominal or containing actual type",id,err)
+        }
+        after:=graph.byOrigin[outer]
+        if len(graph.Instances())!=total||len(after)!=len(existing){t.Fatal("actual rejected graph admission mutated the instance census")}
+        for j:=range existing{if after[j]!=existing[j]{t.Fatal("actual rejected graph admission changed the original instances")}}
+    }
     if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual ordinary concrete local generic source emission",e)}
     layouts:=string(p.Compiler.files["src/go_memory_types.rs"])
     for id:=range physicalIDs{
@@ -232,6 +249,15 @@ func TestTypedIRLocalGenericRecordCheckedLayoutObservationSource(t *testing.T){
         {"offset-query-only","","unsafe.Offsetof(Cell[int]{}.value)",true},
         {"nested-array-bound-query-only","","unsafe.Sizeof([unsafe.Sizeof(Cell[int]{})]byte{})",true},
         {"nested-array-element-bound","","unsafe.Sizeof([2][unsafe.Sizeof(Cell[int]{})]byte{})",true},
+        {"inferred-array-maximum-key","","unsafe.Sizeof([...]byte{unsafe.Sizeof(Cell[int]{}):0})",true},
+        {"inferred-array-maximum-following-run","","unsafe.Sizeof([...]byte{unsafe.Sizeof(Cell[int]{}):0,1,2})",true},
+        {"unrelated-inferred-smaller-key","","unsafe.Sizeof([...]byte{unsafe.Sizeof(Cell[int]{}):0,40:1})",false},
+        {"unrelated-explicit-array-key","","unsafe.Sizeof([40]byte{unsafe.Sizeof(Cell[int]{}):0})",false},
+        {"unrelated-inferred-array-value","","unsafe.Sizeof([...]uintptr{unsafe.Sizeof(Cell[int]{})})",false},
+        {"unrelated-fixed-aggregate-call-argument","","unsafe.Sizeof(fixed([unsafe.Sizeof(Cell[int]{})]byte{}))",false},
+        {"unrelated-fixed-generic-result-argument","","unsafe.Sizeof(fixedGeneric[[unsafe.Sizeof(Cell[int]{})]byte]([unsafe.Sizeof(Cell[int]{})]byte{}))",false},
+        {"generic-dependent-result-bound","","unsafe.Sizeof(identity([unsafe.Sizeof(Cell[int]{})]byte{}))",true},
+        {"unrelated-containing-pointer-field","","unsafe.Sizeof(struct{p *[unsafe.Sizeof(Cell[int]{})]byte}{})",false},
         {"explicit-function-result-bound","","unsafe.Sizeof(func() [unsafe.Sizeof(Cell[int]{})]byte { return [unsafe.Sizeof(Cell[int]{})]byte{} }())",true},
         {"offset-containing-field-bound","","unsafe.Offsetof(struct{padding [unsafe.Sizeof(Cell[int]{})]byte; value int}{}.value)",true},
         {"offset-typed-pointer-containing-field-bound","","unsafe.Offsetof((*struct{padding [unsafe.Sizeof(Cell[int]{})]byte; value int})(nil).value)",true},
@@ -240,7 +266,7 @@ func TestTypedIRLocalGenericRecordCheckedLayoutObservationSource(t *testing.T){
         {"unrelated-scalar-array-argument","x:=Cell[int]{value:3}; println(x.value);","unsafe.Sizeof(func(_ [unsafe.Sizeof(Cell[int]{})]byte) int { return 3 }([unsafe.Sizeof(Cell[int]{})]byte{}))",false},
     }
     for _,row:=range rows{t.Run(row.name,func(t *testing.T){
-        src:="package main\nimport \"unsafe\"\nfunc f[A any](a A) uintptr { type Cell[B any] struct{ value B }; "+row.prior+" return "+row.query+" }\nfunc main(){println(f(2))}\n"
+        src:="package main\nimport \"unsafe\"\nfunc fixed(any) [1]byte {return [1]byte{1}}\nfunc fixedGeneric[T any](T) [1]byte {return [1]byte{1}}\nfunc identity[T any](x T) T {return x}\nfunc f[A any](a A) uintptr { type Cell[B any] struct{ value B }; "+row.prior+" return "+row.query+" }\nfunc main(){println(f(2))}\n"
         root:=t.TempDir()
         if e:=os.WriteFile(filepath.Join(root,"go.mod"),[]byte("module example.test/localgenericlayoutquery\n\ngo 1.26.0\n"),0600);e!=nil{t.Fatal(e)}
         if e:=os.WriteFile(filepath.Join(root,"main.go"),[]byte(src),0600);e!=nil{t.Fatal(e)}
@@ -261,28 +287,31 @@ func TestTypedIRLocalGenericRecordCheckedLayoutObservationSource(t *testing.T){
 
 func TestTypedIRLocalGenericRecordCalleeAdmissionSource(t *testing.T){
     rows:=[]struct{name,source string;refusal bool}{
-        {"recursive-direct",`package main
+        {"acyclic-direct",`package main
+func consume[T any](x T) int { return 1 }
 func f[A any](a A) int {
     type Cell[B any] struct{ value B }
     x:=Cell[int]{value:3}
-    return f[Cell[int]](x)
+    return consume[Cell[int]](x)
 }
 func main(){println(f[int](2))}
 `,true},
-        {"recursive-containing",`package main
+        {"acyclic-containing",`package main
+func consume[T any](x T) int { return 1 }
 func f[A any](a A) int {
     type Cell[B any] struct{ value B }
     var x []Cell[int]
-    return f[[]Cell[int]](x)
+    return consume[[]Cell[int]](x)
 }
 func main(){println(f[int](2))}
 `,true},
-        {"recursive-alias",`package main
+        {"acyclic-alias",`package main
+func consume[T any](x T) int { return 1 }
 func f[A any](a A) int {
     type Cell[B any] struct{ value B }
     type Alias = Cell[int]
     x:=Alias{value:3}
-    return f[Alias](x)
+    return consume[Alias](x)
 }
 func main(){println(f[int](2))}
 `,true},

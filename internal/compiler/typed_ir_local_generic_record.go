@@ -340,11 +340,15 @@ func validateTypedIRLocalGenericStorage(p *IRProgram,b *typedIRInstanceBindings)
     // Layout observations can disappear during the ordinary constant
     // lowering, including when no concrete record row was materialized.
     // Use checked original declarations, not the set of completed rows.
+    byOwner:=map[*ast.FuncDecl][]*types.TypeName{}
+    for obj,owner:=range graph.templateLocalOwners{
+        if obj!=nil&&owner!=nil{byOwner[owner]=append(byOwner[owner],obj)}
+    }
     for _,inst:=range graph.Instances(){
         if inst==nil||inst.Decl==nil||inst.Decl.Body==nil||inst.Package==nil||inst.Package.Info==nil||inst.sub==nil||inst.sub.localGenericProgram!=p{continue}
         rawOrigins:=map[*types.TypeName]bool{}
-        for obj,owner:=range inst.sub.templateLocalOwners{
-            if obj==nil||owner!=inst.Decl{continue}
+        for _,obj:=range byOwner[inst.Decl]{
+            if inst.sub.templateLocalOwners[obj]!=inst.Decl{continue}
             original,ok:=obj.Type().(*types.Named)
             if !ok||original.Origin()!=original||typedIRParamLen(original.TypeParams())==0{continue}
             if _,ok:=inst.sub.checkedLocalGenericOrigin(original);ok{rawOrigins[obj]=true}
@@ -354,6 +358,21 @@ func validateTypedIRLocalGenericStorage(p *IRProgram,b *typedIRInstanceBindings)
         info:=inst.Package.Info
         var failure error
         var checkQuery func(*ast.CallExpr,typedIRGoLayoutOp)
+        scanBoundQueries:=func(expr ast.Expr,checked bool){
+            if expr==nil||failure!=nil{return}
+            ast.Inspect(expr,func(raw ast.Node)bool{
+                if failure!=nil{return false}
+                if _,ok:=raw.(*ast.FuncLit);ok{return false}
+                call,ok:=raw.(*ast.CallExpr)
+                if !ok{return true}
+                kind,layout:=typedIRGoLayoutCall(inst.Package,call)
+                if !layout{return true}
+                if !checked{
+                    failure=irUnsupported(p.SpanNode(call),"unproved checked compile-time layout bound")
+                }else{checkQuery(call,kind)}
+                return false
+            })
+        }
         var scanCheckedBounds func(ast.Node)
         scanCheckedBounds=func(root ast.Node){
             if root==nil||failure!=nil{return}
@@ -361,10 +380,23 @@ func validateTypedIRLocalGenericStorage(p *IRProgram,b *typedIRInstanceBindings)
                 if failure!=nil{return false}
                 if literal,ok:=node.(*ast.FuncLit);ok{
                     // A function body's values do not determine its
-                    // result layout. Only the declared result types
-                    // can contribute a checked type expression here.
+                    // result layout. Only its declared result types
+                    // can contribute checked source type syntax.
                     if literal.Type!=nil&&literal.Type.Results!=nil{scanCheckedBounds(literal.Type.Results)}
                     return false
+                }
+                if expr,ok:=node.(ast.Expr);ok{
+                    tv,exists:=info.Types[expr]
+                    if exists&&tv.IsType()&&tv.Type!=nil{
+                        // Fixed-size descriptors do not charge their
+                        // referents. Do not mistake an array bound in
+                        // a pointee or other descriptor payload for
+                        // the containing aggregate's physical layout.
+                        switch types.Unalias(tv.Type).Underlying().(type){
+                        case *types.Pointer,*types.Slice,*types.Map,*types.Chan,*types.Signature,*types.Interface:
+                            return false
+                        }
+                    }
                 }
                 array,ok:=node.(*ast.ArrayType)
                 if !ok{return true}
@@ -372,38 +404,105 @@ func validateTypedIRLocalGenericStorage(p *IRProgram,b *typedIRInstanceBindings)
                 // into a checked array's numeric length. Authenticate
                 // the type syntax and the exact checker constant.
                 if array.Len!=nil{
-                    tv,exists:=info.Types[array]
-                    bound:=info.Types[array.Len]
-                    checked:=false
-                    if exists&&tv.IsType()&&tv.Type!=nil&&bound.Value!=nil{
-                        if actual,ok:=types.Unalias(tv.Type).Underlying().(*types.Array);ok{
-                            value,exact:=constant.Int64Val(constant.ToInt(bound.Value))
-                            checked=exact&&value==actual.Len()
+                    if _,inferred:=array.Len.(*ast.Ellipsis);!inferred{
+                        tv,exists:=info.Types[array]
+                        bound:=info.Types[array.Len]
+                        checked:=false
+                        if exists&&tv.IsType()&&tv.Type!=nil&&bound.Value!=nil{
+                            if actual,ok:=types.Unalias(tv.Type).Underlying().(*types.Array);ok{
+                                value,exact:=constant.Int64Val(constant.ToInt(bound.Value))
+                                checked=exact&&value==actual.Len()
+                            }
                         }
+                        scanBoundQueries(array.Len,checked)
                     }
-                    ast.Inspect(array.Len,func(raw ast.Node)bool{
-                        if failure!=nil{return false}
-                        if _,ok:=raw.(*ast.FuncLit);ok{return false}
-                        call,ok:=raw.(*ast.CallExpr)
-                        if !ok{return true}
-                        kind,layout:=typedIRGoLayoutCall(inst.Package,call)
-                        if !layout{return true}
-                        if !checked{
-                            failure=irUnsupported(p.SpanNode(call),"unproved checked compile-time layout bound")
-                        }else{checkQuery(call,kind)}
-                        return false
-                    })
                 }
                 scanCheckedBounds(array.Elt)
                 return false
             })
         }
+        // For an ellipsis array literal, the checked length depends on
+        // the greatest element index, including the unkeyed run after
+        // an explicit key. Authenticate that actual constant index
+        // sequence without inspecting element values or smaller keys.
+        scanInferredArray:=func(lit *ast.CompositeLit){
+            syntax,ok:=ast.Unparen(lit.Type).(*ast.ArrayType)
+            if !ok||syntax.Len==nil{return}
+            if _,ok:=syntax.Len.(*ast.Ellipsis);!ok{return}
+            raw:=info.TypeOf(lit)
+            tv,exists:=info.Types[syntax]
+            if raw==nil||!exists||!tv.IsType()||tv.Type==nil||!types.Identical(tv.Type,raw){
+                failure=irUnsupported(p.SpanNode(lit),"unproved checked inferred array layout");return
+            }
+            actual,ok:=types.Unalias(raw).Underlying().(*types.Array)
+            if !ok{failure=irUnsupported(p.SpanNode(lit),"unproved checked inferred array layout");return}
+            next,maxIndex:=int64(0),int64(-1)
+            var runKey,maxKey ast.Expr
+            for _,element:=range lit.Elts{
+                index:=next
+                if keyed,ok:=element.(*ast.KeyValueExpr);ok{
+                    bound:=info.Types[keyed.Key]
+                    if bound.Value==nil{failure=irUnsupported(p.SpanNode(lit),"unproved checked inferred array key");return}
+                    value,exact:=constant.Int64Val(constant.ToInt(bound.Value))
+                    if !exact{failure=irUnsupported(p.SpanNode(lit),"unproved checked inferred array key");return}
+                    index=value;runKey=keyed.Key
+                }
+                if index<0||index>=actual.Len(){
+                    failure=irUnsupported(p.SpanNode(lit),"different checked inferred array length");return
+                }
+                if index>maxIndex{maxIndex=index;maxKey=runKey}
+                next=index+1
+            }
+            if maxIndex+1!=actual.Len(){
+                failure=irUnsupported(p.SpanNode(lit),"different checked inferred array maximum");return
+            }
+            scanBoundQueries(maxKey,true)
+        }
+        // A checked named call with an identical original result type
+        // has fixed source type provenance: unevaluated arguments do
+        // not determine its layout. A generic result whose original
+        // type differs from the actual result does not obtain this
+        // proof merely from the instantiated signature.
+        fixedCallResult:=func(call *ast.CallExpr,actual types.Type)bool{
+            if actual==nil{return false}
+            callType:=info.TypeOf(call.Fun)
+            if callType==nil{return false}
+            sig,ok:=types.Unalias(callType).Underlying().(*types.Signature)
+            if !ok||sig.Results().Len()!=1||!types.Identical(sig.Results().At(0).Type(),actual){return false}
+            fun:=ast.Unparen(call.Fun)
+            var explicit bool
+            switch indexed:=fun.(type){
+            case *ast.IndexExpr:fun=ast.Unparen(indexed.X);explicit=true
+            case *ast.IndexListExpr:fun=ast.Unparen(indexed.X);explicit=true
+            }
+            var identifier *ast.Ident
+            var fn *types.Func
+            switch x:=fun.(type){
+            case *ast.Ident:
+                identifier=x;fn,_=info.Uses[x].(*types.Func)
+            case *ast.SelectorExpr:
+                identifier=x.Sel
+                if selection:=info.Selections[x];selection!=nil{fn,_=selection.Obj().(*types.Func)}else{fn,_=info.Uses[x.Sel].(*types.Func)}
+            }
+            if fn==nil||identifier==nil{return false}
+            if explicit{
+                selected,ok:=info.Instances[identifier]
+                if !ok||selected.Type==nil||!types.Identical(selected.Type,callType){return false}
+            }
+            origin:=fn.Origin()
+            if origin==nil{return false}
+            original,ok:=origin.Type().(*types.Signature)
+            if !ok||original.Results().Len()!=1||!types.Identical(original.Results().At(0).Type(),actual){return false}
+            if decl,ok:=graph.decls[origin];ok{
+                if decl.p==nil||decl.p.Info==nil||decl.decl==nil||decl.p.Info.Defs[decl.decl.Name]!=origin{return false}
+            }
+            return true
+        }
         scanOperandBounds:=func(expr ast.Expr,layoutType types.Type){
             if expr==nil||layoutType==nil||failure!=nil{return}
-            // A scalar result has no array-bound provenance. In
-            // particular, unrelated call arguments and unevaluated
-            // function bodies cannot turn its layout into a local
-            // generic record observation.
+            // A scalar or fixed descriptor result has no array-bound
+            // layout provenance. Unrelated arguments or unevaluated
+            // bodies cannot change that checked result layout.
             switch types.Unalias(layoutType).Underlying().(type){
             case *types.Array,*types.Struct:
             default:return
@@ -414,26 +513,49 @@ func validateTypedIRLocalGenericStorage(p *IRProgram,b *typedIRInstanceBindings)
                 tv,ok:=info.Types[root]
                 return ok&&tv.IsType()&&tv.Type!=nil&&types.Identical(tv.Type,actual)
             }
+            scanExact:=func(root ast.Expr){
+                // Only the Offsetof root can ask for an aggregate
+                // layout from an already checked pointer expression.
+                // Authenticate that one direct source type projection;
+                // nested descriptor fields still stop traversal.
+                if actual!=nil{
+                    if ptr,ok:=types.Unalias(actual).Underlying().(*types.Pointer);ok&&types.Identical(ptr.Elem(),layoutType){
+                        if star,ok:=ast.Unparen(root).(*ast.StarExpr);ok{
+                            tv,exists:=info.Types[star.X]
+                            if exists&&tv.IsType()&&tv.Type!=nil&&types.Identical(tv.Type,layoutType){
+                                scanCheckedBounds(star.X);return
+                            }
+                        }
+                        // A nonexplicit pointee type is established
+                        // elsewhere in checked source; preserve the
+                        // bounded conservative type-syntax check.
+                    }
+                }
+                scanCheckedBounds(root)
+            }
             switch operand:=ast.Unparen(expr).(type){
             case *ast.CompositeLit:
-                if exact(operand.Type){scanCheckedBounds(operand.Type);return}
+                if exact(operand.Type){
+                    scanInferredArray(operand)
+                    scanExact(operand.Type);return
+                }
             case *ast.CallExpr:
                 // A type conversion's target expression is the
                 // actual result type. An immediately written
                 // function's result type is similarly explicit.
-                if exact(operand.Fun){scanCheckedBounds(operand.Fun);return}
+                if exact(operand.Fun){scanExact(operand.Fun);return}
                 if literal,ok:=ast.Unparen(operand.Fun).(*ast.FuncLit);ok&&literal.Type!=nil&&literal.Type.Results!=nil{
                     if sig,ok:=info.TypeOf(literal).(*types.Signature);ok&&sig.Results().Len()==1&&
                         types.Identical(sig.Results().At(0).Type(),actual)&&len(literal.Type.Results.List)==1{
                         result:=literal.Type.Results.List[0].Type
-                        if exact(result){scanCheckedBounds(result);return}
+                        if exact(result){scanExact(result);return}
                     }
                 }
+                if fixedCallResult(operand,actual){return}
             }
-            // No unique explicit result-type expression was proved.
-            // Conservatively inspect checked type-level bound queries
-            // in the aggregate operand rather than grant an
-            // unproved provenance path. Unevaluated bodies stay out.
+            // No unique explicit or fixed checked result-type
+            // provenance was proved. Conservatively inspect checked
+            // type-level bounds in the aggregate operand, not bodies.
             scanCheckedBounds(expr)
         }
         checkQuery=func(call *ast.CallExpr,kind typedIRGoLayoutOp){
@@ -441,16 +563,10 @@ func validateTypedIRLocalGenericStorage(p *IRProgram,b *typedIRInstanceBindings)
             observed:=false
             switch kind{
             case typedIRGoSizeof,typedIRGoAlignof:
-                // The operand's checked result type, not arbitrary
-                // values inside its unevaluated expression, determines
-                // these layout observations.
                 operandType:=info.TypeOf(call.Args[0])
                 observed=observes(operandType)
                 if !observed{scanOperandBounds(call.Args[0],operandType)}
             case typedIRGoOffsetof:
-                // Authenticate the checked field selection. The
-                // enclosing type and selected field path determine
-                // the offset; no runtime pointer is evaluated here.
                 if sel,ok:=ast.Unparen(call.Args[0]).(*ast.SelectorExpr);ok{
                     if selection:=info.Selections[sel];selection!=nil&&selection.Kind()==types.FieldVal{
                         current:=selection.Recv()
@@ -465,10 +581,6 @@ func validateTypedIRLocalGenericStorage(p *IRProgram,b *typedIRInstanceBindings)
                             observed=observed||observes(current)
                         }
                         if !observed&&receiver!=nil{
-                            // Offsetof measures the checked containing
-                            // record even when its source expression has
-                            // an ordinary typed pointer. This is only a
-                            // type projection, not a memory load.
                             layoutReceiver:=receiver
                             if ptr,ok:=types.Unalias(receiver).Underlying().(*types.Pointer);ok{layoutReceiver=ptr.Elem()}
                             scanOperandBounds(sel.X,layoutReceiver)
