@@ -317,18 +317,31 @@ func(q *typedIRAtomicUint64Provider) checkPointerOwnerProgram()error{
                 if !good(t)||mentions(t){return fmt.Errorf("stock Pointer refuses captured owner custody")}
             }
         }
+        // A direct owner-element slice is not an ordinary recursive type.
+        // Its exact local header/address proof is separate from all other
+        // owner-bearing source/IR storage and never changes that type walk.
+        sliceProof,err:=q.pointerSliceFrame(f)
+        if err!=nil{return err}
         for _,id:=range f.Locals{
-            if !good(symbolType(id)){return fmt.Errorf("stock Pointer refuses unsupported ordinary local storage")}
+            t:=symbolType(id)
+            if q.pointerOwnerSlice(t)!=nil{
+                if sliceProof==nil||sliceProof.locals[id]==nil{return fmt.Errorf("stock Pointer fixed owner slice has unproved source/IR use")}
+            }else if !good(t){return fmt.Errorf("stock Pointer refuses unsupported ordinary local storage")}
         }
         initialZeros:=q.pointerInitialOwnerZeros(f)
         for _,v:=range f.Values[1:]{
             t:=goType(v.Type)
-            if !good(t)||q.pointerBearingValue(t)&&initialZeros[v.ID]==0{
+            if q.pointerOwnerSlice(t)!=nil{
+                if sliceProof==nil||!sliceProof.values[v.ID]{return irUnsupported(v.Span,"stock Pointer fixed owner slice has unproved source/IR use")}
+            }else if !good(t)||q.pointerBearingValue(t)&&initialZeros[v.ID]==0{
                 return irUnsupported(v.Span,"stock Pointer refuses an unsafe or by-value owner SSA value")
             }
         }
         for _,place:=range f.Places[1:]{
-            if !good(goType(place.Type)){return irUnsupported(place.Span,"stock Pointer refuses unsafe/unsupported ordinary place")}
+            placeGoType:=goType(place.Type)
+            if q.pointerOwnerSlice(placeGoType)!=nil{
+                if sliceProof==nil||!sliceProof.places[place.ID]{return irUnsupported(place.Span,"stock Pointer fixed owner slice has unproved source/IR use")}
+            }else if !good(placeGoType){return irUnsupported(place.Span,"stock Pointer refuses unsafe/unsupported ordinary place")}
             if place.Kind!=IRPlaceField{continue}
             var t types.Type
             if place.Parent!=0{
@@ -592,7 +605,12 @@ func(q *typedIRAtomicUint64Provider) checkPointerRef(f *IRFunction,i IRInstr)(*t
             }
             if found!=1{return fail("actual unique containing pointer producer")}
         }else if !localPlace(parent,id){return fail("actual original containing local record slot")}
-    default:return fail("unproved receiver expression outside direct local or direct field")
+    case *ast.IndexExpr:
+        sliceProof,e:=q.pointerSliceFrame(f)
+        if e!=nil||sliceProof==nil||sliceProof.indices[place.ID]!=base||wantOp!=IRAddress||place.Kind!=IRPlaceIndex{
+            return fail("actual original fixed owner-element slice indexed address")
+        }
+    default:return fail("unproved receiver expression outside direct local, direct field, or proved fixed owner slice index")
     }
     return &typedIRAtomicPointerMethodPlan{owner:owner,sig:sig,op:fn.Name()},nil
 }
