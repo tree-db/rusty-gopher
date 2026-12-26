@@ -14,6 +14,12 @@ import (
 // constructors, patterns and any unqualified references. Reserving identifiers
 // here is not a proof that the caller supplied a complete census.
 func typedIRReadableLocalNames(p *IRProgram, fn *IRFunction, reserved []string) (map[IRSymbolID]string, error) {
+	return typedIRReadableLocalNamesWithStatics(p,fn,reserved,nil)
+}
+
+// The module static set is an immutable shared reservation established
+// once for the actual package. Never copy it into each local name plan.
+func typedIRReadableLocalNamesWithStatics(p *IRProgram, fn *IRFunction, reserved []string, statics map[string]bool) (map[IRSymbolID]string, error) {
 	if p == nil || fn == nil {
 		return nil, fmt.Errorf("readable local plan requires an actual function")
 	}
@@ -26,6 +32,7 @@ func typedIRReadableLocalNames(p *IRProgram, fn *IRFunction, reserved []string) 
 	for _, v := range fn.Values {
 		used[fmt.Sprintf("t_%d", v.ID)] = true
 	}
+	isUsed:=func(n string)bool{return used[n]||statics[n]}
 	type candidate struct {
 		id IRSymbolID
 		path string
@@ -108,7 +115,7 @@ func typedIRReadableLocalNames(p *IRProgram, fn *IRFunction, reserved []string) 
 	}
 	var collisions []candidate
 	for _, c := range candidates {
-		if used[c.base] {
+		if isUsed(c.base) {
 			collisions = append(collisions, c)
 			continue
 		}
@@ -122,7 +129,7 @@ func typedIRReadableLocalNames(p *IRProgram, fn *IRFunction, reserved []string) 
 		for {
 			spelling := c.base + "_" + strconv.Itoa(n)
 			n++
-			if used[spelling] || preferred[spelling] || readableRustKeyword(spelling) {
+			if isUsed(spelling) || preferred[spelling] || readableRustKeyword(spelling) {
 				continue
 			}
 			result[c.id] = spelling
@@ -137,7 +144,7 @@ func typedIRReadableLocalNames(p *IRProgram, fn *IRFunction, reserved []string) 
 	// a conflicting identifier. Walk actual bindings in fixed order.
 	for _,group:=range bindings{
 		for _,id:=range group{
-			if n,ok:=result[id];ok&&callerReserved[n]{
+			if n,ok:=result[id];ok&&(callerReserved[n]||statics[n]){
 				return nil,fmt.Errorf("readable local retained fallback %q conflicts with caller reservation (binding %d)",n,id)
 			}
 		}
