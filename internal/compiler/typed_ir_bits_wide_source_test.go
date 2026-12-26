@@ -72,8 +72,8 @@ func main(){
             if err!=nil{t.Fatal(err)}
             info:=&types.Info{
                 Types:map[ast.Expr]types.TypeAndValue{},Defs:map[*ast.Ident]types.Object{},Uses:map[*ast.Ident]types.Object{},
-                Selections:map[*ast.SelectorExpr]*types.Selection{},Scopes:map[*ast.Node]*types.Scope{},
-                Implicits:map[*ast.Node]types.Object{},Instances:map[*ast.Ident]types.Instance{},FileVersions:map[*ast.File]string{},
+                Selections:map[*ast.SelectorExpr]*types.Selection{},Scopes:map[ast.Node]*types.Scope{},
+                Implicits:map[ast.Node]types.Object{},Instances:map[*ast.Ident]types.Instance{},FileVersions:map[*ast.File]string{},
             }
             pkg,err:=conf.Check("example.invalid/bits-wide",fs,[]*ast.File{file},info)
             if err!=nil{t.Fatal(err)}
