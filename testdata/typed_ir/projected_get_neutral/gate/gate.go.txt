@@ -1,0 +1,54 @@
+package gate
+
+import (
+    "errors"
+    "sync"
+    "sync/atomic"
+    "example.test/getprobe/lookup"
+)
+
+var Closed = errors.New("same")
+
+type Options struct { Limit int }
+type Owner struct {
+    view *lookup.View
+    closeMu sync.Mutex
+    closed atomic.Bool
+}
+
+func Open(opts Options) (*Owner,error) {
+    var view *lookup.View
+    if opts.Limit > 0 {
+        view = lookup.NewLimited(opts.Limit)
+    } else {
+        view = lookup.New(opts.Limit)
+    }
+    owner := &Owner{view:view}
+    return owner,nil
+}
+
+func (o *Owner) Get(key []byte) ([]byte,error) {
+    if o == nil || o.closed.Load() {
+        return nil,Closed
+    }
+    val,err := o.view.Get(key)
+    if err != nil {
+        if errors.Is(err,lookup.Missing) {
+            return nil,nil
+        }
+        return nil,err
+    }
+    return val,nil
+}
+
+func (o *Owner) Close() error {
+    if o == nil {
+        return nil
+    }
+    o.closeMu.Lock()
+    defer o.closeMu.Unlock()
+    if o.closed.Swap(true) {
+        return nil
+    }
+    return nil
+}

@@ -1,0 +1,86 @@
+package lookup
+
+import "errors"
+
+var Missing = errors.New("same")
+var Other = errors.New("same")
+
+type View struct { limit int }
+
+func New(limit int) *View {
+    v := &View{limit:limit}
+    return v
+}
+
+func NewLimited(limit int) *View {
+    v := New(limit)
+    v.limit = limit
+    return v
+}
+
+// This neutral lower returns bytes, not a normalized Go Get result.
+// A literal nil caller destination remains nil on empty append or error.
+func (v *View) GetAppend(key,dst []byte) ([]byte,error) {
+    var n int
+    switch string(key) {
+    case "":
+        n = 0
+    case "n0":
+        n = 0
+    case "n1":
+        n = 1
+    case "n7":
+        n = 7
+    case "n8":
+        n = 8
+    case "n9":
+        n = 9
+    case "n15":
+        n = 15
+    case "n16":
+        n = 16
+    case "n17":
+        n = 17
+    case "n31":
+        n = 31
+    case "n32":
+        n = 32
+    case "n33":
+        n = 33
+    case "n32759":
+        n = 32759
+    case "n32760":
+        n = 32760
+    case "n32761":
+        n = 32761
+    case "missing":
+        return dst,Missing
+    case "tombstone":
+        return dst,Missing
+    case "other":
+        return dst,Other
+    default:
+        return dst,Missing
+    }
+    raw := make([]byte,n)
+    for i := range raw {
+        raw[i] = byte((i*17+n*13)&255)
+    }
+    return append(dst,raw...),nil
+}
+
+func (v *View) Get(key []byte) ([]byte,error) {
+    out,err := v.GetAppend(key,nil)
+    if err != nil {
+        return nil,err
+    }
+    if len(out) == 0 {
+        return []byte{},nil
+    }
+    if cap(out) == len(out) {
+        return out,nil
+    }
+    owned := make([]byte,len(out))
+    copy(owned,out)
+    return owned,nil
+}

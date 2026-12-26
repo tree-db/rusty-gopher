@@ -42,6 +42,7 @@ type typedIRArchivedGuardedOwnerProjectionIR struct{
  NilBranch IRBlockID `json:"actual_nil_short_circuit_branch"`
  GuardBranch IRBlockID `json:"actual_closed_or_nil_guard_branch"`
  GuardReturn IRBlockID `json:"actual_closed_or_nil_source_return"`
+ Bytes *typedIRArchivedGuardedOwnerBytesIRReceipt `json:"actual_bytes_error_tail,omitempty"`
  RendererAuthority bool `json:"renderer_authority"`
  source,program *IRProgram
  bindings *typedIRInstanceBindings
@@ -193,11 +194,19 @@ func typedIRArchivedGuardedOwnerProjectionIRFor(source *IRProgram,entry *typedIR
 // Shared actual CFG proof. Ordinary neutral observation is distinct
 // from the archived source cut; it may have no archive credential and
 // does not suppress the selected lower source body during graph build.
+func typedIRArchivedGuardedOwnerBytesProjectionIRFor(source *IRProgram,entry *typedIROwnedV11EntryIRReport,checked *typedIRArchivedGuardedOwnerProjectionSource,nonnil *typedIRArchivedProjectedOwnerNonNilSource)(*typedIRArchivedGuardedOwnerProjectionIR,error){
+ if source==nil||entry==nil||entry.Status!="complete_combined_cfg_observation_not_execution"||entry.scratch==nil||entry.bindings==nil||
+ !typedIROwnedArchivedCombinedIRScope(entry.scratch,entry.bindings,source){return nil,fmt.Errorf("unproved actual guarded owner bytes projection IR: same actual combined source registry")}
+ return typedIRArchivedGuardedOwnerProjectionIRCore(source,entry.scratch,entry.bindings,checked,nonnil,false,true)
+}
 func typedIRArchivedGuardedOwnerProjectionIRCore(source,p *IRProgram,b *typedIRInstanceBindings,checked *typedIRArchivedGuardedOwnerProjectionSource,
- nonnil *typedIRArchivedProjectedOwnerNonNilSource,neutral bool)(*typedIRArchivedGuardedOwnerProjectionIR,error){
+ nonnil *typedIRArchivedProjectedOwnerNonNilSource,neutral bool,bytesProjected ...bool)(*typedIRArchivedGuardedOwnerProjectionIR,error){
  fail:=func(reason string)(*typedIRArchivedGuardedOwnerProjectionIR,error){return nil,fmt.Errorf("unproved actual guarded owner projection IR: %s",reason)}
  if source==nil||p==nil||b==nil||b.Program!=p||checked==nil||checked.source!=source||checked.shape==nil||checked.SourceGuard==nil||checked.guardContract==nil||
  nonnil==nil||nonnil.source!=source||nonnil.projection!=checked||nonnil.OwnershipAuthority||checked.OwnershipAuthority{return fail("same checked source-only field/non-nil facts")}
+ if len(bytesProjected)>1||len(bytesProjected)==1&&!bytesProjected[0]{return fail("distinct explicit checked bytes CFG profile")}
+ isBytes:=len(bytesProjected)==1
+ if isBytes!=(checked.bytesShape!=nil)||isBytes!=(checked.BytesDelegation!=nil){return fail("same exact selected bool or bytes source shape")}
  q:=b.Graph
  if q==nil||q.expanded!=len(q.instances){return fail("complete actual source registry")}
  if neutral{
@@ -222,14 +231,15 @@ func typedIRArchivedGuardedOwnerProjectionIRCore(source,p *IRProgram,b *typedIRI
  delegate,err:=typedIRArchivedOwnerProjectionIRCallFor(source,p,b,f,inst,producers,checked.shape.call,checked.shape.fieldExpr,checked.shape.field,checked.shape.index,checked.shape.method,false)
  if err!=nil{return nil,err}
  // These are the only terminal field and address chains in the
- // original two-statement generated owner frame.
+ // original generated owner frame. The distinct bytes tail has an
+ // independently exact canonical error operation and local result slots.
  for _,place:=range f.Places[1:]{switch place.Kind{
  case IRPlaceField:if place.ID!=load.FieldPlace&&place.ID!=delegate.FieldPlace{return fail("additional projected field place")}
  case IRPlaceDeref:if place.ID!=load.DerefPlace&&place.ID!=delegate.DerefPlace{return fail("additional terminal dereference")}
  case IRPlaceIndex:return fail("unexpected aggregate projection")
  }}
  for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{switch i.Op{
- case IRCall:if (block.ID!=load.Call.Block||j!=load.Call.Instruction)&&(block.ID!=delegate.Call.Block||j!=delegate.Call.Instruction){return fail("additional actual call")}
+ case IRCall:if (block.ID!=load.Call.Block||j!=load.Call.Instruction)&&(block.ID!=delegate.Call.Block||j!=delegate.Call.Instruction)&&(!isBytes||i.Span!=source.SpanNode(checked.bytesShape.missingCall)){return fail("additional actual call")}
  case IRMethodRef:if (block.ID!=load.MethodRef.Block||j!=load.MethodRef.Instruction)&&(block.ID!=delegate.MethodRef.Block||j!=delegate.MethodRef.Instruction){return fail("additional bound method")}
  case IRAddress:if block.ID!=load.FieldSample.Block||j!=load.FieldSample.Instruction{return fail("additional address escape")}
  case IRDefer,IRMakeClosure,IRCallInterface,IRGo,IRGoMethod,IRGoClosure,IRGoIndirect:return fail("unexpected resource escape/effect")
@@ -287,8 +297,8 @@ func typedIRArchivedGuardedOwnerProjectionIRCore(source,p *IRProgram,b *typedIRI
  guardReturn:=f.Blocks[yes].Term;originalReturn:=guard.Body.List[0]
  if guardReturn.Kind!=IRReturn||guardReturn.UseResultSlots||guardReturn.Span!=source.SpanNode(originalReturn)||len(guardReturn.Inputs)!=2{return fail("actual original source guard returns without projected method")}
  zero,zok:=producers[guardReturn.Inputs[0]];root,rok:=producers[guardReturn.Inputs[1]]
- if !zok||zero.b!=yes||zero.op.Op!=IRConst||zero.op.Constant==nil||zero.op.Constant.Kind()!=constant.Bool||constant.BoolVal(zero.op.Constant)||
- !rok||root.b!=yes||root.op.Op!=IRLoad||len(root.op.Places)!=1||root.op.Places[0]==0||int(root.op.Places[0])>=len(f.Places){return fail("actual zero bool and source error root result")}
+ if !zok||zero.b!=yes||!rok||root.b!=yes||root.op.Op!=IRLoad||len(root.op.Places)!=1||root.op.Places[0]==0||int(root.op.Places[0])>=len(f.Places){return fail("actual zero result and source error root result")}
+ if isBytes{if zero.op.Op!=IRZero||!typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,f,guardReturn.Inputs[0]),types.NewSlice(types.Typ[types.Uint8])){return fail("actual nil slice guard result")}}else if zero.op.Op!=IRConst||zero.op.Constant==nil||zero.op.Constant.Kind()!=constant.Bool||constant.BoolVal(zero.op.Constant){return fail("actual zero bool guard result")}
  rootPlace:=f.Places[root.op.Places[0]]
  if !typedIRArchivedOwnerProjectionOneUse(f,guardReturn.Inputs[0],typedIRArchivedOwnerProjectionUse{yes,len(f.Blocks[yes].Instrs),"term",0})||
  !typedIRArchivedOwnerProjectionOneUse(f,guardReturn.Inputs[1],typedIRArchivedOwnerProjectionUse{yes,len(f.Blocks[yes].Instrs),"term",0}){return fail("actual guard return values do not escape")}
@@ -300,11 +310,15 @@ func typedIRArchivedGuardedOwnerProjectionIRCore(source,p *IRProgram,b *typedIRI
   if seen[no]||no==0||int(no)>=len(f.Blocks)||len(f.Blocks[no].Instrs)!=0||f.Blocks[no].Term.Kind!=IRJump||len(f.Blocks[no].Term.Targets)!=1{return fail("actual guard-false-only direct continuation")}
   seen[no]=true;next:=f.Blocks[no].Term.Targets[0];if !exactly(next,no){return fail("alternate actual projected continuation predecessor")};no=next
  }
- final:=f.Blocks[delegate.Call.Block].Term
- if final.Kind!=IRReturn||final.UseResultSlots||final.Span!=source.SpanNode(checked.shape.returns)||!reflect.DeepEqual(final.Inputs,delegate.Results)||delegate.Call.Instruction+1!=len(f.Blocks[delegate.Call.Block].Instrs){return fail("actual original immediate projected method result return")}
- for _,v:=range delegate.Results{if !typedIRArchivedOwnerProjectionOneUse(f,v,typedIRArchivedOwnerProjectionUse{delegate.Call.Block,len(f.Blocks[delegate.Call.Block].Instrs),"term",0}){return fail("actual delegated result has alternate SSA consumer")}}
+ var bytesReceipt *typedIRArchivedGuardedOwnerBytesIRReceipt
+ var bytesPoints []typedIRArchivedOwnerProjectionActualInstr
+ if isBytes{bytesReceipt,bytesPoints,err=typedIRArchivedGuardedOwnerBytesTailIRFor(source,p,b,f,inst,checked.bytesShape,delegate,producers,pred);if err!=nil{return nil,err}}else{
+  final:=f.Blocks[delegate.Call.Block].Term
+  if final.Kind!=IRReturn||final.UseResultSlots||final.Span!=source.SpanNode(checked.shape.returns)||!reflect.DeepEqual(final.Inputs,delegate.Results)||delegate.Call.Instruction+1!=len(f.Blocks[delegate.Call.Block].Instrs){return fail("actual original immediate projected method result return")}
+  for _,v:=range delegate.Results{if !typedIRArchivedOwnerProjectionOneUse(f,v,typedIRArchivedOwnerProjectionUse{delegate.Call.Block,len(f.Blocks[delegate.Call.Block].Instrs),"term",0}){return fail("actual delegated result has alternate SSA consumer")}}
+ }
  // Account for every actual remaining instruction in this first narrow
- // two-statement profile, not just the projected chains. The common
+ // source profile, not just the projected chains. The common
  // temp is initialized once by ordinary declare/zero/store; no other
  // stores, calls, allocation, conversion or side effects are admitted.
  type point struct{block IRBlockID;index int}
@@ -317,6 +331,7 @@ func typedIRArchivedGuardedOwnerProjectionIRCore(source,p *IRProgram,b *typedIRI
  }
  for _,site:=range []typedIRArchivedOwnerProjectionActualInstr{sample,nilPoint,zero,root}{add(site.b,site.i)}
  add(skip,0);add(rhs,load.Call.Instruction+1);add(done,0)
+ for _,site:=range bytesPoints{add(site.b,site.i)}
  tempSymbol:=f.Places[tempStore.Places[0]].Symbol
  if tempSymbol==0||int(tempSymbol)>=len(p.Symbols)||p.Symbols[tempSymbol].Global{return fail("actual local short-circuit temporary symbol")}
  declared,zeroed,initialized:=-1,-1,-1
@@ -343,6 +358,7 @@ func typedIRArchivedGuardedOwnerProjectionIRCore(source,p *IRProgram,b *typedIRI
  for _,block:=range f.Blocks[1:]{for j:=range block.Instrs{
   if !expected[point{block.ID,j}]{return fail(fmt.Sprintf("unaccounted actual original instruction %d/%d",block.ID,j))}
  }}
- return &typedIRArchivedGuardedOwnerProjectionIR{Status:"actual_guarded_owner_projection_ir_only_no_renderer_authority",Load:load,Delegate:delegate,NilBranch:nilPoint.b,GuardBranch:done,GuardReturn:yes,
+ status:="actual_guarded_owner_projection_ir_only_no_renderer_authority";if isBytes{status="actual_guarded_owner_bytes_projection_ir_only_no_renderer_authority"}
+ return &typedIRArchivedGuardedOwnerProjectionIR{Status:status,Load:load,Delegate:delegate,NilBranch:nilPoint.b,GuardBranch:done,GuardReturn:yes,Bytes:bytesReceipt,
  source:source,program:p,bindings:b,frame:f,checked:checked,nonnil:nonnil},nil
 }
