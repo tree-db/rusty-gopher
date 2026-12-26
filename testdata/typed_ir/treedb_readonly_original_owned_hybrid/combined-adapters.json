@@ -1,0 +1,8 @@
+{
+  "schema": "go2rust-archived-owned-combined-candidate/v1",
+  "source_policy": "original-caller-retained-startup-combined-observation-no-execution/v1",
+  "library_manifest_file": "library-adapters.json",
+  "library_manifest_sha256": "f8c90c3d76c2c91a54883c245f549c1285aba2baf1dc3c1a1c22fa7562aefc23",
+  "registration_manifest_file": "startup-registrations.json",
+  "registration_manifest_sha256": "da9c5f7ba4fac5d3879c464898a7820cd8aa944a89bc84f0a177ac57c76b57b3"
+}
