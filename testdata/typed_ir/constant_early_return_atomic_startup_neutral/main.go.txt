@@ -1,0 +1,18 @@
+package main
+
+import "sync/atomic"
+
+var observed uint64 = 9
+
+// Sole actual stock atomic call is in this checked unreachable tail.
+// No live import donor exists anywhere in the selected program.
+func disabled() {
+    if true { return }
+    atomic.AddUint64(&observed, 1)
+}
+
+func main() {
+    println("before", observed)
+    disabled()
+    println("after", observed)
+}
