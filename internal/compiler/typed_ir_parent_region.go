@@ -737,6 +737,36 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
   if globals!=nil{for f:=range ordinary{for id:=range funcGlobals[f]{if shared[find(slotNode[id])]{delete(ordinary,f);changed=true;break}}}}
   if !changed{break}
  }
+ // An explicit method-expression header has no hidden receiver.
+ // The verified sole call supplies its real receiver and joins its
+ // actual value/place component with the callable. Require both
+ // exact expression and invocation to survive the ordinary cut and
+ // the original method target to remain independently ordinary.
+ // Do not grant this new receipt to a worker or shared carrier.
+ explicit:=map[*IRFunction]map[IRValueID]*IRFunction{}
+ ordinaryMethodSite:=func(site typedIRParentRegionSite,target *IRFunction)bool{
+  if !ordinary[target]{return false}
+  if mixed[site.f]{return ordinarySites[site]}
+  return ordinary[site.f]
+ }
+ for site,target:=range methodEdges{
+  i:=site.f.Blocks[site.b].Instrs[site.j]
+  if i.Op!=IRMethodRef||i.Receiver!=IRReceiverExplicit{continue}
+  if !ordinaryMethodSite(site,target)||len(i.Results)!=1{return nil}
+  if explicit[site.f]==nil{explicit[site.f]=map[IRValueID]*IRFunction{}}
+  if explicit[site.f][i.Results[0]]!=nil{return nil}
+  explicit[site.f][i.Results[0]]=target
+ }
+ for site,target:=range methodEdges{
+  i:=site.f.Blocks[site.b].Instrs[site.j]
+  if i.Op!=IRCall||i.Callee==0{continue}
+  row:=explicit[site.f]
+  if selected:=row[i.Callee];selected!=nil{
+   if selected!=target||!ordinaryMethodSite(site,target){return nil}
+   delete(row,i.Callee)
+  }
+ }
+ for _,row:=range explicit{if len(row)!=0{return nil}}
  // The ordinary BoxBuilder emits every demanded adapter for a concrete
  // dynamic descriptor, not only targets seen at a later call. All
  // actual demand-bearing box/call sites and every attached target must

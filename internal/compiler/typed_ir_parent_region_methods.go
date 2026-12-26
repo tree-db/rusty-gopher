@@ -66,6 +66,21 @@ func typedIRRegionImmediateMethods(b *typedIRInstanceBindings)(map[typedIRParent
    if i.Op!=IRCall||i.Callee==0{continue}
    if edges[typedIRParentRegionSite{f,block.ID,j}]!=nil{continue} // complete retained-call receipt above
    index=getIndex()
+   // Explicit method expressions have no sampled hidden receiver:
+   // their checked first normal operand supplies the actual receiver.
+   // Keep their distinct immediate receipt separate from bound calls.
+   if index!=nil{
+    ctor,ok:=index.producer(i.Callee)
+    if ok&&ctor.Op==IRMethodRef&&ctor.Receiver==IRReceiverExplicit{
+     edge,ok:=typedIRRegionImmediateExplicitMethod(b,f,i,index)
+     if !ok||edge==nil||edge.target==nil||edge.invocation!=(typedIRStaticCallablePosition{block.ID,j}){return fail()}
+     formation:=typedIRParentRegionSite{f,edge.constructor.block,edge.constructor.index}
+     invocation:=typedIRParentRegionSite{f,block.ID,j}
+     if edges[formation]!=nil||edges[invocation]!=nil{return fail()}
+     edges[formation]=edge.target;edges[invocation]=edge.target;targets[edge.target]=true
+     continue
+    }
+   }
    edge,err:=typedIRCheckedStaticCallableEdgeWithIndex(b,f,i,index)
    if err!=nil||edge==nil||edge.bindings!=b||edge.caller!=f||edge.target==nil||
       edge.constructorBlock!=block.ID||edge.callBlock!=block.ID||edge.callIndex!=j||
