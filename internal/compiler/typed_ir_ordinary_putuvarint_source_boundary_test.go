@@ -37,9 +37,17 @@ func main(){println(exercise())}
     for path,body:=range files{
         if err=os.WriteFile(filepath.Join(source,path),[]byte(body),0600);err!=nil{t.Fatal(err)}
     }
+    raw,err:=typedIRGoOutput(source,"env","-json","GOVERSION","GOOS","GOARCH")
+    var profile typedIRGoEnvironment
+    if err!=nil||json.Unmarshal(raw,&profile)!=nil||profile.GOVERSION==""||profile.GOOS==""||profile.GOARCH==""{
+        t.Fatal("could not establish actual ordinary Go profile",err)
+    }
+    if profile.GOVERSION!="go1.26.3"||profile.GOOS!="linux"||profile.GOARCH!="amd64"{
+        t.Skip("ordinary exact binary source boundary requires Go 1.26.3 linux/amd64")
+    }
     p,err:=loadTypedIR(source,".","omit")
     if err!=nil||p==nil||p.Compiler==nil||p.Entry==0||int(p.Entry)>=len(p.Symbols)||
-        p.archiveSource!=nil||p.manualPlan!=nil||p.ownedV7!=nil||p.StockProfile==nil{
+        p.archiveSource!=nil||p.manualPlan!=nil||p.ownedV7!=nil||p.StockProfile==nil||p.IntBits!=64{
         t.Fatal("actual ordinary checked source",err)
     }
     owner:=p.SourcePackage(p.Symbols[p.Entry].Package)
