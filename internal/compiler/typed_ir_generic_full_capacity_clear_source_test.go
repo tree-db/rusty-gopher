@@ -1,0 +1,187 @@
+package compiler
+
+import (
+    "go/ast"
+    "go/constant"
+    "go/token"
+    "go/types"
+    "os"
+    "path/filepath"
+    "strings"
+    "testing"
+)
+
+// A new ordinary source-only generic full-capacity reuse observation.
+// The callers retain nonzero backing capacity and deliberately place
+// values beyond their current length. This is neither a stock pool
+// implementation nor a runtime parity claim.
+func TestTypedIRGenericFullCapacityClearSource(t *testing.T){
+    root:=t.TempDir()
+    source:=`package main
+type Cell struct { n int }
+func recycle[T any](s []T, limit int) []T {
+    if cap(s)>limit { return nil }
+    full:=s[:cap(s)]
+    clear(full)
+    return full[:0]
+}
+func main(){
+    a:=make([]int,2,5)
+    all:=a[:cap(a)]
+    all[4]=67
+    result:=recycle(a,5)
+    println(result!=nil,len(result),cap(result),all[4]==0)
+    c:=&Cell{n:19}
+    b:=make([]*Cell,1,4)
+    cells:=b[:cap(b)]
+    cells[3]=c
+    p:=recycle(b,4)
+    println(p!=nil,len(p),cap(p),cells[3]==nil,c.n==19)
+    keep:=make([]int,1,3)
+    keep[0]=8
+    rejected:=recycle(keep,2)
+    println(rejected==nil,keep[0]==8)
+}`
+    if e:=os.WriteFile(filepath.Join(root,"go.mod"),[]byte("module example.test/fullcapclear\n\ngo 1.26.0\n"),0600);e!=nil{t.Fatal(e)}
+    if e:=os.WriteFile(filepath.Join(root,"main.go"),[]byte(source),0600);e!=nil{t.Fatal(e)}
+    p,b,q,_,e:=typedIRRecursiveAcyclicSourcePrepare(root)
+    if e!=nil||p==nil||b==nil||q==nil{t.Fatal("actual ordinary generic source preparation",e)}
+    specializations:=map[IRInstanceID]types.Type{}
+    for _,f:=range p.Functions{
+        if f==nil||f.Decl==nil||f.Decl.Name==nil||f.Decl.Name.Name!="recycle"{continue}
+        inst:=b.Graph.Instance(f.Instance)
+        if inst==nil||inst.Origin==nil||inst.Decl!=f.Decl||inst.Package==nil||inst.Package.Info==nil||
+            len(inst.Args)!=1||inst.Signature==nil||inst.Signature.Params().Len()!=2||inst.Signature.Results().Len()!=1||
+            len(f.Params)!=2||specializations[f.Instance]!=nil{
+            t.Fatal("actual independent generic concrete recycle frame")
+        }
+        arg:=inst.Args[0]
+        slice:=types.NewSlice(arg)
+        if !types.Identical(inst.Signature.Params().At(0).Type(),slice)||
+            !types.Identical(inst.Signature.Results().At(0).Type(),slice){
+            t.Fatal("actual concrete slice header ABI")
+        }
+        specializations[f.Instance]=arg
+        info:=inst.Package.Info
+        var capCall,clearCall *ast.CallExpr
+        var fullView,zeroView *ast.SliceExpr
+        var fullObject *types.Var
+        var ret *ast.ReturnStmt
+        ast.Inspect(f.Body,func(n ast.Node)bool{
+            switch x:=n.(type){
+            case *ast.AssignStmt:
+                if x.Tok!=token.DEFINE||len(x.Lhs)!=1||len(x.Rhs)!=1{return true}
+                id,ok:=x.Lhs[0].(*ast.Ident)
+                view,ok2:=x.Rhs[0].(*ast.SliceExpr)
+                if !ok||!ok2||id.Name!="full"{return true}
+                fullObject,_=info.Defs[id].(*types.Var)
+                fullView=view
+                capCall,_=view.High.(*ast.CallExpr)
+            case *ast.CallExpr:
+                id,ok:=x.Fun.(*ast.Ident)
+                if ok&&info.Uses[id]==types.Universe.Lookup("clear"){clearCall=x}
+            case *ast.ReturnStmt:
+                if len(x.Results)==1{
+                    if view,ok:=x.Results[0].(*ast.SliceExpr);ok{zeroView=view;ret=x}
+                }
+            }
+            return true
+        })
+        if fullObject==nil||fullView==nil||capCall==nil||clearCall==nil||zeroView==nil||ret==nil||
+            fullView.Low!=nil||fullView.Slice3||zeroView.Low!=nil||zeroView.Slice3{
+            t.Fatal("actual source full-cap clear and zero-length view syntax")
+        }
+        if len(capCall.Args)!=1||len(clearCall.Args)!=1{t.Fatal("actual canonical single argument observations")}
+        capIdent,ok:=capCall.Fun.(*ast.Ident)
+        sIdent,ok2:=fullView.X.(*ast.Ident)
+        capArg,ok3:=capCall.Args[0].(*ast.Ident)
+        clearArg,ok4:=clearCall.Args[0].(*ast.Ident)
+        zeroArg,ok5:=zeroView.X.(*ast.Ident)
+        sourceParam:=info.Uses[sIdent]
+        if !ok||!ok2||!ok3||!ok4||!ok5||len(capCall.Args)!=1||len(clearCall.Args)!=1||
+            info.Uses[capIdent]!=types.Universe.Lookup("cap")||sourceParam==nil||info.Uses[capArg]!=sourceParam||
+            info.Uses[clearArg]!=fullObject||info.Uses[zeroArg]!=fullObject{
+            t.Fatal("actual canonical capacity and clear source objects")
+        }
+        zeroConst:=info.Types[zeroView.High].Value
+        if zeroConst==nil||zeroConst.Kind()!=constant.Int||constant.Sign(zeroConst)!=0{t.Fatal("actual literal zero length return")}
+        fullSlot:=b.locals[f.Instance][fullObject]
+        if fullSlot==0||p.Symbols[fullSlot].Object!=fullObject||p.Symbols[f.Params[0]].Object!=sourceParam{
+            t.Fatal("actual concrete declaration and source formal slots")
+        }
+        type point struct{ block IRBlockID; index int; op IRInstr }
+        find:=func(op IROp,n ast.Node)point{
+            var found point
+            count:=0
+            for _,bb:=range f.Blocks[1:]{for j,i:=range bb.Instrs{
+                if i.Op==op&&i.Span==p.SpanNode(n){found=point{bb.ID,j,i};count++}
+            }}
+            if count!=1{t.Fatalf("actual unique typed source operation %v count %d",op,count)}
+            return found
+        }
+        capIR:=find(IRCap,capCall)
+        fullIR:=find(IRSliceView,fullView)
+        clearIR:=find(IRClear,clearCall)
+        zeroIR:=find(IRSliceView,zeroView)
+        fullLoad:=find(IRLoad,fullView.X)
+        capLoad:=find(IRLoad,capCall.Args[0])
+        clearLoad:=find(IRLoad,clearCall.Args[0])
+        zeroLoad:=find(IRLoad,zeroView.X)
+        slotLoad:=func(x point,slot IRSymbolID)bool{
+            if len(x.op.Places)!=1||len(x.op.Results)!=1||x.op.Places[0]==0||
+                int(x.op.Places[0])>=len(f.Places){return false}
+            pl:=f.Places[x.op.Places[0]]
+            return pl.Kind==IRPlaceSymbol&&pl.Symbol==slot&&pl.Parent==0&&pl.Base==0&&pl.Span==x.op.Span
+        }
+        if !slotLoad(fullLoad,f.Params[0])||!slotLoad(capLoad,f.Params[0])||
+            !slotLoad(clearLoad,fullSlot)||!slotLoad(zeroLoad,fullSlot){
+            t.Fatal("actual original/evaluated slice header loads")
+        }
+        if capIR.block!=fullIR.block||fullLoad.block!=fullIR.block||capLoad.block!=fullIR.block||
+            !(fullLoad.index<capLoad.index&&capLoad.index<capIR.index&&capIR.index<fullIR.index)||
+            len(capIR.op.Inputs)!=1||len(capIR.op.Results)!=1||capIR.op.Inputs[0]!=capLoad.op.Results[0]||
+            capIR.op.Symbol==0||p.Symbols[capIR.op.Symbol].Object!=types.Universe.Lookup("cap")||
+            fullIR.op.BoundMask!=2||len(fullIR.op.Inputs)!=2||len(fullIR.op.Results)!=1||len(fullIR.op.Places)!=0||
+            fullIR.op.Inputs[0]!=fullLoad.op.Results[0]||fullIR.op.Inputs[1]!=capIR.op.Results[0]{
+            t.Fatal("actual source evaluation order and capacity-bound view operands")
+        }
+        if fullIR.block!=clearIR.block||clearLoad.block!=clearIR.block||zeroLoad.block!=zeroIR.block||
+            zeroIR.block!=clearIR.block||!(fullIR.index<clearLoad.index&&clearLoad.index<clearIR.index&&clearIR.index<zeroLoad.index&&zeroLoad.index<zeroIR.index)||
+            len(clearIR.op.Inputs)!=1||len(clearIR.op.Results)!=0||clearIR.op.Inputs[0]!=clearLoad.op.Results[0]||
+            clearIR.op.Symbol==0||p.Symbols[clearIR.op.Symbol].Object!=types.Universe.Lookup("clear")||
+            zeroIR.op.BoundMask!=2||len(zeroIR.op.Inputs)!=2||len(zeroIR.op.Results)!=1||
+            zeroIR.op.Inputs[0]!=zeroLoad.op.Results[0]{
+            t.Fatal("actual clear-before-zero-length-view custody")
+        }
+        stores,returned:=0,0
+        for _,bb:=range f.Blocks[1:]{
+            for j,i:=range bb.Instrs{
+                if i.Op==IRStore&&len(i.Places)==1&&len(i.Inputs)==1&&i.Places[0]!=0&&int(i.Places[0])<len(f.Places)&&f.Places[i.Places[0]].Symbol==fullSlot{
+                    if bb.ID!=fullIR.block||j<=fullIR.index||j>=clearLoad.index||i.Inputs[0]!=fullIR.op.Results[0]{
+                        t.Fatal("actual full-cap header stored before clear")
+                    }
+                    stores++
+                }
+            }
+            if bb.Term.Kind==IRReturn&&bb.Term.Span==p.SpanNode(ret)&&len(bb.Term.Inputs)==1&&
+                bb.Term.Inputs[0]==zeroIR.op.Results[0]{returned++}
+        }
+        zero:=find(IRConst,zeroView.High)
+        if zero.block!=zeroIR.block||zero.index>=zeroIR.index||len(zero.op.Results)!=1||
+            zero.op.Results[0]!=zeroIR.op.Inputs[1]||zero.op.Constant==nil||constant.Sign(zero.op.Constant)!=0||
+            stores!=1||returned!=1{t.Fatal("actual literal zero high bound and full-cap return")}
+        if e=verifyTypedIRFunction(p,f);e!=nil{t.Fatal("actual ordinary generic concrete function",e)}
+    }
+    if len(specializations)!=2{t.Fatal("actual distinct scalar and pointer element instantiations",len(specializations))}
+    scalar,pointer:=0,0
+    for _,arg:=range specializations{
+        if types.Identical(arg,types.Typ[types.Int]){scalar++;continue}
+        if ptr,ok:=arg.(*types.Pointer);ok{
+            if named,ok:=ptr.Elem().(*types.Named);ok&&named.Obj().Name()=="Cell"{pointer++}
+        }
+    }
+    if scalar!=1||pointer!=1{t.Fatal("actual concrete int and local pointer element source roots")}
+    if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual generic full-capacity clearing ordinary source emission",e)}
+    rust:=string(p.Compiler.files["src/go/main.rs"])
+    if strings.Count(rust,".clear()")<2||strings.Count(rust,".view(")<4{t.Fatal("actual emitted ordinary full-capacity views and clear operations")}
+}
