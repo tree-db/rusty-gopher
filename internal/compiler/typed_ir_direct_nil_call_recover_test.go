@@ -50,6 +50,15 @@ func main(){defer func(){println(recover()!=nil)}();var f func();invoke(f)}
 func hit(){}
 func main(){defer func(){println(recover()!=nil)}();f:=hit;f();f=nil;f()}
 `,false},
+  {"single-ordinary-call-in-reentered-block-refused",`package main
+func main(){defer func(){println(recover()!=nil)}();var f func();for i:=0;i<2;i++{f()}}
+`,false},
+  {"mixed-ordinary-call-and-nil-defer-refused",`package main
+func main(){defer func(){println(recover()!=nil)}();var f func();defer f();f()}
+`,false},
+  {"mixed-ordinary-call-and-explicit-panic-refused",`package main
+func main(){defer func(){println(recover()!=nil)}();n:=0;if n==1{panic("other")};var f func();f()}
+`,false},
   {"ordinary-nil-call-in-deferred-literal-refused",`package main
 func body(){defer func(){var f func();f()}()}
 func main(){defer func(){println(recover()!=nil)}();body()}

@@ -31,7 +31,8 @@ func(e irRustEmitter) sliceDiagnosticCapacity(id IRValueID)bool{
 	// stores or a called frame without feeding the final bound SSA
 	// directly. The current closed graph has no general scalar/control
 	// dependence proof: conservatively reject any entered unproved
-	// slice capacity (or length) observation. An unrelated conversion
+	// slice capacity (or length) observation, including the implicit
+	// capacity read for slice-backed views. An unrelated conversion
 	// that never observes unproved capacity is not itself a refusal.
 	for _,f:=range e.p.Functions{
 		if f==nil{continue}
@@ -40,6 +41,33 @@ func(e irRustEmitter) sliceDiagnosticCapacity(id IRValueID)bool{
 		for index,block:=range f.Blocks{
 			if index==0{continue}
 			for _,i:=range block.Instrs{
+				// Reslicing a slice implicitly observes its physical
+				// capacity even if the view itself is never printed.
+				// In particular, an explicit high/max can legally
+				// exceed len when Go's conversion allocated extra
+				// capacity. With no general in-length bound proof,
+				// require the same checked descriptor/bounds proof
+				// for every actual slice-backed view. Fixed-array and
+				// string views do not read slice descriptor capacity.
+				if i.Op==IRSliceView{
+					if len(i.Places)!=0{
+						// The ordinary memory renderer admits a place-backed
+						// slice view only for an actual fixed array place.
+						// Refuse a changed or unknown representation here.
+						if len(i.Places)!=1{return false}
+						id:=i.Places[0];if id==0||int(id)>=len(f.Places){return false}
+						x,err:=owner.base(f.Places[id].Type)
+						if err!=nil||x.Kind!=IRTypeArray{return false}
+						continue
+					}
+					if len(i.Inputs)==0{return false}
+					ty,err:=owner.valueType(i.Inputs[0]);if err!=nil{return false}
+					x,err:=owner.base(ty);if err!=nil{return false}
+					if x.Kind==IRTypeSlice{
+						if f.RangeDeferOwner!=0||len(i.Results)!=1||!fq.value(i.Results[0]){return false}
+					}
+					continue
+				}
 				if (i.Op!=IRCap&&i.Op!=IRLen)||len(i.Inputs)!=1{continue}
 				ty,err:=owner.valueType(i.Inputs[0]);if err!=nil{return false}
 				b,err:=owner.base(ty);if err!=nil{return false}
