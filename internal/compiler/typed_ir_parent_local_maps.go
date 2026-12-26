@@ -19,6 +19,7 @@ type typedIRParentMaps struct {
     sendCount, nilSends int
 }
 func (m *typedIRParentMaps) slot(id IRSymbolID) bool {return m!=nil&&m.slots[id]}
+func (m *typedIRParentMaps) ordinaryGlobal(id IRSymbolID)bool{return m!=nil&&(m.slots[id]||m.headers.globalSlot(id))}
 func (m *typedIRParentMaps) value(f *IRFunction,id IRValueID) bool {return m!=nil&&m.values[f][id]}
 func (m *typedIRParentMaps) place(f *IRFunction,id IRPlaceID) bool {return m!=nil&&m.places[f][id]}
 func (m *typedIRParentMaps) lookup(f *IRFunction,id IRPlaceID) bool {return m!=nil&&m.lookups[f][id]}
@@ -48,9 +49,13 @@ func prepareTypedIRParentMapsWithCalls(p *IRProgram,q *typedIRInterfacePlanner,c
     parents,ok:=typedIRFrozenArraySourceParents(p,1,nil);if !ok{return nil}
     plan:=&typedIRParentMaps{program:p,slots:map[IRSymbolID]bool{},values:map[*IRFunction]map[IRValueID]bool{},places:map[*IRFunction]map[IRPlaceID]bool{},lookups:map[*IRFunction]map[IRPlaceID]bool{},cases:map[IRTypeID]bool{}}
     plan.headers=prepareTypedIRParentHeaders(p,q,entry)
+    if global:=prepareTypedIRParentGlobalHeaders(p,q,entry);global!=nil{
+        if plan.headers==nil{plan.headers=&typedIRParentHeaders{owner:entry}}
+        plan.headers.global=global
+    }
     // A pointer/array header does not require an otherwise unrelated map.
     // The same complete confinement and finite send checks still run below.
-    if !has&&(plan.headers==nil||len(plan.headers.values)==0){return nil}
+    if !has&&!plan.headers.any(){return nil}
     byBody:=map[*ast.BlockStmt]*IRFunction{}
     workers:=map[*IRFunction]bool{}
     nils:=typedIRParentDirectNilHeaders(p,pkg)

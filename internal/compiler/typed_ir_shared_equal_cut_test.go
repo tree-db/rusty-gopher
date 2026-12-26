@@ -33,6 +33,21 @@ func main(){
 func deliver(c chan any){z:=float64(0);c<-(z/z);c<-(-z)}
 func main(){c:=make(chan any);go deliver(c);a:=<-c;b:=<-c;println(a==a,a!=a,b==float64(0),a==b)}
 `,4},
+  {"certified-nil-rebox-receive-equality",`package main
+type Message interface{}
+func deliver(c chan any){c<-Message(nil)}
+func main(){c:=make(chan any);go deliver(c);v:=<-c;println(v==v,v!=v)}
+`,2},
+  {"certified-select-nil-rebox-and-scalar",`package main
+type Header interface{}
+func deliver(c chan any){select{case c<-Header(nil):};c<-uint16(9)}
+func main(){c:=make(chan any);go deliver(c);a:=<-c;b:=<-c;println(a==a,b==uint16(9))}
+`,2},
+  {"opaque-loaded-header-not-certified-nil-rebox",`package main
+type Message interface{}
+func deliver(c chan any){var m Message;c<-m}
+func main(){c:=make(chan any);go deliver(c);v:=<-c;println(v==v)}
+`,0},
   {"typed-nil-pointers-not-empty-headers",`package main
 func put(c chan any){var p *int;c<-p;c<-p}
 func main(){c:=make(chan any);go put(c);a:=<-c;b:=<-c;println(a==nil,a==b)}
@@ -70,6 +85,15 @@ func main(){
    if err=q.bindDynamicMethods(b);err!=nil{t.Fatal(err)}
    if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
 
+  if strings.HasPrefix(row.name,"certified-"){
+   cert:=typedIRParentDirectNilHeaders(p,p.SourcePackage(1));rebox:=false
+   for _,f:=range p.Functions{for _,b:=range f.Blocks[1:]{for _,i:=range b.Instrs{
+    if i.Op!=IRBox||len(i.Inputs)!=1||len(i.Results)!=1||!cert[typedIRSharedInterfaceSite{f,i.Results[0]}]{continue}
+    a,e:=irInterfaceValueType(p,f,i.Inputs[0]);z,e2:=irInterfaceValueType(p,f,i.Results[0])
+    if e==nil&&e2==nil&&typedIRSharedEmptyInterface(a)&&typedIRSharedEmptyInterface(z)&&!types.Identical(a,z){rebox=true}
+   }}}
+   if !rebox{t.Fatal("not an actual checked nil rebox send")}
+  }
   shared,err:=prepareTypedIRSharedPointers(p,q)
   if row.count==0{
    if err==nil||shared!=nil{t.Fatal("unsupported dynamic comparison granted")}
@@ -89,9 +113,12 @@ func main(){
    bad:=actual;if actual.Token==token.EQL{bad.Token=token.NEQ}else{bad.Token=token.EQL}
    if _,ok=shared.equal.at(k.f,k.b,k.j,bad);ok{t.Fatal("different equality token reused the certificate")}
   }
-  if tags==0{t.Fatal("no actual same nominal equality route")}
+  nilOnly:=row.name=="certified-nil-rebox-receive-equality"
+  if nilOnly{if tags!=0{t.Fatal("nil-only transport gained a concrete comparison tag")}}else if tags==0{t.Fatal("no actual same nominal equality route")}
   if err=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
   rs:=string(p.Compiler.files["src/go/program.rs"])
-  for _,marker:=range []string{"std::thread::spawn(move ||",".equal_concrete::<",".tag()"}{if !strings.Contains(rs,marker){t.Errorf("missing actual equality %s",marker)}}
+  markers:=[]string{"std::thread::spawn(move ||",".tag()"}
+  if !nilOnly{markers=append(markers,".equal_concrete::<")}
+  for _,marker:=range markers{if !strings.Contains(rs,marker){t.Errorf("missing actual equality %s",marker)}}
  })}
 }

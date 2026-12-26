@@ -799,7 +799,13 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 		}
 		if len(pkg.InitOrder)!=0&&pkg.InitFunction==0{return fmt.Errorf("typed-ir package initializer missing: %s",pkg.Path)}
 		if p.Entry==0&&!testMode&&library==nil&&(pkg.InitFunction!=0||len(pkg.InitFuncs)!=0){return fmt.Errorf("typed-ir library initialization entry is not yet exposed: %s",pkg.Path)}
-		for _,id:=range pkg.Globals{roots=append(roots,p.Symbols[id].Type)}
+		for _,id:=range pkg.Globals{
+            // A certified package blank declaration owns no Rust storage.
+            // Actual evaluated initializer values, places and function
+            // signatures have their own roots above and remain unchanged.
+            if e.sharedPointers!=nil&&e.sharedPointers.parentCalls.blankGlobal(id){continue}
+            roots=append(roots,p.Symbols[id].Type)
+        }
 		pn:=e.packageName(pkg.ID)
 		if library==nil{fmt.Fprintf(&root,"pub mod %s;\n",pn)}else{fmt.Fprintf(&root,"mod %s;\n",pn)}
 		var module strings.Builder
@@ -814,7 +820,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 			code.WriteString("// Typed Go source counterpart: "+file.Path+"\n")
 			for _,id:=range pkg.Globals{
 				s:=p.Symbols[id];if s.Name=="_"||s.Span.File!=fid{continue}
-				globalEmitter:=e
+				globalEmitter:=e;globalEmitter.parentHeader=e.sharedPointers.headers().globalSlot(id)
                 if e.sharedPointers!=nil&&e.sharedPointers.parentCalls.ordinaryGlobal(id){globalEmitter.sharedPointers=nil;globalEmitter.frozenArrays=nil}
                 rt,err:=globalEmitter.rustType(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
 				z,err:=globalEmitter.zero(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
