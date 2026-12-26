@@ -68,11 +68,19 @@ func TestTypedIRCheckedConstantEarlyReturnAtomicStartupOnlyActualEmit(t *testing
     if e=verifyTypedIR(p);e!=nil{t.Fatal(e)}
     if e=emitTypedIR(p,planner);e!=nil{t.Fatal("actual ordinary emitted Rust with startup-only import",e)}
     if len(p.Compiler.files["Cargo.toml"])==0||len(p.Compiler.files["src/main.rs"])==0{t.Fatal("actual ordinary emitted crate")}
+    // The common emitter always materializes its memory-layout module.
+    // This exact scalar-only source has no record or recursive slice
+    // declarations, so its genuine generated module must be empty.
+    const emptyLayoutPath="src/go_memory_types.rs"
+    layout,ok:=p.Compiler.files[emptyLayoutPath]
+    if !ok||len(layout)!=0||typedIRManualDigest([]byte(layout))!="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"{
+        t.Fatal("different exact empty generated memory-layout module")
+    }
     emitted:=map[string]typedIRConstantEarlyReturnNeutralPhysical{}
     names:=[]string{}
     for name,data:=range p.Compiler.files{
         if name==""||filepath.IsAbs(name)||filepath.ToSlash(filepath.Clean(name))!=name||strings.Contains(name,"\\")||
-            strings.HasPrefix(name,"../")||len(data)==0{t.Fatal("different actual emitted file path",name)}
+            strings.HasPrefix(name,"../")||len(data)==0&&name!=emptyLayoutPath{t.Fatal("different actual emitted file path",name)}
         emitted[name]=typedIRConstantEarlyReturnNeutralPhysical{len(data),typedIRManualDigest([]byte(data))}
         names=append(names,name)
     }
