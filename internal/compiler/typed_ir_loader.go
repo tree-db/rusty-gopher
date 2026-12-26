@@ -818,15 +818,18 @@ func runTypedIRWithSourceDispositions(src,selector,out,mode,appendProfile,tests,
 	return runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest,maintenance,diagnostics,rustSourceMap,sourceManifest,"",manualOptions...)
 }
 func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,diagnostics typedIRDiagnosticOptions,rustSourceMap bool,sourceManifest,ordinaryManifest string,manualOptions ...string)int{
-	return runTypedIRWithOrdinaryResourcesLayout(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest,maintenance,diagnostics,rustSourceMap,sourceManifest,ordinaryManifest,false,manualOptions...)
+	return runTypedIRWithOrdinaryResourcesLayout(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest,maintenance,diagnostics,rustSourceMap,sourceManifest,ordinaryManifest,false,false,manualOptions...)
 }
 
-func runTypedIRWithOrdinaryResourcesLayout(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,diagnostics typedIRDiagnosticOptions,rustSourceMap bool,sourceManifest,ordinaryManifest string,readableLocals bool,manualOptions ...string)int{
-	if readableLocals && (tests!="omit"||mode!="none"||appendProfile!=""||
+func runTypedIRWithOrdinaryResourcesLayout(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,diagnostics typedIRDiagnosticOptions,rustSourceMap bool,sourceManifest,ordinaryManifest string,readableLocals,readableModules bool,manualOptions ...string)int{
+	if readableLocals&&readableModules{fail("typed-ir-readable-modules","select only one explicit ordinary typed-ir readable layout")}
+	readableLayout:="readable-locals"
+	if readableModules{readableLayout="readable-modules"}
+	if (readableLocals||readableModules) && (tests!="omit"||mode!="none"||appendProfile!=""||
 		externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||sourceManifest!=""||ordinaryManifest!=""||
 		maintenance.Enabled||maintenance.Previous!=""||maintenance.Candidate!=""||maintenance.PreviousLedgerSHA256!=""||
 		diagnostics.Path!=""||rustSourceMap||len(manualOptions)>1||len(manualOptions)==1&&manualOptions[0]!=""){
-		fail("typed-ir-readable-locals","readable-locals requires an ordinary command, tests omit, postprocess none, and no manual/append/diagnostic/source-map profile")
+		fail("typed-ir-"+readableLayout,readableLayout+" requires an ordinary command, tests omit, postprocess none, and no manual/append/diagnostic/source-map profile")
 	}
  if len(manualOptions)==1&&manualOptions[0]!=""{
   runnable,err:=prepareTypedIROwnedArchiveRunnableInput(src,manualOptions[0]);if err!=nil{fail("typed-ir-owned-runnable",err.Error())}
@@ -915,13 +918,14 @@ func runTypedIRWithOrdinaryResourcesLayout(src,selector,out,mode,appendProfile,t
 	if maintenance.Enabled{maintenanceModules=&typedIRMaintenanceModuleSnapshot{}}
 	resourceArchive,_,resourceErr:=typedIRManualOrdinaryArchiveIntent(src,ordinaryManifest)
     if resourceErr!=nil{fail("typed-ir-source",resourceErr.Error())}
-	allowArchives:=!readableLocals&&(owned==nil||owned.archiveSourceIntent())&&mode=="none"&&tests=="omit"&&appendProfile==""&&sourceManifest==""&&(ordinaryManifest==""||resourceArchive)&&
+	allowArchives:=!readableLocals&&!readableModules&&(owned==nil||owned.archiveSourceIntent())&&mode=="none"&&tests=="omit"&&appendProfile==""&&sourceManifest==""&&(ordinaryManifest==""||resourceArchive)&&
 		externalManifest==""&&capsuleManifest==""&&nativeManifest==""&&len(manualOptions)<=1
 	program,err:=loadTypedIRWithOwnedV7Intent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives,owned,diagnosticTxn)
 	if err!=nil{fail("typed-ir-source",err.Error())}
-	if readableLocals {
-		if program.Entry==0||program.archiveSource!=nil {fail("typed-ir-readable-locals","readable-locals requires an actual ordinary command")}
-		program.Compiler.typedIRReadableLocals=true
+	if readableLocals||readableModules {
+		if program.Entry==0||program.archiveSource!=nil {fail("typed-ir-"+readableLayout,readableLayout+" requires an actual ordinary command")}
+		program.Compiler.typedIRReadableLocals=readableLocals
+		program.Compiler.typedIRReadableModules=readableModules
 	}
 	if program.archiveSource!=nil{
 		out,err=program.archiveSource.output(out);if err!=nil{fail("typed-ir-source",err.Error())}
