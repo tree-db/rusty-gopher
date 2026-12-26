@@ -124,17 +124,14 @@ func main(){println(collect[int](3),collect[string]("fresh"))}
     expected:="generic local type with its own type parameters is not yet lowered: cell"
     bindings,e:=prepareTypedIRReachableFunctions(p)
     if e!=nil{
-        if !strings.Contains(e.Error(),expected)||len(p.Compiler.files["src/go/main.rs"])!=0{
-            t.Fatal("unexpected actual concrete graph refusal",e)
-        }
-        return
+        t.Fatal("actual concrete graph preparation must succeed before measuring local generic substitution/lowering",e)
     }
     if bindings==nil||bindings.Graph==nil||bindings.Program!=p{
         t.Fatal("actual ordinary selected instance graph")
     }
     graph:=bindings.Graph
     outerInstances:=map[IRInstanceID]bool{}
-    // If graph construction succeeds, independently observe the exact
+    // With the actual prepared graph, independently observe the exact
     // current substitution boundary on each actual selected outer and
     // both actual source inner types before the ordinary lowering.
     for arg:=range outerCalls{
