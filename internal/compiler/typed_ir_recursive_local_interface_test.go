@@ -149,3 +149,23 @@ func main(){a:=make(R,8);h:=H{&a};var i I=h;f:=i.Size;println(f())}
         })
     }
 }
+
+// A forward-valid first iteration does not prove later iterations.
+// The backedge carries a definite zero reset into the header; the
+// second dispatch would panic in Go. Do not execute this program.
+func TestTypedIRRecursiveLocalInterfaceBackedgeRefusal(t *testing.T){
+    p,b,q:=typedIRRecursiveLocalInterfaceChecked(t,`package main
+type Trail []Trail
+type Holder struct{*Trail}
+type Counter interface{Size() int}
+func(p *Trail) Size()int{return len(*p)}
+func main(){
+    a:=make(Trail,2);h:=Holder{&a};var i Counter=h
+    for n:=0;n<2;n++{println(i.Size());i=nil}
+}
+`)
+    plan,err:=prepareTypedIRRecursiveSlicesWithInterfaces(p,nil,q,b)
+    if plan!=nil||err==nil||!strings.Contains(err.Error(),"recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile"){t.Fatalf("successive loop iterations admitted nil dispatch: %v",err)}
+    if err=emitTypedIR(p,q);err==nil||!strings.Contains(err.Error(),"recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile"){t.Fatalf("different actual emitter refusal: %v",err)}
+    if len(p.Compiler.files["src/go/program.rs"])!=0{t.Fatal("generated source after loop backedge refusal")}
+}
