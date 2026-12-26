@@ -62,6 +62,20 @@ func TestTypedIRBitsProductionParity(t *testing.T){
     goTool:=need("go")
     if got:=checkedOutput(goTool,"env","GOVERSION","GOOS","GOARCH","GOAMD64");got!="go1.26.3\nlinux\namd64\nv1"{t.Fatalf("different checked Go profile: %q",got)}
     rustup:=need("rustup")
+    // Listing installed toolchains is a local prerequisite probe, not
+    // a compiler lookup. In CI the pinned host toolchain is mandatory;
+    // a developer with another Rust version installed may skip only
+    // when this exact toolchain is genuinely absent.
+    installed:=checkedOutput(rustup,"toolchain","list")
+    pinned:=false
+    for _,line:=range strings.Split(installed,"\n"){
+        fields:=strings.Fields(line)
+        if len(fields)!=0&&fields[0]=="1.93.1-x86_64-unknown-linux-gnu"{pinned=true}
+    }
+    if !pinned{
+        if os.Getenv("CI")=="true"||os.Getenv("GITHUB_ACTIONS")=="true"{t.Fatal("required pinned Rust 1.93.1 Linux/amd64 toolchain is absent")}
+        t.Skip("optional local pinned Rust 1.93.1 Linux/amd64 toolchain is absent")
+    }
     cargo:=checkedOutput(rustup,"which","cargo")
     rustc:=checkedOutput(rustup,"which","rustc")
     if !filepath.IsAbs(cargo)||!filepath.IsAbs(rustc){t.Fatal("unpinned Rust tool paths",cargo,rustc)}
