@@ -138,7 +138,10 @@ func typedIRDiagnosticMapPointerCopy(p *IRProgram,f *IRFunction,i IRInstr,v IRVa
  if e!=nil||e2!=nil||source==nil||key==nil{return false}
  m,ok:=types.Unalias(source).Underlying().(*types.Map)
  if !ok||!types.Identical(m.Key(),key)||!types.Identical(m.Elem(),result)||!types.Identical(typedIRDiagnosticPointerTypeAt(p,place.Type),result){return false}
- if len(i.Results)==2{okType,e:=irInterfaceValueType(p,f,i.Results[1]);if e!=nil||!types.Identical(okType,types.Typ[types.Bool]){return false}}
+ if len(i.Results)==2{
+  okType,e:=irInterfaceValueType(p,f,i.Results[1]);if e!=nil||okType==nil{return false}
+  flag,ok:=types.Unalias(okType).Underlying().(*types.Basic);if !ok||flag.Kind()!=types.Bool{return false}
+ }
  return true
 }
 func typedIRDiagnosticRangePointerCopy(p *IRProgram,f *IRFunction,i IRInstr,v IRValueID,result types.Type)bool{
