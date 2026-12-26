@@ -76,7 +76,7 @@ func main(){
   arg:=ast.Unparen(edge.source.Args[0]);key:=""
   checkedIdent:=func(e ast.Expr)*ast.Ident{
    id,ok:=ast.Unparen(e).(*ast.Ident)
-   if !ok||slots[id.Name()]==0||source.Info.Uses[id]!=p.Symbols[slots[id.Name()]].Object{t.Fatal("actual checked source receiver object differs")}
+   if !ok||slots[id.Name]==0||source.Info.Uses[id]!=p.Symbols[slots[id.Name]].Object{t.Fatal("actual checked source receiver object differs")}
    return id
   }
   indexName:=func(e ast.Expr)string{
