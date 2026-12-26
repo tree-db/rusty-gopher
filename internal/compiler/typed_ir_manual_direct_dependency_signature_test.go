@@ -278,3 +278,50 @@ func TestTypedIRManualDirectDependencyResolvedSignatureBounds(t *testing.T){
         t.Fatal("repeated structural type DAG was not refused without partial signature evidence")
     }
 }
+
+func TestTypedIRManualDirectDependencyResolvedSignaturePayloadBounds(t *testing.T){
+    const repeats=64
+    repeated:=func(tag string)*types.Signature{
+        shared:=types.NewStruct([]*types.Var{
+            types.NewField(token.NoPos,nil,"Tagged",types.Typ[types.Int32],false),
+        },[]string{tag})
+        params:=make([]*types.Var,repeats)
+        for i:=range params{params[i]=types.NewVar(token.NoPos,nil,"",shared)}
+        return types.NewSignatureType(nil,nil,nil,types.NewTuple(params...),nil,false)
+    }
+    // This shape uses only 129 expanded type nodes, depth at most 3.
+    // The conservative payload boundary counts an outer+signature 256,
+    // two nodes, one field frame, six escaped field-name bytes per
+    // input byte, and twice the tag length for each shared occurrence.
+    const limitTag=(typedIRManualDependencySignaturePayload-256-repeats*(2*128+64+6*len("Tagged")))/(2*repeats)
+    if 1+2*repeats>=typedIRManualDependencySignatureNodes||limitTag<=0{t.Fatal("invalid independent payload control")}
+    tag:=strings.Repeat("x",limitTag)
+    digest,err:=typedIRManualDependencyResolvedSignatureSHA(repeated(tag))
+    if err!=nil||!typedIRManualCanonicalDigest(digest){t.Fatal("exact conservative payload boundary refused",err)}
+    // Verify byte identity of the established canonical encoding rather
+    // than merely comparing two invocations of the changed encoder.
+    shape:=[]any{"struct",[]any{[]any{"Tagged","",false,[]byte(tag),[]any{"basic","int32"}}}}
+    values:=make([]any,repeats)
+    for i:=range values{values[i]=shape}
+    raw,e:=json.Marshal([]any{"go2rust.direct-dependency-resolved-signature/v1",[]any{"signature",false,values,[]any{}}})
+    if e!=nil||digest!=typedIRManualDigest(raw){t.Fatal("accepted canonical digest changed",e)}
+    if digest,err=typedIRManualDependencyResolvedSignatureSHA(repeated(tag+"x"));err==nil||digest!=""{
+        t.Fatal("shared tags exceeding cumulative payload budget were not refused without partial evidence")
+    }
+    // Independently cover the variable-length field and nominal package
+    // identity strings; each is shallow and under the node budget.
+    huge:=strings.Repeat("X",typedIRManualDependencySignaturePayload/6+1)
+    pkg:=types.NewPackage("example.test/"+huge,"ordinary")
+    obj:=types.NewTypeName(token.NoPos,pkg,"Nominal",nil)
+    named:=types.NewNamed(obj,types.Typ[types.Int32],nil)
+    if prior:=pkg.Scope().Insert(obj);prior!=nil{t.Fatal("duplicate nominal fixture")}
+    for _,value:=range []types.Type{named,types.NewStruct([]*types.Var{
+        types.NewField(token.NoPos,nil,huge,types.Typ[types.Int32],false),
+    },nil)}{
+        params:=types.NewTuple(types.NewVar(token.NoPos,nil,"value",value))
+        sig:=types.NewSignatureType(nil,nil,nil,params,nil,false)
+        if digest,err=typedIRManualDependencyResolvedSignatureSHA(sig);err==nil||digest!=""{
+            t.Fatal("oversize checked identity was not refused without partial evidence")
+        }
+    }
+}
