@@ -29,6 +29,7 @@ type typedIRParentRegion struct{
  census *typedIRRegionGlobalCensus
  sites map[typedIRParentRegionSite]IRInstr
  methodSites map[typedIRParentRegionSite]*IRFunction
+ dynamicSites map[typedIRParentRegionSite][]*IRFunction
  ordinaryRecords map[IRTypeID]bool
 }
 type typedIRParentRegionSite struct{f *IRFunction;b IRBlockID;j int}
@@ -60,6 +61,16 @@ func(r *typedIRParentRegion) immediateMethodTarget(f *IRFunction,b IRBlockID,j i
  target:=r.methodSites[typedIRParentRegionSite{f,b,j}]
  if target==nil||!r.owns(target)||r.p.Function(target.Symbol)!=target||target.Receiver==0{return nil}
  return target
+}
+// Dynamic method effects are a complete target set, not a single
+// guessed concrete method. Reuse the exact independently ordinary call
+// certificate in the frozen-global validator without widening it.
+func(r *typedIRParentRegion) dynamicCall(f *IRFunction,b IRBlockID,j int,i IRInstr)bool{
+ if i.Op!=IRCallInterface||!r.at(f,b,j,i){return false}
+ targets:=r.dynamicSites[typedIRParentRegionSite{f,b,j}]
+ if len(targets)==0{return false}
+ for _,target:=range targets{if target==nil||!r.owns(target)||r.p.Function(target.Symbol)!=target||target.Receiver==0{return false}}
+ return true
 }
 func typedIRRegionCloneInstruction(i IRInstr)IRInstr{
  i.Inputs=slices.Clone(i.Inputs);i.Results=slices.Clone(i.Results);i.Places=slices.Clone(i.Places)
@@ -513,7 +524,6 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
  if p==nil||q==nil||q.program!=p||q.inventoryPending||q.familyBindings==nil||q.familyBindings.Program!=p||
  p.Entry==0||len(p.Packages)!=2||p.checkSourceSnapshot()!=nil||records==nil{return nil}
  blocked,ok:=typedIRRegionBlockedTypeClosure(p,records);if !ok{return nil}
- for _,demand:=range q.demanded{if demand{return nil}}
  b:=q.familyBindings;entry:=p.Function(p.Entry)
  if entry==nil||entry.Package!=1||entry.InitOwner||entry.Receiver!=0||entry.Body==nil||!typedIRParentEqualityProof(p,q,entry){return nil}
  src:=p.SourcePackage(1);if src==nil||src.Type==nil||src.Info==nil||!src.Type.Complete()||len(src.Type.Imports())!=0{return nil}
@@ -530,12 +540,18 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
  }
  reachable:=map[typedIRParentRegionSite]bool{}
  for f:=range mixed{actual,ok:=typedIRRegionReachable(f);if !ok{return nil};for k:=range actual{reachable[k]=true}}
- calls:=map[typedIRParentRegionSite]*IRFunction{};out:=map[*IRFunction][]*IRFunction{}
+ calls:=map[typedIRParentRegionSite][]*IRFunction{};out:=map[*IRFunction][]*IRFunction{}
  methodEdges,methodTargets,ok:=evidence.resolve(b)
+ if !ok{return nil}
+ dynamic,ok:=prepareTypedIRRegionDynamicEffects(b,q)
  if !ok{return nil}
  ordinaryEffect:=func(site typedIRParentRegionSite,i IRInstr)bool{
   if methodEdges[site]!=nil{return true}
+  if i.Op==IRCallInterface&&len(dynamic.edges[site])!=0{return true}
   return typedIRRegionOrdinaryEffect(p,site.f,i)
+ }
+ recordEdges:=func(site typedIRParentRegionSite,targets []*IRFunction){
+  calls[site]=targets;out[site.f]=append(out[site.f],targets...)
  }
  var parentRoots,workerRoots []*IRFunction
  if globals!=nil{for f:=range globals.explicit{parentRoots=append(parentRoots,f)}}
@@ -544,6 +560,12 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
      !f.InitOwner&&(f.Decl==nil&&f.Closure==0||f.Body==nil)||f.ManualAdapter!=0||f.localResource!=nil||f.RangeDeferOwner!=0{return nil}
   for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
    site:=typedIRParentRegionSite{f,block.ID,j}
+   if targets:=dynamic.edges[site];len(targets)!=0{
+    if i.Op!=IRCallInterface&&i.Op!=IRBox{return nil}
+    recordEdges(site,targets)
+    if mixed[f]{parentRoots=append(parentRoots,targets...)}
+    continue
+   }
    switch i.Op{
    case IRGo,IRGoClosure:
     if f!=entry{return nil}
@@ -559,7 +581,7 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
      if p.Symbols[i.Symbol].Kind==IRSymbolBuiltin{continue}
      var ok bool;target,ok=typedIRRegionDirectTarget(b,f,i);if !ok{return nil}
     }
-    calls[site]=target;out[f]=append(out[f],target)
+    recordEdges(site,[]*IRFunction{target})
     if mixed[f]{parentRoots=append(parentRoots,target)}
    // Unknown, retained, dynamic or deferred callable effects cannot
    // hide an alias to ordinary state across a worker boundary.
@@ -585,7 +607,7 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
   return false
  }
  for f:=range parent{
-  if mixed[f]||worker[f]||f.Receiver!=0&&!methodTargets[f]||f.Closure!=0||!typedIRStaticCallableFamilyBody(b,f)||len(f.Captures)+len(f.CapturedCells)!=0||!typedIRParentEqualityProof(p,q,f)||frameBlocked(f){continue}
+  if mixed[f]||worker[f]||f.Receiver!=0&&!methodTargets[f]&&!dynamic.targets[f]||f.Closure!=0||!typedIRStaticCallableFamilyBody(b,f)||len(f.Captures)+len(f.CapturedCells)!=0||!typedIRParentEqualityProof(p,q,f)||frameBlocked(f){continue}
   good:=true;for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{if !ordinaryEffect(typedIRParentRegionSite{f,block.ID,j},i){good=false}}}
   if good{ordinary[f]=true}
  }
@@ -654,7 +676,7 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
     if !validValue(f,caseRow.Channel)||caseRow.ChannelType!=f.Values[caseRow.Channel].Type||caseRow.Send!=0&&!validValue(f,caseRow.Send){return nil}
     add(valueNode[caseRow.Channel]);add(valueNode[caseRow.Send])
    }
-   if target:=calls[site];target!=nil{for id:=range funcGlobals[target]{add(slotNode[id])}}
+   for _,target:=range calls[site]{for id:=range funcGlobals[target]{add(slotNode[id])}}
    if len(ids)>0{for _,id:=range ids[1:]{join(ids[0],id)}}
    bySite[site]=ids
   }}
@@ -668,7 +690,7 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
  var ordinarySites map[typedIRParentRegionSite]bool
  for {
   changed:=false
-  for site,target:=range calls{
+  for site,targets:=range calls{for _,target:=range targets{
    if ordinary[site.f]&&!ordinary[target]{delete(ordinary,site.f);changed=true}
    // A demoted helper may have an incoming shared reference ABI to
    // an otherwise ordinary callee. Propagate that cut in the reverse
@@ -676,16 +698,16 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
    // storage components below; other non-ordinary callers have only
    // the common-value ABI available for a local-carrier target.
    if !mixed[site.f]&&!ordinary[site.f]&&ordinary[target]{
-    // A bound-method constructor uses the ordinary callable carrier
-    // as well as the target's hidden receiver. Never admit a shared
-    // caller merely because its visible arguments are common values.
+    // A bound-method constructor or dynamic box/call uses the
+    // ordinary callable/interface carrier and hidden receiver. Never
+    // admit a shared caller merely for common visible argument values.
     common:=target.Receiver==0
     for _,ids:=range [][]IRSymbolID{target.Params,target.Results}{for _,id:=range ids{
      if id==0||int(id)>=len(p.Symbols)||!sameValue(p.Symbols[id].Type){common=false}
     }}
     if !common{delete(ordinary,target);changed=true}
    }
-  }
+  }}
   if changed{continue}
   shared=map[int]bool{};ordinarySites=map[typedIRParentRegionSite]bool{}
   mark:=func(i int){if i!=0{shared[find(i)]=true}}
@@ -702,7 +724,7 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
   if globals!=nil{for _,f:=range p.Functions{if !mixed[f]&&!ordinary[f]{for id:=range globals.uses[f]{mark(slotNode[id])}}}}
   eligible:=func(site typedIRParentRegionSite,i IRInstr)bool{
    if !reachable[site]||blocked[i.Type]||!ordinaryEffect(site,i){return false}
-   if target:=calls[site];target!=nil{return ordinary[target]}
+   for _,target:=range calls[site]{if !ordinary[target]{return false}}
    return true
   }
   for site,i:=range ins{if !eligible(site,i){for _,id:=range bySite[site]{mark(id)}}}
@@ -711,13 +733,22 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
    good:=true;for _,id:=range bySite[site]{if shared[find(id)]{good=false;break}}
    if good{ordinarySites[site]=true}
   }
-  for site,target:=range calls{if mixed[site.f]&&ordinary[target]&&!ordinarySites[site]{delete(ordinary,target);changed=true}}
+  for site,targets:=range calls{if mixed[site.f]&&!ordinarySites[site]{for _,target:=range targets{if ordinary[target]{delete(ordinary,target);changed=true}}}}
   if globals!=nil{for f:=range ordinary{for id:=range funcGlobals[f]{if shared[find(slotNode[id])]{delete(ordinary,f);changed=true;break}}}}
   if !changed{break}
  }
+ // The ordinary BoxBuilder emits every demanded adapter for a concrete
+ // dynamic descriptor, not only targets seen at a later call. All
+ // actual demand-bearing box/call sites and every attached target must
+ // survive the same complete ownership fixed point. A shared-compatible
+ // nominal tag cannot escape this proof via a shared header instead.
+ for site,targets:=range dynamic.edges{
+  if mixed[site.f]{if !ordinarySites[site]{return nil}}else if !ordinary[site.f]{return nil}
+  for _,target:=range targets{if !ordinary[target]{return nil}}
+ }
  r:=&typedIRParentRegion{p:p,entry:entry,functions:ordinary,mixed:mixed,slots:map[IRSymbolID]bool{},slotOwners:slotOwners,frameValues:map[*IRFunction]map[IRValueID]bool{},framePlaces:map[*IRFunction]map[IRPlaceID]bool{},
  globals:map[IRSymbolID]bool{},blankGlobals:map[IRSymbolID]bool{},sharedStartup:map[IRSymbolID]bool{},census:globals,
- sites:map[typedIRParentRegionSite]IRInstr{},methodSites:map[typedIRParentRegionSite]*IRFunction{},ordinaryRecords:map[IRTypeID]bool{}}
+ sites:map[typedIRParentRegionSite]IRInstr{},methodSites:map[typedIRParentRegionSite]*IRFunction{},dynamicSites:map[typedIRParentRegionSite][]*IRFunction{},ordinaryRecords:map[IRTypeID]bool{}}
  // Local unused roots do not create a new grant. Package storage exists
  // even before its first load, so the independently complete package
  // census also seeds each root not connected to a shared effect.
@@ -750,6 +781,7 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
  for site:=range ordinarySites{
   i:=ins[site];r.sites[site]=typedIRRegionCloneInstruction(i)
   if target:=methodEdges[site];target!=nil{if !r.owns(target){return nil};r.methodSites[site]=target}
+  if targets:=dynamic.edges[site];len(targets)!=0{r.dynamicSites[site]=slices.Clone(targets)}
   if typedIRRegionChannelBoxMaterial(p,q,site.f,i){material=true}
  }
  for f:=range ordinary{
