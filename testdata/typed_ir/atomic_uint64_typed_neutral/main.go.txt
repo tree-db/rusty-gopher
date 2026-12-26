@@ -1,0 +1,56 @@
+package main
+
+import "sync/atomic"
+
+// Independent ordinary canonical typed Uint64 owner control, not a
+// concurrent publication protocol or a file/storage implementation.
+type Revision uint64
+type Counter struct{ floor atomic.Uint64 }
+func(c *Counter) current()uint64{
+ if c==nil{return 0}
+ return c.floor.Load()
+}
+func(c *Counter) raise(target uint64)bool{
+ if c==nil{return false}
+ for{
+  cur:=c.floor.Load()
+  if cur>=target{return false}
+  if c.floor.CompareAndSwap(cur,target){return true}
+ }
+}
+func(c *Counter) next()Revision{return Revision(c.floor.Add(1))}
+func observe(tag string,result bool,a,b *atomic.Uint64){
+ println(tag,result,a.Load(),b.Load())
+}
+func main(){
+ const max uint64=^uint64(0)
+ const high uint64=1<<63
+ first:=&Counter{}
+ second:=&Counter{}
+ a:=&first.floor
+ b:=&second.floor
+ println("zero",a.Load(),b.Load())
+ a.Store(max-1)
+ println("wrap-add",a.Add(2),a.Load())
+ observe("zero-high",a.CompareAndSwap(0,high),a,b)
+ observe("stale-zero",a.CompareAndSwap(0,max),a,b)
+ observe("high-high",a.CompareAndSwap(high,high),a,b)
+ observe("high-max",a.CompareAndSwap(high,max),a,b)
+ println("swap-zero",a.Swap(0),a.Load())
+ a.Store(9)
+ // Sample a method value with the original pointer before assigning a
+ // different pointer. Neither actual typed atomic owner is copied.
+ captured:=a.CompareAndSwap
+ a=b
+ observe("captured-first",captured(9,max),&first.floor,&second.floor)
+ observe("alias-second",a.CompareAndSwap(0,high),&first.floor,&second.floor)
+ observe("stale-second",a.CompareAndSwap(max,0),&first.floor,&second.floor)
+ var absent *Counter
+ println("nil-floor",absent.raise(10),absent.current())
+ live:=&Counter{}
+ println("raise-first",live.raise(10),live.current())
+ println("raise-stale",live.raise(5),live.current())
+ println("next",live.next(),live.current())
+ println("raise-max",live.raise(max),live.current())
+ println("next-wrap",live.next(),live.current())
+}
