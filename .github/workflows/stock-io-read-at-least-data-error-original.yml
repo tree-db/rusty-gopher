@@ -1,0 +1,461 @@
+name: Original stock io.ReadAtLeast positive data with errors
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/stock-io-read-at-least-data-error-original.yml'
+      - '.github/actions/toolchain/**'
+      - 'internal/compiler/main.go'
+      - 'internal/compiler/pointers.go'
+      - 'internal/compiler/closures.go'
+      - 'internal/compiler/test_format.go'
+      - 'internal/compiler/tagged_errors.go'
+      - 'internal/compiler/read_at_least.go'
+      - 'internal/compiler/reader_io.go'
+      - 'internal/compiler/writer_io.go'
+      - 'internal/compiler/stream_std.go'
+      - 'internal/compiler/mixed_stock_archive.go'
+      - 'internal/compiler/stock_external_io_unit.go'
+      - 'internal/compiler/stock_external_read_writer.go'
+      - 'internal/compiler/stock_external_copy.go'
+      - 'internal/compiler/stock_external_read_data_error.go'
+      - 'internal/compiler/stock_external_read_data_error_emit.go'
+      - 'cli.go'
+      - 'go.mod'
+      - 'oracle/entry-file/LICENSE-Go-Website'
+      - 'scripts/verify/verify-stock-io-copy-original-units.py'
+      - 'scripts/verify/verify-stock-io-read-at-least-error-identity.py'
+      - 'scripts/verify/verify-stock-io-original-read-at-least-unit.py'
+      - 'scripts/verify/verify-stock-io-string-reader-seek.py'
+      - 'scripts/verify/retain-stock-io-string-reader-seek.py'
+      - 'scripts/verify/verify-buffruneio-original.py'
+      - 'scripts/verify/verify-stock-io-tee-reader.py'
+      - 'scripts/verify/verify-stock-io-section-reader-copy.py'
+      - 'scripts/verify/verify-stock-slices-index.py'
+      - 'scripts/verify/verify-gbe-original-builtins.py'
+      - 'scripts/verify/scanner/verify.py'
+      - 'scripts/verify/verify-zero-channel.py'
+  workflow_dispatch:
+    inputs:
+      original_stock_io_read_at_least_data_error:
+        description: Qualify the unchanged external stock io.TestReadAtLeastWithDataAndEOF and io.TestReadAtLeastWithDataAndError
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+concurrency:
+  group: original-stock-io-read-at-least-data-error-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  original-data-error:
+    name: Optional / original stock io.TestReadAtLeastWithDataAndEOF and io.TestReadAtLeastWithDataAndError
+    if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.original_stock_io_read_at_least_data_error) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 27
+    env:
+      GOTOOLCHAIN: local
+      GOWORK: 'off'
+      GOENV: 'off'
+      GOFLAGS: ''
+      GOEXPERIMENT: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Select relevant original and authored verification
+        id: scope
+        timeout-minutes: 1
+        shell: bash
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          python3 -IB - <<'PY'
+          import os
+          import re
+          import subprocess
+          
+          MAIN = "internal/compiler/main.go"
+          WORKFLOW = ".github/workflows/stock-io-read-at-least-data-error-original.yml"
+          IDENTITY = "scripts/verify/verify-stock-io-read-at-least-error-identity.py"
+          GIT = ["git", "--no-replace-objects"]
+          HOOK = re.compile(rb"\bstockReadData(?:Type|Record|Expr|Statement|Receiver)\b")
+          NAKED_RESULT = re.compile(rb"\be\.naked\b")
+          PLAIN_ERROR_IDENTITY = re.compile(rb"\blet _g_err_l = .*; let _g_err_r = ")
+          STOCK_ERRORF_DISPATCH = re.compile(rb'obj\.Imported\(\)\.Path\(\) == "fmt" && sel\.Sel\.Name == "Errorf"')
+          
+          
+          def capture(*args):
+              return subprocess.check_output(GIT + list(args), timeout=10)
+          
+          
+          def changed(base, head, *paths):
+              rc = subprocess.run(GIT + [
+                  "diff", "--no-ext-diff", "--no-textconv", "--quiet", base, head, "--", *paths,
+              ], timeout=10).returncode
+              if rc not in (0, 1):
+                  raise SystemExit("cannot compare exact scoped proof paths")
+              return rc == 1
+          
+          
+          def physical_source(commit, path, limit, *, allow_absent=False):
+              spec = f"{commit}:{path}"
+              row = capture("ls-tree", commit, "--", path)
+              # Git must successfully report no entry, not an unreadable
+              # blob, symlink, bad mode, missing commit or read failure.
+              if allow_absent and row == b"":
+                  return None
+              if not re.fullmatch(rb"100644 blob [0-9a-f]{40}\t" + re.escape(path.encode("ascii")) + rb"\n", row):
+                  raise SystemExit("missing physical checked comparison source")
+              size = int(capture("cat-file", "-s", spec))
+              if not 0 < size <= limit:
+                  raise SystemExit("source is outside the bounded comparison")
+              raw = capture("cat-file", "blob", spec)
+              if len(raw) != size:
+                  raise SystemExit("incomplete comparison source")
+              return raw
+          
+          
+          def identity_steps(commit, *, allow_absent=False):
+              # The two directly owned authored steps include the exact
+              # verifier hash pin, invocation and custody. Do not schedule
+              # this control for unrelated edits elsewhere in the workflow.
+              source = physical_source(commit, WORKFLOW, 128 * 1024, allow_absent=allow_absent)
+              if source is None:
+                  return None
+              lines = source.splitlines()
+              steps = []
+              for i, line in enumerate(lines):
+                  if not line.startswith(b"      - "):
+                      continue
+                  end = i + 1
+                  while end < len(lines) and (not lines[end].strip() or lines[end].startswith(b"        ")):
+                      end += 1
+                  steps.append(b"\n".join(lines[i:end]).rstrip())
+              proof = [step for step in steps if re.search(rb"(?m)^        id: diagnostics$", step)]
+              archive = [step for step in steps if re.search(
+                  rb"(?m)^        if: .*steps\.diagnostics\.outputs\.retained\b", step)]
+              if len(proof) != 1 or len(archive) != 1 or proof[0] == archive[0]:
+                  raise SystemExit("expected exact authored diagnostic and archive steps")
+              return proof[0], archive[0]
+          
+          
+          def hooks(commit):
+              lines = physical_source(commit, MAIN, 2 * 1024 * 1024).splitlines()
+              owner = b""
+              result, comparisons, constructors = [], [], []
+              for i, line in enumerate(lines):
+                  if line.startswith(b"func "):
+                      owner = line
+                  if owner.startswith(b"func (e Emitter) evalAt(") and line == b"\t\tif goError(lt) || goError(rt) {":
+                      # Original Read substitutes its configured status only
+                      # after the actual nil-error predicate. Keep this entire
+                      # one directly owned comparison block in positives;
+                      # the two-error identity projection below stays separate.
+                      end = i + 1
+                      while end < len(lines) and (not lines[end].strip() or lines[end].startswith(b"\t\t\t")):
+                          end += 1
+                      if end >= len(lines) or lines[end] != b"\t\t}":
+                          raise SystemExit("incomplete direct Go-error comparison block")
+                      result.append((owner, tuple(lines[i:end + 1])))
+                      continue
+                  if PLAIN_ERROR_IDENTITY.search(line):
+                      # Keep the exact plain optional-error comparison's
+                      # two-operand fence and both ==/!= result branches.
+                      comparisons.append((owner, tuple(lines[max(0, i - 3):i + 5])))
+                      continue
+                  if owner.startswith(b"func (e Emitter) stmt(") and line == b"\tcase *ast.IfStmt:":
+                      # The original ReadAtLeast result assertion uses a
+                      # Go if initializer. Its binding and branch wrapper
+                      # are emitted together here; retain just that case.
+                      # Comparators still have their separate authored gate.
+                      end = i + 1
+                      while end < len(lines) and (not lines[end].strip() or lines[end].startswith(b"\t\t")):
+                          end += 1
+                      result.append((owner, tuple(lines[i:end])))
+                      continue
+                  if NAKED_RESULT.search(line):
+                      # The original data-plus-status Read functions have
+                      # named results and bare returns. Keep the local
+                      # named-return emission and tuple binding branches,
+                      # not every Main.go return or result expression.
+                      result.append((owner, tuple(lines[max(0, i - 2):i + 5])))
+                      continue
+                  errorf = STOCK_ERRORF_DISPATCH.search(line)
+                  if not HOOK.search(line) and not errorf:
+                      continue
+                  indent = re.match(rb"[ \t]*", line).group()
+                  end = i + 1
+                  while end < len(lines) and lines[end].startswith((indent + b"\t", indent + b" ")):
+                      end += 1
+                  # Include the complete directly owned branch and its immediate
+                  # fallback. This is not a proof about every indirect Main effect.
+                  # The actual stock fmt.Errorf initializer uses this
+                  # dispatch (formatBytes -> newTextError). Keep its
+                  # immediate qualifier guard with the owned branch.
+                  start = max(0, i - 1) if errorf else i
+                  branch = (owner, tuple(lines[start:end + 1]))
+                  result.append(branch)
+                  if errorf:
+                      constructors.append(branch)
+              return result, comparisons, constructors
+          
+          
+          event = os.environ["GITHUB_EVENT_NAME"]
+          branch = os.environ.get("GITHUB_HEAD_REF", "")
+          if event == "workflow_dispatch" or branch == "coverage/qualify-original-stock-io-read-at-least-data-error":
+              positive = identity = True
+          else:
+              base, head = os.environ["PR_BASE_SHA"], os.environ["GITHUB_SHA"]
+              if event != "pull_request" or not all(re.fullmatch(r"[a-f0-9]{40}", c) for c in (base, head)):
+                  raise SystemExit("expected the exact same-repo pull-request merge inputs")
+              if capture("rev-parse", "HEAD").strip().decode("ascii") != head or \
+                 capture("rev-parse", "HEAD^1").strip().decode("ascii") != base:
+                  raise SystemExit("checkout or first parent differs from the event")
+              hooks_changed = comparison_changed = constructor_changed = False
+              if changed(base, head, MAIN):
+                  old_hooks, old_comparisons, old_constructors = hooks(base)
+                  new_hooks, new_comparisons, new_constructors = hooks(head)
+                  hooks_changed = old_hooks != new_hooks
+                  comparison_changed = old_comparisons != new_comparisons
+                  constructor_changed = old_constructors != new_constructors
+              # A direct comparator or stock fmt.Errorf construction
+              # change must exercise the authored distinct same-message
+              # identity failure as well as the unchanged originals.
+              # Other ordinary emitter changes still select positives only.
+              identity_workflow_changed = False
+              if changed(base, head, WORKFLOW):
+                  # On first introduction by a same-repo branch, require
+                  # the actual new diagnostic and archive step, then select
+                  # both existing checks. Never allow an absent head.
+                  new_identity = identity_steps(head)
+                  old_identity = identity_steps(base, allow_absent=True)
+                  identity_workflow_changed = old_identity != new_identity
+              # The same-message identity control also observes the exact
+              # original Errorf formatting bytes; its directly owned test
+              # formatter is not merely a positive-replay dependency.
+              identity = comparison_changed or constructor_changed or identity_workflow_changed or changed(
+                  base, head, IDENTITY, "internal/compiler/test_format.go", "internal/compiler/tagged_errors.go")
+              positive = identity or changed(
+                  base, head,
+                  WORKFLOW,
+                  ":(glob).github/actions/toolchain/**",
+                  "internal/compiler/pointers.go",
+                  "internal/compiler/closures.go",
+                  "internal/compiler/test_format.go",
+                  "internal/compiler/tagged_errors.go",
+                  "internal/compiler/read_at_least.go",
+                  "internal/compiler/reader_io.go",
+                  "internal/compiler/writer_io.go",
+                  "internal/compiler/stream_std.go",
+                  "internal/compiler/mixed_stock_archive.go",
+                  "internal/compiler/stock_external_io_unit.go",
+                  "internal/compiler/stock_external_read_writer.go",
+                  "internal/compiler/stock_external_copy.go",
+                  "internal/compiler/stock_external_read_data_error.go",
+                  "internal/compiler/stock_external_read_data_error_emit.go",
+                  "cli.go", "go.mod", "oracle/entry-file/LICENSE-Go-Website",
+                  "scripts/verify/verify-stock-io-copy-original-units.py",
+                  "scripts/verify/verify-stock-io-original-read-at-least-unit.py",
+                  "scripts/verify/verify-stock-io-string-reader-seek.py",
+                  "scripts/verify/retain-stock-io-string-reader-seek.py",
+                  "scripts/verify/verify-buffruneio-original.py",
+                  "scripts/verify/verify-stock-io-tee-reader.py",
+                  "scripts/verify/verify-stock-io-section-reader-copy.py",
+                  "scripts/verify/verify-stock-slices-index.py",
+                  "scripts/verify/verify-gbe-original-builtins.py",
+                  "scripts/verify/scanner/verify.py",
+                  "scripts/verify/verify-zero-channel.py",
+              ) or hooks_changed
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as out:
+              out.write(f"positive={str(positive).lower()}\nidentity={str(identity).lower()}\n")
+          PY
+      - uses: ./.github/actions/toolchain
+        if: ${{ steps.scope.outputs.positive == 'true' }}
+      - name: Build this checkout's translator once
+        id: compiler
+        if: ${{ steps.scope.outputs.positive == 'true' }}
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/stock-io-read-at-least-data-error-original-bin"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$output" .
+          printf 'sha256=%s\n' "$(sha256sum -- "$output" | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
+      - name: Qualify the unchanged stock io.TestReadAtLeastWithDataAndEOF and io.TestReadAtLeastWithDataAndError
+        id: replay
+        if: ${{ steps.scope.outputs.positive == 'true' && steps.compiler.outcome == 'success' }}
+        timeout-minutes: 8
+        shell: bash
+        env:
+          COMPILER_SHA256: ${{ steps.compiler.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          umask 077
+          compiler="$RUNNER_TEMP/stock-io-read-at-least-data-error-original-bin"
+          driver=scripts/verify/verify-stock-io-copy-original-units.py
+          proof="$RUNNER_TEMP/stock-io-read-at-least-data-error-original-proof"
+          work="$RUNNER_TEMP/stock-io-read-at-least-data-error-original-work"
+          capture="$RUNNER_TEMP/stock-io-read-at-least-data-error-original-driver"
+          archive="$RUNNER_TEMP/stock-io-read-at-least-data-error-original-evidence"
+          mkdir -- "$capture" "$archive"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" && -f "$compiler" && -x "$compiler" && ! -L "$compiler" ]]
+          [[ "$COMPILER_SHA256" =~ ^[a-f0-9]{64}$ &&
+             "$(sha256sum -- "$compiler" | cut -d ' ' -f 1)" == "$COMPILER_SHA256" ]]
+          [[ -d scripts/verify/scanner && ! -L scripts && ! -L scripts/verify && ! -L scripts/verify/scanner ]]
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\nscope=the unchanged external stock io.TestReadAtLeastWithDataAndEOF and io.TestReadAtLeastWithDataAndError; no production io or full-suite claim\n' \
+             "$revision" "$tree" "$COMPILER_SHA256" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$archive/PROVENANCE.txt"
+          cat >"$archive/HELPERS.sha256" <<'PINS'
+          a29ce322c7c7dd78b4696d956a775f7c635f198dae1c59b4a3ee048040f86046  scripts/verify/verify-stock-io-copy-original-units.py
+          a2d09a3f64637c75aee3599a1c0b7d5d379bd961a509c47bdeb21a663e72c3f5  scripts/verify/verify-stock-io-original-read-at-least-unit.py
+          3abee2af602852d862bf9a3ec31268668741b43a7e3d47ae48130b89b3612d68  scripts/verify/verify-stock-io-string-reader-seek.py
+          c3b72524e9668ea43839bb025afbdd0552ed1c7e9fa42a88a5d97e3d5a3c3b52  scripts/verify/retain-stock-io-string-reader-seek.py
+          f1e2a05bf4e51c435fd1d7aa19facecc642a32a1d5c0b8484e72e139e6d0a430  scripts/verify/verify-buffruneio-original.py
+          d4d7f8c15088fff6d09703e0848784bdf3ac24f9f98add0a4de7ea4978a99ab8  scripts/verify/verify-stock-io-tee-reader.py
+          8301729e57040b4ca15765c67c05557ad8ca64c637b2858e373ce6cba5012263  scripts/verify/verify-stock-io-section-reader-copy.py
+          74900a6e35245bd4eef89696f9d7ca8b315d030098752c072645c32bcff411f4  scripts/verify/verify-stock-slices-index.py
+          7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
+          b11bfcb1819aac5b36de978c66e170a36e440aa20dd5c89a6f044c8c1f4159da  scripts/verify/scanner/verify.py
+          e02091a053ea22dcf7922fa2a1c0881116ef28b016933bf929984e1f95533350  scripts/verify/verify-zero-channel.py
+          PINS
+          while read -r hash checked; do
+            [[ "$hash" =~ ^[a-f0-9]{64}$ && -f "$checked" && ! -L "$checked" && "$(stat -c '%h' -- "$checked")" == 1 ]]
+            blob="$(git --no-replace-objects rev-parse --verify "$revision:$checked")"
+            [[ "$(git hash-object --no-filters -- "$checked")" == "$blob" ]]
+            printf 'script_blob=%s %s\n' "$blob" "$checked" >>"$archive/PROVENANCE.txt"
+          done <"$archive/HELPERS.sha256"
+          sha256sum --strict --check "$archive/HELPERS.sha256"
+          license=oracle/entry-file/LICENSE-Go-Website
+          license_blob="$(git --no-replace-objects rev-parse --verify "$revision:$license")"
+          [[ "$license_blob" == 2a7cf70da6e498df9c11ab6a5eaa2ddd7af34da4 ]]
+          git --no-replace-objects cat-file blob "$license_blob" >"$archive/LICENSE-Go-Website"
+          [[ "$(git hash-object --no-filters -- "$archive/LICENSE-Go-Website")" == "$license_blob" &&
+             "$(wc -c <"$archive/LICENSE-Go-Website")" -eq 1453 ]]
+          rc=0
+          timeout --signal=TERM --kill-after=5s 420s python3 -IB "$driver" replay "$compiler" "$work" "$proof" --suite read-data-error \
+            >"$capture/verifier.stdout" 2>"$capture/verifier.stderr" || rc=$?
+          printf '%s\n' "$rc" >"$capture/verifier.exit-status"
+          printf 'driver_ready=true\n' >>"$GITHUB_OUTPUT"
+          tail -c 8192 -- "$capture/verifier.stdout"
+          tail -c 8192 -- "$capture/verifier.stderr" >&2
+          exit "$rc"
+      - name: Freeze checked Copy proof, including any bounded failed attempt
+        id: freeze
+        if: ${{ !cancelled() && steps.replay.outputs.driver_ready == 'true' }}
+        timeout-minutes: 2
+        shell: bash
+        env:
+          COMPILER_SHA256: ${{ steps.compiler.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          driver=scripts/verify/verify-stock-io-copy-original-units.py
+          capture="$RUNNER_TEMP/stock-io-read-at-least-data-error-original-driver"
+          proof="$RUNNER_TEMP/stock-io-read-at-least-data-error-original-proof"
+          archive="$RUNNER_TEMP/stock-io-read-at-least-data-error-original-evidence"
+          [[ ! -L "$archive" && -f "$archive/HELPERS.sha256" && ! -L "$archive/HELPERS.sha256" ]]
+          sha256sum --strict --check "$archive/HELPERS.sha256"
+          python3 -IB "$driver" freeze "$proof" "$capture" "$archive" "$COMPILER_SHA256" --suite read-data-error >"$archive/RETENTION.json"
+          cd "$archive"
+          LC_ALL=C find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum -- >SHA256SUMS
+          sha256sum --strict --check SHA256SUMS
+      - name: Archive checked Copy replay evidence
+        if: ${{ !cancelled() && steps.freeze.outcome == 'success' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: stock-io-read-at-least-data-error-original-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/stock-io-read-at-least-data-error-original-evidence
+          if-no-files-found: error
+          retention-days: 14
+      - name: Compare one authored same-message error identity failure in Go and Rust debug/release
+        id: diagnostics
+        if: ${{ !cancelled() && steps.replay.outcome == 'success' && steps.freeze.outcome == 'success' && steps.scope.outputs.identity == 'true' }}
+        timeout-minutes: 10
+        shell: bash
+        env:
+          COMPILER_SHA256: ${{ steps.compiler.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          umask 077
+          compiler="$RUNNER_TEMP/stock-io-read-at-least-data-error-original-bin"
+          positive="$RUNNER_TEMP/stock-io-read-at-least-data-error-original-evidence"
+          proof="$RUNNER_TEMP/stock-io-read-at-least-error-identity-proof"
+          work="$RUNNER_TEMP/stock-io-read-at-least-error-identity-work"
+          capture="$RUNNER_TEMP/stock-io-read-at-least-error-identity-driver"
+          archive="$RUNNER_TEMP/stock-io-read-at-least-error-identity-evidence"
+          driver=scripts/verify/verify-stock-io-read-at-least-error-identity.py
+          mkdir -- "$capture" "$archive"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" && "$COMPILER_SHA256" =~ ^[a-f0-9]{64}$ &&
+             -f "$compiler" && -x "$compiler" && ! -L "$compiler" &&
+             "$(sha256sum -- "$compiler" | cut -d' ' -f1)" == "$COMPILER_SHA256" ]]
+          [[ -d "$positive" && ! -L "$positive" ]]
+          for file in HELPERS.sha256 PROVENANCE.txt SHA256SUMS; do
+            [[ -f "$positive/$file" && ! -L "$positive/$file" && "$(stat -c '%h' -- "$positive/$file")" == 1 ]]
+          done
+          grep -Fx -- "commit=$revision" "$positive/PROVENANCE.txt"
+          grep -Fx -- "tree=$tree" "$positive/PROVENANCE.txt"
+          grep -Fx -- "compiler_sha256=$COMPILER_SHA256" "$positive/PROVENANCE.txt"
+          (cd "$positive"; sha256sum --quiet --strict --check SHA256SUMS)
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun_id=%s\nrun_attempt=%s\npositive_sha256s=%s\nscope=one authored distinct same-message error identity control; zero unchanged originals\n' \
+            "$revision" "$tree" "$COMPILER_SHA256" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
+            "$(sha256sum -- "$positive/SHA256SUMS" | cut -d' ' -f1)" >"$archive/PROVENANCE.txt"
+          cp -- "$positive/HELPERS.sha256" "$archive/HELPERS.sha256"
+          printf '%s  %s\n' fe010b7163d73cc3fc6a7cce5cba859128ff261221fc0705a723e3017841c3a9 "$driver" >>"$archive/HELPERS.sha256"
+          while read -r hash checked; do
+            [[ "$hash" =~ ^[a-f0-9]{64}$ && -f "$checked" && ! -L "$checked" && "$(stat -c '%h' -- "$checked")" == 1 ]]
+            blob="$(git --no-replace-objects rev-parse --verify "$revision:$checked")"
+            [[ "$(git hash-object --no-filters -- "$checked")" == "$blob" ]]
+            printf 'script_blob=%s %s\n' "$blob" "$checked" >>"$archive/PROVENANCE.txt"
+          done <"$archive/HELPERS.sha256"
+          sha256sum --strict --check "$archive/HELPERS.sha256"
+          rc=0
+          timeout --signal=TERM --kill-after=5s 575s python3 -IB "$driver" "$compiler" "$positive" "$work" "$proof" \
+            --expected-compiler "$COMPILER_SHA256" >"$capture/verifier.stdout" 2>"$capture/verifier.stderr" || rc=$?
+          for log in verifier.stdout verifier.stderr; do
+            tail -c 16384 -- "$capture/$log" >"$archive/$log"
+          done
+          if [[ -e "$proof" || -L "$proof" ]]; then
+            if [[ -d "$proof" && ! -L "$proof" &&
+                  -z "$(find "$proof" -xdev ! -type f ! -type d -print -quit)" &&
+                  -z "$(find "$proof" -xdev -type f ! -links 1 -print -quit)" &&
+                  -z "$(find "$proof" -xdev -type f -size +1M -print -quit)" &&
+                  "$(du -sb -- "$proof" | cut -f1)" -le 12582912 &&
+                  "$(find "$proof" -xdev -type f | wc -l)" -le 300 ]]; then
+              mv -- "$proof" "$archive/proof"
+            else
+              printf 'Rejected nonregular or over-budget private proof.\n' >"$archive/PROOF-REFUSED.txt"
+              rc=1
+            fi
+          elif (( rc == 0 )); then
+            printf 'Missing claimed diagnostic proof.\n' >"$archive/PROOF-REFUSED.txt"
+            rc=1
+          fi
+          printf '%s\n' "$rc" >"$archive/verifier.exit-status"
+          (cd "$archive"; LC_ALL=C find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum -- >SHA256SUMS; sha256sum --strict --check SHA256SUMS)
+          printf 'retained=true\n' >>"$GITHUB_OUTPUT"
+          exit "$rc"
+      - name: Archive separate authored error identity evidence
+        if: ${{ !cancelled() && steps.diagnostics.outputs.retained == 'true' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: stock-io-read-at-least-error-identity-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/stock-io-read-at-least-error-identity-evidence
+          if-no-files-found: error
+          retention-days: 14

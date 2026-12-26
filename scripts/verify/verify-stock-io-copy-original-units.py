@@ -47,7 +47,10 @@ SECTION_OUTER_CASES = {"TestSectionReader_Max": ("section-outer", (b"::StockStri
 SECTION_READ_AT_CASES = {"TestSectionReader_ReadAt": ("section-read-at", (b"::StockStringSectionOuter::new(",))}
 SECTION_SEEK_SIZE_CASES = {"TestSectionReader_Seek": ("section-seek", ()),
                            "TestSectionReader_Size": ("section-size", ())}
-SUITES = {"section-seek-size": (SECTION_SEEK_SIZE_CASES, "two original stock io.SectionReader Seek and Size tests only"),
+READ_DATA_ERROR_CASES = {"TestReadAtLeastWithDataAndEOF": ("canonical-eof", ()),
+                         "TestReadAtLeastWithDataAndError": ("format-error", ())}
+SUITES = {"read-data-error": (READ_DATA_ERROR_CASES, "two original stock ReadAtLeast positive-data EOF and custom error tests only"),
+          "section-seek-size": (SECTION_SEEK_SIZE_CASES, "two original stock io.SectionReader Seek and Size tests only"),
           "section-read-at": (SECTION_READ_AT_CASES, "one original stock io.SectionReader.ReadAt table test only"),
           "section-outer": (SECTION_OUTER_CASES, "original stock SectionReader Max and historical direct WriteTo requalification"),
           "copy": (CASES, "five original stock external io Copy tests only"),
@@ -186,8 +189,51 @@ def assert_original_section_size(code, root, frozen, entry_lines):
             "linked SectionReader Size no longer uses the declared range")
 
 
+def assert_augmented_read_at_least(code, test_header, runtime, mode, require, header):
+    before, marker, rest = code.partition(test_header)
+    root, support, helper = rest.partition(b"fn g_testReadAtLeast(")
+    require(before.startswith(header) and marker and support and code.count(b"#[test]") == 1 and
+            before.count(b"pub struct g_dataAndErrorBuffer {") == 1 and
+            before.count(b"fn g_Read(") == 1,
+            "missing exact original test root, support or retained Read override")
+    method = before.split(b"fn g_Read(", 1)[1]
+    require(method.count(b".with(|s| s.g_Buffer.clone()).read(") == 1 and
+            method.count(b".with(|s| s.g_Buffer.clone()).len()") == 1 and
+            method.count(b".with(|s| s.g_err.clone())") == 1 and
+            b"if " in method and method.count(b" && ") >= 2 and b"return (" in method,
+            "same embedded Buffer cursor, named result or live positive-read override was dropped")
+    require(root.count(b"crate::go_io::BytesBuffer::new()") == 1 and
+            root.count(b"g_testReadAtLeast(") == 1 and
+            root.count(b"s.g_err = _g_original_status") == 1,
+            "original zero root and its one concrete status initializer were not retained")
+    if mode == "canonical-eof":
+        require(root.count(b"let _g_original_status = crate::go_io::eof();") == 1,
+                "the EOF root must keep the exact original sentinel")
+    else:
+        require(mode == "format-error" and
+                root.count(b"let _g_original_status = Some(std::rc::Rc::new(") == 1,
+                "the custom root must construct one live distinguishable error")
+    require(helper.count(b"crate::go_io::read_at_least(") == 5 and
+            helper.count(b"::g_Read(_g_read_owner.clone(), p)") == 5 and
+            helper.count(b".as_writer().write(") == 2 and
+            helper.count(b"let g_ok = true;") == 1 and
+            helper.count(b"let g_rb = g_rb.clone();") == 1 and
+            helper.count(b".with(|s| s.g_err.clone())") == 2 and
+            b"crate::go_io::unexpected_eof()" in helper and b"crate::go_io::short_buffer()" in helper and
+            b"std::rc::Rc::ptr_eq(" in helper,
+            "the original true type test, live non-EOF branch or exact native visits disappeared")
+    _, own, native = runtime.partition(b"fn read_until_minimum(")
+    _, ordinary, impl = native.partition(b"while n < min && err.is_none()")
+    ordinary_steps = [impl.find(k) for k in (b"r.read(window)", b"err = failure", b"if n >= min",
+                                             b"err = None", b"else if n > 0 && is_eof(&err)",
+                                             b"err = unexpected_eof()", b"(n, err)")]
+    require(own and ordinary and ordinary_steps[0] >= 0 and all(x < y for x, y in zip(ordinary_steps, ordinary_steps[1:])),
+            "wrong linked ordinary ReadAtLeast accumulation/error precedence")
+
+
 def active_chain(frozen, root, cases=CASES):
     mode, dispatches = cases[root]
+    read_data_error = cases is READ_DATA_ERROR_CASES
     section_outer = mode in {"section-outer", "section-read-at"}
     section_read_at = mode == "section-read-at"
     section_seek = mode == "section-seek"
@@ -199,7 +245,10 @@ def active_chain(frozen, root, cases=CASES):
             "expected one genuine generated Rust library crate")
     plan = json.loads(frozen[("go2rust-stock-external-unit.json",)])
     roots = plan["roots"]
-    if section_size:
+    if read_data_error:
+        selected_adapter = (plan.get("native_read_data_error_endpoint") == mode and
+                            "native_copy_dispatch" not in plan and "native_section_outer" not in plan)
+    elif section_size:
         selected_adapter = (plan.get("native_section_size_table_rows") == 2 and
                             "native_copy_dispatch" not in plan and "native_section_outer" not in plan)
     elif section_seek:
@@ -214,9 +263,9 @@ def active_chain(frozen, root, cases=CASES):
             [(x["kind"], x["name"], x["go"], x["package"]) for x in roots if x["selected"]]
             == [("unit", root, INPUT, EXTERNAL)] and
             plan["schema"] == "go2rust-stock-external-unit/v1" and selected_adapter and
-            plan["native_read_sites"] == (1 if section_read_at or section_seek else (2 if section_outer else 0)) and
+            plan["native_read_sites"] == (5 if read_data_error else 1 if section_read_at or section_seek else 2 if section_outer else 0) and
             (not section_read_at or plan.get("native_section_read_at_table_rows") == 12) and
-            plan["native_write_sites"] == plan["nonmatching_assertion_line"] == 0 and
+            plan["native_write_sites"] == (2 if read_data_error else 0) and plan["nonmatching_assertion_line"] == 0 and
             sorted(plan["omitted_private_inert_initializers"]) == ["pipeTests", "rSink", "wSink"] and
             re.fullmatch(r"[a-f0-9]{64}", plan["ordinary_stock_dependency_sources_sha256"]),
             f"{root}: concrete native dispatch selection or full original census differs")
@@ -281,6 +330,9 @@ def active_chain(frozen, root, cases=CASES):
                         "the original MaxInt64 window, two reads or diagnostics vanished")
             continue
         test_header = f"#[test]\nfn g_{root}() {{\n".encode()
+        if read_data_error:
+            assert_augmented_read_at_least(code, test_header, frozen[("src", "go_io.rs")], mode, require, HEADER)
+            continue
         if mode == "value-error-precedence":
             require(code.count(b"#[test]") == 1, "alternative original Copy test was emitted")
             assert_value_error_chain(code, test_header, frozen[("src", "go_io.rs")], dispatches)
@@ -305,7 +357,17 @@ def active_chain(frozen, root, cases=CASES):
                 body.count(b".write_copy_text(") == 1 and body.count(b".string()") == len(dispatches) and
                 body.count(b"if ") >= len(dispatches) and body.count(b"_g_error_line.push(67);") == len(dispatches),
                 f"{root}: original root, failing assertion or selected physical dispatcher disappeared")
-    if mode in {"value-error-precedence", "value-invalid-write-count"}:
+    if read_data_error:
+        expected_group = []
+        for name in sorted(FILES):
+            nick = "f_" + sha(name.encode())[:16]
+            rel = "ported/" + name.removesuffix(".go") + ".rs"
+            expected_group.append(f'#[cfg(test)] #[path="../../{rel}"] mod {nick};'.encode())
+            if name == INPUT:
+                expected_group.extend((f"#[cfg(test)] pub use {nick}::{{g_dataAndErrorBuffer}};".encode(),
+                                       f"#[cfg(test)] pub(crate) use {nick}::{{g_testReadAtLeast}};".encode()))
+        require(group_lines == expected_group, "unexpected original data/error module alias or work entry")
+    elif mode in {"value-error-precedence", "value-invalid-write-count"}:
         exports = "g_zeroErrReader,g_errWriter" if mode == "value-error-precedence" else "g_largeWriter"
         expected_group = []
         for name in sorted(FILES):

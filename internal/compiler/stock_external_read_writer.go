@@ -29,6 +29,7 @@ type stockExternalReadWriterPlan struct {
 	sectionSeek *stockExternalSectionSeekUnit
 	sectionSize *stockExternalSectionSizeUnit
 	bufioConstruction *stockBufioConstructionUnit
+	readDataError *stockReadDataErrorOwner
 }
 
 func exactStockDotOwner(p *Package, file *ast.File, want *types.Package) *ast.ImportSpec {
@@ -52,7 +53,7 @@ func planStockExternalReadWriter(p *Package, ioPkg, bytesPkg *types.Package, uni
 		return nil, fmt.Errorf("closed stock ReadWriter unit: %s", detail)
 	}
 	if ioPkg == nil || bytesPkg == nil || ioPkg.Path() != "io" || bytesPkg.Path() != "bytes" ||
-		exactStockDotOwner(p, file, ioPkg) == nil || unit.Recv != nil || unit.Body == nil || len(unit.Body.List) != 2 {
+		exactStockDotOwner(p, file, ioPkg) == nil || unit.Recv != nil || unit.Body == nil || (len(unit.Body.List) != 2 && len(unit.Body.List) != 3) {
 		return failed("requires the checked stock dot binding and the bounded original unit shape")
 	}
 	buffer, bOK := bytesPkg.Scope().Lookup("Buffer").(*types.TypeName)
@@ -86,10 +87,11 @@ func planStockExternalReadWriter(p *Package, ioPkg, bytesPkg *types.Package, uni
 		return failed("the buffer zero value must be addressable and unshared")
 	}
 	buf, ok := p.Info.Defs[init.Names[0]].(*types.Var)
-	if !ok || buf.Type() != buffer.Type() {
+	augmented := len(unit.Body.List) == 3
+	if !ok || !augmented && buf.Type() != buffer.Type() {
 		return failed("expected the exact zero-valued stock bytes.Buffer")
 	}
-	stmt, ok := unit.Body.List[1].(*ast.ExprStmt)
+	stmt, ok := unit.Body.List[len(unit.Body.List)-1].(*ast.ExprStmt)
 	if !ok {
 		return failed("expected the original direct support call")
 	}
@@ -100,8 +102,16 @@ func planStockExternalReadWriter(p *Package, ioPkg, bytesPkg *types.Package, uni
 	}
 	addr, ok := ast.Unparen(call.Args[1]).(*ast.UnaryExpr)
 	if !ok || addr.Op != token.AND || stockReadWriterIdent(p, addr.X) != buf ||
-		!types.Identical(p.Info.TypeOf(addr), want) {
+		!augmented && !types.Identical(p.Info.TypeOf(addr), want) {
 		return failed("expected the address of the one original local buffer")
+	}
+	var readDataError *stockReadDataErrorOwner
+	if augmented {
+		readDataError = stockReadDataOwner(p, file, buffer, ioPkg, unit, binding, buf, addr)
+		if readDataError == nil {
+			return failed("unproved concrete data/error Buffer methods or error initializer")
+		}
+		want = readDataError.pointer
 	}
 	id, ok := ast.Unparen(call.Fun).(*ast.Ident)
 	if !ok {
@@ -130,9 +140,12 @@ func planStockExternalReadWriter(p *Package, ioPkg, bytesPkg *types.Package, uni
 
 	plan := &stockExternalReadWriterPlan{
 		pkg: p, owner: ioPkg, unit: unit, helper: helper, call: call, formal: sig.Params().At(1),
-	concrete: want,
+	concrete: want, readDataError: readDataError,
 		readSites: map[*ast.CallExpr]*types.Func{},
 		writes: map[*ast.CallExpr]bool{}, sentinels: map[*ast.Ident]*types.Var{},
+	}
+	if readDataError != nil && readDataError.initEOF != nil {
+		plan.sentinels[readDataError.initEOF] = ioPkg.Scope().Lookup("EOF").(*types.Var)
 	}
 	uses := map[*ast.Ident]bool{}
 	valid := true
@@ -151,6 +164,17 @@ func planStockExternalReadWriter(p *Package, ioPkg, bytesPkg *types.Package, uni
 		case *ast.IfStmt:
 			if x.Init == nil {
 				return true
+			}
+			if readDataError != nil {
+				if readDataError.branch == nil {
+					readDataError.branch = readDataError.typeArm(ioPkg, x, plan.formal)
+					if arm := readDataError.branch; arm != nil {
+						plan.sentinels[arm.eof] = ioPkg.Scope().Lookup("EOF").(*types.Var)
+						return false // proof covers every source operand; the true arm stays retained
+					}
+				}
+				valid = false
+				return false
 			}
 			if plan.dead == nil && stockReadWriterNonmatch(p, x, plan.formal, want) {
 				// The comma-ok is false and the left operand of && is
@@ -214,7 +238,8 @@ func planStockExternalReadWriter(p *Package, ioPkg, bytesPkg *types.Package, uni
 		}
 		return valid
 	})
-	if !valid || plan.dead == nil || len(plan.readSites) == 0 || len(plan.writes) == 0 {
+	closedAssertion := plan.dead != nil || readDataError != nil && readDataError.branch != nil
+	if !valid || !closedAssertion || len(plan.readSites) == 0 || len(plan.writes) == 0 {
 		return failed("helper has an unowned interface use, effect, or unproved dynamic branch")
 	}
 	return plan, nil
@@ -286,14 +311,22 @@ func (e Emitter) stockExternalUnitIOCall(n *ast.CallExpr) (string, bool) {
 		e.markStreamIO(byteBuffer)
 		e.c.usesReaderIO, e.c.usesReadAtLeast = true, true
 		sig := fn.Type().(*types.Signature)
-		return "crate::go_io::read_at_least(" + e.object(scope.formal, scope.formal.Name()) +
-			".as_reader(), " + e.eval(n.Args[1], sig.Params().At(1).Type()) + ", " +
+		reader := e.object(scope.formal, scope.formal.Name()) + ".as_reader()"
+		if q := scope.readDataError; q != nil {
+			reader = q.nativeReader(e, scope.formal)
+		}
+		return "crate::go_io::read_at_least(" + reader +
+			", " + e.eval(n.Args[1], sig.Params().At(1).Type()) + ", " +
 			e.eval(n.Args[2], sig.Params().At(2).Type()) + ")", true
 	}
 	if scope.writes[n] {
 		e.markStreamIO(byteBuffer)
 		e.c.usesReaderIO, e.c.usesWriterIO = true, true
-		return e.object(scope.formal, scope.formal.Name()) + ".as_writer().write(" +
+		writer := e.object(scope.formal, scope.formal.Name())
+		if q := scope.readDataError; q != nil {
+			writer = q.bufferValue(e, scope.formal)
+		}
+		return writer + ".as_writer().write(" +
 			e.eval(n.Args[0], types.NewSlice(types.Typ[types.Uint8])) + ")", true
 	}
 	return "", false

@@ -2388,6 +2388,9 @@ func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	if code := e.c.stockExternalStrings.rustValueType(e, t); code != "" {
 		return code
 	}
+	if code := e.stockReadDataType(t); code != "" {
+		return code
+	}
 	if metadata := e.readOnlyReflectValueType(t); metadata != "" {
 		return metadata
 	}
@@ -2543,6 +2546,9 @@ func (e Emitter) field(n *ast.SelectorExpr) {
 	}
 }
 func (e Emitter) structDecl(a *ast.TypeSpec) string {
+	if code := e.stockReadDataRecord(a); code != "" {
+		return code
+	}
 	if code := e.embeddedBuilderDecl(a); code != "" {
 		return code
 	}
@@ -2785,6 +2791,9 @@ func (e Emitter) eval(x ast.Expr, want types.Type) string {
 	return e.evalAt(x, want, rustConditionStyle{})
 }
 func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) string {
+	if code := e.stockReadDataExpr(x); code != "" {
+		return code
+	}
 	if out := e.stockExternalUnitSentinel(x); out != "" {
 		return out
 	}
@@ -6025,6 +6034,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if e.c.privateIntSnapshotDecls[n] || e.scannerDelimiters != nil && e.scannerDelimiters.declarations[n] {
 			return ""
 		}
+		if code := e.stockReadDataStatement(n); code != "" {
+			return code
+		}
 		if code := e.defineStockExternalCopyBuffer(n); code != "" {
 			return code
 		}
@@ -6228,6 +6240,9 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		e.reject(n, "unsupported assignment "+n.Tok.String())
 	case *ast.DeclStmt:
 		if code := e.c.stockExternalStrings.emitStringDecl(e, n); code != "" {
+			return code
+		}
+		if code := e.stockReadDataStatement(n); code != "" {
 			return code
 		}
 		if out := e.emitJSONV2DynamicDecl(n); out != "" {
@@ -6874,6 +6889,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		} else if r:=e.recursivePointer(recv.Type());r!=nil {
             receiverType=e.receiverType(r.named,f)
             args=append(args,param+": crate::go_recursive_record::RecursivePtr<Self>")
+		} else if dataReader := e.stockReadDataReceiver(f, recv); dataReader != "" {
+			receiverType = dataReader
+			args = append(args, param+": crate::go_ptr::Ptr<Self>")
 		} else if el := e.ptrElem(recv.Type()); el != nil {
 			receiverType = e.receiverType(el, f)
 			e.c.usesPtr = true
