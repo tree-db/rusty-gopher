@@ -33,6 +33,7 @@ type typedIRAtomicPointerSliceUse struct {
     alias *typedIRAtomicPointerSliceLocal
     shape *ast.CallExpr
     index *ast.IndexExpr
+    indexPlan *typedIRCheckedPureIntegerExpressionSource
     address ast.Node
 }
 func(u *typedIRAtomicPointerSliceUse) source()ast.Expr{
@@ -186,32 +187,10 @@ func(q *typedIRAtomicUint64Provider) pointerSliceFrameWithField(f *IRFunction,fi
     }
     for _,local:=range result.locals{if local.decl==nil||local.lhs==nil{return sourceFail(f.Decl)}}
 
-    // The field-scoped source proof knows its admitted index syntax.
-    // Locate deliberate unsupported source forms here, while the
-    // later actual producer/order/place proof remains an invariant
-    // check and cannot relabel mismatched IR as source refusal.
-    indexSource:=func(expr ast.Expr)bool{
-        t:=info.TypeOf(expr)
-        if t==nil{return false}
-        basic,ok:=t.Underlying().(*types.Basic)
-        if !ok||basic.Info()&types.IsInteger==0{return false}
-        switch x:=expr.(type){
-        case *ast.BasicLit:
-            if x.Kind!=token.INT{return false}
-            cv:=info.Types[x].Value
-            if cv==nil{return false}
-            _,ok:=constant.Int64Val(cv)
-            return ok
-        case *ast.Ident:
-            obj,ok:=info.Uses[x].(*types.Var)
-            if !ok||obj==nil||!types.Identical(obj.Type(),t){return false}
-            id:=b.locals[f.Instance][obj]
-            row:=symbol(id)
-            if row==nil||row.Object!=obj||row.Global||row.External{return false}
-            for _,local:=range f.Locals{if local==id{return true}}
-        }
-        return false
-    }
+    // Reusable checked integer-expression plan: unsupported source
+    // forms are located here in the existing field-scoped domain.
+    // The separate actual evaluated SSA-region proof below must
+    // still rejoin the exact sampled header, index, and address.
     uses:=map[IRSpan]*typedIRAtomicPointerSliceUse{}
     for node,parent:=range parents{
         id,ok:=node.(*ast.Ident)
@@ -236,7 +215,8 @@ func(q *typedIRAtomicUint64Provider) pointerSliceFrameWithField(f *IRFunction,fi
             use.shape=x
         case *ast.IndexExpr:
             if x.X!=id||!types.Identical(info.TypeOf(x),local.owner.named){return sourceFail(node)}
-            if field!=nil&&!indexSource(x.Index){return sourceFail(x.Index)}
+            use.indexPlan=typedIRCheckedPureIntegerExpressionFor(p,b,f,x.Index)
+            if use.indexPlan==nil{return sourceFail(x.Index)}
             // Only a checked address of an indexed owner or the direct
             // sampled canonical pointer method at that original index.
             switch a:=parents[x].(type){
@@ -277,7 +257,8 @@ func(q *typedIRAtomicUint64Provider) pointerSliceFrameWithField(f *IRFunction,fi
                 use.shape=x
             case *ast.IndexExpr:
                 if x.X!=selector||!types.Identical(info.TypeOf(x),header.parent.shape.owner.named){return sourceFail(x)}
-                if !indexSource(x.Index){return sourceFail(x.Index)}
+                use.indexPlan=typedIRCheckedPureIntegerExpressionFor(p,b,f,x.Index)
+                if use.indexPlan==nil{return sourceFail(x.Index)}
                 switch a:=parents[x].(type){
                 case *ast.UnaryExpr:
                     if a.Op!=token.AND||a.X!=x||!types.Identical(info.TypeOf(a),header.parent.shape.owner.pointer){return sourceFail(a)}
@@ -406,35 +387,10 @@ func(q *typedIRAtomicUint64Provider) pointerSliceFrameWithField(f *IRFunction,fi
         accepted[value]=true
     }
 
-    // Exact source-tied constant or direct ordinary local integer
-    // index sampled immediately after its header and immediately
-    // before the actual owner address. No moved-load across a write.
-    indexMatches:=func(site typedIRAtomicPointerSliceSite,expr ast.Expr,value IRValueID)bool{
-        if site.block!=f.Entry||site.instr.Span!=p.SpanNode(expr)||len(site.instr.Results)!=1||
-            site.instr.Results[0]!=value||value==0||int(value)>=len(f.Values){return false}
-        actual:=goType(f.Values[value].Type)
-        if actual==nil{return false}
-        basic,ok:=actual.Underlying().(*types.Basic)
-        if !ok||basic.Info()&types.IsInteger==0{return false}
-        switch x:=expr.(type){
-        case *ast.BasicLit:
-            if x.Kind!=token.INT||site.instr.Op!=IRConst||site.instr.Constant==nil{return false}
-            cv:=info.Types[x].Value
-            if cv==nil{return false}
-            n,ok:=constant.Int64Val(cv);m,ok2:=constant.Int64Val(site.instr.Constant)
-            return ok&&ok2&&n==m
-        case *ast.Ident:
-            obj,ok:=info.Uses[x].(*types.Var)
-            if !ok||obj==nil||!types.Identical(obj.Type(),actual)||site.instr.Op!=IRLoad||len(site.instr.Places)!=1{return false}
-            pid:=site.instr.Places[0]
-            if pid==0||int(pid)>=len(f.Places){return false}
-            place:=f.Places[pid];sym:=symbol(place.Symbol)
-            if sym==nil||sym.Object!=obj||sym.Global||sym.External||b.locals[f.Instance][obj]!=place.Symbol||
-                place.Kind!=IRPlaceSymbol||place.Span!=p.SpanNode(x)||place.Parent!=0||place.Base!=0{return false}
-            for _,s:=range f.Locals{if s==place.Symbol{return true}}
-        }
-        return false
-    }
+    // The actual header is sampled before the complete evaluated
+    // pure integer region, and the actual indexed address immediately
+    // follows that region. No result or expression is re-evaluated
+    // when a retained method or saved element address is later used.
     for _,place:=range f.Places[1:]{
         if result.values[place.Index]{return fail()}
         if !result.values[place.Base]{continue}
@@ -444,8 +400,9 @@ func(q *typedIRAtomicUint64Provider) pointerSliceFrameWithField(f *IRFunction,fi
             place.Span!=p.SpanNode(use.index)||place.Type!=use.owner().id||
             place.Index==0||accepted[place.Base]{return fail()}
         base,index:=valueSites[place.Base],allSites[place.Index]
-        if base.block!=f.Entry||use.initializedAt()>=base.index||
-            index.index!=base.index+1||!indexMatches(index,use.index.Index,place.Index){return fail()}
+        if base.block!=f.Entry||index.block!=base.block||use.initializedAt()>=base.index||use.indexPlan==nil||
+            use.indexPlan.expression!=use.index.Index||
+            !use.indexPlan.matchesActualRegion(base.block,base.index+1,index.index,place.Index,place.ID){return fail()}
         count:=0
         for _,bb:=range f.Blocks[1:]{for j,i:=range bb.Instrs{for _,id:=range i.Places{
             if id!=place.ID{continue}

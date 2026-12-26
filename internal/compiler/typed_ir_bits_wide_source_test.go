@@ -92,6 +92,7 @@ func main(){
             if err!=nil{t.Fatal(err)}
             if q.stock!=stock||!q.ownsStandardImport(pkg,stock){t.Fatal("different actual stock owner")}
             seen:=map[string]int{}
+            controlWrappers:=map[string]string{}
             discarded:=0
             otherKindRefusals:=0
             for _,f:=range p.Functions{
@@ -119,7 +120,7 @@ func main(){
                             expression=fmt.Sprintf("{ let __rg_product = (%s as %s) * (%s as %s); ((__rg_product >> %d) as %s, __rg_product as %s) }",x,wide,y,wide,w,word,word)
                         }else{
                             if len(ins.Inputs)!=3{t.Fatal("different actual add/sub arity")}
-                            expression=fmt.Sprintf("{ let (__rg_partial, __rg_first) = %s.%s(%s); let (__rg_result, __rg_second) = __rg_partial.%s(%s); (__rg_result, ((__rg_first || __rg_second) as %s)) }",x,method,y,method,e.value(ins.Inputs[2]),word)
+                            expression=fmt.Sprintf("{ let (__rg_partial, __rg_first) = %s.%s(%s); let (__rg_result, __rg_second) = __rg_partial.%s(%s); (__rg_result, ((__rg_first | __rg_second) as %s)) }",x,method,y,method,e.value(ins.Inputs[2]),word)
                         }
                         want:="let _ = "+expression+";\n"
                         if len(ins.Results)==2{
@@ -132,6 +133,24 @@ func main(){
                         }else if len(ins.Results)==0{discarded++}else{t.Fatal("different actual tuple convention")}
                         got,handled,err:=q.instruction(e,ins)
                         if !handled||err!=nil||got!=want{t.Fatalf("actual %s: emitted %q, want %q: %v",name,got,want,err)}
+                        if arch=="amd64"&&method!="multiply"&&len(ins.Results)==2{
+                            wrapperName:="rg_bits_"+strings.ToLower(name)
+                            if controlWrappers[wrapperName]==""{
+                                args:=[]string{}
+                                registers:=map[IRValueID]bool{}
+                                for _,id:=range ins.Inputs{
+                                    if registers[id]{t.Fatal("wide control wrapper needs independent checked operands")}
+                                    registers[id]=true
+                                    args=append(args,e.value(id)+": "+word)
+                                }
+                                for _,id:=range ins.Results{
+                                    if registers[id]{t.Fatal("wide control wrapper needs separate actual result slots")}
+                                    registers[id]=true
+                                }
+                                first,second:=e.value(ins.Results[0]),e.value(ins.Results[1])
+                                controlWrappers[wrapperName]=fmt.Sprintf("#[no_mangle] pub fn %s(%s) -> (%s, %s) { let %s: %s; let %s: %s; %s (%s, %s) }\n",wrapperName,strings.Join(args,", "),word,word,first,word,second,word,got,first,second)
+                            }
+                        }
                         wrong:=ins;wrong.Inputs=ins.Inputs[:len(ins.Inputs)-1]
                         if _,err:=q.checkCall(f,wrong);err==nil{t.Fatal("missing wide operand admitted")}
                         wrong=ins;wrong.Op=IRFuncRef
@@ -158,6 +177,9 @@ func main(){
                 if seen[name]!=want{t.Fatalf("actual %s call census %d want %d",name,seen[name],want)}
             }
             if discarded!=1||otherKindRefusals<9{t.Fatal("missing actual discard or wrong-identity controls",discarded,otherKindRefusals)}
+            if arch=="amd64"{
+                t.Run("emitted_control",func(t *testing.T){typedIRBitsCheckWideControlAssembly(t,controlWrappers)})
+            }
         })
     }
 }

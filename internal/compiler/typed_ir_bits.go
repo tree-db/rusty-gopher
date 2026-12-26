@@ -305,11 +305,11 @@ func(q *typedIRBitsProvider) instruction(e irRustEmitter,i IRInstr)(string,bool,
         }else{
             // Go documents carry/borrow inputs as 0 or 1. For that
             // domain the two overflowing operations' flags combine by
-            // OR; their sum is at most one. Outside that documented
+            // eager boolean OR; their sum is at most one. Outside that documented
             // domain no Go behavior is promised by this mapping.
             op:="overflowing_add"
             if intrinsic.method=="wide_sub"{op="overflowing_sub"}
-            expression=fmt.Sprintf("{ let (__rg_partial, __rg_first) = %s.%s(%s); let (__rg_result, __rg_second) = __rg_partial.%s(%s); (__rg_result, ((__rg_first || __rg_second) as %s)) }",x,op,y,op,e.value(i.Inputs[2]),inputRust)
+            expression=fmt.Sprintf("{ let (__rg_partial, __rg_first) = %s.%s(%s); let (__rg_result, __rg_second) = __rg_partial.%s(%s); (__rg_result, ((__rg_first | __rg_second) as %s)) }",x,op,y,op,e.value(i.Inputs[2]),inputRust)
         }
     default:return "",true,irUnsupported(i.Span,"unsupported math/bits scalar operation")
     }
