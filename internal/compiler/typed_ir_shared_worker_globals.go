@@ -76,10 +76,13 @@ func prepareTypedIRWorkerGlobalsWithRegion(p *IRProgram,q *typedIRInterfacePlann
                 if _,dup:=fr.spawns[k];dup{return nil,false}
                 copied:=i;copied.Inputs=slices.Clone(i.Inputs);fr.spawns[k]=typedIRFrozenArraySpawn{instruction:copied}
                 if prior:=workerSpans[i.Span];prior!=nil{return nil,false};workerSpans[i.Span]=w
-            case IRGoMethod,IRGoIndirect,IRDefer,IRFuncRef,IRMethodRef,IRMakeClosure:
+            case IRMethodRef:
+                if region.immediateMethodTarget(f,b.ID,at,i)!=nil{continue}
+                return nil,false
+            case IRGoMethod,IRGoIndirect,IRDefer,IRFuncRef,IRMakeClosure:
                 return nil,false
             case IRCall:
-                if calls.call(f,b.ID,at,i)||region.at(f,b.ID,at,i)&&region.owns(p.Function(i.Symbol)){continue}
+                if calls.call(f,b.ID,at,i)||region.at(f,b.ID,at,i)&&region.owns(p.Function(i.Symbol))||region.immediateMethodTarget(f,b.ID,at,i)!=nil{continue}
                 // No transitive worker/global/callable effects. Stock scalar
                 // conversions are already lowered to IRConvert.
                 if i.Callee!=0||i.Symbol==0||int(i.Symbol)>=len(p.Symbols)||p.Symbols[i.Symbol].Kind!=IRSymbolBuiltin{return nil,false}

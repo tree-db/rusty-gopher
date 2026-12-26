@@ -165,6 +165,9 @@ def parity(cli):
         initialized_library_public_guide_smoke(cli, env, native, tools/"cargo", guide_alias)
         native_join_tls_smoke(cli, env, native, tools/"rustc", w)
         generated_carrier_compile_only(cli, env, native, tools/"cargo", w)
+        from runpy import run_path
+        manual_smoke = run_path(str(ROOT / "tooling/ci/manual_imported_library_smoke.py"))["run_manual_imported_library_smoke"]
+        manual_smoke(ROOT, cli, env, native, tools/"cargo", w, run, check)
 
 
 def initialized_library_public_guide_smoke(cli, go_env, rust_env, cargo, work):
