@@ -266,11 +266,37 @@ func TestTypedIRNominalRecordPointerConversionCurrentSourceBoundary(t *testing.T
         return false
     }
     storeCount,comparisonCount:=0,0
+    storeCounts:=map[IRSpan]int{}
+    comparisonCounts:=map[IRSpan]int{}
     for _,bb:=range main.Blocks[1:]{for j,i:=range bb.Instrs{
         if source:=stores[i.Span];source!=nil&&i.Op==IRStore{
-            if len(i.Places)!=1||!placeSource(source.Lhs[0],i.Places[0],bb.ID,j){
+            if len(i.Places)!=1||len(i.Inputs)!=1||len(source.Rhs)!=1||!placeSource(source.Lhs[0],i.Places[0],bb.ID,j){
                 t.Fatal("actual original converted pointer field or indexed header store provenance")
             }
+            checked:=info.Types[source.Rhs[0]].Value
+            value:=i.Inputs[0]
+            if checked==nil||checked.Kind()!=constant.Int||value==0||int(value)>=len(main.Values){
+                t.Fatal("actual checked typed alias mutation RHS literal")
+            }
+            valueType:=main.Values[value].Type
+            placeType:=main.Places[i.Places[0]].Type
+            if valueType==0||placeType==0||int(valueType)>=len(p.Types)||int(placeType)>=len(p.Types)||
+                !types.Identical(p.Types[valueType].Go,p.Types[placeType].Go){
+                t.Fatal("actual typed literal stored in matching converted field/place")
+            }
+            producers:=0
+            for _,producerBlock:=range main.Blocks[1:]{for k,producer:=range producerBlock.Instrs{
+                for _,result:=range producer.Results{if result==value{
+                    if producerBlock.ID!=bb.ID||k>=j||producer.Op!=IRConst||len(producer.Results)!=1||
+                        producer.Span!=p.SpanNode(source.Rhs[0])||producer.Constant==nil||
+                        producer.Constant.Kind()!=constant.Int||!constant.Compare(producer.Constant,token.EQL,checked){
+                        t.Fatal("actual one evaluated original alias-mutation literal before store")
+                    }
+                    producers++
+                }}
+            }}
+            if producers!=1{t.Fatal("actual unique checked source RHS producer")}
+            storeCounts[i.Span]++
             storeCount++
         }
         if source:=compares[i.Span];source!=nil&&(i.Op==IRBinary||i.Op==IRIsNil){
@@ -285,10 +311,13 @@ func TestTypedIRNominalRecordPointerConversionCurrentSourceBoundary(t *testing.T
                     t.Fatal("actual converted-back and original pointer slots sampled for identity")
                 }
             }
+            comparisonCounts[i.Span]++
             comparisonCount++
         }
     }}
     if storeCount!=3||comparisonCount!=2{t.Fatal("actual complete alias and pointer comparison IR observations")}
+    for span:=range stores{if storeCounts[span]!=1{t.Fatal("actual exactly one validated IRStore for each source mutation",span,storeCounts[span])}}
+    for span:=range compares{if comparisonCounts[span]!=1{t.Fatal("actual exactly one validated comparison for each original source observation",span,comparisonCounts[span])}}
     if e=verifyTypedIRFunction(p,main);e!=nil{t.Fatal("actual independently verified ordinary local typed IR",e)}
     // Record the real current renderer boundary, derived from both
     // selected concrete Go pointee carriers. Do not accept a different
