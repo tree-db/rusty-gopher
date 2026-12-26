@@ -7068,6 +7068,12 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		if code == "" {
 			e.reject(f, "prepared recursive callback root lacks its exact active source ticket")
 		}
+	} else if q := e.c.recursiveIntExample; isTest && q != nil && q.liveUnits[f] != nil {
+		e.useTestCell = true
+		code = q.liveUnits[f].render(e)
+		if code == "" {
+			e.reject(f, "prepared recursive live-owner unit lacks its exact active source ticket")
+		}
 	} else if q := e.c.recursiveIntExample; isTest && q != nil && q.tableUnits[f] != nil {
 		// Eager rows retain original owner pointers; each synchronous
 		// child failure feeds the ordinary selected root's failure cell.
@@ -7616,7 +7622,7 @@ func (c *Compiler) emit() {
 							body.WriteString("#[cfg(test)]\n" + code)
 							if q.sliceAssert != nil && d == q.sliceAssert.decl {
 								specLedger = append(specLedger, &genericSpec{Package: p.ImportPath, Function: d.Name.Name,
-									TypeArgs: []string{"int"}, Symbol: name(d.Name.Name) + "_int", TestOnly: true})
+									TypeArgs: []string{"int"}, Symbol: q.sliceAssert.intSymbol(), TestOnly: true})
 							}
 							continue
 						}

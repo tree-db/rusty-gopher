@@ -26,6 +26,7 @@ type recursiveIntExample struct {
 	unit       *preparedRecursiveOuterReadPairUnit
 	eachUnit   *preparedRecursiveOuterEachUnit
 	tableUnits map[*ast.FuncDecl]*preparedRecursiveOuterPointerTableUnit
+	liveUnits map[*ast.FuncDecl]*preparedRecursiveOuterLiveUnit
 	sliceAssert *preparedRecursiveOuterSliceAssertion
 	unitDocs   map[*ast.FuncDecl]*recursiveOuterIntExample
 }
@@ -39,7 +40,7 @@ type recursiveIntExampleCall struct {
 }
 
 func (c *Compiler) collectRecursiveIntExamples() {
-	if (!c.stdoutExampleSelection && !(c.unitExamplesSelection && len(c.testRoots) >= 1 && len(c.testRoots) <= 6)) ||
+	if (!c.stdoutExampleSelection && !(c.unitExamplesSelection && len(c.testRoots) >= 1 && len(c.testRoots) <= 8)) ||
 		!c.standardFmtErrors || c.rustLayout != nil || len(c.pkgs) != 2 || len(c.testExamples) == 0 || len(c.testExamples) > 16 {
 		return
 	}
@@ -333,7 +334,7 @@ func (q *recursiveIntExample) ownsFunction(p *Package, f *ast.FuncDecl) bool {
 	return q.impl == p && q.bodies[f] != "" || q.ownsRoot(p, f) ||
 		q.p == p && q.outer != nil && (q.outer.producer.bodies[f] != "" || q.unitDocs[f] != nil ||
 			q.unit != nil && (q.unit.empty == f || q.unit.seeded == f) ||
-			q.eachUnit != nil && q.eachUnit.root == f || q.tableUnits[f] != nil ||
+			q.eachUnit != nil && q.eachUnit.root == f || q.tableUnits[f] != nil || q.liveUnits[f] != nil ||
 			q.sliceAssert != nil && q.sliceAssert.decl == f)
 }
 

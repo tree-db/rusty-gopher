@@ -216,7 +216,7 @@ func (c *Compiler) retainedRecursiveOuterExamples(p *Package, file *ast.File, in
 			if c.unitExamplesSelection {
 				switch {
 				case c.testRoots[f]:
-					if len(q.units) == 6 {
+					if len(q.units) == 8 {
 						return nil
 					}
 					q.units = append(q.units, d)
@@ -437,7 +437,9 @@ func (c *Compiler) prepareRecursiveOuterIntExample() *recursiveIntExample {
 					return nil
 				}
 				var tables []*preparedRecursiveOuterPointerTableUnit
+				var live []*preparedRecursiveOuterLiveUnit
 				q.tableUnits = make(map[*ast.FuncDecl]*preparedRecursiveOuterPointerTableUnit)
+				q.liveUnits = make(map[*ast.FuncDecl]*preparedRecursiveOuterLiveUnit)
 				q.sliceAssert = inventory.sliceAssert
 				for _, unit := range otherRoots {
 					if entry := prepareRecursiveOuterEachUnit(p, test, unit, ownerPlan, roles, q.unit.seed); entry != nil {
@@ -447,17 +449,18 @@ func (c *Compiler) prepareRecursiveOuterIntExample() *recursiveIntExample {
 						q.eachUnit = entry
 						continue
 					}
-					if len(tables) == 4 {
-						return nil
+					if entry := prepareRecursiveOuterPointerTableUnit(p, test, unit, ownerPlan, roles, q.unit, q.sliceAssert); entry != nil {
+						if len(tables)==4 {return nil}
+						q.tableUnits[unit] = entry
+						tables = append(tables, entry)
+						continue
 					}
-					entry := prepareRecursiveOuterPointerTableUnit(p, test, unit, ownerPlan, roles, q.unit, q.sliceAssert)
-					if entry == nil {
-						return nil
-					}
-					q.tableUnits[unit] = entry
-					tables = append(tables, entry)
+					entry:=prepareRecursiveOuterLiveUnit(p,test,unit,ownerPlan,roles,family,q.unit)
+					if entry==nil||len(live)==2 {return nil}
+					q.liveUnits[unit]=entry
+					live=append(live,entry)
 				}
-				if !closesRecursiveOuterUnitFactoryUses(p, q.unit, q.eachUnit, tables...) ||
+				if !closesRecursiveOuterUnitFactoryUsesWithLive(p, q.unit, q.eachUnit, tables, live) ||
 					!closesRecursiveOuterSliceHelperUses(p, q.sliceAssert, tables...) {
 					return nil
 				}

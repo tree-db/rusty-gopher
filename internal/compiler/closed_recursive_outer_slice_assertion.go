@@ -205,9 +205,15 @@ func (q *preparedRecursiveOuterSliceAssertion) concreteCaller(call *ast.CallExpr
 // the existing go_slice plain-int formatter and bind this exact helper
 // in the same retained physical test file; no helper/runtime is installed
 // by preparation alone. Return exits this helper, not the enclosing child.
+func (q *preparedRecursiveOuterSliceAssertion) intSymbol() string {
+	if q==nil||q.fn==nil{return ""}
+	// The reserved prefix is outside the Go name mangling namespace.
+	// A user factory or child local can never acquire this symbol.
+	return "__rg_recursive_outer_slice_assert_"+name(q.fn.Name())+"_int"
+}
 func (q *preparedRecursiveOuterSliceAssertion) intBody() string {
 	if q==nil||q.fn==nil||q.lengthDiagnostic==""||q.valueDiagnostic==""{return ""}
-	return fmt.Sprintf("fn %s_int(_g_child: &std::cell::Cell<bool>, _g_got: crate::go_slice::Slice<i64>, _g_want: crate::go_slice::Slice<i64>) {\nif _g_got.len() != _g_want.len() { %s }\nlet _g_range_end = _g_got.len();\nfor _g_index in 0.._g_range_end {\nlet _g_index = usize::try_from(_g_index).expect(\"index out of range\");\nlet _g_value = _g_got.get(_g_index);\nif _g_value != _g_want.get(_g_index) { %s }\n}\n}\n", name(q.fn.Name()),q.lengthDiagnostic,q.valueDiagnostic)
+	return fmt.Sprintf("fn %s(_g_child: &std::cell::Cell<bool>, _g_got: crate::go_slice::Slice<i64>, _g_want: crate::go_slice::Slice<i64>) {\nif _g_got.len() != _g_want.len() { %s }\nlet _g_range_end = _g_got.len();\nfor _g_index in 0.._g_range_end {\nlet _g_index = usize::try_from(_g_index).expect(\"index out of range\");\nlet _g_value = _g_got.get(_g_index);\nif _g_value != _g_want.get(_g_index) { %s }\n}\n}\n", q.intSymbol(),q.lengthDiagnostic,q.valueDiagnostic)
 }
 
 // A private specialization is emitted only when every typed reference

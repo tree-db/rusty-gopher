@@ -171,7 +171,7 @@ func (b *recursivePointerTableBody) helperCall(call *ast.CallExpr) string {
 	q.helperUse=id
 	// Go passes both source headers by value. The actual helper reads
 	// both backing stores and returns only from its own current call.
-	return name(q.helper.fn.Name())+"_int(_g_child, "+name(got.Name())+".clone(), _g_row_want.clone())"
+	return "self::"+q.helper.intSymbol()+"(_g_child, "+name(got.Name())+".clone(), _g_row_want.clone())"
 }
 
 func (b *recursivePointerTableBody) diagnostic(call *ast.CallExpr) string {

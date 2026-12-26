@@ -260,6 +260,9 @@ func prepareRecursiveOuterReadPairBody(p *Package, test *ast.File, root *ast.Fun
 // Each selected root may lend only its exact original factory identifier.
 // A second root cannot open an unaccounted producer use.
 func closesRecursiveOuterUnitFactoryUses(p *Package, q *preparedRecursiveOuterReadPairUnit, each *preparedRecursiveOuterEachUnit, tables ...*preparedRecursiveOuterPointerTableUnit) bool {
+	return closesRecursiveOuterUnitFactoryUsesWithLive(p,q,each,tables,nil)
+}
+func closesRecursiveOuterUnitFactoryUsesWithLive(p *Package,q *preparedRecursiveOuterReadPairUnit,each *preparedRecursiveOuterEachUnit,tables []*preparedRecursiveOuterPointerTableUnit,live []*preparedRecursiveOuterLiveUnit)bool{
 	if p == nil || p.Info == nil || q == nil || q.empty == nil || q.seeded == nil || q.seed == nil {
 		return false
 	}
@@ -292,6 +295,16 @@ func closesRecursiveOuterUnitFactoryUses(p *Package, q *preparedRecursiveOuterRe
 				return false
 			}
 			extra[id] = true
+		}
+	}
+	if len(live)>2 {return false}
+	for _,entry:=range live{
+		if entry==nil||entry.p!=p||entry.file!=q.file||entry.factories!=q||
+			entry.root==nil||roots[entry.root]||len(entry.factoryUses)!=2{return false}
+		roots[entry.root]=true
+		for id,fn:=range entry.factoryUses{
+			if id==nil||extra[id]||q.uses[id]||fn!=emptyFn&&fn!=seededFn||p.Info.Uses[id]!=fn{return false}
+			extra[id]=true
 		}
 	}
 	for id, used := range p.Info.Uses {

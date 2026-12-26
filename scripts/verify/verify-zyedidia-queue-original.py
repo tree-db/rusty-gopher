@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Qualify the whole native Zyedidia Queue suite and eleven linked Rust original roots."""
+"""Qualify the whole native Zyedidia Queue suite and thirteen linked Rust original roots."""
 
 import argparse
 import hashlib
@@ -46,7 +46,11 @@ NATIVE_CHILDREN = {
 UNIT = "TestQueueTryPeek"
 EACH_UNIT = "TestQueueEach"
 TABLE_UNITS = ("TestQueueEmpty", "TestQueueClear", "TestQueueDequeueAll", "TestQueuePeekAll")
-RUST_UNITS = {UNIT, EACH_UNIT, *TABLE_UNITS}
+LIVE_CHILDREN = {
+    "TestQueueEnqueue": ("empty queue", "non-empty queue"),
+    "TestQueueTryDequeue": ("false on empty queue", "non-empty queue"),
+}
+RUST_UNITS = {UNIT, EACH_UNIT, *TABLE_UNITS, *LIVE_CHILDREN}
 RAW_TABLE_CHILDREN = ("empty queue", "non-empty queue")
 RAW_UNIT_CHILDREN = ("panics on empty queue", "non-empty queue")
 UNIT_TRACE = b"".join(b"GO2RUST_SUBTEST_PASS_V1\t" + case.encode("ascii").hex().encode("ascii") + b"\n"
@@ -254,7 +258,7 @@ def bind_rust(frozen, golden):
         if is_test:
             assert sorted(tests) == sorted(("g_" + t).encode() for t in EXAMPLES | RUST_UNITS)
             assert b"crate::go_example::run(" in original
-            assert original.count(b"crate::go_subtest::run(") == 6
+            assert original.count(b"crate::go_subtest::run(") == 6 + 2 * len(LIVE_CHILDREN)
             assert original.count(b"::g_TryPeek(") == 2
             assert original.count(b".to_edge()") == 1 and original.count(b".update_edge(") == 1
             assert original.count(b".load_edge(") == 1
@@ -262,9 +266,10 @@ def bind_rust(frozen, golden):
             # Both typed helpers belong to the physical original test
             # leaf. Their local calls must never borrow a facade symbol
             # that could collide with a specialized production name.
-            for factory in (b"g_emptyQueue", b"g_nonEmptyQueue"):
+            # Exact declaration plus all fifteen source-proven use sites.
+            for factory, uses in ((b"g_emptyQueue", 7), (b"g_nonEmptyQueue", 8)):
                 assert original.count(b"\nfn " + factory + b"()") == 1
-                assert original.count(b" = " + factory + b"(); ") == 5
+                assert original.count(factory + b"()") == uses + 1
                 assert b"pub(crate) fn " + factory + b"()" not in original
                 assert factory not in frozen[group.parts]
             for unit in RUST_UNITS:
@@ -291,21 +296,51 @@ def bind_rust(frozen, golden):
                                 b"::g_Empty(_g_row_owner.clone())", b"g_length != 0i64", b"g_empty != true"]
                 elif table == "TestQueueDequeueAll":
                     markers += [b"::g_DequeueAll(_g_row_owner.clone())", b"::g_Len(_g_row_owner.clone())",
-                                b"g_assertSlices_int(_g_child, g_got.clone(), _g_row_want.clone())", b"g_lenAfter != 0i64"]
+                                b"self::__rg_recursive_outer_slice_assert_g_assertSlices_int(_g_child, g_got.clone(), _g_row_want.clone())", b"g_lenAfter != 0i64"]
                 else:
                     assert table == "TestQueuePeekAll"
                     markers += [b"::g_Len(_g_row_owner.clone())", b"::g_PeekAll(_g_row_owner.clone())",
-                                b"::g_Len(_g_row_owner.clone())", b"g_assertSlices_int(_g_child, g_got.clone(), _g_row_want.clone())",
+                                b"::g_Len(_g_row_owner.clone())", b"self::__rg_recursive_outer_slice_assert_g_assertSlices_int(_g_child, g_got.clone(), _g_row_want.clone())",
                                 b"g_lenBefore != g_lenAfter"]
                 if table.endswith("All"):
                     assert body.index(b"g_emptyQueue()") < body.index(b"Slice::<i64>::literal(vec![])") < body.index(b"g_nonEmptyQueue()") < body.index(b"Slice::<i64>::literal(vec![1i64,2i64])") < body.index(b" in _g_cases")
                 cursor = 0
                 for token in markers + [b"_g_child.set(true)", b"_g_failed.set(true)"]:
                     cursor = body.index(token, cursor) + len(token)
-            assert original.count(b"\nfn g_assertSlices_int(") == 1
-            assert original.count(b"g_assertSlices_int(_g_child, ") == 2
-            assert b"g_assertSlices_int" not in frozen[group.parts]
-            helper_body = original.split(b"\nfn g_assertSlices_int(", 1)[1]
+                assert b"}); if !_g_ok { _g_failed.set(true); }\n}" in body
+            # Both real direct-owner roots retain the exact two child
+            # calls, same live node identities and tuple result ordering.
+            for unit in LIVE_CHILDREN:
+                marker = ("#[test]\nfn g_" + unit + "()").encode()
+                assert original.count(marker) == 1
+                body = original.split(marker, 1)[1].split(b"#[test]", 1)[0]
+                assert body.count(b"crate::go_subtest::run(") == 2
+                assert body.count(b"}); if !_g_ok { _g_failed.set(true); }") == 2
+                assert body.count(b"g_emptyQueue()") == body.count(b"g_nonEmptyQueue()") == 1
+                if unit == "TestQueueEnqueue":
+                    markers = [b"g_emptyQueue()", b"::g_Enqueue(", b"::g_Len(",
+                               b"g_Front.clone()", b".is_nil()", b"g_Value",
+                               b"g_Back.clone()", b".is_nil()", b"g_Front.clone()", b" != ", b"g_Back.clone()",
+                               b"g_nonEmptyQueue()", b"::g_Enqueue(", b"::g_Len(", b"g_Value", b"g_Back.clone()",
+                               b".is_nil()", b"g_Value"]
+                else:
+                    markers = [b"g_emptyQueue()", b"::g_TryDequeue(", b"let mut g_value =", b"let mut g_got =",
+                               b"let mut g_want =", b"g_got != g_want", b"g_nonEmptyQueue()", b"::g_TryDequeue(",
+                               b"let mut g_gotValue =", b"let mut g_gotOk =", b"g_Front.clone()", b"g_Value",
+                               b"::g_Len(", b"::g_Empty(", b"::g_TryDequeue(", b"g_gotValue =", b"g_gotOk =",
+                               b"::g_Empty(", b"::g_Len("]
+                cursor = 0
+                for token in markers:
+                    cursor = body.index(token, cursor) + len(token)
+            assert original.count(b"\nfn __rg_recursive_outer_slice_assert_g_assertSlices_int(") == 1
+            assert original.count(b"self::__rg_recursive_outer_slice_assert_g_assertSlices_int(_g_child, ") == 2
+            assert b"__rg_recursive_outer_slice_assert_g_assertSlices_int" not in frozen[group.parts]
+            ledger = json.loads(frozen[("go2rust-specializations.json",)])
+            helper_specs = [r for r in ledger if r["package"] == PACKAGE and r["function"] == "assertSlices"]
+            assert len(helper_specs) == 1
+            assert helper_specs[0]["go_type_args"] == ["int"] and helper_specs[0]["test_only"] is True
+            assert helper_specs[0]["rust_symbol"] == "__rg_recursive_outer_slice_assert_g_assertSlices_int"
+            helper_body = original.split(b"\nfn __rg_recursive_outer_slice_assert_g_assertSlices_int(", 1)[1]
             markers = [b"_g_got.len() != _g_want.len()", b"append_print_ints(&mut _g_text, &_g_got)",
                        b"append_print_ints(&mut _g_text, &_g_want)", b"return;", b"_g_got.get(_g_index)",
                        b"_g_value != _g_want.get(_g_index)", b"append_print_ints(&mut _g_text, &_g_got)",
@@ -413,6 +448,13 @@ def qualify(opt, sessions):
                             row.get("Test", "").startswith(unit + "/")]
                 assert children == [unit + "/" + name.replace(" ", "_") for name in RAW_TABLE_CHILDREN]
                 native_table_children[unit] = children
+            native_live_children = {}
+            for unit, labels in LIVE_CHILDREN.items():
+                children = [row["Test"] for line in events.splitlines()
+                            if (row := json.loads(line))["Action"] == "pass" and
+                            row.get("Test", "").startswith(unit + "/")]
+                assert children == [unit + "/" + name.replace(" ", "_") for name in labels]
+                native_live_children[unit] = children
             state["native"] = {"roots_passed": sorted(ORIGINAL_UNITS | EXAMPLES), "children_passed": sorted(NATIVE_CHILDREN),
                                "stdout_examples": "ordinary Go test assertions use the original harness normalization"}
             unchanged()
@@ -495,7 +537,7 @@ def qualify(opt, sessions):
                 assert run(name + "-version", [tools/name, "--version"], clean, rust).split()[1] == b"1.93.1"
             state["rust"] = {}
             for profile in ("debug", "release"):
-                state["phase"] = "five-original-examples-and-six-original-units-" + profile
+                state["phase"] = "five-original-examples-and-eight-original-units-" + profile
                 crate, target, home = (work / (profile + "-" + d) for d in ("crate", "target", "cargo-home"))
                 home.mkdir(mode=0o700)
                 archive_project(crate, frozen)
@@ -511,7 +553,7 @@ def qualify(opt, sessions):
                 assert sorted(listing.decode().splitlines()) == [t + ": test" for t in tests]
                 raw = run("run-" + profile, [exe, "--test-threads", "1", "--nocapture"], clean, direct)
                 assert sorted(s.decode() for s in re.findall(rb"(?m)^test (\S+) \.\.\. ok$", raw)) == tests
-                assert b"11 passed; 0 failed; 0 ignored" in raw
+                assert b"13 passed; 0 failed; 0 ignored" in raw
                 status, unit_stdout, unit_stderr = sessions.command(
                     "unit-completion-" + profile, [exe, "--exact", named[UNIT], "--test-threads", "1", "--nocapture"],
                     clean, direct | {"GO2RUST_TEST_SUBTEST_TRACE": "completion-v1"}, stream, timeout=20, limit=32768)
@@ -532,6 +574,21 @@ def qualify(opt, sessions):
                     table_completion[unit] = {"native_children": native_table_children[unit],
                         "raw_child_labels": list(RAW_TABLE_CHILDREN),
                         "completion_stderr_sha256": sha(table_stderr)}
+                live_completion = {}
+                for unit, labels in LIVE_CHILDREN.items():
+                    trace = b"".join(b"GO2RUST_SUBTEST_PASS_V1\t" + label.encode("ascii").hex().encode("ascii") + b"\n"
+                                     for label in labels)
+                    status, child_stdout, child_stderr = sessions.command(
+                        "unit-completion-" + unit + "-" + profile,
+                        [exe, "--exact", named[unit], "--test-threads", "1", "--nocapture"],
+                        clean, direct | {"GO2RUST_TEST_SUBTEST_TRACE": "completion-v1"}, stream,
+                        timeout=20, limit=32768)
+                    assert status == 0 and child_stderr == trace
+                    assert re.findall(rb"(?m)^test (\S+) \.\.\. ok$", child_stdout) == [named[unit].encode()]
+                    assert b"1 passed; 0 failed; 0 ignored" in child_stdout
+                    assert sha(exe.read_bytes()) == binary
+                    live_completion[unit] = {"native_children": native_live_children[unit],
+                        "raw_child_labels": list(labels), "completion_stderr_sha256": sha(child_stderr)}
                 hashes = {}
                 for t in sorted(EXAMPLES):
                     full = named[t]
@@ -553,8 +610,9 @@ def qualify(opt, sessions):
                     "unit_children_go_harness_names": native_unit_children,
                     "unit_children_rust_raw_names": list(RAW_UNIT_CHILDREN),
                     "unit_completion_stderr_sha256": sha(unit_stderr),
-                    "pointer_table_completions": table_completion}
-        state["phase"] = "five-original-queue-examples-and-six-original-units-complete"
+                    "pointer_table_completions": table_completion,
+                    "direct_live_owner_completions": live_completion}
+        state["phase"] = "five-original-queue-examples-and-eight-original-units-complete"
         print(json.dumps(state, sort_keys=True))
     finally:
         record(out, "status.json", state)
