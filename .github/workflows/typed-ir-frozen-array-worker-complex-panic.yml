@@ -70,7 +70,7 @@ jobs:
             'testdata/typed_ir/plain-complex-panic/manifest.json')"
           test "$(git rev-parse HEAD:internal/compiler/typed_ir_complex_scalar.go)" = a520622ea34d020d16c5a84fae837a0e5bf98f5b
           test "$(git rev-parse HEAD:internal/compiler/typed_ir_diagnostic_emission.go)" = 66b450733816c3ed5ee8a6fc38e3023b10d946a1
-          test "$(git rev-parse HEAD:internal/compiler/typed_ir_frozen_array.go)" = 92552ade571beafe63e532dbd62a1a4ee2f389f6
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_frozen_array.go)" = 6ac4e7bdd6fb9e90918aa8739b2eacbf2b612f30
           test "$(git rev-parse HEAD:internal/compiler/typed_ir_frozen_array_test.go)" = 87611c9b64b2ed1effc0aeec1b77b35224b5aaf6
           test "$(git rev-parse HEAD:internal/compiler/typed_ir_go_thread.go)" = 60e1a393ce189fdef933522325559229f41f6dd6
           test "$(git rev-parse HEAD:internal/compiler/typed_ir_rust.go)" = 76e3897f0152d8771659f1337e3845e4f2dce861

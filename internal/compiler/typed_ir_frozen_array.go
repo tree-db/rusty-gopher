@@ -313,7 +313,7 @@ func prepareTypedIRFrozenArrays(p *IRProgram,q *typedIRInterfacePlanner,shared *
        if !ok||call.Fun!=use||call.Ellipsis.IsValid(){return nil}
        goStmt,ok:=parents[call].(*ast.GoStmt)
        if !ok||goStmt.Call!=call{return nil}
-       span:=p.SpanNode(goStmt);matches:=0
+       span:=p.SpanNode(call);matches:=0
        for _,row:=range plan.spawns{
          if row.instruction.Symbol==worker.Symbol&&row.instruction.Span==span{matches++}
        }
