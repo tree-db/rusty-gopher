@@ -1,0 +1,126 @@
+package compiler
+
+import (
+    "errors"
+    "os"
+    "os/exec"
+    "path/filepath"
+    "runtime"
+    "strings"
+    "testing"
+)
+
+// Compile the exact ordinary embedded runtime plus a fresh private
+// counting test. The comparator injected by the test is the same call
+// site as production byte equality; no timing metric is used.
+func TestTypedIRBytesKMPComparisonBudget(t *testing.T){
+    if runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{t.Skip("pinned ordinary Rust comparison profile requires Linux/amd64")}
+    rustup,err:=exec.LookPath("rustup")
+    if err!=nil{
+        if errors.Is(err,exec.ErrNotFound){t.Skip("optional local pinned Rust toolchain unavailable")}
+        t.Fatal("invalid rustup lookup",err)
+    }
+    rustup,err=filepath.Abs(rustup);if err!=nil{t.Fatal(err)}
+    const toolchain="1.93.1-x86_64-unknown-linux-gnu"
+    listed,err:=exec.Command(rustup,"toolchain","list").CombinedOutput()
+    if err!=nil{t.Fatal("actual rustup toolchain list",err,string(listed))}
+    pinned:=false
+    for _,line:=range strings.Split(string(listed),"\n"){
+        fields:=strings.Fields(line);if len(fields)>0&&fields[0]==toolchain{pinned=true}
+    }
+    if !pinned{t.Skip("optional local pinned Rust 1.93.1 toolchain is absent")}
+    selected,err:=exec.Command(rustup,"which","--toolchain",toolchain,"rustc").CombinedOutput()
+    if err!=nil{t.Fatal("actual pinned rustc lookup",err,string(selected))}
+    rustc:=strings.TrimSpace(string(selected));if !filepath.IsAbs(rustc){t.Fatal("different pinned rustc path",rustc)}
+    version,err:=exec.Command(rustc,"-vV").CombinedOutput()
+    if err!=nil||!strings.Contains(string(version),"release: 1.93.1\n")||!strings.Contains(string(version),"host: x86_64-unknown-linux-gnu\n"){
+        t.Fatal("different actual Rust profile",err,string(version))
+    }
+    root,err:=filepath.EvalSymlinks(t.TempDir());if err!=nil{t.Fatal(err)}
+    linkers:=filepath.Join(root,"linkers")
+    runtimePath:=filepath.Join(root,"runtime-path")
+    home:=filepath.Join(root,"home")
+    tmp:=filepath.Join(root,"tmp")
+    for _,dir:=range []string{linkers,runtimePath,home,tmp}{if err=os.Mkdir(dir,0700);err!=nil{t.Fatal(err)}}
+    for _,name:=range []string{"cc","gcc","ld","as","ar","ranlib","strip","objcopy"}{
+        path,err:=exec.LookPath(name)
+        if err!=nil{
+            if errors.Is(err,exec.ErrNotFound){t.Skipf("optional local linker tool %s unavailable",name)}
+            t.Fatal("invalid linker lookup",name,err)
+        }
+        path,err=filepath.Abs(path);if err!=nil{t.Fatal(err)}
+        if err=os.Symlink(path,filepath.Join(linkers,name));err!=nil{t.Fatal(err)}
+    }
+    buildPath:=filepath.Dir(rustc)+string(os.PathListSeparator)+linkers
+    for _,path:=range []string{buildPath,runtimePath}{for _,dir:=range filepath.SplitList(path){
+        if dir==""||!filepath.IsAbs(dir){t.Fatal("unexpected comparison build/runtime path",dir)}
+        if _,err=os.Stat(filepath.Join(dir,"go"));!os.IsNotExist(err){t.Fatal("Go present in comparison build/runtime PATH",dir,err)}
+    }}
+    source:=genericMemoryRuntime+typedIRBytesKMPCountingRustTest
+    input:=filepath.Join(root,"actual_memory_kmp.rs")
+    if err=os.WriteFile(input,[]byte(source),0600);err!=nil{t.Fatal(err)}
+    for _,profile:=range []struct{name,opt,checks string}{{"debug","0","yes"},{"release","3","no"}}{
+        output:=filepath.Join(root,"comparison-"+profile.name)
+        cmd:=exec.Command(rustc,"--test","--edition=2021","--target=x86_64-unknown-linux-gnu","-C","target-cpu=x86-64",
+            "-C","opt-level="+profile.opt,"-C","debug-assertions="+profile.checks,"-C","overflow-checks="+profile.checks,
+            "-o",output,input)
+        cmd.Dir=root
+        cmd.Env=[]string{"PATH="+buildPath,"HOME="+home,"TMPDIR="+tmp,"LC_ALL=C","LANG=C"}
+        if raw,err:=cmd.CombinedOutput();err!=nil{t.Fatalf("actual KMP %s test compilation: %v\n%s",profile.name,err,raw)}
+        info,err:=os.Lstat(output);if err!=nil||!info.Mode().IsRegular(){t.Fatal("missing actual KMP test executable",output,err)}
+        run:=exec.Command(output,"--nocapture","--test-threads=1")
+        run.Dir=root
+        run.Env=[]string{"PATH="+runtimePath,"HOME="+home,"TMPDIR="+tmp,"LC_ALL=C","LANG=C"}
+        raw,err:=run.CombinedOutput()
+        if err!=nil||!strings.Contains(string(raw),"test result: ok. 1 passed")||strings.Count(string(raw),"comparison case ")!=10{
+            t.Fatalf("actual KMP %s comparison test failed: %v\n%s",profile.name,err,raw)
+        }
+        t.Logf("actual KMP %s comparison cases:\n%s",profile.name,raw)
+    }
+    got,err:=os.ReadFile(input);if err!=nil||string(got)!=source{t.Fatal("actual embedded runtime comparison test source changed",err)}
+}
+
+const typedIRBytesKMPCountingRustTest = `
+#[cfg(test)]
+mod byte_kmp_comparison_budget {
+    use super::*;
+    fn measure(label: &str, hay: &[u8], pat: &[u8], reverse: bool, expected: i64) {
+        let mut comparisons = 0usize;
+        let mut hay_reads = 0usize;
+        let mut pattern_reads = 0usize;
+        let actual = byte_subslice_index_by(
+            hay.len() as i64, pat.len() as i64, reverse,
+            |i| { hay_reads += 1; hay[i as usize] },
+            |i| { pattern_reads += 1; pat[i as usize] },
+            |a,b| { comparisons += 1; a == b },
+        );
+        assert_eq!(actual, expected);
+        if pat.is_empty() || pat.len() > hay.len() {
+            assert_eq!((comparisons,hay_reads,pattern_reads),(0,0,0));
+        } else {
+            let bound = 2 * (hay.len() + pat.len());
+            assert!(comparisons <= bound, "comparison growth: {comparisons} > {bound}");
+            assert!(hay_reads <= hay.len());
+        }
+        println!("comparison case {label}: n={} m={} reverse={reverse} result={actual} comparisons={comparisons} hay_reads={hay_reads} pattern_reads={pattern_reads}",hay.len(),pat.len());
+    }
+    #[test]
+    fn actual_helper_comparison_bound() {
+        for (n,m) in [(1024usize,513usize),(8192,4096)] {
+            let hay=vec![0x5a;n];
+            let mut forward=vec![0x5a;m];forward[m-1]=0x7b;
+            let mut reverse=vec![0x5a;m];reverse[0]=0x7b;
+            measure("forward-near-miss",&hay,&forward,false,-1);
+            measure("reverse-near-miss",&hay,&reverse,true,-1);
+        }
+        let hay=[0xd0,0x00,0xd0,0x00,0xd0];
+        let needle=[0xd0,0x00,0xd0];
+        measure("overlap-first",&hay,&needle,false,0);
+        measure("overlap-last",&hay,&needle,true,2);
+        measure("empty-forward",&hay,&[],false,0);
+        measure("empty-reverse",&hay,&[],true,5);
+        measure("too-long-forward",&hay,&[0xd0;6],false,-1);
+        measure("too-long-reverse",&hay,&[0xd0;6],true,-1);
+    }
+}
+`
