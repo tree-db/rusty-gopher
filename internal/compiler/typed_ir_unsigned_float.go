@@ -11,7 +11,7 @@ import (
 // then keep the low bits. The pinned compiler's default flag.go sets
 // ConvertHash to the nonnil quiet-disable ("qn") matcher. Its old u32
 // path uses signed 64-bit conversion then truncates to 32 bits. The
-// old u64/uint path keeps the signed low branch (including negative
+// old u64/uint/uintptr path keeps the signed low branch (including negative
 // modulo results); its high branch subtracts the cutoff at source
 // precision, converts to signed 64 bits and sets the high bit.
 func typedIRAMD64UnsignedFloatCode(src,dst types.BasicKind,a,b,x string)(string,bool){
@@ -30,7 +30,7 @@ func typedIRAMD64UnsignedFloatCode(src,dst types.BasicKind,a,b,x string)(string,
         code,ok:=typedIRAMD64SignedFloatCode(src,types.Int64,a,"i64",x)
         if !ok{return "",false}
         return "("+code+" as "+b+")",true
-    case types.Uint64,types.Uint:
+    case types.Uint64,types.Uint,types.Uintptr:
         if b!="u64"{return "",false}
         signedKind,signed,cutoff,high=types.Int64,"i64","9223372036854775808.0"+a,"0x8000000000000000u64"
     default:
@@ -56,6 +56,11 @@ func(e irRustEmitter) checkedUnsignedFloatConvert(from,to IRTypeID,a,b,x string)
     // effective GOAMD64, GOEXPERIMENT, flags and compiler debug settings.
     if !typedIRAMD64SignedFloatProfile(e.p){
         return "",true,fmt.Errorf("typed-ir dynamic unsigned float conversion requires default Go 1.26.3 Linux/amd64 target")
+    }
+    // The native compiler concretizes uintptr to u64 on an eight-byte
+    // pointer target. Verify that width independently of the int width.
+    if d.Basic==types.Uintptr&&e.p.GoSizes.Sizeof(types.Typ[types.Uintptr])!=8{
+        return "",true,fmt.Errorf("typed-ir numeric uintptr conversion requires an eight-byte checked Go uintptr")
     }
     return code,true,nil
 }
