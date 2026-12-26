@@ -9,6 +9,7 @@ package compiler
 import (
 	"crypto/sha256"
 	"fmt"
+	"go/ast"
 	"go/types"
 	"os"
 	"path/filepath"
@@ -114,6 +115,7 @@ type typedIRAtomicUint64Provider struct {
 	boolOwner *typedIRAtomicBoolOwner
 	source *typedIRAtomicUint64Source
 	owners map[*types.Package]bool
+	startupOnlyOwners map[*types.Package]bool
 	usedBy map[*IRFunction]map[IRSymbolID]bool
 }
 
@@ -217,7 +219,7 @@ func prepareTypedIRAtomicUint64Provider(p *IRProgram, profile *typedIRStockProfi
 		return nil, fmt.Errorf("missing actual selected sequential typed atomic program/profile")
 	}
 	q := &typedIRAtomicUint64Provider{program: p, profile: profile, bindings: bindings,
-		owners: map[*types.Package]bool{}, usedBy: map[*IRFunction]map[IRSymbolID]bool{}}
+		owners: map[*types.Package]bool{}, startupOnlyOwners: map[*types.Package]bool{}, usedBy: map[*IRFunction]map[IRSymbolID]bool{}}
 	imported := map[*types.Package]bool{}
 	for _, pkg := range p.Packages[1:] {
 		if pkg.Source == nil || pkg.Source.Type == nil {
@@ -292,7 +294,14 @@ func prepareTypedIRAtomicUint64Provider(p *IRProgram, profile *typedIRStockProfi
 			}
 		}
 	}
-	if len(q.owners) != 0 {
+	// A reduced ordinary graph can legitimately have no remaining active
+	// canonical atomic call. Independently rejoin the actual checked
+	// original reduction and its emitted no-effect IR before authenticating
+	// the exact selected stock initialization source. This does not create
+	// an operation owner, a usedBy entry, an external callable instance or
+	// a named-storage authority. Every active operation above is unchanged.
+	if err := q.rejoinStartupOnlyOwners(imported,true); err != nil { return nil,err }
+	if len(q.owners)+len(q.startupOnlyOwners) != 0 {
 		var err error
 		q.source, err = authenticateTypedIRAtomicUint64Source(profile)
 		if err != nil {
@@ -302,17 +311,107 @@ func prepareTypedIRAtomicUint64Provider(p *IRProgram, profile *typedIRStockProfi
 	return q, nil
 }
 
+// A startup-only import owner must be the exact original importer
+// whose own checked unreachable tail actually referred to a canonical
+// atomic callable. A type name, blank import, or unrelated reduction
+// elsewhere in the program cannot establish this source edge.
+func typedIRCheckedConstantEarlyReturnAtomicTailRef(proof *typedIRCheckedConstantEarlyReturnSource,stock *types.Package)bool{
+    if proof==nil||proof.info==nil||stock==nil||proof.origin==nil{return false}
+    found:=false
+    for _,stmt:=range proof.tail{
+        ast.Inspect(stmt,func(n ast.Node)bool{
+            if found{return false}
+            id,ok:=n.(*ast.Ident)
+            if !ok{return true}
+            fn,ok:=proof.info.Uses[id].(*types.Func)
+            if !ok||fn.Pkg()!=stock||fn.Origin()!=fn{return true}
+            sig,ok:=fn.Type().(*types.Signature)
+            if !ok{return true}
+            if sig.Recv()==nil{
+                found=stock.Scope().Lookup(fn.Name())==fn
+                return !found
+            }
+            recv:=types.Unalias(sig.Recv().Type())
+            if ptr,ok:=recv.(*types.Pointer);ok{recv=types.Unalias(ptr.Elem())}
+            named,ok:=recv.(*types.Named)
+            if !ok||named.Obj()==nil||named.Obj().Pkg()!=stock||stock.Scope().Lookup(named.Obj().Name())!=named.Obj(){return true}
+            selected:=types.NewMethodSet(sig.Recv().Type()).Lookup(fn.Pkg(),fn.Name())
+            if selected!=nil{
+                if method,ok:=selected.Obj().(*types.Func);ok&&method.Origin()==fn{found=true}
+            }
+            return !found
+        })
+        if found{return true}
+    }
+    return false
+}
+
+// Rejoin only the checked ordinary reduced program and every actual source
+// importing the same selected canonical stock package. The authenticated
+// package initialization profile is independent of call execution.
+func(q *typedIRAtomicUint64Provider) rejoinStartupOnlyOwners(imported map[*types.Package]bool,install bool)error{
+    if q==nil||q.program==nil||q.bindings==nil||q.bindings.Program!=q.program||q.bindings.Graph==nil{
+        return fmt.Errorf("missing actual atomic startup source program")
+    }
+    if !q.bindings.Graph.constantEarlyReturnOrdinaryGraph(){
+        if len(q.startupOnlyOwners)!=0{return fmt.Errorf("unexpected atomic startup-only ownership outside ordinary graph")}
+        return nil
+    }
+    eligible:=map[*types.Package]bool{}
+    for _,f:=range q.program.Functions{
+        if f==nil{continue}
+        x:=q.bindings.Graph.Instance(f.Instance)
+        if x==nil||x.constantEarlyReturn==nil{continue}
+        proof,e:=typedIRCheckedConstantEarlyReturnIRFor(q.program,q.bindings,f)
+        if e!=nil{return e}
+        if proof==nil||!proof.TailUnreachable||proof.TailOperationsEmitted||
+            proof.Status!="checked_actual_ordinary_constant_return_source_graph_ir_unreachable_tail"{
+            return fmt.Errorf("missing checked actual reduced ordinary startup source")
+        }
+        owner:=q.program.SourcePackage(f.Package)
+        if owner==nil||owner!=x.Package||owner.Type==nil{return fmt.Errorf("different actual reduced source importer")}
+        for _,dep:=range owner.Type.Imports(){
+            if dep==q.stock&&q.program.StockPaths[dep.Path()]&&q.program.packageIDs[dep]==0&&
+                typedIRCheckedConstantEarlyReturnAtomicTailRef(x.constantEarlyReturn,dep){
+                eligible[owner.Type]=true
+            }
+        }
+    }
+    actual:=map[*types.Package]bool{}
+    for _,pkg:=range q.program.Packages[1:]{
+        if pkg.Source==nil||pkg.Source.Type==nil{return fmt.Errorf("missing checked atomic source importer")}
+        for _,dep:=range pkg.Source.Type.Imports(){
+            if dep==q.stock&&q.program.StockPaths[dep.Path()]&&q.program.packageIDs[dep]==0&&
+                eligible[pkg.Source.Type]&&!q.owners[pkg.Source.Type]{
+                actual[pkg.Source.Type]=true
+            }
+        }
+    }
+    if install{
+        if len(q.startupOnlyOwners)!=0{return fmt.Errorf("duplicate atomic startup-only ownership")}
+        for owner:=range actual{
+            if !imported[owner]{return fmt.Errorf("different actual checked canonical atomic importer")}
+            q.startupOnlyOwners[owner]=true
+        }
+        return nil
+    }
+    if len(q.startupOnlyOwners)!=len(actual){return fmt.Errorf("different actual atomic startup-only importer census")}
+    for owner:=range actual{if !q.startupOnlyOwners[owner]{return fmt.Errorf("different actual atomic startup-only source owner")}}
+    return nil
+}
+
 func (q *typedIRAtomicUint64Provider) ownsStandardImport(source, dep *types.Package) bool {
-	return q != nil && q.stock != nil && q.source != nil && dep == q.stock && q.owners[source]
+	return q != nil && q.stock != nil && q.source != nil && dep == q.stock && (q.owners[source] || q.startupOnlyOwners[source])
 }
 
 func (q *typedIRAtomicUint64Provider) recheckSource() error {
-	if q == nil || len(q.owners) == 0 {
+	if q == nil || len(q.owners)+len(q.startupOnlyOwners) == 0 {
 		return nil
 	}
 	if q.program == nil || q.program.StockProfile != q.profile || q.source == nil {
 		return fmt.Errorf("sequential uint64 atomic adapter lost its actual selected source")
 	}
+	if err:=q.rejoinStartupOnlyOwners(nil,false);err!=nil{return err}
 	current, err := authenticateTypedIRAtomicUint64Source(q.profile)
 	if err != nil {
 		return err
