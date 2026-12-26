@@ -16,6 +16,11 @@ INPUT_PINS={
     "main.go.txt":(1264,"d9a8fb7be4dcd4f777cfa1d2df73318327922982ec9ecdf36bc48d75874b1957"),
 }
 TEST_FILTER="^TestTypedIRStockBytesUnseenAliasAndOrderingActualEmit$"
+OUT_ENV="RG_STOCK_BYTES_UNSEEN_OUT"
+RECEIPT_SCHEMA="typed-ir-stock-bytes-unseen-alias-order-source-emission/v1"
+RESULT_SCHEMA="typed-ir-stock-bytes-unseen-alias-order-actual-qualification/v1"
+CANONICAL_CALL_SITES={"Equal":3,"Compare":2}
+LENGTH_ORDER_ONLY=False
 PHASE="initial";PROOF=None;NATIVE_STARTED=False
 
 def req(ok,msg):
@@ -55,9 +60,9 @@ def source_inputs(nd,repo,proof,work):
 def validate_emission(nd,source,source_files,census,emitted):
     raw_receipt=nd.raw(emitted.with_suffix(".receipt.json"));receipt=checked_json(raw_receipt)
     req(set(receipt)=={"Schema","Status","Source","ActualCanonicalCallSites","PhysicalFiles","RustExecuted"}
-        and receipt["Schema"]=="typed-ir-stock-bytes-unseen-alias-order-source-emission/v1"
+        and receipt["Schema"]==RECEIPT_SCHEMA
         and receipt["Status"]=="actual_checked_existing_bytes_provider_and_common_emitted_rust_not_executed"
-        and receipt["RustExecuted"] is False and receipt["ActualCanonicalCallSites"]=={"Equal":3,"Compare":2},
+        and receipt["RustExecuted"] is False and receipt["ActualCanonicalCallSites"]==CANONICAL_CALL_SITES,
         "different actual checked source/IR existing canonical bytes receipt")
     req(set(receipt["Source"])==set(source_files),"different actual selected Go source file roster")
     for path,pin in source_files.items():
@@ -77,6 +82,11 @@ def validate_neutral_transcript(stdout,stderr):
     # input to either process. Runtime reference is the one fresh native
     # process and each generated Rust profile must exactly match it.
     lines=stderr.decode("ascii").splitlines()
+    if LENGTH_ORDER_ONLY:
+        req(stdout==b"" and stderr.endswith(b"\n") and lines==[
+            "1 2 false 1","2 1 false -1","2 3 false 1","3 2 false -1"],
+            "different actual unequal-length opposing lexical-order controls")
+        return {"actual_rows":len(lines),"actual_opposing_length_order":True,"actual_shared_prefix_mismatch":True}
     req(stdout==b"" and stderr.endswith(b"\n") and len(lines)==75,"different actual observation count/framing")
     first=["0 0 true 0","0 0 true 0","0 1 false -1","1 0 false 1",
            "2 2 false 1","2 2 false -1","3 3 true 0","4 4 false -1"]
@@ -120,9 +130,19 @@ def run_new_neutral_native_reference(nd,proof,go,source,go_env,source_census):
     return stdout,stderr
 
 def main():
-    global PHASE,PROOF,NATIVE_STARTED
+    global PHASE,PROOF,NATIVE_STARTED,FIXTURE,INPUT_PINS,TEST_FILTER,OUT_ENV,RECEIPT_SCHEMA,RESULT_SCHEMA,CANONICAL_CALL_SITES,LENGTH_ORDER_ONLY
     p=argparse.ArgumentParser();p.add_argument("--repository",type=Path,required=True);p.add_argument("--evidence",type=Path,required=True)
+    p.add_argument("--length-order-only",action="store_true",help="run only the distinct four-row unequal-length comparison control")
     a=p.parse_args();repo=a.repository.resolve(strict=True);proof=a.evidence
+    if a.length_order_only:
+        LENGTH_ORDER_ONLY=True
+        FIXTURE=Path("testdata/typed_ir/stock_bytes_length_order")
+        INPUT_PINS={"go.mod.txt":(46,"cf26ef1dd20930ed11e94f5350a5baa12c4fcf5d188636a1a8dfb221ef5b968a"),"main.go.txt":(318,"ce9451af09ea88259f0cc756b3bfa5ac57309b4147301ecda7f6fd7a8dc52811")}
+        TEST_FILTER="^TestTypedIRStockBytesDifferentLengthOrderingActualEmit$"
+        OUT_ENV="RG_STOCK_BYTES_LENGTH_ORDER_OUT"
+        RECEIPT_SCHEMA="typed-ir-stock-bytes-different-length-order-source-emission/v1"
+        RESULT_SCHEMA="typed-ir-stock-bytes-different-length-order-actual-qualification/v1"
+        CANONICAL_CALL_SITES={"Equal":1,"Compare":1}
     req(sys.platform=="linux" and os.uname().machine=="x86_64" and proof.is_absolute()
         and proof.parent.resolve(strict=True)==proof.parent and not os.path.lexists(proof),"different exact fresh neutral qualification host")
     proof.mkdir();PROOF=proof;work=proof.with_name(proof.name+"-work");work.mkdir()
@@ -146,7 +166,7 @@ def main():
     PHASE="actual_current_ordinary_compiler_test_emits_existing_canonical_bytes"
     emitted=proof/"actual-generated-neutral-crate"
     nd.run(proof,"actual-compiler-ordinary-emission",[go,"test","-buildvcs=false","-count=1","-v","./internal/compiler",
-        "-run",TEST_FILTER],repo,dict(go_env,RG_STOCK_BYTES_UNSEEN_OUT=str(emitted)),timeout=900)
+        "-run",TEST_FILTER],repo,dict(go_env,**{OUT_ENV:str(emitted)}),timeout=900)
     req(emitted.is_dir() and emitted.resolve(strict=True)==emitted and nd.census(fixture)==fixture_before
         and nd.census(source)==source_census,"different actual emitted neutral output/source custody")
     census=nd.census(emitted);receipt,raw_receipt=validate_emission(nd,source,source_census,census,emitted)
@@ -244,7 +264,7 @@ def main():
         profiles.append({"mode":mode,"actual_linked_rust_source_count":len(linked),"binary":binary_pin,
             "dep_info":nd.pin(dep_raw),"stdout":nd.pin(stdout),"stderr":nd.pin(stderr),"observed":observed,
             "actual_checked_ordinary_bytes_comparison_observations":True})
-    nd.emit(proof/"RESULT.json",{"schema":"typed-ir-stock-bytes-unseen-alias-order-actual-qualification/v1","status":"PASS",
+    nd.emit(proof/"RESULT.json",{"schema":RESULT_SCHEMA,"status":"PASS",
         "ordinary_generated_original_main":True,"manual_hand_adapter":False,
         "universal_equivalence":False,"actual_component_receipt":nd.pin(raw_receipt),"actual_component_census":census,
         "actual_native_new_run_count":1,"prior_native_or_rust_reexecution":False,"expected_transcript_input":False,"profiles":profiles})

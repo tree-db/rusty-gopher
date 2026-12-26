@@ -1,0 +1,3 @@
+module example.test/byteslengthorder
+
+go 1.23

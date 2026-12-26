@@ -1,0 +1,16 @@
+package main
+
+import "bytes"
+
+func observe(a,b []byte) {
+    println(len(a),len(b),bytes.Equal(a,b),bytes.Compare(a,b))
+}
+
+func main() {
+    short,long:=[]byte{255},[]byte{0,0}
+    observe(short,long)
+    observe(long,short)
+    short,long=[]byte{7,255},[]byte{7,0,0}
+    observe(short,long)
+    observe(long,short)
+}
