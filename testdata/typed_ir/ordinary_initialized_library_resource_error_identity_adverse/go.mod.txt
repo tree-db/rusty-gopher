@@ -1,0 +1,3 @@
+module example.org/resourceadverseidentity
+
+go 1.23
