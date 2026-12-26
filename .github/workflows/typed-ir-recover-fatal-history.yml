@@ -1,0 +1,104 @@
+name: Ordinary typed-IR recover fatal history
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-recover-fatal-history.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/recover-fatal-history/**'
+      - 'scripts/verify/verify-typed-ir-recover-fatal-history.py'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-recover-fatal-history-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  recover-fatal-history:
+    name: Optional / recover fatal history
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/typed-ir-thirtysixth-bounded-recover-proof' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify only new escaped and completed-recovery fatal histories
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: cd232d528f19f0485228ae9a0215b678180f36c7
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 262c03aa4ec3ca3e1597af8134c4c7d178b44435
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-bare-parenthesized-recover.yml' \
+            '.github/workflows/typed-ir-bounded-void-recover.yml' \
+            '.github/workflows/typed-ir-recover-fatal-history.yml' \
+            '.github/workflows/typed-ir-retained-defernil-bounded-recover.yml' \
+            'internal/compiler/runtime/typed_ir_recover.rs' \
+            'internal/compiler/runtime/typed_ir_recover_test.rs' \
+            'internal/compiler/typed_ir_diagnostic_emission.go' \
+            'internal/compiler/typed_ir_recover_plan.go' \
+            'internal/compiler/typed_ir_recover_test.go' \
+            'internal/compiler/typed_ir_rust.go' \
+            'internal/compiler/typed_ir_rust_normal_defer.go' \
+            'scripts/verify/test-measured-ordinary-defernil-required-pass.py' \
+            'scripts/verify/verify-typed-ir-recover-fatal-history.py' \
+            'testdata/typed_ir/bare-parenthesized-recover/manifest.json' \
+            'testdata/typed_ir/bounded-void-recover/manifest.json' \
+            'testdata/typed_ir/bounded-void-recover/retained-1119-actual.json' \
+            'testdata/typed_ir/recover-fatal-history/manifest.json' \
+            'testdata/typed_ir/retained-defernil-bounded-recover/manifest.json' \
+            'testdata/typed_ir/retained-defernil-bounded-recover/retained-1122-actual.json')"
+          test "$(git rev-parse HEAD:internal/compiler)" = a8540cf6a5d3eb75433bca53fa710aef608e8471
+          test "$(git rev-parse HEAD:internal/compiler/runtime/typed_ir_recover.rs)" = d89463a469918d8c878eb39afb1dd1d76710b16f
+          test "$(git rev-parse HEAD:scripts/verify/verify-typed-ir-recover-fatal-history.py)" = 6068c60f504c77ec334537de0484b9fdb7da311e
+          test "$(git rev-parse HEAD:testdata/typed_ir/recover-fatal-history/manifest.json)" = 69bec0c624e6b7fe352377afda09571e47fe8bd9
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go test -p=2 -mod=readonly ./internal/compiler -run '^TestTypedIRBoundedVoidRecovery/(escaped-replacement-history|distinct-constant-chain|unknown-replacement-identity|same-string-replacement-identity|reentered-replacement-registration)$' -count=1
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/recover-fatal-history-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/recover-fatal-history-provenance.txt"
+          python3 -IB scripts/verify/verify-typed-ir-recover-fatal-history.py --compiler "$tmp/recover-fatal-history-compiler" --manifest 'testdata/typed_ir/recover-fatal-history/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/recover-fatal-history-proof"
+      - name: Retain only current fresh fatal-history source and actual streams
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-recover-fatal-history-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/recover-fatal-history-provenance.txt
+            ${{ runner.temp }}/recover-fatal-history-proof/*.json
+            ${{ runner.temp }}/recover-fatal-history-proof/*/*.stdout
+            ${{ runner.temp }}/recover-fatal-history-proof/*/*.stderr
+            ${{ runner.temp }}/recover-fatal-history-proof/*/*.status
+            ${{ runner.temp }}/recover-fatal-history-proof/*/*.d
+            ${{ runner.temp }}/recover-fatal-history-proof/*/source/*
+            ${{ runner.temp }}/recover-fatal-history-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/recover-fatal-history-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/recover-fatal-history-proof/*/generated/Cargo.*

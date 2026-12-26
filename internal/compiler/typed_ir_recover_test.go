@@ -133,6 +133,31 @@ func main(){f:=((func(){recover()}));defer f()}
 func f(){recover()}
 func main(){defer f()}
 `,false,false},
+  {"escaped-replacement-history",`package main
+func note(){println(7)}
+func f(){
+ defer note()
+ defer func(){recover();recover();panic("second")}()
+ panic("first")
+}
+func main(){f()}
+`,true,false},
+  {"distinct-constant-chain",`package main
+const a="first"
+const b="second"
+func f(){defer func(){recover();panic(b)}();panic(a)}
+func main(){f()}
+`,true,false},
+  {"unknown-replacement-identity",`package main
+var s="second"
+func main(){defer func(){recover();panic(s)}();panic("first")}
+`,false,false},
+  {"same-string-replacement-identity",`package main
+func main(){defer func(){recover();panic("same")}();panic("same")}
+`,false,false},
+  {"reentered-replacement-registration",`package main
+func main(){for n:=0;n<2;n++{defer func(){recover();panic("second")}()};panic("first")}
+`,false,false},
   {"ordinary-no-recover",`package main
 func note(){println(1)}
 func main(){defer note()}

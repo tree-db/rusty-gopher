@@ -4,6 +4,7 @@ import(
  _ "embed"
  "fmt"
  "go/ast"
+ "go/constant"
  "go/token"
  "go/types"
  "reflect"
@@ -363,6 +364,30 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
     delete(active,f);done[f]=true;may[f]=v;return true
  }
  for f:=range frames{if !walk(f){return nil}}
+ // A recovered panic replaced by a fresh literal can retain the older
+ // panic in the fatal runtime transcript. Go separately detects re-panic
+ // by actual interface representation identity, not by string bytes.
+ // This profile cannot reconstruct that identity; prove distinct checked
+ // constant strings for all potential chained markers and no reentered
+ // replacement registration. Nil-call markers are a different Go type.
+ replacement:=false
+ for f,literal:=range s.literals{
+    if len(frames[f].panicSites)==0{continue}
+    replacement=true
+    if typedIRRecoverBlockReentered(literal.registration.owner,literal.registration.block){return nil}
+ }
+ if replacement{
+    values:=map[string]bool{}
+    for site,i:=range s.panicCalls{
+       call:=typedIRRecoverSourceCall(p,site.owner,i,false)
+       pkg:=p.SourcePackage(site.owner.Package)
+       if call==nil||pkg==nil||pkg.Info==nil||len(call.Args)!=1{return nil}
+       tv,ok:=pkg.Info.Types[call.Args[0]]
+       if !ok||tv.Value==nil||tv.Value.Kind()!=constant.String{return nil}
+       str:=constant.StringVal(tv.Value)
+       if values[str]{return nil};values[str]=true
+    }
+ }
  for f,a:=range frames{
     for _,target:=range append(append([]*IRFunction(nil),a.callbacks...),a.funcTargets...){if may[target]{return nil}}
     if _,literal:=s.literals[f];literal{

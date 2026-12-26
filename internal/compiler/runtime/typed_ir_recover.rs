@@ -17,9 +17,43 @@ impl RecoveryLiteral {
 // Rust panic. Only direct deferred callbacks with an explicit borrowed
 // permission can observe its nilness under the compiler's finite proof.
 #[derive(Debug)]
-enum GoLanguagePanic {
+enum GoLanguagePanicKind {
     NilCallable,
     String(Vec<u8>),
+}
+
+#[derive(Debug)]
+struct GoLanguagePanic {
+    current: GoLanguagePanicKind,
+    recovered: Vec<GoLanguagePanicKind>,
+}
+impl GoLanguagePanic {
+    fn fresh(current: GoLanguagePanicKind) -> Self {
+        Self { current, recovered: Vec::new() }
+    }
+    fn append_line(message: &mut Vec<u8>, kind: GoLanguagePanicKind, recovered: bool) {
+        message.extend_from_slice(b"panic: ");
+        match kind {
+            GoLanguagePanicKind::NilCallable => message.extend_from_slice(b"runtime error: invalid memory address or nil pointer dereference"),
+            GoLanguagePanicKind::String(bytes) => {
+                for byte in bytes {
+                    message.push(byte);
+                    if byte == b'\n' { message.push(b'\t'); }
+                }
+            }
+        }
+        if recovered { message.extend_from_slice(b" [recovered]"); }
+        message.push(b'\n');
+    }
+    fn format(self) -> Vec<u8> {
+        let mut message = Vec::new();
+        for kind in self.recovered {
+            Self::append_line(&mut message, kind, true);
+            message.push(b'\t');
+        }
+        Self::append_line(&mut message, self.current, false);
+        message
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -31,20 +65,29 @@ impl RecoveryObservation {
 #[derive(Default)]
 pub(crate) struct RecoverySlot {
     active: Option<GoLanguagePanic>,
+    // Only the directly deferred callback that consumed an active marker
+    // can begin its replacement while that recovered history is live.
+    consumed: Vec<GoLanguagePanicKind>,
 }
 
 pub(crate) fn observe_recovery(slot: &mut RecoverySlot) -> RecoveryObservation {
-    RecoveryObservation(slot.active.take().is_some())
+    if let Some(known) = slot.active.take() {
+        slot.consumed = known.recovered;
+        slot.consumed.push(known.current);
+        RecoveryObservation(true)
+    } else {
+        RecoveryObservation(false)
+    }
 }
 pub(crate) fn observe_no_recovery() -> RecoveryObservation {
     RecoveryObservation::default()
 }
 
 pub(crate) fn recover_nil_call<R>() -> R {
-    resume_unwind(Box::new(GoLanguagePanic::NilCallable))
+    resume_unwind(Box::new(GoLanguagePanic::fresh(GoLanguagePanicKind::NilCallable)))
 }
 pub(crate) fn recover_string_panic(bytes: Vec<u8>) -> ! {
-    resume_unwind(Box::new(GoLanguagePanic::String(bytes)))
+    resume_unwind(Box::new(GoLanguagePanic::fresh(GoLanguagePanicKind::String(bytes))))
 }
 
 pub(crate) type RecoverDeferred<'a> = Box<dyn FnOnce(&mut RecoverySlot) + 'a>;
@@ -67,7 +110,11 @@ pub(crate) fn with_recover_defers<'a>(
                     // never report a fabricated recovered return.
                     resume_unwind(Box::new("unproved overlapping Go language panics"));
                 }
-                slot.active = Some(*known);
+                let mut known = *known;
+                let mut history = std::mem::take(&mut slot.consumed);
+                history.append(&mut known.recovered);
+                known.recovered = history;
+                slot.active = Some(known);
             }
             Err(foreign) => resume_unwind(foreign),
         }
@@ -79,6 +126,9 @@ pub(crate) fn with_recover_defers<'a>(
         if let Err(payload) = catch_unwind(AssertUnwindSafe(|| call(&mut slot))) {
             enter(&mut slot, payload);
         }
+        // A successful callback return completes its recovery. A later
+        // independent deferred callback must not inherit that history.
+        slot.consumed.clear();
     }
     if let Some(active) = slot.active {
         resume_unwind(Box::new(active));
@@ -91,17 +141,7 @@ pub(crate) fn run_recover_command(body: impl FnOnce()) {
     if let Err(payload) = catch_unwind(AssertUnwindSafe(body)) {
         match payload.downcast::<GoLanguagePanic>() {
             Ok(known) => {
-                let mut message = b"panic: ".to_vec();
-                match *known {
-                    GoLanguagePanic::NilCallable => message.extend_from_slice(b"runtime error: invalid memory address or nil pointer dereference"),
-                    GoLanguagePanic::String(bytes) => {
-                        for byte in bytes {
-                            message.push(byte);
-                            if byte == b'\n' { message.push(b'\t'); }
-                        }
-                    }
-                }
-                message.push(b'\n');
+                let message = known.format();
                 use std::io::Write;
                 let _ = std::io::stderr().lock().write_all(&message);
                 std::process::exit(2);
