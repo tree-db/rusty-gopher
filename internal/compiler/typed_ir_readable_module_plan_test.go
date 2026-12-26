@@ -1,0 +1,233 @@
+package compiler
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// Use real checked multi-package source and ordinary typed IR preparation. No
+// fresh fixture is executed or built as a Rust program by these planner tests.
+func readableModulePlannerSource(t *testing.T, files map[string]string)*IRProgram{
+	t.Helper()
+	dir:=t.TempDir()
+	for rel,source:=range files{
+		name:=filepath.Join(dir,filepath.FromSlash(rel))
+		if err:=os.MkdirAll(filepath.Dir(name),0700);err!=nil{t.Fatal(err)}
+		if err:=os.WriteFile(name,[]byte(source),0600);err!=nil{t.Fatal(err)}
+	}
+	p,err:=loadTypedIR(dir,".","omit")
+	if err!=nil||p==nil||p.Compiler==nil||p.Entry==0||p.archiveSource!=nil{
+		t.Fatalf("actual ordinary checked module source: %v",err)
+	}
+	typedIRLocalReusablePrepare(t,p)
+	return p
+}
+
+func readableModulePlannerFixture(withUnrelated bool)map[string]string{
+	main:=`package main
+import (
+	left "example.test/tiling/left/util"
+	right "example.test/tiling/right/util"
+	keep "example.test/tiling/keeper"
+	mem "example.test/tiling/runtimecollision"
+	future "example.test/tiling/future"
+)
+func main(){ println(left.Value(),right.Value(),keep.Value(),mem.Value(),future.Value()) }
+`
+	files:=map[string]string{
+		"go.mod":"module example.test/tiling\n\ngo 1.26.0\n",
+		"main.go":main,
+		"left/util/fooBar.go":`package util
+func Value()int{return privateHelper()+extra()}
+`,
+		"left/util/foo_bar.go":`package util
+func privateHelper()int{return 2}
+`,
+		"left/util/foo_bar_2.go":`package util
+func extra()int{return 1}
+`,
+		"right/util/value.go":`package util
+func Value()int{return 5}
+`,
+		"keeper/value.go":`package left_util
+func Value()int{return 7}
+`,
+		"runtimecollision/value.go":`package go_memory
+func Value()int{return 11}
+`,
+		"future/value.go":`package unannounced_runtime
+func Value()int{return 13}
+`,
+	}
+	if withUnrelated{
+		files["main.go"]=strings.Replace(main,"import (","import (\n before \"example.test/tiling/aaa\"",1)
+		files["main.go"]=strings.Replace(files["main.go"],"future.Value())","future.Value(),before.Value())",1)
+		files["aaa/value.go"]=`package before
+func Value()int{return 17}
+`
+	}
+	return files
+}
+
+func readableModulePlannerByPath(p *IRProgram,plan *typedIRReadableModulePlan)(map[string]string,map[string]string){
+	packages:=make(map[string]string)
+	files:=make(map[string]string)
+	for id,n:=range plan.packages{packages[p.Packages[id].Path]=n}
+	for id,n:=range plan.files{files[p.Files[id].Path]=n}
+	return packages,files
+}
+
+func TestTypedIRReadableModulePlannerActualPackagesAndFiles(t *testing.T){
+	p:=readableModulePlannerSource(t,readableModulePlannerFixture(false))
+	plan,err:=planTypedIRReadableModules(p,[]string{"unannounced_runtime","another_runtime"},nil)
+	if err!=nil{t.Fatal(err)}
+	packages,files:=readableModulePlannerByPath(p,plan)
+	want:=map[string]string{
+		"example.test/tiling":"tiling",
+		"example.test/tiling/left/util":"tiling_left_util",
+		"example.test/tiling/right/util":"right_util",
+		"example.test/tiling/keeper":"left_util",
+		"example.test/tiling/runtimecollision":"pkg_go_memory",
+		"example.test/tiling/future":"pkg_unannounced_runtime",
+	}
+	if !reflect.DeepEqual(packages,want){t.Fatalf("actual package alias plan: got %v want %v",packages,want)}
+	if files["left/util/fooBar.go"]!="foo_bar"||files["left/util/foo_bar.go"]!="foo_bar_3"||
+		files["left/util/foo_bar_2.go"]!="foo_bar_2"||files["main.go"]!="main"{
+		t.Fatalf("actual physical leaf collision plan: %v",files)
+	}
+	// These are real typed calls in the checked module, not fabricated
+	// package/file rows: both distinct util functions and the private
+	// cross-file helper must have actual selected bodies.
+	seen:=map[string]bool{}
+	edges:=map[string]bool{}
+	for _,fn:=range p.Functions{
+		s:=p.Symbols[fn.Symbol]
+		owner:=p.Packages[fn.Package].Path+"."+s.Name
+		seen[owner]=true
+		for _,block:=range fn.Blocks{
+			for _,ins:=range block.Instrs{
+				if ins.Op!=IRCall||ins.Symbol==0||int(ins.Symbol)>=len(p.Symbols){continue}
+				callee:=p.Symbols[ins.Symbol]
+				if callee.Package==0||int(callee.Package)>=len(p.Packages){continue}
+				edges[owner+"->"+p.Packages[callee.Package].Path+"."+callee.Name]=true
+			}
+		}
+	}
+	for _,want:=range []string{"example.test/tiling/left/util.Value","example.test/tiling/left/util.privateHelper","example.test/tiling/right/util.Value"}{
+		if !seen[want]{t.Fatalf("missing actual selected function %s",want)}
+	}
+	for _,want:=range []string{
+		"example.test/tiling.main->example.test/tiling/left/util.Value",
+		"example.test/tiling.main->example.test/tiling/right/util.Value",
+		"example.test/tiling/left/util.Value->example.test/tiling/left/util.privateHelper",
+	}{if !edges[want]{t.Fatalf("missing actual checked cross-module call %s",want)}}
+	renameAliases:=readableModulePlannerFixture(false)
+	renameAliases["main.go"]=strings.ReplaceAll(strings.ReplaceAll(renameAliases["main.go"],"left \"","lateral \""),"left.Value()","lateral.Value()")
+	renameAliases["main.go"]=strings.ReplaceAll(strings.ReplaceAll(renameAliases["main.go"],"right \"","otherSide \""),"right.Value()","otherSide.Value()")
+	aliasInput:=readableModulePlannerSource(t,renameAliases)
+	aliasPlan,err:=planTypedIRReadableModules(aliasInput,[]string{"unannounced_runtime","another_runtime"},nil)
+	if err!=nil{t.Fatal(err)}
+	aliasPackages,aliasFiles:=readableModulePlannerByPath(aliasInput,aliasPlan)
+	if !reflect.DeepEqual(packages,aliasPackages)||!reflect.DeepEqual(files,aliasFiles){
+		t.Fatalf("import aliases must not rename checked canonical package modules: %v / %v",aliasPackages,aliasFiles)
+	}
+	again,err:=planTypedIRReadableModules(p,[]string{"another_runtime","unannounced_runtime"},nil)
+	if err!=nil||!reflect.DeepEqual(again,plan){t.Fatalf("reservation ordering changed plan: %v",err)}
+
+	other:=readableModulePlannerSource(t,readableModulePlannerFixture(true))
+	otherPlan,err:=planTypedIRReadableModules(other,[]string{"unannounced_runtime","another_runtime"},nil)
+	if err!=nil{t.Fatal(err)}
+	otherPackages,otherFiles:=readableModulePlannerByPath(other,otherPlan)
+	for k,n:=range packages{if otherPackages[k]!=n{t.Fatalf("unrelated actual package renamed %s to %q, want %q",k,otherPackages[k],n)}}
+	for k,n:=range files{if otherFiles[k]!=n{t.Fatalf("unrelated actual package renamed file %s to %q, want %q",k,otherFiles[k],n)}}
+	renumbered:=false
+	for id,n:=range plan.packages{
+		oldPath:=p.Packages[id].Path
+		for next,nextName:=range otherPlan.packages{
+			if other.Packages[next].Path==oldPath&&id!=next&&n==nextName{renumbered=true}
+		}
+	}
+	if !renumbered{t.Fatal("unrelated package variant did not actually perturb transient package IDs")}
+}
+
+func readableModulePlannerLeafFixture(leaf string)map[string]string{
+	return map[string]string{
+		"go.mod":"module example.test/leafcollision\n\ngo 1.26.0\n",
+		"a.go":`package main
+var counter int
+func main(){println(helper())}
+`,
+		leaf:`package main
+func helper()int{return 3}
+`,
+	}
+}
+
+func readableModulePlannerGlobal(t *testing.T,p *IRProgram)(IRSymbolID,string){
+	t.Helper()
+	for _,id:=range p.Packages[1].Globals{
+		s:=p.Symbols[id]
+		if s.Name=="counter"{return id,(irRustEmitter{p:p}).unqualified(id)}
+	}
+	t.Fatal("missing actual checked counter declaration")
+	return 0,""
+}
+
+func TestTypedIRReadableModulePlannerReservesActualWrapperSymbols(t *testing.T){
+	probe:=readableModulePlannerSource(t,readableModulePlannerLeafFixture("z.go"))
+	id,name:=readableModulePlannerGlobal(t,probe)
+	actual:=readableModulePlannerSource(t,readableModulePlannerLeafFixture(name+".go"))
+	gotID,gotName:=readableModulePlannerGlobal(t,actual)
+	if gotID!=id||gotName!=name{t.Fatal("actual global identity changed when unrelated physical file was renamed")}
+	plan,err:=planTypedIRReadableModules(actual,nil,nil)
+	if err!=nil{t.Fatal(err)}
+	_,files:=readableModulePlannerByPath(actual,plan)
+	if files[name+".go"]!=name+"_2"||files["a.go"]!="a"{
+		t.Fatalf("actual wrapper symbol collision: %v",files)
+	}
+}
+
+func TestTypedIRReadableModulePlannerRejectsMismatchedCheckedIdentities(t *testing.T){
+	p:=readableModulePlannerSource(t,readableModulePlannerFixture(false))
+	pkg:=&p.Packages[2]
+	old:=pkg.Path
+	pkg.Path="example.test/not-actual-checked-path"
+	if _,err:=planTypedIRReadableModules(p,nil,nil);err==nil{t.Fatal("counterfeit package path accepted")}
+	pkg.Path=old
+	fid:=pkg.Files[0]
+	p.Files[fid].Package=0
+	if _,err:=planTypedIRReadableModules(p,nil,nil);err==nil{t.Fatal("counterfeit file owner accepted")}
+	p.Files[fid].Package=pkg.ID
+	originalPath:=p.Files[fid].Path
+	p.Files[fid].Path="unrelated.go"
+	if _,err:=planTypedIRReadableModules(p,nil,nil);err==nil{t.Fatal("counterfeit parser physical path accepted")}
+	p.Files[fid].Path=originalPath
+}
+
+func TestTypedIRReadableModulePlannerReservesActualGeneratedPaths(t *testing.T){
+	p:=readableModulePlannerSource(t,readableModulePlannerFixture(false))
+	assets:=[]string{"src/tiling.rs","src/right_util/mod.rs","src/go_memory.rs","Cargo.toml"}
+	plan,err:=planTypedIRReadableModules(p,nil,assets)
+	if err!=nil{t.Fatal(err)}
+	packages,_:=readableModulePlannerByPath(p,plan)
+	if packages["example.test/tiling"]!="pkg_tiling"||
+		packages["example.test/tiling/right/util"]!="tiling_right_util"||
+		packages["example.test/tiling/keeper"]!="left_util"{
+		t.Fatalf("actual generated root path collisions: %v",packages)
+	}
+	for _,bad:=range [][]string{
+		{"src/go/main.rs"}, // existing physical source counterpart
+		{"src/go"}, // existing physical source counterpart parent
+		{"src/go/main.rs/foreign.rs"}, // existing counterpart becomes a directory
+		{"src/other.rs","src/other.rs/child.rs"}, // malformed generated assets
+		{"src/other.rs","src/other/mod.rs"}, // ambiguous root module assets
+		{"src/../main.rs"}, // noncanonical path
+	}{
+		if _,err:=planTypedIRReadableModules(p,nil,bad);err==nil{
+			t.Fatalf("actual generated file collision accepted: %v",bad)
+		}
+	}
+}
