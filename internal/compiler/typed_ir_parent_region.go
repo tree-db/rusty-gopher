@@ -543,7 +543,7 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
  calls:=map[typedIRParentRegionSite][]*IRFunction{};out:=map[*IRFunction][]*IRFunction{}
  methodEdges,methodTargets,ok:=evidence.resolve(b)
  if !ok{return nil}
- dynamic,ok:=prepareTypedIRRegionDynamicEffects(b,q)
+ dynamic,ok:=evidence.resolveDynamic(b,q)
  if !ok{return nil}
  ordinaryEffect:=func(site typedIRParentRegionSite,i IRInstr)bool{
   if methodEdges[site]!=nil{return true}

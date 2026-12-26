@@ -62,13 +62,17 @@ func typedIRRegionDynamicValueMethod(b *typedIRInstanceBindings,q *typedIRInterf
 // values, a nil-interface invocation, unknown projection or an external
 // dynamic producer.
 func typedIRRegionDynamicCall(b *typedIRInstanceBindings,q *typedIRInterfacePlanner,o *typedIRParentDynamicOrigins,f *IRFunction,i IRInstr,keys map[typedIRMethodID]typedIRMethodIdentity)(typedIRMethodID,map[IRTypeID]bool,bool){
+ return typedIRRegionDynamicCallWithFileIndex(b,q,o,f,i,keys,nil)
+}
+
+func typedIRRegionDynamicCallWithFileIndex(b *typedIRInstanceBindings,q *typedIRInterfacePlanner,o *typedIRParentDynamicOrigins,f *IRFunction,i IRInstr,keys map[typedIRMethodID]typedIRMethodIdentity,files *typedIRRecursiveMethodFileIndex)(typedIRMethodID,map[IRTypeID]bool,bool){
  fail:=func()(typedIRMethodID,map[IRTypeID]bool,bool){return 0,nil,false}
  if b==nil||q==nil||o==nil||f==nil||i.Op!=IRCallInterface||i.Receiver!=IRReceiverInterface||
     i.Symbol==0||i.Callee!=0||i.Instance!=0||i.Closure!=0||i.DeclaringReceiver!=0||
     len(i.Inputs)==0||len(i.Places)!=0||len(i.FieldPath)!=0||len(i.SelectCases)!=0||
     i.Spread||i.BoundMask!=0||len(i.CompositeKeys)!=0||i.Token!=token.ILLEGAL||i.Constant!=nil||i.Index!=0{return fail()}
  p:=b.Program
- expr,src,_,ok:=typedIRWorkerLocalSource(b,f,i.Span,func(e ast.Expr)bool{_,yes:=e.(*ast.CallExpr);return yes})
+ expr,src,_,ok:=typedIRWorkerLocalSourceWithFileIndex(b,f,i.Span,func(e ast.Expr)bool{_,yes:=e.(*ast.CallExpr);return yes},files)
  if !ok||src==nil||src.Info==nil{return fail()}
  call:=expr.(*ast.CallExpr)
  if call.Ellipsis.IsValid()!=i.Ellipsis{return fail()}
@@ -161,6 +165,7 @@ func prepareTypedIRRegionDynamicEffects(b *typedIRInstanceBindings,q *typedIRInt
  }
  if len(bound)!=len(q.methodSymbols){return fail()}
  for selection:=range q.methodSymbols{if !bound[selection]{return fail()}}
+ files:=newTypedIRRecursiveMethodFileIndex(p)
  actualDemand:=map[typedIRMethodID]bool{}
  actualBoxes:=map[IRTypeID]bool{}
  for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
@@ -168,7 +173,7 @@ func prepareTypedIRRegionDynamicEffects(b *typedIRInstanceBindings,q *typedIRInt
   set:=map[*IRFunction]bool{}
   switch i.Op{
   case IRCallInterface:
-   key,tags,ok:=typedIRRegionDynamicCall(b,q,o,f,i,keys)
+   key,tags,ok:=typedIRRegionDynamicCallWithFileIndex(b,q,o,f,i,keys,files)
    if !ok{return fail()}
    actualDemand[key]=true
    for id:=range tags{target:=byTag[id][key];if target==nil{return fail()};set[target]=true}
@@ -179,10 +184,18 @@ func prepareTypedIRRegionDynamicEffects(b *typedIRInstanceBindings,q *typedIRInt
    if len(i.Inputs)!=1||len(i.Results)!=1{return fail()}
    source,e:=irInterfaceValueType(p,f,i.Inputs[0]);dst,e2:=irInterfaceValueType(p,f,i.Results[0])
    if e!=nil||e2!=nil||source==nil||dst==nil{return fail()}
-   var id IRTypeID
-   for candidate,d:=range o.boxed{if types.Identical(d.Go,types.Default(source)){if id!=0{return fail()};id=candidate}}
+   node:=o.node(f,i.Results[0])
+   id:=o.concreteBoxes[node]
+   if id==0{
+    // Nil and verified interface reboxes do not create a concrete
+    // dynamic descriptor. A concrete box must have the actual origin
+    // producer's unique checked canonical tag, not a guessed type.
+    if _,iface:=typedIRRuntimeInterface(source);iface||types.Identical(source,types.Typ[types.UntypedNil]){continue}
+    return fail()
+   }
+   d:=o.boxed[id];if d==nil||!types.Identical(d.Go,types.Default(source)){return fail()}
    if len(byTag[id])==0{continue}
-   node:=o.node(f,i.Results[0]);row:=o.rows[node]
+   row:=o.rows[node]
    if row==nil||row.top||len(row.tags)!=1||!row.tags[id]||!types.Identical(dst,row.goType)||
       len(i.Places)!=0||i.Symbol!=0||i.Callee!=0||i.Instance!=0||i.Closure!=0||i.Receiver!=IRReceiverNone||i.DeclaringReceiver!=0||
       len(i.FieldPath)!=0||len(i.SelectCases)!=0||len(i.CompositeKeys)!=0||i.Spread||i.Ellipsis||i.BoundMask!=0||

@@ -98,6 +98,10 @@ type typedIRRegionMethodEvidence struct{
  edges map[typedIRParentRegionSite]*IRFunction
  targets map[*IRFunction]bool
  ok bool
+ dynamicBound bool
+ dynamicQ *typedIRInterfacePlanner
+ dynamic *typedIRRegionDynamicEffects
+ dynamicOK bool
 }
 func(e *typedIRRegionMethodEvidence) resolve(b *typedIRInstanceBindings)(map[typedIRParentRegionSite]*IRFunction,map[*IRFunction]bool,bool){
  if e==nil{return typedIRRegionImmediateMethods(b)}
@@ -107,4 +111,20 @@ func(e *typedIRRegionMethodEvidence) resolve(b *typedIRInstanceBindings)(map[typ
  }
  e.b=b;e.edges,e.targets,e.ok=typedIRRegionImmediateMethods(b)
  return e.edges,e.targets,e.ok
+}
+
+// Record demotion changes only the candidate's blocked-record closure.
+// This evidence belongs to one immutable exact planner transaction.
+// Cache failure as well as success; every retry still recomputes the
+// actual ownership/effect/ABI cut against the new blocked types.
+func(e *typedIRRegionMethodEvidence) resolveDynamic(b *typedIRInstanceBindings,q *typedIRInterfacePlanner)(*typedIRRegionDynamicEffects,bool){
+ if e==nil{return prepareTypedIRRegionDynamicEffects(b,q)}
+ if b==nil||q==nil||e.b!=b||b.Program==nil||q.program!=b.Program||q.familyBindings!=b||q.inventoryPending{return nil,false}
+ if e.dynamicBound{
+  if e.dynamicQ!=q{return nil,false}
+  return e.dynamic,e.dynamicOK
+ }
+ e.dynamicBound=true;e.dynamicQ=q
+ e.dynamic,e.dynamicOK=prepareTypedIRRegionDynamicEffects(b,q)
+ return e.dynamic,e.dynamicOK
 }
