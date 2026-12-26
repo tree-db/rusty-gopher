@@ -1439,6 +1439,7 @@ func(l *irASTLower) call(n *ast.CallExpr,want int)[]IRValueID{
         if len(n.Args)!=1||n.Ellipsis.IsValid(){l.bad(n,"conversion arity")}
         t:=l.goType(n)
         if l.nilLiteral(n.Args[0]){return []IRValueID{l.typedNilValue(n,n.Args[0],t)}}
+        if v,ok:=l.checkedGenericFloatConstant(n,t);ok{return []IRValueID{l.constValue(n,t,v)}}
         op:=IRConvert
         if irRuntimeInterface(t){op=IRBox}
         return l.emit(n,IRInstr{Op:op,Inputs:[]IRValueID{l.single(n.Args[0])}},t)
