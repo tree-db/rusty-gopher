@@ -18,8 +18,10 @@ func typedIRReadableLocalNames(p *IRProgram, fn *IRFunction, reserved []string) 
 		return nil, fmt.Errorf("readable local plan requires an actual function")
 	}
 	used := map[string]bool{"pc": true, "go_deferred": true, "go_recovery": true}
+	callerReserved := make(map[string]bool,len(reserved))
 	for _, n := range reserved {
 		used[n] = true
+		callerReserved[n] = true
 	}
 	for _, v := range fn.Values {
 		used[fmt.Sprintf("t_%d", v.ID)] = true
@@ -127,6 +129,17 @@ func typedIRReadableLocalNames(p *IRProgram, fn *IRFunction, reserved []string) 
 			used[spelling] = true
 			next[c.base] = n
 			break
+		}
+	}
+	// Readable candidates avoid the reserved set above, but an unnamed,
+	// synthetic or otherwise retained slot must keep its exact fallback.
+	// Report an explicit caller collision instead of silently returning
+	// a conflicting identifier. Walk actual bindings in fixed order.
+	for _,group:=range bindings{
+		for _,id:=range group{
+			if n,ok:=result[id];ok&&callerReserved[n]{
+				return nil,fmt.Errorf("readable local retained fallback %q conflicts with caller reservation (binding %d)",n,id)
+			}
 		}
 	}
 	return result, nil

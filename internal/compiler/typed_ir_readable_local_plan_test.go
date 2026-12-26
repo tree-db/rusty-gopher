@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -167,5 +168,32 @@ func TestTypedIRReadableLocalPlanExternalAndMismatchedFile(t *testing.T) {
 	if err!=nil{t.Fatal(err)}
 	if got,want:=plan[id],fmt.Sprintf("v_%d_%s",id,name(p.Symbols[id].Name));got!=want{
 		t.Fatalf("mismatched source file promoted: got %s want fallback %s",got,want)
+	}
+}
+
+func TestTypedIRReadableLocalPlanReservedFallback(t *testing.T){
+	p,err:=lowerOrdinaryIRSource(t,"example/readable/reservedfallback",readableLocalOrdinaryFixture)
+	if err!=nil{t.Fatal(err)}
+	fn:=ordinaryIRFunction(t,p,"compute")
+	var unnamed IRSymbolID
+	for _,id:=range fn.Results{
+		if p.Symbols[id].Name==""{
+			if unnamed!=0{t.Fatal("unexpected multiple unnamed results")}
+			unnamed=id
+		}
+	}
+	if unnamed==0{t.Fatal("missing actual unnamed result")}
+	fallback:=fmt.Sprintf("v_%d_%s",unnamed,name(p.Symbols[unnamed].Name))
+	if _,err:=typedIRReadableLocalNames(p,fn,[]string{fallback});err==nil||!strings.Contains(err.Error(),"retained fallback"){
+		t.Fatalf("explicit reserved unnamed fallback accepted: %v",err)
+	}
+	// A source-backed slot whose old internal spelling is reserved can
+	// still be promoted: its resulting name, not its old fallback, is
+	// the actual binding to check against the caller reservation.
+	named:=fn.Params[0]
+	reservedOld:=fmt.Sprintf("v_%d_%s",named,name(p.Symbols[named].Name))
+	plan,err:=typedIRReadableLocalNames(p,fn,[]string{reservedOld})
+	if err!=nil||plan[named]!="pc_2"||plan[unnamed]!=fallback{
+		t.Fatalf("source name promotion rejected unnecessarily: %v (%v)",plan,err)
 	}
 }
