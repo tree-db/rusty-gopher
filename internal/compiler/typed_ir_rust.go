@@ -22,10 +22,15 @@ import (
 type irRustEmitter struct {
 	p *IRProgram
 	fn *IRFunction
+	readableLocals bool
+	readableStatics *typedIRReadableStaticNames // one immutable actual package census per emission
+	localTemplate *typedIRReadableLocalTemplate // one actual ordinary function only
 	interfaces *typedIRInterfacePlanner
 	sharedPointers *typedIRSharedPointerPlan // exact ordinary whole-entered typed pointer carrier
 	parentHeader bool // exact SSA temporary, slot, or instruction has ordinary Go interface representation
 	ordinaryRegion bool // exact entry site uses ordinary Place storage, within a mixed shared frame
+	regionProof *typedIRParentRegion // exact independently ordinary component/frame retained for aggregate boxes
+	compoundChannelBox bool // current proved ordinary aggregate channel BoxBuilder only
 	complexScalars bool // checked ordinary scalar/finite complex profile
 	frozenArrays *typedIRFrozenArrayPlan // exact same-command by-value worker snapshots
 	recursiveSlices *typedIRRecursiveSlicePlan // exact checked nominal recursive slice SCC
@@ -150,6 +155,7 @@ func(e irRustEmitter) zero(id IRTypeID)(string,error){
 }
 func (e irRustEmitter) value(id IRValueID)string{return fmt.Sprintf("t_%d",id)}
 func (e irRustEmitter) local(id IRSymbolID)string{
+	if e.localTemplate!=nil{return e.localTemplate.issue(e.fn,id)}
 	if id==0||int(id)>=len(e.p.Symbols){return fmt.Sprintf("v_invalid_%d",id)}
 	return fmt.Sprintf("v_%d_%s",id,name(e.p.Symbols[id].Name))
 }
@@ -619,6 +625,14 @@ func(e irRustEmitter) functionWithEmissions(fn *IRFunction,capture *typedIRManua
 
 func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typedIRManualInitEmission,external *typedIRExternalCallEmission,capsule *typedIRDependencyCapsuleCallEmission)(string,error){
 	e.fn=fn
+	if e.readableLocals {
+		if e.localTemplate!=nil||capture!=nil||external!=nil||capsule!=nil||e.archiveLibrary!=nil||e.archiveRunnable!=nil||
+			e.privateAppend!=nil||e.privateAppendPhases!=nil||e.ordinaryResource!=nil{
+			return "",fmt.Errorf("readable local template cannot own a physical or manual emission")
+		}
+		set,err:=e.readableStatics.forFunction(e.p,fn);if err!=nil{return "",err}
+		e.localTemplate=&typedIRReadableLocalTemplate{owner:fn,staticNames:set.names}
+	}
 	if external!=nil&&(external.function!=fn||external.provider==nil||e.p.externalManualProvider!=external.provider||
 		external.file!=fn.File||external.rustSymbol!=e.unqualified(fn.Symbol)||external.functionStart<0){
 		return "",fmt.Errorf("different actual external manual caller emission")
@@ -662,6 +676,9 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 	}
 	fmt.Fprintf(&b,"pub fn %s(%s) -> %s {\n",e.unqualified(fn.Symbol),strings.Join(params,", "),irResultType(rets))
 	for _,id:=range args{
+		// The ordinary non-Place branch would discard the argument text.
+		// Do not issue a symbolic occurrence for a non-emitted expression.
+		if e.localTemplate!=nil&&!e.memoryUsesPlaces(){continue}
 		init,handled,err:=e.memorySlotInit(id,e.local(id));if err!=nil{return "",err}
 		if handled{fmt.Fprintf(&b,"let mut %s = %s;\n",e.local(id),init)}
 	}
@@ -749,6 +766,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		if len(capture.boundaries)!=len(fn.Blocks[fn.Entry].Instrs)+1{return "",fmt.Errorf("incomplete actual initializer instruction emission")}
 		capture.functionEnd=capture.functionStart+b.Len()
 	}
+	if e.localTemplate!=nil{return e.localTemplate.finish(e.p,fn,b.String())}
 	return b.String(),nil
 }
 
@@ -778,6 +796,11 @@ func emitTypedIRInitializedLibrary(p *IRProgram,interfaces *typedIRInterfacePlan
 
 func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterfacePlanner,diagnostics *typedIRDiagnosticTxn,library *typedIRInitializedLibraryPlan,maps ...*typedIRRustSourceMapCapture)error{
 	if p==nil||p.Compiler==nil{return fmt.Errorf("missing typed IR source")}
+	if p.Compiler.typedIRReadableLocals && (diagnostics!=nil||library!=nil||len(maps)!=0||p.Entry==0||len(p.TestRoots)!=0||p.archiveSource!=nil||
+		p.manualPlan!=nil||p.manualOrdinaryResources!=nil||p.ownedV7!=nil||p.externalPlan!=nil||p.dependencyCapsuleInput!=nil||
+		p.selectedSourceDispositions!=nil||p.privateBoundedValueAppend!=nil||p.privateBoundedValueAppendPhases!=nil||p.boundedSpreadAppend!=nil||p.Compiler.heapClasses!=""){
+		return fmt.Errorf("readable-locals cannot own a manual, archived, library, test, append or diagnostic emission")
+	}
  if p.archiveDisposableTerminal!=nil||p.archiveStartupPreview!=nil{return fmt.Errorf("disposable archived source/terminal/startup observation cannot emit ordinary Rust")}
 	if interfaces==nil{return fmt.Errorf("missing bound typed interface graph")}
     if library!=nil{
@@ -828,7 +851,11 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 		recoverPlan=prepareTypedIRRecover(p,interfaces)
 		if recoverPlan==nil{negativeShift=prepareTypedIRNegativeShift(p,interfaces,panicContext)}
 	}
-	e:=irRustEmitter{p:p,interfaces:interfaces,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars,frozenArrays:frozenArrays,recursiveSlices:recursiveSlices,panicDeferContext:panicContext,negativeShift:negativeShift,recoverPlan:recoverPlan,defaultGlobalAppend:&typedIRDefaultGlobalAppendTransaction{program:p}}
+	var readableStatics *typedIRReadableStaticNames
+	if p.Compiler.typedIRReadableLocals{
+		readableStatics,err=prepareTypedIRReadableStaticNames(p);if err!=nil{return err}
+	}
+	e:=irRustEmitter{p:p,interfaces:interfaces,readableLocals:p.Compiler.typedIRReadableLocals,readableStatics:readableStatics,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars,frozenArrays:frozenArrays,recursiveSlices:recursiveSlices,panicDeferContext:panicContext,negativeShift:negativeShift,recoverPlan:recoverPlan,defaultGlobalAppend:&typedIRDefaultGlobalAppendTransaction{program:p}}
 	ordinaryResource,err:=newTypedIRManualOrdinaryResourceEmission(e)
 	if err!=nil{return err}
 	e.ordinaryResource=ordinaryResource
@@ -919,6 +946,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 				s:=p.Symbols[id];if s.Name=="_"||s.Span.File!=fid{continue}
 				globalEmitter:=e;globalEmitter.parentHeader=e.sharedPointers.headers().globalSlot(id)
                 if e.sharedPointers!=nil&&e.sharedPointers.parentCalls.ordinaryGlobal(id){globalEmitter.sharedPointers=nil;globalEmitter.frozenArrays=nil}
+                if e.sharedPointers!=nil&&e.sharedPointers.region.globalSlot(id){globalEmitter=globalEmitter.parentOrdinaryRegion()}
                 rt,err:=globalEmitter.rustType(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
 				z,err:=globalEmitter.zero(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
 				rootStart:=code.Len()
@@ -946,7 +974,10 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 				capsule,err:=p.dependencyCapsuleCapture(fn,fid,code.Len(),e.unqualified(fn.Symbol))
 				if err!=nil{return err}
 				bodyEmitter:=e
-				if e.sharedPointers!=nil&&(e.sharedPointers.parentCalls.owns(fn)||e.sharedPointers.region.owns(fn)){bodyEmitter.sharedPointers=nil;bodyEmitter.frozenArrays=nil} // ordinary code generation, proven by-value entry boundary
+				if e.sharedPointers!=nil&&(e.sharedPointers.parentCalls.owns(fn)||e.sharedPointers.region.owns(fn)){
+                    if e.sharedPointers.region.owns(fn){bodyEmitter.regionProof=e.sharedPointers.region}
+                    bodyEmitter.sharedPointers=nil;bodyEmitter.frozenArrays=nil
+                } // ordinary code generation, proven by-value entry boundary
 				if privateAppend!=nil||privateAppendPhases!=nil{bodyEmitter.privateAppendFile,bodyEmitter.privateAppendStart=rustPath,code.Len()}
 				if ordinaryResource!=nil{bodyEmitter.ordinaryResourceFile,bodyEmitter.ordinaryResourceStart=rustPath,code.Len()}
 				x,err:=bodyEmitter.functionWithCapsuleEmissions(fn,capture,external,capsule)

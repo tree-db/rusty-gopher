@@ -152,7 +152,7 @@ func main(){
                 if name=="RotateLeft64"||name=="Reverse64"{want=2}
                 if seen[name]!=want{t.Fatalf("actual %s call census=%d want %d",name,seen[name],want)}
             }
-            if _,ok,err:=typedIRBitsSignature(stock.Scope().Lookup("Add64").(*types.Func));ok||err!=nil{t.Fatal("unsupported multi-result Add64 admitted")}
+            if _,ok,err:=typedIRBitsSignature(stock.Scope().Lookup("Div64").(*types.Func));ok||err!=nil{t.Fatal("unsupported fault-capable Div64 admitted")}
         })
     }
 }

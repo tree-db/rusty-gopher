@@ -198,7 +198,7 @@ func (e *irRustEmitter) interfaceCompare(t types.Type,left,right string,depth in
     case *types.Pointer:
         return fmt.Sprintf("Ok::<bool,crate::go_interface::EqualityFault>((%s).same(%s))",left,right),nil
     case *types.Chan:
-        if depth!=0{return "",fmt.Errorf("boxed channel aggregate comparison requires a separate checked carrier")}
+        if depth!=0&&!e.compoundChannelBox{return "",fmt.Errorf("boxed channel aggregate comparison requires a separate checked carrier")}
         if err:=e.checkedBoxedOrdinaryChannel(t);err!=nil{return "",err}
         return fmt.Sprintf("Ok::<bool,crate::go_interface::EqualityFault>((%s).same(%s))",left,right),nil
     case *types.Struct:
@@ -230,7 +230,7 @@ func (e *irRustEmitter) interfaceKeyValidation(t types.Type,ref string,depth int
     case *types.Basic,*types.Pointer:
         return "Ok::<(),crate::go_interface::EqualityFault>(())",nil
     case *types.Chan:
-        if depth!=0{return "",fmt.Errorf("boxed channel aggregate comparison requires a separate checked carrier")}
+        if depth!=0&&!e.compoundChannelBox{return "",fmt.Errorf("boxed channel aggregate comparison requires a separate checked carrier")}
         if err:=e.checkedBoxedOrdinaryChannel(t);err!=nil{return "",err}
         return "Ok::<(),crate::go_interface::EqualityFault>(())",nil
     case *types.Struct:
@@ -253,6 +253,9 @@ func (e *irRustEmitter) interfaceBoxExpression(plan *typedIRInterfaceBox,source 
     if plan.Nil{return "crate::go_interface::InterfaceValue::nil()",nil}
     if plan.ReuseDynamic{return "("+source+").rebox_interface()",nil}
     d:=plan.Dynamic;if d==nil{return "",fmt.Errorf("missing checked concrete dynamic type")}
+    if e.compoundChannelBox&&d.Comparable&&!typedIRRegionChannelCallbackBudget(d.Go){
+        return "",fmt.Errorf("boxed channel aggregate callback expansion exceeds checked budget")
+    }
     repr,err:=e.rustType(e.p.TypeID(d.Go));if err!=nil{return "",err}
     keys:=make([]typedIRMethodID,0,len(d.Methods))
     for _,m:=range d.Methods{keys=append(keys,m.ID)}
@@ -290,6 +293,9 @@ func (e *irRustEmitter) interfaceBoxExpression(plan *typedIRInterfaceBox,source 
     if d.Comparable{
         expr,err:=e.interfaceCompare(d.Go,"left","right",0);if err!=nil{return "",err}
         validate,err:=e.interfaceKeyValidation(d.Go,"key",0);if err!=nil{return "",err}
+        if e.compoundChannelBox&&(len(expr)>512*1024||len(validate)>512*1024-len(expr)){
+            return "",fmt.Errorf("boxed channel aggregate callback text exceeds checked budget")
+        }
         out+=fmt.Sprintf(".comparable(|left: &%s, right: &%s| -> Result<bool, crate::go_interface::EqualityFault> { %s }).key_validator(|key: &%s| -> Result<(), crate::go_interface::EqualityFault> { %s })",repr,repr,expr,repr,validate)
     }
     // Default scalar fmt adapters are chosen from the actual underlying
@@ -339,7 +345,13 @@ func (e *irRustEmitter) interfaceInstruction(i IRInstr)(string,bool,error){
         if len(i.Inputs)!=1||len(i.Results)!=1||i.Type==0||int(i.Type)>=len(e.p.Types){return "",true,fmt.Errorf("malformed typed interface box")}
         src,err:=valueType(i.Inputs[0]);if err!=nil{return "",true,err}
         plan,err:=q.Box(src,e.p.Types[i.Type].Go);if err!=nil{return "",true,err}
-        expr,err:=e.interfaceBoxExpression(plan,e.value(i.Inputs[0]));if err!=nil{return "",true,err}
+        boxEmitter:=*e
+        boxEmitter.compoundChannelBox=false
+        if r:=e.regionProof;r!=nil&&r.p==e.p&&e.sharedPointers==nil&&
+            (r.owns(e.fn)||r.at(e.fn,e.block,e.instructionIndex,i))&&typedIRRegionCompoundChannelInterfaceEffect(e.p,e.fn,i){
+            boxEmitter.compoundChannelBox=true
+        }
+        expr,err:=boxEmitter.interfaceBoxExpression(plan,e.value(i.Inputs[0]));if err!=nil{return "",true,err}
         return e.value(i.Results[0])+" = "+expr+";",true,nil
     case IRTypeAssert:
         if len(i.Inputs)!=1||(len(i.Results)!=1&&len(i.Results)!=2)||i.Type==0||int(i.Type)>=len(e.p.Types){return "",true,fmt.Errorf("malformed typed interface assertion")}
