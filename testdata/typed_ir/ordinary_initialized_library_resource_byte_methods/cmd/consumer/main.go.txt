@@ -1,0 +1,32 @@
+package main
+import (
+ "fmt"
+ "os"
+ lib "example.org/resourcebytemethods/lib"
+)
+func owned(x []byte) []byte { if x==nil{return nil}; y:=make([]byte,len(x));copy(y,x);return y }
+func show(label string,v []byte,err error){
+ cls:="nil";if err==lib.Missing{cls="Missing"}else if err==lib.Other{cls="Other"}else if err!=nil{panic("unknown error")}
+ fmt.Fprintf(os.Stderr,"%s %t %x %s\n",label,v==nil,v,cls)
+}
+func main(){
+ fmt.Fprintln(os.Stderr,"nil",lib.Open(false)==nil)
+ r:=lib.Open(true)
+ x:=[]byte{0,255}
+ held:=owned(r.Put(owned(x),5,owned(x)))
+ show("put",held,nil)
+ show("caller",x,nil)
+ x[0]=77
+ show("key",owned(r.Key()),nil)
+ v,e:=r.Get(owned([]byte{5}));show("get",owned(v),e)
+ v,e=r.Get(owned([]byte{9}));show("partial",owned(v),e)
+ v,e=r.Get(nil);show("nil key",owned(v),e)
+ v,e=r.Get(owned([]byte{}));show("empty key",owned(v),e)
+ show("put nil",owned(r.Put(nil,0,nil)),nil)
+ v,e=r.Get(owned([]byte{5}));show("nil value",owned(v),e)
+ show("put empty",owned(r.Put([]byte{},0,[]byte{})),nil)
+ v,e=r.Get(owned([]byte{5}));show("empty value",owned(v),e)
+ show("held",held,nil)
+ fmt.Fprintln(os.Stderr,"close",r.Close(),r.Close())
+ v,e=r.Get(owned([]byte{5}));show("closed",owned(v),e)
+}
