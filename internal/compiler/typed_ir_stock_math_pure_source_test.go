@@ -91,6 +91,7 @@ func row(bits uint64,narrow uint32,k int){
     println(math.Float64bits(math.Sqrt(x)),math.Float64bits(math.Round(x)))
     println(math.Float64bits(math.Nextafter(x, -1)),math.Float32bits(math.Nextafter32(y, -1)))
     println(math.Float64bits(math.Min(x, 1.25)),math.Float64bits(math.Max(x, -1.25)))
+    println(math.Float64bits(math.Logb(x)),math.Ilogb(x))
     math.Abs(x)
 }
 func main(){row(0xfff8000000000042,0x80000000,-3)}
@@ -127,7 +128,7 @@ func main(){row(0xfff8000000000042,0x80000000,-3)}
         }
     }
     for name:=range typedIRMathPureRootNames(){if seen[name]==0{t.Fatal("missing actual checked API use",name)}}
-    if len(seen)!=17||discarded!=1{t.Fatal("different checked direct-call census",seen,discarded)}
+    if len(seen)!=19||discarded!=1{t.Fatal("different checked direct-call census",seen,discarded)}
     if err=q.revalidate();err!=nil{t.Fatal("final exact source receipt",err)}
     // Actual full production CLI/registry emission (not a runtime run).
     out:=filepath.Join(t.TempDir(),"generated")
@@ -135,7 +136,7 @@ func main(){row(0xfff8000000000042,0x80000000,-3)}
     raw,err:=os.ReadFile(filepath.Join(out,"src","go","main.rs"))
     if err!=nil{t.Fatal(err)}
     emitted:=string(raw)
-    for _,want:=range []string{".to_bits()","f32::from_bits(","f64::from_bits(","0x7ff8000000000001u64","0x7fffffffffffffffu64","0x8000000000000000u64",".sqrt()",".round()","0x0008000000000000u64","0xfff8000000000000u64","0x4330000000000000u64","0x3fe0000000000000u64",".next_up()",".next_down()","0x7fc00000u32",".min(",".max(","__rg_xbits & __rg_ybits","__rg_xbits | __rg_ybits"}{
+    for _,want:=range []string{".to_bits()","f32::from_bits(","f64::from_bits(","0x7ff8000000000001u64","0x7fffffffffffffffu64","0x8000000000000000u64",".sqrt()",".round()","0x0008000000000000u64","0xfff8000000000000u64","0x4330000000000000u64","0x3fe0000000000000u64",".next_up()",".next_down()","0x7fc00000u32",".min(",".max(","__rg_xbits & __rg_ybits","__rg_xbits | __rg_ybits",".leading_zeros()","-1011i64","-2147483648i64","2147483647i64"}{
         if !strings.Contains(emitted,want){t.Fatalf("actual pure math Rust lacks %q",want)}
     }
     if strings.Contains(emitted,"unsafe"){t.Fatal("actual mapped Go counterpart contains unexpected unsafe")}

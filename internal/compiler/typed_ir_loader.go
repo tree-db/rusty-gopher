@@ -158,7 +158,7 @@ func typedIRHasAlternateSourceMetadata(flags string)(bool,error){
 	}
 	return false,nil
 }
-func typedIRListOutput(root,flags string,args ...string)([]byte,error){
+func typedIRListCommand(root,flags string,args ...string)*exec.Cmd{
 	cmd:=typedIRGoCommand(root,args...)
 	var env []string
 	for _,v:=range cmd.Env{if !strings.HasPrefix(v,"GOFLAGS="){env=append(env,v)}}
@@ -167,7 +167,11 @@ func typedIRListOutput(root,flags string,args ...string)([]byte,error){
 	// environment setting from falling back to a changed persisted one.
 	if flags==""{flags=" "}
 	cmd.Env=append(env,"GOFLAGS="+flags)
-	return typedIRGoCommandOutput(cmd,args[0])
+	return cmd
+}
+
+func typedIRListOutput(root,flags string,args ...string)([]byte,error){
+	return typedIRGoCommandOutput(typedIRListCommand(root,flags,args...),args[0])
 }
 
 // The external ordinary profile is checked independently of the
@@ -456,8 +460,9 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 		raw,err=typedIRGoCommandOutput(typedIRFrozenGoCommand(probe,probe.Env,listArgs...),"list")
 	}else if libraryDiagnostic!=nil{
         var certified bool
-        raw,err,certified=typedIRInitializedLibraryDiagnosticList(probe,environment,listArgs,libraryDiagnostic)
-        if !certified{raw,err=typedIRListOutput(root,environment.GOFLAGS,listArgs...)}
+        list:=typedIRListCommand(root,environment.GOFLAGS,listArgs...)
+        raw,err,certified=typedIRInitializedLibraryDiagnosticList(probe,environment,list,libraryDiagnostic)
+        if !certified{raw,err=typedIRGoCommandOutput(list,"list")}
     }else{raw,err=typedIRListOutput(root,environment.GOFLAGS,listArgs...)}
 	if err!=nil{return nil,err}
 	if maintenanceProfile{
