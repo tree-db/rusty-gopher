@@ -153,11 +153,14 @@ func sequence(yield func(int)bool){
     !regexp.MustCompile("crate::west_stream_counter::s_[0-9]+_g_Make\\b").Match(now){
     t.Fatal("actual combined qualified callsites missing")
    }
-   legacy:=regexp.MustCompile("let mut v_[0-9]+_g_west_stream_counter: i64")
+   // The actual range callback selects Place storage for this
+   // function. Match its exact declared storage type in both layouts;
+   // the naming profile must not hide or change that representation.
+   legacy:=regexp.MustCompile("let mut v_[0-9]+_g_west_stream_counter: crate::go_memory::Place<i64>")
    if len(legacy.FindAll(old,-1))!=2||legacy.Match(now)||
-    bytes.Contains(now,[]byte("let mut west_stream_counter: i64"))||
-    !bytes.Contains(now,[]byte("let mut west_stream_counter_2: i64"))||
-    !bytes.Contains(now,[]byte("let mut west_stream_counter_3: i64"))||
+    bytes.Contains(now,[]byte("let mut west_stream_counter: crate::go_memory::Place<i64>"))||
+    bytes.Count(now,[]byte("let mut west_stream_counter_2: crate::go_memory::Place<i64>"))!=1||
+    bytes.Count(now,[]byte("let mut west_stream_counter_3: crate::go_memory::Place<i64>"))!=1||
     readableLocalRawControl(string(now)){
     t.Fatalf("actual combined module alias/shadow bindings differ: %s",now)
    }
