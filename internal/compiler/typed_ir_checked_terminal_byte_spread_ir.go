@@ -180,6 +180,66 @@ type typedIRCheckedTerminalByteSpreadNilCaller struct {
  proof *typedIRCheckedTerminalByteSpreadIR
  sourceCall *ast.CallExpr
 }
+// This proves only stable by-value parameter/receiver samples. A caller
+// that assigns or takes the address of either source formal (or captures
+// it in a nested closure) needs a genuine reaching-write proof, rather
+// than a load span and slot identity. Writes to a source expression
+// containing the formal are conservatively refused, including pointee
+// field writes; no alias analysis or immutable object claim follows.
+func typedIRCheckedTerminalStableOperandSource(info *types.Info,body ast.Node,v *types.Var)bool{
+ if info==nil||body==nil||v==nil{return false}
+ contains:=func(n ast.Node)bool{
+  if n==nil{return false}
+  found:=false
+  ast.Inspect(n,func(x ast.Node)bool{
+   if id,ok:=x.(*ast.Ident);ok&&info.Uses[id]==v{found=true}
+   return !found
+  })
+  return found
+ }
+ valid:=true
+ ast.Inspect(body,func(n ast.Node)bool{
+  if !valid{return false}
+  switch x:=n.(type){
+  case *ast.AssignStmt:
+   for _,lhs:=range x.Lhs{if contains(lhs){valid=false;break}}
+  case *ast.RangeStmt:
+   if contains(x.Key)||contains(x.Value){valid=false}
+  case *ast.IncDecStmt:
+   if contains(x.X){valid=false}
+  case *ast.UnaryExpr:
+   if x.Op==token.AND&&contains(x.X){valid=false}
+  case *ast.FuncLit:
+   if contains(x.Body){valid=false}
+  }
+  return valid
+ })
+ return valid
+}
+
+// The checked source restriction is independent of the actual IR
+// census: no other instruction may directly use these slot places or
+// their parent chains for mutation/addressing/capture. A load of a
+// pointer's value does not grant an address of the formal pointer slot.
+func typedIRCheckedTerminalStableOperandIR(f *IRFunction,slot IRSymbolID)bool{
+ if f==nil||slot==0{return false}
+ for _,bb:=range f.Blocks[1:]{for _,i:=range bb.Instrs{
+  if i.Symbol==slot{return false}
+  for _,id:=range i.Places{
+   seen:=map[IRPlaceID]bool{}
+   for id!=0{
+    if int(id)>=len(f.Places)||seen[id]{return false}
+    seen[id]=true
+    place:=f.Places[id]
+    if place.ID!=id{return false}
+    if place.Symbol==slot&&i.Op!=IRLoad{return false}
+    id=place.Parent
+   }
+  }
+ }}
+ return true
+}
+
 func typedIRCheckedTerminalByteSpreadNilCallerFor(source,p *IRProgram,b *typedIRInstanceBindings,caller *IRFunction,call *ast.CallExpr,proof *typedIRCheckedTerminalByteSpreadIR)(*typedIRCheckedTerminalByteSpreadNilCaller,error){
  fail:=func(reason string)(*typedIRCheckedTerminalByteSpreadNilCaller,error){return nil,fmt.Errorf("unproved actual selected terminal byte-spread nil caller: %s",reason)}
  if source==nil||p!=source||b==nil||b.Program!=p||b.Graph==nil||caller==nil||call==nil||proof==nil||proof.SourceAuthority||proof.CapacityAuthority||
@@ -230,11 +290,18 @@ func typedIRCheckedTerminalByteSpreadNilCallerFor(source,p *IRProgram,b *typedIR
  forwardedVar,ok:=info.Uses[forwardedIdent].(*types.Var)
  if !ok||forwardedVar==nil||!types.Identical(forwardedVar.Type(),ref.Signature.Params().At(0).Type()){
  return fail("actual direct checked forwarded argument type")}
- slots:=append(append([]IRSymbolID{},caller.Params...),caller.Locals...)
+ slots:=append([]IRSymbolID{},caller.Params...)
  if caller.Receiver!=0{slots=append(slots,caller.Receiver)}
  receiverSlot:=typedIRCheckedTupleSymbolFor(p,caller,receiverVar,slots)
  forwardedSlot:=typedIRCheckedTupleSymbolFor(p,caller,forwardedVar,slots)
- if receiverSlot==0||forwardedSlot==0{return fail("actual checked receiver and forwarded argument slots")}
+ if receiverSlot==0||forwardedSlot==0||
+ !typedIRCheckedTerminalStableOperandSource(info,caller.Body,receiverVar)||
+ !typedIRCheckedTerminalStableOperandSource(info,caller.Body,forwardedVar){
+ return fail("actual immutable checked operand source formals")}
+ if !typedIRCheckedTerminalStableOperandIR(caller,receiverSlot)||
+ !typedIRCheckedTerminalStableOperandIR(caller,forwardedSlot){
+ return fail("actual immutable checked operand slot IR census")}
+
  census:=typedIRArchivedNilAppendGetCensus{source:source,p:p,f:caller,producers:producers,consumed:map[typedIRStaticCallablePosition]bool{},places:map[IRPlaceID]bool{}}
  receiver,forwarded:=method.op.Inputs[0],actual.op.Inputs[0]
  if !census.loadAt(receiver,call.Fun,sel.X,receiverSlot,method.point.Block)||

@@ -64,7 +64,8 @@ func TestTypedIRStoreReadUnsafeAppendOrdinaryActualSource(t *testing.T){
     dir:=filepath.Join("..","..","testdata","typed_ir","store_readunsafeappend_neutral")
     mod,e:=os.ReadFile(filepath.Join(dir,"go.mod.txt"));if e!=nil||len(mod)!=43||typedIRManualDigest(mod)!="7e454ebd47eead8b556f4c3f7a8f2862a16abd9a9f4b4c41655b9625f2ffe84f"{t.Fatal("exact Store neutral module",e)}
     main,e:=os.ReadFile(filepath.Join(dir,"main.go.txt"));if e!=nil||len(main)!=2464||typedIRManualDigest(main)!="5bdfb4035c5360b2c027a7028b4e29e618d369b41ad62053bb7ad5dd5bcc25c8"{t.Fatal("exact Store neutral source",e)}
-    p,b,f,lower,heapReceipt:=typedIRStoreAppendNeutralLoad(t,mod,main,true)
+    qualificationOut:=os.Getenv("RG_STORE_READUNSAFEAPPEND_OUT")
+    p,b,f,lower,heapReceipt:=typedIRStoreAppendNeutralLoad(t,mod,main,qualificationOut!="")
     tuple,e:=typedIRStoreAppendNeutralTuple(t,p,b,f,lower)
     if e!=nil||tuple==nil||tuple.SourceAuthority||tuple.BlankIndex!=1||len(tuple.Slots)!=3||tuple.Slots[0]==0||tuple.Slots[1]!=0||tuple.Slots[2]==0||
         len(tuple.Method.ResultTypes)!=3||len(tuple.Method.Arguments)!=3||tuple.Method.Results[1]!=tuple.BlankValue{t.Fatal("actual checked triple tuple/blank bool",e)}
@@ -111,6 +112,9 @@ func TestTypedIRStoreReadUnsafeAppendOrdinaryActualSource(t *testing.T){
             t.Fatal("actual adjacent argument scope must refuse exact neutral proof",spec.want,err)
         }
     }
+    // Ordinary test runs prove source and IR without the pinned heap
+    // profile. Only explicit hosted qualification requests emission.
+    if qualificationOut==""{return}
     // Common ordinary production emitter. No custom Store renderer.
     inventory,e:=collectTypedIRInterfaceInventory(p,b);if e!=nil{t.Fatal(e)}
     roots,e:=inventory.localRoots();if e!=nil||len(roots)!=0{t.Fatal("actual ordinary control local roots",e)}
@@ -146,7 +150,7 @@ func TestTypedIRStoreReadUnsafeAppendOrdinaryActualSource(t *testing.T){
         map[string]typedIRStoreAppendNeutralPhysical{"go.mod":{len(mod),typedIRManualDigest(mod)},"main.go":{len(main),typedIRManualDigest(main)}},
         tuple,semantic,nilCaller,semantic.Append,semantic.ErrorReturn,semantic.SuccessReturn,true,true,true,false,json.RawMessage(heapReceipt),physical}
     sort.Strings(names)
-    if out:=os.Getenv("RG_STORE_READUNSAFEAPPEND_OUT");out!=""{
+    if out:=qualificationOut;out!=""{
         if !filepath.IsAbs(out)||filepath.Clean(out)!=out{t.Fatal("fresh absolute generic control output")}
         parent,e:=filepath.EvalSymlinks(filepath.Dir(out));if e!=nil||parent!=filepath.Dir(out){t.Fatal("exact ordinary control output parent",e)}
         if _,e=os.Lstat(out);!os.IsNotExist(e){t.Fatal("ordinary control output already exists")}
@@ -170,32 +174,45 @@ func TestTypedIRStoreReadUnsafeAppendNilCallerOperandProvenance(t *testing.T){
     dir:=filepath.Join("..","..","testdata","typed_ir","store_readunsafeappend_neutral")
     mod,e:=os.ReadFile(filepath.Join(dir,"go.mod.txt"));if e!=nil||typedIRManualDigest(mod)!="7e454ebd47eead8b556f4c3f7a8f2862a16abd9a9f4b4c41655b9625f2ffe84f"{t.Fatal("exact neutral module",e)}
     main,e:=os.ReadFile(filepath.Join(dir,"main.go.txt"));if e!=nil||typedIRManualDigest(main)!="5bdfb4035c5360b2c027a7028b4e29e618d369b41ad62053bb7ad5dd5bcc25c8"{t.Fatal("exact neutral source",e)}
-    old:="out,err:=s.ReadUnsafeAppend(ptr,nil)"
-    changed:=`other:=&Store{}
-    otherPtr:=ValuePtr{Offset:123,Length:1,FileID:3}
+    old:="s:=&Store{}"
+    changed:=`s:=&Store{}
+    provenanceControl(s,&Store{},ValuePtr{Offset:123,Length:1,FileID:3},ValuePtr{Offset:124,Length:1,FileID:3})
+    mutableControl(s,&Store{},ValuePtr{Offset:125,Length:1,FileID:3})`
+    added:=`
+func provenanceControl(s,other *Store,ptr,otherPtr ValuePtr){
     _,_=other.ReadUnsafeAppend(otherPtr,nil)
-    out,err:=s.ReadUnsafeAppend(ptr,nil)`
+    _,_=s.ReadUnsafeAppend(ptr,nil)
+}
+func mutableControl(s,other *Store,ptr ValuePtr){
+    s=other
+    _,_=s.ReadUnsafeAppend(ptr,nil)
+}
+`
     if strings.Count(string(main),old)!=1{t.Fatal("exact adjacent observer source")}
-    p,b,f,lower,_:=typedIRStoreAppendNeutralLoad(t,mod,[]byte(strings.Replace(string(main),old,changed,1)),false)
+    p,b,f,lower,_:=typedIRStoreAppendNeutralLoad(t,mod,[]byte(strings.Replace(string(main),old,changed,1)+added),false)
     inst:=b.Graph.Instance(f.Instance)
     checked,e:=typedIRCheckedTerminalByteSpreadSourceFor(inst.Package.Info,f.Decl,inst.Origin,lower)
     if e!=nil{t.Fatal(e)}
     semantic,e:=typedIRCheckedTerminalByteSpreadIRFor(p,p,b,f,checked)
     if e!=nil{t.Fatal(e)}
-    observe,ok:=inst.Package.Type.Scope().Lookup("observe").(*types.Func)
-    if !ok{t.Fatal("checked observer origin")}
-    ids:=b.Graph.byOrigin[observe]
-    if len(ids)!=1{t.Fatal("unique observer instance")}
-    caller:=p.Function(b.functions[ids[0]])
-    if caller==nil{t.Fatal("actual observer caller")}
-    info:=b.Graph.Instance(caller.Instance).Package.Info
-    var calls []*ast.CallExpr
-    ast.Inspect(caller.Body,func(n ast.Node)bool{
-        call,ok:=n.(*ast.CallExpr);if !ok{return true}
-        sel,ok:=ast.Unparen(call.Fun).(*ast.SelectorExpr);if !ok{return true}
-        if s:=info.Selections[sel];s!=nil&&s.Obj()==inst.Origin{calls=append(calls,call)}
-        return true
-    })
+    callerFor:=func(name string)(*IRFunction,[]*ast.CallExpr){
+        origin,ok:=inst.Package.Type.Scope().Lookup(name).(*types.Func)
+        if !ok{t.Fatal("checked caller origin",name)}
+        ids:=b.Graph.byOrigin[origin]
+        if len(ids)!=1{t.Fatal("unique caller instance",name)}
+        caller:=p.Function(b.functions[ids[0]])
+        if caller==nil{t.Fatal("actual caller",name)}
+        info:=b.Graph.Instance(caller.Instance).Package.Info
+        var calls []*ast.CallExpr
+        ast.Inspect(caller.Body,func(n ast.Node)bool{
+            call,ok:=n.(*ast.CallExpr);if !ok{return true}
+            sel,ok:=ast.Unparen(call.Fun).(*ast.SelectorExpr);if !ok{return true}
+            if s:=info.Selections[sel];s!=nil&&s.Obj()==inst.Origin{calls=append(calls,call)}
+            return true
+        })
+        return caller,calls
+    }
+    caller,calls:=callerFor("provenanceControl")
     if len(calls)!=2{t.Fatal("two actual source calls")}
     first,e:=typedIRCheckedTerminalByteSpreadNilCallerFor(p,p,b,caller,calls[0],semantic)
     if e!=nil||first==nil{t.Fatal("first actual original operand proof",e)}
@@ -224,4 +241,47 @@ func TestTypedIRStoreReadUnsafeAppendNilCallerOperandProvenance(t *testing.T){
         })
     }
     if _,e:=typedIRCheckedTerminalByteSpreadNilCallerFor(p,p,b,caller,calls[1],semantic);e!=nil{t.Fatal("restored original source and IR",e)}
+    t.Run("same receiver load moved across reaching write",func(t *testing.T){
+        mutable,calls:=callerFor("mutableControl")
+        if len(calls)!=1||len(mutable.Params)!=3{t.Fatal("actual mutable caller")}
+        slot:=mutable.Params[0]
+        // The real source write means this shape is conservatively out of
+        // scope even before mutation. The former slot-only proof admitted it.
+        if proof,e:=typedIRCheckedTerminalByteSpreadNilCallerFor(p,p,b,mutable,calls[0],semantic);proof!=nil||e==nil||!strings.Contains(e.Error(),"immutable checked operand source formals"){t.Fatal("actual mutable source formal must refuse",e)}
+        var callPoint typedIRArchivedNilAppendGetActualInstr
+        var methodPoint typedIRArchivedNilAppendGetActualInstr
+        count:=0
+        for _,bb:=range mutable.Blocks[1:]{for j,i:=range bb.Instrs{
+            if i.Op==IRCall&&i.Span==p.SpanNode(calls[0]){
+                callPoint=typedIRArchivedNilAppendGetActualInstr{typedIRArchivedNilAppendGetIRPoint{bb.ID,j,i.Span},i};count++
+            }
+        }}
+        if count!=1{t.Fatal("unique mutable actual call")}
+        count=0
+        for _,bb:=range mutable.Blocks[1:]{for j,i:=range bb.Instrs{
+            if i.Op==IRMethodRef&&len(i.Results)==1&&i.Results[0]==callPoint.op.Callee{
+                methodPoint=typedIRArchivedNilAppendGetActualInstr{typedIRArchivedNilAppendGetIRPoint{bb.ID,j,i.Span},i};count++
+            }
+        }}
+        if count!=1||methodPoint.point.Block!=callPoint.point.Block||len(methodPoint.op.Inputs)!=1{t.Fatal("actual mutable method reference")}
+        receiver:=methodPoint.op.Inputs[0]
+        block:=&mutable.Blocks[methodPoint.point.Block]
+        loadIndex,storeIndex:=-1,-1
+        for j,i:=range block.Instrs{
+            if len(i.Places)!=1||i.Places[0]==0||int(i.Places[0])>=len(mutable.Places){continue}
+            place:=mutable.Places[i.Places[0]]
+            if place.Kind!=IRPlaceSymbol||place.Symbol!=slot{continue}
+            if i.Op==IRStore{if storeIndex!=-1{t.Fatal("multiple reaching writes")};storeIndex=j}
+            if i.Op==IRLoad&&len(i.Results)==1&&i.Results[0]==receiver{if loadIndex!=-1{t.Fatal("multiple receiver loads")};loadIndex=j}
+        }
+        if storeIndex<0||loadIndex<=storeIndex||loadIndex>=methodPoint.point.Instruction{t.Fatal("actual original store then receiver load")}
+        original:=block.Instrs
+        defer func(){block.Instrs=original}()
+        block.Instrs=append([]IRInstr{},original...)
+        sample:=block.Instrs[loadIndex]
+        copy(block.Instrs[storeIndex+1:loadIndex+1],block.Instrs[storeIndex:loadIndex])
+        block.Instrs[storeIndex]=sample
+        if e:=verifyTypedIRFunction(p,mutable);e!=nil{t.Fatal("same SSA/span receiver moved before reaching write remains structurally valid",e)}
+        if proof,e:=typedIRCheckedTerminalByteSpreadNilCallerFor(p,p,b,mutable,calls[0],semantic);proof!=nil||e==nil||!strings.Contains(e.Error(),"immutable checked operand source formals"){t.Fatal("moved original receiver load across same-slot write must refuse",e)}
+    })
 }
