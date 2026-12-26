@@ -1,0 +1,28 @@
+package main
+
+import (
+    "fmt"
+    "os"
+    "example.test/librarynilerror/lib"
+)
+func own(v []byte) []byte {
+    if v==nil{return nil}
+    out:=make([]byte,len(v));copy(out,v);return out
+}
+func observe(label string,v []byte,err error) {
+    fmt.Fprintf(os.Stderr,"%s nil=%t len=%d bytes=%x error_nil=%t\n",label,v==nil,len(v),v,err==nil)
+}
+func read(mode int64)([]byte,error){
+    v,e:=lib.Read(mode);return own(v),e
+}
+func main() {
+    v,e:=read(0);observe("nil",v,e)
+    v,e=read(1);observe("empty",v,e)
+    held,heldErr:=read(2);observe("held-before",held,heldErr)
+    fmt.Fprintf(os.Stderr,"mutate-first %t\n",lib.Mutate(255))
+    v,e=read(2);observe("new-after-first",v,e)
+    observe("held-after-first",held,heldErr)
+    fmt.Fprintf(os.Stderr,"mutate-second %t\n",lib.Mutate(0))
+    v,e=read(2);observe("new-after-second",v,e)
+    observe("held-after-second",held,heldErr)
+}

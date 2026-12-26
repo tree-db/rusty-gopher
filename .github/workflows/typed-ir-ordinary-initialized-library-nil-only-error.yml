@@ -1,0 +1,134 @@
+name: Ordinary initialized Go library nil-only byte/error result and retained backing copy qualification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-ordinary-initialized-library-nil-only-error.yml'
+      - 'scripts/verify/verify-ordinary-initialized-library-nil-only-error.py'
+      - 'testdata/typed_ir/ordinary_initialized_library_nil_only_error/**'
+      - 'internal/compiler/main.go'
+      - 'internal/compiler/typed_ir_initialized_library*.go'
+      - 'internal/compiler/typed_ir_rust.go'
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+concurrency:
+  group: ordinary-initialized-library-nil-only-error-actual-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  actual-ordinary-initialized-library-nil-only-error:
+    name: Optional / actual initialized ordinary library nil-only byte/error result and retained backing copy
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-ordinary-initialized-library-nil-only-error' && github.base_ref == 'dot/ordinary-initialized-library-nil-only-error-base-520cd02a' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact current ordinary compiler and original source inputs
+        shell: bash
+        env:
+          EXPECTED_BASE: 520cd02a3c16e8f8c1494fde736d8bc16d8823d0
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = '0adbfb3ec089869c9c8d6828108bcd8e0c371389'
+          test "$(git rev-parse HEAD:internal/compiler)" = '3ec35f3556b4e6eb9f13492c24eef6f392f95c88'
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = 'a2944a6335a58ebc4d770bdf36f0e64315fde584'
+          expected="$(printf '%s\n' '.github/workflows/typed-ir-ordinary-initialized-library-nil-only-error.yml' 'internal/compiler/typed_ir_initialized_library_byte_error_tuple.go' 'internal/compiler/typed_ir_initialized_library_error_flow.go' 'internal/compiler/typed_ir_initialized_library_nil_only_error_actual_test.go' 'testdata/typed_ir/ordinary_initialized_library_nil_only_error/go.mod.txt' 'testdata/typed_ir/ordinary_initialized_library_nil_only_error/lib/lib.go.txt' 'testdata/typed_ir/ordinary_initialized_library_nil_only_error/cmd/consumer/main.go.txt' 'testdata/typed_ir/ordinary_initialized_library_nil_only_error/consumer.rs' 'scripts/verify/verify-ordinary-initialized-library-nil-only-error.py' | LC_ALL=C sort)"
+          test "$(git diff --name-only HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          printf '%s  %s\n' \
+            '8b6567eef416ca015d99bd1a89a76223a7bfec9537a3285b774ed1033afe58ed' internal/compiler/typed_ir_initialized_library_byte_error_tuple.go \
+            'a990fa0ac57337fe4b0972f90925bb16f5ce738af8419f88681e8c24b6141e71' internal/compiler/typed_ir_initialized_library_error_flow.go \
+            '653a0d17e8e58fd4c1e75a2d564142be8f1545078b166ee8e438dbcf8512e834' internal/compiler/typed_ir_initialized_library_nil_only_error_actual_test.go \
+            'd1cbccf6ae80300e1930fbfa47be7a77aca83b5cad7f4cec827af4a69537f7e2' testdata/typed_ir/ordinary_initialized_library_nil_only_error/go.mod.txt \
+            '7b864736b2c1f4941e95268a31ccdd548dbe64c5691fa8d3cae7a98a6ad26817' testdata/typed_ir/ordinary_initialized_library_nil_only_error/lib/lib.go.txt \
+            '30f614a14d674b188f208b849d29520ecf304a5405f81131e9e7e2044f4c6905' testdata/typed_ir/ordinary_initialized_library_nil_only_error/cmd/consumer/main.go.txt \
+            '757ca7a43c56e2e7027781865afd094b3c55c94cc13859d6e68837e873211bee' testdata/typed_ir/ordinary_initialized_library_nil_only_error/consumer.rs \
+            '4c51979c4bc733acf3c113e4d7ca926e3492724ad8077869755080e4108c6540' scripts/verify/verify-ordinary-initialized-library-nil-only-error.py \
+            'e18915b375d7a9dc00cc88633880d46e59de0263811e1730f79a4a574c5f5139' scripts/verify/verify-neutral-owned-resource-lifecycle.py \
+            | sha256sum --strict --check
+          python3 - <<'PY'
+          import ast,pathlib
+          ast.parse(pathlib.Path("scripts/verify/verify-ordinary-initialized-library-nil-only-error.py").read_text())
+          PY
+      - name: Authenticate live exact current PR identity; normal CI independently concurrent
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BRANCH: ${{ github.event.pull_request.head.ref }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' '4644150d0052159db0bb3550ee3d217434158f8b030684ab5ea9527babf8dcba' .github/workflows/ci.yml | sha256sum --strict --check
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+          repo="tree-db/rusty-gopher"
+          head=os.environ["EVENT_HEAD"]
+          branch=os.environ["EVENT_BRANCH"]
+          base=os.environ["EVENT_BASE"];merge=os.environ["GITHUB_SHA"]
+          pr_number=int(os.environ["EVENT_PR"]);assert pr_number>0
+          if (not re.fullmatch(r"[0-9a-f]{40}",head) or not re.fullmatch(r"[0-9a-f]{40}",merge)
+                  or branch!="generic/typed-ir-ordinary-initialized-library-nil-only-error" or base!="520cd02a3c16e8f8c1494fde736d8bc16d8823d0"):
+              raise SystemExit("different exact preflight branch/head")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):
+                  raise ValueError("unexpected GitHub preflight API redirect")
+          opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+          def get(path):
+              if path!="/repos/"+repo+"/pulls/"+str(pr_number):
+                  raise ValueError("unexpected preflight endpoint")
+              request=urllib.request.Request("https://api.github.com"+path,headers={
+                  "Authorization":"Bearer "+os.environ["GH_TOKEN"],"Accept":"application/vnd.github+json",
+                  "X-GitHub-Api-Version":"2022-11-28"})
+              with opener.open(request,timeout=30) as response:
+                  if response.status!=200:
+                      raise ValueError("unexpected preflight API status")
+                  return json.load(response)
+          def exact_pr():
+              pr=get("/repos/"+repo+"/pulls/"+str(pr_number))
+              if (pr["number"]!=pr_number or pr["state"]!="open" or pr["head"]["sha"]!=head
+                      or pr["head"]["ref"]!=branch or pr["base"]["ref"]!="dot/ordinary-initialized-library-nil-only-error-base-520cd02a" or pr["base"]["sha"]!=base or pr["merge_commit_sha"]!=merge
+                      or pr["head"]["repo"]["full_name"]!=repo or pr["base"]["repo"]["full_name"]!=repo):
+                  raise SystemExit("different current exact PR head/base/merge source custody")
+          exact_pr()
+          print(json.dumps({"status":"PASS_EXACT_CURRENT_PR_IDENTITY_NORMAL_CI_CONCURRENT",
+              "head":head,"base":base,"merge":merge,"pr":pr_number}))
+          PY
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - name: Install pinned Rust toolchain (driver independently authenticates binaries)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Actual current ordinary compiler source, fresh Rust D/R and one new original Go source oracle
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/ordinary-initialized-library-nil-only-error-ordinary-actual-proof"
+          python3 scripts/verify/verify-ordinary-initialized-library-nil-only-error.py --repository "$GITHUB_WORKSPACE" --evidence "$proof"
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: ordinary-initialized-library-nil-only-error-ordinary-actual-proof
+          path: ${{ runner.temp }}/ordinary-initialized-library-nil-only-error-ordinary-actual-proof/**
+          if-no-files-found: warn
+          retention-days: 14
+          include-hidden-files: true
