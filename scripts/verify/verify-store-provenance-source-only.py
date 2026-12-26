@@ -120,7 +120,10 @@ def main():
     for name in ("TestTypedIRStoreReadUnsafeAppendOrdinaryActualSource","TestTypedIRStoreReadUnsafeAppendNilCallerOperandProvenance",
         "TestTypedIRStoreReadUnsafeAppendNilCallerOperandProvenance/receiver",
         "TestTypedIRStoreReadUnsafeAppendNilCallerOperandProvenance/forwarded",
-        "TestTypedIRStoreReadUnsafeAppendNilCallerOperandProvenance/same_receiver_load_moved_across_reaching_write"):
+        "TestTypedIRStoreReadUnsafeAppendNilCallerOperandProvenance/same_receiver_load_moved_across_reaching_write",
+        "TestTypedIRStoreReadUnsafeAppendNilCallerOperandProvenance/same_type_receiver_parameter_ordinal",
+        "TestTypedIRStoreReadUnsafeAppendNilCallerOperandProvenance/same_type_forwarded_parameter_ordinal",
+        "TestTypedIRStoreReadUnsafeAppendNilCallerOperandProvenance/separate_method_receiver_ordinal"):
         req(("--- PASS: "+name).encode() in test_stdout,"missing actual focused source test PASS "+name)
     req(test_stderr==b"","unexpected actual current ordinary source test stderr")
     req(emitted.is_dir() and emitted.resolve(strict=True)==emitted and nd.census(fixture)==fixture_before
@@ -135,6 +138,7 @@ def main():
         "actual_positive_source_ir_emitted":True,"actual_adverse_receiver_and_argument_substitution_tests":True,
         "actual_adverse_identical_receiver_load_moved_across_write_test":True,
         "ordinary_source_assertions_profile_independent":True,
+        "actual_adverse_same_type_parameter_ordinal_and_separate_receiver_tests":True,
         "actual_current_emitted_census":census,"actual_positive_receipt":nd.pin(raw_receipt),
         "retained_independent_prior_main_member_matched":True,"complete_prior_physical_census_comparison":False,
         "previous_native_and_rust_qualification_reference":"#1168 original head 4691f6c887f13b813ed512b05fc2b7d247a1f69d",
