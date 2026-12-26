@@ -1,0 +1,38 @@
+package main
+
+import "sync/atomic"
+
+// Fresh ordinary recursive record with one true owner-slice field
+// at ordinal 1 and independent ordinary scalar siblings. Keyed
+// initialization deliberately uses two distinct source orders.
+// No returned unknown pointer dereference, record/owner copy,
+// constructor/global/opaque escape, concurrency or retention claim.
+type Node struct{
+ mark int
+ children []atomic.Pointer[Node]
+ active bool
+}
+
+func main(){
+ first:=&Node{active:true,children:make([]atomic.Pointer[Node],2),mark:31}
+ second:=&Node{mark:42,active:false,children:make([]atomic.Pointer[Node],2)}
+ alias:=first
+ header:=alias.children
+ println("shape",first.mark,first.active,second.mark,second.active,len(header),cap(header),header[0].Load()==nil)
+ alias.mark=53
+ alias.active=false
+ println("sibling-alias",first.mark,first.active,second.mark,second.active)
+ println("ordinal-link",first.children[0].CompareAndSwap(nil,second),header[0].Load()==second,second.children[0].Load()==nil)
+ alias.children[1].Store(second)
+ println("separate-slot",header[1].Load()==second,first.children[0].Load()==second)
+ i:=0
+ bound:=alias.children[i].CompareAndSwap
+ i=1
+ println("captured-ordinal",bound(second,nil),header[0].Load()==nil,first.children[i].Load()==second,first.mark,first.active)
+ otherAlias:=second
+ otherAlias.mark=64
+ otherAlias.active=true
+ println("other-sibling",second.mark,second.active,first.mark,first.active)
+ println("occupied-ordinal",header[1].Swap(nil)==second,first.children[1].Load()==nil,second.mark,second.active)
+ println("independent-record",&first.children[0]!=&second.children[0],second.children[0].Load()==nil,first.mark,second.mark)
+}
