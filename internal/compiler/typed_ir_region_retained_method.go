@@ -128,7 +128,20 @@ func typedIRRetainedPlainLocalEffect(i IRInstr)bool{
   i.Constant==nil&&i.Index==0&&len(i.SelectCases)==0&&!i.SelectDefault
 }
 
-// Certify one actual selected method sampled once by a private short
+// Constructor kind determines exactly which existing checked source
+// target receipt is required; both share the same immutable local
+// whole-slot storage/use proof below. No unknown function header enters.
+func typedIRRetainedConcreteCallableShape(i IRInstr)bool{
+ if len(i.SelectCases)!=0||i.SelectDefault{return false}
+ if i.Op==IRMethodRef{return typedIRCheckedMethodInstructionShape(i)}
+ return i.Op==IRFuncRef&&i.Symbol!=0&&i.Instance!=0&&i.Type!=0&&i.Span.File!=0&&
+   len(i.Results)==1&&i.Results[0]!=0&&len(i.Inputs)==0&&len(i.Places)==0&&
+   i.Callee==0&&i.Closure==0&&i.Receiver==IRReceiverNone&&i.DeclaringReceiver==0&&
+   len(i.FieldPath)==0&&!i.Spread&&!i.Ellipsis&&i.BoundMask==0&&len(i.CompositeKeys)==0&&
+   i.Token==token.ILLEGAL&&i.Constant==nil&&i.Index==0
+}
+
+// Certify one actual selected concrete callable sampled once by a private short
 // declaration. The non-reentered initializing store dominates each
 // physical load, every load's sole use is its own actual direct call
 // (possibly after argument CFG evaluation; results may be discarded),
@@ -137,7 +150,7 @@ func typedIRRetainedPlainLocalEffect(i IRInstr)bool{
 // slot themselves may not be reinitialized or reentered.
 func(x *typedIRRetainedMethodFrame) prove(ctor IRInstr,position typedIRStaticCallablePosition)(*IRFunction,[]typedIRParentRegionSite,bool){
  fail:=func()(*IRFunction,[]typedIRParentRegionSite,bool){return nil,nil,false}
- if x==nil||x.index==nil||!typedIRCheckedMethodInstructionShape(ctor)||len(ctor.SelectCases)!=0||ctor.SelectDefault{return fail()}
+ if x==nil||x.index==nil||!typedIRRetainedConcreteCallableShape(ctor){return fail()}
  index:=x.index;b,p,f:=index.bindings,index.p,index.f
  result:=ctor.Results[0]
  if !index.instructionAt(position,ctor)||index.positions[result]!=position||index.definitions[result]!=1||
@@ -164,22 +177,50 @@ func(x *typedIRRetainedMethodFrame) prove(ctor IRInstr,position typedIRStaticCal
  def,ok:=decl.Lhs[0].(*ast.Ident)
  if !ok||rhs==nil||source.Info.Defs[def]!=object||p.SpanNode(decl)!=store.Span||p.SpanNode(rhs)!=ctor.Span||
     root.Span!=p.SpanNode(def){return fail()}
- // The retained constructor must itself satisfy the exact independent
- // checked frozen method formation and ordinary direct sampling proof.
- target,sig,err:=typedIRWorkerLocalMethodWithLookups(b,f,ctor,index.base.sourceLookup,index.base.resultLookup)
- if err!=nil||target==nil||sig==nil||sig.Variadic()||target.Package!=f.Package||
-    !typedIRStaticCallableFamilyBody(b,target)||target.Receiver==0||int(target.Receiver)>=len(p.Symbols)||
-    target.Closure!=0||len(target.Captures)+len(target.CapturedCells)!=0||
-    !typedIRMethodSiteIdentical(actual,sig)||!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,result),sig)||
-    !typedIRRegionImmediateMethodData(typedIRMethodSiteType(p,p.Symbols[target.Receiver].Type)){return fail()}
- for _,tuple:=range []*types.Tuple{sig.Params(),sig.Results()}{for j:=0;j<tuple.Len();j++{if !typedIRRegionImmediateMethodData(tuple.At(j).Type()){return fail()}}}
+ // The actual initializer expression selects the original checked
+ // concrete target; constructor-specific receipts independently prove
+ // it. The rest of the local callable storage/use proof is common.
  expr,owner,parent,ok:=index.base.sourceLookup(ctor.Span,func(e ast.Expr)bool{return e==rhs})
  if !ok||owner!=source||parent==nil{return fail()}
- sel,ok:=expr.(*ast.SelectorExpr)
- if !ok{return fail()}
- ref,ok:=b.Graph.Resolve(f.Instance,sel)
- if !ok||ref.DynamicInterface||ref.Signature==nil||!types.Identical(ref.Signature,sig)||
-    !typedIRStaticCallableMethodFormation(b,f,target,source,parent,sel,ref,ctor,position,index.definitions,x.dominates,index){return fail()}
+ ref,ok:=b.Graph.Resolve(f.Instance,expr)
+ if !ok||ref.DynamicInterface||ref.Signature==nil{return fail()}
+ var target *IRFunction
+ var sig *types.Signature
+ switch ctor.Op{
+ case IRMethodRef:
+  target,sig,err=typedIRWorkerLocalMethodWithLookups(b,f,ctor,index.base.sourceLookup,index.base.resultLookup)
+ case IRFuncRef:
+  target,sig,err=typedIRWorkerLocalFuncRefWithLookups(b,f,ctor,index.base.sourceLookup,index.base.resultLookup)
+ default:return fail()
+ }
+ if err!=nil||target==nil||sig==nil||sig.Variadic()||target.Package!=f.Package||
+    !typedIRStaticCallableFamilyBody(b,target)||target.Closure!=0||len(target.Captures)+len(target.CapturedCells)!=0||
+    !types.Identical(ref.Signature,sig)||!typedIRMethodSiteIdentical(actual,sig)||
+    !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,result),sig){return fail()}
+ switch ctor.Op{
+ case IRMethodRef:
+  sel,ok:=expr.(*ast.SelectorExpr)
+  if !ok||target.Receiver==0||int(target.Receiver)>=len(p.Symbols)||
+     !typedIRRegionImmediateMethodData(typedIRMethodSiteType(p,p.Symbols[target.Receiver].Type))||
+     !typedIRStaticCallableMethodFormation(b,f,target,source,parent,sel,ref,ctor,position,index.definitions,x.dominates,index){return fail()}
+ case IRFuncRef:
+  // The actual local named function (including an independently
+  // checked explicit generic instantiation) must retain its original
+  // checked source object, never another function with the same type.
+  fn:=expr
+  switch v:=fn.(type){
+  case *ast.IndexExpr:fn=ast.Unparen(v.X)
+  case *ast.IndexListExpr:fn=ast.Unparen(v.X)
+  }
+  id,ok:=fn.(*ast.Ident)
+  if !ok||source.Info.Uses[id]!=ref.Origin||target.Receiver!=0||
+     !typedIRStaticCallableNamedFormation(b,target,ref,ctor){return fail()}
+  sourceType:=source.Info.TypeOf(expr)
+  if sourceType==nil{return fail()}
+  concrete,e:=b.Graph.ActualType(f.Instance,sourceType)
+  if e!=nil||!typedIRMethodSiteIdentical(concrete,sig){return fail()}
+ }
+ for _,tuple:=range []*types.Tuple{sig.Params(),sig.Results()}{for j:=0;j<tuple.Len();j++{if !typedIRRegionImmediateMethodData(tuple.At(j).Type()){return fail()}}}
  effects:=x.symbolEffects[slot]
  if len(effects)!=1{return fail()}
  declare,ok:=x.instruction(effects[0])

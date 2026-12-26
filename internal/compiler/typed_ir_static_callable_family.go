@@ -120,6 +120,18 @@ func typedIRStaticCallableDominates(f *IRFunction,def,use typedIRStaticCallableP
     return ok&&!without[use.block]
 }
 
+// The same exact named-function formation is required by immediate
+// static edges and independently closed retained local callable slots.
+// A source signature or a same-shaped function never supplies origin.
+func typedIRStaticCallableNamedFormation(b *typedIRInstanceBindings,target *IRFunction,ref typedIRCallableRef,ctor IRInstr)bool{
+    if b==nil||b.Graph==nil||target==nil||ctor.Op!=IRFuncRef||target.Symbol!=ctor.Symbol||target.Instance!=ctor.Instance||
+        ref.Kind!=typedIRDirectFunction||ref.Instance!=ctor.Instance||ref.Origin==nil||
+        ref.Closure!=0||target.Closure!=0||target.Receiver!=0||ctor.Closure!=0||
+        ctor.Receiver!=IRReceiverNone||len(ctor.Inputs)!=0||len(ctor.Places)!=0||len(ctor.FieldPath)!=0{return false}
+    inst:=b.Graph.Instance(target.Instance)
+    return inst!=nil&&inst.Origin==ref.Origin
+}
+
 // Both immediate and independently closed retained local method values
 // require the actual selected receiver sample, exact concrete target, and
 // the same no-adaptation proof. Retention never changes what was sampled.
@@ -281,13 +293,7 @@ func typedIRCheckedStaticCallableEdgeWithIndex(b *typedIRInstanceBindings,caller
     }
     switch ctor.Op{
     case IRFuncRef:
-        if ref.Kind!=typedIRDirectFunction||ref.Instance!=ctor.Instance||ref.Origin==nil||
-            ref.Closure!=0||target.Closure!=0||target.Receiver!=0||ctor.Closure!=0||
-            ctor.Receiver!=IRReceiverNone||len(ctor.Inputs)!=0||len(ctor.Places)!=0||len(ctor.FieldPath)!=0{
-            return fail()
-        }
-        inst:=b.Graph.Instance(target.Instance)
-        if inst==nil||inst.Origin!=ref.Origin{return fail()}
+        if !typedIRStaticCallableNamedFormation(b,target,ref,ctor){return fail()}
     case IRMethodRef:
         selector,_:=ast.Unparen(sourceCall.Fun).(*ast.SelectorExpr)
         if !typedIRStaticCallableMethodFormation(b,caller,target,source,parent,selector,ref,ctor,producer,definitionCount,dominates,index){return fail()}

@@ -145,11 +145,25 @@ func typedIRWorkerLocalMethodWithLookups(b *typedIRInstanceBindings,f *IRFunctio
 }
 
 func typedIRWorkerLocalFuncRef(b *typedIRInstanceBindings,f *IRFunction,i IRInstr)(*IRFunction,*types.Signature,error){
+    return typedIRWorkerLocalFuncRefWithLookups(b,f,i,
+        func(span IRSpan,accept func(ast.Expr)bool)(ast.Expr,*Package,*typedIRInstance,bool){
+            return typedIRWorkerLocalSource(b,f,span,accept)
+        },
+        func(i IRInstr,sig *types.Signature)bool{
+            return b!=nil&&typedIRWorkerLocalResult(b.Program,f,i,sig)
+        })
+}
+
+// Keep the existing worker lookup path, with the same checked
+// constructor evidence reusable from one immutable ordinary frame.
+func typedIRWorkerLocalFuncRefWithLookups(b *typedIRInstanceBindings,f *IRFunction,i IRInstr,
+    sourceLookup func(IRSpan,func(ast.Expr)bool)(ast.Expr,*Package,*typedIRInstance,bool),
+    resultLookup func(IRInstr,*types.Signature)bool)(*IRFunction,*types.Signature,error){
     fail:=func()(*IRFunction,*types.Signature,error){return nil,nil,irUnsupported(i.Span,"unproved actual worker-local function formation")}
-    if b==nil||b.Program==nil||b.Graph==nil||f==nil||i.Op!=IRFuncRef||i.Callee!=0||i.Closure!=0||
+    if b==nil||b.Program==nil||b.Graph==nil||f==nil||sourceLookup==nil||resultLookup==nil||i.Op!=IRFuncRef||i.Callee!=0||i.Closure!=0||
         i.Receiver!=IRReceiverNone||i.DeclaringReceiver!=0||len(i.FieldPath)!=0||len(i.Inputs)!=0||len(i.Places)!=0||
         i.Spread||i.Ellipsis||i.BoundMask!=0||len(i.CompositeKeys)!=0||i.Token!=0||i.Constant!=nil||i.Index!=0{return fail()}
-    expr,_,_,ok:=typedIRWorkerLocalSource(b,f,i.Span,func(e ast.Expr)bool{
+    expr,_,_,ok:=sourceLookup(i.Span,func(e ast.Expr)bool{
         ref,valid:=b.Graph.Resolve(f.Instance,e);return valid&&ref.Kind==typedIRDirectFunction&&ref.Instance==i.Instance
     })
     if !ok{return fail()}
@@ -157,7 +171,7 @@ func typedIRWorkerLocalFuncRef(b *typedIRInstanceBindings,f *IRFunction,i IRInst
     if !ok||ref.Origin==nil||ref.Signature==nil||ref.DynamicInterface||ref.Closure!=0{return fail()}
     target,inst,ok:=typedIRWorkerLocalGeneratedTarget(b,i,ref.Origin)
     if !ok||target.Receiver!=0||inst.Signature.Recv()!=nil||
-        !types.Identical(inst.Signature,ref.Signature)||!typedIRWorkerLocalResult(b.Program,f,i,ref.Signature){return fail()}
+        !types.Identical(inst.Signature,ref.Signature)||!resultLookup(i,ref.Signature){return fail()}
     return target,ref.Signature,nil
 }
 

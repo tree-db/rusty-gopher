@@ -27,12 +27,12 @@ func typedIRRegionImmediateMethodData(t types.Type)bool{
  return true
 }
 
-// Rejoin actual checked method formations and their invocations. The
-// existing immediate static edge remains unchanged; a separately
-// proved private immutable local callable may retain that same sampled
-// receiver. Both paths must independently establish every actual target
-// and call. The ownership solver treats all certified sites as effect
-// edges, granting neither if the receiver, data or target is shared.
+// Rejoin actual checked concrete callable formations and invocations.
+// The existing immediate method edge remains unchanged. A separately
+// proved immutable local slot may retain that exact sampled method
+// receiver or original named function target. Both paths establish
+// every actual target and call; the ownership solver joins their
+// effect edges. No matching signature supplies callable authority.
 func typedIRRegionImmediateMethods(b *typedIRInstanceBindings)(map[typedIRParentRegionSite]*IRFunction,map[*IRFunction]bool,bool){
  fail:=func()(map[typedIRParentRegionSite]*IRFunction,map[*IRFunction]bool,bool){return nil,nil,false}
  if b==nil||b.Program==nil||b.Graph==nil{return fail()}
@@ -51,7 +51,7 @@ func typedIRRegionImmediateMethods(b *typedIRInstanceBindings)(map[typedIRParent
   // Only a real stored constructor can enter the new local-slot path.
   // Immediate constructor/call pairs continue through the old receipt.
   for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
-   if i.Op!=IRMethodRef||len(i.Results)!=1||getIndex()==nil||!index.base.uses[i.Results[0]].forbidden{continue}
+   if i.Op!=IRMethodRef&&i.Op!=IRFuncRef||len(i.Results)!=1||getIndex()==nil||!index.base.uses[i.Results[0]].forbidden{continue}
    if retained==nil{
     if retainedCensus==nil{retainedCensus=newTypedIRRetainedMethodCensus(p)}
     retained=newTypedIRRetainedMethodFrame(index,retainedCensus)
@@ -99,11 +99,11 @@ func typedIRRegionImmediateMethods(b *typedIRInstanceBindings)(map[typedIRParent
    edges[formation]=target;edges[invocation]=target;targets[target]=true
   }}
  }
- // Every physical method-value formation must have one complete
- // independently checked immediate or immutable-local receipt above.
- // An arbitrary/dead/escaped callable still has no effect summary.
+ // Every physical method/named-function formation must have one
+ // complete independently checked immediate-method or immutable-local
+ // receipt. An arbitrary/dead/escaped callable has no effect summary.
  for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
-  if i.Op==IRMethodRef&&edges[typedIRParentRegionSite{f,block.ID,j}]==nil{return fail()}
+  if (i.Op==IRMethodRef||i.Op==IRFuncRef)&&edges[typedIRParentRegionSite{f,block.ID,j}]==nil{return fail()}
  }}}
  return edges,targets,true
 }

@@ -62,6 +62,16 @@ func(r *typedIRParentRegion) immediateMethodTarget(f *IRFunction,b IRBlockID,j i
  if target==nil||!r.owns(target)||r.p.Function(target.Symbol)!=target||target.Receiver==0{return nil}
  return target
 }
+// A closed retained named function supplies an exact ordinary
+// callable formation/call edge, not a method receiver or arbitrary
+// signature. The frozen-global validator can reuse only this exact
+// physical mixed site and independently ordinary local target.
+func(r *typedIRParentRegion) staticFunctionTarget(f *IRFunction,b IRBlockID,j int,i IRInstr)*IRFunction{
+ if !r.at(f,b,j,i)||i.Op!=IRFuncRef&&(i.Op!=IRCall||i.Callee==0){return nil}
+ target:=r.methodSites[typedIRParentRegionSite{f,b,j}]
+ if target==nil||!r.owns(target)||r.p.Function(target.Symbol)!=target||target.Receiver!=0{return nil}
+ return target
+}
 // Dynamic method effects are a complete target set, not a single
 // guessed concrete method. Reuse the exact independently ordinary call
 // certificate in the frozen-global validator without widening it.
@@ -571,10 +581,11 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
     if f!=entry{return nil}
     if i.Op==IRGo&&verifyTypedIRGoInstruction(p,f,i)!=nil||i.Op==IRGoClosure&&verifyTypedIRGoClosureBinding(b,f,i,true)!=nil{return nil}
     target:=p.Function(i.Symbol);if target==nil||target==entry{return nil};workerRoots=append(workerRoots,target)
-   case IRCall,IRMethodRef:
-    // A formation and its sole immediate invocation share the exact
-    // callable SSA component, and both depend on the independently
-    // ordinary target. No other function origin enters this graph.
+   case IRCall,IRMethodRef,IRFuncRef:
+    // Every certified sampled concrete formation and invocation
+    // relies on its independently ordinary target. The actual local
+    // callable SSA or private storage joins these effects; no other
+    // function origin enters the graph.
     target:=methodEdges[site]
     if target==nil{
      if i.Op!=IRCall||i.Callee!=0||i.Symbol==0||int(i.Symbol)>=len(p.Symbols){return nil}
@@ -585,7 +596,7 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
     if mixed[f]{parentRoots=append(parentRoots,target)}
    // Unknown, retained, dynamic or deferred callable effects cannot
    // hide an alias to ordinary state across a worker boundary.
-   case IRGoIndirect,IRGoMethod,IRCallInterface,IRFuncRef,IRMakeClosure,IRRangeFuncCall,IRDefer,IRManualInvoke,IRManualInit,IRManualLocalResourceInvoke,IRNativeReceiverGuard:return nil
+   case IRGoIndirect,IRGoMethod,IRCallInterface,IRMakeClosure,IRRangeFuncCall,IRDefer,IRManualInvoke,IRManualInit,IRManualLocalResourceInvoke,IRNativeReceiverGuard:return nil
    }
   }}
  }
@@ -701,7 +712,7 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
     // A bound-method constructor or dynamic box/call uses the
     // ordinary callable/interface carrier and hidden receiver. Never
     // admit a shared caller merely for common visible argument values.
-    common:=target.Receiver==0
+    common:=target.Receiver==0&&methodEdges[site]==nil
     for _,ids:=range [][]IRSymbolID{target.Params,target.Results}{for _,id:=range ids{
      if id==0||int(id)>=len(p.Symbols)||!sameValue(p.Symbols[id].Type){common=false}
     }}
@@ -736,6 +747,15 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
   for site,targets:=range calls{if mixed[site.f]&&!ordinarySites[site]{for _,target:=range targets{if ordinary[target]{delete(ordinary,target);changed=true}}}}
   if globals!=nil{for f:=range ordinary{for id:=range funcGlobals[f]{if shared[find(slotNode[id])]{delete(ordinary,f);changed=true;break}}}}
   if !changed{break}
+ }
+ // Every newly certified named-function formation and retained
+ // invocation must survive the complete ordinary partition, as must
+ // its actual target. A matching visible scalar ABI cannot let a
+ // shared caller borrow the ordinary callable/header authority.
+ for site,target:=range methodEdges{
+  if target.Receiver!=0{continue}
+  if mixed[site.f]{if !ordinarySites[site]{return nil}}else if !ordinary[site.f]{return nil}
+  if !ordinary[target]{return nil}
  }
  // The ordinary BoxBuilder emits every demanded adapter for a concrete
  // dynamic descriptor, not only targets seen at a later call. All
