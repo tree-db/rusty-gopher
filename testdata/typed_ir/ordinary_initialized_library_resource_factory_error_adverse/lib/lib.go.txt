@@ -1,0 +1,23 @@
+package library
+
+import "errors"
+var Missing=errors.New("same")
+var Other=errors.New("same")
+var Unknown error
+
+type Reader struct{ value int }
+func Good(n int)(*Reader,error){
+    if n<0{return nil,Missing}
+    return &Reader{value:n+7},Other
+}
+func(r *Reader) Read()int{return r.value}
+func Dynamic(n int)(*Reader,error){
+    return &Reader{value:n},errors.New("dynamic")
+}
+func UnknownFactory(n int)(*Reader,error){
+    return &Reader{value:n},Unknown
+}
+func Mutated(n int)(*Reader,error){
+    Missing=Other
+    return &Reader{value:n},Missing
+}
