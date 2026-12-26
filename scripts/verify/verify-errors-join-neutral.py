@@ -62,15 +62,17 @@ def validate_emission(nd,source,source_files,census,emitted):
         "different actual ordinary canonical errors.Join source/IR/physical receipt")
     sites=receipt["Sites"];req(len(sites)==29 and len({(x["Frame"],x["Block"],x["Instruction"]) for x in sites})==29,
         "different actual canonical stock operation roster")
-    counts={}
+    counts={};spread_count=0
     for row in sites:
         kind=row["Kind"];counts[kind]=counts.get(kind,0)+1
+        req(isinstance(row["ExplicitSpread"],bool) and (not row["ExplicitSpread"] or kind=="Join"),"different exact actual Join-only spread marker")
+        spread_count+=int(row["ExplicitSpread"])
         req(row["Frame"]>0 and row["Block"]>0 and row["Instruction"]>=0 and row["Symbol"]>0
             and row["Span"]["File"]>0 and row["Span"]["End"]>row["Span"]["Start"]
             and row["ErrorMethod"]>0 and len(row["Arguments"])==(2 if kind=="Is" else 1)
             and len(row["Results"])==1 and (row["UnwrapManyMethod"]>0 if kind in ("Join","Is") else True),
             "different actual canonical stock operation ABI or source span")
-    req(counts==receipt["Counts"],"different exact final stock operation counts")
+    req(counts==receipt["Counts"] and spread_count==1,"different exact final stock operation counts")
     req("Cargo.toml" in census and "src/main.rs" in census and "go2rust-manifest.json" in census
         and all(nd.pin(nd.raw(emitted/n))==p for n,p in census.items()),"different complete actual ordinary compiler output")
     rust={name:nd.raw(emitted/name) for name in census if name.endswith(".rs")}
