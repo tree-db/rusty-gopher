@@ -110,10 +110,6 @@ def run_ordinary_command_parity(
           "incomplete actual ordinary generated crate")
     check(all(p.name not in {"build.rs", ".cargo"} for p in generated.rglob("*")),
           "unexpected generated build script or Cargo config")
-    for parent in (generated, *generated.parents):
-        for config in (parent / ".cargo/config", parent / ".cargo/config.toml"):
-            check(not config.exists() and not config.is_symlink(),
-                  "unexpected ancestor Cargo config")
     mapping = json.loads((generated / "go2rust-manifest.json").read_bytes())
     ir = json.loads((generated / "go2rust-typed-ir.json").read_bytes())
     rows = mapping["files"]
@@ -138,6 +134,20 @@ def run_ordinary_command_parity(
         where / name for name in ("home", "cargo-home", "scratch", "metadata-target"))
     for directory in (home, cargo_home, scratch, metadata_target):
         directory.mkdir()
+    def check_cargo_custody():
+        for directory in (home, cargo_home, scratch, metadata_target):
+            check(directory.is_dir() and not directory.is_symlink()
+                  and directory.resolve(strict=True) == directory,
+                  "different private Cargo work directory")
+        for parent in (generated, *generated.parents, home):
+            for config in (parent / ".cargo/config", parent / ".cargo/config.toml"):
+                check(not config.exists() and not config.is_symlink(),
+                      "unexpected ancestor/private Cargo config")
+        for config in (cargo_home / "config", cargo_home / "config.toml"):
+            check(not config.exists() and not config.is_symlink(),
+                  "unexpected private CARGO_HOME config")
+
+    check_cargo_custody()
     cargo_env = dict(HOME=str(home), CARGO_HOME=str(cargo_home), TMPDIR=str(scratch),
                      PATH=rust_env["PATH"], RUSTC=rust_env["RUSTC"],
                      CARGO_TARGET_DIR=str(metadata_target), CARGO_NET_OFFLINE="true", CARGO_INCREMENTAL="0",
@@ -148,8 +158,10 @@ def run_ordinary_command_parity(
                                   "--locked", "--offline", "--manifest-path", manifest],
                                  generated, cargo_env, 120).stdout)
     packages = metadata["packages"]
-    check(len(packages) == 1 and Path(metadata["workspace_root"]).resolve(strict=True) == generated,
-          "unexpected generated ordinary workspace")
+    check(len(packages) == 1 and Path(metadata["workspace_root"]).resolve(strict=True) == generated
+          and Path(metadata["target_directory"]).resolve(strict=True) == metadata_target,
+          "unexpected generated ordinary workspace or metadata target directory")
+    check_cargo_custody()
     package = packages[0]
     check(not package["dependencies"] and package["source"] is None
           and Path(package["manifest_path"]).resolve(strict=True) == manifest
@@ -199,6 +211,8 @@ def run_ordinary_command_parity(
         exe = Path(artifact["executable"])
         check(not artifact["fresh"] and artifact["target"]["name"] == bin_name
               and Path(artifact["manifest_path"]).resolve(strict=True) == manifest
+              and Path(artifact["target"]["src_path"]).resolve(strict=True)
+                  == Path(bins[0]["src_path"]).resolve(strict=True)
               and exe.is_file() and not exe.is_symlink()
               and exe.resolve(strict=True) == exe == target_dir / profile / bin_name,
               "different actual fresh Rust executable")
@@ -206,13 +220,20 @@ def run_ordinary_command_parity(
         check(depfile.is_file() and not depfile.is_symlink(), "missing actual executable depfile")
         dependencies = [rhs for lhs, rhs in _dep_rules(depfile.read_bytes())
                         if exe in {physical_dep(word) for word in lhs}]
-        check(len(dependencies) == 1
-              and required_paths <= {physical_dep(word) for word in dependencies[0]},
+        check(len(dependencies) == 1, "missing unique actual executable depfile rule")
+        physical_dependencies = {physical_dep(word) for word in dependencies[0]}
+        check(required_paths <= physical_dependencies,
               "actual executable not linked to expected physical ordinary runtime/counterpart")
+        for path in physical_dependencies:
+            if path.is_relative_to(generated) or path.is_relative_to(target_dir):
+                check(path.is_file() and not path.is_symlink() and path.resolve(strict=True) == path,
+                      "different physical generated/target depfile leaf")
+        check_cargo_custody()
         result = app(exe, profile)
         observed = (result.returncode, result.stdout, result.stderr)
         check(observed == expected, f"{fixture} {profile}: unexpected Rust output {observed!r}")
         generated_results.append(observed)
+        check_cargo_custody()
         check(census(generated) == emitted, "generated crate changed during build/run")
 
     native = where / "native"
@@ -224,6 +245,7 @@ def run_ordinary_command_parity(
     want = (oracle.returncode, oracle.stdout, oracle.stderr)
     check(want == expected and all(observed == want for observed in generated_results),
           f"{fixture}: native and generated profiles differ: {want!r}")
+    check_cargo_custody()
     check(census(original) == before and census(source) == before and census(generated) == emitted,
           "ordinary parity changed original, copied source or generated crate")
     print(f"{fixture}: fresh source SHA256 {before['main.go']}; Rust counterpart SHA256 "
