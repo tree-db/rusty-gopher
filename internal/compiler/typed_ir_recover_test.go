@@ -108,6 +108,31 @@ func main(){
  panic("first")
 }
 `,false,false},
+  {"bare-direct-recover",`package main
+func note(n int){println(n)}
+func f(){
+ defer note(1)
+ defer func(){recover()}()
+ println(2);panic("stop");println(9)
+}
+func main(){f();println(3)}
+`,true,false},
+  {"parenthesized-direct-literal",`package main
+func note(n int){println(n)}
+func f(){
+ defer note(4)
+ defer ((func(){println(recover()!=nil)}))()
+ panic("stop")
+}
+func main(){f();println(5)}
+`,true,false},
+  {"parenthesized-escaped-literal",`package main
+func main(){f:=((func(){recover()}));defer f()}
+`,false,false},
+  {"named-bare-deferred-recover",`package main
+func f(){recover()}
+func main(){defer f()}
+`,false,false},
   {"ordinary-no-recover",`package main
 func note(){println(1)}
 func main(){defer note()}
@@ -140,6 +165,11 @@ func main(){defer note()}
      wrong:=actual;wrong.Results=append([]IRValueID(nil),actual.Results...);wrong.Results[0]=0
      if _,_,err=e.recoverInstruction(wrong);err==nil{t.Fatal("changed literal formation accepted")}
      if !plan.literalValue(site.owner,literal.value)||plan.literalValue(literal.target,literal.value){t.Fatal("different actual owner for formation token")}
+     if row.name=="parenthesized-direct-literal"{
+      closure:=q.familyBindings.Graph.Closure(actual.Closure)
+      source:=typedIRRecoverSourceCall(p,site.owner,site.owner.Blocks[literal.registration.block].Instrs[literal.registration.index],true)
+      if closure==nil||closure.Literal==nil||source==nil||p.SpanNode(closure.Literal)==actual.Span||p.SpanNode(source.Fun)!=actual.Span{t.Fatal("fixture did not exercise actual outer callee span")}
+     }
     }
     for site:=range plan.recoverCalls{
      actual:=site.owner.Blocks[site.block].Instrs[site.index]
@@ -148,6 +178,8 @@ func main(){defer note()}
      if err!=nil||!handled{t.Fatalf("missing actual recover renderer: %v",err)}
      _,direct:=plan.literals[site.owner]
      if direct!=strings.Contains(code,"observe_recovery(go_recovery)")||!direct&&!strings.Contains(code,"observe_no_recovery()"){t.Fatal("ordinary recover received direct permission or direct literal lost it")}
+     if row.name=="bare-direct-recover"&&(len(actual.Results)!=0||!strings.Contains(code,"let _ = crate::go_recover::observe_recovery(go_recovery)")){t.Fatal("bare recovery call did not discard its one-shot observation")}
+
     }
     if err=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
     mapped:=string(p.Compiler.files["src/go/program.rs"]);main:=string(p.Compiler.files["src/main.rs"])
