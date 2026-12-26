@@ -7,12 +7,12 @@ def invoke(args, cwd, env, timeout=120):
     p=subprocess.run(list(map(str,args)),cwd=cwd,env=env,capture_output=True,timeout=timeout)
     return p,round((time.monotonic_ns()-t)/1e6,3)
 
-def main():
+def main(manifest=None,expected_case_count=9,required_markers=()):
     compiler,go,cargo,rustc=(Path(a).resolve(strict=True) for a in sys.argv[1:5])
     temp=Path(sys.argv[5]);temp.mkdir()
-    manifest=Path(__file__).with_name("manifest.json")
+    if manifest is None:manifest=Path(__file__).with_name("manifest.json")
     cases=json.loads(manifest.read_text())["cases"]
-    if len(cases)!=9 or len({x["id"] for x in cases})!=9:raise ValueError("unexpected case inventory")
+    if len(cases)!=expected_case_count or len({x["id"] for x in cases})!=expected_case_count:raise ValueError("unexpected case inventory")
     if len(sys.argv)>6:
         selected=set(sys.argv[6:]);cases=[x for x in cases if x["id"] in selected]
         if len(cases)!=len(selected):raise ValueError("unknown fresh case")
@@ -49,7 +49,7 @@ def main():
         assert mapping["backend"]==ir["backend"]=="typed-ir" and ir["legacy_fallback"] is False
         assert row["go"]=="main.go" and row["sha256"]==item["source_sha256"] and row["role"]=="production" and row["rust"]=="src/go/main.rs"
         mapped=(dest/row["rust"]).read_bytes()
-        assert all(m in mapped for m in (b".equal_concrete::<",b".tag()",b"std::thread::spawn(move ||")),cid
+        assert all(m in mapped for m in (b".equal_concrete::<",b".tag()",b"std::thread::spawn(move ||")+tuple(required_markers)),cid
         import tomllib
         manifest=tomllib.loads((dest/"Cargo.toml").read_text())
         assert not any(manifest.get(k) for k in ("dependencies","build-dependencies","dev-dependencies","target","workspace"))

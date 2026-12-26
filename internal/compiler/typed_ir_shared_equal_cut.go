@@ -27,6 +27,35 @@ func (e *typedIRSharedEqualPlan) at(f *IRFunction,block IRBlockID,j int,i IRInst
  if !ok||i.Op!=IRBinary||s.ins.Token!=i.Token||s.ins.Span!=i.Span||s.ins.Type!=i.Type||len(i.Inputs)!=2||len(i.Results)!=1||s.ins.Inputs[0]!=i.Inputs[0]||s.ins.Inputs[1]!=i.Inputs[1]||s.ins.Results[0]!=i.Results[0]{return typedIRSharedEqualSite{},false};return s,true
 }
 
+// The equality planner runs before the carrier census seals selectSites. Rejoin
+// the same checked physical broker without mutating that ledger or permitting
+// any mixed row. The returned channel belongs only to the requested receive
+// value; the choice, comma-ok flag, and send rows have no dynamic payload.
+func typedIRSharedSelectedReceiveChannel(s *typedIRSharedPointerPlan,f *IRFunction,i IRInstr,v IRValueID)(IRValueID,bool){
+ if s==nil||s.program==nil||!s.emptyInterface||f==nil||s.program.Function(f.Symbol)!=f||
+  v==0||len(i.SelectCases)==0||verifyTypedIRSelectCommitCandidate(s.program,f,i)!=nil{return 0,false}
+ p:=s.program
+ // The general verifier already tests the count and order, but explicitly
+ // rule out duplicate produced IDs before claiming exactly one payload.
+ seen:=map[IRValueID]bool{}
+ for _,r:=range i.Results{if r==0||seen[r]{return 0,false};seen[r]=true}
+ cursor:=1
+ var found IRValueID
+ for _,row:=range i.SelectCases{
+  if row.ChannelType==0||int(row.ChannelType)>=len(p.Types){return 0,false}
+  t:=p.Types[row.ChannelType].Go
+  if t==nil{return 0,false}
+  ch,ok:=t.Underlying().(*types.Chan)
+  if !ok||!typedIRSharedEmptyInterface(ch.Elem())||!s.permits(t,true){return 0,false}
+  if row.Send!=0{continue}
+  if cursor+1>=len(i.Results){return 0,false}
+  if i.Results[cursor]==v{found=row.Channel}
+  cursor+=2
+ }
+ if cursor!=len(i.Results)||found==0{return 0,false}
+ return found,true
+}
+
 func prepareTypedIRSharedEqual(s *typedIRSharedPointerPlan,q *typedIRInterfacePlanner)*typedIRSharedEqualPlan{
  if s==nil||s.program==nil||!s.emptyInterface||q==nil||q.program!=s.program||q.inventoryPending||q.familyBindings==nil||q.familyBindings.Program!=s.program{return nil}
  p:=s.program
@@ -106,6 +135,13 @@ func prepareTypedIRSharedEqual(s *typedIRSharedPointerPlan,q *typedIRInterfacePl
   case IRChanRecv:
    if len(i.Inputs)!=1||len(i.Results)<1||len(i.Results)>2||i.Results[0]!=v||len(i.Places)!=0{return fail,false}
    a:=channel(f,i.Inputs[0]);if a==nil||a.bad||a.sends==0||!types.Identical(a.elem,td(f,v)){return fail,false};typedIREqUnion(&z,a.origin);z.recv=true
+  case IRSelectCommit:
+   ch,ok:=typedIRSharedSelectedReceiveChannel(s,f,i,v);if !ok{return fail,false}
+   a:=channel(f,ch);if a==nil||a.bad||a.sends==0||!types.Identical(a.elem,td(f,v)){return fail,false}
+   // The source CFG samples only its selected row. The closed-channel
+   // zero and initial unused payload are nil; a residual payload from
+   // an earlier execution of this row has the same origin inventory.
+   typedIREqUnion(&z,a.origin);z.recv=true
   case IRLoad:
    st:=slots[f];if st==nil||len(i.Places)!=1||len(i.Inputs)!=0||len(i.Results)!=1{return fail,false};id:=st.load[i.Places[0]]
    if id==0||st.bad[id]||s.headers().slot(id){return fail,false}
