@@ -11,7 +11,7 @@ import (
 )
 
 // Normal maintained source-only coverage for the canonical sequential
-// Bool and Int64 CAS operations. The independent qualifications ran
+// Bool and Int64 CAS operations and typed Uint64 methods. Independent qualifications ran
 // native and Rust once; this recurring unit checks the actual ordinary
 // source/IR/stock binding and Rust emitter only, not those executions.
 func TestTypedIRSequentialAtomicCASOrdinarySourceEmission(t *testing.T){
@@ -28,6 +28,10 @@ func TestTypedIRSequentialAtomicCASOrdinarySourceEmission(t *testing.T){
             "874f911f9e27c9210342beab2b30ce14fa9de1ad","88bb450317be1536a9ce89d50e45fa7f60cbd009","Int64",
             "let matched = slot.load() == arguments.0; if matched { slot.store(arguments.1); } matched",
             46,1948,10},
+        {"uint64","atomic_uint64_typed_neutral","example.test/atomicuint64typed",
+            "33fd26887a657a7a4d065d1e3894753fce03a849","d681d282b3032e5fb19c368f9ca2ce5f0a9675f2","Uint64",
+            "let matched = slot.load() == arguments.0; if matched { slot.store(arguments.1); } matched",
+            49,1902,8},
     }{
         t.Run(row.name,func(t *testing.T){
             root:=t.TempDir()
@@ -77,12 +81,48 @@ func TestTypedIRSequentialAtomicCASOrdinarySourceEmission(t *testing.T){
                 if row.carrier=="Bool"{
                     plan,e:=atomics.checkBoolRef(f,i)
                     if e!=nil||plan==nil||plan.op!="CompareAndSwap"{t.Fatal("actual canonical Bool CAS signature/binding",e)}
-                }else{
+                }else if row.carrier=="Int64"{
                     plan,e:=atomics.checkInt64Ref(f,i)
                     if e!=nil||plan==nil||plan.op!="CompareAndSwap"{t.Fatal("actual canonical Int64 CAS signature/binding",e)}
+                }else{
+                    plan,e:=atomics.checkTypedUint64Ref(f,i)
+                    if e!=nil||plan==nil||plan.op!=atomicUint64CAS{t.Fatal("actual canonical typed Uint64 CAS signature/binding",e)}
                 }
             }}}
             if count!=row.casRefs{t.Fatalf("actual checked CAS method reference census %d want %d",count,row.casRefs)}
+            var typedSnippets []string
+            if row.carrier=="Uint64"{
+                if atomics.typedUint64Owner==nil||!types.Identical(atomics.typedUint64Owner.value,owner.Type()){
+                    t.Fatal("actual specifically demanded canonical typed Uint64 owner")
+                }
+                expected:=map[string]struct{op typedIRAtomicUint64Op; count int; body string}{
+                    "Load":{atomicUint64Load,8,"slot.load()"},
+                    "Store":{atomicUint64Store,2,"slot.store(arguments.0); ()"},
+                    "Add":{atomicUint64Add,2,"let next = slot.load().wrapping_add(arguments.0); slot.store(next); next"},
+                    "Swap":{atomicUint64Swap,1,"let previous = slot.load(); slot.store(arguments.0); previous"},
+                    "CompareAndSwap":{atomicUint64CAS,8,row.rendered},
+                }
+                seen:=map[string]int{}
+                for _,f:=range p.Functions{for _,bb:=range f.Blocks[1:]{for _,i:=range bb.Instrs{
+                    if i.Op!=IRMethodRef||i.Symbol==0||int(i.Symbol)>=len(p.Symbols){continue}
+                    obj:=p.Symbols[i.Symbol].Object
+                    if !atomics.typedUint64Owner.methodCandidate(obj){continue}
+                    want,ok:=expected[obj.Name()]
+                    if !ok{t.Fatal("unexpected demanded typed Uint64 method",obj.Name())}
+                    plan,e:=atomics.checkTypedUint64Ref(f,i)
+                    if e!=nil||plan==nil||plan.op!=want.op{t.Fatal("actual canonical typed Uint64 operation",obj.Name(),e)}
+                    emitter:=irRustEmitter{p:p,fn:f,interfaces:q}
+                    code,handled,e:=atomics.typedUint64Instruction(emitter,i)
+                    if e!=nil||!handled||!strings.Contains(code,want.body){t.Fatal("actual typed Uint64 operation renderer",obj.Name(),e)}
+                    typedSnippets=append(typedSnippets,code)
+                    seen[obj.Name()]++
+                }}}
+                for name,want:=range expected{
+                    if seen[name]!=want.count{t.Fatalf("actual typed Uint64 %s census %d want %d",name,seen[name],want.count)}
+                }
+            }else if atomics.typedUint64Owner!=nil{
+                t.Fatal("ordinary Bool/Int64 source unexpectedly gained typed Uint64 storage authority")
+            }
             if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual ordinary CAS Rust emission",e)}
             if len(p.Compiler.files["Cargo.toml"])==0||len(p.Compiler.files["src/main.rs"])==0{t.Fatal("actual emitted crate")}
             emittedRefs:=0
@@ -90,6 +130,11 @@ func TestTypedIRSequentialAtomicCASOrdinarySourceEmission(t *testing.T){
                 if strings.HasSuffix(path,".rs"){emittedRefs+=strings.Count(string(raw),row.rendered)}
             }
             if emittedRefs!=count{t.Fatalf("actual Rust CAS operation census %d want %d",emittedRefs,count)}
+            for _,snippet:=range typedSnippets{
+                found:=false
+                for path,data:=range p.Compiler.files{if strings.HasSuffix(path,".rs")&&strings.Contains(string(data),snippet){found=true;break}}
+                if !found{t.Fatal("actual emitted Rust lost selected typed Uint64 operation")}
+            }
         })
     }
 }

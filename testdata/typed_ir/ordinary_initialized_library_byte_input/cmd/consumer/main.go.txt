@@ -1,0 +1,38 @@
+package main
+
+import (
+    "fmt"
+    "os"
+    "example.test/librarybytecopy/lib"
+)
+
+func own(value []byte) []byte {
+    if value==nil{return nil}
+    copied:=make([]byte,len(value))
+    copy(copied,value)
+    return copied
+}
+func observe(label string,value []byte) {
+    fmt.Fprintf(os.Stderr,"%s nil=%t len=%d bytes=%x\n",label,value==nil,len(value),value)
+}
+func main(){
+    n,l:=lib.Inspect(own(nil))
+    fmt.Fprintf(os.Stderr,"inspect-nil %t %d\n",n,l)
+    n,l=lib.Inspect(own([]byte{}))
+    fmt.Fprintf(os.Stderr,"inspect-empty %t %d\n",n,l)
+    observe("keep-nil",own(lib.Keep(0,own(nil))))
+    observe("keep-empty",own(lib.Keep(0,own([]byte{}))))
+    observe("retained-empty",own(lib.Current()))
+    source:=[]byte{0,255,7}
+    observe("source-before",source)
+    held:=own(lib.Keep(42,own(source)))
+    observe("held",held)
+    observe("source-after",source)
+    source[1]=16
+    observe("retained-before-change",own(lib.Current()))
+    if !lib.MutateRetained(99){panic("retained mutation failed")}
+    observe("retained-after-change",own(lib.Current()))
+    observe("held-after-change",held)
+    observe("reuse",own(lib.Keep(17,own(source))))
+    observe("source-reused",source)
+}

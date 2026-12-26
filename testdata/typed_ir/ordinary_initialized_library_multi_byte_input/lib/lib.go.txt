@@ -1,0 +1,23 @@
+package lib
+
+var retainedKey, retainedValue []byte
+
+func Put(key []byte, marker byte, value []byte) (bool, bool, int, int) {
+    retainedKey, retainedValue = key, value
+    if len(key)>0 { key[0]=marker }
+    if len(value)>0 { value[0]=marker+1 }
+    return key==nil,value==nil,len(key),len(value)
+}
+func Key() []byte { return retainedKey }
+func Value() []byte { return retainedValue }
+func Match(revision int64, key, value []byte) bool {
+    if revision!=9||key==nil||value==nil||len(key)!=len(value) {return false}
+    for i:=0;i<len(key);i++ { if key[i]!=value[i] {return false} }
+    return true
+}
+func Inspect(data []byte) bool { return data==nil }
+func NoBytes(n int64) int64 { return n }
+type NamedBytes []byte
+func BadNamed(a []byte,b NamedBytes) bool {return a==nil&&b==nil}
+func BadMixed(a,b []byte) ([]byte,bool) {return a,b==nil}
+func BadString(a []byte,b string) bool {return a==nil&&len(b)==0}

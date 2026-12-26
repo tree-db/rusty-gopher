@@ -1,0 +1,20 @@
+package lib
+
+var retained []byte
+
+func Inspect(data []byte) (bool,int) { return data==nil,len(data) }
+func Keep(value byte,data []byte) []byte {
+    retained=data
+    if len(data)!=0 { data[0]=value }
+    return retained
+}
+func Current() []byte { return retained }
+func MutateRetained(value byte) bool {
+    if len(retained)==0 { return false }
+    retained[len(retained)-1]=value
+    return true
+}
+func NoBytes(value int64) int64 { return value }
+func TwoBytes(a,b []byte) bool { return a==nil&&b==nil }
+func BadOutput(a []byte) string { return string(a) }
+func Mixed(a []byte) ([]byte,bool) { return a,a==nil }

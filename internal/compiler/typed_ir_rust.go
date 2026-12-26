@@ -318,6 +318,38 @@ func(e irRustEmitter) convert(from,to IRTypeID,x string)(string,error){
 	// Do not silently use Rust's saturating cast.
 	return "",fmt.Errorf("typed-ir conversion %s -> %s not yet lowered",a,b)
 }
+// A checked nil-able value's sole actual IRZero producer proves the
+// canonical Go zero reference, not a runtime object's address. In the
+// pinned Go runtime, builtin print maps chan/map/func to printpointer;
+// for nil that is exactly 0x0. Loaded values and nonzero producers
+// remain unsupported until a physical diagnostic identity is proved.
+func(e irRustEmitter) knownNilReferencePrint(id IRValueID,ty IRTypeID)bool{
+	if e.p==nil||e.fn==nil||e.p.archiveSource!=nil||e.p.manualPlan!=nil||
+		e.archiveLibrary!=nil||e.archiveRunnable!=nil||e.ordinaryResource!=nil||
+		e.sharedPointers!=nil||e.recoverPlan!=nil||e.p.StockProfile==nil||
+		e.p.StockProfile.GoVersion!="go1.26.3"||e.p.StockProfile.GoOS!="linux"||
+		e.p.StockProfile.GoArch!="amd64"||e.p.StockProfile.GoAMD64!="v1"{return false}
+	actual,err:=e.valueType(id);if err!=nil||actual!=ty{return false}
+	row,err:=e.typ(ty);if err!=nil||row.Go==nil||!types.AssignableTo(types.Typ[types.UntypedNil],row.Go){return false}
+	base,err:=e.base(ty);if err!=nil||
+		(base.Kind!=IRTypeChan&&base.Kind!=IRTypeMap&&base.Kind!=IRTypeSignature){return false}
+	found:=false
+	for _,block:=range e.fn.Blocks[1:]{
+		for _,i:=range block.Instrs{
+			for _,result:=range i.Results{
+				if result!=id{continue}
+				if found||i.Op!=IRZero||i.Type!=ty||len(i.Results)!=1||
+					len(i.Inputs)!=0||len(i.Places)!=0||i.Symbol!=0||i.Callee!=0||
+					i.Instance!=0||i.Closure!=0||i.Receiver!=IRReceiverNone||i.DeclaringReceiver!=0||
+					len(i.FieldPath)!=0||i.Spread||i.Ellipsis||i.BoundMask!=0||
+					len(i.CompositeKeys)!=0||len(i.SelectCases)!=0||i.SelectDefault||
+					i.Token!=token.ILLEGAL||i.Constant!=nil||i.Index!=0{return false}
+				found=true
+			}
+		}
+	}
+	return found
+}
 func(e irRustEmitter) printOperand(id IRValueID)(string,error){
 	ty,err:=e.valueType(id);if err!=nil{return "",err}
 	v:=e.value(id)
@@ -340,6 +372,49 @@ func(e irRustEmitter) printOperand(id IRValueID)(string,error){
 		actual,err:=e.rustType(ty)
 		if err!=nil||actual!=want{return "",fmt.Errorf("builtin float print has unsupported checked scalar representation")}
 		return "crate::go_fmt_scalar::"+helper+"(&"+v+").as_slice()",nil
+	}
+	if (base.Kind==IRTypeChan||base.Kind==IRTypeMap||base.Kind==IRTypeSignature)&&e.knownNilReferencePrint(id,ty){
+		// Reference the actual already sampled argument even though the
+		// output is statically known. Deferred print uses its cloned value.
+		return "{ let _ = &"+v+"; b\"0x0\" }",nil
+	}
+	if base.Kind==IRTypeSlice && base.Elem!=0 && int(base.Elem)<len(e.p.Types) {
+		// Go's pinned runtime.printslice prints [len/cap] and the
+		// sampled data address; it does not visit the elements. Only
+		// ordinary local physical scalar slices participate initially.
+		if e.p.StockProfile==nil||e.p.StockProfile.GoVersion!="go1.26.3"||
+			e.p.StockProfile.GoOS!="linux"||e.p.StockProfile.GoArch!="amd64"||e.p.StockProfile.GoAMD64!="v1"||
+			e.sharedPointers!=nil{return "",fmt.Errorf("builtin slice print requires the checked ordinary local scalar slice diagnostic profile")}
+		element:=e.p.Types[base.Elem].Go
+		if element==nil{return "",fmt.Errorf("missing checked slice diagnostic element")}
+		basic,ok:=types.Unalias(element).Underlying().(*types.Basic)
+		if !ok{return "",fmt.Errorf("scalar print formatting not yet lowered for %s",base.Go)}
+		var want string
+		var width int64
+		switch basic.Kind(){
+		case types.Bool:want,width="bool",1
+		case types.Int8:want,width="i8",1
+		case types.Uint8:want,width="u8",1
+		case types.Int16:want,width="i16",2
+		case types.Uint16:want,width="u16",2
+		case types.Int32:want,width="i32",4
+		case types.Uint32:want,width="u32",4
+		case types.Int,types.Int64:want,width="i64",8
+		case types.Uint,types.Uint64:want,width="u64",8
+		case types.Float32:want,width="f32",4
+		case types.Float64:want,width="f64",8
+		default:return "",fmt.Errorf("scalar print formatting not yet lowered for %s",base.Go)
+		}
+		layout,concrete:=concreteGoMemoryLayout(element,e.p.GoSizes)
+		elemRust,elemErr:=e.rustType(base.Elem)
+		rt,typeErr:=e.rustType(ty)
+		memory,handled,memoryErr:=e.memoryType(ty)
+		if !concrete||layout.Width!=width||elemErr!=nil||elemRust!=want||typeErr!=nil||
+			memoryErr!=nil||!handled||rt!=memory||rt!="crate::go_memory::Slice<"+want+">"{
+			return "",fmt.Errorf("builtin slice print has unsupported checked scalar representation")
+		}
+		if !e.sliceDiagnosticCapacity(id){return "",fmt.Errorf("builtin slice print requires proved equivalent descriptor capacity")}
+		return v+".diagnostic_header_bytes().as_slice()",nil
 	}
 	if base.Kind==IRTypePointer && base.Elem!=0 && int(base.Elem)<len(e.p.Types) {
 		layout,concrete:=concreteGoMemoryLayout(e.p.Types[base.Elem].Go,e.p.GoSizes)
