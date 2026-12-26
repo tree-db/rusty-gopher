@@ -118,8 +118,8 @@ func typedIRBitsCheckWideControlAssembly(t *testing.T,wrappers map[string]string
     if runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{
         t.Skip("emitted wrapper control evidence is pinned to Linux/amd64")
     }
-    names:=[]string{"rg_bits_add","rg_bits_add32","rg_bits_add64","rg_bits_sub","rg_bits_sub32","rg_bits_sub64"}
-    if len(wrappers)!=len(names){t.Fatal("different actual checked Add/Sub wrapper census",len(wrappers))}
+    names:=[]string{"rg_bits_add","rg_bits_add32","rg_bits_add64","rg_bits_mul","rg_bits_mul32","rg_bits_mul64","rg_bits_sub","rg_bits_sub32","rg_bits_sub64"}
+    if len(wrappers)!=len(names){t.Fatal("different actual checked wide wrapper census",len(wrappers))}
     sort.Strings(names)
     var source strings.Builder
     for _,name:=range names{
@@ -173,6 +173,6 @@ func typedIRBitsCheckWideControlAssembly(t *testing.T,wrappers map[string]string
             }
             t.Fatal(profile.name,err)
         }
-        t.Logf("actual emitted Add/Sub wrapper assembly %s: six exact checked API wrappers; no conditional control transfer or unresolved call/jump target",profile.name)
+        t.Logf("actual emitted wide wrapper assembly %s: nine exact checked API wrappers; no conditional control transfer or unresolved call/jump target",profile.name)
     }
 }

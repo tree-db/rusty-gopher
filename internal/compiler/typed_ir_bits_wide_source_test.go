@@ -117,7 +117,7 @@ func main(){
                         if method=="multiply"{
                             if len(ins.Inputs)!=2{t.Fatal("different actual multiply arity")}
                             wide:=fmt.Sprintf("u%d",2*w)
-                            expression=fmt.Sprintf("{ let __rg_product = (%s as %s) * (%s as %s); ((__rg_product >> %d) as %s, __rg_product as %s) }",x,wide,y,wide,w,word,word)
+                            expression=fmt.Sprintf("{ let __rg_product = (%s as %s).wrapping_mul(%s as %s); ((__rg_product >> %d) as %s, __rg_product as %s) }",x,wide,y,wide,w,word,word)
                         }else{
                             if len(ins.Inputs)!=3{t.Fatal("different actual add/sub arity")}
                             expression=fmt.Sprintf("{ let (__rg_partial, __rg_first) = %s.%s(%s); let (__rg_result, __rg_second) = __rg_partial.%s(%s); (__rg_result, ((__rg_first | __rg_second) as %s)) }",x,method,y,method,e.value(ins.Inputs[2]),word)
@@ -133,7 +133,7 @@ func main(){
                         }else if len(ins.Results)==0{discarded++}else{t.Fatal("different actual tuple convention")}
                         got,handled,err:=q.instruction(e,ins)
                         if !handled||err!=nil||got!=want{t.Fatalf("actual %s: emitted %q, want %q: %v",name,got,want,err)}
-                        if arch=="amd64"&&method!="multiply"&&len(ins.Results)==2{
+                        if arch=="amd64"&&len(ins.Results)==2{
                             wrapperName:="rg_bits_"+strings.ToLower(name)
                             if controlWrappers[wrapperName]==""{
                                 args:=[]string{}

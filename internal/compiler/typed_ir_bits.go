@@ -300,8 +300,10 @@ func(q *typedIRBitsProvider) instruction(e irRustEmitter,i IRInstr)(string,bool,
         x,y:=e.value(i.Inputs[0]),e.value(i.Inputs[1])
         if intrinsic.method=="wide_mul"{
             // The full product of two w-bit integers fits 2w bits.
+            // Wrapping at the widened type is therefore exact and avoids
+            // an unnecessary debug overflow check on this operation.
             wide:=fmt.Sprintf("u%d",2*width)
-            expression=fmt.Sprintf("{ let __rg_product = (%s as %s) * (%s as %s); ((__rg_product >> %d) as %s, __rg_product as %s) }",x,wide,y,wide,width,inputRust,inputRust)
+            expression=fmt.Sprintf("{ let __rg_product = (%s as %s).wrapping_mul(%s as %s); ((__rg_product >> %d) as %s, __rg_product as %s) }",x,wide,y,wide,width,inputRust,inputRust)
         }else{
             // Go documents carry/borrow inputs as 0 or 1. For that
             // domain the two overflowing operations' flags combine by
