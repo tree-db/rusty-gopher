@@ -71,6 +71,7 @@ type preparedTypedIRStock struct {
     sorts *preparedTypedIRSlicesSort
     order *preparedTypedIRStockOrder
     bits *typedIRBitsProvider
+    mathPure *typedIRMathPureProvider
     bytesProvider *typedIRBytesProvider
     varints *typedIRVarintProvider
     utf8 *typedIRUTF8Provider
@@ -190,6 +191,7 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
     }
     s.atomics,err=prepareTypedIRAtomicUint64Provider(p,profile,b);if err!=nil{return nil,err}
     s.bits,err=prepareTypedIRBitsProvider(p,bitsProfile);if err!=nil{return nil,err}
+    s.mathPure,err=prepareTypedIRMathPureProvider(p,profile);if err!=nil{return nil,err}
     if directBytes{
         bytesProfile,err=authenticateTypedIRBytesSource(profile);if err!=nil{return nil,err}
     }
@@ -271,6 +273,18 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
                         if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
                     }
                 }
+                if s.mathPure!=nil&&s.mathPure.stock!=nil{
+                    obj:=s.mathPure.symbol(i.Symbol)
+                    if obj!=nil&&obj.Pkg()==s.mathPure.stock{
+                        source:=p.SourcePackage(f.Package)
+                        if source==nil||!s.mathPure.ownsStandardImport(source.Type,obj.Pkg()){
+                            return nil,irUnsupported(i.Span,"missing prepared canonical pure math source/effect owner")
+                        }
+                        if _,err=s.mathPure.checkCall(f,i);err!=nil{return nil,err}
+                        if err=s.checkExternalInstance(i);err!=nil{return nil,err}
+                        if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
+                    }
+                }
             }
         }
     }
@@ -347,6 +361,9 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
     }
     if s.bits!=nil{
         if code,handled,err:=s.bits.instruction(e,i);handled||err!=nil{return code,handled,err}
+    }
+    if s.mathPure!=nil{
+        if code,handled,err:=s.mathPure.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
     if s.bytesProvider!=nil{
         if code,handled,err:=s.bytesProvider.instruction(e,i);handled||err!=nil{return code,handled,err}
@@ -438,6 +455,9 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         current,err:=authenticateTypedIRBitsSource(s.profile.GoVersion,s.profile.GoRoot,metadata)
         if err!=nil{return err}
         if s.bits.profile==nil||current.dir!=s.bits.profile.dir{return fmt.Errorf("different prepared math/bits stock root")}
+    }
+    if s.mathPure!=nil{
+        if err:=s.mathPure.revalidate();err!=nil{return err}
     }
     if s.bytesProvider!=nil&&len(s.bytesProvider.owners)!=0{
         current,err:=authenticateTypedIRBytesSource(s.profile)
