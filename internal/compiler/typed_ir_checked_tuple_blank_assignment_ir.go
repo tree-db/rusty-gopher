@@ -24,6 +24,7 @@ type typedIRCheckedTupleMethodSite struct{
     method *types.Func
     call *ast.CallExpr
     neutral bool
+    generatedPointer *typedIRArchivedProjectedPointerAppendPlan // explicit archived generated pointer successor only
 }
 type typedIRCheckedTupleBlankAssignmentIR struct{
     Status string
@@ -74,12 +75,23 @@ func typedIRCheckedTupleSymbolFor(p *IRProgram,f *IRFunction,v *types.Var,ids []
     return result
 }
 func typedIRCheckedTupleCallFor(source,p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,
-    call *ast.CallExpr,method *types.Func,neutral bool)(*typedIRCheckedTupleMethodSite,*typedIRArchivedNilAppendGetCensus,error){
+    call *ast.CallExpr,method *types.Func,neutral bool,generated ...*typedIRArchivedProjectedPointerAppendPlan)(*typedIRCheckedTupleMethodSite,*typedIRArchivedNilAppendGetCensus,error){
     fail:=func(detail string)(*typedIRCheckedTupleMethodSite,*typedIRArchivedNilAppendGetCensus,error){return nil,nil,fmt.Errorf("unproved actual checked tuple method IR: %s",detail)}
     if source==nil||p==nil||b==nil||b.Program!=p||b.Graph==nil||f==nil||f.Decl==nil||f.Body!=f.Decl.Body||
         f.InitOwner||f.Closure!=0||f.ManualAdapter!=0||len(f.Captures)!=0||len(f.CapturedCells)!=0||call==nil||
         call.Ellipsis.IsValid()||method==nil{return fail("exact generated ordinary source method frame")}
     q:=b.Graph
+    var generatedPointer *typedIRArchivedProjectedPointerAppendPlan
+    if len(generated)!=0{
+        if len(generated)!=1||generated[0]==nil||neutral{return fail("distinct exact generated pointer successor credential")}
+        generatedPointer=generated[0]
+        cut:=q.archiveCutObservation
+        if cut==nil||cut.combinedStartup==nil||cut.combinedStartup.projected==nil||cut.combinedStartup.projected.Get==nil||
+            generatedPointer.source!=source||generatedPointer.SourceAuthority||generatedPointer.getAppend==nil||
+            generatedPointer.getAppend!=cut.combinedStartup.projected.Get.GetAppend||generatedPointer.getAppend.PointerAppend!=generatedPointer||
+            generatedPointer.generated!=generatedPointer.getAppend.pointer||generatedPointer.generated==nil||
+            generatedPointer.generated.origin!=method||generatedPointer.getAppend.generated==nil{return fail("same actual explicit archived pointer successor source")}
+    }
     if q.expanded!=len(q.instances)||b.functions[f.Instance]!=f.Symbol||p.Function(f.Symbol)!=f{return fail("complete actual graph and frame identity")}
     if neutral{
         if source!=p||q.archiveCutObservation!=nil||q.manualPlan!=nil||
@@ -114,6 +126,12 @@ func typedIRCheckedTupleCallFor(source,p *IRProgram,b *typedIRInstanceBindings,f
     if neutral{
         reached:=p.Function(symbol)
         if reached==nil||target.Decl==nil||reached.Decl!=target.Decl||reached.Body!=target.Decl.Body||reached.ManualAdapter!=0{return fail("actual neutral callee source remains expanded")}
+    }else if generatedPointer!=nil{
+        reached:=p.Function(symbol)
+        if x.Origin!=generatedPointer.getAppend.generated.origin||x.Decl!=generatedPointer.getAppend.generated.decl||
+            target.Decl!=generatedPointer.generated.decl||len(q.byOrigin[method])!=1||q.archiveCutObservation.seen[ref.Instance]!=""||
+            reached==nil||reached.Instance!=ref.Instance||reached.Decl!=target.Decl||reached.Body!=target.Decl.Body||
+            reached.ManualAdapter!=0||reached.localResource!=nil||reached.InitOwner||reached.Closure!=0{return fail("actual selected generated pointer source target frame")}
     }else if q.archiveCutObservation.seen[ref.Instance]==""{return fail("actual selected lower hand source boundary")}
     c:=&typedIRArchivedNilAppendGetCensus{source:source,p:p,f:f,producers:map[IRValueID]typedIRArchivedNilAppendGetActualInstr{},
         consumed:map[typedIRStaticCallablePosition]bool{},places:map[IRPlaceID]bool{},blocks:map[IRBlockID]bool{},stores:map[IRSymbolID]typedIRStaticCallablePosition{}}
@@ -168,7 +186,7 @@ func typedIRCheckedTupleCallFor(source,p *IRProgram,b *typedIRInstanceBindings,f
     }
     out:=&typedIRCheckedTupleMethodSite{Caller:f.Instance,Target:ref.Instance,Call:a.point,Method:mb.point,
         Receiver:mb.op.Inputs[0],MethodValue:a.op.Callee,Arguments:append([]IRValueID(nil),a.op.Inputs...),Results:append([]IRValueID(nil),a.op.Results...),
-        source:source,p:p,bindings:b,frame:f,method:method,call:call,neutral:neutral}
+        source:source,p:p,bindings:b,frame:f,method:method,call:call,neutral:neutral,generatedPointer:generatedPointer}
     for i,v:=range a.op.Results{
         if v==0||int(v)>=len(f.Values)||!types.Identical(c.typeOf(v),tuple.At(i).Type()){
             return fail("actual result preserves exact checked Go type and position")
@@ -212,12 +230,12 @@ func typedIRCheckedTupleBlankAssignmentIRFor(source,p *IRProgram,b *typedIRInsta
 }
 
 func typedIRCheckedTupleDirectReturnIRFor(source,p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,
-    r *ast.ReturnStmt,method *types.Func,neutral bool)(*typedIRCheckedTupleDirectReturnIR,error){
+    r *ast.ReturnStmt,method *types.Func,neutral bool,generated ...*typedIRArchivedProjectedPointerAppendPlan)(*typedIRCheckedTupleDirectReturnIR,error){
     fail:=func(detail string)(*typedIRCheckedTupleDirectReturnIR,error){return nil,fmt.Errorf("unproved actual checked direct tuple return IR: %s",detail)}
     if r==nil||len(r.Results)!=1{return fail("exact one actual checked tuple return expression")}
     call,ok:=ast.Unparen(r.Results[0]).(*ast.CallExpr)
     if !ok{return fail("actual checked tuple method return")}
-    site,_,e:=typedIRCheckedTupleCallFor(source,p,b,f,call,method,neutral)
+    site,_,e:=typedIRCheckedTupleCallFor(source,p,b,f,call,method,neutral,generated...)
     if e!=nil{return nil,e}
     sig:=b.Graph.Instance(f.Instance).Signature
     if sig.Results().Len()!=len(site.Results){return fail("same actual caller result arity")}
@@ -256,7 +274,9 @@ func typedIRCheckedTupleForwardedRecordIRFor(assignment *typedIRCheckedTupleBlan
     if a.neutral!=r.neutral||assignment.assignment==nil||ret.statement==nil{return fail("same exact source proof scope")}
     recheckedAssignment,e:=typedIRCheckedTupleBlankAssignmentIRFor(a.source,a.p,a.bindings,a.frame,assignment.assignment,a.method,assignment.BlankIndex,a.neutral)
     if e!=nil||!reflect.DeepEqual(recheckedAssignment,assignment){return fail("rejoin current actual tuple assignment proof")}
-    recheckedReturn,e:=typedIRCheckedTupleDirectReturnIRFor(r.source,r.p,r.bindings,r.frame,ret.statement,r.method,r.neutral)
+    var generated []*typedIRArchivedProjectedPointerAppendPlan
+    if r.generatedPointer!=nil{generated=append(generated,r.generatedPointer)}
+    recheckedReturn,e:=typedIRCheckedTupleDirectReturnIRFor(r.source,r.p,r.bindings,r.frame,ret.statement,r.method,r.neutral,generated...)
     if e!=nil||!reflect.DeepEqual(recheckedReturn,ret){return fail("rejoin current actual direct tuple return proof")}
     p,f:=a.p,a.frame
     id:=a.ResultTypes[resultIndex]

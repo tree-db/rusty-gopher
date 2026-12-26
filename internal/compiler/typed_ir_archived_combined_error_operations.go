@@ -51,6 +51,12 @@ func typedIROwnedArchivedCombinedErrorCallsCore(source *IRProgram,dynamic *typed
  if candidate.projected!=nil{if projected==nil||projected.source!=source||projected.program!=p||projected.bindings!=b||projected.guard!=dynamic.ProjectedGuardIR||projected.projected!=dynamic.ProjectedFieldIR{return fail("exact projected checked external call scope")}
   if candidate.projected.Get!=nil{if get==nil||!get.coexistsWith(projected)||get.guard!=dynamic.ProjectedGetGuardIR||get.child!=dynamic.ProjectedGetChildIR{return fail("exact additional projected bytes external call scope")}}else if get!=nil{return fail("unexpected projected bytes call scope")}
  }else if projected!=nil||get!=nil{return fail("unexpected projected call scope")}
+ pointerActive:=candidate.pointerAppendActive
+ pointerSites:=map[IRSpan]typedIROwnedV12EntryOpaqueInterfaceSite{}
+ if pointerActive!=nil{
+  if candidate.pointerAppendIR!=dynamic.ProjectedPointerAppendIR||pointerActive.proof!=candidate.pointerAppendIR||pointerActive.source!=source||pointerActive.p!=p||pointerActive.bindings!=b||len(dynamic.ProjectedPointerInterfaceSites)!=4{return fail("exact separate original conditional pointer interface source scope")}
+  for _,site:=range dynamic.ProjectedPointerInterfaceSites{if site.Source.File==0||pointerSites[site.Source].Source.File!=0||site.Caller!=pointerActive.Caller{return fail("distinct actual checked pointer interface source sites")};pointerSites[site.Source]=site}
+ }else if len(dynamic.ProjectedPointerInterfaceSites)!=0{return fail("unexpected original conditional pointer interface sites")}
  p.StockProfile=source.StockProfile
  s:=&preparedTypedIRStock{program:p,owner:q,bindings:b,profile:p.StockProfile}
  out:=&typedIROwnedArchivedCombinedErrorPlan{Status:"checked_actual_combined_error_operations_source_only_no_startup_authority",source:source,program:p,bindings:b,planner:q,stock:s}
@@ -90,6 +96,12 @@ func typedIROwnedArchivedCombinedErrorCallsCore(source *IRProgram,dynamic *typed
   if duplicate{return fail("actual unique physical source call spans")}
   for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
    if i.Op==IRCallInterface{
+    if site,ok:=pointerSites[i.Span];ok{
+     if pointerActive==nil||site.Caller!=f.Instance||site.Block!=block.ID||site.Index!=j{return fail("same actual conditional original pointer interface site")}
+     call:=calls[i.Span];if call==nil{return fail("same actual conditional pointer interface physical source call")}
+     if pointerActive.isProviderCall(f,block.ID,j,i)&&pointerActive.isProviderSourceCall(inst,call){if site.Status!="actual_conditional_selected_concrete_interface_provider_no_execution_authority"{return fail("actual selected concrete provider status")}}else if pointerActive.isInactiveInstruction(f,block.ID,j,i)&&pointerActive.isInactiveSourceCall(inst,call){if site.Status!="actual_conditional_infeasible_interface_call_no_provider_authority"{return fail("actual conditionally infeasible interface status")}}else{return fail("same actual conditional provider or infeasible interface call")}
+     delete(pointerSites,i.Span);continue
+    }
     if errorsSeen[i.Span]{
      if len(i.Inputs)!=1||len(i.Results)!=1{return fail("actual error.Error operands")}
      recv,e:=irInterfaceValueType(p,f,i.Inputs[0]);if e!=nil{return nil,e}
@@ -136,7 +148,7 @@ func typedIROwnedArchivedCombinedErrorCallsCore(source *IRProgram,dynamic *typed
    out.Calls=append(out.Calls,typedIROwnedArchivedCombinedErrorCall{f.Instance,i.Instance,block.ID,j,i.Span,fn.Name()})
   }}
  }
- if newCount==0||isCount==0||len(errorsSeen)!=0{return fail("actual complete original constructor/identity/observer operation census")}
+ if newCount==0||isCount==0||len(errorsSeen)!=0||len(pointerSites)!=0{return fail("actual complete original constructor/identity/observer operation census")}
  s.errorWrapping,err=prepareTypedIRErrorWrapping(s);if err!=nil{return nil,err}
  if s.errorWrapping==nil||len(s.errorWrapping.sites)!=isCount{return fail("actual errors.Is operation source inventory")}
  if err:=roots.revalidateSource();err!=nil{return nil,err}

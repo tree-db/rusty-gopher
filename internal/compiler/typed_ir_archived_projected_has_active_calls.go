@@ -288,13 +288,29 @@ func typedIRArchivedProjectedHasHandRootScopeCore(source *IRProgram,observed *ty
                 appendActive.whole.Caller!=get.Lower.Target||cut.seen[get.Lower.Target]!=""||
                 plan.generated==nil||plan.lookup==nil||plan.pointer==nil||plan.PriorLower!=plan.get.Lower||
                 plan.PriorLower.Declaration!=plan.generated.ID||library.byID[plan.generated.ID].Declaration!=""||
-                effectiveHand[plan.generated.ID].Declaration!=""||!reflect.DeepEqual(plan.effectiveHand,effectiveHand)||
-                cut.seen[appendActive.Lookup.Target]!=plan.lookup.ID||cut.seen[appendActive.Pointer.Target]!=plan.pointer.ID||
-                effectiveHand[plan.lookup.ID]!=plan.Lookup||effectiveHand[plan.pointer.ID]!=plan.Pointer||
+                effectiveHand[plan.generated.ID].Declaration!=""||
+                cut.seen[appendActive.Lookup.Target]!=plan.lookup.ID||
+                effectiveHand[plan.lookup.ID]!=plan.Lookup||
                 !pair(get.guard.checked.ParentDeclaration,plan.lookup.ID){
-                return fail("exact generated prior nil-only lower promotion and two selected raw hand roles")
+                return fail("exact generated prior nil-only lower promotion and selected lookup hand role")
             }
             extra:=plan.pointer.ID
+            if appendActive.PointerActive==nil{
+                if plan.PointerAppend!=nil||!reflect.DeepEqual(plan.effectiveHand,effectiveHand)||
+                    cut.seen[appendActive.Pointer.Target]!=plan.pointer.ID||effectiveHand[plan.pointer.ID]!=plan.Pointer{
+                    return fail("exact prior selected pointer lower hand role")
+                }
+            }else{
+                ptr:=appendActive.PointerActive
+                next:=plan.PointerAppend
+                if next==nil||ptr.plan!=next||ptr.whole!=appendActive.whole||ptr.source!=source||ptr.p!=p||ptr.bindings!=b||
+                    ptr.Caller!=appendActive.Pointer.Target||next.getAppend!=plan||next.generated!=plan.pointer||next.provider==nil||
+                    next.PriorLower!=plan.Pointer||next.PriorLower.Declaration!=plan.pointer.ID||
+                    cut.seen[appendActive.Pointer.Target]!=""||effectiveHand[plan.pointer.ID].Declaration!=""||
+                    cut.seen[ptr.ConcreteProvider]!=next.provider.ID||effectiveHand[next.provider.ID]!=next.Provider||
+                    !reflect.DeepEqual(next.effectiveHand,effectiveHand){return fail("exact generated pointer helper and separately selected concrete provider hand role")}
+                extra=next.provider.ID
+            }
             if extra==""||removedIDs[extra]||addedIDs[extra]||library.byID[extra].Declaration!=""||effectiveHand[extra].Declaration!=extra{
                 return fail("distinct additional selected raw pointer hand role")
             }

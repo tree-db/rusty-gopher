@@ -11,6 +11,7 @@ import (
  "encoding/json"
  "fmt"
  "io"
+ "reflect"
  "sort"
 )
 
@@ -219,31 +220,47 @@ type typedIROwnedArchivedProjectedGetAppendOwnership struct{
  ProjectedGetAppend *typedIRArchivedProjectedGetAppendPlan `json:"projected_get_append"`
  PriorGetAppendLowerCustody typedIROwnedArchiveLibraryOperation `json:"prior_get_append_nil_only_lower_custody"`
  GetAppendLookup typedIROwnedArchivedProjectedGetAppendLowerOwnership `json:"projected_get_append_lookup_lower"`
- GetAppendPointer typedIROwnedArchivedProjectedGetAppendLowerOwnership `json:"projected_get_append_pointer_lower"`
+ GetAppendPointer *typedIROwnedArchivedProjectedGetAppendLowerOwnership `json:"projected_get_append_pointer_lower,omitempty"`
  GetAppendRust *typedIRProjectedGetAppendRustReceipt `json:"projected_get_append_rust"`
  GetAppendRustSpan *typedIRArchivedProjectedRustSpan `json:"projected_get_append_rust_span"`
  StatsRustSHA256 string `json:"projected_get_append_stats_rust_sha256"`
  StatsRustSpan *typedIRArchivedProjectedRustSpan `json:"projected_get_append_stats_rust_span"`
  CapacityClassSHA256 string `json:"actual_emitted_capacity_class_sha256"`
 }
+type typedIROwnedArchivedProjectedPointerAppendOwnership struct{
+ typedIROwnedArchivedProjectedGetAppendOwnership
+ ProjectedMethodsPointerAppendExperiment bool `json:"projected_methods_pointer_append_experiment"`
+ OuterPointerAppendRequestSHA256 string `json:"projected_pointer_append_outer_request_sha256"`
+ ProjectedPointerAppend *typedIRArchivedProjectedPointerAppendPlan `json:"projected_pointer_append"`
+ PriorPointerLowerCustody typedIROwnedArchiveLibraryOperation `json:"prior_pointer_append_selected_lower_custody"`
+ ConcreteProvider typedIROwnedArchivedProjectedGetAppendLowerOwnership `json:"projected_pointer_append_concrete_lower"`
+ PointerAppendRust *typedIRProjectedPointerAppendRustReceipt `json:"projected_pointer_append_rust"`
+ PointerAppendRustSpan *typedIRArchivedProjectedRustSpan `json:"projected_pointer_append_rust_span"`
+ PointerStatsRustSHA256 string `json:"projected_pointer_append_stats_rust_sha256"`
+ PointerStatsRustSpan *typedIRArchivedProjectedRustSpan `json:"projected_pointer_append_stats_rust_span"`
+}
 func appendTypedIROwnedArchivedObserverOnlyOwnership(r *typedIROwnedArchivedRunnableBinding,receipt *typedIROwnedArchiveLibraryReceipt,
  out map[string][]byte,roles map[string]string)error{
- return appendTypedIROwnedArchivedRunnableOwnershipCurrent(r,receipt,out,roles,false,false,false)
+ return appendTypedIROwnedArchivedRunnableOwnershipCurrent(r,receipt,out,roles,false,false,false,false)
 }
 func appendTypedIROwnedArchivedProjectedMethodsOwnership(r *typedIROwnedArchivedRunnableBinding,receipt *typedIROwnedArchiveLibraryReceipt,
  out map[string][]byte,roles map[string]string)error{
- return appendTypedIROwnedArchivedRunnableOwnershipCurrent(r,receipt,out,roles,true,false,false)
+ return appendTypedIROwnedArchivedRunnableOwnershipCurrent(r,receipt,out,roles,true,false,false,false)
 }
 func appendTypedIROwnedArchivedProjectedGetOwnership(r *typedIROwnedArchivedRunnableBinding,receipt *typedIROwnedArchiveLibraryReceipt,
  out map[string][]byte,roles map[string]string)error{
- return appendTypedIROwnedArchivedRunnableOwnershipCurrent(r,receipt,out,roles,true,true,false)
+ return appendTypedIROwnedArchivedRunnableOwnershipCurrent(r,receipt,out,roles,true,true,false,false)
 }
 func appendTypedIROwnedArchivedProjectedGetAppendOwnership(r *typedIROwnedArchivedRunnableBinding,receipt *typedIROwnedArchiveLibraryReceipt,
  out map[string][]byte,roles map[string]string)error{
- return appendTypedIROwnedArchivedRunnableOwnershipCurrent(r,receipt,out,roles,true,true,true)
+ return appendTypedIROwnedArchivedRunnableOwnershipCurrent(r,receipt,out,roles,true,true,true,false)
+}
+func appendTypedIROwnedArchivedProjectedPointerAppendOwnership(r *typedIROwnedArchivedRunnableBinding,receipt *typedIROwnedArchiveLibraryReceipt,
+ out map[string][]byte,roles map[string]string)error{
+ return appendTypedIROwnedArchivedRunnableOwnershipCurrent(r,receipt,out,roles,true,true,true,true)
 }
 func appendTypedIROwnedArchivedRunnableOwnershipCurrent(r *typedIROwnedArchivedRunnableBinding,receipt *typedIROwnedArchiveLibraryReceipt,
- out map[string][]byte,roles map[string]string,projected,projectedGet,projectedGetAppend bool)error{
+ out map[string][]byte,roles map[string]string,projected,projectedGet,projectedGetAppend,projectedPointerAppend bool)error{
  fail:=func(reason string)error{return fmt.Errorf("unproved actual bounded original runnable ownership: %s",reason)}
  if r==nil||r.source==nil||r.source.archiveSource==nil||r.program==nil||r.bindings==nil||r.carriers==nil||r.input==nil||r.input.spec==nil||
  !typedIROwnedArchivedRunnableIRScope(r,r.program,r.bindings,r.source)||receipt==nil||receipt.Binding!=r.carriers||
@@ -256,6 +273,7 @@ func appendTypedIROwnedArchivedRunnableOwnershipCurrent(r *typedIROwnedArchivedR
  var projection *typedIRArchivedProjectedMethodsPlan
  var getProjection *typedIRArchivedProjectedGetPlan
  var appendProjection *typedIRArchivedProjectedGetAppendPlan
+ var pointerProjection *typedIRArchivedProjectedPointerAppendPlan
  var effectiveHand map[string]typedIROwnedArchiveLibraryOperation
  primarySchema,primaryStatus:="go2rust-archived-owned-observer-only-experiment/receipt-v1","generated_observer_only_experiment_unentered_original_startup_not_executed_not_yet_observed"
  if projected{
@@ -295,7 +313,7 @@ func appendTypedIROwnedArchivedRunnableOwnershipCurrent(r *typedIROwnedArchivedR
   return fail("non-Get ownership cannot receive projected Get authority")
  }
  if projectedGetAppend{
-  if !projectedGet||getProjection==nil||getProjection.GetAppend==nil||r.projectedGetAppendLookup==nil||r.projectedGetAppendPointer==nil||r.projectedGetLower!=nil||receipt.ProjectedGetLower!=nil{return fail("actual distinct generated GetAppend binding and two lower shells")}
+  if !projectedGet||getProjection==nil||getProjection.GetAppend==nil||r.projectedGetAppendLookup==nil||(!projectedPointerAppend&&r.projectedGetAppendPointer==nil)||(projectedPointerAppend&&r.projectedGetAppendPointer!=nil)||r.projectedGetLower!=nil||receipt.ProjectedGetLower!=nil{return fail("actual distinct generated GetAppend binding and two lower shells")}
   appendProjection=getProjection.GetAppend
   if appendProjection.input==nil||appendProjection.source!=r.source||appendProjection.get!=getProjection||appendProjection.generated==nil||appendProjection.stats==nil||appendProjection.lookup==nil||appendProjection.pointer==nil||
    receipt.ProjectedGetAppend!=appendProjection||receipt.ProjectedGetAppendLookup!=r.projectedGetAppendLookup||receipt.ProjectedGetAppendPointer!=r.projectedGetAppendPointer||
@@ -310,6 +328,25 @@ func appendTypedIROwnedArchivedRunnableOwnershipCurrent(r *typedIROwnedArchivedR
  }else if (getProjection!=nil&&getProjection.GetAppend!=nil)||r.projectedGetAppendLookup!=nil||r.projectedGetAppendPointer!=nil||receipt.ProjectedGetAppend!=nil||receipt.ProjectedGetAppendLookup!=nil||receipt.ProjectedGetAppendPointer!=nil||
   receipt.ProjectedGetAppendRust!=nil||receipt.ProjectedGetAppendRustSpan!=nil||receipt.ProjectedGetAppendStatsRustSpan!=nil||receipt.ProjectedGetAppendStatsRustSHA256!=""||receipt.ProjectedGetAppendOuterRequestSHA256!=""{
   return fail("non-GetAppend ownership cannot receive explicit GetAppend authority")
+ }
+ if projectedPointerAppend{
+  if !projectedGetAppend||appendProjection==nil||appendProjection.PointerAppend==nil||r.projectedGetAppendPointer!=nil||receipt.ProjectedGetAppendPointer!=nil||
+   r.projectedPointerAppendProvider==nil||r.combined.pointerAppendIR==nil||r.combined.pointerAppendActive==nil{return fail("actual distinct generated pointer append binding and concrete interface hand shell")}
+  pointerProjection=appendProjection.PointerAppend
+  if pointerProjection.input==nil||pointerProjection.source!=r.source||pointerProjection.getAppend!=appendProjection||pointerProjection.generated==nil||pointerProjection.provider==nil||pointerProjection.stats==nil||
+   pointerProjection.SourceAuthority||receipt.ProjectedPointerAppend!=pointerProjection||receipt.ProjectedPointerAppendProvider!=r.projectedPointerAppendProvider||
+   receipt.ProjectedPointerAppendRust==nil||receipt.ProjectedPointerAppendRustSpan==nil||receipt.ProjectedPointerAppendStatsRustSpan==nil||receipt.ProjectedPointerAppendStatsRustSHA256==""||
+   receipt.ProjectedPointerAppendOuterRequestSHA256!=typedIRManualDigest(pointerProjection.input.raw)||!receipt.ProjectedGetAppendRust.ActualGeneratedPointerLower{return fail("actual nested generated pointer append source/IR/rendered proof")}
+  if e:=pointerProjection.input.recheckDescriptor();e!=nil{return e}
+  ledgerPath,primaryPath,ledgerSchema,ledgerStatus,ledgerRole="go2rust-archived-owned-projected-methods-pointer-append-ownership.json","go2rust-archived-owned-projected-methods-pointer-append-experiment.json",
+   "go2rust-archived-owned-projected-methods-pointer-append/ownership-v1","actual_projected_methods_pointer_append_source_ownership_unentered_startup_not_executed_not_yet_observed","compiler_generated_projected_methods_pointer_append_runnable_ownership"
+  rootRole="compiler_generated_projected_methods_pointer_append_experiment_root"
+  sourceBackend="typed-ir-bounded-projected-methods-pointer-append-experiment"
+  primarySchema,primaryStatus="go2rust-archived-owned-projected-methods-pointer-append-experiment/receipt-v1","generated_projected_methods_pointer_append_experiment_unentered_original_startup_not_executed_not_yet_observed"
+ }else if (appendProjection!=nil&&appendProjection.PointerAppend!=nil)||r.projectedPointerAppendProvider!=nil||receipt.ProjectedPointerAppend!=nil||receipt.ProjectedPointerAppendProvider!=nil||
+  receipt.ProjectedPointerAppendRust!=nil||receipt.ProjectedPointerAppendRustSpan!=nil||receipt.ProjectedPointerAppendStatsRustSpan!=nil||receipt.ProjectedPointerAppendStatsRustSHA256!=""||receipt.ProjectedPointerAppendOuterRequestSHA256!=""||
+  (receipt.ProjectedGetAppendRust!=nil&&receipt.ProjectedGetAppendRust.ActualGeneratedPointerLower){
+  return fail("non-pointer append ownership cannot receive projected concrete pointer authority")
  }
  observerActive,observerUnentered,observerOpaque,observerCanonicalOwners:=0,0,0,0
  actualStartupProof:=r.experiment
@@ -723,12 +760,79 @@ func appendTypedIROwnedArchivedRunnableOwnershipCurrent(r *typedIROwnedArchivedR
      return typedIROwnedArchivedProjectedGetAppendLowerOwnership{source,descriptor,bound.Shell,row.RustPath,physical[row.RustPath].SHA256,getAppendHandPath,manifest.Resource.RustSHA256,false,true},nil
     }
     lookupOwned,e:=lowerOwnership(lookupSource,appendProjection.Lookup,r.projectedGetAppendLookup,rendered.Lookup);if e!=nil{return e}
-    pointerOwned,e:=lowerOwnership(pointerSource,appendProjection.Pointer,r.projectedGetAppendPointer,rendered.Pointer);if e!=nil{return e}
+    var pointerOwned *typedIROwnedArchivedProjectedGetAppendLowerOwnership
+    if !projectedPointerAppend{actual,e:=lowerOwnership(pointerSource,appendProjection.Pointer,r.projectedGetAppendPointer,rendered.Pointer);if e!=nil{return e};pointerOwned=&actual}
     if e:=getProjection.input.recheckDescriptor();e!=nil{return e};if e:=appendProjection.input.recheckDescriptor();e!=nil{return e}
-    ownership=typedIROwnedArchivedProjectedGetAppendOwnership{currentProjectedOwnership,true,receipt.ProjectedGetOuterRequestSHA256,getProjection,priorGet,
+    appendOwnership:=typedIROwnedArchivedProjectedGetAppendOwnership{currentProjectedOwnership,true,receipt.ProjectedGetOuterRequestSHA256,getProjection,priorGet,
      receipt.ProjectedGetOwnerRust,getRenderer,receipt.ProjectedGetOwnerRustSpan,receipt.ProjectedGetChildRustSpan,true,receipt.ProjectedGetAppendOuterRequestSHA256,
      appendProjection,appendProjection.PriorLower,lookupOwned,pointerOwned,rendered,receipt.ProjectedGetAppendRustSpan,receipt.ProjectedGetAppendStatsRustSHA256,
      receipt.ProjectedGetAppendStatsRustSpan,getRenderer.CapacityClassSHA256}
+    ownership=appendOwnership
+    if projectedPointerAppend{
+     pointerIR,pointerActive,pointerRust:=r.combined.pointerAppendIR,r.combined.pointerAppendActive,receipt.ProjectedPointerAppendRust
+     generatedPointer,providerSource,pointerStats:=typedIROwnedArchivedRunnableDeclarationStable(*pointerProjection.generated),typedIROwnedArchivedRunnableDeclarationStable(*pointerProjection.provider),typedIROwnedArchivedRunnableDeclarationStable(*pointerProjection.stats)
+     if generatedPointer!=pointerSource||generatedPointer.ID!=pointerProjection.Generated||providerSource.ID!=pointerProjection.Provider.Declaration||
+      pointerStats.ID!=pointerProjection.Stats||pointerProjection.PriorLower!=appendProjection.Pointer||
+      !typedIROwnedArchivedRunnableStableValid(providerSource)||!typedIROwnedArchivedRunnableStableValid(pointerStats)||
+      !seen[generatedPointer.ID]||!seen[pointerStats.ID]||wrappers[generatedPointer.ID].Declaration!=""||wrappers[pointerStats.ID].Declaration!=""||
+      effectiveHand[generatedPointer.ID].Declaration!=""||effectiveHand[pointerStats.ID].Declaration!=""||pointerOwned!=nil{
+      return fail("actual generated pointer helper, disabled pointer stats, prior selected lower custody and concrete provider source identities")
+     }
+     for _,id:=range []string{providerSource.ID,pointerStats.ID}{if id==""||identities[id]{return fail("eleven distinct actual projected Has/Get/GetAppend/pointer declaration identities")};identities[id]=true}
+     if !rendered.ActualGeneratedPointerLower||pointerIR.frame==nil||pointerRust.Instance!=pointerIR.frame.Instance||pointerRust.Instance!=rendered.Pointer||
+      pointerRust.Stats!=pointerIR.Stats||pointerRust.Stats==0||!pointerRust.WitnessPrivate||!pointerRust.ConditionalOnly||
+      pointerIR.SourceAuthority||pointerIR.Facts==nil||pointerIR.Facts.SourceAuthority||!pointerIR.Facts.ConditionalOnly||
+      pointerRust.ProviderSymbol!=pointerIR.ProviderSymbol||pointerRust.ProviderSymbol!=pointerActive.InterfaceSymbol||
+      !reflect.DeepEqual(pointerRust.ProviderCall,pointerIR.ProviderCall)||!reflect.DeepEqual(pointerRust.ProviderCall,pointerActive.ProviderCall)||
+      !reflect.DeepEqual(pointerRust.Reached,pointerIR.Facts.Reachable)||!reflect.DeepEqual(pointerRust.Unsupported,pointerIR.Facts.Infeasible)||
+      pointerActive.Caller!=pointerRust.Instance||pointerActive.ConcreteProvider==0||pointerActive.Stats!=pointerRust.Stats||pointerActive.proof!=pointerIR||pointerActive.plan!=pointerProjection||
+      r.bindings.Graph.archiveCutObservation.seen[pointerRust.Instance]!=""||r.bindings.Graph.archiveCutObservation.seen[pointerRust.Stats]!=""||
+      pointerProjection.ValueMaximum!=rendered.ValueMaximum{
+      return fail("actual generated conditional pointer helper renderer and exact active concrete interface target")
+     }
+     // InactiveCalls includes both alternative dynamic sites and the
+     // original disabled statistics calls in those infeasible CFG blocks.
+     // Preserve the complete actual checked token, but count only its
+     // distinct interface sites for the exact three-alternative proof.
+     inactivePoints:=map[typedIRStaticCallablePosition]bool{}
+     inactiveDynamic:=0
+     for _,point:=range pointerActive.InactiveCalls{
+      pos:=typedIRStaticCallablePosition{point.Block,point.Instruction}
+      if inactivePoints[pos]||point.Block==0||int(point.Block)>=len(pointerIR.frame.Blocks)||
+       point.Instruction<0||point.Instruction>=len(pointerIR.frame.Blocks[point.Block].Instrs){
+       return fail("actual unique inactive pointer append call points")
+      }
+      instr:=pointerIR.frame.Blocks[point.Block].Instrs[point.Instruction]
+      if instr.Span!=point.Span||!pointerActive.isInactiveInstruction(pointerIR.frame,point.Block,point.Instruction,instr){
+       return fail("actual inactive pointer append instruction/span token")
+      }
+      if instr.Op==IRCallInterface{
+       if instr.Instance!=0||instr.Callee!=0||instr.Symbol==0{return fail("actual inactive interface alternative")}
+       inactiveDynamic++
+      }else if instr.Op!=IRCall||instr.Instance!=pointerActive.Stats||instr.Symbol!=r.bindings.functions[pointerActive.Stats]||instr.Callee!=0{
+       return fail("actual inactive direct original statistics call")
+      }
+      inactivePoints[pos]=true
+     }
+     for _,bb:=range pointerIR.frame.Blocks[1:]{for j,instr:=range bb.Instrs{
+      if (instr.Op==IRCall||instr.Op==IRCallInterface)&&pointerActive.isInactiveInstruction(pointerIR.frame,bb.ID,j,instr)&&!inactivePoints[typedIRStaticCallablePosition{bb.ID,j}]{
+       return fail("complete actual inactive pointer append call token")
+      }
+     }}
+     if inactiveDynamic!=3{return fail("exact three inactive original interface alternative sites")}
+     pointerRow,pointerStatsRow:=generatedByID[generatedPointer.ID],generatedByID[pointerStats.ID]
+     if pointerRow.Source!=generatedPointer||pointerStatsRow.Source!=pointerStats||
+      !spanOK(pointerRow,receipt.ProjectedPointerAppendRustSpan,pointerRust.RustSHA256)||
+      !spanOK(pointerStatsRow,receipt.ProjectedPointerAppendStatsRustSpan,receipt.ProjectedPointerAppendStatsRustSHA256){
+      return fail("actual generated original pointer helper and disabled stats source counterparts and renderer spans")
+     }
+     spans=append(spans,receipt.ProjectedPointerAppendRustSpan,receipt.ProjectedPointerAppendStatsRustSpan)
+     for i,x:=range spans{for _,y:=range spans[i+1:]{if x.Path==y.Path&&x.Start<y.End&&y.Start<x.End{return fail("distinct nonoverlapping actual generated Has/Get/GetAppend/pointer/stats spans")}}}
+     providerOwned,e:=lowerOwnership(providerSource,pointerProjection.Provider,r.projectedPointerAppendProvider,pointerActive.ConcreteProvider);if e!=nil{return e}
+     if e:=pointerProjection.input.recheckDescriptor();e!=nil{return e}
+     ownership=typedIROwnedArchivedProjectedPointerAppendOwnership{appendOwnership,true,receipt.ProjectedPointerAppendOuterRequestSHA256,pointerProjection,
+      pointerProjection.PriorLower,providerOwned,pointerRust,receipt.ProjectedPointerAppendRustSpan,receipt.ProjectedPointerAppendStatsRustSHA256,receipt.ProjectedPointerAppendStatsRustSpan}
+    }
    }
 
   }

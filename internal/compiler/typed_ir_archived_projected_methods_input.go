@@ -324,7 +324,10 @@ func(plan *typedIRArchivedProjectedMethodsPlan)actualEffectiveHand()map[string]t
  if plan.Get.GetAppend==nil{return plan.Get.effectiveHand}
  next:=plan.Get.GetAppend
  if next.get!=plan.Get||next.source!=plan.source||next.SourceAuthority{return nil}
- return next.effectiveHand
+ if next.PointerAppend==nil{return next.effectiveHand}
+ pointer:=next.PointerAppend
+ if pointer.getAppend!=next||pointer.source!=plan.source||pointer.SourceAuthority{return nil}
+ return pointer.effectiveHand
 }
 
 // An additive Get projection is applied after the independently exact

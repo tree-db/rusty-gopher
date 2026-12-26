@@ -1,0 +1,19 @@
+{
+  "schema": "go2rust-archived-owned-projected-methods-pointer-append-experiment/v1",
+  "source_policy": "bounded-readonly-checked-owner-generated-selected-pointer-nil-only/v1",
+  "promote_pointer_id": "go.method/v1:treedb.dev/internal/tree#Tree.appendPointerValueForKey",
+  "provider_id": "go.method/v1:treedb.dev/readonly#vlogStore.ReadUnsafeAppend",
+  "stats_id": "go.func/v1:treedb.dev/internal/tree#recordTreeGetAppendPointer",
+  "hand_provider": {
+    "module": "hand_operations",
+    "lookup_function": "lookup_leaf_value_view",
+    "lookup_enum": "LeafValueViewLookup",
+    "pointer_function": "append_pointer_value_for_key_raw",
+    "raw_pointer_type": "RawOriginalValuePtr",
+    "witness_type": "SelectedPointerWitness",
+    "rust_file": "projected-get-append-hand-operations.rs",
+    "rust_sha256": "a2cd87f039bb9d366dc64f0b8b7261b5f7083e1e528a30dc493f7ead26766a7c",
+    "maximum": 65536
+  },
+  "value_maximum": 65536
+}

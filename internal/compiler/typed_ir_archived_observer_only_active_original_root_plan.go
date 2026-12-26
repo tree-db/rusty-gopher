@@ -53,10 +53,12 @@ type typedIROwnedArchivedObserverOnlyPlan struct{
     ProjectedActive *typedIRArchivedProjectedHasActiveCalls `json:"actual_projected_method_active_call_scope,omitempty"`
     ProjectedGetActive *typedIRArchivedProjectedGetActiveCalls `json:"actual_projected_get_method_active_call_scope,omitempty"`
     ProjectedGetAppendActive *typedIRArchivedProjectedGetAppendActiveCalls `json:"actual_projected_get_append_active_call_scope,omitempty"`
+    ProjectedPointerAppendActive *typedIRArchivedProjectedPointerAppendActiveCalls `json:"actual_projected_pointer_append_active_call_scope,omitempty"`
     ProjectedRoots *typedIRArchivedProjectedHasRootPlan `json:"actual_projected_original_error_roles,omitempty"`
     CanonicalExternalInstances []IRInstanceID `json:"actual_bound_external_instances"`
     CanonicalActiveStockOperationOwners []string `json:"actual_bound_active_stock_operation_owners"`
     ActualConcreteInterfaceSites int `json:"actual_bound_interface_sites"`
+    ActualConditionalPointerInterfaceSites int `json:"actual_conditional_pointer_interface_sites,omitempty"`
     ActualHandOperations int `json:"actual_bound_hand_source_operations"`
     HandSourceObserverReplacements []typedIROwnedArchivedObserverOnlyHandSourceReplacement `json:"original_unentered_hand_source_observer_replacements"`
     OriginalRootCount int `json:"all_original_source_root_count"`
@@ -97,6 +99,7 @@ func typedIROwnedArchivedBindObserverOnly(source *IRProgram,observed *typedIROwn
     var projectedActive *typedIRArchivedProjectedHasActiveCalls
     var projectedGetActive *typedIRArchivedProjectedGetActiveCalls
     var projectedGetAppendActive *typedIRArchivedProjectedGetAppendActiveCalls
+    var projectedPointerAppendActive *typedIRArchivedProjectedPointerAppendActiveCalls
     var projectedRoots *typedIRArchivedProjectedHasRootPlan
     handDescriptors:=input.combined.library.byID
     projectedOwner:=""
@@ -110,24 +113,37 @@ func typedIROwnedArchivedBindObserverOnly(source *IRProgram,observed *typedIROwn
             if input.projectedGetRequest!=get.input||observed.ProjectedGetActive==nil||projectedRoots.GetActive!=observed.ProjectedGetActive||!observed.ProjectedGetActive.coexistsWith(projectedActive)||get.LowerCapacity==nil{return fail("same exact actual projected bytes scope, lower capacity source and effective active calls")}
             projectedGetActive=observed.ProjectedGetActive
             if get.GetAppend==nil{
-                if input.projectedGetAppendRequest!=nil||observed.ProjectedGetAppendActive!=nil||projectedRoots.GetAppendActive!=nil||!get.LowerCapacity.matchesActual(source,p,b,d.ProjectedGetChildIR){return fail("same exact old nil-only hand lower capacity profile")}
+                if input.projectedGetAppendRequest!=nil||input.projectedPointerAppendRequest!=nil||observed.ProjectedGetAppendActive!=nil||observed.ProjectedPointerAppendActive!=nil||projectedRoots.GetAppendActive!=nil||!get.LowerCapacity.matchesActual(source,p,b,d.ProjectedGetChildIR){return fail("same exact old nil-only hand lower capacity profile")}
                 again,e:=typedIRArchivedProjectedGetActiveCallsFor(source,p,b,d.ProjectedGetGuardIR,d.ProjectedGetChildIR);if e!=nil{return nil,e};if !reflect.DeepEqual(again,projectedGetActive){return fail("same exact actual projected bytes call observations")}
                 freshRoots,e=typedIRArchivedProjectedHasBindRootsWithGet(source,observed,projectedActive,projectedGetActive,input.combined.library,projected.actualEffectiveHand(),projected.missingSpec,projected.closedSpec);if e!=nil{return nil,e}
             }else{
                 plan:=get.GetAppend
-                if input.projectedGetAppendRequest!=plan.input||observed.ProjectedGetAppendActive==nil||projectedRoots.GetAppendActive!=observed.ProjectedGetAppendActive||!get.LowerCapacity.matchesActualGenerated(source,p,b,d.ProjectedGetChildIR,d.ProjectedGetAppendIR,plan){return fail("same exact actual generated nil-only GetAppend source and two raw lower capacity observations")}
+                if input.projectedGetAppendRequest!=plan.input||observed.ProjectedGetAppendActive==nil||projectedRoots.GetAppendActive!=observed.ProjectedGetAppendActive{return fail("same exact actual generated nil-only GetAppend source observation")}
                 projectedGetAppendActive=observed.ProjectedGetAppendActive
                 again,e:=typedIRArchivedProjectedGetActiveCallsForGenerated(source,p,b,d.ProjectedGetGuardIR,d.ProjectedGetChildIR,plan);if e!=nil{return nil,e};if !reflect.DeepEqual(again,projectedGetActive){return fail("same exact actual projected bytes generated-lower calls")}
-                actualAppend,e:=typedIRArchivedProjectedGetAppendActiveCallsFor(source,p,b,d.ProjectedGetChildIR,d.ProjectedGetAppendIR,plan);if e!=nil{return nil,e};if !reflect.DeepEqual(actualAppend,projectedGetAppendActive){return fail("same exact actual generated GetAppend call observations")}
+                var actualAppend *typedIRArchivedProjectedGetAppendActiveCalls
+                if plan.PointerAppend==nil{
+                    if input.projectedPointerAppendRequest!=nil||observed.ProjectedPointerAppendActive!=nil||projectedGetAppendActive.PointerActive!=nil||!get.LowerCapacity.matchesActualGenerated(source,p,b,d.ProjectedGetChildIR,d.ProjectedGetAppendIR,plan){return fail("same exact original GetAppend and two raw lower capacity observations")}
+                    actualAppend,e=typedIRArchivedProjectedGetAppendActiveCallsFor(source,p,b,d.ProjectedGetChildIR,d.ProjectedGetAppendIR,plan)
+                }else{
+                    pointer:=plan.PointerAppend
+                    if input.projectedPointerAppendRequest!=pointer.input||observed.ProjectedPointerAppendActive==nil||projectedGetAppendActive.PointerActive!=observed.ProjectedPointerAppendActive||c.pointerAppendIR!=d.ProjectedPointerAppendIR||c.pointerAppendActive==nil{return fail("same actual generated original pointer successor and explicit conditional provider observation")}
+                    projectedPointerAppendActive=observed.ProjectedPointerAppendActive
+                    freshPointer,e2:=typedIRArchivedProjectedPointerAppendActiveCallsFor(source,p,b,d.ProjectedGetAppendIR,d.ProjectedPointerAppendIR,pointer)
+                    if e2!=nil{return nil,e2}
+                    if !reflect.DeepEqual(freshPointer,projectedPointerAppendActive)||!reflect.DeepEqual(freshPointer,c.pointerAppendActive)||!get.LowerCapacity.matchesActualGeneratedPointer(source,p,b,d.ProjectedGetChildIR,d.ProjectedGetAppendIR,plan,projectedPointerAppendActive){return fail("same exact original conditional pointer source/IR and generated nil-only capacity scope")}
+                    actualAppend,e=typedIRArchivedProjectedGetAppendActiveCallsForGeneratedPointer(source,p,b,d.ProjectedGetChildIR,d.ProjectedGetAppendIR,plan,projectedPointerAppendActive)
+                }
+                if e!=nil{return nil,e};if !reflect.DeepEqual(actualAppend,projectedGetAppendActive){return fail("same exact actual generated GetAppend call observations")}
                 freshRoots,e=typedIRArchivedProjectedHasBindRootsWithGetAppend(source,observed,projectedActive,projectedGetActive,projectedGetAppendActive,input.combined.library,projected.actualEffectiveHand(),projected.missingSpec,projected.closedSpec);if e!=nil{return nil,e}
             }
         }else{
-            if input.projectedGetRequest!=nil||input.projectedGetAppendRequest!=nil||observed.ProjectedGetActive!=nil||observed.ProjectedGetAppendActive!=nil||projectedRoots.GetActive!=nil||projectedRoots.GetAppendActive!=nil{return fail("unexpected additional projected bytes proof")}
+            if input.projectedGetRequest!=nil||input.projectedGetAppendRequest!=nil||input.projectedPointerAppendRequest!=nil||observed.ProjectedGetActive!=nil||observed.ProjectedGetAppendActive!=nil||observed.ProjectedPointerAppendActive!=nil||projectedRoots.GetActive!=nil||projectedRoots.GetAppendActive!=nil{return fail("unexpected additional projected bytes proof")}
             freshRoots,e=typedIRArchivedProjectedHasBindRoots(source,observed,projectedActive,input.combined.library,projected.effectiveHand,projected.missingSpec,projected.closedSpec);if e!=nil{return nil,e}
         }
         if !reflect.DeepEqual(freshRoots,projectedRoots){return fail("same exact current projected root observations")}
         projectedOwner=fresh.loadOrigin.Pkg().Path();handDescriptors=projected.actualEffectiveHand();if handDescriptors==nil{return fail("actual effective hand descriptor roster")}
-    }else if input.projectedRequest!=nil||input.projectedGetRequest!=nil||input.projectedGetAppendRequest!=nil||observed.ProjectedSource!=nil||observed.ProjectedActive!=nil||observed.ProjectedGetActive!=nil||observed.ProjectedGetAppendActive!=nil||observed.ProjectedRoots!=nil{return fail("unexpected projected methods proof")}
+    }else if input.projectedRequest!=nil||input.projectedGetRequest!=nil||input.projectedGetAppendRequest!=nil||input.projectedPointerAppendRequest!=nil||observed.ProjectedSource!=nil||observed.ProjectedActive!=nil||observed.ProjectedGetActive!=nil||observed.ProjectedGetAppendActive!=nil||observed.ProjectedPointerAppendActive!=nil||observed.ProjectedRoots!=nil{return fail("unexpected projected methods proof")}
     // Existing strict manifest is read only for exact physical
     // original identity and selected source-row intent, NEVER for
     // hand/runtime contract authority or sealing its requested modes.
@@ -150,7 +166,9 @@ func typedIROwnedArchivedBindObserverOnly(source *IRProgram,observed *typedIROwn
         return fail("actual checked generated startup Bool source/IR adapter and original store proof")
     }
     if err:=observed.Errors.dependency.revalidateSource();err!=nil{return nil,err}
-    if observers.ClosureFrames!=0||observers.DynamicSites!=len(d.Sites)+observed.Errors.InterfaceSites||
+    pointerInterfaceSites:=0
+    if projectedPointerAppendActive!=nil{pointerInterfaceSites=len(d.ProjectedPointerInterfaceSites);if pointerInterfaceSites!=4{return fail("actual all four conditional pointer interface sites")}}else if len(d.ProjectedPointerInterfaceSites)!=0{return fail("unexpected conditional pointer interface sites")}
+    if observers.ClosureFrames!=0||observers.DynamicSites!=len(d.Sites)+observed.Errors.InterfaceSites+pointerInterfaceSites||
         len(d.OpaqueErrorInterfaceSites)!=observed.Errors.InterfaceSites{return fail("all entered callable/interface boundaries explicitly bound")}
     if len(observed.Errors.stock.initializationActions())!=0{return fail("unexpected original opaque stock startup action in observer-only experiment")}
     // Exact active external instances only. No original bodyless
@@ -224,8 +242,8 @@ func typedIROwnedArchivedBindObserverOnly(source *IRProgram,observed *typedIROwn
         stock:observed.Errors.stock,stockActions:[]typedIRStockStartupAction{},errorsPlan:observed.Errors,boolPlan:observed.boolPlan,
         Status:typedIROwnedArchivedObserverOnlyPlanStatus,MaterialSHA:observed.InputSHA256,ManifestSHA:typedIRManualDigest(input.dispositionRaw),
         ResourceManifestSHA:typedIRManualDigest(library.sourceManifest),HandAssetsSHA:typedIRManualDigest(assetRaw),StartupHandAssetsSHA:typedIRManualDigest(startupRaw),
-        OriginalCargoSHA:typedIRManualDigest(input.originalCargo),ActualObserverSHA:typedIRManualDigest(observerRaw),CanonicalExternalInstances:ids,ProjectedActive:projectedActive,ProjectedGetActive:projectedGetActive,ProjectedGetAppendActive:projectedGetAppendActive,ProjectedRoots:projectedRoots,
-        CanonicalActiveStockOperationOwners:stockOwners,ActualConcreteInterfaceSites:observers.DynamicSites,ActualHandOperations:len(handIDs),
+        OriginalCargoSHA:typedIRManualDigest(input.originalCargo),ActualObserverSHA:typedIRManualDigest(observerRaw),CanonicalExternalInstances:ids,ProjectedActive:projectedActive,ProjectedGetActive:projectedGetActive,ProjectedGetAppendActive:projectedGetAppendActive,ProjectedPointerAppendActive:projectedPointerAppendActive,ProjectedRoots:projectedRoots,
+        CanonicalActiveStockOperationOwners:stockOwners,ActualConcreteInterfaceSites:observers.DynamicSites-pointerInterfaceSites,ActualConditionalPointerInterfaceSites:pointerInterfaceSites,ActualHandOperations:len(handIDs),
         RootRows:[]typedIROwnedArchivedRunnableRootReceipt{},OpaqueRows:[]typedIROwnedArchivedRunnableOpaqueReceipt{},
         HandSourceObserverReplacements:[]typedIROwnedArchivedObserverOnlyHandSourceReplacement{},
         ExperimentalRunnableCandidate:true,RequiresActualFixtureParity:true,
