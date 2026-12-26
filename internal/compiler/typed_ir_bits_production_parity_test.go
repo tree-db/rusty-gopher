@@ -35,7 +35,53 @@ func main(){
 }
 `
 
+
+// Distinct wide-arithmetic input; compares both emitted words in the
+// documented order, with carries and borrows confined to 0 or 1.
+const typedIRBitsWideProductionProgram = `package main
+import "math/bits"
+type Limb uint64
+type LimbAlias = Limb
+func addLimb[T ~uint64](a,b,c T)(T,T){
+    low,carry:=bits.Add64(uint64(a),uint64(b),uint64(c))
+    return T(low),T(carry)
+}
+func measure(w,v,c uint,a,b,d uint32,x,y,e uint64){
+    low,carry:=bits.Add(w,v,c)
+    diff,borrow:=bits.Sub(w,v,c)
+    w,v=bits.Mul(w,v)
+    println(low,carry,diff,borrow,w,v)
+    low32,carry32:=bits.Add32(a,b,d)
+    diff32,borrow32:=bits.Sub32(a,b,d)
+    a,b=bits.Mul32(a,b)
+    println(low32,carry32,diff32,borrow32,a,b)
+    low64,carry64:=bits.Add64(x,y,e)
+    diff64,borrow64:=bits.Sub64(x,y,e)
+    g,flag:=addLimb[LimbAlias](Limb(x),Limb(y),Limb(e))
+    x,y=bits.Mul64(x,y)
+    println(low64,carry64,diff64,borrow64,x,y,g,flag)
+    bits.Mul64(x,y)
+}
+func main(){
+    measure(0,2,1,0,4,1,0,7,1)
+    measure(^uint(0),3,0,^uint32(0),5,1,^uint64(0),9,1)
+    measure(0x99123400abcd0001,0x100000007,1,0xff010003,0x41000100,0,0x8877665544332211,0xfeed012345678913,0)
+    measure(73,41,0,7,6,1,101,83,1)
+}
+`
+
 func TestTypedIRBitsProductionParity(t *testing.T){
+    typedIRNumericProductionParity(t,"example.invalid/ordinary-bits-native",typedIRBitsProductionProgram,16)
+}
+
+func TestTypedIRBitsWideProductionParity(t *testing.T){
+    typedIRNumericProductionParity(t,"example.invalid/ordinary-bits-wide-native",typedIRBitsWideProductionProgram,12)
+}
+
+// Shared production route; each caller supplies a fresh independent
+// module/source and native observation count, not expected result bytes.
+func typedIRNumericProductionParity(t *testing.T,module,source string,rows int){
+    t.Helper()
     if runtime.GOOS!="linux"||runtime.GOARCH!="amd64"||runtime.Version()!="go1.26.3"{
         t.Skip("ordinary production stock profile requires Go 1.26.3 Linux/amd64")
     }
@@ -111,8 +157,8 @@ func TestTypedIRBitsProductionParity(t *testing.T){
         }
     }
     // Build from fresh inputs with no expectations supplied to either program.
-    mod:=[]byte("module example.invalid/ordinary-bits-native\n\ngo 1.23\n")
-    mainSource:=[]byte(typedIRBitsProductionProgram)
+    mod:=[]byte("module "+module+"\n\ngo 1.23\n")
+    mainSource:=[]byte(source)
     for name,data:=range map[string][]byte{"go.mod":mod,"main.go":mainSource}{
         if err:=os.WriteFile(filepath.Join(fixture,name),data,0600);err!=nil{t.Fatal(err)}
     }
@@ -130,7 +176,7 @@ func TestTypedIRBitsProductionParity(t *testing.T){
         return stdout.Bytes(),stderr.Bytes()
     }
     nativeOut,nativeErr:=run(native)
-    if len(nativeOut)!=0||bytes.Count(nativeErr,[]byte{'\n'})!=16{t.Fatalf("unexpected observed native streams: %q / %q",nativeOut,nativeErr)}
+    if len(nativeOut)!=0||bytes.Count(nativeErr,[]byte{'\n'})!=rows{t.Fatalf("unexpected observed native streams: %q / %q",nativeOut,nativeErr)}
     if status:=runTypedIR(fixture,".",generated,"none","","omit");status!=0{t.Fatalf("actual production typed-ir route returned %d",status)}
     manifest:=filepath.Join(generated,"Cargo.toml")
     generatedMain:=filepath.Join(generated,"src","go","main.rs")
@@ -201,7 +247,7 @@ func TestTypedIRBitsProductionParity(t *testing.T){
     for name,want:=range map[string][]byte{"go.mod":mod,"main.go":mainSource}{
         got,err:=os.ReadFile(filepath.Join(fixture,name));if err!=nil||!bytes.Equal(got,want){t.Fatal("fresh fixture changed",name,err)}
     }
-    t.Log("actual production CLI native/debug/release exit 0 and 16 matching fresh rows; Go-free isolated Cargo/runtime paths and exact generated counterpart linkage")
+    t.Logf("actual production CLI native/debug/release exit 0 and %d matching fresh rows; Go-free isolated Cargo/runtime paths and exact generated counterpart linkage",rows)
 }
 
 // Parse Cargo's make-style dep-info, not a whitespace search over

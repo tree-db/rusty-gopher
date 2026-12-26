@@ -71,28 +71,43 @@ func(s *typedIRSharedPointerPlan) bindInterfaceSite(q *typedIRInterfacePlanner,f
         basic,ok:=okType.Underlying().(*types.Basic)
         if !ok||basic.Kind()!=types.Bool{return false}
     }
-    beforeTypes,beforeDynamic:=len(s.program.Types),len(q.dynamic)
+    // This is a validation of a completed actual inventory, not a
+    // second inventory-construction phase. A rejected alternative must
+    // not intern any type/method or enroll a boxed dynamic descriptor.
+    existing:=func(t types.Type,boxed bool)*typedIRDynamicType{
+        if t==nil{return nil}
+        var id IRTypeID
+        for j,row:=range s.program.Types[1:]{
+            if row.Go==nil||!types.Identical(row.Go,t){continue}
+            if id!=0||row.ID!=IRTypeID(j+1){return nil};id=row.ID
+        }
+        if id==0{return nil}
+        var found *typedIRDynamicType
+        for _,d:=range q.dynamic{
+            if d==nil||!types.Identical(d.Go,t){continue}
+            if found!=nil{return nil};found=d
+        }
+        if !s.concreteInterfaceValue(q,found,t)||found.ID!=id||boxed&&!q.boxed[found.ID]{return nil}
+        return found
+    }
+    if q.inventoryPending{return false}
     switch i.Op{
     case IRBox:
-        if len(i.Results)!=1||!typedIRSharedEmptyInterface(dst){return false}
-        box,err:=q.Box(src,dst);if err!=nil||box==nil||len(box.Required)!=0{return false}
-        if box.Nil{
-            if !types.Identical(src,types.Typ[types.UntypedNil])||box.Dynamic!=nil||box.ReuseDynamic{return false}
+        if len(i.Results)!=1||!typedIRSharedEmptyInterface(dst)||!types.AssignableTo(src,dst){return false}
+        if types.Identical(src,types.Typ[types.UntypedNil]){
             b.nilBox=true
-        }else if box.ReuseDynamic{
-            if !typedIRSharedEmptyInterface(src)||box.Dynamic!=nil{return false}
-            b.reuse=true
+        }else if _,ok:=typedIRRuntimeInterface(src);ok{
+            if !typedIRSharedEmptyInterface(src){return false};b.reuse=true
         }else{
-            if !s.concreteInterfaceValue(q,box.Dynamic,types.Default(src)){return false}
-            b.dynamic=box.Dynamic.ID
+            d:=existing(types.Default(src),true);if d==nil{return false};b.dynamic=d.ID
         }
     case IRTypeAssert:
         if !typedIRSharedEmptyInterface(src)||typedIRContainsSharedInterface(dst,map[types.Type]bool{}){return false}
-        assertion,err:=q.Assert(src,dst);if err!=nil||assertion==nil||assertion.InterfaceTarget||!s.concreteInterfaceValue(q,assertion.Concrete,dst){return false}
-        b.dynamic=assertion.Concrete.ID
+        iface,ok:=typedIRRuntimeInterface(src)
+        if !ok||!types.AssertableTo(iface,dst){return false}
+        d:=existing(dst,false);if d==nil{return false};b.dynamic=d.ID
     default:return false
     }
-    if beforeTypes!=len(s.program.Types)||beforeDynamic!=len(q.dynamic){return false}
     key:=typedIRSharedInterfaceSite{owner:f,result:i.Results[0]}
     if _,exists:=s.interfaceSites[key];exists{return false}
     s.interfaceSites[key]=b

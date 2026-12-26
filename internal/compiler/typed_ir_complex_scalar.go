@@ -242,6 +242,7 @@ func prepareTypedIRComplexScalarsWithInterfaces(p *IRProgram,shared *typedIRShar
     selected:=false
     for _,t:=range p.Types{if typedIRComplexKind(t.Go)!=types.Invalid{selected=true;break}}
     if !selected{return false,nil}
+    if shared!=nil{return typedIRRegionComplexScalars(p,shared,interfaces)}
     // A threaded complex channel profile must prove an actual sampled
     // direct complex channel. A checked frozen-array profile may instead
     // keep all complex values in the parent when no complex channel or
