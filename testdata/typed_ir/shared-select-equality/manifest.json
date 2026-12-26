@@ -1,0 +1,39 @@
+{
+  "cases": [
+    {
+      "id": "ordered-select-send-receive-payloads",
+      "source": "package main\ntype Word int32\ntype Other int32\nfunc feed(c chan any,done chan bool){ c<-Word(7);done<-true }\nfunc main(){\n c:=make(chan any,1);var dead chan any;done:=make(chan bool,1)\n go feed(c,done);<-done\n select{\n case dead<-Other(8):println(99)\n case <-dead:println(98)\n case v,ok:=<-c:println(ok,v==Word(7),v!=Other(7))\n }\n}\n",
+      "expected": "true true true\n"
+    },
+    {
+      "id": "nominal-channel-elements-separate-inventories",
+      "source": "package main\ntype First interface{}\ntype Second interface{}\ntype Red int32\ntype Blue int32\nfunc feed(a chan First,b chan Second,ready chan int,ack chan bool){\n a<-Red(9);ready<-1;<-ack;b<-Blue(9);close(b);ready<-2\n}\nfunc main(){\n a:=make(chan First,1);b:=make(chan Second,1);ready:=make(chan int);ack:=make(chan bool)\n go feed(a,b,ready,ack);<-ready\n select{case x:=<-a:println(x==Red(9),x==Blue(9));case <-b:println(99)}\n ack<-true;<-ready\n select{case x,ok:=<-b:println(ok,x==Blue(9),x==Red(9));case <-a:println(98)}\n select{case x,ok:=<-b:println(ok,x==nil);default:println(97)}\n}\n",
+      "expected": "true false\ntrue true false\nfalse true\n"
+    },
+    {
+      "id": "select-assign-to-existing-header",
+      "source": "package main\ntype Pixel [2]uint16\nfunc feed(c chan any,ready chan bool){ p:=Pixel{3,5};c<-p;p[0]=99;close(c);ready<-true }\nfunc main(){\n c:=make(chan any,1);var never chan any;done:=make(chan bool,1);go feed(c,done)\n var kept any=uint16(21)\n select{case kept=<-never:default:}\n <-done\n select{case kept=<-c:default:println(99)}\n println(kept==Pixel{3,5},kept!=Pixel{99,5})\n var more bool\n select{case kept,more=<-c:println(kept==nil,more)}\n}\n",
+      "expected": "true true\ntrue false\n"
+    },
+    {
+      "id": "worker-selected-receive-comparison",
+      "source": "package main\ntype Small int16\nfunc inspect(c chan any,done chan int){\n c<-Small(-12)\n select{case v,ok:=<-c:if ok{if v==Small(-12){done<-17;return}};done<-99}\n}\nfunc main(){c:=make(chan any,1);done:=make(chan int,1);go inspect(c,done);println(<-done)}\n",
+      "expected": "17\n"
+    },
+    {
+      "id": "selected-pointer-dynamic-refusal",
+      "source": "package main\nfunc feed(c chan any){var p *int;c<-p}\nfunc main(){c:=make(chan any,1);go feed(c);select{case x:=<-c:println(x==nil,x==x)}}\n",
+      "refuse": true
+    },
+    {
+      "id": "selected-and-opaque-parameter-refusal",
+      "source": "package main\nfunc feed(c chan any){c<-int32(5)}\nfunc check(c chan any,x any){select{case v:=<-c:println(v==x)}}\nfunc main(){c:=make(chan any,1);go feed(c);check(c,int32(5))}\n",
+      "refuse": true
+    },
+    {
+      "id": "mixed-select-carrier-refusal",
+      "source": "package main\nfunc feed(c chan any){c<-int32(5)}\nfunc main(){\n c:=make(chan any,1);var other chan int;go feed(c)\n select{case v:=<-c:println(v==int32(5));case <-other:println(99)}\n}\n",
+      "refuse": true
+    }
+  ]
+}
