@@ -690,6 +690,13 @@ func irRangeArity(x *ast.RangeStmt)int{
 func(l *irASTLower) rangeStmt(x *ast.RangeStmt,label *types.Label){
     t:=l.goType(x.X)
     if t==nil{l.bad(x,"range expression has no checked type")}
+    // The ordinary finite-complex storage scope does not grant range
+    // semantics. Check actual source type before a zero/index-only
+    // range becomes IRLen or a constant counted loop, possibly erasing
+    // the complex-bearing operand altogether. Ordinary len is unchanged.
+    if typedIRContainsComplex(t,map[types.Type]bool{}){
+        l.bad(x,"typed complex values require the checked ordinary finite-storage and scalar-map ownership profile")
+    }
     arity:=irRangeArity(x)
     if b,ok:=t.Underlying().(*types.Basic);ok&&b.Info()&types.IsInteger!=0{
         if arity>1{l.bad(x,"integer range has no second value")}
@@ -1513,13 +1520,36 @@ func(l *irASTLower) builtin(n *ast.CallExpr,b *types.Builtin,want int,op IROp)[]
     // nonconstant complex construction. Contextual untyped constants
     // round directly to that component type before materialization.
     if b.Name()=="complex"&&op==IRCall{
-        if spread||want!=1||len(n.Args)!=2{l.bad(n,"checked dynamic complex construction requires two scalar operands")}
+        if spread||want!=1||len(n.Args)<1||len(n.Args)>2{l.bad(n,"checked dynamic complex construction requires two scalar operands")}
         result:=l.goType(n)
         var target types.Type
         switch typedIRComplexKind(result){
         case types.Complex64:target=types.Typ[types.Float32]
         case types.Complex128:target=types.Typ[types.Float64]
         default:l.bad(n,"checked dynamic complex construction lacks concrete component width")
+        }
+        // A sole checked two-result argument contributes both
+        // components. It is one evaluated expression, not two calls or
+        // conversions to the predeclared floating-point type.
+        if len(n.Args)==1{
+            arg:=n.Args[0]
+            tuple,ok:=l.goType(arg).(*types.Tuple)
+            if !ok||tuple.Len()!=2{l.bad(n,"checked dynamic complex construction requires two scalar operands")}
+            checked:=[]types.Type{l.actual(tuple.At(0).Type(),arg),l.actual(tuple.At(1).Type(),arg)}
+            width,known:=target.(*types.Basic)
+            for _,component:=range checked{
+                if component==nil||irIsUntyped(component){l.bad(arg,"complex tuple component lacks actual checked type")}
+                actual,ok:=types.Unalias(component).Underlying().(*types.Basic)
+                if !ok||!known||actual.Kind()!=width.Kind()||actual.Info()&types.IsFloat==0{
+                    l.bad(arg,"complex component differs from checked width")
+                }
+            }
+            args:=l.expr(arg,2)
+            if len(args)!=2{l.bad(arg,"checked complex tuple arity changed")}
+            for j,v:=range args{
+                if !types.Identical(l.valueTypes[v],checked[j]){l.bad(arg,"complex sampled component differs from checked type")}
+            }
+            return l.emit(n,IRInstr{Op:IRCall,Symbol:l.symbol(b,n.Fun),Inputs:args,Type:l.typeID(result,n)},result)
         }
         var args []IRValueID
         for _,arg:=range n.Args{

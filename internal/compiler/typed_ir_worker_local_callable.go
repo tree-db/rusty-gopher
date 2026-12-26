@@ -81,15 +81,30 @@ func typedIRWorkerLocalGeneratedTarget(b *typedIRInstanceBindings,i IRInstr,orig
 }
 
 func typedIRWorkerLocalMethod(b *typedIRInstanceBindings,f *IRFunction,i IRInstr)(*IRFunction,*types.Signature,error){
+    return typedIRWorkerLocalMethodWithLookups(b,f,i,
+        func(span IRSpan,accept func(ast.Expr)bool)(ast.Expr,*Package,*typedIRInstance,bool){
+            return typedIRWorkerLocalSource(b,f,span,accept)
+        },
+        func(i IRInstr,sig *types.Signature)bool{
+            return b!=nil&&typedIRWorkerLocalResult(b.Program,f,i,sig)
+        })
+}
+
+// The normal worker proof retains its existing exact lookup path.
+// A transaction-local ordinary proof can provide the same indexed
+// source and producer census without rescanning a frozen frame.
+func typedIRWorkerLocalMethodWithLookups(b *typedIRInstanceBindings,f *IRFunction,i IRInstr,
+    sourceLookup func(IRSpan,func(ast.Expr)bool)(ast.Expr,*Package,*typedIRInstance,bool),
+    resultLookup func(IRInstr,*types.Signature)bool)(*IRFunction,*types.Signature,error){
     fail:=func()(*IRFunction,*types.Signature,error){return nil,nil,irUnsupported(i.Span,"unproved actual worker-local bound method formation")}
-    if b==nil||b.Program==nil||b.Graph==nil||f==nil||!typedIRCheckedMethodInstructionShape(i){return fail()}
+    if b==nil||b.Program==nil||b.Graph==nil||f==nil||sourceLookup==nil||resultLookup==nil||!typedIRCheckedMethodInstructionShape(i){return fail()}
     p:=b.Program
     saved:=b.workerLocalMethodSites[f][i.Results[0]]
     if saved==nil||saved.program!=p||saved.bindings!=b||saved.function!=f||saved.instance!=f.Instance||
         !typedIRSameCheckedMethodInstruction(saved.instruction,i)||saved.block==0||int(saved.block)>=len(f.Blocks)||
         saved.instructionIndex<0||saved.instructionIndex>=len(f.Blocks[saved.block].Instrs)||
         !typedIRSameCheckedMethodInstruction(f.Blocks[saved.block].Instrs[saved.instructionIndex],i){return fail()}
-    expr,source,parent,ok:=typedIRWorkerLocalSource(b,f,i.Span,func(e ast.Expr)bool{return e==saved.expression})
+    expr,source,parent,ok:=sourceLookup(i.Span,func(e ast.Expr)bool{return e==saved.expression})
     if !ok||expr==nil||source!=saved.source||parent!=saved.parent{return fail()}
     selector,_:=ast.Unparen(expr).(*ast.SelectorExpr)
     if selector==nil||selector!=saved.selector{return fail()}
@@ -108,7 +123,7 @@ func typedIRWorkerLocalMethod(b *typedIRInstanceBindings,f *IRFunction,i IRInstr
         instance.Signature.Recv()==nil||!typedIRMethodSiteIdentical(instance.Signature.Recv().Type(),ref.DeclaredReceiver)||
         !typedIRMethodSiteIdentical(typedIRMethodSiteType(p,p.Symbols[target.Receiver].Type),ref.DeclaredReceiver)||
         !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,i.Inputs[0]),ref.DeclaredReceiver)||
-        !typedIRWorkerLocalResult(p,f,i,ref.Signature){return fail()}
+        !resultLookup(i,ref.Signature){return fail()}
     callable:=typedIRSignatureWithoutReceiver(instance.Signature)
     if callable==nil||!types.Identical(callable,ref.Signature){return fail()}
     return target,ref.Signature,nil
