@@ -70,15 +70,15 @@ type typedIRRetainedMethodFrame struct{
  projected map[IRPlaceID]bool
  symbolEffects map[IRSymbolID][]typedIRStaticCallablePosition
  declarations map[types.Object][]*ast.AssignStmt
- nonreentered map[IRBlockID]bool
+ cfg *typedIRRetainedCFG
+ cfgAttempted bool
  }
 func newTypedIRRetainedMethodFrame(index *typedIRStaticCallableIndex,census *typedIRRetainedMethodCensus)*typedIRRetainedMethodFrame{
  if index==nil||index.base==nil||census==nil||census.p!=index.p||!index.matches(index.bindings,index.f){return nil}
  f:=index.f
  x:=&typedIRRetainedMethodFrame{index:index,census:census,inputUses:map[IRValueID][]typedIRStaticCallablePosition{},
   nonInput:map[IRValueID]bool{},roots:map[IRSymbolID][]IRPlaceID{},placeUses:map[IRPlaceID][]typedIRStaticCallablePosition{},
-  projected:map[IRPlaceID]bool{},symbolEffects:map[IRSymbolID][]typedIRStaticCallablePosition{},declarations:map[types.Object][]*ast.AssignStmt{},
-  nonreentered:map[IRBlockID]bool{}}
+  projected:map[IRPlaceID]bool{},symbolEffects:map[IRSymbolID][]typedIRStaticCallablePosition{},declarations:map[types.Object][]*ast.AssignStmt{}}
  for j,pl:=range f.Places{
   if pl.ID!=IRPlaceID(j){return nil}
   if pl.Symbol!=0{x.roots[pl.Symbol]=append(x.roots[pl.Symbol],pl.ID)}
@@ -115,20 +115,13 @@ func(x *typedIRRetainedMethodFrame) instruction(pos typedIRStaticCallablePositio
  if pos.block==0||int(pos.block)>=len(f.Blocks)||f.Blocks[pos.block].ID!=pos.block||pos.index<0||pos.index>=len(f.Blocks[pos.block].Instrs){return IRInstr{},false}
  return f.Blocks[pos.block].Instrs[pos.index],true
 }
-func(x *typedIRRetainedMethodFrame) once(block IRBlockID)bool{
- if known,ok:=x.nonreentered[block];ok{return known}
- f:=x.index.f
- if !x.index.reachable[block]{return false}
- seen:=map[IRBlockID]bool{}
- todo:=append([]IRBlockID(nil),f.Blocks[block].Term.Targets...)
- for len(todo)!=0{
-  at:=todo[len(todo)-1];todo=todo[:len(todo)-1]
-  if at==block||at==0||int(at)>=len(f.Blocks)||!x.index.reachable[at]||f.Blocks[at].ID!=at{x.nonreentered[block]=false;return false}
-  if seen[at]{continue};seen[at]=true;todo=append(todo,f.Blocks[at].Term.Targets...)
- }
- x.nonreentered[block]=true
- return true
+func(x *typedIRRetainedMethodFrame) graph()*typedIRRetainedCFG{
+ if x==nil{return nil}
+ if !x.cfgAttempted{x.cfgAttempted=true;x.cfg=newTypedIRRetainedCFG(x.index)}
+ return x.cfg
 }
+func(x *typedIRRetainedMethodFrame) once(block IRBlockID)bool{return x.graph().once(block)}
+func(x *typedIRRetainedMethodFrame) dominates(def,use typedIRStaticCallablePosition)bool{return x.graph().dominates(def,use)}
 func typedIRRetainedPlainLocalEffect(i IRInstr)bool{
  return i.Callee==0&&i.Instance==0&&i.Closure==0&&i.Receiver==IRReceiverNone&&i.DeclaringReceiver==0&&
   len(i.FieldPath)==0&&!i.Spread&&!i.Ellipsis&&i.BoundMask==0&&len(i.CompositeKeys)==0&&i.Token==token.ILLEGAL&&
@@ -153,7 +146,7 @@ func(x *typedIRRetainedMethodFrame) prove(ctor IRInstr,position typedIRStaticCal
  store,ok:=x.instruction(storePos)
  if !ok||store.Op!=IRStore||!typedIRRetainedPlainLocalEffect(store)||store.Symbol!=0||store.Type!=0||len(store.Results)!=0||
     len(store.Inputs)!=1||store.Inputs[0]!=result||len(store.Places)!=1||position.block!=storePos.block||
-    !index.dominates(position,storePos)||!x.once(storePos.block){return fail()}
+    !x.dominates(position,storePos)||!x.once(storePos.block){return fail()}
  rootID:=store.Places[0]
  if rootID==0||int(rootID)>=len(f.Places){return fail()}
  root:=f.Places[rootID];slot:=root.Symbol
@@ -167,8 +160,9 @@ func(x *typedIRRetainedMethodFrame) prove(ctor IRInstr,position typedIRStaticCal
  decls:=x.declarations[object]
  if len(decls)!=1{return fail()}
  decl:=decls[0]
+ rhs:=ast.Unparen(decl.Rhs[0])
  def,ok:=decl.Lhs[0].(*ast.Ident)
- if !ok||source.Info.Defs[def]!=object||p.SpanNode(decl)!=store.Span||p.SpanNode(decl.Rhs[0])!=ctor.Span||
+ if !ok||rhs==nil||source.Info.Defs[def]!=object||p.SpanNode(decl)!=store.Span||p.SpanNode(rhs)!=ctor.Span||
     root.Span!=p.SpanNode(def){return fail()}
  // The retained constructor must itself satisfy the exact independent
  // checked frozen method formation and ordinary direct sampling proof.
@@ -179,19 +173,19 @@ func(x *typedIRRetainedMethodFrame) prove(ctor IRInstr,position typedIRStaticCal
     !typedIRMethodSiteIdentical(actual,sig)||!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,result),sig)||
     !typedIRRegionImmediateMethodData(typedIRMethodSiteType(p,p.Symbols[target.Receiver].Type)){return fail()}
  for _,tuple:=range []*types.Tuple{sig.Params(),sig.Results()}{for j:=0;j<tuple.Len();j++{if !typedIRRegionImmediateMethodData(tuple.At(j).Type()){return fail()}}}
- expr,owner,parent,ok:=index.base.sourceLookup(ctor.Span,func(e ast.Expr)bool{return e==decl.Rhs[0]})
+ expr,owner,parent,ok:=index.base.sourceLookup(ctor.Span,func(e ast.Expr)bool{return e==rhs})
  if !ok||owner!=source||parent==nil{return fail()}
  sel,ok:=expr.(*ast.SelectorExpr)
  if !ok{return fail()}
  ref,ok:=b.Graph.Resolve(f.Instance,sel)
  if !ok||ref.DynamicInterface||ref.Signature==nil||!types.Identical(ref.Signature,sig)||
-    !typedIRStaticCallableMethodFormation(b,f,target,source,parent,sel,ref,ctor,position,index.definitions,index.dominates,index){return fail()}
+    !typedIRStaticCallableMethodFormation(b,f,target,source,parent,sel,ref,ctor,position,index.definitions,x.dominates,index){return fail()}
  effects:=x.symbolEffects[slot]
  if len(effects)!=1{return fail()}
  declare,ok:=x.instruction(effects[0])
  if !ok||declare.Op!=IRDeclare||!typedIRRetainedPlainLocalEffect(declare)||declare.Symbol!=slot||declare.Type!=sy.Type||
     declare.Span!=store.Span||len(declare.Inputs)+len(declare.Results)+len(declare.Places)!=0||
-    effects[0].block!=storePos.block||!index.dominates(effects[0],storePos){return fail()}
+    effects[0].block!=storePos.block||!x.dominates(effects[0],storePos){return fail()}
  seenSource:=map[*ast.Ident]bool{}
  sites:=[]typedIRParentRegionSite{{f,position.block,position.index}}
  stores:=0
@@ -205,22 +199,22 @@ func(x *typedIRRetainedMethodFrame) prove(ctor IRInstr,position typedIRStaticCal
   if op.Op==IRStore{
    if id!=rootID||at!=storePos{return fail()};stores++;continue
   }
-  if op.Op!=IRLoad||op.Type!=sy.Type||len(op.Inputs)!=0||len(op.Results)!=1||!index.dominates(storePos,at){return fail()}
+  if op.Op!=IRLoad||op.Type!=sy.Type||len(op.Inputs)!=0||len(op.Results)!=1||!x.dominates(storePos,at){return fail()}
   v:=op.Results[0]
   if index.definitions[v]!=1||index.positions[v]!=at||!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,v),sig){return fail()}
   use:=index.base.uses[v]
   call:=use.consumer;invocation:=typedIRStaticCallablePosition{use.block,use.index}
   if use.forbidden||use.calls!=1||call.Op!=IRCall||call.Callee!=v||len(call.SelectCases)!=0||call.SelectDefault||
-     !index.dominates(at,invocation)||!index.instructionAt(invocation,call)||
+     !x.dominates(at,invocation)||!index.instructionAt(invocation,call)||
      len(call.Inputs)!=sig.Params().Len()||(len(call.Results)!=0&&len(call.Results)!=sig.Results().Len())||call.Ellipsis{return fail()}
   callSig,err:=typedIRWorkerLocalIndirectWithLookups(b,f,call,index.base.sourceLookup,index.producer)
   if err!=nil||callSig==nil||!types.Identical(callSig,sig){return fail()}
-  for _,arg:=range call.Inputs{if index.definitions[arg]!=1||!index.dominates(index.positions[arg],invocation){return fail()}}
+  for _,arg:=range call.Inputs{if index.definitions[arg]!=1||!x.dominates(index.positions[arg],invocation){return fail()}}
   for _,res:=range call.Results{if index.definitions[res]!=1||index.positions[res]!=invocation{return fail()}}
   ce,callSource,_,ok:=index.base.sourceLookup(call.Span,func(e ast.Expr)bool{_,yes:=e.(*ast.CallExpr);return yes})
   if !ok||callSource!=source{return fail()}
   callExpr:=ce.(*ast.CallExpr)
-  ident,ok:=callExpr.Fun.(*ast.Ident)
+  ident,ok:=ast.Unparen(callExpr.Fun).(*ast.Ident)
   if !ok||seenSource[ident]||source.Info.Uses[ident]!=object||p.SpanNode(ident)!=op.Span||pl.Span!=op.Span{return fail()}
   seenSource[ident]=true
   sites=append(sites,typedIRParentRegionSite{f,invocation.block,invocation.index})

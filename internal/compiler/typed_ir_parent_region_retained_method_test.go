@@ -46,6 +46,18 @@ func(t Toggle) Apply(flag bool)int{if flag{t.Count[1]++};return t.Count[1]}
 func worker(out chan any){out<-uint16(3)}
 func main(){t:=Toggle{Count:map[int]int{1:5}};op:=t.Apply;out:=make(chan any,1);go worker(out);n:=int((<-out).(uint16));a,b:=n>0,n<9;result:=op(a&&b);println(result,t.Count[1])}
 `,2,true,true},
+  {"parenthesized-method-value-initializer",`package main
+type Ledger struct{ Rows map[int]int }
+func(l Ledger) Add(k int)int{l.Rows[1]+=k;return l.Rows[1]}
+func worker(out chan any){out<-uint16(2)}
+func main(){l:=Ledger{Rows:map[int]int{1:6}};op:=(l.Add);out:=make(chan any,1);go worker(out);println(op(3),l.Rows[1],(<-out).(uint16))}
+`,2,true,true},
+  {"parenthesized-retained-callable-expression",`package main
+type Bundle struct{ Rows []int }
+func(b *Bundle) Add(k int)int{b.Rows[0]+=k;return b.Rows[0]}
+func worker(out chan any){out<-uint16(4)}
+func main(){b:=new(Bundle);b.Rows=[]int{7};op:=b.Add;out:=make(chan any,1);go worker(out);println((op)(2),b.Rows[0],(<-out).(uint16))}
+`,2,true,true},
   {"reassigned-local-not-immutable",`package main
 type Till struct{ Rows map[int]int }
 func(t Till) Add(k int)int{t.Rows[2]+=k;return t.Rows[2]}
@@ -89,7 +101,7 @@ func main(){p:=new(Count);q:=new(Count);local:=map[int]int{1:3};op:=q.Add;out:=m
   edges,targets,ok:=typedIRRegionImmediateMethods(b)
   if ok!=(row.edges!=0)||len(edges)!=row.edges{t.Fatal("actual retained/immediate formation and complete call effect roster differs",ok,len(edges))}
   region:=prepareTypedIRParentRegion(p,q,row.empty)
-  retainedCalls,retainedFormations,discardedCalls,crossBlockCalls:=0,0,0,0
+  retainedCalls,retainedFormations,discardedCalls,crossBlockCalls,parenthesizedInit,parenthesizedCall:=0,0,0,0,0,0
   files:=newTypedIRRecursiveMethodFileIndex(p);census:=newTypedIRRetainedMethodCensus(p)
   for _,f:=range p.Functions{
    index:=newTypedIRStaticCallableIndex(b,f,files)
@@ -101,12 +113,34 @@ func main(){p:=new(Count);q:=new(Count);local:=map[int]int{1:3};op:=q.Add;out:=m
      if row.edges!=0{
       if !pass||target==nil||len(sites)<2||edges[site]!=target||!targets[target]{t.Fatal("exact retained storage receipt missing")}
       retainedFormations++
+      if row.name=="parenthesized-method-value-initializer"{
+       uses:=frame.inputUses[i.Results[0]]
+       if len(uses)!=1{t.Fatal("actual parenthesized initializer store missing")}
+       st,ok:=frame.instruction(uses[0])
+       if !ok||len(st.Places)!=1{t.Fatal("actual parenthesized method value storage differs")}
+       slot:=f.Places[st.Places[0]].Symbol
+       decls:=frame.declarations[p.Symbols[slot].Object]
+       if len(decls)!=1{t.Fatal("actual parenthesized source declaration missing")}
+       rhs,ok:=decls[0].Rhs[0].(*ast.ParenExpr)
+       if !ok||p.SpanNode(ast.Unparen(rhs))!=i.Span{t.Fatal("actual method formation must use the unparenthesized checked RHS")}
+       parenthesizedInit++
+      }
       for _,other:=range sites[1:]{
        if other.f!=f||edges[other]!=target{t.Fatal("retained call effect not exact same target")}
        call:=f.Blocks[other.b].Instrs[other.j]
        producer,yes:=index.producer(call.Callee)
        if call.Op!=IRCall||!yes||producer.Op!=IRLoad||len(producer.Places)!=1{t.Fatal("actual retained call does not use whole local load")}
        if direct,e:=typedIRCheckedStaticCallableEdgeWithIndex(b,f,call,index);direct!=nil||e==nil{t.Fatal("direct-only receipt must stay distinct from retained slot receipt")}
+       if row.name=="parenthesized-retained-callable-expression"{
+        expr,src,_,ok:=index.base.sourceLookup(call.Span,func(e ast.Expr)bool{_,yes:=e.(*ast.CallExpr);return yes})
+        if !ok||src==nil{t.Fatal("actual parenthesized call source missing")}
+        fun,ok:=expr.(*ast.CallExpr).Fun.(*ast.ParenExpr)
+        if !ok{t.Fatal("actual retained call source must have parenthesized callee")}
+        ident,ok:=ast.Unparen(fun).(*ast.Ident)
+        slot:=f.Places[producer.Places[0]].Symbol
+        if !ok||src.Info.Uses[ident]!=p.Symbols[slot].Object||p.SpanNode(ident)!=producer.Span{t.Fatal("actual local callable object/unparenthesized load differs")}
+        parenthesizedCall++
+       }
        if row.name=="discarded-result-statement-call"{
         sig:=directFamilySignature(p,target.Signature)
         if len(call.Results)!=0||sig==nil||sig.Results().Len()!=1{t.Fatal("actual statement call must discard its checked nonempty result")}
@@ -143,6 +177,8 @@ func main(){p:=new(Count);q:=new(Count);local:=map[int]int{1:3};op:=q.Add;out:=m
   if row.edges!=0&&(retainedFormations!=1||retainedCalls<1){t.Fatal("actual sampled retained callable/call sites missing")}
   if row.name=="discarded-result-statement-call"&&discardedCalls!=1{t.Fatal("actual discarded retained call missing")}
   if row.name=="short-circuit-argument-after-callee-load"&&crossBlockCalls!=1{t.Fatal("actual retained load crossing argument CFG missing")}
+  if row.name=="parenthesized-method-value-initializer"&&parenthesizedInit!=1{t.Fatal("actual parenthesized initializer proof missing")}
+  if row.name=="parenthesized-retained-callable-expression"&&parenthesizedCall!=1{t.Fatal("actual parenthesized callee proof missing")}
   plan,err:=prepareTypedIRSharedPointers(p,q)
   if !row.positive{
    if err==nil||plan!=nil||emitTypedIR(p,q)==nil{t.Fatal("unsupported retained/adapted/shared callable gained mixed carrier")}
