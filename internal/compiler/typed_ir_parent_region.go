@@ -90,6 +90,39 @@ func typedIRRegionDirectTarget(b *typedIRInstanceBindings,f *IRFunction,i IRInst
  return target,true
 }
 
+// Ordinary Rust type expansion follows the physical IR type rows. A
+// concrete record or interface header has a nominal Rust name, so that
+// expansion terminates there; the independently complete reached-type
+// walk below also checks every record field as its own root. A named
+// map/pointer/slice/array does not itself introduce a Rust nominal shell.
+// The recursive-slice provider is separate and excludes shared programs.
+func typedIRRegionFiniteRustType(p *IRProgram,id IRTypeID,active,done map[IRTypeID]bool)bool{
+ if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return false}
+ if done[id]{return true}
+ if active[id]{return false}
+ active[id]=true;defer delete(active,id)
+ t:=p.Types[id]
+ check:=func(id IRTypeID)bool{return typedIRRegionFiniteRustType(p,id,active,done)}
+ optional:=func(id IRTypeID)bool{return id==0||check(id)}
+ ok:=true
+ switch t.Kind{
+ case IRTypeNamed:ok=check(t.Underlying)
+ case IRTypePointer,IRTypeSlice,IRTypeArray,IRTypeChan:ok=check(t.Elem)
+ case IRTypeMap:ok=check(t.Key)&&check(t.Elem)
+ case IRTypeTuple:
+  for _,f:=range t.Fields{if !check(f.Type){ok=false;break}}
+ case IRTypeSignature:
+  ok=optional(t.Receiver)
+  for _,ids:=range [][]IRTypeID{t.Params,t.Results}{for _,id:=range ids{if !check(id){ok=false}}}
+ case IRTypeRangeState:ok=check(t.RangeSource)&&optional(t.RangeKey)&&optional(t.RangeValue)
+ case IRTypeStruct,IRTypeInterface,IRTypeBasic:
+  // Nominal record/header (or leaf scalar) does not expand its payload.
+ default:ok=false
+ }
+ if ok{done[id]=true}
+ return ok
+}
+
 func typedIRRegionChannelType(t types.Type)bool{if t==nil{return false};_,ok:=types.Unalias(t).Underlying().(*types.Chan);return ok}
 func typedIRRegionOrdinaryEffect(p *IRProgram,f *IRFunction,i IRInstr)bool{
  // All channel carriers and effects stay with their independently checked
@@ -259,7 +292,21 @@ func prepareTypedIRParentRegion(p *IRProgram,q *typedIRInterfacePlanner,empty bo
  var ordinarySites map[typedIRParentRegionSite]bool
  for {
   changed:=false
-  for site,target:=range calls{if ordinary[site.f]&&!ordinary[target]{delete(ordinary,site.f);changed=true}}
+  for site,target:=range calls{
+   if ordinary[site.f]&&!ordinary[target]{delete(ordinary,site.f);changed=true}
+   // A demoted helper may have an incoming shared reference ABI to
+   // an otherwise ordinary callee. Propagate that cut in the reverse
+   // direction as well. Entry sites are checked against their actual
+   // storage components below; other non-ordinary callers have only
+   // the common-value ABI available for a local-carrier target.
+   if site.f!=entry&&!ordinary[site.f]&&ordinary[target]{
+    common:=true
+    for _,ids:=range [][]IRSymbolID{target.Params,target.Results}{for _,id:=range ids{
+     if id==0||int(id)>=len(p.Symbols)||!sameValue(p.Symbols[id].Type){common=false}
+    }}
+    if !common{delete(ordinary,target);changed=true}
+   }
+  }
   if changed{continue}
   shared=map[int]bool{};ordinarySites=map[typedIRParentRegionSite]bool{}
   mark:=func(i int){if i!=0{shared[find(i)]=true}}
@@ -317,7 +364,9 @@ func prepareTypedIRParentRegion(p *IRProgram,q *typedIRInterfacePlanner,empty bo
   for _,v:=range f.Values[1:]{side:=uint8(2);if r.values[v.ID]{side=1}else if sameValue(v.Type){side=3};walk(v.Type,side)}
   for _,pl:=range f.Places[1:]{if pl.Kind!=IRPlaceBlank{side:=uint8(2);if r.places[pl.ID]{side=1};walk(pl.Type,side)}}
  }
+ finite:=map[IRTypeID]bool{}
  for id,side:=range typesUsed{
+  if side&1!=0&&!typedIRRegionFiniteRustType(p,id,map[IRTypeID]bool{},finite){return nil}
   t:=p.Types[id];shape:=t
   for steps:=0;shape.Kind==IRTypeNamed&&shape.Underlying!=0&&int(shape.Underlying)<len(p.Types);steps++{if steps>=len(p.Types){return nil};shape=p.Types[shape.Underlying]}
   if shape.Kind!=IRTypeStruct{continue}
