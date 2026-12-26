@@ -1,0 +1,113 @@
+name: Ordinary unchanged closure2 typed-IR candidate
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-official-closure2-current.yml'
+      - 'scripts/verify/verify-typed-ir-closure2-current.py'
+      - 'testdata/typed_ir/official-closure2-current/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-official-closure2-current-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  closure2-candidate:
+    name: Optional / first current typed-IR unchanged closure2 (no native replay)
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/official-closure2-current' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: First actual current unchanged closure2 candidate
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 1bef873034e1baa6ebe08ee58e235aee6e082b06
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 4ffe498b19c119f920bb3dfdf729048f160360dd
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-official-closure2-current.yml' \
+            'scripts/verify/verify-typed-ir-closure2-current.py' \
+            'testdata/typed_ir/official-closure2-current/manifest.json')"
+          test "$(git rev-parse HEAD:scripts/verify/verify-typed-ir-closure2-current.py)" = 4df0a64f73f0dcec0f8fbc52cf946ae8192d0062
+          test "$(git rev-parse HEAD:testdata/typed_ir/official-closure2-current/manifest.json)" = 2d5087541ca58018e1f26c40764b93eebd884e05
+          test "$(git rev-parse HEAD:internal/compiler)" = 3dbe67dfa13f171fa3cd85f946ef9ce22a08aabb
+          test "$(git rev-parse HEAD^1:internal/compiler)" = 3dbe67dfa13f171fa3cd85f946ef9ce22a08aabb
+          test "$(git rev-parse HEAD:audits/official-go/cohorts/typed-ir-further-structural-boundaries.json)" = 418cdb3a2070782b9ffe453cb45032f681155270
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/closure2-compiler" .
+          test -x "$tmp/closure2-compiler"
+          test -s "$tmp/closure2-compiler"
+          sha256sum "$tmp/closure2-compiler"
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/closure2-provenance.txt"
+          python3 -IB scripts/verify/verify-typed-ir-closure2-current.py --compiler "$tmp/closure2-compiler" --manifest testdata/typed_ir/official-closure2-current/manifest.json --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/closure2-proof"
+          python3 -IB - "$tmp/closure2-proof" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          r=json.loads((root/"receipt.json").read_bytes())
+          assert r["native_reexecution"] is False and r["prior_raw_receipt_embedded"] is False and r["raw_transfer"] is False and r["native_parity_claim"] is False
+          compiler=root.parent/"closure2-compiler"
+          raw=compiler.read_bytes()
+          assert r["compiler"]=={"bytes":len(raw),"sha256":hashlib.sha256(raw).hexdigest()} and len(raw)>0
+          row,=r["cases"]
+          assert row["id"]=="closure2" and row["native_executed"] is False and row["native_reexecution"] is False and row["native_parity_claim"] is False
+          if row["status"]=="pass":
+              assert row["translation"]["exit"]==0 and set(row["profiles"])=={"debug","release"}
+              assert all(p["build"]["exit"]==0 and p["run"]["exit"]==0 and p["run"]["stdout"]["bytes"]==0 and p["run"]["stderr"]["bytes"]==0 and p["run"]["stderr"]["sha256"]=="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" for p in row["profiles"].values())
+          else:
+              assert row["status"]=="structured-refusal" and row["attributable_body_refusal"] is True and row["translation"]["exit"]==2 and not row["profiles"] and not (root/"closure2"/"generated").exists()
+          PY
+      - name: Retain first current candidate proof only
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-official-closure2-current-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/closure2-provenance.txt
+            ${{ runner.temp }}/closure2-proof/*.json
+            ${{ runner.temp }}/closure2-proof/*.stdout
+            ${{ runner.temp }}/closure2-proof/*.stderr
+            ${{ runner.temp }}/closure2-proof/*.status
+            ${{ runner.temp }}/closure2-proof/*/*.json
+            ${{ runner.temp }}/closure2-proof/*/*.stdout
+            ${{ runner.temp }}/closure2-proof/*/*.stderr
+            ${{ runner.temp }}/closure2-proof/*/*.status
+            ${{ runner.temp }}/closure2-proof/*/*.d
+            ${{ runner.temp }}/closure2-proof/*/source/*
+            ${{ runner.temp }}/closure2-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/closure2-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/closure2-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/closure2-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/closure2-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/closure2-proof/*/generated/rustfmt.toml
