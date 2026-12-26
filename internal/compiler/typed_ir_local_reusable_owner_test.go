@@ -68,6 +68,16 @@ func TestTypedIRLocalReusableOwnerActualSource(t *testing.T){
     }
     p,e:=loadTypedIR(dir,".","omit")
     if e!=nil||p==nil||p.Compiler==nil||p.StockProfile==nil||p.archiveSource!=nil||p.manualPlan!=nil||p.ownedV7!=nil{t.Fatal("actual ordinary authored owner source",e)}
+    qualificationOut:=os.Getenv("RG_LOCAL_REUSABLE_OWNER_OUT")
+    var heapReceipt []byte
+    if qualificationOut!=""{
+        var flag string
+        p.Compiler.heapClasses,heapReceipt,flag,p.Compiler.heapGoRoot=loadHeapProfile(p.Compiler.root,heapMode)
+        if p.Compiler.heapClasses==""||len(heapReceipt)==0||flag!=heapBuildFlag||p.Compiler.heapGoRoot==""{
+            t.Fatal("actual explicit existing heap-capacity qualification profile")
+        }
+        p.Compiler.heapProfileName=heapMode
+    }
     b,planner:=typedIRLocalReusablePrepare(t,p)
     pkg:=p.Compiler.pkgs["example.test/reusableowner"]
     if pkg==nil||pkg.Type==nil||pkg.Info==nil||len(pkg.Type.Imports())!=0{t.Fatal("actual ordinary local owner only, no sync import")}
@@ -132,7 +142,10 @@ func TestTypedIRLocalReusableOwnerActualSource(t *testing.T){
         len(observations["actual_factory_interface_box"])<1{
         t.Fatal(fmt.Sprintf("different actual local reusable owner typed operation roles: %v",observations))
     }
+    if qualificationOut==""{return}
     if e=emitTypedIR(p,planner);e!=nil{t.Fatal("actual common ordinary local reusable owner Rust emission",e)}
+    if _,ok:=p.Compiler.files["go2rust-append-profile.json"];ok{t.Fatal("unexpected existing explicit profile file")}
+    p.Compiler.files["go2rust-append-profile.json"]=heapReceipt
     if len(p.Compiler.files["Cargo.toml"])==0||len(p.Compiler.files["src/main.rs"])==0{t.Fatal("actual ordinary Rust output")}
     physical:=map[string]typedIRLocalReusablePhysical{};names:=[]string{}
     for name,code:=range p.Compiler.files{
@@ -146,12 +159,13 @@ func TestTypedIRLocalReusableOwnerActualSource(t *testing.T){
         Frames map[string]IRInstanceID
         Observations map[string][]typedIRLocalReusableObservation
         OrdinaryCommonEmitter,StockSyncPoolClaim,RuntimeExecuted bool
+        HeapProfile json.RawMessage
         PhysicalFiles map[string]typedIRLocalReusablePhysical
     }{"typed-ir-ordinary-local-reusable-owner-source-ir-emission/v1","checked_actual_ordinary_reusable_owner_stored_factory_typed_ir_emitted_not_executed",
         map[string]typedIRLocalReusablePhysical{"go.mod":{len(mod),typedIRManualDigest(mod)},"main.go":{len(main),typedIRManualDigest(main)}},
-        frameIDs,observations,true,false,false,physical}
+        frameIDs,observations,true,false,false,json.RawMessage(heapReceipt),physical}
     sort.Strings(names)
-    if out:=os.Getenv("RG_LOCAL_REUSABLE_OWNER_OUT");out!=""{
+    if out:=qualificationOut;out!=""{
         if !filepath.IsAbs(out)||filepath.Clean(out)!=out{t.Fatal("fresh absolute output")}
         parent,e:=filepath.EvalSymlinks(filepath.Dir(out));if e!=nil||parent!=filepath.Dir(out){t.Fatal("exact output parent",e)}
         if _,e=os.Lstat(out);!os.IsNotExist(e){t.Fatal("output exists")}
