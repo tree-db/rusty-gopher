@@ -110,17 +110,17 @@ func main(){
 func TestTypedIRBytesBoundaryRejectsUnknownActualSource(t *testing.T){
     p,_:=typedIRBytesBoundarySourceProgram(t,`package main
 import "bytes"
-func main(){a:=[]byte{0x17};println(bytes.Contains(a,a))}
+func main(){a:=[]byte{0x17};println(bytes.LastIndex(a,a))}
 `)
     profile,err:=authenticateTypedIRBytesSource(p.StockProfile);if err!=nil{t.Fatal(err)}
     actual:=0
     for _,f:=range p.Functions{for _,block:=range f.Blocks{for _,ins:=range block.Instrs{
         if ins.Op==IRCall&&ins.Symbol!=0&&int(ins.Symbol)<len(p.Symbols){
             obj:=p.Symbols[ins.Symbol].Object
-            if obj!=nil&&obj.Pkg()!=nil&&obj.Pkg().Path()=="bytes"&&obj.Name()=="Contains"{actual++}
+            if obj!=nil&&obj.Pkg()!=nil&&obj.Pkg().Path()=="bytes"&&obj.Name()=="LastIndex"{actual++}
         }
     }}}
-    if actual!=1{t.Fatal("different actual adjacent Contains call",actual)}
+    if actual!=1{t.Fatal("different actual adjacent LastIndex call",actual)}
     if _,err:=prepareTypedIRBytesProvider(p,profile);err==nil||!strings.Contains(err.Error(),"unsupported or mismatched canonical bytes comparison"){
         t.Fatal("unowned adjacent byte operation admitted",err)
     }
