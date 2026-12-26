@@ -38,6 +38,11 @@ func typedIROwnedV11EntryIRLayoutFence(p *IRProgram,m typedIROwnedV11Manifest,ob
  var childReceiverPlace IRPlaceID
  var childReceiverBlock IRBlockID
  var childReceiverInstruction int
+ var getGuard *typedIRArchivedGuardedOwnerProjectionIR
+ var getChild *typedIRArchivedNilAppendGetIR
+ var getReceiverPlace IRPlaceID
+ var getReceiverBlock IRBlockID
+ var getReceiverInstruction int
  if combined{
   c:=q.archiveCutObservation.combinedStartup;projected=c.projected
   if projected!=nil{
@@ -52,6 +57,17 @@ func typedIROwnedV11EntryIRLayoutFence(p *IRProgram,m typedIROwnedV11Manifest,ob
     childReceiverPlace,childReceiverBlock,childReceiverInstruction=place.ID,block.ID,j
    }}}}
    if childReceiverPlace==0{return fail("actual projected receiver load place")}
+   if projected.Get!=nil{
+    getGuard,getChild=c.getGuardIR,c.getChildIR
+    if getGuard==nil||getChild==nil||getGuard.frame==nil||getChild.frame==nil||getGuard.source!=p||getChild.source!=p||getGuard.program!=scratch||getChild.program!=scratch||
+     getGuard.bindings!=observation.bindings||getChild.bindings!=observation.bindings||getGuard.Delegate==nil||getGuard.Delegate.Target!=getChild.Caller||getChild.Receiver==0{return fail("actual complete projected bytes owner/child IR proof")}
+    for _,block:=range getChild.frame.Blocks[1:]{for j,i:=range block.Instrs{for _,v:=range i.Results{if v==getChild.Receiver{
+     if getReceiverPlace!=0||i.Op!=IRLoad||len(i.Places)!=1||len(i.Results)!=1||i.Places[0]==0||int(i.Places[0])>=len(getChild.frame.Places){return fail("actual sole projected bytes child receiver sample")}
+     place:=getChild.frame.Places[i.Places[0]];if place.Kind!=IRPlaceSymbol||place.Symbol!=getChild.frame.Receiver||place.Parent!=0||place.Base!=0||place.Index!=0{return fail("actual projected bytes child receiver local place")}
+     getReceiverPlace,getReceiverBlock,getReceiverInstruction=place.ID,block.ID,j
+    }}}}
+    if getReceiverPlace==0{return fail("actual projected bytes receiver load place")}
+   }
   }
  }
  projectedHandle:=func(t types.Type)bool{return projected!=nil&&t!=nil&&types.Identical(t,types.NewPointer(projected.child))}
@@ -109,11 +125,11 @@ func typedIROwnedV11EntryIRLayoutFence(p *IRProgram,m typedIROwnedV11Manifest,ob
   if f.Receiver!=0{
    if int(f.Receiver)>=len(scratch.Symbols){return fail("generated receiver symbol")}
    id:=scratch.Symbols[f.Receiver].Type
-   if !checkType(id)&&!(projected!=nil&&f==field.frame&&projectedHandle(typeAt(id))){return fail("generated receiver resource layout")}
+   if !checkType(id)&&!(projected!=nil&&(f==field.frame||getChild!=nil&&f==getChild.frame)&&projectedHandle(typeAt(id))){return fail("generated receiver resource layout")}
   }
   for _,v:=range f.Values[1:]{
    if !checkType(v.Type)&&!(projected!=nil&&projectedHandle(typeAt(v.Type))&&
-    (f==guard.frame&&v.ID==guard.Delegate.FieldValue||f==field.frame&&v.ID==field.ReceiverValue)){
+    (f==guard.frame&&v.ID==guard.Delegate.FieldValue||f==field.frame&&v.ID==field.ReceiverValue||getGuard!=nil&&(f==getGuard.frame&&v.ID==getGuard.Delegate.FieldValue||f==getChild.frame&&v.ID==getChild.Receiver))){
     return fail(fmt.Sprintf("actual generated value %d contains opaque by-value layout",v.ID))}
 
    out.CheckedValues++
@@ -129,6 +145,8 @@ func typedIROwnedV11EntryIRLayoutFence(p *IRProgram,m typedIROwnedV11Manifest,ob
      out.CheckedPlaces++;continue
     }
     if f==field.frame&&place.ID==childReceiverPlace&&projectedHandle(typeAt(place.Type)){out.CheckedPlaces++;continue}
+    if getGuard!=nil&&f==getGuard.frame&&(place.ID==getGuard.Load.DerefPlace||place.ID==getGuard.Load.FieldPlace||place.ID==getGuard.Delegate.DerefPlace||place.ID==getGuard.Delegate.FieldPlace){out.CheckedPlaces++;continue}
+    if getChild!=nil&&f==getChild.frame&&place.ID==getReceiverPlace&&projectedHandle(typeAt(place.Type)){out.CheckedPlaces++;continue}
    }
    if !checkType(place.Type){return fail(fmt.Sprintf("actual generated place %d contains opaque by-value layout",place.ID))}
    if place.Kind==IRPlaceDeref&&handleType(valueAt(place.Base)){return fail("actual generated dereference of opaque handle")}
@@ -149,7 +167,9 @@ func typedIROwnedV11EntryIRLayoutFence(p *IRProgram,m typedIROwnedV11Manifest,ob
    for j,i:=range block.Instrs{
     allowedProjection:=projected!=nil&&(
      f==guard.frame&&block.ID==guard.Delegate.FieldSample.Block&&j==guard.Delegate.FieldSample.Instruction||
-     f==field.frame&&block.ID==childReceiverBlock&&j==childReceiverInstruction)
+     f==field.frame&&block.ID==childReceiverBlock&&j==childReceiverInstruction||
+     getGuard!=nil&&f==getGuard.frame&&block.ID==getGuard.Delegate.FieldSample.Block&&j==getGuard.Delegate.FieldSample.Instruction||
+     getChild!=nil&&f==getChild.frame&&block.ID==getReceiverBlock&&j==getReceiverInstruction)
     if i.Type!=0&&!checkType(i.Type)&&!(allowedProjection&&projectedHandle(typeAt(i.Type))){return fail("actual generated operation type contains opaque by-value layout")}
     if i.Op==IRNew{for _,v:=range i.Results{if handleType(valueAt(v)){return fail("actual generated allocation of opaque owner")}}}
     if len(i.FieldPath)!=0{for _,v:=range i.Inputs{if handleType(valueAt(v))||valueType(valueAt(v)){return fail("actual generated opaque receiver field projection")}}}

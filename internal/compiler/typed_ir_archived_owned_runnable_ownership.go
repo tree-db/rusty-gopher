@@ -16,6 +16,9 @@ import (
 
 const typedIROwnedArchivedObserverOnlyOwnershipPath="go2rust-archived-owned-observer-only-ownership.json"
 const typedIROwnedArchivedObserverOnlyPrimaryReceiptPath="go2rust-archived-owned-observer-only-experiment.json"
+const typedIROwnedArchivedProjectedGetOwnershipPath="go2rust-archived-owned-projected-methods-get-ownership.json"
+const typedIROwnedArchivedProjectedGetPrimaryReceiptPath="go2rust-archived-owned-projected-methods-get-experiment.json"
+const typedIROwnedArchivedProjectedGetOwnershipSchema="go2rust-archived-owned-projected-methods-get/ownership-v1"
 const typedIROwnedArchivedProjectedMethodsOwnershipPath="go2rust-archived-owned-projected-methods-ownership.json"
 const typedIROwnedArchivedProjectedMethodsPrimaryReceiptPath="go2rust-archived-owned-projected-methods-experiment.json"
 const typedIROwnedArchivedProjectedMethodsOwnershipSchema="go2rust-archived-owned-projected-methods/ownership-v1"
@@ -162,16 +165,48 @@ type typedIROwnedArchivedProjectedMethodsOwnership struct{
  OwnerRustSpan *typedIRArchivedProjectedRustSpan `json:"projected_owner_rust_span"`
  ChildRustSpan *typedIRArchivedProjectedRustSpan `json:"projected_child_rust_span"`
 }
+type typedIROwnedArchivedProjectedGetLowerOwnership struct{
+ Source typedIROwnedArchivedRunnableStableDeclaration `json:"source"`
+ Descriptor typedIROwnedArchiveLibraryOperation `json:"actual_checked_projected_hand_descriptor"`
+ Shell typedIROwnedV12EntryManualShell `json:"actual_checked_hand_shell"`
+ OriginalRustPath string `json:"current_original_rust_path"`
+ OriginalRustSHA256 string `json:"current_original_rust_sha256"`
+ HandPath string `json:"hand_path"`
+ HandSHA256 string `json:"hand_sha256"`
+ CompleteOriginalBodyEmitted bool `json:"complete_original_body_emitted"`
+ NilDestinationOnly bool `json:"nil_destination_only"`
+ Adapter string `json:"actual_emitted_nil_only_lower_adapter"`
+ AdapterRustSHA256 string `json:"actual_emitted_nil_only_lower_adapter_sha256"`
+ AdapterRustBytes int `json:"actual_emitted_nil_only_lower_adapter_bytes"`
+ ValueMaximum int `json:"explicit_selected_value_maximum"`
+ CapacityClassSHA256 string `json:"actual_emitted_capacity_class_sha256"`
+}
+type typedIROwnedArchivedProjectedGetOwnership struct{
+ typedIROwnedArchivedProjectedMethodsOwnership
+ ProjectedMethodsGetExperiment bool `json:"projected_methods_get_experiment"`
+ OuterGetRequestSHA256 string `json:"projected_get_outer_request_sha256"`
+ ProjectedGet *typedIRArchivedProjectedGetPlan `json:"projected_get"`
+ PromotedGetPriorContract typedIROwnedV11AdapterSpec `json:"prior_get_manual_contract_custody_only"`
+ ProjectedGetLower typedIROwnedArchivedProjectedGetLowerOwnership `json:"projected_get_lower"`
+ GetOwnerRust *typedIRProjectedGuardedOwnerBytesRustReceipt `json:"projected_get_owner_rust"`
+ GetChildRust *typedIRProjectedNilAppendGetRustReceipt `json:"projected_get_child_rust"`
+ GetOwnerRustSpan *typedIRArchivedProjectedRustSpan `json:"projected_get_owner_rust_span"`
+ GetChildRustSpan *typedIRArchivedProjectedRustSpan `json:"projected_get_child_rust_span"`
+}
 func appendTypedIROwnedArchivedObserverOnlyOwnership(r *typedIROwnedArchivedRunnableBinding,receipt *typedIROwnedArchiveLibraryReceipt,
  out map[string][]byte,roles map[string]string)error{
- return appendTypedIROwnedArchivedRunnableOwnershipCurrent(r,receipt,out,roles,false)
+ return appendTypedIROwnedArchivedRunnableOwnershipCurrent(r,receipt,out,roles,false,false)
 }
 func appendTypedIROwnedArchivedProjectedMethodsOwnership(r *typedIROwnedArchivedRunnableBinding,receipt *typedIROwnedArchiveLibraryReceipt,
  out map[string][]byte,roles map[string]string)error{
- return appendTypedIROwnedArchivedRunnableOwnershipCurrent(r,receipt,out,roles,true)
+ return appendTypedIROwnedArchivedRunnableOwnershipCurrent(r,receipt,out,roles,true,false)
+}
+func appendTypedIROwnedArchivedProjectedGetOwnership(r *typedIROwnedArchivedRunnableBinding,receipt *typedIROwnedArchiveLibraryReceipt,
+ out map[string][]byte,roles map[string]string)error{
+ return appendTypedIROwnedArchivedRunnableOwnershipCurrent(r,receipt,out,roles,true,true)
 }
 func appendTypedIROwnedArchivedRunnableOwnershipCurrent(r *typedIROwnedArchivedRunnableBinding,receipt *typedIROwnedArchiveLibraryReceipt,
- out map[string][]byte,roles map[string]string,projected bool)error{
+ out map[string][]byte,roles map[string]string,projected,projectedGet bool)error{
  fail:=func(reason string)error{return fmt.Errorf("unproved actual bounded original runnable ownership: %s",reason)}
  if r==nil||r.source==nil||r.source.archiveSource==nil||r.program==nil||r.bindings==nil||r.carriers==nil||r.input==nil||r.input.spec==nil||
  !typedIROwnedArchivedRunnableIRScope(r,r.program,r.bindings,r.source)||receipt==nil||receipt.Binding!=r.carriers||
@@ -182,10 +217,13 @@ func appendTypedIROwnedArchivedRunnableOwnershipCurrent(r *typedIROwnedArchivedR
  rootRole:="compiler_generated_observer_only_experiment_root"
  sourceBackend:="typed-ir-bounded-observer-only-experiment"
  var projection *typedIRArchivedProjectedMethodsPlan
+ var getProjection *typedIRArchivedProjectedGetPlan
+ var effectiveHand map[string]typedIROwnedArchiveLibraryOperation
  primarySchema,primaryStatus:="go2rust-archived-owned-observer-only-experiment/receipt-v1","generated_observer_only_experiment_unentered_original_startup_not_executed_not_yet_observed"
  if projected{
   if r.combined==nil||r.combined.projected==nil||r.projected==nil||r.projectedLower==nil||r.regeneration!=nil{return fail("actual projected methods binding without previous promotion authority")}
   projection=r.combined.projected
+  effectiveHand=projection.actualEffectiveHand()
   if projection.input==nil||projection.source!=r.source||projection.promote==nil||projection.target==nil||projection.lower==nil||
    receipt.ProjectedMethods!=projection||receipt.ProjectedLower!=r.projectedLower||
    receipt.ProjectedOwnerRust==nil||receipt.ProjectedChildRust==nil||receipt.ProjectedOwnerRustSpan==nil||receipt.ProjectedChildRustSpan==nil||
@@ -199,6 +237,24 @@ func appendTypedIROwnedArchivedRunnableOwnershipCurrent(r *typedIROwnedArchivedR
  }else if r.projected!=nil||r.projectedLower!=nil||receipt.ProjectedMethods!=nil||receipt.ProjectedLower!=nil||
   receipt.ProjectedOwnerRust!=nil||receipt.ProjectedChildRust!=nil||receipt.ProjectedOwnerRustSpan!=nil||receipt.ProjectedChildRustSpan!=nil||receipt.ProjectedOuterRequestSHA256!=""{
   return fail("ordinary observer ownership cannot receive projected authority")
+ }
+ if projectedGet{
+  if !projected||projection==nil||projection.Get==nil||r.projectedGetLower==nil{return fail("actual explicit distinct projected Get binding")}
+  getProjection=projection.Get
+  if getProjection.input==nil||getProjection.source!=r.source||getProjection.has!=projection||
+   getProjection.promote==nil||getProjection.target==nil||getProjection.lower==nil||
+   receipt.ProjectedGet!=getProjection||receipt.ProjectedGetLower!=r.projectedGetLower||
+   receipt.ProjectedGetOwnerRust==nil||receipt.ProjectedGetChildRust==nil||receipt.ProjectedGetOwnerRustSpan==nil||receipt.ProjectedGetChildRustSpan==nil||
+   receipt.ProjectedGetOuterRequestSHA256!=typedIRManualDigest(getProjection.input.raw){return fail("actual nested Has and explicit Get source overlay and rendered nil-only proof")}
+  if e:=getProjection.input.recheckDescriptor();e!=nil{return e}
+  ledgerPath,primaryPath,ledgerSchema,ledgerStatus,ledgerRole=typedIROwnedArchivedProjectedGetOwnershipPath,typedIROwnedArchivedProjectedGetPrimaryReceiptPath,
+   typedIROwnedArchivedProjectedGetOwnershipSchema,"actual_projected_methods_get_source_ownership_unentered_startup_not_executed_not_yet_observed","compiler_generated_projected_methods_get_runnable_ownership"
+  rootRole="compiler_generated_projected_methods_get_experiment_root"
+  sourceBackend="typed-ir-bounded-projected-methods-get-experiment"
+  primarySchema,primaryStatus="go2rust-archived-owned-projected-methods-get-experiment/receipt-v1","generated_projected_methods_get_experiment_unentered_original_startup_not_executed_not_yet_observed"
+ }else if (projection!=nil&&projection.Get!=nil)||r.projectedGetLower!=nil||receipt.ProjectedGet!=nil||receipt.ProjectedGetLower!=nil||
+  receipt.ProjectedGetOwnerRust!=nil||receipt.ProjectedGetChildRust!=nil||receipt.ProjectedGetOwnerRustSpan!=nil||receipt.ProjectedGetChildRustSpan!=nil||receipt.ProjectedGetOuterRequestSHA256!=""{
+  return fail("non-Get ownership cannot receive projected Get authority")
  }
  observerActive,observerUnentered,observerOpaque,observerCanonicalOwners:=0,0,0,0
  actualStartupProof:=r.experiment
@@ -358,7 +414,12 @@ func appendTypedIROwnedArchivedRunnableOwnershipCurrent(r *typedIROwnedArchivedR
   seen[source.ID]=true;manual=append(manual,typedIROwnedArchivedRunnableOwnedHand{source,spec,hand.Descriptor,w,physical[w.OriginalRustPath].SHA256})
  }
  expectedManual:=len(library.byID)
- if projected{expectedManual--;if len(projection.effectiveHand)!=expectedManual+1{return fail("exact effective retained and projected lower hand roster")}}
+ if projected{
+  expectedManual--
+  lowerCount:=1
+  if projectedGet{expectedManual--;lowerCount++}
+  if len(effectiveHand)!=expectedManual+lowerCount{return fail("exact effective retained and projected lower hand roster")}
+ }
  if len(manual)==0||len(manual)!=len(wrappers)||len(manual)!=expectedManual{return fail("complete explicit selected hand declaration roster")}
  for path,row:=range physical{if row.Role=="compiler_generated_hand_abi_wrapper"&&!wrapperPaths[path]{return fail("unowned wrapper")}}
  generated:=[]typedIROwnedArchivedRunnableOwnedGenerated{};entry:=false
@@ -370,7 +431,7 @@ func appendTypedIROwnedArchivedRunnableOwnershipCurrent(r *typedIROwnedArchivedR
   var selected *typedIROwnedV11AdapterSpec
   if spec,ok:=specs[source.ID];ok{
    if !typedIROwnedArchivedRunnableStableMatchesContract(source,spec){return fail("exact selected original declaration source")}
-   if projected&&source.ID==projection.Promoted{
+   if (projected&&source.ID==projection.Promoted)||(projectedGet&&source.ID==getProjection.Promoted){
     if spec.Mode=="generated_method"{return fail("projected promoted parent must replace a prior manual source contract")}
    }else{
     if spec.Mode!="generated_method"{return fail("selected generated source contract must remain generated")}
@@ -467,7 +528,7 @@ func appendTypedIROwnedArchivedRunnableOwnershipCurrent(r *typedIROwnedArchivedR
  if projected{
   parent,child,lower:=typedIROwnedArchivedRunnableDeclarationStable(*projection.promote),typedIROwnedArchivedRunnableDeclarationStable(*projection.target),typedIROwnedArchivedRunnableDeclarationStable(*projection.lower)
   if parent.ID!=projection.Promoted||child.ID!=projection.Generated||parent.ID==child.ID||parent.ID==lower.ID||child.ID==lower.ID||
-   !typedIROwnedArchivedRunnableStableValid(lower)||seen[lower.ID]||wrappers[lower.ID].Declaration!=""||projection.effectiveHand[lower.ID]!=projection.Lower||
+   !typedIROwnedArchivedRunnableStableValid(lower)||seen[lower.ID]||wrappers[lower.ID].Declaration!=""||effectiveHand[lower.ID]!=projection.Lower||
    r.projectedLower.Descriptor!=projection.Lower||typedIROwnedArchivedRunnableDeclarationStable(r.projectedLower.Source)!=lower||
    r.projectedLower.function==nil||r.program.Function(r.projectedLower.function.Symbol)!=r.projectedLower.function||
    r.projectedLower.function.Instance==0||r.bindings.Graph.archiveCutObservation.seen[r.projectedLower.function.Instance]!=lower.ID||
@@ -478,10 +539,10 @@ func appendTypedIROwnedArchivedRunnableOwnershipCurrent(r *typedIROwnedArchivedR
    receipt.ProjectedChildRust.Lower!=r.projectedLower.function.Instance||receipt.ProjectedOwnerRust.Delegate!=receipt.ProjectedChildRust.Function||
    r.bindings.Graph.archiveCutObservation.seen[receipt.ProjectedOwnerRust.Function]!=""||
    r.bindings.Graph.archiveCutObservation.seen[receipt.ProjectedChildRust.Function]!=""{return fail("actual distinct field-only lower checked source and generated owner/child graph")}
-  for _,m:=range manual{if projection.effectiveHand[m.Source.ID]!=m.Descriptor{return fail("effective retained hand descriptor changed")}}
+  for _,m:=range manual{if effectiveHand[m.Source.ID]!=m.Descriptor{return fail("effective retained hand descriptor changed")}}
   prior,ok:=specs[parent.ID]
   if !ok||!typedIROwnedArchivedRunnableStableMatchesContract(parent,prior)||prior.Mode=="generated_method"||
-   projection.effectiveHand[parent.ID].Declaration!=""||projection.effectiveHand[child.ID].Declaration!=""{
+   effectiveHand[parent.ID].Declaration!=""||effectiveHand[child.ID].Declaration!=""{
    return fail("promoted parent prior source contract is custody only, not executable hand")}
   generatedByID:=map[string]typedIROwnedArchivedRunnableOwnedGenerated{}
   for _,g:=range generated{generatedByID[g.Source.ID]=g}
@@ -497,9 +558,61 @@ func appendTypedIROwnedArchivedRunnableOwnershipCurrent(r *typedIROwnedArchivedR
   handPath:="src/"+module+".rs"
   if !typedIROwnedLifecycleRustIdent(module)||lowerRow.RustPath==""||lowerRow.GoSHA256!=lower.GoSHA256||!exact(handPath,"user_owned_handwritten_source",manifest.Resource.RustSHA256){return fail("actual projected lower original counterpart and separate user hand asset")}
   if e:=projection.input.recheckDescriptor();e!=nil{return e}
-  ownership=typedIROwnedArchivedProjectedMethodsOwnership{currentObserverOwnership,true,receipt.ProjectedOuterRequestSHA256,projection,prior,
+  currentProjectedOwnership:=typedIROwnedArchivedProjectedMethodsOwnership{currentObserverOwnership,true,receipt.ProjectedOuterRequestSHA256,projection,prior,
    typedIROwnedArchivedProjectedLowerOwnership{lower,projection.Lower,r.projectedLower.Shell,lowerRow.RustPath,physical[lowerRow.RustPath].SHA256,handPath,manifest.Resource.RustSHA256,false},
    receipt.ProjectedOwnerRust,receipt.ProjectedChildRust,receipt.ProjectedOwnerRustSpan,receipt.ProjectedChildRustSpan}
+  ownership=currentProjectedOwnership
+  if projectedGet{
+   getParent,getChild,getLower:=typedIROwnedArchivedRunnableDeclarationStable(*getProjection.promote),typedIROwnedArchivedRunnableDeclarationStable(*getProjection.target),typedIROwnedArchivedRunnableDeclarationStable(*getProjection.lower)
+   identities:=map[string]bool{}
+   for _,id:=range []string{parent.ID,child.ID,lower.ID,getParent.ID,getChild.ID,getLower.ID}{
+    if id==""||identities[id]{return fail("six distinct actual Has/Get projected source declaration identities")};identities[id]=true
+   }
+   if getParent.ID!=getProjection.Promoted||getChild.ID!=getProjection.Generated||!typedIROwnedArchivedRunnableStableValid(getLower)||
+    seen[getLower.ID]||wrappers[getLower.ID].Declaration!=""||effectiveHand[getLower.ID]!=getProjection.Lower||
+    r.projectedGetLower.Descriptor!=getProjection.Lower||typedIROwnedArchivedRunnableDeclarationStable(r.projectedGetLower.Source)!=getLower||
+    r.projectedGetLower.function==nil||r.program.Function(r.projectedGetLower.function.Symbol)!=r.projectedGetLower.function||
+    r.projectedGetLower.function.Instance==0||r.bindings.Graph.archiveCutObservation.seen[r.projectedGetLower.function.Instance]!=getLower.ID||
+    r.combined.getGuardIR==nil||r.combined.getChildIR==nil||r.combined.getGuardIR.frame==nil||r.combined.getChildIR.frame==nil||
+    r.program.Function(r.combined.getGuardIR.frame.Symbol)!=r.combined.getGuardIR.frame||r.program.Function(r.combined.getChildIR.frame.Symbol)!=r.combined.getChildIR.frame||
+    receipt.ProjectedGetOwnerRust.Function!=r.combined.getGuardIR.frame.Instance||receipt.ProjectedGetChildRust.Function!=r.combined.getChildIR.frame.Instance||
+    receipt.ProjectedGetOwnerRust.Delegate!=receipt.ProjectedGetChildRust.Function||receipt.ProjectedGetChildRust.Lower!=r.projectedGetLower.function.Instance||
+    r.bindings.Graph.archiveCutObservation.seen[receipt.ProjectedGetOwnerRust.Function]!=""||r.bindings.Graph.archiveCutObservation.seen[receipt.ProjectedGetChildRust.Function]!=""{
+    return fail("actual distinct Get lower checked source and generated owner/child instance ownership")
+   }
+   priorGet,ok:=specs[getParent.ID]
+   if !ok||!typedIROwnedArchivedRunnableStableMatchesContract(getParent,priorGet)||priorGet.Mode=="generated_method"||
+    effectiveHand[getParent.ID].Declaration!=""||effectiveHand[getChild.ID].Declaration!=""{
+    return fail("promoted Get parent prior source contract is custody only")
+   }
+   getOwnerRow,getChildRow:=generatedByID[getParent.ID],generatedByID[getChild.ID]
+   if getOwnerRow.Source!=getParent||getChildRow.Source!=getChild||getOwnerRow.SelectedContract!=nil||
+    !spanOK(getOwnerRow,receipt.ProjectedGetOwnerRustSpan,receipt.ProjectedGetOwnerRust.RustSHA256)||
+    !spanOK(getChildRow,receipt.ProjectedGetChildRustSpan,receipt.ProjectedGetChildRust.RustSHA256){
+    return fail("actual generated projected Get owner/child source rows and exact rendered fragment spans")
+   }
+   spans:=[]*typedIRArchivedProjectedRustSpan{receipt.ProjectedOwnerRustSpan,receipt.ProjectedChildRustSpan,receipt.ProjectedGetOwnerRustSpan,receipt.ProjectedGetChildRustSpan}
+   for i,x:=range spans{for _,y:=range spans[i+1:]{if x.Path==y.Path&&x.Start<y.End&&y.Start<x.End{return fail("distinct nonoverlapping actual projected method spans")}}}
+   childSpan:=receipt.ProjectedGetChildRustSpan;childBytes:=out[childSpan.Path][childSpan.Start:childSpan.End];renderer:=receipt.ProjectedGetChildRust
+   if !typedIROwnedLifecycleRustIdent(renderer.LowerAdapter)||renderer.LowerAdapterRustBytes<=0||renderer.LowerAdapterRustBytes>=len(childBytes)||
+    typedIRManualDigest(childBytes[:renderer.LowerAdapterRustBytes])!=renderer.LowerAdapterRustSHA256||
+    renderer.ValueMaximum!=getProjection.ValueMaximum||renderer.ValueMaximum<=0||
+    !exact("src/go_native_nil_copy_classes.rs","compiler_runtime",renderer.CapacityClassSHA256){
+    return fail("actual emitted private nil-only GetAppend adapter prefix and selected byte/capacity proof")
+   }
+   getLowerRow:=sourceByFile[getLower.Package+"\x00"+getLower.GoFile]
+   getModule:=getProjection.input.spec.HandProvider.Module;getHandPath:="src/"+getModule+".rs"
+   if !typedIROwnedLifecycleRustIdent(getModule)||getLowerRow.RustPath==""||getLowerRow.GoSHA256!=getLower.GoSHA256||
+    !exact(getHandPath,"user_owned_handwritten_source",manifest.Resource.RustSHA256){
+    return fail("actual projected Get lower original source counterpart and separate hand asset")
+   }
+   if e:=getProjection.input.recheckDescriptor();e!=nil{return e}
+   ownership=typedIROwnedArchivedProjectedGetOwnership{currentProjectedOwnership,true,receipt.ProjectedGetOuterRequestSHA256,getProjection,priorGet,
+    typedIROwnedArchivedProjectedGetLowerOwnership{getLower,getProjection.Lower,r.projectedGetLower.Shell,getLowerRow.RustPath,physical[getLowerRow.RustPath].SHA256,
+     getHandPath,manifest.Resource.RustSHA256,false,true,renderer.LowerAdapter,renderer.LowerAdapterRustSHA256,renderer.LowerAdapterRustBytes,
+     renderer.ValueMaximum,renderer.CapacityClassSHA256},
+    receipt.ProjectedGetOwnerRust,renderer,receipt.ProjectedGetOwnerRustSpan,receipt.ProjectedGetChildRustSpan}
+  }
  }
  encoded,e:=json.MarshalIndent(ownership,"","  ");if e!=nil{return e}
  out[ledgerPath]=append(encoded,'\n')
