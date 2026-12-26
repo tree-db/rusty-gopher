@@ -20,6 +20,19 @@ impl SharedInterface {
     // Use the checked Go tag before inspecting Rust representation. Distinct
     // named Go types may share the same Rust representation.
     pub fn tag(&self)->Option<u32>{self.0.as_ref().map(|v|v.tag)}
+    // Boxed indirect payload identity is stable under a copied header.
+    // A zero-sized Box may have a dangling sentinel, so in that case use
+    // the real retained Dynamic allocation as the implementation-specific
+    // diagnostic location instead of exposing a fabricated pointer.
+    pub fn diagnostic_payload_address(&self)->usize{
+        self.0.as_ref().map_or(0,|v|{
+            if std::mem::size_of_val(v.value.as_ref())==0{
+                Arc::as_ptr(v) as usize
+            }else{
+                v.value.as_ref() as *const (dyn Any+Send+Sync) as *const () as usize
+            }
+        })
+    }
     pub fn equal_concrete<T:SharedValue+Sync>(&self,other:&Self,tag:u32,equal:impl FnOnce(&T,&T)->bool)->bool {
         let a=self.0.as_ref().expect("proved nonnil left header");
         let b=other.0.as_ref().expect("proved nonnil right header");

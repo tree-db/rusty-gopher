@@ -170,6 +170,9 @@ impl<T> Chan<T> {
         })))
     }
     pub fn is_nil(&self) -> bool { self.0.is_none() }
+    pub fn interface_diagnostic_data_address(&self)->usize{
+        self.0.as_ref().map_or(0,|shared|Arc::as_ptr(shared) as usize)
+    }
     pub fn same(&self, other: &Self) -> bool {
         match (&self.0, &other.0) {
             (None, None) => true,
