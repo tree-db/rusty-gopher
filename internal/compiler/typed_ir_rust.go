@@ -577,7 +577,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		rt,err:=e.rustType(s.Type);if err!=nil{return "",irUnsupported(s.Span,"%s",err)}
 		z,err:=e.zero(s.Type);if err!=nil{return "",irUnsupported(s.Span,"%s",err)}
 		init,handled,err:=e.memorySlotInit(id,z);if err!=nil{return "",err}
-		if handled{fmt.Fprintf(&b,"let mut %s: %s<%s> = %s;\n",e.local(id),e.placeCarrier(),rt,init)}else{fmt.Fprintf(&b,"let mut %s: %s = %s;\n",e.local(id),rt,z)}
+		if handled{fmt.Fprintf(&b,"let mut %s: %s<%s> = %s;\n",e.local(id),e.slotCarrier(id),rt,init)}else{fmt.Fprintf(&b,"let mut %s: %s = %s;\n",e.local(id),rt,z)}
 	}
 	for _,v:=range fn.Values[1:]{
 		if e.recoverPlan.literalValue(fn,v.ID){fmt.Fprintf(&b,"let mut %s: crate::go_recover::RecoveryLiteral = crate::go_recover::RecoveryLiteral::default();\n",e.value(v.ID));continue}

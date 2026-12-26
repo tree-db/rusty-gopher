@@ -1,0 +1,132 @@
+name: Entry-only Rust map aliases with numeric channel workers
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-parent-only-maps.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/parent-only-maps/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-parent-only-maps-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  parent-only-maps:
+    name: Optional / parent-only map and finite channel family
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/checked-parent-only-maps' && github.base_ref == 'qualification/parent-maps-c33b19b2' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify three fresh local-map and channel programs and seven ownership refusals
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: c33b19b2681f3492084b668c99e20280ea0d8c4e
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = e66ea8dc318281de7f89c7a5cbc0d59887c9d557
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-parent-only-maps.yml' 'internal/compiler/typed_ir_parent_local_maps.go' 'internal/compiler/typed_ir_parent_local_maps_test.go' 'internal/compiler/typed_ir_rust.go' 'internal/compiler/typed_ir_rust_memory.go' 'internal/compiler/typed_ir_shared_pointers.go' 'internal/compiler/typed_ir_shared_worker_globals.go' 'testdata/typed_ir/parent-only-maps/manifest.json')"
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_pointers.go)" = 068a102db4e42baf14286cf13f0fcb136fe1da80
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_worker_globals.go)" = a8364851c326f3c2b7daad336230754c8b64c6ff
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_rust.go)" = 3597dba4cbeb2c9e0cc024f9bc94d0e468c1e95d
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_rust_memory.go)" = 2f31e4934f6c54da1ae34cdf922d8de6da9677b5
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_parent_local_maps.go)" = c5734b04d7244e9a99ad66ba9e28a796e8fa45d6
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_parent_local_maps_test.go)" = c4594c6d18d8436310925bd8f7f1cf6bf74065b0
+          test "$(git rev-parse HEAD:testdata/typed_ir/parent-only-maps/manifest.json)" = 1130506029d05d997998f1c3b555daa0e770524b
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_frozen_array.go)" = 693abc57da5e817fec18067619b9fd4bf09d96c3
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go test -count=1 -run '^TestTypedIRSharedParentLocalMaps$' ./internal/compiler
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/parent-only-maps-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/parent-only-maps-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/parent-only-maps-compiler" --manifest 'testdata/typed_ir/parent-only-maps/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/parent-only-maps-proof"
+          python3 -IB - "$tmp/parent-only-maps-proof" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          r=json.loads((out/"receipt.json").read_bytes())
+          prior=(out/"retained-native.json").read_bytes()
+          assert hashlib.sha256(prior).hexdigest()=="08b7cf5abe2cbe1f4cfc01e8574519e99ab40600183140316c7584ccd98916c4"
+          assert (out/"retained-candidate.json").read_bytes()==prior
+          old,=[x for x in json.loads(prior)["cases"] if x["id"]=="convt2x"]
+          assert old["source_sha256"]=="4ce77c3ce7ab554a7ef92c7eb4f8452558f2fa11749335bbcaaf64b8ce3078d2"
+          assert old["native"]["exit"]==0 and old["translation"]["exit"]==2 and not old["profiles"]
+          assert old["diagnostics"][0]["detail"]=="invalid typed IR: concurrent select requires Send-compatible checked channel elements"
+          cases={x["id"]:x for x in r["cases"]}
+          positive={"owner-alias-across-launch":"8 33 true\n","local-map-detached-channel":"-2 30\n","disjoint-roots-two-workers":"19 -8 17\n"}
+          negative={"worker-reads-map":"global or external variable storage","closure-captures-alias":"global or external variable storage","map-in-channel-interface":"global or external variable storage","address-of-map-header":"global or external variable storage","map-with-reference-value":"global or external variable storage","map-escapes-to-unknown-call":"global or external variable storage","array-payload-not-in-scalar-family":"global or external variable storage"}
+          counts={"owner-alias-across-launch":1,"local-map-detached-channel":0,"disjoint-roots-two-workers":2}
+          assert not r["native_reexecution"] and len(r["cases"])==10 and set(cases)==set(positive)|set(negative)
+          assert all(x["neutral"] and x["neutral_native_executed"] and x["native"]["exit"]==0 for x in cases.values())
+          for key,detail in negative.items():
+              x=cases[key]
+              assert x["status"]=="structured-refusal" and x["translation"]["exit"]==2 and detail in x["diagnostic"]["detail"]
+              assert not x.get("profiles") and not (out/key/"generated").exists()
+          runtime={"go_map.rs":"go_map.rs","go_memory.rs":"go_memory.rs","go_channel.rs":"go_channel_generic.rs","go_shared_memory.rs":"go_shared_memory.rs","go_shared_memory_compat.rs":"go_shared_memory_compat.rs","go_shared_memory_channel_compat.rs":"go_shared_memory_channel_compat.rs","go_shared_empty_interface.rs":"go_shared_empty_interface.rs"}
+          for key,want in positive.items():
+              x=cases[key];root=out/key;crate=root/"generated"
+              assert x["status"]=="pass" and x["translation"]["exit"]==0 and set(x["profiles"])=={"debug","release"}
+              assert all(y["status"]=="pass" and y["build"]["exit"]==0 and y["run"]==x["native"] for y in x["profiles"].values())
+              for emitted,original in runtime.items():
+                  assert (crate/"src"/emitted).read_bytes()==(Path("internal/compiler/runtime")/original).read_bytes()
+              mapped=(crate/x["mapped"]["path"]).read_bytes()
+              assert b"crate::go_memory::Place<crate::go_map::Map<" in mapped and b"SharedPlace<crate::go_map::Map<" not in mapped
+              assert mapped.count(b"let __rg_frozen_array_")==counts[key]
+              for mode in ("debug","release"):
+                  dep=(root/(mode+"-actual-rustc.d")).read_bytes()
+                  assert all(emitted.encode() in dep for emitted in runtime)
+              for name in ("native","debug","release"):
+                  assert (root/(name+".stdout")).read_bytes()==b""
+                  assert (root/(name+".stderr")).read_bytes()==want.encode()
+          PY
+      - name: Retain Go / Rust comparisons and adjacent ownership refusals
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-parent-only-maps-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/parent-only-maps-provenance.txt
+            ${{ runner.temp }}/parent-only-maps-proof/*.json
+            ${{ runner.temp }}/parent-only-maps-proof/*/*.json
+            ${{ runner.temp }}/parent-only-maps-proof/*/*.stdout
+            ${{ runner.temp }}/parent-only-maps-proof/*/*.stderr
+            ${{ runner.temp }}/parent-only-maps-proof/*/*.status
+            ${{ runner.temp }}/parent-only-maps-proof/*/*.d
+            ${{ runner.temp }}/parent-only-maps-proof/*/source/*
+            ${{ runner.temp }}/parent-only-maps-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/parent-only-maps-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/parent-only-maps-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/parent-only-maps-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/parent-only-maps-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/parent-only-maps-proof/*/generated/rustfmt.toml
