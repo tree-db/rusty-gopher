@@ -1,0 +1,32 @@
+package main
+
+import (
+    "example.test/getprobe/gate"
+    "example.test/getprobe/lookup"
+)
+
+// Retain actual full byte strings as well as nil/len/cap and error roles.
+// The comparison stream is binary-safe; neither driver receives expected data.
+func observe(label string,val []byte,err error) {
+    println(label,val==nil,len(val),cap(val),err==nil,err==gate.Closed,err==lookup.Missing,err==lookup.Other)
+    println("raw",string(val))
+}
+
+func probe(label string,key []byte,view *lookup.View,owner *gate.Owner) {
+    val,err := view.GetAppend(key,nil)
+    observe(label+"/lower",val,err)
+    val,err = view.Get(key)
+    observe(label+"/tree",val,err)
+    val,err = owner.Get(key)
+    observe(label+"/owner",val,err)
+}
+
+func main() {
+    view := lookup.New(1)
+    owner,err := gate.Open(gate.Options{Limit:1})
+    println("open",owner!=nil,err==nil)
+    probe("n32768",[]byte("n32768"),view,owner)
+    probe("n65535",[]byte("n65535"),view,owner)
+    probe("n65536",[]byte("n65536"),view,owner)
+    println("close",owner.Close()==nil)
+}
