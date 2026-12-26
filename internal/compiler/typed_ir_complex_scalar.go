@@ -181,20 +181,26 @@ func typedIRComplexNamedResultReturn(p *IRProgram,f *IRFunction,t IRTerminator)b
 // dispatch or cross-thread ownership follows from the local proof. A
 // separate narrow direct complex channel worker profile below is explicit.
 func prepareTypedIRComplexScalars(p *IRProgram,shared *typedIRSharedPointerPlan)(bool,error){
+    return prepareTypedIRComplexScalarsWithFrozenArrays(p,shared,nil)
+}
+func prepareTypedIRComplexScalarsWithFrozenArrays(p *IRProgram,shared *typedIRSharedPointerPlan,frozen *typedIRFrozenArrayPlan)(bool,error){
+    if frozen!=nil&&frozen.program!=p{return false,fmt.Errorf("different checked frozen-array complex program")}
     if p==nil{return false,fmt.Errorf("missing actual typed complex program")}
     // No ordinary non-complex program pays for the recursive ownership
     // census. Actual scalar type rows are interned before rendering.
     selected:=false
     for _,t:=range p.Types{if typedIRComplexKind(t.Go)!=types.Invalid{selected=true;break}}
     if !selected{return false,nil}
-    // Only an actual selected direct Go operation can enter the new
-    // transport profile. A later exact typed argument census must prove
-    // at least one direct complex channel is actually sampled.
+    // A threaded complex channel profile must prove an actual sampled
+    // direct complex channel. A checked frozen-array profile may instead
+    // keep all complex values in the parent when no complex channel or
+    // worker complex runtime storage is selected.
     threaded:=false
     for _,f:=range p.Functions{if f!=nil{for _,block:=range f.Blocks{for _,i:=range block.Instrs{
         if i.Op==IRGo{threaded=true}
     }}}}
-    complexTransport:=false
+    complexTransport,complexChannelSelected,workerComplex:=false,false,false
+    for _,t:=range p.Types{if _,ok:=typedIRDirectComplexChannel(t.Go);ok{complexChannelSelected=true}}
     has:=func(t types.Type)bool{return typedIRContainsComplex(t,map[types.Type]bool{})}
     simple:=func(t types.Type)bool{
         if !has(t){return true}
@@ -208,10 +214,11 @@ func prepareTypedIRComplexScalars(p *IRProgram,shared *typedIRSharedPointerPlan)
     storage:=func(t types.Type)bool{
         if simple(t){return true}
         if threaded{
-            // This first threaded profile admits only scalar complex
-            // storage and direct complex channels. The existing local
-            // aggregate/map profile is unchanged for nonthreaded source.
-            _,ok:=typedIRDirectComplexChannel(t);return ok
+            if _,ok:=typedIRDirectComplexChannel(t);ok{return true}
+            // Only a complete checked frozen-array plan can coexist with
+            // parent-only ordinary complex aggregate/map storage. Worker
+            // runtime values remain individually restricted below.
+            if frozen==nil{return false}
         }
         if typedIRComplexStorageType(t,p.GoSizes,map[types.Type]bool{},map[types.Type]bool{}){return true}
         _,ok:=mapType(t);return ok
@@ -253,7 +260,7 @@ func prepareTypedIRComplexScalars(p *IRProgram,shared *typedIRSharedPointerPlan)
         return p.Types[id].Go
     }
     for _,s:=range p.Symbols{
-        if threaded&&s.Kind==IRSymbolVar&&(s.Global||s.External){return false,bad()}
+        if threaded&&s.Kind==IRSymbolVar&&(s.External||s.Global&&frozen==nil){return false,bad()}
         if s.Kind!=IRSymbolVar||!s.Global||!has(typ(s.Type)){continue}
         v,ok:=s.Object.(*types.Var)
         owner:=p.SourcePackage(s.Package)
@@ -264,26 +271,39 @@ func prepareTypedIRComplexScalars(p *IRProgram,shared *typedIRSharedPointerPlan)
             (threaded&&(f.Symbol==0||p.Function(f.Symbol)!=f||f.RangeDeferOwner!=0))||
             f.Closure!=0||len(f.Captures)!=0||len(f.CapturedCells)!=0||
             (!f.InitOwner&&(f.Decl==nil||f.Decl.Recv!=nil||f.Decl.Type==nil||f.Decl.Type.TypeParams!=nil&&f.Decl.Type.TypeParams.NumFields()!=0||f.Body==nil)){return false,bad()}
+        worker:=frozen.worker(f)
+        storageForFrame:=func(t types.Type)bool{
+            if !worker{return storage(t)}
+            if simple(t){return true}
+            _,ok:=typedIRDirectComplexChannel(t);return ok
+        }
+        tupleForFrame:=func(t *types.Tuple)bool{
+            for j:=0;j<t.Len();j++{if !storageForFrame(t.At(j).Type()){return false}}
+            return true
+        }
         valueOK:=func(v IRValueID)bool{return v!=0&&int(v)<len(f.Values)&&f.Values[v].ID==v&&f.Values[v].Type!=0&&int(f.Values[v].Type)<len(p.Types)}
         valueHas:=func(v IRValueID)bool{return valueOK(v)&&has(typ(f.Values[v].Type))}
         for index,v:=range f.Values{
             if index==0{continue}
             if v.ID!=IRValueID(index)||!valueOK(v.ID){return false,bad()}
             t:=typ(v.Type)
-            if !has(t)||storage(t){continue}
-            if x,ok:=types.Unalias(t).Underlying().(*types.Tuple);!ok||!tuple(x){return false,bad()}
+            if worker&&has(t){workerComplex=true}
+            if !has(t)||storageForFrame(t){continue}
+            if x,ok:=types.Unalias(t).Underlying().(*types.Tuple);!ok||!tupleForFrame(x){return false,bad()}
         }
         for _,group:=range [][]IRSymbolID{f.Params,f.Results,f.Locals}{
             for _,id:=range group{
                 if id==0||int(id)>=len(p.Symbols){return false,bad()}
-                if has(typ(p.Symbols[id].Type))&&!storage(typ(p.Symbols[id].Type)){return false,bad()}
+                if worker&&has(typ(p.Symbols[id].Type)){workerComplex=true}
+                if has(typ(p.Symbols[id].Type))&&!storageForFrame(typ(p.Symbols[id].Type)){return false,bad()}
             }
         }
         for index,pl:=range f.Places{
             if index==0{continue}
             if pl.ID!=IRPlaceID(index)||pl.Type==0||int(pl.Type)>=len(p.Types){return false,bad()}
             if has(typ(pl.Type)){
-                if !storage(typ(pl.Type)){return false,bad()}
+                if worker{workerComplex=true}
+                if !storageForFrame(typ(pl.Type))&&!(worker&&pl.Kind==IRPlaceSymbol&&frozen.root(f,pl.Symbol)){return false,bad()}
                 switch pl.Kind{case IRPlaceSymbol,IRPlaceBlank,IRPlaceField,IRPlaceIndex,IRPlaceDeref:default:return false,bad()}
             }
             if pl.Index!=0&&!valueOK(pl.Index){return false,bad()}
@@ -369,7 +389,7 @@ func prepareTypedIRComplexScalars(p *IRProgram,shared *typedIRSharedPointerPlan)
                     case IRCall:
                         if i.Callee!=0||i.Closure!=0||i.Receiver!=IRReceiverNone||i.Symbol==0||int(i.Symbol)>=len(p.Symbols){return false,bad()}
                         sym:=p.Symbols[i.Symbol]
-                        if sym.Kind==IRSymbolBuiltin&&(sym.Object==types.Universe.Lookup("recover")||sym.Object==types.Universe.Lookup("panic")){return false,bad()}
+                        if sym.Kind==IRSymbolBuiltin&&(sym.Object==types.Universe.Lookup("recover")||sym.Object==types.Universe.Lookup("panic")&&(frozen==nil||worker)){return false,bad()}
                     }
                 }
                 if i.Type!=0&&int(i.Type)>=len(p.Types)||i.DeclaringReceiver!=0&&int(i.DeclaringReceiver)>=len(p.Types){return false,bad()}
@@ -448,6 +468,10 @@ func prepareTypedIRComplexScalars(p *IRProgram,shared *typedIRSharedPointerPlan)
                     if s.Kind==IRSymbolBuiltin{
                         switch s.Name{
                         case "complex","real","imag","print","println":
+                        case "panic":
+                            if worker||len(i.Inputs)!=1||len(i.Results)!=0||len(i.Places)!=0{return false,bad()}
+                            t:=typ(f.Values[i.Inputs[0]].Type)
+                            if !types.Identical(t,types.Typ[types.Complex64])&&!types.Identical(t,types.Typ[types.Complex128]){return false,bad()}
                         case "close":
                             if !threaded||len(i.Inputs)!=1||len(i.Results)!=0||len(i.Places)!=0{return false,bad()}
                             c,ok:=typedIRDirectComplexChannel(typ(f.Values[i.Inputs[0]].Type));if !ok||c.Dir()==types.RecvOnly{return false,bad()}
@@ -460,7 +484,7 @@ func prepareTypedIRComplexScalars(p *IRProgram,shared *typedIRSharedPointerPlan)
             }
         }
     }
-    if threaded&&!complexTransport{return false,bad()}
+    if threaded&&!complexTransport&&(frozen==nil||complexChannelSelected||workerComplex){return false,bad()}
     return true,nil
 }
 

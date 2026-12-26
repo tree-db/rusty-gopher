@@ -1,0 +1,193 @@
+name: Retained unchanged cplx5 original with frozen array and complex proof
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-retained-cplx5-frozen-array-complex.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'scripts/verify/test-measured-ordinary-cplx5-required-pass.py'
+      - 'testdata/typed_ir/frozen-array-worker/**'
+      - 'testdata/typed_ir/plain-complex-panic/**'
+      - 'testdata/typed_ir/retained-cplx5-frozen-array-complex/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-retained-cplx5-frozen-array-complex-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  # Historical isolated actual candidate; current integration is retained-only below.
+  retained-cplx5:
+    name: Historical optional / unchanged affected cplx5 candidate with retained native
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/retained-cplx5-frozen-array-complex' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Measure affected unchanged cplx5 against retained native source
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: b28cf5c057da8a53c84e669c05849c3e5d836908
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 6ec427c052e61da484e3f0020409c6d7f82f5b6d
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-retained-cplx5-frozen-array-complex.yml' 'testdata/typed_ir/retained-cplx5-frozen-array-complex/manifest.json')"
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
+          test "$(git rev-parse HEAD:testdata/typed_ir/retained-cplx5-frozen-array-complex/manifest.json)" = 575c3ef2ca9930a93eefd305edc24fa71d94f562
+          test "$(git rev-parse HEAD:testdata/typed_ir/complex-storage/retained-1057.json)" = ed1d471d0738cdcd70a06ebf9b8732c8d8472206
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_frozen_array.go)" = 693abc57da5e817fec18067619b9fd4bf09d96c3
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_go_thread.go)" = 60e1a393ce189fdef933522325559229f41f6dd6
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_complex_scalar.go)" = a520622ea34d020d16c5a84fae837a0e5bf98f5b
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_rust_plain_panic.go)" = e62c8e9640eb08f26b0711876464a8402984c4ae
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_channel_generic.rs)" = f52c13216d98fa97c5d41517fd8eff37eb79a445
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_complex_scalar.rs)" = 64724c8a5825a587a8907ecfbcd0288d08542971
+          tmp="$(realpath "$RUNNER_TEMP")"
+          git worktree add --detach "$tmp/cplx5-compiler-source" "$EXPECTED_BASE"
+          (cd "$tmp/cplx5-compiler-source" && go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/cplx5-compiler" .)
+          test "$(wc -c < "$tmp/cplx5-compiler")" = 50768086
+          test "$(sha256sum "$tmp/cplx5-compiler" | cut -d' ' -f1)" = 31489a0f9c7572f59d68b925ad413329f2d5bec4c33d1125df91081ef7c5568a
+          {
+            printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD"
+            sha256sum "$tmp/cplx5-compiler"
+          } > "$tmp/cplx5-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/cplx5-compiler" --manifest 'testdata/typed_ir/retained-cplx5-frozen-array-complex/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/cplx5-proof"
+          python3 -IB - "$tmp/cplx5-proof" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          r=json.loads((root/"receipt.json").read_bytes())
+          prior=(root/"retained-native.json").read_bytes()
+          previous=(root/"retained-candidate.json").read_bytes()
+          assert hashlib.sha256(prior).hexdigest()=="b3b97148cb67fc542cfae2db478b91acd505bf917b3ae5bd04b91831571d8ae7"
+          assert previous==prior
+          old,=[row for row in json.loads(prior)["cases"] if row["id"]=="ken-cplx5"]
+          assert old["source_sha256"]=="98549fb9acc3ea1bb52f8a4a0f8ee5ec1c6fb94d035729a80ca6b22a6e3fdde1"
+          assert old["diagnostics"]==[{"code":"typed-ir-unsupported","column":0,"detail":"typed complex scalars require the checked ordinary scalar-only ownership profile","line":0,"path":""}]
+          assert old["native"]["exit"]==0 and old["translation"]["exit"]==2 and not old.get("profiles")
+          x,=r["cases"]
+          assert x["id"]=="ken-cplx5" and x["source_sha256"]==old["source_sha256"]
+          assert not x["neutral"] and not x["neutral_native_executed"] and x["native_reexecution"] is False
+          assert x["native"]==old["native"] and x["native"]["exit"]==0 and x["prior_primary"]==old["diagnostics"][0]
+          case=root/"ken-cplx5"
+          assert not (case/"native.status").exists() and not (case/"native-build.status").exists()
+          if x["status"]=="pass":
+              assert x["translation"]["exit"]==0 and set(x["profiles"])=={"debug","release"}
+              assert all(x["profiles"][mode]["status"]=="pass" and x["profiles"][mode]["build"]["exit"]==0 and x["profiles"][mode]["run"]==x["native"] for mode in ("debug","release"))
+              crate=case/"generated";mapped=crate/x["mapped"]["path"];raw=mapped.read_bytes()
+              assert hashlib.sha256(raw).hexdigest()==x["mapped"]["sha256"]
+              assert all(marker in raw for marker in (b"let __rg_frozen_array_0",b"slot.store(__rg_frozen_array_0)",b"std::thread::spawn",b".print_bytes()"))
+              for emitted,original in {"go_channel.rs":"go_channel_generic.rs","go_complex_scalar.rs":"go_complex_scalar.rs","go_memory.rs":"go_memory.rs","go_map.rs":"go_map.rs"}.items():
+                  assert (crate/"src"/emitted).read_bytes()==(Path("internal/compiler/runtime")/original).read_bytes()
+              assert not (crate/"src/go_shared_memory.rs").exists()
+              for mode in ("debug","release"):
+                  dep=(case/(mode+"-actual-rustc.d")).read_bytes()
+                  assert all(marker in dep for marker in (b"go_channel.rs",b"go_complex_scalar.rs",b"go_memory.rs",b"go_map.rs",b"src/go/cplx5.rs"))
+                  assert (case/(mode+".stdout")).read_bytes()==(case/(mode+".stderr")).read_bytes()==b""
+          else:
+              assert x["status"]=="structured-refusal" and x["translation"]["exit"]==2 and not x.get("profiles")
+              assert not (case/"generated").exists()
+          PY
+      - name: Retain current new candidate and prior exact oracle only
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-retained-cplx5-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/cplx5-provenance.txt
+            ${{ runner.temp }}/cplx5-proof/*.json
+            ${{ runner.temp }}/cplx5-proof/*/*.json
+            ${{ runner.temp }}/cplx5-proof/*/*.stdout
+            ${{ runner.temp }}/cplx5-proof/*/*.stderr
+            ${{ runner.temp }}/cplx5-proof/*/*.status
+            ${{ runner.temp }}/cplx5-proof/*/*.d
+            ${{ runner.temp }}/cplx5-proof/*/source/*
+            ${{ runner.temp }}/cplx5-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/cplx5-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/cplx5-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/cplx5-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/cplx5-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/cplx5-proof/*/generated/rustfmt.toml
+  strict-original:
+    name: Optional / retained cplx5 required success without workload replay
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/typed-ir-thirtyeighth-frozen-array-complex-proof' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify historical actual original and neutral exact receipts and current strict acceptance predicate
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: c23ce1922b38121117cbafb94c843e45bfad0067
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 955c6cf7afef28f179ce8d8500f760e6b6d4c5a4
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-frozen-array-parent-only-complex.yml' \
+            '.github/workflows/typed-ir-frozen-array-worker-complex-panic.yml' \
+            '.github/workflows/typed-ir-retained-cplx5-frozen-array-complex.yml' \
+            'internal/compiler/typed_ir_complex_scalar.go' \
+            'internal/compiler/typed_ir_diagnostic_emission.go' \
+            'internal/compiler/typed_ir_diagnostic_emission_test.go' \
+            'internal/compiler/typed_ir_frozen_array.go' \
+            'internal/compiler/typed_ir_frozen_array_test.go' \
+            'internal/compiler/typed_ir_go_thread.go' \
+            'internal/compiler/typed_ir_rust.go' \
+            'internal/compiler/typed_ir_rust_plain_panic.go' \
+            'scripts/verify/test-measured-ordinary-cplx5-required-pass.py' \
+            'scripts/verify/verify-typed-ir-plain-complex-panic.py' \
+            'testdata/typed_ir/frozen-array-parent-only-complex/manifest.json' \
+            'testdata/typed_ir/frozen-array-worker/manifest.json' \
+            'testdata/typed_ir/frozen-array-worker/retained-1129-actual.json' \
+            'testdata/typed_ir/plain-complex-panic/manifest.json' \
+            'testdata/typed_ir/plain-complex-panic/retained-1129-actual.json' \
+            'testdata/typed_ir/retained-cplx5-frozen-array-complex/manifest.json' \
+            'testdata/typed_ir/retained-cplx5-frozen-array-complex/retained-1139-actual.json')"
+          test "$(git rev-parse HEAD:internal/compiler)" = e7eea6b97e2278b101ce8efa7c10532e8df1912a
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
+          test "$(git rev-parse HEAD:scripts/verify/test-measured-ordinary-cplx5-required-pass.py)" = 3993cc1dc76382e9d8f1e65fbb12ef88ce4697fa
+          test "$(git rev-parse HEAD:testdata/typed_ir/complex-storage/retained-1057.json)" = ed1d471d0738cdcd70a06ebf9b8732c8d8472206
+          test "$(git rev-parse HEAD:testdata/typed_ir/frozen-array-worker/manifest.json)" = f2b96e93666c9a71fe37949399674ae4151a1138
+          test "$(git rev-parse HEAD:testdata/typed_ir/frozen-array-worker/retained-1129-actual.json)" = 252197c2b9dd94dbeab2eefabfe9d979af8cc0a7
+          test "$(git rev-parse HEAD:testdata/typed_ir/plain-complex-panic/manifest.json)" = 7a64e6b394feda4558ddee6b5ee3cd54ed20b1a7
+          test "$(git rev-parse HEAD:testdata/typed_ir/plain-complex-panic/retained-1129-actual.json)" = 0ffedfe1fde3e864cff68098dbd94d14cb09c122
+          test "$(git rev-parse HEAD:testdata/typed_ir/retained-cplx5-frozen-array-complex/manifest.json)" = 7eb86076105e8f6a22f8b11e5508be6983fc10cb
+          test "$(git rev-parse HEAD:testdata/typed_ir/retained-cplx5-frozen-array-complex/retained-1139-actual.json)" = f2f79d77f596e1f63ce5ae0b94ffa49ff6b22bca
+          python3 -IB scripts/verify/test-measured-ordinary-cplx5-required-pass.py

@@ -1,0 +1,457 @@
+{
+  "cargo": "cargo 1.93.1 (083ac5135 2025-12-15)\n",
+  "cases": [
+    {
+      "id": "complex64-signed-zero",
+      "mapped": {
+        "bytes": 974,
+        "path": "src/go/main.rs",
+        "sha256": "7f03651c50875caac55f6176db8dd83abb599a24cb1b2cd6d4f71b38f1767e52"
+      },
+      "module": {
+        "bytes": 48,
+        "sha256": "38965dea6bbedf0d0f83242961ca3ab105f73b6b5ef74e0cc6ebbda95fae9feb"
+      },
+      "native": {
+        "exit": 2,
+        "stderr": {
+          "bytes": 15,
+          "sha256": "711e707066523a07c98c9c47e55bce5ab8c1c1151696c5686fdbc8fa7c9ea469"
+        },
+        "stdout": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "native_build": {
+        "exit": 0,
+        "stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "native_reexecution": false,
+      "new_native_executed": true,
+      "physical_links": {
+        "src/go/main.rs": {
+          "bytes": 974,
+          "sha256": "7f03651c50875caac55f6176db8dd83abb599a24cb1b2cd6d4f71b38f1767e52"
+        },
+        "src/go_callable.rs": {
+          "bytes": 4908,
+          "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+        },
+        "src/go_complex_scalar.rs": {
+          "bytes": 4110,
+          "sha256": "0ca7445b821d250d8a989f16b6b422cfe48f9c3564e39a4696b745703deddd64"
+        },
+        "src/go_exit.rs": {
+          "bytes": 5911,
+          "sha256": "807e0c1ece03dd8958a986ba7c8cbb2e0d3b3364ce08e59ffe90a35b35eba732"
+        },
+        "src/go_fmt_scalar.rs": {
+          "bytes": 77657,
+          "sha256": "4062d482d4a9953328e8ea13237871a3b87ceb3bddfc32afe29a3c3a258a897c"
+        },
+        "src/go_interface.rs": {
+          "bytes": 21738,
+          "sha256": "eff8c93f03585f9ab54bbb17414e7659bb4145c8df1ea8c3514c06166db5639a"
+        },
+        "src/go_interface_std.rs": {
+          "bytes": 12871,
+          "sha256": "eae27509cff21c9b9df41e8045daa65f48517d9f6fe97e48701519b829b4e254"
+        },
+        "src/go_map.rs": {
+          "bytes": 6971,
+          "sha256": "1db3049c45580454fc6a5c727bccb1caca6af397428fd1b0c3e5946087be1116"
+        },
+        "src/go_memory.rs": {
+          "bytes": 26913,
+          "sha256": "996f4daefea2a27b565920eb9d21f172a0ae46d55a6a660c54e17841d127bd79"
+        },
+        "src/go_memory_types.rs": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "src/go_string_range.rs": {
+          "bytes": 2044,
+          "sha256": "b2a6ac01924729dc83eebbc3070b9c4e4d4096f5c60ebd26fe445ebd1bfa86ee"
+        },
+        "src/ir_pkg_1_g_main.rs": {
+          "bytes": 73,
+          "sha256": "4d27686d6f85f3fd0e3006882efb661b19d43f32caf9992c915753b9f1d7a879"
+        },
+        "src/main.rs": {
+          "bytes": 444,
+          "sha256": "5f6fea8aec72b5cd4e4b8eeea80f7a5436c509d52aa7647d7a7e29f2f848e313"
+        },
+        "src/typed_ir_runtime.rs": {
+          "bytes": 279,
+          "sha256": "0071dc0b22ce381a10a3cba36bc162c88f9ed3b4289132f225e32d5c5c8aa6a1"
+        }
+      },
+      "profiles": {
+        "debug": {
+          "binary": {
+            "bytes": 4086832,
+            "sha256": "f629a572fab0d2de869c3f654012fec0650c548719f9f1af0eede990ffcb9317"
+          },
+          "build": {
+            "exit": 0,
+            "stderr": {
+              "bytes": 1368,
+              "sha256": "e3fa459c09e4f82a5c4cd55327825433e2349ed3edc5fa20c539bcc7f207cab6"
+            },
+            "stdout": {
+              "bytes": 931,
+              "sha256": "64dd60fb05b0647d77e21157091d444137bb270ce61e647586e9408129861306"
+            }
+          },
+          "dependencies": {
+            "bytes": 1109,
+            "sha256": "b793078a4149e34479b59fd7df6e63d35f9720d3fe5979599d72361c2dcf716f"
+          },
+          "linked": [
+            "src/go/main.rs",
+            "src/go_callable.rs",
+            "src/go_complex_scalar.rs",
+            "src/go_exit.rs",
+            "src/go_fmt_scalar.rs",
+            "src/go_interface.rs",
+            "src/go_interface_std.rs",
+            "src/go_map.rs",
+            "src/go_memory.rs",
+            "src/go_memory_types.rs",
+            "src/go_string_range.rs",
+            "src/ir_pkg_1_g_main.rs",
+            "src/main.rs",
+            "src/typed_ir_runtime.rs"
+          ],
+          "run": {
+            "exit": 2,
+            "stderr": {
+              "bytes": 15,
+              "sha256": "711e707066523a07c98c9c47e55bce5ab8c1c1151696c5686fdbc8fa7c9ea469"
+            },
+            "stdout": {
+              "bytes": 0,
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
+          }
+        },
+        "release": {
+          "binary": {
+            "bytes": 457392,
+            "sha256": "bb440795645dc0fddf6582b0feabadf83a66070501ac33ce5d631ddc68311b52"
+          },
+          "build": {
+            "exit": 0,
+            "stderr": {
+              "bytes": 1358,
+              "sha256": "6bef37982d9113b79e3ee464b2a465fa76c970008f94048acda2b945f28833e9"
+            },
+            "stdout": {
+              "bytes": 937,
+              "sha256": "915a6552fa9c4654c31bdadee06a021bf05869cbf4c9f52e85c8c81068d6446d"
+            }
+          },
+          "dependencies": {
+            "bytes": 1113,
+            "sha256": "fa5f4f2768d65d5fee8a21e4f33fb6461d1cf611b822986c50942802bf24b36f"
+          },
+          "linked": [
+            "src/go/main.rs",
+            "src/go_callable.rs",
+            "src/go_complex_scalar.rs",
+            "src/go_exit.rs",
+            "src/go_fmt_scalar.rs",
+            "src/go_interface.rs",
+            "src/go_interface_std.rs",
+            "src/go_map.rs",
+            "src/go_memory.rs",
+            "src/go_memory_types.rs",
+            "src/go_string_range.rs",
+            "src/ir_pkg_1_g_main.rs",
+            "src/main.rs",
+            "src/typed_ir_runtime.rs"
+          ],
+          "run": {
+            "exit": 2,
+            "stderr": {
+              "bytes": 15,
+              "sha256": "711e707066523a07c98c9c47e55bce5ab8c1c1151696c5686fdbc8fa7c9ea469"
+            },
+            "stdout": {
+              "bytes": 0,
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
+          }
+        }
+      },
+      "source": {
+        "bytes": 82,
+        "sha256": "2e0e40582d3803b2b19324bc412711477c12d874298c78f090a2ba42375cc7b1"
+      },
+      "status": "pass",
+      "translation": {
+        "exit": 0,
+        "stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 45,
+          "sha256": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+        }
+      }
+    },
+    {
+      "id": "complex128-fraction",
+      "mapped": {
+        "bytes": 1169,
+        "path": "src/go/main.rs",
+        "sha256": "b6ee5bf03b313110ada95c22b939a88d773291f24fdc3a2cbba87b199f36982e"
+      },
+      "module": {
+        "bytes": 48,
+        "sha256": "38965dea6bbedf0d0f83242961ca3ab105f73b6b5ef74e0cc6ebbda95fae9feb"
+      },
+      "native": {
+        "exit": 2,
+        "stderr": {
+          "bytes": 21,
+          "sha256": "5172ebe98c2fc91da1538c0cb2724d224fe4a1546aee94ee6c0c1513e61d8f1e"
+        },
+        "stdout": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "native_build": {
+        "exit": 0,
+        "stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "native_reexecution": false,
+      "new_native_executed": true,
+      "physical_links": {
+        "src/go/main.rs": {
+          "bytes": 1169,
+          "sha256": "b6ee5bf03b313110ada95c22b939a88d773291f24fdc3a2cbba87b199f36982e"
+        },
+        "src/go_callable.rs": {
+          "bytes": 4908,
+          "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+        },
+        "src/go_complex_scalar.rs": {
+          "bytes": 4110,
+          "sha256": "0ca7445b821d250d8a989f16b6b422cfe48f9c3564e39a4696b745703deddd64"
+        },
+        "src/go_exit.rs": {
+          "bytes": 5911,
+          "sha256": "807e0c1ece03dd8958a986ba7c8cbb2e0d3b3364ce08e59ffe90a35b35eba732"
+        },
+        "src/go_fmt_scalar.rs": {
+          "bytes": 77657,
+          "sha256": "4062d482d4a9953328e8ea13237871a3b87ceb3bddfc32afe29a3c3a258a897c"
+        },
+        "src/go_interface.rs": {
+          "bytes": 21738,
+          "sha256": "eff8c93f03585f9ab54bbb17414e7659bb4145c8df1ea8c3514c06166db5639a"
+        },
+        "src/go_interface_std.rs": {
+          "bytes": 12871,
+          "sha256": "eae27509cff21c9b9df41e8045daa65f48517d9f6fe97e48701519b829b4e254"
+        },
+        "src/go_map.rs": {
+          "bytes": 6971,
+          "sha256": "1db3049c45580454fc6a5c727bccb1caca6af397428fd1b0c3e5946087be1116"
+        },
+        "src/go_memory.rs": {
+          "bytes": 26913,
+          "sha256": "996f4daefea2a27b565920eb9d21f172a0ae46d55a6a660c54e17841d127bd79"
+        },
+        "src/go_memory_types.rs": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "src/go_string_range.rs": {
+          "bytes": 2044,
+          "sha256": "b2a6ac01924729dc83eebbc3070b9c4e4d4096f5c60ebd26fe445ebd1bfa86ee"
+        },
+        "src/ir_pkg_1_g_main.rs": {
+          "bytes": 73,
+          "sha256": "4d27686d6f85f3fd0e3006882efb661b19d43f32caf9992c915753b9f1d7a879"
+        },
+        "src/main.rs": {
+          "bytes": 444,
+          "sha256": "5f6fea8aec72b5cd4e4b8eeea80f7a5436c509d52aa7647d7a7e29f2f848e313"
+        },
+        "src/typed_ir_runtime.rs": {
+          "bytes": 279,
+          "sha256": "0071dc0b22ce381a10a3cba36bc162c88f9ed3b4289132f225e32d5c5c8aa6a1"
+        }
+      },
+      "profiles": {
+        "debug": {
+          "binary": {
+            "bytes": 4088048,
+            "sha256": "14e70db19e722d150f6f912dd37f0bd865e75b91539144c8a5985bef31267803"
+          },
+          "build": {
+            "exit": 0,
+            "stderr": {
+              "bytes": 1819,
+              "sha256": "fb489a5a7c44502aac7b1cbd078b284252f5b2cb2c173546a1ae62f02c960adc"
+            },
+            "stdout": {
+              "bytes": 921,
+              "sha256": "9ecdb8cc4a5bd3ec17a64553674df69710245d023acc828772dfe776a250f643"
+            }
+          },
+          "dependencies": {
+            "bytes": 1105,
+            "sha256": "d422ee9752a49efc47a492227e3a5d85718161967ea324b9f56a82976645f90f"
+          },
+          "linked": [
+            "src/go/main.rs",
+            "src/go_callable.rs",
+            "src/go_complex_scalar.rs",
+            "src/go_exit.rs",
+            "src/go_fmt_scalar.rs",
+            "src/go_interface.rs",
+            "src/go_interface_std.rs",
+            "src/go_map.rs",
+            "src/go_memory.rs",
+            "src/go_memory_types.rs",
+            "src/go_string_range.rs",
+            "src/ir_pkg_1_g_main.rs",
+            "src/main.rs",
+            "src/typed_ir_runtime.rs"
+          ],
+          "run": {
+            "exit": 2,
+            "stderr": {
+              "bytes": 21,
+              "sha256": "5172ebe98c2fc91da1538c0cb2724d224fe4a1546aee94ee6c0c1513e61d8f1e"
+            },
+            "stdout": {
+              "bytes": 0,
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
+          }
+        },
+        "release": {
+          "binary": {
+            "bytes": 457432,
+            "sha256": "a4f2e3a024344a39c964ebfbb87327eb8d9305e4d8c609be5a3b689bb359eb68"
+          },
+          "build": {
+            "exit": 0,
+            "stderr": {
+              "bytes": 1809,
+              "sha256": "abf7e46898e39eafd4a4817021b6ff8f270bfd266791afa2a2513ea8e8874a8c"
+            },
+            "stdout": {
+              "bytes": 927,
+              "sha256": "d8a66277cdcc24c5369b0f9d42b13294bd7ed9ea658c5165746b2c3c5df4ff65"
+            }
+          },
+          "dependencies": {
+            "bytes": 1109,
+            "sha256": "6b6bc9fd6129704d8d4b628eab7045f86bb8ecab5b19927a4ad10bdb31bce30f"
+          },
+          "linked": [
+            "src/go/main.rs",
+            "src/go_callable.rs",
+            "src/go_complex_scalar.rs",
+            "src/go_exit.rs",
+            "src/go_fmt_scalar.rs",
+            "src/go_interface.rs",
+            "src/go_interface_std.rs",
+            "src/go_map.rs",
+            "src/go_memory.rs",
+            "src/go_memory_types.rs",
+            "src/go_string_range.rs",
+            "src/ir_pkg_1_g_main.rs",
+            "src/main.rs",
+            "src/typed_ir_runtime.rs"
+          ],
+          "run": {
+            "exit": 2,
+            "stderr": {
+              "bytes": 21,
+              "sha256": "5172ebe98c2fc91da1538c0cb2724d224fe4a1546aee94ee6c0c1513e61d8f1e"
+            },
+            "stdout": {
+              "bytes": 0,
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
+          }
+        }
+      },
+      "source": {
+        "bytes": 79,
+        "sha256": "2170f856e61981def32a76f0f223e611e8877e35c6cfa506f1c7c14bcc722963"
+      },
+      "status": "pass",
+      "translation": {
+        "exit": 0,
+        "stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 45,
+          "sha256": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+        }
+      }
+    }
+  ],
+  "compiler": {
+    "bytes": 50768086,
+    "sha256": "31489a0f9c7572f59d68b925ad413329f2d5bec4c33d1125df91081ef7c5568a"
+  },
+  "full_default_traceback_parity": false,
+  "general_unwind": false,
+  "go": "go version go1.26.3 linux/amd64",
+  "native_reexecution": false,
+  "plain_complex_fatal": true,
+  "runtime_GOTRACEBACK": "none",
+  "runtime_source_pins": [
+    {
+      "bytes": 10023,
+      "git": "f95b14d7808189ef79ad6bd5747023f689a2b636",
+      "path": "src/runtime/error.go",
+      "sha256": "138957e6d2a126af0d6b2d032466fbe2bc3c95bb57b058a00987e814b2385e1f"
+    },
+    {
+      "bytes": 6615,
+      "git": "d65e457a033aaa249227ad267095f5713c6ec6d4",
+      "path": "src/runtime/print.go",
+      "sha256": "28e2bbcd7e43215d955849acc00e9d65e7007ab12e061d853835cfb670ea2810"
+    },
+    {
+      "bytes": 49636,
+      "git": "d467e9305d12e6c71dd32055f34601e0d0419432",
+      "path": "src/runtime/panic.go",
+      "sha256": "4951c11983710ee957881d230290aa8cb130a873d83c55c86a0e4c7ecd35d190"
+    }
+  ],
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "schema": "rusty-gopher-plain-complex-panic/v1",
+  "selection": {
+    "bytes": 740,
+    "sha256": "3365ed3611c505956884f18b2b52c00d842a621af18bd30957d3743c82a5a8d7"
+  }
+}

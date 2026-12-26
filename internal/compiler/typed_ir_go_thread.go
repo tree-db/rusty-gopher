@@ -138,17 +138,21 @@ func typedIRGoWorkerGraphWithShared(p *IRProgram,root *IRFunction,valueReceiver,
     return typedIRGoWorkerGraphWithProfiles(p,root,valueReceiver,closureRoot,bindings,shared,false,schedulers...)
 }
 func typedIRGoWorkerGraphWithProfiles(p *IRProgram,root *IRFunction,valueReceiver,closureRoot bool,bindings *typedIRInstanceBindings,shared *typedIRSharedPointerPlan,complexChannel bool,schedulers ...*typedIRRuntimeTargetProvider)error{
+    return typedIRGoWorkerGraphWithFrozenArrays(p,root,valueReceiver,closureRoot,bindings,shared,complexChannel,nil,schedulers...)
+}
+func typedIRGoWorkerGraphWithFrozenArrays(p *IRProgram,root *IRFunction,valueReceiver,closureRoot bool,bindings *typedIRInstanceBindings,shared *typedIRSharedPointerPlan,complexChannel bool,frozen *typedIRFrozenArrayPlan,schedulers ...*typedIRRuntimeTargetProvider)error{
+    if frozen!=nil&&(frozen.program!=p||!frozen.worker(root)||valueReceiver||closureRoot||shared!=nil){return fmt.Errorf("different actual frozen-array worker authority")}
     if complexChannel&&(shared!=nil||valueReceiver||closureRoot){return fmt.Errorf("different or unsupported direct complex-channel worker authority")}
     if shared!=nil&&(shared.program!=p||valueReceiver||(closureRoot&&(!shared.emptyInterface||root==nil||shared.spawned[root.Symbol]!=root))){return fmt.Errorf("different or unsupported shared worker authority")}
 
     if len(schedulers)>1{return fmt.Errorf("multiple runtime scheduler authorities")}
     var scheduler *typedIRRuntimeTargetProvider
     if len(schedulers)==1{scheduler=schedulers[0]}
-    if scheduler!=nil&&(scheduler.program!=p||scheduler.scheduler==nil||complexChannel){return fmt.Errorf("different prepared Go worker scheduler authority")}
+    if scheduler!=nil&&(scheduler.program!=p||scheduler.scheduler==nil||complexChannel||frozen!=nil){return fmt.Errorf("different prepared Go worker scheduler authority")}
     // Only the complete ordinary generated source closure can prove
     // local callable origins. In particular no unsafe, foreign/native,
     // interface/opaque owner or unknown root may supply a callable.
-    localScope:=!complexChannel&&bindings!=nil&&bindings.Program==p&&bindings.Graph!=nil&&typedIRConcurrentSelectScopeWithRuntime(p,scheduler)
+    localScope:=frozen==nil&&!complexChannel&&bindings!=nil&&bindings.Program==p&&bindings.Graph!=nil&&typedIRConcurrentSelectScopeWithRuntime(p,scheduler)
     type frameKey struct{symbol IRSymbolID;receiver,literal,local bool}
     type directEdge struct{owner *IRFunction;op IRInstr}
     seenThreads:=map[frameKey]bool{}
@@ -186,6 +190,9 @@ func typedIRGoWorkerGraphWithProfiles(p *IRProgram,root *IRFunction,valueReceive
                 if int(id)>=len(p.Symbols){return fmt.Errorf("go worker has invalid checked symbol")}
                 s:=p.Symbols[id]
                 if s.Kind==IRSymbolVar&&(s.Global||s.External){
+                    if frozen!=nil{
+                        if !frozen.root(fn,id){return fmt.Errorf("go worker accesses an unproved frozen source global")};return nil
+                    }
                     if _,shared:=typedIRProveSharedChannelGlobal(p,id);!shared||complexChannel{return fmt.Errorf("go worker accesses shared source global storage")}
                 }
                 return nil
@@ -207,6 +214,7 @@ func typedIRGoWorkerGraphWithProfiles(p *IRProgram,root *IRFunction,valueReceive
                     case IRBox,IRTypeAssert:
                         if _,ok:=shared.interfaceBinding(fn,i);!ok{return fmt.Errorf("go worker has an unproved finite shared interface effect")}
                     case IRSelectCommit:
+                        if frozen!=nil{return fmt.Errorf("frozen-array worker does not admit select")}
                         if complexChannel{return fmt.Errorf("direct complex-channel worker does not admit select")}
                         if err:=shared.verifySelectSite(p,fn,i);err!=nil{return err}
                     case IRFuncRef,IRMethodRef,IRMakeClosure:
@@ -244,6 +252,7 @@ func typedIRGoWorkerGraphWithProfiles(p *IRProgram,root *IRFunction,valueReceive
                             if s.Object!=types.Universe.Lookup(s.Name){return fmt.Errorf("go worker has an unproved builtin invocation")}
                             switch s.Name{
                             case "close","print","println","panic","min","max","len","cap":
+                                if frozen!=nil&&s.Name=="panic"{return fmt.Errorf("frozen-array worker does not admit panic")}
                                 if complexChannel&&s.Name=="panic"{return fmt.Errorf("direct complex-channel worker does not admit panic")}
                             case "complex","real","imag":
                                 if !complexChannel{return fmt.Errorf("go worker has an unproved builtin effect")}
@@ -251,11 +260,13 @@ func typedIRGoWorkerGraphWithProfiles(p *IRProgram,root *IRFunction,valueReceive
                             }
                             continue
                         }
+                        if frozen!=nil{return fmt.Errorf("frozen-array worker does not admit transitive helper invocation")}
                         target:=p.Function(i.Symbol)
                         if s.External||target==nil||target.Instance!=i.Instance{return fmt.Errorf("go worker has an opaque or unproved direct invocation")}
                         if localScope{directEdges=append(directEdges,directEdge{fn,i})}
                         if err:=visit(target,false,false,false);err!=nil{return err}
                     case IRGo:
+                        if frozen!=nil{return fmt.Errorf("frozen-array worker does not admit nested spawn")}
                         if err:=verifyTypedIRGoInstruction(p,fn,i);err!=nil{return err}
                         if !typedIRGoArgumentsSendWithProfiles(p,fn,i,shared,complexChannel){return fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
                         if err:=thread(p.Function(i.Symbol),false,false);err!=nil{return err}
@@ -319,7 +330,8 @@ func(e irRustEmitter) memoryGoThread(i IRInstr)(string,bool,error){
         if !ok{return "",true,fmt.Errorf("go invocation missing actual argument representation")}
         if _,err:=e.rustType(id);err!=nil{return "",true,err}
     }
-    if err:=typedIRGoWorkerGraphWithProfiles(p,target,valueReceiver,closureRoot,bindings,e.sharedPointers,e.complexScalars,e.concurrencyRuntimeLeaf());err!=nil{return "",true,err}
+    if err:=typedIRGoWorkerGraphWithFrozenArrays(p,target,valueReceiver,closureRoot,bindings,e.sharedPointers,e.complexScalars,e.frozenArrays,e.concurrencyRuntimeLeaf());err!=nil{return "",true,err}
+    frozen,err:=e.frozenArrays.snapshot(e,i);if err!=nil{return "",true,err}
     // Clones happen in the calling thread before launch. No Place or
     // caller temporary is implicitly captured. Dropping JoinHandle
     // detaches it, and source main return still terminates the process.
@@ -337,8 +349,13 @@ func(e irRustEmitter) memoryGoThread(i IRInstr)(string,bool,error){
             args=append(args,e.placeCarrier()+"::new("+name+")")
         }else{args=append(args,name)}
     }
+    // The exact fixed scalar array is sampled only after all explicit Go
+    // argument values are prepared. Move the physical array, not its Rc
+    // Place. The worker initializes its own existing TLS Place before use.
+    for n,id:=range frozen{fmt.Fprintf(&out,"let __rg_frozen_array_%d = %s.with(|slot| slot.load());\n",n,e.symbol(id))}
     out.WriteString("let _ = std::thread::spawn(move || {\n")
     out.WriteString("if std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {\n")
+    for n,id:=range frozen{fmt.Fprintf(&out,"%s.with(|slot| slot.store(__rg_frozen_array_%d));\n",e.symbol(id),n)}
     fmt.Fprintf(&out,"let _ = %s(%s);\n",e.symbol(i.Symbol),strings.Join(args,", "))
     out.WriteString("})).is_err() { std::process::exit(2); }\n")
     out.WriteString("});\n}\n")
