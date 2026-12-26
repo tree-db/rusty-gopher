@@ -2,6 +2,7 @@ package compiler
 
 import (
     "runtime"
+    "os"
     "os/exec"
     "path/filepath"
     "strings"
@@ -37,6 +38,27 @@ func text(n int)string{s:="";for i:=0;i<n;i++{s+="x"};return s}
 func mutate(s string)byte{b:=[]byte(s);v:=b[:34:34];v[33]=1;return v[33]}
 func main(){n:=mutate(text(33));println(make([]byte,1));println(n)}
 `,"builtin slice print requires proved equivalent descriptor capacity"},
+        {"unknown-cap-omitted-high-length-only-view",`package main
+func text(n int)string{s:="";for i:=0;i<n;i++{s+="x"};return s}
+func main(){b:=[]byte(text(33));v:=b[1:];println(len(v));println(make([]byte,1))}
+`,""},
+        {"unknown-cap-omitted-high-direct-view-print-refused",`package main
+func text(n int)string{s:="";for i:=0;i<n;i++{s+="x"};return s}
+func main(){b:=[]byte(text(33));v:=b[1:];println(v)}
+`,"builtin slice print requires proved equivalent descriptor capacity"},
+        {"unknown-cap-omitted-high-view-cap-read-refused",`package main
+func text(n int)string{s:="";for i:=0;i<n;i++{s+="x"};return s}
+func main(){b:=[]byte(text(33));v:=b[1:];println(cap(v));println(make([]byte,1))}
+`,"builtin slice print requires proved equivalent descriptor capacity"},
+        {"heap-profile-known-append-before-independent-print",`package main
+func main(){b:=make([]byte,33,48);v:=append(b,1);v[0]=9;println(make([]byte,1));println(b[0])}
+`,""},
+        {"heap-profile-unknown-append-before-independent-print",`package main
+func text(n int)string{s:="";for i:=0;i<n;i++{s+="x"};return s}
+//go:noinline
+func bytes(s string)[]byte{return []byte(s)}
+func main(){b:=bytes(text(33));v:=append(b,1);v[0]=9;println(make([]byte,1));println(b[0])}
+`,"builtin slice print requires proved equivalent descriptor capacity"},
         {"unknown-cap-direct-make",`package main
 func text(n int)string{s:="";for i:=0;i<n;i++{s+="x"};return s}
 func main(){b:=[]byte(text(33));println(make([]byte,0,cap(b)))}
@@ -67,6 +89,25 @@ func main(){n:=len(bytes(text(33)));println(make([]byte,0,n))}
         t.Run(row.name,func(t *testing.T){
             p:=diagnosticCheckedCommand(t,row.source)
             p.StockProfile=&typedIRStockProfile{GoRoot:runtime.GOROOT(),GoVersion:"go1.26.3",GoOS:"linux",GoArch:"amd64",GoAMD64:"v1"}
+            heap:=strings.HasPrefix(row.name,"heap-profile-")
+            if heap{
+                // Use the same authenticated Go SDK raw source proof as
+                // the actual CLI, not fabricated allocator classes. This
+                // reads toolchain metadata/source only, no native workload.
+                t.Setenv("PATH",filepath.Join(runtime.GOROOT(),"bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
+                t.Setenv("GOENV","off");t.Setenv("GOFLAGS","");t.Setenv("GOEXPERIMENT","")
+                t.Setenv("GOTOOLCHAIN","local")
+                driver,err:=exec.LookPath("go");if err!=nil{t.Fatal(err)}
+                wantDriver:=filepath.Join(runtime.GOROOT(),"bin","go")
+                if driver!=wantDriver{t.Fatalf("unexpected actual Go driver: %s",driver)}
+                environment,err:=exec.Command(driver,"env","GOVERSION","GOOS","GOARCH","GOAMD64","GOEXPERIMENT","GOFLAGS","GOROOT").Output()
+                if err!=nil{t.Fatal(err)}
+                want:="go1.26.3\nlinux\namd64\nv1\n\n\n"+runtime.GOROOT()+"\n"
+                if string(environment)!=want{t.Fatalf("different actual plain heap-profile Go driver: %q",environment)}
+                classes,_,_,root:=loadHeapProfile(t.TempDir(),heapMode)
+                if classes==""||root!=runtime.GOROOT(){t.Fatal("different authenticated heap profile")}
+                p.Compiler.heapClasses=classes;p.Compiler.heapGoRoot=root;p.Compiler.heapProfileName=heapMode
+            }
             b,err:=prepareTypedIRReachableFunctions(p);if err!=nil{t.Fatal(err)}
             if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal(err)}
             inventory,err:=collectTypedIRInterfaceInventory(p,b);if err!=nil{t.Fatal(err)}
@@ -78,6 +119,22 @@ func main(){n:=len(bytes(text(33)));println(make([]byte,0,n))}
             if err=b.AddConcreteBodies();err!=nil{t.Fatal(err)}
             if err=q.bindDynamicMethods(b);err!=nil{t.Fatal(err)}
             if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
+            if heap{
+                sites:=0
+                for _,f:=range p.Functions{
+                    if f==nil{continue}
+                    for _,block:=range f.Blocks[1:]{
+                        for idx,i:=range block.Instrs{
+                            if i.Op!=IRAppend{continue}
+                            sites++
+                            e:=irRustEmitter{p:p,fn:f,interfaces:q,block:block.ID,instructionIndex:idx}
+                            code,handled,err:=e.memoryAppend(i)
+                            if !handled||err!=nil||!strings.Contains(code,".append_values("){t.Fatalf("different actual authenticated append renderer: %v",err)}
+                        }
+                    }
+                }
+                if sites!=1{t.Fatalf("different actual append site count: %d",sites)}
+            }
             err=emitTypedIR(p,q)
             if row.refusal!=""{
                 if err==nil||!strings.Contains(err.Error(),row.refusal){t.Fatalf("different actual source refusal: %v",err)}

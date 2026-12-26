@@ -32,7 +32,7 @@ func(e irRustEmitter) sliceDiagnosticCapacity(id IRValueID)bool{
 	// directly. The current closed graph has no general scalar/control
 	// dependence proof: conservatively reject any entered unproved
 	// slice capacity (or length) observation, including the implicit
-	// capacity read for slice-backed views. An unrelated conversion
+	// capacity read for slice-backed views and nonempty append. An unrelated conversion
 	// that never observes unproved capacity is not itself a refusal.
 	for _,f:=range e.p.Functions{
 		if f==nil{continue}
@@ -46,9 +46,10 @@ func(e irRustEmitter) sliceDiagnosticCapacity(id IRValueID)bool{
 				// In particular, an explicit high/max can legally
 				// exceed len when Go's conversion allocated extra
 				// capacity. With no general in-length bound proof,
-				// require the same checked descriptor/bounds proof
-				// for every actual slice-backed view. Fixed-array and
-				// string views do not read slice descriptor capacity.
+				// require checked descriptor/bounds or the narrow
+				// omitted-high/max length-only view proof below.
+				// Fixed-array and string views do not read slice
+				// descriptor capacity.
 				if i.Op==IRSliceView{
 					if len(i.Places)!=0{
 						// The ordinary memory renderer admits a place-backed
@@ -64,8 +65,20 @@ func(e irRustEmitter) sliceDiagnosticCapacity(id IRValueID)bool{
 					ty,err:=owner.valueType(i.Inputs[0]);if err!=nil{return false}
 					x,err:=owner.base(ty);if err!=nil{return false}
 					if x.Kind==IRTypeSlice{
-						if f.RangeDeferOwner!=0||len(i.Results)!=1||!fq.value(i.Results[0]){return false}
+						if f.RangeDeferOwner!=0||len(i.Results)!=1||
+							!fq.value(i.Results[0])&&!fq.lengthValue(i.Results[0]){return false}
 					}
+					continue
+				}
+				// Nonempty append implicitly observes capacity to choose
+				// backing reuse versus growth. Even an unrelated append
+				// can alter aliases before an independent diagnostic.
+				// Keep the existing ordinary growth-profile gate, and
+				// additionally require the source descriptor capacity.
+				if i.Op==IRAppend{
+					if len(i.Inputs)==0{return false}
+					if !i.Spread&&len(i.Inputs)==1{continue}
+					if f.RangeDeferOwner!=0||!fq.value(i.Inputs[0]){return false}
 					continue
 				}
 				if (i.Op!=IRCap&&i.Op!=IRLen)||len(i.Inputs)!=1{continue}
@@ -328,6 +341,18 @@ func(q *typedIRSliceDiagnosticCapacityProof) lengthProve(id IRValueID)bool{
 	switch i.Op{
 	case IRLoad:
 		return len(i.Inputs)==0&&len(i.Places)==1&&q.localSlot(i.Places[0],ty,1)
+	case IRSliceView:
+		// With both high and max omitted, Go and Rust use the
+		// original len as high. A proved equal low therefore
+		// yields equal valid result length and identical len-based
+		// bounds even if the inherited result cap can differ.
+		// This is deliberately not a capacity proof: printing the
+		// view, explicit capacity reads, explicit high/max reslices,
+		// and nonempty append remain subject to value().
+		if len(i.Places)!=0||i.BoundMask&^1!=0{return false}
+		want:=1;if i.BoundMask&1!=0{want++}
+		return len(i.Inputs)==want&&q.sameSlice(i.Inputs[0],ty)&&
+			q.bounds(i.Inputs[1:])&&q.lengthValue(i.Inputs[0])
 	case IRConvert:
 		if len(i.Inputs)!=1||len(i.Places)!=0{return false}
 		from,err:=e.valueType(i.Inputs[0]);if err!=nil{return false}
