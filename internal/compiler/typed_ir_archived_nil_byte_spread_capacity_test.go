@@ -29,9 +29,9 @@ func (v *View) Lower(key,dst []byte)([]byte,error){
         {"returned_alias","raw:=key","raw:=dst","",true},
         {"arbitrary_result","append(dst,raw...)","raw","",true},
         {"spread_with_non_nil_error","return append(dst,raw...),nil","return append(dst,raw...),Other","",true},
-        {"shadow_builtin","","","
+        {"shadow_builtin","","",`
 func append(dst []byte,raw ...byte)[]byte{return raw}
-",true},
+`,true},
         {"deferred_recovery","raw:=key","raw:=key;defer func(){_ = recover()}()","",true},
         {"named_results","([]byte,error){","(result []byte,err error){","",true},
     }{
