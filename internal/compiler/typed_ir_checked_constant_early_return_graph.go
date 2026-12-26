@@ -17,6 +17,65 @@ func(q *typedIRInstanceGraph) constantEarlyReturnOrdinaryGraph()bool{
     return q!=nil&&q.manualPlan==nil&&q.selectedSourceProgram==nil&&q.archiveCutObservation==nil&&len(q.localResourceCallbacks)==0
 }
 
+// Existing external startup ownership is not inferred from removing an
+// unreachable call. Canonical sync/atomic has a separate exact checked
+// source startup receipt; other external imports retain their previous
+// expansion if this tail could remove a real provider operation.
+// A tail of direct primitive print statements has no such call edge.
+func(q *typedIRInstanceGraph) constantEarlyReturnStartupSafe(proof *typedIRCheckedConstantEarlyReturnSource)bool{
+    if proof==nil{return false}
+    unknownExternal:=false
+    for _,pkg:=range q.order{
+        if pkg==nil||pkg.Type==nil{return false}
+        for _,dep:=range pkg.Type.Imports(){
+            if dep==nil{return false}
+            if q.packages[dep]!=nil{continue}
+            if dep.Path()=="sync/atomic"{
+                owner,e:=typedIRAtomicInt64CheckedOwner(dep)
+                if e==nil{
+                    if _,e=typedIRAtomicBoolCheckedOwner(dep,owner);e==nil{continue}
+                }
+            }
+            unknownExternal=true
+        }
+    }
+    if !unknownExternal{return true}
+    for _,stmt:=range proof.tail{
+        es,ok:=stmt.(*ast.ExprStmt)
+        if !ok{return false}
+        call,ok:=ast.Unparen(es.X).(*ast.CallExpr)
+        if !ok||call.Ellipsis.IsValid(){return false}
+        id,ok:=ast.Unparen(call.Fun).(*ast.Ident)
+        if !ok{return false}
+        obj:=proof.info.Uses[id]
+        if obj!=types.Universe.Lookup("print")&&obj!=types.Universe.Lookup("println"){return false}
+        for _,arg:=range call.Args{
+            t:=proof.info.TypeOf(arg)
+            if t==nil{return false}
+            if _,ok:=types.Unalias(t).(*types.Basic);!ok{return false}
+            safe:=true
+            ast.Inspect(arg,func(n ast.Node)bool{
+                if !safe{return false}
+                switch x:=n.(type){
+                case *ast.BasicLit,*ast.ParenExpr,*ast.UnaryExpr,*ast.BinaryExpr:
+                case *ast.Ident:
+                    use:=proof.info.Uses[x]
+                    switch v:=use.(type){
+                    case *types.Var,*types.Const:
+                        if v.Pkg()!=nil&&v.Pkg()!=proof.origin.Pkg(){safe=false}
+                    default:safe=false
+                    }
+                case nil:
+                default:safe=false
+                }
+                return safe
+            })
+            if !safe{return false}
+        }
+    }
+    return true
+}
+
 // Failure to match the source theorem leaves ordinary expansion exactly
 // as before. A matched theorem is installed only on the actual unique
 // generated nongeneric instance, after scanning its pure first guard.
@@ -28,10 +87,10 @@ func(q *typedIRInstanceGraph) selectConstantEarlyReturn(x *typedIRInstance)(*typ
     }
     if x.constantEarlyReturn!=nil{return nil,fmt.Errorf("duplicate checked ordinary constant-return graph proof")}
     proof,e:=typedIRCheckedConstantEarlyReturnSourceFor(x.Package.Info,x.Decl,x.Origin)
-    if e!=nil{return nil,nil}
+    if e!=nil||!q.constantEarlyReturnStartupSafe(proof){return nil,nil}
     actual,ok:=q.decls[x.Origin]
     ids:=q.byOrigin[x.Origin]
-    if proof==nil||!proof.matchesCheckedSource(x.Package.Info,x.Decl,x.Origin)||q.Instance(x.ID)!=x||
+    if proof==nil||!proof.matchesCheckedSource(x.Package.Info,x.Decl,x.Origin)||!q.constantEarlyReturnStartupSafe(proof)||q.Instance(x.ID)!=x||
         !ok||actual.p!=x.Package||actual.decl!=x.Decl||x.Origin.Origin()!=x.Origin||x.Signature==nil||
         !types.Identical(x.Signature,x.Origin.Type())||len(ids)!=1||ids[0]!=x.ID||
         len(q.refs[x.ID])!=0||len(q.closureIDs[x.ID])!=0||len(q.rangeIDs[x.ID])!=0||len(q.captured[x.ID])!=0{
@@ -42,7 +101,7 @@ func(q *typedIRInstanceGraph) selectConstantEarlyReturn(x *typedIRInstance)(*typ
 
 func(q *typedIRInstanceGraph) recordConstantEarlyReturn(x *typedIRInstance,proof *typedIRCheckedConstantEarlyReturnSource)error{
     if !q.constantEarlyReturnOrdinaryGraph()||x==nil||q.Instance(x.ID)!=x||x.constantEarlyReturn!=nil||
-        x.Package==nil||proof==nil||!proof.matchesCheckedSource(x.Package.Info,x.Decl,x.Origin)||
+        x.Package==nil||proof==nil||!proof.matchesCheckedSource(x.Package.Info,x.Decl,x.Origin)||!q.constantEarlyReturnStartupSafe(proof)||
         len(q.refs[x.ID])!=0||len(q.closureIDs[x.ID])!=0||len(q.rangeIDs[x.ID])!=0||len(q.captured[x.ID])!=0{
         return fmt.Errorf("different actual checked constant-return guard source demand")
     }
@@ -89,7 +148,7 @@ func typedIRCheckedConstantEarlyReturnForLowering(p *IRProgram,b *typedIRInstanc
         p.localSourceDisposition!=nil||p.privateInitializerPartition!=nil||p.archiveDisposableTerminal!=nil||p.archiveStartupPreview!=nil||
         x.InitOwner||x.External||x.Manual!=nil||x.LocalResource!=nil||len(x.Args)!=0||x.Origin==nil||x.Decl==nil||
         x.Package==nil||x.Package.Info==nil||x.Signature==nil||(x.Origin.Name()=="init"&&x.Signature.Recv()==nil)||!types.Identical(x.Signature,x.Origin.Type())||
-        !proof.matchesCheckedSource(x.Package.Info,x.Decl,x.Origin){
+        !proof.matchesCheckedSource(x.Package.Info,x.Decl,x.Origin)||!q.constantEarlyReturnStartupSafe(proof){
         return fail("same complete ordinary generated source instance")
     }
     actual,ok:=q.decls[x.Origin]
