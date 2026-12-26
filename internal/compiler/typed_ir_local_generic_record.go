@@ -261,6 +261,24 @@ func typedIRLocalGenericContains(t types.Type,nominals map[*types.TypeName]bool,
     return false
 }
 
+// Keep the exact source-origin recursion boundary ahead of memo
+// lookup. A previously completed type, or a containing warm type,
+// must not bypass an active same-origin expansion.
+func(s *typedIRSubstitution) activeLocalGenericExpansion(t types.Type)error{
+    if len(s.localGenericActive)==0{return nil}
+    for obj,active:=range s.localGenericActive{
+        if !active||obj==nil{continue}
+        typesByOrigin:=map[*types.TypeName]bool{obj:true}
+        for _,row:=range s.localGenericRows[obj]{
+            if row!=nil&&row.concrete!=nil&&row.concrete.Obj()!=nil{typesByOrigin[row.concrete.Obj()]=true}
+        }
+        if typedIRLocalGenericContains(t,typesByOrigin,map[types.Type]bool{}){
+            return fmt.Errorf("recursive local generic record expansion is not yet lowered")
+        }
+    }
+    return nil
+}
+
 const typedIRLocalGenericStorageRefusal = "local generic record requires proven ordinary local storage"
 
 // A newly materialized local generic nominal has exact checker
@@ -288,45 +306,67 @@ func validateTypedIRLocalGenericStorage(p *IRProgram,b *typedIRInstanceBindings)
             }
         }
     }
-    if len(nominals)==0{return nil}
-    goContains:=func(t types.Type)bool{return typedIRLocalGenericContains(t,nominals,map[types.Type]bool{})}
+    // Layout observations can disappear during the ordinary constant
+    // lowering, including when no concrete record row was materialized.
+    // Use checked original declarations, not the set of completed rows.
     for _,inst:=range graph.Instances(){
-        if inst==nil{return fmt.Errorf("missing actual selected generic instance")}
-        for _,arg:=range inst.Args{if goContains(arg){return fmt.Errorf("%s: type argument escapes the original outer instance",typedIRLocalGenericStorageRefusal)}}
-    }
-    // A type-only layout inspection can disappear from evaluated IR.
-    // Observe only the original checked query whose own operand
-    // includes a newly materialized nominal; other layout queries
-    // retain their existing behavior.
-    for _,inst:=range graph.Instances(){
-        if inst==nil||inst.Decl==nil||inst.Decl.Body==nil||inst.Package==nil||inst.Package.Info==nil||inst.sub==nil{continue}
+        if inst==nil||inst.Decl==nil||inst.Decl.Body==nil||inst.Package==nil||inst.Package.Info==nil||inst.sub==nil||inst.sub.localGenericProgram!=p{continue}
         rawOrigins:=map[*types.TypeName]bool{}
-        for obj,rows:=range inst.sub.localGenericRows{if len(rows)!=0{rawOrigins[obj]=true}}
+        for obj,owner:=range inst.sub.templateLocalOwners{
+            if obj==nil||owner!=inst.Decl{continue}
+            original,ok:=obj.Type().(*types.Named)
+            if !ok||original.Origin()!=original||typedIRParamLen(original.TypeParams())==0{continue}
+            if _,ok:=inst.sub.checkedLocalGenericOrigin(original);ok{rawOrigins[obj]=true}
+        }
         if len(rawOrigins)==0{continue}
+        observes:=func(t types.Type)bool{return typedIRLocalGenericContains(t,rawOrigins,map[types.Type]bool{})}
         var failure error
         ast.Inspect(inst.Decl.Body,func(n ast.Node)bool{
             if failure!=nil{return false}
             call,ok:=n.(*ast.CallExpr)
             if !ok{return true}
-            if _,layout:=typedIRGoLayoutCall(inst.Package,call);!layout{return true}
-            for _,arg:=range call.Args{
-                ast.Inspect(arg,func(raw ast.Node)bool{
-                    if failure!=nil{return false}
-                    expr,ok:=raw.(ast.Expr)
-                    if !ok||!inst.Package.Info.Types[expr].IsValue(){return true}
-                    rawType:=inst.Package.Info.TypeOf(expr)
-                    // Source-origin reachability only: this validation
-                    // must not materialize new types or change the
-                    // previously closed actual nominal row set.
-                    if typedIRLocalGenericContains(rawType,rawOrigins,map[types.Type]bool{}){
-                        failure=irUnsupported(p.SpanNode(call),typedIRLocalGenericStorageRefusal)
+            kind,layout:=typedIRGoLayoutCall(inst.Package,call)
+            if !layout{return true}
+            if len(call.Args)!=1{return false}
+            info:=inst.Package.Info
+            observed:=false
+            switch kind{
+            case typedIRGoSizeof,typedIRGoAlignof:
+                // The operand's checked result type, not arbitrary
+                // types inside its unevaluated expression, determines
+                // these layout observations.
+                observed=observes(info.TypeOf(call.Args[0]))
+            case typedIRGoOffsetof:
+                // Authenticate the checked field selection. The
+                // enclosing type and selected field path determine
+                // the offset; no runtime pointer is evaluated here.
+                if sel,ok:=ast.Unparen(call.Args[0]).(*ast.SelectorExpr);ok{
+                    if selection:=info.Selections[sel];selection!=nil&&selection.Kind()==types.FieldVal{
+                        current:=selection.Recv()
+                        observed=observes(current)
+                        for _,ordinal:=range selection.Index(){
+                            if current==nil{break}
+                            if ptr,ok:=types.Unalias(current).(*types.Pointer);ok{current=ptr.Elem()}
+                            record,ok:=types.Unalias(current).Underlying().(*types.Struct)
+                            if !ok||ordinal<0||ordinal>=record.NumFields(){break}
+                            current=record.Field(ordinal).Type()
+                            observed=observed||observes(current)
+                        }
                     }
-                    return failure==nil
-                })
+                }
             }
-            return failure==nil
+            if observed{failure=irUnsupported(p.SpanNode(call),typedIRLocalGenericStorageRefusal)}
+            // Go layout operands do not execute, so do not inspect
+            // nested expressions or bodies as independent queries.
+            return false
         })
         if failure!=nil{return failure}
+    }
+    if len(nominals)==0{return nil}
+    goContains:=func(t types.Type)bool{return typedIRLocalGenericContains(t,nominals,map[types.Type]bool{})}
+    for _,inst:=range graph.Instances(){
+        if inst==nil{return fmt.Errorf("missing actual selected generic instance")}
+        for _,arg:=range inst.Args{if goContains(arg){return fmt.Errorf("%s: type argument escapes the original outer instance",typedIRLocalGenericStorageRefusal)}}
     }
     contains:=map[IRTypeID]bool{}
     for _,t:=range p.Types[1:]{if goContains(t.Go){contains[t.ID]=true}}

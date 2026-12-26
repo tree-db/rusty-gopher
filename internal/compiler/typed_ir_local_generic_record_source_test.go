@@ -200,3 +200,54 @@ func main(){println(f(2))}
         }
     })}
 }
+
+func TestTypedIRLocalGenericRecordMemoIndependentActiveOriginSource(t *testing.T){
+    for _,row:=range []struct{name,prior,inner string}{
+        {"cold-direct","","Cell[int]"},
+        {"warm-direct","var warm Cell[int]; println(warm.value);","Cell[int]"},
+        {"cold-contained","","[]Cell[int]"},
+        {"warm-contained","var warm []Cell[int]; println(len(warm));","[]Cell[int]"},
+    }{t.Run(row.name,func(t *testing.T){
+        src:="package main\nfunc f[A any](a A) int { type Cell[B any] struct{ value B }; "+row.prior+" var nested Cell["+row.inner+"]; _=nested; return 1 }\nfunc main(){println(f(2))}\n"
+        root:=t.TempDir()
+        if e:=os.WriteFile(filepath.Join(root,"go.mod"),[]byte("module example.test/localgenericmemo\n\ngo 1.26.0\n"),0600);e!=nil{t.Fatal(e)}
+        if e:=os.WriteFile(filepath.Join(root,"main.go"),[]byte(src),0600);e!=nil{t.Fatal(e)}
+        p,e:=loadTypedIR(root,".","omit")
+        if e!=nil||p==nil||p.Compiler==nil{t.Fatal("actual legal checked nested ordinary source",e)}
+        b,e:=prepareTypedIRReachableFunctions(p)
+        if e==nil{e=lowerTypedIRInstances(p,b)}
+        if e==nil||!strings.Contains(e.Error(),"recursive local generic record expansion is not yet lowered")||len(p.Compiler.files["src/go/main.rs"])!=0{
+            t.Fatal("actual same-origin refusal independent of prior memo order",e)
+        }
+    })}
+}
+
+// Checked compile-time type observations only. No evaluated unsafe
+// operation, address calculation, generated binary or runtime.
+func TestTypedIRLocalGenericRecordCheckedLayoutObservationSource(t *testing.T){
+    rows:=[]struct{name,prior,query string;refuse bool}{
+        {"query-only","","unsafe.Sizeof(Cell[int]{})",true},
+        {"other-origin-only","type Other[B any] struct{ value B }; x:=Other[int]{value:3}; println(x.value);","unsafe.Sizeof(Cell[int]{})",true},
+        {"align-query-only","","unsafe.Alignof(Cell[int]{})",true},
+        {"offset-query-only","","unsafe.Offsetof(Cell[int]{}.value)",true},
+        {"unrelated-scalar-unevaluated-body","x:=Cell[int]{value:3}; println(x.value);","unsafe.Sizeof(func() int { return len([]Cell[int]{}) }())",false},
+    }
+    for _,row:=range rows{t.Run(row.name,func(t *testing.T){
+        src:="package main\nimport \"unsafe\"\nfunc f[A any](a A) uintptr { type Cell[B any] struct{ value B }; "+row.prior+" return "+row.query+" }\nfunc main(){println(f(2))}\n"
+        root:=t.TempDir()
+        if e:=os.WriteFile(filepath.Join(root,"go.mod"),[]byte("module example.test/localgenericlayoutquery\n\ngo 1.26.0\n"),0600);e!=nil{t.Fatal(e)}
+        if e:=os.WriteFile(filepath.Join(root,"main.go"),[]byte(src),0600);e!=nil{t.Fatal(e)}
+        p,e:=loadTypedIR(root,".","omit")
+        if e!=nil||p==nil||p.Compiler==nil{t.Fatal("actual legal checked layout source",e)}
+        b,e:=prepareTypedIRReachableFunctions(p)
+        if e!=nil||b==nil||b.Graph==nil{t.Fatal("actual selected source query graph",e)}
+        e=lowerTypedIRInstances(p,b)
+        if row.refuse{
+            if e==nil||!strings.Contains(e.Error(),typedIRLocalGenericStorageRefusal)||len(p.Compiler.files["src/go/main.rs"])!=0{
+                t.Fatal("actual checked layout type observation refused before emission",e)
+            }
+            return
+        }
+        if e!=nil{t.Fatal("actual unrelated layout result type remains supported",e)}
+    })}
+}

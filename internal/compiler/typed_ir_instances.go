@@ -711,12 +711,20 @@ func(q *typedIRInstanceGraph) interfaceMethodOrigin(fn *types.Func)*types.Func{
 }
 func(s *typedIRSubstitution) Type(t types.Type)(types.Type,error) {
 	if t==nil {return nil,fmt.Errorf("missing Go type")}
-	if x:=s.memo[t];x!=nil {return x,nil}
+	if err:=s.activeLocalGenericExpansion(t);err!=nil{return nil,err}
+	if x:=s.memo[t];x!=nil {
+        if err:=s.activeLocalGenericExpansion(x);err!=nil{return nil,err}
+        return x,nil
+    }
 	// An alias of an owned local nominal must reuse the same concrete
 	// placeholder/memo, including during recursive underlying expansion.
 	canonical:=types.Unalias(t)
-	if x:=s.memo[canonical];x!=nil{s.memo[t]=x;return x,nil}
+	if x:=s.memo[canonical];x!=nil{
+        if err:=s.activeLocalGenericExpansion(x);err!=nil{return nil,err}
+        s.memo[t]=x;return x,nil
+    }
 	r,err:=s.substitute(canonical)
+    if err==nil {err=s.activeLocalGenericExpansion(r)}
 	if err==nil {s.memo[t]=r;s.memo[canonical]=r}
 	return r,err
 }
