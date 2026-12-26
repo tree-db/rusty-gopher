@@ -41,12 +41,12 @@ func (o *Owner) Read(key []byte)([]byte,error){
         {"reverse_copy","copy(owned,out)","copy(out,owned)","",true},
         {"different_final_slice","return owned,nil","return out,nil","",true},
         {"extra_source_statement","copy(owned,out)","copy(owned,out);out=out[:0]","",true},
-        {"shadow_checked_len","","","
+        {"shadow_checked_len","","",`
 func len(x []byte)int{return 0}
-",true},
-        {"shadow_checked_copy","","","
+`,true},
+        {"shadow_checked_copy","","",`
 func copy(dst,src []byte)int{return 0}
-",true},
+`,true},
     }{
         t.Run(tc.name,func(t *testing.T){
             raw:=source
