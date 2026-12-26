@@ -179,10 +179,21 @@ func TestTypedIRSequentialAtomicPointerStableMethodBorrowCurrentBoundary(t *test
     for instance,rows:=range b.Graph.refs{for expression,ref:=range rows{
         if ref.Origin!=target.Origin&&ref.Instance!=method.Instance{continue}
         selector,ok:=expression.(*ast.SelectorExpr)
-        if instance!=main.Instance||!ok||sourceSelectors[p.SpanNode(selector)]!=selector||
+        if instance!=main.Instance||!ok||sourceSelectors[p.SpanNode(selector)]!=selector{
+            t.Fatal("unexpected actual source method target expression/owner")
+        }
+        // The reference's Indirect field is the Go checker's method
+        // selection indirection, not a dynamic callable classification.
+        // Authenticate it to the original checked selection rather
+        // than presuming a pointer receiver selection has false.
+        checked:=info.Selections[selector]
+        if checked==nil||checked.Kind()!=types.MethodVal||ref.Selection!=checked||
             ref.Origin!=target.Origin||ref.Instance!=method.Instance||ref.Kind!=typedIRBoundMethod||
-            ref.DynamicInterface||ref.Indirect||ref.Closure!=0{
-            t.Fatal("unexpected actual source method target reference")
+            ref.DynamicInterface||ref.Indirect!=checked.Indirect()||ref.Closure!=0||
+            ref.ReceiverMode!=typedIRPointerReceiver||ref.ReceiverBase!=selector.X||len(ref.ReceiverPath)!=0||
+            !types.Identical(ref.ReceiverType,receiver.Type())||!types.Identical(ref.DeclaredReceiver,receiver.Type()){
+            t.Fatalf("different actual checked original pointer method selection: kind=%v indirection=%v checker=%v receiver=%v",
+                ref.Kind,ref.Indirect,checked,ref.ReceiverMode)
         }
         refs++
     }}
@@ -203,8 +214,10 @@ func TestTypedIRSequentialAtomicPointerStableMethodBorrowCurrentBoundary(t *test
         }
         ref,ok:=b.Graph.Resolve(main.Instance,sourceSelector)
         if !ok||ref.Kind!=typedIRBoundMethod||ref.Origin!=target.Origin||ref.Instance!=method.Instance||
-            ref.DynamicInterface||ref.Indirect||ref.ReceiverMode!=typedIRPointerReceiver||ref.ReceiverBase!=sourceSelector.X||
-            len(ref.ReceiverPath)!=0||ref.Selection!=info.Selections[sourceSelector]{
+            ref.DynamicInterface||ref.ReceiverMode!=typedIRPointerReceiver||ref.ReceiverBase!=sourceSelector.X||
+            len(ref.ReceiverPath)!=0||ref.Selection!=info.Selections[sourceSelector]||ref.Selection==nil||
+            ref.Indirect!=ref.Selection.Indirect()||!types.Identical(ref.ReceiverType,receiver.Type())||
+            !types.Identical(ref.DeclaredReceiver,receiver.Type()){
             t.Fatal("actual original local receiver method selection")
         }
         id,ok:=sourceSelector.X.(*ast.Ident)
