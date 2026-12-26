@@ -110,6 +110,13 @@ func typedIRLocalGenericConcrete(p *IRProgram,t types.Type,active map[types.Type
         return typedIRLocalGenericConcrete(p,x.Underlying(),active)
     case *types.Pointer:return typedIRLocalGenericConcrete(p,x.Elem(),active)
     case *types.Slice:return typedIRLocalGenericConcrete(p,x.Elem(),active)
+    case *types.Array:
+        // Existing ordinary fixed-array value storage, including its
+        // element-wise value copy and indexed Place. Admit only a
+        // positive checked extent with a concrete finite component
+        // and a valid selected Go target layout.
+        return x.Len()>0&&typedIRLocalGenericConcrete(p,x.Elem(),active)&&
+            p.GoSizes!=nil&&p.GoSizes.Sizeof(x)>=0
     case *types.Struct:
         for j:=0;j<x.NumFields();j++{
             field:=x.Field(j)
