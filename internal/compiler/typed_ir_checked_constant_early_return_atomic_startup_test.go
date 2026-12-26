@@ -217,3 +217,66 @@ func Live(){println("live")}
         })
     }
 }
+
+// Pruning a local or indirect wrapper would erase its only actual stock
+// provider demand, but the pruned tail itself does not reference the
+// canonical stock callable. Keep the ordinary source expansion instead.
+func TestTypedIRCheckedConstantEarlyReturnTransitiveAtomicTailKeepsExpansion(t *testing.T){
+    typedIRConstantEarlyReturnRequireAtomicProfile(t,false)
+    for _,tc:=range []struct{name,tail string}{
+        {"direct_local","helper()"},
+        {"indirect_local","run:=helper;run()"},
+    }{
+        t.Run(tc.name,func(t *testing.T){
+            root:=t.TempDir()
+            if e:=os.WriteFile(filepath.Join(root,"go.mod"),[]byte("module example.test/atomictransitive\n\ngo 1.26.0\n"),0600);e!=nil{t.Fatal(e)}
+            raw:=`package main
+import "sync/atomic"
+var counter uint64
+func helper(){atomic.AddUint64(&counter,1)}
+func disabled(){if true{return};`+tc.tail+`}
+func main(){disabled();println(counter)}
+`
+            if e:=os.WriteFile(filepath.Join(root,"main.go"),[]byte(raw),0600);e!=nil{t.Fatal(e)}
+            p,e:=loadTypedIR(root,".","omit")
+            if e!=nil||p==nil{t.Fatal("actual checked transitive atomic source",e)}
+            b,e:=prepareTypedIRReachableFunctions(p)
+            if e!=nil||b==nil||b.Graph==nil{t.Fatal("actual complete ordinary transitive graph",e)}
+            pkg:=p.Compiler.pkgs["example.test/atomictransitive"]
+            if pkg==nil||pkg.Type==nil||len(pkg.Type.Imports())!=1{t.Fatal("actual checked atomic source importer")}
+            dep:=pkg.Type.Imports()[0]
+            disabled,_:=pkg.Type.Scope().Lookup("disabled").(*types.Func)
+            helper,_:=pkg.Type.Scope().Lookup("helper").(*types.Func)
+            ids,helpers:=b.Graph.byOrigin[disabled],b.Graph.byOrigin[helper]
+            if len(ids)!=1||len(helpers)!=1||b.Graph.Instance(ids[0]).constantEarlyReturn!=nil{t.Fatal("actual transitive callable source demand was pruned")}
+            add,_:=dep.Scope().Lookup("AddUint64").(*types.Func)
+            addIDs:=b.Graph.byOrigin[add]
+            if add==nil||len(addIDs)!=1||!b.Graph.Instance(addIDs[0]).External{t.Fatal("actual canonical stock operation demand lost")}
+            if e=lowerTypedIRInstances(p,b);e!=nil{t.Fatal(e)}
+            if e=verifyTypedIR(p);e!=nil{t.Fatal(e)}
+            if proof,e:=typedIRCheckedConstantEarlyReturnIRFor(p,b,p.Function(b.functions[ids[0]]));e!=nil||proof!=nil{
+                t.Fatal("unexpected reduced source/IR proof",e)
+            }
+            inventory,e:=collectTypedIRInterfaceInventory(p,b)
+            if e!=nil{t.Fatal(e)}
+            roots,e:=inventory.localRoots()
+            if e!=nil||len(roots)!=0{t.Fatal("unexpected local roots",e)}
+            planner,e:=inventory.finish()
+            if e!=nil{t.Fatal(e)}
+            stock,e:=prepareTypedIRStock(planner,b)
+            if e!=nil||stock==nil||stock.atomics==nil{t.Fatal("actual retained canonical atomic provider",e)}
+            atomic:=stock.atomics
+            if atomic.stock!=dep||len(atomic.startupOnlyOwners)!=0||!atomic.owners[pkg.Type]||
+                len(atomic.usedBy)==0||!atomic.ownsStandardImport(pkg.Type,dep)||atomic.recheckSource()!=nil{
+                t.Fatal("retained actual atomic runtime ownership, not synthetic startup-only authority")
+            }
+            roots,e=planner.dynamicMethodRoots()
+            if e!=nil||len(roots)!=0{t.Fatal("unexpected dynamic roots",e)}
+            if e=b.Graph.AddRoots(roots);e!=nil{t.Fatal(e)}
+            if e=b.AddConcreteBodies();e!=nil{t.Fatal(e)}
+            if e=planner.bindDynamicMethods(b);e!=nil{t.Fatal(e)}
+            if e=verifyTypedIR(p);e!=nil{t.Fatal(e)}
+            if e=emitTypedIR(p,planner);e!=nil{t.Fatal("actual ordinary retained transitive atomic emitted Rust",e)}
+        })
+    }
+}

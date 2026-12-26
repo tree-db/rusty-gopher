@@ -44,7 +44,24 @@ func(q *typedIRInstanceGraph) constantEarlyReturnStartupSafe(proof *typedIRCheck
             if dep.Path()=="sync/atomic"{
                 owner,e:=typedIRAtomicInt64CheckedOwner(dep)
                 if e==nil{
-                    if _,e=typedIRAtomicBoolCheckedOwner(dep,owner);e==nil{continue}
+                    if _,e=typedIRAtomicBoolCheckedOwner(dep,owner);e==nil{
+                        // The source-only receipt belongs to this importer,
+                        // not to the whole program. A local/indirect tail
+                        // can remove the last transitive runtime operation;
+                        // retain its old expansion unless an exact same-
+                        // importer canonical tail independently supplies
+                        // the existing startup-only source credential.
+                        covered:=proof.origin!=nil&&proof.origin.Pkg()==pkg.Type&&
+                            typedIRCheckedConstantEarlyReturnAtomicTailRef(proof,dep)
+                        for _,x:=range q.instances{
+                            if covered{break}
+                            if x==nil||x.Package!=pkg||x.constantEarlyReturn==nil||x.Origin==nil||x.Decl==nil{continue}
+                            checked:=x.constantEarlyReturn
+                            if checked.matchesCheckedSource(pkg.Info,x.Decl,x.Origin)&&
+                                typedIRCheckedConstantEarlyReturnAtomicTailRef(checked,dep){covered=true}
+                        }
+                        if covered{continue}
+                    }
                 }
             }
             unknownExternal=true
