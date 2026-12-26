@@ -117,6 +117,8 @@ func loadTypedIROwnedArchivedObserverOnlyPrevious(path,primarySHA,ownershipSHA s
  b.OriginalEntryRustSHA256!=physical["src/main.rs"].SHA256||b.SourceMappingSHA256!=physical["go2rust-manifest.json"].SHA256||
  b.CargoManifestSHA256!=physical["Cargo.toml"].SHA256||b.CargoLockSHA256!=physical["Cargo.lock"].SHA256||len(b.Hand)==0||len(b.Generated)==0||len(b.Assets)==0{return fail("exact prior root/mapping/cargo and ownership roles")}
  if e=typedIROwnedArchivedObserverOnlyPreviousSourceRows(a,b);e!=nil{return nil,e}
+ mappingRaw,e:=os.ReadFile(filepath.Join(path,"go2rust-manifest.json"));if e!=nil{return nil,e}
+ if e=typedIROwnedArchivedObserverOnlyPreviousMapping(mappingRaw,b.SourceFiles,pr);e!=nil{return nil,e}
  if e=typedIROwnedArchivedObserverOnlyPreviousPlan(a,b);e!=nil{return nil,e}
  root,e:=os.ReadFile(filepath.Join(path,"src/main.rs"));if e!=nil{return nil,e};lastEnd,lastIndex:=-1,-1
  for _,row:=range b.StartupRust{if row.NativeIndex<0||row.NativeIndex<lastIndex||row.Package==""||row.Kind==""||row.Start<0||row.Start<lastEnd||row.End<=row.Start||row.End>len(root)||typedIRManualDigest(root[row.Start:row.End])!=row.SHA256{return fail("exact prior physical startup Rust spans")};lastEnd=row.End;lastIndex=row.NativeIndex}
@@ -138,6 +140,54 @@ func typedIROwnedArchivedObserverOnlyPreviousSourceRows(a *typedIROwnedArchiveLi
  for i,row:=range a.SourceFiles{ k:=key(row);if row.Package==""||row.GoFile==""||prior[k].GoFile!=""||!typedIRManualCanonicalDigest(row.GoSHA256)||i>0&&a.SourceFiles[i-1].GoFile>=row.GoFile{return fmt.Errorf("different prior canonical primary source order or roster")};prior[k]=row }
  for i,row:=range b.SourceFiles{ k:=key(row);if row.Package==""||row.GoFile==""||owned[k].GoFile!=""||i>0&&key(b.SourceFiles[i-1])>=k{return fmt.Errorf("different prior canonical ownership source order or roster")};owned[k]=row }
  if len(prior)==0||!reflect.DeepEqual(prior,owned)||!reflect.DeepEqual(a.RunnableStartupRust,b.StartupRust){return fmt.Errorf("different exact prior full source rows or startup span ownership")}
+ return nil
+}
+
+// The trusted raw ownership digest and physical map SHA do not alone
+// establish consistency of provenance. Rejoin the previous emitted
+// mapping's exact checked Go/Rust/package/role/source-digest rows and
+// complete selected/unselected inventory to the independently agreeing
+// primary and ownership ledgers, just as the first emitter does.
+func typedIROwnedArchivedObserverOnlyPreviousMapping(raw []byte,sources []typedIROwnedArchiveLibrarySourceFile,
+ physical map[string]typedIROwnedArchiveLibraryPhysicalFile)error{
+ fail:=func(reason string)error{return fmt.Errorf("different actual prior observer-only source mapping: %s",reason)}
+ mapRow:=physical["go2rust-manifest.json"]
+ if mapRow.Path!="go2rust-manifest.json"||mapRow.Role!="compiler_generated_source_mapping"||mapRow.SHA256!=typedIRManualDigest(raw)||mapRow.Bytes!=len(raw){return fail("exact physical source mapping bytes and role")}
+ type mappingRow struct{Go string `json:"go"`;Rust string `json:"rust"`;Package string `json:"package"`;Role string `json:"role"`;SHA256 string `json:"sha256"`}
+ var mapping struct{Schema string `json:"schema"`;Backend string `json:"backend"`;Files []mappingRow `json:"files"`;NotSelected []string `json:"not_selected"`}
+ if err:=typedIROwnedArchivedObserverOnlyPriorDecode(raw,&mapping);err!=nil{return err}
+ if mapping.Schema!="go2rust-manifest/v1"||mapping.Backend!="typed-ir-bounded-observer-only-experiment"||mapping.Files==nil||mapping.NotSelected==nil{return fail("exact closed observer-only mapping schema")}
+ sourceByFile:=map[string]typedIROwnedArchiveLibrarySourceFile{}
+ counterparts,wantUnselected:=map[string]bool{},map[string]bool{}
+ for _,row:=range sources{
+  key:=row.Package+"\x00"+row.GoFile
+  if !typedIRProjectIdentity(row.Package)||!typedIRProjectRelative(row.GoFile)||!typedIRManualCanonicalDigest(row.GoSHA256)||sourceByFile[key].GoFile!=""{return fail("unique actual checked source inventory")}
+  switch row.Status{
+  case "actual_bounded_runnable_source_counterpart":
+   leaf:=physical[row.RustPath]
+   if !typedIRProjectRelative(row.RustPath)||counterparts[row.RustPath]||leaf.Path!=row.RustPath||leaf.Role!="compiler_generated_original_source_counterpart"||
+    leaf.Bytes<=0||!typedIRManualCanonicalDigest(leaf.SHA256){return fail("exact prior generated source counterpart physical role")}
+   counterparts[row.RustPath]=true
+  case "source_checked_no_actual_generated_runnable_frame":
+   if row.RustPath!=""||wantUnselected[row.GoFile]{return fail("exact unselected original source row")}
+   wantUnselected[row.GoFile]=true
+  default:return fail("unknown original checked source disposition")
+  }
+  sourceByFile[key]=row
+ }
+ if len(counterparts)==0||len(mapping.Files)!=len(counterparts){return fail("complete actual prior generated source mapping")}
+ for path,row:=range physical{if row.Role=="compiler_generated_original_source_counterpart"&&!counterparts[path]{return fail("unowned prior physical counterpart")}}
+ mapped,unselected:=map[string]bool{},map[string]bool{}
+ for _,row:=range mapping.Files{
+  key:=row.Package+"\x00"+row.Go;source:=sourceByFile[key]
+  if mapped[key]||row.Role!="bounded_runnable_source"||source.Status!="actual_bounded_runnable_source_counterpart"||
+   source.RustPath!=row.Rust||source.GoSHA256!=row.SHA256{return fail("actual exact prior source counterpart mapping")}
+  mapped[key]=true
+ }
+ for _,path:=range mapping.NotSelected{
+  if unselected[path]||!wantUnselected[path]{return fail("actual exact prior unselected source mapping")};unselected[path]=true
+ }
+ if len(unselected)!=len(wantUnselected){return fail("complete actual prior unselected source roster")}
  return nil
 }
 
