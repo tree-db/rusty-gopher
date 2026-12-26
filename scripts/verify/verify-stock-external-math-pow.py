@@ -53,6 +53,24 @@ LOG_VARIANT_LEAVES["go_native_log_variants"] = "24f3a4cdc9aa00ba96aa8bb8e400edda
 ERF_RUNTIME_LEAVES = BASE["RUNTIMES"] | {"go_native_erf": "a0c7464d673559c0daafc7ce5b326aebbf3dd58c43843f9f1963023792b97fa7"}
 ERF_NOTICE = "GO-STOCK-ERF.txt"
 ERF_NOTICE_SHA = "2364c35c88ddf53e95e63789587b2825800fd4cd9daafcf34eef5c21fa9f4621"
+ERFINV_NOTICE = "GO-STOCK-ERFINV.txt"
+ERFINV_NOTICE_SHA = "5915bb73c5daba39c968d48779945bbc7b81a110fb2a561a9f7ecc51762fd635"
+ERFINV_ROOTS = ("TestErfinv", "TestErfcinv")
+ERFINV_RUNTIME_LEAVES = ERF_RUNTIME_LEAVES | {"go_native_erfinv":"e192eb1c62b8153955e676a75c8085f1c1f88225e619641ee34fdb30d86f9e1d"}
+ERFINV_PINS = {
+    "erfinv.go":"becf9ccd6869b7035b79d8f4902286134b8a55e73747cca78bf787a66512e6da",
+    "sqrt.go":"c7e036d1511bea94992014f9b8c9259e5737c385cdd5135db9092369250d4a94",
+    "const.go":"859fedd369b0359b356ee4c54345a8d528e8a19f69c2eb93e7256a073689fe5c",
+    "log.go":"d8675d3d9c665ec0db5cc15478c03efb244301bfa1268d02ae1861bf6f2812ab",
+    "log_asm.go":"92751cae986507de5d497b53d6d5459e84b4afc22e83cdd504e13d99997dfb74",
+    "log_amd64.s":"5764160fdc45d72cc258a67034fefda930857a34d68d667dbb0bf73fd0e0e88b",
+    "erf.go":"31cba8a8f66d6081eb393b85e6a0d2a3737ebb3fc3fb192867e393a2907c0c8c",
+    "stubs.go":"191ed067c7368ec75c25d1f7298720e14bbe7280230aa4d6ae5f791a77452015",
+    "exp.go":"75d415ac8eca1afc796cd621b393153ff82d342c24f5b391dfdd6a6e70303f2b",
+    "exp_asm.go":"152874757ad993e65449015bcc5e7a494c8b5139e6774f89b9c6c43a15414cda",
+    "exp_amd64.go":"4c01fe9e09324bf28d617f81ace0ad03f3bf1cbd72930a772d18762fbffb32a5",
+    "exp_amd64.s":"6b0b9ca5b73d27e457fa3ce283dec9fdbc8411ac3b28afe262059330c32e9980",
+}
 BESSEL_PINS = {
     "j0.go": "8d226442c38eeb79e5273980fc5d94f0ba9d4c4407d0e9a7e8db45838fc128f8",
     "j1.go": "599ddf54522dd0cf19e3cdcee1298a5ca98eaa529e6e647fb8311373f5bef1fa",
@@ -78,6 +96,20 @@ def bessel_scope(op, tables, rows, calls, diagnostics, helper, peers=0, inf=Fals
 
 
 SCOPES = {
+    "TestErfinv": {
+        "tables":[("vf",10,1),("erfinv",10,1),("vferfinvSC",6,1),("erfinvSC",6,1)],
+        "rows":{"ordinary":10,"special":6,"forward_round_trip":180,"inverse_round_trip":180},
+        "operation":"Erf","calls":2,"inverse":"Erfinv","inverse_calls":4,"peers":0,"float_formats":12,
+        "adapters":{"math.Erf (pinned Go kernel with startup-selected Exp)","math.Erfinv (pinned Go kernel with stock Log)","math.Log"},
+        "helpers":("g_alike","g_tolerance","g_close","g_veryclose"),"leaves":ERFINV_RUNTIME_LEAVES,
+    },
+    "TestErfcinv": {
+        "tables":[("vf",10,1),("erfinv",10,1),("vferfcinvSC",6,1),("erfcinvSC",6,1)],
+        "rows":{"ordinary":10,"special":6,"forward_round_trip":180,"inverse_round_trip":180},
+        "operation":"Erfc","calls":2,"inverse":"Erfcinv","inverse_calls":4,"peers":0,"float_formats":12,
+        "adapters":{"math.Erfc (pinned Go kernel with startup-selected Exp)","math.Erfcinv (pinned Go kernel with stock Log)","math.Log"},
+        "helpers":("g_alike","g_tolerance","g_close","g_veryclose"),"leaves":ERFINV_RUNTIME_LEAVES,
+    },
     "TestFMA": {
         "tables": [("fmaC",47,4)],
         "rows": {"original_table_rows":47,"direct_per_row":1,"portable_per_row":1},
@@ -210,7 +242,8 @@ def original_selection(data, stock, root):
     lgamma = root == "TestLgamma"
     bessel = scope.get("bessel", False)
     scale = root in ("TestFrexp", "TestLdexp", "TestModf", "TestCopysign")
-    erf_family = root in ("TestErf", "TestErfc")
+    inverse = root in ERFINV_ROOTS
+    erf_family = root in ("TestErf", "TestErfc") or inverse
     fma = root == "TestFMA"
     cpu_owned = power or gamma or erf_family
     log_variant = not (cpu_owned or lgamma or bessel or scale or fma)
@@ -233,6 +266,11 @@ def original_selection(data, stock, root):
     assert proof.get("stock_log_peer_calls", 0) == scope["peers"]
     assert proof.get("startup_owned_gamma_calls", 0) == (scope["calls"] if gamma else 0)
     assert proof.get("startup_owned_erf_calls", 0) == (scope["calls"] if erf_family else 0)
+    if inverse:
+        assert proof.get("native_erfinv_calls") == scope["inverse_calls"]
+        assert proof.get("native_erfinv_operation") == scope["inverse"].lower()
+    else:
+        assert not proof.get("native_erfinv_calls") and not proof.get("native_erfinv_operation")
     assert proof.get("native_fma_direct_calls", 0) == int(fma)
     assert proof.get("native_fma_portable_value_calls", 0) == int(fma)
     assert proof.get("read_only_table_ranges", 0) == int(gamma or fma)
@@ -249,6 +287,8 @@ def original_selection(data, stock, root):
         required_adapters.add("math." + scope["operation"])
     else:
         assert sha(data[("licenses",ERF_NOTICE)]) == ERF_NOTICE_SHA
+        if inverse:
+            assert sha(data[("licenses",ERFINV_NOTICE)]) == ERFINV_NOTICE_SHA
     assert required_adapters <= set(float_report["adapters"])
     decimal = json.loads(data[("go2rust-go-shortest-float-profile.json",)])
     assert len(decimal["compiler_source_sha256"]) >= 6
@@ -296,6 +336,25 @@ def original_selection(data, stock, root):
         elif erf_family:
             call = b"crate::go_native_erf::" + scope["operation"].lower().encode() + b"_with_exp("
             assert body.count(b"_g_stock_exp_startup.exp(_g_stock_exp_argument)") == scope["calls"]
+            if inverse:
+                inverse_call=b"crate::go_native_erfinv::"+scope["inverse"].lower().encode()+b"("
+                assert body.count(inverse_call)==scope["inverse_calls"]
+                assert body.count(b"let _g_native_erfinv_x: f64 = ")==scope["inverse_calls"]
+                assert body.count(b", crate::go_native_log::log_amd64)") == scope["inverse_calls"]
+                # Both opposite genuine round-trip compositions, not
+                # operation names detached from their live argument.
+                assert body.count(b"let _g_native_erfinv_x: f64 = "+call)==1
+                assert body.count(call+b"{ let _g_native_erfinv_x: f64 = ")==1
+                start = b"bfeccccccccccccd" if root == "TestErfinv" else b"3fb999999999999a"
+                stop = b"3feccccccccccccd" if root == "TestErfinv" else b"3ffe666666666666"
+                step = b"3f847ae147ae147b"
+                # Current legacy binary64 loop emitter preserves both
+                # original local initialization/condition/post steps.
+                # The repeated binary64 addition reaches 180 iterations
+                # before the condition goes false, not an integer grid.
+                assert body.count(start)>=2 and body.count(stop)>=2
+                assert len([l for l in body.splitlines() if b"while " in l and b"g_x" in l and stop in l and b"<=" in l])==2
+                assert len([l for l in body.splitlines() if b"g_x" in l and step in l and b"+" in l])==2
         elif bessel:
             call = b"crate::go_native_bessel_bindings::" + scope["operation"].lower().encode() + b"("
             pair = data[("src","go_native_bessel_bindings.rs")]
@@ -347,7 +406,7 @@ def original_selection(data, stock, root):
 
 def snapshot_for_root(project, root):
     frozen = snapshot(project)
-    if root not in ("TestErf", "TestErfc"):
+    if root not in ("TestErf", "TestErfc", *ERFINV_ROOTS):
         return frozen
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY
     base = os.open(project, flags)
@@ -364,7 +423,25 @@ def snapshot_for_root(project, root):
             os.close(notes)
     finally:
         os.close(base)
-    return frozen | {("licenses",ERF_NOTICE):raw}
+    frozen = frozen | {("licenses",ERF_NOTICE):raw}
+    if root not in ERFINV_ROOTS:
+        return frozen
+    base = os.open(project,flags)
+    try:
+        notes = os.open("licenses",flags,dir_fd=base)
+        try:
+            with os.fdopen(os.open(ERFINV_NOTICE,os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,dir_fd=notes),"rb") as stream:
+                meta=os.fstat(stream.fileno())
+                assert stat.S_ISREG(meta.st_mode) and meta.st_nlink==1 and meta.st_size==1567
+                raw=stream.read(1568)
+                after=os.fstat(stream.fileno())
+                assert len(raw)==1567 and sha(raw)==ERFINV_NOTICE_SHA
+                assert (meta.st_ino,meta.st_size,meta.st_mtime_ns)==(after.st_ino,after.st_size,after.st_mtime_ns)
+        finally:
+            os.close(notes)
+    finally:
+        os.close(base)
+    return frozen | {("licenses",ERFINV_NOTICE):raw}
 
 
 class OwnedScaleCapture(Capture):
@@ -395,7 +472,7 @@ def qualify(args, capture):
     evidence, compiler = args.evidence.resolve(), args.binary.resolve(strict=True)
     root = args.root
     scope = SCOPES[root]
-    modes = MODES if root in ("TestPow","TestGamma","TestErf","TestErfc","TestFMA") else {"host": ""}
+    modes = MODES if root in ("TestPow","TestGamma","TestErf","TestErfc","TestFMA",*ERFINV_ROOTS) else {"host": ""}
     evidence.mkdir(mode=0o700)
     with tempfile.TemporaryDirectory(prefix="rg-stock-unit-math-") as tmp:
         work = Path(tmp).resolve()
@@ -423,6 +500,8 @@ def qualify(args, capture):
         provider_pins = (LGAMMA_PROVIDER if root == "TestLgamma" else BESSEL_PINS if scope.get("bessel")
                          else FMA_PINS if root == "TestFMA"
                          else SCALE_PINS if root in ("TestFrexp", "TestLdexp", "TestCopysign") else {})
+        if root in ERFINV_ROOTS:
+            provider_pins = ERFINV_PINS
         if root == "TestModf":
             provider_pins = SCALE_PINS | {"modf.go": "03f1cdef8c6a368d60a88a90edf5e0b1720f3789a068a6b74b840c28c9bb037d"}
         provider_inputs = {n:pin(original/"src"/"math"/n,h) for n,h in provider_pins.items()}
@@ -541,7 +620,7 @@ def main():
     args = p.parse_args()
     # Old external unit invocations retain their existing path. The
     # new scopes share one live private output and group-custody adapter.
-    bounded_roots = ("TestModf", "TestCopysign", "TestFMA")
+    bounded_roots = ("TestModf", "TestCopysign", "TestFMA", *ERFINV_ROOTS)
     if args.root not in bounded_roots:
         if args.cleanup_marker is not None:
             p.error("cleanup-marker is only for a selected bounded stock unit")

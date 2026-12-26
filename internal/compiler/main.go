@@ -7246,6 +7246,7 @@ func (c *Compiler) emit() {
 	c.collectNativeStockTrig()
 	c.prepareStockExternalBessel()
 	c.prepareStockExternalLgamma()
+	c.prepareStockExternalErfinv()
 	c.collectAnonymousTestScalarTableOrder()
 	c.collectBitsTrailingZeros8Order()
 	c.collectNativeBitCountOrder()
@@ -8468,6 +8469,7 @@ func (c *Compiler) emit() {
 	c.emitExternalMathGammaRuntime(&top)
 	c.emitExternalMathBesselRuntime(&top)
 	c.emitExternalMathLgammaRuntime(&top)
+	c.emitExternalMathErfinvRuntime(&top)
 	if c.usesDefaultFloatPrint32 || c.usesDefaultFloatPrint64 {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], defaultFloatPrintRuntime...)
 	}

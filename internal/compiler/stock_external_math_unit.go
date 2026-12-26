@@ -248,6 +248,8 @@ func (c *Compiler) loadStockExternalMathUnit(primary *Package, tested map[string
 		Calls int `json:"owned_math_calls"`
 		PowerCalls int `json:"startup_owned_power_calls"`
 		ErfCalls int `json:"startup_owned_erf_calls,omitempty"`
+		ErfinvCalls int `json:"native_erfinv_calls,omitempty"`
+		ErfinvOperation string `json:"native_erfinv_operation,omitempty"`
 		GammaCalls int `json:"startup_owned_gamma_calls,omitempty"`
 		BesselOp string `json:"stock_bessel_operation,omitempty"`
 		BesselCalls int `json:"native_bessel_calls,omitempty"`
@@ -263,7 +265,7 @@ func (c *Compiler) loadStockExternalMathUnit(primary *Package, tested map[string
 		Signbits int `json:"non_nan_signbit_calls"`
 		ImportDigest string `json:"ordinary_stock_dependency_sources_sha256"`
 	}{"go2rust-stock-external-math/v1", "one unchanged original external selected unit over an opaque native math owner; not a production or complete Go package qualification",
-		rootsSelection, nil, len(m.mathCalls), len(m.powers), len(m.erfs), m.gammaCallCount(), m.besselOp, len(m.besselCalls), len(m.lgammaCalls), m.scaleOperation, len(m.scaleCalls), m.fmaCallCount(), m.fmaCallCount(), len(m.ranges), m.logVariant, len(m.logCalls), len(m.logPeers), len(m.signbits), deps}
+		rootsSelection, nil, len(m.mathCalls), len(m.powers), len(m.erfs), len(m.erfInverses), m.erfInverseOperation, m.gammaCallCount(), m.besselOp, len(m.besselCalls), len(m.lgammaCalls), m.scaleOperation, len(m.scaleCalls), m.fmaCallCount(), m.fmaCallCount(), len(m.ranges), m.logVariant, len(m.logCalls), len(m.logPeers), len(m.signbits), deps}
 	for _, table := range m.order {
 		width := 1
 		if a, ok := table.elem.(*types.Array); ok {
@@ -356,6 +358,7 @@ func (e Emitter) externalMathUnitCall(n *ast.CallExpr) string {
 	if f == nil {
 		return ""
 	}
+	if q.erfInverses[n]==f{return e.externalMathErfinv(n,f)}
 	if q.lgammaCalls[n] == f {
 		return e.externalMathLgamma(n, f)
 	}

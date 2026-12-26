@@ -119,6 +119,10 @@ func (c *Compiler) recordFloatProfile() {
 		}
 	}
 
+	for _,name:=range []string{"Erfinv","Erfcinv"}{
+		if c.exactFloatMath[name]{adapters=append(adapters,"math."+name+" (pinned Go kernel with stock Log)")}
+	}
+
 	var hostTrig []string
 	for _, name := range []string{"Asin", "Atan", "Cos", "Sin", "Tan"} {
 		if c.exactFloatMath[name] {

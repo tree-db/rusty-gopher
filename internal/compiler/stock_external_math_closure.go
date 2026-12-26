@@ -30,6 +30,9 @@ type stockExternalMathPlan struct {
 	signbits  map[*ast.CallExpr]bool
 	powers    map[*ast.CallExpr]string
 	erfs      map[*ast.CallExpr]string
+	erfInverses map[*ast.CallExpr]*types.Func
+	erfInverseOperation string
+	erfinv *stockExternalMathErfinv
 	inputs    map[string][]byte
 	initOrdinals map[ast.Expr]int // held only during the full eager-effect census
 	gamma *stockExternalMathGamma
@@ -70,7 +73,7 @@ func (c *Compiler) planStockExternalMath(p *Package, stock *types.Package, root 
 		functions: map[*ast.FuncDecl]bool{}, tables: map[*types.Var]*externalMathTable{},
 		indexes: map[*ast.IndexExpr]*externalMathTable{}, lengths: map[*ast.CallExpr]*externalMathTable{},
 		mathCalls: map[*ast.CallExpr]*types.Func{}, signbits: map[*ast.CallExpr]bool{}, powers: map[*ast.CallExpr]string{},
-		ranges: map[*ast.RangeStmt]*externalMathTable{}, erfs: map[*ast.CallExpr]string{},
+		ranges: map[*ast.RangeStmt]*externalMathTable{}, erfs: map[*ast.CallExpr]string{}, erfInverses: map[*ast.CallExpr]*types.Func{},
 		besselCalls: map[*ast.CallExpr]*types.Func{},
 		scalarRecords: map[*types.Named]*ast.TypeSpec{}, keptRowTypes: map[*ast.TypeSpec]bool{},
 		lgammaCalls: map[*ast.CallExpr]*types.Func{},
@@ -223,6 +226,8 @@ func (c *Compiler) planStockExternalMath(p *Package, stock *types.Package, root 
 						}
 						erfOperation = operation
 						out.erfs[x] = operation
+					} else if fn == root && out.noteStockExternalErfinv(c,x,f) {
+						// Complete original forward/inverse round-trip pairs.
 					} else if f.Name() == "Gamma" && fn == root && out.noteGamma(c, x, f) {
 						// Only the exact tested root consumes native Gamma's early Exp/Pow mode.
 					} else if fn == root && out.noteExternalMathLgamma(c, x, f) {
