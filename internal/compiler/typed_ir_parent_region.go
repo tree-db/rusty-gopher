@@ -357,7 +357,7 @@ func prepareTypedIRParentRegionCandidate(p *IRProgram,q *typedIRInterfacePlanner
  hasGlobal:=len(p.Packages[1].Globals)+len(p.Packages[1].InitOrder)+len(p.Packages[1].InitFuncs)!=0
  for _,s:=range p.Symbols[1:]{if s.Kind==IRSymbolVar&&(s.Global||s.External){hasGlobal=true}}
  if hasGlobal{
-  var ok bool;globals,ok=typedIRRegionGlobalRoots(p,src);if !ok{return nil}
+  var ok bool;globals,ok=typedIRRegionGlobalRoots(p,src,b);if !ok{return nil}
  }
  mixed:=map[*IRFunction]bool{entry:true}
  if globals!=nil&&globals.init!=nil{

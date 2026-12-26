@@ -172,6 +172,7 @@ func prepareTypedIRWorkerGlobalsWithRegion(p *IRProgram,q *typedIRInterfacePlann
             if actual!=obj{continue}
             // Only uses that are independently tied to an emitted lexical owner.
             var f *IRFunction
+            var lexicalOwner ast.Node
             for n:=ast.Node(use);n!=nil;n=parents[n]{
                 if body,yes:=n.(*ast.BlockStmt);yes&&len(byBody[body])!=0{
                     if len(byBody[body])!=1{return nil,false}
@@ -180,8 +181,11 @@ func prepareTypedIRWorkerGlobalsWithRegion(p *IRProgram,q *typedIRInterfacePlann
                 if mixedInit!=nil&&calls.startupShared(id)&&initExpr[n]{f=mixedInit;break}
                 if headerInit!=nil&&headerRHS[n]{f=headerInit;break}
                 if regionInit!=nil&&region.startupShared(id)&&regionRHS[n]{f=regionInit;break}
+                switch n.(type){case *ast.FuncDecl,*ast.FuncLit:lexicalOwner=n;goto ownerFound}
             }
-            if f==nil{return nil,false}
+        ownerFound:
+            if f==nil{if typedIRGlobalUnemittedLexicalOwner(p,q.familyBindings,owner,parents,lexicalOwner){continue};return nil,false}
+            if typedIRFoldedGlobalUse(p,q.familyBindings,owner,f,id,use,parents){continue}
             var n ast.Node=use
             for{par,yes:=parents[n].(*ast.ParenExpr);if !yes||par.X!=n{break};n=par}
             write:=false
