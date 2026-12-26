@@ -608,11 +608,15 @@ func Both(a,b int64)int64{if a>b{return a}else{return b}}
      t.Fatalf("different actual default/structured terminal function %s: %s",name,after)
     }
    }
-   for _,name:=range []string{"SharedJoin","Both"}{
-    if !strings.Contains(function(readFile(plain,"src/go/ops/fallback.rs"),name),"match pc {")||
-     !strings.Contains(function(readFile(readable,"src/go/ops/fallback.rs"),name),"match pc {"){
-     t.Fatal("ordinary actual fallback dispatcher removed",name)
-    }
+   oldJoin:=function(readFile(plain,"src/go/ops/fallback.rs"),"SharedJoin")
+   newJoin:=function(readFile(readable,"src/go/ops/fallback.rs"),"SharedJoin")
+   if !strings.Contains(oldJoin,"match pc {")||strings.Contains(newJoin,"match pc {")||
+    !strings.Contains(newJoin,"if t_")||!strings.Contains(newJoin,"} else {"){
+    t.Fatal("actual shared join did not use general acyclic structured region")
+   }
+   if !strings.Contains(function(readFile(plain,"src/go/ops/fallback.rs"),"Both"),"match pc {")||
+    !strings.Contains(function(readFile(readable,"src/go/ops/fallback.rs"),"Both"),"match pc {"){
+    t.Fatal("ordinary actual unreachable-tail fallback dispatcher removed")
    }
    main:=readFile(readable,"src/go/main.rs")
    for _,name:=range []string{"Early","Alternate","Typed","SharedJoin","Both"}{

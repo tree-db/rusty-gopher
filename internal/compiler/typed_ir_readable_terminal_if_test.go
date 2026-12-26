@@ -21,6 +21,29 @@ func callArm(a,b int64)int64{if a>0{return early(b)};return b}
 func main(){println(early(3),alternate(4,1),typed(true,5),join(2),both(3,2),nested(4),divideArm(4,2),callArm(2,3))}
 `
 
+// Compatibility view for the historical terminal-shape byte oracle.
+// Product admission is solely the generalized checked region proof.
+type typedIRReadableTerminalIfPlan struct{
+ condition IRValueID
+ yes,no []IRBlockID
+ jump IRBlockID
+}
+func typedIRReadableTerminalIf(p *IRProgram,fn *IRFunction,ownership *typedIRReadableModulePlan)*typedIRReadableTerminalIfPlan{
+ if fn==nil||len(fn.Blocks)!=5||typedIRReadableRegions(p,fn,ownership)==nil{return nil}
+ t:=fn.Blocks[fn.Entry].Term
+ if t.Kind!=IRBranch{return nil}
+ yes,no:=t.Targets[0],t.Targets[1]
+ q:=&typedIRReadableTerminalIfPlan{condition:t.Inputs[0],yes:[]IRBlockID{yes},no:[]IRBlockID{no}}
+ switch{
+ case fn.Blocks[yes].Term.Kind==IRReturn&&fn.Blocks[no].Term.Kind==IRJump:
+  q.jump=no;q.no=append(q.no,fn.Blocks[no].Term.Targets[0])
+ case fn.Blocks[no].Term.Kind==IRReturn&&fn.Blocks[yes].Term.Kind==IRJump:
+  q.jump=yes;q.yes=append(q.yes,fn.Blocks[yes].Term.Targets[0])
+ default:return nil
+ }
+ return q
+}
+
 // Test oracle only: retrieve the exact existing dispatcher body for each
 // actual physical block. Recompose it in the admitted edge order without
 // its two proven branch/jump terminals; no product source rewriting.
@@ -105,9 +128,20 @@ func TestTypedIRReadableTerminalIfActualSource(t *testing.T){
   want:=readableTerminalIfExpected(t,local,fn,q)
   if combined!=want{t.Fatalf("actual structured body differs beyond branch/jump dispatcher: %s\nwant: %s",combined,want)}
  }
- for _,name:=range []string{"join","both","nested","divideArm","callArm","main"}{
+ // These shared/nested forms are deliberately handled by the generic
+ // region proof rather than by the historical terminal-only view.
+ for _,name:=range []string{"join","nested"}{
   fn:=readableStraightActualFunction(t,p,name)
-  if typedIRReadableTerminalIf(p,fn,plans[3])!=nil{t.Fatal("unsupported conditional admitted",name)}
+  if typedIRReadableRegions(p,fn,plans[3])==nil||typedIRReadableTerminalIf(p,fn,plans[3])!=nil{
+   t.Fatal("general structured conditional did not extend past terminal-only shape",name)
+  }
+  if body:=readableStraightFunctionText(t,p,fn);strings.Contains(body,"match pc {"){
+   t.Fatal("general structured conditional retained dispatch",name)
+  }
+ }
+ for _,name:=range []string{"both","divideArm","callArm","main"}{
+  fn:=readableStraightActualFunction(t,p,name)
+  if typedIRReadableRegions(p,fn,plans[3])!=nil{t.Fatal("unsupported conditional admitted",name)}
   if body:=readableStraightFunctionText(t,p,fn);!strings.Contains(body,"match pc {"){t.Fatal("unsupported conditional lost ordinary dispatch",name)}
  }
  // Use actual checked IR, with one isolated adversarial mutation at a

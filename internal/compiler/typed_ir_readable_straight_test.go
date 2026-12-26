@@ -80,6 +80,12 @@ func readableStraightFunctionText(t *testing.T,p *IRProgram,fn *IRFunction)strin
  return body
 }
 
+// Compatibility view for the original single-block source regression.
+// The production emitter uses only the general region proof.
+func typedIRReadableStraightBlock(p *IRProgram,fn *IRFunction,plan *typedIRReadableModulePlan)bool{
+ return fn!=nil&&len(fn.Blocks)==2&&typedIRReadableRegions(p,fn,plan)!=nil
+}
+
 func TestTypedIRReadableStraightSingleBlockActualSource(t *testing.T){
  profiles:=[]struct{locals,modules bool}{
   {false,false},{true,false},{false,true},{true,true},

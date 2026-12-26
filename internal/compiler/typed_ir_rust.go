@@ -707,15 +707,14 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 	}
 	if fn.Entry==0||int(fn.Entry)>=len(fn.Blocks){return "",fmt.Errorf("invalid IR entry")}
 	// Checked structured admission changes presentation only, using
-	// the actual ordinary body and return renderer below. Both forms
-	// remain exclusive to the combined readable layout.
+	// the actual ordinary body and return renderer below. The proved
+	// acyclic region stream is exclusive to the combined readable layout.
 	structured:=e.readableLocals&&e.p.readableModulePlan!=nil&&!e.memoryUsesPlaces()&&e.sharedPointers==nil&&e.recoverPlan==nil&&
 		e.negativeShift==nil&&!e.functionHasDefer()&&capture==nil&&external==nil&&capsule==nil&&e.archiveLibrary==nil&&
 		e.archiveRunnable==nil&&e.privateAppend==nil&&e.privateAppendPhases==nil&&e.ordinaryResource==nil
-	straight:=structured&&typedIRReadableStraightBlock(e.p,fn,e.p.readableModulePlan)
-	var conditional *typedIRReadableTerminalIfPlan
-	if structured&&!straight{conditional=typedIRReadableTerminalIf(e.p,fn,e.p.readableModulePlan)}
-	dispatch:=!straight&&conditional==nil
+	var regions *typedIRReadableRegionPlan
+	if structured{regions=typedIRReadableRegions(e.p,fn,e.p.readableModulePlan)}
+	dispatch:=regions==nil
 	if e.functionHasDefer(){
 		if !e.functionNamedResults(){b.WriteString("return ")}
 		if e.recoverPlan!=nil{
@@ -727,20 +726,22 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		}
 	}
 	if dispatch{fmt.Fprintf(&b,"let mut pc: u32 = %d;\nloop {\nmatch pc {\n",fn.Entry)}
-	blocks:=fn.Blocks[1:]
-	if conditional!=nil{
-		blocks=make([]IRBlock,0,4)
-		blocks=append(blocks,fn.Blocks[fn.Entry])
-		for _,path:=range [][]IRBlockID{conditional.yes,conditional.no}{
-			for _,id:=range path{blocks=append(blocks,fn.Blocks[id])}
-		}
-	}
-	for _,block:=range blocks{
-		if dispatch{fmt.Fprintf(&b,"%d => {\n",block.ID)}
-		if conditional!=nil{
-			switch block.ID{
-			case conditional.yes[0]:fmt.Fprintf(&b,"if %s {\n",e.value(conditional.condition))
-			case conditional.no[0]:b.WriteString("} else {\n")
+	count:=len(fn.Blocks)-1
+	if regions!=nil{count=len(regions.events)}
+	for position:=0;position<count;position++{
+		var block IRBlock
+		if regions==nil{
+			block=fn.Blocks[position+1]
+			fmt.Fprintf(&b,"%d => {\n",block.ID)
+		}else{
+			event:=regions.events[position]
+			switch event.kind{
+			case typedIRReadableRegionBlock:block=fn.Blocks[event.block]
+			case typedIRReadableRegionIf:
+				fmt.Fprintf(&b,"if %s {\n",e.value(fn.Blocks[event.block].Term.Inputs[0]));continue
+			case typedIRReadableRegionElse:b.WriteString("} else {\n");continue
+			case typedIRReadableRegionEnd:b.WriteString("}\n");continue
+			default:return "",fmt.Errorf("invalid checked readable region event")
 			}
 		}
 		if capture!=nil{
@@ -773,7 +774,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		}
 		// The exact proved branch/jump become the surrounding structured
 		// Rust syntax. Every return still uses the original terminator.
-		if conditional!=nil&&(block.ID==fn.Entry||block.ID==conditional.jump){continue}
+		if regions!=nil&&block.Term.Kind!=IRReturn{continue}
 		termStart:=b.Len()
 		x,err:=e.terminator(block.Term);if err!=nil{
             if e.archiveLibrary!=nil{
@@ -786,7 +787,6 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 			if err:=capsule.program.carrierPhysical.record(capsule,e,block.ID,len(block.Instrs),block.Term.Span,true,termStart,x);err!=nil{return "",err}
 		}
 		if dispatch{b.WriteString("}\n")}
-		if conditional!=nil&&block.ID==conditional.no[len(conditional.no)-1]{b.WriteString("}\n")}
 	}
 	if dispatch{b.WriteString("_ => unreachable!(\"invalid Go IR program counter\"),\n}\n}\n")}
 	if e.functionHasDefer(){
