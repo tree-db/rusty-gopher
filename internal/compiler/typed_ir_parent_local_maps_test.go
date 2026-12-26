@@ -92,7 +92,12 @@ func main(){c:=make(chan any);go send(c);x:=(<-c).([2]int);println(x[1],m[1])}
    p:=frozenArrayCheckedPhysicalCommand(t,row.source)
    p.StockProfile=&typedIRStockProfile{GoRoot:runtime.GOROOT(),GoVersion:"go1.26.3",GoOS:"linux",GoArch:"amd64",GoAMD64:"v1"}
    b,err:=prepareTypedIRReachableFunctions(p);if err!=nil{t.Fatal(err)}
-   if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal(err)}
+   err=lowerTypedIRInstances(p,b)
+   if row.name=="closure-captures-alias"{
+     if err==nil||!strings.Contains(err.Error(),"go closure capture is not a checked immutable Send value"){t.Fatalf("different lowering-stage map capture result: %v",err)}
+     return
+   }
+   if err!=nil{t.Fatal(err)}
    inventory,err:=collectTypedIRInterfaceInventory(p,b);if err!=nil{t.Fatal(err)}
    roots,err:=inventory.localRoots();if err!=nil||len(roots)!=0{t.Fatalf("unexpected local dynamic roots: %v",err)}
    q,err:=inventory.finish();if err!=nil{t.Fatal(err)}

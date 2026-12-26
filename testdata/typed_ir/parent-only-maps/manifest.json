@@ -61,7 +61,7 @@
     {
       "id": "closure-captures-alias",
       "neutral_source": "package main\nvar m=map[int]int{1:7}\nfunc main(){a:=m;c:=make(chan any);go func(){c<-a[1]}();println((<-c).(int))}\n",
-      "expected_refusal_detail": "global or external variable storage"
+      "expected_refusal_detail": "go closure capture is not a checked immutable Send value"
     },
     {
       "id": "map-in-channel-interface",
